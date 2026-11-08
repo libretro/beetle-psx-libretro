@@ -40,6 +40,8 @@ PGXP_value *PGXP_GTE_DataReg(uint32_t reg);
 extern PGXP_value* GTE_ctrl_reg;
 
 void PGXP_InitGTE();
+/* Only after every CPU, memory, GTE and GPU shadow owner has been retired. */
+void PGXP_GTE_ResetColorCount(void);
 
 // -- GTE functions
 // Transforms
@@ -116,6 +118,7 @@ void	PGXP_PictureLoad(uint32_t reg, uint32_t value, uint32_t addr);	// PGXP_MODE
 	uint32_t	PGXP_VertexPushCount(void);
 	void	PGXP_PictureSXY(uint32_t reg, uint32_t value);	// PGXP_MODE_PATCH: a screen position loaded	// copy memory to GTE reg
 void	PGXP_GTE_SWC2(uint32_t instr, uint32_t rtVal, uint32_t addr);	// copy GTE reg to memory
+void PGXP_GTE_ReadDelayed(uint32_t instr, uint32_t value);
 
 /* --- Transform-range instrumentation ---------------------------------
  *

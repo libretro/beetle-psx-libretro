@@ -361,8 +361,8 @@ static void apply_pgxp_settings(void)
       PGXP_SetModes(PGXP_MODE_PATCH | PGXP_TEXTURE_CORRECTION
             | PGXP_NCLIP_IMPL);
    else
-      PGXP_SetModes(psx_pgxp_mode | psx_pgxp_vertex_caching |
-            psx_pgxp_texture_correction | psx_pgxp_nclip);
+      PGXP_SetModes(psx_pgxp_mode ? psx_pgxp_mode | psx_pgxp_vertex_caching |
+            psx_pgxp_texture_correction | psx_pgxp_nclip : PGXP_MODE_NONE);
    PGXP_StateEnable(state_lifetime && PGXP_GetModes());
 }
 
@@ -8407,8 +8407,8 @@ bool retro_unserialize(const void *data, size_t size)
 
    if (gpu_snapshot)
       GPU_SetStateSnapshot(true, token.slot, token.gen);
-   if (!pgxp)
-      PGXP_GTE_InvalidateFogRing();
+   if (PGXP_GetModes() && !pgxp)
+      PGXP_Init();
 
    FrontIO_SetStateLoadMarksMemcardsDirty(!same_instance);
    okay           = StateAction(&st, version, 0);

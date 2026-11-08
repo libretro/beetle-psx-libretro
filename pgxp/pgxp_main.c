@@ -20,6 +20,8 @@ void PGXP_Init(void)
 	PGXP_InitMem();
 	PGXP_InitCPU();
 	PGXP_InitGTE();
+	PGXP_InitGPU();
+	PGXP_GTE_ResetColorCount();
 }
 
 void PGXP_Shutdown(void)
@@ -36,6 +38,13 @@ void PGXP_Shutdown(void)
 static void apply_modes(uint32_t new_modes)
 {
 	uint32_t old_modes = gMode;
+	uint32_t tracking_modes = PGXP_MODE_MEMORY | PGXP_MODE_CPU | PGXP_MODE_GTE |
+		PGXP_TEXTURE_CORRECTION;
+
+	/* Disabled tracking cannot describe intervening native writes. Texture
+	 * correction also changes whether producers retain depth or unit W. */
+	if ((old_modes ^ new_modes) & tracking_modes)
+		PGXP_Init();
 	gMode = new_modes;
 	if (old_modes && !new_modes)
 		PGXP_StateStopTracking();

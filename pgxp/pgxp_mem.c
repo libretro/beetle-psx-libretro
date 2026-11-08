@@ -3,6 +3,7 @@
 #include "pgxp_mem.h"
 #include <stdlib.h>
 #include "pgxp_state.h"
+#include "pgxp_main.h"
 #include "pgxp_cpu.h"
 #include "pgxp_gte.h"
 #include "pgxp_value.h"
@@ -19,7 +20,7 @@
 /* Patch memory (PSX_PATCH_MEM_BASE, mapped only while a Patch Manager
  * game is loaded), last: a patch that builds the game's primitives there
  * keeps their precise vertices as the game's own RAM does. Static and
- * left untouched (all zero) until a patch's store reaches it. */
+ * initialized on first access. */
 #define PATCH_SHADOW_COUNT (PSX_PATCH_MEM_SIZE / 4)
 
 static PGXP_value StandardUserMem[USER_MEM_STANDARD];
@@ -27,45 +28,68 @@ static PGXP_value *UserMem = StandardUserMem;
 static PGXP_value ScratchMem[SCRATCH_MEM_COUNT];
 static PGXP_value RegisterMem[REGISTER_MEM_COUNT];
 static PGXP_value pgxp_patch_shadow[PATCH_SHADOW_COUNT];
-/* pgxp_patch_shadow may hold something PGXP_InitMem must clear */
-static bool pgxp_patch_shadow_used;
 
 #define PGXP_MEM_TOTAL_MAX (USER_MEM_MAX + SCRATCH_MEM_COUNT + \
 		REGISTER_MEM_COUNT + PATCH_SHADOW_COUNT)
 
-/* One-way "ever PGXP-written" bitmap over the packed address space,
- * one bit per shadow word (~64 KB total, L2-resident).
- *
- * The shadow arrays above total ~14.4 MB of 28-byte entries walked in
- * lockstep with guest loads, but for most games the overwhelming
- * majority of guest words are never stored through a PGXP-tracked
- * path: their entries stay exactly as PGXP_InitMem's memset left them
- * (all zero), and the 28-byte read on every guest load is pure L2/L3
- * traffic for a predetermined answer.  A clear bit proves the entry
- * is that memset zero, so the load path can synthesize the identical
- * result without touching the entry's cache line at all.
- *
- * Invariants that make this bit-exact rather than approximate:
- *   - The ONLY mutation paths into the arrays are WriteMem and
- *     WriteMem16 (InvalidStore funnels through WriteMem; ReadMem /
- *     GetPtr consumers in pgxp_cpu.c are read-only), and both set
- *     the bit before writing.
- *   - Validate()/MaskValidate() on an all-zero entry are no-ops
- *     (flags &= x on flags == 0), so the skipped array access could
- *     never have changed the entry either.
- *   - The bit is never cleared except by PGXP_InitMem, matching the
- *     lifetime of the memset.  Entries that were written once keep
- *     taking the full path even after invalidation - conservative,
- *     but the touched set (stack, vertex scratch) stays small.
- * Ordinary savestates leave these shadows out. Managed states keep the
- * bitmap with the shadow pages so it describes the same execution point. */
-static uint32_t MemEverWritten[(PGXP_MEM_TOTAL_MAX + 31) / 32];
+/* One bit per initialized shadow word. Reset and state restore retire all
+ * entries by clearing this bitmap. Copy-only readers can synthesize zero;
+ * pointer readers and halfword merges materialize a zero entry on first use.
+ * Full-word writes initialize the entire entry without reading the old bytes. */
+uint32_t PGXP_MemInitialized[(PGXP_MEM_TOTAL_MAX + 31) / 32];
+
+#ifdef HAVE_LIGHTREC
+static void MarkDirtyRange(uint32_t first, uint32_t end);
+
+/* Match Lightrec's temporary first64KB RAM window. Already consumed register
+ * and command copies remain independent owners when RAM is restored. */
+#define ISOLATED_RAM_WORDS (64 * 1024 / 4)
+static PGXP_value isolated_ram[ISOLATED_RAM_WORDS];
+static uint32_t isolated_initialized[ISOLATED_RAM_WORDS / 32];
+int PGXP_IsolatedRAMValid;
+
+void PGXP_CacheIsolation(int isolated)
+{
+	if (isolated)
+	{
+		PGXP_IsolatedRAMValid = 0;
+		if (PGXP_GetModes() & (PGXP_MODE_MEMORY | PGXP_MODE_GTE))
+		{
+			memcpy(isolated_ram, UserMem, sizeof(isolated_ram));
+			memcpy(isolated_initialized, PGXP_MemInitialized,
+				sizeof(isolated_initialized));
+			PGXP_IsolatedRAMValid = 1;
+		}
+	}
+	else
+	{
+		if (PGXP_IsolatedRAMValid)
+		{
+			memcpy(UserMem, isolated_ram, sizeof(isolated_ram));
+			memcpy(PGXP_MemInitialized, isolated_initialized,
+				sizeof(isolated_initialized));
+		}
+		else
+			/* Reset or a mode change retired the original timeline. */
+			memset(PGXP_MemInitialized, 0, sizeof(isolated_initialized));
+		MarkDirtyRange(0, ISOLATED_RAM_WORDS);
+		PGXP_IsolatedRAMValid = 0;
+	}
+}
+
+void PGXP_InvalidateIsolatedRAMWord(uint32_t addr)
+{
+	uint32_t word = addr >> 2;
+	if (word < ISOLATED_RAM_WORDS)
+		isolated_initialized[word >> 5] &= ~((uint32_t)1 << (word & 31));
+}
+#endif
 
 #define PGXP_MEMORY_WORDS 128
 #define PGXP_MEMORY_PAGES_MAX (PGXP_MEM_TOTAL_MAX / PGXP_MEMORY_WORDS)
 
 /* Shared pages hold one 128-entry stretch of the shadow with its
- * MemEverWritten bits, which change only with the page; a page no state
+ * PGXP_MemInitialized bits, which change only with the page; a page no state
  * still needs goes back to the pool. Room for every page twice: the live
  * set plus a full change of it. Tables and reference counts are dense
  * 16-bit pool indices, 0 for an all-zero page, so a save copies one 8 KiB
@@ -90,6 +114,15 @@ typedef char pgxp_memory_pool_index_fits_uint16[
 	2 * PGXP_MEMORY_PAGES_MAX <= UINT16_MAX ? 1 : -1];
 
 static uint16_t *memory_states;
+#ifdef HAVE_LIGHTREC
+struct pgxp_isolated_state
+{
+	int valid;
+	PGXP_value words[ISOLATED_RAM_WORDS];
+	uint32_t bits[ISOLATED_RAM_WORDS / 32];
+};
+static struct pgxp_isolated_state *memory_isolated;
+#endif
 static unsigned memory_state_count;
 static uint16_t memory_pages[PGXP_MEMORY_PADDED_PAGES];
 static uint8_t memory_dirty[PGXP_MEMORY_PADDED_PAGES];
@@ -148,19 +181,19 @@ bool PGXP_MemorySetRAMSize(uint32_t ram_size)
 
 static inline int MemBitTest(uint32_t paddr)
 {
-	return (MemEverWritten[paddr >> 5] >> (paddr & 31)) & 1;
+	return (PGXP_MemInitialized[paddr >> 5] >> (paddr & 31)) & 1;
 }
 
 static inline void MemBitSet(uint32_t paddr)
 {
-	MemEverWritten[paddr >> 5] |= (uint32_t)1 << (paddr & 31);
+	PGXP_MemInitialized[paddr >> 5] |= (uint32_t)1 << (paddr & 31);
 	if (memory_tracking)
 		memory_dirty[paddr / PGXP_MEMORY_WORDS] = 1;
 }
 
 /* Resolve an already-converted (packed) address to its entry.
  * Caller guarantees paddr < InvalidAddress. */
-static inline PGXP_value* PtrFromPacked(uint32_t paddr)
+static inline PGXP_value* MemSlot(uint32_t paddr)
 {
 	if (paddr < ScratchOffset)
 		return &UserMem[paddr];
@@ -171,9 +204,20 @@ static inline PGXP_value* PtrFromPacked(uint32_t paddr)
 	return &pgxp_patch_shadow[paddr - PatchOffset];
 }
 
+static inline PGXP_value* PtrFromPacked(uint32_t paddr)
+{
+	PGXP_value *value = MemSlot(paddr);
+	if (!MemBitTest(paddr))
+	{
+		memset(value, 0, sizeof(*value));
+		MemBitSet(paddr);
+	}
+	return value;
+}
+
 static PGXP_value *pgxp_memory_page_address(unsigned page)
 {
-	return PtrFromPacked(page * PGXP_MEMORY_WORDS);
+	return MemSlot(page * PGXP_MEMORY_WORDS);
 }
 
 static unsigned pgxp_memory_page_get(void)
@@ -223,9 +267,17 @@ bool PGXP_MemoryStateReserve(unsigned slots)
 			(pool_pages + 1) * sizeof(*memory_pool));
 	memory_refs = (uint16_t *)calloc(pool_pages + 1, sizeof(*memory_refs));
 	memory_free = (uint16_t *)malloc(pool_pages * sizeof(*memory_free));
+#ifdef HAVE_LIGHTREC
+	memory_isolated = (struct pgxp_isolated_state *)calloc(slots,
+			sizeof(*memory_isolated));
+#endif
 	memory_free_count = 0;
 	memory_bumped     = 0;
-	if (!memory_states || !memory_pool || !memory_refs || !memory_free)
+	if (!memory_states || !memory_pool || !memory_refs || !memory_free
+#ifdef HAVE_LIGHTREC
+			|| !memory_isolated
+#endif
+	   )
 	{
 		PGXP_MemoryStateRelease();
 		return false;
@@ -243,6 +295,10 @@ void PGXP_MemoryStateRelease(void)
 			pgxp_memory_state_clear(pgxp_memory_state_table(i));
 		PGXP_MemoryStopTracking();
 	}
+#ifdef HAVE_LIGHTREC
+	free(memory_isolated);
+	memory_isolated = NULL;
+#endif
 	free(memory_states);
 	free(memory_pool);
 	free(memory_refs);
@@ -301,10 +357,9 @@ bool PGXP_MemoryStateSave(unsigned slot)
 			continue;
 		memory_dirty[i] = 0;
 		src  = pgxp_memory_page_address(i);
-		bits = &MemEverWritten[i * PGXP_MEMORY_BITS];
+		bits = &PGXP_MemInitialized[i * PGXP_MEMORY_BITS];
 		page = memory_pages[i];
-		if (!memcmp(src, zero, sizeof(zero)) &&
-		    !memcmp(bits, zero_bits, sizeof(zero_bits)))
+		if (!memcmp(bits, zero_bits, sizeof(zero_bits)))
 		{
 			pgxp_memory_page_release(page);
 			page = 0;
@@ -331,6 +386,14 @@ bool PGXP_MemoryStateSave(unsigned slot)
 		memory_pages[i] = (uint16_t)page;
 	}
 
+#ifdef HAVE_LIGHTREC
+	memory_isolated[slot].valid = PGXP_IsolatedRAMValid;
+	if (PGXP_IsolatedRAMValid)
+	{
+		memcpy(memory_isolated[slot].words, isolated_ram, sizeof(isolated_ram));
+		memcpy(memory_isolated[slot].bits, isolated_initialized, sizeof(isolated_initialized));
+	}
+#endif
 	memcpy(pages, memory_pages, pgxp_memory_table_entries() * sizeof(*pages));
 	for (i = 0; i < pgxp_memory_pages(); i++)
 		if (memory_pages[i])
@@ -363,7 +426,7 @@ void PGXP_MemoryStateLoad(unsigned slot)
 		if (!memory_tracking || memory_dirty[i] || memory_pages[i] != page)
 		{
 			PGXP_value *dst = pgxp_memory_page_address(i);
-			uint32_t *bits  = &MemEverWritten[i * PGXP_MEMORY_BITS];
+			uint32_t *bits  = &PGXP_MemInitialized[i * PGXP_MEMORY_BITS];
 			if (page)
 			{
 				memcpy(dst, memory_pool[page].words, sizeof(memory_pool[page].words));
@@ -371,7 +434,6 @@ void PGXP_MemoryStateLoad(unsigned slot)
 			}
 			else
 			{
-				memset(dst, 0, PGXP_MEMORY_WORDS * sizeof(*dst));
 				memset(bits, 0, PGXP_MEMORY_BITS * sizeof(*bits));
 			}
 		}
@@ -385,18 +447,95 @@ void PGXP_MemoryStateLoad(unsigned slot)
 		memory_dirty[i] = 0;
 	}
 	memory_tracking = true;
+#ifdef HAVE_LIGHTREC
+	PGXP_IsolatedRAMValid = memory_isolated[slot].valid;
+	if (PGXP_IsolatedRAMValid)
+	{
+		memcpy(isolated_ram, memory_isolated[slot].words, sizeof(isolated_ram));
+		memcpy(isolated_initialized, memory_isolated[slot].bits, sizeof(isolated_initialized));
+	}
+#endif
 }
 
 void PGXP_InitMem()
 {
 	PGXP_MemoryStopTracking();
-	memset(UserMem,     0, ScratchOffset * sizeof(*UserMem));
-	memset(ScratchMem,  0, sizeof(ScratchMem));
-	memset(RegisterMem, 0, sizeof(RegisterMem));
-	if (pgxp_patch_shadow_used)
-		memset(pgxp_patch_shadow, 0, sizeof(pgxp_patch_shadow));
-	pgxp_patch_shadow_used = false;
-	memset(MemEverWritten, 0, ((InvalidAddress + 31) / 32) * sizeof(*MemEverWritten));
+	/* Untouched entries are logically zero and initialized on pointer access.
+	 * State restore only clears this small bitmap, not the full shadow RAM. */
+	memset(PGXP_MemInitialized, 0, sizeof(PGXP_MemInitialized));
+#ifdef HAVE_LIGHTREC
+	PGXP_IsolatedRAMValid = 0;
+#endif
+}
+
+/* Retire exactly [first, end), preserving adjacent words in the bitmap. */
+static void InvalidateBitmapRange(uint32_t *bitmap, uint32_t first, uint32_t end)
+{
+	uint32_t first_bit = UINT32_MAX << (first & 31);
+	uint32_t last_bit = UINT32_MAX >> (31 - ((end - 1) & 31));
+	uint32_t first_index = first >> 5;
+	uint32_t last_index = (end - 1) >> 5;
+	if (first_index == last_index)
+		bitmap[first_index] &= ~(first_bit & last_bit);
+	else
+	{
+		bitmap[first_index] &= ~first_bit;
+		memset(&bitmap[first_index + 1], 0,
+			(last_index - first_index - 1) * sizeof(uint32_t));
+		bitmap[last_index] &= ~last_bit;
+	}
+}
+
+static void MarkDirtyRange(uint32_t first, uint32_t end)
+{
+	if (memory_tracking)
+		memset(&memory_dirty[first / PGXP_MEMORY_WORDS], 1,
+			(end - 1) / PGXP_MEMORY_WORDS - first / PGXP_MEMORY_WORDS + 1);
+}
+
+void PGXP_MarkRAMWordDirty(uint32_t word)
+{
+	if (memory_tracking)
+		memory_dirty[word / PGXP_MEMORY_WORDS] = 1;
+}
+
+static void InvalidateRange(uint32_t first, uint32_t end)
+{
+	MarkDirtyRange(first, end);
+	InvalidateBitmapRange(PGXP_MemInitialized, first, end);
+#ifdef HAVE_LIGHTREC
+	/* External DMA must not revive an overwritten owner when the isolated
+	 * window ends. CPU stores use the active window, not this DMA entry. */
+	if (PGXP_IsolatedRAMValid && first < ISOLATED_RAM_WORDS)
+		InvalidateBitmapRange(isolated_initialized, first,
+			end < ISOLATED_RAM_WORDS ? end : ISOLATED_RAM_WORDS);
+#endif
+}
+
+void PGXP_InvalidateRAM(uint32_t addr, uint32_t words, int decrement)
+{
+	uint32_t first = PGXP_ConvertAddress(addr);
+	if (!words || first >= ScratchOffset)
+		return;
+	if (words >= ScratchOffset)
+		InvalidateRange(0, ScratchOffset);
+	else if (decrement)
+	{
+		if (words <= first + 1)
+			InvalidateRange(first + 1 - words, first + 1);
+		else
+		{
+			InvalidateRange(0, first + 1);
+			InvalidateRange(ScratchOffset - (words - first - 1), ScratchOffset);
+		}
+	}
+	else if (words <= ScratchOffset - first)
+		InvalidateRange(first, first + words);
+	else
+	{
+		InvalidateRange(first, ScratchOffset);
+		InvalidateRange(0, words - (ScratchOffset - first));
+	}
 }
 
 /*  Playstation Memory Map (from Playstation doc by Joshua Walker)
@@ -450,7 +589,6 @@ uint32_t PGXP_ConvertAddress(uint32_t addr)
 		 * through the mirror mask below */
 		if ((paddr & 0x800000) && PATCH_MEM_HAS(paddr))
 		{
-			pgxp_patch_shadow_used = true;
 			paddr = PatchOffset + (PATCH_MEM_OFFSET(paddr) >> 2);
 			break;
 		}
@@ -502,6 +640,16 @@ PGXP_value* ReadMem(uint32_t addr)
 	return NULL;
 }
 
+void PGXP_InvalidateMem(uint32_t addr)
+{
+	uint32_t paddr = PGXP_ConvertAddress(addr);
+	if (paddr < InvalidAddress && MemBitTest(paddr))
+	{
+		PGXP_MemInitialized[paddr >> 5] &= ~((uint32_t)1 << (paddr & 31));
+		PGXP_MarkRAMWordDirty(paddr);
+	}
+}
+
 static const PGXP_value pgxp_mem_zero;
 
 const PGXP_value* ValidateAndBorrowMem(uint32_t addr, uint32_t value)
@@ -511,7 +659,7 @@ const PGXP_value* ValidateAndBorrowMem(uint32_t addr, uint32_t value)
 	{
 		PGXP_value* pMem;
 		uint32_t flags;
-		/* Entry is provably the InitMem memset zero: Validate() on a
+		/* An uninitialized entry is logically zero: Validate() on a
 		 * zero entry is a no-op.  Lend a zero without touching the
 		 * entry's cache line. */
 		if (!MemBitTest(paddr))
@@ -585,6 +733,7 @@ void ValidateAndCopyMem16(PGXP_value* dest, uint32_t addr, uint32_t value, int s
 		*dest = *pMem;
 
 		/* if high word then shift */
+		dest->flags &= ~PGXP_COLOR;
 		if ((addr % 4) == 2)
 		{
 			dest->x = dest->y;
@@ -593,7 +742,7 @@ void ValidateAndCopyMem16(PGXP_value* dest, uint32_t addr, uint32_t value, int s
 		}
 
 		/* truncate value */
-		dest->y = (dest->x < 0) ? -1.f * sign : 0.f;/* 0.f; */
+		dest->y = (sign && (value & 0x8000u)) ? -1.f : 0.f;
 		dest->hFlags = 0;
 		dest->value = value;
 		dest->compFlags[1] = VALID;	/* iCB: High word is valid, just 0 */
@@ -610,7 +759,7 @@ void WriteMem(PGXP_value* value, uint32_t addr)
 	if (paddr < InvalidAddress)
 	{
 		MemBitSet(paddr);
-		*PtrFromPacked(paddr) = *value;
+		*MemSlot(paddr) = *value;
 	}
 }
 
@@ -621,11 +770,7 @@ void WriteMem16(PGXP_value* src, uint32_t addr)
 
 	if (paddr < InvalidAddress)
 	{
-		/* The halfword merge below reads the entry's other half, so
-		 * the bit must be set even though a never-written entry is
-		 * still all-zero at this point - reading zeros from the
-		 * array here is exactly the pre-bitmap behaviour. */
-		MemBitSet(paddr);
+		/* Materialize both halves before preserving the untouched half. */
 		dest = PtrFromPacked(paddr);
 	}
 
@@ -658,6 +803,7 @@ void WriteMem16(PGXP_value* src, uint32_t addr)
 		}
 
 		dest->value = pVal.d;
+		dest->flags &= ~PGXP_COLOR;
 
 		/* overwrite z/w if valid */
 		if (src->compFlags[2] == VALID)

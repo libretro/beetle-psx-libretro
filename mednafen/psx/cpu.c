@@ -42,6 +42,7 @@
 #include "../pgxp/pgxp_cpu.h"
 #include "../pgxp/pgxp_gte.h"
 #include "../pgxp/pgxp_main.h"
+#include "../../pgxp/pgxp_mem.h"
 int pgxpMode;
 
 #ifdef HAVE_LIGHTREC
@@ -124,6 +125,10 @@ static uint32_t          cpu_BIU;
 static bool              cpu_Halted;
 /* The program asked for the time to the next event to pass (CPU_Idle) */
 static bool              cpu_Idle;
+#ifdef HAVE_LIGHTREC
+/* Event catch-up follows the engine actually executing during a handoff. */
+static bool cpu_interpreter_active = true;
+#endif
 /* Timestamp at the interpreter's last event check (see CPU_LastEventCheckTS). */
 static int32_t           cpu_last_check_ts;
 /* A listed polling loop is being watched (see CPU_PollStep) */
@@ -347,8 +352,8 @@ static const uint8_t cpu_MULT_Tab24[24] =
 
 /* Forward decls for methods called before they're defined. */
 static uint32_t CPU_Exception(uint32_t code, uint32_t PC, const uint32_t NP, const uint32_t instr);
-static int32_t CPU_RunReal(PS_CPU *self, int32_t timestamp_in);
-static int32_t CPU_RunRealFree(PS_CPU *self, int32_t timestamp_in);
+static int32_t CPU_RunReal(PS_CPU *self, int32_t timestamp_in, bool *pipeline_ready);
+static int32_t CPU_RunRealFree(PS_CPU *self, int32_t timestamp_in, bool *pipeline_ready);
 static int32_t CPU_RunGame(PS_CPU *self, int32_t timestamp_in);
 static int32_t CPU_RunFree(PS_CPU *self, int32_t timestamp_in);
 bool CPU_RunLeft;
@@ -471,6 +476,9 @@ PS_CPU *CPU_New(void)
    uint64_t a;
 
    memset(self, 0, sizeof(*self));
+#ifdef HAVE_LIGHTREC
+   cpu_interpreter_active = true;
+#endif
 
    addr_mask[0] = 0xFFFFFFFF;
    addr_mask[1] = 0xFFFFFFFF;
@@ -813,6 +821,10 @@ void CPU_Power(PS_CPU *self)
    unsigned i;
 
    (void)self;
+   cpu_last_check_ts = 0;
+#ifdef HAVE_LIGHTREC
+   cpu_interpreter_active = true;
+#endif
 
 
    memset(GPR, 0, 32 * sizeof(uint32_t));
@@ -1185,6 +1197,16 @@ static INLINE void WriteMemory_IsC_misc(uint32_t address, uint32_t value)
       else
          ICache[(address & 0xFFC) >> 2].Data = value << ((address & 0x3) * 8);
    }
+}
+
+static INLINE uint32_t PGXP_StoreAddress(uint32_t address)
+{
+   if(MDFN_LIKELY(!(CP0.SR & 0x10000)))
+      return address;
+   if((BIU & 0x081) == 0x080)
+      return 0x1F800000 | (address & 0x3FF);
+   /* Instruction-cache writes do not change a tracked data-memory owner. */
+   return UINT32_MAX;
 }
 
 static INLINE void WriteMemory_u8(int32_t *timestamp, uint32_t address, uint32_t value)
@@ -2481,9 +2503,23 @@ static int32_t CPU_RunGame(PS_CPU *self, int32_t timestamp_in)
    cpu_run_begin(self);
 #ifdef HAVE_LIGHTREC
    if (psx_dynarec != DYNAREC_DISABLED)
+   {
+      /* Lightrec has no serialized native branch/load pipeline. Do not lose
+       * that work on restore or an engine switch, or publish a delayed load
+       * before its consumer has read the old register. */
+      if ((BACKED_LDWhich > 0 && BACKED_LDWhich < 32) || BDBT ||
+          BACKED_new_PC != BACKED_PC + 4)
+      {
+         bool pipeline_ready = false;
+         timestamp_in = CPU_RunReal(self, timestamp_in, &pipeline_ready);
+         if (!pipeline_ready)
+            return timestamp_in;
+      }
+      cpu_interpreter_active = false;
       return lightrec_plugin_execute(self, timestamp_in);
+   }
 #endif
-   return CPU_RunReal(self, timestamp_in);
+   return CPU_RunReal(self, timestamp_in, NULL);
 }
 
 /* With a disc that has patches: the loops that know free code */
@@ -2493,10 +2529,24 @@ static int32_t CPU_RunFree(PS_CPU *self, int32_t timestamp_in)
    cpu_run_begin(self);
 #ifdef HAVE_LIGHTREC
    if (psx_dynarec != DYNAREC_DISABLED)
+   {
+      if ((BACKED_LDWhich > 0 && BACKED_LDWhich < 32) || BDBT ||
+          BACKED_new_PC != BACKED_PC + 4)
+      {
+         bool pipeline_ready = false;
+         timestamp_in = CPU_RunRealFree(self, timestamp_in, &pipeline_ready);
+         if (!pipeline_ready)
+         {
+            CPU_RunLeft = true;
+            return timestamp_in;
+         }
+      }
+      cpu_interpreter_active = false;
       timestamp = lightrec_plugin_execute_free(self, timestamp_in);
+   }
    else
 #endif
-   timestamp = CPU_RunRealFree(self, timestamp_in);
+   timestamp = CPU_RunRealFree(self, timestamp_in, NULL);
    /* (what brings the devices to the run's end is told so: dma.c) */
    CPU_RunLeft = true;
    return timestamp;
@@ -2625,6 +2675,20 @@ static void print_for_big_ass_debugger(int32_t timestamp, uint32_t PC)
 }
 #endif /* LIGHTREC_DEBUG */
 
+static void pgxp_load_delay(struct lightrec_state *state, uint32_t reg,
+		uint32_t value, enum lightrec_load_action action)
+{
+	(void)state;
+	switch (action)
+	{
+	case LIGHTREC_LOAD_SAVE: PGXP_CPU_SaveLoad(reg); break;
+	case LIGHTREC_LOAD_DEFER: PGXP_CPU_DeferLoad(reg, 0); break;
+	case LIGHTREC_LOAD_DISCARD: PGXP_CPU_DeferLoad(reg, 1); break;
+	case LIGHTREC_LOAD_COMMIT: PGXP_CPU_FinishLoad(reg, value, 1); break;
+	case LIGHTREC_LOAD_CANCEL: PGXP_CPU_FinishLoad(reg, value, 0); break;
+	}
+}
+
 static void pgxp_cop2_notify(struct lightrec_state *state, uint32_t op, uint32_t data)
 {
 	/* Geometry Correction (Internal): a screen position loaded */
@@ -2705,14 +2769,8 @@ static void pgxp_nonhw_write_word(struct lightrec_state *state,
 	*(uint32_t *)host = HTOLE32(val);
 
 	switch (opcode >> 26){
-		case 0x2A:
-			PGXP_CPU_SWL(opcode, val, mem + (opcode & 0x3));
-			break;
 		case 0x2B:
 			PGXP_CPU_SW(opcode, val, mem);
-			break;
-		case 0x2E:
-			PGXP_CPU_SWR(opcode, val, mem + (opcode & 0x3));
 			break;
 		case 0x3A:
 			PGXP_GTE_SWC2(opcode, val, mem);
@@ -2730,7 +2788,15 @@ static void pgxp_nonhw_write_word_unsigned(struct lightrec_state *state,
 {
 	*(uint32_t *)host = HTOLE32(val);
 
-	PGXP_CPU_SW(opcode, val, mem);
+	if (mem & 3)
+	{
+		/* A fused SWL/SWR spans two owners. Neither receives a whole
+		 * source word; preserve the source register and retire both. */
+		PGXP_InvalidateMem(mem);
+		PGXP_InvalidateMem(mem + 3);
+	}
+	else
+		PGXP_CPU_SW(opcode, val, mem);
 
 	/* Unaligned store: may span two words. Match
 	 * lightrec_default_swu(): check both words and invalidate the
@@ -2773,16 +2839,8 @@ static uint32_t pgxp_nonhw_read_word(struct lightrec_state *state,
 	uint32_t val = LE32TOH(*(uint32_t *)host);
 
 	switch (opcode >> 26){
-		case OP_LWL:
-			//TODO: OR with masked register
-			PGXP_CPU_LWL(opcode, val << (24-(opcode & 0x3)*8), mem + (opcode & 0x3));
-			break;
 		case OP_LW:
 			PGXP_CPU_LW(opcode, val, mem);
-			break;
-		case OP_LWR:
-			//TODO: OR with masked register
-			PGXP_CPU_LWR(opcode, val >> ((opcode & 0x3)*8), mem + (opcode & 0x3));
 			break;
 		case OP_LWC2:
 			PGXP_GTE_LWC2(opcode, val, mem);
@@ -2799,7 +2857,8 @@ static uint32_t pgxp_nonhw_read_word_unsigned(struct lightrec_state *state,
 {
 	uint32_t val = LE32TOH(*(uint32_t *)host);
 
-	PGXP_CPU_LW(opcode, val, mem);
+	/* A fused LWL/LWR is a whole-word identity only when aligned. */
+	PGXP_CPU_LWR(opcode, val, mem);
 
 	return val;
 }
@@ -2984,8 +3043,10 @@ static void enable_ram(struct lightrec_state *state, _Bool enable)
 {
 	if (enable) {
 		memcpy(MainRAM->data8, cache_buf, sizeof(cache_buf));
+		PGXP_CacheIsolation(0);
 	} else {
 		memcpy(cache_buf, MainRAM->data8, sizeof(cache_buf));
+		PGXP_CacheIsolation(1);
 	}
 }
 
@@ -2994,7 +3055,22 @@ static struct lightrec_ops ops = {
 	.enable_ram = enable_ram,
 };
 
+static void pgxp_unaligned_access(struct lightrec_state *state,
+		uint32_t opcode, uint32_t address, uint32_t value)
+{
+	switch (opcode >> 26)
+	{
+	case OP_LWL: PGXP_CPU_LWL(opcode, value, address); break;
+	case OP_LWR: PGXP_CPU_LWR(opcode, value, address); break;
+	case OP_SWL: PGXP_CPU_SWL(opcode, value, address); break;
+	case OP_SWR: PGXP_CPU_SWR(opcode, value, address); break;
+	default: break;
+	}
+}
+
 static struct lightrec_ops pgxp_ops = {
+	.load_delay = pgxp_load_delay,
+	.unaligned_access = pgxp_unaligned_access,
 	.cop2_notify = pgxp_cop2_notify,
 	.cop2_op = cop2_op,
 	.enable_ram = enable_ram,
@@ -3040,9 +3116,7 @@ static int lightrec_plugin_init(PS_CPU *self)
 
    if (lightrec_state)
    {
-      GTE_SwitchRegisters(false,lightrec_regs->cp2d);
-      CPU_SwitchCP0(NULL);
-      lightrec_destroy(lightrec_state);
+      lightrec_plugin_shutdown();
    }
    else
    {
@@ -3175,6 +3249,7 @@ static void lightrec_plugin_shutdown(void)
    lightrec_destroy(lightrec_state);
    lightrec_state = NULL;
    lightrec_regs  = NULL;
+   cpu_interpreter_active = true;
 }
 
 #endif
@@ -3187,7 +3262,7 @@ static void lightrec_plugin_shutdown(void)
 int32_t CPU_LastEventCheckTS(void)
 {
 #ifdef HAVE_LIGHTREC
-   if (psx_dynarec != DYNAREC_DISABLED && lightrec_state)
+   if (!cpu_interpreter_active && lightrec_state)
       return (int32_t)lightrec_last_check_cycle_count(lightrec_state);
 #endif
    return cpu_last_check_ts;

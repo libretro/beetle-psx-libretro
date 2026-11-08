@@ -49,7 +49,7 @@
 #define CPU_READ_u32(a, ds24, lwc)    ReadMemory_u32(&timestamp, (a), (ds24), (lwc))
 #endif
 
-static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
+static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in, bool *pipeline_ready)
 {
    int32_t timestamp = timestamp_in;
 #if defined(HAVE_LIGHTREC) && defined(LIGHTREC_DEBUG)
@@ -59,6 +59,12 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
    uint32_t new_PC;
    uint32_t LDWhich;
    uint32_t LDValue;
+   int32_t saved_deadline = 0;
+   int32_t slice_deadline = 0;
+
+#ifdef HAVE_LIGHTREC
+   cpu_interpreter_active = true;
+#endif
 
    gte_ts_done += timestamp;
    muldiv_ts_done += timestamp;
@@ -86,6 +92,15 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
    CPU_PollArm(PC);
 
 #endif
+  /* Drain a restored native pipeline before entering Lightrec. The
+   * emulated event queue retains its own deadline while the CPU slices. */
+  if (pipeline_ready)
+  {
+   saved_deadline = next_event_ts;
+   if (timestamp < next_event_ts && timestamp + 1 < next_event_ts)
+    next_event_ts = timestamp + 1;
+   slice_deadline = next_event_ts;
+  }
   while(MDFN_LIKELY(timestamp < next_event_ts))
   {
    uint32_t instr;
@@ -125,7 +140,11 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
    else
     timestamp++;
 
-   #define DO_LDS() { s_cpu.GPR_full[LDWhich] = LDValue; ReadAbsorb[LDWhich] = LDAbsorb; ReadFudge = LDWhich; ReadAbsorbWhich |= LDWhich & 0x1F; LDWhich = 0x22; }
+   #define DO_LDS_GPR(written) { \
+      if (LDWhich < 32 && (PGXP_GetModes() & (PGXP_MODE_MEMORY | PGXP_MODE_GTE))) \
+         PGXP_CPU_CommitLoad(LDWhich, LDValue, written); \
+      s_cpu.GPR_full[LDWhich] = LDValue; ReadAbsorb[LDWhich] = LDAbsorb; ReadFudge = LDWhich; ReadAbsorbWhich |= LDWhich & 0x1F; LDWhich = 0x22; }
+   #define DO_LDS() DO_LDS_GPR(0)
    #define BEGIN_OPF(name) op_##name: {
 
 #if HAVE_COMPUTED_GOTO && PSX_DISPATCH_REPLICATE
@@ -308,10 +327,10 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	result = GPR[rs] + GPR[rt];
 	ep = ((~(GPR[rs] ^ GPR[rt])) & (GPR[rs] ^ result)) & 0x80000000;
 
-	if (PGXP_GetModes() & PGXP_MODE_CPU)
+	if (!ep && (PGXP_GetModes() & PGXP_MODE_CPU))
 		PGXP_CPU_ADD(instr, result, GPR[rs], GPR[rt]);
 
-	DO_LDS();
+	DO_LDS_GPR(ep ? 0 : rd);
 
 	if(MDFN_UNLIKELY(ep))
 	{
@@ -338,10 +357,10 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
         result = GPR[rs] + immediate;
 	ep = ((~(GPR[rs] ^ immediate)) & (GPR[rs] ^ result)) & 0x80000000;
 
-	if (PGXP_GetModes() & PGXP_MODE_CPU)
+	if (!ep && (PGXP_GetModes() & PGXP_MODE_CPU))
 		PGXP_CPU_ADDI(instr, result, GPR[rs]);
 
-	DO_LDS();
+	DO_LDS_GPR(ep ? 0 : rt);
 
         if(MDFN_UNLIKELY(ep))
 	{
@@ -369,7 +388,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	if (PGXP_GetModes() & PGXP_MODE_CPU)
 		PGXP_CPU_ADDIU(instr, result, GPR[rs]);
 
-	DO_LDS();
+	DO_LDS_GPR(rt);
 
 	GPR[rt] = result;
 
@@ -395,7 +414,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	else if ((PGXP_GetModes() & PGXP_MODE_MEMORY) && rt == 0)
 		PGXP_CPU_ADDU_Identity(instr, result, GPR[rs]);
 
-	DO_LDS();
+	DO_LDS_GPR(rd);
 
 	GPR[rd] = result;
 
@@ -419,7 +438,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	if (PGXP_GetModes() & PGXP_MODE_CPU)
 		PGXP_CPU_AND(instr, result, GPR[rs], GPR[rt]);
 
-	DO_LDS();
+	DO_LDS_GPR(rd);
 
 	GPR[rd] = result;
 
@@ -442,7 +461,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	if (PGXP_GetModes() & PGXP_MODE_CPU)
 		PGXP_CPU_ANDI(instr, result, GPR[rs]);
 
-	DO_LDS();
+	DO_LDS_GPR(rt);
 
 	GPR[rt] = result;
 
@@ -726,11 +745,14 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 		LDValue = GTE_ReadDR(rd);
 
                 if (PGXP_GetModes() & PGXP_MODE_GTE)
-                   PGXP_GTE_MFC2(instr, LDValue, LDValue);
+                   PGXP_GTE_ReadDelayed(instr, LDValue);
 
 		break;
 
 	 case 0x04:		// MTC2	- Move to Coprocessor
+                if (PGXP_GetModes() & PGXP_MODE_GTE)
+                   PGXP_GTE_MTC2(instr, val, val);
+
 		DO_LDS();
 
 	        if(timestamp < gte_ts_done)
@@ -738,9 +760,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 
 		GTE_WriteDR(rd, val);
 
-                if (PGXP_GetModes() & PGXP_MODE_GTE)
-                   PGXP_GTE_MTC2(instr, val, val);
-                else if (PGXP_GetModes() & PGXP_MODE_PATCH)
+                if (PGXP_GetModes() & PGXP_MODE_PATCH)
                    PGXP_PictureSXY(rd, val);
 
 		break;
@@ -763,11 +783,14 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 		LDValue = GTE_ReadCR(rd);
 
                 if (PGXP_GetModes() & PGXP_MODE_GTE)
-                   PGXP_GTE_CFC2(instr, LDValue, LDValue);
+                   PGXP_GTE_ReadDelayed(instr, LDValue);
 
 		break;
 
 	 case 0x06:		// CTC2
+                if (PGXP_GetModes() & PGXP_MODE_GTE)
+                   PGXP_GTE_CTC2(instr, val, val);
+
 		DO_LDS();
 
  	        if(timestamp < gte_ts_done)
@@ -775,8 +798,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 
 		GTE_WriteCR(rd, val);
 
-                if (PGXP_GetModes() & PGXP_MODE_GTE)
-                   PGXP_GTE_CTC2(instr, val, val);
+
 
 		break;
 
@@ -934,7 +956,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	 /* PGXP's value goes with the word: the GPU reads it from the
 	  * port as the word is written */
 	 if (PGXP_GetModes() & PGXP_MODE_GTE)
-            PGXP_GTE_SWC2(instr, value, address);
+            PGXP_GTE_SWC2(instr, value, PGXP_StoreAddress(address));
 	 else if (PGXP_GetModes() & PGXP_MODE_PATCH)
             PGXP_PictureStore(rt, value, address);
 
@@ -1176,10 +1198,11 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 
 	HI = GPR[rs];
 
-	DO_LDS();
+
 
 	if (PGXP_GetModes() & PGXP_MODE_CPU)
 		PGXP_CPU_MTHI(instr, HI, GPR[rs]);
+	DO_LDS();
 
     END_OPF;
 
@@ -1218,13 +1241,14 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 
 	result = (int64_t)(int32_t)GPR[rs] * (int32_t)GPR[rt];
 	muldiv_ts_done = timestamp + MULT_Tab24[MDFN_lzcount32((GPR[rs] ^ ((int32_t)GPR[rs] >> 31)) | 0x400)];
-	DO_LDS();
+
 
 	LO = result;
 	HI = result >> 32;
 
 	if (PGXP_GetModes() & PGXP_MODE_CPU)
 		PGXP_CPU_MULT(instr, HI, LO, GPR[rs], GPR[rt]);
+	DO_LDS();
 
     END_OPF;
 
@@ -1243,13 +1267,14 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 
 	result = (uint64_t)GPR[rs] * GPR[rt];
 	muldiv_ts_done = timestamp + MULT_Tab24[MDFN_lzcount32(GPR[rs] | 0x400)];
-	DO_LDS();
+
 
 	LO = result;
 	HI = result >> 32;
 
 	if (PGXP_GetModes() & PGXP_MODE_CPU)
 		PGXP_CPU_MULTU(instr, HI, LO, GPR[rs], GPR[rt]);
+	DO_LDS();
 
     END_OPF;
 
@@ -1272,7 +1297,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	if (PGXP_GetModes() & PGXP_MODE_CPU)
 		PGXP_CPU_NOR(instr, result, GPR[rs], GPR[rt]);
 
-	DO_LDS();
+	DO_LDS_GPR(rd);
 
 	GPR[rd] = result;
 
@@ -1296,7 +1321,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	if (PGXP_GetModes() & PGXP_MODE_CPU)
 		PGXP_CPU_OR(instr, result, GPR[rs], GPR[rt]);
 
-	DO_LDS();
+	DO_LDS_GPR(rd);
 
 	GPR[rd] = result;
 
@@ -1320,7 +1345,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	if (PGXP_GetModes() & PGXP_MODE_CPU)
 		PGXP_CPU_ORI(instr, result, GPR[rs]);
 
-	DO_LDS();
+	DO_LDS_GPR(rt);
 
 	GPR[rt] = result;
 
@@ -1344,7 +1369,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	if (PGXP_GetModes() & PGXP_MODE_CPU)
 		PGXP_CPU_SLL(instr, result, GPR[rt]);
 
-	DO_LDS();
+	DO_LDS_GPR(rd);
 
 	GPR[rd] = result;
 
@@ -1369,7 +1394,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	if (PGXP_GetModes() & PGXP_MODE_CPU)
 		PGXP_CPU_SLLV(instr, result, GPR[rt], GPR[rs]);
 
-	DO_LDS();
+	DO_LDS_GPR(rd);
 
 	GPR[rd] = result;
 
@@ -1393,7 +1418,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	if (PGXP_GetModes() & PGXP_MODE_CPU)
 		PGXP_CPU_SLT(instr, result, GPR[rs], GPR[rt]);
 
-	DO_LDS();
+	DO_LDS_GPR(rd);
 
 	GPR[rd] = result;
 
@@ -1417,7 +1442,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	if (PGXP_GetModes() & PGXP_MODE_CPU)
 		PGXP_CPU_SLTI(instr, result, GPR[rs]);
 
-	DO_LDS();
+	DO_LDS_GPR(rt);
 
 	GPR[rt] = result;
 
@@ -1441,7 +1466,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	if (PGXP_GetModes() & PGXP_MODE_CPU)
 		PGXP_CPU_SLTIU(instr, result, GPR[rs]);
 
-	DO_LDS();
+	DO_LDS_GPR(rt);
 
 	GPR[rt] = result;
 
@@ -1466,7 +1491,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	if (PGXP_GetModes() & PGXP_MODE_CPU)
 		PGXP_CPU_SLTU(instr, result, GPR[rs], GPR[rt]);
 
-	DO_LDS();
+	DO_LDS_GPR(rd);
 
 	GPR[rd] = result;
 
@@ -1490,7 +1515,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	if (PGXP_GetModes() & PGXP_MODE_CPU)
 		PGXP_CPU_SRA(instr, result, GPR[rt]);
 
-	DO_LDS();
+	DO_LDS_GPR(rd);
 
 	GPR[rd] = result;
 
@@ -1515,7 +1540,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	if (PGXP_GetModes() & PGXP_MODE_CPU)
 		PGXP_CPU_SRAV(instr, result, GPR[rt], GPR[rs]);
 
-	DO_LDS();
+	DO_LDS_GPR(rd);
 
 	GPR[rd] = result;
 
@@ -1539,7 +1564,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	if (PGXP_GetModes() & PGXP_MODE_CPU)
 		PGXP_CPU_SRL(instr, result, GPR[rt]);
 
-	DO_LDS();
+	DO_LDS_GPR(rd);
 
 	GPR[rd] = result;
 
@@ -1563,7 +1588,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	if (PGXP_GetModes() & PGXP_MODE_CPU)
 		PGXP_CPU_SRLV(instr, result, GPR[rt], GPR[rs]);
 
-	DO_LDS();
+	DO_LDS_GPR(rd);
 
 	GPR[rd] = result;
 
@@ -1587,10 +1612,10 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	result = GPR[rs] - GPR[rt];
 	ep = (((GPR[rs] ^ GPR[rt])) & (GPR[rs] ^ result)) & 0x80000000;
 
-	if (PGXP_GetModes() & PGXP_MODE_CPU)
+	if (!ep && (PGXP_GetModes() & PGXP_MODE_CPU))
 		PGXP_CPU_SUB(instr, result, GPR[rs], GPR[rt]);
 
-	DO_LDS();
+	DO_LDS_GPR(ep ? 0 : rd);
 
 	if(MDFN_UNLIKELY(ep))
 	{
@@ -1620,7 +1645,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	if (PGXP_GetModes() & PGXP_MODE_CPU)
 		PGXP_CPU_SUBU(instr, result, GPR[rs], GPR[rt]);
 
-	DO_LDS();
+	DO_LDS_GPR(rd);
 
 	GPR[rd] = result;
 
@@ -1655,7 +1680,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	if (PGXP_GetModes() & PGXP_MODE_CPU)
 		PGXP_CPU_XOR(instr, result, GPR[rs], GPR[rt]);
 
-	DO_LDS();
+	DO_LDS_GPR(rd);
 
 	GPR[rd] = result;
 
@@ -1678,7 +1703,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	if (PGXP_GetModes() & PGXP_MODE_CPU)
 		PGXP_CPU_XORI(instr, result, GPR[rs]);
 
-	DO_LDS();
+	DO_LDS_GPR(rt);
 
 	GPR[rt] = result;
     END_OPF;
@@ -1709,7 +1734,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	LDValue = (int32_t)(int8_t)CPU_READ_u8(address);
 
 	if (PGXP_GetModes() & PGXP_MODE_MEMORY)
-		PGXP_CPU_LB(instr, LDValue, address);
+		PGXP_CPU_LoadDelayed(instr, LDValue, address);
     END_OPF;
 
     //
@@ -1734,7 +1759,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	LDValue = CPU_READ_u8(address);
 
 	if (PGXP_GetModes() & PGXP_MODE_MEMORY)
-		PGXP_CPU_LBU(instr, LDValue, address);
+		PGXP_CPU_LoadDelayed(instr, LDValue, address);
     END_OPF;
 
     //
@@ -1767,8 +1792,8 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	 LDWhich = rt;
          LDValue = (int32_t)(int16_t)CPU_READ_u16(address);
 	}
-	if (PGXP_GetModes() & PGXP_MODE_MEMORY)
-		PGXP_CPU_LH(instr, LDValue, address);
+	if (!(address & 1) && (PGXP_GetModes() & PGXP_MODE_MEMORY))
+		PGXP_CPU_LoadDelayed(instr, LDValue, address);
     END_OPF;
 
     //
@@ -1802,8 +1827,8 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
          LDValue = CPU_READ_u16(address);
 	}
 
-	if (PGXP_GetModes() & PGXP_MODE_MEMORY)
-		PGXP_CPU_LHU(instr, LDValue, address);
+	if (!(address & 1) && (PGXP_GetModes() & PGXP_MODE_MEMORY))
+		PGXP_CPU_LoadDelayed(instr, LDValue, address);
     END_OPF;
 
 
@@ -1838,8 +1863,8 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
          LDValue = CPU_READ_u32(address, false, false);
 	}
 
-	if (PGXP_GetModes() & PGXP_MODE_MEMORY)
-		PGXP_CPU_LW(instr, LDValue, address);
+	if (!(address & 3) && (PGXP_GetModes() & PGXP_MODE_MEMORY))
+		PGXP_CPU_LoadDelayed(instr, LDValue, address);
     END_OPF;
 
     //
@@ -1856,10 +1881,9 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 
 	address = GPR[rs] + immediate;
 
-	CPU_WRITE_u8(&timestamp, address, GPR[rt]);
-
 	if (PGXP_GetModes() & PGXP_MODE_MEMORY)
-		PGXP_CPU_SB(instr, GPR[rt], address);
+		PGXP_CPU_SB(instr, GPR[rt], PGXP_StoreAddress(address));
+	CPU_WRITE_u8(&timestamp, address, GPR[rt]);
 
 	DO_LDS();
     END_OPF;
@@ -1884,10 +1908,11 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	 new_PC = CPU_Exception(EXCEPTION_ADES, PC, new_PC, instr);
 	}
 	else
+	{
+	 if (PGXP_GetModes() & PGXP_MODE_MEMORY)
+		PGXP_CPU_SH(instr, GPR[rt], PGXP_StoreAddress(address));
 	 CPU_WRITE_u16(&timestamp, address, GPR[rt]);
-
-	if (PGXP_GetModes() & PGXP_MODE_MEMORY)
-		PGXP_CPU_SH(instr, GPR[rt], address);
+	}
 
 	DO_LDS();
     END_OPF;
@@ -1916,7 +1941,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	 /* PGXP's value goes with the word: the GPU reads it from the
 	  * port as the word is written */
 	 if (PGXP_GetModes() & PGXP_MODE_MEMORY)
-		PGXP_CPU_SW(instr, GPR[rt], address);
+		PGXP_CPU_SW(instr, GPR[rt], PGXP_StoreAddress(address));
 
 	 CPU_WRITE_u32(&timestamp, address, GPR[rt], false);
 	}
@@ -1969,7 +1994,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	}
 
         if (PGXP_GetModes() & PGXP_MODE_MEMORY)
-	   PGXP_CPU_LWL(instr, LDValue, address);
+	   PGXP_CPU_LoadDelayed(instr, LDValue, address);
 
     END_OPF;
 
@@ -1987,6 +2012,9 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 
         address = GPR[rs] + immediate;
 
+	/* GPU ports copy their metadata while accepting the native word. */
+	if (PGXP_GetModes() & PGXP_MODE_MEMORY)
+	   PGXP_CPU_SWL(instr, GPR[rt], PGXP_StoreAddress(address));
 	switch(address & 0x3)
 	{
 	 case 0: CPU_WRITE_u8(&timestamp, address & ~3, GPR[rt] >> 24);
@@ -2001,9 +2029,6 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	 case 3: CPU_WRITE_u32(&timestamp, address & ~3, GPR[rt] >> 0, false);
 		 break;
 	}
-        if (PGXP_GetModes() & PGXP_MODE_MEMORY)
-	   PGXP_CPU_SWL(instr, GPR[rt], address);
-
 	DO_LDS();
 
     END_OPF;
@@ -2051,7 +2076,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	}
 
         if (PGXP_GetModes() & PGXP_MODE_MEMORY)
-	   PGXP_CPU_LWR(instr, LDValue, address);
+	   PGXP_CPU_LoadDelayed(instr, LDValue, address);
 
     END_OPF;
 
@@ -2069,6 +2094,8 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 
         address = GPR[rs] + immediate;
 
+	if (PGXP_GetModes() & PGXP_MODE_MEMORY)
+		PGXP_CPU_SWR(instr, GPR[rt], PGXP_StoreAddress(address));
 	switch(address & 0x3)
 	{
 	 case 0: CPU_WRITE_u32(&timestamp, address, GPR[rt], false);
@@ -2083,10 +2110,6 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	 case 3: CPU_WRITE_u8(&timestamp, address, GPR[rt]);
 		 break;
 	}
-
-        if (PGXP_GetModes() & PGXP_MODE_MEMORY)
-		PGXP_CPU_SWR(instr, GPR[rt], address);
-
 
 	DO_LDS();
 
@@ -2191,7 +2214,17 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
   if (timestamp >= 0 && PC != oldpc)
      print_for_big_ass_debugger(timestamp, PC);
 #endif
- } while(MDFN_LIKELY(CPU_RUN_EVENTS(timestamp)));
+  if (pipeline_ready && next_event_ts == slice_deadline)
+   next_event_ts = saved_deadline;
+  if (!CPU_RUN_EVENTS(timestamp))
+   break;
+  if (pipeline_ready && (LDWhich == 0 || LDWhich >= 32) && !BDBT &&
+      new_PC == PC + 4 && gte_ts_done <= timestamp && muldiv_ts_done <= timestamp)
+  {
+   *pipeline_ready = true;
+   break;
+  }
+ } while(1);
 
 #if CPU_RUN_WATCH
  if(MDFN_UNLIKELY(cpu_poll.num))

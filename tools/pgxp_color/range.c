@@ -18,6 +18,7 @@
 #include <string.h>
 #include <stdint.h>
 
+#include "pgxp_gte.h"
 #include "pgxp_gpu.h"
 #include "pgxp_value.h"
 #include "pgxp_types.h"
@@ -51,11 +52,9 @@ static uint32_t gte_pack(int32_t m1, int32_t m2, int32_t m3)
 
 static void push(int32_t m1, int32_t m2, int32_t m3, uint32_t word)
 {
-   cb0.x     = (float)m1 / 16.0f;
-   cb0.y     = (float)m2 / 16.0f;
-   cb0.z     = (float)m3 / 16.0f;
-   cb0.value = word;
-   cb0.flags = VALID_ALL;
+   PGXP_pushRGBf((float)m1 / 16.0f, (float)m2 / 16.0f,
+         (float)m3 / 16.0f, word);
+   cb0 = *PGXP_GTE_DataReg(22);
    PGXP_WriteCB(&cb0, 0);
 }
 

@@ -122,7 +122,7 @@ int main(void)
    check("SXY2 restored", PGXP_GTE_DataReg(14)->value == a_word &&
          PGXP_GTE_DataReg(14)->x == 10.f);
    check("A vertex cached after load", cached_w(a_word) == 512.f);
-   check("B vertex not cached after load", cached_w(b_word) == 0.f);
+   check("B vertex not cached after load", cached_w(b_word) == 1.f);
    PGXP_StateRelease(slot, gen);
    check("released state refused", !PGXP_StatePrepare(slot, gen));
 
