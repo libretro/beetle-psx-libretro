@@ -58,6 +58,15 @@ static PGXP_value *CB[16] = {
 	&pgxp_cb_none, &pgxp_cb_none, &pgxp_cb_none, &pgxp_cb_none
 };
 
+void PGXP_InitGPU(void)
+{
+	unsigned i;
+	memset(FIFO, 0, sizeof(FIFO));
+	for (i = 0; i < sizeof(CB) / sizeof(CB[0]); i++)
+		CB[i] = &pgxp_cb_none;
+	PGXP_InvalidateVertexCache();
+}
+
 void PGXP_WriteFIFO(PGXP_value* pV, uint32_t pos)
 {
 	assert(pos < 32);
@@ -257,6 +266,20 @@ void PGXP_FreeVertexCache(void)
 		vertexCache = NULL;
 	}
 	cacheMode = mode_init;
+	/* No allocation retains old tags, so this epoch can safely restart. */
+	cacheGen = 0;
+}
+
+void PGXP_InvalidateVertexCache(void)
+{
+	if (cacheGen == 0x7fffffffu && vertexCache)
+	{
+		memset(vertexCache, 0, VERTEX_CACHE_SIZE * sizeof(*vertexCache));
+		memset(vertex_page_gen, 0, sizeof(vertex_page_gen));
+		cacheGen = 0;
+	}
+	cacheGen++;
+	cacheMode = mode_init;
 }
 
 void PGXP_CacheVertex(int16_t sx, int16_t sy, const PGXP_value* _pVertex)
@@ -278,8 +301,7 @@ void PGXP_CacheVertex(int16_t sx, int16_t sy, const PGXP_value* _pVertex)
 		 * many frames issues no writes in those frames, so no
 		 * generation opens and its entries stay legitimately live.
 		 * Only a fresh transform batch retires the old one. */
-		if (cacheGen < 0x7FFFFFFFu)
-			cacheGen++;
+		PGXP_InvalidateVertexCache();
 		cacheMode = mode_write;
 	}
 
@@ -531,6 +553,7 @@ static uint32_t color_stats[4]; /* attempts, hits, value miss, quant miss */
  * used no matter how bright it is. Buckets are on the peak channel relative
  * to the 255 ceiling, so bucket 0 is a colour that would clip slightly and
  * bucket 3 is one the GTE computed at more than twice white. */
+#if PGXP_DIAG
 static uint32_t color_over;          /* accepted words with any channel > 255 */
 static uint32_t color_over_bucket[4];/* (1,1.25] (1.25,1.5] (1.5,2] (2,inf) */
 static float    color_peak;          /* largest channel seen, 8-bit scale */
@@ -556,6 +579,7 @@ static void color_note_range(float r, float g, float b)
    else if (ratio <= 2.0f)  color_over_bucket[2]++;
    else                     color_over_bucket[3]++;
 }
+#endif
 
 /* Requantize a shadow channel exactly as gte.c's MAC_to_RGB_FIFO did:
  * MACn >> 4 is an arithmetic shift (floor), then Lm_C saturates to
@@ -585,7 +609,7 @@ int PGXP_GetColor(const uint32_t offset, const uint32_t* addr, float* out_rgb)
 
 	COLOR_STAT(0);
 
-	if (col && ((col->flags & VALID_012) == VALID_012) &&
+	if (col && (col->flags & PGXP_COLOR) &&
 	    (((col->value ^ word) & 0x00FFFFFFu) == 0))
 	{
 		/* Byte 3 is the GP0 command code and is excluded from the value
@@ -606,7 +630,9 @@ int PGXP_GetColor(const uint32_t offset, const uint32_t* addr, float* out_rgb)
 			/* Recorded whether or not the caller wanted the value: the
 			 * measurement slice passes NULL and this is the number it
 			 * exists to collect. */
+#if PGXP_DIAG
 			color_note_range(col->x, col->y, col->z);
+#endif
 			COLOR_STAT(1);
 			ok = 1;
 		}
@@ -647,6 +673,7 @@ int PGXP_GetFog(const uint32_t offset, const uint32_t* addr,
 
 void PGXP_GetColorRangeStats(uint32_t *over, uint32_t buckets[4], float *peak)
 {
+#if PGXP_DIAG
 	if (over)
 		*over = color_over;
 	if (buckets)
@@ -658,6 +685,14 @@ void PGXP_GetColorRangeStats(uint32_t *over, uint32_t buckets[4], float *peak)
 	}
 	if (peak)
 		*peak = color_peak;
+#else
+	if (over)
+		*over = 0;
+	if (buckets)
+		memset(buckets, 0, 4 * sizeof(*buckets));
+	if (peak)
+		*peak = 0.f;
+#endif
 }
 
 void PGXP_GetColorStats(uint32_t stats[4])
@@ -912,10 +947,16 @@ int PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutp
 	int16_t psxX = (int16_t)(psxWord & 0xFFFF);
 	int16_t psxY = (int16_t)(psxWord >> 16);
 
+	/* Missing precision must still produce a completely initialized vertex. */
+	pOutput->z = 0.95f;
+	pOutput->w = 1.f;
+	pOutput->valid_w = 0;
+
 	/* With PGXP_MODE_PATCH the value is the one the game stored from the
 	 * GTE at this corner's place in memory, the vertex itself whatever
 	 * else shares its pixel; without one, the picture's table decides */
 	if (vert && ((vert->flags & VALID_01) == VALID_01) && (vert->value == psxWord)
+			&& isfinite(vert->x) && isfinite(vert->y)
 			&& (!(PGXP_GetModes() & PGXP_MODE_PATCH)
 				|| PGXP_PictureFresh(vert->count)))
 	{
@@ -923,13 +964,10 @@ int PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutp
 		pOutput->x = (vert->x + xOffs);
 		pOutput->y = (vert->y + yOffs);
 		pOutput->z = 0.95f;
-		pOutput->w = vert->z;
-		pOutput->valid_w = 1;
-
-		if ((vert->flags & VALID_2) != VALID_2)
+		if ((vert->flags & VALID_2) == VALID_2 && isfinite(vert->z))
 		{
-			/* This value does not have a valid W coordinate */
-			pOutput->valid_w = 0;
+			pOutput->w = vert->z;
+			pOutput->valid_w = 1;
 		}
 	}
 	else if ((PGXP_GetModes() & PGXP_MODE_PATCH)
@@ -949,9 +987,10 @@ int PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutp
 		 * separate local rather than aliasing `vert`.  A non-NULL
 		 * return is already fully validated - current generation,
 		 * unambiguous - so there is no flag test to repeat here. */
-		PGXP_cache_entry* cache_vert = (PGXP_GetModes() & PGXP_VERTEX_CACHE)
+		PGXP_cache_entry* cache_vert = (PGXP_GetModes() & PGXP_VERTEX_CACHE) &&
+			!(vert && vert->value == psxWord && (vert->flags & PGXP_COLOR))
 			? PGXP_GetCachedVertex(psxX, psxY) : NULL;
-		if (cache_vert)
+		if (cache_vert && isfinite(cache_vert->x) && isfinite(cache_vert->y))
 		{
 			/* a value is found, it is from the current session and is unambiguous (there was only one value recorded at that position) */
 			pOutput->x = cache_vert->x + xOffs;
@@ -989,10 +1028,15 @@ int PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutp
 	 * normal inputs (vert->x + xOffs in -2048..2046 -> * 65536 is
 	 * < 2^28, well within int32) it's fine. */
 	{
-		float x = pOutput->x * (1 << 16);
-		float y = pOutput->y * (1 << 16);
-		int32_t ix = (int32_t)x;
-		int32_t iy = (int32_t)y;
+		double x = (double)pOutput->x * 65536.0;
+		double y = (double)pOutput->y * 65536.0;
+		int32_t ix, iy;
+		if (x < -2147483648.0 || x >= 2147483648.0)
+			x = fmod(x, 134217728.0);
+		if (y < -2147483648.0 || y >= 2147483648.0)
+			y = fmod(y, 134217728.0);
+		ix = (int32_t)x;
+		iy = (int32_t)y;
 		ix &= 0x07FFFFFF; if (ix & 0x04000000) ix |= ~0x07FFFFFF;
 		iy &= 0x07FFFFFF; if (iy & 0x04000000) iy |= ~0x07FFFFFF;
 		pOutput->x = (float)ix / (1 << 16);

@@ -296,7 +296,8 @@ static int vertex_cache(void)
        PGXP_VertexCacheBytes() != 0 ||
        lo_word != 0x03FFFC00u || hi_word != 0xFC0003FFu ||
        lo.x != -1024.f || lo.w != 1024.f ||
-       hi.x != 1023.f || hi.w != 1024.f || off.w != 0.f)
+       hi.x != 1023.f || hi.w != 1024.f || off.x != 1023.f ||
+       off.w != 1.f || off.valid_w)
    {
       fprintf(stderr, "Vertex cache failed: bytes %lu %lu %lu, "
             "words %08x %08x, lo %.9g %.9g, hi %.9g %.9g, off w %.9g\n",
