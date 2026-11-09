@@ -952,13 +952,13 @@ int PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutp
 	pOutput->w = 1.f;
 	pOutput->valid_w = 0;
 
-	/* With PGXP_MODE_PATCH the value is the one the game stored from the
-	 * GTE at this corner's place in memory, the vertex itself whatever
-	 * else shares its pixel; without one, the picture's table decides */
-	if (vert && ((vert->flags & VALID_01) == VALID_01) && (vert->value == psxWord)
-			&& isfinite(vert->x) && isfinite(vert->y)
-			&& (!(PGXP_GetModes() & PGXP_MODE_PATCH)
-				|| PGXP_PictureFresh(vert->count)))
+	/* Patch Manager uses the current picture's projected corner. For
+	 * ordinary PGXP, limit unprojected CPU coordinates to nearby values. */
+	if (vert && ((vert->flags & VALID_01) == VALID_01) && (vert->value == psxWord) &&
+		isfinite(vert->x) && isfinite(vert->y) &&
+		((PGXP_GetModes() & PGXP_MODE_PATCH) ? PGXP_PictureFresh(vert->count) :
+		 ((vert->flags & VALID_2) || vert->count ||
+		  (fabsf(vert->x - psxX) <= 8.f && fabsf(vert->y - psxY) <= 8.f))))
 	{
 		/* There is a value here with valid X and Y coordinates */
 		pOutput->x = (vert->x + xOffs);
