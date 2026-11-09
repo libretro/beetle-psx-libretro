@@ -413,6 +413,7 @@ int main(void)
    }
    failed |= fractional_projection(0);
    failed |= fractional_projection(PGXP_MODE_CPU);
+   failed |= fractional_projection(PGXP_DEPTH_BUFFER);
    failed |= fifo_order();
    failed |= lwc2_sources();
    failed |= vertex_cache();

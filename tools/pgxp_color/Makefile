@@ -47,6 +47,7 @@ check: oracle transport range precision isolation gte_projection state
 	./state
 	./precision
 	./isolation
+	./gte_projection
 
 clean:
 	rm -f oracle transport range precision isolation gte_projection state
