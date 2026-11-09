@@ -188,6 +188,20 @@ void PGXP_pushSXYZ2f(float _x, float _y, float _z, uint32_t _v)
 	sxy2->flags	= VALID_ALL;
 	sxy2->count	= vertex_push_count++;
 
+	if (modes & PGXP_NORMALIZE_STORED_DEPTH)
+	{
+		PGXP_value *depth = gte_data(19);
+		uint32_t sz = GTE_ReadDR(19);
+
+		/* SZ3 and SXY2 are produced by the same projection. A later
+		 * guest store can supply the scale of this particular vertex. */
+		SetValue(depth, sz);
+		depth->flags = VALID_01 | PGXP_DEPTH_SCALAR;
+		depth->count = sxy2->count;
+		depth->z = sxy2->z;
+		depth->gFlags = (uint16_t)sz;
+	}
+
 	/* PGXP_GetVertex consults the cache only while this mode is set. */
 	if (modes & PGXP_VERTEX_CACHE)
 	{
@@ -343,17 +357,18 @@ int PGXP_NCLIP_sign(void)
 
 static void PGXP_MTC2_int(const PGXP_value *value, uint32_t reg)
 {
-	switch(reg)
+	PGXP_value *dest;
+	if (reg == 31)
+		return;
+	if (reg == 15)
 	{
-		case 15:
-			*ring_push(sxy_ring, &sxy_head) = *value;
-			break;
-
-		case 31:
-			return;
+		dest = ring_push(sxy_ring, &sxy_head);
+		*dest = *value;
+		dest->flags &= ~PGXP_DEPTH_TAGS;
 	}
-
-	*gte_data(reg) = *value;
+	dest = gte_data(reg);
+	*dest = *value;
+	dest->flags &= ~PGXP_DEPTH_TAGS;
 }
 
 /* ============================================================
