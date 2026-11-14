@@ -6398,7 +6398,7 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
    static TTGpuBackend vk_tt_make_backend(Renderer *self);
    static void renderer_dispatch(Renderer *self,
          PrimitiveInfoVec *scissors,
-         bool textured);
+         bool textured, bool projected);
    static void renderer_render_opaque_primitives(Renderer *self,
          PrimitiveInfoVec *scissors);
    static void renderer_render_semi_transparent_primitives(Renderer *self, SemiTransparentStateVec *states);
@@ -6512,7 +6512,7 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
       commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 4, 0, VK_FORMAT_R16G16B16A16_SINT, offsetof(BufferVertex, u));
       commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 5, 0, VK_FORMAT_R16G16B16A16_UINT, offsetof(BufferVertex, min_u));
 
-      renderer_dispatch(self, scissors, true);
+      renderer_dispatch(self, scissors, true, depth);
    }
 
    static void renderer_render_opaque_texture_primitives(Renderer *self,
@@ -6532,7 +6532,7 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
       commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 4, 0, VK_FORMAT_R16G16B16A16_SINT, offsetof(BufferVertex, u));
       commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 5, 0, VK_FORMAT_R16G16B16A16_UINT, offsetof(BufferVertex, min_u));
 
-      renderer_dispatch(self, scissors, true);
+      renderer_dispatch(self, scissors, true, depth);
    }
 
 
@@ -12194,7 +12194,7 @@ static void renderer_dispatch_set_scaled_read_texture(Renderer *self,
 }
 
 static bool renderer_primitive_info_sort_gt(const PrimitiveInfo *a,
-      const PrimitiveInfo *b)
+      const PrimitiveInfo *b, bool projected)
 {
    if (a->offset_uv != b->offset_uv)
       return a->offset_uv > b->offset_uv;
@@ -12208,13 +12208,15 @@ static bool renderer_primitive_info_sort_gt(const PrimitiveInfo *a,
       return hd_handle_gt(&a->hd_texture_index, &b->hd_texture_index);
    if (a->scissor_index != b->scissor_index)
       return a->scissor_index > b->scissor_index;
-   return a->triangle_index > b->triangle_index;
+   /* Equal-depth projected triangles use incoming GP0 order. */
+   return projected ? a->triangle_index < b->triangle_index :
+      a->triangle_index > b->triangle_index;
 }
 
 /* Into descending primitive_info_sort_gt order, a total order: a bottom-up
  * merge sort through the queue's scratch, which allocates nothing once that
  * holds the queue, where qsort's merge sort allocates each time. */
-static void renderer_sort_primitives(Renderer *self, PrimitiveInfoVec *v)
+static void renderer_sort_primitives(Renderer *self, PrimitiveInfoVec *v, bool projected)
 {
    const unsigned n = (unsigned)PrimitiveInfoVec_size(v);
    PrimitiveInfo *src = PrimitiveInfoVec_data(v);
@@ -12233,7 +12235,7 @@ static void renderer_sort_primitives(Renderer *self, PrimitiveInfoVec *v)
       {
          PrimitiveInfo t = src[j];
          unsigned k = j;
-         while (k > i && renderer_primitive_info_sort_gt(&t, &src[k - 1]))
+         while (k > i && renderer_primitive_info_sort_gt(&t, &src[k - 1], projected))
          {
             src[k] = src[k - 1];
             k--;
@@ -12249,7 +12251,7 @@ static void renderer_sort_primitives(Renderer *self, PrimitiveInfoVec *v)
          unsigned hi  = i + 2 * width < n ? i + 2 * width : n;
          unsigned a = i, b = mid, o = i;
          while (a < mid && b < hi)
-            dst[o++] = renderer_primitive_info_sort_gt(&src[b], &src[a])
+            dst[o++] = renderer_primitive_info_sort_gt(&src[b], &src[a], projected)
                   ? src[b++] : src[a++];
          while (a < mid)
             dst[o++] = src[a++];
@@ -12264,7 +12266,7 @@ static void renderer_sort_primitives(Renderer *self, PrimitiveInfoVec *v)
 
 static void renderer_dispatch(Renderer *self,
       PrimitiveInfoVec *scissors,
-      bool textured){
+      bool textured, bool projected){
    const PrimitiveInfo *pi;
    unsigned to_draw;
    uint32_t *index;
@@ -12279,7 +12281,7 @@ static void renderer_dispatch(Renderer *self,
 
    if (!size)
       return;
-   renderer_sort_primitives(self, scissors);
+   renderer_sort_primitives(self, scissors, projected);
 
    /* The queue's triangles, in the order sorted, as indices into the
     * render pass's vertices. NULL when the device is out of host-visible
@@ -12367,7 +12369,7 @@ static void renderer_render_opaque_primitives(Renderer *self,
    renderer_set_opaque_primitive_spec_constants(self, TransMode_Opaque);
    commandbuffer_set_primitive_topology(cbh_get(&self->cmd), VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
 
-   renderer_dispatch(self, scissors, false);
+   renderer_dispatch(self, scissors, false, false);
 }
 
 static void renderer_hd_texture_uniforms(Renderer *self,
