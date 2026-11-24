@@ -417,6 +417,25 @@ void MFC2(int reg) {
 
 void PGXP_GTE_MFC2(uint32_t instr, uint32_t rtVal, uint32_t rdVal)
 {
+#if defined(__ANDROID__) && defined(__aarch64__)
+	/* CPU[Rt] = GTE_D[Rd] */
+	uint32_t reg = rt(instr);
+	PGXP_value *source, *dest;
+	uint32_t flags;
+
+	if (!reg)
+		return;
+
+	source = PGXP_ReadDataRegister(rd(instr));
+	dest = &CPU_reg[reg];
+	Validate(source, rdVal);
+	flags = source->flags;
+	if ((flags & PGXP_COLOR) && !(PGXP_GetModes() & PGXP_MODE_CPU))
+		flags &= ~PGXP_COLOR;
+	*dest = *source;
+	dest->flags = flags;
+	dest->value = rtVal;
+#else
 	/* CPU[Rt] = GTE_D[Rd] */
 	PGXP_value *value = PGXP_ReadDataRegister(rd(instr));
 	if (rt(instr) == 0)
@@ -426,6 +445,7 @@ void PGXP_GTE_MFC2(uint32_t instr, uint32_t rtVal, uint32_t rdVal)
 	CPU_reg[rt(instr)] = *value;
 	CPU_reg[rt(instr)].value = rtVal;
 	PGXP_CPU_ValidateColor(&CPU_reg[rt(instr)]);
+#endif
 }
 
 void PGXP_GTE_ReadDelayed(uint32_t instr, uint32_t value)
@@ -441,10 +461,10 @@ void PGXP_GTE_ReadDelayed(uint32_t instr, uint32_t value)
 
 void PGXP_GTE_MTC2(uint32_t instr, uint32_t rdVal, uint32_t rtVal)
 {
-	/* GTE_D[Rd] = CPU[Rt] */
-	Validate(&CPU_reg[rt(instr)], rtVal);
-	PGXP_MTC2_int(&CPU_reg[rt(instr)], rd(instr));
-	(*gte_data(rd(instr))).value = rdVal;
+	PGXP_value *source = &CPU_reg[rt(instr)];
+	Validate(source, rtVal);
+	PGXP_MTC2_int(source, rd(instr));
+	gte_data(rd(instr))->value = rdVal;
 }
 
 void PGXP_GTE_CFC2(uint32_t instr, uint32_t rtVal, uint32_t rdVal)

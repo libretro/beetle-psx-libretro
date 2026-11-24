@@ -681,6 +681,20 @@ void ValidateAndCopyMem(PGXP_value* dest, uint32_t addr, uint32_t value)
 	*dest = *ValidateAndBorrowMem(addr, value);
 }
 
+#if defined(__ANDROID__) && defined(__aarch64__)
+/* Keep the CPU load with its copy so the register and memory owners can
+ * be resolved once. Color filtering applies only to the register copy. */
+void PGXP_CPU_LW(uint32_t instr, uint32_t value, uint32_t addr)
+{
+	uint32_t reg = (instr >> 16) & 31;
+	if (reg)
+	{
+		CPU_reg[reg] = *ValidateAndBorrowMem(addr, value);
+		PGXP_CPU_ValidateColor(&CPU_reg[reg]);
+	}
+}
+#endif
+
 void ValidateAndCopyMem16(PGXP_value* dest, uint32_t addr, uint32_t value, int sign)
 {
 	uint32_t validMask = 0;
