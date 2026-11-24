@@ -40,7 +40,7 @@ trap 'rm -rf "$WORK"' EXIT
 HOST="$(pwd)/$HOST"
 
 fail=0
-for case in load reset reload stale; do
+for case in load missing reset reload stale; do
    for mode in disabled execute run_interpreter; do
       (cd "$WORK" && "$HOST" "$CORE" "$case" "$mode") || fail=1
    done
