@@ -191,6 +191,58 @@ static void check_ctr_culling(void)
    }
 }
 
+static void check_tr2_culling(void)
+{
+   static const struct {
+      const char *boot;
+      const char *serial;
+   } discs[] = {
+      { "cdrom:SLUS_004.37;1", "SLUS-00437" },
+      { "cdrom:\\SLUS_004.37A;1", "SLUS-00437" },
+      { "cdrom:\\SLES_007.18;1", "SLES-00718" },
+      { "cdrom:\\SLES_007.19;1", "SLES-00719" },
+      { "cdrom:\\SLES_007.20;1", "SLES-00720" },
+      { "cdrom:\\SLES_001.07;1", "SLES-00107" },
+      { "cdrom:\\SLPS_012.00;1", "SLPS-01200" }
+   };
+   static const char *const controls[] = {
+      "SCUS-94194", "SCES-00107", "SLED-01036", "SLPM-80168"
+   };
+   const uint32_t expected_settings =
+      BEETLE_DB_PORT1_SUPPORT(BEETLE_DB_CTRL_DIGITAL) |
+      PSX_COMPAT_PGXP_CULLING_ON;
+   size_t i;
+
+   for (i = 0; i < sizeof(discs) / sizeof(discs[0]); i++)
+   {
+      const struct beetle_game_database_entry *entry = NULL;
+      const char *boot_file = beetle_game_database_boot_file(discs[i].boot);
+      char serial[BEETLE_DISC_SERIAL_SIZE];
+
+      if (boot_file && beetle_game_database_normalize_serial(boot_file, serial) &&
+          !strcmp(serial, discs[i].serial))
+         entry = beetle_game_database_lookup(serial);
+      if (!entry || entry->settings != expected_settings)
+      {
+         fprintf(stderr, "FAIL %s Tomb Raider II boot serial or compatibility flags\n",
+               discs[i].serial);
+         failures++;
+      }
+   }
+
+   for (i = 0; i < sizeof(controls) / sizeof(controls[0]); i++)
+   {
+      const struct beetle_game_database_entry *entry =
+         beetle_game_database_lookup(controls[i]);
+
+      if (entry && (entry->settings & PSX_COMPAT_PGXP_CULLING_ON))
+      {
+         fprintf(stderr, "FAIL %s unexpectedly enables PGXP culling\n", controls[i]);
+         failures++;
+      }
+   }
+}
+
 int main(void)
 {
    const uint32_t vertex_cache_settings =
@@ -293,6 +345,7 @@ int main(void)
    check_invalid_normalization("TEST_1A2.34");
 
    check_database_structure();
+   check_tr2_culling();
    check_ctr_culling();
 
    if (beetle_game_database_lookup(NULL) ||
