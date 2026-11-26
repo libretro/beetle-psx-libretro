@@ -35,6 +35,7 @@
 #include "pgxp_main.h"
 #include "pgxp_value.h"
 #include "pgxp_mem.h"
+#include "pgxp_state.h"
 #include "pgxp_cpu.h"
 #include "pgxp_gpu.h"
 
@@ -135,9 +136,10 @@ void PGXP_InvalidateVertexFIFO(void)
 	SXY2.flags = 0;
 }
 
+static uint32_t vertex_push_count, color_push_count;
+
 void PGXP_pushSXYZ2f(float _x, float _y, float _z, uint32_t _v)
 {
-	static uint32_t uCount = 0;
 	PGXP_value *sxy2 = ring_push(sxy_ring, &sxy_head);
 
 	sxy2->x		= _x;
@@ -145,7 +147,7 @@ void PGXP_pushSXYZ2f(float _x, float _y, float _z, uint32_t _v)
 	sxy2->z		= (PGXP_GetModes() & PGXP_TEXTURE_CORRECTION) ? _z : 1.f;
 	sxy2->value	= _v;
 	sxy2->flags	= VALID_ALL;
-	sxy2->count	= uCount++;
+	sxy2->count	= vertex_push_count++;
 
 	/* PGXP_GetVertex consults the cache only while this mode is set. */
 	if (PGXP_GetModes() & PGXP_VERTEX_CACHE)
@@ -240,8 +242,7 @@ int PGXP_GTE_GetFogByCount(uint32_t count, float out_pre[3],
 
 void PGXP_pushRGBf(float _r, float _g, float _b, uint32_t _v)
 {
-	static uint32_t uCount = 0;
-	pgxp_fog_entry *slot = &pgxp_fog_ring[uCount % PGXP_FOG_RING_SIZE];
+	pgxp_fog_entry *slot = &pgxp_fog_ring[color_push_count % PGXP_FOG_RING_SIZE];
 	PGXP_value *rgb2;
 
 	if (pgxp_fog_pending_set)
@@ -251,7 +252,7 @@ void PGXP_pushRGBf(float _r, float _g, float _b, uint32_t _v)
 	}
 	else
 		slot->t = -1.0f;
-	slot->count = uCount;
+	slot->count = color_push_count;
 
 	rgb2 = ring_push(rgb_ring, &rgb_head);
 	rgb2->x      = _r;
@@ -259,7 +260,7 @@ void PGXP_pushRGBf(float _r, float _g, float _b, uint32_t _v)
 	rgb2->z      = _b;
 	rgb2->value  = _v;
 	rgb2->flags  = VALID_ALL;
-	rgb2->count  = uCount++;
+	rgb2->count  = color_push_count++;
 	rgb2->gFlags = 0;
 	rgb2->lFlags = 0;
 	rgb2->hFlags = 0;
@@ -451,3 +452,31 @@ void PGXP_DiagDump(void)
 }
 
 #endif /* PGXP_DIAG */
+
+size_t PGXP_GTEStateSize(void)
+{
+	return sizeof(GTE_data_reg_mem) +
+		sizeof(GTE_ctrl_reg_mem) +
+		sizeof(sxy_ring) + sizeof(rgb_ring) +
+		sizeof(sxy_head) + sizeof(rgb_head) +
+		sizeof(pgxp_fog_ring) +
+		sizeof(pgxp_fog_pending) +
+		sizeof(pgxp_fog_pending_set) +
+		sizeof(vertex_push_count) +
+		sizeof(color_push_count);
+}
+
+void PGXP_GTEState(uint8_t *data, bool load)
+{
+	pgxp_state_copy(&data, &GTE_data_reg_mem, sizeof(GTE_data_reg_mem), load);
+	pgxp_state_copy(&data, &GTE_ctrl_reg_mem, sizeof(GTE_ctrl_reg_mem), load);
+	pgxp_state_copy(&data, &sxy_ring, sizeof(sxy_ring), load);
+	pgxp_state_copy(&data, &rgb_ring, sizeof(rgb_ring), load);
+	pgxp_state_copy(&data, &sxy_head, sizeof(sxy_head), load);
+	pgxp_state_copy(&data, &rgb_head, sizeof(rgb_head), load);
+	pgxp_state_copy(&data, &pgxp_fog_ring, sizeof(pgxp_fog_ring), load);
+	pgxp_state_copy(&data, &pgxp_fog_pending, sizeof(pgxp_fog_pending), load);
+	pgxp_state_copy(&data, &pgxp_fog_pending_set, sizeof(pgxp_fog_pending_set), load);
+	pgxp_state_copy(&data, &vertex_push_count, sizeof(vertex_push_count), load);
+	pgxp_state_copy(&data, &color_push_count, sizeof(color_push_count), load);
+}
