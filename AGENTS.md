@@ -57,6 +57,8 @@ ever edited in this core.
   buffer, built with the mapping on.
 - `sh tools/ttio/run.sh` and `sh tools/tt_replace/run.sh` - texture
   replacement I/O.
+- `sh tools/pgxp_color/run.sh` - PGXP colour transport, GTE projection
+  and FIFO order, and the game database checks.
 - `sh tools/gte_state/run.sh` - the GTE data registers across state loads,
   resets, CPU mode switches and reloads. Needs a built core.
 - `sh tools/gpu_span/run.sh` - the software rasterizer's textured spans

@@ -1,0 +1,51 @@
+name: PGXP
+
+# The PGXP checks in tools/pgxp_color (precise colour oracle and
+# transport, over-white range, GTE projection and FIFO order) and the
+# game database checks in tools/game_database: Linux, ASan/UBSan, and a
+# mingw-w64 build run under Wine.
+
+on:
+  push:
+    paths:
+      - 'pgxp/**'
+      - 'mednafen/psx/gte.c'
+      - 'mednafen/psx/gte.h'
+      - 'database/**'
+      - 'libretro_game_database.c'
+      - 'libretro_game_database.h'
+      - 'input_compatibility.c'
+      - 'tools/pgxp_color/**'
+      - 'tools/game_database/**'
+      - '.github/workflows/pgxp.yml'
+  pull_request:
+    paths:
+      - 'pgxp/**'
+      - 'mednafen/psx/gte.c'
+      - 'mednafen/psx/gte.h'
+      - 'database/**'
+      - 'libretro_game_database.c'
+      - 'libretro_game_database.h'
+      - 'input_compatibility.c'
+      - 'tools/pgxp_color/**'
+      - 'tools/game_database/**'
+      - '.github/workflows/pgxp.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pgxp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux and ASan/UBSan
+        run: tools/pgxp_color/run.sh
+      - name: Install mingw-w64 and Wine
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 wine64 wine
+      - name: Windows (mingw-w64 under Wine)
+        run: CC=x86_64-w64-mingw32-gcc WINEDEBUG=-all RUN=wine tools/pgxp_color/run.sh

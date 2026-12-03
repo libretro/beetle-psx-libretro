@@ -7,6 +7,11 @@ verifies the over-white measurement used to evaluate its visual impact.
 
     make -C tools/pgxp_color check
 
+`gte_projection` runs the real `gte.c` and checks the shadow projection
+and the order of the SXY and RGB FIFOs. `run.sh` runs all of these and
+the game database checks, under ASan/UBSan too; the PGXP workflow runs
+it on Linux and as a mingw-w64 build under Wine.
+
 ## Oracle (`oracle.c`) — what it actually covers
 
 `oracle.c` links the **real** `pgxp/pgxp_gpu.c`, so `PGXP_GetColor()` under

@@ -22,7 +22,8 @@
 #include "pgxp_value.h"
 #include "pgxp_types.h"
 
-extern PGXP_value CB[64];
+/* Lent to the command buffer, so it must outlive push(). */
+static PGXP_value cb0;
 
 static int fails = 0;
 
@@ -50,11 +51,12 @@ static uint32_t gte_pack(int32_t m1, int32_t m2, int32_t m3)
 
 static void push(int32_t m1, int32_t m2, int32_t m3, uint32_t word)
 {
-   CB[0].x     = (float)m1 / 16.0f;
-   CB[0].y     = (float)m2 / 16.0f;
-   CB[0].z     = (float)m3 / 16.0f;
-   CB[0].value = word;
-   CB[0].flags = VALID_ALL;
+   cb0.x     = (float)m1 / 16.0f;
+   cb0.y     = (float)m2 / 16.0f;
+   cb0.z     = (float)m3 / 16.0f;
+   cb0.value = word;
+   cb0.flags = VALID_ALL;
+   PGXP_WriteCB(&cb0, 0);
 }
 
 /* One accepted colour at the given peak channel, in 8-bit scale. */
