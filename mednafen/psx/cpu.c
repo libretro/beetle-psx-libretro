@@ -443,7 +443,9 @@ int CPU_StateAction(PS_CPU *self, StateMem *sm, const unsigned load, const bool 
                {
                   log_cb(RETRO_LOG_INFO, "PC 0x%08x Dynarec using interpreter for a few "
                                          "frames, avoid crash due to Runahead\n", BACKED_PC);
-                  lightrec_plugin_init(self);
+                  /* All code goes, as a new lightrec would start: in
+                   * place, so a state load allocates nothing. */
+                  lightrec_free_all_code(lightrec_state);
                }
                /* run lightrec's interpreter for a few frames
                 * 76 for NTSC, 93 for PAL seems to prevent crash at max runahead */

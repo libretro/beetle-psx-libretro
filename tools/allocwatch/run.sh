@@ -3,7 +3,7 @@
 # dynarec and its compiler threads, the GPU thread, PGXP, a savestate
 # save and load every frame and managed rollback every frame, under the
 # allocwatch shim, and fails on any
-# allocation the core makes after the first frames (see report.py for
+# allocation the core makes from the first frame on (see report.py for
 # what is allowed). Linux only (LD_PRELOAD).
 #
 # Usage (from the repository root, after `make HAVE_HW=1 EXTRA_FLAGS=-g`):
@@ -16,7 +16,7 @@ case "$CORE" in /*) ;; *) CORE="$PWD/$CORE" ;; esac
 OUT=/tmp/allocwatch
 P=beetle_psx_hw
 FRAMES=${FRAMES:-120}
-WARMUP=${WARMUP:-40}
+WARMUP=${WARMUP:-1}
 
 rm -rf "$OUT"
 mkdir -p "$OUT/system" "$OUT/save" "$OUT/res" /tmp/vkhost_sys

@@ -5,7 +5,7 @@ name: Nothing allocated during play
 # runs scenes on the Software, OpenGL and Vulkan renderers - interpreter
 # and dynarec with its compiler threads, the GPU thread, PGXP, and a
 # managed rollback every frame - under an LD_PRELOAD shim that logs every
-# allocation the core makes after the first frames, and fails on any.
+# allocation the core makes from the first frame on, and fails on any.
 
 on:
   push:
