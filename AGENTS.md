@@ -58,7 +58,11 @@ ever edited in this core.
 - `sh tools/ttio/run.sh` and `sh tools/tt_replace/run.sh` - texture
   replacement I/O.
 - `sh tools/pgxp_color/run.sh` - PGXP colour transport, GTE projection
-  and FIFO order, and the game database checks.
+  and FIFO order, managed savestates, and the game database checks.
+- `sh tools/glhost/lifetime_lanes.sh` and
+  `sh tools/glhost/pgxp_rollback_lanes.sh` - managed rollback on OpenGL,
+  Software and (with PGXP) Vulkan against uninterrupted play. Need a built
+  core.
 - `sh tools/gte_state/run.sh` - the GTE data registers across state loads,
   resets, CPU mode switches and reloads. Needs a built core.
 - `sh tools/gpu_span/run.sh` - the software rasterizer's textured spans

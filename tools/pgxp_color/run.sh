@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds and runs the PGXP checks (oracle, transport, range, gte_projection)
+# Builds and runs the PGXP checks (oracle, transport, range, gte_projection,
+# state)
 # and the game database checks, then again under AddressSanitizer + UBSan
 # (skipped where the toolchain lacks them).
 # CC=x86_64-w64-mingw32-gcc RUN=wine runs them as a Windows build.
@@ -8,6 +9,7 @@ cd "$(dirname "$0")/../.."
 CC="${CC:-cc}"
 TESTS="tools/pgxp_color/oracle tools/pgxp_color/transport
        tools/pgxp_color/range tools/pgxp_color/gte_projection
+       tools/pgxp_color/state
        tools/game_database/compatibility"
 
 run_all()

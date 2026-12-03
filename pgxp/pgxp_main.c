@@ -25,7 +25,7 @@ void PGXP_Init(void)
 void PGXP_Shutdown(void)
 {
 	gMode = 0;
-	PGXP_StateStopTracking();
+	PGXP_StateEnable(false);
 	PGXP_FreeVertexCache();
 }
 
@@ -64,68 +64,109 @@ void PGXP_DisableModes(uint32_t modes)
 	apply_modes(gMode & ~modes);
 }
 
+/* Managed savestates: a fixed set of slots, made when they are enabled
+ * (at load or on a mode change) so that saving and loading allocate
+ * nothing. A slot is named by its index and a generation, as renderer
+ * snapshots are. */
+#define PGXP_STATE_SLOTS 16
+
 struct pgxp_saved_state
 {
-   struct pgxp_memory_state *memory;
-   struct pgxp_vertex_state *vertices;
-   void *vertex_reserve;
-   uint32_t modes;
+	uint32_t generation; /* 0: free */
+	uint32_t modes;
 };
 
-static void pgxp_state_transfer(struct pgxp_saved_state *state, bool load)
+static struct pgxp_saved_state pgxp_slots[PGXP_STATE_SLOTS];
+static uint8_t *pgxp_slot_data;
+static size_t pgxp_slot_bytes;
+static uint32_t pgxp_generation;
+
+static void pgxp_state_transfer(unsigned slot, bool load)
 {
-   uint8_t *data = (uint8_t *)state + sizeof(*state);
-   PGXP_CPUState(data, load);
-   data += PGXP_CPUStateSize();
-   PGXP_GTEState(data, load);
-   data += PGXP_GTEStateSize();
-   PGXP_GPUState(data, load);
+	uint8_t *data = pgxp_slot_data + pgxp_slot_bytes * slot;
+	PGXP_CPUState(data, load);
+	data += PGXP_CPUStateSize();
+	PGXP_GTEState(data, load);
+	data += PGXP_GTEStateSize();
+	PGXP_GPUState(data, load);
 }
 
-struct pgxp_saved_state *PGXP_StateSave(void)
+void PGXP_StateEnable(bool on)
 {
-   size_t bytes = PGXP_CPUStateSize() + PGXP_GTEStateSize() + PGXP_GPUStateSize();
-   struct pgxp_saved_state *state =
-         (struct pgxp_saved_state *)calloc(1, sizeof(*state) + bytes);
-   if (!state)
-      return NULL;
-   state->modes = gMode;
-   state->memory = PGXP_MemoryStateSave();
-   if (!state->memory || ((gMode & PGXP_VERTEX_CACHE) &&
-         !PGXP_VertexStateSave(&state->vertices)))
-   {
-      PGXP_StateFree(state);
-      return NULL;
-   }
-   pgxp_state_transfer(state, false);
-   return state;
+	unsigned i;
+	if (on == (pgxp_slot_data != NULL))
+		return;
+	for (i = 0; i < PGXP_STATE_SLOTS; i++)
+		pgxp_slots[i].generation = 0;
+	PGXP_MemoryStateRelease();
+	PGXP_VertexStateRelease();
+	free(pgxp_slot_data);
+	pgxp_slot_data = NULL;
+	if (!on)
+		return;
+	pgxp_slot_bytes = PGXP_CPUStateSize() + PGXP_GTEStateSize() +
+			PGXP_GPUStateSize();
+	pgxp_slot_data = (uint8_t *)malloc(pgxp_slot_bytes * PGXP_STATE_SLOTS);
+	if (!pgxp_slot_data || !PGXP_MemoryStateReserve(PGXP_STATE_SLOTS) ||
+	    !PGXP_VertexStateReserve(PGXP_STATE_SLOTS))
+	{
+		/* Without slots every managed save goes without PGXP. */
+		PGXP_MemoryStateRelease();
+		PGXP_VertexStateRelease();
+		free(pgxp_slot_data);
+		pgxp_slot_data = NULL;
+	}
 }
 
-bool PGXP_StatePrepare(struct pgxp_saved_state *state)
+bool PGXP_StateSave(uint32_t *slot, uint32_t *gen)
 {
-   return state->modes == gMode &&
-         PGXP_VertexStatePrepare(state->vertices, &state->vertex_reserve);
+	unsigned i;
+	if (!pgxp_slot_data)
+		return false;
+	for (i = 0; i < PGXP_STATE_SLOTS; i++)
+		if (!pgxp_slots[i].generation)
+			break;
+	if (i == PGXP_STATE_SLOTS || !PGXP_MemoryStateSave(i))
+		return false;
+	PGXP_VertexStateSave(i);
+	pgxp_state_transfer(i, false);
+	if (++pgxp_generation == 0)
+		pgxp_generation++;
+	pgxp_slots[i].generation = pgxp_generation;
+	pgxp_slots[i].modes      = gMode;
+	*slot = i;
+	*gen  = pgxp_generation;
+	return true;
 }
 
-void PGXP_StateLoad(struct pgxp_saved_state *state)
+/* Whether the state can be put back: still held, and taken in the modes
+ * PGXP is in now, so the same shadows and vertex cache exist. */
+bool PGXP_StatePrepare(uint32_t slot, uint32_t gen)
 {
-   PGXP_MemoryStateLoad(state->memory);
-   PGXP_VertexStateLoad(state->vertices, &state->vertex_reserve);
-   pgxp_state_transfer(state, true);
+	return pgxp_slot_data && slot < PGXP_STATE_SLOTS && gen &&
+			pgxp_slots[slot].generation == gen &&
+			pgxp_slots[slot].modes == gMode;
 }
 
-void PGXP_StateFree(struct pgxp_saved_state *state)
+void PGXP_StateLoad(uint32_t slot, uint32_t gen)
 {
-   if (state)
-   {
-      PGXP_MemoryStateFree(state->memory);
-      PGXP_VertexStateFree(state->vertices);
-      free(state->vertex_reserve);
-      free(state);
-   }
+	if (!PGXP_StatePrepare(slot, gen))
+		return;
+	PGXP_MemoryStateLoad(slot);
+	PGXP_VertexStateLoad(slot);
+	pgxp_state_transfer(slot, true);
+}
+
+void PGXP_StateRelease(uint32_t slot, uint32_t gen)
+{
+	if (!pgxp_slot_data || slot >= PGXP_STATE_SLOTS || !gen ||
+	    pgxp_slots[slot].generation != gen)
+		return;
+	PGXP_MemoryStateFree(slot);
+	pgxp_slots[slot].generation = 0;
 }
 
 void PGXP_StateStopTracking(void)
 {
-   PGXP_MemoryStopTracking();
+	PGXP_MemoryStopTracking();
 }

@@ -8,7 +8,10 @@ verifies the over-white measurement used to evaluate its visual impact.
     make -C tools/pgxp_color check
 
 `gte_projection` runs the real `gte.c` and checks the shadow projection
-and the order of the SXY and RGB FIFOs. `run.sh` runs all of these and
+and the order of the SXY and RGB FIFOs. `state` checks managed
+savestates: a restore puts the shadows, FIFOs and vertex cache back, a
+state from other modes or one no longer held is refused, and saving,
+loading and releasing call no allocator. `run.sh` runs all of these and
 the game database checks, under ASan/UBSan too; the PGXP workflow runs
 it on Linux and as a mingw-w64 build under Wine.
 

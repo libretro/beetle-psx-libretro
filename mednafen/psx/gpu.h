@@ -384,6 +384,7 @@ void     GPU_RestoreStateP2(bool load);
 void     GPU_RestoreStateP3(void);
 void     GPU_SetStateSnapshot(bool on, uint32_t slot, uint32_t gen);
 void     GPU_SetStateSnapshotSaved(bool on);
+void     GPU_SoftwareSnapshotEnable(bool on);
 bool     GPU_SoftwareSnapshotSave(uint32_t *slot, uint32_t *gen);
 bool     GPU_SoftwareSnapshotValid(uint32_t slot, uint32_t gen);
 bool     GPU_SoftwareSnapshotRestore(uint32_t slot, uint32_t gen);

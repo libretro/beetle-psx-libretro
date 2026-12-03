@@ -332,10 +332,13 @@ unsigned int psx_pgxp_texture_correction;
 unsigned int psx_pgxp_nclip;
 bool psx_pgxp_gl_line_expansion;
 
+static bool state_lifetime;
+
 static void apply_pgxp_settings(void)
 {
    PGXP_SetModes(psx_pgxp_mode | psx_pgxp_vertex_caching |
          psx_pgxp_texture_correction | psx_pgxp_nclip);
+   PGXP_StateEnable(state_lifetime && PGXP_GetModes());
 }
 
 static void apply_game_compatibility_settings(void)
@@ -4543,7 +4546,6 @@ struct state_token
 };
 #define STATE_TOKEN_SIZE  sizeof(struct state_token)
 
-static bool state_lifetime;
 
 /* A load by the frontend's own rollback (Run-Ahead, Preemptive Frames)
  * brings back what this instance already had */
@@ -4585,56 +4587,6 @@ static bool state_managed(void)
 #define STATE_TOKEN_SNAPSHOT 1u
 #define STATE_TOKEN_VRAM_OLD 2u /* Native VRAM was left on the GPU. */
 #define STATE_TOKEN_PGXP     4u
-#define PGXP_STATE_SLOTS     16
-
-static struct
-{
-   struct pgxp_saved_state *state;
-   uint32_t generation;
-} pgxp_states[PGXP_STATE_SLOTS];
-
-static bool pgxp_state_save(struct state_token *token)
-{
-   static uint32_t generation;
-   unsigned slot;
-
-   for (slot = 0; slot < PGXP_STATE_SLOTS; slot++)
-      if (!pgxp_states[slot].state)
-         break;
-   if (slot == PGXP_STATE_SLOTS)
-      return false;
-   pgxp_states[slot].state = PGXP_StateSave();
-   if (!pgxp_states[slot].state)
-      return false;
-   if (++generation == 0)
-      generation++;
-   pgxp_states[slot].generation = generation;
-   token->pgxp_slot = slot;
-   token->pgxp_gen = generation;
-   token->flags |= STATE_TOKEN_PGXP;
-   return true;
-}
-
-static struct pgxp_saved_state *pgxp_state_lookup(const struct state_token *token)
-{
-   uint32_t slot = token->pgxp_slot;
-   if (slot >= PGXP_STATE_SLOTS ||
-       pgxp_states[slot].generation != token->pgxp_gen)
-      return NULL;
-   return pgxp_states[slot].state;
-}
-
-static void pgxp_states_clear(void)
-{
-   unsigned i;
-   for (i = 0; i < PGXP_STATE_SLOTS; i++)
-   {
-      PGXP_StateFree(pgxp_states[i].state);
-      pgxp_states[i].state = NULL;
-   }
-   PGXP_StateStopTracking();
-}
-
 static struct state_token state_token_read(const uint8_t *end)
 {
    struct state_token t;
@@ -4652,11 +4604,8 @@ static void RETRO_CALLCONV state_release(const void *data, size_t size)
    t = state_token_read((const uint8_t*)data + size);
    if (t.flags & STATE_TOKEN_SNAPSHOT)
       rhi_intf_snapshot_release(t.slot, t.gen);
-   if ((t.flags & STATE_TOKEN_PGXP) && pgxp_state_lookup(&t))
-   {
-      PGXP_StateFree(pgxp_states[t.pgxp_slot].state);
-      pgxp_states[t.pgxp_slot].state = NULL;
-   }
+   if (t.flags & STATE_TOKEN_PGXP)
+      PGXP_StateRelease(t.pgxp_slot, t.pgxp_gen);
 }
 
 void retro_init(void)
@@ -6694,6 +6643,7 @@ bool retro_load_game(const struct retro_game_info *info)
    content_is_pal = (disc_region == REGION_EU);
    apply_compatibility_settings();
    apply_pgxp_settings();
+   GPU_SoftwareSnapshotEnable(state_lifetime);
 
    /* Note: alloc_surface() used to run here, before rhi_intf_open.
     * It now runs AFTER the renderer has been selected so it can
@@ -6920,7 +6870,7 @@ bool retro_load_game(const struct retro_game_info *info)
 
 void retro_unload_game(void)
 {
-   pgxp_states_clear();
+   PGXP_StateEnable(false);
    VCD_SetMode(VCD_MODE_OFF);
    VCD_Reset();
 
@@ -7530,7 +7480,7 @@ void retro_get_system_av_info(struct retro_system_av_info *info)
  * caused subtle misbehavior. */
 void retro_deinit(void)
 {
-   pgxp_states_clear();
+   PGXP_StateEnable(false);
    VCD_Kill();
    input_deinit_env();
 
@@ -7782,16 +7732,15 @@ bool retro_serialize(void *data, size_t size)
 
    if (managed)
    {
+      /* Without a slot the state is saved as an ordinary one would be:
+       * its load keeps the shadows as they are. */
       if (ret && PGXP_GetModes() &&
           (rhi_intf_is_type() == RHI_VULKAN ||
            rhi_intf_is_type() == RHI_OPENGL ||
            (rhi_intf_is_type() == RHI_SOFTWARE &&
             (token.flags & STATE_TOKEN_SNAPSHOT))) &&
-          !pgxp_state_save(&token))
-      {
-         log_cb(RETRO_LOG_WARN, "retro_serialize: PGXP state unavailable\n");
-         ret = false;
-      }
+          PGXP_StateSave(&token.pgxp_slot, &token.pgxp_gen))
+         token.flags |= STATE_TOKEN_PGXP;
       if (ret)
          memcpy((uint8_t*)data + size, &token, sizeof(token));
       else if (token.flags & STATE_TOKEN_SNAPSHOT)
@@ -7805,7 +7754,8 @@ bool retro_unserialize(const void *data, size_t size)
 {
    StateMem st;
    bool okay;
-   struct pgxp_saved_state *pgxp = NULL;
+   bool pgxp = false;
+   uint32_t pgxp_slot = 0, pgxp_gen = 0;
 
    /* Frontends should only call this when a game is loaded, but be
     * defensive: MDFNSS_LoadSM walks every subsystem's StateAction
@@ -7824,11 +7774,13 @@ bool retro_unserialize(const void *data, size_t size)
             rhi_intf_snapshot_valid(token.slot, token.gen);
       if (!gpu_snapshot && (token.flags & STATE_TOKEN_VRAM_OLD))
          return false;
+      /* A PGXP state no longer held, or taken in other modes, loads as
+       * an ordinary state would. */
       if (token.flags & STATE_TOKEN_PGXP)
       {
-         pgxp = pgxp_state_lookup(&token);
-         if (!pgxp || !PGXP_StatePrepare(pgxp))
-            return false;
+         pgxp      = PGXP_StatePrepare(token.pgxp_slot, token.pgxp_gen);
+         pgxp_slot = token.pgxp_slot;
+         pgxp_gen  = token.pgxp_gen;
       }
       if (gpu_snapshot)
          GPU_SetStateSnapshot(true, token.slot, token.gen);
@@ -7853,7 +7805,7 @@ bool retro_unserialize(const void *data, size_t size)
    FastSaveStates = false;
    GPU_SetStateSnapshot(false, 0, 0);
    if (okay && pgxp)
-      PGXP_StateLoad(pgxp);
+      PGXP_StateLoad(pgxp_slot, pgxp_gen);
    return okay;
 }
 

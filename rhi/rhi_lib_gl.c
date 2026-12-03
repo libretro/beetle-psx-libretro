@@ -1213,10 +1213,6 @@ struct gl_palette_cache
    bool saved;
 };
 
-#ifndef GL_CONTEXT_LOST
-#define GL_CONTEXT_LOST 0x0507
-#endif
-
 #define GL_STATE_SNAPSHOT_SLOTS 16
 #define GL_STATE_SNAPSHOT_BUDGET (UINT64_C(1) << 30)
 
@@ -2918,41 +2914,26 @@ static void gl_state_images(gl_renderer *renderer, const gl_texture **images)
 }
 
 static struct gl_state_snapshot *gl_state_snapshot_new(
-      const gl_texture *const *images)
+      const gl_renderer *renderer, const gl_texture *const *images)
 {
    struct gl_state_snapshot *snapshot;
-   GLint texture = 0;
    unsigned i;
 
    snapshot = (struct gl_state_snapshot *)calloc(1, sizeof(*snapshot));
    if (!snapshot)
       return NULL;
 
-   glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
    for (i = 0; i < GL_STATE_IMAGE_COUNT; i++)
       if (!gl_texture_init(&snapshot->images[i], images[i]->width,
                images[i]->height, images[i]->internal_format))
          break;
-   glBindTexture(GL_TEXTURE_2D, texture);
+   /* The native texture is the one left bound between draws. */
+   glBindTexture(GL_TEXTURE_2D, renderer->fb_texture.id);
 
    if (i == GL_STATE_IMAGE_COUNT && glGetError() == GL_NO_ERROR)
       return snapshot;
    gl_state_snapshot_free(snapshot);
    return NULL;
-}
-
-static bool gl_state_copy_ready(void)
-{
-   unsigned i;
-   for (i = 0; i < 16; i++)
-   {
-      GLenum error = glGetError();
-      if (error == GL_NO_ERROR)
-         return true;
-      if (error == GL_OUT_OF_MEMORY || error == GL_CONTEXT_LOST)
-         return false;
-   }
-   return false;
 }
 
 static void gl_state_copy_image(const gl_texture *src, const gl_texture *dst)
@@ -2961,7 +2942,10 @@ static void gl_state_copy_image(const gl_texture *src, const gl_texture *dst)
          dst->id, GL_TEXTURE_2D, 0, 0, 0, 0, src->width, src->height, 1);
 }
 
-static bool gl_state_copy_images(gl_renderer *renderer,
+/* No glGetError here: on threaded GL drivers each call waits for the
+ * driver thread. The textures were checked when the slot was made and
+ * match the live ones in size and format, so the copies cannot fail. */
+static void gl_state_copy_images(gl_renderer *renderer,
       struct gl_state_snapshot *snapshot, bool restore)
 {
    const gl_texture *live[GL_STATE_IMAGE_COUNT];
@@ -2976,7 +2960,6 @@ static bool gl_state_copy_images(gl_renderer *renderer,
          continue;
       gl_state_copy_image(restore ? saved : live[i], restore ? live[i] : saved);
    }
-   return glGetError() == GL_NO_ERROR;
 }
 
 bool rhi_gl_snapshot_save(uint32_t *slot, uint32_t *gen)
@@ -3005,7 +2988,7 @@ bool rhi_gl_snapshot_save(uint32_t *slot, uint32_t *gen)
           !renderer->state_snapshots[i]->generation)
          break;
    if (i == GL_STATE_SNAPSHOT_SLOTS ||
-       bytes * (i + 1) > GL_STATE_SNAPSHOT_BUDGET || !gl_state_copy_ready())
+       bytes * (i + 1) > GL_STATE_SNAPSHOT_BUDGET)
       return false;
 
    if (!gl_draw_buffer_is_empty(renderer->command_buffer))
@@ -3014,14 +2997,13 @@ bool rhi_gl_snapshot_save(uint32_t *slot, uint32_t *gen)
    snapshot = renderer->state_snapshots[i];
    if (!snapshot)
    {
-      snapshot = gl_state_snapshot_new(images);
+      snapshot = gl_state_snapshot_new(renderer, images);
       if (!snapshot)
          return false;
       renderer->state_snapshots[i] = snapshot;
    }
 
-   if (!gl_state_copy_images(renderer, snapshot, false))
-      return false;
+   gl_state_copy_images(renderer, snapshot, false);
 
    snapshot->vram_sync = renderer->vram_sync;
    snapshot->palette_cache = renderer->palette_cache;
@@ -3047,15 +3029,14 @@ bool rhi_gl_snapshot_restore(uint32_t slot, uint32_t gen)
    gl_renderer *renderer = static_renderer.state_data;
    struct gl_state_snapshot *snapshot;
 
-   if (!rhi_gl_snapshot_valid(slot, gen) || !gl_state_copy_ready())
+   if (!rhi_gl_snapshot_valid(slot, gen))
       return false;
 
    if (!gl_draw_buffer_is_empty(renderer->command_buffer))
       gl_renderer_draw(renderer);
 
    snapshot = renderer->state_snapshots[slot];
-   if (!gl_state_copy_images(renderer, snapshot, true))
-      return false;
+   gl_state_copy_images(renderer, snapshot, true);
 
    renderer->vram_sync = snapshot->vram_sync;
    gl_vram_sync_invalidate_scaled(renderer);

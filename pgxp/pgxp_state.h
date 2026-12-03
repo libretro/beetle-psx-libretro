@@ -4,26 +4,28 @@
 #include <stdint.h>
 #include <string.h>
 #include <boolean.h>
+#include <retro_inline.h>
 
-struct pgxp_saved_state;
-struct pgxp_memory_state;
-struct pgxp_vertex_state;
-
-struct pgxp_saved_state *PGXP_StateSave(void);
-bool PGXP_StatePrepare(struct pgxp_saved_state *state);
-void PGXP_StateLoad(struct pgxp_saved_state *state);
-void PGXP_StateFree(struct pgxp_saved_state *state);
+/* Managed savestates. PGXP_StateEnable makes or frees the slots, at load
+ * or on a mode change; saving and loading allocate nothing. */
+void PGXP_StateEnable(bool on);
+bool PGXP_StateSave(uint32_t *slot, uint32_t *gen);
+bool PGXP_StatePrepare(uint32_t slot, uint32_t gen);
+void PGXP_StateLoad(uint32_t slot, uint32_t gen);
+void PGXP_StateRelease(uint32_t slot, uint32_t gen);
 void PGXP_StateStopTracking(void);
 
-struct pgxp_memory_state *PGXP_MemoryStateSave(void);
-void PGXP_MemoryStateLoad(const struct pgxp_memory_state *state);
-void PGXP_MemoryStateFree(struct pgxp_memory_state *state);
+bool PGXP_MemoryStateReserve(unsigned slots);
+void PGXP_MemoryStateRelease(void);
+bool PGXP_MemoryStateSave(unsigned slot);
+void PGXP_MemoryStateLoad(unsigned slot);
+void PGXP_MemoryStateFree(unsigned slot);
 void PGXP_MemoryStopTracking(void);
 
-bool PGXP_VertexStateSave(struct pgxp_vertex_state **saved);
-bool PGXP_VertexStatePrepare(const struct pgxp_vertex_state *saved, void **reserve);
-void PGXP_VertexStateLoad(const struct pgxp_vertex_state *saved, void **reserve);
-void PGXP_VertexStateFree(struct pgxp_vertex_state *saved);
+bool PGXP_VertexStateReserve(unsigned slots);
+void PGXP_VertexStateRelease(void);
+void PGXP_VertexStateSave(unsigned slot);
+void PGXP_VertexStateLoad(unsigned slot);
 
 size_t PGXP_CPUStateSize(void);
 size_t PGXP_GTEStateSize(void);
@@ -32,7 +34,7 @@ void PGXP_CPUState(uint8_t *data, bool load);
 void PGXP_GTEState(uint8_t *data, bool load);
 void PGXP_GPUState(uint8_t *data, bool load);
 
-static inline void pgxp_state_copy(uint8_t **cursor, void *value,
+static INLINE void pgxp_state_copy(uint8_t **cursor, void *value,
       size_t size, bool load)
 {
    if (load)

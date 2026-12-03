@@ -1,7 +1,8 @@
 name: PGXP
 
 # The PGXP checks in tools/pgxp_color (precise colour oracle and
-# transport, over-white range, GTE projection and FIFO order) and the
+# transport, over-white range, GTE projection and FIFO order, managed
+# savestates) and the
 # game database checks in tools/game_database: Linux, ASan/UBSan, and a
 # mingw-w64 build run under Wine.
 
@@ -9,6 +10,7 @@ on:
   push:
     paths:
       - 'pgxp/**'
+      - 'mednafen/page_pool.h'
       - 'mednafen/psx/gte.c'
       - 'mednafen/psx/gte.h'
       - 'database/**'
@@ -21,6 +23,7 @@ on:
   pull_request:
     paths:
       - 'pgxp/**'
+      - 'mednafen/page_pool.h'
       - 'mednafen/psx/gte.c'
       - 'mednafen/psx/gte.h'
       - 'database/**'

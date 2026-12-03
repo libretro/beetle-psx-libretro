@@ -3,6 +3,7 @@
 #include "pgxp_mem.h"
 #include <stdlib.h>
 #include "pgxp_state.h"
+#include "../mednafen/page_pool.h"
 #include "pgxp_cpu.h"
 #include "pgxp_gte.h"
 #include "pgxp_value.h"
@@ -61,6 +62,9 @@ static uint32_t MemEverWritten[(PGXP_MEM_TOTAL + 31) / 32];
 #define PGXP_MEMORY_WORDS 128
 #define PGXP_MEMORY_PAGES (PGXP_MEM_TOTAL / PGXP_MEMORY_WORDS)
 
+/* Shared pages hold one 128-entry stretch of the shadow; a page no state
+ * still needs goes back to the pool. Room for every page twice: the live
+ * set plus a full change of it. */
 struct pgxp_memory_page
 {
    unsigned refs;
@@ -73,10 +77,11 @@ struct pgxp_memory_state
    uint32_t written[(PGXP_MEM_TOTAL + 31) / 32];
 };
 
-#define PGXP_MEMORY_PAGE_LIMIT (((size_t)128 << 20) / sizeof(struct pgxp_memory_page))
+static struct page_pool memory_pool;
+static struct pgxp_memory_state *memory_states;
+static unsigned memory_state_count;
 static struct pgxp_memory_page *memory_pages[PGXP_MEMORY_PAGES];
 static uint8_t memory_dirty[PGXP_MEMORY_PAGES];
-static size_t memory_page_count;
 static bool memory_tracking;
 
 const uint32_t UserMemOffset  = 0;
@@ -115,9 +120,16 @@ static PGXP_value *pgxp_memory_page_address(unsigned page)
 static void pgxp_memory_page_release(struct pgxp_memory_page *page)
 {
 	if (page && !--page->refs)
+		page_pool_put(&memory_pool, page);
+}
+
+static void pgxp_memory_state_clear(struct pgxp_memory_state *state)
+{
+	unsigned i;
+	for (i = 0; i < PGXP_MEMORY_PAGES; i++)
 	{
-		memory_page_count--;
-		free(page);
+		pgxp_memory_page_release(state->pages[i]);
+		state->pages[i] = NULL;
 	}
 }
 
@@ -134,25 +146,49 @@ void PGXP_MemoryStopTracking(void)
 	memory_tracking = false;
 }
 
-void PGXP_MemoryStateFree(struct pgxp_memory_state *state)
+bool PGXP_MemoryStateReserve(unsigned slots)
 {
-	unsigned i;
-	if (!state)
-		return;
-	for (i = 0; i < PGXP_MEMORY_PAGES; i++)
-		pgxp_memory_page_release(state->pages[i]);
-	free(state);
+	if (memory_states)
+		return true;
+	memory_states = (struct pgxp_memory_state *)calloc(slots,
+			sizeof(*memory_states));
+	if (!memory_states || !page_pool_init(&memory_pool,
+			sizeof(struct pgxp_memory_page), 2 * PGXP_MEMORY_PAGES))
+	{
+		PGXP_MemoryStateRelease();
+		return false;
+	}
+	memory_state_count = slots;
+	return true;
 }
 
-struct pgxp_memory_state *PGXP_MemoryStateSave(void)
+void PGXP_MemoryStateRelease(void)
+{
+	unsigned i;
+	for (i = 0; i < memory_state_count; i++)
+		pgxp_memory_state_clear(&memory_states[i]);
+	PGXP_MemoryStopTracking();
+	free(memory_states);
+	memory_states      = NULL;
+	memory_state_count = 0;
+	page_pool_deinit(&memory_pool);
+}
+
+void PGXP_MemoryStateFree(unsigned slot)
+{
+	if (slot < memory_state_count)
+		pgxp_memory_state_clear(&memory_states[slot]);
+}
+
+bool PGXP_MemoryStateSave(unsigned slot)
 {
 	static const PGXP_value zero[PGXP_MEMORY_WORDS];
 	struct pgxp_memory_state *state;
 	unsigned i;
 
-	state = (struct pgxp_memory_state *)calloc(1, sizeof(*state));
-	if (!state)
-		return NULL;
+	if (slot >= memory_state_count)
+		return false;
+	state = &memory_states[slot];
 	if (!memory_tracking)
 	{
 		memset(memory_dirty, 1, sizeof(memory_dirty));
@@ -177,14 +213,14 @@ struct pgxp_memory_state *PGXP_MemoryStateSave(void)
 				if (!page || page->refs != 1)
 				{
 					struct pgxp_memory_page *next =
-						memory_page_count < PGXP_MEMORY_PAGE_LIMIT ?
-						(struct pgxp_memory_page *)malloc(sizeof(*next)) : NULL;
+						(struct pgxp_memory_page *)page_pool_get(&memory_pool);
 					if (!next)
 					{
-						PGXP_MemoryStateFree(state);
-						return NULL;
+						/* The pages taken so far stay valid for the
+						 * next save; only this one is given up. */
+						pgxp_memory_state_clear(state);
+						return false;
 					}
-					memory_page_count++;
 					next->refs = 1;
 					pgxp_memory_page_release(page);
 					page = next;
@@ -199,12 +235,16 @@ struct pgxp_memory_state *PGXP_MemoryStateSave(void)
 		state->pages[i] = page;
 	}
 	memcpy(state->written, MemEverWritten, sizeof(state->written));
-	return state;
+	return true;
 }
 
-void PGXP_MemoryStateLoad(const struct pgxp_memory_state *state)
+void PGXP_MemoryStateLoad(unsigned slot)
 {
+	const struct pgxp_memory_state *state;
 	unsigned i;
+	if (slot >= memory_state_count)
+		return;
+	state = &memory_states[slot];
 	for (i = 0; i < PGXP_MEMORY_PAGES; i++)
 	{
 		struct pgxp_memory_page *page = state->pages[i];

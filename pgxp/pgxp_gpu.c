@@ -171,9 +171,10 @@ static PGXP_cache_entry *vertexCache = NULL;
 
 #define PGXP_VERTEX_PAGE_ENTRIES 256
 #define PGXP_VERTEX_PAGES (VERTEX_CACHE_SIZE / PGXP_VERTEX_PAGE_ENTRIES)
-#define PGXP_VERTEX_STATE_BUDGET ((size_t)128 << 20)
+/* Live vertices one state keeps: past this the state restores an empty
+ * cache, every lookup then missing as with the cache off. */
+#define PGXP_VERTEX_STATE_CAPACITY 16384
 static uint32_t vertex_page_gen[PGXP_VERTEX_PAGES];
-static size_t vertex_state_bytes;
 
 uint32_t cacheMode = 0;
 
@@ -337,7 +338,12 @@ struct pgxp_vertex_state
 	size_t count;
 };
 
-static size_t pgxp_live_vertices(struct pgxp_live_vertex *out)
+static struct pgxp_vertex_state *vertex_states;
+static struct pgxp_live_vertex *vertex_state_data;
+static unsigned vertex_state_count;
+
+/* Writes at most max entries to out; returns the live count. */
+static size_t pgxp_live_vertices(struct pgxp_live_vertex *out, size_t max)
 {
 	size_t count = 0;
 	unsigned page, i;
@@ -350,7 +356,7 @@ static size_t pgxp_live_vertices(struct pgxp_live_vertex *out)
 		for (i = start; i < start + PGXP_VERTEX_PAGE_ENTRIES; i++)
 			if (PGXP_TAG_GEN(vertexCache[i].tag) == cacheGen)
 			{
-				if (out)
+				if (count < max)
 				{
 					out[count].index = i;
 					out[count].value = vertexCache[i];
@@ -361,52 +367,59 @@ static size_t pgxp_live_vertices(struct pgxp_live_vertex *out)
 	return count;
 }
 
-bool PGXP_VertexStateSave(struct pgxp_vertex_state **saved)
+bool PGXP_VertexStateReserve(unsigned slots)
 {
-	struct pgxp_vertex_state *state;
-	size_t count, bytes;
-
-	if (!vertexCache)
+	if (vertex_states)
 		return true;
-	count = pgxp_live_vertices(NULL);
-	bytes = sizeof(*state) + count * sizeof(struct pgxp_live_vertex);
-	if (bytes > PGXP_VERTEX_STATE_BUDGET - vertex_state_bytes)
+	vertex_states = (struct pgxp_vertex_state *)calloc(slots,
+			sizeof(*vertex_states));
+	vertex_state_data = (struct pgxp_live_vertex *)malloc((size_t)slots *
+			PGXP_VERTEX_STATE_CAPACITY * sizeof(*vertex_state_data));
+	if (!vertex_states || !vertex_state_data)
+	{
+		PGXP_VertexStateRelease();
 		return false;
-	state = (struct pgxp_vertex_state *)malloc(bytes);
-	if (!state)
-		return false;
-	state->count = count;
-	pgxp_live_vertices((struct pgxp_live_vertex *)(state + 1));
-	vertex_state_bytes += bytes;
-	*saved = state;
+	}
+	vertex_state_count = slots;
 	return true;
 }
 
-bool PGXP_VertexStatePrepare(const struct pgxp_vertex_state *saved, void **reserve)
+void PGXP_VertexStateRelease(void)
 {
-	if (saved && !vertexCache && !*reserve)
-		*reserve = calloc(VERTEX_CACHE_SIZE, sizeof(*vertexCache));
-	return !saved || vertexCache || *reserve;
+	free(vertex_states);
+	free(vertex_state_data);
+	vertex_states      = NULL;
+	vertex_state_data  = NULL;
+	vertex_state_count = 0;
 }
 
-void PGXP_VertexStateLoad(const struct pgxp_vertex_state *saved, void **reserve)
+void PGXP_VertexStateSave(unsigned slot)
 {
+	struct pgxp_vertex_state *state;
+	if (slot >= vertex_state_count)
+		return;
+	state = &vertex_states[slot];
+	state->count = 0;
+	if (!vertexCache)
+		return;
+	state->count = pgxp_live_vertices(vertex_state_data +
+			(size_t)slot * PGXP_VERTEX_STATE_CAPACITY,
+			PGXP_VERTEX_STATE_CAPACITY);
+	if (state->count > PGXP_VERTEX_STATE_CAPACITY)
+		state->count = 0;
+}
+
+void PGXP_VertexStateLoad(unsigned slot)
+{
+	const struct pgxp_vertex_state *state;
 	const struct pgxp_live_vertex *vertices;
 	size_t i;
 
-	if (!saved)
-	{
-		PGXP_FreeVertexCache();
+	if (slot >= vertex_state_count || !vertexCache)
 		return;
-	}
-	if (!vertexCache)
-	{
-		vertexCache = (PGXP_cache_entry *)*reserve;
-		*reserve = NULL;
-		memset(vertex_page_gen, 0, sizeof(vertex_page_gen));
-		cacheGen = 1;
-	}
-	/* Retag the live vertices so a rollback cannot revive stale cache entries. */
+	state    = &vertex_states[slot];
+	vertices = vertex_state_data + (size_t)slot * PGXP_VERTEX_STATE_CAPACITY;
+	/* A new generation retires every entry; the live ones are retagged. */
 	if (cacheGen == 0x7FFFFFFFu)
 	{
 		memset(vertexCache, 0, VERTEX_CACHE_SIZE * sizeof(*vertexCache));
@@ -414,24 +427,13 @@ void PGXP_VertexStateLoad(const struct pgxp_vertex_state *saved, void **reserve)
 		cacheGen = 1;
 	}
 	cacheGen++;
-	vertices = (const struct pgxp_live_vertex *)(saved + 1);
-	for (i = 0; i < saved->count; i++)
+	for (i = 0; i < state->count; i++)
 	{
 		unsigned index = vertices[i].index;
 		vertexCache[index] = vertices[i].value;
 		vertexCache[index].tag = PGXP_TAG_MAKE(cacheGen) |
 				(vertices[i].value.tag & PGXP_TAG_AMBIGUOUS);
 		vertex_page_gen[index / PGXP_VERTEX_PAGE_ENTRIES] = cacheGen;
-	}
-}
-
-void PGXP_VertexStateFree(struct pgxp_vertex_state *saved)
-{
-	if (saved)
-	{
-		vertex_state_bytes -= sizeof(*saved) +
-				saved->count * sizeof(struct pgxp_live_vertex);
-		free(saved);
 	}
 }
 
@@ -761,12 +763,11 @@ int PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutp
 
 size_t PGXP_GPUStateSize(void)
 {
-	return sizeof(FIFO) + sizeof(CB) + sizeof(cacheMode);
+	return sizeof(FIFO) + sizeof(cacheMode);
 }
 
 void PGXP_GPUState(uint8_t *data, bool load)
 {
 	pgxp_state_copy(&data, &FIFO, sizeof(FIFO), load);
-	pgxp_state_copy(&data, &CB, sizeof(CB), load);
 	pgxp_state_copy(&data, &cacheMode, sizeof(cacheMode), load);
 }
