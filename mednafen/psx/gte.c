@@ -1274,104 +1274,6 @@ static INLINE void check_mac_overflow(int64_t value)
       FLAGS |= 1 << 16;
 }
 
-static INLINE void TransformXY(int64_t h_div_sz, float precise_h_div_sz, float precise_z)
-{
-
-   /* Widescreen-hack horizontal aspect scale, as Q16 fixed point
-    * (round(ratio * 65536)).  Holding the multiplier in fixed point
-    * keeps the GTE screen-X output - which is machine state a game
-    * can read back via MFC2 - computed entirely in integer math, so
-    * it is bit-identical across every build, arch and FPU mode
-    * (no x87-vs-SSE precision split, no FMA-contraction divergence).
-    * Index by widescreen_hack_aspect_ratio_setting; out-of-range
-    * falls through to the 16:9 default, matching the old switch. */
-   static const int32_t ws_aspect_q16[7] =
-   {
-      52429, /* 0: 16:10  (0.80) */
-      49152, /* 1: 16:9   (0.75, default) */
-      43254, /* 2: 18:9   (0.66) */
-      41288, /* 3: 19:9   (0.63) */
-      39322, /* 4: 20:9   (0.60) */
-      36045, /* 5: 21:9   (0.55) */
-      24249  /* 6: 32:9   (0.37) */
-   };
-   unsigned ws_idx     = (unsigned)widescreen_hack_aspect_ratio_setting;
-   int32_t  aspect_q16 = ws_aspect_q16[(ws_idx < 7) ? ws_idx : 1];
-   int16_t  tmp;
-
-   if (widescreen_hack)
-      SET_MAC(0, F((int64_t)OFX + ((IR1 * h_div_sz * aspect_q16) >> 16)) >> 16);
-   else
-      SET_MAC(0, F((int64_t)OFX + IR1 * h_div_sz) >> 16);
-   tmp = Lm_G(0, MAC(0));
-
-   SET_MAC(0, F((int64_t)OFY + IR2 * h_div_sz) >> 16);
-
-   XY_FIFO(3) = (uint16_t)tmp | ((uint16_t)Lm_G(1, MAC(0)) << 16);
-
-   XY_FIFO(0) = XY_FIFO(1);
-   XY_FIFO(1) = XY_FIFO(2);
-   XY_FIFO(2) = XY_FIFO(3);
-
-   /* PGXP hack to add subpixel precision as well.
-    *
-    * Gated on gMode. With PGXP off this whole block was still executing
-    * on every transformed vertex: two conversions and a divide for the
-    * screen offsets, the widescreen ratio, two multiply-adds, two
-    * clamps, and then a call into PGXP_pushSXYZ2f which shuffles the
-    * three-deep vertex FIFO and calls PGXP_CacheVertex - all so the
-    * callee could check the mode and drop the result. The mode test
-    * lived one level too deep.
-    *
-    * Nothing reads the shadow while gMode is zero: gpu_polygon.c selects
-    * its DrawPolygon specialisation on the compile-time PGXP_LIT
-    * parameter, so the code that would consult the FIFO is not the code
-    * that runs. And because pgxp_precise_z and pgxp_precise_h_div_sz are
-    * side-effect free in a non-PGXP_DIAG build, the compiler is free to
-    * sink their work into this branch too, which takes the int64 to
-    * double conversion and the projection divide off the path as well.
-    *
-    * PGXP_InvalidateVertexFIFO on the off-to-on transition covers the
-    * one case this opens up: entries left behind from before PGXP was
-    * enabled. They would in practice be rejected anyway, since
-    * PGXP_GetVertex matches the stored value against the command word,
-    * but relying on that is relying on a coincidence not happening. */
-   if (PGXP_GetModes())
-   {
-      float fofx       = ((float)OFX / (float)(1 << 16));
-      float fofy       = ((float)OFY / (float)(1 << 16));
-      /* Same ratio as the integer path above, recovered from the Q16
-       * constant (exact: aspect_q16 * 2^-16).  The PGXP shadow stays
-       * float because precise_h_div_sz is float; only the ratio source
-       * is shared so the two paths cannot drift apart. */
-      float aspect     = widescreen_hack ? (float)aspect_q16 / 65536.0f : 1.0f;
-
-      /* Increased precision calculation (sub-pixel precision) */
-      float precise_x  = fofx + ((float)IR1 * precise_h_div_sz) * aspect;
-      float precise_y  = fofy + ((float)IR2 * precise_h_div_sz);
-
-      /* Pack the freshly-written XY_FIFO[3] into a u32 for PGXP. The
-       * previous code did `*((uint32*)&XY_FIFO[3])` which is a strict
-       * aliasing violation; memcpy is well-defined and modern compilers
-       * fold it into a single mov. */
-      uint32_t value;
-      memcpy(&value, &XY_FIFO(3), sizeof(value));
-
-      /* Clamp precision values to valid range */
-      precise_x = float_max(-0x400, float_min(precise_x, 0x3ff));
-      precise_y = float_max(-0x400, float_min(precise_y, 0x3ff));
-
-      PGXP_pushSXYZ2f(precise_x, precise_y, precise_z, value);
-   }
-}
-
-
-static INLINE void TransformDQ(int64_t h_div_sz)
-{
-   SET_MAC(0, F((int64_t)DQB + DQA * h_div_sz));
-   SET_IR(0, Lm_H(((int64_t)DQB + DQA * h_div_sz) >> 12));
-}
-
 /* W retains the raw 44-bit depth for perspective interpolation.
  * Screen placement selects its divisor separately below. Binary64
  * represents the signed accumulator and its scale exactly before
@@ -1437,31 +1339,126 @@ static INLINE float pgxp_precise_h_div_sz(float precise_z)
 }
 
 /* Keep screen placement consistent with the quantized IR and SZ3
- * values while retaining subpixel X/Y and fractional W. Above the
- * architectural SZ3 range, keep the existing extended projection. */
-static INLINE float pgxp_screen_h_div_sz(int64_t raw_z, float precise_z)
+ * values while retaining subpixel X/Y and fractional W. Inside the
+ * SZ3 range the divisor is SZ3 itself, Lm_D(acc >> 12) recomputed from
+ * the accumulator; above it, keep the existing extended projection. */
+static INLINE float pgxp_screen_h_div_sz(int64_t acc, float precise_z)
 {
-   if (raw_z < (INT64_C(65536) << 12))
-      precise_z = float_max(H / 2.f, (float)Z_FIFO(3));
+   if (acc < (INT64_C(65536) << 12))
+      precise_z = float_max(H / 2.f,
+            (acc < 0) ? 0.f : (float)(int32_t)(acc >> 12));
 
    return pgxp_precise_h_div_sz(precise_z);
+}
+
+static INLINE void TransformXY(int64_t h_div_sz, int64_t z_acc)
+{
+
+   /* Widescreen-hack horizontal aspect scale, as Q16 fixed point
+    * (round(ratio * 65536)).  Holding the multiplier in fixed point
+    * keeps the GTE screen-X output - which is machine state a game
+    * can read back via MFC2 - computed entirely in integer math, so
+    * it is bit-identical across every build, arch and FPU mode
+    * (no x87-vs-SSE precision split, no FMA-contraction divergence).
+    * Index by widescreen_hack_aspect_ratio_setting; out-of-range
+    * falls through to the 16:9 default, matching the old switch. */
+   static const int32_t ws_aspect_q16[7] =
+   {
+      52429, /* 0: 16:10  (0.80) */
+      49152, /* 1: 16:9   (0.75, default) */
+      43254, /* 2: 18:9   (0.66) */
+      41288, /* 3: 19:9   (0.63) */
+      39322, /* 4: 20:9   (0.60) */
+      36045, /* 5: 21:9   (0.55) */
+      24249  /* 6: 32:9   (0.37) */
+   };
+   unsigned ws_idx     = (unsigned)widescreen_hack_aspect_ratio_setting;
+   int32_t  aspect_q16 = ws_aspect_q16[(ws_idx < 7) ? ws_idx : 1];
+   int16_t  tmp;
+
+   if (widescreen_hack)
+      SET_MAC(0, F((int64_t)OFX + ((IR1 * h_div_sz * aspect_q16) >> 16)) >> 16);
+   else
+      SET_MAC(0, F((int64_t)OFX + IR1 * h_div_sz) >> 16);
+   tmp = Lm_G(0, MAC(0));
+
+   SET_MAC(0, F((int64_t)OFY + IR2 * h_div_sz) >> 16);
+
+   XY_FIFO(3) = (uint16_t)tmp | ((uint16_t)Lm_G(1, MAC(0)) << 16);
+
+   XY_FIFO(0) = XY_FIFO(1);
+   XY_FIFO(1) = XY_FIFO(2);
+   XY_FIFO(2) = XY_FIFO(3);
+
+   /* PGXP hack to add subpixel precision as well.
+    *
+    * Gated on gMode. With PGXP off this whole block was still executing
+    * on every transformed vertex: two conversions and a divide for the
+    * screen offsets, the widescreen ratio, two multiply-adds, two
+    * clamps, and then a call into PGXP_pushSXYZ2f which shuffles the
+    * three-deep vertex FIFO and calls PGXP_CacheVertex - all so the
+    * callee could check the mode and drop the result. The mode test
+    * lived one level too deep.
+    *
+    * Nothing reads the shadow while gMode is zero: gpu_polygon.c selects
+    * its DrawPolygon specialisation on the compile-time PGXP_LIT
+    * parameter, so the code that would consult the FIFO is not the code
+    * that runs. The shadow depth and divisor are computed in here too,
+    * from the raw Z accumulator, so PGXP off costs only the mode test.
+    *
+    * PGXP_InvalidateVertexFIFO on the off-to-on transition covers the
+    * one case this opens up: entries left behind from before PGXP was
+    * enabled. They would in practice be rejected anyway, since
+    * PGXP_GetVertex matches the stored value against the command word,
+    * but relying on that is relying on a coincidence not happening. */
+   if (PGXP_GetModes())
+   {
+      float precise_z  = pgxp_precise_z(z_acc);
+      float precise_h_div_sz = pgxp_screen_h_div_sz(z_acc, precise_z);
+      float fofx       = ((float)OFX / (float)(1 << 16));
+      float fofy       = ((float)OFY / (float)(1 << 16));
+      /* Same ratio as the integer path above, recovered from the Q16
+       * constant (exact: aspect_q16 * 2^-16).  The PGXP shadow stays
+       * float because precise_h_div_sz is float; only the ratio source
+       * is shared so the two paths cannot drift apart. */
+      float aspect     = widescreen_hack ? (float)aspect_q16 / 65536.0f : 1.0f;
+
+      /* Increased precision calculation (sub-pixel precision) */
+      float precise_x  = fofx + ((float)IR1 * precise_h_div_sz) * aspect;
+      float precise_y  = fofy + ((float)IR2 * precise_h_div_sz);
+
+      /* Pack the freshly-written XY_FIFO[3] into a u32 for PGXP. The
+       * previous code did `*((uint32*)&XY_FIFO[3])` which is a strict
+       * aliasing violation; memcpy is well-defined and modern compilers
+       * fold it into a single mov. */
+      uint32_t value;
+      memcpy(&value, &XY_FIFO(3), sizeof(value));
+
+      /* Clamp precision values to valid range */
+      precise_x = float_max(-0x400, float_min(precise_x, 0x3ff));
+      precise_y = float_max(-0x400, float_min(precise_y, 0x3ff));
+
+      PGXP_pushSXYZ2f(precise_x, precise_y, precise_z, value);
+   }
+}
+
+
+static INLINE void TransformDQ(int64_t h_div_sz)
+{
+   SET_MAC(0, F((int64_t)DQB + DQA * h_div_sz));
+   SET_IR(0, Lm_H(((int64_t)DQB + DQA * h_div_sz) >> 12));
 }
 
 static int32_t RTPS(uint32_t instr)
 {
  int64_t h_div_sz;
  int64_t precise_z_acc;
- float precise_z;
- float precise_h_div_sz;
  DECODE_FIELDS;
 
  MultiplyMatrixByVector_PT(Matrices_Rot, 0, CRVectors_T, sf, lm, &precise_z_acc);
  h_div_sz = Divide(H, Z_FIFO(3));
 
- precise_z = pgxp_precise_z(precise_z_acc);
- precise_h_div_sz  = pgxp_screen_h_div_sz(precise_z_acc, precise_z);
-
- TransformXY(h_div_sz, precise_h_div_sz, precise_z);
+ TransformXY(h_div_sz, precise_z_acc);
  TransformDQ(h_div_sz);
 
  return(15);
@@ -1476,16 +1473,11 @@ static int32_t RTPT(uint32_t instr)
  {
   int64_t h_div_sz;
   int64_t precise_z_acc;
-  float precise_z;
-  float precise_h_div_sz;
 
   MultiplyMatrixByVector_PT(Matrices_Rot, i, CRVectors_T, sf, lm, &precise_z_acc);
   h_div_sz = Divide(H, Z_FIFO(3));
 
-  precise_z = pgxp_precise_z(precise_z_acc);
-  precise_h_div_sz  = pgxp_screen_h_div_sz(precise_z_acc, precise_z);
-
-  TransformXY(h_div_sz, precise_h_div_sz, precise_z);
+  TransformXY(h_div_sz, precise_z_acc);
 
   if(i == 2)
    TransformDQ(h_div_sz);

@@ -35,7 +35,8 @@ extern "C" {
 
 #include "pgxp_types.h"
 
-extern PGXP_value* GTE_data_reg;
+/* GTE data register shadow; SXY0..2 and RGB0..2 are ring slots. */
+PGXP_value *PGXP_GTE_DataReg(uint32_t reg);
 extern PGXP_value* GTE_ctrl_reg;
 
 void PGXP_InitGTE();

@@ -45,7 +45,17 @@ extern retro_log_printf_t log_cb;
  * ============================================================ */
 
 PGXP_value FIFO[32];
-PGXP_value CB[16];
+
+/* The command buffer borrows FIFO slots rather than copying them: a
+ * command runs as soon as its words are read, before any write can
+ * reuse a slot. Unlent slots point at an invalid value. */
+static PGXP_value pgxp_cb_none;
+static PGXP_value *CB[16] = {
+	&pgxp_cb_none, &pgxp_cb_none, &pgxp_cb_none, &pgxp_cb_none,
+	&pgxp_cb_none, &pgxp_cb_none, &pgxp_cb_none, &pgxp_cb_none,
+	&pgxp_cb_none, &pgxp_cb_none, &pgxp_cb_none, &pgxp_cb_none,
+	&pgxp_cb_none, &pgxp_cb_none, &pgxp_cb_none, &pgxp_cb_none
+};
 
 void PGXP_WriteFIFO(PGXP_value* pV, uint32_t pos)
 {
@@ -62,13 +72,13 @@ PGXP_value* PGXP_ReadFIFO(uint32_t pos)
 void PGXP_WriteCB(PGXP_value* pV, uint32_t pos)
 {
 	assert(pos < 16);
-	CB[pos] = *pV;
+	CB[pos] = pV;
 }
 
 PGXP_value* PGXP_ReadCB(uint32_t pos)
 {
 	assert(pos < 16);
-	return &CB[pos];
+	return CB[pos];
 }
 
 
@@ -621,7 +631,8 @@ int PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutp
 		 * separate local rather than aliasing `vert`.  A non-NULL
 		 * return is already fully validated - current generation,
 		 * unambiguous - so there is no flag test to repeat here. */
-		PGXP_cache_entry* cache_vert = PGXP_GetCachedVertex(psxX, psxY);
+		PGXP_cache_entry* cache_vert = (PGXP_GetModes() & PGXP_VERTEX_CACHE)
+			? PGXP_GetCachedVertex(psxX, psxY) : NULL;
 		if (cache_vert)
 		{
 			/* a value is found, it is from the current session and is unambiguous (there was only one value recorded at that position) */

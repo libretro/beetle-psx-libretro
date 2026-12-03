@@ -29,6 +29,7 @@
 #include <stdlib.h>
 
 #include <libretro.h>
+#include <retro_inline.h>
 
 #include "pgxp_gte.h"
 #include "pgxp_main.h"
@@ -42,17 +43,51 @@ extern retro_log_printf_t log_cb;
 
 
 /* GTE registers */
-PGXP_value GTE_data_reg_mem[32];
-PGXP_value GTE_ctrl_reg_mem[32];
+static PGXP_value GTE_data_reg_mem[32];
+static PGXP_value GTE_ctrl_reg_mem[32];
 
 
-PGXP_value* GTE_data_reg = GTE_data_reg_mem;
 PGXP_value* GTE_ctrl_reg = GTE_ctrl_reg_mem;
+
+/* SXY0..2 and RGB0..2 live in three-slot rings, so a push moves an
+ * index rather than two PGXP_values. Each head is the slot holding
+ * entry 0 of its FIFO. */
+static PGXP_value sxy_ring[3];
+static PGXP_value rgb_ring[3];
+static unsigned sxy_head;
+static unsigned rgb_head;
+static const uint8_t ring_mod3[5] = { 0, 1, 2, 0, 1 };
+
+static INLINE PGXP_value *gte_data(uint32_t reg)
+{
+	if (reg - 12u < 3u)
+		return &sxy_ring[ring_mod3[sxy_head + reg - 12u]];
+	if (reg - 20u < 3u)
+		return &rgb_ring[ring_mod3[rgb_head + reg - 20u]];
+	return &GTE_data_reg_mem[reg];
+}
+
+/* The oldest slot becomes entry 2. */
+static INLINE PGXP_value *ring_push(PGXP_value *ring, unsigned *head)
+{
+	PGXP_value *slot = &ring[*head];
+	*head = ring_mod3[*head + 1];
+	return slot;
+}
+
+PGXP_value *PGXP_GTE_DataReg(uint32_t reg)
+{
+	return gte_data(reg);
+}
 
 void PGXP_InitGTE()
 {
 	PGXP_GTE_InvalidateFogRing();
 	memset(GTE_data_reg_mem, 0, sizeof(GTE_data_reg_mem));
+	memset(sxy_ring, 0, sizeof(sxy_ring));
+	memset(rgb_ring, 0, sizeof(rgb_ring));
+	sxy_head = 0;
+	rgb_head = 0;
 	memset(GTE_ctrl_reg_mem, 0, sizeof(GTE_ctrl_reg_mem));
 
 #if PGXP_DIAG
@@ -73,17 +108,16 @@ void PGXP_InitGTE()
 #define rs(_instr)		((_instr >> 21) & 0x1F)	/* The rs part of the instruction register */
 #define imm(_instr)		(_instr & 0xFFFF)		/* The immediate part of the instruction register */
 
-#define SX0 (GTE_data_reg[ 12 ].x)
-#define SY0 (GTE_data_reg[ 12 ].y)
-#define SX1 (GTE_data_reg[ 13 ].x)
-#define SY1 (GTE_data_reg[ 13 ].y)
-#define SX2 (GTE_data_reg[ 14 ].x)
-#define SY2 (GTE_data_reg[ 14 ].y)
+#define SX0 (gte_data(12)->x)
+#define SY0 (gte_data(12)->y)
+#define SX1 (gte_data(13)->x)
+#define SY1 (gte_data(13)->y)
+#define SX2 (gte_data(14)->x)
+#define SY2 (gte_data(14)->y)
 
-#define SXY0 (GTE_data_reg[ 12 ])
-#define SXY1 (GTE_data_reg[ 13 ])
-#define SXY2 (GTE_data_reg[ 14 ])
-#define SXYP (GTE_data_reg[ 15 ])
+#define SXY0 (*gte_data(12))
+#define SXY1 (*gte_data(13))
+#define SXY2 (*gte_data(14))
 
 /* Drop the three-deep screen-XY FIFO.
  *
@@ -104,27 +138,25 @@ void PGXP_InvalidateVertexFIFO(void)
 void PGXP_pushSXYZ2f(float _x, float _y, float _z, uint32_t _v)
 {
 	static uint32_t uCount = 0;
-	low_value temp;
-	/* push values down FIFO */
-	SXY0 = SXY1;
-	SXY1 = SXY2;
-	
-	SXY2.x		= _x;
-	SXY2.y		= _y;
-	SXY2.z		= (PGXP_GetModes() & PGXP_TEXTURE_CORRECTION) ? _z : 1.f;
-	SXY2.value	= _v;
-	SXY2.flags	= VALID_ALL;
-	SXY2.count	= uCount++;
+	PGXP_value *sxy2 = ring_push(sxy_ring, &sxy_head);
 
-	/* cache value in GPU plugin */
-	temp.word = _v;
-	if(PGXP_GetModes() & PGXP_VERTEX_CACHE)
-		PGXP_CacheVertex(temp.x, temp.y, &SXY2);
-	else
-		PGXP_CacheVertex(0, 0, NULL);
+	sxy2->x		= _x;
+	sxy2->y		= _y;
+	sxy2->z		= (PGXP_GetModes() & PGXP_TEXTURE_CORRECTION) ? _z : 1.f;
+	sxy2->value	= _v;
+	sxy2->flags	= VALID_ALL;
+	sxy2->count	= uCount++;
+
+	/* PGXP_GetVertex consults the cache only while this mode is set. */
+	if (PGXP_GetModes() & PGXP_VERTEX_CACHE)
+	{
+		low_value temp;
+		temp.word = _v;
+		PGXP_CacheVertex(temp.x, temp.y, sxy2);
+	}
 
 #ifdef GTE_LOG
-	GTE_LOG("PGXP_PUSH (%f, %f) %u %u|", SXY2.x, SXY2.y, SXY2.flags, SXY2.count);
+	GTE_LOG("PGXP_PUSH (%f, %f) %u %u|", sxy2->x, sxy2->y, sxy2->flags, sxy2->count);
 #endif
 }
 
@@ -210,6 +242,7 @@ void PGXP_pushRGBf(float _r, float _g, float _b, uint32_t _v)
 {
 	static uint32_t uCount = 0;
 	pgxp_fog_entry *slot = &pgxp_fog_ring[uCount % PGXP_FOG_RING_SIZE];
+	PGXP_value *rgb2;
 
 	if (pgxp_fog_pending_set)
 	{
@@ -220,18 +253,16 @@ void PGXP_pushRGBf(float _r, float _g, float _b, uint32_t _v)
 		slot->t = -1.0f;
 	slot->count = uCount;
 
-	GTE_data_reg[20] = GTE_data_reg[21];
-	GTE_data_reg[21] = GTE_data_reg[22];
-
-	GTE_data_reg[22].x      = _r;
-	GTE_data_reg[22].y      = _g;
-	GTE_data_reg[22].z      = _b;
-	GTE_data_reg[22].value  = _v;
-	GTE_data_reg[22].flags  = VALID_ALL;
-	GTE_data_reg[22].count  = uCount++;
-	GTE_data_reg[22].gFlags = 0;
-	GTE_data_reg[22].lFlags = 0;
-	GTE_data_reg[22].hFlags = 0;
+	rgb2 = ring_push(rgb_ring, &rgb_head);
+	rgb2->x      = _r;
+	rgb2->y      = _g;
+	rgb2->z      = _b;
+	rgb2->value  = _v;
+	rgb2->flags  = VALID_ALL;
+	rgb2->count  = uCount++;
+	rgb2->gFlags = 0;
+	rgb2->lFlags = 0;
+	rgb2->hFlags = 0;
 }
 
 #define VX(n) (psxRegs.CP2D.p[ n << 1 ].sw.l)
@@ -272,18 +303,14 @@ static void PGXP_MTC2_int(PGXP_value value, uint32_t reg)
 	switch(reg)
 	{
 		case 15:
-			/* push FIFO */
-			SXY0 = SXY1;
-			SXY1 = SXY2;
-			SXY2 = value;
-			SXYP = SXY2;
+			*ring_push(sxy_ring, &sxy_head) = value;
 			break;
 
 		case 31:
 			return;
 	}
 
-	GTE_data_reg[reg] = value;
+	*gte_data(reg) = value;
 }
 
 /* ============================================================
@@ -292,7 +319,7 @@ static void PGXP_MTC2_int(PGXP_value value, uint32_t reg)
 
 void MFC2(int reg) {
 	psx_value val;
-	val.d = GTE_data_reg[reg].value;
+	val.d = (*gte_data(reg)).value;
 	switch (reg) {
 	case 1:
 	case 3:
@@ -301,8 +328,8 @@ void MFC2(int reg) {
 	case 9:
 	case 10:
 	case 11:
-		GTE_data_reg[reg].value = (int32_t)val.sw.l;
-		GTE_data_reg[reg].y = 0.f;
+		(*gte_data(reg)).value = (int32_t)val.sw.l;
+		(*gte_data(reg)).y = 0.f;
 		break;
 
 	case 7:
@@ -310,12 +337,12 @@ void MFC2(int reg) {
 	case 17:
 	case 18:
 	case 19:
-		GTE_data_reg[reg].value = (uint32_t)val.w.l;
-		GTE_data_reg[reg].y = 0.f;
+		(*gte_data(reg)).value = (uint32_t)val.w.l;
+		(*gte_data(reg)).y = 0.f;
 		break;
 
 	case 15:
-		GTE_data_reg[reg] = SXY2;
+		(*gte_data(reg)) = SXY2;
 		break;
 
 	case 28:
@@ -327,8 +354,8 @@ void MFC2(int reg) {
 void PGXP_GTE_MFC2(uint32_t instr, uint32_t rtVal, uint32_t rdVal)
 {
 	/* CPU[Rt] = GTE_D[Rd] */
-	Validate(&GTE_data_reg[rd(instr)], rdVal);
-	CPU_reg[rt(instr)] = GTE_data_reg[rd(instr)];
+	Validate(gte_data(rd(instr)), rdVal);
+	CPU_reg[rt(instr)] = (*gte_data(rd(instr)));
 	CPU_reg[rt(instr)].value = rtVal;
 }
 
@@ -337,7 +364,7 @@ void PGXP_GTE_MTC2(uint32_t instr, uint32_t rdVal, uint32_t rtVal)
 	/* GTE_D[Rd] = CPU[Rt] */
 	Validate(&CPU_reg[rt(instr)], rtVal);
 	PGXP_MTC2_int(CPU_reg[rt(instr)], rd(instr));
-	GTE_data_reg[rd(instr)].value = rdVal;
+	(*gte_data(rd(instr))).value = rdVal;
 }
 
 void PGXP_GTE_CFC2(uint32_t instr, uint32_t rtVal, uint32_t rdVal)
@@ -370,8 +397,8 @@ void	PGXP_GTE_LWC2(uint32_t instr, uint32_t rtVal, uint32_t addr)
 void	PGXP_GTE_SWC2(uint32_t instr, uint32_t rtVal, uint32_t addr)
 {
 	/*  Mem[addr] = GTE_D[Rt] */
-	Validate(&GTE_data_reg[rt(instr)], rtVal);
-	WriteMem(&GTE_data_reg[rt(instr)], addr);
+	Validate(gte_data(rt(instr)), rtVal);
+	WriteMem(gte_data(rt(instr)), addr);
 }
 
 /* --- Transform-range instrumentation; see pgxp_gte.h ----------------

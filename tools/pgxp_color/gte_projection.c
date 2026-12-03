@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <libretro.h>
 #include "../../mednafen/psx/gte.h"
@@ -149,6 +150,67 @@ static int fractional_projection(unsigned cpu_mode)
    return 0;
 }
 
+/* SXY0..2 and RGB0..2 keep FIFO order across pushes from RTPS, from a
+ * load into SXYP and from colour pushes, and the command buffer reads
+ * the value it was lent. */
+static int fifo_order(void)
+{
+   static PGXP_value lent;
+   uint32_t words[5], rgb[4];
+   OGLVertex v[3], p;
+   unsigned i;
+   int failed = 0;
+
+   PGXP_SetModes(PGXP_MODE_MEMORY | PGXP_MODE_GTE | PGXP_TEXTURE_CORRECTION);
+   configure_fractional(512, 0);
+   GTE_WriteCR(4, 4096);
+   for (i = 1; i <= 4; i++)
+   {
+      set_input(0, 10 * i, i, 512);
+      GTE_Instruction((1u << 19) | 0x01);
+      words[i] = GTE_ReadDR(14);
+   }
+   for (i = 0; i < 3; i++)
+      v[i] = recover(12 + i, GTE_ReadDR(12 + i));
+   for (i = 0; i < 3; i++)
+      if (!v[i].valid_w || v[i].x != (float)(10 * (i + 2)) ||
+          v[i].y != (float)(i + 2))
+         failed = 1;
+
+   /* SXY0 through memory into SXYP: a push, as on the GTE. */
+   PGXP_GTE_SWC2(12u << 16, words[2], 0x10100);
+   GTE_WriteDR(15, words[2]);
+   PGXP_GTE_LWC2(15u << 16, words[2], 0x10100);
+   for (i = 0; i < 3; i++)
+      v[i] = recover(12 + i, GTE_ReadDR(12 + i));
+   p = recover(15, GTE_ReadDR(15));
+   if (v[0].x != 30.f || v[1].x != 40.f || v[2].x != 20.f || p.x != 20.f ||
+       !v[0].valid_w || !v[1].valid_w || !v[2].valid_w)
+      failed = 1;
+
+   for (i = 0; i < 4; i++)
+   {
+      rgb[i] = 0x100000u * i | 0x101u;
+      PGXP_pushRGBf((float)i, 0.f, 0.f, rgb[i]);
+   }
+   for (i = 0; i < 3; i++)
+   {
+      PGXP_GTE_SWC2((20u + i) << 16, rgb[i + 1], 0x10200);
+      if (ReadMem(0x10200)->x != (float)(i + 1))
+         failed = 1;
+   }
+
+   memset(&lent, 0, sizeof(lent));
+   PGXP_WriteCB(&lent, 3);
+   lent.x = 7.f;
+   if (PGXP_ReadCB(3) != &lent || PGXP_ReadCB(3)->x != 7.f)
+      failed = 1;
+
+   if (failed)
+      fprintf(stderr, "FIFO order failed: sxy %.9g %.9g %.9g sxyp %.9g\n",
+            v[0].x, v[1].x, v[2].x, p.x);
+   return failed;
+}
 
 int main(void)
 {
@@ -175,6 +237,7 @@ int main(void)
    }
    failed |= fractional_projection(0);
    failed |= fractional_projection(PGXP_MODE_CPU);
+   failed |= fifo_order();
    PGXP_Shutdown();
    return failed;
 }

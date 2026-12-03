@@ -289,41 +289,41 @@ static void test_nclip_magnitude(void)
    if (PGXP_NCLIP_preserve_magnitude(INT32_MIN, 1) != INT32_MAX)
       fail("NCLIP overflowed reversed minimum", 0, 1);
 
-   SetValue(&GTE_data_reg[12], 0);
-   SetValue(&GTE_data_reg[13], 0);
-   SetValue(&GTE_data_reg[14], 0);
+   SetValue(PGXP_GTE_DataReg(12), 0);
+   SetValue(PGXP_GTE_DataReg(13), 0);
+   SetValue(PGXP_GTE_DataReg(14), 0);
    if (PGXP_NCLIP_valid(0, 0, 0))
       fail("NCLIP accepted vertices without precise Z", 1, 0);
-   GTE_data_reg[12].flags |= VALID_2;
-   GTE_data_reg[13].flags |= VALID_2;
-   GTE_data_reg[14].flags |= VALID_2;
+   PGXP_GTE_DataReg(12)->flags |= VALID_2;
+   PGXP_GTE_DataReg(13)->flags |= VALID_2;
+   PGXP_GTE_DataReg(14)->flags |= VALID_2;
    if (!PGXP_NCLIP_valid(0, 0, 0))
       fail("NCLIP rejected precise XYZ vertices", 0, 1);
 
-   GTE_data_reg[12].x = 0.0f;
-   GTE_data_reg[12].y = 0.0f;
-   GTE_data_reg[13].x = 1.0f;
-   GTE_data_reg[13].y = 0.0f;
-   GTE_data_reg[14].x = 0.0f;
-   GTE_data_reg[14].y = 1.0f;
+   PGXP_GTE_DataReg(12)->x = 0.0f;
+   PGXP_GTE_DataReg(12)->y = 0.0f;
+   PGXP_GTE_DataReg(13)->x = 1.0f;
+   PGXP_GTE_DataReg(13)->y = 0.0f;
+   PGXP_GTE_DataReg(14)->x = 0.0f;
+   PGXP_GTE_DataReg(14)->y = 1.0f;
    if (PGXP_NCLIP_sign() != 1)
       fail("NCLIP lost positive precise orientation", 0, 1);
-   GTE_data_reg[13].x = 0.0f;
-   GTE_data_reg[13].y = 1.0f;
-   GTE_data_reg[14].x = 1.0f;
-   GTE_data_reg[14].y = 0.0f;
+   PGXP_GTE_DataReg(13)->x = 0.0f;
+   PGXP_GTE_DataReg(13)->y = 1.0f;
+   PGXP_GTE_DataReg(14)->x = 1.0f;
+   PGXP_GTE_DataReg(14)->y = 0.0f;
    if (PGXP_NCLIP_sign() != -1)
       fail("NCLIP lost negative precise orientation", 0, 1);
-   GTE_data_reg[14].x = 0.05f;
+   PGXP_GTE_DataReg(14)->x = 0.05f;
    if (PGXP_NCLIP_sign() != 0)
       fail("NCLIP accepted unstable precise orientation", 1, 0);
-   GTE_data_reg[14].x = 0.101f;
+   PGXP_GTE_DataReg(14)->x = 0.101f;
    if (PGXP_NCLIP_sign() != -1)
       fail("NCLIP rejected stable precise orientation", 0, 1);
-   GTE_data_reg[13].x = 1.0f;
-   GTE_data_reg[13].y = 0.0f;
-   GTE_data_reg[14].x = 0.0f;
-   GTE_data_reg[14].y = 0.101f;
+   PGXP_GTE_DataReg(13)->x = 1.0f;
+   PGXP_GTE_DataReg(13)->y = 0.0f;
+   PGXP_GTE_DataReg(14)->x = 0.0f;
+   PGXP_GTE_DataReg(14)->y = 0.101f;
    if (PGXP_NCLIP_sign() != 1)
       fail("NCLIP rejected stable positive orientation", 0, 1);
 }

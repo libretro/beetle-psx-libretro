@@ -56,14 +56,16 @@ static uint32_t gte_pack(int32_t mac1, int32_t mac2, int32_t mac3, uint8_t cd)
 static void push_shadow(uint32_t cb_slot, int32_t mac1, int32_t mac2,
                         int32_t mac3, uint32_t packed)
 {
-   PGXP_value v;
-   memset(&v, 0, sizeof(v));
-   v.x     = (float)mac1 / 16.0f;
-   v.y     = (float)mac2 / 16.0f;
-   v.z     = (float)mac3 / 16.0f;
-   v.value = packed;
-   v.flags = VALID_ALL;
-   PGXP_WriteCB(&v, cb_slot);
+   /* The command buffer borrows, so the value outlives this call. */
+   static PGXP_value slots[16];
+   PGXP_value *v = &slots[cb_slot];
+   memset(v, 0, sizeof(*v));
+   v->x     = (float)mac1 / 16.0f;
+   v->y     = (float)mac2 / 16.0f;
+   v->z     = (float)mac3 / 16.0f;
+   v->value = packed;
+   v->flags = VALID_ALL;
+   PGXP_WriteCB(v, cb_slot);
 }
 
 static uint64_t checked, accepted, rejected, mismatches;
