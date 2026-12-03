@@ -32,6 +32,7 @@ retro_input_state_t dbg_input_state_cb = 0;
 #include "mednafen/error.h"
 
 #include "pgxp/pgxp_main.h"
+#include "pgxp/pgxp_state.h"
 #include "pgxp/pgxp_gte.h"
 #include "rhi/hdr_display.h"
 #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
@@ -331,10 +332,13 @@ unsigned int psx_pgxp_texture_correction;
 unsigned int psx_pgxp_nclip;
 bool psx_pgxp_gl_line_expansion;
 
+static bool state_lifetime;
+
 static void apply_pgxp_settings(void)
 {
    PGXP_SetModes(psx_pgxp_mode | psx_pgxp_vertex_caching |
          psx_pgxp_texture_correction | psx_pgxp_nclip);
+   PGXP_StateEnable(state_lifetime && PGXP_GetModes());
 }
 
 static void apply_game_compatibility_settings(void)
@@ -4531,9 +4535,17 @@ static void fallback_log(enum retro_log_level level, const char *fmt, ...)
  * resolution - instead of uploading the state's 1x VRAM. The state before
  * the token is an ordinary one: without its snapshot it loads as any other. */
 #define STATE_TOKEN_MAGIC 0x4d535042u /* "BPSM" */
-#define STATE_TOKEN_SIZE  16
+struct state_token
+{
+   uint32_t magic;
+   uint32_t flags;
+   uint32_t slot;
+   uint32_t gen;
+   uint32_t pgxp_slot;
+   uint32_t pgxp_gen;
+};
+#define STATE_TOKEN_SIZE  sizeof(struct state_token)
 
-static bool state_lifetime;
 
 /* A load by the frontend's own rollback (Run-Ahead, Preemptive Frames)
  * brings back what this instance already had */
@@ -4572,38 +4584,28 @@ static bool state_managed(void)
       && context == RETRO_SAVESTATE_CONTEXT_SAME_INSTANCE_MANAGED;
 }
 
-/* magic, slot, generation, flags */
-#define STATE_TOKEN_SNAPSHOT 1u /* names a snapshot */
-#define STATE_TOKEN_VRAM_OLD 2u /* VRAM before the token not brought up to date */
-
-static void state_token_write(uint8_t *end, uint32_t flags, uint32_t slot, uint32_t gen)
+#define STATE_TOKEN_SNAPSHOT 1u
+#define STATE_TOKEN_VRAM_OLD 2u /* Native VRAM was left on the GPU. */
+#define STATE_TOKEN_PGXP     4u
+static struct state_token state_token_read(const uint8_t *end)
 {
-   uint32_t t[4];
-   t[0] = STATE_TOKEN_MAGIC;
-   t[1] = slot;
-   t[2] = gen;
-   t[3] = flags;
-   memcpy(end - STATE_TOKEN_SIZE, t, STATE_TOKEN_SIZE);
-}
-
-/* The token's flags, 0 when it names no snapshot */
-static uint32_t state_token_read(const uint8_t *end, uint32_t *slot, uint32_t *gen)
-{
-   uint32_t t[4];
-   memcpy(t, end - STATE_TOKEN_SIZE, STATE_TOKEN_SIZE);
-   if (t[0] != STATE_TOKEN_MAGIC || !(t[3] & STATE_TOKEN_SNAPSHOT))
-      return 0;
-   *slot = t[1];
-   *gen  = t[2];
-   return t[3];
+   struct state_token t;
+   memcpy(&t, end - STATE_TOKEN_SIZE, sizeof(t));
+   if (t.magic != STATE_TOKEN_MAGIC)
+      t.flags = 0;
+   return t;
 }
 
 static void RETRO_CALLCONV state_release(const void *data, size_t size)
 {
-   uint32_t slot, gen;
-   if (data && size >= STATE_TOKEN_SIZE
-         && state_token_read((const uint8_t*)data + size, &slot, &gen) != 0)
-      rhi_intf_snapshot_release(slot, gen);
+   struct state_token t;
+   if (!data || size < STATE_TOKEN_SIZE)
+      return;
+   t = state_token_read((const uint8_t*)data + size);
+   if (t.flags & STATE_TOKEN_SNAPSHOT)
+      rhi_intf_snapshot_release(t.slot, t.gen);
+   if (t.flags & STATE_TOKEN_PGXP)
+      PGXP_StateRelease(t.pgxp_slot, t.pgxp_gen);
 }
 
 void retro_init(void)
@@ -6641,6 +6643,7 @@ bool retro_load_game(const struct retro_game_info *info)
    content_is_pal = (disc_region == REGION_EU);
    apply_compatibility_settings();
    apply_pgxp_settings();
+   GPU_SoftwareSnapshotEnable(state_lifetime);
 
    /* Note: alloc_surface() used to run here, before rhi_intf_open.
     * It now runs AFTER the renderer has been selected so it can
@@ -6867,6 +6870,7 @@ bool retro_load_game(const struct retro_game_info *info)
 
 void retro_unload_game(void)
 {
+   PGXP_StateEnable(false);
    VCD_SetMode(VCD_MODE_OFF);
    VCD_Reset();
 
@@ -7145,6 +7149,7 @@ void retro_run(void)
    GPU_StartFrame(espec);
 
    Running = -1;
+   CPU_SetEventNT(FirstRealEventTS());
    timestamp = CPU_Run(PSX_CPU, timestamp);
 
    assert(timestamp);
@@ -7475,6 +7480,7 @@ void retro_get_system_av_info(struct retro_system_av_info *info)
  * caused subtle misbehavior. */
 void retro_deinit(void)
 {
+   PGXP_StateEnable(false);
    VCD_Kill();
    input_deinit_env();
 
@@ -7677,7 +7683,7 @@ bool retro_serialize(void *data, size_t size)
    StateMem st;
    bool     ret;
    bool     managed = state_managed();
-   uint32_t flags   = 0, slot = 0, gen = 0;
+   struct state_token token = { STATE_TOKEN_MAGIC, 0, 0, 0, 0, 0 };
 
    if (!data || size == 0)
       return false;
@@ -7701,14 +7707,17 @@ bool retro_serialize(void *data, size_t size)
    st.fixed          = true;
    st.sizing         = false;
 
-   /* The snapshot first: the GPU's VRAM is then in it, and the state need
-    * not fetch it back */
-   if (managed && rhi_intf_snapshot_save(&slot, &gen))
+   /* Keep the native GL and Software payloads for fallback. Vulkan
+    * can skip bringing native VRAM up to date after a snapshot. */
+   if (managed && rhi_intf_snapshot_save(&token.slot, &token.gen))
    {
-      flags = STATE_TOKEN_SNAPSHOT;
-      if (!rhi_intf_has_software_renderer())
-         flags |= STATE_TOKEN_VRAM_OLD;
-      GPU_SetStateSnapshotSaved(true);
+      token.flags = STATE_TOKEN_SNAPSHOT;
+      if (rhi_intf_is_type() == RHI_VULKAN)
+      {
+         if (!rhi_intf_has_software_renderer())
+            token.flags |= STATE_TOKEN_VRAM_OLD;
+         GPU_SetStateSnapshotSaved(true);
+      }
    }
 
    FastSaveStates = UsingFastSavestates();
@@ -7716,19 +7725,27 @@ bool retro_serialize(void *data, size_t size)
    FastSaveStates = false;
    GPU_SetStateSnapshotSaved(false);
 
-   if (managed)
-   {
-      /* A refused save is never released: its slot goes back now */
-      if (!ret && flags)
-         rhi_intf_snapshot_release(slot, gen);
-      else if (ret)
-         state_token_write((uint8_t*)data + size + STATE_TOKEN_SIZE, flags, slot, gen);
-   }
-
    if (!ret)
       log_cb(RETRO_LOG_ERROR,
             "retro_serialize: saving into the frontend's %u bytes failed\n",
             (unsigned)size);
+
+   if (managed)
+   {
+      /* Without a slot the state is saved as an ordinary one would be:
+       * its load keeps the shadows as they are. */
+      if (ret && PGXP_GetModes() &&
+          (rhi_intf_is_type() == RHI_VULKAN ||
+           rhi_intf_is_type() == RHI_OPENGL ||
+           (rhi_intf_is_type() == RHI_SOFTWARE &&
+            (token.flags & STATE_TOKEN_SNAPSHOT))) &&
+          PGXP_StateSave(&token.pgxp_slot, &token.pgxp_gen))
+         token.flags |= STATE_TOKEN_PGXP;
+      if (ret)
+         memcpy((uint8_t*)data + size, &token, sizeof(token));
+      else if (token.flags & STATE_TOKEN_SNAPSHOT)
+         rhi_intf_snapshot_release(token.slot, token.gen);
+   }
 
    return ret;
 }
@@ -7737,11 +7754,8 @@ bool retro_unserialize(const void *data, size_t size)
 {
    StateMem st;
    bool okay;
-
-   /* The fog sidecar ring is keyed by a push counter that restarts with the
-    * loaded state while counts inside RAM shadows survive; stale slots must
-    * not satisfy post-load lookups. */
-   PGXP_GTE_InvalidateFogRing();
+   bool pgxp = false;
+   uint32_t pgxp_slot = 0, pgxp_gen = 0;
 
    /* Frontends should only call this when a game is loaded, but be
     * defensive: MDFNSS_LoadSM walks every subsystem's StateAction
@@ -7751,23 +7765,30 @@ bool retro_unserialize(const void *data, size_t size)
 
    if (state_managed())
    {
-      uint32_t slot, gen, flags;
+      struct state_token token;
+      bool gpu_snapshot;
       if (size <= STATE_TOKEN_SIZE)
          return false;
-      flags = state_token_read((const uint8_t*)data + size, &slot, &gen);
-      if (flags)
+      token = state_token_read((const uint8_t*)data + size);
+      gpu_snapshot = (token.flags & STATE_TOKEN_SNAPSHOT) &&
+            rhi_intf_snapshot_valid(token.slot, token.gen);
+      if (!gpu_snapshot && (token.flags & STATE_TOKEN_VRAM_OLD))
+         return false;
+      /* A PGXP state no longer held, or taken in other modes, loads as
+       * an ordinary state would. */
+      if (token.flags & STATE_TOKEN_PGXP)
       {
-         /* Without its snapshot, a state that left VRAM behind is no state */
-         if (!rhi_intf_snapshot_valid(slot, gen))
-         {
-            if (flags & STATE_TOKEN_VRAM_OLD)
-               return false;
-         }
-         else
-            GPU_SetStateSnapshot(true, slot, gen);
+         pgxp      = PGXP_StatePrepare(token.pgxp_slot, token.pgxp_gen);
+         pgxp_slot = token.pgxp_slot;
+         pgxp_gen  = token.pgxp_gen;
       }
+      if (gpu_snapshot)
+         GPU_SetStateSnapshot(true, token.slot, token.gen);
       size -= STATE_TOKEN_SIZE;
    }
+
+   if (!pgxp)
+      PGXP_GTE_InvalidateFogRing();
 
    st.data           = (uint8_t*)data;
    st.loc            = 0;
@@ -7783,6 +7804,8 @@ bool retro_unserialize(const void *data, size_t size)
    FrontIO_SetStateLoadMarksMemcardsDirty(true);
    FastSaveStates = false;
    GPU_SetStateSnapshot(false, 0, 0);
+   if (okay && pgxp)
+      PGXP_StateLoad(pgxp_slot, pgxp_gen);
    return okay;
 }
 

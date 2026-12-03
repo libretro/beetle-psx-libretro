@@ -17,6 +17,7 @@
 
 #include "psx.h"
 #include "gpu.h"
+#include "../page_pool.h"
 #include "irq.h"
 #include "timer.h"
 #include "FastFIFO.h"
@@ -1226,6 +1227,194 @@ void GPU_GetModulateStats(uint64_t *pixels, uint64_t *sat_pixels,
 }
 #endif
 
+/* Raster workers share GPU.vram. Compare immutable pages only after
+ * settling them, so the raster hot paths need no snapshot bookkeeping.
+ * The page tables and the page pool are made when managed states are
+ * enabled and on a resolution change, so saving and loading allocate
+ * nothing. */
+#define SW_VRAM_PAGE_WORDS 8192
+#define SW_VRAM_SNAPSHOT_SLOTS 16
+#define SW_VRAM_POOL_BUDGET ((size_t)256 << 20)
+
+struct sw_vram_page
+{
+   unsigned refs;
+   uint16_t words[SW_VRAM_PAGE_WORDS];
+};
+
+struct sw_vram_snapshot
+{
+   struct sw_vram_page **pages;
+   size_t count;
+   uint32_t generation;
+};
+
+static const uint16_t sw_vram_zero[SW_VRAM_PAGE_WORDS];
+static struct sw_vram_snapshot sw_vram_states[SW_VRAM_SNAPSHOT_SLOTS];
+static struct sw_vram_page **sw_vram_tables;
+static struct page_pool sw_vram_pool;
+static size_t sw_vram_count;
+static unsigned sw_vram_latest;
+static bool sw_vram_wanted;
+
+static void sw_vram_snapshot_free(struct sw_vram_snapshot *state)
+{
+   size_t i;
+   for (i = 0; i < state->count; i++)
+   {
+      struct sw_vram_page *page = state->pages[i];
+      if (page && !--page->refs)
+         page_pool_put(&sw_vram_pool, page);
+   }
+   state->count      = 0;
+   state->generation = 0;
+}
+
+static void sw_vram_snapshots_reserve(void)
+{
+   size_t pool;
+   unsigned i;
+   for (i = 0; i < SW_VRAM_SNAPSHOT_SLOTS; i++)
+      sw_vram_snapshot_free(&sw_vram_states[i]);
+   free(sw_vram_tables);
+   sw_vram_tables = NULL;
+   sw_vram_count  = 0;
+   page_pool_deinit(&sw_vram_pool);
+   if (!sw_vram_wanted || !GPU.vram || !GPU.upscale_shift)
+      return;
+
+   sw_vram_count = (1024u * 512u / SW_VRAM_PAGE_WORDS) << (2 * GPU.upscale_shift);
+   pool = 4 * sw_vram_count;
+   if (pool > SW_VRAM_POOL_BUDGET / sizeof(struct sw_vram_page))
+      pool = SW_VRAM_POOL_BUDGET / sizeof(struct sw_vram_page);
+   sw_vram_tables = (struct sw_vram_page **)malloc(
+         SW_VRAM_SNAPSHOT_SLOTS * sw_vram_count * sizeof(*sw_vram_tables));
+   if (!sw_vram_tables || !page_pool_init(&sw_vram_pool,
+            sizeof(struct sw_vram_page), pool))
+   {
+      free(sw_vram_tables);
+      sw_vram_tables = NULL;
+      sw_vram_count  = 0;
+      page_pool_deinit(&sw_vram_pool);
+      return;
+   }
+   for (i = 0; i < SW_VRAM_SNAPSHOT_SLOTS; i++)
+      sw_vram_states[i].pages = sw_vram_tables + i * sw_vram_count;
+}
+
+void GPU_SoftwareSnapshotEnable(bool on)
+{
+   if (on == sw_vram_wanted && (!on || sw_vram_tables || !GPU.upscale_shift))
+      return;
+   sw_vram_wanted = on;
+   sw_vram_snapshots_reserve();
+}
+
+bool GPU_SoftwareSnapshotSave(uint32_t *slot, uint32_t *gen)
+{
+   static uint32_t generation;
+   struct sw_vram_snapshot *latest = &sw_vram_states[sw_vram_latest];
+   struct sw_vram_snapshot *next;
+   size_t i;
+   unsigned dest;
+
+   if (!sw_vram_tables || !GPU.vram || !GPU.upscale_shift)
+      return false;
+   /* A released latest capture stays the comparison for the next save.
+    * When its slot is the only free one it is dropped and this save
+    * captures in full. */
+   for (dest = 0; dest < SW_VRAM_SNAPSHOT_SLOTS; dest++)
+      if (!sw_vram_states[dest].generation && dest != sw_vram_latest)
+         break;
+   if (dest == SW_VRAM_SNAPSHOT_SLOTS)
+   {
+      if (latest->generation)
+         return false;
+      sw_vram_snapshot_free(latest);
+      dest = sw_vram_latest;
+   }
+
+   gpu_thread_settle();
+   next = &sw_vram_states[dest];
+   sw_vram_snapshot_free(next);
+
+   for (i = 0; i < sw_vram_count; i++)
+   {
+      const uint16_t *words = GPU.vram + i * SW_VRAM_PAGE_WORDS;
+      struct sw_vram_page *page = latest->count ? latest->pages[i] : NULL;
+      if (!page || memcmp(words, page->words, sizeof(sw_vram_zero)))
+      {
+         page = NULL;
+         if (memcmp(words, sw_vram_zero, sizeof(sw_vram_zero)))
+         {
+            page = (struct sw_vram_page *)page_pool_get(&sw_vram_pool);
+            if (!page)
+               goto failed;
+            page->refs = 0;
+            memcpy(page->words, words, sizeof(page->words));
+         }
+      }
+      if (page)
+         page->refs++;
+      next->pages[i] = page;
+   }
+   next->count = sw_vram_count;
+
+   if (latest != next && !latest->generation)
+      sw_vram_snapshot_free(latest);
+   if (++generation == 0)
+      generation++;
+   next->generation = generation;
+   sw_vram_latest = dest;
+   *slot = dest;
+   *gen = generation;
+   return true;
+
+failed:
+   next->count = i;
+   sw_vram_snapshot_free(next);
+   if (latest != next && !latest->generation)
+      sw_vram_snapshot_free(latest);
+   return false;
+}
+
+bool GPU_SoftwareSnapshotValid(uint32_t slot, uint32_t gen)
+{
+   return slot < SW_VRAM_SNAPSHOT_SLOTS && gen &&
+         sw_vram_states[slot].generation == gen;
+}
+
+bool GPU_SoftwareSnapshotRestore(uint32_t slot, uint32_t gen)
+{
+   const struct sw_vram_snapshot *state;
+   size_t i;
+   if (!GPU_SoftwareSnapshotValid(slot, gen))
+      return false;
+
+   /* The GPU state loader already settled the workers. The next batch
+    * picks up the restored contents through the same VRAM pointer. */
+   state = &sw_vram_states[slot];
+   for (i = 0; i < state->count; i++)
+   {
+      uint16_t *dest = GPU.vram + i * SW_VRAM_PAGE_WORDS;
+      const struct sw_vram_page *page = state->pages[i];
+      const uint16_t *words = page ? page->words : sw_vram_zero;
+      if (memcmp(dest, words, sizeof(sw_vram_zero)))
+         memcpy(dest, words, sizeof(sw_vram_zero));
+   }
+   return true;
+}
+
+void GPU_SoftwareSnapshotRelease(uint32_t slot, uint32_t gen)
+{
+   if (!GPU_SoftwareSnapshotValid(slot, gen))
+      return;
+   if (slot == sw_vram_latest)
+      sw_vram_states[slot].generation = 0;
+   else
+      sw_vram_snapshot_free(&sw_vram_states[slot]);
+}
+
 /* Allocate the GPU framebuffer at the requested upscale shift. Returns
  * NULL on allocation failure. Was previously `new uint16_t[size]`,
  * which under -fno-exceptions either aborts (libstdc++) or returns
@@ -1317,6 +1506,8 @@ void GPU_RecalcClockRatio(void) {
 void GPU_Destroy(void)
 {
    gpu_thread_stop();
+   sw_vram_wanted = false;
+   sw_vram_snapshots_reserve();
    free(GPU.vram);
    GPU.vram = NULL;
    free(state_vram_1x);
@@ -1383,6 +1574,7 @@ bool GPU_Rescale(uint8_t ushift)
     * destination coords) and swap the vram pointer. */
    GPU.vram = new_vram;
    GPU_set_upscale_shift(ushift);
+   sw_vram_snapshots_reserve();
 
    /* Step 4: copy the scratch buffer into the new VRAM, upscaling
     * via texel_put (nearest neighbour). */
@@ -3785,7 +3977,9 @@ int GPU_StateAction(StateMem *sm, int load, int data_only)
       GPU.may_be_2d = may_be_2d;
    }
 
-   GPU_RestoreStateP2(load);
+   /* The full software snapshot replaces the native-resolution upload. */
+   GPU_RestoreStateP2(load && !(snapshot && ret &&
+         rhi_intf_is_type() == RHI_SOFTWARE));
 
    if(load)
    {

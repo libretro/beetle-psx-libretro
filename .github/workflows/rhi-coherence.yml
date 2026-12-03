@@ -21,6 +21,12 @@ name: VRAM readback coherence
 # gl resolve: the end-of-frame resolve into native VRAM covers the tiles a
 # frame wrote, not their bounds, and VRAM still matches a model
 # (tools/glhost/resolve_lanes.sh).
+# managed rollback: with the savestate lifetime callbacks, one-frame
+# rollback at 4x on OpenGL and Software (inline and with raster workers)
+# draws and reads back what uninterrupted play does, and ordinary rollback
+# does not (tools/glhost/lifetime_lanes.sh); with PGXP on, on OpenGL and
+# Vulkan, the same for PGXP's shadows and vertex cache
+# (tools/glhost/pgxp_rollback_lanes.sh).
 
 on:
   push:
@@ -29,6 +35,10 @@ on:
       - 'mednafen/psx/gpu.c'
       - 'mednafen/state.c'
       - 'mednafen/state.h'
+      - 'mednafen/page_pool.h'
+      - 'pgxp/**'
+      - 'libretro.c'
+      - 'tools/upscaler/gen_motion_exe.py'
       - 'Makefile*'
       - 'tools/rhi_coherence/**'
       - 'tools/vkhost/**'
@@ -40,6 +50,10 @@ on:
       - 'mednafen/psx/gpu.c'
       - 'mednafen/state.c'
       - 'mednafen/state.h'
+      - 'mednafen/page_pool.h'
+      - 'pgxp/**'
+      - 'libretro.c'
+      - 'tools/upscaler/gen_motion_exe.py'
       - 'Makefile*'
       - 'tools/rhi_coherence/**'
       - 'tools/vkhost/**'
@@ -67,7 +81,7 @@ jobs:
 
   rollback:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Install Vulkan and GL (lavapipe, llvmpipe, validation layer)
@@ -89,3 +103,7 @@ jobs:
         run: sh tools/glhost/copy_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
       - name: OpenGL resolve lanes
         run: sh tools/glhost/resolve_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
+      - name: Managed rollback lanes
+        run: sh tools/glhost/lifetime_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
+      - name: PGXP rollback lanes
+        run: sh tools/glhost/pgxp_rollback_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"

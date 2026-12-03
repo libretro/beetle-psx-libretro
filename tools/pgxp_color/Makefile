@@ -10,7 +10,7 @@ PGXP_SRC := $(ROOT)/pgxp/pgxp_gpu.c $(ROOT)/pgxp/pgxp_gte.c \
             $(ROOT)/pgxp/pgxp_cpu.c $(ROOT)/pgxp/pgxp_mem.c \
             $(ROOT)/pgxp/pgxp_main.c $(ROOT)/pgxp/pgxp_value.c
 
-all: oracle transport range gte_projection
+all: oracle transport range gte_projection state
 
 oracle: oracle.c $(PGXP_SRC)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -o $@ oracle.c $(PGXP_SRC) stub_log.c -lm
@@ -24,7 +24,11 @@ transport: transport.c $(PGXP_SRC)
 gte_projection: gte_projection.c $(PGXP_SRC) $(ROOT)/mednafen/psx/gte.c
 	$(CC) $(CFLAGS) $(CPPFLAGS) -iquote$(ROOT)/mednafen/psx -iquote$(ROOT)/mednafen -o $@ gte_projection.c $(PGXP_SRC) $(ROOT)/mednafen/psx/gte.c -lm
 
-check: oracle transport range gte_projection
+state: state.c $(PGXP_SRC) $(ROOT)/mednafen/psx/gte.c
+	$(CC) $(CFLAGS) $(CPPFLAGS) -iquote$(ROOT)/mednafen/psx -iquote$(ROOT)/mednafen -o $@ state.c $(PGXP_SRC) $(ROOT)/mednafen/psx/gte.c -lm \
+		-Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc
+
+check: oracle transport range gte_projection state
 	./oracle
 	@echo
 	./transport
@@ -32,8 +36,10 @@ check: oracle transport range gte_projection
 	./range
 	@echo
 	./gte_projection
+	@echo
+	./state
 
 clean:
-	rm -f oracle transport range gte_projection
+	rm -f oracle transport range gte_projection state
 
 .PHONY: all check clean

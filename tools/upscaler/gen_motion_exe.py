@@ -18,8 +18,18 @@ the drawing area set to that buffer, display the other), 320x240:
     the only translucent thing, for the transparency mask
 Each frame it also stores its iteration count at 0x801FFFF0, which is not
 needed by the checks but keeps the loop honest.
-usage: gen_motion_exe.py out.exe"""
+With pgxp-rollback (tools/glhost/pgxp_rollback_lanes.sh) the GTE triangles
+project to fractional positions (H 300, 517 deep), the port triangle's
+second vertex reaches GP0 through a register whose PGXP value is another
+vertex's, so the vertex cache answers for it, and the DMA packet is drawn
+before it is rebuilt, every fourth frame: a frame replayed after a
+rollback draws the packet from before the rebuild.
+usage: gen_motion_exe.py out.exe [pgxp-rollback]"""
 import struct, sys
+ROLL = 'pgxp-rollback' in sys.argv[2:]
+H = 300 if ROLL else 512
+DEPTH = 517 if ROLL else 512
+TRI = ((0, 0), (41, 3), (5, 37)) if ROLL else ((0, 0), (40, 0), (0, 40))
 BASE = 0xA0010000
 GP0 = 0x1F801810
 I_STAT = 0x1F801070
@@ -75,6 +85,27 @@ def vertex(reg_x, reg_y, dx, dy):
     emit(addiu(T3, reg_x, dx)); emit(or_(T1, T2, T3))
     gp0r(T1)
 
+def build_packet():
+    li32(T0, 0x20FF00FF); emit(sw(T0, S7, 0))              # flat opaque, magenta
+    for i, (vx, vy) in enumerate(TRI):
+        li32(T0, (vy << 16) | vx); emit(mtc2(T0, 0))
+        li32(T0, DEPTH); emit(mtc2(T0, 1))
+        emit(NOP); emit(RTPS); emit(NOP); emit(NOP); emit(NOP)
+        emit(mfc2(T1, 14)); emit(NOP); emit(NOP)
+        emit(sw(T1, S7, 4 * (i + 1)))
+
+def dma_packet():
+    wait_bit(28)                                           # ready for DMA
+    li32(T4, 0x1F8010A0)
+    li32(T0, 0x00100000); emit(sw(T0, T4, 0))              # D2_MADR
+    li32(T0, (1 << 16) | 4); emit(sw(T0, T4, 4))           # D2_BCR: one block of 4 words
+    li32(T0, 0x01000201); emit(sw(T0, T4, 8))              # D2_CHCR: block mode, to the GPU, go
+    li32(T7, 0x01000000)
+    dw = here()
+    emit(lw(T0, T4, 8)); emit(NOP)
+    emit(and_(T0, T0, T7))
+    branch(bne, T0, ZERO, dw)                              # until it is done
+
 li32(S1, GP0)
 # the GTE: on (COP2 usable), rotation the identity, no translation,
 # H 512, the screen offset (10, 100)
@@ -83,7 +114,7 @@ li32(T0, 0x1000); emit(ctc2(T0, 0)); emit(ctc2(T0, 2)); emit(ctc2(T0, 4))
 emit(ctc2(ZERO, 1)); emit(ctc2(ZERO, 3)); emit(ctc2(ZERO, 5)); emit(ctc2(ZERO, 6)); emit(ctc2(ZERO, 7))
 li32(T0, 10 << 16); emit(ctc2(T0, 24))
 li32(T0, 100 << 16); emit(ctc2(T0, 25))
-li32(T0, 512); emit(ctc2(T0, 26))
+li32(T0, H); emit(ctc2(T0, 26))
 emit(ctc2(ZERO, 27)); emit(ctc2(ZERO, 28))
 # DMA channel 2 (GPU) enabled, the GPU taking DMA into GP0
 li32(T4, 0x1F8010F0); emit(lw(T0, T4, 0)); emit(NOP); emit(ori(T0, T0, 0x0800)); emit(sw(T0, T4, 0))
@@ -136,33 +167,31 @@ gp0((24 << 16) | 32)
 # the GTE triangle: TRX = frame mod 64, each vertex projected by RTPS
 # and sent from the register MFC2 filled (what PGXP follows)
 emit(andi(T0, S5, 63)); emit(ctc2(T0, 5))
-li32(T0, 0x20FF00FF); emit(sw(T0, S7, 0))              # flat opaque, magenta
-for i, (vx, vy) in enumerate(((0, 0), (40, 0), (0, 40))):
-    li32(T0, (vy << 16) | vx); emit(mtc2(T0, 0))
-    li32(T0, 512); emit(mtc2(T0, 1))
-    emit(NOP); emit(RTPS); emit(NOP); emit(NOP); emit(NOP)
-    emit(mfc2(T1, 14)); emit(NOP); emit(NOP)
-    emit(sw(T1, S7, 4 * (i + 1)))
-wait_bit(28)                                           # ready for DMA
-li32(T4, 0x1F8010A0)
-li32(T0, 0x00100000); emit(sw(T0, T4, 0))              # D2_MADR
-li32(T0, (1 << 16) | 4); emit(sw(T0, T4, 4))           # D2_BCR: one block of 4 words
-li32(T0, 0x01000201); emit(sw(T0, T4, 8))              # D2_CHCR: block mode, to the GPU, go
-li32(T7, 0x01000000)
-dw = here()
-emit(lw(T0, T4, 8)); emit(NOP)
-emit(and_(T0, T0, T7))
-branch(bne, T0, ZERO, dw)                              # until it is done
+if ROLL:
+    dma_packet()
+    emit(andi(T0, S5, 3)); skip = len(code); emit(0); emit(NOP)
+    build_packet()
+    code[skip] = bne(T0, ZERO, (here() - (BASE + 4 * skip) - 4) >> 2)
+else:
+    build_packet()
+    dma_packet()
 # the same triangle at (10, 150), each vertex word written to the port
 li32(T0, 150 << 16); emit(ctc2(T0, 25))
 cmd(0x20FF00FF)
-for i, (vx, vy) in enumerate(((0, 0), (40, 0), (0, 40))):
+for i, (vx, vy) in enumerate(TRI):
     li32(T0, (vy << 16) | vx); emit(mtc2(T0, 0))
-    li32(T0, 512); emit(mtc2(T0, 1))
+    li32(T0, DEPTH); emit(mtc2(T0, 1))
     emit(NOP); emit(RTPS); emit(NOP); emit(NOP); emit(NOP)
     if i == 0:
         emit(mfc2(T1, 14)); emit(NOP); emit(NOP)
         gp0r(T1)
+    elif i == 1 and ROLL:
+        # T2's PGXP value is SXY0's, its word SXY2's (xori is untracked)
+        emit(mfc2(T1, 14)); emit(NOP); emit(NOP)
+        emit(mfc2(T2, 12)); emit(NOP); emit(NOP)
+        emit((0xE << 26) | (T1 << 21) | (T2 << 16) | 0x1234)
+        emit((0xE << 26) | (T2 << 21) | (T2 << 16) | 0x1234)
+        gp0r(T2)
     else:
         emit(swc2(14, S1, 0))
 li32(T0, 100 << 16); emit(ctc2(T0, 25))
