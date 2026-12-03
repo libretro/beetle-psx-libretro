@@ -95,6 +95,17 @@ static INLINE void NAME##_push(struct NAME *v, const T *valp) {                \
 }                                                                             \
 static INLINE void NAME##_pop_back(struct NAME *v) { if (v->count) v->count--; } \
 static INLINE void NAME##_free_storage(struct NAME *v) { free(v->items); v->items = NULL; v->count = 0; v->cap = 0; } \
+/* Room for n without growing: made when the owner is, not during play. */  \
+static INLINE int  NAME##_reserve(struct NAME *v, int n) {                     \
+    if (n > v->cap) {                                                         \
+        T *nitems = (T *)realloc(v->items, (size_t)n * sizeof(T));            \
+        if (!nitems)                                                          \
+            return 0;                                                         \
+        v->items = nitems;                                                    \
+        v->cap = n;                                                           \
+    }                                                                         \
+    return 1;                                                                 \
+}                                                                             \
 struct NAME##_force_semicolon_
 #endif /* POD_VEC_DECLARE */
 

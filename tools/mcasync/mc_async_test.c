@@ -10,10 +10,12 @@
  *   no loss    after flush_and_stop the last write of every path is the
  *              last save made to it (a save may be superseded by a newer
  *              one before it is written; it may not outlive it)
- *   overflow   more distinct paths than the writer has slots: the extra
- *              ones are written all the same, in order
- *   no memory  saves that cannot be snapshotted are written inline, and an
- *              older save the writer already held never lands after them
+ *   overflow   more distinct paths than the writer has slots, and paths
+ *              never reserved: written all the same, in order
+ *   no memory  a path whose reserve found no memory is written inline
+ *   no alloc   a save allocates nothing: every buffer is made by reserve
+ *   oversize   a save larger than its reserve is written inline, and an
+ *              older save the writer already held never lands after it
  *   restart    init / flush_and_stop can be repeated, as a core does per
  *              content
  *   stop       a save made right before flush_and_stop is not lost
@@ -33,6 +35,17 @@
 #include <retro_timers.h>
 
 #include "../../mc_async.h"
+
+/* run.sh links with --wrap=malloc: counts the allocations made while
+ * counting is up. */
+static int allocs, counting;
+void *__real_malloc(size_t n);
+void *__wrap_malloc(size_t n)
+{
+   if (counting)
+      allocs++;
+   return __real_malloc(n);
+}
 
 #define PATHS 24            /* more than the writer's 16 slots */
 #define SIZE  4096
@@ -108,6 +121,18 @@ static void check_all_written(const char *what)
    }
 }
 
+/* Paths 0..reserved-1 get a slot, as the core does at load. */
+static void reserve(int reserved)
+{
+   char path[32];
+   int  i;
+   for (i = 0; i < reserved; i++)
+   {
+      snprintf(path, sizeof(path), "card/%d", i);
+      mc_async_reserve(path, SIZE);
+   }
+}
+
 static void reset(void)
 {
    int i;
@@ -141,17 +166,22 @@ int main(int argc, char **argv)
    mc_async_flush_and_stop();
    reset();
 
-   /* order, no loss, overflow - twice over, for the restart */
+   /* order, no loss, overflow, no alloc - twice over, for the restart */
    for (r = 0; r < 2; r++)
    {
       slow = 1;
       mc_async_init(record);
+      reserve(PATHS - 4);
+      counting = 1;
       for (i = 0; i < rounds; i++)
       {
          rng = rng * 1103515245u + 12345u;
          /* mostly the first few cards, so saves pile up and supersede */
          save((rng >> 16) % ((i % 5) ? 3 : PATHS));
       }
+      counting = 0;
+      if (allocs)
+         FAIL("saves allocated %d times", allocs);
       mc_async_flush_and_stop();
       check_all_written(r ? "after restart" : "order / no loss / overflow");
       reset();
@@ -167,6 +197,7 @@ int main(int argc, char **argv)
    for (r = 0; r < 300; r++)
    {
       mc_async_init(record);
+      reserve(3);
       retro_sleep(1);        /* let the writer reach its first empty scan */
       save(r % 3);
       if (r & 1)
@@ -177,16 +208,32 @@ int main(int argc, char **argv)
    mc_async_test_after_empty_scan = NULL;
    reset();
 
-   /* no memory: every third save cannot be snapshotted */
+   /* oversize: every third save is larger than its reserve */
    slow = 1;
    mc_async_init(record);
+   reserve(3);
    for (i = 0; i < rounds; i++)
    {
       rng = rng * 1103515245u + 12345u;
-      mc_async_test_no_memory = ((i % 3) == 0);
+      mc_async_test_oversize = ((i % 3) == 0);
       save((rng >> 16) % 3);
    }
+   mc_async_test_oversize = 0;
+   mc_async_flush_and_stop();
+   check_all_written("oversize");
+   reset();
+
+   /* no memory: card/0's reserve fails, the others' do not */
+   mc_async_init(record);
+   mc_async_test_no_memory = 1;
+   reserve(1);
    mc_async_test_no_memory = 0;
+   reserve(3);
+   for (i = 0; i < rounds; i++)
+   {
+      rng = rng * 1103515245u + 12345u;
+      save((rng >> 16) % 3);
+   }
    mc_async_flush_and_stop();
    check_all_written("no memory");
 

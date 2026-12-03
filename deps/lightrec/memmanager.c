@@ -6,8 +6,212 @@
 #include "lightrec-config.h"
 #include "lightrec-private.h"
 #include "memmanager.h"
+#include "tlsf/tlsf.h"
 
+#include <lightning.h>
+#include <retro_atomic.h>
 #include <stdlib.h>
+#include <string.h>
+#if ENABLE_THREADED_COMPILER
+#include <rthreads/rthreads.h>
+#endif
+
+/* Heaps: one TLSF pool per thread that allocates, made at init. A thread
+ * allocates and frees in its own; a block freed on another thread goes on
+ * its heap's inbox, lock-free, and the owner returns it on its next
+ * allocation. Each block carries its size ahead of it, so a reallocation
+ * never reads another thread's heap. */
+#define HEAP_MAIN_SIZE   ((size_t)32 << 20)
+#define HEAP_WORKER_SIZE ((size_t)16 << 20)
+#define HEAP_MAX         16
+#define HEAP_PREFIX      16
+
+struct lightrec_heap {
+	char *base;
+	size_t size;
+	tlsf_t tlsf;
+	retro_atomic_ptr_t inbox;
+};
+
+static struct lightrec_heap heaps[HEAP_MAX];
+static unsigned int nb_heaps;
+static retro_atomic_int_t heap_fallbacks;
+#if ENABLE_THREADED_COMPILER
+/* The thread each worker heap belongs to, published when it binds; any
+ * other thread is the emulation thread and uses heap 0. */
+static retro_atomic_ptr_t heap_thread[HEAP_MAX];
+#endif
+
+static struct lightrec_heap *heap_current(void)
+{
+#if ENABLE_THREADED_COMPILER
+	unsigned int i;
+	void *self;
+
+	if (nb_heaps > 1) {
+		self = (void *)sthread_get_current_thread_id();
+		for (i = 1; i < nb_heaps; i++)
+			if (retro_atomic_load_acquire_ptr(&heap_thread[i]) == self)
+				return &heaps[i];
+	}
+#endif
+	return nb_heaps ? &heaps[0] : NULL;
+}
+
+static struct lightrec_heap *heap_owner(const void *p)
+{
+	unsigned int i;
+	for (i = 0; i < nb_heaps; i++)
+		if ((const char *)p >= heaps[i].base &&
+		    (const char *)p < heaps[i].base + heaps[i].size)
+			return &heaps[i];
+	return NULL;
+}
+
+static void heap_drain(struct lightrec_heap *h)
+{
+	void *p = retro_atomic_exchange_ptr(&h->inbox, NULL);
+	while (p) {
+		void *next = *(void **)p;
+		tlsf_free(h->tlsf, p);
+		p = next;
+	}
+}
+
+static void *heap_alloc(size_t size)
+{
+	struct lightrec_heap *h = heap_current();
+	char *p = NULL;
+
+	if (h) {
+		heap_drain(h);
+		p = tlsf_malloc(h->tlsf, size + HEAP_PREFIX);
+	}
+	if (!p) {
+		if (h)
+			retro_atomic_fetch_add_int(&heap_fallbacks, 1);
+		p = malloc(size + HEAP_PREFIX);
+		if (!p)
+			return NULL;
+	}
+	*(size_t *)p = size;
+	return p + HEAP_PREFIX;
+}
+
+static void heap_free(void *ptr)
+{
+	char *p;
+	struct lightrec_heap *owner;
+	void *head;
+
+	if (!ptr)
+		return;
+	p = (char *)ptr - HEAP_PREFIX;
+	owner = heap_owner(p);
+	if (!owner)
+		free(p);
+	else if (owner == heap_current())
+		tlsf_free(owner->tlsf, p);
+	else {
+		do {
+			head = retro_atomic_load_acquire_ptr(&owner->inbox);
+			*(void **)p = head;
+		} while (!retro_atomic_cas_ptr(&owner->inbox, head, p));
+	}
+}
+
+static void *heap_realloc(void *ptr, size_t size)
+{
+	struct lightrec_heap *h = heap_current();
+	char *p, *q;
+	size_t old;
+
+	if (!ptr)
+		return heap_alloc(size);
+	p = (char *)ptr - HEAP_PREFIX;
+	if (h && heap_owner(p) == h) {
+		q = tlsf_realloc(h->tlsf, p, size + HEAP_PREFIX);
+		if (q) {
+			*(size_t *)q = size;
+			return q + HEAP_PREFIX;
+		}
+	}
+	old = *(size_t *)p;
+	q = heap_alloc(size);
+	if (!q)
+		return NULL;
+	memcpy(q, ptr, old < size ? old : size);
+	heap_free(ptr);
+	return q;
+}
+
+static int heap_add(size_t size)
+{
+	struct lightrec_heap *h = &heaps[nb_heaps];
+	h->base = malloc(size);
+	if (!h->base)
+		return -1;
+	h->tlsf = tlsf_create_with_pool(h->base, size);
+	if (!h->tlsf) {
+		free(h->base);
+		h->base = NULL;
+		return -1;
+	}
+	h->size = size;
+	retro_atomic_store_release_ptr(&h->inbox, NULL);
+	nb_heaps++;
+	return 0;
+}
+
+int lightrec_heap_init(void)
+{
+	if (nb_heaps)
+		return 0;
+	if (heap_add(HEAP_MAIN_SIZE))
+		return -1;
+	jit_set_memory_functions(heap_alloc, heap_realloc, heap_free);
+	return 0;
+}
+
+/* A compiler thread without its heap shares none: it allocates from libc. */
+void lightrec_heap_add_threads(unsigned int threads)
+{
+	while (threads-- && nb_heaps < HEAP_MAX)
+		if (heap_add(HEAP_WORKER_SIZE))
+			break;
+}
+
+void lightrec_heap_bind(unsigned int thread)
+{
+#if ENABLE_THREADED_COMPILER
+	if (thread && thread < nb_heaps)
+		retro_atomic_store_release_ptr(&heap_thread[thread],
+				(void *)sthread_get_current_thread_id());
+#endif
+}
+
+void lightrec_heap_deinit(void)
+{
+	unsigned int i;
+
+	jit_set_memory_functions(NULL, NULL, NULL);
+	for (i = 0; i < nb_heaps; i++) {
+		tlsf_destroy(heaps[i].tlsf);
+		free(heaps[i].base);
+		heaps[i].base = NULL;
+		heaps[i].size = 0;
+	}
+	nb_heaps = 0;
+#if ENABLE_THREADED_COMPILER
+	for (i = 0; i < HEAP_MAX; i++)
+		retro_atomic_store_release_ptr(&heap_thread[i], NULL);
+#endif
+}
+
+unsigned long lightrec_heap_fallbacks(void)
+{
+	return (unsigned long)retro_atomic_load_acquire_int(&heap_fallbacks);
+}
 
 #if ENABLE_THREADED_COMPILER
 #include <stdatomic.h>
@@ -64,7 +268,7 @@ void * lightrec_malloc(struct lightrec_state *state,
 {
 	void *ptr;
 
-	ptr = malloc(len);
+	ptr = heap_alloc(len);
 	if (!ptr)
 		return NULL;
 
@@ -78,9 +282,10 @@ void * lightrec_calloc(struct lightrec_state *state,
 {
 	void *ptr;
 
-	ptr = calloc(1, len);
+	ptr = heap_alloc(len);
 	if (!ptr)
 		return NULL;
+	memset(ptr, 0, len);
 
 	lightrec_register(type, len);
 
@@ -91,7 +296,7 @@ void lightrec_free(struct lightrec_state *state,
 		   enum mem_type type, unsigned int len, void *ptr)
 {
 	lightrec_unregister(type, len);
-	free(ptr);
+	heap_free(ptr);
 }
 
 float lightrec_get_average_ipi(void)

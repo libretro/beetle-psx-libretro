@@ -1,0 +1,50 @@
+name: Nothing allocated during play
+
+# The core allocates at load, on an option or resolution change and on a
+# video context reset, never once content runs. tools/allocwatch/run.sh
+# runs scenes on the Software, OpenGL and Vulkan renderers - interpreter
+# and dynarec with its compiler threads, the GPU thread, PGXP, and a
+# managed rollback every frame - under an LD_PRELOAD shim that logs every
+# allocation the core makes after the first frames, and fails on any.
+
+on:
+  push:
+    paths:
+      - '**.c'
+      - '**.h'
+      - 'Makefile*'
+      - 'tools/allocwatch/**'
+      - 'tools/glhost/**'
+      - 'tools/vkhost/**'
+      - '.github/workflows/no-mid-game-alloc.yml'
+  pull_request:
+    paths:
+      - '**.c'
+      - '**.h'
+      - 'Makefile*'
+      - 'tools/allocwatch/**'
+      - 'tools/glhost/**'
+      - 'tools/vkhost/**'
+      - '.github/workflows/no-mid-game-alloc.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  allocwatch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Vulkan and GL (lavapipe, llvmpipe)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential libvulkan-dev mesa-vulkan-drivers \
+            libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri \
+            binutils python3
+      - name: Build the core with symbols
+        run: make -j"$(nproc)" HAVE_HW=1 EXTRA_FLAGS=-g
+      - name: Nothing allocated during play
+        run: sh tools/allocwatch/run.sh "$PWD/mednafen_psx_hw_libretro.so"

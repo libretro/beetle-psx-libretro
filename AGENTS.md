@@ -13,8 +13,14 @@ Read the section that covers the code you touch before touching it.
 - **Zero-copy.** Content is read in place where it already is - a
   mapping, a decoder's buffer - and lent rather than copied. Every copy
   on a data path is one to remove.
-- **Nothing allocated during play.** Buffers are sized and allocated at
-  load or on a resolution change, never per frame.
+- **Nothing allocated during play.** No malloc, realloc or growth of a
+  vector, map or pool once content runs: not per frame, not on a rollback
+  or savestate, not on the first use of something. Storage is sized and
+  made at load, on an option or resolution change, or on a video context
+  reset, and reused (cleared, never freed) after that. The frame's thread
+  does no file I/O; a save the player made goes to the memory card
+  writer, into room reserved for it. `sh tools/allocwatch/run.sh` holds
+  every renderer to this.
 - **Self-contained build.** The core builds from this tree with no
   system development packages; what it needs is in the tree.
 - **Every fix ships with its test**, which fails on the broken code and
@@ -87,6 +93,13 @@ ever edited in this core.
   frames run with video off draw no picture, and the frames shown are
   those of a frontend that reports video on throughout. Needs a HAVE_HW=1
   build and a Vulkan device (lavapipe works).
+- `sh tools/allocwatch/run.sh` - nothing allocated during play: every
+  renderer, the dynarec and its threads, the GPU thread, PGXP and a
+  rollback every frame, under an allocation shim. Needs a
+  `make HAVE_HW=1 EXTRA_FLAGS=-g` build and a Vulkan device (lavapipe
+  works); Linux only.
+- `sh tools/mcasync/run.sh` - the memory card writer under TSan and ASan,
+  including that a save allocates nothing.
 - `sh tools/vkhost/lifetime_lanes.sh` - managed savestates on the Vulkan
   renderer: a rollback every frame with the frontend's lifetime callbacks
   gives the frames of a run without one, at 1x to 4x, with the Software

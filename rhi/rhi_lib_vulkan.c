@@ -950,6 +950,41 @@ static void *object_pool_raw_allocate(struct ObjectPoolRaw *p)
       return p->vacants[--p->vac_count];
    }
 
+   /* Slabs for n objects, made with the pool rather than when play first
+    * needs one more. */
+static void object_pool_raw_reserve(struct ObjectPoolRaw *p, unsigned n)
+   {
+      unsigned total = 0, k;
+      for (k = 0; k < (unsigned)p->mem_count; k++)
+         total += 64u << k;
+      while (total < n)
+      {
+         unsigned num = 64u << (unsigned)p->mem_count;
+         char    *ptr = (char *)malloc(num * p->element_size);
+         unsigned i;
+         if (!ptr)
+            return;
+         for (i = 0; i < num; i++)
+            object_pool_raw_vac_push(p, ptr + (size_t)i * p->element_size);
+         object_pool_raw_mem_push(p, ptr);
+         total += num;
+      }
+   }
+
+   /* Every object back on the free list, the slabs kept: nothing is
+    * allocated to refill the pool afterwards. */
+static void object_pool_raw_reset(struct ObjectPoolRaw *p)
+   {
+      int k;
+      p->vac_count = 0;
+      for (k = 0; k < p->mem_count; k++)
+      {
+         unsigned num = 64u << (unsigned)k, i;
+         for (i = 0; i < num; i++)
+            p->vacants[p->vac_count++] = (char *)p->memory[k] + (size_t)i * p->element_size;
+      }
+   }
+
    /* Return a slot to the free list. The caller has already destroyed the object. */
 static void object_pool_raw_free(struct ObjectPoolRaw *p, void *ptr)
    {
@@ -1220,14 +1255,13 @@ static struct IntrusiveHashMapNode *hmholder_erase(
       return NULL;
    }
 
+   /* Empties the map and keeps its table: deinit frees it. */
 static void hmholder_clear(struct IntrusiveHashMapHolderC *h)
    {
+      size_t i;
       ilist_clear(&h->list);
-      free(h->items);
-      h->items      = NULL;
-      h->count      = 0;
-      h->cap        = 0;
-      h->load_count = 0;
+      for (i = 0; i < h->count; i++)
+         h->items[i] = NULL;
    }
 
 static void hmholder_init_empty(struct IntrusiveHashMapHolderC *h)
@@ -1264,10 +1298,19 @@ static void hmholder_deinit(struct IntrusiveHashMapHolderC *h)
          struct IntrusiveHashMapHolderC hashmap;                                 \
          struct ObjectPoolRaw pool;                                              \
       };                                                                          \
+   /* Room for n entries, made with the map: a table of twice that and */     \
+   /* the nodes. */                                                           \
+   static void NAME##_reserve(struct NAME *m, unsigned n)               \
+      {                                                                           \
+         while (m->hashmap.count < 2 * (size_t)n)                                \
+            hmholder_grow(&m->hashmap);                                          \
+         object_pool_raw_reserve(&m->pool, n);                                   \
+      }                                                                           \
    static void NAME##_init(struct NAME *m)                              \
       {                                                                           \
          hmholder_init_empty(&m->hashmap);                                       \
          object_pool_raw_init(&m->pool, sizeof(T));                              \
+         NAME##_reserve(m, 64);                                                  \
       }                                                                           \
    static void NAME##_clear(struct NAME *m)                             \
       {                                                                           \
@@ -1420,6 +1463,21 @@ static IntrusivePODWrapperPipeline *vk_pipeline_map_emplace_yield(
          }                                                                       \
          m->vacant_items[m->vacant_count++] = v;                                 \
       }                                                                           \
+   /* Room for n nodes, made with the map. */                                   \
+   static void NAME##_reserve(struct NAME *m, unsigned n)               \
+      {                                                                           \
+         if (n > m->vacant_cap)                                                  \
+         {                                                                       \
+            T **nv = (T **)realloc(m->vacant_items, n * sizeof(T *));            \
+            if (nv)                                                             \
+            {                                                                   \
+               m->vacant_items = nv;                                           \
+               m->vacant_cap   = n;                                            \
+            }                                                                   \
+         }                                                                       \
+         object_pool_raw_reserve(&m->object_pool, n);                            \
+         vk_ptr_map_reserve(&m->hashmap, n);                                     \
+      }                                                                           \
    static void NAME##_init_empty(struct NAME *m)                        \
       {                                                                           \
          unsigned i;                                                             \
@@ -1431,6 +1489,7 @@ static IntrusivePODWrapperPipeline *vk_pipeline_map_emplace_yield(
          m->vacant_count = 0;                                                    \
          m->vacant_cap   = 0;                                                    \
          vk_ptr_map_init(&m->hashmap);                                           \
+         NAME##_reserve(m, 64);                                                  \
       }                                                                           \
    static void NAME##_clear(struct NAME *m)                             \
       {                                                                           \
@@ -1457,7 +1516,7 @@ static IntrusivePODWrapperPipeline *vk_pipeline_map_emplace_yield(
             object_pool_raw_free(&m->object_pool, node);                        \
          }                                                                       \
          m->vacant_count = 0;                                                    \
-         object_pool_raw_clear(&m->object_pool);                                 \
+         object_pool_raw_reset(&m->object_pool);                                 \
       }                                                                           \
    static void NAME##_deinit(struct NAME *m)                            \
       {                                                                           \
@@ -2052,6 +2111,15 @@ struct DeviceAllocationVec
 static INLINE void DeviceAllocationVec_free_storage(struct DeviceAllocationVec *v) { free(v->items); v->items = NULL; v->count = 0; v->cap = 0; }
 static INLINE int  DeviceAllocationVec_size(const struct DeviceAllocationVec *v) { return v->count; }
 static INLINE void DeviceAllocationVec_clear(struct DeviceAllocationVec *v) { v->count = 0; }
+static INLINE void DeviceAllocationVec_reserve(struct DeviceAllocationVec *v, int n) {
+   if (n > v->cap) {
+      DeviceAllocation *nitems = (DeviceAllocation *)realloc(v->items, (size_t)n * sizeof(DeviceAllocation));
+      if (!nitems)
+         return;
+      v->items = nitems;
+      v->cap = n;
+   }
+}
 static INLINE DeviceAllocation *DeviceAllocationVec_at(struct DeviceAllocationVec *v, int i) { return &v->items[i]; }
 static INLINE void DeviceAllocationVec_push(struct DeviceAllocationVec *v,
       const DeviceAllocation *valp){
@@ -3099,6 +3167,7 @@ static void fencemanager_init_empty(struct FenceManager *self)
       self->fences.items = NULL;
       self->fences.count = 0;
       self->fences.cap   = 0;
+      FenceVec_reserve(&self->fences, 64);
    }
 
    struct Device;
@@ -3218,6 +3287,7 @@ static void sem_handle_vec_deinit(struct SemaphoreHandleVec *v)
    }
 
    POD_VEC_DECLARE(SemaphoreVec, VkSemaphore);
+   POD_VEC_DECLARE(VkFlagsVec, VkFlags);
    /* SemaphoreManager: recycles VkSemaphore handles. A plain C struct + semaphoremanager_* free functions. */
    struct SemaphoreManager
    {
@@ -3276,6 +3346,7 @@ static void set_immutable_sampler(DescriptorSetLayout *layout,
 
    enum { VULKAN_NUM_SETS_PER_POOL = 16 };
    enum { VULKAN_DESCRIPTOR_RING_SIZE = 8 };
+#define DESCRIPTOR_RESERVE_POOLS 32
 
    POD_VEC_DECLARE(DescriptorPoolVec, VkDescriptorPool);
    POD_VEC_DECLARE(DescriptorPoolSizeVec, VkDescriptorPoolSize);
@@ -3583,6 +3654,8 @@ static PipelineLayout *program_get_pipeline_layout(const struct Program *self) {
       unsigned samples;
    };
    POD_VEC_DECLARE(SubpassInfoVec, RenderPassSubpassInfo);
+   /* render_pass_init's bound on subpasses */
+#define RENDER_PASS_MAX_SUBPASSES 32
 
    struct RenderPass
    {
@@ -3591,7 +3664,9 @@ static PipelineLayout *program_get_pipeline_layout(const struct Program *self) {
       VkRenderPass render_pass;
       VkFormat color_attachments[VULKAN_NUM_ATTACHMENTS];
       VkFormat depth_stencil;
+      /* Points at subpass_storage: a render pass allocates nothing */
       SubpassInfoVec subpasses;
+      RenderPassSubpassInfo subpass_storage[RENDER_PASS_MAX_SUBPASSES];
    };
 
    static void render_pass_fixup_render_pass_nvidia(struct RenderPass *self,
@@ -4066,6 +4141,8 @@ static void bufferpool_init(struct BufferPool *self,
       self->block_size = block_size;
       self->alignment = alignment;
       self->usage = usage;
+      if (self->blocks.cap < 64)
+         bufferblock_vec_grow(&self->blocks, 64);
    }
    /* Raw-memory empty state, for a malloc'd owner. */
 static void bufferpool_init_empty(struct BufferPool *self)
@@ -4635,6 +4712,9 @@ static void cbh_move(struct CommandBufferHandle *dst,
       VkBufferImageCopy blits[16];
       unsigned num_blits;
    };
+   /* Objects each handle pool holds from the start: three slabs */
+#define HANDLE_POOL_RESERVE 448
+
    struct HandlePool
    {
       struct ObjectPoolRaw buffers;
@@ -4660,6 +4740,14 @@ static void cbh_move(struct CommandBufferHandle *dst,
       object_pool_raw_init(&self->fences,          sizeof(FenceHolder));
       object_pool_raw_init(&self->semaphores,      sizeof(SemaphoreHolder));
       object_pool_raw_init(&self->command_buffers, sizeof(CommandBuffer));
+      object_pool_raw_reserve(&self->buffers,         HANDLE_POOL_RESERVE);
+      object_pool_raw_reserve(&self->images,          HANDLE_POOL_RESERVE);
+      object_pool_raw_reserve(&self->image_views,     HANDLE_POOL_RESERVE);
+      object_pool_raw_reserve(&self->buffer_views,    HANDLE_POOL_RESERVE);
+      object_pool_raw_reserve(&self->samplers,        HANDLE_POOL_RESERVE);
+      object_pool_raw_reserve(&self->fences,          HANDLE_POOL_RESERVE);
+      object_pool_raw_reserve(&self->semaphores,      HANDLE_POOL_RESERVE);
+      object_pool_raw_reserve(&self->command_buffers, HANDLE_POOL_RESERVE);
    }
 
    static INLINE void handle_pool_deinit(struct HandlePool *self)
@@ -4801,15 +4889,12 @@ static void cbh_move(struct CommandBufferHandle *dst,
          void (*frontend_queue_unlock)(void *handle);
          void *frontend_queue_handle;
          VkPipelineCache pipeline_cache;
-         /* Persistent pipeline cache bookkeeping: CRC/size of the blob last
-          * read from or written to disk (so an unchanged blob is not
-          * rewritten), the number of pipelines published since the last
-          * save, and the frames elapsed since the last publish (the save is
-          * debounced until compilation has gone quiet). */
+         /* CRC/size of the blob last read from or written to disk (an
+          * unchanged blob is not rewritten), and the pipelines published
+          * since the last save. */
          uint32_t pipeline_cache_saved_crc;
          size_t   pipeline_cache_saved_size;
          unsigned pipeline_cache_dirty;
-         unsigned pipeline_cache_quiet_frames;
 #ifdef HAVE_THREADS
          /* The pipeline warm-up thread and the pipeline list: see
           * device_warm_start. */
@@ -4829,6 +4914,12 @@ static void cbh_move(struct CommandBufferHandle *dst,
 
          /* Make sure this is deleted last. */
          HandlePool handle_pool;
+
+         /* device_submit_queue's lists, kept so a submit allocates nothing */
+         CommandBufferVec submit_cmds;
+         SemaphoreVec submit_waits;
+         SemaphoreVec submit_signals;
+         VkFlagsVec submit_stages;
 
          Managers managers;
 
@@ -4998,6 +5089,8 @@ static void cbh_move(struct CommandBufferHandle *dst,
    static CommandBufferHandleVec *device_get_queue_submissions(Device *self,
          CommandBufferType type);
    static void per_frame_init(struct PerFrame *self, Device *device);
+   /* Room each frame context's lists get when it is made */
+#define PER_FRAME_RESERVE 64
    static void per_frame_fini(struct PerFrame *self);
    static void per_frame_begin(struct PerFrame *self);
    static struct PerFrame *device_frame(Device *self);
@@ -5830,7 +5923,16 @@ struct OpaqueQueue
    ClearCandidateVec clear_candidates;
    VkRect2D default_scissor;
    bool scissor_invariant;
+
+   /* renderer_dispatch sorts through this, not qsort, which allocates */
+   PrimitiveInfoVec sort_scratch;
 };
+
+/* Room made with the renderer for what a frame queues: past it the queues
+ * still grow, which a PS1 frame does not come near. */
+#define QUEUE_RESERVE_TRIANGLES 16384
+#define QUEUE_RESERVE_RECTS     8192
+#define QUEUE_RESERVE_BLITS     1024
 
 static void opaque_queue_init(struct OpaqueQueue *q)
 {
@@ -5851,10 +5953,27 @@ static void opaque_queue_init(struct OpaqueQueue *q)
    OQ_VEC_ZERO(q->unscaled_masked_blits);
    OQ_VEC_ZERO(q->scissors);
    OQ_VEC_ZERO(q->clear_candidates);
+   OQ_VEC_ZERO(q->sort_scratch);
 #undef OQ_VEC_ZERO
    q->default_scissor.offset.x = 0; q->default_scissor.offset.y = 0;
    q->default_scissor.extent.width = 0; q->default_scissor.extent.height = 0;
    q->scissor_invariant = false;
+
+   BufferVertexVec_reserve(&q->vertices, 3 * QUEUE_RESERVE_TRIANGLES);
+   PrimitiveInfoVec_reserve(&q->opaque_scissor, QUEUE_RESERVE_TRIANGLES);
+   PrimitiveInfoVec_reserve(&q->opaque_textured_scissor, QUEUE_RESERVE_TRIANGLES);
+   PrimitiveInfoVec_reserve(&q->semi_transparent_opaque_scissor, QUEUE_RESERVE_TRIANGLES);
+   PrimitiveInfoVec_reserve(&q->sort_scratch, QUEUE_RESERVE_TRIANGLES);
+   SemiTransparentStateVec_reserve(&q->semi_transparent_state, QUEUE_RESERVE_TRIANGLES);
+   Rect2DVec_reserve(&q->scaled_resolves, QUEUE_RESERVE_RECTS);
+   Rect2DVec_reserve(&q->unscaled_resolves, QUEUE_RESERVE_RECTS);
+   Rect2DVec_reserve(&q->scaled_texture_reads, QUEUE_RESERVE_RECTS);
+   BlitInfoVec_reserve(&q->scaled_blits, QUEUE_RESERVE_BLITS);
+   BlitInfoVec_reserve(&q->scaled_masked_blits, QUEUE_RESERVE_BLITS);
+   BlitInfoVec_reserve(&q->unscaled_blits, QUEUE_RESERVE_BLITS);
+   BlitInfoVec_reserve(&q->unscaled_masked_blits, QUEUE_RESERVE_BLITS);
+   Rect2DVec_reserve(&q->scissors, QUEUE_RESERVE_BLITS);
+   ClearCandidateVec_reserve(&q->clear_candidates, QUEUE_RESERVE_BLITS);
 }
 
    /* Owning uint32_t buffer (the VRAM snapshot in a SaveState). A plain struct
@@ -11316,15 +11435,55 @@ static bool renderer_primitive_info_sort_gt(const PrimitiveInfo *a,
    return a->triangle_index > b->triangle_index;
 }
 
-/* qsort comparator: descending order, matching primitive_info_sort_gt. */
-static int renderer_primitive_info_qsort_cmp(const void *pa, const void *pb){
-   const PrimitiveInfo *a = (const PrimitiveInfo *)(pa);
-   const PrimitiveInfo *b = (const PrimitiveInfo *)(pb);
-   if (renderer_primitive_info_sort_gt(a, b))
-      return -1;
-   if (renderer_primitive_info_sort_gt(b, a))
-      return 1;
-   return 0;
+/* Into descending primitive_info_sort_gt order, a total order: a bottom-up
+ * merge sort through the queue's scratch, which allocates nothing once that
+ * holds the queue, where qsort's merge sort allocates each time. */
+static void renderer_sort_primitives(Renderer *self, PrimitiveInfoVec *v)
+{
+   const unsigned n = (unsigned)PrimitiveInfoVec_size(v);
+   PrimitiveInfo *src = PrimitiveInfoVec_data(v);
+   PrimitiveInfo *dst;
+   unsigned width, i;
+
+   if (n < 2 || !PrimitiveInfoVec_reserve(&self->queue.sort_scratch, (int)n))
+      return;
+   dst = PrimitiveInfoVec_data(&self->queue.sort_scratch);
+
+   /* Runs of eight by insertion, then merges of doubling width. */
+   for (i = 0; i < n; i += 8)
+   {
+      unsigned end = i + 8 < n ? i + 8 : n, j;
+      for (j = i + 1; j < end; j++)
+      {
+         PrimitiveInfo t = src[j];
+         unsigned k = j;
+         while (k > i && renderer_primitive_info_sort_gt(&t, &src[k - 1]))
+         {
+            src[k] = src[k - 1];
+            k--;
+         }
+         src[k] = t;
+      }
+   }
+   for (width = 8; width < n; width *= 2)
+   {
+      for (i = 0; i < n; i += 2 * width)
+      {
+         unsigned mid = i + width < n ? i + width : n;
+         unsigned hi  = i + 2 * width < n ? i + 2 * width : n;
+         unsigned a = i, b = mid, o = i;
+         while (a < mid && b < hi)
+            dst[o++] = renderer_primitive_info_sort_gt(&src[b], &src[a])
+                  ? src[b++] : src[a++];
+         while (a < mid)
+            dst[o++] = src[a++];
+         while (b < hi)
+            dst[o++] = src[b++];
+      }
+      { PrimitiveInfo *t = src; src = dst; dst = t; }
+   }
+   if (src != PrimitiveInfoVec_data(v))
+      memcpy(PrimitiveInfoVec_data(v), src, n * sizeof(*src));
 }
 
 static void renderer_dispatch(Renderer *self,
@@ -11344,7 +11503,7 @@ static void renderer_dispatch(Renderer *self,
 
    if (!size)
       return;
-   qsort(PrimitiveInfoVec_data(scissors), size, sizeof(PrimitiveInfo), renderer_primitive_info_qsort_cmp);
+   renderer_sort_primitives(self, scissors);
 
    /* The queue's triangles, in the order sorted, as indices into the
     * render pass's vertices. NULL when the device is out of host-visible
@@ -12362,6 +12521,7 @@ static void renderer_fini(Renderer *self)
    BlitInfoVec_free_storage(&self->queue.unscaled_masked_blits);
    Rect2DVec_free_storage(&self->queue.scissors);
    ClearCandidateVec_free_storage(&self->queue.clear_candidates);
+   PrimitiveInfoVec_free_storage(&self->queue.sort_scratch);
 }
 
 static bool renderer_is_valid(const Renderer *self) { return self->valid; }
@@ -14422,6 +14582,10 @@ static bool deviceallocator_allocate(struct DeviceAllocator *self, uint32_t size
        * TemporaryHashmap default initialiser; as a concrete POD member it must
        * be initialised here. */
       descriptor_set_thmap_init_empty(&self->per_thread.set_nodes);
+      /* Room for the sets of DESCRIPTOR_RESERVE_POOLS pools. */
+      descriptor_set_thmap_reserve(&self->per_thread.set_nodes,
+            DESCRIPTOR_RESERVE_POOLS * VULKAN_NUM_SETS_PER_POOL);
+      DescriptorPoolVec_reserve(&self->per_thread.pools, DESCRIPTOR_RESERVE_POOLS);
       { VkDescriptorSetLayoutCreateInfo info = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
 
       DescriptorBindingVec bindings = { NULL, 0, 0 };
@@ -14806,7 +14970,9 @@ static uint32_t *stackalloc_u32_allocate_cleared(struct StackAllocatorU32 *a,
       self->device = device;
       self->render_pass = VK_NULL_HANDLE;
       self->depth_stencil = VK_FORMAT_UNDEFINED;
-      self->subpasses.items = NULL; self->subpasses.count = 0; self->subpasses.cap = 0;
+      self->subpasses.items = self->subpass_storage;
+      self->subpasses.count = 0;
+      self->subpasses.cap   = RENDER_PASS_MAX_SUBPASSES;
       self->intrusive_node.key = hash;
       {
          unsigned att;
@@ -14972,13 +15138,21 @@ static uint32_t *stackalloc_u32_allocate_cleared(struct StackAllocatorU32 *a,
       reference_allocator.offset = 0;
       preserve_allocator.offset = 0;
 
-      { VkSubpassDescriptionVec subpasses = { NULL, 0, 0 };
+      { VkSubpassDescription subpass_storage[RENDER_PASS_MAX_SUBPASSES];
+      VkSubpassDependency dependency_storage[RENDER_PASS_MAX_SUBPASSES];
+      VkSubpassDescriptionVec subpasses;
+      subpasses.items = subpass_storage;
+      subpasses.count = 0;
+      subpasses.cap   = RENDER_PASS_MAX_SUBPASSES;
       {
          VkSubpassDescription zero_sp;
          memset(&zero_sp, 0, sizeof(zero_sp));
          { unsigned sp; for (sp = 0; sp < num_subpasses; sp++) { VkSubpassDescription _sp = zero_sp; VkSubpassDescriptionVec_push(&subpasses, &_sp); } }
       }
-      { VkSubpassDependencyVec external_dependencies = { NULL, 0, 0 };
+      { VkSubpassDependencyVec external_dependencies;
+      external_dependencies.items = dependency_storage;
+      external_dependencies.count = 0;
+      external_dependencies.cap   = RENDER_PASS_MAX_SUBPASSES;
       { unsigned i; for (i = 0; i < num_subpasses; i++) {
          VkAttachmentReference *colors = stackalloc_ref_allocate_cleared(&reference_allocator, subpass_infos[i].num_color_attachments);
          VkAttachmentReference *inputs = stackalloc_ref_allocate_cleared(&reference_allocator, subpass_infos[i].num_input_attachments);
@@ -15475,8 +15649,6 @@ static uint32_t *stackalloc_u32_allocate_cleared(struct StackAllocatorU32 *a,
       if (vkCreateRenderPass(device_get_device(device), &rp_info, NULL, &self->render_pass) != VK_SUCCESS)
          LOGE("Failed to create render pass.");
 
-      VkSubpassDescriptionVec_free_storage(&subpasses);
-      VkSubpassDependencyVec_free_storage(&external_dependencies);
       }
       }
       }
@@ -15523,7 +15695,7 @@ static uint32_t *stackalloc_u32_allocate_cleared(struct StackAllocatorU32 *a,
    {
       if (self->render_pass != VK_NULL_HANDLE)
          vkDestroyRenderPass(device_get_device(self->device), self->render_pass, NULL);
-      SubpassInfoVec_free_storage(&self->subpasses);
+      self->subpasses.count = 0;
    }
 
    static void framebuffer_init(struct Framebuffer *self,
@@ -17824,18 +17996,13 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
     * vkCreatePipelineCache as initial data. Anything that fails validation
     * is ignored and overwritten by the next save.
     *
-    * Saves are debounced: a publish marks the cache dirty and resets a quiet
-    * counter, and device_next_frame_context writes once the counter reaches
-    * PIPELINE_CACHE_FLUSH_FRAMES. Bursts of compiles therefore cost one
-    * write, and a session killed without a clean unload still keeps every
-    * pipeline compiled more than a few seconds before it died. device_deinit
-    * saves whatever is still dirty. A blob whose CRC matches the last one
-    * on disk is not rewritten. */
+    * A publish marks the cache dirty and device_deinit saves it: play never
+    * touches the disk (a file write allocates and can block). A blob whose
+    * CRC matches the last one on disk is not rewritten. */
 #define PIPELINE_CACHE_FILE_MAGIC     "BPSXVKC1"
 #define PIPELINE_CACHE_FILE_VERSION   1u
 #define PIPELINE_CACHE_FILE_HEADER    24u
 #define PIPELINE_CACHE_MAX_DATA       (64u * 1024u * 1024u)
-#define PIPELINE_CACHE_FLUSH_FRAMES   180u
 
    static uint32_t pipeline_cache_rd32(const uint8_t *d)
    {
@@ -18008,7 +18175,6 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
       self->pipeline_cache_saved_crc  = 0;
       self->pipeline_cache_saved_size = 0;
       self->pipeline_cache_dirty      = 0;
-      self->pipeline_cache_quiet_frames = 0;
 
       data = device_pipeline_cache_read(self, &size);
       if (data)
@@ -18038,13 +18204,9 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
    {
       if (self->pipeline_cache_dirty != ~0u)
          self->pipeline_cache_dirty++;
-      self->pipeline_cache_quiet_frames = 0;
    }
 
-   /* Writes the current blob if it differs from what is on disk. Clears the
-    * dirty count either way so a persistently failing path (read-only save
-    * directory, full disk) is retried once per burst of compiles, not once
-    * per frame. */
+   /* Writes the current blob if it differs from what is on disk. */
    static void device_pipeline_cache_save(Device *self)
    {
       size_t size = 0;
@@ -18057,7 +18219,6 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
       if (self->pipeline_cache == VK_NULL_HANDLE || !self->pipeline_cache_dirty)
          return;
       self->pipeline_cache_dirty        = 0;
-      self->pipeline_cache_quiet_frames = 0;
 
       res = vkGetPipelineCacheData(self->device, self->pipeline_cache, &size, NULL);
       if (res != VK_SUCCESS || size == 0 || size > PIPELINE_CACHE_MAX_DATA)
@@ -18150,6 +18311,7 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
 #define PIPELINE_LIST_MAX          4096u
 #define PIPELINE_LIST_PASSES_MAX   256u
 #define PIPELINE_LIST_KNOWN        (PIPELINE_LIST_MAX * 4u)
+#define PIPELINE_WARM_ADDED        256u
 #define PIPELINE_PASS_SUBPASSES    4u
    /* hash, program, render pass (2 words each), compute, subpass, the
     * state words, blend constants, spec constants, attributes (binding,
@@ -19048,6 +19210,12 @@ release:
          return;
       }
       device_pipeline_list_load(self, w);
+      /* Room to record the pipelines a session builds that the list did
+       * not have, and to hold back compute jobs, without growing in play. */
+      if ((w->added = (PipelineRecord *)malloc(PIPELINE_WARM_ADDED * sizeof(*w->added))))
+         w->cap_added = PIPELINE_WARM_ADDED;
+      if ((w->held = (PipelineWarmJob *)malloc(64 * sizeof(*w->held))))
+         w->cap_held = 64;
       /* Room for a job and a result for every listed pipeline, and for
        * every compute program a renderer makes. */
       room = (size_t)w->num_loaded + 256u;
@@ -19069,6 +19237,8 @@ fail_jobs:
       free(w->released);
       free(w->passes);
       free(w->known);
+      free(w->added);
+      free(w->held);
       free(w);
    }
 
@@ -19137,7 +19307,10 @@ fail_jobs:
       self->pipeline_cache_saved_crc    = 0;
       self->pipeline_cache_saved_size   = 0;
       self->pipeline_cache_dirty        = 0;
-      self->pipeline_cache_quiet_frames = 0;
+      CommandBufferVec_reserve(&self->submit_cmds, 64);
+      SemaphoreVec_reserve(&self->submit_waits, 64);
+      SemaphoreVec_reserve(&self->submit_signals, 64);
+      VkFlagsVec_reserve(&self->submit_stages, 64);
       self->cookie         = 0;
       self->frame_context_index         = 0;
       self->graphics_queue_family_index = 0;
@@ -19206,6 +19379,10 @@ fail_jobs:
 
       framebuffer_allocator_clear(&self->framebuffer_allocator);
       attachment_allocator_clear(&self->transient_allocator);
+      CommandBufferVec_free_storage(&self->submit_cmds);
+      SemaphoreVec_free_storage(&self->submit_waits);
+      SemaphoreVec_free_storage(&self->submit_signals);
+      VkFlagsVec_free_storage(&self->submit_stages);
       {
          unsigned i;
          for (i = 0; i < (unsigned)StockSampler_Count; i++)
@@ -19766,7 +19943,6 @@ fail_jobs:
       device_decrement_frame_counter_nolock(self);
    }
 
-   POD_VEC_DECLARE(VkFlagsVec, VkFlags);
    /* The queue's tail fence, once a later submit follows it: waited and
     * recycled with the frame, as any fence of the frame. */
    static void device_retire_tail_fence(Device *self, QueueData *data)
@@ -20007,8 +20183,6 @@ fail_jobs:
       }
    }
 
-   POD_VEC_DECLARE(VkSubmitInfoVec, VkSubmitInfo);
-
    static void device_submit_queue(Device *self, CommandBufferType type, VkFence *fence,
          unsigned semaphore_count, Semaphore *semaphores){
             VkFence cleared_fence;
@@ -20030,21 +20204,25 @@ fail_jobs:
          return;
       }
 
-      { CommandBufferVec cmds = { NULL, 0, 0 };
+      { CommandBufferVec *cmds = &self->submit_cmds;
+      SemaphoreVec *waits      = &self->submit_waits;
+      SemaphoreVec *signals    = &self->submit_signals;
+      VkFlagsVec *stages       = &self->submit_stages;
+      VkSubmitInfo submit;
 
-      VkSubmitInfoVec submits = { NULL, 0, 0 };
-      size_t last_cmd = 0;
-
-      SemaphoreVec waits[2]   = { { NULL, 0, 0 }, { NULL, 0, 0 } };
-      SemaphoreVec signals[2] = { { NULL, 0, 0 }, { NULL, 0, 0 } };
-      VkFlagsVec stages[2]      = { { NULL, 0, 0 }, { NULL, 0, 0 } };
+      /* The lists live in the device and are only cleared here: a submit
+       * allocates nothing. */
+      CommandBufferVec_clear(cmds);
+      SemaphoreVec_clear(waits);
+      SemaphoreVec_clear(signals);
+      VkFlagsVec_clear(stages);
 
       /* Add external wait semaphores. */
       {
          /* Move the pending wait stages across (then the source is cleared below). */
          size_t ws;
          for (ws = 0; ws < VkPipelineStageVec_size(&data->wait_stages); ws++)
-            VkFlagsVec_push(&stages[0], VkPipelineStageVec_at(&data->wait_stages, ws));
+            VkFlagsVec_push(stages, VkPipelineStageVec_at(&data->wait_stages, ws));
       }
 
       { int _wi; for (_wi = 0; _wi < sem_handle_vec_size(&data->wait_semaphores); _wi++)
@@ -20052,7 +20230,7 @@ fail_jobs:
          Semaphore *semaphore = sem_handle_vec_at(&data->wait_semaphores, _wi);
          VkSemaphore wait = semaphoreholder_consume(sem_get(semaphore));
          SemaphoreVec_push(&device_frame(self)->recycled_semaphores, &wait);
-         SemaphoreVec_push(&waits[0], &wait);
+         SemaphoreVec_push(waits, &wait);
       } }
       VkPipelineStageVec_clear(&data->wait_stages);
       sem_handle_vec_clear(&data->wait_semaphores);
@@ -20061,24 +20239,15 @@ fail_jobs:
       {
          CommandBufferHandle *cmd = &submissions->items[_si];
          VkCommandBuffer _cb = commandbuffer_get_command_buffer(cbh_get(cmd));
-         CommandBufferVec_push(&cmds, &_cb);
+         CommandBufferVec_push(cmds, &_cb);
       } }
 
-      if (CommandBufferVec_size(&cmds) > (int)last_cmd)
-      {
-         /* Push all pending cmd buffers to their own submission. */
-         VkSubmitInfo zero_submit;
-         memset(&zero_submit, 0, sizeof(zero_submit));
-         VkSubmitInfoVec_push(&submits, &zero_submit);
-
-         { VkSubmitInfo *submit = VkSubmitInfoVec_back(&submits);
-         submit->sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-         submit->pNext = NULL;
-         submit->commandBufferCount = CommandBufferVec_size(&cmds) - last_cmd;
-         submit->pCommandBuffers = CommandBufferVec_data(&cmds) + last_cmd;
-         last_cmd = CommandBufferVec_size(&cmds);
-         }
-      }
+      /* All pending command buffers go in one submission: there are some,
+       * or this returned above. */
+      memset(&submit, 0, sizeof(submit));
+      submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+      submit.commandBufferCount = CommandBufferVec_size(cmds);
+      submit.pCommandBuffers = CommandBufferVec_data(cmds);
 
       /* Asked for or not, the submit carries a fence: unasked, it becomes
        * the queue's tail fence. */
@@ -20086,7 +20255,7 @@ fail_jobs:
 
       { unsigned i; for (i = 0; i < semaphore_count; i++) {
          VkSemaphore cleared_semaphore = semaphoremanager_request_cleared_semaphore(&self->managers.semaphore);
-         SemaphoreVec_push(&signals[VkSubmitInfoVec_size(&submits) - 1], &cleared_semaphore);
+         SemaphoreVec_push(signals, &cleared_semaphore);
          VK_ASSERT(!sem_is_valid(&semaphores[i]));
          {
             struct SemaphoreHolder *_sh = (struct SemaphoreHolder *)object_pool_raw_allocate(&self->handle_pool.semaphores);
@@ -20095,19 +20264,15 @@ fail_jobs:
          }
       } }
 
-      { int i; for (i = 0; i < VkSubmitInfoVec_size(&submits); i++) {
-         VkSubmitInfo *submit = VkSubmitInfoVec_at(&submits, i);
-         submit->waitSemaphoreCount = SemaphoreVec_size(&waits[i]);
-         if (!SemaphoreVec_empty(&waits[i]))
-         {
-            submit->pWaitSemaphores = SemaphoreVec_data(&waits[i]);
-            submit->pWaitDstStageMask = VkFlagsVec_data(&stages[i]);
-         }
-
-         submit->signalSemaphoreCount = SemaphoreVec_size(&signals[i]);
-         if (!SemaphoreVec_empty(&signals[i]))
-            submit->pSignalSemaphores = SemaphoreVec_data(&signals[i]);
-      } }
+      submit.waitSemaphoreCount = SemaphoreVec_size(waits);
+      if (!SemaphoreVec_empty(waits))
+      {
+         submit.pWaitSemaphores = SemaphoreVec_data(waits);
+         submit.pWaitDstStageMask = VkFlagsVec_data(stages);
+      }
+      submit.signalSemaphoreCount = SemaphoreVec_size(signals);
+      if (!SemaphoreVec_empty(signals))
+         submit.pSignalSemaphores = SemaphoreVec_data(signals);
 
       switch (type)
       {
@@ -20124,18 +20289,12 @@ fail_jobs:
       }
 
       { bool queue_locked = device_queue_lock(self, queue);
-      result = vkQueueSubmit(queue, VkSubmitInfoVec_size(&submits), VkSubmitInfoVec_data(&submits), cleared_fence);
+      result = vkQueueSubmit(queue, 1, &submit, cleared_fence);
       device_queue_unlock(self, queue_locked); }
       if (result != VK_SUCCESS)
          LOGE("vkQueueSubmit failed (code: %d).\n", (int)(result));
       device_retire_tail_fence(self, data);
       cbhvec_clear(submissions);
-
-      CommandBufferVec_free_storage(&cmds);
-      VkSubmitInfoVec_free_storage(&submits);
-      SemaphoreVec_free_storage(&waits[0]);  SemaphoreVec_free_storage(&waits[1]);
-      SemaphoreVec_free_storage(&signals[0]); SemaphoreVec_free_storage(&signals[1]);
-      VkFlagsVec_free_storage(&stages[0]);  VkFlagsVec_free_storage(&stages[1]);
 
       if (fence)
       {
@@ -20344,6 +20503,25 @@ fail_jobs:
       cbhvec_init(&self->graphics_submissions);
       cbhvec_init(&self->compute_submissions);
       cbhvec_init(&self->transfer_submissions);
+
+      /* The frame's lists get their room here, not on a first push in play. */
+      bufferblock_vec_grow(&self->vbo_blocks, PER_FRAME_RESERVE);
+      bufferblock_vec_grow(&self->ubo_blocks, PER_FRAME_RESERVE);
+      cbhvec_grow(&self->graphics_submissions, PER_FRAME_RESERVE);
+      cbhvec_grow(&self->compute_submissions, PER_FRAME_RESERVE);
+      cbhvec_grow(&self->transfer_submissions, PER_FRAME_RESERVE);
+      FenceVec_reserve(&self->wait_fences, PER_FRAME_RESERVE);
+      FenceVec_reserve(&self->recycle_fences, PER_FRAME_RESERVE);
+      DeviceAllocationVec_reserve(&self->allocations, PER_FRAME_RESERVE);
+      VkFramebufferVec_reserve(&self->destroyed_framebuffers, PER_FRAME_RESERVE);
+      VkSamplerVec_reserve(&self->destroyed_samplers, PER_FRAME_RESERVE);
+      VkPipelineVec_reserve(&self->destroyed_pipelines, PER_FRAME_RESERVE);
+      RenderTargetViewVec_reserve(&self->destroyed_image_views, PER_FRAME_RESERVE);
+      VkBufferViewVec_reserve(&self->destroyed_buffer_views, PER_FRAME_RESERVE);
+      VkImageVec_reserve(&self->destroyed_images, PER_FRAME_RESERVE);
+      VkBufferVec_reserve(&self->destroyed_buffers, PER_FRAME_RESERVE);
+      SemaphoreVec_reserve(&self->recycled_semaphores, PER_FRAME_RESERVE);
+      SemaphoreVec_reserve(&self->destroyed_semaphores, PER_FRAME_RESERVE);
    }
 
    static void device_free_memory_nolock(Device *self,
@@ -20559,19 +20737,9 @@ static void device_next_frame_context(Device *self)
 
    per_frame_begin(device_frame(self));
 
-   /* Debounced pipeline cache flush: write once compilation has been quiet
-    * for PIPELINE_CACHE_FLUSH_FRAMES frames. */
 #ifdef HAVE_THREADS
    device_warm_flush_held(self);
 #endif
-   if (self->pipeline_cache_dirty &&
-       ++self->pipeline_cache_quiet_frames >= PIPELINE_CACHE_FLUSH_FRAMES)
-   {
-      device_pipeline_cache_save(self);
-#ifdef HAVE_THREADS
-      device_pipeline_list_save(self);
-#endif
-   }
 }
 
    static void per_frame_begin(struct PerFrame *self)

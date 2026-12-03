@@ -2502,6 +2502,7 @@ struct lightrec_state * lightrec_init(char *argv0,
 	else
 		lut_size = CODE_LUT_SIZE * sizeof(void *);
 
+	lightrec_heap_init();
 	init_jit_with_debug(argv0, stdout);
 
 	state = calloc(1, sizeof(*state) + lut_size);
@@ -2611,6 +2612,7 @@ err_free_state:
 	free(state);
 err_finish_jit:
 	finish_jit();
+	lightrec_heap_deinit();
 	if (ENABLE_CODE_BUFFER && tlsf)
 		tlsf_destroy(tlsf);
 	return NULL;
@@ -2640,6 +2642,7 @@ void lightrec_destroy(struct lightrec_state *state)
 	}
 
 	finish_jit();
+	lightrec_heap_deinit();
 	if (ENABLE_CODE_BUFFER && state->tlsf)
 		tlsf_destroy(state->tlsf);
 

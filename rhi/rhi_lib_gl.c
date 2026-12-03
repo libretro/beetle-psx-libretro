@@ -1113,6 +1113,20 @@ static void gl_primitive_batch_vec_clear(struct gl_primitive_batch_vec *v)
    v->count = 0;
 }
 
+/* Room for n batches, made with the renderer rather than in play. */
+static void gl_primitive_batch_vec_reserve(struct gl_primitive_batch_vec *v,
+      size_t n)
+{
+   struct gl_primitive_batch *items;
+   if (n <= v->capacity)
+      return;
+   if (!(items = (struct gl_primitive_batch *)realloc(v->items,
+               n * sizeof(struct gl_primitive_batch))))
+      return;
+   v->items    = items;
+   v->capacity = n;
+}
+
 static bool gl_primitive_batch_vec_push(struct gl_primitive_batch_vec *v,
       const struct gl_primitive_batch *b)
 {
@@ -1454,6 +1468,7 @@ static bool gl_mirror_fb_out_to_fb_texture(gl_renderer *renderer,
 static bool gl_ensure_fb_feedback_texture(gl_renderer *renderer);
 #ifdef GL_READ_FRAMEBUFFER
 static void gl_copy_free(gl_renderer *renderer);
+static bool gl_copy_init(gl_renderer *renderer);
 #endif
 static bool gl_snapshot_fb_out(gl_renderer *renderer,
       unsigned x, unsigned y, unsigned w, unsigned h);
@@ -7554,11 +7569,16 @@ static void gl_context_reset(void)
     * into it.  Must be init'd before any push or free or we'd
     * be reading garbage. */
    gl_primitive_batch_vec_init(&static_renderer.state_data->batches);
+   gl_primitive_batch_vec_reserve(&static_renderer.state_data->batches, 4096);
 
    if (gl_renderer_new(static_renderer.state_data, persistent_config))
    {
       static_renderer.inited = true;
       static_renderer.state  = GL_STATE_VALID;
+#ifdef GL_READ_FRAMEBUFFER
+      /* The VRAM copy program is built here, not at the first copy. */
+      gl_copy_init(static_renderer.state_data);
+#endif
 
       GPU_RestoreStateP1(true, false);
       GPU_RestoreStateP2(true);

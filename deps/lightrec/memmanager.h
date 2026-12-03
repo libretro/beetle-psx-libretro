@@ -23,6 +23,16 @@ void * lightrec_calloc(struct lightrec_state *state,
 void lightrec_free(struct lightrec_state *state,
 		   enum mem_type type, unsigned int len, void *ptr);
 
+/* Lightrec's and GNU lightning's allocations come from heaps made here at
+ * init, one for the emulation thread and one per compiler thread (bound
+ * with lightrec_heap_bind), so compiling in play allocates nothing. */
+int lightrec_heap_init(void);
+void lightrec_heap_add_threads(unsigned int threads);
+void lightrec_heap_bind(unsigned int thread);
+void lightrec_heap_deinit(void);
+/* Allocations the heaps could not serve and libc did */
+unsigned long lightrec_heap_fallbacks(void);
+
 void lightrec_register(enum mem_type type, unsigned int len);
 void lightrec_unregister(enum mem_type type, unsigned int len);
 

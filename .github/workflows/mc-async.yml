@@ -4,8 +4,9 @@ name: Memory card writer
 # emulation thread to a writer thread with no lock. The test runs it with
 # its real writer thread under ThreadSanitizer and under AddressSanitizer
 # with leak detection: order per card, no save lost at stop, saves that
-# supersede one another, more cards than slots, and saves made with no
-# memory for a snapshot.
+# supersede one another, more cards than slots or never reserved, a
+# reserve with no memory, a save too large for its reserve, and saves that
+# allocate nothing.
 
 on:
   push:
@@ -13,6 +14,7 @@ on:
       - 'mc_async.c'
       - 'mc_async.h'
       - 'tools/mcasync/**'
+      - 'libretro-common/time/rtime.c'
       - 'libretro-common/rthreads/**'
       - 'libretro-common/include/retro_atomic.h'
       - 'libretro-common/include/rthreads/**'
@@ -22,6 +24,7 @@ on:
       - 'mc_async.c'
       - 'mc_async.h'
       - 'tools/mcasync/**'
+      - 'libretro-common/time/rtime.c'
       - 'libretro-common/rthreads/**'
       - 'libretro-common/include/retro_atomic.h'
       - 'libretro-common/include/rthreads/**'
@@ -39,3 +42,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Memory card writer under TSan and ASan
         run: tools/mcasync/run.sh
+      - name: Install mingw-w64 and Wine
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 wine64 wine
+      - name: Windows (mingw-w64 under Wine)
+        run: CC=x86_64-w64-mingw32-gcc WINEDEBUG=-all RUN=wine tools/mcasync/run.sh

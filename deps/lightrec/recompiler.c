@@ -584,6 +584,9 @@ static void lightrec_recompiler_thd(void *d)
 	struct block *block;
 	int key, ret;
 
+	/* Heap 0 is the emulation thread's */
+	lightrec_heap_bind(thd->tid + 1);
+
 	for (;;) {
 		key = retro_eventcount_prepare_wait(&rec->work);
 
@@ -660,6 +663,7 @@ struct recompiler *lightrec_recompiler_init(struct lightrec_state *state,
 	}
 
 	rec->state = state;
+	lightrec_heap_add_threads(nb_recs);
 	rec->nb_recs = nb_recs;
 	rec->nb_arenas = nb_recs ? nb_recs : 1;
 	rec->joined = true;

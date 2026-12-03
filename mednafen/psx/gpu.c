@@ -194,6 +194,19 @@ static uint16_t *vram_new = NULL;
 /* 1x savestate staging for upscaled VRAM; kept across states so runahead
  * and rewind do not allocate 1 MiB per frame. */
 static uint16_t *state_vram_1x = NULL;
+
+/* The 1x copy a savestate takes of upscaled VRAM, made with it so a save
+ * or load in play allocates nothing. */
+static void state_vram_1x_fit(void)
+{
+   if (GPU.upscale_shift && !state_vram_1x)
+      state_vram_1x = (uint16_t *)malloc(1024 * 512 * sizeof(uint16_t));
+   else if (!GPU.upscale_shift && state_vram_1x)
+   {
+      free(state_vram_1x);
+      state_vram_1x = NULL;
+   }
+}
 /* Rows of VRAM a savestate load changed (MDFNSS_SetDiffMap entries). */
 static uint16_t  state_vram_rows[512];
 
@@ -1606,6 +1619,7 @@ bool GPU_Init(bool pal_clock_and_tv,
 
    GPU.upscale_shift = upscale_shift;
    GPU.dither_upscale_shift = 0;
+   state_vram_1x_fit();
    gpu_set_role(&GPU, GPU_ROLE_INLINE);
 
    GPU.killQuadPart = 0;
@@ -1693,6 +1707,7 @@ bool GPU_Rescale(uint8_t ushift)
     * destination coords) and swap the vram pointer. */
    GPU.vram = new_vram;
    GPU_set_upscale_shift(ushift);
+   state_vram_1x_fit();
    sw_vram_snapshots_reserve();
 
    /* Step 4: copy the scratch buffer into the new VRAM, upscaling
@@ -3636,8 +3651,6 @@ void GPU_RestoreStateP1(bool load, bool sizing)
       /* fails the SFARRAY16N would deref NULL, so we leave vram_new */
       /* at NULL and the StateAction caller is responsible for noticing */
       /* (an upcoming change will surface the failure to libretro). */
-      if (!state_vram_1x)
-         state_vram_1x = (uint16_t *)malloc(1024 * 512 * sizeof(uint16_t));
       vram_new = state_vram_1x;
 
       if (vram_new && !load && !sizing)

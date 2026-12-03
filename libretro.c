@@ -1295,6 +1295,17 @@ static void mc_async_file_write(const char *path, const uint8_t *data, uint32_t 
    filestream_close(mf);
 }
 
+/* Room for the saves of a card file, made before play. */
+static void memcard_reserve(int index)
+{
+   char ext[MEMCARD_EXT_MAX];
+   char memcard[MEMCARD_PATH_MAX];
+
+   snprintf(ext, sizeof(ext), "%d.mcr", index);
+   MDFN_MakeFName(MDFNMKF_SAV, 0, ext, memcard, sizeof(memcard));
+   mc_async_reserve(memcard, 1 << 17);
+}
+
 /* PSX_CPU lives at file scope in cpu.c (always points at &s_cpu). */
 PS_CDC *PSX_CDC = NULL;
 FrontIO *PSX_FIO = NULL;
@@ -3513,6 +3524,9 @@ static void InitCommon(const bool EmulateMemcards, const bool WantPIOMem)
    }
 
    mc_async_init(mc_async_file_write);
+   for (i = use_mednafen_memcard0_method ? 0 : 1; i < 8; i++)
+      memcard_reserve(i == 0 ? memcard_left_index
+                    : i == 1 ? memcard_right_index : i);
 
 	input_init_calibration();
 
@@ -6453,6 +6467,7 @@ static NO_INLINE void memcard_swap_index(unsigned port, int old_index, int new_i
    snprintf(ext, sizeof(ext), "%d.mcr", new_index);
    MDFN_MakeFName(MDFNMKF_SAV, 0, ext, memcard, sizeof(memcard));
    FrontIO_LoadMemcardFromPath(PSX_FIO, port, memcard, true);
+   mc_async_reserve(memcard, 1 << 17);
 }
 
 static NO_INLINE void memcard_save_index_async(unsigned port, int index)
