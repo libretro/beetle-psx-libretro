@@ -32,6 +32,7 @@
 extern "C" {
 #endif
 
+	#include <stddef.h>
 	#include "pgxp_types.h"
 
 	typedef struct
@@ -50,7 +51,10 @@ extern "C" {
 
 	void	PGXP_CacheVertex(int16_t sx, int16_t sy, const PGXP_value* _pVertex);
 
+	void	PGXP_AllocVertexCache(void);
 	void	PGXP_FreeVertexCache(void);
+	/* Bytes held by the vertex cache: 0 while its mode is off. */
+	size_t	PGXP_VertexCacheBytes(void);
 
 	/* Vertex cache instrumentation, same shape as PGXP_GetColorStats.
 	 * Indices:

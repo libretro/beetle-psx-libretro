@@ -212,6 +212,62 @@ static int fifo_order(void)
    return failed;
 }
 
+/* The vertex cache exists only while its mode is on, sized to the GTE's
+ * clamped screen range, and answers for vertices at both ends of it. */
+static OGLVertex cached(int x, uint32_t *word)
+{
+   static PGXP_value miss;
+   OGLVertex v = {0};
+
+   set_input(0, x, -x, 1024);
+   GTE_Instruction((1u << 19) | 0x01);
+   *word = GTE_ReadDR(14);
+   /* A command word the FIFO shadow does not match: the cache answers. */
+   PGXP_WriteCB(&miss, 0);
+   PGXP_GetVertex(0, word, &v, 0, 0);
+   return v;
+}
+
+static int vertex_cache(void)
+{
+   const uint32_t modes = PGXP_MODE_MEMORY | PGXP_MODE_GTE |
+         PGXP_TEXTURE_CORRECTION;
+   const size_t bytes = (size_t)2048 * 2048 * 16;
+   uint32_t lo_word, hi_word, off_word;
+   OGLVertex lo, hi, off;
+   size_t off_bytes, on_bytes;
+   int failed = 0;
+
+   PGXP_SetModes(modes);
+   off_bytes = PGXP_VertexCacheBytes();
+   PGXP_SetModes(modes | PGXP_VERTEX_CACHE);
+   on_bytes = PGXP_VertexCacheBytes();
+
+   configure_fractional(1024, 0);
+   GTE_WriteCR(4, 4096);
+   lo = cached(-30000, &lo_word);
+   hi = cached(30000, &hi_word);
+
+   PGXP_SetModes(modes);
+   off = cached(30000, &off_word);
+
+   if (off_bytes != 0 || on_bytes != bytes ||
+       PGXP_VertexCacheBytes() != 0 ||
+       lo_word != 0x03FFFC00u || hi_word != 0xFC0003FFu ||
+       lo.x != -1024.f || lo.w != 1024.f ||
+       hi.x != 1023.f || hi.w != 1024.f || off.w != 0.f)
+   {
+      fprintf(stderr, "Vertex cache failed: bytes %lu %lu %lu, "
+            "words %08x %08x, lo %.9g %.9g, hi %.9g %.9g, off w %.9g\n",
+            (unsigned long)off_bytes, (unsigned long)on_bytes,
+            (unsigned long)PGXP_VertexCacheBytes(),
+            (unsigned)lo_word, (unsigned)hi_word,
+            lo.x, lo.w, hi.x, hi.w, off.w);
+      failed = 1;
+   }
+   return failed;
+}
+
 int main(void)
 {
    static const uint32_t operations[] = {0x01, 0x30};
@@ -238,6 +294,7 @@ int main(void)
    failed |= fractional_projection(0);
    failed |= fractional_projection(PGXP_MODE_CPU);
    failed |= fifo_order();
+   failed |= vertex_cache();
    PGXP_Shutdown();
    return failed;
 }

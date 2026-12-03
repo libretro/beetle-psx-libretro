@@ -86,25 +86,15 @@ uint32_t PGXP_tDebug = 0;
 /* ============================================================
  * Blade_Arma's Vertex Cache (CatBlade?)
  *
- * vertexCache is a 4096x4096 grid indexed by the 11-bit signed
- * vertex (sx, sy) screen coordinates.  At 28 bytes per PGXP_value
- * that grid would be 448 MB if we stored full PGXP_values; the
- * read path however only uses x, y, z, and a tiny session-validity
- * flag, so the cache is stored as a packed 16-byte
- * PGXP_cache_entry instead - shaving off ~192 MB of heap when the
- * cache is allocated.  The full PGXP_value's count / value / flags
- * / lFlags / hFlags fields are not relevant for cache reads; they
- * matter only on the FIFO/CB side, which uses PGXP_value directly.
+ * vertexCache is a 2048x2048 grid of 16-byte entries (64 MiB) indexed
+ * by the GTE's screen coordinates, which Lm_G clamps to -1024..1023:
+ * only the GTE push writes the cache, so no cell outside that range
+ * could ever be written. A read outside it misses, as an unwritten
+ * cell would.
  *
- * The buffer is allocated lazily via calloc() the first time it's
- * actually needed and only when the PGXP_VERTEX_CACHE mode bit is
- * set.  Most users do not enable the vertex cache, and previously
- * the buffer was static BSS that still consumed 448 MB of address
- * space (and got faulted in on the first memset) regardless of
- * whether the feature was on.
- *
- * The cache is freed in PGXP_Shutdown() (called from retro_deinit)
- * so we don't leak across libretro dlopen/dlclose cycles.
+ * It is allocated when the PGXP_VERTEX_CACHE mode is turned on (at
+ * load or on an option change, never during play) and freed when the
+ * mode is turned off and in PGXP_Shutdown().
  *
  * False positives.  This is the defect the core option warns about
  * ("false positives when querying the cache may produce graphical
@@ -146,8 +136,7 @@ typedef struct
 	float    y;
 	float    z;
 	/* Validity tag, replacing the old uint8_t gFlags plus its 3 bytes of
-	 * tail padding.  The struct stays 16 bytes, so the 256 MB allocation
-	 * does not grow.
+	 * tail padding.  The struct stays 16 bytes.
 	 *
 	 *   0                     : empty, never written
 	 *   bit 0                 : ambiguous - two different vertices landed
@@ -166,10 +155,16 @@ typedef struct
 const uint32_t mode_init = 0;
 const uint32_t mode_write = 1;
 const uint32_t mode_read = 2;
-const uint32_t mode_fail = 3;
 
-#define VERTEX_CACHE_DIM	(0x800 * 2)
+#define VERTEX_CACHE_BIAS	0x400
+#define VERTEX_CACHE_DIM	(VERTEX_CACHE_BIAS * 2)
 #define VERTEX_CACHE_SIZE	(VERTEX_CACHE_DIM * VERTEX_CACHE_DIM)
+#define VERTEX_CACHE_INDEX(sx, sy) \
+	((unsigned)((sy) + VERTEX_CACHE_BIAS) * VERTEX_CACHE_DIM + \
+	 (unsigned)((sx) + VERTEX_CACHE_BIAS))
+#define VERTEX_CACHE_IN_RANGE(sx, sy) \
+	((unsigned)((sx) + VERTEX_CACHE_BIAS) < VERTEX_CACHE_DIM && \
+	 (unsigned)((sy) + VERTEX_CACHE_BIAS) < VERTEX_CACHE_DIM)
 
 static PGXP_cache_entry *vertexCache = NULL;
 
@@ -220,24 +215,25 @@ void PGXP_GetVertexCacheStats(uint32_t stats[7])
 #endif
 }
 
-/* Allocate the vertex cache on first use.  Returns 1 on success, 0 on
- * allocation failure (in which case the cache stays NULL and callers
- * fall back to mode_fail). */
-static int VertexCacheEnsureAllocated(void)
+/* Allocate the vertex cache when its mode is turned on. On failure
+ * the cache stays NULL and every lookup misses. */
+void PGXP_AllocVertexCache(void)
 {
 	if (vertexCache)
-		return 1;
+		return;
 	vertexCache = (PGXP_cache_entry*)calloc(VERTEX_CACHE_SIZE, sizeof(PGXP_cache_entry));
-	if (!vertexCache)
-		return 0;
-
-	/* The buffer is zeroed, so every tag reads as empty and restarting
-	 * the generation counter here cannot resurrect anything. */
-	cacheGen = 1;
+	/* Zeroed, so every tag reads as empty and restarting the
+	 * generation counter cannot resurrect anything. */
+	cacheGen  = 1;
+	cacheMode = mode_init;
 #if PGXP_DIAG
 	memset(vcache_stats, 0, sizeof(vcache_stats));
 #endif
-	return 1;
+}
+
+size_t PGXP_VertexCacheBytes(void)
+{
+	return vertexCache ? VERTEX_CACHE_SIZE * sizeof(PGXP_cache_entry) : 0;
 }
 
 /* Free the heap-allocated vertex cache.  Safe to call when the
@@ -259,35 +255,11 @@ void PGXP_CacheVertex(int16_t sx, int16_t sy, const PGXP_value* _pVertex)
 	const PGXP_value*	pNewVertex = (const PGXP_value*)_pVertex;
 	PGXP_cache_entry*	pOldVertex = NULL;
 
-	if (!pNewVertex)
-	{
-		cacheMode = mode_fail;
+	if (!vertexCache)
 		return;
-	}
 
 	if (cacheMode != mode_write)
 	{
-		/* Make sure the cache buffer is allocated before we start
-		 * writing vertices into it.  This covers two cases:
-		 *
-		 *   1. First-ever use after PGXP_Init (cacheMode == mode_init,
-		 *      vertexCache == NULL).
-		 *   2. Re-enable after the user toggled PGXP_VERTEX_CACHE off
-		 *      and then on again - PGXP_FreeVertexCache freed the
-		 *      buffer, and during the off interval pgxp_gte.c was
-		 *      calling us with a NULL vertex which set cacheMode to
-		 *      mode_fail.  Now that the user toggled it back on we
-		 *      get a real vertex again, and we need to re-allocate.
-		 *
-		 * If allocation fails (e.g. on an embedded target with tight
-		 * memory) cacheMode goes to mode_fail and we bail out
-		 * cleanly. */
-		if (!VertexCacheEnsureAllocated())
-		{
-			cacheMode = mode_fail;
-			return;
-		}
-
 		/* First vertex of write session (frame?).
 		 *
 		 * Opening a generation here is what retires the previous
@@ -302,12 +274,11 @@ void PGXP_CacheVertex(int16_t sx, int16_t sy, const PGXP_value* _pVertex)
 		cacheMode = mode_write;
 	}
 
-	if (sx >= -0x800 && sx <= 0x7ff &&
-		sy >= -0x800 && sy <= 0x7ff)
+	if (VERTEX_CACHE_IN_RANGE(sx, sy))
 	{
 		uint32_t tag = PGXP_TAG_MAKE(cacheGen);
 
-		pOldVertex = &vertexCache[(sy + 0x800) * VERTEX_CACHE_DIM + (sx + 0x800)];
+		pOldVertex = &vertexCache[VERTEX_CACHE_INDEX(sx, sy)];
 
 		VCACHE_STAT(0);
 
@@ -348,29 +319,15 @@ void PGXP_CacheVertex(int16_t sx, int16_t sy, const PGXP_value* _pVertex)
 
 static PGXP_cache_entry* PGXP_GetCachedVertex(int16_t sx, int16_t sy)
 {
-	if (cacheMode != mode_read)
+	if (!vertexCache)
+		return NULL;
+
+	/* First vertex of read session (frame?) */
+	cacheMode = mode_read;
+
+	if (VERTEX_CACHE_IN_RANGE(sx, sy))
 	{
-		if (cacheMode == mode_fail)
-			return NULL;
-
-		/* Initialise cache on first use */
-		if (cacheMode == mode_init)
-		{
-			if (!VertexCacheEnsureAllocated())
-			{
-				cacheMode = mode_fail;
-				return NULL;
-			}
-		}
-
-		/* First vertex of read session (frame?) */
-		cacheMode = mode_read;
-	}
-
-	if (sx >= -0x800 && sx <= 0x7ff &&
-		sy >= -0x800 && sy <= 0x7ff)
-	{
-		PGXP_cache_entry *e = &vertexCache[(sy + 0x800) * VERTEX_CACHE_DIM + (sx + 0x800)];
+		PGXP_cache_entry *e = &vertexCache[VERTEX_CACHE_INDEX(sx, sy)];
 
 		VCACHE_STAT(3);
 

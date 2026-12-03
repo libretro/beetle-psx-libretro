@@ -25,14 +25,15 @@ void PGXP_Shutdown(void)
 	PGXP_FreeVertexCache();
 }
 
-/* Apply a mode transition.  If the PGXP_VERTEX_CACHE bit is being
- * cleared (user toggled the vertex-cache core option off at runtime),
- * the 448 MB heap allocation backing the cache is freed immediately
- * rather than waiting for retro_deinit. */
+/* Apply a mode transition. The vertex cache is allocated when its bit
+ * is set and freed when it is cleared, so nothing is allocated during
+ * play. */
 static void apply_modes(uint32_t new_modes)
 {
 	uint32_t old_modes = gMode;
 	gMode = new_modes;
+	if (!(old_modes & PGXP_VERTEX_CACHE) && (new_modes & PGXP_VERTEX_CACHE))
+		PGXP_AllocVertexCache();
 	if ((old_modes & PGXP_VERTEX_CACHE) && !(new_modes & PGXP_VERTEX_CACHE))
 		PGXP_FreeVertexCache();
 	/* Off to on: TransformXY skips the vertex push entirely while gMode is
