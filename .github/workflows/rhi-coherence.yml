@@ -26,7 +26,9 @@ name: VRAM readback coherence
 # draws and reads back what uninterrupted play does, and ordinary rollback
 # does not (tools/glhost/lifetime_lanes.sh); with PGXP on, on OpenGL and
 # Vulkan, the same for PGXP's shadows and vertex cache
-# (tools/glhost/pgxp_rollback_lanes.sh).
+# (tools/glhost/pgxp_rollback_lanes.sh); and the Software renderer's VRAM
+# captures, which skip the pages no command marked, match VRAM on every
+# page they skip and after every restore (tools/glhost/sw_vram_verify.sh).
 
 on:
   push:
@@ -107,3 +109,5 @@ jobs:
         run: sh tools/glhost/lifetime_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
       - name: PGXP rollback lanes
         run: sh tools/glhost/pgxp_rollback_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
+      - name: Software VRAM capture verification
+        run: sh tools/glhost/sw_vram_verify.sh "$PWD/mednafen_psx_hw_libretro.so"

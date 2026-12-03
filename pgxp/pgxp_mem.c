@@ -3,7 +3,6 @@
 #include "pgxp_mem.h"
 #include <stdlib.h>
 #include "pgxp_state.h"
-#include "../mednafen/page_pool.h"
 #include "pgxp_cpu.h"
 #include "pgxp_gte.h"
 #include "pgxp_value.h"
@@ -62,26 +61,38 @@ static uint32_t MemEverWritten[(PGXP_MEM_TOTAL + 31) / 32];
 #define PGXP_MEMORY_WORDS 128
 #define PGXP_MEMORY_PAGES (PGXP_MEM_TOTAL / PGXP_MEMORY_WORDS)
 
-/* Shared pages hold one 128-entry stretch of the shadow; a page no state
+/* Shared pages hold one 128-entry stretch of the shadow with its
+ * MemEverWritten bits, which change only with the page; a page no state
  * still needs goes back to the pool. Room for every page twice: the live
- * set plus a full change of it. */
+ * set plus a full change of it. Tables and reference counts are dense
+ * 16-bit pool indices, 0 for an all-zero page, so a save copies one 8 KiB
+ * table and counts in a 16 KiB array rather than touching every page. */
+#define PGXP_MEMORY_BITS (PGXP_MEMORY_WORDS / 32)
+#define PGXP_MEMORY_POOL (2 * PGXP_MEMORY_PAGES)
+/* Padded to whole groups of eight: saves and loads skip eight clean
+ * pages with one 64-bit test. The padding stays zero. */
+#define PGXP_MEMORY_GROUPS ((PGXP_MEMORY_PAGES + 7) / 8)
+
 struct pgxp_memory_page
 {
-   unsigned refs;
+   uint32_t written[PGXP_MEMORY_BITS];
    PGXP_value words[PGXP_MEMORY_WORDS];
 };
 
 struct pgxp_memory_state
 {
-   struct pgxp_memory_page *pages[PGXP_MEMORY_PAGES];
-   uint32_t written[(PGXP_MEM_TOTAL + 31) / 32];
+   uint16_t pages[PGXP_MEMORY_GROUPS * 8];
 };
 
-static struct page_pool memory_pool;
+static struct pgxp_memory_page *memory_pool; /* entry 0 unused */
+static uint16_t *memory_refs;
+static uint16_t *memory_free;
+static unsigned memory_free_count;
+static unsigned memory_bumped;
 static struct pgxp_memory_state *memory_states;
 static unsigned memory_state_count;
-static struct pgxp_memory_page *memory_pages[PGXP_MEMORY_PAGES];
-static uint8_t memory_dirty[PGXP_MEMORY_PAGES];
+static uint16_t memory_pages[PGXP_MEMORY_GROUPS * 8];
+static uint8_t memory_dirty[PGXP_MEMORY_GROUPS * 8];
 static bool memory_tracking;
 
 const uint32_t UserMemOffset  = 0;
@@ -117,20 +128,27 @@ static PGXP_value *pgxp_memory_page_address(unsigned page)
 	return PtrFromPacked(page * PGXP_MEMORY_WORDS);
 }
 
-static void pgxp_memory_page_release(struct pgxp_memory_page *page)
+static unsigned pgxp_memory_page_get(void)
 {
-	if (page && !--page->refs)
-		page_pool_put(&memory_pool, page);
+	if (memory_free_count)
+		return memory_free[--memory_free_count];
+	if (memory_bumped < PGXP_MEMORY_POOL)
+		return ++memory_bumped;
+	return 0;
+}
+
+static void pgxp_memory_page_release(unsigned page)
+{
+	if (page && !--memory_refs[page])
+		memory_free[memory_free_count++] = (uint16_t)page;
 }
 
 static void pgxp_memory_state_clear(struct pgxp_memory_state *state)
 {
 	unsigned i;
 	for (i = 0; i < PGXP_MEMORY_PAGES; i++)
-	{
 		pgxp_memory_page_release(state->pages[i]);
-		state->pages[i] = NULL;
-	}
+	memset(state->pages, 0, sizeof(state->pages));
 }
 
 void PGXP_MemoryStopTracking(void)
@@ -139,10 +157,8 @@ void PGXP_MemoryStopTracking(void)
 	if (!memory_tracking)
 		return;
 	for (i = 0; i < PGXP_MEMORY_PAGES; i++)
-	{
 		pgxp_memory_page_release(memory_pages[i]);
-		memory_pages[i] = NULL;
-	}
+	memset(memory_pages, 0, sizeof(memory_pages));
 	memory_tracking = false;
 }
 
@@ -152,8 +168,14 @@ bool PGXP_MemoryStateReserve(unsigned slots)
 		return true;
 	memory_states = (struct pgxp_memory_state *)calloc(slots,
 			sizeof(*memory_states));
-	if (!memory_states || !page_pool_init(&memory_pool,
-			sizeof(struct pgxp_memory_page), 2 * PGXP_MEMORY_PAGES))
+	/* Untouched until used: pages are handed out from the bottom up. */
+	memory_pool = (struct pgxp_memory_page *)malloc(
+			(PGXP_MEMORY_POOL + 1) * sizeof(*memory_pool));
+	memory_refs = (uint16_t *)calloc(PGXP_MEMORY_POOL + 1, sizeof(*memory_refs));
+	memory_free = (uint16_t *)malloc(PGXP_MEMORY_POOL * sizeof(*memory_free));
+	memory_free_count = 0;
+	memory_bumped     = 0;
+	if (!memory_states || !memory_pool || !memory_refs || !memory_free)
 	{
 		PGXP_MemoryStateRelease();
 		return false;
@@ -165,13 +187,25 @@ bool PGXP_MemoryStateReserve(unsigned slots)
 void PGXP_MemoryStateRelease(void)
 {
 	unsigned i;
-	for (i = 0; i < memory_state_count; i++)
-		pgxp_memory_state_clear(&memory_states[i]);
-	PGXP_MemoryStopTracking();
+	if (memory_refs)
+	{
+		for (i = 0; i < memory_state_count; i++)
+			pgxp_memory_state_clear(&memory_states[i]);
+		PGXP_MemoryStopTracking();
+	}
 	free(memory_states);
+	free(memory_pool);
+	free(memory_refs);
+	free(memory_free);
 	memory_states      = NULL;
+	memory_pool        = NULL;
+	memory_refs        = NULL;
+	memory_free        = NULL;
 	memory_state_count = 0;
-	page_pool_deinit(&memory_pool);
+	memory_free_count  = 0;
+	memory_bumped      = 0;
+	memory_tracking    = false;
+	memset(memory_pages, 0, sizeof(memory_pages));
 }
 
 void PGXP_MemoryStateFree(unsigned slot)
@@ -183,6 +217,7 @@ void PGXP_MemoryStateFree(unsigned slot)
 bool PGXP_MemoryStateSave(unsigned slot)
 {
 	static const PGXP_value zero[PGXP_MEMORY_WORDS];
+	static const uint32_t zero_bits[PGXP_MEMORY_BITS];
 	struct pgxp_memory_state *state;
 	unsigned i;
 
@@ -195,46 +230,61 @@ bool PGXP_MemoryStateSave(unsigned slot)
 		memory_tracking = true;
 	}
 
-	/* Reuse unchanged pages across retained states. Each dirty page gets a
-	 * private copy if any state still needs the previous contents. */
+	/* Only dirty pages are looked at. Each gets a private copy if any
+	 * state still needs the previous contents. */
 	for (i = 0; i < PGXP_MEMORY_PAGES; i++)
 	{
-		struct pgxp_memory_page *page = memory_pages[i];
-		if (memory_dirty[i])
+		const PGXP_value *src;
+		const uint32_t *bits;
+		unsigned page;
+		if (!(i & 7))
 		{
-			const PGXP_value *src = pgxp_memory_page_address(i);
-			if (!memcmp(src, zero, sizeof(zero)))
+			uint64_t group;
+			memcpy(&group, &memory_dirty[i], sizeof(group));
+			if (!group)
 			{
-				pgxp_memory_page_release(page);
-				page = NULL;
+				i += 7;
+				continue;
 			}
-			else
-			{
-				if (!page || page->refs != 1)
-				{
-					struct pgxp_memory_page *next =
-						(struct pgxp_memory_page *)page_pool_get(&memory_pool);
-					if (!next)
-					{
-						/* The pages taken so far stay valid for the
-						 * next save; only this one is given up. */
-						pgxp_memory_state_clear(state);
-						return false;
-					}
-					next->refs = 1;
-					pgxp_memory_page_release(page);
-					page = next;
-				}
-				memcpy(page->words, src, sizeof(page->words));
-			}
-			memory_pages[i] = page;
-			memory_dirty[i] = 0;
 		}
-		if (page)
-			page->refs++;
-		state->pages[i] = page;
+		if (!memory_dirty[i])
+			continue;
+		memory_dirty[i] = 0;
+		src  = pgxp_memory_page_address(i);
+		bits = &MemEverWritten[i * PGXP_MEMORY_BITS];
+		page = memory_pages[i];
+		if (!memcmp(src, zero, sizeof(zero)) &&
+		    !memcmp(bits, zero_bits, sizeof(zero_bits)))
+		{
+			pgxp_memory_page_release(page);
+			page = 0;
+		}
+		else
+		{
+			if (!page || memory_refs[page] != 1)
+			{
+				unsigned next = pgxp_memory_page_get();
+				if (!next)
+				{
+					/* The live table stays consistent; this page is
+					 * taken again by the next save. */
+					memory_dirty[i] = 1;
+					return false;
+				}
+				memory_refs[next] = 1;
+				pgxp_memory_page_release(page);
+				page = next;
+			}
+			memcpy(memory_pool[page].words, src, sizeof(zero));
+			memcpy(memory_pool[page].written, bits, sizeof(zero_bits));
+		}
+		memory_pages[i] = (uint16_t)page;
 	}
-	memcpy(state->written, MemEverWritten, sizeof(state->written));
+
+	memcpy(state->pages, memory_pages, sizeof(state->pages));
+	for (i = 0; i < PGXP_MEMORY_PAGES; i++)
+		if (memory_pages[i])
+			memory_refs[memory_pages[i]]++;
 	return true;
 }
 
@@ -247,25 +297,43 @@ void PGXP_MemoryStateLoad(unsigned slot)
 	state = &memory_states[slot];
 	for (i = 0; i < PGXP_MEMORY_PAGES; i++)
 	{
-		struct pgxp_memory_page *page = state->pages[i];
+		unsigned page;
+		if (!(i & 7) && memory_tracking)
+		{
+			uint64_t group;
+			memcpy(&group, &memory_dirty[i], sizeof(group));
+			if (!group && !memcmp(&memory_pages[i], &state->pages[i],
+					8 * sizeof(memory_pages[0])))
+			{
+				i += 7;
+				continue;
+			}
+		}
+		page = state->pages[i];
 		if (!memory_tracking || memory_dirty[i] || memory_pages[i] != page)
 		{
 			PGXP_value *dst = pgxp_memory_page_address(i);
+			uint32_t *bits  = &MemEverWritten[i * PGXP_MEMORY_BITS];
 			if (page)
-				memcpy(dst, page->words, sizeof(page->words));
+			{
+				memcpy(dst, memory_pool[page].words, sizeof(memory_pool[page].words));
+				memcpy(bits, memory_pool[page].written, sizeof(memory_pool[page].written));
+			}
 			else
+			{
 				memset(dst, 0, PGXP_MEMORY_WORDS * sizeof(*dst));
+				memset(bits, 0, PGXP_MEMORY_BITS * sizeof(*bits));
+			}
 		}
 		if (memory_pages[i] != page)
 		{
 			if (page)
-				page->refs++;
+				memory_refs[page]++;
 			pgxp_memory_page_release(memory_pages[i]);
-			memory_pages[i] = page;
+			memory_pages[i] = (uint16_t)page;
 		}
 		memory_dirty[i] = 0;
 	}
-	memcpy(MemEverWritten, state->written, sizeof(MemEverWritten));
 	memory_tracking = true;
 }
 

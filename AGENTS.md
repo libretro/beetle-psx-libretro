@@ -63,6 +63,9 @@ ever edited in this core.
   `sh tools/glhost/pgxp_rollback_lanes.sh` - managed rollback on OpenGL,
   Software and (with PGXP) Vulkan against uninterrupted play. Need a built
   core.
+- `sh tools/glhost/sw_vram_verify.sh` - the Software renderer's VRAM
+  captures against VRAM on every page they skip; a new path that writes
+  `GPU.vram` must mark its rows (`sw_vram_note` in gpu.c) or this fails.
 - `sh tools/gte_state/run.sh` - the GTE data registers across state loads,
   resets, CPU mode switches and reloads. Needs a built core.
 - `sh tools/gpu_span/run.sh` - the software rasterizer's textured spans

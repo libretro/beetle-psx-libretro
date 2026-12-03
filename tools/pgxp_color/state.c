@@ -126,6 +126,24 @@ int main(void)
    PGXP_StateRelease(slot, gen);
    check("released state refused", !PGXP_StatePrepare(slot, gen));
 
+   /* An entry absent in Z and present in A reads back after loading Z
+    * then A: its written bit comes back with its page. */
+   {
+      uint32_t z_slot, z_gen, a_slot, a_gen;
+      PGXP_value got;
+      check("save Z", PGXP_StateSave(&z_slot, &z_gen));
+      put(0x80003000, 4.5f, 0x44);
+      check("save A2", PGXP_StateSave(&a_slot, &a_gen));
+      PGXP_StateLoad(z_slot, z_gen);
+      ValidateAndCopyMem(&got, 0x80003000, 0x44);
+      check("absent in Z", got.flags == 0);
+      PGXP_StateLoad(a_slot, a_gen);
+      ValidateAndCopyMem(&got, 0x80003000, 0x44);
+      check("written bit restored", got.x == 4.5f && got.flags != 0);
+      PGXP_StateRelease(z_slot, z_gen);
+      PGXP_StateRelease(a_slot, a_gen);
+   }
+
    /* Saving, loading and releasing allocate nothing. */
    before = allocations;
    for (i = 0; i < 1000; i++)

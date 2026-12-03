@@ -1257,6 +1257,90 @@ static size_t sw_vram_count;
 static unsigned sw_vram_latest;
 static bool sw_vram_wanted;
 
+/* Native rows written since VRAM last matched the latest capture, kept by
+ * the emulation thread per command: primitives are clipped to the drawing
+ * area, so a draw marks that area's rows once it changes or a capture is
+ * taken, and fills, copies and CPU uploads mark their own rectangles. A
+ * capture compares and copies only the pages over these rows; a restore
+ * copies only these and the pages its capture does not share. */
+static uint8_t sw_vram_rows[512];
+static bool sw_vram_draw_dirty;
+/* BEETLE_SW_VRAM_VERIFY=1 (tools/glhost/sw_vram_verify.sh): every page a
+ * capture leaves unexamined, and all of VRAM after a restore, is checked
+ * against its capture; a mismatch is a write the rows missed. */
+static int sw_vram_verify = -1;
+
+static void sw_vram_mismatch(const char *what, size_t page)
+{
+   fprintf(stderr, "[sw_vram] %s: page %u differs from its capture\n",
+         what, (unsigned)page);
+   abort();
+}
+
+static void sw_vram_mark(unsigned y, unsigned h)
+{
+   if (h >= 512)
+   {
+      memset(sw_vram_rows, 1, sizeof(sw_vram_rows));
+      return;
+   }
+   while (h--)
+      sw_vram_rows[y++ & 511] = 1;
+}
+
+/* Rows past 511 wrap, as the rasterizers' do. */
+static void sw_vram_mark_draw(const PS_GPU *g)
+{
+   if (!sw_vram_draw_dirty)
+      return;
+   if (g->ClipY1 >= g->ClipY0)
+      sw_vram_mark(g->ClipY0, g->ClipY1 - g->ClipY0 + 1);
+   sw_vram_draw_dirty = false;
+}
+
+static void sw_vram_note(const PS_GPU *g, uint32_t cc, bool cont,
+      const uint32_t *cb)
+{
+   unsigned h;
+   if (cont || (cc >= 0x20 && cc <= 0x7F))
+      sw_vram_draw_dirty = true;
+   else if (cc == 0x02)
+      sw_vram_mark((cb[1] >> 16) & 511, (cb[2] >> 16) & 0x1FF);
+   else if (cc >= 0x80 && cc <= 0x9F)
+   {
+      h = (cb[3] >> 16) & 0x1FF;
+      sw_vram_mark((cb[2] >> 16) & 511, h ? h : 512);
+   }
+   else if (cc >= 0xA0 && cc <= 0xBF)
+   {
+      h = (cb[2] >> 16) & 0x1FF;
+      sw_vram_mark((cb[1] >> 16) & 511, h ? h : 512);
+   }
+   else if (cc == 0xE3 || cc == 0xE4)
+      sw_vram_mark_draw(g);
+}
+
+/* VRAM matches a capture again. A CPU upload still under way goes on
+ * writing its rectangle, which stays marked. */
+static void sw_vram_rows_clear(void)
+{
+   memset(sw_vram_rows, 0, sizeof(sw_vram_rows));
+   if (GPU.InCmd == INCMD_FBWRITE)
+      sw_vram_mark(GPU.FBRW_Y & 511, GPU.FBRW_H);
+}
+
+/* Whether page i lies over a marked row. */
+static bool sw_vram_page_marked(size_t i)
+{
+   const unsigned shift = 10 + 2 * GPU.upscale_shift;
+   unsigned r0 = (unsigned)((i * SW_VRAM_PAGE_WORDS) >> shift);
+   unsigned r1 = (unsigned)(((i + 1) * SW_VRAM_PAGE_WORDS - 1) >> shift);
+   for (; r0 <= r1; r0++)
+      if (sw_vram_rows[r0])
+         return true;
+   return false;
+}
+
 static void sw_vram_snapshot_free(struct sw_vram_snapshot *state)
 {
    size_t i;
@@ -1280,6 +1364,13 @@ static void sw_vram_snapshots_reserve(void)
    sw_vram_tables = NULL;
    sw_vram_count  = 0;
    page_pool_deinit(&sw_vram_pool);
+   memset(sw_vram_rows, 1, sizeof(sw_vram_rows));
+   sw_vram_draw_dirty = false;
+   if (sw_vram_verify < 0)
+   {
+      const char *e  = getenv("BEETLE_SW_VRAM_VERIFY");
+      sw_vram_verify = (e && *e && *e != '0') ? 1 : 0;
+   }
    if (!sw_vram_wanted || !GPU.vram || !GPU.upscale_shift)
       return;
 
@@ -1335,6 +1426,7 @@ bool GPU_SoftwareSnapshotSave(uint32_t *slot, uint32_t *gen)
    }
 
    gpu_thread_settle();
+   sw_vram_mark_draw(&GPU);
    next = &sw_vram_states[dest];
    sw_vram_snapshot_free(next);
 
@@ -1342,7 +1434,14 @@ bool GPU_SoftwareSnapshotSave(uint32_t *slot, uint32_t *gen)
    {
       const uint16_t *words = GPU.vram + i * SW_VRAM_PAGE_WORDS;
       struct sw_vram_page *page = latest->count ? latest->pages[i] : NULL;
-      if (!page || memcmp(words, page->words, sizeof(sw_vram_zero)))
+      /* Unmarked, the page still holds what the latest capture took. */
+      if (latest->count && !sw_vram_page_marked(i))
+      {
+         if (sw_vram_verify && memcmp(words, page ? page->words : sw_vram_zero,
+                  sizeof(sw_vram_zero)))
+            sw_vram_mismatch("capture", i);
+      }
+      else if (!page || memcmp(words, page->words, sizeof(sw_vram_zero)))
       {
          page = NULL;
          if (memcmp(words, sw_vram_zero, sizeof(sw_vram_zero)))
@@ -1359,6 +1458,7 @@ bool GPU_SoftwareSnapshotSave(uint32_t *slot, uint32_t *gen)
       next->pages[i] = page;
    }
    next->count = sw_vram_count;
+   sw_vram_rows_clear();
 
    if (latest != next && !latest->generation)
       sw_vram_snapshot_free(latest);
@@ -1387,21 +1487,40 @@ bool GPU_SoftwareSnapshotValid(uint32_t slot, uint32_t gen)
 bool GPU_SoftwareSnapshotRestore(uint32_t slot, uint32_t gen)
 {
    const struct sw_vram_snapshot *state;
+   struct sw_vram_snapshot *latest;
    size_t i;
    if (!GPU_SoftwareSnapshotValid(slot, gen))
       return false;
 
    /* The GPU state loader already settled the workers. The next batch
     * picks up the restored contents through the same VRAM pointer. */
-   state = &sw_vram_states[slot];
+   state  = &sw_vram_states[slot];
+   latest = &sw_vram_states[sw_vram_latest];
+   sw_vram_mark_draw(&GPU);
+   /* VRAM is the latest capture plus the marked rows: only those and the
+    * pages this capture holds differently can differ, and of those only
+    * the ones that do are written. */
    for (i = 0; i < state->count; i++)
    {
       uint16_t *dest = GPU.vram + i * SW_VRAM_PAGE_WORDS;
       const struct sw_vram_page *page = state->pages[i];
       const uint16_t *words = page ? page->words : sw_vram_zero;
+      if (latest->count && latest->pages[i] == page &&
+          !sw_vram_page_marked(i))
+         continue;
       if (memcmp(dest, words, sizeof(sw_vram_zero)))
          memcpy(dest, words, sizeof(sw_vram_zero));
    }
+   if (sw_vram_verify)
+      for (i = 0; i < state->count; i++)
+         if (memcmp(GPU.vram + i * SW_VRAM_PAGE_WORDS, state->pages[i]
+                  ? state->pages[i]->words : sw_vram_zero, sizeof(sw_vram_zero)))
+            sw_vram_mismatch("restore", i);
+   /* VRAM now is this capture: it becomes the comparison. */
+   if (slot != sw_vram_latest && !latest->generation)
+      sw_vram_snapshot_free(latest);
+   sw_vram_latest = slot;
+   sw_vram_rows_clear();
    return true;
 }
 
@@ -1595,6 +1714,9 @@ bool GPU_Rescale(uint8_t ushift)
 /* The part of GP1(00h) that the drawing sees, for the instance g. */
 static void SoftResetRaster(PS_GPU *g)
 {
+   /* Rows drawn so far count against the clip being reset. */
+   if (sw_vram_tables && GPU_ON_EMU_THREAD(g))
+      sw_vram_mark_draw(g);
    InvalidateCache(g);
    g->InCmd = INCMD_NONE;
 
@@ -1669,6 +1791,7 @@ void GPU_Power(void)
 {
    gpu_thread_settle();
    memset(GPU.vram, 0, 512 * 1024 * UPSCALE(&GPU) * UPSCALE(&GPU) * sizeof(*GPU.vram));
+   sw_vram_mark(0, 512);
 
    memset(GPU.CLUT_Cache, 0, sizeof(GPU.CLUT_Cache));
    GPU.CLUT_Cache_VB = ~0U;
@@ -1837,6 +1960,9 @@ static INLINE void gpu_run_command(PS_GPU *g, uint32_t cc, bool cont,
       const uint32_t *CB)
 {
    const CTEntry *command = &Commands[cc];
+
+   if (sw_vram_tables && GPU_ON_EMU_THREAD(g))
+      sw_vram_note(g, cc, cont, CB);
 
    /* A very very ugly kludge to support */
    /* texture mode specialization. */
@@ -3547,6 +3673,7 @@ void GPU_RestoreStateP2(bool load)
       if (load && vram_new)
       {
          unsigned y;
+         sw_vram_mark(0, 512);
          /* Restore upscaled VRAM from savestate */
          for (y = 0; y < 512; y++)
          {
@@ -3787,6 +3914,11 @@ int GPU_StateAction(StateMem *sm, int load, int data_only)
    uint32_t fbw_cury = GPU.FBRW_CurY;
    uint32_t fbw_curx = (GPU.FBRW_CurX - GPU.FBRW_X) & 1023;
    int      ret;
+
+   /* The clip is about to be replaced: rows drawn so far count against
+    * the one they were drawn in. */
+   if (load && sw_vram_tables)
+      sw_vram_mark_draw(&GPU);
    GPU_RestoreStateP1(load, sm->sizing);
 
    /* Invalidate cache tags missing from older states. */
