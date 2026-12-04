@@ -28,6 +28,7 @@ static void check_database_structure(void)
       PSX_COMPAT_PGXP_PCT_ON |
       PSX_COMPAT_PGXP_PCT_OFF |
       PSX_COMPAT_PGXP_CULLING_ON |
+      PSX_COMPAT_PGXP_CULLING_OFF |
       PSX_COMPAT_FBWRITE_FIFO_DELAY |
       PSX_COMPAT_PGXP_CACHE_ON |
       PSX_COMPAT_PGXP_CACHE_OFF |
@@ -59,6 +60,8 @@ static void check_database_structure(void)
       if (!expected->settings || (expected->settings & ~known_settings) ||
           ((expected->settings & PSX_COMPAT_PGXP_PCT_ON) &&
            (expected->settings & PSX_COMPAT_PGXP_PCT_OFF)) ||
+          ((expected->settings & PSX_COMPAT_PGXP_CULLING_ON) &&
+           (expected->settings & PSX_COMPAT_PGXP_CULLING_OFF)) ||
           ((expected->settings & SPYRO_DEPTH_SETTINGS) == SPYRO_DEPTH_SETTINGS) ||
           ((expected->settings & SPYRO_DEPTH_SETTINGS) &&
            (expected->settings & PSX_COMPAT_PGXP_PCT_OFF)) ||
@@ -243,6 +246,49 @@ static void check_tr2_culling(void)
    }
 }
 
+static void check_spyro_culling(void)
+{
+   static const struct
+   {
+      const char *serial;
+      uint32_t expected;
+   } cases[] = {
+      { "SCUS-94228", PSX_COMPAT_PGXP_CULLING_OFF },
+      { "SCES-01438", PSX_COMPAT_PGXP_CULLING_OFF },
+      { "SCPS-10085", PSX_COMPAT_PGXP_CULLING_OFF },
+      { "SCPS-10083", PSX_COMPAT_PGXP_CULLING_OFF },
+      { "SCPS-45395", PSX_COMPAT_PGXP_CULLING_OFF },
+      { "PAPX-90077", PSX_COMPAT_PGXP_CULLING_OFF },
+      { "PAPX-90078", PSX_COMPAT_PGXP_CULLING_OFF },
+      { "SCUS-94290", PSX_COMPAT_PGXP_CULLING_OFF },
+      { "SCUS-94439", PSX_COMPAT_PGXP_CULLING_OFF },
+      { "SCED-01637", PSX_COMPAT_PGXP_CULLING_OFF },
+      { "SCUS-94425", PSX_COMPAT_PGXP_CULLING_ON },
+      { "SCES-02104", PSX_COMPAT_PGXP_CULLING_ON },
+      { "SCPS-10128", PSX_COMPAT_PGXP_CULLING_ON },
+      { "SCUS-94460", PSX_COMPAT_PGXP_CULLING_ON },
+      { "PCPX-96191", PSX_COMPAT_PGXP_CULLING_ON },
+      { "SCUS-94467", PSX_COMPAT_PGXP_CULLING_ON },
+      { "SCES-02835", PSX_COMPAT_PGXP_CULLING_ON },
+      { "SCUS-94615", PSX_COMPAT_PGXP_CULLING_ON },
+   };
+   const uint32_t culling_flags = PSX_COMPAT_PGXP_CULLING_ON |
+      PSX_COMPAT_PGXP_CULLING_OFF;
+   size_t i;
+
+   for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+   {
+      const struct beetle_game_database_entry *game =
+         beetle_game_database_lookup(cases[i].serial);
+      if (!game || (game->settings & culling_flags) != cases[i].expected)
+      {
+         fprintf(stderr, "FAIL %s Spyro culling compatibility flags\n",
+               cases[i].serial);
+         failures++;
+      }
+   }
+}
+
 int main(void)
 {
    const uint32_t vertex_cache_settings =
@@ -347,6 +393,7 @@ int main(void)
    check_database_structure();
    check_tr2_culling();
    check_ctr_culling();
+   check_spyro_culling();
 
    if (beetle_game_database_lookup(NULL) ||
        beetle_game_database_lookup(""))
