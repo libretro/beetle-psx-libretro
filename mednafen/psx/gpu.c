@@ -871,6 +871,14 @@ static void Command_DrawMode(PS_GPU* g, const uint32_t *cb)
 
    SetTPage(g, cmdw);
 
+   /* With "allow texture disable" (GP1 09h) off, a write to E1h clears
+    * GPUSTAT bit 15 instead of leaving it as it was. */
+   if(!g->TexDisableAllowChange && g->TexDisable)
+   {
+      g->TexDisable = false;
+      InvalidateTexCache(g);
+   }
+
    g->SpriteFlip = (cmdw & 0x3000);
    g->dtd =        (cmdw >> 9) & 1;
    g->dfe =        (cmdw >> 10) & 1;
