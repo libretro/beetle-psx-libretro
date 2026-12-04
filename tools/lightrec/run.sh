@@ -18,7 +18,13 @@
 #
 # gen_store_exe.py's stores test their address at run time (RAM, its
 # mirrors, the scratchpad, an I/O register, the program's own code); it
-# checks itself and must keep the interpreter's timing.
+# checks itself and must keep the interpreter's timing. Its "spgp" build
+# goes through $gp with the SP GP option on: lightrec's guarded $sp/$gp
+# loads and stores.
+#
+# gen_tag_exe.py rebuilds 64 blocks every pass and runs a load in each
+# for the first time while the workers compile it: the wrapper tags it
+# only once no worker can be reading the block (TSan).
 #
 # usage: tools/lightrec/run.sh [frames]
 set -e
@@ -32,6 +38,8 @@ STATEXE=/tmp/lightrec_lane_stat.exe
 TIMEREXE=/tmp/lightrec_lane_timer.exe
 DMAEXE=/tmp/lightrec_lane_dma.exe
 STOREEXE=/tmp/lightrec_lane_store.exe
+SPGPEXE=/tmp/lightrec_lane_spgp.exe
+TAGEXE=/tmp/lightrec_lane_tag.exe
 SYS=/tmp/lrhost_sys
 # Iterations the two programs complete in 300 frames. They are emulated
 # time, so they do not depend on the host; a change in GPU or CPU timing
@@ -59,7 +67,9 @@ DMA_SUM_REC=2773795323
 DMA_ITER_INT=69901
 DMA_SUM_INT=948388827
 # The store program, in the dynarec and in lightrec's interpreter alike.
-STORE_ITER=187400
+STORE_ITER=161773
+# The tag program, 100 frames.
+TAG_ITER=12604
 
 mkdir -p "$SYS"
 [ -f "$SYS/scph5501.bin" ] || head -c 524288 /dev/zero > "$SYS/scph5501.bin"
@@ -69,6 +79,8 @@ python3 tools/lightrec/gen_stat_exe.py "$STATEXE"
 python3 tools/lightrec/gen_timer_exe.py "$TIMEREXE"
 python3 tools/lightrec/gen_dma_exe.py "$DMAEXE"
 python3 tools/lightrec/gen_store_exe.py "$STOREEXE"
+python3 tools/lightrec/gen_store_exe.py "$SPGPEXE" spgp
+python3 tools/lightrec/gen_tag_exe.py "$TAGEXE"
 
 lane_build() {
 	make clean >/dev/null 2>&1 || true
@@ -103,6 +115,16 @@ lane_run_store() {
 	ASAN_OPTIONS=detect_leaks=1:fast_unwind_on_malloc=0 \
 	TSAN_OPTIONS=halt_on_error=1 \
 	timeout 600 "$HOST" ./mednafen_psx_libretro.so "$STOREEXE" 300 "$1" $STORE_ITER selfcheck
+	LRHOST_VARS="beetle_psx_dynarec_spgp_opt=enabled" \
+	ASAN_OPTIONS=detect_leaks=1:fast_unwind_on_malloc=0 \
+	TSAN_OPTIONS=halt_on_error=1 \
+	timeout 600 "$HOST" ./mednafen_psx_libretro.so "$SPGPEXE" 300 "$1" $STORE_ITER selfcheck
+}
+
+lane_run_tag() {
+	ASAN_OPTIONS=detect_leaks=1:fast_unwind_on_malloc=0 \
+	TSAN_OPTIONS=halt_on_error=1 \
+	timeout 600 "$HOST" ./mednafen_psx_libretro.so "$TAGEXE" 100 "$1" $TAG_ITER selfcheck
 }
 
 lane_run_gpu() {
@@ -117,6 +139,7 @@ lane_build DEBUG=1 SANITIZER=thread \
 	EXTRA_FLAGS="-DLIGHTREC_TEST_WORKERS=3 -DLIGHTREC_CODEBUFFER_SIZE=262144"
 lane_run execute "$([ "$FRAMES" = 300 ] && echo $EXE_ITER)"
 lane_run_store execute
+lane_run_tag execute
 
 echo "== lane 2: ASan+UBSan, 3 workers, 256 KiB code buffer"
 # lightning writes x86 immediates at whatever byte the code stream is at,
@@ -137,6 +160,8 @@ lane_run_dma execute $DMA_ITER_REC $DMA_SUM_REC
 lane_run_dma disabled $DMA_ITER_INT $DMA_SUM_INT
 lane_run_store execute
 lane_run_store run_interpreter
+lane_run_tag execute
+lane_run_tag run_interpreter
 
 echo "== lane 2b: ASan+UBSan, single-core shape (no worker, inline compile)"
 lane_build DEBUG=1 SANITIZER=address,undefined \
@@ -149,6 +174,7 @@ lane_build THREADED_RECOMPILER=0
 lane_run execute "$([ "$FRAMES" = 300 ] && echo $EXE_ITER)"
 lane_run_gpu execute "$([ "$FRAMES" = 300 ] && echo $GPU_ITER)"
 lane_run_store execute
+lane_run_tag execute
 
 rm -f "$HOST"
 make clean >/dev/null 2>&1 || true

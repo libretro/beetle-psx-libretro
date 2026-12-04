@@ -11,7 +11,13 @@ through another alias of the same memory and calls the patched function;
 a wrong value sets the error word, and the iteration count only moves
 while every check holds.
 
-Result: checksum at 0x800F0000, iterations at +4, error word at +8."""
+Halves and bytes are read back both zero- and sign-extended.
+
+With "spgp", every store and read-back goes through $gp, which with the
+dynarec's SP GP option takes lightrec's guarded $sp/$gp path instead.
+
+Result: checksum at 0x800F0000, iterations at +4, error word at +8.
+usage: gen_store_exe.py out.exe [spgp]"""
 import struct, sys
 
 BASE = 0x80010000
@@ -26,16 +32,20 @@ lui = lambda rt, i: I(0xF, 0, rt, i)
 lw = lambda rt, rs, o: I(0x23, rs, rt, o); sw = lambda rt, rs, o: I(0x2B, rs, rt, o)
 lhu = lambda rt, rs, o: I(0x25, rs, rt, o); sh = lambda rt, rs, o: I(0x29, rs, rt, o)
 lbu = lambda rt, rs, o: I(0x24, rs, rt, o); sb = lambda rt, rs, o: I(0x28, rs, rt, o)
+lh = lambda rt, rs, o: I(0x21, rs, rt, o); lb = lambda rt, rs, o: I(0x20, rs, rt, o)
 beq = lambda rs, rt, o: I(4, rs, rt, o); bne = lambda rs, rt, o: I(5, rs, rt, o)
 addu = lambda d, s, t: R(s, t, d, 0, 0x21); or_ = lambda d, s, t: R(s, t, d, 0, 0x25)
 xor = lambda d, s, t: R(s, t, d, 0, 0x26)
-sll = lambda d, t, sa: R(0, t, d, sa, 0)
+sll = lambda d, t, sa: R(0, t, d, sa, 0); sra = lambda d, t, sa: R(0, t, d, sa, 3)
 jr = lambda s: R(s, 0, 0, 0, 8); jalr = lambda s: R(s, 0, 31, 0, 9)
 j = lambda t: (2 << 26) | ((t >> 2) & 0x3ffffff)
 NOP = 0
 ZERO, V0, V1, A0, A1 = 0, 2, 3, 4, 5
 T0, T1, T2, T3, T4, T5, T6, T7 = 8, 9, 10, 11, 12, 13, 14, 15
 S0, S1, S2, S3, S4, S5, S6, S7 = 16, 17, 18, 19, 20, 21, 22, 23
+GP = 28
+# The register the stores and read-backs address through
+B = GP if len(sys.argv) > 2 and sys.argv[2] == 'spgp' else T0
 
 # (store address, read-back alias or None)
 WORDS = [
@@ -65,34 +75,40 @@ emit(addiu(S5, ZERO, 0))          # checksum
 bind('loop')
 emit(sll(T0, S6, 8)); emit(xor(S4, T0, S6))   # this pass's value
 
-def store_pass(table_label, n, store, load, mask, error_label):
+def store_pass(table_label, n, store, load, mask, error_label, sload=None):
     # store: one site, n bases
     tl = len(code); emit(0); emit(0)            # li S0, table (patched)
     emit(addiu(S1, ZERO, n)); emit(addu(T1, S4, ZERO))
     bind(table_label + '_s')
-    emit(lw(T0, S0, 0)); emit(addiu(S1, S1, -1))
-    emit(store(T1, T0, 0))
+    emit(lw(B, S0, 0)); emit(addiu(S1, S1, -1))
+    emit(store(T1, B, 0))
     emit(addiu(T1, T1, 1))
     br(bne, S1, ZERO, table_label + '_s'); emit(addiu(S0, S0, 8))
     # check through the aliases
     tl2 = len(code); emit(0); emit(0)
     emit(addiu(S1, ZERO, n)); emit(addu(T1, S4, ZERO))
     bind(table_label + '_c')
-    emit(lw(T0, S0, 4)); emit(NOP)
-    br(beq, T0, ZERO, table_label + '_n')        # no alias: skip
+    emit(lw(B, S0, 4)); emit(NOP)
+    br(beq, B, ZERO, table_label + '_n')         # no alias: skip
     emit(NOP)
-    emit(load(T2, T0, 0)); emit(andi(T3, T1, mask) if mask else addu(T3, T1, ZERO))
+    emit(load(T2, B, 0)); emit(andi(T3, T1, mask) if mask else addu(T3, T1, ZERO))
     emit(NOP)
     br(bne, T2, T3, error_label); emit(NOP)
     emit(addu(S5, S5, T2))
+    if sload:
+        sh_ = 16 if mask == 0xffff else 24
+        emit(sload(T2, B, 0)); emit(sll(T3, T3, sh_))
+        emit(sra(T3, T3, sh_))
+        br(bne, T2, T3, error_label); emit(NOP)
+        emit(addu(S5, S5, T2))
     bind(table_label + '_n')
     emit(addiu(S1, S1, -1)); emit(addiu(T1, T1, 1))
     br(bne, S1, ZERO, table_label + '_c'); emit(addiu(S0, S0, 8))
     return tl, tl2
 
 w1, w2 = store_pass('w', len(WORDS), sw, lw, 0, 'err')
-h1, h2 = store_pass('h', len(HALVES), sh, lhu, 0xffff, 'err')
-b1, b2 = store_pass('b', len(BYTES), sb, lbu, 0xff, 'err')
+h1, h2 = store_pass('h', len(HALVES), sh, lhu, 0xffff, 'err', lh)
+b1, b2 = store_pass('b', len(BYTES), sb, lbu, 0xff, 'err', lb)
 
 # Patch the function through the same word site's twin: a store whose
 # base is the function's address on odd passes and RAM on even ones.

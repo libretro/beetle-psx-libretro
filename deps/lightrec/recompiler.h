@@ -25,6 +25,10 @@ void lightrec_recompiler_remove(struct recompiler *rec, struct block *block);
 /* True while a worker is emitting code for the block. */
 bool lightrec_recompiler_block_busy(struct recompiler *rec,
 				    const struct block *block);
+/* Emulation thread: true while the block is queued or compiling, when a
+ * worker may read its opcode list. */
+bool lightrec_recompiler_block_queued(struct recompiler *rec,
+				      const struct block *block);
 /* Emulation thread: install the results the workers published. */
 void lightrec_recompiler_install(struct recompiler *rec);
 

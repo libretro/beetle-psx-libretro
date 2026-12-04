@@ -963,6 +963,24 @@ bool lightrec_recompiler_block_busy(struct recompiler *rec,
 	return false;
 }
 
+bool lightrec_recompiler_block_queued(struct recompiler *rec,
+				      const struct block *block)
+{
+	unsigned int i;
+
+	if (rec->joined || !rec->nb_recs)
+		return false;
+
+	/* Only this thread queues a block: once no slot holds it, no worker
+	 * reads it until it is queued again */
+	for (i = 0; i < REC_SLOTS; i++)
+		if (retro_atomic_load_acquire_int(&rec->slots[i].state) != SLOT_FREE
+		    && rec->slots[i].block == block)
+			return true;
+
+	return false;
+}
+
 void * lightrec_recompiler_run_first_pass(struct lightrec_state *state,
 					  struct block *block, u32 *pc)
 {

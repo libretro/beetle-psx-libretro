@@ -299,6 +299,7 @@ u32 lightrec_rw(struct lightrec_state *state, union code op, u32 base,
 	const struct lightrec_mem_map_ops *ops;
 	u32 opcode = op.opcode;
 	bool was_tagged = true;
+	u32 tag = 0;
 	u16 old_flags;
 	u32 addr;
 	void *host;
@@ -319,13 +320,13 @@ u32 lightrec_rw(struct lightrec_state *state, union code op, u32 base,
 			/* Force parallel port accesses as HW accesses, because
 			 * the direct-I/O emitters can't differenciate it. */
 			if (unlikely(map == &state->maps[PSX_MAP_PARALLEL_PORT]))
-				*flags |= LIGHTREC_IO_MODE(LIGHTREC_IO_HW);
+				tag = LIGHTREC_IO_MODE(LIGHTREC_IO_HW);
 			/* If the base register is 0x0, be extra suspicious.
 			 * Some games (e.g. Sled Storm) actually do segmentation
 			 * faults by using uninitialized pointers, which are
 			 * later initialized to point to hardware registers. */
 			else if (op.i.rs && base == 0x0)
-				*flags |= LIGHTREC_IO_MODE(LIGHTREC_IO_HW);
+				tag = LIGHTREC_IO_MODE(LIGHTREC_IO_HW);
 			/* The direct emitters mask the address and add a fixed
 			 * RAM/BIOS/scratch offset with no runtime map check, so a
 			 * direct access only stays in bounds when the whole segment
@@ -343,7 +344,7 @@ u32 lightrec_rw(struct lightrec_state *state, union code op, u32 base,
 			 * every execution and handles an address that varies between
 			 * RAM and I/O across runs. */
 			else if (state->mirrors_mapped)
-				*flags |= LIGHTREC_IO_MODE(LIGHTREC_IO_DIRECT);
+				tag = LIGHTREC_IO_MODE(LIGHTREC_IO_DIRECT);
 			/* Keep the op on the generic wrapper. It stays untagged,
 			 * so suppress the recompilation trigger below: recompiling
 			 * would only re-emit the same generic wrapper, and leaving
@@ -359,9 +360,20 @@ u32 lightrec_rw(struct lightrec_state *state, union code op, u32 base,
 		ops = &lightrec_default_ops;
 	} else {
 		if (flags && !LIGHTREC_FLAGS_GET_IO_MODE(*flags))
-			*flags |= LIGHTREC_IO_MODE(LIGHTREC_IO_HW);
+			tag = LIGHTREC_IO_MODE(LIGHTREC_IO_HW);
 
 		ops = map->ops;
+	}
+
+	if (tag) {
+#if ENABLE_THREADED_COMPILER
+		/* A worker may be reading the opcode list: tag the op on a
+		 * later run, once the block is out of the queue */
+		if (block && lightrec_recompiler_block_queued(state->rec, block))
+			was_tagged = true;
+		else
+#endif
+			*flags |= tag;
 	}
 
 	if (!was_tagged) {

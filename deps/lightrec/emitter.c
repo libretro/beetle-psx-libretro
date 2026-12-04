@@ -2441,7 +2441,12 @@ static void rec_load(struct lightrec_cstate *state, const struct block *block,
 		rec_load_ram(state, block, offset, code, swap_code, is_unsigned);
 		break;
 	case LIGHTREC_IO_RAM_GUARDED:
-		rec_load_ram_guarded(state, block, offset, code, swap_code, is_unsigned);
+		/* With the mirrors mapped, an address off RAM still loads
+		 * inline or through the wrapper, without leaving the block */
+		if (state->state->mirrors_mapped)
+			rec_load_direct_guarded_io(state, block, offset, code, swap_code, is_unsigned);
+		else
+			rec_load_ram_guarded(state, block, offset, code, swap_code, is_unsigned);
 		break;
 	case LIGHTREC_IO_BIOS:
 	case LIGHTREC_IO_SCRATCH:
