@@ -92,6 +92,10 @@ u8 lightrec_alloc_reg_in_address(struct regcache *cache,
 struct native_register * lightrec_regcache_enter_branch(struct regcache *cache);
 void lightrec_regcache_leave_branch(struct regcache *cache,
 			struct native_register *regs);
+void lightrec_regcache_restore_branch(struct regcache *cache,
+			const struct native_register *regs);
+void lightrec_regcache_rejoin_branch(struct regcache *cache, jit_state_t *_jit,
+			const struct native_register *regs);
 
 struct regcache * lightrec_regcache_init(struct lightrec_state *state);
 void lightrec_free_regcache(struct regcache *cache);
