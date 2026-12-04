@@ -10,10 +10,13 @@
  * ALLOCWATCH_OUT (or stderr), one site per chain of core frames, as
  * offsets into the core; report.py names them.
  *
- * Lock-free: a record takes its log entry with an atomic add. */
+ * Lock-free: a record takes its log entry with an atomic add. The
+ * libraries' address ranges are read once, at the first allocation
+ * watched, so most callers are told apart without dladdr(). */
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <execinfo.h>
+#include <link.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -46,13 +49,65 @@ static long           warmup = 60;
 static const char    *core_name;
 static __thread int   busy;
 
+/* Loaded objects' executable ranges: 1 the core, 0 libc, 2 the rest */
+#define RANGES 256
+struct range { uintptr_t lo, hi; int kind; };
+static struct range   ranges[RANGES];
+static int            nranges;
+static int            ranges_state; /* 0 unread, 1 reading, 2 ready */
+
 static void run_wrapper(void)    { real_run(); frames++; }
 static void unload_wrapper(void) { stopped = 1; real_unload(); }
+
+static int kind_of(const char *name)
+{
+   if (strstr(name, "libc.so") || strstr(name, "libstdc++"))
+      return 0;
+   return strstr(name, core_name) ? 1 : 2;
+}
+
+static int add_ranges(struct dl_phdr_info *info, size_t size, void *data)
+{
+   int i;
+   (void)size; (void)data;
+   for (i = 0; i < info->dlpi_phnum && nranges < RANGES; i++)
+      if (info->dlpi_phdr[i].p_type == PT_LOAD
+            && (info->dlpi_phdr[i].p_flags & PF_X))
+      {
+         struct range *r = &ranges[nranges++];
+         r->lo   = info->dlpi_addr + info->dlpi_phdr[i].p_vaddr;
+         r->hi   = r->lo + info->dlpi_phdr[i].p_memsz;
+         r->kind = kind_of(info->dlpi_name ? info->dlpi_name : "");
+      }
+   return 0;
+}
+
+static void read_ranges(void)
+{
+   int expect = 0;
+   if (__atomic_compare_exchange_n(&ranges_state, &expect, 1, 0,
+            __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+   {
+      dl_iterate_phdr(add_ranges, NULL);
+      __atomic_store_n(&ranges_state, 2, __ATOMIC_RELEASE);
+   }
+}
 
 static int in_core(void *pc, int *is_libc)
 {
    Dl_info info;
    *is_libc = 0;
+   if (__atomic_load_n(&ranges_state, __ATOMIC_ACQUIRE) == 2)
+   {
+      int i;
+      for (i = 0; i < nranges; i++)
+         if ((uintptr_t)pc >= ranges[i].lo && (uintptr_t)pc < ranges[i].hi)
+         {
+            if (!ranges[i].kind)
+               *is_libc = 1;
+            return ranges[i].kind == 1;
+         }
+   }
    if (!dladdr(pc, &info) || !info.dli_fname)
       return -1;
    if (strstr(info.dli_fname, "libc.so") || strstr(info.dli_fname, "libstdc++"))
@@ -66,12 +121,16 @@ static int in_core(void *pc, int *is_libc)
 static void record(size_t size)
 {
    void *pcs[48];
-   int   n, i;
+   int   n, i, depth = 8;
 
    if (busy || stopped || frames < warmup || !core_name)
       return;
    busy = 1;
-   n    = backtrace(pcs, 48);
+   read_ranges();
+   /* Most callers are known in a few frames: the whole chain only for
+    * the core's, or past a first few frames all in libc */
+again:
+   n = backtrace(pcs, depth);
    for (i = 2; i < n; i++)
    {
       int libc, core = in_core(pcs[i], &libc);
@@ -79,7 +138,13 @@ static void record(size_t size)
          continue;
       if (core > 0)
       {
-         unsigned long slot = __atomic_fetch_add(&logged, 1, __ATOMIC_RELAXED);
+         unsigned long slot;
+         if (n == depth && depth < 48)
+         {
+            depth = 48;
+            goto again;
+         }
+         slot = __atomic_fetch_add(&logged, 1, __ATOMIC_RELAXED);
          if (slot < LOG)
          {
             struct entry *e = &log_[slot];
@@ -95,6 +160,11 @@ static void record(size_t size)
       else
          __atomic_fetch_add(&foreign, 1, __ATOMIC_RELAXED);
       break;
+   }
+   if (i == n && n == depth && depth < 48)
+   {
+      depth = 48;
+      goto again;
    }
    busy = 0;
 }

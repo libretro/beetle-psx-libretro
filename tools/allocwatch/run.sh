@@ -16,6 +16,8 @@ case "$CORE" in /*) ;; *) CORE="$PWD/$CORE" ;; esac
 OUT=/tmp/allocwatch
 P=beetle_psx_hw
 FRAMES=${FRAMES:-120}
+# A savestate or rollback every frame takes the same paths each frame
+STATE_FRAMES=${STATE_FRAMES:-60}
 WARMUP=${WARMUP:-1}
 
 rm -rf "$OUT"
@@ -34,28 +36,31 @@ python3 tools/glhost/gen_copy_exe.py "$OUT/copy.exe"
 python3 tools/tt_replace/gen_clut_exe.py "$OUT/clut.exe"
 python3 tools/hdr_post/gen_post_exe.py "$OUT/post.exe"
 
+ALL="frame sw_vram motion gpu dma copy clut post"
+scenes=$ALL
 PG="${P}_pgxp_mode=memory + CPU;${P}_pgxp_texture=enabled;${P}_pgxp_vertex=enabled;${P}_pgxp_nclip=enabled"
 watch()
 {
    # $1 lane, $2 gl or vk, $3 renderer, $4 options, then extra environment
    lane=$1 host=$2 r=$3 vars=$4
    shift 4
+   case "$*" in *PREEMPT*) frames=$STATE_FRAMES ;; *) frames=$FRAMES ;; esac
    case " ${LANES:-$lane} " in *" $lane "*) ;; *) return 0 ;; esac
-   for scene in frame sw_vram motion gpu dma copy clut post; do
+   for scene in $scenes; do
       res="$OUT/res/$lane.$scene"
       if [ "$host" = gl ]; then
          env "$@" ALLOCWATCH_WARMUP=$WARMUP ALLOCWATCH_CORE="$(basename "$CORE")" \
             ALLOCWATCH_OUT="$res" LD_PRELOAD="$OUT/allocwatch.so" \
             GLHOST_SYSTEM_DIR="$OUT/system" GLHOST_SAVE_DIR="$OUT/save" \
             GLHOST_VARS="${P}_renderer=$r;$vars" \
-            tools/glhost/glhost "$CORE" "$OUT/$scene.exe" - $FRAMES "$OUT/o" \
+            tools/glhost/glhost "$CORE" "$OUT/$scene.exe" - $frames "$OUT/o" \
             > "$OUT/$lane.$scene.log" 2>&1
       else
          env "$@" ALLOCWATCH_WARMUP=$WARMUP ALLOCWATCH_CORE="$(basename "$CORE")" \
             ALLOCWATCH_OUT="$res" LD_PRELOAD="$OUT/allocwatch.so" \
             VKHOST_NO_VALIDATION=1 VKHOST_SAVE_DIR="$OUT/save" \
             VKHOST_VARS="${P}_renderer=hardware_vk;$vars" \
-            tools/vkhost/vkhost "$CORE" "$OUT/$scene.exe" - $FRAMES "$OUT/o" \
+            tools/vkhost/vkhost "$CORE" "$OUT/$scene.exe" - $frames "$OUT/o" \
             > "$OUT/$lane.$scene.log" 2>&1
       fi || { cat "$OUT/$lane.$scene.log"; exit 1; }
    done
@@ -66,13 +71,19 @@ watch software   gl software    "${P}_cpu_dynarec=disabled;${P}_gpu_thread=disab
 watch sw_threads gl software    "${P}_cpu_dynarec=execute;${P}_gpu_thread=3;${P}_internal_resolution=2x;$PG"
 watch sw_rollback gl software   "${P}_cpu_dynarec=execute;${P}_gpu_thread=3;${P}_internal_resolution=4x" GLHOST_PREEMPT=2 GLHOST_LIFETIME=1
 watch sw_states  gl software    "${P}_cpu_dynarec=execute;${P}_gpu_thread=3;${P}_internal_resolution=2x" GLHOST_PREEMPT=1
-watch gl         gl hardware_gl "${P}_cpu_dynarec=disabled;${P}_internal_resolution=2x;$PG;${P}_video_cable=composite"
+watch gl         gl hardware_gl "${P}_cpu_dynarec=disabled;${P}_internal_resolution=2x;$PG"
 watch gl_rollback gl hardware_gl "${P}_cpu_dynarec=execute;${P}_internal_resolution=2x;$PG;${P}_renderer_software_fb=disabled" GLHOST_PREEMPT=2 GLHOST_LIFETIME=1
 watch gl_states  gl hardware_gl "${P}_cpu_dynarec=execute;${P}_internal_resolution=2x;$PG" GLHOST_PREEMPT=1
-watch vulkan     vk hardware_vk "${P}_cpu_dynarec=execute;${P}_internal_resolution=2x;$PG;${P}_video_cable=rf"
+watch vulkan     vk hardware_vk "${P}_cpu_dynarec=execute;${P}_internal_resolution=2x;$PG"
 watch vk_rollback vk hardware_vk "${P}_cpu_dynarec=disabled;${P}_internal_resolution=2x;$PG" VKHOST_PREEMPT=1 VKHOST_LIFETIME=1
 
 watch vk_states  vk hardware_vk "${P}_cpu_dynarec=execute;${P}_internal_resolution=2x;$PG" VKHOST_PREEMPT=1
+# The video cable filters cost most of a frame on llvmpipe and lavapipe
+# and do not depend on what is drawn: one scene each
+scenes=frame
+watch gl_cable   gl hardware_gl "${P}_cpu_dynarec=disabled;${P}_internal_resolution=2x;${P}_video_cable=composite"
+watch vk_cable   vk hardware_vk "${P}_cpu_dynarec=execute;${P}_internal_resolution=2x;${P}_video_cable=rf"
+scenes=$ALL
 
 python3 tools/allocwatch/report.py "$CORE" "$OUT"/res/*
 echo "allocwatch: ok"
