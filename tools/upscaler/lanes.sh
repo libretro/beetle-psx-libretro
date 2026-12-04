@@ -10,7 +10,8 @@
 # retro_load_game, draw at the factor the request fits (2x for 640x480,
 # 1x for 320x240, 4x for 1280x960, whatever Internal GPU Resolution says)
 # without the frontend's video ever being reinitialised for it (a factor
-# change rebuilds the renderer in place: the switch lane), and, as the
+# change rebuilds the renderer in place: the switch lane, nor for a rate
+# change: the rate lane), and, as the
 # other Vulkan paths, create no Vulkan objects once warm.
 #
 # Usage (from the repository root, after a HAVE_HW=1 build):
@@ -97,6 +98,20 @@ fi
 if ! python3 tools/upscaler/check.py "$OUT/switch" "$OUT/switch/upscaler.txt" "$FIRST" "$FRAMES" --scene > "$OUT/switch.check" 2>&1; then
    cat "$OUT/switch.check"
    echo "switch: check.py failed after the switch" >&2
+   fail=1
+fi
+
+# a rate change while the upscaler draws at less than the options say
+# (the interlacing toggling the rate, here the option): the maximum size
+# the frontend has is the options', so its video is not reinitialised
+mkdir -p "$OUT/rate"
+VKHOST_UPSCALER="1280,960" \
+   VKHOST_VARS="${P}_renderer=hardware_vk;${P}_internal_resolution=8x;${P}_core_timing_fps=auto_toggle" \
+   VKHOST_VARS_AT="40:${P}_core_timing_fps=force_interlaced;60:${P}_core_timing_fps=force_progressive" \
+   tools/vkhost/vkhost "$CORE" "$OUT/motion.exe" - 80 "$OUT/rate" > "$OUT/rate.log" 2>&1 || { cat "$OUT/rate.log"; exit 1; }
+if ! grep -q "drawing at 4x, 1280x960" "$OUT/rate.log" || grep -q "context reset" "$OUT/rate.log"; then
+   echo "rate: a rate change reinitialised the frontend's video" >&2
+   grep "Temporal upscaler\|context reset" "$OUT/rate.log" >&2 || true
    fail=1
 fi
 

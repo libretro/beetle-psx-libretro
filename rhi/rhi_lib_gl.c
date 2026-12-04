@@ -6377,7 +6377,7 @@ static void bind_libretro_framebuffer(gl_renderer *renderer)
                                                           aspect_ratio_setting, renderer->display_vram, widescreen_hack,
                                                           widescreen_hack_aspect_ratio_setting);
 
-      environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &geometry);
+      psx_send_geometry(&geometry);
 
       renderer->frontend_resolution[0] = w;
       renderer->frontend_resolution[1] = h;
@@ -7940,7 +7940,7 @@ void rhi_gl_refresh_variables(void)
 
       /* This call can potentially (but not necessarily) call
        * 'context_destroy' and 'context_reset' to reinitialize */
-      ok = environ_cb(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &av_info);
+      ok = psx_send_av_info(&av_info);
 
       if (!ok)
       {

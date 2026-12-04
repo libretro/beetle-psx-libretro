@@ -55,14 +55,25 @@ extern enum core_timing_fps_modes core_timing_fps_mode;
 
 /* What a frame spent waiting, for the report on a frame that took long
  * (retro_run): microseconds building pipelines on the render thread and
- * how many, and waiting for CD sectors. */
+ * how many, waiting for CD sectors, and in the frontend's AV info
+ * change. */
 struct frame_stall
 {
    uint32_t pipeline_us;
    uint32_t pipelines;
    uint32_t cd_us;
+   uint32_t av_info_us;
 };
 extern struct frame_stall psx_frame_stall;
+
+/* Tells the frontend a new AV info, by the cheapest means: nothing when
+ * the frontend already has it, SET_GEOMETRY when only the picture's size
+ * or aspect changed, SET_SYSTEM_AV_INFO otherwise (libretro.c). */
+struct retro_system_av_info;
+struct retro_game_geometry;
+bool psx_send_av_info(const struct retro_system_av_info *info);
+/* The picture's size and aspect alone (SET_GEOMETRY), when they changed */
+bool psx_send_geometry(const struct retro_game_geometry *geometry);
 extern bool currently_interlaced;
 extern bool interlace_setting_dirty;
 extern uint8_t startup_frame_count;

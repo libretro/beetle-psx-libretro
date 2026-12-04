@@ -6907,24 +6907,73 @@ void retro_unload_game(void)
    retro_cd_base_name[0]      = '\0';
 }
 
+/* The AV info the frontend has: what it last asked for or was told */
+static struct retro_system_av_info av_sent;
+static bool                        av_sent_valid;
+
+static bool send_av_info(const struct retro_system_av_info *info)
+{
+   if (av_sent_valid
+         && info->timing.fps          == av_sent.timing.fps
+         && info->timing.sample_rate  == av_sent.timing.sample_rate
+         && info->geometry.max_width  == av_sent.geometry.max_width
+         && info->geometry.max_height == av_sent.geometry.max_height)
+   {
+      /* SET_SYSTEM_AV_INFO can reinitialise the frontend's drivers */
+      if (     info->geometry.base_width   == av_sent.geometry.base_width
+            && info->geometry.base_height  == av_sent.geometry.base_height
+            && info->geometry.aspect_ratio == av_sent.geometry.aspect_ratio)
+         return true;
+      return psx_send_geometry(&info->geometry);
+   }
+   else if (!environ_cb(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, (void *)info))
+      return false;
+   av_sent       = *info;
+   av_sent_valid = true;
+   return true;
+}
+
+bool psx_send_av_info(const struct retro_system_av_info *info)
+{
+   retro_time_t t  = cpu_features_get_time_usec();
+   bool         ok = send_av_info(info);
+   psx_frame_stall.av_info_us += (uint32_t)(cpu_features_get_time_usec() - t);
+   return ok;
+}
+
+bool psx_send_geometry(const struct retro_game_geometry *geometry)
+{
+   if (     av_sent_valid
+         && geometry->base_width   == av_sent.geometry.base_width
+         && geometry->base_height  == av_sent.geometry.base_height
+         && geometry->aspect_ratio == av_sent.geometry.aspect_ratio)
+      return true;
+   if (!environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, (void *)geometry))
+      return false;
+   av_sent.geometry.base_width   = geometry->base_width;
+   av_sent.geometry.base_height  = geometry->base_height;
+   av_sent.geometry.aspect_ratio = geometry->aspect_ratio;
+   return true;
+}
+
 static bool retro_set_geometry(void)
 {
    struct retro_system_av_info new_av_info;
 
-   retro_get_system_av_info(&new_av_info);
-   return environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &new_av_info);
+   rhi_intf_get_system_av_info(&new_av_info);
+   return psx_send_geometry(&new_av_info.geometry);
 }
 
 static bool retro_set_system_av_info(void)
 {
    struct retro_system_av_info new_av_info;
 
-   retro_get_system_av_info(&new_av_info);
-   return environ_cb(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &new_av_info);
+   rhi_intf_get_system_av_info(&new_av_info);
+   return psx_send_av_info(&new_av_info);
 }
 
 /* A frame that held the frontend's loop up for long: where the time went */
-static void report_long_frame(retro_time_t start, uint32_t av_info_us)
+static void report_long_frame(retro_time_t start)
 {
    uint32_t us = (uint32_t)(cpu_features_get_time_usec() - start);
 
@@ -6934,7 +6983,7 @@ static void report_long_frame(retro_time_t start, uint32_t av_info_us)
          "on the render thread, %u ms waiting for the CD, %u ms in the "
          "frontend's AV info change\n", us / 1000,
          psx_frame_stall.pipeline_us / 1000, psx_frame_stall.pipelines,
-         psx_frame_stall.cd_us / 1000, av_info_us / 1000);
+         psx_frame_stall.cd_us / 1000, psx_frame_stall.av_info_us / 1000);
 }
 
 void retro_run(void)
@@ -6953,7 +7002,6 @@ void retro_run(void)
    unsigned        pix_offset;
    unsigned        pitch;
    retro_time_t    run_start;
-   uint32_t        av_info_us = 0;
 
    /* Defensive: a frontend should not call retro_run before
     * retro_load_game succeeds, but if it does we'd crash on the
@@ -6980,8 +7028,8 @@ void retro_run(void)
     * synchronous video-driver reinit runs between frames. */
    rhi_intf_apply_pending_geometry();
 
-   rhi_intf_prepare_frame();
-
+   /* Options, and the AV info changes they bring, before the frame begins:
+    * the frontend may reinitialise its video in SET_SYSTEM_AV_INFO */
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated)
    {
       check_variables(false);
@@ -7082,6 +7130,15 @@ void retro_run(void)
       FrontIO_SetCrosshairsColor(PSX_FIO, 0, setting_crosshair_color_p1);
       FrontIO_SetCrosshairsColor(PSX_FIO, 1, setting_crosshair_color_p2);
    }
+
+   /* The rate follows the last frame's interlacing */
+   if (MDFN_UNLIKELY((core_timing_fps_mode == AUTO_TOGGLE_TIMING) && interlace_setting_dirty))
+   {
+      if (retro_set_system_av_info())
+         interlace_setting_dirty = false;
+   }
+
+   rhi_intf_prepare_frame();
 
    /* We only start counting after the first frame we encounter. This
       way the value we display remains consistent if the real
@@ -7276,20 +7333,6 @@ void retro_run(void)
          crop_window_dirty = false;
    }
 
-   // Check if timing needs to be changed due to interlacing change on this frame
-   // May be possible to track interlacing via espec instead of via RHI?
-   if (MDFN_UNLIKELY((core_timing_fps_mode == AUTO_TOGGLE_TIMING) && interlace_setting_dirty))
-   {
-      // This may cause video and audio reinit on the frontend, so it may be preferable to
-      // set the core option to force progressive or interlaced timings
-      retro_time_t t = cpu_features_get_time_usec();
-      if (retro_set_system_av_info())
-         interlace_setting_dirty = false;
-      av_info_us = (uint32_t)(cpu_features_get_time_usec() - t);
-
-      // If unable to change AV info here, defer to next frame and leave interlace_setting_dirty flagged
-   }
-
    fb            = NULL;
    width         = rects[0];
    height        = spec.DisplayRect.h;
@@ -7482,7 +7525,7 @@ void retro_run(void)
    if (led_state_cb)
       retro_led_interface();
 
-   report_long_frame(run_start, av_info_us);
+   report_long_frame(run_start);
 }
 
 void retro_get_system_info(struct retro_system_info *info)
@@ -7506,6 +7549,8 @@ void retro_get_system_av_info(struct retro_system_av_info *info)
    if (!info)
       return;
    rhi_intf_get_system_av_info(info);
+   av_sent       = *info;
+   av_sent_valid = true;
 }
 
 /* Reset all process-lifetime state so that a subsequent retro_init()

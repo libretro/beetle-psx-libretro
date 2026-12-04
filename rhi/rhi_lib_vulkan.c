@@ -22891,6 +22891,11 @@ static int filter_exclude_2d_polygons;
 static bool adaptive_smoothing;
 static bool super_sampling;
 static unsigned msaa = 1;
+/* The options' scale, which the reported maximum size follows: the
+ * temporal upscaler's factor changes the drawing, never the frontend's
+ * video (a maximum size change reinitialises it) */
+static unsigned option_scaling = 4;
+static bool     option_super_sampling;
 static bool mdec_yuv;
 /*
  * Queue for rhi_vulkan_* operations that arrive between the libretro
@@ -23319,8 +23324,8 @@ static void rhi_vulkan_fill_av_info(struct retro_system_av_info *info)
 
    info->geometry.base_width   = MEDNAFEN_CORE_GEOMETRY_BASE_W;
    info->geometry.base_height  = MEDNAFEN_CORE_GEOMETRY_BASE_H;
-   info->geometry.max_width    = MEDNAFEN_CORE_GEOMETRY_MAX_W * (super_sampling ? 1 : scaling);
-   info->geometry.max_height   = MEDNAFEN_CORE_GEOMETRY_MAX_H * (super_sampling ? 1 : scaling);
+   info->geometry.max_width    = MEDNAFEN_CORE_GEOMETRY_MAX_W * (option_super_sampling ? 1 : option_scaling);
+   info->geometry.max_height   = MEDNAFEN_CORE_GEOMETRY_MAX_H * (option_super_sampling ? 1 : option_scaling);
    info->geometry.aspect_ratio = rhi_common_get_aspect_ratio(content_is_pal, vulkan_crop_overscan,
                                        content_is_pal ? initial_scanline_pal : initial_scanline,
                                        content_is_pal ? last_scanline_pal : last_scanline,
@@ -23432,6 +23437,8 @@ void rhi_vulkan_refresh_variables(void)
    {
       msaa = strtoul(var.value, NULL, 0);
    }
+   option_scaling        = scaling;
+   option_super_sampling = super_sampling;
    upscaler_override_options();
 
    var.key = BEETLE_OPT(mdec_yuv);
@@ -23971,7 +23978,7 @@ void rhi_vulkan_apply_pending_geometry(void)
    {
       struct retro_system_av_info info = pending_av_info;
       geometry_change_pending = false;
-      environ_cb(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &info);
+      psx_send_av_info(&info);
    }
    if (device && renderer)
    {
