@@ -3066,27 +3066,27 @@ static void print_for_big_ass_debugger(int32_t timestamp, uint32_t PC)
 
 	uint8_t i;
 
-	printf("CYCLE 0x%08x PC 0x%08x", timestamp, PC);
+	log_cb(RETRO_LOG_DEBUG, "CYCLE 0x%08x PC 0x%08x", timestamp, PC);
 
 #ifdef LIGHTREC_VERY_DEBUG
-	printf(" RAM 0x%08x SCRATCH 0x%08x",
+	log_cb(RETRO_LOG_DEBUG, " RAM 0x%08x SCRATCH 0x%08x",
 		hash_calculate(psxM, 0x200000),
 		hash_calculate(psxH, 0x400));
 #endif
 
-	printf(" CP0 0x%08x",
+	log_cb(RETRO_LOG_DEBUG, " CP0 0x%08x",
 		hash_calculate(&cpu_CP0.Regs,
 			sizeof(cpu_CP0.Regs)));
 
 #ifdef LIGHTREC_VERY_DEBUG
 	for (i = 0; i < 32; i++)
-		printf(" GPR[%i] 0x%08x", i, GPR[i]);
-	printf(" LO 0x%08x", LO);
-	printf(" HI 0x%08x", HI);
+		log_cb(RETRO_LOG_DEBUG, " GPR[%i] 0x%08x", i, GPR[i]);
+	log_cb(RETRO_LOG_DEBUG, " LO 0x%08x", LO);
+	log_cb(RETRO_LOG_DEBUG, " HI 0x%08x", HI);
 #else
-	printf(" GPR 0x%08x", hash_calculate(&GPR, 32*sizeof(uint32_t)));
+	log_cb(RETRO_LOG_DEBUG, " GPR 0x%08x", hash_calculate(&GPR, 32*sizeof(uint32_t)));
 #endif
-	printf("\n");
+	log_cb(RETRO_LOG_DEBUG, "\n");
 }
 #endif /* LIGHTREC_DEBUG */
 
@@ -3805,7 +3805,9 @@ static int32_t lightrec_plugin_execute(PS_CPU *self, int32_t timestamp)
          else
             log_cb(RETRO_LOG_ERROR, "Segfault at cycle 0x%08x\n", timestamp);
 
-         exit(1);
+         /* The interpreter takes over from the next run */
+         psx_dynarec = DYNAREC_DISABLED;
+         break;
       }
       else if (flags & LIGHTREC_EXIT_SYSCALL)
       {

@@ -293,17 +293,14 @@ struct SRect {
 };
 typedef struct SRect SRect;
 
-/* Validated SRect builder (was the 4-arg initialiser). width/height must be
- * positive; a zero/negative size is a hard error, matching the old
- * initialiser. */
+/* SRect builder (was the 4-arg initialiser). width/height must be
+ * positive: a zero or negative size is taken as one. */
 static INLINE struct SRect make_srect(int x, int y, int width, int height)
 {
    struct SRect r;
-   if (width <= 0 || height <= 0) {
-      printf("Illegally sized SRect: %d, %d\n", width, height);
-      exit(1);
-   }
-   r.x = x; r.y = y; r.width = width; r.height = height;
+   r.x = x; r.y = y;
+   r.width  = width  > 0 ? width  : 1;
+   r.height = height > 0 ? height : 1;
    return r;
 }
 static INLINE int srect_left(const struct SRect *s)   { return s->x; }

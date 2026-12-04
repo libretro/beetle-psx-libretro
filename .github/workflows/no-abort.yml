@@ -1,0 +1,40 @@
+name: Nothing ends the process
+
+# The core reports through log_cb and carries on: no abort(), exit(),
+# printf() or stdout/stderr in its own sources (tools/no_abort/check.py).
+# The core also builds as the platforms without lightrec do (iOS, the
+# consoles), where include/debug.h is not forced into every file, with
+# an undeclared function an error, as their compilers make it.
+
+on:
+  push:
+    paths:
+      - '**.c'
+      - '**.h'
+      - '**.cpp'
+      - 'Makefile*'
+      - 'tools/no_abort/**'
+      - '.github/workflows/no-abort.yml'
+  pull_request:
+    paths:
+      - '**.c'
+      - '**.h'
+      - '**.cpp'
+      - 'Makefile*'
+      - 'tools/no_abort/**'
+      - '.github/workflows/no-abort.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  no-abort:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: No abort, exit or stdio in the core
+        run: python3 tools/no_abort/check.py
+      - name: Builds without lightrec, undeclared functions an error
+        run: make -j"$(nproc)" HAVE_LIGHTREC=0 EXTRA_FLAGS=-Werror=implicit-function-declaration

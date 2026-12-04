@@ -4641,7 +4641,8 @@ static bool gl_renderer_new(gl_renderer *renderer, gl_draw_config config)
          break;
       default:
          log_cb(RETRO_LOG_ERROR, "Unsupported depth %d\n", depth);
-         exit(EXIT_FAILURE);
+         texture_storage = GL_RGBA8;
+         break;
    }
 
    /* The HDR scaled framebuffer overrides the Internal Color Depth
@@ -6556,7 +6557,8 @@ static bool retro_refresh_variables(gl_renderer *renderer)
             break;
          default:
             log_cb(RETRO_LOG_ERROR, "Unsupported depth %d\n", depth);
-            exit(EXIT_FAILURE);
+            texture_storage = GL_RGBA8;
+            break;
       }
 
       /* See the initial allocation: HDR pins the storage to fp16

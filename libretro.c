@@ -1662,7 +1662,9 @@ bool MDFN_FASTCALL PSX_EventHandler(const int32_t timestamp)
       switch(e->which)
       {
          default:
-            abort();
+            /* Not an event: it fires no more */
+            nt = PSX_EVENT_MAXTS;
+            break;
          case PSX_EVENT_GPU:
             if(virtual_events & (1U << PSX_EVENT_GPU))
                nt = GPU_VirtualAdvance(e->event_time);
@@ -4535,13 +4537,11 @@ static struct retro_disk_control_ext_callback disk_interface_ext =
 	disk_get_image_label,
 };
 
+/* Without the frontend's log there is nowhere to log to */
 static void fallback_log(enum retro_log_level level, const char *fmt, ...)
 {
-   va_list va;
    (void)level;
-   va_start(va, fmt);
-   vfprintf(stderr, fmt, va);
-   va_end(va);
+   (void)fmt;
 }
 
 /* Managed savestates (RETRO_ENVIRONMENT_SET_SAVESTATE_LIFETIME): a state

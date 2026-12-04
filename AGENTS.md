@@ -21,6 +21,12 @@ Read the section that covers the code you touch before touching it.
   does no file I/O; a save the player made goes to the memory card
   writer, into room reserved for it. `sh tools/allocwatch/run.sh` holds
   every renderer to this.
+- **Nothing ends the process, nothing blocks.** No abort(), exit(),
+  printf() or stdout/stderr in the core: a failure goes to log_cb and the
+  core carries on (`python3 tools/no_abort/check.py`). retro_run never
+  waits long, and SET_SYSTEM_AV_INFO, which can make the frontend
+  reinitialise its drivers, is sent only between frames and only for what
+  changed (SET_GEOMETRY when that is all).
 - **Self-contained build.** The core builds from this tree with no
   system development packages; what it needs is in the tree.
 - **Every fix ships with its test**, which fails on the broken code and

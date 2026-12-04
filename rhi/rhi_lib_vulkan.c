@@ -1599,7 +1599,6 @@ static IntrusivePODWrapperPipeline *vk_pipeline_map_emplace_yield(
       if (!(x))                                                \
       {                                                        \
          LOGE("Vulkan error at %s:%d.\n", __FILE__, __LINE__); \
-         abort();                                             \
       }                                                        \
    } while (0)
 #else
@@ -10388,7 +10387,7 @@ static void renderer_build_attribs(Renderer *self, BufferVertex *output, const V
          {
             static unsigned _fb_n;
             if (_fb_n < 8 || (_fb_n % 512) == 0)
-               fprintf(stderr, "[vk_diag] fixed-point feedback draw #%u tex(%u,%u %ux%u)\n",
+               LOGI("[vk_diag] fixed-point feedback draw #%u tex(%u,%u %ux%u)\n",
                      _fb_n, (unsigned)hd_texture_vram.x, (unsigned)hd_texture_vram.y,
                      (unsigned)hd_texture_vram.width, (unsigned)hd_texture_vram.height);
             _fb_n++;
@@ -20552,7 +20551,6 @@ fail_jobs:
          if ((vec).items[_vk_i] == (value))                                 \
          {                                                                  \
             LOGE("Vulkan error at %s:%d.\n", __FILE__, __LINE__);          \
-            abort();                                                       \
          }                                                                  \
       }                                                                      \
    } while (0)
@@ -24283,7 +24281,7 @@ void rhi_vulkan_finalize_frame(const void *fb, unsigned width,
            FILE *f = fopen("/tmp/core_scanout.raw", "wb");
            if (f && m) { fwrite(m, 1, (size_t)w * h * 8, f); fclose(f); }
            if (m) device_unmap_host_buffer(renderer->device, bh_get(&buf), MEMORY_ACCESS_READ_BIT);
-           fprintf(stderr, "[core-dump] wrote /tmp/core_scanout.raw %ux%u\n", w, h); }
+           LOGI("[core-dump] wrote /tmp/core_scanout.raw %ux%u\n", w, h); }
          bh_reset(&buf);
       }
    }
