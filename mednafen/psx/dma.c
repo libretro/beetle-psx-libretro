@@ -192,6 +192,11 @@ void DMA_Power(void)
 
 static INLINE bool ChCan(const unsigned ch, const uint32_t CRModeCache)
 {
+   /* A channel only moves data while its enable bit (bit 3 of its nibble)
+    * is set in DPCR; with it off the transfer stays pending. */
+   if(!(DMAControl & (8U << (ch * 4))))
+      return false;
+
    switch(ch)
    {
       case CH_MDEC_IN:
