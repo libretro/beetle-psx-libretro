@@ -1283,6 +1283,8 @@ static bool sw_vram_draw_dirty;
  * against its capture; a mismatch is a write the rows missed. */
 static int sw_vram_verify = -1;
 
+extern retro_log_printf_t log_cb;
+
 static void sw_vram_mismatch(const char *what, size_t page)
 {
    if (log_cb)
