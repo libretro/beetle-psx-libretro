@@ -420,7 +420,9 @@ static void apply_game_compatibility_settings(void)
             psx_pgxp_texture_correction = PGXP_MODE_NONE;
          else if (settings & PSX_COMPAT_PGXP_PCT_ON)
             psx_pgxp_texture_correction = PGXP_TEXTURE_CORRECTION;
-         if (settings & PSX_COMPAT_PGXP_CULLING_ON)
+         if (settings & PSX_COMPAT_PGXP_CULLING_OFF)
+            psx_pgxp_nclip = PGXP_MODE_NONE;
+         else if (settings & PSX_COMPAT_PGXP_CULLING_ON)
             psx_pgxp_nclip = PGXP_NCLIP_IMPL;
          if (psx_pgxp_texture_correction)
          {
