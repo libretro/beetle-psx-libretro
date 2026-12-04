@@ -21,6 +21,7 @@
 #include <math.h>
 #include "rhi_tt.h"
 #include "rhi_upscaler.h"
+#include "rhi_resolution.h"
 
 /* Force-inline shim for converted accessors. Must resolve to a real
  * always-inline so that the small accessor free functions retain identical
@@ -2410,7 +2411,7 @@ static void *deviceallocator_map_memory(struct DeviceAllocator *self,
 static void deviceallocator_unmap_memory(struct DeviceAllocator *self,
       const struct DeviceAllocation *alloc,
       MemoryAccessFlags flags);
-static void deviceallocator_invalidate(struct DeviceAllocator *self,
+static bool deviceallocator_invalidate(struct DeviceAllocator *self,
       const struct DeviceAllocation *alloc,
       VkDeviceSize start, VkDeviceSize bytes);
 static void deviceallocator_flush(struct DeviceAllocator *self,
@@ -3128,7 +3129,6 @@ static void ih_steal(struct ImageHandle *dst, struct ImageHandle *src) { dst->da
       VkFence fence;
       HandleCounter reference_count;
    };
-   static void fenceholder_wait(struct FenceHolder *self);
    static void fenceholder_release_reference(struct FenceHolder *self);
 
    /* Fence handle: a plain struct (Fence wrapping FenceHolder *) to a plain
@@ -4911,6 +4911,7 @@ static void cbh_move(struct CommandBufferHandle *dst,
          VkPhysicalDeviceProperties gpu_props;
 
          DeviceFeatures ext;
+         bool submission_failed;
 
          /* Make sure this is deleted last. */
          HandlePool handle_pool;
@@ -5142,7 +5143,7 @@ static void cbh_move(struct CommandBufferHandle *dst,
     * class for private-member access. */
 static void *device_map_host_buffer(Device *self, const Buffer *buffer, MemoryAccessFlags access) { return deviceallocator_map_memory(&self->managers.memory, buffer_get_allocation(buffer), access); }
 static void device_unmap_host_buffer(Device *self, const Buffer *buffer, MemoryAccessFlags access) { deviceallocator_unmap_memory(&self->managers.memory, buffer_get_allocation(buffer), access); }
-static void device_invalidate_host_buffer(Device *self, const Buffer *buffer, VkDeviceSize start, VkDeviceSize bytes) { deviceallocator_invalidate(&self->managers.memory, buffer_get_allocation(buffer), start, bytes); }
+static bool device_invalidate_host_buffer(Device *self, const Buffer *buffer, VkDeviceSize start, VkDeviceSize bytes) { return deviceallocator_invalidate(&self->managers.memory, buffer_get_allocation(buffer), start, bytes); }
 static void device_flush_host_buffer(Device *self, const Buffer *buffer, VkDeviceSize start, VkDeviceSize bytes) { deviceallocator_flush(&self->managers.memory, buffer_get_allocation(buffer), start, bytes); }
 static ImageView *device_get_transient_attachment(Device *self, unsigned width, unsigned height, VkFormat format, unsigned index, unsigned samples, unsigned layers) { return attachment_allocator_request_attachment(&self->transient_allocator, width, height, format, index, samples, layers); }
 static VkDevice device_get_device(Device *self) { return self->device; }
@@ -5998,31 +5999,6 @@ static void owned_u32_deinit(struct OwnedU32Buf *b)
    b->n = 0;
 }
 
-static void owned_u32_assign(struct OwnedU32Buf *b,
-      const uint32_t *src,
-      size_t count)
-{
-   free(b->items);
-   b->items = NULL; b->n = 0;
-   if (count)
-   {
-      b->items = (uint32_t *)malloc(count * sizeof(uint32_t));
-      memcpy(b->items, src, count * sizeof(uint32_t));
-      b->n = count;
-   }
-}
-
-/* Steal src into dst (dst's prior contents freed); src left empty. */
-static void owned_u32_move(struct OwnedU32Buf *dst, struct OwnedU32Buf *src)
-{
-   if (dst != src)
-   {
-      free(dst->items);
-      dst->items = src->items; dst->n = src->n;
-      src->items = NULL; src->n = 0;
-   }
-}
-
 static const uint32_t *owned_u32_data(const struct OwnedU32Buf *b) { return b->items; }
 static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
 
@@ -6076,6 +6052,11 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
       OwnedU32Buf vram;
       RenderState state;
       TextureTrackerSaveState *tracker_state;
+      uint32_t provenance[VRAM_PROV_WORDS];
+      uint32_t palette[256];
+      unsigned palette_x, palette_y;
+      TextureMode palette_mode;
+      bool palette_valid, palette_saved;
    };
    typedef struct SaveState SaveState;
    enum { RENDERER_UPLOAD_RINGS = 8 };
@@ -6122,6 +6103,7 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
 
          Device *device;
          unsigned scaling;
+         float scaling_lod;
          unsigned msaa;
          /* Cached, device-probed format for the HDR scanout image (lazily
           * filled on first HDR frame). VK_FORMAT_UNDEFINED = not yet probed. */
@@ -6141,6 +6123,7 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
          FilterExclude polygon_2d_filter_exclude;
          ImageHandle scaled_framebuffer;
          ImageHandle scaled_framebuffer_msaa;
+         ImageHandle depth_attachment;
          ImageHandle scaled_read_snapshot;
          bool scaled_read_snapshot_failed;
          ImageHandle bias_framebuffer;
@@ -6369,30 +6352,11 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
     * an OwnedU32Buf managed through *_init / *_move / deinit; tracker_state is
     * an OPAQUE heap object from rhi_tt (tts_new / tts_free), so the move is a
     * plain pointer steal. */
-   static INLINE void savestate_init(struct SaveState *s)
-   {
-      owned_u32_init(&s->vram);
-      s->tracker_state = tts_new();
-   }
-
    static INLINE void savestate_destroy(struct SaveState *s)
    {
       owned_u32_deinit(&s->vram);
       tts_free(s->tracker_state);
       s->tracker_state = NULL;
-   }
-
-   /* Move o into s (s must be initialized): steal o's owning members, copy the
-    * POD RenderState, leave o empty/initialized. */
-   static INLINE void savestate_move(struct SaveState *s, struct SaveState *o)
-   {
-      if (s == o)
-         return;
-      owned_u32_move(&s->vram, &o->vram);
-      s->state = o->state;
-      tts_free(s->tracker_state);
-      s->tracker_state = o->tracker_state;
-      o->tracker_state = tts_new();
    }
 
    /* Forward declarations for the renderer_* free functions (formerly friend
@@ -7038,81 +7002,85 @@ static INLINE void fbcolor_to_rgba32f(float *v, uint32_t color, bool expanded)
 }
 
 
-/* The scaled framebuffer's format and the sample count the device takes,
- * from the scaling and msaa asked for: what the programs are chosen by. */
-static void renderer_pick_config(Renderer *self)
-{
-   VkImageFormatProperties props;
+/* These are the usages of the retained color target, including the
+ * attachment/input path, copies, compute resolves and texture feedback. */
+#define SCALED_VRAM_USAGE (VK_IMAGE_USAGE_TRANSFER_SRC_BIT | \
+      VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | \
+      VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT | \
+      VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT)
 
-   /* Decide the scaled-framebuffer colour format. HDR negotiation completes
-    * after SET_HW_RENDER and before the frontend invokes context_reset, so its
-    * accepted result is authoritative here. Widen to 16F only when HDR is
-    * engaged AND the device supports R16F for every usage the scaled fb needs
-    * (colour attachment, sampled, storage). SDR and rejected/unsupported HDR
-    * keep R8G8B8A8 and render exactly as before. */
-   self->scaled_fb_format = VK_FORMAT_R8G8B8A8_UNORM;
+static VkFormat renderer_scaled_format(Device *device)
+{
+   /* Use the negotiated output state and the capabilities of the format
+    * that will actually be used for the scaled target. */
    if (psx_hdr_active &&
-         device_image_format_is_supported(self->device, VK_FORMAT_R16G16B16A16_SFLOAT,
+         device_image_format_is_supported(device, VK_FORMAT_R16G16B16A16_SFLOAT,
             VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
             VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
             VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT,
             VK_IMAGE_TILING_OPTIMAL))
-      self->scaled_fb_format = VK_FORMAT_R16G16B16A16_SFLOAT;
-
-   /* Check for support. */
-   if (self->msaa > 1)
-   {
-      if (!device_get_device_features(self->device)->enabled_features.sampleRateShading)
-      {
-         self->msaa = 1;
-         LOGI("[Vulkan]: sampleRateShading is not supported by self implementation. Cannot use MSAA.\n");
-      }
-      else if (!device_get_device_features(self->device)->enabled_features.shaderStorageImageMultisample)
-      {
-         self->msaa = 1;
-         LOGI("[Vulkan]: shaderStorageImageMultisample is not supported by self implementation. Cannot use MSAA.\n");
-      }
-      else if (!device_get_image_format_properties(self->device, self->scaled_fb_format, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
-               VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-               VK_IMAGE_USAGE_STORAGE_BIT |
-               VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
-               VK_IMAGE_USAGE_SAMPLED_BIT,
-               0,
-               &props))
-      {
-         LOGI("[Vulkan]: Cannot use multisampling with self self->device.\n");
-         self->msaa = 1;
-      }
-      else if ((self->msaa & props.sampleCounts) == 0)
-      {
-         unsigned new_msaa = self->msaa >> 1;
-         while (new_msaa)
-         {
-            if (new_msaa & props.sampleCounts)
-            {
-               LOGI("[Vulkan]: MSAA sample count of %u is not supported, falling back to %u.\n",
-                     self->msaa, new_msaa);
-               break;
-            }
-            new_msaa >>= 1;
-         }
-         self->msaa = new_msaa ? new_msaa : 1;
-      }
-   }
+      return VK_FORMAT_R16G16B16A16_SFLOAT;
+   return VK_FORMAT_R8G8B8A8_UNORM;
 }
 
-/* Makes the programs a renderer at this scaling and msaa uses, so the
- * warm-up thread builds their pipelines while the renderer of the old
- * ones still draws. Only the fields the program choice reads are set. */
-static void renderer_request_programs(Device *device_, unsigned scaling_,
-      unsigned msaa_)
+static unsigned renderer_mip_levels(unsigned scale)
+{
+   unsigned levels = 1;
+   for (scale--; scale; scale >>= 1)
+      levels++;
+   return levels;
+}
+
+static unsigned renderer_resolution_limit(Device *device, VkSampleCountFlags *samples)
+{
+   VkImageFormatProperties color, depth;
+   const VkPhysicalDeviceLimits *limits = &device_get_gpu_properties(device)->limits;
+   unsigned scale;
+
+   if (!device_get_image_format_properties(device, renderer_scaled_format(device),
+            VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL, SCALED_VRAM_USAGE,
+            VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT, &color) ||
+       !device_get_image_format_properties(device, device_get_default_depth_format(device),
+            VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
+            VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
+            VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT, 0, &depth))
+      return 0;
+
+   scale = min_(color.maxExtent.width, depth.maxExtent.width) / FB_WIDTH;
+   scale = min_(scale, min_(color.maxExtent.height, depth.maxExtent.height) / FB_HEIGHT);
+   scale = min_(scale, limits->maxFramebufferWidth / FB_WIDTH);
+   scale = min_(scale, limits->maxFramebufferHeight / FB_HEIGHT);
+   scale = min_(scale, limits->maxViewportDimensions[0] / FB_WIDTH);
+   scale = min_(scale, limits->maxViewportDimensions[1] / FB_HEIGHT);
+   scale = min_(scale, PSX_MAX_RESOLUTION_SCALE);
+   while (scale && renderer_mip_levels(scale) > color.maxMipLevels)
+      scale--;
+
+   *samples = color.sampleCounts & depth.sampleCounts &
+         limits->framebufferColorSampleCounts & limits->framebufferDepthSampleCounts;
+   if (!device_get_device_features(device)->enabled_features.sampleRateShading ||
+       !device_get_device_features(device)->enabled_features.shaderStorageImageMultisample)
+      *samples &= VK_SAMPLE_COUNT_1_BIT;
+   return (*samples & VK_SAMPLE_COUNT_1_BIT) ? scale : 0;
+}
+
+static unsigned renderer_sample_count(unsigned scale, unsigned requested, VkSampleCountFlags supported)
+{
+   while (requested > 1 &&
+         (scale * scale * requested > 256 || !(supported & requested)))
+      requested >>= 1;
+   return requested;
+}
+
+/* Select the same program variants the replacement will use. The warm-up
+ * worker can build their listed pipelines while the old renderer draws. */
+static void renderer_request_programs(Device *device, unsigned scale, unsigned samples)
 {
    static Renderer probe;
-   memset(&probe, 0, sizeof(probe));
-   probe.device  = device_;
-   probe.scaling = scaling_;
-   probe.msaa    = msaa_;
-   renderer_pick_config(&probe);
+   probe.device = device;
+   probe.scaling = scale;
+   probe.msaa = samples;
+   probe.scaled_fb_format = renderer_scaled_format(device);
    renderer_init_pipelines(&probe);
 }
 
@@ -7123,7 +7091,6 @@ static void renderer_init(Renderer *self,
       const SaveState *state)
 {
    ImageCreateInfo info;
-   VkImageFormatProperties props;
    /* The Renderer is malloc'd with uninitialised storage. In the pre-C++->C
     * source it was new'd, so every member was zero/default-initialised before
     * the constructor body ran; the explicit field assignments below replaced
@@ -7135,6 +7102,7 @@ static void renderer_init(Renderer *self,
    memset(self, 0, sizeof(*self));
    self->device = device_;
    self->scaling = scaling_;
+   self->scaling_lod = log2f((float)scaling_);
    self->msaa = msaa_;
    self->hdr_scanout_format = VK_FORMAT_UNDEFINED;
    self->analog_phase       = 0.0;
@@ -7173,46 +7141,6 @@ static void renderer_init(Renderer *self,
    fbatlas_init(&self->atlas);
    self->tracker = NULL; /* created below via texture_tracker_new once the GPU backend is up */
    self->hd_staging_uncached = false;
-   /* Sanity check settings, 16x IR with 16x MSAA will exhaust most GPUs VRAM alone. */
-   if (self->scaling == 16 && self->msaa > 1)
-   {
-      LOGI("[Vulkan]: Internal resolution scale of 16x is used, limiting MSAA to 1x for memory reasons.\n");
-      self->msaa = 1;
-   }
-   else if (self->scaling == 8 && self->msaa > 4)
-   {
-      LOGI("[Vulkan]: Internal resolution scale of 8x is used, limiting MSAA to 4x for memory reasons.\n");
-      self->msaa = 4;
-   }
-
-   /* Verify we can actually render at our target self->scaling factor.
-    * Some devices only support 8K textures, which means max 8x scale. */
-   if (device_get_image_format_properties(self->device, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
-            VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-            VK_IMAGE_USAGE_STORAGE_BIT |
-            VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
-            VK_IMAGE_USAGE_SAMPLED_BIT,
-            0,
-            &props))
-   {
-      unsigned max_scaling = min_(props.maxExtent.width / FB_WIDTH, props.maxExtent.height / FB_HEIGHT);
-      unsigned new_scale = self->scaling;
-      while (new_scale > max_scaling)
-         new_scale >>= 1;
-
-      if (new_scale != self->scaling)
-      {
-         LOGI("[Vulkan]: Internal resolution scale of %ux was chosen, but self is not supported, using %ux instead.\n",
-               self->scaling, new_scale);
-         self->scaling = new_scale;
-      }
-   }
-   else
-   {
-      LOGE("[Vulkan]: RGBA8_UNORM is not supported. This should never happen, and something might have been corrupted.\n");
-      return;
-   }
-
    info = image_create_info_render_target(FB_WIDTH, FB_HEIGHT, VK_FORMAT_R32_UINT);
    info.initial_layout = VK_IMAGE_LAYOUT_GENERAL;
    info.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_STORAGE_BIT |
@@ -7221,6 +7149,12 @@ static void renderer_init(Renderer *self,
    if (state)
    {
       self->render_state = state->state;
+      memcpy(self->vram_gpu_written, state->provenance, sizeof(state->provenance));
+      self->atlas.palette_cache_x     = state->palette_x;
+      self->atlas.palette_cache_y     = state->palette_y;
+      self->atlas.palette_cache_mode  = state->palette_mode;
+      self->atlas.palette_cache_valid = state->palette_valid;
+      self->atlas.palette_cache_saved = state->palette_saved;
       fbatlas_set_texture_offset(&self->atlas, self->render_state.texture_offset_x, self->render_state.texture_offset_y);
       fbatlas_set_texture_mode(&self->atlas, self->render_state.texture_mode);
       fbatlas_set_draw_rect(&self->atlas, &self->render_state.draw_rect);
@@ -7236,16 +7170,24 @@ static void renderer_init(Renderer *self,
       state ? owned_u32_data(&state->vram) : NULL, 0, 0,
    };
    ih_move(&self->framebuffer, device_create_image(self->device, &info, state ? &initial_vram : NULL));
+   if (!ih_is_valid(&self->framebuffer))
+      return;
    image_set_layout(ih_get(&self->framebuffer), Layout_General);
    ih_move(&self->framebuffer_ssaa, device_create_image(self->device, &info, NULL));
+   if (!ih_is_valid(&self->framebuffer_ssaa))
+      return;
    image_set_layout(ih_get(&self->framebuffer_ssaa), Layout_General);
 
    {
       struct ImageCreateInfo palette_info = image_create_info_render_target(256, 1, VK_FORMAT_R32_UINT);
+      ImageInitialData initial_palette = { state ? state->palette : NULL, 0, 0 };
       palette_info.initial_layout = VK_IMAGE_LAYOUT_GENERAL;
-      palette_info.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
-            VK_IMAGE_USAGE_STORAGE_BIT;
-      ih_move(&self->palette_cache, device_create_image(self->device, &palette_info, NULL));
+      palette_info.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+            VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT;
+      ih_move(&self->palette_cache, device_create_image(self->device, &palette_info,
+            state && state->palette_saved ? &initial_palette : NULL));
+      if (!ih_is_valid(&self->palette_cache))
+         return;
       image_set_layout(ih_get(&self->palette_cache), Layout_General);
    }
 
@@ -7254,43 +7196,61 @@ static void renderer_init(Renderer *self,
    info.format = VK_FORMAT_R8_UNORM;
    info.levels = 1;
    ih_move(&self->bias_framebuffer, device_create_image(self->device, &info, NULL));
+   if (!ih_is_valid(&self->bias_framebuffer))
+      return;
 
    info.width *= self->scaling;
    info.height *= self->scaling;
-   renderer_pick_config(self);
+   self->scaled_fb_format = renderer_scaled_format(self->device);
    info.format = self->scaled_fb_format;
-   info.levels = trailing_zeroes(self->scaling) + 1;
-   info.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT |
-                VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT;
+   info.levels = renderer_mip_levels(self->scaling);
+   info.usage = SCALED_VRAM_USAGE;
    info.initial_layout = VK_IMAGE_LAYOUT_GENERAL;
    ih_move(&self->scaled_framebuffer, device_create_image(self->device, &info, NULL));
+   if (!ih_is_valid(&self->scaled_framebuffer))
+      return;
    image_set_layout(ih_get(&self->scaled_framebuffer), Layout_General);
 
    {
       ImageViewCreateInfo view_info = *imageview_get_create_info(image_get_view(ih_get(&self->scaled_framebuffer)));
       { unsigned i; for (i = 0; i < info.levels; i++) {
+         ImageViewHandle view;
          view_info.base_level = i;
          view_info.levels = 1;
-         imageview_vec_push(&self->scaled_views, device_create_image_view(self->device, &view_info));
+         view = device_create_image_view(self->device, &view_info);
+         if (!iv_is_valid(&view))
+            return;
+         imageview_vec_push(&self->scaled_views, view);
       } }
    }
-
 
    if (self->msaa > 1)
    {
       info.levels = 1;
       info.samples = (VkSampleCountFlagBits)(self->msaa);
       ih_move(&self->scaled_framebuffer_msaa, device_create_image(self->device, &info, NULL));
+      if (!ih_is_valid(&self->scaled_framebuffer_msaa))
+         return;
       image_set_layout(ih_get(&self->scaled_framebuffer_msaa), Layout_General);
       /* General layout for MSAA is going to be brutal bandwidth-wise, but we
        * have no real choice. The expectation is that self will be used with a
        * lower self->scaling factor to compensate. */
    }
+   /* Hold the depth image with the color images so a successful
+    * replacement can draw immediately at the selected sample count. */
+   info = image_create_info_transient_render_target(FB_WIDTH * self->scaling,
+         FB_HEIGHT * self->scaling, device_get_default_depth_format(self->device));
+   info.samples = (VkSampleCountFlagBits)self->msaa;
+   ih_move(&self->depth_attachment, device_create_image(self->device, &info, NULL));
+   if (!ih_is_valid(&self->depth_attachment))
+      return;
+
    fbatlas_set_hazard_listener(&self->atlas, self);
    {
       TTGpuBackend vt = vk_tt_make_backend(self);
       self->tracker = texture_tracker_new(&vt, NULL);
+      if (!self->tracker)
+         return;
    }
 
    renderer_init_pipelines(self);
@@ -7300,7 +7260,8 @@ static void renderer_init(Renderer *self,
       VkClearValue _clear_zero;
       memset(&_clear_zero, 0, sizeof(_clear_zero));
       commandbuffer_clear_image(cbh_get(&self->cmd), ih_get(&self->scaled_framebuffer), &_clear_zero);
-      commandbuffer_clear_image(cbh_get(&self->cmd), ih_get(&self->palette_cache), &_clear_zero);
+      if (!state || !state->palette_saved)
+         commandbuffer_clear_image(cbh_get(&self->cmd), ih_get(&self->palette_cache), &_clear_zero);
       if (!state)
          commandbuffer_clear_image(cbh_get(&self->cmd), ih_get(&self->framebuffer), &_clear_zero);
    }
@@ -7315,6 +7276,8 @@ static void renderer_init(Renderer *self,
    buffer_create_info.size = sizeof(quad_data);
    buffer_create_info.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
    self->quad = device_create_buffer(self->device, &buffer_create_info, quad_data);
+   if (!bh_is_valid(&self->quad))
+      return;
 
    renderer_flush(self);
    renderer_reset_scissor_queue(self);
@@ -7325,57 +7288,104 @@ static void renderer_init(Renderer *self,
 
    }
    }
-   self->valid = true;}
+   self->valid = !self->device->submission_failed;
+}
 
-static void renderer_save_vram_state(Renderer *self, SaveState *out){
+static bool renderer_wait_readback(Fence *fence)
+{
+   FenceHolder *holder = fence_get(fence);
+   return holder && holder->fence != VK_NULL_HANDLE &&
+      vkWaitForFences(device_get_device(holder->device), 1, &holder->fence,
+            VK_TRUE, UINT64_MAX) == VK_SUCCESS;
+}
+
+/* Resolution/context changes keep the renderer's native image separately
+ * from CPU VRAM, which may be authoritative for guest reads. */
+static bool renderer_save_vram_state(Renderer *self, SaveState *out)
+{
+   const size_t vram_words = FB_WIDTH * FB_HEIGHT;
+   const size_t vram_bytes = vram_words * sizeof(uint32_t);
+   VkOffset3D offset = { 0, 0, 0 };
+   VkExtent3D extent = { FB_WIDTH, FB_HEIGHT, 1 };
+   VkImageSubresourceLayers layer = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+   TTRect full = { 0, 0, FB_WIDTH, FB_HEIGHT };
+   const uint32_t *mapped;
    BufferHandle buffer;
-   BufferCreateInfo buffer_create_info;
+   BufferCreateInfo buffer_info;
    Fence fence;
-   buffer_create_info.domain = BufferDomain_CachedHost;
-   buffer_create_info.size = FB_WIDTH * FB_HEIGHT * sizeof(uint32_t);
-   buffer_create_info.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+   SaveState saved = {0};
+   bool success = false;
 
-   buffer = device_create_buffer(self->device, &buffer_create_info, NULL);
-   {
-      TTRect _r = { 0, 0, FB_WIDTH, FB_HEIGHT };
-      fbatlas_read_transfer(&self->atlas, Domain_Unscaled, &_r);
-   }
+   if (self->device->submission_failed)
+      return false;
+
+   saved.vram.items = (uint32_t *)malloc(vram_bytes);
+   saved.tracker_state = tts_new();
+   if (!saved.vram.items || !saved.tracker_state)
+      goto finish;
+
+   memset(&buffer_info, 0, sizeof(buffer_info));
+   buffer_info.domain = BufferDomain_CachedHost;
+   buffer_info.size = vram_bytes + sizeof(saved.palette);
+   buffer_info.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+   buffer = device_create_buffer(self->device, &buffer_info, NULL);
+   if (!bh_is_valid(&buffer))
+      goto finish;
+
+   fbatlas_read_transfer(&self->atlas, Domain_Unscaled, &full);
    renderer_ensure_command_buffer(self);
-   { VkOffset3D _o = { 0, 0, 0 }; VkExtent3D _e = { FB_WIDTH, FB_HEIGHT, 1 }; VkImageSubresourceLayers _s = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }; commandbuffer_copy_image_to_buffer(cbh_get(&self->cmd), bh_get(&buffer), ih_get(&self->framebuffer), 0, &_o, &_e, 0, 0,
-                             &_s); }
-   commandbuffer_barrier_simple(cbh_get(&self->cmd), VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_HOST_BIT,
-                VK_ACCESS_HOST_READ_BIT);
+   commandbuffer_copy_image_to_buffer(cbh_get(&self->cmd), bh_get(&buffer),
+         ih_get(&self->framebuffer), 0, &offset, &extent, 0, 0, &layer);
 
-   /* Wait only on this readback's copy fence (as
-    * renderer_copy_vram_to_cpu_synchronous does) rather than a full
-    * vkDeviceWaitIdle, which drains every queue and resets all buffer pools
-    * and allocators.  Savestate serialize runs every frame under runahead /
-    * rewind / netplay, so the device-wide stall here is a heavy, needless
-    * hit; a fence wait on the single framebuffer->host copy suffices. */
+   saved.palette_valid = self->atlas.palette_cache_valid;
+   saved.palette_saved = self->atlas.palette_cache_saved;
+   saved.palette_x     = self->atlas.palette_cache_x;
+   saved.palette_y     = self->atlas.palette_cache_y;
+   saved.palette_mode  = self->atlas.palette_cache_mode;
+   if (saved.palette_saved)
+   {
+      extent.width = 256;
+      extent.height = 1;
+      commandbuffer_image_barrier(cbh_get(&self->cmd), ih_get(&self->palette_cache),
+            VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+            VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_WRITE_BIT,
+            VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+      commandbuffer_copy_image_to_buffer(cbh_get(&self->cmd), bh_get(&buffer),
+            ih_get(&self->palette_cache), vram_bytes, &offset, &extent, 0, 0, &layer);
+   }
+   commandbuffer_barrier_simple(cbh_get(&self->cmd), VK_PIPELINE_STAGE_TRANSFER_BIT,
+         VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_HOST_BIT, VK_ACCESS_HOST_READ_BIT);
    fence = renderer_flush_and_signal(self);
-   fenceholder_wait(fence_get(&fence));
-   { const uint32_t *src = (const uint32_t *)(
-         device_map_host_buffer(self->device, bh_get(&buffer), MEMORY_ACCESS_READ_BIT));
-   /* Deep-copy the mapped VRAM straight into the owning buffer (no
-    * default zero-fill), then move it into the returned SaveState. */
-   OwnedU32Buf vram;
-   owned_u32_init(&vram);
-   owned_u32_assign(&vram, src, FB_WIDTH * FB_HEIGHT);
-   device_unmap_host_buffer(self->device, bh_get(&buffer), MEMORY_ACCESS_READ_BIT);
-   savestate_init(out);
-   owned_u32_move(&out->vram, &vram);
-   out->state = self->render_state;
-   texture_tracker_save_state(self->tracker, out->tracker_state);
+   if (renderer_wait_readback(&fence))
+   {
+      mapped = (const uint32_t *)device_map_host_buffer(self->device,
+            bh_get(&buffer), MEMORY_ACCESS_READ_BIT);
+      if (mapped)
+      {
+         memcpy(saved.vram.items, mapped, vram_bytes);
+         if (saved.palette_saved)
+            memcpy(saved.palette, mapped + vram_words, sizeof(saved.palette));
+         device_unmap_host_buffer(self->device, bh_get(&buffer), MEMORY_ACCESS_READ_BIT);
+         saved.vram.n = vram_words;
+         saved.state = self->render_state;
+         memcpy(saved.provenance, self->vram_gpu_written, sizeof(saved.provenance));
+         texture_tracker_save_state(self->tracker, saved.tracker_state);
+         success = true;
+      }
    }
 
-   /* Release the readback buffer. In the pre-C++->C source BufferHandle was an
-    * owning RAII handle freed at scope exit; the plain-struct C handle has no
-    * implicit teardown, so without this the VkBuffer + VkDeviceMemory leak and
-    * remain alive at the following vkDestroyDevice (VUID-vkDestroyDevice-device-
-    * 05137), undefined behaviour that crashes strict drivers on a resolution
-    * (renderer-rebuild) change. */
    fence_reset(&fence);
    bh_reset(&buffer);
+
+finish:
+   if (success)
+   {
+      savestate_destroy(out);
+      *out = saved;
+   }
+   else
+      savestate_destroy(&saved);
+   return success;
 }
 
 /* ---- Managed savestate snapshots ------------------------------------------
@@ -7517,6 +7527,12 @@ static bool renderer_snapshot_restore(Renderer *self, uint32_t slot, uint32_t ge
    renderer_snapshot_copy(self, ih_get(&self->scaled_framebuffer), ih_get(&sn->scaled));
    if (self->msaa > 1)
       renderer_snapshot_copy(self, ih_get(&self->scaled_framebuffer_msaa), ih_get(&sn->scaled_msaa));
+   /* A render pass may load its attachment before the atlas has seen a
+    * new primitive. Include that consumer in the restore dependency. */
+   commandbuffer_barrier_simple(cbh_get(&self->cmd),
+         VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+         VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+         VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
    /* The copies wrote both domains everywhere: a later access waits for them */
    for (i = 0; i < NUM_BLOCKS_X * NUM_BLOCKS_Y; i++)
       self->atlas.fb_info[i] = sn->fb_info[i]
@@ -7826,11 +7842,12 @@ static TTRect renderer_compute_window_rect(Renderer *self,
  * whole framebuffer, plus an odd row's last half for each row of each tile. */
 #define RENDERER_READBACK_BYTES \
    ((VkDeviceSize)FB_WIDTH * FB_HEIGHT * 2 + RENDERER_READBACK_TILES * FB_HEIGHT * 4)
-static void renderer_copy_vram_to_cpu_rects(Renderer *self,
+static bool renderer_copy_vram_to_cpu_rects(Renderer *self,
       const TTRect *rects, unsigned count, uint16_t *vram)
 {
    BufferHandle *buffer = &self->readback;
    Fence         fence;
+   const uint32_t *mapped;
    uint32_t      tx[RENDERER_READBACK_TILES], ty[RENDERER_READBACK_TILES];
    uint32_t      tw[RENDERER_READBACK_TILES], th[RENDERER_READBACK_TILES];
    unsigned      tiles = 0, r, t;
@@ -7887,15 +7904,28 @@ static void renderer_copy_vram_to_cpu_rects(Renderer *self,
              * holds; the shader must never write past it. */
             if (tiles == RENDERER_READBACK_TILES ||
                 bytes + tile_bytes > RENDERER_READBACK_BYTES)
-               break;
+               return false;
             bytes    += tile_bytes;
             tx[tiles] = hx[i]; tw[tiles] = hw[i];
             ty[tiles] = vy[j]; th[tiles] = vh[j];
             tiles++;
          }
    }
+   if (self->device->submission_failed)
+      return false;
    if (!tiles)
-      return;
+      return true;
+
+   if (!bh_get(buffer))
+   {
+      BufferCreateInfo info = {0};
+      info.domain = BufferDomain_CachedHost;
+      info.size   = RENDERER_READBACK_BYTES;
+      info.usage  = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+      bh_move(buffer, device_create_buffer(self->device, &info, NULL));
+      if (!bh_get(buffer))
+         return false;
+   }
 
    /* Sync each tile's source region from the scaled domain - only over
     * what we read. */
@@ -7908,17 +7938,6 @@ static void renderer_copy_vram_to_cpu_rects(Renderer *self,
    }
 
    renderer_ensure_command_buffer(self);
-
-   if (!bh_get(buffer))
-   {
-      BufferCreateInfo info;
-      info.domain = BufferDomain_CachedHost;
-      info.size   = RENDERER_READBACK_BYTES;
-      info.usage  = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
-      bh_move(buffer, device_create_buffer(self->device, &info, NULL));
-      if (!bh_get(buffer))
-         return;
-   }
 
    /* Each tile is packed to 16-bit words on the GPU, two to a uint and
     * each row starting on a whole uint, so half the bytes cross to the
@@ -7953,14 +7972,20 @@ static void renderer_copy_vram_to_cpu_rects(Renderer *self,
                 VK_PIPELINE_STAGE_HOST_BIT, VK_ACCESS_HOST_READ_BIT);
 
    fence = renderer_flush_and_signal(self);
-   fenceholder_wait(fence_get(&fence));
+   if (!renderer_wait_readback(&fence))
+   {
+      fence_reset(&fence);
+      bh_reset(buffer);
+      return false;
+   }
+   fence_reset(&fence);
+
+   mapped = (const uint32_t *)device_map_host_buffer(self->device, bh_get(buffer), 0);
+   if (!mapped || !device_invalidate_host_buffer(self->device, bh_get(buffer), 0, bytes))
+      return false;
 
    {
-      /* Only the bytes the tiles were packed into come back through the
-       * host's caches. */
-      const uint32_t *mapped = (const uint32_t *)(device_map_host_buffer(self->device, bh_get(buffer), 0));
-      uint32_t        wordoff = 0;
-      device_invalidate_host_buffer(self->device, bh_get(buffer), 0, bytes);
+      uint32_t wordoff = 0;
       for (t = 0; t < tiles; t++)
       {
          const uint32_t row_words = (tw[t] + 1) >> 1;
@@ -7987,23 +8012,16 @@ static void renderer_copy_vram_to_cpu_rects(Renderer *self,
             texture_tracker_notifyReadback(self->tracker, rects[r], vram);
 
       device_unmap_host_buffer(self->device, bh_get(buffer), MEMORY_ACCESS_READ_BIT);
-
-      /* Single surviving owner of the fence handle (ownership moved out of
-       * flush_and_signal); drop its reference at scope exit. */
-      fence_reset(&fence);
    }
-}
-
-static void renderer_copy_vram_to_cpu_synchronous(Renderer *self,
-      const TTRect *rect,
-      uint16_t *vram)
-{
-   renderer_copy_vram_to_cpu_rects(self, rect, 1, vram);
+   return true;
 }
 
 static void renderer_mipmap_framebuffer(Renderer *self)
 {
-   unsigned levels;
+   unsigned levels, last_level, bias_level;
+   unsigned tail_width, tail_height;
+   bool fractional;
+   TTRect tail;
    /* self->render_state.display_fb_rect = renderer_compute_vram_framebuffer_rect(self); */
    TTRect rect = self->render_state.display_fb_rect;
    if (rect.x + rect.width > FB_WIDTH)
@@ -8017,15 +8035,37 @@ static void renderer_mipmap_framebuffer(Renderer *self)
       rect.height = FB_HEIGHT;
    }
    levels = imageview_vec_size(&self->scaled_views);
+   last_level = levels - 1;
+   fractional = (self->scaling & (self->scaling - 1)) != 0;
+   bias_level = fractional ? last_level - 1 : last_level;
+   tail_width = (FB_WIDTH * self->scaling) >> last_level;
+   tail_height = (FB_HEIGHT * self->scaling) >> last_level;
+
+   /* Round outward at the coarsest level and include a filtering border.
+    * Doubling these bounds for each finer level covers the complete input
+    * footprint of every mip pass. Wrapped scanout already expands to the
+    * entire affected axis above. */
+   tail.x = rect.x * tail_width / FB_WIDTH;
+   tail.y = rect.y * tail_height / FB_HEIGHT;
+   if (tail.x)
+      tail.x--;
+   if (tail.y)
+      tail.y--;
+   tail.width = min_(tail_width,
+         ((rect.x + rect.width) * tail_width + FB_WIDTH - 1) / FB_WIDTH + 1) - tail.x;
+   tail.height = min_(tail_height,
+         ((rect.y + rect.height) * tail_height + FB_HEIGHT - 1) / FB_HEIGHT + 1) - tail.y;
 
    renderer_ensure_command_buffer(self);
    { unsigned i; for (i = 1; i <= levels; i++) {
-      unsigned current_scale;
+      bool bias_pass = i == levels;
+      unsigned width = bias_pass ? FB_WIDTH : (FB_WIDTH * self->scaling) >> i;
+      unsigned height = bias_pass ? FB_HEIGHT : (FB_HEIGHT * self->scaling) >> i;
+      unsigned current_scale = max_(self->scaling >> i, 1u);
       RenderPassInfo rp;
       render_pass_info_defaults(&rp);
-      current_scale = max_(self->scaling >> i, 1u);
 
-      if (i == levels)
+      if (bias_pass)
          rp.color_attachments[0] = image_get_view(ih_get(&self->bias_framebuffer));
       else
          rp.color_attachments[0] = iv_get(imageview_vec_at(&self->scaled_views, i));
@@ -8037,7 +8077,16 @@ static void renderer_mipmap_framebuffer(Renderer *self)
       rp.render_area.extent.width = rect.width * current_scale;
       rp.render_area.extent.height = rect.height * current_scale;
 
-      if (i == levels)
+      if (fractional && !bias_pass)
+      {
+         unsigned shift = last_level - i;
+         rp.render_area.offset.x = (int)(tail.x << shift);
+         rp.render_area.offset.y = (int)(tail.y << shift);
+         rp.render_area.extent.width = tail.width << shift;
+         rp.render_area.extent.height = tail.height << shift;
+      }
+
+      if (bias_pass)
       {
          commandbuffer_image_barrier(cbh_get(&self->cmd), ih_get(&self->bias_framebuffer), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                             VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0,
@@ -8046,16 +8095,25 @@ static void renderer_mipmap_framebuffer(Renderer *self)
 
       commandbuffer_begin_render_pass(cbh_get(&self->cmd), &rp, VK_SUBPASS_CONTENTS_INLINE);
 
-      if (i == levels)
+      if (bias_pass)
          commandbuffer_set_program(cbh_get(&self->cmd), self->pipelines.mipmap_energy_blur);
       else if (i == 1)
          commandbuffer_set_program(cbh_get(&self->cmd), self->pipelines.mipmap_energy_first);
       else
          commandbuffer_set_program(cbh_get(&self->cmd), self->pipelines.mipmap_energy);
 
-      commandbuffer_set_texture_view_stock(cbh_get(&self->cmd), 0, 0, iv_get(imageview_vec_at(&self->scaled_views, i - 1)), StockSampler_LinearClamp);
+      commandbuffer_set_texture_view_stock(cbh_get(&self->cmd), 0, 0,
+            iv_get(imageview_vec_at(&self->scaled_views, bias_pass ? bias_level : i - 1)),
+            StockSampler_LinearClamp);
 
       commandbuffer_set_quad_state(cbh_get(&self->cmd));
+      /* Quad state resets the specialization mask. Apply the mip
+       * footprint mode after that reset. */
+      if (!bias_pass)
+      {
+         commandbuffer_set_specialization_constant(cbh_get(&self->cmd), 0, fractional);
+         commandbuffer_set_specialization_constant_mask(cbh_get(&self->cmd), 1);
+      }
       commandbuffer_set_vertex_binding(cbh_get(&self->cmd), 0, bh_get(&self->quad), 0, 8, VK_VERTEX_INPUT_RATE_VERTEX);
       { struct Push
       {
@@ -8066,12 +8124,19 @@ static void renderer_mipmap_framebuffer(Renderer *self)
          float uv_max[2];
       };
       struct Push push = {
-         { (float)(rect.x) / FB_WIDTH, (float)(rect.y) / FB_HEIGHT },
-         { (float)(rect.width) / FB_WIDTH, (float)(rect.height) / FB_HEIGHT },
-         { 1.0f / (FB_WIDTH * current_scale), 1.0f / (FB_HEIGHT * current_scale) },
+         { (float)rp.render_area.offset.x / width, (float)rp.render_area.offset.y / height },
+         { (float)rp.render_area.extent.width / width, (float)rp.render_area.extent.height / height },
+         { 1.0f / width, 1.0f / height },
          { (rect.x + 0.5f) / FB_WIDTH, (rect.y + 0.5f) / FB_HEIGHT },
          { (rect.x + rect.width - 0.5f) / FB_WIDTH, (rect.y + rect.height - 0.5f) / FB_HEIGHT },
       };
+      if (fractional && !bias_pass)
+      {
+         push.uv_min[0] = (float)rect.x / FB_WIDTH;
+         push.uv_min[1] = (float)rect.y / FB_HEIGHT;
+         push.uv_max[0] = (float)(rect.x + rect.width) / FB_WIDTH;
+         push.uv_max[1] = (float)(rect.y + rect.height) / FB_HEIGHT;
+      }
       commandbuffer_push_constants(cbh_get(&self->cmd), &push, 0, sizeof(push));
       commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 0, 0, VK_FORMAT_R32G32_SFLOAT, 0);
       commandbuffer_set_primitive_topology(cbh_get(&self->cmd), VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP);
@@ -8079,7 +8144,7 @@ static void renderer_mipmap_framebuffer(Renderer *self)
 
       commandbuffer_end_render_pass(cbh_get(&self->cmd));
 
-      if (i == levels)
+      if (bias_pass)
       {
          commandbuffer_image_barrier(cbh_get(&self->cmd), ih_get(&self->bias_framebuffer), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -8475,6 +8540,8 @@ static ImageHandle renderer_scanout_vram_to_texture(Renderer *self, bool scaled)
    info.initial_layout = VK_IMAGE_LAYOUT_UNDEFINED;
    info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
    renderer_take_image(self, &self->reuseable_scanout, &info);
+   if (!ih_is_valid(&self->reuseable_scanout))
+      return ih_make(NULL);
 
    render_pass_info_defaults(&rp);
    rp.color_attachments[0] = image_get_view(ih_get(&self->reuseable_scanout));
@@ -8516,7 +8583,7 @@ static ImageHandle renderer_scanout_vram_to_texture(Renderer *self, bool scaled)
                 { (float)(vram_rect.width) / FB_WIDTH, (float)(vram_rect.height) / FB_HEIGHT },
                 { (vram_rect.x + 0.5f) / FB_WIDTH, (vram_rect.y + 0.5f) / FB_HEIGHT },
                 { (vram_rect.x + vram_rect.width - 0.5f) / FB_WIDTH, (vram_rect.y + vram_rect.height - 0.5f) / FB_HEIGHT },
-                (float)(imageview_vec_size(&self->scaled_views) - 1) };
+                self->scaling_lod };
 
    if (psx_hdr_active)
    {
@@ -8619,7 +8686,7 @@ struct PostPush
 
 /* One full-target pass. `add` blends into what the target already holds
  * (the pyramid's upsample); otherwise the target is created and cleared. */
-static void renderer_post_pass(Renderer *self, ImageHandle *dst, unsigned w, unsigned h,
+static bool renderer_post_pass(Renderer *self, ImageHandle *dst, unsigned w, unsigned h,
       Program *program, ImageView *src, const float p0[4], const float p1[4], bool add)
 {
    RenderPassInfo rp;
@@ -8632,6 +8699,8 @@ static void renderer_post_pass(Renderer *self, ImageHandle *dst, unsigned w, uns
       info.initial_layout = VK_IMAGE_LAYOUT_UNDEFINED;
       info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
       renderer_take_image(self, dst, &info);
+      if (!ih_is_valid(dst))
+         return false;
       commandbuffer_image_barrier(cbh_get(&self->cmd), ih_get(dst),
          VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
          VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
@@ -8682,6 +8751,7 @@ static void renderer_post_pass(Renderer *self, ImageHandle *dst, unsigned w, uns
       VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
       VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+   return true;
 }
 
 static unsigned renderer_post_dim(unsigned v, unsigned shift)
@@ -8716,8 +8786,9 @@ static ImageHandle renderer_hdr_post_apply(Renderer *self, ImageHandle *scene,
       p1[0] = 1.0f / (float)w;
       p1[1] = 1.0f / (float)h;
       p1[2] = p1[3] = 0.0f;
-      renderer_post_pass(self, base, qw, qh, self->pipelines.hdr_bloom_bright,
-            scene_view, p0, p1, false);
+      if (!renderer_post_pass(self, base, qw, qh, self->pipelines.hdr_bloom_bright,
+            scene_view, p0, p1, false))
+         return ih_make(NULL);
 
       if (f.levels)
       {
@@ -8728,10 +8799,11 @@ static ImageHandle renderer_hdr_post_apply(Renderer *self, ImageHandle *scene,
             const unsigned ph = renderer_post_dim(qh, (unsigned)(i - 1));
             p1[0] = 1.0f / (float)pw;
             p1[1] = 1.0f / (float)ph;
-            renderer_post_pass(self, &self->post_conv[i],
+            if (!renderer_post_pass(self, &self->post_conv[i],
                   pw > 1 ? pw / 2 : 1, ph > 1 ? ph / 2 : 1,
                   i == 1 ? self->pipelines.hdr_bloom_down_karis : self->pipelines.hdr_bloom_down,
-                  image_get_view(ih_get(&self->post_conv[i - 1])), NULL, p1, false);
+                  image_get_view(ih_get(&self->post_conv[i - 1])), NULL, p1, false))
+               return ih_make(NULL);
          }
          p0[0] = 1.0f;   /* the radius */
          p0[1] = p0[2] = p0[3] = 0.0f;
@@ -8743,9 +8815,10 @@ static ImageHandle renderer_hdr_post_apply(Renderer *self, ImageHandle *scene,
             const unsigned dh = renderer_post_dim(qh, (unsigned)(i - 1));
             p1[0] = 1.0f / (float)pw;
             p1[1] = 1.0f / (float)ph;
-            renderer_post_pass(self, &self->post_conv[i - 1], dw, dh,
+            if (!renderer_post_pass(self, &self->post_conv[i - 1], dw, dh,
                   self->pipelines.hdr_bloom_up,
-                  image_get_view(ih_get(&self->post_conv[i])), p0, p1, true);
+                  image_get_view(ih_get(&self->post_conv[i])), p0, p1, true))
+               return ih_make(NULL);
          }
          bloom_t = bloom_w = image_get_view(ih_get(&self->post_conv[0]));
       }
@@ -8755,17 +8828,21 @@ static ImageHandle renderer_hdr_post_apply(Renderer *self, ImageHandle *scene,
           * seeded from it. */
          p1[2] = p1[3] = 0.0f;
          p1[0] = 1.0f / (float)qw; p1[1] = 0.0f;
-         renderer_post_pass(self, &self->post_bloom[1], qw, qh, self->pipelines.hdr_bloom_blur,
-               image_get_view(ih_get(&self->post_bloom[0])), NULL, p1, false);
+         if (!renderer_post_pass(self, &self->post_bloom[1], qw, qh, self->pipelines.hdr_bloom_blur,
+               image_get_view(ih_get(&self->post_bloom[0])), NULL, p1, false))
+            return ih_make(NULL);
          p1[0] = 0.0f; p1[1] = 1.0f / (float)qh;
-         renderer_post_pass(self, &self->post_bloom[0], qw, qh, self->pipelines.hdr_bloom_blur,
-               image_get_view(ih_get(&self->post_bloom[1])), NULL, p1, false);
+         if (!renderer_post_pass(self, &self->post_bloom[0], qw, qh, self->pipelines.hdr_bloom_blur,
+               image_get_view(ih_get(&self->post_bloom[1])), NULL, p1, false))
+            return ih_make(NULL);
          p1[0] = 1.0f / (float)sw; p1[1] = 0.0f;
-         renderer_post_pass(self, &self->post_bloom[3], sw, sh, self->pipelines.hdr_bloom_blur,
-               image_get_view(ih_get(&self->post_bloom[0])), NULL, p1, false);
+         if (!renderer_post_pass(self, &self->post_bloom[3], sw, sh, self->pipelines.hdr_bloom_blur,
+               image_get_view(ih_get(&self->post_bloom[0])), NULL, p1, false))
+            return ih_make(NULL);
          p1[0] = 0.0f; p1[1] = 1.0f / (float)sh;
-         renderer_post_pass(self, &self->post_bloom[2], sw, sh, self->pipelines.hdr_bloom_blur,
-               image_get_view(ih_get(&self->post_bloom[3])), NULL, p1, false);
+         if (!renderer_post_pass(self, &self->post_bloom[2], sw, sh, self->pipelines.hdr_bloom_blur,
+               image_get_view(ih_get(&self->post_bloom[3])), NULL, p1, false))
+            return ih_make(NULL);
          bloom_t = image_get_view(ih_get(&self->post_bloom[0]));
          bloom_w = image_get_view(ih_get(&self->post_bloom[2]));
       }
@@ -8808,6 +8885,8 @@ static ImageHandle renderer_hdr_post_apply(Renderer *self, ImageHandle *scene,
    info.initial_layout = VK_IMAGE_LAYOUT_UNDEFINED;
    info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
    renderer_take_image(self, &self->post_out, &info);
+   if (!ih_is_valid(&self->post_out))
+      return ih_make(NULL);
    commandbuffer_image_barrier(cbh_get(&self->cmd), ih_get(&self->post_out),
       VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
       VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
@@ -8942,6 +9021,8 @@ static ImageHandle renderer_analog_apply(Renderer *self, unsigned native_w, unsi
       info.initial_layout = VK_IMAGE_LAYOUT_UNDEFINED;
       info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
       renderer_take_image(self, &self->analog_native, &info);
+      if (!ih_is_valid(&self->analog_native))
+         return ih_make(NULL);
 
       push.src_size[0]    = (float)out_w;
       push.src_size[1]    = (float)out_h;
@@ -8983,7 +9064,11 @@ static ImageHandle renderer_analog_apply(Renderer *self, unsigned native_w, unsi
    info.initial_layout = VK_IMAGE_LAYOUT_UNDEFINED;
    info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
    renderer_take_image(self, &self->analog_sig, &info);
+   if (!ih_is_valid(&self->analog_sig))
+      return ih_make(NULL);
    renderer_take_image(self, &self->analog_sep, &info);
+   if (!ih_is_valid(&self->analog_sep))
+      return ih_make(NULL);
    }
 
    { ImageCreateInfo info = image_create_info_render_target(out_w, out_h,
@@ -8992,6 +9077,8 @@ static ImageHandle renderer_analog_apply(Renderer *self, unsigned native_w, unsi
    info.initial_layout = VK_IMAGE_LAYOUT_UNDEFINED;
    info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
    renderer_take_image(self, &self->analog_out, &info);
+   if (!ih_is_valid(&self->analog_out))
+      return ih_make(NULL);
    }
 
    /* ---- RGB/SCART: one band-limit pass, then straight to the resolve ----
@@ -9010,6 +9097,8 @@ static ImageHandle renderer_analog_apply(Renderer *self, unsigned native_w, unsi
       info.initial_layout = VK_IMAGE_LAYOUT_UNDEFINED;
       info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
       renderer_take_image(self, &self->analog_rgb, &info);
+      if (!ih_is_valid(&self->analog_rgb))
+         return ih_make(NULL);
 
       push.src_size[0] = (float)native_w;
       push.src_size[1] = (float)native_h;
@@ -9158,6 +9247,8 @@ static ImageHandle renderer_analog_apply(Renderer *self, unsigned native_w, unsi
    info.initial_layout = VK_IMAGE_LAYOUT_UNDEFINED;
    info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
    renderer_take_image(self, &self->analog_dec, &info);
+   if (!ih_is_valid(&self->analog_dec))
+      return ih_make(NULL);
 
    push.sig_size[0] = (float)sig_w;
    push.sig_size[1] = (float)sig_h;
@@ -9232,6 +9323,8 @@ static ImageHandle renderer_analog_apply(Renderer *self, unsigned native_w, unsi
    info.initial_layout = VK_IMAGE_LAYOUT_UNDEFINED;
    info.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
    renderer_take_image(self, &self->analog_rgb, &info);
+   if (!ih_is_valid(&self->analog_rgb))
+      return ih_make(NULL);
 
    push.sig_size[0] = (float)sig_w;
    push.sig_size[1] = (float)sig_h;
@@ -9531,6 +9624,8 @@ static ImageHandle renderer_scanout_to_texture(Renderer *self)
       info.usage =
           VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
       renderer_take_image(self, &self->reuseable_scanout, &info);
+      if (!ih_is_valid(&self->reuseable_scanout))
+         return ih_make(NULL);
 
       { RenderPassInfo rp;
       render_pass_info_defaults(&rp);
@@ -9609,6 +9704,8 @@ static ImageHandle renderer_scanout_to_texture(Renderer *self)
    info.initial_layout = VK_IMAGE_LAYOUT_UNDEFINED;
    info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
    renderer_take_image(self, &self->reuseable_scanout, &info);
+   if (!ih_is_valid(&self->reuseable_scanout))
+      return ih_make(NULL);
 
    render_pass_info_defaults(&rp);
    rp.color_attachments[0] = image_get_view(ih_get(&self->reuseable_scanout));
@@ -9692,7 +9789,7 @@ static ImageHandle renderer_scanout_to_texture(Renderer *self)
                 { (float)(rect->width) / FB_WIDTH, (float)(rect->height) / FB_HEIGHT },
                 { (rect->x + 0.5f) / FB_WIDTH, (rect->y + 0.5f) / FB_HEIGHT },
                 { (rect->x + rect->width - 0.5f) / FB_WIDTH, (rect->y + rect->height - 0.5f) / FB_HEIGHT },
-                (float)(imageview_vec_size(&self->scaled_views) - 1) };
+                self->scaling_lod };
 
    if (hdr_quad && using_mipmap)
    {
@@ -10846,7 +10943,7 @@ static void renderer_upscaler_keep(Renderer *self, const Vertex *vertices, unsig
 /* Draws the temporal upscaler's pass for the frame shown: its motion
  * vectors, depth and transparency mask, @width x @height render pixels,
  * into @mv, @depth and @mask */
-static void renderer_upscaler_pass(Renderer *self, const psx_upscaler_geometry_t *g,
+static bool renderer_upscaler_pass(Renderer *self, const psx_upscaler_geometry_t *g,
       unsigned width, unsigned height, Image *mv, Image *depth, Image *mask)
 {
    RenderPassInfo rp;
@@ -10876,6 +10973,8 @@ static void renderer_upscaler_pass(Renderer *self, const psx_upscaler_geometry_t
    rp.clear_depth_stencil.stencil = 0;
    rp.depth_stencil = device_get_transient_attachment(self->device, width, height,
          device_get_default_depth_format(self->device), 0, 1, 1);
+   if (!rp.depth_stencil)
+      return false;
    rp.op_flags = RENDER_PASS_OP_CLEAR_DEPTH_STENCIL_BIT;
 
    /* A reused image may still have reads of an earlier frame ahead of
@@ -10944,6 +11043,7 @@ static void renderer_upscaler_pass(Renderer *self, const psx_upscaler_geometry_t
          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
          VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
          VK_ACCESS_SHADER_READ_BIT);
+   return true;
 }
 
 static void renderer_draw_triangle(Renderer *self, const Vertex *vertices)
@@ -11319,9 +11419,7 @@ static void renderer_flush_render_pass(Renderer *self, const TTRect *rect)
       info.color_attachments[0] = iv_get(imageview_vec_front(&self->scaled_views));
 
    info.clear_depth_stencil.depth = 1.0f; info.clear_depth_stencil.stencil = 0;
-   info.depth_stencil =
-      device_get_transient_attachment(self->device, FB_WIDTH * self->scaling, FB_HEIGHT * self->scaling,
-                                       device_get_default_depth_format(self->device), 0, self->msaa, 1);
+   info.depth_stencil = image_get_view(ih_get(&self->depth_attachment));
    info.num_color_attachments = 1;
    info.store_attachments = 1 << 0;
    info.op_flags = RENDER_PASS_OP_CLEAR_DEPTH_STENCIL_BIT;
@@ -12480,6 +12578,7 @@ static void renderer_fini(Renderer *self)
     * teardown, which a plain struct no longer provides). */
    ih_reset(&self->scaled_framebuffer);
    ih_reset(&self->scaled_framebuffer_msaa);
+   ih_reset(&self->depth_attachment);
    ih_reset(&self->scaled_read_snapshot);
    ih_reset(&self->bias_framebuffer);
    ih_reset(&self->framebuffer);
@@ -12548,6 +12647,46 @@ static void renderer_fini(Renderer *self)
 }
 
 static bool renderer_is_valid(const Renderer *self) { return self->valid; }
+
+static Renderer *renderer_create(Device *device, unsigned request, unsigned requested_samples,
+      const SaveState *state, unsigned limit, VkSampleCountFlags supported_samples,
+      bool startup)
+{
+   unsigned scale = min_(request, limit);
+   Renderer *candidate;
+
+   if (!scale)
+      return NULL;
+
+   candidate = (Renderer *)malloc(sizeof(*candidate));
+   if (!candidate)
+      return NULL;
+
+   do
+   {
+      unsigned samples = renderer_sample_count(scale, requested_samples, supported_samples);
+      do
+      {
+         renderer_init(candidate, device, scale, samples, state);
+         if (renderer_is_valid(candidate))
+         {
+            if (scale != request || samples != requested_samples)
+               LOGI("[Vulkan]: Internal GPU Resolution %ux, MSAA %ux (requested %ux, %ux).\n",
+                     scale, samples, request, requested_samples);
+            return candidate;
+         }
+         renderer_fini(candidate);
+         if (!startup || device->submission_failed)
+            break;
+         device_wait_idle_nolock(device);
+         samples = renderer_sample_count(scale, samples >> 1, supported_samples);
+      } while (samples);
+   } while (startup && !device->submission_failed && --scale);
+
+   free(candidate);
+   return NULL;
+}
+
 
 static void renderer_reset_scissor_queue(Renderer *self)
 {
@@ -13463,17 +13602,6 @@ static void fenceholder_fini(struct FenceHolder *self)
       FenceVec_push(&device_frame(self->device)->recycle_fences, &self->fence);
 }
 
-static void fenceholder_wait(struct FenceHolder *self)
-{
-   /* A null fence means no work was ever submitted against it (e.g. a failed
-    * vkQueueSubmit handed back VK_NULL_HANDLE); there is nothing to wait for
-    * and waiting on a null handle is invalid, so treat it as already signalled. */
-   if (self->fence == VK_NULL_HANDLE)
-      return;
-   if (vkWaitForFences(device_get_device(self->device), 1, &self->fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS)
-      LOGE("Failed to wait for fence!\n");
-}
-
 static void fenceholder_release_reference(struct FenceHolder *self)
 {
    if (counter_release(&self->reference_count))
@@ -14226,8 +14354,9 @@ static void *deviceallocator_map_memory(struct DeviceAllocator *self,
    if (!alloc->host_base)
       return NULL;
 
-   if (flags & MEMORY_ACCESS_READ_BIT)
-      deviceallocator_invalidate(self, alloc, 0, deviceallocation_get_size(alloc));
+   if ((flags & MEMORY_ACCESS_READ_BIT) &&
+         !deviceallocator_invalidate(self, alloc, 0, deviceallocation_get_size(alloc)))
+      return NULL;
 
    return alloc->host_base;
 }
@@ -14235,16 +14364,18 @@ static void *deviceallocator_map_memory(struct DeviceAllocator *self,
 /* Make the GPU's writes to bytes [start, start + bytes) of a mapped
  * allocation visible to the host; a no-op on coherent memory. The range
  * widens to whole non-coherent atoms. */
-static void deviceallocator_invalidate(struct DeviceAllocator *self,
+static bool deviceallocator_invalidate(struct DeviceAllocator *self,
       const struct DeviceAllocation *alloc,
       VkDeviceSize start, VkDeviceSize bytes)
 {
    VkDeviceSize        offset, size;
    VkMappedMemoryRange range;
 
-   if (!alloc->host_base || !bytes ||
+   if (!alloc->host_base)
+      return false;
+   if (!bytes ||
        (self->mem_props.memoryTypes[alloc->memory_type].propertyFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
-      return;
+      return true;
 
    offset = (alloc->offset + start) & ~(self->atom_alignment - 1);
    size   = (alloc->offset + start + bytes - offset + self->atom_alignment - 1) & ~(self->atom_alignment - 1);
@@ -14254,7 +14385,7 @@ static void deviceallocator_invalidate(struct DeviceAllocator *self,
    range.memory = alloc->base;
    range.offset = offset;
    range.size   = size;
-   vkInvalidateMappedMemoryRanges(self->device, 1, &range);
+   return vkInvalidateMappedMemoryRanges(self->device, 1, &range) == VK_SUCCESS;
 }
 
 static void deviceallocator_unmap_memory(struct DeviceAllocator *self,
@@ -15856,7 +15987,12 @@ static uint32_t *stackalloc_u32_allocate_cleared(struct StackAllocatorU32 *a,
 
       image_info.samples = (VkSampleCountFlagBits)(samples);
       image_info.layers = layers;
-      node = transient_thmap_emplace(&self->attachments, hash, device_create_image(self->device, &image_info, NULL));
+      {
+         ImageHandle image = device_create_image(self->device, &image_info, NULL);
+         if (!ih_is_valid(&image))
+            return NULL;
+         node = transient_thmap_emplace(&self->attachments, hash, image);
+      }
       device_set_name_image(self->device, ih_get(&node->handle), "AttachmentAllocator");
       return image_get_view(ih_get(&node->handle));
    }
@@ -20104,6 +20240,25 @@ fail_done:
       }
    }
 
+   static VkResult device_submit_batch(Device *self, VkQueue queue,
+         const VkSubmitInfo *submit, VkFence fence)
+   {
+      VkResult result;
+      bool queue_locked;
+      if (self->submission_failed)
+         return VK_ERROR_DEVICE_LOST;
+      queue_locked = device_queue_lock(self, queue);
+      result = vkQueueSubmit(queue, 1, submit, fence);
+      /* Vulkan guarantees the work and its synchronization primitives are
+       * unchanged after OOM. Retry while the original batch is intact. */
+      if (result == VK_ERROR_OUT_OF_HOST_MEMORY || result == VK_ERROR_OUT_OF_DEVICE_MEMORY)
+         result = vkQueueSubmit(queue, 1, submit, fence);
+      device_queue_unlock(self, queue_locked);
+      if (result != VK_SUCCESS)
+         self->submission_failed = true;
+      return result;
+   }
+
    static void device_submit_empty_inner(Device *self, CommandBufferType type, VkFence *fence,
          unsigned semaphore_count, Semaphore *semaphores){
             VkResult result;
@@ -20168,9 +20323,7 @@ fail_done:
       }
 
       cleared_fence = fence ? fencemanager_request_cleared_fence(&self->managers.fence) : VK_NULL_HANDLE;
-      { bool queue_locked = device_queue_lock(self, queue);
-      result = vkQueueSubmit(queue, 1, &submit, cleared_fence);
-      device_queue_unlock(self, queue_locked); }
+      result = device_submit_batch(self, queue, &submit, cleared_fence);
       device_retire_tail_fence(self, data);
 
       if (result != VK_SUCCESS)
@@ -20437,9 +20590,7 @@ fail_done:
             break;
       }
 
-      { bool queue_locked = device_queue_lock(self, queue);
-      result = vkQueueSubmit(queue, 1, &submit, cleared_fence);
-      device_queue_unlock(self, queue_locked); }
+      result = device_submit_batch(self, queue, &submit, cleared_fence);
       if (result != VK_SUCCESS)
          LOGE("vkQueueSubmit failed (code: %d).\n", (int)(result));
       device_retire_tail_fence(self, data);
@@ -21474,7 +21625,7 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
       unsigned index;
       unsigned copy_levels;
       uint8_t * mapped;
-      InitialImageBuffer result;
+      InitialImageBuffer result = {0};
 
       bool generate_mips = (info->misc & IMAGE_MISC_GENERATE_MIPS_BIT) != 0;
       TextureFormatLayout layout;
@@ -21511,10 +21662,17 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
       buffer_info.size = tfl_get_required_size(&layout);
       buffer_info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
       result.buffer = device_create_buffer(self, &buffer_info, NULL);
+      if (!bh_is_valid(&result.buffer))
+         return result;
       device_set_name_buffer(self, bh_get(&result.buffer), "image-upload-staging-buffer");
 
       /* And now, do the actual copy. */
       mapped = (uint8_t *)(device_map_host_buffer(self, bh_get(&result.buffer), MEMORY_ACCESS_WRITE_BIT));
+      if (!mapped)
+      {
+         bh_reset(&result.buffer);
+         return result;
+      }
       index = 0;
 
       tfl_set_buffer(&layout, mapped, tfl_get_required_size(&layout));
@@ -21553,7 +21711,10 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
       if (initial)
       {
          InitialImageBuffer staging_buffer = device_create_image_staging_buffer(self, create_info, initial);
-         ImageHandle img = device_create_image_from_staging_buffer(self, create_info, &staging_buffer);
+         ImageHandle img;
+         if (!bh_is_valid(&staging_buffer.buffer))
+            return ih_make(NULL);
+         img = device_create_image_from_staging_buffer(self, create_info, &staging_buffer);
          /* Drop the staging buffer's reference (previously released by the
           * InitialImageBuffer teardown at end of scope). */
          bh_reset(&staging_buffer.buffer);
@@ -22924,7 +23085,7 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
 static Context *context = NULL;
 static Device *device = NULL;
 static Renderer *renderer = NULL;
-static unsigned scaling = 4;
+static unsigned scaling = 1;
 extern enum dither_mode psx_gpu_dither_mode;
 /* Deferred geometry-change state. refresh_variables must not call
  * SET_SYSTEM_AV_INFO inline: the frontend handles it synchronously, tearing down
@@ -22935,7 +23096,9 @@ extern enum dither_mode psx_gpu_dither_mode;
  * SET_SYSTEM_AV_INFO from the top of retro_run, before prepare_frame begins a
  * frame, so the reinit happens cleanly between frames. */
 static bool geometry_change_pending = false;
-static struct retro_system_av_info pending_av_info;
+static bool recreating_for_geometry;
+static Renderer *geometry_candidate;
+static unsigned geometry_target_scale, geometry_target_msaa;
 
 extern enum rhi_renderer_type rhi_type;
 extern retro_log_printf_t log_cb;
@@ -22952,11 +23115,17 @@ static unsigned upscaler_jitter_phase(void);
 static void upscaler_hand_over(Renderer *r, Image *scanout, unsigned index);
 static const struct retro_hw_render_upscaler_interface *upscaler_iface;
 static bool upscaler_on;
+static unsigned upscaler_native_width, upscaler_native_height;
+static bool upscaler_rendering(void);
+static bool upscaler_renderer_active(const Renderer *active);
 static bool upscaler_reset_pending = true;
-/* What the renderer was built for (it may have settled for less) */
-static unsigned built_scaling, built_msaa;
-/* The scaling and msaa whose programs were made ahead of a rebuild (0: none) */
+/* Requests attempted on this device, including failed allocations. */
+static unsigned attempted_scaling, attempted_msaa;
+/* The effective configuration queued for pipeline warm-up. */
 static unsigned staged_scaling, staged_msaa;
+static unsigned vk_resolution_limit;
+static VkSampleCountFlags vk_sample_counts;
+static unsigned live_msaa = 1;
 
 /* Owning vector of retro_vulkan_image (POD), replacing A dynamic array of
  * retro_vulkan_image. resize() grows/shrinks the backing array; grown slots are
@@ -23031,22 +23200,19 @@ static void scanouthandlevec_resize(struct ScanoutHandleVec *self, int n) {
 static SwapchainImageVec swapchain_images;
 static ScanoutHandleVec scanout_handles;
 static SaveState save_state;
+/* The frontend owns context destruction. Never confuse lost data after
+ * a forced teardown with a normal first boot that starts from blank VRAM. */
+static bool context_vram_lost;
 static bool inside_frame;
 static bool has_software_fb;
+static bool software_fb_requested;
+static bool software_fb_refresh_pending;
 static bool scaled_uv_offset;
 static int filter_exclude_sprites;
 static int filter_exclude_2d_polygons;
 static bool adaptive_smoothing;
 static bool super_sampling;
 static unsigned msaa = 1;
-/* The options' scale, which the reported maximum size follows: the
- * temporal upscaler's factor changes the drawing, never the frontend's
- * video (a maximum size change reinitialises it) */
-/* The highest Internal GPU Resolution. The frontend sizes nothing after
- * a hardware core's maximum, yet reinitialises its video (this device and
- * every pipeline with it) whenever the maximum changes, so it stays here
- * whatever the resolution. */
-#define VK_MAX_SCALING 16
 static bool mdec_yuv;
 /*
  * Queue for rhi_vulkan_* operations that arrive between the libretro
@@ -23179,8 +23345,27 @@ static void vk_defer_dispatch(void *user, const rhi_defer_op_t *op)
    }
 }
 
+static void discard_geometry_candidate(void)
+{
+   if (geometry_candidate)
+   {
+      renderer_fini(geometry_candidate);
+      free(geometry_candidate);
+      geometry_candidate = NULL;
+   }
+}
+
 static void vk_context_reset(void)
 {
+   unsigned scale = recreating_for_geometry ? geometry_target_scale : scaling;
+   unsigned samples = recreating_for_geometry ? geometry_target_msaa : msaa;
+
+   if (context_vram_lost)
+   {
+      LOGE("[Vulkan]: Context recovery requires reopening content and restoring a savestate.\n");
+      return;
+   }
+
    /* A new context: the frontend has no frame of ours to repeat */
    vk_dupe_ready = false;
    /* Uploads deferred until now read VRAM */
@@ -23223,6 +23408,13 @@ static void vk_context_reset(void)
             vulkan->lock_queue, vulkan->unlock_queue, vulkan->handle);
    if (renderer)
    {
+      if (!(recreating_for_geometry && !owned_u32_empty(&save_state.vram)) &&
+            !renderer_save_vram_state(renderer, &save_state))
+      {
+         LOGE("[Vulkan]: Could not retain VRAM for context reset.\n");
+         return;
+      }
+      discard_geometry_candidate();
       renderer_fini(renderer);
       free(renderer);
       renderer = NULL;
@@ -23235,6 +23427,8 @@ static void vk_context_reset(void)
    }
 
    device = (Device *)malloc(sizeof(Device));
+   if (!device)
+      return;
    device_init(device);
    /* Before the device touches a queue: device_set_context already
     * waits the device idle, and renderer_init submits. */
@@ -23242,24 +23436,31 @@ static void vk_context_reset(void)
          vulkan->lock_queue, vulkan->unlock_queue, vulkan->handle);
    device_set_context(device, *&context);
 
-   renderer = (Renderer *)malloc(sizeof(Renderer));
-   built_scaling = scaling;
-   built_msaa    = msaa;
-   renderer_init(renderer, device, scaling, msaa, owned_u32_empty(&save_state.vram) ? NULL : &save_state);
-   if (!renderer_is_valid(renderer))
+   staged_scaling = 0;
+   vk_resolution_limit = renderer_resolution_limit(device, &vk_sample_counts);
+   renderer = renderer_create(device, scale, samples,
+         owned_u32_empty(&save_state.vram) ? NULL : &save_state,
+         vk_resolution_limit, vk_sample_counts, true);
+   if (!renderer)
    {
-      renderer_fini(renderer);
-      free(renderer);
+      LOGE("[Vulkan]: Could not allocate a renderer at a supported resolution.\n");
       device_deinit(device);
       free(device);
-      renderer = NULL;
       device = NULL;
       vulkan = NULL;
       return;
    }
 
+   savestate_destroy(&save_state);
+   if (!recreating_for_geometry)
+   {
+      attempted_scaling = scaling;
+      attempted_msaa = msaa;
+   }
+   psx_gpu_vulkan_scale = renderer->scaling;
+   live_msaa = renderer->msaa;
    tt_log_startup("vk renderer init: scaling=%u msaa=%u has_software_fb=%d\n",
-         (unsigned)scaling, (unsigned)msaa, (int)has_software_fb);
+         renderer->scaling, renderer->msaa, (int)has_software_fb);
    upscaler_get_interface();
 
    /* Replay any rhi_vulkan_* state-sets / VRAM uploads that arrived
@@ -23277,7 +23478,15 @@ static void vk_context_reset(void)
 static void vk_context_destroy(void)
 {
    if (device == NULL)
+   {
+      if (context)
+      {
+         context_deinit(context);
+         free(context);
+         context = NULL;
+      }
       return;
+   }
 
    /* If the context is torn down mid-frame (e.g. a scale-factor change runs
     * check_variables -> SET_SYSTEM_AV_INFO between prepare_frame and
@@ -23288,14 +23497,19 @@ static void vk_context_destroy(void)
    inside_frame   = false;
    staged_scaling = 0;
 
-   savestate_destroy(&save_state);
-   renderer_save_vram_state(renderer, &save_state);
+   if (!(recreating_for_geometry && !owned_u32_empty(&save_state.vram)) &&
+         !renderer_save_vram_state(renderer, &save_state))
+   {
+      context_vram_lost = true;
+      LOGE("[Vulkan]: VRAM could not be retained. Reopen content and restore a savestate.\n");
+   }
    vulkan     = NULL;
    upscaler_iface = NULL;
    upscaler_release_ring();
    scanouthandlevec_free_storage(&scanout_handles);
    swapchainimagevec_free_storage(&swapchain_images);
 
+   discard_geometry_candidate();
    renderer_fini(renderer);
    free(renderer);
    device_deinit(device);
@@ -23407,6 +23621,13 @@ bool rhi_vulkan_open(bool is_pal)
 {
    libretro_log   = log_cb;
    content_is_pal = is_pal;
+   psx_gpu_vulkan_scale = 1;
+   vk_resolution_limit = 0;
+   scaling = psx_requested_resolution(environ_cb);
+   context_vram_lost = false;
+   upscaler_on = false;
+   upscaler_native_width = upscaler_native_height = 0;
+   geometry_change_pending = false;
 
    /* A new game starts from blank VRAM: drop what the previous context
     * teardown kept for a renderer rebuild. */
@@ -23469,17 +23690,16 @@ void rhi_vulkan_set_video_refresh(retro_video_refresh_t cb)
    video_refresh_cb = cb;
 }
 
-/* Populate the av_info from the current (already-refreshed) globals. This does
- * NOT call rhi_vulkan_refresh_variables, so it is safe to call from inside
- * refresh_variables itself without re-entering it. */
+/* Keep the envelope stable across scaler and supersampling changes so
+ * updating the hardware image size can keep the frontend's device. */
 static void rhi_vulkan_fill_av_info(struct retro_system_av_info *info)
 {
    memset(info, 0, sizeof(*info));
 
    info->geometry.base_width   = MEDNAFEN_CORE_GEOMETRY_BASE_W;
    info->geometry.base_height  = MEDNAFEN_CORE_GEOMETRY_BASE_H;
-   info->geometry.max_width    = MEDNAFEN_CORE_GEOMETRY_MAX_W * VK_MAX_SCALING;
-   info->geometry.max_height   = MEDNAFEN_CORE_GEOMETRY_MAX_H * VK_MAX_SCALING;
+   info->geometry.max_width    = (show_vram ? FB_WIDTH : MEDNAFEN_CORE_GEOMETRY_MAX_W) * PSX_MAX_RESOLUTION_SCALE;
+   info->geometry.max_height   = (show_vram ? FB_HEIGHT : MEDNAFEN_CORE_GEOMETRY_MAX_H) * PSX_MAX_RESOLUTION_SCALE;
    info->geometry.aspect_ratio = rhi_common_get_aspect_ratio(content_is_pal, vulkan_crop_overscan,
                                        content_is_pal ? initial_scanline_pal : initial_scanline,
                                        content_is_pal ? last_scanline_pal : last_scanline,
@@ -23495,28 +23715,32 @@ void rhi_vulkan_get_system_av_info(struct retro_system_av_info *info)
    rhi_vulkan_fill_av_info(info);
 }
 
+static void rhi_vulkan_apply_software_fb(void)
+{
+   software_fb_refresh_pending = renderer && software_fb_requested != has_software_fb &&
+      GPU_vram_upload_pending();
+   if (software_fb_refresh_pending)
+      return;
+
+   if (renderer && !has_software_fb && software_fb_requested &&
+         !rhi_intf_read_vram(0, 0, FB_WIDTH, FB_HEIGHT, GPU_get_vram()))
+   {
+      LOGE("[Vulkan]: Could not seed Software Framebuffer from VRAM.\n");
+      return;
+   }
+   has_software_fb = software_fb_requested;
+}
+
 void rhi_vulkan_refresh_variables(void)
 {
-   unsigned old_msaa;
    struct retro_core_option_display option_display;
-   unsigned old_scaling;
    struct retro_variable var = {0};
 
    var.key = BEETLE_OPT(renderer_software_fb);
-   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-   {
-      if (!strcmp(var.value, "enabled"))
-         has_software_fb = true;
-      else
-         has_software_fb = false;
-   }
-   else
-      /* If 'BEETLE_OPT(renderer_software_fb)' option is not found, then
-       * we are running in software mode */
-      has_software_fb = true;
+   software_fb_requested = !environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) ||
+         !var.value || !strcmp(var.value, "enabled");
+   rhi_vulkan_apply_software_fb();
 
-   old_scaling = scaling;
-   old_msaa = msaa;
    { bool old_super_sampling = super_sampling;
    bool old_show_vram = show_vram;
    int old_crop_overscan = vulkan_crop_overscan;
@@ -23525,17 +23749,7 @@ void rhi_vulkan_refresh_variables(void)
    unsigned old_widescreen_hack_aspect_ratio_setting = widescreen_hack_aspect_ratio_setting;
    bool visible_scanlines_changed = false;
 
-   var.key = BEETLE_OPT(internal_resolution);
-   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-   {
-      /* Same limitations as libretro.cpp */
-      scaling = var.value[0] - '0';
-      if (var.value[1] != 'x')
-      {
-         scaling  = (var.value[0] - '0') * 10;
-         scaling += var.value[1] - '0';
-      }
-   }
+   scaling = psx_requested_resolution(environ_cb);
 
    var.key = BEETLE_OPT(scaled_uv_offset);
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
@@ -23587,11 +23801,13 @@ void rhi_vulkan_refresh_variables(void)
    }
 
    var.key = BEETLE_OPT(msaa);
+   msaa = 1;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
-      msaa = strtoul(var.value, NULL, 0);
+      unsigned long requested = strtoul(var.value, NULL, 10);
+      if (requested && requested <= 16 && !(requested & (requested - 1)))
+         msaa = (unsigned)requested;
    }
-   upscaler_override_options();
 
    var.key = BEETLE_OPT(mdec_yuv);
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
@@ -23789,9 +24005,7 @@ void rhi_vulkan_refresh_variables(void)
    }
 
    /* Clean this up. Possible to categorize by order of severity, e.g. geometry dirty flag vs full system_av dirty flag */
-   if ((old_scaling != scaling ||
-        old_super_sampling != super_sampling ||
-        old_msaa != msaa ||
+   if ((old_super_sampling != super_sampling ||
         old_show_vram != show_vram ||
         old_crop_overscan != vulkan_crop_overscan ||
         old_image_crop != image_crop ||
@@ -23800,20 +24014,8 @@ void rhi_vulkan_refresh_variables(void)
         visible_scanlines_changed)
        && renderer)
    {
-      /* Build the av_info WITHOUT recursing through
-       * rhi_vulkan_get_system_av_info, which would re-run this function. The
-       * frontend's SET_SYSTEM_AV_INFO handler can synchronously reinitialize the
-       * video driver (context_destroy/context_reset) and call
-       * retro_get_system_av_info again; if that re-entered refresh_variables
-       * while this call were still on the stack it would tear down and rebuild
-       * the renderer mid-refresh, and -- when the reported scale keeps differing
-       * from the live one -- recurse until the stack overflows. fill_av_info
-       * reads the already-updated globals and does not refresh. */
-      /* Record the new geometry and defer the SET_SYSTEM_AV_INFO call to the
-       * next retro_run boundary (see geometry_change_pending). Calling it here
-       * would reinitialise the device/renderer synchronously, mid-frame and mid
-       * retro_run, which is a use-after-free. */
-      rhi_vulkan_fill_av_info(&pending_av_info);
+      /* Announce geometry after rebuilding, at the next frame boundary.
+       * The frontend may synchronously recreate the hardware context. */
       geometry_change_pending = true;
    }
    }
@@ -23834,7 +24036,6 @@ static bool upscaler_options_hidden;
  * the frame shown last */
 static unsigned upscaler_factor;
 static unsigned upscaler_picked_width, upscaler_picked_height;
-static unsigned upscaler_native_width = 320, upscaler_native_height = 240;
 /* Its pass's images per sync index: motion vectors, depth, mask. They
  * live as long as the colour image of the same frame. */
 #define UPSCALER_RING 16
@@ -23862,6 +24063,17 @@ static unsigned upscaler_jitter_phase(void)
 }
 
 /* The options the upscaler overrides while it draws, and hides */
+static bool upscaler_renderer_active(const Renderer *active)
+{
+   return upscaler_on && active && active->scaling == upscaler_factor &&
+         active->msaa == 1;
+}
+
+static bool upscaler_rendering(void)
+{
+   return upscaler_renderer_active(renderer);
+}
+
 static void upscaler_override_options(void)
 {
    static const char *const keys[] = {
@@ -23873,16 +24085,12 @@ static void upscaler_override_options(void)
    struct retro_core_option_display display;
    unsigned i;
 
-   if (upscaler_on)
-   {
-      scaling        = upscaler_factor;
-      msaa           = 1;
-      super_sampling = false;
-   }
-   if (upscaler_on == upscaler_options_hidden)
+   bool rendering = upscaler_rendering();
+
+   if (rendering == upscaler_options_hidden)
       return;
-   upscaler_options_hidden = upscaler_on;
-   display.visible         = !upscaler_on;
+   upscaler_options_hidden = rendering;
+   display.visible         = !rendering;
    for (i = 0; keys[i]; i++)
    {
       display.key = keys[i];
@@ -23943,8 +24151,10 @@ static void upscaler_poll(void)
       range.min_height  = upscaler_request.min_render_height;
       range.max_width   = upscaler_request.max_render_width;
       range.max_height  = upscaler_request.max_render_height;
-      factor = psx_upscaler_factor(&range, upscaler_native_width, upscaler_native_height, 16,
-            upscaler_on && !changed ? upscaler_factor : 0, upscaler_picked_width, upscaler_picked_height);
+      if (!show_vram && upscaler_native_width && upscaler_native_height)
+         factor = psx_upscaler_factor(&range, upscaler_native_width, upscaler_native_height,
+               vk_resolution_limit,
+               upscaler_on && !changed ? upscaler_factor : 0, upscaler_picked_width, upscaler_picked_height);
       on = factor != 0;
    }
    if (on != upscaler_on)
@@ -23955,21 +24165,7 @@ static void upscaler_poll(void)
       upscaler_picked_width  = upscaler_native_width;
       upscaler_picked_height = upscaler_native_height;
    }
-   if (upscaler_on && !on)
-   {
-      /* back to the options as set (a geometry change when they differ) */
-      upscaler_on = false;
-      rhi_vulkan_refresh_variables();
-   }
-   else if (on)
-   {
-      /* the renderer follows at the frame boundary
-       * (rhi_vulkan_apply_pending_geometry); the maximum size reported
-       * stays the options', which only sizes a frontend's software
-       * frame scratch */
-      upscaler_on = true;
-      upscaler_override_options();
-   }
+   upscaler_on = on;
    if (upscaler_iface)
       upscaler_log(requested, on, factor);
 }
@@ -24016,7 +24212,7 @@ static void upscaler_hand_over(Renderer *r, Image *scanout, unsigned index)
    DisplayRect display_rect;
    unsigned k;
 
-   if (!upscaler_on || !upscaler_iface || show_vram || index >= UPSCALER_RING
+   if (!upscaler_rendering() || !upscaler_iface || show_vram || index >= UPSCALER_RING
          || !r->render_state.display_on || !r->render_state.display_fb_rect.width
          || width < scale || height < scale)
    {
@@ -24049,10 +24245,13 @@ static void upscaler_hand_over(Renderer *r, Image *scanout, unsigned index)
          (int)r->render_state.display_fb_rect.x - display_rect.x,
          (int)r->render_state.display_fb_rect.y - display_rect.y,
          width / scale, height / scale, scale, &geometry);
-   upscaler_native_width  = width / scale;
-   upscaler_native_height = height / scale;
-   renderer_upscaler_pass(r, &geometry, width, height,
-         ih_get(&upscaler_ring[index][0]), ih_get(&upscaler_ring[index][1]), ih_get(&upscaler_ring[index][2]));
+   if (!renderer_upscaler_pass(r, &geometry, width, height,
+         ih_get(&upscaler_ring[index][0]), ih_get(&upscaler_ring[index][1]), ih_get(&upscaler_ring[index][2])))
+   {
+      upscaler_iface->set_inputs(upscaler_iface->handle, NULL);
+      upscaler_reset_pending = true;
+      return;
+   }
 
    memset(&upscaler_inputs, 0, sizeof(upscaler_inputs));
    upscaler_inputs.flags = geometry.reset ? RETRO_HW_UPSCALER_RESET : 0;
@@ -24086,55 +24285,86 @@ static void ensure_sync_index_resources(void)
    }
 }
 
-/* Rebuilds the renderer at the scaling and msaa now set, on the same
- * device and context, with VRAM and its state carried over as
- * vk_context_reset carries them: no frontend reinit, no swapchain or
- * upscaler feature torn down, the programs and pipelines kept. Between
- * frames only. */
-static void rhi_vulkan_rebuild_renderer(void)
+/* Replace the retained renderer only once its successor owns a complete
+ * resource set and has been seeded from the old native VRAM. */
+static Renderer *rhi_vulkan_build_renderer(unsigned target_scale, unsigned target_msaa,
+      SaveState *state)
 {
-   SaveState st;
-   staged_scaling = 0;
-   if (!renderer || !device)
-      return;
-   renderer_save_vram_state(renderer, &st);
-   renderer_fini(renderer);
-   free(renderer);
-   renderer = (Renderer *)malloc(sizeof(Renderer));
-   built_scaling = scaling;
-   built_msaa    = msaa;
-   renderer_init(renderer, device, scaling, msaa, &st);
-   savestate_destroy(&st);
-   if (!renderer_is_valid(renderer))
+   Renderer *candidate = NULL;
+   unsigned effective_scale = min_(target_scale, vk_resolution_limit);
+   unsigned effective_msaa = renderer_sample_count(effective_scale,
+         target_msaa, vk_sample_counts);
+
+   if (renderer->scaling == effective_scale && renderer->msaa == effective_msaa)
    {
-      renderer_fini(renderer);
-      free(renderer);
-      renderer = NULL;
-      return;
+      if (effective_scale != target_scale)
+         LOGI("[Vulkan]: Internal GPU Resolution is limited to %ux.\n", effective_scale);
+      return NULL;
    }
-   upscaler_reset_pending = true;
-   tt_log_startup("vk renderer rebuilt: scaling=%u msaa=%u\n",
-         (unsigned)scaling, (unsigned)msaa);
+
+   GPU_ThreadSettle();
+   if (renderer_save_vram_state(renderer, state))
+      candidate = renderer_create(device, target_scale, target_msaa,
+            state, vk_resolution_limit, vk_sample_counts, false);
+   if (candidate)
+   {
+      ImageHandle scanout;
+      candidate->analog_phase = renderer->analog_phase;
+      candidate->render_state.scanout_filter = super_sampling && !upscaler_on ?
+         ScanoutFilter_SSAA : ScanoutFilter_None;
+      candidate->render_state.crop_overscan = vulkan_crop_overscan;
+      candidate->render_state.image_crop = image_crop;
+      candidate->render_state.offset_cycles = image_offset_cycles;
+      renderer_set_visible_scanlines(candidate, initial_scanline, last_scanline,
+            initial_scanline_pal, last_scanline_pal);
+
+      /* Check the first output for the actual display mode as well as
+       * retained VRAM. They can have different extents and formats. */
+      scanout = show_vram ? renderer_scanout_vram_to_texture(candidate, true) :
+         renderer_scanout_to_texture(candidate);
+      renderer_flush(candidate);
+      if (!ih_is_valid(&scanout) || device->submission_failed)
+      {
+         renderer_fini(candidate);
+         free(candidate);
+         candidate = NULL;
+      }
+      else
+         candidate->analog_phase = renderer->analog_phase;
+   }
+
+   if (!candidate)
+   {
+      savestate_destroy(state);
+      if (device->submission_failed)
+         LOGE("[Vulkan]: Submission failed during rebuild. Reopen content and restore a savestate.\n");
+      else
+         LOGE("[Vulkan]: Framebuffer change failed. Keeping %ux with %ux MSAA.\n",
+              renderer->scaling, renderer->msaa);
+   }
+   return candidate;
 }
 
-/* Fire a geometry change rhi_vulkan_refresh_variables deferred, and
- * rebuild the renderer where it no longer matches the scaling or msaa
- * set (the frontend reinitialises its video only when the maximum size
- * changed; the temporal upscaler's factor never goes through it).
- * Called from the top of retro_run BEFORE prepare_frame begins a frame,
- * so the frontend's synchronous video-driver reinit
- * (context_destroy/context_reset) and the rebuild run with no frame in
- * flight and nothing from this core on the call stack below it. */
+static void rhi_vulkan_commit_renderer(Renderer *candidate)
+{
+   renderer_fini(renderer);
+   free(renderer);
+   renderer = candidate;
+   psx_gpu_vulkan_scale = renderer->scaling;
+   live_msaa = renderer->msaa;
+   vk_dupe_ready = false;
+   upscaler_reset_pending = true;
+   tt_log_startup("vk renderer rebuilt: scaling=%u msaa=%u\n",
+         renderer->scaling, renderer->msaa);
+}
+
 void rhi_vulkan_apply_pending_geometry(void)
 {
-   if (geometry_change_pending)
+   SaveState transition = {0};
+   Renderer *candidate = NULL;
+   if (rhi_vulkan_context_ready())
    {
-      struct retro_system_av_info info = pending_av_info;
-      geometry_change_pending = false;
-      psx_send_av_info(&info);
-   }
-   if (device && renderer)
-   {
+      unsigned target_scale, target_msaa;
       upscaler_poll();
       /* In play the new configuration's programs are made first and the
        * renderer rebuilt once the warm-up threads have their pipelines:
@@ -24142,23 +24372,73 @@ void rhi_vulkan_apply_pending_geometry(void)
        * Before the first frame is out (the upscaler's factor arriving with
        * it) the renderer is still starting: it is rebuilt at once and
        * waits for them, so the game never starts at the other scale. */
-      if (renderer && (built_scaling != scaling || built_msaa != msaa))
+      target_scale = upscaler_on ? upscaler_factor : scaling;
+      target_msaa  = upscaler_on ? 1 : msaa;
+
+      if (attempted_scaling != target_scale || attempted_msaa != target_msaa)
       {
-         if (staged_scaling != scaling || staged_msaa != msaa)
+         const unsigned scale = min_(target_scale, vk_resolution_limit);
+         const unsigned samples = renderer_sample_count(scale, target_msaa, vk_sample_counts);
+         const bool rebuild = renderer->scaling != scale || renderer->msaa != samples;
+
+         if (rebuild && (staged_scaling != scale || staged_msaa != samples))
          {
-            renderer_request_programs(device, scaling, msaa);
-            staged_scaling = scaling;
-            staged_msaa    = msaa;
+            renderer_request_programs(device, scale, samples);
+            staged_scaling = scale;
+            staged_msaa = samples;
          }
-         if (!vk_dupe_ready)
+         if (!rebuild || !vk_dupe_ready || device_warm_idle(device))
          {
-            rhi_vulkan_rebuild_renderer();
-            device_warm_settle(device);
+            /* A new request or device reset can retry a failed allocation. */
+            attempted_scaling = target_scale;
+            attempted_msaa = target_msaa;
+            staged_scaling = 0;
+            candidate = rhi_vulkan_build_renderer(target_scale, target_msaa, &transition);
+            if (rebuild && !vk_dupe_ready)
+               device_warm_settle(device);
          }
-         else if (device_warm_idle(device))
-            rhi_vulkan_rebuild_renderer();
       }
    }
+   if (geometry_change_pending && rhi_vulkan_context_ready())
+   {
+      struct retro_system_av_info info;
+      const Renderer *active = candidate ? candidate : renderer;
+      bool accepted;
+      geometry_change_pending = false;
+      rhi_vulkan_fill_av_info(&info);
+      geometry_target_scale = active->scaling;
+      geometry_target_msaa = active->msaa;
+      geometry_candidate = candidate;
+      candidate = NULL;
+
+      /* A synchronous destroy/reset can use the VRAM already captured for
+       * this resize. No guest work has run since that snapshot. */
+      if (!owned_u32_empty(&transition.vram))
+      {
+         savestate_destroy(&save_state);
+         save_state = transition;
+         memset(&transition, 0, sizeof(transition));
+      }
+      recreating_for_geometry = true;
+      accepted = psx_send_av_info(&info);
+      recreating_for_geometry = false;
+      /* On recreation the callbacks release the candidate on the old
+       * device and use its settings to rebuild from the retained VRAM. */
+      if (!accepted)
+      {
+         discard_geometry_candidate();
+         LOGE("[Vulkan]: Frontend declined the new output geometry.\n");
+      }
+      candidate = geometry_candidate;
+      geometry_candidate = NULL;
+      if (rhi_vulkan_context_ready())
+         savestate_destroy(&save_state);
+   }
+   if (candidate)
+      rhi_vulkan_commit_renderer(candidate);
+   if (rhi_vulkan_context_ready())
+      upscaler_override_options();
+   savestate_destroy(&transition);
 }
 
 /* Rebuild color caches from their unchanged PS1 words when the SDR policy
@@ -24215,7 +24495,7 @@ void rhi_vulkan_prepare_frame(void)
    bool native_color = !psx_hdr_active &&
          psx_internal_color_mode != PSX_INTERNAL_COLOR_32BPP;
    bool canonical_color;
-   if (device == NULL)
+   if (!rhi_vulkan_context_ready())
    {
       /* The HW context is down (between context_destroy and the next
        * context_reset). Do NOT flip rhi_type to RHI_SOFTWARE here: there is no
@@ -24246,7 +24526,10 @@ void rhi_vulkan_prepare_frame(void)
       return;
    renderer->upload_serial++;
 
-   psx_upscaler_configure(renderer->upscaler, upscaler_on && !show_vram,
+   if (software_fb_refresh_pending && !GPU_vram_upload_pending())
+      rhi_vulkan_apply_software_fb();
+
+   psx_upscaler_configure(renderer->upscaler, upscaler_rendering() && !show_vram,
          upscaler_jitter_phase(), upscaler_reset_pending);
    upscaler_reset_pending = false;
    if (!psx_upscaler_is_active(renderer->upscaler))
@@ -24298,7 +24581,7 @@ void rhi_vulkan_finalize_frame(const void *fb, unsigned width,
 {
    unsigned index;
    ImageHandle scanout;
-   if (device == NULL)
+   if (!rhi_vulkan_context_ready())
       return;
 
    /* prepare_frame sets inside_frame; if it is clear here, the context was
@@ -24372,24 +24655,38 @@ void rhi_vulkan_finalize_frame(const void *fb, unsigned width,
    renderer_set_visible_scanlines(renderer, initial_scanline, last_scanline, initial_scanline_pal, last_scanline_pal);
    renderer->render_state.image_crop = image_crop;
 
-   renderer->render_state.scanout_filter = super_sampling ? ScanoutFilter_SSAA : ScanoutFilter_None;
+   renderer->render_state.scanout_filter = super_sampling && !upscaler_rendering() ?
+         ScanoutFilter_SSAA : ScanoutFilter_None;
    if (renderer->render_state.scanout_mode == ScanoutMode_BGR24)
       renderer->render_state.scanout_mdec_filter = mdec_yuv ? ScanoutFilter_MDEC_YUV : ScanoutFilter_None;
    else
       renderer->render_state.scanout_mdec_filter = ScanoutFilter_None;
 
    scanout = show_vram ? renderer_scanout_vram_to_texture(renderer, true) : renderer_scanout_to_texture(renderer);
+   if (!ih_is_valid(&scanout))
+   {
+      ih_reset(&renderer->last_scanout);
+      renderer_flush(renderer);
+      if (upscaler_iface)
+         upscaler_iface->set_inputs(upscaler_iface->handle, NULL);
+      video_refresh_cb(NULL, prev_frame_width, prev_frame_height, 0);
+      inside_frame = false;
+      return;
+   }
+   /* Learn the display size even when the current request cannot be served.
+    * The first request after boot or a display mode change uses these bounds. */
+   if (upscaler_iface && !show_vram && renderer->render_state.display_on &&
+         renderer->render_state.display_fb_rect.width && renderer->render_state.display_fb_rect.height)
+   {
+      unsigned scanout_scale = renderer->render_state.scanout_filter == ScanoutFilter_SSAA
+         ? 1 : renderer->scaling;
+      upscaler_native_width = image_get_width(ih_get(&scanout), 0) / scanout_scale;
+      upscaler_native_height = image_get_height(ih_get(&scanout), 0) / scanout_scale;
+   }
    index = vulkan->get_sync_index(vulkan->handle);
 
-   /* The swapchain may have been recreated since prepare_frame ran this
-    * frame's ensure_sync_index_resources() -- changing the GPU scale factor (or
-    * any geometry change) routes through SET_SYSTEM_AV_INFO, which makes the
-    * frontend tear down and rebuild the Vulkan swapchain, and get_sync_index()
-    * then returns an index for the new swapchain while our scratch vectors are
-    * still sized for the old one. Re-sync to the current sync-index mask before
-    * indexing, then hard-guard the index: items[index] with index >= count is an
-    * out-of-bounds access (the observed SIGSEGV in this function on scale-factor
-    * change). */
+   /* A frontend swapchain change can replace the sync-index mask. Refresh
+    * the vectors before using the current index. */
    ensure_sync_index_resources();
    if ((int)index >= swapchainimagevec_size(&swapchain_images))
    {
@@ -24851,8 +25148,7 @@ bool rhi_vulkan_read_vram_rects(const uint16_t (*rects)[4], unsigned count,
       r[i].width  = rects[i][2];
       r[i].height = rects[i][3];
    }
-   renderer_copy_vram_to_cpu_rects(renderer, r, count, vram);
-   return true;
+   return renderer_copy_vram_to_cpu_rects(renderer, r, count, vram);
 }
 
 void rhi_vulkan_fill_rect(uint32_t color,
@@ -24906,7 +25202,7 @@ bool rhi_vulkan_has_software_renderer(void)
  * /scanout state may be written. device != NULL is exactly that signal. */
 bool rhi_vulkan_context_ready(void)
 {
-   return device != NULL && renderer != NULL;
+   return device != NULL && renderer != NULL && !device->submission_failed;
 }
 
 bool rhi_vulkan_snapshot_save(uint32_t *slot, uint32_t *gen)

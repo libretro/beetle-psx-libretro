@@ -3704,7 +3704,7 @@ void GPU_RestoreStateP2(bool load)
    }
 }
 
-static void gpu_restore_state_p3(bool upload_all);
+static void gpu_restore_state_p3(bool upload_all, bool restore_vram);
 static void gpu_restore_state_snapshot(void);
 
 static int gpu_full_upload = -1;
@@ -3719,16 +3719,16 @@ static bool gpu_full_vram_upload(void)
    return gpu_full_upload != 0;
 }
 
-void GPU_RestoreStateP3(void)
+void GPU_RestoreStateP3(bool restore_vram)
 {
-   gpu_restore_state_p3(true);
+   gpu_restore_state_p3(true, restore_vram);
 }
 
 
 static void gpu_restore_state_snapshot(void)
 {
    gpu_snapshot_restoring = true;
-   gpu_restore_state_p3(false);
+   gpu_restore_state_p3(false, true);
    gpu_snapshot_restoring = false;
 }
 
@@ -3833,7 +3833,7 @@ static void gpu_upload_changed_rows(bool dirty)
    gpu_upload_cols(pcols, py0, py1);
 }
 
-static void gpu_restore_state_p3(bool upload_all)
+static void gpu_restore_state_p3(bool upload_all, bool restore_vram)
 {
    unsigned i;
    for(i = 0; i < 256; i++)
@@ -3885,17 +3885,18 @@ static void gpu_restore_state_p3(bool upload_all)
    rhi_intf_set_draw_area( GPU.ClipX0, GPU.ClipY0,
                            GPU.ClipX1, GPU.ClipY1);
 
-   if (gpu_snapshot_restoring)
+   if (restore_vram)
    {
-      if (!rhi_intf_snapshot_restore(gpu_snapshot_slot, gpu_snapshot_gen))
+      if (gpu_snapshot_restoring)
+      {
+         if (!rhi_intf_snapshot_restore(gpu_snapshot_slot, gpu_snapshot_gen))
+            rhi_intf_load_image(0, 0, 1024, 512, GPU.vram, 0, false, false);
+      }
+      else if (upload_all)
          rhi_intf_load_image(0, 0, 1024, 512, GPU.vram, 0, false, false);
+      else
+         gpu_upload_changed_rows(!rhi_intf_has_software_renderer());
    }
-   else if (upload_all)
-      rhi_intf_load_image( 0,    0,
-                           1024, 512,
-                           GPU.vram, 0, false, false);
-   else
-      gpu_upload_changed_rows(!rhi_intf_has_software_renderer());
 
    rhi_intf_set_vram_framebuffer_coords(GPU.DisplayFB_XStart, GPU.DisplayFB_YStart);
    rhi_intf_set_horizontal_display_range(GPU.HorizStart, GPU.HorizEnd);
@@ -4135,7 +4136,7 @@ int GPU_StateAction(StateMem *sm, int load, int data_only)
       if (snapshot && ret)
          gpu_restore_state_snapshot();
       else
-         gpu_restore_state_p3(!(diff_load && ret));
+         gpu_restore_state_p3(!(diff_load && ret), true);
       if (fbw && ret)
       {
          if (fbw_rows)
@@ -4195,6 +4196,13 @@ uint32_t GPU_get_crop_window(void)
 bool GPU_DMACanWrite(void)
 {
    return CalcFIFOReadyBit();
+}
+
+/* A partial GP0 upload already wrote its prefix to CPU VRAM. Its GPU
+ * upload is published only when the final word arrives. */
+bool GPU_vram_upload_pending(void)
+{
+   return GPU.InCmd == INCMD_FBWRITE;
 }
 
 uint16_t *GPU_get_vram(void)

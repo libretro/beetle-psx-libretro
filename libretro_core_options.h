@@ -12,6 +12,7 @@
 #endif
 
 #include "libretro_options.h"
+#include "rhi/rhi_resolution.h"
 
 /*
  ********************************
@@ -2411,7 +2412,7 @@ struct retro_core_options_v2 *options_intl[RETRO_LANGUAGE_LAST] = {
  *   be as painless as possible for core devs)
  */
 
-static INLINE void libretro_set_core_options(retro_environment_t environ_cb,
+static INLINE void libretro_register_core_options(retro_environment_t environ_cb,
       bool *categories_supported)
 {
    unsigned version  = 0;
@@ -2682,5 +2683,73 @@ error:
 #ifdef __cplusplus
 }
 #endif
+
+/* Temporarily supply these values to the existing registration paths. The
+ * frontend copies them during registration, just as it does for v0/v1. */
+static struct retro_core_option_v2_definition *libretro_resolution_options(
+      struct retro_core_options_v2 *options,
+      struct retro_core_option_v2_definition *original, bool software,
+      unsigned default_scale)
+{
+   struct retro_core_option_v2_definition *def;
+   unsigned scale, i, index = 0;
+
+   if (!options)
+      return NULL;
+
+   for (def = options->definitions; def->key; def++)
+   {
+      if (strcmp(def->key, BEETLE_OPT(internal_resolution)) != 0)
+         continue;
+
+      *original = *def;
+      memset(def->values, 0, sizeof(def->values));
+      for (scale = 1; scale <= PSX_MAX_RESOLUTION_SCALE;
+            scale = software ? scale * 2 : scale + 1)
+      {
+         const char *value = psx_resolution_value[scale];
+         def->values[index].value = value;
+         for (i = 0; original->values[i].value; i++)
+         {
+            if (strcmp(original->values[i].value, value) == 0)
+            {
+               def->values[index].label = original->values[i].label;
+               break;
+            }
+         }
+         index++;
+      }
+      def->default_value = psx_resolution_value[default_scale];
+      return def;
+   }
+
+   return NULL;
+}
+
+static void libretro_set_core_options(retro_environment_t environ_cb,
+      bool *categories_supported, bool software, unsigned default_scale)
+{
+   struct retro_core_option_v2_definition original_us;
+   struct retro_core_option_v2_definition *us = libretro_resolution_options(
+         &options_us, &original_us, software, default_scale);
+#ifndef HAVE_NO_LANGEXTRA
+   unsigned language = 0;
+   struct retro_core_option_v2_definition original_local;
+   struct retro_core_option_v2_definition *local = NULL;
+   if (environ_cb(RETRO_ENVIRONMENT_GET_LANGUAGE, &language) &&
+         language < RETRO_LANGUAGE_LAST && language != RETRO_LANGUAGE_ENGLISH)
+      local = libretro_resolution_options(options_intl[language],
+            &original_local, software, default_scale);
+#endif
+
+   libretro_register_core_options(environ_cb, categories_supported);
+
+   if (us)
+      *us = original_us;
+#ifndef HAVE_NO_LANGEXTRA
+   if (local)
+      *local = original_local;
+#endif
+}
 
 #endif

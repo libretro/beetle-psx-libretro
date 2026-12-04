@@ -2,6 +2,7 @@
 /* The geometry side of a frontend temporal upscaler; see rhi_upscaler.h */
 
 #include "rhi_upscaler.h"
+#include "rhi_resolution.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -246,11 +247,11 @@ unsigned psx_upscaler_factor(const psx_upscaler_range_t *range,
    unsigned best_distance = 0;
    unsigned factor;
 
-   if (current && !upscaler_fits(range, w, h, current))
+   if (current && (current > max_factor || !upscaler_fits(range, w, h, current)))
       current = 0;
    if (current && w == current_w && h == current_h)
       return current;
-   for (factor = 1; factor <= max_factor && factor <= 16; factor *= 2)
+   for (factor = 1; factor <= max_factor && factor <= PSX_MAX_RESOLUTION_SCALE; factor++)
    {
       unsigned width = w * factor;
       unsigned distance;

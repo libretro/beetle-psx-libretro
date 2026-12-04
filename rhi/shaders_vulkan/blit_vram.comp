@@ -44,10 +44,14 @@ void main()
 	if (all(lessThan(gl_GlobalInvocationID.xy, rects[gl_WorkGroupID.z].extent)))
 	{
 		uvec4 offsets = rects[gl_WorkGroupID.z].offsets;
-		uvec2 mask = uvec2(1024u, 512u) * gl_NumWorkGroups.xy - 1u;
-		uvec2 src_coord = (gl_GlobalInvocationID.xy + offsets.xy) & mask;
-		uvec2 dst_coord = (gl_GlobalInvocationID.xy + offsets.zw) & mask;
 #if defined(SCALED)
+		// A copy spans at most one native VRAM extent, so one subtraction
+		// wraps any texel past the end of the scaled image.
+		uvec2 size = uvec2(1024u, 512u) * gl_NumWorkGroups.xy;
+		uvec2 src_coord = gl_GlobalInvocationID.xy + offsets.xy;
+		uvec2 dst_coord = gl_GlobalInvocationID.xy + offsets.zw;
+		src_coord = mix(src_coord, src_coord - size, greaterThanEqual(src_coord, size));
+		dst_coord = mix(dst_coord, dst_coord - size, greaterThanEqual(dst_coord, size));
 		int sample_id = rects[gl_WorkGroupID.z].sample_id;
 		#if defined(MSAA)
 			vec4 value = texelFetch(uImageMS, ivec2(src_coord), sample_id);
@@ -73,6 +77,9 @@ void main()
 			#endif
 		#endif
 #elif defined(UNSCALED)
+		uvec2 mask = uvec2(1024u, 512u) * gl_NumWorkGroups.xy - 1u;
+		uvec2 src_coord = (gl_GlobalInvocationID.xy + offsets.xy) & mask;
+		uvec2 dst_coord = (gl_GlobalInvocationID.xy + offsets.zw) & mask;
 		uint value = texelFetch(uImage, ivec2(src_coord), 0).x;
 		#ifdef MASKED
 			uint fbvalue = texelFetch(uImage, ivec2(dst_coord), 0).x;

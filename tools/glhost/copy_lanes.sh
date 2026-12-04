@@ -6,9 +6,9 @@
 #
 #   model    independent Python model of the hardware copy order
 #   sw       software renderer, which must match the model
-#   gl*      OpenGL at 1x, 2x, 4x, 32 bpp, without glCopyImageSubData, and
+#   gl*      OpenGL at 1x, 2x, 4x, 7x, 32 bpp, without glCopyImageSubData, and
 #            with an HDR (fp16) target at 1x and 2x
-#   vk*      Vulkan at 1x, 2x, 2x with 4x MSAA, and 32 bpp
+#   vk*      Vulkan at 1x, 2x, 5x, 7x with 4x MSAA, and 32 bpp
 #
 # Every lane must equal the model bit for bit over all of VRAM. HDR keeps
 # drawn colors at full precision, so its model rounds them to 5 bits
@@ -43,12 +43,10 @@ gl()
 }
 vk()
 {
-   # $1 name, $2 VKHOST_VARS, $3 "novalidation" to run without the layer
-   [ "$3" = novalidation ] && export VKHOST_NO_VALIDATION=1
-   VKHOST_VARS="${P}_renderer=hardware_vk;$2" VKHOST_RAM_OUT="$OUT/$1.bin:$RAM" \
+   # $1 name, $2 VKHOST_VARS. Headless Vulkan uses the v1 device callback.
+   VKHOST_NEGOTIATION=1 VKHOST_VARS="${P}_renderer=hardware_vk;$2" VKHOST_RAM_OUT="$OUT/$1.bin:$RAM" \
       tools/vkhost/vkhost "$CORE" "$OUT/copy.exe" - "$FRAMES" "$OUT/$1" \
       > "$OUT/$1.log" 2>&1 || { cat "$OUT/$1.log"; exit 1; }
-   unset VKHOST_NO_VALIDATION
 }
 
 OFF="${P}_renderer_software_fb=disabled"
@@ -56,6 +54,7 @@ gl sw "${P}_renderer=software"
 gl gl1x "$OFF"
 gl gl2x "$OFF;${P}_internal_resolution=2x"
 gl gl4x "$OFF;${P}_internal_resolution=4x"
+gl gl7x "$OFF;${P}_internal_resolution=7x"
 gl gl32 "$OFF;${P}_depth=32bpp"
 gl glhdr1x "$OFF;${P}_color_format=64bit_scrgb"
 gl glhdr2x "$OFF;${P}_color_format=64bit_scrgb;${P}_internal_resolution=2x"
@@ -63,12 +62,12 @@ gl glnocopy "$OFF;${P}_internal_resolution=2x" \
    glCopyImageSubData,glCopyImageSubDataARB,glCopyImageSubDataEXT,glCopyImageSubDataOES,glCopyImageSubDataNV
 vk vk1x "$OFF"
 vk vk2x "$OFF;${P}_internal_resolution=2x"
-# MSAA with the software framebuffer off already reports render pass
-# sample-count mismatches before this lane; only its pixels are checked.
-vk vkmsaa "$OFF;${P}_internal_resolution=2x;${P}_msaa=4x" novalidation
+vk vk5x "$OFF;${P}_internal_resolution=5x"
+vk vkmsaa "$OFF;${P}_internal_resolution=2x;${P}_msaa=4x"
+vk vk7msaa "$OFF;${P}_internal_resolution=7x;${P}_msaa=4x"
 vk vk32 "$OFF;${P}_internal_resolution=2x;${P}_depth=32bpp"
 
-python3 - "$OUT" sw gl1x gl2x gl4x gl32 glhdr1x glhdr2x glnocopy vk1x vk2x vkmsaa vk32 <<'EOF'
+python3 - "$OUT" sw gl1x gl2x gl4x gl7x gl32 glhdr1x glhdr2x glnocopy vk1x vk2x vk5x vkmsaa vk7msaa vk32 <<'EOF'
 import re, struct, sys
 out = sys.argv[1]
 src = open('tools/glhost/gen_copy_exe.py').read()

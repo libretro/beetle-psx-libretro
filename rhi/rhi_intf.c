@@ -179,40 +179,33 @@ static inline void rhi_intf_dump_init(void)
 #endif
 }
 
-bool rhi_intf_open(bool is_pal, bool force_software)
+enum force_renderer_type rhi_intf_get_renderer_request(void)
 {
-   bool software_selected    = false;
-   enum force_renderer_type force_type = AUTO;
 #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   struct retro_variable var;
+   struct retro_variable var = { BEETLE_OPT(renderer), NULL };
+
+   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+   {
+      if (!strcmp(var.value, "hardware_gl"))
+         return FORCE_OPENGL;
+      if (!strcmp(var.value, "hardware_vk"))
+         return FORCE_VULKAN;
+      if (strcmp(var.value, "software"))
+         return AUTO;
+   }
 #endif
-   unsigned preferred        = 0; /* Will be set to RETRO_HW_CONTEXT_DUMMY if GET_PREFERRED_HW_RENDER is not supported by frontend */
-   vk_initialized            = false;
-   gl_initialized            = false;
+   return FORCE_SOFTWARE;
+}
+
+bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
+{
+   unsigned preferred = RETRO_HW_CONTEXT_DUMMY;
+   vk_initialized     = false;
+   gl_initialized     = false;
 
    tt_coh_reset();
 
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   var.key                   = BEETLE_OPT(renderer);
-   var.value                 = NULL;
-   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-   {
-      if (!strcmp(var.value, "software") || force_software)
-         software_selected = true;
-      else if (!strcmp(var.value, "hardware_gl"))
-         force_type = FORCE_OPENGL;
-      else if (!strcmp(var.value, "hardware_vk"))
-         force_type = FORCE_VULKAN;
-   }
-   else
-#endif
-   {
-      /* If 'BEETLE_OPT(renderer)' option is not found, then
-       * we are running in software mode */
-      software_selected = true;
-   }
-
-   if (!software_selected)
+   if (force_type != FORCE_SOFTWARE)
    {
       /* Check for any hardware renderer forces before performing auto sequence */
       if (force_type == FORCE_VULKAN)
@@ -282,7 +275,13 @@ bool rhi_intf_open(bool is_pal, bool force_software)
 #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
       if ((   preferred == RETRO_HW_CONTEXT_DUMMY
            || preferred == RETRO_HW_CONTEXT_OPENGL
-           || preferred == RETRO_HW_CONTEXT_OPENGL_CORE)
+           || preferred == RETRO_HW_CONTEXT_OPENGL_CORE
+#if defined(HAVE_OPENGLES)
+           || preferred == RETRO_HW_CONTEXT_OPENGLES2
+           || preferred == RETRO_HW_CONTEXT_OPENGLES3
+           || preferred == RETRO_HW_CONTEXT_OPENGLES_VERSION
+#endif
+         )
           && rhi_gl_open(is_pal))
       {
          rhi_type       = RHI_OPENGL;
@@ -310,14 +309,6 @@ soft:
       rhi_intf_dump_init();
       return true;
    }
-
-   /* Note: fallback will result in the software renderer running at
-    * 1x internal resolution instead of the user configured setting
-    * because of the check_variables startup sequence in libretro.cpp;
-    * this is a good thing since emulation would likely slow to a crawl
-    * if the user had >2x IR for hardware rendering and that setting was
-    * retroactively applied that to software rendering fallback
-    */
 
    return false;
 }

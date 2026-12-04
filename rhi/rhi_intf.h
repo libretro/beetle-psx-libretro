@@ -22,7 +22,8 @@ enum force_renderer_type
 {
    AUTO = 0,
    FORCE_OPENGL,
-   FORCE_VULKAN
+   FORCE_VULKAN,
+   FORCE_SOFTWARE
 };
 
 enum blending_modes
@@ -57,7 +58,8 @@ void rhi_intf_set_environment(retro_environment_t cb);
 void rhi_intf_set_video_refresh(retro_video_refresh_t cb);
 void rhi_intf_get_system_av_info(struct retro_system_av_info *info);
 
-bool rhi_intf_open(bool is_pal, bool force_software);
+enum force_renderer_type rhi_intf_get_renderer_request(void);
+bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type);
 void rhi_intf_close(void);
 void rhi_intf_refresh_variables(void);
 void rhi_intf_prepare_frame(void);

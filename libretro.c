@@ -18,6 +18,7 @@
 #include <formats/data_transfer.h>
 #include <streams/data_transfer_file.h>
 #include "rhi/rhi_intf.h"
+#include "rhi/rhi_resolution.h"
 #include "libretro_cbs.h"
 #include "beetle_psx_globals.h"
 #include <features/features_cpu.h>
@@ -94,7 +95,9 @@ bool content_is_pal = false;
 uint8_t widescreen_hack;
 uint8_t widescreen_hack_aspect_ratio_setting;
 uint8_t psx_gpu_upscale_shift;
-uint8_t psx_gpu_upscale_shift_hw;
+unsigned psx_gpu_vulkan_scale = 1;
+static bool software_render_requested;
+static bool software_resolution_options;
 bool psx_gpu_rasterize_both_fields = false;
 /* Software drawing on the GPU thread, when the CPU has the cores for it:
  * GPU_ThreadSelect's lanes */
@@ -162,6 +165,7 @@ static bool compatibility_runtime_ready;
 static char compatibility_disc_serial[BEETLE_DISC_SERIAL_SIZE];
 static const struct beetle_game_database_entry *compatibility_game;
 static void check_variables(bool startup);
+static void update_resolution_options(bool content_loaded);
 static unsigned disk_get_num_images(void);
 bool cd_async = false;
 bool cd_warned_slow = false;
@@ -5353,22 +5357,10 @@ static void check_variables(bool startup)
 
    if (startup)
    {
-      bool hw_renderer = false;
-
-      /* The option below is only a request. Derived HDR state remains off
-       * until the selected hardware renderer and frontend accept HDR10. */
+      /* HDR engages after the selected renderer negotiates with the frontend. */
       reset_hdr_output_state();
 
 #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-      var.key = BEETLE_OPT(renderer);
-      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-      {
-         if (!strcmp(var.value, "hardware") || !strcmp(var.value, "hardware_gl") || !strcmp(var.value, "hardware_vk"))
-         {
-            hw_renderer = true;
-         }
-      }
-
       /* Record the requested output color format. This is only the
        * user's *request*; HDR is not engaged here. Whether it actually
        * takes effect is decided after rhi_intf_open, once the hardware
@@ -5421,62 +5413,14 @@ static void check_variables(bool startup)
       }
 #endif
 
-      var.key = BEETLE_OPT(internal_resolution);
-      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-      {
-         uint8_t new_upscale_shift;
-         uint8_t val = atoi(var.value);
-
-         // Upscale must be a power of two
-         assert((val & (val - 1)) == 0);
-
-         // Crappy "ffs" implementation since the standard function is not
-         // widely supported by libc in the wild
-         for (new_upscale_shift = 0; (val & 1) == 0; ++new_upscale_shift)
-            val >>= 1;
-         psx_gpu_upscale_shift_hw = new_upscale_shift;
-      }
-      else
-         psx_gpu_upscale_shift_hw = 0;
-      
-      if (hw_renderer)
-         psx_gpu_upscale_shift = 0;
-      else
-         psx_gpu_upscale_shift = psx_gpu_upscale_shift_hw;
    }
    else
-   {
       rhi_intf_refresh_variables();
 
-      var.key = BEETLE_OPT(internal_resolution);
-      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-      {
-         uint8_t new_upscale_shift;
-         uint8_t val = atoi(var.value);
-
-         // Upscale must be a power of two
-         assert((val & (val - 1)) == 0);
-
-         // Crappy "ffs" implementation since the standard function is not
-         // widely supported by libc in the wild
-         for (new_upscale_shift = 0; (val & 1) == 0; ++new_upscale_shift)
-            val >>= 1;
-         psx_gpu_upscale_shift_hw = new_upscale_shift;
-      }
-      else
-         psx_gpu_upscale_shift_hw = 0;
-
-      switch (rhi_intf_is_type())
-      {
-         case RHI_SOFTWARE:
-            psx_gpu_upscale_shift = psx_gpu_upscale_shift_hw;
-            break;
-         case RHI_OPENGL:
-         case RHI_VULKAN:
-            psx_gpu_upscale_shift = 0;
-            break;
-      }
-   }
+   /* Software runs at native resolution on hardware fallback. A pending
+    * Renderer menu change takes effect only when the next content loads. */
+   psx_gpu_upscale_shift = software_render_requested ?
+         psx_software_resolution_shift(psx_requested_resolution(environ_cb)) : 0;
 
    var.key = BEETLE_OPT(dither_mode);
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
@@ -6624,7 +6568,7 @@ bool retro_load_game(const struct retro_game_info *info)
    enum retro_pixel_format fmt = RETRO_PIXEL_FORMAT_XRGB8888;
    int r;
    unsigned disc_region;
-   bool force_software_renderer;
+   enum force_renderer_type renderer_request;
    bool ret;
    struct retro_core_option_display option_display;
 
@@ -6646,6 +6590,8 @@ bool retro_load_game(const struct retro_game_info *info)
    else
       snprintf(retro_cd_path, sizeof(retro_cd_path), "%s", info->path);
 
+   renderer_request = rhi_intf_get_renderer_request();
+   software_render_requested = renderer_request == FORCE_SOFTWARE;
    check_variables(true);
 
    if (!MDFNI_LoadGame(retro_cd_path))
@@ -6683,9 +6629,9 @@ bool retro_load_game(const struct retro_game_info *info)
    /* MDFNI_LoadGame() has been called, we can now perform firmware
     * check and pick a renderer.  alloc_surface follows the renderer
     * choice so it can be skipped on the HW paths. */
-   force_software_renderer = false;
-   ret = rhi_intf_open(content_is_pal, force_software_renderer);
+   ret = rhi_intf_open(content_is_pal, renderer_request);
 
+   update_resolution_options(true);
    alloc_surface();
 
    /* Hide irrelevant core options */
@@ -6905,6 +6851,9 @@ void retro_unload_game(void)
    retro_cd_base_directory[0] = '\0';
    retro_cd_path[0]           = '\0';
    retro_cd_base_name[0]      = '\0';
+
+   /* Frontends can validate the next content override before loading it. */
+   update_resolution_options(false);
 }
 
 /* The AV info the frontend has: what it last asked for or was told */
@@ -7654,6 +7603,56 @@ unsigned retro_api_version(void)
 
 #include "libretro_core_options.h"
 
+static void update_resolution_options(bool content_loaded)
+{
+   bool software_options = content_loaded && software_render_requested;
+   struct retro_core_option_display display = { BEETLE_OPT(internal_resolution), true };
+
+   bool republished = false;
+
+   if (software_options)
+   {
+      unsigned requested = psx_requested_resolution(environ_cb);
+      unsigned rounded   = 1u << psx_software_resolution_shift(requested);
+      unsigned default_scale = 1;
+
+      if (rounded != requested)
+      {
+         struct retro_variable var = { BEETLE_OPT(internal_resolution),
+               psx_resolution_value[rounded] };
+         if (!environ_cb(RETRO_ENVIRONMENT_SET_VARIABLE, &var) ||
+               psx_requested_resolution(environ_cb) != rounded)
+            default_scale = rounded;
+      }
+
+      if (!software_resolution_options || default_scale != 1)
+      {
+         libretro_set_core_options(environ_cb, &libretro_supports_option_categories,
+               true, default_scale);
+         republished = true;
+      }
+   }
+   else if (software_resolution_options)
+   {
+      libretro_set_core_options(environ_cb, &libretro_supports_option_categories,
+            false, 1);
+      republished = true;
+   }
+
+#ifdef HAVE_HDR_TRANSFORM
+   if (republished)
+   {
+      dt_curve_options_shown = (1u << DT_CURVE_OPTIONS) - 1;
+      update_display_transform_options();
+   }
+#else
+   (void)republished;
+#endif
+   software_resolution_options = software_options;
+   display.visible = !content_loaded || software_options || rhi_intf_is_type() != RHI_SOFTWARE;
+   environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &display);
+}
+
 void retro_set_environment(retro_environment_t cb)
 {
    struct retro_vfs_interface_info vfs_iface_info;
@@ -7661,7 +7660,13 @@ void retro_set_environment(retro_environment_t cb)
    environ_cb = cb;
 
    libretro_supports_option_categories = false;
-   libretro_set_core_options(environ_cb, &libretro_supports_option_categories);
+#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
+   software_resolution_options = false;
+#else
+   software_resolution_options = true;
+#endif
+   libretro_set_core_options(environ_cb, &libretro_supports_option_categories,
+         software_resolution_options, 1);
 
 #ifdef HAVE_HDR_TRANSFORM
    /* Setting the options made every one visible again; the frontend asks

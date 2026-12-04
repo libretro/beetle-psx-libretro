@@ -18,6 +18,7 @@
 #include "libretro_options.h"
 
 #include "rhi_intf.h" /* enums */
+#include "rhi_resolution.h"
 #include "rhi_interpolation.h"
 #include "rhi_tt.h"  /* shared HD texture replacement/tracking engine */
 #include "rhi_defer.h"
@@ -1352,6 +1353,7 @@ struct gl_renderer {
    bool byte_color_storage;
    /* The last framebuffer rebuild failed; the old target stays in use. */
    bool fb_rebuild_failed;
+   bool fb_refresh_pending;
    gl_texture blend_texture;
    /* fb_out is GL_RGBA16F: 30-bit/HDR color format requested and fp16 is
     * color-renderable. Drives the explicit source clamp, the subtractive
@@ -1442,6 +1444,9 @@ static gl_draw_config persistent_config = {
 };
 
 static retro_gl static_renderer;
+static unsigned gl_resolution_limit;
+static uint16_t *gl_context_vram;
+static bool gl_context_vram_lost;
 
 /*
  * Queue for rhi_gl_* operations that arrive between the libretro
@@ -2179,18 +2184,21 @@ fail:
 
 /* Attach only when the owning textures are created or replaced. A failed
  * replacement allocation leaves the working textures and FBO unchanged. */
-static void gl_framebuffer_configure(GLuint id,
+static bool gl_framebuffer_configure(GLuint id,
       const struct gl_texture *color_texture,
       const struct gl_texture *depth_texture)
 {
    GLenum col_attach_0 = GL_COLOR_ATTACHMENT0;
+   bool complete;
    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, id);
    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
          GL_TEXTURE_2D, color_texture->id, 0);
    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT,
          GL_TEXTURE_2D, depth_texture ? depth_texture->id : 0, 0);
    glDrawBuffers(1, &col_attach_0);
+   complete = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+   return complete;
 }
 
 static void gl_framebuffer_bind(GLuint id,
@@ -2257,7 +2265,7 @@ static void gl_upload_scratch_free(void)
 #endif
 
 /* sub_data is the rectangle's first pixel, its rows row_len apart. */
-static void gl_texture_set_sub_image_window(
+static bool gl_texture_set_sub_image_window(
       struct gl_texture *tex,
       uint16_t top_left[2],
       uint16_t resolution[2],
@@ -2294,7 +2302,7 @@ static void gl_texture_set_sub_image_window(
       if (!converted)
       {
          glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-         return;
+         return false;
       }
       for (line = 0; line < sub_h; line++)
       {
@@ -2318,7 +2326,7 @@ static void gl_texture_set_sub_image_window(
       glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
       glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, resolution[0], resolution[1],
             format, ty, converted);
-      return;
+      return true;
    }
 #endif
 
@@ -2332,6 +2340,7 @@ static void gl_texture_set_sub_image_window(
                      ty,
                      (void*)sub_data);
    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+   return true;
 }
 
 /* Allocate, initialise, and return a heap gl_draw_buffer.  Returns
@@ -4218,69 +4227,40 @@ static uint32_t gl_upload_color_conversion(const gl_renderer *renderer)
    return renderer->color_mode == PSX_INTERNAL_COLOR_32BPP ? 4u : 1u;
 }
 
-static void gl_renderer_upload_textures(
-      gl_renderer *renderer,
-      uint16_t top_left[2],
-      uint16_t dimensions[2],
-      uint16_t pixel_buffer[VRAM_PIXELS])
+/* A full seed is only used at startup or to populate a candidate. The
+ * staging texture is at native resolution, including on OpenGL ES. */
+static bool gl_renderer_seed_vram(gl_renderer *renderer,
+      gl_texture *native, const gl_texture *scaled, const uint16_t *vram,
+      unsigned conversion)
 {
-   uint16_t x_start;
-   uint16_t x_end;
-   uint16_t y_start;
-   uint16_t y_end;
+   uint16_t origin[2] = { 0, 0 };
+   uint16_t dimensions[2] = { VRAM_WIDTH_PIXELS, VRAM_HEIGHT };
 
-   if (!renderer)
-      return;
-
-   if (!gl_draw_buffer_is_empty(renderer->command_buffer))
-      gl_renderer_draw(renderer);
-
-   gl_palette_cache_preserve(renderer, top_left[0], top_left[1],
-         dimensions[0], dimensions[1]);
-
-   gl_texture_set_sub_image_window(
-         &renderer->fb_texture,
-         top_left,
-         dimensions,
-         (size_t) VRAM_WIDTH_PIXELS,
-         GL_RGBA,
+   while (glGetError() != GL_NO_ERROR)
+      ;
+   glActiveTexture(GL_TEXTURE0);
+   if (!gl_texture_set_sub_image_window(native, origin, dimensions,
+            VRAM_WIDTH_PIXELS, GL_RGBA,
 #ifdef HAVE_OPENGLES3
-         GL_UNSIGNED_SHORT_5_5_5_1,
+            GL_UNSIGNED_SHORT_5_5_5_1,
 #else
-         GL_UNSIGNED_SHORT_1_5_5_5_REV,
+            GL_UNSIGNED_SHORT_1_5_5_5_REV,
 #endif
-         pixel_buffer + (size_t)top_left[1] * VRAM_WIDTH_PIXELS + top_left[0]);
+            vram) || glGetError() != GL_NO_ERROR)
+      return false;
 
-   x_start    = top_left[0];
-   x_end      = x_start + dimensions[0];
-   y_start    = top_left[1];
-   y_end      = y_start + dimensions[1];
-
-   /* This helper seeds a new renderer or converts its existing storage.
-    * A readback used for conversion is derived from the same GPU writes;
-    * preserve their origin so later texture feedback keeps its word rules.
-    * New renderer flags start clear. GP0 uploads mark CPU origin separately
-    * in rhi_gl_load_image. fb_texture is always at 1x. */
    glUseProgram(renderer->image_load_program->id);
    glUniform1i(renderer->image_load_loc[GL_LOAD_LOC_FB_TEXTURE], 0);
    glUniform1ui(renderer->image_load_loc[GL_LOAD_LOC_UPSCALING], 1);
-   glUniform1ui(renderer->image_load_loc[GL_LOAD_LOC_CONVERSION],
-         gl_upload_color_conversion(renderer));
-
+   glUniform1ui(renderer->image_load_loc[GL_LOAD_LOC_CONVERSION], conversion);
    glDisable(GL_SCISSOR_TEST);
    glDisable(GL_BLEND);
-
-   /* Bind the output framebuffer */
-   gl_framebuffer_bind(renderer->fb_out_fbo, &renderer->fb_out);
-
-   gl_renderer_upload_color_and_stencil(renderer, x_start, y_start, x_end, y_end);
-
+   gl_framebuffer_bind(renderer->fb_out_fbo, scaled);
+   gl_renderer_upload_color_and_stencil(renderer, 0, 0,
+         VRAM_WIDTH_PIXELS, VRAM_HEIGHT);
    glEnable(GL_SCISSOR_TEST);
-
-#ifdef DEBUG
-   get_error("gl_renderer_upload_textures");
-#endif
    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+   return glGetError() == GL_NO_ERROR;
 }
 
 static void get_variables(uint8_t *upscaling, bool *display_vram,
@@ -4288,19 +4268,11 @@ static void get_variables(uint8_t *upscaling, bool *display_vram,
 {
    struct retro_variable var = {0};
 
-   var.key = BEETLE_OPT(internal_resolution);
    if (upscaling)
    {
-      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-      {
-         /* Same limitations as libretro.cpp */
-         *upscaling = var.value[0] -'0';
-         if (var.value[1] != 'x')
-         {
-            *upscaling  = (var.value[0] - '0') * 10;
-            *upscaling += var.value[1] - '0';
-         }
-      }
+      unsigned requested = psx_requested_resolution(environ_cb);
+      *upscaling = gl_resolution_limit && gl_resolution_limit < requested ?
+            (uint8_t)gl_resolution_limit : (uint8_t)requested;
    }
 
    if (scaled_uv_offset)
@@ -4364,6 +4336,62 @@ static bool gl_use_byte_color_storage(uint8_t filter)
             texture_tracker_hd_textures_enabled(gl_replace_textures_menu))));
 }
 
+/* Stage all scaled attachments together. When the FBO rejects them its
+ * previous attachments are restored before discarding the candidates. */
+static bool gl_allocate_scaled_vram(gl_renderer *renderer,
+      unsigned scale, GLenum format, bool needs_blend,
+      const uint16_t *vram, unsigned upload_conversion)
+{
+   unsigned width = VRAM_WIDTH_PIXELS * scale;
+   unsigned height = VRAM_HEIGHT * scale;
+   gl_texture color = {0};
+   gl_texture blend = {0};
+   gl_texture depth = {0};
+   gl_texture native = {0};
+
+   if (!gl_texture_init(&color, width, height, format) ||
+       (needs_blend && !gl_texture_init(&blend, width, height, GL_RGBA8)) ||
+       !gl_texture_init(&depth, width, height, GL_DEPTH24_STENCIL8) ||
+       (vram && !gl_texture_init(&native, VRAM_WIDTH_PIXELS, VRAM_HEIGHT, GL_RGB5_A1)))
+      goto failed;
+
+   if (!gl_framebuffer_configure(renderer->fb_out_fbo, &color, &depth) ||
+       (vram && (!gl_renderer_seed_vram(renderer, &native, &color, vram, upload_conversion) ||
+          !gl_framebuffer_configure(renderer->fb_texture_fbo, &native, NULL))))
+   {
+      if (renderer->fb_out.id)
+         gl_framebuffer_configure(renderer->fb_out_fbo, &renderer->fb_out,
+               &renderer->fb_out_depth);
+      if (renderer->fb_texture_fbo)
+         gl_framebuffer_configure(renderer->fb_texture_fbo, &renderer->fb_texture, NULL);
+      goto failed;
+   }
+
+   glDeleteTextures(1, &renderer->fb_out.id);
+   renderer->fb_out = color;
+   glDeleteTextures(1, &renderer->blend_texture.id);
+   renderer->blend_texture = blend;
+   glDeleteTextures(1, &renderer->fb_out_depth.id);
+   renderer->fb_out_depth = depth;
+   if (vram)
+   {
+      glDeleteTextures(1, &renderer->fb_texture.id);
+      renderer->fb_texture = native;
+      gl_vram_sync_clear(renderer);
+   }
+   return true;
+
+failed:
+   glDeleteTextures(1, &color.id);
+   glDeleteTextures(1, &blend.id);
+   glDeleteTextures(1, &depth.id);
+   glDeleteTextures(1, &native.id);
+   /* Consume allocation errors before subsequent VRAM reads check GL state. */
+   while (glGetError() != GL_NO_ERROR)
+      ;
+   return false;
+}
+
 static bool gl_renderer_new(gl_renderer *renderer, gl_draw_config config)
 {
    gl_draw_buffer *command_buffer = NULL;
@@ -4371,9 +4399,6 @@ static bool gl_renderer_new(gl_renderer *renderer, gl_draw_config config)
    bool display_vram         = false;
    bool scaled_uv_offset     = true;
    struct retro_variable var = {0};
-   uint16_t top_left[2]      = {0, 0};
-   uint16_t dimensions[2]    = {
-      (uint16_t) VRAM_WIDTH_PIXELS, (uint16_t) VRAM_HEIGHT};
    int crop_overscan         = 1;
    int32_t image_offset_cycles = 0;
    unsigned image_crop       = 0;
@@ -4597,6 +4622,40 @@ static bool gl_renderer_new(gl_renderer *renderer, gl_draw_config config)
    gl_read_replace_textures_menu();
    renderer->byte_color_storage = gl_use_byte_color_storage(filter);
 
+   switch (depth)
+   {
+      case 16:
+         texture_storage = renderer->byte_color_storage ? GL_RGBA8 : GL_RGB5_A1;
+         break;
+      case 32:
+         texture_storage = GL_RGBA8;
+         break;
+      default:
+         log_cb(RETRO_LOG_ERROR, "Unsupported depth %d\n", depth);
+         texture_storage = GL_RGBA8;
+         break;
+   }
+
+   /* The HDR scaled framebuffer overrides the Internal Color Depth
+    * choice: additive overshoot and the subtractive floor need a wide
+    * float target, exactly like the Vulkan renderer's 16F path. */
+   if (psx_hdr_active)
+      texture_storage = renderer->fb_out_fp16 ? GL_RGBA16F : GL_RGBA8;
+
+   renderer->fb_out_internal_format = texture_storage;
+   glGenFramebuffers(1, &renderer->fb_out_fbo);
+   if (!renderer->fb_out_fbo)
+      goto texture_failed;
+
+   while (upscaling && !gl_allocate_scaled_vram(renderer, upscaling,
+            texture_storage, renderer->byte_color_storage && depth == 16, NULL, 0))
+      upscaling--;
+   if (!upscaling)
+      goto texture_failed;
+   if (upscaling != psx_requested_resolution(environ_cb))
+      log_cb(RETRO_LOG_WARN, "[OpenGL]: Internal GPU Resolution is limited to %ux.\n",
+            (unsigned)upscaling);
+
    if (dither_mode == DITHER_OFF || psx_hdr_active)
    {
       /* Dithering is superfluous when we increase the internal
@@ -4634,37 +4693,6 @@ static bool gl_renderer_new(gl_renderer *renderer, gl_draw_config config)
       glUniform1ui(gl_uniform_map_get(&command_buffer->program->uniforms,
                "byte_color_storage"), renderer->byte_color_storage);
    }
-
-   switch (depth)
-   {
-      case 16:
-         texture_storage = renderer->byte_color_storage ? GL_RGBA8 : GL_RGB5_A1;
-         break;
-      case 32:
-         texture_storage = GL_RGBA8;
-         break;
-      default:
-         log_cb(RETRO_LOG_ERROR, "Unsupported depth %d\n", depth);
-         texture_storage = GL_RGBA8;
-         break;
-   }
-
-   /* The HDR scaled framebuffer overrides the Internal Color Depth
-    * choice: additive overshoot and the subtractive floor need a wide
-    * float target, exactly like the Vulkan renderer's 16F path. */
-   if (psx_hdr_active)
-      texture_storage = renderer->fb_out_fp16 ? GL_RGBA16F : GL_RGBA8;
-
-   renderer->fb_out_internal_format = texture_storage;
-   if (renderer->byte_color_storage && depth == 16 &&
-       !gl_texture_init(&renderer->blend_texture,
-             native_width * upscaling, native_height * upscaling, GL_RGBA8))
-      goto texture_failed;
-   if (!gl_texture_init(&renderer->fb_out,
-             native_width * upscaling, native_height * upscaling, texture_storage) ||
-       !gl_texture_init(&renderer->fb_out_depth,
-             renderer->fb_out.width, renderer->fb_out.height, GL_DEPTH24_STENCIL8))
-      goto texture_failed;
 
    renderer->filter_type = filter;
    renderer->vertex_index_pos = 0;
@@ -4718,18 +4746,15 @@ static bool gl_renderer_new(gl_renderer *renderer, gl_draw_config config)
    glGenFramebuffers(1, &renderer->tt_draw_fbo);
    glGenFramebuffers(1, &renderer->vram_sync_read_fbo);
    glGenFramebuffers(1, &renderer->vram_sync_draw_fbo);
-   glGenFramebuffers(1, &renderer->fb_out_fbo);
    glGenFramebuffers(1, &renderer->fb_texture_fbo);
-   if (!renderer->fb_out_fbo || !renderer->fb_texture_fbo)
+   if (!renderer->fb_texture_fbo ||
+       !gl_framebuffer_configure(renderer->fb_texture_fbo, &renderer->fb_texture, NULL))
    {
       log_cb(RETRO_LOG_ERROR,
             "[gl_renderer_new] framebuffer allocation failed\n");
       return false;
    }
-   gl_framebuffer_configure(renderer->fb_out_fbo, &renderer->fb_out,
-         &renderer->fb_out_depth);
-   gl_framebuffer_configure(renderer->fb_texture_fbo, &renderer->fb_texture,
-         NULL);
+
    {
       TTGpuBackend vt = gl_tt_make_backend(renderer);
       renderer->tracker = texture_tracker_new(&vt, NULL);
@@ -4737,13 +4762,15 @@ static bool gl_renderer_new(gl_renderer *renderer, gl_draw_config config)
    renderer->texture_tracking_enabled = false;
    renderer->hd_handle = hd_handle_make_none();
 
-   if (renderer)
    {
-      gl_renderer_upload_textures(renderer, top_left, dimensions, GPU_get_vram());
+      const uint16_t *vram = gl_context_vram ? gl_context_vram : GPU_get_vram();
+      if (!gl_renderer_seed_vram(renderer, &renderer->fb_texture, &renderer->fb_out,
+               vram, gl_upload_color_conversion(renderer)))
+         goto texture_failed;
       if (renderer->tracker)
       {
          TTRect _full = { 0, 0, (unsigned)VRAM_WIDTH_PIXELS, (unsigned)VRAM_HEIGHT };
-         texture_tracker_upload(renderer->tracker, _full, GPU_get_vram(), 0);
+         texture_tracker_upload(renderer->tracker, _full, vram, 0);
       }
    }
 
@@ -6422,18 +6449,11 @@ static bool retro_refresh_variables(gl_renderer *renderer)
    bool reconfigure_frontend;
    bool byte_color_storage;
 
+   bool new_software_fb;
+
    var.key = BEETLE_OPT(renderer_software_fb);
-   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-   {
-      if (!strcmp(var.value, "enabled"))
-         has_software_fb = true;
-      else
-         has_software_fb = false;
-   }
-   else
-      /* If 'BEETLE_OPT(renderer_software_fb)' option is not found, then
-       * we are running in software mode */
-      has_software_fb = true;
+   new_software_fb = !environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) ||
+         !var.value || !strcmp(var.value, "enabled");
 
    get_variables(&upscaling, &display_vram, &scaled_uv_offset);
 
@@ -6533,32 +6553,39 @@ static bool retro_refresh_variables(gl_renderer *renderer)
       upscaling != renderer->internal_upscaling ||
       depth != renderer->internal_color_depth ||
       byte_color_storage != renderer->byte_color_storage;
+   GPU_ThreadSettle();
    if (!gl_draw_buffer_is_empty(renderer->command_buffer))
       gl_renderer_draw(renderer);
 
+   /* CPU VRAM can contain a prefix of a GP0 upload the GPU has yet to
+    * receive. Wait until the upload completes before using it to seed
+    * a replacement framebuffer or changing the upload's mask policy. */
+   renderer->fb_refresh_pending = (rebuild_fb_out || new_software_fb != has_software_fb) &&
+      GPU_vram_upload_pending();
+   if (renderer->fb_refresh_pending)
+   {
+      new_software_fb = has_software_fb;
+      upscaling = renderer->internal_upscaling;
+      depth = renderer->internal_color_depth;
+      filter = renderer->filter_type;
+      goto framebuffer_done;
+   }
+
+   /* Finish old-policy work and seed any new CPU owner from the old GPU
+    * owner before changing the option or replacing the attachments. */
+   if (!has_software_fb && (rebuild_fb_out || new_software_fb) &&
+         !rhi_intf_read_vram(0, 0, VRAM_WIDTH_PIXELS, VRAM_HEIGHT, GPU_get_vram()))
+   {
+      new_software_fb = false;
+      goto framebuffer_kept;
+   }
+
    if (rebuild_fb_out)
    {
-      uint32_t native_width  = (uint32_t) VRAM_WIDTH_PIXELS;
-      uint32_t native_height = (uint32_t) VRAM_HEIGHT;
-      uint32_t w             = native_width  * upscaling;
-      uint32_t h             = native_height * upscaling;
       GLenum texture_storage = GL_RGB5_A1;
-      uint16_t top_left[2]   = {0, 0};
-      uint16_t dimensions[2] = {(uint16_t) VRAM_WIDTH_PIXELS, (uint16_t) VRAM_HEIGHT};
-      gl_texture new_out = {0};
-      gl_texture new_blend = {0};
-      gl_texture new_depth = {0};
-      bool keep_depth = renderer->fb_out_depth.width == w &&
-            renderer->fb_out_depth.height == h;
-
-      /* With the software framebuffer the CPU copy is authoritative and is
-       * re-uploaded below; otherwise pull the GPU's VRAM back first. */
-      if (!has_software_fb && !rhi_intf_read_vram(0, 0, VRAM_WIDTH_PIXELS,
-               VRAM_HEIGHT, GPU_get_vram()))
-      {
-         log_cb(RETRO_LOG_WARN, "Color mode change deferred: VRAM readback failed\n");
-         goto framebuffer_kept;
-      }
+      bool seeded;
+      uint16_t *gpu_vram = NULL;
+      const uint16_t *vram = GPU_get_vram();
 
       switch (depth)
       {
@@ -6579,34 +6606,31 @@ static bool retro_refresh_variables(gl_renderer *renderer)
       if (psx_hdr_active)
          texture_storage = renderer->fb_out_fp16 ? GL_RGBA16F : GL_RGBA8;
 
-      /* Allocate replacements before releasing a working framebuffer. */
-      if (!gl_texture_init(&new_out, w, h, texture_storage))
-         goto framebuffer_failed;
-      if (byte_color_storage && depth == 16)
+      /* The software renderer can be authoritative for guest reads while
+       * the GPU still owns a different picture. Keep the two VRAMs separate. */
+      if (has_software_fb)
       {
-         if (!gl_texture_init(&new_blend, w, h, GL_RGBA8))
-            goto framebuffer_failed;
-      }
-      if (!keep_depth)
-      {
-         if (!gl_texture_init(&new_depth, w, h, GL_DEPTH24_STENCIL8))
-            goto framebuffer_failed;
-      }
-      gl_state_snapshots_clear(renderer);
-      glDeleteTextures(1, &renderer->fb_out.id);
-      renderer->fb_out = new_out;
-      renderer->fb_out_internal_format = texture_storage;
-      renderer->byte_color_storage = byte_color_storage;
-      glDeleteTextures(1, &renderer->blend_texture.id);
-      renderer->blend_texture = new_blend;
-      if (!keep_depth)
-      {
-         glDeleteTextures(1, &renderer->fb_out_depth.id);
-         renderer->fb_out_depth = new_depth;
+         gpu_vram = (uint16_t *)malloc(VRAM_PIXELS * sizeof(*gpu_vram));
+         if (!gpu_vram || !rhi_gl_read_vram(0, 0, VRAM_WIDTH_PIXELS, VRAM_HEIGHT, gpu_vram))
+         {
+            free(gpu_vram);
+            goto framebuffer_kept;
+         }
+         vram = gpu_vram;
       }
 
-      gl_framebuffer_configure(renderer->fb_out_fbo, &renderer->fb_out,
-            &renderer->fb_out_depth);
+      seeded = gl_allocate_scaled_vram(renderer, upscaling, texture_storage,
+            byte_color_storage && depth == 16, vram,
+            !byte_color_storage ? 0u : depth == 32 ? 4u : 1u);
+      free(gpu_vram);
+      if (!seeded)
+         goto framebuffer_kept;
+
+      renderer->presented_resolution = 0;
+      gl_state_snapshots_clear(renderer);
+      renderer->fb_out_internal_format = texture_storage;
+      renderer->byte_color_storage = byte_color_storage;
+      renderer->color_mode = psx_internal_color_mode;
 
       glDeleteTextures(1, &renderer->fb_feedback_texture.id);
       renderer->fb_feedback_texture.id     = 0;
@@ -6614,42 +6638,21 @@ static bool retro_refresh_variables(gl_renderer *renderer)
       renderer->fb_feedback_texture.height = 0;
       renderer->fb_feedback_texture_failed = false;
 
-      /* This is a bit wasteful since it'll re-upload the data
-       * to 'fb_texture' even though we haven't touched it but
-       * this code is not very performance-critical anyway. */
-
-      if (renderer)
-         gl_renderer_upload_textures(renderer, top_left, dimensions, GPU_get_vram());
-
-      goto framebuffer_ready;
-
-framebuffer_failed:
-      glDeleteTextures(1, &new_out.id);
-      glDeleteTextures(1, &new_blend.id);
-      glDeleteTextures(1, &new_depth.id);
-      glBindTexture(GL_TEXTURE_2D, renderer->fb_texture.id);
-      log_cb(RETRO_LOG_WARN, "Color mode change deferred: framebuffer allocation failed\n");
+   }
+   renderer->color_mode = psx_internal_color_mode;
+   renderer->fb_rebuild_failed = false;
+   goto framebuffer_done;
 
 framebuffer_kept:
-      /* Keep drawing to the working target with its own settings; the
-       * remaining options still apply. The next option refresh retries. */
-      renderer->fb_rebuild_failed = true;
-      upscaling = renderer->internal_upscaling;
-      depth     = renderer->internal_color_depth;
-      goto framebuffer_done;
-
-framebuffer_ready:
-      renderer->fb_rebuild_failed = false;
-      renderer->color_mode = psx_internal_color_mode;
+   glBindTexture(GL_TEXTURE_2D, renderer->fb_texture.id);
+   log_cb(RETRO_LOG_WARN, "[OpenGL]: Framebuffer change failed. Keeping %ux.\n",
+         (unsigned)renderer->internal_upscaling);
+   renderer->fb_rebuild_failed = true;
+   upscaling = renderer->internal_upscaling;
+   depth     = renderer->internal_color_depth;
 
 framebuffer_done:
-      ;
-   }
-   else
-   {
-      renderer->fb_rebuild_failed = false;
-      renderer->color_mode = psx_internal_color_mode;
-   }
+   has_software_fb = new_software_fb;
 
    if (dither_mode == DITHER_OFF || psx_hdr_active)
       gl_draw_buffer_disable_attribute(renderer->command_buffer, "dither");
@@ -7527,8 +7530,36 @@ static void gl_defer_dispatch(void *user, const rhi_defer_op_t *op)
    }
 }
 
+/* The guest framebuffer and the hardware picture can legitimately differ.
+ * Keep the outgoing GPU's image separate, including during a GP0 upload. */
+static bool gl_retain_context_vram(void)
+{
+   uint16_t *vram;
+   GPU_ThreadSettle();
+   vram = (uint16_t *)malloc(VRAM_PIXELS * sizeof(*vram));
+   if (vram && rhi_gl_read_vram(0, 0, VRAM_WIDTH_PIXELS, VRAM_HEIGHT, vram))
+   {
+      free(gl_context_vram);
+      gl_context_vram = vram;
+      return true;
+   }
+   free(vram);
+   log_cb(RETRO_LOG_ERROR, "[OpenGL]: Could not retain VRAM during context recreation.\n");
+   return false;
+}
+
 static void gl_context_reset(void)
 {
+   GLint texture_limit = 0;
+   GLint attachment_limit = 0;
+   GLint viewport[2] = {0, 0};
+
+   if (gl_context_vram_lost)
+   {
+      log_cb(RETRO_LOG_ERROR, "[OpenGL]: Context recovery requires reopening content and restoring a savestate.\n");
+      return;
+   }
+
    /* Resolve the GL function-pointer table for this context.
     * rglgen_resolve_symbols walks the rglgen-generated symbol
     * declarations and populates each __rglgen_glFoo via the
@@ -7557,6 +7588,26 @@ static void gl_context_reset(void)
       return;
    }
 
+   glGetIntegerv(GL_MAX_TEXTURE_SIZE, &texture_limit);
+   glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &attachment_limit);
+   glGetIntegerv(GL_MAX_VIEWPORT_DIMS, viewport);
+   if (texture_limit < viewport[0])
+      viewport[0] = texture_limit;
+   if (texture_limit < viewport[1])
+      viewport[1] = texture_limit;
+   if (attachment_limit < viewport[0])
+      viewport[0] = attachment_limit;
+   if (attachment_limit < viewport[1])
+      viewport[1] = attachment_limit;
+   gl_resolution_limit = (unsigned)viewport[0] / VRAM_WIDTH_PIXELS;
+   if ((unsigned)viewport[1] / VRAM_HEIGHT < gl_resolution_limit)
+      gl_resolution_limit = (unsigned)viewport[1] / VRAM_HEIGHT;
+   if (!gl_resolution_limit)
+   {
+      log_cb(RETRO_LOG_ERROR, "[OpenGL]: Native VRAM dimensions exceed context limits.\n");
+      return;
+   }
+
    /* A context_reset may arrive while a renderer from a previous reset is
     * still live: some frontends fire it on surface/window recreation without
     * an intervening context_destroy. Allocating over the existing pointer
@@ -7565,6 +7616,8 @@ static void gl_context_reset(void)
     * mirroring vk_context_reset. */
    if (static_renderer.state_data)
    {
+      if (!gl_retain_context_vram())
+         return;
       gl_renderer_free(static_renderer.state_data);
       free(static_renderer.state_data);
       static_renderer.state_data = NULL;
@@ -7602,7 +7655,9 @@ static void gl_context_reset(void)
 
       GPU_RestoreStateP1(true, false);
       GPU_RestoreStateP2(true);
-      GPU_RestoreStateP3();
+      GPU_RestoreStateP3(!gl_context_vram);
+      free(gl_context_vram);
+      gl_context_vram = NULL;
 
       /* Replay any rhi_gl_* state-sets / VRAM uploads / display
        * toggles that arrived between rhi_gl_open's SET_HW_RENDER
@@ -7651,6 +7706,8 @@ static void gl_context_destroy(void)
 {
    if (static_renderer.state_data)
    {
+      if (static_renderer.state == GL_STATE_VALID && !gl_retain_context_vram())
+         gl_context_vram_lost = true;
       gl_renderer_free(static_renderer.state_data);
       free(static_renderer.state_data);
    }
@@ -7685,6 +7742,8 @@ static struct retro_system_av_info get_av_info(gl_video_clock std)
       checking gl_renderer state; possible to refactor? */
 
    get_variables(&upscaling, &display_vram, NULL);
+   if (static_renderer.state == GL_STATE_VALID && static_renderer.state_data)
+      upscaling = (uint8_t)static_renderer.state_data->internal_upscaling;
 
    var.key = BEETLE_OPT(widescreen_hack);
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
@@ -7781,14 +7840,9 @@ static struct retro_system_av_info get_av_info(gl_video_clock std)
 
 void rhi_gl_get_system_av_info(struct retro_system_av_info *info)
 {
-   struct retro_system_av_info result;
-
-   /* This will possibly trigger the frontend to reconfigure itself */
-   if (static_renderer.inited)
-      rhi_gl_refresh_variables();
-
-   result = get_av_info(static_renderer.video_clock);
-   memcpy(info, &result, sizeof(result));
+   /* Queries can re-enter through SET_SYSTEM_AV_INFO. Only the option
+    * update path may rebuild the framebuffer. */
+   *info = get_av_info(static_renderer.video_clock);
 }
 
 bool rhi_gl_open(bool is_pal)
@@ -7813,6 +7867,7 @@ bool rhi_gl_open(bool is_pal)
 #endif
       ;
 
+   gl_resolution_limit = 0;
    if (!environ_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &f))
       return false;
 
@@ -7919,6 +7974,9 @@ hw_render_accepted:
 
 void rhi_gl_close(void)
 {
+   free(gl_context_vram);
+   gl_context_vram = NULL;
+   gl_context_vram_lost = false;
    static_renderer.state       = GL_STATE_INVALID;
    static_renderer.video_clock = VIDEO_CLOCK_NTSC;
 #ifdef HAVE_OPENGLES3
@@ -7948,9 +8006,7 @@ void rhi_gl_refresh_variables(void)
 
    if (reconfigure_frontend)
    {
-      /* The resolution has changed, we must tell the frontend
-       * to change its format */
-      struct retro_variable var = {0};
+      /* Reconfigure the frontend with the allocated resolution. */
       struct retro_system_av_info av_info;
       bool ok;
 
@@ -7996,11 +8052,12 @@ void rhi_gl_prepare_frame(void)
    /* The HD hotkey does not send a core-option update. Change storage at
     * the next frame boundary through the VRAM-preserving refresh. A failed
     * rebuild keeps the working target until the next option refresh. */
-   if (!psx_hdr_active && !renderer->fb_rebuild_failed &&
-       renderer->color_mode == PSX_INTERNAL_COLOR_16BPP &&
-       renderer->filter_type == FILTER_MODE_NEAREST &&
-       gl_use_byte_color_storage(renderer->filter_type) !=
-             renderer->byte_color_storage)
+   if (renderer->fb_refresh_pending ? !GPU_vram_upload_pending() :
+       (!psx_hdr_active && !renderer->fb_rebuild_failed &&
+        renderer->color_mode == PSX_INTERNAL_COLOR_16BPP &&
+        renderer->filter_type == FILTER_MODE_NEAREST &&
+        gl_use_byte_color_storage(renderer->filter_type) !=
+              renderer->byte_color_storage))
    {
       rhi_gl_refresh_variables();
       /* Refresh may recreate the context; do not retain the old pointer. */
@@ -9292,44 +9349,10 @@ void rhi_gl_load_image(
    }
 }
 
-/* GP0 0xC0 (FBRead / Image Store): VRAM-to-CPU transfer.  The PS1
- * GPU returns the contents of a VRAM rectangle to the CPU bus.  In
- * Beetle the per-frame copy lives in `g->vram`; when the SW renderer
- * is disabled and we're on a hardware backend, the SW path doesn't
- * keep that buffer in sync with what the GPU has actually rendered,
- * so games that use FBRead see stale or all-zero data and draw 
- * broken / invisible sprites.
- *
- * The Vulkan backend implements this via a synchronous device->host
- * copy.  This is the GL equivalent: read the requested rectangle out
- * of `fb_out`, with nearest-neighbour sampling, and deposit it into
- * the caller's `vram` buffer in the same 5/5/5/1 layout the SW path
- * uses.
- *
- * Coordinate convention: `(x, y, w, h)` are PS1-native units
- * (x in 0..1023, y in 0..511).  `vram` is the engine's upscale-sized
- * buffer of dimension (1024 << upscale_shift) x (512 << upscale_shift).
- * For each PS1-native pixel read from `fb_out`, the SW renderer's
- * `texel_put` duplicates it as an `upscale x upscale` block in `vram`
- * so that subsequent `texel_fetch` reads return the correct value.
- *
- * Internal color depth handling:
- *   - 16bpp (default): `fb_out` is GL_RGB5_A1.  We read directly with
- *     GL_UNSIGNED_SHORT_1_5_5_5_REV (desktop) or GL_UNSIGNED_SHORT_5_5_5_1
- *     (GLES3) which matches the layout `g->vram` expects.
- *   - 32bpp: `fb_out` is GL_RGBA8.  We read RGBA8 and convert to the
- *     platform's native 1555 layout per pixel.  This loses the extra
- *     precision the 32bpp render target was capturing, which is
- *     unavoidable - PS1 VRAM is 16bpp and any FBRead consumer is
- *     written to that format.
- *
- * Limitations addressed by `return false` (caller keeps prior data):
- *   - VRAM seam wrap-around (x+w>1024 or y+h>512).  Pre-existing
- *     limitation shared with `gl_texture_set_sub_image_window`.
- *   - Upscale > 1 with no glBlitFramebuffer extension.  All modern
- *     desktop / GLES3 drivers expose it, so this is a fallback rather
- *     than a hot path.
- */
+/* Read back a rectangle in native VRAM coordinates. Sample the allocated
+ * hardware image at its effective scale and write native PS1 words into the
+ * caller's 1024-by-512 VRAM buffer. The RHI splits requests at VRAM seams
+ * before calling this path. */
 #ifndef HAVE_OPENGLES3
 enum
 {
