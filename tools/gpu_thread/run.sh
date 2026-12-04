@@ -65,7 +65,7 @@ for cfg in "1x nopgxp" "2x nopgxp" "4x nopgxp" "1x pgxp" "2x pgxp" \
          fail=1
       fi
    fi
-   for mode in on toggle 2 3 4; do
+   for mode in on toggle 2 3 4 8; do
       got="$(cd "$WORK" && ${RUN:-} "$HOST" "$CORE" "$1" $mode $2 $3 $4)" || got="(failed)"
       if [ "$got" = "$ref" ]; then
          echo "[gpu_thread] $cfg $mode: $got OK"

@@ -58,6 +58,8 @@
 #include "../../osd_message.h"
 #include "../state_helpers.h"
 #include "../cdrom/cdromif.h"
+#include "../../beetle_psx_globals.h"
+#include <features/features_cpu.h>
 
 #include <retro_miscellaneous.h>
 
@@ -259,6 +261,17 @@ static const CDC_CTEntry Commands[0x20] =
     * PS_CDC_Command_VideoCD reproduces both behaviours. */
    { /* 0x1F, */ 1, 6, "VideoCD", PS_CDC_Command_VideoCD, NULL },
 };
+
+/* A sector read that may wait for the disc image, counted for the report
+ * on a frame that took long */
+static bool cd_read_timed(PS_CDC *cdc, uint8_t *target, int64_t timeout_us)
+{
+   retro_time_t t  = cpu_features_get_time_usec();
+   bool         ok = CDIF_ReadRawSector(cdc->Cur_CDIF, target, cdc->CurSector,
+         timeout_us);
+   psx_frame_stall.cd_us += (uint32_t)(cpu_features_get_time_usec() - t);
+   return ok;
+}
 
 void PS_CDC_Init(PS_CDC *cdc)
 {
@@ -1362,13 +1375,15 @@ void PS_CDC_HandlePlayRead(PS_CDC *cdc)
    }
    else if (cd_warned_slow)
    {
+      retro_time_t t = cpu_features_get_time_usec();
       /* Return value intentionally discarded - on failure CDIF_ST
        * zeroes the buffer via cdromif.c and CDAccess_Image always
        * populates it to a defined state via MakeSubPQ + memset, so
        * DecodeSubQ below is safe to run on the buffer regardless. */
       (void)CDIF_ReadRawSector(cdc->Cur_CDIF, target, cdc->CurSector, -1);
+      psx_frame_stall.cd_us += (uint32_t)(cpu_features_get_time_usec() - t);
    }
-   else if (!CDIF_ReadRawSector(cdc->Cur_CDIF, target, cdc->CurSector, cd_slow_timeout))
+   else if (!cd_read_timed(cdc, target, cd_slow_timeout))
    {
       /* A false return is NOT necessarily slow media.  CDIF_ReadRawSector
        * takes an unsigned LBA, so the lead-in sectors the seek state
@@ -1400,7 +1415,7 @@ void PS_CDC_HandlePlayRead(PS_CDC *cdc)
       }
 
       /* Same intentional-discard contract as above. */
-      (void)CDIF_ReadRawSector(cdc->Cur_CDIF, target, cdc->CurSector, -1);
+      (void)cd_read_timed(cdc, target, -1);
    }
 
    PS_CDC_DecodeSubQ(cdc, target + 2352);

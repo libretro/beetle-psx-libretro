@@ -74,7 +74,7 @@ done
 exe=clut
 gpu_thread=disabled
 run sw_clut_plain 4x
-for gpu_thread in 2 3 4; do
+for gpu_thread in 2 3 4 8; do
    run sw_clut_managed_$gpu_thread 4x GLHOST_PREEMPT=2 GLHOST_LIFETIME=1
    cmp "$OUT/sw_clut_plain.hash" "$OUT/sw_clut_managed_$gpu_thread.hash"
 done

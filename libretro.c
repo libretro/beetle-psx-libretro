@@ -20,6 +20,7 @@
 #include "rhi/rhi_intf.h"
 #include "libretro_cbs.h"
 #include "beetle_psx_globals.h"
+#include <features/features_cpu.h>
 #include "libretro_game_database.h"
 #include "libretro_options.h"
 #include "input.h"
@@ -104,6 +105,7 @@ int filter_mode;
 int crop_overscan = 0;
 
 enum core_timing_fps_modes core_timing_fps_mode = AUTO_TOGGLE_TIMING;
+struct frame_stall psx_frame_stall;
 bool currently_interlaced = true;
 bool interlace_setting_dirty = false;
 uint8_t startup_frame_count = 0;
@@ -6921,6 +6923,20 @@ static bool retro_set_system_av_info(void)
    return environ_cb(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &new_av_info);
 }
 
+/* A frame that held the frontend's loop up for long: where the time went */
+static void report_long_frame(retro_time_t start, uint32_t av_info_us)
+{
+   uint32_t us = (uint32_t)(cpu_features_get_time_usec() - start);
+
+   if (us < 100000 || !log_cb)
+      return;
+   log_cb(RETRO_LOG_WARN, "Frame took %u ms: %u ms building %u pipelines "
+         "on the render thread, %u ms waiting for the CD, %u ms in the "
+         "frontend's AV info change\n", us / 1000,
+         psx_frame_stall.pipeline_us / 1000, psx_frame_stall.pipelines,
+         psx_frame_stall.cd_us / 1000, av_info_us / 1000);
+}
+
 void retro_run(void)
 {
    bool updated = false;
@@ -6936,12 +6952,17 @@ void retro_run(void)
    const uint32_t *pix;
    unsigned        pix_offset;
    unsigned        pitch;
+   retro_time_t    run_start;
+   uint32_t        av_info_us = 0;
 
    /* Defensive: a frontend should not call retro_run before
     * retro_load_game succeeds, but if it does we'd crash on the
     * unconditional PSX_CPU->Run / PSX_FIO->UpdateInput calls below. */
    if (!PSX_CPU || !PSX_FIO || !PSX_CDC)
       return;
+
+   run_start = cpu_features_get_time_usec();
+   memset(&psx_frame_stall, 0, sizeof(psx_frame_stall));
 
    psx_frame_hidden = !frame_shown();
 
@@ -7261,8 +7282,10 @@ void retro_run(void)
    {
       // This may cause video and audio reinit on the frontend, so it may be preferable to
       // set the core option to force progressive or interlaced timings
+      retro_time_t t = cpu_features_get_time_usec();
       if (retro_set_system_av_info())
          interlace_setting_dirty = false;
+      av_info_us = (uint32_t)(cpu_features_get_time_usec() - t);
 
       // If unable to change AV info here, defer to next frame and leave interlace_setting_dirty flagged
    }
@@ -7458,6 +7481,8 @@ void retro_run(void)
    /* LED interface */
    if (led_state_cb)
       retro_led_interface();
+
+   report_long_frame(run_start, av_info_us);
 }
 
 void retro_get_system_info(struct retro_system_info *info)

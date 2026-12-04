@@ -19,6 +19,8 @@
  *   selfcheck: the program checks itself; the word after the iteration
  *     count must stay 0 (no sum check)
  *   LRHOST_VARS: semicolon list of key=value core option overrides.
+ *   LRHOST_SET: semicolon list of key=value@frame: the option changes
+ *     before that frame, as a frontend's menu changes it.
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -37,6 +39,34 @@ static void add_var(const char *k, const char *v)
 { if (n_vars < 512) { var_keys[n_vars] = strdup(k); var_vals[n_vars] = strdup(v); n_vars++; } }
 static const char *find_var(const char *k)
 { int i; for (i = 0; i < n_vars; i++) if (!strcmp(var_keys[i], k)) return var_vals[i]; return NULL; }
+static void set_var(const char *k, const char *v)
+{
+   int i;
+   for (i = 0; i < n_vars; i++)
+      if (!strcmp(var_keys[i], k)) { free(var_vals[i]); var_vals[i] = strdup(v); return; }
+   add_var(k, v);
+}
+static int vars_updated;
+
+/* LRHOST_SET entries whose frame has come */
+static void apply_sets(unsigned frame)
+{
+   const char *sets = getenv("LRHOST_SET");
+   char buf[1024], *tok, *eq, *at;
+   if (!sets)
+      return;
+   snprintf(buf, sizeof(buf), "%s", sets);
+   for (tok = strtok(buf, ";"); tok; tok = strtok(NULL, ";"))
+   {
+      eq = strchr(tok, '=');
+      at = strrchr(tok, '@');
+      if (!eq || !at || at < eq || (unsigned)atoi(at + 1) != frame)
+         continue;
+      *eq = 0; *at = 0;
+      set_var(tok, eq + 1);
+      vars_updated = 1;
+   }
+}
 
 static char sysdir[512] = "/tmp/lrhost_sys";
 static char savedir[512] = "/tmp/lrhost_save";
@@ -104,7 +134,7 @@ static bool env_cb(unsigned cmd, void *data)
          return v != NULL;
       }
       case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
-         *(bool *)data = false; return true;
+         *(bool *)data = vars_updated; vars_updated = 0; return true;
       default:
          return false;
    }
@@ -219,7 +249,10 @@ int main(int argc, char **argv)
       SYM(retro_get_memory_data);
 
       for (i = 0; i < frames; i++)
+      {
+         apply_sets(i);
          retro_run_fn();
+      }
 
       ram = retro_get_memory_data_fn(RETRO_MEMORY_SYSTEM_RAM);
       if (!ram) { fprintf(stderr, "[lrhost] no system RAM\n"); return 3; }

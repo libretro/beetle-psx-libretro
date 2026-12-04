@@ -45,7 +45,7 @@ same()
 for scale in 1x 4x; do
    run inline_$scale $scale disabled
    run inline_states_$scale $scale disabled GLHOST_PREEMPT=1
-   for lanes in 2 3 4; do
+   for lanes in 2 3 4 8; do
       run lanes_${scale}_$lanes $scale $lanes
       same inline_$scale lanes_${scale}_$lanes "$scale, $lanes lanes"
       run states_${scale}_$lanes $scale $lanes GLHOST_PREEMPT=1

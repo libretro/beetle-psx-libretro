@@ -14,6 +14,7 @@
 #include "rhi_intf.h" /* FPS and audio sample rate macros */
 #include "rhi_interpolation.h"
 #include "beetle_psx_globals.h"
+#include <features/features_cpu.h>
 #include "rhi_defer.h"
 #include "tt_trace.h"
 #include <retro_inline.h>
@@ -16619,6 +16620,7 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
    {
       PipelineDesc d;
       VkPipeline   pipeline;
+      retro_time_t t;
 
       commandbuffer_pipeline_desc(self, &d);
       if (device_warm_take(self->device, self->current_program, hash, &pipeline))
@@ -16626,7 +16628,10 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
          device_warm_record(self->device, &d, hash, true);
          return pipeline;
       }
+      t        = cpu_features_get_time_usec();
       pipeline = pipeline_build_compute(&d);
+      psx_frame_stall.pipeline_us += (uint32_t)(cpu_features_get_time_usec() - t);
+      psx_frame_stall.pipelines++;
       if (pipeline != VK_NULL_HANDLE)
          device_warm_record(self->device, &d, hash, true);
       return program_add_pipeline(self->current_program, hash, pipeline);
@@ -16637,6 +16642,7 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
    {
       PipelineDesc d;
       VkPipeline   pipeline;
+      retro_time_t t;
 
       commandbuffer_pipeline_desc(self, &d);
       if (device_warm_take(self->device, self->current_program, hash, &pipeline))
@@ -16644,7 +16650,10 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
          device_warm_record(self->device, &d, hash, false);
          return pipeline;
       }
+      t        = cpu_features_get_time_usec();
       pipeline = pipeline_build_graphics(&d);
+      psx_frame_stall.pipeline_us += (uint32_t)(cpu_features_get_time_usec() - t);
+      psx_frame_stall.pipelines++;
       if (pipeline != VK_NULL_HANDLE)
          device_warm_record(self->device, &d, hash, false);
       return program_add_pipeline(self->current_program, hash, pipeline);
