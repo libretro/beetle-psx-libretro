@@ -693,9 +693,11 @@ static uint32_t gpu_lanes_flags(uint32_t cc, bool cont)
    }
    if (f & GPU_CMD_SERIAL)
       gpu_f_serial = true;
+   /* The command that ends lane 0 drawing alone is still marked: what
+    * it writes, such as a transfer, goes on in bands */
    if (f & GPU_CMD_BANDED)
       gpu_f_serial = false;
-   else if (!gpu_f_serial && !(f & GPU_CMD_WHOLE))
+   if (!gpu_f_serial && !(f & GPU_CMD_WHOLE))
    {
       if (write)
          gpu_tiles_mark(gpu_tiles, GPU.fp_write[0], GPU.fp_write[1]);
@@ -859,7 +861,10 @@ static void gpu_back_push(void)
       g->last_tex_c    = NULL;
       g->pgxp_side     = NULL;
    }
-   gpu_serial          = false;
+   /* The cache the lanes start from may hold lines VRAM no longer
+    * matches: lane 0 draws alone until it is next invalidated, as after
+    * a draw under it */
+   gpu_serial          = gpu_lanes > 1;
    /* The emulation thread works out the lanes' boundaries when they draw
     * bands (GPU_FP) */
    GPU.tc_track        = gpu_lanes > 1;
@@ -870,7 +875,7 @@ static void gpu_back_push(void)
    if ((GPU.InCmd & INCMD_FBWRITE) && gpu_lanes > 1)
       gpu_tiles_mark(gpu_tiles, GPU.FBRW_X | (GPU.FBRW_Y << 16),
             GPU.FBRW_W | (GPU.FBRW_H << 16));
-   gpu_f_serial        = false;
+   gpu_f_serial        = gpu_serial;
    gpu_f_nonempty      = true;
    gpu_disp_sent[0]    = GPU.DisplayMode;
    gpu_disp_sent[1]    = GPU.DisplayFB_YStart;
