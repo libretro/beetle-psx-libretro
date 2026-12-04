@@ -11831,9 +11831,9 @@ struct retro_core_options_v2 options_bg = {
 #define OPTION_VAL_HARDWARE_VK_CA "Maquinari (Vulkan)"
 #define OPTION_VAL_SOFTWARE_CA "Programari"
 #define BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_CA "Memòria intermèdia per programari"
-#define BEETLE_OPT_RENDERER_SOFTWARE_FB_INFO_0_CA NULL
+#define BEETLE_OPT_RENDERER_SOFTWARE_FB_INFO_0_CA "Manté una còpia de resolució nativa de la VRAM dibuixada pel renderitzador de programari juntament amb el renderitzador de maquinari, al fil de la GPU on es pot executar. Les lectures de la VRAM i els estats de desament del joc provenen d'aquesta còpia, exactament com les donaria el maquinari. Desactivats, es tornen a llegir des de la GPU, cosa que atura l'emulació i, a una resolució interna ampliada, dóna al joc píxels reduïts que es poden mostrar com a errors gràfics. Desactivar-ho només estalvia temps quan el fil de la GPU no s'executa: en un sol nucli ràpid, amb una pistola de llum connectada o on no es registren els nuclis de la CPU, tret que es triï un recompte de carrils. Deixeu-ho habilitat si no esteu segur."
 #define BEETLE_OPT_GPU_THREAD_LABEL_CA "Fil de GPU"
-#define BEETLE_OPT_GPU_THREAD_INFO_0_CA NULL
+#define BEETLE_OPT_GPU_THREAD_INFO_0_CA "Dibuixa la imatge del renderitzador de programari i el Framebuffer de programari sota els renderitzadors de maquinari en un fil propi quan la CPU té dos o més nuclis ràpids. 'Activat' també divideix les imatges ampliades entre els nuclis ràpids que queden, en bandes de files; diversos carrils divideixen cada imatge entre aquest nombre de fils. Amb una pistola de llum connectada o on no es registren els nuclis de la CPU, 'Activat' continua dibuixant al fil d'emulació; diversos carrils inicien els fils de totes maneres. La imatge i el temps emulat són els mateixos en qualsevol cas."
 #define OPTION_VAL_1_CA "1 carril"
 #define OPTION_VAL_2_CA "2 carrils"
 #define OPTION_VAL_3_CA "3 carrils"
@@ -11845,117 +11845,117 @@ struct retro_core_options_v2 options_bg = {
 #define OPTION_VAL_24BIT_CA "24 bits (Estàndard)"
 #define OPTION_VAL_30BIT_HDR_CA "30 bits de color (HDR)"
 #define OPTION_VAL_64BIT_SCRGB_CA "Color de 64 bits (HDR, scRGB)"
-#define BEETLE_OPT_HDR_DISPLAY_TRANSFORM_LABEL_CA NULL
-#define BEETLE_OPT_HDR_DISPLAY_TRANSFORM_INFO_0_CA NULL
+#define BEETLE_OPT_HDR_DISPLAY_TRANSFORM_LABEL_CA "Transformació de pantalla (corba de la pantalla)"
+#define BEETLE_OPT_HDR_DISPLAY_TRANSFORM_INFO_0_CA "Com es mapa la imatge a la pantalla HDR i com les zones destacades utilitzen l'espai lliure entre el blanc paper i el pic de la pantalla. \"Reinhard (Genoll suau)\" és la referència: tot fins al blanc paper coincideix exactament amb la sortida de 24 bits i només les zones destacades sobre el blanc s'acosten al pic. \"Genoll exponencial\" és el mateix genoll amb una espatlla més ràpida. Les corbes fílmiques remodelen tot el rang: ACES, Hejl i Unreal eleven els tons mitjans (gris mitjà de 0,18 a aproximadament 0,33) per a un aspecte fílmic més brillant, GT i Hable es mantenen a prop de la referència, i Lottes és molt més fosc i contrastat a canvi del rang de zones destacades més llarg. Cadascuna està fixada de manera que el blanc paper es manté blanc paper i es porta al pic de la pantalla per una espatlla. \"Escala de tons ACES 2.0\" és només aquesta corba, per canal; «ACES 2.0 (Full Output Transform)» és la transformació completa (model d'aparença, compressió de croma i compressió de gamma) que desatura els colors brillants cap al blanc en lloc de deixar que un canal es retalli, i decideix la luminància mateixa a partir del pic de la pantalla. AgX i Khronos PBR Neutral també funcionen en tot el color. Només a la sortida HDR dels renderitzadors de maquinari («Format de color» configurat a 30 bits o scRGB); no té cap efecte sobre el renderitzador de programari ni en mode de 24 bits."
 #define OPTION_VAL_REINHARD_CA "Reinhad (Soft Knee)"
 #define OPTION_VAL_KNEE_EXP_CA "Transició exponencial"
-#define OPTION_VAL_RPLAIN_CA NULL
-#define OPTION_VAL_REXT_CA NULL
-#define OPTION_VAL_JODIE_CA NULL
-#define OPTION_VAL_DEVLIN_CA NULL
+#define OPTION_VAL_RPLAIN_CA "Reinhard (pla)"
+#define OPTION_VAL_REXT_CA "Reinhard (Extensa, blanc 4)"
+#define OPTION_VAL_JODIE_CA "Reinhard-Jodie (Preservar el matís)"
+#define OPTION_VAL_DEVLIN_CA "Reinhard-Devlin (clàssic)"
 #define OPTION_VAL_ACES_CA NULL
-#define OPTION_VAL_ACESFIT_CA NULL
-#define OPTION_VAL_ACES2_CA NULL
-#define OPTION_VAL_ACES2FULL_CA NULL
-#define OPTION_VAL_HEJL_CA NULL
+#define OPTION_VAL_ACESFIT_CA "ACES adaptat (Hill)"
+#define OPTION_VAL_ACES2_CA "Escala de to de ACES 2.0"
+#define OPTION_VAL_ACES2FULL_CA "ACES 2.0 (Transformació total)"
+#define OPTION_VAL_HEJL_CA "Hejl (fílmic)"
 #define OPTION_VAL_FILMICALU_CA NULL
-#define OPTION_VAL_FILMICLOG_CA NULL
+#define OPTION_VAL_FILMICLOG_CA "Fílmic (Sobotka)"
 #define OPTION_VAL_HABLE_CA NULL
-#define OPTION_VAL_HABLE2017_CA NULL
-#define OPTION_VAL_LOTTES_CA NULL
+#define OPTION_VAL_HABLE2017_CA "Hable (2017 por trams)"
+#define OPTION_VAL_LOTTES_CA "Paquets (AMD)"
 #define OPTION_VAL_GT_CA NULL
 #define OPTION_VAL_UNREAL_CA NULL
-#define OPTION_VAL_NEUTRAL_CA NULL
+#define OPTION_VAL_NEUTRAL_CA "PBR neutral de Khronos"
 #define OPTION_VAL_AGX_CA NULL
-#define OPTION_VAL_DRAGO_CA NULL
+#define OPTION_VAL_DRAGO_CA "Drago (logarítmic)"
 #define OPTION_VAL_EXPO_CA "Exponencial"
-#define OPTION_VAL_TUMBLIN_CA NULL
-#define OPTION_VAL_WARD_CA NULL
-#define OPTION_VAL_SCHLICK_CA NULL
-#define BEETLE_OPT_HDR_PEAK_LABEL_CA NULL
-#define BEETLE_OPT_HDR_PEAK_INFO_0_CA NULL
-#define OPTION_VAL_AUTO_BEETLE_OPT_HDR_PEAK_CA NULL
-#define OPTION_VAL_DISPLAY_CA NULL
+#define OPTION_VAL_TUMBLIN_CA "Tumblin-Rushmeier (clàssic)"
+#define OPTION_VAL_WARD_CA "Ward (clàssic, lineal)"
+#define OPTION_VAL_SCHLICK_CA "Schlick (clàssic)"
+#define BEETLE_OPT_HDR_PEAK_LABEL_CA "Lluminositat límit de la pantalla HDR"
+#define BEETLE_OPT_HDR_PEAK_INFO_0_CA "Substitueix la brillantor màxima notificada pel sistema (frontend), valor fins al qual cada corba de transformació de visualització (Display Transform) eleva les altes llums. L'opció «Display» utilitza el valor màxim notificat pel propi panell, sempre que el sistema en tingui constància. L'ACES 2.0 (Full) es parametriza mitjançant aquest únic valor i recalcula les seves taules quan aquest canvia; d'aquesta manera, es reajusta tota la transformació en lloc de limitar-se a escalar la sortida. Manteniu-ho en «Auto», llevat que el sistema no proporcioni cap dada o que la brillantor màxima real de la vostra pantalla difereixi de la declarada. Aquesta funció només s'aplica a la sortida HDR dels renderitzadors per maquinari (amb el paràmetre «Color Format» configurat a 30 bits o scRGB); no té cap efecte en el renderitzador per programari ni en el mode de 24 bits."
+#define OPTION_VAL_AUTO_BEETLE_OPT_HDR_PEAK_CA "Automàtic (pregunta al front-end)"
+#define OPTION_VAL_DISPLAY_CA "Pantalla (pic declarat per la pantalla)"
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_CA NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_CA NULL
 #define OPTION_VAL_1000_CA NULL
 #define OPTION_VAL_1500_CA NULL
 #define OPTION_VAL_2000_CA NULL
 #define OPTION_VAL_4000_CA NULL
-#define BEETLE_OPT_HDR_EXPANSION_LABEL_CA NULL
-#define BEETLE_OPT_HDR_EXPANSION_INFO_0_CA NULL
+#define BEETLE_OPT_HDR_EXPANSION_LABEL_CA "Expansió de HDR"
+#define BEETLE_OPT_HDR_EXPANSION_INFO_0_CA "El contingut de PlayStation és de rang estàndard, de manera que, sense expansió, només la barreja additiva s'eleva per sobre del blanc del paper. L'expansió eleva la part superior de la gamma a l'espai interior HDR, de manera que les zones lluminoses llegeixen més brillants que el blanc; els tons mitjans per sota del genoll no es mouen mai. \"Mapa de tons invers\" amplia cada canal per si sol i sobresatura els colors brillants; \"Hue-Preserving\" expandeix el canal més brillant i escala els altres amb ell, de manera que un reflex s'il·lumina al llarg del seu propi color. S'aplica a totes les corbes de transformació de visualització, excepte els genolls suaus i exponencials. Només a la sortida HDR dels renderitzadors de maquinari ('Format de color' establert a 30 bits o scRGB); cap efecte en el renderitzador de programari o en mode de 24 bits."
 #define OPTION_VAL_DISABLED_CA "Cap"
-#define OPTION_VAL_INVERSE_CA NULL
-#define OPTION_VAL_HUE_CA NULL
-#define BEETLE_OPT_HDR_HIGHLIGHT_HUE_LABEL_CA NULL
-#define BEETLE_OPT_HDR_HIGHLIGHT_HUE_INFO_0_CA NULL
+#define OPTION_VAL_INVERSE_CA "Mapa de tons invertit (Expansió bàsica)"
+#define OPTION_VAL_HUE_CA "Expansió de preservació de matís"
+#define BEETLE_OPT_HDR_HIGHLIGHT_HUE_LABEL_CA "Preservació de matís de brillantor"
+#define BEETLE_OPT_HDR_HIGHLIGHT_HUE_INFO_0_CA "Preserva el to de les zones de llum saturades sota les corbes de transformació de visualització (*Display Transform*) aplicades a cada canal. Sense aquesta funció, un color intens satura un canal rere l'altre, i el seu to es desplaça cap al canal que roman actiu: un taronja intens esdevé groc i, posteriorment, blanc. Amb aquesta funció, el color es barreja cap a un punt àlgid acromàtic —en una proporció equivalent a la compressió aplicada a aquest punt—, de manera que es desatura mantenint el seu to original. Aquest comportament ja està implementat a ACES 2.0 (Full), AgX i Khronos PBR Neutral. Només s'aplica a la sortida HDR dels renderitzadors per maquinari (*hardware renderers*) —amb el paràmetre «Color Format» configurat a 30 bits o scRGB—; no té cap efecte en el renderitzador per programari (*software renderer*) ni en el mode de 24 bits."
 #define BEETLE_OPT_HDR_ACES2_SURROUND_LABEL_CA NULL
-#define BEETLE_OPT_HDR_ACES2_SURROUND_INFO_0_CA NULL
+#define BEETLE_OPT_HDR_ACES2_SURROUND_INFO_0_CA "La compensació de l'entorn de visualització de la transformació ACES 2.0 completa: «dim» (tènue) és la hipòtesi de referència; «dark» (fosc) és adequat per a una sala a les fosques, i «average» (mitjà), per a una sala ben il·luminada. Si es modifica, es tornen a calcular les taules de transformació. Només afecta l'opció «ACES 2.0 (Full Output Transform)»."
 #define OPTION_VAL_DARK_CA "fosc"
 #define OPTION_VAL_DIM_CA NULL
 #define OPTION_VAL_AVERAGE_CA "mitjana"
-#define BEETLE_OPT_HDR_ACES2_GAMUT_LABEL_CA NULL
-#define BEETLE_OPT_HDR_ACES2_GAMUT_INFO_0_CA NULL
-#define OPTION_VAL_AUTO_BEETLE_OPT_HDR_ACES2_GAMUT_CA NULL
-#define OPTION_VAL_REC2020_CA NULL
-#define OPTION_VAL_P3_CA NULL
-#define OPTION_VAL_REC709_CA NULL
+#define BEETLE_OPT_HDR_ACES2_GAMUT_LABEL_CA "ACES 2.0: límit de gamma de colors"
+#define BEETLE_OPT_HDR_ACES2_GAMUT_INFO_0_CA "La gamma cap a la qual la transformació completa ACES 2.0 comprimeix el color. Com que la compressió de gamma trasllada els colors que queden fora de rang fins a un límit, aquest límit hauria de coincidir amb el de la pantalla real. L'opció «Auto» utilitza els primaris propis de la pantalla si el sistema els comunica; en cas contrari, empra P3-D65, un espai al qual s'acosten la majoria de pantalles HDR. Si es manté configurat en Rec.2020 en un panell P3, la compressió s'atura abans d'hora i és el mateix panell el que retalla la diferència. Només afecta l'opció «ACES 2.0 (Full Output Transform)»."
+#define OPTION_VAL_AUTO_BEETLE_OPT_HDR_ACES2_GAMUT_CA "Automàtic (el de la pantalla o P3-D65)"
+#define OPTION_VAL_REC2020_CA "Rec.2020 (més ample)"
+#define OPTION_VAL_P3_CA "P3-D65 (la majoria de pantalles HDR)"
+#define OPTION_VAL_REC709_CA "Rec.709 (gamma SDR)"
 #define BEETLE_OPT_HDR_AGX_LOOK_LABEL_CA "AgX: Observa"
-#define BEETLE_OPT_HDR_AGX_LOOK_INFO_0_CA NULL
+#define BEETLE_OPT_HDR_AGX_LOOK_INFO_0_CA "Un etalonatge aplicat exclusivament sota la transformació de visualització AgX. «Punchy» és l'estil oficial —amb un contrast i una saturació més elevats (contrast 1,35 i saturació 1,4)— que s'aplica a la sortida de la transformació."
 #define OPTION_VAL_DEFAULT_CA "per defecte"
 #define OPTION_VAL_PUNCHY_CA "contundent"
 #define BEETLE_OPT_HDR_GT_TOE_LABEL_CA "GR: base"
-#define BEETLE_OPT_HDR_GT_TOE_INFO_0_CA NULL
-#define OPTION_VAL_0_10_CA NULL
+#define BEETLE_OPT_HDR_GT_TOE_INFO_0_CA "On comença la secció lineal de la corba GT (Uchimura). Tot el que queda per sota és el tram inicial (*toe*); per tant, un valor més elevat dona lloc a una transició més llarga i suau des del negre, així com a uns tons mitjans lleugerament més foscos. Només afecta la transformació de visualització GT (*GT Display Transform*)."
+#define OPTION_VAL_0_10_CA "0.10 (base curta)"
 #define OPTION_VAL_0_16_CA NULL
 #define OPTION_VAL_0_22_CA "0.22 (per defecte)"
 #define OPTION_VAL_0_30_CA NULL
-#define OPTION_VAL_0_40_CA NULL
-#define BEETLE_OPT_HDR_GT_LINEAR_LABEL_CA NULL
-#define BEETLE_OPT_HDR_GT_LINEAR_INFO_0_CA NULL
+#define OPTION_VAL_0_40_CA "0,40 (base llarga)"
+#define BEETLE_OPT_HDR_GT_LINEAR_LABEL_CA "GT: longitud lineal"
+#define BEETLE_OPT_HDR_GT_LINEAR_INFO_0_CA "La longitud del tram central recte de la corba GT (Uchimura) abans que comenci el seu revolt. Un tram més curt fa que les altes llums comencin a comprimir-se abans. Només afecta la transformació de visualització GT (GT Display Transform)."
 #define OPTION_VAL_0_20_CA NULL
 #define OPTION_VAL_0_40_BEETLE_OPT_HDR_GT_LINEAR_CA "0.40 (per defecte)"
 #define OPTION_VAL_0_50_CA "0,50"
 #define OPTION_VAL_0_70_CA NULL
-#define BEETLE_OPT_HDR_FILMICLOG_CONTRAST_LABEL_CA NULL
-#define BEETLE_OPT_HDR_FILMICLOG_CONTRAST_INFO_0_CA NULL
-#define OPTION_VAL_VERYLOW_CA NULL
+#define BEETLE_OPT_HDR_FILMICLOG_CONTRAST_LABEL_CA "Fílmic: contrast"
+#define BEETLE_OPT_HDR_FILMICLOG_CONTRAST_INFO_0_CA "Quina de les set corbes de contrast «Filmic» de Troy Sobotka utilitza la transformació de visualització «Filmic (Sobotka)», des de les ombres aclarides fins a les ombres totalment enfosquides (esclafades). Cadascuna és una taula de consulta (LUT) creada específicament. Només afecta la transformació de visualització «Filmic (Sobotka)»."
+#define OPTION_VAL_VERYLOW_CA "Molt baix (més detall en les ombres)"
 #define OPTION_VAL_LOW_CA "Baix"
 #define OPTION_VAL_MEDIUM_CA "Mig"
-#define OPTION_VAL_BASE_CA NULL
+#define OPTION_VAL_BASE_CA "Base (per defecte)"
 #define OPTION_VAL_MEDHIGH_CA "Mitjà alt"
 #define OPTION_VAL_HIGH_CA "Alt"
-#define OPTION_VAL_VERYHIGH_CA NULL
-#define BEETLE_OPT_HDR_FILMICLOG_RANGE_LABEL_CA NULL
-#define BEETLE_OPT_HDR_FILMICLOG_RANGE_INFO_0_CA NULL
-#define OPTION_VAL_4_BEETLE_OPT_HDR_FILMICLOG_RANGE_CA NULL
-#define OPTION_VAL_6_BEETLE_OPT_HDR_FILMICLOG_RANGE_CA NULL
-#define OPTION_VAL_8_BEETLE_OPT_HDR_FILMICLOG_RANGE_CA NULL
-#define OPTION_VAL_10_CA NULL
-#define BEETLE_OPT_HDR_BLOOM_LABEL_CA NULL
-#define BEETLE_OPT_HDR_BLOOM_INFO_0_CA NULL
+#define OPTION_VAL_VERYHIGH_CA "Molt alt (més pèrdues)"
+#define BEETLE_OPT_HDR_FILMICLOG_RANGE_LABEL_CA "Filmic: Rang de brillantor"
+#define BEETLE_OPT_HDR_FILMICLOG_RANGE_INFO_0_CA "Quants passos per sobre del gris mitjà arriba la codificació logarítmica de la transformació de visualització «Filmic (Sobotka)» abans de saturar-se. Un nombre més elevat de passos permet mantenir distingible el contingut molt brillant, a canvi d'una imatge més plana. Només afecta la transformació de visualització «Filmic (Sobotka)»."
+#define OPTION_VAL_4_BEETLE_OPT_HDR_FILMICLOG_RANGE_CA "4 aturades (Blender per defecte)"
+#define OPTION_VAL_6_BEETLE_OPT_HDR_FILMICLOG_RANGE_CA "6 aturades (saturades a 64)"
+#define OPTION_VAL_8_BEETLE_OPT_HDR_FILMICLOG_RANGE_CA "8 aturades (saturades a 256)"
+#define OPTION_VAL_10_CA "10 aturades (saturades a 1024)"
+#define BEETLE_OPT_HDR_BLOOM_LABEL_CA "Brillantor HDR"
+#define BEETLE_OPT_HDR_BLOOM_INFO_0_CA "Floració multibanda per a les sortides HDR (renderitzadors de maquinari, format de color HDR de 30 bits o scRGB de 16 bits). El contingut brillant s'extreu en llum lineal, es difumina a dues escales (un nucli compacte i una boira àmplia) i s'afegeix abans de la transformació de pantalla, de manera que la brillantor realment supera el blanc del paper i aterra al marge HDR. Compressió amb luciérnaga durant l'extracció, de manera que un sol tèxel brillant no pot fer que l'halo parpellegi. \"Desactivat\" (per defecte) deixa la imatge com abans."
 #define OPTION_VAL_SUBTLE_CA "Subtil"
 #define OPTION_VAL_STANDARD_CA "Estàndard"
 #define OPTION_VAL_INTENSE_CA "Intens"
-#define BEETLE_OPT_HDR_BLOOM_SELECT_LABEL_CA NULL
-#define BEETLE_OPT_HDR_BLOOM_SELECT_INFO_0_CA NULL
+#define BEETLE_OPT_HDR_BLOOM_SELECT_LABEL_CA "Luminositat de HDR: Selecció"
+#define BEETLE_OPT_HDR_BLOOM_SELECT_INFO_0_CA "El que compta com a punt culminant per a \"HDR Bloom\". \"Classic\" manté el llindar de 0,70 contra el qual es va ajustar la floració. \"Curve Knee\" el deriva de la Transformació de Visualització activa: l'inici de compressió de 0,76 de Neutral, o l'inici de l'espatlla resolt de GT, de manera que la floració selecciona exactament els píxels que la corba comprimirà. Altres corbes mantenen 0,70."
 #define OPTION_VAL_CLASSIC_CA "Clàssic"
 #define OPTION_VAL_KNEE_CA "Transició de corba"
-#define BEETLE_OPT_HDR_BLOOM_RANGE_LABEL_CA NULL
-#define BEETLE_OPT_HDR_BLOOM_RANGE_INFO_0_CA NULL
-#define OPTION_VAL_STANDARD_BEETLE_OPT_HDR_BLOOM_RANGE_CA NULL
+#define BEETLE_OPT_HDR_BLOOM_RANGE_LABEL_CA "Brillantor HDR: Rang"
+#define BEETLE_OPT_HDR_BLOOM_RANGE_INFO_0_CA "Quanta brillantor pot portar l'extracció de floració. El pas brillant limita el que extreu de manera que un texel calent no pot fer parpellejar l'halo; 'Estàndard' limita cada extracció per sota d'1.0, de manera que les fonts molt brillants i moderadament brillants floreixen igual. 'Ampla' i 'Més ampla' mantenen la propietat antiparpelleig però permeten que una font més brillant floreixi més brillantment. Mostra més amb Additive Overbrillant i una corba amb headroom, com ara ACES 2.0 o Filmic."
+#define OPTION_VAL_STANDARD_BEETLE_OPT_HDR_BLOOM_RANGE_CA "Estàndard (limitat)"
 #define OPTION_VAL_WIDE_CA "Ampli (4x)"
 #define OPTION_VAL_WIDEST_CA "Ampli (16x)"
-#define BEETLE_OPT_HDR_BLOOM_CONVOLUTION_LABEL_CA NULL
-#define BEETLE_OPT_HDR_BLOOM_CONVOLUTION_INFO_0_CA NULL
-#define BEETLE_OPT_HDR_HALATION_LABEL_CA NULL
-#define BEETLE_OPT_HDR_HALATION_INFO_0_CA NULL
+#define BEETLE_OPT_HDR_BLOOM_CONVOLUTION_LABEL_CA "Lluminositat de HDR: convolució"
+#define BEETLE_OPT_HDR_BLOOM_CONVOLUTION_INFO_0_CA "Substitueix les dues escales de desenfocament fixes de la floració per una piràmide de sis octaves acumulada amb un filtre de tenda: una aproximació d'una dispersió de punts ampla i de cua gruixuda. La resplendor arriba molt més lluny i s'esvaeix suaument en lloc d'aturar-se a la vora del nucli del desenfocament. L'energia total de la floració és la mateixa, de manera que els nuclis són més suaus i s'escampen més àmpliament. Necessita una \"floració HDR\"."
+#define BEETLE_OPT_HDR_HALATION_LABEL_CA "Efecte halo en HDR"
+#define BEETLE_OPT_HDR_HALATION_INFO_0_CA "Escalfa la floració al voltant de les zones brillants cap a un vermell-taronja, com ho fa la pel·lícula: la llum que passa a través de l'emulsió es dispersa per la base i torna envermellida. Tenyeix la floració existent en lloc d'afegir una passada, per la qual cosa necessita una \"floració HDR\". Es combina naturalment amb la transformació de pantalla fílmica però no hi està vinculada."
 #define OPTION_VAL_STRONG_CA "Fort"
-#define BEETLE_OPT_HDR_CHROMATIC_LABEL_CA NULL
-#define BEETLE_OPT_HDR_CHROMATIC_INFO_0_CA NULL
+#define BEETLE_OPT_HDR_CHROMATIC_LABEL_CA "Aberació cromàtica de HDR"
+#define BEETLE_OPT_HDR_CHROMATIC_INFO_0_CA "Separa lleugerament el vermell i el blau cap a les vores de l'enquadrament, tal com fa una lent quan enfoca diferents longituds d'ona amb augments diferents. L'efecte augmenta amb el quadrat de la distància des del centre, de manera que la part central es manté neta i només es produeix desplaçament cromàtic a les cantonades. El desplaçament és una fracció fixa de l'enquadrament, per la qual cosa l'aspecte és el mateix independentment de la resolució interna. S'aplica a les sortides HDR."
 #define OPTION_VAL_HEAVY_CA "Intens"
-#define BEETLE_OPT_HDR_POST_COMPACT_LABEL_CA NULL
-#define BEETLE_OPT_HDR_POST_COMPACT_INFO_0_CA NULL
+#define BEETLE_OPT_HDR_POST_COMPACT_LABEL_CA "Postprocessat de HDR: Compactar imatges intermèdies"
+#define BEETLE_OPT_HDR_POST_COMPACT_INFO_0_CA "Emmagatzema les imatges en què treballen els efectes de postproducció HDR (l'escena a mida completa i la cadena de floració) com a floats de 32 bits empaquetats (11/11/10 bits) en lloc de half floats de 64 bits, reduint a la meitat el trànsit de memòria dels efectes. Val la pena en GPU integrades i mòbils, on aquest trànsit és una part real del fotograma. La imatge canvia lleugerament: uns quants passos de sortida HDR de 10 bits com a màxim, fins a uns sis en blau amb una brillantor de floració tènue. Només importa mentre la floració HDR o l'aberració cromàtica HDR estan activades, a les sortides HDR."
 #define BEETLE_OPT_SRC_PRIMARIES_LABEL_CA "Colors primaris d'origen"
 #define BEETLE_OPT_SRC_PRIMARIES_INFO_0_CA "Selecciona les cromatismes contra les quals s'interpreten els colors del joc. El contingut de PSX no es va crear en una pantalla Rec.709 moderna, i els colors reals que representa un valor RGB determinat depenen del monitor en què es va crear. Això és independent del \"cable de vídeo analògic\": els primaris pertanyen a la pantalla de creació, no al cable, de manera que també s'aplica a la sortida RGB. \"Rec.709\" (per defecte) deixa la imatge coincidint amb la ruta de 24 bits. \"SMPTE-C\" és l'estàndard d'estudi de l'era NTSC i canvia el color al voltant d'un 6%. \"EBU\" és l'equivalent a PAL i difereix de Rec.709 només en verd, al voltant d'un 4%. \"NTSC 1953\" és l'estàndard original de la FCC, dramàticament més ampli: el seu verd es troba un 40% fora de Rec.709 i només es pot representar en una pantalla HDR de gamma àmplia. \"Auto\" selecciona SMPTE-C o EBU de la regió del disc. També funciona en mode de 24 bits, tot i que totes les opcions mapegen alguns colors fora de Rec.709 i una pantalla estàndard els retalla; \"NTSC 1953\" en particular només es mostra correctament en una pantalla HDR de gamma ampla."
 #define OPTION_VAL_OFF_CA "Rec.709 (Correspon 24 bits)"
@@ -12211,7 +12211,7 @@ struct retro_core_options_v2 options_bg = {
 #define BEETLE_OPT_SPU_SILENT_VOICE_INFO_0_CA "Omet el processament per mostres de les veus o canals de les quals l'embolcall hagi acabat completament. La sortida de so és idèntica i l'optimització es desactivarà automàticament quan es faci servir el IRQ de la SPU. Estalvia entre un 5% i 10% aproximadament de la duració dels fotogrames. Desactiva aquesta opció per tenir un precissió total en l'estat dels registres de la SPU."
 #define BEETLE_OPT_CPU_DYNAREC_LABEL_CA NULL
 #define BEETLE_OPT_CPU_DYNAREC_INFO_0_CA "Recompila de forma dinàmica les instruccions de la CPU a instruccions natives. Més ràpid que l'intèrpret, pels intervals de la CPU són menys precisos i pot provocar errors."
-#define OPTION_VAL_DISABLED_BEETLE_OPT_CPU_DYNAREC_CA NULL
+#define OPTION_VAL_DISABLED_BEETLE_OPT_CPU_DYNAREC_CA "Desactivat (Intèrpret Beetle)"
 #define OPTION_VAL_EXECUTE_CA "Màxim rendiment"
 #define OPTION_VAL_RUN_INTERPRETER_CA "Intèrpret Lightrec"
 #define BEETLE_OPT_DYNAREC_INVALIDATE_LABEL_CA "Invalidar el codi Dynarec"
@@ -12245,7 +12245,7 @@ struct retro_core_options_v2 options_bg = {
 #define OPTION_VAL_BOB_OFFSET_CA NULL
 #define OPTION_VAL_FASTMAD_CA "FastMAD (Moviment adaptatiu)"
 #define BEETLE_OPT_FRAME_DUPING_LABEL_CA "Omissió de fotogrames"
-#define BEETLE_OPT_FRAME_DUPING_INFO_0_CA NULL
+#define BEETLE_OPT_FRAME_DUPING_INFO_0_CA "Feu que la interfície repeteixi el fotograma anterior quan el joc no tingui res nou per mostrar, en lloc que el nucli el torni a enviar. Gràcies a l'opció «Omet fotogrames duplicats» de la interfície, aquestes repeticions no es mostren; d'aquesta manera, la pantalla rep la taxa de fotogrames pròpia del joc (útil per a eines de generació i interpolació de fotogrames)."
 #define BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_LABEL_CA "Anul·la la velocitat de sincronització PAL"
 #define BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_INFO_0_CA "A causa de la diferència entre estàndards, els jocs PAL solen semblar més lents que les seves versions en NTSC, tant americanes com japoneses. Aquesta opció pot anul·lar la velocitat del vídeo PAL per intentar executar aquests jocs amb la velocitat de fotogrames NTSC."
 #define BEETLE_OPT_ASPECT_RATIO_LABEL_CA "Relació d'aspecte del nucli"
@@ -40981,8 +40981,8 @@ struct retro_core_options_v2 options_eo = {
 #define OPTION_VAL_HARDWARE_VK_ES NULL
 #define OPTION_VAL_SOFTWARE_ES NULL
 #define BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_ES "Búfer de fotogramas por software"
-#define BEETLE_OPT_RENDERER_SOFTWARE_FB_INFO_0_ES NULL
-#define BEETLE_OPT_GPU_THREAD_LABEL_ES NULL
+#define BEETLE_OPT_RENDERER_SOFTWARE_FB_INFO_0_ES "Conserva una copia de la VRAM dibujada en su resolución nativa por el renderizador por software junto con el renderizador por hardware en el hilo de la GPU donde pueda ejecutarse. Las lecturas de la VRAM y los guardados rápidos del juego vendrán de dicha copia, tal y como la crearía el hardware original. Al desactivar esta opción se cotejarán con la GPU, que paralizará la emulación y, si se usa una resolución interna reescalada, hará que el juego tenga píxeles escalados que puedan muestrar errores gráficos. Desactivar esta opción solo ahorrará tiempo si el hilo de la GPU no se ejecuta: en un núcleo rápido, al conectar una lightgun, o si no se declaran los hilos de la CPU (a no ser que se indique un número de vías). En caso de duda, deja esta opción activada."
+#define BEETLE_OPT_GPU_THREAD_LABEL_ES "Hilo de la GPU"
 #define BEETLE_OPT_GPU_THREAD_INFO_0_ES NULL
 #define OPTION_VAL_1_ES NULL
 #define OPTION_VAL_2_ES NULL
@@ -41262,9 +41262,9 @@ struct retro_core_options_v2 options_eo = {
 #define BEETLE_OPT_ANALOG_TOGGLE_HOLD_LABEL_ES "Tiempo de espera para la combinación del modo analógico"
 #define BEETLE_OPT_ANALOG_TOGGLE_HOLD_INFO_0_ES "El tiempo que se deben mantener pulsados los botones de la combinación del modo analógico."
 #define OPTION_VAL_0_ES "Espera de 0 segundos"
-#define OPTION_VAL_1_BEETLE_OPT_ANALOG_TOGGLE_HOLD_ES NULL
-#define OPTION_VAL_2_BEETLE_OPT_ANALOG_TOGGLE_HOLD_ES NULL
-#define OPTION_VAL_3_BEETLE_OPT_ANALOG_TOGGLE_HOLD_ES NULL
+#define OPTION_VAL_1_BEETLE_OPT_ANALOG_TOGGLE_HOLD_ES "Espera de 1 segundo"
+#define OPTION_VAL_2_BEETLE_OPT_ANALOG_TOGGLE_HOLD_ES "Espera de 2 segundos"
+#define OPTION_VAL_3_BEETLE_OPT_ANALOG_TOGGLE_HOLD_ES "Espera de 3 segundos"
 #define OPTION_VAL_4_BEETLE_OPT_ANALOG_TOGGLE_HOLD_ES "Espera de 4 segundos"
 #define OPTION_VAL_5_BEETLE_OPT_ANALOG_TOGGLE_HOLD_ES "Espera de 5 segundos"
 #define BEETLE_OPT_ENABLE_MULTITAP_PORT1_LABEL_ES "Multitap del puerto 1"
@@ -55556,62 +55556,62 @@ struct retro_core_options_v2 options_ga = {
 #define OPTION_VAL_HARDWARE_VK_GL NULL
 #define OPTION_VAL_SOFTWARE_GL NULL
 #define BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_GL NULL
-#define BEETLE_OPT_RENDERER_SOFTWARE_FB_INFO_0_GL NULL
-#define BEETLE_OPT_GPU_THREAD_LABEL_GL NULL
-#define BEETLE_OPT_GPU_THREAD_INFO_0_GL NULL
-#define OPTION_VAL_1_GL NULL
-#define OPTION_VAL_2_GL NULL
-#define OPTION_VAL_3_GL NULL
-#define OPTION_VAL_4_GL NULL
-#define OPTION_VAL_6_GL NULL
-#define OPTION_VAL_8_GL NULL
+#define BEETLE_OPT_RENDERER_SOFTWARE_FB_INFO_0_GL "Mantén unha copia da memoria de vídeo VRAM á resolución nativa, xerada polo procesador gráfico por soporte lóxico xunto co procesador gráfico por soporte físico, no fío da GPU cando este poida executarse. As lecturas da VRAM que realiza o xogo e os estados gardados obtéñense entón desa copia, exactamente como os proporcionaría o soporte físico. Se se desactiva esta opción, os datos léense de novo desde a GPU, o que interrompe a emulación e, cando se utiliza unha resolución interna ampliada, proporciona ao xogo píxeles reducidos que poden provocar erros gráficos. Desactivar esta opción só aforra tempo cando o fío da GPU non se executa: nun único núcleo rápido, cando hai unha pistola óptica conectada ou cando non se informa do número de núcleos da CPU, agás que se escolla un número de vías de procesamento. Se non estás seguro, deixa esta opción activada."
+#define BEETLE_OPT_GPU_THREAD_LABEL_GL "Fío da GPU"
+#define BEETLE_OPT_GPU_THREAD_INFO_0_GL "Debuxa a imaxe do renderizador por soporte lóxico e o búfer de fotogramas por soporte lóxico Framebuffer dos renderizadores por soporte físico nun fío de execución independente, cando a CPU dispón de dous ou máis núcleos rápidos. A opción «Activado» tamén distribúe as imaxes ampliadas entre os núcleos rápidos restantes, dividíndoas en bandas de filas. Un número de canles divide cada imaxe entre ese número de fíos. Se hai unha pistola de luz conectada ou non se detecta o número de núcleos da CPU, «Activado» mantén o debuxado no fío de emulación; ao seleccionar un número de canles, os fíos créanse igualmente. A imaxe e a temporización da emulación son idénticas en ambos os casos."
+#define OPTION_VAL_1_GL "1 canle"
+#define OPTION_VAL_2_GL "2 canles"
+#define OPTION_VAL_3_GL "3 canles"
+#define OPTION_VAL_4_GL "4 canles"
+#define OPTION_VAL_6_GL "6 canles"
+#define OPTION_VAL_8_GL "8 canles"
 #define BEETLE_OPT_COLOR_FORMAT_LABEL_GL "Formato de cor"
-#define BEETLE_OPT_COLOR_FORMAT_INFO_0_GL NULL
+#define BEETLE_OPT_COLOR_FORMAT_INFO_0_GL "Selecciona a profundidade de cor da saída. «24-bit (Standard)» corresponde á saída tradicional de 8 bits por canle. «30-bit Color (HDR)» xera unha saída de 10 bits por canle, codificada mediante PQ e co espazo de cor Rec.2020 (HDR10), para a súa visualización nunha pantalla compatible con HDR. Como o renderizador xa traballa cunha precisión interna superior aos 8 bits, isto reduce tanto as bandas de cor nos degradados ampliados como permite que os elementos luminosos superen o nivel de branco SDR. «64-bit Color (HDR, scRGB)» xera unha saída de coma flotante de 16 bits, lineal e baseada en Rec.709 (scRGB). Ofrece a mesma imaxe que o HDR de 30 bits, pero sen a cuantización PQ de 10 bits. Ademais, representa as cores fóra do espazo Rec.709 mediante valores negativos, en lugar de empregar un contedor Rec.2020. Se a interface principal (frontend) non admite a entrada scRGB, recorre ao HDR de 30 bits. Ten efecto cos renderizadores por soporte físico Vulkan e OpenGL e require compatibilidade con HDR por parte da interface principal. Se se utiliza o renderizador por soporte lóxico ou a interface principal non pode presentar contido HDR, recorre aos 24 bits. É necesario reiniciar."
 #define OPTION_VAL_24BIT_GL "24 bits (estándar)"
 #define OPTION_VAL_30BIT_HDR_GL "Cor de 30 bits (HDR)"
-#define OPTION_VAL_64BIT_SCRGB_GL NULL
-#define BEETLE_OPT_HDR_DISPLAY_TRANSFORM_LABEL_GL NULL
-#define BEETLE_OPT_HDR_DISPLAY_TRANSFORM_INFO_0_GL NULL
+#define OPTION_VAL_64BIT_SCRGB_GL "Cor de 64 bits (HDR, scRGB)"
+#define BEETLE_OPT_HDR_DISPLAY_TRANSFORM_LABEL_GL "Transformación da pantalla (curva de ton)"
+#define BEETLE_OPT_HDR_DISPLAY_TRANSFORM_INFO_0_GL "Determina como se adapta a imaxe á pantalla HDR e como se aproveita a marxe de luminancia dispoñible entre o branco de referencia e o brillo máximo da pantalla. «Reinhard (Soft Knee)» é a referencia: todo o que está por debaixo do branco de referencia coincide exactamente coa saída de 24 bits, e só as altas luces que superan ese nivel se suavizan progresivamente cara ao brillo máximo. «Exponential Knee» emprega o mesmo tipo de transición, pero cunha adaptación máis rápida nas altas luces. As curvas cinematográficas modifican todo o rango tonal: ACES, Hejl e Unreal elevan os tons medios (o gris medio pasa de 0,18 a aproximadamente 0,33), ofrecendo unha aparencia cinematográfica máis luminosa. GT e Hable mantéñense próximas á curva de referencia. Lottes é considerablemente máis escura e contrastada, a cambio de ofrecer o maior rango para as altas luces. Todas as curvas están axustadas para manter o branco de referencia no seu nivel orixinal e estender os valores superiores ata o brillo máximo da pantalla mediante unha transición progresiva. «ACES 2.0 Tone Scale» aplica unicamente esa curva, por canle. «ACES 2.0 (Full Output Transform)» aplica a transformación completa: modelo de aparencia, compresión da crominancia e compresión da gama de cores (gamut). Isto reduce a saturación das cores brillantes progresivamente cara ao branco, en lugar de permitir que unha das canles chegue ao límite, e determina a luminancia directamente a partir do brillo máximo da pantalla. AgX e Khronos PBR Neutral tamén actúan sobre a cor no seu conxunto. Só se aplica á saída HDR dos renderizadores por hardware («Color Format» configurado en 30 bits ou scRGB). Non ten efecto co renderizador por software nin no modo de 24 bits."
 #define OPTION_VAL_REINHARD_GL "Reinhard (transición suave)"
-#define OPTION_VAL_KNEE_EXP_GL NULL
-#define OPTION_VAL_RPLAIN_GL NULL
-#define OPTION_VAL_REXT_GL NULL
-#define OPTION_VAL_JODIE_GL NULL
-#define OPTION_VAL_DEVLIN_GL NULL
+#define OPTION_VAL_KNEE_EXP_GL "Transición exponencial"
+#define OPTION_VAL_RPLAIN_GL "Reinhard (simple)"
+#define OPTION_VAL_REXT_GL "Reinhard (estendida, branco 4)"
+#define OPTION_VAL_JODIE_GL "Reinhard-Jodie (conservación do ton)"
+#define OPTION_VAL_DEVLIN_GL "Reinhard-Devlin (clásica)"
 #define OPTION_VAL_ACES_GL NULL
-#define OPTION_VAL_ACESFIT_GL NULL
-#define OPTION_VAL_ACES2_GL NULL
-#define OPTION_VAL_ACES2FULL_GL NULL
-#define OPTION_VAL_HEJL_GL NULL
+#define OPTION_VAL_ACESFIT_GL "ACES axustada (Hill)"
+#define OPTION_VAL_ACES2_GL "Escala tonal ACES 2.0"
+#define OPTION_VAL_ACES2FULL_GL "ACES 2.0 (transformación completa da saída)"
+#define OPTION_VAL_HEJL_GL "Hejl (cinematográfica)"
 #define OPTION_VAL_FILMICALU_GL NULL
 #define OPTION_VAL_FILMICLOG_GL NULL
 #define OPTION_VAL_HABLE_GL NULL
-#define OPTION_VAL_HABLE2017_GL NULL
+#define OPTION_VAL_HABLE2017_GL "Hable (por tramos, 2017)"
 #define OPTION_VAL_LOTTES_GL NULL
 #define OPTION_VAL_GT_GL NULL
 #define OPTION_VAL_UNREAL_GL NULL
 #define OPTION_VAL_NEUTRAL_GL NULL
 #define OPTION_VAL_AGX_GL NULL
-#define OPTION_VAL_DRAGO_GL NULL
-#define OPTION_VAL_EXPO_GL NULL
-#define OPTION_VAL_TUMBLIN_GL NULL
-#define OPTION_VAL_WARD_GL NULL
-#define OPTION_VAL_SCHLICK_GL NULL
-#define BEETLE_OPT_HDR_PEAK_LABEL_GL NULL
-#define BEETLE_OPT_HDR_PEAK_INFO_0_GL NULL
-#define OPTION_VAL_AUTO_BEETLE_OPT_HDR_PEAK_GL NULL
-#define OPTION_VAL_DISPLAY_GL NULL
+#define OPTION_VAL_DRAGO_GL "Drago (logarítmica)"
+#define OPTION_VAL_EXPO_GL "Exponencial"
+#define OPTION_VAL_TUMBLIN_GL "Tumblin-Rushmeier (clásica)"
+#define OPTION_VAL_WARD_GL "Ward (clásica, lineal)"
+#define OPTION_VAL_SCHLICK_GL "Schlick (clásica)"
+#define BEETLE_OPT_HDR_PEAK_LABEL_GL "Luminancia máxima da pantalla HDR"
+#define BEETLE_OPT_HDR_PEAK_INFO_0_GL "Substitúe o brillo máximo indicado pola interface principal, ata o que cada curva de transformación da pantalla estende as altas luces. «Display» utiliza o brillo máximo que declara o propio panel, cando a interface principal dispón desa información. ACES 2.0 (Full) está parametrizado por este único valor e recalcula as súas táboas cando cambia. Deste xeito, adapta toda a transformación á pantalla de destino, en lugar de limitarse a escalar a saída. Déixao en «Auto», agás se a interface principal non proporciona esta información ou se o brillo máximo real da pantalla difire do valor declarado. Só se aplica á saída HDR dos renderizadores por hardware («Color Format» configurado en 30 bits ou scRGB). Non ten efecto co renderizador por software nin no modo de 24 bits."
+#define OPTION_VAL_AUTO_BEETLE_OPT_HDR_PEAK_GL "Automático (consultar a interface principal)"
+#define OPTION_VAL_DISPLAY_GL "Pantalla (brillo máximo indicado polo panel)"
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_GL NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_GL NULL
 #define OPTION_VAL_1000_GL NULL
 #define OPTION_VAL_1500_GL NULL
 #define OPTION_VAL_2000_GL NULL
 #define OPTION_VAL_4000_GL NULL
-#define BEETLE_OPT_HDR_EXPANSION_LABEL_GL NULL
-#define BEETLE_OPT_HDR_EXPANSION_INFO_0_GL NULL
+#define BEETLE_OPT_HDR_EXPANSION_LABEL_GL "Expansión HDR"
+#define BEETLE_OPT_HDR_EXPANSION_INFO_0_GL "O contido de PlayStation utiliza un rango dinámico estándar (SDR), polo que, sen expansión, só a mestura aditiva permite superar o nivel do branco de referencia. A expansión eleva o límite superior do rango para aproveitar a marxe de luminancia HDR, facendo que as zonas máis brillantes se vexan máis luminosas ca o branco. Os tons medios situados por debaixo do punto de transición non se modifican. «Mapa de tons invertido» expande cada canle por separado e aumenta en exceso a saturación das cores brillantes. «Expansión con preservación» expande a canle máis brillante e escala as demais na mesma proporción, de maneira que as altas luces aumentan a súa luminosidade mantendo o seu ton de cor. Aplícase con todas as curvas de transformación da pantalla, agás «transición suave» e «transición exponencial». Só se aplica á saída HDR dos renderizadores por soporte físico («Formato de cores» configurado en 30 bits ou scRGB). Non ten efecto co renderizador por software nin no modo de 24 bits."
 #define OPTION_VAL_DISABLED_GL "Ningún"
-#define OPTION_VAL_INVERSE_GL NULL
-#define OPTION_VAL_HUE_GL NULL
+#define OPTION_VAL_INVERSE_GL "Mapeamento tonal inverso (expansión básica)"
+#define OPTION_VAL_HUE_GL "Expansión con conservación do ton"
 #define BEETLE_OPT_HDR_HIGHLIGHT_HUE_LABEL_GL NULL
 #define BEETLE_OPT_HDR_HIGHLIGHT_HUE_INFO_0_GL NULL
 #define BEETLE_OPT_HDR_ACES2_SURROUND_LABEL_GL NULL
@@ -55639,7 +55639,7 @@ struct retro_core_options_v2 options_ga = {
 #define BEETLE_OPT_HDR_GT_LINEAR_LABEL_GL NULL
 #define BEETLE_OPT_HDR_GT_LINEAR_INFO_0_GL NULL
 #define OPTION_VAL_0_20_GL NULL
-#define OPTION_VAL_0_40_BEETLE_OPT_HDR_GT_LINEAR_GL NULL
+#define OPTION_VAL_0_40_BEETLE_OPT_HDR_GT_LINEAR_GL "0.40 (predeterminado)"
 #define OPTION_VAL_0_50_GL NULL
 #define OPTION_VAL_0_70_GL NULL
 #define BEETLE_OPT_HDR_FILMICLOG_CONTRAST_LABEL_GL NULL
@@ -55870,15 +55870,15 @@ struct retro_core_options_v2 options_ga = {
 #define BEETLE_OPT_CROSSHAIR_COLOR_P2_INFO_0_GL "Cor da mira da pistola para o porto 2."
 #define BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_GL "Sensibilidade do rato"
 #define BEETLE_OPT_MOUSE_SENSITIVITY_INFO_0_GL "Sensibilidade do tipo de dispositivo “Rato”."
-#define OPTION_VAL_5_BEETLE_OPT_MOUSE_SENSITIVITY_GL NULL
-#define OPTION_VAL_10_BEETLE_OPT_MOUSE_SENSITIVITY_GL NULL
+#define OPTION_VAL_5_BEETLE_OPT_MOUSE_SENSITIVITY_GL "5 %"
+#define OPTION_VAL_10_BEETLE_OPT_MOUSE_SENSITIVITY_GL "10 %"
 #define OPTION_VAL_15_GL NULL
 #define OPTION_VAL_20_GL NULL
-#define OPTION_VAL_25_BEETLE_OPT_MOUSE_SENSITIVITY_GL NULL
+#define OPTION_VAL_25_BEETLE_OPT_MOUSE_SENSITIVITY_GL "25 %"
 #define OPTION_VAL_30_GL NULL
 #define OPTION_VAL_35_GL NULL
 #define OPTION_VAL_40_GL NULL
-#define OPTION_VAL_45_BEETLE_OPT_MOUSE_SENSITIVITY_GL NULL
+#define OPTION_VAL_45_BEETLE_OPT_MOUSE_SENSITIVITY_GL "45 %"
 #define OPTION_VAL_55_GL NULL
 #define OPTION_VAL_65_GL NULL
 #define OPTION_VAL_75_GL NULL
@@ -55902,7 +55902,7 @@ struct retro_core_options_v2 options_ga = {
 #define OPTION_VAL_CUBIC_GL "Cuadrático"
 #define BEETLE_OPT_NEGCON_DEADZONE_LABEL_GL NULL
 #define BEETLE_OPT_NEGCON_DEADZONE_INFO_0_GL "Zona morta do stick analóxico esquerdo ao simular a acción de “xirar/rotar” dos dispositivos emulados “neGcon”. Usada para eliminar o desvío do mando. Nota: A maioría dos xogos compatibles con neGcon ofrecen opcións no xogo para configurar o valor da zona morta do “xirar/rotar”. Para evitar perda de precisión, a zona morta no xogo debe establecerse *sempre* a cero. Calquera axuste necesario debe aplicarse *só* a través desta opción do núcleo. Isto é especialmente importante cando a opción “Resposta de xirar/rotar do neGcon” está configurada como “Cuadrática” ou “Cúbica”."
-#define OPTION_VAL_0_BEETLE_OPT_NEGCON_DEADZONE_GL NULL
+#define OPTION_VAL_0_BEETLE_OPT_NEGCON_DEADZONE_GL "0 %"
 #define BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_LABEL_GL "Método de tarxeta de memoria"
 #define BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_INFO_0_GL "Formato de datos de gardado usado para a rañura da tarxeta de memoria esquerda. “Mednafen” pode usarse para compatibilidade coa versión independente de Mednafen. Ao usalo con Beetle PSX, os gardados de Libretro (.srm) e Mednafen (.mcr) teñen formatos internamente idénticos e poden converterse entre si mediante cambio de nome. É necesario reiniciar."
 #define OPTION_VAL_LIBRETRO_GL NULL
@@ -55913,10 +55913,10 @@ struct retro_core_options_v2 options_ga = {
 #define BEETLE_OPT_SHARED_MEMORY_CARDS_INFO_0_GL "Usar tarxetas de memoria compartidas en lugar de tarxetas separadas para cada contido. Nota: se o “Método de tarxeta de memoria” está configurado como “Libretro”, só se verá afectada a rañura de tarxeta 2. É necesario reiniciar."
 #define BEETLE_OPT_MEMCARD_LEFT_INDEX_LABEL_GL "Índice da rañura de tarxeta 1"
 #define BEETLE_OPT_MEMCARD_LEFT_INDEX_INFO_0_GL "Tarxeta de memoria actualmente cargada na rañura esquerda. Esta opción só funcionará se o “Método de tarxeta de memoria” está configurado como Mednafen."
-#define OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_GL NULL
+#define OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_GL "0 (Predeterminado)"
 #define BEETLE_OPT_MEMCARD_RIGHT_INDEX_LABEL_GL "Índice da rañura de tarxeta 2"
 #define BEETLE_OPT_MEMCARD_RIGHT_INDEX_INFO_0_GL "Tarxeta de memoria actualmente cargada na rañura dereita. Esta opción só funcionará se a rañura de tarxeta de memoria 2 está activada."
-#define OPTION_VAL_1_BEETLE_OPT_MEMCARD_RIGHT_INDEX_GL NULL
+#define OPTION_VAL_1_BEETLE_OPT_MEMCARD_RIGHT_INDEX_GL "1 (Predeterminado)"
 #define BEETLE_OPT_LINE_RENDER_LABEL_GL "Corte de liña a cuádruple"
 #define BEETLE_OPT_LINE_RENDER_INFO_0_GL "Algúns xogos (por exemplo, Doom, Hexen, Soul Blade, etc.) debuxan liñas horizontais estirando triángulos dunha altura dun só píxel a través da pantalla, que se rasterizan como unha fila de píxeles no soporte físico orixinal. Este hack detecta estes pequenos triángulos e convérteos en cuadriláteros segundo se requira, permitindo que se mostren correctamente nos motores de soporte físco e a resolucións internas aumentadas. “Agresivo” é necesario para algúns títulos (por exemplo, Dark Forces, Duke Nukem), pero doutra forma pode introducir erros gráficos. Déixeo en “Predeterminado” se non estás seguro."
 #define OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_GL "Por defecto"
@@ -55945,7 +55945,7 @@ struct retro_core_options_v2 options_ga = {
 #define OPTION_VAL_DMA_GL "Só DMA (un pouco máis rápido)"
 #define BEETLE_OPT_DYNAREC_OP_CYCLES_LABEL_GL "Ciclos do dynarec por instrución"
 #define BEETLE_OPT_DYNAREC_OP_CYCLES_INFO_0_GL "Ciclos co dynarec asigna por cada instrución da CPU. '2' é máis rápido, pero a CPU emulada parece ir á metade de velocidade para os xogos que se sincronizan con ela; establece '1' para xogos cuxo streaming de CD se detén ou bloquea baixo o dynarec (p.ex. Parasite Eve 2). A opción '1' asigna dous ciclos aos accesos á memoria e un a todo o demais, achegándose á CPU real."
-#define OPTION_VAL_2_BEETLE_OPT_DYNAREC_OP_CYCLES_GL NULL
+#define OPTION_VAL_2_BEETLE_OPT_DYNAREC_OP_CYCLES_GL "2 (Predeterminado)"
 #define OPTION_VAL_1_BEETLE_OPT_DYNAREC_OP_CYCLES_GL NULL
 #define BEETLE_OPT_DYNAREC_EVENTCYCLES_LABEL_GL "Ciclos de eventos Dynarec DMA/GPU/MDEC/Timer"
 #define BEETLE_OPT_DYNAREC_EVENTCYCLES_INFO_0_GL "Os ciclos máximos executados pola CPU antes de que se comprobe unha actualización de GPU/DMA/MDEC/temporizador, un número maior será máis rápido, ten moito menos impacto no intérprete do escaravello que o dynarec."
@@ -55979,7 +55979,7 @@ struct retro_core_options_v2 options_ga = {
 #define OPTION_VAL_UNCORRECTED_GL "Sen corrixir"
 #define OPTION_VAL_4_3_GL "Forza 4:3"
 #define OPTION_VAL_NTSC_GL "Forzar NTSC"
-#define OPTION_VAL_16_9_BEETLE_OPT_ASPECT_RATIO_GL NULL
+#define OPTION_VAL_16_9_BEETLE_OPT_ASPECT_RATIO_GL "Forzar 16:9"
 #define BEETLE_OPT_CROP_OVERSCAN_LABEL_GL "Recortar Overscan"
 #define BEETLE_OPT_CROP_OVERSCAN_INFO_0_GL "Imaxe totalmente nativa ou sen bordos."
 #define OPTION_VAL_STATIC_GL NULL
@@ -56000,30 +56000,30 @@ struct retro_core_options_v2 options_ga = {
 #define OPTION_VAL_20PX_GL NULL
 #define BEETLE_OPT_IMAGE_OFFSET_LABEL_GL "Imaxe recortada en compensación"
 #define BEETLE_OPT_IMAGE_OFFSET_INFO_0_GL "Desprazamento horizontal cara á dereita (positivo) ou á esquerda (negativo) polo número de píxeles especificado. Pode usarse para corrixir problemas de aliñamento. Só é compatible co motor de soporte lóxico."
-#define OPTION_VAL_12PX_BEETLE_OPT_IMAGE_OFFSET_GL NULL
-#define OPTION_VAL_11PX_BEETLE_OPT_IMAGE_OFFSET_GL NULL
-#define OPTION_VAL_10PX_BEETLE_OPT_IMAGE_OFFSET_GL NULL
-#define OPTION_VAL_9PX_BEETLE_OPT_IMAGE_OFFSET_GL NULL
-#define OPTION_VAL_8PX_BEETLE_OPT_IMAGE_OFFSET_GL NULL
-#define OPTION_VAL_7PX_BEETLE_OPT_IMAGE_OFFSET_GL NULL
-#define OPTION_VAL_6PX_BEETLE_OPT_IMAGE_OFFSET_GL NULL
-#define OPTION_VAL_5PX_BEETLE_OPT_IMAGE_OFFSET_GL NULL
-#define OPTION_VAL_4PX_BEETLE_OPT_IMAGE_OFFSET_GL NULL
-#define OPTION_VAL_3PX_BEETLE_OPT_IMAGE_OFFSET_GL NULL
-#define OPTION_VAL_2PX_BEETLE_OPT_IMAGE_OFFSET_GL NULL
-#define OPTION_VAL_1PX_BEETLE_OPT_IMAGE_OFFSET_GL NULL
-#define OPTION_VAL_1PX_BEETLE_OPT_IMAGE_OFFSET_0_GL NULL
-#define OPTION_VAL_2PX_BEETLE_OPT_IMAGE_OFFSET_0_GL NULL
-#define OPTION_VAL_3PX_BEETLE_OPT_IMAGE_OFFSET_0_GL NULL
-#define OPTION_VAL_4PX_BEETLE_OPT_IMAGE_OFFSET_0_GL NULL
-#define OPTION_VAL_5PX_BEETLE_OPT_IMAGE_OFFSET_0_GL NULL
-#define OPTION_VAL_6PX_BEETLE_OPT_IMAGE_OFFSET_0_GL NULL
-#define OPTION_VAL_7PX_BEETLE_OPT_IMAGE_OFFSET_0_GL NULL
-#define OPTION_VAL_8PX_BEETLE_OPT_IMAGE_OFFSET_0_GL NULL
-#define OPTION_VAL_9PX_BEETLE_OPT_IMAGE_OFFSET_0_GL NULL
-#define OPTION_VAL_10PX_BEETLE_OPT_IMAGE_OFFSET_0_GL NULL
-#define OPTION_VAL_11PX_BEETLE_OPT_IMAGE_OFFSET_0_GL NULL
-#define OPTION_VAL_12PX_BEETLE_OPT_IMAGE_OFFSET_0_GL NULL
+#define OPTION_VAL_12PX_BEETLE_OPT_IMAGE_OFFSET_GL "-12 px"
+#define OPTION_VAL_11PX_BEETLE_OPT_IMAGE_OFFSET_GL "-11 px"
+#define OPTION_VAL_10PX_BEETLE_OPT_IMAGE_OFFSET_GL "-10 px"
+#define OPTION_VAL_9PX_BEETLE_OPT_IMAGE_OFFSET_GL "-9 px"
+#define OPTION_VAL_8PX_BEETLE_OPT_IMAGE_OFFSET_GL "-8 px"
+#define OPTION_VAL_7PX_BEETLE_OPT_IMAGE_OFFSET_GL "-7 px"
+#define OPTION_VAL_6PX_BEETLE_OPT_IMAGE_OFFSET_GL "-6 px"
+#define OPTION_VAL_5PX_BEETLE_OPT_IMAGE_OFFSET_GL "-5 px"
+#define OPTION_VAL_4PX_BEETLE_OPT_IMAGE_OFFSET_GL "-4 px"
+#define OPTION_VAL_3PX_BEETLE_OPT_IMAGE_OFFSET_GL "-3 px"
+#define OPTION_VAL_2PX_BEETLE_OPT_IMAGE_OFFSET_GL "-2 px"
+#define OPTION_VAL_1PX_BEETLE_OPT_IMAGE_OFFSET_GL "-1 px"
+#define OPTION_VAL_1PX_BEETLE_OPT_IMAGE_OFFSET_0_GL "+1 px"
+#define OPTION_VAL_2PX_BEETLE_OPT_IMAGE_OFFSET_0_GL "+2 px"
+#define OPTION_VAL_3PX_BEETLE_OPT_IMAGE_OFFSET_0_GL "+3 px"
+#define OPTION_VAL_4PX_BEETLE_OPT_IMAGE_OFFSET_0_GL "+4 px"
+#define OPTION_VAL_5PX_BEETLE_OPT_IMAGE_OFFSET_0_GL "+5 px"
+#define OPTION_VAL_6PX_BEETLE_OPT_IMAGE_OFFSET_0_GL "+6 px"
+#define OPTION_VAL_7PX_BEETLE_OPT_IMAGE_OFFSET_0_GL "+7 px"
+#define OPTION_VAL_8PX_BEETLE_OPT_IMAGE_OFFSET_0_GL "+8 px"
+#define OPTION_VAL_9PX_BEETLE_OPT_IMAGE_OFFSET_0_GL "+9 px"
+#define OPTION_VAL_10PX_BEETLE_OPT_IMAGE_OFFSET_0_GL "+10 px"
+#define OPTION_VAL_11PX_BEETLE_OPT_IMAGE_OFFSET_0_GL "+11 px"
+#define OPTION_VAL_12PX_BEETLE_OPT_IMAGE_OFFSET_0_GL "+12 px"
 #define BEETLE_OPT_IMAGE_OFFSET_CYCLES_LABEL_GL "Desfase horizontal da imaxe (ciclos de GPU)"
 #define BEETLE_OPT_IMAGE_OFFSET_CYCLES_INFO_0_GL "Valores positivos moven a imaxe cara á dereita, valores negativos moven a imaxe cara á esquerda. Só é compatible cos motores de soporte físico."
 #define BEETLE_OPT_INITIAL_SCANLINE_LABEL_GL "Liña de exploración inicial - NTSC"
@@ -99281,15 +99281,15 @@ struct retro_core_options_v2 options_ru = {
 #define OPTION_VAL_HARDWARE_VK_SK "Hardvér (Vulkan)"
 #define OPTION_VAL_SOFTWARE_SK "Softvér"
 #define BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_SK "Softvérový framebuffer"
-#define BEETLE_OPT_RENDERER_SOFTWARE_FB_INFO_0_SK NULL
-#define BEETLE_OPT_GPU_THREAD_LABEL_SK NULL
-#define BEETLE_OPT_GPU_THREAD_INFO_0_SK NULL
-#define OPTION_VAL_1_SK NULL
-#define OPTION_VAL_2_SK NULL
-#define OPTION_VAL_3_SK NULL
-#define OPTION_VAL_4_SK NULL
-#define OPTION_VAL_6_SK NULL
-#define OPTION_VAL_8_SK NULL
+#define BEETLE_OPT_RENDERER_SOFTWARE_FB_INFO_0_SK "Popri hardvérovom rendereri udržiava kópiu VRAM v natívnom rozlíšení, ktorú kreslí softvérový renderer, na GPU vlákne, kde môže bežať. Čítania VRAM hrou a uložené stavy potom pochádzajú z tejto kópie, presne tak, ako by ich dal hardvér. Keď je vypnuté, čítajú sa späť z GPU, čo zdržiava emuláciu a pri upscalovanom internom rozlíšení dáva hre zmenšené pixely, ktoré sa môžu prejaviť ako grafické chyby. Vypnutie ušetrí čas len tam, kde GPU vlákno nebeží: na jednom rýchlom jadre, s pripojenou svetelnou pištoľou alebo tam, kde sa jadrá CPU nehlásia, ak nie je zvolený počet pruhov. Ak si nie si istý, nechaj zapnuté."
+#define BEETLE_OPT_GPU_THREAD_LABEL_SK "GPU vlákno"
+#define BEETLE_OPT_GPU_THREAD_INFO_0_SK "Kreslí obraz softvérového renderera a Softvérový framebuffer pod hardvérovými renderermi na vlastnom vlákne, keď má CPU dve alebo viac rýchlych jadier. 'Zapnuté' navyše rozdelí upscalované obrazy medzi zvyšné rýchle jadrá, v pásoch riadkov; počet pruhov rozdelí každý obraz medzi toľko vlákien. S pripojenou svetelnou pištoľou alebo tam, kde sa jadrá CPU nehlásia, 'Zapnuté' kreslí ďalej na emulačnom vlákne; počet pruhov vlákna spustí aj tak. Obraz aj emulované časovanie sú v oboch prípadoch rovnaké."
+#define OPTION_VAL_1_SK "1 pruh"
+#define OPTION_VAL_2_SK "2 pruhy"
+#define OPTION_VAL_3_SK "3 pruhy"
+#define OPTION_VAL_4_SK "4 pruhy"
+#define OPTION_VAL_6_SK "6 pruhov"
+#define OPTION_VAL_8_SK "8 pruhov"
 #define BEETLE_OPT_COLOR_FORMAT_LABEL_SK "Formát farieb"
 #define BEETLE_OPT_COLOR_FORMAT_INFO_0_SK "Vyberá farebnú hĺbku výstupu. '24 bitov (štandard)' je historický výstup s 8 bitmi na kanál. '30 bitové farby (HDR)' vydáva 10 bitov na kanál, Rec.2020 kódované PQ (HDR10) na zobrazenie na obrazovke s HDR: vykresľovač už interne pracuje s presnosťou vyššou ako 8 bitov, takže sa tým zmenšia farebné pásy na zväčšených prechodoch a samosvietiaci obsah môže byť nad bielou SDR. '64 bitové farby (HDR, scRGB)' vydáva 16-bitové čísla s pohyblivou čiarkou, lineárne Rec.709 (scRGB): ten istý obraz ako 30-bitové HDR bez 10-bitovej kvantizácie PQ a farby mimo Rec.709 sa prenášajú ako záporné hodnoty, nie cez kontajner Rec.2020; ak frontend neponúka vstup scRGB, použije sa 30-bitové HDR. Platí pre hardvérové vykresľovače Vulkan a OpenGL a vyžaduje podporu HDR vo frontende; so softvérovým vykresľovačom alebo keď frontend nevie zobraziť HDR, použije sa 24 bitov. Vyžaduje reštart."
 #define OPTION_VAL_24BIT_SK "24 bitov (štandard)"
@@ -99378,9 +99378,9 @@ struct retro_core_options_v2 options_ru = {
 #define OPTION_VAL_VERYHIGH_SK "Veľmi vysoký (najviac zatlačené)"
 #define BEETLE_OPT_HDR_FILMICLOG_RANGE_LABEL_SK "Filmic: Rozsah svetiel"
 #define BEETLE_OPT_HDR_FILMICLOG_RANGE_INFO_0_SK "Koľko stupňov expozície nad strednou šedou dosiahne logaritmické kódovanie Transformácie displeja 'Filmic (Sobotka)', kým sa nasýti. Viac stupňov ponechá rozlíšiteľný aj veľmi jasný obsah za cenu plochejšieho obrazu. Ovplyvňuje iba Transformáciu displeja Filmic (Sobotka)."
-#define OPTION_VAL_4_BEETLE_OPT_HDR_FILMICLOG_RANGE_SK NULL
-#define OPTION_VAL_6_BEETLE_OPT_HDR_FILMICLOG_RANGE_SK NULL
-#define OPTION_VAL_8_BEETLE_OPT_HDR_FILMICLOG_RANGE_SK NULL
+#define OPTION_VAL_4_BEETLE_OPT_HDR_FILMICLOG_RANGE_SK "4 stupne (predvolené v Blenderi)"
+#define OPTION_VAL_6_BEETLE_OPT_HDR_FILMICLOG_RANGE_SK "6 stupňov (nasýti sa pri 64)"
+#define OPTION_VAL_8_BEETLE_OPT_HDR_FILMICLOG_RANGE_SK "8 stupňov (nasýti sa pri 256)"
 #define OPTION_VAL_10_SK "10 stupňov (nasýti sa pri 1024)"
 #define BEETLE_OPT_HDR_BLOOM_LABEL_SK "HDR bloom"
 #define BEETLE_OPT_HDR_BLOOM_INFO_0_SK "Viacpásmový bloom pre HDR výstupy (hardvérové renderery, formát farieb 30-bit HDR alebo 16-bit scRGB). Jasný obsah sa vyberie v lineárnom svetle, rozmaže v dvoch mierkach – úzke jadro a široký opar – a pridá sa pred Transformáciou displeja, takže žiara naozaj presahuje papierovú bielu a dostane sa do HDR rezervy. Pri výbere sa stláčajú ojedinelé jasné body, aby jediný jasný texel nerozblikal halo. 'Vypnuté' (predvolené) ponechá obraz ako predtým."
@@ -99562,9 +99562,9 @@ struct retro_core_options_v2 options_ru = {
 #define BEETLE_OPT_ANALOG_TOGGLE_HOLD_LABEL_SK "Oneskorenie podržania DualShock analóg kombinácie"
 #define BEETLE_OPT_ANALOG_TOGGLE_HOLD_INFO_0_SK "Čas podržania tlačidiel kombinácie analógového režimu."
 #define OPTION_VAL_0_SK "Trvanie 0 sekúnd"
-#define OPTION_VAL_1_BEETLE_OPT_ANALOG_TOGGLE_HOLD_SK NULL
-#define OPTION_VAL_2_BEETLE_OPT_ANALOG_TOGGLE_HOLD_SK NULL
-#define OPTION_VAL_3_BEETLE_OPT_ANALOG_TOGGLE_HOLD_SK NULL
+#define OPTION_VAL_1_BEETLE_OPT_ANALOG_TOGGLE_HOLD_SK "Oneskorenie 1 sekunda"
+#define OPTION_VAL_2_BEETLE_OPT_ANALOG_TOGGLE_HOLD_SK "Oneskorenie 2 sekundy"
+#define OPTION_VAL_3_BEETLE_OPT_ANALOG_TOGGLE_HOLD_SK "Oneskorenie 3 sekundy"
 #define OPTION_VAL_4_BEETLE_OPT_ANALOG_TOGGLE_HOLD_SK "Oneskorenie 4 sekundy"
 #define OPTION_VAL_5_BEETLE_OPT_ANALOG_TOGGLE_HOLD_SK "Oneskorenie 5 sekúnd"
 #define BEETLE_OPT_ENABLE_MULTITAP_PORT1_LABEL_SK "Multitap na porte 1"
@@ -99695,7 +99695,7 @@ struct retro_core_options_v2 options_ru = {
 #define OPTION_VAL_BOB_OFFSET_SK NULL
 #define OPTION_VAL_FASTMAD_SK NULL
 #define BEETLE_OPT_FRAME_DUPING_LABEL_SK "Duplikovanie snímok"
-#define BEETLE_OPT_FRAME_DUPING_INFO_0_SK NULL
+#define BEETLE_OPT_FRAME_DUPING_INFO_0_SK "Umožní frontendu zopakovať predchádzajúcu snímku, keď hra nemá nič nové na zobrazenie, namiesto toho, aby ju jadro poslalo znova. S voľbou frontendu 'Preskakovať duplicitné snímky' sa tieto opakovania nezobrazia, takže displej dostane vlastnú snímkovú frekvenciu hry (pre nástroje na generovanie a interpoláciu snímok)."
 #define BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_LABEL_SK "Prepísanie PAL video časovania"
 #define BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_INFO_0_SK "Kvôli odlišným štandardom sa PAL hry oproti americkým alebo japonským NTSC vydaniam často zdajú spomalené. Táto možnosť umožňuje prepísať PAL časovanie a pokúsiť sa tieto hry spustiť s NTSC snímkovou frekvenciou."
 #define BEETLE_OPT_ASPECT_RATIO_LABEL_SK "Pomer strán jadra"
@@ -122475,7 +122475,7 @@ struct retro_core_options_v2 options_val = {
 #define CATEGORY_VIDEO_LABEL_VN NULL
 #define CATEGORY_VIDEO_INFO_0_VN "Thay đổi tỷ lệ khung hình, cắt xén màn hình, bộ lọc video và cài đặt bỏ qua khung hình."
 #define CATEGORY_PGXP_LABEL_VN "PGXP (Đường ống biến đổi hình học chính xác)"
-#define CATEGORY_PGXP_INFO_0_VN "Tùy chọn này kiểm soát các cải tiến có thể cải thiện đồ họa so với máy chơi game gốc. PGXP có thể loại bỏ hiện tượng cong vênh kết cấu và lỗi Z-fighting."
+#define CATEGORY_PGXP_INFO_0_VN "Tùy chọn này kiểm soát các cải tiến có thể cải thiện đồ họa so với máy chơi game gốc. PGXP có thể loại bỏ hiện tượng cong vênh họa tiết và lỗi Z-fighting."
 #define CATEGORY_OSD_LABEL_VN "Hiển thị trên màn hình"
 #define CATEGORY_OSD_INFO_0_VN "Thay đổi thông báo hiển thị trên màn hình."
 #define CATEGORY_INPUT_LABEL_VN "Đều khiển"
@@ -122770,10 +122770,10 @@ struct retro_core_options_v2 options_val = {
 #define BEETLE_OPT_DITHER_MODE_LABEL_VN "Mẫu dither"
 #define BEETLE_OPT_DITHER_MODE_INFO_0_VN "'1x (nguyên bản)' giữ nguyên độ phân giải tạo hiệu ứng nhiễu màu của PS1; 'Độ phân giải nội bộ' sử dụng hiệu ứng nhiễu màu theo độ phân giải nội bộ. Bị tắt trong chế độ HDR."
 #define OPTION_VAL_INTERNAL_RESOLUTION_VN "Độ phân giải nội bộ"
-#define BEETLE_OPT_SCALED_UV_OFFSET_LABEL_VN "Độ lệch UV kết cấu"
-#define BEETLE_OPT_SCALED_UV_OFFSET_INFO_0_VN "Mẫu kết cấu cho đa giác 3D với độ lệch khi độ phân giải nội bộ cao hơn 1x. Giảm các đường nối kết cấu nhưng có thể gây ra lỗi đồ họa không mong muốn."
-#define BEETLE_OPT_FILTER_LABEL_VN "Lọc kết cấu"
-#define BEETLE_OPT_FILTER_INFO_0_VN "“Nearest” mô phỏng phần cứng gốc.“Bilinear” và “3-Point” là các bộ lọc làm mượt, giảm vỡ điểm ảnh bằng cách làm mờ.“SABR”, “xBR”, “JINC2” là các bộ lọc upscale có thể cải thiện độ chi tiết/độ sắc nét của Kết cấu nhưng đòi hỏi hiệu năng cao hơn. Chỉ được hỗ trợ bởi các trình Dựng hình phần cứng."
+#define BEETLE_OPT_SCALED_UV_OFFSET_LABEL_VN "Độ lệch UV họa tiết"
+#define BEETLE_OPT_SCALED_UV_OFFSET_INFO_0_VN "Mẫu họa tiết cho đa giác 3D với độ lệch khi độ phân giải nội bộ cao hơn 1x. Giảm các đường nối họa tiết nhưng có thể gây ra lỗi đồ họa không mong muốn."
+#define BEETLE_OPT_FILTER_LABEL_VN "Lọc họa tiết"
+#define BEETLE_OPT_FILTER_INFO_0_VN "“Nearest” mô phỏng phần cứng gốc.“Bilinear” và “3-Point” là các bộ lọc làm mượt, giảm vỡ điểm ảnh bằng cách làm mờ.“SABR”, “xBR”, “JINC2” là các bộ lọc upscale có thể cải thiện độ chi tiết/độ sắc nét của họa tiết nhưng đòi hỏi hiệu năng cao hơn. Chỉ được hỗ trợ bởi các trình Dựng hình phần cứng."
 #define OPTION_VAL_NEAREST_VN "Gần nhất"
 #define OPTION_VAL_SABR_VN NULL
 #define OPTION_VAL_XBR_VN NULL
@@ -122781,11 +122781,11 @@ struct retro_core_options_v2 options_val = {
 #define OPTION_VAL_3_POINT_VN NULL
 #define OPTION_VAL_JINC2_VN NULL
 #define BEETLE_OPT_FILTER_EXCLUDE_SPRITE_LABEL_VN "Loại trừ Sprites khỏi bộ lọc"
-#define BEETLE_OPT_FILTER_EXCLUDE_SPRITE_INFO_0_VN "Không áp dụng lọc kết cấu cho sprites. Ngăn các đường nối trong nhiều trò chơi với nền được vẽ bằng sprite 2D. Sử dụng cùng với Làm mượt thích ứng hoặc bộ lọc xử lý hậu kỳ khác để đạt hiệu quả tốt nhất."
+#define BEETLE_OPT_FILTER_EXCLUDE_SPRITE_INFO_0_VN "Không áp dụng lọc họa tiết cho sprites. Ngăn các đường nối trong nhiều trò chơi với nền được vẽ bằng sprite 2D. Sử dụng cùng với Làm mượt thích ứng hoặc bộ lọc xử lý hậu kỳ khác để đạt hiệu quả tốt nhất."
 #define OPTION_VAL_OPAQUE_VN "Chỉ mờ đục"
 #define OPTION_VAL_ALL_VN "Mờ đục và bán trong suốt"
 #define BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_LABEL_VN "Loại trừ đa giác 2D khỏi Lọc"
-#define BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_INFO_0_VN "Không áp dụng lọc kết cấu cho đa giác 2D. Các đa giác 2D được phát hiện bằng phương pháp heuristic và có thể xảy ra lỗi. Sử dụng cùng với Làm mượt thích ứng hoặc bộ lọc xử lý hậu kỳ khác để đạt hiệu quả tốt nhất."
+#define BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_INFO_0_VN "Không áp dụng lọc họa tiết cho đa giác 2D. Các đa giác 2D được phát hiện bằng phương pháp heuristic và có thể xảy ra lỗi. Sử dụng cùng với Làm mượt thích ứng hoặc bộ lọc xử lý hậu kỳ khác để đạt hiệu quả tốt nhất."
 #define BEETLE_OPT_ADAPTIVE_SMOOTHING_LABEL_VN "Làm mượt thích ứng"
 #define BEETLE_OPT_ADAPTIVE_SMOOTHING_INFO_0_VN "Làm mượt đồ họa 2D và các phần tử giao diện mà không làm mờ các đối tượng 3D được Dựng hình. Chỉ được hỗ trợ bởi bộ Dựng hình Vulkan."
 #define BEETLE_OPT_SUPER_SAMPLING_LABEL_VN "Siêu lấy mẫu (về độ phân giải gốc)"
@@ -122795,35 +122795,35 @@ struct retro_core_options_v2 options_val = {
 #define OPTION_VAL_1X_VN NULL
 #define BEETLE_OPT_MDEC_YUV_LABEL_VN "Bộ lọc MDEC YUV Chroma"
 #define BEETLE_OPT_MDEC_YUV_INFO_0_VN "Cải thiện chất lượng phát lại FMV bằng cách giảm hiện tượng khối vuông (macroblocking) và răng cưa. Chỉ được hỗ trợ bởi bộ Dựng hình Vulkan."
-#define BEETLE_OPT_TRACK_TEXTURES_LABEL_VN "Theo dõi kết cấu"
-#define BEETLE_OPT_TRACK_TEXTURES_INFO_0_VN "Điều kiện bắt buộc để trích xuất (dump) và thay thế Kết cấu. Rất có thể gây crash trong hầu hết các trò chơi."
-#define BEETLE_OPT_DUMP_TEXTURES_LABEL_VN "Xuất kết cấu"
-#define BEETLE_OPT_DUMP_TEXTURES_INFO_0_VN "Xuất các kết cấu đang dùng vào thư mục <cd>-texture-dump/"
+#define BEETLE_OPT_TRACK_TEXTURES_LABEL_VN "Theo dõi họa tiết"
+#define BEETLE_OPT_TRACK_TEXTURES_INFO_0_VN "Điều kiện bắt buộc để trích xuất (dump) và thay thế họa tiết. Rất có thể gây crash trong hầu hết các trò chơi."
+#define BEETLE_OPT_DUMP_TEXTURES_LABEL_VN "Xuất họa tiết"
+#define BEETLE_OPT_DUMP_TEXTURES_INFO_0_VN "Xuất các họa tiết đang dùng vào thư mục <cd>-texture-dump/"
 #define BEETLE_OPT_HD_DUMP_MODE_LABEL_VN "Chế độ dump HD"
-#define BEETLE_OPT_HD_DUMP_MODE_INFO_0_VN "Cách sắp xếp các kết cấu được trích xuất (thử nghiệm). 'Upload-rect' (mặc định) trích xuất từng vùng tải lên được theo dõi vào <cd>-texture-dump/ (giống Beetle nguyên bản). 'Page-aligned' trích xuất toàn bộ trang kết cấu VRAM vào <cd>-texture-dump-pages/ để tạo các ô kết cấu gọn gàng hơn. 'Both' trích xuất đồng thời vào cả hai thư mục, vì vậy chỉ cần chơi một lần là thu thập được cả hai loại gói kết cấu (các thư mục vẫn được giữ riêng; sau đó chọn loại muốn chỉnh sửa). Các gói Page KHÔNG thể dùng thay thế cho các gói Upload-rect (mã băm bao phủ một vùng khác)."
+#define BEETLE_OPT_HD_DUMP_MODE_INFO_0_VN "Cách sắp xếp các họa tiết được trích xuất (thử nghiệm). 'Upload-rect' (mặc định) trích xuất từng vùng tải lên được theo dõi vào <cd>-texture-dump/ (giống Beetle nguyên bản). 'Page-aligned' trích xuất toàn bộ trang họa tiết VRAM vào <cd>-texture-dump-pages/ để tạo các ô họa tiết gọn gàng hơn. 'Both' trích xuất đồng thời vào cả hai thư mục, vì vậy chỉ cần chơi một lần là thu thập được cả hai loại gói họa tiết (các thư mục vẫn được giữ riêng; sau đó chọn loại muốn chỉnh sửa). Các gói Page KHÔNG thể dùng thay thế cho các gói Upload-rect (mã băm bao phủ một vùng khác)."
 #define OPTION_VAL_UPLOAD_RECT_VN "Upload-rect (khớp với bản gốc master)"
 #define OPTION_VAL_PAGE_ALIGNED_VN "Page-aligned (thử nghiệm)"
 #define OPTION_VAL_BOTH_VN "Both (dump vào cả hai thư mục)"
-#define BEETLE_OPT_REPLACE_TEXTURES_LABEL_VN "Thay thế kết cấu"
-#define BEETLE_OPT_REPLACE_TEXTURES_INFO_0_VN "Thay thế kết cấu bằng các phiên bản HD từ thư mục <cd>-texture-replacements/"
-#define BEETLE_OPT_TEXTURE_DIRECTORY_LABEL_VN "Thư mục Kết cấu HD"
-#define BEETLE_OPT_TEXTURE_DIRECTORY_INFO_0_VN "Nơi lưu các thư mục dump Kết cấu và Kết cấu thay thế. “Content directory” (mặc định) sẽ đặt chúng cạnh tệp game image (hành vi hiện tại). “System directory” / “Save directory” sẽ đặt chúng trong thư mục System hoặc Save đã cấu hình của RetroArch — tức là một vị trí trung tâm cho pack của mọi game (đặt các đường dẫn này trong Settings > Directory). Mỗi game vẫn có thư mục con riêng dạng <name>-texture-dump / -replacements, nên sẽ không bị trùng lẫn giữa các game. Khi đổi tùy chọn này, RetroArch sẽ quét lại Kết cấu thay thế từ thư mục mới."
+#define BEETLE_OPT_REPLACE_TEXTURES_LABEL_VN "Thay thế họa tiết"
+#define BEETLE_OPT_REPLACE_TEXTURES_INFO_0_VN "Thay thế họa tiết bằng các phiên bản HD từ thư mục <cd>-texture-replacements/"
+#define BEETLE_OPT_TEXTURE_DIRECTORY_LABEL_VN "Thư mục họa tiết HD"
+#define BEETLE_OPT_TEXTURE_DIRECTORY_INFO_0_VN "Nơi lưu các thư mục dump họa tiết và họa tiết thay thế. “Content directory” (mặc định) sẽ đặt chúng cạnh tệp game image (hành vi hiện tại). “System directory” / “Save directory” sẽ đặt chúng trong thư mục System hoặc Save đã cấu hình của RetroArch — tức là một vị trí trung tâm cho pack của mọi game (đặt các đường dẫn này trong Settings > Directory). Mỗi game vẫn có thư mục con riêng dạng <name>-texture-dump / -replacements, nên sẽ không bị trùng lẫn giữa các game. Khi đổi tùy chọn này, RetroArch sẽ quét lại họa tiết thay thế từ thư mục mới."
 #define OPTION_VAL_CONTENT_VN "Thư mục nội dung (mặc định)"
 #define OPTION_VAL_SYSTEM_VN "Thư mục hệ thống"
 #define OPTION_VAL_SAVE_VN "Thư mục lưu"
 #define BEETLE_OPT_HD_REPLACEMENT_MODE_LABEL_VN "Chế độ thay thế HD"
-#define BEETLE_OPT_HD_REPLACEMENT_MODE_INFO_0_VN "Khi không tìm thấy Kết cấu HD trong HD Replacement Mode đang dùng, RetroArch sẽ thử kiểm tra thư mục của chế độ còn lại trước khi quay về Kết cấu gốc. Cơ chế này hoạt động theo cả hai chiều: pack upload-rect có thể bù những phần còn thiếu từ pack page-aligned và ngược lại, mà không cần chuyển đổi pack. Hoạt động tốt nhất khi dùng phương pháp cache Lazy."
+#define BEETLE_OPT_HD_REPLACEMENT_MODE_INFO_0_VN "Khi không tìm thấy họa tiết HD trong HD Replacement Mode đang dùng, RetroArch sẽ thử kiểm tra thư mục của chế độ còn lại trước khi quay về họa tiết gốc. Cơ chế này hoạt động theo cả hai chiều: pack upload-rect có thể bù những phần còn thiếu từ pack page-aligned và ngược lại, mà không cần chuyển đổi pack. Hoạt động tốt nhất khi dùng phương pháp cache Lazy."
 #define BEETLE_OPT_HD_REPLACEMENT_FALLBACK_LABEL_VN "Dự phòng thay thế HD chéo chế độ"
-#define BEETLE_OPT_HD_REPLACEMENT_FALLBACK_INFO_0_VN "Khi không tìm thấy Kết cấu HD trong chế độ thay thế HD đang hoạt động, cũng kiểm tra thư mục của chế độ còn lại trước khi quay về Kết cấu gốc. Tính năng này hoạt động theo cả hai chiều: một gói upload-rect có thể bù phần còn thiếu từ gói căn chỉnh theo trang và ngược lại, mà không cần chuyển đổi gói. Hoạt động tốt nhất với phương pháp bộ nhớ đệm nạp khi cần."
+#define BEETLE_OPT_HD_REPLACEMENT_FALLBACK_INFO_0_VN "Khi không tìm thấy họa tiết HD trong chế độ thay thế HD đang hoạt động, cũng kiểm tra thư mục của chế độ còn lại trước khi quay về họa tiết gốc. Tính năng này hoạt động theo cả hai chiều: một gói upload-rect có thể bù phần còn thiếu từ gói căn chỉnh theo trang và ngược lại, mà không cần chuyển đổi gói. Hoạt động tốt nhất với phương pháp bộ nhớ đệm nạp khi cần."
 #define BEETLE_OPT_REDUCE_PALETTE_RANGE_LABEL_VN "Giảm phạm vi bảng màu HD"
-#define BEETLE_OPT_REDUCE_PALETTE_RANGE_INFO_0_VN "Tùy chọn bật thêm. Khi dump/thay thế Kết cấu HD, chỉ băm các mục bảng màu (CLUT) mà Kết cấu thực sự sử dụng thay vì toàn bộ CLUT. Điều này giúp mã băm của Kết cấu bỏ qua các mục bảng màu không dùng đến mà game thường để rác hoặc ghi đè theo thời gian, nhờ đó một Kết cấu thay thế vẫn tiếp tục khớp trong các trường hợp đó — giảm số lượng Kết cấu phải dump và cải thiện đáng kể độ bao phủ khi khớp (hữu ích nhất với Kết cấu 8bpp). Tên tệp không thay đổi về định dạng và vẫn có thể được nạp; các gói cũ dùng toàn bộ bảng màu vẫn tiếp tục khớp khi bật tùy chọn này (trình đối chiếu sẽ quay về mã băm của toàn bộ bảng màu nếu không có tệp giảm phạm vi tương ứng). Áp dụng cho cả hai đường xử lý upload-rect và căn chỉnh theo trang. Hãy dump lại game để tận dụng tính năng này."
-#define BEETLE_OPT_HD_CACHING_METHOD_LABEL_VN "Phương pháp lưu đệm kết cấu HD"
-#define BEETLE_OPT_HD_CACHING_METHOD_INFO_0_VN "Cách các Kết cấu thay thế HD được nạp. “Nạp sẵn” sẽ tải trước toàn bộ các biến thể bảng màu của một Kết cấu khi Kết cấu đó được tải lên (giống Beetle gốc). “Nạp lười” chỉ tải từng cặp Kết cấu + bảng màu khi chúng được vẽ lần đầu, ở chế độ nền (nhẹ hơn; có thể xuất hiện thoáng hiện tượng Kết cấu hiện ra chậm trong lần đầu sử dụng). “Nạp khi cần (đồng bộ)” cũng tải ở lần sử dụng đầu tiên nhưng sẽ chặn bộ Dựng hình cho đến khi sẵn sàng (không có hiện tượng hiện ra chậm, nhưng có thể khựng nhẹ khi nhiều Kết cấu mới xuất hiện cùng lúc). Cả hai đều sử dụng bộ nhớ đệm VRAM/RAM và các mức giới hạn bên dưới."
+#define BEETLE_OPT_REDUCE_PALETTE_RANGE_INFO_0_VN "Tùy chọn bật thêm. Khi dump/thay thế họa tiết HD, chỉ băm các mục bảng màu (CLUT) mà họa tiết thực sự sử dụng thay vì toàn bộ CLUT. Điều này giúp mã băm của họa tiết bỏ qua các mục bảng màu không dùng đến mà game thường để rác hoặc ghi đè theo thời gian, nhờ đó một họa tiết thay thế vẫn tiếp tục khớp trong các trường hợp đó — giảm số lượng họa tiết phải dump và cải thiện đáng kể độ bao phủ khi khớp (hữu ích nhất với họa tiết 8bpp). Tên tệp không thay đổi về định dạng và vẫn có thể được nạp; các gói cũ dùng toàn bộ bảng màu vẫn tiếp tục khớp khi bật tùy chọn này (trình đối chiếu sẽ quay về mã băm của toàn bộ bảng màu nếu không có tệp giảm phạm vi tương ứng). Áp dụng cho cả hai đường xử lý upload-rect và căn chỉnh theo trang. Hãy dump lại game để tận dụng tính năng này."
+#define BEETLE_OPT_HD_CACHING_METHOD_LABEL_VN "Phương pháp lưu đệm họa tiết HD"
+#define BEETLE_OPT_HD_CACHING_METHOD_INFO_0_VN "Cách các họa tiết thay thế HD được nạp. “Nạp sẵn” sẽ tải trước toàn bộ các biến thể bảng màu của một họa tiết khi họa tiết đó được tải lên (giống Beetle gốc). “Nạp lười” chỉ tải từng cặp họa tiết + bảng màu khi chúng được vẽ lần đầu, ở chế độ nền (nhẹ hơn; có thể xuất hiện thoáng hiện tượng họa tiết hiện ra chậm trong lần đầu sử dụng). “Nạp khi cần (đồng bộ)” cũng tải ở lần sử dụng đầu tiên nhưng sẽ chặn bộ Dựng hình cho đến khi sẵn sàng (không có hiện tượng hiện ra chậm, nhưng có thể khựng nhẹ khi nhiều họa tiết mới xuất hiện cùng lúc). Cả hai đều sử dụng bộ nhớ đệm VRAM/RAM và các mức giới hạn bên dưới."
 #define OPTION_VAL_EAGER_VN "Eager (tải trước)"
 #define OPTION_VAL_LAZY_VN "Tải khi cần (bất đồng bộ, theo yêu cầu)"
 #define OPTION_VAL_LAZY_SYNC_VN "Tải khi cần (đồng bộ, không hiện trễ)"
-#define BEETLE_OPT_HD_CACHE_VRAM_BUDGET_LABEL_VN "Giới hạn bộ nhớ đệm VRAM cho kết cấu HD"
-#define BEETLE_OPT_HD_CACHE_VRAM_BUDGET_INFO_0_VN "Dung lượng VRAM tối đa được sử dụng để lưu trữ các kết cấu HD thay thế đã nạp. Mức cao giúp duy trì nhiều kết cấu sẵn sàng hơn (giúp hiển thị mượt mà hơn) nhưng có thể làm cạn kiệt VRAM trên các GPU có dung lượng thấp và gây chậm máy; hãy giảm mức này nếu bạn gặp hiện tượng giật hình. Chỉ áp dụng khi sử dụng tính năng Thay thế Kết cấu (Replace Kết cấus)."
+#define BEETLE_OPT_HD_CACHE_VRAM_BUDGET_LABEL_VN "Giới hạn bộ nhớ đệm VRAM cho họa tiết HD"
+#define BEETLE_OPT_HD_CACHE_VRAM_BUDGET_INFO_0_VN "Dung lượng VRAM tối đa được sử dụng để lưu trữ các họa tiết HD thay thế đã nạp. Mức cao giúp duy trì nhiều họa tiết sẵn sàng hơn (giúp hiển thị mượt mà hơn) nhưng có thể làm cạn kiệt VRAM trên các GPU có dung lượng thấp và gây chậm máy; hãy giảm mức này nếu bạn gặp hiện tượng giật hình. Chỉ áp dụng khi sử dụng tính năng Thay thế họa tiết (Replace họa tiếts)."
 #define OPTION_VAL_256_VN NULL
 #define OPTION_VAL_512_VN "512MB"
 #define OPTION_VAL_1024_VN NULL
@@ -122833,8 +122833,8 @@ struct retro_core_options_v2 options_val = {
 #define OPTION_VAL_4096_VN NULL
 #define OPTION_VAL_6144_VN NULL
 #define OPTION_VAL_8192_VN NULL
-#define BEETLE_OPT_HD_CACHE_RAM_BUDGET_LABEL_VN "Dung lượng bộ nhớ đệm RAM cho kết cấu HD"
-#define BEETLE_OPT_HD_CACHE_RAM_BUDGET_INFO_0_VN "Lượng RAM tối đa của hệ thống được sử dụng để lưu các Kết cấu HD thay thế đã được giải mã, giúp chúng không phải đọc lại từ ổ đĩa mỗi khi cần sử dụng. Tùy chọn này chỉ có tác dụng khi bật Replace Kết cấus (Thay thế Kết cấu)."
+#define BEETLE_OPT_HD_CACHE_RAM_BUDGET_LABEL_VN "Dung lượng bộ nhớ đệm RAM cho họa tiết HD"
+#define BEETLE_OPT_HD_CACHE_RAM_BUDGET_INFO_0_VN "Lượng RAM tối đa của hệ thống được sử dụng để lưu các họa tiết HD thay thế đã được giải mã, giúp chúng không phải đọc lại từ ổ đĩa mỗi khi cần sử dụng. Tùy chọn này chỉ có tác dụng khi bật Replace họa tiếts (Thay thế họa tiết)."
 #define BEETLE_OPT_PGXP_MODE_LABEL_VN "Chế độ hoạt động PGXP"
 #define BEETLE_OPT_PGXP_MODE_INFO_0_VN "Dựng hình đối tượng 3D với độ chính xác subpixel, giảm méo hình và rung (jitter) vốn xuất hiện trên phần cứng gốc do dùng tọa độ đỉnh fixed-point.Chế độ “Memory Only” có ít vấn đề tương thích và được khuyến nghị dùng chung.Chế độ “Memory + CPU (Buggy)” có thể giảm jitter hơn nữa nhưng yêu cầu hiệu năng rất cao và có thể gây nhiều lỗi hình học."
 #define OPTION_VAL_MEMORY_ONLY_VN "Chỉ bộ nhớ"
@@ -122853,9 +122853,9 @@ struct retro_core_options_v2 options_val = {
 #define BEETLE_OPT_PGXP_NCLIP_LABEL_VN "Loại bỏ hình nguyên PGXP"
 #define BEETLE_OPT_PGXP_NCLIP_INFO_0_VN "Sử dụng triển khai NCLIP của PGXP. Cải thiện hình ảnh bằng cách giảm các lỗ trong hình học có tọa độ PGXP. Được biết có thể khiến một số trò chơi bị treo trong một số trường hợp."
 #define BEETLE_OPT_PGXP_VERTEX_LABEL_VN "Bộ nhớ đệm đỉnh PGXP"
-#define BEETLE_OPT_PGXP_VERTEX_INFO_0_VN "Lưu trữ tạm thời các vị trí đỉnh được nâng cấp bởi PGXP để tái sử dụng khi vẽ đa giác. Có thể cải thiện sự căn chỉnh đối tượng và giảm các đường nối hiển thị khi Dựng hình kết cấu, nhưng kết quả sai khi truy vấn bộ nhớ đệm có thể gây ra lỗi đồ họa. Hiện tại khuyến nghị giữ tùy chọn này tắt. Tùy chọn này chỉ áp dụng khi chế độ hoạt động PGXP được bật. Chỉ được hỗ trợ bởi các bộ Dựng hình phần cứng."
-#define BEETLE_OPT_PGXP_TEXTURE_LABEL_VN "Kết cấu theo phối cảnh PGXP"
-#define BEETLE_OPT_PGXP_TEXTURE_INFO_0_VN "Thay thế ánh xạ Kết cấu affine nguyên bản của PSX bằng ánh xạ Kết cấu hiệu chỉnh phối cảnh (perspective correct). Loại bỏ hiện tượng méo và biến dạng Kết cấu phụ thuộc vào vị trí, giúp Kết cấu được căn chỉnh chính xác hơn. Tùy chọn này chỉ được áp dụng khi bật chế độ PGXP Operation Mode. Được hỗ trợ bởi trình dựng phần cứng và cả trình dựng phần mềm."
+#define BEETLE_OPT_PGXP_VERTEX_INFO_0_VN "Lưu trữ tạm thời các vị trí đỉnh được nâng cấp bởi PGXP để tái sử dụng khi vẽ đa giác. Có thể cải thiện sự căn chỉnh đối tượng và giảm các đường nối hiển thị khi Dựng hình họa tiết, nhưng kết quả sai khi truy vấn bộ nhớ đệm có thể gây ra lỗi đồ họa. Hiện tại khuyến nghị giữ tùy chọn này tắt. Tùy chọn này chỉ áp dụng khi chế độ hoạt động PGXP được bật. Chỉ được hỗ trợ bởi các bộ Dựng hình phần cứng."
+#define BEETLE_OPT_PGXP_TEXTURE_LABEL_VN "Họa tiết theo phối cảnh PGXP"
+#define BEETLE_OPT_PGXP_TEXTURE_INFO_0_VN "Thay thế ánh xạ họa tiết affine nguyên bản của PSX bằng ánh xạ họa tiết hiệu chỉnh phối cảnh (perspective correct). Loại bỏ hiện tượng méo và biến dạng họa tiết phụ thuộc vào vị trí, giúp họa tiết được căn chỉnh chính xác hơn. Tùy chọn này chỉ được áp dụng khi bật chế độ PGXP Operation Mode. Được hỗ trợ bởi trình dựng phần cứng và cả trình dựng phần mềm."
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_VN "Hiển thị FPS nội bộ"
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_VN "Hiển thị tốc độ khung hình nội bộ mà hệ thống PlayStation giả lập đang render nội dung. Lưu ý: Cần bật thông báo trên màn hình trong frontend libretro."
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_VN "Hiển thị thông báo OSD"
