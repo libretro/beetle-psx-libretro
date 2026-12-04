@@ -3,7 +3,7 @@
 # on, voices that keep falling silent and being keyed on again, the SPU
 # IRQ and noise mode switched under them and a savestate taken and loaded
 # back sound exactly as with every voice mixed, and leave SPU RAM the same
-# (see spu_silent_test.c).
+# (see spu_silent_test.c); and the sound matches the pinned hashes.
 # Runs against an already built core.
 #
 # usage: tools/spu_silent/run.sh [core]
@@ -31,6 +31,8 @@ case "$CORE" in
    *) CORE="$(pwd)/$CORE" ;;
 esac
 
+PINNED="8fe6b2ea 22ba1fc8 137088"
+
 $CC -std=c89 -pedantic -Wall -Wno-long-long -O1 -Ilibretro-common/include \
    -o "$HOST" tools/spu_silent/spu_silent_test.c $LIBS
 
@@ -43,6 +45,12 @@ off="$("$HOST" "$CORE" off)"
 on="$("$HOST" "$CORE" on)"
 rm -f "$HOST"
 echo "[spu_silent] every voice mixed: $off"
+# The sound itself, pinned: the reverb resamplers skip all-zero rings,
+# which must not change a sample
+if [ "$off" != "$PINNED" ]; then
+   echo "[spu_silent] expected $PINNED FAIL"
+   exit 1
+fi
 if [ "$on" = "$off" ]; then
    echo "[spu_silent] silent voices skipped: $on OK"
 else

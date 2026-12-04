@@ -82,6 +82,9 @@ ever edited in this core.
   off, on and switched mid-run, at 1x, 2x and 4x, with PGXP and the "Off"
   deinterlacer. Needs a built core; build the core and the host with
   `-fsanitize=thread` (`CC="cc -fsanitize=thread"`) to check the drains.
+- `sh tools/spu_silent/run.sh` - the SPU with the silent-voice skip on
+  and off under reverb and a state load, against pinned sound hashes.
+  Needs a built core.
 - `sh tools/gpu_thread/wakes.sh` - how often the emulation thread wakes
   the GPU thread (a system call each). Needs a built core and strace.
 - `sh tools/memcard_rollback/run.sh` - under Run-Ahead and Preemptive

@@ -4,7 +4,7 @@
  * frame it keys voices on with a looping sample or with a sample that
  * plays once and ends, so its voice falls silent, keys others off, moves
  * pitches and envelopes, switches the SPU IRQ on and off and noise mode
- * on and off for two voices, and keeps reverb running.  The host runs it
+ * on and off for two voices, and keeps a room's reverb running.  The host runs it
  * with the "SPU Silent Voice Optimization" option on or off, saving the
  * state partway and loading it back later, and with it on, switches it
  * off for a few frames, which mixes the silent voices again, and back on; and hashes every audio sample
@@ -119,6 +119,11 @@ static int write_probe(void)
    size_t   top, vb, i, image;
    unsigned f, v;
    FILE    *fp;
+   static const uint16_t room[32] = {
+      0x007D, 0x005B, 0x6D80, 0x54B8, 0xBED0, 0x0000, 0x0000, 0xBA80,
+      0x5800, 0x5300, 0x04D6, 0x0333, 0x03F0, 0x0227, 0x0374, 0x01EF,
+      0x0334, 0x01B5, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+      0x0000, 0x0000, 0x01B4, 0x0136, 0x00B8, 0x005C, 0x8000, 0x8000 };
 
    ncode = 0;
    emit_li(T0, 0x1F800000u);
@@ -138,6 +143,9 @@ static int write_probe(void)
    spu(0x1F801D84u, 0x2000u);
    spu(0x1F801D86u, 0x2000u);
    spu(0x1F801DA2u, 0x4000u);         /* reverb work area */
+   /* A room's reverb, so its input and output are heard */
+   for (v = 0; v < 32; v++)
+      spu(0x1F801DC0u + v * 2, room[v]);
    spu(0x1F801DA4u, 0x7FFFu);         /* an IRQ address nothing reaches */
 
    top = ncode;

@@ -459,6 +459,10 @@ static uint16_t AuxRegs[0x10];
 
 static int16_t RDSB[2][128];	/* [40] */
 static int16_t RUSB[2][64];
+/* Zero samples written in a row to each ring, up to its length: a ring
+ * of zeros resamples to zero, so its filter is skipped (silence, reverb
+ * off).  Not state: 0 only ever means "compute". */
+static uint8_t RDSB_Zero[2], RUSB_Zero[2];
 static int32_t RvbResPos;
 
 static uint32_t ReverbCur;
@@ -559,6 +563,7 @@ static INLINE void SPU_WR_RVB(uint16_t raw_offs, int16_t sample);
    memset(AuxRegs, 0, sizeof(AuxRegs));
    memset(RDSB, 0, sizeof(RDSB));
    memset(RUSB, 0, sizeof(RUSB));
+   RDSB_Zero[0] = RDSB_Zero[1] = RUSB_Zero[0] = RUSB_Zero[1] = 0;
    RvbResPos = 0;
 
    ReverbCur = ReverbWA;
@@ -1151,6 +1156,7 @@ static INLINE void SPU_RunReverbChannel(unsigned lr, int32_t downsampled)
       }
 #else
       RUSB[lr][(RvbResPos >> 1) | 0x20] = RUSB[lr][RvbResPos >> 1] = IVB;	/* Output sample */
+      RUSB_Zero[lr] = IVB ? 0 : (RUSB_Zero[lr] < 32 ? RUSB_Zero[lr] + 1 : 32);
 #endif
    }
 }
@@ -1170,6 +1176,7 @@ static void SPU_RunReverb(const int32_t* in, int32_t* out)
    {
       RDSB[lr][RvbResPos | 0x00] = in[lr];
       RDSB[lr][RvbResPos | 0x40] = in[lr];	/* So we don't have to &/bounds check in our MAC loop */
+      RDSB_Zero[lr] = in[lr] ? 0 : (RDSB_Zero[lr] < 64 ? RDSB_Zero[lr] + 1 : 64);
    }
 
    /* The reverb engine spends one 44100Hz cycle on the Left calculation and the
@@ -1180,12 +1187,14 @@ static void SPU_RunReverb(const int32_t* in, int32_t* out)
       share ReverbCur, which advances once per step, after the Right calculation. */
    if(RvbResPos & 1)
    {
-      int32_t downsampled = Reverb4422(&RDSB[0][(RvbResPos - 38) & 0x3F]);
+      int32_t downsampled = RDSB_Zero[0] == 64 ? 0
+         : Reverb4422(&RDSB[0][(RvbResPos - 38) & 0x3F]);
       SPU_RunReverbChannel(0, downsampled);
    }
    else
    {
-      int32_t downsampled = Reverb4422(&RDSB[1][(RvbResPos - 38) & 0x3F]);
+      int32_t downsampled = RDSB_Zero[1] == 64 ? 0
+         : Reverb4422(&RDSB[1][(RvbResPos - 38) & 0x3F]);
       SPU_RunReverbChannel(1, downsampled);
 
       ReverbCur = (ReverbCur + 1) & 0x3FFFF;
@@ -1202,13 +1211,13 @@ static void SPU_RunReverb(const int32_t* in, int32_t* out)
 
       if(RvbResPos & 1)
       {
-         upsampled[0] = Reverb2244(srcL);
+         upsampled[0] = RUSB_Zero[0] == 32 ? 0 : Reverb2244(srcL);
          upsampled[1] = srcR[9];		/* Reverb 2244 (Middle non-zero) */
       }
       else
       {
          upsampled[0] = srcL[9];		/* Reverb 2244 (Middle non-zero) */
-         upsampled[1] = Reverb2244(srcR);
+         upsampled[1] = RUSB_Zero[1] == 32 ? 0 : Reverb2244(srcR);
       }
    }
 
@@ -1683,6 +1692,7 @@ void SPU_Init(void)
    memset(AuxRegs, 0, sizeof(AuxRegs));
    memset(RDSB, 0, sizeof(RDSB));
    memset(RUSB, 0, sizeof(RUSB));
+   RDSB_Zero[0] = RDSB_Zero[1] = RUSB_Zero[0] = RUSB_Zero[1] = 0;
    memset(SPURAM, 0, sizeof(SPURAM));
    NoiseDivider = 0;
    NoiseCounter = 0;
@@ -2080,6 +2090,7 @@ void SPU_Init(void)
    {
       unsigned i;
       SilentVoices = 0;
+      RDSB_Zero[0] = RDSB_Zero[1] = RUSB_Zero[0] = RUSB_Zero[1] = 0;
       for(i = 0; i < 24; i++)
       {
          Voices[i].DecodeReadPos &= 0x1F;

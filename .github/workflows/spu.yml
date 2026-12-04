@@ -1,0 +1,35 @@
+name: SPU
+
+# The SPU's sound against itself: with the silent-voice skip on or off, a
+# program that keys voices on and off under a room's reverb, takes a
+# savestate and loads it back, sounds the same and leaves SPU RAM the
+# same, and the sound matches the pinned hashes (tools/spu_silent).
+
+on:
+  push:
+    paths:
+      - 'mednafen/psx/spu*'
+      - 'mednafen/psx/cdc.c'
+      - 'tools/spu_silent/**'
+      - '.github/workflows/spu.yml'
+  pull_request:
+    paths:
+      - 'mednafen/psx/spu*'
+      - 'mednafen/psx/cdc.c'
+      - 'tools/spu_silent/**'
+      - '.github/workflows/spu.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  spu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the core
+        run: make -j"$(nproc)"
+      - name: SPU silent voices and sound
+        run: sh tools/spu_silent/run.sh "$PWD/mednafen_psx_libretro.so"
