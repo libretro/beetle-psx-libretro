@@ -727,7 +727,12 @@ void lightrec_regcache_rejoin_branch(struct regcache *cache, jit_state_t *_jit,
 		u8 jit_reg = lightrec_reg_to_lightning(cache, actual);
 		s16 offset;
 
+		/* An unmapped slot has no backing word. A live next PC in
+		 * such a slot is locked across the store and preserved by
+		 * the wrapper, while an unused reservation holds no value. */
 		if (expected->prio == REG_IS_TEMP ||
+		    (expected->prio >= REG_IS_LOADED &&
+		     expected->emulated_register < 0) ||
 		    same_cached_value(actual, expected))
 			continue;
 
