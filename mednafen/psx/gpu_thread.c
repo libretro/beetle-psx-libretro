@@ -853,6 +853,7 @@ static void gpu_back_push(void)
       g->tc_track      = gpu_lanes > 1;
       g->tc_draw       = 0;
       g->tc_stamp      = 0;
+      g->tc_row        = 0;
       memset(g->tc_pos, 0, sizeof(g->tc_pos));
       g->last_tex_line = ~0U;
       g->last_tex_c    = NULL;

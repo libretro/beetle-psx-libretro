@@ -603,6 +603,7 @@ DRAWSPRITE_T1_BMGROUP(1, 2, 1, 1)
    if (gpu->tc_track) \
    { \
       gpu->tc_draw += 0x10000; \
+      gpu->tc_row   = 0; \
       SPR_DISPATCH_DRAW(TM_LIT, BM_TAG, MO_LIT, ME_LIT, T_LIT, 1) \
    } \
    else \

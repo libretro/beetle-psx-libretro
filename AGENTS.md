@@ -85,6 +85,9 @@ ever edited in this core.
 - `sh tools/spu_silent/run.sh` - the SPU with the silent-voice skip on
   and off under reverb and a state load, against pinned sound hashes.
   Needs a built core.
+- `sh tools/gpu_thread/merge_lanes.sh` - the band lanes' texture cache
+  merge against the GPU thread off, with bottom-up triangle halves and
+  stale cache lines. Needs a HAVE_HW=1 build.
 - `sh tools/gpu_thread/wakes.sh` - how often the emulation thread wakes
   the GPU thread (a system call each). Needs a built core and strace.
 - `sh tools/memcard_rollback/run.sh` - under Run-Ahead and Preemptive

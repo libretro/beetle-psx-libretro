@@ -34,7 +34,8 @@ on:
   push:
     paths:
       - 'rhi/**'
-      - 'mednafen/psx/gpu.c'
+      - 'mednafen/psx/gpu*'
+      - 'tools/gpu_thread/**'
       - 'mednafen/state.c'
       - 'mednafen/state.h'
       - 'mednafen/page_pool.h'
@@ -49,7 +50,8 @@ on:
   pull_request:
     paths:
       - 'rhi/**'
-      - 'mednafen/psx/gpu.c'
+      - 'mednafen/psx/gpu*'
+      - 'tools/gpu_thread/**'
       - 'mednafen/state.c'
       - 'mednafen/state.h'
       - 'mednafen/page_pool.h'
@@ -97,6 +99,8 @@ jobs:
         run: make -j"$(nproc)" HAVE_HW=1
       - name: Rollback lanes
         run: sh tools/rhi_coherence/rollback_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
+      - name: GPU thread band lanes' cache merge
+        run: sh tools/gpu_thread/merge_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
       - name: State load lanes
         run: sh tools/rhi_coherence/state_load_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
       - name: OpenGL steady state

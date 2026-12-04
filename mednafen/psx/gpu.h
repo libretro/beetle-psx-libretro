@@ -306,10 +306,14 @@ struct PS_GPU
    /* Texture cache reads in drawing order while the lanes draw bands: the
     * stamp of the last read of each index, for the merge.  tc_draw counts
     * draws in its upper bits; a lane drawing bands stamps each row it
-    * draws with (draw << 16) | row.  Unused, and not kept, otherwise. */
+    * draws with (draw << 16) | the row's place in the draw (tc_row).
+    * Unused, and not kept, otherwise. */
    uint64_t tc_pos[256];
    uint64_t tc_draw;
    uint64_t tc_stamp;
+   /* Rows the current draw has visited, in drawing order: a triangle's
+    * half can run bottom-up, so the row number does not order them */
+   uint32_t tc_row;
    /* The texture cache and its stamps before a triangle the Line Render
     * enhancement adds, put back after it (gpu_polygon.c) */
    uint64_t tc_pos_line[256];

@@ -343,13 +343,15 @@ static INLINE void gpu_set_role(PS_GPU *g, uint8_t role)
          && ((((unsigned)(y) & 511) >> 3) % (g)->band_lanes) == (g)->band_lane))
 
 /* For a lane drawing bands: whether it draws native row y, stamping its
- * texture cache reads with the row if it does (gpu.h, tc_stamp), the
- * row's first included */
+ * texture cache reads with the row's place in the draw if it does (gpu.h,
+ * tc_stamp) */
 static INLINE bool gpu_band_row(PS_GPU *g, int32_t y)
 {
+   /* every lane counts every row, so the places agree */
+   g->tc_row++;
    if (!GPU_ROW_MINE(g, y))
       return false;
-   g->tc_stamp      = g->tc_draw | ((uint32_t)y & 0xFFFF);
+   g->tc_stamp      = g->tc_draw | (g->tc_row & 0xFFFF);
    g->last_tex_line = ~0U;
    return true;
 }

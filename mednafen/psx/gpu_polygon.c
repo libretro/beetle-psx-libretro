@@ -1678,6 +1678,7 @@ static INLINE void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *vertices, cons
    if (gpu->tc_track) \
    { \
       gpu->tc_draw += 0x10000; \
+      gpu->tc_row   = 0; \
       NAME##_tk(gpu, vertices, pct); \
    } \
    else \
