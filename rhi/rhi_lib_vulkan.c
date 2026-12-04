@@ -18406,6 +18406,12 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
       unsigned               cap_held;
       uint32_t               saved_crc;
       bool                   dirty;
+      /* Jobs queued (render thread) and finished (warm thread, which
+       * notifies done after each), so the renderer's start can wait for
+       * what it will draw with */
+      unsigned               submitted;
+      retro_atomic_int_t     finished;
+      retro_eventcount_t     done;
    };
 
    static uint32_t *pipeline_words_put64(uint32_t *w, uint64_t v)
@@ -18720,21 +18726,23 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
             return;
          retro_waitable_spsc_read_quiet(&w->jobs, &job, sizeof(job));
          pipeline_warm_build(w, &job, &res);
-         if (res.pipeline == VK_NULL_HANDLE)
-            continue;
          /* Room for every job was made at the start; a full queue only
           * loses this one, which the render thread then builds. */
-         if (retro_spsc_write_avail(&w->results) < sizeof(res)
-               || retro_spsc_write(&w->results, &res, sizeof(res)) != sizeof(res))
+         if (res.pipeline != VK_NULL_HANDLE
+               && (retro_spsc_write_avail(&w->results) < sizeof(res)
+               || retro_spsc_write(&w->results, &res, sizeof(res)) != sizeof(res)))
             vkDestroyPipeline(device_get_device(w->device), res.pipeline, NULL);
+         retro_atomic_fetch_add_int(&w->finished, 1);
+         retro_eventcount_notify(&w->done);
       }
    }
 
    static void pipeline_warm_submit(struct PipelineWarm *w,
          const PipelineWarmJob *job)
    {
-      if (retro_spsc_write_avail(&w->jobs.queue) >= sizeof(*job))
-         retro_waitable_spsc_write(&w->jobs, job, sizeof(*job));
+      if (retro_spsc_write_avail(&w->jobs.queue) >= sizeof(*job)
+            && retro_waitable_spsc_write(&w->jobs, job, sizeof(*job)))
+         w->submitted++;
    }
 
    /* Hands the thread every listed pipeline whose program and render pass
@@ -18978,6 +18986,26 @@ release:
          n++;
       }
       return n;
+   }
+
+   /* Waits for the warm-up thread to build every pipeline queued so far and
+    * takes them: at a renderer's start, before its first frame, so a
+    * pipeline the list knows is never built in a frame. */
+   static void device_warm_settle(Device *self)
+   {
+      struct PipelineWarm *w = self->warm;
+      if (!w || !w->thread)
+         return;
+      device_warm_flush_held(self);
+      while ((unsigned)retro_atomic_load_acquire_int(&w->finished) != w->submitted)
+      {
+         const int key = retro_eventcount_prepare_wait(&w->done);
+         if ((unsigned)retro_atomic_load_acquire_int(&w->finished) == w->submitted)
+            retro_eventcount_cancel_wait(&w->done);
+         else
+            retro_eventcount_commit_wait(&w->done, key);
+      }
+      pipeline_warm_drain(self);
    }
 
    static int device_warm_take(Device *self, Program *program, Hash hash,
@@ -19227,6 +19255,9 @@ release:
       /* Room for a job and a result for every listed pipeline, and for
        * every compute program a renderer makes. */
       room = (size_t)w->num_loaded + 256u;
+      if (!retro_eventcount_init(&w->done))
+         goto fail_done;
+      retro_atomic_int_init(&w->finished, 0);
       if (!retro_waitable_spsc_init(&w->jobs, room * sizeof(PipelineWarmJob)))
          goto fail_jobs;
       if (!retro_spsc_init(&w->results, room * sizeof(PipelineWarmResult)))
@@ -19241,6 +19272,8 @@ fail_thread:
 fail_results:
       retro_waitable_spsc_free(&w->jobs);
 fail_jobs:
+      retro_eventcount_free(&w->done);
+fail_done:
       free(w->loaded);
       free(w->released);
       free(w->passes);
@@ -19278,6 +19311,7 @@ fail_jobs:
       device_warm_stop(self);
       retro_spsc_free(&w->results);
       retro_waitable_spsc_free(&w->jobs);
+      retro_eventcount_free(&w->done);
       free(w->loaded);
       free(w->released);
       free(w->added);
@@ -19295,6 +19329,7 @@ fail_jobs:
    }
    static void device_warm_record(Device *self, const PipelineDesc *d,
          Hash hash, bool compute) { }
+   static void device_warm_settle(Device *self) { }
 #endif
 
    static void device_init(Device *self)
@@ -23118,6 +23153,8 @@ static void vk_context_reset(void)
    if (rhi_defer_count(&defer) > 0)
       rhi_defer_drain(&defer, vk_defer_dispatch, NULL);
 
+   /* The listed pipelines, before the first frame needs them */
+   device_warm_settle(device);
    renderer_flush(renderer);
 }
 
@@ -23959,6 +23996,7 @@ static void rhi_vulkan_rebuild_renderer(void)
       renderer = NULL;
       return;
    }
+   device_warm_settle(device);
    upscaler_reset_pending = true;
    tt_log_startup("vk renderer rebuilt: scaling=%u msaa=%u\n",
          (unsigned)scaling, (unsigned)msaa);

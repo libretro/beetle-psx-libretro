@@ -20,6 +20,10 @@ name: Vulkan queue contract
 # read and uploads and vertex data flush only the bytes written, with the
 # read rect matching a model of VRAM exactly
 # (tools/vkhost/host_caches.sh).
+#
+# And that no pipeline its list knows is built in a frame: a second start
+# with the list the first one wrote builds every listed pipeline before
+# its first frame, with no pause after loading (tools/vkhost/pipeline_warm.sh).
 
 on:
   push:
@@ -65,3 +69,5 @@ jobs:
         run: sh tools/vkhost/steady_state.sh "$PWD/mednafen_psx_hw_libretro.so"
       - name: Host cache maintenance
         run: sh tools/vkhost/host_caches.sh "$PWD/mednafen_psx_hw_libretro.so"
+      - name: No listed pipeline built in a frame
+        run: sh tools/vkhost/pipeline_warm.sh "$PWD/mednafen_psx_hw_libretro.so"

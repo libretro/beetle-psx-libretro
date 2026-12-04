@@ -7,11 +7,10 @@
 # so it builds its pipelines on the frame's thread and writes the
 # pipeline list. The driver's cache blob is then deleted, as a driver
 # update makes it useless, and a second run must build none on the
-# frame's thread: the list and the warm-up thread give it every one. Both
-# runs must hand back the same frames. The runs leave the warm-up thread
-# the time a frontend leaves between loading content and running it
-# (VKHOST_LOAD_PAUSE_MS): this content draws from its first frame, and
-# lavapipe takes tens of milliseconds a pipeline.
+# frame's thread: the list and the warm-up thread give it every one, before
+# the first frame, though this content draws from that frame on and the
+# run leaves no time between loading content and running it. Both runs
+# must hand back the same frames.
 #
 # A second session in the same process (the content unloaded and loaded
 # again, as a statically linked frontend does) makes the device again,
@@ -49,7 +48,7 @@ run()
    # $1 name, $2 save directory, $3 options, $4 content for a second session
    if [ -n "$4" ]; then export VKHOST_NEXT_CONTENT="$4"; else unset VKHOST_NEXT_CONTENT; fi
    VKHOST_SAVE_DIR="$2" VKHOST_VARS="$3" VKHOST_DUMP_INTERVAL=15 \
-   VKHOST_LOAD_PAUSE_MS=${PAUSE_MS:-3000} \
+   VKHOST_LOAD_PAUSE_MS=${PAUSE_MS:-0} \
       tools/vkhost/vkhost "$CORE" "$OUT/frame.exe" - "${RUN_FRAMES:-$FRAMES}" "$OUT/$1" \
       > "$OUT/$1.log" 2>&1 || { cat "$OUT/$1.log"; exit 1; }
 }
