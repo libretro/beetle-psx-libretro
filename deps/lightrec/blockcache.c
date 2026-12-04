@@ -17,10 +17,17 @@
 /* Must be power of two */
 #define LUT_SIZE 0x4000
 
+#define RESET_MAX 1024
+
 struct blockcache {
 	struct lightrec_state *state;
 	u32 max_block_ops;
 	struct block * lut[LUT_SIZE];
+	/* LUT entries the reaper reinstalls in one pass: their PCs, and a
+	 * bit per entry so a block run again before then is not queued twice */
+	u32 reset_pc[RESET_MAX];
+	unsigned int nb_reset;
+	u32 reset_pending[CODE_LUT_SIZE / 32];
 };
 
 u16 lightrec_get_lut_entry(const struct block *block)
@@ -306,6 +313,7 @@ void lightrec_free_all_blocks(struct blockcache *cache)
 void lightrec_free_block_cache(struct blockcache *cache)
 {
 	lightrec_free_all_blocks(cache);
+	cache->state->block_cache = NULL;
 	lightrec_free(cache->state, MEM_FOR_LIGHTREC, sizeof(*cache), cache);
 }
 
@@ -342,28 +350,40 @@ u32 lightrec_calculate_block_hash(const struct block *block)
 	return hash;
 }
 
-static void lightrec_reset_lut_offset(struct lightrec_state *state, void *d)
+static void lightrec_reset_lut_offsets(struct lightrec_state *state, void *d)
 {
-	u32 pc = (u32)(uintptr_t) d;
+	struct blockcache *cache = state->block_cache;
 	struct block *block;
-	void *addr;
+	unsigned int i;
+	u32 pc, offset;
 
-	block = lightrec_find_block(state->block_cache, pc);
-	if (!block || block_has_flag(block, BLOCK_IS_DEAD))
+	/* The cache is freed before the reaper's last pass */
+	if (!cache)
 		return;
 
-	/* This callback runs some time after the staleness check that
-	 * scheduled it; the code may have been overwritten in between.
-	 * Re-validate before reinstalling - blindly installing the
-	 * compiled function here can resurrect stale code, and leaving
-	 * the entry empty forces a full re-validation through the C
-	 * path on every subsequent dispatch of the block. */
-	if (block->hash != lightrec_calculate_block_hash(block))
-		return;
+	for (i = 0; i < cache->nb_reset; i++) {
+		pc = cache->reset_pc[i];
+		offset = lut_offset(pc);
+		cache->reset_pending[offset / 32] &= ~BIT(offset % 32);
 
-	addr = block->function ?: state->get_next_block;
-	lut_write(state, lut_offset(pc), addr);
-	lightrec_mark_block_pages(state, block);
+		block = lightrec_find_block(cache, pc);
+		if (!block || block_has_flag(block, BLOCK_IS_DEAD))
+			continue;
+
+		/* This runs some time after the staleness check that queued
+		 * it; the code may have been overwritten in between.
+		 * Re-validate before reinstalling - blindly installing the
+		 * compiled function here can resurrect stale code, and leaving
+		 * the entry empty forces a full re-validation through the C
+		 * path on every subsequent dispatch of the block. */
+		if (block->hash != lightrec_calculate_block_hash(block))
+			continue;
+
+		lut_write(state, offset, block->function ?: state->get_next_block);
+		lightrec_mark_block_pages(state, block);
+	}
+
+	cache->nb_reset = 0;
 }
 
 bool lightrec_block_is_outdated(struct lightrec_state *state, struct block *block)
@@ -388,9 +408,20 @@ bool lightrec_block_is_outdated(struct lightrec_state *state, struct block *bloc
 			 * Leave it to the reaper to re-install the LUT entries.
 			 */
 
-			lightrec_reaper_add(state->reaper,
-					    lightrec_reset_lut_offset,
-					    (void *)(uintptr_t) block->pc);
+			struct blockcache *cache = state->block_cache;
+			u32 *pending = &cache->reset_pending[offset / 32];
+
+			/* Queue full: the entry stays empty, and the block is
+			 * validated through C until a later pass */
+			if (!(*pending & BIT(offset % 32))
+			    && cache->nb_reset < RESET_MAX
+			    && (cache->nb_reset
+				|| !lightrec_reaper_add(state->reaper,
+							lightrec_reset_lut_offsets,
+							cache))) {
+				cache->reset_pc[cache->nb_reset++] = block->pc;
+				*pending |= BIT(offset % 32);
+			}
 		} else if (block->function) {
 			lut_write(state, offset, block->function);
 			lightrec_mark_block_pages(state, block);

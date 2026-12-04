@@ -1000,7 +1000,7 @@ void * lightrec_recompiler_run_first_pass(struct lightrec_state *state,
 	/* If the block is already fully tagged, there is no point in running
 	 * the first pass. Request a recompilation of the block, and maybe the
 	 * interpreter will run the block in the meantime. */
-	if (block_has_flag(block, BLOCK_FULLY_TAGGED))
+	if (block_has_flag(block, BLOCK_FULLY_TAGGED) && !block->function)
 		lightrec_recompiler_add(state->rec, block);
 
 	if (likely(block->function)) {
