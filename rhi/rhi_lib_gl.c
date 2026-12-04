@@ -1469,6 +1469,10 @@ static bool gl_ensure_fb_feedback_texture(gl_renderer *renderer);
 #ifdef GL_READ_FRAMEBUFFER
 static void gl_copy_free(gl_renderer *renderer);
 static bool gl_copy_init(gl_renderer *renderer);
+#ifndef HAVE_OPENGLES3
+static bool gl_pack_init(gl_renderer *renderer);
+#endif
+static void gl_prebuild_output(gl_renderer *renderer);
 #endif
 static bool gl_snapshot_fb_out(gl_renderer *renderer,
       unsigned x, unsigned y, unsigned w, unsigned h);
@@ -6012,6 +6016,15 @@ static struct gl_analog *gl_analog_get(gl_renderer *renderer)
    return renderer->analog;
 }
 
+/* The output programs the options ask for (cable, HDR post), made with the
+ * renderer and on an option change rather than at the next frame's
+ * output. */
+static void gl_prebuild_output(gl_renderer *renderer)
+{
+   gl_analog_get(renderer);
+   gl_post_get(renderer);
+}
+
 static void gl_renderer_free(gl_renderer *renderer)
 {
    if (!renderer)
@@ -7581,6 +7594,11 @@ static void gl_context_reset(void)
       /* The VRAM copy program is built here, not at the first copy. */
       gl_copy_init(static_renderer.state_data);
 #endif
+#ifndef HAVE_OPENGLES3
+      gl_pack_init(static_renderer.state_data);
+#endif
+      /* The cable and HDR post programs the options ask for */
+      gl_prebuild_output(static_renderer.state_data);
 
       GPU_RestoreStateP1(true, false);
       GPU_RestoreStateP2(true);
@@ -7948,6 +7966,9 @@ void rhi_gl_refresh_variables(void)
          log_cb(RETRO_LOG_DEBUG, "Try resetting to enable the new configuration\n");
       }
    }
+
+   if (static_renderer.state == GL_STATE_VALID)
+      gl_prebuild_output(static_renderer.state_data);
 }
 
 void rhi_gl_prepare_frame(void)
@@ -9325,6 +9346,46 @@ enum
  * converts nothing. mode as vram_pack. The caller has flushed, set
  * GL_PACK_ALIGNMENT 1 and disabled the scissor, and restores the read and
  * draw framebuffers. False when the program or target is unavailable. */
+/* The readback packing program and its target, made with the renderer:
+ * never at the first readback, in a frame. */
+static bool gl_pack_init(gl_renderer *renderer)
+{
+   const struct gl_uniform_map *u;
+   GLint draw_fbo, tex;
+
+   if (renderer->rb_pack_failed)
+      return false;
+   if (renderer->rb_pack_program)
+      return true;
+   renderer->rb_pack_program = gl_program_build(image_load_vertex,
+         vram_pack_fragment);
+   if (!renderer->rb_pack_program)
+   {
+      renderer->rb_pack_failed = true;
+      return false;
+   }
+   u = &renderer->rb_pack_program->uniforms;
+   renderer->rb_pack_loc[GL_PACK_LOC_RECT]   = gl_uniform_map_get(u, "rect");
+   renderer->rb_pack_loc[GL_PACK_LOC_SRC]    = gl_uniform_map_get(u, "src");
+   renderer->rb_pack_loc[GL_PACK_LOC_ORIGIN] = gl_uniform_map_get(u, "origin");
+   renderer->rb_pack_loc[GL_PACK_LOC_SCALE]  = gl_uniform_map_get(u, "scale");
+   renderer->rb_pack_loc[GL_PACK_LOC_MODE]   = gl_uniform_map_get(u, "mode");
+
+   glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw_fbo);
+   glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex);
+   glGenTextures(1, &renderer->rb_pack_tex);
+   glBindTexture(GL_TEXTURE_2D, renderer->rb_pack_tex);
+   glTexStorage2D(GL_TEXTURE_2D, 1, GL_R16UI,
+         (GLsizei)VRAM_WIDTH_PIXELS, (GLsizei)VRAM_HEIGHT);
+   glGenFramebuffers(1, &renderer->rb_pack_fbo);
+   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, renderer->rb_pack_fbo);
+   glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+         GL_TEXTURE_2D, renderer->rb_pack_tex, 0);
+   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)draw_fbo);
+   glBindTexture(GL_TEXTURE_2D, (GLuint)tex);
+   return true;
+}
+
 static bool gl_read_vram_packed(gl_renderer *renderer,
       unsigned x, unsigned y, unsigned w, unsigned h,
       uint16_t *dst, int mode)
@@ -9335,25 +9396,8 @@ static bool gl_read_vram_packed(gl_renderer *renderer,
    GLboolean blend, depth, stencil;
    bool ok;
 
-   if (renderer->rb_pack_failed)
+   if (!gl_pack_init(renderer))
       return false;
-   if (!renderer->rb_pack_program)
-   {
-      const struct gl_uniform_map *u;
-      renderer->rb_pack_program = gl_program_build(image_load_vertex,
-            vram_pack_fragment);
-      if (!renderer->rb_pack_program)
-      {
-         renderer->rb_pack_failed = true;
-         return false;
-      }
-      u = &renderer->rb_pack_program->uniforms;
-      renderer->rb_pack_loc[GL_PACK_LOC_RECT]   = gl_uniform_map_get(u, "rect");
-      renderer->rb_pack_loc[GL_PACK_LOC_SRC]    = gl_uniform_map_get(u, "src");
-      renderer->rb_pack_loc[GL_PACK_LOC_ORIGIN] = gl_uniform_map_get(u, "origin");
-      renderer->rb_pack_loc[GL_PACK_LOC_SCALE]  = gl_uniform_map_get(u, "scale");
-      renderer->rb_pack_loc[GL_PACK_LOC_MODE]   = gl_uniform_map_get(u, "mode");
-   }
 
    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
@@ -9365,17 +9409,6 @@ static bool gl_read_vram_packed(gl_renderer *renderer,
    depth   = glIsEnabled(GL_DEPTH_TEST);
    stencil = glIsEnabled(GL_STENCIL_TEST);
 
-   if (!renderer->rb_pack_tex)
-   {
-      glGenTextures(1, &renderer->rb_pack_tex);
-      glBindTexture(GL_TEXTURE_2D, renderer->rb_pack_tex);
-      glTexStorage2D(GL_TEXTURE_2D, 1, GL_R16UI,
-            (GLsizei)VRAM_WIDTH_PIXELS, (GLsizei)VRAM_HEIGHT);
-      glGenFramebuffers(1, &renderer->rb_pack_fbo);
-      glBindFramebuffer(GL_DRAW_FRAMEBUFFER, renderer->rb_pack_fbo);
-      glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-            GL_TEXTURE_2D, renderer->rb_pack_tex, 0);
-   }
    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, renderer->rb_pack_fbo);
    ok = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
    if (ok)

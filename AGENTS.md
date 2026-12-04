@@ -25,7 +25,8 @@ Read the section that covers the code you touch before touching it.
   built at the renderer's start or on an option change, never at a
   draw's first use. Vulkan's pipeline list is built before the first
   frame (`sh tools/vkhost/pipeline_warm.sh`); one no list has seen yet is
-  the only exception, and goes on the list.
+  the only exception, and goes on the list. OpenGL links none in a frame
+  or a savestate (`sh tools/glhost/steady_state.sh`).
 - **Nothing ends the process, nothing blocks.** No abort(), exit(),
   printf() or stdout/stderr in the core: a failure goes to log_cb and the
   core carries on (`python3 tools/no_abort/check.py`). retro_run never

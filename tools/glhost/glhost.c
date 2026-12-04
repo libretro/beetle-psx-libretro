@@ -45,7 +45,7 @@ static const char *find_var(const char *k)
  *     on GL 3.0/3.1).
  *   GLHOST_RAM_OUT: path:offset:length - after the last frame, write that
  *     window of system RAM to path (content can copy VRAM there via GP0). */
-static int vars_updated;
+static int vars_updated, option_frame;
 static void set_var(const char *k, const char *v)
 {
    int i;
@@ -141,6 +141,15 @@ static void count_gen_buffers(GLsizei n, GLuint *o)
 { gl_creates += (unsigned long)n; real_gen_buffers(n, o); }
 static void count_gen_framebuffers(GLsizei n, GLuint *o)
 { gl_creates += (unsigned long)n; real_gen_framebuffers(n, o); }
+/* Programs linked inside retro_run or retro_serialize: a renderer builds its programs at its
+ * start or on an option change, never in a frame. The frame that hands the
+ * core an option update is where it may build for the new options. */
+static int           in_frame;
+static unsigned long gl_frame_links;
+typedef void (*linkprogram_t)(GLuint);
+static linkprogram_t real_link_program;
+static void count_link_program(GLuint p)
+{ if (in_frame && !option_frame) gl_frame_links++; real_link_program(p); }
 /* Bytes glReadPixels hands the core back: the CPU-GPU readback volume.
  * The host's own reads (frame dumps and hashes) set host_reading. */
 static unsigned long long gl_read_bytes, gl_read_bytes_half;
@@ -231,6 +240,8 @@ static retro_proc_address_t get_proc_address(const char *sym)
       { real_draw_arrays = (drawarrays_t)f; return (retro_proc_address_t)count_draw_arrays; }
       if (!strcmp(sym, "glGenFramebuffers"))
       { real_gen_framebuffers = (gen_t)f; return (retro_proc_address_t)count_gen_framebuffers; }
+      if (!strcmp(sym, "glLinkProgram"))
+      { real_link_program = (linkprogram_t)f; return (retro_proc_address_t)count_link_program; }
       return f;
    }
 }
@@ -357,6 +368,8 @@ static bool env_cb(unsigned cmd, void *data)
          return v != NULL;
       }
       case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
+         if (vars_updated)
+            option_frame = 1;
          *(bool *)data = vars_updated != 0; vars_updated = 0; return true;
       case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE:
       {
@@ -888,7 +901,10 @@ int main(int argc, char **argv)
               managed_state = false;
               input_frame = (unsigned)i - 1;
               in_replay   = 1;
+              in_frame    = 1;
+              option_frame = 0;
               run();
+              in_frame    = 0;
               in_replay   = 0;
               input_frame = (unsigned)i;
               if (getenv("GLHOST_DIRTY"))
@@ -907,17 +923,24 @@ int main(int argc, char **argv)
               pbuf = larger;
               pcap = need;
            }
+           in_frame = 1;
+           option_frame = 0;
            if (!ser(pbuf, need))
            {
+              in_frame = 0;
               failed = 1;
               break;
            }
+           in_frame = 0;
            previous = need;
            if (managed_state)
               saves++;
            managed_state = false;
         }
+        in_frame = 1;
+        option_frame = 0;
         run();
+        in_frame = 0;
         if (getenv("GLHOST_DIRTY"))
            frontend_dirty_state();
         if ((i % 30) == 0 || i == frames)
@@ -954,6 +977,7 @@ int main(int argc, char **argv)
            gl_read_bytes - gl_read_bytes_half);
    fprintf(stderr, "[glhost] steady state: %llu pixels of rect draws in the second half of the run\n",
            gl_rect_pixels - gl_rect_pixels_half);
+   fprintf(stderr, "[glhost] programs: %lu linked in frames\n", gl_frame_links);
    fprintf(stderr, "[glhost] done: %d frames run, %u presented, last %ux%u\n",
            frames, frames_presented, last_w, last_h);
    fprintf(stderr, "[glhost] duped: %u frames sent as NULL\n", frames_duped);

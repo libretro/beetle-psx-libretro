@@ -10,7 +10,10 @@
 # command vertex ring's wrap takes one, and a per-draw map shows up as
 # thousands. The rollback lanes read VRAM back every frame; with a float
 # (HDR) or byte (32 bpp) target the words are packed on the GPU, so they
-# read back no more than the 16-bit target does (within a tenth).
+# read back no more than the 16-bit target does (within a tenth). No lane
+# may link a GL program inside retro_run: the copy, readback packing, cable
+# and HDR post programs are built with the renderer or on an option change
+# (the live lane switches the cable and HDR post on mid-run).
 #
 # Usage (from the repository root, after a HAVE_HW=1 build):
 #   sh tools/glhost/steady_state.sh [core.so]
@@ -31,10 +34,10 @@ mkdir -p "$OUT" "$SYS"
 python3 tools/rhi_coherence/gen_frame_exe.py "$OUT/frame.exe" drawarea feedback
 
 fail=0
-while IFS='|' read -r name preempt vars; do
+while IFS='|' read -r name preempt vars at; do
    [ -n "$name" ] || continue
    scrgb=; [ "$name" = rollback_hdr ] && scrgb=1
-   env ${preempt:+GLHOST_PREEMPT=$preempt} ${scrgb:+HOST_HDR_SCRGB=1} GLHOST_VARS="${P}_renderer=hardware_gl;$vars" \
+   env ${preempt:+GLHOST_PREEMPT=$preempt} ${scrgb:+HOST_HDR_SCRGB=1} ${at:+GLHOST_VARS_AT=$at} GLHOST_VARS="${P}_renderer=hardware_gl;$vars" \
       tools/glhost/glhost "$CORE" "$OUT/frame.exe" - "$FRAMES" "$OUT/$name" \
       > "$OUT/$name.log" 2>&1 || { cat "$OUT/$name.log"; exit 1; }
    r=$(sed -n 's/.*steady state: \([0-9]*\) buffer re-specifications.*/\1/p' "$OUT/$name.log")
@@ -42,6 +45,11 @@ while IFS='|' read -r name preempt vars; do
    printf '%-10s %s buffer re-specifications, %s objects created in the last %d frames\n' \
       "$name" "${r:-?}" "${o:-?}" $((FRAMES / 2))
    if [ -z "$r" ] || [ -z "$o" ] || [ "$r" -gt "$LIMIT" ] || [ "$o" -gt "$LIMIT" ]; then
+      fail=1
+   fi
+   l=$(sed -n 's/.*programs: \([0-9]*\) linked in frames.*/\1/p' "$OUT/$name.log")
+   printf '%-10s %s programs linked in frames\n' "$name" "${l:-?}"
+   if [ "${l:-1}" != 0 ]; then
       fail=1
    fi
    m=$(sed -n 's/.*steady state: \([0-9]*\) synchronized buffer maps.*/\1/p' "$OUT/$name.log")
@@ -65,6 +73,7 @@ plain||
 hdr_aces2||${P}_color_format=30bit_hdr;${P}_hdr_display_transform=aces2full
 hdr_post||${P}_color_format=30bit_hdr;${P}_hdr_bloom=standard;${P}_hdr_chromatic=heavy
 composite||${P}_video_cable=composite
+live||${P}_color_format=30bit_hdr|200:${P}_video_cable=svideo;250:${P}_hdr_bloom=standard;300:${P}_video_cable=rf
 rollback|2|${P}_renderer_software_fb=disabled
 rollback_hdr|2|${P}_renderer_software_fb=disabled;${P}_color_format=64bit_scrgb
 rollback_32|2|${P}_renderer_software_fb=disabled;${P}_depth=32bpp
