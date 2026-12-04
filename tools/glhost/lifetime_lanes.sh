@@ -11,6 +11,9 @@ head -c 524288 /dev/zero > "$OUT/system/scph5501.bin"
 
 make -s -C tools/glhost glhost
 python3 tools/rhi_coherence/gen_frame_exe.py "$OUT/frame.exe" drawarea feedback readback
+# Paletted draws and a texture page re-uploaded every frame: a transfer
+# runs across the frame edge, where a rollback settles the GPU thread
+python3 tools/tt_replace/gen_clut_exe.py "$OUT/clut.exe"
 
 run()
 {
@@ -21,7 +24,7 @@ run()
       GLHOST_VARS="beetle_psx_hw_internal_resolution=$scale;beetle_psx_hw_renderer_software_fb=disabled;beetle_psx_hw_renderer=$renderer;beetle_psx_hw_gpu_thread=$gpu_thread" \
       GLHOST_FRAMEHASH=1 GLHOST_RAM_OUT="$OUT/$name.ram:1f0000:200" \
       BEETLE_RHI_COHERENCE_CHECK=1 "$@" \
-      tools/glhost/glhost "$CORE" "$OUT/frame.exe" - 60 "$OUT/$name" \
+      tools/glhost/glhost "$CORE" "$OUT/${exe:-frame}.exe" - 60 "$OUT/$name" \
       > "$OUT/$name.log" 2>&1
    grep -E 'frame [0-9]+ hash [0-9a-f]+$' "$OUT/$name.log" > "$OUT/$name.hash"
    test "$(wc -l < "$OUT/$name.hash")" -eq 60
@@ -66,4 +69,14 @@ for gpu_thread in disabled 3; do
    cmp "$OUT/sw_plain.hash" "$OUT/sw_managed_$gpu_thread.hash"
    cmp "$OUT/sw_plain.ram" "$OUT/sw_managed_$gpu_thread.ram"
 done
+# The band lanes after a settle mid-transfer: what reads the rectangle
+# still being written waits for them
+exe=clut
+gpu_thread=disabled
+run sw_clut_plain 4x
+for gpu_thread in 2 3 4; do
+   run sw_clut_managed_$gpu_thread 4x GLHOST_PREEMPT=2 GLHOST_LIFETIME=1
+   cmp "$OUT/sw_clut_plain.hash" "$OUT/sw_clut_managed_$gpu_thread.hash"
+done
+exe=
 echo 'Software managed savestate checks passed'

@@ -864,6 +864,11 @@ static void gpu_back_push(void)
    GPU.tc_track        = gpu_lanes > 1;
    memset(gpu_tiles,  0, sizeof(gpu_tiles));
    memset(gpu_rtiles, 0, sizeof(gpu_rtiles));
+   /* A CPU-to-VRAM transfer still open goes on writing its rectangle in
+    * bands: what reads it waits for the lanes, as when it began */
+   if ((GPU.InCmd & INCMD_FBWRITE) && gpu_lanes > 1)
+      gpu_tiles_mark(gpu_tiles, GPU.FBRW_X | (GPU.FBRW_Y << 16),
+            GPU.FBRW_W | (GPU.FBRW_H << 16));
    gpu_f_serial        = false;
    gpu_f_nonempty      = true;
    gpu_disp_sent[0]    = GPU.DisplayMode;
