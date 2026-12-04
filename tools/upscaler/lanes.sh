@@ -11,7 +11,8 @@
 # 1x for 320x240, 4x for 1280x960, whatever Internal GPU Resolution says)
 # without the frontend's video ever being reinitialised for it (a factor
 # change rebuilds the renderer in place: the switch lane, nor for a rate
-# change: the rate lane), and, as the
+# change: the rate lane, nor for an Internal GPU Resolution change: the
+# resolution lane), and, as the
 # other Vulkan paths, create no Vulkan objects once warm.
 #
 # Usage (from the repository root, after a HAVE_HW=1 build):
@@ -112,6 +113,30 @@ VKHOST_UPSCALER="1280,960" \
 if ! grep -q "drawing at 4x, 1280x960" "$OUT/rate.log" || grep -q "context reset" "$OUT/rate.log"; then
    echo "rate: a rate change reinitialised the frontend's video" >&2
    grep "Temporal upscaler\|context reset" "$OUT/rate.log" >&2 || true
+   fail=1
+fi
+
+# Internal GPU Resolution changed while running: the maximum size the
+# frontend has stays, so its video is not reinitialised (that makes the
+# device and every pipeline again), and the new configuration's programs
+# are made first, the renderer rebuilt once the warm-up thread has their
+# pipelines: the frames go on meanwhile, none waiting for a build (no long
+# frame spends more than half a second outside pipelines built on the
+# frame's own thread), and the new scales are drawn
+rm -rf "$OUT/resolution" "$OUT/resolution_save"
+mkdir -p "$OUT/resolution" "$OUT/resolution_save"
+VKHOST_SAVE_DIR="$OUT/resolution_save" VKHOST_DUMP_INTERVAL=10 \
+   VKHOST_VARS="${P}_renderer=hardware_vk;${P}_internal_resolution=1x" \
+   VKHOST_VARS_AT="20:${P}_internal_resolution=4x;35:${P}_super_sampling=enabled;50:${P}_super_sampling=disabled;120:${P}_internal_resolution=2x" \
+   tools/vkhost/vkhost "$CORE" "$OUT/motion.exe" - 220 "$OUT/resolution" > "$OUT/resolution.log" 2>&1 || { cat "$OUT/resolution.log"; exit 1; }
+stall=$(sed -n 's/^Frame took \([0-9]*\) ms: \([0-9]*\) ms building .* \([0-9]*\) ms waiting for the CD, \([0-9]*\) ms in.*/\1 \2 \3 \4/p' \
+   "$OUT/resolution.log" | awk '{ o = $1 - $2 - $3 - $4; if (o > m) m = o } END { print m + 0 }')
+if grep -q "context reset" "$OUT/resolution.log" \
+   || ! grep -q "frame_01[01][0-9].ppm (1280x960" "$OUT/resolution.log" \
+   || ! grep -q "frame_0220.ppm (640x480" "$OUT/resolution.log" \
+   || [ "$stall" -gt 500 ]; then
+   echo "resolution: a resolution change reinitialised the frontend's video, waited ${stall} ms in a frame, or was not drawn" >&2
+   grep "context reset\|Frame took\|(1280x960\|frame_0220" "$OUT/resolution.log" >&2 || true
    fail=1
 fi
 

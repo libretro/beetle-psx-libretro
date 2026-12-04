@@ -7038,6 +7038,84 @@ static INLINE void fbcolor_to_rgba32f(float *v, uint32_t color, bool expanded)
 }
 
 
+/* The scaled framebuffer's format and the sample count the device takes,
+ * from the scaling and msaa asked for: what the programs are chosen by. */
+static void renderer_pick_config(Renderer *self)
+{
+   VkImageFormatProperties props;
+
+   /* Decide the scaled-framebuffer colour format. HDR negotiation completes
+    * after SET_HW_RENDER and before the frontend invokes context_reset, so its
+    * accepted result is authoritative here. Widen to 16F only when HDR is
+    * engaged AND the device supports R16F for every usage the scaled fb needs
+    * (colour attachment, sampled, storage). SDR and rejected/unsupported HDR
+    * keep R8G8B8A8 and render exactly as before. */
+   self->scaled_fb_format = VK_FORMAT_R8G8B8A8_UNORM;
+   if (psx_hdr_active &&
+         device_image_format_is_supported(self->device, VK_FORMAT_R16G16B16A16_SFLOAT,
+            VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+            VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
+            VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT,
+            VK_IMAGE_TILING_OPTIMAL))
+      self->scaled_fb_format = VK_FORMAT_R16G16B16A16_SFLOAT;
+
+   /* Check for support. */
+   if (self->msaa > 1)
+   {
+      if (!device_get_device_features(self->device)->enabled_features.sampleRateShading)
+      {
+         self->msaa = 1;
+         LOGI("[Vulkan]: sampleRateShading is not supported by self implementation. Cannot use MSAA.\n");
+      }
+      else if (!device_get_device_features(self->device)->enabled_features.shaderStorageImageMultisample)
+      {
+         self->msaa = 1;
+         LOGI("[Vulkan]: shaderStorageImageMultisample is not supported by self implementation. Cannot use MSAA.\n");
+      }
+      else if (!device_get_image_format_properties(self->device, self->scaled_fb_format, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
+               VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+               VK_IMAGE_USAGE_STORAGE_BIT |
+               VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
+               VK_IMAGE_USAGE_SAMPLED_BIT,
+               0,
+               &props))
+      {
+         LOGI("[Vulkan]: Cannot use multisampling with self self->device.\n");
+         self->msaa = 1;
+      }
+      else if ((self->msaa & props.sampleCounts) == 0)
+      {
+         unsigned new_msaa = self->msaa >> 1;
+         while (new_msaa)
+         {
+            if (new_msaa & props.sampleCounts)
+            {
+               LOGI("[Vulkan]: MSAA sample count of %u is not supported, falling back to %u.\n",
+                     self->msaa, new_msaa);
+               break;
+            }
+            new_msaa >>= 1;
+         }
+         self->msaa = new_msaa ? new_msaa : 1;
+      }
+   }
+}
+
+/* Makes the programs a renderer at this scaling and msaa uses, so the
+ * warm-up thread builds their pipelines while the renderer of the old
+ * ones still draws. Only the fields the program choice reads are set. */
+static void renderer_request_programs(Device *device_, unsigned scaling_,
+      unsigned msaa_)
+{
+   static Renderer probe;
+   memset(&probe, 0, sizeof(probe));
+   probe.device  = device_;
+   probe.scaling = scaling_;
+   probe.msaa    = msaa_;
+   renderer_pick_config(&probe);
+   renderer_init_pipelines(&probe);
+}
+
 static void renderer_init(Renderer *self,
       Device *device_,
       unsigned scaling_,
@@ -7179,20 +7257,7 @@ static void renderer_init(Renderer *self,
 
    info.width *= self->scaling;
    info.height *= self->scaling;
-   /* Decide the scaled-framebuffer colour format. HDR negotiation completes
-    * after SET_HW_RENDER and before the frontend invokes context_reset, so its
-    * accepted result is authoritative here. Widen to 16F only when HDR is
-    * engaged AND the device supports R16F for every usage the scaled fb needs
-    * (colour attachment, sampled, storage). SDR and rejected/unsupported HDR
-    * keep R8G8B8A8 and render exactly as before. */
-   self->scaled_fb_format = VK_FORMAT_R8G8B8A8_UNORM;
-   if (psx_hdr_active &&
-         device_image_format_is_supported(self->device, VK_FORMAT_R16G16B16A16_SFLOAT,
-            VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
-            VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
-            VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT,
-            VK_IMAGE_TILING_OPTIMAL))
-      self->scaled_fb_format = VK_FORMAT_R16G16B16A16_SFLOAT;
+   renderer_pick_config(self);
    info.format = self->scaled_fb_format;
    info.levels = trailing_zeroes(self->scaling) + 1;
    info.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
@@ -7211,48 +7276,6 @@ static void renderer_init(Renderer *self,
       } }
    }
 
-   /* Check for support. */
-   if (self->msaa > 1)
-   {
-      if (!device_get_device_features(self->device)->enabled_features.sampleRateShading)
-      {
-         self->msaa = 1;
-         LOGI("[Vulkan]: sampleRateShading is not supported by self implementation. Cannot use MSAA.\n");
-      }
-      else if (!device_get_device_features(self->device)->enabled_features.shaderStorageImageMultisample)
-      {
-         self->msaa = 1;
-         LOGI("[Vulkan]: shaderStorageImageMultisample is not supported by self implementation. Cannot use MSAA.\n");
-      }
-      else if (!device_get_image_format_properties(self->device, self->scaled_fb_format, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
-               VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-               VK_IMAGE_USAGE_STORAGE_BIT |
-               VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
-               VK_IMAGE_USAGE_SAMPLED_BIT,
-               0,
-               &props))
-      {
-         LOGI("[Vulkan]: Cannot use multisampling with self self->device.\n");
-         self->msaa = 1;
-      }
-      else if ((self->msaa & props.sampleCounts) == 0)
-      {
-         unsigned new_msaa = self->msaa >> 1;
-         while (new_msaa)
-         {
-            if (new_msaa & props.sampleCounts)
-            {
-               LOGI("[Vulkan]: MSAA sample count of %u is not supported, falling back to %u.\n",
-                     self->msaa, new_msaa);
-               self->msaa = new_msaa;
-               break;
-            }
-         }
-
-         if (self->msaa == 0)
-            self->msaa = 1;
-      }
-   }
 
    if (self->msaa > 1)
    {
@@ -18314,7 +18337,7 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
     * SPSC queue and pipelines come back through a plain one: nothing locks
     * and neither side waits on the other. */
 #define PIPELINE_LIST_FILE_MAGIC   "BPSXVKL1"
-#define PIPELINE_LIST_FILE_VERSION 1u
+#define PIPELINE_LIST_FILE_VERSION 2u
 #define PIPELINE_LIST_FILE_HEADER  32u
 #define PIPELINE_LIST_MAX          4096u
 #define PIPELINE_LIST_PASSES_MAX   256u
@@ -19008,6 +19031,18 @@ release:
       pipeline_warm_drain(self);
    }
 
+   /* True once the warm-up thread has built everything queued, the results
+    * taken. Render thread; never waits. */
+   static bool device_warm_idle(Device *self)
+   {
+      struct PipelineWarm *w = self->warm;
+      if (!w || !w->thread)
+         return true;
+      device_warm_flush_held(self);
+      pipeline_warm_drain(self);
+      return (unsigned)retro_atomic_load_acquire_int(&w->finished) == w->submitted;
+   }
+
    static int device_warm_take(Device *self, Program *program, Hash hash,
          VkPipeline *out)
    {
@@ -19330,6 +19365,7 @@ fail_done:
    static void device_warm_record(Device *self, const PipelineDesc *d,
          Hash hash, bool compute) { }
    static void device_warm_settle(Device *self) { }
+   static bool device_warm_idle(Device *self) { return true; }
 #endif
 
    static void device_init(Device *self)
@@ -21913,6 +21949,9 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
       { unsigned i; for (i = 0; i < info->num_color_attachments; i++) {
          VK_ASSERT(info->color_attachments[i]);
          formats[i] = imageview_get_format(info->color_attachments[i]);
+         /* passes differing only in sample count are not compatible */
+         hasher_u32(&h, (uint32_t)image_get_create_info(
+               imageview_get_image(info->color_attachments[i]))->samples);
          if (image_get_create_info(imageview_get_image(info->color_attachments[i]))->domain == ImageDomain_Transient)
             lazy |= 1u << i;
          if (image_get_layout_type(imageview_get_image(info->color_attachments[i])) == Layout_Optimal)
@@ -21921,6 +21960,8 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
 
       if (info->depth_stencil)
       {
+         hasher_u32(&h, (uint32_t)image_get_create_info(
+               imageview_get_image(info->depth_stencil))->samples);
          if (image_get_create_info(imageview_get_image(info->depth_stencil))->domain == ImageDomain_Transient)
             lazy |= 1u << info->num_color_attachments;
          if (image_get_layout_type(imageview_get_image(info->depth_stencil)) == Layout_Optimal)
@@ -22844,6 +22885,8 @@ static bool upscaler_on;
 static bool upscaler_reset_pending = true;
 /* What the renderer was built for (it may have settled for less) */
 static unsigned built_scaling, built_msaa;
+/* The scaling and msaa whose programs were made ahead of a rebuild (0: none) */
+static unsigned staged_scaling, staged_msaa;
 
 /* Owning vector of retro_vulkan_image (POD), replacing A dynamic array of
  * retro_vulkan_image. resize() grows/shrinks the backing array; grown slots are
@@ -22929,8 +22972,11 @@ static unsigned msaa = 1;
 /* The options' scale, which the reported maximum size follows: the
  * temporal upscaler's factor changes the drawing, never the frontend's
  * video (a maximum size change reinitialises it) */
-static unsigned option_scaling = 4;
-static bool     option_super_sampling;
+/* The highest Internal GPU Resolution. The frontend sizes nothing after
+ * a hardware core's maximum, yet reinitialises its video (this device and
+ * every pipeline with it) whenever the maximum changes, so it stays here
+ * whatever the resolution. */
+#define VK_MAX_SCALING 16
 static bool mdec_yuv;
 /*
  * Queue for rhi_vulkan_* operations that arrive between the libretro
@@ -23169,7 +23215,8 @@ static void vk_context_destroy(void)
     * prepare_frame started no longer has valid per-frame state. Clear the flag
     * so a finalize_frame arriving after the rebuild skips the present instead
     * of operating on the freshly-rebuilt-but-not-yet-started context. */
-   inside_frame = false;
+   inside_frame   = false;
+   staged_scaling = 0;
 
    savestate_destroy(&save_state);
    renderer_save_vram_state(renderer, &save_state);
@@ -23361,8 +23408,8 @@ static void rhi_vulkan_fill_av_info(struct retro_system_av_info *info)
 
    info->geometry.base_width   = MEDNAFEN_CORE_GEOMETRY_BASE_W;
    info->geometry.base_height  = MEDNAFEN_CORE_GEOMETRY_BASE_H;
-   info->geometry.max_width    = MEDNAFEN_CORE_GEOMETRY_MAX_W * (option_super_sampling ? 1 : option_scaling);
-   info->geometry.max_height   = MEDNAFEN_CORE_GEOMETRY_MAX_H * (option_super_sampling ? 1 : option_scaling);
+   info->geometry.max_width    = MEDNAFEN_CORE_GEOMETRY_MAX_W * VK_MAX_SCALING;
+   info->geometry.max_height   = MEDNAFEN_CORE_GEOMETRY_MAX_H * VK_MAX_SCALING;
    info->geometry.aspect_ratio = rhi_common_get_aspect_ratio(content_is_pal, vulkan_crop_overscan,
                                        content_is_pal ? initial_scanline_pal : initial_scanline,
                                        content_is_pal ? last_scanline_pal : last_scanline,
@@ -23474,8 +23521,6 @@ void rhi_vulkan_refresh_variables(void)
    {
       msaa = strtoul(var.value, NULL, 0);
    }
-   option_scaling        = scaling;
-   option_super_sampling = super_sampling;
    upscaler_override_options();
 
    var.key = BEETLE_OPT(mdec_yuv);
@@ -23979,6 +24024,7 @@ static void ensure_sync_index_resources(void)
 static void rhi_vulkan_rebuild_renderer(void)
 {
    SaveState st;
+   staged_scaling = 0;
    if (!renderer || !device)
       return;
    renderer_save_vram_state(renderer, &st);
@@ -23996,7 +24042,6 @@ static void rhi_vulkan_rebuild_renderer(void)
       renderer = NULL;
       return;
    }
-   device_warm_settle(device);
    upscaler_reset_pending = true;
    tt_log_startup("vk renderer rebuilt: scaling=%u msaa=%u\n",
          (unsigned)scaling, (unsigned)msaa);
@@ -24021,8 +24066,20 @@ void rhi_vulkan_apply_pending_geometry(void)
    if (device && renderer)
    {
       upscaler_poll();
+      /* The new configuration's programs are made first and the renderer
+       * rebuilt once the warm-up thread has their pipelines: until then the
+       * old one draws, and no frame waits for a build. */
       if (renderer && (built_scaling != scaling || built_msaa != msaa))
-         rhi_vulkan_rebuild_renderer();
+      {
+         if (staged_scaling != scaling || staged_msaa != msaa)
+         {
+            renderer_request_programs(device, scaling, msaa);
+            staged_scaling = scaling;
+            staged_msaa    = msaa;
+         }
+         if (device_warm_idle(device))
+            rhi_vulkan_rebuild_renderer();
+      }
    }
 }
 
