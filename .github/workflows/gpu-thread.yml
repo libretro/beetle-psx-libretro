@@ -1,0 +1,44 @@
+name: GPU thread
+
+# The software renderer's GPU thread against drawing inline: VRAM,
+# pictures, GPUREAD and emulated timing with the thread off, on, switched
+# mid-run and with band lanes (tools/gpu_thread/run.sh); and the number of
+# times the emulation thread wakes it, a system call each
+# (tools/gpu_thread/wakes.sh).
+
+on:
+  push:
+    paths:
+      - 'mednafen/psx/gpu*.c'
+      - 'mednafen/psx/gpu*.h'
+      - 'tools/gpu_thread/**'
+      - 'libretro-common/rthreads/**'
+      - '.github/workflows/gpu-thread.yml'
+  pull_request:
+    paths:
+      - 'mednafen/psx/gpu*.c'
+      - 'mednafen/psx/gpu*.h'
+      - 'tools/gpu_thread/**'
+      - 'libretro-common/rthreads/**'
+      - '.github/workflows/gpu-thread.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gpu-thread:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install strace
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential python3 strace
+      - name: Build the core
+        run: make -j"$(nproc)"
+      - name: GPU thread against inline drawing
+        run: sh tools/gpu_thread/run.sh "$PWD/mednafen_psx_libretro.so"
+      - name: GPU thread wakes
+        run: sh tools/gpu_thread/wakes.sh "$PWD/mednafen_psx_libretro.so"

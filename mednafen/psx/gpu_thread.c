@@ -34,7 +34,8 @@
  * empty, the emulation thread on another when the ring is full or it
  * drains; both re-check between announcing a wait and committing to it.
  * The producer publishes every GPU_RING_BATCH words, at every wait and at
- * the end of a frame.  A record never straddles the ring's end: a pad
+ * the end of a frame, and wakes a parked consumer every GPU_RING_WAKE
+ * words and at those points: a wake is a system call.  A record never straddles the ring's end: a pad
  * record skips to the start instead.
  *
  * Under a GPU renderer a CPU-to-VRAM transfer's record holds the whole
@@ -49,8 +50,10 @@
 /* 2 MiB: room for a whole-VRAM CPU-to-VRAM transfer in one record */
 #define GPU_RING_WORDS   (1u << 19)
 #define GPU_RING_MASK    (GPU_RING_WORDS - 1)
-/* The producer publishes once this much is unpublished. */
+/* The producer publishes once this much is unpublished... */
 #define GPU_RING_BATCH   256u
+/* ...and wakes a parked consumer once this much is queued unseen. */
+#define GPU_RING_WAKE    1024u
 /* The consumer hands space back this often while it runs. */
 #define GPU_RING_RETIRE  (GPU_RING_WORDS / 8)
 /* Words a CPU-to-VRAM transfer record carries at most. */
@@ -114,6 +117,7 @@ static bool                gpu_serial;
 /* Producer only. */
 static size_t   gpu_w_pos;        /* next word to write          */
 static size_t   gpu_w_pub;        /* last published gpu_w_pos    */
+static size_t   gpu_w_woke;       /* gpu_w_pos at the last wake  */
 static size_t   gpu_r_seen;       /* last gpu_ring_read seen     */
 static bool     gpu_back_stale;   /* GPU_R restarts from GPU     */
 static uint32_t *gpu_fbw_hdr;     /* open transfer record, or NULL */
@@ -463,13 +467,26 @@ static void gpu_thread_main(void *unused)
 /* ------------------------------------------------------------------ */
 /* Producer                                                            */
 
+/* A running consumer sees what is published; a parked one is woken for
+ * GPU_RING_WAKE words at a time, or at once when the producer is about to
+ * wait or the frame ends (wake). */
+static INLINE void gpu_ring_publish_wake(bool wake)
+{
+   if (gpu_w_pub != gpu_w_pos)
+   {
+      retro_atomic_store_release_size(&gpu_ring_write, gpu_w_pos);
+      gpu_w_pub = gpu_w_pos;
+   }
+   if (gpu_w_woke != gpu_w_pos && (wake || gpu_w_pos - gpu_w_woke >= GPU_RING_WAKE))
+   {
+      gpu_w_woke = gpu_w_pos;
+      retro_eventcount_notify(&gpu_ec_work);
+   }
+}
+
 static INLINE void gpu_ring_publish(void)
 {
-   if (gpu_w_pub == gpu_w_pos)
-      return;
-   retro_atomic_store_release_size(&gpu_ring_write, gpu_w_pos);
-   gpu_w_pub = gpu_w_pos;
-   retro_eventcount_notify(&gpu_ec_work);
+   gpu_ring_publish_wake(true);
 }
 
 /* Park until the consumer's position satisfies room for need words, or,
@@ -507,7 +524,7 @@ static INLINE void gpu_fbw_close(void)
    gpu_fbw_hdr   = NULL;
    gpu_fbw_whole = false;
    if (gpu_w_pos - gpu_w_pub >= GPU_RING_BATCH)
-      gpu_ring_publish();
+      gpu_ring_publish_wake(false);
 }
 
 /* Room for n contiguous words, a record's header included; the record is
@@ -538,7 +555,7 @@ static INLINE void gpu_ring_commit(uint32_t n)
 {
    gpu_w_pos += n;
    if (gpu_w_pos - gpu_w_pub >= GPU_RING_BATCH)
-      gpu_ring_publish();
+      gpu_ring_publish_wake(false);
 }
 
 /* The display state line skipping reads, when it has changed. */
@@ -891,7 +908,7 @@ static void gpu_thread_start(unsigned lanes)
    retro_atomic_int_init(&gpu_thread_quit, 0);
    retro_atomic_int_init(&gpu_batch_gen, 0);
    retro_atomic_int_init(&gpu_batch_left, 0);
-   gpu_w_pos = gpu_w_pub = gpu_r_seen = 0;
+   gpu_w_pos = gpu_w_pub = gpu_w_woke = gpu_r_seen = 0;
    gpu_fbw_hdr = NULL;
    gpu_lane_count = 1;
    gpu_workers_n  = 0;
