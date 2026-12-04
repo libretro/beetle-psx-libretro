@@ -16,6 +16,10 @@
 #   4. A plain THREADED_RECOMPILER=0 build, execute mode: the
 #      single-threaded install path must stay bit-identical.
 #
+# gen_store_exe.py's stores test their address at run time (RAM, its
+# mirrors, the scratchpad, an I/O register, the program's own code); it
+# checks itself and must keep the interpreter's timing.
+#
 # usage: tools/lightrec/run.sh [frames]
 set -e
 cd "$(dirname "$0")/../.."
@@ -27,6 +31,7 @@ GPUEXE=/tmp/lightrec_lane_gpu.exe
 STATEXE=/tmp/lightrec_lane_stat.exe
 TIMEREXE=/tmp/lightrec_lane_timer.exe
 DMAEXE=/tmp/lightrec_lane_dma.exe
+STOREEXE=/tmp/lightrec_lane_store.exe
 SYS=/tmp/lrhost_sys
 # Iterations the two programs complete in 300 frames. They are emulated
 # time, so they do not depend on the host; a change in GPU or CPU timing
@@ -53,6 +58,8 @@ DMA_ITER_REC=151782
 DMA_SUM_REC=2773795323
 DMA_ITER_INT=69901
 DMA_SUM_INT=948388827
+# The store program, in the dynarec and in lightrec's interpreter alike.
+STORE_ITER=187400
 
 mkdir -p "$SYS"
 [ -f "$SYS/scph5501.bin" ] || head -c 524288 /dev/zero > "$SYS/scph5501.bin"
@@ -61,6 +68,7 @@ python3 tools/lightrec/gen_gpu_exe.py "$GPUEXE"
 python3 tools/lightrec/gen_stat_exe.py "$STATEXE"
 python3 tools/lightrec/gen_timer_exe.py "$TIMEREXE"
 python3 tools/lightrec/gen_dma_exe.py "$DMAEXE"
+python3 tools/lightrec/gen_store_exe.py "$STOREEXE"
 
 lane_build() {
 	make clean >/dev/null 2>&1 || true
@@ -91,6 +99,12 @@ lane_run_dma() {
 	"$HOST" ./mednafen_psx_libretro.so "$DMAEXE" 300 "$1" "$2" "sum=$3"
 }
 
+lane_run_store() {
+	ASAN_OPTIONS=detect_leaks=1:fast_unwind_on_malloc=0 \
+	TSAN_OPTIONS=halt_on_error=1 \
+	timeout 600 "$HOST" ./mednafen_psx_libretro.so "$STOREEXE" 300 "$1" $STORE_ITER selfcheck
+}
+
 lane_run_gpu() {
 	ASAN_OPTIONS=detect_leaks=1:fast_unwind_on_malloc=0 \
 	TSAN_OPTIONS=halt_on_error=1 \
@@ -102,6 +116,7 @@ $CC -O1 -g -fsanitize=thread -Ilibretro-common/include -o "$HOST" tools/lightrec
 lane_build DEBUG=1 SANITIZER=thread \
 	EXTRA_FLAGS="-DLIGHTREC_TEST_WORKERS=3 -DLIGHTREC_CODEBUFFER_SIZE=262144"
 lane_run execute "$([ "$FRAMES" = 300 ] && echo $EXE_ITER)"
+lane_run_store execute
 
 echo "== lane 2: ASan+UBSan, 3 workers, 256 KiB code buffer"
 # lightning writes x86 immediates at whatever byte the code stream is at,
@@ -120,6 +135,8 @@ lane_run_timer execute $TIMER_ITER_REC $TIMER_SUM_REC
 lane_run_timer disabled $TIMER_ITER_INT $TIMER_SUM_INT
 lane_run_dma execute $DMA_ITER_REC $DMA_SUM_REC
 lane_run_dma disabled $DMA_ITER_INT $DMA_SUM_INT
+lane_run_store execute
+lane_run_store run_interpreter
 
 echo "== lane 2b: ASan+UBSan, single-core shape (no worker, inline compile)"
 lane_build DEBUG=1 SANITIZER=address,undefined \
@@ -131,6 +148,7 @@ $CC -O1 -g -Ilibretro-common/include -o "$HOST" tools/lightrec/lightrec_host.c -
 lane_build THREADED_RECOMPILER=0
 lane_run execute "$([ "$FRAMES" = 300 ] && echo $EXE_ITER)"
 lane_run_gpu execute "$([ "$FRAMES" = 300 ] && echo $GPU_ITER)"
+lane_run_store execute
 
 rm -f "$HOST"
 make clean >/dev/null 2>&1 || true

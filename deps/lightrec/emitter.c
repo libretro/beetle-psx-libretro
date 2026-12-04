@@ -1377,6 +1377,9 @@ static void rec_and_mask(struct lightrec_cstate *cstate,
 static void rec_exit_early(struct lightrec_cstate *state,
 			   const struct block *block, u16 offset,
 			   u32 exit_code, u32 pc);
+static void rec_exit_early_at(struct lightrec_cstate *state,
+			      const struct block *block, u16 offset,
+			      u32 exit_code, u32 pc, bool redo);
 
 /* Emit a check of the per-page cached-code flags for the target address
  * of a store opcode. If the page contains cached code that has not been
@@ -1453,8 +1456,8 @@ static void rec_store_invalidate_blocks(struct lightrec_cstate *cstate,
 	jit_stxi_i(lightrec_offset(code_inv_op), LIGHTREC_REG_STATE, tmp2);
 	lightrec_free_reg(reg_cache, tmp2);
 
-	rec_exit_early(cstate, block, offset, LIGHTREC_EXIT_CODE_INV,
-		       get_ds_pc(block, offset, 0));
+	rec_exit_early_at(cstate, block, offset, LIGHTREC_EXIT_CODE_INV,
+			  get_ds_pc(block, offset, 0), true);
 
 	lightrec_regcache_leave_branch(reg_cache, regs_backup);
 
@@ -1824,6 +1827,73 @@ static void rec_store_direct(struct lightrec_cstate *cstate, const struct block 
 	lightrec_free_reg(reg_cache, tmp2);
 }
 
+/* Store through a register the optimizer could not place (IO_DIRECT, or a
+ * guarded $sp/$gp access): test the address at run time and store inline
+ * when it is the first 2 MiB of RAM or the scratchpad, else call the
+ * wrapper. Both the base and the final address must be in the region, so
+ * the inline "(rs & mask) + imm" form is the true address, and the code
+ * LUT the store clears covers it (a mirror would index past the LUT). rs,
+ * rt and $zero are loaded before the branches, so every path leaves the
+ * register cache as the RAM path does and the paths can join. */
+static void rec_store_guarded(struct lightrec_cstate *cstate,
+			      const struct block *block, u16 offset,
+			      jit_code_t code, jit_code_t swap_code,
+			      bool invalidate)
+{
+	struct regcache *reg_cache = cstate->reg_cache;
+	const union code c = block->opcode_list[offset].c;
+	jit_state_t *_jit = block->_jit;
+	struct native_register *regs_backup;
+	jit_node_t *to_ram, *to_scratch, *to_slow1, *to_slow2, *to_slow3;
+	jit_node_t *end_slow, *end_scratch;
+	u8 rs, tmp, in_reg = c.i.op == OP_SWC2 ? REG_TEMP : c.i.rt;
+	s16 imm = (s16)c.i.imm;
+
+	_jit_note(block->_jit, __FILE__, __LINE__);
+
+	lightrec_free_reg(reg_cache, lightrec_alloc_reg_in(reg_cache, _jit, in_reg, 0));
+	lightrec_free_reg(reg_cache, lightrec_alloc_reg_in(reg_cache, _jit, 0, 0));
+	rs  = lightrec_alloc_reg_in(reg_cache, _jit, c.i.rs, 0);
+	tmp = lightrec_alloc_reg_temp(reg_cache, _jit);
+
+	jit_andi(tmp, rs, 0x1fffffff);
+	lightrec_free_reg(reg_cache, rs);
+
+	to_slow1 = jit_bgei_u(tmp, RAM_SIZE);
+	if (imm)
+		jit_addi(tmp, tmp, imm);
+	to_ram = jit_blti_u(tmp, RAM_SIZE);
+	to_slow2 = jit_jmpi();
+
+	jit_patch(to_slow1);
+	jit_subi(tmp, tmp, 0x1f800000);
+	to_slow3 = jit_bgei_u(tmp, 0x400);
+	if (imm)
+		jit_addi(tmp, tmp, imm);
+	to_scratch = jit_blti_u(tmp, 0x400);
+	lightrec_free_reg(reg_cache, tmp);
+
+	/* Anything else: the wrapper resolves the map. */
+	jit_patch(to_slow2);
+	jit_patch(to_slow3);
+	regs_backup = lightrec_regcache_enter_branch(reg_cache);
+	rec_io(cstate, block, offset, true, false);
+	end_slow = jit_jmpi();
+	lightrec_regcache_leave_branch(reg_cache, regs_backup);
+
+	jit_patch(to_scratch);
+	regs_backup = lightrec_regcache_enter_branch(reg_cache);
+	rec_store_scratch(cstate, block, offset, code, swap_code);
+	end_scratch = jit_jmpi();
+	lightrec_regcache_leave_branch(reg_cache, regs_backup);
+
+	jit_patch(to_ram);
+	rec_store_ram(cstate, block, offset, code, swap_code, invalidate);
+
+	jit_patch(end_slow);
+	jit_patch(end_scratch);
+}
+
 static void rec_store(struct lightrec_cstate *state,
 		      const struct block *block, u16 offset,
 		      jit_code_t code, jit_code_t swap_code)
@@ -1846,6 +1916,7 @@ static void rec_store(struct lightrec_cstate *state,
 	if (is_swc2) {
 		switch (mode) {
 		case LIGHTREC_IO_RAM:
+		case LIGHTREC_IO_RAM_GUARDED:
 		case LIGHTREC_IO_SCRATCH:
 		case LIGHTREC_IO_DIRECT:
 		case LIGHTREC_IO_DIRECT_HW:
@@ -1862,12 +1933,13 @@ static void rec_store(struct lightrec_cstate *state,
 			      swap_code, !no_invalidate);
 		break;
 	case LIGHTREC_IO_RAM_GUARDED:
-		/* The guarded store fast path is not yet correct in all cases;
-		 * route stores through the generic wrapper (verified to match the
-		 * unoptimized path exactly). Loads still take the fast guarded
-		 * path. */
-		rec_io(state, block, offset, true, false);
-		return;
+		if (!state->state->mirrors_mapped) {
+			rec_io(state, block, offset, true, false);
+			return;
+		}
+		rec_store_guarded(state, block, offset, code, swap_code,
+				  !no_invalidate);
+		break;
 	case LIGHTREC_IO_SCRATCH:
 		/* The scratchpad direct store masks with 0x1fffffff and adds a
 		 * fixed offset with no runtime bounds check; on a sub-par map a
@@ -1890,10 +1962,14 @@ static void rec_store(struct lightrec_cstate *state,
 		 * that resolves to I/O space stores into unmapped memory and
 		 * faults. The direct emitter cannot tell at compile time whether
 		 * the address stays inside the backed region, so never take the
-		 * direct path: route through the generic wrapper, which resolves
-		 * the real map at runtime on every execution. */
-		rec_io(state, block, offset, true, false);
-		return;
+		 * direct path unguarded: test the address at run time instead. */
+		if (!state->state->mirrors_mapped) {
+			rec_io(state, block, offset, true, false);
+			return;
+		}
+		rec_store_guarded(state, block, offset, code, swap_code,
+				  !no_invalidate);
+		break;
 	case LIGHTREC_IO_DIRECT_HW:
 		rec_store_io(state, block, offset, code, swap_code);
 		break;
@@ -2481,6 +2557,15 @@ static void rec_exit_early(struct lightrec_cstate *state,
 			   const struct block *block, u16 offset,
 			   u32 exit_code, u32 pc)
 {
+	rec_exit_early_at(state, block, offset, exit_code, pc, false);
+}
+
+/* redo: execution resumes at the opcode at offset, so its cycles are not
+ * charged here. */
+static void rec_exit_early_at(struct lightrec_cstate *state,
+			      const struct block *block, u16 offset,
+			      u32 exit_code, u32 pc, bool redo)
+{
 	struct regcache *reg_cache = state->reg_cache;
 	jit_state_t *_jit = block->_jit;
 	u8 tmp;
@@ -2494,7 +2579,8 @@ static void rec_exit_early(struct lightrec_cstate *state,
 
 	jit_ldxi_i(tmp, LIGHTREC_REG_STATE, lightrec_offset(target_cycle));
 	jit_subr(tmp, tmp, LIGHTREC_REG_CYCLE);
-	jit_movi(LIGHTREC_REG_CYCLE, 0);
+	jit_movi(LIGHTREC_REG_CYCLE, redo ? lightrec_cycles_of_opcode(state->state,
+				block->opcode_list[offset].c) : 0);
 	jit_stxi_i(lightrec_offset(target_cycle), LIGHTREC_REG_STATE, tmp);
 	jit_stxi_i(lightrec_offset(current_cycle), LIGHTREC_REG_STATE, tmp);
 

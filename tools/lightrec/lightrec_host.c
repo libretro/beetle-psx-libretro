@@ -16,6 +16,8 @@
  *     must match exactly - the emulated timing is part of the contract
  *   nosum: skip the sum check (content that does not keep a sum)
  *   sum=N: the value at the result address must equal N exactly
+ *   selfcheck: the program checks itself; the word after the iteration
+ *     count must stay 0 (no sum check)
  *   LRHOST_VARS: semicolon list of key=value core option overrides.
  */
 #define _GNU_SOURCE
@@ -142,9 +144,9 @@ int main(int argc, char **argv)
    void *core;
    unsigned frames, i;
    const uint8_t *ram;
-   uint32_t sum, count, want;
+   uint32_t sum, count, want, error = 0;
    long expected_iterations = -1;
-   int check_sum = 1;
+   int check_sum = 1, self_check = 0;
    int exact_sum = 0;
    unsigned long exact_sum_value = 0;
 
@@ -157,6 +159,7 @@ int main(int argc, char **argv)
    if (argc > 4) mode = argv[4];
    if (argc > 5 && argv[5][0]) expected_iterations = atol(argv[5]);
    if (argc > 6 && !strcmp(argv[6], "nosum")) check_sum = 0;
+   if (argc > 6 && !strcmp(argv[6], "selfcheck")) { check_sum = 0; self_check = 1; }
    if (argc > 6 && !strncmp(argv[6], "sum=", 4))
    {
       check_sum = 0;
@@ -223,6 +226,7 @@ int main(int argc, char **argv)
 
       memcpy(&sum, ram + RESULT_OFFSET, 4);
       memcpy(&count, ram + RESULT_OFFSET + 4, 4);
+      memcpy(&error, ram + RESULT_OFFSET + 8, 4);
       want = expected_sum(count);
 
       fprintf(stderr, "[lrhost] mode=%s frames=%u iterations=%u sum=%u expected=%u\n",
@@ -235,6 +239,8 @@ int main(int argc, char **argv)
 
    if (count < 10)
    { fprintf(stderr, "[lrhost] FAIL: program barely ran (%u iterations)\n", count); return 1; }
+   if (self_check && error)
+   { fprintf(stderr, "[lrhost] FAIL: the program's own check failed after %u iterations\n", count); return 1; }
    if (check_sum && sum != want)
    { fprintf(stderr, "[lrhost] FAIL: sum mismatch\n"); return 1; }
    if (exact_sum && sum != (uint32_t)exact_sum_value)
