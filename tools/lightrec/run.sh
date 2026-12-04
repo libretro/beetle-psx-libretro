@@ -5,10 +5,11 @@
 # gen_exe.py through each, checking the program's running sum against the
 # host's own arithmetic (see lightrec_host.c):
 #
-#   1. ThreadSanitizer, three workers, a 256 KiB code buffer: every
-#      compile overflows the buffer within seconds, so the flush request,
-#      the queue cancel, the chunk pool and the deferred frees are all
-#      exercised under TSan.
+#   1. ThreadSanitizer, 20 workers asked for, a 256 KiB code buffer:
+#      every compile overflows the buffer within seconds, so the flush
+#      request, the queue cancel, the chunk pool and the deferred frees
+#      are all exercised under TSan, and the workers past the heaps
+#      there are must not share the emulation thread's.
 #   2. AddressSanitizer + UBSan, three workers, same tiny buffer, in
 #      execute, run_interpreter and disabled modes.
 #   3. The single-core shape: no worker thread, the second request for a
@@ -133,10 +134,10 @@ lane_run_gpu() {
 	"$HOST" ./mednafen_psx_libretro.so "$GPUEXE" "$FRAMES" "$1" "$2" nosum
 }
 
-echo "== lane 1: TSan, 3 workers, 256 KiB code buffer"
+echo "== lane 1: TSan, 20 workers asked for, 256 KiB code buffer"
 $CC -O1 -g -fsanitize=thread -Ilibretro-common/include -o "$HOST" tools/lightrec/lightrec_host.c -ldl
 lane_build DEBUG=1 SANITIZER=thread \
-	EXTRA_FLAGS="-DLIGHTREC_TEST_WORKERS=3 -DLIGHTREC_CODEBUFFER_SIZE=262144"
+	EXTRA_FLAGS="-DLIGHTREC_TEST_WORKERS=20 -DLIGHTREC_CODEBUFFER_SIZE=262144"
 lane_run execute "$([ "$FRAMES" = 300 ] && echo $EXE_ITER)"
 lane_run_store execute
 lane_run_tag execute

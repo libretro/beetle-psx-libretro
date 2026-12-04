@@ -654,6 +654,9 @@ struct recompiler *lightrec_recompiler_init(struct lightrec_state *state,
 	/* Regression lane: force a worker count regardless of the host. */
 	nb_recs = LIGHTREC_TEST_WORKERS;
 #endif
+	/* Past one heap per thread, compiling would allocate in play */
+	if (nb_recs > LIGHTREC_HEAP_THREADS)
+		nb_recs = LIGHTREC_HEAP_THREADS;
 
 	rec = lightrec_calloc(state, MEM_FOR_LIGHTREC, sizeof(*rec)
 			      + nb_recs * sizeof(*rec->thds));

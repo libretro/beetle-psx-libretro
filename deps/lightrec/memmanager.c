@@ -23,7 +23,7 @@
  * never reads another thread's heap. */
 #define HEAP_MAIN_SIZE   ((size_t)32 << 20)
 #define HEAP_WORKER_SIZE ((size_t)16 << 20)
-#define HEAP_MAX         16
+#define HEAP_MAX         (LIGHTREC_HEAP_THREADS + 1)
 #define HEAP_PREFIX      16
 
 struct lightrec_heap {
@@ -37,8 +37,8 @@ static struct lightrec_heap heaps[HEAP_MAX];
 static unsigned int nb_heaps;
 static retro_atomic_int_t heap_fallbacks;
 #if ENABLE_THREADED_COMPILER
-/* The thread each worker heap belongs to, published when it binds; any
- * other thread is the emulation thread and uses heap 0. */
+/* The thread of each compiler thread, published when it binds; any other
+ * thread is the emulation thread and uses heap 0. */
 static retro_atomic_ptr_t heap_thread[HEAP_MAX];
 #endif
 
@@ -48,12 +48,10 @@ static struct lightrec_heap *heap_current(void)
 	unsigned int i;
 	void *self;
 
-	if (nb_heaps > 1) {
-		self = (void *)sthread_get_current_thread_id();
-		for (i = 1; i < nb_heaps; i++)
-			if (retro_atomic_load_acquire_ptr(&heap_thread[i]) == self)
-				return &heaps[i];
-	}
+	self = (void *)sthread_get_current_thread_id();
+	for (i = 1; i < HEAP_MAX; i++)
+		if (retro_atomic_load_acquire_ptr(&heap_thread[i]) == self)
+			return i < nb_heaps ? &heaps[i] : NULL;
 #endif
 	return nb_heaps ? &heaps[0] : NULL;
 }
@@ -184,7 +182,7 @@ void lightrec_heap_add_threads(unsigned int threads)
 void lightrec_heap_bind(unsigned int thread)
 {
 #if ENABLE_THREADED_COMPILER
-	if (thread && thread < nb_heaps)
+	if (thread && thread < HEAP_MAX)
 		retro_atomic_store_release_ptr(&heap_thread[thread],
 				(void *)sthread_get_current_thread_id());
 #endif

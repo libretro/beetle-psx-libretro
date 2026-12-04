@@ -27,6 +27,8 @@ void lightrec_free(struct lightrec_state *state,
  * init, one for the emulation thread and one per compiler thread (bound
  * with lightrec_heap_bind), so compiling in play allocates nothing. */
 int lightrec_heap_init(void);
+/* Compiler threads one heap each can serve */
+#define LIGHTREC_HEAP_THREADS 15
 void lightrec_heap_add_threads(unsigned int threads);
 void lightrec_heap_bind(unsigned int thread);
 void lightrec_heap_deinit(void);
