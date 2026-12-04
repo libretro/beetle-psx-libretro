@@ -1285,9 +1285,9 @@ static int sw_vram_verify = -1;
 
 static void sw_vram_mismatch(const char *what, size_t page)
 {
-   fprintf(stderr, "[sw_vram] %s: page %u differs from its capture\n",
-         what, (unsigned)page);
-   abort();
+   if (log_cb)
+      log_cb(RETRO_LOG_ERROR, "[sw_vram] %s: page %u differs from its capture\n",
+            what, (unsigned)page);
 }
 
 static void sw_vram_mark(unsigned y, unsigned h)

@@ -2,7 +2,7 @@
 # Software renderer managed savestates skip the VRAM pages no command wrote
 # since the last capture. With BEETLE_SW_VRAM_VERIFY=1 the core checks each
 # skipped page, and all of VRAM after each restore, against its capture and
-# aborts on a difference, so a write path that does not mark its rows fails
+# logs a difference, so a write path that does not mark its rows fails
 # here. Every scene generator in the tree runs at 2x and 4x, inline and with
 # raster workers, rolled back one frame every frame.
 # Usage: sh tools/glhost/sw_vram_verify.sh [core.so]
