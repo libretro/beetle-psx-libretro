@@ -673,12 +673,84 @@ struct native_register * lightrec_regcache_enter_branch(struct regcache *cache)
 	return backup;
 }
 
+/* Restore the compiler's view before emitting another arm. */
+void lightrec_regcache_restore_branch(struct regcache *cache,
+			const struct native_register *regs)
+{
+	memcpy(cache->lightrec_regs, regs, sizeof(cache->lightrec_regs));
+}
+
 void lightrec_regcache_leave_branch(struct regcache *cache,
 			struct native_register *regs)
 {
-	memcpy(&cache->lightrec_regs, regs, sizeof(cache->lightrec_regs));
+	lightrec_regcache_restore_branch(cache, regs);
 	lightrec_free(cache->state, MEM_FOR_LIGHTREC,
 		      sizeof(cache->lightrec_regs), regs);
+}
+
+static bool same_cached_value(const struct native_register *actual,
+			      const struct native_register *expected)
+{
+	if (expected->prio == REG_IS_TEMP_VALUE)
+		return actual->prio == REG_IS_TEMP_VALUE &&
+			actual->value == expected->value;
+	if (expected->prio == REG_IS_ZERO)
+		return actual->prio == REG_IS_ZERO;
+	return actual->prio >= REG_IS_LOADED &&
+		actual->emulated_register == expected->emulated_register &&
+		actual->extended == expected->extended &&
+		actual->zero_extended == expected->zero_extended;
+}
+
+/* Emit the register moves that a joining arm needs. A store leaves the
+ * guest registers unchanged, but the emitter for that arm can spill,
+ * remap, or clean them. Spill changed dirty mappings before reloading so
+ * a register moved to another slot reads its current guest value. */
+void lightrec_regcache_rejoin_branch(struct regcache *cache, jit_state_t *_jit,
+			const struct native_register *regs)
+{
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(cache->lightrec_regs); i++) {
+		struct native_register *actual = &cache->lightrec_regs[i];
+
+		if (actual->prio == REG_IS_DIRTY &&
+		    (regs[i].prio != REG_IS_DIRTY ||
+		     !same_cached_value(actual, &regs[i])))
+			clean_reg(_jit, actual,
+				  lightrec_reg_to_lightning(cache, actual), true);
+	}
+
+	for (i = 0; i < ARRAY_SIZE(cache->lightrec_regs); i++) {
+		struct native_register *actual = &cache->lightrec_regs[i];
+		const struct native_register *expected = &regs[i];
+		u8 jit_reg = lightrec_reg_to_lightning(cache, actual);
+		s16 offset;
+
+		/* An unmapped slot has no backing word. A live next PC in
+		 * such a slot is locked across the store and preserved by
+		 * the wrapper, while an unused reservation holds no value. */
+		if (expected->prio == REG_IS_TEMP ||
+		    (expected->prio >= REG_IS_LOADED &&
+		     expected->emulated_register < 0) ||
+		    same_cached_value(actual, expected))
+			continue;
+
+		if (expected->prio <= REG_IS_ZERO) {
+			jit_movi(jit_reg, expected->prio == REG_IS_ZERO ?
+				 0 : expected->value);
+		} else {
+			offset = lightrec_offset(regs.gpr)
+				+ (expected->emulated_register << 2);
+			if (expected->zero_extended)
+				jit_ldxi_ui(jit_reg, LIGHTREC_REG_STATE, offset);
+			else
+				jit_ldxi_i(jit_reg, LIGHTREC_REG_STATE, offset);
+		}
+	}
+
+	lightrec_regcache_restore_branch(cache, regs);
+	lightrec_regcache_mark_live(cache, _jit);
 }
 
 void lightrec_regcache_reset(struct regcache *cache)

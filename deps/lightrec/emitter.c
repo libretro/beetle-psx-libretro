@@ -1832,9 +1832,9 @@ static void rec_store_direct(struct lightrec_cstate *cstate, const struct block 
  * when it is the first 2 MiB of RAM or the scratchpad, else call the
  * wrapper. Both the base and the final address must be in the region, so
  * the inline "(rs & mask) + imm" form is the true address, and the code
- * LUT the store clears covers it (a mirror would index past the LUT). rs,
- * rt and $zero are loaded before the branches, so every path leaves the
- * register cache as the RAM path does and the paths can join. */
+ * LUT the store clears covers it (a mirror would index past the LUT).
+ * Use the RAM arm's register mapping at the join and synchronize the
+ * other arms to it, so the usual RAM store needs no extra spills. */
 static void rec_store_guarded(struct lightrec_cstate *cstate,
 			      const struct block *block, u16 offset,
 			      jit_code_t code, jit_code_t swap_code,
@@ -1843,9 +1843,9 @@ static void rec_store_guarded(struct lightrec_cstate *cstate,
 	struct regcache *reg_cache = cstate->reg_cache;
 	const union code c = block->opcode_list[offset].c;
 	jit_state_t *_jit = block->_jit;
-	struct native_register *regs_backup;
-	jit_node_t *to_ram, *to_scratch, *to_slow1, *to_slow2, *to_slow3;
-	jit_node_t *end_slow, *end_scratch;
+	struct native_register *entry_regs, *join_regs;
+	jit_node_t *to_ram, *to_scratch, *to_slow1, *to_slow2, *to_slow3, *to_slow4;
+	jit_node_t *end_ram, *end_scratch;
 	u8 rs, tmp, in_reg = c.i.op == OP_SWC2 ? REG_TEMP : c.i.rt;
 	s16 imm = (s16)c.i.imm;
 
@@ -1871,26 +1871,31 @@ static void rec_store_guarded(struct lightrec_cstate *cstate,
 	if (imm)
 		jit_addi(tmp, tmp, imm);
 	to_scratch = jit_blti_u(tmp, 0x400);
+	to_slow4 = jit_jmpi();
 	lightrec_free_reg(reg_cache, tmp);
 
-	/* Anything else: the wrapper resolves the map. */
-	jit_patch(to_slow2);
-	jit_patch(to_slow3);
-	regs_backup = lightrec_regcache_enter_branch(reg_cache);
-	rec_io(cstate, block, offset, true, false);
-	end_slow = jit_jmpi();
-	lightrec_regcache_leave_branch(reg_cache, regs_backup);
-
-	jit_patch(to_scratch);
-	regs_backup = lightrec_regcache_enter_branch(reg_cache);
-	rec_store_scratch(cstate, block, offset, code, swap_code);
-	end_scratch = jit_jmpi();
-	lightrec_regcache_leave_branch(reg_cache, regs_backup);
-
+	entry_regs = lightrec_regcache_enter_branch(reg_cache);
 	jit_patch(to_ram);
 	rec_store_ram(cstate, block, offset, code, swap_code, invalidate);
+	join_regs = lightrec_regcache_enter_branch(reg_cache);
+	end_ram = jit_jmpi();
 
-	jit_patch(end_slow);
+	lightrec_regcache_restore_branch(reg_cache, entry_regs);
+	jit_patch(to_scratch);
+	rec_store_scratch(cstate, block, offset, code, swap_code);
+	lightrec_regcache_rejoin_branch(reg_cache, _jit, join_regs);
+	end_scratch = jit_jmpi();
+
+	/* Anything else: the wrapper resolves the map. */
+	lightrec_regcache_leave_branch(reg_cache, entry_regs);
+	jit_patch(to_slow2);
+	jit_patch(to_slow3);
+	jit_patch(to_slow4);
+	rec_io(cstate, block, offset, true, false);
+	lightrec_regcache_rejoin_branch(reg_cache, _jit, join_regs);
+	lightrec_regcache_leave_branch(reg_cache, join_regs);
+
+	jit_patch(end_ram);
 	jit_patch(end_scratch);
 }
 
@@ -2122,10 +2127,8 @@ static void rec_load_direct(struct lightrec_cstate *cstate,
  * only when the address lands in a region rec_load_direct addresses correctly and
  * that is host-backed - RAM + mirrors, scratchpad, or BIOS. Everything else
  * (hardware registers, parallel port and mirror, cache control, unmapped gaps)
- * branches to the wrapper cold path. The cold path is emitted under an
- * enter/leave_branch cache snapshot so the wrapper's clean/call does not perturb
- * the hot path, which is the fall-through and identical to a normal
- * rec_load_direct. */
+ * branches to the wrapper cold path, which then moves its registers to where
+ * the inline path leaves them, so the two can join. */
 static void rec_load_direct_guarded_io(struct lightrec_cstate *cstate,
 				       const struct block *block, u16 offset,
 				       jit_code_t code, jit_code_t swap_code,
@@ -2134,8 +2137,8 @@ static void rec_load_direct_guarded_io(struct lightrec_cstate *cstate,
 	struct regcache *reg_cache = cstate->reg_cache;
 	const union code c = block->opcode_list[offset].c;
 	jit_state_t *_jit = block->_jit;
-	struct native_register *regs_backup;
-	jit_node_t *to_ram, *to_scratch, *to_bios, *to_end;
+	struct native_register *entry_regs, *join_regs;
+	jit_node_t *to_ram, *to_scratch, *to_bios, *to_slow, *to_end;
 	u8 rs, tmp;
 
 	_jit_note(block->_jit, __FILE__, __LINE__);
@@ -2166,17 +2169,24 @@ static void rec_load_direct_guarded_io(struct lightrec_cstate *cstate,
 	to_bios = jit_blti_u(tmp, 0x80000);
 	lightrec_free_reg(reg_cache, tmp);
 
-	/* Cold path: not a backed/direct-handled region -> wrapper. Emitted under
-	 * a cache snapshot so its mutation does not perturb the hot path. */
-	regs_backup = lightrec_regcache_enter_branch(reg_cache);
-	rec_io(cstate, block, offset, false, true);
-	to_end = jit_jmpi();
-	lightrec_regcache_leave_branch(reg_cache, regs_backup);
+	to_slow = jit_jmpi();
 
+	/* The inline load's register mapping is the join's; the wrapper path,
+	 * which leaves the loaded value in memory and can take JIT_R1 and a
+	 * temp for the call, is synchronized to it. */
+	entry_regs = lightrec_regcache_enter_branch(reg_cache);
 	jit_patch(to_ram);
 	jit_patch(to_scratch);
 	jit_patch(to_bios);
 	rec_load_direct(cstate, block, offset, code, swap_code, is_unsigned);
+	join_regs = lightrec_regcache_enter_branch(reg_cache);
+	to_end = jit_jmpi();
+
+	lightrec_regcache_leave_branch(reg_cache, entry_regs);
+	jit_patch(to_slow);
+	rec_io(cstate, block, offset, false, true);
+	lightrec_regcache_rejoin_branch(reg_cache, _jit, join_regs);
+	lightrec_regcache_leave_branch(reg_cache, join_regs);
 
 	jit_patch(to_end);
 }
