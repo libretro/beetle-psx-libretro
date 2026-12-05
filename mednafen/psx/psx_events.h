@@ -52,16 +52,17 @@ uint32_t PSX_GetRandU32(uint32_t mina, uint32_t maxa);
 #define OVERCLOCK_SHIFT 8
 extern int32_t psx_overclock_factor;
 
-static INLINE void overclock_device_to_cpu(int32_t *clock) {
-   if (psx_overclock_factor) {
-      int64_t n = *clock;
+static INLINE int64_t overclock_device_to_cpu_wide(int32_t clock)
+{
+   if (psx_overclock_factor)
+      return ((int64_t)clock * psx_overclock_factor + (1 << OVERCLOCK_SHIFT) - 1)
+         >> OVERCLOCK_SHIFT;
+   return clock;
+}
 
-      n = (n * psx_overclock_factor) + (1 << (OVERCLOCK_SHIFT)) - 1;
-
-      n >>= OVERCLOCK_SHIFT;
-
-      *clock = n;
-   }
+static INLINE void overclock_device_to_cpu(int32_t *clock)
+{
+   *clock = (int32_t)overclock_device_to_cpu_wide(*clock);
 }
 
 /* A span of the CPU's clocks as a device's, for a device that is brought
