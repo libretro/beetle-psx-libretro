@@ -33,8 +33,11 @@ extern "C" {
 #endif
 
 
+#include <boolean.h>
 #include "pgxp_types.h"
 
+   /* Change the layout only between content sessions, with states released. */
+   bool PGXP_MemorySetRAMSize(uint32_t ram_size);
    void PGXP_InitMem(void);
 
    uint32_t		PGXP_ConvertAddress(uint32_t addr);

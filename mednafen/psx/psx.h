@@ -12,7 +12,7 @@
 #include "dma.h"
 #include "cdc.h"
 
-#include "../masmem.h"
+#include "psx_mem.h"
 #include "../mednafen-types.h"
 #include "../video/surface.h"
 
@@ -42,10 +42,6 @@ uint32_t MDFN_FASTCALL PSX_MemRead32(int32_t *timestamp, uint32_t A);
 
 
 extern PS_CPU *PSX_CPU;
-
-extern MultiAccessSizeMem *BIOSROM;
-extern MultiAccessSizeMem *MainRAM;
-extern MultiAccessSizeMem *ScratchRAM;
 
 extern unsigned psx_gpu_overclock_shift;
 

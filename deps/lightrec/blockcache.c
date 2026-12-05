@@ -27,7 +27,7 @@ struct blockcache {
 	 * bit per entry so a block run again before then is not queued twice */
 	u32 reset_pc[RESET_MAX];
 	unsigned int nb_reset;
-	u32 reset_pending[CODE_LUT_SIZE / 32];
+	u32 reset_pending[];
 };
 
 u16 lightrec_get_lut_entry(const struct block *block)
@@ -70,7 +70,7 @@ struct block * lightrec_find_block_from_lut(struct blockcache *cache,
 void remove_from_code_lut(struct blockcache *cache, struct block *block)
 {
 	struct lightrec_state *state = cache->state;
-	u32 offset = lut_offset(block->pc);
+	u32 offset = lut_offset(state, block->pc);
 
 	if (block->function) {
 		memset(lut_address(state, offset), 0,
@@ -81,18 +81,19 @@ void remove_from_code_lut(struct blockcache *cache, struct block *block)
 static void lightrec_account_block_pages(struct blockcache *cache,
 					 const struct block *block, s32 inc)
 {
+	struct lightrec_state *state = cache->state;
 	u32 start, end, page;
 
 	/* Only RAM (and its mirrors) can host self-modified code blocks
 	 * that we track here; skip BIOS and other maps. */
-	if (kunseg(block->pc) & ~0x7FFFFF)
+	if (kunseg(block->pc) >= RAM_WINDOW_SIZE)
 		return;
 
-	start = (kunseg(block->pc) & 0x1FFFFF) >> CODE_PAGE_SHIFT;
-	end = ((kunseg(block->pc) & 0x1FFFFF)
+	start = (kunseg(block->pc) & (state->ram_size - 1)) >> CODE_PAGE_SHIFT;
+	end = ((kunseg(block->pc) & (state->ram_size - 1))
 	       + (block->nb_ops << 2) - 1) >> CODE_PAGE_SHIFT;
 
-	for (page = start; page <= end && page < CODE_NB_PAGES; page++)
+	for (page = start; page <= end && page < (state->ram_size >> CODE_PAGE_SHIFT); page++)
 		cache->state->nb_blocks_in_page[page] += inc;
 
 	if (inc > 0)
@@ -107,11 +108,13 @@ void lightrec_mark_block_pages(struct lightrec_state *state,
 {
 	u32 start, end, w;
 
-	if (kunseg(block->pc) & ~0x7FFFFF)
+	if (kunseg(block->pc) >= RAM_WINDOW_SIZE)
 		return;
 
-	start = ((kunseg(block->pc) & 0x1FFFFF) >> 2);
+	start = ((kunseg(block->pc) & (state->ram_size - 1)) >> 2);
 	end = start + block->nb_ops;
+	if (end > (state->ram_size >> 2))
+		end = state->ram_size >> 2;
 
 	for (w = start; w < end; w++)
 		state->code_walk_map[w >> 5] |= BIT(w & 0x1f);
@@ -216,14 +219,13 @@ void lightrec_invalidate_blocks_in_range(struct blockcache *cache,
 	bool has_code = false;
 	unsigned int i;
 
-	start &= 0x1FFFFF;
-	end = (end - 1) & 0x1FFFFF;
+	end--;
 
 	first_page = start >> CODE_PAGE_SHIFT;
 	last_page = end >> CODE_PAGE_SHIFT;
 
 	for (page = first_page;
-	     page <= last_page && page < CODE_NB_PAGES; page++)
+	     page <= last_page && page < (state->ram_size >> CODE_PAGE_SHIFT); page++)
 		has_code |= cache->state->nb_blocks_in_page[page] != 0;
 
 	/* No cached block overlaps the written pages. This is the common
@@ -240,7 +242,7 @@ void lightrec_invalidate_blocks_in_range(struct blockcache *cache,
 	/* Clear the code LUT entries of the written words, so that block
 	 * heads inside the range stop dispatching into stale code. (Moved
 	 * from lightrec_invalidate(); only needed when code is present.) */
-	memset(lut_address(state, lut_offset(start)), 0,
+	memset(lut_address(state, lut_offset(state, start)), 0,
 	       (((end - start) >> 2) + 1) * lut_elm_size(state));
 
 	/* Expand to whole pages: every block head overlapping the window
@@ -285,12 +287,12 @@ void lightrec_invalidate_blocks_in_range(struct blockcache *cache,
 			i = (base + j) & (LUT_SIZE - 1);
 
 			for (block = cache->lut[i]; block; block = block->next) {
-				block_start = kunseg(block->pc) & 0x1FFFFF;
+				block_start = kunseg(block->pc) & (state->ram_size - 1);
 				block_end = block_start + (block->nb_ops << 2);
 
 				if (block_start < end && start < block_end)
 					memset(lut_address(state,
-							   lut_offset(block->pc)), 0,
+							   lut_offset(state, block->pc)), 0,
 					       block->nb_ops * lut_elm_size(state));
 			}
 		}
@@ -314,14 +316,16 @@ void lightrec_free_block_cache(struct blockcache *cache)
 {
 	lightrec_free_all_blocks(cache);
 	cache->state->block_cache = NULL;
-	lightrec_free(cache->state, MEM_FOR_LIGHTREC, sizeof(*cache), cache);
+	lightrec_free(cache->state, MEM_FOR_LIGHTREC, sizeof(*cache) +
+		      lightrec_lut_entries(cache->state->ram_size) / 8, cache);
 }
 
 struct blockcache * lightrec_blockcache_init(struct lightrec_state *state)
 {
 	struct blockcache *cache;
 
-	cache = lightrec_calloc(state, MEM_FOR_LIGHTREC, sizeof(*cache));
+	cache = lightrec_calloc(state, MEM_FOR_LIGHTREC, sizeof(*cache) +
+			       lightrec_lut_entries(state->ram_size) / 8);
 	if (!cache)
 		return NULL;
 
@@ -363,7 +367,7 @@ static void lightrec_reset_lut_offsets(struct lightrec_state *state, void *d)
 
 	for (i = 0; i < cache->nb_reset; i++) {
 		pc = cache->reset_pc[i];
-		offset = lut_offset(pc);
+		offset = lut_offset(state, pc);
 		cache->reset_pending[offset / 32] &= ~BIT(offset % 32);
 
 		block = lightrec_find_block(cache, pc);
@@ -388,7 +392,7 @@ static void lightrec_reset_lut_offsets(struct lightrec_state *state, void *d)
 
 bool lightrec_block_is_outdated(struct lightrec_state *state, struct block *block)
 {
-	u32 offset = lut_offset(block->pc);
+	u32 offset = lut_offset(state, block->pc);
 	bool outdated;
 
 	if (lut_read(state, offset))

@@ -690,10 +690,10 @@ static int smem_read_diff(StateMem *st, uint8_t *dst, uint32_t size)
    return 1;
 }
 
-static int ReadStateChunk(StateMem *st, SFORMAT *sf, int size)
+static int ReadStateChunk(StateMem *st, SFORMAT *sf, uint32_t size,
+      const char *check_field)
 {
-   int temp = st->loc;
-
+   uint32_t end;
    uint32_t recorded_size;  /* In bytes */
    uint8_t toa[1 + 256];    /* Don't change to char unless 
                                cast toa[0] to unsigned to 
@@ -701,7 +701,10 @@ static int ReadStateChunk(StateMem *st, SFORMAT *sf, int size)
    toa[0] = 0;
    toa[1] = 0;
 
-   while (st->loc < (uint32_t)(temp + size))
+   if (size > st->len - st->loc)
+      return 0;
+   end = st->loc + size;
+   while (st->loc < end)
    {
       SFORMAT *tmp;
       /* exclude text labels from fast savestates */
@@ -729,6 +732,18 @@ static int ReadStateChunk(StateMem *st, SFORMAT *sf, int size)
        * Also necessary for fast savestates to work. */
       if (tmp == sf)
          sf++;
+
+      if (st->loc > end || recorded_size > end - st->loc)
+         return 0;
+
+      if (check_field)
+      {
+         if (tmp && !strcmp(check_field, tmp->name))
+            return recorded_size == tmp->size;
+         if (smem_seek(st, recorded_size, SSEEK_CUR) < 0)
+            return 0;
+         continue;
+      }
 
       if(tmp)
       {
@@ -842,12 +857,11 @@ static int ReadStateChunk(StateMem *st, SFORMAT *sf, int size)
       }
    }
 
-   assert(st->loc == (uint32_t)(temp + size));
-   return 1;
+   return check_field == NULL;
 }
 
-/* This function is called by the game driver(NES, GB, GBA) to save a state. */
-static int MDFNSS_StateAction_internal(void *st_p, int load, int data_only, struct SSDescriptor *section)
+static int MDFNSS_StateAction_internal(void *st_p, int load, int data_only,
+      struct SSDescriptor *section, const char *check_field)
 {
    StateMem *st = (StateMem*)st_p;
 
@@ -872,7 +886,7 @@ static int MDFNSS_StateAction_internal(void *st_p, int load, int data_only, stru
          /* Yay, we found the section */
          if(!strncmp(sname, section->name, 32))
          {
-            if(!ReadStateChunk(st, section->sf, tmp_size))
+            if(!ReadStateChunk(st, section->sf, tmp_size, check_field))
                return(0);
             found = 1;
             break;
@@ -907,7 +921,15 @@ int MDFNSS_StateAction(
    love.name         = name;
    love.optional     = false;
 
-   return(MDFNSS_StateAction_internal(st, load, 0, &love));
+   return(MDFNSS_StateAction_internal(st, load, 0, &love, NULL));
+}
+
+bool MDFNSS_StateFieldSizeMatches(const StateMem *st, SFORMAT *sf,
+      const char *section, const char *field)
+{
+   StateMem probe = *st;
+   struct SSDescriptor desc = { sf, section, false };
+   return MDFNSS_StateAction_internal(&probe, 1, 0, &desc, field) != 0;
 }
 
 int MDFNSS_SaveSM(void *st_p, int a, int b, const void *c, const void *d,

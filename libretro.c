@@ -35,6 +35,7 @@ retro_input_state_t dbg_input_state_cb = 0;
 #include "mednafen/error.h"
 
 #include "pgxp/pgxp_main.h"
+#include "pgxp/pgxp_mem.h"
 #include "pgxp/pgxp_state.h"
 #include "pgxp/pgxp_gte.h"
 #include "rhi/hdr_display.h"
@@ -1399,18 +1400,19 @@ static uint32_t TextMem_Start;
 static uint8_t *TextMem      = NULL;
 static size_t   TextMem_size = 0;
 
-static void TextMem_resize(size_t new_size)
+static bool TextMem_resize(size_t new_size)
 {
    uint8_t *new_buf;
    if (new_size == TextMem_size)
-      return;
+      return true;
    new_buf = (uint8_t *)realloc(TextMem, new_size);
    if (!new_buf && new_size)
-      return;
+      return false;
    if (new_size > TextMem_size)
       memset(new_buf + TextMem_size, 0, new_size - TextMem_size);
    TextMem      = new_buf;
    TextMem_size = new_size;
+   return true;
 }
 
 static const uint32_t SysControl_Mask[9] = { 0x00ffffff, 0x00ffffff, 0xffffffff, 0x2f1fffff,
@@ -1731,7 +1733,7 @@ void PSX_RequestMLExit(void)
 
 void MDFN_FASTCALL PSX_MemWrite8(int32_t timestamp, uint32_t A, uint32_t V)
 {
-   if(A < 0x00800000)                       { MASMEM_WriteU8(MainRAM, A & 0x1FFFFF, V); return; }
+   if(A < PSX_RAM_WINDOW_SIZE)                       { MASMEM_WriteU8(MainRAM, A & PSX_RAMMask(), V); return; }
    if(A >= 0x1FC00000 && A <= (0x1FC00000 + bios_addr_mask))   return;
    if(timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
       PSX_EventHandler(timestamp);
@@ -1754,7 +1756,7 @@ void MDFN_FASTCALL PSX_MemWrite8(int32_t timestamp, uint32_t A, uint32_t V)
 
 void MDFN_FASTCALL PSX_MemWrite16(int32_t timestamp, uint32_t A, uint32_t V)
 {
-   if(A < 0x00800000)                       { MASMEM_WriteU16(MainRAM, A & 0x1FFFFF, V); return; }
+   if(A < PSX_RAM_WINDOW_SIZE)                       { MASMEM_WriteU16(MainRAM, A & PSX_RAMMask(), V); return; }
    if(A >= 0x1FC00000 && A <= (0x1FC00000 + bios_addr_mask))   return;
    if(timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
       PSX_EventHandler(timestamp);
@@ -1777,7 +1779,7 @@ void MDFN_FASTCALL PSX_MemWrite16(int32_t timestamp, uint32_t A, uint32_t V)
 
 void MDFN_FASTCALL PSX_MemWrite24(int32_t timestamp, uint32_t A, uint32_t V)
 {
-   if(A < 0x00800000)                       { MASMEM_WriteU24(MainRAM, A & 0x1FFFFF, V); return; }
+   if(A < PSX_RAM_WINDOW_SIZE)                       { MASMEM_WriteU24(MainRAM, A & PSX_RAMMask(), V); return; }
    if(A >= 0x1FC00000 && A <= (0x1FC00000 + bios_addr_mask))   return;
    if(timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
       PSX_EventHandler(timestamp);
@@ -1800,7 +1802,7 @@ void MDFN_FASTCALL PSX_MemWrite24(int32_t timestamp, uint32_t A, uint32_t V)
 
 void MDFN_FASTCALL PSX_MemWrite32(int32_t timestamp, uint32_t A, uint32_t V)
 {
-   if(A < 0x00800000)                       { MASMEM_WriteU32(MainRAM, A & 0x1FFFFF, V); return; }
+   if(A < PSX_RAM_WINDOW_SIZE)                       { MASMEM_WriteU32(MainRAM, A & PSX_RAMMask(), V); return; }
    if(A >= 0x1FC00000 && A <= (0x1FC00000 + bios_addr_mask))   return;
    if(timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
       PSX_EventHandler(timestamp);
@@ -1827,11 +1829,11 @@ uint8_t MDFN_FASTCALL PSX_MemRead8(int32_t *timestamp, uint32_t A)
 {
    uint32_t V = 0;
    *timestamp += DMACycleSteal;
-   if(A < 0x00800000)
+   if(A < PSX_RAM_WINDOW_SIZE)
    {
       if (!psx_gte_overclock)
          *timestamp += 3;
-      return MASMEM_ReadU8(MainRAM, A & 0x1FFFFF);
+      return MASMEM_ReadU8(MainRAM, A & PSX_RAMMask());
    }
    if(A >= 0x1FC00000 && A <= (0x1FC00000 + bios_addr_mask))
       return MASMEM_ReadU8(BIOSROM, A & bios_addr_mask);
@@ -1877,11 +1879,11 @@ uint16_t MDFN_FASTCALL PSX_MemRead16(int32_t *timestamp, uint32_t A)
 {
    uint32_t V = 0;
    *timestamp += DMACycleSteal;
-   if(A < 0x00800000)
+   if(A < PSX_RAM_WINDOW_SIZE)
    {
       if (!psx_gte_overclock)
          *timestamp += 3;
-      return MASMEM_ReadU16(MainRAM, A & 0x1FFFFF);
+      return MASMEM_ReadU16(MainRAM, A & PSX_RAMMask());
    }
    if(A >= 0x1FC00000 && A <= (0x1FC00000 + bios_addr_mask))
       return MASMEM_ReadU16(BIOSROM, A & bios_addr_mask);
@@ -1936,11 +1938,11 @@ uint32_t MDFN_FASTCALL PSX_MemRead24(int32_t *timestamp, uint32_t A)
 {
    uint32_t V = 0;
    *timestamp += DMACycleSteal;
-   if(A < 0x00800000)
+   if(A < PSX_RAM_WINDOW_SIZE)
    {
       if (!psx_gte_overclock)
          *timestamp += 3;
-      return MASMEM_ReadU24(MainRAM, A & 0x1FFFFF);
+      return MASMEM_ReadU24(MainRAM, A & PSX_RAMMask());
    }
    if(A >= 0x1FC00000 && A <= (0x1FC00000 + bios_addr_mask))
       return MASMEM_ReadU24(BIOSROM, A & bios_addr_mask);
@@ -1989,11 +1991,11 @@ uint32_t MDFN_FASTCALL PSX_MemRead32(int32_t *timestamp, uint32_t A)
 {
    uint32_t V = 0;
    *timestamp += DMACycleSteal;
-   if(A < 0x00800000)
+   if(A < PSX_RAM_WINDOW_SIZE)
    {
       if (!psx_gte_overclock)
          *timestamp += 3;
-      return MASMEM_ReadU32(MainRAM, A & 0x1FFFFF);
+      return MASMEM_ReadU32(MainRAM, A & PSX_RAMMask());
    }
    if(A >= 0x1FC00000 && A <= (0x1FC00000 + bios_addr_mask))
       return MASMEM_ReadU32(BIOSROM, A & bios_addr_mask);
@@ -2046,15 +2048,15 @@ uint32_t MDFN_FASTCALL PSX_MemRead32(int32_t *timestamp, uint32_t A)
 
 static INLINE uint32_t MemPeek(int32_t timestamp, uint32_t A, unsigned size, bool access24)
 {
-   if(A < 0x00800000)
+   if(A < PSX_RAM_WINDOW_SIZE)
    {
       if(access24)
-         return(MASMEM_ReadU24(MainRAM, A & 0x1FFFFF));
+         return(MASMEM_ReadU24(MainRAM, A & PSX_RAMMask()));
       if (size == 4)
-         return MASMEM_ReadU32(MainRAM, A & 0x1FFFFF);
+         return MASMEM_ReadU32(MainRAM, A & PSX_RAMMask());
       if (size == 2)
-         return MASMEM_ReadU16(MainRAM, A & 0x1FFFFF);
-      return MASMEM_ReadU8(MainRAM, A & 0x1FFFFF);
+         return MASMEM_ReadU16(MainRAM, A & PSX_RAMMask());
+      return MASMEM_ReadU8(MainRAM, A & PSX_RAMMask());
    }
 
    if(A >= 0x1FC00000 && A <= (0x1FC00000 + bios_addr_mask))
@@ -2159,7 +2161,7 @@ static void PSX_Power(void)
 
    cd_warned_slow = false;
 
-   memset(MultiAccessSizeMem_get_data32(MainRAM), 0, 2048 * 1024);
+   memset(MultiAccessSizeMem_get_data32(MainRAM), 0, MainRAM->size);
 
    for(i = 0; i < 9; i++)
       SysControl.Regs[i] = 0;
@@ -2186,18 +2188,18 @@ static void PSX_Power(void)
 
 static INLINE void MemPoke(int32_t timestamp, uint32_t A, uint32_t V, unsigned size, bool access24)
 {
-   if(A < 0x00800000)
+   if(A < PSX_RAM_WINDOW_SIZE)
    {
       if(access24)
-         MASMEM_WriteU24(MainRAM, A & 0x1FFFFF, V);
+         MASMEM_WriteU24(MainRAM, A & PSX_RAMMask(), V);
       else
       {
          if (size == 4)
-            MASMEM_WriteU32(MainRAM, A & 0x1FFFFF, V);
+            MASMEM_WriteU32(MainRAM, A & PSX_RAMMask(), V);
          else if (size == 2)
-            MASMEM_WriteU16(MainRAM, A & 0x1FFFFF, V);
+            MASMEM_WriteU16(MainRAM, A & PSX_RAMMask(), V);
          else
-            MASMEM_WriteU8(MainRAM, A & 0x1FFFFF, V);
+            MASMEM_WriteU8(MainRAM, A & PSX_RAMMask(), V);
       }
 
       return;
@@ -2593,14 +2595,8 @@ static void SetDiscWrapper(const bool CD_TrayOpen) {
       refresh_selected_disc_compatibility();
 }
 
-/* PSX memory region sizes - these are used unconditionally below (e.g. for
- * MultiAccessSizeMem_New() in the non-lightrec path), so they must NOT be
- * gated on HAVE_LIGHTREC. */
-#define RAM_SIZE     0x200000
-
 #define SCRATCH_SIZE 0x400
-#define SHM_SIZE     (RAM_SIZE + BIOS_SIZE + SCRATCH_SIZE)
-#define PIO_SIZE     (65536)
+#define PIO_SIZE     65536
 
 #ifdef HAVE_LIGHTREC
 /* Address-space strategy: reserve, then carve.
@@ -2754,8 +2750,9 @@ static void * mmap_huge(void *addr, size_t length, int prot, int flags,
 #define MEMFDTYPE int
 #endif
 
-/* Returns number of maps, 0 on failure, NUM_MEM on success*/
-int lightrec_try_map(MEMFDTYPE memfd, int i, uintptr_t inc_io_base, uintptr_t max_io_base)
+/* Return the number of RAM views mapped, or zero on failure. */
+static int lightrec_try_map(MEMFDTYPE memfd, int i, uintptr_t inc_io_base,
+      uintptr_t max_io_base, uint32_t ram_size, int views)
 {
 	int nmaps;
 	uintptr_t io_base;
@@ -2763,7 +2760,7 @@ int lightrec_try_map(MEMFDTYPE memfd, int i, uintptr_t inc_io_base, uintptr_t ma
 	void *bios, *scratch, *map, *res;
 
 	/* RAM, its mirrors and the code buffer form one contiguous block. */
-	mirror_block_size = (size_t)NUM_MEM * RAM_SIZE;
+	mirror_block_size = (size_t)views * ram_size;
 	if (ENABLE_CODE_BUFFER)
 		mirror_block_size += LIGHTREC_CODEBUFFER_SIZE;
 
@@ -2819,27 +2816,27 @@ int lightrec_try_map(MEMFDTYPE memfd, int i, uintptr_t inc_io_base, uintptr_t ma
 		/* Phase 2: carve the real mappings inside our reservations.
 		 * From here on MAP_FIXED only ever replaces memory this
 		 * process reserved above. */
-		for (nmaps = 0; nmaps < NUM_MEM; nmaps++) {
-			map = MAP_SHM((void *)(io_base + nmaps * RAM_SIZE), RAM_SIZE, memfd, 0);
+		for (nmaps = 0; nmaps < views; nmaps++) {
+			map = MAP_SHM((void *)(io_base + nmaps * ram_size), ram_size, memfd, 0);
 			if (map == MFAILED)
 				break;
-			else if (map != (void *)(io_base + nmaps * RAM_SIZE))
+			else if (map != (void *)(io_base + nmaps * ram_size))
 			{
 				/* not at expected address, reject it */
-				UNMAP(map, RAM_SIZE);
+				UNMAP(map, ram_size);
 				break;
 			}
 		}
 
-		/* All mirrors mapped - we got a match! */
-		if (nmaps == NUM_MEM)
+		/* All RAM views mapped at this base. */
+		if (nmaps == views)
 		{
 			psx_mem = (uint8_t *)io_base;
 
 			if (ENABLE_CODE_BUFFER) {
 				/* The code buffer sits directly after the RAM
 				 * mirrors, inside the reserved block. */
-				map = MAP_CODE((void *)(io_base + NUM_MEM * RAM_SIZE), LIGHTREC_CODEBUFFER_SIZE, memfd, RAM_SIZE);
+				map = MAP_CODE((void *)(io_base + views * ram_size), LIGHTREC_CODEBUFFER_SIZE, memfd, ram_size);
 
 				if (map == MFAILED)
 					goto err_unmap;
@@ -2847,7 +2844,7 @@ int lightrec_try_map(MEMFDTYPE memfd, int i, uintptr_t inc_io_base, uintptr_t ma
 				lightrec_codebuffer = (uint8_t *)map;
 			}
 
-			map = MAP(bios, BIOS_SIZE, memfd, RAM_SIZE+LIGHTREC_CODEBUFFER_SIZE);
+			map = MAP(bios, BIOS_SIZE, memfd, ram_size+LIGHTREC_CODEBUFFER_SIZE);
 			if (map == MFAILED)
 				goto err_unmap;
 
@@ -2856,7 +2853,7 @@ int lightrec_try_map(MEMFDTYPE memfd, int i, uintptr_t inc_io_base, uintptr_t ma
 			if (map != bios)
 				goto err_unmap;
 
-			map = MAP(scratch, SCRATCH_SIZE, memfd, RAM_SIZE+LIGHTREC_CODEBUFFER_SIZE+BIOS_SIZE);
+			map = MAP(scratch, SCRATCH_SIZE, memfd, ram_size+LIGHTREC_CODEBUFFER_SIZE+BIOS_SIZE);
 			if (map == MFAILED)
 				goto err_unmap;
 
@@ -2901,7 +2898,7 @@ err_release_mirrors:
 
 		/* Clean up any mapped ram or mirrors and try again */
 		for (; nmaps > 0; nmaps--)
-			UNMAP((void *)(io_base + (nmaps - 1) * RAM_SIZE), RAM_SIZE);
+			UNMAP((void *)(io_base + (nmaps - 1) * ram_size), ram_size);
 
 		psx_mem = NULL;
 err_release_scratch:
@@ -2913,10 +2910,11 @@ err_release_mirrors:
 	return 0;
 }
 
-/* Returns number of maps, 0 on failure, NUM_MEM on success*/
-int lightrec_init_mmap(void)
+/* Return the number of RAM views mapped, or zero on failure. */
+static int lightrec_init_mmap(uint32_t ram_size)
 {
 	int ret = 0;
+	int views = ram_size == PSX_RAM_WINDOW_SIZE ? 1 : NUM_MEM;
 #ifdef HAVE_ASHMEM
 	/* open memfd and set size */
 	memfd = open("/dev/ashmem", O_RDWR);
@@ -2947,7 +2945,7 @@ int lightrec_init_mmap(void)
 			error2 = dlerror();
 
 			if (!error1)
-				memfd = (*create)("lightrec_memfd",RAM_SIZE);
+				memfd = (*create)("lightrec_memfd",ram_size);
 
 			if (memfd < 0)
                         {
@@ -2968,7 +2966,7 @@ int lightrec_init_mmap(void)
 		}
 	} else {
 		ioctl(memfd, ASHMEM_SET_NAME, "lightrec_memfd");
-		ioctl(memfd, ASHMEM_SET_SIZE, RAM_SIZE);
+		ioctl(memfd, ASHMEM_SET_SIZE, ram_size);
 	}
 #endif
 #ifdef HAVE_SHM
@@ -3008,14 +3006,14 @@ int lightrec_init_mmap(void)
 	}
 
 
-	if (ftruncate(memfd, RAM_SIZE) < 0)
+	if (ftruncate(memfd, ram_size) < 0)
         {
 		log_cb(RETRO_LOG_ERROR, "Could not truncate memfd size: %s\n", strerror(errno));
 		goto close_return;
 	}
 #endif
 #ifdef HAVE_WIN_SHM
-	HANDLE memfd = CreateFileMapping(INVALID_HANDLE_VALUE, NULL, PAGE_EXECUTE_READWRITE, 0, RAM_SIZE+LIGHTREC_CODEBUFFER_SIZE+BIOS_SIZE+SCRATCH_SIZE, NULL);
+	HANDLE memfd = CreateFileMapping(INVALID_HANDLE_VALUE, NULL, PAGE_EXECUTE_READWRITE, 0, ram_size+LIGHTREC_CODEBUFFER_SIZE+BIOS_SIZE+SCRATCH_SIZE, NULL);
 
 	if (!memfd)
         {
@@ -3025,18 +3023,18 @@ int lightrec_init_mmap(void)
 #endif
 
 	/* Try mapping at low address base */
-	ret = lightrec_try_map(memfd, start_i_32, inc_io_base_32, max_io_base_32);
+	ret = lightrec_try_map(memfd, start_i_32, inc_io_base_32, max_io_base_32, ram_size, views);
 
 #ifdef max_io_base_64
 	/* Try higher base address on 64 bit if first lightrec_try_map failed */
-	if (ret != NUM_MEM)
-		ret = lightrec_try_map(memfd, start_i_64, inc_io_base_64, max_io_base_64);
+	if (ret != views)
+		ret = lightrec_try_map(memfd, start_i_64, inc_io_base_64, max_io_base_64, ram_size, views);
 #endif
 
 	/* We have tried all io_base addresses, give warning unless 
          * we are still in hugetlb mode, which will fallback to 
          * non-hugetlb and attempt lightrec_init_mmap() again */
-	if (!hugetlb && ret != NUM_MEM)
+	if (!hugetlb && ret != views)
 		log_cb(RETRO_LOG_WARN, "Unable to mmap on any base address, dynarec will be slower numberof mmaps: %d\n",ret);
 
 #ifdef HAVE_SHM
@@ -3049,17 +3047,22 @@ close_return:
 	return ret;
 }
 
-void lightrec_free_mmap(void)
+static void lightrec_free_mmap(uint32_t ram_size)
 {
 	int i;
-	for (i = 0; i < NUM_MEM; i++)
-		UNMAP((void *)((uintptr_t)psx_mem + i * RAM_SIZE), RAM_SIZE);
+	for (i = 0; i < psx_mmap; i++)
+		UNMAP((void *)((uintptr_t)psx_mem + i * ram_size), ram_size);
 
 	if (lightrec_codebuffer)
 		UNMAP(lightrec_codebuffer, LIGHTREC_CODEBUFFER_SIZE);
 
 	UNMAP(psx_bios, BIOS_SIZE);
 	UNMAP(psx_scratch, SCRATCH_SIZE);
+	psx_mem = NULL;
+	psx_bios = NULL;
+	psx_scratch = NULL;
+	lightrec_codebuffer = NULL;
+	psx_mmap = 0;
 
 #ifdef HAVE_ASHMEM
 	/* android shared memory is not pinned by mmap, it dies on close */
@@ -3101,7 +3104,9 @@ static unsigned disk_get_num_images(void)
 
 static void Cleanup(void)
 {
+   mc_async_flush_and_stop();
    TextMem_resize(0);
+   MDFNMP_Kill();
 
    if (PSX_CDC)
    {
@@ -3128,59 +3133,22 @@ static void Cleanup(void)
    input_set_fio(NULL);
 
 #ifdef HAVE_LIGHTREC
-   /* InitCommon picks one of two allocation strategies based on whether
-    * lightrec_init_mmap() was able to reserve the requested base
-    * address: the mmap path stores pointers obtained from MAP() into
-    * psx_mem/psx_bios/psx_scratch, while the fallback uses plain
-    * operator new. We must free along whichever path was taken;
-    * previously the HAVE_LIGHTREC branch always skipped delete and
-    * relied solely on lightrec_free_mmap, leaking ~2.5MB per load
-    * cycle on the fallback path. */
-   if (psx_mmap > 0)
-   {
-      /* The backing memory belongs to the mmap, but the Attach wrappers
-       * are heap descriptors of our own (owned=false, so Free releases
-       * only the wrapper, not the mapping). */
-      lightrec_free_mmap();
-      MultiAccessSizeMem_Free(MainRAM);
-      MultiAccessSizeMem_Free(ScratchRAM);
-      MultiAccessSizeMem_Free(BIOSROM);
-   }
-   else
-   {
-      if (MainRAM)
-         MultiAccessSizeMem_Free(MainRAM);
-      if (ScratchRAM)
-         MultiAccessSizeMem_Free(ScratchRAM);
-      if (BIOSROM)
-         MultiAccessSizeMem_Free(BIOSROM);
-   }
-   MainRAM    = NULL;
-   ScratchRAM = NULL;
-   BIOSROM    = NULL;
-   if(lightrec_codebuffer)
-      lightrec_codebuffer = NULL;
-#else
-   if (MainRAM)
-      MultiAccessSizeMem_Free(MainRAM);
-   MainRAM = NULL;
-
-   if (ScratchRAM)
-      MultiAccessSizeMem_Free(ScratchRAM);
-   ScratchRAM = NULL;
-
-   if (BIOSROM)
-      MultiAccessSizeMem_Free(BIOSROM);
-   BIOSROM = NULL;
-#endif
-
-   if(PIOMem)
-      MultiAccessSizeMem_Free(PIOMem);
-   PIOMem = NULL;
-
-#ifdef HAVE_LIGHTREC
+   if (psx_mmap)
+      lightrec_free_mmap(MainRAM->size);
    PSX_FreeExpansion1();
 #endif
+
+   MultiAccessSizeMem_Free(MainRAM);
+   MultiAccessSizeMem_Free(ScratchRAM);
+   MultiAccessSizeMem_Free(BIOSROM);
+   MultiAccessSizeMem_Free(PIOMem);
+   MainRAM = NULL;
+   ScratchRAM = NULL;
+   BIOSROM = NULL;
+   PIOMem = NULL;
+
+   PGXP_StateEnable(false);
+   PGXP_MemorySetRAMSize(PSX_RAM_SIZE_STANDARD);
 
    cdifs_loaded = 0;
 }
@@ -3236,8 +3204,10 @@ static void CDEject(void)
       CDInsertEject();
 }
 
-static void InitCommon(const bool EmulateMemcards, const bool WantPIOMem)
+static bool InitCommon(const bool EmulateMemcards, const bool WantPIOMem)
 {
+   struct retro_variable ram_option = { BEETLE_OPT(enable_8mb_ram), NULL };
+   uint32_t ram_size = PSX_RAM_SIZE_STANDARD;
    uint32_t ma;
    unsigned region, i;
    bool emulate_memcard[8];
@@ -3245,6 +3215,10 @@ static void InitCommon(const bool EmulateMemcards, const bool WantPIOMem)
    int sls, sle;
    RFILE *BIOSFile;
    char biospath[4096];
+
+   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &ram_option) &&
+         ram_option.value && !strcmp(ram_option.value, "enabled"))
+      ram_size = PSX_RAM_WINDOW_SIZE;
 
    for(i = 0; i < 8; i++)
    {
@@ -3303,22 +3277,13 @@ static void InitCommon(const bool EmulateMemcards, const bool WantPIOMem)
    PSX_CPU = CPU_New();
    SPU_Init();
 
-   /* GPU_Init returns false on VRAM allocation failure. There is no
-    * graceful recovery path through InitCommon's existing void
-    * signature - the caller (retro_load_game) doesn't propagate
-    * failure either. Log to the frontend and bail out hard; users
-    * will see the error message and the core will be in an aborted
-    * state until reset. Full propagation (InitCommon, MDFNI_LoadGame,
-    * retro_load_game all returning the failure) is left to a follow
-    * up; that is an architectural change with broader scope than
-    * the current GPU audit. */
    if (!GPU_Init(region == REGION_EU, sls, sle, psx_gpu_software_scale))
    {
       log_cb(RETRO_LOG_ERROR,
             "GPU_Init: VRAM allocation failed for %ux scaling\n",
             (unsigned)psx_gpu_software_scale);
       MDFN_Error(0, "GPU_Init failed");
-      return;
+      return false;
    }
 
    PSX_CDC = (PS_CDC *)calloc(1, sizeof(PS_CDC));
@@ -3346,8 +3311,6 @@ static void InitCommon(const bool EmulateMemcards, const bool WantPIOMem)
          break;
    }
 
-   apply_pgxp_settings();
-
    PS_CDC_SetDisc(PSX_CDC, true, NULL, NULL);
 
    /* Multi-disk PBP files cause additional complication
@@ -3363,40 +3326,47 @@ static void InitCommon(const bool EmulateMemcards, const bool WantPIOMem)
 #ifdef HAVE_LIGHTREC
    /* try hugetlb then fallback if mmap fails */
    hugetlb = true;
-   psx_mmap = lightrec_init_mmap();
+   psx_mmap = lightrec_init_mmap(ram_size);
 
    if(psx_mmap == 0)
    {
       hugetlb = false;
-      psx_mmap = lightrec_init_mmap();
+      psx_mmap = lightrec_init_mmap(ram_size);
    }
 
    if(psx_mmap > 0)
    {
-      MainRAM = MultiAccessSizeMem_Attach(psx_mem, RAM_SIZE);
+      MainRAM = MultiAccessSizeMem_Attach(psx_mem, ram_size);
       ScratchRAM = MultiAccessSizeMem_Attach(psx_scratch, SCRATCH_SIZE);
       BIOSROM = MultiAccessSizeMem_Attach(psx_bios, BIOS_SIZE);
+      if (!MainRAM || !ScratchRAM || !BIOSROM)
+         lightrec_free_mmap(ram_size);
    }
    else
 #endif
    {
-      MainRAM = MultiAccessSizeMem_New(RAM_SIZE);
+      MainRAM = MultiAccessSizeMem_New(ram_size);
       ScratchRAM = MultiAccessSizeMem_New(SCRATCH_SIZE);
       BIOSROM = MultiAccessSizeMem_New(BIOS_SIZE);
    }
 
-   PIOMem = NULL;
-
    if (WantPIOMem)
-   {
       PIOMem = MultiAccessSizeMem_New(PIO_SIZE);
+
+   if (!MainRAM || !ScratchRAM || !BIOSROM || (WantPIOMem && !PIOMem) ||
+         !PGXP_MemorySetRAMSize(ram_size))
+   {
+      MDFN_Error(0, "Could not allocate PlayStation memory");
+      return false;
    }
 
-   for(ma = 0x00000000; ma < 0x00800000; ma += 2048 * 1024)
+   apply_pgxp_settings();
+
+   for (ma = 0; ma < PSX_RAM_WINDOW_SIZE; ma += ram_size)
    {
-      CPU_SetFastMap(PSX_CPU, MultiAccessSizeMem_get_data32(MainRAM), 0x00000000 + ma, 2048 * 1024);
-      CPU_SetFastMap(PSX_CPU, MultiAccessSizeMem_get_data32(MainRAM), 0x80000000 + ma, 2048 * 1024);
-      CPU_SetFastMap(PSX_CPU, MultiAccessSizeMem_get_data32(MainRAM), 0xA0000000 + ma, 2048 * 1024);
+      CPU_SetFastMap(PSX_CPU, MainRAM->data8, 0x00000000 + ma, ram_size);
+      CPU_SetFastMap(PSX_CPU, MainRAM->data8, 0x80000000 + ma, ram_size);
+      CPU_SetFastMap(PSX_CPU, MainRAM->data8, 0xA0000000 + ma, ram_size);
    }
 
    CPU_SetFastMap(PSX_CPU, MultiAccessSizeMem_get_data32(BIOSROM), 0x1FC00000, bios_mapped_size);
@@ -3411,8 +3381,12 @@ static void InitCommon(const bool EmulateMemcards, const bool WantPIOMem)
    }
 
 
-   MDFNMP_Init(1024, ((uint64_t)1 << 29) / 1024);
-   MDFNMP_AddRAM(2048 * 1024, 0x00000000, MainRAM->data8);
+   if (!MDFNMP_Init(1024, ((uint64_t)1 << 29) / 1024))
+   {
+      MDFN_Error(0, "Could not allocate the cheat memory map");
+      return false;
+   }
+   MDFNMP_AddRAM(ram_size, 0x00000000, MainRAM->data8);
    /* Scratchpad (1KB at 0x1F800000): exposed for cheats. Games such as
     * the Rockman Complete Works ports keep lives/health/ammo here, and
     * "1F800XXX" GameShark codes target it. */
@@ -3542,6 +3516,7 @@ static void InitCommon(const bool EmulateMemcards, const bool WantPIOMem)
 	input_init_calibration();
 
    PSX_Power();
+   return true;
 }
 
 static bool LoadEXE(const uint8_t *data, const uint32_t size, bool ignore_pcsp)
@@ -3568,9 +3543,10 @@ static bool LoadEXE(const uint8_t *data, const uint32_t size, bool ignore_pcsp)
    else
       log_cb(RETRO_LOG_DEBUG, "PC=0x%08x\nSP=0x%08x\nTextStart=0x%08x\nTextSize=0x%08x\n", PC, SP, TextStart, TextSize);
 
-   TextStart &= 0x1FFFFF;
+   TextStart &= PSX_RAMMask();
 
-   if(TextSize > 2048 * 1024)
+   if (TextSize > MainRAM->size || TextSize > PSX_RAM_WINDOW_SIZE - PIO_SIZE ||
+         (MainRAM->size == PSX_RAM_WINDOW_SIZE && TextSize > MainRAM->size - TextStart))
    {
       MDFN_Error(0, "Text section too large");
       return false;
@@ -3591,21 +3567,24 @@ static bool LoadEXE(const uint8_t *data, const uint32_t size, bool ignore_pcsp)
    if(!TextMem_size)
    {
       TextMem_Start = TextStart;
-      TextMem_resize(TextSize);
+      if (!TextMem_resize(TextSize))
+         return false;
    }
 
    if(TextStart < TextMem_Start)
    {
       uint32_t old_size = TextMem_size;
 
-      TextMem_resize(old_size + TextMem_Start - TextStart);
+      if (!TextMem_resize(old_size + TextMem_Start - TextStart))
+         return false;
       memmove(&TextMem[TextMem_Start - TextStart], &TextMem[0], old_size);
 
       TextMem_Start = TextStart;
    }
 
-   if(TextMem_size < (TextStart - TextMem_Start + TextSize))
-      TextMem_resize(TextStart - TextMem_Start + TextSize);
+   if (TextMem_size < TextStart - TextMem_Start + TextSize &&
+         !TextMem_resize(TextStart - TextMem_Start + TextSize))
+      return false;
 
    memcpy(&TextMem[TextStart - TextMem_Start], data + 0x800, TextSize);
 
@@ -3891,7 +3870,11 @@ static int Load(const char *name, RFILE *fp)
       return -1;
    }
 
-   InitCommon(true, true);
+   if (!InitCommon(true, true))
+   {
+      Cleanup();
+      return -1;
+   }
 
    TextMem_resize(0);
 
@@ -3936,7 +3919,11 @@ static int Load(const char *name, RFILE *fp)
 
 static int LoadCD(void)
 {
-   InitCommon(true, false);
+   if (!InitCommon(true, false))
+   {
+      Cleanup();
+      return 0;
+   }
 
    if (psx_skipbios == 1 && BIOSROM)
       MASMEM_WriteU32(BIOSROM, 0x6990, 0);
@@ -4006,7 +3993,7 @@ int StateAction(StateMem *sm, int load, int data_only)
       SFVAR(CD_SelectedDisc),
       SFARRAYN((uint8_t *)compatibility_disc_serial,
             sizeof(compatibility_disc_serial), "CompatibilityDiscSerial"),
-      SFARRAYN(MainRAM->data8, 1024 * 2048, "MainRAM.data8"),
+      SFARRAYN(MainRAM->data8, MainRAM->size, "MainRAM.data8"),
       SFARRAY32(SysControl.Regs, 9),
       SFVAR(PSX_PRNG.lcgo),
       SFVAR(PSX_PRNG.x),
@@ -4017,7 +4004,12 @@ int StateAction(StateMem *sm, int load, int data_only)
    };
 
 
-   int ret = MDFNSS_StateAction(sm, load, data_only, StateRegs, "MAIN");
+   int ret;
+
+   /* A state from another RAM layout cannot restore the running machine. */
+   if (load && !MDFNSS_StateFieldSizeMatches(sm, StateRegs, "MAIN", "MainRAM.data8"))
+      return 0;
+   ret = MDFNSS_StateAction(sm, load, data_only, StateRegs, "MAIN");
 
    /* Call SetDisc() BEFORE we load CDC state, since SetDisc() has emulation side effects.
     * We might want to clean this up in the future. */
@@ -6784,8 +6776,7 @@ bool retro_load_game(const struct retro_game_info *info)
     * scratchpad at 0x1F800000 was not exposed anywhere; games such as
     * the Rockman Complete Works ports keep lives/health/ammo there.
     * RetroAchievements maps the scratchpad immediately after main RAM
-    * (so it appears at RA offset 0x200000), which falls out naturally
-    * from these two descriptors. */
+    * using these two descriptors in order. */
    if (MainRAM && ScratchRAM)
    {
       struct retro_memory_descriptor descs[2];
@@ -6796,7 +6787,7 @@ bool retro_load_game(const struct retro_game_info *info)
       descs[0].flags  = RETRO_MEMDESC_SYSTEM_RAM;
       descs[0].ptr    = MainRAM->data8;
       descs[0].start  = 0x00000000;
-      descs[0].len    = 2048 * 1024;
+      descs[0].len    = MainRAM->size;
       descs[0].select = 0;
 
       descs[1].flags  = RETRO_MEMDESC_SYSTEM_RAM;
@@ -6872,8 +6863,6 @@ void retro_unload_game(void)
    MDFN_FlushGameCheats(0);
 
    CloseGame();
-
-   MDFNMP_Kill();
 
    if (patch_manager_game())
    {
@@ -7996,7 +7985,7 @@ size_t retro_get_memory_size(unsigned type)
    switch (type)
    {
       case RETRO_MEMORY_SYSTEM_RAM:
-         return 0x200000;
+         return MainRAM ? MainRAM->size : PSX_RAM_SIZE_STANDARD;
       case RETRO_MEMORY_SAVE_RAM:
          if (!use_mednafen_memcard0_method)
             return (1 << 17);
