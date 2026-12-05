@@ -6057,6 +6057,9 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
       unsigned palette_x, palette_y;
       TextureMode palette_mode;
       bool palette_valid, palette_saved;
+      /* Lent by a live renderer on the same device in place of vram and
+       * palette: its native VRAM and CLUT images, copied GPU-side */
+      const Image *lent_vram, *lent_palette;
    };
    typedef struct SaveState SaveState;
    enum { RENDERER_UPLOAD_RINGS = 8 };
@@ -6357,6 +6360,8 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
       owned_u32_deinit(&s->vram);
       tts_free(s->tracker_state);
       s->tracker_state = NULL;
+      s->lent_vram     = NULL;
+      s->lent_palette  = NULL;
    }
 
    /* Forward declarations for the renderer_* free functions (formerly friend
@@ -7071,6 +7076,8 @@ static void renderer_request_programs(Device *device, unsigned scale, unsigned s
    renderer_init_pipelines(&probe);
 }
 
+static void renderer_snapshot_copy(Renderer *self, const Image *dst, const Image *src);
+
 static void renderer_init(Renderer *self,
       Device *device_,
       unsigned scaling_,
@@ -7156,7 +7163,8 @@ static void renderer_init(Renderer *self,
    { ImageInitialData initial_vram = {
       state ? owned_u32_data(&state->vram) : NULL, 0, 0,
    };
-   ih_move(&self->framebuffer, device_create_image(self->device, &info, state ? &initial_vram : NULL));
+   ih_move(&self->framebuffer, device_create_image(self->device, &info,
+         state && !state->lent_vram ? &initial_vram : NULL));
    if (!ih_is_valid(&self->framebuffer))
       return;
    image_set_layout(ih_get(&self->framebuffer), Layout_General);
@@ -7172,7 +7180,7 @@ static void renderer_init(Renderer *self,
       palette_info.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
             VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT;
       ih_move(&self->palette_cache, device_create_image(self->device, &palette_info,
-            state && state->palette_saved ? &initial_palette : NULL));
+            state && state->palette_saved && !state->lent_palette ? &initial_palette : NULL));
       if (!ih_is_valid(&self->palette_cache))
          return;
       image_set_layout(ih_get(&self->palette_cache), Layout_General);
@@ -7251,6 +7259,15 @@ static void renderer_init(Renderer *self,
          commandbuffer_clear_image(cbh_get(&self->cmd), ih_get(&self->palette_cache), &_clear_zero);
       if (!state)
          commandbuffer_clear_image(cbh_get(&self->cmd), ih_get(&self->framebuffer), &_clear_zero);
+      /* The lending renderer's work is submitted before this on the same
+       * queue: the barrier orders the copies after it */
+      if (state && state->lent_vram)
+      {
+         commandbuffer_full_barrier(cbh_get(&self->cmd));
+         renderer_snapshot_copy(self, ih_get(&self->framebuffer), state->lent_vram);
+         if (state->palette_saved && state->lent_palette)
+            renderer_snapshot_copy(self, ih_get(&self->palette_cache), state->lent_palette);
+      }
    }
    commandbuffer_full_barrier(cbh_get(&self->cmd));
 
@@ -7373,6 +7390,43 @@ finish:
    else
       savestate_destroy(&saved);
    return success;
+}
+
+/* A rebuild on the same device: the state as renderer_save_vram_state
+ * gives it, its VRAM and CLUT lent as images rather than read back. The
+ * native image is brought up to date and the work submitted; nothing
+ * waits. Valid while this renderer lives. */
+static bool renderer_lend_vram_state(Renderer *self, SaveState *out)
+{
+   TTRect full = { 0, 0, FB_WIDTH, FB_HEIGHT };
+   SaveState lent = {0};
+
+   if (self->device->submission_failed)
+      return false;
+   lent.tracker_state = tts_new();
+   if (!lent.tracker_state)
+      return false;
+
+   fbatlas_read_transfer(&self->atlas, Domain_Unscaled, &full);
+   lent.palette_valid = self->atlas.palette_cache_valid;
+   lent.palette_saved = self->atlas.palette_cache_saved;
+   lent.palette_x     = self->atlas.palette_cache_x;
+   lent.palette_y     = self->atlas.palette_cache_y;
+   lent.palette_mode  = self->atlas.palette_cache_mode;
+   lent.state         = self->render_state;
+   memcpy(lent.provenance, self->vram_gpu_written, sizeof(lent.provenance));
+   texture_tracker_save_state(self->tracker, lent.tracker_state);
+   lent.lent_vram     = ih_get(&self->framebuffer);
+   lent.lent_palette  = ih_get(&self->palette_cache);
+   renderer_flush(self);
+   if (self->device->submission_failed)
+   {
+      savestate_destroy(&lent);
+      return false;
+   }
+   savestate_destroy(out);
+   *out = lent;
+   return true;
 }
 
 /* ---- Managed savestate snapshots ------------------------------------------
@@ -24331,9 +24385,14 @@ static Renderer *rhi_vulkan_build_renderer(unsigned target_scale, unsigned targe
    }
 
    GPU_ThreadSettle();
-   if (renderer_save_vram_state(renderer, state))
+   /* The old renderer lends its VRAM and CLUT images: the new one copies
+    * them on the GPU, with no readback and no wait */
+   if (renderer_lend_vram_state(renderer, state))
       candidate = renderer_create(device, target_scale, target_msaa,
             state, vk_resolution_limit, vk_sample_counts, false);
+   /* Lent only while the old renderer lives: never past this build */
+   state->lent_vram    = NULL;
+   state->lent_palette = NULL;
    if (candidate)
    {
       ImageHandle scanout;
