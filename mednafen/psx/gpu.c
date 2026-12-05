@@ -2373,6 +2373,53 @@ uint32_t GPU_Read(const int32_t timestamp, uint32_t A)
    return(ret >> ((A & 3) * 8));
 }
 
+/* RGB555 conversion over a contiguous range of one scaled VRAM row. */
+static INLINE void scanout_rgb15_span(const uint16_t *src, uint32_t *dest, int32_t count)
+{
+#if defined(__SSE2__)
+   const __m128i red_blue_mask = _mm_set1_epi16(0x00F8);
+   const __m128i green_mask    = _mm_set1_epi16((short)0xF800);
+   while (count >= 8)
+   {
+      const __m128i pixel = _mm_loadu_si128((const __m128i*)src);
+      /* Build the upper and lower halves of XRGB8888 in 16-bit lanes. */
+      const __m128i r = _mm_and_si128(_mm_slli_epi16(pixel, 3), red_blue_mask);
+      const __m128i g = _mm_and_si128(_mm_slli_epi16(pixel, 6), green_mask);
+      const __m128i b = _mm_and_si128(_mm_srli_epi16(pixel, 7), red_blue_mask);
+      const __m128i gb = _mm_or_si128(g, b);
+      _mm_storeu_si128((__m128i*)dest, _mm_unpacklo_epi16(gb, r));
+      _mm_storeu_si128((__m128i*)(dest + 4), _mm_unpackhi_epi16(gb, r));
+      src += 8;
+      dest += 8;
+      count -= 8;
+   }
+#elif defined(GPU_HAVE_NEON)
+   const uint16x8_t red_blue_mask = vdupq_n_u16(0x00F8);
+   const uint16x8_t green_mask = vdupq_n_u16(0xF800);
+   while (count >= 8)
+   {
+      const uint16x8_t pixel = vld1q_u16(src);
+      const uint16x8_t r = vandq_u16(vshlq_n_u16(pixel, 3), red_blue_mask);
+      const uint16x8_t g = vandq_u16(vshlq_n_u16(pixel, 6), green_mask);
+      const uint16x8_t b = vandq_u16(vshrq_n_u16(pixel, 7), red_blue_mask);
+      const uint16x8_t gb = vorrq_u16(g, b);
+      vst1q_u32(dest, vorrq_u32(vshlq_n_u32(vmovl_u16(vget_low_u16(r)), 16), vmovl_u16(vget_low_u16(gb))));
+      vst1q_u32(dest + 4, vorrq_u32(vshlq_n_u32(vmovl_u16(vget_high_u16(r)), 16), vmovl_u16(vget_high_u16(gb))));
+      src += 8;
+      dest += 8;
+      count -= 8;
+   }
+#endif
+   while (count-- > 0)
+   {
+      uint32_t pixel = *src++;
+      *dest++ = MAKECOLOR(
+            ((pixel >> 0) & 0x1F) << 3,
+            ((pixel >> 5) & 0x1F) << 3,
+            ((pixel >> 10) & 0x1F) << 3, 0);
+   }
+}
+
 static INLINE void ReorderRGB_Var(uint32_t out_Rshift,
       uint32_t out_Gshift, uint32_t out_Bshift,
       bool bpp24, const uint16_t *src, uint32_t *dest,
@@ -2462,85 +2509,20 @@ static INLINE void ReorderRGB_Var(uint32_t out_Rshift,
 
          fb_x = (fb_x + 3) & 2047;
       }
-   }           /* 15bpp */
+   }
    else
    {
-      int32_t x = dx_start;
-
-#if defined(__SSE2__)
-      /* 8-pixel SSE2 fast path.  Each PSX 16-bit pixel is
-       *   bit  15: mask  (dropped)
-       *   bits 10-14: B (5 bits)
-       *   bits  5-9:  G (5 bits)
-       *   bits  0-4:  R (5 bits)
-       * and the scalar path produces XRGB8888 by zero-padding each
-       * 5-bit channel to 8 bits (i.e. `<< 3`, NOT bit-replication) -
-       * we match that bit-exactly so SSE2 / scalar output is
-       * indistinguishable.
-       *
-       * Bails to scalar when:
-       *   - fewer than 8 output pixels remain (handles the tail);
-       *   - the 8-pixel source span would cross the fb_x wrap
-       *     boundary (rare: only when starting near the end of the
-       *     upscaled VRAM row, and even then only at the boundary
-       *     itself). The scalar loop handles wrap
-       *     correctly on its own, so we just break and let it run.
-       */
-      const __m128i mask5         = _mm_set1_epi16(0x001F);
-      const int32_t words_per_row = row_bytes >> 1;
-      while ((dx_end - x) >= 8)
+      const int32_t row_words = row_bytes >> 1;
+      int32_t src_x = fb_x >> 1;
+      int32_t count = dx_end - dx_start;
+      dest += dx_start;
+      while (count > 0)
       {
-         const int32_t word_idx = fb_x >> 1;
-         __m128i s, r5, g5, b5, r8, g8, b8, gb_lo, ar_hi;
-         __m128i pixels_lo, pixels_hi;
-
-         /* Would the 8-word load cross the wrap?  Hand off to
-          * scalar at the seam. */
-         if (word_idx + 8 > words_per_row)
-            break;
-
-         s     = _mm_loadu_si128((const __m128i*)&src[word_idx]);
-         /* Extract R5/G5/B5 in 16-bit lanes. */
-         r5    = _mm_and_si128(s,                          mask5);
-         g5    = _mm_and_si128(_mm_srli_epi16(s,  5),      mask5);
-         b5    = _mm_and_si128(_mm_srli_epi16(s, 10),      mask5);
-         /* Scale to 8-bit by shifting left 3 (zero-pad low bits -
-          * matches scalar's `<< 3` exactly). */
-         r8    = _mm_slli_epi16(r5, 3);
-         g8    = _mm_slli_epi16(g5, 3);
-         b8    = _mm_slli_epi16(b5, 3);
-         /* Assemble per-pixel halves:
-          *   gb_lo lane i = (G8[i] << 8) | B8[i]   -> low 16 bits of XRGB8888
-          *   ar_hi lane i = 0 | R8[i]              -> high 16 bits of XRGB8888 (alpha=0)
-          */
-         gb_lo = _mm_or_si128(_mm_slli_epi16(g8, 8), b8);
-         ar_hi = r8;
-         /* Interleave 16-bit halves into 32-bit XRGB8888 pixels. */
-         pixels_lo = _mm_unpacklo_epi16(gb_lo, ar_hi);   /* P0..P3 */
-         pixels_hi = _mm_unpackhi_epi16(gb_lo, ar_hi);   /* P4..P7 */
-         _mm_storeu_si128((__m128i*)&dest[x],     pixels_lo);
-         _mm_storeu_si128((__m128i*)&dest[x + 4], pixels_hi);
-
-         x   += 8;
-         fb_x += 16;
-         if (fb_x == row_bytes)
-            fb_x = 0;
-      }
-#endif
-
-      /* Scalar tail / non-SSE2 fallback / wrap-crossing chunks. */
-      for (; x < dx_end; x++)
-      {
-         uint32_t srcpix = src[(fb_x >> 1)];
-         dest[x] = MAKECOLOR(
-               (((srcpix >> 0) & 0x1F) << 3),
-               (((srcpix >> 5) & 0x1F) << 3),
-               (((srcpix >> 10) & 0x1F) << 3),
-               0);
-
-         fb_x += 2;
-         if (fb_x == row_bytes)
-            fb_x = 0;
+         const int32_t span = MIN(count, row_words - src_x);
+         scanout_rgb15_span(src + src_x, dest, span);
+         count -= span;
+         dest += span;
+         src_x = 0;
       }
    }
 }
@@ -2572,8 +2554,10 @@ static INLINE void ScanoutRow(const MDFN_Surface *surface, uint32_t *row,
    {
       const int32_t skip = a - udx_start;
       const int32_t row_bytes = 2048 * (int32_t)up;
-      const int32_t fb_x = (ufb_x + (rgb24 ? (skip / (int32_t)up) * (3 * (int32_t)up)
-                                            : skip * 2)) % row_bytes;
+      int32_t fb_x = ufb_x + (rgb24 ? (skip / (int32_t)up) * (3 * (int32_t)up)
+                                    : skip * 2);
+      if (fb_x >= row_bytes)
+         fb_x %= row_bytes;
       ReorderRGB_Var(RED_SHIFT, GREEN_SHIFT, BLUE_SHIFT, rgb24, src,
             row, a - x0, b - x0, fb_x, up);
    }
@@ -2614,11 +2598,12 @@ static void gpu_scanout_line(const MDFN_Surface *surface, int32_t dest_line,
       const uint16_t *vram, unsigned up)
 {
    const unsigned pitch = 1024u * up;
+   const uint16_t *src_row = vram + y * up * pitch;
    unsigned i;
 
    for (i = 0; i < up; i++)
    {
-      const uint16_t *src = vram + (y + i) * pitch;
+      const uint16_t *src = src_row + i * pitch;
       const int32_t   row = dest_line * (int32_t)up + (int32_t)i;
 
       if (row >= surface->h)
@@ -3137,7 +3122,7 @@ static int32_t GPU_UpdateInt(const int32_t sys_timestamp, int mode)
                {
                   /* Convert the necessary variables to the upscaled version */
                   bool on_loan;
-                  uint32_t y        = GPU.DisplayFB_CurLineYReadout * GPU.upscale_factor;
+                  uint32_t y        = GPU.DisplayFB_CurLineYReadout;
                   uint32_t udmw     = dmw      * GPU.upscale_factor;
                   int32_t udx_start   = dx_start * GPU.upscale_factor;
                   int32_t udx_end     = dx_end   * GPU.upscale_factor;

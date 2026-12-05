@@ -210,7 +210,7 @@ static void gpu_back_run(PS_GPU *g, uint32_t *rec)
          gpu_back_disp(g, p);
          break;
       case GPU_REC_SCANOUT:
-         if (GPU_ROW_MINE(g, p[3] / g->upscale_factor))
+         if (GPU_ROW_MINE(g, p[3]))
             gpu_scanout_line((const MDFN_Surface*)gpu_get_ptr(p),
                   (int32_t)p[2], p[3], (p[4] & 1) != 0, (p[4] & 2) != 0,
                   (int32_t)p[5], (int32_t)p[6], p[7], (int32_t)p[8],
