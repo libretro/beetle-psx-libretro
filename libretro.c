@@ -1813,6 +1813,8 @@ void MDFN_FASTCALL PSX_MemWrite32(int32_t timestamp, uint32_t A, uint32_t V)
       if(A >= 0x1F801000 && A <= 0x1F801023){ unsigned index = (A & 0x1F) >> 2; V <<= (A & 3) * 8; SysControl.Regs[index] = V & SysControl_Mask[index]; return; }
       if(A >= 0x1F801040 && A <= 0x1F80104F){ FrontIO_Write(PSX_FIO, timestamp, A, V); return; }
       if(A >= 0x1F801050 && A <= 0x1F80105F){ SIO_Write(timestamp, A, V); return; }
+      /* A patch's code waiting for an interrupt: see PATCH_MANAGER_IDLE_PORT */
+      if(A == PATCH_MANAGER_IDLE_PORT){ if (patch_manager_game()) CPU_Idle(); return; }
       if(A >= 0x1F801070 && A <= 0x1F801077){ IRQ_Write(A, V); return; }
       if(A >= 0x1F801080 && A <= 0x1F8010FF){ DMA_Write(timestamp, A, V); return; }
       if(A >= 0x1F801100 && A <= 0x1F80113F){ TIMER_Write(timestamp, A, V); return; }
@@ -4895,7 +4897,9 @@ static void check_display_transform_variables(void)
 static bool patch_manager_check_variables(void)
 {
    const patch_manager_game_t *game = patch_manager_game();
-   unsigned fields                  = patch_manager_fields();
+   /* the rate for a console of 1 a second: a multiple of its own or a
+    * rate of its own, and either changes with the setting */
+   double rate                      = patch_manager_rate(1.0);
    unsigned i;
 
    if (!game)
@@ -4910,7 +4914,7 @@ static bool patch_manager_check_variables(void)
          var.value = NULL;
       patch_manager_select(i, var.value);
    }
-   return patch_manager_fields() != fields;
+   return patch_manager_rate(1.0) != rate;
 }
 
 /* The CPU's clock: the option's, or what the patches turned on need where
@@ -7106,6 +7110,10 @@ void retro_run(void)
    /* The rate follows the last frame's interlacing */
    if (MDFN_UNLIKELY((core_timing_fps_mode == AUTO_TOGGLE_TIMING) && interlace_setting_dirty))
    {
+      /* a patch's exact rate is made from the console's own, which is
+       * the other one now */
+      if (patch_manager_game())
+         GPU_RecalcClockRatio();
       if (retro_set_system_av_info())
          interlace_setting_dirty = false;
    }
@@ -7142,8 +7150,7 @@ void retro_run(void)
          fps = (content_is_pal && !fast_pal) ?
                         (currently_interlaced ? FPS_PAL_INTERLACED : FPS_PAL_NONINTERLACED) :
                         (currently_interlaced ? FPS_NTSC_INTERLACED : FPS_NTSC_NONINTERLACED);
-         if (patch_manager_fields())
-            fps = fps * patch_manager_fields() / 60.0f;
+         fps = (float)patch_manager_rate(fps);
          internal_fps = (internal_frame_count * fps) / INTERNAL_FPS_SAMPLE_PERIOD;
 
          snprintf(msg_buffer, sizeof(msg_buffer),

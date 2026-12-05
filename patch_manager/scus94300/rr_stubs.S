@@ -57,6 +57,10 @@ rr_entry_spin:
 rr_entry_swing:
 	j	rr_swing
 	nop
+	.globl rr_entry_window
+rr_entry_window:
+	j	rr_window
+	nop
 
 	.text
 /* $t8: the low half of the routine's address, in 0x8003xxxx or, for the

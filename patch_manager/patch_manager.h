@@ -16,6 +16,14 @@ RETRO_BEGIN_DECLS
  * to what the option says, so a reset, a savestate from another setting
  * and the option changed while the game runs are all the same case. */
 
+/* A word of the console's second expansion area nothing answers at. A
+ * patch's code that waits in a loop for an interrupt to change something
+ * writes a word there each turn, and while a disc with patches is loaded
+ * the core lets the time to its next event pass without running the
+ * processor through it: no interrupt comes sooner. On a console the write
+ * does nothing and the loop is as it reads. */
+#define PATCH_MANAGER_IDLE_PORT 0x1F802060u
+
 /* One word of the game's code replaced. Each write stands alone: the
  * processor may be anywhere when it is made */
 typedef struct patch_manager_write
@@ -32,8 +40,11 @@ typedef struct patch_manager_value
    const char *label;
    /* The word the patch's code reads its setting from */
    uint32_t param;
-   /* Vertical blanks a second the console runs at, 0 for its own */
+   /* Vertical blanks a second the console runs at: so many thousandths
+    * of one with millihertz, or without it fields for each 60 of the
+    * console's own; neither for the console's own */
    unsigned fields;
+   unsigned millihertz;
    /* The least CPU clock the patched game needs, percent, 0 for any */
    unsigned cpu_percent;
    /* The least GPU drawing clock it needs, as a power of two: the patched
@@ -90,8 +101,8 @@ const patch_manager_game_t *patch_manager_game(void);
 void patch_manager_select(unsigned patch, const char *value);
 
 /* Vertical blanks a second the patches turned on run the console at,
- * 0 for its own */
-unsigned patch_manager_fields(void);
+ * where its own rate is console */
+double patch_manager_rate(double console);
 
 /* The least CPU clock the patches turned on need, percent, 0 for any */
 unsigned patch_manager_cpu_percent(void);

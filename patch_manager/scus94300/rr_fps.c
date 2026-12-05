@@ -41,15 +41,24 @@ typedef short s16;
 #define DemoTitles   ((void (*)(void))0x8002ab18)
 #define ReplayResult ((void (*)(u32))0x80029e10)
 #define ScreenFade   ((void (*)(s32, u32))0x8002a100)
+#define TimeUpText   ((void (*)(s32))0x80029a5c)
+#define CarsDraw     ((void (*)(void))0x80025528)
+#define Credits      ((void (*)(u32))0x8003f5c0)
+#define Window       ((u32 (*)(u32, u32, s32, s32))0x800292e8)
+#define FacesBack    ((u32 (*)(u32))0x8001abb4)
+#define BackSign     ((void (*)(s32))0x80029920)
 #define RaceHandler   0x800143ccu
 #define DemoHandler   0x8002ae20u
 #define ReplayHandler 0x8002b074u
+#define EndingHandler 0x8003f6b8u
 
 #define VCOUNT      (*(volatile s32 *)0x8007961c)
 #define VSYNC_V     (*(s32 *)0x80079660)
 #define VSYNC_H     (*(u32 *)0x8007965c)
 #define GPUSTAT     (*(volatile u32 *)0x1f801814)
 #define HCOUNT      (*(volatile u32 *)0x1f801110)
+/* PATCH_MANAGER_IDLE_PORT of patch_manager.h */
+#define IDLE        (*(volatile u32 *)0x1f802060)
 #define FRAME_WAIT  (*(u16 *)0x80130cf0)
 #define FRAME_BUF   (*(u32 *)0x80130ea4)
 #define OT_END      (*(u32 *)0x1f800038)
@@ -63,6 +72,9 @@ typedef short s16;
 #define VIEW_MODE   (*(u32 *)0x800803bc)
 #define VIEW_CAR    (*(u32 *)0x80080180)
 #define PLAYER_RANK (*(s16 *)0x80080260)
+#define RACE_END    (*(s32 *)0x801dae2c)
+#define FADE_WHITE  (*(s32 *)0x801dbbac)
+#define PLAYER_B4   (*(s32 *)(PLAYER + 0xb4))
 #define REPLAY_END  (*(s32 *)0x801db020)
 #define REPLAY_WON  (*(s32 *)0x80130e8c)
 
@@ -99,10 +111,13 @@ struct rr_fps
    s32 tick;      /* the vertical blank the tick began at */
    u32 skipped;   /* the handler left its picture to be drawn here */
    u32 handler;   /* the game's handler is running */
-   u32 demo;      /* the tick's scene: 0 a race, 2 the title screen's, 3 a replay */
+   u32 demo;      /* the tick's scene: 0 a race, or as rr_scene has it */
    s32 back;      /* sixteenths of a tick the picture drawn is before it */
    s32 prev_rank;
    s32 cur_rank;
+   s32 state;        /* the race's state as the handler found it */
+   s32 prev_window;  /* the line the picture's window began at, or -1 */
+   s32 cur_window;
    /* where the player and the twelve cars stood before the tick and stand
     * after it, each three of place and three of angle; then the view */
    s32 prev[NUM_OBJS + 1][6];
@@ -155,18 +170,25 @@ static void rr_put_spans(const u32 *from, const struct rr_span *span, u32 spans)
  * made here, on the count the vertical blank's interrupt keeps. */
 static s32 rr_sync(u32 n)
 {
-   s32 lines = (s32)((HCOUNT - VSYNC_H) & 0xffff);
+   u32 from  = HCOUNT;
+   s32 lines = (s32)((from - VSYNC_H) & 0xffff);
    s32 until = VSYNC_V + (s32)n - 1;
    u32 stat  = GPUSTAT;
-   u32 turns = 0;
    if (until < VCOUNT)
       until = VCOUNT;
+   /* the count is the interrupt's to change: the core is told there is
+    * nothing to run meanwhile. Thirty fields' lines with no vertical
+    * blank counted, and it is the library's wait and what that does */
    while (VCOUNT <= until)
-      if (++turns == 0x400000)
+   {
+      IDLE = 0;
+      if (((HCOUNT - from) & 0xffff) > 0x2000)
          return VSync(0);
+   }
    /* interlaced: on to the other field */
    if ((stat & 0x80000) && (s32)(stat ^ GPUSTAT) >= 0)
-      while (!((stat ^ GPUSTAT) & 0x80000000) && ++turns < 0x400000)
+      while (!((stat ^ GPUSTAT) & 0x80000000)
+            && ((HCOUNT - from) & 0xffff) <= 0x2000)
          ;
    VSYNC_V = VCOUNT;
    VSYNC_H = HCOUNT;
@@ -227,17 +249,20 @@ void rr_sound(void)
       SoundTick();
 }
 
-/* What is on that is drawn here: 1 for a race in a state its pause can
- * draw, counting down or racing, and not paused, which has a menu on top;
- * 2 for the title screen's race; 3 for a replay; 0 for anything else */
+/* What is on that is drawn here: 1 for a race, from the pass over the
+ * grid to the end of its last scene, and not paused, which has a menu on
+ * top; 2 for the title screen's race; 3 for a replay; 4 for the drive
+ * the credits roll over; 0 for anything else */
 static u32 rr_scene(void)
 {
    if (rr.n < 2 || RACE_PAUSED)
       return 0;
-   if (GAME_MODE == 1 && RACE_STATE >= 1 && RACE_STATE <= 3)
+   if (GAME_MODE == 1 && RACE_STATE >= 0 && RACE_STATE <= 6)
       return 1;
    if (GAME_MODE == 9)
       return 2;
+   if (GAME_MODE == 0x26)
+      return 4;
    return GAME_MODE == 0x1d ? 3 : 0;
 }
 
@@ -344,7 +369,23 @@ static void rr_draw(void)
    if (k < rr.n && rr.demo)
       for (i = 1; i < NUM_OBJS; i++)
          rr_between(i, k);
-   if (rr.demo)
+   if (rr.demo == 4)
+   {
+      /* the credits' drive: its handler's drawing, the fade it ends in */
+      ViewMatrix();
+      if (RACE_FRAME >= 0x6af)
+      {
+         s32 fade = ((s32)RACE_FRAME - 0x6ae) * 3;
+         ScreenFade(fade > 0x140 ? 0x140 : fade, 2);
+      }
+      Credits(RACE_FRAME);
+      TrackDraw();
+      RoadsideDraw();
+      SceneryDraw();
+      CarsDraw();
+      EffectsDraw();
+   }
+   else if (rr.demo)
    {
       /* the title screen's race or a replay: its handler's drawing,
        * the view's end as its own setting of the view has it */
@@ -371,30 +412,73 @@ static void rr_draw(void)
    }
    else
    {
-      if (RACE_STATE == 1 || RACE_STATE == 2)
+      /* a race, by its state: 0 the pass over the grid, 1 the countdown,
+       * 2 and 3 the race, 4 its finish, 5 and 6 time up. By the state
+       * the handler found, which chose its work: the start signals in 1
+       * and 2; the player's car where the view is from outside it, which
+       * the pass over the grid is not and the scene after time is up
+       * always is. By the state it left, as its own tail goes: the sign
+       * for facing the wrong way; then the gauges, or at the finish the
+       * fade to its replay, or after time is up what that scene writes
+       * on the screen. Last, as the handler has it, the window the
+       * picture opens in over the grid and falls shut in after time is
+       * up, where the tick drew one */
+      s32 state = RACE_STATE;
+      s32 view  = rr.state;
+
+      if (view == 1 || view == 2)
          RaceSigns(RACE_FRAME);
       ViewMatrix();
-      if (VIEW_MODE != 1 || VIEW_CAR != PLAYER)
+      if (view >= 5 || (view && (VIEW_MODE != 1 || VIEW_CAR != PLAYER)))
          CarDraw(PLAYER, 1);
+      if (state < 4 && VIEW_CAR == PLAYER && PLAYER_B4 != 1
+            && FacesBack(PLAYER))
+         BackSign(VIEW_MODE == 3 ? -0x18 : 0);
 
-      rr_put(1, rr.prev[1]);
-      PLAYER_RANK = (s16)rr.prev_rank;
-      RACE_PAUSED = 1;
-      RaceHud();
-      RACE_PAUSED = 0;
-      PLAYER_RANK = (s16)rr.cur_rank;
-      rr_put(1, rr.cur[1]);
+      if (state >= 5)
+         TimeUpText(RACE_END - 0xee);
+      else if (state == 4)
+      {
+         s32 fade = 0x100 - ((RACE_END + 0x1e) << 8) / 0x5a;
+         ScreenFade(fade < 0 ? 0 : fade, FADE_WHITE ? 1 : 2);
+      }
+      else
+      {
+         rr_put(1, rr.prev[1]);
+         PLAYER_RANK = (s16)rr.prev_rank;
+         RACE_PAUSED = 1;
+         RaceHud();
+         RACE_PAUSED = 0;
+         PLAYER_RANK = (s16)rr.cur_rank;
+         rr_put(1, rr.cur[1]);
+      }
 
       if (k < rr.n)
          for (i = 1; i < NUM_OBJS; i++)
             rr_between(i, k);
       rr_draw_scene();
+
+      if (rr.cur_window >= 0)
+      {
+         s32 y = rr.cur_window;
+         if (k < rr.n && rr.prev_window >= 0)
+            y = rr.prev_window + (y - rr.prev_window) * (s32)k / (s32)rr.n;
+         PRIM_NEXT = Window(FRAME_BUF + 0x70, PRIM_NEXT, y, 0xf0 - 2 * y);
+      }
    }
 
    rr.back = 0;
    for (i = 0; i <= NUM_OBJS; i++)
       rr_put(i, rr.cur[i]);
    rr_put_spans(rr.cur_draw, SPANS(rr_draw_spans));
+}
+
+/* The handler's call for the window its picture is drawn in: so many
+ * lines in from the top and from the bottom */
+u32 rr_window(u32 table, u32 prim, s32 y, s32 height)
+{
+   rr.cur_window = y;
+   return Window(table, prim, y, height);
 }
 
 /* What turns by the tick's count beside the course: its angle goes on by
@@ -417,7 +501,8 @@ void rr_dispatch(void (*handler)(void))
    u32 scene;
 
    if (((u32)handler != RaceHandler && (u32)handler != DemoHandler
-            && (u32)handler != ReplayHandler) || rr.n < 2)
+            && (u32)handler != ReplayHandler
+            && (u32)handler != EndingHandler) || rr.n < 2)
    {
       rr.active = 0;
       rr.phase  = 0;
@@ -432,15 +517,21 @@ void rr_dispatch(void (*handler)(void))
    rr_keep(rr.prev);
    rr.prev_rank = PLAYER_RANK;
    rr.skipped   = 0;
+   rr.state     = RACE_STATE;
+   rr.prev_window = rr.cur_window;
+   rr.cur_window  = -1;
    rr.handler   = 1;
    handler();
    rr.handler   = 0;
-   scene        = rr_scene();
+   /* a picture left to be drawn here is what says the handler drew a
+    * scene: a race's handler has other things it can do with a tick */
+   scene        = rr.skipped ? rr_scene() : 0;
    rr.active    = scene != 0;
-   if (!scene && !rr.skipped)
+   if (!rr.skipped)
       return;
    rr.demo      = (u32)handler == DemoHandler ? 2
-      : (u32)handler == ReplayHandler ? 3 : 0;
+      : (u32)handler == ReplayHandler ? 3
+      : (u32)handler == EndingHandler ? 4 : 0;
    rr_keep(rr.cur);
    rr.cur_rank  = PLAYER_RANK;
    rr_keep_spans(rr.cur_draw, SPANS(rr_draw_spans));

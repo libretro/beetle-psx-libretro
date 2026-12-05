@@ -44,6 +44,7 @@
 #define RR_SCENERY2 JAL(RR_FPS_CODE + 0x48)
 #define RR_SPIN     JAL(RR_FPS_CODE + 0x50)
 #define RR_SWING    JAL(RR_FPS_CODE + 0x58)
+#define RR_WINDOW   JAL(RR_FPS_CODE + 0x60)
 /* jal VSync */
 #define RR_OLD      0x0C013A09u
 
@@ -68,6 +69,8 @@ static const patch_manager_write_t scus94300_fps_writes[] = {
    /* what turns and swings beside the course by the tick's count */
    {0x800161A8u, RR_SPIN,     0x0C005FABu},
    {0x800168D0u, RR_SWING,    0x0C012395u},
+   /* the window the race's handler draws its picture in */
+   {0x800151FCu, RR_WINDOW,   0x0C00A4BAu},
    /* VSync() */
    {0x8002DD4Cu, RR_VSYNC, RR_OLD}, {0x8002DDDCu, RR_VSYNC, RR_OLD},
    {0x8002DDF8u, RR_VSYNC, RR_OLD}, {0x8002DF6Cu, RR_VSYNC, RR_OLD},
@@ -84,30 +87,35 @@ static const patch_manager_write_t scus94300_fps_writes[] = {
    {0x8004C15Cu, RR_VSYNC, RR_OLD}
 };
 
-/* The code's setting is loops a tick: vertical blanks in two fields */
+/* The code's setting is loops a tick: vertical blanks in two fields. The
+ * console's own multiples keep the game's speed to the last tick; the
+ * round rates are a few tenths of a percent faster */
 static const patch_manager_value_t scus94300_fps_values[] = {
-   {"60",  "60fps",  2, 0,   230, 1},
-   {"90",  "90fps",  3, 90,  340, 2},
-   {"120", "120fps", 4, 120, 450, 2}
+   {"59.83",  "59.83fps",  2, 0,   0,      230, 1},
+   {"60",     "60fps",     2, 0,   60000,  230, 1},
+   {"90",     "90fps",     3, 0,   90000,  340, 2},
+   {"119.65", "119.65fps", 4, 120, 0,      450, 2},
+   {"119.88", "119.88fps", 4, 0,   119880, 450, 2},
+   {"120",    "120fps",    4, 0,   120000, 450, 2}
 };
 
-/* The first version: races and the title screen's race */
+/* The first version, races and the title screen's race; the second, with
+ * replays */
 static const uint32_t scus94300_fps_old_code[] = {
-   0x801EE800u
+   0x801EE800u, 0x801F0800u
 };
 
 static const patch_manager_patch_t scus94300_patches[] = {
    {
       BEETLE_OPT(patch_scus94300_fps),
       "FPS Unlock",
-      "Draws races and the title screen's demo at 60, 90 or 120 frames per "
-      "second at the same game speed: the cars and the camera move every "
-      "frame, between where the game's own 30 steps a second put them, and "
-      "the controls are read as often as they always were. Menus stay at "
-      "60, the start and finish sequences at 30. At 90 and 120 the "
-      "console's display runs at that rate, for a screen that shows it. "
-      "The emulated CPU runs at no less than 230%, 340% or 450% and the "
-      "GPU's rasterizer at 2x or 4x.",
+      "Draws races, replays, the title demo and the credits at up to 120 "
+      "fps at the game's own speed: cars and camera move every frame "
+      "between the game's 30 steps a second, and the controls are read as "
+      "often as before. 59.83 and 119.65 are the console's own rate and "
+      "twice it; 60, 90, 119.88 and 120 are exact, for a display at that "
+      "rate, the game up to 0.3% faster. The CPU runs at no less than 230%, 340% or 450%, "
+      "the GPU's rasterizer at 2x or 4x.",
       scus94300_fps_values,
       scus94300_fps_writes,
       rr_fps_code,
@@ -182,20 +190,25 @@ static const patch_manager_value_t *pm_value(unsigned patch)
    return &pm_game->patches[patch].values[pm_selected[patch] - 1];
 }
 
-unsigned patch_manager_fields(void)
+double patch_manager_rate(double console)
 {
    unsigned i;
-   unsigned fields = 0;
+   double rate = console;
 
    if (!pm_game)
-      return 0;
+      return console;
    for (i = 0; i < pm_game->num_patches && i < PATCH_MANAGER_MAX_PATCHES; i++)
    {
       const patch_manager_value_t *v = pm_value(i);
-      if (v && v->fields > fields)
-         fields = v->fields;
+      double r;
+      if (!v || (!v->fields && !v->millihertz))
+         continue;
+      r = v->millihertz ? v->millihertz / 1000.0
+         : console * v->fields / 60.0;
+      if (r > rate)
+         rate = r;
    }
-   return fields;
+   return rate;
 }
 
 unsigned patch_manager_cpu_percent(void)
@@ -276,6 +289,7 @@ static int pm_writes_are(const uint8_t *ram, const patch_manager_patch_t *p,
       int which)
 {
    unsigned i;
+   int patched = 0;
 
    for (i = 0; i < p->num_writes; i++)
    {
@@ -286,12 +300,18 @@ static int pm_writes_are(const uint8_t *ram, const patch_manager_patch_t *p,
          if (word != p->writes[i].original)
             return 0;
       }
-      else if (word != p->writes[i].value
-            && (which == PM_CURRENT
-               || !pm_is_old_value(p, p->writes[i].value, word)))
+      else if (word == p->writes[i].value)
+         patched = 1;
+      else if (which == PM_CURRENT)
+         return 0;
+      /* an earlier version's word, or the game's own where an earlier
+       * version had no word of its own */
+      else if (pm_is_old_value(p, p->writes[i].value, word))
+         patched = 1;
+      else if (word != p->writes[i].original)
          return 0;
    }
-   return 1;
+   return which == PM_ORIGINAL || patched;
 }
 
 static void pm_write_all(uint8_t *ram, const patch_manager_patch_t *p, int on,

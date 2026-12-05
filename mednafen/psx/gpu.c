@@ -1622,9 +1622,13 @@ void GPU_RecalcClockRatio(void) {
 
    /* A patch that runs the console's vertical blank faster: the GPU's
     * clock with it, so a field keeps its lines */
-   if (patch_manager_fields())
-      GPU.GPUClockRatio = (uint32_t)(((uint64_t)GPU.GPUClockRatio
-               * patch_manager_fields()) / 60);
+   {
+      double console = rhi_console_timing_fps();
+      double rate    = patch_manager_rate(console);
+      if (rate != console)
+         GPU.GPUClockRatio = (uint32_t)(GPU.GPUClockRatio * rate / console
+               + 0.5);
+   }
 
    overclock_cpu_to_device(&GPU.GPUClockRatio);
 }

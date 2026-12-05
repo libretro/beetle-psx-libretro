@@ -1227,7 +1227,7 @@ void rhi_intf_toggle_display(bool status)
     }
 }
 
-static double rhi_console_timing_fps(void)
+double rhi_console_timing_fps(void)
 {
    bool pal_timings = content_is_pal && !fast_pal;
 
@@ -1245,14 +1245,8 @@ static double rhi_console_timing_fps(void)
 
 double rhi_common_get_timing_fps(void)
 {
-   double   fps    = rhi_console_timing_fps();
-   unsigned fields = patch_manager_fields();
-
-   /* A patch runs the console's vertical blank at fields a second for
-    * its nominal 60 */
-   if (fields)
-      fps = fps * fields / 60.0;
-   return fps;
+   /* the vertical blank's rate, which a patch can change */
+   return patch_manager_rate(rhi_console_timing_fps());
 }
 
 uint32_t rhi_common_crop_window(int crop_overscan, int32_t x1, int32_t x2)

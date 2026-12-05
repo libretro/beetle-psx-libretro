@@ -88,10 +88,15 @@ options only while a disc that has patches is loaded.
   pointed at the new, and the old is left to finish. Entry points keep
   their order; new ones go at the end.
 - **The game's own pace.** A patch that shows more pictures runs the
-  console's vertical blank faster (`fields`) and has the game draw at each
-  one; what the game counts, decides and reads from the pad happens as
-  often as it did. The clocks such a patch needs are floors under the
-  user's own options (`cpu_percent`, `gpu_shift`).
+  console's vertical blank faster (`fields`) and has the game draw at
+  each one; what the game counts, decides and reads from the pad happens
+  as often as it did. A rate is a multiple of the console's own (59.83
+  and 119.65 for a progressive picture), which keeps the game's speed,
+  or with `millihertz` an exact one (60, 119.88, 120) for a display that
+  runs at it, the game a few tenths of a percent faster; the core
+  reports the rate it runs, and makes an exact one again when the
+  console's own changes with interlacing. The clocks such a patch needs
+  are floors under the user's own options (`cpu_percent`, `gpu_shift`).
 - **Guest code is built into a header.** A patch's code is C and assembly
   under `patch_manager/<serial>/`, built for the R3000 by its `build.sh`
   into a header kept in the tree; the core's build needs no cross

@@ -19,10 +19,14 @@
  *      serial; with a patch on, the core's frame rate and the sound it
  *      makes a frame are the setting's, the game's words planted in the
  *      console's memory are replaced within a frame, and are back within
- *      a frame of the option going off, the rate with them.
+ *      a frame of the option going off, the rate with them. The BIOS
+ *      image is a loop made here that writes the port a patch's code
+ *      waits at and counts its turns: with a patched disc in, a turn
+ *      takes the time to the console's next event, and with another disc
+ *      it takes its own few instructions.
  *
- * Runs in the current directory: it writes the disc images and an
- * all-zero BIOS image there. */
+ * Runs in the current directory: it writes the disc images and that BIOS
+ * image there. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -122,6 +126,15 @@ static int code_is(const uint8_t *ram, const patch_manager_patch_t *p)
    return 1;
 }
 
+/* The console's vertical blank rate a setting asks for, where its own is
+ * console */
+static double value_rate(const patch_manager_value_t *v, double console)
+{
+   if (v->millihertz)
+      return v->millihertz / 1000.0;
+   return v->fields ? console * v->fields / 60.0 : console;
+}
+
 static void frame(uint8_t *ram)
 {
    memset(written, 0, sizeof(written));
@@ -180,10 +193,12 @@ static int unit(const char *serial)
 
          memset(ram, 0, RAM_SIZE);
          patch_manager_set_game(game);
-         check(!patch_manager_fields() && !patch_manager_cpu_percent()
+         check(patch_manager_rate(59.94) == 59.94
+               && !patch_manager_cpu_percent()
                && !patch_manager_gpu_shift(), "nothing is asked for with every patch off");
          patch_manager_select(n, val->value);
-         check(patch_manager_fields() == val->fields
+         check(patch_manager_rate(59.94) == value_rate(val, 59.94)
+               && patch_manager_rate(59.826) == value_rate(val, 59.826)
                && patch_manager_cpu_percent() == val->cpu_percent
                && patch_manager_gpu_shift() == val->gpu_shift,
                "the rate and clocks are the setting's");
@@ -241,7 +256,7 @@ static int unit(const char *serial)
             check(rd32(ram, p->param_address) == other->param
                   && !written_calls && sites_are(ram, p, 1),
                   "another setting changes its word alone");
-            check(patch_manager_fields() == other->fields,
+            check(patch_manager_rate(59.94) == value_rate(other, 59.94),
                   "the rate follows the setting");
             patch_manager_select(n, val->value);
             frame(ram);
@@ -259,11 +274,13 @@ static int unit(const char *serial)
             check(old + 4 * p->code_words <= p->state_address
                   || old >= p->code_address + 4 * p->code_words,
                   "an earlier version's code is clear of this one's");
-            for (pass = 0; pass < 2; pass++)
+            /* passes 2 and 3: the earlier version had no word of its own
+             * at the last site, which is the game's own */
+            for (pass = 0; pass < 4; pass++)
             {
                memset(ram, 0, RAM_SIZE);
                plant(ram, p);
-               for (i = 0; i < p->num_writes; i++)
+               for (i = 0; i < p->num_writes - (pass >= 2); i++)
                {
                   uint32_t value  = p->writes[i].value;
                   uint32_t target = 0x80000000u | ((value & 0x03FFFFFFu) << 2);
@@ -278,11 +295,11 @@ static int unit(const char *serial)
                      wr32(ram, p->writes[i].address, value);
                }
                wr32(ram, old, 0x11111111u);
-               patch_manager_select(n, pass ? NULL : val->value);
+               patch_manager_select(n, pass & 1 ? NULL : val->value);
                frame(ram);
                check(rd32(ram, old) == 0x11111111u,
                      "an earlier version's code is left as it is");
-               if (pass)
+               if (pass & 1)
                   check(sites_are(ram, p, 0),
                         "off takes an earlier version out");
                else
@@ -299,7 +316,7 @@ static int unit(const char *serial)
 
          /* a value it has not: off */
          patch_manager_select(n, "no such value");
-         check(!patch_manager_fields(), "an unknown value is off");
+         check(patch_manager_rate(59.94) == 59.94, "an unknown value is off");
          patch_manager_select(n, val->value);
 
          /* off: the game's words, the code left */
@@ -676,6 +693,38 @@ static int about(double a, double b)
    return d < b * 0.01 && d > -b * 0.01;
 }
 
+/* The BIOS image's program, from the console's reset vector: a loop that
+ * writes PATCH_MANAGER_IDLE_PORT and counts its turns in the word at
+ * IDLE_COUNT */
+#define IDLE_COUNT 0x400u
+static const uint32_t idle_loop[] = {
+   0x3C080000u | (PATCH_MANAGER_IDLE_PORT >> 16),     /* lui   $t0, port  */
+   0x35080000u | (PATCH_MANAGER_IDLE_PORT & 0xFFFFu), /* ori   $t0, port  */
+   0x3C098000u,                                       /* lui   $t1, 0x8000 */
+   0xAD000000u,                                       /* sw    $0, ($t0)  */
+   0x8D2A0000u | IDLE_COUNT,                          /* lw    $t2, ($t1) */
+   0x00000000u,                                       /* nop              */
+   0x254A0001u,                                       /* addiu $t2, 1     */
+   0x0BF00003u,                                       /* j     the sw     */
+   0xAD2A0000u | IDLE_COUNT                           /* sw    $t2, ($t1) */
+};
+
+/* The loop's turns in ten frames */
+static uint32_t idle_turns(struct core *c)
+{
+   const uint8_t *ram = (const uint8_t *)
+      c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   uint32_t from;
+   unsigned i;
+   if (!ram)
+      return 0;
+   c->run();
+   from = rd32(ram, IDLE_COUNT);
+   for (i = 0; i < 10; i++)
+      c->run();
+   return rd32(ram, IDLE_COUNT) - from;
+}
+
 static int core_test(const char *core_path, const char *serial)
 {
    const patch_manager_game_t *game = patch_manager_find(serial);
@@ -683,6 +732,7 @@ static int core_test(const char *core_path, const char *serial)
    struct core c;
    char boot[64];
    double base_fps;
+   uint32_t base_idle, v_idle;
    unsigned n, v;
    FILE *f;
 
@@ -696,14 +746,19 @@ static int core_test(const char *core_path, const char *serial)
       printf("FAIL: cannot open %s\n", core_path);
       return 1;
    }
-   /* the core has its own BIOS; one it finds here must not be a real one */
+   /* the core has its own BIOS; one it finds here must not be a real
+    * one. This one is idle_loop, and nothing after it */
    f = fopen("scph5501.bin", "wb");
    if (f)
    {
-      static const uint8_t zero[4096];
+      static uint8_t rom[4096];
       unsigned i;
-      for (i = 0; i < 128; i++)
-         fwrite(zero, 1, sizeof(zero), f);
+      for (i = 0; i < sizeof(idle_loop) / sizeof(idle_loop[0]); i++)
+         wr32(rom, 4 * i, idle_loop[i]);
+      fwrite(rom, 1, sizeof(rom), f);
+      memset(rom, 0, sizeof(rom));
+      for (i = 1; i < 128; i++)
+         fwrite(rom, 1, sizeof(rom), f);
       fclose(f);
    }
    /* SLUS-012.34: cdrom:SLUS-012.34;1 */
@@ -722,7 +777,10 @@ static int core_test(const char *core_path, const char *serial)
       return 1;
    check(!saw_category && !saw_option,
          "a disc without patches has no Patch Manager category");
-   base_fps = fps_now;
+   base_fps  = fps_now;
+   base_idle = idle_turns(&c);
+   check(base_idle > 1000,
+         "a write to the idle port is a write to nothing without patches");
    unload(&c);
 
    for (n = 0; n < game->num_patches; n++)
@@ -733,8 +791,7 @@ static int core_test(const char *core_path, const char *serial)
       for (v = 0; v < p->num_values; v++)
       {
          const patch_manager_value_t *val = &p->values[v];
-         double want_fps = val->fields ? base_fps * val->fields / 60.0
-            : base_fps;
+         double want_fps = value_rate(val, base_fps);
          uint8_t *ram;
          unsigned i;
 
@@ -744,6 +801,9 @@ static int core_test(const char *core_path, const char *serial)
          check(saw_category && saw_option,
                "the disc has its patch's option in the Patch Manager category");
          check(about(fps_now, want_fps), "the frame rate is the setting's");
+         v_idle = idle_turns(&c);
+         check(v_idle && v_idle < base_idle / 8,
+               "a write to the idle port passes the time to the next event");
          check(about(sound_rate(&c, 120), 44100.0),
                "a frame's sound is a frame's at that rate");
 

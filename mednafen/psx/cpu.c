@@ -121,6 +121,8 @@ int32_t                  cpu_next_event_ts;
 static uint32_t          cpu_IPCache;
 static uint32_t          cpu_BIU;
 static bool              cpu_Halted;
+/* The program asked for the time to the next event to pass (CPU_Idle) */
+static bool              cpu_Idle;
 /* Timestamp at the interpreter's last event check (see CPU_LastEventCheckTS). */
 static int32_t           cpu_last_check_ts;
 static CPU_CP0           cpu_CP0;
@@ -282,8 +284,18 @@ static INLINE void CPU_RecalcIPCache(void)
    if ((CP0.SR & CP0.CAUSE & 0xFF00) && (CP0.SR & 1))
       IPCache = 0x80;
 
-   if (Halted)
+   if (Halted || cpu_Idle)
       IPCache = 0x80;
+}
+
+void CPU_Idle(void)
+{
+   cpu_Idle = true;
+#ifdef HAVE_LIGHTREC
+   if (lightrec_state && psx_dynarec != DYNAREC_DISABLED)
+      lightrec_set_exit_flags(lightrec_state, LIGHTREC_EXIT_CHECK_INTERRUPT);
+#endif
+   CPU_RecalcIPCache();
 }
 
 void CPU_SetHalt_method(PS_CPU *self, bool status)
@@ -2925,7 +2937,17 @@ static int32_t CPU_RunReal(PS_CPU *self, int32_t timestamp_in)
     // Mednafen special instruction
     //
     BEGIN_OPF(INTERRUPT)
-	if(Halted)
+	if(cpu_Idle)
+	{
+	 /* Nothing can change before the next event: on to it, and the
+	  * instruction this stood in for runs after it */
+	 cpu_Idle = false;
+	 CPU_RecalcIPCache();
+	 if(timestamp < next_event_ts)
+	  timestamp = next_event_ts;
+	 goto SkipNPCStuff;
+	}
+	else if(Halted)
 	{
 	 goto SkipNPCStuff;
 	}
@@ -3834,6 +3856,14 @@ static int32_t lightrec_plugin_execute(PS_CPU *self, int32_t timestamp)
 
          timestamp = lightrec_current_cycle_count(lightrec_state);
          flags = lightrec_exit_flags(lightrec_state);
+
+         if (cpu_Idle)
+         {
+            cpu_Idle = false;
+            CPU_RecalcIPCache();
+            if (timestamp < next_event_ts)
+               timestamp = next_event_ts;
+         }
       }
 
       if (flags & (LIGHTREC_EXIT_SEGFAULT|LIGHTREC_EXIT_NOMEM)) {

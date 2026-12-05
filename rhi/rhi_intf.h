@@ -193,6 +193,8 @@ bool rhi_intf_snapshot_restore(uint32_t slot, uint32_t gen);
 void rhi_intf_snapshot_release(uint32_t slot, uint32_t gen);
 
 double rhi_common_get_timing_fps(void);
+/* The console's own vertical blank rate, as the core reports it */
+double rhi_console_timing_fps(void);
 
 /* Horizontal window the overscan crop keeps, in GPU clocks on the
  * scanline: start in the low 16 bits, width in the high 16 bits.  It is
