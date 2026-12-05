@@ -1,0 +1,33 @@
+name: Savestate field names
+
+# A state loads its fields by name, and SFVAR(x) names a field after the
+# tokens of x: reaching a field another way renames it, and states saved
+# before stop restoring it, with nothing failing. The names are checked
+# against tools/savestate/field_names.txt.
+
+on:
+  push:
+    paths:
+      - '**/*.c'
+      - 'mednafen/state_helpers.h'
+      - 'tools/savestate/**'
+      - '.github/workflows/savestate-fields.yml'
+  pull_request:
+    paths:
+      - '**/*.c'
+      - 'mednafen/state_helpers.h'
+      - 'tools/savestate/**'
+      - '.github/workflows/savestate-fields.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  field-names:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Field names unchanged
+        run: python3 tools/savestate/field_names.py --check

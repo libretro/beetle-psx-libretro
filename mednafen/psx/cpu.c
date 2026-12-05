@@ -125,6 +125,13 @@ static bool              cpu_Halted;
 static int32_t           cpu_last_check_ts;
 static CPU_CP0           cpu_CP0;
 #ifdef HAVE_LIGHTREC
+/* The COP0 file in use: Beetle's, or lightrec's while lightrec runs the
+ * CPU, lent as the GTE lends its bank, so neither side copies it. */
+static CPU_CP0          *cpu_CP0p = &cpu_CP0;
+#else
+#define cpu_CP0p        (&cpu_CP0)
+#endif
+#ifdef HAVE_LIGHTREC
 /* cache_buf shadows the first 64KB of MainRAM while the cache-isolated
  * (CP0 SR bit 16) bit is set, so reads return from the cache snapshot
  * and writes are confined.  Only the lightrec dispatcher honours this
@@ -162,7 +169,7 @@ static char              cpu_cache_buf[64 * 1024];
 /* Aliases for the file-scope statics (former class-static members)
  * so the body's bare-name references continue to work. */
 #define Halted          cpu_Halted
-#define CP0             cpu_CP0.n
+#define CP0             cpu_CP0p->n
 #define BIU             cpu_BIU
 #define next_event_ts   cpu_next_event_ts
 #define IPCache         cpu_IPCache
@@ -202,6 +209,17 @@ static uint32_t CPU_Exception(uint32_t code, uint32_t PC, const uint32_t NP, con
 static int32_t CPU_RunReal(PS_CPU *self, int32_t timestamp_in);
 #ifdef HAVE_LIGHTREC
 static int     lightrec_plugin_init(PS_CPU *self);
+
+/* Lends lightrec @regs as the COP0 file (NULL: Beetle's own back), the
+ * current values carried over. */
+static void CPU_SwitchCP0(uint32_t *regs)
+{
+   CPU_CP0 *bank = regs ? (CPU_CP0 *)regs : &cpu_CP0;
+
+   if (cpu_CP0p != bank)
+      memcpy(bank, cpu_CP0p, sizeof(*bank));
+   cpu_CP0p = bank;
+}
 static int32_t lightrec_plugin_execute(PS_CPU *self, int32_t timestamp);
 static void    lightrec_plugin_shutdown(void);
 #endif
@@ -286,14 +304,7 @@ void CPU_AssertIRQ_method(PS_CPU *self, unsigned which, bool asserted)
 
 #ifdef HAVE_LIGHTREC
    if(psx_dynarec != DYNAREC_DISABLED)
-   {
-      lightrec_regs->cp0[CP0REG_CAUSE] &= ~(1 << (10 + which));
-
-      if(asserted)
-         lightrec_regs->cp0[CP0REG_CAUSE] |= 1 << (10 + which);
-
       lightrec_set_exit_flags(lightrec_state, LIGHTREC_EXIT_CHECK_INTERRUPT);
-   }
 #endif
 
    CP0.CAUSE &= ~(1 << (10 + which));
@@ -336,7 +347,7 @@ void CPU_Power(PS_CPU *self)
 
 
    memset(GPR, 0, 32 * sizeof(uint32_t));
-   memset(&cpu_CP0, 0, sizeof(cpu_CP0));
+   memset(cpu_CP0p, 0, sizeof(*cpu_CP0p));
    LO = 0;
    HI = 0;
 
@@ -412,7 +423,7 @@ int CPU_StateAction(PS_CPU *self, StateMem *sm, const unsigned load, const bool 
       SFVAR(BIU),
       SFVAR(ICache_Bulk),
 
-      SFVAR(cpu_CP0.Regs),
+      SFVARN(cpu_CP0p->Regs, "cpu_CP0.Regs"),
 
       SFARRAY(ReadAbsorb, 0x20),
       SFVARN(ReadAbsorb[0x20], "ReadAbsorbDummy"),
@@ -1408,7 +1419,7 @@ static int32_t CPU_RunReal(PS_CPU *self, int32_t timestamp_in)
 
 			LDAbsorb = 0;
 			LDWhich = rt;
-			LDValue = cpu_CP0.Regs[rd];
+			LDValue = cpu_CP0p->Regs[rd];
 			break;
 
 		 default:
@@ -2953,7 +2964,10 @@ int32_t CPU_Run(PS_CPU *self, int32_t timestamp_in)
           * lightrec_plugin_init), and an option toggle while the interpreter
           * has been the backend since boot would dereference NULL here (#968). */
          if (lightrec_state)
+         {
             GTE_SwitchRegisters(false,lightrec_regs->cp2d);
+            CPU_SwitchCP0(NULL);
+         }
       }
       else
          lightrec_plugin_init(self);
@@ -3075,8 +3089,8 @@ static void print_for_big_ass_debugger(int32_t timestamp, uint32_t PC)
 #endif
 
 	log_cb(RETRO_LOG_DEBUG, " CP0 0x%08x",
-		hash_calculate(&cpu_CP0.Regs,
-			sizeof(cpu_CP0.Regs)));
+		hash_calculate(&cpu_CP0p->Regs,
+			sizeof(cpu_CP0p->Regs)));
 
 #ifdef LIGHTREC_VERY_DEBUG
 	for (i = 0; i < 32; i++)
@@ -3650,6 +3664,7 @@ static int lightrec_plugin_init(PS_CPU *self)
    if (lightrec_state)
    {
       GTE_SwitchRegisters(false,lightrec_regs->cp2d);
+      CPU_SwitchCP0(NULL);
       lightrec_destroy(lightrec_state);
    }
    else
@@ -3740,6 +3755,7 @@ static int lightrec_plugin_init(PS_CPU *self)
                                   (psx_dynarec_op_cycles == 1) ? 1 : 0);
 
    GTE_SwitchRegisters(true,lightrec_regs->cp2d);
+   CPU_SwitchCP0(lightrec_regs->cp0);
 
    return 0;
 }
@@ -3766,15 +3782,8 @@ static int32_t lightrec_plugin_execute(PS_CPU *self, int32_t timestamp)
     * intact across the call. */
    memcpy(lightrec_regs->gpr,&s_cpu.GPR_full,sizeof(lightrec_regs->gpr));
 
-   /* Synchronize the COP0 file once on entry; inside the loop the
-    * authoritative copy is lightrec's. Anything that asserts IRQs
-    * while the loop runs (PSX_EventHandler and the hardware write
-    * handlers) goes through CPU_AssertIRQ, which updates both
-    * copies, so per-iteration copies are not needed: copying 2x128
-    * bytes per quantum dominated the dynarec's cost on workloads
-    * that exit often (the default event quantum is 128 cycles). */
-   memcpy(lightrec_regs->cp0,&CP0,32*sizeof(uint32_t));
-
+   /* COP0 is lightrec's own file, lent (CPU_SwitchCP0): exceptions,
+    * IRQs and savestates read and write it in place. */
    do
    {
 #ifdef LIGHTREC_DEBUG
@@ -3811,11 +3820,7 @@ static int32_t lightrec_plugin_execute(PS_CPU *self, int32_t timestamp)
       }
       else if (flags & LIGHTREC_EXIT_SYSCALL)
       {
-         /* CPU_Exception works on Beetle's COP0 copy; synchronize
-          * around it. Exceptions are rare next to loop iterations. */
-         memcpy(&CP0,lightrec_regs->cp0,32*sizeof(uint32_t));
          PC = CPU_Exception(EXCEPTION_SYSCALL, PC, PC, 0);
-         memcpy(lightrec_regs->cp0,&CP0,32*sizeof(uint32_t));
       }
 
 #ifdef LIGHTREC_DEBUG
@@ -3823,19 +3828,12 @@ static int32_t lightrec_plugin_execute(PS_CPU *self, int32_t timestamp)
          print_for_big_ass_debugger(timestamp, PC);
 #endif
       if (!Halted &&
-          (lightrec_regs->cp0[CP0REG_SR] & lightrec_regs->cp0[CP0REG_CAUSE] & 0xFF00) &&
-          (lightrec_regs->cp0[CP0REG_SR] & 1))
+          (CP0.SR & CP0.CAUSE & 0xFF00) && (CP0.SR & 1))
       {
          /* Handle software interrupts */
-         memcpy(&CP0,lightrec_regs->cp0,32*sizeof(uint32_t));
          PC = CPU_Exception(EXCEPTION_INT, PC, PC, 0);
-         memcpy(lightrec_regs->cp0,&CP0,32*sizeof(uint32_t));
       }
    } while (MDFN_LIKELY(PSX_EventHandler(timestamp)));
-
-   /* Write the COP0 file back once on exit, so savestates and engine
-    * switches see the current state. */
-   memcpy(&CP0,lightrec_regs->cp0,32*sizeof(uint32_t));
 
    memcpy(&s_cpu.GPR_full,lightrec_regs->gpr,sizeof(lightrec_regs->gpr));
 
@@ -3867,6 +3865,7 @@ static void lightrec_plugin_shutdown(void)
 {
    /* The GTE runs on lightrec's register bank: take it back first */
    GTE_SwitchRegisters(false, lightrec_regs->cp2d);
+   CPU_SwitchCP0(NULL);
    lightrec_destroy(lightrec_state);
    lightrec_state = NULL;
    lightrec_regs  = NULL;
