@@ -8,28 +8,21 @@
 #include "pgxp_value.h"
 #include "../mednafen/psx/psx_mem.h"
 
-/* The PGXP shadow of PSX memory.  Previously a single
- * `Mem[3 * 2048 * 1024 / 4]` array of PGXP_value (42 MB) carved into
- * three equal 524288-entry slots, of which only:
- *   - the 524288-entry User RAM slot was actually filled,
- *   - the second slot needed 256 entries (1 KB scratch / 4 bytes),
- *   - the third slot needed 2048 entries (8 KB hardware regs / 4 bytes).
- * That left ~27 MB of unused PGXP_value in the middle and tail of
- * the buffer.  Splitting into three right-sized arrays drops the
- * static BSS from 42 MB to about 14.4 MB without changing the
- * external (u32) contract of PGXP_ConvertAddress.  The offset
- * constants are kept so callers that print or compare with
- * InvalidAddress continue to work, but the offsets are now packed
- * back-to-back instead of on 524288-entry strides. */
-#define USER_MEM_COUNT		(2048 * 1024 / 4)	/* 524288 entries: 2 MB / 4 */
-#define SCRATCH_MEM_COUNT	(1024 / 4)		/* 256 entries: 1 KB / 4 */
-#define REGISTER_MEM_COUNT	(0x2000 / 4)		/* 2048 entries: 8 KB / 4 */
+#include "mednafen/psx/psx_mem.h"
 
-static PGXP_value UserMem[USER_MEM_COUNT];
+/* Keep the standard shadow in static storage. Allocate the larger shadow
+ * when expanded RAM is selected, before any CPU mode can use it. */
+#define USER_MEM_STANDARD (PSX_RAM_SIZE_STANDARD / 4)
+#define USER_MEM_MAX      (PSX_RAM_WINDOW_SIZE / 4)
+#define SCRATCH_MEM_COUNT (1024 / 4)
+#define REGISTER_MEM_COUNT (0x2000 / 4)
+
+static PGXP_value StandardUserMem[USER_MEM_STANDARD];
+static PGXP_value *UserMem = StandardUserMem;
 static PGXP_value ScratchMem[SCRATCH_MEM_COUNT];
 static PGXP_value RegisterMem[REGISTER_MEM_COUNT];
 
-#define PGXP_MEM_TOTAL (USER_MEM_COUNT + SCRATCH_MEM_COUNT + REGISTER_MEM_COUNT)
+#define PGXP_MEM_TOTAL_MAX (USER_MEM_MAX + SCRATCH_MEM_COUNT + REGISTER_MEM_COUNT)
 
 /* One-way "ever PGXP-written" bitmap over the packed address space,
  * one bit per shadow word (~64 KB total, L2-resident).
@@ -57,10 +50,10 @@ static PGXP_value RegisterMem[REGISTER_MEM_COUNT];
  *     but the touched set (stack, vertex scratch) stays small.
  * Ordinary savestates leave these shadows out. Managed states keep the
  * bitmap with the shadow pages so it describes the same execution point. */
-static uint32_t MemEverWritten[(PGXP_MEM_TOTAL + 31) / 32];
+static uint32_t MemEverWritten[(PGXP_MEM_TOTAL_MAX + 31) / 32];
 
 #define PGXP_MEMORY_WORDS 128
-#define PGXP_MEMORY_PAGES (PGXP_MEM_TOTAL / PGXP_MEMORY_WORDS)
+#define PGXP_MEMORY_PAGES_MAX (PGXP_MEM_TOTAL_MAX / PGXP_MEMORY_WORDS)
 
 /* Shared pages hold one 128-entry stretch of the shadow with its
  * MemEverWritten bits, which change only with the page; a page no state
@@ -69,10 +62,9 @@ static uint32_t MemEverWritten[(PGXP_MEM_TOTAL + 31) / 32];
  * 16-bit pool indices, 0 for an all-zero page, so a save copies one 8 KiB
  * table and counts in a 16 KiB array rather than touching every page. */
 #define PGXP_MEMORY_BITS (PGXP_MEMORY_WORDS / 32)
-#define PGXP_MEMORY_POOL (2 * PGXP_MEMORY_PAGES)
 /* Padded to whole groups of eight: saves and loads skip eight clean
  * pages with one 64-bit test. The padding stays zero. */
-#define PGXP_MEMORY_GROUPS ((PGXP_MEMORY_PAGES + 7) / 8)
+#define PGXP_MEMORY_PADDED_PAGES ((PGXP_MEMORY_PAGES_MAX + 7) & ~7u)
 
 struct pgxp_memory_page
 {
@@ -80,26 +72,67 @@ struct pgxp_memory_page
    PGXP_value words[PGXP_MEMORY_WORDS];
 };
 
-struct pgxp_memory_state
-{
-   uint16_t pages[PGXP_MEMORY_GROUPS * 8];
-};
-
 static struct pgxp_memory_page *memory_pool; /* entry 0 unused */
 static uint16_t *memory_refs;
 static uint16_t *memory_free;
 static unsigned memory_free_count;
 static unsigned memory_bumped;
-static struct pgxp_memory_state *memory_states;
+typedef char pgxp_memory_pool_index_fits_uint16[
+	2 * PGXP_MEMORY_PAGES_MAX <= UINT16_MAX ? 1 : -1];
+
+static uint16_t *memory_states;
 static unsigned memory_state_count;
-static uint16_t memory_pages[PGXP_MEMORY_GROUPS * 8];
-static uint8_t memory_dirty[PGXP_MEMORY_GROUPS * 8];
+static uint16_t memory_pages[PGXP_MEMORY_PADDED_PAGES];
+static uint8_t memory_dirty[PGXP_MEMORY_PADDED_PAGES];
 static bool memory_tracking;
 
-const uint32_t UserMemOffset  = 0;
-const uint32_t ScratchOffset  = USER_MEM_COUNT;
-const uint32_t RegisterOffset = USER_MEM_COUNT + SCRATCH_MEM_COUNT;
-const uint32_t InvalidAddress = USER_MEM_COUNT + SCRATCH_MEM_COUNT + REGISTER_MEM_COUNT;
+static uint32_t UserMemMask = USER_MEM_STANDARD - 1;
+static uint32_t ScratchOffset = USER_MEM_STANDARD;
+static uint32_t RegisterOffset = USER_MEM_STANDARD + SCRATCH_MEM_COUNT;
+static uint32_t InvalidAddress = USER_MEM_STANDARD + SCRATCH_MEM_COUNT + REGISTER_MEM_COUNT;
+
+static unsigned pgxp_memory_pages(void)
+{
+	return InvalidAddress / PGXP_MEMORY_WORDS;
+}
+
+static size_t pgxp_memory_table_entries(void)
+{
+	return (pgxp_memory_pages() + 7) & ~7u;
+}
+
+static uint16_t *pgxp_memory_state_table(unsigned slot)
+{
+	return memory_states + slot * pgxp_memory_table_entries();
+}
+
+bool PGXP_MemorySetRAMSize(uint32_t ram_size)
+{
+	uint32_t words = ram_size / 4;
+	PGXP_value *shadow = StandardUserMem;
+
+	if (ram_size != PSX_RAM_SIZE_STANDARD && ram_size != PSX_RAM_WINDOW_SIZE)
+		return false;
+	if (words == ScratchOffset)
+		return true;
+
+	if (words > USER_MEM_STANDARD)
+	{
+		shadow = (PGXP_value *)calloc(words, sizeof(*shadow));
+		if (!shadow)
+			return false;
+	}
+
+	if (UserMem != StandardUserMem)
+		free(UserMem);
+	UserMem = shadow;
+	UserMemMask = words - 1;
+	ScratchOffset = words;
+	RegisterOffset = words + SCRATCH_MEM_COUNT;
+	InvalidAddress = RegisterOffset + REGISTER_MEM_COUNT;
+	return true;
+}
+
 
 static inline int MemBitTest(uint32_t paddr)
 {
@@ -118,7 +151,7 @@ static inline void MemBitSet(uint32_t paddr)
 static inline PGXP_value* PtrFromPacked(uint32_t paddr)
 {
 	if (paddr < ScratchOffset)
-		return &UserMem[paddr - UserMemOffset];
+		return &UserMem[paddr];
 	if (paddr < RegisterOffset)
 		return &ScratchMem[paddr - ScratchOffset];
 	return &RegisterMem[paddr - RegisterOffset];
@@ -133,7 +166,7 @@ static unsigned pgxp_memory_page_get(void)
 {
 	if (memory_free_count)
 		return memory_free[--memory_free_count];
-	if (memory_bumped < PGXP_MEMORY_POOL)
+	if (memory_bumped < 2 * pgxp_memory_pages())
 		return ++memory_bumped;
 	return 0;
 }
@@ -144,12 +177,12 @@ static void pgxp_memory_page_release(unsigned page)
 		memory_free[memory_free_count++] = (uint16_t)page;
 }
 
-static void pgxp_memory_state_clear(struct pgxp_memory_state *state)
+static void pgxp_memory_state_clear(uint16_t *pages)
 {
 	unsigned i;
-	for (i = 0; i < PGXP_MEMORY_PAGES; i++)
-		pgxp_memory_page_release(state->pages[i]);
-	memset(state->pages, 0, sizeof(state->pages));
+	for (i = 0; i < pgxp_memory_pages(); i++)
+		pgxp_memory_page_release(pages[i]);
+	memset(pages, 0, pgxp_memory_table_entries() * sizeof(*pages));
 }
 
 void PGXP_MemoryStopTracking(void)
@@ -157,7 +190,7 @@ void PGXP_MemoryStopTracking(void)
 	unsigned i;
 	if (!memory_tracking)
 		return;
-	for (i = 0; i < PGXP_MEMORY_PAGES; i++)
+	for (i = 0; i < pgxp_memory_pages(); i++)
 		pgxp_memory_page_release(memory_pages[i]);
 	memset(memory_pages, 0, sizeof(memory_pages));
 	memory_tracking = false;
@@ -165,15 +198,17 @@ void PGXP_MemoryStopTracking(void)
 
 bool PGXP_MemoryStateReserve(unsigned slots)
 {
+	unsigned pool_pages = 2 * pgxp_memory_pages();
+
 	if (memory_states)
 		return true;
-	memory_states = (struct pgxp_memory_state *)calloc(slots,
+	memory_states = (uint16_t *)calloc(slots * pgxp_memory_table_entries(),
 			sizeof(*memory_states));
 	/* Untouched until used: pages are handed out from the bottom up. */
 	memory_pool = (struct pgxp_memory_page *)malloc(
-			(PGXP_MEMORY_POOL + 1) * sizeof(*memory_pool));
-	memory_refs = (uint16_t *)calloc(PGXP_MEMORY_POOL + 1, sizeof(*memory_refs));
-	memory_free = (uint16_t *)malloc(PGXP_MEMORY_POOL * sizeof(*memory_free));
+			(pool_pages + 1) * sizeof(*memory_pool));
+	memory_refs = (uint16_t *)calloc(pool_pages + 1, sizeof(*memory_refs));
+	memory_free = (uint16_t *)malloc(pool_pages * sizeof(*memory_free));
 	memory_free_count = 0;
 	memory_bumped     = 0;
 	if (!memory_states || !memory_pool || !memory_refs || !memory_free)
@@ -191,7 +226,7 @@ void PGXP_MemoryStateRelease(void)
 	if (memory_refs)
 	{
 		for (i = 0; i < memory_state_count; i++)
-			pgxp_memory_state_clear(&memory_states[i]);
+			pgxp_memory_state_clear(pgxp_memory_state_table(i));
 		PGXP_MemoryStopTracking();
 	}
 	free(memory_states);
@@ -212,19 +247,19 @@ void PGXP_MemoryStateRelease(void)
 void PGXP_MemoryStateFree(unsigned slot)
 {
 	if (slot < memory_state_count)
-		pgxp_memory_state_clear(&memory_states[slot]);
+		pgxp_memory_state_clear(pgxp_memory_state_table(slot));
 }
 
 bool PGXP_MemoryStateSave(unsigned slot)
 {
 	static const PGXP_value zero[PGXP_MEMORY_WORDS];
 	static const uint32_t zero_bits[PGXP_MEMORY_BITS];
-	struct pgxp_memory_state *state;
+	uint16_t *pages;
 	unsigned i;
 
 	if (slot >= memory_state_count)
 		return false;
-	state = &memory_states[slot];
+	pages = pgxp_memory_state_table(slot);
 	if (!memory_tracking)
 	{
 		memset(memory_dirty, 1, sizeof(memory_dirty));
@@ -233,7 +268,7 @@ bool PGXP_MemoryStateSave(unsigned slot)
 
 	/* Only dirty pages are looked at. Each gets a private copy if any
 	 * state still needs the previous contents. */
-	for (i = 0; i < PGXP_MEMORY_PAGES; i++)
+	for (i = 0; i < pgxp_memory_pages(); i++)
 	{
 		const PGXP_value *src;
 		const uint32_t *bits;
@@ -282,8 +317,8 @@ bool PGXP_MemoryStateSave(unsigned slot)
 		memory_pages[i] = (uint16_t)page;
 	}
 
-	memcpy(state->pages, memory_pages, sizeof(state->pages));
-	for (i = 0; i < PGXP_MEMORY_PAGES; i++)
+	memcpy(pages, memory_pages, pgxp_memory_table_entries() * sizeof(*pages));
+	for (i = 0; i < pgxp_memory_pages(); i++)
 		if (memory_pages[i])
 			memory_refs[memory_pages[i]]++;
 	return true;
@@ -291,26 +326,26 @@ bool PGXP_MemoryStateSave(unsigned slot)
 
 void PGXP_MemoryStateLoad(unsigned slot)
 {
-	const struct pgxp_memory_state *state;
+	const uint16_t *pages;
 	unsigned i;
 	if (slot >= memory_state_count)
 		return;
-	state = &memory_states[slot];
-	for (i = 0; i < PGXP_MEMORY_PAGES; i++)
+	pages = pgxp_memory_state_table(slot);
+	for (i = 0; i < pgxp_memory_pages(); i++)
 	{
 		unsigned page;
 		if (!(i & 7) && memory_tracking)
 		{
 			uint64_t group;
 			memcpy(&group, &memory_dirty[i], sizeof(group));
-			if (!group && !memcmp(&memory_pages[i], &state->pages[i],
+			if (!group && !memcmp(&memory_pages[i], &pages[i],
 					8 * sizeof(memory_pages[0])))
 			{
 				i += 7;
 				continue;
 			}
 		}
-		page = state->pages[i];
+		page = pages[i];
 		if (!memory_tracking || memory_dirty[i] || memory_pages[i] != page)
 		{
 			PGXP_value *dst = pgxp_memory_page_address(i);
@@ -341,10 +376,10 @@ void PGXP_MemoryStateLoad(unsigned slot)
 void PGXP_InitMem()
 {
 	PGXP_MemoryStopTracking();
-	memset(UserMem,     0, sizeof(UserMem));
+	memset(UserMem,     0, ScratchOffset * sizeof(*UserMem));
 	memset(ScratchMem,  0, sizeof(ScratchMem));
 	memset(RegisterMem, 0, sizeof(RegisterMem));
-	memset(MemEverWritten, 0, sizeof(MemEverWritten));
+	memset(MemEverWritten, 0, ((InvalidAddress + 31) / 32) * sizeof(*MemEverWritten));
 }
 
 /*  Playstation Memory Map (from Playstation doc by Joshua Walker)
@@ -401,9 +436,7 @@ uint32_t PGXP_ConvertAddress(uint32_t addr)
 			paddr = InvalidAddress;
 			break;
 		}
-		/* RAM further mirrored over 8MB */
-		paddr = ((paddr & 0x7FFFFF) % 0x200000) >> 2;
-		paddr = UserMemOffset + paddr;
+		paddr = (paddr >> 2) & UserMemMask;
 		break;
 	default:
 		if ((paddr >> 20) == 0x1f8)

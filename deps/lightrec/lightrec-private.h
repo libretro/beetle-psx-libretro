@@ -91,7 +91,7 @@
 /* lightrec_state.in_free around a compiled free block's C calls */
 #define LIGHTREC_IN_FREE_COMPILED	2
 
-#define RAM_SIZE	0x200000
+#define RAM_WINDOW_SIZE	0x800000
 #define BIOS_SIZE	0x80000
 
 /* The emulator's patch memory (PSX_MAP_PATCH): its code has LUT slots of
@@ -99,7 +99,6 @@
 #define PATCH_MEM_BASE	0x00800000
 #define PATCH_MEM_SIZE	0x100000
 
-#define CODE_LUT_SIZE	((RAM_SIZE + BIOS_SIZE) >> 2)
 /* patch memory's LUT slots, after the BIOS's, only in a state made with
  * patch memory mapped */
 #define PATCH_LUT_SIZE	(PATCH_MEM_SIZE >> 2)
@@ -211,7 +210,6 @@ struct lightrec_compiled {
 };
 
 #define CODE_PAGE_SHIFT	12
-#define CODE_NB_PAGES	(0x200000 >> CODE_PAGE_SHIFT)
 
 struct lightrec_state {
 	struct lightrec_registers regs;
@@ -256,12 +254,13 @@ struct lightrec_state {
 	u32 opt_flags;
 	_Bool with_32bit_lut;
 	_Bool mirrors_mapped;
+	u32 ram_size;
 
 	/* Number of cached blocks overlapping each RAM page. Maintained by
 	 * the block cache; used to cheaply detect stores into pages that
 	 * contain cached code, so that blocks whose interior is overwritten
 	 * can be re-validated. */
-	u16 nb_blocks_in_page[CODE_NB_PAGES];
+	u16 *nb_blocks_in_page;
 
 	/* Store opcode that triggered a LIGHTREC_EXIT_CODE_INV exit. */
 	u32 code_inv_op;
@@ -279,7 +278,7 @@ struct lightrec_state {
 	 * overlapping the written address can be re-validated. Bits are set
 	 * over a block's range when it is installed, and cleared in 4 KiB
 	 * windows by the re-validation walk. */
-	u32 code_walk_map[0x200000 / 4 / 32];
+	u32 *code_walk_map;
 
 	/* Only in a state made while patch memory (PSX_MAP_PATCH) is mapped,
 	 * NULL otherwise, and then nothing of patch memory is in the state:
@@ -289,7 +288,7 @@ struct lightrec_state {
 	 * memory's LUT slots and this map; data stores there cost nothing
 	 * more. */
 	u8 *patch_code_map;
-	/* code_lut's entries: CODE_LUT_SIZE, + PATCH_LUT_SIZE with patch
+	/* code_lut's entries: lightrec_lut_entries(), + PATCH_LUT_SIZE with patch
 	 * memory */
 	u32 code_lut_size;
 
@@ -338,14 +337,19 @@ static inline u32 kunseg(u32 addr)
 		return addr &~ 0x80000000;
 }
 
+static inline u32 lightrec_lut_entries(u32 ram_size)
+{
+	return (ram_size + BIOS_SIZE) >> 2;
+}
+
 static inline u32 lut_offset(const struct lightrec_state *state, u32 pc)
 {
 	if (pc & BIT(28))
-		return ((pc & (BIOS_SIZE - 1)) + RAM_SIZE) >> 2; // BIOS
+		return ((pc & (BIOS_SIZE - 1)) + state->ram_size) >> 2; // BIOS
 	else if ((pc & BIT(23)) && state->patch_code_map)
-		return ((pc & (PATCH_MEM_SIZE - 1)) + RAM_SIZE + BIOS_SIZE) >> 2; // patch memory
+		return ((pc & (PATCH_MEM_SIZE - 1)) + state->ram_size + BIOS_SIZE) >> 2; // patch memory
 	else
-		return (pc & (RAM_SIZE - 1)) >> 2; // RAM
+		return (pc & (state->ram_size - 1)) >> 2; // RAM
 }
 
 static inline _Bool is_patch_mem(u32 kaddr)

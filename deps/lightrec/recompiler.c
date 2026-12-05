@@ -389,6 +389,9 @@ void lightrec_rec_code_free_flush(struct recompiler *rec)
 {
 	unsigned int i;
 
+	if (!lightrec_rec_has_code_buffer(rec))
+		return;
+
 	for (i = 0; i < rec->nb_arenas; i++)
 		rec_publish_pending(rec, i);
 }

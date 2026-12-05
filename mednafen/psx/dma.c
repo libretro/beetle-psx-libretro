@@ -392,7 +392,7 @@ static INLINE void ChRW(const unsigned ch, const uint32_t CRModeCache, const uin
             /* an ordering table in patch memory links within it */
             *V = (DMACH[ch].CurAddr - 4) & 0xFFFFFF;
          else
-            *V = (DMACH[ch].CurAddr - 4) & 0x1FFFFF;
+            *V = (DMACH[ch].CurAddr - 4) & PSX_RAMMask();
          break;
    }
 
@@ -523,7 +523,7 @@ static INLINE void RunChannel(int32_t timestamp, int32_t clocks, int ch)
                   }
                }
                else
-                  header = MASMEM_ReadU32(MainRAM, DMACH[ch].CurAddr & 0x1FFFFC);
+                  header = MASMEM_ReadU32(MainRAM, DMACH[ch].CurAddr & (PSX_RAMMask() & ~3u));
                DMACH[ch].CurAddr = (DMACH[ch].CurAddr + 4) & 0xFFFFFF;
 
                DMACH[ch].WordCounter = header >> 24;
@@ -578,7 +578,7 @@ static INLINE void RunChannel(int32_t timestamp, int32_t clocks, int ch)
                   vtmp = MASMEM_ReadU32(PatchMem,
                         PATCH_MEM_OFFSET(DMACH[ch].CurAddr) & ~3u);
                else
-                  vtmp = MASMEM_ReadU32(MainRAM, DMACH[ch].CurAddr & 0x1FFFFC);
+                  vtmp = MASMEM_ReadU32(MainRAM, DMACH[ch].CurAddr & (PSX_RAMMask() & ~3u));
             }
 
 			/*iCB: Pass address of memory for GPU */
@@ -594,7 +594,7 @@ static INLINE void RunChannel(int32_t timestamp, int32_t clocks, int ch)
             }
             else if(!(CRModeCache & 0x1))
             {
-               uint32_t waddr = (DMACH[ch].CurAddr + (voffs << 2)) & 0x1FFFFC;
+               uint32_t waddr = (DMACH[ch].CurAddr + (voffs << 2)) & (PSX_RAMMask() & ~3u);
                MASMEM_WriteU32(MainRAM, waddr, vtmp);
 #ifdef HAVE_LIGHTREC
                if(!inv_count)

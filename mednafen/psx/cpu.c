@@ -853,12 +853,12 @@ void CPU_Power(PS_CPU *self)
 
 #ifdef HAVE_LIGHTREC
    next_interpreter = 0;
-   prev_dynarec     = psx_dynarec;
    prev_invalidate  = psx_dynarec_invalidate;
    prev_spgp_opt = psx_dynarec_spgp_opt;
    pgxpMode         = PGXP_GetModes();
    if (psx_dynarec != DYNAREC_DISABLED)
       lightrec_plugin_init(self);
+   prev_dynarec = psx_dynarec;
 #endif
 }
 
@@ -2587,7 +2587,7 @@ static void print_for_big_ass_debugger(int32_t timestamp, uint32_t PC)
 
 #ifdef LIGHTREC_VERY_DEBUG
 	log_cb(RETRO_LOG_DEBUG, " RAM 0x%08x SCRATCH 0x%08x",
-		hash_calculate(psxM, 0x200000),
+		hash_calculate(psxM, MainRAM->size),
 		hash_calculate(psxH, 0x400));
 #endif
 
@@ -2884,7 +2884,7 @@ static struct lightrec_mem_map lightrec_map[] = {
 	[PSX_MAP_KERNEL_USER_RAM] = {
 		/* Kernel and user memory */
 		.pc = 0x00000000,
-		.length = 0x200000,
+		.length = PSX_RAM_SIZE_STANDARD,
 	},
 	[PSX_MAP_BIOS] = {
 		/* BIOS */
@@ -2917,21 +2917,21 @@ static struct lightrec_mem_map lightrec_map[] = {
 	/* Mirrors of the kernel/user memory */
 	[PSX_MAP_MIRROR1] = {
 		.pc = 0x00200000,
-		.length = 0x200000,
+		.length = PSX_RAM_SIZE_STANDARD,
 		.address = NULL,
 		.ops = NULL,
 		.mirror_of = &lightrec_map[PSX_MAP_KERNEL_USER_RAM],
 	},
 	[PSX_MAP_MIRROR2] = {
 		.pc = 0x00400000,
-		.length = 0x200000,
+		.length = PSX_RAM_SIZE_STANDARD,
 		.address = NULL,
 		.ops = NULL,
 		.mirror_of = &lightrec_map[PSX_MAP_KERNEL_USER_RAM],
 	},
 	[PSX_MAP_MIRROR3] = {
 		.pc = 0x00600000,
-		.length = 0x200000,
+		.length = PSX_RAM_SIZE_STANDARD,
 		.address = NULL,
 		.ops = NULL,
 		.mirror_of = &lightrec_map[PSX_MAP_KERNEL_USER_RAM],
@@ -2979,6 +2979,7 @@ static struct lightrec_ops pgxp_ops = {
 static int lightrec_plugin_init(PS_CPU *self)
 {
    struct lightrec_ops *cop_ops;
+   unsigned mirror;
    uint8_t *psxM = (uint8_t *) MainRAM->data8;
    uint8_t *psxR = (uint8_t *) BIOSROM->data8;
    uint8_t *psxH = (uint8_t *) ScratchRAM->data8;
@@ -3009,23 +3010,22 @@ static int lightrec_plugin_init(PS_CPU *self)
    }
 
    lightrec_map[PSX_MAP_KERNEL_USER_RAM].address = psxM;
+   lightrec_map[PSX_MAP_KERNEL_USER_RAM].length = MainRAM->size;
 
-   if (psx_mmap == 4)
+   for (mirror = PSX_MAP_MIRROR1; mirror <= PSX_MAP_MIRROR3; mirror++)
    {
-      lightrec_map[PSX_MAP_MIRROR1].address = psxM + 0x200000;
-      lightrec_map[PSX_MAP_MIRROR2].address = psxM + 0x400000;
-      lightrec_map[PSX_MAP_MIRROR3].address = psxM + 0x600000;
+      struct lightrec_mem_map *map = &lightrec_map[mirror];
+      map->length = MainRAM->size == PSX_RAM_SIZE_STANDARD ? PSX_RAM_SIZE_STANDARD : 0;
+      map->address = psx_mmap == 4 ? psxM + map->pc : NULL;
    }
 
    lightrec_map[PSX_MAP_BIOS].address          = psxR;
    lightrec_map[PSX_MAP_SCRATCH_PAD].address   = psxH;
    lightrec_map[PSX_MAP_PARALLEL_PORT].address = psxP;
 
-   if(lightrec_codebuffer)
-   {
-      lightrec_map[PSX_MAP_CODE_BUFFER].address = lightrec_codebuffer;
-      lightrec_map[PSX_MAP_CODE_BUFFER].length = LIGHTREC_CODEBUFFER_SIZE;
-   }
+   lightrec_map[PSX_MAP_CODE_BUFFER].address = lightrec_codebuffer;
+   lightrec_map[PSX_MAP_CODE_BUFFER].length =
+         lightrec_codebuffer ? LIGHTREC_CODEBUFFER_SIZE : 0;
 
    if (PGXP_GetModes() & (PGXP_MODE_MEMORY | PGXP_MODE_GTE))
    {
@@ -3068,6 +3068,13 @@ static int lightrec_plugin_init(PS_CPU *self)
          lightrec_map[PSX_MAP_PATCH].length ? ARRAY_SIZE(lightrec_map)
          : PSX_MAP_PATCH, cop_ops);
 
+   if (!lightrec_state)
+   {
+      lightrec_regs = NULL;
+      psx_dynarec = DYNAREC_DISABLED;
+      log_cb(RETRO_LOG_WARN, "Could not initialize Lightrec; using the Beetle interpreter.\n");
+      return -1;
+   }
    lightrec_regs = lightrec_get_registers(lightrec_state);
 
    lightrec_set_unsafe_opt_flags(lightrec_state,

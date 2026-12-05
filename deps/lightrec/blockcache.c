@@ -27,7 +27,7 @@ struct blockcache {
 	 * bit per entry so a block run again before then is not queued twice */
 	u32 reset_pc[RESET_MAX];
 	unsigned int nb_reset;
-	u32 reset_pending[CODE_LUT_SIZE / 32];
+	u32 reset_pending[];
 };
 
 u16 lightrec_get_lut_entry(const struct block *block)
@@ -81,6 +81,7 @@ void remove_from_code_lut(struct blockcache *cache, struct block *block)
 static void lightrec_account_block_pages(struct blockcache *cache,
 					 const struct block *block, s32 inc)
 {
+	struct lightrec_state *state = cache->state;
 	u32 start, end, page;
 
 	/* Patch memory keeps no page counts, only its per-word bits */
@@ -92,14 +93,14 @@ static void lightrec_account_block_pages(struct blockcache *cache,
 
 	/* Only RAM (and its mirrors) can host self-modified code blocks
 	 * that we track here; skip BIOS and other maps. */
-	if (kunseg(block->pc) & ~0x7FFFFF)
+	if (kunseg(block->pc) >= RAM_WINDOW_SIZE)
 		return;
 
-	start = (kunseg(block->pc) & 0x1FFFFF) >> CODE_PAGE_SHIFT;
-	end = ((kunseg(block->pc) & 0x1FFFFF)
+	start = (kunseg(block->pc) & (state->ram_size - 1)) >> CODE_PAGE_SHIFT;
+	end = ((kunseg(block->pc) & (state->ram_size - 1))
 	       + (block->nb_ops << 2) - 1) >> CODE_PAGE_SHIFT;
 
-	for (page = start; page <= end && page < CODE_NB_PAGES; page++)
+	for (page = start; page <= end && page < (state->ram_size >> CODE_PAGE_SHIFT); page++)
 		cache->state->nb_blocks_in_page[page] += inc;
 
 	if (inc > 0)
@@ -122,11 +123,13 @@ void lightrec_mark_block_pages(struct lightrec_state *state,
 		return;
 	}
 
-	if (kunseg(block->pc) & ~0x7FFFFF)
+	if (kunseg(block->pc) >= RAM_WINDOW_SIZE)
 		return;
 
-	start = ((kunseg(block->pc) & 0x1FFFFF) >> 2);
+	start = ((kunseg(block->pc) & (state->ram_size - 1)) >> 2);
 	end = start + block->nb_ops;
+	if (end > (state->ram_size >> 2))
+		end = state->ram_size >> 2;
 
 	for (w = start; w < end; w++)
 		state->code_walk_map[w >> 5] |= BIT(w & 0x1f);
@@ -244,14 +247,13 @@ void lightrec_invalidate_blocks_in_range(struct blockcache *cache,
 	bool has_code = false;
 	unsigned int i;
 
-	start &= 0x1FFFFF;
-	end = (end - 1) & 0x1FFFFF;
+	end--;
 
 	first_page = start >> CODE_PAGE_SHIFT;
 	last_page = end >> CODE_PAGE_SHIFT;
 
 	for (page = first_page;
-	     page <= last_page && page < CODE_NB_PAGES; page++)
+	     page <= last_page && page < (state->ram_size >> CODE_PAGE_SHIFT); page++)
 		has_code |= cache->state->nb_blocks_in_page[page] != 0;
 
 	/* No cached block overlaps the written pages. This is the common
@@ -317,7 +319,7 @@ void lightrec_invalidate_blocks_in_range(struct blockcache *cache,
 				if (state->patch_code_map
 				    && is_patch_mem(kunseg(block->pc)))
 					continue;
-				block_start = kunseg(block->pc) & 0x1FFFFF;
+				block_start = kunseg(block->pc) & (state->ram_size - 1);
 				block_end = block_start + (block->nb_ops << 2);
 
 				if (block_start < end && start < block_end)
@@ -346,14 +348,16 @@ void lightrec_free_block_cache(struct blockcache *cache)
 {
 	lightrec_free_all_blocks(cache);
 	cache->state->block_cache = NULL;
-	lightrec_free(cache->state, MEM_FOR_LIGHTREC, sizeof(*cache), cache);
+	lightrec_free(cache->state, MEM_FOR_LIGHTREC, sizeof(*cache) +
+		      lightrec_lut_entries(cache->state->ram_size) / 8, cache);
 }
 
 struct blockcache * lightrec_blockcache_init(struct lightrec_state *state)
 {
 	struct blockcache *cache;
 
-	cache = lightrec_calloc(state, MEM_FOR_LIGHTREC, sizeof(*cache));
+	cache = lightrec_calloc(state, MEM_FOR_LIGHTREC, sizeof(*cache) +
+			       lightrec_lut_entries(state->ram_size) / 8);
 	if (!cache)
 		return NULL;
 
@@ -483,7 +487,7 @@ bool lightrec_block_is_outdated(struct lightrec_state *state, struct block *bloc
 			/* Queue full, or a patch memory slot (no pending
 			 * bits for those): the entry stays empty, and the
 			 * block is validated through C until a later pass */
-			if (offset < CODE_LUT_SIZE
+			if (offset < lightrec_lut_entries(state->ram_size)
 			    && !(*pending & BIT(offset % 32))
 			    && cache->nb_reset < RESET_MAX
 			    && (cache->nb_reset
