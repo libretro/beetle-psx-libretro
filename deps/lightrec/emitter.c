@@ -3354,7 +3354,9 @@ static void rec_meta_SWU(struct lightrec_cstate *state,
 			 u16 offset)
 {
 	_jit_name(block->_jit, __func__);
-	rec_store(state, block, offset, jit_code_unstr, jit_code_bswapr_ui);
+	/* A fused store can overlap two code words. The RAM callback
+	 * tests both and revalidates the whole written span. */
+	rec_io(state, block, offset, true, false);
 }
 
 static void unknown_opcode(struct lightrec_cstate *state,

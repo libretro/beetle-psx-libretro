@@ -231,15 +231,6 @@ static void lightrec_lwc2(struct lightrec_state *state, union code op,
 	lightrec_mtc2(state, op.i.rt, data);
 }
 
-static void lightrec_invalidate_map(struct lightrec_state *state,
-		const struct lightrec_mem_map *map, u32 addr, u32 len)
-{
-	if (map == &state->maps[PSX_MAP_KERNEL_USER_RAM]) {
-		memset(lut_address(state, lut_offset(state, addr)), 0,
-		       ((len + 3) / 4) * lut_elm_size(state));
-	}
-}
-
 static enum psx_map
 lightrec_get_map_idx(struct lightrec_state *state, u32 kaddr)
 {
@@ -513,16 +504,11 @@ static void lightrec_handle_spgp_slow(struct lightrec_state *state)
 
 static void lightrec_handle_code_inv(struct lightrec_state *state)
 {
-	union code c;
-	u32 kaddr;
+	union code c = { .opcode = state->code_inv_op };
+	u32 addr = state->regs.gpr[c.i.rs] + (s16)c.i.imm;
 
-	c.opcode = state->code_inv_op;
-	kaddr = kunseg(state->regs.gpr[c.i.rs] + (s16)c.i.imm) & ((state->ram_size - 1) & ~3u);
-
-	/* 8 bytes: covers the unaligned SWU case as well. The walk expands
-	 * the range to whole pages, so a bulk overwrite of cached code
-	 * takes this path once per page. */
-	lightrec_invalidate_blocks_in_range(state->block_cache, kaddr, 8);
+	/* The emitted store checks one aligned guest word. */
+	lightrec_invalidate(state, addr & ~3u, 4);
 }
 
 static void lightrec_rw_cb(struct lightrec_state *state, u32 arg)
@@ -1408,29 +1394,34 @@ err_no_mem:
 	return NULL;
 }
 
-static u32 lightrec_memset(struct lightrec_state *state)
+static u32 lightrec_memset(struct lightrec_state *state, u32 pc)
 {
-	u32 kunseg_pc = kunseg(state->regs.gpr[4]);
-	void *host;
-	const struct lightrec_mem_map *map = lightrec_get_map(state, &host, kunseg_pc);
-	u32 length = state->regs.gpr[5] * 4;
+	const struct lightrec_mem_map *ram = &state->maps[PSX_MAP_KERNEL_USER_RAM];
+	u32 addr = kunseg(state->regs.gpr[4]);
+	u32 words = state->regs.gpr[5];
+	u32 offset = addr & (state->ram_size - 1);
+	u32 length;
+	struct block *block;
 
-	if (!map) {
-		pr_err("Unable to find memory map for memset target address "PC_FMT"\n",
-		       kunseg_pc);
-		return 0;
+	/* A single host clear is valid only within one physical RAM view.
+	 * Leave cross-view spans and accesses with callbacks to the guest
+	 * loop, which resolves each store and preserves its side effects. */
+	if (addr >= RAM_WINDOW_SIZE || (addr & 3) || ram->ops ||
+	    words > (state->ram_size - offset) / 4) {
+		block = lightrec_get_block(state, pc);
+		return block ? lightrec_emulate_block(state, block, pc) : pc;
 	}
 
-	pr_debug("Calling host memset, "PC_FMT" (host address 0x%"PRIxPTR") for %"PRIu32" bytes\n",
-		 kunseg_pc, (uintptr_t)host, length);
-	memset(host, 0, length);
+	length = words * 4;
+	memset((u8 *)ram->address + offset, 0, length);
 
-	/* The kernel memset can wipe whole regions; always invalidate it,
-	 * even in DMA-only mode. */
-	lightrec_invalidate_map(state, map, kunseg_pc, length);
+	/* Revalidate every overlapping block, including those with an entry
+	 * before the cleared bytes, regardless of the invalidation setting. */
+	lightrec_invalidate(state, addr, length);
 
-	/* Rough estimation of the number of cycles consumed */
-	return 8 + 5 * (length  + 3 / 4);
+	/* Keep the existing cycle estimate for the host shortcut. */
+	state->current_cycle += 8 + 5 * length;
+	return state->regs.gpr[31];
 }
 
 static u32 lightrec_check_load_delay(struct lightrec_state *state, u32 pc, u8 reg)
@@ -1611,17 +1602,13 @@ static struct block * generate_dispatcher(struct lightrec_state *state)
 		 * lightrec_memset() */
 		addr3 = jit_indirect();
 
-		jit_movr(JIT_V1, LIGHTREC_REG_CYCLE);
-
+		update_cycle_counter_before_c(_jit);
 		jit_prepare();
 		jit_pushargr(LIGHTREC_REG_STATE);
-
+		jit_pushargr(JIT_V0);
 		jit_finishi(lightrec_memset);
-		jit_retval(LIGHTREC_REG_CYCLE);
-
-		jit_ldxi_ui(JIT_V0, LIGHTREC_REG_STATE, lightrec_offset(regs.gpr[31]));
-
-		jit_subr(LIGHTREC_REG_CYCLE, JIT_V1, LIGHTREC_REG_CYCLE);
+		jit_retval(JIT_V0);
+		update_cycle_counter_after_c(_jit);
 
 		jit_patch_at(jit_b(), loop2);
 	}
@@ -2685,36 +2672,30 @@ void lightrec_destroy(struct lightrec_state *state)
 
 void lightrec_invalidate(struct lightrec_state *state, u32 addr, u32 len)
 {
-	u32 kaddr = kunseg(addr & ~0x3);
-	enum psx_map idx = lightrec_get_map_idx(state, kaddr);
+	u32 kaddr = kunseg(addr);
+	u32 start, tail;
 
-	switch (idx) {
-	case PSX_MAP_MIRROR1:
-	case PSX_MAP_MIRROR2:
-	case PSX_MAP_MIRROR3:
-		/* Handle mirrors */
-		kaddr &= state->ram_size - 1;
-		fallthrough;
-	case PSX_MAP_KERNEL_USER_RAM:
-		break;
-	default:
+	if (!len || kaddr >= RAM_WINDOW_SIZE)
+		return;
+
+	/* Bound the guest span first, then fold real mirror aliases into
+	 * physical RAM. Include the whole first word for a byte store. */
+	if (len > RAM_WINDOW_SIZE - kaddr)
+		len = RAM_WINDOW_SIZE - kaddr;
+	len += kaddr & 3;
+	start = (kaddr & (state->ram_size - 1)) & ~3u;
+
+	if (len >= state->ram_size) {
+		lightrec_invalidate_blocks_in_range(state->block_cache, 0, state->ram_size);
 		return;
 	}
 
-	/* Clears the code LUT over the written words and the entry slot of
-	 * every block overlapping the range (blocks can span the range
-	 * while starting before it, so clearing the written words alone is
-	 * not enough). The per-page block counters make this cheap for
-	 * writes into pages that contain no cached code. */
-	if (len > state->ram_size)
-		len = state->ram_size;
-	if (len > state->ram_size - kaddr) {
-		lightrec_invalidate_blocks_in_range(state->block_cache, 0,
-						  len - (state->ram_size - kaddr));
-		len = state->ram_size - kaddr;
+	tail = state->ram_size - start;
+	if (len > tail) {
+		lightrec_invalidate_blocks_in_range(state->block_cache, 0, len - tail);
+		len = tail;
 	}
-	if (len)
-		lightrec_invalidate_blocks_in_range(state->block_cache, kaddr, len);
+	lightrec_invalidate_blocks_in_range(state->block_cache, start, len);
 }
 
 void lightrec_invalidate_all(struct lightrec_state *state)
