@@ -27,6 +27,9 @@
 # for the first time while the workers compile it: the wrapper tags it
 # only once no worker can be reading the block (TSan).
 #
+# gen_cop_exe.py: LWC2 and SWC2 with COP2 disabled raise Coprocessor
+# Unusable, in Beetle's interpreter (lightrec does not model it).
+#
 # usage: tools/lightrec/run.sh [frames]
 set -e
 cd "$(dirname "$0")/../.."
@@ -41,6 +44,7 @@ DMAEXE=/tmp/lightrec_lane_dma.exe
 STOREEXE=/tmp/lightrec_lane_store.exe
 SPGPEXE=/tmp/lightrec_lane_spgp.exe
 TAGEXE=/tmp/lightrec_lane_tag.exe
+COPEXE=/tmp/lightrec_lane_cop.exe
 SYS=/tmp/lrhost_sys
 # Iterations the two programs complete in 300 frames. They are emulated
 # time, so they do not depend on the host; a change in GPU or CPU timing
@@ -82,6 +86,7 @@ python3 tools/lightrec/gen_dma_exe.py "$DMAEXE"
 python3 tools/lightrec/gen_store_exe.py "$STOREEXE"
 python3 tools/lightrec/gen_store_exe.py "$SPGPEXE" spgp
 python3 tools/lightrec/gen_tag_exe.py "$TAGEXE"
+python3 tools/lightrec/gen_cop_exe.py "$COPEXE"
 
 lane_build() {
 	make clean >/dev/null 2>&1 || true
@@ -120,6 +125,11 @@ lane_run_store() {
 	ASAN_OPTIONS=detect_leaks=1:fast_unwind_on_malloc=0 \
 	TSAN_OPTIONS=halt_on_error=1 \
 	timeout 600 "$HOST" ./mednafen_psx_libretro.so "$SPGPEXE" 300 "$1" $STORE_ITER selfcheck
+}
+
+lane_run_cop() {
+	ASAN_OPTIONS=detect_leaks=1:fast_unwind_on_malloc=0 \
+	timeout 600 "$HOST" ./mednafen_psx_libretro.so "$COPEXE" 60 disabled "" selfcheck
 }
 
 lane_run_tag() {
@@ -163,6 +173,7 @@ lane_run_store execute
 lane_run_store run_interpreter
 lane_run_tag execute
 lane_run_tag run_interpreter
+lane_run_cop
 
 echo "== lane 2b: ASan+UBSan, single-core shape (no worker, inline compile)"
 lane_build DEBUG=1 SANITIZER=address,undefined \

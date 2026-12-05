@@ -145,6 +145,7 @@ int main(int argc, char **argv)
    unsigned frames, i;
    const uint8_t *ram;
    uint32_t sum, count, want, error = 0;
+   uint32_t detail[2] = { 0, 0 };
    long expected_iterations = -1;
    int check_sum = 1, self_check = 0;
    int exact_sum = 0;
@@ -227,6 +228,7 @@ int main(int argc, char **argv)
       memcpy(&sum, ram + RESULT_OFFSET, 4);
       memcpy(&count, ram + RESULT_OFFSET + 4, 4);
       memcpy(&error, ram + RESULT_OFFSET + 8, 4);
+      memcpy(&detail, ram + RESULT_OFFSET + 12, 8);
       want = expected_sum(count);
 
       fprintf(stderr, "[lrhost] mode=%s frames=%u iterations=%u sum=%u expected=%u\n",
@@ -237,10 +239,14 @@ int main(int argc, char **argv)
    { void (*f)(void) = dlsym(core, "retro_deinit"); if (f) f(); }
    dlclose(core);
 
+   if (self_check && error)
+   {
+      fprintf(stderr, "[lrhost] FAIL: the program's own check failed after %u iterations (words %08x %08x)\n",
+              count, detail[0], detail[1]);
+      return 1;
+   }
    if (count < 10)
    { fprintf(stderr, "[lrhost] FAIL: program barely ran (%u iterations)\n", count); return 1; }
-   if (self_check && error)
-   { fprintf(stderr, "[lrhost] FAIL: the program's own check failed after %u iterations\n", count); return 1; }
    if (check_sum && sum != want)
    { fprintf(stderr, "[lrhost] FAIL: sum mismatch\n"); return 1; }
    if (exact_sum && sum != (uint32_t)exact_sum_value)
