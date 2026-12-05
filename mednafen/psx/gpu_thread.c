@@ -210,11 +210,11 @@ static void gpu_back_run(PS_GPU *g, uint32_t *rec)
          gpu_back_disp(g, p);
          break;
       case GPU_REC_SCANOUT:
-         if (GPU_ROW_MINE(g, p[3] >> g->upscale_shift))
+         if (GPU_ROW_MINE(g, p[3] / g->upscale_factor))
             gpu_scanout_line((const MDFN_Surface*)gpu_get_ptr(p),
                   (int32_t)p[2], p[3], (p[4] & 1) != 0, (p[4] & 2) != 0,
                   (int32_t)p[5], (int32_t)p[6], p[7], (int32_t)p[8],
-                  g->vram, g->upscale_shift);
+                  g->vram, g->upscale_factor);
          break;
       case GPU_REC_COPY:
          if (!g->band_lanes)
@@ -843,7 +843,7 @@ static void gpu_back_push(void)
 {
    unsigned k;
 
-   gpu_lanes = (gpu_lane_count > 1 && (gpu_lanes_forced || GPU.upscale_shift))
+   gpu_lanes = (gpu_lane_count > 1 && (gpu_lanes_forced || GPU.upscale_factor > 1))
       ? gpu_lane_count : 1;
    for (k = 0; k < gpu_lane_count; k++)
    {

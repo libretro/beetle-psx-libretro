@@ -113,9 +113,12 @@ struct PS_GPU
 
    uint32_t DMAControl;
 
-   /* Beetle-psx upscaling vars */
-   uint8_t upscale_shift;
-   uint8_t dither_upscale_shift;
+   /* The software VRAM is an exact 1024 * scale by 512 * scale image. */
+   uint32_t vram_pitch;
+   uint32_t native_row_stride;
+   uint32_t span_scale_reciprocal;
+   uint8_t upscale_factor;
+   uint8_t dither_scale;
    uint8_t role;        /* GPU_ROLE_* */
    /* Band lanes (gpu_thread.c): 0, this instance draws every row; else
     * the rotation's lane count, of which it draws band_lane's bands of 8
@@ -126,7 +129,7 @@ struct PS_GPU
    /* Record where each texture cache index was last read (tc_pos), so the
     * lanes' caches can be merged into the one drawing in order would have */
    uint8_t tc_track;
-   /* GPU_TIMING_*, from role and upscale_shift (gpu_set_role): who
+   /* GPU_TIMING_*, from role and upscale_factor (gpu_set_role): who
     * charges DrawTimeAvail for what the drawing reads */
    uint8_t timing;
 
@@ -395,9 +398,9 @@ bool     GPU_SoftwareSnapshotValid(uint32_t slot, uint32_t gen);
 bool     GPU_SoftwareSnapshotRestore(uint32_t slot, uint32_t gen);
 void     GPU_SoftwareSnapshotRelease(uint32_t slot, uint32_t gen);
 
-void GPU_set_dither_upscale_shift(uint8_t factor);
+void GPU_set_dither_scale(uint8_t factor);
 
-uint8_t GPU_get_upscale_shift(void);
+uint8_t GPU_get_upscale_factor(void);
 
 /* Lines spanned by the programmed vertical display range (GP1(07)),
  * before any scanline cropping and before interlace doubling. */
@@ -413,13 +416,13 @@ void GPU_set_display_change_count(unsigned a);
 unsigned GPU_get_display_change_count(void);
 
 bool GPU_Init(bool pal_clock_and_tv,
-      int sls, int sle, uint8_t upscale_shift);
+      int sls, int sle, uint8_t upscale_factor);
 
 void GPU_RecalcClockRatio(void);
 
 void GPU_Destroy(void);
 
-bool GPU_Rescale(uint8_t ushift);
+bool GPU_Rescale(uint8_t scale, bool (*accept_geometry)(void));
 
 void GPU_Power(void);
 

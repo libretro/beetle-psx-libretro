@@ -11,7 +11,8 @@
  *  - 3D phase: integer magnifications keep native texel phase on every
  *    sub-pixel, and both phases equal the native seed at 1x;
  *  - slope: an upscaled triangle's slope is exactly the native slope
- *    divided by the scale, up to the largest triangle the decoder keeps.
+ *    divided by the scale within fixed-point rounding, up to the largest
+ *    triangle the decoder keeps.
  *    Truncating at native precision, or int32 products, breaks this.
  *
  * Build and run: tools/uv_phase/run.sh */
@@ -21,16 +22,16 @@
 
 #include "mednafen/psx/gpu_uv_phase.h"
 
-#define MAX_SHIFT 4
+#define MAX_SCALE 16
 
 static unsigned failures = 0;
 
-static void fail(const char *what, unsigned shift, int a, int b, int w,
+static void fail(const char *what, unsigned scale, int a, int b, int w,
       int sub, unsigned want, unsigned got)
 {
    if (failures < 16)
-      fprintf(stderr, "FAIL %s shift=%u u %d->%d width=%d sub-pixel %d: "
-            "native texel %u, got %u\n", what, shift, a, b, w, sub, want, got);
+      fprintf(stderr, "FAIL %s scale=%u u %d->%d width=%d sub-pixel %d: "
+            "native texel %u, got %u\n", what, scale, a, b, w, sub, want, got);
    failures++;
 }
 
@@ -40,32 +41,32 @@ static unsigned texel(uint32_t u)
 }
 
 /* Slope of the attribute along the span axis for the right triangle
- * (0,0,a) (w,0,b) (0,h,a), scaled by 1 << shift, as CALCIS computes it.
+ * (0,0,a) (w,0,b) (0,h,a), scaled by the given factor, as CALCIS computes it.
  * The cross axis is the same expression with x and y exchanged. */
-static uint32_t span_delta(int a, int b, int w, unsigned shift)
+static uint32_t span_delta(int a, int b, int w, unsigned scale)
 {
-   const int32_t ws = (int32_t)w << shift;
-   const int32_t hs = (int32_t)8 << shift;
+   const int32_t ws = (int32_t)w * scale;
+   const int32_t hs = (int32_t)8 * scale;
    const int32_t cis = (b - a) * hs;
    const int32_t denom = ws * hs;
-   return gpu_uv_delta(cis, denom, shift);
+   return gpu_uv_delta(cis, denom, scale);
 }
 
 static void check_span(const char *what, int a, int b, int w,
-      unsigned shift, bool sprite_phase, bool flipped)
+      unsigned scale, bool sprite_phase, bool flipped)
 {
-   const uint32_t nd = span_delta(a, b, w, 0);
-   const uint32_t nseed = gpu_uv_seed(a, 0, sprite_phase, flipped);
-   const uint32_t d = span_delta(a, b, w, shift);
-   const uint32_t seed = gpu_uv_seed(a, shift, sprite_phase, flipped);
+   const uint32_t nd = span_delta(a, b, w, 1);
+   const uint32_t nseed = gpu_uv_seed(a, 1, sprite_phase, flipped);
+   const uint32_t d = span_delta(a, b, w, scale);
+   const uint32_t seed = gpu_uv_seed(a, scale, sprite_phase, flipped);
    int x;
-   for (x = 0; x < (w << shift); x++)
+   for (x = 0; x < (w * scale); x++)
    {
-      unsigned want = texel(nseed + nd * (uint32_t)(x >> shift));
+      unsigned want = texel(nseed + nd * (uint32_t)(x / scale));
       unsigned got = texel(seed + d * (uint32_t)x);
       if (got != want)
       {
-         fail(what, shift, a, b, w, x, want, got);
+         fail(what, scale, a, b, w, x, want, got);
          return;
       }
    }
@@ -73,8 +74,8 @@ static void check_span(const char *what, int a, int b, int w,
 
 static void check_sprites(void)
 {
-   unsigned shift;
-   for (shift = 1; shift <= MAX_SHIFT; shift++)
+   unsigned scale;
+   for (scale = 1; scale <= MAX_SCALE; scale++)
    {
       int w;
       for (w = 1; w <= 255; w++)
@@ -82,8 +83,8 @@ static void check_sprites(void)
          int u0;
          for (u0 = 0; u0 + w <= 255; u0 += 37)
          {
-            check_span("2d forward", u0, u0 + w, w, shift, true, false);
-            check_span("2d flipped", u0 + w, u0, w, shift, true, true);
+            check_span("2d forward", u0, u0 + w, w, scale, true, false);
+            check_span("2d flipped", u0 + w, u0, w, scale, true, true);
          }
       }
    }
@@ -91,15 +92,15 @@ static void check_sprites(void)
 
 static void check_magnified(void)
 {
-   unsigned shift;
-   for (shift = 1; shift <= MAX_SHIFT; shift++)
+   unsigned scale;
+   for (scale = 1; scale <= MAX_SCALE; scale++)
    {
       int m;
       for (m = 2; m <= 8; m *= 2)
       {
          int w;
          for (w = m; w <= 255; w += m)
-            check_span("3d magnified", 0, w / m, w, shift, false, false);
+            check_span("3d magnified", 0, w / m, w, scale, false, false);
       }
    }
 }
@@ -111,11 +112,11 @@ static void check_native_seed(void)
    {
       uint32_t want = (uint32_t)(COORD_MF_INT(u) + (1 << (COORD_FBS - 1)))
             << COORD_POST_PADDING;
-      if (gpu_uv_seed(u, 0, true, true) != want ||
-          gpu_uv_seed(u, 0, true, false) != want ||
-          gpu_uv_seed(u, 0, false, false) != want)
-         fail("native seed", 0, u, u, 0, 0, texel(want),
-               texel(gpu_uv_seed(u, 0, true, true)));
+      if (gpu_uv_seed(u, 1, true, true) != want ||
+          gpu_uv_seed(u, 1, true, false) != want ||
+          gpu_uv_seed(u, 1, false, false) != want)
+         fail("native seed", 1, u, u, 0, 0, texel(want),
+               texel(gpu_uv_seed(u, 1, true, true)));
    }
 }
 
@@ -131,25 +132,27 @@ static void check_slope_case(const int32_t *px, const int32_t *py,
    int32_t denom0 = calcis(px, py);
    int32_t cis0 = calcis(pu, py);
    uint32_t native;
-   unsigned shift;
+   unsigned scale;
    if (!denom0)
       return;
-   native = gpu_uv_delta(cis0, denom0, 0);
-   for (shift = 1; shift <= MAX_SHIFT; shift++)
+   native = gpu_uv_delta(cis0, denom0, 1);
+   for (scale = 1; scale <= MAX_SCALE; scale++)
    {
       int32_t x[3], y[3];
       int i;
       uint32_t got;
       for (i = 0; i < 3; i++)
       {
-         x[i] = px[i] << shift;
-         y[i] = py[i] << shift;
+         x[i] = px[i] * scale;
+         y[i] = py[i] * scale;
       }
-      got = gpu_uv_delta(calcis(pu, y), calcis(x, y), shift);
-      if ((uint32_t)(got << shift) != native)
+      got = gpu_uv_delta(calcis(pu, y), calcis(x, y), scale);
+      /* Signed fixed-point truncation can lose at most scale - 1 units. */
+      if ((uint32_t)(got * scale - native) >= scale &&
+            (uint32_t)(native - got * scale) >= scale)
       {
-         fail("slope", shift, pu[0], pu[1], px[1] - px[0], 0,
-               (unsigned)(native >> 12), (unsigned)((got << shift) >> 12));
+         fail("slope", scale, pu[0], pu[1], px[1] - px[0], 0,
+               (unsigned)(native >> 12), (unsigned)((got * scale) >> 12));
          return;
       }
    }

@@ -17,14 +17,14 @@ static bool IsAxisAlignedTriangle(const tri_vertex *vertices)
 }
 
 /* Match decoder size culling, including retained vertices. */
-static bool TriangleFits(const tri_vertex *vertices, unsigned shift)
+static bool TriangleFits(const tri_vertex *vertices, unsigned scale)
 {
 	int32_t min_x = MIN(vertices[0].x, MIN(vertices[1].x, vertices[2].x));
 	int32_t max_x = MAX(vertices[0].x, MAX(vertices[1].x, vertices[2].x));
 	int32_t min_y = MIN(vertices[0].y, MIN(vertices[1].y, vertices[2].y));
 	int32_t max_y = MAX(vertices[0].y, MAX(vertices[1].y, vertices[2].y));
-	return (int64_t)max_x - min_x < ((int64_t)1024 << shift) &&
-		(int64_t)max_y - min_y < ((int64_t)512 << shift);
+	return (int64_t)max_x - min_x < ((int64_t)1024 * scale) &&
+		(int64_t)max_y - min_y < ((int64_t)512 * scale);
 }
 
 /* Classify the complete strip; one aligned triangle does not imply a sprite. */
@@ -93,14 +93,14 @@ void Calc_UVOffsets_Adjust_Verts(PS_GPU *gpu, tri_vertex *vertices, unsigned cou
 			const tri_vertex *first = gpu->InQuad_F3Vertices;
 			int64_t first_area = 0;
 			first_valid = !(gpu->killQuadPart & 1) &&
-				TriangleFits(first, gpu->upscale_shift);
+				TriangleFits(first, gpu->upscale_factor);
 			if (first_valid)
 				first_area = ((int64_t)first[1].x - first[0].x) *
 					((int64_t)first[2].y - first[0].y) - ((int64_t)first[2].x - first[0].x) *
 					((int64_t)first[1].y - first[0].y);
 			first_valid = first_valid && first_area != 0;
 			second_valid = !(gpu->killQuadPart & 2) && area != 0 &&
-				TriangleFits(vertices, gpu->upscale_shift);
+				TriangleFits(vertices, gpu->upscale_factor);
 			hardware_quad = first_valid && second_valid && texArea != 0;
 			if (hardware_quad)
 			{
@@ -149,7 +149,7 @@ void Calc_UVOffsets_Adjust_Verts(PS_GPU *gpu, tri_vertex *vertices, unsigned cou
 			/* HACK fix Wild Arms 2 overworld forest sprite
 			 * TODO generalize this perhaps? */
 			{
-				const int64_t one = (int64_t)1 << gpu->upscale_shift;
+				const int64_t one = gpu->upscale_factor;
 				if (zero_dvdx &&
 					(aby == one || bcy == one || cay == one) &&
 					(aby == 0 || bcy == 0 || cay == 0) &&
@@ -306,7 +306,7 @@ void Finalise_UVLimits(PS_GPU *gpu)
  * Suitable for games like Soul Blade, Doom and Hexen */
 bool Hack_FindLine(PS_GPU *gpu, tri_vertex* vertices, tri_vertex* outVertices)
 {
-	int32_t pxWidth = 1 << gpu->upscale_shift;	/* width of a single pixel */
+	int32_t pxWidth = gpu->upscale_factor;	/* width of a single pixel */
 	uint8_t cornerIdx, shortIdx, longIdx;
 
 	/* reject 3D elements */
@@ -378,7 +378,7 @@ bool Hack_FindLine(PS_GPU *gpu, tri_vertex* vertices, tri_vertex* outVertices)
  * Required for games like Dark Forces and Duke Nukem */
 bool Hack_ForceLine(PS_GPU *gpu, tri_vertex* vertices, tri_vertex* outVertices)
 {
-	int32_t pxWidth = 1 << gpu->upscale_shift;	/* width of a single pixel */
+	int32_t pxWidth = gpu->upscale_factor;	/* width of a single pixel */
 	uint8_t cornerIdx, shortIdx, longIdx;
 	uint8_t A, B, C;
 

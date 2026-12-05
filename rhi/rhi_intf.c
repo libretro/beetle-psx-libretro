@@ -133,8 +133,8 @@ void rhi_intf_get_system_av_info(struct retro_system_av_info *info)
          info->timing.sample_rate    = SOUND_FREQUENCY;
          info->geometry.base_width   = MEDNAFEN_CORE_GEOMETRY_BASE_W;
          info->geometry.base_height  = MEDNAFEN_CORE_GEOMETRY_BASE_H;
-         info->geometry.max_width    = MEDNAFEN_CORE_GEOMETRY_MAX_W  << psx_gpu_upscale_shift;
-         info->geometry.max_height   = MEDNAFEN_CORE_GEOMETRY_MAX_H  << psx_gpu_upscale_shift;
+         info->geometry.max_width    = MEDNAFEN_CORE_GEOMETRY_MAX_W  * psx_gpu_software_scale;
+         info->geometry.max_height   = MEDNAFEN_CORE_GEOMETRY_MAX_H  * psx_gpu_software_scale;
          info->geometry.aspect_ratio = rhi_common_get_aspect_ratio(content_is_pal, crop_overscan,
                                           first_visible_scanline, last_visible_scanline,
                                           aspect_ratio_setting, false, widescreen_hack, widescreen_hack_aspect_ratio_setting);

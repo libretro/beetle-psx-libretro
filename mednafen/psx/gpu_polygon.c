@@ -48,12 +48,6 @@ static INLINE const float *gpu_precise_quad_rgb(const tri_vertex *first,
    return gpu_precise_rgb_buf;
 }
 
-/* Defined later in the same translation unit (gpu.c includes this
- * file before the dither_table definition).  Forward-declared here so
- * the non-textured SSE2/NEON span helper below can read it; the later
- * definition in gpu.c provides storage. */
-static const int8_t dither_table[4][4];
-
 #define PCT_UV_BLOCK 64
 
 struct i_group
@@ -162,7 +156,7 @@ static INLINE int32_t GetPolyXFP_Int(int64_t xfp)
  */
 #define CALCIS(x,y) (((B->x - A->x) * (C->y - B->y)) - ((C->x - B->x) * (B->y - A->y)))
 #define DEFINE_CalcIDeltas(SUFFIX, GOURAUD_LIT, TEXTURED_LIT) \
-static INLINE bool CalcIDeltas_##SUFFIX(i_deltas *idl, const tri_vertex *A, const tri_vertex *B, const tri_vertex *C, unsigned upscale_shift) \
+static INLINE bool CalcIDeltas_##SUFFIX(i_deltas *idl, const tri_vertex *A, const tri_vertex *B, const tri_vertex *C, unsigned scale) \
 { \
    int32_t denom = CALCIS(x, y); \
    if (!denom) \
@@ -178,10 +172,10 @@ static INLINE bool CalcIDeltas_##SUFFIX(i_deltas *idl, const tri_vertex *A, cons
    } \
    if (TEXTURED_LIT) \
    { \
-      idl->du_dx = gpu_uv_delta(CALCIS(u, y), denom, upscale_shift); \
-      idl->du_dy = gpu_uv_delta(CALCIS(x, u), denom, upscale_shift); \
-      idl->dv_dx = gpu_uv_delta(CALCIS(v, y), denom, upscale_shift); \
-      idl->dv_dy = gpu_uv_delta(CALCIS(x, v), denom, upscale_shift); \
+      idl->du_dx = gpu_uv_delta(CALCIS(u, y), denom, scale); \
+      idl->du_dy = gpu_uv_delta(CALCIS(x, u), denom, scale); \
+      idl->dv_dx = gpu_uv_delta(CALCIS(v, y), denom, scale); \
+      idl->dv_dy = gpu_uv_delta(CALCIS(x, v), denom, scale); \
    } \
    return true; \
 }
@@ -390,31 +384,16 @@ DEFINE_AddIDeltas_DY(g1_t1, 1, 1)
  *     serves both.
  *   - store: (pix & 0x7FFF) | MaskSetOR.
  *
- * Runs at every upscale factor: the row base mirrors PlotPixel's
- * scaled y-mask and vram_fetch's scaled row shift, and the dither
- * phase applies dither_upscale_shift exactly as the scalar loop's
- * (x >> dus) & 3 / (y >> dus) & 3 (dus is 0 at native res and under
- * DITHER_UPSCALED, so the native-res codegen is unchanged).  The
- * caller passes a span clipped to [ClipX0, ClipX1] within
- * [0, (1024 << upscale_shift)), so the run is contiguous in one
- * VRAM row and never crosses the scaled column wrap.
- * Differentially fuzz-verified against the scalar loop at
- * upscale_shift 0-3 (see commit message).
- *
- * GOURAUD_LIT/DITHER_ON/BM_VAL/ME_LIT are passed as literal ints from
- * the macro so this fully specialises and inlines per call site.
+ * The caller supplies the clipped destination row and its dither phase.
+ * Each block stays within the row. Scalar drawing handles short tails. The
+ * literal draw flags let the compiler specialize each call site.
  */
-GPU_SPAN_INLINE int DrawSpanVec_NT(PS_GPU *gpu, int y, int32_t x, int32_t w,
+GPU_SPAN_INLINE int DrawSpanVec_NT(PS_GPU *gpu, uint16_t *row, unsigned dither_y,
+      int32_t x, int32_t w,
       const i_group *igp, const i_deltas *idl,
       const int GOURAUD_LIT, const int DITHER_ON,
       const int BM_VAL, const int ME_LIT)
 {
-   /* Upscale-aware row base, mirroring PlotPixel's
-    * `y &= (512 << upscale_shift) - 1` and vram_fetch's
-    * `y << (10 + upscale_shift)` addressing exactly. */
-   const uint32_t us   = gpu->upscale_shift;
-   const uint32_t dus  = gpu->dither_upscale_shift;
-   uint16_t *row       = &gpu->vram[(uint32_t)(y & ((512 << us) - 1)) << (10 + us)];
    const uint16_t mso  = gpu->MaskSetOR;
    uint32_t cr         = igp->r;
    uint32_t cg         = igp->g;
@@ -518,7 +497,7 @@ GPU_SPAN_INLINE int DrawSpanVec_NT(PS_GPU *gpu, int y, int32_t x, int32_t w,
          if (use_dither)
          {
             int16_t doff[8];
-            for (l = 0; l < step; l++) doff[l] = dither_table[(y >> dus) & 3][((bx + l) >> dus) & 3];
+            for (l = 0; l < step; l++) doff[l] = dither_table[dither_y][gpu_dither_columns[bx + l]];
             if (step == 4) doff[4]=doff[5]=doff[6]=doff[7]=0;
             {
                __m128i d = _mm_loadu_si128((const __m128i*)doff);
@@ -606,7 +585,7 @@ GPU_SPAN_INLINE int DrawSpanVec_NT(PS_GPU *gpu, int y, int32_t x, int32_t w,
          if (use_dither)
          {
             int16_t doff[8];
-            for (l = 0; l < step; l++) doff[l] = dither_table[(y >> dus) & 3][((bx + l) >> dus) & 3];
+            for (l = 0; l < step; l++) doff[l] = dither_table[dither_y][gpu_dither_columns[bx + l]];
             if (step == 4) doff[4]=doff[5]=doff[6]=doff[7]=0;
             {
                int16x8_t d  = vld1q_s16(doff);
@@ -686,7 +665,8 @@ GPU_SPAN_INLINE int DrawSpanVec_NT(PS_GPU *gpu, int y, int32_t x, int32_t w,
  * caller treats the return value as the number of pixels consumed by
  * the vector path and lets the scalar loop finish the remainder, so
  * returning zero hands the whole span to the scalar loop. */
-GPU_SPAN_INLINE int DrawSpanVec_NT(PS_GPU *gpu, int y, int32_t x, int32_t w,
+GPU_SPAN_INLINE int DrawSpanVec_NT(PS_GPU *gpu, uint16_t *row, unsigned dither_y,
+      int32_t x, int32_t w,
       const i_group *igp, const i_deltas *idl,
       const int GOURAUD_LIT, const int DITHER_ON,
       const int BM_VAL, const int ME_LIT)
@@ -723,15 +703,13 @@ GPU_SPAN_INLINE int DrawSpanVec_NT(PS_GPU *gpu, int y, int32_t x, int32_t w,
  * GOURAUD_LIT/TM_LIT/MO_LIT/DITHER_ON/BM_VAL/ME_LIT are literal ints from
  * the macro, so this specialises per call site.
  */
-GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, int y, int32_t x, int32_t w,
+GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row, unsigned native_y,
+      unsigned dither_y, int32_t x, int32_t w,
       const i_group *igp, const i_deltas *idl,
       const int GOURAUD_LIT, const int TM_LIT, const int MO_LIT,
       const int DITHER_ON, const int BM_VAL, const int ME_LIT,
       const int TRACK)
 {
-   const uint32_t us   = gpu->upscale_shift;
-   const uint32_t dus  = gpu->dither_upscale_shift;
-   uint16_t *row       = &gpu->vram[(uint32_t)(y & ((512 << us) - 1)) << (10 + us)];
    const uint16_t mso  = gpu->MaskSetOR;
    uint32_t cu         = igp->u;
    uint32_t cv         = igp->v;
@@ -743,7 +721,7 @@ GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, int y, int32_t x, int32_t w,
    const uint32_t dr   = GOURAUD_LIT ? idl->dr_dx : 0;
    const uint32_t dg   = GOURAUD_LIT ? idl->dg_dx : 0;
    const uint32_t db   = GOURAUD_LIT ? idl->db_dx : 0;
-   const int8_t  *dither_row = dither_table[(y >> dus) & 3];
+   const int8_t  *dither_row = dither_table[dither_y];
    int32_t        done = 0;
    uint16_t       tex[8];
    int16_t        doff[8];
@@ -757,15 +735,15 @@ GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, int y, int32_t x, int32_t w,
     * TWY_ADD .. TWY_ADD + 255, columns (TWX_ADD .. TWX_ADD + 255) >> (2 - MO)
     * wrapped at 1024.  Conservative: the window masks are ignored. */
    {
-      const uint32_t nrow  = ((uint32_t)y >> us) & 511;
+      const uint32_t nrow  = native_y & 511;
       const uint32_t ty0   = gpu->SUCV.TWY_ADD;
       if (nrow - ty0 <= 255)
       {
          /* whole 4-halfword cache lines: a miss fills from fbtex_x & ~3 */
          const uint32_t tx0 = ((gpu->SUCV.TWX_ADD >> (2 - MO_LIT)) & ~3u) & 1023;
          const uint32_t tw  = (256u >> (2 - MO_LIT)) + 8;
-         const uint32_t dx0 = (uint32_t)x >> us;
-         const uint32_t dx1 = (uint32_t)(x + w - 1) >> us;
+         const uint32_t dx0 = gpu_span_native_coord(gpu, x);
+         const uint32_t dx1 = gpu_span_native_coord(gpu, x + w - 1);
          /* dx0 <= dx1 < 1024: the span never wraps.  The window may. */
          if (((dx0 - tx0) & 1023) < tw || ((tx0 - dx0) & 1023) <= dx1 - dx0)
             return 0;
@@ -804,7 +782,7 @@ GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, int y, int32_t x, int32_t w,
             cr8[l] = (uint16_t)((cr + dr * (uint32_t)l) >> (COORD_FBS + COORD_POST_PADDING));
             cg8[l] = (uint16_t)((cg + dg * (uint32_t)l) >> (COORD_FBS + COORD_POST_PADDING));
             cb8[l] = (uint16_t)((cb + db * (uint32_t)l) >> (COORD_FBS + COORD_POST_PADDING));
-            doff[l] = DITHER_ON ? dither_row[((bx + l) >> dus) & 3] : 0;
+            doff[l] = DITHER_ON ? dither_row[gpu_dither_columns[bx + l]] : 0;
          }
       }
 #if defined(__SSE2__)
@@ -960,7 +938,8 @@ GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, int y, int32_t x, int32_t w,
    return done;
 }
 #else /* SSE2 || NEON */
-GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, int y, int32_t x, int32_t w,
+GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row, unsigned native_y,
+      unsigned dither_y, int32_t x, int32_t w,
       const i_group *igp, const i_deltas *idl,
       const int GOURAUD_LIT, const int TM_LIT, const int MO_LIT,
       const int DITHER_ON, const int BM_VAL, const int ME_LIT,
@@ -1118,7 +1097,7 @@ static INLINE void PCT_UVBatch(int n, float bias,
 
 /* Upscale as a span or triangle instance sees it: the timing walk
  * (COST_LIT) runs at native resolution. */
-#define POLY_US(gpu, COST_LIT) ((COST_LIT) ? 0u : (unsigned)(gpu)->upscale_shift)
+#define POLY_SCALE(gpu, COST_LIT) ((COST_LIT) ? 1 : (int32_t)(gpu)->upscale_factor)
 
 /* Texture coordinates of the span's current pixel, perspective-correct or
  * affine, shared by the drawing loop and the timing walk so the two read
@@ -1171,13 +1150,16 @@ static INLINE void PCT_UVBatch(int n, float bias,
          }
 
 #define DEFINE_DrawSpanX(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, COST_LIT, TRACK_LIT) \
-static INLINE void DrawSpan_##SUFFIX(PS_GPU *gpu, int y, const int32_t x_start, const int32_t x_bound, i_group ig, const i_deltas *idl, const bool pct) \
+static INLINE void DrawSpan_##SUFFIX(PS_GPU *gpu, int y, int32_t wrapped_y, unsigned native_y, const int32_t x_start, const int32_t x_bound, i_group ig, const i_deltas *idl, const bool pct) \
 { \
    int32_t clipx0; \
    int32_t clipx1; \
    int32_t x_ig_adjust; \
    int32_t w; \
    int32_t x; \
+   uint16_t *row; \
+   unsigned dither_y; \
+   const int32_t scale = POLY_SCALE(gpu, COST_LIT); \
    /* pct UV precompute scratch.  Only used on the textured perspective- \
     * correct path; PCT_UV_BLOCK pixels are SIMD-computed at a time and the \
     * plot loop reads them back.  pct_idx counts down the pixels remaining \
@@ -1187,14 +1169,14 @@ static INLINE void DrawSpan_##SUFFIX(PS_GPU *gpu, int y, const int32_t x_start, 
    int32_t pct_v_buf[PCT_UV_BLOCK]; \
    int     pct_idx = 0; \
    int     pct_pos = 0; \
-   if (LineSkipTest(gpu, y >> POLY_US(gpu, COST_LIT))) \
+   if (LineSkipTest(gpu, native_y)) \
       return; \
-   clipx0 = gpu->ClipX0 << POLY_US(gpu, COST_LIT); \
-   clipx1 = gpu->ClipX1 << POLY_US(gpu, COST_LIT); \
+   clipx0 = gpu->ClipX0 * scale; \
+   clipx1 = gpu->ClipX1 * scale; \
    x_ig_adjust = x_start; \
    w = x_bound - x_start; \
    /*int32 x = x_start;*/ \
-   x = sign_x_to_s32(11 + POLY_US(gpu, COST_LIT), x_start); \
+   x = gpu_wrap_draw_coord(x_start, scale); \
    /* The 'bool dither = DitherEnabled(gpu)' from the original was \
     * never read - all uses fall through to direct DitherEnabled() \
     * calls.  Dropped to silence -Wunused-but-set-variable. */ \
@@ -1223,23 +1205,18 @@ static INLINE void DrawSpan_##SUFFIX(PS_GPU *gpu, int y, const int32_t x_start, 
       ig.pct_u_over_w += idl->d_u_over_w_dx * (float)x_ig_adjust + idl->d_u_over_w_dy * (float)y; \
       ig.pct_v_over_w += idl->d_v_over_w_dx * (float)x_ig_adjust + idl->d_v_over_w_dy * (float)y; \
    } \
-   /* Only compute timings for one every `upscale_shift` lines so that we */ \
-   /* don't end up "slower" than 1x.  Also skip the charge for native rows */ \
-   /* that LineSkipTest would have rejected when dfe-skip is in effect; */ \
-   /* psx_gpu_rasterize_both_fields draws those rows anyway but we still */ \
-   /* want the rasteriser budget consumption to match real-PSX behaviour, */ \
-   /* otherwise complex 480i scenes drop polygons when DrawTimeAvail */ \
-   /* hits zero halfway through the frame. */ \
-   /* Drawing at an upscale leaves timing to the native walk (COST_LIT). */ \
+   /* Charge only native rows admitted by the PS1 field rules. The \
+    * native timing walk charges upscaled draws even when both fields \
+    * are drawn for display. */ \
    if (((COST_LIT) || GPU_RASTER_CHARGES(gpu)) \
-         && (y & ((1UL << POLY_US(gpu, COST_LIT)) - 1)) == 0 \
-         && !DfeWouldSkip(gpu, y >> POLY_US(gpu, COST_LIT))) { \
+         && wrapped_y == (int32_t)native_y * scale \
+         && !DfeWouldSkip(gpu, native_y)) { \
       if ((GOURAUD_LIT) || (TEXTURED_LIT)) \
-         gpu->DrawTimeAvail -= (w * 2) >> POLY_US(gpu, COST_LIT); \
+         gpu->DrawTimeAvail -= (w * 2) / scale; \
       else if (((BM_VAL) >= 0) || (ME_LIT)) \
-         gpu->DrawTimeAvail -= (w + ((w + 1) >> 1)) >> POLY_US(gpu, COST_LIT); \
+         gpu->DrawTimeAvail -= (w + ((w + 1) >> 1)) / scale; \
       else \
-         gpu->DrawTimeAvail -= w >> POLY_US(gpu, COST_LIT); \
+         gpu->DrawTimeAvail -= w / scale; \
    } \
    /* The native timing walk: span charges above, then the texture \
     * cache's timing tags for every textured pixel, nothing drawn. */ \
@@ -1259,15 +1236,14 @@ static INLINE void DrawSpan_##SUFFIX(PS_GPU *gpu, int y, const int32_t x_start, 
       } \
       return; \
    } \
-   /* Native-res, non-textured fast path: vectorise the contiguous run \
-    * (the span lies within [ClipX0,ClipX1] in [0,1023], so it never \
-    * crosses the x==1024 VRAM wrap).  Advances x/w and steps the affine \
-    * colour interpolants past the consumed pixels; the scalar do/while \
-    * below finishes any 4/8-pixel remainder.  Textured spans and any \
-    * upscale are left entirely to the scalar loop. */ \
+   if (wrapped_y >= 512 * scale) \
+      wrapped_y -= 512 * scale; \
+   row = gpu->vram + (uint32_t)wrapped_y * gpu->vram_pitch; \
+   dither_y = (gpu->dither_scale == 1 ? (unsigned)wrapped_y : native_y) & 3; \
+   /* The clipped span is contiguous in its destination row. */ \
    if (!(TEXTURED_LIT)) \
    { \
-      int32_t _vn = DrawSpanVec_NT(gpu, y, x, w, &ig, idl, \
+      int32_t _vn = DrawSpanVec_NT(gpu, row, dither_y, x, w, &ig, idl, \
             (GOURAUD_LIT), DitherEnabled(gpu), (BM_VAL), (ME_LIT)); \
       if (_vn > 0) \
       { \
@@ -1288,7 +1264,7 @@ static INLINE void DrawSpan_##SUFFIX(PS_GPU *gpu, int y, const int32_t x_start, 
     * path and the remainder stay in the scalar loop below. */ \
    if ((TEXTURED_LIT) && !pct) \
    { \
-      int32_t _vt = DrawSpanVec_T(gpu, y, x, w, &ig, idl, (GOURAUD_LIT), \
+      int32_t _vt = DrawSpanVec_T(gpu, row, native_y, dither_y, x, w, &ig, idl, (GOURAUD_LIT), \
             (TM_LIT), (MO_LIT), DitherEnabled(gpu), (BM_VAL), (ME_LIT), \
             (TRACK_LIT)); \
       if (_vt > 0) \
@@ -1305,8 +1281,8 @@ static INLINE void DrawSpan_##SUFFIX(PS_GPU *gpu, int y, const int32_t x_start, 
       const uint32_t r = ig.r >> (COORD_FBS + COORD_POST_PADDING); \
       const uint32_t g = ig.g >> (COORD_FBS + COORD_POST_PADDING); \
       const uint32_t b = ig.b >> (COORD_FBS + COORD_POST_PADDING); \
-      uint32_t dither_x = (x >> gpu->dither_upscale_shift) & 3; \
-      uint32_t dither_y = (y >> gpu->dither_upscale_shift) & 3; \
+      uint32_t dither_x = gpu_dither_columns[x]; \
+      uint32_t pixel_dither_y = dither_y; \
       /*assert(x >= ClipX0 && x <= ClipX1);*/ \
       if (TEXTURED_LIT) \
       { \
@@ -1346,12 +1322,12 @@ static INLINE void DrawSpan_##SUFFIX(PS_GPU *gpu, int y, const int32_t x_start, 
                if (!DitherEnabled(gpu)) \
                { \
                   dither_x = 3; \
-                  dither_y = 2; \
+                  pixel_dither_y = 2; \
                } \
-               dither_offset = &gpu->DitherLUT[dither_y][0][dither_x]; \
+               dither_offset = &gpu->DitherLUT[pixel_dither_y][0][dither_x]; \
                fbw = ModTexel(dither_offset, fbw, r, g, b); \
             } \
-            PlotPixel_##BM_TAG##_ME##ME_LIT##_T1(gpu, x, y, fbw); \
+            PlotPixel_##BM_TAG##_ME##ME_LIT##_T1(gpu, row + x, fbw); \
          } \
       } \
       else \
@@ -1359,9 +1335,9 @@ static INLINE void DrawSpan_##SUFFIX(PS_GPU *gpu, int y, const int32_t x_start, 
          uint16_t pix = 0x8000; \
          if ((GOURAUD_LIT) && DitherEnabled(gpu)) \
          { \
-            pix |= gpu->DitherLUT[dither_y][r][dither_x] << 0; \
-            pix |= gpu->DitherLUT[dither_y][g][dither_x] << 5; \
-            pix |= gpu->DitherLUT[dither_y][b][dither_x] << 10; \
+            pix |= gpu->DitherLUT[pixel_dither_y][r][dither_x] << 0; \
+            pix |= gpu->DitherLUT[pixel_dither_y][g][dither_x] << 5; \
+            pix |= gpu->DitherLUT[pixel_dither_y][b][dither_x] << 10; \
          } \
          else \
          { \
@@ -1369,7 +1345,7 @@ static INLINE void DrawSpan_##SUFFIX(PS_GPU *gpu, int y, const int32_t x_start, 
             pix |= (g >> 3) << 5; \
             pix |= (b >> 3) << 10; \
          } \
-         PlotPixel_##BM_TAG##_ME##ME_LIT##_T0(gpu, x, y, pix); \
+         PlotPixel_##BM_TAG##_ME##ME_LIT##_T0(gpu, row + x, pix); \
       } \
       x++; \
       AddIDeltas_DX_g##GOURAUD_LIT##_t##TEXTURED_LIT(&ig, idl, 1); \
@@ -1465,8 +1441,9 @@ static INLINE void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *vertices, cons
 { \
    i_deltas idl; \
    unsigned core_vertex; \
-   int32_t clipy0 = gpu->ClipY0 << POLY_US(gpu, COST_LIT); \
-   int32_t clipy1 = gpu->ClipY1 << POLY_US(gpu, COST_LIT); \
+   const int32_t scale = POLY_SCALE(gpu, COST_LIT); \
+   int32_t clipy0 = gpu->ClipY0 * scale; \
+   int32_t clipy1 = gpu->ClipY1 * scale; \
    int64_t base_coord; \
    int64_t base_step; \
    int64_t bound_coord_us; \
@@ -1519,7 +1496,7 @@ static INLINE void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *vertices, cons
    /* 0-height, abort out. */ \
    if (vertices[0].y == vertices[2].y) \
       return; \
-   if (!CalcIDeltas_g##GOURAUD_LIT##_t##TEXTURED_LIT(&idl, &vertices[0], &vertices[1], &vertices[2], POLY_US(gpu, COST_LIT))) \
+   if (!CalcIDeltas_g##GOURAUD_LIT##_t##TEXTURED_LIT(&idl, &vertices[0], &vertices[1], &vertices[2], POLY_SCALE(gpu, COST_LIT))) \
       return; \
    /* Perspective-correct UV deltas - only when the caller said this \
     * primitive is eligible (textured + PGXP-on + texture-correction \
@@ -1535,11 +1512,11 @@ static INLINE void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *vertices, cons
    /* [0] should be top vertex, [2] should be bottom vertex, [1] should be off to the side vertex. */ \
    if (TEXTURED_LIT) \
    { \
-      ig.u = gpu_uv_seed(vertices[core_vertex].u, POLY_US(gpu, COST_LIT), \
+      ig.u = gpu_uv_seed(vertices[core_vertex].u, POLY_SCALE(gpu, COST_LIT), \
             gpu->may_be_2d, gpu->off_u != 0); \
-      ig.v = gpu_uv_seed(vertices[core_vertex].v, POLY_US(gpu, COST_LIT), \
+      ig.v = gpu_uv_seed(vertices[core_vertex].v, POLY_SCALE(gpu, COST_LIT), \
             gpu->may_be_2d, gpu->off_v != 0); \
-      idl.pct_bias = gpu_uv_pct_bias(POLY_US(gpu, COST_LIT), gpu->may_be_2d); \
+      idl.pct_bias = gpu_uv_pct_bias(POLY_SCALE(gpu, COST_LIT), gpu->may_be_2d); \
       if (pct_local) \
       { \
          /* Seed the perspective interpolants at the core vertex (origin \
@@ -1626,10 +1603,11 @@ static INLINE void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *vertices, cons
          while (MDFN_LIKELY(yi > yb)) \
          { \
             int32_t y; \
+            unsigned native_y; \
             yi--; \
             lc -= ls; \
             rc -= rs; \
-            y = sign_x_to_s32(11 + POLY_US(gpu, COST_LIT), yi); \
+            y = gpu_wrap_draw_coord(yi, scale); \
             if (y < clipy0) \
                break; \
             if (y > clipy1) \
@@ -1638,16 +1616,18 @@ static INLINE void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *vertices, cons
                   gpu->DrawTimeAvail -= 2; \
                continue; \
             } \
-            if ((TRACK_LIT) && !gpu_band_row(gpu, yi >> POLY_US(gpu, COST_LIT))) \
+            native_y = (COST_LIT) ? (unsigned)y : gpu_span_native_coord(gpu, (unsigned)y); \
+            if ((TRACK_LIT) && !gpu_band_row(gpu, yi == y ? (int32_t)native_y : gpu_unscale_coord(yi, scale))) \
                continue; \
-            DrawSpan_##SUFFIX(gpu, yi, GetPolyXFP_Int(lc), GetPolyXFP_Int(rc), ig, &idl, pct_local); \
+            DrawSpan_##SUFFIX(gpu, yi, y, native_y, GetPolyXFP_Int(lc), GetPolyXFP_Int(rc), ig, &idl, pct_local); \
          } \
       } \
       else \
       { \
          while (MDFN_LIKELY(yi < yb)) \
          { \
-            int32_t y = sign_x_to_s32(11 + POLY_US(gpu, COST_LIT), yi); \
+            int32_t y = gpu_wrap_draw_coord(yi, scale); \
+            unsigned native_y; \
             if (y > clipy1) \
                break; \
             if (y < clipy0) \
@@ -1656,9 +1636,10 @@ static INLINE void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *vertices, cons
                   gpu->DrawTimeAvail -= 2; \
                goto skipit_##SUFFIX; \
             } \
-            if ((TRACK_LIT) && !gpu_band_row(gpu, yi >> POLY_US(gpu, COST_LIT))) \
+            native_y = (COST_LIT) ? (unsigned)y : gpu_span_native_coord(gpu, (unsigned)y); \
+            if ((TRACK_LIT) && !gpu_band_row(gpu, yi == y ? (int32_t)native_y : gpu_unscale_coord(yi, scale))) \
                goto skipit_##SUFFIX; \
-            DrawSpan_##SUFFIX(gpu, yi, GetPolyXFP_Int(lc), GetPolyXFP_Int(rc), ig, &idl, pct_local); \
+            DrawSpan_##SUFFIX(gpu, yi, y, native_y, GetPolyXFP_Int(lc), GetPolyXFP_Int(rc), ig, &idl, pct_local); \
             skipit_##SUFFIX: ; \
             yi++; \
             lc += ls; \
@@ -1748,13 +1729,13 @@ DEFINE_DrawTriangleX(cost_t1_g1_mo2, 1, 1, -1, BMopaque, 0, 2, 0, 1, 0)
    { \
       tri_vertex     nv[3]; \
       unsigned       k; \
-      const unsigned us  = (gpu)->upscale_shift; \
-      const float    inv = 1.0f / (float)(1u << us); \
+      const unsigned scale = (gpu)->upscale_factor; \
+      const float    inv = 1.0f / (float)scale; \
       memcpy(nv, (vertices), sizeof(nv)); \
       for (k = 0; k < 3; k++) \
       { \
-         nv[k].x >>= us; \
-         nv[k].y >>= us; \
+         nv[k].x = gpu_unscale_coord(nv[k].x, scale); \
+         nv[k].y = gpu_unscale_coord(nv[k].y, scale); \
          nv[k].precise[0] *= inv; \
          nv[k].precise[1] *= inv; \
       } \
@@ -1792,7 +1773,7 @@ static NO_INLINE void gpu_line_added_end(PS_GPU *g, int32_t time)
 /* The native rows and columns a triangle can draw, for the lanes */
 static NO_INLINE void gpu_fp_poly(PS_GPU *g, const tri_vertex *v)
 {
-   const unsigned us = g->upscale_shift;
+   const unsigned scale = g->upscale_factor;
    int32_t x0 = v[0].x, x1 = v[0].x, y0 = v[0].y, y1 = v[0].y;
    unsigned k;
    for (k = 1; k < 3; k++)
@@ -1802,7 +1783,8 @@ static NO_INLINE void gpu_fp_poly(PS_GPU *g, const tri_vertex *v)
       if (v[k].y < y0) y0 = v[k].y;
       if (v[k].y > y1) y1 = v[k].y;
    }
-   gpu_fp_write(g, x0 >> us, y0 >> us, x1 >> us, y1 >> us, true);
+   gpu_fp_write(g, gpu_unscale_coord(x0, scale), gpu_unscale_coord(y0, scale),
+         gpu_unscale_coord(x1, scale), gpu_unscale_coord(y1, scale), true);
 }
 
 /* Forward declarations for the helper functions defined in
@@ -2005,14 +1987,14 @@ static void Command_DrawPolygon_##SUFFIX(PS_GPU *gpu, const uint32_t *cb) \
       } \
       x = sign_x_to_s32(11, ((int16_t)(*cb & 0xFFFF))); \
       y = sign_x_to_s32(11, ((int16_t)(*cb >> 16))); \
-      vertices[v].x = (x + gpu->OffsX) << gpu->upscale_shift; \
-      vertices[v].y = (y + gpu->OffsY) << gpu->upscale_shift; \
+      vertices[v].x = (x + gpu->OffsX) * gpu->upscale_factor; \
+      vertices[v].y = (y + gpu->OffsY) * gpu->upscale_factor; \
       if (PGXP_LIT) \
       { \
          OGLVertex vert; \
          gpu_pgxp_vertex(gpu, cb - baseCB, cb, &vert); \
-         vertices[v].precise[0] = ((vert.x + (float)gpu->OffsX) * UPSCALE(gpu)); \
-         vertices[v].precise[1] = ((vert.y + (float)gpu->OffsY) * UPSCALE(gpu)); \
+         vertices[v].precise[0] = ((vert.x + (float)gpu->OffsX) * gpu->upscale_factor); \
+         vertices[v].precise[1] = ((vert.y + (float)gpu->OffsY) * gpu->upscale_factor); \
          vertices[v].precise[2] = vert.w; \
          if (!vert.valid_w || vert.w <= 0.0) \
             invalidW = true; \
@@ -2044,7 +2026,7 @@ static void Command_DrawPolygon_##SUFFIX(PS_GPU *gpu, const uint32_t *cb) \
          /* set to non-pgxp value if difference is too great */ \
          if (PGXP_LIT && psx_pgxp_2d_tol >= 0) \
          { \
-            float tol = (float)((unsigned)psx_pgxp_2d_tol << gpu->upscale_shift); \
+            float tol = (float)((unsigned)psx_pgxp_2d_tol * gpu->upscale_factor); \
             if ( \
                fabsf(vertices[v].precise[0] - (float)vertices[v].x) > tol || \
                fabsf(vertices[v].precise[1] - (float)vertices[v].y) > tol \
@@ -2066,7 +2048,7 @@ static void Command_DrawPolygon_##SUFFIX(PS_GPU *gpu, const uint32_t *cb) \
       { \
          if (PGXP_LIT && psx_pgxp_2d_tol >= 0) \
          { \
-            float tol = (float)((unsigned)psx_pgxp_2d_tol << gpu->upscale_shift); \
+            float tol = (float)((unsigned)psx_pgxp_2d_tol * gpu->upscale_factor); \
             if ( \
                fabsf(gpu->InQuad_F3Vertices[0].precise[0] - (float)gpu->InQuad_F3Vertices[0].x) > tol || \
                fabsf(gpu->InQuad_F3Vertices[0].precise[1] - (float)gpu->InQuad_F3Vertices[0].y) > tol \
@@ -2098,9 +2080,9 @@ static void Command_DrawPolygon_##SUFFIX(PS_GPU *gpu, const uint32_t *cb) \
          gpu->InQuad_invalidW = invalidW; \
       } \
    } \
-   if (abs(vertices[2].y - vertices[0].y) >= (512 << gpu->upscale_shift) || \
-       abs(vertices[2].y - vertices[1].y) >= (512 << gpu->upscale_shift) || \
-       abs(vertices[1].y - vertices[0].y) >= (512 << gpu->upscale_shift)) \
+   if (abs(vertices[2].y - vertices[0].y) >= (512 * gpu->upscale_factor) || \
+       abs(vertices[2].y - vertices[1].y) >= (512 * gpu->upscale_factor) || \
+       abs(vertices[1].y - vertices[0].y) >= (512 * gpu->upscale_factor)) \
    { \
       if (NV_LIT == 4) \
          gpu->killQuadPart |= (gpu->InCmd == INCMD_QUAD) ? 1 : 2; \
@@ -2108,9 +2090,9 @@ static void Command_DrawPolygon_##SUFFIX(PS_GPU *gpu, const uint32_t *cb) \
       if ((rhi_intf_is_type() == RHI_SOFTWARE) || (gpu->killQuadPart != 2)) \
          return; \
    } \
-   if (abs(vertices[2].x - vertices[0].x) >= (1024 << gpu->upscale_shift) || \
-       abs(vertices[2].x - vertices[1].x) >= (1024 << gpu->upscale_shift) || \
-       abs(vertices[1].x - vertices[0].x) >= (1024 << gpu->upscale_shift)) \
+   if (abs(vertices[2].x - vertices[0].x) >= (1024 * gpu->upscale_factor) || \
+       abs(vertices[2].x - vertices[1].x) >= (1024 * gpu->upscale_factor) || \
+       abs(vertices[1].x - vertices[0].x) >= (1024 * gpu->upscale_factor)) \
    { \
       if (NV_LIT == 4) \
          gpu->killQuadPart |= (gpu->InCmd == INCMD_QUAD) ? 1 : 2; \

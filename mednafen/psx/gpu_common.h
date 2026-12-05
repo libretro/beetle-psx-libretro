@@ -7,18 +7,46 @@
 
 extern enum dither_mode psx_gpu_dither_mode;
 
-/* Return a pixel from VRAM */
-#define vram_fetch(gpu, x, y)  ((gpu)->vram[((y) << (10 + (gpu)->upscale_shift)) | (x)])
+/* Native texture and CLUT reads sample the first sub-pixel of each word. */
+#define texel_fetch(gpu, x, y) \
+   ((gpu)->vram[(uint32_t)(y) * (gpu)->native_row_stride + (uint32_t)(x) * (gpu)->upscale_factor])
 
-/* Return a pixel from VRAM, ignoring the internal upscaling */
-#define texel_fetch(gpu, x, y) vram_fetch((gpu), (x) << (gpu)->upscale_shift, (y) << (gpu)->upscale_shift)
+static INLINE int32_t gpu_unscale_coord(int32_t coordinate, unsigned scale)
+{
+   /* Native positions round down, including negative PGXP coordinates. */
+   if (coordinate < 0)
+      return -1 - (int32_t)((~(uint32_t)coordinate) / scale);
+   return (int32_t)((uint32_t)coordinate / scale);
+}
 
-/* Set a pixel in VRAM */
-#define vram_put(gpu, x, y, v) (gpu)->vram[((y) << (10 + (gpu)->upscale_shift)) | (x)] = (v)
+#define GPU_SPAN_SCALE_BITS 20
+
+/* The clipped coordinates fit within 1024 * scale. A rounded-up
+ * reciprocal gives the exact quotient in that range for scale <= 16:
+ * the fractional error is below 1 / scale and the product fits in 32 bits. */
+static INLINE unsigned gpu_span_native_coord(const PS_GPU *gpu, unsigned coordinate)
+{
+   return (coordinate * gpu->span_scale_reciprocal) >> GPU_SPAN_SCALE_BITS;
+}
+
+static INLINE int32_t gpu_wrap_draw_coord(int32_t coordinate, int32_t scale)
+{
+   const int32_t half = 1024 * scale;
+   if (scale == 1)
+      return sign_x_to_s32(11, coordinate);
+   if (MDFN_LIKELY((uint32_t)coordinate + (uint32_t)half < (uint32_t)(2 * half)))
+      return coordinate;
+   /* The signed 11-bit drawing coordinate wraps at 2048 native pixels.
+    * Preserve the sub-pixel in that period at every scale. */
+   coordinate %= 2 * half;
+   if (coordinate >= half)
+      coordinate -= 2 * half;
+   else if (coordinate < -half)
+      coordinate += 2 * half;
+   return coordinate;
+}
 
 #define DitherEnabled(gpu)    (psx_gpu_dither_mode != DITHER_OFF && (gpu)->dtd)
-
-#define UPSCALE(gpu)          (1U << (gpu)->upscale_shift)
 
 /*
  * Apply one of the PS1 hardware semi-transparency blend modes to
@@ -135,9 +163,8 @@ DEFINE_PlotPixelBlend(BMaddq, BLEND_MODE_ADD_FOURTH)
  * from GP0(0xE6); it's OR'd into every write regardless of
  * MaskEval_TA.
  *
- * `vram_fetch` and `vram_put` are upscale-aware. For the
- * non-upscaled equivalent used by the line and sprite
- * rasterisers, see PlotNativePixel below.
+ * The caller supplies a destination within the scaled row. For native
+ * lines and sprites, see PlotNativePixel below.
  */
 /*
  * Generator macro for one PlotPixel specialisation.  BLENDMODE_VAL
@@ -147,20 +174,16 @@ DEFINE_PlotPixelBlend(BMaddq, BLEND_MODE_ADD_FOURTH)
  * literal 0/1.  The if(0)/(1) blocks compile away.
  */
 #define DEFINE_PlotPixel(SUFFIX, BLENDMODE_VAL, BLENDMODE_TAG, MASKEVAL, TEXTURED) \
-static INLINE void PlotPixel_##SUFFIX(PS_GPU *gpu, int32_t x, int32_t y, uint16_t fore_pix) \
+static INLINE void PlotPixel_##SUFFIX(PS_GPU *gpu, uint16_t *dst, uint16_t fore_pix) \
 { \
-   y &= (512 << gpu->upscale_shift) - 1; \
    if ((BLENDMODE_VAL) >= 0 && (fore_pix & 0x8000)) \
-   { \
-      uint16_t bg_pix = vram_fetch(gpu, x, y); \
-      PlotPixelBlend_##BLENDMODE_TAG(bg_pix, &fore_pix); \
-   } \
-   if (!(MASKEVAL) || !(vram_fetch(gpu, x, y) & 0x8000)) \
+      PlotPixelBlend_##BLENDMODE_TAG(*dst, &fore_pix); \
+   if (!(MASKEVAL) || !(*dst & 0x8000)) \
    { \
       if (TEXTURED) \
-         vram_put(gpu, x, y, fore_pix | gpu->MaskSetOR); \
+         *dst = fore_pix | gpu->MaskSetOR; \
       else \
-         vram_put(gpu, x, y, (fore_pix & 0x7FFF) | gpu->MaskSetOR); \
+         *dst = (fore_pix & 0x7FFF) | gpu->MaskSetOR; \
    } \
 }
 
@@ -320,7 +343,7 @@ static INLINE bool gpu_draws_enhanced(void)
 static INLINE void gpu_set_role(PS_GPU *g, uint8_t role)
 {
    const uint8_t timing = (role != GPU_ROLE_INLINE) ? GPU_TIMING_NONE
-      : (g->upscale_shift || gpu_draws_enhanced()) ? GPU_TIMING_WALK
+      : (g->upscale_factor > 1 || gpu_draws_enhanced()) ? GPU_TIMING_WALK
       : GPU_TIMING_RASTER;
    if (g->timing == GPU_TIMING_RASTER && timing != GPU_TIMING_RASTER)
    {
