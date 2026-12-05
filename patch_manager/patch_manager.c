@@ -133,8 +133,187 @@ static const patch_manager_patch_t scus94300_patches[] = {
 
 /* ---------------------------------------------------------------------- */
 
+/* ---- Ridge Racer Revolution (USA), SLUS-00214 --------------------------
+ *
+ * FPS Unlock, as Ridge Racer's: a race, the race the title screen gives
+ * way to, a replay and the drive under the credits are drawn at every
+ * vertical blank of a console running at 60, 90 or 120 of them a second,
+ * the cars, the things flying over the course and the view in between
+ * where a tick found them and where it left them. slus00214/rrr_fps.c is
+ * the code and says how.
+ *
+ * The writes point the game at that code: every call of VSync(); the
+ * loop's wait for the frame's end; its reading of the pad, its ticks of
+ * the CD, the music and the time played, its call of the mode's handler
+ * and its work on the course's data; the handlers' calls that draw (the
+ * course, what stands by it, the cars, the rear-view mirror, the flying
+ * things, the gauges, the board held up at the start and what is written
+ * on the screen), with the views' settings and their drawing of the
+ * player's car; and three rotations that go by the tick's count. */
+#include "slus00214/rrr_fps_code.h"
+
+#define RRR_VSYNC    JAL(RRR_FPS_CODE + 0x00)
+#define RRR_WAIT     JAL(RRR_FPS_CODE + 0x08)
+#define RRR_PAD      JAL(RRR_FPS_CODE + 0x10)
+#define RRR_CD       JAL(RRR_FPS_CODE + 0x18)
+#define RRR_MUSIC    JAL(RRR_FPS_CODE + 0x20)
+#define RRR_TIME     JAL(RRR_FPS_CODE + 0x28)
+#define RRR_DISPATCH JAL(RRR_FPS_CODE + 0x30)
+#define RRR_SPIN     JAL(RRR_FPS_CODE + 0x38)
+#define RRR_SWING    JAL(RRR_FPS_CODE + 0x40)
+#define RRR_ROTOR    JAL(RRR_FPS_CODE + 0x48)
+#define RRR_STREAM   JAL(RRR_FPS_CODE + 0x50)
+/* the calls that draw, in the order of rr_calls in rrr_fps.c */
+#define RRR_CALL(i)  JAL(RRR_FPS_CODE + 0x58 + 8 * (i))
+#define RRR_VIEW          RRR_CALL(0)
+#define RRR_CAR           RRR_CALL(1)
+#define RRR_CAR_LIT       RRR_CALL(2)
+#define RRR_GAUGES        RRR_CALL(3)
+#define RRR_FADE          RRR_CALL(4)
+#define RRR_TIME_UP       RRR_CALL(5)
+#define RRR_COURSE        RRR_CALL(6)
+#define RRR_ROADSIDE      RRR_CALL(7)
+#define RRR_CARS          RRR_CALL(8)
+#define RRR_MIRROR        RRR_CALL(9)
+#define RRR_FLYER_B       RRR_CALL(10)
+#define RRR_FLYER_C       RRR_CALL(11)
+#define RRR_FLYER_A       RRR_CALL(12)
+#define RRR_TICKER        RRR_CALL(13)
+#define RRR_WINDOW        RRR_CALL(14)
+#define RRR_LOGO          RRR_CALL(15)
+#define RRR_REPLAY_CARS   RRR_CALL(16)
+#define RRR_REPLAY_TEXT   RRR_CALL(17)
+#define RRR_CREDITS       RRR_CALL(18)
+#define RRR_CREDITS_CARS  RRR_CALL(19)
+#define RRR_BOARD         RRR_CALL(20)
+#define RRR_BANNER        RRR_CALL(21)
+/* jal VSync */
+#define RRR_OLD      0x0C018E79u
+
+static const patch_manager_write_t slus00214_fps_writes[] = {
+   /* the loop: CD, music, time played, handler, wait (the VSync(0) after
+    * it goes), pad */
+   {0x80019C68u, RRR_CD, 0x0C00F3A3u},
+   {0x80019C70u, RRR_MUSIC, 0x0C009384u},
+   {0x80019C78u, RRR_TIME, 0x0C00F636u},
+   {0x80019D00u, RRR_STREAM, 0x0C00C708u},
+   {0x80019CC4u, RRR_DISPATCH, 0x0040F809u},
+   {0x80019E10u, RRR_WAIT, 0x0C018E79u},
+   {0x80019E30u, 0x00000000u, 0x0C018E79u},
+   {0x80019E68u, RRR_PAD, 0x0C010065u},
+   /* what turns by the tick's count beside the course and over it */
+   {0x8003753Cu, RRR_SPIN, 0x0C0149F7u},
+   {0x80037BB4u, RRR_SWING, 0x0C017973u},
+   {0x8003456Cu, RRR_ROTOR, 0x0C0149DBu},
+   /* the handlers' calls that draw, and the views' settings and cars */
+   {0x8002C0FCu, RRR_VIEW, 0x0C014A2Fu},
+   {0x8002CDACu, RRR_VIEW, 0x0C014A2Fu},
+   {0x8002CF44u, RRR_VIEW, 0x0C014A2Fu},
+   {0x8002D058u, RRR_VIEW, 0x0C014A2Fu},
+   {0x8002D1D8u, RRR_VIEW, 0x0C014A2Fu},
+   {0x8002D4C0u, RRR_VIEW, 0x0C014A2Fu},
+   {0x8003C47Cu, RRR_VIEW, 0x0C014A2Fu},
+   {0x8002C154u, RRR_CAR, 0x0C006D98u},
+   {0x8002CE20u, RRR_CAR, 0x0C006D98u},
+   {0x8002D4FCu, RRR_CAR, 0x0C006D98u},
+   {0x8003C4D4u, RRR_CAR, 0x0C006D98u},
+   {0x8002C13Cu, RRR_CAR_LIT, 0x0C00ECB6u},
+   {0x8002CE08u, RRR_CAR_LIT, 0x0C00ECB6u},
+   {0x8002D4E4u, RRR_CAR_LIT, 0x0C00ECB6u},
+   {0x8003C4BCu, RRR_CAR_LIT, 0x0C00ECB6u},
+   {0x800244E0u, RRR_GAUGES, 0x0C004E4Bu},
+   {0x80024484u, RRR_FADE, 0x0C00645Eu},
+   {0x800272E4u, RRR_FADE, 0x0C00645Eu},
+   {0x800313C8u, RRR_FADE, 0x0C00645Eu},
+   {0x800244D0u, RRR_TIME_UP, 0x0C00BB24u},
+   {0x800244F0u, RRR_COURSE, 0x0C010C8Cu},
+   {0x80052720u, RRR_COURSE, 0x0C010C8Cu},
+   {0x8002721Cu, RRR_COURSE, 0x0C010C8Cu},
+   {0x800313E0u, RRR_COURSE, 0x0C010C8Cu},
+   {0x800244F8u, RRR_ROADSIDE, 0x0C008438u},
+   {0x80052728u, RRR_ROADSIDE, 0x0C008438u},
+   {0x80027224u, RRR_ROADSIDE, 0x0C008438u},
+   {0x800313E8u, RRR_ROADSIDE, 0x0C008438u},
+   {0x80024508u, RRR_CARS, 0x0C007CD7u},
+   {0x80052730u, RRR_CARS, 0x0C007CD7u},
+   {0x80024510u, RRR_MIRROR, 0x0C012854u},
+   {0x80024560u, RRR_FLYER_B, 0x0C00D0F7u},
+   {0x80024568u, RRR_FLYER_C, 0x0C00D36Du},
+   {0x80024570u, RRR_FLYER_A, 0x0C00D4D5u},
+   {0x80031430u, RRR_FLYER_A, 0x0C00D4D5u},
+   {0x800245A4u, RRR_TICKER, 0x0C00E8DCu},
+   {0x80052738u, RRR_TICKER, 0x0C00E8DCu},
+   {0x80027234u, RRR_TICKER, 0x0C00E8DCu},
+   {0x80031438u, RRR_TICKER, 0x0C00E8DCu},
+   {0x800247BCu, RRR_WINDOW, 0x0C00B7DEu},
+   {0x80052744u, RRR_LOGO, 0x0C011D75u},
+   {0x8002722Cu, RRR_REPLAY_CARS, 0x0C007CFFu},
+   {0x80027244u, RRR_REPLAY_TEXT, 0x0C0120ABu},
+   {0x800313D8u, RRR_CREDITS, 0x0C00C2F7u},
+   {0x800313F0u, RRR_CREDITS_CARS, 0x0C007D11u},
+   {0x80023C20u, RRR_BOARD, 0x0C00BF68u},
+   {0x80023D34u, RRR_BOARD, 0x0C00BF68u},
+   {0x8002436Cu, RRR_BANNER, 0x0C00BAD4u},
+   /* VSync() */
+   {0x80018424u, RRR_VSYNC, RRR_OLD}, {0x80025940u, RRR_VSYNC, RRR_OLD},
+   {0x80029E8Cu, RRR_VSYNC, RRR_OLD}, {0x80029F1Cu, RRR_VSYNC, RRR_OLD},
+   {0x80029F30u, RRR_VSYNC, RRR_OLD}, {0x80029FA8u, RRR_VSYNC, RRR_OLD},
+   {0x8002A28Cu, RRR_VSYNC, RRR_OLD}, {0x8002A2A0u, RRR_VSYNC, RRR_OLD},
+   {0x8002DA84u, RRR_VSYNC, RRR_OLD}, {0x80031C54u, RRR_VSYNC, RRR_OLD},
+   {0x80031CDCu, RRR_VSYNC, RRR_OLD}, {0x80059BB4u, RRR_VSYNC, RRR_OLD},
+   {0x80059BECu, RRR_VSYNC, RRR_OLD}, {0x80060248u, RRR_VSYNC, RRR_OLD},
+   {0x80060280u, RRR_VSYNC, RRR_OLD}, {0x800603FCu, RRR_VSYNC, RRR_OLD},
+   {0x80060430u, RRR_VSYNC, RRR_OLD}, {0x80060798u, RRR_VSYNC, RRR_OLD},
+   {0x800607E4u, RRR_VSYNC, RRR_OLD}, {0x80060C04u, RRR_VSYNC, RRR_OLD},
+   {0x80060C6Cu, RRR_VSYNC, RRR_OLD}, {0x80060CC4u, RRR_VSYNC, RRR_OLD},
+   {0x80060E2Cu, RRR_VSYNC, RRR_OLD}, {0x80060F08u, RRR_VSYNC, RRR_OLD},
+   {0x80061250u, RRR_VSYNC, RRR_OLD}, {0x800612F0u, RRR_VSYNC, RRR_OLD},
+   {0x8006132Cu, RRR_VSYNC, RRR_OLD}
+};
+
+/* The code's setting is loops a tick: vertical blanks in two fields, as
+ * Ridge Racer's */
+static const patch_manager_value_t slus00214_fps_values[] = {
+   {"59.83",  "59.83fps",  2, 0,   0,      230, 1},
+   {"60",     "60fps",     2, 0,   60000,  230, 1},
+   {"90",     "90fps",     3, 0,   90000,  340, 2},
+   {"119.65", "119.65fps", 4, 120, 0,      450, 2},
+   {"119.88", "119.88fps", 4, 0,   119880, 450, 2},
+   {"120",    "120fps",    4, 0,   120000, 450, 2}
+};
+
+static const patch_manager_patch_t slus00214_patches[] = {
+   {
+      BEETLE_OPT(patch_slus00214_fps),
+      "FPS Unlock",
+      "Draws races, replays, the title demo and the credits at up to 120 "
+      "fps at the game's own speed: cars, camera and the rear-view mirror "
+      "move every frame between the game's 30 steps a second, and the "
+      "controls are read as often as before. 59.83 and 119.65 are the "
+      "console's own rate and twice it; 60, 90, 119.88 and 120 are exact, "
+      "for a display at that rate, the game up to 0.3% faster. The CPU "
+      "runs at no less than 230%, 340% or 450%, the GPU's rasterizer "
+      "at 2x or 4x.",
+      slus00214_fps_values,
+      slus00214_fps_writes,
+      rrr_fps_code,
+      RRR_FPS_CODE,
+      RRR_FPS_STATE,
+      RRR_FPS_STATE,
+      NULL,
+      0,
+      COUNT(rrr_fps_code),
+      RRR_FPS_STATE_WORDS,
+      COUNT(slus00214_fps_values),
+      COUNT(slus00214_fps_writes)
+   }
+};
+
+/* ---------------------------------------------------------------------- */
+
 static const patch_manager_game_t patch_manager_games[] = {
-   {"SCUS-94300", scus94300_patches, COUNT(scus94300_patches)}
+   {"SCUS-94300", scus94300_patches, COUNT(scus94300_patches)},
+   {"SLUS-00214", slus00214_patches, COUNT(slus00214_patches)}
 };
 
 #define PATCH_MANAGER_MAX_PATCHES 8
