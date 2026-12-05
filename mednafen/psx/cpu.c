@@ -1673,7 +1673,11 @@ static int32_t CPU_RunReal(PS_CPU *self, int32_t timestamp_in)
 
 	DO_LDS();
 
-        if(MDFN_UNLIKELY(address & 3))
+	if(MDFN_UNLIKELY(!(CP0.SR & (1U << (28 + 2)))))
+	{
+         new_PC = CPU_Exception(EXCEPTION_COPU, PC, new_PC, instr);
+	}
+        else if(MDFN_UNLIKELY(address & 3))
 	{
 	 CP0.BADA = address;
          new_PC = CPU_Exception(EXCEPTION_ADEL, PC, new_PC, instr);
@@ -1724,7 +1728,11 @@ static int32_t CPU_RunReal(PS_CPU *self, int32_t timestamp_in)
         ITYPE;
 	const uint32_t address = GPR[rs] + immediate;
 
-	if(MDFN_UNLIKELY(address & 0x3))
+	if(MDFN_UNLIKELY(!(CP0.SR & (1U << (28 + 2)))))
+	{
+	 new_PC = CPU_Exception(EXCEPTION_COPU, PC, new_PC, instr);
+	}
+	else if(MDFN_UNLIKELY(address & 0x3))
 	{
 	 CP0.BADA = address;
 	 new_PC = CPU_Exception(EXCEPTION_ADES, PC, new_PC, instr);
