@@ -6673,19 +6673,6 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
       self->render_state.vert_start = y1;
       self->render_state.vert_end = y2;
    }
-   static INLINE void renderer_set_visible_scanlines(Renderer *self,
-         int slstart,
-         int slend,
-         int slstart_pal,
-         int slend_pal)
-   {
-      /* May need bounds checking to reject bad inputs. Currently assume all inputs are valid. */
-      self->render_state.slstart = slstart;
-      self->render_state.slend = slend;
-      self->render_state.slstart_pal = slstart_pal;
-      self->render_state.slend_pal = slend_pal;
-   }
-
    static const uint32_t quad_vert[] =
 #include "shaders_vulkan/prebuilt/quad.vert.inc"
       ;
@@ -24285,6 +24272,40 @@ static void ensure_sync_index_resources(void)
    }
 }
 
+/* Display options can change while the game leaves VRAM and its display
+ * registers alone. Retire the cached image before the frontend can repeat it. */
+static bool renderer_update_scanout_options(Renderer *self, bool temporal)
+{
+   RenderState *state = &self->render_state;
+   ScanoutFilter filter = super_sampling && !temporal ?
+      ScanoutFilter_SSAA : ScanoutFilter_None;
+   ScanoutFilter mdec_filter = state->scanout_mode == ScanoutMode_BGR24 && mdec_yuv ?
+      ScanoutFilter_MDEC_YUV : ScanoutFilter_None;
+
+   if (state->scanout_filter == filter &&
+       state->scanout_mdec_filter == mdec_filter &&
+       state->adaptive_smoothing == adaptive_smoothing &&
+       state->crop_overscan == vulkan_crop_overscan &&
+       state->image_crop == image_crop &&
+       state->offset_cycles == image_offset_cycles &&
+       state->slstart == initial_scanline && state->slend == last_scanline &&
+       state->slstart_pal == initial_scanline_pal && state->slend_pal == last_scanline_pal)
+      return false;
+
+   state->scanout_filter = filter;
+   state->scanout_mdec_filter = mdec_filter;
+   state->adaptive_smoothing = adaptive_smoothing;
+   state->crop_overscan = vulkan_crop_overscan;
+   state->image_crop = image_crop;
+   state->offset_cycles = image_offset_cycles;
+   state->slstart = initial_scanline;
+   state->slend = last_scanline;
+   state->slstart_pal = initial_scanline_pal;
+   state->slend_pal = last_scanline_pal;
+   ih_reset(&self->last_scanout);
+   return true;
+}
+
 /* Replace the retained renderer only once its successor owns a complete
  * resource set and has been seeded from the old native VRAM. */
 static Renderer *rhi_vulkan_build_renderer(unsigned target_scale, unsigned target_msaa,
@@ -24310,13 +24331,7 @@ static Renderer *rhi_vulkan_build_renderer(unsigned target_scale, unsigned targe
    {
       ImageHandle scanout;
       candidate->analog_phase = renderer->analog_phase;
-      candidate->render_state.scanout_filter = super_sampling && !upscaler_on ?
-         ScanoutFilter_SSAA : ScanoutFilter_None;
-      candidate->render_state.crop_overscan = vulkan_crop_overscan;
-      candidate->render_state.image_crop = image_crop;
-      candidate->render_state.offset_cycles = image_offset_cycles;
-      renderer_set_visible_scanlines(candidate, initial_scanline, last_scanline,
-            initial_scanline_pal, last_scanline_pal);
+      renderer_update_scanout_options(candidate, upscaler_on);
 
       /* Check the first output for the actual display mode as well as
        * retained VRAM. They can have different extents and formats. */
@@ -24596,6 +24611,9 @@ void rhi_vulkan_finalize_frame(const void *fb, unsigned width,
 
    tt_frame_advance();
 
+   if (renderer_update_scanout_options(renderer, upscaler_rendering()))
+      vk_dupe_ready = false;
+
    /* Nothing on the display changed: the frontend repeats the frame it
     * has. Not where the picture moves on its own (interlaced fields, the
     * cable chain's subcarrier, the VRAM viewer), and only once a frame
@@ -24649,19 +24667,6 @@ void rhi_vulkan_finalize_frame(const void *fb, unsigned width,
    /* Auto-create the dump/replacement folders once enabled + a game is loaded (after
     * the config above so it picks the right rect/pages folder). */
    texture_tracker_ensure_directories(renderer->tracker, dump_textures, replace_textures);
-   renderer->render_state.adaptive_smoothing = adaptive_smoothing;
-   renderer->render_state.crop_overscan = vulkan_crop_overscan;
-   renderer->render_state.offset_cycles = image_offset_cycles;
-   renderer_set_visible_scanlines(renderer, initial_scanline, last_scanline, initial_scanline_pal, last_scanline_pal);
-   renderer->render_state.image_crop = image_crop;
-
-   renderer->render_state.scanout_filter = super_sampling && !upscaler_rendering() ?
-         ScanoutFilter_SSAA : ScanoutFilter_None;
-   if (renderer->render_state.scanout_mode == ScanoutMode_BGR24)
-      renderer->render_state.scanout_mdec_filter = mdec_yuv ? ScanoutFilter_MDEC_YUV : ScanoutFilter_None;
-   else
-      renderer->render_state.scanout_mdec_filter = ScanoutFilter_None;
-
    scanout = show_vram ? renderer_scanout_vram_to_texture(renderer, true) : renderer_scanout_to_texture(renderer);
    if (!ih_is_valid(&scanout))
    {
