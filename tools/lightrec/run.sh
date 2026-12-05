@@ -40,6 +40,7 @@ TIMEREXE=/tmp/lightrec_lane_timer.exe
 DMAEXE=/tmp/lightrec_lane_dma.exe
 STOREEXE=/tmp/lightrec_lane_store.exe
 JOINEXE=/tmp/lightrec_lane_store_join.exe
+LOADJOINEXE=/tmp/lightrec_lane_load_join.exe
 SPGPEXE=/tmp/lightrec_lane_spgp.exe
 TAGEXE=/tmp/lightrec_lane_tag.exe
 SYS=/tmp/lrhost_sys
@@ -82,6 +83,7 @@ python3 tools/lightrec/gen_timer_exe.py "$TIMEREXE"
 python3 tools/lightrec/gen_dma_exe.py "$DMAEXE"
 python3 tools/lightrec/gen_store_exe.py "$STOREEXE"
 python3 tools/lightrec/gen_store_join_exe.py "$JOINEXE"
+python3 tools/lightrec/gen_load_join_exe.py "$LOADJOINEXE"
 python3 tools/lightrec/gen_store_exe.py "$SPGPEXE" spgp
 python3 tools/lightrec/gen_tag_exe.py "$TAGEXE"
 
@@ -118,7 +120,12 @@ lane_run_store() {
 	ASAN_OPTIONS=detect_leaks=1:fast_unwind_on_malloc=0 \
 	TSAN_OPTIONS=halt_on_error=1 \
 	timeout 600 "$HOST" ./mednafen_psx_libretro.so "$STOREEXE" 300 "$1" $STORE_ITER selfcheck
+	ASAN_OPTIONS=detect_leaks=1:fast_unwind_on_malloc=0 \
+	TSAN_OPTIONS=halt_on_error=1 \
 	timeout 600 "$HOST" ./mednafen_psx_libretro.so "$JOINEXE" 160 "$1" "" selfcheck
+	ASAN_OPTIONS=detect_leaks=1:fast_unwind_on_malloc=0 \
+	TSAN_OPTIONS=halt_on_error=1 \
+	timeout 600 "$HOST" ./mednafen_psx_libretro.so "$LOADJOINEXE" 160 "$1" "" selfcheck
 	LRHOST_VARS="beetle_psx_dynarec_spgp_opt=enabled" \
 	ASAN_OPTIONS=detect_leaks=1:fast_unwind_on_malloc=0 \
 	TSAN_OPTIONS=halt_on_error=1 \

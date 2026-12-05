@@ -2127,10 +2127,8 @@ static void rec_load_direct(struct lightrec_cstate *cstate,
  * only when the address lands in a region rec_load_direct addresses correctly and
  * that is host-backed - RAM + mirrors, scratchpad, or BIOS. Everything else
  * (hardware registers, parallel port and mirror, cache control, unmapped gaps)
- * branches to the wrapper cold path. The cold path is emitted under an
- * enter/leave_branch cache snapshot so the wrapper's clean/call does not perturb
- * the hot path, which is the fall-through and identical to a normal
- * rec_load_direct. */
+ * branches to the wrapper cold path, which then moves its registers to where
+ * the inline path leaves them, so the two can join. */
 static void rec_load_direct_guarded_io(struct lightrec_cstate *cstate,
 				       const struct block *block, u16 offset,
 				       jit_code_t code, jit_code_t swap_code,
@@ -2139,8 +2137,8 @@ static void rec_load_direct_guarded_io(struct lightrec_cstate *cstate,
 	struct regcache *reg_cache = cstate->reg_cache;
 	const union code c = block->opcode_list[offset].c;
 	jit_state_t *_jit = block->_jit;
-	struct native_register *regs_backup;
-	jit_node_t *to_ram, *to_scratch, *to_bios, *to_end;
+	struct native_register *entry_regs, *join_regs;
+	jit_node_t *to_ram, *to_scratch, *to_bios, *to_slow, *to_end;
 	u8 rs, tmp;
 
 	_jit_note(block->_jit, __FILE__, __LINE__);
@@ -2171,17 +2169,24 @@ static void rec_load_direct_guarded_io(struct lightrec_cstate *cstate,
 	to_bios = jit_blti_u(tmp, 0x80000);
 	lightrec_free_reg(reg_cache, tmp);
 
-	/* Cold path: not a backed/direct-handled region -> wrapper. Emitted under
-	 * a cache snapshot so its mutation does not perturb the hot path. */
-	regs_backup = lightrec_regcache_enter_branch(reg_cache);
-	rec_io(cstate, block, offset, false, true);
-	to_end = jit_jmpi();
-	lightrec_regcache_leave_branch(reg_cache, regs_backup);
+	to_slow = jit_jmpi();
 
+	/* The inline load's register mapping is the join's; the wrapper path,
+	 * which leaves the loaded value in memory and can take JIT_R1 and a
+	 * temp for the call, is synchronized to it. */
+	entry_regs = lightrec_regcache_enter_branch(reg_cache);
 	jit_patch(to_ram);
 	jit_patch(to_scratch);
 	jit_patch(to_bios);
 	rec_load_direct(cstate, block, offset, code, swap_code, is_unsigned);
+	join_regs = lightrec_regcache_enter_branch(reg_cache);
+	to_end = jit_jmpi();
+
+	lightrec_regcache_leave_branch(reg_cache, entry_regs);
+	jit_patch(to_slow);
+	rec_io(cstate, block, offset, false, true);
+	lightrec_regcache_rejoin_branch(reg_cache, _jit, join_regs);
+	lightrec_regcache_leave_branch(reg_cache, join_regs);
 
 	jit_patch(to_end);
 }

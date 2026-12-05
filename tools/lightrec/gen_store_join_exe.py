@@ -3,7 +3,8 @@
 
 The known RAM canary and the dynamically selected store are separate.
 A successful guarded store must leave both the saved value in RAM and the
-native registers needed by its continuation intact.
+native registers needed by its continuation intact, the store's own base
+register among them (the wrapper path takes JIT_R1, where it can live).
 
 Result and error words follow lightrec_host's selfcheck convention.
 """
@@ -79,7 +80,9 @@ for n, reg in enumerate(live, 1):
     emit(i(9, a1, reg, n))
 li(v1, 0x80160000)
 emit(i(43, v1, a1, 0))
+emit(r(a0, 0, 12, 0x21))
 emit(i(43, a0, a1, 0))
+branch(5, a0, 12, "error")
 emit(i(35, v1, v0, 0), 0)
 branch(5, a1, v0, "error")
 for n, reg in enumerate(live, 1):
