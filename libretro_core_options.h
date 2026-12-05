@@ -2688,8 +2688,7 @@ error:
  * frontend copies them during registration, just as it does for v0/v1. */
 static struct retro_core_option_v2_definition *libretro_resolution_options(
       struct retro_core_options_v2 *options,
-      struct retro_core_option_v2_definition *original, bool software,
-      unsigned default_scale)
+      struct retro_core_option_v2_definition *original)
 {
    struct retro_core_option_v2_definition *def;
    unsigned scale, i, index = 0;
@@ -2704,8 +2703,7 @@ static struct retro_core_option_v2_definition *libretro_resolution_options(
 
       *original = *def;
       memset(def->values, 0, sizeof(def->values));
-      for (scale = 1; scale <= PSX_MAX_RESOLUTION_SCALE;
-            scale = software ? scale * 2 : scale + 1)
+      for (scale = 1; scale <= PSX_MAX_RESOLUTION_SCALE; scale++)
       {
          const char *value = psx_resolution_value[scale];
          def->values[index].value = value;
@@ -2719,7 +2717,6 @@ static struct retro_core_option_v2_definition *libretro_resolution_options(
          }
          index++;
       }
-      def->default_value = psx_resolution_value[default_scale];
       return def;
    }
 
@@ -2727,11 +2724,11 @@ static struct retro_core_option_v2_definition *libretro_resolution_options(
 }
 
 static void libretro_set_core_options(retro_environment_t environ_cb,
-      bool *categories_supported, bool software, unsigned default_scale)
+      bool *categories_supported)
 {
    struct retro_core_option_v2_definition original_us;
    struct retro_core_option_v2_definition *us = libretro_resolution_options(
-         &options_us, &original_us, software, default_scale);
+         &options_us, &original_us);
 #ifndef HAVE_NO_LANGEXTRA
    unsigned language = 0;
    struct retro_core_option_v2_definition original_local;
@@ -2739,7 +2736,7 @@ static void libretro_set_core_options(retro_environment_t environ_cb,
    if (environ_cb(RETRO_ENVIRONMENT_GET_LANGUAGE, &language) &&
          language < RETRO_LANGUAGE_LAST && language != RETRO_LANGUAGE_ENGLISH)
       local = libretro_resolution_options(options_intl[language],
-            &original_local, software, default_scale);
+            &original_local);
 #endif
 
    libretro_register_core_options(environ_cb, categories_supported);

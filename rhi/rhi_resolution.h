@@ -28,15 +28,4 @@ static INLINE unsigned psx_requested_resolution(retro_environment_t environ_cb)
    return 1;
 }
 
-static INLINE unsigned psx_software_resolution_shift(unsigned scale)
-{
-   unsigned shift = 0;
-   while (scale > 1)
-   {
-      scale >>= 1;
-      shift++;
-   }
-   return shift;
-}
-
 #endif
