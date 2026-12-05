@@ -242,12 +242,17 @@ void lightrec_invalidate_blocks_in_range(struct blockcache *cache,
 {
 	struct block *block;
 	struct lightrec_state *state = cache->state;
-	u32 end = start + len;
+	u32 end;
 	u32 block_start, block_end, page, first_page, last_page, w;
 	bool has_code = false;
 	unsigned int i;
 
-	end--;
+	/* The bitmap and page counters cover physical RAM only. */
+	if (!len || start >= state->ram_size)
+		return;
+	if (len > state->ram_size - start)
+		len = state->ram_size - start;
+	end = start + len - 1;
 
 	first_page = start >> CODE_PAGE_SHIFT;
 	last_page = end >> CODE_PAGE_SHIFT;
@@ -319,7 +324,10 @@ void lightrec_invalidate_blocks_in_range(struct blockcache *cache,
 				if (state->patch_code_map
 				    && is_patch_mem(kunseg(block->pc)))
 					continue;
-				block_start = kunseg(block->pc) & (state->ram_size - 1);
+				block_start = kunseg(block->pc);
+				if (block_start >= RAM_WINDOW_SIZE)
+					continue;
+				block_start &= state->ram_size - 1;
 				block_end = block_start + (block->nb_ops << 2);
 
 				if (block_start < end && start < block_end)

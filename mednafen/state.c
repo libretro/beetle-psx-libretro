@@ -1010,11 +1010,9 @@ int MDFNSS_SaveSM(void *st_p, int a, int b, const void *c, const void *d,
    return(1);
 }
 
-int MDFNSS_LoadSM(void *st_p, int a, int b)
+bool MDFNSS_ReadStateHeader(StateMem *st, uint32_t *version)
 {
    uint8_t header[32];
-   uint32_t stateversion;
-   StateMem *st = (StateMem*)st_p;
 
    /* Zero the header buffer first - smem_read can return 0 on a
     * truncated input, leaving header uninitialized. The subsequent
@@ -1023,20 +1021,20 @@ int MDFNSS_LoadSM(void *st_p, int a, int b)
    memset(header, 0, sizeof(header));
 
    if (smem_read(st, header, 32) != 32)
-      return 0;
+      return false;
 
    if(memcmp(header, "MEDNAFENSVESTATE", 16) 
          && memcmp(header, "MDFNSVST", 8))
       return(0);
 
 #ifdef MSB_FIRST
-   stateversion = (uint32_t)header[16]
-                | ((uint32_t)header[17] << 8)
-                | ((uint32_t)header[18] << 16)
-                | ((uint32_t)header[19] << 24);
+   *version = (uint32_t)header[16]
+            | ((uint32_t)header[17] << 8)
+            | ((uint32_t)header[18] << 16)
+            | ((uint32_t)header[19] << 24);
 #else
-   memcpy(&stateversion, header + 16, 4);
+   memcpy(version, header + 16, 4);
 #endif
 
-   return(StateAction(st, stateversion, 0));
+   return *version != 0;
 }

@@ -63,7 +63,8 @@ extern "C" {
 #endif
 
 int MDFNSS_SaveSM(void *st, int a, int b, const void *c, const void *d, const void *e);
-int MDFNSS_LoadSM(void *st, int a, int b);
+/* Validate and consume the header without restoring any state. */
+bool MDFNSS_ReadStateHeader(StateMem *st, uint32_t *version);
 
 int MDFNSS_StateAction(void *st, int load, int data_only,
       SFORMAT *sf, const char *name);

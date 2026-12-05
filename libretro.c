@@ -4260,7 +4260,7 @@ static void CDSelect(void)
 
 static bool state_managed(void);
 
-int StateAction(StateMem *sm, int load, int data_only)
+static int MainStateAction(StateMem *sm, int load, int data_only, bool probe)
 {
    SFORMAT StateRegs[] =
    {
@@ -4278,13 +4278,14 @@ int StateAction(StateMem *sm, int load, int data_only)
       SFEND
    };
 
+   if (probe)
+      return MDFNSS_StateFieldSizeMatches(sm, StateRegs, "MAIN", "MainRAM.data8");
+   return MDFNSS_StateAction(sm, load, data_only, StateRegs, "MAIN");
+}
 
-   int ret;
-
-   /* A state from another RAM layout cannot restore the running machine. */
-   if (load && !MDFNSS_StateFieldSizeMatches(sm, StateRegs, "MAIN", "MainRAM.data8"))
-      return 0;
-   ret = MDFNSS_StateAction(sm, load, data_only, StateRegs, "MAIN");
+int StateAction(StateMem *sm, int load, int data_only)
+{
+   int ret = MainStateAction(sm, load, data_only, false);
 
    /* Call SetDisc() BEFORE we load CDC state, since SetDisc() has emulation side effects.
     * We might want to clean this up in the future. */
@@ -8343,18 +8344,19 @@ bool retro_unserialize(const void *data, size_t size)
    StateMem st;
    bool okay;
    bool pgxp = false;
-   uint32_t pgxp_slot = 0, pgxp_gen = 0;
+   bool gpu_snapshot = false;
+   struct state_token token;
+   uint32_t version;
 
    /* Frontends should only call this when a game is loaded, but be
-    * defensive: MDFNSS_LoadSM walks every subsystem's StateAction
-    * which derefs MainRAM, PSX_CDC, etc. */
-   if (!data || size == 0 || !MainRAM || !PSX_CDC || !PSX_CPU || !PSX_FIO)
+    * defensive: StateAction walks every subsystem's StateAction
+    * and dereferences MainRAM, PSX_CDC, etc. */
+   if (!data || size == 0 || size > UINT32_MAX ||
+         !MainRAM || !PSX_CDC || !PSX_CPU || !PSX_FIO)
       return false;
 
    if (state_managed())
    {
-      struct state_token token;
-      bool gpu_snapshot;
       if (size <= STATE_TOKEN_SIZE)
          return false;
       token = state_token_read((const uint8_t*)data + size);
@@ -8365,18 +8367,9 @@ bool retro_unserialize(const void *data, size_t size)
       /* A PGXP state no longer held, or taken in other modes, loads as
        * an ordinary state would. */
       if (token.flags & STATE_TOKEN_PGXP)
-      {
-         pgxp      = PGXP_StatePrepare(token.pgxp_slot, token.pgxp_gen);
-         pgxp_slot = token.pgxp_slot;
-         pgxp_gen  = token.pgxp_gen;
-      }
-      if (gpu_snapshot)
-         GPU_SetStateSnapshot(true, token.slot, token.gen);
+         pgxp = PGXP_StatePrepare(token.pgxp_slot, token.pgxp_gen);
       size -= STATE_TOKEN_SIZE;
    }
-
-   if (!pgxp)
-      PGXP_GTE_InvalidateFogRing();
 
    st.data           = (uint8_t*)data;
    st.loc            = 0;
@@ -8387,13 +8380,28 @@ bool retro_unserialize(const void *data, size_t size)
    st.sizing         = false;
 
    FastSaveStates = UsingFastSavestates();
+
+   /* Reject an incompatible RAM layout before touching the running
+    * renderer, PGXP shadows or subsystem state. */
+   if (!MDFNSS_ReadStateHeader(&st, &version) ||
+         !MainStateAction(&st, version, 0, true))
+   {
+      FastSaveStates = false;
+      return false;
+   }
+
+   if (gpu_snapshot)
+      GPU_SetStateSnapshot(true, token.slot, token.gen);
+   if (!pgxp)
+      PGXP_GTE_InvalidateFogRing();
+
    FrontIO_SetStateLoadMarksMemcardsDirty(!state_same_instance());
-   okay           = MDFNSS_LoadSM(&st, 0, 0);
+   okay           = StateAction(&st, version, 0);
    FrontIO_SetStateLoadMarksMemcardsDirty(true);
    FastSaveStates = false;
    GPU_SetStateSnapshot(false, 0, 0);
    if (okay && pgxp)
-      PGXP_StateLoad(pgxp_slot, pgxp_gen);
+      PGXP_StateLoad(token.pgxp_slot, token.pgxp_gen);
    /* the patches as the state has them, and their rate from the first
     * frame */
    if (okay)

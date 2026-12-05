@@ -912,6 +912,38 @@ static void maybe_remove_load_delay(struct opcode *op)
 		op->flags &= ~LIGHTREC_LOAD_DELAY;
 }
 
+static void lightrec_fuse_unaligned_pair(const struct lightrec_state *state,
+					 const struct constprop_data *v,
+					 struct opcode *first, struct opcode *second)
+{
+	bool load = first->i.op == OP_LWL || first->i.op == OP_LWR;
+	bool left = first->i.op == OP_LWL || first->i.op == OP_SWL;
+	s32 low = (s16)(left ? second->i.imm : first->i.imm);
+	s32 high = (s16)(left ? first->i.imm : second->i.imm);
+	u32 addr;
+
+	/* A host word access requires both guest operations to stay in a
+	 * single physical RAM view with no memory callbacks. Unknown
+	 * addresses keep their two original accesses and map checks. */
+	if (second->i.op != (first->i.op ^ 4) ||
+	    second->i.rs != first->i.rs || second->i.rt != first->i.rt ||
+	    (load && first->i.rs == first->i.rt) ||
+	    op_flag_sync(second->flags) || high - low != 3 ||
+	    !is_known(v, first->i.rs) || state->maps[PSX_MAP_KERNEL_USER_RAM].ops)
+		return;
+
+	addr = kunseg(v[first->i.rs].value + low);
+	if (addr >= RAM_WINDOW_SIZE ||
+	    (addr & (state->ram_size - 1)) > state->ram_size - 4)
+		return;
+
+	first->i.imm = low;
+	first->i.op = load ? OP_META_LWU : OP_META_SWU;
+	first->flags = (first->flags & ~LIGHTREC_IO_MASK) |
+		LIGHTREC_IO_MODE(LIGHTREC_IO_RAM);
+	second->opcode = 0;
+}
+
 static int lightrec_transform_ops(struct lightrec_state *state, struct block *block)
 {
 	struct opcode *op, *list = block->opcode_list;
@@ -1068,37 +1100,10 @@ static int lightrec_transform_ops(struct lightrec_state *state, struct block *bl
 			break;
 		case OP_LWL:
 		case OP_LWR:
-			if (i == 0 || !has_delay_slot(list[i - 1].c)) {
-				idx = find_next_reader(list, i + 1, op->i.rt);
-				if (idx > 0 && list[idx].i.op == (op->i.op ^ 0x4)
-				    && list[idx].i.rs == op->i.rs
-				    && list[idx].i.rt == op->i.rt
-				    && abs((s16)op->i.imm - (s16)list[idx].i.imm) == 3) {
-					/* Replace a LWL/LWR combo with a META_LWU */
-					if (op->i.op == OP_LWL)
-						op->i.imm -= 3;
-					op->i.op = OP_META_LWU;
-					list[idx].opcode = 0;
-					pr_debug("Convert LWL/LWR to LWU\n");
-				}
-			}
-			break;
 		case OP_SWL:
 		case OP_SWR:
-			if (i == 0 || !has_delay_slot(list[i - 1].c)) {
-				idx = find_next_reader(list, i + 1, op->i.rt);
-				if (idx > 0 && list[idx].i.op == (op->i.op ^ 0x4)
-				    && list[idx].i.rs == op->i.rs
-				    && list[idx].i.rt == op->i.rt
-				    && abs((s16)op->i.imm - (s16)list[idx].i.imm) == 3) {
-					/* Replace a SWL/SWR combo with a META_SWU */
-					if (op->i.op == OP_SWL)
-						op->i.imm -= 3;
-					op->i.op = OP_META_SWU;
-					list[idx].opcode = 0;
-					pr_debug("Convert SWL/SWR to SWU\n");
-				}
-			}
+			if (i + 1 < block->nb_ops && !is_delay_slot(list, i))
+				lightrec_fuse_unaligned_pair(state, v, op, &list[i + 1]);
 			break;
 		case OP_REGIMM:
 			switch (op->r.rt) {
