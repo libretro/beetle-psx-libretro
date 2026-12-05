@@ -282,6 +282,11 @@ static const patch_manager_value_t slus00214_fps_values[] = {
    {"120",    "120fps",    4, 0,   120000, 450, 2}
 };
 
+/* The first version, in memory the program clears as it starts */
+static const uint32_t slus00214_fps_old_code[] = {
+   0x801F4000u
+};
+
 static const patch_manager_patch_t slus00214_patches[] = {
    {
       BEETLE_OPT(patch_slus00214_fps),
@@ -300,8 +305,8 @@ static const patch_manager_patch_t slus00214_patches[] = {
       RRR_FPS_CODE,
       RRR_FPS_STATE,
       RRR_FPS_STATE,
-      NULL,
-      0,
+      slus00214_fps_old_code,
+      COUNT(slus00214_fps_old_code),
       COUNT(rrr_fps_code),
       RRR_FPS_STATE_WORDS,
       COUNT(slus00214_fps_values),
@@ -550,7 +555,19 @@ void patch_manager_frame(uint8_t *ram,
          pm_install(ram, p, v, code_written);
       else if (pm_writes_are(ram, p, PM_CURRENT))
       {
-         /* On already, as in a savestate: this setting */
+         /* On already, as in a savestate: this setting. A program that
+          * clears memory as it starts can clear the code after the words
+          * leading into it were written: the code again */
+         unsigned j;
+         for (j = 0; j < p->code_words; j++)
+            if (pm_read(ram, p->code_address + 4 * j) != p->code[j])
+               break;
+         if (j < p->code_words)
+         {
+            for (; j < p->code_words; j++)
+               pm_write(ram, p->code_address + 4 * j, p->code[j]);
+            code_written(p->code_address, p->code_words);
+         }
          if (p->code_words && pm_read(ram, p->param_address) != v->param)
             pm_write(ram, p->param_address, v->param);
       }

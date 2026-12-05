@@ -79,7 +79,12 @@ options only while a disc that has patches is loaded.
   stands alone, whatever the processor is doing; it is made only while
   every word the patch replaces is the game's own. Code of a patch's own
   goes in memory the game never uses, is written before the words that
-  lead into it, and stays there when the patch goes off.
+  lead into it, and stays there when the patch goes off. Never uses means
+  from power on: the words a patch replaces can be in memory before the
+  program starts, and a program clears its uninitialised data as it
+  starts, so the code goes outside what the executable clears (its
+  header and its start-up code say how far). The core writes code that
+  was cleared again, but only at the next frame.
 - **A new version of a patch's code gets a new address.** A savestate is
   nearly always taken with the processor inside that code, waiting for
   the vertical blank, so code is never changed where it lies. Change the

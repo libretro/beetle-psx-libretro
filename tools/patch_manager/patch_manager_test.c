@@ -246,6 +246,19 @@ static int unit(const char *serial)
                   + 4 * (p->state_words - 1)) == 0x55u,
                "what the code keeps is the code's");
 
+         /* the program clears the code as it starts: the code again */
+         if (p->code_words)
+         {
+            for (i = 0; i < p->code_words; i++)
+               wr32(ram, p->code_address + 4 * i, 0);
+            frame(ram);
+            check(code_is(ram, p) && sites_are(ram, p, 1),
+                  "code the program cleared is written again");
+            for (i = 0; i < p->code_words; i++)
+               check(was_written(p->code_address + 4 * i),
+                     "the code written again is reported");
+         }
+
          /* another setting: its word alone */
          if (p->num_values > 1 && p->code_words)
          {
