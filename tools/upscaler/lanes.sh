@@ -10,7 +10,9 @@
 # retro_load_game, draw at the factor the request fits (2x for 640x480,
 # 1x for 320x240, 4x for 1280x960, whatever Internal GPU Resolution says)
 # without the frontend's video ever being reinitialised for it (a factor
-# change rebuilds the renderer in place: the switch lane, nor for a rate
+# change rebuilds the renderer in place: the switch lane; from the first
+# frame even where the core's pipelines build slowly: the 4x_slow lane;
+# nor for a rate
 # change: the rate lane, nor for an Internal GPU Resolution change: the
 # resolution lane), and, as the
 # other Vulkan paths, create no Vulkan objects once warm.
@@ -36,10 +38,10 @@ python3 tools/upscaler/gen_motion_exe.py "$OUT/motion.exe"
 
 fail=0
 # name|request|resolution option|expected drawing line|check flags|more options
-while IFS='|' read -r name request res expect flags vars; do
+while IFS='|' read -r name request res expect flags vars envs; do
    [ -n "$name" ] || continue
    mkdir -p "$OUT/$name"
-   VKHOST_UPSCALER="$request" VKHOST_UPSCALER_LOG="$OUT/$name/upscaler.txt" \
+   env $envs VKHOST_UPSCALER="$request" VKHOST_UPSCALER_LOG="$OUT/$name/upscaler.txt" \
       VKHOST_DUMP_INTERVAL=1 VKHOST_DUMP_RAW=1 \
       VKHOST_VARS="${P}_renderer=hardware_vk;${P}_internal_resolution=$res;${P}_msaa=2x$vars" \
       tools/vkhost/vkhost "$CORE" "$OUT/motion.exe" - "$FRAMES" "$OUT/$name" \
@@ -51,6 +53,13 @@ while IFS='|' read -r name request res expect flags vars; do
    if ! grep -q "Temporal upscaler: drawing at $expect" "$OUT/$name.log"; then
       echo "$name: the core did not say it draws at $expect" >&2
       grep "Temporal upscaler" "$OUT/$name.log" >&2 || true
+      fail=1
+   fi
+   # drawn at the factor from the first frame, not once a build catches up
+   size=${expect#*, }
+   other=$(awk -v s="$size" '$2 != s { print $1 ": " $2; exit }' "$OUT/$name/upscaler.txt")
+   if [ -n "$other" ]; then
+      echo "$name: frame $other, want $size from the first frame" >&2
       fail=1
    fi
    if ! python3 tools/upscaler/check.py "$OUT/$name" "$OUT/$name/upscaler.txt" "$FIRST" "$FRAMES" $flags \
@@ -78,6 +87,7 @@ done <<LANES
 2x|640,480|4x|2x, 640x480|--scene
 1x|320,240,160,120,640,480|2x|1x, 320x240|--scene
 4x|1280,960|1x|4x, 1280x960|--scene
+4x_slow|1280,960|1x|4x, 1280x960|--scene||VKHOST_SLOW_PIPELINES=200
 pgxp|640,480|2x|2x, 640x480|--scene --gte-depth 0.5|;${P}_pgxp_mode=memory only;${P}_pgxp_texture=enabled
 lightrec|640,480|2x|2x, 640x480|--scene --gte-depth 0.5|;${P}_pgxp_mode=memory only;${P}_pgxp_texture=enabled;${P}_cpu_dynarec=execute
 smooth|640,480|4x|2x, 640x480|--scene --tolerance 8 --halo 2|;${P}_adaptive_smoothing=enabled

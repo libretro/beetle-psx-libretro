@@ -20,6 +20,8 @@
 # validation layer reports any pipeline left at vkDestroyDevice) and keep
 # the list.
 #
+# Pipelines the driver fails to build are left out of the draws.
+#
 # Then the list file is damaged four ways (cut short, a byte changed,
 # another version, not a list at all): each must be ignored - the run
 # builds what a first run builds and draws the same frames - and replaced
@@ -118,6 +120,17 @@ if ! VKHOST_SAVE_DIR="$OUT/save_msaa16" VKHOST_VARS="${P}_internal_resolution=1x
    tail -3 "$OUT/msaa_16x.log" >&2
    fail=1
 fi
+
+# A pipeline the driver fails to build (every third here): the draws that
+# needed it are left out, never issued with no pipeline bound, and the
+# run goes on clean.
+rm -rf "$OUT/save_fail"
+export VKHOST_FAIL_PIPELINES=3
+RUN_FRAMES=30 run failing "$OUT/save_fail" "${P}_internal_resolution=2x"
+unset VKHOST_FAIL_PIPELINES
+grep -q " 0 validation errors" "$OUT/failing.log" \
+   || { echo "failing: pipelines that failed to build were drawn with" >&2; fail=1; }
+echo "pipelines failing to build: left out, clean"
 
 # The device made again in the same process.
 run session "$OUT/save_session" "${P}_internal_resolution=1x" "$OUT/frame.exe"

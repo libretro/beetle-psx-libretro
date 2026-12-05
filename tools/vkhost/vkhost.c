@@ -54,6 +54,10 @@
  *     the first frame, as a frontend's menu or load screen does.
  *   VKHOST_SAVE_DIR: the save directory handed to the core (default
  *     /tmp/vkhost_save).
+ *   VKHOST_FAIL_PIPELINES=N: every Nth graphics pipeline the core builds
+ *     fails (VK_ERROR_OUT_OF_DEVICE_MEMORY), as a driver's can.
+ *   VKHOST_SLOW_PIPELINES=ms: each graphics pipeline the core's own threads
+ *     build takes that much longer, as on a slow or busy machine.
  *   The pipelines the core builds are counted by thread: the run ends
  *   with how many the frame's thread built, before and after the first
  *   frame, and how many the core's own threads built.
@@ -363,7 +367,38 @@ static void count_pipelines(uint32_t n)
 static VKAPI_ATTR VkResult VKAPI_CALL core_vkCreateGraphicsPipelines(VkDevice d,
       VkPipelineCache c, uint32_t n, const VkGraphicsPipelineCreateInfo *i,
       const VkAllocationCallbacks *a, VkPipeline *o)
-{ count_pipelines(n); return real_create_graphics_pipelines(d, c, n, i, a, o); }
+{
+   /* VKHOST_FAIL_PIPELINES=N: every Nth graphics pipeline fails to build,
+    * as a driver's does out of memory */
+   static long every = -1;
+   static unsigned long built;
+   static long slow_ms = -1;
+   uint32_t k;
+   if (every < 0)
+   {
+      const char *e = getenv("VKHOST_FAIL_PIPELINES");
+      const char *sl = getenv("VKHOST_SLOW_PIPELINES");
+      every   = e ? strtol(e, NULL, 10) : 0;
+      slow_ms = sl ? strtol(sl, NULL, 10) : 0;
+   }
+   count_pipelines(n);
+   /* VKHOST_SLOW_PIPELINES=ms: a pipeline the core's own threads build
+    * takes this much longer, as on a slow or busy machine */
+   if (slow_ms > 0 && !pthread_equal(pthread_self(), host_thread))
+   {
+      struct timespec ts;
+      ts.tv_sec  = slow_ms / 1000;
+      ts.tv_nsec = (slow_ms % 1000) * 1000000L;
+      nanosleep(&ts, NULL);
+   }
+   if (every > 0 && (__atomic_add_fetch(&built, 1, __ATOMIC_SEQ_CST) % (unsigned long)every) == 0)
+   {
+      for (k = 0; k < n; k++)
+         o[k] = VK_NULL_HANDLE;
+      return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+   }
+   return real_create_graphics_pipelines(d, c, n, i, a, o);
+}
 static VKAPI_ATTR VkResult VKAPI_CALL core_vkCreateComputePipelines(VkDevice d,
       VkPipelineCache c, uint32_t n, const VkComputePipelineCreateInfo *i,
       const VkAllocationCallbacks *a, VkPipeline *o)

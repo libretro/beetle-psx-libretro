@@ -16790,7 +16790,9 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
       }
    }
 
-   static void commandbuffer_flush_render_state(struct CommandBuffer *self)
+   /* False when the state has no pipeline (its build failed): the draw
+    * is left out rather than issued with none bound. */
+   static bool commandbuffer_flush_render_state(struct CommandBuffer *self)
    {
       uint32_t update_vbo_mask;
       VK_ASSERT(self->current_layout);
@@ -16802,12 +16804,19 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
       {
          VkPipeline old_pipe = self->current_pipeline;
          commandbuffer_flush_graphics_pipeline(self);
+         if (self->current_pipeline == VK_NULL_HANDLE)
+         {
+            commandbuffer_set_dirty(self, COMMAND_BUFFER_DIRTY_PIPELINE_BIT);
+            return false;
+         }
          if (old_pipe != self->current_pipeline)
          {
             vkCmdBindPipeline(self->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, self->current_pipeline);
             commandbuffer_set_dirty(self, COMMAND_BUFFER_DYNAMIC_BITS);
          }
       }
+      else if (self->current_pipeline == VK_NULL_HANDLE)
+         return false;
 
       commandbuffer_flush_descriptor_sets(self);
 
@@ -16842,6 +16851,8 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
       }
       }
       self->dirty_vbos &= ~update_vbo_mask;
+
+      return true;
    }
 
    static void commandbuffer_set_vertex_attrib(struct CommandBuffer *self,
@@ -17408,8 +17419,8 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
    {
       VK_ASSERT(self->current_program);
       VK_ASSERT(!self->is_compute);
-      commandbuffer_flush_render_state(self);
-      vkCmdDraw(self->cmd, vertex_count, instance_count, first_vertex, first_instance);
+      if (commandbuffer_flush_render_state(self))
+         vkCmdDraw(self->cmd, vertex_count, instance_count, first_vertex, first_instance);
    }
 
    /* Draws index_count 32-bit indices from first_index of the index buffer
@@ -17420,8 +17431,8 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
    {
       VK_ASSERT(self->current_program);
       VK_ASSERT(!self->is_compute);
-      commandbuffer_flush_render_state(self);
-      vkCmdDrawIndexed(self->cmd, index_count, 1, first_index, 0, 0);
+      if (commandbuffer_flush_render_state(self))
+         vkCmdDrawIndexed(self->cmd, index_count, 1, first_index, 0, 0);
    }
 
    static void commandbuffer_dispatch(struct CommandBuffer *self,
@@ -18343,6 +18354,7 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
 #define PIPELINE_LIST_PASSES_MAX   256u
 #define PIPELINE_LIST_KNOWN        (PIPELINE_LIST_MAX * 4u)
 #define PIPELINE_WARM_ADDED        256u
+#define PIPELINE_WARM_WORKERS      4u
 #define PIPELINE_PASS_SUBPASSES    4u
    /* hash, program, render pass (2 words each), compute, subpass, the
     * state words, blend constants, spec constants, attributes (binding,
@@ -18402,12 +18414,22 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
       uint32_t   plain;   /* a compute pipeline without spec constants */
    } PipelineWarmResult;
 
+   /* One warm-up thread, with a queue from the render thread and one back */
+   struct PipelineWarmWorker
+   {
+      struct PipelineWarm   *warm;
+      sthread_t             *thread;
+      retro_waitable_spsc_t  jobs;     /* render thread -> this thread */
+      retro_spsc_t           results;  /* this thread -> render thread */
+   };
+
    struct PipelineWarm
    {
       Device                *device;
-      sthread_t             *thread;
-      retro_waitable_spsc_t  jobs;     /* render thread -> warm thread */
-      retro_spsc_t           results;  /* warm thread -> render thread */
+      /* Jobs go round the workers; each builds on its own. */
+      struct PipelineWarmWorker workers[PIPELINE_WARM_WORKERS];
+      unsigned               num_workers;
+      unsigned               next_worker;
       /* The list as read at start: not changed while the thread lives. */
       PipelineRecord        *loaded;
       uint8_t               *released; /* per loaded record */
@@ -18723,49 +18745,60 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
 
    static void pipeline_warm_thread(void *data)
    {
-      struct PipelineWarm *w = (struct PipelineWarm *)data;
-      PipelineWarmJob      job;
-      PipelineWarmResult   res;
+      struct PipelineWarmWorker *wk = (struct PipelineWarmWorker *)data;
+      struct PipelineWarm       *w  = wk->warm;
+      PipelineWarmJob            job;
+      PipelineWarmResult         res;
 
       for (;;)
       {
          /* Parked until a job is written or the queue is cancelled,
           * both of which notify the readable eventcount: no bound, no
           * clock read. */
-         while (retro_spsc_read_avail(&w->jobs.queue) < sizeof(job))
+         while (retro_spsc_read_avail(&wk->jobs.queue) < sizeof(job))
          {
-            const int key = retro_eventcount_prepare_wait(&w->jobs.readable);
-            if (retro_waitable_spsc_cancelled(&w->jobs))
+            const int key = retro_eventcount_prepare_wait(&wk->jobs.readable);
+            if (retro_waitable_spsc_cancelled(&wk->jobs))
             {
-               retro_eventcount_cancel_wait(&w->jobs.readable);
+               retro_eventcount_cancel_wait(&wk->jobs.readable);
                return;
             }
-            if (retro_spsc_read_avail(&w->jobs.queue) >= sizeof(job))
-               retro_eventcount_cancel_wait(&w->jobs.readable);
+            if (retro_spsc_read_avail(&wk->jobs.queue) >= sizeof(job))
+               retro_eventcount_cancel_wait(&wk->jobs.readable);
             else
-               retro_eventcount_commit_wait(&w->jobs.readable, key);
+               retro_eventcount_commit_wait(&wk->jobs.readable, key);
          }
-         if (retro_waitable_spsc_cancelled(&w->jobs))
+         if (retro_waitable_spsc_cancelled(&wk->jobs))
             return;
-         retro_waitable_spsc_read_quiet(&w->jobs, &job, sizeof(job));
+         retro_waitable_spsc_read_quiet(&wk->jobs, &job, sizeof(job));
          pipeline_warm_build(w, &job, &res);
          /* Room for every job was made at the start; a full queue only
           * loses this one, which the render thread then builds. */
          if (res.pipeline != VK_NULL_HANDLE
-               && (retro_spsc_write_avail(&w->results) < sizeof(res)
-               || retro_spsc_write(&w->results, &res, sizeof(res)) != sizeof(res)))
+               && (retro_spsc_write_avail(&wk->results) < sizeof(res)
+               || retro_spsc_write(&wk->results, &res, sizeof(res)) != sizeof(res)))
             vkDestroyPipeline(device_get_device(w->device), res.pipeline, NULL);
          retro_atomic_fetch_add_int(&w->finished, 1);
          retro_eventcount_notify(&w->done);
       }
    }
 
+   /* To the next worker with room. */
    static void pipeline_warm_submit(struct PipelineWarm *w,
          const PipelineWarmJob *job)
    {
-      if (retro_spsc_write_avail(&w->jobs.queue) >= sizeof(*job)
-            && retro_waitable_spsc_write(&w->jobs, job, sizeof(*job)))
-         w->submitted++;
+      unsigned i;
+      for (i = 0; i < w->num_workers; i++)
+      {
+         struct PipelineWarmWorker *wk = &w->workers[w->next_worker];
+         w->next_worker = (w->next_worker + 1) % w->num_workers;
+         if (retro_spsc_write_avail(&wk->jobs.queue) >= sizeof(*job)
+               && retro_waitable_spsc_write(&wk->jobs, job, sizeof(*job)))
+         {
+            w->submitted++;
+            return;
+         }
+      }
    }
 
    /* Hands the thread every listed pipeline whose program and render pass
@@ -18997,9 +19030,12 @@ release:
       PipelineWarmResult   res;
       unsigned             n = 0;
 
-      while (retro_spsc_read_avail(&w->results) >= sizeof(res))
+      unsigned             i;
+
+      for (i = 0; i < w->num_workers; i++)
+      while (retro_spsc_read_avail(&w->workers[i].results) >= sizeof(res))
       {
-         retro_spsc_read(&w->results, &res, sizeof(res));
+         retro_spsc_read(&w->workers[i].results, &res, sizeof(res));
          program_add_pipeline(res.program, res.hash, res.pipeline);
          /* (a listed one is on the list; one that was not, built because
           * its program was made, goes on it here, as the render thread
@@ -19017,7 +19053,7 @@ release:
    static void device_warm_settle(Device *self)
    {
       struct PipelineWarm *w = self->warm;
-      if (!w || !w->thread)
+      if (!w || !w->num_workers)
          return;
       device_warm_flush_held(self);
       while ((unsigned)retro_atomic_load_acquire_int(&w->finished) != w->submitted)
@@ -19036,7 +19072,7 @@ release:
    static bool device_warm_idle(Device *self)
    {
       struct PipelineWarm *w = self->warm;
-      if (!w || !w->thread)
+      if (!w || !w->num_workers)
          return true;
       device_warm_flush_held(self);
       pipeline_warm_drain(self);
@@ -19293,20 +19329,40 @@ release:
       if (!retro_eventcount_init(&w->done))
          goto fail_done;
       retro_atomic_int_init(&w->finished, 0);
-      if (!retro_waitable_spsc_init(&w->jobs, room * sizeof(PipelineWarmJob)))
-         goto fail_jobs;
-      if (!retro_spsc_init(&w->results, room * sizeof(PipelineWarmResult)))
-         goto fail_results;
-      if (!(w->thread = sthread_create(pipeline_warm_thread, w)))
+      {
+         /* A worker per core, at most PIPELINE_WARM_WORKERS: they build
+          * while the renderer's start waits for them, and idle in play */
+         unsigned want = cpu_features_get_core_amount();
+         if (want < 1)
+            want = 1;
+         if (want > PIPELINE_WARM_WORKERS)
+            want = PIPELINE_WARM_WORKERS;
+         while (w->num_workers < want)
+         {
+            struct PipelineWarmWorker *wk = &w->workers[w->num_workers];
+            wk->warm = w;
+            if (!retro_waitable_spsc_init(&wk->jobs, room * sizeof(PipelineWarmJob)))
+               break;
+            if (!retro_spsc_init(&wk->results, room * sizeof(PipelineWarmResult)))
+            {
+               retro_waitable_spsc_free(&wk->jobs);
+               break;
+            }
+            if (!(wk->thread = sthread_create(pipeline_warm_thread, wk)))
+            {
+               retro_spsc_free(&wk->results);
+               retro_waitable_spsc_free(&wk->jobs);
+               break;
+            }
+            w->num_workers++;
+         }
+      }
+      if (!w->num_workers)
          goto fail_thread;
       self->warm = w;
       return;
 
 fail_thread:
-      retro_spsc_free(&w->results);
-fail_results:
-      retro_waitable_spsc_free(&w->jobs);
-fail_jobs:
       retro_eventcount_free(&w->done);
 fail_done:
       free(w->loaded);
@@ -19326,26 +19382,40 @@ fail_done:
       struct PipelineWarm *w = self->warm;
       PipelineWarmResult   res;
 
-      if (!w || !w->thread)
+      unsigned             i;
+
+      if (!w)
          return;
-      retro_waitable_spsc_cancel(&w->jobs);
-      sthread_join(w->thread);
-      w->thread = NULL;
-      while (retro_spsc_read_avail(&w->results) >= sizeof(res))
+      for (i = 0; i < w->num_workers; i++)
+         if (w->workers[i].thread)
+            retro_waitable_spsc_cancel(&w->workers[i].jobs);
+      for (i = 0; i < w->num_workers; i++)
       {
-         retro_spsc_read(&w->results, &res, sizeof(res));
-         vkDestroyPipeline(self->device, res.pipeline, NULL);
+         struct PipelineWarmWorker *wk = &w->workers[i];
+         if (!wk->thread)
+            continue;
+         sthread_join(wk->thread);
+         wk->thread = NULL;
+         while (retro_spsc_read_avail(&wk->results) >= sizeof(res))
+         {
+            retro_spsc_read(&wk->results, &res, sizeof(res));
+            vkDestroyPipeline(self->device, res.pipeline, NULL);
+         }
       }
    }
 
    static void device_warm_free(Device *self)
    {
       struct PipelineWarm *w = self->warm;
+      unsigned             i;
       if (!w)
          return;
       device_warm_stop(self);
-      retro_spsc_free(&w->results);
-      retro_waitable_spsc_free(&w->jobs);
+      for (i = 0; i < w->num_workers; i++)
+      {
+         retro_spsc_free(&w->workers[i].results);
+         retro_waitable_spsc_free(&w->workers[i].jobs);
+      }
       retro_eventcount_free(&w->done);
       free(w->loaded);
       free(w->released);
@@ -24066,9 +24136,12 @@ void rhi_vulkan_apply_pending_geometry(void)
    if (device && renderer)
    {
       upscaler_poll();
-      /* The new configuration's programs are made first and the renderer
-       * rebuilt once the warm-up thread has their pipelines: until then the
-       * old one draws, and no frame waits for a build. */
+      /* In play the new configuration's programs are made first and the
+       * renderer rebuilt once the warm-up threads have their pipelines:
+       * until then the old one draws, and no frame waits for a build.
+       * Before the first frame is out (the upscaler's factor arriving with
+       * it) the renderer is still starting: it is rebuilt at once and
+       * waits for them, so the game never starts at the other scale. */
       if (renderer && (built_scaling != scaling || built_msaa != msaa))
       {
          if (staged_scaling != scaling || staged_msaa != msaa)
@@ -24077,7 +24150,12 @@ void rhi_vulkan_apply_pending_geometry(void)
             staged_scaling = scaling;
             staged_msaa    = msaa;
          }
-         if (device_warm_idle(device))
+         if (!vk_dupe_ready)
+         {
+            rhi_vulkan_rebuild_renderer();
+            device_warm_settle(device);
+         }
+         else if (device_warm_idle(device))
             rhi_vulkan_rebuild_renderer();
       }
    }
