@@ -434,33 +434,35 @@ PGXP_value* ReadMem(uint32_t addr)
 	return GetPtr(addr);
 }
 
-void ValidateAndCopyMem(PGXP_value* dest, uint32_t addr, uint32_t value)
+static const PGXP_value pgxp_mem_zero;
+
+const PGXP_value* ValidateAndBorrowMem(uint32_t addr, uint32_t value)
 {
 	uint32_t paddr = PGXP_ConvertAddress(addr);
 	if (paddr < InvalidAddress)
 	{
 		PGXP_value* pMem;
 		uint32_t flags;
+		/* Entry is provably the InitMem memset zero: Validate() on a
+		 * zero entry is a no-op.  Lend a zero without touching the
+		 * entry's cache line. */
 		if (!MemBitTest(paddr))
-		{
-			/* Entry is provably the InitMem memset zero: Validate()
-			 * on a zero entry is a no-op and the copy would yield
-			 * all-zero.  Synthesize that without touching the
-			 * entry's cache line. */
-			memset(dest, 0, sizeof(*dest));
-			return;
-		}
+			return &pgxp_mem_zero;
 
 		pMem = PtrFromPacked(paddr);
 		flags = pMem->flags;
 		Validate(pMem, value);
 		if (memory_tracking && flags != pMem->flags)
 			memory_dirty[paddr / PGXP_MEMORY_WORDS] = 1;
-		*dest = *pMem;
-		return;
+		return pMem;
 	}
 
-	*dest = PGXP_value_invalid_address;
+	return &PGXP_value_invalid_address;
+}
+
+void ValidateAndCopyMem(PGXP_value* dest, uint32_t addr, uint32_t value)
+{
+	*dest = *ValidateAndBorrowMem(addr, value);
 }
 
 void ValidateAndCopyMem16(PGXP_value* dest, uint32_t addr, uint32_t value, int sign)

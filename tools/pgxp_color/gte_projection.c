@@ -11,6 +11,7 @@
 #include "../../pgxp/pgxp_gte.h"
 #include "../../pgxp/pgxp_main.h"
 #include "../../pgxp/pgxp_mem.h"
+#include "../../pgxp/pgxp_value.h"
 
 retro_log_printf_t log_cb;
 bool psx_gte_overclock;
@@ -153,6 +154,46 @@ static int fractional_projection(unsigned cpu_mode)
 /* SXY0..2 and RGB0..2 keep FIFO order across pushes from RTPS, from a
  * load into SXYP and from colour pushes, and the command buffer reads
  * the value it was lent. */
+/* LWC2 lends the memory entry: the GTE register ends up as the entry
+ * after validation (or the zero of a never-written word, the invalid
+ * value of an untracked address), and the entry itself is validated. */
+static int lwc2_sources(void)
+{
+   static const PGXP_value zero;
+   PGXP_value bios;
+   uint32_t word;
+   int failed = 0;
+
+   PGXP_SetModes(PGXP_MODE_MEMORY | PGXP_MODE_GTE | PGXP_TEXTURE_CORRECTION);
+   configure_fractional(512, 0);
+   set_input(0, 30, 3, 512);
+   GTE_Instruction((1u << 19) | 0x01);
+   word = GTE_ReadDR(14);
+   PGXP_GTE_SWC2(14u << 16, word, 0x10500);
+
+   PGXP_GTE_LWC2(0u << 16, word, 0x10500);
+   if (memcmp(PGXP_GTE_DataReg(0), ReadMem(0x10500), sizeof(zero)) ||
+       !(PGXP_GTE_DataReg(0)->flags & VALID_01))
+      failed = 1;
+   /* another word in memory: the entry and the register lose it alike */
+   PGXP_GTE_LWC2(1u << 16, word + 1, 0x10500);
+   if (memcmp(PGXP_GTE_DataReg(1), ReadMem(0x10500), sizeof(zero)) ||
+       (ReadMem(0x10500)->flags & VALID_01) == VALID_01)
+      failed = 1;
+   PGXP_GTE_LWC2(2u << 16, 0x1234, 0x801f0000);
+   if (memcmp(PGXP_GTE_DataReg(2), &zero, sizeof(zero)))
+      failed = 1;
+   ValidateAndCopyMem(&bios, 0xbfc00000, 0);
+   PGXP_GTE_LWC2(3u << 16, 0, 0xbfc00000);
+   if (memcmp(PGXP_GTE_DataReg(3), &bios, sizeof(zero)) ||
+       PGXP_GTE_DataReg(3)->gFlags != INVALID_ADDRESS)
+      failed = 1;
+
+   if (failed)
+      fprintf(stderr, "LWC2 sources failed\n");
+   return failed;
+}
+
 static int fifo_order(void)
 {
    static PGXP_value lent;
@@ -294,6 +335,7 @@ int main(void)
    failed |= fractional_projection(0);
    failed |= fractional_projection(PGXP_MODE_CPU);
    failed |= fifo_order();
+   failed |= lwc2_sources();
    failed |= vertex_cache();
    PGXP_Shutdown();
    return failed;

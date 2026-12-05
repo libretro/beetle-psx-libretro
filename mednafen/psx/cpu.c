@@ -1739,15 +1739,17 @@ static int32_t CPU_RunReal(PS_CPU *self, int32_t timestamp_in)
 	}
 	else
 	{
+	 uint32_t value;
          if(timestamp < gte_ts_done)
           timestamp = gte_ts_done;
 
+	 value = GTE_ReadDR(rt);
 	 /* PGXP's value goes with the word: the GPU reads it from the
 	  * port as the word is written */
 	 if (PGXP_GetModes() & PGXP_MODE_GTE)
-            PGXP_GTE_SWC2(instr, GTE_ReadDR(rt), address);
+            PGXP_GTE_SWC2(instr, value, address);
 
-	 WriteMemory_u32(&timestamp, address, GTE_ReadDR(rt), false);
+	 WriteMemory_u32(&timestamp, address, value, false);
 	}
 	DO_LDS();
     END_OPF;

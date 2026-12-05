@@ -43,6 +43,9 @@ extern "C" {
    PGXP_value* ReadMem(uint32_t addr);
 
    void ValidateAndCopyMem(PGXP_value* dest, uint32_t addr, uint32_t value);
+   /* As ValidateAndCopyMem, the entry lent rather than copied: valid
+    * until the next PGXP memory write */
+   const PGXP_value* ValidateAndBorrowMem(uint32_t addr, uint32_t value);
    void ValidateAndCopyMem16(PGXP_value* dest, uint32_t addr, uint32_t value, int sign);
 
    void WriteMem(PGXP_value* value, uint32_t addr);

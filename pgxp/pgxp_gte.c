@@ -299,19 +299,19 @@ int PGXP_NCLIP_sign(void)
 	return nclip > 0.1 ? 1 : nclip < -0.1 ? -1 : 0;
 }
 
-static void PGXP_MTC2_int(PGXP_value value, uint32_t reg)
+static void PGXP_MTC2_int(const PGXP_value *value, uint32_t reg)
 {
 	switch(reg)
 	{
 		case 15:
-			*ring_push(sxy_ring, &sxy_head) = value;
+			*ring_push(sxy_ring, &sxy_head) = *value;
 			break;
 
 		case 31:
 			return;
 	}
 
-	*gte_data(reg) = value;
+	*gte_data(reg) = *value;
 }
 
 /* ============================================================
@@ -364,7 +364,7 @@ void PGXP_GTE_MTC2(uint32_t instr, uint32_t rdVal, uint32_t rtVal)
 {
 	/* GTE_D[Rd] = CPU[Rt] */
 	Validate(&CPU_reg[rt(instr)], rtVal);
-	PGXP_MTC2_int(CPU_reg[rt(instr)], rd(instr));
+	PGXP_MTC2_int(&CPU_reg[rt(instr)], rd(instr));
 	(*gte_data(rd(instr))).value = rdVal;
 }
 
@@ -389,10 +389,8 @@ void PGXP_GTE_CTC2(uint32_t instr, uint32_t rdVal, uint32_t rtVal)
  * ============================================================ */
 void	PGXP_GTE_LWC2(uint32_t instr, uint32_t rtVal, uint32_t addr)
 {
-	/* GTE_D[Rt] = Mem[addr] */
-	PGXP_value val;
-	ValidateAndCopyMem(&val, addr, rtVal);
-	PGXP_MTC2_int(val, rt(instr));
+	/* GTE_D[Rt] = Mem[addr], the entry lent */
+	PGXP_MTC2_int(ValidateAndBorrowMem(addr, rtVal), rt(instr));
 }
 
 void	PGXP_GTE_SWC2(uint32_t instr, uint32_t rtVal, uint32_t addr)
