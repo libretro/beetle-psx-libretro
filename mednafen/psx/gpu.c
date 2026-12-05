@@ -444,9 +444,11 @@ static void SetTPage(PS_GPU *gpu, const uint32_t cmdw)
       InvalidateTexCache(gpu);
    }
 
-   if(gpu->TexDisableAllowChange)
+   /* Bit 11 reaches GPUSTAT bit 15 through "allow texture disable"
+    * (GP1 09h): with it off, any texpage write (E1h or a textured
+    * polygon's) clears the bit rather than leaving it as it was */
    {
-      bool NewTexDisable = (cmdw >> 11) & 1;
+      bool NewTexDisable = gpu->TexDisableAllowChange && ((cmdw >> 11) & 1);
 
       if (NewTexDisable != gpu->TexDisable)
          InvalidateTexCache(gpu);
@@ -870,14 +872,6 @@ static void Command_DrawMode(PS_GPU* g, const uint32_t *cb)
    const uint32_t cmdw = *cb;
 
    SetTPage(g, cmdw);
-
-   /* With "allow texture disable" (GP1 09h) off, a write to E1h clears
-    * GPUSTAT bit 15 instead of leaving it as it was. */
-   if(!g->TexDisableAllowChange && g->TexDisable)
-   {
-      g->TexDisable = false;
-      InvalidateTexCache(g);
-   }
 
    g->SpriteFlip = (cmdw & 0x3000);
    g->dtd =        (cmdw >> 9) & 1;

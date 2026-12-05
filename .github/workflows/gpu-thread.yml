@@ -4,7 +4,9 @@ name: GPU thread
 # pictures, GPUREAD and emulated timing with the thread off, on, switched
 # mid-run and with band lanes (tools/gpu_thread/run.sh); and the number of
 # times the emulation thread wakes it, a system call each
-# (tools/gpu_thread/wakes.sh).
+# (tools/gpu_thread/wakes.sh); and GPUSTAT's draw mode bits after E1h and
+# textured polygons with texture disable allowed and not
+# (tools/gpu_thread/e1.sh).
 
 on:
   push:
@@ -12,6 +14,7 @@ on:
       - 'mednafen/psx/gpu*.c'
       - 'mednafen/psx/gpu*.h'
       - 'tools/gpu_thread/**'
+      - 'tools/lightrec/lightrec_host.c'
       - 'libretro-common/rthreads/**'
       - '.github/workflows/gpu-thread.yml'
   pull_request:
@@ -19,6 +22,7 @@ on:
       - 'mednafen/psx/gpu*.c'
       - 'mednafen/psx/gpu*.h'
       - 'tools/gpu_thread/**'
+      - 'tools/lightrec/lightrec_host.c'
       - 'libretro-common/rthreads/**'
       - '.github/workflows/gpu-thread.yml'
   workflow_dispatch:
@@ -42,3 +46,5 @@ jobs:
         run: sh tools/gpu_thread/run.sh "$PWD/mednafen_psx_libretro.so"
       - name: GPU thread wakes
         run: sh tools/gpu_thread/wakes.sh "$PWD/mednafen_psx_libretro.so"
+      - name: GP0(E1h) and texture disable
+        run: sh tools/gpu_thread/e1.sh "$PWD/mednafen_psx_libretro.so"
