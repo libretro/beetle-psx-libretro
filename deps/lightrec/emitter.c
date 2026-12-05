@@ -314,7 +314,7 @@ static void rec_b(struct lightrec_cstate *state, const struct block *block, u16 
 		  jit_code_t code, jit_code_t code2, u32 link, bool unconditional, bool bz)
 {
 	struct regcache *reg_cache = state->reg_cache;
-	struct native_register *regs_backup;
+	struct regcache_snapshot regs_backup;
 	jit_state_t *_jit = block->_jit;
 	struct lightrec_branch *branch;
 	const struct opcode *op = &block->opcode_list[offset],
@@ -361,7 +361,7 @@ static void rec_b(struct lightrec_cstate *state, const struct block *block, u16 
 			addr = jit_new_node_pww(code, NULL, rs, rt);
 
 		lightrec_free_regs(reg_cache);
-		regs_backup = lightrec_regcache_enter_branch(reg_cache);
+		lightrec_regcache_enter_branch(reg_cache, &regs_backup);
 	}
 
 	if (op_flag_local_branch(op->flags)) {
@@ -410,7 +410,7 @@ static void rec_b(struct lightrec_cstate *state, const struct block *block, u16 
 		if (!no_indirection)
 			jit_patch(addr);
 
-		lightrec_regcache_leave_branch(reg_cache, regs_backup);
+		lightrec_regcache_leave_branch(reg_cache, &regs_backup);
 
 		if (bz && link)
 			update_ra_register(reg_cache, _jit, 31, block->pc, link);
@@ -1398,7 +1398,7 @@ static void rec_store_invalidate_blocks(struct lightrec_cstate *cstate,
 	union code c = block->opcode_list[offset].c;
 	jit_state_t *_jit = block->_jit;
 	jit_node_t *no_code;
-	struct native_register *regs_backup;
+	struct regcache_snapshot regs_backup;
 	u8 tmp, tmp2, rs;
 
 	/* Stores that the optimizer proved can never hit code do not need
@@ -1444,7 +1444,7 @@ static void rec_store_invalidate_blocks(struct lightrec_cstate *cstate,
 
 	lightrec_free_reg(reg_cache, tmp2);
 
-	regs_backup = lightrec_regcache_enter_branch(reg_cache);
+	lightrec_regcache_enter_branch(reg_cache, &regs_backup);
 
 	/* Cold path: record the store opcode and exit the block at the
 	 * current PC. The end-of-block emission performs the register
@@ -1459,7 +1459,7 @@ static void rec_store_invalidate_blocks(struct lightrec_cstate *cstate,
 	rec_exit_early_at(cstate, block, offset, LIGHTREC_EXIT_CODE_INV,
 			  get_ds_pc(block, offset, 0), true);
 
-	lightrec_regcache_leave_branch(reg_cache, regs_backup);
+	lightrec_regcache_leave_branch(reg_cache, &regs_backup);
 
 	jit_patch(no_code);
 }
@@ -1843,7 +1843,7 @@ static void rec_store_guarded(struct lightrec_cstate *cstate,
 	struct regcache *reg_cache = cstate->reg_cache;
 	const union code c = block->opcode_list[offset].c;
 	jit_state_t *_jit = block->_jit;
-	struct native_register *entry_regs, *join_regs;
+	struct regcache_snapshot entry_regs, join_regs;
 	jit_node_t *to_ram, *to_scratch, *to_slow1, *to_slow2, *to_slow3, *to_slow4;
 	jit_node_t *end_ram, *end_scratch;
 	u8 rs, tmp, in_reg = c.i.op == OP_SWC2 ? REG_TEMP : c.i.rt;
@@ -1874,26 +1874,25 @@ static void rec_store_guarded(struct lightrec_cstate *cstate,
 	to_slow4 = jit_jmpi();
 	lightrec_free_reg(reg_cache, tmp);
 
-	entry_regs = lightrec_regcache_enter_branch(reg_cache);
+	lightrec_regcache_enter_branch(reg_cache, &entry_regs);
 	jit_patch(to_ram);
 	rec_store_ram(cstate, block, offset, code, swap_code, invalidate);
-	join_regs = lightrec_regcache_enter_branch(reg_cache);
+	lightrec_regcache_enter_branch(reg_cache, &join_regs);
 	end_ram = jit_jmpi();
 
-	lightrec_regcache_restore_branch(reg_cache, entry_regs);
+	lightrec_regcache_leave_branch(reg_cache, &entry_regs);
 	jit_patch(to_scratch);
 	rec_store_scratch(cstate, block, offset, code, swap_code);
-	lightrec_regcache_rejoin_branch(reg_cache, _jit, join_regs);
+	lightrec_regcache_rejoin_branch(reg_cache, _jit, &join_regs);
 	end_scratch = jit_jmpi();
 
 	/* Anything else: the wrapper resolves the map. */
-	lightrec_regcache_leave_branch(reg_cache, entry_regs);
+	lightrec_regcache_leave_branch(reg_cache, &entry_regs);
 	jit_patch(to_slow2);
 	jit_patch(to_slow3);
 	jit_patch(to_slow4);
 	rec_io(cstate, block, offset, true, false);
-	lightrec_regcache_rejoin_branch(reg_cache, _jit, join_regs);
-	lightrec_regcache_leave_branch(reg_cache, join_regs);
+	lightrec_regcache_rejoin_branch(reg_cache, _jit, &join_regs);
 
 	jit_patch(end_ram);
 	jit_patch(end_scratch);
@@ -2137,7 +2136,7 @@ static void rec_load_direct_guarded_io(struct lightrec_cstate *cstate,
 	struct regcache *reg_cache = cstate->reg_cache;
 	const union code c = block->opcode_list[offset].c;
 	jit_state_t *_jit = block->_jit;
-	struct native_register *entry_regs, *join_regs;
+	struct regcache_snapshot entry_regs, join_regs;
 	jit_node_t *to_ram, *to_scratch, *to_bios, *to_slow, *to_end;
 	u8 rs, tmp;
 
@@ -2174,19 +2173,18 @@ static void rec_load_direct_guarded_io(struct lightrec_cstate *cstate,
 	/* The inline load's register mapping is the join's; the wrapper path,
 	 * which leaves the loaded value in memory and can take JIT_R1 and a
 	 * temp for the call, is synchronized to it. */
-	entry_regs = lightrec_regcache_enter_branch(reg_cache);
+	lightrec_regcache_enter_branch(reg_cache, &entry_regs);
 	jit_patch(to_ram);
 	jit_patch(to_scratch);
 	jit_patch(to_bios);
 	rec_load_direct(cstate, block, offset, code, swap_code, is_unsigned);
-	join_regs = lightrec_regcache_enter_branch(reg_cache);
+	lightrec_regcache_enter_branch(reg_cache, &join_regs);
 	to_end = jit_jmpi();
 
-	lightrec_regcache_leave_branch(reg_cache, entry_regs);
+	lightrec_regcache_leave_branch(reg_cache, &entry_regs);
 	jit_patch(to_slow);
 	rec_io(cstate, block, offset, false, true);
-	lightrec_regcache_rejoin_branch(reg_cache, _jit, join_regs);
-	lightrec_regcache_leave_branch(reg_cache, join_regs);
+	lightrec_regcache_rejoin_branch(reg_cache, _jit, &join_regs);
 
 	jit_patch(to_end);
 }
@@ -2200,7 +2198,7 @@ static void rec_load_ram_guarded(struct lightrec_cstate *cstate,
 	struct regcache *reg_cache = cstate->reg_cache;
 	const union code c = block->opcode_list[offset].c;
 	jit_state_t *_jit = block->_jit;
-	struct native_register *regs_backup;
+	struct regcache_snapshot regs_backup;
 	jit_node_t *to_hot, *to_slow;
 	u8 rs, tmp;
 
@@ -2249,7 +2247,7 @@ static void rec_load_ram_guarded(struct lightrec_cstate *cstate,
 	 * hot path first and snapshotting afterwards captures the wrong baseline:
 	 * the exit's register flush then runs against a cache state that does not
 	 * match the values live when the cold branch is taken, corrupting RAM. */
-	regs_backup = lightrec_regcache_enter_branch(reg_cache);
+	lightrec_regcache_enter_branch(reg_cache, &regs_backup);
 	tmp = lightrec_alloc_reg_temp(reg_cache, _jit);
 	jit_movi(tmp, c.opcode);
 	jit_stxi_i(lightrec_offset(spgp_slow_op), LIGHTREC_REG_STATE, tmp);
@@ -2258,7 +2256,7 @@ static void rec_load_ram_guarded(struct lightrec_cstate *cstate,
 	lightrec_free_reg(reg_cache, tmp);
 	rec_exit_early(cstate, block, offset, LIGHTREC_EXIT_SPGP_SLOW,
 		       get_ds_pc(block, offset, 0));
-	lightrec_regcache_leave_branch(reg_cache, regs_backup);
+	lightrec_regcache_leave_branch(reg_cache, &regs_backup);
 
 	jit_patch(to_hot);
 

@@ -32,6 +32,30 @@
 
 #define FIRST_REG 0
 
+enum reg_priority {
+	REG_IS_TEMP,
+	REG_IS_TEMP_VALUE,
+	REG_IS_ZERO,
+	REG_IS_LOADED,
+	REG_IS_DIRTY,
+
+	REG_NB_PRIORITIES,
+};
+
+struct native_register {
+	_Bool used, output, extend, extended,
+	     zero_extend, zero_extended, locked;
+	s16 emulated_register;
+	intptr_t value;
+	enum reg_priority prio;
+};
+
+/* A copy of the register cache, on the caller's stack, across the arms
+ * of a branch. */
+struct regcache_snapshot {
+	struct native_register regs[NUM_REGS + NUM_TEMPS];
+};
+
 /* Flags for lightrec_alloc_reg_in / lightrec_alloc_reg_out. */
 #define REG_EXT		BIT(0) /* register is sign-extended */
 #define REG_ZEXT	BIT(1) /* register is zero-extended */
@@ -89,13 +113,12 @@ void lightrec_discard_reg_if_loaded(struct regcache *cache, u16 reg);
 u8 lightrec_alloc_reg_in_address(struct regcache *cache,
 		jit_state_t *_jit, u16 reg, s16 offset);
 
-struct native_register * lightrec_regcache_enter_branch(struct regcache *cache);
+void lightrec_regcache_enter_branch(struct regcache *cache,
+			struct regcache_snapshot *snap);
 void lightrec_regcache_leave_branch(struct regcache *cache,
-			struct native_register *regs);
-void lightrec_regcache_restore_branch(struct regcache *cache,
-			const struct native_register *regs);
+			const struct regcache_snapshot *snap);
 void lightrec_regcache_rejoin_branch(struct regcache *cache, jit_state_t *_jit,
-			const struct native_register *regs);
+			const struct regcache_snapshot *snap);
 
 struct regcache * lightrec_regcache_init(struct lightrec_state *state);
 void lightrec_free_regcache(struct regcache *cache);

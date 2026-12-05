@@ -13,24 +13,6 @@
 
 #define REG_PC (offsetof(struct lightrec_state, curr_pc) / sizeof(u32))
 
-enum reg_priority {
-	REG_IS_TEMP,
-	REG_IS_TEMP_VALUE,
-	REG_IS_ZERO,
-	REG_IS_LOADED,
-	REG_IS_DIRTY,
-
-	REG_NB_PRIORITIES,
-};
-
-struct native_register {
-	bool used, output, extend, extended,
-	     zero_extend, zero_extended, locked;
-	s16 emulated_register;
-	intptr_t value;
-	enum reg_priority prio;
-};
-
 struct regcache {
 	struct lightrec_state *state;
 	struct native_register lightrec_regs[NUM_REGS + NUM_TEMPS];
@@ -662,30 +644,19 @@ void lightrec_discard_reg_if_loaded(struct regcache *cache, u16 reg)
 		lightrec_discard_nreg(nreg);
 }
 
-struct native_register * lightrec_regcache_enter_branch(struct regcache *cache)
+/* The compiler's view of the registers, into storage the caller owns:
+ * compiling a branch allocates nothing. */
+void lightrec_regcache_enter_branch(struct regcache *cache,
+			struct regcache_snapshot *snap)
 {
-	struct native_register *backup;
-
-	backup = lightrec_malloc(cache->state, MEM_FOR_LIGHTREC,
-				 sizeof(cache->lightrec_regs));
-	memcpy(backup, &cache->lightrec_regs, sizeof(cache->lightrec_regs));
-
-	return backup;
+	memcpy(snap->regs, cache->lightrec_regs, sizeof(snap->regs));
 }
 
-/* Restore the compiler's view before emitting another arm. */
-void lightrec_regcache_restore_branch(struct regcache *cache,
-			const struct native_register *regs)
-{
-	memcpy(cache->lightrec_regs, regs, sizeof(cache->lightrec_regs));
-}
-
+/* Back to that view, to emit another arm or go on after the branch. */
 void lightrec_regcache_leave_branch(struct regcache *cache,
-			struct native_register *regs)
+			const struct regcache_snapshot *snap)
 {
-	lightrec_regcache_restore_branch(cache, regs);
-	lightrec_free(cache->state, MEM_FOR_LIGHTREC,
-		      sizeof(cache->lightrec_regs), regs);
+	memcpy(cache->lightrec_regs, snap->regs, sizeof(cache->lightrec_regs));
 }
 
 static bool same_cached_value(const struct native_register *actual,
@@ -707,8 +678,9 @@ static bool same_cached_value(const struct native_register *actual,
  * remap, or clean them. Spill changed dirty mappings before reloading so
  * a register moved to another slot reads its current guest value. */
 void lightrec_regcache_rejoin_branch(struct regcache *cache, jit_state_t *_jit,
-			const struct native_register *regs)
+			const struct regcache_snapshot *snap)
 {
+	const struct native_register *regs = snap->regs;
 	unsigned int i;
 
 	for (i = 0; i < ARRAY_SIZE(cache->lightrec_regs); i++) {
@@ -749,7 +721,7 @@ void lightrec_regcache_rejoin_branch(struct regcache *cache, jit_state_t *_jit,
 		}
 	}
 
-	lightrec_regcache_restore_branch(cache, regs);
+	lightrec_regcache_leave_branch(cache, snap);
 	lightrec_regcache_mark_live(cache, _jit);
 }
 
