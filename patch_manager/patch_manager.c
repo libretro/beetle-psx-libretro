@@ -91,6 +91,11 @@ static const patch_manager_value_t scus94300_fps_values[] = {
    {"120", "120fps", 4, 120, 450, 2}
 };
 
+/* The first version: races and the title screen's race */
+static const uint32_t scus94300_fps_old_code[] = {
+   0x801EE800u
+};
+
 static const patch_manager_patch_t scus94300_patches[] = {
    {
       BEETLE_OPT(patch_scus94300_fps),
@@ -109,6 +114,8 @@ static const patch_manager_patch_t scus94300_patches[] = {
       RR_FPS_CODE,
       RR_FPS_STATE,
       RR_FPS_STATE,
+      scus94300_fps_old_code,
+      COUNT(scus94300_fps_old_code),
       COUNT(rr_fps_code),
       RR_FPS_STATE_WORDS,
       COUNT(scus94300_fps_values),
@@ -240,17 +247,50 @@ static void pm_write(uint8_t *ram, uint32_t address, uint32_t value)
    p[3]       = (uint8_t)(value >> 24);
 }
 
-/* Does every write of the patch find the word it replaces (on false) or
- * the word it puts there (on true)? */
+/* Is word what an earlier version of the patch, with its code at one of
+ * the old addresses, put where this one puts value: the same jal, to the
+ * same entry point of that code */
+static int pm_is_old_value(const patch_manager_patch_t *p, uint32_t value,
+      uint32_t word)
+{
+   uint32_t target = 0x80000000u | ((value & 0x03FFFFFFu) << 2);
+   unsigned i;
+
+   if ((value >> 26) != 3 || target < p->code_address
+         || target >= p->code_address + 4 * p->code_words)
+      return 0;
+   for (i = 0; i < p->num_old_code_addresses; i++)
+      if (word == JAL(target - p->code_address + p->old_code_addresses[i]))
+         return 1;
+   return 0;
+}
+
+#define PM_ORIGINAL 0
+#define PM_CURRENT  1
+#define PM_ANY      2
+
+/* Does every write of the patch find the word it replaces (PM_ORIGINAL),
+ * the word it puts there (PM_CURRENT), or that or an earlier version's
+ * (PM_ANY)? */
 static int pm_writes_are(const uint8_t *ram, const patch_manager_patch_t *p,
-      int on)
+      int which)
 {
    unsigned i;
 
    for (i = 0; i < p->num_writes; i++)
-      if (pm_read(ram, p->writes[i].address)
-            != (on ? p->writes[i].value : p->writes[i].original))
+   {
+      uint32_t word = pm_read(ram, p->writes[i].address);
+
+      if (which == PM_ORIGINAL)
+      {
+         if (word != p->writes[i].original)
+            return 0;
+      }
+      else if (word != p->writes[i].value
+            && (which == PM_CURRENT
+               || !pm_is_old_value(p, p->writes[i].value, word)))
          return 0;
+   }
    return 1;
 }
 
@@ -267,6 +307,25 @@ static void pm_write_all(uint8_t *ram, const patch_manager_patch_t *p, int on,
    }
 }
 
+static void pm_install(uint8_t *ram, const patch_manager_patch_t *p,
+      const patch_manager_value_t *v,
+      void (*code_written)(uint32_t address, uint32_t words))
+{
+   unsigned j;
+
+   /* the code first, then the way into it */
+   for (j = 0; j < p->state_words; j++)
+      pm_write(ram, p->state_address + 4 * j, 0);
+   for (j = 0; j < p->code_words; j++)
+      pm_write(ram, p->code_address + 4 * j, p->code[j]);
+   if (p->code_words)
+   {
+      code_written(p->code_address, p->code_words);
+      pm_write(ram, p->param_address, v->param);
+   }
+   pm_write_all(ram, p, 1, code_written);
+}
+
 void patch_manager_frame(uint8_t *ram,
       void (*code_written)(uint32_t address, uint32_t words))
 {
@@ -278,45 +337,27 @@ void patch_manager_frame(uint8_t *ram,
    {
       const patch_manager_patch_t *p = &pm_game->patches[i];
       const patch_manager_value_t *v = pm_value(i);
-      unsigned j;
 
       if (!v)
       {
-         /* Off: the game's own words back. The patch's code stays, for
-          * the processor may be in it; nothing calls it again */
-         if (pm_writes_are(ram, p, 1))
+         /* Off: the game's own words back, from this version of the patch
+          * or an earlier one. The patch's code stays, for the processor
+          * may be in it; nothing calls it again */
+         if (pm_writes_are(ram, p, PM_ANY))
             pm_write_all(ram, p, 0, code_written);
-         continue;
       }
-      if (pm_writes_are(ram, p, 0))
+      else if (pm_writes_are(ram, p, PM_ORIGINAL))
+         /* The game as it loads */
+         pm_install(ram, p, v, code_written);
+      else if (pm_writes_are(ram, p, PM_CURRENT))
       {
-         /* The game as it loads: the code first, then the way into it */
-         for (j = 0; j < p->state_words; j++)
-            pm_write(ram, p->state_address + 4 * j, 0);
-         for (j = 0; j < p->code_words; j++)
-            pm_write(ram, p->code_address + 4 * j, p->code[j]);
-         if (p->code_words)
-         {
-            code_written(p->code_address, p->code_words);
-            pm_write(ram, p->param_address, v->param);
-         }
-         pm_write_all(ram, p, 1, code_written);
-      }
-      else if (pm_writes_are(ram, p, 1) && p->code_words)
-      {
-         /* On already, as in a savestate: this version's code and this
-          * setting */
-         int changed = 0;
-         for (j = 0; j < p->code_words; j++)
-            if (pm_read(ram, p->code_address + 4 * j) != p->code[j])
-            {
-               pm_write(ram, p->code_address + 4 * j, p->code[j]);
-               changed = 1;
-            }
-         if (changed)
-            code_written(p->code_address, p->code_words);
-         if (pm_read(ram, p->param_address) != v->param)
+         /* On already, as in a savestate: this setting */
+         if (p->code_words && pm_read(ram, p->param_address) != v->param)
             pm_write(ram, p->param_address, v->param);
       }
+      else if (pm_writes_are(ram, p, PM_ANY))
+         /* On with an earlier version, as in a savestate from an earlier
+          * core: this version beside it */
+         pm_install(ram, p, v, code_written);
    }
 }

@@ -4,10 +4,12 @@
  *      patch_manager.c against a console's memory made here: a patch goes
  *      in only where every word it replaces is the game's own, as single
  *      words with its code and setting in place first; another setting
- *      changes the setting's word alone; code that is not this version's
- *      is written again; off puts the game's words back and leaves the
- *      code; and the vertical blank rate and the clocks the core is asked
- *      for are those of the setting.
+ *      changes the setting's word alone; code
+ *      in place is left alone; an earlier version of the patch, its code
+ *      at another address, is led into this one without its code being
+ *      touched; off puts the game's words back and leaves the code; and
+ *      the vertical blank rate and the clocks the core is asked for are
+ *      those of the setting.
  *
  *   patch_manager_test core <core> <serial>
  *      The core with a disc of that serial, whose SYSTEM.CNF names its
@@ -245,13 +247,54 @@ static int unit(const char *serial)
             frame(ram);
          }
 
-         /* another version's code: this one's */
-         if (p->code_words)
+         /* an earlier version, its code elsewhere: left where it is, the
+          * words that led into it lead into this one, and off takes them
+          * out as it does this one's */
+         for (j = 0; j < p->num_old_code_addresses; j++)
          {
-            wr32(ram, p->code_address + 4 * (p->code_words / 2), 0);
+            uint32_t old   = p->old_code_addresses[j];
+            unsigned moved = 0;
+            int pass;
+
+            check(old + 4 * p->code_words <= p->state_address
+                  || old >= p->code_address + 4 * p->code_words,
+                  "an earlier version's code is clear of this one's");
+            for (pass = 0; pass < 2; pass++)
+            {
+               memset(ram, 0, RAM_SIZE);
+               plant(ram, p);
+               for (i = 0; i < p->num_writes; i++)
+               {
+                  uint32_t value  = p->writes[i].value;
+                  uint32_t target = 0x80000000u | ((value & 0x03FFFFFFu) << 2);
+                  if ((value >> 26) == 3 && target >= p->code_address
+                        && target < p->code_address + 4 * p->code_words)
+                  {
+                     wr32(ram, p->writes[i].address, 0x0C000000u
+                           | (((target - p->code_address + old) & 0x0FFFFFFFu) >> 2));
+                     moved++;
+                  }
+                  else
+                     wr32(ram, p->writes[i].address, value);
+               }
+               wr32(ram, old, 0x11111111u);
+               patch_manager_select(n, pass ? NULL : val->value);
+               frame(ram);
+               check(rd32(ram, old) == 0x11111111u,
+                     "an earlier version's code is left as it is");
+               if (pass)
+                  check(sites_are(ram, p, 0),
+                        "off takes an earlier version out");
+               else
+                  check(sites_are(ram, p, 1) && code_is(ram, p)
+                        && rd32(ram, p->param_address) == val->param,
+                        "an earlier version is led into this one");
+            }
+            check(moved, "an earlier version had words leading into its code");
+            patch_manager_select(n, val->value);
+            memset(ram, 0, RAM_SIZE);
+            plant(ram, p);
             frame(ram);
-            check(code_is(ram, p) && was_written(p->code_address),
-                  "code of another version is replaced");
          }
 
          /* a value it has not: off */

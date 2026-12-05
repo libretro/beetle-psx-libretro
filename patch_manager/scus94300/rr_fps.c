@@ -5,7 +5,8 @@
  * the frame's end, read the pad, show the picture. A race waits two fields.
  *
  * Here the loop runs once a vertical blank while a race is on, or the
- * race the title screen gives way to, n of them a tick. The first loop of a tick is the game's own: the pad it read, its
+ * race the title screen gives way to, or a race's replay, n of them a
+ * tick. The first loop of a tick is the game's own: the pad it read, its
  * tick of the CD and the sound, its handler. Where each car stood before
  * the handler and where it stands after are kept, and that loop and the
  * ones after it draw the cars and the view from them in between, the last
@@ -38,8 +39,11 @@ typedef short s16;
 #define LeaderDraw   ((void (*)(void))0x8002559c)
 #define EffectsDraw  ((void (*)(void))0x80018358)
 #define DemoTitles   ((void (*)(void))0x8002ab18)
-#define RaceHandler 0x800143ccu
-#define DemoHandler 0x8002ae20u
+#define ReplayResult ((void (*)(u32))0x80029e10)
+#define ScreenFade   ((void (*)(s32, u32))0x8002a100)
+#define RaceHandler   0x800143ccu
+#define DemoHandler   0x8002ae20u
+#define ReplayHandler 0x8002b074u
 
 #define VCOUNT      (*(volatile s32 *)0x8007961c)
 #define VSYNC_V     (*(s32 *)0x80079660)
@@ -59,6 +63,8 @@ typedef short s16;
 #define VIEW_MODE   (*(u32 *)0x800803bc)
 #define VIEW_CAR    (*(u32 *)0x80080180)
 #define PLAYER_RANK (*(s16 *)0x80080260)
+#define REPLAY_END  (*(s32 *)0x801db020)
+#define REPLAY_WON  (*(s32 *)0x80130e8c)
 
 #define PLAYER      0x80080194u
 #define CARS        0x801ece34u
@@ -93,7 +99,7 @@ struct rr_fps
    s32 tick;      /* the vertical blank the tick began at */
    u32 skipped;   /* the handler left its picture to be drawn here */
    u32 handler;   /* the game's handler is running */
-   u32 demo;      /* the tick is the title screen's race's */
+   u32 demo;      /* the tick's scene: 0 a race, 2 the title screen's, 3 a replay */
    s32 back;      /* sixteenths of a tick the picture drawn is before it */
    s32 prev_rank;
    s32 cur_rank;
@@ -223,14 +229,16 @@ void rr_sound(void)
 
 /* What is on that is drawn here: 1 for a race in a state its pause can
  * draw, counting down or racing, and not paused, which has a menu on top;
- * 2 for the title screen's race; 0 for anything else */
+ * 2 for the title screen's race; 3 for a replay; 0 for anything else */
 static u32 rr_scene(void)
 {
    if (rr.n < 2 || RACE_PAUSED)
       return 0;
    if (GAME_MODE == 1 && RACE_STATE >= 1 && RACE_STATE <= 3)
       return 1;
-   return GAME_MODE == 9 ? 2 : 0;
+   if (GAME_MODE == 9)
+      return 2;
+   return GAME_MODE == 0x1d ? 3 : 0;
 }
 
 /* The handlers' calls that only make primitives of the course and what
@@ -338,8 +346,8 @@ static void rr_draw(void)
          rr_between(i, k);
    if (rr.demo)
    {
-      /* the title screen's race: its handler's drawing, the view's end
-       * as its own setting of the view has it */
+      /* the title screen's race or a replay: its handler's drawing,
+       * the view's end as its own setting of the view has it */
       ViewMatrix();
       if (!RACE_FRAME || RACE_FRAME >= 0x4b)
          CarDraw(PLAYER, 1);
@@ -348,7 +356,18 @@ static void rr_draw(void)
       SceneryDraw();
       LeaderDraw();
       EffectsDraw();
-      DemoTitles();
+      if (rr.demo == 2)
+         DemoTitles();
+      else
+      {
+         /* the result, and after a win the fade its last frames end in */
+         ReplayResult(RACE_FRAME);
+         if (REPLAY_WON && REPLAY_END - 0x5a < (s32)RACE_FRAME)
+         {
+            s32 fade = ((s32)RACE_FRAME + 0x5a - REPLAY_END) * 3;
+            ScreenFade(fade > 0x140 ? 0x140 : fade, 2);
+         }
+      }
    }
    else
    {
@@ -397,8 +416,8 @@ void rr_dispatch(void (*handler)(void))
 {
    u32 scene;
 
-   if (((u32)handler != RaceHandler && (u32)handler != DemoHandler)
-         || rr.n < 2)
+   if (((u32)handler != RaceHandler && (u32)handler != DemoHandler
+            && (u32)handler != ReplayHandler) || rr.n < 2)
    {
       rr.active = 0;
       rr.phase  = 0;
@@ -420,7 +439,8 @@ void rr_dispatch(void (*handler)(void))
    rr.active    = scene != 0;
    if (!scene && !rr.skipped)
       return;
-   rr.demo      = (u32)handler == DemoHandler;
+   rr.demo      = (u32)handler == DemoHandler ? 2
+      : (u32)handler == ReplayHandler ? 3 : 0;
    rr_keep(rr.cur);
    rr.cur_rank  = PLAYER_RANK;
    rr_keep_spans(rr.cur_draw, SPANS(rr_draw_spans));

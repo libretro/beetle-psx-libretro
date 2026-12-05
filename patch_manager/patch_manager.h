@@ -55,6 +55,16 @@ typedef struct patch_manager_patch
    uint32_t code_address;
    uint32_t state_address;
    uint32_t param_address;
+   /* Where earlier versions of the code were kept. Code is never changed
+    * where it lies: the processor is nearly always inside it, waiting for
+    * the vertical blank, when a savestate is taken, and a state from an
+    * earlier version of the core has that version's code under it. So a
+    * version whose code differs gets an address of its own, and the words
+    * that lead into an earlier one are pointed at this one, the earlier
+    * code left to finish what it was doing. The entry points keep their
+    * offsets from the code's start in every version */
+   const uint32_t *old_code_addresses;
+   unsigned num_old_code_addresses;
    unsigned code_words;
    unsigned state_words;
    unsigned num_values;

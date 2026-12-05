@@ -80,6 +80,13 @@ options only while a disc that has patches is loaded.
   every word the patch replaces is the game's own. Code of a patch's own
   goes in memory the game never uses, is written before the words that
   lead into it, and stays there when the patch goes off.
+- **A new version of a patch's code gets a new address.** A savestate is
+  nearly always taken with the processor inside that code, waiting for
+  the vertical blank, so code is never changed where it lies. Change the
+  code, move it (its linker script), and add the address it had to the
+  patch's `old_code_addresses`: the words that led into the old code are
+  pointed at the new, and the old is left to finish. Entry points keep
+  their order; new ones go at the end.
 - **The game's own pace.** A patch that shows more pictures runs the
   console's vertical blank faster (`fields`) and has the game draw at each
   one; what the game counts, decides and reads from the pad happens as
