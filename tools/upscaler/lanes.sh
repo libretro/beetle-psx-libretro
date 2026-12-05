@@ -150,9 +150,10 @@ if grep -q "context reset" "$OUT/resolution.log" \
    fail=1
 fi
 
-# a request no factor fits: the core says so and renders as the options say
+# a request no factor fits (320x240: 3x is 960x720, 4x 1280x960): the
+# core says so and renders as the options say
 mkdir -p "$OUT/unfit"
-VKHOST_UPSCALER="1000,700,900,650,1100,750" VKHOST_UPSCALER_LOG="$OUT/unfit/upscaler.txt" \
+VKHOST_UPSCALER="1050,700,1000,650,1100,750" VKHOST_UPSCALER_LOG="$OUT/unfit/upscaler.txt" \
    VKHOST_VARS="${P}_renderer=hardware_vk;${P}_internal_resolution=2x" \
    tools/vkhost/vkhost "$CORE" "$OUT/motion.exe" - 30 "$OUT/unfit" > "$OUT/unfit.log" 2>&1 || { cat "$OUT/unfit.log"; exit 1; }
 if ! grep -q "no factor of 320x240 fits" "$OUT/unfit.log" || ! grep -q " none$" "$OUT/unfit/upscaler.txt"; then

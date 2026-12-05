@@ -23102,7 +23102,13 @@ static unsigned upscaler_jitter_phase(void);
 static void upscaler_hand_over(Renderer *r, Image *scanout, unsigned index);
 static const struct retro_hw_render_upscaler_interface *upscaler_iface;
 static bool upscaler_on;
-static unsigned upscaler_native_width, upscaler_native_height;
+/* The display's native size, learned from each scanout; until the first,
+ * the usual 320x240, so a factor is known before the first frame and the
+ * game starts at it */
+#define UPSCALER_NATIVE_GUESS_W 320
+#define UPSCALER_NATIVE_GUESS_H 240
+static unsigned upscaler_native_width  = UPSCALER_NATIVE_GUESS_W;
+static unsigned upscaler_native_height = UPSCALER_NATIVE_GUESS_H;
 static bool upscaler_rendering(void);
 static bool upscaler_renderer_active(const Renderer *active);
 static bool upscaler_reset_pending = true;
@@ -23613,7 +23619,8 @@ bool rhi_vulkan_open(bool is_pal)
    scaling = psx_requested_resolution(environ_cb);
    context_vram_lost = false;
    upscaler_on = false;
-   upscaler_native_width = upscaler_native_height = 0;
+   upscaler_native_width  = UPSCALER_NATIVE_GUESS_W;
+   upscaler_native_height = UPSCALER_NATIVE_GUESS_H;
    geometry_change_pending = false;
 
    /* A new game starts from blank VRAM: drop what the previous context

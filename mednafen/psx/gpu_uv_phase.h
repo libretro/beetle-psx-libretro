@@ -12,6 +12,17 @@
 #define COORD_MF_INT(n) ((n) << COORD_FBS)
 #define COORD_POST_PADDING 12
 
+/* Gouraud slope of a CALCIS cross product over the triangle area. Large
+ * scaled triangles exceed the 32-bit fixed-point numerator; the common
+ * multiply and divide stay narrow when the product fits. */
+static INLINE uint32_t gpu_color_delta(int32_t cross, int32_t area)
+{
+   const int32_t unit = 1 << COORD_FBS;
+   if (cross <= INT32_MIN / unit || cross > INT32_MAX / unit)
+      return (uint32_t)((int64_t)cross * unit / area) << COORD_POST_PADDING;
+   return (uint32_t)(cross * unit / area) << COORD_POST_PADDING;
+}
+
 /* Slope of a CALCIS cross product over the triangle area. Above 1x the
  * native-sized numerator is over an upscaled area. Quantize the slope
  * in native units first, then distribute it over the scaled pixels. */

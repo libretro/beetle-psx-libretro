@@ -155,16 +155,6 @@ static INLINE int32_t GetPolyXFP_Int(int64_t xfp)
  * accumulation in the inner loop.
  */
 #define CALCIS(x,y) (((B->x - A->x) * (C->y - B->y)) - ((C->x - B->x) * (B->y - A->y)))
-/* Large scaled triangles can exceed the 32-bit fixed-point numerator.
- * Keep the common multiply and divide narrow when the product fits. */
-static INLINE uint32_t gpu_color_delta(int32_t cross, int32_t area)
-{
-   const int32_t unit = 1 << COORD_FBS;
-   if (MDFN_UNLIKELY(cross <= INT32_MIN / unit || cross > INT32_MAX / unit))
-      return (uint32_t)((int64_t)cross * unit / area) << COORD_POST_PADDING;
-   return (uint32_t)(cross * unit / area) << COORD_POST_PADDING;
-}
-
 #define DEFINE_CalcIDeltas(SUFFIX, GOURAUD_LIT, TEXTURED_LIT) \
 static INLINE bool CalcIDeltas_##SUFFIX(i_deltas *idl, const tri_vertex *A, const tri_vertex *B, const tri_vertex *C, unsigned scale) \
 { \

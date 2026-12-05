@@ -97,6 +97,8 @@ lane()
 
 lane plain   "${P}_internal_resolution=1x"
 lane scaled  "${P}_internal_resolution=2x;${P}_msaa=4x;${P}_filter=bilinear"
+# a scale that is no power of two
+lane odd     "${P}_internal_resolution=3x;${P}_msaa=2x"
 
 # A list written with MSAA off, then used at 4x and back: passes that
 # differ only in sample count are told apart, so no pipeline is built for

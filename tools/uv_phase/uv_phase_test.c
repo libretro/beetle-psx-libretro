@@ -13,7 +13,10 @@
  *  - slope: an upscaled triangle's slope is exactly the native slope
  *    divided by the scale within fixed-point rounding, up to the largest
  *    triangle the decoder keeps.
- *    Truncating at native precision, or int32 products, breaks this.
+ *    Truncating at native precision, or int32 products, breaks this;
+ *  - Gouraud: a colour slope equals the exact 64-bit quotient for every
+ *    cross product and area a triangle reaches at 1x..16x; an int32
+ *    product overflows from 4x (UBSan stops the sanitized build).
  *
  * Build and run: tools/uv_phase/run.sh */
 
@@ -186,12 +189,63 @@ static void check_slopes(void)
    }
 }
 
+/* The reference: the cross product times 4096, divided exactly. */
+static uint32_t color_reference(int32_t cross, int32_t area)
+{
+   return (uint32_t)((int64_t)cross * (1 << COORD_FBS) / area)
+      << COORD_POST_PADDING;
+}
+
+static void check_color(int32_t cross, int32_t area, unsigned scale)
+{
+   const uint32_t want = color_reference(cross, area);
+   const uint32_t got  = gpu_color_delta(cross, area);
+   if (got != want)
+   {
+      if (failures < 16)
+         fprintf(stderr, "FAIL gouraud scale=%u cross %ld area %ld: "
+               "want %08lx, got %08lx\n", scale, (long)cross, (long)area,
+               (unsigned long)want, (unsigned long)got);
+      failures++;
+   }
+}
+
+static void check_gouraud(void)
+{
+   unsigned scale;
+   for (scale = 1; scale <= 16; scale++)
+   {
+      /* CALCIS(r, y): colour spans up to 255 times y spans up to 511
+       * scaled pixels, two terms; the area is twice the scaled triangle */
+      const int32_t cross_max = 2 * 255 * 511 * (int32_t)scale;
+      const int32_t area_max  = 2 * 1023 * 511 * (int32_t)(scale * scale);
+      static const int32_t frac[] = { 1, 3, 7, 64, 255, 4096, 65536 };
+      unsigned i, j;
+      for (i = 0; i < sizeof(frac) / sizeof(frac[0]); i++)
+      {
+         const int32_t cross = cross_max / frac[i];
+         for (j = 0; j < sizeof(frac) / sizeof(frac[0]); j++)
+         {
+            const int32_t area = area_max / frac[j];
+            if (area < 1)
+               continue;
+            check_color(cross, area, scale);
+            check_color(-cross, area, scale);
+            check_color(cross, -area, scale);
+         }
+      }
+      check_color(cross_max, 1, scale);
+      check_color(-cross_max, 1, scale);
+   }
+}
+
 int main(void)
 {
    check_native_seed();
    check_sprites();
    check_magnified();
    check_slopes();
+   check_gouraud();
    if (failures)
    {
       fprintf(stderr, "uv_phase: %u failure(s)\n", failures);
