@@ -22,6 +22,7 @@
 #include "timer.h"
 #include "FastFIFO.h"
 
+#include <retro_endianness.h>
 #include <retro_miscellaneous.h>
 
 #if defined(__SSE2__)
@@ -2445,7 +2446,7 @@ static INLINE void ReorderRGB_Var(uint32_t out_Rshift,
       {
          const uint8_t *bytes = (const uint8_t*)src;
 #if defined(__SSE2__)
-         /* 4 px from three stride-3 unaligned words.  word_p has bytes
+         /* 4 px from four stride-3 unaligned words.  word_p has bytes
           * [R,G,B,next] in ascending memory order; we want B|G<<8|R<<16,
           * i.e. swap the R and B bytes and drop the 4th. */
          while (x + 4 <= dx_end)
@@ -2454,11 +2455,11 @@ static INLINE void ReorderRGB_Var(uint32_t out_Rshift,
             /* The block reads bytes [fb_x .. fb_x+12]; fb_x wraps at
              * byte 0x800. Bail if the linear
              * read would cross the wrap - the scalar tail handles it. */
-            if ((fb_x + 12) > row_bytes)
+            if ((fb_x + 12) >= row_bytes)
                break;
             w  = _mm_setr_epi32(
-                  *(const uint32_t*)&bytes[fb_x + 0], *(const uint32_t*)&bytes[fb_x + 3],
-                  *(const uint32_t*)&bytes[fb_x + 6], *(const uint32_t*)&bytes[fb_x + 9]);
+                  retro_get_unaligned_32le(bytes + fb_x), retro_get_unaligned_32le(bytes + fb_x + 3),
+                  retro_get_unaligned_32le(bytes + fb_x + 6), retro_get_unaligned_32le(bytes + fb_x + 9));
             b0  = _mm_and_si128(w, _mm_set1_epi32(0x000000FF));                       /* R */
             b2  = _mm_and_si128(_mm_srli_epi32(w, 16), _mm_set1_epi32(0x000000FF));   /* B */
             g   = _mm_and_si128(w, _mm_set1_epi32(0x0000FF00));                       /* G<<8 */
