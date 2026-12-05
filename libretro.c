@@ -18,6 +18,7 @@
 #include <formats/data_transfer.h>
 #include <streams/data_transfer_file.h>
 #include "rhi/rhi_intf.h"
+#include "rhi/rhi_resolution.h"
 #include "libretro_cbs.h"
 #include "beetle_psx_globals.h"
 #include <features/features_cpu.h>
@@ -93,8 +94,9 @@ const int DEFAULT_STATE_SIZE = 16 * 1024 * 1024;
 bool content_is_pal = false;
 uint8_t widescreen_hack;
 uint8_t widescreen_hack_aspect_ratio_setting;
-uint8_t psx_gpu_upscale_shift;
-uint8_t psx_gpu_upscale_shift_hw;
+uint8_t psx_gpu_software_scale = 1;
+unsigned psx_gpu_vulkan_scale = 1;
+static bool software_render_requested;
 bool psx_gpu_rasterize_both_fields = false;
 /* Software drawing on the GPU thread, when the CPU has the cores for it:
  * GPU_ThreadSelect's lanes */
@@ -162,6 +164,7 @@ static bool compatibility_runtime_ready;
 static char compatibility_disc_serial[BEETLE_DISC_SERIAL_SIZE];
 static const struct beetle_game_database_entry *compatibility_game;
 static void check_variables(bool startup);
+static void update_resolution_visibility(bool content_loaded);
 static unsigned disk_get_num_images(void);
 bool cd_async = false;
 bool cd_warned_slow = false;
@@ -503,7 +506,7 @@ static int32_t      lend_h;
 static void acquire_lent_surface(EmulateSpecStruct *spec)
 {
    struct retro_framebuffer fb;
-   const unsigned us = GPU_get_upscale_shift();
+   const unsigned scale = GPU_get_upscale_factor();
    unsigned width    = (unsigned)lend_dmw;
    unsigned x0;
 
@@ -522,8 +525,8 @@ static void acquire_lent_surface(EmulateSpecStruct *spec)
       return;
 
    memset(&fb, 0, sizeof(fb));
-   fb.width        = width << us;
-   fb.height       = (unsigned)lend_h << us;
+   fb.width        = width * scale;
+   fb.height       = (unsigned)lend_h * scale;
    fb.access_flags = RETRO_MEMORY_ACCESS_WRITE;
 
    if (   !environ_cb(RETRO_ENVIRONMENT_GET_CURRENT_SOFTWARE_FRAMEBUFFER, &fb)
@@ -534,10 +537,10 @@ static void acquire_lent_surface(EmulateSpecStruct *spec)
       return;
 
    lent_surf.pixels     = (uint32_t*)fb.data;
-   lent_surf.w          = (int32_t)(width << us);
-   lent_surf.h          = lend_h << us;
+   lent_surf.w          = (int32_t)(width * scale);
+   lent_surf.h          = lend_h * scale;
    lent_surf.pitchinpix = (int32_t)(fb.pitch / sizeof(uint32_t));
-   lent_surf.x0         = (int32_t)(x0 << us);
+   lent_surf.x0         = (int32_t)(x0 * scale);
    lent_pitch           = fb.pitch;
 
    spec->loan     = &lent_surf;
@@ -582,14 +585,14 @@ static const uint32_t *flush_deferred_scanout(unsigned x0, unsigned w,
       unsigned h, unsigned *pitch)
 {
    struct retro_framebuffer fb;
-   const unsigned us = GPU_get_upscale_shift();
+   const unsigned scale = GPU_get_upscale_factor();
    int32_t        dmw;
 
    if (   !environ_cb
        || FrontIO_ReadsScanout(PSX_FIO)
        || (VCD_GetMode() != VCD_MODE_OFF && VCD_GetAVSwitch())
-       || !GPU_DeferredScanoutWhole((int32_t)(h >> us), &dmw)
-       || x0 + w > ((unsigned)dmw << us))
+       || !GPU_DeferredScanoutWhole((int32_t)(h / scale), &dmw)
+       || x0 + w > ((unsigned)dmw * scale))
    {
       GPU_FlushDeferredScanout(NULL);
       return NULL;
@@ -3305,11 +3308,11 @@ static void InitCommon(const bool EmulateMemcards, const bool WantPIOMem)
     * retro_load_game all returning the failure) is left to a follow
     * up; that is an architectural change with broader scope than
     * the current GPU audit. */
-   if (!GPU_Init(region == REGION_EU, sls, sle, psx_gpu_upscale_shift))
+   if (!GPU_Init(region == REGION_EU, sls, sle, psx_gpu_software_scale))
    {
       log_cb(RETRO_LOG_ERROR,
-            "GPU_Init: VRAM allocation failed for upscale shift %u\n",
-            (unsigned)psx_gpu_upscale_shift);
+            "GPU_Init: VRAM allocation failed for %ux scaling\n",
+            (unsigned)psx_gpu_software_scale);
       MDFN_Error(0, "GPU_Init failed");
       return;
    }
@@ -3330,10 +3333,10 @@ static void InitCommon(const bool EmulateMemcards, const bool WantPIOMem)
    switch (psx_gpu_dither_mode)
    {
       case DITHER_NATIVE:
-         GPU_set_dither_upscale_shift(psx_gpu_upscale_shift);
+         GPU_set_dither_scale(psx_gpu_software_scale);
          break;
       case DITHER_UPSCALED:
-         GPU_set_dither_upscale_shift(0);
+         GPU_set_dither_scale(1);
          break;
       case DITHER_OFF:
          break;
@@ -4296,47 +4299,22 @@ static bool DecodeGS(const char *cheat_string, MemoryPatch *patch)
  }
 }
 
-static void alloc_surface(void)
+static MDFN_Surface *new_software_surface(unsigned scale)
 {
-   uint32_t width  = MEDNAFEN_CORE_GEOMETRY_MAX_W;
-   uint32_t height = content_is_pal ? MEDNAFEN_CORE_GEOMETRY_MAX_H : 480;
+   const uint32_t width = MEDNAFEN_CORE_GEOMETRY_MAX_W * scale;
+   const uint32_t height = (content_is_pal ? MEDNAFEN_CORE_GEOMETRY_MAX_H : 480) * scale;
+   return MDFN_Surface_New(width, height, width);
+}
 
-   /* The hardware renderers (OpenGL, Vulkan) never read or write
-    * this surface - the GPU runs entirely on the GPU and the
-    * libretro-side video callback is the swapchain.  Allocating
-    * a ~21 MB buffer (PAL @ 4x upscale) that nothing ever
-    * touches is pure waste, so skip it unless we know we'll
-    * use it. */
-   if (rhi_intf_is_type() != RHI_SOFTWARE)
-   {
-      if (surf)
-      {
-         MDFN_Surface_Delete(surf);
-         surf = NULL;
-      }
-      /* The per-dest_line scanout cache assumes the surface's
-       * margin pixels are zero; with no surface, the assumption
-       * is vacuous, but resetting keeps it clean if the user
-       * later switches back to SW via a core reload. */
-      GPU_InvalidateScanoutCache();
-      return;
-   }
-
-   width  <<= GPU_get_upscale_shift();
-   height <<= GPU_get_upscale_shift();
-
-   if (surf)
-      MDFN_Surface_Delete(surf);
-
-   surf = MDFN_Surface_New(width, height, width);
-
-   /* The fresh surface is calloc'd (all zero).  Discard any
-    * previously-cached per-dest_line geometry so the first
-    * frame's scanout writes the margin zeros explicitly - those
-    * pixels are already zero from calloc, but the cache is what
-    * lets subsequent frames skip the re-write, and it must
-    * agree with reality before the first match check. */
+static void replace_software_surface(MDFN_Surface *replacement)
+{
+   MDFN_Surface_Delete(surf);
+   surf = replacement;
    GPU_InvalidateScanoutCache();
+#ifdef NEED_DEINTERLACER
+   PrevInterlaced = false;
+   Deinterlacer_ClearState(&deint);
+#endif
 }
 
 static void check_system_specs(void)
@@ -5092,7 +5070,7 @@ static void check_variables(bool startup)
          unsigned val = atoi(var.value);
          uint8_t n;
 
-         // Upscale must be a power of two
+         /* GPU clock multiplier must be a power of two. */
          assert((val & (val - 1)) == 0);
 
          // Crappy "ffs" implementation since the standard function is not
@@ -5353,22 +5331,10 @@ static void check_variables(bool startup)
 
    if (startup)
    {
-      bool hw_renderer = false;
-
-      /* The option below is only a request. Derived HDR state remains off
-       * until the selected hardware renderer and frontend accept HDR10. */
+      /* HDR engages after the selected renderer negotiates with the frontend. */
       reset_hdr_output_state();
 
 #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-      var.key = BEETLE_OPT(renderer);
-      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-      {
-         if (!strcmp(var.value, "hardware") || !strcmp(var.value, "hardware_gl") || !strcmp(var.value, "hardware_vk"))
-         {
-            hw_renderer = true;
-         }
-      }
-
       /* Record the requested output color format. This is only the
        * user's *request*; HDR is not engaged here. Whether it actually
        * takes effect is decided after rhi_intf_open, once the hardware
@@ -5421,62 +5387,14 @@ static void check_variables(bool startup)
       }
 #endif
 
-      var.key = BEETLE_OPT(internal_resolution);
-      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-      {
-         uint8_t new_upscale_shift;
-         uint8_t val = atoi(var.value);
-
-         // Upscale must be a power of two
-         assert((val & (val - 1)) == 0);
-
-         // Crappy "ffs" implementation since the standard function is not
-         // widely supported by libc in the wild
-         for (new_upscale_shift = 0; (val & 1) == 0; ++new_upscale_shift)
-            val >>= 1;
-         psx_gpu_upscale_shift_hw = new_upscale_shift;
-      }
-      else
-         psx_gpu_upscale_shift_hw = 0;
-      
-      if (hw_renderer)
-         psx_gpu_upscale_shift = 0;
-      else
-         psx_gpu_upscale_shift = psx_gpu_upscale_shift_hw;
    }
    else
-   {
       rhi_intf_refresh_variables();
 
-      var.key = BEETLE_OPT(internal_resolution);
-      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-      {
-         uint8_t new_upscale_shift;
-         uint8_t val = atoi(var.value);
-
-         // Upscale must be a power of two
-         assert((val & (val - 1)) == 0);
-
-         // Crappy "ffs" implementation since the standard function is not
-         // widely supported by libc in the wild
-         for (new_upscale_shift = 0; (val & 1) == 0; ++new_upscale_shift)
-            val >>= 1;
-         psx_gpu_upscale_shift_hw = new_upscale_shift;
-      }
-      else
-         psx_gpu_upscale_shift_hw = 0;
-
-      switch (rhi_intf_is_type())
-      {
-         case RHI_SOFTWARE:
-            psx_gpu_upscale_shift = psx_gpu_upscale_shift_hw;
-            break;
-         case RHI_OPENGL:
-         case RHI_VULKAN:
-            psx_gpu_upscale_shift = 0;
-            break;
-      }
-   }
+   /* Software runs at native resolution on hardware fallback. A pending
+    * Renderer menu change takes effect only when the next content loads. */
+   psx_gpu_software_scale = software_render_requested ?
+         psx_requested_resolution(environ_cb) : 1;
 
    var.key = BEETLE_OPT(dither_mode);
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
@@ -6624,7 +6542,7 @@ bool retro_load_game(const struct retro_game_info *info)
    enum retro_pixel_format fmt = RETRO_PIXEL_FORMAT_XRGB8888;
    int r;
    unsigned disc_region;
-   bool force_software_renderer;
+   enum force_renderer_type renderer_request;
    bool ret;
    struct retro_core_option_display option_display;
 
@@ -6646,6 +6564,8 @@ bool retro_load_game(const struct retro_game_info *info)
    else
       snprintf(retro_cd_path, sizeof(retro_cd_path), "%s", info->path);
 
+   renderer_request = rhi_intf_get_renderer_request();
+   software_render_requested = renderer_request == FORCE_SOFTWARE;
    check_variables(true);
 
    if (!MDFNI_LoadGame(retro_cd_path))
@@ -6654,24 +6574,13 @@ bool retro_load_game(const struct retro_game_info *info)
    MDFN_LoadGameCheats();
    MDFNMP_InstallReadPatches();
 
-   // Determine content_is_pal before calling alloc_surface()
+   /* The software surface size depends on the display standard. */
    disc_region = CalcDiscSCEx();
    select_disc_compatibility();
    content_is_pal = (disc_region == REGION_EU);
    apply_compatibility_settings();
    apply_pgxp_settings();
    GPU_SoftwareSnapshotEnable(state_lifetime);
-
-   /* Note: alloc_surface() used to run here, before rhi_intf_open.
-    * It now runs AFTER the renderer has been selected so it can
-    * skip the (~21 MB at 4x PAL) allocation when a hardware
-    * renderer is in use - nothing in this block depends on surf
-    * being valid, only on MDFNI_LoadGame having succeeded. */
-
-#ifdef NEED_DEINTERLACER
-   PrevInterlaced = false;
-   Deinterlacer_ClearState(&deint);
-#endif
 
    input_init();
 
@@ -6680,13 +6589,23 @@ bool retro_load_game(const struct retro_game_info *info)
    frame_count = 0;
    internal_frame_count = 0;
 
-   /* MDFNI_LoadGame() has been called, we can now perform firmware
-    * check and pick a renderer.  alloc_surface follows the renderer
-    * choice so it can be skipped on the HW paths. */
-   force_software_renderer = false;
-   ret = rhi_intf_open(content_is_pal, force_software_renderer);
+   ret = rhi_intf_open(content_is_pal, renderer_request);
 
-   alloc_surface();
+   if (rhi_intf_is_type() == RHI_SOFTWARE)
+   {
+      MDFN_Surface *replacement = new_software_surface(GPU_get_upscale_factor());
+      if (!replacement)
+      {
+         log_cb(RETRO_LOG_ERROR, "Could not allocate the software display surface.\n");
+         retro_unload_game();
+         return false;
+      }
+      replace_software_surface(replacement);
+   }
+   else
+      replace_software_surface(NULL);
+
+   update_resolution_visibility(true);
 
    /* Hide irrelevant core options */
    switch (rhi_intf_is_type())
@@ -6905,6 +6824,9 @@ void retro_unload_game(void)
    retro_cd_base_directory[0] = '\0';
    retro_cd_path[0]           = '\0';
    retro_cd_base_name[0]      = '\0';
+
+   /* Restore visibility after a session that fell back to Software. */
+   update_resolution_visibility(false);
 }
 
 /* The AV info the frontend has: what it last asked for or was told */
@@ -6997,7 +6919,7 @@ void retro_run(void)
    const void     *fb;
    unsigned        width;
    unsigned        height;
-   uint8_t         upscale_shift;
+   uint8_t         scale;
    const uint32_t *pix;
    unsigned        pix_offset;
    unsigned        pitch;
@@ -7034,35 +6956,21 @@ void retro_run(void)
    {
       check_variables(false);
 
-      /* Max width/height changed, need to call SET_SYSTEM_AV_INFO */
-      if (GPU_get_upscale_shift() != psx_gpu_upscale_shift)
+      if (GPU_get_upscale_factor() != psx_gpu_software_scale)
       {
-         if (retro_set_system_av_info())
+         MDFN_Surface *replacement = new_software_surface(psx_gpu_software_scale);
+         if (replacement && GPU_Rescale(psx_gpu_software_scale, retro_set_system_av_info))
          {
-            /* We successfully changed the frontend's resolution.
-             * Apply the rescale; on VRAM allocation failure GPU_Rescale
-             * leaves GPU.vram intact and returns false, so we just
-             * roll back our cached shift to whatever the GPU still
-             * has. The user-visible effect is "upscale change ignored
-             * due to OOM" rather than a crash or a NULL VRAM pointer. */
-            if (GPU_Rescale(psx_gpu_upscale_shift))
-            {
-               alloc_surface();
-               has_new_geometry = false;
-            }
-            else
-            {
-               log_cb(RETRO_LOG_WARN,
-                     "GPU_Rescale: VRAM allocation failed for upscale "
-                     "shift %u; keeping previous resolution\n",
-                     (unsigned)psx_gpu_upscale_shift);
-               psx_gpu_upscale_shift = GPU_get_upscale_shift();
-            }
+            replace_software_surface(replacement);
+            has_new_geometry = false;
          }
          else
          {
-            // Failed, we have to postpone the upscaling change
-            psx_gpu_upscale_shift = GPU_get_upscale_shift();
+            MDFN_Surface_Delete(replacement);
+            log_cb(RETRO_LOG_WARN,
+                  "Software resolution change to %ux failed. Keeping %ux.\n",
+                  (unsigned)psx_gpu_software_scale, (unsigned)GPU_get_upscale_factor());
+            psx_gpu_software_scale = GPU_get_upscale_factor();
          }
       }
 
@@ -7090,10 +6998,10 @@ void retro_run(void)
       switch (psx_gpu_dither_mode)
       {
          case DITHER_NATIVE:
-            GPU_set_dither_upscale_shift(psx_gpu_upscale_shift);
+            GPU_set_dither_scale(psx_gpu_software_scale);
             break;
          case DITHER_UPSCALED:
-            GPU_set_dither_upscale_shift(0);
+            GPU_set_dither_scale(1);
             break;
          case DITHER_OFF:
             break;
@@ -7336,8 +7244,8 @@ void retro_run(void)
    fb            = NULL;
    width         = rects[0];
    height        = spec.DisplayRect.h;
-   upscale_shift = GPU_get_upscale_shift();
-   pitch         = MEDNAFEN_CORE_GEOMETRY_MAX_W << (2 + upscale_shift);
+   scale = GPU_get_upscale_factor();
+   pitch         = MEDNAFEN_CORE_GEOMETRY_MAX_W * (4 * scale);
    frame_surf    = spec.surface;
 
    if (rhi_intf_is_type() == RHI_SOFTWARE)
@@ -7420,19 +7328,19 @@ void retro_run(void)
          }
       }
 
-      width  <<= upscale_shift;
-      height <<= upscale_shift;
+      width  *= scale;
+      height *= scale;
 
-      pix = flush_deferred_scanout(pix_offset << upscale_shift,
+      pix = flush_deferred_scanout(pix_offset * scale,
             width, height, &pitch);
       if (pix)
       {
          /* the 480i "Off" picture, straight in a frontend buffer */
       }
       else if (frame_surf != &lent_surf)
-         pix = frame_surf->pixels + (pix_offset << upscale_shift);
+         pix = frame_surf->pixels + (pix_offset * scale);
       /* Handed back only exactly as lent; anything else is a dupe. */
-      else if (   (int32_t)(pix_offset << upscale_shift) == lent_surf.x0
+      else if (   (int32_t)(pix_offset * scale) == lent_surf.x0
                && (int32_t)width  == lent_surf.w
                && (int32_t)height == lent_surf.h
                && GPU_LoanComplete(spec.loan_h))
@@ -7486,7 +7394,7 @@ void retro_run(void)
          rhi_intf_finalize_frame(vcd_fb, vcd_w, vcd_h, (unsigned)vcd_pitch);
       else
          rhi_intf_finalize_frame(NULL, width, height,
-               MEDNAFEN_CORE_GEOMETRY_MAX_W << (2 + upscale_shift));
+               MEDNAFEN_CORE_GEOMETRY_MAX_W * (4 * scale));
 
       /* Handed over where it lies in the ring, in two spans at its wrap */
       if (audio_batch_cb)
@@ -7653,6 +7561,13 @@ unsigned retro_api_version(void)
 }
 
 #include "libretro_core_options.h"
+
+static void update_resolution_visibility(bool content_loaded)
+{
+   struct retro_core_option_display display = { BEETLE_OPT(internal_resolution), true };
+   display.visible = !content_loaded || software_render_requested || rhi_intf_is_type() != RHI_SOFTWARE;
+   environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &display);
+}
 
 void retro_set_environment(retro_environment_t cb)
 {

@@ -17,8 +17,8 @@ extern "C" {
 extern bool content_is_pal;
 extern uint8_t widescreen_hack;
 extern uint8_t widescreen_hack_aspect_ratio_setting;
-extern uint8_t psx_gpu_upscale_shift;
-extern uint8_t psx_gpu_upscale_shift_hw;
+extern uint8_t psx_gpu_software_scale;
+extern unsigned psx_gpu_vulkan_scale;
 /*
  * When true, the SW renderer:
  *   - bypasses LineSkipTest so polygons rasterise to every VRAM

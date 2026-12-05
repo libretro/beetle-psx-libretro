@@ -22,6 +22,7 @@
 #include "timer.h"
 #include "FastFIFO.h"
 
+#include <retro_endianness.h>
 #include <retro_miscellaneous.h>
 
 #if defined(__SSE2__)
@@ -88,6 +89,18 @@ static INLINE void gpu_pgxp_vertex(PS_GPU *g, uint32_t idx,
 }
 
 #include "gpu_common.h"
+#include "rhi/rhi_resolution.h"
+
+/* Column phases shared by the raster lanes, rebuilt after they settle. */
+static uint8_t gpu_dither_columns[1024 * PSX_MAX_RESOLUTION_SCALE];
+
+static const int8_t dither_table[4][4] =
+{
+   { -4,  0, -3,  1 },
+   {  2, -2,  3, -1 },
+   { -3,  1, -4,  0 },
+   {  3, -1,  2, -2 },
+};
 
 #include "gpu_polygon.c"
 #include "gpu_sprite.c"
@@ -134,14 +147,6 @@ extern bool fast_pal;
    different from vs0->ve0.
    */
 extern int32_t EventCycles;
-
-static const int8_t dither_table[4][4] =
-{
-   { -4,  0, -3,  1 },
-   {  2, -2,  3, -1 },
-   { -3,  1, -4,  0 },
-   {  3, -1,  2, -2 },
-};
 
 static FastFIFO GPU_BlitterFIFO; /* 0x10 on an actual PS1 GPU, 0x20 here (see comment at top of gpu.h) */
 
@@ -199,9 +204,9 @@ static uint16_t *state_vram_1x = NULL;
  * or load in play allocates nothing. */
 static void state_vram_1x_fit(void)
 {
-   if (GPU.upscale_shift && !state_vram_1x)
+   if (GPU.upscale_factor > 1 && !state_vram_1x)
       state_vram_1x = (uint16_t *)malloc(1024 * 512 * sizeof(uint16_t));
-   else if (!GPU.upscale_shift && state_vram_1x)
+   else if (GPU.upscale_factor == 1 && state_vram_1x)
    {
       free(state_vram_1x);
       state_vram_1x = NULL;
@@ -372,31 +377,33 @@ static INLINE void InvalidateCache(PS_GPU *gpu)
    InvalidateTexCache(gpu);
 }
 
-/* Set a pixel in VRAM, upscaling it if necessary. Static because the
- * only callers are in this translation unit (gpu.cpp textually
- * #includes gpu_polygon.cpp / gpu_sprite.cpp / gpu_line.cpp, and the
- * sole header use is a static-INLINE in gpu_common.h that resolves
- * within this TU). */
+/* Replicate a native VRAM texel across its scaled pixel block. */
 static void texel_put(PS_GPU *g, uint32_t x, uint32_t y, uint16_t v)
 {
-   uint32_t dy, dx;
-   x <<= g->upscale_shift;
-   y <<= g->upscale_shift;
+   const unsigned scale = g->upscale_factor;
+   uint16_t *row = g->vram + y * g->native_row_stride + x * scale;
+   unsigned dy, dx;
 
-   /* Duplicate the pixel as many times as necessary (nearest
-    * neighbour upscaling) */
-   for (dy = 0; dy < UPSCALE(g); dy++)
+   if (scale == 1)
    {
-      for (dx = 0; dx < UPSCALE(g); dx++)
-         vram_put(g, x + dx, y + dy, v);
+      *row = v;
+      return;
+   }
+   for (dy = 0; dy < scale; dy++)
+   {
+      uint16_t *dest = row + dy * g->vram_pitch;
+      for (dx = 0; dx < scale; dx++)
+         dest[dx] = v;
    }
 }
 
-/* Internal helper used only by GPU_Rescale; static for the same TU
- * reason as texel_put above. */
-static void GPU_set_upscale_shift(uint8_t factor)
+/* Update the software VRAM layout and raster timing at allocation or resize. */
+static void GPU_set_upscale_factor(uint8_t factor)
 {
-   GPU.upscale_shift = factor;
+   GPU.upscale_factor = factor;
+   GPU.vram_pitch = 1024u * factor;
+   GPU.native_row_stride = GPU.vram_pitch * factor;
+   GPU.span_scale_reciprocal = ((1u << GPU_SPAN_SCALE_BITS) + factor - 1) / factor;
    gpu_set_role(&GPU, GPU.role);
 }
 
@@ -643,44 +650,17 @@ static void Command_FBFill(PS_GPU* gpu, const uint32_t *cb)
        * that nothing reads. */
       if (sw && GPU_ROW_MINE(gpu, d_y))
       {
-         unsigned x = 0;
-#if defined(__SSE2__) || defined(GPU_HAVE_NEON)
-         /* Native-res 8-pixel fast path.  At upscale_shift == 0,
-          * texel_put() reduces to a single vram_put() into a flat
-          * uint16 row whose base is (d_y << 10), so a fill row is a
-          * contiguous run of `fill_value` stores - splat 8 at a time.
-          *
-          * The destination column wraps at x == 1024 (the scalar
-          * loop's `& 1023`); destX is 16-aligned (cb decode `& 0x3F0`)
-          * and width is a multiple of 16 (`& ~0xF`), but destX + width
-          * can exceed 1024, so a single row may straddle the wrap.
-          * We only vectorise the contiguous span up to the wrap and
-          * hand the remainder (if any) back to the scalar loop, which
-          * re-derives d_x with `& 1023` and wraps correctly on its
-          * own.  Bails entirely (x stays 0) when not at native res. */
-         if (gpu->upscale_shift == 0)
+         const unsigned scale = gpu->upscale_factor;
+         const unsigned first = MIN(width, 1024 - destX);
+         const unsigned second = width - first;
+         uint16_t *row = gpu->vram + d_y * gpu->native_row_stride;
+         unsigned subrow;
+
+         for (subrow = 0; subrow < scale; subrow++, row += gpu->vram_pitch)
          {
-            uint16_t       *row     = &gpu->vram[(uint32_t)d_y << 10];
-            const int32_t   to_wrap = 1024 - destX; /* pixels before x hits 1024 */
-            const int32_t   contig  = (width < to_wrap) ? width : to_wrap;
-#if defined(__SSE2__)
-            const __m128i   splat   = _mm_set1_epi16((short)fill_value);
-
-            for(; (int32_t)x + 8 <= contig; x += 8)
-               _mm_storeu_si128((__m128i*)&row[destX + x], splat);
-#else /* GPU_HAVE_NEON */
-            const uint16x8_t splat  = vdupq_n_u16(fill_value);
-
-            for(; (int32_t)x + 8 <= contig; x += 8)
-               vst1q_u16(&row[destX + x], splat);
-#endif
-         }
-#endif
-         for(; x < (unsigned)width; x++)
-         {
-            const int32_t d_x = (x + destX) & 1023;
-
-            texel_put(gpu, d_x, d_y, fill_value);
+            gpu_fill_span(row + destX * scale, first * scale, fill_value);
+            if (second)
+               gpu_fill_span(row, second * scale, fill_value);
          }
       }
    }
@@ -1349,9 +1329,10 @@ static void sw_vram_rows_clear(void)
 /* Whether page i lies over a marked row. */
 static bool sw_vram_page_marked(size_t i)
 {
-   const unsigned shift = 10 + 2 * GPU.upscale_shift;
-   unsigned r0 = (unsigned)((i * SW_VRAM_PAGE_WORDS) >> shift);
-   unsigned r1 = (unsigned)(((i + 1) * SW_VRAM_PAGE_WORDS - 1) >> shift);
+   const unsigned stride = GPU.native_row_stride;
+   const unsigned begin = (unsigned)i * SW_VRAM_PAGE_WORDS;
+   unsigned r0 = begin / stride;
+   const unsigned r1 = (begin + SW_VRAM_PAGE_WORDS - 1) / stride;
    for (; r0 <= r1; r0++)
       if (sw_vram_rows[r0])
          return true;
@@ -1388,10 +1369,10 @@ static void sw_vram_snapshots_reserve(void)
       const char *e  = getenv("BEETLE_SW_VRAM_VERIFY");
       sw_vram_verify = (e && *e && *e != '0') ? 1 : 0;
    }
-   if (!sw_vram_wanted || !GPU.vram || !GPU.upscale_shift)
+   if (!sw_vram_wanted || !GPU.vram || GPU.upscale_factor == 1)
       return;
 
-   sw_vram_count = (1024u * 512u / SW_VRAM_PAGE_WORDS) << (2 * GPU.upscale_shift);
+   sw_vram_count = 512u * GPU.native_row_stride / SW_VRAM_PAGE_WORDS;
    pool = 4 * sw_vram_count;
    if (pool > SW_VRAM_POOL_BUDGET / sizeof(struct sw_vram_page))
       pool = SW_VRAM_POOL_BUDGET / sizeof(struct sw_vram_page);
@@ -1412,7 +1393,7 @@ static void sw_vram_snapshots_reserve(void)
 
 void GPU_SoftwareSnapshotEnable(bool on)
 {
-   if (on == sw_vram_wanted && (!on || sw_vram_tables || !GPU.upscale_shift))
+   if (on == sw_vram_wanted && (!on || sw_vram_tables || GPU.upscale_factor == 1))
       return;
    sw_vram_wanted = on;
    sw_vram_snapshots_reserve();
@@ -1426,7 +1407,7 @@ bool GPU_SoftwareSnapshotSave(uint32_t *slot, uint32_t *gen)
    size_t i;
    unsigned dest;
 
-   if (!sw_vram_tables || !GPU.vram || !GPU.upscale_shift)
+   if (!sw_vram_tables || !GPU.vram || GPU.upscale_factor == 1)
       return false;
    /* A released latest capture stays the comparison for the next save.
     * When its slot is the only free one it is dropped and this save
@@ -1551,16 +1532,16 @@ void GPU_SoftwareSnapshotRelease(uint32_t slot, uint32_t gen)
       sw_vram_snapshot_free(&sw_vram_states[slot]);
 }
 
-/* Allocate the GPU framebuffer at the requested upscale shift. Returns
+/* Allocate the GPU framebuffer at the requested scale. Returns
  * NULL on allocation failure. Was previously `new uint16_t[size]`,
  * which under -fno-exceptions either aborts (libstdc++) or returns
  * NULL but leaves the global new-handler unspecified. malloc + an
  * explicit NULL check is portable and matches the audit-pass error
  * regime (no exceptions, callers propagate failure via return codes). */
-static uint16_t *VRAM_Alloc(uint8_t upscale_shift)
+static uint16_t *VRAM_Alloc(uint8_t upscale_factor)
 {
-   unsigned width  = 1024 << upscale_shift;
-   unsigned height =  512 << upscale_shift;
+   unsigned width  = 1024u * upscale_factor;
+   unsigned height =  512u * upscale_factor;
    size_t   bytes  = (size_t)width * height * sizeof(uint16_t);
    uint16_t *vram  = (uint16_t *)malloc(bytes);
 
@@ -1572,12 +1553,12 @@ static uint16_t *VRAM_Alloc(uint8_t upscale_shift)
 }
 
 bool GPU_Init(bool pal_clock_and_tv,
-      int sls, int sle, uint8_t upscale_shift)
+      int sls, int sle, uint8_t upscale_factor)
 {
    int i;
    int x, y, v;
 
-   GPU.vram = VRAM_Alloc(upscale_shift);
+   GPU.vram = VRAM_Alloc(upscale_factor);
    if (!GPU.vram)
       return false;
 
@@ -1621,10 +1602,11 @@ bool GPU_Init(bool pal_clock_and_tv,
    GPU.display_possibly_dirty = false;
    GPU.display_change_count = 0;
 
-   GPU.upscale_shift = upscale_shift;
-   GPU.dither_upscale_shift = 0;
+   GPU.role = GPU_ROLE_INLINE;
+   GPU_set_upscale_factor(upscale_factor);
+   GPU.dither_scale = 0;
+   GPU_set_dither_scale(1);
    state_vram_1x_fit();
-   gpu_set_role(&GPU, GPU_ROLE_INLINE);
 
    GPU.killQuadPart = 0;
 
@@ -1651,82 +1633,53 @@ void GPU_Destroy(void)
    state_vram_1x = NULL;
 }
 
-/* Rescale the GPU with a different upscale_shift.
- *
- * The flow is:
- *   1. Allocate a 1x scratch buffer (vram_new)
- *   2. Copy GPU.vram (downscaled if needed) into vram_new
- *   3. Allocate the new GPU.vram at the requested upscale
- *   4. Copy vram_new into the new GPU.vram (upscaled if needed)
- *   5. Free the old GPU.vram and the scratch buffer
- *
- * Failure handling: an OOM at any allocation step must leave the GPU
- * in a usable state with the original GPU.vram intact. We therefore
- * allocate everything we need up front (or back out cleanly) before
- * touching GPU.vram. Returns true on success, false on allocation
- * failure (state unchanged in that case).
- */
-bool GPU_Rescale(uint8_t ushift)
+/* Seed the new raster from native texels, optionally sampled from an old
+ * upscaled image. Expand one row, then copy it into its remaining sub-rows. */
+static void gpu_seed_vram(const uint16_t *source, unsigned source_scale)
 {
+   const unsigned scale = GPU.upscale_factor;
+   const unsigned source_stride = 1024u * source_scale * source_scale;
+   uint16_t *dest = GPU.vram;
+   unsigned x, y, sub;
+
+   for (y = 0; y < 512; y++)
+   {
+      for (x = 0; x < 1024; x++)
+      {
+         const uint16_t value = source[x * source_scale];
+         for (sub = 0; sub < scale; sub++)
+            dest[x * scale + sub] = value;
+      }
+      for (sub = 1; sub < scale; sub++)
+         memcpy(dest + sub * GPU.vram_pitch, dest, GPU.vram_pitch * sizeof(*dest));
+      dest += GPU.native_row_stride;
+      source += source_stride;
+   }
+}
+
+/* Allocate before negotiating the frontend geometry. Once accepted, the
+ * old VRAM can be sampled directly into its replacement with no scratch. */
+bool GPU_Rescale(uint8_t scale, bool (*accept_geometry)(void))
+{
+   const unsigned old_scale = GPU.upscale_factor;
    uint16_t *old_vram = GPU.vram;
-   uint8_t     old_shift = GPU.upscale_shift;
-   uint16_t *new_vram;
-   unsigned x;
-   unsigned y;
+   uint16_t *replacement = VRAM_Alloc(scale);
 
-   gpu_thread_settle();
-
-   /* Step 1+2: allocate scratch buffer at 1x. If we're already at 1x
-    * we can alias the old vram directly; otherwise allocate scratch
-    * and downscale into it. */
-   if (old_shift == 0)
+   if (!replacement)
+      return false;
+   if (!accept_geometry())
    {
-      vram_new = old_vram;
-   }
-   else
-   {
-      vram_new = VRAM_Alloc(0);
-      if (!vram_new)
-         return false;
-
-      for (y = 0; y < 512; y++)
-         for (x = 0; x < 1024; x++)
-            vram_new[y * 1024 + x] = texel_fetch(&GPU, x, y);
-   }
-
-   /* Step 3: allocate the new VRAM at the requested upscale. This
-    * is the second failure point; if it fails we must restore
-    * GPU.vram and free the scratch (when it isn't aliased). */
-   new_vram = VRAM_Alloc(ushift);
-   if (!new_vram)
-   {
-      if (old_shift != 0)
-         free(vram_new);
-      vram_new = NULL;
+      free(replacement);
       return false;
    }
 
-   /* Past the OOM cliff. Now we can commit: switch upscale_shift
-    * before texel_put runs (it reads upscale_shift to compute
-    * destination coords) and swap the vram pointer. */
-   GPU.vram = new_vram;
-   GPU_set_upscale_shift(ushift);
+   gpu_thread_settle();
+   GPU.vram = replacement;
+   GPU_set_upscale_factor(scale);
    state_vram_1x_fit();
    sw_vram_snapshots_reserve();
-
-   /* Step 4: copy the scratch buffer into the new VRAM, upscaling
-    * via texel_put (nearest neighbour). */
-   for (y = 0; y < 512; y++)
-      for (x = 0; x < 1024; x++)
-         texel_put(&GPU, x, y, vram_new[y * 1024 + x]);
-
-   /* Step 5: free the old buffer (skipping the alias case where
-    * old_vram == vram_new) and clear the scratch handle. */
-   if (old_shift != 0)
-      free(vram_new);
+   gpu_seed_vram(old_vram, old_scale);
    free(old_vram);
-   vram_new = NULL;
-
    return true;
 }
 
@@ -1809,7 +1762,7 @@ static void GPU_SoftReset(void) /* Control command 0x00 */
 void GPU_Power(void)
 {
    gpu_thread_settle();
-   memset(GPU.vram, 0, 512 * 1024 * UPSCALE(&GPU) * UPSCALE(&GPU) * sizeof(*GPU.vram));
+   memset(GPU.vram, 0, 512u * GPU.native_row_stride * sizeof(*GPU.vram));
    sw_vram_mark(0, 512);
 
    memset(GPU.CLUT_Cache, 0, sizeof(GPU.CLUT_Cache));
@@ -2394,52 +2347,99 @@ uint32_t GPU_Read(const int32_t timestamp, uint32_t A)
    return(ret >> ((A & 3) * 8));
 }
 
+/* RGB555 conversion over a contiguous range of one scaled VRAM row. */
+static INLINE void scanout_rgb15_span(const uint16_t *src, uint32_t *dest, int32_t count)
+{
+#if defined(__SSE2__)
+   const __m128i red_blue_mask = _mm_set1_epi16(0x00F8);
+   const __m128i green_mask    = _mm_set1_epi16((short)0xF800);
+   while (count >= 8)
+   {
+      const __m128i pixel = _mm_loadu_si128((const __m128i*)src);
+      /* Build the upper and lower halves of XRGB8888 in 16-bit lanes. */
+      const __m128i r = _mm_and_si128(_mm_slli_epi16(pixel, 3), red_blue_mask);
+      const __m128i g = _mm_and_si128(_mm_slli_epi16(pixel, 6), green_mask);
+      const __m128i b = _mm_and_si128(_mm_srli_epi16(pixel, 7), red_blue_mask);
+      const __m128i gb = _mm_or_si128(g, b);
+      _mm_storeu_si128((__m128i*)dest, _mm_unpacklo_epi16(gb, r));
+      _mm_storeu_si128((__m128i*)(dest + 4), _mm_unpackhi_epi16(gb, r));
+      src += 8;
+      dest += 8;
+      count -= 8;
+   }
+#elif defined(GPU_HAVE_NEON)
+   const uint16x8_t red_blue_mask = vdupq_n_u16(0x00F8);
+   const uint16x8_t green_mask = vdupq_n_u16(0xF800);
+   while (count >= 8)
+   {
+      const uint16x8_t pixel = vld1q_u16(src);
+      const uint16x8_t r = vandq_u16(vshlq_n_u16(pixel, 3), red_blue_mask);
+      const uint16x8_t g = vandq_u16(vshlq_n_u16(pixel, 6), green_mask);
+      const uint16x8_t b = vandq_u16(vshrq_n_u16(pixel, 7), red_blue_mask);
+      const uint16x8_t gb = vorrq_u16(g, b);
+      vst1q_u32(dest, vorrq_u32(vshlq_n_u32(vmovl_u16(vget_low_u16(r)), 16), vmovl_u16(vget_low_u16(gb))));
+      vst1q_u32(dest + 4, vorrq_u32(vshlq_n_u32(vmovl_u16(vget_high_u16(r)), 16), vmovl_u16(vget_high_u16(gb))));
+      src += 8;
+      dest += 8;
+      count -= 8;
+   }
+#endif
+   while (count-- > 0)
+   {
+      uint32_t pixel = *src++;
+      *dest++ = MAKECOLOR(
+            ((pixel >> 0) & 0x1F) << 3,
+            ((pixel >> 5) & 0x1F) << 3,
+            ((pixel >> 10) & 0x1F) << 3, 0);
+   }
+}
+
 static INLINE void ReorderRGB_Var(uint32_t out_Rshift,
       uint32_t out_Gshift, uint32_t out_Bshift,
       bool bpp24, const uint16_t *src, uint32_t *dest,
       const int32_t dx_start, const int32_t dx_end, int32_t fb_x,
-      unsigned upscale_shift, unsigned upscale)
+      unsigned upscale)
 {
-  int32_t fb_mask = ((0x7FF << upscale_shift) + upscale - 1);
+   const int32_t row_bytes = 2048 * (int32_t)upscale;
 
    if(bpp24)   /* 24bpp */
    {
       int32_t x = dx_start;
 #if defined(__SSE2__) || defined(GPU_HAVE_NEON)
-      /* Native-res fast path.  At upscale_shift == 0 the 24bpp source
+      /* Native-res fast path.  At upscale_factor == 1 the 24bpp source
        * is a plain byte stream of consecutive R,G,B triplets: output
        * pixel p reads bytes [fb_x + 3*p + 0..2] as R,G,B and writes
        * dest = B | (G<<8) | (R<<16) (the RED/GREEN/BLUE_SHIFT layout,
        * 16/8/0).  fb_x advances by 3 per pixel and wraps at the
-       * 0x7FF-word VRAM-row boundary; we vectorise only the contiguous
+       * 2048-byte VRAM row boundary; vectorize the contiguous
        * span before the wrap and let the scalar loop finish the tail
-       * (it re-derives the wrap via `& fb_mask`).  Upscaled output
+       * (it wraps in the native byte stream). Upscaled output
        * replicates pixels and strides differently, so it stays scalar. */
-      if (upscale_shift == 0)
+      if (upscale == 1)
       {
          const uint8_t *bytes = (const uint8_t*)src;
 #if defined(__SSE2__)
-         /* 4 px from three stride-3 unaligned words.  word_p has bytes
+         /* 4 px from four stride-3 unaligned words.  word_p has bytes
           * [R,G,B,next] in ascending memory order; we want B|G<<8|R<<16,
           * i.e. swap the R and B bytes and drop the 4th. */
          while (x + 4 <= dx_end)
          {
             __m128i w, b0, b2, g, out;
             /* The block reads bytes [fb_x .. fb_x+12]; fb_x wraps at
-             * byte 0x800 (fb_mask is a byte mask).  Bail if the linear
+             * byte 0x800. Bail if the linear
              * read would cross the wrap - the scalar tail handles it. */
-            if ((fb_x + 12) > (fb_mask + 1))
+            if ((fb_x + 12) >= row_bytes)
                break;
             w  = _mm_setr_epi32(
-                  *(const uint32_t*)&bytes[fb_x + 0], *(const uint32_t*)&bytes[fb_x + 3],
-                  *(const uint32_t*)&bytes[fb_x + 6], *(const uint32_t*)&bytes[fb_x + 9]);
+                  retro_get_unaligned_32le(bytes + fb_x), retro_get_unaligned_32le(bytes + fb_x + 3),
+                  retro_get_unaligned_32le(bytes + fb_x + 6), retro_get_unaligned_32le(bytes + fb_x + 9));
             b0  = _mm_and_si128(w, _mm_set1_epi32(0x000000FF));                       /* R */
             b2  = _mm_and_si128(_mm_srli_epi32(w, 16), _mm_set1_epi32(0x000000FF));   /* B */
             g   = _mm_and_si128(w, _mm_set1_epi32(0x0000FF00));                       /* G<<8 */
             out = _mm_or_si128(_mm_or_si128(_mm_slli_epi32(b0, 16), b2), g);
             _mm_storeu_si128((__m128i*)&dest[x], out);
             x   += 4;
-            fb_x = (fb_x + 12) & fb_mask;
+            fb_x = (fb_x + 12) & 2047;
          }
 #else /* GPU_HAVE_NEON */
          /* vld3 de-interleaves 8 RGB triplets straight into R/G/B. */
@@ -2450,7 +2450,7 @@ static INLINE void ReorderRGB_Var(uint32_t out_Rshift,
             uint32x4_t  p0, p1;
             /* vld3 reads bytes [fb_x .. fb_x+24); fb_x wraps at byte
              * 0x800.  Bail if the read would cross the wrap. */
-            if ((fb_x + 24) > (fb_mask + 1))
+            if ((fb_x + 24) > row_bytes)
                break;
             rgb = vld3_u8(&bytes[fb_x]);
             lo  = vorrq_u16(vmovl_u8(rgb.val[2]), vshlq_n_u16(vmovl_u8(rgb.val[1]), 8)); /* B|G<<8 */
@@ -2460,18 +2460,19 @@ static INLINE void ReorderRGB_Var(uint32_t out_Rshift,
             vst1q_u32(&dest[x],     p0);
             vst1q_u32(&dest[x + 4], p1);
             x   += 8;
-            fb_x = (fb_x + 24) & fb_mask;
+            fb_x = (fb_x + 24) & 2047;
          }
 #endif
       }
 #endif
-      for(; x < dx_end; x+= upscale)
+      fb_x /= (int32_t)upscale;
+      for (; x < dx_end; x += upscale)
       {
          int i;
          uint32_t color;
-         uint32_t srcpix = src[(fb_x >> 1) + 0]
-            | (src[((fb_x >> 1) + (1 << upscale_shift)) & fb_mask] << 16);
-         srcpix >>= ((fb_x >> upscale_shift) & 1) * 8;
+         uint32_t srcpix = src[(fb_x >> 1) * upscale]
+            | ((uint32_t)src[(((fb_x >> 1) + 1) & 1023) * upscale] << 16);
+         srcpix >>= (fb_x & 1) * 8;
 
          color =   (((srcpix >> 0) << RED_SHIFT)   & (0xFF << RED_SHIFT))
             | (((srcpix >> 8) << GREEN_SHIFT) & (0xFF << GREEN_SHIFT))
@@ -2480,83 +2481,22 @@ static INLINE void ReorderRGB_Var(uint32_t out_Rshift,
          for (i = 0; i < upscale; i++)
             dest[x + i] = color;
 
-         fb_x = (fb_x + (3 << upscale_shift)) & fb_mask;
+         fb_x = (fb_x + 3) & 2047;
       }
-   }           /* 15bpp */
+   }
    else
    {
-      int32_t x = dx_start;
-
-#if defined(__SSE2__)
-      /* 8-pixel SSE2 fast path.  Each PSX 16-bit pixel is
-       *   bit  15: mask  (dropped)
-       *   bits 10-14: B (5 bits)
-       *   bits  5-9:  G (5 bits)
-       *   bits  0-4:  R (5 bits)
-       * and the scalar path produces XRGB8888 by zero-padding each
-       * 5-bit channel to 8 bits (i.e. `<< 3`, NOT bit-replication) -
-       * we match that bit-exactly so SSE2 / scalar output is
-       * indistinguishable.
-       *
-       * Bails to scalar when:
-       *   - fewer than 8 output pixels remain (handles the tail);
-       *   - the 8-pixel source span would cross the fb_x wrap
-       *     boundary (rare: only when starting near the end of the
-       *     upscaled VRAM row, and even then only at the boundary
-       *     itself).  The scalar loop's `& fb_mask` handles wrap
-       *     correctly on its own, so we just break and let it run.
-       */
-      const __m128i mask5         = _mm_set1_epi16(0x001F);
-      const int32_t words_per_row = (fb_mask + 1) >> 1;
-      while ((dx_end - x) >= 8)
+      const int32_t row_words = row_bytes >> 1;
+      int32_t src_x = fb_x >> 1;
+      int32_t count = dx_end - dx_start;
+      dest += dx_start;
+      while (count > 0)
       {
-         const int32_t word_idx = fb_x >> 1;
-         __m128i s, r5, g5, b5, r8, g8, b8, gb_lo, ar_hi;
-         __m128i pixels_lo, pixels_hi;
-
-         /* Would the 8-word load cross the wrap?  Hand off to
-          * scalar if so - it'll wrap correctly via `& fb_mask`. */
-         if (word_idx + 8 > words_per_row)
-            break;
-
-         s     = _mm_loadu_si128((const __m128i*)&src[word_idx]);
-         /* Extract R5/G5/B5 in 16-bit lanes. */
-         r5    = _mm_and_si128(s,                          mask5);
-         g5    = _mm_and_si128(_mm_srli_epi16(s,  5),      mask5);
-         b5    = _mm_and_si128(_mm_srli_epi16(s, 10),      mask5);
-         /* Scale to 8-bit by shifting left 3 (zero-pad low bits -
-          * matches scalar's `<< 3` exactly). */
-         r8    = _mm_slli_epi16(r5, 3);
-         g8    = _mm_slli_epi16(g5, 3);
-         b8    = _mm_slli_epi16(b5, 3);
-         /* Assemble per-pixel halves:
-          *   gb_lo lane i = (G8[i] << 8) | B8[i]   -> low 16 bits of XRGB8888
-          *   ar_hi lane i = 0 | R8[i]              -> high 16 bits of XRGB8888 (alpha=0)
-          */
-         gb_lo = _mm_or_si128(_mm_slli_epi16(g8, 8), b8);
-         ar_hi = r8;
-         /* Interleave 16-bit halves into 32-bit XRGB8888 pixels. */
-         pixels_lo = _mm_unpacklo_epi16(gb_lo, ar_hi);   /* P0..P3 */
-         pixels_hi = _mm_unpackhi_epi16(gb_lo, ar_hi);   /* P4..P7 */
-         _mm_storeu_si128((__m128i*)&dest[x],     pixels_lo);
-         _mm_storeu_si128((__m128i*)&dest[x + 4], pixels_hi);
-
-         x   += 8;
-         fb_x = (fb_x + 16) & fb_mask;
-      }
-#endif
-
-      /* Scalar tail / non-SSE2 fallback / wrap-crossing chunks. */
-      for (; x < dx_end; x++)
-      {
-         uint32_t srcpix = src[(fb_x >> 1)];
-         dest[x] = MAKECOLOR(
-               (((srcpix >> 0) & 0x1F) << 3),
-               (((srcpix >> 5) & 0x1F) << 3),
-               (((srcpix >> 10) & 0x1F) << 3),
-               0);
-
-         fb_x = (fb_x + 2) & fb_mask;
+         const int32_t span = MIN(count, row_words - src_x);
+         scanout_rgb15_span(src + src_x, dest, span);
+         count -= span;
+         dest += span;
+         src_x = 0;
       }
    }
 }
@@ -2568,7 +2508,7 @@ static INLINE void ReorderRGB_Var(uint32_t out_Rshift,
 static INLINE void ScanoutRow(const MDFN_Surface *surface, uint32_t *row,
       bool rgb24, const uint16_t *src,
       int32_t udx_start, int32_t udx_end, uint32_t udmw, int32_t ufb_x,
-      unsigned s, unsigned up, bool skip_margin)
+      unsigned up, bool skip_margin)
 {
    const int32_t x0 = surface->x0;
    const int32_t x1 = x0 + surface->w;
@@ -2586,12 +2526,14 @@ static INLINE void ScanoutRow(const MDFN_Surface *surface, uint32_t *row,
    b = MIN(x1, udx_end);
    if (b > a)
    {
-      const int32_t fb_mask = (0x7FF << s) + up - 1;
-      const int32_t skip    = a - udx_start;
-      const int32_t fb_x    = (ufb_x + (rgb24 ? (skip >> s) * (3 << s)
-                                              : skip * 2)) & fb_mask;
+      const int32_t skip = a - udx_start;
+      const int32_t row_bytes = 2048 * (int32_t)up;
+      int32_t fb_x = ufb_x + (rgb24 ? (skip / (int32_t)up) * (3 * (int32_t)up)
+                                    : skip * 2);
+      if (fb_x >= row_bytes)
+         fb_x %= row_bytes;
       ReorderRGB_Var(RED_SHIFT, GREEN_SHIFT, BLUE_SHIFT, rgb24, src,
-            row, a - x0, b - x0, fb_x, s, up);
+            row, a - x0, b - x0, fb_x, up);
    }
 
    if (!skip_margin && udx_end >= 0)
@@ -2627,22 +2569,23 @@ static void gpu_surface_clear(MDFN_Surface *surface, int32_t rows,
 static void gpu_scanout_line(const MDFN_Surface *surface, int32_t dest_line,
       uint32_t y, bool rgb24, bool skip_margin, int32_t udx_start,
       int32_t udx_end, uint32_t udmw, int32_t ufb_x,
-      const uint16_t *vram, unsigned us)
+      const uint16_t *vram, unsigned up)
 {
-   const unsigned up = 1u << us;
+   const unsigned pitch = 1024u * up;
+   const uint16_t *src_row = vram + y * up * pitch;
    unsigned i;
 
    for (i = 0; i < up; i++)
    {
-      const uint16_t *src = vram + ((y + i) << (10 + us));
-      const int32_t   row = (dest_line << us) + i;
+      const uint16_t *src = src_row + i * pitch;
+      const int32_t   row = dest_line * (int32_t)up + (int32_t)i;
 
       if (row >= surface->h)
          break;
 
       ScanoutRow(surface,
             surface->pixels + (size_t)row * surface->pitch32,
-            rgb24, src, udx_start, udx_end, udmw, ufb_x, us, up,
+            rgb24, src, udx_start, udx_end, udmw, ufb_x, up,
             skip_margin);
    }
 }
@@ -2656,7 +2599,7 @@ static void EnterLoan(bool fits)
 {
    MDFN_Surface *own  = GPU.surface;
    MDFN_Surface *loan = GPU.espec->loan;
-   const unsigned s   = GPU.upscale_shift;
+   const int32_t scale = GPU.upscale_factor;
    int32_t line;
 
    if (!loan || own == loan)
@@ -2672,9 +2615,9 @@ static void EnterLoan(bool fits)
       unsigned i;
       if (row_written[line] != ROW_OWN)
          continue;
-      for (i = 0; i < (1u << s); i++)
+      for (i = 0; i < (unsigned)scale; i++)
       {
-         const int32_t row = (line << s) + i;
+         const int32_t row = line * scale + (int32_t)i;
          if (row >= loan->h)
             break;
          /* The GPU thread scanned those rows out, so it moves them */
@@ -3153,11 +3096,11 @@ static int32_t GPU_UpdateInt(const int32_t sys_timestamp, int mode)
                {
                   /* Convert the necessary variables to the upscaled version */
                   bool on_loan;
-                  uint32_t y        = GPU.DisplayFB_CurLineYReadout << GPU.upscale_shift;
-                  uint32_t udmw     = dmw      << GPU.upscale_shift;
-                  int32_t udx_start   = dx_start << GPU.upscale_shift;
-                  int32_t udx_end     = dx_end   << GPU.upscale_shift;
-                  int32_t ufb_x       = fb_x     << GPU.upscale_shift;
+                  uint32_t y        = GPU.DisplayFB_CurLineYReadout;
+                  uint32_t udmw     = dmw      * GPU.upscale_factor;
+                  int32_t udx_start   = dx_start * GPU.upscale_factor;
+                  int32_t udx_end     = dx_end   * GPU.upscale_factor;
+                  int32_t ufb_x       = fb_x     * GPU.upscale_factor;
 
                   /* The loan is as wide as line 0 was last frame. */
                   if (     dest_line == 0
@@ -3255,7 +3198,7 @@ static int32_t GPU_UpdateInt(const int32_t sys_timestamp, int mode)
                         gpu_scanout_line(GPU.surface, dest_line, y,
                               (GPU.DisplayMode & DISP_RGB24) != 0,
                               skip_margin, udx_start, udx_end, udmw, ufb_x,
-                              GPU.vram, GPU.upscale_shift);
+                              GPU.vram, GPU.upscale_factor);
 
                      if (dest_line >= 0 && dest_line < GPU_DEST_LINE_MAX)
                         row_written[dest_line] = on_loan ? ROW_LOAN : ROW_OWN;
@@ -3278,7 +3221,7 @@ static int32_t GPU_UpdateInt(const int32_t sys_timestamp, int mode)
                      /* Line hooks index whole frame rows; a loan
                       * is never taken with a device that reads them. */
                      if (!on_loan)
-                        dest = GPU.surface->pixels + ((dest_line << GPU.upscale_shift) * GPU.surface->pitch32);
+                        dest = GPU.surface->pixels + ((dest_line * GPU.upscale_factor) * GPU.surface->pitch32);
                   }
                }
 
@@ -3303,7 +3246,7 @@ static int32_t GPU_UpdateInt(const int32_t sys_timestamp, int mode)
                                pix_clock,
                                pix_clock_div,
                                surf_pitch,
-                               (1 << GPU.upscale_shift));
+                               GPU.upscale_factor);
             }
             else
             {
@@ -3314,7 +3257,7 @@ static int32_t GPU_UpdateInt(const int32_t sys_timestamp, int mode)
                                NULL,
                                0, 0, 0, 0,
                                surf_pitch,
-                               (1 << GPU.upscale_shift));
+                               GPU.upscale_factor);
             }
 
             if(!GPU.InVBlank)
@@ -3454,8 +3397,7 @@ bool GPU_DeferredScanoutWhole(int32_t lines, int32_t *dmw)
 
 void GPU_FlushDeferredScanout(MDFN_Surface *target)
 {
-   const unsigned s = GPU.upscale_shift;
-   const unsigned up = 1u << s;
+   const int32_t up = GPU.upscale_factor;
    int32_t   pitch_pix;
    uint32_t *pixels;
    unsigned r;
@@ -3485,20 +3427,20 @@ void GPU_FlushDeferredScanout(MDFN_Surface *target)
          {
             const int32_t  dest_line = field ? rec->dest_line_other : rec->dest_line;
             const uint32_t y_up      = (uint32_t)(field ? rec->vram_y_other
-                                                        : rec->vram_y_native) << s;
+                                                        : rec->vram_y_native) * up;
             unsigned i;
 
-            for (i = 0; i < up; i++)
+            for (i = 0; i < (unsigned)up; i++)
             {
-               const int32_t row = (dest_line << s) + (int32_t)i;
+               const int32_t row = (dest_line * up) + (int32_t)i;
                if (row >= target->h)
                   break;
                ScanoutRow(target,
                      target->pixels + (size_t)row * target->pitchinpix,
-                     rec->rgb24, GPU.vram + ((y_up + i) << (10 + s)),
-                     rec->dx_start << s, rec->dx_end << s,
-                     (uint32_t)rec->dmw << s, rec->fb_x << s,
-                     s, up, false);
+                     rec->rgb24, GPU.vram + (y_up + i) * GPU.vram_pitch,
+                     rec->dx_start * up, rec->dx_end * up,
+                     (uint32_t)rec->dmw * up, rec->fb_x * up,
+                     up, false);
             }
          }
          GPU.LineWidths[rec->dest_line_other] = rec->dmw;
@@ -3514,10 +3456,10 @@ void GPU_FlushDeferredScanout(MDFN_Surface *target)
    for (r = 0; r < deferred_scanout_count; r++)
    {
       const GPU_DeferredScanline *rec = &deferred_scanouts[r];
-      const uint32_t udmw      = (uint32_t)rec->dmw      << s;
-      const int32_t  udx_start = rec->dx_start << s;
-      const int32_t  udx_end   = rec->dx_end   << s;
-      const int32_t  ufb_x     = rec->fb_x     << s;
+      const uint32_t udmw      = (uint32_t)rec->dmw      * up;
+      const int32_t  udx_start = rec->dx_start * up;
+      const int32_t  udx_end   = rec->dx_end   * up;
+      const int32_t  ufb_x     = rec->fb_x     * up;
       int field;
 
       /* Two passes: this-field row, then opposite-field row.
@@ -3528,7 +3470,7 @@ void GPU_FlushDeferredScanout(MDFN_Surface *target)
       {
          const int32_t  dest_line = field ? rec->dest_line_other : rec->dest_line;
          const uint32_t y_up      = (uint32_t)(field ? rec->vram_y_other
-                                                     : rec->vram_y_native) << s;
+                                                     : rec->vram_y_native) * up;
          /* Margin zero-fill skip - same rationale as the immediate-
           * scanout path.  Both fields' rows are checked / updated
           * independently because they live at different dest_lines
@@ -3542,12 +3484,12 @@ void GPU_FlushDeferredScanout(MDFN_Surface *target)
              && scanout_cache[dest_line].dmw      == (uint32_t)rec->dmw;
          unsigned i;
 
-         for (i = 0; i < up; i++)
+         for (i = 0; i < (unsigned)up; i++)
          {
             const uint16_t *src = GPU.vram +
-               ((y_up + i) << (10 + s));
+               (y_up + i) * GPU.vram_pitch;
             uint32_t *dest = pixels +
-               (size_t)(((dest_line << s) + i)) * pitch_pix;
+               (size_t)(((dest_line * up) + i)) * pitch_pix;
             uint32_t x;
 
             if (!skip_margin)
@@ -3563,7 +3505,6 @@ void GPU_FlushDeferredScanout(MDFN_Surface *target)
                   udx_start,
                   udx_end,
                   ufb_x,
-                  s,
                   up);
 
             if (!skip_margin)
@@ -3642,7 +3583,7 @@ void GPU_RestoreStateP1(bool load, bool sizing)
       rhi_intf_read_vram(0, 0, 1024, 512, GPU.vram);
    }
 
-   if (GPU.upscale_shift == 0)
+   if (GPU.upscale_factor == 1)
    {
       /* No upscaling, we can dump the VRAM contents directly */
       vram_new = GPU.vram;
@@ -3675,7 +3616,7 @@ void GPU_RestoreStateP1(bool load, bool sizing)
       unsigned j;
       TexCache_Tag[i] = GPU.TexCache[i].Tag;
       /* at 1x the cache's own tags are the timing tags */
-      TexCache_TimingTag[i] = GPU.upscale_shift ? GPU.TexCacheTimingTag[i] : GPU.TexCache[i].Tag;
+      TexCache_TimingTag[i] = GPU.upscale_factor > 1 ? GPU.TexCacheTimingTag[i] : GPU.TexCache[i].Tag;
 
       for(j = 0; j < 4; j++)
          TexCache_Data[i][j] = GPU.TexCache[i].Data[j];
@@ -3685,26 +3626,19 @@ void GPU_RestoreStateP1(bool load, bool sizing)
 
 void GPU_RestoreStateP2(bool load)
 {
-   if (GPU.upscale_shift > 0)
+   if (GPU.upscale_factor > 1)
    {
       if (load && vram_new)
       {
-         unsigned y;
          sw_vram_mark(0, 512);
-         /* Restore upscaled VRAM from savestate */
-         for (y = 0; y < 512; y++)
-         {
-            unsigned x;
-            for (x = 0; x < 1024; x++)
-               texel_put(&GPU, x, y, vram_new[y * 1024 + x]);
-         }
+         gpu_seed_vram(vram_new, 1);
       }
 
       vram_new = NULL;
    }
 }
 
-static void gpu_restore_state_p3(bool upload_all);
+static void gpu_restore_state_p3(bool upload_all, bool restore_vram);
 static void gpu_restore_state_snapshot(void);
 
 static int gpu_full_upload = -1;
@@ -3719,16 +3653,16 @@ static bool gpu_full_vram_upload(void)
    return gpu_full_upload != 0;
 }
 
-void GPU_RestoreStateP3(void)
+void GPU_RestoreStateP3(bool restore_vram)
 {
-   gpu_restore_state_p3(true);
+   gpu_restore_state_p3(true, restore_vram);
 }
 
 
 static void gpu_restore_state_snapshot(void)
 {
    gpu_snapshot_restoring = true;
-   gpu_restore_state_p3(false);
+   gpu_restore_state_p3(false, true);
    gpu_snapshot_restoring = false;
 }
 
@@ -3833,7 +3767,7 @@ static void gpu_upload_changed_rows(bool dirty)
    gpu_upload_cols(pcols, py0, py1);
 }
 
-static void gpu_restore_state_p3(bool upload_all)
+static void gpu_restore_state_p3(bool upload_all, bool restore_vram)
 {
    unsigned i;
    for(i = 0; i < 256; i++)
@@ -3885,17 +3819,18 @@ static void gpu_restore_state_p3(bool upload_all)
    rhi_intf_set_draw_area( GPU.ClipX0, GPU.ClipY0,
                            GPU.ClipX1, GPU.ClipY1);
 
-   if (gpu_snapshot_restoring)
+   if (restore_vram)
    {
-      if (!rhi_intf_snapshot_restore(gpu_snapshot_slot, gpu_snapshot_gen))
+      if (gpu_snapshot_restoring)
+      {
+         if (!rhi_intf_snapshot_restore(gpu_snapshot_slot, gpu_snapshot_gen))
+            rhi_intf_load_image(0, 0, 1024, 512, GPU.vram, 0, false, false);
+      }
+      else if (upload_all)
          rhi_intf_load_image(0, 0, 1024, 512, GPU.vram, 0, false, false);
+      else
+         gpu_upload_changed_rows(!rhi_intf_has_software_renderer());
    }
-   else if (upload_all)
-      rhi_intf_load_image( 0,    0,
-                           1024, 512,
-                           GPU.vram, 0, false, false);
-   else
-      gpu_upload_changed_rows(!rhi_intf_has_software_renderer());
 
    rhi_intf_set_vram_framebuffer_coords(GPU.DisplayFB_XStart, GPU.DisplayFB_YStart);
    rhi_intf_set_horizontal_display_range(GPU.HorizStart, GPU.HorizEnd);
@@ -3918,7 +3853,7 @@ int GPU_StateAction(StateMem *sm, int load, int data_only)
    /* A managed state whose snapshot is there needs no upload at all */
    bool snapshot  = load && gpu_snapshot_on
          && rhi_intf_snapshot_valid(gpu_snapshot_slot, gpu_snapshot_gen);
-   bool diff_load = load && !snapshot && GPU.upscale_shift == 0
+   bool diff_load = load && !snapshot && GPU.upscale_factor == 1
          && rhi_intf_is_type() != RHI_SOFTWARE
          && rhi_intf_context_ready()
          && !gpu_full_vram_upload();
@@ -4107,7 +4042,7 @@ int GPU_StateAction(StateMem *sm, int load, int data_only)
       SFEND
    };
 
-   if (load && GPU.upscale_shift == 0)
+   if (load && GPU.upscale_factor == 1)
    {
       /* Compare before copying: a state one frame old leaves most of VRAM
        * as it is. */
@@ -4135,7 +4070,7 @@ int GPU_StateAction(StateMem *sm, int load, int data_only)
       if (snapshot && ret)
          gpu_restore_state_snapshot();
       else
-         gpu_restore_state_p3(!(diff_load && ret));
+         gpu_restore_state_p3(!(diff_load && ret), true);
       if (fbw && ret)
       {
          if (fbw_rows)
@@ -4171,15 +4106,20 @@ unsigned GPU_get_display_change_count(void)
    return GPU.display_change_count;
 }
 
-void GPU_set_dither_upscale_shift(uint8_t factor)
+void GPU_set_dither_scale(uint8_t factor)
 {
+   unsigned x;
+   if (factor == GPU.dither_scale)
+      return;
    gpu_thread_settle();
-   GPU.dither_upscale_shift = factor;
+   GPU.dither_scale = factor;
+   for (x = 0; x < sizeof(gpu_dither_columns); x++)
+      gpu_dither_columns[x] = (x / factor) & 3;
 }
 
-uint8_t GPU_get_upscale_shift(void)
+uint8_t GPU_get_upscale_factor(void)
 {
-   return GPU.upscale_shift;
+   return GPU.upscale_factor;
 }
 
 uint32_t GPU_get_vertical_range_lines(void)
@@ -4195,6 +4135,13 @@ uint32_t GPU_get_crop_window(void)
 bool GPU_DMACanWrite(void)
 {
    return CalcFIFOReadyBit();
+}
+
+/* A partial GP0 upload already wrote its prefix to CPU VRAM. Its GPU
+ * upload is published only when the final word arrives. */
+bool GPU_vram_upload_pending(void)
+{
+   return GPU.InCmd == INCMD_FBWRITE;
 }
 
 uint16_t *GPU_get_vram(void)

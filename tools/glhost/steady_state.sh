@@ -70,6 +70,7 @@ while IFS='|' read -r name preempt vars at; do
 done <<LANES
 plain||
 4x||${P}_internal_resolution=4x
+switch3||${P}_internal_resolution=2x|300:${P}_internal_resolution=3x
 hdr_aces2||${P}_color_format=30bit_hdr;${P}_hdr_display_transform=aces2full
 hdr_post||${P}_color_format=30bit_hdr;${P}_hdr_bloom=standard;${P}_hdr_chromatic=heavy
 composite||${P}_video_cable=composite

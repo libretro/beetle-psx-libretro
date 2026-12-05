@@ -86,7 +86,7 @@ typedef struct
  * of pitchinpix*height entries. Returns NULL on allocation
  * failure (caller must check). Width and pitchinpix are normally
  * equal; the libretro driver picks them based on
- * MEDNAFEN_CORE_GEOMETRY_MAX_W and the current upscale shift.
+ * MEDNAFEN_CORE_GEOMETRY_MAX_W and the current scale factor.
  */
 static INLINE MDFN_Surface *MDFN_Surface_New(uint32_t width, uint32_t height,
       uint32_t pitchinpix)

@@ -29,8 +29,8 @@
  * Layout the deinterlacer assumes:
  *
  *   - The surface holds an interlaced framebuffer where the GPU just
- *     wrote one field's row blocks.  At upscale shift s, each native
- *     scanline takes up `1 << s` consecutive rows in the surface.
+ *     wrote one field's row blocks. At scale `up`, each native scanline
+ *     occupies `up` consecutive rows in the surface.
  *   - For a frame's field f, this-field row blocks are at native
  *     line indices `f, f+2, f+4, ..., f + 2*(field_h - 1)`; the
  *     opposite field's row blocks (at f^1, f^1+2, ...) still hold
@@ -109,7 +109,7 @@ void Deinterlacer_ClearState(Deinterlacer *d)
 /*
  * Per-mode inner loops.  Each one runs `field_h` iterations and
  * reads/writes upscaled row blocks.  pitch_pix is the surface pitch
- * in pixels, up = 1 << s, copy_pix = surface_w << s if you want to
+ * in pixels, copy_pix = surface_w * scale if you want to
  * copy padding too, but we use the active native width from
  * LineWidths to avoid clobbering the opposite field's pixels past
  * the active area (matters for BOB_OFFSET when WEAVE is the
@@ -120,9 +120,8 @@ void Deinterlacer_ClearState(Deinterlacer *d)
  */
 static void deint_bob_offset(uint32_t *pixels, int32_t pitch_pix,
       const MDFN_Rect *DisplayRect, const int32_t *LineWidths,
-      bool field, unsigned s)
+      bool field, unsigned up)
 {
-   const unsigned up      = 1u << s;
    const int32_t  field_h = DisplayRect->h / 2;
    const int32_t  dy      = DisplayRect->y;
    const int32_t  rect_end_native = dy + DisplayRect->h;
@@ -141,9 +140,9 @@ static void deint_bob_offset(uint32_t *pixels, int32_t pitch_pix,
       const int32_t  blank_line = first_dly - 2;
       if (blank_line >= 0)
       {
-         const size_t   copy_pix = (size_t)LineWidths[(int32_t)field + dy] << s;
+         const size_t   copy_pix = (size_t)LineWidths[(int32_t)field + dy] * up;
          uint32_t      *dst      = pixels
-            + (size_t)(blank_line << s) * pitch_pix;
+            + (size_t)(blank_line * up) * pitch_pix;
          unsigned u;
          for (u = 0; u < up; u++)
          {
@@ -159,7 +158,7 @@ static void deint_bob_offset(uint32_t *pixels, int32_t pitch_pix,
    {
       const int32_t   src_native = (k * 2) + (int32_t)field + dy;
       const int32_t   dly        = (k * 2) + (int32_t)field + 1 + dy;
-      const size_t    copy_pix   = (size_t)LineWidths[src_native] << s;
+      const size_t    copy_pix   = (size_t)LineWidths[src_native] * up;
       const uint32_t *src;
       uint32_t       *dst;
       unsigned u;
@@ -167,8 +166,8 @@ static void deint_bob_offset(uint32_t *pixels, int32_t pitch_pix,
       if (dly >= rect_end_native)
          continue;
 
-      src = pixels + (size_t)(src_native << s) * pitch_pix + DisplayRect->x;
-      dst = pixels + (size_t)(dly        << s) * pitch_pix + DisplayRect->x;
+      src = pixels + (size_t)(src_native * up) * pitch_pix + DisplayRect->x;
+      dst = pixels + (size_t)(dly        * up) * pitch_pix + DisplayRect->x;
 
       for (u = 0; u < up; u++)
          memcpy(dst + (size_t)u * pitch_pix,
@@ -203,7 +202,7 @@ static void deint_bob_offset(uint32_t *pixels, int32_t pitch_pix,
  */
 static bool deint_weave(Deinterlacer *d, uint32_t *pixels, int32_t pitch_pix,
       MDFN_Rect *DisplayRect, const int32_t *LineWidths,
-      bool field, unsigned s)
+      bool field, unsigned up)
 {
    const bool weave_good = (d->StateValid && d->PrevDRect_h == DisplayRect->h);
    const int32_t XReposition = (weave_good && DisplayRect->x > d->PrevDRect_x)
@@ -211,17 +210,16 @@ static bool deint_weave(Deinterlacer *d, uint32_t *pixels, int32_t pitch_pix,
 
    if (XReposition)
    {
-      const unsigned up      = 1u << s;
       const int32_t  field_h = DisplayRect->h / 2;
       const int32_t  dy      = DisplayRect->y;
-      const size_t   shift_pix = (size_t)XReposition << s;
+      const size_t   shift_pix = (size_t)XReposition * up;
       int32_t        k;
 
       for (k = 0; k < field_h; k++)
       {
          const int32_t  src_native = (k * 2) + (int32_t)field + dy;
-         const size_t   copy_pix   = (size_t)LineWidths[src_native] << s;
-         uint32_t      *base       = pixels + (size_t)(src_native << s) * pitch_pix;
+         const size_t   copy_pix   = (size_t)LineWidths[src_native] * up;
+         uint32_t      *base       = pixels + (size_t)(src_native * up) * pitch_pix;
          unsigned u;
          for (u = 0; u < up; u++)
          {
@@ -290,7 +288,7 @@ static bool deint_weave(Deinterlacer *d, uint32_t *pixels, int32_t pitch_pix,
  *
  * Upscaling:
  *   Motion detection runs at NATIVE resolution to bound history
- *   size regardless of psx_gpu_upscale_shift.  The chosen
+ *   size regardless of psx_gpu_software_scale.  The chosen
  *   weave/interpolate output for each native pixel is replicated
  *   across the upscale row/col block.
  *
@@ -615,9 +613,9 @@ static void deint_fastmad(
       int32_t          pitch_pix,
       const MDFN_Rect *DisplayRect,
       bool             field,
-      unsigned         s)
+      unsigned         up)
 {
-   const int       upscale  = 1 << s;
+   const int       upscale  = (int)up;
    const int       w_native = (DisplayRect->w > 0)
                               ? DisplayRect->w
                               : (pitch_pix / upscale);
@@ -736,7 +734,7 @@ static void deint_fastmad(
 void Deinterlacer_Process(Deinterlacer *d, MDFN_Surface *surface,
       MDFN_Rect *DisplayRect, int32_t *LineWidths, const bool field)
 {
-   const unsigned s          = psx_gpu_upscale_shift;
+   const unsigned up         = psx_gpu_software_scale;
    uint32_t      *pixels     = surface->pixels;
    const int32_t  pitch_pix  = surface->pitchinpix;
    const int32_t  prev_h     = DisplayRect->h;
@@ -787,7 +785,7 @@ void Deinterlacer_Process(Deinterlacer *d, MDFN_Surface *surface,
 
       case DEINT_WEAVE:
          (void)deint_weave(d, pixels, pitch_pix, DisplayRect,
-               LineWidths, field, s);
+               LineWidths, field, up);
          break;
 
       case DEINT_BOB:
@@ -795,13 +793,13 @@ void Deinterlacer_Process(Deinterlacer *d, MDFN_Surface *surface,
          break;
 
       case DEINT_FASTMAD:
-         deint_fastmad(d, pixels, pitch_pix, DisplayRect, field, s);
+         deint_fastmad(d, pixels, pitch_pix, DisplayRect, field, up);
          break;
 
       case DEINT_BOB_OFFSET:
       default:
          deint_bob_offset(pixels, pitch_pix, DisplayRect,
-               LineWidths, field, s);
+               LineWidths, field, up);
          break;
    }
 

@@ -45,7 +45,7 @@
  *     0x108420 borrow mask has a bit above lane 15);
  *   - ME_LIT: keep the destination word where its 0x8000 bit is set;
  *   - store (pix & 0x7FFF) | MaskSetOR.
- * Caller gates on upscale_shift == 0 (texel_put then reduces to a
+ * Caller gates on upscale_factor == 1 (texel_put then reduces to a
  * single vram_put into the native row) and on a contiguous run within
  * [0,1023] (sprite x is clipped to ClipX0..ClipX1, so no x==1024 wrap).
  */
@@ -275,7 +275,7 @@ static void DrawSprite_##SUFFIX(PS_GPU *gpu, int32_t x_arg, int32_t y_arg, int32
          /* Native-res flat-fill fast path.  Textured sprites and any \
           * upscale stay scalar; the run is within [ClipX0,ClipX1] so \
           * it never crosses the x==1024 VRAM wrap. */ \
-         if (!(T_LIT) && gpu->upscale_shift == 0) \
+         if (!(T_LIT) && gpu->upscale_factor == 1) \
          { \
             int _vn = DrawSpriteFillVec(gpu, x_start, y, x_bound - x_start, \
                   fill_color, (BM_VAL), (ME_LIT)); \
