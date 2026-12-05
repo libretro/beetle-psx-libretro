@@ -1333,7 +1333,7 @@ static void rec_io(struct lightrec_cstate *state,
 
 static u32 rec_ram_mask(const struct lightrec_state *state)
 {
-	return (RAM_SIZE << (state->mirrors_mapped * 2)) - 1;
+	return (state->mirrors_mapped ? RAM_WINDOW_SIZE : state->ram_size) - 1;
 }
 
 static u32 rec_io_mask(const struct lightrec_state *state)
@@ -1394,6 +1394,7 @@ static void rec_store_invalidate_blocks(struct lightrec_cstate *cstate,
 					const struct block *block,
 					u16 offset)
 {
+	const struct lightrec_state *state = cstate->state;
 	struct regcache *reg_cache = cstate->reg_cache;
 	union code c = block->opcode_list[offset].c;
 	jit_state_t *_jit = block->_jit;
@@ -1425,14 +1426,15 @@ static void rec_store_invalidate_blocks(struct lightrec_cstate *cstate,
 	lightrec_free_reg(reg_cache, rs);
 
 	/* Word index within RAM */
-	jit_andi(tmp, tmp, 0x1FFFFF);
+	jit_andi(tmp, tmp, state->ram_size - 1);
 	jit_rshi_u(tmp, tmp, 2);
 
 	/* Load the bitmap word */
 	jit_rshi_u(tmp2, tmp, 5);
 	jit_lshi(tmp2, tmp2, 2);
 	jit_add_state(tmp2, tmp2);
-	jit_ldxi_ui(tmp2, tmp2, lightrec_offset(code_walk_map));
+	jit_ldxi_ui(tmp2, tmp2, lightrec_offset(code_lut)
+		    + lightrec_lut_entries(state->ram_size) * lut_elm_size(state));
 
 	/* Test the bit for this word */
 	jit_andi(tmp, tmp, 0x1f);
@@ -1617,7 +1619,7 @@ static void rec_store_direct_no_invalidate(struct lightrec_cstate *cstate,
 					   jit_code_t swap_code)
 {
 	const struct lightrec_state *state = cstate->state;
-	u32 ram_size = state->mirrors_mapped ? RAM_SIZE * 4 : RAM_SIZE;
+	u32 ram_size = rec_ram_mask(state) + 1;
 	struct regcache *reg_cache = cstate->reg_cache;
 	union code c = block->opcode_list[offset].c;
 	jit_state_t *_jit = block->_jit;
@@ -1711,7 +1713,7 @@ static void rec_store_direct(struct lightrec_cstate *cstate, const struct block 
 			     u16 offset, jit_code_t code, jit_code_t swap_code)
 {
 	const struct lightrec_state *state = cstate->state;
-	u32 ram_size = state->mirrors_mapped ? RAM_SIZE * 4 : RAM_SIZE;
+	u32 ram_size = rec_ram_mask(state) + 1;
 	struct regcache *reg_cache = cstate->reg_cache;
 	union code c = block->opcode_list[offset].c;
 	jit_state_t *_jit = block->_jit;
@@ -1743,7 +1745,7 @@ static void rec_store_direct(struct lightrec_cstate *cstate, const struct block 
 	lightrec_free_reg(reg_cache, rs);
 	tmp = lightrec_alloc_reg_temp(reg_cache, _jit);
 
-	mask = c.i.op == OP_SW ? RAM_SIZE - 1 : (RAM_SIZE - 1) & ~3;
+	mask = c.i.op == OP_SW ? state->ram_size - 1 : (state->ram_size - 1) & ~3;
 
 	if (different_offsets) {
 		reg_imm = lightrec_alloc_reg_temp_with_value(reg_cache, _jit, mask);
@@ -1829,7 +1831,7 @@ static void rec_store_direct(struct lightrec_cstate *cstate, const struct block 
 
 /* Store through a register the optimizer could not place (IO_DIRECT, or a
  * guarded $sp/$gp access): test the address at run time and store inline
- * when it is the first 2 MiB of RAM or the scratchpad, else call the
+ * when it is in physical RAM or the scratchpad, else call the
  * wrapper. Both the base and the final address must be in the region, so
  * the inline "(rs & mask) + imm" form is the true address, and the code
  * LUT the store clears covers it (a mirror would index past the LUT).
@@ -1840,6 +1842,7 @@ static void rec_store_guarded(struct lightrec_cstate *cstate,
 			      jit_code_t code, jit_code_t swap_code,
 			      bool invalidate)
 {
+	const struct lightrec_state *state = cstate->state;
 	struct regcache *reg_cache = cstate->reg_cache;
 	const union code c = block->opcode_list[offset].c;
 	jit_state_t *_jit = block->_jit;
@@ -1859,10 +1862,10 @@ static void rec_store_guarded(struct lightrec_cstate *cstate,
 	jit_andi(tmp, rs, 0x1fffffff);
 	lightrec_free_reg(reg_cache, rs);
 
-	to_slow1 = jit_bgei_u(tmp, RAM_SIZE);
+	to_slow1 = jit_bgei_u(tmp, state->ram_size);
 	if (imm)
 		jit_addi(tmp, tmp, imm);
-	to_ram = jit_blti_u(tmp, RAM_SIZE);
+	to_ram = jit_blti_u(tmp, state->ram_size);
 	to_slow2 = jit_jmpi();
 
 	jit_patch(to_slow1);
@@ -2159,7 +2162,7 @@ static void rec_load_direct_guarded_io(struct lightrec_cstate *cstate,
 	 * unbacked or uses a different offset, so it must go through the wrapper.
 	 * Take the inline fast path only for the three backed ranges; branch to
 	 * the wrapper cold path otherwise. */
-	to_ram = jit_blti_u(tmp, RAM_SIZE << 2);	/* < 0x800000: RAM+mirrors */
+	to_ram = jit_blti_u(tmp, RAM_WINDOW_SIZE);	/* < 0x800000: RAM+mirrors */
 	/* scratchpad: 0x1f800000..0x1f800400 */
 	jit_subi(tmp, tmp, 0x1f800000);
 	to_scratch = jit_blti_u(tmp, 0x400);
@@ -2195,6 +2198,7 @@ static void rec_load_ram_guarded(struct lightrec_cstate *cstate,
 				 jit_code_t code, jit_code_t swap_code,
 				 bool is_unsigned)
 {
+	const struct lightrec_state *state = cstate->state;
 	struct regcache *reg_cache = cstate->reg_cache;
 	const union code c = block->opcode_list[offset].c;
 	jit_state_t *_jit = block->_jit;
@@ -2217,7 +2221,7 @@ static void rec_load_ram_guarded(struct lightrec_cstate *cstate,
 	tmp = lightrec_alloc_reg_temp(reg_cache, _jit);
 
 	/* Take the fast masked RAM access only when both the base and the final
-	 * address land in the low 2 MiB of physical RAM, where masking is the
+	 * address land in physical RAM, where masking is the
 	 * identity and the fast path's "(rs & ram_mask) + imm" addressing is
 	 * guaranteed to equal the true "kunseg(rs + imm) & ram_mask". Admitting
 	 * mirror-region or boundary-crossing addresses would let the two
@@ -2225,16 +2229,16 @@ static void rec_load_ram_guarded(struct lightrec_cstate *cstate,
 	 * or past the host mapping); those go through the wrapper.
 	 *
 	 *   base = rs & 0x1fffffff           (kunseg, segment bits cleared)
-	 *   if base >= RAM_SIZE       -> slow (scratchpad / I/O / BIOS / mirror)
+	 *   if base >= ram_size        -> slow (scratchpad / I/O / BIOS / mirror)
 	 *   addr = base + imm
-	 *   if addr >= RAM_SIZE (unsigned, also catches imm underflow) -> slow */
+	 *   if addr >= ram_size (unsigned, also catches imm underflow) -> slow */
 	jit_andi(tmp, rs, 0x1fffffff);
 	lightrec_free_reg(reg_cache, rs);
 
-	to_slow = jit_bgei_u(tmp, RAM_SIZE);
+	to_slow = jit_bgei_u(tmp, state->ram_size);
 	if (c.i.imm)
 		jit_addi(tmp, tmp, (s16)c.i.imm);
-	to_hot = jit_blti_u(tmp, RAM_SIZE);
+	to_hot = jit_blti_u(tmp, state->ram_size);
 	lightrec_free_reg(reg_cache, tmp);
 
 	jit_patch(to_slow);
@@ -2351,7 +2355,7 @@ static void rec_load_direct(struct lightrec_cstate *cstate,
 	if (state->offset_ram == state->offset_bios &&
 	    state->offset_ram == state->offset_scratch) {
 		if (!state->mirrors_mapped)
-			addr_mask = 0x1f800000 | (RAM_SIZE - 1);
+			addr_mask = 0x1f800000 | (state->ram_size - 1);
 		else
 			addr_mask = 0x1fffffff;
 
@@ -2384,7 +2388,7 @@ static void rec_load_direct(struct lightrec_cstate *cstate,
 		to_not_ram = jit_bmsi(addr_reg, BIT(28));
 
 		/* Convert to KUNSEG and avoid RAM mirrors */
-		jit_andi(rt, addr_reg, RAM_SIZE - 1);
+		jit_andi(rt, addr_reg, state->ram_size - 1);
 
 		if (state->offset_ram)
 			jit_movi(tmp, state->offset_ram);
@@ -3350,7 +3354,9 @@ static void rec_meta_SWU(struct lightrec_cstate *state,
 			 u16 offset)
 {
 	_jit_name(block->_jit, __func__);
-	rec_store(state, block, offset, jit_code_unstr, jit_code_bswapr_ui);
+	/* A fused store can overlap two code words. The RAM callback
+	 * tests both and revalidates the whole written span. */
+	rec_io(state, block, offset, true, false);
 }
 
 static void unknown_opcode(struct lightrec_cstate *state,

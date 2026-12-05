@@ -72,7 +72,7 @@ static INLINE void   StoreU32_LE(uint32_t *a, const uint32_t v) { *a = v; }
 /*
  * MultiAccessSizeMem: fixed-size byte buffer that supports aligned
  * 8/16/24/32-bit access against the same backing storage.  Used for
- * MainRAM (2 MB), BIOSROM (512 KB), ScratchRAM (1 KB), PIOMem (64 KB).
+ * MainRAM (2 or 8 MB), BIOSROM (512 KB), ScratchRAM (1 KB), PIOMem (64 KB).
  *
  * The constructor pattern (MultiAccessSizeMem_New(N)) returns a calloc-d
  * struct with init'd storage; MultiAccessSizeMem_Attach binds an

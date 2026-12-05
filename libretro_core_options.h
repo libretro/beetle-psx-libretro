@@ -176,6 +176,20 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "100%"
    },
    {
+      BEETLE_OPT(enable_8mb_ram),
+      "Enable 8 MB RAM (Restart Required)",
+      NULL,
+      "Expand main RAM from 2 MB to 8 MB for compatible software. Reload content to apply this option.",
+      NULL,
+      "system",
+      {
+         { "disabled", NULL },
+         { "enabled",  NULL },
+         { NULL, NULL },
+      },
+      "disabled"
+   },
+   {
       BEETLE_OPT(gpu_overclock),
       "GPU Rasterizer Overclock",
       NULL,

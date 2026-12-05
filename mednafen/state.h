@@ -63,10 +63,15 @@ extern "C" {
 #endif
 
 int MDFNSS_SaveSM(void *st, int a, int b, const void *c, const void *d, const void *e);
-int MDFNSS_LoadSM(void *st, int a, int b);
+/* Validate and consume the header without restoring any state. */
+bool MDFNSS_ReadStateHeader(StateMem *st, uint32_t *version);
 
 int MDFNSS_StateAction(void *st, int load, int data_only,
       SFORMAT *sf, const char *name);
+
+/* Check the recorded size without advancing the input or restoring data. */
+bool MDFNSS_StateFieldSizeMatches(const StateMem *st, SFORMAT *sf,
+      const char *section, const char *field);
 
 /* Map for MDFNSTATE_DIFF loads: one entry per chunk_bytes of the entry
  * (at most 127 blocks per chunk). Entries of loaded chunks are written,
