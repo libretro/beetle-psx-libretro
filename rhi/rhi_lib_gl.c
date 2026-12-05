@@ -4191,8 +4191,10 @@ static void gl_draw_rect(gl_renderer *renderer, GLint rect,
  * color-copy pass clears stencil only over the uploaded rectangle. A second,
  * stencil-only pass sets protected pixels from alpha, without discarding
  * pixels during color conversion or scanning the upload on the CPU. */
+/* The colour from the bound native texture and the mask bit into the
+ * stencil; without color, the stencil alone. */
 static void gl_renderer_upload_color_and_stencil(gl_renderer *renderer,
-      unsigned x0, unsigned y0, unsigned x1, unsigned y1)
+      unsigned x0, unsigned y0, unsigned x1, unsigned y1, bool color)
 {
    const GLint *loc = renderer->image_load_loc;
    GLboolean depth;
@@ -4205,6 +4207,8 @@ static void gl_renderer_upload_color_and_stencil(gl_renderer *renderer,
    glStencilFunc(GL_ALWAYS, 0, 1);
    glUseProgram(renderer->image_load_program->id);
    glUniform1ui(loc[GL_LOAD_LOC_MASK_PASS], 0);
+   if (!color)
+      glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
    gl_draw_rect(renderer, loc[GL_LOAD_LOC_RECT], x0, y0, x1, y1);
 
    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
@@ -4257,7 +4261,7 @@ static bool gl_renderer_seed_vram(gl_renderer *renderer,
    glDisable(GL_BLEND);
    gl_framebuffer_bind(renderer->fb_out_fbo, scaled);
    gl_renderer_upload_color_and_stencil(renderer, 0, 0,
-         VRAM_WIDTH_PIXELS, VRAM_HEIGHT);
+         VRAM_WIDTH_PIXELS, VRAM_HEIGHT, true);
    glEnable(GL_SCISSOR_TEST);
    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
    return glGetError() == GL_NO_ERROR;
@@ -4389,6 +4393,109 @@ failed:
    /* Consume allocation errors before subsequent VRAM reads check GL state. */
    while (glGetError() != GL_NO_ERROR)
       ;
+   return false;
+}
+
+static void gl_resolve_vram_sync(gl_renderer *renderer);
+static bool gl_blit_fb_out(gl_renderer *renderer, gl_texture *dst,
+      unsigned dst_scale, unsigned x, unsigned y, unsigned w, unsigned h);
+
+/* A scale change in the same storage: the scaled image goes from the old
+ * attachments to the new ones on the GPU, through a native-size image of
+ * its own format (the sub-pixel the CPU readback took, replicated as the
+ * seed does), so nothing is read back, nothing waits, and byte and fp16
+ * storage keep their precision. The native mirror is made current and
+ * kept, the mask bit drawn from it into the new stencil. */
+static bool gl_rescale_scaled_vram(gl_renderer *renderer,
+      unsigned scale, GLenum format, bool needs_blend)
+{
+#ifdef GL_READ_FRAMEBUFFER
+   unsigned width = VRAM_WIDTH_PIXELS * scale;
+   unsigned height = VRAM_HEIGHT * scale;
+   const GLint *loc = renderer->image_load_loc;
+   gl_texture color = {0};
+   gl_texture blend = {0};
+   gl_texture depth = {0};
+   gl_texture native = {0};
+
+   if (!gl_caps.fp_glBlitFramebuffer || !renderer->fb_out.id ||
+       format != renderer->fb_out_internal_format)
+      return false;
+
+   while (glGetError() != GL_NO_ERROR)
+      ;
+   glDisable(GL_SCISSOR_TEST);
+   glDisable(GL_BLEND);
+   glDisable(GL_DEPTH_TEST);
+   gl_resolve_vram_sync(renderer);
+
+   if (!gl_texture_init(&color, width, height, format) ||
+       (needs_blend && !gl_texture_init(&blend, width, height, GL_RGBA8)) ||
+       !gl_texture_init(&depth, width, height, GL_DEPTH24_STENCIL8) ||
+       !gl_texture_init(&native, VRAM_WIDTH_PIXELS, VRAM_HEIGHT, format) ||
+       !gl_blit_fb_out(renderer, &native, 1, 0, 0,
+            VRAM_WIDTH_PIXELS, VRAM_HEIGHT))
+      goto failed;
+
+   if (!gl_framebuffer_configure(renderer->fb_out_fbo, &color, &depth))
+   {
+      gl_framebuffer_configure(renderer->fb_out_fbo, &renderer->fb_out,
+            &renderer->fb_out_depth);
+      goto failed;
+   }
+
+   glBindFramebuffer(GL_READ_FRAMEBUFFER, renderer->vram_sync_read_fbo);
+#ifdef HAVE_OPENGLES3
+   glFramebufferTexture2D(GL_READ_FRAMEBUFFER,
+         GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, native.id, 0);
+#else
+   glFramebufferTexture(GL_READ_FRAMEBUFFER,
+         GL_COLOR_ATTACHMENT0, native.id, 0);
+#endif
+   glReadBuffer(GL_COLOR_ATTACHMENT0);
+   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, renderer->fb_out_fbo);
+   gl_caps.fp_glBlitFramebuffer(0, 0, VRAM_WIDTH_PIXELS, VRAM_HEIGHT,
+         0, 0, (GLint)width, (GLint)height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+   glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+
+   glActiveTexture(GL_TEXTURE0);
+   glBindTexture(GL_TEXTURE_2D, renderer->fb_texture.id);
+   glUseProgram(renderer->image_load_program->id);
+   glUniform1i(loc[GL_LOAD_LOC_FB_TEXTURE], 0);
+   glUniform1ui(loc[GL_LOAD_LOC_UPSCALING], 1);
+   glUniform1ui(loc[GL_LOAD_LOC_CONVERSION], 0);
+   gl_framebuffer_bind(renderer->fb_out_fbo, &color);
+   gl_renderer_upload_color_and_stencil(renderer, 0, 0,
+         VRAM_WIDTH_PIXELS, VRAM_HEIGHT, false);
+   glEnable(GL_SCISSOR_TEST);
+   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+   if (glGetError() != GL_NO_ERROR)
+   {
+      gl_framebuffer_configure(renderer->fb_out_fbo, &renderer->fb_out,
+            &renderer->fb_out_depth);
+      goto failed;
+   }
+
+   glDeleteTextures(1, &native.id);
+   glDeleteTextures(1, &renderer->fb_out.id);
+   renderer->fb_out = color;
+   glDeleteTextures(1, &renderer->blend_texture.id);
+   renderer->blend_texture = blend;
+   glDeleteTextures(1, &renderer->fb_out_depth.id);
+   renderer->fb_out_depth = depth;
+   return true;
+
+failed:
+   glDeleteTextures(1, &color.id);
+   glDeleteTextures(1, &blend.id);
+   glDeleteTextures(1, &depth.id);
+   glDeleteTextures(1, &native.id);
+   glEnable(GL_SCISSOR_TEST);
+   while (glGetError() != GL_NO_ERROR)
+      ;
+#else
+   (void)renderer; (void)scale; (void)format; (void)needs_blend;
+#endif
    return false;
 }
 
@@ -6446,6 +6553,7 @@ static bool retro_refresh_variables(gl_renderer *renderer)
    uint8_t depth                  = 16;
    enum dither_mode dither_mode   = DITHER_NATIVE;
    bool rebuild_fb_out;
+   bool scale_only;
    bool reconfigure_frontend;
    bool byte_color_storage;
 
@@ -6553,6 +6661,11 @@ static bool retro_refresh_variables(gl_renderer *renderer)
       upscaling != renderer->internal_upscaling ||
       depth != renderer->internal_color_depth ||
       byte_color_storage != renderer->byte_color_storage;
+   /* Only the scale: the GPU carries the image over (gl_rescale_scaled_vram) */
+   scale_only = rebuild_fb_out &&
+      depth == renderer->internal_color_depth &&
+      byte_color_storage == renderer->byte_color_storage &&
+      !(new_software_fb && !has_software_fb);
    GPU_ThreadSettle();
    if (!gl_draw_buffer_is_empty(renderer->command_buffer))
       gl_renderer_draw(renderer);
@@ -6573,7 +6686,7 @@ static bool retro_refresh_variables(gl_renderer *renderer)
 
    /* Finish old-policy work and seed any new CPU owner from the old GPU
     * owner before changing the option or replacing the attachments. */
-   if (!has_software_fb && (rebuild_fb_out || new_software_fb) &&
+   if (!has_software_fb && ((rebuild_fb_out && !scale_only) || new_software_fb) &&
          !rhi_intf_read_vram(0, 0, VRAM_WIDTH_PIXELS, VRAM_HEIGHT, GPU_get_vram()))
    {
       new_software_fb = false;
@@ -6606,6 +6719,14 @@ static bool retro_refresh_variables(gl_renderer *renderer)
       if (psx_hdr_active)
          texture_storage = renderer->fb_out_fp16 ? GL_RGBA16F : GL_RGBA8;
 
+      if (scale_only && gl_rescale_scaled_vram(renderer, upscaling,
+               texture_storage, byte_color_storage && depth == 16))
+         goto framebuffer_rescaled;
+      /* The GPU path could not run: seed from a readback, as below */
+      if (scale_only && !has_software_fb &&
+            !rhi_intf_read_vram(0, 0, VRAM_WIDTH_PIXELS, VRAM_HEIGHT, GPU_get_vram()))
+         goto framebuffer_kept;
+
       /* The software renderer can be authoritative for guest reads while
        * the GPU still owns a different picture. Keep the two VRAMs separate. */
       if (has_software_fb)
@@ -6626,6 +6747,7 @@ static bool retro_refresh_variables(gl_renderer *renderer)
       if (!seeded)
          goto framebuffer_kept;
 
+framebuffer_rescaled:
       renderer->presented_resolution = 0;
       gl_state_snapshots_clear(renderer);
       renderer->fb_out_internal_format = texture_storage;
@@ -9312,7 +9434,7 @@ void rhi_gl_load_image(
    /* Bind the output framebuffer */
    gl_framebuffer_bind(renderer->fb_out_fbo, &renderer->fb_out);
 
-   gl_renderer_upload_color_and_stencil(renderer, x_start, y_start, x_end, y_end);
+   gl_renderer_upload_color_and_stencil(renderer, x_start, y_start, x_end, y_end, true);
 
    if (scissor_was_enabled)
       glEnable(GL_SCISSOR_TEST);

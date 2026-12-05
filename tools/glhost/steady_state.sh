@@ -13,7 +13,10 @@
 # read back no more than the 16-bit target does (within a tenth). No lane
 # may link a GL program inside retro_run: the copy, readback packing, cable
 # and HDR post programs are built with the renderer or on an option change
-# (the live lane switches the cable and HDR post on mid-run).
+# (the live lane switches the cable and HDR post on mid-run). An Internal
+# GPU Resolution change under a still 32 bpp picture (1x to 3x) carries
+# the scaled image over on the GPU: nothing read back, the picture kept to
+# the pixel rather than cut to 15 bits.
 #
 # Usage (from the repository root, after a HAVE_HW=1 build):
 #   sh tools/glhost/steady_state.sh [core.so]
@@ -79,5 +82,28 @@ rollback|2|${P}_renderer_software_fb=disabled
 rollback_hdr|2|${P}_renderer_software_fb=disabled;${P}_color_format=64bit_scrgb
 rollback_32|2|${P}_renderer_software_fb=disabled;${P}_depth=32bpp
 LANES
+
+python3 tools/glhost/gen_copy_exe.py "$OUT/still.exe"
+GLHOST_VARS="${P}_renderer=hardware_gl;${P}_internal_resolution=1x;${P}_depth=32bpp" \
+   GLHOST_VARS_AT="90:${P}_internal_resolution=3x" \
+   tools/glhost/glhost "$CORE" "$OUT/still.exe" - 150 "$OUT/rescale" \
+   > "$OUT/rescale.log" 2>&1 || { cat "$OUT/rescale.log"; exit 1; }
+b=$(sed -n 's/.*steady state: \([0-9]*\) bytes read back.*/\1/p' "$OUT/rescale.log")
+printf '%-10s %s bytes read back across the switch\n' rescale "${b:-?}"
+[ "${b:-1}" = 0 ] || fail=1
+python3 - "$OUT/rescale/frame_0060.ppm" "$OUT/rescale/frame_0150.ppm" <<'EOF' || fail=1
+import sys
+def ppm(p):
+    d = open(p, 'rb').read(); parts = d.split(b'\n', 3)
+    w, h = map(int, parts[1].split()); return w, h, parts[3]
+w1, h1, a = ppm(sys.argv[1]); w2, h2, b = ppm(sys.argv[2])
+if (w2, h2) != (3 * w1, 3 * h1):
+    print('rescale    not drawn at 3x: %dx%d' % (w2, h2)); sys.exit(1)
+diff = sum(a[3 * (y * w1 + x):3 * (y * w1 + x) + 3] !=
+           b[3 * (3 * y * w2 + 3 * x):3 * (3 * y * w2 + 3 * x) + 3]
+           for y in range(h1) for x in range(w1))
+print('rescale    %d of %d pixels changed across the switch' % (diff, w1 * h1))
+sys.exit(1 if diff else 0)
+EOF
 [ "$fail" = 0 ] || exit 1
 echo "glhost: steady state lanes passed"
