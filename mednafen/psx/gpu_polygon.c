@@ -1250,6 +1250,15 @@ static INLINE void DrawSpan_##SUFFIX(PS_GPU *gpu, int y, int32_t wrapped_y, unsi
       wrapped_y -= 512 * scale; \
    row = gpu->vram + (uint32_t)wrapped_y * gpu->vram_pitch; \
    dither_y = (gpu->dither_scale == 1 ? (unsigned)wrapped_y : native_y) & 3; \
+   /* Flat opaque spans can write the same word without reading VRAM. */ \
+   if (!(TEXTURED_LIT) && !(GOURAUD_LIT) && (BM_VAL) < 0 && !(ME_LIT)) \
+   { \
+      const unsigned color_shift = COORD_FBS + COORD_POST_PADDING + 3; \
+      const uint16_t color = (ig.r >> color_shift) | ((ig.g >> color_shift) << 5) \
+         | ((ig.b >> color_shift) << 10) | gpu->MaskSetOR; \
+      gpu_fill_span(row + x, w, color); \
+      return; \
+   } \
    /* The clipped span is contiguous in its destination row. */ \
    if (!(TEXTURED_LIT)) \
    { \

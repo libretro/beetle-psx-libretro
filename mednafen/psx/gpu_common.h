@@ -46,6 +46,36 @@ static INLINE int32_t gpu_wrap_draw_coord(int32_t coordinate, int32_t scale)
    return coordinate;
 }
 
+/* Solid, unmasked writes to one contiguous segment of a VRAM row. */
+static INLINE void gpu_fill_span(uint16_t *dest, unsigned count, uint16_t color)
+{
+#if defined(__SSE2__)
+   const __m128i pixels = _mm_set1_epi16((short)color);
+   while (count >= 32)
+   {
+      _mm_storeu_si128((__m128i*)dest, pixels);
+      _mm_storeu_si128((__m128i*)(dest + 8), pixels);
+      _mm_storeu_si128((__m128i*)(dest + 16), pixels);
+      _mm_storeu_si128((__m128i*)(dest + 24), pixels);
+      dest += 32;
+      count -= 32;
+   }
+#elif defined(GPU_HAVE_NEON)
+   const uint16x8_t pixels = vdupq_n_u16(color);
+   while (count >= 32)
+   {
+      vst1q_u16(dest, pixels);
+      vst1q_u16(dest + 8, pixels);
+      vst1q_u16(dest + 16, pixels);
+      vst1q_u16(dest + 24, pixels);
+      dest += 32;
+      count -= 32;
+   }
+#endif
+   while (count--)
+      *dest++ = color;
+}
+
 #define DitherEnabled(gpu)    (psx_gpu_dither_mode != DITHER_OFF && (gpu)->dtd)
 
 /*

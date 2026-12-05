@@ -650,44 +650,17 @@ static void Command_FBFill(PS_GPU* gpu, const uint32_t *cb)
        * that nothing reads. */
       if (sw && GPU_ROW_MINE(gpu, d_y))
       {
-         unsigned x = 0;
-#if defined(__SSE2__) || defined(GPU_HAVE_NEON)
-         /* Native-res 8-pixel fast path.  At upscale_factor == 1,
-          * texel_put() reduces to a single vram_put() into a flat
-          * uint16 row whose base is (d_y << 10), so a fill row is a
-          * contiguous run of `fill_value` stores - splat 8 at a time.
-          *
-          * The destination column wraps at x == 1024 (the scalar
-          * loop's `& 1023`); destX is 16-aligned (cb decode `& 0x3F0`)
-          * and width is a multiple of 16 (`& ~0xF`), but destX + width
-          * can exceed 1024, so a single row may straddle the wrap.
-          * We only vectorise the contiguous span up to the wrap and
-          * hand the remainder (if any) back to the scalar loop, which
-          * re-derives d_x with `& 1023` and wraps correctly on its
-          * own.  Bails entirely (x stays 0) when not at native res. */
-         if (gpu->upscale_factor == 1)
+         const unsigned scale = gpu->upscale_factor;
+         const unsigned first = MIN(width, 1024 - destX);
+         const unsigned second = width - first;
+         uint16_t *row = gpu->vram + d_y * gpu->native_row_stride;
+         unsigned subrow;
+
+         for (subrow = 0; subrow < scale; subrow++, row += gpu->vram_pitch)
          {
-            uint16_t       *row     = &gpu->vram[(uint32_t)d_y << 10];
-            const int32_t   to_wrap = 1024 - destX; /* pixels before x hits 1024 */
-            const int32_t   contig  = (width < to_wrap) ? width : to_wrap;
-#if defined(__SSE2__)
-            const __m128i   splat   = _mm_set1_epi16((short)fill_value);
-
-            for(; (int32_t)x + 8 <= contig; x += 8)
-               _mm_storeu_si128((__m128i*)&row[destX + x], splat);
-#else /* GPU_HAVE_NEON */
-            const uint16x8_t splat  = vdupq_n_u16(fill_value);
-
-            for(; (int32_t)x + 8 <= contig; x += 8)
-               vst1q_u16(&row[destX + x], splat);
-#endif
-         }
-#endif
-         for(; x < (unsigned)width; x++)
-         {
-            const int32_t d_x = (x + destX) & 1023;
-
-            texel_put(gpu, d_x, d_y, fill_value);
+            gpu_fill_span(row + destX * scale, first * scale, fill_value);
+            if (second)
+               gpu_fill_span(row, second * scale, fill_value);
          }
       }
    }
