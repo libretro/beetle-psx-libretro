@@ -1,0 +1,101 @@
+#ifndef PATCH_MANAGER_H__
+#define PATCH_MANAGER_H__
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include <retro_common_api.h>
+
+RETRO_BEGIN_DECLS
+
+/* Built-in enhancement patches for single games, each a core option in the
+ * Patch Manager category, which is there while such a game is loaded.
+ *
+ * A patch is words written into the game's memory. Nothing of it is kept
+ * outside the emulated machine: every frame the memory is read and brought
+ * to what the option says, so a reset, a savestate from another setting
+ * and the option changed while the game runs are all the same case. */
+
+/* One word of the game's code replaced. Each write stands alone: the
+ * processor may be anywhere when it is made */
+typedef struct patch_manager_write
+{
+   uint32_t address;
+   uint32_t value;
+   uint32_t original;
+} patch_manager_write_t;
+
+/* A setting of a patch's option */
+typedef struct patch_manager_value
+{
+   const char *value;
+   const char *label;
+   /* The word the patch's code reads its setting from */
+   uint32_t param;
+   /* Vertical blanks a second the console runs at, 0 for its own */
+   unsigned fields;
+   /* The least CPU clock the patched game needs, percent, 0 for any */
+   unsigned cpu_percent;
+   /* The least GPU drawing clock it needs, as a power of two: the patched
+    * game draws more pictures in the time than the console's GPU can */
+   unsigned gpu_shift;
+} patch_manager_value_t;
+
+typedef struct patch_manager_patch
+{
+   /* The option: key, name, description */
+   const char *key;
+   const char *label;
+   const char *info;
+   const patch_manager_value_t *values;
+   const patch_manager_write_t *writes;
+   /* Code of the patch's own, kept in memory the game leaves alone, with
+    * the memory before it for what the code keeps */
+   const uint32_t *code;
+   uint32_t code_address;
+   uint32_t state_address;
+   uint32_t param_address;
+   unsigned code_words;
+   unsigned state_words;
+   unsigned num_values;
+   unsigned num_writes;
+} patch_manager_patch_t;
+
+typedef struct patch_manager_game
+{
+   const char *serial;
+   const patch_manager_patch_t *patches;
+   unsigned num_patches;
+} patch_manager_game_t;
+
+/* The patches of the disc with this serial ("SCUS-94300"), NULL for none */
+const patch_manager_game_t *patch_manager_find(const char *serial);
+
+/* The loaded game, NULL for none, with every patch off */
+void patch_manager_set_game(const patch_manager_game_t *game);
+const patch_manager_game_t *patch_manager_game(void);
+
+/* Patch number patch of the loaded game set to the option value given:
+ * off for NULL or a value it has none for */
+void patch_manager_select(unsigned patch, const char *value);
+
+/* Vertical blanks a second the patches turned on run the console at,
+ * 0 for its own */
+unsigned patch_manager_fields(void);
+
+/* The least CPU clock the patches turned on need, percent, 0 for any */
+unsigned patch_manager_cpu_percent(void);
+
+/* The least GPU drawing clock the patches turned on need, as a power of
+ * two, 0 for any */
+unsigned patch_manager_gpu_shift(void);
+
+/* Brings the game's memory to the patches turned on. ram is the console's
+ * 2 MiB; code_written is told of each run of words changed that the
+ * processor may have read as code */
+void patch_manager_frame(uint8_t *ram,
+      void (*code_written)(uint32_t address, uint32_t words));
+
+RETRO_END_DECLS
+
+#endif

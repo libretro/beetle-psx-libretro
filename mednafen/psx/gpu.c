@@ -107,6 +107,7 @@ static const int8_t dither_table[4][4] =
 #include "gpu_line.c"
 
 #include "../../beetle_psx_globals.h"
+#include "../../patch_manager/patch_manager.h"
 
 /*
    GPU display timing master clock is nominally 53.693182 MHz for NTSC PlayStations, and 53.203425 MHz for PAL PlayStations.
@@ -1618,6 +1619,12 @@ void GPU_RecalcClockRatio(void) {
       GPU.GPUClockRatio = 103896; /* 65536 * 53693181.818 / (44100 * 768) */
    else  /* PAL clock */
       GPU.GPUClockRatio = 102948; /* 65536 * 53203425 / (44100 * 768) */
+
+   /* A patch that runs the console's vertical blank faster: the GPU's
+    * clock with it, so a field keeps its lines */
+   if (patch_manager_fields())
+      GPU.GPUClockRatio = (uint32_t)(((uint64_t)GPU.GPUClockRatio
+               * patch_manager_fields()) / 60);
 
    overclock_cpu_to_device(&GPU.GPUClockRatio);
 }

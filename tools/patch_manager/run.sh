@@ -1,0 +1,51 @@
+#!/bin/sh
+# Patch Manager lane: patch_manager.c by itself, then the built core with
+# a disc of each serial that has patches (see patch_manager_test.c).
+#
+# usage: tools/patch_manager/run.sh [core]
+#   core defaults to the core in the tree root (MSYS2: the .dll)
+set -e
+cd "$(dirname "$0")/../.."
+CC="${CC:-cc}"
+
+case "$(uname -s)" in
+   MINGW*|MSYS*|CYGWIN*)
+      CORE="${1:-mednafen_psx_libretro.dll}"
+      HOST=tools/patch_manager/patch_manager_test.exe
+      LIBS=""
+      ;;
+   *)
+      CORE="${1:-./mednafen_psx_libretro.so}"
+      HOST=tools/patch_manager/patch_manager_test
+      LIBS="-ldl"
+      ;;
+esac
+
+[ -f "$CORE" ] || { echo "no core at $CORE - build it first (make)"; exit 2; }
+case "$CORE" in
+   /*) ;;
+   *) CORE="$(pwd)/$CORE" ;;
+esac
+
+# the option keys are the core's: a hardware build has its own prefix
+case "$CORE" in
+   *_hw_*) DEFS="-DHAVE_HW" ;;
+   *) DEFS="" ;;
+esac
+
+$CC -std=c89 -pedantic -Wall -Wno-long-long -O1 $DEFS ${SANITIZE:-} \
+   -Ilibretro-common/include \
+   -o "$HOST" tools/patch_manager/patch_manager_test.c \
+   patch_manager/patch_manager.c $LIBS
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+HOST="$(pwd)/$HOST"
+
+fail=0
+for serial in SCUS-94300; do
+   "$HOST" unit "$serial" || fail=1
+   (cd "$WORK" && ${RUN:-} "$HOST" core "$CORE" "$serial") || fail=1
+done
+rm -f "$HOST"
+exit $fail

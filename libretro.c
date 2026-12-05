@@ -23,6 +23,7 @@
 #include "beetle_psx_globals.h"
 #include <features/features_cpu.h>
 #include "libretro_game_database.h"
+#include "patch_manager/patch_manager.h"
 #include "libretro_options.h"
 #include "input.h"
 #include "osd_message.h"
@@ -165,6 +166,10 @@ static char compatibility_disc_serial[BEETLE_DISC_SERIAL_SIZE];
 static const struct beetle_game_database_entry *compatibility_game;
 static void check_variables(bool startup);
 static void update_resolution_visibility(bool content_loaded);
+static void patch_manager_set_options(void);
+static void patch_manager_free_options(void);
+/* The patches turned on changed how fast the console's display runs */
+static bool patch_manager_timing_dirty;
 static unsigned disk_get_num_images(void);
 bool cd_async = false;
 bool cd_warned_slow = false;
@@ -2407,10 +2412,9 @@ static const char *CalcDiscSCEx_BySYSTEMCNF(CDIF *c, unsigned *rr,
 
          bootpos++;
          while (*bootpos == ' ' || *bootpos == '\t') bootpos++;
-         if (strncasecmp(bootpos, "cdrom:\\", 7) != 0)
+         bootpos = (char *)beetle_game_database_boot_file(bootpos);
+         if (!bootpos)
             return NULL;
-
-         bootpos += 7;
 
          if (serial)
             beetle_game_database_normalize_serial(bootpos,
@@ -4886,12 +4890,86 @@ static void check_display_transform_variables(void)
 }
 #endif
 
+/* Reads the loaded game's Patch Manager options. Returns whether the
+ * rate of the console's vertical blank changed with them */
+static bool patch_manager_check_variables(void)
+{
+   const patch_manager_game_t *game = patch_manager_game();
+   unsigned fields                  = patch_manager_fields();
+   unsigned i;
+
+   if (!game)
+      return false;
+   for (i = 0; i < game->num_patches; i++)
+   {
+      struct retro_variable var;
+
+      var.key   = game->patches[i].key;
+      var.value = NULL;
+      if (!environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var))
+         var.value = NULL;
+      patch_manager_select(i, var.value);
+   }
+   return patch_manager_fields() != fields;
+}
+
+/* The CPU's clock: the option's, or what the patches turned on need where
+ * that is more; and the GPU's clock against it */
+static void check_cpu_freq_scale(void)
+{
+   struct retro_variable var = {0};
+   int scale_percent         = 100;
+
+   var.key = BEETLE_OPT(cpu_freq_scale);
+   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+      scale_percent = atoi(var.value);
+
+   if (scale_percent < (int)patch_manager_cpu_percent())
+      scale_percent = (int)patch_manager_cpu_percent();
+
+   if (scale_percent == 100)
+      psx_overclock_factor = 0;
+   else
+      psx_overclock_factor = ((scale_percent << OVERCLOCK_SHIFT) + 50) / 100;
+
+   // Need to adjust the CPU<->GPU frequency ratio if the overclocking changes
+   GPU_RecalcClockRatio();
+}
+
+/* The GPU's drawing clock: the option's, or what the patches turned on
+ * need where that is more */
+static void check_gpu_overclock(void)
+{
+   struct retro_variable var = {0};
+   unsigned n                = 0;
+
+   var.key = BEETLE_OPT(gpu_overclock);
+   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+   {
+      unsigned val = atoi(var.value);
+
+      /* A power of two */
+      while (val > 1)
+      {
+         val >>= 1;
+         n++;
+      }
+   }
+   if (n < patch_manager_gpu_shift())
+      n = patch_manager_gpu_shift();
+   psx_gpu_overclock_shift = n;
+}
+
 static void check_variables(bool startup)
 {
    struct retro_variable var = {0};
 
    /* Options change what the GPU thread's drawing reads */
    GPU_ThreadSettle();
+
+   /* The Patch Manager's options, before the clocks they bear on */
+   if (patch_manager_check_variables() && !startup)
+      patch_manager_timing_dirty = true;
 
    var.key = BEETLE_OPT(gpu_thread);
    psx_gpu_thread = -1;
@@ -5037,21 +5115,7 @@ static void check_variables(bool startup)
    else
       psx_spu_silent_voice_opt = true;
 
-   var.key = BEETLE_OPT(cpu_freq_scale);
-   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-   {
-      int scale_percent = atoi(var.value);
-
-      if (scale_percent == 100)
-         psx_overclock_factor = 0;
-      else
-         psx_overclock_factor = ((scale_percent << OVERCLOCK_SHIFT) + 50) / 100;
-   }
-   else
-      psx_overclock_factor = 0;
-
-   // Need to adjust the CPU<->GPU frequency ratio if the overclocking changes
-   GPU_RecalcClockRatio();
+   check_cpu_freq_scale();
 
    var.key = BEETLE_OPT(gte_overclock);
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
@@ -5064,25 +5128,7 @@ static void check_variables(bool startup)
    else
       psx_gte_overclock = false;
 
-   var.key = BEETLE_OPT(gpu_overclock);
-   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-      {
-         unsigned val = atoi(var.value);
-         uint8_t n;
-
-         /* GPU clock multiplier must be a power of two. */
-         assert((val & (val - 1)) == 0);
-
-         // Crappy "ffs" implementation since the standard function is not
-         // widely supported by libc in the wild
-         for (n = 0; (val & 1) == 0; ++n)
-            {
-               val >>= 1;
-            }
-         psx_gpu_overclock_shift = n;
-      }
-   else
-      psx_gpu_overclock_shift = 0;
+   check_gpu_overclock();
 
    var.key = BEETLE_OPT(skip_bios);
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
@@ -6578,6 +6624,16 @@ bool retro_load_game(const struct retro_game_info *info)
    disc_region = CalcDiscSCEx();
    select_disc_compatibility();
    content_is_pal = (disc_region == REGION_EU);
+
+   /* The disc's patches, their options, and the clocks those change */
+   patch_manager_set_game(patch_manager_find(compatibility_disc_serial));
+   if (patch_manager_game())
+   {
+      patch_manager_set_options();
+      patch_manager_check_variables();
+      check_cpu_freq_scale();
+      check_gpu_overclock();
+   }
    apply_compatibility_settings();
    apply_pgxp_settings();
    GPU_SoftwareSnapshotEnable(state_lifetime);
@@ -6819,6 +6875,14 @@ void retro_unload_game(void)
 
    MDFNMP_Kill();
 
+   if (patch_manager_game())
+   {
+      patch_manager_set_game(NULL);
+      patch_manager_free_options();
+      GPU_RecalcClockRatio();
+   }
+   patch_manager_timing_dirty = false;
+
    clear_disc_state();
 
    retro_cd_base_directory[0] = '\0';
@@ -7046,6 +7110,16 @@ void retro_run(void)
          interlace_setting_dirty = false;
    }
 
+   /* ... and the vertical blank rate of the patches turned on */
+   if (MDFN_UNLIKELY(patch_manager_timing_dirty))
+   {
+      if (retro_set_system_av_info())
+         patch_manager_timing_dirty = false;
+   }
+
+   if (patch_manager_game())
+      patch_manager_frame(MainRAM->data8, CPU_CodeWritten);
+
    rhi_intf_prepare_frame();
 
    /* We only start counting after the first frame we encounter. This
@@ -7068,6 +7142,8 @@ void retro_run(void)
          fps = (content_is_pal && !fast_pal) ?
                         (currently_interlaced ? FPS_PAL_INTERLACED : FPS_PAL_NONINTERLACED) :
                         (currently_interlaced ? FPS_NTSC_INTERLACED : FPS_NTSC_NONINTERLACED);
+         if (patch_manager_fields())
+            fps = fps * patch_manager_fields() / 60.0f;
          internal_fps = (internal_frame_count * fps) / INTERNAL_FPS_SAMPLE_PERIOD;
 
          snprintf(msg_buffer, sizeof(msg_buffer),
@@ -7567,6 +7643,90 @@ static void update_resolution_visibility(bool content_loaded)
    struct retro_core_option_display display = { BEETLE_OPT(internal_resolution), true };
    display.visible = !content_loaded || software_render_requested || rhi_intf_is_type() != RHI_SOFTWARE;
    environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &display);
+}
+
+/* The core's options with the loaded game's patches after them, in a
+ * Patch Manager category of their own: made when a game that has patches
+ * is loaded, so the category is there for such a game only. */
+static struct retro_core_option_v2_definition *patch_option_defs;
+static struct retro_core_option_v2_category   *patch_option_cats;
+
+static void patch_manager_free_options(void)
+{
+   if (!patch_option_defs && !patch_option_cats)
+      return;
+   options_us.categories  = option_cats_us;
+   options_us.definitions = option_defs_us;
+   free(patch_option_defs);
+   free(patch_option_cats);
+   patch_option_defs = NULL;
+   patch_option_cats = NULL;
+   /* The frontend holds pointers into the tables just freed */
+   libretro_set_core_options(environ_cb, &libretro_supports_option_categories);
+#ifdef HAVE_HDR_TRANSFORM
+   dt_curve_options_shown = (1u << DT_CURVE_OPTIONS) - 1;
+#endif
+}
+
+static void patch_manager_set_options(void)
+{
+   const patch_manager_game_t *game = patch_manager_game();
+   size_t num_defs = 0;
+   size_t num_cats = 0;
+   unsigned i, j;
+
+   patch_manager_free_options();
+   if (!game || !game->num_patches)
+      return;
+   while (option_defs_us[num_defs].key)
+      num_defs++;
+   while (option_cats_us[num_cats].key)
+      num_cats++;
+   patch_option_defs = (struct retro_core_option_v2_definition *)calloc(
+         num_defs + game->num_patches + 1, sizeof(*patch_option_defs));
+   patch_option_cats = (struct retro_core_option_v2_category *)calloc(
+         num_cats + 2, sizeof(*patch_option_cats));
+   if (!patch_option_defs || !patch_option_cats)
+   {
+      free(patch_option_defs);
+      free(patch_option_cats);
+      patch_option_defs = NULL;
+      patch_option_cats = NULL;
+      return;
+   }
+   memcpy(patch_option_defs, option_defs_us, num_defs * sizeof(*patch_option_defs));
+   memcpy(patch_option_cats, option_cats_us, num_cats * sizeof(*patch_option_cats));
+   patch_option_cats[num_cats].key  = "patch_manager";
+   patch_option_cats[num_cats].desc = "Patch Manager";
+   patch_option_cats[num_cats].info =
+      "Built-in enhancement patches for the loaded game.";
+   for (i = 0; i < game->num_patches; i++)
+   {
+      const patch_manager_patch_t *patch = &game->patches[i];
+      struct retro_core_option_v2_definition *def =
+         &patch_option_defs[num_defs + i];
+
+      def->key             = patch->key;
+      def->desc            = patch->label;
+      def->info            = patch->info;
+      def->category_key    = "patch_manager";
+      def->values[0].value = "disabled";
+      def->values[0].label = "OFF";
+      for (j = 0; j < patch->num_values
+            && j + 2 < RETRO_NUM_CORE_OPTION_VALUES_MAX; j++)
+      {
+         def->values[j + 1].value = patch->values[j].value;
+         def->values[j + 1].label = patch->values[j].label;
+      }
+      def->default_value   = "disabled";
+   }
+   options_us.categories  = patch_option_cats;
+   options_us.definitions = patch_option_defs;
+   libretro_set_core_options(environ_cb, &libretro_supports_option_categories);
+#ifdef HAVE_HDR_TRANSFORM
+   /* Setting the options made every one visible again */
+   dt_curve_options_shown = (1u << DT_CURVE_OPTIONS) - 1;
+#endif
 }
 
 void retro_set_environment(retro_environment_t cb)

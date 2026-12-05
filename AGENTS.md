@@ -65,6 +65,31 @@ ever edited in this core.
   core has no implicit-declaration warning: GCC 14 makes it an error, and
   older compilers cut the returned pointer to an int.
 
+## Patch Manager
+
+`patch_manager/` holds built-in enhancement patches for single games.
+Each is a core option in the Patch Manager category, which is among the
+options only while a disc that has patches is loaded.
+
+- **Nothing kept outside the emulated machine.** A patch is words in the
+  game's memory. Every frame `patch_manager_frame()` reads that memory and
+  brings it to the option: a reset, a savestate from another setting and
+  the option changed mid-game are one case.
+- **Single words.** A write replaces one word of the game's code and
+  stands alone, whatever the processor is doing; it is made only while
+  every word the patch replaces is the game's own. Code of a patch's own
+  goes in memory the game never uses, is written before the words that
+  lead into it, and stays there when the patch goes off.
+- **The game's own pace.** A patch that shows more pictures runs the
+  console's vertical blank faster (`fields`) and has the game draw at each
+  one; what the game counts, decides and reads from the pad happens as
+  often as it did. The clocks such a patch needs are floors under the
+  user's own options (`cpu_percent`, `gpu_shift`).
+- **Guest code is built into a header.** A patch's code is C and assembly
+  under `patch_manager/<serial>/`, built for the R3000 by its `build.sh`
+  into a header kept in the tree; the core's build needs no cross
+  compiler.
+
 ## Tests
 
 - `sh tools/chd/run.sh` - the CHD reader against every codec. Needs
@@ -128,3 +153,8 @@ ever edited in this core.
   with the Software Framebuffer off, and a state released before its load
   is refused when it needs its snapshot. Needs a HAVE_HW=1 build and a
   Vulkan device (lavapipe works).
+- `sh tools/patch_manager/run.sh` - the Patch Manager: `patch_manager.c`
+  against a console's memory made in the test, and the built core with a
+  generated disc of each serial that has patches - its options, the frame
+  rate and sound of each setting, the words going in and out as the
+  option changes. Needs a built core.

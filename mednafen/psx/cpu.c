@@ -325,6 +325,24 @@ void CPU_SetHalt(bool status)
    CPU_SetHalt_method(PSX_CPU, status);
 }
 
+void CPU_CodeWritten(uint32_t address, uint32_t words)
+{
+   uint32_t i;
+
+   for (i = 0; i < words; i++)
+   {
+      uint32_t   a  = address + 4 * i;
+      __ICache *ic = &ICache[(a & 0xFFC) >> 2];
+
+      if (!((ic->TV ^ a) & 0x1FFFFFFC))
+         ic->TV |= 0x2;
+   }
+#ifdef HAVE_LIGHTREC
+   if (lightrec_state)
+      lightrec_invalidate(lightrec_state, address, words * 4);
+#endif
+}
+
 #ifdef HAVE_LIGHTREC
 void CPU_LightrecClear(uint32_t addr, uint32_t size)
 {

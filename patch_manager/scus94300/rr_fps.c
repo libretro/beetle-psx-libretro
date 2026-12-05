@@ -1,0 +1,436 @@
+/* Ridge Racer (SCUS-94300): the race drawn once a vertical blank.
+ *
+ * The game's loop is: clear the ordering table, tick the CD and the sound,
+ * run the mode's handler (a tick of the game, and its picture), wait for
+ * the frame's end, read the pad, show the picture. A race waits two fields.
+ *
+ * Here the loop runs once a vertical blank while a race is on, or the
+ * race the title screen gives way to, n of them a tick. The first loop of a tick is the game's own: the pad it read, its
+ * tick of the CD and the sound, its handler. Where each car stood before
+ * the handler and where it stands after are kept, and that loop and the
+ * ones after it draw the cars and the view from them in between, the last
+ * where the handler left them, with the routine the game's pause draws its
+ * picture with. Nothing the game counts or decides runs more than once a
+ * tick, and what drawing a picture changes in the game's memory is put
+ * back after each one: the game goes on from what its own handler left.
+ *
+ * Built for the R3000 and kept in the game's unused heap; see build.sh. */
+
+typedef unsigned int u32;
+typedef int s32;
+typedef unsigned short u16;
+typedef short s16;
+
+#define VSync       ((s32 (*)(s32))0x8004e824)
+#define PadRead     ((void (*)(void))0x8002e0bc)
+#define CdTick      ((void (*)(void))0x8003a07c)
+#define SoundTick   ((void (*)(void))0x8003a7f8)
+#define ClearOTag   ((void (*)(u32, u32))0x800418bc)
+#define RaceSigns   ((void (*)(u32))0x8002952c)
+#define ViewMatrix  ((void (*)(void))0x80017f84)
+#define CarDraw     ((void (*)(u32, u32))0x80020bb0)
+#define RotateY     ((void (*)(u32, s32))0x80017eac)
+#define Sine        ((s32 (*)(s32))0x80048e54)
+#define RaceHud     ((void (*)(void))0x8001a9a4)
+#define TrackDraw    ((void (*)(void))0x800125e0)
+#define RoadsideDraw ((void (*)(void))0x80015b90)
+#define SceneryDraw  ((void (*)(void))0x800129e0)
+#define LeaderDraw   ((void (*)(void))0x8002559c)
+#define EffectsDraw  ((void (*)(void))0x80018358)
+#define DemoTitles   ((void (*)(void))0x8002ab18)
+#define RaceHandler 0x800143ccu
+#define DemoHandler 0x8002ae20u
+
+#define VCOUNT      (*(volatile s32 *)0x8007961c)
+#define VSYNC_V     (*(s32 *)0x80079660)
+#define VSYNC_H     (*(u32 *)0x8007965c)
+#define GPUSTAT     (*(volatile u32 *)0x1f801814)
+#define HCOUNT      (*(volatile u32 *)0x1f801110)
+#define FRAME_WAIT  (*(u16 *)0x80130cf0)
+#define FRAME_BUF   (*(u32 *)0x80130ea4)
+#define OT_END      (*(u32 *)0x1f800038)
+#define PRIM_NEXT   (*(u32 *)0x1f800000)
+#define GAME_MODE   (*(u16 *)0x801d6d28)
+#define RACE_PAUSED (*(u16 *)0x801db000)
+#define RACE_STATE  (*(s16 *)0x801dcb7c)
+#define RACE_FRAME  (*(u16 *)0x80176ae4)
+#define VIEW         ((s32 *)0x801dcb84)
+#define TRACK_MIRROR (*(s16 *)0x80176bf8)
+#define VIEW_MODE   (*(u32 *)0x800803bc)
+#define VIEW_CAR    (*(u32 *)0x80080180)
+#define PLAYER_RANK (*(s16 *)0x80080260)
+
+#define PLAYER      0x80080194u
+#define CARS        0x801ece34u
+#define CAR_SIZE    0x114u
+#define NUM_CARS    12
+#define NUM_OBJS    (NUM_CARS + 1)
+
+/* A car that moved further than this in a tick was put there */
+#define MOVE_MAX    0x300
+
+/* What drawing a picture leaves behind in the game's memory */
+struct rr_span
+{
+   u32 address;
+   u32 words;
+};
+
+/* What of the course is in sight, and what the gauges and the models
+ * work in */
+static const struct rr_span rr_draw_spans[] = {
+   {0x801db060, 256}, {0x801dbb2c, 32}, {0x80070a34, 2}, {0x8007f0f4, 3},
+   {0x801ecd60, 5}
+};
+#define DRAW_WORDS 298
+
+struct rr_fps
+{
+   u32 n;         /* loops a tick: the core's, 2 at 60 fields a second */
+   u32 phase;     /* the loop of the tick this one is */
+   u32 active;    /* this tick is drawn in between */
+   u32 half;      /* half a vertical blank owed to the next wait */
+   s32 tick;      /* the vertical blank the tick began at */
+   u32 skipped;   /* the handler left its picture to be drawn here */
+   u32 handler;   /* the game's handler is running */
+   u32 demo;      /* the tick is the title screen's race's */
+   s32 back;      /* sixteenths of a tick the picture drawn is before it */
+   s32 prev_rank;
+   s32 cur_rank;
+   /* where the player and the twelve cars stood before the tick and stand
+    * after it, each three of place and three of angle; then the view */
+   s32 prev[NUM_OBJS + 1][6];
+   s32 cur[NUM_OBJS + 1][6];
+   u32 cur_draw[DRAW_WORDS];
+};
+
+extern struct rr_fps rr;
+void rr_draw_scene(void);
+
+/* The view is kept as a car is: place, a spare word, angles */
+static s32 *rr_obj(u32 i)
+{
+   if (i == NUM_OBJS)
+      return VIEW;
+   return (s32 *)((i ? CARS + (i - 1) * CAR_SIZE : PLAYER) + 0x10);
+}
+
+static void rr_copy(u32 *to, const u32 *from, u32 words)
+{
+   while (words--)
+      *to++ = *from++;
+}
+
+static void rr_keep_spans(u32 *to, const struct rr_span *span, u32 spans)
+{
+   for (; spans--; span++)
+   {
+      rr_copy(to, (const u32 *)span->address, span->words);
+      to += span->words;
+   }
+}
+
+static void rr_put_spans(const u32 *from, const struct rr_span *span, u32 spans)
+{
+   for (; spans--; span++)
+   {
+      rr_copy((u32 *)span->address, from, span->words);
+      from += span->words;
+   }
+}
+
+#define SPANS(a) (a), sizeof(a) / sizeof((a)[0])
+
+/* VSync(n) for n vertical blanks, as the library waits: until that many
+ * after its last wait, and one from now at the least. The library gives a
+ * wait up after 32768 turns of its loop, most of a field at the console's
+ * clock, which is why the game's loop counts lines before it calls it. A
+ * faster clock goes through them in a fraction of a field, so the wait is
+ * made here, on the count the vertical blank's interrupt keeps. */
+static s32 rr_sync(u32 n)
+{
+   s32 lines = (s32)((HCOUNT - VSYNC_H) & 0xffff);
+   s32 until = VSYNC_V + (s32)n - 1;
+   u32 stat  = GPUSTAT;
+   u32 turns = 0;
+   if (until < VCOUNT)
+      until = VCOUNT;
+   while (VCOUNT <= until)
+      if (++turns == 0x400000)
+         return VSync(0);
+   /* interlaced: on to the other field */
+   if ((stat & 0x80000) && (s32)(stat ^ GPUSTAT) >= 0)
+      while (!((stat ^ GPUSTAT) & 0x80000000) && ++turns < 0x400000)
+         ;
+   VSYNC_V = VCOUNT;
+   VSYNC_H = HCOUNT;
+   return lines;
+}
+
+/* Every VSync() the game calls: a field of the game is n/2 vertical blanks */
+s32 rr_vsync(s32 fields)
+{
+   u32 n = rr.n;
+   u32 v;
+   if (fields == 1 || n < 2)
+      return VSync(fields);
+   if (fields < 0)
+      return (s32)(((u32)VSync(fields) << 1) / n);
+   v       = (u32)(fields ? fields : 1) * n + rr.half;
+   rr.half = v & 1;
+   return rr_sync(v >> 1);
+}
+
+/* The loop's wait for the end of its frame */
+s32 rr_wait(void)
+{
+   s32 v;
+   u32 p = 0;
+   if (rr.active)
+      rr_sync(1);
+   else
+      rr_vsync(FRAME_WAIT > 0x118 ? 2 : 0);
+   v = VCOUNT;
+   if (rr.active)
+   {
+      p = (u32)(v - rr.tick);
+      if (p >= rr.n)
+         p = 0;
+   }
+   if (!p)
+      rr.tick = v;
+   rr.phase = p;
+   return 0x7fff;
+}
+
+void rr_pad(void)
+{
+   if (!rr.phase)
+      PadRead();
+}
+
+void rr_cd(void)
+{
+   if (!rr.phase)
+      CdTick();
+}
+
+void rr_sound(void)
+{
+   if (!rr.phase)
+      SoundTick();
+}
+
+/* What is on that is drawn here: 1 for a race in a state its pause can
+ * draw, counting down or racing, and not paused, which has a menu on top;
+ * 2 for the title screen's race; 0 for anything else */
+static u32 rr_scene(void)
+{
+   if (rr.n < 2 || RACE_PAUSED)
+      return 0;
+   if (GAME_MODE == 1 && RACE_STATE >= 1 && RACE_STATE <= 3)
+      return 1;
+   return GAME_MODE == 9 ? 2 : 0;
+}
+
+/* The handlers' calls that only make primitives of the course and what
+ * stands by it, most of their work: left out where the picture is drawn
+ * here anyway. Nonzero for that */
+u32 rr_skip(void)
+{
+   if (!rr.handler || !rr_scene())
+      return 0;
+   rr.skipped = 1;
+   return 1;
+}
+
+static void rr_keep(s32 (*to)[6])
+{
+   u32 i, j;
+   for (i = 0; i <= NUM_OBJS; i++)
+   {
+      const s32 *o = rr_obj(i);
+      for (j = 0; j < 3; j++)
+      {
+         to[i][j]     = o[j];
+         to[i][3 + j] = o[4 + j];
+      }
+   }
+}
+
+static void rr_put(u32 i, const s32 *from)
+{
+   s32 *o = rr_obj(i);
+   u32 j;
+   for (j = 0; j < 3; j++)
+   {
+      o[j]     = from[j];
+      o[4 + j] = from[3 + j];
+   }
+}
+
+/* Car i k/n of the way from where it stood to where it stands */
+static void rr_between(u32 i, u32 k)
+{
+   s32 n        = (s32)rr.n;
+   const s32 *p = rr.prev[i];
+   const s32 *c = rr.cur[i];
+   s32 at[6];
+   u32 j;
+   for (j = 0; j < 3; j++)
+   {
+      s32 d = c[j] - p[j];
+      if (d > MOVE_MAX || d < -MOVE_MAX)
+         return;
+      at[j] = p[j] + d * (s32)k / n;
+   }
+   for (j = 3; j < 6; j++)
+   {
+      s32 d = c[j] - p[j];
+      s32 r;
+      if (d > 0x800 || d < -0x800)
+      {
+         /* the short way round, in the form the game keeps the angle */
+         d = ((d + 0x800) & 0xfff) - 0x800;
+         r = p[j] + d * (s32)k / n;
+         if (c[j] >= 0 && p[j] >= 0)
+            r &= 0xfff;
+         else
+            r = ((r + 0x800) & 0xfff) - 0x800;
+      }
+      else
+         r = p[j] + d * (s32)k / n;
+      at[j] = r;
+   }
+   rr_put(i, at);
+}
+
+/* A race's picture as the handler's pause draws it, the scene as it
+ * stands at the vertical blank the picture is shown at, the next one: so
+ * many into the tick, of its n.
+ *
+ * The view is where the tick's own setting of it left it, or between that
+ * and the tick before's: the game's setting of the view is a tick's work
+ * (some views ease after the car or sway by the tick's count, and it is
+ * where a change of light along the course is found), so only its end is
+ * done here, the view's matrix and, seen from outside, the player's car.
+ *
+ * The handler draws the gauges before it moves the other cars and ranks
+ * the player, so the map's mark of the leading car and the player's place
+ * are the tick before's there. The same here. The gauges' routine also
+ * steps the revs towards the engine's unless the race is paused: it is
+ * told so. The engine's sound, which the pause sets again from the revs
+ * (0x8001a760), is the tick's. */
+static void rr_draw(void)
+{
+   u32 k = (u32)(VCOUNT - rr.tick) + 1;
+   u32 i;
+
+   rr.back = 0;
+   if (k < rr.n)
+   {
+      rr.back = (s32)((rr.n - k) * 16 / rr.n);
+      rr_between(0, k);
+      rr_between(NUM_OBJS, k);
+   }
+   if (k < rr.n && rr.demo)
+      for (i = 1; i < NUM_OBJS; i++)
+         rr_between(i, k);
+   if (rr.demo)
+   {
+      /* the title screen's race: its handler's drawing, the view's end
+       * as its own setting of the view has it */
+      ViewMatrix();
+      if (!RACE_FRAME || RACE_FRAME >= 0x4b)
+         CarDraw(PLAYER, 1);
+      TrackDraw();
+      RoadsideDraw();
+      SceneryDraw();
+      LeaderDraw();
+      EffectsDraw();
+      DemoTitles();
+   }
+   else
+   {
+      if (RACE_STATE == 1 || RACE_STATE == 2)
+         RaceSigns(RACE_FRAME);
+      ViewMatrix();
+      if (VIEW_MODE != 1 || VIEW_CAR != PLAYER)
+         CarDraw(PLAYER, 1);
+
+      rr_put(1, rr.prev[1]);
+      PLAYER_RANK = (s16)rr.prev_rank;
+      RACE_PAUSED = 1;
+      RaceHud();
+      RACE_PAUSED = 0;
+      PLAYER_RANK = (s16)rr.cur_rank;
+      rr_put(1, rr.cur[1]);
+
+      if (k < rr.n)
+         for (i = 1; i < NUM_OBJS; i++)
+            rr_between(i, k);
+      rr_draw_scene();
+   }
+
+   rr.back = 0;
+   for (i = 0; i <= NUM_OBJS; i++)
+      rr_put(i, rr.cur[i]);
+   rr_put_spans(rr.cur_draw, SPANS(rr_draw_spans));
+}
+
+/* What turns by the tick's count beside the course: its angle goes on by
+ * sixteen a tick (0x8001618c, the other way on the mirrored course), and
+ * a swing's by sixty-four (0x800168cc). Drawn between two ticks they are
+ * that much short of the tick's */
+void rr_spin(u32 matrix, s32 angle)
+{
+   RotateY(matrix, TRACK_MIRROR ? angle + rr.back : angle - rr.back);
+}
+
+s32 rr_swing(s32 angle)
+{
+   return Sine(angle - 4 * rr.back);
+}
+
+/* The loop's call of the mode's handler */
+void rr_dispatch(void (*handler)(void))
+{
+   u32 scene;
+
+   if (((u32)handler != RaceHandler && (u32)handler != DemoHandler)
+         || rr.n < 2)
+   {
+      rr.active = 0;
+      rr.phase  = 0;
+      handler();
+      return;
+   }
+   if (rr.phase)
+   {
+      rr_draw();
+      return;
+   }
+   rr_keep(rr.prev);
+   rr.prev_rank = PLAYER_RANK;
+   rr.skipped   = 0;
+   rr.handler   = 1;
+   handler();
+   rr.handler   = 0;
+   scene        = rr_scene();
+   rr.active    = scene != 0;
+   if (!scene && !rr.skipped)
+      return;
+   rr.demo      = (u32)handler == DemoHandler;
+   rr_keep(rr.cur);
+   rr.cur_rank  = PLAYER_RANK;
+   rr_keep_spans(rr.cur_draw, SPANS(rr_draw_spans));
+   if (!scene)
+      /* the race ended in this tick, after its picture was left to be
+       * drawn here: as it stands, at the game's own pace */
+      rr.tick = VCOUNT - (s32)rr.n;
+   /* what the handler drew is the tick's last picture: this loop's anew */
+   OT_END       = FRAME_BUF + 0xb6c;
+   PRIM_NEXT    = FRAME_BUF + 0xb70;
+   ClearOTag(FRAME_BUF + 0x70, 0x2c0);
+   rr_draw();
+}

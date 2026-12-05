@@ -136,6 +136,32 @@ static void check_invalid_normalization(const char *source)
    }
 }
 
+/* A SYSTEM.CNF BOOT value's serial: what follows "cdrom:", with or
+ * without the backslash; NULL for a value that is not on the disc */
+static void check_boot_serial(const char *boot, const char *expected)
+{
+   char serial[BEETLE_DISC_SERIAL_SIZE];
+   const char *file = beetle_game_database_boot_file(boot);
+
+   memset(serial, 0, sizeof(serial));
+   if (!expected)
+   {
+      if (file)
+      {
+         fprintf(stderr, "FAIL %-24s is not a boot file on the disc\n", boot);
+         failures++;
+      }
+      return;
+   }
+   if (!file || !beetle_game_database_normalize_serial(file, serial) ||
+       strcmp(serial, expected))
+   {
+      fprintf(stderr, "FAIL %-24s boot serial=%s expected=%s\n",
+            boot, serial, expected);
+      failures++;
+   }
+}
+
 static void check_ctr_culling(void)
 {
    static const char *const serials[] = {
@@ -163,6 +189,14 @@ int main(void)
    const uint32_t vertex_cache_settings =
       PSX_COMPAT_PGXP_CACHE_ON |
       PSX_COMPAT_PGXP_CACHE_OFF;
+
+   check_boot_serial("cdrom:\\SLUS_012.34;1", "SLUS-01234");
+   check_boot_serial("cdrom:SLUS_012.34;1", "SLUS-01234");
+   check_boot_serial("cdrom:SCUS-943.00;1", "SCUS-94300");
+   check_boot_serial("CDROM:\\\\SCES_000.01;1", "SCES-00001");
+   check_boot_serial("cdrom0:\\SLUS_012.34;1", NULL);
+   check_boot_serial("bu00:SLUS_012.34", NULL);
+   check_boot_serial("", NULL);
 
    if ((PSX_COMPAT_PGXP_CACHE_ON &
         PSX_COMPAT_PGXP_CACHE_OFF) ||

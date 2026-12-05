@@ -1,0 +1,766 @@
+/* Patch Manager lane.
+ *
+ *   patch_manager_test unit <serial>
+ *      patch_manager.c against a console's memory made here: a patch goes
+ *      in only where every word it replaces is the game's own, as single
+ *      words with its code and setting in place first; another setting
+ *      changes the setting's word alone; code that is not this version's
+ *      is written again; off puts the game's words back and leaves the
+ *      code; and the vertical blank rate and the clocks the core is asked
+ *      for are those of the setting.
+ *
+ *   patch_manager_test core <core> <serial>
+ *      The core with a disc of that serial, whose SYSTEM.CNF names its
+ *      boot file as the earliest discs do, with no backslash after
+ *      "cdrom:": the Patch Manager category and the patches' options are
+ *      among the core's options, and are not for a disc of another
+ *      serial; with a patch on, the core's frame rate and the sound it
+ *      makes a frame are the setting's, the game's words planted in the
+ *      console's memory are replaced within a frame, and are back within
+ *      a frame of the option going off, the rate with them.
+ *
+ * Runs in the current directory: it writes the disc images and an
+ * all-zero BIOS image there. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <libretro.h>
+
+#include "../../patch_manager/patch_manager.h"
+
+#ifdef _WIN32
+#include <windows.h>
+typedef HMODULE core_handle_t;
+typedef FARPROC core_proc_t;
+#define CORE_OPEN(p)    LoadLibraryA(p)
+#define CORE_SYM(h, n)  GetProcAddress((h), (n))
+#else
+#include <dlfcn.h>
+typedef void *core_handle_t;
+typedef void *core_proc_t;
+#define CORE_OPEN(p)    dlopen((p), RTLD_NOW | RTLD_LOCAL)
+#define CORE_SYM(h, n)  dlsym((h), (n))
+#endif
+
+#define RAM_SIZE 0x200000u
+
+static int failures;
+
+static void check(int ok, const char *what)
+{
+   if (ok)
+      return;
+   failures++;
+   printf("FAIL: %s\n", what);
+}
+
+static uint32_t rd32(const uint8_t *ram, uint32_t address)
+{
+   const uint8_t *p = ram + (address & (RAM_SIZE - 4));
+   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16)
+      | ((uint32_t)p[3] << 24);
+}
+
+static void wr32(uint8_t *ram, uint32_t address, uint32_t value)
+{
+   uint8_t *p = ram + (address & (RAM_SIZE - 4));
+   p[0]       = (uint8_t)value;
+   p[1]       = (uint8_t)(value >> 8);
+   p[2]       = (uint8_t)(value >> 16);
+   p[3]       = (uint8_t)(value >> 24);
+}
+
+/* ---- unit ------------------------------------------------------------- */
+
+/* What patch_manager_frame() said was written, a bit a word */
+static uint8_t written[RAM_SIZE / 32];
+static unsigned written_calls;
+
+static void note_written(uint32_t address, uint32_t words)
+{
+   written_calls++;
+   while (words--)
+   {
+      uint32_t w = (address & (RAM_SIZE - 4)) >> 2;
+      written[w >> 3] |= (uint8_t)(1u << (w & 7));
+      address += 4;
+   }
+}
+
+static int was_written(uint32_t address)
+{
+   uint32_t w = (address & (RAM_SIZE - 4)) >> 2;
+   return (written[w >> 3] >> (w & 7)) & 1;
+}
+
+static void plant(uint8_t *ram, const patch_manager_patch_t *p)
+{
+   unsigned i;
+   for (i = 0; i < p->num_writes; i++)
+      wr32(ram, p->writes[i].address, p->writes[i].original);
+}
+
+static int sites_are(const uint8_t *ram, const patch_manager_patch_t *p, int on)
+{
+   unsigned i;
+   for (i = 0; i < p->num_writes; i++)
+      if (rd32(ram, p->writes[i].address)
+            != (on ? p->writes[i].value : p->writes[i].original))
+         return 0;
+   return 1;
+}
+
+static int code_is(const uint8_t *ram, const patch_manager_patch_t *p)
+{
+   unsigned i;
+   for (i = 0; i < p->code_words; i++)
+      if (rd32(ram, p->code_address + 4 * i) != p->code[i])
+         return 0;
+   return 1;
+}
+
+static void frame(uint8_t *ram)
+{
+   memset(written, 0, sizeof(written));
+   written_calls = 0;
+   patch_manager_frame(ram, note_written);
+}
+
+static int unit(const char *serial)
+{
+   const patch_manager_game_t *game = patch_manager_find(serial);
+   uint8_t *ram                     = (uint8_t *)calloc(1, RAM_SIZE);
+   unsigned n;
+
+   if (!game || !ram)
+   {
+      printf("FAIL: no patches for %s\n", serial);
+      return 1;
+   }
+   check(!patch_manager_find("XXXX-00000"), "an unknown serial has no patches");
+   check(!patch_manager_find(NULL), "no serial has no patches");
+
+   for (n = 0; n < game->num_patches; n++)
+   {
+      const patch_manager_patch_t *p = &game->patches[n];
+      unsigned i, j, v;
+
+      /* the table itself */
+      check(p->num_values && p->num_writes, "a patch has values and writes");
+      for (i = 0; i < p->num_writes; i++)
+      {
+         uint32_t a = p->writes[i].address;
+         check(!(a & 3) && (a & 0x1FFFFFFFu) < RAM_SIZE,
+               "a write is a word of the console's memory");
+         check(p->writes[i].value != p->writes[i].original,
+               "a write changes its word");
+         check(a < p->state_address
+               || a >= p->code_address + 4 * p->code_words,
+               "a write is outside the patch's own code");
+         for (j = 0; j < i; j++)
+            check(p->writes[j].address != a, "a word is written once");
+      }
+      if (p->code_words)
+      {
+         check(p->state_address + 4 * p->state_words == p->code_address,
+               "the code follows what it keeps");
+         check((p->code_address & 0x1FFFFFFFu) + 4 * p->code_words <= RAM_SIZE,
+               "the code is in the console's memory");
+         check(p->param_address >= p->state_address
+               && p->param_address < p->code_address,
+               "the setting is in what the code keeps");
+      }
+
+      for (v = 0; v < p->num_values; v++)
+      {
+         const patch_manager_value_t *val = &p->values[v];
+
+         memset(ram, 0, RAM_SIZE);
+         patch_manager_set_game(game);
+         check(!patch_manager_fields() && !patch_manager_cpu_percent()
+               && !patch_manager_gpu_shift(), "nothing is asked for with every patch off");
+         patch_manager_select(n, val->value);
+         check(patch_manager_fields() == val->fields
+               && patch_manager_cpu_percent() == val->cpu_percent
+               && patch_manager_gpu_shift() == val->gpu_shift,
+               "the rate and clocks are the setting's");
+
+         /* not the game: nothing */
+         frame(ram);
+         check(!written_calls, "memory that is not the game's is left alone");
+
+         /* all but one word the game's: nothing */
+         plant(ram, p);
+         wr32(ram, p->writes[p->num_writes - 1].address, 0x12345678u);
+         frame(ram);
+         check(!written_calls && rd32(ram, p->writes[0].address)
+               == p->writes[0].original,
+               "a game with one word another's is left alone");
+
+         /* the game: in */
+         plant(ram, p);
+         for (i = 0; i < p->state_words; i++)
+            wr32(ram, p->state_address + 4 * i, 0xDEADBEEFu);
+         frame(ram);
+         check(sites_are(ram, p, 1), "every word is replaced");
+         check(code_is(ram, p), "the code is in place");
+         for (i = 0; i < p->num_writes; i++)
+            check(was_written(p->writes[i].address),
+                  "each replaced word is reported");
+         for (i = 0; i < p->code_words; i++)
+            check(was_written(p->code_address + 4 * i),
+                  "the code is reported");
+         if (p->code_words)
+         {
+            check(rd32(ram, p->param_address) == val->param,
+                  "the setting is in place");
+            for (i = 0; i < p->state_words; i++)
+               if (p->state_address + 4 * i != p->param_address)
+                  check(!rd32(ram, p->state_address + 4 * i),
+                        "what the code keeps starts clear");
+         }
+
+         /* again: nothing more */
+         wr32(ram, p->state_address + 4 * (p->state_words - 1), 0x55u);
+         frame(ram);
+         check(!written_calls, "a patch that is in is not written again");
+         check(!p->state_words || rd32(ram, p->state_address
+                  + 4 * (p->state_words - 1)) == 0x55u,
+               "what the code keeps is the code's");
+
+         /* another setting: its word alone */
+         if (p->num_values > 1 && p->code_words)
+         {
+            const patch_manager_value_t *other =
+               &p->values[(v + 1) % p->num_values];
+            patch_manager_select(n, other->value);
+            frame(ram);
+            check(rd32(ram, p->param_address) == other->param
+                  && !written_calls && sites_are(ram, p, 1),
+                  "another setting changes its word alone");
+            check(patch_manager_fields() == other->fields,
+                  "the rate follows the setting");
+            patch_manager_select(n, val->value);
+            frame(ram);
+         }
+
+         /* another version's code: this one's */
+         if (p->code_words)
+         {
+            wr32(ram, p->code_address + 4 * (p->code_words / 2), 0);
+            frame(ram);
+            check(code_is(ram, p) && was_written(p->code_address),
+                  "code of another version is replaced");
+         }
+
+         /* a value it has not: off */
+         patch_manager_select(n, "no such value");
+         check(!patch_manager_fields(), "an unknown value is off");
+         patch_manager_select(n, val->value);
+
+         /* off: the game's words, the code left */
+         patch_manager_select(n, NULL);
+         frame(ram);
+         check(sites_are(ram, p, 0), "off puts the game's words back");
+         check(code_is(ram, p), "off leaves the code");
+         for (i = 0; i < p->num_writes; i++)
+            check(was_written(p->writes[i].address),
+                  "each word put back is reported");
+         frame(ram);
+         check(!written_calls, "a patch that is off is not written again");
+      }
+   }
+   patch_manager_set_game(NULL);
+   check(!patch_manager_game(), "no game is no game");
+   free(ram);
+   return failures != 0;
+}
+
+/* ---- core ------------------------------------------------------------- */
+
+#define SECTOR 2352
+
+/* A Mode 2 Form 1 sector's error codes, which the core checks */
+static uint32_t edc_table[256];
+static uint8_t ecc_f[256];
+static uint8_t ecc_b[256];
+
+static void ecc_tables(void)
+{
+   unsigned i, j;
+   for (i = 0; i < 256; i++)
+   {
+      uint32_t edc = i;
+      unsigned f   = (i << 1) ^ ((i & 0x80) ? 0x11D : 0);
+      for (j = 0; j < 8; j++)
+         edc = (edc >> 1) ^ ((edc & 1) ? 0xD8018001u : 0);
+      edc_table[i]  = edc;
+      ecc_f[i]      = (uint8_t)f;
+      ecc_b[i ^ f]  = (uint8_t)i;
+   }
+}
+
+static void ecc_block(const uint8_t *src, unsigned major_count,
+      unsigned minor_count, unsigned major_mult, unsigned minor_inc,
+      uint8_t *dest)
+{
+   unsigned size = major_count * minor_count;
+   unsigned major, minor;
+   for (major = 0; major < major_count; major++)
+   {
+      unsigned index = (major >> 1) * major_mult + (major & 1);
+      uint8_t a      = 0;
+      uint8_t b      = 0;
+      for (minor = 0; minor < minor_count; minor++)
+      {
+         uint8_t t = src[index];
+         index    += minor_inc;
+         if (index >= size)
+            index -= size;
+         a ^= t;
+         b ^= t;
+         a  = ecc_f[a];
+      }
+      a                         = ecc_b[ecc_f[a] ^ b];
+      dest[major]               = a;
+      dest[major + major_count] = a ^ b;
+   }
+}
+
+static void put_sector(FILE *f, unsigned lba, const uint8_t *data)
+{
+   static uint8_t raw[SECTOR];
+   uint8_t address[4];
+   uint32_t edc = 0;
+   unsigned a   = lba + 150;
+   unsigned i;
+
+   if (!edc_table[1])
+      ecc_tables();
+   memset(raw, 0, sizeof(raw));
+   memset(raw + 1, 0xFF, 10);
+   raw[12] = (uint8_t)(((a / 75 / 60) / 10) << 4 | ((a / 75 / 60) % 10));
+   raw[13] = (uint8_t)((((a / 75) % 60) / 10) << 4 | (((a / 75) % 60) % 10));
+   raw[14] = (uint8_t)(((a % 75) / 10) << 4 | ((a % 75) % 10));
+   raw[15] = 2;
+   if (data)
+      memcpy(raw + 24, data, 2048);
+   for (i = 16; i < 2072; i++)
+      edc = (edc >> 8) ^ edc_table[(edc ^ raw[i]) & 0xFF];
+   raw[2072] = (uint8_t)edc;
+   raw[2073] = (uint8_t)(edc >> 8);
+   raw[2074] = (uint8_t)(edc >> 16);
+   raw[2075] = (uint8_t)(edc >> 24);
+   /* Mode 2's parity is worked out with the address clear */
+   memcpy(address, raw + 12, 4);
+   memset(raw + 12, 0, 4);
+   ecc_block(raw + 12, 86, 24, 2, 86, raw + 2076);
+   ecc_block(raw + 12, 52, 43, 86, 88, raw + 2248);
+   memcpy(raw + 12, address, 4);
+   fwrite(raw, 1, SECTOR, f);
+}
+
+static void dir_record(uint8_t *d, const char *name, unsigned name_len,
+      unsigned lba, unsigned size, int dir)
+{
+   unsigned len = 33 + name_len + !(name_len & 1);
+   memset(d, 0, len);
+   d[0]  = (uint8_t)len;
+   d[2]  = (uint8_t)lba;
+   d[9]  = (uint8_t)lba;
+   d[10] = (uint8_t)size;
+   d[11] = (uint8_t)(size >> 8);
+   d[16] = (uint8_t)(size >> 8);
+   d[17] = (uint8_t)size;
+   d[25] = dir ? 2 : 0;
+   d[28] = 1;
+   d[31] = 1;
+   d[32] = (uint8_t)name_len;
+   memcpy(d + 33, name, name_len);
+}
+
+/* A disc: a volume whose root has SYSTEM.CNF, with boot as its BOOT line's
+ * value. No file of that name need be there for the core to know the disc */
+static int write_disc(const char *base, const char *boot)
+{
+   static uint8_t s[2048];
+   char path[256];
+   char cnf[128];
+   FILE *f;
+   unsigned i;
+
+   sprintf(path, "%s.cue", base);
+   f = fopen(path, "wb");
+   if (!f)
+      return 0;
+   fprintf(f, "FILE \"%s.bin\" BINARY\n  TRACK 01 MODE2/2352\n"
+         "    INDEX 01 00:00:00\n", base);
+   fclose(f);
+
+   sprintf(path, "%s.bin", base);
+   f = fopen(path, "wb");
+   if (!f)
+      return 0;
+   for (i = 0; i < 16; i++)
+      put_sector(f, i, NULL);
+   /* the primary volume descriptor, its root at 18; the terminator */
+   memset(s, 0, sizeof(s));
+   s[0] = 1;
+   memcpy(s + 1, "CD001", 5);
+   s[6] = 1;
+   dir_record(s + 156, "\0", 1, 18, 2048, 1);
+   put_sector(f, 16, s);
+   memset(s, 0, sizeof(s));
+   s[0] = 0xFF;
+   memcpy(s + 1, "CD001", 5);
+   put_sector(f, 17, s);
+   /* the root: itself, its parent, SYSTEM.CNF at 19 */
+   sprintf(cnf, "BOOT = %s\r\nTCB = 4\r\nEVENT = 10\r\nSTACK = 801FFF00\r\n",
+         boot);
+   memset(s, 0, sizeof(s));
+   dir_record(s, "\0", 1, 18, 2048, 1);
+   dir_record(s + 34, "\1", 1, 18, 2048, 1);
+   dir_record(s + 68, "SYSTEM.CNF;1", 12, 19, (unsigned)strlen(cnf), 0);
+   put_sector(f, 18, s);
+   memset(s, 0, sizeof(s));
+   memcpy(s, cnf, strlen(cnf));
+   put_sector(f, 19, s);
+   for (i = 20; i < 400; i++)
+      put_sector(f, i, NULL);
+   fclose(f);
+   return 1;
+}
+
+struct core
+{
+   void (*set_environment)(retro_environment_t);
+   void (*set_video_refresh)(retro_video_refresh_t);
+   void (*set_audio_sample)(retro_audio_sample_t);
+   void (*set_audio_sample_batch)(retro_audio_sample_batch_t);
+   void (*set_input_poll)(retro_input_poll_t);
+   void (*set_input_state)(retro_input_state_t);
+   void (*init)(void);
+   void (*deinit)(void);
+   bool (*load_game)(const struct retro_game_info *);
+   void (*unload_game)(void);
+   void (*run)(void);
+   void (*get_system_av_info)(struct retro_system_av_info *);
+   void *(*get_memory_data)(unsigned);
+};
+
+/* The frontend: the patch's option as value says, everything else at its
+ * default; what the core set its options to, and the frame rate it gave */
+static const char *opt_key;
+static const char *opt_value;
+static bool opt_updated;
+static int saw_category;
+static int saw_option;
+static double fps_now;
+static unsigned long audio_frames;
+
+static void scan_options(const struct retro_core_options_v2 *o)
+{
+   const struct retro_core_option_v2_category *c;
+   const struct retro_core_option_v2_definition *d;
+
+   saw_category = 0;
+   saw_option   = 0;
+   if (!o)
+      return;
+   for (c = o->categories; c && c->key; c++)
+      if (!strcmp(c->key, "patch_manager"))
+         saw_category = 1;
+   for (d = o->definitions; d && d->key; d++)
+      if (opt_key && !strcmp(d->key, opt_key) && d->category_key
+            && !strcmp(d->category_key, "patch_manager"))
+         saw_option = 1;
+}
+
+static void RETRO_CALLCONV host_log(enum retro_log_level level,
+      const char *fmt, ...)
+{
+   (void)level;
+   (void)fmt;
+}
+
+static bool RETRO_CALLCONV host_env(unsigned cmd, void *data)
+{
+   switch (cmd)
+   {
+      case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
+         ((struct retro_log_callback *)data)->log = host_log;
+         return true;
+      case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
+         return true;
+      case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
+      case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
+         *(const char **)data = ".";
+         return true;
+      case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION:
+         *(unsigned *)data = 2;
+         return true;
+      case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2:
+         scan_options((const struct retro_core_options_v2 *)data);
+         return true;
+      case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL:
+         scan_options(((const struct retro_core_options_v2_intl *)data)->us);
+         return true;
+      case RETRO_ENVIRONMENT_GET_VARIABLE:
+      {
+         struct retro_variable *var = (struct retro_variable *)data;
+         var->value = NULL;
+         if (var->key && opt_key && opt_value && !strcmp(var->key, opt_key))
+         {
+            var->value = opt_value;
+            return true;
+         }
+         return false;
+      }
+      case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
+         *(bool *)data = opt_updated;
+         opt_updated   = false;
+         return true;
+      case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO:
+         fps_now = ((const struct retro_system_av_info *)data)->timing.fps;
+         return true;
+      case RETRO_ENVIRONMENT_SET_GEOMETRY:
+         return true;
+   }
+   return false;
+}
+
+static void RETRO_CALLCONV host_video(const void *d, unsigned w, unsigned h,
+      size_t p)
+{
+   (void)d; (void)w; (void)h; (void)p;
+}
+
+static void RETRO_CALLCONV host_audio(int16_t l, int16_t r)
+{
+   (void)l; (void)r;
+   audio_frames++;
+}
+
+static size_t RETRO_CALLCONV host_audio_batch(const int16_t *d, size_t n)
+{
+   (void)d;
+   audio_frames += (unsigned long)n;
+   return n;
+}
+
+static void RETRO_CALLCONV host_poll(void) { }
+
+static int16_t RETRO_CALLCONV host_input(unsigned a, unsigned b, unsigned c,
+      unsigned d)
+{
+   (void)a; (void)b; (void)c; (void)d;
+   return 0;
+}
+
+static int core_syms(core_handle_t h, struct core *c)
+{
+#define SYM(field, name) \
+   do { \
+      core_proc_t s = CORE_SYM(h, name); \
+      if (!s) { printf("FAIL: the core has no %s\n", name); return 0; } \
+      memcpy(&c->field, &s, sizeof(s)); \
+   } while (0)
+   SYM(set_environment,        "retro_set_environment");
+   SYM(set_video_refresh,      "retro_set_video_refresh");
+   SYM(set_audio_sample,       "retro_set_audio_sample");
+   SYM(set_audio_sample_batch, "retro_set_audio_sample_batch");
+   SYM(set_input_poll,         "retro_set_input_poll");
+   SYM(set_input_state,        "retro_set_input_state");
+   SYM(init,                   "retro_init");
+   SYM(deinit,                 "retro_deinit");
+   SYM(load_game,              "retro_load_game");
+   SYM(unload_game,            "retro_unload_game");
+   SYM(run,                    "retro_run");
+   SYM(get_system_av_info,     "retro_get_system_av_info");
+   SYM(get_memory_data,        "retro_get_memory_data");
+#undef SYM
+   return 1;
+}
+
+static int load(struct core *c, const char *cue)
+{
+   struct retro_game_info info;
+   struct retro_system_av_info av;
+
+   c->set_environment(host_env);
+   c->set_video_refresh(host_video);
+   c->set_audio_sample(host_audio);
+   c->set_audio_sample_batch(host_audio_batch);
+   c->set_input_poll(host_poll);
+   c->set_input_state(host_input);
+   c->init();
+   memset(&info, 0, sizeof(info));
+   info.path = cue;
+   if (!c->load_game(&info))
+   {
+      printf("FAIL: the core does not load %s\n", cue);
+      c->deinit();
+      return 0;
+   }
+   c->get_system_av_info(&av);
+   fps_now = av.timing.fps;
+   return 1;
+}
+
+static void unload(struct core *c)
+{
+   c->unload_game();
+   c->deinit();
+}
+
+/* frames run, past the console's first ones after power on, and the sound
+ * frames a second they made at the rate given */
+static double sound_rate(struct core *c, unsigned frames)
+{
+   unsigned i;
+   for (i = 0; i < 30; i++)
+      c->run();
+   audio_frames = 0;
+   for (i = 0; i < frames; i++)
+      c->run();
+   return (double)audio_frames * fps_now / frames;
+}
+
+static int about(double a, double b)
+{
+   double d = a - b;
+   return d < b * 0.01 && d > -b * 0.01;
+}
+
+static int core_test(const char *core_path, const char *serial)
+{
+   const patch_manager_game_t *game = patch_manager_find(serial);
+   core_handle_t h                  = CORE_OPEN(core_path);
+   struct core c;
+   char boot[64];
+   double base_fps;
+   unsigned n, v;
+   FILE *f;
+
+   if (!game)
+   {
+      printf("FAIL: no patches for %s\n", serial);
+      return 1;
+   }
+   if (!h || !core_syms(h, &c))
+   {
+      printf("FAIL: cannot open %s\n", core_path);
+      return 1;
+   }
+   /* the core has its own BIOS; one it finds here must not be a real one */
+   f = fopen("scph5501.bin", "wb");
+   if (f)
+   {
+      static const uint8_t zero[4096];
+      unsigned i;
+      for (i = 0; i < 128; i++)
+         fwrite(zero, 1, sizeof(zero), f);
+      fclose(f);
+   }
+   /* SLUS-012.34: cdrom:SLUS-012.34;1 */
+   sprintf(boot, "cdrom:%.8s.%.2s;1", serial, serial + 8);
+   if (!write_disc("pm_patched", boot)
+         || !write_disc("pm_other", "cdrom:XXXX-000.00;1"))
+   {
+      printf("FAIL: cannot write the discs\n");
+      return 1;
+   }
+
+   /* a disc of another serial: no category */
+   opt_key   = game->patches[0].key;
+   opt_value = NULL;
+   if (!load(&c, "pm_other.cue"))
+      return 1;
+   check(!saw_category && !saw_option,
+         "a disc without patches has no Patch Manager category");
+   base_fps = fps_now;
+   unload(&c);
+
+   for (n = 0; n < game->num_patches; n++)
+   {
+      const patch_manager_patch_t *p = &game->patches[n];
+
+      opt_key = p->key;
+      for (v = 0; v < p->num_values; v++)
+      {
+         const patch_manager_value_t *val = &p->values[v];
+         double want_fps = val->fields ? base_fps * val->fields / 60.0
+            : base_fps;
+         uint8_t *ram;
+         unsigned i;
+
+         opt_value = val->value;
+         if (!load(&c, "pm_patched.cue"))
+            return 1;
+         check(saw_category && saw_option,
+               "the disc has its patch's option in the Patch Manager category");
+         check(about(fps_now, want_fps), "the frame rate is the setting's");
+         check(about(sound_rate(&c, 120), 44100.0),
+               "a frame's sound is a frame's at that rate");
+
+         ram = (uint8_t *)c.get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+         if (!ram)
+         {
+            printf("FAIL: the core gives no memory\n");
+            return 1;
+         }
+         for (i = 0; i < p->num_writes; i++)
+            wr32(ram, p->writes[i].address, p->writes[i].original);
+         c.run();
+         check(sites_are(ram, p, 1) && code_is(ram, p),
+               "the game's words are replaced within a frame");
+
+         /* off while it runs */
+         opt_value   = "disabled";
+         opt_updated = true;
+         c.run();
+         c.run();
+         check(sites_are(ram, p, 0),
+               "the game's words are back within a frame of off");
+         check(about(fps_now, base_fps), "the frame rate is the console's again");
+         check(about(sound_rate(&c, 120), 44100.0),
+               "a frame's sound is a frame's at the console's rate");
+
+         /* and on again */
+         opt_value   = val->value;
+         opt_updated = true;
+         c.run();
+         c.run();
+         check(sites_are(ram, p, 1), "on again replaces them again");
+         check(about(fps_now, want_fps), "the frame rate is the setting's again");
+         unload(&c);
+      }
+   }
+
+   /* and gone for the next disc */
+   opt_value = NULL;
+   if (!load(&c, "pm_other.cue"))
+      return 1;
+   check(!saw_category && about(fps_now, base_fps),
+         "the next disc has neither the category nor the rate");
+   unload(&c);
+   return failures != 0;
+}
+
+int main(int argc, char **argv)
+{
+   int r;
+
+   if (argc == 3 && !strcmp(argv[1], "unit"))
+      r = unit(argv[2]);
+   else if (argc == 4 && !strcmp(argv[1], "core"))
+      r = core_test(argv[2], argv[3]);
+   else
+   {
+      printf("usage: %s unit <serial> | core <core> <serial>\n", argv[0]);
+      return 2;
+   }
+   printf("%s %s: %s\n", argv[1], argv[argc - 1], r ? "FAILED" : "ok");
+   return r;
+}

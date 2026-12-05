@@ -19,6 +19,7 @@
 #include "mednafen/mednafen.h"
 #include "mednafen/psx/gpu.h"
 #include "mednafen/settings.h"
+#include "patch_manager/patch_manager.h"
 
 #ifdef RHI_DUMP
 #include "rhi_dump.h"
@@ -1226,7 +1227,7 @@ void rhi_intf_toggle_display(bool status)
     }
 }
 
-double rhi_common_get_timing_fps(void)
+static double rhi_console_timing_fps(void)
 {
    bool pal_timings = content_is_pal && !fast_pal;
 
@@ -1240,6 +1241,18 @@ double rhi_common_get_timing_fps(void)
    return (pal_timings ?
                (currently_interlaced ? FPS_PAL_INTERLACED : FPS_PAL_NONINTERLACED) :
                (currently_interlaced ? FPS_NTSC_INTERLACED : FPS_NTSC_NONINTERLACED));
+}
+
+double rhi_common_get_timing_fps(void)
+{
+   double   fps    = rhi_console_timing_fps();
+   unsigned fields = patch_manager_fields();
+
+   /* A patch runs the console's vertical blank at fields a second for
+    * its nominal 60 */
+   if (fields)
+      fps = fps * fields / 60.0;
+   return fps;
 }
 
 uint32_t rhi_common_crop_window(int crop_overscan, int32_t x1, int32_t x2)

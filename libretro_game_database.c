@@ -30,6 +30,22 @@ static char ascii_toupper(char value)
    return value >= 'a' && value <= 'z' ? value - ('a' - 'A') : value;
 }
 
+const char *beetle_game_database_boot_file(const char *boot)
+{
+   static const char device[] = "CDROM:";
+   unsigned i;
+
+   if (!boot)
+      return NULL;
+   for (i = 0; i < sizeof(device) - 1; i++)
+      if (ascii_toupper(boot[i]) != device[i])
+         return NULL;
+   boot += sizeof(device) - 1;
+   while (*boot == '\\')
+      boot++;
+   return boot;
+}
+
 int beetle_game_database_normalize_serial(const char *source,
       char serial[BEETLE_DISC_SERIAL_SIZE])
 {

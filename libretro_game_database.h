@@ -58,6 +58,10 @@ struct beetle_game_database_entry
    uint32_t settings;
 };
 
+/* The file a SYSTEM.CNF BOOT value names, past its "cdrom:" and the
+ * backslash after it, which the earliest discs leave out; NULL when the
+ * value is not on the disc */
+const char *beetle_game_database_boot_file(const char *boot);
 int beetle_game_database_normalize_serial(const char *source,
       char serial[BEETLE_DISC_SERIAL_SIZE]);
 const struct beetle_game_database_entry *beetle_game_database_lookup(
