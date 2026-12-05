@@ -444,9 +444,11 @@ static void SetTPage(PS_GPU *gpu, const uint32_t cmdw)
       InvalidateTexCache(gpu);
    }
 
-   if(gpu->TexDisableAllowChange)
+   /* Bit 11 reaches GPUSTAT bit 15 through "allow texture disable"
+    * (GP1 09h): with it off, any texpage write (E1h or a textured
+    * polygon's) clears the bit rather than leaving it as it was */
    {
-      bool NewTexDisable = (cmdw >> 11) & 1;
+      bool NewTexDisable = gpu->TexDisableAllowChange && ((cmdw >> 11) & 1);
 
       if (NewTexDisable != gpu->TexDisable)
          InvalidateTexCache(gpu);
