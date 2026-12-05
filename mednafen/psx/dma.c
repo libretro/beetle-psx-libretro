@@ -257,9 +257,13 @@ static void RecalcHalt(void)
       Halt = true;
 #endif
 
+   /* A GPU block transfer halts the CPU while a block is in flight or
+    * one can start: with the channel's DPCR enable bit off none starts,
+    * it stays pending and the CPU goes on */
    if((DMACH[CH_GPU].ChanControl & (1U << 24)) &&
       (DMACH[CH_GPU].ChanControl & 0x701) == 0x201 &&
-      (DMACH[CH_GPU].WordCounter || GPU_DMACanWrite()))
+      (DMACH[CH_GPU].WordCounter ||
+       ((DMAControl & (8U << (CH_GPU * 4))) && GPU_DMACanWrite())))
       Halt = true;
 
    if(!Halt && (DMACH[2].ChanControl & (1U << 24)) && ((DMACH[2].ChanControl & 0x700) == 0x200) && ChCan(2, DMACH[2].ChanControl))
