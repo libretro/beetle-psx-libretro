@@ -155,6 +155,16 @@ static INLINE int32_t GetPolyXFP_Int(int64_t xfp)
  * accumulation in the inner loop.
  */
 #define CALCIS(x,y) (((B->x - A->x) * (C->y - B->y)) - ((C->x - B->x) * (B->y - A->y)))
+/* Large scaled triangles can exceed the 32-bit fixed-point numerator.
+ * Keep the common multiply and divide narrow when the product fits. */
+static INLINE uint32_t gpu_color_delta(int32_t cross, int32_t area)
+{
+   const int32_t unit = 1 << COORD_FBS;
+   if (MDFN_UNLIKELY(cross <= INT32_MIN / unit || cross > INT32_MAX / unit))
+      return (uint32_t)((int64_t)cross * unit / area) << COORD_POST_PADDING;
+   return (uint32_t)(cross * unit / area) << COORD_POST_PADDING;
+}
+
 #define DEFINE_CalcIDeltas(SUFFIX, GOURAUD_LIT, TEXTURED_LIT) \
 static INLINE bool CalcIDeltas_##SUFFIX(i_deltas *idl, const tri_vertex *A, const tri_vertex *B, const tri_vertex *C, unsigned scale) \
 { \
@@ -163,12 +173,12 @@ static INLINE bool CalcIDeltas_##SUFFIX(i_deltas *idl, const tri_vertex *A, cons
       return false; \
    if (GOURAUD_LIT) \
    { \
-      idl->dr_dx = (uint32_t)(CALCIS(r, y) * (1 << COORD_FBS) / denom) << COORD_POST_PADDING; \
-      idl->dr_dy = (uint32_t)(CALCIS(x, r) * (1 << COORD_FBS) / denom) << COORD_POST_PADDING; \
-      idl->dg_dx = (uint32_t)(CALCIS(g, y) * (1 << COORD_FBS) / denom) << COORD_POST_PADDING; \
-      idl->dg_dy = (uint32_t)(CALCIS(x, g) * (1 << COORD_FBS) / denom) << COORD_POST_PADDING; \
-      idl->db_dx = (uint32_t)(CALCIS(b, y) * (1 << COORD_FBS) / denom) << COORD_POST_PADDING; \
-      idl->db_dy = (uint32_t)(CALCIS(x, b) * (1 << COORD_FBS) / denom) << COORD_POST_PADDING; \
+      idl->dr_dx = gpu_color_delta(CALCIS(r, y), denom); \
+      idl->dr_dy = gpu_color_delta(CALCIS(x, r), denom); \
+      idl->dg_dx = gpu_color_delta(CALCIS(g, y), denom); \
+      idl->dg_dy = gpu_color_delta(CALCIS(x, g), denom); \
+      idl->db_dx = gpu_color_delta(CALCIS(b, y), denom); \
+      idl->db_dy = gpu_color_delta(CALCIS(x, b), denom); \
    } \
    if (TEXTURED_LIT) \
    { \
