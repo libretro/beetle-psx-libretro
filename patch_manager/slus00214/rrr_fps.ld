@@ -1,13 +1,14 @@
 OUTPUT_FORMAT("elf32-tradlittlemips")
 SECTIONS
 {
-   /* in 0x801fa850 to 0x801ffb00, which the game leaves alone: above what
-    * RIDGE.EXE clears as it starts (to 0x801fa840) and below its stack.
-    * 0x801f2000 to 0x801f6000 was the first version's: see
-    * old_code_addresses in patch_manager.h */
-   . = 0x801fb000;
-   .state : { rr = .; . += 0x1800; }
-   .text : { *(.text.entry) *(.text*) *(.rodata*) *(.data*) }
+   /* What the code keeps, in memory the game leaves alone but clears as
+    * it starts (to 0x801fa840): cleared, the code does as the game does
+    * until the core writes its setting again. The code itself above that
+    * and below the game's stack (0x801ffb00). Earlier versions' code was
+    * at 0x801f4000 and 0x801fc800: see old_code_addresses in
+    * patch_manager.h */
+   .state 0x801f6000 : { rr = .; . += 0x1800; rr_end = .; }
+   .text 0x801fdf40 : { *(.text.entry) *(.text*) *(.rodata*) *(.data*) }
    /DISCARD/ : { *(.reginfo) *(.MIPS.abiflags) *(.pdr) *(.comment) *(.gnu.attributes) *(.mdebug*) *(.note*) *(.eh_frame*) }
    .bss : { *(.bss*) *(COMMON) }
 }

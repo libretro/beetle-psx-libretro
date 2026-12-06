@@ -100,21 +100,23 @@ const patch_manager_game_t *patch_manager_game(void);
  * off for NULL or a value it has none for */
 void patch_manager_select(unsigned patch, const char *value);
 
-/* Vertical blanks a second the patches turned on run the console at,
- * where its own rate is console */
+/* Vertical blanks a second the patches turned on and in the game's memory
+ * run the console at, where its own rate is console */
 double patch_manager_rate(double console);
 
-/* The least CPU clock the patches turned on need, percent, 0 for any */
+/* The least CPU clock the patches turned on and in need, percent, 0 for
+ * any */
 unsigned patch_manager_cpu_percent(void);
 
-/* The least GPU drawing clock the patches turned on need, as a power of
- * two, 0 for any */
+/* The least GPU drawing clock the patches turned on and in need, as a
+ * power of two, 0 for any */
 unsigned patch_manager_gpu_shift(void);
 
 /* Brings the game's memory to the patches turned on. ram is the console's
  * 2 MiB; code_written is told of each run of words changed that the
- * processor may have read as code */
-void patch_manager_frame(uint8_t *ram,
+ * processor may have read as code. Nonzero where a patch went in or out,
+ * which changes what the rate and clocks above give */
+int patch_manager_frame(uint8_t *ram,
       void (*code_written)(uint32_t address, uint32_t words));
 
 RETRO_END_DECLS

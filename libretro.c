@@ -4964,6 +4964,20 @@ static void check_gpu_overclock(void)
    psx_gpu_overclock_shift = n;
 }
 
+/* Brings the game's memory to the patches turned on. A patch's rate and
+ * clocks count from when it is in that memory: until then, the BIOS's
+ * start among it, the console's own */
+static void patch_manager_sync(void)
+{
+   if (patch_manager_game()
+         && patch_manager_frame(MainRAM->data8, CPU_CodeWritten))
+   {
+      check_cpu_freq_scale();
+      check_gpu_overclock();
+      patch_manager_timing_dirty = true;
+   }
+}
+
 static void check_variables(bool startup)
 {
    struct retro_variable var = {0};
@@ -7125,8 +7139,7 @@ void retro_run(void)
          patch_manager_timing_dirty = false;
    }
 
-   if (patch_manager_game())
-      patch_manager_frame(MainRAM->data8, CPU_CodeWritten);
+   patch_manager_sync();
 
    rhi_intf_prepare_frame();
 
@@ -7973,6 +7986,10 @@ bool retro_unserialize(const void *data, size_t size)
    GPU_SetStateSnapshot(false, 0, 0);
    if (okay && pgxp)
       PGXP_StateLoad(pgxp_slot, pgxp_gen);
+   /* the patches as the state has them, and their rate from the first
+    * frame */
+   if (okay)
+      patch_manager_sync();
    return okay;
 }
 

@@ -156,6 +156,48 @@ struct rr_fps
 
 extern struct rr_fps rr;
 
+/* Galaxian, played while the game loads (0x8003c6c8): a tick a field, its
+ * frame (0x8002a014) the logic and then the drawing (0x800273ec) into
+ * one of two buffers, chosen by a count of frames (0x80194fd8) that
+ * nothing else reads; its wait for the frame's end (0x80029f14) shows
+ * the buffer. What moves: 128 stars, ten enemies, and the ship and its
+ * shots; in quarter pixels, the enemies' turn in 4096ths */
+#define GAL_COUNT   (*(u32 *)0x80194fd8)
+#define GAL_BUFFER  (*(u32 *)0x801dd7a4)
+#define GAL_STATE   (*(u32 *)0x801de314)
+#define GAL_PLAYING 2
+/* counted by the drawing, read by the logic */
+#define GAL_FRAMES  (*(u16 *)0x801dca24)
+#define GAL_STARS   ((s16 *)0x801dcabc)
+#define GAL_ENEMIES ((s16 *)0x80072398)
+#define GAL_SHIPS   ((s16 *)0x80072434)
+#define NUM_STARS   128
+#define NUM_ENEMIES 10
+#define NUM_SHIPS   7
+#define GAL_MOVE_MAX 128
+#define GalaxianDraw ((void (*)(void))0x800273ec)
+#define ClearOTag   ((void (*)(u32, u32))0x800579a8)
+#define PutDrawEnv  ((void (*)(u32))0x80057af8)
+#define DrawOTag    ((void (*)(u32))0x80057a88)
+#define DrawSync    ((s32 (*)(s32))0x80057578)
+#define PutDispEnv  ((void (*)(u32))0x80057c50)
+#define GAL_FB(i)   (0x801959ecu + (u32)(i) * 0x23750u)
+
+/* Where each moving thing was at the tick before, and is at this one:
+ * the stars' place, the enemies' place and turn, the ships' kind and
+ * place. Galaxian is over before a race begins, so this is kept where
+ * the race keeps its ordering tables */
+struct rr_galaxian
+{
+   u32 valid;
+   s16 star[2][NUM_STARS][2];
+   s16 enemy[2][NUM_ENEMIES][3];
+   s16 ship[2][NUM_SHIPS][3];
+};
+typedef char rr_galaxian_fits[sizeof(struct rr_galaxian)
+   <= sizeof(rr.table) ? 1 : -1];
+#define GAL ((struct rr_galaxian *)rr.table)
+
 static s32 *rr_obj(u32 i)
 {
    return (s32 *)rr_objects[i];
@@ -539,6 +581,145 @@ s32 rr_swing(s32 angle)
 void rr_rotor(u32 matrix, s32 angle)
 {
    RotateZ(matrix, (angle - 331 * rr.back / 16) & 0xfff);
+}
+
+/* The moving things as they are, into which of the two (0 before,
+ * 1 now) */
+static void rr_gal_keep(u32 which)
+{
+   struct rr_galaxian *g = GAL;
+   u32 i;
+   for (i = 0; i < NUM_STARS; i++)
+   {
+      g->star[which][i][0] = GAL_STARS[6 * i];
+      g->star[which][i][1] = GAL_STARS[6 * i + 1];
+   }
+   for (i = 0; i < NUM_ENEMIES; i++)
+   {
+      g->enemy[which][i][0] = GAL_ENEMIES[8 * i];
+      g->enemy[which][i][1] = GAL_ENEMIES[8 * i + 1];
+      g->enemy[which][i][2] = GAL_ENEMIES[8 * i + 3];
+   }
+   for (i = 0; i < NUM_SHIPS; i++)
+   {
+      g->ship[which][i][0] = GAL_SHIPS[4 * i];
+      g->ship[which][i][1] = GAL_SHIPS[4 * i + 1];
+      g->ship[which][i][2] = GAL_SHIPS[4 * i + 2];
+   }
+}
+
+/* Half way from before to now, a thing that moved further than one
+ * moves in a tick having been put where it is */
+static s16 rr_gal_half(s32 p, s32 c)
+{
+   s32 d = c - p;
+   if (d > GAL_MOVE_MAX || d < -GAL_MOVE_MAX)
+      return (s16)c;
+   return (s16)(p + d / 2);
+}
+
+/* The things half way between the tick before and this one, or (now)
+ * as they are */
+static void rr_gal_put(u32 now)
+{
+   struct rr_galaxian *g = GAL;
+   u32 i;
+   for (i = 0; i < NUM_STARS; i++)
+   {
+      s16 *c = g->star[1][i];
+      s16 *p = g->star[0][i];
+      GAL_STARS[6 * i]     = now ? c[0] : rr_gal_half(p[0], c[0]);
+      GAL_STARS[6 * i + 1] = now ? c[1] : rr_gal_half(p[1], c[1]);
+   }
+   for (i = 0; i < NUM_ENEMIES; i++)
+   {
+      s16 *c = g->enemy[1][i];
+      s16 *p = g->enemy[0][i];
+      s32 d  = ((c[2] - p[2] + 0x800) & 0xfff) - 0x800;
+      GAL_ENEMIES[8 * i]     = now ? c[0] : rr_gal_half(p[0], c[0]);
+      GAL_ENEMIES[8 * i + 1] = now ? c[1] : rr_gal_half(p[1], c[1]);
+      GAL_ENEMIES[8 * i + 3] = (s16)(now || d > 0x400 || d < -0x400 ? c[2]
+         : (p[2] + d / 2) & 0xfff);
+   }
+   for (i = 0; i < NUM_SHIPS; i++)
+   {
+      s16 *c = g->ship[1][i];
+      s16 *p = g->ship[0][i];
+      if (now || c[0] == -1 || p[0] != c[0])
+         continue;
+      GAL_SHIPS[4 * i + 1] = rr_gal_half(p[1], c[1]);
+      GAL_SHIPS[4 * i + 2] = rr_gal_half(p[2], c[2]);
+   }
+   if (now)
+      for (i = 0; i < NUM_SHIPS; i++)
+      {
+         GAL_SHIPS[4 * i + 1] = g->ship[1][i][1];
+         GAL_SHIPS[4 * i + 2] = g->ship[1][i][2];
+      }
+}
+
+/* Galaxian's picture into buffer i, as its frame draws it, the count the
+ * drawing keeps as the logic left it */
+static void rr_gal_draw(u32 i)
+{
+   u32 fb     = GAL_FB(i);
+   u16 frames = GAL_FRAMES;
+   FRAME_BUF  = fb;
+   PRIM_NEXT  = fb + 0x16cc;
+   ClearOTag(fb + 0xcc, 0x2c0);
+   GalaxianDraw();
+   GAL_FRAMES = frames;
+   PutDrawEnv(fb);
+   DrawOTag(fb + 0xbc8);
+   DrawSync(0);
+}
+
+/* Galaxian's wait for the end of its frame (VSync(0) at 0x80029fa8), a
+ * field of the game's: n/2 vertical blanks. Where that is two and the
+ * game is being played, the first shows a picture half way from the tick
+ * before: drawn over the buffer the tick drew, which is not on the
+ * screen, and the tick's own picture drawn again into the other one for
+ * the second, which the wait's caller shows. The next tick draws into
+ * the one not shown, which the count of frames is moved on once more
+ * for. Nothing of the game's own runs more than once */
+s32 rr_galaxian(void)
+{
+   u32 v, k, j;
+   u32 playing = GAL_STATE == GAL_PLAYING;
+   if (rr.n < 2)
+      return VSync(0);
+   v       = rr.n + rr.half;
+   rr.half = v & 1;
+   k       = v >> 1;
+   if (playing)
+      rr_gal_keep(1);
+   if (playing && k >= 2 && GAL->valid)
+   {
+      j = GAL_BUFFER & 1;
+      rr_gal_put(0);
+      rr_gal_draw(j);
+      rr_gal_put(1);
+      rr_sync(1);
+      PutDispEnv(GAL_FB(1 - j) + 0x5c);
+      rr_gal_draw(1 - j);
+      GAL_BUFFER = 1 - j;
+      GAL_COUNT++;
+      k--;
+   }
+   rr_sync(k);
+   if (playing)
+   {
+      struct rr_galaxian *g = GAL;
+      u32 i;
+      for (i = 0; i < sizeof(g->star[0]) / sizeof(s16); i++)
+         (&g->star[0][0][0])[i] = (&g->star[1][0][0])[i];
+      for (i = 0; i < sizeof(g->enemy[0]) / sizeof(s16); i++)
+         (&g->enemy[0][0][0])[i] = (&g->enemy[1][0][0])[i];
+      for (i = 0; i < sizeof(g->ship[0]) / sizeof(s16); i++)
+         (&g->ship[0][0][0])[i] = (&g->ship[1][0][0])[i];
+   }
+   GAL->valid = playing;
+   return 0;
 }
 
 /* The loop's call of the mode's handler */

@@ -102,6 +102,9 @@ options only while a disc that has patches is loaded.
   reports the rate it runs, and makes an exact one again when the
   console's own changes with interlacing. The clocks such a patch needs
   are floors under the user's own options (`cpu_percent`, `gpu_shift`).
+  The rate and the floors count only while the patch is in the game's
+  memory: until then, the BIOS's start and the game's loader among it,
+  the console runs as its own.
 - **Guest code is built into a header.** A patch's code is C and assembly
   under `patch_manager/<serial>/`, built for the R3000 by its `build.sh`
   into a header kept in the tree; the core's build needs no cross

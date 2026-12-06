@@ -7,19 +7,21 @@
  *      changes the setting's word alone; code
  *      in place is left alone; an earlier version of the patch, its code
  *      at another address, is led into this one without its code being
- *      touched; off puts the game's words back and leaves the code; and
- *      the vertical blank rate and the clocks the core is asked for are
- *      those of the setting.
+ *      touched; off puts the game's words back and leaves the code; code
+ *      the program cleared is written again; and the vertical blank rate
+ *      and the clocks the core is asked for are the console's own until
+ *      the patch is in, and the setting's from then.
  *
  *   patch_manager_test core <core> <serial>
  *      The core with a disc of that serial, whose SYSTEM.CNF names its
  *      boot file as the earliest discs do, with no backslash after
  *      "cdrom:": the Patch Manager category and the patches' options are
  *      among the core's options, and are not for a disc of another
- *      serial; with a patch on, the core's frame rate and the sound it
- *      makes a frame are the setting's, the game's words planted in the
- *      console's memory are replaced within a frame, and are back within
- *      a frame of the option going off, the rate with them. The BIOS
+ *      serial; with a patch on, the core runs at the console's own rate
+ *      until the game's words planted in the console's memory are
+ *      replaced, within a frame, and at the setting's from then, its
+ *      sound a frame's at that rate; the words are back within a frame
+ *      of the option going off, the rate with them. The BIOS
  *      image is a loop made here that writes the port a patch's code
  *      waits at and counts its turns: with a patched disc in, a turn
  *      takes the time to the console's next event, and with another disc
@@ -135,11 +137,12 @@ static double value_rate(const patch_manager_value_t *v, double console)
    return v->fields ? console * v->fields / 60.0 : console;
 }
 
-static void frame(uint8_t *ram)
+/* One frame: nonzero where a patch went in or out */
+static int frame(uint8_t *ram)
 {
    memset(written, 0, sizeof(written));
    written_calls = 0;
-   patch_manager_frame(ram, note_written);
+   return patch_manager_frame(ram, note_written);
 }
 
 static int unit(const char *serial)
@@ -178,8 +181,9 @@ static int unit(const char *serial)
       }
       if (p->code_words)
       {
-         check(p->state_address + 4 * p->state_words == p->code_address,
-               "the code follows what it keeps");
+         check(p->state_address + 4 * p->state_words <= p->code_address
+               || p->code_address + 4 * p->code_words <= p->state_address,
+               "the code is clear of what it keeps");
          check((p->code_address & 0x1FFFFFFFu) + 4 * p->code_words <= RAM_SIZE,
                "the code is in the console's memory");
          check(p->param_address >= p->state_address
@@ -197,11 +201,10 @@ static int unit(const char *serial)
                && !patch_manager_cpu_percent()
                && !patch_manager_gpu_shift(), "nothing is asked for with every patch off");
          patch_manager_select(n, val->value);
-         check(patch_manager_rate(59.94) == value_rate(val, 59.94)
-               && patch_manager_rate(59.826) == value_rate(val, 59.826)
-               && patch_manager_cpu_percent() == val->cpu_percent
-               && patch_manager_gpu_shift() == val->gpu_shift,
-               "the rate and clocks are the setting's");
+         check(patch_manager_rate(59.94) == 59.94
+               && !patch_manager_cpu_percent()
+               && !patch_manager_gpu_shift(),
+               "nothing is asked for until the patch is in");
 
          /* not the game: nothing */
          frame(ram);
@@ -219,7 +222,12 @@ static int unit(const char *serial)
          plant(ram, p);
          for (i = 0; i < p->state_words; i++)
             wr32(ram, p->state_address + 4 * i, 0xDEADBEEFu);
-         frame(ram);
+         check(frame(ram), "a patch going in is reported");
+         check(patch_manager_rate(59.94) == value_rate(val, 59.94)
+               && patch_manager_rate(59.826) == value_rate(val, 59.826)
+               && patch_manager_cpu_percent() == val->cpu_percent
+               && patch_manager_gpu_shift() == val->gpu_shift,
+               "the rate and clocks are the setting's once it is in");
          check(sites_are(ram, p, 1), "every word is replaced");
          check(code_is(ram, p), "the code is in place");
          for (i = 0; i < p->num_writes; i++)
@@ -284,8 +292,10 @@ static int unit(const char *serial)
             unsigned moved = 0;
             int pass;
 
-            check(old + 4 * p->code_words <= p->state_address
-                  || old >= p->code_address + 4 * p->code_words,
+            check((old + 4 * p->code_words <= p->state_address
+                     || old >= p->state_address + 4 * p->state_words)
+                  && (old + 4 * p->code_words <= p->code_address
+                     || old >= p->code_address + 4 * p->code_words),
                   "an earlier version's code is clear of this one's");
             /* passes 2 and 3: the earlier version had no word of its own
              * at the last site, which is the game's own */
@@ -813,13 +823,11 @@ static int core_test(const char *core_path, const char *serial)
             return 1;
          check(saw_category && saw_option,
                "the disc has its patch's option in the Patch Manager category");
-         check(about(fps_now, want_fps), "the frame rate is the setting's");
+         check(about(fps_now, base_fps),
+               "the frame rate is the console's until the patch is in");
          v_idle = idle_turns(&c);
          check(v_idle && v_idle < base_idle / 8,
                "a write to the idle port passes the time to the next event");
-         check(about(sound_rate(&c, 120), 44100.0),
-               "a frame's sound is a frame's at that rate");
-
          ram = (uint8_t *)c.get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
          if (!ram)
          {
@@ -831,6 +839,11 @@ static int core_test(const char *core_path, const char *serial)
          c.run();
          check(sites_are(ram, p, 1) && code_is(ram, p),
                "the game's words are replaced within a frame");
+         c.run();
+         check(about(fps_now, want_fps),
+               "the frame rate is the setting's once the patch is in");
+         check(about(sound_rate(&c, 120), 44100.0),
+               "a frame's sound is a frame's at that rate");
 
          /* off while it runs */
          opt_value   = "disabled";

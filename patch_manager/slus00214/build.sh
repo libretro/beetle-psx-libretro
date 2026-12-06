@@ -10,7 +10,7 @@ LD=${MIPS_LD:-mipsel-linux-gnu-ld}
 OBJCOPY=${MIPS_OBJCOPY:-mipsel-linux-gnu-objcopy}
 NM=${MIPS_NM:-mipsel-linux-gnu-nm}
 TMP=${TMPDIR:-/tmp}/rrr_fps.$$
-FLAGS="-EL -mips1 -msoft-float -mno-abicalls -fno-pic -G0 -mno-check-zero-division -ffreestanding -nostdlib -fno-builtin -fno-asynchronous-unwind-tables -O2 -std=c89 -pedantic -Wall -Wextra -Werror"
+FLAGS="-EL -mips1 -msoft-float -mno-abicalls -fno-pic -G0 -mno-check-zero-division -ffreestanding -nostdlib -fno-builtin -fno-asynchronous-unwind-tables -Os -std=c89 -pedantic -Wall -Wextra -Werror"
 mkdir -p "$TMP"
 $CC $FLAGS -c rrr_fps.c -o "$TMP/rr_fps.o"
 $CC $FLAGS -c rrr_stubs.S -o "$TMP/rrr_stubs.o"

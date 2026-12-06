@@ -128,6 +128,45 @@ struct rr_fps
 extern struct rr_fps rr;
 void rr_draw_scene(void);
 
+/* Galaxian, played while the game loads (0x80032918): a tick a field, its
+ * frame (0x8002de6c) choosing one of two buffers by a count of frames
+ * (0x80130f0c) that nothing else reads, then the game (0x8002d2b0): its
+ * logic (0x8002cbe0, left out while the race's pause word is set) and the
+ * drawing of everything, the stars stepped as they are drawn; its wait
+ * for the frame's end (0x8002ddd4) shows the buffer. Its state is at
+ * *0x80176920: 256 stars of twelve bytes from +8 (live, x, y, speed), the
+ * ship's place at +0xc10, its shot's at +0xc14, fourteen enemies of eight
+ * bytes from +0xc1c (two of state, then place) and eight enemy shots of
+ * six from +0xc8c; in quarter pixels */
+#define GAL         (*(u32 *)0x80176920)
+#define GAL_COUNT   (*(u32 *)0x80130f0c)
+#define GAL_BUFFER  (*(u32 *)0x801daf98)
+#define GalaxianGame ((void (*)(void))0x8002d2b0)
+#define Rand        ((s32 (*)(void))0x80040fb0)
+#define PutDrawEnv  ((void (*)(u32))0x80041ab8)
+#define DrawOTag    ((void (*)(u32))0x80041a48)
+#define DrawSync    ((s32 (*)(s32))0x80041538)
+#define PutDispEnv  ((void (*)(u32))0x80041c10)
+#define GAL_FB(i)   (0x80131114u + (u32)(i) * 0x22bf4u)
+#define GAL_STARS   256
+#define GAL_ENEMIES 14
+#define GAL_SHOTS   8
+#define GAL_MOVE_MAX 128
+/* the things that move as the logic moves them: ship, shot, enemies,
+ * enemy shots; each a place, and for the enemies their state with it */
+#define GAL_THINGS  (2 + GAL_ENEMIES + GAL_SHOTS)
+
+struct rr_galaxian
+{
+   u32 tick;             /* the game's count of ticks, at the last wait */
+   u32 drawing;          /* the game is drawn again, not played */
+   s16 place[GAL_THINGS][2];
+   u32 state[GAL_THINGS];
+};
+/* in the state, after rr: see rr_fps.ld */
+extern struct rr_galaxian rr_gal;
+typedef char rr_galaxian_fits[sizeof(struct rr_galaxian) <= 0x100 ? 1 : -1];
+
 /* The view is kept as a car is: place, a spare word, angles */
 static s32 *rr_obj(u32 i)
 {
@@ -493,6 +532,148 @@ void rr_spin(u32 matrix, s32 angle)
 s32 rr_swing(s32 angle)
 {
    return Sine(angle - 4 * rr.back);
+}
+
+/* Thing i's place, and what says it is the same thing as before */
+static s16 *rr_gal_place(u32 i)
+{
+   u32 g = GAL;
+   if (i == 0)
+      return (s16 *)(g + 0xc10);
+   if (i == 1)
+      return (s16 *)(g + 0xc14);
+   if (i < 2 + GAL_ENEMIES)
+      return (s16 *)(g + 0xc20 + 8 * (i - 2));
+   return (s16 *)(g + 0xc8c + 6 * (i - 2 - GAL_ENEMIES));
+}
+
+static u32 rr_gal_state(u32 i)
+{
+   u32 g = GAL;
+   if (i < 2)
+      return *(u16 *)(g + 0xc0c);
+   if (i < 2 + GAL_ENEMIES)
+      return *(u32 *)(g + 0xc1c + 8 * (i - 2));
+   return 0;
+}
+
+static s16 rr_gal_half(s32 p, s32 c)
+{
+   s32 d = c - p;
+   if (d > GAL_MOVE_MAX || d < -GAL_MOVE_MAX)
+      return (s16)c;
+   return (s16)(p + d / 2);
+}
+
+/* The rand that decides whether a dead star comes back (0x8002d5fc):
+ * while the game is drawn again, it does not */
+s32 rr_gal_rand(void)
+{
+   if (rr_gal.drawing)
+      return 0x1234;
+   return Rand();
+}
+
+/* Galaxian's picture half way from the tick before: made by the game's
+ * drawing with the pause word set (no logic, the stars not stepped), the
+ * things half way, the stars half a step back from where the tick drew
+ * them (it drew them before stepping them), into the buffer the tick
+ * before used, whose picture is gone; drawn into area to */
+static void rr_gal_between(u32 from, u32 to)
+{
+   u32 fb    = GAL_FB(from);
+   u32 g     = GAL;
+   u16 pause = RACE_PAUSED;
+   u16 ship  = *(u16 *)0x801d6dfc;
+   u16 fade  = *(u16 *)(g + 0xcbe);
+   s16 keep[GAL_THINGS][2];
+   s16 *star;
+   u32 i;
+
+   for (i = 0; i < GAL_THINGS; i++)
+   {
+      s16 *p = rr_gal_place(i);
+      keep[i][0] = p[0];
+      keep[i][1] = p[1];
+      if (rr_gal_state(i) == rr_gal.state[i])
+      {
+         p[0] = rr_gal_half(rr_gal.place[i][0], p[0]);
+         p[1] = rr_gal_half(rr_gal.place[i][1], p[1]);
+      }
+   }
+   for (i = 0, star = (s16 *)(g + 8); i < GAL_STARS; i++, star += 6)
+      if (star[0])
+         star[2] = (s16)(star[2] - star[3] - star[3] / 2);
+
+   FRAME_BUF   = fb;
+   PRIM_NEXT   = fb + 0xb70;
+   ClearOTag(fb + 0x70, 0x2c0);
+   RACE_PAUSED = 1;
+   rr_gal.drawing = 1;
+   GalaxianGame();
+   rr_gal.drawing = 0;
+   RACE_PAUSED = pause;
+   PutDrawEnv(GAL_FB(to));
+   DrawOTag(fb + 0x70);
+   DrawSync(0);
+
+   for (i = 0, star = (s16 *)(g + 8); i < GAL_STARS; i++, star += 6)
+      if (star[0])
+         star[2] = (s16)(star[2] + star[3] + star[3] / 2);
+   for (i = 0; i < GAL_THINGS; i++)
+   {
+      s16 *p = rr_gal_place(i);
+      p[0] = keep[i][0];
+      p[1] = keep[i][1];
+   }
+   *(u16 *)0x801d6dfc   = ship;
+   *(u16 *)(g + 0xcbe) = fade;
+}
+
+/* Galaxian's wait for the end of its frame (VSync(0) at 0x8002ddf8), a
+ * field of the game's: n/2 vertical blanks. Where that is two and the
+ * game has moved one tick since the last wait, the first shows a picture
+ * half way from the tick before, drawn over the area the tick drew,
+ * which is not on the screen yet; the tick's own picture, its own list
+ * drawn again, goes into the other area for the second, which the wait's
+ * caller shows; the next tick draws into the one not shown, which the
+ * count of frames is moved on once more for */
+s32 rr_galaxian(void)
+{
+   u32 v, k, j, i, g;
+   s32 lines;
+   if (rr.n < 2)
+      return VSync(0);
+   v       = rr.n + rr.half;
+   rr.half = v & 1;
+   k       = v >> 1;
+   g       = GAL;
+   if (k >= 2 && g && *(u32 *)g == rr_gal.tick + 1)
+   {
+      j = GAL_BUFFER & 1;
+      rr_gal_between(1 - j, j);
+      rr_sync(1);
+      PutDispEnv(GAL_FB(1 - j) + 0x5c);
+      PutDrawEnv(GAL_FB(1 - j));
+      DrawOTag(GAL_FB(j) + 0x70);
+      DrawSync(0);
+      GAL_BUFFER = 1 - j;
+      GAL_COUNT++;
+      k--;
+   }
+   lines = rr_sync(k);
+   if (g)
+   {
+      rr_gal.tick = *(u32 *)g;
+      for (i = 0; i < GAL_THINGS; i++)
+      {
+         s16 *p = rr_gal_place(i);
+         rr_gal.place[i][0] = p[0];
+         rr_gal.place[i][1] = p[1];
+         rr_gal.state[i]    = rr_gal_state(i);
+      }
+   }
+   return lines;
 }
 
 /* The loop's call of the mode's handler */

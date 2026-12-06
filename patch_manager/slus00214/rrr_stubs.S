@@ -97,6 +97,11 @@ rr_entry_calls:
 	ori	$t8, $zero, 20
 	j	rr_take
 	ori	$t8, $zero, 21
+/* Galaxian's wait for the end of its frame */
+	.globl rr_entry_galaxian
+rr_entry_galaxian:
+	j	rr_galaxian
+	nop
 
 	.text
 /* $t8: the call's number. rr_call(which, &arguments, caller's stack) */

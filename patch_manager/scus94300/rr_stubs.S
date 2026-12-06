@@ -61,6 +61,14 @@ rr_entry_swing:
 rr_entry_window:
 	j	rr_window
 	nop
+	.globl rr_entry_galaxian
+rr_entry_galaxian:
+	j	rr_galaxian
+	nop
+	.globl rr_entry_galrand
+rr_entry_galrand:
+	j	rr_gal_rand
+	nop
 
 	.text
 /* $t8: the low half of the routine's address, in 0x8003xxxx or, for the

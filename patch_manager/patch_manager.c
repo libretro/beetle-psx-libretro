@@ -45,6 +45,8 @@
 #define RR_SPIN     JAL(RR_FPS_CODE + 0x50)
 #define RR_SWING    JAL(RR_FPS_CODE + 0x58)
 #define RR_WINDOW   JAL(RR_FPS_CODE + 0x60)
+#define RR_GALAXIAN JAL(RR_FPS_CODE + 0x68)
+#define RR_GALRAND  JAL(RR_FPS_CODE + 0x70)
 /* jal VSync */
 #define RR_OLD      0x0C013A09u
 
@@ -71,10 +73,14 @@ static const patch_manager_write_t scus94300_fps_writes[] = {
    {0x800168D0u, RR_SWING,    0x0C012395u},
    /* the window the race's handler draws its picture in */
    {0x800151FCu, RR_WINDOW,   0x0C00A4BAu},
+   /* the game played while it loads: the wait for its frame's end, with
+    * the picture half way, and the rand that brings back a star */
+   {0x8002DDF8u, RR_GALAXIAN, RR_OLD},
+   {0x8002D5FCu, RR_GALRAND,  0x0C0103ECu},
    /* VSync() */
    {0x8002DD4Cu, RR_VSYNC, RR_OLD}, {0x8002DDDCu, RR_VSYNC, RR_OLD},
-   {0x8002DDF8u, RR_VSYNC, RR_OLD}, {0x8002DF6Cu, RR_VSYNC, RR_OLD},
-   {0x8002DF80u, RR_VSYNC, RR_OLD}, {0x80037A74u, RR_VSYNC, RR_OLD},
+   {0x8002DF6Cu, RR_VSYNC, RR_OLD}, {0x8002DF80u, RR_VSYNC, RR_OLD},
+   {0x80037A74u, RR_VSYNC, RR_OLD},
    {0x80037AFCu, RR_VSYNC, RR_OLD}, {0x80037D38u, RR_VSYNC, RR_OLD},
    {0x80037DE0u, RR_VSYNC, RR_OLD}, {0x80043B74u, RR_VSYNC, RR_OLD},
    {0x80043BACu, RR_VSYNC, RR_OLD}, {0x8004B078u, RR_VSYNC, RR_OLD},
@@ -100,18 +106,19 @@ static const patch_manager_value_t scus94300_fps_values[] = {
 };
 
 /* The first version, races and the title screen's race; the second, with
- * replays */
+ * replays; the third, before the game played while it loads */
 static const uint32_t scus94300_fps_old_code[] = {
-   0x801EE800u, 0x801F0800u
+   0x801EE800u, 0x801F0800u, 0x801F2800u
 };
 
 static const patch_manager_patch_t scus94300_patches[] = {
    {
       BEETLE_OPT(patch_scus94300_fps),
       "FPS Unlock",
-      "Draws races, replays, the title demo and the credits at up to 120 "
-      "fps at the game's own speed: cars and camera move every frame "
-      "between the game's 30 steps a second, and the controls are read as "
+      "Draws races, replays, the title demo, the credits and the game "
+      "played while it loads at up to 120 fps at the game's own speed: "
+      "cars and camera move every frame between the game's 30 steps a "
+      "second, and the controls are read as "
       "often as before. 59.83 and 119.65 are the console's own rate and "
       "twice it; 60, 90, 119.88 and 120 are exact, for a display at that "
       "rate, the game up to 0.3% faster. The CPU runs at no less than 230%, 340% or 450%, "
@@ -187,6 +194,8 @@ static const patch_manager_patch_t scus94300_patches[] = {
 #define RRR_CREDITS_CARS  RRR_CALL(19)
 #define RRR_BOARD         RRR_CALL(20)
 #define RRR_BANNER        RRR_CALL(21)
+/* after the calls */
+#define RRR_GALAXIAN JAL(RRR_FPS_CODE + 0x58 + 8 * 22)
 /* jal VSync */
 #define RRR_OLD      0x0C018E79u
 
@@ -257,7 +266,7 @@ static const patch_manager_write_t slus00214_fps_writes[] = {
    /* VSync() */
    {0x80018424u, RRR_VSYNC, RRR_OLD}, {0x80025940u, RRR_VSYNC, RRR_OLD},
    {0x80029E8Cu, RRR_VSYNC, RRR_OLD}, {0x80029F1Cu, RRR_VSYNC, RRR_OLD},
-   {0x80029F30u, RRR_VSYNC, RRR_OLD}, {0x80029FA8u, RRR_VSYNC, RRR_OLD},
+   {0x80029F30u, RRR_VSYNC, RRR_OLD}, {0x80029FA8u, RRR_GALAXIAN, RRR_OLD},
    {0x8002A28Cu, RRR_VSYNC, RRR_OLD}, {0x8002A2A0u, RRR_VSYNC, RRR_OLD},
    {0x8002DA84u, RRR_VSYNC, RRR_OLD}, {0x80031C54u, RRR_VSYNC, RRR_OLD},
    {0x80031CDCu, RRR_VSYNC, RRR_OLD}, {0x80059BB4u, RRR_VSYNC, RRR_OLD},
@@ -282,17 +291,19 @@ static const patch_manager_value_t slus00214_fps_values[] = {
    {"120",    "120fps",    4, 0,   120000, 450, 2}
 };
 
-/* The first version, in memory the program clears as it starts */
+/* The first version, in memory the program clears as it starts; the
+ * second, without Galaxian */
 static const uint32_t slus00214_fps_old_code[] = {
-   0x801F4000u
+   0x801F4000u, 0x801FC800u
 };
 
 static const patch_manager_patch_t slus00214_patches[] = {
    {
       BEETLE_OPT(patch_slus00214_fps),
       "FPS Unlock",
-      "Draws races, replays, the title demo and the credits at up to 120 "
-      "fps at the game's own speed: cars, camera and the rear-view mirror "
+      "Draws races, replays, the title demo, the credits and the game "
+      "played while it loads at up to 120 fps at the game's own speed: "
+      "cars, camera and the rear-view mirror "
       "move every frame between the game's 30 steps a second, and the "
       "controls are read as often as before. 59.83 and 119.65 are the "
       "console's own rate and twice it; 60, 90, 119.88 and 120 are exact, "
@@ -326,6 +337,10 @@ static const patch_manager_game_t patch_manager_games[] = {
 static const patch_manager_game_t *pm_game;
 /* For each patch of the game 1 + the value it is set to, 0 for off */
 static unsigned pm_selected[PATCH_MANAGER_MAX_PATCHES];
+/* Whether the patch is in the game's memory, as the last frame found it:
+ * what it asks of the console counts only then. Until the game's code is
+ * there the console runs as its own, the BIOS's start included */
+static unsigned char pm_in[PATCH_MANAGER_MAX_PATCHES];
 
 const patch_manager_game_t *patch_manager_find(const char *serial)
 {
@@ -343,6 +358,7 @@ void patch_manager_set_game(const patch_manager_game_t *game)
 {
    pm_game = game;
    memset(pm_selected, 0, sizeof(pm_selected));
+   memset(pm_in, 0, sizeof(pm_in));
 }
 
 const patch_manager_game_t *patch_manager_game(void)
@@ -367,6 +383,14 @@ void patch_manager_select(unsigned patch, const char *value)
          pm_selected[patch] = i + 1;
 }
 
+static const patch_manager_value_t *pm_value(unsigned patch);
+
+/* The setting of a patch that is in */
+static const patch_manager_value_t *pm_value_in(unsigned patch)
+{
+   return pm_in[patch] ? pm_value(patch) : NULL;
+}
+
 static const patch_manager_value_t *pm_value(unsigned patch)
 {
    if (!pm_selected[patch])
@@ -383,7 +407,7 @@ double patch_manager_rate(double console)
       return console;
    for (i = 0; i < pm_game->num_patches && i < PATCH_MANAGER_MAX_PATCHES; i++)
    {
-      const patch_manager_value_t *v = pm_value(i);
+      const patch_manager_value_t *v = pm_value_in(i);
       double r;
       if (!v || (!v->fields && !v->millihertz))
          continue;
@@ -404,7 +428,7 @@ unsigned patch_manager_cpu_percent(void)
       return 0;
    for (i = 0; i < pm_game->num_patches && i < PATCH_MANAGER_MAX_PATCHES; i++)
    {
-      const patch_manager_value_t *v = pm_value(i);
+      const patch_manager_value_t *v = pm_value_in(i);
       if (v && v->cpu_percent > percent)
          percent = v->cpu_percent;
    }
@@ -420,7 +444,7 @@ unsigned patch_manager_gpu_shift(void)
       return 0;
    for (i = 0; i < pm_game->num_patches && i < PATCH_MANAGER_MAX_PATCHES; i++)
    {
-      const patch_manager_value_t *v = pm_value(i);
+      const patch_manager_value_t *v = pm_value_in(i);
       if (v && v->gpu_shift > shift)
          shift = v->gpu_shift;
    }
@@ -530,13 +554,14 @@ static void pm_install(uint8_t *ram, const patch_manager_patch_t *p,
    pm_write_all(ram, p, 1, code_written);
 }
 
-void patch_manager_frame(uint8_t *ram,
+int patch_manager_frame(uint8_t *ram,
       void (*code_written)(uint32_t address, uint32_t words))
 {
    unsigned i;
+   int changed = 0;
 
    if (!pm_game)
-      return;
+      return 0;
    for (i = 0; i < pm_game->num_patches && i < PATCH_MANAGER_MAX_PATCHES; i++)
    {
       const patch_manager_patch_t *p = &pm_game->patches[i];
@@ -575,5 +600,15 @@ void patch_manager_frame(uint8_t *ram,
          /* On with an earlier version, as in a savestate from an earlier
           * core: this version beside it */
          pm_install(ram, p, v, code_written);
+
+      {
+         unsigned char in = v && pm_writes_are(ram, p, PM_CURRENT);
+         if (in != pm_in[i])
+         {
+            pm_in[i] = in;
+            changed  = 1;
+         }
+      }
    }
+   return changed;
 }
