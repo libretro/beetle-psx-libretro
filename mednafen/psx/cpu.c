@@ -929,6 +929,15 @@ static int32_t CPU_RunReal(PS_CPU *self, int32_t timestamp_in)
    gte_ts_done += timestamp;
    muldiv_ts_done += timestamp;
 
+   /* What the GTE and the multiplier have left to do is a few dozen
+    * cycles at most. A time further on came from a run that kept
+    * neither, the dynarec's, through a state it saved: waiting for it
+    * would take the processor past the frame's end, which never came */
+   if ((int64_t)gte_ts_done - timestamp > 256)
+      gte_ts_done = timestamp;
+   if ((int64_t)muldiv_ts_done - timestamp > 256)
+      muldiv_ts_done = timestamp;
+
    BACKING_TO_ACTIVE;
 
 #if defined(HAVE_LIGHTREC) && defined(LIGHTREC_DEBUG)

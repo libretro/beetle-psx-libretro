@@ -18,10 +18,18 @@
  *           set stays.
  *   reload  unload, deinit, init and load again in the same process: the
  *           second run starts clean.
+ *   stale   a state whose GTE and multiplier finish far in the future, as
+ *           one the dynarec saved can have them (it keeps neither): the
+ *           frames after loading it finish, and the probe goes on reading
+ *           the registers. A run that never ends is stopped by a watchdog
+ *           and fails.
  *
  * usage: gte_state_test <core> <case> [cpu_dynarec mode]
  * Runs in the current directory: it writes the probe EXE and an all-zero
  * BIOS image there. */
+#ifndef _WIN32
+#define _POSIX_C_SOURCE 200112L /* alarm() */
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,6 +39,7 @@
 #include <windows.h>
 #else
 #include <dlfcn.h>
+#include <unistd.h>
 #endif
 #include "libretro.h"
 
@@ -458,6 +467,80 @@ static int case_toggle(void)
    return check_regs(ram, READBACK, 1, "back on the dynarec");
 }
 
+/* The 4 bytes of the state field name, or NULL */
+static unsigned char *state_field(unsigned char *st, size_t size,
+      const char *name)
+{
+   size_t len = strlen(name), i;
+   for (i = 0; i + 1 + len + 8 <= size; i++)
+      if (st[i] == len && !memcmp(st + i + 1, name, len)
+            && st[i + 1 + len] == 4 && !st[i + 2 + len]
+            && !st[i + 3 + len] && !st[i + 4 + len])
+         return st + i + 1 + len + 4;
+   return NULL;
+}
+
+static void put32(unsigned char *p, uint32_t v)
+{
+   p[0] = (unsigned char)v;
+   p[1] = (unsigned char)(v >> 8);
+   p[2] = (unsigned char)(v >> 16);
+   p[3] = (unsigned char)(v >> 24);
+}
+
+#ifdef _WIN32
+static DWORD WINAPI watchdog(LPVOID arg)
+{
+   (void)arg;
+   Sleep(60000);
+   fprintf(stderr, "[gte_state] the frames after the load never finished\n");
+   ExitProcess(1);
+   return 0;
+}
+#endif
+
+static int case_stale(void)
+{
+   unsigned char *st, *gte, *muldiv;
+   size_t size;
+
+   run_frames(SAVE_FRAME);
+   size = c.serialize_size();
+   st   = (unsigned char *)malloc(size);
+   if (!st || !c.serialize(st, size))
+   {
+      fprintf(stderr, "[gte_state] retro_serialize failed\n");
+      return 2;
+   }
+   gte    = state_field(st, size, "gte_ts_done");
+   muldiv = state_field(st, size, "muldiv_ts_done");
+   if (!gte || !muldiv)
+   {
+      fprintf(stderr, "[gte_state] no GTE or multiplier time in the state\n");
+      return 2;
+   }
+   /* past the core's last event time, 0x20000000 */
+   put32(gte, 0x30000000u);
+   put32(muldiv, 0x30000000u);
+#ifdef _WIN32
+   CreateThread(NULL, 0, watchdog, NULL, 0, NULL);
+#else
+   alarm(60);
+#endif
+   if (!c.unserialize(st, size))
+   {
+      fprintf(stderr, "[gte_state] retro_unserialize failed\n");
+      return 2;
+   }
+   free(st);
+   memset(ram + READBACK, 0xA5, N_REGS * 4);
+   run_frames(10);
+#ifndef _WIN32
+   alarm(0);
+#endif
+   return check_regs(ram, READBACK, 0, "after the stale state");
+}
+
 static int case_reload(void)
 {
    run_frames(SAVE_FRAME);
@@ -480,7 +563,7 @@ int main(int argc, char **argv)
 
    if (argc < 3)
    {
-      fprintf(stderr, "usage: %s <core> <load|reset|toggle|reload> [cpu_dynarec mode]\n", argv[0]);
+      fprintf(stderr, "usage: %s <core> <load|reset|toggle|reload|stale> [cpu_dynarec mode]\n", argv[0]);
       return 2;
    }
    name = argv[2];
@@ -509,6 +592,8 @@ int main(int argc, char **argv)
       ret = case_toggle();
    else if (!strcmp(name, "reload"))
       ret = case_reload();
+   else if (!strcmp(name, "stale"))
+      ret = case_stale();
    else
    {
       fprintf(stderr, "unknown case %s\n", name);

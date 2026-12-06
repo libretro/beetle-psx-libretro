@@ -2,7 +2,8 @@
 # GTE register lane: every GTE data register comes back from a loaded
 # state, survives switching between the interpreter and the dynarec, and
 # starts from its power-on value after a reset or a second load in the same
-# process (see gte_state_test.c).  Runs against an already built software
+# process, and a state with the GTE's or the multiplier's work ending far in
+# the future still runs (see gte_state_test.c).  Runs against an already built software
 # core, with the interpreter and, where the core has lightrec, both dynarec
 # modes.
 #
@@ -39,7 +40,7 @@ trap 'rm -rf "$WORK"' EXIT
 HOST="$(pwd)/$HOST"
 
 fail=0
-for case in load reset reload; do
+for case in load reset reload stale; do
    for mode in disabled execute run_interpreter; do
       (cd "$WORK" && "$HOST" "$CORE" "$case" "$mode") || fail=1
    done
