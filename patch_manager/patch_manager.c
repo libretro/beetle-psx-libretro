@@ -139,6 +139,106 @@ static const patch_manager_patch_t scus94300_patches[] = {
 };
 
 /* ---------------------------------------------------------------------- */
+/* Wipeout (USA): FPS Unlock.
+ *
+ * The console's vertical blank at the rate, the game's own pace kept: its
+ * wait for the frame's end is for two fields' worth of vertical blanks,
+ * its other waits for a field's worth. */
+#include "scus94301/wo_fps_code.h"
+
+#define WO_VSYNC    JAL(WO_FPS_CODE + 0x00)
+#define WO_FLIPWAIT JAL(WO_FPS_CODE + 0x08)
+#define WO_SKIP     JAL(WO_FPS_CODE + 0x10)
+#define WO_FLIP     JAL(WO_FPS_CODE + 0x18)
+#define WO_HUDLOGIC JAL(WO_FPS_CODE + 0x20)
+#define WO_HUD      JAL(WO_FPS_CODE + 0x28)
+#define WO_SETPOS   JAL(WO_FPS_CODE + 0x30)
+#define WO_TRACK_IN  JAL(WO_FPS_CODE + 0x38)
+#define WO_TRACK_OUT JAL(WO_FPS_CODE + 0x40)
+#define WO_OBJECTS  JAL(WO_FPS_CODE + 0x48)
+#define WO_MAT      JAL(WO_FPS_CODE + 0x50)
+#define WO_MAT_OLD  0x0C007AB7u
+/* jal VSync */
+#define WO_OLD      0x0C01B082u
+
+static const patch_manager_write_t scus94301_fps_writes[] = {
+   /* the frame's end: its wait, and the second one it may add */
+   {0x8001A414u, WO_FLIPWAIT, WO_OLD},
+   {0x8001A458u, WO_SKIP,     WO_OLD},
+   /* the race loop's flip, and the HUD's logic in its draw section */
+   {0x8003C764u, WO_FLIP,     0x0C0068F2u},
+   {0x80035C3Cu, WO_HUDLOGIC, 0x0C00DBE8u},
+   {0x8003BDA8u, WO_HUD,      0x0C00D4E0u},
+   /* the ship drawer placing a model */
+   {0x80021F08u, WO_SETPOS,   0x0C0079C6u},
+   /* the draw section's track (inside view, outside view) and objects:
+    * where it begins and ends */
+   {0x8003BE7Cu, WO_TRACK_IN,  0x0C007DDDu},
+   {0x8003BE68u, WO_TRACK_OUT, 0x0C007FD5u},
+   {0x8003BF6Cu, WO_OBJECTS,  0x0C0050A0u},
+   /* the drawing's views from an object's matrix in the world: the
+    * camera's parent's, between two ticks, during a redraw */
+   {0x80010060u, WO_MAT, WO_MAT_OLD}, {0x80010474u, WO_MAT, WO_MAT_OLD},
+   {0x80010EA0u, WO_MAT, WO_MAT_OLD}, {0x800124DCu, WO_MAT, WO_MAT_OLD},
+   {0x80020448u, WO_MAT, WO_MAT_OLD}, {0x80021E48u, WO_MAT, WO_MAT_OLD},
+   {0x80044770u, WO_MAT, WO_MAT_OLD},
+   /* VSync() */
+   {0x8001951Cu, WO_VSYNC, WO_OLD}, {0x800198E0u, WO_VSYNC, WO_OLD},
+   {0x8001995Cu, WO_VSYNC, WO_OLD}, {0x800239DCu, WO_VSYNC, WO_OLD},
+   {0x8003C290u, WO_VSYNC, WO_OLD}, {0x8003C9F0u, WO_VSYNC, WO_OLD},
+   {0x8003CB14u, WO_VSYNC, WO_OLD}, {0x8003E07Cu, WO_VSYNC, WO_OLD},
+   {0x8003F7B8u, WO_VSYNC, WO_OLD}, {0x8003FD58u, WO_VSYNC, WO_OLD},
+   {0x80048E38u, WO_VSYNC, WO_OLD}, {0x80048EBCu, WO_VSYNC, WO_OLD},
+   {0x80048F98u, WO_VSYNC, WO_OLD}, {0x8004EA28u, WO_VSYNC, WO_OLD},
+   {0x8004F648u, WO_VSYNC, WO_OLD}, {0x800560DCu, WO_VSYNC, WO_OLD},
+   {0x8006A29Cu, WO_VSYNC, WO_OLD}, {0x8006A2D4u, WO_VSYNC, WO_OLD},
+   {0x800725DCu, WO_VSYNC, WO_OLD}, {0x80072610u, WO_VSYNC, WO_OLD},
+   {0x800727FCu, WO_VSYNC, WO_OLD}, {0x8007282Cu, WO_VSYNC, WO_OLD},
+   {0x80072BA8u, WO_VSYNC, WO_OLD}, {0x80072BE8u, WO_VSYNC, WO_OLD},
+   {0x80073030u, WO_VSYNC, WO_OLD}, {0x800730A4u, WO_VSYNC, WO_OLD},
+   {0x800730ECu, WO_VSYNC, WO_OLD}, {0x80073248u, WO_VSYNC, WO_OLD},
+   {0x80073340u, WO_VSYNC, WO_OLD}, {0x80073690u, WO_VSYNC, WO_OLD},
+   {0x80073730u, WO_VSYNC, WO_OLD}, {0x8007375Cu, WO_VSYNC, WO_OLD},
+   {0x80073870u, WO_VSYNC, WO_OLD}, {0x8007389Cu, WO_VSYNC, WO_OLD},
+};
+
+static const patch_manager_value_t scus94301_fps_values[] = {
+   {"59.83",  "59.83fps",  2, 0,   0,      330, 1},
+   {"60",     "60fps",     2, 0,   60000,  330, 1},
+   {"90",     "90fps",     3, 0,   90000,  520, 2},
+   {"119.65", "119.65fps", 4, 120, 0,      700, 2},
+   {"119.88", "119.88fps", 4, 0,   119880, 700, 2},
+   {"120",    "120fps",    4, 0,   120000, 700, 2}
+};
+
+static const patch_manager_patch_t scus94301_patches[] = {
+   {
+      BEETLE_OPT(patch_scus94301_fps),
+      "FPS Unlock",
+      "Draws races, time trials, the demo and the results at "
+      "up to 120 fps at the game's own speed: ships and camera move every "
+      "frame, between where the game's 30 steps a second put them, and the "
+      "controls are read as often as they always were. 59.83 and 119.65 "
+      "are the console's own rate and twice it; 60, 90, 119.88 and 120 are "
+      "exact, for a display at that rate, the game up to 0.3% faster. The "
+      "game's own drops to 20 fps are gone. The CPU runs at 330%, 520% or "
+      "700% at least, the GPU's rasterizer at 2x or 4x.",
+      scus94301_fps_values,
+      scus94301_fps_writes,
+      wo_fps_code,
+      WO_FPS_CODE,
+      WO_FPS_STATE,
+      WO_FPS_STATE,
+      NULL,
+      0,
+      COUNT(wo_fps_code),
+      WO_FPS_STATE_WORDS,
+      COUNT(scus94301_fps_values),
+      COUNT(scus94301_fps_writes)
+   }
+};
+
+/* ---------------------------------------------------------------------- */
 
 /* ---- Ridge Racer Revolution (USA), SLUS-00214 --------------------------
  *
@@ -329,6 +429,7 @@ static const patch_manager_patch_t slus00214_patches[] = {
 
 static const patch_manager_game_t patch_manager_games[] = {
    {"SCUS-94300", scus94300_patches, COUNT(scus94300_patches)},
+   {"SCUS-94301", scus94301_patches, COUNT(scus94301_patches)},
    {"SLUS-00214", slus00214_patches, COUNT(slus00214_patches)}
 };
 

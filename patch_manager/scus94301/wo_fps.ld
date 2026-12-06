@@ -1,0 +1,11 @@
+OUTPUT_FORMAT("elf32-tradlittlemips")
+SECTIONS
+{
+   /* between the game's heap, which ends at 0x801f7000, and the lowest
+    * the stack has been seen to reach, 0x801f9ce4 */
+   . = 0x801f7800;
+   .state : { wo = .; . += 0x500; }
+   .text : { *(.text.entry) *(.text*) *(.rodata*) *(.data*) }
+   /DISCARD/ : { *(.reginfo) *(.MIPS.abiflags) *(.pdr) *(.comment) *(.gnu.attributes) *(.mdebug*) *(.note*) *(.eh_frame*) }
+   .bss : { *(.bss*) *(COMMON) }
+}

@@ -1,0 +1,21 @@
+#!/bin/sh
+# Rebuilds wo_fps_code.h, the words of wo_fps.c and wo_stubs.S the core
+# writes into the game's memory. Needs a mipsel-linux-gnu GCC and binutils
+# (Debian: gcc-mipsel-linux-gnu) and python3. The header is kept in the
+# tree: the core's own build needs none of this.
+set -e
+cd "$(dirname "$0")"
+CC=${MIPS_CC:-mipsel-linux-gnu-gcc}
+LD=${MIPS_LD:-mipsel-linux-gnu-ld}
+OBJCOPY=${MIPS_OBJCOPY:-mipsel-linux-gnu-objcopy}
+NM=${MIPS_NM:-mipsel-linux-gnu-nm}
+TMP=${TMPDIR:-/tmp}/wo_fps.$$
+FLAGS="-EL -mips1 -msoft-float -mno-abicalls -fno-pic -G0 -mno-check-zero-division -ffreestanding -nostdlib -fno-builtin -fno-asynchronous-unwind-tables -O2 -std=c89 -pedantic -Wall -Wextra -Werror"
+mkdir -p "$TMP"
+$CC $FLAGS -c wo_fps.c -o "$TMP/wo_fps.o"
+$CC $FLAGS -c wo_stubs.S -o "$TMP/wo_stubs.o"
+$LD -EL -T wo_fps.ld "$TMP/wo_stubs.o" "$TMP/wo_fps.o" -o "$TMP/wo_fps.elf"
+$OBJCOPY -O binary -j .text "$TMP/wo_fps.elf" "$TMP/wo_fps.bin"
+$NM "$TMP/wo_fps.elf" > "$TMP/wo_fps.sym"
+python3 gen.py "$TMP/wo_fps.bin" "$TMP/wo_fps.sym" > wo_fps_code.h
+rm -rf "$TMP"
