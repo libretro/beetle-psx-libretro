@@ -1808,6 +1808,17 @@ static struct opcode * lightrec_disassemble(struct lightrec_state *state,
 	return list->ops;
 }
 
+_Bool lightrec_pc_is_free(const struct lightrec_state *state, u32 pc)
+{
+	unsigned int i;
+
+	for (i = 0; i < state->nb_free; i++)
+		if (kunseg(pc) - state->free_lo[i] < state->free_len[i])
+			return true;
+
+	return false;
+}
+
 static struct block * lightrec_precompile_block(struct lightrec_state *state,
 						u32 pc)
 {
@@ -1862,6 +1873,9 @@ static struct block * lightrec_precompile_block(struct lightrec_state *state,
 	fully_tagged = lightrec_block_is_fully_tagged(block);
 	if (fully_tagged)
 		block_flags |= BLOCK_FULLY_TAGGED;
+
+	if (state->nb_free && lightrec_pc_is_free(state, pc))
+		block_flags |= BLOCK_FREE | BLOCK_NEVER_COMPILE;
 
 	if (block_flags)
 		block_set_flags(block, block_flags);
@@ -2162,7 +2176,10 @@ void lightrec_install_block(struct lightrec_state *state, struct block *block,
 	 * Install the compiled function only if the block still matches
 	 * the code in memory; otherwise install the resolver, which will
 	 * re-validate the block and recompile it. */
-	code_current = block->hash == lightrec_calculate_block_hash(block);
+	code_current = block->hash == lightrec_calculate_block_hash(block)
+		/* nor did a free range come over it meanwhile */
+		&& (!state->nb_free
+		    || !lightrec_pc_is_free(state, block->pc));
 
 	if (code_current) {
 		/* Add compiled function to the LUT */
@@ -2786,9 +2803,46 @@ u32 lightrec_last_check_cycle_count(const struct lightrec_state *state)
 	return state->target_cycle - state->check_cycle_delta;
 }
 
+void lightrec_set_free_ranges(struct lightrec_state *state,
+			      const u32 *lo, const u32 *len, unsigned int n)
+{
+	unsigned int i;
+
+	if (n > 4)
+		n = 4;
+	if (n == state->nb_free) {
+		for (i = 0; i < n; i++)
+			if (kunseg(lo[i]) != state->free_lo[i]
+			    || len[i] != state->free_len[i])
+				break;
+		if (i == n)
+			return;
+	}
+
+	/* The blocks of the old ranges and the new are made again, with
+	 * their flags as the ranges have them now */
+	for (i = 0; i < state->nb_free; i++)
+		lightrec_invalidate(state, state->free_lo[i], state->free_len[i]);
+	for (i = 0; i < n; i++) {
+		state->free_lo[i]  = kunseg(lo[i]);
+		state->free_len[i] = len[i];
+		lightrec_invalidate(state, state->free_lo[i], len[i]);
+	}
+	state->nb_free = n;
+}
+
+_Bool lightrec_in_free_block(const struct lightrec_state *state, u32 *cycle)
+{
+	if (state->in_free && cycle)
+		*cycle = state->free_cycle;
+	return state->in_free;
+}
+
 void lightrec_reset_cycle_count(struct lightrec_state *state, u32 cycles)
 {
 	state->current_cycle = cycles;
+	if (state->in_free)
+		state->free_cycle = cycles;
 
 	if (state->target_cycle < cycles)
 		state->target_cycle = cycles;

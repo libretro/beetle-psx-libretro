@@ -187,6 +187,17 @@ __api void lightrec_set_mem_cycle_penalty(struct lightrec_state *state, u32 cycl
 /* Drops every compiled block, in place: nothing is allocated. */
 __api void lightrec_free_all_code(struct lightrec_state *state);
 
+/* Code the emulated machine's time does not pass in: blocks starting in
+ * these ranges (at most four, n 0 for none) are interpreted and take no
+ * cycles; the count stays where it was when such a block began, and goes
+ * on from there after it (lightrec_reset_cycle_count() while one runs
+ * moves that point). */
+__api void lightrec_set_free_ranges(struct lightrec_state *state,
+				    const u32 *lo, const u32 *len, unsigned int n);
+/* A free range's block is being run; *cycle, the count it is run at */
+__api _Bool lightrec_in_free_block(const struct lightrec_state *state,
+				   u32 *cycle);
+
 #ifdef __cplusplus
 };
 #endif

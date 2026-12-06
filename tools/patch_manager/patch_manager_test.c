@@ -1313,6 +1313,327 @@ static int pmem_test(const char *core_path, const char *serial,
    return failures != 0;
 }
 
+/* The patch's code takes none of the console's time: the BIOS image's
+ * program (tools/patch_manager/free_test.S) waits for the word at 0x400,
+ * puts "jr $ra; nop" in the last two words of the patch's code, and times
+ * with root counter 2 at the system clock 32 calls of it (at 0x500) and 32
+ * of the same instructions with each call made to the instruction after it
+ * instead (at 0x504), then sets the word at 0x408. With the patch in, the
+ * two are the same but for the counter's step: the calls go into the
+ * patch's code. Under the patch's CPU floor the counter steps once in
+ * several of the CPU's clocks, so the two may differ by that one step; a
+ * routine that took time would differ by 32 calls' worth. (Jumps through
+ * registers before each, and calls in both, so the recompiler's blocks
+ * begin and end at the same instructions in both.) */
+static void free_program(uint32_t *w, uint32_t routine)
+{
+   static const uint32_t body[] = {
+      0x3C1D801Fu, 0x3C081F80u, 0x35081120u, 0x3C0B8000u, 0x8D6A0400u, 0x00000000u,
+      0x1140FFFDu, 0x00000000u, 0x3C090000u, 0x35290000u, 0x3C0A03E0u, 0x354A0008u,
+      0xAD2A0000u, 0xAD200004u, 0xAD000004u, 0x3C0DBFC0u, 0x25AD0054u, 0x3C18BFC0u,
+      0x271800A0u, 0x01A00008u, 0x00000000u, 0x34120020u, 0x8D100000u, 0x0120F809u,
+      0x00000000u, 0x2652FFFFu, 0x1640FFFCu, 0x00000000u, 0x8D110000u, 0x00000000u,
+      0x02308823u, 0xAD710500u, 0x3C0DBFC0u, 0x25AD0090u, 0x01A00008u, 0x00000000u,
+      0x34120020u, 0x8D100000u, 0x0300F809u, 0x00000000u, 0x2652FFFFu, 0x1640FFFCu,
+      0x00000000u, 0x8D110000u, 0x00000000u, 0x02308823u, 0xAD710504u, 0x340A0001u,
+      0xAD6A0408u, 0x1000FFFFu, 0x00000000u
+   };
+   unsigned i;
+   for (i = 0; i < sizeof(body) / sizeof(body[0]); i++)
+      w[i] = body[i];
+   w[8] |= routine >> 16;
+   w[9] |= routine & 0xFFFFu;
+}
+
+#define FREE_WORDS 51
+
+static int free_run(struct core *c, const patch_manager_patch_t *p,
+      int on, uint32_t *with, uint32_t *without)
+{
+   uint8_t *ram;
+   unsigned i;
+
+   opt_value = on ? p->values[0].value : NULL;
+   if (!load(c, "pm_patched.cue"))
+      return 0;
+   ram = (uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   if (!ram)
+      return 0;
+   if (on)
+      plant(ram, p);
+   c->run();
+   c->run();
+   wr32(ram, 0x400, 1);
+   for (i = 0; i < 10 && !rd32(ram, 0x408); i++)
+      c->run();
+   *with    = rd32(ram, 0x500) & 0xFFFFu;
+   *without = rd32(ram, 0x504) & 0xFFFFu;
+   i        = rd32(ram, 0x408) == 1;
+   unload(c);
+   return (int)i;
+}
+
+static void free_test(struct core *c, const patch_manager_game_t *game)
+{
+   const patch_manager_patch_t *p = &game->patches[0];
+   uint32_t program[FREE_WORDS];
+   uint32_t with, without;
+
+   if (!p->code_words)
+      return;
+   free_program(program, p->code_address + 4 * p->code_words - 8);
+   write_bios(program, FREE_WORDS);
+   check(free_run(c, p, 1, &with, &without)
+         && (with == without || (p->values[0].cpu_percent > 100
+               && (with == without + 1 || with + 1 == without))),
+         "a call into the patch's code takes none of the console's time");
+   if (getenv("PM_VERBOSE"))
+      printf("  free call: %u with, %u without\n", (unsigned)with,
+            (unsigned)without);
+   check(free_run(c, p, 0, &with, &without) && with > without,
+         "the same call with the patch off takes its time");
+   write_bios(idle_loop, sizeof(idle_loop) / sizeof(idle_loop[0]));
+}
+
+
+/* Free GPU and DMA work (gpu.c "Free GPU work", dma.c "Free DMA"): the
+ * BIOS image's program (tools/patch_manager/gpu_free_test.S) times with
+ * root counter 2 the game's own linked-list DMA of a 320x240 fill, while
+ * which a routine is called: in the patch's code (a free range) or in a
+ * free section (PATCH_MANAGER_FREE_PORT). The routine is empty, or it
+ * draws through GP0, sends a packet by linked-list DMA, clears an
+ * ordering table by DMA, waits for the GPU as DrawSync does and
+ * acknowledges the DMA interrupts. The game's times to its DMA's end, to
+ * the GPU's idle and to the next vertical blank, and DICR and I_STAT, are
+ * the same either way; what the routine draws is there */
+static const uint32_t gpu_free_program[] = {
+   0x3C081F80u, 0x3C0A8000u, 0x3C1D801Fu, 0x3C020800u, 0x34420800u, 0xAD0210F0u,
+   0x3C020084u, 0xAD0210F4u, 0x3C020400u, 0x34420002u, 0xAD021814u, 0xAD001124u,
+   0x8D420400u, 0x00000000u, 0x1040FFFDu, 0x00000000u, 0x8D420408u, 0x8D49040Cu,
+   0x00021200u, 0x3C0BBFC0u, 0x256B018Cu, 0x01625821u, 0x340C0040u, 0x01206825u,
+   0x8D620000u, 0x256B0004u, 0xADA20000u, 0x258CFFFFu, 0x1580FFFBu, 0x25AD0004u,
+   0x8D4E0404u, 0xAD001070u, 0x8D101120u, 0x34020600u, 0xAD0210A0u, 0xAD0010A4u,
+   0x3C020100u, 0x34420401u, 0xAD0210A8u, 0xAD0E2068u, 0x0120F809u, 0x00000000u,
+   0xAD002068u, 0x8D0210A8u, 0x00000000u, 0x00021602u, 0x30420001u, 0x1440FFFBu,
+   0x00000000u, 0x8D111120u, 0x8D021814u, 0x00000000u, 0x00021682u, 0x30420001u,
+   0x1040FFFBu, 0x00000000u, 0x8D121120u, 0x8D0210F4u, 0x00000000u, 0xAD420508u,
+   0x8D021070u, 0x00000000u, 0xAD42050Cu, 0x8D021070u, 0x00000000u, 0x30420001u,
+   0x1040FFFCu, 0x00000000u, 0x8D131120u, 0x02308823u, 0xAD510500u, 0x02509023u,
+   0xAD520504u, 0x02709823u, 0xAD530510u, 0x00002025u, 0x0FF00059u, 0x34050514u,
+   0x3C040100u, 0x0FF00059u, 0x34050518u, 0x3C040100u, 0x34840040u, 0x0FF00059u,
+   0x3405051Cu, 0x34020001u, 0xAD420418u, 0x1000FFFFu, 0x00000000u, 0x3C02C000u,
+   0xAD021810u, 0xAD041810u, 0x3C020001u, 0x34420001u, 0xAD021810u, 0x8D021810u,
+   0x00AA2825u, 0x03E00008u, 0xACA20000u, 0x03E00008u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x3C041F80u, 0x3C020200u, 0x344200F8u, 0xAC821810u, 0x3C020100u,
+   0xAC821810u, 0x3C020010u, 0x34420040u, 0xAC821810u, 0x34020680u, 0xAC8210A0u,
+   0xAC8010A4u, 0x3C020100u, 0x34420401u, 0xAC8210A8u, 0x8C8210A8u, 0x00000000u,
+   0x00021602u, 0x30420001u, 0x10400003u, 0x00000000u, 0x1000FFF9u, 0xAC802060u,
+   0x3402073Cu, 0xAC8210E0u, 0x34020010u, 0xAC8210E4u, 0x3C021100u, 0x34420002u,
+   0xAC8210E8u, 0x8C8210E8u, 0x00000000u, 0x00021602u, 0x30420001u, 0x10400003u,
+   0x00000000u, 0x1000FFF9u, 0xAC802060u, 0x8C821814u, 0x00000000u, 0x00021682u,
+   0x30420001u, 0x14400003u, 0x00000000u, 0x1000FFF9u, 0xAC802060u, 0x3C027F00u,
+   0xAC8210F4u, 0x03E00008u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u
+};
+
+#define GPU_FREE_ROUTINE_WORDS 64
+#define GPU_FREE_RESULTS 8
+
+static int gpu_free_run(struct core *c, const patch_manager_patch_t *p,
+      int on, int section, int work, uint32_t *res)
+{
+   uint8_t *ram;
+   unsigned i;
+
+   opt_value = on ? p->values[0].value : NULL;
+   if (!load(c, "pm_patched.cue"))
+      return 0;
+   ram = (uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   if (!ram)
+      return 0;
+   if (on)
+      plant(ram, p);
+   c->run();
+   c->run();
+   /* the game's packet: green over 320x240 at (0,0); the routine's:
+    * blue over 64x16 at (64,256) */
+   wr32(ram, 0x600, 0x03FFFFFFu);
+   wr32(ram, 0x604, 0x0200FF00u);
+   wr32(ram, 0x608, 0x00000000u);
+   wr32(ram, 0x60C, 0x00F00140u);
+   wr32(ram, 0x680, 0x03FFFFFFu);
+   wr32(ram, 0x684, 0x02FF0000u);
+   wr32(ram, 0x688, 0x01000040u);
+   wr32(ram, 0x68C, 0x00100040u);
+   wr32(ram, 0x404, (uint32_t)section);
+   wr32(ram, 0x408, (uint32_t)work);
+   wr32(ram, 0x40C, section ? 0x80000800u
+         : p->code_address + 4 * (p->code_words - GPU_FREE_ROUTINE_WORDS));
+   wr32(ram, 0x400, 1);
+   for (i = 0; i < 10 && !rd32(ram, 0x418); i++)
+      c->run();
+   for (i = 0; i < GPU_FREE_RESULTS; i++)
+      res[i] = rd32(ram, 0x500 + 4 * i);
+   res[0] &= 0xFFFFu;
+   res[1] &= 0xFFFFu;
+   res[4] &= 0xFFFFu;
+   res[5] &= 0xFFFFu;
+   res[6] &= 0xFFFFu;
+   res[7] &= 0xFFFFu;
+   i = rd32(ram, 0x418) == 1 && (!work
+         || (rd32(ram, 0x700) == 0x00FFFFFFu && rd32(ram, 0x73C) == 0x738u));
+   unload(c);
+   return (int)i;
+}
+
+static void gpu_free_test(struct core *c, const patch_manager_game_t *game)
+{
+   const patch_manager_patch_t *p = &game->patches[0];
+   uint32_t without[GPU_FREE_RESULTS], with[GPU_FREE_RESULTS];
+   int section;
+
+   if (p->code_words < GPU_FREE_ROUTINE_WORDS)
+      return;
+   write_bios(gpu_free_program,
+         sizeof(gpu_free_program) / sizeof(gpu_free_program[0]));
+   for (section = 0; section < 2; section++)
+   {
+      int ok = gpu_free_run(c, p, 1, section, 0, without)
+         && gpu_free_run(c, p, 1, section, 1, with);
+      if (getenv("PM_GPU_FREE_VERBOSE"))
+         printf("  %s: dma %u/%u idle %u/%u dicr %08x/%08x istat %08x/%08x"
+               " vblank %u/%u pixels %04x %04x %04x / %04x %04x %04x\n",
+               section ? "section" : "range",
+               (unsigned)without[0], (unsigned)with[0],
+               (unsigned)without[1], (unsigned)with[1],
+               (unsigned)without[2], (unsigned)with[2],
+               (unsigned)without[3], (unsigned)with[3],
+               (unsigned)without[4], (unsigned)with[4],
+               (unsigned)without[5], (unsigned)without[6],
+               (unsigned)without[7], (unsigned)with[5],
+               (unsigned)with[6], (unsigned)with[7]);
+      check(ok, section
+            ? "the free GPU test program runs, a section's DMA done"
+            : "the free GPU test program runs, the patch code's DMA done");
+      if (!ok)
+         continue;
+      check(without[0] && with[0] == without[0],
+            "free work leaves the game's DMA its time");
+      check(without[1] && with[1] == without[1],
+            "free work leaves the game's drawing its time");
+      check(with[4] == without[4],
+            "free work leaves the vertical blank where it was");
+      check(with[2] == without[2] && with[3] == without[3],
+            "free work leaves the DMA's and the interrupts' flags alone");
+      check(with[5] == 0x03E0u && without[5] == 0x03E0u,
+            "the game's drawing is drawn");
+      check(with[6] == 0x001Fu && with[7] == 0x7C00u
+            && !without[6] && !without[7],
+            "the free work's drawing is drawn");
+   }
+   write_bios(idle_loop, sizeof(idle_loop) / sizeof(idle_loop[0]));
+}
+
+
+/* A free section opened with 2 puts the console's RAM, the GTE's
+ * registers and the scratchpad back as they were when it closes; one
+ * opened with 1 leaves what was done in it
+ * (tools/patch_manager/keep_test.S) */
+static const uint32_t keep_program[] = {
+   0x3C081F80u, 0x3C0A8000u, 0x40026000u, 0x3C014000u, 0x00411025u, 0x40826000u,
+   0x00000000u, 0x8D420400u, 0x00000000u, 0x1040FFFDu, 0x00000000u, 0x3C021234u,
+   0x34425678u, 0x48C20000u, 0x34030ABCu, 0x48834800u, 0xAD020000u, 0xAD420600u,
+   0x8D4E0404u, 0x00000000u, 0xAD0E2068u, 0x48C00000u, 0x48804800u, 0xAD000000u,
+   0xAD400600u, 0xAD002068u, 0x48420000u, 0x48034800u, 0xAD420500u, 0xAD430504u,
+   0x8D020000u, 0x00000000u, 0xAD420508u, 0x8D420600u, 0x00000000u, 0xAD42050Cu,
+   0x34020001u, 0xAD420418u, 0x1000FFFFu, 0x00000000u
+};
+
+static int keep_run(struct core *c, uint32_t mode, uint32_t *res)
+{
+   uint8_t *ram;
+   unsigned i;
+
+   opt_value = NULL;
+   if (!load(c, "pm_patched.cue"))
+      return 0;
+   ram = (uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   if (!ram)
+      return 0;
+   c->run();
+   wr32(ram, 0x404, mode);
+   wr32(ram, 0x400, 1);
+   for (i = 0; i < 10 && !rd32(ram, 0x418); i++)
+      c->run();
+   for (i = 0; i < 4; i++)
+      res[i] = rd32(ram, 0x500 + 4 * i);
+   i = rd32(ram, 0x418) == 1;
+   unload(c);
+   return (int)i;
+}
+
+static void keep_test(struct core *c)
+{
+   uint32_t res[4];
+
+   write_bios(keep_program, sizeof(keep_program) / sizeof(keep_program[0]));
+   check(keep_run(c, 2, res) && res[0] == 0x12345678u && res[1] == 0xABCu
+         && res[2] == 0x12345678u && res[3] == 0x12345678u,
+         "a section opened with 2 puts the RAM, the GTE and the scratchpad back");
+   check(keep_run(c, 1, res) && !res[0] && !res[1] && !res[2] && !res[3],
+         "a section opened with 1 leaves them as it made them");
+   write_bios(idle_loop, sizeof(idle_loop) / sizeof(idle_loop[0]));
+}
+
+
+
+/* Free code and free sections (PATCH_MANAGER_FREE_PORT) on a CPU core */
+static int free_mode(const char *core_path, const char *serial,
+      const char *dynarec)
+{
+   const patch_manager_game_t *game = patch_manager_find(serial);
+   core_handle_t h                  = CORE_OPEN(core_path);
+   struct core c;
+   char boot[64];
+
+   if (!game)
+   {
+      printf("FAIL: no patches for %s\n", serial);
+      return 1;
+   }
+   if (!h || !core_syms(h, &c))
+   {
+      printf("FAIL: cannot open %s\n", core_path);
+      return 1;
+   }
+   sprintf(boot, "cdrom:%.8s.%.2s;1", serial, serial + 8);
+   if (!write_disc("pm_patched", boot)
+         || !write_disc("pm_other", "cdrom:XXXX-000.00;1"))
+   {
+      printf("FAIL: cannot write the discs\n");
+      return 1;
+   }
+   extra_key   = OPT_CPU_DYNAREC;
+   extra_value = dynarec;
+   opt_key     = game->patches[0].key;
+   free_test(&c, game);
+   gpu_free_test(&c, game);
+   keep_test(&c);
+   extra_key = extra_value = NULL;
+   return failures != 0;
+}
+
 /* The CPU clock option leaves the console's devices their time: with the
  * CPU above its own clock a frame holds the same sound as at it (each span
  * of the CPU's clocks is brought to a device's with what it leaves over
@@ -1455,15 +1776,19 @@ int main(int argc, char **argv)
       r = pmem_test(argv[2], argv[3], argv[4]);
    else if (argc == 4 && !strcmp(argv[1], "clock"))
       r = clock_test(argv[2], argv[3]);
+   else if (argc == 5 && !strcmp(argv[1], "free"))
+      r = free_mode(argv[2], argv[3], argv[4]);
    else
    {
       printf("usage: %s unit <serial> | core <core> <serial>"
-            " | pmem <core> <serial> <dynarec> | clock <core> <dynarec>\n",
+            " | pmem <core> <serial> <dynarec> | clock <core> <dynarec>"
+            " | free <core> <serial> <dynarec>\n",
             argv[0]);
       return 2;
    }
    if (argc == 5)
-      printf("pmem %s %s: %s\n", argv[3], argv[4], r ? "FAILED" : "ok");
+      printf("%s %s %s: %s\n", argv[1], argv[3], argv[4],
+            r ? "FAILED" : "ok");
    else if (!strcmp(argv[1], "clock"))
       printf("clock %s: %s\n", argv[3], r ? "FAILED" : "ok");
    else

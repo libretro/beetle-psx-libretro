@@ -24,6 +24,19 @@ RETRO_BEGIN_DECLS
  * does nothing and the loop is as it reads. */
 #define PATCH_MANAGER_IDLE_PORT 0x1F802060u
 
+/* A patch's code takes none of the console's time (its code is a free
+ * range of the CPU, patch_manager_free_ranges), and work it does by
+ * calling the game's own routines goes in a free section: a write of 1
+ * here opens one, 0 closes it, 2 opens one that at its close puts the
+ * console's RAM, the scratchpad and the GTE back as they were when it was
+ * opened. In a section the CPU's clock stands still, no interrupt is taken
+ * (one that comes is taken at the close), and the GPU and DMA channels 2
+ * and 6 run its work at once on a lane of their own, so the game's
+ * drawing, transfers and interrupts go on as if it had not been done.
+ * Nothing in a section may wait for an interrupt. Only with a disc that
+ * has patches. */
+#define PATCH_MANAGER_FREE_PORT 0x1F802068u
+
 /* Patch memory: 1 MiB the core maps at physical 0x00800000 (0x80800000
  * cached, 0xA0800000 uncached), just past the mirrors of the console's
  * 2 MiB, while a game with patches is loaded. Nothing of the game's ever
@@ -137,6 +150,10 @@ unsigned patch_manager_gpu_shift(void);
 /* The core's patch memory, size bytes from PATCH_MANAGER_MEM_BASE, or
  * NULL while there is none: addresses there are read and written in it */
 void patch_manager_set_memory(uint8_t *mem, uint32_t size);
+
+/* The code of the patches that are in, as ranges of addresses: at most
+ * max, the count returned. Brought up to date by patch_manager_frame */
+unsigned patch_manager_free_ranges(uint32_t *lo, uint32_t *len, unsigned max);
 
 /* Brings the game's memory to the patches turned on. ram is the console's
  * 2 MiB, patch memory the one set above; code_written is told of each run of words changed that the

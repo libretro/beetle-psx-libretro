@@ -150,6 +150,15 @@ extern bool fast_pal;
 extern int32_t EventCycles;
 
 static FastFIFO GPU_BlitterFIFO; /* 0x10 on an actual PS1 GPU, 0x20 here (see comment at top of gpu.h) */
+/* The free lane (see "Free GPU work" below) */
+static void gpu_lane_reset(void);
+/* (cold: only with a disc that has patches; kept out of the hot paths
+ * that call it) */
+#if defined(__GNUC__)
+static void gpu_lane_set(bool free) __attribute__((noinline));
+#else
+static void gpu_lane_set(bool free);
+#endif
 
 /* The GPU thread's side of the emulation thread (gpu_thread.c). */
 static uint32_t *gpu_thread_cmd_begin(unsigned len);
@@ -1772,6 +1781,7 @@ static void GPU_SoftReset(void) /* Control command 0x00 */
 
 void GPU_Power(void)
 {
+   gpu_lane_reset();
    gpu_thread_settle();
    memset(GPU.vram, 0, 512u * GPU.native_row_stride * sizeof(*GPU.vram));
    sw_vram_mark(0, 512);
@@ -2085,6 +2095,243 @@ static void ProcessFIFO(uint32_t in_count)
    }
 }
 
+
+/* ---- Free GPU work --------------------------------------------------
+ *
+ * GP0 and GP1 accesses the processor makes while it runs free code (a
+ * Patch Manager patch's own, or a free section: CPU_InFree), and the DMA
+ * transfers it starts there (dma.c), use a lane of their own: what they
+ * send is run at once, with no drawing time charged, no FIFO filling and
+ * nothing to wait for. The game's lane (its FIFO and a command half way
+ * through, its drawing time, the transfer registers, GPUREAD's word, the
+ * DMA direction, and the texture and CLUT caches its drawing time goes
+ * by) is kept aside meanwhile and put back as it was, so the game's
+ * drawing takes the time it would have taken without the patch's, to the
+ * cycle, and GPUSTAT, the DMA and the interrupts are as the game would
+ * have seen them. What the free work draws, the display settings it makes
+ * and the drawing settings (E1h..E6h) it leaves are the program's, as on
+ * the console; but commands the game still has waiting when the free work
+ * comes get their drawing settings back before they run. The free work
+ * is drawn where the game's command stream has got to: commands of the
+ * game's still in the FIFO, or still to come by DMA, are drawn after it.
+ *
+ * Every device path the game's time drives (GPU_Update, the game's DMA)
+ * runs on the game's lane; the lane is changed only where an access
+ * comes from the other side. */
+typedef struct gpu_lane
+{
+   FastFIFO   fifo;
+   PGXP_value pgxp[FASTFIFO_SIZE];
+   tri_vertex InQuad_F3Vertices[3];
+   line_point InPLine_PrevPoint;
+   uint32_t   InQuad_clut;
+   uint32_t   killQuadPart;
+   uint32_t   FBRW_X, FBRW_Y, FBRW_W, FBRW_H, FBRW_CurY, FBRW_CurX;
+   uint32_t   DMAControl;
+   uint32_t   DataReadBuffer, DataReadBufferEx;
+   int32_t    DrawTimeAvail;
+   uint16_t   off_u, off_v, min_u, min_v, max_u, max_v;
+   bool       InQuad_invalidW;
+   bool       may_be_2d;
+   uint8_t    InCmd;
+   uint8_t    InCmd_CC;
+} gpu_lane_t;
+
+/* The lane not in the GPU now */
+static gpu_lane_t gpu_lane_kept;
+/* The free lane is in */
+static bool       gpu_lane_free;
+/* The game's caches and drawing settings, while the free lane is in */
+static uint16_t   gpu_lane_clut[256];
+static uint32_t   gpu_lane_clut_vb;
+static struct TexCache_t gpu_lane_tc[256];
+static uint32_t   gpu_lane_tc_timing[256];
+static uint32_t   gpu_lane_timing_line;
+static bool       gpu_lane_tc_invalidated;
+static uint32_t   gpu_lane_env[6];
+/* The DMA's transfer is the free lane's (dma.c, GPU_DMAFree) */
+static bool       gpu_dma_free;
+
+/* A free lane is never short of drawing time */
+#define GPU_FREE_TIME 0x40000000
+
+static void gpu_lane_take(gpu_lane_t *l)
+{
+   unsigned i;
+   l->fifo = GPU_BlitterFIFO;
+   for (i = 0; i < FASTFIFO_SIZE; i++)
+      l->pgxp[i] = *PGXP_ReadFIFO(i);
+   memcpy(l->InQuad_F3Vertices, GPU.InQuad_F3Vertices,
+         sizeof(l->InQuad_F3Vertices));
+   l->InPLine_PrevPoint = GPU.InPLine_PrevPoint;
+   l->InQuad_clut       = GPU.InQuad_clut;
+   l->killQuadPart      = GPU.killQuadPart;
+   l->FBRW_X            = GPU.FBRW_X;
+   l->FBRW_Y            = GPU.FBRW_Y;
+   l->FBRW_W            = GPU.FBRW_W;
+   l->FBRW_H            = GPU.FBRW_H;
+   l->FBRW_CurY         = GPU.FBRW_CurY;
+   l->FBRW_CurX         = GPU.FBRW_CurX;
+   l->DMAControl        = GPU.DMAControl;
+   l->DataReadBuffer    = GPU.DataReadBuffer;
+   l->DataReadBufferEx  = GPU.DataReadBufferEx;
+   l->DrawTimeAvail     = GPU.DrawTimeAvail;
+   l->off_u             = GPU.off_u;
+   l->off_v             = GPU.off_v;
+   l->min_u             = GPU.min_u;
+   l->min_v             = GPU.min_v;
+   l->max_u             = GPU.max_u;
+   l->max_v             = GPU.max_v;
+   l->InQuad_invalidW   = GPU.InQuad_invalidW;
+   l->may_be_2d         = GPU.may_be_2d;
+   l->InCmd             = GPU.InCmd;
+   l->InCmd_CC          = GPU.InCmd_CC;
+}
+
+static void gpu_lane_give(const gpu_lane_t *l)
+{
+   unsigned i;
+   GPU_BlitterFIFO = l->fifo;
+   for (i = 0; i < FASTFIFO_SIZE; i++)
+      PGXP_WriteFIFO((PGXP_value *)&l->pgxp[i], i);
+   memcpy(GPU.InQuad_F3Vertices, l->InQuad_F3Vertices,
+         sizeof(l->InQuad_F3Vertices));
+   GPU.InPLine_PrevPoint = l->InPLine_PrevPoint;
+   GPU.InQuad_clut       = l->InQuad_clut;
+   GPU.killQuadPart      = l->killQuadPart;
+   GPU.FBRW_X            = l->FBRW_X;
+   GPU.FBRW_Y            = l->FBRW_Y;
+   GPU.FBRW_W            = l->FBRW_W;
+   GPU.FBRW_H            = l->FBRW_H;
+   GPU.FBRW_CurY         = l->FBRW_CurY;
+   GPU.FBRW_CurX         = l->FBRW_CurX;
+   GPU.DMAControl        = l->DMAControl;
+   GPU.DataReadBuffer    = l->DataReadBuffer;
+   GPU.DataReadBufferEx  = l->DataReadBufferEx;
+   GPU.DrawTimeAvail     = l->DrawTimeAvail;
+   GPU.off_u             = l->off_u;
+   GPU.off_v             = l->off_v;
+   GPU.min_u             = l->min_u;
+   GPU.min_v             = l->min_v;
+   GPU.max_u             = l->max_u;
+   GPU.max_v             = l->max_v;
+   GPU.InQuad_invalidW   = l->InQuad_invalidW;
+   GPU.may_be_2d         = l->may_be_2d;
+   GPU.InCmd             = l->InCmd;
+   GPU.InCmd_CC          = l->InCmd_CC;
+}
+
+static void gpu_lane_swap(void)
+{
+   gpu_lane_t t;
+   gpu_lane_take(&t);
+   gpu_lane_give(&gpu_lane_kept);
+   gpu_lane_kept = t;
+}
+
+/* The drawing settings as E1h..E6h commands */
+static void gpu_lane_env_get(uint32_t *e)
+{
+   e[0] = 0xE1000000u | (GPU.TexPageX >> 6) | ((GPU.TexPageY >> 8) << 4)
+      | (GPU.abr << 5) | (GPU.TexMode << 7) | ((uint32_t)GPU.dtd << 9)
+      | ((uint32_t)GPU.dfe << 10) | ((uint32_t)GPU.TexDisable << 11)
+      | (GPU.SpriteFlip & 0x3000);
+   e[1] = 0xE2000000u | GPU.tww | (GPU.twh << 5) | (GPU.twx << 10)
+      | (GPU.twy << 15);
+   e[2] = 0xE3000000u | (GPU.ClipX0 & 1023) | ((GPU.ClipY0 & 1023) << 10);
+   e[3] = 0xE4000000u | (GPU.ClipX1 & 1023) | ((GPU.ClipY1 & 1023) << 10);
+   e[4] = 0xE5000000u | ((uint32_t)GPU.OffsX & 2047)
+      | (((uint32_t)GPU.OffsY & 2047) << 11);
+   e[5] = 0xE6000000u | (GPU.MaskSetOR ? 1u : 0u)
+      | (GPU.MaskEvalAND ? 2u : 0u);
+}
+
+static void ProcessFIFO(uint32_t in_count);
+
+/* The game's lane has commands to come: in the FIFO, half way through
+ * one, or by the game's DMA */
+static bool gpu_lane_game_busy(void)
+{
+   return gpu_lane_kept.fifo.in_count || gpu_lane_kept.InCmd != INCMD_NONE
+      || DMA_GPUBusy();
+}
+
+static void gpu_lane_set(bool free)
+{
+   if (MDFN_LIKELY(free == gpu_lane_free))
+      return;
+   if (free)
+   {
+      /* the game's caches, which its drawing time goes by, and its
+       * drawing settings, aside */
+      memcpy(gpu_lane_clut, GPU.CLUT_Cache, sizeof(gpu_lane_clut));
+      gpu_lane_clut_vb = GPU.CLUT_Cache_VB;
+      memcpy(gpu_lane_tc, GPU.TexCache, sizeof(gpu_lane_tc));
+      memcpy(gpu_lane_tc_timing, GPU.TexCacheTimingTag,
+            sizeof(gpu_lane_tc_timing));
+      gpu_lane_timing_line    = GPU.last_timing_line;
+      gpu_lane_tc_invalidated = GPU.tc_invalidated;
+      gpu_lane_env_get(gpu_lane_env);
+      gpu_lane_swap();
+      gpu_lane_free     = true;
+      GPU.DrawTimeAvail = GPU_FREE_TIME;
+      return;
+   }
+
+   /* back to the game's: the commands it has waiting get the drawing
+    * settings they were sent under, through the commands themselves so
+    * every renderer and the GPU thread follow (a command the free lane
+    * left half way is dropped) */
+   if (gpu_lane_game_busy())
+   {
+      uint32_t now[6];
+      unsigned i;
+      gpu_lane_env_get(now);
+      if (memcmp(now, gpu_lane_env, sizeof(now)))
+      {
+         FastFIFO_Flush(&GPU_BlitterFIFO);
+         GPU.InCmd         = INCMD_NONE;
+         GPU.DrawTimeAvail = GPU_FREE_TIME;
+         for (i = 0; i < 6; i++)
+         {
+            FastFIFO_Write(&GPU_BlitterFIFO, gpu_lane_env[i]);
+            ProcessFIFO(GPU_BlitterFIFO.in_count);
+         }
+      }
+   }
+   gpu_lane_swap();
+   gpu_lane_free = false;
+   memcpy(GPU.CLUT_Cache, gpu_lane_clut, sizeof(gpu_lane_clut));
+   GPU.CLUT_Cache_VB = gpu_lane_clut_vb;
+   memcpy(GPU.TexCache, gpu_lane_tc, sizeof(gpu_lane_tc));
+   memcpy(GPU.TexCacheTimingTag, gpu_lane_tc_timing,
+         sizeof(gpu_lane_tc_timing));
+   GPU.last_timing_line = gpu_lane_timing_line;
+   GPU.tc_invalidated   = gpu_lane_tc_invalidated;
+   GPU.last_tex_line    = ~0U;
+   GPU.last_tex_c       = NULL;
+}
+
+/* The lanes as at power on: the game's in, the free one empty */
+static void gpu_lane_reset(void)
+{
+   gpu_lane_free = false;
+   gpu_dma_free  = false;
+   memset(&gpu_lane_kept, 0, sizeof(gpu_lane_kept));
+   gpu_lane_kept.InCmd         = INCMD_NONE;
+   gpu_lane_kept.DrawTimeAvail = GPU_FREE_TIME;
+}
+
+void GPU_DMAFree(bool free)
+{
+   gpu_dma_free = free;
+}
+
+bool GPU_FreeLane(void)
+{
+   return gpu_lane_free;
+}
+
 static INLINE void GPU_WriteCB(uint32_t InData, uint32_t addr)
 {
    if(GPU_BlitterFIFO.in_count >= 0x10
@@ -2102,9 +2349,19 @@ static INLINE void GPU_WriteCB(uint32_t InData, uint32_t addr)
 
 void GPU_Write(const int32_t timestamp, uint32_t A, uint32_t V)
 {
-   GPU.idle_write_seen = true;
-   if(GPU.idle_virtual)
-      GPU_WakeFromIdle(true);
+   if (MDFN_UNLIKELY(cpu_free_capable) && CPU_InFree())
+   {
+      gpu_lane_set(true);
+      GPU.DrawTimeAvail = GPU_FREE_TIME;
+   }
+   else
+   {
+      if (MDFN_UNLIKELY(cpu_free_capable))
+         gpu_lane_set(false);
+      GPU.idle_write_seen = true;
+      if(GPU.idle_virtual)
+         GPU_WakeFromIdle(true);
+   }
 
    V <<= (A & 3) * 8;
 
@@ -2255,7 +2512,16 @@ void GPU_Write(const int32_t timestamp, uint32_t A, uint32_t V)
 
 void GPU_WriteDMA(uint32_t V, uint32_t addr)
 {
-   GPU.idle_write_seen = true;
+   if (MDFN_UNLIKELY(cpu_free_capable))
+   {
+      gpu_lane_set(gpu_dma_free);
+      if (gpu_dma_free)
+         GPU.DrawTimeAvail = GPU_FREE_TIME;
+      else
+         GPU.idle_write_seen = true;
+   }
+   else
+      GPU.idle_write_seen = true;
    GPU_WriteCB(V, addr);
 }
 
@@ -2290,6 +2556,8 @@ static INLINE uint32_t GPU_ReadData(void)
 
 uint32_t GPU_ReadDMA(void)
 {
+   if (MDFN_UNLIKELY(cpu_free_capable))
+      gpu_lane_set(gpu_dma_free);
    if(GPU.InCmd != INCMD_FBREAD)
       return GPU.DataReadBuffer;
    return GPU_ReadData();
@@ -2298,6 +2566,9 @@ uint32_t GPU_ReadDMA(void)
 uint32_t GPU_Read(const int32_t timestamp, uint32_t A)
 {
    uint32_t ret = 0;
+
+   if (MDFN_UNLIKELY(cpu_free_capable))
+      gpu_lane_set(CPU_InFree());
 
 
    if(A & 4)   /* Status */
@@ -2770,6 +3041,10 @@ static int32_t GPU_UpdateInt(const int32_t sys_timestamp, int mode)
    const uint32_t dmc = (GPU.DisplayMode & 0x40) ? 4 : (GPU.DisplayMode & 0x3);
    const uint32_t dmw = 2800 / DotClockRatios[dmc];   /* Must be <= 768 */
    int32_t sys_clocks = sys_timestamp - GPU.lastts;
+
+   /* the game's time drives the game's lane */
+   if (MDFN_UNLIKELY(cpu_free_capable))
+      gpu_lane_set(false);
 
    if(!sys_clocks)
       goto TheEnd;
@@ -3850,7 +4125,19 @@ static void gpu_restore_state_p3(bool upload_all, bool restore_vram)
    RHI_UpdateDisplayMode();
 }
 
+
+static int gpu_state_action(StateMem *sm, int load, int data_only);
+
 int GPU_StateAction(StateMem *sm, int load, int data_only)
+{
+   /* a state is the game's lane; the free one starts empty after a load */
+   gpu_lane_set(false);
+   if (load)
+      gpu_lane_reset();
+   return gpu_state_action(sm, load, data_only);
+}
+
+static int gpu_state_action(StateMem *sm, int load, int data_only)
 {
    /* Retain pending UV corrections; adjusted vertices cannot reconstruct them.
     * Neutral defaults keep older states from inheriting a previous draw. */
@@ -4145,6 +4432,8 @@ uint32_t GPU_get_crop_window(void)
 
 bool GPU_DMACanWrite(void)
 {
+   if (MDFN_UNLIKELY(cpu_free_capable))
+      gpu_lane_set(gpu_dma_free);
    return CalcFIFOReadyBit();
 }
 

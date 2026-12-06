@@ -118,6 +118,24 @@ options only while a disc that has patches is loaded.
   The rate and the floors count only while the patch is in the game's
   memory: until then, the BIOS's start and the game's loader among it,
   the console runs as its own.
+- **A patch's own work takes none of the console's time.** Its code is a
+  free range of the CPU (`patch_manager_free_ranges`, `CPU_SetFreeRanges`:
+  run on the interpreter and on lightrec with no cycles, its fetches not
+  through the cache, the pipeline put back), and work it does by calling
+  the game's routines goes in a free section: a write of 1 to
+  `PATCH_MANAGER_FREE_PORT` opens one, 0 closes it, 2 opens one that at
+  its close puts the console's RAM, the scratchpad and the GTE back as
+  they were (the pages the section changed are written back). In a
+  section the clock stands still, no interrupt is taken (one that comes
+  is taken at the close), and the GPU and DMA channels 2 and 6 do its
+  work at once on a lane of their own (gpu.c "Free GPU work", dma.c "Free
+  DMA"), so the game's drawing, transfers and interrupts go on as if it
+  had not been done; free code sees them idle. Nothing in a section may
+  wait for an interrupt. All of it exists only with a disc that has
+  patches: without one the interpreter runs its own loop (`cpu_run.h`
+  made twice) and the core is upstream's bit for bit, its states too.
+  `tools/patch_manager/run.sh` (`free`) holds the core to this on both
+  CPU cores.
 - **Guest code is built into a header.** A patch's code is C and assembly
   under `patch_manager/<serial>/`, built for the R3000 by its `build.sh`
   into a header kept in the tree; the core's build needs no cross

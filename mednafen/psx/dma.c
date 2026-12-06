@@ -79,6 +79,16 @@ typedef struct
 } Channel;
 
 static Channel DMACH[7];
+/* The GPU's and the ordering table's channels as free code sees them (see
+ * "Free DMA" below) */
+typedef struct
+{
+   uint32_t BaseAddr;
+   uint32_t BlockControl;
+   uint32_t ChanControl;
+} FreeChannel;
+
+static FreeChannel DMAFree[7];
 static int32_t lastts;
 
 /* Idle scheduling, see GPU.idle_* in gpu.h: while no channel is started
@@ -181,6 +191,7 @@ void DMA_Power(void)
    idle_streak = 0;
 
    memset(DMACH, 0, sizeof(DMACH));
+   memset(DMAFree, 0, sizeof(DMAFree));
 
    DMACycleCounter = EventCycles;
 
@@ -660,6 +671,166 @@ SkipPayloadStuff: ;
 #endif
 }
 
+
+/* ---- Free DMA ---------------------------------------------------------
+ *
+ * The GPU's channel and the ordering table's, as free code (CPU_InFree: a
+ * Patch Manager patch's own, or a free section) sees them: registers of
+ * their own, a transfer started there run to its end at once, on the
+ * GPU's free lane (gpu.c), with no time, no halt of the processor and no
+ * interrupt. The game's channels, the control and interrupt registers
+ * (which free code reads as they are, and whose writes it makes go
+ * nowhere) and everything the game's transfers do are left as they were.
+ * Other channels free code uses are the game's, as any program's. */
+
+static INLINE bool DMA_FreeChannel(unsigned ch)
+{
+   return ch == CH_GPU || ch == CH_OT;
+}
+
+/* A word of the console's RAM or of patch memory, as the bus has them */
+static INLINE uint32_t dma_free_read(uint32_t addr)
+{
+   if (PATCH_MEM_HAS(addr))
+      return MASMEM_ReadU32(PatchMem, PATCH_MEM_OFFSET(addr) & ~3u);
+   return MASMEM_ReadU32(MainRAM, addr & 0x1FFFFC);
+}
+
+static INLINE void dma_free_write(uint32_t addr, uint32_t v,
+      uint32_t *inv_min, uint32_t *inv_max)
+{
+   if (PATCH_MEM_HAS(addr))
+   {
+      uint32_t paddr = PATCH_MEM_OFFSET(addr) & ~3u;
+      MASMEM_WriteU32(PatchMem, paddr, v);
+      CPU_CodeWritten(PSX_PATCH_MEM_BASE + paddr, 1);
+      return;
+   }
+   addr &= 0x1FFFFC;
+   MASMEM_WriteU32(MainRAM, addr, v);
+   if (addr < *inv_min)
+      *inv_min = addr;
+   if (addr > *inv_max)
+      *inv_max = addr;
+}
+
+/* A linked list's end: the marker's bit, outside patch memory */
+static INLINE bool dma_free_list_end(uint32_t at)
+{
+   return (at & 0x800000) && !PATCH_MEM_HAS(at);
+}
+
+static void DMA_FreeRun(unsigned ch)
+{
+   FreeChannel *c    = &DMAFree[ch];
+   const uint32_t cc = c->ChanControl;
+   uint32_t addr     = c->BaseAddr & 0xFFFFFC;
+   uint32_t words    = c->BlockControl & 0xFFFF;
+   uint32_t inv_min  = 0x1FFFFC, inv_max = 0;
+   uint32_t i;
+
+   if (!words)
+      words = 0x10000;
+
+   if (ch == CH_OT)
+   {
+      /* the table's links, from its last entry back to its first (links
+       * keep 24 bits, as the game's channel's do) */
+      for (i = 0; i < words; i++)
+      {
+         uint32_t v = (i == words - 1) ? 0xFFFFFF : ((addr - 4) & 0xFFFFFF);
+         dma_free_write(addr, v, &inv_min, &inv_max);
+         addr = (addr - 4) & 0xFFFFFC;
+      }
+      c->BaseAddr = addr;
+   }
+   else if ((cc & 0x700) == 0x400)
+   {
+      /* a linked list, packet by packet, to its end marker */
+      uint32_t at = c->BaseAddr & 0xFFFFFF;
+      uint32_t packets;
+
+      GPU_DMAFree(true);
+      for (packets = 0; !dma_free_list_end(at) && packets < 0x100000;
+            packets++)
+      {
+         uint32_t header = dma_free_read(at);
+         uint32_t n      = header >> 24;
+         uint32_t w      = (at + 4) & 0xFFFFFF;
+
+         for (i = 0; i < n; i++, w = (w + 4) & 0xFFFFFF)
+            if (cc & 0x1)
+               GPU_WriteDMA(dma_free_read(w), w);
+         at = header & 0xFFFFFF;
+      }
+      GPU_DMAFree(false);
+      c->BaseAddr = 0xFFFFFF;
+   }
+   else
+   {
+      /* a burst, or blocks of words */
+      const uint32_t step = (cc & 0x2) ? (uint32_t)-4 : 4u;
+
+      if ((cc & 0x700) == 0x200)
+      {
+         uint32_t blocks = c->BlockControl >> 16;
+         words = (c->BlockControl & 0xFFFF) * (blocks ? blocks : 0x10000);
+         c->BlockControl &= 0xFFFF;
+      }
+      GPU_DMAFree(true);
+      for (i = 0; i < words; i++)
+      {
+         if (cc & 0x1)
+            GPU_WriteDMA(dma_free_read(addr), addr);
+         else
+            dma_free_write(addr, GPU_ReadDMA(), &inv_min, &inv_max);
+         addr = (addr + step) & 0xFFFFFC;
+      }
+      GPU_DMAFree(false);
+      c->BaseAddr = addr;
+   }
+
+   c->ChanControl &= ~(0x11U << 24);
+
+#ifdef HAVE_LIGHTREC
+   if (inv_min <= inv_max)
+      CPU_LightrecClear(inv_min, ((inv_max - inv_min) >> 2) + 1);
+#endif
+}
+
+/* A write of free code's: true where it is handled here */
+static bool DMA_FreeWrite(uint32_t A, uint32_t V)
+{
+   const unsigned ch = (A & 0x7F) >> 4;
+
+   if (ch == 7)
+      return true;
+   if (!DMA_FreeChannel(ch))
+      return false;
+   V <<= (A & 3) * 8;
+   switch (A & 0xC)
+   {
+      case 0x0:
+         DMAFree[ch].BaseAddr = V & 0xFFFFFF;
+         break;
+      case 0x4:
+         DMAFree[ch].BlockControl = V;
+         break;
+      default:
+         DMAFree[ch].ChanControl = (ch == CH_OT) ? ((V & 0x51000000) | 0x2)
+            : (V & 0x71770703);
+         if (V & (1U << 24))
+            DMA_FreeRun(ch);
+         break;
+   }
+   return true;
+}
+
+bool DMA_GPUBusy(void)
+{
+   return (DMACH[CH_GPU].ChanControl & (1U << 24)) || DMACH[CH_GPU].WordCounter;
+}
+
 static INLINE int32_t CalcNextEvent(int32_t next_event)
 {
    if(DMACycleCounter < next_event)
@@ -730,6 +901,9 @@ void DMA_Write(const int32_t timestamp, uint32_t A, uint32_t V)
 {
    bool will_set_event = false;
    int ch = (A & 0x7F) >> 4;
+
+   if (MDFN_UNLIKELY(cpu_free_capable) && CPU_InFree() && DMA_FreeWrite(A, V))
+      return;
 
    /* FIXME if we ever have "accurate" bus emulation */
    V <<= (A & 3) * 8;
@@ -852,6 +1026,17 @@ uint32_t DMA_Read(const int32_t timestamp, uint32_t A)
    
    int ch = (A & 0x7F) >> 4;
    uint32_t ret = 0;
+
+   if (MDFN_UNLIKELY(cpu_free_capable) && CPU_InFree() && ch != 7 && DMA_FreeChannel(ch))
+   {
+      switch(A & 0xC)
+      {
+         case 0x0: ret = DMAFree[ch].BaseAddr;     break;
+         case 0x4: ret = DMAFree[ch].BlockControl; break;
+         default:  ret = DMAFree[ch].ChanControl;  break;
+      }
+      return (ret >> ((A & 3) * 8));
+   }
 
    switch(A & 0xC)
    {

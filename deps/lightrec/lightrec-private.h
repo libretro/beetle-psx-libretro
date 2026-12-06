@@ -84,6 +84,8 @@
 #define BLOCK_IS_MEMSET		BIT(4)
 #define BLOCK_NO_OPCODE_LIST	BIT(5)
 #define BLOCK_PRELOAD_PC	BIT(6)
+/* In a range lightrec_set_free_ranges() gave: interpreted, at no cost */
+#define BLOCK_FREE		BIT(7)
 
 #define RAM_SIZE	0x200000
 #define BIOS_SIZE	0x80000
@@ -283,8 +285,19 @@ struct lightrec_state {
 	 * memory */
 	u32 code_lut_size;
 
+	/* Free ranges (lightrec_set_free_ranges), and while a block of one
+	 * is run, the cycle count it is run at */
+	u32 free_lo[4];
+	u32 free_len[4];
+	unsigned int nb_free;
+	_Bool in_free;
+	u32 free_cycle;
+
 	void *code_lut[];
 };
+
+/* In a range lightrec_set_free_ranges() gave */
+_Bool lightrec_pc_is_free(const struct lightrec_state *state, u32 pc);
 
 #define lightrec_offset(ptr) \
 	offsetof(struct lightrec_state, ptr)

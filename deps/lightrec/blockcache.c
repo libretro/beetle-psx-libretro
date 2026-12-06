@@ -413,7 +413,12 @@ bool lightrec_block_is_outdated(struct lightrec_state *state, struct block *bloc
 	if (lut_read(state, offset))
 		return false;
 
-	outdated = block->hash != lightrec_calculate_block_hash(block);
+	outdated = block->hash != lightrec_calculate_block_hash(block)
+		/* a block made before the free ranges changed has the old
+		 * ranges' flags: made again */
+		|| ((state->nb_free || block_has_flag(block, BLOCK_FREE))
+		    && !block_has_flag(block, BLOCK_FREE)
+			!= !lightrec_pc_is_free(state, block->pc));
 	if (likely(!outdated)) {
 		/* The block was marked as outdated, but the content is still
 		 * the same */

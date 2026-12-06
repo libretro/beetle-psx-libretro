@@ -2,6 +2,7 @@
 #define __MDFN_PSX_DMA_H
 
 #include <stdint.h>
+#include <boolean.h>
 
 #include "../state.h"
 
@@ -23,6 +24,9 @@ void DMA_NoteActivity(void);
 uint32_t DMA_Read(const int32_t timestamp, uint32_t A);
 
 void DMA_ResetTS(void);
+
+/* The game's GPU channel has a transfer started or a block in flight */
+bool DMA_GPUBusy(void);
 
 void DMA_Power(void);
 

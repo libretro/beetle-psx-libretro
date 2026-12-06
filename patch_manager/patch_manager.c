@@ -496,6 +496,32 @@ static unsigned pm_selected[PATCH_MANAGER_MAX_PATCHES];
  * what it asks of the console counts only then. Until the game's code is
  * there the console runs as its own, the BIOS's start included */
 static unsigned char pm_in[PATCH_MANAGER_MAX_PATCHES];
+/* patch_manager_free_ranges' */
+#define PM_FREE_MAX 8
+static uint32_t pm_free_lo[PM_FREE_MAX];
+static uint32_t pm_free_len[PM_FREE_MAX];
+static unsigned pm_free_n;
+
+static void pm_free_add(uint32_t lo, unsigned words)
+{
+   if (words && pm_free_n < PM_FREE_MAX)
+   {
+      pm_free_lo[pm_free_n]  = lo;
+      pm_free_len[pm_free_n] = 4 * words;
+      pm_free_n++;
+   }
+}
+
+unsigned patch_manager_free_ranges(uint32_t *lo, uint32_t *len, unsigned max)
+{
+   unsigned i;
+   for (i = 0; i < pm_free_n && i < max; i++)
+   {
+      lo[i]  = pm_free_lo[i];
+      len[i] = pm_free_len[i];
+   }
+   return i;
+}
 
 const patch_manager_game_t *patch_manager_find(const char *serial)
 {
@@ -514,6 +540,7 @@ void patch_manager_set_game(const patch_manager_game_t *game)
    pm_game = game;
    memset(pm_selected, 0, sizeof(pm_selected));
    memset(pm_in, 0, sizeof(pm_in));
+   pm_free_n = 0;
 }
 
 const patch_manager_game_t *patch_manager_game(void)
@@ -765,6 +792,7 @@ int patch_manager_frame(uint8_t *ram,
    unsigned i;
    int changed = 0;
 
+   pm_free_n = 0;
    if (!pm_game)
       return 0;
    for (i = 0; i < pm_game->num_patches && i < PATCH_MANAGER_MAX_PATCHES; i++)
@@ -828,6 +856,12 @@ int patch_manager_frame(uint8_t *ram,
 
       {
          unsigned char in = v && pm_writes_are(ram, p, PM_CURRENT);
+         /* a patch that is in: its code takes none of the console's time */
+         if (in)
+         {
+            pm_free_add(p->code_address, p->code_words);
+            pm_free_add(p->code2_address, p->code2_words);
+         }
          if (in != pm_in[i])
          {
             pm_in[i] = in;

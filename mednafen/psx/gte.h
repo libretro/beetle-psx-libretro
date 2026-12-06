@@ -18,4 +18,9 @@ void GTE_WriteDR(unsigned int which, uint32_t value);
 uint32_t GTE_ReadCR(unsigned int which);
 uint32_t GTE_ReadDR(unsigned int which);
 
+/* Every register (data, control, then the flags: 65 words) copied out as
+ * it is, and put back so, with nothing a write of one would also do */
+void GTE_Keep(uint32_t *to);
+void GTE_PutBack(const uint32_t *from);
+
 #endif

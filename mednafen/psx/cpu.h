@@ -196,6 +196,37 @@ void CPU_Idle(void);
 void CPU_CodeWritten(uint32_t address, uint32_t words);
 #endif
 
+/* Ranges of code the program's time does not pass in (a Patch Manager
+ * patch's own code, in place of or beside the game's): the interpreter
+ * runs it without the cycles it would take, without its fetches touching
+ * the instruction cache, and with the pipeline's state as it was before
+ * the range was entered once it is left. Waits in it pass time only by
+ * CPU_Idle (and while the bus is the DMA's). At most CPU_FREE_RANGES; n 0
+ * for none. The recompiler runs their blocks interpreted, at no cost. */
+#define CPU_FREE_RANGES 4
+void CPU_SetFreeRanges(const uint32_t *lo, const uint32_t *len, unsigned n);
+
+/* A free section (PATCH_MANAGER_FREE_PORT): from the instruction after
+ * the one that opens it to the one that closes it, whatever code runs is
+ * run as a free range's is, and no interrupt is taken (none can come: no
+ * time passes; one already pending waits for the section's end). For the
+ * extra work a patch does by calling the game's own code. mode 0 closes
+ * the section, 1 opens one, 2 opens one that puts the console's RAM, the
+ * scratchpad and the GTE's registers back as they were when it closes
+ * (work whose effects on the game's memory must all go). timestamp: the
+ * write's */
+void CPU_FreeSection(unsigned mode, int32_t timestamp);
+/* Storage for the console's RAM a section opened with 2 puts back at its
+ * close (2 MiB; NULL for none): given with a disc that has patches */
+void CPU_SetKeepRAM(uint8_t *ram);
+
+/* The processor is running free code (a free range's or a section's): the
+ * GPU and DMA work it starts is free too (gpu.c, dma.c) */
+bool CPU_InFree(void);
+/* Free code can run at all (a disc that has patches, CPU_SetKeepRAM): what
+ * the GPU and DMA do for it is looked at only then */
+extern bool cpu_free_capable;
+
 #ifdef __cplusplus
 }
 #endif

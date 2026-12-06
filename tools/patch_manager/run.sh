@@ -51,6 +51,13 @@ done
 for dynarec in disabled execute; do
    (cd "$WORK" && ${RUN:-} "$HOST" pmem "$CORE" SCUS-94300 $dynarec) || fail=1
 done
+# free code and free sections, for every game with patches, on both CPU
+# cores
+for serial in SCUS-94300 SCUS-94301 SLUS-00214; do
+   for dynarec in disabled execute; do
+      (cd "$WORK" && ${RUN:-} "$HOST" free "$CORE" "$serial" $dynarec) || fail=1
+   done
+done
 # the CPU clock option and the devices' time, which is the same without
 # patches
 for dynarec in disabled execute; do

@@ -1350,9 +1350,21 @@ typedef char patch_memory_is_where_the_patch_manager_has_it[
       (PSX_PATCH_MEM_BASE == PATCH_MANAGER_MEM_BASE
        && PSX_PATCH_MEM_SIZE == PATCH_MANAGER_MEM_SIZE) ? 1 : -1];
 
+/* What a free section opened with 2 puts the console's RAM back from
+ * (PATCH_MANAGER_FREE_PORT): with patch memory, for the same games */
+static uint8_t *patch_keep_ram;
+
 /* Patch memory in or out of the console's address space */
 static void patch_memory_map(bool on)
 {
+   if (on && !patch_keep_ram)
+      patch_keep_ram = (uint8_t *)malloc(0x200000);
+   CPU_SetKeepRAM(on ? patch_keep_ram : NULL);
+   if (!on && patch_keep_ram)
+   {
+      free(patch_keep_ram);
+      patch_keep_ram = NULL;
+   }
    if (on && !PatchMem)
       PatchMem = MultiAccessSizeMem_New(PSX_PATCH_MEM_SIZE);
    if (!on && !PatchMem)
@@ -1848,6 +1860,7 @@ void MDFN_FASTCALL PSX_MemWrite32(int32_t timestamp, uint32_t A, uint32_t V)
       if(A >= 0x1F801050 && A <= 0x1F80105F){ SIO_Write(timestamp, A, V); return; }
       /* A patch's code waiting for an interrupt: see PATCH_MANAGER_IDLE_PORT */
       if(A == PATCH_MANAGER_IDLE_PORT){ if (patch_manager_game()) CPU_Idle(); return; }
+      if(A == PATCH_MANAGER_FREE_PORT){ if (patch_manager_game()) CPU_FreeSection(V > 2 ? 1 : V, timestamp); return; }
       if(A >= 0x1F801070 && A <= 0x1F801077){ IRQ_Write(A, V); return; }
       if(A >= 0x1F801080 && A <= 0x1F8010FF){ DMA_Write(timestamp, A, V); return; }
       if(A >= 0x1F801100 && A <= 0x1F80113F){ TIMER_Write(timestamp, A, V); return; }
@@ -5140,6 +5153,12 @@ static void patch_manager_sync(void)
       check_gpu_overclock();
       patch_manager_timing_dirty = true;
    }
+   /* the patches' code takes none of the console's time */
+   {
+      uint32_t lo[CPU_FREE_RANGES], len[CPU_FREE_RANGES];
+      CPU_SetFreeRanges(lo, len, patch_manager_game()
+            ? patch_manager_free_ranges(lo, len, CPU_FREE_RANGES) : 0);
+   }
 }
 
 static void check_variables(bool startup)
@@ -7064,6 +7083,7 @@ void retro_unload_game(void)
    if (patch_manager_game())
    {
       patch_manager_set_game(NULL);
+      CPU_SetFreeRanges(NULL, NULL, 0);
       patch_manager_free_options();
       GPU_RecalcClockRatio();
    }

@@ -179,6 +179,18 @@ void GTE_SwitchRegisters(bool use_regs, uint32_t *regs)
    CR = bank + CR_OFFSET;
 }
 
+void GTE_Keep(uint32_t *to)
+{
+   memcpy(to, DR, 64 * sizeof(uint32_t));
+   to[64] = FLAGS;
+}
+
+void GTE_PutBack(const uint32_t *from)
+{
+   memcpy(DR, from, 64 * sizeof(uint32_t));
+   FLAGS = from[64];
+}
+
 static INLINE uint8_t Sat5(int16_t cc)
 {
    if(cc < 0)

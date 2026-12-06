@@ -471,6 +471,12 @@ void     GPU_ThreadSettle(void);
 
 void GPU_set_visible_scanlines(int sls, int sle); // Beetle PSX addition
 
+/* The DMA's transfers to and from the GPU are free code's (dma.c), until
+ * called with false: on the GPU's free lane, see gpu.c */
+void GPU_DMAFree(bool free);
+/* The free lane is in the GPU */
+bool GPU_FreeLane(void);
+
 #ifdef __cplusplus
 }
 #endif
