@@ -48,6 +48,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include <libretro.h>
 
@@ -1391,6 +1392,45 @@ static int clock_test(const char *core_path, const char *dynarec)
       check(s + 1 >= base && s <= base + 1,
             "a frame holds the console's sound under a CPU overclock");
       check(turns > base_turns, "and the CPU runs more in it");
+   }
+   {
+      /* A state handed in a frontend's larger buffer (RetroArch's is the
+       * fixed 16 MiB of a non-variable-size core) loads no slower than the
+       * state alone: what follows its last section is not searched for
+       * one a state may not have (the overclock's, the patches') */
+      static uint8_t big[16u << 20];
+      size_t n = 0;
+      clock_t t0, t1, t2;
+      unsigned k;
+      cpu_scale = NULL;
+      opt_value = NULL;
+      if (load(&c, "pm_other.cue"))
+      {
+         n = c.serialize_size();
+         memset(big, 0, sizeof(big));
+         if (n && n <= sizeof(big) && c.serialize(big, n))
+         {
+            /* what the state holds: its header's count of bytes */
+            size_t used = rd32(big, 20);
+            if (!used || used > n)
+               used = n;
+            t0 = clock();
+            for (k = 0; k < 40; k++)
+               c.unserialize(big, used);
+            t1 = clock();
+            for (k = 0; k < 40; k++)
+               c.unserialize(big, sizeof(big));
+            t2 = clock();
+            if (getenv("PM_VERBOSE"))
+               printf("  40 loads: %ld clocks the state alone, %ld in 16 MiB\n",
+                     (long)(t1 - t0), (long)(t2 - t1));
+            check(t2 - t1 < 3 * (t1 - t0) + CLOCKS_PER_SEC / 100,
+                  "a state in a larger buffer loads as fast as the state");
+         }
+         else
+            check(0, "a state is made");
+         unload(&c);
+      }
    }
    check(clock_run(&c, "230%", 120, state, &size, &a, &ta)
          && clock_run(&c, "230%", 77, state, &size, &b, &tb)

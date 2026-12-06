@@ -866,8 +866,11 @@ static int MDFNSS_StateAction_internal(void *st_p, int load, int data_only, stru
 
       while(smem_read(st, (uint8_t *)sname, 32) == 32)
       {
-         /* past the last section: for an optional one, not found */
-         if(smem_read32le(st, &tmp_size) != 4)
+         /* past the last section: for an optional one, not found. Every
+          * section has a name; what follows the last one (a frontend's
+          * buffer is often larger than the state) has none, and is not
+          * walked through 36 bytes at a time */
+         if(!sname[0] || smem_read32le(st, &tmp_size) != 4)
          {
             if(section->optional)
                break;
