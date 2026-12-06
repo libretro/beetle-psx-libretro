@@ -283,6 +283,53 @@ static int unit(const char *serial)
             frame(ram);
          }
 
+         /* an earlier version in the same place, this one's words added
+          * after it: one of the game's words led to another entry point,
+          * one was still the game's own, the added code was not there.
+          * The processor may be in the code: what it keeps is left, the
+          * words go where they belong, and off takes it out */
+         if (p->code_words > 1 && p->num_writes > 1 && p->state_words > 1)
+         {
+            unsigned tail = p->code_words - (p->code_words + 3) / 4;
+            unsigned keep = p->state_words - 1;
+            int led = -1;
+            if (p->state_address + 4 * keep == p->param_address)
+               keep--;
+            for (i = 0; i < p->num_writes && led < 0; i++)
+               if ((p->writes[i].value >> 26) == 3
+                     && p->writes[i].value != (0x0C000000u
+                        | ((p->code_address & 0x0FFFFFFFu) >> 2)))
+                  led = (int)i;
+            if (led >= 0)
+            {
+               unsigned own = led ? 0 : 1;
+               wr32(ram, p->writes[led].address, 0x0C000000u
+                     | ((p->code_address & 0x0FFFFFFFu) >> 2));
+               wr32(ram, p->writes[own].address, p->writes[own].original);
+               for (i = tail; i < p->code_words; i++)
+                  wr32(ram, p->code_address + 4 * i, 0);
+               wr32(ram, p->state_address + 4 * keep, 0x66u);
+               frame(ram);
+               check(code_is(ram, p) && sites_are(ram, p, 1),
+                     "a version added to an earlier one goes in");
+               check(rd32(ram, p->state_address + 4 * keep) == 0x66u
+                     && rd32(ram, p->param_address) == val->param,
+                     "what the earlier version keeps is left as it is");
+               check(patch_manager_rate(59.94) == value_rate(val, 59.94),
+                     "the rate is the setting's with the added version in");
+               wr32(ram, p->writes[led].address, 0x0C000000u
+                     | ((p->code_address & 0x0FFFFFFFu) >> 2));
+               patch_manager_select(n, NULL);
+               frame(ram);
+               check(sites_are(ram, p, 0),
+                     "off takes an earlier version in the same place out");
+               patch_manager_select(n, val->value);
+               frame(ram);
+               check(code_is(ram, p) && sites_are(ram, p, 1),
+                     "and on again puts this one in");
+            }
+         }
+
          /* an earlier version, its code elsewhere: left where it is, the
           * words that led into it lead into this one, and off takes them
           * out as it does this one's */

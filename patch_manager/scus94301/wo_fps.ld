@@ -5,7 +5,8 @@ SECTIONS
     * the stack has been seen to reach, 0x801f9ce4 */
    . = 0x801f7800;
    .state : { wo = .; . += 0x500; }
-   .text : { *(.text.entry) *(.text*) *(.rodata*) *(.data*) }
+   /* .ext: what later versions add, after the first version's words */
+   .text : { *(.text.entry) *(.text*) *(.rodata*) *(.data*) *(.ext) }
    /DISCARD/ : { *(.reginfo) *(.MIPS.abiflags) *(.pdr) *(.comment) *(.gnu.attributes) *(.mdebug*) *(.note*) *(.eh_frame*) }
    .bss : { *(.bss*) *(COMMON) }
 }

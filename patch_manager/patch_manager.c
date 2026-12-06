@@ -158,6 +158,7 @@ static const patch_manager_patch_t scus94300_patches[] = {
 #define WO_OBJECTS  JAL(WO_FPS_CODE + 0x48)
 #define WO_MAT      JAL(WO_FPS_CODE + 0x50)
 #define WO_MAT_OLD  0x0C007AB7u
+#define WO_J(a)     (0x08000000u | (((a) & 0x0FFFFFFFu) >> 2))
 /* jal VSync */
 #define WO_OLD      0x0C01B082u
 
@@ -182,6 +183,13 @@ static const patch_manager_write_t scus94301_fps_writes[] = {
    {0x80010EA0u, WO_MAT, WO_MAT_OLD}, {0x800124DCu, WO_MAT, WO_MAT_OLD},
    {0x80020448u, WO_MAT, WO_MAT_OLD}, {0x80021E48u, WO_MAT, WO_MAT_OLD},
    {0x80044770u, WO_MAT, WO_MAT_OLD},
+   /* the race's end, in the routine that draws the HUD: not in a redraw
+    * (a nop, the test it leads into in its delay slot) */
+   {0x80036728u, JAL(WO_GATE), 0x00000000u},
+   /* a voice keyed on or off: a sample's time before the next (the j
+    * that ends each write) */
+   {0x80070028u, WO_J(WO_KEYWAIT), 0x0801C0A3u},
+   {0x80070048u, WO_J(WO_KEYWAIT), 0x0801C0A3u},
    /* VSync() */
    {0x8001951Cu, WO_VSYNC, WO_OLD}, {0x800198E0u, WO_VSYNC, WO_OLD},
    {0x8001995Cu, WO_VSYNC, WO_OLD}, {0x800239DCu, WO_VSYNC, WO_OLD},
@@ -584,6 +592,15 @@ static int pm_is_old_value(const patch_manager_patch_t *p, uint32_t value,
    for (i = 0; i < p->num_old_code_addresses; i++)
       if (word == JAL(target - p->code_address + p->old_code_addresses[i]))
          return 1;
+   /* or a jal elsewhere into this code: a version with words added after
+    * an earlier one's, which lie where they did, can lead a word of the
+    * game's to another entry point than that one had */
+   if ((word >> 26) == 3)
+   {
+      uint32_t to = 0x80000000u | ((word & 0x03FFFFFFu) << 2);
+      if (to >= p->code_address && to < p->code_address + 4 * p->code_words)
+         return 1;
+   }
    return 0;
 }
 
@@ -698,9 +715,27 @@ int patch_manager_frame(uint8_t *ram,
             pm_write(ram, p->param_address, v->param);
       }
       else if (pm_writes_are(ram, p, PM_ANY))
+      {
          /* On with an earlier version, as in a savestate from an earlier
-          * core: this version beside it */
-         pm_install(ram, p, v, code_written);
+          * core: this version beside it. Where this version's code
+          * begins as what is there, it is that earlier one with words
+          * added after it and the processor may be in it: what it keeps
+          * is left as it is, and only the words that differ are written */
+         if (p->code_words
+               && pm_read(ram, p->code_address) == p->code[0])
+         {
+            unsigned j;
+            for (j = 0; j < p->code_words; j++)
+               if (pm_read(ram, p->code_address + 4 * j) != p->code[j])
+                  pm_write(ram, p->code_address + 4 * j, p->code[j]);
+            code_written(p->code_address, p->code_words);
+            if (pm_read(ram, p->param_address) != v->param)
+               pm_write(ram, p->param_address, v->param);
+            pm_write_all(ram, p, 1, code_written);
+         }
+         else
+            pm_install(ram, p, v, code_written);
+      }
 
       {
          unsigned char in = v && pm_writes_are(ram, p, PM_CURRENT);

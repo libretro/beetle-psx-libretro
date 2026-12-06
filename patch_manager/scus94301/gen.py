@@ -26,10 +26,20 @@ for i, name in enumerate(ENTRIES):
 if syms["wo"] < 0x801F7760 or base + len(code) > 0x801F9CD0:
     sys.exit("the code is outside the free memory 0x801F7760..0x801F9CD0")
 
+# The first version's words are never changed where they lie: what is
+# added follows them (wo_stubs.S, .ext).
+V1_WORDS, V1_CRC = 1508, 0x5CEA7C78
+import zlib
+if len(code) < 4 * V1_WORDS or zlib.crc32(code[:4 * V1_WORDS]) != V1_CRC:
+    sys.exit("the first version's words have changed")
+EXT = ("wo_gate", "wo_keywait")
+
 print("/* Made by build.sh from wo_fps.c and wo_stubs.S: do not edit. */")
 print("#define WO_FPS_STATE 0x%08Xu" % syms["wo"])
 print("#define WO_FPS_STATE_WORDS %uu" % ((base - syms["wo"]) // 4))
 print("#define WO_FPS_CODE 0x%08Xu" % base)
+for name in EXT:
+    print("#define %s (WO_FPS_CODE + 0x%Xu)" % (name.upper(), syms[name] - base))
 print("static const uint32_t wo_fps_code[] = {")
 words = struct.unpack("<%dI" % (len(code) // 4), code)
 for i in range(0, len(words), 6):

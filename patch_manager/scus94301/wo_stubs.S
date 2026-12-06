@@ -98,3 +98,57 @@ wo_flip_regs:
 	sw	$fp, 44($t0)
 	j	wo_flip
 	sw	$sp, 48($t0)
+
+/* ---- Added after the first version; that version's words above stay as
+ * they are, where they are (a savestate is taken with the processor in
+ * them), and these follow them in memory. ---- */
+	.section .ext,"ax",@progbits
+
+/* The race's end is in the routine that draws the HUD (0x80035380): at
+ * 0x80036724 it sees the player's third lap done and the ship's flag
+ * 0x40, gives the race's points, steps the championship to its next
+ * track and hands the ship to the computer. A picture between two ticks
+ * calls that routine again with what the tick's own call read, so the
+ * race ended once more for each: the next track was the one after next,
+ * or the last. From 0x80036728 (a nop), the game's own test in the delay
+ * slot (v0 = lap < 4): a redraw has no race to end. */
+	.globl wo_gate
+wo_gate:
+	lui	$at, %hi(wo + 0x0c)
+	lw	$at, %lo(wo + 0x0c)($at)
+	nop
+	beq	$at, $zero, 1f
+	nop
+	ori	$v0, $zero, 1
+1:	jr	$ra
+	nop
+
+/* The game's sound code keys voices on and off one at a time, a write to
+ * the SPU's key register each (0x80070018/0x80070038), and the SPU takes
+ * the register as it stands once a sample: the game's own code between
+ * two writes takes about a sample's time on the console's processor, and
+ * with the processor run faster, as this patch has it, several writes
+ * fall in one sample and all but the last are lost. Leaving a race keys
+ * fifteen voices off in a row (0x8003e098): the ones lost went on
+ * sounding through the results and the next loading. After each such
+ * write, from the j that ends it (its delay slot, v0 = 0, here too): two
+ * steps of the counter of display lines, 64 to 128 microseconds, a
+ * sample being 23. Should that counter not be running, so many turns
+ * and no more. */
+	.globl wo_keywait
+wo_keywait:
+	lui	$t0, 0x1f80
+	lhu	$t1, 0x1110($t0)
+	ori	$t3, $zero, 2
+	ori	$t4, $zero, 0x4000
+1:	lhu	$t2, 0x1110($t0)
+	addiu	$t4, $t4, -1
+	beq	$t2, $t1, 2f
+	nop
+	addiu	$t3, $t3, -1
+	beq	$t3, $zero, 3f
+	move	$t1, $t2
+2:	bne	$t4, $zero, 1b
+	nop
+3:	j	0x8007028c
+	move	$v0, $zero
