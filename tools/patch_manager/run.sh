@@ -58,6 +58,11 @@ for serial in SCUS-94300 SCUS-94301 SLUS-00214; do
       (cd "$WORK" && ${RUN:-} "$HOST" free "$CORE" "$serial" $dynarec) || fail=1
    done
 done
+# a patch that keeps the console's time, at every setting, on an NTSC and
+# a PAL console (the lane's own patch and discs)
+for dynarec in disabled execute; do
+   (cd "$WORK" && ${RUN:-} "$HOST" stock "$CORE" $dynarec) || fail=1
+done
 # the CPU clock option and the devices' time, which is the same without
 # patches
 for dynarec in disabled execute; do

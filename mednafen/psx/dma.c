@@ -1020,13 +1020,13 @@ static void DMA_WriteFree(const int32_t timestamp, uint32_t A, uint32_t V)
    if (CPU_InFree() && DMA_FreeWrite(A, V))
       return;
    /* the game's transfers go by the GPU's lane of the game's */
-   GPU_LaneGame();
+   GPU_GameTime(timestamp);
    DMA_WriteGame(timestamp, A, V);
 }
 
 static int32_t DMA_UpdateLanes(const int32_t timestamp)
 {
-   GPU_LaneGame();
+   GPU_GameTime(timestamp);
    return DMA_UpdateInt(timestamp, true);
 }
 

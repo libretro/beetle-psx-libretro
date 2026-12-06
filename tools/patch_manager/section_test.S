@@ -15,7 +15,11 @@
  * stores 1 at 0x41c. If the word at 0x414 is set it then waits in the
  * section, by the idle port, for the word at 0x420. It closes the section,
  * and after the last stores GTE control register 0 at 0x500, data register
- * 9 at 0x504, the scratchpad's word at 0x508; 0x418 = 1. */
+ * 9 at 0x504, the scratchpad's word at 0x508; 0x418 = 1. If the word at
+ * 0x42c is set, it writes 3 to the port after its changes, reads GTE
+ * control register 0, the scratchpad's word and the RAM word at 0x100000
+ * as they are then (stored after the close at 0x510, 0x514, 0x518), and
+ * changes the three again before it goes on. */
 	.set noreorder
 	.set noat
 	.text
@@ -29,6 +33,9 @@ start:
 	or	$v0, $v0, $at
 	mtc0	$v0, $12
 	nop
+	move	$s0, $zero
+	move	$s1, $zero
+	move	$s2, $zero
 	/* DPCR: the ordering table's channel on */
 	lui	$v0, 0x0800
 	sw	$v0, 0x10f0($t0)
@@ -82,7 +89,21 @@ pages:	sw	$t3, 0($t3)
 	sw	$v0, 0x10e8($t0)
 	ori	$v0, $zero, 1
 	sw	$v0, 0x41c($t2)
-	lw	$t7, 0x414($t2)
+	lw	$v0, 0x42c($t2)
+	nop
+	beqz	$v0, noback
+	nop
+	/* all back now, the section left open; then changed again */
+	ori	$v0, $zero, 3
+	sw	$v0, 0x2068($t0)
+	cfc2	$s0, $0
+	lw	$s1, 0($t0)
+	lui	$v0, 0x8010
+	lw	$s2, 0($v0)
+	ctc2	$zero, $0
+	sw	$zero, 0($t0)
+	sw	$t0, 0($v0)
+noback:	lw	$t7, 0x414($t2)
 	nop
 	beqz	$t7, close
 	nop
@@ -102,6 +123,9 @@ close:	sw	$zero, 0x2068($t0)
 	lw	$v0, 0($t0)
 	nop
 	sw	$v0, 0x508($t2)
+	sw	$s0, 0x510($t2)
+	sw	$s1, 0x514($t2)
+	sw	$s2, 0x518($t2)
 	ori	$v0, $zero, 1
 	sw	$v0, 0x418($t2)
 halt:	b	halt

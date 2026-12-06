@@ -23754,7 +23754,7 @@ static void rhi_vulkan_fill_av_info(struct retro_system_av_info *info)
                                        aspect_ratio_setting, show_vram, widescreen_hack, widescreen_hack_aspect_ratio_setting);
 
    info->timing.fps = rhi_common_get_timing_fps();
-   info->timing.sample_rate = SOUND_FREQUENCY;
+   info->timing.sample_rate = rhi_common_get_sample_rate();
 }
 
 void rhi_vulkan_get_system_av_info(struct retro_system_av_info *info)

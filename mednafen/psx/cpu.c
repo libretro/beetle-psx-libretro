@@ -456,14 +456,15 @@ static void cpu_keep_complete(void)
 /* The console's RAM back as it was at the section's opening: only the
  * pages the section changed are written, and code the processor may have
  * read from them is told of (the recompiler's blocks, the cache) */
-static void cpu_put_back_ram(void)
+static void cpu_put_back_ram(bool close)
 {
    uint32_t page;
    const bool all = !cpu_keep_track;
    if (cpu_keep_arm)
    {
       /* nothing of the section's ran */
-      cpu_keep_arm = false;
+      if (close)
+         cpu_keep_arm = false;
       return;
    }
    for (page = 0; page < 0x200; page++)
@@ -477,12 +478,27 @@ static void cpu_put_back_ram(void)
          CPU_CodeWritten(0x80000000u | a, 0x1000 / 4);
       }
    }
-   cpu_keep_track = false;
+   /* (left open, the pages kept stay kept: they are as at the opening) */
+   if (close)
+      cpu_keep_track = false;
 }
 
 void CPU_FreeSection(unsigned mode, int32_t timestamp)
 {
    const bool on = mode != 0;
+   if (mode == 3)
+   {
+      /* all a section opened with 2 keeps, back now, the section left
+       * open: its time stands, an interrupt still waits */
+      if (cpu_free_section && cpu_keep)
+      {
+         GTE_PutBack(cpu_keep_gte);
+         memcpy(ScratchRAM->data8, cpu_keep_scratch, sizeof(cpu_keep_scratch));
+         if (cpu_keep_ram)
+            cpu_put_back_ram(false);
+      }
+      return;
+   }
    if (on == cpu_free_section)
       return;
    if (on && mode == 2)
@@ -511,7 +527,7 @@ void CPU_FreeSection(unsigned mode, int32_t timestamp)
       GTE_PutBack(cpu_keep_gte);
       memcpy(ScratchRAM->data8, cpu_keep_scratch, sizeof(cpu_keep_scratch));
       if (cpu_keep_ram)
-         cpu_put_back_ram();
+         cpu_put_back_ram(true);
       cpu_keep = false;
    }
    if (on)

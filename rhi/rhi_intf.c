@@ -131,7 +131,7 @@ void rhi_intf_get_system_av_info(struct retro_system_av_info *info)
 
          memset(info, 0, sizeof(*info));
          info->timing.fps            = rhi_common_get_timing_fps();
-         info->timing.sample_rate    = SOUND_FREQUENCY;
+         info->timing.sample_rate    = rhi_common_get_sample_rate();
          info->geometry.base_width   = MEDNAFEN_CORE_GEOMETRY_BASE_W;
          info->geometry.base_height  = MEDNAFEN_CORE_GEOMETRY_BASE_H;
          info->geometry.max_width    = MEDNAFEN_CORE_GEOMETRY_MAX_W  * psx_gpu_software_scale;
@@ -1247,6 +1247,20 @@ double rhi_common_get_timing_fps(void)
 {
    /* the vertical blank's rate, which a patch can change */
    return patch_manager_rate(rhi_console_timing_fps());
+}
+
+double rhi_common_get_sample_rate(void)
+{
+   /* A patch that keeps the console's time presents its pictures at the
+    * setting's rate, so many in so many of the console's fields: where
+    * that is not the console's own rate times the ratio (60 for 59.83),
+    * the console's time is played that much faster, its sound with it */
+   const double console = rhi_console_timing_fps();
+   unsigned presents, fields;
+   if (patch_manager_stock_time(console, &presents, &fields))
+      return SOUND_FREQUENCY * patch_manager_rate(console) * fields
+         / (console * presents);
+   return SOUND_FREQUENCY;
 }
 
 uint32_t rhi_common_crop_window(int crop_overscan, int32_t x1, int32_t x2)

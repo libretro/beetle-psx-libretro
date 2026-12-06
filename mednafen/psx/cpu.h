@@ -226,8 +226,10 @@ void CPU_SetFreeRanges(const uint32_t *lo, const uint32_t *len, unsigned n);
  * extra work a patch does by calling the game's own code. mode 0 closes
  * the section, 1 opens one, 2 opens one that puts the console's RAM, the
  * scratchpad and the GTE's registers back as they were when it closes
- * (work whose effects on the game's memory must all go). timestamp: the
- * write's */
+ * (work whose effects on the game's memory must all go), 3 puts them back
+ * now in a section opened with 2 and leaves it open (the next piece of
+ * such work starts from the same memory, with no interrupt between).
+ * timestamp: the write's */
 void CPU_FreeSection(unsigned mode, int32_t timestamp);
 /* Storage for the console's RAM a section opened with 2 puts back at its
  * close (2 MiB; NULL for none): given with a disc that has patches */

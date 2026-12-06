@@ -7955,7 +7955,7 @@ static struct retro_system_av_info get_av_info(gl_video_clock std)
                                                             widescreen_hack_aspect_ratio_setting);
 
    info.timing.fps = rhi_common_get_timing_fps();
-   info.timing.sample_rate = SOUND_FREQUENCY;
+   info.timing.sample_rate = rhi_common_get_sample_rate();
 
    return info;
 }

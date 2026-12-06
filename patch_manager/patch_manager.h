@@ -29,7 +29,8 @@ RETRO_BEGIN_DECLS
  * calling the game's own routines goes in a free section: a write of 1
  * here opens one, 0 closes it, 2 opens one that at its close puts the
  * console's RAM, the scratchpad and the GTE back as they were when it was
- * opened. In a section the CPU's clock stands still, no interrupt is taken
+ * opened, 3 puts them back so now and leaves that section open. In a
+ * section the CPU's clock stands still, no interrupt is taken
  * (one that comes is taken at the close), and the GPU and DMA channels 2
  * and 6 run its work at once on a lane of their own, so the game's
  * drawing, transfers and interrupts go on as if it had not been done.
@@ -75,7 +76,22 @@ typedef struct patch_manager_value
    /* The least GPU drawing clock it needs, as a power of two: the patched
     * game draws more pictures in the time than the console's GPU can */
    unsigned gpu_shift;
+   /* With PATCH_MANAGER_STOCK_TIME: the pictures the core presents in so
+    * many of the console's fields (3 in 2 for 90 at 60). Both 0: the
+    * nearest half to the rate above, which is right for a list made of
+    * the console's own rate, half as much again and twice it */
+   unsigned presents;
+   unsigned present_fields;
 } patch_manager_value_t;
+
+/* patch_manager_patch_t.flags */
+/* The game keeps the console's own time at every setting: its vertical
+ * blank, the root counters' blanks and GPUSTAT's field are the console's
+ * (patch_manager_stock_time), every device runs at the console's speed,
+ * and only the pictures the core presents come at the setting's rate.
+ * Without it the setting's rate is the console's vertical blank itself,
+ * which the patch's code is then written for. */
+#define PATCH_MANAGER_STOCK_TIME 1u
 
 typedef struct patch_manager_patch
 {
@@ -117,6 +133,12 @@ typedef struct patch_manager_patch
    const uint32_t *code2;
    uint32_t code2_address;
    unsigned code2_words;
+   /* PATCH_MANAGER_* flags */
+   unsigned flags;
+   /* The settings on a PAL console, where the rates are others (50, 75,
+    * 100); NULL for the same as values */
+   const patch_manager_value_t *values_pal;
+   unsigned num_values_pal;
 } patch_manager_patch_t;
 
 typedef struct patch_manager_game
@@ -133,9 +155,27 @@ const patch_manager_game_t *patch_manager_find(const char *serial);
 void patch_manager_set_game(const patch_manager_game_t *game);
 const patch_manager_game_t *patch_manager_game(void);
 
+/* The console the loaded game runs on is a PAL one: its patches' settings
+ * are the PAL lists. Before the options are made and set */
+void patch_manager_set_pal(int pal);
+
+/* The settings of a patch of the loaded game on its console, *count of
+ * them */
+const patch_manager_value_t *patch_manager_values(
+      const patch_manager_patch_t *patch, unsigned *count);
+
 /* Patch number patch of the loaded game set to the option value given:
  * off for NULL or a value it has none for */
 void patch_manager_select(unsigned patch, const char *value);
+
+/* A patch with PATCH_MANAGER_STOCK_TIME is turned on, in the game's memory
+ * and at a setting with a rate: nonzero, with the pictures the core
+ * presents (*presents) in so many of the console's fields (*fields). The
+ * rate patch_manager_rate gives is then the rate of those pictures, and
+ * the console's time goes presents / fields * console / rate times as
+ * fast as the frontend plays it */
+int patch_manager_stock_time(double console, unsigned *presents,
+      unsigned *fields);
 
 /* Vertical blanks a second the patches turned on and in the game's memory
  * run the console at, where its own rate is console */

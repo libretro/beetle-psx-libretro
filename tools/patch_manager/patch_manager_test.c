@@ -730,15 +730,18 @@ static bool opt_updated;
 static int saw_category;
 static int saw_option;
 static double fps_now;
+static double sample_rate_now;
 static unsigned long audio_frames;
 /* The CPU clock option's value, NULL for none */
 static const char *cpu_scale;
 #ifdef HAVE_HW
 #define OPT_CPU_FREQ_SCALE "beetle_psx_hw_cpu_freq_scale"
 #define OPT_CPU_DYNAREC    "beetle_psx_hw_cpu_dynarec"
+#define OPT_LANE_TIME      "beetle_psx_hw_patch_lane_time"
 #else
 #define OPT_CPU_FREQ_SCALE "beetle_psx_cpu_freq_scale"
 #define OPT_CPU_DYNAREC    "beetle_psx_cpu_dynarec"
+#define OPT_LANE_TIME      "beetle_psx_patch_lane_time"
 #endif
 
 static void scan_options(const struct retro_core_options_v2 *o)
@@ -817,6 +820,8 @@ static bool RETRO_CALLCONV host_env(unsigned cmd, void *data)
          return true;
       case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO:
          fps_now = ((const struct retro_system_av_info *)data)->timing.fps;
+         sample_rate_now =
+            ((const struct retro_system_av_info *)data)->timing.sample_rate;
          return true;
       case RETRO_ENVIRONMENT_SET_GEOMETRY:
          return true;
@@ -906,7 +911,8 @@ static int load(struct core *c, const char *cue)
       return 0;
    }
    c->get_system_av_info(&av);
-   fps_now = av.timing.fps;
+   fps_now         = av.timing.fps;
+   sample_rate_now = av.timing.sample_rate;
    return 1;
 }
 
@@ -1231,11 +1237,11 @@ static const uint32_t pmem_program[] = {
 };
 
 /* a BIOS image of the program in words, then zeros to 512 KiB */
-static int write_bios(const uint32_t *words, unsigned n)
+static int write_bios_as(const char *name, const uint32_t *words, unsigned n)
 {
    static uint8_t rom[4096];
    unsigned i;
-   FILE *f = fopen("scph5501.bin", "wb");
+   FILE *f = fopen(name, "wb");
    if (!f)
       return 0;
    memset(rom, 0, sizeof(rom));
@@ -1247,6 +1253,11 @@ static int write_bios(const uint32_t *words, unsigned n)
       fwrite(rom, 1, sizeof(rom), f);
    fclose(f);
    return 1;
+}
+
+static int write_bios(const uint32_t *words, unsigned n)
+{
+   return write_bios_as("scph5501.bin", words, n);
 }
 
 /* The count the routine in patch memory keeps, as it copies it to RAM */
@@ -1685,22 +1696,28 @@ static void keep_test(struct core *c)
  * other CPU core (tools/patch_manager/section_test.S) */
 static const uint32_t section_program[] = {
    0x3C081F80u, 0x3C0A8000u, 0x40026000u, 0x3C014000u, 0x00411025u, 0x40826000u,
-   0x00000000u, 0x3C020800u, 0xAD0210F0u, 0x8D420400u, 0x00000000u, 0x1040FFFDu,
-   0x00000000u, 0x3C021234u, 0x34425678u, 0x48C20000u, 0x34030ABCu, 0x48834800u,
-   0xAD020000u, 0x34020001u, 0xAD420410u, 0x8D420408u, 0x00000000u, 0x1040FFFDu,
-   0x00000000u, 0x8D4E0404u, 0x8D580424u, 0x8D590428u, 0xAD0E2068u, 0x48C00000u,
-   0x48804800u, 0xAD000000u, 0x3C0B8010u, 0x3C0C8018u, 0xAD6B0000u, 0x256B1004u,
-   0x0179102Bu, 0x1440FFFCu, 0x00000000u, 0x3402005Au, 0xA1821001u, 0x3402A55Au,
-   0xA5822002u, 0x3C02CAFEu, 0x3442F00Du, 0xA9823004u, 0xB9823001u, 0x3C020019u,
-   0x34420040u, 0xAD0210E0u, 0x34020010u, 0xAD0210E4u, 0x3C021100u, 0x34420002u,
-   0xAD0210E8u, 0x34020001u, 0xAD42041Cu, 0x8D4F0414u, 0x00000000u, 0x11E00006u,
-   0x00000000u, 0xAD002060u, 0x8D420420u, 0x00000000u, 0x1040FFFCu, 0x00000000u,
-   0xAD002068u, 0x2718FFFFu, 0x1F00FFD7u, 0x00000000u, 0x48420000u, 0x48034800u,
-   0xAD420500u, 0xAD430504u, 0x8D020000u, 0x00000000u, 0xAD420508u, 0x34020001u,
-   0xAD420418u, 0x1000FFFFu, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u
+   0x00000000u, 0x00008025u, 0x00008825u, 0x00009025u, 0x3C020800u, 0xAD0210F0u,
+   0x8D420400u, 0x00000000u, 0x1040FFFDu, 0x00000000u, 0x3C021234u, 0x34425678u,
+   0x48C20000u, 0x34030ABCu, 0x48834800u, 0xAD020000u, 0x34020001u, 0xAD420410u,
+   0x8D420408u, 0x00000000u, 0x1040FFFDu, 0x00000000u, 0x8D4E0404u, 0x8D580424u,
+   0x8D590428u, 0xAD0E2068u, 0x48C00000u, 0x48804800u, 0xAD000000u, 0x3C0B8010u,
+   0x3C0C8018u, 0xAD6B0000u, 0x256B1004u, 0x0179102Bu, 0x1440FFFCu, 0x00000000u,
+   0x3402005Au, 0xA1821001u, 0x3402A55Au, 0xA5822002u, 0x3C02CAFEu, 0x3442F00Du,
+   0xA9823004u, 0xB9823001u, 0x3C020019u, 0x34420040u, 0xAD0210E0u, 0x34020010u,
+   0xAD0210E4u, 0x3C021100u, 0x34420002u, 0xAD0210E8u, 0x34020001u, 0xAD42041Cu,
+   0x8D42042Cu, 0x00000000u, 0x1040000Au, 0x00000000u, 0x34020003u, 0xAD022068u,
+   0x48500000u, 0x8D110000u, 0x3C028010u, 0x8C520000u, 0x48C00000u, 0xAD000000u,
+   0xAC480000u, 0x8D4F0414u, 0x00000000u, 0x11E00006u, 0x00000000u, 0xAD002060u,
+   0x8D420420u, 0x00000000u, 0x1040FFFCu, 0x00000000u, 0xAD002068u, 0x2718FFFFu,
+   0x1F00FFCAu, 0x00000000u, 0x48420000u, 0x48034800u, 0xAD420500u, 0xAD430504u,
+   0x8D020000u, 0x00000000u, 0xAD420508u, 0xAD500510u, 0xAD510514u, 0xAD520518u,
+   0x34020001u, 0xAD420418u, 0x1000FFFFu, 0x00000000u
 };
 
 #define SECTION_RAM 0x200000
+
+/* The program writes 3 to the port in its section */
+static uint32_t section_back;
 
 /* The program run to its end: the RAM as it was before the section in
  * before, as it is after in after. wait: it waits in the section, where a
@@ -1736,6 +1753,7 @@ static int section_run_n(struct core *c, uint32_t mode, int wait,
       wr32(ram, 0x404, mode);
       wr32(ram, 0x414, (uint32_t)wait);
       wr32(ram, 0x424, times);
+      wr32(ram, 0x42C, section_back);
       wr32(ram, 0x428, end);
       wr32(ram, 0x400, 1);
       for (i = 0; i < 10 && !rd32(ram, 0x410); i++)
@@ -1787,7 +1805,7 @@ static int section_put_back(const uint8_t *before, const uint8_t *after)
    uint32_t a;
    for (a = 0; a < SECTION_RAM; a += 4)
    {
-      if (a == 0x418 || (a >= 0x500 && a < 0x50C))
+      if (a == 0x418 || (a >= 0x500 && a < 0x51C))
          continue;
       if (rd32(before, a) != rd32(after, a))
       {
@@ -1812,6 +1830,14 @@ static void section_test(struct core *c, const char *dynarec)
    check(section_run(c, 2, 0, before, after, NULL, NULL)
          && section_put_back(before, after),
          "a section opened with 2 puts back all it changed");
+   section_back = 1;
+   check(section_run(c, 2, 0, before, after, NULL, NULL)
+         && section_put_back(before, after)
+         && rd32(after, 0x510) == 0x12345678u
+         && rd32(after, 0x514) == 0x12345678u
+         && rd32(after, 0x518) == rd32(before, 0x100000),
+         "3 puts all of it back in the open section, which goes on");
+   section_back = 0;
    check(section_run(c, 1, 0, before, after, NULL, NULL)
          && !rd32(after, 0x500) && !rd32(after, 0x504) && !rd32(after, 0x508)
          && rd32(after, 0x41c) == 1
@@ -2020,6 +2046,181 @@ static int clock_test(const char *core_path, const char *dynarec)
    return failures != 0;
 }
 
+/* A patch that keeps the console's time (PATCH_MANAGER_STOCK_TIME; the
+ * lane's own patch, of no game): at every setting, on an NTSC and a PAL
+ * console, a program sees the vertical blanks, the horizontal blanks and
+ * the system clock in a field, and the field bit, that it sees with the
+ * patch off, a field holds the console's sound, the core presents the
+ * setting's pictures in the console's fields, and the frontend is told
+ * the setting's rate and the sample rate that plays the console's time at
+ * it (tools/patch_manager/stock_test.S) */
+static const uint32_t stock_program[] = {
+   0x3C081F80u, 0x3C0A8000u, 0xAD001074u, 0x34020100u, 0xAD021114u, 0x34020200u,
+   0xAD021124u, 0x00008025u, 0x00008825u, 0x00009025u, 0x00009825u, 0x0000A025u,
+   0x0000A825u, 0x0000B025u, 0x0000B825u, 0x8D021070u, 0x00000000u, 0x30420001u,
+   0x1040FFFCu, 0x00000000u, 0x8D041110u, 0x8D051120u, 0x8D061814u, 0x2402FFFEu,
+   0xAD021070u, 0x00901023u, 0x3042FFFFu, 0x00808025u, 0x02429021u, 0xAD420404u,
+   0xAD52040Cu, 0x00B11023u, 0x3042FFFFu, 0x00A08825u, 0x02629821u, 0xAD420408u,
+   0xAD530410u, 0x00063342u, 0x30C60001u, 0x10D50002u, 0x00C0A825u, 0x26D60001u,
+   0xAD560414u, 0x8D420420u, 0x00000000u, 0x10400002u, 0x00000000u, 0xAD021814u,
+   0x26940001u, 0x1000FFDDu, 0xAD540400u, 0x00000000u
+};
+
+struct stock_seen
+{
+   double fields;    /* vertical blanks the program counted */
+   double presents;  /* pictures a field */
+   double sound;     /* samples a field */
+   double hblanks;   /* horizontal blanks a field */
+   double eighths;   /* the system clock's eighths a field, 16 bits of them */
+   double flips;     /* changes of the field bit a field */
+   double fps, rate; /* what the frontend was told */
+};
+
+static int stock_run(struct core *c, const char *cue, const char *value,
+      uint32_t gp1, struct stock_seen *seen)
+{
+   const uint8_t *ram;
+   uint8_t *wram;
+   uint32_t v0, h0, e0, x0;
+   unsigned i;
+
+   opt_value = value;
+   if (!load(c, cue))
+      return 0;
+   wram = (uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   ram  = wram;
+   if (!ram)
+      return 0;
+   c->run();
+   wr32(wram, 0x420, gp1);
+   for (i = 0; i < 40; i++)
+      c->run();
+   v0 = rd32(ram, 0x400);
+   h0 = rd32(ram, 0x40C);
+   e0 = rd32(ram, 0x410);
+   x0 = rd32(ram, 0x414);
+   audio_frames = 0;
+   for (i = 0; i < 360; i++)
+      c->run();
+   seen->fields   = (double)(rd32(ram, 0x400) - v0);
+   if (seen->fields < 1.0)
+   {
+      unload(c);
+      return 0;
+   }
+   seen->presents = 360.0 / seen->fields;
+   seen->sound    = (double)audio_frames / seen->fields;
+   seen->hblanks  = (double)(rd32(ram, 0x40C) - h0) / seen->fields;
+   seen->eighths  = (double)(rd32(ram, 0x410) - e0) / seen->fields;
+   seen->flips    = (double)(rd32(ram, 0x414) - x0) / seen->fields;
+   seen->fps      = fps_now;
+   seen->rate     = sample_rate_now;
+   i              = value == NULL || rd32(ram, 0xFF0) == 1;
+   unload(c);
+   return (int)i;
+}
+
+static double stock_abs(double a)
+{
+   return a < 0 ? -a : a;
+}
+
+static void stock_disc(struct core *c, const char *cue, int pal,
+      uint32_t gp1)
+{
+   static const struct
+   {
+      const char *value;
+      double rate;        /* 0: the console's, or twice it */
+      unsigned presents, fields;
+   } ntsc[] = {
+      {"59.83", 0.0, 1, 1}, {"60", 60.0, 1, 1}, {"90", 90.0, 3, 2},
+      {"119.65", 0.0, 2, 1}, {"119.88", 119.88, 2, 1}, {"120", 120.0, 2, 1}
+   }, palv[] = {
+      {"49.76", 0.0, 1, 1}, {"50", 50.0, 1, 1}, {"75", 75.0, 3, 2},
+      {"99.52", 0.0, 2, 1}, {"100", 100.0, 2, 1}
+   };
+   struct stock_seen off, on;
+   unsigned i, n = pal ? sizeof(palv) / sizeof(palv[0])
+      : sizeof(ntsc) / sizeof(ntsc[0]);
+
+   check(stock_run(c, cue, NULL, gp1, &off) && off.sound > 700.0
+         && stock_abs(off.presents - 1.0) < 0.01
+         && stock_abs(off.rate - 44100.0) < 0.01,
+         "the console's own time is seen with the patch off");
+   if (getenv("PM_VERBOSE"))
+      printf("  off: %.3f Hz %.1f Hz, a field: %.3f pictures, %.2f samples,"
+            " %.3f hblanks, %.2f eighths, %.3f flips\n", off.fps, off.rate,
+            off.presents, off.sound, off.hblanks, off.eighths, off.flips);
+   for (i = 0; i < n; i++)
+   {
+      const char *value = pal ? palv[i].value : ntsc[i].value;
+      const double ratio = pal
+         ? (double)palv[i].presents / palv[i].fields
+         : (double)ntsc[i].presents / ntsc[i].fields;
+      double rate        = pal ? palv[i].rate : ntsc[i].rate;
+      int ok             = stock_run(c, cue, value, gp1, &on);
+
+      if (rate == 0.0)
+         rate = off.fps * ratio;
+      if (getenv("PM_VERBOSE"))
+         printf("  %s: %.3f Hz %.1f Hz, a field: %.3f pictures, %.2f samples,"
+               " %.3f hblanks, %.2f eighths, %.3f flips\n", value, on.fps,
+               on.rate, on.presents, on.sound, on.hblanks, on.eighths,
+               on.flips);
+      check(ok, "the patch goes in");
+      check(stock_abs(on.presents - ratio) < 0.01 * ratio,
+            "the setting's pictures are presented in the console's fields");
+      check(stock_abs(on.sound - off.sound) < 0.002 * off.sound,
+            "a field holds the console's sound at the setting");
+      check(stock_abs(on.hblanks - off.hblanks) < 0.01
+            && stock_abs(on.eighths - off.eighths) < 1.0,
+            "a field has the console's lines and clocks at the setting");
+      check(stock_abs(on.flips - off.flips) < 0.01,
+            "the field bit is the console's at the setting");
+      check(stock_abs(on.fps - rate) < 0.001,
+            "the frontend is told the setting's rate");
+      check(stock_abs(on.rate - 44100.0 * rate / (off.fps * ratio)) < 0.01,
+            "and the sample rate that plays the console's time at it");
+   }
+}
+
+static int stock_mode(const char *core_path, const char *dynarec)
+{
+   core_handle_t h = CORE_OPEN(core_path);
+   struct core c;
+
+   if (!h || !core_syms(h, &c))
+   {
+      printf("FAIL: cannot open %s\n", core_path);
+      return 1;
+   }
+   if (!write_bios(stock_program,
+            sizeof(stock_program) / sizeof(stock_program[0]))
+         /* (a PAL console's image too) */
+         || !write_bios_as("scph5502.bin", stock_program,
+            sizeof(stock_program) / sizeof(stock_program[0]))
+         || !write_disc("pm_lane", "cdrom:SLUS_Z00.0Z;1")
+         || !write_disc("pm_lane_pal", "cdrom:SLES_Z00.0Z;1"))
+   {
+      printf("FAIL: cannot write the BIOS or the discs\n");
+      return 1;
+   }
+   extra_key   = OPT_CPU_DYNAREC;
+   extra_value = dynarec;
+   opt_key     = OPT_LANE_TIME;
+   /* progressive, then interlaced: the fields alternate */
+   stock_disc(&c, "pm_lane.cue", 0, 0);
+   stock_disc(&c, "pm_lane.cue", 0, 0x08000024u);
+   stock_disc(&c, "pm_lane_pal.cue", 1, 0x08000008u);
+   stock_disc(&c, "pm_lane_pal.cue", 1, 0x0800002Cu);
+   extra_key = extra_value = NULL;
+   opt_key   = NULL;
+   write_bios(idle_loop, sizeof(idle_loop) / sizeof(idle_loop[0]));
+   return failures != 0;
+}
+
 int main(int argc, char **argv)
 {
    int r;
@@ -2034,19 +2235,21 @@ int main(int argc, char **argv)
       r = clock_test(argv[2], argv[3]);
    else if (argc == 5 && !strcmp(argv[1], "free"))
       r = free_mode(argv[2], argv[3], argv[4]);
+   else if (argc == 4 && !strcmp(argv[1], "stock"))
+      r = stock_mode(argv[2], argv[3]);
    else
    {
       printf("usage: %s unit <serial> | core <core> <serial>"
             " | pmem <core> <serial> <dynarec> | clock <core> <dynarec>"
-            " | free <core> <serial> <dynarec>\n",
+            " | free <core> <serial> <dynarec> | stock <core> <dynarec>\n",
             argv[0]);
       return 2;
    }
    if (argc == 5)
       printf("%s %s %s: %s\n", argv[1], argv[3], argv[4],
             r ? "FAILED" : "ok");
-   else if (!strcmp(argv[1], "clock"))
-      printf("clock %s: %s\n", argv[3], r ? "FAILED" : "ok");
+   else if (!strcmp(argv[1], "clock") || !strcmp(argv[1], "stock"))
+      printf("%s %s: %s\n", argv[1], argv[3], r ? "FAILED" : "ok");
    else
       printf("%s %s: %s\n", argv[1], argv[argc - 1], r ? "FAILED" : "ok");
    return r;

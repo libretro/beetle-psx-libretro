@@ -1,0 +1,601 @@
+/* The GPU's update (gpu.c), made twice: GPU_UpdateInt, the console's own,
+ * and GPU_UpdateIntStock, the one a disc with patches runs, which keeps
+ * the console's own time beside the scan's when a patch asks for it
+ * (gpu_stock). gpu.c defines GPU_UPDATE_NAME and GPU_UPDATE_STOCK before
+ * each inclusion. */
+
+static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
+{
+   int32_t next_dt;
+   int32_t gpu_clocks;
+   static const uint32_t DotClockRatios[5] = { 10, 8, 5, 4, 7 };
+   const uint32_t dmc = (GPU.DisplayMode & 0x40) ? 4 : (GPU.DisplayMode & 0x3);
+   const uint32_t dmw = 2800 / DotClockRatios[dmc];   /* Must be <= 768 */
+   int32_t sys_clocks = sys_timestamp - GPU.lastts;
+
+   if(!sys_clocks)
+      goto TheEnd;
+
+   if (GPU_UPDATE_STOCK && gpu_stock.on)
+      gpu_stock_advance(sys_timestamp, sys_clocks);
+
+   GPU.DrawTimeAvail += sys_clocks << (1 + psx_gpu_overclock_shift);
+
+   if(GPU.DrawTimeAvail > (2*EventCycles << psx_gpu_overclock_shift))
+      GPU.DrawTimeAvail = (2*EventCycles << psx_gpu_overclock_shift);
+
+   if(GPU_BlitterFIFO.in_count && GPU.InCmd != INCMD_FBREAD)
+      ProcessFIFO(GPU_BlitterFIFO.in_count);
+
+   /*puts("GPU Update Start"); */
+
+   GPU.GPUClockCounter += (uint64_t)sys_clocks * GPU.GPUClockRatio;
+
+   gpu_clocks       = GPU.GPUClockCounter >> 16;
+   GPU.GPUClockCounter -= gpu_clocks << 16;
+
+   while(gpu_clocks > 0)
+   {
+      int32_t chunk_clocks = gpu_clocks;
+      int32_t dot_clocks;
+
+      if(chunk_clocks > GPU.LineClockCounter)
+         chunk_clocks = GPU.LineClockCounter;
+
+      gpu_clocks -= chunk_clocks;
+      GPU.LineClockCounter -= chunk_clocks;
+
+      GPU.DotClockCounter += chunk_clocks;
+      dot_clocks = GPU.DotClockCounter / DotClockRatios[GPU.DisplayMode & 0x3];
+      GPU.DotClockCounter -= dot_clocks * DotClockRatios[GPU.DisplayMode & 0x3];
+
+      if (!(GPU_UPDATE_STOCK && gpu_stock.on))
+         TIMER_AddDotClocks(dot_clocks);
+
+
+      if(!GPU.LineClockCounter)
+      {
+         /* We could just call this at the top of GPU_Update(), but */
+         /* do it here for slightly less CPU usage(presumably). */
+         PSX_SetEventNT(PSX_EVENT_TIMER, TIMER_Update(sys_timestamp));
+
+         GPU.LinePhase = (GPU.LinePhase + 1) & 1;
+
+         if(GPU.LinePhase)
+         {
+            if (!(GPU_UPDATE_STOCK && gpu_stock.on))
+               TIMER_SetHRetrace(true);
+            if((GPU.DisplayMode & DISP_PAL) && fast_pal) {
+               GPU.LineClockCounter = (200 * 50) / 59.94;
+            } else {
+               GPU.LineClockCounter = 200;
+            }
+            if (!(GPU_UPDATE_STOCK && gpu_stock.on))
+               TIMER_ClockHRetrace();
+         }
+         else
+         {
+            int32_t surf_pitch;
+            uint32_t *dest;
+            unsigned pix_clock_div;
+            unsigned pix_clock;
+            unsigned pix_clock_offset;
+            unsigned dmw_width;
+            unsigned displayfb_yoffset;
+            unsigned int VisibleLineCount;
+            unsigned int FirstVisibleLine;
+            unsigned int FirstVisibleLineTemp =
+               GPU.LineVisFirst + (crop_overscan == 2 ? GPU.VertStart : (GPU.HardwarePALType ? 20 : 16));
+            unsigned int VisibleLineCountTemp =
+               (crop_overscan == 2 ? (GPU.VertEnd - GPU.VertStart) - ((GPU.HardwarePALType ? 287 : 239) - GPU.LineVisLast) - GPU.LineVisFirst : GPU.LineVisLast + 1 - GPU.LineVisFirst); /*HardwarePALType ? 288 : 240; */
+
+            if (VisibleLineCountTemp > (GPU.HardwarePALType ? 288 : 240))
+            {
+               FirstVisibleLineTemp =
+                  GPU.LineVisFirst + (GPU.HardwarePALType ? 20 : 16);
+               VisibleLineCountTemp =
+                  GPU.LineVisLast + 1 - GPU.LineVisFirst; /*HardwarePALType ? 288 : 240; */
+            }
+            FirstVisibleLine = FirstVisibleLineTemp;
+            VisibleLineCount = VisibleLineCountTemp;
+
+            if (!(GPU_UPDATE_STOCK && gpu_stock.on))
+               TIMER_SetHRetrace(false);
+
+            if(GPU.DisplayMode & DISP_PAL)
+            {
+               if (fast_pal) {
+                  GPU.LineClockCounter = ((3405 - 200) * 50) / 59.94;
+               } else {
+                  GPU.LineClockCounter = 3405 - 200;
+               }
+            }
+            else
+               GPU.LineClockCounter = 3412 + GPU.PhaseChange - 200;
+
+            GPU.scanline = (GPU.scanline + 1) % GPU.LinesPerField;
+            GPU.PhaseChange = !GPU.PhaseChange;
+
+            /* */
+            /* */
+            /* */
+            if(GPU.scanline == (GPU.HardwarePALType ? 308 : 256)) /* Will need to be redone if we ever allow for visible vertical overscan with NTSC. */
+            {
+               if(GPU.sl_zero_reached)
+                  PSX_RequestMLExit();
+            }
+
+            if(GPU.scanline == (GPU.LinesPerField - 1))
+            {
+               if(GPU.sl_zero_reached)
+                  PSX_RequestMLExit();
+
+               if(GPU.DisplayMode & DISP_INTERLACED)
+                  GPU.field = !GPU.field;
+               else
+                  GPU.field = 0;
+            }
+
+            if(GPU.scanline == 0)
+            {
+               assert(GPU.sl_zero_reached == false);
+               GPU.sl_zero_reached = true;
+
+               if(GPU.DisplayMode & DISP_INTERLACED)
+               {
+                  if(GPU.DisplayMode & DISP_PAL)
+                     GPU.LinesPerField = 313 - GPU.field;
+                  else                   /* NTSC */
+                     GPU.LinesPerField = 263 - GPU.field;
+               }
+               else
+               {
+                  GPU.field = 0;  /* May not be the correct place for this? */
+
+                  if(GPU.DisplayMode & DISP_PAL)
+                     GPU.LinesPerField = 314;
+                  else        /* NTSC */
+                     GPU.LinesPerField = 263;
+               }
+
+
+               if (rhi_intf_is_type() == RHI_SOFTWARE && GPU.espec)
+               {
+                  if((bool)(GPU.DisplayMode & DISP_PAL) != GPU.HardwarePALType)
+                  {
+                     int32_t y;
+                     GPU.DisplayRect->x = 0;
+                     GPU.DisplayRect->y = 0;
+                     GPU.DisplayRect->w = 384;
+                     GPU.DisplayRect->h = VisibleLineCount;
+
+                     for(y = 0; y < GPU.DisplayRect->h; y++)
+                        GPU.LineWidths[y] = 384;
+                     gpu_surface_clear(GPU.surface, GPU.DisplayRect->h, 384);
+
+                     /* The mismatch clear zeroes only [0, 384) per
+                      * row.  If a previous frame had a wider dmw
+                      * cached, [384, dmw_cached) on those rows now
+                      * holds stale data, but the cache thinks the
+                      * margin is clean - drop it.  Cheap because
+                      * this path only runs in the PAL/NTSC
+                      * mode-mismatch transitional state. */
+                     GPU_InvalidateScanoutCache();
+                  }
+                  else
+                  {
+                     int i;
+                     GPU.espec->InterlaceOn = (bool)(GPU.DisplayMode & DISP_INTERLACED);
+                     GPU.espec->InterlaceField = (bool)(GPU.DisplayMode & DISP_INTERLACED) && GPU.field;
+
+                     GPU.DisplayRect->x = 0;
+                     GPU.DisplayRect->y = 0;
+                     GPU.DisplayRect->w = 0;
+                     GPU.DisplayRect->h = VisibleLineCount << (bool)(GPU.DisplayMode & DISP_INTERLACED);
+
+                     /* Clear ~0 state. */
+                     GPU.LineWidths[0] = 0;
+
+                     for(i = 0; i < (GPU.DisplayRect->y + GPU.DisplayRect->h); i++)
+                        GPU.LineWidths[i] = 2;
+                     gpu_surface_clear(GPU.surface,
+                           GPU.DisplayRect->y + GPU.DisplayRect->h, 2);
+                  }
+
+                  EnterLoan(
+                           (bool)(GPU.DisplayMode & DISP_PAL) == GPU.HardwarePALType
+                        && !GPU.espec->InterlaceOn
+                        && GPU.DisplayRect->h == GPU.espec->loan_h);
+               }
+            }
+
+            /* */
+            /* Don't mess with the order of evaluation of */
+            /* these scanline == VertXXX && (InVblankwhatever) if statements */
+            /* and the following IRQ/timer vblank stuff */
+            /* unless you know what you're doing!!! */
+            /* (IE you've run further tests to refine the behavior) */
+            if(GPU.scanline == GPU.VertEnd && !GPU.InVBlank)
+            {
+               if(GPU.sl_zero_reached)
+               {
+                  /* Gameplay in Descent(NTSC) has vblank at scanline 236 */
+                  /* */
+                  /* Mikagura Shoujo Tanteidan has vblank at scanline 192 during intro */
+                  /*  FMV(which we don't handle here because low-latency in that case is not so important). */
+                  /* */
+                  if(GPU.scanline >= (GPU.HardwarePALType ? 260 : 232))
+                     PSX_RequestMLExit();
+               }
+
+               GPU.InVBlank = true;
+
+               GPU.DisplayFB_CurYOffset = 0;
+
+               if((GPU.DisplayMode & 0x24) == 0x24)
+                  GPU.field_ram_readout = !GPU.field;
+               else
+                  GPU.field_ram_readout = 0;
+            }
+
+            if(GPU.scanline == GPU.VertStart && GPU.InVBlank)
+            {
+               GPU.InVBlank = false;
+
+               /* Note to self: X-Men Mutant Academy */
+               /* relies on this being set on the proper */
+               /* scanline in 480i mode(otherwise it locks up on startup). */
+               /*if(HeightMode) */
+               /* DisplayFB_CurYOffset = field; */
+            }
+
+            if (!(GPU_UPDATE_STOCK && gpu_stock.on))
+            {
+               IRQ_Assert(IRQ_VBLANK, GPU.InVBlank);
+               TIMER_SetVBlank(GPU.InVBlank);
+            }
+
+            displayfb_yoffset = GPU.DisplayFB_CurYOffset;
+
+            /* Needs to occur even in vblank. */
+            /* Not particularly confident about the timing */
+            /* of this in regards to vblank and the */
+            /* upper bit(ODE) of the GPU status port, though the */
+            /* test that showed an oddity was pathological in */
+            /* that VertEnd < VertStart in it. */
+            if((GPU.DisplayMode & 0x24) == 0x24)
+               displayfb_yoffset = (GPU.DisplayFB_CurYOffset << 1) + (GPU.InVBlank ? 0 : GPU.field_ram_readout);
+
+            GPU.DisplayFB_CurLineYReadout = (GPU.DisplayFB_YStart + displayfb_yoffset) & 0x1FF;
+
+            dmw_width = 0;
+            pix_clock_offset = 0;
+            pix_clock = 0;
+            pix_clock_div = 0;
+            dest = NULL;
+
+            /* Surface pitch handed to FrontIO_GPULineHook below.
+             * The hook only dereferences this when its `pixels`
+             * argument is non-NULL (crosshair plotting, lightgun
+             * sample), and `pixels` is always NULL outside the SW
+             * renderer.  Reading GPU.surface->pitch32 directly
+             * would NULL-deref on the HW renderers because
+             * alloc_surface skips the SW surface allocation
+             * there.  The placeholder value isn't used; we just
+             * need *some* defined value to pass through. */
+            surf_pitch = GPU.surface ? GPU.surface->pitch32 : 0;
+
+            /* The display/scanout output below writes renderer-visible state
+             * (GPU.LineWidths, the software surface, and the HW scanout
+             * records) and dereferences espec/surface. When a HW context has
+             * been torn down and not yet reset, the renderer is gone and none
+             * of that state may be touched until libretro signals the context
+             * is ready again (rhi_intf_context_ready); driving it through the
+             * down window is a use-after-free. The software renderer is always
+             * ready, so native software builds are unaffected. */
+            if(rhi_intf_context_ready()
+                  && (bool)(GPU.DisplayMode & DISP_PAL) == GPU.HardwarePALType
+                  && GPU.scanline >= FirstVisibleLine
+                  && GPU.scanline < (FirstVisibleLine + VisibleLineCount))
+            {
+               int32_t fb_x      = GPU.DisplayFB_XStart * 2;
+               int32_t dx_start, dx_end;
+               /* A field's lines interleave with the other field's,
+                * unless they are bobbed */
+               int32_t dest_line =
+                  (GPU.espec->InterlaceOn && psx_gpu_bob_scanout)
+                  ? (int32_t)(GPU.scanline - FirstVisibleLine)
+                  : ((GPU.scanline - FirstVisibleLine) << GPU.espec->InterlaceOn)
+                     + GPU.espec->InterlaceField;
+
+               /* One crop window for the whole frame */
+               if (GPU.scanline == FirstVisibleLine)
+                  GPU.crop_window = rhi_common_crop_window(crop_overscan,
+                        (int32_t)GPU.HorizStart, (int32_t)GPU.HorizEnd);
+
+               /* The dynamic crop moves the picture to the start of the
+                * crop window, unless GPU.HorizStart is intentionally very
+                * high: 938 fixes Gunbird (1008) and Mobile Light Force (EU
+                * release of Gunbird), but this value should be lowered in
+                * the future if necessary.  Additionally cut off everything
+                * after GPU.HorizEnd that shouldn't be in the viewport (the
+                * hardware renderers already take care of this). */
+               if (crop_overscan == 2 && GPU.HorizStart < 938)
+               {
+                  dx_start = RHI_CROP_WIN_START(GPU.crop_window);
+                  dx_end   = dx_start + GPU.HorizEnd - GPU.HorizStart;
+               }
+               else
+               {
+                  dx_start = GPU.HorizStart;
+                  dx_end   = GPU.HorizEnd - (GPU.HorizStart < 938 ? 0 : 1);
+               }
+
+               if(dx_end < dx_start)
+                  dx_end = dx_start;
+
+               dx_start = dx_start / DotClockRatios[dmc];
+               dx_end = dx_end / DotClockRatios[dmc];
+
+               dx_start -= 488 / DotClockRatios[dmc];
+               dx_end -= 488 / DotClockRatios[dmc];
+
+               if(dx_start < 0)
+               {
+                  fb_x -= dx_start * ((GPU.DisplayMode & DISP_RGB24) ? 3 : 2);
+                  fb_x &= 0x7FF; /*0x3FF; */
+                  dx_start = 0;
+               }
+
+               if((uint32_t)dx_end > dmw)
+                  dx_end = dmw;
+
+               if(GPU.InVBlank || GPU.DisplayOff)
+                  dx_start = dx_end = 0;
+
+               GPU.LineWidths[dest_line] = dmw;
+
+               if (rhi_intf_is_type() == RHI_SOFTWARE)
+               {
+                  /* Convert the necessary variables to the upscaled version */
+                  bool on_loan;
+                  uint32_t y        = GPU.DisplayFB_CurLineYReadout;
+                  uint32_t udmw     = dmw      * GPU.upscale_factor;
+                  int32_t udx_start   = dx_start * GPU.upscale_factor;
+                  int32_t udx_end     = dx_end   * GPU.upscale_factor;
+                  int32_t ufb_x       = fb_x     * GPU.upscale_factor;
+
+                  /* The loan is as wide as line 0 was last frame. */
+                  if (     dest_line == 0
+                        && GPU.espec->loan
+                        && GPU.surface == GPU.espec->loan
+                        && (   (int32_t)dmw != GPU.espec->loan_dmw
+                            || GPU.crop_window != GPU.espec->loan_win))
+                     LeaveLoan();
+                  on_loan = GPU.espec->loan && GPU.surface == GPU.espec->loan;
+                  ScanoutCacheTarget(GPU.surface);
+
+                  if (psx_gpu_rasterize_both_fields
+                        && (GPU.DisplayMode & 0x24) == 0x24
+                        && GPU.espec->InterlaceOn)
+                  {
+                     /* "Off" deinterlace mode in 480i: defer the
+                      * VRAM read until end-of-frame so it doesn't
+                      * race with polygon rasterisation in titles
+                      * that double-buffer through dfe field
+                      * gating.
+                      *
+                      * We also record the opposite field's
+                      * VRAM-y / dest_line so the flush populates
+                      * BOTH halves of the surface from current-
+                      * frame VRAM contents (the LineSkipTest
+                      * bypass guarantees both halves of VRAM are
+                      * fresh).  This mirrors what the HW renderer
+                      * does at scanout: a single contiguous
+                      * rectangle read, no temporal split between
+                      * fields, no comb on motion.
+                      *
+                      * Deliberately gated on InterlaceOn here -
+                      * the opposite-field VRAM/dest math below
+                      * (`<< 1`, `field_ram_readout`) is only
+                      * meaningful in 480i.  In 240p the user-
+                      * selected "Off" still flips the global flag
+                      * (it's harmless for the rasteriser since
+                      * LineSkipTest already short-circuits when
+                      * the 0x24 bit isn't set) but the per-line
+                      * scanout falls back to the immediate path
+                      * to avoid writing corrupted opposite-field
+                      * rows. */
+                     if (deferred_scanout_count < DEFERRED_SCANOUT_MAX)
+                     {
+                        GPU_DeferredScanline *r =
+                           &deferred_scanouts[deferred_scanout_count++];
+                        const uint32_t opp_y = (GPU.DisplayFB_YStart
+                              + (GPU.DisplayFB_CurYOffset << 1)
+                              + (GPU.InVBlank ? 0 : !GPU.field_ram_readout))
+                           & 0x1FF;
+                        r->dest_line       = dest_line;
+                        r->dest_line_other = dest_line ^ 1;
+                        r->vram_y_native   = GPU.DisplayFB_CurLineYReadout;
+                        r->vram_y_other    = opp_y;
+                        r->dx_start        = dx_start;
+                        r->dx_end          = dx_end;
+                        r->fb_x            = fb_x;
+                        r->dmw             = dmw;
+                        r->rgb24           = (GPU.DisplayMode & DISP_RGB24) != 0;
+                     }
+                     /* dest stays NULL; FrontIO_GPULineHook below
+                      * will receive NULL pixels and skip the per-
+                      * scanline lightgun colour sample for this
+                      * frame.  Lightguns at upscale > 1x in 480i
+                      * with OFF mode is a corner case that we
+                      * accept as a known limitation. */
+                  }
+                  else
+                  {
+                     /* Margin zero-fill skip: if this dest_line's
+                      * (dx_start, dx_end, dmw) hasn't changed since
+                      * last frame AND nothing has invalidated the
+                      * cache, the [0, udx_start) and [udx_end, udmw)
+                      * regions of the row are still zero from the
+                      * previous frame's writes - skip the memset
+                      * and the trailing zero loop.  Only the active
+                      * region needs to be (re)written by
+                      * ReorderRGB_Var because VRAM may have changed
+                      * since last frame. */
+                     const bool skip_margin =
+                            dest_line >= 0
+                         && dest_line < GPU_DEST_LINE_MAX
+                         && scanout_cache[dest_line].valid
+                         && scanout_cache[dest_line].dx_start == dx_start
+                         && scanout_cache[dest_line].dx_end   == dx_end
+                         && scanout_cache[dest_line].dmw      == (uint32_t)dmw;
+
+                     /* With the GPU thread running, it scans the line
+                      * out in order with its drawing. */
+                     if (GPU.role == GPU_ROLE_FRONT)
+                        gpu_thread_scanout(GPU.surface, dest_line, y,
+                              (GPU.DisplayMode & DISP_RGB24) != 0,
+                              skip_margin, udx_start, udx_end, udmw, ufb_x);
+                     else
+                        gpu_scanout_line(GPU.surface, dest_line, y,
+                              (GPU.DisplayMode & DISP_RGB24) != 0,
+                              skip_margin, udx_start, udx_end, udmw, ufb_x,
+                              GPU.vram, GPU.upscale_factor);
+
+                     if (dest_line >= 0 && dest_line < GPU_DEST_LINE_MAX)
+                        row_written[dest_line] = on_loan ? ROW_LOAN : ROW_OWN;
+                     if (   on_loan
+                         && (udx_end < 0 ? udx_start : MAX(udx_start, (int32_t)udmw))
+                              < GPU.surface->x0 + GPU.surface->w)
+                        loan_short = true;
+
+                     /* Record geometry for next frame's skip check.
+                      * dest_line bound was already validated above
+                      * (GPU_DEST_LINE_MAX covers PAL 480i). */
+                     if (dest_line >= 0 && dest_line < GPU_DEST_LINE_MAX)
+                     {
+                        scanout_cache[dest_line].dx_start = dx_start;
+                        scanout_cache[dest_line].dx_end   = dx_end;
+                        scanout_cache[dest_line].dmw      = (uint32_t)dmw;
+                        scanout_cache[dest_line].valid    = true;
+                     }
+
+                     /* Line hooks index whole frame rows; a loan
+                      * is never taken with a device that reads them. */
+                     if (!on_loan)
+                        dest = GPU.surface->pixels + ((dest_line * GPU.upscale_factor) * GPU.surface->pitch32);
+                  }
+               }
+
+               dmw_width = dmw;
+               pix_clock_offset = (488 - 146) / DotClockRatios[dmc];
+               pix_clock = (GPU.HardwarePALType ? 53203425 : 53693182) / DotClockRatios[dmc];
+               pix_clock_div = DotClockRatios[dmc];
+
+               /* A light gun reads this line, or draws its crosshair on it:
+                * the GPU thread scans it out first */
+               if (dest && GPU.role == GPU_ROLE_FRONT
+                     && FrontIO_LineNeedsPixels(PSX_FIO, GPU.scanline == 0))
+                  gpu_thread_drain();
+
+               FrontIO_GPULineHook(PSX_FIO,
+                               sys_timestamp,
+                               sys_timestamp - ((uint64_t)gpu_clocks * 65536) / GPU.GPUClockRatio,
+                               GPU.scanline == 0,
+                               dest,
+                               dmw_width,
+                               pix_clock_offset,
+                               pix_clock,
+                               pix_clock_div,
+                               surf_pitch,
+                               GPU.upscale_factor);
+            }
+            else
+            {
+               FrontIO_GPULineHook(PSX_FIO,
+                               sys_timestamp,
+                               sys_timestamp - ((uint64_t)gpu_clocks * 65536) / GPU.GPUClockRatio,
+                               GPU.scanline == 0,
+                               NULL,
+                               0, 0, 0, 0,
+                               surf_pitch,
+                               GPU.upscale_factor);
+            }
+
+            if(!GPU.InVBlank)
+               GPU.DisplayFB_CurYOffset = (GPU.DisplayFB_CurYOffset + 1) & 0x1FF;
+         }
+
+         /* Mostly so the next event time gets */
+         /* recalculated properly in regards to our calls */
+         PSX_SetEventNT(PSX_EVENT_TIMER, TIMER_Update(sys_timestamp));
+
+         /* to TIMER_SetVBlank() and TIMER_SetHRetrace(). */
+      }  /* end if(!LineClockCounter) */
+   }  /* end while(gpu_clocks > 0) */
+
+   /*puts("GPU Update End"); */
+
+TheEnd:
+   GPU.lastts = sys_timestamp;
+
+   next_dt = GPU.LineClockCounter;
+
+   next_dt = (((int64_t)next_dt << 16) - GPU.GPUClockCounter + GPU.GPUClockRatio - 1) / GPU.GPUClockRatio;
+
+   if (next_dt < 1)          next_dt = 1;
+
+   /* the console's own lines end at their own times */
+   if (GPU_UPDATE_STOCK && gpu_stock.on && next_dt > gpu_stock_next())
+      next_dt = gpu_stock_next();
+
+   /* With nothing queued, nothing in progress, the draw-time budget
+    * already at its cap and no timer counting the dot clock, the
+    * EventCycles updates between here and the end of the line would
+    * change nothing: the clock accounting is exact over any span and
+    * the budget refill is saturated. Sleep until the line ends and
+    * remember the grid point, so a write can resume the grid exactly
+    * where it would have been. A caller catching up to the grid never
+    * idles: the write that follows needs the regular cadence. */
+   if (mode == GPU_UPD_EVENT)
+   {
+      if (GPU.idle_write_seen)
+      {
+         GPU.idle_write_seen = false;
+         GPU.idle_streak = 0;
+      }
+      else if (GPU.idle_streak < 2)
+         GPU.idle_streak++;
+   }
+
+   if (mode == GPU_UPD_EVENT && GPU.idle_streak >= 2 && next_dt > EventCycles
+       && GPU_BlitterFIFO.in_count == 0 && GPU.InCmd == INCMD_NONE
+       && GPU.DrawTimeAvail >= (2*EventCycles << psx_gpu_overclock_shift)
+       && !TIMER_DotClockActive()
+       && !(GPU_UPDATE_STOCK && gpu_stock.on))
+   {
+      /* The event keeps its regular EventCycles cadence but goes
+       * virtual until the end of the line: nothing it would do there
+       * changes anything, and the CPU need not stop for it. */
+      GPU.idle_virtual  = true;
+      GPU.idle_last     = sys_timestamp;
+      GPU.idle_line_end = sys_timestamp + next_dt;
+      PSX_EventVirtual(PSX_EVENT_GPU, true);
+      return(sys_timestamp + EventCycles);
+   }
+
+   if (mode == GPU_UPD_EVENT && GPU.idle_virtual)
+   {
+      /* A real update at the end of the line while the event was
+       * virtual: it is real from here (the list entry is re-armed by
+       * the caller), and DMA comes back with it. */
+      DMA_WakeVirtual();
+      GPU.idle_virtual = false;
+      PSX_EventVirtual(PSX_EVENT_GPU, false);
+   }
+
+   if (next_dt > EventCycles) next_dt = EventCycles;
+
+   return(sys_timestamp + next_dt);
+}

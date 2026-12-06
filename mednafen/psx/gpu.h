@@ -491,6 +491,14 @@ uint32_t GPU_ReadDMAFree(void);
 /* The game's lane in, for what the game's time or the game's code drives
  * (the DMA, where it comes in) */
 void GPU_LaneGame(void);
+/* The same, and the GPU brought to the time the DMA is about to run at,
+ * where that takes the update that keeps the console's own time */
+void GPU_GameTime(const int32_t sys_timestamp);
+/* The console's own time kept beside the scan's (a Patch Manager patch
+ * with PATCH_MANAGER_STOCK_TIME is in): see gpu.c. Called before the
+ * clock ratio is made again for it */
+void GPU_SetStockTime(bool on);
+bool GPU_StockTime(void);
 /* The free lane is in the GPU */
 bool GPU_FreeLane(void);
 /* Free code can run (a disc that has patches: cpu.h) or cannot: the

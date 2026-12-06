@@ -493,15 +493,64 @@ static const patch_manager_patch_t slus00214_patches[] = {
 
 /* ---------------------------------------------------------------------- */
 
+/* The test lane's (tools/patch_manager): a patch of no game, with which
+ * the lane's own programs see the console keep its time at every setting
+ * (PATCH_MANAGER_STOCK_TIME) on an NTSC and on a PAL console. Its serials
+ * are ones no disc has, a letter where a disc's has digits; its one word
+ * is in memory no program's code is in */
+static const patch_manager_write_t lane_time_writes[] = {
+   {0x80000FF0u, 0x00000001u, 0x00000000u}
+};
+
+static const patch_manager_value_t lane_time_values[] = {
+   {"59.83",  "59.83fps",  2, 0,   0,      0, 0, 0, 0},
+   {"60",     "60fps",     2, 0,   60000,  0, 0, 0, 0},
+   {"90",     "90fps",     3, 0,   90000,  0, 0, 0, 0},
+   {"119.65", "119.65fps", 4, 120, 0,      0, 0, 0, 0},
+   {"119.88", "119.88fps", 4, 0,   119880, 0, 0, 0, 0},
+   {"120",    "120fps",    4, 0,   120000, 0, 0, 0, 0}
+};
+
+static const patch_manager_value_t lane_time_values_pal[] = {
+   {"49.76",  "49.76fps",  2, 0,   0,      0, 0, 0, 0},
+   {"50",     "50fps",     2, 0,   50000,  0, 0, 0, 0},
+   {"75",     "75fps",     3, 0,   75000,  0, 0, 3, 2},
+   {"99.52",  "99.52fps",  4, 120, 0,      0, 0, 0, 0},
+   {"100",    "100fps",    4, 0,   100000, 0, 0, 2, 1}
+};
+
+static const patch_manager_patch_t lane_patches[] = {
+   {
+      BEETLE_OPT(patch_lane_time),
+      "Lane: stock time",
+      "The test lane's.",
+      lane_time_values,
+      lane_time_writes,
+      NULL, 0, 0, 0,
+      NULL, 0,
+      0, 0,
+      COUNT(lane_time_values),
+      COUNT(lane_time_writes),
+      NULL, 0, 0,
+      PATCH_MANAGER_STOCK_TIME,
+      lane_time_values_pal,
+      COUNT(lane_time_values_pal)
+   }
+};
+
 static const patch_manager_game_t patch_manager_games[] = {
    {"SCUS-94300", scus94300_patches, COUNT(scus94300_patches)},
    {"SCUS-94301", scus94301_patches, COUNT(scus94301_patches)},
-   {"SLUS-00214", slus00214_patches, COUNT(slus00214_patches)}
+   {"SLUS-00214", slus00214_patches, COUNT(slus00214_patches)},
+   {"SLUS-Z000Z", lane_patches, COUNT(lane_patches)},
+   {"SLES-Z000Z", lane_patches, COUNT(lane_patches)}
 };
 
 #define PATCH_MANAGER_MAX_PATCHES 8
 
 static const patch_manager_game_t *pm_game;
+/* The game's console is a PAL one */
+static int pm_pal;
 /* For each patch of the game 1 + the value it is set to, 0 for off */
 static unsigned pm_selected[PATCH_MANAGER_MAX_PATCHES];
 /* Whether the patch is in the game's memory, as the last frame found it:
@@ -560,10 +609,28 @@ const patch_manager_game_t *patch_manager_game(void)
    return pm_game;
 }
 
+void patch_manager_set_pal(int pal)
+{
+   pm_pal = pal;
+}
+
+const patch_manager_value_t *patch_manager_values(
+      const patch_manager_patch_t *patch, unsigned *count)
+{
+   if (pm_pal && patch->values_pal)
+   {
+      *count = patch->num_values_pal;
+      return patch->values_pal;
+   }
+   *count = patch->num_values;
+   return patch->values;
+}
+
 void patch_manager_select(unsigned patch, const char *value)
 {
    const patch_manager_patch_t *p;
-   unsigned i;
+   const patch_manager_value_t *values;
+   unsigned i, n;
 
    if (!pm_game || patch >= pm_game->num_patches
          || patch >= PATCH_MANAGER_MAX_PATCHES)
@@ -572,8 +639,9 @@ void patch_manager_select(unsigned patch, const char *value)
    pm_selected[patch] = 0;
    if (!value)
       return;
-   for (i = 0; i < p->num_values; i++)
-      if (!strcmp(p->values[i].value, value))
+   values = patch_manager_values(p, &n);
+   for (i = 0; i < n; i++)
+      if (!strcmp(values[i].value, value))
          pm_selected[patch] = i + 1;
 }
 
@@ -587,9 +655,71 @@ static const patch_manager_value_t *pm_value_in(unsigned patch)
 
 static const patch_manager_value_t *pm_value(unsigned patch)
 {
+   unsigned n;
    if (!pm_selected[patch])
       return NULL;
-   return &pm_game->patches[patch].values[pm_selected[patch] - 1];
+   return &patch_manager_values(&pm_game->patches[patch], &n)
+      [pm_selected[patch] - 1];
+}
+
+static double pm_value_rate(const patch_manager_value_t *v, double console)
+{
+   return v->millihertz ? v->millihertz / 1000.0
+      : console * v->fields / 60.0;
+}
+
+int patch_manager_stock_time(double console, unsigned *presents,
+      unsigned *fields)
+{
+   unsigned i;
+   int found   = 0;
+   double best = 0.0;
+
+   if (!pm_game)
+      return 0;
+   for (i = 0; i < pm_game->num_patches && i < PATCH_MANAGER_MAX_PATCHES; i++)
+   {
+      const patch_manager_value_t *v = pm_value_in(i);
+      double r;
+      if (!v || (!v->fields && !v->millihertz))
+      {
+         /* the console's own rate, where the patch keeps its time: one
+          * picture a field */
+         if (v && (pm_game->patches[i].flags & PATCH_MANAGER_STOCK_TIME)
+               && !found)
+         {
+            *presents = 1;
+            *fields   = 1;
+            found     = 1;
+            best      = console;
+         }
+         continue;
+      }
+      r = pm_value_rate(v, console);
+      if (found && r <= best)
+         continue;
+      /* the highest rate is the console's (patch_manager_rate): its patch
+       * says whose time that is */
+      best  = r;
+      found = 0;
+      if (!(pm_game->patches[i].flags & PATCH_MANAGER_STOCK_TIME))
+         continue;
+      found = 1;
+      if (v->presents && v->present_fields)
+      {
+         *presents = v->presents;
+         *fields   = v->present_fields;
+      }
+      else
+      {
+         unsigned halves = (unsigned)(2.0 * r / console + 0.5);
+         if (halves < 2)
+            halves = 2;
+         *presents = (halves & 1) ? halves : halves / 2;
+         *fields   = (halves & 1) ? 2 : 1;
+      }
+   }
+   return found;
 }
 
 double patch_manager_rate(double console)
@@ -605,8 +735,7 @@ double patch_manager_rate(double console)
       double r;
       if (!v || (!v->fields && !v->millihertz))
          continue;
-      r = v->millihertz ? v->millihertz / 1000.0
-         : console * v->fields / 60.0;
+      r = pm_value_rate(v, console);
       if (r > rate)
          rate = r;
    }

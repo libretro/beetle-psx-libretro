@@ -124,6 +124,23 @@ options only while a disc that has patches is loaded.
   The rate and the floors count only while the patch is in the game's
   memory: until then, the BIOS's start and the game's loader among it,
   the console runs as its own.
+- **The console's own time.** A patch with `PATCH_MANAGER_STOCK_TIME`
+  leaves the game its console: the vertical blank's interrupt, the root
+  counters' blanks and dot clock and GPUSTAT's line and field bits come
+  from a second count of lines and fields on the console's GPU clock
+  (gpu.c "The console's own time"; `gpu_update.h` is the GPU's update,
+  made twice so the console's own has none of it), every device runs at
+  the console's
+  speed, and only the GPU's scan, whose vertical blank ends a
+  `retro_run`, runs at the setting's rate: a whole ratio of pictures to
+  the console's fields (`presents`, `present_fields`; 3 in 2 for 90). The
+  frontend is told the setting's rate and the sample rate that plays the
+  console's time at it (`rhi_common_get_sample_rate`). New patches take
+  this flag; without it the setting's rate is the game's vertical blank,
+  which the earlier patches' code is written for. A PAL console has its
+  own settings (`values_pal`: 50, 75, 100). The lane's `stock` mode holds
+  the core to it with a patch of no game (the serials `SLUS-Z000Z` and
+  `SLES-Z000Z`, which no disc has), on both CPU cores.
 - **A patch's own work takes none of the console's time.** Its code is a
   free range of the CPU (`patch_manager_free_ranges`, `CPU_SetFreeRanges`:
   run on the interpreter and on lightrec with no cycles, its fetches not
