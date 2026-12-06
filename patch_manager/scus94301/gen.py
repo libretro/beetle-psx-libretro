@@ -32,7 +32,11 @@ V1_WORDS, V1_CRC = 1508, 0x5CEA7C78
 import zlib
 if len(code) < 4 * V1_WORDS or zlib.crc32(code[:4 * V1_WORDS]) != V1_CRC:
     sys.exit("the first version's words have changed")
-EXT = ("wo_gate", "wo_keywait")
+# and the second version's, wo_gate and wo_keywait after them
+V2_WORDS, V2_CRC = 1531, 0x00A16A00
+if len(code) < 4 * V2_WORDS or zlib.crc32(code[:4 * V2_WORDS]) != V2_CRC:
+    sys.exit("the second version's words have changed")
+EXT = ("wo_gate", "wo_keywait", "wo_flipwait2", "wo_mat2")
 
 print("/* Made by build.sh from wo_fps.c and wo_stubs.S: do not edit. */")
 print("#define WO_FPS_STATE 0x%08Xu" % syms["wo"])

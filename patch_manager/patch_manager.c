@@ -147,7 +147,9 @@ static const patch_manager_patch_t scus94300_patches[] = {
 #include "scus94301/wo_fps_code.h"
 
 #define WO_VSYNC    JAL(WO_FPS_CODE + 0x00)
-#define WO_FLIPWAIT JAL(WO_FPS_CODE + 0x08)
+/* the first version's entry (WO_FPS_CODE + 0x08) is wo_flipwait alone:
+ * wo_flipwait2 goes before it */
+#define WO_FLIPWAIT JAL(WO_FLIPWAIT2)
 #define WO_SKIP     JAL(WO_FPS_CODE + 0x10)
 #define WO_FLIP     JAL(WO_FPS_CODE + 0x18)
 #define WO_HUDLOGIC JAL(WO_FPS_CODE + 0x20)
@@ -156,7 +158,9 @@ static const patch_manager_patch_t scus94300_patches[] = {
 #define WO_TRACK_IN  JAL(WO_FPS_CODE + 0x38)
 #define WO_TRACK_OUT JAL(WO_FPS_CODE + 0x40)
 #define WO_OBJECTS  JAL(WO_FPS_CODE + 0x48)
-#define WO_MAT      JAL(WO_FPS_CODE + 0x50)
+/* the first version's entry (WO_FPS_CODE + 0x50) is wo_mat alone: wo_mat2
+ * goes before it */
+#define WO_MAT      JAL(WO_MAT2)
 #define WO_MAT_OLD  0x0C007AB7u
 #define WO_J(a)     (0x08000000u | (((a) & 0x0FFFFFFFu) >> 2))
 /* jal VSync */

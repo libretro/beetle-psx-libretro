@@ -155,6 +155,10 @@ typedef char wo_state_fits[sizeof(struct wo_fps) <= 0x500 ? 1 : -1];
 /* the offsets wo_stubs.S's wo_mat reads */
 typedef char wo_mat_offsets[(WO_OFF(redraw) == 0x0c && WO_OFF(parent) == 0x438
       && WO_OFF(at_p) == 0x480 && WO_OFF(p_ok) == 0x4a0) ? 1 : -1];
+/* and those wo_mat2 reads */
+typedef char wo_mat2_offsets[(WO_OFF(regs) + 5 * 4 == 0x30
+      && WO_OFF(cur) + NUM_SHIPS * 6 * 4 == 0x1d4 && WO_OFF(world) == 0x22c
+      && WO_OFF(prev_parent) == 0x43c) ? 1 : -1];
 typedef char wo_regs_where_the_stub_puts_them[
       offsetof(struct wo_fps, regs) == 28
       && offsetof(struct wo_fps, ticks) == 8 ? 1 : -1];

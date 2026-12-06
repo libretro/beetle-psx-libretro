@@ -152,3 +152,100 @@ wo_keywait:
 	nop
 3:	j	0x8007028c
 	move	$v0, $zero
+
+/* ---- Added after the second version (wo_gate, wo_keywait), whose words
+ * stay where they are too. ---- */
+
+/* The frame's wait, after every picture: the camera's parent's matrix
+ * between two ticks (at_p) is not to be used until a picture between the
+ * next two has made it anew. Where the view jumps (a cut of the demo's
+ * or the intro's camera), the pictures between are left the game's own
+ * view; at_p was the tick before's, and turned the new view by the old.
+ * Offset in struct wo_fps: p_ok 0x4a0. */
+	.globl wo_flipwait2
+wo_flipwait2:
+	lui	$at, %hi(wo + 0x4a0)
+	j	wo_flipwait
+	sw	$zero, %lo(wo + 0x4a0)($at)
+
+/* The view's matrix and place in the world (0x8001e95c makes them from
+ * its parent's and its own place there) are what the ships are drawn by,
+ * and its place is some 80000 from the world's middle: brought between
+ * two ticks each by itself, a unit of the matrix out is twenty of the
+ * place, and the ships shake against the course. Here, before wo_mat, the
+ * parent's matrix between the ticks (at_p) goes where the game reads it,
+ * and the view's flag (+0x40) is set: the game makes the view's own anew
+ * from it. The flip puts the view's back after each picture; the tick's
+ * last picture leaves the parent's as the tick had it.
+ * A view whose parent is not the tick before's (a cut) is the tick's in
+ * every picture: its matrix and place in the world and its place, as the
+ * tick left them, so that no picture has the old view's half and the new
+ * one's other half (a jump of the place is left alone already, and the
+ * parent's matrix is then not used: wo_flipwait2).
+ * Registers as wo_mat: v0, a0, t0-t4 only. Offsets in struct wo_fps:
+ * redraw 0x0c, regs[5] 0x30, cur[8] 0x1d4, world 0x22c, parent 0x438,
+ * prev_parent 0x43c, at_p 0x480, p_ok 0x4a0 (checked in wo_fps.c). */
+	.globl wo_mat2
+wo_mat2:
+	lui	$v0, %hi(wo)
+	addiu	$v0, $v0, %lo(wo)
+	lw	$t0, 0x0c($v0)
+	lw	$t1, 0x438($v0)
+	beq	$t0, $zero, 9f
+	lw	$t2, 0x43c($v0)
+	nop
+	beq	$t1, $t2, 2f
+	lw	$t0, 0x30($v0)
+	/* a cut: the view as the tick left it */
+	nop
+	lw	$t0, 0x280($t0)
+	addiu	$t1, $v0, 0x22c
+	addiu	$t2, $t0, 0x20
+	ori	$t3, $zero, 9
+1:	lw	$t4, 0($t1)
+	addiu	$t1, $t1, 4
+	addiu	$t3, $t3, -1
+	sw	$t4, 0($t2)
+	bne	$t3, $zero, 1b
+	addiu	$t2, $t2, 4
+	lw	$t4, 0x1d4($v0)
+	lw	$t1, 0x1d8($v0)
+	lw	$t3, 0x1dc($v0)
+	sw	$t4, 0x14($t0)
+	sw	$t1, 0x18($t0)
+	j	9f
+	sw	$t3, 0x1c($t0)
+2:	lw	$t1, 0x4a0($v0)
+	lw	$t2, 0x438($v0)
+	beq	$t1, $zero, 9f
+	nop
+	bne	$t2, $a0, 9f
+	nop
+	lw	$t0, 0x44($a0)
+	move	$t1, $a0
+	beq	$t0, $zero, 1f
+	nop
+	addiu	$t1, $a0, 0x20
+1:	lw	$t0, 0x480($v0)
+	lw	$t2, 0x484($v0)
+	sw	$t0, 0($t1)
+	sw	$t2, 4($t1)
+	lw	$t0, 0x488($v0)
+	lw	$t2, 0x48c($v0)
+	sw	$t0, 8($t1)
+	sw	$t2, 12($t1)
+	lh	$t0, 0x490($v0)
+	lw	$t2, 0x494($v0)
+	sh	$t0, 16($t1)
+	sw	$t2, 20($t1)
+	lw	$t0, 0x498($v0)
+	lw	$t2, 0x49c($v0)
+	sw	$t0, 24($t1)
+	sw	$t2, 28($t1)
+	lw	$t0, 0x30($v0)
+	ori	$t2, $zero, 1
+	lw	$t0, 0x280($t0)
+	nop
+	sh	$t2, 0x40($t0)
+9:	j	wo_mat
+	nop
