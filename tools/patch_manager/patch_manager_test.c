@@ -7,7 +7,8 @@
  *      changes the setting's word alone; code
  *      in place is left alone; an earlier version of the patch, its code
  *      at another address, is led into this one without its code being
- *      touched; off puts the game's words back and leaves the code; code
+ *      touched, also where it led a site to another of its entry points;
+ *      off puts the game's words back and leaves the code; code
  *      the program cleared is written again; and the vertical blank rate
  *      and the clocks the core is asked for are the console's own until
  *      the patch is in, and the setting's from then.
@@ -25,7 +26,11 @@
  *      image is a loop made here that writes the port a patch's code
  *      waits at and counts its turns: with a patched disc in, a turn
  *      takes the time to the console's next event, and with another disc
- *      it takes its own few instructions.
+ *      it takes its own few instructions. Where a patch leaves a call
+ *      of the game's loop to the first loop of a tick (tick_calls), the
+ *      patch's own code is run on the console with a routine planted
+ *      where the game's is: it is called on a tick's first loop and on
+ *      no other.
  *
  * Runs in the current directory: it writes the disc images and that BIOS
  * image there. */
@@ -345,20 +350,30 @@ static int unit(const char *serial)
                      || old >= p->code_address + 4 * p->code_words),
                   "an earlier version's code is clear of this one's");
             /* passes 2 and 3: the earlier version had no word of its own
-             * at the last site, which is the game's own */
-            for (pass = 0; pass < 4; pass++)
+             * at the last site, which is the game's own. Passes 4 and 5:
+             * it led one site to another of its entry points than this
+             * version leads it to, the next one along */
+            for (pass = 0; pass < 6; pass++)
             {
+               unsigned other = pass >= 4;
+
                memset(ram, 0, RAM_SIZE);
                plant(ram, p);
-               for (i = 0; i < p->num_writes - (pass >= 2); i++)
+               for (i = 0; i < p->num_writes - (pass == 2 || pass == 3); i++)
                {
                   uint32_t value  = p->writes[i].value;
                   uint32_t target = 0x80000000u | ((value & 0x03FFFFFFu) << 2);
                   if ((value >> 26) == 3 && target >= p->code_address
                         && target < p->code_address + 4 * p->code_words)
                   {
+                     uint32_t entry = target - p->code_address;
+                     if (other)
+                     {
+                        entry = entry ? entry - 8 : 8;
+                        other = 0;
+                     }
                      wr32(ram, p->writes[i].address, 0x0C000000u
-                           | (((target - p->code_address + old) & 0x0FFFFFFFu) >> 2));
+                           | (((entry + old) & 0x0FFFFFFFu) >> 2));
                      moved++;
                   }
                   else
@@ -765,19 +780,112 @@ static int about(double a, double b)
 
 /* The BIOS image's program, from the console's reset vector: a loop that
  * writes PATCH_MANAGER_IDLE_PORT and counts its turns in the word at
- * IDLE_COUNT */
+ * IDLE_COUNT, and calls the routine whose address is in the word at
+ * IDLE_HOOK while that is not zero */
 #define IDLE_COUNT 0x400u
+#define IDLE_HOOK  0x404u
+#define HOOK_DONE  0x408u
+#define HOOK_CALLS 0x40Cu
+#define HOOK_CODE  0x800u
+#define HOOK_STACK 0x2000u
 static const uint32_t idle_loop[] = {
    0x3C080000u | (PATCH_MANAGER_IDLE_PORT >> 16),     /* lui   $t0, port  */
    0x35080000u | (PATCH_MANAGER_IDLE_PORT & 0xFFFFu), /* ori   $t0, port  */
    0x3C098000u,                                       /* lui   $t1, 0x8000 */
    0xAD000000u,                                       /* sw    $0, ($t0)  */
    0x8D2A0000u | IDLE_COUNT,                          /* lw    $t2, ($t1) */
-   0x00000000u,                                       /* nop              */
+   0x8D2B0000u | IDLE_HOOK,                           /* lw    $t3, ($t1) */
    0x254A0001u,                                       /* addiu $t2, 1     */
-   0x0BF00003u,                                       /* j     the sw     */
-   0xAD2A0000u | IDLE_COUNT                           /* sw    $t2, ($t1) */
+   0x1160FFFBu,                                       /* beqz  $t3, the sw */
+   0xAD2A0000u | IDLE_COUNT,                          /* sw    $t2, ($t1) */
+   0x0160F809u,                                       /* jalr  $t3        */
+   0x00000000u,                                       /* nop              */
+   0x0BF00000u,                                       /* j     the start  */
+   0x00000000u                                        /* nop              */
 };
+
+/* A call of the game's loop that a patch leaves to the first loop of a
+ * tick: where the loop makes it, the routine it calls, and where in the
+ * patch's state the count of the tick's loops is, zero on the first */
+struct tick_call
+{
+   const char *serial;
+   uint32_t site;
+   uint32_t routine;
+   uint32_t loop_word;
+};
+
+static const struct tick_call tick_calls[] = {
+   /* the routine that brings in rows of texture, as far as the view has
+    * come since the handler last looked: started again by a loop that
+    * has no handler, it loses its place */
+   {"SCUS-94300", 0x80011C4Cu, 0x80037A40u, 4}
+};
+
+#define JAL_WORD(a) (0x0C000000u | (((a) & 0x0FFFFFFFu) >> 2))
+
+/* Runs the patch's entry point for that call on the console, on a loop
+ * that is not a tick's first and then on one that is, with a routine
+ * that counts its calls where the game's is. The calls counted, or -1
+ * where the patch does not replace the call or the console did not get
+ * through */
+static int tick_call_count(struct core *c, uint8_t *ram,
+      const patch_manager_patch_t *p, const struct tick_call *t)
+{
+   uint32_t entry = 0;
+   uint32_t state = p->state_address + t->loop_word;
+   uint32_t a     = HOOK_CODE;
+   unsigned i;
+
+   for (i = 0; i < p->num_writes; i++)
+      if (p->writes[i].address == t->site
+            && (p->writes[i].value >> 26) == 3)
+         entry = 0x80000000u | ((p->writes[i].value & 0x03FFFFFFu) << 2);
+   if (entry < p->code_address
+         || entry >= p->code_address + 4 * p->code_words)
+      return -1;
+
+   /* the routine: count, and back */
+   wr32(ram, t->routine + 0x00, 0x3C098000u);              /* lui $t1, 0x8000 */
+   wr32(ram, t->routine + 0x04, 0x8D280000u | HOOK_CALLS); /* lw $t0, ($t1) */
+   wr32(ram, t->routine + 0x08, 0x00000000u);
+   wr32(ram, t->routine + 0x0C, 0x25080001u);              /* addiu $t0, 1 */
+   wr32(ram, t->routine + 0x10, 0x03E00008u);              /* jr $ra */
+   wr32(ram, t->routine + 0x14, 0xAD280000u | HOOK_CALLS); /* sw $t0, ($t1) */
+
+   /* the hook: a stack, the entry point on a later loop of a tick, then
+    * on its first; the hook off and the word that says so */
+#define EMIT(w) do { wr32(ram, a, (w)); a += 4; } while (0)
+   EMIT(0x3C1D8000u);                              /* lui $sp, 0x8000 */
+   EMIT(0x37BD0000u | HOOK_STACK);                 /* ori $sp, stack */
+   EMIT(0x27BDFFE0u);                              /* addiu $sp, -32 */
+   EMIT(0xAFBF001Cu);                              /* sw $ra, 28($sp) */
+   EMIT(0x3C100000u | (state >> 16));              /* lui $s0, state */
+   EMIT(0x36100000u | (state & 0xFFFFu));          /* ori $s0, state */
+   EMIT(0x34080001u);                              /* ori $t0, $0, 1 */
+   EMIT(JAL_WORD(entry));
+   EMIT(0xAE080000u);                              /* sw $t0, ($s0) */
+   EMIT(JAL_WORD(entry));
+   EMIT(0xAE000000u);                              /* sw $0, ($s0) */
+   EMIT(0x3C098000u);                              /* lui $t1, 0x8000 */
+   EMIT(0xAD200000u | IDLE_HOOK);                  /* sw $0, hook */
+   EMIT(0x34080001u);                              /* ori $t0, $0, 1 */
+   EMIT(0xAD280000u | HOOK_DONE);                  /* sw $t0, done */
+   EMIT(0x8FBF001Cu);                              /* lw $ra, 28($sp) */
+   EMIT(0x00000000u);
+   EMIT(0x03E00008u);                              /* jr $ra */
+   EMIT(0x27BD0020u);                              /* addiu $sp, 32 */
+#undef EMIT
+   wr32(ram, HOOK_CALLS, 0);
+   wr32(ram, HOOK_DONE, 0);
+   wr32(ram, IDLE_HOOK, 0x80000000u | HOOK_CODE);
+   for (i = 0; i < 4 && !rd32(ram, HOOK_DONE); i++)
+      c->run();
+   wr32(ram, IDLE_HOOK, 0);
+   if (!rd32(ram, HOOK_DONE))
+      return -1;
+   return (int)rd32(ram, HOOK_CALLS);
+}
 
 /* The loop's turns in ten frames */
 static uint32_t idle_turns(struct core *c)
@@ -886,6 +994,16 @@ static int core_test(const char *core_path, const char *serial)
          c.run();
          check(sites_are(ram, p, 1) && code_is(ram, p),
                "the game's words are replaced within a frame");
+         for (i = 0; !v && i < sizeof(tick_calls) / sizeof(tick_calls[0]); i++)
+            if (!strcmp(tick_calls[i].serial, serial))
+            {
+               uint32_t loops = rd32(ram, p->state_address
+                     + tick_calls[i].loop_word);
+               check(tick_call_count(&c, ram, p, &tick_calls[i]) == 1,
+                     "a call left to a tick's first loop is made on that "
+                     "loop and on no other");
+               wr32(ram, p->state_address + tick_calls[i].loop_word, loops);
+            }
          c.run();
          check(about(fps_now, want_fps),
                "the frame rate is the setting's once the patch is in");

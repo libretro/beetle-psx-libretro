@@ -47,6 +47,13 @@
 #define RR_WINDOW   JAL(RR_FPS_CODE + 0x60)
 #define RR_GALAXIAN JAL(RR_FPS_CODE + 0x68)
 #define RR_GALRAND  JAL(RR_FPS_CODE + 0x70)
+#define RR_STREAM   JAL(RR_FPS_CODE + 0x78)
+#define RR_ROTOR    JAL(RR_FPS_CODE + 0x80)
+#define RR_NAMERING JAL(RR_FPS_CODE + 0x88)
+#define RR_NAMEBACK JAL(RR_FPS_CODE + 0x90)
+#define RR_NAMEVIEW JAL(RR_FPS_CODE + 0x98)
+#define RR_NAMEWAVE JAL(RR_FPS_CODE + 0xA0)
+#define RR_NAMETILT JAL(RR_FPS_CODE + 0xA8)
 /* jal VSync */
 #define RR_OLD      0x0C013A09u
 
@@ -77,6 +84,19 @@ static const patch_manager_write_t scus94300_fps_writes[] = {
     * the picture half way, and the rand that brings back a star */
    {0x8002DDF8u, RR_GALAXIAN, RR_OLD},
    {0x8002D5FCu, RR_GALRAND,  0x0C0103ECu},
+   /* the loop's bringing in of the course's textures, a tick's work */
+   {0x80011C4Cu, RR_STREAM,   0x0C00DE90u},
+   /* the helicopter's rotor, which turns by the tick's count */
+   {0x80038BA8u, RR_ROTOR,    0x0C005F90u},
+   /* the screen a record's name is put in on: its handler's drawing, and
+    * in that the view, the letters' wave and the chosen one's tilt and
+    * bob */
+   {0x8003BEFCu, RR_NAMERING, 0x0C00ED97u},
+   {0x8003BF04u, RR_NAMEBACK, 0x0C0064CDu},
+   {0x8003B704u, RR_NAMEVIEW, 0x0C005FE1u},
+   {0x8003B878u, RR_NAMEWAVE, 0x0C012395u},
+   {0x8003B924u, RR_NAMETILT, 0x0C012395u},
+   {0x8003B998u, RR_SWING,    0x0C012395u},
    /* VSync() */
    {0x8002DD4Cu, RR_VSYNC, RR_OLD}, {0x8002DDDCu, RR_VSYNC, RR_OLD},
    {0x8002DF6Cu, RR_VSYNC, RR_OLD}, {0x8002DF80u, RR_VSYNC, RR_OLD},
@@ -106,9 +126,10 @@ static const patch_manager_value_t scus94300_fps_values[] = {
 };
 
 /* The first version, races and the title screen's race; the second, with
- * replays; the third, before the game played while it loads */
+ * replays; the third, before the game played while it loads; the fourth,
+ * before what flies over the course and the name screen */
 static const uint32_t scus94300_fps_old_code[] = {
-   0x801EE800u, 0x801F0800u, 0x801F2800u
+   0x801EE800u, 0x801F0800u, 0x801F2800u, 0x801F4900u
 };
 
 static const patch_manager_patch_t scus94300_patches[] = {
@@ -582,30 +603,29 @@ static void pm_write(uint8_t *ram, uint32_t address, uint32_t value)
 }
 
 /* Is word what an earlier version of the patch, with its code at one of
- * the old addresses, put where this one puts value: the same jal, to the
- * same entry point of that code */
+ * the old addresses, put where this one puts value: a jal into that code.
+ * Not always to the entry point this one's goes to: a version can give a
+ * site an entry point of its own that an earlier one led elsewhere from */
 static int pm_is_old_value(const patch_manager_patch_t *p, uint32_t value,
       uint32_t word)
 {
    uint32_t target = 0x80000000u | ((value & 0x03FFFFFFu) << 2);
+   uint32_t from   = 0x80000000u | ((word & 0x03FFFFFFu) << 2);
    unsigned i;
 
    if ((value >> 26) != 3 || target < p->code_address
-         || target >= p->code_address + 4 * p->code_words)
+         || target >= p->code_address + 4 * p->code_words
+         || (word >> 26) != 3)
       return 0;
    for (i = 0; i < p->num_old_code_addresses; i++)
-      if (word == JAL(target - p->code_address + p->old_code_addresses[i]))
+      if (from >= p->old_code_addresses[i]
+            && from < p->old_code_addresses[i] + 4 * p->code_words)
          return 1;
    /* or a jal elsewhere into this code: a version with words added after
     * an earlier one's, which lie where they did, can lead a word of the
     * game's to another entry point than that one had */
-   if ((word >> 26) == 3)
-   {
-      uint32_t to = 0x80000000u | ((word & 0x03FFFFFFu) << 2);
-      if (to >= p->code_address && to < p->code_address + 4 * p->code_words)
-         return 1;
-   }
-   return 0;
+   return from >= p->code_address
+      && from < p->code_address + 4 * p->code_words;
 }
 
 #define PM_ORIGINAL 0

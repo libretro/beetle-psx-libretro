@@ -7,7 +7,9 @@ ENTRIES = ("rr_entry_vsync", "rr_entry_wait", "rr_entry_pad", "rr_entry_cd",
            "rr_entry_sound", "rr_entry_dispatch", "rr_entry_track1",
            "rr_entry_track2", "rr_entry_scenery1", "rr_entry_scenery2",
            "rr_entry_spin", "rr_entry_swing", "rr_entry_window",
-           "rr_entry_galaxian", "rr_entry_galrand")
+           "rr_entry_galaxian", "rr_entry_galrand", "rr_entry_stream",
+           "rr_entry_rotor", "rr_entry_name_ring", "rr_entry_name_back",
+           "rr_entry_name_view", "rr_entry_name_wave", "rr_entry_name_tilt")
 
 code = open(sys.argv[1], "rb").read()
 syms = {}

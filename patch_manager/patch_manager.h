@@ -72,8 +72,10 @@ typedef struct patch_manager_patch
     * earlier version of the core has that version's code under it. So a
     * version whose code differs gets an address of its own, and the words
     * that lead into an earlier one are pointed at this one, the earlier
-    * code left to finish what it was doing. The entry points keep their
-    * offsets from the code's start in every version */
+    * code left to finish what it was doing. A word that leads into
+    * an earlier version is known by where it leads, into that code: a
+    * version can point a site at another entry point than the one before
+    * it did */
    const uint32_t *old_code_addresses;
    unsigned num_old_code_addresses;
    unsigned code_words;

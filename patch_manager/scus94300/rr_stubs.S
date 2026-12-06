@@ -69,6 +69,34 @@ rr_entry_galaxian:
 rr_entry_galrand:
 	j	rr_gal_rand
 	nop
+	.globl rr_entry_stream
+rr_entry_stream:
+	j	rr_stream
+	nop
+	.globl rr_entry_rotor
+rr_entry_rotor:
+	j	rr_rotor
+	nop
+	.globl rr_entry_name_ring
+rr_entry_name_ring:
+	j	rr_name_ring
+	nop
+	.globl rr_entry_name_back
+rr_entry_name_back:
+	j	rr_name_back
+	nop
+	.globl rr_entry_name_view
+rr_entry_name_view:
+	j	rr_name_view
+	nop
+	.globl rr_entry_name_wave
+rr_entry_name_wave:
+	j	rr_name_wave
+	nop
+	.globl rr_entry_name_tilt
+rr_entry_name_tilt:
+	j	rr_name_tilt
+	nop
 
 	.text
 /* $t8: the low half of the routine's address, in 0x8003xxxx or, for the

@@ -47,7 +47,12 @@ typedef short s16;
 #define Window       ((u32 (*)(u32, u32, s32, s32))0x800292e8)
 #define FacesBack    ((u32 (*)(u32))0x8001abb4)
 #define BackSign     ((void (*)(s32))0x80029920)
+#define RotateX     ((void (*)(u32, s32))0x80017e40)
+#define Stream      ((void (*)(void))0x80037a40)
+#define NameRing    ((void (*)(void))0x8003b65c)
+#define NameBack    ((void (*)(void))0x80019334)
 #define RaceHandler   0x800143ccu
+#define NameHandler   0x8003bc4cu
 #define DemoHandler   0x8002ae20u
 #define ReplayHandler 0x8002b074u
 #define EndingHandler 0x8003f6b8u
@@ -78,6 +83,12 @@ typedef short s16;
 #define REPLAY_END  (*(s32 *)0x801db020)
 #define REPLAY_WON  (*(s32 *)0x80130e8c)
 
+/* the screen a record's name is put in on: the angle its ring of letters
+ * is turned to, forty letters of 0x100, and what counts its leaving */
+#define NAME_RING   (*(s32 *)0x801d6e0c)
+#define NAME_LEAVES (*(s32 *)0x80176904)
+#define RING_TURN   0x2800
+
 #define PLAYER      0x80080194u
 #define CARS        0x801ece34u
 #define CAR_SIZE    0x114u
@@ -86,6 +97,37 @@ typedef short s16;
 
 /* A car that moved further than this in a tick was put there */
 #define MOVE_MAX    0x300
+
+/* What flies over the course, moved by the race's handler once a tick
+ * (0x80038328, 0x80038c74, 0x8003922c, 0x80039924) and drawn by it and
+ * by its pause (0x80038a30, 0x80038fe4, 0x80039574, 0x80039c28): a
+ * helicopter, whose rotor turns by the tick's count; an airliner; eight
+ * and six more of 0x34 and 0x38 bytes. For each its place, three words,
+ * and the words of its angles, at most three */
+#define NUM_FLYERS  16
+
+static u32 rr_flyer_place(u32 i)
+{
+   if (i == 0)
+      return 0x801db910u;
+   if (i == 1)
+      return 0x801d6dc4u;
+   if (i < 10)
+      return 0x801db98cu + (i - 2) * 0x34u;
+   return 0x801db7b0u + (i - 10) * 0x38u;
+}
+
+/* How far from its place the j-th angle of flyer i is, 0 for none */
+static u32 rr_flyer_angle(u32 i, u32 j)
+{
+   if (i == 0)
+      return 0x30 + 4 * j;
+   if (i == 1)
+      return 0;
+   if (i < 10)
+      return j ? 0 : 0xc;
+   return j < 2 ? 0x10 + 4 * j : 0;
+}
 
 /* What drawing a picture leaves behind in the game's memory */
 struct rr_span
@@ -119,11 +161,27 @@ struct rr_fps
    s32 prev_window;  /* the line the picture's window began at, or -1 */
    s32 cur_window;
    /* where the player and the twelve cars stood before the tick and stand
-    * after it, each three of place and three of angle; then the view */
-   s32 prev[NUM_OBJS + 1][6];
-   s32 cur[NUM_OBJS + 1][6];
+    * after it, each three of place and three of angle; then the view. The
+    * after in obj[now], the before in the other */
+   s32 obj[2][NUM_OBJS + 1][6];
    u32 cur_draw[DRAW_WORDS];
+   u32 period;    /* loops this tick has: n, or a field's on a screen that
+                     ticks once a field */
+   u32 owed;      /* vertical blanks the next wait is, where the tick's
+                     length was taken already */
+   s32 prev_ring; /* the ring of letters before the tick, and after */
+   s32 cur_ring;
+   /* where what flies stood before the tick and stands after it, as obj */
+   s32 fly[2][NUM_FLYERS][6];
+   u32 now;
+   u32 kept;      /* obj[now] and fly[now] are where all stands: no handler
+                     has run since they were taken */
 };
+#define PREV     rr.obj[rr.now ^ 1]
+#define CUR      rr.obj[rr.now]
+#define PREV_FLY rr.fly[rr.now ^ 1]
+#define CUR_FLY  rr.fly[rr.now]
+typedef char rr_fps_fits[sizeof(struct rr_fps) <= 0x1000 ? 1 : -1];
 
 extern struct rr_fps rr;
 void rr_draw_scene(void);
@@ -255,13 +313,16 @@ s32 rr_wait(void)
    u32 p = 0;
    if (rr.active)
       rr_sync(1);
+   else if (rr.owed)
+      rr_sync(rr.owed);
    else
       rr_vsync(FRAME_WAIT > 0x118 ? 2 : 0);
-   v = VCOUNT;
+   rr.owed = 0;
+   v       = VCOUNT;
    if (rr.active)
    {
       p = (u32)(v - rr.tick);
-      if (p >= rr.n)
+      if (p >= rr.period)
          p = 0;
    }
    if (!p)
@@ -286,6 +347,16 @@ void rr_sound(void)
 {
    if (!rr.phase)
       SoundTick();
+}
+
+/* The loop's call of what brings in the textures of the part of the
+ * course the view has come to (0x80037a40), row by row for as long as the
+ * frame has time: the tick's work, with the handler's finding of where
+ * the view is (0x80037834), which says what is left to bring in */
+void rr_stream(void)
+{
+   if (!rr.phase)
+      Stream();
 }
 
 /* What is on that is drawn here: 1 for a race, from the pass over the
@@ -341,19 +412,17 @@ static void rr_put(u32 i, const s32 *from)
    }
 }
 
-/* Car i k/n of the way from where it stood to where it stands */
-static void rr_between(u32 i, u32 k)
+/* Three of place and three of angle k of the tick's loops of the way from
+ * p to c, into at. Zero where it moved further than a tick moves it */
+static u32 rr_mix(const s32 *p, const s32 *c, s32 *at, u32 k)
 {
-   s32 n        = (s32)rr.n;
-   const s32 *p = rr.prev[i];
-   const s32 *c = rr.cur[i];
-   s32 at[6];
+   s32 n = (s32)rr.period;
    u32 j;
    for (j = 0; j < 3; j++)
    {
       s32 d = c[j] - p[j];
       if (d > MOVE_MAX || d < -MOVE_MAX)
-         return;
+         return 0;
       at[j] = p[j] + d * (s32)k / n;
    }
    for (j = 3; j < 6; j++)
@@ -374,7 +443,44 @@ static void rr_between(u32 i, u32 k)
          r = p[j] + d * (s32)k / n;
       at[j] = r;
    }
-   rr_put(i, at);
+   return 1;
+}
+
+/* Car i k of the tick's loops of the way from where it stood to where it
+ * stands */
+static void rr_between(u32 i, u32 k)
+{
+   s32 at[6];
+   if (rr_mix(PREV[i], CUR[i], at, k))
+      rr_put(i, at);
+}
+
+static void rr_keep_flyers(s32 (*to)[6])
+{
+   u32 i, j;
+   for (i = 0; i < NUM_FLYERS; i++)
+   {
+      const s32 *o = (const s32 *)rr_flyer_place(i);
+      for (j = 0; j < 3; j++)
+      {
+         u32 a        = rr_flyer_angle(i, j);
+         to[i][j]     = o[j];
+         to[i][3 + j] = a ? *(const s32 *)((u32)o + a) : 0;
+      }
+   }
+}
+
+static void rr_put_flyer(u32 i, const s32 *from)
+{
+   s32 *o = (s32 *)rr_flyer_place(i);
+   u32 j;
+   for (j = 0; j < 3; j++)
+   {
+      u32 a = rr_flyer_angle(i, j);
+      o[j]  = from[j];
+      if (a)
+         *(s32 *)((u32)o + a) = from[3 + j];
+   }
 }
 
 /* A race's picture as the handler's pause draws it, the scene as it
@@ -399,13 +505,13 @@ static void rr_draw(void)
    u32 i;
 
    rr.back = 0;
-   if (k < rr.n)
+   if (k < rr.period)
    {
-      rr.back = (s32)((rr.n - k) * 16 / rr.n);
+      rr.back = (s32)((rr.period - k) * 16 / rr.period);
       rr_between(0, k);
       rr_between(NUM_OBJS, k);
    }
-   if (k < rr.n && rr.demo)
+   if (k < rr.period && rr.demo)
       for (i = 1; i < NUM_OBJS; i++)
          rr_between(i, k);
    if (rr.demo == 4)
@@ -483,32 +589,41 @@ static void rr_draw(void)
       }
       else
       {
-         rr_put(1, rr.prev[1]);
+         rr_put(1, PREV[1]);
          PLAYER_RANK = (s16)rr.prev_rank;
          RACE_PAUSED = 1;
          RaceHud();
          RACE_PAUSED = 0;
          PLAYER_RANK = (s16)rr.cur_rank;
-         rr_put(1, rr.cur[1]);
+         rr_put(1, CUR[1]);
       }
 
-      if (k < rr.n)
+      if (k < rr.period)
+      {
+         s32 at[6];
          for (i = 1; i < NUM_OBJS; i++)
             rr_between(i, k);
+         for (i = 0; i < NUM_FLYERS; i++)
+            if (rr_mix(PREV_FLY[i], CUR_FLY[i], at, k))
+               rr_put_flyer(i, at);
+      }
       rr_draw_scene();
+      for (i = 0; i < NUM_FLYERS; i++)
+         rr_put_flyer(i, CUR_FLY[i]);
 
       if (rr.cur_window >= 0)
       {
          s32 y = rr.cur_window;
-         if (k < rr.n && rr.prev_window >= 0)
-            y = rr.prev_window + (y - rr.prev_window) * (s32)k / (s32)rr.n;
+         if (k < rr.period && rr.prev_window >= 0)
+            y = rr.prev_window
+               + (y - rr.prev_window) * (s32)k / (s32)rr.period;
          PRIM_NEXT = Window(FRAME_BUF + 0x70, PRIM_NEXT, y, 0xf0 - 2 * y);
       }
    }
 
    rr.back = 0;
    for (i = 0; i <= NUM_OBJS; i++)
-      rr_put(i, rr.cur[i]);
+      rr_put(i, CUR[i]);
    rr_put_spans(rr.cur_draw, SPANS(rr_draw_spans));
 }
 
@@ -521,9 +636,15 @@ u32 rr_window(u32 table, u32 prim, s32 y, s32 height)
 }
 
 /* What turns by the tick's count beside the course: its angle goes on by
- * sixteen a tick (0x8001618c, the other way on the mirrored course), and
- * a swing's by sixty-four (0x800168cc). Drawn between two ticks they are
- * that much short of the tick's */
+ * sixteen a tick (0x8001618c, the other way on the mirrored course), a
+ * swing's by sixty-four (0x800168cc) and the helicopter's rotor by 331
+ * (0x80038ba8). Drawn between two ticks they are that much short of the
+ * tick's */
+void rr_rotor(u32 matrix, s32 angle)
+{
+   RotateX(matrix, angle - 331 * rr.back / 16);
+}
+
 void rr_spin(u32 matrix, s32 angle)
 {
    RotateY(matrix, TRACK_MIRROR ? angle + rr.back : angle - rr.back);
@@ -676,10 +797,134 @@ s32 rr_galaxian(void)
    return lines;
 }
 
+/* The screen a record's name is put in on ticks once a field: its
+ * handler (0x8003bc4c) turns the ring of letters by the pad and counts,
+ * then draws the ring (0x8003b65c) and what is behind it (0x80019334).
+ * Where a field is two vertical blanks the handler's two calls are left
+ * out and the picture is drawn here at each: the ring half way from where
+ * the tick found it, then where the tick left it. The letters ride a
+ * wave that goes on by sixteen a tick (0x8003b878), the one being chosen
+ * tilts by thirty-two (0x8003b924) and bobs by sixty-four (0x8003b998),
+ * and the view draws back as the screen leaves (0x8003b704): each that
+ * much short of the tick's in the picture between */
+void rr_name_ring(void)
+{
+   if (rr.handler == 2)
+      rr.skipped = 1;
+   else
+      NameRing();
+}
+
+void rr_name_back(void)
+{
+   if (rr.handler != 2)
+      NameBack();
+}
+
+void rr_name_view(void)
+{
+   if (rr.back && NAME_LEAVES > 0)
+   {
+      VIEW[2] -= 2 * rr.back;
+      VIEW[6] -= rr.back / 2;
+   }
+   ViewMatrix();
+}
+
+s32 rr_name_wave(s32 angle)
+{
+   return Sine(angle - rr.back);
+}
+
+s32 rr_name_tilt(s32 angle)
+{
+   return Sine(angle - 2 * rr.back);
+}
+
+static void rr_name_draw(void)
+{
+   u32 k    = (u32)(VCOUNT - rr.tick) + 1;
+   s32 ring = rr.cur_ring;
+
+   rr.back = 0;
+   if (k < rr.period && rr.skipped > 1)
+   {
+      s32 d = ring - rr.prev_ring;
+      if (d > RING_TURN / 2)
+         d -= RING_TURN;
+      else if (d < -RING_TURN / 2)
+         d += RING_TURN;
+      rr.back = (s32)((rr.period - k) * 16 / rr.period);
+      ring    = rr.prev_ring + d * (s32)k / (s32)rr.period;
+      if (ring < 0)
+         ring += RING_TURN;
+      else if (ring >= RING_TURN)
+         ring -= RING_TURN;
+   }
+   NAME_RING = ring;
+   NameRing();
+   NameBack();
+   NAME_RING = rr.cur_ring;
+   rr.back   = 0;
+}
+
+/* A tick of that screen. Nonzero where it was one */
+static u32 rr_name(void (*handler)(void))
+{
+   u32 v, frame;
+
+   if ((u32)handler != NameHandler || rr.n < 3)
+      return 0;
+   if (rr.phase)
+   {
+      rr_name_draw();
+      return 1;
+   }
+   /* a field's vertical blanks, as rr_vsync() counts them out */
+   v         = rr.n + rr.half;
+   rr.half   = v & 1;
+   rr.period = v >> 1;
+   rr.active = 0;
+   rr.owed   = rr.period;
+   if (rr.period < 2)
+   {
+      handler();
+      return 1;
+   }
+   rr.prev_ring = NAME_RING;
+   frame        = RACE_FRAME;
+   rr.skipped   = 0;
+   rr.handler   = 2;
+   handler();
+   rr.handler   = 0;
+   rr.cur_ring  = NAME_RING;
+   if (!rr.skipped)
+      return 1;
+   if (GAME_MODE != 0xe)
+   {
+      /* the screen's last tick: its picture as the handler has it */
+      NameRing();
+      NameBack();
+      return 1;
+   }
+   /* 2 where the tick counted, which is where anything moved */
+   rr.skipped = 1 + (RACE_FRAME != frame);
+   rr.active  = 1;
+   rr.owed    = 0;
+   rr_name_draw();
+   return 1;
+}
+
 /* The loop's call of the mode's handler */
 void rr_dispatch(void (*handler)(void))
 {
    u32 scene;
+
+   if (rr_name(handler))
+   {
+      rr.kept = 0;
+      return;
+   }
 
    if (((u32)handler != RaceHandler && (u32)handler != DemoHandler
             && (u32)handler != ReplayHandler
@@ -687,6 +932,7 @@ void rr_dispatch(void (*handler)(void))
    {
       rr.active = 0;
       rr.phase  = 0;
+      rr.kept   = 0;
       handler();
       return;
    }
@@ -695,7 +941,21 @@ void rr_dispatch(void (*handler)(void))
       rr_draw();
       return;
    }
-   rr_keep(rr.prev);
+   rr.period    = rr.n;
+   /* the cars, the view and what flies are moved by the handler alone:
+    * where the tick before left them, taken after that tick, is where they
+    * stand. Taking them again here would put the handler's work, and the
+    * sounds it starts, later than the game's own loop has them: a voice
+    * that has just died away can then be found sounding, and a sound is
+    * given another voice than the game gives it */
+   if (rr.kept)
+      rr.now ^= 1;
+   else
+   {
+      rr_keep(PREV);
+      rr_keep_flyers(PREV_FLY);
+   }
+   rr.kept      = 0;
    rr.prev_rank = PLAYER_RANK;
    rr.skipped   = 0;
    rr.state     = RACE_STATE;
@@ -713,13 +973,15 @@ void rr_dispatch(void (*handler)(void))
    rr.demo      = (u32)handler == DemoHandler ? 2
       : (u32)handler == ReplayHandler ? 3
       : (u32)handler == EndingHandler ? 4 : 0;
-   rr_keep(rr.cur);
+   rr_keep(CUR);
+   rr_keep_flyers(CUR_FLY);
+   rr.kept      = 1;
    rr.cur_rank  = PLAYER_RANK;
    rr_keep_spans(rr.cur_draw, SPANS(rr_draw_spans));
    if (!scene)
       /* the race ended in this tick, after its picture was left to be
        * drawn here: as it stands, at the game's own pace */
-      rr.tick = VCOUNT - (s32)rr.n;
+      rr.tick = VCOUNT - (s32)rr.period;
    /* what the handler drew is the tick's last picture: this loop's anew */
    OT_END       = FRAME_BUF + 0xb6c;
    PRIM_NEXT    = FRAME_BUF + 0xb70;
