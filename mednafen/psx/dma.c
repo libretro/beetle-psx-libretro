@@ -137,7 +137,7 @@ static INLINE void DMA_AdvanceCounters(const int32_t timestamp)
    int32_t clocks = timestamp - lastts;
    unsigned ch;
 
-   overclock_cpu_to_device(&clocks);
+   overclock_cpu_span_to_device(&clocks, OVERCLOCK_REM_DMA);
    lastts = timestamp;
 
    MDEC_Run(clocks);
@@ -676,7 +676,7 @@ static int32_t DMA_UpdateInt(const int32_t timestamp, bool from_event)
    /*   uint32_t dc = (DMAControl >> (ch * 4)) & 0xF; */
    clocks = timestamp - lastts;
 
-   overclock_cpu_to_device(&clocks);
+   overclock_cpu_span_to_device(&clocks, OVERCLOCK_REM_DMA);
 
    lastts = timestamp;
 

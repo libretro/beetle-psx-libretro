@@ -1596,7 +1596,7 @@ int32_t PS_CDC_Update(PS_CDC *cdc, const int32_t timestamp)
 {
    int32_t clocks = timestamp - cdc->lastts;
 
-   overclock_cpu_to_device(&clocks);
+   overclock_cpu_span_to_device(&clocks, OVERCLOCK_REM_CDC);
 
    while(clocks > 0)
    {

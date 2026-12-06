@@ -649,6 +649,15 @@ static int saw_category;
 static int saw_option;
 static double fps_now;
 static unsigned long audio_frames;
+/* The CPU clock option's value, NULL for none */
+static const char *cpu_scale;
+#ifdef HAVE_HW
+#define OPT_CPU_FREQ_SCALE "beetle_psx_hw_cpu_freq_scale"
+#define OPT_CPU_DYNAREC    "beetle_psx_hw_cpu_dynarec"
+#else
+#define OPT_CPU_FREQ_SCALE "beetle_psx_cpu_freq_scale"
+#define OPT_CPU_DYNAREC    "beetle_psx_cpu_dynarec"
+#endif
 
 static void scan_options(const struct retro_core_options_v2 *o)
 {
@@ -710,6 +719,12 @@ static bool RETRO_CALLCONV host_env(unsigned cmd, void *data)
                && !strcmp(var->key, extra_key))
          {
             var->value = extra_value;
+            return true;
+         }
+         if (var->key && cpu_scale
+               && !strcmp(var->key, OPT_CPU_FREQ_SCALE))
+         {
+            var->value = cpu_scale;
             return true;
          }
          return false;
@@ -1297,6 +1312,97 @@ static int pmem_test(const char *core_path, const char *serial,
    return failures != 0;
 }
 
+/* The CPU clock option leaves the console's devices their time: with the
+ * CPU above its own clock a frame holds the same sound as at it (each span
+ * of the CPU's clocks is brought to a device's with what it leaves over
+ * carried, overclock_cpu_span_to_device; rounding each span up gave the
+ * devices more time, a tenth of a percent at 230%), the CPU runs more in
+ * it, and a run goes on from a savestate as it went on, whatever the core
+ * that loads it had left over itself. On the BIOS program idle_loop, no
+ * patches. */
+static int clock_run(struct core *c, const char *scale, unsigned before,
+      uint8_t *state, size_t *size, unsigned long *sound, uint32_t *turns)
+{
+   const uint8_t *ram;
+   unsigned i;
+
+   cpu_scale = scale;
+   opt_value = NULL;
+   if (!load(c, "pm_other.cue"))
+      return 0;
+   ram = (const uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   if (!ram)
+      return 0;
+   for (i = 0; i < before; i++)
+      c->run();
+   if (state && !*size)
+   {
+      *size = c->serialize_size();
+      if (!*size || !c->serialize(state, *size))
+         return 0;
+   }
+   else if (state && !c->unserialize(state, *size))
+      return 0;
+   audio_frames = 0;
+   for (i = 0; i < 240; i++)
+      c->run();
+   *sound = audio_frames;
+   *turns = rd32(ram, IDLE_COUNT);
+   unload(c);
+   cpu_scale = NULL;
+   return 1;
+}
+
+static int clock_test(const char *core_path, const char *dynarec)
+{
+   static uint8_t state[32u << 20];
+   static const char *const scales[] = { "150%", "230%", "450%" };
+   core_handle_t h = CORE_OPEN(core_path);
+   struct core c;
+   unsigned long base, s, a, b;
+   uint32_t base_turns, turns, ta, tb;
+   size_t size = 0;
+   unsigned i;
+
+   if (!h || !core_syms(h, &c))
+   {
+      printf("FAIL: cannot open %s\n", core_path);
+      return 1;
+   }
+   if (!write_bios(idle_loop, sizeof(idle_loop) / sizeof(idle_loop[0]))
+         || !write_disc("pm_other", "cdrom:XXXX-000.00;1"))
+   {
+      printf("FAIL: cannot write the BIOS or the disc\n");
+      return 1;
+   }
+   extra_key   = OPT_CPU_DYNAREC;
+   extra_value = dynarec;
+   check(clock_run(&c, NULL, 30, NULL, NULL, &base, &base_turns),
+         "the console runs at its own clock");
+   for (i = 0; i < sizeof(scales) / sizeof(scales[0]); i++)
+   {
+      check(clock_run(&c, scales[i], 30, NULL, NULL, &s, &turns),
+            "the console runs with the CPU above its clock");
+      if (getenv("PM_VERBOSE"))
+         printf("  CPU %s: %lu samples in 240 frames (%lu at its own), "
+               "%u turns (%u)\n", scales[i], s, base, (unsigned)turns,
+               (unsigned)base_turns);
+      /* 240 frames of 737.1375 samples: within one sample */
+      check(s + 1 >= base && s <= base + 1,
+            "a frame holds the console's sound under a CPU overclock");
+      check(turns > base_turns, "and the CPU runs more in it");
+   }
+   check(clock_run(&c, "230%", 120, state, &size, &a, &ta)
+         && clock_run(&c, "230%", 77, state, &size, &b, &tb)
+         && a == b && ta == tb,
+         "an overclocked run goes on from its savestate as it went on");
+   if (getenv("PM_VERBOSE"))
+      printf("  from the state: %lu and %lu samples, %u and %u turns\n",
+            a, b, (unsigned)ta, (unsigned)tb);
+   extra_key = extra_value = NULL;
+   return failures != 0;
+}
+
 int main(int argc, char **argv)
 {
    int r;
@@ -1307,14 +1413,19 @@ int main(int argc, char **argv)
       r = core_test(argv[2], argv[3]);
    else if (argc == 5 && !strcmp(argv[1], "pmem"))
       r = pmem_test(argv[2], argv[3], argv[4]);
+   else if (argc == 4 && !strcmp(argv[1], "clock"))
+      r = clock_test(argv[2], argv[3]);
    else
    {
       printf("usage: %s unit <serial> | core <core> <serial>"
-            " | pmem <core> <serial> <dynarec>\n", argv[0]);
+            " | pmem <core> <serial> <dynarec> | clock <core> <dynarec>\n",
+            argv[0]);
       return 2;
    }
    if (argc == 5)
       printf("pmem %s %s: %s\n", argv[3], argv[4], r ? "FAILED" : "ok");
+   else if (!strcmp(argv[1], "clock"))
+      printf("clock %s: %s\n", argv[3], r ? "FAILED" : "ok");
    else
       printf("%s %s: %s\n", argv[1], argv[argc - 1], r ? "FAILED" : "ok");
    return r;

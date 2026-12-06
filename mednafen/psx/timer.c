@@ -339,7 +339,7 @@ int32_t MDFN_FASTCALL TIMER_Update(const int32_t timestamp)
    int32_t cpu_clocks = timestamp - lastts;
    int32_t i;
 
-   overclock_cpu_to_device(&cpu_clocks);
+   overclock_cpu_span_to_device(&cpu_clocks, OVERCLOCK_REM_TIMER);
 
    for(i = 0; i < 3; i++)
    {

@@ -204,6 +204,8 @@ uint8_t spu_samples = 1;
 
 /* CPU overclock factor (or 0 if disabled) */
 int32_t psx_overclock_factor = 0;
+/* What the devices' last spans left over: see overclock_cpu_span_to_device */
+int32_t psx_overclock_rem[OVERCLOCK_REMS];
 /* GPU rasterizer overclock shift */
 unsigned psx_gpu_overclock_shift = 0;
 
@@ -2246,6 +2248,7 @@ static void PSX_Power(void)
 
    TIMER_Power();
 
+   memset(psx_overclock_rem, 0, sizeof(psx_overclock_rem));
    DMA_Power();
 
    FrontIO_Power(PSX_FIO);
@@ -4218,6 +4221,31 @@ int StateAction(StateMem *sm, int load, int data_only)
       memset(&PmemData[2], 0, sizeof(SFORMAT));
       ret &= MDFNSS_StateActionOptional(sm, load, data_only, PmemData,
             "PMEMD");
+   }
+
+   /* What the devices' spans left over under a CPU overclock: a section of
+    * its own, written only when there is something in it, so a state made
+    * without an overclock is as it was; none in a state means none left */
+   {
+      SFORMAT OverclockRems[] =
+      {
+         SFARRAY32N(psx_overclock_rem, OVERCLOCK_REMS, "rem"),
+         SFEND
+      };
+      unsigned i;
+      bool any = false;
+      for (i = 0; i < OVERCLOCK_REMS; i++)
+         if (psx_overclock_rem[i])
+            any = true;
+      if (load)
+      {
+         memset(psx_overclock_rem, 0, sizeof(psx_overclock_rem));
+         ret &= MDFNSS_StateActionOptional(sm, load, data_only, OverclockRems,
+               "OCREM");
+      }
+      else if (any)
+         ret &= MDFNSS_StateAction(sm, load, data_only, OverclockRems,
+               "OCREM");
    }
 
    ret &= IRQ_StateAction(sm, load, data_only); // Do it last.

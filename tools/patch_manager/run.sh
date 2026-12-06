@@ -51,5 +51,10 @@ done
 for dynarec in disabled execute; do
    (cd "$WORK" && ${RUN:-} "$HOST" pmem "$CORE" SCUS-94300 $dynarec) || fail=1
 done
+# the CPU clock option and the devices' time, which is the same without
+# patches
+for dynarec in disabled execute; do
+   (cd "$WORK" && ${RUN:-} "$HOST" clock "$CORE" $dynarec) || fail=1
+done
 rm -f "$HOST"
 exit $fail

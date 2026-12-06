@@ -193,4 +193,7 @@ options only while a disc that has patches is loaded.
   option changes; and patch memory with the interpreter and lightrec
   (`pmem_test.S`): there only with such a disc, called into from RAM
   and back, written and changed by guest code, reached by DMA, kept by
-  savestates. Needs a built core.
+  savestates; and the CPU clock option (`clock`): above 100% a frame
+  holds the console's sound (the devices keep the console's time) and an
+  overclocked run goes on from a savestate as it went on. Needs a built
+  core.

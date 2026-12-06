@@ -1007,7 +1007,7 @@ int32_t FrontIO_Update(FrontIO *self_, int32_t timestamp)
 
    clocks = timestamp - self->lastts;
 
-   overclock_cpu_to_device(&clocks);
+   overclock_cpu_span_to_device(&clocks, OVERCLOCK_REM_FIO);
 
    for(i = 0; i < 4; i++)
       if(self->dsr_pulse_delay[i] > 0)

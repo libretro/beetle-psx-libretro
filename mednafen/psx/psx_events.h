@@ -59,6 +59,31 @@ static INLINE void overclock_device_to_cpu(int32_t *clock) {
    }
 }
 
+/* A span of the CPU's clocks as a device's, for a device that is brought
+ * on span by span: what a span leaves over is carried to the next (in
+ * psx_overclock_rem, one for each such device, kept in savestates), so the
+ * device gets exactly the console's time under any CPU clock. Rounding
+ * each span up instead gave the devices a little more than the console's
+ * time, more the more often they are brought on. */
+enum
+{
+   OVERCLOCK_REM_TIMER = 0,
+   OVERCLOCK_REM_CDC,
+   OVERCLOCK_REM_DMA,
+   OVERCLOCK_REM_FIO,
+   OVERCLOCK_REMS
+};
+extern int32_t psx_overclock_rem[OVERCLOCK_REMS];
+
+static INLINE void overclock_cpu_span_to_device(int32_t *clock, unsigned which) {
+   if (psx_overclock_factor) {
+      int64_t n = ((int64_t)*clock << OVERCLOCK_SHIFT) + psx_overclock_rem[which];
+
+      *clock                   = (int32_t)(n / psx_overclock_factor);
+      psx_overclock_rem[which] = (int32_t)(n % psx_overclock_factor);
+   }
+}
+
 static INLINE void overclock_cpu_to_device(int32_t *clock) {
    if (psx_overclock_factor) {
       int64_t n = *clock;
