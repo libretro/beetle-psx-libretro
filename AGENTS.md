@@ -131,17 +131,26 @@ options only while a disc that has patches is loaded.
   the game's routines goes in a free section: a write of 1 to
   `PATCH_MANAGER_FREE_PORT` opens one, 0 closes it, 2 opens one that at
   its close puts the console's RAM, the scratchpad and the GTE back as
-  they were (the pages the section changed are written back). In a
+  they were (the interpreter keeps a page as the section first writes
+  it; recompiled code writes unseen, so there all of the RAM is kept and
+  compared). In a
   section the clock stands still, no interrupt is taken (one that comes
   is taken at the close), and the GPU and DMA channels 2 and 6 do its
   work at once on a lane of their own (gpu.c "Free GPU work", dma.c "Free
   DMA"), so the game's drawing, transfers and interrupts go on as if it
   had not been done; free code sees them idle. Nothing in a section may
   wait for an interrupt. All of it exists only with a disc that has
-  patches: without one the interpreter runs its own loop (`cpu_run.h`
-  made twice) and the core is upstream's bit for bit, its states too.
+  patches, and is chosen once as such a disc is loaded
+  (`CPU_SetKeepRAM`): the run loops (`cpu_run.h` and `cpu_lightrec.h`,
+  each made twice), the entries the bus and the events reach the GPU and
+  the DMA by (pointers: `GPU_SetFreeCapable`, `DMA_SetFreeCapable`) and
+  lightrec's block entry and interpreter (`lightrec_set_free_ranges`).
+  Without one the console's own paths run with no test for any of it, and
+  the core is upstream's bit for bit, its states too: a new check for free
+  code goes in the paths chosen, never in the console's own.
   `tools/patch_manager/run.sh` (`free`) holds the core to this on both
-  CPU cores.
+  CPU cores, a state saved in an open section and loaded by the other
+  among it.
 - **Guest code is built into a header.** A patch's code is C and assembly
   under `patch_manager/<serial>/`, built for the R3000 by its `build.sh`
   into a header kept in the tree; the core's build needs no cross

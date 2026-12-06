@@ -1086,7 +1086,7 @@ static struct block * lightrec_get_block(struct lightrec_state *state, u32 pc)
 			return NULL;
 		}
 
-		lightrec_register_block(state->block_cache, block);
+		state->register_block(state->block_cache, block);
 	}
 
 	return block;
@@ -1149,7 +1149,7 @@ static void * get_next_block_func(struct lightrec_state *state, u32 pc)
 			break;
 
 		if (unlikely(block_has_flag(block, BLOCK_NEVER_COMPILE))) {
-			pc = lightrec_emulate_block(state, block, pc);
+			pc = state->emulate_block(state, block, pc);
 
 		} else if (!ENABLE_THREADED_COMPILER) {
 			/* Block wasn't compiled yet - run the interpreter */
@@ -1874,9 +1874,6 @@ static struct block * lightrec_precompile_block(struct lightrec_state *state,
 	if (fully_tagged)
 		block_flags |= BLOCK_FULLY_TAGGED;
 
-	if (state->nb_free && lightrec_pc_is_free(state, pc))
-		block_flags |= BLOCK_FREE | BLOCK_NEVER_COMPILE;
-
 	if (block_flags)
 		block_set_flags(block, block_flags);
 
@@ -2176,10 +2173,7 @@ void lightrec_install_block(struct lightrec_state *state, struct block *block,
 	 * Install the compiled function only if the block still matches
 	 * the code in memory; otherwise install the resolver, which will
 	 * re-validate the block and recompile it. */
-	code_current = block->hash == lightrec_calculate_block_hash(block)
-		/* nor did a free range come over it meanwhile */
-		&& (!state->nb_free
-		    || !lightrec_pc_is_free(state, block->pc));
+	code_current = block->hash == lightrec_calculate_block_hash(block);
 
 	if (code_current) {
 		/* Add compiled function to the LUT */
@@ -2419,7 +2413,7 @@ u32 lightrec_run_interpreter(struct lightrec_state *state, u32 pc,
 		if (!block)
 			break;
 
-		pc = lightrec_emulate_block(state, block, pc);
+		pc = state->emulate_block(state, block, pc);
 
 		if (ENABLE_THREADED_COMPILER)
 			lightrec_reaper_reap(state->reaper);
@@ -2592,6 +2586,8 @@ struct lightrec_state * lightrec_init(char *argv0,
 
 	state->nb_maps = nb;
 	state->maps = maps;
+	state->register_block = lightrec_register_block;
+	state->emulate_block = lightrec_emulate_block;
 
 	memcpy(&state->ops, ops, sizeof(*ops));
 
@@ -2819,16 +2815,20 @@ void lightrec_set_free_ranges(struct lightrec_state *state,
 			return;
 	}
 
-	/* The blocks of the old ranges and the new are made again, with
-	 * their flags as the ranges have them now */
-	for (i = 0; i < state->nb_free; i++)
-		lightrec_invalidate(state, state->free_lo[i], state->free_len[i]);
+	/* Every block is made again, with its flags as the ranges have
+	 * them now: none made under the old ranges is left to be found */
+	lightrec_free_all_code(state);
 	for (i = 0; i < n; i++) {
 		state->free_lo[i]  = kunseg(lo[i]);
 		state->free_len[i] = len[i];
-		lightrec_invalidate(state, state->free_lo[i], len[i]);
 	}
 	state->nb_free = n;
+
+	/* The ranges are looked at only while there are any */
+	state->register_block = n ? lightrec_register_block_free
+				  : lightrec_register_block;
+	state->emulate_block = n ? lightrec_emulate_block_free
+				 : lightrec_emulate_block;
 }
 
 _Bool lightrec_in_free_block(const struct lightrec_state *state, u32 *cycle)
@@ -2838,11 +2838,16 @@ _Bool lightrec_in_free_block(const struct lightrec_state *state, u32 *cycle)
 	return state->in_free;
 }
 
+void lightrec_reset_free_cycle_count(struct lightrec_state *state, u32 cycles)
+{
+	lightrec_reset_cycle_count(state, cycles);
+	if (state->in_free)
+		state->free_cycle = cycles;
+}
+
 void lightrec_reset_cycle_count(struct lightrec_state *state, u32 cycles)
 {
 	state->current_cycle = cycles;
-	if (state->in_free)
-		state->free_cycle = cycles;
 
 	if (state->target_cycle < cycles)
 		state->target_cycle = cycles;

@@ -1262,7 +1262,7 @@ static u32 lightrec_emulate_block_list(struct lightrec_state *state,
 
 /* A block of a free range: no time passes in it, the count goes on from
  * where it was, or from where the frontend put it */
-static __attribute__((noinline)) u32
+static u32
 lightrec_emulate_free_block(struct lightrec_state *state, struct block *block,
 			    u32 offset)
 {
@@ -1280,13 +1280,8 @@ u32 lightrec_emulate_block(struct lightrec_state *state, struct block *block, u3
 {
 	u32 offset = (kunseg(pc) - kunseg(block->pc)) >> 2;
 
-	if (offset < block->nb_ops) {
-		if (unlikely(state->nb_free) && !state->in_free
-		    && block_has_flag(block, BLOCK_FREE))
-			return lightrec_emulate_free_block(state, block, offset);
-
+	if (offset < block->nb_ops)
 		return lightrec_emulate_block_list(state, block, offset);
-	}
 
 	pr_err(PC_FMT" is outside block at "PC_FMT"\n", pc, block->pc);
 
@@ -1364,4 +1359,18 @@ u32 lightrec_handle_load_delay(struct lightrec_state *state,
 	state->current_cycle += inter.cycles;
 
 	return pc;
+}
+
+/* lightrec_emulate_block() while there are free ranges
+ * (lightrec_set_free_ranges) */
+u32 lightrec_emulate_block_free(struct lightrec_state *state,
+				struct block *block, u32 pc)
+{
+	u32 offset = (kunseg(pc) - kunseg(block->pc)) >> 2;
+
+	if (!state->in_free && block_has_flag(block, BLOCK_FREE)
+	    && offset < block->nb_ops)
+		return lightrec_emulate_free_block(state, block, offset);
+
+	return lightrec_emulate_block(state, block, pc);
 }

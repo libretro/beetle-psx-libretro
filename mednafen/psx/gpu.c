@@ -1781,7 +1781,8 @@ static void GPU_SoftReset(void) /* Control command 0x00 */
 
 void GPU_Power(void)
 {
-   gpu_lane_reset();
+   if (cpu_free_capable)
+      gpu_lane_reset();
    gpu_thread_settle();
    memset(GPU.vram, 0, 512u * GPU.native_row_stride * sizeof(*GPU.vram));
    sw_vram_mark(0, 512);
@@ -2149,8 +2150,6 @@ static uint32_t   gpu_lane_tc_timing[256];
 static uint32_t   gpu_lane_timing_line;
 static bool       gpu_lane_tc_invalidated;
 static uint32_t   gpu_lane_env[6];
-/* The DMA's transfer is the free lane's (dma.c, GPU_DMAFree) */
-static bool       gpu_dma_free;
 
 /* A free lane is never short of drawing time */
 #define GPU_FREE_TIME 0x40000000
@@ -2316,15 +2315,14 @@ static void gpu_lane_set(bool free)
 static void gpu_lane_reset(void)
 {
    gpu_lane_free = false;
-   gpu_dma_free  = false;
    memset(&gpu_lane_kept, 0, sizeof(gpu_lane_kept));
    gpu_lane_kept.InCmd         = INCMD_NONE;
    gpu_lane_kept.DrawTimeAvail = GPU_FREE_TIME;
 }
 
-void GPU_DMAFree(bool free)
+void GPU_LaneGame(void)
 {
-   gpu_dma_free = free;
+   gpu_lane_set(false);
 }
 
 bool GPU_FreeLane(void)
@@ -2347,16 +2345,19 @@ static INLINE void GPU_WriteCB(uint32_t InData, uint32_t addr)
       ProcessFIFO(GPU_BlitterFIFO.in_count);
 }
 
-void GPU_Write(const int32_t timestamp, uint32_t A, uint32_t V)
+/* GP0 and GP1 from the processor. lanes: free code may be what writes
+ * (GPU_SetFreeCapable), and the lane is its own then */
+static INLINE void gpu_write(const int32_t timestamp, uint32_t A, uint32_t V,
+      const bool lanes)
 {
-   if (MDFN_UNLIKELY(cpu_free_capable) && CPU_InFree())
+   if (lanes && CPU_InFree())
    {
       gpu_lane_set(true);
       GPU.DrawTimeAvail = GPU_FREE_TIME;
    }
    else
    {
-      if (MDFN_UNLIKELY(cpu_free_capable))
+      if (lanes)
          gpu_lane_set(false);
       GPU.idle_write_seen = true;
       if(GPU.idle_virtual)
@@ -2510,18 +2511,27 @@ void GPU_Write(const int32_t timestamp, uint32_t A, uint32_t V)
    }
 }
 
+static void GPU_WriteGame(const int32_t timestamp, uint32_t A, uint32_t V)
+{
+   gpu_write(timestamp, A, V, false);
+}
+
+static void GPU_WriteLanes(const int32_t timestamp, uint32_t A, uint32_t V)
+{
+   gpu_write(timestamp, A, V, true);
+}
+
 void GPU_WriteDMA(uint32_t V, uint32_t addr)
 {
-   if (MDFN_UNLIKELY(cpu_free_capable))
-   {
-      gpu_lane_set(gpu_dma_free);
-      if (gpu_dma_free)
-         GPU.DrawTimeAvail = GPU_FREE_TIME;
-      else
-         GPU.idle_write_seen = true;
-   }
-   else
-      GPU.idle_write_seen = true;
+   GPU.idle_write_seen = true;
+   GPU_WriteCB(V, addr);
+}
+
+/* A word of a free transfer's (dma.c): on the free lane */
+void GPU_WriteDMAFree(uint32_t V, uint32_t addr)
+{
+   gpu_lane_set(true);
+   GPU.DrawTimeAvail = GPU_FREE_TIME;
    GPU_WriteCB(V, addr);
 }
 
@@ -2556,19 +2566,20 @@ static INLINE uint32_t GPU_ReadData(void)
 
 uint32_t GPU_ReadDMA(void)
 {
-   if (MDFN_UNLIKELY(cpu_free_capable))
-      gpu_lane_set(gpu_dma_free);
    if(GPU.InCmd != INCMD_FBREAD)
       return GPU.DataReadBuffer;
    return GPU_ReadData();
 }
 
-uint32_t GPU_Read(const int32_t timestamp, uint32_t A)
+uint32_t GPU_ReadDMAFree(void)
+{
+   gpu_lane_set(true);
+   return GPU_ReadDMA();
+}
+
+static uint32_t GPU_ReadGame(const int32_t timestamp, uint32_t A)
 {
    uint32_t ret = 0;
-
-   if (MDFN_UNLIKELY(cpu_free_capable))
-      gpu_lane_set(CPU_InFree());
 
 
    if(A & 4)   /* Status */
@@ -2627,6 +2638,12 @@ uint32_t GPU_Read(const int32_t timestamp, uint32_t A)
    }
 
    return(ret >> ((A & 3) * 8));
+}
+
+static uint32_t GPU_ReadLanes(const int32_t timestamp, uint32_t A)
+{
+   gpu_lane_set(CPU_InFree());
+   return GPU_ReadGame(timestamp, A);
 }
 
 /* RGB555 conversion over a contiguous range of one scaled VRAM row. */
@@ -2956,7 +2973,7 @@ enum
 
 static int32_t GPU_UpdateInt(const int32_t sys_timestamp, int mode);
 
-int32_t GPU_Update(const int32_t sys_timestamp)
+static int32_t GPU_UpdateGame(const int32_t sys_timestamp)
 {
    return GPU_UpdateInt(sys_timestamp, GPU_UPD_EVENT);
 }
@@ -2991,7 +3008,7 @@ static INLINE void GPU_CatchUp(void)
       GPU_UpdateInt(GPU.idle_last, GPU_UPD_CATCHUP);
 }
 
-int32_t GPU_VirtualAdvance(const int32_t event_time)
+static int32_t GPU_VirtualAdvanceGame(const int32_t event_time)
 {
    int32_t nt;
 
@@ -3017,7 +3034,7 @@ bool GPU_EventVirtual(void)
    return GPU.idle_virtual;
 }
 
-void GPU_WakeVirtual(void)
+static void GPU_WakeVirtualGame(void)
 {
    if(!GPU.idle_virtual)
       return;
@@ -3041,10 +3058,6 @@ static int32_t GPU_UpdateInt(const int32_t sys_timestamp, int mode)
    const uint32_t dmc = (GPU.DisplayMode & 0x40) ? 4 : (GPU.DisplayMode & 0x3);
    const uint32_t dmw = 2800 / DotClockRatios[dmc];   /* Must be <= 768 */
    int32_t sys_clocks = sys_timestamp - GPU.lastts;
-
-   /* the game's time drives the game's lane */
-   if (MDFN_UNLIKELY(cpu_free_capable))
-      gpu_lane_set(false);
 
    if(!sys_clocks)
       goto TheEnd;
@@ -4126,18 +4139,7 @@ static void gpu_restore_state_p3(bool upload_all, bool restore_vram)
 }
 
 
-static int gpu_state_action(StateMem *sm, int load, int data_only);
-
-int GPU_StateAction(StateMem *sm, int load, int data_only)
-{
-   /* a state is the game's lane; the free one starts empty after a load */
-   gpu_lane_set(false);
-   if (load)
-      gpu_lane_reset();
-   return gpu_state_action(sm, load, data_only);
-}
-
-static int gpu_state_action(StateMem *sm, int load, int data_only)
+static int GPU_StateActionGame(StateMem *sm, int load, int data_only)
 {
    /* Retain pending UV corrections; adjusted vertices cannot reconstruct them.
     * Neutral defaults keep older states from inheriting a previous draw. */
@@ -4432,9 +4434,58 @@ uint32_t GPU_get_crop_window(void)
 
 bool GPU_DMACanWrite(void)
 {
-   if (MDFN_UNLIKELY(cpu_free_capable))
-      gpu_lane_set(gpu_dma_free);
    return CalcFIFOReadyBit();
+}
+
+/* The game's time drives the game's lane */
+static int32_t GPU_UpdateLanes(const int32_t sys_timestamp)
+{
+   gpu_lane_set(false);
+   return GPU_UpdateGame(sys_timestamp);
+}
+
+static int32_t GPU_VirtualAdvanceLanes(const int32_t event_time)
+{
+   gpu_lane_set(false);
+   return GPU_VirtualAdvanceGame(event_time);
+}
+
+static void GPU_WakeVirtualLanes(void)
+{
+   gpu_lane_set(false);
+   GPU_WakeVirtualGame();
+}
+
+/* A state is the game's lane; the free one starts empty after a load */
+static int GPU_StateActionLanes(StateMem *sm, int load, int data_only)
+{
+   gpu_lane_set(false);
+   if (load)
+      gpu_lane_reset();
+   return GPU_StateActionGame(sm, load, data_only);
+}
+
+/* The GPU as the processor and the events reach it: the console's own,
+ * and with a disc that has patches (free code can run: cpu.h) the entries
+ * that put the right lane in first (the DMA puts the game's in itself
+ * where it comes in: dma.c). Chosen here, once, so that without
+ * such a disc nothing looks */
+void     (*GPU_Write)(const int32_t timestamp, uint32_t A, uint32_t V) = GPU_WriteGame;
+uint32_t (*GPU_Read)(const int32_t timestamp, uint32_t A) = GPU_ReadGame;
+int32_t  (*GPU_Update)(const int32_t sys_timestamp) = GPU_UpdateGame;
+int      (*GPU_StateAction)(StateMem *sm, int load, int data_only) = GPU_StateActionGame;
+int32_t  (*GPU_VirtualAdvance)(const int32_t event_time) = GPU_VirtualAdvanceGame;
+void     (*GPU_WakeVirtual)(void) = GPU_WakeVirtualGame;
+
+void GPU_SetFreeCapable(bool capable)
+{
+   gpu_lane_reset();
+   GPU_Write       = capable ? GPU_WriteLanes : GPU_WriteGame;
+   GPU_Read        = capable ? GPU_ReadLanes : GPU_ReadGame;
+   GPU_Update         = capable ? GPU_UpdateLanes : GPU_UpdateGame;
+   GPU_VirtualAdvance = capable ? GPU_VirtualAdvanceLanes : GPU_VirtualAdvanceGame;
+   GPU_WakeVirtual    = capable ? GPU_WakeVirtualLanes : GPU_WakeVirtualGame;
+   GPU_StateAction    = capable ? GPU_StateActionLanes : GPU_StateActionGame;
 }
 
 /* A partial GP0 upload already wrote its prefix to CPU VRAM. Its GPU

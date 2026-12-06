@@ -356,10 +356,23 @@ void GPU_GetModulateStats(uint64_t *pixels, uint64_t *sat_pixels,
 extern "C" {
 #endif
 
+/* A pointer the bus and the devices call a device's entry through: kept
+ * to this library, so a call through it is one instruction as the call of
+ * the function was */
+#ifndef PSX_ENTRY
+#if defined(__GNUC__) && !defined(_WIN32) && !defined(__CYGWIN__)
+#define PSX_ENTRY __attribute__((visibility("hidden")))
+#else
+#define PSX_ENTRY
+#endif
+#endif
+
 void     GPU_WriteDMA(uint32_t V, uint32_t addr);
 uint32_t GPU_ReadDMA(void);
 bool     GPU_DMACanWrite(void);
-int32_t  GPU_Update(const int32_t sys_timestamp);
+/* (GPU_Update, GPU_Write, GPU_Read, GPU_VirtualAdvance and GPU_WakeVirtual
+ * are reached through pointers: see GPU_SetFreeCapable) */
+extern PSX_ENTRY int32_t (*GPU_Update)(const int32_t sys_timestamp);
 
 /* Puts the GPU back on its regular update cadence before something
  * changes the state its idle schedule relied on. from_cpu: the caller is
@@ -374,11 +387,11 @@ void GPU_WakeFromIdle(bool from_cpu);
 void GPU_UpdatePassive(const int32_t sys_timestamp);
 
 /* The event handler's path for the virtual GPU event. */
-int32_t GPU_VirtualAdvance(const int32_t event_time);
+extern PSX_ENTRY int32_t (*GPU_VirtualAdvance)(const int32_t event_time);
 
 /* Bring the GPU's state to the last grid point its cadence ran and make
  * its event real (PSX_WakeVirtual's second half). */
-void GPU_WakeVirtual(void);
+extern PSX_ENTRY void (*GPU_WakeVirtual)(void);
 
 /* True while the GPU's event is virtual. */
 bool GPU_EventVirtual(void);
@@ -428,9 +441,9 @@ void GPU_Power(void);
 
 void GPU_ResetTS(void);
 
-void GPU_Write(const int32_t timestamp, uint32_t A, uint32_t V);
+extern PSX_ENTRY void (*GPU_Write)(const int32_t timestamp, uint32_t A, uint32_t V);
 
-uint32_t GPU_Read(const int32_t timestamp, uint32_t A);
+extern PSX_ENTRY uint32_t (*GPU_Read)(const int32_t timestamp, uint32_t A);
 
 void GPU_StartFrame(EmulateSpecStruct *espec_arg);
 /* Whether the deferred 480i scanout fills rows [0, lines) at one line
@@ -451,7 +464,7 @@ void GPU_InvalidateScanoutCache(void);
  * across the whole of the loan. */
 bool GPU_LoanComplete(int32_t lines);
 
-int GPU_StateAction(StateMem *sm, int load, int data_only);
+extern PSX_ENTRY int (*GPU_StateAction)(StateMem *sm, int load, int data_only);
 
 /* Software drawing on a thread of its own (gpu_thread.c).  Once per frame,
  * before it starts: 0, draw inline; -1, on the GPU thread, with band lanes
@@ -471,11 +484,19 @@ void     GPU_ThreadSettle(void);
 
 void GPU_set_visible_scanlines(int sls, int sle); // Beetle PSX addition
 
-/* The DMA's transfers to and from the GPU are free code's (dma.c), until
- * called with false: on the GPU's free lane, see gpu.c */
-void GPU_DMAFree(bool free);
+/* A free transfer's words to and from the GPU (dma.c): on the GPU's free
+ * lane, see gpu.c */
+void     GPU_WriteDMAFree(uint32_t V, uint32_t addr);
+uint32_t GPU_ReadDMAFree(void);
+/* The game's lane in, for what the game's time or the game's code drives
+ * (the DMA, where it comes in) */
+void GPU_LaneGame(void);
 /* The free lane is in the GPU */
 bool GPU_FreeLane(void);
+/* Free code can run (a disc that has patches: cpu.h) or cannot: the
+ * entries the processor and the DMA reach the GPU by are the ones that
+ * look for it, or the console's own */
+void GPU_SetFreeCapable(bool capable);
 
 #ifdef __cplusplus
 }

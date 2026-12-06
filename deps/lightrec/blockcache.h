@@ -16,6 +16,7 @@ struct block * lightrec_find_block_from_lut(struct blockcache *cache,
 u16 lightrec_get_lut_entry(const struct block *block);
 
 void lightrec_register_block(struct blockcache *cache, struct block *block);
+void lightrec_register_block_free(struct blockcache *cache, struct block *block);
 void lightrec_unregister_block(struct blockcache *cache, struct block *block);
 
 struct blockcache * lightrec_blockcache_init(struct lightrec_state *state);

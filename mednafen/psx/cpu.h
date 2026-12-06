@@ -155,13 +155,26 @@ void    CPU_Destroy(PS_CPU *self);
 
 void              CPU_SetFastMap(PS_CPU *self, void *region_mem, uint32_t region_address, uint32_t region_size);
 void              CPU_SetPatchMemory(PS_CPU *self, void *mem, uint32_t size);
-int32_t CPU_Run        (PS_CPU *self, int32_t timestamp_in);
+/* (reached through a pointer: the console's own, or with a disc that has
+ * patches the one that knows free code, CPU_SetKeepRAM; kept to this
+ * library, so the call is one instruction as the function's was) */
+#ifndef PSX_ENTRY
+#if defined(__GNUC__) && !defined(_WIN32) && !defined(__CYGWIN__)
+#define PSX_ENTRY __attribute__((visibility("hidden")))
+#else
+#define PSX_ENTRY
+#endif
+#endif
+extern PSX_ENTRY int32_t (*CPU_Run)(PS_CPU *self, int32_t timestamp_in);
 void              CPU_Power      (PS_CPU *self);
 void              CPU_AssertIRQ_method(PS_CPU *self, unsigned which, bool asserted);
 void              CPU_SetHalt_method  (PS_CPU *self, bool status);
 void              CPU_SetBIU     (PS_CPU *self, uint32_t val);
 uint32_t          CPU_GetBIU     (PS_CPU *self);
 int               CPU_StateAction(PS_CPU *self, StateMem *sm, const unsigned load, const bool data_only);
+/* The part of a state that is free code's (CPU_SetFreeRanges,
+ * CPU_FreeSection): for a disc that has patches, after CPU_StateAction */
+int               CPU_FreeStateAction(StateMem *sm, const unsigned load, const bool data_only);
 #ifdef HAVE_LIGHTREC
 void              CPU_LightrecClear_method(PS_CPU *self, uint32_t addr, uint32_t size);
 #endif
@@ -219,6 +232,9 @@ void CPU_FreeSection(unsigned mode, int32_t timestamp);
 /* Storage for the console's RAM a section opened with 2 puts back at its
  * close (2 MiB; NULL for none): given with a disc that has patches */
 void CPU_SetKeepRAM(uint8_t *ram);
+/* A device about to write the console's RAM for free code (the DMA's free
+ * transfers): what a section opened with 2 puts back there is kept */
+void CPU_KeepRAMWrite(uint32_t address);
 
 /* The processor is running free code (a free range's or a section's): the
  * GPU and DMA work it starts is free too (gpu.c, dma.c) */

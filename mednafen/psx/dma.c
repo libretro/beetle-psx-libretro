@@ -171,7 +171,7 @@ int32_t DMA_VirtualAdvance(const int32_t event_time)
    return (event_time + CalcNextEvent(0x10000000));
 }
 
-void DMA_WakeVirtual(void)
+static void DMA_WakeVirtualGame(void)
 {
    if(!idle_virtual)
       return;
@@ -707,6 +707,7 @@ static INLINE void dma_free_write(uint32_t addr, uint32_t v,
       return;
    }
    addr &= 0x1FFFFC;
+   CPU_KeepRAMWrite(addr);
    MASMEM_WriteU32(MainRAM, addr, v);
    if (addr < *inv_min)
       *inv_min = addr;
@@ -750,7 +751,6 @@ static void DMA_FreeRun(unsigned ch)
       uint32_t at = c->BaseAddr & 0xFFFFFF;
       uint32_t packets;
 
-      GPU_DMAFree(true);
       for (packets = 0; !dma_free_list_end(at) && packets < 0x100000;
             packets++)
       {
@@ -760,10 +760,9 @@ static void DMA_FreeRun(unsigned ch)
 
          for (i = 0; i < n; i++, w = (w + 4) & 0xFFFFFF)
             if (cc & 0x1)
-               GPU_WriteDMA(dma_free_read(w), w);
+               GPU_WriteDMAFree(dma_free_read(w), w);
          at = header & 0xFFFFFF;
       }
-      GPU_DMAFree(false);
       c->BaseAddr = 0xFFFFFF;
    }
    else
@@ -777,16 +776,14 @@ static void DMA_FreeRun(unsigned ch)
          words = (c->BlockControl & 0xFFFF) * (blocks ? blocks : 0x10000);
          c->BlockControl &= 0xFFFF;
       }
-      GPU_DMAFree(true);
       for (i = 0; i < words; i++)
       {
          if (cc & 0x1)
-            GPU_WriteDMA(dma_free_read(addr), addr);
+            GPU_WriteDMAFree(dma_free_read(addr), addr);
          else
-            dma_free_write(addr, GPU_ReadDMA(), &inv_min, &inv_max);
+            dma_free_write(addr, GPU_ReadDMAFree(), &inv_min, &inv_max);
          addr = (addr + step) & 0xFFFFFC;
       }
-      GPU_DMAFree(false);
       c->BaseAddr = addr;
    }
 
@@ -892,18 +889,15 @@ static int32_t DMA_UpdateInt(const int32_t timestamp, bool from_event)
    return (timestamp + CalcNextEvent(0x10000000));
 }
 
-int32_t DMA_Update(const int32_t timestamp)
+static int32_t DMA_UpdateGame(const int32_t timestamp)
 {
    return DMA_UpdateInt(timestamp, true);
 }
 
-void DMA_Write(const int32_t timestamp, uint32_t A, uint32_t V)
+static void DMA_WriteGame(const int32_t timestamp, uint32_t A, uint32_t V)
 {
    bool will_set_event = false;
    int ch = (A & 0x7F) >> 4;
-
-   if (MDFN_UNLIKELY(cpu_free_capable) && CPU_InFree() && DMA_FreeWrite(A, V))
-      return;
 
    /* FIXME if we ever have "accurate" bus emulation */
    V <<= (A & 3) * 8;
@@ -1021,22 +1015,32 @@ void DMA_Write(const int32_t timestamp, uint32_t A, uint32_t V)
       PSX_SetEventNT(PSX_EVENT_DMA, timestamp + CalcNextEvent(0x10000000));
 }
 
-uint32_t DMA_Read(const int32_t timestamp, uint32_t A)
+static void DMA_WriteFree(const int32_t timestamp, uint32_t A, uint32_t V)
+{
+   if (CPU_InFree() && DMA_FreeWrite(A, V))
+      return;
+   /* the game's transfers go by the GPU's lane of the game's */
+   GPU_LaneGame();
+   DMA_WriteGame(timestamp, A, V);
+}
+
+static int32_t DMA_UpdateLanes(const int32_t timestamp)
+{
+   GPU_LaneGame();
+   return DMA_UpdateInt(timestamp, true);
+}
+
+static void DMA_WakeVirtualLanes(void)
+{
+   GPU_LaneGame();
+   DMA_WakeVirtualGame();
+}
+
+static uint32_t DMA_ReadGame(const int32_t timestamp, uint32_t A)
 {
    
    int ch = (A & 0x7F) >> 4;
    uint32_t ret = 0;
-
-   if (MDFN_UNLIKELY(cpu_free_capable) && CPU_InFree() && ch != 7 && DMA_FreeChannel(ch))
-   {
-      switch(A & 0xC)
-      {
-         case 0x0: ret = DMAFree[ch].BaseAddr;     break;
-         case 0x4: ret = DMAFree[ch].BlockControl; break;
-         default:  ret = DMAFree[ch].ChanControl;  break;
-      }
-      return (ret >> ((A & 3) * 8));
-   }
 
    switch(A & 0xC)
    {
@@ -1064,6 +1068,42 @@ uint32_t DMA_Read(const int32_t timestamp, uint32_t A)
    }
 
    return (ret >> ((A & 3) * 8));
+}
+
+static uint32_t DMA_ReadFree(const int32_t timestamp, uint32_t A)
+{
+   const int ch = (A & 0x7F) >> 4;
+
+   if (CPU_InFree() && ch != 7 && DMA_FreeChannel(ch))
+   {
+      uint32_t ret;
+      switch(A & 0xC)
+      {
+         case 0x0: ret = DMAFree[ch].BaseAddr;     break;
+         case 0x4: ret = DMAFree[ch].BlockControl; break;
+         default:  ret = DMAFree[ch].ChanControl;  break;
+      }
+      return (ret >> ((A & 3) * 8));
+   }
+   return DMA_ReadGame(timestamp, A);
+}
+
+/* The DMA as the processor and the events reach it: the console's own,
+ * and with a disc that has patches (free code can run: cpu.h) the entries
+ * that look for it first and put the GPU's lane of the game's in for the
+ * game's transfers. Chosen here, once, so that without such a disc
+ * nothing looks */
+void     (*DMA_Write)(const int32_t timestamp, uint32_t A, uint32_t V) = DMA_WriteGame;
+uint32_t (*DMA_Read)(const int32_t timestamp, uint32_t A) = DMA_ReadGame;
+int32_t  (*DMA_Update)(const int32_t timestamp) = DMA_UpdateGame;
+void     (*DMA_WakeVirtual)(void) = DMA_WakeVirtualGame;
+
+void DMA_SetFreeCapable(bool capable)
+{
+   DMA_Write       = capable ? DMA_WriteFree : DMA_WriteGame;
+   DMA_Read        = capable ? DMA_ReadFree : DMA_ReadGame;
+   DMA_Update      = capable ? DMA_UpdateLanes : DMA_UpdateGame;
+   DMA_WakeVirtual = capable ? DMA_WakeVirtualLanes : DMA_WakeVirtualGame;
 }
 
 #define SFDMACH(n)	SFVARN(DMACH[n].BaseAddr, #n "BaseAddr"),		\

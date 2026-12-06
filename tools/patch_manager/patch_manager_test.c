@@ -1678,6 +1678,180 @@ static void keep_test(struct core *c)
 }
 
 
+/* What a section opened with 2 puts back is all the section changed:
+ * words, bytes and halves the processor stored in many pages, an ordering
+ * table the DMA cleared, the GTE and the scratchpad; and a state saved
+ * while the section is open goes on to the same end, also loaded by the
+ * other CPU core (tools/patch_manager/section_test.S) */
+static const uint32_t section_program[] = {
+   0x3C081F80u, 0x3C0A8000u, 0x40026000u, 0x3C014000u, 0x00411025u, 0x40826000u,
+   0x00000000u, 0x3C020800u, 0xAD0210F0u, 0x8D420400u, 0x00000000u, 0x1040FFFDu,
+   0x00000000u, 0x3C021234u, 0x34425678u, 0x48C20000u, 0x34030ABCu, 0x48834800u,
+   0xAD020000u, 0x34020001u, 0xAD420410u, 0x8D420408u, 0x00000000u, 0x1040FFFDu,
+   0x00000000u, 0x8D4E0404u, 0x8D580424u, 0x8D590428u, 0xAD0E2068u, 0x48C00000u,
+   0x48804800u, 0xAD000000u, 0x3C0B8010u, 0x3C0C8018u, 0xAD6B0000u, 0x256B1004u,
+   0x0179102Bu, 0x1440FFFCu, 0x00000000u, 0x3402005Au, 0xA1821001u, 0x3402A55Au,
+   0xA5822002u, 0x3C02CAFEu, 0x3442F00Du, 0xA9823004u, 0xB9823001u, 0x3C020019u,
+   0x34420040u, 0xAD0210E0u, 0x34020010u, 0xAD0210E4u, 0x3C021100u, 0x34420002u,
+   0xAD0210E8u, 0x34020001u, 0xAD42041Cu, 0x8D4F0414u, 0x00000000u, 0x11E00006u,
+   0x00000000u, 0xAD002060u, 0x8D420420u, 0x00000000u, 0x1040FFFCu, 0x00000000u,
+   0xAD002068u, 0x2718FFFFu, 0x1F00FFD7u, 0x00000000u, 0x48420000u, 0x48034800u,
+   0xAD420500u, 0xAD430504u, 0x8D020000u, 0x00000000u, 0xAD420508u, 0x34020001u,
+   0xAD420418u, 0x1000FFFFu, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u
+};
+
+#define SECTION_RAM 0x200000
+
+/* The program run to its end: the RAM as it was before the section in
+ * before, as it is after in after. wait: it waits in the section, where a
+ * state is saved (to state, *size its size) or, when *size is set, the
+ * one given is loaded in place of running to there. times sections are
+ * made, each storing in the pages up to the address end */
+static int section_run_n(struct core *c, uint32_t mode, int wait,
+      uint8_t *before, uint8_t *after, uint8_t *state, size_t *size,
+      uint32_t times, uint32_t end)
+{
+   uint8_t *ram;
+   unsigned i;
+   int ok = 0;
+
+   opt_value = NULL;
+   if (!load(c, "pm_patched.cue"))
+      return 0;
+   ram = (uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   if (!ram)
+      return 0;
+   c->run();
+   if (state && *size)
+   {
+      c->run();
+      if (!c->unserialize(state, *size))
+      {
+         unload(c);
+         return 0;
+      }
+   }
+   else
+   {
+      wr32(ram, 0x404, mode);
+      wr32(ram, 0x414, (uint32_t)wait);
+      wr32(ram, 0x424, times);
+      wr32(ram, 0x428, end);
+      wr32(ram, 0x400, 1);
+      for (i = 0; i < 10 && !rd32(ram, 0x410); i++)
+         c->run();
+      wr32(ram, 0x408, 1);
+      if (before)
+         memcpy(before, ram, SECTION_RAM);
+      if (wait)
+      {
+         for (i = 0; i < 10 && !rd32(ram, 0x41c); i++)
+            c->run();
+         if (!rd32(ram, 0x41c))
+         {
+            unload(c);
+            return 0;
+         }
+         if (state)
+         {
+            *size = c->serialize_size();
+            if (!*size || !c->serialize(state, *size))
+            {
+               unload(c);
+               return 0;
+            }
+         }
+      }
+   }
+   if (wait)
+      wr32(ram, 0x420, 1);
+   for (i = 0; i < 10 && !rd32(ram, 0x418); i++)
+      c->run();
+   ok = rd32(ram, 0x418) == 1;
+   memcpy(after, ram, SECTION_RAM);
+   unload(c);
+   return ok;
+}
+
+static int section_run(struct core *c, uint32_t mode, int wait,
+      uint8_t *before, uint8_t *after, uint8_t *state, size_t *size)
+{
+   return section_run_n(c, mode, wait, before, after, state, size, 1,
+         0x80180000u);
+}
+
+/* after is before but for what the program stores once the section is
+ * closed */
+static int section_put_back(const uint8_t *before, const uint8_t *after)
+{
+   uint32_t a;
+   for (a = 0; a < SECTION_RAM; a += 4)
+   {
+      if (a == 0x418 || (a >= 0x500 && a < 0x50C))
+         continue;
+      if (rd32(before, a) != rd32(after, a))
+      {
+         if (getenv("PM_VERBOSE"))
+            printf("  0x%06x: %08x before, %08x after\n", (unsigned)a,
+                  (unsigned)rd32(before, a), (unsigned)rd32(after, a));
+         return 0;
+      }
+   }
+   return rd32(after, 0x500) == 0x12345678u && rd32(after, 0x504) == 0xABCu
+      && rd32(after, 0x508) == 0x12345678u;
+}
+
+static void section_test(struct core *c, const char *dynarec)
+{
+   static uint8_t before[SECTION_RAM], after[SECTION_RAM], other[SECTION_RAM];
+   static uint8_t state[32u << 20];
+   size_t size = 0;
+
+   write_bios(section_program,
+         sizeof(section_program) / sizeof(section_program[0]));
+   check(section_run(c, 2, 0, before, after, NULL, NULL)
+         && section_put_back(before, after),
+         "a section opened with 2 puts back all it changed");
+   check(section_run(c, 1, 0, before, after, NULL, NULL)
+         && !rd32(after, 0x500) && !rd32(after, 0x504) && !rd32(after, 0x508)
+         && rd32(after, 0x41c) == 1
+         && rd32(after, 0x100000) == 0x80100000u
+         && rd32(after, 0x17F1FC) == 0x8017F1FCu
+         && after[0x181001] == 0x5A && rd32(after, 0x182000) == 0xA55A0000u
+         && rd32(after, 0x183000) == 0xFEF00D00u
+         && rd32(after, 0x183004) == (rd32(before, 0x183004) & 0xFFFFFF00u) + 0xCAu
+         && rd32(after, 0x190040) == 0x0019003Cu
+         && rd32(after, 0x190004) == 0x00FFFFFFu,
+         "a section opened with 1 leaves all of it");
+   check(section_run(c, 2, 1, before, after, state, &size)
+         && section_put_back(before, after),
+         "a section that waits puts back all it changed");
+   check(size && section_run(c, 2, 1, NULL, other, state, &size)
+         && !memcmp(after, other, SECTION_RAM),
+         "a state saved in an open section goes on as the run did");
+   if (getenv("PM_VERBOSE"))
+   {
+      /* what a section that puts back costs the host: 2000 of them, each
+       * storing in 13 pages, against 2000 that put nothing back */
+      clock_t t0 = clock(), t1, t2;
+      int ok     = section_run_n(c, 2, 0, NULL, other, NULL, NULL, 2000,
+            0x80108000u);
+      t1 = clock();
+      ok = ok && section_run_n(c, 1, 0, NULL, other, NULL, NULL, 2000,
+            0x80108000u);
+      t2 = clock();
+      printf("  a section opened with 2: %.1f us of the host each%s\n",
+            ((double)(t1 - t0) - (double)(t2 - t1)) * 1e6 / CLOCKS_PER_SEC
+            / 2000.0, ok ? "" : " (not run to the end)");
+   }
+   /* and under the other CPU core */
+   extra_value = strcmp(dynarec, "disabled") ? "disabled" : "execute";
+   check(size && section_run(c, 2, 1, NULL, other, state, &size)
+         && !memcmp(after, other, SECTION_RAM),
+         "and loaded by the other CPU core");
+   extra_value = dynarec;
+   write_bios(idle_loop, sizeof(idle_loop) / sizeof(idle_loop[0]));
+}
 
 /* Free code and free sections (PATCH_MANAGER_FREE_PORT) on a CPU core */
 static int free_mode(const char *core_path, const char *serial,
@@ -1711,6 +1885,7 @@ static int free_mode(const char *core_path, const char *serial,
    free_test(&c, game);
    gpu_free_test(&c, game);
    keep_test(&c);
+   section_test(&c, dynarec);
    extra_key = extra_value = NULL;
    return failures != 0;
 }

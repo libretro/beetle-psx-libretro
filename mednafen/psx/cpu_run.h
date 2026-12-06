@@ -4,6 +4,24 @@
  * CPU_FreeSection). cpu.c defines CPU_RUN_NAME, CPU_RUN_FREE,
  * CPU_FREE_FETCH() and CPU_FREE_END() before each inclusion. */
 
+/* The processor's stores: with free code, a section that puts the
+ * console's RAM back is told of each first */
+#undef CPU_WRITE_u8
+#undef CPU_WRITE_u16
+#undef CPU_WRITE_u32
+#if CPU_RUN_FREE
+#define CPU_WRITE_u8(ts, a, v) \
+   do { CPU_KEEP_STORE(a); WriteMemory_u8((ts), (a), (v)); } while (0)
+#define CPU_WRITE_u16(ts, a, v) \
+   do { CPU_KEEP_STORE(a); WriteMemory_u16((ts), (a), (v)); } while (0)
+#define CPU_WRITE_u32(ts, a, v, ds24) \
+   do { CPU_KEEP_STORE(a); WriteMemory_u32((ts), (a), (v), (ds24)); } while (0)
+#else
+#define CPU_WRITE_u8(ts, a, v)        WriteMemory_u8((ts), (a), (v))
+#define CPU_WRITE_u16(ts, a, v)       WriteMemory_u16((ts), (a), (v))
+#define CPU_WRITE_u32(ts, a, v, ds24) WriteMemory_u32((ts), (a), (v), (ds24))
+#endif
+
 static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 {
    int32_t timestamp = timestamp_in;
@@ -879,7 +897,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	 if (PGXP_GetModes() & PGXP_MODE_GTE)
             PGXP_GTE_SWC2(instr, value, address);
 
-	 WriteMemory_u32(&timestamp, address, value, false);
+	 CPU_WRITE_u32(&timestamp, address, value, false);
 	}
 	DO_LDS();
     END_OPF;
@@ -1797,7 +1815,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 
 	address = GPR[rs] + immediate;
 
-	WriteMemory_u8(&timestamp, address, GPR[rt]);
+	CPU_WRITE_u8(&timestamp, address, GPR[rt]);
 
 	if (PGXP_GetModes() & PGXP_MODE_MEMORY)
 		PGXP_CPU_SB(instr, GPR[rt], address);
@@ -1825,7 +1843,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	 new_PC = CPU_Exception(EXCEPTION_ADES, PC, new_PC, instr);
 	}
 	else
-	 WriteMemory_u16(&timestamp, address, GPR[rt]);
+	 CPU_WRITE_u16(&timestamp, address, GPR[rt]);
 
 	if (PGXP_GetModes() & PGXP_MODE_MEMORY)
 		PGXP_CPU_SH(instr, GPR[rt], address);
@@ -1859,7 +1877,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	 if (PGXP_GetModes() & PGXP_MODE_MEMORY)
 		PGXP_CPU_SW(instr, GPR[rt], address);
 
-	 WriteMemory_u32(&timestamp, address, GPR[rt], false);
+	 CPU_WRITE_u32(&timestamp, address, GPR[rt], false);
 	}
 
 	DO_LDS();
@@ -1930,16 +1948,16 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 
 	switch(address & 0x3)
 	{
-	 case 0: WriteMemory_u8(&timestamp, address & ~3, GPR[rt] >> 24);
+	 case 0: CPU_WRITE_u8(&timestamp, address & ~3, GPR[rt] >> 24);
 		 break;
 
-	 case 1: WriteMemory_u16(&timestamp, address & ~3, GPR[rt] >> 16);
+	 case 1: CPU_WRITE_u16(&timestamp, address & ~3, GPR[rt] >> 16);
 	         break;
 
-	 case 2: WriteMemory_u32(&timestamp, address & ~3, GPR[rt] >> 8, true);
+	 case 2: CPU_WRITE_u32(&timestamp, address & ~3, GPR[rt] >> 8, true);
 		 break;
 
-	 case 3: WriteMemory_u32(&timestamp, address & ~3, GPR[rt] >> 0, false);
+	 case 3: CPU_WRITE_u32(&timestamp, address & ~3, GPR[rt] >> 0, false);
 		 break;
 	}
         if (PGXP_GetModes() & PGXP_MODE_MEMORY)
@@ -2012,16 +2030,16 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 
 	switch(address & 0x3)
 	{
-	 case 0: WriteMemory_u32(&timestamp, address, GPR[rt], false);
+	 case 0: CPU_WRITE_u32(&timestamp, address, GPR[rt], false);
 		 break;
 
-	 case 1: WriteMemory_u32(&timestamp, address, GPR[rt], true);
+	 case 1: CPU_WRITE_u32(&timestamp, address, GPR[rt], true);
 		 break;
 
-	 case 2: WriteMemory_u16(&timestamp, address, GPR[rt]);
+	 case 2: CPU_WRITE_u16(&timestamp, address, GPR[rt]);
 	         break;
 
-	 case 3: WriteMemory_u8(&timestamp, address, GPR[rt]);
+	 case 3: CPU_WRITE_u8(&timestamp, address, GPR[rt]);
 		 break;
 	}
 
@@ -2058,6 +2076,9 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	  * its next event */
 	 if(cpu_free_on)
 	 {
+	  /* (time passes, and devices may write) */
+	  if(cpu_keep)
+	   cpu_keep_complete();
 	  if(timestamp < next_event_ts)
 	   timestamp = next_event_ts;
 	  cpu_free_ts = timestamp;
@@ -2091,6 +2112,12 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
      print_for_big_ass_debugger(timestamp, PC);
 #endif
  } while(MDFN_LIKELY(PSX_EventHandler(timestamp)));
+
+#if CPU_RUN_FREE
+ /* between runs the frontend may write the console's RAM */
+ if(cpu_keep)
+  cpu_keep_complete();
+#endif
 
  if(gte_ts_done > 0)
   gte_ts_done -= timestamp;

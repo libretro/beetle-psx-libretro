@@ -210,6 +210,8 @@ static const uint8_t cpu_MULT_Tab24[24] =
 static uint32_t CPU_Exception(uint32_t code, uint32_t PC, const uint32_t NP, const uint32_t instr);
 static int32_t CPU_RunReal(PS_CPU *self, int32_t timestamp_in);
 static int32_t CPU_RunRealFree(PS_CPU *self, int32_t timestamp_in);
+static int32_t CPU_RunGame(PS_CPU *self, int32_t timestamp_in);
+static int32_t CPU_RunFree(PS_CPU *self, int32_t timestamp_in);
 
 /* Code the program's time does not pass in: see CPU_SetFreeRanges and
  * CPU_FreeSection */
@@ -232,6 +234,16 @@ static uint8_t  cpu_keep_scratch[1024];
 /* The console's RAM as it was when a section opened with 2: storage the
  * frontend side gives with a disc that has patches (CPU_SetKeepRAM) */
 static uint8_t *cpu_keep_ram;
+/* Which of its pages cpu_keep_ram holds while the section's writes are
+ * followed (the interpreter sees every one: a page is kept as the first
+ * write to it comes, and only those are looked at when the section
+ * closes); not followed, it holds them all. Armed: followed from the
+ * section's first instruction, after which no time passes for a device to
+ * write in */
+static uint32_t cpu_keep_map[0x200000 / 0x1000 / 32];
+static bool     cpu_keep_track;
+static bool     cpu_keep_arm;
+static void     cpu_keep_complete(void);
 /* A disc that has patches: the run loop that knows free code (cpu.h) */
 bool cpu_free_capable;
 /* The time a section was opened at: its time, on either CPU core */
@@ -288,6 +300,7 @@ static void CPU_SwitchCP0(uint32_t *regs)
    cpu_CP0p = bank;
 }
 static int32_t lightrec_plugin_execute(PS_CPU *self, int32_t timestamp);
+static int32_t lightrec_plugin_execute_free(PS_CPU *self, int32_t timestamp);
 static void    lightrec_plugin_shutdown(void);
 #endif
 
@@ -346,8 +359,7 @@ static INLINE void CPU_RecalcIPCache(void)
 {
    IPCache = 0;
 
-   /* not in a free section, where no time passes for it to come in */
-   if ((CP0.SR & CP0.CAUSE & 0xFF00) && (CP0.SR & 1) && !cpu_free_section)
+   if ((CP0.SR & CP0.CAUSE & 0xFF00) && (CP0.SR & 1))
       IPCache = 0x80;
 
    if (Halted || cpu_Idle)
@@ -356,6 +368,9 @@ static INLINE void CPU_RecalcIPCache(void)
 
 void CPU_Idle(void)
 {
+   /* time passes, and devices may write */
+   if (cpu_keep)
+      cpu_keep_complete();
    cpu_Idle = true;
 #ifdef HAVE_LIGHTREC
    if (lightrec_state && psx_dynarec != DYNAREC_DISABLED)
@@ -366,8 +381,76 @@ void CPU_Idle(void)
 
 void CPU_SetKeepRAM(uint8_t *ram)
 {
-   cpu_keep_ram     = ram;
-   cpu_free_capable = ram != NULL;
+   const bool capable = ram != NULL;
+   cpu_keep_ram = ram;
+   if (capable == cpu_free_capable)
+      return;
+   /* everything that looks at free code is chosen here, once: without a
+    * disc that has patches the console's own paths run, with no test */
+   cpu_free_capable = capable;
+   CPU_Run          = capable ? CPU_RunFree : CPU_RunGame;
+   GPU_SetFreeCapable(capable);
+   DMA_SetFreeCapable(capable);
+#ifdef HAVE_LIGHTREC
+   /* the dynarec's device handlers and loop are chosen as it is made */
+   if (lightrec_state)
+      lightrec_plugin_init(NULL);
+#endif
+}
+
+/* The section's writes are followed from here */
+static void cpu_keep_begin(void)
+{
+   memset(cpu_keep_map, 0, sizeof(cpu_keep_map));
+   cpu_keep_track = true;
+   cpu_keep_arm   = false;
+}
+
+/* A write to the console's RAM while they are: its page is kept first */
+static NO_INLINE void cpu_keep_page(uint32_t address)
+{
+   const uint32_t page = (address & 0x1FFFFF) >> 12;
+   if (!(cpu_keep_map[page >> 5] & (1u << (page & 31))))
+   {
+      cpu_keep_map[page >> 5] |= 1u << (page & 31);
+      memcpy(cpu_keep_ram + (page << 12), MainRAM->data8 + (page << 12),
+            0x1000);
+   }
+}
+
+/* A store of the processor's, by its address */
+#define CPU_KEEP_STORE(address) \
+   do { \
+      if (MDFN_UNLIKELY(cpu_keep_track)) \
+      { \
+         const uint32_t a_ = (address) & addr_mask[(address) >> 29]; \
+         if (a_ < 0x00800000) \
+            cpu_keep_page(a_); \
+      } \
+   } while (0)
+
+void CPU_KeepRAMWrite(uint32_t address)
+{
+   if (cpu_keep_track)
+      cpu_keep_page(address);
+}
+
+/* Something is about to write that is not followed (a device as time
+ * passes, the frontend between runs), or all of the RAM is wanted (a
+ * state): every page not kept yet is, and the section's close looks at
+ * them all */
+static void cpu_keep_complete(void)
+{
+   uint32_t page;
+   if (cpu_keep_arm)
+      cpu_keep_begin();
+   if (!cpu_keep_track)
+      return;
+   for (page = 0; page < 0x200; page++)
+      if (!(cpu_keep_map[page >> 5] & (1u << (page & 31))))
+         memcpy(cpu_keep_ram + (page << 12), MainRAM->data8 + (page << 12),
+               0x1000);
+   cpu_keep_track = false;
 }
 
 /* The console's RAM back as it was at the section's opening: only the
@@ -375,13 +458,26 @@ void CPU_SetKeepRAM(uint8_t *ram)
  * read from them is told of (the recompiler's blocks, the cache) */
 static void cpu_put_back_ram(void)
 {
-   uint32_t a;
-   for (a = 0; a < 0x200000; a += 0x1000)
+   uint32_t page;
+   const bool all = !cpu_keep_track;
+   if (cpu_keep_arm)
+   {
+      /* nothing of the section's ran */
+      cpu_keep_arm = false;
+      return;
+   }
+   for (page = 0; page < 0x200; page++)
+   {
+      const uint32_t a = page << 12;
+      if (!all && !(cpu_keep_map[page >> 5] & (1u << (page & 31))))
+         continue;
       if (memcmp(MainRAM->data8 + a, cpu_keep_ram + a, 0x1000))
       {
          memcpy(MainRAM->data8 + a, cpu_keep_ram + a, 0x1000);
          CPU_CodeWritten(0x80000000u | a, 0x1000 / 4);
       }
+   }
+   cpu_keep_track = false;
 }
 
 void CPU_FreeSection(unsigned mode, int32_t timestamp)
@@ -394,7 +490,20 @@ void CPU_FreeSection(unsigned mode, int32_t timestamp)
       GTE_Keep(cpu_keep_gte);
       memcpy(cpu_keep_scratch, ScratchRAM->data8, sizeof(cpu_keep_scratch));
       if (cpu_keep_ram)
-         memcpy(cpu_keep_ram, MainRAM->data8, 0x200000);
+      {
+         cpu_keep_track = false;
+         cpu_keep_arm   = false;
+#ifdef HAVE_LIGHTREC
+         /* recompiled code writes where nothing sees it: all of it now */
+         if (lightrec_state && psx_dynarec != DYNAREC_DISABLED)
+            memcpy(cpu_keep_ram, MainRAM->data8, 0x200000);
+         else
+#endif
+         if (cpu_free_on)
+            cpu_keep_begin();
+         else
+            cpu_keep_arm = true;
+      }
       cpu_keep = true;
    }
    else if (!on && cpu_keep)
@@ -415,7 +524,7 @@ void CPU_FreeSection(unsigned mode, int32_t timestamp)
       /* the section's time is the time it was opened at: the cycles the
        * code in it counted are taken back as it closes */
       if (!on)
-         lightrec_reset_cycle_count(lightrec_state, cpu_free_section_ts);
+         lightrec_reset_free_cycle_count(lightrec_state, cpu_free_section_ts);
       /* an interrupt held back by the section can come in now */
       lightrec_set_exit_flags(lightrec_state, LIGHTREC_EXIT_CHECK_INTERRUPT);
    }
@@ -541,6 +650,8 @@ void CPU_Power(PS_CPU *self)
    cpu_free_on      = false;
    cpu_free_section = false;
    cpu_keep         = false;
+   cpu_keep_track   = false;
+   cpu_keep_arm     = false;
    cpu_free_watch   = cpu_free_n != 0;
 
    CP0.SR |= (1 << 22); /* BEV */
@@ -574,6 +685,66 @@ void CPU_Power(PS_CPU *self)
    if (psx_dynarec != DYNAREC_DISABLED)
       lightrec_plugin_init(self);
 #endif
+}
+
+/* Free code being run (nearly always, in a patch's wait) or a free
+ * section, the pipeline as it was when free code was entered, and what a
+ * section puts back at its close. One section of the state for both CPU
+ * cores, written only when there is something in it; called only with a
+ * disc that has patches, so a state made without them is as it was */
+int CPU_FreeStateAction(StateMem *sm, const unsigned load, const bool data_only)
+{
+   int ret = 1;
+   SFORMAT FreeRegs[] =
+   {
+      SFVAR(cpu_free_on),
+      SFVAR(cpu_free_section),
+      SFVAR(cpu_free_section_ts),
+      SFARRAY(cpu_free_absorb, sizeof(cpu_free_absorb)),
+      SFVAR(cpu_free_absorb_which),
+      SFVAR(cpu_free_fudge),
+      SFVAR(cpu_free_gte),
+      SFVAR(cpu_free_muldiv),
+      SFVAR(cpu_keep),
+      SFARRAY32(cpu_keep_gte, 65),
+      SFARRAY(cpu_keep_scratch, sizeof(cpu_keep_scratch)),
+      SFEND
+   };
+   SFORMAT KeepRAM[] =
+   {
+      SFARRAY(cpu_keep_ram, 0x200000),
+      SFEND
+   };
+   if (!cpu_free_capable)
+      return 1;
+   if (load)
+   {
+      cpu_free_on      = false;
+      cpu_free_section = false;
+      cpu_keep         = false;
+      cpu_keep_track   = false;
+      cpu_keep_arm     = false;
+      ret &= MDFNSS_StateActionOptional(sm, load, data_only, FreeRegs,
+            "CPUFREE");
+      if (cpu_keep && cpu_keep_ram)
+         ret &= MDFNSS_StateActionOptional(sm, load, data_only, KeepRAM,
+               "CPUKEEPR");
+      else
+         cpu_keep = false;
+      cpu_free_watch = cpu_free_n || cpu_free_section || cpu_free_on;
+   }
+   else if (cpu_free_on || cpu_free_section)
+   {
+      ret &= MDFNSS_StateAction(sm, load, data_only, FreeRegs, "CPUFREE");
+      if (cpu_keep && cpu_keep_ram)
+      {
+         /* all of it, as a state has it */
+         cpu_keep_complete();
+         ret &= MDFNSS_StateAction(sm, load, data_only, KeepRAM,
+               "CPUKEEPR");
+      }
+   }
+   return ret;
 }
 
 int CPU_StateAction(PS_CPU *self, StateMem *sm, const unsigned load, const bool data_only)
@@ -613,55 +784,6 @@ int CPU_StateAction(PS_CPU *self, StateMem *sm, const unsigned load, const bool 
       SFEND
    };
    int ret = MDFNSS_StateAction(sm, load, data_only, StateRegs, "CPU");
-
-   /* Free code being run (nearly always, in a patch's wait) or a free
-    * section, the pipeline as it was when free code was entered, and what
-    * a section puts back at its close. One section of the state for both
-    * CPU cores, written only when there is something in it: a state made
-    * without patches is as it was, and one without it has none */
-   {
-      SFORMAT FreeRegs[] =
-      {
-         SFVAR(cpu_free_on),
-         SFVAR(cpu_free_section),
-         SFVAR(cpu_free_section_ts),
-         SFARRAY(cpu_free_absorb, sizeof(cpu_free_absorb)),
-         SFVAR(cpu_free_absorb_which),
-         SFVAR(cpu_free_fudge),
-         SFVAR(cpu_free_gte),
-         SFVAR(cpu_free_muldiv),
-         SFVAR(cpu_keep),
-         SFARRAY32(cpu_keep_gte, 65),
-         SFARRAY(cpu_keep_scratch, sizeof(cpu_keep_scratch)),
-         SFEND
-      };
-      SFORMAT KeepRAM[] =
-      {
-         SFARRAY(cpu_keep_ram, 0x200000),
-         SFEND
-      };
-      if (load)
-      {
-         cpu_free_on      = false;
-         cpu_free_section = false;
-         cpu_keep         = false;
-         ret &= MDFNSS_StateActionOptional(sm, load, data_only, FreeRegs,
-               "CPUFREE");
-         if (cpu_keep && cpu_keep_ram)
-            ret &= MDFNSS_StateActionOptional(sm, load, data_only, KeepRAM,
-                  "CPUKEEPR");
-         else
-            cpu_keep = false;
-         cpu_free_watch = cpu_free_n || cpu_free_section || cpu_free_on;
-      }
-      else if (cpu_free_on || cpu_free_section)
-      {
-         ret &= MDFNSS_StateAction(sm, load, data_only, FreeRegs, "CPUFREE");
-         if (cpu_keep && cpu_keep_ram)
-            ret &= MDFNSS_StateAction(sm, load, data_only, KeepRAM,
-                  "CPUKEEPR");
-      }
-   }
 
    ret &= GTE_StateAction(sm, load, data_only);
 
@@ -1239,8 +1361,13 @@ static uint32_t NO_INLINE CPU_Exception(uint32_t code, uint32_t PC, const uint32
       if (MDFN_UNLIKELY(cpu_free_watch)) \
       { \
          const bool free_ = cpu_free_section || cpu_is_free(PC); \
+         /* no interrupt is taken in a section (it waits for the close) */ \
+         if (cpu_free_section && !Halted && !cpu_Idle) \
+            IPCache = 0; \
          if (free_ && !cpu_free_on) \
          { \
+            if (cpu_keep_arm) \
+               cpu_keep_begin(); \
             memcpy(cpu_free_absorb, ReadAbsorb, sizeof(cpu_free_absorb)); \
             cpu_free_absorb_which = ReadAbsorbWhich; \
             cpu_free_fudge        = ReadFudge; \
@@ -1277,7 +1404,8 @@ static uint32_t NO_INLINE CPU_Exception(uint32_t code, uint32_t PC, const uint32
 #undef CPU_FREE_FETCH
 #undef CPU_FREE_END
 
-int32_t CPU_Run(PS_CPU *self, int32_t timestamp_in)
+/* What every run begins with: the dynarec's options followed */
+static INLINE void cpu_run_begin(PS_CPU *self)
 {
 #ifdef HAVE_LIGHTREC
    /* Track options changing. */
@@ -1319,13 +1447,34 @@ int32_t CPU_Run(PS_CPU *self, int32_t timestamp_in)
    if (next_interpreter > 0)
       next_interpreter--;
 
+#endif
+}
+
+static int32_t CPU_RunGame(PS_CPU *self, int32_t timestamp_in)
+{
+   cpu_run_begin(self);
+#ifdef HAVE_LIGHTREC
    if (psx_dynarec != DYNAREC_DISABLED)
       return lightrec_plugin_execute(self, timestamp_in);
 #endif
-   if (cpu_free_capable)
-      return CPU_RunRealFree(self, timestamp_in);
    return CPU_RunReal(self, timestamp_in);
 }
+
+/* With a disc that has patches: the loops that know free code */
+static int32_t CPU_RunFree(PS_CPU *self, int32_t timestamp_in)
+{
+   cpu_run_begin(self);
+#ifdef HAVE_LIGHTREC
+   if (psx_dynarec != DYNAREC_DISABLED)
+      return lightrec_plugin_execute_free(self, timestamp_in);
+#endif
+   return CPU_RunRealFree(self, timestamp_in);
+}
+
+/* The console's own, or with a disc that has patches (CPU_SetKeepRAM) the
+ * one whose loops know free code: chosen once, so that without such a
+ * disc nothing looks */
+int32_t (*CPU_Run)(PS_CPU *self, int32_t timestamp_in) = CPU_RunGame;
 
 #undef BEGIN_OPF
 #undef END_OPF
@@ -1484,68 +1633,10 @@ static bool cp2_ops[0x40] = {0,1,0,0,0,0,1,0,0,0,0,0,1,0,0,0,
                              1,0,0,0,0,0,0,0,1,1,1,0,0,1,1,0,
                              1,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1};
 
-/* The time a device access is made at: free code's is the time it is run
- * at, and what the access adds to it is not kept */
-static INLINE int32_t lr_now(struct lightrec_state *state)
-{
-   uint32_t c;
-   /* no free code anywhere (always without patches): as it was */
-   if (MDFN_LIKELY(!cpu_free_watch))
-      return (int32_t)lightrec_current_cycle_count(state);
-   if (cpu_free_section)
-      return cpu_free_section_ts;
-   if (lightrec_in_free_block(state, &c))
-      return (int32_t)c;
-   return (int32_t)lightrec_current_cycle_count(state);
-}
-
-static INLINE void lr_set(int32_t timestamp)
-{
-   if (MDFN_LIKELY(!cpu_free_watch)
-         || (!cpu_free_section && !lightrec_in_free_block(lightrec_state, NULL)))
-      lightrec_reset_cycle_count(lightrec_state, timestamp);
-}
-
-static void cop2_op(struct lightrec_state *state, uint32_t func)
-{
-   if (MDFN_UNLIKELY(!cp2_ops[func & 0x3f]))
-   {
-      osd_message(3, RETRO_LOG_WARN,
-            RETRO_MESSAGE_TARGET_LOG, RETRO_MESSAGE_TYPE_NOTIFICATION_ALT,
-            "Invalid CP2 function %u\n", func);
-   }
-   else
-   {
-      /* Honour the GTE op cycle latency that the interpreter records
-       * via gte_ts_done.  GTE_Instruction returns (cycles - 1); the
-       * interpreter tracks completion as
-       *   gte_ts_done = timestamp + GTE_Instruction(func);
-       * (cpu.c BEGIN_OPF(COP2)/0x10..0x1F).  Lightrec previously
-       * dropped the return value, so any subsequent MFC2/CFC2 issued
-       * by recompiled code returned the GTE result without the proper
-       * stall, while the interpreter blocked on the latency. */
-      int32_t timestamp = lr_now(state);
-      int32_t latency   = GTE_Instruction(func);
-      if (timestamp < gte_ts_done)
-         timestamp = gte_ts_done;
-      gte_ts_done = timestamp + latency;
-   }
-}
-
 static void reset_target_cycle_count(struct lightrec_state *state, int32_t timestamp)
 {
 	if (timestamp >= next_event_ts)
 		lightrec_set_exit_flags(state, LIGHTREC_EXIT_CHECK_INTERRUPT);
-}
-
-static void hw_write_byte(struct lightrec_state *state,
-		uint32_t opcode, void *host,	uint32_t mem, uint32_t val)
-{
-	int32_t timestamp = lr_now(state);
-
-	PSX_MemWrite8(timestamp, mem, val);
-
-	reset_target_cycle_count(state, timestamp);
 }
 
 static void pgxp_nonhw_write_byte(struct lightrec_state *state,
@@ -1561,28 +1652,6 @@ static void pgxp_nonhw_write_byte(struct lightrec_state *state,
 		lightrec_invalidate(state, mem, 1);
 }
 
-static void pgxp_hw_write_byte(struct lightrec_state *state,
-		uint32_t opcode, void *host,	uint32_t mem, uint32_t val)
-{
-	int32_t timestamp = lr_now(state);
-
-	PSX_MemWrite8(timestamp, mem, val);
-
-	PGXP_CPU_SB(opcode, val, mem);
-
-	reset_target_cycle_count(state, timestamp);
-}
-
-static void hw_write_half(struct lightrec_state *state,
-		uint32_t opcode, void *host, uint32_t mem, uint32_t val)
-{
-	int32_t timestamp = lr_now(state);
-
-	PSX_MemWrite16(timestamp, mem, val);
-
-	reset_target_cycle_count(state, timestamp);
-}
-
 static void pgxp_nonhw_write_half(struct lightrec_state *state,
 		uint32_t opcode, void *host, uint32_t mem, uint32_t val)
 {
@@ -1591,28 +1660,6 @@ static void pgxp_nonhw_write_half(struct lightrec_state *state,
 
 	if (!psx_dynarec_invalidate || lightrec_store_hits_code(state, mem))
 		lightrec_invalidate(state, mem, 2);
-}
-
-static void pgxp_hw_write_half(struct lightrec_state *state,
-		uint32_t opcode, void *host, uint32_t mem, uint32_t val)
-{
-	int32_t timestamp = lr_now(state);
-
-	PSX_MemWrite16(timestamp, mem, val);
-
-	PGXP_CPU_SH(opcode, val, mem);
-
-	reset_target_cycle_count(state, timestamp);
-}
-
-static void hw_write_word(struct lightrec_state *state,
-		uint32_t opcode, void *host, uint32_t mem, uint32_t val)
-{
-	int32_t timestamp = lr_now(state);
-
-	PSX_MemWrite32(timestamp, mem, val);
-
-	reset_target_cycle_count(state, timestamp);
 }
 
 static void pgxp_nonhw_write_word(struct lightrec_state *state,
@@ -1657,50 +1704,6 @@ static void pgxp_nonhw_write_word_unsigned(struct lightrec_state *state,
 		lightrec_invalidate(state, mem & ~0x3, 8);
 }
 
-static void pgxp_hw_write_word(struct lightrec_state *state,
-		uint32_t opcode, void *host, uint32_t mem, uint32_t val)
-{
-	int32_t timestamp = lr_now(state);
-
-	/* PGXP's value goes with the word: the GPU reads it from the
-	 * port as the word is written */
-	switch (opcode >> 26){
-		case OP_SWL:
-			PGXP_CPU_SWL(opcode, val, mem + (opcode & 0x3));
-			break;
-		case OP_SW:
-			PGXP_CPU_SW(opcode, val, mem);
-			break;
-		case OP_SWR:
-			PGXP_CPU_SWR(opcode, val, mem + (opcode & 0x3));
-			break;
-		case OP_SWC2:
-			PGXP_GTE_SWC2(opcode, val, mem);
-			break;
-		default:
-			break;
-	}
-
-	PSX_MemWrite32(timestamp, mem, val);
-
-	reset_target_cycle_count(state, timestamp);
-}
-
-static uint8_t hw_read_byte(struct lightrec_state *state,
-		uint32_t opcode, void *host, uint32_t mem)
-{
-	int32_t timestamp = lr_now(state);
-	uint8_t val       = PSX_MemRead8(&timestamp, mem);
-
-	/* Calling PSX_MemRead* might update timestamp - Make sure
-	 * here that state->current_cycle stays in sync. */
-	lr_set(timestamp);
-
-	reset_target_cycle_count(state, timestamp);
-
-	return val;
-}
-
 static uint8_t pgxp_nonhw_read_byte(struct lightrec_state *state,
 		uint32_t opcode, void *host, uint32_t mem)
 {
@@ -1714,41 +1717,6 @@ static uint8_t pgxp_nonhw_read_byte(struct lightrec_state *state,
 	return val;
 }
 
-static uint8_t pgxp_hw_read_byte(struct lightrec_state *state,
-		uint32_t opcode, void *host, uint32_t mem)
-{
-	int32_t timestamp = lr_now(state);
-	uint8_t val       = PSX_MemRead8(&timestamp, mem);
-
-	if((opcode >> 26) == OP_LB)
-		PGXP_CPU_LB(opcode, val, mem);
-	else
-		PGXP_CPU_LBU(opcode, val, mem);
-
-	/* Calling PSX_MemRead* might update timestamp - Make sure
-	 * here that state->current_cycle stays in sync. */
-	lr_set(timestamp);
-
-	reset_target_cycle_count(state, timestamp);
-
-	return val;
-}
-
-static uint16_t hw_read_half(struct lightrec_state *state,
-		uint32_t opcode, void *host, uint32_t mem)
-{
-	int32_t timestamp = lr_now(state);
-	uint16_t val      = PSX_MemRead16(&timestamp, mem);
-
-	/* Calling PSX_MemRead* might update timestamp - Make sure
-	 * here that state->current_cycle stays in sync. */
-	lr_set(timestamp);
-
-	reset_target_cycle_count(state, timestamp);
-
-	return val;
-}
-
 static uint16_t pgxp_nonhw_read_half(struct lightrec_state *state,
 		uint32_t opcode, void *host, uint32_t mem)
 {
@@ -1758,41 +1726,6 @@ static uint16_t pgxp_nonhw_read_half(struct lightrec_state *state,
 		PGXP_CPU_LH(opcode, val, mem);
 	else
 		PGXP_CPU_LHU(opcode, val, mem);
-
-	return val;
-}
-
-static uint16_t pgxp_hw_read_half(struct lightrec_state *state,
-		uint32_t opcode, void *host, uint32_t mem)
-{
-	int32_t timestamp = lr_now(state);
-	uint16_t val      = PSX_MemRead16(&timestamp, mem);
-
-	if((opcode >> 26) == OP_LH)
-		PGXP_CPU_LH(opcode, val, mem);
-	else
-		PGXP_CPU_LHU(opcode, val, mem);
-
-	/* Calling PSX_MemRead* might update timestamp - Make sure
-	 * here that state->current_cycle stays in sync. */
-	lr_set(timestamp);
-
-	reset_target_cycle_count(state, timestamp);
-
-	return val;
-}
-
-static uint32_t hw_read_word(struct lightrec_state *state,
-		uint32_t opcode, void *host, uint32_t mem)
-{
-	int32_t timestamp = lr_now(state);
-	uint32_t val      = PSX_MemRead32(&timestamp, mem);
-
-	/* Calling PSX_MemRead* might update timestamp - Make sure
-	 * here that state->current_cycle stays in sync. */
-	lr_set(timestamp);
-
-	reset_target_cycle_count(state, timestamp);
 
 	return val;
 }
@@ -1834,41 +1767,6 @@ static uint32_t pgxp_nonhw_read_word_unsigned(struct lightrec_state *state,
 	return val;
 }
 
-static uint32_t pgxp_hw_read_word(struct lightrec_state *state,
-		uint32_t opcode, void *host, uint32_t mem)
-{
-	int32_t timestamp = lr_now(state);
-	uint32_t val      = PSX_MemRead32(&timestamp, mem);
-
-	switch (opcode >> 26)
-	{
-		case OP_LWL:
-			//TODO: OR with masked register
-			PGXP_CPU_LWL(opcode, val << (24-(opcode & 0x3)*8), mem + (opcode & 0x3));
-			break;
-		case OP_LW:
-			PGXP_CPU_LW(opcode, val, mem);
-			break;
-		case OP_LWR:
-			//TODO: OR with masked register
-			PGXP_CPU_LWR(opcode, val >> ((opcode & 0x3)*8), mem + (opcode & 0x3));
-			break;
-		case OP_LWC2:
-			PGXP_GTE_LWC2(opcode, val, mem);
-			break;
-		default:
-			break;
-	}
-
-	/* Calling PSX_MemRead* might update timestamp - Make sure
-	 * here that state->current_cycle stays in sync. */
-	lr_set(timestamp);
-
-	reset_target_cycle_count(state, timestamp);
-
-	return val;
-}
-
 static struct lightrec_mem_map_ops pgxp_nonhw_regs_ops = {
 	.sb = pgxp_nonhw_write_byte,
 	.sh = pgxp_nonhw_write_half,
@@ -1880,23 +1778,48 @@ static struct lightrec_mem_map_ops pgxp_nonhw_regs_ops = {
 	.swu = pgxp_nonhw_write_word_unsigned,
 };
 
-static struct lightrec_mem_map_ops pgxp_hw_regs_ops = {
-	.sb = pgxp_hw_write_byte,
-	.sh = pgxp_hw_write_half,
-	.sw = pgxp_hw_write_word,
-	.lb = pgxp_hw_read_byte,
-	.lh = pgxp_hw_read_half,
-	.lw = pgxp_hw_read_word,
-};
+/* The console's own: the time is the dynarec's count */
+#define LR_NAME(n) n
+#define LR_FREE 0
+#define LR_NOW(state) ((int32_t)lightrec_current_cycle_count(state))
+#define LR_SET(ts) lightrec_reset_cycle_count(lightrec_state, (ts))
+#include "cpu_lightrec.h"
+#undef LR_NAME
+#undef LR_FREE
+#undef LR_NOW
+#undef LR_SET
 
-static struct lightrec_mem_map_ops hw_regs_ops = {
-	.sb = hw_write_byte,
-	.sh = hw_write_half,
-	.sw = hw_write_word,
-	.lb = hw_read_byte,
-	.lh = hw_read_half,
-	.lw = hw_read_word,
-};
+/* The time a device access is made at: free code's is the time it is run
+ * at, and what the access adds to it is not kept */
+static INLINE int32_t lr_now(struct lightrec_state *state)
+{
+   uint32_t c;
+   if (MDFN_LIKELY(!cpu_free_watch))
+      return (int32_t)lightrec_current_cycle_count(state);
+   if (cpu_free_section)
+      return cpu_free_section_ts;
+   if (lightrec_in_free_block(state, &c))
+      return (int32_t)c;
+   return (int32_t)lightrec_current_cycle_count(state);
+}
+
+static INLINE void lr_set(int32_t timestamp)
+{
+   if (MDFN_LIKELY(!cpu_free_watch)
+         || (!cpu_free_section && !lightrec_in_free_block(lightrec_state, NULL)))
+      lightrec_reset_cycle_count(lightrec_state, timestamp);
+}
+
+/* And with free code, for a disc that has patches (CPU_SetKeepRAM) */
+#define LR_NAME(n) n##_free
+#define LR_FREE 1
+#define LR_NOW(state) lr_now(state)
+#define LR_SET(ts) lr_set(ts)
+#include "cpu_lightrec.h"
+#undef LR_NAME
+#undef LR_FREE
+#undef LR_NOW
+#undef LR_SET
 
 static uint32_t cache_ctrl_read_word(struct lightrec_state *state,
 		uint32_t opcode, void *host, uint32_t mem)
@@ -2074,7 +1997,8 @@ static int lightrec_plugin_init(PS_CPU *self)
 
    if (PGXP_GetModes() & (PGXP_MODE_MEMORY | PGXP_MODE_GTE))
    {
-      lightrec_map[PSX_MAP_HW_REGISTERS].ops    = &pgxp_hw_regs_ops;
+      lightrec_map[PSX_MAP_HW_REGISTERS].ops    = cpu_free_capable
+         ? &pgxp_hw_regs_ops_free : &pgxp_hw_regs_ops;
       lightrec_map[PSX_MAP_KERNEL_USER_RAM].ops = &pgxp_nonhw_regs_ops;
       lightrec_map[PSX_MAP_BIOS].ops            = &pgxp_nonhw_regs_ops;
       lightrec_map[PSX_MAP_SCRATCH_PAD].ops     = &pgxp_nonhw_regs_ops;
@@ -2094,13 +2018,17 @@ static int lightrec_plugin_init(PS_CPU *self)
    }
    else
    {
-      lightrec_map[PSX_MAP_HW_REGISTERS].ops    = &hw_regs_ops;
+      lightrec_map[PSX_MAP_HW_REGISTERS].ops    = cpu_free_capable
+         ? &hw_regs_ops_free : &hw_regs_ops;
       lightrec_map[PSX_MAP_KERNEL_USER_RAM].ops = NULL;
       lightrec_map[PSX_MAP_BIOS].ops            = NULL;
       lightrec_map[PSX_MAP_SCRATCH_PAD].ops     = NULL;
 
       cop_ops = &ops;
    }
+
+   /* with a disc that has patches, the handlers that know free code */
+   cop_ops->cop2_op = cpu_free_capable ? cop2_op_free : cop2_op;
 
    /* patch memory's entry, the last, only while it is mapped: without it
     * lightrec is as it was */
@@ -2137,115 +2065,6 @@ static int lightrec_plugin_init(PS_CPU *self)
    return 0;
 }
 
-static int32_t lightrec_plugin_execute(PS_CPU *self, int32_t timestamp)
-{
-   uint32_t PC;
-   uint32_t new_PC;
-   uint32_t new_PC_mask;
-   uint32_t LDWhich;
-   uint32_t LDValue;
-   uint32_t      flags;
-
-   (void)self;
-   (void)new_PC_mask;
-
-   BACKING_TO_ACTIVE;
-
-   /* GPR_full is laid out as [GPR[0..31], LO, HI, LD_Dummy].
-    * lightrec's u32 regs[34] expects [r0..r31, LO, HI] in that
-    * exact order, so the first 34 entries of GPR_full are a
-    * direct match - no scratch buffer required. The
-    * LD_Dummy slot at [34] is past lightrec's view and stays
-    * intact across the call. */
-   memcpy(lightrec_regs->gpr,&s_cpu.GPR_full,sizeof(lightrec_regs->gpr));
-
-   /* COP0 is lightrec's own file, lent (CPU_SwitchCP0): exceptions,
-    * IRQs and savestates read and write it in place. */
-   do
-   {
-#ifdef LIGHTREC_DEBUG
-      uint32_t oldpc = PC;
-#endif
-      lightrec_reset_cycle_count(lightrec_state, timestamp);
-
-      if (Halted)
-      {
-         timestamp = next_event_ts;
-         lightrec_reset_cycle_count(lightrec_state, timestamp);
-         flags = LIGHTREC_EXIT_NORMAL;
-      }
-      else
-      {
-         if (next_interpreter > 0 || psx_dynarec == DYNAREC_RUN_INTERPRETER)
-            PC = lightrec_run_interpreter(lightrec_state, PC, next_event_ts);
-         else if (psx_dynarec == DYNAREC_EXECUTE)
-            PC = lightrec_execute(lightrec_state, PC, next_event_ts);
-
-         timestamp = lightrec_current_cycle_count(lightrec_state);
-         flags = lightrec_exit_flags(lightrec_state);
-
-         /* a free section's code counted cycles: its time is the one it
-          * was opened at */
-         if (MDFN_UNLIKELY(cpu_free_capable) && cpu_free_section)
-            timestamp = cpu_free_section_ts;
-
-         if (cpu_Idle)
-         {
-            cpu_Idle = false;
-            CPU_RecalcIPCache();
-            if (timestamp < next_event_ts)
-               timestamp = next_event_ts;
-            if (MDFN_UNLIKELY(cpu_free_capable) && cpu_free_section)
-               cpu_free_section_ts = timestamp;
-         }
-      }
-
-      if (flags & (LIGHTREC_EXIT_SEGFAULT|LIGHTREC_EXIT_NOMEM)) {
-         if (flags & LIGHTREC_EXIT_NOMEM)
-            log_cb(RETRO_LOG_ERROR, "Out of memory at cycle 0x%08x\n", timestamp);
-         else
-            log_cb(RETRO_LOG_ERROR, "Segfault at cycle 0x%08x\n", timestamp);
-
-         /* The interpreter takes over from the next run */
-         psx_dynarec = DYNAREC_DISABLED;
-         break;
-      }
-      else if (flags & LIGHTREC_EXIT_SYSCALL)
-      {
-         PC = CPU_Exception(EXCEPTION_SYSCALL, PC, PC, 0);
-      }
-
-#ifdef LIGHTREC_DEBUG
-      if (timestamp >= lightrec_begin_cycles && PC != oldpc)
-         print_for_big_ass_debugger(timestamp, PC);
-#endif
-      if (!Halted &&
-          (CP0.SR & CP0.CAUSE & 0xFF00) && (CP0.SR & 1)
-          && !(MDFN_UNLIKELY(cpu_free_capable) && cpu_free_section))
-      {
-         /* Handle software interrupts */
-         PC = CPU_Exception(EXCEPTION_INT, PC, PC, 0);
-      }
-   } while (MDFN_LIKELY(PSX_EventHandler(timestamp)));
-
-   memcpy(&s_cpu.GPR_full,lightrec_regs->gpr,sizeof(lightrec_regs->gpr));
-
-   /* lightrec has no branch-delay pipeline state and never exits
-    * mid-delay-slot, so the next instruction is always PC + 4.  The
-    * new_PC local is otherwise left at whatever BACKING_TO_ACTIVE
-    * loaded - the power-on value on a pure-dynarec session - and
-    * ACTIVE_TO_BACKING would write that stale value into
-    * BACKED_new_PC.  Savestates taken from a dynarec session then
-    * carry a poisoned next-PC: resuming them under the Beetle
-    * interpreter executes one instruction at BACKED_PC and "branches"
-    * to the stale BACKED_new_PC (0xBFC00004 = BIOS reset path),
-    * rebooting the machine instead of resuming. */
-   new_PC = PC + 4;
-
-   ACTIVE_TO_BACKING;
-
-   return timestamp;
-}
 
 void CPU_LightrecClear_method(PS_CPU *self, uint32_t addr, uint32_t size)
 {

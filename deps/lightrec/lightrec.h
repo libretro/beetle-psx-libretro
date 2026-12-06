@@ -197,6 +197,10 @@ __api void lightrec_set_free_ranges(struct lightrec_state *state,
 /* A free range's block is being run; *cycle, the count it is run at */
 __api _Bool lightrec_in_free_block(const struct lightrec_state *state,
 				   u32 *cycle);
+/* lightrec_reset_cycle_count() from where a free range's block may be
+ * running: the point its count goes on from moves too */
+__api void lightrec_reset_free_cycle_count(struct lightrec_state *state,
+					   u32 cycles);
 
 #ifdef __cplusplus
 };

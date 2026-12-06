@@ -285,8 +285,15 @@ struct lightrec_state {
 	 * memory */
 	u32 code_lut_size;
 
-	/* Free ranges (lightrec_set_free_ranges), and while a block of one
-	 * is run, the cycle count it is run at */
+	/* How a new block is entered in the cache, and how a block is
+	 * interpreted: the functions that know the free ranges while there
+	 * are any (lightrec_set_free_ranges) */
+	void (*register_block)(struct blockcache *cache, struct block *block);
+	u32 (*emulate_block)(struct lightrec_state *state,
+			     struct block *block, u32 pc);
+
+	/* Free ranges, and while a block of one is run, the cycle count it
+	 * is run at */
 	u32 free_lo[4];
 	u32 free_len[4];
 	unsigned int nb_free;
