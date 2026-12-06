@@ -46,6 +46,11 @@ bool lightrec_store_hits_code(struct lightrec_state *state, u32 addr)
 {
 	u32 w = (kunseg(addr) & 0x1FFFFF) >> 2;
 
+	if (state->patch_code_map && is_patch_mem(kunseg(addr))) {
+		w = (kunseg(addr) - PATCH_MEM_BASE) >> 2;
+		return state->patch_code_map[w];
+	}
+
 	return state->code_walk_map[w >> 5] & BIT(w & 0x1f);
 }
 
@@ -235,7 +240,7 @@ static void lightrec_invalidate_map(struct lightrec_state *state,
 		const struct lightrec_mem_map *map, u32 addr, u32 len)
 {
 	if (map == &state->maps[PSX_MAP_KERNEL_USER_RAM]) {
-		memset(lut_address(state, lut_offset(addr)), 0,
+		memset(lut_address(state, lut_offset(state, addr)), 0,
 		       ((len + 3) / 4) * lut_elm_size(state));
 	}
 }
@@ -383,7 +388,7 @@ u32 lightrec_rw(struct lightrec_state *state, union code op, u32 base,
 			pr_debug("Opcode of block at "PC_FMT" has been tagged"
 				 " - flag for recompilation\n", block->pc);
 
-			lut_write(state, lut_offset(block->pc), NULL);
+			lut_write(state, lut_offset(state, block->pc), NULL);
 		}
 	}
 
@@ -1102,7 +1107,7 @@ static void * get_next_block_func(struct lightrec_state *state, u32 pc)
 		if (ENABLE_THREADED_COMPILER)
 			lightrec_recompiler_install(state->rec);
 
-		func = lut_read(state, lut_offset(pc));
+		func = lut_read(state, lut_offset(state, pc));
 		if (func && func != state->get_next_block)
 			break;
 
@@ -1535,8 +1540,16 @@ static struct block * generate_dispatcher(struct lightrec_state *state)
 	/* Jump to end if state->target_cycle < state->current_cycle */
 	to_end = jit_blei(LIGHTREC_REG_CYCLE, 0);
 
-	/* Convert next PC to KUNSEG and avoid mirrors */
+	/* Convert next PC to KUNSEG and avoid mirrors: RAM, else patch
+	 * memory (bit 23, only in a state made with it mapped), else BIOS
+	 * (bit 28), as lut_offset() */
 	jit_andi(JIT_V1, JIT_V0, RAM_SIZE - 1);
+	if (state->patch_code_map) {
+		jit_andi(JIT_R2, JIT_V0, PATCH_MEM_SIZE - 1);
+		jit_andi(JIT_R1, JIT_V0, BIT(23));
+		jit_addi(JIT_R2, JIT_R2, RAM_SIZE + BIOS_SIZE);
+		jit_movnr(JIT_V1, JIT_R2, JIT_R1);
+	}
 	jit_andi(JIT_R2, JIT_V0, BIOS_SIZE - 1);
 	jit_andi(JIT_R1, JIT_V0, BIT(28));
 	jit_addi(JIT_R2, JIT_R2, RAM_SIZE);
@@ -1859,7 +1872,7 @@ static struct block * lightrec_precompile_block(struct lightrec_state *state,
 		addr = state->memset_func;
 	else
 		addr = state->get_next_block;
-	lut_write(state, lut_offset(pc), addr);
+	lut_write(state, lut_offset(state, pc), addr);
 
 	pr_debug("Blocks created: %u\n", ++state->nb_precompile);
 
@@ -2153,7 +2166,7 @@ void lightrec_install_block(struct lightrec_state *state, struct block *block,
 
 	if (code_current) {
 		/* Add compiled function to the LUT */
-		lut_write(state, lut_offset(block->pc), block->function);
+		lut_write(state, lut_offset(state, block->pc), block->function);
 
 		/* Re-arm the per-word code check for the block's range;
 		 * walks may have cleared it between the block's creation
@@ -2163,7 +2176,7 @@ void lightrec_install_block(struct lightrec_state *state, struct block *block,
 		/* Leave the LUT entry empty: a non-empty entry would make
 		 * the staleness check consider the block up-to-date. The
 		 * next fetch re-validates it and recompiles. */
-		lut_write(state, lut_offset(block->pc), NULL);
+		lut_write(state, lut_offset(state, block->pc), NULL);
 	}
 
 	/* Detect old blocks that have been covered by the new one.
@@ -2222,7 +2235,7 @@ void lightrec_install_block(struct lightrec_state *state, struct block *block,
 		/* We know from now on that block2 (if present) isn't going to
 		 * be installed. We can override the LUT entry with our new
 		 * block's entry point. */
-		offset = lut_offset(block->pc) + target->offset;
+		offset = lut_offset(state, block->pc) + target->offset;
 		lut_write(state, offset, target->address);
 
 		if (ENABLE_THREADED_COMPILER) {
@@ -2478,8 +2491,8 @@ struct lightrec_state * lightrec_init(char *argv0,
 	struct lightrec_state *state;
 	uintptr_t addr;
 	void *tlsf = NULL;
-	bool with_32bit_lut = false;
-	size_t lut_size;
+	bool with_32bit_lut = false, with_patch;
+	size_t lut_size, lut_entries;
 
 	/* Sanity-check ops */
 	if (!ops || !ops->cop2_op || !ops->enable_ram) {
@@ -2509,10 +2522,14 @@ struct lightrec_state * lightrec_init(char *argv0,
 		}
 	}
 
+	/* patch memory's slots only while it is mapped */
+	with_patch = nb > PSX_MAP_PATCH && maps[PSX_MAP_PATCH].length;
+	lut_entries = CODE_LUT_SIZE + (with_patch ? PATCH_LUT_SIZE : 0);
+
 	if (with_32bit_lut)
-		lut_size = CODE_LUT_SIZE * 4;
+		lut_size = lut_entries * 4;
 	else
-		lut_size = CODE_LUT_SIZE * sizeof(void *);
+		lut_size = lut_entries * sizeof(void *);
 
 	lightrec_heap_init();
 	init_jit_with_debug(argv0, stdout);
@@ -2522,6 +2539,13 @@ struct lightrec_state * lightrec_init(char *argv0,
 		goto err_finish_jit;
 
 	lightrec_register(MEM_FOR_LIGHTREC, sizeof(*state) + lut_size);
+
+	state->code_lut_size = lut_entries;
+	if (with_patch) {
+		state->patch_code_map = calloc(1, PATCH_MEM_SIZE / 4);
+		if (!state->patch_code_map)
+			goto err_free_state;
+	}
 
 	state->tlsf = tlsf;
 	state->with_32bit_lut = with_32bit_lut;
@@ -2620,7 +2644,8 @@ err_free_block_cache:
 	lightrec_free_block_cache(state->block_cache);
 err_free_state:
 	lightrec_unregister(MEM_FOR_LIGHTREC, sizeof(*state) +
-			    lut_elm_size(state) * CODE_LUT_SIZE);
+			    lut_elm_size(state) * state->code_lut_size);
+	free(state->patch_code_map);
 	free(state);
 err_finish_jit:
 	finish_jit();
@@ -2659,8 +2684,39 @@ void lightrec_destroy(struct lightrec_state *state)
 		tlsf_destroy(state->tlsf);
 
 	lightrec_unregister(MEM_FOR_LIGHTREC, sizeof(*state) +
-			    lut_elm_size(state) * CODE_LUT_SIZE);
+			    lut_elm_size(state) * state->code_lut_size);
+	free(state->patch_code_map);
 	free(state);
+}
+
+/* Code in patch memory is rewritten as a whole (a patch's code put in
+ * again): when the written words hold compiled code, every LUT slot of
+ * patch memory is cleared, and its blocks are re-validated against their
+ * hash as they are next entered */
+static void lightrec_invalidate_patch_mem(struct lightrec_state *state,
+		u32 kaddr, u32 len)
+{
+	u32 w = (kaddr - PATCH_MEM_BASE) >> 2;
+	u32 end = w + ((len + 3) >> 2);
+	_Bool hit = 0;
+
+	if (!state->patch_code_map)
+		return;
+
+	if (end > PATCH_MEM_SIZE / 4)
+		end = PATCH_MEM_SIZE / 4;
+	for (; w < end; w++) {
+		if (state->patch_code_map[w]) {
+			hit = 1;
+			break;
+		}
+	}
+	if (!hit)
+		return;
+
+	memset(lut_address(state, (RAM_SIZE + BIOS_SIZE) >> 2), 0,
+	       (PATCH_MEM_SIZE >> 2) * lut_elm_size(state));
+	memset(state->patch_code_map, 0, PATCH_MEM_SIZE / 4);
 }
 
 void lightrec_invalidate(struct lightrec_state *state, u32 addr, u32 len)
@@ -2677,6 +2733,9 @@ void lightrec_invalidate(struct lightrec_state *state, u32 addr, u32 len)
 		fallthrough;
 	case PSX_MAP_KERNEL_USER_RAM:
 		break;
+	case PSX_MAP_PATCH:
+		lightrec_invalidate_patch_mem(state, kaddr, len);
+		return;
 	default:
 		return;
 	}
@@ -2691,7 +2750,9 @@ void lightrec_invalidate(struct lightrec_state *state, u32 addr, u32 len)
 
 void lightrec_invalidate_all(struct lightrec_state *state)
 {
-	memset(state->code_lut, 0, lut_elm_size(state) * CODE_LUT_SIZE);
+	memset(state->code_lut, 0, lut_elm_size(state) * state->code_lut_size);
+	if (state->patch_code_map)
+		memset(state->patch_code_map, 0, PATCH_MEM_SIZE / 4);
 }
 
 void lightrec_set_unsafe_opt_flags(struct lightrec_state *state, u32 flags)

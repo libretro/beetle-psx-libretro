@@ -67,6 +67,9 @@ int MDFNSS_LoadSM(void *st, int a, int b);
 
 int MDFNSS_StateAction(void *st, int load, int data_only,
       SFORMAT *sf, const char *name);
+/* The same for a section a state may not have: loads nothing then */
+int MDFNSS_StateActionOptional(void *st, int load, int data_only,
+      SFORMAT *sf, const char *name);
 
 /* Map for MDFNSTATE_DIFF loads: one entry per chunk_bytes of the entry
  * (at most 127 blocks per chunk). Entries of loaded chunks are written,

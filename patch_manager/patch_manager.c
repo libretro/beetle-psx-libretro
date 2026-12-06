@@ -606,17 +606,37 @@ unsigned patch_manager_gpu_shift(void)
    return shift;
 }
 
+/* Patch memory, NULL while the core has none mapped */
+static uint8_t *pm_mem;
+static uint32_t pm_mem_size;
+
+void patch_manager_set_memory(uint8_t *mem, uint32_t size)
+{
+   pm_mem      = mem;
+   pm_mem_size = mem ? size : 0;
+}
+
+/* The word at address: in patch memory where it lies there, else in the
+ * console's 2 MiB */
+static uint8_t *pm_word(uint8_t *ram, uint32_t address)
+{
+   uint32_t offset = (address & 0x1FFFFFFCu) - PATCH_MANAGER_MEM_BASE;
+   if (offset < pm_mem_size)
+      return pm_mem + offset;
+   return ram + (address & 0x1FFFFCu);
+}
+
 /* The console's memory is little-endian on every host */
 static uint32_t pm_read(const uint8_t *ram, uint32_t address)
 {
-   const uint8_t *p = ram + (address & 0x1FFFFCu);
+   const uint8_t *p = pm_word((uint8_t *)ram, address);
    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16)
       | ((uint32_t)p[3] << 24);
 }
 
 static void pm_write(uint8_t *ram, uint32_t address, uint32_t value)
 {
-   uint8_t *p = ram + (address & 0x1FFFFCu);
+   uint8_t *p = pm_word(ram, address);
    p[0]       = (uint8_t)value;
    p[1]       = (uint8_t)(value >> 8);
    p[2]       = (uint8_t)(value >> 16);

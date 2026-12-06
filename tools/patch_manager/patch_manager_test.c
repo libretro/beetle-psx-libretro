@@ -32,6 +32,17 @@
  *      where the game's is: it is called on a tick's first loop and on
  *      no other.
  *
+ *   patch_manager_test pmem <core> <serial> <dynarec>
+ *      Patch memory, with the core's dynarec option at dynarec
+ *      ("disabled" for the interpreter, "execute" for lightrec). The BIOS
+ *      image is pmem_test.S: without patches nothing answers at 0x00800000
+ *      and DMA from there is a bus error, as before; with a disc of that
+ *      serial in, code in RAM calls code in patch memory with one jal and
+ *      comes back, that code keeps a count there, the program changing it
+ *      is seen, a GPU linked list there is drawn and the ordering-table
+ *      DMA writes there; a savestate keeps it, also loaded into the core
+ *      started again; and the next disc without patches has none.
+ *
  * Runs in the current directory: it writes the disc images and that BIOS
  * image there. */
 #include <stdio.h>
@@ -619,12 +630,20 @@ struct core
    void (*run)(void);
    void (*get_system_av_info)(struct retro_system_av_info *);
    void *(*get_memory_data)(unsigned);
+   size_t (*serialize_size)(void);
+   bool (*serialize)(void *, size_t);
+   bool (*unserialize)(const void *, size_t);
 };
 
 /* The frontend: the patch's option as value says, everything else at its
  * default; what the core set its options to, and the frame rate it gave */
 static const char *opt_key;
 static const char *opt_value;
+/* one more option, for the CPU's dynarec */
+static const char *extra_key;
+static const char *extra_value;
+/* a frontend that takes states of a size the core gives, as RetroArch */
+static int variable_size;
 static bool opt_updated;
 static int saw_category;
 static int saw_option;
@@ -687,6 +706,12 @@ static bool RETRO_CALLCONV host_env(unsigned cmd, void *data)
             var->value = opt_value;
             return true;
          }
+         if (var->key && extra_key && extra_value
+               && !strcmp(var->key, extra_key))
+         {
+            var->value = extra_value;
+            return true;
+         }
          return false;
       }
       case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
@@ -697,6 +722,11 @@ static bool RETRO_CALLCONV host_env(unsigned cmd, void *data)
          fps_now = ((const struct retro_system_av_info *)data)->timing.fps;
          return true;
       case RETRO_ENVIRONMENT_SET_GEOMETRY:
+         return true;
+      case RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS:
+         if (!variable_size)
+            return false;
+         *(uint64_t *)data |= RETRO_SERIALIZATION_QUIRK_FRONT_VARIABLE_SIZE;
          return true;
    }
    return false;
@@ -751,6 +781,9 @@ static int core_syms(core_handle_t h, struct core *c)
    SYM(run,                    "retro_run");
    SYM(get_system_av_info,     "retro_get_system_av_info");
    SYM(get_memory_data,        "retro_get_memory_data");
+   SYM(serialize_size,         "retro_serialize_size");
+   SYM(serialize,              "retro_serialize");
+   SYM(unserialize,            "retro_unserialize");
 #undef SYM
    return 1;
 }
@@ -1069,6 +1102,201 @@ static int core_test(const char *core_path, const char *serial)
    return failures != 0;
 }
 
+/* The BIOS image's program for patch memory: pmem_test.S, which says what
+ * it leaves in RAM for the checks below */
+static const uint32_t pmem_program[] = {
+   0x3C108080u, 0x3C11A080u, 0x3C128000u, 0x3C131F80u, 0x3C0A1234u, 0x354A5678u,
+   0xAE2A1000u, 0x8E2B1000u, 0x340C0002u, 0x156A0002u, 0x00000000u, 0x340C0001u,
+   0xAE4C040Cu, 0x04110001u, 0x00000000u, 0x03E0A025u, 0x26840178u, 0x02202825u,
+   0x0FF00065u, 0x3406001Au, 0x268401E0u, 0x3C058000u, 0x34A51000u, 0x0FF00065u,
+   0x3406000Eu, 0x3C0803FFu, 0x3508FFFFu, 0xAE282000u, 0x3C080200u, 0x3508FF00u,
+   0xAE282004u, 0xAE202008u, 0x3C080010u, 0x35080010u, 0xAE28200Cu, 0x3C080F65u,
+   0x35084B21u, 0xAE6810F0u, 0x3C080400u, 0x35080002u, 0xAE681814u, 0x3C080080u,
+   0x35082000u, 0xAE6810A0u, 0xAE6010A4u, 0x3C080100u, 0x35080401u, 0xAE6810A8u,
+   0x8E6810A8u, 0x00000000u, 0x00084602u, 0x31080001u, 0x1500FFFBu, 0x00000000u,
+   0x3C080400u, 0xAE681814u, 0x3C08C000u, 0xAE681810u, 0xAE601810u, 0x3C080001u,
+   0x35080001u, 0xAE681810u, 0x8E681810u, 0x00000000u, 0x3108FFFFu, 0xAE480414u,
+   0x3C080080u, 0x3508300Cu, 0xAE6810E0u, 0x34080004u, 0xAE6810E4u, 0x3C081100u,
+   0x35080002u, 0xAE6810E8u, 0x8E6810E8u, 0x00000000u, 0x00084602u, 0x31080001u,
+   0x1500FFFBu, 0x00000000u, 0x8E28300Cu, 0x00000000u, 0xAE48041Cu, 0x8E6810F4u,
+   0x00000000u, 0xAE480418u, 0x8E4C040Cu, 0x34080001u, 0x11880006u, 0x00000000u,
+   0x8E480400u, 0x00000000u, 0x25080001u, 0x1000FFFCu, 0xAE480400u, 0x34080001u,
+   0xAE480420u, 0x3C088000u, 0x35081000u, 0x01000008u, 0x00000000u, 0x8C880000u,
+   0x24840004u, 0x24C6FFFFu, 0xACA80000u, 0x14C0FFFBu, 0x24A50004u, 0x03E00008u,
+   0x00000000u, 0x3C048080u, 0x8C820100u, 0x00000000u, 0x24420001u, 0xAC820100u,
+   0x3C058000u, 0xA0820104u, 0xA4820106u, 0x24860110u, 0xACC2FFF8u, 0x90880104u,
+   0x94890106u, 0x8CCAFFF8u, 0x304B00FFu, 0x010B4026u, 0x304BFFFFu, 0x012B4826u,
+   0x01425026u, 0x01094025u, 0x010A4025u, 0x8CA90424u, 0x00000000u, 0x01094025u,
+   0xACA80424u, 0x03E00008u, 0xACA20408u, 0x0C200000u, 0x00000000u, 0x8E080100u,
+   0x340903E8u, 0x1509FFFBu, 0x00000000u, 0x3C0A2442u, 0x354A0100u, 0xAE2A000Cu,
+   0xAE4A0410u, 0x0220F809u, 0x00000000u, 0x1000FFFDu, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u
+};
+
+/* a BIOS image of the program in words, then zeros to 512 KiB */
+static int write_bios(const uint32_t *words, unsigned n)
+{
+   static uint8_t rom[4096];
+   unsigned i;
+   FILE *f = fopen("scph5501.bin", "wb");
+   if (!f)
+      return 0;
+   memset(rom, 0, sizeof(rom));
+   for (i = 0; i < n && 4 * i < sizeof(rom); i++)
+      wr32(rom, 4 * i, words[i]);
+   fwrite(rom, 1, sizeof(rom), f);
+   memset(rom, 0, sizeof(rom));
+   for (i = 1; i < 128; i++)
+      fwrite(rom, 1, sizeof(rom), f);
+   fclose(f);
+   return 1;
+}
+
+/* The count the routine in patch memory keeps, as it copies it to RAM */
+static uint32_t pmem_count(const uint8_t *ram)
+{
+   return rd32(ram, 0x408);
+}
+
+/* Frames run, with the count after them */
+static uint32_t pmem_run(struct core *c, const uint8_t *ram, unsigned frames)
+{
+   while (frames--)
+      c->run();
+   return pmem_count(ram);
+}
+
+/* Patch memory, with the dynarec option at dynarec ("disabled" for the
+ * interpreter): not there with a disc without patches, where the bus is
+ * as it was; there with one, where code in RAM calls code in it with a
+ * single jal and comes back, code there reads and writes it, the program
+ * changing that code is seen, a GPU linked list there is drawn and the
+ * ordering-table DMA writes there, and a savestate keeps it, also loaded
+ * into the core started again */
+static int pmem_test(const char *core_path, const char *serial,
+      const char *dynarec)
+{
+   const patch_manager_game_t *game = patch_manager_find(serial);
+   core_handle_t h                  = CORE_OPEN(core_path);
+   struct core c;
+   char boot[64];
+   const uint8_t *ram;
+   uint8_t *st = NULL;
+   size_t size = 0;
+   uint32_t c1, c2;
+   size_t size0;
+   unsigned i;
+
+   if (!game)
+   {
+      printf("FAIL: no patches for %s\n", serial);
+      return 1;
+   }
+   if (!h || !core_syms(h, &c))
+   {
+      printf("FAIL: cannot open %s\n", core_path);
+      return 1;
+   }
+   sprintf(boot, "cdrom:%.8s.%.2s;1", serial, serial + 8);
+   if (!write_bios(pmem_program,
+            sizeof(pmem_program) / sizeof(pmem_program[0]))
+         || !write_disc("pm_patched", boot)
+         || !write_disc("pm_other", "cdrom:XXXX-000.00;1"))
+   {
+      printf("FAIL: cannot write the BIOS image and discs\n");
+      return 1;
+   }
+#ifdef HAVE_HW
+   extra_key   = "beetle_psx_hw_cpu_dynarec";
+#else
+   extra_key   = "beetle_psx_cpu_dynarec";
+#endif
+   extra_value = dynarec;
+   /* the patches stay off: they write the game's words, not this */
+   opt_key     = game->patches[0].key;
+   opt_value   = NULL;
+
+   if (!load(&c, "pm_other.cue"))
+      return 1;
+   ram = (const uint8_t *)c.get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   if (!ram)
+   {
+      printf("FAIL: the core gives no memory\n");
+      return 1;
+   }
+   for (i = 0; i < 30; i++)
+      c.run();
+   check(rd32(ram, 0x40c) == 2,
+         "without patches a word written at 0xa0801000 does not read back");
+   check((rd32(ram, 0x418) & 0x8000) != 0,
+         "without patches DMA from 0x00802000 is a bus error");
+   check(rd32(ram, 0x414) != 0x03E0,
+         "without patches no linked list is drawn from there");
+   check(rd32(ram, 0x400) > 1000 && !rd32(ram, 0x420),
+         "without patches the program goes on without calling there");
+   unload(&c);
+
+   variable_size = 1;
+   if (!load(&c, "pm_patched.cue"))
+      return 1;
+   ram   = (const uint8_t *)c.get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   size0 = c.serialize_size();
+   for (i = 0; i < 600 && !rd32(ram, 0x410); i++)
+      c.run();
+   check(rd32(ram, 0x40c) == 1,
+         "with patches a word written to patch memory reads back");
+   check(rd32(ram, 0x420) == 1 && rd32(ram, 0x410) == 0x24420100u,
+         "code in RAM calls code in patch memory with a jal, and returns");
+   check(rd32(ram, 0x414) == 0x03E0,
+         "a GPU linked list in patch memory is drawn");
+   check(rd32(ram, 0x41c) == 0x00803008u,
+         "the ordering-table DMA writes patch memory");
+   check(!(rd32(ram, 0x418) & 0x8000), "and neither DMA is a bus error");
+   c1 = pmem_run(&c, ram, 3);
+   c2 = pmem_run(&c, ram, 3);
+   check(c1 > 1000 + 0x100 * 4 && (c1 - 1000) % 0x100 == 0 && c2 > c1
+         && (c2 - c1) % 0x100 == 0,
+         "the routine changed by the program in patch memory runs changed");
+   check(rd32(ram, 0x424) == 0,
+         "bytes, halfwords and words written there read back");
+
+   size = c.serialize_size();
+   check(size && size == size0,
+         "a frontend taking variable-size states is given one size, the"
+         " most patch memory can take, before and after it is used");
+   st   = (uint8_t *)malloc(size ? size : 1);
+   check(st && c.serialize(st, size), "a state is saved");
+   c1 = pmem_count(ram);
+   c2 = pmem_run(&c, ram, 5);
+   check(st && c.unserialize(st, size) && pmem_count(ram) == c1,
+         "the state loads");
+   check(pmem_run(&c, ram, 5) == c2,
+         "and runs on as it did from it: patch memory is in the state");
+   unload(&c);
+   if (!load(&c, "pm_patched.cue"))
+      return 1;
+   ram = (const uint8_t *)c.get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   c.run();
+   check(st && c.unserialize(st, size) && pmem_count(ram) == c1,
+         "the state loads into the core started again");
+   check(pmem_run(&c, ram, 5) == c2,
+         "and runs on as it did: the code in patch memory with it");
+   unload(&c);
+   variable_size = 0;
+   free(st);
+
+   /* and gone for the next disc */
+   if (!load(&c, "pm_other.cue"))
+      return 1;
+   ram = (const uint8_t *)c.get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   for (i = 0; i < 30; i++)
+      c.run();
+   check(rd32(ram, 0x40c) == 2 && (rd32(ram, 0x418) & 0x8000),
+         "the next disc without patches has no patch memory");
+   unload(&c);
+   return failures != 0;
+}
+
 int main(int argc, char **argv)
 {
    int r;
@@ -1077,11 +1305,17 @@ int main(int argc, char **argv)
       r = unit(argv[2]);
    else if (argc == 4 && !strcmp(argv[1], "core"))
       r = core_test(argv[2], argv[3]);
+   else if (argc == 5 && !strcmp(argv[1], "pmem"))
+      r = pmem_test(argv[2], argv[3], argv[4]);
    else
    {
-      printf("usage: %s unit <serial> | core <core> <serial>\n", argv[0]);
+      printf("usage: %s unit <serial> | core <core> <serial>"
+            " | pmem <core> <serial> <dynarec>\n", argv[0]);
       return 2;
    }
-   printf("%s %s: %s\n", argv[1], argv[argc - 1], r ? "FAILED" : "ok");
+   if (argc == 5)
+      printf("pmem %s %s: %s\n", argv[3], argv[4], r ? "FAILED" : "ok");
+   else
+      printf("%s %s: %s\n", argv[1], argv[argc - 1], r ? "FAILED" : "ok");
    return r;
 }

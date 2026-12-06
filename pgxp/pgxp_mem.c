@@ -6,6 +6,7 @@
 #include "pgxp_cpu.h"
 #include "pgxp_gte.h"
 #include "pgxp_value.h"
+#include "../mednafen/psx/psx_mem.h"
 
 /* The PGXP shadow of PSX memory.  Previously a single
  * `Mem[3 * 2048 * 1024 / 4]` array of PGXP_value (42 MB) carved into
@@ -392,6 +393,14 @@ uint32_t PGXP_ConvertAddress(uint32_t addr)
 	case 0x80:
 	case 0xa0:
 	case 0x00:
+		/* Patch memory (mapped just past the RAM mirrors only while
+		 * a Patch Manager game is loaded) has no shadow: keep it
+		 * from aliasing RAM through the mirror mask below. */
+		if ((paddr & 0x800000) && PATCH_MEM_HAS(paddr))
+		{
+			paddr = InvalidAddress;
+			break;
+		}
 		/* RAM further mirrored over 8MB */
 		paddr = ((paddr & 0x7FFFFF) % 0x200000) >> 2;
 		paddr = UserMemOffset + paddr;

@@ -88,7 +88,15 @@
 #define RAM_SIZE	0x200000
 #define BIOS_SIZE	0x80000
 
+/* The emulator's patch memory (PSX_MAP_PATCH): its code has LUT slots of
+ * its own, after the BIOS's */
+#define PATCH_MEM_BASE	0x00800000
+#define PATCH_MEM_SIZE	0x100000
+
 #define CODE_LUT_SIZE	((RAM_SIZE + BIOS_SIZE) >> 2)
+/* patch memory's LUT slots, after the BIOS's, only in a state made with
+ * patch memory mapped */
+#define PATCH_LUT_SIZE	(PATCH_MEM_SIZE >> 2)
 
 #define REG_LO 32
 #define REG_HI 33
@@ -263,6 +271,18 @@ struct lightrec_state {
 	 * windows by the re-validation walk. */
 	u32 code_walk_map[0x200000 / 4 / 32];
 
+	/* Only in a state made while patch memory (PSX_MAP_PATCH) is mapped,
+	 * NULL otherwise, and then nothing of patch memory is in the state:
+	 * a byte per word of it (one load for the emitted store check),
+	 * nonzero where a block registered in the code LUT covers the word.
+	 * A store or a write by the emulator that hits one clears patch
+	 * memory's LUT slots and this map; data stores there cost nothing
+	 * more. */
+	u8 *patch_code_map;
+	/* code_lut's entries: CODE_LUT_SIZE, + PATCH_LUT_SIZE with patch
+	 * memory */
+	u32 code_lut_size;
+
 	void *code_lut[];
 };
 
@@ -287,12 +307,19 @@ static inline u32 kunseg(u32 addr)
 		return addr &~ 0x80000000;
 }
 
-static inline u32 lut_offset(u32 pc)
+static inline u32 lut_offset(const struct lightrec_state *state, u32 pc)
 {
 	if (pc & BIT(28))
 		return ((pc & (BIOS_SIZE - 1)) + RAM_SIZE) >> 2; // BIOS
+	else if ((pc & BIT(23)) && state->patch_code_map)
+		return ((pc & (PATCH_MEM_SIZE - 1)) + RAM_SIZE + BIOS_SIZE) >> 2; // patch memory
 	else
 		return (pc & (RAM_SIZE - 1)) >> 2; // RAM
+}
+
+static inline _Bool is_patch_mem(u32 kaddr)
+{
+	return kaddr - PATCH_MEM_BASE < PATCH_MEM_SIZE;
 }
 
 static inline _Bool is_big_endian(void)

@@ -154,6 +154,7 @@ PS_CPU *CPU_New(void);
 void    CPU_Destroy(PS_CPU *self);
 
 void              CPU_SetFastMap(PS_CPU *self, void *region_mem, uint32_t region_address, uint32_t region_size);
+void              CPU_SetPatchMemory(PS_CPU *self, void *mem, uint32_t size);
 int32_t CPU_Run        (PS_CPU *self, int32_t timestamp_in);
 void              CPU_Power      (PS_CPU *self);
 void              CPU_AssertIRQ_method(PS_CPU *self, unsigned which, bool asserted);

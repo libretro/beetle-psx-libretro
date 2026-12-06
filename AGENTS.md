@@ -78,12 +78,25 @@ options only while a disc that has patches is loaded.
 - **Single words.** A write replaces one word of the game's code and
   stands alone, whatever the processor is doing; it is made only while
   every word the patch replaces is the game's own. Code of a patch's own
-  goes in memory the game never uses, is written before the words that
-  lead into it, and stays there when the patch goes off. Never uses means
-  from power on: the words a patch replaces can be in memory before the
-  program starts, and a program clears its uninitialised data as it
-  starts, so the code goes outside what the executable clears (its
-  header and its start-up code say how far). The core writes code that
+  is written before the words that lead into it, and stays there when
+  the patch goes off.
+- **Patch memory for a patch's code and state.** While a disc with
+  patches is loaded the core maps 1 MiB of its own at physical
+  `0x00800000` (`PATCH_MANAGER_MEM_BASE`/`_SIZE`; `0x80800000` cached,
+  `0xA0800000` uncached), just past the mirrors of the console's 2 MiB.
+  No game addresses it, so nothing the game does can touch what is
+  there. It is read, written and executed like RAM (interpreter and
+  lightrec, code there invalidated when written), GPU and
+  ordering-table DMA reach it, and savestates keep it (optional
+  sections; a state from before it loads with it cleared, and the core
+  writes the code again at the next frame). Without such a disc it is
+  not there and the bus is as on a console. New patches put their code,
+  their state and every pool or buffer of theirs here, and patch the
+  game's memory only at the words in `writes`: a `jal` from the game's
+  code at `0x800xxxxx` reaches `0x808xxxxx` in one word. Patches written
+  before it keep their code in game memory the game never uses: never
+  means from power on, outside what the executable clears as it starts
+  (its header and start-up code say how far); the core writes code that
   was cleared again, but only at the next frame.
 - **A new version of a patch's code gets a new address.** A savestate is
   nearly always taken with the processor inside that code, waiting for
@@ -177,4 +190,7 @@ options only while a disc that has patches is loaded.
   against a console's memory made in the test, and the built core with a
   generated disc of each serial that has patches - its options, the frame
   rate and sound of each setting, the words going in and out as the
-  option changes. Needs a built core.
+  option changes; and patch memory with the interpreter and lightrec
+  (`pmem_test.S`): there only with such a disc, called into from RAM
+  and back, written and changed by guest code, reached by DMA, kept by
+  savestates. Needs a built core.

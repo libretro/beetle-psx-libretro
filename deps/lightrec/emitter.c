@@ -1336,6 +1336,22 @@ static u32 rec_ram_mask(const struct lightrec_state *state)
 	return (RAM_SIZE << (state->mirrors_mapped * 2)) - 1;
 }
 
+/* Patch memory's host mapping as compiled code sees it: its length, 0
+ * while unmapped, and the offset from a kunseg address to the host. The
+ * values are baked into blocks; the emulator makes a new state when it
+ * maps or unmaps it. */
+static u32 rec_patch_len(const struct lightrec_state *state)
+{
+	const struct lightrec_mem_map *map = &state->maps[PSX_MAP_PATCH];
+
+	return map->address && state->patch_code_map ? map->length : 0;
+}
+
+static uintptr_t rec_patch_offset(const struct lightrec_state *state)
+{
+	return (uintptr_t)state->maps[PSX_MAP_PATCH].address - PATCH_MEM_BASE;
+}
+
 static u32 rec_io_mask(const struct lightrec_state *state)
 {
 	u32 length = state->maps[PSX_MAP_HW_REGISTERS].length;
@@ -1845,7 +1861,10 @@ static void rec_store_guarded(struct lightrec_cstate *cstate,
 	jit_state_t *_jit = block->_jit;
 	struct regcache_snapshot entry_regs, join_regs;
 	jit_node_t *to_ram, *to_scratch, *to_slow1, *to_slow2, *to_slow3, *to_slow4;
-	jit_node_t *end_ram, *end_scratch;
+	jit_node_t *end_ram, *end_scratch, *to_patch = NULL, *to_slow5 = NULL;
+	jit_node_t *to_slow6 = NULL, *end_patch = NULL;
+	u32 patch_len = rec_patch_len(cstate->state);
+	bool patch = patch_len && !op_flag_no_mask(block->opcode_list[offset].flags);
 	u8 rs, tmp, in_reg = c.i.op == OP_SWC2 ? REG_TEMP : c.i.rt;
 	s16 imm = (s16)c.i.imm;
 
@@ -1866,6 +1885,26 @@ static void rec_store_guarded(struct lightrec_cstate *cstate,
 	to_slow2 = jit_jmpi();
 
 	jit_patch(to_slow1);
+	if (patch) {
+		/* Patch memory, where the store hits no compiled code: the
+		 * word's bit in patch_code_map is clear */
+		jit_node_t *to_not_patch;
+
+		jit_subi(tmp, tmp, PATCH_MEM_BASE);
+		to_not_patch = jit_bgei_u(tmp, patch_len);
+		if (imm)
+			jit_addi(tmp, tmp, imm);
+		to_slow5 = jit_bgei_u(tmp, patch_len);
+		/* tmp alone: another temp here could spill a register
+		 * on this arm only */
+		jit_rshi_u(tmp, tmp, 2);
+		jit_addi(tmp, tmp, (uintptr_t)cstate->state->patch_code_map);
+		jit_ldr_uc(tmp, tmp);
+		to_slow6 = jit_bnei(tmp, 0);
+		to_patch = jit_jmpi();
+		jit_patch(to_not_patch);
+		jit_addi(tmp, tmp, PATCH_MEM_BASE);
+	}
 	jit_subi(tmp, tmp, 0x1f800000);
 	to_slow3 = jit_bgei_u(tmp, 0x400);
 	if (imm)
@@ -1886,16 +1925,32 @@ static void rec_store_guarded(struct lightrec_cstate *cstate,
 	lightrec_regcache_rejoin_branch(reg_cache, _jit, &join_regs);
 	end_scratch = jit_jmpi();
 
+	if (patch) {
+		lightrec_regcache_leave_branch(reg_cache, &entry_regs);
+		jit_patch(to_patch);
+		rec_store_memory(cstate, block, offset, code, swap_code,
+				 rec_patch_offset(cstate->state), 0x1fffffff,
+				 false);
+		lightrec_regcache_rejoin_branch(reg_cache, _jit, &join_regs);
+		end_patch = jit_jmpi();
+	}
+
 	/* Anything else: the wrapper resolves the map. */
 	lightrec_regcache_leave_branch(reg_cache, &entry_regs);
 	jit_patch(to_slow2);
 	jit_patch(to_slow3);
 	jit_patch(to_slow4);
+	if (patch) {
+		jit_patch(to_slow5);
+		jit_patch(to_slow6);
+	}
 	rec_io(cstate, block, offset, true, false);
 	lightrec_regcache_rejoin_branch(reg_cache, _jit, &join_regs);
 
 	jit_patch(end_ram);
 	jit_patch(end_scratch);
+	if (patch)
+		jit_patch(end_patch);
 }
 
 static void rec_store(struct lightrec_cstate *state,
@@ -2138,6 +2193,9 @@ static void rec_load_direct_guarded_io(struct lightrec_cstate *cstate,
 	jit_state_t *_jit = block->_jit;
 	struct regcache_snapshot entry_regs, join_regs;
 	jit_node_t *to_ram, *to_scratch, *to_bios, *to_slow, *to_end;
+	jit_node_t *to_patch = NULL, *end_patch = NULL;
+	u32 patch_len = rec_patch_len(cstate->state);
+	bool patch = patch_len && !op_flag_no_mask(block->opcode_list[offset].flags);
 	u8 rs, tmp;
 
 	_jit_note(block->_jit, __FILE__, __LINE__);
@@ -2166,6 +2224,11 @@ static void rec_load_direct_guarded_io(struct lightrec_cstate *cstate,
 	/* BIOS: 0x1fc00000..0x1fc80000 -> (addr-0x1f800000) in [0x400000,0x480000) */
 	jit_subi(tmp, tmp, 0x400000);
 	to_bios = jit_blti_u(tmp, 0x80000);
+	/* patch memory: (addr - 0x1fc00000) back to (addr - its base) */
+	if (patch) {
+		jit_addi(tmp, tmp, 0x1fc00000 - PATCH_MEM_BASE);
+		to_patch = jit_blti_u(tmp, patch_len);
+	}
 	lightrec_free_reg(reg_cache, tmp);
 
 	to_slow = jit_jmpi();
@@ -2181,12 +2244,24 @@ static void rec_load_direct_guarded_io(struct lightrec_cstate *cstate,
 	lightrec_regcache_enter_branch(reg_cache, &join_regs);
 	to_end = jit_jmpi();
 
+	if (patch) {
+		lightrec_regcache_leave_branch(reg_cache, &entry_regs);
+		jit_patch(to_patch);
+		rec_load_memory(cstate, block, offset, code, swap_code,
+				is_unsigned, rec_patch_offset(cstate->state),
+				0x1fffffff);
+		lightrec_regcache_rejoin_branch(reg_cache, _jit, &join_regs);
+		end_patch = jit_jmpi();
+	}
+
 	lightrec_regcache_leave_branch(reg_cache, &entry_regs);
 	jit_patch(to_slow);
 	rec_io(cstate, block, offset, false, true);
 	lightrec_regcache_rejoin_branch(reg_cache, _jit, &join_regs);
 
 	jit_patch(to_end);
+	if (patch)
+		jit_patch(end_patch);
 }
 
 

@@ -83,6 +83,9 @@ enum psx_map {
 	PSX_MAP_MIRROR3,
 	PSX_MAP_CODE_BUFFER,
 	PSX_MAP_PPORT_MIRROR,
+	/* Memory the emulator maps past the RAM mirrors for code and data of
+	 * its own (0x00800000, PATCH_MEM_SIZE): no length while unmapped */
+	PSX_MAP_PATCH,
 
 	PSX_MAP_UNKNOWN,
 };

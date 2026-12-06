@@ -24,6 +24,18 @@ RETRO_BEGIN_DECLS
  * does nothing and the loop is as it reads. */
 #define PATCH_MANAGER_IDLE_PORT 0x1F802060u
 
+/* Patch memory: 1 MiB the core maps at physical 0x00800000 (0x80800000
+ * cached, 0xA0800000 uncached), just past the mirrors of the console's
+ * 2 MiB, while a game with patches is loaded. Nothing of the game's ever
+ * addresses it, so a patch's code and what it keeps are safe there from
+ * anything the game does: the code runs from it (jal from the game's own
+ * words reaches it), it is read and written like RAM, and the GPU's and
+ * ordering-table DMA reach it (a linked list may lie there). Savestates
+ * keep it. New patches put their code and state here; the game's memory
+ * is only written at the words in writes. */
+#define PATCH_MANAGER_MEM_BASE 0x00800000u
+#define PATCH_MANAGER_MEM_SIZE 0x00100000u
+
 /* One word of the game's code replaced. Each write stands alone: the
  * processor may be anywhere when it is made */
 typedef struct patch_manager_write
@@ -60,8 +72,9 @@ typedef struct patch_manager_patch
    const char *info;
    const patch_manager_value_t *values;
    const patch_manager_write_t *writes;
-   /* Code of the patch's own, kept in memory the game leaves alone, with
-    * the memory before it for what the code keeps */
+   /* Code of the patch's own, kept in memory the game leaves alone
+    * (patch memory, above, for new patches), with the memory before it
+    * for what the code keeps */
    const uint32_t *code;
    uint32_t code_address;
    uint32_t state_address;
@@ -121,8 +134,12 @@ unsigned patch_manager_cpu_percent(void);
  * power of two, 0 for any */
 unsigned patch_manager_gpu_shift(void);
 
+/* The core's patch memory, size bytes from PATCH_MANAGER_MEM_BASE, or
+ * NULL while there is none: addresses there are read and written in it */
+void patch_manager_set_memory(uint8_t *mem, uint32_t size);
+
 /* Brings the game's memory to the patches turned on. ram is the console's
- * 2 MiB; code_written is told of each run of words changed that the
+ * 2 MiB, patch memory the one set above; code_written is told of each run of words changed that the
  * processor may have read as code. Nonzero where a patch went in or out,
  * which changes what the rate and clocks above give */
 int patch_manager_frame(uint8_t *ram,

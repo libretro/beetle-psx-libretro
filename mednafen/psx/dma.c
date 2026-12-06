@@ -363,6 +363,9 @@ static INLINE void ChRW(const unsigned ch, const uint32_t CRModeCache, const uin
       case CH_OT:
          if(DMACH[ch].WordCounter == 1)
             *V = 0xFFFFFF;
+         else if(MDFN_UNLIKELY(DMACH[ch].CurAddr & 0x800000))
+            /* an ordering table in patch memory links within it */
+            *V = (DMACH[ch].CurAddr - 4) & 0xFFFFFF;
          else
             *V = (DMACH[ch].CurAddr - 4) & 0x1FFFFF;
          break;
@@ -480,13 +483,19 @@ static INLINE void RunChannel(int32_t timestamp, int32_t clocks, int ch)
 
                if(MDFN_UNLIKELY(DMACH[ch].CurAddr & 0x800000))
                {
-                  DMACH[ch].ChanControl &= ~(0x11 << 24);
-                  DMAIntControl |= 0x8000;
-                  RecalcIRQOut();
-                  break;
+                  if (PATCH_MEM_HAS(DMACH[ch].CurAddr))
+                     header = MASMEM_ReadU32(PatchMem,
+                           PATCH_MEM_OFFSET(DMACH[ch].CurAddr));
+                  else
+                  {
+                     DMACH[ch].ChanControl &= ~(0x11 << 24);
+                     DMAIntControl |= 0x8000;
+                     RecalcIRQOut();
+                     break;
+                  }
                }
-
-               header = MASMEM_ReadU32(MainRAM, DMACH[ch].CurAddr & 0x1FFFFC);
+               else
+                  header = MASMEM_ReadU32(MainRAM, DMACH[ch].CurAddr & 0x1FFFFC);
                DMACH[ch].CurAddr = (DMACH[ch].CurAddr + 4) & 0xFFFFFF;
 
                DMACH[ch].WordCounter = header >> 24;
@@ -526,7 +535,8 @@ static INLINE void RunChannel(int32_t timestamp, int32_t clocks, int ch)
             uint32_t vtmp;
             uint32_t voffs = 0;
 
-            if(MDFN_UNLIKELY(DMACH[ch].CurAddr & 0x800000))
+            if(MDFN_UNLIKELY(DMACH[ch].CurAddr & 0x800000)
+                  && !PATCH_MEM_HAS(DMACH[ch].CurAddr))
             {
                DMACH[ch].ChanControl &= ~(0x11 << 24);
                DMAIntControl |= 0x8000;
@@ -535,12 +545,26 @@ static INLINE void RunChannel(int32_t timestamp, int32_t clocks, int ch)
             }
 
             if(CRModeCache & 0x1)
-               vtmp = MASMEM_ReadU32(MainRAM, DMACH[ch].CurAddr & 0x1FFFFC);
+            {
+               if(MDFN_UNLIKELY(DMACH[ch].CurAddr & 0x800000))
+                  vtmp = MASMEM_ReadU32(PatchMem,
+                        PATCH_MEM_OFFSET(DMACH[ch].CurAddr) & ~3u);
+               else
+                  vtmp = MASMEM_ReadU32(MainRAM, DMACH[ch].CurAddr & 0x1FFFFC);
+            }
 
 			/*iCB: Pass address of memory for GPU */
             ChRW(ch, CRModeCache, DMACH[ch].CurAddr, &vtmp, &voffs);
 
-            if(!(CRModeCache & 0x1))
+            if(!(CRModeCache & 0x1) && MDFN_UNLIKELY(DMACH[ch].CurAddr & 0x800000))
+            {
+               /* Patch memory: lightrec is told through CPU_CodeWritten
+                * (the RAM invalidation range below is RAM-only). */
+               uint32_t paddr = PATCH_MEM_OFFSET(DMACH[ch].CurAddr + (voffs << 2)) & ~3u;
+               MASMEM_WriteU32(PatchMem, paddr, vtmp);
+               CPU_CodeWritten(PSX_PATCH_MEM_BASE + paddr, 1);
+            }
+            else if(!(CRModeCache & 0x1))
             {
                uint32_t waddr = (DMACH[ch].CurAddr + (voffs << 2)) & 0x1FFFFC;
                MASMEM_WriteU32(MainRAM, waddr, vtmp);

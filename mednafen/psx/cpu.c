@@ -3687,6 +3687,13 @@ static struct lightrec_mem_map lightrec_map[] = {
 	},
 	[PSX_MAP_CODE_BUFFER] = {
 	},
+	/* Patch memory: no length (not mapped) until CPU_SetPatchMemory() */
+	[PSX_MAP_PATCH] = {
+		.pc = 0x00800000,
+		.length = 0,
+		.address = NULL,
+		.ops = NULL,
+	},
 
 };
 
@@ -3791,8 +3798,11 @@ static int lightrec_plugin_init(PS_CPU *self)
       cop_ops = &ops;
    }
 
-   lightrec_state = lightrec_init(name,
-         lightrec_map, ARRAY_SIZE(lightrec_map), cop_ops);
+   /* patch memory's entry, the last, only while it is mapped: without it
+    * lightrec is as it was */
+   lightrec_state = lightrec_init(name, lightrec_map,
+         lightrec_map[PSX_MAP_PATCH].length ? ARRAY_SIZE(lightrec_map)
+         : PSX_MAP_PATCH, cop_ops);
 
    lightrec_regs = lightrec_get_registers(lightrec_state);
 
@@ -3952,4 +3962,37 @@ int32_t CPU_LastEventCheckTS(void)
       return (int32_t)lightrec_last_check_cycle_count(lightrec_state);
 #endif
    return cpu_last_check_ts;
+}
+
+/* Patch memory (libretro.c): mem, or NULL to unmap it. Fetches go through
+ * the fast map at 0x00800000 and its KSEG0/KSEG1 mirrors, the dynarec's
+ * through its map entry; code compiled from what was there is dropped */
+void CPU_SetPatchMemory(PS_CPU *self, void *mem, uint32_t size)
+{
+   static const uint32_t seg[3] = { 0x00000000, 0x80000000, 0xA0000000 };
+   unsigned i;
+   uint32_t a;
+
+   for (i = 0; i < 3; i++)
+      for (a = 0; a < size; a += CPU_FAST_MAP_PSIZE)
+      {
+         if (mem)
+            CPU_SetFastMap(self, (uint8_t *)mem + a,
+                  seg[i] + 0x00800000 + a, CPU_FAST_MAP_PSIZE);
+         else
+            CPU_SetFastMap(self, DummyPage, seg[i] + 0x00800000 + a,
+                  CPU_FAST_MAP_PSIZE);
+      }
+   for (i = 0; i < 1024; i++)
+      if ((ICache[i].TV & 0x1FF00000) == 0x00800000)
+         ICache[i].TV |= 0x2;
+#ifdef HAVE_LIGHTREC
+   lightrec_map[PSX_MAP_PATCH].address = mem;
+   lightrec_map[PSX_MAP_PATCH].length  = mem ? size : 0;
+   /* lightrec has patch memory's entry, code slots and checks only in a
+    * state made while it is mapped: a new one (as an option change
+    * makes), else the next run's makes it */
+   if (lightrec_state)
+      lightrec_plugin_init(self);
+#endif
 }

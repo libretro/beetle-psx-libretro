@@ -47,5 +47,9 @@ for serial in SCUS-94300 SCUS-94301 SLUS-00214; do
    "$HOST" unit "$serial" || fail=1
    (cd "$WORK" && ${RUN:-} "$HOST" core "$CORE" "$serial") || fail=1
 done
+# patch memory, which is the same for every game with patches
+for dynarec in disabled execute; do
+   (cd "$WORK" && ${RUN:-} "$HOST" pmem "$CORE" SCUS-94300 $dynarec) || fail=1
+done
 rm -f "$HOST"
 exit $fail

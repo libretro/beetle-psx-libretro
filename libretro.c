@@ -32,6 +32,7 @@ retro_input_state_t dbg_input_state_cb = 0;
 
 #include "mednafen/mednafen-types.h"
 #include "mednafen/psx/psx.h"
+#include "mednafen/psx/psx_mem.h"
 #include "mednafen/error.h"
 
 #include "pgxp/pgxp_main.h"
@@ -1340,6 +1341,30 @@ bool psx_bios_is_scph5903 = false;
 MultiAccessSizeMem *PIOMem = NULL;
 MultiAccessSizeMem *MainRAM = NULL;
 MultiAccessSizeMem *ScratchRAM = NULL;
+/* See psx_mem.h: there only while a Patch Manager game is loaded */
+MultiAccessSizeMem *PatchMem = NULL;
+
+typedef char patch_memory_is_where_the_patch_manager_has_it[
+      (PSX_PATCH_MEM_BASE == PATCH_MANAGER_MEM_BASE
+       && PSX_PATCH_MEM_SIZE == PATCH_MANAGER_MEM_SIZE) ? 1 : -1];
+
+/* Patch memory in or out of the console's address space */
+static void patch_memory_map(bool on)
+{
+   if (on && !PatchMem)
+      PatchMem = MultiAccessSizeMem_New(PSX_PATCH_MEM_SIZE);
+   if (!on && !PatchMem)
+      return;
+   CPU_SetPatchMemory(PSX_CPU, on && PatchMem ? PatchMem->data8 : NULL,
+         PSX_PATCH_MEM_SIZE);
+   patch_manager_set_memory(on && PatchMem ? PatchMem->data8 : NULL,
+         PSX_PATCH_MEM_SIZE);
+   if (!on)
+   {
+      MultiAccessSizeMem_Free(PatchMem);
+      PatchMem = NULL;
+   }
+}
 
 #ifdef HAVE_LIGHTREC
 /* Size of Expansion 1 (8MB) */
@@ -1750,6 +1775,8 @@ void MDFN_FASTCALL PSX_MemWrite8(int32_t timestamp, uint32_t A, uint32_t V)
    }
    if(A >= 0x1F000000 && A <= 0x1F7FFFFF)   return;
    if(A == 0xFFFE0130)                      CPU_SetBIU(PSX_CPU, V);
+   /* past everything a console answers at, as nothing else is reached */
+   else if((A - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE && PatchMem)    MASMEM_WriteU8(PatchMem, PATCH_MEM_OFFSET(A), V);
 }
 
 void MDFN_FASTCALL PSX_MemWrite16(int32_t timestamp, uint32_t A, uint32_t V)
@@ -1773,6 +1800,8 @@ void MDFN_FASTCALL PSX_MemWrite16(int32_t timestamp, uint32_t A, uint32_t V)
    }
    if(A >= 0x1F000000 && A <= 0x1F7FFFFF)   return;
    if(A == 0xFFFE0130)                      CPU_SetBIU(PSX_CPU, V);
+   /* past everything a console answers at, as nothing else is reached */
+   else if((A - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE && PatchMem)    MASMEM_WriteU16(PatchMem, PATCH_MEM_OFFSET(A), V);
 }
 
 void MDFN_FASTCALL PSX_MemWrite24(int32_t timestamp, uint32_t A, uint32_t V)
@@ -1796,6 +1825,8 @@ void MDFN_FASTCALL PSX_MemWrite24(int32_t timestamp, uint32_t A, uint32_t V)
    }
    if(A >= 0x1F000000 && A <= 0x1F7FFFFF)   return;
    if(A == 0xFFFE0130)                      CPU_SetBIU(PSX_CPU, V);
+   /* past everything a console answers at, as nothing else is reached */
+   else if((A - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE && PatchMem)    MASMEM_WriteU24(PatchMem, PATCH_MEM_OFFSET(A), V);
 }
 
 void MDFN_FASTCALL PSX_MemWrite32(int32_t timestamp, uint32_t A, uint32_t V)
@@ -1821,6 +1852,8 @@ void MDFN_FASTCALL PSX_MemWrite32(int32_t timestamp, uint32_t A, uint32_t V)
    }
    if(A >= 0x1F000000 && A <= 0x1F7FFFFF)   return;
    if(A == 0xFFFE0130)                      CPU_SetBIU(PSX_CPU, V);
+   /* past everything a console answers at, as nothing else is reached */
+   else if((A - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE && PatchMem)    MASMEM_WriteU32(PatchMem, PATCH_MEM_OFFSET(A), V);
 }
 
 /* PSX_MemRead{8,16,24,32}: signatures take int32_t *timestamp;
@@ -1872,6 +1905,13 @@ uint8_t MDFN_FASTCALL PSX_MemRead8(int32_t *timestamp, uint32_t A)
    }
    if(A == 0xFFFE0130)
       return CPU_GetBIU(PSX_CPU);
+   /* past everything a console answers at, as nothing else is reached */
+   if((A - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE && PatchMem)
+   {
+      if (!psx_gte_overclock)
+         *timestamp += 3;
+      return MASMEM_ReadU8(PatchMem, PATCH_MEM_OFFSET(A));
+   }
    return 0;
 }
 
@@ -1931,6 +1971,13 @@ uint16_t MDFN_FASTCALL PSX_MemRead16(int32_t *timestamp, uint32_t A)
    }
    if(A == 0xFFFE0130)
       return CPU_GetBIU(PSX_CPU);
+   /* past everything a console answers at, as nothing else is reached */
+   if((A - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE && PatchMem)
+   {
+      if (!psx_gte_overclock)
+         *timestamp += 3;
+      return MASMEM_ReadU16(PatchMem, PATCH_MEM_OFFSET(A));
+   }
    return 0;
 }
 
@@ -1984,6 +2031,13 @@ uint32_t MDFN_FASTCALL PSX_MemRead24(int32_t *timestamp, uint32_t A)
    }
    if(A == 0xFFFE0130)
       return CPU_GetBIU(PSX_CPU);
+   /* past everything a console answers at, as nothing else is reached */
+   if((A - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE && PatchMem)
+   {
+      if (!psx_gte_overclock)
+         *timestamp += 3;
+      return MASMEM_ReadU24(PatchMem, PATCH_MEM_OFFSET(A));
+   }
    return 0;
 }
 
@@ -2043,6 +2097,13 @@ uint32_t MDFN_FASTCALL PSX_MemRead32(int32_t *timestamp, uint32_t A)
    }
    if(A == 0xFFFE0130)
       return CPU_GetBIU(PSX_CPU);
+   /* past everything a console answers at, as nothing else is reached */
+   if((A - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE && PatchMem)
+   {
+      if (!psx_gte_overclock)
+         *timestamp += 3;
+      return MASMEM_ReadU32(PatchMem, PATCH_MEM_OFFSET(A));
+   }
    return 0;
 }
 
@@ -2057,6 +2118,17 @@ static INLINE uint32_t MemPeek(int32_t timestamp, uint32_t A, unsigned size, boo
       if (size == 2)
          return MASMEM_ReadU16(MainRAM, A & 0x1FFFFF);
       return MASMEM_ReadU8(MainRAM, A & 0x1FFFFF);
+   }
+
+   if((A - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE && PatchMem)
+   {
+      if(access24)
+         return MASMEM_ReadU24(PatchMem, PATCH_MEM_OFFSET(A));
+      if (size == 4)
+         return MASMEM_ReadU32(PatchMem, PATCH_MEM_OFFSET(A));
+      if (size == 2)
+         return MASMEM_ReadU16(PatchMem, PATCH_MEM_OFFSET(A));
+      return MASMEM_ReadU8(PatchMem, PATCH_MEM_OFFSET(A));
    }
 
    if(A >= 0x1FC00000 && A <= (0x1FC00000 + bios_addr_mask))
@@ -2162,6 +2234,8 @@ static void PSX_Power(void)
    cd_warned_slow = false;
 
    memset(MultiAccessSizeMem_get_data32(MainRAM), 0, 2048 * 1024);
+   if (PatchMem)
+      memset(PatchMem->data8, 0, PSX_PATCH_MEM_SIZE);
 
    for(i = 0; i < 9; i++)
       SysControl.Regs[i] = 0;
@@ -2202,6 +2276,19 @@ static INLINE void MemPoke(int32_t timestamp, uint32_t A, uint32_t V, unsigned s
             MASMEM_WriteU8(MainRAM, A & 0x1FFFFF, V);
       }
 
+      return;
+   }
+
+   if((A - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE && PatchMem)
+   {
+      if(access24)
+         MASMEM_WriteU24(PatchMem, PATCH_MEM_OFFSET(A), V);
+      else if (size == 4)
+         MASMEM_WriteU32(PatchMem, PATCH_MEM_OFFSET(A), V);
+      else if (size == 2)
+         MASMEM_WriteU16(PatchMem, PATCH_MEM_OFFSET(A), V);
+      else
+         MASMEM_WriteU8(PatchMem, PATCH_MEM_OFFSET(A), V);
       return;
    }
 
@@ -4083,6 +4170,55 @@ int StateAction(StateMem *sm, int load, int data_only)
     * against, and harmless when no Video CD is mounted -- the section is
     * written either way so a state stays loadable across a disc change. */
    ret &= VCD_StateAction(sm, load, data_only);
+
+   /* Patch memory, as far as it is used: its extent, then its contents.
+    * Optional sections, written only while it is there: a state from
+    * before it loads with it cleared, and the Patch Manager puts the
+    * patches' code back on the next frame */
+   if (PatchMem)
+   {
+      static uint32_t extent;
+      static uint32_t size = PSX_PATCH_MEM_SIZE;
+      SFORMAT PmemExtent[] =
+      {
+         SFVARN(extent, "extent"),
+         SFEND
+      };
+      SFORMAT PmemData[3];
+
+      if (load)
+      {
+         extent = 0;
+         memset(PatchMem->data8, 0, PSX_PATCH_MEM_SIZE);
+      }
+      else if (sm->sizing)
+         /* retro_serialize_size(): the most it can be, so the size a
+          * frontend sizes its buffers by once holds every later state */
+         extent = PSX_PATCH_MEM_SIZE;
+      else
+      {
+         extent = PSX_PATCH_MEM_SIZE;
+         while (extent && !PatchMem->data8[extent - 1])
+            extent--;
+         extent = (extent + 0xFFF) & ~0xFFFu;
+      }
+      ret &= MDFNSS_StateActionOptional(sm, load, data_only, PmemExtent,
+            "PMEM");
+      if (extent > PSX_PATCH_MEM_SIZE || (extent & 0xFFF))
+         extent = 0;
+      /* the size, so the section always has something in it */
+      PmemData[0].v     = &size;
+      PmemData[0].size  = sizeof(size);
+      PmemData[0].flags = MDFNSTATE_RLSB32;
+      PmemData[0].name  = "size";
+      PmemData[1].v     = PatchMem->data8;
+      PmemData[1].size  = extent;
+      PmemData[1].flags = 0;
+      PmemData[1].name  = "data";
+      memset(&PmemData[2], 0, sizeof(SFORMAT));
+      ret &= MDFNSS_StateActionOptional(sm, load, data_only, PmemData,
+            "PMEMD");
+   }
 
    ret &= IRQ_StateAction(sm, load, data_only); // Do it last.
 
@@ -6647,6 +6783,7 @@ bool retro_load_game(const struct retro_game_info *info)
    patch_manager_set_game(patch_manager_find(compatibility_disc_serial));
    if (patch_manager_game())
    {
+      patch_memory_map(true);
       patch_manager_set_options();
       patch_manager_check_variables();
       check_cpu_freq_scale();
@@ -6888,6 +7025,9 @@ void retro_unload_game(void)
    reset_hdr_output_state();
 
    MDFN_FlushGameCheats(0);
+
+   /* while the CPU is still there */
+   patch_memory_map(false);
 
    CloseGame();
 

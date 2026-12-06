@@ -70,7 +70,7 @@ struct block * lightrec_find_block_from_lut(struct blockcache *cache,
 void remove_from_code_lut(struct blockcache *cache, struct block *block)
 {
 	struct lightrec_state *state = cache->state;
-	u32 offset = lut_offset(block->pc);
+	u32 offset = lut_offset(state, block->pc);
 
 	if (block->function) {
 		memset(lut_address(state, offset), 0,
@@ -82,6 +82,13 @@ static void lightrec_account_block_pages(struct blockcache *cache,
 					 const struct block *block, s32 inc)
 {
 	u32 start, end, page;
+
+	/* Patch memory keeps no page counts, only its per-word bits */
+	if (cache->state->patch_code_map && is_patch_mem(kunseg(block->pc))) {
+		if (inc > 0)
+			lightrec_mark_block_pages(cache->state, block);
+		return;
+	}
 
 	/* Only RAM (and its mirrors) can host self-modified code blocks
 	 * that we track here; skip BIOS and other maps. */
@@ -106,6 +113,14 @@ void lightrec_mark_block_pages(struct lightrec_state *state,
 			       const struct block *block)
 {
 	u32 start, end, w;
+
+	if (state->patch_code_map && is_patch_mem(kunseg(block->pc))) {
+		start = (kunseg(block->pc) - PATCH_MEM_BASE) >> 2;
+		end = start + block->nb_ops;
+		for (w = start; w < end && w < PATCH_MEM_SIZE / 4; w++)
+			state->patch_code_map[w] = 1;
+		return;
+	}
 
 	if (kunseg(block->pc) & ~0x7FFFFF)
 		return;
@@ -240,7 +255,7 @@ void lightrec_invalidate_blocks_in_range(struct blockcache *cache,
 	/* Clear the code LUT entries of the written words, so that block
 	 * heads inside the range stop dispatching into stale code. (Moved
 	 * from lightrec_invalidate(); only needed when code is present.) */
-	memset(lut_address(state, lut_offset(start)), 0,
+	memset(lut_address(state, lut_offset(state, start)), 0,
 	       (((end - start) >> 2) + 1) * lut_elm_size(state));
 
 	/* Expand to whole pages: every block head overlapping the window
@@ -285,12 +300,16 @@ void lightrec_invalidate_blocks_in_range(struct blockcache *cache,
 			i = (base + j) & (LUT_SIZE - 1);
 
 			for (block = cache->lut[i]; block; block = block->next) {
+				/* A RAM write cannot reach patch memory's code */
+				if (state->patch_code_map
+				    && is_patch_mem(kunseg(block->pc)))
+					continue;
 				block_start = kunseg(block->pc) & 0x1FFFFF;
 				block_end = block_start + (block->nb_ops << 2);
 
 				if (block_start < end && start < block_end)
 					memset(lut_address(state,
-							   lut_offset(block->pc)), 0,
+							   lut_offset(state, block->pc)), 0,
 					       block->nb_ops * lut_elm_size(state));
 			}
 		}
@@ -363,7 +382,7 @@ static void lightrec_reset_lut_offsets(struct lightrec_state *state, void *d)
 
 	for (i = 0; i < cache->nb_reset; i++) {
 		pc = cache->reset_pc[i];
-		offset = lut_offset(pc);
+		offset = lut_offset(state, pc);
 		cache->reset_pending[offset / 32] &= ~BIT(offset % 32);
 
 		block = lightrec_find_block(cache, pc);
@@ -388,7 +407,7 @@ static void lightrec_reset_lut_offsets(struct lightrec_state *state, void *d)
 
 bool lightrec_block_is_outdated(struct lightrec_state *state, struct block *block)
 {
-	u32 offset = lut_offset(block->pc);
+	u32 offset = lut_offset(state, block->pc);
 	bool outdated;
 
 	if (lut_read(state, offset))
@@ -411,9 +430,11 @@ bool lightrec_block_is_outdated(struct lightrec_state *state, struct block *bloc
 			struct blockcache *cache = state->block_cache;
 			u32 *pending = &cache->reset_pending[offset / 32];
 
-			/* Queue full: the entry stays empty, and the block is
-			 * validated through C until a later pass */
-			if (!(*pending & BIT(offset % 32))
+			/* Queue full, or a patch memory slot (no pending
+			 * bits for those): the entry stays empty, and the
+			 * block is validated through C until a later pass */
+			if (offset < CODE_LUT_SIZE
+			    && !(*pending & BIT(offset % 32))
 			    && cache->nb_reset < RESET_MAX
 			    && (cache->nb_reset
 				|| !lightrec_reaper_add(state->reaper,

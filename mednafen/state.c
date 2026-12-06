@@ -866,8 +866,13 @@ static int MDFNSS_StateAction_internal(void *st_p, int load, int data_only, stru
 
       while(smem_read(st, (uint8_t *)sname, 32) == 32)
       {
+         /* past the last section: for an optional one, not found */
          if(smem_read32le(st, &tmp_size) != 4)
+         {
+            if(section->optional)
+               break;
             return(0);
+         }
 
          /* Yay, we found the section */
          if(!strncmp(sname, section->name, 32))
@@ -880,7 +885,11 @@ static int MDFNSS_StateAction_internal(void *st_p, int load, int data_only, stru
          else
          {
             if(smem_seek(st, tmp_size, SSEEK_CUR) < 0)
+            {
+               if(section->optional)
+                  break;
                return(0);
+            }
          }
       }
       if(smem_seek(st, entry_loc, SSEEK_SET) < 0)
@@ -906,6 +915,19 @@ int MDFNSS_StateAction(
    love.sf           = sf;
    love.name         = name;
    love.optional     = false;
+
+   return(MDFNSS_StateAction_internal(st, load, 0, &love));
+}
+
+int MDFNSS_StateActionOptional(
+      void *st_p, int load, int data_only, SFORMAT *sf, const char *name)
+{
+   struct SSDescriptor love;
+   StateMem *st      = (StateMem*)st_p;
+
+   love.sf           = sf;
+   love.name         = name;
+   love.optional     = true;
 
    return(MDFNSS_StateAction_internal(st, load, 0, &love));
 }
