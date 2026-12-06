@@ -31,6 +31,7 @@
  * the console had two fields for them, and the GPU draws as many pictures
  * a tick as the rate has: hence the clocks. */
 #include "scus94300/rr_fps_code.h"
+#include "scus94300/rr_gal_code.h"
 
 #define RR_VSYNC    JAL(RR_FPS_CODE + 0x00)
 #define RR_WAIT     JAL(RR_FPS_CODE + 0x08)
@@ -45,7 +46,9 @@
 #define RR_SPIN     JAL(RR_FPS_CODE + 0x50)
 #define RR_SWING    JAL(RR_FPS_CODE + 0x58)
 #define RR_WINDOW   JAL(RR_FPS_CODE + 0x60)
-#define RR_GALAXIAN JAL(RR_FPS_CODE + 0x68)
+/* rr_gal.c's, in patch memory; the entry here that it took the place of
+ * (RR_FPS_CODE + 0x68) is left to what was in it when a state was made */
+#define RR_GALAXIAN JAL(RR_GAL_WAIT)
 #define RR_GALRAND  JAL(RR_FPS_CODE + 0x70)
 #define RR_STREAM   JAL(RR_FPS_CODE + 0x78)
 #define RR_ROTOR    JAL(RR_FPS_CODE + 0x80)
@@ -81,7 +84,8 @@ static const patch_manager_write_t scus94300_fps_writes[] = {
    /* the window the race's handler draws its picture in */
    {0x800151FCu, RR_WINDOW,   0x0C00A4BAu},
    /* the game played while it loads: the wait for its frame's end, with
-    * the picture half way, and the rand that brings back a star */
+    * the picture between ticks (rr_gal.c), and the rand that brings back
+    * a star */
    {0x8002DDF8u, RR_GALAXIAN, RR_OLD},
    {0x8002D5FCu, RR_GALRAND,  0x0C0103ECu},
    /* the loop's bringing in of the course's textures, a tick's work */
@@ -156,7 +160,9 @@ static const patch_manager_patch_t scus94300_patches[] = {
       RR_FPS_STATE_WORDS,
       COUNT(scus94300_fps_values),
       COUNT(scus94300_fps_writes),
-      NULL, 0, 0
+      rr_gal_code,
+      RR_GAL_CODE,
+      COUNT(rr_gal_code)
    }
 };
 
@@ -311,6 +317,7 @@ static const patch_manager_patch_t scus94301_patches[] = {
  * on the screen), with the views' settings and their drawing of the
  * player's car; and three rotations that go by the tick's count. */
 #include "slus00214/rrr_fps_code.h"
+#include "slus00214/rrr_gal_code.h"
 
 #define RRR_VSYNC    JAL(RRR_FPS_CODE + 0x00)
 #define RRR_WAIT     JAL(RRR_FPS_CODE + 0x08)
@@ -348,7 +355,10 @@ static const patch_manager_patch_t scus94301_patches[] = {
 #define RRR_BOARD         RRR_CALL(20)
 #define RRR_BANNER        RRR_CALL(21)
 /* after the calls */
-#define RRR_GALAXIAN JAL(RRR_FPS_CODE + 0x58 + 8 * 22)
+/* rrr_gal.c's, in patch memory; the entry here that it took the place
+ * of (after the 22 calls) is left to what was in it when a state was
+ * made */
+#define RRR_GALAXIAN JAL(RRR_GAL_WAIT)
 /* jal VSync */
 #define RRR_OLD      0x0C018E79u
 
@@ -475,7 +485,9 @@ static const patch_manager_patch_t slus00214_patches[] = {
       RRR_FPS_STATE_WORDS,
       COUNT(slus00214_fps_values),
       COUNT(slus00214_fps_writes),
-      NULL, 0, 0
+      rrr_gal_code,
+      RRR_GAL_CODE,
+      COUNT(rrr_gal_code)
    }
 };
 
@@ -681,9 +693,14 @@ static int pm_is_old_value(const patch_manager_patch_t *p, uint32_t value,
    uint32_t from   = 0x80000000u | ((word & 0x03FFFFFFu) << 2);
    unsigned i;
 
-   if ((value >> 26) != 3 || target < p->code_address
-         || target >= p->code_address + 4 * p->code_words
-         || (word >> 26) != 3)
+   /* this version's word leads into its code, the first stretch or the
+    * second: a site an earlier version led into the first can be led
+    * into the second */
+   if ((value >> 26) != 3 || (word >> 26) != 3
+         || ((target < p->code_address
+               || target >= p->code_address + 4 * p->code_words)
+            && (!p->code2_words || target < p->code2_address
+               || target >= p->code2_address + 4 * p->code2_words)))
       return 0;
    for (i = 0; i < p->num_old_code_addresses; i++)
       if (from >= p->old_code_addresses[i]

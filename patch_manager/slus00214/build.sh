@@ -18,4 +18,12 @@ $LD -EL -T rrr_fps.ld "$TMP/rrr_stubs.o" "$TMP/rr_fps.o" -o "$TMP/rr_fps.elf"
 $OBJCOPY -O binary -j .text "$TMP/rr_fps.elf" "$TMP/rr_fps.bin"
 $NM "$TMP/rr_fps.elf" > "$TMP/rr_fps.sym"
 python3 gen.py "$TMP/rr_fps.bin" "$TMP/rr_fps.sym" > rrr_fps_code.h
+# Galaxian: code of its own in patch memory, beside the code above, whose
+# state it reads
+$CC $FLAGS -c rrr_gal.c -o "$TMP/rrr_gal.o"
+$LD -EL -T rrr_gal.ld "$TMP/rrr_gal.o" -o "$TMP/rrr_gal.elf"
+$OBJCOPY -O binary -j .text "$TMP/rrr_gal.elf" "$TMP/rrr_gal.bin"
+$NM "$TMP/rrr_gal.elf" > "$TMP/rrr_gal.sym"
+grep -E " rr$" "$TMP/rr_fps.sym" >> "$TMP/rrr_gal.sym"
+python3 gen_gal.py "$TMP/rrr_gal.bin" "$TMP/rrr_gal.sym" > rrr_gal_code.h
 rm -rf "$TMP"

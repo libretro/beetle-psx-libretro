@@ -18,4 +18,12 @@ $LD -EL -T rr_fps.ld "$TMP/rr_stubs.o" "$TMP/rr_fps.o" -o "$TMP/rr_fps.elf"
 $OBJCOPY -O binary -j .text "$TMP/rr_fps.elf" "$TMP/rr_fps.bin"
 $NM "$TMP/rr_fps.elf" > "$TMP/rr_fps.sym"
 python3 gen.py "$TMP/rr_fps.bin" "$TMP/rr_fps.sym" > rr_fps_code.h
+# the game played while it loads: code of its own in patch memory, beside
+# the code above, whose state it reads
+$CC $FLAGS -c rr_gal.c -o "$TMP/rr_gal.o"
+$LD -EL -T rr_gal.ld "$TMP/rr_gal.o" -o "$TMP/rr_gal.elf"
+$OBJCOPY -O binary -j .text "$TMP/rr_gal.elf" "$TMP/rr_gal.bin"
+$NM "$TMP/rr_gal.elf" > "$TMP/rr_gal.sym"
+grep -E " (rr|rr_gal)$" "$TMP/rr_fps.sym" >> "$TMP/rr_gal.sym"
+python3 gen_gal.py "$TMP/rr_gal.bin" "$TMP/rr_gal.sym" > rr_gal_code.h
 rm -rf "$TMP"

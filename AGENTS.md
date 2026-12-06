@@ -98,6 +98,12 @@ options only while a disc that has patches is loaded.
   means from power on, outside what the executable clears as it starts
   (its header and start-up code say how far); the core writes code that
   was cleared again, but only at the next frame.
+- **Code added to a patch from before patch memory goes there too.** The
+  patch's first code stays where it lies, with what it keeps, and the
+  new code is its second stretch (`code2`) in patch memory, with state
+  of its own beside it: a word of the game's that led into the first is
+  led into the second, also in a savestate from the version before,
+  and what the processor was doing in the first is left to finish.
 - **A new version of a patch's code gets a new address.** A savestate is
   nearly always taken with the processor inside that code, waiting for
   the vertical blank, so code is never changed where it lies. Change the

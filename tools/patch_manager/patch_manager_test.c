@@ -80,16 +80,27 @@ static void check(int ok, const char *what)
    printf("FAIL: %s\n", what);
 }
 
+/* Patch memory as the unit test has it, beside the console's 2 MiB */
+static uint8_t *unit_pmem;
+
+static uint8_t *word_at(const uint8_t *ram, uint32_t address)
+{
+   uint32_t offset = (address & 0x1FFFFFFCu) - PATCH_MANAGER_MEM_BASE;
+   if (unit_pmem && offset < PATCH_MANAGER_MEM_SIZE)
+      return unit_pmem + offset;
+   return (uint8_t *)ram + (address & (RAM_SIZE - 4));
+}
+
 static uint32_t rd32(const uint8_t *ram, uint32_t address)
 {
-   const uint8_t *p = ram + (address & (RAM_SIZE - 4));
+   const uint8_t *p = word_at(ram, address);
    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16)
       | ((uint32_t)p[3] << 24);
 }
 
 static void wr32(uint8_t *ram, uint32_t address, uint32_t value)
 {
-   uint8_t *p = ram + (address & (RAM_SIZE - 4));
+   uint8_t *p = word_at(ram, address);
    p[0]       = (uint8_t)value;
    p[1]       = (uint8_t)(value >> 8);
    p[2]       = (uint8_t)(value >> 16);
@@ -98,16 +109,26 @@ static void wr32(uint8_t *ram, uint32_t address, uint32_t value)
 
 /* ---- unit ------------------------------------------------------------- */
 
-/* What patch_manager_frame() said was written, a bit a word */
-static uint8_t written[RAM_SIZE / 32];
+/* What patch_manager_frame() said was written, a bit a word: the
+ * console's memory, then patch memory */
+#define NOTE_WORDS ((RAM_SIZE + PATCH_MANAGER_MEM_SIZE) / 4)
+static uint8_t written[NOTE_WORDS / 8];
 static unsigned written_calls;
+
+static uint32_t note_word(uint32_t address)
+{
+   uint32_t offset = (address & 0x1FFFFFFCu) - PATCH_MANAGER_MEM_BASE;
+   if (offset < PATCH_MANAGER_MEM_SIZE)
+      return (RAM_SIZE + offset) >> 2;
+   return (address & (RAM_SIZE - 4)) >> 2;
+}
 
 static void note_written(uint32_t address, uint32_t words)
 {
    written_calls++;
    while (words--)
    {
-      uint32_t w = (address & (RAM_SIZE - 4)) >> 2;
+      uint32_t w = note_word(address);
       written[w >> 3] |= (uint8_t)(1u << (w & 7));
       address += 4;
    }
@@ -115,7 +136,7 @@ static void note_written(uint32_t address, uint32_t words)
 
 static int was_written(uint32_t address)
 {
-   uint32_t w = (address & (RAM_SIZE - 4)) >> 2;
+   uint32_t w = note_word(address);
    return (written[w >> 3] >> (w & 7)) & 1;
 }
 
@@ -142,6 +163,11 @@ static int code_is(const uint8_t *ram, const patch_manager_patch_t *p)
    for (i = 0; i < p->code_words; i++)
       if (rd32(ram, p->code_address + 4 * i) != p->code[i])
          return 0;
+   /* a second stretch in patch memory is the unit test's to see: a
+    * core's is not among what it gives a frontend (the pmem test runs
+    * code there) */
+   if (!unit_pmem && (p->code2_address & 0x1FFFFFFFu) >= RAM_SIZE)
+      return 1;
    for (i = 0; i < p->code2_words; i++)
       if (rd32(ram, p->code2_address + 4 * i) != p->code2[i])
          return 0;
@@ -171,11 +197,14 @@ static int unit(const char *serial)
    uint8_t *ram                     = (uint8_t *)calloc(1, RAM_SIZE);
    unsigned n;
 
-   if (!game || !ram)
+   unit_pmem                        = (uint8_t *)calloc(1,
+         PATCH_MANAGER_MEM_SIZE);
+   if (!game || !ram || !unit_pmem)
    {
       printf("FAIL: no patches for %s\n", serial);
       return 1;
    }
+   patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
    check(!patch_manager_find("XXXX-00000"), "an unknown serial has no patches");
    check(!patch_manager_find(NULL), "no serial has no patches");
 
@@ -215,9 +244,13 @@ static int unit(const char *serial)
       }
       if (p->code2_words)
       {
-         check(p->code2 && !(p->code2_address & 3)
-               && (p->code2_address & 0x1FFFFFFFu) + 4 * p->code2_words
-               <= RAM_SIZE, "the second stretch is in the console's memory");
+         uint32_t at = p->code2_address & 0x1FFFFFFFu;
+         check(p->code2 && !(at & 3)
+               && (at + 4 * p->code2_words <= RAM_SIZE
+                  || (at >= PATCH_MANAGER_MEM_BASE
+                     && at + 4 * p->code2_words <= PATCH_MANAGER_MEM_BASE
+                     + PATCH_MANAGER_MEM_SIZE)),
+               "the second stretch is in the console's memory or patch memory");
          check(p->code2_address + 4 * p->code2_words <= p->state_address
                || p->code2_address >= p->code_address + 4 * p->code_words,
                "the second stretch is clear of the first and what it keeps");
@@ -228,6 +261,7 @@ static int unit(const char *serial)
          const patch_manager_value_t *val = &p->values[v];
 
          memset(ram, 0, RAM_SIZE);
+         memset(unit_pmem, 0, PATCH_MANAGER_MEM_SIZE);
          patch_manager_set_game(game);
          check(patch_manager_rate(59.94) == 59.94
                && !patch_manager_cpu_percent()
@@ -374,6 +408,48 @@ static int unit(const char *serial)
             }
          }
 
+         /* an earlier version in the same place led a word into the
+          * first stretch that this one leads into the second: the word
+          * goes there, what the code keeps is left, and off takes it out */
+         if (p->code_words > 2 && p->code2_words && p->state_words > 1)
+         {
+            unsigned keep = p->state_words - 1;
+            int led = -1;
+            if (p->state_address + 4 * keep == p->param_address)
+               keep--;
+            for (i = 0; i < p->num_writes && led < 0; i++)
+            {
+               uint32_t to = 0x80000000u
+                  | ((p->writes[i].value & 0x03FFFFFFu) << 2);
+               if ((p->writes[i].value >> 26) == 3 && to >= p->code2_address
+                     && to < p->code2_address + 4 * p->code2_words)
+                  led = (int)i;
+            }
+            if (led >= 0)
+            {
+               uint32_t was = 0x0C000000u
+                  | (((p->code_address + 8) & 0x0FFFFFFFu) >> 2);
+               wr32(ram, p->writes[led].address, was);
+               wr32(ram, p->state_address + 4 * keep, 0x77u);
+               frame(ram);
+               check(code_is(ram, p) && sites_are(ram, p, 1),
+                     "a word led into the first stretch is led into the second");
+               check(rd32(ram, p->state_address + 4 * keep) == 0x77u,
+                     "and what the code keeps is left as it is");
+               check(patch_manager_rate(59.94) == value_rate(val, 59.94),
+                     "and the rate is the setting's");
+               wr32(ram, p->writes[led].address, was);
+               patch_manager_select(n, NULL);
+               frame(ram);
+               check(sites_are(ram, p, 0),
+                     "off takes a word led into the first stretch out");
+               patch_manager_select(n, val->value);
+               frame(ram);
+               check(code_is(ram, p) && sites_are(ram, p, 1),
+                     "and on again leads it into the second");
+            }
+         }
+
          /* an earlier version, its code elsewhere: left where it is, the
           * words that led into it lead into this one, and off takes them
           * out as it does this one's */
@@ -397,6 +473,7 @@ static int unit(const char *serial)
                unsigned other = pass >= 4;
 
                memset(ram, 0, RAM_SIZE);
+               memset(unit_pmem, 0, PATCH_MANAGER_MEM_SIZE);
                plant(ram, p);
                for (i = 0; i < p->num_writes - (pass == 2 || pass == 3); i++)
                {
@@ -434,6 +511,7 @@ static int unit(const char *serial)
             check(moved, "an earlier version had words leading into its code");
             patch_manager_select(n, val->value);
             memset(ram, 0, RAM_SIZE);
+            memset(unit_pmem, 0, PATCH_MANAGER_MEM_SIZE);
             plant(ram, p);
             frame(ram);
          }
@@ -457,6 +535,9 @@ static int unit(const char *serial)
    }
    patch_manager_set_game(NULL);
    check(!patch_manager_game(), "no game is no game");
+   patch_manager_set_memory(NULL, 0);
+   free(unit_pmem);
+   unit_pmem = NULL;
    free(ram);
    return failures != 0;
 }
