@@ -130,6 +130,9 @@ static int code_is(const uint8_t *ram, const patch_manager_patch_t *p)
    for (i = 0; i < p->code_words; i++)
       if (rd32(ram, p->code_address + 4 * i) != p->code[i])
          return 0;
+   for (i = 0; i < p->code2_words; i++)
+      if (rd32(ram, p->code2_address + 4 * i) != p->code2[i])
+         return 0;
    return 1;
 }
 
@@ -181,6 +184,9 @@ static int unit(const char *serial)
          check(a < p->state_address
                || a >= p->code_address + 4 * p->code_words,
                "a write is outside the patch's own code");
+         check(a < p->code2_address
+               || a >= p->code2_address + 4 * p->code2_words,
+               "a write is outside the patch's second stretch of code");
          for (j = 0; j < i; j++)
             check(p->writes[j].address != a, "a word is written once");
       }
@@ -194,6 +200,15 @@ static int unit(const char *serial)
          check(p->param_address >= p->state_address
                && p->param_address < p->code_address,
                "the setting is in what the code keeps");
+      }
+      if (p->code2_words)
+      {
+         check(p->code2 && !(p->code2_address & 3)
+               && (p->code2_address & 0x1FFFFFFFu) + 4 * p->code2_words
+               <= RAM_SIZE, "the second stretch is in the console's memory");
+         check(p->code2_address + 4 * p->code2_words <= p->state_address
+               || p->code2_address >= p->code_address + 4 * p->code_words,
+               "the second stretch is clear of the first and what it keeps");
       }
 
       for (v = 0; v < p->num_values; v++)
@@ -270,6 +285,18 @@ static int unit(const char *serial)
             for (i = 0; i < p->code_words; i++)
                check(was_written(p->code_address + 4 * i),
                      "the code written again is reported");
+         }
+
+         /* a word of the second stretch the game's own again (its code
+          * there is never run): written again, and reported */
+         if (p->code2_words)
+         {
+            wr32(ram, p->code2_address + 4 * (p->code2_words - 1),
+                  ~p->code2[p->code2_words - 1]);
+            frame(ram);
+            check(code_is(ram, p), "the second stretch is written again");
+            check(was_written(p->code2_address + 4 * (p->code2_words - 1)),
+                  "the second stretch written again is reported");
          }
 
          /* another setting: its word alone */

@@ -36,7 +36,23 @@ if len(code) < 4 * V1_WORDS or zlib.crc32(code[:4 * V1_WORDS]) != V1_CRC:
 V2_WORDS, V2_CRC = 1531, 0x00A16A00
 if len(code) < 4 * V2_WORDS or zlib.crc32(code[:4 * V2_WORDS]) != V2_CRC:
     sys.exit("the second version's words have changed")
-EXT = ("wo_gate", "wo_keywait", "wo_flipwait2", "wo_mat2")
+# and the third's, wo_flipwait2 and wo_mat2 after those
+V3_WORDS, V3_CRC = 1595, 0xC837642C
+if len(code) < 4 * V3_WORDS or zlib.crc32(code[:4 * V3_WORDS]) != V3_CRC:
+    sys.exit("the third version's words have changed")
+EXT = ("wo_gate", "wo_keywait", "wo_flipwait2", "wo_mat2", "wo_flip2",
+       "wo_clrot")
+
+# More of the added code, in a stretch of the game's own code that nothing
+# in the game reaches: 0x800613B4..0x8006270C (Main.c's
+# CreateTexHighlight and what follows it; no jal, j, branch, pointer in
+# the executable or lui/addiu pair leads there, and the game boots, plays
+# its demo and races with every word of it a break)
+code2 = open(sys.argv[3], "rb").read()
+base2 = 0x800613B4
+if len(code2) % 4 or len(code2) > 0x8006270C - base2:
+    sys.exit("the second stretch of code does not fit 0x800613B4..0x8006270C")
+EXT2 = ("wo_wdraw", "wo_fxdraw", "wo_ddraw")
 
 print("/* Made by build.sh from wo_fps.c and wo_stubs.S: do not edit. */")
 print("#define WO_FPS_STATE 0x%08Xu" % syms["wo"])
@@ -44,8 +60,16 @@ print("#define WO_FPS_STATE_WORDS %uu" % ((base - syms["wo"]) // 4))
 print("#define WO_FPS_CODE 0x%08Xu" % base)
 for name in EXT:
     print("#define %s (WO_FPS_CODE + 0x%Xu)" % (name.upper(), syms[name] - base))
+print("#define WO_FPS_CODE2 0x%08Xu" % base2)
+for name in EXT2:
+    print("#define %s (WO_FPS_CODE2 + 0x%Xu)" % (name.upper(), syms[name] - base2))
 print("static const uint32_t wo_fps_code[] = {")
 words = struct.unpack("<%dI" % (len(code) // 4), code)
+for i in range(0, len(words), 6):
+    print("   " + " ".join("0x%08Xu," % w for w in words[i:i + 6]))
+print("};")
+print("static const uint32_t wo_fps_code2[] = {")
+words = struct.unpack("<%dI" % (len(code2) // 4), code2)
 for i in range(0, len(words), 6):
     print("   " + " ".join("0x%08Xu," % w for w in words[i:i + 6]))
 print("};")

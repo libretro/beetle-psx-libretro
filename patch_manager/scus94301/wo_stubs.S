@@ -249,3 +249,39 @@ wo_mat2:
 	sh	$t2, 0x40($t0)
 9:	j	wo_mat
 	nop
+
+/* ---- Added after the third version ---- */
+
+/* The race loop's flip: the weapons' and particles' slots (wo_preflip),
+ * then the first version's flip with the loop's registers as they are */
+	.globl wo_flip2
+wo_flip2:
+	addiu	$sp, $sp, -24
+	sw	$ra, 16($sp)
+	jal	wo_preflip
+	nop
+	lw	$ra, 16($sp)
+	j	wo_entry_flip
+	addiu	$sp, $sp, 24
+
+/* ClearOTag's return (0x80068108): in a picture between two ticks (wo_draw
+ * clears its ordering table first), the weapons and particles drawn into
+ * it first, as the game's logic drew them before its drawing. Its result
+ * (v0) is kept. Offset in struct wo_fps: redraw 0x0c. */
+	.globl wo_clrot
+wo_clrot:
+	lui	$at, %hi(wo + 0x0c)
+	lw	$at, %lo(wo + 0x0c)($at)
+	nop
+	bne	$at, $zero, 1f
+	nop
+	jr	$ra
+	nop
+1:	addiu	$sp, $sp, -24
+	sw	$ra, 16($sp)
+	jal	wo_extras
+	sw	$v0, 20($sp)
+	lw	$ra, 16($sp)
+	lw	$v0, 20($sp)
+	jr	$ra
+	addiu	$sp, $sp, 24

@@ -82,6 +82,13 @@ typedef struct patch_manager_patch
    unsigned state_words;
    unsigned num_values;
    unsigned num_writes;
+   /* More code of the patch's own, elsewhere: where the memory beside the
+    * first is full, a stretch of the game's own code that nothing in the
+    * game can reach. Kept as the first is: written with it, written again
+    * where it differs, left there when the patch is off. NULL for none */
+   const uint32_t *code2;
+   uint32_t code2_address;
+   unsigned code2_words;
 } patch_manager_patch_t;
 
 typedef struct patch_manager_game

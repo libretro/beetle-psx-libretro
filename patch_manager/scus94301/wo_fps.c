@@ -672,3 +672,379 @@ void wo_flip(void)
    wo.have  = 1;
    wo.begun = 0;
 }
+
+/* ---- Added after the second version. These functions are kept in .ext,
+ * after every word of the earlier versions, which stay where they lie;
+ * they call those versions' code by its fixed address only, so that
+ * nothing the compiler decides for the earlier code changes. ---- */
+
+#define EXT         __attribute__((section(".ext2")))
+#define ObjDraw     ((void (*)(u32, u32))0x8001adf4)
+#define FxDraw      ((void (*)(u32))0x80043204)
+/* the camera block's camera, as the game's drawing finds it */
+#define CAM_PTR     (*(u32 **)0x8007e68c)
+#define FX_COUNT    140
+#define FX_SIZE     0x70
+#define WREC        12
+#define DSAVE       200
+
+/* A weapon's model the tick's logic drew (its update draws it, 0x8001adf4,
+ * after the tick's camera is set): the model's entry and camera, the
+ * primitives it made, its matrix and place */
+struct wrec
+{
+   u32 a0, a1, from, to;
+   s32 m[5];
+   s32 pl[3];
+};
+
+/* What a tick's logic drew of the weapons and the particles, two ticks'
+ * worth, at the top of the first buffer of primitives, which neither the
+ * game's pictures (a third of it at the most) nor the kept primitives
+ * (wo_flip2 makes sure) reach */
+struct wslot
+{
+   u32 mask[(FX_COUNT + 31) / 32];
+   struct wrec w[WREC];
+   /* the view the tick before left (its camera's place, matrix and place
+    * in the world, its parent's in the world): a model drawn before the
+    * tick's view is set is drawn by it */
+   u32 view_ok;
+   s32 place[3];
+   s32 m[8];
+   s32 p[8];
+   /* the kept copies of those models' primitives, taken out of the
+    * pictures between and put back for the tick's last: each as its
+    * place in the kept list, its words, then the words */
+   u32 dn;
+   u32 dsave[DSAVE];
+};
+#define SLOT(i)     ((struct wslot *)(PRIM_BUF[0] + PRIM_SIZE - 0xc00 \
+                    + (i) * 0x600))
+/* the pictures' own primitives of the weapons, at the top of their buffer */
+#define XTRA_FROM   0x2400u
+#define XTRA_TO     0xc00u
+
+struct wo2
+{
+   u32 par;       /* the slot the tick's logic fills */
+   u32 rslot;     /* the slot of the tick being drawn */
+   u32 on;        /* its weapons and particles drawn anew in each picture */
+   u32 cnt;
+   u32 stamp[2];
+   u32 nw[2];
+   u32 fx[2];
+};
+#define W2          ((struct wo2 *)((u32)&wo + 0x4b0))
+typedef char wo2_fits[(sizeof(struct wo_fps) <= 0x4b0
+      && sizeof(struct wo2) <= 0x50
+      && sizeof(struct wslot) <= 0x600) ? 1 : -1];
+
+extern void wo_mat2(u32 node);
+
+/* the earlier code's helpers, for the added code's own use */
+static EXT void wx_copy(u32 *to, const u32 *from, u32 words)
+{
+   while (words--)
+      *to++ = *from++;
+}
+
+static EXT s32 wx_lerp(s32 a, s32 b, s32 k, s32 n)
+{
+   return k >= n ? b : a + (b - a) * k / n;
+}
+
+
+/* The weapons' drawing in the tick's logic: kept for the pictures */
+EXT void wo_wdraw(u32 a0, u32 a1)
+{
+   u32 p = W2->par, from = PRIM_NEXT;
+   ObjDraw(a0, a1);
+   if (!wo.redraw && wo.n >= 2 && W2->nw[p] < WREC)
+   {
+      struct wrec *r = &SLOT(p)->w[W2->nw[p]++];
+      const s32 *node = *(const s32 **)(a0 + 0x30);
+      u32 j;
+      r->a0 = a0; r->a1 = a1; r->from = from; r->to = PRIM_NEXT;
+      for (j = 0; j < 5; j++)
+         r->m[j] = node[j];
+      for (j = 0; j < 3; j++)
+         r->pl[j] = node[5 + j];
+   }
+}
+
+/* The rescue droid's drawing, by the ships' control, before the tick's
+ * view is set (0x8003B0A0 runs before 0x8003B0FC): marked, as drawn by
+ * the view of the tick before */
+EXT void wo_ddraw(u32 a0, u32 a1)
+{
+   u32 p = W2->par, i = W2->nw[p];
+   wo_wdraw(a0, a1);
+   if (W2->nw[p] > i)
+      SLOT(p)->w[i].a1 |= 1;
+}
+
+/* The particles' drawing (and moving) in the tick's logic: which it
+ * draws, those alive */
+EXT void wo_fxdraw(u32 fx)
+{
+   if (!wo.redraw && wo.n >= 2)
+   {
+      u32 p = W2->par, i;
+      u32 *mask = SLOT(p)->mask;
+      for (i = 0; i < (FX_COUNT + 31) / 32; i++)
+         mask[i] = 0;
+      for (i = 0; i < FX_COUNT; i++)
+         if (*(short *)(fx + i * FX_SIZE + 0x68) > 0)
+            mask[i >> 5] |= 1u << (i & 31);
+      W2->fx[p] = fx;
+   }
+   FxDraw(fx);
+}
+
+/* Is a the tick's weapons' or particles' */
+static EXT u32 wo_drawn_again(u32 a, u32 p)
+{
+   u32 i;
+   if (W2->fx[p] && a >= W2->fx[p] && a < W2->fx[p] + FX_COUNT * FX_SIZE)
+      return 1;
+   for (i = 0; i < W2->nw[p]; i++)
+      if (a >= SLOT(p)->w[i].from && a < SLOT(p)->w[i].to)
+         return 1 + (SLOT(p)->w[i].a1 & 1);
+   return 0;
+}
+
+/* The tick's logic's primitives kept for the pictures (wo_keep_prims, part
+ * 0) are found again in the ordering table in the order they were kept,
+ * each the same words in the same entry; the weapons' and particles'
+ * among them are made empty, as each picture draws those anew. A first
+ * walk only checks that every one is found */
+static EXT u32 wo_unkeep(u32 x, u32 p, u32 apply)
+{
+   u32 *ot = (u32 *)OT_TABLE[x];
+   u32 *kp = (u32 *)(wo.scratch + SCR_PRIMS);
+   u32 *end = (u32 *)wo.prims;
+   u32 turns = 0x4000;
+   s32 e;
+   for (e = 0; e < 0x2000; e++)
+   {
+      u32 stop = e ? ((u32)&ot[e - 1] & 0xffffff) : 0xffffff;
+      u32 q = ot[e] & 0xffffff;
+      while (q != stop && turns--)
+      {
+         u32 a = 0x80000000u | q;
+         u32 w = (*(u32 *)a >> 24) + 1;
+         if (!IN(a, wo.p0, PRIM_NEXT)
+               && !IN(a, HUD_POOL + wo.s0 * HUD_PRIM,
+                  HUD_POOL + (u32)HUD_SLOT * HUD_PRIM))
+         {
+            /* the next one kept, or one made after (the picture's
+             * background, the draw section's in the game's memory) */
+            u32 j = 1;
+            if (kp + w + 1 <= end && kp[w] == (((u32)e << 16) | w))
+               for (; j < w && kp[j] == ((u32 *)a)[j]; j++)
+                  ;
+            if (j == w)
+            {
+               u32 again = wo_drawn_again(a, p);
+               struct wslot *sl = SLOT(p);
+               if (again == 2 && !apply)
+                  sl->dn += w + 1;
+               else if (again == 2)
+               {
+                  /* kept for the tick's last picture, which is stock's */
+                  if (sl->dn + w + 2 > DSAVE)
+                     return 0;
+                  sl->dsave[sl->dn++] = (u32)kp;
+                  sl->dsave[sl->dn++] = w;
+                  for (j = 1; j < w; j++)
+                     sl->dsave[sl->dn++] = kp[j];
+               }
+               if (again && apply)
+                  for (j = 1; j < w; j++)
+                     kp[j] = 0;
+               kp += w + 1;
+            }
+         }
+         q = *(u32 *)a & 0xffffff;
+      }
+   }
+   return kp == end;
+}
+
+/* The race loop's flip, before wo_flip: the tick's slot for its
+ * pictures, the next one for the next tick's logic */
+EXT void wo_preflip(void)
+{
+   u32 p = W2->par, x = (u32)BUF_INDEX & 1;
+   W2->on = 0;
+   W2->stamp[p] = ++W2->cnt;
+   W2->rslot = p;
+   {
+      struct wslot *sl = SLOT(p);
+      sl->view_ok = wo.have && wo.base == SHIPS;
+      wx_copy((u32 *)sl->place, (const u32 *)wo.prev[NUM_SHIPS], 3);
+      wx_copy((u32 *)sl->m, (const u32 *)wo.prev_m, 8);
+      wx_copy((u32 *)sl->p, (const u32 *)wo.prev_p, 8);
+   }
+   SLOT(p)->dn = 0;
+   if (wo.n >= 2 && (W2->nw[p] || W2->fx[p]) && (wo.begun & 1)
+         && !(wo.begun & 4)
+         && wo.prims + 0x4000 < PRIM_BUF[x] + PRIM_SIZE - XTRA_FROM
+         && wo_unkeep(x, p, 0) && SLOT(p)->dn <= DSAVE)
+   {
+      SLOT(p)->dn = 0;
+      W2->on = wo_unkeep(x, p, 1);
+   }
+   p ^= 1;
+   W2->par = p;
+   W2->nw[p] = 0;
+   W2->fx[p] = 0;
+}
+
+/* A model the tick's logic drew before setting the tick's view (the
+ * rescue droid): stock shows it by the view of the tick before, so its
+ * pictures go from the view two ticks back to that one, the tick's last
+ * exactly as stock's. The view's parent and place k/n of the way (the
+ * view made anew from them, as wo_mat2 has it), or for the tick's last
+ * the view's own words as that tick left them; all put back after */
+static EXT void wo_lagged(const struct wrec *r, s32 k, s32 n, u32 prev_ok)
+{
+   const struct wslot *a = SLOT(W2->rslot ^ 1), *b = SLOT(W2->rslot);
+   s32 *cam = (s32 *)CAM_PTR[0];
+   u32 parent = (u32)cam[0x44 / 4];
+   u32 cs[12], ps[8], j;
+   s32 *pt = 0;
+   if (!b->view_ok)
+   {
+      ObjDraw(r->a0, r->a1 & ~1u);
+      return;
+   }
+   wx_copy(cs, (const u32 *)cam + 0x14 / 4, 12);
+   if (parent)
+   {
+      pt = (s32 *)(*(u32 *)(parent + 0x44) ? parent + 0x20 : parent);
+      wx_copy(ps, (const u32 *)pt, 8);
+   }
+   if (k >= n || !prev_ok || !a->view_ok || !pt)
+   {
+      wx_copy((u32 *)cam + 0x14 / 4, (const u32 *)b->place, 3);
+      wx_copy((u32 *)cam + 0x20 / 4, (const u32 *)b->m, 8);
+      ((short *)cam)[0x40 / 2] = 0;
+   }
+   else
+   {
+      for (j = 0; j < 9; j++)
+         ((short *)pt)[j] = (short)wx_lerp(((const short *)a->p)[j],
+               ((const short *)b->p)[j], k, n);
+      for (j = 5; j < 8; j++)
+         pt[j] = wx_lerp(a->p[j], b->p[j], k, n);
+      for (j = 0; j < 3; j++)
+         cam[5 + j] = wx_lerp(a->place[j], b->place[j], k, n);
+      ((short *)cam)[0x40 / 2] = 1;
+   }
+   ObjDraw(r->a0, r->a1 & ~1u);
+   wx_copy((u32 *)cam + 0x14 / 4, cs, 12);
+   if (pt)
+      wx_copy((u32 *)pt, ps, 8);
+}
+
+/* A picture between two ticks has its ordering table cleared (wo_draw):
+ * the tick's particles and weapons, k/n of the way from the tick before,
+ * are drawn first into it, as the game's logic drew them first */
+EXT void wo_extras(void)
+{
+   u32 p = W2->rslot, q = p ^ 1, i, j;
+   s32 k = (s32)wo.k, n = (s32)wo.n;
+   u32 bi = (u32)BUF_INDEX & 1;
+   u32 next = PRIM_BUF[bi] + PRIM_SIZE - XTRA_FROM;
+   u32 limit = PRIM_BUF[bi] + PRIM_SIZE - XTRA_TO;
+   u32 keep = PRIM_NEXT;
+   u32 parent = ((const u32 *)CAM_PTR[0])[0x44 / 4];
+   u32 prev_ok = W2->stamp[q] + 1 == W2->stamp[p];
+   if (!W2->on)
+      return;
+   /* the tick's last picture: the models drawn by the view of the tick
+    * before as the game drew them, their kept copies put back */
+   if (k >= n)
+   {
+      const u32 *d = SLOT(p)->dsave, *e = d + SLOT(p)->dn;
+      while (d < e)
+      {
+         u32 *kp = (u32 *)d[0], w = d[1];
+         for (j = 1; j < w; j++)
+            kp[j] = d[1 + j];
+         d += w + 1;
+      }
+   }
+   /* the models first, then the particles, in the order the game's
+    * logic drew them: each model from where the tick before drew it */
+   if (W2->nw[p] && parent)
+      wo_mat2(parent);
+   for (i = 0; i < W2->nw[p] && next + 0x400 <= limit; i++)
+   {
+      const struct wrec *r = &SLOT(p)->w[i];
+      const struct wrec *o = 0;
+      s32 *node = *(s32 **)(r->a0 + 0x30);
+      u32 save[17];
+      wx_copy(save, (const u32 *)node, 17);
+      for (j = 0; prev_ok && j < W2->nw[q]; j++)
+         if (SLOT(q)->w[j].a0 == r->a0)
+            o = &SLOT(q)->w[j];
+      for (j = 0; o && j < 3; j++)
+         if (r->pl[j] - o->pl[j] > MOVE_MAX || o->pl[j] - r->pl[j] > MOVE_MAX)
+            o = 0;
+      for (j = 0; j < 9; j++)
+         ((short *)node)[j] = (short)(o ? wx_lerp(((const short *)o->m)[j],
+                  ((const short *)r->m)[j], k, n) : ((const short *)r->m)[j]);
+      for (j = 0; j < 3; j++)
+         node[5 + j] = o ? wx_lerp(o->pl[j], r->pl[j], k, n) : r->pl[j];
+      ((short *)node)[0x40 / 2] = 1;
+      PRIM_NEXT = next;
+      if (r->a1 & 1)
+      {
+         if (k < n)
+            wo_lagged(r, k, n, prev_ok);
+      }
+      else
+         ObjDraw(r->a0, r->a1);
+      next = PRIM_NEXT;
+      wx_copy((u32 *)node, save, 17);
+   }
+   PRIM_NEXT = keep;
+   /* particles: each moves its own way a tick, and the drawing moves it
+    * first: set back by that and what is left of the tick's */
+   if (W2->fx[p])
+   {
+      u32 fx = W2->fx[p];
+      const u32 *mask = SLOT(p)->mask;
+      short life[FX_COUNT];
+      unsigned short flag = parent ? *(unsigned short *)(parent + 0x40) : 0;
+      for (i = 0; i < FX_COUNT; i++)
+      {
+         s32 *f = (s32 *)(fx + i * FX_SIZE);
+         short *h = (short *)f;
+         life[i] = h[0x68 / 2];
+         if (mask[i >> 5] & (1u << (i & 31)))
+         {
+            for (j = 0; j < 3; j++)
+               f[j] -= h[0x10 / 2 + j] + h[0x10 / 2 + j] * (n - k) / n;
+            h[0x68 / 2] = (short)(life[i] + 1);
+         }
+         else
+            h[0x68 / 2] = -1;
+      }
+      FxDraw(fx);
+      for (i = 0; i < FX_COUNT; i++)
+      {
+         s32 *f = (s32 *)(fx + i * FX_SIZE);
+         short *h = (short *)f;
+         if (mask[i >> 5] & (1u << (i & 31)))
+            for (j = 0; j < 3; j++)
+               f[j] += h[0x10 / 2 + j] * (n - k) / n;
+         h[0x68 / 2] = life[i];
+      }
+      if (parent)
+         *(unsigned short *)(parent + 0x40) = flag;
+   }
+}

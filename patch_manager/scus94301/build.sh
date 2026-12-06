@@ -16,6 +16,7 @@ $CC $FLAGS -c wo_fps.c -o "$TMP/wo_fps.o"
 $CC $FLAGS -c wo_stubs.S -o "$TMP/wo_stubs.o"
 $LD -EL -T wo_fps.ld "$TMP/wo_stubs.o" "$TMP/wo_fps.o" -o "$TMP/wo_fps.elf"
 $OBJCOPY -O binary -j .text "$TMP/wo_fps.elf" "$TMP/wo_fps.bin"
+$OBJCOPY -O binary -j .ext2 "$TMP/wo_fps.elf" "$TMP/wo_fps2.bin"
 $NM "$TMP/wo_fps.elf" > "$TMP/wo_fps.sym"
-python3 gen.py "$TMP/wo_fps.bin" "$TMP/wo_fps.sym" > wo_fps_code.h
+python3 gen.py "$TMP/wo_fps.bin" "$TMP/wo_fps.sym" "$TMP/wo_fps2.bin" > wo_fps_code.h
 rm -rf "$TMP"

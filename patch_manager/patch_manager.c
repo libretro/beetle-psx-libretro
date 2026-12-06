@@ -155,7 +155,8 @@ static const patch_manager_patch_t scus94300_patches[] = {
       COUNT(rr_fps_code),
       RR_FPS_STATE_WORDS,
       COUNT(scus94300_fps_values),
-      COUNT(scus94300_fps_writes)
+      COUNT(scus94300_fps_writes),
+      NULL, 0, 0
    }
 };
 
@@ -172,7 +173,9 @@ static const patch_manager_patch_t scus94300_patches[] = {
  * wo_flipwait2 goes before it */
 #define WO_FLIPWAIT JAL(WO_FLIPWAIT2)
 #define WO_SKIP     JAL(WO_FPS_CODE + 0x10)
-#define WO_FLIP     JAL(WO_FPS_CODE + 0x18)
+/* the first version's entry (WO_FPS_CODE + 0x18) is wo_flip alone:
+ * wo_flip2 goes before it */
+#define WO_FLIP     JAL(WO_FLIP2)
 #define WO_HUDLOGIC JAL(WO_FPS_CODE + 0x20)
 #define WO_HUD      JAL(WO_FPS_CODE + 0x28)
 #define WO_SETPOS   JAL(WO_FPS_CODE + 0x30)
@@ -215,6 +218,20 @@ static const patch_manager_write_t scus94301_fps_writes[] = {
     * that ends each write) */
    {0x80070028u, WO_J(WO_KEYWAIT), 0x0801C0A3u},
    {0x80070048u, WO_J(WO_KEYWAIT), 0x0801C0A3u},
+   /* the weapons' and particles' drawing in the tick's logic, and the
+    * particles' view: kept, and drawn again between the ticks into each
+    * picture as its ordering table is cleared (ClearOTag's return) */
+   {0x800299D4u, JAL(WO_WDRAW), 0x0C006B7Du},
+   {0x8002A2F0u, JAL(WO_WDRAW), 0x0C006B7Du},
+   {0x8002AB94u, JAL(WO_WDRAW), 0x0C006B7Du},
+   {0x8002B584u, JAL(WO_WDRAW), 0x0C006B7Du},
+   {0x8002C358u, JAL(WO_WDRAW), 0x0C006B7Du},
+   /* the rescue droid's, by the ships' control before the tick's view is
+    * set: drawn by the view of the tick before, as stock shows it */
+   {0x8005BBC0u, JAL(WO_DDRAW), 0x0C006B7Du},
+   {0x8003B2CCu, JAL(WO_FXDRAW), 0x0C010C81u},
+   {0x80043280u, WO_MAT, WO_MAT_OLD},
+   {0x80068108u, WO_J(WO_CLROT), 0x03E00008u},
    /* VSync() */
    {0x8001951Cu, WO_VSYNC, WO_OLD}, {0x800198E0u, WO_VSYNC, WO_OLD},
    {0x8001995Cu, WO_VSYNC, WO_OLD}, {0x800239DCu, WO_VSYNC, WO_OLD},
@@ -239,9 +256,9 @@ static const patch_manager_value_t scus94301_fps_values[] = {
    {"59.83",  "59.83fps",  2, 0,   0,      330, 1},
    {"60",     "60fps",     2, 0,   60000,  330, 1},
    {"90",     "90fps",     3, 0,   90000,  520, 2},
-   {"119.65", "119.65fps", 4, 120, 0,      700, 2},
-   {"119.88", "119.88fps", 4, 0,   119880, 700, 2},
-   {"120",    "120fps",    4, 0,   120000, 700, 2}
+   {"119.65", "119.65fps", 4, 120, 0,      750, 2},
+   {"119.88", "119.88fps", 4, 0,   119880, 750, 2},
+   {"120",    "120fps",    4, 0,   120000, 750, 2}
 };
 
 static const patch_manager_patch_t scus94301_patches[] = {
@@ -255,7 +272,7 @@ static const patch_manager_patch_t scus94301_patches[] = {
       "are the console's own rate and twice it; 60, 90, 119.88 and 120 are "
       "exact, for a display at that rate, the game up to 0.3% faster. The "
       "game's own drops to 20 fps are gone. The CPU runs at 330%, 520% or "
-      "700% at least, the GPU's rasterizer at 2x or 4x.",
+      "750% at least, the GPU's rasterizer at 2x or 4x.",
       scus94301_fps_values,
       scus94301_fps_writes,
       wo_fps_code,
@@ -267,7 +284,10 @@ static const patch_manager_patch_t scus94301_patches[] = {
       COUNT(wo_fps_code),
       WO_FPS_STATE_WORDS,
       COUNT(scus94301_fps_values),
-      COUNT(scus94301_fps_writes)
+      COUNT(scus94301_fps_writes),
+      wo_fps_code2,
+      WO_FPS_CODE2,
+      COUNT(wo_fps_code2)
    }
 };
 
@@ -454,7 +474,8 @@ static const patch_manager_patch_t slus00214_patches[] = {
       COUNT(rrr_fps_code),
       RRR_FPS_STATE_WORDS,
       COUNT(slus00214_fps_values),
-      COUNT(slus00214_fps_writes)
+      COUNT(slus00214_fps_writes),
+      NULL, 0, 0
    }
 };
 
@@ -624,8 +645,12 @@ static int pm_is_old_value(const patch_manager_patch_t *p, uint32_t value,
    /* or a jal elsewhere into this code: a version with words added after
     * an earlier one's, which lie where they did, can lead a word of the
     * game's to another entry point than that one had */
-   return from >= p->code_address
-      && from < p->code_address + 4 * p->code_words;
+   if (from >= p->code_address
+         && from < p->code_address + 4 * p->code_words)
+      return 1;
+   /* or into its second stretch */
+   return p->code2_words && from >= p->code2_address
+      && from < p->code2_address + 4 * p->code2_words;
 }
 
 #define PM_ORIGINAL 0
@@ -677,6 +702,23 @@ static void pm_write_all(uint8_t *ram, const patch_manager_patch_t *p, int on,
    }
 }
 
+/* The second stretch of code: its words where they differ */
+static void pm_code2(uint8_t *ram, const patch_manager_patch_t *p,
+      void (*code_written)(uint32_t address, uint32_t words))
+{
+   unsigned j;
+   int any = 0;
+
+   for (j = 0; j < p->code2_words; j++)
+      if (pm_read(ram, p->code2_address + 4 * j) != p->code2[j])
+      {
+         pm_write(ram, p->code2_address + 4 * j, p->code2[j]);
+         any = 1;
+      }
+   if (any)
+      code_written(p->code2_address, p->code2_words);
+}
+
 static void pm_install(uint8_t *ram, const patch_manager_patch_t *p,
       const patch_manager_value_t *v,
       void (*code_written)(uint32_t address, uint32_t words))
@@ -688,6 +730,7 @@ static void pm_install(uint8_t *ram, const patch_manager_patch_t *p,
       pm_write(ram, p->state_address + 4 * j, 0);
    for (j = 0; j < p->code_words; j++)
       pm_write(ram, p->code_address + 4 * j, p->code[j]);
+   pm_code2(ram, p, code_written);
    if (p->code_words)
    {
       code_written(p->code_address, p->code_words);
@@ -735,6 +778,7 @@ int patch_manager_frame(uint8_t *ram,
                pm_write(ram, p->code_address + 4 * j, p->code[j]);
             code_written(p->code_address, p->code_words);
          }
+         pm_code2(ram, p, code_written);
          if (p->code_words && pm_read(ram, p->param_address) != v->param)
             pm_write(ram, p->param_address, v->param);
       }
@@ -753,6 +797,7 @@ int patch_manager_frame(uint8_t *ram,
                if (pm_read(ram, p->code_address + 4 * j) != p->code[j])
                   pm_write(ram, p->code_address + 4 * j, p->code[j]);
             code_written(p->code_address, p->code_words);
+            pm_code2(ram, p, code_written);
             if (pm_read(ram, p->param_address) != v->param)
                pm_write(ram, p->param_address, v->param);
             pm_write_all(ram, p, 1, code_written);
