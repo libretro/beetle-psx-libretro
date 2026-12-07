@@ -285,6 +285,15 @@ static int32_t LR_NAME(lightrec_plugin_execute)(PS_CPU *self, int32_t timestamp)
 #if LR_FREE
       /* time passed by a wait, which free code may be in */
       bool passed = false;
+      /* an interrupt is waiting for the game's instruction after the
+       * free code the processor is in: that code is run to its end at
+       * this time, no further */
+      const bool hold = !Halted && !cpu_free_section
+         && (CP0.SR & CP0.CAUSE & 0xFF00) && (CP0.SR & 1)
+         && cpu_is_free(PC);
+      const int32_t until = hold ? timestamp : next_event_ts;
+#else
+      const int32_t until = next_event_ts;
 #endif
       lightrec_reset_cycle_count(lightrec_state, timestamp);
 
@@ -300,9 +309,9 @@ static int32_t LR_NAME(lightrec_plugin_execute)(PS_CPU *self, int32_t timestamp)
       else
       {
          if (next_interpreter > 0 || psx_dynarec == DYNAREC_RUN_INTERPRETER)
-            PC = lightrec_run_interpreter(lightrec_state, PC, next_event_ts);
+            PC = lightrec_run_interpreter(lightrec_state, PC, until);
          else if (psx_dynarec == DYNAREC_EXECUTE)
-            PC = lightrec_execute(lightrec_state, PC, next_event_ts);
+            PC = lightrec_execute(lightrec_state, PC, until);
 
          timestamp = lightrec_current_cycle_count(lightrec_state);
          flags = lightrec_exit_flags(lightrec_state);

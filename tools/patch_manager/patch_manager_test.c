@@ -3986,7 +3986,7 @@ static int picture_mode(const char *core_path, const char *dynarec)
  * one is taken where and as without it: at the hook's word the cause is
  * the game's own instruction's, and none is taken in the patch's code */
 static const uint32_t hook_program[] = {
-   0x0BF00099u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x0BF0009Du, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
    0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
    0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
    0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
@@ -4003,27 +4003,27 @@ static const uint32_t hook_program[] = {
    0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
    0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
    0x3C1A8000u, 0x8F5B0404u, 0x00000000u, 0x277B0001u, 0xAF5B0404u, 0x277BFFFFu,
-   0x2F7A00FFu, 0x1340000Bu, 0x001BD8C0u, 0x3C1A8000u, 0x8F5A0408u, 0x00000000u,
-   0x037AD821u, 0x401A7000u, 0x00000000u, 0xAF7A0000u, 0x401A6800u, 0x00000000u,
-   0xAF7A0004u, 0x3C1A8000u, 0x8F5B0404u, 0x3C1A1F80u, 0x337B001Fu, 0x277B07D3u,
-   0xAF5B1128u, 0x241BFFBFu, 0xAF5B1070u, 0x401A7000u, 0x00000000u, 0x03400008u,
-   0x42000010u, 0x0260F809u, 0x00000000u, 0x2652FFFFu, 0x1640FFFCu, 0x00000000u,
-   0x03200008u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x2F7A00FFu, 0x1340000Fu, 0x001BD900u, 0x3C1A8000u, 0x8F5A0408u, 0x00000000u,
+   0x037AD821u, 0x3C1A1F80u, 0x8F5A1120u, 0x00000000u, 0xAF7A0008u, 0x401A7000u,
+   0x00000000u, 0xAF7A0000u, 0x401A6800u, 0x00000000u, 0xAF7A0004u, 0x3C1A8000u,
+   0x8F5B0404u, 0x3C1A1F80u, 0x337B001Fu, 0x277B07D3u, 0xAF5B1128u, 0x241BFFBFu,
+   0xAF5B1070u, 0x401A7000u, 0x00000000u, 0x03400008u, 0x42000010u, 0x0260F809u,
+   0x00000000u, 0x2652FFFFu, 0x1640FFFCu, 0x00000000u, 0x03200008u, 0x00000000u,
    0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
    0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
-   0x00000000u, 0x03E00008u, 0x00000000u, 0x3C1D801Fu, 0x3C08BFC0u, 0x250801FCu,
-   0x3C098000u, 0x35290F80u, 0x3C0A8000u, 0x354A1F80u, 0x240B001Au, 0x8D0C0000u,
-   0x25080004u, 0xAD2C0000u, 0xAD4C0000u, 0x25290004u, 0x256BFFFFu, 0x1560FFF9u,
-   0x254A0004u, 0x3C0B8000u, 0x8D6C0400u, 0x00000000u, 0x1180FFFDu, 0x00000000u,
-   0x3C081F80u, 0x240C0058u, 0xAD0C1124u, 0x240C0040u, 0xAD0C1074u, 0x3C0E8000u,
-   0x35CE2000u, 0x3C0D8000u, 0x35AD1F80u, 0x0411000Du, 0x00000000u, 0xAD6F0410u,
-   0x3C0E8000u, 0x35CE2800u, 0x3C0D8000u, 0x35AD0F80u, 0x04110006u, 0x00000000u,
-   0xAD6F0414u, 0x240C0001u, 0xAD6C040Cu, 0x1000FFFFu, 0x00000000u, 0x03E0B825u,
-   0x3C0C0040u, 0x408C6000u, 0xAD600404u, 0xAD6E0408u, 0x25B30040u, 0x34129C40u,
-   0x3C19BFC0u, 0x27390364u, 0x240C07D3u, 0xAD0C1128u, 0x240CFFBFu, 0xAD0C1070u,
-   0xAD001120u, 0x3C0C0040u, 0x358C0401u, 0x408C6000u, 0x00000000u, 0x01A00008u,
-   0x00000000u, 0x3C0C0040u, 0x408C6000u, 0x00000000u, 0x8D6F0404u, 0x02E00008u,
-   0x00000000u, 0x00000000u
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x03E00008u,
+   0x00000000u, 0x3C1D801Fu, 0x3C08BFC0u, 0x2508020Cu, 0x3C098000u, 0x35290F80u,
+   0x3C0A8000u, 0x354A1F80u, 0x240B001Au, 0x8D0C0000u, 0x25080004u, 0xAD2C0000u,
+   0xAD4C0000u, 0x25290004u, 0x256BFFFFu, 0x1560FFF9u, 0x254A0004u, 0x3C0B8000u,
+   0x8D6C0400u, 0x00000000u, 0x1180FFFDu, 0x00000000u, 0x3C081F80u, 0x240C0058u,
+   0xAD0C1124u, 0x240C0040u, 0xAD0C1074u, 0x3C0E8000u, 0x35CE2000u, 0x3C0D8000u,
+   0x35AD1F80u, 0x0411000Du, 0x00000000u, 0xAD6F0410u, 0x3C0E8000u, 0x35CE3000u,
+   0x3C0D8000u, 0x35AD0F80u, 0x04110006u, 0x00000000u, 0xAD6F0414u, 0x240C0001u,
+   0xAD6C040Cu, 0x1000FFFFu, 0x00000000u, 0x03E0B825u, 0x3C0C0040u, 0x408C6000u,
+   0xAD600404u, 0xAD6E0408u, 0x25B30040u, 0x34129C40u, 0x3C19BFC0u, 0x27390374u,
+   0x240C07D3u, 0xAD0C1128u, 0x240CFFBFu, 0xAD0C1070u, 0xAD001120u, 0x3C0C0040u,
+   0x358C0401u, 0x408C6000u, 0x00000000u, 0x01A00008u, 0x00000000u, 0x3C0C0040u,
+   0x408C6000u, 0x00000000u, 0x8D6F0404u, 0x02E00008u, 0x00000000u, 0x00000000u
 };
 
 #define HOOK_LOG 255
@@ -4053,10 +4053,10 @@ static int hook_run(struct core *c, const char *value, uint32_t *site,
    done = rd32(ram, 0x40C) == 1;
    *na  = rd32(ram, 0x410);
    *nb  = rd32(ram, 0x414);
-   for (i = 0; i < 2 * HOOK_LOG; i++)
+   for (i = 0; i < 4 * HOOK_LOG; i++)
    {
       loga[i] = rd32(ram, 0x2000 + 4 * i);
-      logb[i] = rd32(ram, 0x2800 + 4 * i);
+      logb[i] = rd32(ram, 0x3000 + 4 * i);
    }
    unload(c);
    return done;
@@ -4070,9 +4070,9 @@ static uint32_t hook_where(uint32_t epc, uint32_t block)
 
 static void hook_test(struct core *c, const char *value, int exact)
 {
-   static uint32_t loga[2 * HOOK_LOG], logb[2 * HOOK_LOG];
+   static uint32_t loga[4 * HOOK_LOG], logb[4 * HOOK_LOG];
    unsigned na = 0, nb = 0, i, n, same = 1, at_site = 0, in_code = 0;
-   uint32_t site = 0;
+   uint32_t site = 0, late_a = 0, late_b = 0;
    int ok = hook_run(c, value, &site, &na, &nb, loga, logb);
 
    check(ok, "the program runs both loops");
@@ -4082,24 +4082,32 @@ static void hook_test(struct core *c, const char *value, int exact)
    n = na < HOOK_LOG ? na : HOOK_LOG;
    for (i = 0; i < n; i++)
    {
-      uint32_t a = hook_where(loga[2 * i], 0x80001F80u);
-      uint32_t b = hook_where(logb[2 * i], 0x80000F80u);
-      if (a != b || loga[2 * i + 1] != logb[2 * i + 1])
+      uint32_t a = hook_where(loga[4 * i], 0x80001F80u);
+      uint32_t b = hook_where(logb[4 * i], 0x80000F80u);
+      /* the system clock's cycles from the interrupt's coming to the
+       * handler's read of the counter */
+      uint32_t la = loga[4 * i + 2] & 0xFFFFu, lb = logb[4 * i + 2] & 0xFFFFu;
+      if (a != b || loga[4 * i + 1] != logb[4 * i + 1])
       {
          if (same && getenv("PM_VERBOSE"))
             printf("  interrupt %u: %08x cause %08x without, %08x cause"
-                  " %08x with\n", i, (unsigned)a, (unsigned)loga[2 * i + 1],
-                  (unsigned)b, (unsigned)logb[2 * i + 1]);
+                  " %08x with\n", i, (unsigned)a, (unsigned)loga[4 * i + 1],
+                  (unsigned)b, (unsigned)logb[4 * i + 1]);
          same = 0;
       }
       if (a == 0x10000060u)
          at_site++;
-      if ((logb[2 * i] & 0x1FFFFFFFu) >= 0x00800000u)
+      if ((logb[4 * i] & 0x1FFFFFFFu) >= 0x00800000u)
          in_code++;
+      if (la > late_a)
+         late_a = la;
+      if (lb > late_b)
+         late_b = lb;
    }
    /* (a dynarec takes an interrupt where it next stops for an event,
     * at the end of a block: only the interpreter is held to the cycle,
-    * and both are to none in the patch's code) */
+    * and both are to none in the patch's code, and to none taken later
+    * with the hook than the latest without it, give or take a block) */
    if (exact)
    {
       check(na == nb, "as many interrupts with the hook as without");
@@ -4107,10 +4115,12 @@ static void hook_test(struct core *c, const char *value, int exact)
       check(same, "each is taken where and as without the hook");
    }
    check(!in_code, "none in the patch's code");
+   check(late_b <= late_a + 32, "none later with the hook than without");
    if (getenv("PM_VERBOSE"))
       printf("  hook %s: %u and %u interrupts, %u at the hook's word, %u"
-            " in the patch's code\n", value ? value : "off", na, nb, at_site,
-            in_code);
+            " in the patch's code, latest %u and %u cycles after coming\n",
+            value ? value : "off", na, nb, at_site, in_code,
+            (unsigned)late_a, (unsigned)late_b);
 }
 
 static int hook_mode(const char *core_path, const char *dynarec)

@@ -11,8 +11,9 @@
  * counter 2 reset, with its interrupt at the system clock's target: 2003,
  * then 2003 + (count & 31) as each is taken, so the interrupts come at
  * every instruction of the loop in turn. The
- * interrupt logs EPC and CAUSE, 8 bytes each, at 0x2000 for the first
- * block and at 0x2800 for the second, up to 255 of each; the counts are
+ * interrupt logs EPC, CAUSE and root counter 2 as it is taken (the time
+ * since the interrupt came), 16 bytes each, at 0x2000 for the first block
+ * and at 0x3000 for the second, up to 255 of each; the counts are
  * at 0x410 and 0x414, and 0x40C = 1 at the end. */
 	.set noreorder
 	.set noat
@@ -29,11 +30,15 @@ start:	j	main
 	addiu	$k1, $k1, -1
 	sltiu	$k0, $k1, 255
 	beqz	$k0, ack
-	sll	$k1, $k1, 3
+	sll	$k1, $k1, 4
 	lui	$k0, 0x8000
 	lw	$k0, 0x408($k0)
 	nop
 	addu	$k1, $k1, $k0
+	lui	$k0, 0x1f80
+	lw	$k0, 0x1120($k0)
+	nop
+	sw	$k0, 8($k1)
 	mfc0	$k0, $14
 	nop
 	sw	$k0, 0($k1)
@@ -108,7 +113,7 @@ w:	lw	$t4, 0x400($t3)
 	nop
 	sw	$t7, 0x410($t3)
 	/* the second, with the hook */
-	li	$t6, 0x80002800
+	li	$t6, 0x80003000
 	lui	$t5, 0x8000
 	ori	$t5, $t5, 0x0f80
 	bal	half
