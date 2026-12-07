@@ -218,6 +218,15 @@ options only while a disc that has patches is loaded.
   have the slots without pixels. `tools/patch_manager/run.sh` (`picture`)
   holds the core to all of it, `tools/patch_manager/picture_hw.sh` the
   hardware renderers through glhost and vkhost.
+- **A patch's hooks replace only the game's control transfers.** A write
+  that leads into a patch's code puts its jump where the game has a `jal`,
+  `j` or `jr`: the game's word runs in the console's time either way, and
+  the patch's code, which takes none, does what follows. An ordinary
+  instruction replaced by a jump is one the console no longer runs, and its
+  time is lost from the game's. An interrupt taken at a hook's word sees
+  the game's own word there (`patch_manager_game_word`), and none is taken
+  in the patch's code before time passes in it: it is taken at the game's
+  instruction after it, on both CPU cores.
 - **A patch's own work takes none of the console's time.** Its code is a
   free range of the CPU (`patch_manager_free_ranges`, `CPU_SetFreeRanges`:
   run on the interpreter and on lightrec with no cycles, its fetches not

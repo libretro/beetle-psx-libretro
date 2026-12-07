@@ -103,7 +103,9 @@ RETRO_BEGIN_DECLS
 #define PATCH_MANAGER_MEM_GAME_LOADS 1u
 
 /* One word of the game's code replaced. Each write stands alone: the
- * processor may be anywhere when it is made */
+ * processor may be anywhere when it is made. A word that leads into the
+ * patch's code replaces a control transfer of the game's (jal, j, jr),
+ * never another instruction, whose time the console would then lose */
 typedef struct patch_manager_write
 {
    uint32_t address;

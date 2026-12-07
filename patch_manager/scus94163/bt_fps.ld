@@ -1,0 +1,20 @@
+OUTPUT_FORMAT("elf32-tradlittlemips")
+SECTIONS
+{
+   /* The battle's part (bt_build.c) in the core's patch memory: code,
+    * then its state and the stack its free work runs on. 0x80880000 ..
+    * 0x80900000 is the battle's (ff7/FINDINGS.md); the field's part is
+    * below 0x80840000 */
+   . = 0x80880000;
+   .text : { *(.text.entry) *(.text) *(.text.*) *(.rodata) *(.rodata.*) }
+   ASSERT(. <= 0x80887e00, "the code is past its memory")
+   bt_regs = 0x80887e00;   /* 34 words each */
+   bt_regs2 = 0x80887f00;
+   bt = 0x80888000;
+   bt_stack = 0x808ff000;
+   /DISCARD/ : { *(.reginfo) *(.MIPS.abiflags) *(.pdr) *(.comment) *(.gnu.attributes) *(.mdebug*) *(.note*) *(.eh_frame*) }
+   .data : { *(.data*) }
+   ASSERT(SIZEOF(.data) == 0, "the code keeps nothing outside its state")
+   .bss : { *(.bss*) *(COMMON) }
+   ASSERT(SIZEOF(.bss) == 0, "the code keeps nothing outside its state")
+}

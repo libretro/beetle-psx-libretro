@@ -20,3 +20,14 @@ $OBJCOPY -O binary -j .text "$TMP/ff_fps.elf" "$TMP/ff_fps.bin"
 $NM "$TMP/ff_fps.elf" > "$TMP/ff_fps.sym"
 python3 gen.py "$TMP/ff_fps.bin" "$TMP/ff_fps.sym" > ff_fps_code.h
 rm -rf "$TMP"
+# The battle's part (bt_fps.S, bt_build.c) -> bt_fps_code.h, the code of a
+# group of the battle module's words
+TMP=${TMPDIR:-/tmp}/bt_fps.$$
+mkdir -p "$TMP"
+$CC $FLAGS -c bt_fps.S -o "$TMP/bt_fps.o"
+$CC $FLAGS -c bt_build.c -o "$TMP/bt_build.o"
+$LD -EL -T bt_fps.ld "$TMP/bt_fps.o" "$TMP/bt_build.o" -o "$TMP/bt_fps.elf"
+$OBJCOPY -O binary -j .text "$TMP/bt_fps.elf" "$TMP/bt_fps.bin"
+$NM "$TMP/bt_fps.elf" > "$TMP/bt_fps.sym"
+python3 gen_bt.py "$TMP/bt_fps.bin" "$TMP/bt_fps.sym" > bt_fps_code.h
+rm -rf "$TMP"

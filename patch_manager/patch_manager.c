@@ -355,9 +355,54 @@ static const patch_manager_write_t scus94163_build_writes[] = {
    {0x800CDBD4u, FF_LOAD, 0x0C011000u}
 };
 
+#include "scus94163/bt_fps_code.h"
+
+#define BT_J(a)        (0x08000000u | (((a) & 0x0FFFFFFFu) >> 2))
+#define BT_WAIT        JAL(BT_FPS_CODE + 0x00)
+#define BT_STAGE       JAL(BT_FPS_CODE + 0x08)
+#define BT_ACTOR_P     JAL(BT_FPS_CODE + 0x10)
+#define BT_ACTOR_E     JAL(BT_FPS_CODE + 0x18)
+#define BT_SHADOW_P    JAL(BT_FPS_CODE + 0x20)
+#define BT_SHADOW_E    JAL(BT_FPS_CODE + 0x28)
+#define BT_POST_STAGE  BT_J(BT_FPS_CODE + 0x30)
+#define BT_POST_ACTOR  BT_J(BT_FPS_CODE + 0x38)
+#define BT_POST_SHADOW BT_J(BT_FPS_CODE + 0x40)
+#define BT_ROT_ROOT    JAL(BT_FPS_CODE + 0x48)
+#define BT_ROT_BONE    JAL(BT_FPS_CODE + 0x50)
+#define BT_POST_EMIT   BT_J(BT_FPS_CODE + 0x58)
+
+/* The battle's pictures between its 3D frames (scus94163/bt_build.c),
+ * built at the frame's wait: the wait's VSync, the 3D build's stage, actor
+ * and shadow draws and their returns, the RotMatrix calls of a model's and
+ * a shadow's draw (the pose as the animation leaves it), the effects'
+ * parts draw's return. Each replaces a jal or a jr of the game's. The
+ * battle draws a picture a frame of four fields: at every setting the
+ * builder makes the presents between */
+static const patch_manager_write_t scus94163_battle_writes[] = {
+   {0x800D8AA0u, BT_WAIT,     0x0C00F3B7u},
+   {0x800B8440u, BT_STAGE,    0x0C02E55Au},
+   {0x800BA460u, BT_ACTOR_P,  0x0C02E966u}, {0x800BA530u, BT_ACTOR_E, 0x0C02E966u},
+   {0x800BA490u, BT_SHADOW_P, 0x0C02EC0Cu}, {0x800BA558u, BT_SHADOW_E, 0x0C02EC0Cu},
+   /* the three routines' returns (jr $ra, a nop in its delay slot) */
+   {0x800BA114u, BT_POST_STAGE,  0x03E00008u},
+   {0x800BACE4u, BT_POST_ACTOR,  0x03E00008u},
+   {0x800BB2A0u, BT_POST_SHADOW, 0x03E00008u},
+   {0x800BA758u, BT_ROT_ROOT, 0x0C00F087u}, {0x800BA7E4u, BT_ROT_BONE, 0x0C00F087u},
+   {0x800BABE0u, BT_ROT_BONE, 0x0C00F087u}, {0x800BAC30u, BT_ROT_BONE, 0x0C00F087u},
+   /* and the actor's other RotMatrix calls (an attached part, a turned
+    * one), and the shadow's */
+   {0x800BB794u, BT_ROT_BONE, 0x0C00F087u}, {0x800C1430u, BT_ROT_BONE, 0x0C00F087u},
+   {0x800BB10Cu, BT_ROT_BONE, 0x0C00F087u},
+   /* the parts draw's return (jr $ra, move $v0,$a3 in its delay slot):
+    * where each call of an effect's ends its packets */
+   {0x800D32ACu, BT_POST_EMIT, 0x03E00008u},
+};
+
 static const patch_manager_group_t scus94163_fps_groups[] = {
    {scus94163_build_writes, COUNT(scus94163_build_writes), {0u, 0u},
-      NULL, 0, 0}
+      NULL, 0, 0},
+   {scus94163_battle_writes, COUNT(scus94163_battle_writes), {0u, 0u},
+      bt_fps_code, BT_FPS_CODE, COUNT(bt_fps_code)}
 };
 #define FF_GROUPS scus94163_fps_groups, COUNT(scus94163_fps_groups)
 

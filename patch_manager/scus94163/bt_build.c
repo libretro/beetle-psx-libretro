@@ -1,0 +1,1547 @@
+/* Final Fantasy VII (SCUS-94163): the battle's pictures between its 3D
+ * frames, built in the frame's wait as free work, for the core to present
+ * (PATCH_MANAGER_PICTURE_PORT).
+ *
+ * The battle builds frame k into one of two buffer structs (B_k), waits
+ * (DrawSync, VSync(L), L fields a frame), flips; at the next field its
+ * vertical blank callback draws B_k's chain into the drawing area of the
+ * other struct and shows the area frame k-1 was drawn into. So frame k-1
+ * is on show from the field after frame k's wait until the field after
+ * frame k+1's, and the presents between are the ones between frame k-1
+ * and frame k, both of which are known when frame k's wait ends. Nothing
+ * here adds latency to the game's own pictures.
+ *
+ * During the build the draws that are pure drawing are recorded as the
+ * game makes them (bt_fps.S, bt_hook): the stage, every actor's skeleton
+ * and parts, every shadow; for each, the stack pointer it ran at, the
+ * pool range its packets took and its inputs (the camera, the actor's
+ * bones: angles and places). At the end of the wait, in one free section
+ * that puts the RAM, the scratchpad and the GTE back at its close (opened
+ * with 2, put back with 3 between pictures), for picture j of the N
+ * presents of the frame:
+ *  - the struct's tables are linked as the callback will link them, and
+ *    frame k's own packets of those draws are taken out of its chain (the
+ *    links to change are found once a frame, then only written again);
+ *  - the camera and every actor's bones are put j/N of the way from frame
+ *    k-1's to frame k's, and the same draws are run again, from the same
+ *    stack pointers, into the other struct's tables (cleared: they hold
+ *    frame k-1's drawn chain), their packets in the pool past frame k's;
+ *  - each entry's new packets are put into frame k's same entry where the
+ *    draw's own were: after the packets the frame made later than it (the
+ *    pool is handed out in order, so they lie past the draw's), before the
+ *    rest. The chain is the frame's own but for those draws;
+ *  - the chain is drawn as the callback would draw it, into a picture slot,
+ *    shown j presents after the flip. The rows below the 3D area are the
+ *    menu's, which the callback draws on show every field: the slot does
+ *    not cover them.
+ * A draw whose inputs are those of frame k-1 is not run again: its own
+ * packets stand. Every other packet (effects, numbers, cursors) is paired
+ * with frame k-1's made at the same place (an effect's by the parts call
+ * that made it, whose ends a hook on the parts draw's return gives) and
+ * put j/N of the way between them. */
+
+typedef unsigned int u32;
+typedef int s32;
+typedef unsigned short u16;
+typedef short s16;
+typedef unsigned char u8;
+
+#define FREE         (*(volatile u32 *)0x1f802068)
+#define BT_RESTORE() (FREE = 3)
+#define GP0          (*(volatile u32 *)0x1f801810)
+#define GPUREAD      (*(volatile u32 *)0x1f801810)
+#define GP1          (*(volatile u32 *)0x1f801814)
+#define GPUSTAT      (*(volatile u32 *)0x1f801814)
+#define PICTURE_PORT (*(volatile u32 *)0x1f802064)
+#define PIC_SAVE     1u
+#define PIC_SHOW     2u
+#define VCOUNT       (*(volatile s32 *)0x80051568)
+#define GPU_QUEUE_IN  (*(volatile u32 *)0x80062d04)
+#define GPU_QUEUE_OUT (*(volatile u32 *)0x80062d08)
+
+/* the battle (BATTLE.X) */
+#define B_PTR        (*(volatile u32 *)0x801517c0)  /* the struct built */
+#define B_IDX        (*(volatile u32 *)0x800f8368)
+#define B_COUNTER    (*(volatile u32 *)0x801516f4)  /* frames */
+#define B_LEN        (*(volatile u8 *)0x800f19a4)   /* VSync(L) */
+#define B_NOCLEAR    (*(volatile u8 *)0x801620a0)
+#define B_POOLP      (*(volatile u32 *)0x80163c74)
+#define B_CAM        ((volatile u32 *)0x800fa63c)
+#define B_S0         0x800faff4u
+#define B_SSIZE      0x40f4u
+#define B_HEAD       0x40e0u
+#define B_DISP       0x5cu
+#define B_POOL0      0x80168000u
+#define B_POOL1      0x80184000u
+#define B_POOLSZ     0x1c000u
+
+#define FN_STAGE     0x800b9568u
+#define FN_ACTOR     0x800ba598u
+#define FN_SHADOW    0x800bb030u
+#define FN_LINKOT    0x800d8b60u
+#define BT_OT_END    0x00062cbcu   /* the library's terminating node */
+
+#define BT_DRAWS     160u
+#define BT_SNAP      12000u
+#define BT_PRE_W     66u   /* a draw's words before its RotMatrix records */
+#define BT_EDITS     6144u
+#define BT_PAIRS     4096u
+#define BT_EMITS     256u
+#define BT_OUT       1024u
+#define BT_PMAP      (B_POOLSZ / 4 / 32)
+#define BT_ENTRIES   4129u   /* the entries of the frame's seven tables */
+#define BT_HMAP      4096u   /* (a cleared link is not mapped) */
+#define BT_AMB       16u
+#define BT_TOUCH     1024u   /* entries a picture's packets may go into */
+#define BT_CUT_XY    96
+#define BT_SLOTS     16u
+#define BT_PIC_W     368u
+#define BT_MAGIC     0x42544231u   /* "BTB1" */
+#define BT_CUT_TR    1024          /* a place moved further: the new one */
+#define BT_CUT_CAM   4096          /* the camera moved further: a cut */
+#define BT_CUT_ROT   1024          /* a camera element turned further */
+
+struct bt_draw
+{
+   u32 kind;      /* 0 stage, 1 actor, 2 shadow */
+   u32 arg;
+   u32 lo, hi;    /* its packets in the pool */
+   u32 sp;        /* the game's stack pointer at the call */
+   u32 snap;      /* an actor's: its RotMatrix calls at snap[], 5 words each */
+   u32 nrot;
+};
+
+/* A frame's draws, as the build made them */
+struct bt_rec
+{
+   u32 valid;
+   u32 counter;
+   u32 ptr;
+   u32 ndraws;
+   u32 nsnap;
+   u32 pool_lo, pool_end; /* its pool, as the wait found it */
+   u32 cam[8];
+   u32 gte[32];        /* the GTE's control registers at the first draw */
+   struct bt_draw d[BT_DRAWS];
+   u32 snap[BT_SNAP];
+   u32 nemit;
+   u32 emit_end[BT_EMITS]; /* each parts call's packet end, in call order */
+};
+
+/* In patch memory at bt (bt_fps.ld); the first words are bt_fps.S's */
+struct bt_state
+{
+   u32 sp, ra, a0, kind, v0, fn, csp, cra, gsp, build, wsp;
+   u32 magic;
+   u32 cur;            /* the record being filled */
+   u32 present_base;
+   u32 base_known;
+   u32 last_vcount;
+   u32 slot_present[BT_SLOTS];
+   u32 slot_used;
+   u32 estate[6];
+   u32 req[4];
+   u32 nedits;
+   u32 edit[BT_EDITS][2];
+   u32 nl[BT_DRAWS], nh[BT_DRAWS]; /* the draws again: their packets */
+   u32 rm_n, rm_lo[BT_DRAWS], rm_hi[BT_DRAWS];
+   /* draws whose inputs are frame k-1's (camera, GTE, pose): frame k's own
+    * packets stand for every picture; all of frame k's draws' packets */
+   u32 skip[BT_DRAWS], skipped, redrawn;
+   u32 krm_n, krm_lo[BT_DRAWS], krm_hi[BT_DRAWS];
+   u32 gpu_busy, dma_stuck, in_build, pending, pending_kind;
+   u32 rot_rp, rot_rk, rot_p, rot_d;  /* the actor draw being redrawn */
+   u32 rot_i, rot_f;
+   /* the frames' other packets, paired in the order they were made */
+   u32 npairs, unpaired_k, unpaired_p, pairs_full, sig_loose;
+   u32 pair[BT_PAIRS][2];           /* frame k's packet, frame k-1's */
+   u32 map[2][BT_PMAP];             /* chain members of each pool */
+   u32 list[2][BT_PAIRS];
+   u32 nout[2], out[2][BT_OUT];      /* packets outside the pools */
+   u32 nua, nub, ua[BT_OUT], ub[BT_OUT], ua2[BT_OUT], ub2[BT_OUT];
+   u32 nnew, newk[BT_OUT];          /* frame k's new packets */
+   u32 ca[BT_PAIRS], cb[BT_PAIRS], call_groups;
+   u32 fa[BT_EMITS], fb[BT_EMITS], na_[BT_EMITS], nb_[BT_EMITS];
+   u32 se[BT_EMITS], so[BT_EMITS];
+   u32 prm_n, prm_lo[BT_DRAWS], prm_hi[BT_DRAWS];
+   /* bt_splice's place in each entry of frame k's tables, found once a
+    * frame: the build it was found in, the draw's key, the node */
+   u32 sc_build[BT_ENTRIES], sc_key[BT_ENTRIES], sc_cur[BT_ENTRIES];
+   /* bt_map: the scratch tables' words to their entries; bt_splice: the
+    * entries a picture's packets went into */
+   u32 hkey[BT_HMAP], hval[BT_HMAP], namb, amb[BT_AMB], map_full;
+   u32 pic_no, walk_fail, tstamp[BT_ENTRIES], touch[BT_TOUCH];
+   /* counters, for tests */
+   u32 cuts, builds, pictures, refused, show_failed, no_room, no_slot, no_prev,
+       mismatch, edits_full, nodes, last_n, last_flip;
+   struct bt_rec rec[2];
+};
+
+extern struct bt_state bt;
+/* the state and the stack below 0x808ff000 (bt_fps.ld) keep to the
+ * battle's patch memory: 0x80888000 .. 0x80900000 */
+typedef char bt_state_fits[sizeof(struct bt_state) <= 0x808f8000u - 0x80888000u
+   ? 1 : -1];
+
+u32 bt_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
+#define GAME(f_, a0, a1, a2, a3) \
+   (bt.fn = (f_), bt_game_call((u32)(a0), (u32)(a1), (u32)(a2), (u32)(a3)))
+
+static void bt_zero(u32 *p, u32 words)
+{
+   while (words--)
+      *p++ = 0;
+}
+
+static s32 bt_abs(s32 v)
+{
+   return v < 0 ? -v : v;
+}
+
+static s32 bt_lerp(s32 a, s32 b, u32 f)
+{
+   return a + (s32)(((b - a) * (s32)f) >> 12);
+}
+
+/* The GTE's control registers (cop2 control 0..31) */
+#define CFC2(n, v) __asm__ volatile ("cfc2 %0, $" #n "\n\tnop" : "=r"(v))
+#define CTC2(n, v) __asm__ volatile ("ctc2 %0, $" #n "\n\tnop" : : "r"(v))
+#define GTE_ALL(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7) X(8) X(9) X(10) \
+   X(11) X(12) X(13) X(14) X(15) X(16) X(17) X(18) X(19) X(20) X(21) X(22) \
+   X(23) X(24) X(25) X(26) X(27) X(28) X(29) X(30) X(31)
+
+static void bt_gte_keep(u32 *g)
+{
+#define KEEP(n) CFC2(n, g[n]);
+   GTE_ALL(KEEP)
+#undef KEEP
+}
+
+#define MFC2(n, v) __asm__ volatile ("mfc2 %0, $" #n "\n\tnop" : "=r"(v))
+#define MTC2(n, v) __asm__ volatile ("mtc2 %0, $" #n "\n\tnop" : : "r"(v))
+
+static void bt_gted_keep(u32 *g)
+{
+#define KEEPD(n) MFC2(n, g[n]);
+   GTE_ALL(KEEPD)
+#undef KEEPD
+}
+
+static void bt_gted_put(const u32 *g)
+{
+   /* not 15 (SXYP pushes the screen FIFO), 28/29 (IRGB/ORGB: 28 sets
+    * IR1..3, written by 9..11 already), 31 (LZCR, read only) */
+#define PUTD(n) if (n != 15 && n != 28 && n != 29 && n != 31) MTC2(n, g[n]);
+   GTE_ALL(PUTD)
+#undef PUTD
+}
+
+static void bt_gte_put(const u32 *g)
+{
+#define PUT(n) CTC2(n, g[n]);
+   GTE_ALL(PUT)
+#undef PUT
+}
+
+static void bt_init(void)
+{
+   if (bt.magic == BT_MAGIC)
+      return;
+   bt_zero(&bt.cur, (sizeof(bt) - ((u32)&bt.cur - (u32)&bt)) / 4);
+   bt.magic = BT_MAGIC;
+   bt.build = 1;
+}
+
+/* ---- the build's draws (bt_fps.S, bt_hook) -------------------------- */
+
+static const u32 bt_fns[3] = { FN_STAGE, FN_ACTOR, FN_SHADOW };
+/* bt_fps.S's hooks: the kind of each */
+static const u8 bt_kinds[7] = { 0, 1, 1, 2, 2, 3, 3 };
+
+/* bt_fps.S: the game's registers at a hook, by number (32 hi, 33 lo) */
+extern u32 bt_regs2[34];
+
+static s32 bt_turn(s32 a, s32 b, u32 f)
+{
+   s32 d = ((b - a + 2048) & 4095) - 2048;
+   return a + (s32)((d * (s32)f) >> 12);
+}
+
+static u32 bt_s16pair(u32 a, u32 b, u32 f, u32 angles)
+{
+   s32 al = (s16)a, bl = (s16)b, ah = (s32)a >> 16, bh = (s32)b >> 16, l, h;
+   if (angles)
+   {
+      l = bt_turn(al, bl, f);
+      h = bt_turn(ah, bh, f);
+   }
+   else
+   {
+      if (bt_abs(bl - al) > BT_CUT_TR || bt_abs(bh - ah) > BT_CUT_TR)
+         return b;
+      l = bt_lerp(al, bl, f);
+      h = bt_lerp(ah, bh, f);
+   }
+   return ((u32)h << 16) | ((u32)l & 0xffffu);
+}
+
+/* An actor's RotMatrix (bt_fps.S hooks 5 and 6: the root's and each
+ * bone's, inside the actor's draw, after its animation has set them): the
+ * bone's angles and place (+0x20 .. +0x2f of its struct, $a1) kept in the
+ * frame's record as the build draws, or put between frame k-1's and frame
+ * k's while a picture is drawn */
+static void bt_rot(void)
+{
+   volatile u32 *o = (volatile u32 *)(bt_regs2[5] + 0x20u);
+   if (bt.in_build)
+   {
+      const struct bt_rec *rp = (const struct bt_rec *)bt.rot_rp;
+      const struct bt_rec *rk = (const struct bt_rec *)bt.rot_rk;
+      const struct bt_draw *p = (const struct bt_draw *)bt.rot_p;
+      const struct bt_draw *d = (const struct bt_draw *)bt.rot_d;
+      u32 i = bt.rot_i++;
+      const u32 *a, *b;
+      if (!d || i >= d->nrot)
+      {
+         return;
+      }
+      b = &rk->snap[d->snap + 5 * i];
+      if (!p || i >= p->nrot || b[0] != bt_regs2[5])
+      {
+         return;
+      }
+      a = &rp->snap[p->snap + 5 * i];
+      if (a[0] != b[0])
+      {
+         return;
+      }
+      o[0] = bt_s16pair(a[1], b[1], bt.rot_f, 1);
+      o[1] = (b[2] & 0xffff0000u) | (bt_s16pair(a[2], b[2], bt.rot_f, 1) & 0xffffu);
+      o[2] = bt_s16pair(a[3], b[3], bt.rot_f, 0);
+      o[3] = (b[4] & 0xffff0000u) | (bt_s16pair(a[4], b[4], bt.rot_f, 0) & 0xffffu);
+      return;
+   }
+   if (bt.pending && (bt.pending_kind == 1 || bt.pending_kind == 2))
+   {
+      struct bt_rec *r = &bt.rec[bt.cur];
+      struct bt_draw *d = &r->d[r->ndraws];
+      u32 *k;
+      if (!r->valid || r->ndraws >= BT_DRAWS || r->nsnap + 5 > BT_SNAP)
+         return;
+      k = &r->snap[r->nsnap];
+      k[0] = bt_regs2[5];
+      k[1] = o[0];
+      k[2] = o[1];
+      k[3] = o[2];
+      k[4] = o[3];
+      r->nsnap += 5;
+      d->nrot++;
+   }
+}
+
+void bt_pre(u32 n)
+{
+   struct bt_rec *r;
+   struct bt_draw *d;
+   u32 c = B_COUNTER, kind, a0 = bt_regs2[4];
+
+   bt_init();
+   if (n == 5 || n == 6)
+   {
+      bt_rot();
+      return;
+   }
+   if (bt.in_build)
+      return;
+   kind = bt_kinds[n];
+   bt.pending = 0;
+   r = &bt.rec[bt.cur];
+   if (!r->valid || r->counter != c)
+   {
+      bt.cur ^= 1;
+      r = &bt.rec[bt.cur];
+      r->valid = 1;
+      r->counter = c;
+      r->ptr = B_PTR;
+      r->ndraws = 0;
+      r->nsnap = 0;
+      r->nemit = 0;
+   }
+   if (r->ndraws >= BT_DRAWS)
+   {
+      r->valid = 0;
+      return;
+   }
+   if (!r->ndraws)
+   {
+      u32 i;
+      for (i = 0; i < 8; i++)
+         r->cam[i] = B_CAM[i];
+      bt_gte_keep(r->gte);
+   }
+   d = &r->d[r->ndraws];
+   d->kind = kind;
+   d->arg = a0;
+   d->lo = B_POOLP;
+   d->hi = d->lo;
+   d->sp = bt_regs2[29];
+   d->nrot = 0;
+   {
+      /* the GTE as the draw is called (control, data) */
+      u32 *k = &r->snap[r->nsnap];
+      if (r->nsnap + 66 > BT_SNAP)
+      {
+         r->valid = 0;
+         return;
+      }
+      k[0] = bt_regs2[5];
+      k[1] = bt_regs2[6];
+      bt_gte_keep(k + 2);
+      bt_gted_keep(k + 34);
+      r->nsnap += 66;
+   }
+   d->snap = r->nsnap;
+   bt.pending = 1;
+   bt.pending_kind = kind;
+}
+
+/* At the draw routine's return (kind k): the draw that bt_pre began, if
+ * this is its return (the routine's calls from elsewhere and from the
+ * pictures' own drawing are not draws of the build) */
+void bt_post(u32 k)
+{
+   struct bt_rec *r = &bt.rec[bt.cur];
+   if (k == 4)
+   {
+      /* a parts call of an effect's (not inside a recorded draw): where
+       * its packets end, to know which call each packet came from */
+      if (!bt.in_build && !bt.pending && r->valid
+            && r->counter == B_COUNTER && r->nemit < BT_EMITS)
+         r->emit_end[r->nemit++] = bt_regs2[2] & 0xffffffu;
+      return;
+   }
+   if (bt.in_build || !bt.pending || bt.pending_kind != k)
+      return;
+   bt.pending = 0;
+   if (!r->valid || r->ndraws >= BT_DRAWS)
+      return;
+   r->d[r->ndraws].hi = B_POOLP;
+   r->ndraws++;
+}
+
+
+/* ---- the picture slots ---------------------------------------------- */
+
+static u32 bt_req(u32 op, u32 slot, u32 x, u32 y, u32 w, u32 h, u32 present)
+{
+   volatile u32 *q = bt.req;
+   q[0] = op | slot << 8;
+   q[1] = x | y << 16;
+   q[2] = w | h << 16;
+   q[3] = present;
+   PICTURE_PORT = (u32)q;
+   return q[3];
+}
+
+/* A slot not waiting for a present still to come */
+static s32 bt_slot(u32 now)
+{
+   u32 s;
+   for (s = 0; s < BT_SLOTS; s++)
+      if (!(bt.slot_used & (1u << s))
+            || (s32)((bt.slot_present[s] - now) << 8) < 0)
+         return (s32)s;
+   return -1;
+}
+
+/* ---- the GPU's drawing settings, put back as they were -------------- */
+
+static void bt_estate_keep(void)
+{
+   u32 s = GPUSTAT, i;
+   bt.estate[0] = 0xe1000000u | (s & 0x7ffu) | ((s >> 4) & 0x800u);
+   for (i = 2; i <= 5; i++)
+   {
+      GP1 = 0x10000000u | i;
+      bt.estate[i - 1] = (0xe0000000u + (i << 24))
+         | (GPUREAD & (i == 5 ? 0x3fffffu : 0xfffffu));
+   }
+   bt.estate[5] = 0xe6000000u | ((s >> 11) & 3u);
+}
+
+static void bt_estate_put(void)
+{
+   u32 i;
+   for (i = 0; i < 6; i++)
+      GP0 = bt.estate[i];
+}
+
+/* ---- drawing, straight to the GPU (the library's calls would queue the
+ * work behind the game's when its lane is busy) ---------------------- */
+
+#define D2_MADR (*(volatile u32 *)0x1f8010a0)
+#define D2_BCR  (*(volatile u32 *)0x1f8010a4)
+#define D2_CHCR (*(volatile u32 *)0x1f8010a8)
+
+/* PutDrawEnv's settings: drawing area, offset, texture window, page */
+static void bt_drawenv(u32 env)
+{
+   const volatile s16 *r = (const volatile s16 *)env;
+   const volatile u8 *e = (const volatile u8 *)env;
+   s32 x = r[0], y = r[1], w = r[2], h = r[3];
+   u32 tw = 0;
+   GP0 = 0xe3000000u | ((u32)y & 0x3ffu) << 10 | ((u32)x & 0x3ffu);
+   GP0 = 0xe4000000u | ((u32)(y + h - 1) & 0x3ffu) << 10
+      | ((u32)(x + w - 1) & 0x3ffu);
+   GP0 = 0xe5000000u | ((u32)r[5] & 0x7ffu) << 11 | ((u32)r[4] & 0x7ffu);
+   if (r[8] || r[9])
+      tw = ((u32)(((u8)r[7] >> 3) & 0x1f) << 15) | ((u32)(((u8)r[6] >> 3) & 0x1f) << 10)
+         | ((u32)((u8)(-r[9]) >> 3 & 0x1f) << 5) | ((u32)((u8)(-r[8]) >> 3) & 0x1f);
+   GP0 = 0xe2000000u | tw;
+   GP0 = 0xe1000000u | (((const volatile u16 *)env)[10] & 0x9ffu)
+      | (u32)(e[0x16] != 0) << 9 | (u32)(e[0x17] != 0) << 10;
+}
+
+/* ClearImage of the drawing area in the env's colour */
+static void bt_fill(u32 env)
+{
+   const volatile s16 *r = (const volatile s16 *)env;
+   const volatile u8 *e = (const volatile u8 *)env;
+   GP0 = 0x02000000u | (u32)e[0x1b] << 16 | (u32)e[0x1a] << 8 | e[0x19];
+   GP0 = ((u32)r[1] & 0x3ffu) << 16 | ((u32)r[0] & 0x3f0u);
+   GP0 = ((u32)r[3] & 0x1ffu) << 16 | (((u32)r[2] + 15) & 0x7f0u);
+}
+
+/* The chain from head, by the linked-list DMA; free work finishes it at
+ * once */
+static void bt_dma(u32 head)
+{
+   GP1 = 0x04000002u;
+   D2_MADR = head & 0xffffffu;
+   D2_BCR = 0;
+   D2_CHCR = 0x01000401u;
+   {
+      u32 k;
+      for (k = 0; k < 0x10000u && (D2_CHCR & 0x01000000u); k++)
+         ;
+      if (k == 0x10000u)
+         bt.dma_stuck++;
+   }
+}
+
+/* ---- the chain ------------------------------------------------------ */
+
+#define LINK(a)    (*(volatile u32 *)(0x80000000u | (a)))
+#define NEXT(a)    (LINK(a) & 0xffffffu)
+
+/* The frame's draws' pool ranges, merged (bt.rm_*) */
+#define rm_n  bt.rm_n
+#define rm_lo bt.rm_lo
+#define rm_hi bt.rm_hi
+
+static u32 bt_in(u32 a, u32 n, const u32 *rl, const u32 *rh)
+{
+   u32 lo = 0, hi = n;
+   if (!n || a < rl[0] || a >= rh[n - 1])
+      return 0;
+   while (hi - lo > 1)
+   {
+      u32 m = (lo + hi) >> 1;
+      if (rl[m] <= a)
+         lo = m;
+      else
+         hi = m;
+   }
+   return a < rh[lo];
+}
+#define bt_removed(a) bt_in((a), rm_n, rm_lo, rm_hi)
+
+static void bt_ranges_of(const struct bt_rec *r, u32 *n, u32 *rl, u32 *rh,
+      const u32 *skip)
+{
+   u32 i, j, m = 0;
+   /* in address order (draws in the pool are; an effect's own buffer is
+    * not), touching ones joined */
+   for (i = 0; i < r->ndraws; i++)
+   {
+      u32 lo = r->d[i].lo & 0xffffffu, hi = r->d[i].hi & 0xffffffu;
+      if (hi <= lo || (skip && skip[i]))
+         continue;
+      for (j = m; j && rl[j - 1] > lo; j--)
+      {
+         rl[j] = rl[j - 1];
+         rh[j] = rh[j - 1];
+      }
+      rl[j] = lo;
+      rh[j] = hi;
+      m++;
+   }
+   *n = 0;
+   for (i = 0; i < m; i++)
+   {
+      if (*n && rh[*n - 1] >= rl[i])
+      {
+         if (rh[i] > rh[*n - 1])
+            rh[*n - 1] = rh[i];
+      }
+      else
+      {
+         rl[*n] = rl[i];
+         rh[*n] = rh[i];
+         (*n)++;
+      }
+   }
+}
+#define bt_ranges(rk) bt_ranges_of((rk), &rm_n, rm_lo, rm_hi, bt.skip)
+
+/* The tables linked as the callback links them after the flip */
+static void bt_link(void)
+{
+   B_IDX ^= 1;
+   GAME(FN_LINKOT, 0, 0, 0, 0);
+}
+
+/* Frame k's packets of the recorded draws out of its chain, the links
+ * changed kept (bt.edit) to be written again after a put-back */
+static void bt_unlink(u32 head)
+{
+   u32 q = head & 0xffffffu, n = 0;
+   bt.nedits = 0;
+   for (;;)
+   {
+      u32 w = LINK(q), m = w & 0xffffffu;
+      if (m == 0xffffffu || ++n > 0x40000u)
+         break;
+      if (bt_removed(m))
+      {
+         while (bt_removed(m))
+            m = NEXT(m);
+         w = (w & 0xff000000u) | m;
+         LINK(q) = w;
+         if (bt.nedits < BT_EDITS)
+         {
+            bt.edit[bt.nedits][0] = q;
+            bt.edit[bt.nedits][1] = w;
+            bt.nedits++;
+         }
+         else
+            bt.edits_full++;
+         if (m == 0xffffffu)
+            break;
+      }
+      q = m;
+   }
+   bt.nodes = n;
+}
+
+static void bt_relink(void)
+{
+   u32 i;
+   for (i = 0; i < bt.nedits; i++)
+      LINK(bt.edit[i][0]) = bt.edit[i][1];
+}
+
+/* The tables a frame clears (the frame routine 0x800b7fdc): offset,
+ * entries, 1 for the reversed kind */
+static const u32 bt_tables[7][3] = {
+   {0x40a4u, 0x10u, 1}, {0x4070u, 2, 0}, {0x4078u, 2, 0},
+   {0x70u, 0x1000u, 1}, {0x4080u, 9, 1}, {0x40e4u, 2, 0}, {0x40ecu, 2, 0}
+};
+
+/* The scratch struct's table word of entry g (the seven tables in turn) */
+static u32 bt_entry_word(u32 s, u32 g, u32 *off)
+{
+   u32 t;
+   for (t = 0; t < 6 && g >= bt_tables[t][1]; t++)
+      g -= bt_tables[t][1];
+   *off = bt_tables[t][0] + 4 * g;
+   return s + *off;
+}
+
+/* Once a frame: each word of the scratch struct's tables as the section
+ * keeps them (the struct's frame as drawn: the head of its packets, or
+ * the link the table was cleared with), mapped to its entry. A packet of
+ * the pictures' draws that leads to such a word is the last of its entry
+ * (the tables are not cleared for them). Words found in more than one
+ * entry (the tables' terminator) are listed, their entries looked at by
+ * hand */
+static u32 bt_hash(u32 v)
+{
+   /* (a table's cleared links are words one after another: spread) */
+   return (v * 2654435761u) >> 20;
+}
+
+/* The entry whose cleared word is the table word at A of the scratch struct
+ * s (each entry leads to the one before it, or after it in the forward
+ * tables), as g; BT_ENTRIES + 1 for none */
+static u32 bt_owner(u32 s, u32 A)
+{
+   u32 t, g = 0;
+   for (t = 0; t < 7; t++)
+   {
+      u32 lo = (s + bt_tables[t][0]) & 0xffffffu, n = bt_tables[t][1],
+          i = (A - lo) >> 2;
+      if (A - lo < 4 * n && !(A & 3))
+      {
+         if (bt_tables[t][2])
+            return i + 1 < n ? g + i + 1 : BT_ENTRIES + 1;
+         return i ? g + i - 1 : BT_ENTRIES + 1;
+      }
+      g += n;
+   }
+   return BT_ENTRIES + 1;
+}
+
+static void bt_map_add(u32 v, u32 g, u32 stamp)
+{
+   u32 i = bt_hash(v), k = 0;
+   while ((bt.hval[i] & 0xffff0000u) == stamp && bt.hkey[i] != v)
+   {
+      i = (i + 1) & (BT_HMAP - 1);
+      if (++k >= BT_HMAP)
+      {
+         bt.map_full = 1;
+         return;
+      }
+   }
+   if ((bt.hval[i] & 0xffff0000u) == stamp)
+   {
+      /* a second entry with that word */
+      u32 o = bt.hval[i] & 0xffffu;
+      if (o != 0xffffu && bt.namb < BT_AMB)
+         bt.amb[bt.namb++] = o;
+      if (bt.namb < BT_AMB)
+         bt.amb[bt.namb++] = g;
+      else
+         bt.map_full = 1;
+      bt.hval[i] = stamp | 0xffffu;
+   }
+   else
+   {
+      bt.hkey[i] = v;
+      bt.hval[i] = stamp | g;
+   }
+}
+
+/* Once a frame: the words of the scratch struct's tables as the section
+ * keeps them (the struct's frame as drawn: the head of its packets, or the
+ * link the table was cleared with), to their entries. A packet of the
+ * pictures' draws that leads to such a word is the last of its entry (the
+ * tables are not cleared for them). A cleared link is its entry's by its
+ * address; every other word is mapped, and one found in more than one
+ * entry (the tables' terminator, a cleared link that another entry holds
+ * too) is listed, those entries looked at by hand */
+static void bt_map(u32 s)
+{
+   u32 g = 0, t, e, stamp = (bt.builds & 0xffffu) << 16;
+   bt.namb = 0;
+   bt.map_full = 0;
+   for (t = 0; t < 7; t++)
+   {
+      u32 lo = (s + bt_tables[t][0]) & 0xffffffu, n = bt_tables[t][1];
+      for (e = 0; e < n; e++, g++)
+      {
+         u32 v = LINK(lo + 4 * e) & 0xffffffu, o;
+         if (v == (bt_tables[t][2] ? lo + 4 * e - 4 : lo + 4 * e + 4)
+               && v != BT_OT_END && (bt_tables[t][2] ? e : e + 1 < n))
+            continue;
+         bt_map_add(v, g, stamp);
+         o = bt_owner(s, v);
+         if (o < BT_ENTRIES)
+            /* its word is also another entry's cleared link */
+            bt_map_add(v, o, stamp);
+      }
+   }
+}
+
+/* The entry whose word is v: g, BT_ENTRIES for one of the listed, more
+ * for none */
+static u32 bt_map_get(u32 s, u32 v)
+{
+   u32 i = bt_hash(v), stamp = (bt.builds & 0xffffu) << 16;
+   while ((bt.hval[i] & 0xffff0000u) == stamp)
+   {
+      if (bt.hkey[i] == v)
+      {
+         u32 g = bt.hval[i] & 0xffffu;
+         return g == 0xffffu ? BT_ENTRIES : g;
+      }
+      i = (i + 1) & (BT_HMAP - 1);
+   }
+   return bt_owner(s, v);
+}
+
+/* The new packets of an entry of the scratch struct s put into the frame's
+ * struct b at the place of the draw that made them */
+static void bt_splice_entry(const struct bt_rec *rk, u32 g, u32 h, u32 cur,
+      u32 tlo, u32 nlo, u32 nhi, u32 klo, u32 khi)
+{
+   u32 d = rk->ndraws, first = 1;
+   while (h - nlo < nhi - nlo)
+   {
+      u32 nxt = NEXT(h), key, c;
+      while (d && bt.nl[d - 1] > h)
+         d--;
+      key = d ? rk->d[d - 1].hi & 0xffffffu : 0;
+      /* past the packets made later than the draw: the pool's beyond its
+       * own, and those outside the pool (effects' own buffers), up to the
+       * entry's end (a table of the struct). Frame k's chain is the same
+       * for every picture (put back between them): the first place in an
+       * entry is found once */
+      if (first && bt.sc_build[g] == bt.builds && bt.sc_key[g] == key)
+      {
+         cur = bt.sc_cur[g];
+         c = NEXT(cur);
+      }
+      else
+      {
+         for (;;)
+         {
+            c = NEXT(cur);
+            if (c == 0xffffffu || c - tlo < B_SSIZE
+                  || (c - klo < khi - klo && c < key))
+               break;
+            cur = c;
+         }
+         if (first)
+         {
+            bt.sc_build[g] = bt.builds;
+            bt.sc_key[g] = key;
+            bt.sc_cur[g] = cur;
+         }
+      }
+      first = 0;
+      LINK(h) = (LINK(h) & 0xff000000u) | c;
+      LINK(cur) = (LINK(cur) & 0xff000000u) | h;
+      cur = h;
+      h = nxt;
+   }
+}
+
+/* The pictures' new packets, nlo..nhi of the pool, walked in the order
+ * they were made: the entries they went into are those their last
+ * packets lead out of, and each of those is spliced. 0 if the packets
+ * are not one after another (then nothing is spliced) */
+static u32 bt_splice(const struct bt_rec *rk, u32 s, u32 b, u32 nlo, u32 nhi,
+      u32 klo, u32 khi)
+{
+   u32 a = nlo, span = nhi - nlo, n = 0, i, amb = 0, tlo = b & 0xffffffu;
+   bt.pic_no++;
+   if (bt.map_full)
+   {
+      bt.walk_fail++;
+      return 0;
+   }
+   while (a - nlo < span)
+   {
+      u32 w = LINK(a), nx = w & 0xffffffu;
+      if (nx - nlo >= span)
+      {
+         u32 g = bt_map_get(s, nx);
+         if (g > BT_ENTRIES)
+         {
+            bt.walk_fail++;
+            return 0;
+         }
+         if (g == BT_ENTRIES)
+            amb = 1;
+         else if (bt.tstamp[g] != bt.pic_no)
+         {
+            if (n == BT_TOUCH)
+            {
+               bt.walk_fail++;
+               return 0;
+            }
+            bt.tstamp[g] = bt.pic_no;
+            bt.touch[n++] = g;
+         }
+      }
+      a += 4 * ((w >> 24) + 1);
+   }
+   if (a != nhi)
+   {
+      bt.walk_fail++;
+      return 0;
+   }
+   if (amb)
+      for (i = 0; i < bt.namb; i++)
+      {
+         u32 g = bt.amb[i], off;
+         if ((LINK(bt_entry_word(s, g, &off) & 0xffffffu) & 0xffffffu)
+               - nlo < span && bt.tstamp[g] != bt.pic_no && n < BT_TOUCH)
+         {
+            bt.tstamp[g] = bt.pic_no;
+            bt.touch[n++] = g;
+         }
+      }
+   for (i = 0; i < n; i++)
+   {
+      u32 g = bt.touch[i], off,
+          h = LINK(bt_entry_word(s, g, &off) & 0xffffffu) & 0xffffffu;
+      bt_splice_entry(rk, g, h, (b + off) & 0xffffffu, tlo, nlo, nhi, klo,
+            khi);
+   }
+   return 1;
+}
+
+/* ---- the inputs between two frames ---------------------------------- */
+
+/* The camera's matrix (3x3 of s16 in 5 words) and place (3 words) */
+/* Whether the camera cut from frame k-1's to frame k's: moved or turned
+ * further than the game moves it from frame to frame */
+static u32 bt_cut(const u32 *a, const u32 *b)
+{
+   u32 i;
+   for (i = 5; i < 8; i++)
+      if (bt_abs((s32)b[i] - (s32)a[i]) > BT_CUT_CAM)
+         return 1;
+   for (i = 0; i < 5; i++)
+   {
+      s32 al = (s16)a[i], bl = (s16)b[i], ah = (s32)a[i] >> 16,
+          bh = (s32)b[i] >> 16;
+      if (bt_abs(bl - al) > BT_CUT_ROT || bt_abs(bh - ah) > BT_CUT_ROT)
+         return 1;
+   }
+   return 0;
+}
+
+static void bt_camera(const u32 *a, const u32 *b, u32 f)
+{
+   u32 i;
+   for (i = 0; i < 5; i++)
+      B_CAM[i] = (b[i] & (i == 4 ? 0xffff0000u : 0)) | (bt_s16pair(a[i], b[i], f, 0)
+            & (i == 4 ? 0xffffu : 0xffffffffu));
+   for (i = 5; i < 8; i++)
+      B_CAM[i] = (u32)bt_lerp((s32)a[i], (s32)b[i], f);
+}
+
+/* frame k-1's draw that frame k's draw i matches: same kind and actor */
+static const struct bt_draw *bt_match(const struct bt_rec *rp,
+      const struct bt_rec *rk, u32 i)
+{
+   const struct bt_draw *d = &rk->d[i];
+   u32 j;
+   if (i < rp->ndraws && rp->d[i].kind == d->kind && rp->d[i].arg == d->arg)
+      return &rp->d[i];
+   for (j = 0; j < rp->ndraws; j++)
+      if (rp->d[j].kind == d->kind && rp->d[j].arg == d->arg)
+         return &rp->d[j];
+   return 0;
+}
+
+
+/* ---- the frame's other packets (effects, numbers, cursors): each of
+ * frame k's paired with frame k-1's made at the same place in the order
+ * of making (the pool is handed out in order), and put between ------- */
+
+/* The members of a chain that lie in a pool and are no draw's, marked */
+static void bt_mark(u32 head, u32 lo, u32 hi, u32 *map, u32 rn,
+      const u32 *rl, const u32 *rh, u32 *out, u32 *nout)
+{
+   u32 q = head & 0xffffffu, n = 0, i;
+   *nout = 0;
+   for (i = 0; i < BT_PMAP; i++)
+      map[i] = 0;
+   for (;;)
+   {
+      u32 m = NEXT(q);
+      if (m == 0xffffffu || ++n > 0x40000u)
+         break;
+      if (m - lo < hi - lo && !bt_in(m, rn, rl, rh))
+      {
+         u32 w = (m - lo) >> 2;
+         map[w >> 5] |= 1u << (w & 31);
+      }
+      else if (m - (B_S0 & 0xffffffu) >= 2 * B_SSIZE
+            && m - (B_POOL0 & 0xffffffu) >= 2 * B_POOLSZ
+            && !bt_in(m, rn, rl, rh) && *nout < BT_OUT)
+         out[(*nout)++] = m;
+      q = m;
+   }
+}
+
+/* The marked packets, in pool order */
+static u32 bt_order(const u32 *map, u32 lo, u32 *list)
+{
+   u32 i, n = 0;
+   for (i = 0; i < BT_PMAP; i++)
+   {
+      u32 w = map[i], b;
+      for (b = 0; w; b++, w >>= 1)
+         if (w & 1)
+         {
+            if (n < BT_PAIRS)
+               list[n++] = lo + ((i * 32 + b) << 2);
+            w &= ~1u;
+         }
+   }
+   return n;
+}
+
+/* What makes two packets the same thing: length, first command, and the
+ * texture words of a textured polygon or sprite */
+static u32 bt_sig(u32 a)
+{
+   const volatile u32 *q = (const volatile u32 *)(0x80000000u | a);
+   u32 len = q[0] >> 24, c = len ? q[1] >> 24 : 0, s = len | c << 8;
+   if (bt.sig_loose)
+      return s;
+   if (len >= 3 && (c & 0xe4) == 0x24)        /* textured polygon */
+      s ^= q[3] & 0xffff0000u;
+   else if (len >= 3 && (c & 0xe4) == 0x64)   /* textured sprite */
+      s ^= q[3] & 0xffff0000u;
+   return s;
+}
+
+#define BT_LOOK 8
+/* Two lists aligned in order: equal signatures paired, the nearest match
+ * ahead in either list taken past the ones between (kept in bt.ua / bt.ub
+ * for a looser pass when keep is set) */
+static void bt_keep_u(u32 keep, u32 *n, u32 *l, u32 v)
+{
+   if (keep && *n < BT_OUT)
+      l[(*n)++] = v;
+}
+
+static void bt_pair(u32 na, const u32 *la, u32 nb, const u32 *lb, u32 keep)
+{
+   u32 i = 0, j = 0, d;
+   while (i < na && j < nb)
+   {
+      u32 sa = bt_sig(la[i]), sb = bt_sig(lb[j]), hit = 0;
+      if (sa == sb)
+      {
+         if (bt.npairs < BT_PAIRS)
+         {
+            bt.pair[bt.npairs][0] = lb[j];
+            bt.pair[bt.npairs][1] = la[i];
+            bt.npairs++;
+         }
+         i++;
+         j++;
+         continue;
+      }
+      for (d = 1; d <= BT_LOOK && !hit; d++)
+      {
+         if (j + d < nb && bt_sig(lb[j + d]) == sa)
+         {
+            while (d--)
+               bt_keep_u(keep, &bt.nub, bt.ub, lb[j++]);
+            hit = 1;
+         }
+         else if (i + d < na && bt_sig(la[i + d]) == sb)
+         {
+            while (d--)
+               bt_keep_u(keep, &bt.nua, bt.ua, la[i++]);
+            hit = 1;
+         }
+      }
+      if (!hit)
+      {
+         bt_keep_u(keep, &bt.nua, bt.ua, la[i++]);
+         bt_keep_u(keep, &bt.nub, bt.ub, lb[j++]);
+      }
+   }
+   while (j < nb)
+      bt_keep_u(keep, &bt.nub, bt.ub, lb[j++]);
+   while (i < na)
+      bt_keep_u(keep, &bt.nua, bt.ua, la[i++]);
+}
+
+/* Strict (same texture words) first, then what is left by length and
+ * command alone, both in order */
+static void bt_pair2(u32 na, const u32 *la, u32 nb, const u32 *lb)
+{
+   u32 before = bt.npairs, i, n1, n2;
+   bt.nua = bt.nub = 0;
+   bt.sig_loose = 0;
+   bt_pair(na, la, nb, lb, 1);
+   n1 = bt.nua;
+   n2 = bt.nub;
+   for (i = 0; i < n1; i++)
+      bt.ua2[i] = bt.ua[i];
+   for (i = 0; i < n2; i++)
+      bt.ub2[i] = bt.ub[i];
+   bt.nua = bt.nub = 0;
+   bt.sig_loose = 1;
+   bt_pair(n1, bt.ua2, n2, bt.ub2, 1);
+   bt.sig_loose = 0;
+   /* frame k's packets frame k-1 had nothing for: new this frame */
+   for (i = 0; i < bt.nub && bt.nnew < BT_OUT; i++)
+      bt.newk[bt.nnew++] = bt.ub[i];
+   bt.unpaired_k += nb - (bt.npairs - before);
+   bt.unpaired_p += na - (bt.npairs - before);
+}
+
+static u32 bt_xy(u32 a, u32 b, u32 f)
+{
+   s32 ax = (s16)a, ay = (s32)a >> 16, bx = (s16)b, by = (s32)b >> 16;
+   if (bt_abs(bx - ax) > BT_CUT_XY || bt_abs(by - ay) > BT_CUT_XY)
+      return b;
+   return ((u32)bt_lerp(ay, by, f) << 16) | ((u32)bt_lerp(ax, bx, f) & 0xffffu);
+}
+
+static u32 bt_rgb(u32 a, u32 b, u32 f)
+{
+   u32 o = b & 0xff000000u, k;
+   for (k = 0; k < 24; k += 8)
+      o |= ((u32)bt_lerp((s32)(a >> k & 0xff), (s32)(b >> k & 0xff), f)
+            & 0xffu) << k;
+   return o;
+}
+
+/* Packet b (frame k's, in place) f of the way from a (frame k-1's): the
+ * places and colours of every primitive in it */
+static void bt_lerp_packet(u32 pa, u32 pb, u32 f)
+{
+   const volatile u32 *a = (const volatile u32 *)(0x80000000u | pa);
+   volatile u32 *b = (volatile u32 *)(0x80000000u | pb);
+   u32 len = b[0] >> 24, i = 1;
+   while (i <= len)
+   {
+      u32 c = b[i] >> 24, v, nv, k;
+      if ((a[i] >> 24) != c)
+         return;
+      if ((c & 0xe0) == 0x20)
+      {
+         u32 g = c & 0x10, t = c & 4;
+         nv = c & 8 ? 4 : 3;
+         if (i + nv * (1 + (t != 0) + (g != 0)) - (g != 0) > len)
+            return;
+         b[i] = bt_rgb(a[i], b[i], f);
+         k = i + 1;
+         for (v = 0; v < nv; v++)
+         {
+            if (v && g)
+            {
+               b[k] = bt_rgb(a[k], b[k], f);
+               k++;
+            }
+            b[k] = bt_xy(a[k], b[k], f);
+            k++;
+            if (t)
+               k++;
+         }
+         i = k;
+      }
+      else if ((c & 0xe0) == 0x60)
+      {
+         u32 t = c & 4, sz = (c >> 3) & 3;
+         k = i + 2 + (t != 0) + (sz == 0);
+         if (k - 1 > len)
+            return;
+         b[i] = bt_rgb(a[i], b[i], f);
+         b[i + 1] = bt_xy(a[i + 1], b[i + 1], f);
+         i = k;
+      }
+      else if ((c & 0xe0) == 0x40 && !(c & 8))
+      {
+         u32 g = c & 0x10;
+         k = i + (g ? 4 : 3);
+         if (k - 1 > len)
+            return;
+         b[i] = bt_rgb(a[i], b[i], f);
+         b[i + 1] = bt_xy(a[i + 1], b[i + 1], f);
+         if (g)
+            b[i + 2] = bt_rgb(a[i + 2], b[i + 2], f);
+         b[k - 1] = bt_xy(a[k - 1], b[k - 1], f);
+         i = k;
+      }
+      else if ((c & 0xe0) == 0xe0 || c == 0)
+         i++;
+      else
+         return;   /* lines of many points, fills, copies: as they are */
+   }
+}
+
+static void bt_lerp_rest(u32 f)
+{
+   u32 i;
+   for (i = 0; i < bt.npairs; i++)
+      bt_lerp_packet(bt.pair[i][1], bt.pair[i][0], f);
+   /* a packet new in frame k comes in at its own share of the frame (the
+    * i-th of n at (i + 1) / (n + 1)): before, it is drawn as nothing */
+}
+
+/* ---- packets of the effects' parts calls: grouped by call (the first
+ * call end above the packet), paired call for call: in order where the
+ * call made as many, else each of frame k's with the nearest of the same
+ * kind among frame k-1's; the rest by the general alignment ----------- */
+
+/* A frame's call ends in address order, with their call numbers */
+static u32 bt_ends_sort(const struct bt_rec *r, u32 *e, u32 *o)
+{
+   u32 i, j, n = r->nemit;
+   for (i = 0; i < n; i++)
+   {
+      u32 v = r->emit_end[i];
+      for (j = i; j && e[j - 1] > v; j--)
+      {
+         e[j] = e[j - 1];
+         o[j] = o[j - 1];
+      }
+      e[j] = v;
+      o[j] = i;
+   }
+   return n;
+}
+
+/* Each listed packet's call (the first end above it), 0xffffffff none;
+ * the list is in address order, so one walk */
+static void bt_calls(const struct bt_rec *r, u32 n, const u32 *l, u32 *c,
+      u32 *first, u32 *count)
+{
+   u32 i, k = 0, ne = bt_ends_sort(r, bt.se, bt.so);
+   for (i = 0; i < BT_EMITS; i++)
+      count[i] = 0;
+   for (i = 0; i < n; i++)
+   {
+      while (k < ne && bt.se[k] <= l[i])
+         k++;
+      c[i] = k < ne ? bt.so[k] : 0xffffffffu;
+      if (c[i] != 0xffffffffu)
+      {
+         if (!count[c[i]])
+            first[c[i]] = i;
+         count[c[i]]++;
+      }
+   }
+}
+
+static u32 bt_xy0(u32 a)
+{
+   const volatile u32 *q = (const volatile u32 *)(0x80000000u | a);
+   return (q[0] >> 24) >= 2 ? q[2] : 0;
+}
+
+static void bt_pair_one(u32 pk, u32 pp)
+{
+   if (bt.npairs < BT_PAIRS)
+   {
+      bt.pair[bt.npairs][0] = pk;
+      bt.pair[bt.npairs][1] = pp;
+      bt.npairs++;
+   }
+}
+
+static void bt_pair_calls(const struct bt_rec *rp, const struct bt_rec *rk,
+      u32 *na, u32 *la, u32 *nb, u32 *lb)
+{
+   u32 i, j, c, ra = 0, rb = 0;
+   bt_calls(rp, *na, la, bt.ca, bt.fa, bt.na_);
+   bt_calls(rk, *nb, lb, bt.cb, bt.fb, bt.nb_);
+   for (c = 0; c < rk->nemit && c < rp->nemit; c++)
+   {
+      u32 ka = bt.na_[c], kb = bt.nb_[c], fa = bt.fa[c], fb = bt.fb[c];
+      if (!ka || !kb)
+         continue;
+      bt.call_groups++;
+      if (ka == kb)
+      {
+         /* packets of one call are next to each other in address order */
+         for (j = 0; j < kb; j++)
+         {
+            bt_pair_one(lb[fb + j], la[fa + j]);
+            bt.ca[fa + j] = bt.cb[fb + j] = 0xfffffffeu;
+         }
+         continue;
+      }
+      bt.sig_loose = 1;
+      for (j = fb; j < fb + kb; j++)
+      {
+         u32 sb = bt_sig(lb[j]), xb = bt_xy0(lb[j]), best = 0xffffffffu,
+             bi = 0;
+         s32 bx = (s16)xb, by = (s32)xb >> 16;
+         for (i = fa; i < fa + ka; i++)
+         {
+            u32 xa, d;
+            if (bt.ca[i] != c || bt_sig(la[i]) != sb)
+               continue;
+            xa = bt_xy0(la[i]);
+            d = (u32)(bt_abs((s16)xa - bx) + bt_abs(((s32)xa >> 16) - by));
+            if (d < best)
+            {
+               best = d;
+               bi = i;
+            }
+         }
+         if (best <= BT_CUT_XY)
+         {
+            bt_pair_one(lb[j], la[bi]);
+            bt.ca[bi] = 0xfffffffeu;
+         }
+         bt.cb[j] = 0xfffffffeu;
+      }
+      bt.sig_loose = 0;
+      for (i = fa; i < fa + ka; i++)
+         bt.ca[i] = 0xfffffffeu;
+   }
+   /* what no call took goes to the general alignment */
+   for (i = 0; i < *na; i++)
+      if (bt.ca[i] == 0xffffffffu)
+         la[ra++] = la[i];
+   for (j = 0; j < *nb; j++)
+      if (bt.cb[j] == 0xffffffffu)
+         lb[rb++] = lb[j];
+   *na = ra;
+   *nb = rb;
+}
+
+/* ---- a picture between ---------------------------------------------- */
+
+
+/* Whether frame k's draw d had frame k-1's inputs (its match p): the
+ * camera, the GTE's control registers as it began, and for a model or a
+ * shadow every RotMatrix call's angles and place. Then it would draw its
+ * own packets again at every picture, and those stand */
+static u32 bt_same(const struct bt_rec *rp, const struct bt_rec *rk,
+      const struct bt_draw *p, const struct bt_draw *d)
+{
+   const u32 *a, *b;
+   u32 i;
+   if (!p || d->kind > 2 || d->hi == d->lo || p->nrot != d->nrot)
+      return 0;
+   for (i = 0; i < 8; i++)
+      if (rp->cam[i] != rk->cam[i])
+         return 0;
+   a = &rp->snap[p->snap - BT_PRE_W + 2];
+   b = &rk->snap[d->snap - BT_PRE_W + 2];
+   for (i = 0; i < 32; i++)
+      if (a[i] != b[i])
+         return 0;
+   a = &rp->snap[p->snap];
+   b = &rk->snap[d->snap];
+   for (i = 0; i < 5 * d->nrot; i++)
+      if (a[i] != b[i])
+         return 0;
+   return 1;
+}
+
+static u32 bt_between(const struct bt_rec *rp, const struct bt_rec *rk,
+      u32 f, u32 slot, u32 present, u32 klo, u32 khi)
+{
+   u32 b = rk->ptr, s = b == B_S0 ? B_S0 + B_SSIZE : B_S0;
+   u32 nlo = B_POOLP, nhi, i, x, y, w, h;
+   const volatile s16 *disp = (const volatile s16 *)(b + B_DISP);
+   const volatile s16 *clip = (const volatile s16 *)s;
+
+   B_PTR = s;
+   bt_gte_put(rk->gte);
+   if (rp)
+      bt_camera(rp->cam, rk->cam, f);
+   for (i = 0; i < rk->ndraws; i++)
+   {
+      const struct bt_draw *d = &rk->d[i];
+      const struct bt_draw *p = rp ? bt_match(rp, rk, i) : 0;
+      if ((d->hi == d->lo && d->kind != 0) || bt.skip[i])
+      {
+         /* drew nothing in the frame: nothing again (but the stage, which
+          * makes the view matrix the models are drawn with, whether or not
+          * it draws) */
+         bt.nl[i] = bt.nh[i] = B_POOLP & 0xffffffu;
+         continue;
+      }
+      bt.rot_rp = (u32)rp;
+      bt.rot_rk = (u32)rk;
+      bt.rot_p = (u32)p;
+      bt.rot_d = d->kind == 1 || d->kind == 2 ? (u32)d : 0;
+      bt.rot_i = 0;
+      bt.rot_f = f;
+      bt.nl[i] = B_POOLP & 0xffffffu;
+      bt.gsp = d->sp;
+      {
+         bt_gted_put(&rk->snap[d->snap - BT_PRE_W + 34]);
+         bt_gte_put(&rk->snap[d->snap - BT_PRE_W + 2]);
+         GAME(bt_fns[d->kind], d->arg, 0, 0, 0);
+      }
+      bt.nh[i] = B_POOLP & 0xffffffu;
+   }
+   B_PTR = b;
+   nhi = B_POOLP & 0xffffffu;
+   bt.gsp = bt.wsp;
+   bt_lerp_rest(f);
+   if (!bt_splice(rk, s, b, nlo & 0xffffffu, nhi, klo, khi))
+      return 0;
+
+   x = (u32)disp[0];
+   y = (u32)disp[1];
+   /* as wide as the core's scan takes a line from VRAM (the display
+    * range shows 350 of its pixels): the slot must cover the line whole */
+   w = (u32)disp[2] < BT_PIC_W ? BT_PIC_W : (u32)disp[2];
+   h = (u32)(clip[1] + clip[3] - disp[1]);
+   if (h > (u32)disp[3])
+      h = (u32)disp[3];
+   if (!bt_req(PIC_SAVE, slot, x, y, w, h, 0))
+   {
+      bt.refused++;
+      return 0;
+   }
+   {
+   bt_drawenv(s);
+   if (!B_NOCLEAR)
+      bt_fill(s);
+   }
+   bt_dma(b + B_HEAD);
+   if (!bt_req(PIC_SHOW, slot, x, y, w, h, present))
+   {
+      bt.show_failed++;
+      return 0;
+   }
+   bt.slot_used |= 1u << slot;
+   bt.slot_present[slot] = present;
+   bt.pictures++;
+   return 1;
+}
+
+/* ---- from bt_fps.S at the end of the frame's wait, in a section opened
+ * with 2, on patch memory's stack */
+static void bt_build_frame(void)
+{
+   const struct bt_rec *rk, *rp;
+   u32 r, p, np, nf, n, flip, base, j, len, klo, khi, b;
+   s32 v = VCOUNT;
+
+   rk = &bt.rec[bt.cur];
+   rp = &bt.rec[bt.cur ^ 1];
+   b = B_PTR;
+   if (!rk->valid || rk->counter != B_COUNTER || rk->ptr != b
+         || !rk->ndraws)
+      return;
+   bt.rec[bt.cur].pool_lo = (B_IDX ? B_POOL1 : B_POOL0) & 0xffffffu;
+   bt.rec[bt.cur].pool_end = B_POOLP & 0xffffffu;
+   if (!rp->valid || rp->counter + 1 != rk->counter || rp->ptr == b)
+   {
+      bt.no_prev++;
+      rp = 0;
+   }
+   r = PICTURE_PORT;
+   p = r & 0xffffffu;
+   np = (r >> 24) & 15u;
+   nf = r >> 28;
+   len = B_LEN;
+   if (!np || !nf || !len)
+      return;
+   n = len * np / nf;
+   bt.last_n = n;
+   if (n < 2)
+      return;
+   /* the present each field begins at: the least seen while frames
+    * follow each other */
+   base = (p - (u32)v * np / nf) & 0xffffffu;
+   if (!bt.base_known || (s32)((base - bt.present_base) << 8) < 0
+         || (u32)(v - (s32)bt.last_vcount) > 16u)
+      bt.present_base = base;
+   bt.base_known = 1;
+   bt.last_vcount = (u32)v;
+   /* the wait's VSync(L) returns at field max(last + L, now + 1); the
+    * flip is seen at the field after it */
+   {
+      s32 until = *(volatile s32 *)0x800504a8 + (s32)len;
+      if (until - v < 1)
+         until = v + 1;
+      flip = (bt.present_base + (u32)(until + 1) * np / nf) & 0xffffffu;
+   }
+   bt.last_flip = flip;
+   if (!rp)
+      return;
+
+   klo = (B_IDX ? B_POOL1 : B_POOL0) & 0xffffffu;
+   khi = B_POOLP & 0xffffffu;
+   {
+      /* room for the draws again past the frame's packets */
+      u32 need = 0, i;
+      for (i = 0; i < rk->ndraws; i++)
+         need += rk->d[i].hi - rk->d[i].lo;
+      if (khi + need + need / 4 + 0x400u > klo + B_POOLSZ)
+      {
+         bt.no_room++;
+         return;
+      }
+   }
+   /* the game's lane still drawing (the vertical blank callback can start
+    * its menu list after the wait's DrawSync): no pictures this frame,
+    * nothing of free work can wait for it */
+   if ((D2_CHCR & 0x01000000u) || !(GPUSTAT & 0x04000000u))
+   {
+      bt.gpu_busy++;
+      return;
+   }
+   /* a cut: the new view comes with frame k, as the game shows it; frame
+    * k-1 is on show until then */
+   if (bt_cut(rp->cam, rk->cam))
+   {
+      bt.cuts++;
+      return;
+   }
+   bt.builds++;
+   bt.gsp = bt.wsp;
+   bt_estate_keep();
+   GPU_QUEUE_OUT = GPU_QUEUE_IN;
+   {
+      u32 i;
+      for (i = 0; i < rk->ndraws; i++)
+      {
+         bt.skip[i] = bt_same(rp, rk, bt_match(rp, rk, i), &rk->d[i]);
+         if (bt.skip[i])
+            bt.skipped++;
+         else
+            bt.redrawn++;
+      }
+   }
+   bt_ranges(rk);
+   bt_link();
+   bt_unlink(b + B_HEAD);
+   bt.npairs = 0;
+   bt.nnew = 0;
+   bt.unpaired_k = bt.unpaired_p = 0;
+   if (rp->pool_end > rp->pool_lo && rp->pool_lo != klo)
+   {
+      u32 s = b == B_S0 ? B_S0 + B_SSIZE : B_S0, na, nb;
+      bt_ranges_of(rp, &bt.prm_n, bt.prm_lo, bt.prm_hi, 0);
+      bt_mark(s + B_HEAD, rp->pool_lo, rp->pool_end, bt.map[0],
+            bt.prm_n, bt.prm_lo, bt.prm_hi, bt.out[0], &bt.nout[0]);
+      bt_ranges_of(rk, &bt.krm_n, bt.krm_lo, bt.krm_hi, 0);
+      bt_mark(b + B_HEAD, klo, khi, bt.map[1], bt.krm_n, bt.krm_lo, bt.krm_hi,
+            bt.out[1], &bt.nout[1]);
+      na = bt_order(bt.map[0], rp->pool_lo, bt.list[0]);
+      nb = bt_order(bt.map[1], klo, bt.list[1]);
+      bt.npairs = 0;
+      if (rk->nemit && rp->nemit)
+         bt_pair_calls(rp, rk, &na, bt.list[0], &nb, bt.list[1]);
+      bt_pair2(na, bt.list[0], nb, bt.list[1]);
+      /* and those outside the pools (effects' own buffers), in the
+       * chain's order */
+      bt_pair2(bt.nout[0], bt.out[0], bt.nout[1], bt.out[1]);
+   }
+   bt_map(b == B_S0 ? B_S0 + B_SSIZE : B_S0);
+   for (j = 1; j < n; j++)
+   {
+      s32 slot = bt_slot(p);
+      u32 f;
+      if (slot < 0)
+      {
+         bt.no_slot++;
+         break;
+      }
+      if (j > 1)
+      {
+         BT_RESTORE();
+         GPU_QUEUE_OUT = GPU_QUEUE_IN;
+         bt.gsp = bt.wsp;
+         bt_link();
+         bt_relink();
+      }
+      f = (j << 12) / n;
+      if (!bt_between(rp, rk, f, (u32)slot, (flip + j) & 0xffffffu, klo, khi))
+         break;
+   }
+   bt_estate_put();
+}
+
+void bt_build(void)
+{
+   bt_init();
+   bt.in_build = 1;
+   bt_build_frame();
+   bt.in_build = 0;
+}
