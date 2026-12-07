@@ -806,10 +806,11 @@ static uint32_t gpu_lanes_flags(uint32_t cc, bool cont)
 }
 
 static GPU_REC_INLINE void gpu_thread_cmd_end(uint32_t *rec, uint32_t cc, bool cont,
-      unsigned len)
+      unsigned len, bool ov)
 {
    const uint32_t plen = 1 + len + 4 * GPU.pgxp_side_n;
-   rec[0] = GPU_REC(GPU_REC_CMD, plen);
+   /* (a picture's command is its own kind before the thread can see it) */
+   rec[0] = GPU_REC(ov ? GPU_REC_CMDOV : GPU_REC_CMD, plen);
    rec[1] = cc | ((uint32_t)cont << 8) | ((uint32_t)len << 16);
    if (GPU.tc_track)
       rec[1] |= gpu_lanes_flags(cc, cont);
@@ -938,11 +939,6 @@ static void gpu_thread_picture(const MDFN_Surface *surface,
 }
 
 /* A picture's records (gpu_back_picture) */
-static void gpu_thread_cmd_ov(uint32_t *rec)
-{
-   rec[0] = GPU_REC(GPU_REC_CMDOV, rec[0] >> 8);
-}
-
 static void gpu_thread_ov_begin(void)
 {
    uint32_t *rec = gpu_ring_reserve(1);
@@ -1213,7 +1209,7 @@ void GPU_ThreadSettle(void)
 #else /* !GPU_HAVE_THREAD: everything runs inline */
 
 static INLINE uint32_t *gpu_thread_cmd_begin(unsigned len) { (void)len; return NULL; }
-static INLINE void gpu_thread_cmd_end(uint32_t *rec, uint32_t cc, bool cont, unsigned len) { }
+static INLINE void gpu_thread_cmd_end(uint32_t *rec, uint32_t cc, bool cont, unsigned len, bool ov) { }
 static INLINE void gpu_thread_fbwrite(uint32_t word) { }
 static INLINE void gpu_thread_fbwrite_begin(uint32_t words) { }
 static INLINE const uint16_t *gpu_thread_fbwrite_lend(void) { return NULL; }
@@ -1231,7 +1227,6 @@ static INLINE void gpu_thread_picture(const MDFN_Surface *surface,
       int32_t ufb_x) { }
 static INLINE void gpu_thread_clear(MDFN_Surface *surface, int32_t rows,
       int32_t cols) { }
-static INLINE void gpu_thread_cmd_ov(uint32_t *rec) { }
 static INLINE void gpu_thread_ov_begin(void) { }
 static INLINE void gpu_thread_ov_capture(uint16_t *dst, unsigned dpitch,
       unsigned x, unsigned y, unsigned w, unsigned h) { }

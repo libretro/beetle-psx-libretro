@@ -124,7 +124,7 @@ static void gpu_lane_set(bool free);
 #endif
 static GPU_REC_INLINE uint32_t *gpu_thread_cmd_begin(unsigned len);
 static GPU_REC_INLINE void gpu_thread_cmd_end(uint32_t *rec, uint32_t cc, bool cont,
-      unsigned len);
+      unsigned len, bool ov);
 static GPU_REC_INLINE void gpu_thread_fbwrite(uint32_t word);
 static void      gpu_thread_fbwrite_begin(uint32_t words);
 static const uint16_t *gpu_thread_fbwrite_lend(void);
@@ -142,7 +142,6 @@ static void      gpu_thread_picture(const MDFN_Surface *surface,
       int32_t ufb_x);
 static void      gpu_thread_clear(MDFN_Surface *surface, int32_t rows,
       int32_t cols);
-static void      gpu_thread_cmd_ov(uint32_t *rec);
 static void      gpu_thread_fbwrite_ov(uint32_t word);
 static void      gpu_thread_ov_begin(void);
 static void      gpu_thread_ov_capture(uint16_t *dst, unsigned dpitch,
@@ -1734,10 +1733,8 @@ static INLINE void ProcessFIFO_T(uint32_t in_count, const bool ov)
 
    if (rec)
    {
-      gpu_thread_cmd_end(rec, cc, read_fifo, command_len);
-      if (ov)
-         gpu_thread_cmd_ov(rec);
-      else if (GPU.InCmd == INCMD_FBWRITE)
+      gpu_thread_cmd_end(rec, cc, read_fifo, command_len, ov);
+      if (!ov && GPU.InCmd == INCMD_FBWRITE)
          gpu_thread_fbwrite_begin((GPU.FBRW_W * GPU.FBRW_H + 1) / 2);
       /* The transfer is read out of VRAM here, once the GPU thread has
        * drawn everything before it. */

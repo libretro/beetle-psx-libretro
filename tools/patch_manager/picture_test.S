@@ -31,6 +31,9 @@
  *   256 with 1: slot 1 is dropped once the three are scheduled
  *   1024 with 1: the pictures are started and nothing more - no drawing,
  *       no SHOW
+ *   4096 with 64 or 128: each picture's triangle also gets a thousand
+ *       semi-transparent rectangles over the fill, in the drawing's
+ *       blending mode of adding
  *   2048 the pictures' rectangle, and the display, are at (16,244):
  *       not on the overlay's tiles of 32x8
  *   512 the display is the buffer at (0,240) and the pictures are drawn
@@ -370,7 +373,36 @@ scene:	sll	$v0, $a1, 11
 	sw	$v0, 0x1810($t0)
 	li	$v0, 0x00dc0064
 	sw	$v0, 0x1810($t0)
-	li	$v0, 0xe403bd3f
+	andi	$v0, $s0, 0x1000
+	beqz	$v0, noblend
+	nop
+	li	$v0, 0xe1000020
+	sw	$v0, 0x1810($t0)
+	li	$k0, 1024
+blend:	lw	$v0, 0x1814($t0)
+	lui	$v1, 0x0400
+	and	$v0, $v0, $v1
+	beqz	$v0, blend
+	nop
+	li	$v0, 0x62404040
+	sw	$v0, 0x1810($t0)
+	sll	$v1, $k0, 2
+	addu	$v1, $v1, $k0
+	andi	$v1, $v1, 0xff
+	sll	$k1, $k0, 1
+	addu	$k1, $k1, $k0
+	andi	$k1, $k1, 0x7f
+	sll	$k1, $k1, 16
+	or	$v1, $v1, $k1
+	sw	$v1, 0x1810($t0)
+	li	$v0, 0x00100010
+	sw	$v0, 0x1810($t0)
+	addiu	$k0, $k0, -1
+	bnez	$k0, blend
+	nop
+	li	$v0, 0xe1000000
+	sw	$v0, 0x1810($t0)
+noblend:	li	$v0, 0xe403bd3f
 	sw	$v0, 0x1810($t0)
 	lui	$v0, 0xe300
 	sw	$v0, 0x1810($t0)

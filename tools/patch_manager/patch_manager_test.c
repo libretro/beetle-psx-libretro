@@ -3780,17 +3780,22 @@ static const uint32_t picture_program[] = {
    0x8D021120u, 0xAD520440u, 0x00511023u, 0x3042FFFFu, 0xAD420454u, 0xAD540444u,
    0xAD550448u, 0xAD4F044Cu, 0xAD590450u, 0xAD4E0458u, 0x8D420424u, 0x00000000u,
    0x24420001u, 0x1000FF08u, 0xAD420424u, 0x000512C0u, 0x3C0302F8u, 0x00431025u,
-   0xAD021810u, 0xAD171810u, 0xAD161810u, 0x320200C0u, 0x10400037u, 0x00000000u,
+   0xAD021810u, 0xAD171810u, 0xAD161810u, 0x320200C0u, 0x10400057u, 0x00000000u,
    0x00061280u, 0x3C03E300u, 0x00621825u, 0xAD031810u, 0x24C300EFu, 0x00031A80u,
    0x3463013Fu, 0x3C01E400u, 0x00611825u, 0xAD031810u, 0x000612C0u, 0x3C03E500u,
    0x00621825u, 0xAD031810u, 0x3C023000u, 0x344200FFu, 0xAD021810u, 0x00051900u,
    0x24630014u, 0x3C010014u, 0x00611825u, 0xAD031810u, 0x3402FF00u, 0xAD021810u,
    0x00051D00u, 0x3C01003Cu, 0x3421012Cu, 0x00611821u, 0xAD031810u, 0x3C0200FFu,
-   0xAD021810u, 0x3C0200DCu, 0x34420064u, 0xAD021810u, 0x3C02E403u, 0x3442BD3Fu,
-   0xAD021810u, 0x3C02E300u, 0xAD021810u, 0x3C02E500u, 0xAD021810u, 0x3C028000u,
-   0xAD021810u, 0x24C3005Au, 0x00031C00u, 0x34630082u, 0xAD031810u, 0x24C30096u,
-   0x00031C00u, 0x346300FAu, 0xAD031810u, 0x3C020010u, 0x34420010u, 0xAD021810u,
-   0x03E00008u, 0x00000000u, 0x00000000u, 0x00000000u
+   0xAD021810u, 0x3C0200DCu, 0x34420064u, 0xAD021810u, 0x32021000u, 0x1040001Eu,
+   0x00000000u, 0x3C02E100u, 0x34420020u, 0xAD021810u, 0x241A0400u, 0x8D021814u,
+   0x3C030400u, 0x00431024u, 0x1040FFFCu, 0x00000000u, 0x3C026240u, 0x34424040u,
+   0xAD021810u, 0x001A1880u, 0x007A1821u, 0x306300FFu, 0x001AD840u, 0x037AD821u,
+   0x337B007Fu, 0x001BDC00u, 0x007B1825u, 0xAD031810u, 0x3C020010u, 0x34420010u,
+   0xAD021810u, 0x275AFFFFu, 0x1740FFEAu, 0x00000000u, 0x3C02E100u, 0xAD021810u,
+   0x3C02E403u, 0x3442BD3Fu, 0xAD021810u, 0x3C02E300u, 0xAD021810u, 0x3C02E500u,
+   0xAD021810u, 0x3C028000u, 0xAD021810u, 0x24C3005Au, 0x00031C00u, 0x34630082u,
+   0xAD031810u, 0x24C30096u, 0x00031C00u, 0x346300FAu, 0xAD031810u, 0x3C020010u,
+   0x34420010u, 0xAD021810u, 0x03E00008u, 0x00000000u, 0x00000000u, 0x00000000u
 };
 
 #define PIC_RED   0x00800000u
@@ -4149,6 +4154,45 @@ static void picture_test(struct core *c, const char *scale,
          ok = pic_do(&r, 0x80, 0, 0) && ok;
          pic_frame(&r);
          pic_frame(&r);
+         own[i] = pic_hash;
+      }
+      check(ok && own[0] == slot[0] && own[1] == slot[1]
+            && own[2] == slot[2],
+            "each is the picture the game's own drawing of it shows");
+   }
+   unload(c);
+   /* semi-transparent rectangles over the fill and the triangle, many of
+    * them: the picture shown is the game's own drawing of it, and VRAM is
+    * as it was (a picture's commands are the picture's, whatever the GPU
+    * thread has read of them) */
+   check(pic_start(&r, c) && pic_do(&r, 0x20, 0, 0),
+         "the core loads for blended rectangles");
+   {
+      uint32_t slot[3], own[3], red;
+      unsigned j;
+      pic_frame(&r);
+      red   = pic_hash;
+      ok    = pic_do(&r, 0x1051, 1, 0);
+      first = (rd32(r.ram, 0x440) + 1) & 0xFFFFFFu;
+      for (i = 0; i < 3; i++)
+         slot[i] = red;
+      for (i = 0; i < 6; i++)
+      {
+         const uint32_t p = (pic_present(&r) - first) & 0xFFFFFFu;
+         if (p < 3)
+            slot[p] = pic_hash;
+         pic_frame(&r);
+      }
+      check(ok && pic_hash == red && slot[0] != red && slot[1] != red
+            && slot[2] != red && (rd32(r.ram, 0x450) & 0xFFFF) == 0,
+            "three pictures with blended rectangles are shown, VRAM as it was");
+      for (i = 0; i < 3; i++)
+      {
+         wr32(r.ram, 0x430, i);
+         ok = pic_do(&r, 0x1080, 0, 0) && ok;
+         /* (the game's lane takes its time over a thousand rectangles) */
+         for (j = 0; j < 12; j++)
+            pic_frame(&r);
          own[i] = pic_hash;
       }
       check(ok && own[0] == slot[0] && own[1] == slot[1]
