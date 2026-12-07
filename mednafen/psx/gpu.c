@@ -1646,6 +1646,8 @@ static struct
    uint32_t lines;       /* as LinesPerField */
    uint32_t y_offset;    /* as DisplayFB_CurYOffset */
    uint32_t line_y;      /* as DisplayFB_CurLineYReadout */
+   int32_t  pend;        /* system clocks its side has not been given */
+   int32_t  left;        /* system clocks to its next event */
    uint8_t  line_phase;
    uint8_t  phase_change;
    uint8_t  field;
@@ -1663,6 +1665,8 @@ void GPU_SetStockTime(bool on)
    gpu_stock.on = on;
    if (on)
    {
+      gpu_stock.pend         = 0;
+      gpu_stock.left         = 0;
       gpu_stock.clocks       = GPU.GPUClockCounter;
       gpu_stock.line_clocks  = GPU.LineClockCounter;
       gpu_stock.dot_clocks   = GPU.DotClockCounter;
@@ -1696,6 +1700,11 @@ void GPU_SetStockTime(bool on)
 bool GPU_StockTime(void)
 {
    return gpu_stock.on;
+}
+
+bool GPU_ScanOnly(const int32_t event_time)
+{
+   return gpu_stock.on && gpu_stock.left - (event_time - GPU.lastts) > 0;
 }
 
 /* A part of its line ends: as GPU_UpdateInt's */
@@ -4125,6 +4134,8 @@ static int GPU_StateActionLanes(StateMem *sm, int load, int data_only)
       SFVARN(gpu_stock.field, "field"),
       SFVARN(gpu_stock.readout, "readout"),
       SFVARN(gpu_stock.in_vblank, "in_vblank"),
+      SFVARN(gpu_stock.pend, "pend"),
+      SFVARN(gpu_stock.left, "left"),
       SFEND
    };
    int ret;
@@ -4135,7 +4146,9 @@ static int GPU_StateActionLanes(StateMem *sm, int load, int data_only)
    ret = GPU_StateActionGame(sm, load, data_only);
    if (load)
    {
-      gpu_stock.on = false;
+      gpu_stock.on   = false;
+      gpu_stock.pend = 0;
+      gpu_stock.left = 0;
       ret &= MDFNSS_StateActionOptional(sm, load, data_only, StockRegs,
             "GPUSTOCK");
    }
@@ -4159,6 +4172,8 @@ void     (*GPU_WakeVirtual)(void) = GPU_WakeVirtualGame;
 void GPU_SetFreeCapable(bool capable)
 {
    gpu_lane_reset();
+   /* (nothing of a game before is kept) */
+   memset(&gpu_stock, 0, sizeof(gpu_stock));
    GPU_Write       = capable ? GPU_WriteLanes : GPU_WriteGame;
    GPU_Read        = capable ? GPU_ReadLanes : GPU_ReadGame;
    GPU_Update         = capable ? GPU_UpdateLanes : GPU_UpdateGame;

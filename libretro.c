@@ -1749,6 +1749,18 @@ bool MDFN_FASTCALL PSX_EventHandler(const int32_t timestamp)
    return(Running);
 }
 
+/* The processor stopped at timestamp for nothing but the scan's own line
+ * end, which a patch that keeps the console's time adds to the console's
+ * events (GPU_ScanOnly): a core that looks for interrupts where it stops
+ * does not look there */
+bool PSX_ScanStop(const int32_t timestamp)
+{
+   const struct event_list_entry *e = events[PSX_EVENT__SYNFIRST].next;
+
+   return e->which == PSX_EVENT_GPU && timestamp >= e->event_time
+      && timestamp < e->next->event_time && GPU_ScanOnly(e->event_time);
+}
+
 void PSX_RequestMLExit(void)
 {
    Running = 0;

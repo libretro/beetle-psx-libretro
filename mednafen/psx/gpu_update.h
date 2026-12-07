@@ -17,15 +17,39 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
       goto TheEnd;
 
    if (GPU_UPDATE_STOCK && gpu_stock.on)
-      gpu_stock_advance(sys_timestamp, sys_clocks);
+   {
+      /* The scan's own line ends are events the console does not have:
+       * what the program sees of the GPU - the console's lines, the
+       * drawing time and the commands waiting for it - moves only at
+       * the console's own events, and where something else brings the
+       * GPU up to date, as it does there */
+      gpu_stock.pend += sys_clocks;
+      gpu_stock.left -= sys_clocks;
+      if (mode != GPU_UPD_EVENT || gpu_stock.left <= 0)
+      {
+         const int32_t pend = gpu_stock.pend;
+         gpu_stock.pend = 0;
+         gpu_stock_advance(sys_timestamp, pend);
 
-   GPU.DrawTimeAvail += sys_clocks << (1 + psx_gpu_overclock_shift);
+         GPU.DrawTimeAvail += pend << (1 + psx_gpu_overclock_shift);
 
-   if(GPU.DrawTimeAvail > (2*EventCycles << psx_gpu_overclock_shift))
-      GPU.DrawTimeAvail = (2*EventCycles << psx_gpu_overclock_shift);
+         if(GPU.DrawTimeAvail > (2*EventCycles << psx_gpu_overclock_shift))
+            GPU.DrawTimeAvail = (2*EventCycles << psx_gpu_overclock_shift);
 
-   if(GPU_BlitterFIFO.in_count && GPU.InCmd != INCMD_FBREAD)
-      ProcessFIFO(GPU_BlitterFIFO.in_count);
+         if(GPU_BlitterFIFO.in_count && GPU.InCmd != INCMD_FBREAD)
+            ProcessFIFO(GPU_BlitterFIFO.in_count);
+      }
+   }
+   else
+   {
+      GPU.DrawTimeAvail += sys_clocks << (1 + psx_gpu_overclock_shift);
+
+      if(GPU.DrawTimeAvail > (2*EventCycles << psx_gpu_overclock_shift))
+         GPU.DrawTimeAvail = (2*EventCycles << psx_gpu_overclock_shift);
+
+      if(GPU_BlitterFIFO.in_count && GPU.InCmd != INCMD_FBREAD)
+         ProcessFIFO(GPU_BlitterFIFO.in_count);
+   }
 
    /*puts("GPU Update Start"); */
 
@@ -57,7 +81,8 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
       {
          /* We could just call this at the top of GPU_Update(), but */
          /* do it here for slightly less CPU usage(presumably). */
-         PSX_SetEventNT(PSX_EVENT_TIMER, TIMER_Update(sys_timestamp));
+         if (!(GPU_UPDATE_STOCK && gpu_stock.on))
+            PSX_SetEventNT(PSX_EVENT_TIMER, TIMER_Update(sys_timestamp));
 
          GPU.LinePhase = (GPU.LinePhase + 1) & 1;
 
@@ -529,7 +554,8 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
 
          /* Mostly so the next event time gets */
          /* recalculated properly in regards to our calls */
-         PSX_SetEventNT(PSX_EVENT_TIMER, TIMER_Update(sys_timestamp));
+         if (!(GPU_UPDATE_STOCK && gpu_stock.on))
+            PSX_SetEventNT(PSX_EVENT_TIMER, TIMER_Update(sys_timestamp));
 
          /* to TIMER_SetVBlank() and TIMER_SetHRetrace(). */
       }  /* end if(!LineClockCounter) */
@@ -546,9 +572,20 @@ TheEnd:
 
    if (next_dt < 1)          next_dt = 1;
 
-   /* the console's own lines end at their own times */
-   if (GPU_UPDATE_STOCK && gpu_stock.on && next_dt > gpu_stock_next())
-      next_dt = gpu_stock_next();
+   /* the console's own events come at their own times: its lines' ends,
+    * and no further from the one before than the console's are */
+   if (GPU_UPDATE_STOCK && gpu_stock.on)
+   {
+      if (mode == GPU_UPD_EVENT && gpu_stock.left <= 0)
+      {
+         gpu_stock.left = gpu_stock_next();
+         if (gpu_stock.left > EventCycles)
+            gpu_stock.left = EventCycles;
+      }
+      if (gpu_stock.left > 0 && next_dt > gpu_stock.left)
+         next_dt = gpu_stock.left;
+   }
+
 
    /* With nothing queued, nothing in progress, the draw-time budget
     * already at its cap and no timer counting the dot clock, the

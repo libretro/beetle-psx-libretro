@@ -38,6 +38,7 @@ uint32_t PSX_GetRandU32(uint32_t mina, uint32_t maxa);
 uint8_t  MDFN_FASTCALL PSX_MemRead8 (int32_t *timestamp, uint32_t A);
 uint16_t MDFN_FASTCALL PSX_MemRead16(int32_t *timestamp, uint32_t A);
 uint32_t MDFN_FASTCALL PSX_MemRead24(int32_t *timestamp, uint32_t A);
+bool PSX_ScanStop(const int32_t timestamp);
 uint32_t MDFN_FASTCALL PSX_MemRead32(int32_t *timestamp, uint32_t A);
 
 

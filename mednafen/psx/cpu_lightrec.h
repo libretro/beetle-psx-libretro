@@ -343,6 +343,8 @@ static int32_t LR_NAME(lightrec_plugin_execute)(PS_CPU *self, int32_t timestamp)
           (CP0.SR & CP0.CAUSE & 0xFF00) && (CP0.SR & 1)
 #if LR_FREE
           && !cpu_free_section
+          /* (a stop the console does not have is none for it) */
+          && !(flags == LIGHTREC_EXIT_NORMAL && PSX_ScanStop(timestamp))
 #endif
           )
       {

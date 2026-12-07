@@ -157,8 +157,14 @@ options only while a disc that has patches is loaded.
   made twice so the console's own has none of it), every device runs at
   the console's
   speed, and only the GPU's scan, whose vertical blank ends a
-  `retro_run`, runs at the setting's rate: a whole ratio of pictures to
-  the console's fields (`presents`, `present_fields`; 3 in 2 for 90). The
+  `retro_run`, runs at the setting's rate. The scan's line ends are
+  events the console does not have, so nothing a program can see moves
+  at them: the console's lines, the drawing time and the commands
+  waiting for it are brought on only at the console's own events
+  (`gpu_stock.left`), and a dynarec does not look for interrupts where
+  it stopped for the scan alone (`PSX_ScanStop`). The scan's rate is
+  a whole ratio of pictures to the console's fields (`presents`,
+  `present_fields`; 3 in 2 for 90). The
   frontend is told the setting's rate and the sample rate that plays the
   console's time at it (`rhi_common_get_sample_rate`). New patches take
   this flag; without it the setting's rate is the game's vertical blank,

@@ -499,6 +499,9 @@ void GPU_GameTime(const int32_t sys_timestamp);
  * clock ratio is made again for it */
 void GPU_SetStockTime(bool on);
 bool GPU_StockTime(void);
+/* The GPU's event at event_time is the scan's own line end and nothing
+ * of the console's */
+bool GPU_ScanOnly(const int32_t event_time);
 /* The free lane is in the GPU */
 bool GPU_FreeLane(void);
 /* Free code can run (a disc that has patches: cpu.h) or cannot: the

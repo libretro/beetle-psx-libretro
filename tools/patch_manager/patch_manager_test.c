@@ -2573,6 +2573,142 @@ static void stock_disc(struct core *c, const char *cue, int pal,
    }
 }
 
+/* What a program sees between its fields is the console's too
+ * (tools/patch_manager/stock_irq_test.S): where the vertical blank's
+ * interrupt comes in the code and at what time, how long the GPU is busy
+ * with a drawing, root counter 0 in four modes, the horizontal blanks,
+ * the system clock and root counter 2's interrupts, field by field, are
+ * at every setting what they are at the console's own rate */
+static const uint32_t stock_irq_program[] = {
+   0x0BF00088u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x3C1A1F80u, 0x8F5B1070u, 0x00000000u, 0x337B0001u, 0x13600017u, 0x00000000u,
+   0x3C1B8000u, 0x8F7A0400u, 0x00000000u, 0x275A0001u, 0xAF7A0400u, 0x2F5B0040u,
+   0x1360000Bu, 0x00000000u, 0x001AD140u, 0x3C1B8000u, 0x035BD021u, 0x401B7000u,
+   0x00000000u, 0xAF5B1000u, 0x3C1B1F80u, 0x8F7B1120u, 0x00000000u, 0xAF5B1004u,
+   0x3C1A1F80u, 0x241BFFFEu, 0x10000009u, 0xAF5B1070u, 0x3C1B8000u, 0x8F7A0404u,
+   0x00000000u, 0x275A0001u, 0xAF7A0404u, 0x3C1A1F80u, 0x341B0001u, 0xAF5B1070u,
+   0x401A7000u, 0x00000000u, 0x03400008u, 0x42000010u, 0x3C081F80u, 0x3C0A8000u,
+   0xAD001814u, 0x3C020800u, 0x34420001u, 0xAD021814u, 0x3C020300u, 0xAD021814u,
+   0x34023000u, 0xAD021128u, 0x34020258u, 0xAD021124u, 0x34020100u, 0xAD021114u,
+   0xAD001070u, 0x34020041u, 0xAD021074u, 0x3C020040u, 0x34420401u, 0x40826000u,
+   0x0000B825u, 0x8D450408u, 0x00000000u, 0x30A20001u, 0x10400017u, 0x00000000u,
+   0x34020001u, 0xAD022068u, 0x30A20002u, 0x10400011u, 0x00000000u, 0x8D021100u,
+   0x8D021110u, 0x8D021120u, 0x95021DAAu, 0x8D021C00u, 0x91021800u, 0x8D021800u,
+   0x8D021070u, 0x8D021074u, 0x8D0210F0u, 0x8D0210F4u, 0x8D021814u, 0x8D021824u,
+   0x95021044u, 0x95021054u, 0x00000000u, 0xAD002068u, 0x8D420400u, 0x00000000u,
+   0x1057FFE2u, 0x00000000u, 0x0040B825u, 0x2EE30040u, 0x1060FFDEu, 0x00000000u,
+   0x0017B140u, 0x02CAB021u, 0x32E30003u, 0x00031880u, 0x3C04BFC0u, 0x248403C8u,
+   0x00832021u, 0x8C830000u, 0x00000000u, 0xAD031104u, 0x3C020200u, 0x34420080u,
+   0xAD021810u, 0xAD001810u, 0x3C0200F0u, 0x34420140u, 0xAD021810u, 0x3C020200u,
+   0x34428000u, 0xAD021810u, 0x34020200u, 0xAD021810u, 0x3C020040u, 0x34420040u,
+   0xAD021810u, 0x00001825u, 0x8D021814u, 0x24630001u, 0x00021682u, 0x30420001u,
+   0x1040FFFBu, 0x00000000u, 0xAEC31008u, 0x8D021100u, 0x00000000u, 0xAEC2100Cu,
+   0x8D021110u, 0x00000000u, 0xAEC21010u, 0x8D021120u, 0x00000000u, 0xAEC21014u,
+   0x8D420404u, 0x00000000u, 0xAEC21018u, 0x8D021814u, 0x00000000u, 0xAEC2101Cu,
+   0x1000FFACu, 0x00000000u, 0x00000000u, 0x00000100u, 0x00000103u, 0x00000105u,
+   0x00000000u, 0x00000000u
+};
+
+#define STOCK_IRQ_LOG   0x1000u
+#define STOCK_IRQ_BYTES (64u * 32u)
+
+static int stock_irq_run(struct core *c, const char *cue, const char *value,
+      uint8_t *log)
+{
+   const uint8_t *ram;
+   unsigned i;
+   int ok;
+
+   opt_value = value;
+   if (!load(c, cue))
+      return 0;
+   ram = (const uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   if (!ram)
+      return 0;
+   for (i = 0; i < 400 && rd32(ram, 0x400) < 66; i++)
+      c->run();
+   memcpy(log, ram + STOCK_IRQ_LOG, STOCK_IRQ_BYTES);
+   ok = rd32(ram, 0x400) >= 66 && rd32(ram, 0x404) > 60
+      && (!value || rd32(ram, 0xFF0) == 1);
+   unload(c);
+   return ok;
+}
+
+/* The fields of a that are not b's; but: with the patch off root counter
+ * 0 is not compared in the fields the program has it count dots */
+static unsigned stock_irq_differ(const uint8_t *a, const uint8_t *b,
+      const char *value, int but)
+{
+   unsigned f, w, differ = 0;
+
+   for (f = 1; f < 64; f++)
+   {
+      int same = 1;
+      for (w = 0; w < 8; w++)
+         if (rd32(a, 32 * f + 4 * w) != rd32(b, 32 * f + 4 * w)
+               && !(but && w == 3 && (f & 1)))
+            same = 0;
+      if (same)
+         continue;
+      if (getenv("PM_VERBOSE") && differ < 3)
+      {
+         printf("  %s field %u:", value, f);
+         for (w = 0; w < 8; w++)
+            printf(" %08lx/%08lx", (unsigned long)rd32(a, 32 * f + 4 * w),
+                  (unsigned long)rd32(b, 32 * f + 4 * w));
+         printf("\n");
+      }
+      differ++;
+   }
+   if (getenv("PM_VERBOSE"))
+      printf("  %s: %u of 63 fields differ\n", value, differ);
+   return differ;
+}
+
+static void stock_irq_disc(struct core *c, const char *cue, int pal,
+      int exact)
+{
+   static const char *const ntsc[] = { "90", "119.65", "120" };
+   static const char *const palv[] = { "75", "99.52", "100" };
+   static uint8_t off[STOCK_IRQ_BYTES], own[STOCK_IRQ_BYTES];
+   static uint8_t at[STOCK_IRQ_BYTES];
+   unsigned i;
+
+   check(stock_irq_run(c, cue, NULL, off),
+         "the program runs its fields with the patch off");
+   /* a picture a field: the setting whose scan is the console's */
+   check(stock_irq_run(c, cue, pal ? "50" : "60", own)
+         && (!stock_irq_differ(off, own, pal ? "50" : "60", 1) || !exact),
+         "a field's interrupts, counters and drawing time are the"
+         " console's with the patch in");
+   for (i = 0; i < 3; i++)
+   {
+      const char *value = pal ? palv[i] : ntsc[i];
+      check(stock_irq_run(c, cue, value, at)
+            && !stock_irq_differ(own, at, value, 0),
+            "and the same at a setting with more pictures than fields");
+   }
+   /* nothing of the game before is left in the core */
+   check(stock_irq_run(c, cue, NULL, at)
+         && !stock_irq_differ(off, at, "off again", 0),
+         "the patch off again is the console as it was");
+}
+
 static int stock_mode(const char *core_path, const char *dynarec)
 {
    core_handle_t h = CORE_OPEN(core_path);
@@ -2602,6 +2738,19 @@ static int stock_mode(const char *core_path, const char *dynarec)
    stock_disc(&c, "pm_lane.cue", 0, 0x08000024u);
    stock_disc(&c, "pm_lane_pal.cue", 1, 0x08000008u);
    stock_disc(&c, "pm_lane_pal.cue", 1, 0x0800002Cu);
+   if (!write_bios(stock_irq_program,
+            sizeof(stock_irq_program) / sizeof(stock_irq_program[0]))
+         || !write_bios_as("scph5502.bin", stock_irq_program,
+            sizeof(stock_irq_program) / sizeof(stock_irq_program[0])))
+   {
+      printf("FAIL: cannot write the BIOS\n");
+      return 1;
+   }
+   /* (a dynarec takes an interrupt where it next stops for an event,
+    * and with the console's time kept the GPU's event is never virtual:
+    * against the patch off only the interpreter is held to the cycle) */
+   stock_irq_disc(&c, "pm_lane.cue", 0, !strcmp(dynarec, "disabled"));
+   stock_irq_disc(&c, "pm_lane_pal.cue", 1, !strcmp(dynarec, "disabled"));
    extra_key = extra_value = NULL;
    opt_key   = NULL;
    write_bios(idle_loop, sizeof(idle_loop) / sizeof(idle_loop[0]));
