@@ -47,8 +47,8 @@ if "$TOOL" --check "$stale" rhi/shaders_vulkan/prebuilt/copy_vram.comp.info.inc 
    echo "unstripped module not caught"; exit 1
 fi
 
-# A module past one of the renderer's limits (rhi/rhi_vulkan_limits.h)
-# is refused. Each case rewrites one decoration of a real module.
+# A module past one of the renderer's limits (rhi/rhi_vulkan_limits.h),
+# or with a separate image, is refused. Each case rewrites one decoration of a real module.
 past()
 {
    # $1 what, $2 module, $3 sed expression on its joined words
@@ -70,6 +70,8 @@ past "fragment output location" scaled.quad.frag.inc \
    's/(0x00040047,0x[0-9a-f]{8},0x0000001e,)0x[0-9a-f]{8}/\10x00000008/g'
 past "push constant size" copy_vram.comp.inc \
    's/(0x00050048,0x0000000d,0x00000003,0x00000023,)0x00000014/\10x00000080/'
+past "separate image" copy_vram.comp.inc \
+   's/(0x00090019,0x[0-9a-f]{8},0x[0-9a-f]{8},0x00000001,0x[0-9a-f]{8},0x[0-9a-f]{8},0x[0-9a-f]{8},)0x00000002/\10x00000001/'
 
 rm -rf "$(dirname "$TOOL")"
 echo "spirv_layout: $n modules match"

@@ -3302,35 +3302,10 @@ static void semaphoremanager_init_empty(struct SemaphoreManager *self)
       uint32_t storage_buffer_mask;
       uint32_t sampled_buffer_mask;
       uint32_t input_attachment_mask;
-      uint32_t sampler_mask;
-      uint32_t separate_image_mask;
       uint32_t fp_mask;
-      uint32_t immutable_sampler_mask;
-      uint64_t immutable_samplers;
    };
 
    /* Avoid -Wclass-memaccess warnings since we hash DescriptorSetLayout. */
-
-static bool has_immutable_sampler(const DescriptorSetLayout *layout,
-      unsigned binding)
-   {
-      return (layout->immutable_sampler_mask & (1u << binding)) != 0;
-   }
-
-static StockSampler get_immutable_sampler(const DescriptorSetLayout *layout,
-      unsigned binding)
-   {
-      VK_ASSERT(has_immutable_sampler(layout, binding));
-      return (StockSampler)((layout->immutable_samplers >> (4 * binding)) & 0xf);
-   }
-
-static void set_immutable_sampler(DescriptorSetLayout *layout,
-      unsigned binding,
-      StockSampler sampler)
-   {
-      layout->immutable_samplers |= (uint64_t)(sampler) << (4 * binding);
-      layout->immutable_sampler_mask |= 1u << binding;
-   }
 
    enum { VULKAN_NUM_SETS_PER_POOL = 16 };
    enum { VULKAN_DESCRIPTOR_RING_SIZE = 8 };
@@ -15057,12 +15032,6 @@ static bool deviceallocator_allocate(struct DeviceAllocator *self, uint32_t size
       { VkDescriptorSetLayoutCreateInfo info = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
 
       DescriptorBindingVec bindings = { NULL, 0, 0 };
-      /* Immutable-sampler handles referenced by pImmutableSamplers must stay
-       * alive until vkCreateDescriptorSetLayout below; keep one slot per
-       * binding index in function scope rather than taking the address of a
-       * loop-body local (which would dangle by the time the create call reads
-       * it). */
-      VkSampler immutable_samplers[VULKAN_NUM_BINDINGS];
       { unsigned i; for (i = 0; i < VULKAN_NUM_BINDINGS; i++) {
          unsigned types;
          uint32_t stages = stages_for_binds[i];
@@ -15072,12 +15041,8 @@ static bool deviceallocator_allocate(struct DeviceAllocator *self, uint32_t size
          types = 0;
          if (layout->sampled_image_mask & (1u << i))
          {
-            immutable_samplers[i] = VK_NULL_HANDLE;
-            if (has_immutable_sampler(layout, i))
-               immutable_samplers[i] = sampler_get_sampler(device_get_stock_sampler(device, get_immutable_sampler(layout, i)));
-
             {
-               VkDescriptorSetLayoutBinding _vpush = { i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, stages, immutable_samplers[i] != VK_NULL_HANDLE ? &immutable_samplers[i] : NULL };
+               VkDescriptorSetLayoutBinding _vpush = { i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, stages, NULL };
                DescriptorBindingVec_push(&bindings, &_vpush);
             }
             {
@@ -15147,36 +15112,6 @@ static bool deviceallocator_allocate(struct DeviceAllocator *self, uint32_t size
             }
             {
                VkDescriptorPoolSize _vpush = { VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, VULKAN_NUM_SETS_PER_POOL };
-               DescriptorPoolSizeVec_push(&self->pool_size, &_vpush);
-            }
-            types++;
-         }
-
-         if (layout->separate_image_mask & (1u << i))
-         {
-            {
-               VkDescriptorSetLayoutBinding _vpush = { i, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, stages, NULL };
-               DescriptorBindingVec_push(&bindings, &_vpush);
-            }
-            {
-               VkDescriptorPoolSize _vpush = { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VULKAN_NUM_SETS_PER_POOL };
-               DescriptorPoolSizeVec_push(&self->pool_size, &_vpush);
-            }
-            types++;
-         }
-
-         if (layout->sampler_mask & (1u << i))
-         {
-            immutable_samplers[i] = VK_NULL_HANDLE;
-            if (has_immutable_sampler(layout, i))
-               immutable_samplers[i] = sampler_get_sampler(device_get_stock_sampler(device, get_immutable_sampler(layout, i)));
-
-            {
-               VkDescriptorSetLayoutBinding _vpush = { i, VK_DESCRIPTOR_TYPE_SAMPLER, 1, stages, immutable_samplers[i] != VK_NULL_HANDLE ? &immutable_samplers[i] : NULL };
-               DescriptorBindingVec_push(&bindings, &_vpush);
-            }
-            {
-               VkDescriptorPoolSize _vpush = { VK_DESCRIPTOR_TYPE_SAMPLER, VULKAN_NUM_SETS_PER_POOL };
                DescriptorPoolSizeVec_push(&self->pool_size, &_vpush);
             }
             types++;
@@ -17703,30 +17638,10 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
       { uint32_t _feit, binding; FOR_EACH_BIT(set_layout->sampled_image_mask, _feit, binding)
       {
          hasher_u64(&h, self->bindings.cookies[set][binding]);
-         if (!has_immutable_sampler(set_layout, binding))
-         {
-            hasher_u64(&h, self->bindings.secondary_cookies[set][binding]);
-            VK_ASSERT(self->bindings.bindings[set][binding].image.fp.sampler != VK_NULL_HANDLE);
-         }
-         hasher_u32(&h, self->bindings.bindings[set][binding].image.fp.imageLayout);
-         VK_ASSERT(self->bindings.bindings[set][binding].image.fp.imageView != VK_NULL_HANDLE);
-      }
-      }
-
-      /* Separate images */
-      { uint32_t _feit, binding; FOR_EACH_BIT(set_layout->separate_image_mask, _feit, binding)
-      {
-         hasher_u64(&h, self->bindings.cookies[set][binding]);
-         hasher_u32(&h, self->bindings.bindings[set][binding].image.fp.imageLayout);
-         VK_ASSERT(self->bindings.bindings[set][binding].image.fp.imageView != VK_NULL_HANDLE);
-      }
-      }
-
-      /* Separate samplers */
-      { uint32_t _feit, binding; FOR_EACH_BIT(set_layout->sampler_mask & ~set_layout->immutable_sampler_mask, _feit, binding)
-      {
          hasher_u64(&h, self->bindings.secondary_cookies[set][binding]);
          VK_ASSERT(self->bindings.bindings[set][binding].image.fp.sampler != VK_NULL_HANDLE);
+         hasher_u32(&h, self->bindings.bindings[set][binding].image.fp.imageLayout);
+         VK_ASSERT(self->bindings.bindings[set][binding].image.fp.imageView != VK_NULL_HANDLE);
       }
       }
 
@@ -17798,26 +17713,6 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
                write->pImageInfo = &self->bindings.bindings[set][binding].image.fp;
             else
                write->pImageInfo = &self->bindings.bindings[set][binding].image.integer;
-         }
-         }
-
-         { uint32_t _feit, binding; FOR_EACH_BIT(set_layout->separate_image_mask, _feit, binding)
-         {
-            VkWriteDescriptorSet *write = descriptor_write_begin(writes, &write_count,
-                  VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, binding, allocated.set);
-
-            if (set_layout->fp_mask & (1u << binding))
-               write->pImageInfo = &self->bindings.bindings[set][binding].image.fp;
-            else
-               write->pImageInfo = &self->bindings.bindings[set][binding].image.integer;
-         }
-         }
-
-         { uint32_t _feit, binding; FOR_EACH_BIT(set_layout->sampler_mask & ~set_layout->immutable_sampler_mask, _feit, binding)
-         {
-            VkWriteDescriptorSet *write = descriptor_write_begin(writes, &write_count,
-                  VK_DESCRIPTOR_TYPE_SAMPLER, binding, allocated.set);
-            write->pImageInfo = &self->bindings.bindings[set][binding].image.fp;
          }
          }
 
@@ -20195,24 +20090,7 @@ fail_done:
             layout.sets[set].storage_buffer_mask |= shader_layout->sets[set].storage_buffer_mask;
             layout.sets[set].sampled_buffer_mask |= shader_layout->sets[set].sampled_buffer_mask;
             layout.sets[set].input_attachment_mask |= shader_layout->sets[set].input_attachment_mask;
-            layout.sets[set].sampler_mask |= shader_layout->sets[set].sampler_mask;
-            layout.sets[set].separate_image_mask |= shader_layout->sets[set].separate_image_mask;
             layout.sets[set].fp_mask |= shader_layout->sets[set].fp_mask;
-
-            { uint32_t _feit, binding; FOR_EACH_BIT(shader_layout->sets[set].immutable_sampler_mask, _feit, binding)
-            {
-               StockSampler sampler = get_immutable_sampler(&shader_layout->sets[set], binding);
-
-               /* Do we already have an immutable sampler? Make sure it matches the layout. */
-               if (has_immutable_sampler(&layout.sets[set], binding))
-               {
-                  if (sampler != get_immutable_sampler(&layout.sets[set], binding))
-                     LOGE("Immutable sampler mismatch detected!\n");
-               }
-
-               set_immutable_sampler(&layout.sets[set], binding, sampler);
-            }
-            }
 
             { uint32_t active_binds =
                shader_layout->sets[set].sampled_image_mask |
@@ -20220,9 +20098,7 @@ fail_done:
                shader_layout->sets[set].uniform_buffer_mask|
                shader_layout->sets[set].storage_buffer_mask |
                shader_layout->sets[set].sampled_buffer_mask |
-               shader_layout->sets[set].input_attachment_mask |
-               shader_layout->sets[set].sampler_mask |
-               shader_layout->sets[set].separate_image_mask;
+               shader_layout->sets[set].input_attachment_mask;
 
             if (active_binds)
                layout.stages_for_sets[set] |= stage_mask;

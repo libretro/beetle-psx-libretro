@@ -16,8 +16,8 @@
  * every non-Function, non-builtin variable, active or not. Modules are
  * stripped of debug instructions (names, source text) first: nothing
  * reads them, and they were an eighth of the SPIR-V the core carries.
- * Without names there are no name-matched immutable samplers; no
- * shader used them.
+ * The renderer binds images with their samplers: a separate image or
+ * sampler is refused.
  *
  *   spirv_layout --strip <in.inc>            drop debug instructions, in place
  *   spirv_layout <in.inc> <out.info.inc>     write
@@ -145,11 +145,7 @@ struct sl_set_layout
    u32 storage_buffer_mask;
    u32 sampled_buffer_mask;
    u32 input_attachment_mask;
-   u32 sampler_mask;
-   u32 separate_image_mask;
    u32 fp_mask;
-   u32 immutable_sampler_mask;
-   u64 immutable_samplers;
 };
 
 struct sl_layout
@@ -624,15 +620,15 @@ static int sl_reflect(const struct sl_module *m, struct sl_layout *out)
       else if (storage == SL_SC_UNIFORM_CONSTANT && inner_op == SL_OP_TYPE_IMAGE
             && sampled == 1)
       {
+         /* A uniform texel buffer; the renderer has no separate images. */
+         if (dim != SL_DIM_BUFFER)
+            return sl_fail(m, "separate image; bind a sampler2D");
          if (fp)
             set->fp_mask |= bit;
-         if (dim == SL_DIM_BUFFER)
-            set->sampled_buffer_mask |= bit;
-         else
-            set->separate_image_mask |= bit;
+         set->sampled_buffer_mask |= bit;
       }
       else if (storage == SL_SC_UNIFORM_CONSTANT && inner_op == SL_OP_TYPE_SAMPLER)
-         set->sampler_mask |= bit;
+         return sl_fail(m, "separate sampler; bind a sampler2D");
       else if (storage == SL_SC_UNIFORM_CONSTANT
             && inner_op == SL_OP_TYPE_SAMPLED_IMAGE)
       {
@@ -727,14 +723,6 @@ static u64 sl_module_hash(const struct sl_module *m)
 
 /* ---- output ---- */
 
-static void sl_u64(char *buf, u64 v)
-{
-   if (v >> 32)
-      sprintf(buf, "0x%08x%08xull", (u32)(v >> 32), (u32)v);
-   else
-      sprintf(buf, "0x%xu", (u32)v);
-}
-
 /* Appends to *dst; returns the new end. */
 static char *sl_emit(char *dst, const struct sl_layout *l, u64 hash,
       const char *src)
@@ -748,8 +736,7 @@ static char *sl_emit(char *dst, const struct sl_layout *l, u64 hash,
       " * ShaderModuleInfo: module_hash, then ResourceLayout: input_mask,\n"
       " * output_mask, push_constant_size, spec_constant_mask, then per\n"
       " * set: sampled_image, storage_image, uniform_buffer, storage_buffer,\n"
-      " * sampled_buffer, input_attachment, sampler, separate_image, fp,\n"
-      " * immutable_sampler masks and immutable_samplers. */\n"
+      " * sampled_buffer, input_attachment and fp masks. */\n"
       "{ 0x%08x%08xull,\n"
       "{ 0x%xu, 0x%xu, %uu, 0x%xu, {\n",
       base, (u32)(hash >> 32), (u32)hash,
@@ -758,16 +745,11 @@ static char *sl_emit(char *dst, const struct sl_layout *l, u64 hash,
    for (s = 0; s < SL_NUM_SETS; s++)
    {
       const struct sl_set_layout *t = &l->sets[s];
-      char imm[32];
-      sl_u64(imm, t->immutable_samplers);
       dst += sprintf(dst,
-         "   { 0x%xu, 0x%xu, 0x%xu, 0x%xu, 0x%xu, 0x%xu, 0x%xu, 0x%xu, "
-         "0x%xu, 0x%xu, %s }%s\n",
+         "   { 0x%xu, 0x%xu, 0x%xu, 0x%xu, 0x%xu, 0x%xu, 0x%xu }%s\n",
          t->sampled_image_mask, t->storage_image_mask,
          t->uniform_buffer_mask, t->storage_buffer_mask,
-         t->sampled_buffer_mask, t->input_attachment_mask,
-         t->sampler_mask, t->separate_image_mask, t->fp_mask,
-         t->immutable_sampler_mask, imm,
+         t->sampled_buffer_mask, t->input_attachment_mask, t->fp_mask,
          s + 1 < SL_NUM_SETS ? "," : "");
    }
    dst += sprintf(dst, "} } }\n");
@@ -783,13 +765,10 @@ static void sl_dump(const struct sl_layout *l, u64 hash)
    for (s = 0; s < SL_NUM_SETS; s++)
    {
       const struct sl_set_layout *t = &l->sets[s];
-      printf(" s%u=%x,%x,%x,%x,%x,%x,%x,%x,%x,%x,%x:%x", s,
+      printf(" s%u=%x,%x,%x,%x,%x,%x,%x", s,
             t->sampled_image_mask, t->storage_image_mask,
             t->uniform_buffer_mask, t->storage_buffer_mask,
-            t->sampled_buffer_mask, t->input_attachment_mask,
-            t->sampler_mask, t->separate_image_mask, t->fp_mask,
-            t->immutable_sampler_mask,
-            (u32)(t->immutable_samplers >> 32), (u32)t->immutable_samplers);
+            t->sampled_buffer_mask, t->input_attachment_mask, t->fp_mask);
    }
    printf("\n");
 }
