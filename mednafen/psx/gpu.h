@@ -500,8 +500,9 @@ void GPU_GameTime(const int32_t sys_timestamp);
  * clock ratio is made again for it */
 void GPU_SetStockTime(bool on);
 bool GPU_StockTime(void);
-/* The GPU's event at event_time is the scan's own line end and nothing
- * of the console's */
+/* The GPU's next event of the console's own comes after t: an event of
+ * the GPU's at t is the scan's own line end and nothing of the
+ * console's */
 bool GPU_ScanOnly(const int32_t event_time);
 /* The console's own frame ended at the event just run (set by the GPU,
  * taken by the processor's loop: PSX_StockFrameEnd); the GPU's next event

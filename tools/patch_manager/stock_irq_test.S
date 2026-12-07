@@ -28,7 +28,8 @@
  * words, lwl/lwr; cached and uncached). With bit 4 root counter 2's
  * target is 0x30 (an interrupt every 384 clocks) and each turn of the
  * wait runs 192 instructions without a branch, a dynarec's block that it
- * stops at the end of only. */
+ * stops at the end of only, and root counter 2's interrupts add the
+ * address each came at to their count. */
 	.set noreorder
 	.set noat
 	.text
@@ -66,8 +67,15 @@ vack:	lui	$k0, 0x1f80
 	sw	$k1, 0x1070($k0)
 timer:	lui	$k1, 0x8000
 	lw	$k0, 0x404($k1)
-	nop
+	lw	$k1, 0x408($k1)
 	addiu	$k0, $k0, 1
+	andi	$k1, $k1, 16
+	beqz	$k1, tcount
+	nop
+	mfc0	$k1, $14
+	nop
+	addu	$k0, $k0, $k1
+tcount:	lui	$k1, 0x8000
 	sw	$k0, 0x404($k1)
 	lui	$k0, 0x1f80
 	ori	$k1, $zero, 1
