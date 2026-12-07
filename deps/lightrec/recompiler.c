@@ -1027,8 +1027,9 @@ void * lightrec_recompiler_run_first_pass(struct lightrec_state *state,
 	 * free it while we're using it in the interpreter. */
 	old_flags = block_set_flags(block, BLOCK_NO_OPCODE_LIST);
 
-	/* Block wasn't compiled yet - run the interpreter */
-	*pc = lightrec_emulate_block(state, block, *pc);
+	/* Block wasn't compiled yet - run the interpreter (as free code for
+	 * a free range's block) */
+	*pc = state->emulate_block(state, block, *pc);
 
 	if (!(old_flags & BLOCK_NO_OPCODE_LIST))
 		block_clear_flags(block, BLOCK_NO_OPCODE_LIST);

@@ -88,6 +88,9 @@
 /* In a range lightrec_set_free_ranges() gave: interpreted, at no cost */
 #define BLOCK_FREE		BIT(7)
 
+/* lightrec_state.in_free around a compiled free block's C calls */
+#define LIGHTREC_IN_FREE_COMPILED	2
+
 #define RAM_SIZE	0x200000
 #define BIOS_SIZE	0x80000
 
@@ -180,6 +183,10 @@ struct lightrec_cstate {
 	unsigned int arena;
 
 	_Bool no_load_delay;
+
+	/* The block being compiled is a free range's: it counts no cycles,
+	 * and is in free code for its C calls */
+	_Bool free_block;
 };
 
 /* A finished compilation, handed from the worker that emitted the code
@@ -298,7 +305,10 @@ struct lightrec_state {
 	u32 free_lo[4];
 	u32 free_len[4];
 	unsigned int nb_free;
-	_Bool in_free;
+	/* In free code: 1 for an interpreted block (its time is
+	 * free_cycle), LIGHTREC_IN_FREE_COMPILED around a compiled free
+	 * block's C calls (its time is current_cycle: it counts none) */
+	u8 in_free;
 	u32 free_cycle;
 
 	void *code_lut[];
@@ -491,6 +501,16 @@ void lightrec_free_opcode_list(struct lightrec_state *state,
 
 unsigned int lightrec_cycles_of_opcode(const struct lightrec_state *state,
 				       union code code);
+
+/* The cycles an opcode of the block being compiled counts: none in a free
+ * range's block */
+static inline unsigned int
+lightrec_rec_cycles_of_opcode(const struct lightrec_cstate *cstate,
+			      union code code)
+{
+	return cstate->free_block ? 0
+		: lightrec_cycles_of_opcode(cstate->state, code);
+}
 
 static inline u8 get_mult_div_lo(union code c)
 {

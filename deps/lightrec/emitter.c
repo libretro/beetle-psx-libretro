@@ -73,7 +73,7 @@ static void lightrec_emit_end_of_block(struct lightrec_cstate *state,
 	jit_state_t *_jit = block->_jit;
 	const struct opcode *op = &block->opcode_list[offset],
 			    *ds = get_delay_slot(block->opcode_list, offset);
-	u32 cycles = state->cycles + lightrec_cycles_of_opcode(state->state, op->c);
+	u32 cycles = state->cycles + lightrec_rec_cycles_of_opcode(state, op->c);
 	bool has_ds = has_delay_slot(op->c);
 
 	jit_note(__FILE__, __LINE__);
@@ -94,7 +94,7 @@ static void lightrec_emit_end_of_block(struct lightrec_cstate *state,
 	}
 
 	if (has_ds && !op_flag_no_ds(op->flags) && !op_flag_local_branch(op->flags)) {
-		cycles += lightrec_cycles_of_opcode(state->state, ds->c);
+		cycles += lightrec_rec_cycles_of_opcode(state, ds->c);
 
 		/* Recompile the delay slot */
 		if (ds->c.opcode)
@@ -209,14 +209,14 @@ static void rec_J(struct lightrec_cstate *state, const struct block *block, u16 
 	if (op_flag_local_branch(op->flags)) {
 		s32 target_offset = ((s32)(target - block->pc)) >> 2;
 		bool is_forward = target_offset > (s32)offset;
-		int op_cycles = lightrec_cycles_of_opcode(state->state, op->c);
+		int op_cycles = lightrec_rec_cycles_of_opcode(state, op->c);
 		u32 cycles = state->cycles + op_cycles;
 		struct lightrec_branch *branch;
 
 		jit_note(__FILE__, __LINE__);
 
 		if (!op_flag_no_ds(op->flags))
-			cycles += lightrec_cycles_of_opcode(state->state, ds->c);
+			cycles += lightrec_rec_cycles_of_opcode(state, ds->c);
 
 		state->cycles = -op_cycles;
 
@@ -320,7 +320,7 @@ static void rec_b(struct lightrec_cstate *state, const struct block *block, u16 
 	const struct opcode *op = &block->opcode_list[offset],
 			    *ds = get_delay_slot(block->opcode_list, offset);
 	bool is_forward = (s16)op->i.imm >= 0;
-	int op_cycles = lightrec_cycles_of_opcode(state->state, op->c);
+	int op_cycles = lightrec_rec_cycles_of_opcode(state, op->c);
 	u32 target_offset, cycles = state->cycles + op_cycles;
 	bool no_indirection = false;
 	jit_node_t *addr = NULL;
@@ -330,7 +330,7 @@ static void rec_b(struct lightrec_cstate *state, const struct block *block, u16 
 	jit_note(__FILE__, __LINE__);
 
 	if (!op_flag_no_ds(op->flags))
-		cycles += lightrec_cycles_of_opcode(state->state, ds->c);
+		cycles += lightrec_rec_cycles_of_opcode(state, ds->c);
 
 	state->cycles = -op_cycles;
 
@@ -1251,6 +1251,16 @@ static void call_to_c_wrapper(struct lightrec_cstate *state,
 	jit_state_t *_jit = block->_jit;
 	s8 tmp, tmp2;
 
+	/* A free range's block is in free code for the call: its device
+	 * accesses are at the time it was entered at (it counts no cycles)
+	 * and bring no time of their own */
+	if (state->free_block) {
+		tmp2 = lightrec_alloc_reg_temp(reg_cache, _jit);
+		jit_movi(tmp2, LIGHTREC_IN_FREE_COMPILED);
+		jit_stxi_c(lightrec_offset(in_free), LIGHTREC_REG_STATE, tmp2);
+		lightrec_free_reg(reg_cache, tmp2);
+	}
+
 	/* Make sure JIT_R1 is not mapped; it will be used in the C wrapper. */
 	tmp2 = lightrec_alloc_reg(reg_cache, _jit, JIT_R1);
 
@@ -1284,6 +1294,13 @@ static void call_to_c_wrapper(struct lightrec_cstate *state,
 
 	lightrec_free_reg(reg_cache, tmp);
 	lightrec_regcache_mark_live(reg_cache, _jit);
+
+	if (state->free_block) {
+		tmp2 = lightrec_alloc_reg_temp(reg_cache, _jit);
+		jit_movi(tmp2, 0);
+		jit_stxi_c(lightrec_offset(in_free), LIGHTREC_REG_STATE, tmp2);
+		lightrec_free_reg(reg_cache, tmp2);
+	}
 }
 
 static void rec_io(struct lightrec_cstate *state,
@@ -2667,7 +2684,7 @@ static void rec_exit_early_at(struct lightrec_cstate *state,
 
 	jit_ldxi_i(tmp, LIGHTREC_REG_STATE, lightrec_offset(target_cycle));
 	jit_subr(tmp, tmp, LIGHTREC_REG_CYCLE);
-	jit_movi(LIGHTREC_REG_CYCLE, redo ? lightrec_cycles_of_opcode(state->state,
+	jit_movi(LIGHTREC_REG_CYCLE, redo ? lightrec_rec_cycles_of_opcode(state,
 				block->opcode_list[offset].c) : 0);
 	jit_stxi_i(lightrec_offset(target_cycle), LIGHTREC_REG_STATE, tmp);
 	jit_stxi_i(lightrec_offset(current_cycle), LIGHTREC_REG_STATE, tmp);
@@ -2852,7 +2869,7 @@ rec_mtc0(struct lightrec_cstate *state, const struct block *block, u16 offset)
 
 	if (!op_flag_no_ds(block->opcode_list[offset].flags) &&
 	    (c.r.rd == 12 || c.r.rd == 13)) {
-		state->cycles += lightrec_cycles_of_opcode(state->state, c);
+		state->cycles += lightrec_rec_cycles_of_opcode(state, c);
 		lightrec_emit_eob(state, block, offset + 1);
 	}
 }

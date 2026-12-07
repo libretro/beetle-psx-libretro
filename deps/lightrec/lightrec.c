@@ -1152,11 +1152,12 @@ static void * get_next_block_func(struct lightrec_state *state, u32 pc)
 			pc = state->emulate_block(state, block, pc);
 
 		} else if (!ENABLE_THREADED_COMPILER) {
-			/* Block wasn't compiled yet - run the interpreter */
+			/* Block wasn't compiled yet - run the interpreter (as
+			 * free code for a free range's block) */
 			if (block_has_flag(block, BLOCK_FULLY_TAGGED))
 				pr_debug("Block fully tagged, skipping first pass\n");
 			else if (ENABLE_FIRST_PASS && likely(!should_recompile))
-				pc = lightrec_emulate_block(state, block, pc);
+				pc = state->emulate_block(state, block, pc);
 
 			/* Then compile it using the profiled data */
 			err = lightrec_compile_block(state->cstate, block);
@@ -2011,6 +2012,7 @@ int lightrec_compile_block_code(struct lightrec_cstate *cstate,
 	cstate->nb_local_branches = 0;
 	cstate->nb_targets = 0;
 	cstate->no_load_delay = false;
+	cstate->free_block = block_has_flag(block, BLOCK_FREE);
 
 	jit_prolog();
 	jit_tramp(256);
@@ -2043,7 +2045,7 @@ int lightrec_compile_block_code(struct lightrec_cstate *cstate,
 #endif
 		}
 
-		cstate->cycles += lightrec_cycles_of_opcode(state, elm->c);
+		cstate->cycles += lightrec_rec_cycles_of_opcode(cstate, elm->c);
 	}
 
 	for (i = 0; i < cstate->nb_local_branches; i++) {
@@ -2833,9 +2835,11 @@ void lightrec_set_free_ranges(struct lightrec_state *state,
 
 _Bool lightrec_in_free_block(const struct lightrec_state *state, u32 *cycle)
 {
+	/* a compiled free block counts no cycles: its time is the count's */
 	if (state->in_free && cycle)
-		*cycle = state->free_cycle;
-	return state->in_free;
+		*cycle = state->in_free == LIGHTREC_IN_FREE_COMPILED
+			? state->current_cycle : state->free_cycle;
+	return state->in_free != 0;
 }
 
 void lightrec_reset_free_cycle_count(struct lightrec_state *state, u32 cycles)

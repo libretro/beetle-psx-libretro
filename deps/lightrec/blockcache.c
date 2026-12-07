@@ -154,12 +154,14 @@ void lightrec_register_block(struct blockcache *cache, struct block *block)
 }
 
 /* lightrec_register_block() while there are free ranges
- * (lightrec_set_free_ranges): a block that starts in one is interpreted,
- * as a free block (lightrec_emulate_block_free) */
+ * (lightrec_set_free_ranges): a block that starts in one is free. It is
+ * compiled to count no cycles, and in free code for its C calls; until it
+ * is compiled it is interpreted as a free block
+ * (lightrec_emulate_block_free) */
 void lightrec_register_block_free(struct blockcache *cache, struct block *block)
 {
 	if (lightrec_pc_is_free(cache->state, block->pc))
-		block_set_flags(block, BLOCK_FREE | BLOCK_NEVER_COMPILE);
+		block_set_flags(block, BLOCK_FREE);
 
 	lightrec_register_block(cache, block);
 }
