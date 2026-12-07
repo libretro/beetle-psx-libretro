@@ -431,7 +431,10 @@ static INLINE void RunChannel(int32_t timestamp, int32_t clocks, int ch)
                crmodecache = CRModeCache;
                break;
          }
-         if(CRModeCache & 0x1)
+         /* (a channel that is not going to move a word, stopped with its
+          * mode left set, has nothing for the GPU) */
+         if((CRModeCache & 0x1) && ((DMACH[2].ChanControl & (1U << 24))
+                  || DMACH[2].WordCounter))
             GPU_WakeFromIdle(false);  /* no-op unless the event is virtual */
          break;
       case 3:
