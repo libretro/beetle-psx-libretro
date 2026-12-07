@@ -253,6 +253,42 @@ static struct lightrec_mem_map_ops LR_NAME(hw_regs_ops) = {
 	.lw = LR_NAME(hw_read_word),
 };
 
+#if LR_FREE
+/* The free code at *PC run to its end at *timestamp, the time it takes
+ * none of, or to a wait in it (time passes to the next event): whether
+ * the interrupt waiting is then taken (not once a section is open, which
+ * holds it) */
+static bool LR_NAME(lightrec_free_to_end)(uint32_t *PC, int32_t *timestamp)
+{
+   while (cpu_is_free(*PC))
+   {
+      lightrec_reset_cycle_count(lightrec_state, *timestamp);
+      if (next_interpreter > 0 || psx_dynarec == DYNAREC_RUN_INTERPRETER)
+         *PC = lightrec_run_interpreter(lightrec_state, *PC, *timestamp);
+      else if (psx_dynarec == DYNAREC_EXECUTE)
+         *PC = lightrec_execute(lightrec_state, *PC, *timestamp);
+      else
+         return true;
+      if (cpu_free_section)
+         return false;
+      if (cpu_Idle)
+      {
+         /* the code waits: time passes, as the loop has it, and the
+          * interrupt is taken where the wait is */
+         cpu_Idle = false;
+         CPU_RecalcIPCache();
+         if (*timestamp < next_event_ts)
+            *timestamp = next_event_ts;
+         return true;
+      }
+      if (lightrec_exit_flags(lightrec_state)
+            & (LIGHTREC_EXIT_SEGFAULT | LIGHTREC_EXIT_NOMEM))
+         return false;
+   }
+   return !Halted;
+}
+#endif
+
 static int32_t LR_NAME(lightrec_plugin_execute)(PS_CPU *self, int32_t timestamp)
 {
    uint32_t PC;
@@ -285,15 +321,6 @@ static int32_t LR_NAME(lightrec_plugin_execute)(PS_CPU *self, int32_t timestamp)
 #if LR_FREE
       /* time passed by a wait, which free code may be in */
       bool passed = false;
-      /* an interrupt is waiting for the game's instruction after the
-       * free code the processor is in: that code is run to its end at
-       * this time, no further */
-      const bool hold = !Halted && !cpu_free_section
-         && (CP0.SR & CP0.CAUSE & 0xFF00) && (CP0.SR & 1)
-         && cpu_is_free(PC);
-      const int32_t until = hold ? timestamp : next_event_ts;
-#else
-      const int32_t until = next_event_ts;
 #endif
       lightrec_reset_cycle_count(lightrec_state, timestamp);
 
@@ -309,9 +336,9 @@ static int32_t LR_NAME(lightrec_plugin_execute)(PS_CPU *self, int32_t timestamp)
       else
       {
          if (next_interpreter > 0 || psx_dynarec == DYNAREC_RUN_INTERPRETER)
-            PC = lightrec_run_interpreter(lightrec_state, PC, until);
+            PC = lightrec_run_interpreter(lightrec_state, PC, next_event_ts);
          else if (psx_dynarec == DYNAREC_EXECUTE)
-            PC = lightrec_execute(lightrec_state, PC, until);
+            PC = lightrec_execute(lightrec_state, PC, next_event_ts);
 
          timestamp = lightrec_current_cycle_count(lightrec_state);
          flags = lightrec_exit_flags(lightrec_state);
@@ -362,11 +389,14 @@ static int32_t LR_NAME(lightrec_plugin_execute)(PS_CPU *self, int32_t timestamp)
           (CP0.SR & CP0.CAUSE & 0xFF00) && (CP0.SR & 1)
 #if LR_FREE
           && !cpu_free_section
-          /* nor at a free range's instruction before time passes in it:
-           * at the game's instruction after it */
-          && (passed || !cpu_is_free(PC))
           /* (a stop the console does not have is none for it) */
           && !(flags == LIGHTREC_EXIT_NORMAL && PSX_ScanStop(timestamp))
+          /* nor at a free range's instruction before time passes in it:
+           * that code is run to its end now, at no time, and the
+           * interrupt taken at the game's instruction after it, where
+           * this stop has it without the patch */
+          && (passed || !cpu_is_free(PC)
+             || LR_NAME(lightrec_free_to_end)(&PC, &timestamp))
 #endif
           )
       {

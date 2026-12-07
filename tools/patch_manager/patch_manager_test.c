@@ -4101,14 +4101,15 @@ static const uint32_t hook_program[] = {
    0x3C0A8000u, 0x354A1F80u, 0x240B001Au, 0x8D0C0000u, 0x25080004u, 0xAD2C0000u,
    0xAD4C0000u, 0x25290004u, 0x256BFFFFu, 0x1560FFF9u, 0x254A0004u, 0x3C0B8000u,
    0x8D6C0400u, 0x00000000u, 0x1180FFFDu, 0x00000000u, 0x3C081F80u, 0x240C0058u,
-   0xAD0C1124u, 0x240C0040u, 0xAD0C1074u, 0x3C0E8000u, 0x35CE2000u, 0x3C0D8000u,
-   0x35AD1F80u, 0x0411000Du, 0x00000000u, 0xAD6F0410u, 0x3C0E8000u, 0x35CE3000u,
-   0x3C0D8000u, 0x35AD0F80u, 0x04110006u, 0x00000000u, 0xAD6F0414u, 0x240C0001u,
-   0xAD6C040Cu, 0x1000FFFFu, 0x00000000u, 0x03E0B825u, 0x3C0C0040u, 0x408C6000u,
-   0xAD600404u, 0xAD6E0408u, 0x25B30040u, 0x34129C40u, 0x3C19BFC0u, 0x27390374u,
-   0x240C07D3u, 0xAD0C1128u, 0x240CFFBFu, 0xAD0C1070u, 0xAD001120u, 0x3C0C0040u,
-   0x358C0401u, 0x408C6000u, 0x00000000u, 0x01A00008u, 0x00000000u, 0x3C0C0040u,
-   0x408C6000u, 0x00000000u, 0x8D6F0404u, 0x02E00008u, 0x00000000u, 0x00000000u
+   0xAD0C1124u, 0x240C0040u, 0xAD0C1074u, 0x24160002u, 0x3C0E8000u, 0x35CE2000u,
+   0x3C0D8000u, 0x35AD1F80u, 0x04110010u, 0x00000000u, 0xAD6F0410u, 0x3C0E8000u,
+   0x35CE3000u, 0x3C0D8000u, 0x35AD0F80u, 0x04110009u, 0x00000000u, 0xAD6F0414u,
+   0x26D6FFFFu, 0x16C0FFF0u, 0x00000000u, 0x240C0001u, 0xAD6C040Cu, 0x1000FFFFu,
+   0x00000000u, 0x03E0B825u, 0x3C0C0040u, 0x408C6000u, 0xAD600404u, 0xAD6E0408u,
+   0x25B30040u, 0x34129C40u, 0x3C19BFC0u, 0x27390384u, 0x240C07D3u, 0xAD0C1128u,
+   0x240CFFBFu, 0xAD0C1070u, 0xAD001120u, 0x3C0C0040u, 0x358C0401u, 0x408C6000u,
+   0x00000000u, 0x01A00008u, 0x00000000u, 0x3C0C0040u, 0x408C6000u, 0x00000000u,
+   0x8D6F0404u, 0x02E00008u, 0x00000000u, 0x00000000u
 };
 
 #define HOOK_LOG 255
@@ -4152,6 +4153,10 @@ static uint32_t hook_where(uint32_t epc, uint32_t block)
 {
    return epc - block < 0x68 ? 0x10000000u | (epc - block) : epc;
 }
+
+/* the second block's log with the patch off, for the run with it on */
+static uint32_t hook_off_b[4 * HOOK_LOG];
+static unsigned hook_off_nb;
 
 static void hook_test(struct core *c, const char *value, int exact)
 {
@@ -4201,6 +4206,31 @@ static void hook_test(struct core *c, const char *value, int exact)
    }
    check(!in_code, "none in the patch's code");
    check(late_b <= late_a + 32, "none later with the hook than without");
+   if (!value)
+   {
+      memcpy(hook_off_b, logb, sizeof(hook_off_b));
+      hook_off_nb = nb;
+   }
+   else
+   {
+      /* the same block, the same code but the hook's word, with the
+       * patch off and on: on either CPU core every interrupt is taken
+       * where, when and as without the hook */
+      unsigned m = nb < HOOK_LOG ? nb : HOOK_LOG, k = 0;
+      if (nb == hook_off_nb)
+         for (k = 0; k < m; k++)
+            if (memcmp(&hook_off_b[4 * k], &logb[4 * k], 12))
+               break;
+      if (k < m && getenv("PM_VERBOSE"))
+         printf("  interrupt %u of the hook's block: %08x %08x %04x off,"
+               " %08x %08x %04x on\n", k, (unsigned)hook_off_b[4 * k],
+               (unsigned)hook_off_b[4 * k + 1],
+               (unsigned)(hook_off_b[4 * k + 2] & 0xFFFFu),
+               (unsigned)logb[4 * k], (unsigned)logb[4 * k + 1],
+               (unsigned)(logb[4 * k + 2] & 0xFFFFu));
+      check(nb == hook_off_nb && k == m,
+            "the hook's block's interrupts are those of the patch off");
+   }
    if (getenv("PM_VERBOSE"))
       printf("  hook %s: %u and %u interrupts, %u at the hook's word, %u"
             " in the patch's code, latest %u and %u cycles after coming\n",

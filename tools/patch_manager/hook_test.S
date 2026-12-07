@@ -7,7 +7,8 @@
  * calls the routine at its offset 0x40, eight nops and `jr $ra; nop` at
  * offset 0x60 - 0x80000FE0 in the second block, where the lane's hook
  * patch puts its jump. Waits for the word at 0x400, then runs the loop
- * 40000 times in the first block and then in the second, each from root
+ * 40000 times in the first block and then in the second, and all of that
+ * again (what is logged is the second time's), each from root
  * counter 2 reset, with its interrupt at the system clock's target: 2003,
  * then 2003 + (count & 31) as each is taken, so the interrupts come at
  * every instruction of the loop in turn. The
@@ -105,6 +106,9 @@ w:	lw	$t4, 0x400($t3)
 	sw	$t4, 0x1124($t0)
 	li	$t4, 0x40
 	sw	$t4, 0x1074($t0)
+	/* twice: the first time, a dynarec makes its blocks */
+	li	$s6, 2
+twice:
 	/* the first block */
 	li	$t6, 0x80002000
 	lui	$t5, 0x8000
@@ -119,6 +123,9 @@ w:	lw	$t4, 0x400($t3)
 	bal	half
 	nop
 	sw	$t7, 0x414($t3)
+	addiu	$s6, $s6, -1
+	bnez	$s6, twice
+	nop
 	li	$t4, 1
 	sw	$t4, 0x40c($t3)
 here:	b	here
