@@ -205,6 +205,7 @@ void CPU_SetHalt(bool status);
 
 #ifdef HAVE_LIGHTREC
 void CPU_LightrecClear(uint32_t addr, uint32_t size);
+#endif
 
 /* The program has nothing to do until something changes: the time to the
  * next event passes without the processor running through it */
@@ -213,7 +214,6 @@ void CPU_Idle(void);
 /* Words of code at address were changed from outside the machine: what
  * the instruction cache and the recompiler hold of them is dropped */
 void CPU_CodeWritten(uint32_t address, uint32_t words);
-#endif
 
 /* Ranges of code the program's time does not pass in (a Patch Manager
  * patch's own code, in place of or beside the game's): the interpreter
