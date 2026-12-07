@@ -23,7 +23,7 @@ print_more = syms["rrr_gfx_entry_more"]
 
 print("/* Made by build.sh from rrr_gfx.c and rrr_gfx_stubs.S: do not edit. */")
 print("#define RRR_GFX_STATE 0x%08Xu" % syms["rrr_gfx"])
-print("#define RRR_GFX_STATE_WORDS %uu" % ((base - syms["rrr_gfx"]) // 4))
+print("#define RRR_GFX_STATE_WORDS %uu" % ((syms["rrr_gfx_state_end"] - syms["rrr_gfx"]) // 4))
 print("#define RRR_GFX_CODE 0x%08Xu" % base)
 print("#define RRR_GFX_MORE 0x%08Xu" % print_more)
 # the stubs of rrr_gfx_cull.S, by the game's word each takes the place of

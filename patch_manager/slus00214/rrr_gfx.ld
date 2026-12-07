@@ -5,9 +5,12 @@ SECTIONS
     * played while loading keeps there, what this code keeps, then the
     * code */
    . = 0x80880000;
-   .state : { rrr_gfx = .; . += 0x8000; }
+   .state : { rrr_gfx = .; . += 0x8000; rrr_gfx_state_end = .; }
    /* struct rrr_gfx's far, which rrr_gfx_cull.S reads */
    rrr_gfx_far = rrr_gfx + 12;
+   /* the code: at 0x80890000 since the version that made the cells'
+    * list anew each picture, whose code was at 0x80888000 */
+   . = 0x80890000;
    .text : { *(.text.entry) *(.text*) *(.rodata*) *(.data*) }
    /DISCARD/ : { *(.reginfo) *(.MIPS.abiflags) *(.pdr) *(.comment) *(.gnu.attributes) *(.mdebug*) *(.note*) *(.eh_frame*) }
    .bss : { *(.bss*) *(COMMON) }

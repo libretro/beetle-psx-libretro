@@ -863,6 +863,12 @@ static const patch_manager_write_t slus00214_gfx_writes[] = {
    {0x80055F44u, J(RRR_GFX_CULL_80055F44), 0x2443FFFFu}
 };
 
+/* Where earlier versions of the code were kept: the first made the
+ * cells' list anew each picture */
+static const uint32_t slus00214_gfx_old_code[] = {
+   0x80888000u
+};
+
 /* The setting is the zones either way of the camera's that are drawn;
  * the GPU draws more in a picture */
 static const patch_manager_value_t slus00214_gfx_values[] = {
@@ -930,7 +936,8 @@ static const patch_manager_patch_t slus00214_patches[] = {
       RRR_GFX_CODE,
       RRR_GFX_STATE,
       RRR_GFX_STATE + 4,
-      NULL, 0,
+      slus00214_gfx_old_code,
+      COUNT(slus00214_gfx_old_code),
       COUNT(rrr_gfx_code),
       RRR_GFX_STATE_WORDS,
       COUNT(slus00214_gfx_values),

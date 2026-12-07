@@ -23,6 +23,12 @@
  * (slus00214/rrr_gfx_cull.S keeps only that part there), which goes in
  * the game's after the sky's place and before the course's.
  *
+ * What the walk finds of the fan depends on the camera's cell, the
+ * sixteenth it faces and its zone alone, with each cell's zone a byte of
+ * the course's map: it is worked out again only when one of those
+ * changes, and each picture only the game's own cells are taken out and
+ * the rest turned before the camera.
+ *
  * Built for the R3000 and kept in patch memory; see build.sh. */
 
 #include <stddef.h>
@@ -32,6 +38,7 @@ typedef int s32;
 typedef unsigned short u16;
 typedef short s16;
 typedef signed char s8;
+typedef unsigned char u8;
 
 /* the game's: the list, a cell's zone, the course's routine, what stands
  * by it, the cars, the view into the GTE, a rotation of a vector of 32
@@ -73,6 +80,11 @@ typedef signed char s8;
 /* the place before the sky's, which is the last */
 #define OT_FAR      702
 
+/* rrr_gfx.cand[][0]: a cell's x, its y, its zone passing */
+#define CAND_X(c)   ((c) & 31)
+#define CAND_Y(c)   (((c) >> 5) & 31)
+#define CAND_OK     0x400
+
 /* Cells either way of the camera's at most */
 #define REACH       14
 #define FAN_MAX     320
@@ -102,6 +114,27 @@ struct rrr_gfx
     * distance and the cells about it, nearest first. Made once from the
     * game's table */
    s8 cell[16][FAN_MAX][2];
+   /* Each cell's zone as CellZone gives it, for the course whose map
+    * zmap_map is (0 for none yet); and for the camera's zone zok_zone,
+    * the zones' count zok_zones and the reach zok_reach, whether a zone
+    * passes the game's test reaching further (1 no, 2 yes, 0 not yet
+    * worked out). Both are the same each picture, worked out once */
+   u32 zmap_map;
+   s32 zok_zone;
+   s32 zok_zones;
+   s32 zok_reach;
+   u8 zmap[32][32];
+   u8 zok[256];
+   /* rrr_gfx_make_cand's, for the key after it: x, y and whether the
+    * zone passes (CAND_*), then the block */
+   s16 cand[FAN_MAX][2];
+   u32 cand_n;
+   u32 cand_ok;
+   s32 cand_cx;
+   s32 cand_cy;
+   u32 cand_d;
+   s32 cand_zone;
+   u32 cand_blocks;
 };
 extern struct rrr_gfx rrr_gfx;
 /* rrr_gfx.ld puts rrr_gfx_far 12 bytes in, and the code after 0x8000 */
@@ -110,10 +143,14 @@ typedef char rrr_gfx_fits[sizeof(struct rrr_gfx) <= 0x8000 ? 1 : -1];
 
 static void rrr_gfx_make_fan(void)
 {
-   u32 d, i, j, k;
+   u32 d, i, j;
    for (d = 0; d < 16; d++)
    {
+      /* the cells taken, a bit each (x and y offset by REACH) */
+      u32 taken[2 * REACH + 1];
       u32 n = 0;
+      for (i = 0; i < 2 * REACH + 1; i++)
+         taken[i] = 0;
       for (i = 0; i < 64; i++)
       {
          s32 dx = FAN[d * 128 + i * 2];
@@ -124,11 +161,9 @@ static void rrr_gfx_make_fan(void)
             s32 y = 2 * dy + (s32)(j / 3) - 1;
             if (x < -REACH || x > REACH || y < -REACH || y > REACH)
                continue;
-            for (k = 0; k < n; k++)
-               if (rrr_gfx.cell[d][k][0] == x && rrr_gfx.cell[d][k][1] == y)
-                  break;
-            if (k == n && n < FAN_MAX)
+            if (!(taken[y + REACH] & (1u << (x + REACH))) && n < FAN_MAX)
             {
+               taken[y + REACH] |= 1u << (x + REACH);
                rrr_gfx.cell[d][n][0] = (s8)x;
                rrr_gfx.cell[d][n][1] = (s8)y;
                n++;
@@ -163,11 +198,72 @@ static s32 rrr_gfx_near(s32 v)
    return (v + (v < 0 ? 0xbff : 0x400)) >> 11;
 }
 
-/* The zones of the course: as the game's 0x8002de84 has them */
+/* The course's map, which CellZone (0x8002dd6c) reads, and its zones as
+ * the game's 0x8002de84 has them */
+static u32 rrr_gfx_map(void)
+{
+   return *(const u32 *)(COURSES + (u32)COURSE * 4 + 0x30);
+}
+
 static s32 rrr_gfx_zones(void)
 {
-   u32 map = *(const u32 *)(COURSES + (u32)COURSE * 4 + 0x30);
-   return *(const s32 *)map;
+   return *(const s32 *)rrr_gfx_map();
+}
+
+/* The zones of the course's cells, as CellZone gives them */
+static void rrr_gfx_make_zmap(void)
+{
+   s32 x, y;
+   for (y = 0; y < 32; y++)
+      for (x = 0; x < 32; x++)
+         rrr_gfx.zmap[y][x] = (u8)CellZone(x, y);
+   rrr_gfx.zmap_map = rrr_gfx_map();
+   rrr_gfx.cand_ok  = 0;
+}
+
+/* The fan's cells for the camera's cell and sixteenth that are on the
+ * course, nearest first, with their blocks and whether they pass the
+ * game's zone test reaching further: the same until the camera's cell,
+ * sixteenth or zone changes, or the course */
+static void rrr_gfx_make_cand(const s16 *blocks, s32 cx, s32 cy, u32 d,
+      s32 zone, s32 zones, s32 reach)
+{
+   u32 i;
+   rrr_gfx.cand_n = 0;
+   for (i = 0; i < rrr_gfx.count[d]; i++)
+   {
+      s32 x = cx + rrr_gfx.cell[d][i][0];
+      s32 y = cy + rrr_gfx.cell[d][i][1];
+      s32 z, k, ok = CAND_OK;
+      if ((u32)x >= 32u || (u32)y >= 32u)
+         continue;
+      z = rrr_gfx.zmap[y][x];
+      if (z != zone)
+      {
+         /* the game's test (0x8002de84), reaching further */
+         if (!rrr_gfx.zok[z])
+         {
+            rrr_gfx.zok[z] = 1;
+            if (zones > 0)
+               for (k = 1; k <= reach; k++)
+                  if ((z + k) % zones == zone || (zone + k) % zones == z)
+                  {
+                     rrr_gfx.zok[z] = 2;
+                     break;
+                  }
+         }
+         ok = rrr_gfx.zok[z] == 2 ? CAND_OK : 0;
+      }
+      rrr_gfx.cand[rrr_gfx.cand_n][0] = (s16)(x | (y << 5) | ok);
+      rrr_gfx.cand[rrr_gfx.cand_n][1] = blocks[y * 32 + 30 - x];
+      rrr_gfx.cand_n++;
+   }
+   rrr_gfx.cand_cx     = cx;
+   rrr_gfx.cand_cy     = cy;
+   rrr_gfx.cand_d      = d;
+   rrr_gfx.cand_zone   = zone;
+   rrr_gfx.cand_blocks = (u32)blocks;
+   rrr_gfx.cand_ok     = 1;
 }
 
 /* A cell's place before the camera, as the game makes it (in four times
@@ -218,14 +314,27 @@ void rrr_gfx_cells(s32 near, s32 far)
       rrr_gfx.game_rows[i] = rows[i];
       rrr_gfx.more_rows[i] = 0;
    }
-   for (i = 0; i < rrr_gfx.count[d]; i++)
+   if (rrr_gfx.zmap_map != rrr_gfx_map())
+      rrr_gfx_make_zmap();
+   if (zone != rrr_gfx.zok_zone || zones != rrr_gfx.zok_zones
+         || reach != rrr_gfx.zok_reach)
    {
-      s32 x = cx + rrr_gfx.cell[d][i][0];
-      s32 y = cy + rrr_gfx.cell[d][i][1];
-      s32 z, k, block, *e;
-      if ((u32)x >= 32u || (u32)y >= 32u)
-         continue;
-      block = blocks[y * 32 + 30 - x];
+      for (i = 0; i < 256; i++)
+         rrr_gfx.zok[i] = 0;
+      rrr_gfx.cand_ok   = 0;
+      rrr_gfx.zok_zone  = zone;
+      rrr_gfx.zok_zones = zones;
+      rrr_gfx.zok_reach = reach;
+   }
+   if (!rrr_gfx.cand_ok || cx != rrr_gfx.cand_cx || cy != rrr_gfx.cand_cy
+         || d != rrr_gfx.cand_d || zone != rrr_gfx.cand_zone
+         || (u32)blocks != rrr_gfx.cand_blocks)
+      rrr_gfx_make_cand(blocks, cx, cy, d, zone, zones, reach);
+   for (i = 0; i < rrr_gfx.cand_n; i++)
+   {
+      s32 c = rrr_gfx.cand[i][0];
+      s32 x = CAND_X(c), y = CAND_Y(c);
+      s32 block = rrr_gfx.cand[i][1], *e;
       if (rrr_gfx.game_rows[y] & (1u << x))
       {
          /* the game's: for the far block alone */
@@ -233,18 +342,8 @@ void rrr_gfx_cells(s32 near, s32 far)
             rrr_gfx_far_cell(x, y, block, v);
          continue;
       }
-      z = CellZone(x, y);
-      if (z != zone)
-      {
-         /* the game's test (0x8002de84), reaching further */
-         if (zones <= 0)
-            continue;
-         for (k = 1; k <= reach; k++)
-            if ((z + k) % zones == zone || (zone + k) % zones == z)
-               break;
-         if (k > reach)
-            continue;
-      }
+      if (!(c & CAND_OK))
+         continue;
       rrr_gfx.more_rows[y] |= 1u << x;
       if (block < 0 || rrr_gfx.more >= MORE_MAX)
          continue;
