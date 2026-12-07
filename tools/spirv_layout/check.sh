@@ -1,6 +1,7 @@
 #!/bin/sh
-# Every prebuilt SPIR-V module's .info.inc must be what spirv_layout
-# writes for it today, and a stale one must be caught.
+# Every prebuilt SPIR-V module must be stripped and its .info.inc must
+# be what spirv_layout writes for it today; a stale or unstripped one
+# must be caught.
 set -e
 cd "$(dirname "$0")/../.."
 CC="${CC:-cc}"
@@ -34,6 +35,16 @@ if cmp -s "$stale" rhi/shaders_vulkan/prebuilt/copy_vram.comp.info.inc; then
 fi
 if "$TOOL" --check rhi/shaders_vulkan/prebuilt/copy_vram.comp.inc "$stale" 2>/dev/null; then
    echo "stale layout not caught"; exit 1
+fi
+
+# A module still carrying a debug instruction fails.
+sed '2s/^0x00000000,/0x00000000,0x0001013d,/' \
+   rhi/shaders_vulkan/prebuilt/copy_vram.comp.inc > "$stale"
+if cmp -s "$stale" rhi/shaders_vulkan/prebuilt/copy_vram.comp.inc; then
+   echo "negative case did not add a debug instruction"; exit 1
+fi
+if "$TOOL" --check "$stale" rhi/shaders_vulkan/prebuilt/copy_vram.comp.info.inc 2>/dev/null; then
+   echo "unstripped module not caught"; exit 1
 fi
 
 rm -rf "$(dirname "$TOOL")"

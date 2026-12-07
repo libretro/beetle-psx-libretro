@@ -13,10 +13,16 @@
  *
  * What counts as a resource follows SPIRV-Cross's
  * get_shader_resources(), which the core used to call at load time:
- * every non-Function, non-builtin variable, active or not.
+ * every non-Function, non-builtin variable, active or not. Modules are
+ * stripped of debug instructions (names, source text) first: nothing
+ * reads them, and they were an eighth of the SPIR-V the core carries.
+ * Without names there are no name-matched immutable samplers; no
+ * shader used them.
  *
+ *   spirv_layout --strip <in.inc>            drop debug instructions, in place
  *   spirv_layout <in.inc> <out.info.inc>     write
- *   spirv_layout --check <in.inc> <info.inc> compare, exit 1 if stale
+ *   spirv_layout --check <in.inc> <info.inc> compare, exit 1 if stale or
+ *                                            not stripped
  *   spirv_layout --dump <in.inc>             one line of fields, stdout
  *
  * C89. Build tool only; not part of the core. */
@@ -40,7 +46,15 @@ typedef unsigned long long u64;
 #define SL_MAX_LOCATIONS       32
 
 /* SPIR-V opcodes */
+#define SL_OP_SOURCE_CONTINUED      2
+#define SL_OP_SOURCE                3
+#define SL_OP_SOURCE_EXTENSION      4
 #define SL_OP_NAME                  5
+#define SL_OP_MEMBER_NAME           6
+#define SL_OP_STRING                7
+#define SL_OP_LINE                  8
+#define SL_OP_NO_LINE               317
+#define SL_OP_MODULE_PROCESSED      330
 #define SL_OP_ENTRY_POINT           15
 #define SL_OP_TYPE_BOOL             20
 #define SL_OP_TYPE_INT              21
@@ -101,7 +115,6 @@ struct sl_id
 {
    u32 op;        /* defining opcode, 0 if none */
    u32 at;        /* word index of the defining instruction */
-   u32 name;      /* word index of the OpName string, 0 if none */
    u32 flags;
    u32 location;
    u32 binding;
@@ -253,10 +266,6 @@ static int sl_parse(struct sl_module *m)
 
       switch (op)
       {
-         case SL_OP_NAME:
-            if (o[0] < m->bound)
-               m->ids[o[0]].name = i + 2;
-            break;
          case SL_OP_ENTRY_POINT:
             if (!m->entry_at)
             {
@@ -478,40 +487,6 @@ static int sl_struct_size(const struct sl_module *m, u32 st, u32 *size)
    return 1;
 }
 
-/* Stock sampler from a resource name; ids follow StockSampler's order. */
-static int sl_stock_sampler(const char *name, u32 *sampler)
-{
-   static const char *const names[] = {
-      "NearestClamp", "LinearClamp", "TrilinearClamp",
-      "NearestWrap",  "LinearWrap",  "TrilinearWrap",
-      "NearestShadow", "LinearShadow"
-   };
-   u32 i;
-   for (i = 0; i < sizeof(names) / sizeof(names[0]); i++)
-   {
-      if (strstr(name, names[i]))
-      {
-         *sampler = i;
-         return 1;
-      }
-   }
-   return 0;
-}
-
-static int sl_set_immutable(const struct sl_module *m,
-      struct sl_set_layout *set, u32 binding, u32 sampler)
-{
-   if (set->immutable_sampler_mask & (1u << binding))
-   {
-      if (((set->immutable_samplers >> (4 * binding)) & 0xf) != sampler)
-         return sl_fail(m, "immutable sampler mismatch");
-      return 1;
-   }
-   set->immutable_samplers     |= (u64)sampler << (4 * binding);
-   set->immutable_sampler_mask |= 1u << binding;
-   return 1;
-}
-
 static int sl_reflect(const struct sl_module *m, struct sl_layout *out)
 {
    u32 id;
@@ -530,7 +505,6 @@ static int sl_reflect(const struct sl_module *m, struct sl_layout *out)
       u32 dim        = 0xffffffffu;
       u32 sampled    = 0;
       int fp         = 0;
-      const char *name;
       struct sl_set_layout *set;
       u32 binding;
       u32 bit;
@@ -574,8 +548,6 @@ static int sl_reflect(const struct sl_module *m, struct sl_layout *out)
          sampled = sl_operand(m, img, 6);
          fp      = m->ids[st].op == SL_OP_TYPE_FLOAT;
       }
-
-      name = v->name ? (const char*)&m->w[v->name] : "";
 
       if (storage == SL_SC_INPUT && sl_interface_has(m, id))
       {
@@ -646,29 +618,87 @@ static int sl_reflect(const struct sl_module *m, struct sl_layout *out)
             set->separate_image_mask |= bit;
       }
       else if (storage == SL_SC_UNIFORM_CONSTANT && inner_op == SL_OP_TYPE_SAMPLER)
-      {
-         u32 sampler;
          set->sampler_mask |= bit;
-         if (sl_stock_sampler(name, &sampler)
-               && !sl_set_immutable(m, set, binding, sampler))
-            return 0;
-      }
       else if (storage == SL_SC_UNIFORM_CONSTANT
             && inner_op == SL_OP_TYPE_SAMPLED_IMAGE)
       {
-         u32 sampler;
          if (dim == SL_DIM_BUFFER)
             set->sampled_buffer_mask |= bit;
          else
             set->sampled_image_mask |= bit;
          if (fp)
             set->fp_mask |= bit;
-         if (dim != SL_DIM_BUFFER && sl_stock_sampler(name, &sampler)
-               && !sl_set_immutable(m, set, binding, sampler))
-            return 0;
       }
    }
    return 1;
+}
+
+/* ---- debug instructions ---- */
+
+static int sl_is_debug_op(u32 op)
+{
+   switch (op)
+   {
+      case SL_OP_SOURCE_CONTINUED:
+      case SL_OP_SOURCE:
+      case SL_OP_SOURCE_EXTENSION:
+      case SL_OP_NAME:
+      case SL_OP_MEMBER_NAME:
+      case SL_OP_STRING:
+      case SL_OP_LINE:
+      case SL_OP_NO_LINE:
+      case SL_OP_MODULE_PROCESSED:
+         return 1;
+      default:
+         break;
+   }
+   return 0;
+}
+
+/* Drops debug instructions in place; returns the new word count. Only
+ * called on a module sl_parse accepted. */
+static u32 sl_strip(u32 *w, u32 n)
+{
+   u32 i   = 5;
+   u32 out = 5;
+   while (i < n)
+   {
+      u32 wc = w[i] >> 16;
+      if (!sl_is_debug_op(w[i] & 0xffffu))
+      {
+         memmove(&w[out], &w[i], wc * sizeof(u32));
+         out += wc;
+      }
+      i += wc;
+   }
+   return out;
+}
+
+static int sl_has_debug(const struct sl_module *m)
+{
+   u32 i;
+   for (i = 5; i < m->n; i += m->w[i] >> 16)
+      if (sl_is_debug_op(m->w[i] & 0xffffu))
+         return 1;
+   return 0;
+}
+
+/* Writes words as glslc -mfmt=c does: four to a line. */
+static int sl_write_inc(const char *path, const u32 *w, u32 n)
+{
+   FILE *f = fopen(path, "wb");
+   u32 i;
+   if (!f)
+      return 0;
+   fputc('{', f);
+   for (i = 0; i < n; i++)
+   {
+      fprintf(f, "0x%08x", w[i]);
+      if (i + 1 < n)
+         fputs((i & 3) == 3 ? ",\n" : ",", f);
+   }
+   fputs("}\n", f);
+   return !fclose(f);
 }
 
 /* The renderer's hasher_init + hasher_data. */
@@ -753,7 +783,8 @@ static void sl_dump(const struct sl_layout *l, u64 hash)
 static int sl_usage(void)
 {
    fprintf(stderr,
-         "usage: spirv_layout <in.inc> <out.info.inc>\n"
+         "usage: spirv_layout --strip <in.inc>\n"
+         "       spirv_layout <in.inc> <out.info.inc>\n"
          "       spirv_layout --check <in.inc> <info.inc>\n"
          "       spirv_layout --dump <in.inc>\n");
    return 2;
@@ -774,6 +805,11 @@ int main(int argc, char **argv)
       mode = "check";
       in   = argv[2];
       out  = argv[3];
+   }
+   else if (argc == 3 && !strcmp(argv[1], "--strip"))
+   {
+      mode = "strip";
+      in   = argv[2];
    }
    else if (argc == 3 && !strcmp(argv[1], "--dump"))
    {
@@ -796,7 +832,26 @@ int main(int argc, char **argv)
       fprintf(stderr, "spirv_layout: cannot read %s\n", in);
       return 1;
    }
-   if (!sl_parse(&m) || !sl_reflect(&m, &l))
+   if (!sl_parse(&m))
+      goto done;
+
+   if (!strcmp(mode, "strip"))
+   {
+      u32 n = sl_strip((u32*)m.w, m.n);
+      if (sl_write_inc(in, m.w, n))
+         ret = 0;
+      else
+         fprintf(stderr, "spirv_layout: cannot write %s\n", in);
+      goto done;
+   }
+
+   if (!strcmp(mode, "check") && sl_has_debug(&m))
+   {
+      sl_fail(&m, "has debug instructions; run rebuild_shaders.sh");
+      goto done;
+   }
+
+   if (!sl_reflect(&m, &l))
       goto done;
 
    if (!strcmp(mode, "dump"))
