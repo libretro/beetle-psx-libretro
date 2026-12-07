@@ -2709,6 +2709,75 @@ static void stock_irq_disc(struct core *c, const char *cue, int pal,
          "the patch off again is the console as it was");
 }
 
+/* What free code reads of a device leaves the device where it was
+ * (tools/patch_manager/stock_irq_test.S with the word at 0x408): a run
+ * whose free sections read a register of every device ends, to the byte
+ * of its state, as the run whose sections are empty does - the root
+ * counters, the interrupts' times, the SPU, the CD and the console's RAM
+ * among it */
+static uint8_t *free_read_run(struct core *c, const char *value,
+      uint32_t what, size_t *size)
+{
+   uint8_t *ram, *st = NULL;
+   unsigned i;
+
+   opt_value = value;
+   if (!load(c, "pm_lane.cue"))
+      return NULL;
+   ram = (uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   for (i = 0; ram && i < 150; i++)
+   {
+      if (i == 10)
+         wr32(ram, 0x408, what);
+      if (i == 130)
+         wr32(ram, 0x408, 0);
+      c->run();
+   }
+   if (ram && rd32(ram, 0x400) > 20)
+   {
+      *size = c->serialize_size();
+      st    = (uint8_t *)calloc(1, *size);
+      if (st && !c->serialize(st, *size))
+      {
+         free(st);
+         st = NULL;
+      }
+   }
+   unload(c);
+   return st;
+}
+
+static void free_read_test(struct core *c, const char *value)
+{
+   size_t empty_size = 0, read_size = 0;
+   uint8_t *empty = free_read_run(c, value, 1, &empty_size);
+   uint8_t *read  = free_read_run(c, value, 3, &read_size);
+
+   check(empty && read, "the runs with free sections are made");
+   check(empty && read && empty_size == read_size
+         && !memcmp(empty, read, empty_size),
+         "what free code reads of the devices leaves them, the"
+         " interrupts and the console's RAM as they were");
+   if (getenv("PM_VERBOSE") && empty && read && empty_size == read_size)
+   {
+      size_t p = 32;
+      while (p + 36 <= empty_size && empty[p])
+      {
+         const uint32_t n = (uint32_t)empty[p + 32]
+            | ((uint32_t)empty[p + 33] << 8)
+            | ((uint32_t)empty[p + 34] << 16)
+            | ((uint32_t)empty[p + 35] << 24);
+         if (n > empty_size - p - 36)
+            break;
+         if (memcmp(empty + p, read + p, 36 + n))
+            printf("  section %.32s differs\n", (const char *)empty + p);
+         p += 36 + n;
+      }
+   }
+   free(empty);
+   free(read);
+}
+
 static int stock_mode(const char *core_path, const char *dynarec)
 {
    core_handle_t h = CORE_OPEN(core_path);
@@ -2749,6 +2818,8 @@ static int stock_mode(const char *core_path, const char *dynarec)
    /* (a dynarec takes an interrupt where it next stops for an event,
     * and with the console's time kept the GPU's event is never virtual:
     * against the patch off only the interpreter is held to the cycle) */
+   free_read_test(&c, NULL);
+   free_read_test(&c, "120");
    stock_irq_disc(&c, "pm_lane.cue", 0, !strcmp(dynarec, "disabled"));
    stock_irq_disc(&c, "pm_lane_pal.cue", 1, !strcmp(dynarec, "disabled"));
    extra_key = extra_value = NULL;

@@ -3,8 +3,8 @@
  * it between events. Included by cpu.c, once for each of the two builds
  * of it (as cpu_run.h is for the interpreter): the console's own, and the
  * one that knows free code (CPU_SetFreeRanges, CPU_FreeSection), chosen
- * when the dynarec is made. cpu.c defines LR_NAME(), LR_FREE, LR_NOW()
- * and LR_SET() before each inclusion. */
+ * when the dynarec is made. cpu.c defines LR_NAME(), LR_FREE, LR_NOW(),
+ * LR_NOW_READ() and LR_SET() before each inclusion. */
 
 static void LR_NAME(cop2_op)(struct lightrec_state *state, uint32_t func)
 {
@@ -118,7 +118,7 @@ static void LR_NAME(pgxp_hw_write_word)(struct lightrec_state *state,
 static uint8_t LR_NAME(hw_read_byte)(struct lightrec_state *state,
 		uint32_t opcode, void *host, uint32_t mem)
 {
-	int32_t timestamp = LR_NOW(state);
+	int32_t timestamp = LR_NOW_READ(state, mem, 1);
 	uint8_t val       = PSX_MemRead8(&timestamp, mem);
 
 	/* Calling PSX_MemRead* might update timestamp - Make sure
@@ -133,7 +133,7 @@ static uint8_t LR_NAME(hw_read_byte)(struct lightrec_state *state,
 static uint8_t LR_NAME(pgxp_hw_read_byte)(struct lightrec_state *state,
 		uint32_t opcode, void *host, uint32_t mem)
 {
-	int32_t timestamp = LR_NOW(state);
+	int32_t timestamp = LR_NOW_READ(state, mem, 1);
 	uint8_t val       = PSX_MemRead8(&timestamp, mem);
 
 	if((opcode >> 26) == OP_LB)
@@ -153,7 +153,7 @@ static uint8_t LR_NAME(pgxp_hw_read_byte)(struct lightrec_state *state,
 static uint16_t LR_NAME(hw_read_half)(struct lightrec_state *state,
 		uint32_t opcode, void *host, uint32_t mem)
 {
-	int32_t timestamp = LR_NOW(state);
+	int32_t timestamp = LR_NOW_READ(state, mem, 2);
 	uint16_t val      = PSX_MemRead16(&timestamp, mem);
 
 	/* Calling PSX_MemRead* might update timestamp - Make sure
@@ -168,7 +168,7 @@ static uint16_t LR_NAME(hw_read_half)(struct lightrec_state *state,
 static uint16_t LR_NAME(pgxp_hw_read_half)(struct lightrec_state *state,
 		uint32_t opcode, void *host, uint32_t mem)
 {
-	int32_t timestamp = LR_NOW(state);
+	int32_t timestamp = LR_NOW_READ(state, mem, 2);
 	uint16_t val      = PSX_MemRead16(&timestamp, mem);
 
 	if((opcode >> 26) == OP_LH)
@@ -188,7 +188,7 @@ static uint16_t LR_NAME(pgxp_hw_read_half)(struct lightrec_state *state,
 static uint32_t LR_NAME(hw_read_word)(struct lightrec_state *state,
 		uint32_t opcode, void *host, uint32_t mem)
 {
-	int32_t timestamp = LR_NOW(state);
+	int32_t timestamp = LR_NOW_READ(state, mem, 4);
 	uint32_t val      = PSX_MemRead32(&timestamp, mem);
 
 	/* Calling PSX_MemRead* might update timestamp - Make sure
@@ -203,7 +203,7 @@ static uint32_t LR_NAME(hw_read_word)(struct lightrec_state *state,
 static uint32_t LR_NAME(pgxp_hw_read_word)(struct lightrec_state *state,
 		uint32_t opcode, void *host, uint32_t mem)
 {
-	int32_t timestamp = LR_NOW(state);
+	int32_t timestamp = LR_NOW_READ(state, mem, 4);
 	uint32_t val      = PSX_MemRead32(&timestamp, mem);
 
 	switch (opcode >> 26)

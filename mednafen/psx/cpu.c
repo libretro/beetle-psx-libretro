@@ -2266,6 +2266,17 @@ static int32_t POLL_COLD CPU_PollStep(uint32_t pc, uint32_t new_pc,
 #define GPR_DEPRES_END ReadAbsorb[0] = back; }
 
 /* The run loop without free code: the console's, as it always was */
+/* The time free code's load at a device is made at: its own time less
+ * what the load and the bus add before the device is asked */
+static int32_t cpu_free_read_ts(uint32_t address, unsigned bytes)
+{
+   address &= addr_mask[address >> 29];
+   if (address < 0x1F801000 || address > 0x1F802FFF)
+      return cpu_free_ts;
+   return cpu_free_ts - (int32_t)((ReadFudge >> 4) & 2)
+      - PSX_ReadCost(address, bytes);
+}
+
 #define CPU_RUN_NAME CPU_RunReal
 #define CPU_RUN_FREE 0
 #define CPU_RUN_WATCH 0
@@ -2714,11 +2725,13 @@ static struct lightrec_mem_map_ops pgxp_nonhw_regs_ops = {
 #define LR_NAME(n) n
 #define LR_FREE 0
 #define LR_NOW(state) ((int32_t)lightrec_current_cycle_count(state))
+#define LR_NOW_READ(state, mem, bytes) LR_NOW(state)
 #define LR_SET(ts) lightrec_reset_cycle_count(lightrec_state, (ts))
 #include "cpu_lightrec.h"
 #undef LR_NAME
 #undef LR_FREE
 #undef LR_NOW
+#undef LR_NOW_READ
 #undef LR_SET
 
 /* The time a device access is made at: free code's is the time it is run
@@ -2735,6 +2748,21 @@ static INLINE int32_t lr_now(struct lightrec_state *state)
    return (int32_t)lightrec_current_cycle_count(state);
 }
 
+/* And a load's: so much before it as the bus adds on the way to the
+ * device, so that free code brings no device past its time */
+static INLINE int32_t lr_now_read(struct lightrec_state *state, uint32_t mem,
+      unsigned bytes)
+{
+   uint32_t c;
+   if (MDFN_LIKELY(!cpu_free_watch))
+      return (int32_t)lightrec_current_cycle_count(state);
+   if (cpu_free_section)
+      return cpu_free_section_ts - PSX_ReadCost(mem, bytes);
+   if (lightrec_in_free_block(state, &c))
+      return (int32_t)c - PSX_ReadCost(mem, bytes);
+   return (int32_t)lightrec_current_cycle_count(state);
+}
+
 static INLINE void lr_set(int32_t timestamp)
 {
    if (MDFN_LIKELY(!cpu_free_watch)
@@ -2746,11 +2774,13 @@ static INLINE void lr_set(int32_t timestamp)
 #define LR_NAME(n) n##_free
 #define LR_FREE 1
 #define LR_NOW(state) lr_now(state)
+#define LR_NOW_READ(state, mem, bytes) lr_now_read((state), (mem), (bytes))
 #define LR_SET(ts) lr_set(ts)
 #include "cpu_lightrec.h"
 #undef LR_NAME
 #undef LR_FREE
 #undef LR_NOW
+#undef LR_NOW_READ
 #undef LR_SET
 
 static uint32_t cache_ctrl_read_word(struct lightrec_state *state,

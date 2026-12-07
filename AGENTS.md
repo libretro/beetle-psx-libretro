@@ -186,7 +186,11 @@ options only while a disc that has patches is loaded.
   is taken at the close), and the GPU and DMA channels 2 and 6 do its
   work at once on a lane of their own (gpu.c "Free GPU work", dma.c "Free
   DMA"), so the game's drawing, transfers and interrupts go on as if it
-  had not been done; free code sees them idle. Nothing in a section may
+  had not been done; free code sees them idle. What free code reads of
+  a device it reads at its own time, which stands still: so much before
+  it as the bus adds on the way to the device (`PSX_ReadCost`, which
+  follows `PSX_MemRead8` to `32`), so that no device is brought past the
+  time the processor goes on from. Nothing in a section may
   wait for an interrupt. All of it exists only with a disc that has
   patches, and is chosen once as such a disc is loaded
   (`CPU_SetKeepRAM`): the run loops (`cpu_run.h` and `cpu_lightrec.h`,

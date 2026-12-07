@@ -6,21 +6,41 @@
  * CPU_FREE_FETCH() and CPU_FREE_END() before each inclusion. */
 
 /* The processor's stores: with free code, a section that puts the
- * console's RAM back is told of each first */
+ * console's RAM back is told of each first. And its loads and stores at
+ * a device: free code's are made at the time it runs at, which stands
+ * still - a load so much before it as the bus adds on the way to the
+ * device (cpu_free_read_ts), so that no device is brought past it */
 #undef CPU_WRITE_u8
 #undef CPU_WRITE_u16
 #undef CPU_WRITE_u32
+#undef CPU_READ_u8
+#undef CPU_READ_u16
+#undef CPU_READ_u32
 #if CPU_RUN_FREE
+#define CPU_FREE_STORE() \
+   do { if (MDFN_UNLIKELY(cpu_free_on)) timestamp = cpu_free_ts; } while (0)
+#define CPU_FREE_READ(a, n) (MDFN_UNLIKELY(cpu_free_on) \
+      ? (void)(timestamp = cpu_free_read_ts((a), (n))) : (void)0)
 #define CPU_WRITE_u8(ts, a, v) \
-   do { CPU_KEEP_STORE(a); WriteMemory_u8((ts), (a), (v)); } while (0)
+   do { CPU_KEEP_STORE(a); CPU_FREE_STORE(); \
+        WriteMemory_u8((ts), (a), (v)); } while (0)
 #define CPU_WRITE_u16(ts, a, v) \
-   do { CPU_KEEP_STORE(a); WriteMemory_u16((ts), (a), (v)); } while (0)
+   do { CPU_KEEP_STORE(a); CPU_FREE_STORE(); \
+        WriteMemory_u16((ts), (a), (v)); } while (0)
 #define CPU_WRITE_u32(ts, a, v, ds24) \
-   do { CPU_KEEP_STORE(a); WriteMemory_u32((ts), (a), (v), (ds24)); } while (0)
+   do { CPU_KEEP_STORE(a); CPU_FREE_STORE(); \
+        WriteMemory_u32((ts), (a), (v), (ds24)); } while (0)
+#define CPU_READ_u8(a)  (CPU_FREE_READ((a), 1), ReadMemory_u8(&timestamp, (a)))
+#define CPU_READ_u16(a) (CPU_FREE_READ((a), 2), ReadMemory_u16(&timestamp, (a)))
+#define CPU_READ_u32(a, ds24, lwc) (CPU_FREE_READ((a), (ds24) ? 3 : 4), \
+      ReadMemory_u32(&timestamp, (a), (ds24), (lwc)))
 #else
 #define CPU_WRITE_u8(ts, a, v)        WriteMemory_u8((ts), (a), (v))
 #define CPU_WRITE_u16(ts, a, v)       WriteMemory_u16((ts), (a), (v))
 #define CPU_WRITE_u32(ts, a, v, ds24) WriteMemory_u32((ts), (a), (v), (ds24))
+#define CPU_READ_u8(a)                ReadMemory_u8(&timestamp, (a))
+#define CPU_READ_u16(a)               ReadMemory_u16(&timestamp, (a))
+#define CPU_READ_u32(a, ds24, lwc)    ReadMemory_u32(&timestamp, (a), (ds24), (lwc))
 #endif
 
 static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
@@ -817,7 +837,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
           new_PC = CPU_Exception(EXCEPTION_ADEL, PC, new_PC, instr);
 	 }
          else
-          ReadMemory_u32(&timestamp, address, false, true);
+          CPU_READ_u32(address, false, true);
 	}
     END_OPF;
 
@@ -845,7 +865,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
          if(timestamp < gte_ts_done)
           timestamp = gte_ts_done;
 
-         value = ReadMemory_u32(&timestamp, address, false, true);
+         value = CPU_READ_u32(address, false, true);
          GTE_WriteDR(rt, value);
 
          if (PGXP_GetModes() & PGXP_MODE_GTE)
@@ -1674,7 +1694,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	DO_LDS();
 
 	LDWhich = rt;
-	LDValue = (int32_t)(int8_t)ReadMemory_u8(&timestamp, address);
+	LDValue = (int32_t)(int8_t)CPU_READ_u8(address);
 
 	if (PGXP_GetModes() & PGXP_MODE_MEMORY)
 		PGXP_CPU_LB(instr, LDValue, address);
@@ -1699,7 +1719,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	DO_LDS();
 
         LDWhich = rt;
-	LDValue = ReadMemory_u8(&timestamp, address);
+	LDValue = CPU_READ_u8(address);
 
 	if (PGXP_GetModes() & PGXP_MODE_MEMORY)
 		PGXP_CPU_LBU(instr, LDValue, address);
@@ -1733,7 +1753,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	 DO_LDS();
 
 	 LDWhich = rt;
-         LDValue = (int32_t)(int16_t)ReadMemory_u16(&timestamp, address);
+         LDValue = (int32_t)(int16_t)CPU_READ_u16(address);
 	}
 	if (PGXP_GetModes() & PGXP_MODE_MEMORY)
 		PGXP_CPU_LH(instr, LDValue, address);
@@ -1767,7 +1787,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	 DO_LDS();
 
 	 LDWhich = rt;
-         LDValue = ReadMemory_u16(&timestamp, address);
+         LDValue = CPU_READ_u16(address);
 	}
 
 	if (PGXP_GetModes() & PGXP_MODE_MEMORY)
@@ -1803,7 +1823,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	 DO_LDS();
 
 	 LDWhich = rt;
-         LDValue = ReadMemory_u32(&timestamp, address, false, false);
+         LDValue = CPU_READ_u32(address, false, false);
 	}
 
 	if (PGXP_GetModes() & PGXP_MODE_MEMORY)
@@ -1923,16 +1943,16 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	LDWhich = rt;
 	switch(address & 0x3)
 	{
-	 case 0: LDValue = (v & ~(0xFF << 24)) | (ReadMemory_u8(&timestamp, address & ~3) << 24);
+	 case 0: LDValue = (v & ~(0xFF << 24)) | (CPU_READ_u8(address & ~3) << 24);
 		 break;
 
-	 case 1: LDValue = (v & ~(0xFFFF << 16)) | (ReadMemory_u16(&timestamp, address & ~3) << 16);
+	 case 1: LDValue = (v & ~(0xFFFF << 16)) | (CPU_READ_u16(address & ~3) << 16);
 	         break;
 
-	 case 2: LDValue = (v & ~(0xFFFFFF << 8)) | (ReadMemory_u32(&timestamp, address & ~3, true, false) << 8);
+	 case 2: LDValue = (v & ~(0xFFFFFF << 8)) | (CPU_READ_u32(address & ~3, true, false) << 8);
 		 break;
 
-	 case 3: LDValue = (v & ~(0xFFFFFFFF << 0)) | (ReadMemory_u32(&timestamp, address & ~3, false, false) << 0);
+	 case 3: LDValue = (v & ~(0xFFFFFFFF << 0)) | (CPU_READ_u32(address & ~3, false, false) << 0);
 		 break;
 	}
 
@@ -2005,16 +2025,16 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	LDWhich = rt;
 	switch(address & 0x3)
 	{
-	 case 0: LDValue = (v & ~(0xFFFFFFFF)) | ReadMemory_u32(&timestamp, address, false, false);
+	 case 0: LDValue = (v & ~(0xFFFFFFFF)) | CPU_READ_u32(address, false, false);
 		 break;
 
-	 case 1: LDValue = (v & ~(0xFFFFFF)) | ReadMemory_u32(&timestamp, address, true, false);
+	 case 1: LDValue = (v & ~(0xFFFFFF)) | CPU_READ_u32(address, true, false);
 		 break;
 
-	 case 2: LDValue = (v & ~(0xFFFF)) | ReadMemory_u16(&timestamp, address);
+	 case 2: LDValue = (v & ~(0xFFFF)) | CPU_READ_u16(address);
 	         break;
 
-	 case 3: LDValue = (v & ~(0xFF)) | ReadMemory_u8(&timestamp, address);
+	 case 3: LDValue = (v & ~(0xFF)) | CPU_READ_u8(address);
 		 break;
 	}
 

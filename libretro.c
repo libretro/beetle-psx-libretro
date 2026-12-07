@@ -1889,6 +1889,27 @@ void MDFN_FASTCALL PSX_MemWrite32(int32_t timestamp, uint32_t A, uint32_t V)
    else if((A - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE && PatchMem)    MASMEM_WriteU32(PatchMem, PATCH_MEM_OFFSET(A), V);
 }
 
+/* What PSX_MemRead8 to 32 add to the time on the way to the device a
+ * read of bytes bytes (3 for 24 bits) at A is of: free code, whose time
+ * stands still, reads so much before its time (cpu.c), and no device is
+ * brought past it */
+int32_t PSX_ReadCost(uint32_t A, unsigned bytes)
+{
+   int32_t cost = (int32_t)DMACycleSteal;
+
+   if(A >= 0x1F801C00 && A <= 0x1F801FFF)
+      cost += bytes == 4 ? 36 : 16;
+   else if(A >= 0x1f801800 && A <= 0x1f80180F)
+      cost += bytes == 1 ? 6 : bytes == 2 ? 12 : 24;
+   else if(   (A >= 0x1F801810 && A <= 0x1F801827)
+           || (A >= 0x1F801000 && A <= 0x1F801023)
+           || (A >= 0x1F801040 && A <= 0x1F80105F)
+           || (A >= 0x1F801070 && A <= 0x1F801077)
+           || (A >= 0x1F801080 && A <= 0x1F80113F))
+      cost += 1;
+   return cost;
+}
+
 /* PSX_MemRead{8,16,24,32}: signatures take int32_t *timestamp;
  * cpu.c calls these from its ReadMemory_uN helpers. */
 uint8_t MDFN_FASTCALL PSX_MemRead8(int32_t *timestamp, uint32_t A)
