@@ -2083,7 +2083,18 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	   timestamp = next_event_ts;
 	  cpu_free_ts = timestamp;
 	 }
+	 else
 #endif
+	 /* Halted, as by a DMA, until an event: every turn from here
+	  * fetches this same instruction from the cache and uses up a
+	  * read's cycle left over or one of its own, and none passes the
+	  * event check once the event is due. So on to there at once */
+	 if(timestamp < next_event_ts && ICache[(PC & 0xFFC) >> 2].TV == PC)
+	 {
+	  ReadAbsorb[ReadAbsorbWhich] = 0;
+	  cpu_last_check_ts = next_event_ts - 1;
+	  timestamp = next_event_ts;
+	 }
 	 goto SkipNPCStuff;
 	}
 	else
