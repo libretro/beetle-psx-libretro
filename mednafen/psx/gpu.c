@@ -3350,6 +3350,10 @@ static void pm_pic_stash(unsigned x, unsigned y, unsigned w, unsigned h,
    else
       pm_pic_blit(pm_pic.mem + off, pitch, GPU.vram + off, pitch,
             w * up, h * up);
+   /* and the hardware renderer's own VRAM */
+   if (rhi_intf_is_type() != RHI_SOFTWARE)
+      rhi_intf_slot_stash((uint16_t)x, (uint16_t)y, (uint16_t)w,
+            (uint16_t)h, back);
 }
 
 /* The rectangle is about to be written: what no rectangle kept so far
@@ -3516,7 +3520,8 @@ static void pm_pic_note(uint32_t V)
       pm_pic_keep_clip(GPU.ClipX0, GPU.ClipY0, V & 1023, (V >> 10) & 1023);
 }
 
-/* All of VRAM, for the checking mode */
+/* All of VRAM, for the checking mode: the core's and, read back into the
+ * pool's room, a hardware renderer's */
 static uint64_t pm_pic_hash(void)
 {
    const uint16_t *p = GPU.vram;
@@ -3526,6 +3531,14 @@ static uint64_t pm_pic_hash(void)
    gpu_thread_drain();
    while (n--)
       h = (h ^ *p++) * 0x100000001B3ULL;
+   if (     rhi_intf_is_type() != RHI_SOFTWARE
+         && rhi_intf_read_vram(0, 0, 1024, 512, pm_pic.pool))
+   {
+      p = pm_pic.pool;
+      n = (size_t)1024 * 512;
+      while (n--)
+         h = (h ^ *p++) * 0x100000001B3ULL;
+   }
    return h;
 }
 
@@ -3543,6 +3556,8 @@ static void pm_pic_end(void)
       pm_pic_stash(r->x, r->y, r->w, r->h, true);
    }
    pm_pic.nrects = 0;
+   if (rhi_intf_is_type() != RHI_SOFTWARE)
+      rhi_intf_slot_end();
    if (pm_pic.check && pm_pic_hash() != pm_pic.check_hash)
    {
       pm_pic.mismatches++;
@@ -3732,6 +3747,8 @@ static void pm_pic_frame_end(void)
                   l->dx_start, l->dx_end, l->dmw, l->fb_x);
          }
    }
+   else if (rhi_intf_is_type() != RHI_SOFTWARE)
+      rhi_intf_slot_show(pm_pic.cur ? (int)(pm_pic.cur - pm_pic.pool_e) : -1);
    if (shown != pm_pic.shown)
       GPU.display_possibly_dirty = true;
    pm_pic.shown   = shown;
@@ -3851,10 +3868,11 @@ void GPU_Picture(uint32_t address)
    {
       case PATCH_MANAGER_PICTURE_SAVE:
          pm_pic_end();
-         if (     rhi_intf_is_type() != RHI_SOFTWARE || !pm_pic.mem
-               || pm_pic.scale != GPU.upscale_factor
+         if (     !pm_pic.mem || pm_pic.scale != GPU.upscale_factor
                || slot >= PM_PIC_SLOTS || !w || !h
-               || x + w > 1024 || y + h > 512 || !CPU_InFree())
+               || x + w > 1024 || y + h > 512 || !CPU_InFree()
+               || (rhi_intf_is_type() != RHI_SOFTWARE
+                  && !rhi_intf_slot_begin()))
             break;
          /* (so that the game's lane coming back ends it) */
          gpu_lane_set(true);
@@ -3878,12 +3896,22 @@ void GPU_Picture(uint32_t address)
             pm_pic_entry_t *e     = pm_pic_alloc(r.w, r.h);
 
             s->valid = 0;
+            /* a hardware renderer keeps the picture, under the place the
+             * pool has for it */
+            if (e && rhi_intf_is_type() != RHI_SOFTWARE
+                  && !rhi_intf_slot_capture((unsigned)(e - pm_pic.pool_e),
+                     r.x, r.y, r.w, r.h))
+            {
+               e->gen = 0;
+               e      = NULL;
+            }
             if (e)
             {
-               pm_pic_blit(pm_pic.pool + e->off, r.w * up,
-                     GPU.vram + (size_t)r.y * up * GPU.vram_pitch
-                        + (size_t)r.x * up,
-                     GPU.vram_pitch, r.w * up, r.h * up);
+               if (rhi_intf_is_type() == RHI_SOFTWARE)
+                  pm_pic_blit(pm_pic.pool + e->off, r.w * up,
+                        GPU.vram + (size_t)r.y * up * GPU.vram_pitch
+                           + (size_t)r.x * up,
+                        GPU.vram_pitch, r.w * up, r.h * up);
                s->gen   = e->gen;
                s->w     = r.w;
                s->h     = r.h;
@@ -4001,6 +4029,7 @@ int GPU_PictureStateAction(StateMem *sm, int load, int data_only, bool pixels)
          flags[i]   = s->valid | (e ? 0u : 2u);
          at[i]      = ~0u;
          if (     sm->sizing || !pixels || !s->valid || !e || !pm_pic.stage
+               || rhi_intf_is_type() != RHI_SOFTWARE
                || ((s->present - pm_pic.counter) & 0xFFFFFF) >= 0x800000
                || bytes + n > PM_PIC_DATA_MAX)
             continue;
@@ -4070,7 +4099,8 @@ int GPU_PictureStateAction(StateMem *sm, int load, int data_only, bool pixels)
       e = (flags[i] & 2) ? NULL : pm_pic_find(s->gen);
       if (e && e->w == s->w && e->h == s->h)
          s->lost = 0;
-      else if (   up == 1 && at[i] < bytes && !(at[i] & 1)
+      else if (   up == 1 && rhi_intf_is_type() == RHI_SOFTWARE
+               && at[i] < bytes && !(at[i] & 1)
                && (uint32_t)s->w * s->h * 2 <= bytes - at[i])
       {
          /* its pixels, which at the console's resolution are the

@@ -1416,6 +1416,17 @@ struct gl_renderer {
    struct gl_vram_sync vram_sync;
    struct gl_palette_cache palette_cache;
    struct gl_state_snapshot *state_snapshots[GL_STATE_SNAPSHOT_SLOTS];
+
+   /* Pictures a patch has the core present (rhi_gl_slot_*): what a
+    * picture's drawing writes over is kept in images of VRAM's own shapes
+    * and the tracking of VRAM beside them; a picture is a texture of its
+    * rectangle of fb_out, in fb_out's format. */
+   struct gl_vram_sync *slot_sync;
+   gl_texture slot_stash[GL_STATE_IMAGE_COUNT];
+   gl_texture slot_tex[RHI_SLOT_PICTURES];
+   struct gl_palette_cache slot_palette;
+   /* The picture the frame shows, counted from 1; 0 for VRAM's own */
+   unsigned slot_shown;
 };
 typedef struct gl_renderer gl_renderer;
 
@@ -3078,6 +3089,247 @@ void rhi_gl_snapshot_release(uint32_t slot, uint32_t gen)
 {
    if (rhi_gl_snapshot_valid(slot, gen))
       static_renderer.state_data->state_snapshots[slot]->generation = 0;
+}
+
+/* ---- Pictures a patch has the core present ---------------------------
+ * The core (gpu.c, "Pictures a patch has the core present") has a picture
+ * drawn where the game draws. Before that the rectangles the drawing
+ * writes are kept aside, and afterwards they are put back, so VRAM as the
+ * renderer holds it - the scaled target with its depth and mask, the
+ * native mirror, the retained CLUT and the tracking - is what it was. In
+ * between, the picture's rectangle of the scaled target is copied to a
+ * texture of its own, which the output pass samples at the display's
+ * place for the frame it is shown in. Copies are GPU copies in order with
+ * the drawing; nothing is read back. */
+
+static void gl_slot_clear(gl_renderer *renderer)
+{
+   unsigned i;
+   for (i = 0; i < GL_STATE_IMAGE_COUNT; i++)
+   {
+      glDeleteTextures(1, &renderer->slot_stash[i].id);
+      memset(&renderer->slot_stash[i], 0, sizeof(renderer->slot_stash[i]));
+   }
+   for (i = 0; i < RHI_SLOT_PICTURES; i++)
+   {
+      glDeleteTextures(1, &renderer->slot_tex[i].id);
+      memset(&renderer->slot_tex[i], 0, sizeof(renderer->slot_tex[i]));
+   }
+   renderer->slot_shown = 0;
+}
+
+#ifdef GL_READ_FRAMEBUFFER
+/* w by h texels from (sx, sy) of the source to (dx, dy) of the
+ * destination: a colour texture and, where given, the depth and mask
+ * texture that goes with it. */
+static void gl_slot_copy(gl_renderer *renderer,
+      const gl_texture *src, const gl_texture *src_depth,
+      const gl_texture *dst, const gl_texture *dst_depth,
+      GLint sx, GLint sy, GLint dx, GLint dy, GLint w, GLint h)
+{
+   GLboolean scissor;
+
+   if (gl_caps.fp_glCopyImageSubData)
+   {
+      gl_caps.fp_glCopyImageSubData(src->id, GL_TEXTURE_2D, 0, sx, sy, 0,
+            dst->id, GL_TEXTURE_2D, 0, dx, dy, 0, w, h, 1);
+      if (src_depth)
+         gl_caps.fp_glCopyImageSubData(src_depth->id, GL_TEXTURE_2D, 0,
+               sx, sy, 0, dst_depth->id, GL_TEXTURE_2D, 0, dx, dy, 0,
+               w, h, 1);
+      return;
+   }
+
+   scissor = glIsEnabled(GL_SCISSOR_TEST);
+   if (scissor)
+      glDisable(GL_SCISSOR_TEST);
+   glBindFramebuffer(GL_READ_FRAMEBUFFER, renderer->vram_sync_read_fbo);
+   glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+         GL_TEXTURE_2D, src->id, 0);
+   glReadBuffer(GL_COLOR_ATTACHMENT0);
+   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, renderer->vram_sync_draw_fbo);
+   glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+         GL_TEXTURE_2D, dst->id, 0);
+   if (src_depth)
+   {
+      glFramebufferTexture2D(GL_READ_FRAMEBUFFER,
+            GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, src_depth->id, 0);
+      glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,
+            GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, dst_depth->id, 0);
+   }
+   gl_caps.fp_glBlitFramebuffer(sx, sy, sx + w, sy + h,
+         dx, dy, dx + w, dy + h,
+         src_depth ? (GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT
+            | GL_STENCIL_BUFFER_BIT) : GL_COLOR_BUFFER_BIT, GL_NEAREST);
+   if (src_depth)
+   {
+      /* (the two are used for colour alone elsewhere) */
+      glFramebufferTexture2D(GL_READ_FRAMEBUFFER,
+            GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
+      glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,
+            GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
+   }
+   if (scissor)
+      glEnable(GL_SCISSOR_TEST);
+   glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+}
+
+/* tex as a texture of that size and format, made again only when they
+ * are not its own. */
+static bool gl_slot_texture(gl_renderer *renderer, gl_texture *tex,
+      unsigned width, unsigned height, GLenum format)
+{
+   bool made;
+
+   if (     tex->id && tex->width == width && tex->height == height
+         && tex->internal_format == format)
+      return true;
+   glDeleteTextures(1, &tex->id);
+   memset(tex, 0, sizeof(*tex));
+   made = gl_texture_init(tex, width, height, format);
+   /* The native texture is the one left bound between draws. */
+   glBindTexture(GL_TEXTURE_2D, renderer->fb_texture.id);
+   if (made)
+      return true;
+   glDeleteTextures(1, &tex->id);
+   memset(tex, 0, sizeof(*tex));
+   while (glGetError() != GL_NO_ERROR)
+      ;
+   return false;
+}
+
+bool rhi_gl_slot_begin(void)
+{
+   gl_renderer *renderer = static_renderer.state_data;
+   const gl_texture *live[GL_STATE_IMAGE_COUNT];
+   unsigned i;
+
+   if (     !rhi_gl_context_ready()
+         || (!gl_caps.fp_glCopyImageSubData && !gl_caps.fp_glBlitFramebuffer))
+      return false;
+
+   if (!renderer->slot_sync)
+      renderer->slot_sync = (struct gl_vram_sync *)
+         malloc(sizeof(*renderer->slot_sync));
+   if (!renderer->slot_sync)
+      return false;
+   gl_state_images(renderer, live);
+   for (i = 0; i < GL_STATE_IMAGE_COUNT; i++)
+      if (!gl_slot_texture(renderer, &renderer->slot_stash[i],
+               live[i]->width, live[i]->height, live[i]->internal_format))
+         return false;
+
+   if (!gl_draw_buffer_is_empty(renderer->command_buffer))
+      gl_renderer_draw(renderer);
+   *renderer->slot_sync   = renderer->vram_sync;
+   renderer->slot_palette = renderer->palette_cache;
+   gl_slot_copy(renderer, live[GL_STATE_PALETTE], NULL,
+         &renderer->slot_stash[GL_STATE_PALETTE], NULL, 0, 0, 0, 0,
+         (GLint)live[GL_STATE_PALETTE]->width,
+         (GLint)live[GL_STATE_PALETTE]->height);
+   return true;
+}
+
+void rhi_gl_slot_stash(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
+      bool back)
+{
+   gl_renderer *renderer = static_renderer.state_data;
+   const gl_texture *live[GL_STATE_IMAGE_COUNT];
+   const gl_texture *kept;
+   GLint up;
+
+   if (!rhi_gl_context_ready() || !renderer->slot_stash[GL_STATE_COLOR].id)
+      return;
+   /* what is queued is drawn before the rectangle is read, or replaced */
+   if (!gl_draw_buffer_is_empty(renderer->command_buffer))
+      gl_renderer_draw(renderer);
+   gl_state_images(renderer, live);
+   kept = renderer->slot_stash;
+   up   = (GLint)renderer->internal_upscaling;
+   if (back)
+   {
+      gl_slot_copy(renderer, &kept[GL_STATE_COLOR], &kept[GL_STATE_DEPTH],
+            live[GL_STATE_COLOR], live[GL_STATE_DEPTH],
+            x * up, y * up, x * up, y * up, w * up, h * up);
+      gl_slot_copy(renderer, &kept[GL_STATE_NATIVE], NULL,
+            live[GL_STATE_NATIVE], NULL, x, y, x, y, w, h);
+   }
+   else
+   {
+      gl_slot_copy(renderer, live[GL_STATE_COLOR], live[GL_STATE_DEPTH],
+            &kept[GL_STATE_COLOR], &kept[GL_STATE_DEPTH],
+            x * up, y * up, x * up, y * up, w * up, h * up);
+      gl_slot_copy(renderer, live[GL_STATE_NATIVE], NULL,
+            &kept[GL_STATE_NATIVE], NULL, x, y, x, y, w, h);
+   }
+}
+
+bool rhi_gl_slot_capture(unsigned slot, uint16_t x, uint16_t y,
+      uint16_t w, uint16_t h)
+{
+   gl_renderer *renderer = static_renderer.state_data;
+   GLint up;
+
+   if (!rhi_gl_context_ready() || slot >= RHI_SLOT_PICTURES)
+      return false;
+   up = (GLint)renderer->internal_upscaling;
+   if (!gl_slot_texture(renderer, &renderer->slot_tex[slot],
+            (unsigned)(w * up), (unsigned)(h * up),
+            renderer->fb_out.internal_format))
+      return false;
+   if (!gl_draw_buffer_is_empty(renderer->command_buffer))
+      gl_renderer_draw(renderer);
+   gl_slot_copy(renderer, &renderer->fb_out, NULL,
+         &renderer->slot_tex[slot], NULL, x * up, y * up, 0, 0,
+         w * up, h * up);
+   return true;
+}
+
+void rhi_gl_slot_end(void)
+{
+   gl_renderer *renderer = static_renderer.state_data;
+
+   if (!rhi_gl_context_ready() || !renderer->slot_sync
+         || !renderer->slot_stash[GL_STATE_PALETTE].id)
+      return;
+   gl_slot_copy(renderer, &renderer->slot_stash[GL_STATE_PALETTE], NULL,
+         &renderer->palette_texture, NULL, 0, 0, 0, 0,
+         (GLint)renderer->palette_texture.width,
+         (GLint)renderer->palette_texture.height);
+   renderer->vram_sync     = *renderer->slot_sync;
+   gl_vram_sync_invalidate_scaled(renderer);
+   renderer->palette_cache = renderer->slot_palette;
+}
+#else
+bool rhi_gl_slot_begin(void)
+{
+   return false;
+}
+
+void rhi_gl_slot_stash(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
+      bool back)
+{
+   (void)x; (void)y; (void)w; (void)h; (void)back;
+}
+
+bool rhi_gl_slot_capture(unsigned slot, uint16_t x, uint16_t y,
+      uint16_t w, uint16_t h)
+{
+   (void)slot; (void)x; (void)y; (void)w; (void)h;
+   return false;
+}
+
+void rhi_gl_slot_end(void)
+{
+}
+#endif
+
+void rhi_gl_slot_show(int slot)
+{
+   if (rhi_gl_context_ready())
+      static_renderer.state_data->slot_shown =
+         (slot >= 0 && slot < RHI_SLOT_PICTURES) ? (unsigned)slot + 1 : 0;
 }
 
 static void gl_vram_sync_clean_rect(gl_renderer *renderer,
@@ -6166,6 +6418,9 @@ static void gl_renderer_free(gl_renderer *renderer)
 
    gl_dt_free();
    gl_state_snapshots_clear(renderer);
+   gl_slot_clear(renderer);
+   free(renderer->slot_sync);
+   renderer->slot_sync = NULL;
 
    if (renderer->fb_out_fbo)
       glDeleteFramebuffers(1, &renderer->fb_out_fbo);
@@ -6750,6 +7005,7 @@ static bool retro_refresh_variables(gl_renderer *renderer)
 framebuffer_rescaled:
       renderer->presented_resolution = 0;
       gl_state_snapshots_clear(renderer);
+      gl_slot_clear(renderer);
       renderer->fb_out_internal_format = texture_storage;
       renderer->byte_color_storage = byte_color_storage;
       renderer->color_mode = psx_internal_color_mode;
@@ -8468,9 +8724,53 @@ void rhi_gl_finalize_frame(const void *fb, unsigned width,
             { {-1.0,  1.0}, {0,         0} },
             { { 1.0,  1.0}, {fb_width,  0} }
          };
+         /* A patch's picture for this frame: its first pixel at the
+          * display's, as wide as the display at least; rows it does not
+          * have are VRAM's, and so is a 24-bit display. The quad is the
+          * whole picture's, which the viewport cuts to the display. */
+         const gl_texture *picture = (renderer->slot_shown && !depth_24bpp
+               && !renderer->display_vram && fb_width && fb_height)
+            ? &renderer->slot_tex[renderer->slot_shown - 1] : NULL;
+         gl_output_vertex picture_slice[4];
+         bool picture_whole = false;
+         int pass;
 
-         if (renderer->output_buffer)
+         if (picture && (!picture->id || picture->width
+                  < (uint32_t)fb_width * renderer->internal_upscaling))
+            picture = NULL;
+         if (picture)
          {
+            const float pw = (float)picture->width
+               / (float)renderer->internal_upscaling;
+            const float ph = (float)picture->height
+               / (float)renderer->internal_upscaling;
+            gl_output_vertex over[4] =
+            {
+               { {-1.0, 0.0}, {0,                 VRAM_HEIGHT} },
+               { { 0.0, 0.0}, {VRAM_WIDTH_PIXELS, VRAM_HEIGHT} },
+               { {-1.0, 1.0}, {0,                 0} },
+               { { 0.0, 1.0}, {VRAM_WIDTH_PIXELS, 0} }
+            };
+            over[1].position[0] = over[3].position[0] =
+               -1.0f + 2.0f * pw / (float)fb_width;
+            over[0].position[1] = over[1].position[1] =
+               1.0f - 2.0f * ph / (float)fb_height;
+            picture_whole = ph >= (float)fb_height;
+            memcpy(picture_slice, over, sizeof(picture_slice));
+         }
+
+         /* VRAM's rows, unless the picture has them all; then the
+          * picture's */
+         for (pass = picture_whole ? 1 : 0; pass < (picture ? 2 : 1); pass++)
+         {
+            if (pass)
+            {
+               glActiveTexture(GL_TEXTURE1);
+               glBindTexture(GL_TEXTURE_2D, picture->id);
+               fb_x_start = 0;
+               fb_y_start = 0;
+               memcpy(slice, picture_slice, sizeof(slice));
+            }
             gl_draw_buffer_push_slice(renderer->output_buffer, &slice, 4,
                   sizeof(gl_output_vertex));
 

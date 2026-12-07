@@ -192,6 +192,25 @@ bool rhi_intf_snapshot_valid(uint32_t slot, uint32_t gen);
 bool rhi_intf_snapshot_restore(uint32_t slot, uint32_t gen);
 void rhi_intf_snapshot_release(uint32_t slot, uint32_t gen);
 
+/* Pictures a patch has the core present, with a hardware renderer (gpu.c,
+ * "Pictures a patch has the core present"; rectangles are VRAM's, in the
+ * console's pixels). Between slot_begin, false where the renderer cannot
+ * keep a picture, and slot_end the core has a picture drawn where the
+ * game draws: slot_stash keeps a rectangle aside before it is written
+ * and, with back, puts it back, so that after slot_end the renderer's
+ * VRAM is what it was at slot_begin; slot_capture keeps the rectangle as
+ * picture slot (below RHI_SLOT_PICTURES) at the internal resolution.
+ * slot_show names the picture the frames from the next finalize on show
+ * at the display's place instead of VRAM, -1 for none. */
+#define RHI_SLOT_PICTURES 32
+bool rhi_intf_slot_begin(void);
+void rhi_intf_slot_stash(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
+                         bool back);
+bool rhi_intf_slot_capture(unsigned slot, uint16_t x, uint16_t y,
+                           uint16_t w, uint16_t h);
+void rhi_intf_slot_end(void);
+void rhi_intf_slot_show(int slot);
+
 double rhi_common_get_timing_fps(void);
 /* The console's own vertical blank rate, as the core reports it */
 double rhi_console_timing_fps(void);

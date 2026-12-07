@@ -195,10 +195,15 @@ options only while a disc that has patches is loaded.
   `PMPICD` with their pixels at the console's resolution where another
   run of the core may load the state); a picture a load cannot bring back
   shows the one shown last. The copies are records of the GPU thread's
-  ring: the emulation thread waits for none. Software renderer only so
-  far: on the others SAVE is refused, and the patch shows the game's own
+  ring: the emulation thread waits for none. The OpenGL renderer keeps
+  the pictures itself (`rhi_intf_slot_*`): what the drawing writes is
+  kept aside and put back by GPU copies, in the renderer's VRAM and, with
+  the Software Framebuffer, in the core's too, and a picture is a texture
+  the output pass samples. Its savestates have the slots without pixels.
+  With Vulkan SAVE is refused, and the patch shows the game's own
   pictures. `tools/patch_manager/run.sh` (`picture`) holds the core to
-  all of it.
+  all of it, `tools/patch_manager/picture_hw.sh` the OpenGL renderer
+  through glhost.
 - **A patch's own work takes none of the console's time.** Its code is a
   free range of the CPU (`patch_manager_free_ranges`, `CPU_SetFreeRanges`:
   run on the interpreter and on lightrec with no cycles, its fetches not

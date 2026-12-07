@@ -3401,6 +3401,41 @@ static int picture_mode(const char *core_path, const char *dynarec)
    return failures != 0;
 }
 
+/* The lane's disc and the picture program as the BIOS, in the directory
+ * the host is run in, for a host that cannot write the console's RAM
+ * (tools/patch_manager/picture_hw.sh): each of up to four arguments
+ * "blank:what:lead:picture" has the program do what (hexadecimal, see
+ * picture_test.S) at that vertical blank. */
+static int picture_files(int n, char **spec)
+{
+   static uint32_t words[sizeof(picture_program)
+      / sizeof(picture_program[0])];
+   const unsigned count = sizeof(words) / sizeof(words[0]);
+   int i;
+
+   memcpy(words, picture_program, sizeof(words));
+   for (i = 0; i < n && i < 4; i++)
+   {
+      unsigned long at = 0, what = 0, lead = 0, scene = 0;
+      if (sscanf(spec[i], "%lu:%lx:%lu:%lu", &at, &what, &lead, &scene) < 2)
+      {
+         printf("FAIL: %s is not blank:what:lead:picture\n", spec[i]);
+         return 1;
+      }
+      words[2 + 4 * i] = (uint32_t)at;
+      words[3 + 4 * i] = (uint32_t)what;
+      words[4 + 4 * i] = (uint32_t)lead;
+      words[5 + 4 * i] = (uint32_t)scene;
+   }
+   if (!write_bios(words, count)
+         || !write_disc("pm_lane", "cdrom:SLUS_Z00.0Z;1"))
+   {
+      printf("FAIL: cannot write the BIOS or the disc\n");
+      return 1;
+   }
+   return 0;
+}
+
 int main(int argc, char **argv)
 {
    int r;
@@ -3428,6 +3463,8 @@ int main(int argc, char **argv)
       r = stock_mode(argv[2], argv[3]);
    else if (argc == 4 && !strcmp(argv[1], "picture"))
       r = picture_mode(argv[2], argv[3]);
+   else if (argc >= 3 && !strcmp(argv[1], "picture-files"))
+      return picture_files(argc - 2, argv + 2);
    else
    {
       printf("usage: %s unit <serial> | core <core> <serial>"
@@ -3435,7 +3472,8 @@ int main(int argc, char **argv)
             " | pmem-pgxp <core> <serial> <dynarec>"
             " | wait <core> <serial> <dynarec> | clock <core> <dynarec>"
             " | free <core> <serial> <dynarec> | stock <core> <dynarec>"
-            " | picture <core> <dynarec>\n",
+            " | picture <core> <dynarec>"
+            " | picture-files <blank:what:lead:picture>...\n",
             argv[0]);
       return 2;
    }
