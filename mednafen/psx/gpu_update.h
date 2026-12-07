@@ -659,6 +659,7 @@ TheEnd:
       /* The event keeps its regular EventCycles cadence but goes
        * virtual until the end of the line: nothing it would do there
        * changes anything, and the CPU need not stop for it. */
+      GPU_Unlazy();
       GPU.idle_virtual  = true;
       GPU.idle_last     = sys_timestamp;
       GPU.idle_line_end = sys_timestamp + next_dt;
@@ -674,6 +675,31 @@ TheEnd:
       DMA_WakeVirtual();
       GPU.idle_virtual = false;
       PSX_EventVirtual(PSX_EVENT_GPU, false);
+   }
+
+   /* Drawing, the next update short of the part's end: nothing that
+    * update or those after it up to the end do is seen without a
+    * register's read or write, which brings the GPU up to date first, or
+    * DMA's update, an event of its own; and none of them can make an
+    * interrupt, no timer counting the dot clock. The processor goes on
+    * to the part's end */
+   if (mode == GPU_UPD_EVENT)
+   {
+      if (next_dt > EventCycles
+            && !TIMER_DotClockActive()
+            && !(GPU_UPDATE_STOCK && gpu_stock.on)
+            && !gpu_fifo_irq_word())
+      {
+         const int32_t end = sys_timestamp + next_dt;
+         if (!GPU.lazy || GPU.lazy_end != end)
+         {
+            GPU.lazy     = true;
+            GPU.lazy_end = end;
+            PSX_EventLazy(PSX_EVENT_GPU, true);
+         }
+      }
+      else
+         GPU_Unlazy();
    }
 
    if (next_dt > EventCycles) next_dt = EventCycles;

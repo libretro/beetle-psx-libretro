@@ -1573,6 +1573,8 @@ void GPU_Power(void)
    GPU.idle_virtual = false;
    GPU.idle_last = 0;
    GPU.idle_line_end = 0;
+   GPU.lazy = false;
+   GPU.lazy_end = 0;
    GPU.idle_write_seen = false;
    GPU.idle_streak = 0;
 
@@ -1588,6 +1590,7 @@ void GPU_ResetTS(void)
     * rebase point, so lastts is the amount every timestamp loses. */
    GPU.idle_last -= GPU.lastts;
    GPU.idle_line_end -= GPU.lastts;
+   GPU.lazy_end -= GPU.lastts;
    GPU.lastts = 0;
 }
 
@@ -2013,6 +2016,8 @@ static INLINE void GPU_WriteCB(uint32_t InData, uint32_t addr,
       PGXP_WriteFIFO(pv ? pv : (PGXP_value *)&none,
             GPU_BlitterFIFO.write_pos);
    }
+   if ((InData >> 24) == 0x1F)
+      GPU_Unlazy();
    FastFIFO_Write(&GPU_BlitterFIFO, InData);
 
    if(GPU_BlitterFIFO.in_count && GPU.InCmd != INCMD_FBREAD)
@@ -2049,6 +2054,7 @@ static INLINE void gpu_write(const int32_t timestamp, uint32_t A, uint32_t V,
       if (lanes)
          gpu_lane_set(false);
       GPU.idle_write_seen = true;
+      GPU_Unlazy();
       if(GPU.idle_virtual)
          GPU_WakeFromIdle(true);
    }
@@ -3622,6 +3628,32 @@ int32_t GPU_IdleLineEnd(void)
    return GPU.idle_line_end;
 }
 
+int32_t GPU_LazyEnd(void)
+{
+   return GPU.lazy_end;
+}
+
+void GPU_Unlazy(void)
+{
+   if (!GPU.lazy)
+      return;
+   GPU.lazy = false;
+   PSX_EventLazy(PSX_EVENT_GPU, false);
+}
+
+/* Whether a GPU's update between the ends of a line's part can make an
+ * interrupt: GP0(1Fh) waiting in the FIFO, as far as a word's top byte
+ * says (a parameter that looks like it only keeps the event real) */
+static INLINE bool gpu_fifo_irq_word(void)
+{
+   uint32_t i;
+   for (i = 0; i < GPU_BlitterFIFO.in_count; i++)
+      if ((GPU_BlitterFIFO.data[(GPU_BlitterFIFO.read_pos + i)
+               & FASTFIFO_SIZE_MASK] >> 24) == 0x1F)
+         return true;
+   return false;
+}
+
 static void GPU_WakeVirtualGame(void)
 {
    if(!GPU.idle_virtual)
@@ -3868,6 +3900,8 @@ void GPU_RestoreStateP1(bool load, bool sizing)
       GPU.idle_virtual = false;
       PSX_EventVirtual(PSX_EVENT_GPU, false);
    }
+   if (load)
+      GPU_Unlazy();
 
    /* A managed state that took a snapshot carries the GPU's VRAM there:
     * the readback below would only fetch what the snapshot holds. */

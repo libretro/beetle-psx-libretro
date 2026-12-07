@@ -279,6 +279,13 @@ struct PS_GPU
     * draws does not pay a wake for every one. */
    bool idle_write_seen;
    uint8_t idle_streak;
+   /* While it draws, between the ends of a line's two parts: its event
+    * is lazy (PSX_EventLazy), nothing it does there being seen but
+    * through a device's register, which brings it up to date first.
+    * lazy_end is where the part ends, where the processor stops. Not
+    * saved: a load makes it real */
+   bool lazy;
+   int32_t lazy_end;
 
    bool sl_zero_reached;
 
@@ -396,6 +403,10 @@ extern PSX_ENTRY void (*GPU_WakeVirtual)(void);
 /* True while the GPU's event is virtual. */
 bool GPU_EventVirtual(void);
 int32_t GPU_IdleLineEnd(void);
+/* Where a lazy GPU's line part ends (GPU.lazy) */
+int32_t GPU_LazyEnd(void);
+/* Its event real again: a write that may change what makes it lazy */
+void GPU_Unlazy(void);
 
 /* Used by rhi_lib_gl.c to access the VRAM contents and
  * to drive state restore points. */

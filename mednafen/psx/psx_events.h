@@ -33,6 +33,10 @@ void PSX_SetEventNT(const int type, const int32_t next_timestamp);
 /* Mark an event virtual (the CPU does not stop for it) or real. */
 void PSX_EventVirtual(const int type, bool virt);
 bool PSX_AnyEventVirtual(void);
+/* A device's event the processor need not stop for: the handler runs it
+ * as ever, at its own time, where the processor next stops for another
+ * event or reaches a device (the GPU's while it draws, GPU_LazyEnd) */
+void PSX_EventLazy(const int type, bool lazy);
 
 /* Bring every virtual device back to its regular cadence. from_cpu: the
  * caller is the running CPU core (an I/O write), so the virtual events

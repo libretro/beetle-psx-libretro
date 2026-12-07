@@ -1523,6 +1523,9 @@ static struct event_list_entry events[PSX_EVENT__COUNT];
  * real again itself (the GPU at the end of the line, DMA when the GPU
  * does), or a write wakes every virtual device at once. */
 static uint32_t virtual_events;
+/* Events the processor goes past, run as ever where it next stops or
+ * reaches a device (PSX_EventLazy) */
+static uint32_t lazy_events;
 
 /* Where the processor stops next: the first event that is not virtual,
  * or the end of the line an idle GPU's virtual events lead to, which is
@@ -1532,18 +1535,30 @@ static INLINE int32_t FirstRealEventTS(void)
    struct event_list_entry *e = events[PSX_EVENT__SYNFIRST].next;
    int32_t ts;
 
-   while(virtual_events & (1U << e->which))
+   while((virtual_events | lazy_events) & (1U << e->which))
       e = e->next;
 
    ts = e->event_time;
    if((virtual_events & (1U << PSX_EVENT_GPU)) && GPU_IdleLineEnd() < ts)
       ts = GPU_IdleLineEnd();
+   if((lazy_events & (1U << PSX_EVENT_GPU)) && GPU_LazyEnd() < ts)
+      ts = GPU_LazyEnd();
    return ts;
 }
 
 bool PSX_AnyEventVirtual(void)
 {
    return virtual_events != 0;
+}
+
+void PSX_EventLazy(const int type, bool lazy)
+{
+   if(lazy)
+      lazy_events |= 1U << type;
+   else
+      lazy_events &= ~(1U << type);
+
+   CPU_SetEventNT(FirstRealEventTS() & RunningNT);
 }
 
 void PSX_EventVirtual(const int type, bool virt)
@@ -1605,6 +1620,7 @@ static void EventReset(void)
    unsigned i;
 
    virtual_events = 0;
+   lazy_events = 0;
    for(i = 0; i < PSX_EVENT__COUNT; i++)
    {
       events[i].which = i;
@@ -1850,7 +1866,7 @@ void MDFN_FASTCALL PSX_MemWrite8(int32_t timestamp, uint32_t A, uint32_t V)
       if(A >= 0x1F801050 && A <= 0x1F80105F){ SIO_Write(timestamp, A, V); return; }
       if(A >= 0x1F801070 && A <= 0x1F801077){ IRQ_Write(A, V); return; }
       if(A >= 0x1F801080 && A <= 0x1F8010FF){ DMA_Write(timestamp, A, V); return; }
-      if(A >= 0x1F801100 && A <= 0x1F80113F){ TIMER_Write(timestamp, A, V); return; }
+      if(A >= 0x1F801100 && A <= 0x1F80113F){ GPU_Unlazy(); TIMER_Write(timestamp, A, V); return; }
    }
    if(A >= 0x1F000000 && A <= 0x1F7FFFFF)   return;
    if(A == 0xFFFE0130)                      CPU_SetBIU(PSX_CPU, V);
@@ -1882,7 +1898,7 @@ void MDFN_FASTCALL PSX_MemWrite16(int32_t timestamp, uint32_t A, uint32_t V)
       if(A >= 0x1F801050 && A <= 0x1F80105F){ SIO_Write(timestamp, A, V); return; }
       if(A >= 0x1F801070 && A <= 0x1F801077){ IRQ_Write(A, V); return; }
       if(A >= 0x1F801080 && A <= 0x1F8010FF){ DMA_Write(timestamp, A, V); return; }
-      if(A >= 0x1F801100 && A <= 0x1F80113F){ TIMER_Write(timestamp, A, V); return; }
+      if(A >= 0x1F801100 && A <= 0x1F80113F){ GPU_Unlazy(); TIMER_Write(timestamp, A, V); return; }
    }
    if(A >= 0x1F000000 && A <= 0x1F7FFFFF)   return;
    if(A == 0xFFFE0130)                      CPU_SetBIU(PSX_CPU, V);
@@ -1914,7 +1930,7 @@ void MDFN_FASTCALL PSX_MemWrite24(int32_t timestamp, uint32_t A, uint32_t V)
       if(A >= 0x1F801050 && A <= 0x1F80105F){ SIO_Write(timestamp, A, V); return; }
       if(A >= 0x1F801070 && A <= 0x1F801077){ IRQ_Write(A, V); return; }
       if(A >= 0x1F801080 && A <= 0x1F8010FF){ DMA_Write(timestamp, A, V); return; }
-      if(A >= 0x1F801100 && A <= 0x1F80113F){ TIMER_Write(timestamp, A, V); return; }
+      if(A >= 0x1F801100 && A <= 0x1F80113F){ GPU_Unlazy(); TIMER_Write(timestamp, A, V); return; }
    }
    if(A >= 0x1F000000 && A <= 0x1F7FFFFF)   return;
    if(A == 0xFFFE0130)                      CPU_SetBIU(PSX_CPU, V);
@@ -1948,7 +1964,7 @@ void MDFN_FASTCALL PSX_MemWrite32(int32_t timestamp, uint32_t A, uint32_t V)
       if(A == PATCH_MANAGER_IDLE_PORT){ if (patch_manager_game()) CPU_Idle(); return; }
       if(A >= 0x1F801070 && A <= 0x1F801077){ IRQ_Write(A, V); return; }
       if(A >= 0x1F801080 && A <= 0x1F8010FF){ DMA_Write(timestamp, A, V); return; }
-      if(A >= 0x1F801100 && A <= 0x1F80113F){ TIMER_Write(timestamp, A, V); return; }
+      if(A >= 0x1F801100 && A <= 0x1F80113F){ GPU_Unlazy(); TIMER_Write(timestamp, A, V); return; }
       /* (after every device, whose writes it then costs nothing) */
       if(A == PATCH_MANAGER_FREE_PORT){ if (patch_manager_game()) CPU_FreeSection(V > 3 ? 1 : V, timestamp); return; }
       if(A == PATCH_MANAGER_PICTURE_PORT){ if (patch_manager_game()) GPU_Picture(V); return; }
