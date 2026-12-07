@@ -2541,7 +2541,14 @@ static INLINE void GPU_WriteCB(uint32_t InData, uint32_t addr)
       return;
 
    if(PGXP_enabled())
-      PGXP_WriteFIFO(ReadMem(addr), GPU_BlitterFIFO.write_pos);
+   {
+      /* A word from where PGXP keeps nothing (patch memory) has no
+       * value of its own */
+      static const PGXP_value none;
+      PGXP_value *pv = ReadMem(addr);
+      PGXP_WriteFIFO(pv ? pv : (PGXP_value *)&none,
+            GPU_BlitterFIFO.write_pos);
+   }
    FastFIFO_Write(&GPU_BlitterFIFO, InData);
 
    if(GPU_BlitterFIFO.in_count && GPU.InCmd != INCMD_FBREAD)

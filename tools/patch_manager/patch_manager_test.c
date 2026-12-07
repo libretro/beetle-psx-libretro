@@ -33,8 +33,10 @@
  *      no other.
  *
  *   patch_manager_test pmem <core> <serial> <dynarec>
+ *   patch_manager_test pmem-pgxp <core> <serial> <dynarec>
  *      Patch memory, with the core's dynarec option at dynarec
- *      ("disabled" for the interpreter, "execute" for lightrec). The BIOS
+ *      ("disabled" for the interpreter, "execute" for lightrec); the
+ *      second mode with PGXP on. The BIOS
  *      image is pmem_test.S: without patches nothing answers at 0x00800000
  *      and DMA from there is a bus error, as before; with a disc of that
  *      serial in, code in RAM calls code in patch memory with one jal and
@@ -836,6 +838,8 @@ static const char *opt_value;
 /* one more option, for the CPU's dynarec */
 static const char *extra_key;
 static const char *extra_value;
+/* PGXP's mode, NULL for the core's own */
+static const char *pgxp_mode;
 /* a frontend that takes states of a size the core gives, as RetroArch */
 static int variable_size;
 static bool opt_updated;
@@ -850,10 +854,12 @@ static const char *cpu_scale;
 #define OPT_CPU_FREQ_SCALE "beetle_psx_hw_cpu_freq_scale"
 #define OPT_CPU_DYNAREC    "beetle_psx_hw_cpu_dynarec"
 #define OPT_LANE_TIME      "beetle_psx_hw_patch_lane_time"
+#define OPT_PGXP_MODE      "beetle_psx_hw_pgxp_mode"
 #else
 #define OPT_CPU_FREQ_SCALE "beetle_psx_cpu_freq_scale"
 #define OPT_CPU_DYNAREC    "beetle_psx_cpu_dynarec"
 #define OPT_LANE_TIME      "beetle_psx_patch_lane_time"
+#define OPT_PGXP_MODE      "beetle_psx_pgxp_mode"
 #endif
 /* every patch's option starts at the patch's default */
 static int defaults_ok;
@@ -941,6 +947,11 @@ static bool RETRO_CALLCONV host_env(unsigned cmd, void *data)
                && !strcmp(var->key, extra_key))
          {
             var->value = extra_value;
+            return true;
+         }
+         if (var->key && pgxp_mode && !strcmp(var->key, OPT_PGXP_MODE))
+         {
+            var->value = pgxp_mode;
             return true;
          }
          if (var->key && cpu_scale
@@ -2836,8 +2847,15 @@ int main(int argc, char **argv)
       r = unit(argv[2]);
    else if (argc == 4 && !strcmp(argv[1], "core"))
       r = core_test(argv[2], argv[3]);
-   else if (argc == 5 && !strcmp(argv[1], "pmem"))
+   else if (argc == 5 && (!strcmp(argv[1], "pmem")
+            || !strcmp(argv[1], "pmem-pgxp")))
+   {
+      /* with PGXP on, the words of a list in patch memory go to the GPU
+       * with no PGXP value of their own */
+      if (argv[1][4])
+         pgxp_mode = "memory only";
       r = pmem_test(argv[2], argv[3], argv[4]);
+   }
    else if (argc == 5 && !strcmp(argv[1], "wait"))
       r = wait_test(argv[2], argv[3], argv[4]);
    else if (argc == 4 && !strcmp(argv[1], "clock"))
@@ -2850,6 +2868,7 @@ int main(int argc, char **argv)
    {
       printf("usage: %s unit <serial> | core <core> <serial>"
             " | pmem <core> <serial> <dynarec>"
+            " | pmem-pgxp <core> <serial> <dynarec>"
             " | wait <core> <serial> <dynarec> | clock <core> <dynarec>"
             " | free <core> <serial> <dynarec> | stock <core> <dynarec>\n",
             argv[0]);
