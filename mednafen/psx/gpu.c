@@ -397,10 +397,17 @@ static bool    loan_short;
  * console's resolution, or repeats the picture shown last.
  *
  * All of it is reached only from the paths a disc with patches runs. */
-#define PM_PIC_SLOTS     8
-#define PM_PIC_POOL      32
+#define PM_PIC_SLOTS     16
+/* the slots' pictures, the one on show, one being drawn and two more: as
+ * many images as a hardware renderer keeps (by this index, below
+ * RHI_SLOT_PICTURES) */
+#define PM_PIC_POOL      20
+/* VRAM planes the pool has at the internal resolution: 20 pictures of
+ * 320x240 */
+#define PM_PIC_PLANES    3
 #define PM_PIC_RECTS     17
-#define PM_PIC_DATA_MAX  0x100000u
+/* (sixteen pictures of 320x240 at the console's resolution) */
+#define PM_PIC_DATA_MAX  0x258000u
 
 typedef struct pm_pic_rect
 {
@@ -3798,13 +3805,14 @@ static void pm_pic_fit(bool on)
       memset(&pm_pic, 0, sizeof(pm_pic));
       return;
    }
-   pm_pic.mem = (uint16_t *)malloc((3 * plane + PM_PIC_DATA_MAX / 2)
+   pm_pic.mem = (uint16_t *)malloc(((1 + PM_PIC_PLANES) * plane
+         + PM_PIC_DATA_MAX / 2)
          * sizeof(uint16_t));
    if (!pm_pic.mem)
       return;
    pm_pic.scale      = (uint8_t)scale;
    pm_pic.pool       = pm_pic.mem + plane;
-   pm_pic.pool_words = 2 * plane;
+   pm_pic.pool_words = PM_PIC_PLANES * plane;
    pm_pic.stage      = pm_pic.pool + pm_pic.pool_words;
    /* numbers no other run of the core gives its pictures */
    if (!pm_pic.gen_next)
@@ -3983,12 +3991,20 @@ int GPU_PictureStateAction(StateMem *sm, int load, int data_only, bool pixels)
       SFVARN(counter, "counter"),
       SFVARN(bytes, "bytes"),
       SFARRAY32N(shown, 2, "shown"),
-      SFARRAY32N(gen_lo, PM_PIC_SLOTS, "gen_lo"),
-      SFARRAY32N(gen_hi, PM_PIC_SLOTS, "gen_hi"),
-      SFARRAY32N(present, PM_PIC_SLOTS, "present"),
-      SFARRAY32N(wh, PM_PIC_SLOTS, "wh"),
-      SFARRAY32N(flags, PM_PIC_SLOTS, "flags"),
-      SFARRAY32N(at, PM_PIC_SLOTS, "at"),
+      /* slots 0..7, and those after them under names of their own, so
+       * that states of either count load in the other's core */
+      SFARRAY32N(gen_lo, 8, "gen_lo"),
+      SFARRAY32N(gen_hi, 8, "gen_hi"),
+      SFARRAY32N(present, 8, "present"),
+      SFARRAY32N(wh, 8, "wh"),
+      SFARRAY32N(flags, 8, "flags"),
+      SFARRAY32N(at, 8, "at"),
+      SFARRAY32N(gen_lo + 8, PM_PIC_SLOTS - 8, "gen_lo2"),
+      SFARRAY32N(gen_hi + 8, PM_PIC_SLOTS - 8, "gen_hi2"),
+      SFARRAY32N(present + 8, PM_PIC_SLOTS - 8, "present2"),
+      SFARRAY32N(wh + 8, PM_PIC_SLOTS - 8, "wh2"),
+      SFARRAY32N(flags + 8, PM_PIC_SLOTS - 8, "flags2"),
+      SFARRAY32N(at + 8, PM_PIC_SLOTS - 8, "at2"),
       SFEND
    };
    SFORMAT Data[3];
@@ -4060,6 +4076,8 @@ int GPU_PictureStateAction(StateMem *sm, int load, int data_only, bool pixels)
 
    magic = 0;
    bytes = 0;
+   /* (a state of fewer slots has nothing for the rest) */
+   memset(flags, 0, sizeof(flags));
    ret  &= MDFNSS_StateActionOptional(sm, load, data_only, Regs, "PMPIC");
    pm_pic_clear();
    pm_pic.counter = 0;

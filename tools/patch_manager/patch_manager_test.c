@@ -2937,7 +2937,7 @@ static const uint32_t picture_program[] = {
    0x3C030500u, 0x32020200u, 0x10400002u, 0x00000000u, 0x0000B825u, 0x32020280u,
    0x10400003u, 0x00000000u, 0x3C030503u, 0x3463C000u, 0xAD031814u, 0x8D42042Cu,
    0x00000000u, 0x1440FFFFu, 0x2442FFFFu, 0x32020080u, 0x10400006u, 0x00000000u,
-   0x8D450430u, 0x0FF00129u, 0x340600F0u, 0x100000AEu, 0x00000000u, 0x3C028000u,
+   0x8D450430u, 0x0FF0012Eu, 0x340600F0u, 0x100000B3u, 0x00000000u, 0x3C028000u,
    0xAD021810u, 0x24020280u, 0xAD021810u, 0x3C020100u, 0x34420280u, 0xAD021810u,
    0x3C020080u, 0x34420100u, 0xAD021810u, 0x3C020211u, 0x34422233u, 0xAD021810u,
    0x240202C0u, 0xAD021810u, 0x3C030010u, 0x34630010u, 0xAD031810u, 0x3C020244u,
@@ -2945,43 +2945,45 @@ static const uint32_t picture_program[] = {
    0x34020002u, 0xAD022068u, 0x25640100u, 0x0000A025u, 0x0000A825u, 0x0000C825u,
    0x00007825u, 0x00007025u, 0x32020010u, 0x10400006u, 0x00000000u, 0x34020004u,
    0xAD620100u, 0x34020001u, 0xAD620104u, 0xAD042064u, 0x8D122064u, 0x32020001u,
-   0x1040006Eu, 0x00000000u, 0x34020001u, 0xAD620100u, 0x340203E8u, 0xAD620104u,
+   0x10400073u, 0x00000000u, 0x34020001u, 0xAD620100u, 0x340203E8u, 0xAD620104u,
    0x3C02000Au, 0x34420064u, 0xAD620108u, 0x34020007u, 0xAD62010Cu, 0xAD042064u,
-   0x8D6F010Cu, 0x00009825u, 0x00131A00u, 0x34630001u, 0xAD630100u, 0xAD770104u,
-   0xAD760108u, 0xAD60010Cu, 0x32020008u, 0x14400002u, 0x00000000u, 0xAD042064u,
-   0x8D62010Cu, 0x0014A040u, 0x0282A025u, 0x32020400u, 0x14400046u, 0x00000000u,
-   0x02602825u, 0x0FF00129u, 0x00173402u, 0x32020002u, 0x1040002Au, 0x00000000u,
-   0x3C0202FFu, 0x3442FFFFu, 0xAD021810u, 0x34020200u, 0xAD021810u, 0x3C030010u,
-   0x34630010u, 0xAD031810u, 0x3C02A000u, 0xAD021810u, 0x34020210u, 0xAD021810u,
-   0x3C020001u, 0x34420002u, 0xAD021810u, 0x3C027FFFu, 0x34427FFFu, 0xAD021810u,
-   0x3C028000u, 0xAD021810u, 0xAD001810u, 0x34020220u, 0xAD021810u, 0xAD031810u,
-   0x3C02E300u, 0x34420230u, 0xAD021810u, 0x3C02E400u, 0x34423E3Fu, 0xAD021810u,
-   0x3C0260FFu, 0x3442FFFFu, 0xAD021810u, 0x34020230u, 0xAD021810u, 0xAD031810u,
-   0x3C02E300u, 0xAD021810u, 0x3C02E403u, 0x3442BD3Fu, 0xAD021810u, 0x32020004u,
-   0x10400003u, 0x00000000u, 0x16600012u, 0x00000000u, 0x00131A00u, 0x34630002u,
-   0xAD630100u, 0x8D420428u, 0x3C0300FFu, 0x3463FFFFu, 0x02431824u, 0x00621821u,
-   0x00731821u, 0xAD63010Cu, 0x32020008u, 0x14400002u, 0x00000000u, 0xAD042064u,
-   0x8D62010Cu, 0x0015A840u, 0x02A2A825u, 0x26730001u, 0x2A620003u, 0x1440FFA8u,
-   0x00000000u, 0x32020100u, 0x10400006u, 0x00000000u, 0x34020103u, 0xAD620100u,
-   0xAD60010Cu, 0xAD042064u, 0x8D6E010Cu, 0x32020010u, 0x10400006u, 0x00000000u,
-   0x34020004u, 0xAD620100u, 0xAD600104u, 0xAD042064u, 0x8D79010Cu, 0xAD002068u,
-   0x8D021120u, 0xAD520440u, 0x00511023u, 0x3042FFFFu, 0xAD420454u, 0xAD540444u,
-   0xAD550448u, 0xAD4F044Cu, 0xAD590450u, 0xAD4E0458u, 0x8D420424u, 0x00000000u,
-   0x24420001u, 0x1000FF14u, 0xAD420424u, 0x00051380u, 0x3C0302F8u, 0x00431025u,
-   0xAD021810u, 0x00061C00u, 0xAD031810u, 0xAD161810u, 0x320200C0u, 0x1040002Au,
-   0x00000000u, 0x00061280u, 0x3C03E300u, 0x00621825u, 0xAD031810u, 0x24C300EFu,
-   0x00031A80u, 0x3463013Fu, 0x3C01E400u, 0x00611825u, 0xAD031810u, 0x000612C0u,
-   0x3C03E500u, 0x00621825u, 0xAD031810u, 0x3C023000u, 0x344200FFu, 0xAD021810u,
-   0x00051900u, 0x24630014u, 0x3C010014u, 0x00611825u, 0xAD031810u, 0x3402FF00u,
-   0xAD021810u, 0x00051D00u, 0x3C01003Cu, 0x3421012Cu, 0x00611821u, 0xAD031810u,
-   0x3C0200FFu, 0xAD021810u, 0x3C0200DCu, 0x34420064u, 0xAD021810u, 0x3C02E403u,
-   0x3442BD3Fu, 0xAD021810u, 0x3C02E300u, 0xAD021810u, 0x3C02E500u, 0xAD021810u,
-   0x03E00008u, 0x00000000u, 0x00000000u, 0x00000000u
+   0x8D6F010Cu, 0x8D4D0434u, 0x00000000u, 0x15A00002u, 0x00000000u, 0x340D0003u,
+   0x00009825u, 0x00131A00u, 0x34630001u, 0xAD630100u, 0xAD770104u, 0xAD760108u,
+   0xAD60010Cu, 0x32020008u, 0x14400002u, 0x00000000u, 0xAD042064u, 0x8D62010Cu,
+   0x0014A040u, 0x0282A025u, 0x32020400u, 0x14400046u, 0x00000000u, 0x02602825u,
+   0x0FF0012Eu, 0x00173402u, 0x32020002u, 0x1040002Au, 0x00000000u, 0x3C0202FFu,
+   0x3442FFFFu, 0xAD021810u, 0x34020200u, 0xAD021810u, 0x3C030010u, 0x34630010u,
+   0xAD031810u, 0x3C02A000u, 0xAD021810u, 0x34020210u, 0xAD021810u, 0x3C020001u,
+   0x34420002u, 0xAD021810u, 0x3C027FFFu, 0x34427FFFu, 0xAD021810u, 0x3C028000u,
+   0xAD021810u, 0xAD001810u, 0x34020220u, 0xAD021810u, 0xAD031810u, 0x3C02E300u,
+   0x34420230u, 0xAD021810u, 0x3C02E400u, 0x34423E3Fu, 0xAD021810u, 0x3C0260FFu,
+   0x3442FFFFu, 0xAD021810u, 0x34020230u, 0xAD021810u, 0xAD031810u, 0x3C02E300u,
+   0xAD021810u, 0x3C02E403u, 0x3442BD3Fu, 0xAD021810u, 0x32020004u, 0x10400003u,
+   0x00000000u, 0x16600012u, 0x00000000u, 0x00131A00u, 0x34630002u, 0xAD630100u,
+   0x8D420428u, 0x3C0300FFu, 0x3463FFFFu, 0x02431824u, 0x00621821u, 0x00731821u,
+   0xAD63010Cu, 0x32020008u, 0x14400002u, 0x00000000u, 0xAD042064u, 0x8D62010Cu,
+   0x0015A840u, 0x02A2A825u, 0x26730001u, 0x026D102Au, 0x1440FFA8u, 0x00000000u,
+   0x32020100u, 0x10400006u, 0x00000000u, 0x34020103u, 0xAD620100u, 0xAD60010Cu,
+   0xAD042064u, 0x8D6E010Cu, 0x32020010u, 0x10400006u, 0x00000000u, 0x34020004u,
+   0xAD620100u, 0xAD600104u, 0xAD042064u, 0x8D79010Cu, 0xAD002068u, 0x8D021120u,
+   0xAD520440u, 0x00511023u, 0x3042FFFFu, 0xAD420454u, 0xAD540444u, 0xAD550448u,
+   0xAD4F044Cu, 0xAD590450u, 0xAD4E0458u, 0x8D420424u, 0x00000000u, 0x24420001u,
+   0x1000FF0Fu, 0xAD420424u, 0x000512C0u, 0x3C0302F8u, 0x00431025u, 0xAD021810u,
+   0x00061C00u, 0xAD031810u, 0xAD161810u, 0x320200C0u, 0x1040002Au, 0x00000000u,
+   0x00061280u, 0x3C03E300u, 0x00621825u, 0xAD031810u, 0x24C300EFu, 0x00031A80u,
+   0x3463013Fu, 0x3C01E400u, 0x00611825u, 0xAD031810u, 0x000612C0u, 0x3C03E500u,
+   0x00621825u, 0xAD031810u, 0x3C023000u, 0x344200FFu, 0xAD021810u, 0x00051900u,
+   0x24630014u, 0x3C010014u, 0x00611825u, 0xAD031810u, 0x3402FF00u, 0xAD021810u,
+   0x00051D00u, 0x3C01003Cu, 0x3421012Cu, 0x00611821u, 0xAD031810u, 0x3C0200FFu,
+   0xAD021810u, 0x3C0200DCu, 0x34420064u, 0xAD021810u, 0x3C02E403u, 0x3442BD3Fu,
+   0xAD021810u, 0x3C02E300u, 0xAD021810u, 0x3C02E500u, 0xAD021810u, 0x03E00008u,
+   0x00000000u, 0x00000000u
 };
 
 #define PIC_RED   0x00800000u
 #define PIC_GREEN 0x00008000u
-#define PIC_SLOT(k) (0x000000F8u | ((uint32_t)(k) << 14))
+#define PIC_SLOT(k) (0x000000F8u | ((uint32_t)(k) << 11))
+#define PIC_MANY  16
 
 struct pic_run
 {
@@ -3099,6 +3101,31 @@ static int pic_frames_of(struct pic_run *r, uint32_t first, unsigned shown,
                   " %lu\n", (unsigned long)pic_present(r), (long)p,
                   (unsigned long)pic_colour, pic_pixels,
                   (unsigned long)want, full);
+         ok = 0;
+      }
+   }
+   return ok;
+}
+
+/* The frames after the state of pic_frames' sixteen-picture run: the
+ * pictures from the seventh on at their presents, the display's own
+ * after them */
+static int pic_many(struct pic_run *r, uint32_t first, unsigned long full)
+{
+   int ok = 1;
+   unsigned i;
+
+   for (i = 0; i < PIC_MANY - 6 + 2; i++)
+   {
+      const uint32_t p = (pic_present(r) + 1 - first) & 0xFFFFFFu;
+      uint32_t want    = p < PIC_MANY ? PIC_SLOT(p) : PIC_RED;
+      pic_frame(r);
+      if (pic_colour != want || pic_pixels != full)
+      {
+         if (getenv("PM_VERBOSE"))
+            printf("  present %lu: %08lx x %lu, not %08lx\n",
+                  (unsigned long)pic_present(r), (unsigned long)pic_colour,
+                  pic_pixels, (unsigned long)want);
          ok = 0;
       }
    }
@@ -3328,6 +3355,41 @@ static void picture_test(struct core *c, const char *scale,
          && pic_frames_of(&r, first, 7, full, 0, PIC_GREEN)
          && (rd32(r.ram, 0x450) & 0xFFFF) == 0,
          "pictures drawn in the first buffer are shown at the display's");
+   unload(c);
+
+   /* every slot at once: sixteen pictures, at sixteen presents in a row,
+    * also after a state saved with ten of them still to come is loaded,
+    * in this run and in another */
+   check(pic_start(&r, c) && pic_do(&r, 0x20, 0, 0),
+         "the core loads for sixteen pictures");
+   wr32(r.ram, 0x434, PIC_MANY);
+   ok    = pic_do(&r, 0x01, 1, 0);
+   first = (rd32(r.ram, 0x440) + 1) & 0xFFFFFFu;
+   check(ok && rd32(r.ram, 0x444) == 0xFFFF && rd32(r.ram, 0x448) == 0xFFFF,
+         "sixteen pictures are drawn and scheduled");
+   for (i = 0; i < 6; i++)
+      pic_frame(&r);
+   st_size = c->serialize_size();
+   st      = (uint8_t *)calloc(1, st_size);
+   check(st && c->serialize(st, st_size),
+         "a state is saved with ten of them to come");
+   {
+      const long run = r.run;
+      ok = pic_many(&r, first, full);
+      check(st && c->unserialize(st, st_size), "the state loads");
+      r.run = run;
+      check(ok && pic_many(&r, first, full),
+            "all sixteen are shown, in order, and after the load");
+      unload(c);
+      check(pic_start(&r, c) && st && c->unserialize(st, st_size),
+            "the state loads in another run of the core");
+      r.present0 = (long)((first + 5) & 0xFFFFFFu) - r.run;
+      check(native ? pic_many(&r, first, full) : 1,
+            "which shows the ten from the state's pixels");
+   }
+   free(st);
+   st = NULL;
+   wr32(r.ram, 0x434, 0);
    unload(c);
 
    /* nothing of the pictures is left in the console */

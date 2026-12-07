@@ -47,7 +47,7 @@ RETRO_BEGIN_DECLS
  * A write here is the address, in the console's RAM or in patch memory,
  * of four words: op | slot << 8, x | y << 16, w | h << 16, present. The
  * last is written back: 1 done, 0 not.
- *   SAVE  starts a picture in slot 0..7 over the rectangle of VRAM (the
+ *   SAVE  starts a picture in slot 0..15 over the rectangle of VRAM (the
  *         game's buffer being drawn): what is there is kept aside. Free
  *         code then draws as the game would. Anything else it writes in
  *         VRAM meanwhile is kept aside too.

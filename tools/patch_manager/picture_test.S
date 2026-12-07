@@ -9,8 +9,9 @@
  * blank at 0x400, sets the display mode again (the core takes a mode for
  * the game's once it has been set a number of times) and then takes the
  * word at 0x420, if any, as what to do:
- *   1   three pictures, each a SAVE of the buffer at (0,240) in slot k, a
- *       fill of it (blue, green k * 0x40) and a SHOW at the present read
+ *   1   three pictures (as many as the word at 0x434 says, if any),
+ *       each a SAVE of the buffer at (0,240) in slot k, a
+ *       fill of it (blue, green k * 8) and a SHOW at the present read
  *       from the port + the word at 0x428 + k
  *   2   with 1: each picture also writes outside its rectangle - a fill,
  *       an upload, a copy and a rectangle drawn in a drawing area set
@@ -200,7 +201,12 @@ nochk:	lw	$s2, 0x2064($t0)
 	sw	$v0, 0x10c($t3)
 	sw	$a0, 0x2064($t0)
 	lw	$t7, 0x10c($t3)
-	move	$s3, $zero
+	lw	$t5, 0x434($t2)
+	nop
+	bnez	$t5, count
+	nop
+	ori	$t5, $zero, 3
+count:	move	$s3, $zero
 pic:	sll	$v1, $s3, 8
 	ori	$v1, $v1, 1
 	sw	$v1, 0x100($t3)
@@ -278,7 +284,7 @@ shown:	lw	$v0, 0x10c($t3)
 	sll	$s5, $s5, 1
 	or	$s5, $s5, $v0
 next:	addiu	$s3, $s3, 1
-	slti	$v0, $s3, 3
+	slt	$v0, $s3, $t5
 	bnez	$v0, pic
 	nop
 	andi	$v0, $s0, 0x100
@@ -316,7 +322,7 @@ done:	lw	$v0, 0x424($t2)
 
 /* Picture $a1 in the buffer whose first row is $a2: a fill (blue, green
  * $a1 * 0x40) and, for 64 and 128, a shaded triangle that moves with $a1 */
-scene:	sll	$v0, $a1, 14
+scene:	sll	$v0, $a1, 11
 	lui	$v1, 0x02f8
 	or	$v0, $v0, $v1
 	sw	$v0, 0x1810($t0)
