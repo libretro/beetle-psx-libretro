@@ -3,13 +3,13 @@ SECTIONS
 {
    /* patch memory (PATCH_MANAGER_MEM_BASE): past what the FPS Unlock's
     * picture between ticks keeps there, what this code keeps, then the
-    * code: at 0x80898000 since the third version, the earlier ones' at
-    * 0x80888000 and 0x80890000 */
+    * code: at 0x808A0000 since the fourth version, the earlier ones' at
+    * 0x80888000, 0x80890000 and 0x80898000 */
    . = 0x80880000;
    .state : { rr_gfx = .; . += 0x8000; rr_gfx_state_end = .; }
    /* struct rr_gfx's far, which rr_gfx_cull.S reads */
    rr_gfx_far = rr_gfx + 12;
-   . = 0x80898000;
+   . = 0x808A0000;
    .text : { *(.text.entry) *(.text*) *(.rodata*) *(.data*) }
    /DISCARD/ : { *(.reginfo) *(.MIPS.abiflags) *(.pdr) *(.comment) *(.gnu.attributes) *(.mdebug*) *(.note*) *(.eh_frame*) }
    .bss : { *(.bss*) *(COMMON) }

@@ -102,6 +102,18 @@ typedef u32 (*rr_gfx_pass_t)(u32, u32, s32 *, s32);
 #define FRAME_SIZE  142324u
 #define OT_SIZE     704
 
+/* The blocks whose reach is kept, and the unit it is kept in */
+#define RAD_MAX     512
+#define RAD_UNIT    512
+/* The blocks' table: a block is 32 bytes, its three passes' quads at +0,
+ * +4 and +8, so many at +0xc, +0xe and +0x10; a quad is 40 bytes, its
+ * four corners first, three 16-bit offsets each from the cell's corner */
+#define BLOCK_TABLE (*(const u8 **)(CTX + 4))
+/* The least depth at half scale a corner can have for its quad to be
+ * kept in the far block: a quad's place (OTZ, a quarter of its corners'
+ * mean depth) from FAR_MIN on */
+#define FAR_DEPTH   (4 * FAR_MIN)
+
 /* Cells either way of the camera's at most */
 #define REACH       14
 #define FAN_MAX     320
@@ -162,6 +174,11 @@ struct rr_gfx
    u32 cand_d;
    s32 cand_zone;
    u32 cand_blocks;
+   /* Each block's reach from its cell's corner, the furthest corner of
+    * its quads in all three passes, in units of RAD_UNIT rounded up, plus
+    * 1 (0: not worked out yet); for the blocks' table rad_table */
+   u32 rad_table;
+   u8 rad[RAD_MAX];
 };
 extern struct rr_gfx rr_gfx;
 /* rr_gfx.ld puts rr_gfx_far 12 bytes in, and the code after 0x8000 */
@@ -425,6 +442,71 @@ static void rr_gfx_passes(s32 *list, u32 count, u32 track, u32 track2,
    }
 }
 
+/* A block's reach from its cell's corner, in RAD_UNIT rounded up */
+static u32 rr_gfx_reach(const u8 *table, s32 block)
+{
+   const u8 *b = table + 32 * block;
+   u32 far2 = 0, r = 0, pass, i, k;
+   for (pass = 0; pass < 3; pass++)
+   {
+      const s16 *q = *(const s16 * const *)(b + 4 * pass);
+      s32 n = *(const s16 *)(b + 0xc + 2 * pass);
+      for (i = 0; i < (u32)(n > 0 ? n : 0); i++, q += 20)
+         for (k = 0; k < 12; k += 3)
+         {
+            u32 d2 = (u32)(q[k] * q[k]) + (u32)(q[k + 1] * q[k + 1])
+               + (u32)(q[k + 2] * q[k + 2]);
+            if (d2 > far2)
+               far2 = d2;
+         }
+   }
+   /* the root, rounded up: r * r reaches far2 */
+   while (r * r < far2)
+      r += 64;
+   return (r + RAD_UNIT - 1) / RAD_UNIT;
+}
+
+/* The far block's cells that can reach past the game's edge: a corner of
+ * a block's quads is at most its reach from the cell's corner, and its
+ * depth at half scale at most half of that more than the corner's (the
+ * view at half scale turns no length to more than half, with a little to
+ * spare). The others make only quads the far block leaves out */
+static u32 rr_gfx_far_cells(void)
+{
+   const u8 *table = BLOCK_TABLE;
+   u32 i, n = 0;
+   if ((u32)table != rr_gfx.rad_table)
+   {
+      for (i = 0; i < RAD_MAX; i++)
+         rr_gfx.rad[i] = 0;
+      rr_gfx.rad_table = (u32)table;
+   }
+   for (i = 0; i < rr_gfx.cells; i++)
+   {
+      s32 *h = &rr_gfx.half[4 * i];
+      s32 block = h[3];
+      if (block >= 0 && block < RAD_MAX)
+      {
+         s32 reach;
+         if (!rr_gfx.rad[block])
+            rr_gfx.rad[block] = (u8)(rr_gfx_reach(table, block) + 1);
+         reach = (rr_gfx.rad[block] - 1) * RAD_UNIT;
+         if (h[2] + (reach >> 1) + (reach >> 6) + 64 < FAR_DEPTH)
+            continue;
+      }
+      if (n != i)
+      {
+         s32 *to = &rr_gfx.half[4 * n];
+         to[0] = h[0];
+         to[1] = h[1];
+         to[2] = h[2];
+         to[3] = h[3];
+      }
+      n++;
+   }
+   return n;
+}
+
 /* What lies past the game's edge, at half scale, into the ordering table
  * of the frame's own, which goes in the game's at its next to farthest
  * place */
@@ -449,7 +531,7 @@ static void rr_gfx_far(u32 track, u32 track2, u32 end)
    CTX_OT     = (u32)&ot[OT_SIZE - 1];
    rr_gfx.far = FAR_MIN;
    SetRotMatrix(VIEW);
-   rr_gfx_passes(rr_gfx.half, rr_gfx.cells, track, track2,
+   rr_gfx_passes(rr_gfx.half, rr_gfx_far_cells(), track, track2,
          end - FAR_ROOM);
    for (i = 0; i < 32; i++)
       ROWS[i] = rr_gfx.game_rows[i] | rr_gfx.more_rows[i];

@@ -246,11 +246,12 @@ static const patch_manager_write_t scus94300_gfx_writes[] = {
    {0x80047598u, J(RR_GFX_CULL_80047598), 0x00431007u}
 };
 
-/* Where earlier versions of the code were kept: the first, and the
- * second, which made the cells' list only when the camera's cell, its
- * sixteenth or its zone changed and left the far block out */
+/* Where earlier versions of the code were kept: the first; the second,
+ * which made the cells' list only when the camera's cell, its sixteenth
+ * or its zone changed and left the far block out; and the third, whose
+ * far block went through every cell */
 static const uint32_t scus94300_gfx_old_code[] = {
-   0x80888000u, 0x80890000u
+   0x80888000u, 0x80890000u, 0x80898000u
 };
 
 /* The setting is the zones either way of the camera's that are drawn.
