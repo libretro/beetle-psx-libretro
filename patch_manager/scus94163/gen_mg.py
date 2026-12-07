@@ -5,7 +5,9 @@ import sys
 # in this order, eight bytes each, at the start of the code.
 ENTRIES = ("mg_entry_gb_last", "mg_entry_gb_part1", "mg_entry_gb_part2",
            "mg_entry_gb_part3", "mg_entry_gb_part4",
-           "mg_entry_gb_model", "mg_entry_gb_vsync")
+           "mg_entry_gb_model", "mg_entry_gb_vsync",
+           "mg_entry_ch_wait", "mg_entry_ch_bones1", "mg_entry_ch_bones2",
+           "mg_entry_ch_bones3")
 
 code = open(sys.argv[1], "rb").read()
 syms = {}
@@ -21,9 +23,10 @@ for i, name in enumerate(ENTRIES):
 if len(code) % 4:
     sys.exit("code is not whole words")
 
-print("/* Made by build_mg.sh from mg_fps.S and mg_gbike.c: do not edit. */")
+print("/* Made by build_mg.sh from mg_fps.S, mg_gbike.c and mg_choco.c: do not edit. */")
 print("#define MG_CODE 0x%08Xu" % base)
 print("#define MG_GB_STATE 0x%08Xu" % syms["mg_gb"])
+print("#define MG_CH_STATE 0x%08Xu" % syms["mg_ch"])
 print("static const uint32_t mg_code[] = {")
 w = struct.unpack("<%dI" % (len(code) // 4), code)
 for i in range(0, len(w), 6):

@@ -56,7 +56,28 @@ mg_entry_gb_vsync:
 	j	mg_gb_vsync
 	lui	$ra, MG_HI
 
+/* the chocobo race (MINI/CHOCOBO.BIN): its loop's jal VSync(2) at
+ * 0x800A0C80, the tick's wait, and the jal 0x800af11c (a model's bones)
+ * at 0x800A07F0, 0x800A0824, 0x800A14A0 */
+	.globl mg_entry_ch_wait
+mg_entry_ch_wait:
+	j	mg_ch_wait
+	lui	$ra, MG_HI
+	.globl mg_entry_ch_bones1
+mg_entry_ch_bones1:
+	j	mg_ch_bones1
+	lui	$ra, MG_HI
+	.globl mg_entry_ch_bones2
+mg_entry_ch_bones2:
+	j	mg_ch_bones2
+	lui	$ra, MG_HI
+	.globl mg_entry_ch_bones3
+mg_entry_ch_bones3:
+	j	mg_ch_bones3
+	lui	$ra, MG_HI
+
 	.text
+#define CH_BONES  0x800af11c
 #define GB_LAST   0x800ab738
 #define GB_VSYNC  0x8003cedc
 #define GB_MODEL  0x800b12b0
@@ -132,6 +153,41 @@ mg_gb_vsync:
 	sw	$zero, 0x2068($t2)	/* close */
 	LOAD_ALL
 	LEAVE(GB_VSYNC)
+
+/* The race's tick done and its wait begun: the pictures between the tick
+ * before and this one (mg_ch_build, in a free section), then the game's
+ * VSync(2) */
+mg_ch_wait:
+	ENTER(0x800a0c88)
+	ori	$t1, $zero, 2
+	lui	$t2, 0x1f80
+	sw	$t1, 0x2068($t2)
+	lui	$sp, %hi(mg_stack)
+	jal	mg_ch_build
+	addiu	$sp, $sp, %lo(mg_stack)
+	lui	$t2, 0x1f80
+	sw	$zero, 0x2068($t2)
+	LOAD_ALL
+	LEAVE(GB_VSYNC)
+
+/* A model's bones set: its entry kept (mg_ch_bones, free code), then the
+ * game's routine as called */
+mg_ch_bones1:
+	ENTER(0x800a07f8)
+	b	mg_ch_bones
+	nop
+mg_ch_bones2:
+	ENTER(0x800a082c)
+	b	mg_ch_bones
+	nop
+mg_ch_bones3:
+	ENTER(0x800a14a8)
+mg_ch_bones:
+	lui	$sp, %hi(mg_stack)
+	jal	mg_ch_keep_entry
+	addiu	$sp, $sp, %lo(mg_stack)
+	LOAD_ALL
+	LEAVE(CH_BONES)
 
 /* A rider's part drawn: kept (mg_gb_keep_part, free code) and drawn by
  * the game's routine as called */
@@ -212,3 +268,45 @@ mg_game_call:
 	nop
 	jr	$ra
 	nop
+
+/* mg_scratch_call(fn): the game's routine fn on the scratchpad's stack,
+ * as the race calls its drawing routines (the old stack kept at the
+ * scratchpad's top word) */
+	.globl mg_scratch_call
+mg_scratch_call:
+	lui	$t0, %hi(mg_call_fn)
+	sw	$ra, %lo(mg_call_ra)($t0)
+	sw	$sp, %lo(mg_call_sp)($t0)
+	lui	$t1, 0x1f80
+	sw	$sp, 0x3fc($t1)
+	ori	$sp, $t1, 0x3f8
+	jalr	$a0
+	nop
+	lui	$t0, %hi(mg_call_fn)
+	lw	$sp, %lo(mg_call_sp)($t0)
+	lw	$ra, %lo(mg_call_ra)($t0)
+	nop
+	jr	$ra
+	nop
+
+/* mg_gte_rt_put(const u32 *from): the GTE's rotation and translation
+ * (control registers 0 to 7) */
+	.globl mg_gte_rt_put
+mg_gte_rt_put:
+	lw	$t0, 0($a0)
+	lw	$t1, 4($a0)
+	lw	$t2, 8($a0)
+	lw	$t3, 12($a0)
+	ctc2	$t0, $0
+	ctc2	$t1, $1
+	ctc2	$t2, $2
+	ctc2	$t3, $3
+	lw	$t0, 16($a0)
+	lw	$t1, 20($a0)
+	lw	$t2, 24($a0)
+	lw	$t3, 28($a0)
+	ctc2	$t0, $4
+	ctc2	$t1, $5
+	ctc2	$t2, $6
+	jr	$ra
+	ctc2	$t3, $7

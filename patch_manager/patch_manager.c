@@ -416,6 +416,10 @@ static const patch_manager_write_t scus94163_battle_writes[] = {
 #define MG_GB_PART4 JAL(MG_CODE + 0x20)
 #define MG_GB_MODEL JAL(MG_CODE + 0x28)
 #define MG_GB_VSYNC JAL(MG_CODE + 0x30)
+#define MG_CH_WAIT   JAL(MG_CODE + 0x38)
+#define MG_CH_BONES1 JAL(MG_CODE + 0x40)
+#define MG_CH_BONES2 JAL(MG_CODE + 0x48)
+#define MG_CH_BONES3 JAL(MG_CODE + 0x50)
 
 /* The motorcycle (MINI/HIGHWAY.BIN): its loop's last routine, before
  * which what the tick drew with is kept, and its VSync(2), after its
@@ -432,12 +436,26 @@ static const patch_manager_write_t scus94163_gbike_writes[] = {
    {0x800AFE4Cu, MG_GB_MODEL, 0x0C02C4ACu}
 };
 
+/* The chocobo race (MINI/CHOCOBO.BIN): its loop's VSync(2), where the
+ * pictures between its ticks are built from the camera and the bones the
+ * tick left (scus94163/mg_choco.c), and its calls that set a model's
+ * bones, whose entries are kept as each tick makes them. The same code as
+ * the motorcycle's: a module's words are in while it is loaded */
+static const patch_manager_write_t scus94163_chocobo_writes[] = {
+   {0x800A0C80u, MG_CH_WAIT,   0x0C00F3B7u},
+   {0x800A07F0u, MG_CH_BONES1, 0x0C02BC47u},
+   {0x800A0824u, MG_CH_BONES2, 0x0C02BC47u},
+   {0x800A14A0u, MG_CH_BONES3, 0x0C02BC47u}
+};
+
 static const patch_manager_group_t scus94163_fps_groups[] = {
    {scus94163_build_writes, COUNT(scus94163_build_writes), {0u, 0u},
       NULL, 0, 0},
    {scus94163_battle_writes, COUNT(scus94163_battle_writes), {0u, 0u},
       bt_fps_code, BT_FPS_CODE, COUNT(bt_fps_code)},
    {scus94163_gbike_writes, COUNT(scus94163_gbike_writes), {0u, 0u},
+      mg_code, MG_CODE, COUNT(mg_code)},
+   {scus94163_chocobo_writes, COUNT(scus94163_chocobo_writes), {0u, 0u},
       mg_code, MG_CODE, COUNT(mg_code)}
 };
 #define FF_GROUPS scus94163_fps_groups, COUNT(scus94163_fps_groups)
