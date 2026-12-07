@@ -747,6 +747,24 @@ static const patch_manager_value_t lane_time_values_pal[] = {
    {"100",    "100fps",    4, 0,   100000, 0, 0, 2, 1}
 };
 
+/* And a hook: a routine's `jr $ra` at 0x80000FE0 (memory no program's
+ * code is in) replaced by a jump into code of the patch's own that
+ * returns, as a patch's hooks replace a control transfer of the game's.
+ * The lane's program writes the routine and sees interrupts taken at the
+ * word and around it as without the patch */
+static const patch_manager_write_t lane_hook_writes[] = {
+   {0x80000FE0u, 0x08200040u, 0x03E00008u}
+};
+
+static const uint32_t lane_hook_code[] = {
+   0x03E00008u, /* jr $ra */
+   0x00000000u  /* nop */
+};
+
+static const patch_manager_value_t lane_hook_values[] = {
+   {"enabled", "Enabled", 1, 0, 0, 0, 0, 0, 0}
+};
+
 static const patch_manager_patch_t lane_patches[] = {
    {
       BEETLE_OPT(patch_lane_time),
@@ -763,6 +781,18 @@ static const patch_manager_patch_t lane_patches[] = {
       PATCH_MANAGER_STOCK_TIME,
       lane_time_values_pal,
       COUNT(lane_time_values_pal)
+   },
+   {
+      BEETLE_OPT(patch_lane_hook),
+      "Lane: hook",
+      "The test lane's.",
+      lane_hook_values,
+      lane_hook_writes,
+      lane_hook_code, 0x80800100u, 0, 0x808000FCu,
+      NULL, 0,
+      COUNT(lane_hook_code), 0,
+      COUNT(lane_hook_values),
+      COUNT(lane_hook_writes)
    }
 };
 
@@ -815,6 +845,42 @@ unsigned patch_manager_free_ranges(uint32_t *lo, uint32_t *len, unsigned max)
       len[i] = pm_free_len[i];
    }
    return i;
+}
+
+static int pm_word_of(const patch_manager_write_t *writes, unsigned n,
+      uint32_t address, uint32_t *word)
+{
+   unsigned i;
+   for (i = 0; i < n; i++)
+      if (((writes[i].address ^ address) & 0x1FFFFFFFu) == 0
+            && writes[i].value == *word)
+      {
+         *word = writes[i].original;
+         return 1;
+      }
+   return 0;
+}
+
+uint32_t patch_manager_game_word(uint32_t address, uint32_t word)
+{
+   unsigned i, g;
+
+   if (!pm_game)
+      return word;
+   for (i = 0; i < pm_game->num_patches && i < PATCH_MANAGER_MAX_PATCHES; i++)
+   {
+      const patch_manager_patch_t *p = &pm_game->patches[i];
+
+      if (!pm_in[i])
+         continue;
+      if (pm_word_of(p->writes, p->num_writes, address, &word))
+         return word;
+      for (g = 0; g < p->num_groups; g++)
+         if (pm_word_of(p->groups[g].writes, p->groups[g].num_writes,
+                  address, &word))
+            return word;
+   }
+   return word;
 }
 
 const patch_manager_game_t *patch_manager_find(const char *serial)

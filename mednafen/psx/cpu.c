@@ -399,6 +399,18 @@ static uint8_t  cpu_free_absorb_which;
 static uint32_t cpu_free_fudge;
 static int32_t  cpu_free_gte;
 static int32_t  cpu_free_muldiv;
+/* No interrupt is taken at a free range's instruction until time passes
+ * in it (CPU_Idle, the bus the DMA's): one that came due as the game's
+ * code led into it is taken at the game's instruction after it, where the
+ * console without the patch takes it */
+static bool     cpu_free_hold;
+/* The game's own word where a patch's word is (CPU_SetGameWord) */
+static uint32_t (*cpu_game_word)(uint32_t address, uint32_t word);
+
+void CPU_SetGameWord(uint32_t (*game_word)(uint32_t address, uint32_t word))
+{
+   cpu_game_word = game_word;
+}
 
 void CPU_SetFreeRanges(const uint32_t *lo, const uint32_t *len, unsigned n)
 {
@@ -805,6 +817,7 @@ void CPU_Power(PS_CPU *self)
 
    cpu_free_on      = false;
    cpu_free_section = false;
+   cpu_free_hold    = false;
    cpu_keep         = false;
    cpu_keep_track   = false;
    cpu_keep_arm     = false;
@@ -864,6 +877,7 @@ int CPU_FreeStateAction(StateMem *sm, const unsigned load, const bool data_only)
       SFVAR(cpu_keep),
       SFARRAY32(cpu_keep_gte, 65),
       SFARRAY(cpu_keep_scratch, sizeof(cpu_keep_scratch)),
+      SFVAR(cpu_free_hold),
       SFEND
    };
    SFORMAT KeepRAM[] =
@@ -877,6 +891,7 @@ int CPU_FreeStateAction(StateMem *sm, const unsigned load, const bool data_only)
    {
       cpu_free_on      = false;
       cpu_free_section = false;
+      cpu_free_hold    = false;
       cpu_keep         = false;
       cpu_keep_track   = false;
       cpu_keep_arm     = false;
@@ -2314,9 +2329,6 @@ static int32_t cpu_free_read_ts(uint32_t address, unsigned bytes)
       if (MDFN_UNLIKELY(cpu_free_watch)) \
       { \
          const bool free_ = cpu_free_section || cpu_is_free(PC); \
-         /* no interrupt is taken in a section (it waits for the close) */ \
-         if (cpu_free_section && !Halted && !cpu_Idle) \
-            IPCache = 0; \
          if (free_ && !cpu_free_on) \
          { \
             if (cpu_keep_arm) \
@@ -2326,6 +2338,7 @@ static int32_t cpu_free_read_ts(uint32_t address, unsigned bytes)
             cpu_free_fudge        = ReadFudge; \
             cpu_free_gte          = gte_ts_done - timestamp; \
             cpu_free_muldiv       = muldiv_ts_done - timestamp; \
+            cpu_free_hold         = true; \
          } \
          else if (!free_ && cpu_free_on) \
          { \
@@ -2334,7 +2347,17 @@ static int32_t cpu_free_read_ts(uint32_t address, unsigned bytes)
             ReadFudge       = cpu_free_fudge; \
             gte_ts_done     = timestamp + cpu_free_gte; \
             muldiv_ts_done  = timestamp + cpu_free_muldiv; \
+            if (cpu_free_hold) \
+            { \
+               cpu_free_hold = false; \
+               CPU_RecalcIPCache(); \
+            } \
          } \
+         /* no interrupt is taken in a section (it waits for the close), \
+          * nor in free code before time passes in it */ \
+         if ((cpu_free_section || (free_ && cpu_free_hold)) \
+               && !Halted && !cpu_Idle) \
+            IPCache = 0; \
          cpu_free_on    = free_; \
          cpu_free_watch = cpu_free_n || cpu_free_section || free_; \
          if (free_) \

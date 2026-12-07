@@ -321,6 +321,10 @@ void patch_manager_set_memory(uint8_t *mem, uint32_t size);
  * max, the count returned. Brought up to date by patch_manager_frame */
 unsigned patch_manager_free_ranges(uint32_t *lo, uint32_t *len, unsigned max);
 
+/* The word of the game's own that a patch that is in replaced at address,
+ * where word is that patch's (its own or a group's); else word */
+uint32_t patch_manager_game_word(uint32_t address, uint32_t word);
+
 /* Brings the game's memory to the patches turned on. ram is the console's
  * 2 MiB, patch memory the one set above; code_written is told of each run of words changed that the
  * processor may have read as code. Nonzero where a patch went in or out,

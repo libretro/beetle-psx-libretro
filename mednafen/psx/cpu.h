@@ -225,6 +225,13 @@ void CPU_CodeWritten(uint32_t address, uint32_t words);
 #define CPU_FREE_RANGES 4
 void CPU_SetFreeRanges(const uint32_t *lo, const uint32_t *len, unsigned n);
 
+/* The word of the game's own that a patch's word at address replaced, or
+ * word where it is not a patch's: what an interrupt taken at a patch's
+ * word sees of the instruction there (the cause's coprocessor field), as
+ * at the game's own. NULL for none; asked only with a disc that has
+ * patches, and only as an interrupt is taken */
+void CPU_SetGameWord(uint32_t (*game_word)(uint32_t address, uint32_t word));
+
 /* A free section (PATCH_MANAGER_FREE_PORT): from the instruction after
  * the one that opens it to the one that closes it, whatever code runs is
  * run as a free range's is, and no interrupt is taken (none can come: no

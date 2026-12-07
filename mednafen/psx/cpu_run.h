@@ -2100,7 +2100,8 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	  timestamp = next_event_ts;
 #if CPU_RUN_FREE
 	 /* the wait's time passes in a free range too */
-	 cpu_free_ts = timestamp;
+	 cpu_free_ts   = timestamp;
+	 cpu_free_hold = false;
 #endif
 	 goto SkipNPCStuff;
 	}
@@ -2120,7 +2121,8 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	   cpu_keep_complete();
 	  if(timestamp < next_event_ts)
 	   timestamp = next_event_ts;
-	  cpu_free_ts = timestamp;
+	  cpu_free_ts   = timestamp;
+	  cpu_free_hold = false;
 	 }
 	 else
 #endif
@@ -2153,6 +2155,11 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	{
  	 DO_LDS();
 
+#if CPU_RUN_FREE
+	 /* at a patch's word, the game's own word is the one seen */
+	 if(cpu_game_word)
+	  instr = cpu_game_word(PC, instr);
+#endif
 	 new_PC = CPU_Exception(EXCEPTION_INT, PC, new_PC, instr);
 	}
     END_OPF;

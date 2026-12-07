@@ -5281,6 +5281,7 @@ static void patch_manager_sync(void)
    /* the patches' code takes none of the console's time */
    CPU_SetFreeRanges(lo, len,
          patch_manager_free_ranges(lo, len, CPU_FREE_RANGES));
+   CPU_SetGameWord(patch_manager_game_word);
 }
 
 static void check_variables(bool startup)
@@ -7214,6 +7215,7 @@ void retro_unload_game(void)
                " passed in %lu steps\n", turns, passes);
       patch_manager_set_game(NULL);
       CPU_SetFreeRanges(NULL, NULL, 0);
+      CPU_SetGameWord(NULL);
       patch_manager_free_options();
       GPU_RecalcClockRatio();
    }

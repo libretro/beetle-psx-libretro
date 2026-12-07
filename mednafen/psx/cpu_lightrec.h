@@ -282,10 +282,17 @@ static int32_t LR_NAME(lightrec_plugin_execute)(PS_CPU *self, int32_t timestamp)
 #ifdef LIGHTREC_DEBUG
       uint32_t oldpc = PC;
 #endif
+#if LR_FREE
+      /* time passed by a wait, which free code may be in */
+      bool passed = false;
+#endif
       lightrec_reset_cycle_count(lightrec_state, timestamp);
 
       if (Halted)
       {
+#if LR_FREE
+         passed = true;
+#endif
          timestamp = next_event_ts;
          lightrec_reset_cycle_count(lightrec_state, timestamp);
          flags = LIGHTREC_EXIT_NORMAL;
@@ -309,6 +316,9 @@ static int32_t LR_NAME(lightrec_plugin_execute)(PS_CPU *self, int32_t timestamp)
 
          if (cpu_Idle)
          {
+#if LR_FREE
+            passed = true;
+#endif
             cpu_Idle = false;
             CPU_RecalcIPCache();
             if (timestamp < next_event_ts)
@@ -343,6 +353,9 @@ static int32_t LR_NAME(lightrec_plugin_execute)(PS_CPU *self, int32_t timestamp)
           (CP0.SR & CP0.CAUSE & 0xFF00) && (CP0.SR & 1)
 #if LR_FREE
           && !cpu_free_section
+          /* nor at a free range's instruction before time passes in it:
+           * at the game's instruction after it */
+          && (passed || !cpu_is_free(PC))
           /* (a stop the console does not have is none for it) */
           && !(flags == LIGHTREC_EXIT_NORMAL && PSX_ScanStop(timestamp))
 #endif

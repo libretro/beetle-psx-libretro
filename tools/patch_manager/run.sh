@@ -71,6 +71,10 @@ done
 for dynarec in disabled execute; do
    (cd "$WORK" && ${RUN:-} "$HOST" picture "$CORE" $dynarec) || fail=1
 done
+# interrupts at a patch's hook: where and as without it
+for dynarec in disabled execute; do
+   (cd "$WORK" && ${RUN:-} "$HOST" hook "$CORE" $dynarec) || fail=1
+done
 # the CPU clock option and the devices' time, which is the same without
 # patches
 for dynarec in disabled execute; do
