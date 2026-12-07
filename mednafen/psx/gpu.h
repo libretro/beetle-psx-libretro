@@ -510,6 +510,16 @@ void GPU_StockEventNow(void);
 int32_t *GPU_StockDMACarry(void);
 /* The free lane is in the GPU */
 bool GPU_FreeLane(void);
+/* A write to PATCH_MANAGER_PICTURE_PORT: the request block at address
+ * (the console's RAM or patch memory); its read; the slots as at power
+ * on; and their part of a state, pixels with the pictures' own where the
+ * state may be loaded by another run of the core (gpu.c "Pictures a
+ * patch has the core present"). Only with a disc that has patches */
+void     GPU_Picture(uint32_t address);
+uint32_t GPU_PictureRead(void);
+void     GPU_PictureReset(void);
+int      GPU_PictureStateAction(StateMem *sm, int load, int data_only,
+      bool pixels);
 /* Free code can run (a disc that has patches: cpu.h) or cannot: the
  * entries the processor and the DMA reach the GPU by are the ones that
  * look for it, or the console's own */

@@ -70,7 +70,12 @@ enum
    GPU_REC_SCANOUT,  /* [surface] [line] [y] [rgb24 | skip_margin << 1]
                       * [udx_start] [udx_end] [udmw] [ufb_x]           */
    GPU_REC_COPY,     /* [dst] [src] [bytes], pointers as two words each */
-   GPU_REC_CLEAR     /* [surface] [rows] [cols]                         */
+   GPU_REC_CLEAR,    /* [surface] [rows] [cols]                         */
+   GPU_REC_RECT,     /* [dst] [src] [dst pitch] [src pitch] [words] [rows]:
+                      * rows of 16-bit pixels (a Patch Manager picture) */
+   GPU_REC_PICTURE   /* [surface] [line] [y] [src] [src pitch]
+                      * [skip_margin] [udx_start] [udx_end] [udmw] [ufb_x]:
+                      * a scanout line from a Patch Manager picture      */
 };
 #define GPU_REC(type, len) ((uint32_t)(type) | ((uint32_t)(len) << 8))
 
@@ -183,6 +188,38 @@ static void gpu_back_cmd(PS_GPU *g, uint32_t *p)
    gpu_run_command(g, cc, cont, p + 1);
 }
 
+/* A Patch Manager picture's records, kept out of gpu_back_run: only a
+ * disc with patches sends them. */
+#if defined(__GNUC__)
+static void gpu_back_picture(PS_GPU *g, const uint32_t *rec)
+   __attribute__((noinline));
+#endif
+static void gpu_back_picture(PS_GPU *g, const uint32_t *rec)
+{
+   const uint32_t *p = rec + 1;
+
+   if ((rec[0] & 0xFF) == GPU_REC_RECT)
+   {
+      if (!g->band_lanes)
+      {
+         uint16_t       *dst = (uint16_t*)gpu_get_ptr(p);
+         const uint16_t *src = (const uint16_t*)gpu_get_ptr(p + 2);
+         uint32_t i;
+         for (i = 0; i < p[7]; i++)
+         {
+            memcpy(dst, src, (size_t)p[6] * sizeof(uint16_t));
+            dst += p[4];
+            src += p[5];
+         }
+      }
+   }
+   else if ((rec[0] & 0xFF) == GPU_REC_PICTURE && GPU_ROW_MINE(g, p[3]))
+      gpu_scanout_picture((const MDFN_Surface*)gpu_get_ptr(p),
+            (int32_t)p[2], (const uint16_t*)gpu_get_ptr(p + 4), p[6],
+            p[7] != 0, (int32_t)p[8], (int32_t)p[9], p[10],
+            (int32_t)p[11], g->upscale_factor);
+}
+
 /* One record on lane g: every lane follows every record's state, and
  * draws what its bands hold (GPU_ROW_MINE).  A scanout line belongs to
  * the lane that draws its VRAM row; the frame surface's clears and the
@@ -226,6 +263,8 @@ static void gpu_back_run(PS_GPU *g, uint32_t *rec)
                   (int32_t)p[2], (int32_t)p[3]);
          break;
       default:
+         /* (a Patch Manager picture's) */
+         gpu_back_picture(g, rec);
          break;
    }
 }
@@ -352,6 +391,7 @@ static INLINE uint32_t gpu_rec_flags(const uint32_t *rec)
                | GPU_CMD_BANDED);
       case GPU_REC_COPY:
       case GPU_REC_CLEAR:
+      case GPU_REC_RECT:
          return GPU_CMD_WHOLE;
    }
    return 0;
@@ -812,6 +852,40 @@ static void gpu_thread_copy(void *dst, const void *src, size_t bytes)
    gpu_ring_commit(6);
 }
 
+static void gpu_thread_rect(uint16_t *dst, unsigned dpitch,
+      const uint16_t *src, unsigned spitch, unsigned words, unsigned rows)
+{
+   uint32_t *rec = gpu_ring_reserve(9);
+   rec[0] = GPU_REC(GPU_REC_RECT, 8);
+   gpu_put_ptr(rec + 1, dst);
+   gpu_put_ptr(rec + 3, src);
+   rec[5] = dpitch;
+   rec[6] = spitch;
+   rec[7] = words;
+   rec[8] = rows;
+   gpu_ring_commit(9);
+}
+
+static void gpu_thread_picture(const MDFN_Surface *surface,
+      int32_t dest_line, uint32_t y, const uint16_t *src, unsigned spitch,
+      bool skip_margin, int32_t udx_start, int32_t udx_end, uint32_t udmw,
+      int32_t ufb_x)
+{
+   uint32_t *rec = gpu_ring_reserve(13);
+   rec[0]  = GPU_REC(GPU_REC_PICTURE, 12);
+   gpu_put_ptr(rec + 1, surface);
+   rec[3]  = (uint32_t)dest_line;
+   rec[4]  = y;
+   gpu_put_ptr(rec + 5, src);
+   rec[7]  = spitch;
+   rec[8]  = skip_margin ? 1u : 0u;
+   rec[9]  = (uint32_t)udx_start;
+   rec[10] = (uint32_t)udx_end;
+   rec[11] = udmw;
+   rec[12] = (uint32_t)ufb_x;
+   gpu_ring_commit(13);
+}
+
 static void gpu_thread_clear(MDFN_Surface *surface, int32_t rows,
       int32_t cols)
 {
@@ -1065,6 +1139,12 @@ static INLINE void gpu_thread_scanout(const MDFN_Surface *surface,
       int32_t dest_line, uint32_t y, bool rgb24, bool skip_margin,
       int32_t udx_start, int32_t udx_end, uint32_t udmw, int32_t ufb_x) { }
 static INLINE void gpu_thread_copy(void *dst, const void *src, size_t bytes) { }
+static INLINE void gpu_thread_rect(uint16_t *dst, unsigned dpitch,
+      const uint16_t *src, unsigned spitch, unsigned words, unsigned rows) { }
+static INLINE void gpu_thread_picture(const MDFN_Surface *surface,
+      int32_t dest_line, uint32_t y, const uint16_t *src, unsigned spitch,
+      bool skip_margin, int32_t udx_start, int32_t udx_end, uint32_t udmw,
+      int32_t ufb_x) { }
 static INLINE void gpu_thread_clear(MDFN_Surface *surface, int32_t rows,
       int32_t cols) { }
 static INLINE void gpu_thread_drain(void) { }

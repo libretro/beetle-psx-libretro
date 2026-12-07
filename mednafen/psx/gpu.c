@@ -21,9 +21,11 @@
 #include "irq.h"
 #include "timer.h"
 #include "FastFIFO.h"
+#include "psx_mem.h"
 
 #include <retro_endianness.h>
 #include <retro_miscellaneous.h>
+#include <features/features_cpu.h>
 
 #if defined(__SSE2__)
 #include <emmintrin.h>
@@ -173,6 +175,12 @@ static void      gpu_thread_scanout(const MDFN_Surface *surface,
       int32_t dest_line, uint32_t y, bool rgb24, bool skip_margin,
       int32_t udx_start, int32_t udx_end, uint32_t udmw, int32_t ufb_x);
 static void      gpu_thread_copy(void *dst, const void *src, size_t bytes);
+static void      gpu_thread_rect(uint16_t *dst, unsigned dpitch,
+      const uint16_t *src, unsigned spitch, unsigned words, unsigned rows);
+static void      gpu_thread_picture(const MDFN_Surface *surface,
+      int32_t dest_line, uint32_t y, const uint16_t *src, unsigned spitch,
+      bool skip_margin, int32_t udx_start, int32_t udx_end, uint32_t udmw,
+      int32_t ufb_x);
 static void      gpu_thread_clear(MDFN_Surface *surface, int32_t rows,
       int32_t cols);
 static void      gpu_thread_drain(void);
@@ -363,6 +371,120 @@ static uint8_t row_written[GPU_DEST_LINE_MAX];
 /* A line on the loan left some of its columns unwritten, as a line
  * narrower than the one the loan was sized for does. */
 static bool    loan_short;
+
+/* ---- Pictures a patch has the core present ---------------------------
+ *
+ * A patch that leaves the game the console's own time shows more pictures
+ * than the game draws: in a free section it has the game's own routines
+ * draw a picture between two of the game's, and the core presents it at
+ * the present the patch names (PATCH_MANAGER_PICTURE_PORT). The picture
+ * is drawn where the game draws, through the normal path, so textures,
+ * the mask bit, blending, PGXP, the internal resolution and the GPU
+ * thread are as for any drawing: SAVE keeps the rectangle of VRAM aside
+ * (the stash), the free lane draws, SHOW copies the rectangle into a slot
+ * at the internal resolution, puts the stash back and schedules the slot.
+ * VRAM is afterwards what it was. What the free lane writes outside the
+ * rectangle meanwhile (a fill, an upload, a copy, a drawing area that
+ * leaves it) is kept aside as it is decoded and put back with it.
+ *
+ * The scan then takes a line from the slot scheduled for the present
+ * being scanned out instead of from VRAM, the slot's first pixel at the
+ * display's (GPU_UpdateIntStock; a line the slot does not cover, or a
+ * 24-bit one, is VRAM's). Slot pictures stay where they are until their
+ * room is needed again, each under a number of its own, so a state loaded
+ * in the same run finds the pictures it had scheduled; one that does not
+ * (another run, another resolution) has them from its own pixels at the
+ * console's resolution, or repeats the picture shown last.
+ *
+ * All of it is reached only from the paths a disc with patches runs. */
+#define PM_PIC_SLOTS     8
+#define PM_PIC_POOL      32
+#define PM_PIC_RECTS     17
+#define PM_PIC_DATA_MAX  0x100000u
+
+typedef struct pm_pic_rect
+{
+   uint16_t x, y, w, h;
+} pm_pic_rect_t;
+
+/* A picture in the pool */
+typedef struct pm_pic_entry
+{
+   uint64_t gen;        /* 0: none */
+   size_t   off;        /* words into the pool */
+   uint16_t w, h;       /* the console's pixels */
+} pm_pic_entry_t;
+
+typedef struct pm_pic_slot
+{
+   uint64_t gen;
+   uint32_t present;
+   uint16_t w, h;
+   uint8_t  valid;
+   uint8_t  lost;
+} pm_pic_slot_t;
+
+/* A line scanned out in the frame so far */
+typedef struct pm_pic_line
+{
+   int16_t  dest_line;
+   uint16_t y;
+   int16_t  dx_start, dx_end;
+   uint16_t dmw;
+   int16_t  fb_x;
+   uint8_t  rgb24;
+   uint8_t  slot;       /* taken from a slot */
+} pm_pic_line_t;
+
+static struct
+{
+   uint64_t        gen_next;
+   uint64_t        shown;      /* the picture of the present before: 0, VRAM */
+   uint16_t       *mem;        /* the stash, VRAM's shape; then the pool */
+   uint16_t       *pool;
+   uint16_t       *stage;      /* a state's pixels */
+   const pm_pic_entry_t *cur;  /* the picture of the present being scanned */
+   size_t          pool_words;
+   size_t          pool_head;
+   uint64_t        check_hash;
+   uint32_t        counter;    /* the present the frame being run is */
+   uint32_t        mismatches;
+   uint32_t        refused;
+   uint32_t        lost;
+   unsigned        nrects;
+   unsigned        nlines;
+   pm_pic_entry_t  pool_e[PM_PIC_POOL];
+   pm_pic_slot_t   slot[PM_PIC_SLOTS];
+   /* rect[0] is the picture's, the rest what else was written */
+   pm_pic_rect_t   rect[PM_PIC_RECTS];
+   pm_pic_line_t   line[GPU_DEST_LINE_MAX];
+   uint8_t         scale;      /* what mem was made for */
+   uint8_t         rec_slot;
+   bool            rec;        /* between SAVE and SHOW */
+   bool            used;       /* the port has been used: saved in states */
+   bool            open;       /* the frame's lines are being scanned */
+   bool            late;       /* the picture changed after lines of it */
+   bool            check;
+} pm_pic;
+
+#if defined(__GNUC__)
+static void pm_pic_note(uint32_t V) __attribute__((noinline));
+static void pm_pic_end(void) __attribute__((noinline));
+static bool pm_pic_scan(const MDFN_Surface *surface, int32_t dest_line,
+      uint32_t y, bool skip_margin, int32_t dx_start, int32_t dx_end,
+      uint32_t dmw, int32_t fb_x) __attribute__((noinline));
+static void pm_pic_frame_end(void) __attribute__((noinline));
+static void pm_pic_fit(bool on) __attribute__((noinline));
+#else
+static void pm_pic_note(uint32_t V);
+static void pm_pic_end(void);
+static bool pm_pic_scan(const MDFN_Surface *surface, int32_t dest_line,
+      uint32_t y, bool skip_margin, int32_t dx_start, int32_t dx_end,
+      uint32_t dmw, int32_t fb_x);
+static void pm_pic_frame_end(void);
+static void pm_pic_fit(bool on);
+#endif
+
 
 static INLINE void InvalidateTexCache(PS_GPU *gpu)
 {
@@ -1305,6 +1427,11 @@ static void sw_vram_mark_draw(const PS_GPU *g)
    sw_vram_draw_dirty = false;
 }
 
+#if defined(__GNUC__)
+/* (out of line in every caller, the picture code's being there or not) */
+static void sw_vram_note(const PS_GPU *g, uint32_t cc, bool cont,
+      const uint32_t *cb) __attribute__((noinline));
+#endif
 static void sw_vram_note(const PS_GPU *g, uint32_t cc, bool cont,
       const uint32_t *cb)
 {
@@ -1887,6 +2014,8 @@ void GPU_Destroy(void)
    GPU.vram = NULL;
    free(state_vram_1x);
    state_vram_1x = NULL;
+   free(pm_pic.mem);
+   pm_pic.mem = NULL;
 }
 
 /* Seed the new raster from native texels, optionally sampled from an old
@@ -1934,12 +2063,17 @@ bool GPU_Rescale(uint8_t scale, bool (*accept_geometry)(void))
    GPU_set_upscale_factor(scale);
    state_vram_1x_fit();
    sw_vram_snapshots_reserve();
+   if (pm_pic.mem)
+      pm_pic_fit(true);
    gpu_seed_vram(old_vram, old_scale);
    free(old_vram);
    return true;
 }
 
 /* The part of GP1(00h) that the drawing sees, for the instance g. */
+#if defined(__GNUC__)
+static void SoftResetRaster(PS_GPU *g) __attribute__((noinline));
+#endif
 static void SoftResetRaster(PS_GPU *g)
 {
    /* Rows drawn so far count against the clip being reset. */
@@ -2021,6 +2155,7 @@ void GPU_Power(void)
    {
       gpu_lane_reset();
       gpu_stock.on = false;
+      GPU_PictureReset();
    }
    gpu_thread_settle();
    memset(GPU.vram, 0, 512u * GPU.native_row_stride * sizeof(*GPU.vram));
@@ -2151,7 +2286,7 @@ void GPU_ResetTS(void)
 /* One word of a CPU-to-VRAM transfer into instance g: two pixels, the
  * mask test applied where a software renderer keeps VRAM.  True when the
  * transfer is complete. */
-static bool gpu_fbwrite_word(PS_GPU *g, uint32_t InData)
+static INLINE bool gpu_fbwrite_word(PS_GPU *g, uint32_t InData)
 {
    unsigned i;
    /* Cannot rely on mask bit if we don't have SW renderer, HW renderer will
@@ -2516,6 +2651,11 @@ static void gpu_lane_set(bool free)
       return;
    }
 
+   /* a picture not shown by now is not made, and VRAM is the game's
+    * again before anything of the game's runs */
+   if (pm_pic.rec)
+      pm_pic_end();
+
    /* back to the game's: the commands it has waiting get the drawing
     * settings they were sent under, through the commands themselves so
     * every renderer and the GPU thread follow (a command the free lane
@@ -2600,6 +2740,8 @@ static INLINE void gpu_write(const int32_t timestamp, uint32_t A, uint32_t V,
    {
       gpu_lane_set(true);
       GPU.DrawTimeAvail = GPU_FREE_TIME;
+      if (pm_pic.rec && !(A & 4))
+         pm_pic_note(V << ((A & 3) * 8));
    }
    else
    {
@@ -2782,6 +2924,8 @@ void GPU_WriteDMAFree(uint32_t V, uint32_t addr)
 {
    gpu_lane_set(true);
    GPU.DrawTimeAvail = GPU_FREE_TIME;
+   if (pm_pic.rec)
+      pm_pic_note(V);
    GPU_WriteCB(V, addr);
 }
 
@@ -3148,6 +3292,804 @@ static void gpu_scanout_line(const MDFN_Surface *surface, int32_t dest_line,
             rgb24, src, udx_start, udx_end, udmw, ufb_x, up,
             skip_margin);
    }
+}
+
+/* ---- Pictures a patch has the core present (see pm_pic above) -------- */
+
+/* One line of a slot's picture, all its rows, into surface: src is the
+ * slot's row for the line, spitch words on to the next */
+static void gpu_scanout_picture(const MDFN_Surface *surface,
+      int32_t dest_line, const uint16_t *src, unsigned spitch,
+      bool skip_margin, int32_t udx_start, int32_t udx_end, uint32_t udmw,
+      int32_t ufb_x, unsigned up)
+{
+   unsigned i;
+
+   for (i = 0; i < up; i++)
+   {
+      const int32_t row = dest_line * (int32_t)up + (int32_t)i;
+
+      if (row >= surface->h)
+         break;
+
+      ScanoutRow(surface,
+            surface->pixels + (size_t)row * surface->pitch32,
+            false, src + (size_t)i * spitch, udx_start, udx_end, udmw,
+            ufb_x, up, skip_margin);
+   }
+}
+
+/* Rows of pixels from one place to another, in order with the drawing */
+static void pm_pic_blit(uint16_t *dst, unsigned dpitch, const uint16_t *src,
+      unsigned spitch, unsigned words, unsigned rows)
+{
+   if (GPU.role == GPU_ROLE_FRONT)
+   {
+      gpu_thread_rect(dst, dpitch, src, spitch, words, rows);
+      return;
+   }
+   while (rows--)
+   {
+      memcpy(dst, src, (size_t)words * sizeof(uint16_t));
+      dst += dpitch;
+      src += spitch;
+   }
+}
+
+/* A rectangle of VRAM to the stash, which has VRAM's shape, or back */
+static void pm_pic_stash(unsigned x, unsigned y, unsigned w, unsigned h,
+      bool back)
+{
+   const unsigned up    = GPU.upscale_factor;
+   const unsigned pitch = GPU.vram_pitch;
+   const size_t   off   = (size_t)y * up * pitch + (size_t)x * up;
+
+   if (back)
+      pm_pic_blit(GPU.vram + off, pitch, pm_pic.mem + off, pitch,
+            w * up, h * up);
+   else
+      pm_pic_blit(pm_pic.mem + off, pitch, GPU.vram + off, pitch,
+            w * up, h * up);
+}
+
+/* The rectangle is about to be written: what no rectangle kept so far
+ * has of it goes to the stash, band by band of the rows that the same
+ * ones cover */
+static void pm_pic_keep(unsigned x, unsigned y, unsigned w, unsigned h)
+{
+   unsigned i, yy;
+
+   if (!w || !h)
+      return;
+   if (x + w > 1024)
+   {
+      x = 0;
+      w = 1024;
+   }
+   if (y + h > 512)
+   {
+      y = 0;
+      h = 512;
+   }
+   for (i = 0; i < pm_pic.nrects; i++)
+   {
+      const pm_pic_rect_t *r = &pm_pic.rect[i];
+      if (     x >= r->x && y >= r->y
+            && x + w <= (unsigned)r->x + r->w
+            && y + h <= (unsigned)r->y + r->h)
+         return;
+   }
+   /* no room for one more: the others, the picture's apart, become one */
+   if (pm_pic.nrects == PM_PIC_RECTS)
+   {
+      unsigned x1 = x + w, y1 = y + h;
+      for (i = 1; i < pm_pic.nrects; i++)
+      {
+         const pm_pic_rect_t *r = &pm_pic.rect[i];
+         if (r->x < x)
+            x = r->x;
+         if (r->y < y)
+            y = r->y;
+         if ((unsigned)r->x + r->w > x1)
+            x1 = (unsigned)r->x + r->w;
+         if ((unsigned)r->y + r->h > y1)
+            y1 = (unsigned)r->y + r->h;
+      }
+      w = x1 - x;
+      h = y1 - y;
+   }
+
+   for (yy = y; yy < y + h; )
+   {
+      unsigned cut[PM_PIC_RECTS][2];
+      unsigned ncut = 0;
+      unsigned end  = y + h;
+      unsigned a    = x;
+
+      for (i = 0; i < pm_pic.nrects; i++)
+      {
+         const pm_pic_rect_t *r = &pm_pic.rect[i];
+         if (r->y > yy)
+         {
+            if (r->y < end)
+               end = r->y;
+            continue;
+         }
+         if ((unsigned)r->y + r->h <= yy)
+            continue;
+         if ((unsigned)r->y + r->h < end)
+            end = (unsigned)r->y + r->h;
+         if (r->x < x + w && (unsigned)r->x + r->w > x)
+         {
+            cut[ncut][0] = r->x;
+            cut[ncut][1] = (unsigned)r->x + r->w;
+            ncut++;
+         }
+      }
+      while (a < x + w)
+      {
+         unsigned b    = x + w;
+         bool     kept = false;
+         for (i = 0; i < ncut; i++)
+         {
+            if (cut[i][0] <= a && a < cut[i][1])
+            {
+               a    = cut[i][1];
+               kept = true;
+               break;
+            }
+            if (cut[i][0] > a && cut[i][0] < b)
+               b = cut[i][0];
+         }
+         if (kept)
+            continue;
+         pm_pic_stash(a, yy, b - a, end - yy, false);
+         a = b;
+      }
+      yy = end;
+   }
+
+   if (pm_pic.nrects == PM_PIC_RECTS)
+      pm_pic.nrects = 1;
+   pm_pic.rect[pm_pic.nrects].x = (uint16_t)x;
+   pm_pic.rect[pm_pic.nrects].y = (uint16_t)y;
+   pm_pic.rect[pm_pic.nrects].w = (uint16_t)w;
+   pm_pic.rect[pm_pic.nrects].h = (uint16_t)h;
+   pm_pic.nrects++;
+}
+
+/* The drawing area, which primitives are cut to */
+static void pm_pic_keep_clip(unsigned x0, unsigned y0, unsigned x1,
+      unsigned y1)
+{
+   if (x1 < x0 || y1 < y0)
+      return;
+   /* (rows past 511 wrap) */
+   if (y1 > 511)
+   {
+      y0 = 0;
+      y1 = 511;
+   }
+   pm_pic_keep(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+}
+
+/* A GP0 word of the free lane's while a picture is drawn: the command it
+ * completes, before it runs */
+static void pm_pic_note(uint32_t V)
+{
+   const unsigned n = GPU_BlitterFIFO.in_count;
+   uint32_t w[4];
+   uint32_t cc;
+   unsigned i, len;
+
+   if (GPU.InCmd != INCMD_NONE)
+      return;
+   cc  = (n ? FastFIFO_Peek(&GPU_BlitterFIFO) : V) >> 24;
+   len = Commands[cc].len;
+   if (n + 1 != len || len > 4)
+      return;
+   for (i = 0; i < n; i++)
+      w[i] = GPU_BlitterFIFO.data[(GPU_BlitterFIFO.read_pos + i)
+         & FASTFIFO_SIZE_MASK];
+   w[n] = V;
+
+   if (cc == 0x02)
+      pm_pic_keep(w[1] & 0x3F0, (w[1] >> 16) & 511,
+            ((w[2] & 0x3FF) + 0xF) & ~0xFu, (w[2] >> 16) & 0x1FF);
+   else if (cc >= 0x80 && cc <= 0x9F)
+   {
+      const unsigned cw = w[3] & 0x3FF;
+      const unsigned ch = (w[3] >> 16) & 0x1FF;
+      pm_pic_keep(w[2] & 0x3FF, (w[2] >> 16) & 511,
+            cw ? cw : 0x400, ch ? ch : 0x200);
+   }
+   else if (cc >= 0xA0 && cc <= 0xBF)
+   {
+      const unsigned cw = w[2] & 0x3FF;
+      const unsigned ch = (w[2] >> 16) & 0x1FF;
+      pm_pic_keep(w[1] & 0x3FF, (w[1] >> 16) & 511,
+            cw ? cw : 0x400, ch ? ch : 0x200);
+   }
+   else if (cc == 0xE3)
+      pm_pic_keep_clip(V & 1023, (V >> 10) & 1023, GPU.ClipX1, GPU.ClipY1);
+   else if (cc == 0xE4)
+      pm_pic_keep_clip(GPU.ClipX0, GPU.ClipY0, V & 1023, (V >> 10) & 1023);
+}
+
+/* All of VRAM, for the checking mode */
+static uint64_t pm_pic_hash(void)
+{
+   const uint16_t *p = GPU.vram;
+   size_t n          = (size_t)512 * GPU.native_row_stride;
+   uint64_t h        = 0xCBF29CE484222325ULL;
+
+   gpu_thread_drain();
+   while (n--)
+      h = (h ^ *p++) * 0x100000001B3ULL;
+   return h;
+}
+
+/* The picture being drawn is over: VRAM as it was before it */
+static void pm_pic_end(void)
+{
+   unsigned i;
+
+   if (!pm_pic.rec)
+      return;
+   pm_pic.rec = false;
+   for (i = 0; i < pm_pic.nrects; i++)
+   {
+      const pm_pic_rect_t *r = &pm_pic.rect[i];
+      pm_pic_stash(r->x, r->y, r->w, r->h, true);
+   }
+   pm_pic.nrects = 0;
+   if (pm_pic.check && pm_pic_hash() != pm_pic.check_hash)
+   {
+      pm_pic.mismatches++;
+      if (log_cb)
+         log_cb(RETRO_LOG_ERROR,
+               "[patch manager] VRAM is not what it was before a picture\n");
+   }
+}
+
+static size_t pm_pic_words(const pm_pic_entry_t *e)
+{
+   return (size_t)e->w * e->h * pm_pic.scale * pm_pic.scale;
+}
+
+static const pm_pic_entry_t *pm_pic_find(uint64_t gen)
+{
+   unsigned i;
+   if (gen)
+      for (i = 0; i < PM_PIC_POOL; i++)
+         if (pm_pic.pool_e[i].gen == gen)
+            return &pm_pic.pool_e[i];
+   return NULL;
+}
+
+/* Room in the pool for a picture of w by h of the console's pixels, taken
+ * from the pictures there longest; never from the one being scanned */
+static pm_pic_entry_t *pm_pic_alloc(unsigned w, unsigned h)
+{
+   const size_t need = (size_t)w * h * pm_pic.scale * pm_pic.scale;
+   pm_pic_entry_t *e = NULL;
+   unsigned i, turn;
+
+   if (!pm_pic.mem || !need || need > pm_pic.pool_words)
+      return NULL;
+   for (turn = 0; ; turn++)
+   {
+      if (pm_pic.pool_head + need > pm_pic.pool_words)
+         pm_pic.pool_head = 0;
+      if (     !pm_pic.cur
+            || pm_pic.cur->off >= pm_pic.pool_head + need
+            || pm_pic.cur->off + pm_pic_words(pm_pic.cur) <= pm_pic.pool_head)
+         break;
+      if (turn == 2)
+         return NULL;
+      pm_pic.pool_head = pm_pic.cur->off + pm_pic_words(pm_pic.cur);
+   }
+   for (i = 0; i < PM_PIC_POOL; i++)
+   {
+      pm_pic_entry_t *o = &pm_pic.pool_e[i];
+      if (     o->gen && o->off < pm_pic.pool_head + need
+            && o->off + pm_pic_words(o) > pm_pic.pool_head)
+         o->gen = 0;
+   }
+   for (i = 0; i < PM_PIC_POOL; i++)
+   {
+      pm_pic_entry_t *o = &pm_pic.pool_e[i];
+      if (o == pm_pic.cur)
+         continue;
+      if (!o->gen)
+      {
+         e = o;
+         break;
+      }
+      if (!e || o->gen < e->gen)
+         e = o;
+   }
+   e->gen = pm_pic.gen_next++;
+   e->off = pm_pic.pool_head;
+   e->w   = (uint16_t)w;
+   e->h   = (uint16_t)h;
+   pm_pic.pool_head += need;
+   return e;
+}
+
+/* The picture of the present being scanned: the slot scheduled for it,
+ * or, where its picture is no longer there, the one shown last again */
+static void pm_pic_select(void)
+{
+   const pm_pic_entry_t *was = pm_pic.cur;
+   unsigned i;
+
+   pm_pic.cur = NULL;
+   for (i = 0; i < PM_PIC_SLOTS; i++)
+   {
+      pm_pic_slot_t *s = &pm_pic.slot[i];
+      if (!s->valid || ((s->present ^ pm_pic.counter) & 0xFFFFFF))
+         continue;
+      if (!s->lost)
+         pm_pic.cur = pm_pic_find(s->gen);
+      if (!pm_pic.cur)
+      {
+         s->lost    = 1;
+         pm_pic.cur = pm_pic_find(pm_pic.shown);
+      }
+      break;
+   }
+   if (pm_pic.cur != was && pm_pic.open)
+      pm_pic.late = true;
+}
+
+/* The scan's line from the picture of the present, if it has it */
+static bool pm_pic_scan(const MDFN_Surface *surface, int32_t dest_line,
+      uint32_t y, bool skip_margin, int32_t dx_start, int32_t dx_end,
+      uint32_t dmw, int32_t fb_x)
+{
+   const pm_pic_entry_t *e = pm_pic.cur;
+   const unsigned up       = GPU.upscale_factor;
+   const uint32_t row      = (y - GPU.DisplayFB_YStart) & 511;
+   const uint32_t col      = ((uint32_t)(fb_x >> 1) - GPU.DisplayFB_XStart)
+      & 1023;
+   const int32_t  n        = dx_end - dx_start;
+   const unsigned spitch   = e->w * up;
+   const uint16_t *src;
+
+   if (n <= 0 || row >= e->h || col + (uint32_t)n > e->w)
+      return false;
+   src = pm_pic.pool + e->off + (size_t)row * up * spitch;
+   if (GPU.role == GPU_ROLE_FRONT)
+      gpu_thread_picture(surface, dest_line, y, src, spitch, skip_margin,
+            dx_start * (int32_t)up, dx_end * (int32_t)up, dmw * up,
+            (int32_t)(col * 2 * up));
+   else
+      gpu_scanout_picture(surface, dest_line, src, spitch, skip_margin,
+            dx_start * (int32_t)up, dx_end * (int32_t)up, dmw * up,
+            (int32_t)(col * 2 * up), up);
+   return true;
+}
+
+/* A line again, from the picture or, where it had been the picture's and
+ * is not now, from VRAM */
+static void pm_pic_rescan(int32_t dest_line, uint32_t y, bool rgb24,
+      bool was_slot, int32_t dx_start, int32_t dx_end, uint32_t dmw,
+      int32_t fb_x)
+{
+   const int32_t up = GPU.upscale_factor;
+
+   if (     pm_pic.cur && !rgb24
+         && pm_pic_scan(GPU.surface, dest_line, y, false, dx_start, dx_end,
+            dmw, fb_x))
+      return;
+   if (!was_slot)
+      return;
+   if (GPU.role == GPU_ROLE_FRONT)
+      gpu_thread_scanout(GPU.surface, dest_line, y, rgb24, false,
+            dx_start * up, dx_end * up, dmw * (uint32_t)up, fb_x * up);
+   else
+      gpu_scanout_line(GPU.surface, dest_line, y, rgb24, false,
+            dx_start * up, dx_end * up, dmw * (uint32_t)up, fb_x * up,
+            GPU.vram, GPU.upscale_factor);
+}
+
+/* The frame's scan is over: lines scanned before the picture was there
+ * are scanned again, the present is counted and the next one's picture
+ * found. A present whose picture is not the one before's is a new
+ * picture for the frontend */
+static void pm_pic_frame_end(void)
+{
+   const uint64_t shown = pm_pic.cur ? pm_pic.cur->gen : 0;
+   unsigned i;
+
+   pm_pic.open = false;
+   if (rhi_intf_is_type() == RHI_SOFTWARE && GPU.espec && GPU.surface)
+   {
+      if (pm_pic.cur && deferred_scanout_count)
+      {
+         /* both fields of the 480i picture that is scanned at the frame's
+          * end */
+         for (i = 0; i < deferred_scanout_count; i++)
+         {
+            const GPU_DeferredScanline *r = &deferred_scanouts[i];
+            pm_pic_rescan(r->dest_line, (uint32_t)r->vram_y_native,
+                  r->rgb24, true, r->dx_start, r->dx_end, (uint32_t)r->dmw,
+                  r->fb_x);
+            pm_pic_rescan(r->dest_line_other, (uint32_t)r->vram_y_other,
+                  r->rgb24, true, r->dx_start, r->dx_end, (uint32_t)r->dmw,
+                  r->fb_x);
+            GPU.LineWidths[r->dest_line_other] = r->dmw;
+         }
+         deferred_scanout_count = 0;
+         GPU_InvalidateScanoutCache();
+      }
+      else if (pm_pic.late)
+         for (i = 0; i < pm_pic.nlines; i++)
+         {
+            const pm_pic_line_t *l = &pm_pic.line[i];
+            pm_pic_rescan(l->dest_line, l->y, l->rgb24 != 0, l->slot != 0,
+                  l->dx_start, l->dx_end, l->dmw, l->fb_x);
+         }
+   }
+   if (shown != pm_pic.shown)
+      GPU.display_possibly_dirty = true;
+   pm_pic.shown   = shown;
+   pm_pic.late    = false;
+   pm_pic.nlines  = 0;
+   pm_pic.counter = (pm_pic.counter + 1) & 0xFFFFFF;
+   pm_pic_select();
+}
+
+/* Nothing scheduled, nothing drawn */
+static void pm_pic_clear(void)
+{
+   pm_pic.rec    = false;
+   pm_pic.nrects = 0;
+   pm_pic.cur    = NULL;
+   pm_pic.shown  = 0;
+   pm_pic.late   = false;
+   pm_pic.open   = false;
+   pm_pic.nlines = 0;
+   memset(pm_pic.slot, 0, sizeof(pm_pic.slot));
+}
+
+/* The stash and the pool, for VRAM as it is now or none: the pictures
+ * there are gone, and the slots scheduled have lost theirs */
+static void pm_pic_fit(bool on)
+{
+   const unsigned scale = GPU.upscale_factor;
+   const size_t   plane = (size_t)1024 * 512 * scale * scale;
+   unsigned i;
+
+   gpu_thread_drain();
+   free(pm_pic.mem);
+   pm_pic.mem        = NULL;
+   pm_pic.pool       = NULL;
+   pm_pic.stage      = NULL;
+   pm_pic.pool_words = 0;
+   pm_pic.pool_head  = 0;
+   pm_pic.rec        = false;
+   pm_pic.nrects     = 0;
+   pm_pic.cur        = NULL;
+   pm_pic.shown      = 0;
+   memset(pm_pic.pool_e, 0, sizeof(pm_pic.pool_e));
+   for (i = 0; i < PM_PIC_SLOTS; i++)
+      pm_pic.slot[i].lost = 1;
+   if (!on)
+   {
+      memset(&pm_pic, 0, sizeof(pm_pic));
+      return;
+   }
+   pm_pic.mem = (uint16_t *)malloc((3 * plane + PM_PIC_DATA_MAX / 2)
+         * sizeof(uint16_t));
+   if (!pm_pic.mem)
+      return;
+   pm_pic.scale      = (uint8_t)scale;
+   pm_pic.pool       = pm_pic.mem + plane;
+   pm_pic.pool_words = 2 * plane;
+   pm_pic.stage      = pm_pic.pool + pm_pic.pool_words;
+   /* numbers no other run of the core gives its pictures */
+   if (!pm_pic.gen_next)
+      pm_pic.gen_next = ((uint64_t)cpu_features_get_perf_counter() << 24) | 1;
+}
+
+void GPU_PictureReset(void)
+{
+   pm_pic_clear();
+   pm_pic.counter = 0;
+   pm_pic.used    = false;
+   pm_pic.check   = false;
+}
+
+/* The port's first use: presents are counted from the frame it comes in,
+ * whose scan may be under way */
+static void pm_pic_use(void)
+{
+   if (pm_pic.used)
+      return;
+   pm_pic.used = true;
+   if (GPU.sl_zero_reached)
+   {
+      pm_pic.open   = true;
+      pm_pic.nlines = 0;
+   }
+}
+
+static INLINE uint32_t pm_pic_read32(uint32_t address)
+{
+   if (PATCH_MEM_HAS(address))
+      return MASMEM_ReadU32(PatchMem, PATCH_MEM_OFFSET(address) & ~3u);
+   return MASMEM_ReadU32(MainRAM, address & 0x1FFFFC);
+}
+
+uint32_t GPU_PictureRead(void)
+{
+   unsigned presents = 1, fields = 1;
+
+   pm_pic_use();
+   if (!patch_manager_stock_time(rhi_console_timing_fps(), &presents,
+            &fields))
+      presents = fields = 1;
+   return pm_pic.counter | ((presents & 15) << 24) | ((fields & 15) << 28);
+}
+
+void GPU_Picture(uint32_t address)
+{
+   const uint32_t w0   = pm_pic_read32(address);
+   const uint32_t w1   = pm_pic_read32(address + 4);
+   const uint32_t w2   = pm_pic_read32(address + 8);
+   const uint32_t w3   = pm_pic_read32(address + 12);
+   const unsigned op   = w0 & 0xFF;
+   const unsigned slot = (w0 >> 8) & 0xFF;
+   const unsigned x    = w1 & 0xFFFF, y = w1 >> 16;
+   const unsigned w    = w2 & 0xFFFF, h = w2 >> 16;
+   uint32_t res        = 0;
+
+   pm_pic_use();
+   switch (op)
+   {
+      case PATCH_MANAGER_PICTURE_SAVE:
+         pm_pic_end();
+         if (     rhi_intf_is_type() != RHI_SOFTWARE || !pm_pic.mem
+               || pm_pic.scale != GPU.upscale_factor
+               || slot >= PM_PIC_SLOTS || !w || !h
+               || x + w > 1024 || y + h > 512 || !CPU_InFree())
+            break;
+         /* (so that the game's lane coming back ends it) */
+         gpu_lane_set(true);
+         if (pm_pic.check)
+            pm_pic.check_hash = pm_pic_hash();
+         pm_pic.rec      = true;
+         pm_pic.rec_slot = (uint8_t)slot;
+         pm_pic.nrects   = 0;
+         pm_pic_keep(x, y, w, h);
+         pm_pic_keep_clip(GPU.ClipX0, GPU.ClipY0, GPU.ClipX1, GPU.ClipY1);
+         res = 1;
+         break;
+      case PATCH_MANAGER_PICTURE_SHOW:
+         if (slot >= PM_PIC_SLOTS)
+            break;
+         if (pm_pic.rec && pm_pic.rec_slot == slot)
+         {
+            const pm_pic_rect_t r = pm_pic.rect[0];
+            const unsigned up     = GPU.upscale_factor;
+            pm_pic_slot_t *s      = &pm_pic.slot[slot];
+            pm_pic_entry_t *e     = pm_pic_alloc(r.w, r.h);
+
+            s->valid = 0;
+            if (e)
+            {
+               pm_pic_blit(pm_pic.pool + e->off, r.w * up,
+                     GPU.vram + (size_t)r.y * up * GPU.vram_pitch
+                        + (size_t)r.x * up,
+                     GPU.vram_pitch, r.w * up, r.h * up);
+               s->gen   = e->gen;
+               s->w     = r.w;
+               s->h     = r.h;
+               s->valid = 1;
+               s->lost  = 0;
+            }
+            pm_pic_end();
+         }
+         if (pm_pic.slot[slot].valid)
+         {
+            pm_pic.slot[slot].present = w3 & 0xFFFFFF;
+            /* a present gone by never comes */
+            res = ((w3 - pm_pic.counter) & 0xFFFFFF) < 0x800000;
+         }
+         pm_pic_select();
+         break;
+      case PATCH_MANAGER_PICTURE_DROP:
+         if (slot >= PM_PIC_SLOTS)
+            break;
+         if (pm_pic.rec && pm_pic.rec_slot == slot)
+            pm_pic_end();
+         pm_pic.slot[slot].valid = 0;
+         pm_pic_select();
+         res = 1;
+         break;
+      case PATCH_MANAGER_PICTURE_CHECK:
+         pm_pic.check = (w1 & 1) != 0;
+         res = (pm_pic.mismatches > 0xFFFF ? 0xFFFF : pm_pic.mismatches)
+            | ((pm_pic.refused > 0xFFFF ? 0xFFFF : pm_pic.refused) << 16);
+         break;
+      default:
+         break;
+   }
+   if (!res && op >= PATCH_MANAGER_PICTURE_SAVE
+         && op <= PATCH_MANAGER_PICTURE_DROP)
+      pm_pic.refused++;
+
+   address += 12;
+   if (PATCH_MEM_HAS(address))
+   {
+      const uint32_t at = PATCH_MEM_OFFSET(address) & ~3u;
+      MASMEM_WriteU32(PatchMem, at, res);
+      CPU_CodeWritten(PSX_PATCH_MEM_BASE + at, 1);
+   }
+   else
+   {
+      address &= 0x1FFFFC;
+      CPU_KeepRAMWrite(address);
+      MASMEM_WriteU32(MainRAM, address, res);
+      CPU_CodeWritten(0x80000000u | address, 1);
+   }
+}
+
+/* The slots and the count of presents, in an optional section of their
+ * own once the port has been used; with pixels, the pictures still to
+ * come too, at the console's resolution, as far as PM_PIC_DATA_MAX
+ * holds them. A state the frontend keeps for this run of the core needs
+ * none: its pictures are in the pool under their numbers */
+int GPU_PictureStateAction(StateMem *sm, int load, int data_only, bool pixels)
+{
+   static uint32_t magic, counter, bytes, shown[2];
+   static uint32_t size = PM_PIC_DATA_MAX;
+   static uint32_t gen_lo[PM_PIC_SLOTS], gen_hi[PM_PIC_SLOTS];
+   static uint32_t present[PM_PIC_SLOTS], wh[PM_PIC_SLOTS];
+   static uint32_t flags[PM_PIC_SLOTS], at[PM_PIC_SLOTS];
+   SFORMAT Regs[] =
+   {
+      SFVARN(magic, "magic"),
+      SFVARN(counter, "counter"),
+      SFVARN(bytes, "bytes"),
+      SFARRAY32N(shown, 2, "shown"),
+      SFARRAY32N(gen_lo, PM_PIC_SLOTS, "gen_lo"),
+      SFARRAY32N(gen_hi, PM_PIC_SLOTS, "gen_hi"),
+      SFARRAY32N(present, PM_PIC_SLOTS, "present"),
+      SFARRAY32N(wh, PM_PIC_SLOTS, "wh"),
+      SFARRAY32N(flags, PM_PIC_SLOTS, "flags"),
+      SFARRAY32N(at, PM_PIC_SLOTS, "at"),
+      SFEND
+   };
+   SFORMAT Data[3];
+   const unsigned up = GPU.upscale_factor;
+   int ret = 1;
+   unsigned i, px, py;
+
+   Data[0].v     = &size;
+   Data[0].size  = sizeof(size);
+   Data[0].flags = MDFNSTATE_RLSB32;
+   Data[0].name  = "size";
+   Data[1].v     = pm_pic.stage;
+   Data[1].flags = MDFNSTATE_RLSB16;
+   Data[1].name  = "data";
+   memset(&Data[2], 0, sizeof(SFORMAT));
+
+   if (!load)
+   {
+      if (!sm->sizing && !pm_pic.used)
+         return 1;
+      if (!sm->sizing)
+         gpu_thread_drain();
+      magic    = 1;
+      counter  = pm_pic.counter;
+      bytes    = 0;
+      shown[0] = (uint32_t)pm_pic.shown;
+      shown[1] = (uint32_t)(pm_pic.shown >> 32);
+      for (i = 0; i < PM_PIC_SLOTS; i++)
+      {
+         const pm_pic_slot_t  *s = &pm_pic.slot[i];
+         const pm_pic_entry_t *e = s->lost ? NULL : pm_pic_find(s->gen);
+         const uint32_t        n = (uint32_t)s->w * s->h * 2;
+
+         gen_lo[i]  = (uint32_t)s->gen;
+         gen_hi[i]  = (uint32_t)(s->gen >> 32);
+         present[i] = s->present;
+         wh[i]      = s->w | ((uint32_t)s->h << 16);
+         flags[i]   = s->valid | (e ? 0u : 2u);
+         at[i]      = ~0u;
+         if (     sm->sizing || !pixels || !s->valid || !e || !pm_pic.stage
+               || ((s->present - pm_pic.counter) & 0xFFFFFF) >= 0x800000
+               || bytes + n > PM_PIC_DATA_MAX)
+            continue;
+         for (py = 0; py < s->h; py++)
+         {
+            const uint16_t *src = pm_pic.pool + e->off
+               + (size_t)py * up * e->w * up;
+            uint16_t *dst = pm_pic.stage + bytes / 2 + (size_t)py * s->w;
+            if (up == 1)
+               memcpy(dst, src, (size_t)s->w * sizeof(uint16_t));
+            else
+               for (px = 0; px < s->w; px++)
+                  dst[px] = src[px * up];
+         }
+         at[i]  = bytes;
+         bytes += n;
+      }
+      if (sm->sizing && pixels)
+         bytes = PM_PIC_DATA_MAX;
+      ret &= MDFNSS_StateAction(sm, load, data_only, Regs, "PMPIC");
+      if (bytes && pm_pic.stage)
+      {
+         Data[1].size = bytes;
+         ret &= MDFNSS_StateAction(sm, load, data_only, Data, "PMPICD");
+      }
+      return ret;
+   }
+
+   magic = 0;
+   bytes = 0;
+   ret  &= MDFNSS_StateActionOptional(sm, load, data_only, Regs, "PMPIC");
+   pm_pic_clear();
+   pm_pic.counter = 0;
+   pm_pic.used    = false;
+   if (!magic)
+      return ret;
+   if (bytes > PM_PIC_DATA_MAX || (bytes & 1) || !pm_pic.stage)
+      bytes = 0;
+   if (bytes)
+   {
+      Data[1].size = bytes;
+      ret &= MDFNSS_StateActionOptional(sm, load, data_only, Data,
+            "PMPICD");
+   }
+   gpu_thread_drain();
+   pm_pic.used    = true;
+   pm_pic.counter = counter & 0xFFFFFF;
+   pm_pic.shown   = shown[0] | ((uint64_t)shown[1] << 32);
+   if (!pm_pic_find(pm_pic.shown))
+      pm_pic.shown = 0;
+   for (i = 0; i < PM_PIC_SLOTS; i++)
+   {
+      pm_pic_slot_t *s = &pm_pic.slot[i];
+      const pm_pic_entry_t *e;
+
+      s->gen     = gen_lo[i] | ((uint64_t)gen_hi[i] << 32);
+      s->present = present[i] & 0xFFFFFF;
+      s->w       = (uint16_t)wh[i];
+      s->h       = (uint16_t)(wh[i] >> 16);
+      s->valid   = flags[i] & 1;
+      s->lost    = 1;
+      if (!s->valid || !s->w || !s->h)
+      {
+         s->valid = 0;
+         continue;
+      }
+      e = (flags[i] & 2) ? NULL : pm_pic_find(s->gen);
+      if (e && e->w == s->w && e->h == s->h)
+         s->lost = 0;
+      else if (   up == 1 && at[i] < bytes && !(at[i] & 1)
+               && (uint32_t)s->w * s->h * 2 <= bytes - at[i])
+      {
+         /* its pixels, which at the console's resolution are the
+          * picture's own */
+         pm_pic_entry_t *n = pm_pic_alloc(s->w, s->h);
+         if (n)
+         {
+            /* (the state's own pixels are next in the stage) */
+            memcpy(pm_pic.pool + n->off, pm_pic.stage + at[i] / 2,
+                  (size_t)s->w * s->h * sizeof(uint16_t));
+            s->gen  = n->gen;
+            s->lost = 0;
+         }
+      }
+      if (s->lost)
+         pm_pic.lost++;
+   }
+   pm_pic_select();
+   return ret;
 }
 
 /* The surface the frame started on, while on a loan. */
@@ -4226,6 +5168,8 @@ void GPU_SetFreeCapable(bool capable)
    /* (nothing of a game before is kept) */
    memset(&gpu_stock, 0, sizeof(gpu_stock));
    GPU_StockFrameEnd = false;
+   if (capable || pm_pic.mem)
+      pm_pic_fit(capable);
    GPU_Write       = capable ? GPU_WriteLanes : GPU_WriteGame;
    GPU_Read        = capable ? GPU_ReadLanes : GPU_ReadGame;
    GPU_Update         = capable ? GPU_UpdateLanes : GPU_UpdateGame;

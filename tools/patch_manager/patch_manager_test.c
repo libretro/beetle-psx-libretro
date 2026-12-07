@@ -836,6 +836,20 @@ struct core
 static const char *opt_key;
 static const char *opt_value;
 /* one more option, for the CPU's dynarec */
+#define PIC_NONE 0xFFFFFFFFu
+/* What host_video saw of the last frame: the colour at its centre, how
+ * many of its pixels have it and a number for all of them; PIC_NONE for a
+ * frame repeated */
+static uint32_t pic_colour;
+static unsigned long pic_pixels;
+static uint32_t pic_hash;
+static int can_dupe;
+
+/* More options of the core's, for the picture test */
+#define PIC_OPTS 4
+static const char *pic_opt_key[PIC_OPTS];
+static const char *pic_opt_value[PIC_OPTS];
+
 static const char *extra_key;
 static const char *extra_value;
 /* PGXP's mode, NULL for the core's own */
@@ -855,11 +869,17 @@ static const char *cpu_scale;
 #define OPT_CPU_DYNAREC    "beetle_psx_hw_cpu_dynarec"
 #define OPT_LANE_TIME      "beetle_psx_hw_patch_lane_time"
 #define OPT_PGXP_MODE      "beetle_psx_hw_pgxp_mode"
+#define OPT_INTERNAL_RES   "beetle_psx_hw_internal_resolution"
+#define OPT_GPU_THREAD     "beetle_psx_hw_gpu_thread"
+#define OPT_FRAME_DUPING   "beetle_psx_hw_frame_duping"
 #else
 #define OPT_CPU_FREQ_SCALE "beetle_psx_cpu_freq_scale"
 #define OPT_CPU_DYNAREC    "beetle_psx_cpu_dynarec"
 #define OPT_LANE_TIME      "beetle_psx_patch_lane_time"
 #define OPT_PGXP_MODE      "beetle_psx_pgxp_mode"
+#define OPT_INTERNAL_RES   "beetle_psx_internal_resolution"
+#define OPT_GPU_THREAD     "beetle_psx_gpu_thread"
+#define OPT_FRAME_DUPING   "beetle_psx_frame_duping"
 #endif
 /* every patch's option starts at the patch's default */
 static int defaults_ok;
@@ -954,6 +974,16 @@ static bool RETRO_CALLCONV host_env(unsigned cmd, void *data)
             var->value = pgxp_mode;
             return true;
          }
+         if (var->key)
+         {
+            unsigned i;
+            for (i = 0; i < PIC_OPTS; i++)
+               if (pic_opt_key[i] && !strcmp(var->key, pic_opt_key[i]))
+               {
+                  var->value = pic_opt_value[i];
+                  return true;
+               }
+         }
          if (var->key && cpu_scale
                && !strcmp(var->key, OPT_CPU_FREQ_SCALE))
          {
@@ -973,6 +1003,9 @@ static bool RETRO_CALLCONV host_env(unsigned cmd, void *data)
          return true;
       case RETRO_ENVIRONMENT_SET_GEOMETRY:
          return true;
+      case RETRO_ENVIRONMENT_GET_CAN_DUPE:
+         *(bool *)data = can_dupe != 0;
+         return true;
       case RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS:
          if (!variable_size)
             return false;
@@ -985,7 +1018,27 @@ static bool RETRO_CALLCONV host_env(unsigned cmd, void *data)
 static void RETRO_CALLCONV host_video(const void *d, unsigned w, unsigned h,
       size_t p)
 {
-   (void)d; (void)w; (void)h; (void)p;
+   pic_colour = PIC_NONE;
+   pic_pixels = 0;
+   pic_hash   = 0;
+   if (d && w && h)
+   {
+      const uint8_t *row = (const uint8_t *)d;
+      unsigned x, y;
+      uint32_t px;
+      memcpy(&pic_colour, row + (size_t)(h / 2) * p + (size_t)(w / 2) * 4, 4);
+      pic_colour &= 0xFFFFFFu;
+      pic_hash    = 2166136261u ^ w ^ (h << 16);
+      for (y = 0; y < h; y++, row += p)
+         for (x = 0; x < w; x++)
+         {
+            memcpy(&px, row + (size_t)x * 4, 4);
+            px &= 0xFFFFFFu;
+            if (px == pic_colour)
+               pic_pixels++;
+            pic_hash = (pic_hash ^ px) * 16777619u;
+         }
+   }
 }
 
 static void RETRO_CALLCONV host_audio(int16_t l, int16_t r)
@@ -2853,6 +2906,501 @@ static int stock_mode(const char *core_path, const char *dynarec)
    return failures != 0;
 }
 
+/* Pictures a patch has the core present (PATCH_MANAGER_PICTURE_PORT; the
+ * lane's own patch, of no game; tools/patch_manager/picture_test.S): a
+ * program draws three pictures in a free section, each in the buffer the
+ * display does not show, and schedules them. The pictures the frontend
+ * gets at those presents are the three, in order, and the display's own
+ * at the others; VRAM, the GPU's state and the console's RAM are then
+ * what they are in a run that drew none, to the bit, also with writes
+ * outside the pictures' rectangle; a picture not shown leaves nothing; a
+ * state saved with pictures scheduled shows them after its load, in the
+ * run that made it and, at the console's resolution, in another; where
+ * its pictures cannot be brought back the picture shown last is. */
+static const uint32_t picture_program[] = {
+   0x10000011u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x3C081F80u, 0x3C0A8000u, 0x3C0B8080u, 0xAD001074u, 0xAD001124u, 0xAD001814u,
+   0x3C020800u, 0x34420001u, 0xAD021814u, 0x3C020500u, 0xAD021814u, 0x3C0206C6u,
+   0x34420260u, 0xAD021814u, 0x3C020704u, 0x34420010u, 0xAD021814u, 0x3C020300u,
+   0xAD021814u, 0x3C02E100u, 0xAD021810u, 0x3C02E300u, 0xAD021810u, 0x3C02E403u,
+   0x3442BD3Fu, 0xAD021810u, 0x3C02E500u, 0xAD021810u, 0x3C020200u, 0x34420080u,
+   0xAD021810u, 0xAD001810u, 0x3C1600F0u, 0x36D60140u, 0xAD161810u, 0x3C020200u,
+   0x34428000u, 0xAD021810u, 0x3C1700F0u, 0xAD171810u, 0xAD161810u, 0x0000C025u,
+   0x8D021070u, 0x00000000u, 0x30420001u, 0x1040FFFCu, 0x00000000u, 0x2402FFFEu,
+   0xAD021070u, 0x27180001u, 0xAD580400u, 0x3C020800u, 0x34420001u, 0xAD021814u,
+   0x8D500420u, 0x00000000u, 0x16000013u, 0x00000000u, 0x3C05BFC0u, 0x34A50008u,
+   0x34060004u, 0x8CA20000u, 0x00000000u, 0x14580007u, 0x00000000u, 0x8CB00004u,
+   0x8CA20008u, 0x8CA3000Cu, 0xAD420428u, 0x10000006u, 0xAD430430u, 0x24C6FFFFu,
+   0x14C0FFF4u, 0x24A50010u, 0x1000FFDFu, 0x00000000u, 0xAD400420u, 0x3C1700F0u,
+   0x3C030500u, 0x32020200u, 0x10400002u, 0x00000000u, 0x0000B825u, 0x32020280u,
+   0x10400003u, 0x00000000u, 0x3C030503u, 0x3463C000u, 0xAD031814u, 0x8D42042Cu,
+   0x00000000u, 0x1440FFFFu, 0x2442FFFFu, 0x32020080u, 0x10400006u, 0x00000000u,
+   0x8D450430u, 0x0FF00129u, 0x340600F0u, 0x100000AEu, 0x00000000u, 0x3C028000u,
+   0xAD021810u, 0x24020280u, 0xAD021810u, 0x3C020100u, 0x34420280u, 0xAD021810u,
+   0x3C020080u, 0x34420100u, 0xAD021810u, 0x3C020211u, 0x34422233u, 0xAD021810u,
+   0x240202C0u, 0xAD021810u, 0x3C030010u, 0x34630010u, 0xAD031810u, 0x3C020244u,
+   0x34425566u, 0xAD021810u, 0x240202D0u, 0xAD021810u, 0xAD031810u, 0x8D111120u,
+   0x34020002u, 0xAD022068u, 0x25640100u, 0x0000A025u, 0x0000A825u, 0x0000C825u,
+   0x00007825u, 0x00007025u, 0x32020010u, 0x10400006u, 0x00000000u, 0x34020004u,
+   0xAD620100u, 0x34020001u, 0xAD620104u, 0xAD042064u, 0x8D122064u, 0x32020001u,
+   0x1040006Eu, 0x00000000u, 0x34020001u, 0xAD620100u, 0x340203E8u, 0xAD620104u,
+   0x3C02000Au, 0x34420064u, 0xAD620108u, 0x34020007u, 0xAD62010Cu, 0xAD042064u,
+   0x8D6F010Cu, 0x00009825u, 0x00131A00u, 0x34630001u, 0xAD630100u, 0xAD770104u,
+   0xAD760108u, 0xAD60010Cu, 0x32020008u, 0x14400002u, 0x00000000u, 0xAD042064u,
+   0x8D62010Cu, 0x0014A040u, 0x0282A025u, 0x32020400u, 0x14400046u, 0x00000000u,
+   0x02602825u, 0x0FF00129u, 0x00173402u, 0x32020002u, 0x1040002Au, 0x00000000u,
+   0x3C0202FFu, 0x3442FFFFu, 0xAD021810u, 0x34020200u, 0xAD021810u, 0x3C030010u,
+   0x34630010u, 0xAD031810u, 0x3C02A000u, 0xAD021810u, 0x34020210u, 0xAD021810u,
+   0x3C020001u, 0x34420002u, 0xAD021810u, 0x3C027FFFu, 0x34427FFFu, 0xAD021810u,
+   0x3C028000u, 0xAD021810u, 0xAD001810u, 0x34020220u, 0xAD021810u, 0xAD031810u,
+   0x3C02E300u, 0x34420230u, 0xAD021810u, 0x3C02E400u, 0x34423E3Fu, 0xAD021810u,
+   0x3C0260FFu, 0x3442FFFFu, 0xAD021810u, 0x34020230u, 0xAD021810u, 0xAD031810u,
+   0x3C02E300u, 0xAD021810u, 0x3C02E403u, 0x3442BD3Fu, 0xAD021810u, 0x32020004u,
+   0x10400003u, 0x00000000u, 0x16600012u, 0x00000000u, 0x00131A00u, 0x34630002u,
+   0xAD630100u, 0x8D420428u, 0x3C0300FFu, 0x3463FFFFu, 0x02431824u, 0x00621821u,
+   0x00731821u, 0xAD63010Cu, 0x32020008u, 0x14400002u, 0x00000000u, 0xAD042064u,
+   0x8D62010Cu, 0x0015A840u, 0x02A2A825u, 0x26730001u, 0x2A620003u, 0x1440FFA8u,
+   0x00000000u, 0x32020100u, 0x10400006u, 0x00000000u, 0x34020103u, 0xAD620100u,
+   0xAD60010Cu, 0xAD042064u, 0x8D6E010Cu, 0x32020010u, 0x10400006u, 0x00000000u,
+   0x34020004u, 0xAD620100u, 0xAD600104u, 0xAD042064u, 0x8D79010Cu, 0xAD002068u,
+   0x8D021120u, 0xAD520440u, 0x00511023u, 0x3042FFFFu, 0xAD420454u, 0xAD540444u,
+   0xAD550448u, 0xAD4F044Cu, 0xAD590450u, 0xAD4E0458u, 0x8D420424u, 0x00000000u,
+   0x24420001u, 0x1000FF14u, 0xAD420424u, 0x00051380u, 0x3C0302F8u, 0x00431025u,
+   0xAD021810u, 0x00061C00u, 0xAD031810u, 0xAD161810u, 0x320200C0u, 0x1040002Au,
+   0x00000000u, 0x00061280u, 0x3C03E300u, 0x00621825u, 0xAD031810u, 0x24C300EFu,
+   0x00031A80u, 0x3463013Fu, 0x3C01E400u, 0x00611825u, 0xAD031810u, 0x000612C0u,
+   0x3C03E500u, 0x00621825u, 0xAD031810u, 0x3C023000u, 0x344200FFu, 0xAD021810u,
+   0x00051900u, 0x24630014u, 0x3C010014u, 0x00611825u, 0xAD031810u, 0x3402FF00u,
+   0xAD021810u, 0x00051D00u, 0x3C01003Cu, 0x3421012Cu, 0x00611821u, 0xAD031810u,
+   0x3C0200FFu, 0xAD021810u, 0x3C0200DCu, 0x34420064u, 0xAD021810u, 0x3C02E403u,
+   0x3442BD3Fu, 0xAD021810u, 0x3C02E300u, 0xAD021810u, 0x3C02E500u, 0xAD021810u,
+   0x03E00008u, 0x00000000u, 0x00000000u, 0x00000000u
+};
+
+#define PIC_RED   0x00800000u
+#define PIC_GREEN 0x00008000u
+#define PIC_SLOT(k) (0x000000F8u | ((uint32_t)(k) << 14))
+
+struct pic_run
+{
+   struct core *c;
+   uint8_t *ram;
+   /* the run's number of the frame last run, and the present it showed
+    * once the port's count is known */
+   long run, present0;
+   int known;
+};
+
+static void pic_frame(struct pic_run *r)
+{
+   pic_colour = PIC_NONE;
+   pic_pixels = 0;
+   r->c->run();
+   r->run++;
+}
+
+/* The present the frame last run showed */
+static uint32_t pic_present(const struct pic_run *r)
+{
+   return (uint32_t)(r->present0 + r->run) & 0xFFFFFFu;
+}
+
+/* Has the program do what (picture_test.S) with the pictures lead
+ * presents on and its work delay turns of a loop into the frame, and runs
+ * until it has: nonzero then, the port's read at 0x440 */
+static int pic_do(struct pic_run *r, uint32_t what, uint32_t lead,
+      uint32_t delay)
+{
+   const uint32_t done = rd32(r->ram, 0x424);
+   unsigned i;
+
+   wr32(r->ram, 0x428, lead);
+   wr32(r->ram, 0x42C, delay);
+   wr32(r->ram, 0x420, what);
+   for (i = 0; i < 8; i++)
+   {
+      pic_frame(r);
+      if (rd32(r->ram, 0x424) != done)
+      {
+         if (!r->known)
+         {
+            r->present0 = (long)(rd32(r->ram, 0x440) & 0xFFFFFFu) - r->run;
+            r->known    = 1;
+         }
+         return 1;
+      }
+   }
+   return 0;
+}
+
+static int pic_start(struct pic_run *r, struct core *c)
+{
+   unsigned i;
+
+   memset(r, 0, sizeof(*r));
+   r->c = c;
+   if (!load(c, "pm_lane.cue"))
+      return 0;
+   r->ram = (uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   if (!r->ram)
+      return 0;
+   /* (past the frames the core takes to know the display's mode) */
+   for (i = 0; i < 60; i++)
+      pic_frame(r);
+   return 1;
+}
+
+/* A section of a state: its bytes and their count, NULL for none */
+static const uint8_t *state_section(const uint8_t *st, size_t size,
+      const char *name, uint32_t *bytes)
+{
+   size_t p = 32;
+   while (p + 36 <= size && st[p])
+   {
+      const uint32_t n = (uint32_t)st[p + 32] | ((uint32_t)st[p + 33] << 8)
+         | ((uint32_t)st[p + 34] << 16) | ((uint32_t)st[p + 35] << 24);
+      if (n > size - p - 36)
+         break;
+      if (!strncmp((const char *)st + p, name, 32))
+      {
+         *bytes = n;
+         return st + p + 36;
+      }
+      p += 36 + n;
+   }
+   *bytes = 0;
+   return NULL;
+}
+
+/* The frames from the one after the program's work to the last picture's
+ * and two more: each the picture scheduled for its present, the display's
+ * own (of the colour own) at the others. shown: a bit for each of the
+ * three pictures that is scheduled, the first lowest */
+static int pic_frames_of(struct pic_run *r, uint32_t first, unsigned shown,
+      unsigned long full, int first_done, uint32_t own)
+{
+   int ok = 1;
+   unsigned i;
+
+   for (i = 0; i < 8; i++)
+   {
+      uint32_t p, want = own;
+      if (i || !first_done)
+         pic_frame(r);
+      p = (pic_present(r) - first) & 0xFFFFFFu;
+      if (p < 3 && ((shown >> p) & 1))
+         want = PIC_SLOT(p);
+      if (pic_colour != want || pic_pixels != full)
+      {
+         if (getenv("PM_VERBOSE"))
+            printf("  present %lu (picture %ld): %08lx x %lu, not %08lx x"
+                  " %lu\n", (unsigned long)pic_present(r), (long)p,
+                  (unsigned long)pic_colour, pic_pixels,
+                  (unsigned long)want, full);
+         ok = 0;
+      }
+   }
+   return ok;
+}
+
+/* (the first shown pictures of the three, on the red display) */
+static int pic_frames(struct pic_run *r, uint32_t first, unsigned shown,
+      unsigned long full, int first_done)
+{
+   return pic_frames_of(r, first, (1u << shown) - 1, full, first_done,
+         PIC_RED);
+}
+
+/* One run of the program doing first, then, if not 0, mid, and then what,
+ * then twenty frames: the state at the end, malloc'd, and what the
+ * program left */
+static uint8_t *pic_state_after2(struct core *c, uint32_t first,
+      uint32_t mid, uint32_t what, size_t *size, uint32_t *res)
+{
+   struct pic_run r;
+   uint8_t *st = NULL;
+   unsigned i;
+
+   if (!pic_start(&r, c))
+      return NULL;
+   if (pic_do(&r, first, 0, 0) && (!mid || pic_do(&r, mid, 0, 0))
+         && pic_do(&r, what, 1, 0))
+   {
+      for (i = 0; i < 20; i++)
+         pic_frame(&r);
+      for (i = 0; i < 6; i++)
+         res[i] = rd32(r.ram, 0x440 + 4 * i);
+      *size = c->serialize_size();
+      st    = (uint8_t *)calloc(1, *size);
+      if (st && !c->serialize(st, *size))
+      {
+         free(st);
+         st = NULL;
+      }
+      if (st)
+      {
+         /* the console's RAM beside it, less what the program keeps of
+          * its own work */
+         uint8_t *both = (uint8_t *)realloc(st, *size + RAM_SIZE);
+         if (both)
+         {
+            st = both;
+            memcpy(st + *size, r.ram, RAM_SIZE);
+            memset(st + *size + 0x400, 0, 0x100);
+         }
+      }
+   }
+   unload(c);
+   return st;
+}
+
+static uint8_t *pic_state_after(struct core *c, uint32_t what,
+      size_t *size, uint32_t *res)
+{
+   return pic_state_after2(c, 0x20, 0, what, size, res);
+}
+
+static int pic_same(const uint8_t *a, size_t an, const uint8_t *b,
+      size_t bn, const char *name)
+{
+   uint32_t na, nb;
+   const uint8_t *sa = state_section(a, an, name, &na);
+   const uint8_t *sb = state_section(b, bn, name, &nb);
+   return sa && sb && na == nb && !memcmp(sa, sb, na);
+}
+
+static void picture_test(struct core *c, const char *scale,
+      const char *thread)
+{
+   struct pic_run r;
+   uint8_t *st = NULL, *plain, *drawn;
+   size_t st_size = 0, plain_size = 0, drawn_size = 0;
+   uint32_t res[6], res2[6], first;
+   unsigned long full;
+   const int native = !strcmp(scale, "1x(native)");
+   int ok;
+   unsigned i;
+
+   pic_opt_key[1]   = OPT_INTERNAL_RES;
+   pic_opt_value[1] = scale;
+   pic_opt_key[2]   = OPT_GPU_THREAD;
+   pic_opt_value[2] = thread;
+   pic_opt_key[3]   = OPT_FRAME_DUPING;
+   pic_opt_value[3] = "disabled";
+   can_dupe         = 0;
+
+   /* the pictures at their presents, a present ahead */
+   check(pic_start(&r, c), "the core loads the lane's disc");
+   pic_frame(&r);
+   full = pic_pixels;
+   check(pic_colour == PIC_RED && full > 0,
+         "the display's own picture is shown");
+   check(pic_do(&r, 0x20, 0, 0), "the program reads the port");
+   ok = pic_do(&r, 0x11, 1, 0);
+   check(ok && rd32(r.ram, 0x444) == 7 && rd32(r.ram, 0x448) == 7,
+         "three pictures are drawn and scheduled");
+   check(rd32(r.ram, 0x44C) == 0,
+         "a rectangle that leaves VRAM is refused");
+   check((rd32(r.ram, 0x440) >> 24) == 0x12,
+         "the port reads the setting's presents and fields");
+   first = (rd32(r.ram, 0x440) + 1) & 0xFFFFFFu;
+   check(((pic_present(&r) - rd32(r.ram, 0x440)) & 0xFFFFFFu) == 0,
+         "the port's count is the present of the frame run");
+   check(pic_frames(&r, first, 3, full, 0),
+         "the pictures presented are the slots at their presents, in order");
+   check((rd32(r.ram, 0x450) & 0xFFFF) == 0,
+         "VRAM after each picture is VRAM before it (checking mode)");
+   /* for the frame being run, with the work done late in it */
+   ok    = pic_do(&r, 0x01, 0, 60000);
+   first = rd32(r.ram, 0x440) & 0xFFFFFFu;
+   check(ok && pic_frames(&r, first, 3, full, 1),
+         "a picture for the frame being scanned out is shown in it");
+   /* a state with pictures scheduled */
+   ok    = pic_do(&r, 0x01, 3, 0);
+   first = (rd32(r.ram, 0x440) + 3) & 0xFFFFFFu;
+   pic_frame(&r);
+   st_size = c->serialize_size();
+   st      = (uint8_t *)calloc(1, st_size);
+   check(ok && st && c->serialize(st, st_size),
+         "a state is saved with pictures scheduled");
+   {
+      const long run = r.run;
+      check(pic_frames(&r, first, 3, full, 0), "they are shown after it");
+      check(st && c->unserialize(st, st_size), "the state loads");
+      r.run = run;
+      check(pic_frames(&r, first, 3, full, 0),
+            "and they are shown again after its load");
+      unload(c);
+      /* another run of the core: the state's own pixels at the console's
+       * resolution, the picture shown last above it */
+      check(pic_start(&r, c) && st && c->unserialize(st, st_size),
+            "the state loads in another run of the core");
+      r.present0 = (long)((first - 2) & 0xFFFFFFu) - r.run;
+      check(pic_frames(&r, first, native ? 3 : 0, full, 0), native
+            ? "which shows the pictures from the state's pixels"
+            : "which repeats the picture shown last for those it has not");
+      unload(c);
+   }
+   free(st);
+
+   /* a frontend that repeats frames gets each picture as a new one */
+   pic_opt_value[3] = "enabled";
+   can_dupe         = 1;
+   check(pic_start(&r, c) && pic_do(&r, 0x20, 0, 0),
+         "the core loads with frame duping");
+   for (i = 0; i < 4; i++)
+      pic_frame(&r);
+   check(pic_colour == PIC_NONE, "an unchanged display is repeated");
+   ok    = pic_do(&r, 0x01, 1, 0);
+   first = (rd32(r.ram, 0x440) + 1) & 0xFFFFFFu;
+   for (i = 0; i < 3; i++)
+   {
+      pic_frame(&r);
+      ok = ok && pic_colour == PIC_SLOT((pic_present(&r) - first) & 3)
+         && pic_pixels == full;
+   }
+   check(ok, "each picture is a new frame for it");
+   pic_frame(&r);
+   check(pic_colour == PIC_RED && pic_pixels == full,
+         "and so is the display's own after them");
+   pic_frame(&r);
+   pic_frame(&r);
+   check(pic_colour == PIC_NONE, "which is then repeated again");
+   unload(c);
+   pic_opt_value[3] = "disabled";
+   can_dupe         = 0;
+
+   /* a slot dropped is not shown; a picture is the one the game's own
+    * drawing of it makes, pixel for pixel; the display's place in VRAM is
+    * where a picture is shown, wherever it was drawn */
+   check(pic_start(&r, c) && pic_do(&r, 0x20, 0, 0),
+         "the core loads for the pictures' pixels");
+   pic_frame(&r);
+   ok    = pic_do(&r, 0x111, 1, 0);
+   first = (rd32(r.ram, 0x440) + 1) & 0xFFFFFFu;
+   check(ok && rd32(r.ram, 0x458) == 1
+         && pic_frames_of(&r, first, 5, full, 0, PIC_RED)
+         && (rd32(r.ram, 0x450) & 0xFFFF) == 0,
+         "a slot dropped is not shown, the others are");
+   {
+      uint32_t slot[3], own[3], red;
+      pic_frame(&r);
+      red   = pic_hash;
+      ok    = pic_do(&r, 0x51, 1, 0);
+      first = (rd32(r.ram, 0x440) + 1) & 0xFFFFFFu;
+      for (i = 0; i < 3; i++)
+         slot[i] = red;
+      for (i = 0; i < 6; i++)
+      {
+         const uint32_t p = (pic_present(&r) - first) & 0xFFFFFFu;
+         if (p < 3)
+            slot[p] = pic_hash;
+         pic_frame(&r);
+      }
+      check(ok && pic_hash == red && slot[0] != red && slot[1] != red
+            && slot[2] != red && slot[0] != slot[1] && slot[1] != slot[2]
+            && slot[0] != slot[2] && (rd32(r.ram, 0x450) & 0xFFFF) == 0,
+            "three pictures with a shaded triangle are shown");
+      for (i = 0; i < 3; i++)
+      {
+         wr32(r.ram, 0x430, i);
+         ok = pic_do(&r, 0x80, 0, 0) && ok;
+         pic_frame(&r);
+         pic_frame(&r);
+         own[i] = pic_hash;
+      }
+      check(ok && own[0] == slot[0] && own[1] == slot[1]
+            && own[2] == slot[2],
+            "each is the picture the game's own drawing of it shows");
+   }
+   unload(c);
+   check(pic_start(&r, c) && pic_do(&r, 0x220, 0, 0),
+         "the core loads for a display elsewhere in VRAM");
+   for (i = 0; i < 4; i++)
+      pic_frame(&r);
+   check(pic_colour == PIC_GREEN && pic_pixels == full,
+         "the display is the other buffer");
+   ok    = pic_do(&r, 0x211, 1, 0);
+   first = (rd32(r.ram, 0x440) + 1) & 0xFFFFFFu;
+   check(ok && rd32(r.ram, 0x444) == 7 && rd32(r.ram, 0x448) == 7
+         && pic_frames_of(&r, first, 7, full, 0, PIC_GREEN)
+         && (rd32(r.ram, 0x450) & 0xFFFF) == 0,
+         "pictures drawn in the first buffer are shown at the display's");
+   unload(c);
+
+   /* nothing of the pictures is left in the console */
+   plain = pic_state_after(c, 0x20, &plain_size, res);
+   drawn = pic_state_after(c, 0x03, &drawn_size, res2);
+   check(plain && drawn && res2[1] == 7 && res2[2] == 7,
+         "the runs to compare are made");
+   if (plain && drawn)
+   {
+      check(pic_same(plain, plain_size, drawn, drawn_size, "GPU"),
+            "VRAM and the GPU's state are those of a run without pictures");
+      check(!memcmp(plain + plain_size, drawn + drawn_size, RAM_SIZE),
+            "and so is the console's RAM");
+      check(res[5] == res2[5],
+            "and the time the game's work took");
+   }
+   free(drawn);
+   drawn = pic_state_after(c, 0x07, &drawn_size, res2);
+   check(plain && drawn && res2[1] == 7 && res2[2] == 1
+         && pic_same(plain, plain_size, drawn, drawn_size, "GPU"),
+         "a picture not shown leaves VRAM as it was");
+   free(drawn);
+   free(plain);
+   /* a picture started and left at that is over when the section is: what
+    * the game then draws in its rectangle stays */
+   plain = pic_state_after2(c, 0x20, 0x80, 0x20, &plain_size, res);
+   drawn = pic_state_after2(c, 0x401, 0x80, 0x03, &drawn_size, res2);
+   check(plain && drawn && res2[1] == 7 && res2[2] == 7
+         && pic_same(plain, plain_size, drawn, drawn_size, "GPU")
+         && !memcmp(plain + plain_size, drawn + drawn_size, RAM_SIZE),
+         "a picture only started leaves the game's drawing after it alone");
+   free(drawn);
+   free(plain);
+   for (i = 1; i < PIC_OPTS; i++)
+      pic_opt_key[i] = NULL;
+}
+
+static int picture_mode(const char *core_path, const char *dynarec)
+{
+   core_handle_t h = CORE_OPEN(core_path);
+   struct core c;
+
+   if (!h || !core_syms(h, &c))
+   {
+      printf("FAIL: cannot open %s\n", core_path);
+      return 1;
+   }
+   if (!write_bios(picture_program,
+            sizeof(picture_program) / sizeof(picture_program[0]))
+         || !write_disc("pm_lane", "cdrom:SLUS_Z00.0Z;1"))
+   {
+      printf("FAIL: cannot write the BIOS or the disc\n");
+      return 1;
+   }
+   pic_opt_key[0]   = OPT_CPU_DYNAREC;
+   pic_opt_value[0] = dynarec;
+   opt_key          = OPT_LANE_TIME;
+   opt_value        = "120";
+   picture_test(&c, "1x(native)", "disabled");
+   picture_test(&c, "1x(native)", "1");
+   picture_test(&c, "2x", "2");
+   picture_test(&c, "4x", "disabled");
+   /* and with PGXP keeping its values for the game's vertices */
+   pgxp_mode = "memory only";
+   picture_test(&c, "2x", "1");
+   pgxp_mode = NULL;
+   pic_opt_key[0] = NULL;
+   opt_key        = NULL;
+   opt_value      = NULL;
+   write_bios(idle_loop, sizeof(idle_loop) / sizeof(idle_loop[0]));
+   return failures != 0;
+}
+
 int main(int argc, char **argv)
 {
    int r;
@@ -2878,20 +3426,24 @@ int main(int argc, char **argv)
       r = free_mode(argv[2], argv[3], argv[4]);
    else if (argc == 4 && !strcmp(argv[1], "stock"))
       r = stock_mode(argv[2], argv[3]);
+   else if (argc == 4 && !strcmp(argv[1], "picture"))
+      r = picture_mode(argv[2], argv[3]);
    else
    {
       printf("usage: %s unit <serial> | core <core> <serial>"
             " | pmem <core> <serial> <dynarec>"
             " | pmem-pgxp <core> <serial> <dynarec>"
             " | wait <core> <serial> <dynarec> | clock <core> <dynarec>"
-            " | free <core> <serial> <dynarec> | stock <core> <dynarec>\n",
+            " | free <core> <serial> <dynarec> | stock <core> <dynarec>"
+            " | picture <core> <dynarec>\n",
             argv[0]);
       return 2;
    }
    if (argc == 5)
       printf("%s %s %s: %s\n", argv[1], argv[3], argv[4],
             r ? "FAILED" : "ok");
-   else if (!strcmp(argv[1], "clock") || !strcmp(argv[1], "stock"))
+   else if (!strcmp(argv[1], "clock") || !strcmp(argv[1], "stock")
+         || !strcmp(argv[1], "picture"))
       printf("%s %s: %s\n", argv[1], argv[3], r ? "FAILED" : "ok");
    else
       printf("%s %s: %s\n", argv[1], argv[argc - 1], r ? "FAILED" : "ok");

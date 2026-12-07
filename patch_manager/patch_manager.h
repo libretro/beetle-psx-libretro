@@ -38,6 +38,45 @@ RETRO_BEGIN_DECLS
  * has patches. */
 #define PATCH_MANAGER_FREE_PORT 0x1F802068u
 
+/* Pictures of a patch's own that the core presents. A patch that leaves
+ * the game the console's time (PATCH_MANAGER_STOCK_TIME) shows more
+ * pictures than the game draws: in a free section it has the game's own
+ * routines draw one, in the game's own buffer, and the core keeps it and
+ * shows it at the present the patch names, VRAM left as it was.
+ *
+ * A write here is the address, in the console's RAM or in patch memory,
+ * of four words: op | slot << 8, x | y << 16, w | h << 16, present. The
+ * last is written back: 1 done, 0 not.
+ *   SAVE  starts a picture in slot 0..7 over the rectangle of VRAM (the
+ *         game's buffer being drawn): what is there is kept aside. Free
+ *         code then draws as the game would. Anything else it writes in
+ *         VRAM meanwhile is kept aside too.
+ *   SHOW  ends it: the rectangle becomes the slot's picture, at the
+ *         renderer's resolution, VRAM is put back, and the slot is
+ *         scheduled for the present with that number (its low 24 bits).
+ *         The present the frame being run shows may be named. A slot
+ *         with a picture and none being drawn is scheduled again.
+ *   DROP  forgets the slot, a picture being drawn in it too.
+ *   CHECK (x: 1 on, 0 off) has every picture from here on compare all of
+ *         VRAM after it with VRAM before it; written back are the
+ *         pictures that left a difference, and above them (<< 16) the
+ *         requests refused.
+ * A picture not shown when the game's own work comes to the GPU again,
+ * or at the next SAVE, is not made. A read gives the number of the
+ * present the frame being run shows in bits 0..23, and above it the
+ * presents (24..27) in so many of the console's fields (28..31) of the
+ * setting. At its present the slot's picture is shown in place of the
+ * display's, its first pixel at the display's first; a line the slot
+ * does not cover is the display's own, as is a 24-bit display. A slot
+ * whose picture a savestate could not bring back shows the picture shown
+ * last. Only with a disc that has patches, and only with the software
+ * renderer; elsewhere SAVE is refused. */
+#define PATCH_MANAGER_PICTURE_PORT 0x1F802064u
+#define PATCH_MANAGER_PICTURE_SAVE  1u
+#define PATCH_MANAGER_PICTURE_SHOW  2u
+#define PATCH_MANAGER_PICTURE_DROP  3u
+#define PATCH_MANAGER_PICTURE_CHECK 4u
+
 /* Patch memory: 1 MiB the core maps at physical 0x00800000 (0x80800000
  * cached, 0xA0800000 uncached), just past the mirrors of the console's
  * 2 MiB, while a game with patches is loaded. Nothing of the game's ever

@@ -64,6 +64,12 @@ done
 for dynarec in disabled execute; do
    (cd "$WORK" && ${RUN:-} "$HOST" stock "$CORE" $dynarec) || fail=1
 done
+# pictures a patch has the core present: drawn by a program in a free
+# section, shown at their presents, nothing of them left in the console;
+# inline and on the GPU thread, at the console's resolution and above it
+for dynarec in disabled execute; do
+   (cd "$WORK" && ${RUN:-} "$HOST" picture "$CORE" $dynarec) || fail=1
+done
 # the CPU clock option and the devices' time, which is the same without
 # patches
 for dynarec in disabled execute; do

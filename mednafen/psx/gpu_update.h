@@ -150,13 +150,21 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
             if(GPU.scanline == (GPU.HardwarePALType ? 308 : 256)) /* Will need to be redone if we ever allow for visible vertical overscan with NTSC. */
             {
                if(GPU.sl_zero_reached)
+               {
                   PSX_RequestMLExit();
+                  if (GPU_UPDATE_STOCK && pm_pic.open)
+                     pm_pic_frame_end();
+               }
             }
 
             if(GPU.scanline == (GPU.LinesPerField - 1))
             {
                if(GPU.sl_zero_reached)
+               {
                   PSX_RequestMLExit();
+                  if (GPU_UPDATE_STOCK && pm_pic.open)
+                     pm_pic_frame_end();
+               }
 
                if(GPU.DisplayMode & DISP_INTERLACED)
                   GPU.field = !GPU.field;
@@ -168,6 +176,12 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
             {
                assert(GPU.sl_zero_reached == false);
                GPU.sl_zero_reached = true;
+               /* the lines of a present a patch may have a picture for */
+               if (GPU_UPDATE_STOCK && pm_pic.used)
+               {
+                  pm_pic.open   = true;
+                  pm_pic.nlines = 0;
+               }
 
                if(GPU.DisplayMode & DISP_INTERLACED)
                {
@@ -253,7 +267,11 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
                   /*  FMV(which we don't handle here because low-latency in that case is not so important). */
                   /* */
                   if(GPU.scanline >= (GPU.HardwarePALType ? 260 : 232))
+                  {
                      PSX_RequestMLExit();
+                     if (GPU_UPDATE_STOCK && pm_pic.open)
+                        pm_pic_frame_end();
+                  }
                }
 
                GPU.InVBlank = true;
@@ -479,9 +497,32 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
                          && scanout_cache[dest_line].dx_end   == dx_end
                          && scanout_cache[dest_line].dmw      == (uint32_t)dmw;
 
+                     /* A patch's picture for this present is what is
+                      * scanned, where it has the line */
+                     const bool picture = GPU_UPDATE_STOCK && pm_pic.cur
+                        && !(GPU.DisplayMode & DISP_RGB24)
+                        && pm_pic_scan(GPU.surface, dest_line, y,
+                              skip_margin, dx_start, dx_end, dmw, fb_x);
+
+                     if (GPU_UPDATE_STOCK && pm_pic.open
+                           && pm_pic.nlines < GPU_DEST_LINE_MAX)
+                     {
+                        pm_pic_line_t *l = &pm_pic.line[pm_pic.nlines++];
+                        l->dest_line = (int16_t)dest_line;
+                        l->y         = (uint16_t)y;
+                        l->dx_start  = (int16_t)dx_start;
+                        l->dx_end    = (int16_t)dx_end;
+                        l->dmw       = (uint16_t)dmw;
+                        l->fb_x      = (int16_t)fb_x;
+                        l->rgb24     = (GPU.DisplayMode & DISP_RGB24) != 0;
+                        l->slot      = picture;
+                     }
+
                      /* With the GPU thread running, it scans the line
                       * out in order with its drawing. */
-                     if (GPU.role == GPU_ROLE_FRONT)
+                     if (picture)
+                        ;
+                     else if (GPU.role == GPU_ROLE_FRONT)
                         gpu_thread_scanout(GPU.surface, dest_line, y,
                               (GPU.DisplayMode & DISP_RGB24) != 0,
                               skip_margin, udx_start, udx_end, udmw, ufb_x);

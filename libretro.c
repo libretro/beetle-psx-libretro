@@ -1893,6 +1893,7 @@ void MDFN_FASTCALL PSX_MemWrite32(int32_t timestamp, uint32_t A, uint32_t V)
       if(A >= 0x1F801100 && A <= 0x1F80113F){ TIMER_Write(timestamp, A, V); return; }
       /* (after every device, whose writes it then costs nothing) */
       if(A == PATCH_MANAGER_FREE_PORT){ if (patch_manager_game()) CPU_FreeSection(V > 3 ? 1 : V, timestamp); return; }
+      if(A == PATCH_MANAGER_PICTURE_PORT){ if (patch_manager_game()) GPU_Picture(V); return; }
    }
    if(A >= 0x1F000000 && A <= 0x1F7FFFFF)   return;
    if(A == 0xFFFE0130)                      CPU_SetBIU(PSX_CPU, V);
@@ -2138,6 +2139,8 @@ uint32_t MDFN_FASTCALL PSX_MemRead32(int32_t *timestamp, uint32_t A)
       if(A >= 0x1F801070 && A <= 0x1F801077){ (*timestamp)++;   return IRQ_Read(A); }
       if(A >= 0x1F801080 && A <= 0x1F8010FF){ (*timestamp)++;   return DMA_Read(*timestamp, A); }
       if(A >= 0x1F801100 && A <= 0x1F80113F){ (*timestamp)++;   return TIMER_Read(*timestamp, A); }
+      /* (after every device, whose reads it then costs nothing) */
+      if(A == PATCH_MANAGER_PICTURE_PORT && patch_manager_game()) return GPU_PictureRead();
    }
    if(A >= 0x1F000000 && A <= 0x1F7FFFFF)
    {
@@ -4153,6 +4156,8 @@ static void CDSelect(void)
    }
 }
 
+static bool state_managed(void);
+
 int StateAction(StateMem *sm, int load, int data_only)
 {
    SFORMAT StateRegs[] =
@@ -4247,6 +4252,9 @@ int StateAction(StateMem *sm, int load, int data_only)
       static uint32_t size = PSX_PATCH_MEM_SIZE;
       /* (and what the patches' code has open in the processor) */
       int free_ok = CPU_FreeStateAction(sm, load, data_only);
+      /* (and the pictures they have the core present) */
+      int pic_ok = GPU_PictureStateAction(sm, load, data_only,
+            !state_managed());
       SFORMAT PmemExtent[] =
       {
          SFVARN(extent, "extent"),
@@ -4255,6 +4263,7 @@ int StateAction(StateMem *sm, int load, int data_only)
       SFORMAT PmemData[3];
 
       ret &= free_ok;
+      ret &= pic_ok;
       if (load)
       {
          extent = 0;

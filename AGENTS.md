@@ -179,6 +179,26 @@ options only while a disc that has patches is loaded.
   own settings (`values_pal`: 50, 75, 100). The lane's `stock` mode holds
   the core to it with a patch of no game (the serials `SLUS-Z000Z` and
   `SLES-Z000Z`, which no disc has), on both CPU cores.
+- **Pictures of a patch's own, presented by the core.** A patch that
+  keeps the console's time shows more pictures than the game draws by
+  having the game's own routines draw them in a free section and the
+  core show them (`PATCH_MANAGER_PICTURE_PORT`, gpu.c "Pictures a patch
+  has the core present"): SAVE keeps a rectangle of VRAM aside, the free
+  lane draws there through the normal path, SHOW copies it into a slot at
+  the renderer's resolution, puts VRAM back and schedules the slot for a
+  present. Whatever else the free lane writes meanwhile is kept aside and
+  put back too, so VRAM, the GPU's state and the game's drawing time are
+  those of a run without the pictures. The scan takes a line from the
+  slot scheduled for the present it is scanning out, the slot's first
+  pixel at the display's, and such a present is a new picture for a
+  frontend that repeats frames. The slots are in savestates (`PMPIC`, and
+  `PMPICD` with their pixels at the console's resolution where another
+  run of the core may load the state); a picture a load cannot bring back
+  shows the one shown last. The copies are records of the GPU thread's
+  ring: the emulation thread waits for none. Software renderer only so
+  far: on the others SAVE is refused, and the patch shows the game's own
+  pictures. `tools/patch_manager/run.sh` (`picture`) holds the core to
+  all of it.
 - **A patch's own work takes none of the console's time.** Its code is a
   free range of the CPU (`patch_manager_free_ranges`, `CPU_SetFreeRanges`:
   run on the interpreter and on lightrec with no cycles, its fetches not
