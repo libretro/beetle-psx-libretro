@@ -3298,19 +3298,8 @@ static unsigned stock_irq_differ(const uint8_t *a, const uint8_t *b,
    return differ;
 }
 
-static void stock_irq_disc_more(struct core *c, const char *cue, int pal,
-      int exact, int more);
-
 static void stock_irq_disc(struct core *c, const char *cue, int pal,
       int exact)
-{
-   stock_irq_disc_more(c, cue, pal, exact, 1);
-}
-
-/* With more set the settings with more pictures than fields are held to
- * the console's setting's fields */
-static void stock_irq_disc_more(struct core *c, const char *cue, int pal,
-      int exact, int more)
 {
    static const char *const ntsc[] = { "90", "119.65", "120" };
    static const char *const palv[] = { "75", "99.52", "100" };
@@ -3329,7 +3318,7 @@ static void stock_irq_disc_more(struct core *c, const char *cue, int pal,
    {
       const char *value = pal ? palv[i] : ntsc[i];
       check(stock_irq_run(c, cue, value, at)
-            && (!stock_irq_differ(own, at, value) || !more),
+            && !stock_irq_differ(own, at, value),
             "and the same at a setting with more pictures than fields");
    }
    /* nothing of the game before is left in the core */
@@ -3474,12 +3463,12 @@ static int stock_mode(const char *core_path, const char *dynarec)
     * block in the wait: the console's frame end, found by a device's
     * read, stops the processor at once, and a vertical blank in a line no
     * other event comes near is taken at its time with the patch off too.
-    * (A dynarec is not held there yet at more pictures than fields) */
+    * A dynarec takes an interrupt where the console's GPU event and the
+    * scan's line end are both passed, and only stops at once for a
+    * device's access that reaches an event of the console's */
    stock_irq_what = 16;
-   stock_irq_disc_more(&c, "pm_lane.cue", 0, !strcmp(dynarec, "disabled"),
-         !strcmp(dynarec, "disabled"));
-   stock_irq_disc_more(&c, "pm_lane_pal.cue", 1,
-         !strcmp(dynarec, "disabled"), !strcmp(dynarec, "disabled"));
+   stock_irq_disc(&c, "pm_lane.cue", 0, !strcmp(dynarec, "disabled"));
+   stock_irq_disc(&c, "pm_lane_pal.cue", 1, !strcmp(dynarec, "disabled"));
    stock_irq_what = 0;
    extra_key = extra_value = NULL;
    opt_key   = NULL;

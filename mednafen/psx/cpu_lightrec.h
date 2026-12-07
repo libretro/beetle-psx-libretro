@@ -6,6 +6,19 @@
  * when the dynarec is made. cpu.c defines LR_NAME(), LR_FREE, LR_NOW(),
  * LR_NOW_READ() and LR_SET() before each inclusion. */
 
+#if LR_FREE
+/* A device's read or write has reached the next event: the dynarec stops
+ * at once, unless that event is the scan's own line end alone, where the
+ * console does not stop (PSX_ScanStop): it stops where its block ends, as
+ * it does there without the access, and takes no interrupt there */
+static void reset_target_cycle_count_free(struct lightrec_state *state,
+      int32_t timestamp)
+{
+   if (timestamp >= next_event_ts && !PSX_ScanStop(timestamp))
+      lightrec_set_exit_flags(state, LIGHTREC_EXIT_CHECK_INTERRUPT);
+}
+#endif
+
 static void LR_NAME(cop2_op)(struct lightrec_state *state, uint32_t func)
 {
    if (MDFN_UNLIKELY(!cp2_ops[func & 0x3f]))
@@ -39,7 +52,7 @@ static void LR_NAME(hw_write_byte)(struct lightrec_state *state,
 
 	PSX_MemWrite8(timestamp, mem, val);
 
-	reset_target_cycle_count(state, timestamp);
+	LR_NAME(reset_target_cycle_count)(state, timestamp);
 }
 
 static void LR_NAME(pgxp_hw_write_byte)(struct lightrec_state *state,
@@ -51,7 +64,7 @@ static void LR_NAME(pgxp_hw_write_byte)(struct lightrec_state *state,
 
 	PGXP_CPU_SB(opcode, val, mem);
 
-	reset_target_cycle_count(state, timestamp);
+	LR_NAME(reset_target_cycle_count)(state, timestamp);
 }
 
 static void LR_NAME(hw_write_half)(struct lightrec_state *state,
@@ -61,7 +74,7 @@ static void LR_NAME(hw_write_half)(struct lightrec_state *state,
 
 	PSX_MemWrite16(timestamp, mem, val);
 
-	reset_target_cycle_count(state, timestamp);
+	LR_NAME(reset_target_cycle_count)(state, timestamp);
 }
 
 static void LR_NAME(pgxp_hw_write_half)(struct lightrec_state *state,
@@ -73,7 +86,7 @@ static void LR_NAME(pgxp_hw_write_half)(struct lightrec_state *state,
 
 	PGXP_CPU_SH(opcode, val, mem);
 
-	reset_target_cycle_count(state, timestamp);
+	LR_NAME(reset_target_cycle_count)(state, timestamp);
 }
 
 static void LR_NAME(hw_write_word)(struct lightrec_state *state,
@@ -83,7 +96,7 @@ static void LR_NAME(hw_write_word)(struct lightrec_state *state,
 
 	PSX_MemWrite32(timestamp, mem, val);
 
-	reset_target_cycle_count(state, timestamp);
+	LR_NAME(reset_target_cycle_count)(state, timestamp);
 }
 
 static void LR_NAME(pgxp_hw_write_word)(struct lightrec_state *state,
@@ -112,7 +125,7 @@ static void LR_NAME(pgxp_hw_write_word)(struct lightrec_state *state,
 
 	PSX_MemWrite32(timestamp, mem, val);
 
-	reset_target_cycle_count(state, timestamp);
+	LR_NAME(reset_target_cycle_count)(state, timestamp);
 }
 
 static uint8_t LR_NAME(hw_read_byte)(struct lightrec_state *state,
@@ -125,7 +138,7 @@ static uint8_t LR_NAME(hw_read_byte)(struct lightrec_state *state,
 	 * here that state->current_cycle stays in sync. */
 	LR_SET(timestamp);
 
-	reset_target_cycle_count(state, timestamp);
+	LR_NAME(reset_target_cycle_count)(state, timestamp);
 
 	return val;
 }
@@ -145,7 +158,7 @@ static uint8_t LR_NAME(pgxp_hw_read_byte)(struct lightrec_state *state,
 	 * here that state->current_cycle stays in sync. */
 	LR_SET(timestamp);
 
-	reset_target_cycle_count(state, timestamp);
+	LR_NAME(reset_target_cycle_count)(state, timestamp);
 
 	return val;
 }
@@ -160,7 +173,7 @@ static uint16_t LR_NAME(hw_read_half)(struct lightrec_state *state,
 	 * here that state->current_cycle stays in sync. */
 	LR_SET(timestamp);
 
-	reset_target_cycle_count(state, timestamp);
+	LR_NAME(reset_target_cycle_count)(state, timestamp);
 
 	return val;
 }
@@ -180,7 +193,7 @@ static uint16_t LR_NAME(pgxp_hw_read_half)(struct lightrec_state *state,
 	 * here that state->current_cycle stays in sync. */
 	LR_SET(timestamp);
 
-	reset_target_cycle_count(state, timestamp);
+	LR_NAME(reset_target_cycle_count)(state, timestamp);
 
 	return val;
 }
@@ -195,7 +208,7 @@ static uint32_t LR_NAME(hw_read_word)(struct lightrec_state *state,
 	 * here that state->current_cycle stays in sync. */
 	LR_SET(timestamp);
 
-	reset_target_cycle_count(state, timestamp);
+	LR_NAME(reset_target_cycle_count)(state, timestamp);
 
 	return val;
 }
@@ -230,7 +243,7 @@ static uint32_t LR_NAME(pgxp_hw_read_word)(struct lightrec_state *state,
 	 * here that state->current_cycle stays in sync. */
 	LR_SET(timestamp);
 
-	reset_target_cycle_count(state, timestamp);
+	LR_NAME(reset_target_cycle_count)(state, timestamp);
 
 	return val;
 }
