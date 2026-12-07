@@ -500,6 +500,16 @@ void GPU_GameTime(const int32_t sys_timestamp);
  * clock ratio is made again for it */
 void GPU_SetStockTime(bool on);
 bool GPU_StockTime(void);
+/* The scan's own line and field made the console's at a console frame
+ * end if it is off the present grid (a state loaded, the presents a field
+ * changed): asked for, then done there (GPU_StockReanchorNow, true when
+ * it was) */
+void GPU_StockReanchor(void);
+bool GPU_StockReanchorNow(void);
+/* The fields of the setting's presents, made least (2 at 90: three
+ * presents in two fields): its present grid's period; 0 for none (a
+ * rate of the scan's own) */
+void GPU_SetStockGrid(unsigned fields);
 /* The GPU's next event of the console's own comes after t: an event of
  * the GPU's at t is the scan's own line end and nothing of the
  * console's */

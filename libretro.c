@@ -1786,6 +1786,9 @@ void PSX_StockFrameEnd(const int32_t timestamp)
    GPU_StockFrameEnd = false;
    GPU_StockEventNow();
    ForceEventUpdates(timestamp);
+   /* and the scan from here the console's, where it was asked for */
+   if (GPU_StockReanchorNow())
+      PSX_SetEventNT(PSX_EVENT_GPU, GPU_Update(timestamp));
 }
 
 /* The processor stops where it next looks for an event, and goes on
@@ -5291,9 +5294,34 @@ static void patch_manager_sync(void)
    /* a patch that keeps the console's time: from where the GPU is as the
     * patch goes in, before the scan's rate is the GPU's */
    {
-      unsigned presents, fields;
+      static unsigned last_presents, last_fields;
+      unsigned presents = 0, fields = 0;
+      const bool was = GPU_StockTime();
       GPU_SetStockTime(patch_manager_stock_time(rhi_console_timing_fps(),
                &presents, &fields) != 0);
+      /* the present grid, where the scan's rate is the console's times
+       * presents over fields (a rate of its own, as 60 Hz, has none) */
+      if (GPU_StockTime() && presents && fields)
+      {
+         const double console = rhi_console_timing_fps();
+         unsigned a = presents, b = fields;
+         while (b)
+         {
+            const unsigned t = a % b;
+            a = b;
+            b = t;
+         }
+         GPU_SetStockGrid(fabs(patch_manager_rate(console)
+                  - console * presents / fields) < 1e-6 * console
+               ? fields / a : 0);
+      }
+      /* another number of presents a field: the scan back on the
+       * console's grid */
+      if (was && GPU_StockTime() && (presents != last_presents
+               || fields != last_fields))
+         GPU_StockReanchor();
+      last_presents = presents;
+      last_fields   = fields;
    }
    if (changed)
    {

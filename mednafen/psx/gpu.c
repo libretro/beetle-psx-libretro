@@ -1090,6 +1090,54 @@ bool GPU_StockTime(void)
    return gpu_stock.on;
 }
 
+/* The scan and the console's own time are one at a console's frame end
+ * (PSX_StockFrameEnd) where a state or another setting has left the
+ * scan's frame ends off the console's present grid. On the grid the scan
+ * is at the console's line at one console frame end of every grid fields
+ * (the fields of a setting's presents, made least; none where the scan
+ * has a rate of its own): only where it is at none of grid such frame
+ * ends in a row is it made the console's */
+static unsigned gpu_stock_grid;
+static unsigned gpu_stock_reanchor;
+
+void GPU_SetStockGrid(unsigned fields)
+{
+   gpu_stock_grid = fields;
+}
+
+void GPU_StockReanchor(void)
+{
+   gpu_stock_reanchor = gpu_stock.on ? gpu_stock_grid : 0;
+}
+
+bool GPU_StockReanchorNow(void)
+{
+   if (!gpu_stock_reanchor)
+      return false;
+   if (!gpu_stock.on || gpu_stock.pend
+         || (GPU.scanline == gpu_stock.scanline
+            && GPU.field == gpu_stock.field))
+   {
+      gpu_stock_reanchor = 0;
+      return false;
+   }
+   if (--gpu_stock_reanchor)
+      return false;
+   GPU.GPUClockCounter           = gpu_stock.clocks;
+   GPU.LineClockCounter          = gpu_stock.line_clocks;
+   GPU.DotClockCounter           = gpu_stock.dot_clocks;
+   GPU.LinePhase                 = gpu_stock.line_phase;
+   GPU.PhaseChange               = gpu_stock.phase_change;
+   GPU.field                     = gpu_stock.field;
+   GPU.field_ram_readout         = gpu_stock.readout;
+   GPU.InVBlank                  = gpu_stock.in_vblank;
+   GPU.scanline                  = gpu_stock.scanline;
+   GPU.LinesPerField             = gpu_stock.lines;
+   GPU.DisplayFB_CurYOffset      = gpu_stock.y_offset;
+   GPU.DisplayFB_CurLineYReadout = gpu_stock.line_y;
+   return true;
+}
+
 /* The console's own frame has ended: its run would end here, with every
  * device brought to the processor's time and the GPU's event made from
  * there. The processor's loop does the same where it next stands
@@ -4483,7 +4531,12 @@ static int GPU_StateActionLanes(StateMem *sm, int load, int data_only)
       /* (a state is taken at a run's end: what brings the devices to
        * the time after its load is that same moment's) */
       if (gpu_stock.on)
+      {
          CPU_RunLeft = true;
+         /* (made at another setting, or another frame end than this
+          * setting's: the scan back on the console's grid) */
+         GPU_StockReanchor();
+      }
    }
    else if (gpu_stock.on)
       ret &= MDFNSS_StateAction(sm, load, data_only, StockRegs, "GPUSTOCK");

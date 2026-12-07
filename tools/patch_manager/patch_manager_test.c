@@ -3518,6 +3518,137 @@ static void free_read_test(struct core *c, const char *value)
    free(read);
 }
 
+/* An entry of a section of the core's savestate (core_pmem's walk): its
+ * value as a little-endian integer of up to 4 bytes, or -1 */
+static int32_t state_int(struct core *c, const char *section,
+      const char *name)
+{
+   size_t size = c->serialize_size(), at = 32;
+   uint8_t *st = (uint8_t *)malloc(size ? size : 1);
+   int32_t v   = -1;
+
+   if (!st || !c->serialize(st, size))
+   {
+      free(st);
+      return -1;
+   }
+   while (at + 36 <= size && v < 0)
+   {
+      uint32_t len = rd32le(st + at + 32);
+      size_t   e   = at + 36, end = at + 36 + len;
+      if (end > size || !st[at])
+         break;
+      if (!strcmp((const char *)st + at, section))
+         while (e < end)
+         {
+            unsigned n     = st[e];
+            uint32_t bytes = rd32le(st + e + 1 + n);
+            if (n == strlen(name) && !memcmp(st + e + 1, name, n)
+                  && bytes >= 1 && bytes <= 4)
+            {
+               uint32_t u = 0;
+               memcpy(&u, st + e + 5 + n, bytes);
+               v = (int32_t)u;
+               break;
+            }
+            e += 5 + n + bytes;
+         }
+      at = end;
+   }
+   free(st);
+   return v;
+}
+
+/* The scan's line where a run ends is the console's own (GPUSTOCK) */
+static int stock_on_scan(struct core *c)
+{
+   const int32_t scan  = state_int(c, "GPU", "scanline");
+   const int32_t stock = state_int(c, "GPUSTOCK", "scanline");
+   return scan >= 0 && scan == stock;
+}
+
+/* Run at more pictures than fields to a run end in the middle of the
+ * console's field (the scan's line not the console's there) */
+static int stock_mid_field(struct core *c, const char *cue,
+      const char *more)
+{
+   unsigned i;
+
+   opt_value = more;
+   if (!load(c, cue))
+      return 0;
+   for (i = 0; i < 10; i++)
+      c->run();
+   for (i = 0; i < 8; i++)
+   {
+      if (!stock_on_scan(c))
+         return 1;
+      c->run();
+   }
+   unload(c);
+   return 0;
+}
+
+/* A state made at a run end in the middle of the console's field, loaded
+ * at the setting of a picture a field, and that setting chosen there: from
+ * the second run on each ends where the console's field does (settings
+ * whose scan is the console's rate times its presents a field: one of a
+ * rate of its own, as 60 Hz, has no such grid) */
+static void stock_reanchor(struct core *c, const char *cue, int pal)
+{
+   const char *more = pal ? "99.52" : "119.65";
+   const char *own  = pal ? "49.76" : "59.83";
+   size_t size;
+   uint8_t *st = NULL;
+   unsigned i;
+   int on = 1;
+
+   if (stock_mid_field(c, cue, more))
+   {
+      size = c->serialize_size();
+      st   = (uint8_t *)malloc(size ? size : 1);
+      if (st && !c->serialize(st, size))
+      {
+         free(st);
+         st = NULL;
+      }
+      unload(c);
+   }
+   check(st != NULL, "a state is made at a run end in the middle of a field");
+   opt_value = own;
+   if (st && load(c, cue))
+   {
+      c->run();
+      check(c->unserialize(st, size), "and loads at a picture a field");
+      c->run();
+      for (i = 0; i < 4; i++)
+      {
+         c->run();
+         on &= stock_on_scan(c);
+      }
+      check(on, "its runs end where the console's field does");
+      unload(c);
+   }
+   free(st);
+   on = 1;
+   if (stock_mid_field(c, cue, more))
+   {
+      opt_value   = own;
+      opt_updated = true;
+      c->run();
+      for (i = 0; i < 4; i++)
+      {
+         c->run();
+         on &= stock_on_scan(c);
+      }
+      unload(c);
+   }
+   else
+      on = 0;
+   check(on, "and so with that setting chosen at such a run end");
+   opt_value = NULL;
+}
+
 static int stock_mode(const char *core_path, const char *dynarec)
 {
    core_handle_t h = CORE_OPEN(core_path);
@@ -3560,6 +3691,8 @@ static int stock_mode(const char *core_path, const char *dynarec)
     * against the patch off only the interpreter is held to the cycle) */
    free_read_test(&c, NULL);
    free_read_test(&c, "120");
+   stock_reanchor(&c, "pm_lane.cue", 0);
+   stock_reanchor(&c, "pm_lane_pal.cue", 1);
    stock_irq_disc(&c, "pm_lane.cue", 0, !strcmp(dynarec, "disabled"));
    stock_irq_disc(&c, "pm_lane_pal.cue", 1, !strcmp(dynarec, "disabled"));
    /* and with the drawing sent as a linked list by DMA */
