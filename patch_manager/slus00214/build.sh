@@ -27,3 +27,14 @@ $NM "$TMP/rrr_gal.elf" > "$TMP/rrr_gal.sym"
 grep -E " rr$" "$TMP/rr_fps.sym" >> "$TMP/rrr_gal.sym"
 python3 gen_gal.py "$TMP/rrr_gal.bin" "$TMP/rrr_gal.sym" > rrr_gal_code.h
 rm -rf "$TMP"
+# the course drawn twice as far: code of its own in patch memory
+TMP=${TMPDIR:-/tmp}/rrr_gfx.$$
+mkdir -p "$TMP"
+$CC $FLAGS -c rrr_gfx.c -o "$TMP/rrr_gfx.o"
+$CC $FLAGS -c rrr_gfx_stubs.S -o "$TMP/rrr_gfx_stubs.o"
+$CC $FLAGS -c rrr_gfx_cull.S -o "$TMP/rrr_gfx_cull.o"
+$LD -EL -T rrr_gfx.ld "$TMP/rrr_gfx_stubs.o" "$TMP/rrr_gfx.o" "$TMP/rrr_gfx_cull.o" -o "$TMP/rrr_gfx.elf"
+$OBJCOPY -O binary -j .text "$TMP/rrr_gfx.elf" "$TMP/rrr_gfx.bin"
+$NM "$TMP/rrr_gfx.elf" > "$TMP/rrr_gfx.sym"
+python3 gen_gfx.py "$TMP/rrr_gfx.bin" "$TMP/rrr_gfx.sym" > rrr_gfx_code.h
+rm -rf "$TMP"

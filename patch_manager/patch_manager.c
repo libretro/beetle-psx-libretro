@@ -756,6 +756,56 @@ static const patch_manager_shared_t *const slus00214_shared[] = {
    &slus00214_waits
 };
 
+
+/* Graphics Enhancements, as Ridge Racer's: the course, what stands by it
+ * and the other cars drawn twice as far, the cars' detailed models twice
+ * as far. slus00214/rrr_gfx.c is the code and says how. The writes: the
+ * course routine's calls that make its list and that put the game's
+ * stack back after it draws (FPS Unlock's words call the routine itself,
+ * and are left alone), the cars' model distances, and the game's depth
+ * culls */
+#include "slus00214/rrr_gfx_code.h"
+
+static const patch_manager_write_t slus00214_gfx_writes[] = {
+   {0x80043248u, JAL(RRR_GFX_CODE), 0x0C010BDFu},
+   {0x80043274u, JAL(RRR_GFX_MORE), 0x0C01103Au},
+   /* a car's model by its distance from the camera (the two distances
+    * summed): the whole one to 0xd00, the simple one to 0x2500, none
+    * past it; in the routine for the race and in the one for the
+    * replays. Twice as far */
+   {0x8001B778u, 0x28621A00u, 0x28620D00u},
+   {0x8001BD4Cu, 0x28624A00u, 0x28622500u},
+   {0x8003B3D8u, 0x28621A00u, 0x28620D00u},
+   {0x8003BC70u, 0x28624A00u, 0x28622500u},
+   /* the place in the ordering table a depth gives, which in the far
+    * block leaves out what the game draws itself
+    * (slus00214/rrr_gfx_cull.S) */
+   {0x80053064u, J(RRR_GFX_CULL_80053064), 0x2443FFFFu},
+   {0x800532BCu, J(RRR_GFX_CULL_800532BC), 0x2443FFFFu},
+   {0x80053508u, J(RRR_GFX_CULL_80053508), 0x2443FFFFu},
+   {0x80053BCCu, J(RRR_GFX_CULL_80053BCC), 0x2443FFFFu},
+   {0x80053F60u, J(RRR_GFX_CULL_80053F60), 0x2443FFFFu},
+   {0x80054144u, J(RRR_GFX_CULL_80054144), 0x2443FFFFu},
+   {0x8005439Cu, J(RRR_GFX_CULL_8005439C), 0x2443FFFFu},
+   {0x80054564u, J(RRR_GFX_CULL_80054564), 0x2443FFFFu},
+   {0x8005488Cu, J(RRR_GFX_CULL_8005488C), 0x2443FFFFu},
+   {0x80054B50u, J(RRR_GFX_CULL_80054B50), 0x2443FFFFu},
+   {0x80054D40u, J(RRR_GFX_CULL_80054D40), 0x2443FFFFu},
+   {0x80054FE4u, J(RRR_GFX_CULL_80054FE4), 0x2443FFFFu},
+   {0x8005519Cu, J(RRR_GFX_CULL_8005519C), 0x2443FFFFu},
+   {0x80055534u, J(RRR_GFX_CULL_80055534), 0x2443FFFFu},
+   {0x80055798u, J(RRR_GFX_CULL_80055798), 0x2443FFFFu},
+   {0x8005595Cu, J(RRR_GFX_CULL_8005595C), 0x2443FFFFu},
+   {0x80055C94u, J(RRR_GFX_CULL_80055C94), 0x2443FFFFu},
+   {0x80055F44u, J(RRR_GFX_CULL_80055F44), 0x2443FFFFu}
+};
+
+/* The setting is the zones either way of the camera's that are drawn;
+ * the GPU draws more in a picture */
+static const patch_manager_value_t slus00214_gfx_values[] = {
+   {"enabled", "ON", 4, 0, 0, 0, 1, 0, 0}
+};
+
 static const patch_manager_patch_t slus00214_patches[] = {
    {
       BEETLE_OPT(patch_slus00214_fps),
@@ -804,6 +854,24 @@ static const patch_manager_patch_t slus00214_patches[] = {
       "enabled",
       slus00214_shared,
       COUNT(slus00214_shared)
+   },
+   {
+      BEETLE_OPT(patch_slus00214_gfx),
+      "Graphics Enhancements",
+      "Draws the course, the scenery and the other cars twice as far "
+      "ahead, and shows the cars' detailed models twice as far, so less "
+      "appears from nowhere a short way before the car.",
+      slus00214_gfx_values,
+      slus00214_gfx_writes,
+      rrr_gfx_code,
+      RRR_GFX_CODE,
+      RRR_GFX_STATE,
+      RRR_GFX_STATE + 4,
+      NULL, 0,
+      COUNT(rrr_gfx_code),
+      RRR_GFX_STATE_WORDS,
+      COUNT(slus00214_gfx_values),
+      COUNT(slus00214_gfx_writes)
    }
 };
 
