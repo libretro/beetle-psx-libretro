@@ -69,10 +69,11 @@ RETRO_BEGIN_DECLS
  * display's, its first pixel at the display's first; a line the slot
  * does not cover is the display's own, as is a 24-bit display. A slot
  * whose picture a savestate could not bring back shows the picture shown
- * last. Only with a disc that has patches. The OpenGL renderer keeps the
- * pictures itself, at its own resolution, and shows one that is as wide
- * as the display at least; a savestate made there has the slots without
- * their pixels. With the Vulkan renderer SAVE is refused. */
+ * last. Only with a disc that has patches. A hardware renderer keeps the
+ * pictures itself, at its own resolution: OpenGL shows one that is as
+ * wide as the display at least, Vulkan keeps one that is no smaller than
+ * the display (SHOW is refused otherwise, and on a 24-bit display), and
+ * a savestate made there has the slots without their pixels. */
 #define PATCH_MANAGER_PICTURE_PORT 0x1F802064u
 #define PATCH_MANAGER_PICTURE_SAVE  1u
 #define PATCH_MANAGER_PICTURE_SHOW  2u

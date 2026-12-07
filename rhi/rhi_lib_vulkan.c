@@ -6330,6 +6330,21 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
             bool live;
          } snapshots[RENDERER_SNAPSHOTS];
          unsigned snapshot_slots;
+
+         /* Pictures a patch has the core present (renderer_slot_*): what
+          * a picture's drawing writes over, kept aside; the retained
+          * CLUT as it was; and each picture as the image its scan-out
+          * made, which is the one the frame it is shown in hands over. */
+         struct VramSnapshot slot_keep;
+         ImageHandle slot_palette;
+         ImageHandle slot_picture[RHI_SLOT_PICTURES];
+         unsigned slot_palette_x, slot_palette_y;
+         TextureMode slot_palette_mode;
+         /* The picture the frame shows, counted from 1; 0 for VRAM's own */
+         unsigned slot_shown;
+         bool slot_palette_valid;
+         bool slot_palette_saved;
+         bool slot_capture;
    };
 
    /* SaveState lifecycle free functions (SaveState is a plain struct). vram is
@@ -9883,7 +9898,7 @@ static ImageHandle renderer_scanout_to_texture(Renderer *self)
     * half-float image and renderer_hdr_post_apply encodes. */
    const bool post     = hdr_quad && renderer_post_active();
    fbatlas_flush_render_pass(&self->atlas);
-   if (self->texture_tracking_enabled) {
+   if (self->texture_tracking_enabled && !self->slot_capture) {
       texture_tracker_endFrame(self->tracker);
    }
 
@@ -10262,6 +10277,173 @@ static ImageHandle renderer_scanout_to_texture(Renderer *self)
    }
    }
    }
+}
+
+/* ---- Pictures a patch has the core present ----------------------------
+ * The core (gpu.c, "Pictures a patch has the core present") has a picture
+ * drawn where the game draws. Before that the blocks of VRAM the drawing
+ * writes are kept aside - the native framebuffer, the scaled one and its
+ * multisampled image, each at its own resolution, with which of them owns
+ * each block - and afterwards they are put back, so VRAM as the renderer
+ * holds it is what it was. In between the picture is scanned out as a
+ * frame is, with the display's place moved to its rectangle, and that
+ * image is kept: the frame the picture is shown in hands it to the
+ * frontend. Everything is GPU copies in order with the drawing. */
+
+static bool renderer_slot_begin(Renderer *self)
+{
+   struct VramSnapshot *k = &self->slot_keep;
+
+   if (self->device->submission_failed)
+      return false;
+   if (!k->made && !renderer_snapshot_make(self, k))
+      return false;
+   if (!ih_is_valid(&self->slot_palette))
+      ih_move(&self->slot_palette,
+            renderer_snapshot_image(self, ih_get(&self->palette_cache)));
+   if (!ih_is_valid(&self->slot_palette))
+      return false;
+
+   fbatlas_pipeline_barrier(&self->atlas, SNAPSHOT_HAZARDS);
+   renderer_ensure_command_buffer(self);
+   self->slot_palette_valid = self->atlas.palette_cache_valid;
+   self->slot_palette_saved = self->atlas.palette_cache_saved;
+   self->slot_palette_x     = self->atlas.palette_cache_x;
+   self->slot_palette_y     = self->atlas.palette_cache_y;
+   self->slot_palette_mode  = self->atlas.palette_cache_mode;
+   if (self->slot_palette_saved)
+   {
+      commandbuffer_full_barrier(cbh_get(&self->cmd));
+      renderer_snapshot_copy(self, ih_get(&self->slot_palette),
+            ih_get(&self->palette_cache));
+   }
+   memcpy(k->fb_info, self->atlas.fb_info, sizeof(k->fb_info));
+   memcpy(k->prov, self->vram_gpu_written, sizeof(k->prov));
+   return true;
+}
+
+/* The blocks the rectangle has a part in: to the kept images, or back */
+static void renderer_slot_stash(Renderer *self, unsigned x, unsigned y,
+      unsigned w, unsigned h, bool back)
+{
+   struct VramSnapshot *k = &self->slot_keep;
+   const unsigned bx0 = x / BLOCK_WIDTH;
+   const unsigned by0 = y / BLOCK_HEIGHT;
+   const unsigned bx1 = (x + w - 1) / BLOCK_WIDTH;
+   const unsigned by1 = (y + h - 1) / BLOCK_HEIGHT;
+   const Image *live[3], *kept[3];
+   VkOffset3D o;
+   VkExtent3D e;
+   unsigned i, bx, by;
+
+   if (!k->made || !w || !h || x + w > FB_WIDTH || y + h > FB_HEIGHT)
+      return;
+   live[0] = ih_get(&self->framebuffer);
+   live[1] = ih_get(&self->scaled_framebuffer);
+   live[2] = self->msaa > 1 ? ih_get(&self->scaled_framebuffer_msaa) : NULL;
+   kept[0] = ih_get(&k->framebuffer);
+   kept[1] = ih_get(&k->scaled);
+   kept[2] = self->msaa > 1 ? ih_get(&k->scaled_msaa) : NULL;
+
+   /* Everything queued on either domain lands before the copies */
+   fbatlas_pipeline_barrier(&self->atlas, SNAPSHOT_HAZARDS);
+   renderer_ensure_command_buffer(self);
+   for (i = 0; i < 3; i++)
+   {
+      const unsigned up = i ? self->scaling : 1;
+      if (!live[i])
+         continue;
+      o.x      = (int32_t)(bx0 * BLOCK_WIDTH * up);
+      o.y      = (int32_t)(by0 * BLOCK_HEIGHT * up);
+      o.z      = 0;
+      e.width  = (bx1 - bx0 + 1) * BLOCK_WIDTH * up;
+      e.height = (by1 - by0 + 1) * BLOCK_HEIGHT * up;
+      e.depth  = 1;
+      if (back)
+         commandbuffer_copy_image(cbh_get(&self->cmd), live[i], kept[i],
+               &o, &o, &e);
+      else
+         commandbuffer_copy_image(cbh_get(&self->cmd), kept[i], live[i],
+               &o, &o, &e);
+   }
+   if (back)
+   {
+      /* A render pass may load its attachment before the atlas has seen
+       * a new primitive: it waits for the copies too. */
+      commandbuffer_barrier_simple(cbh_get(&self->cmd),
+            VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+            VK_ACCESS_COLOR_ATTACHMENT_READ_BIT
+            | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+      ih_reset(&self->last_scanout);
+   }
+   for (by = by0; by <= by1; by++)
+      for (bx = bx0; bx <= bx1; bx++)
+      {
+         StatusFlags *f = &self->atlas.fb_info[NUM_BLOCKS_X * by + bx];
+         if (back)
+            *f = k->fb_info[NUM_BLOCKS_X * by + bx]
+               | STATUS_TRANSFER_FB_WRITE | STATUS_TRANSFER_SFB_WRITE;
+         else
+            *f |= STATUS_TRANSFER_FB_READ | STATUS_TRANSFER_SFB_READ;
+      }
+}
+
+/* The rectangle as the display would show it, if the display is no
+ * larger than it and not a 24-bit one */
+static bool renderer_slot_capture(Renderer *self, unsigned slot,
+      unsigned x, unsigned y, unsigned w, unsigned h)
+{
+   const unsigned xstart = self->render_state.display_fb_xstart;
+   const unsigned ystart = self->render_state.display_fb_ystart;
+   TTRect shown;
+   ImageHandle picture;
+
+   if (     self->device->submission_failed || !self->render_state.display_on
+         || self->render_state.scanout_mode == ScanoutMode_BGR24)
+      return false;
+   shown = renderer_compute_vram_framebuffer_rect(self);
+   if (!shown.width || !shown.height || shown.width > w || shown.height > h)
+      return false;
+
+   ih_reset(&self->last_scanout);
+   self->render_state.display_fb_xstart = x;
+   self->render_state.display_fb_ystart = y;
+   self->slot_capture                   = true;
+   picture = renderer_scanout_to_texture(self);
+   self->slot_capture                   = false;
+   self->render_state.display_fb_xstart = xstart;
+   self->render_state.display_fb_ystart = ystart;
+   if (ih_is_valid(&picture))
+      ih_assign(&self->slot_picture[slot], &picture);
+   else
+      ih_reset(&self->slot_picture[slot]);
+   /* (the display's own picture is not this one) */
+   ih_reset(&self->last_scanout);
+   return ih_is_valid(&self->slot_picture[slot]);
+}
+
+static void renderer_slot_end(Renderer *self)
+{
+   struct VramSnapshot *k = &self->slot_keep;
+
+   if (!k->made || !ih_is_valid(&self->slot_palette))
+      return;
+   memcpy(self->vram_gpu_written, k->prov, sizeof(k->prov));
+   if (self->slot_palette_saved)
+   {
+      fbatlas_pipeline_barrier(&self->atlas, SNAPSHOT_HAZARDS);
+      renderer_ensure_command_buffer(self);
+      commandbuffer_full_barrier(cbh_get(&self->cmd));
+      renderer_snapshot_copy(self, ih_get(&self->palette_cache),
+            ih_get(&self->slot_palette));
+      commandbuffer_full_barrier(cbh_get(&self->cmd));
+   }
+   self->atlas.palette_cache_valid = self->slot_palette_valid;
+   self->atlas.palette_cache_saved = self->slot_palette_saved;
+   self->atlas.palette_cache_x     = self->slot_palette_x;
+   self->atlas.palette_cache_y     = self->slot_palette_y;
+   self->atlas.palette_cache_mode  = self->slot_palette_mode;
 }
 
 static void renderer_hazard(Renderer *self, StatusFlags flags)
@@ -12890,6 +13072,12 @@ static void renderer_fini(Renderer *self)
       ih_reset(&self->snapshots[_si].scaled);
       ih_reset(&self->snapshots[_si].scaled_msaa);
    } }
+   ih_reset(&self->slot_keep.framebuffer);
+   ih_reset(&self->slot_keep.scaled);
+   ih_reset(&self->slot_keep.scaled_msaa);
+   ih_reset(&self->slot_palette);
+   { unsigned _pi; for (_pi = 0; _pi < RHI_SLOT_PICTURES; _pi++)
+      ih_reset(&self->slot_picture[_pi]); }
    ih_reset(&self->last_scanout);
    ih_reset(&self->reuseable_scanout);
    /* Analog path intermediates. These are recreated every frame, so ih_move
@@ -24883,7 +25071,17 @@ void rhi_vulkan_finalize_frame(const void *fb, unsigned width,
    /* Auto-create the dump/replacement folders once enabled + a game is loaded (after
     * the config above so it picks the right rect/pages folder). */
    texture_tracker_ensure_directories(renderer->tracker, dump_textures, replace_textures);
-   scanout = show_vram ? renderer_scanout_vram_to_texture(renderer, true) : renderer_scanout_to_texture(renderer);
+   /* A patch's picture for this frame is the image its scan-out made */
+   if (     !show_vram && renderer->slot_shown
+         && ih_is_valid(&renderer->slot_picture[renderer->slot_shown - 1]))
+   {
+      fbatlas_flush_render_pass(&renderer->atlas);
+      if (renderer->texture_tracking_enabled)
+         texture_tracker_endFrame(renderer->tracker);
+      scanout = renderer->slot_picture[renderer->slot_shown - 1];
+   }
+   else
+      scanout = show_vram ? renderer_scanout_vram_to_texture(renderer, true) : renderer_scanout_to_texture(renderer);
    if (!ih_is_valid(&scanout))
    {
       ih_reset(&renderer->last_scanout);
@@ -25452,4 +25650,36 @@ void rhi_vulkan_snapshot_release(uint32_t slot, uint32_t gen)
 {
    if (device && renderer)
       renderer_snapshot_release(renderer, slot, gen);
+}
+
+bool rhi_vulkan_slot_begin(void)
+{
+   return rhi_vulkan_context_ready() && renderer_slot_begin(renderer);
+}
+
+void rhi_vulkan_slot_stash(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
+      bool back)
+{
+   if (rhi_vulkan_context_ready())
+      renderer_slot_stash(renderer, x, y, w, h, back);
+}
+
+bool rhi_vulkan_slot_capture(unsigned slot, uint16_t x, uint16_t y,
+      uint16_t w, uint16_t h)
+{
+   return rhi_vulkan_context_ready() && slot < RHI_SLOT_PICTURES
+      && renderer_slot_capture(renderer, slot, x, y, w, h);
+}
+
+void rhi_vulkan_slot_end(void)
+{
+   if (rhi_vulkan_context_ready())
+      renderer_slot_end(renderer);
+}
+
+void rhi_vulkan_slot_show(int slot)
+{
+   if (device && renderer)
+      renderer->slot_shown =
+         (slot >= 0 && slot < RHI_SLOT_PICTURES) ? (unsigned)slot + 1 : 0;
 }

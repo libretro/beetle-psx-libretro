@@ -1210,6 +1210,10 @@ bool rhi_intf_slot_begin(void)
    if (rhi_type == RHI_OPENGL)
       return rhi_gl_slot_begin();
 #endif
+#if defined(HAVE_VULKAN)
+   if (rhi_type == RHI_VULKAN)
+      return rhi_vulkan_slot_begin();
+#endif
    return false;
 }
 
@@ -1220,6 +1224,10 @@ void rhi_intf_slot_stash(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
    if (rhi_type == RHI_OPENGL)
       rhi_gl_slot_stash(x, y, w, h, back);
 #endif
+#if defined(HAVE_VULKAN)
+   if (rhi_type == RHI_VULKAN)
+      rhi_vulkan_slot_stash(x, y, w, h, back);
+#endif
 }
 
 bool rhi_intf_slot_capture(unsigned slot, uint16_t x, uint16_t y,
@@ -1228,6 +1236,10 @@ bool rhi_intf_slot_capture(unsigned slot, uint16_t x, uint16_t y,
 #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
    if (rhi_type == RHI_OPENGL)
       return rhi_gl_slot_capture(slot, x, y, w, h);
+#endif
+#if defined(HAVE_VULKAN)
+   if (rhi_type == RHI_VULKAN)
+      return rhi_vulkan_slot_capture(slot, x, y, w, h);
 #endif
    return false;
 }
@@ -1238,6 +1250,10 @@ void rhi_intf_slot_end(void)
    if (rhi_type == RHI_OPENGL)
       rhi_gl_slot_end();
 #endif
+#if defined(HAVE_VULKAN)
+   if (rhi_type == RHI_VULKAN)
+      rhi_vulkan_slot_end();
+#endif
 }
 
 void rhi_intf_slot_show(int slot)
@@ -1245,6 +1261,10 @@ void rhi_intf_slot_show(int slot)
 #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
    if (rhi_type == RHI_OPENGL)
       rhi_gl_slot_show(slot);
+#endif
+#if defined(HAVE_VULKAN)
+   if (rhi_type == RHI_VULKAN)
+      rhi_vulkan_slot_show(slot);
 #endif
 }
 

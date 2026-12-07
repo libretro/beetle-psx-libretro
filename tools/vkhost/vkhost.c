@@ -54,6 +54,8 @@
  *     the first frame, as a frontend's menu or load screen does.
  *   VKHOST_SAVE_DIR: the save directory handed to the core (default
  *     /tmp/vkhost_save).
+ *   VKHOST_SYSTEM_DIR: the system directory handed to the core (default
+ *     /tmp/vkhost_sys), as glhost's GLHOST_SYSTEM_DIR.
  *   VKHOST_FAIL_PIPELINES=N: every Nth graphics pipeline the core builds
  *     fails (VK_ERROR_OUT_OF_DEVICE_MEMORY), as a driver's can.
  *   VKHOST_SLOW_PIPELINES=ms: each graphics pipeline the core's own threads
@@ -1384,6 +1386,8 @@ int main(int argc, char **argv)
    host_thread = pthread_self();
    if (getenv("VKHOST_SAVE_DIR"))
       snprintf(savedir, sizeof(savedir), "%s", getenv("VKHOST_SAVE_DIR"));
+   if (getenv("VKHOST_SYSTEM_DIR"))
+      snprintf(sysdir, sizeof(sysdir), "%s", getenv("VKHOST_SYSTEM_DIR"));
    snprintf(cmdbuf, sizeof(cmdbuf), "mkdir -p %s %s %s", outdir, sysdir, savedir);
    if (system(cmdbuf) != 0)
       fprintf(stderr, "[vkhost] could not create %s\n", outdir);

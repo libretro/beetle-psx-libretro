@@ -1,6 +1,7 @@
 #!/bin/sh
-# Pictures a patch has the core present, on the OpenGL renderer, run
-# headless through tools/glhost (llvmpipe works). The content is the lane's own disc and picture program
+# Pictures a patch has the core present, on the hardware renderers, run
+# headless through tools/glhost and tools/vkhost (llvmpipe and lavapipe
+# work). The content is the lane's own disc and picture program
 # (picture_test.S), which here works by itself: at one vertical blank it
 # draws three pictures with a shaded triangle in a free section, each kept
 # in a slot and shown at its present, with the checking mode on; at later
@@ -17,6 +18,9 @@
 #   gl1x gl4x     OpenGL, Software Framebuffer on (the default)
 #   gl2xhw        OpenGL without it
 #   gl2xblit      OpenGL without glCopyImageSubData
+#   vk1x vk4x     Vulkan, Software Framebuffer on
+#   vk2xhw        Vulkan without it
+#   vk2xmsaa      Vulkan with 4x MSAA
 #
 # Usage (from the repository root, after a HAVE_HW=1 build):
 #   sh tools/patch_manager/picture_hw.sh [core.so] [lanes...]
@@ -25,7 +29,7 @@ cd "$(dirname "$0")/../.."
 CORE="${1:-./mednafen_psx_hw_libretro.so}"
 case "$CORE" in /*) ;; *) CORE="$PWD/$CORE" ;; esac
 [ $# -gt 0 ] && shift
-LANES="${*:-gl1x gl4x gl2xhw gl2xblit}"
+LANES="${*:-gl1x gl4x gl2xhw gl2xblit vk1x vk4x vk2xhw vk2xmsaa}"
 CC="${CC:-cc}"
 P=beetle_psx_hw
 FRAMES=320
@@ -33,6 +37,7 @@ FIRST=100
 ROOT="$PWD"
 
 make -s -C tools/glhost glhost
+make -s -C tools/vkhost vkhost
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 $CC -std=c89 -pedantic -Wall -Wno-long-long -O1 -DHAVE_HW \
@@ -55,6 +60,7 @@ for lane in $LANES; do
       *) vars="$vars;${P}_internal_resolution=2x" ;; esac
    case "$lane" in *hw) vars="$vars;${P}_renderer_software_fb=disabled" ;; esac
    case "$lane" in *blit) hide="glCopyImageSubData,glCopyImageSubDataARB,glCopyImageSubDataEXT,glCopyImageSubDataOES,glCopyImageSubDataNV" ;; esac
+   case "$lane" in *msaa) vars="$vars;${P}_msaa=4x" ;; esac
    mkdir -p "$OUT/$lane"
    case "$lane" in
       gl*)
@@ -66,6 +72,21 @@ for lane in $LANES; do
             || { tail -5 "$OUT/$lane/log"; echo "picture $lane: FAILED (host)"; fail=1; continue; }
          sed -n 's/^\[glhost\] frame \([0-9]*\) hash \([0-9a-f]*\).*/\1 \2/p' \
             "$OUT/$lane/log" | runs > "$OUT/$lane/runs"
+         ;;
+      *)
+         VKHOST_SYSTEM_DIR="$OUT" VKHOST_SAVE_DIR="$OUT/$lane" \
+         VKHOST_NEGOTIATION=1 VKHOST_DUMP_INTERVAL=1 \
+         VKHOST_VARS="${P}_renderer=hardware_vk;$vars" \
+         VKHOST_RAM_OUT="$OUT/$lane/ram.bin:440:1c" \
+            "$ROOT/tools/vkhost/vkhost" "$CORE" "$OUT/pm_lane.cue" - \
+            "$FRAMES" "$OUT/$lane" > "$OUT/$lane/log" 2>&1 \
+            || { tail -5 "$OUT/$lane/log"; echo "picture $lane: FAILED (host)"; fail=1; continue; }
+         n=1
+         while [ $n -le $FRAMES ]; do
+            f="$OUT/$lane/$(printf 'frame_%04d.ppm' $n)"
+            [ -f "$f" ] && echo "$n $(cksum < "$f" | tr ' ' '-')"
+            n=$((n + 1))
+         done | runs > "$OUT/$lane/runs"
          ;;
    esac
    # own, slot 0-2, own, direct 0-2
