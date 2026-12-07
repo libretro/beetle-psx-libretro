@@ -22,6 +22,7 @@
 #include "rhi_tt.h"
 #include "rhi_upscaler.h"
 #include "rhi_resolution.h"
+#include "rhi_vulkan_limits.h"
 
 /* Force-inline shim for converted accessors. Must resolve to a real
  * always-inline so that the small accessor free functions retain identical
@@ -1683,19 +1684,6 @@ static bool context_is_valid(const struct Context *self) { return self->valid; }
    typedef SingleThreadCounter HandleCounter;
 
 
-   enum { VULKAN_NUM_DESCRIPTOR_SETS = 4 };
-   enum { VULKAN_NUM_BINDINGS = 16 };
-   enum { VULKAN_NUM_ATTACHMENTS = 8 };
-   enum { VULKAN_NUM_VERTEX_ATTRIBS = 16 };
-   enum { VULKAN_NUM_VERTEX_BUFFERS = 4 };
-   enum { VULKAN_PUSH_CONSTANT_SIZE = 128 };
-   /* Grown from 8 for SpecConstIndex_PreciseColor (constant_id 8).
-    * SL_NUM_SPEC_CONSTANTS in tools/spirv_layout/spirv_layout.c mirrors
-    * it: the tool refuses a shader with a constant_id past it, where the
-    * old reflector dropped the constant silently. A constant set past
-    * this bound is an out-of-bounds write into the static state. Keep
-    * them in step. */
-   enum { VULKAN_NUM_SPEC_CONSTANTS = 13 };
 
    struct ImplementationWorkarounds
    {

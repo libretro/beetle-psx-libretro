@@ -39,11 +39,17 @@ typedef unsigned __int64 u64;
 typedef unsigned long long u64;
 #endif
 
-/* Must match rhi_lib_vulkan.c. */
-#define SL_NUM_SETS            4
-#define SL_NUM_BINDINGS        16
-#define SL_NUM_SPEC_CONSTANTS  13
+/* The renderer's limits, from the header it includes too. */
+#include "../../rhi/rhi_vulkan_limits.h"
+
+#define SL_NUM_SETS            VULKAN_NUM_DESCRIPTOR_SETS
+/* Locations of a stage's interface the renderer does not bound: the
+ * width of the masks. */
 #define SL_MAX_LOCATIONS       32
+
+/* Execution models */
+#define SL_EXEC_VERTEX   0
+#define SL_EXEC_FRAGMENT 4
 
 /* SPIR-V opcodes */
 #define SL_OP_SOURCE_CONTINUED      2
@@ -491,6 +497,8 @@ static int sl_reflect(const struct sl_module *m, struct sl_layout *out)
 {
    u32 id;
    int have_push = 0;
+   /* Execution model of the first entry point. */
+   u32 exec      = m->w[m->entry_at + 1];
 
    memset(out, 0, sizeof(*out));
 
@@ -516,7 +524,7 @@ static int sl_reflect(const struct sl_module *m, struct sl_layout *out)
       {
          if (v->flags & SL_F_SPEC_ID)
          {
-            if (v->spec_id >= SL_NUM_SPEC_CONSTANTS)
+            if (v->spec_id >= VULKAN_NUM_SPEC_CONSTANTS)
                return sl_fail(m, "constant_id past VULKAN_NUM_SPEC_CONSTANTS");
             out->spec_constant_mask |= 1u << v->spec_id;
          }
@@ -551,15 +559,19 @@ static int sl_reflect(const struct sl_module *m, struct sl_layout *out)
 
       if (storage == SL_SC_INPUT && sl_interface_has(m, id))
       {
-         if (v->location >= SL_MAX_LOCATIONS)
-            return sl_fail(m, "input location out of range");
+         /* A vertex shader's inputs are the pipeline's attributes. */
+         if (v->location >= (exec == SL_EXEC_VERTEX
+                  ? (u32)VULKAN_NUM_VERTEX_ATTRIBS : (u32)SL_MAX_LOCATIONS))
+            return sl_fail(m, "input location past VULKAN_NUM_VERTEX_ATTRIBS");
          out->input_mask |= 1u << v->location;
          continue;
       }
       if (storage == SL_SC_OUTPUT && sl_interface_has(m, id))
       {
-         if (v->location >= SL_MAX_LOCATIONS)
-            return sl_fail(m, "output location out of range");
+         /* A fragment shader's outputs are the render targets. */
+         if (v->location >= (exec == SL_EXEC_FRAGMENT
+                  ? (u32)VULKAN_NUM_ATTACHMENTS : (u32)SL_MAX_LOCATIONS))
+            return sl_fail(m, "output location past VULKAN_NUM_ATTACHMENTS");
          out->output_mask |= 1u << v->location;
          continue;
       }
@@ -570,6 +582,8 @@ static int sl_reflect(const struct sl_module *m, struct sl_layout *out)
          {
             if (!sl_struct_size(m, sl_operand(m, ptr, 2), &out->push_constant_size))
                return 0;
+            if (out->push_constant_size > VULKAN_PUSH_CONSTANT_SIZE)
+               return sl_fail(m, "push constant block past VULKAN_PUSH_CONSTANT_SIZE");
             have_push = 1;
          }
          continue;
@@ -581,9 +595,9 @@ static int sl_reflect(const struct sl_module *m, struct sl_layout *out)
          continue;
 
       if (v->set >= SL_NUM_SETS)
-         return sl_fail(m, "descriptor set out of range");
-      if (v->binding >= SL_NUM_BINDINGS)
-         return sl_fail(m, "binding out of range");
+         return sl_fail(m, "descriptor set past VULKAN_NUM_DESCRIPTOR_SETS");
+      if (v->binding >= VULKAN_NUM_BINDINGS)
+         return sl_fail(m, "binding past VULKAN_NUM_BINDINGS");
       set     = &out->sets[v->set];
       binding = v->binding;
       bit     = 1u << binding;

@@ -8,11 +8,13 @@ on:
   push:
     paths:
       - 'rhi/shaders_vulkan/**'
+      - 'rhi/rhi_vulkan_limits.h'
       - 'tools/spirv_layout/**'
       - '.github/workflows/spirv-layout.yml'
   pull_request:
     paths:
       - 'rhi/shaders_vulkan/**'
+      - 'rhi/rhi_vulkan_limits.h'
       - 'tools/spirv_layout/**'
       - '.github/workflows/spirv-layout.yml'
   workflow_dispatch:
