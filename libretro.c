@@ -1491,6 +1491,11 @@ void PSX_SetDMACycleSteal(unsigned stealage)
    DMACycleSteal = stealage;
 }
 
+unsigned PSX_GetDMACycleSteal(void)
+{
+   return DMACycleSteal;
+}
+
 /* Event stuff */
 
 static int32_t Running; // Set to -1 when not desiring exit, and 0 when we are.
@@ -5095,6 +5100,11 @@ static bool patch_manager_check_variables(void)
          var.value = NULL;
       patch_manager_select(i, var.value);
    }
+   {
+      const patch_manager_loop_t *loops;
+      unsigned num = patch_manager_loops(&loops);
+      CPU_SetPollLoops(loops, num);
+   }
    return patch_manager_rate(1.0) != rate;
 }
 
@@ -7096,6 +7106,13 @@ void retro_unload_game(void)
 
    if (patch_manager_game())
    {
+      unsigned long turns, passes;
+
+      CPU_SetPollLoops(NULL, 0);
+      CPU_PollLoopsPassed(&turns, &passes);
+      if (turns)
+         log_cb(RETRO_LOG_INFO, "Patch Manager: %lu turns of waiting loops"
+               " passed in %lu steps\n", turns, passes);
       patch_manager_set_game(NULL);
       CPU_SetFreeRanges(NULL, NULL, 0);
       patch_manager_free_options();
@@ -7943,7 +7960,8 @@ static void patch_manager_set_options(void)
          def->values[j + 1].value = values[j].value;
          def->values[j + 1].label = values[j].label;
       }
-      def->default_value   = "disabled";
+      def->default_value   = patch->default_value ? patch->default_value
+         : "disabled";
    }
    options_us.categories  = patch_option_cats;
    options_us.definitions = patch_option_defs;

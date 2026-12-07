@@ -111,6 +111,31 @@ options only while a disc that has patches is loaded.
   patch's `old_code_addresses`: the words that led into the old code are
   pointed at the new, and the old is left to finish. Entry points keep
   their order; new ones go at the end.
+- **What more than one patch wants: shared sets.** A set
+  (`patch_manager_shared_t`) listed by several patches of a game is there
+  once while any of them is on, and gone when none is. Each game's waits
+  are one, listed by "Code Optimizations" (on by default:
+  `default_value`) and by FPS Unlock.
+- **Waits are passed by the interpreter, not patched.** A loop of the
+  game's that only waits (reads a word of memory until an interrupt
+  changes it, counting its turns down to a give-up) is listed as a
+  `patch_manager_loop_t`: where a turn begins and the code from there,
+  nothing else. No word of the game is written for it and no code is
+  added to it: a call or a jump put into such a loop changes how long a
+  turn takes, so the loop sees what it waits for at another moment than
+  it would have, and the sound and everything after it shift. The
+  interpreter (`cpu.c`, "Polling loops") watches a listed loop run,
+  works out from two turns what a turn does, and passes the turns that
+  follow, events included, leaving every word of the console's state as
+  running them would: with the patch on, pictures, sound, memory and
+  savestates are those of the patch off, byte for byte, and the lane's
+  `wait` test holds it to that. A loop it cannot foretell (one that reads
+  a device's register, multiplies, or changes its path or its time from
+  turn to turn) it leaves running as ever, so listing one does no harm;
+  loops that read the GPU or a timer were tried and cost more to watch
+  than passing them up to the next event saves. Nothing is gained under
+  the dynarec, which does not use the list. Its hooks are in the run loop
+  for discs with patches alone (`cpu_run.h`, `CPU_RUN_FREE`).
 - **The game's own pace.** A patch that shows more pictures runs the
   console's vertical blank faster (`fields`) and has the game draw at
   each one; what the game counts, decides and reads from the pad happens

@@ -31,6 +31,7 @@
 #include "psx.h"
 #include "cpu.h"
 #include "psx_mem.h"
+#include "../../patch_manager/patch_manager.h"
 
 #include "../state_helpers.h"
 #include "../math_ops.h"
@@ -125,6 +126,10 @@ static bool              cpu_Halted;
 static bool              cpu_Idle;
 /* Timestamp at the interpreter's last event check (see CPU_LastEventCheckTS). */
 static int32_t           cpu_last_check_ts;
+/* A listed polling loop is being watched (see CPU_PollStep) */
+static bool              cpu_poll_armed;
+/* The slice ends where an event already run was due (see CPU_PollStep) */
+static bool              cpu_poll_fake;
 static CPU_CP0           cpu_CP0;
 #ifdef HAVE_LIGHTREC
 /* The COP0 file in use: Beetle's, or lightrec's while lightrec runs the
@@ -133,6 +138,140 @@ static CPU_CP0          *cpu_CP0p = &cpu_CP0;
 #else
 #define cpu_CP0p        (&cpu_CP0)
 #endif
+
+/* ---- Polling loops (Patch Manager, "Code Optimizations") ---------------
+ *
+ * A loop of the game's that only waits - reads a word until an interrupt
+ * changes it, counting its turns down to a give-up - is not run turn by
+ * turn: its turns are passed at once, and the console is left exactly as
+ * running them would have left it.
+ *
+ * Nothing is taken on trust about a listed loop but where it lies. While
+ * the processor is in one, every instruction comes through the
+ * interpreter's slow path (IPCache forced, as for a halt), where the
+ * loop is watched from head to head:
+ *  - turn 1 finds the words it loads and stores;
+ *  - turns 2 and 3 are recorded (each instruction, the values it reads,
+ *    the time it starts at) and compared. They must take the same path
+ *    in the same time, leave the interpreter's own timing state as it
+ *    was, and change registers and the words they store by the same
+ *    amount each; any other word they load must not change; every
+ *    instruction that reads a changing value must be one that carries
+ *    the change along (addiu, addu, subu, lw, sw) or a compare or branch,
+ *    for which the turn it would go the other way is worked out; and
+ *    every instruction must come from the instruction cache.
+ * From then a turn's outcome is known from the state at its head, so at
+ * each head with that state as foretold the turns before any compare
+ * changes are passed: time, the registers and the stored words go on by
+ * so many turns' worth. An event on the way is run for the time at which
+ * the turn it falls in would have stopped for it; where it changed
+ * nothing the loop can see the passing goes on, and where it did that
+ * turn is run as ever from its head and stops where it would have
+ * (CPU_PollStep). The turn that sees what was waited for and the give-up
+ * turn run as ever. A loop that reads a device's register is left to
+ * run: what it reads can change at any event, so its turns could only be
+ * passed up to the next one, and the watching costs more than that
+ * saves.
+ *
+ * None of this is state: it is dropped at the end of each run and found
+ * again, and the dynarec has no part in it. */
+
+#define POLL_TRACE_MAX 96
+#define POLL_MEM_MAX   12
+#define POLL_FOREVER   0x7FFFFFFF
+
+enum
+{
+   POLL_REJECT = 0,
+   POLL_PURE,     /* result depends on its inputs any way: none may change */
+   POLL_LIN,      /* carries a change along */
+   POLL_LOAD,     /* part of a word */
+   POLL_LW,
+   POLL_SW,
+   POLL_BEQ,      /* and BNE */
+   POLL_LTZ,      /* BLTZ, BGEZ: against 0 */
+   POLL_LEZ,      /* BLEZ, BGTZ: against 1 */
+   POLL_SLT,
+   POLL_SLTU,
+   POLL_SLTI,
+   POLL_SLTIU
+};
+
+#define POLL_RS 1
+#define POLL_RT 2
+
+typedef struct
+{
+   uint32_t pc;
+   uint32_t instr;
+   uint32_t next_pc;
+   uint32_t a;          /* GPR[rs], GPR[rt] where read */
+   uint32_t b;
+   uint32_t address;    /* of a load or store */
+   int32_t  ts;         /* from the head */
+   int32_t  chk;        /* the event check before its fetch, from the head */
+   uint8_t  kind;
+   uint8_t  uses;
+   uint8_t  fudge;      /* a load's, as ReadMemory times it */
+   uint8_t  timed;      /* a load that takes time */
+} poll_ins_t;
+
+typedef struct
+{
+   uint32_t gpr[34];    /* with LO and HI */
+   uint32_t ldvalue;
+   uint32_t mem[POLL_MEM_MAX];
+   /* what must be the same at every head */
+   uint32_t new_pc;
+   uint32_t ldwhich;
+   uint32_t ldabsorb;
+   uint32_t sr;
+   uint32_t cause;
+   uint32_t steal;      /* what DMA adds to a read of RAM */
+   uint8_t  readabsorb[35];
+   uint8_t  readabsorbwhich;
+   uint8_t  readfudge;
+   uint8_t  bdbt;
+   int32_t  ts;
+} poll_head_t;
+
+typedef struct
+{
+   uint32_t address;    /* physical, of the word */
+   uint8_t *host;
+   uint8_t  stored;
+   uint8_t  partial;    /* part of it is loaded */
+} poll_mem_t;
+
+static struct
+{
+   const patch_manager_loop_t *loops;
+   const patch_manager_loop_t *cur;
+   unsigned      num;
+   uint32_t      first;       /* the stretch of memory the loops lie in */
+   uint32_t      span;
+   unsigned      phase;       /* 0 none, 1..3 turns watched, 4 known */
+   unsigned      n;           /* instructions in the turn so far */
+   unsigned      n_ref;
+   unsigned      num_mem;
+   unsigned      fails;
+   unsigned      rest;        /* slices to leave a loop that fails alone */
+   uint32_t      idx;         /* turns since ref */
+   uint32_t      turns_left;  /* at ref */
+   int32_t       period;
+   int32_t       turn_ts;     /* the turn's head */
+   int32_t       next_chk;    /* the check after the last instruction */
+   int32_t       end_chk[2];  /* the check before the next head */
+   int32_t       real_next;   /* next_event_ts, while it is faked */
+   uint32_t      ldvalue;     /* out of CPU_PollStep */
+   poll_mem_t    mem[POLL_MEM_MAX];
+   poll_head_t   head[3];
+   poll_head_t   ref;
+   poll_head_t   delta;       /* gpr, ldvalue, mem */
+   poll_ins_t    trace[2][POLL_TRACE_MAX];
+   unsigned long turns_passed;
+   unsigned long passes;
+} cpu_poll;
 #ifdef HAVE_LIGHTREC
 /* cache_buf shadows the first 64KB of MainRAM while the cache-isolated
  * (CP0 SR bit 16) bit is set, so reads return from the cache snapshot
@@ -362,7 +501,7 @@ static INLINE void CPU_RecalcIPCache(void)
    if ((CP0.SR & CP0.CAUSE & 0xFF00) && (CP0.SR & 1))
       IPCache = 0x80;
 
-   if (Halted || cpu_Idle)
+   if (Halted || cpu_Idle || cpu_poll_armed)
       IPCache = 0x80;
 }
 
@@ -1336,6 +1475,777 @@ static uint32_t NO_INLINE CPU_Exception(uint32_t code, uint32_t PC, const uint32
    return handler;
 }
 
+void CPU_SetPollLoops(const patch_manager_loop_t *loops, unsigned num)
+{
+   if (cpu_poll.loops == loops && cpu_poll.num == num)
+      return;
+   cpu_poll.loops = loops;
+   cpu_poll.num   = loops ? num : 0;
+   cpu_poll.first = 0;
+   cpu_poll.span  = 0;
+   {
+      uint32_t last = 0;
+      unsigned i;
+
+      for (i = 0; i < cpu_poll.num; i++)
+      {
+         if (!i || loops[i].head < cpu_poll.first)
+            cpu_poll.first = loops[i].head;
+         if (loops[i].head + 4 * loops[i].num_words > last)
+            last = loops[i].head + 4 * loops[i].num_words;
+      }
+      cpu_poll.span = last - cpu_poll.first;
+   }
+   cpu_poll.phase = 0;
+   cpu_poll.rest  = 0;
+   cpu_poll.fails = 0;
+   if (cpu_poll_armed)
+   {
+      cpu_poll_armed = false;
+      CPU_RecalcIPCache();
+   }
+   /* (never while a slice runs: cpu_poll_fake is off) */
+}
+
+void CPU_PollLoopsPassed(unsigned long *turns, unsigned long *passes)
+{
+   *turns  = cpu_poll.turns_passed;
+   *passes = cpu_poll.passes;
+   cpu_poll.turns_passed = 0;
+   cpu_poll.passes       = 0;
+}
+
+/* None of this is inlined, and what the interpreter calls of it is
+ * marked as rarely run: the compiler weighs what to inline into the
+ * interpreter by the time it reckons the whole of it takes, and must
+ * reckon as it does without any of this */
+#if defined(__GNUC__)
+#define POLL_COLD __attribute__((cold)) NO_INLINE
+#else
+#define POLL_COLD NO_INLINE
+#endif
+#define poll_rd32(p) ((uint32_t)(p)[0] | ((uint32_t)(p)[1] << 8) \
+      | ((uint32_t)(p)[2] << 16) | ((uint32_t)(p)[3] << 24))
+
+static void NO_INLINE poll_wr32(uint8_t *p, uint32_t v)
+{
+   p[0] = (uint8_t)v;
+   p[1] = (uint8_t)(v >> 8);
+   p[2] = (uint8_t)(v >> 16);
+   p[3] = (uint8_t)(v >> 24);
+}
+
+static void NO_INLINE poll_disarm(void)
+{
+   cpu_poll_armed = false;
+   cpu_poll.phase = 0;
+   CPU_RecalcIPCache();
+}
+
+/* A slice of the interpreter ended where an event already run was due:
+ * on from it */
+static void POLL_COLD CPU_PollSliceEnd(void)
+{
+   cpu_poll_fake = false;
+   next_event_ts = cpu_poll.real_next;
+}
+
+/* The interpreter's run ends: IPCache is part of a savestate */
+static void POLL_COLD CPU_PollRunEnd(void)
+{
+   poll_disarm();
+}
+
+/* The watch failed on this loop: again from the next head, and after a
+ * few in a row the loop is left alone for a while */
+static void NO_INLINE poll_fail(void)
+{
+   cpu_poll.phase = 0;
+   cpu_poll.n     = 0;
+   if (++cpu_poll.fails >= 4)
+   {
+      cpu_poll.fails = 0;
+      cpu_poll.rest  = 256;
+      poll_disarm();
+   }
+}
+
+/* Called as each slice of the interpreter begins: is the processor in a
+ * listed loop, with the loop's words there? */
+static void POLL_COLD CPU_PollArm(uint32_t pc)
+{
+   unsigned i, j;
+
+   /* not in a patch's own code or a free section, which take no time */
+   if (cpu_free_on || cpu_free_section)
+      return;
+   if (cpu_poll.rest)
+   {
+      cpu_poll.rest--;
+      return;
+   }
+   for (i = 0; i < cpu_poll.num; i++)
+   {
+      const patch_manager_loop_t *l = &cpu_poll.loops[i];
+      const uint8_t *p;
+
+      if (pc - l->head >= 4 * l->num_words)
+         continue;
+      if ((l->head >> 29) != 4 || (l->head & 0x1FFFFFFF) + 4 * l->num_words
+            > 0x00200000)
+         continue;
+      p = MainRAM->data8 + (l->head & 0x1FFFFC);
+      for (j = 0; j < l->num_words; j++)
+         if (poll_rd32(p + 4 * j) != l->words[j])
+            break;
+      if (j < l->num_words)
+         continue;
+      if (cpu_poll.cur != l || cpu_poll.phase != 4)
+         cpu_poll.phase = 0;
+      cpu_poll.cur   = l;
+      cpu_poll.n     = 0;
+      cpu_poll_armed = true;
+      CPU_RecalcIPCache();
+      return;
+   }
+}
+
+static unsigned NO_INLINE poll_decode(uint32_t instr, unsigned *uses)
+{
+   const unsigned op = instr >> 26;
+   const unsigned rs = (instr >> 21) & 0x1F;
+   const unsigned rt = (instr >> 16) & 0x1F;
+
+   *uses = 0;
+   switch (op)
+   {
+      case 0x00:
+         switch (instr & 0x3F)
+         {
+            case 0x00: case 0x02: case 0x03:
+               *uses = POLL_RT;
+               return POLL_PURE;
+            case 0x04: case 0x06: case 0x07:
+            case 0x24: case 0x26: case 0x27:
+               *uses = POLL_RS | POLL_RT;
+               return POLL_PURE;
+            case 0x08: case 0x09:
+               *uses = POLL_RS;
+               return POLL_PURE;
+            case 0x21: case 0x23:
+               *uses = POLL_RS | POLL_RT;
+               return POLL_LIN;
+            case 0x25:
+               *uses = POLL_RS | POLL_RT;
+               return (!rs || !rt) ? POLL_LIN : POLL_PURE;
+            case 0x2A:
+               *uses = POLL_RS | POLL_RT;
+               return POLL_SLT;
+            case 0x2B:
+               *uses = POLL_RS | POLL_RT;
+               return POLL_SLTU;
+         }
+         return POLL_REJECT;
+      case 0x01:
+         if (rt > 1)
+            return POLL_REJECT;
+         *uses = POLL_RS;
+         return POLL_LTZ;
+      case 0x02: case 0x03: case 0x0F:
+         return POLL_PURE;
+      case 0x04: case 0x05:
+         *uses = POLL_RS | POLL_RT;
+         return POLL_BEQ;
+      case 0x06: case 0x07:
+         *uses = POLL_RS;
+         return POLL_LEZ;
+      case 0x09:
+         *uses = POLL_RS;
+         return POLL_LIN;
+      case 0x0A:
+         *uses = POLL_RS;
+         return POLL_SLTI;
+      case 0x0B:
+         *uses = POLL_RS;
+         return POLL_SLTIU;
+      case 0x0C: case 0x0D: case 0x0E:
+         *uses = POLL_RS;
+         return POLL_PURE;
+      case 0x20: case 0x21: case 0x24: case 0x25:
+         *uses = POLL_RS;
+         return POLL_LOAD;
+      case 0x23:
+         *uses = POLL_RS;
+         return POLL_LW;
+      case 0x2B:
+         *uses = POLL_RS | POLL_RT;
+         return POLL_SW;
+   }
+   return POLL_REJECT;
+}
+
+/* The word of RAM or of the scratchpad a load or store reaches: its
+ * place among cpu_poll.mem, added where add says; -1 for anything else,
+ * which a loop that is passed may not touch */
+static int NO_INLINE poll_mem(uint32_t address, unsigned kind, bool add)
+{
+   uint32_t a = address & addr_mask[address >> 29];
+   uint8_t *host;
+   unsigned i;
+
+   if (a >= 0x1F800000 && a <= 0x1F8003FF)
+      host = ScratchRAM->data8 + (a & 0x3FC);
+   else if (a < 0x00800000)
+      host = MainRAM->data8 + (a & 0x1FFFFC);
+   else
+      return -1;
+   a &= ~3U;
+   for (i = 0; i < cpu_poll.num_mem; i++)
+      if (cpu_poll.mem[i].address == a)
+         break;
+   if (i == cpu_poll.num_mem)
+   {
+      if (!add || i == POLL_MEM_MAX)
+         return -1;
+      cpu_poll.mem[i].address = a;
+      cpu_poll.mem[i].host    = host;
+      cpu_poll.mem[i].stored  = 0;
+      cpu_poll.mem[i].partial = 0;
+      cpu_poll.num_mem++;
+   }
+   if (add)
+   {
+      if (kind == POLL_SW)
+         cpu_poll.mem[i].stored = 1;
+      if (kind == POLL_LOAD)
+         cpu_poll.mem[i].partial = 1;
+   }
+   return (int)i;
+}
+
+static void NO_INLINE poll_head(poll_head_t *h, uint32_t new_pc, int32_t ts,
+      uint32_t ldwhich, uint32_t ldvalue)
+{
+   unsigned i;
+
+   memcpy(h->gpr, GPR, sizeof(h->gpr));
+   h->gpr[0]  = 0;
+   h->ldvalue = ldvalue;
+   for (i = 0; i < cpu_poll.num_mem; i++)
+      h->mem[i] = poll_rd32(cpu_poll.mem[i].host);
+   h->new_pc   = new_pc;
+   h->ldwhich  = ldwhich;
+   h->ldabsorb = LDAbsorb;
+   h->sr       = CP0.SR;
+   h->cause    = CP0.CAUSE;
+   h->steal    = PSX_GetDMACycleSteal();
+   memcpy(h->readabsorb, ReadAbsorb, sizeof(h->readabsorb));
+   h->readabsorbwhich = ReadAbsorbWhich;
+   h->readfudge       = ReadFudge;
+   h->bdbt            = BDBT;
+   h->ts              = ts;
+}
+
+static bool NO_INLINE poll_same_fixed(const poll_head_t *a, const poll_head_t *b)
+{
+   return a->new_pc == b->new_pc && a->ldwhich == b->ldwhich
+      && a->ldabsorb == b->ldabsorb && a->sr == b->sr
+      && a->cause == b->cause && a->steal == b->steal
+      && !memcmp(a->readabsorb, b->readabsorb, sizeof(a->readabsorb))
+      && a->readabsorbwhich == b->readabsorbwhich
+      && a->readfudge == b->readfudge && a->bdbt == b->bdbt;
+}
+
+/* For how many more turns does x + i*dx stay within lo..hi */
+static int64_t NO_INLINE poll_room(int64_t x, int64_t dx, int64_t lo, int64_t hi)
+{
+   if (dx > 0)
+      return (hi - x) / dx;
+   if (dx < 0)
+      return (x - lo) / -dx;
+   return POLL_FOREVER;
+}
+
+/* For how many more turns is a compare of a and b, which go on by da and
+ * db a turn, what it was: a < b, or a == b with eq */
+static int64_t NO_INLINE poll_bound(int64_t a, int64_t da, int64_t b, int64_t db,
+      int64_t lo, int64_t hi, bool eq)
+{
+   const int64_t f = a - b;
+   const int64_t g = da - db;
+   int64_t n       = poll_room(a, da, lo, hi);
+   int64_t m       = poll_room(b, db, lo, hi);
+
+   if (m < n)
+      n = m;
+   m = POLL_FOREVER;
+   if (eq)
+   {
+      if (!f)
+         m = g ? 0 : POLL_FOREVER;
+      else if (f > 0 && g < 0)
+         m = (f - 1) / -g;
+      else if (f < 0 && g > 0)
+         m = (-f - 1) / g;
+   }
+   else if (f < 0)
+   {
+      if (g > 0)
+         m = (-1 - f) / g;
+   }
+   else if (g < 0)
+      m = f / -g;
+   return m < n ? m : n;
+}
+
+/* Is every instruction of the recorded turn in the instruction cache,
+ * as the word recorded */
+static bool NO_INLINE poll_cached(void)
+{
+   unsigned i;
+
+   for (i = 0; i < cpu_poll.n_ref; i++)
+   {
+      const poll_ins_t *e = &cpu_poll.trace[1][i];
+      if (ICache[(e->pc & 0xFFC) >> 2].TV != e->pc
+            || ICache[(e->pc & 0xFFC) >> 2].Data != e->instr)
+         return false;
+   }
+   return true;
+}
+
+/* Three heads and the two turns between them: is the loop one whose
+ * turns can be foretold, and for how many */
+static bool NO_INLINE poll_learn(void)
+{
+   const poll_head_t *h0 = &cpu_poll.head[0];
+   const poll_head_t *h1 = &cpu_poll.head[1];
+   const poll_head_t *h2 = &cpu_poll.head[2];
+   int64_t left          = POLL_FOREVER;
+   unsigned i;
+
+   if (CP0.SR & 0x10000)
+      return false;
+   if (!poll_same_fixed(h0, h1) || !poll_same_fixed(h1, h2))
+      return false;
+   cpu_poll.period = h1->ts - h0->ts;
+   if (cpu_poll.period <= 0 || h2->ts - h1->ts != cpu_poll.period)
+      return false;
+   for (i = 1; i < 34; i++)
+   {
+      cpu_poll.delta.gpr[i] = h1->gpr[i] - h0->gpr[i];
+      if (h2->gpr[i] - h1->gpr[i] != cpu_poll.delta.gpr[i])
+         return false;
+   }
+   /* the multiplier's registers are not the loop's to change */
+   if (cpu_poll.delta.gpr[32] || cpu_poll.delta.gpr[33])
+      return false;
+   cpu_poll.delta.gpr[0]  = 0;
+   cpu_poll.delta.ldvalue = h1->ldvalue - h0->ldvalue;
+   if (h2->ldvalue - h1->ldvalue != cpu_poll.delta.ldvalue)
+      return false;
+   for (i = 0; i < cpu_poll.num_mem; i++)
+   {
+      cpu_poll.delta.mem[i] = h1->mem[i] - h0->mem[i];
+      if (h2->mem[i] - h1->mem[i] != cpu_poll.delta.mem[i])
+         return false;
+      if (cpu_poll.delta.mem[i]
+            && (!cpu_poll.mem[i].stored || cpu_poll.mem[i].partial))
+         return false;
+      /* a word stored and loaded in part: its parts could change within
+       * a turn and be back at the head */
+      if (cpu_poll.mem[i].stored && cpu_poll.mem[i].partial)
+         return false;
+   }
+
+   for (i = 0; i < cpu_poll.n_ref; i++)
+   {
+      const poll_ins_t *a = &cpu_poll.trace[0][i];
+      const poll_ins_t *b = &cpu_poll.trace[1][i];
+      const uint32_t da   = (a->uses & POLL_RS) ? b->a - a->a : 0;
+      const uint32_t db   = (a->uses & POLL_RT) ? b->b - a->b : 0;
+      int64_t n           = POLL_FOREVER;
+
+      if (a->pc != b->pc || a->instr != b->instr || a->ts != b->ts
+            || a->next_pc != b->next_pc)
+         return false;
+      /* the check before each fetch: a cycle or none before the
+       * instruction begins */
+      if (i && (a->chk != b->chk || (uint32_t)(b->ts - b->chk) > 1))
+         return false;
+      if (a->kind >= POLL_LOAD && a->kind <= POLL_SW)
+      {
+         /* the same word each turn, and one found in turn 1 */
+         if (da || a->address != b->address
+               || poll_mem(a->address, a->kind, false) < 0)
+            return false;
+         continue;
+      }
+      if (!da && !db)
+         continue;
+      switch (a->kind)
+      {
+         case POLL_LIN:
+            break;
+         case POLL_BEQ:
+            n = poll_bound((int32_t)b->a, (int32_t)da, (int32_t)b->b,
+                  (int32_t)db, -(int64_t)0x80000000, 0x7FFFFFFF, true);
+            break;
+         case POLL_LTZ:
+            n = poll_bound((int32_t)b->a, (int32_t)da, 0, 0,
+                  -(int64_t)0x80000000, 0x7FFFFFFF, false);
+            break;
+         case POLL_LEZ:
+            n = poll_bound((int32_t)b->a, (int32_t)da, 1, 0,
+                  -(int64_t)0x80000000, 0x7FFFFFFF, false);
+            break;
+         case POLL_SLT:
+            n = poll_bound((int32_t)b->a, (int32_t)da, (int32_t)b->b,
+                  (int32_t)db, -(int64_t)0x80000000, 0x7FFFFFFF, false);
+            break;
+         case POLL_SLTU:
+            n = poll_bound(b->a, (int32_t)da, b->b, (int32_t)db,
+                  0, 0xFFFFFFFF, false);
+            break;
+         case POLL_SLTI:
+            n = poll_bound((int32_t)b->a, (int32_t)da,
+                  (int16_t)(b->instr & 0xFFFF), 0,
+                  -(int64_t)0x80000000, 0x7FFFFFFF, false);
+            break;
+         case POLL_SLTIU:
+            n = poll_bound(b->a, (int32_t)da,
+                  (uint32_t)(int32_t)(int16_t)(b->instr & 0xFFFF), 0,
+                  0, 0xFFFFFFFF, false);
+            break;
+         default:
+            return false;
+      }
+      if (n < left)
+         left = n;
+   }
+   if (!poll_cached())
+      return false;
+   if (cpu_poll.end_chk[0] != cpu_poll.end_chk[1]
+         || (uint32_t)(cpu_poll.period - cpu_poll.end_chk[1]) > 1)
+      return false;
+   cpu_poll.ref        = *h2;
+   cpu_poll.idx        = 0;
+   cpu_poll.turns_left = (uint32_t)left;
+   return true;
+}
+
+/* Is the state at this head one the loop comes to, some turns after
+ * ref's? Which turn it is is read from the state itself (any register or
+ * word that changes tells), so turns that went by unwatched do no harm:
+ * what a turn does follows from the state at its head alone */
+static bool NO_INLINE poll_foretold(const poll_head_t *h)
+{
+   const poll_head_t *r = &cpu_poll.ref;
+   uint32_t n           = cpu_poll.idx;
+   bool known           = false;
+   unsigned i;
+
+   if (!poll_same_fixed(h, r))
+      return false;
+   for (i = 1; i < 34 + 1 + POLL_MEM_MAX; i++)
+   {
+      uint32_t now, was, step;
+
+      if (i < 34)
+      {
+         now  = h->gpr[i];
+         was  = r->gpr[i];
+         step = cpu_poll.delta.gpr[i];
+      }
+      else if (i == 34)
+      {
+         now  = h->ldvalue;
+         was  = r->ldvalue;
+         step = cpu_poll.delta.ldvalue;
+      }
+      else if (i - 35 < cpu_poll.num_mem)
+      {
+         now  = h->mem[i - 35];
+         was  = r->mem[i - 35];
+         step = cpu_poll.delta.mem[i - 35];
+      }
+      else
+         break;
+      if (step && !known)
+      {
+         const int32_t gone = (int32_t)(now - was);
+         const int32_t each = (int32_t)step;
+
+         if (each == (int32_t)0x80000000 || gone % each || gone / each < 0)
+            return false;
+         n     = (uint32_t)(gone / each);
+         known = true;
+      }
+      if (now != was + n * step)
+         return false;
+   }
+   if (n < cpu_poll.idx)
+      return false;
+   cpu_poll.idx = n;
+   return poll_cached();
+}
+
+/* The instruction before this one in a turn being recorded: nothing
+ * ran unseen after it. The time it took is its load's alone (no other
+ * instruction a loop may have takes any), which gives the time of the
+ * event check after it */
+static bool NO_INLINE poll_close(uint32_t pc)
+{
+   const poll_ins_t *e = &cpu_poll.trace[cpu_poll.phase == 3][cpu_poll.n - 1];
+
+   if (e->next_pc != pc)
+      return false;
+   cpu_poll.next_chk = e->ts;
+   if (e->timed)
+      cpu_poll.next_chk += e->fudge + (int32_t)LDAbsorb;
+   return true;
+}
+
+/* An instruction of a turn being recorded */
+static bool NO_INLINE poll_record(uint32_t pc, uint32_t new_pc, uint32_t instr,
+      int32_t ts, uint32_t ldwhich)
+{
+   poll_ins_t *e;
+   unsigned uses;
+
+   if (cpu_poll.n == POLL_TRACE_MAX)
+      return false;
+   e          = &cpu_poll.trace[cpu_poll.phase == 3][cpu_poll.n++];
+   e->pc      = pc;
+   e->instr   = instr;
+   e->next_pc = new_pc;
+   e->ts      = ts - cpu_poll.turn_ts;
+   e->chk     = cpu_poll.n > 1 ? cpu_poll.next_chk : 0;
+   e->fudge   = 0;
+   e->timed   = 0;
+   e->kind    = (uint8_t)poll_decode(instr, &uses);
+   e->uses    = (uint8_t)uses;
+   e->a       = GPR[(instr >> 21) & 0x1F];
+   e->b       = GPR[(instr >> 16) & 0x1F];
+   e->address = 0;
+   if (e->kind == POLL_REJECT)
+      return false;
+   if (e->kind >= POLL_LOAD && e->kind <= POLL_SW)
+   {
+      const unsigned rt = (instr >> 16) & 0x1F;
+
+      e->address = e->a + (uint32_t)(int32_t)(int16_t)(instr & 0xFFFF);
+      if (e->kind != POLL_LOAD && (e->address & 3))
+         return false;
+      if (poll_mem(e->address, e->kind, cpu_poll.phase == 1) < 0)
+         return false;
+      if (e->kind != POLL_SW)
+      {
+         /* as ReadMemory_u32() times it: the scratchpad takes no time */
+         const uint32_t a = e->address & addr_mask[e->address >> 29];
+
+         if (!(a >= 0x1F800000 && a <= 0x1F8003FF))
+         {
+            e->timed = 1;
+            e->fudge = (uint8_t)((((ldwhich == rt) ? 0 : ldwhich) >> 4) & 2);
+         }
+      }
+   }
+   return true;
+}
+
+/* Every instruction while a loop is watched, before it runs: pc with its
+ * fetch made. Returns the time, later where turns were passed; the load
+ * delay's value is left in cpu_poll.ldvalue */
+static int32_t POLL_COLD CPU_PollStep(uint32_t pc, uint32_t new_pc,
+      uint32_t instr, int32_t ts, uint32_t ldwhich, uint32_t ldvalue)
+{
+   const bool at_head = pc == cpu_poll.cur->head;
+   uint32_t k, left, acc = 0;
+   int32_t last_stop     = 0;
+   bool passed_event     = false;
+   unsigned i;
+
+   cpu_poll.ldvalue = ldvalue;
+
+   /* a patch's own code or a free section: no loop of the game's */
+   if (MDFN_UNLIKELY(cpu_free_on || cpu_free_section))
+   {
+      poll_disarm();
+      return ts;
+   }
+   if (cpu_poll.phase >= 1 && cpu_poll.phase <= 3)
+   {
+      if (!poll_close(pc)
+            || (!at_head && !poll_record(pc, new_pc, instr, ts, ldwhich)))
+      {
+         poll_fail();
+         if (!cpu_poll_armed)
+            return ts;
+      }
+   }
+   if (!at_head)
+   {
+      /* not in a turn being recorded: out of the loop for good? */
+      if ((cpu_poll.phase == 0 || cpu_poll.phase == 4)
+            && ++cpu_poll.n > POLL_TRACE_MAX)
+         poll_disarm();
+      return ts;
+   }
+
+   switch (cpu_poll.phase)
+   {
+      case 2:
+         cpu_poll.end_chk[0] = cpu_poll.next_chk;
+         cpu_poll.n_ref      = cpu_poll.n;
+         poll_head(&cpu_poll.head[1], new_pc, ts, ldwhich, ldvalue);
+         cpu_poll.phase = 3;
+         break;
+      case 3:
+         cpu_poll.end_chk[1] = cpu_poll.next_chk;
+         poll_head(&cpu_poll.head[2], new_pc, ts, ldwhich, ldvalue);
+         if (cpu_poll.n == cpu_poll.n_ref && poll_learn())
+         {
+            cpu_poll.phase = 4;
+            cpu_poll.fails = 0;
+            break;
+         }
+         poll_fail();
+         if (!cpu_poll_armed)
+            return ts;
+         break;
+      case 4:
+         poll_head(&cpu_poll.head[2], new_pc, ts, ldwhich, ldvalue);
+         /* not as foretold, or a compare is about to change: watched
+          * anew from here */
+         if (!poll_foretold(&cpu_poll.head[2])
+               || cpu_poll.idx >= cpu_poll.turns_left)
+            cpu_poll.phase = 0;
+         break;
+      default:
+         break;
+   }
+   cpu_poll.n       = 0;
+   cpu_poll.turn_ts = ts;
+   if (cpu_poll.phase < 2)
+   {
+      /* turn 1 finds the words; turn 2 begins with them known */
+      if (cpu_poll.phase == 0)
+         cpu_poll.num_mem = 0;
+      else
+         poll_head(&cpu_poll.head[0], new_pc, ts, ldwhich, ldvalue);
+      cpu_poll.phase++;
+   }
+   if (cpu_poll.phase < 4)
+   {
+      if (!poll_record(pc, new_pc, instr, ts, ldwhich))
+         poll_fail();
+      return ts;
+   }
+
+   /* The turns that end before the next event and before a compare
+    * changes: the last check of a passed turn, the one before the fetch
+    * of the next head, has to find time short of the event as every one
+    * before it does.
+    *
+    * Then the event itself, where no DMA to RAM is under way: the turn it falls in would stop for it at the
+    * first check at or after its time, so the event handler is run for
+    * that time, as it would be. If that changed nothing the processor
+    * can see (no interrupt line, no halt, the cost of a read, the loop's
+    * words) the turn goes on as foretold and so does the passing. If it
+    * did, the turn is run from its head with the old event time put
+    * back: the slice ends at that same check, the interrupt waits for
+    * it, and everything is where it would have been. */
+   left = cpu_poll.turns_left - cpu_poll.idx;
+   for (;;)
+   {
+      const int32_t at = ts + (int32_t)acc * cpu_poll.period;
+      const int32_t due = next_event_ts;
+      uint32_t cause, steal, mem[POLL_MEM_MAX];
+      int32_t stop = 0;
+      bool run;
+
+      k = 0;
+      if (due - at - 1 >= cpu_poll.period)
+         k = (uint32_t)((due - at - 1) / cpu_poll.period);
+      if (k > left - acc)
+         k = left - acc;
+      acc += k;
+      if (k || acc == left)
+      {
+         if (acc == left)
+            break;
+         continue;
+      }
+      /* the turn from here: where does it stop for the event */
+      if (DMA_MayWriteRAM() || due < at)
+         break;
+      for (i = 1; i < cpu_poll.n_ref; i++)
+         if (at + cpu_poll.trace[1][i].chk >= due)
+            break;
+      stop = (i < cpu_poll.n_ref) ? cpu_poll.trace[1][i].chk
+         : cpu_poll.end_chk[1];
+      if (at + stop < due)
+      {
+         /* not in this turn: it ends a cycle short of the event */
+         acc++;
+         if (acc == left)
+            break;
+         continue;
+      }
+      cause = CP0.CAUSE;
+      steal = PSX_GetDMACycleSteal();
+      for (i = 0; i < cpu_poll.num_mem; i++)
+         mem[i] = poll_rd32(cpu_poll.mem[i].host);
+      run = PSX_EventHandler(at + stop);
+      for (i = 0; i < cpu_poll.num_mem; i++)
+         if (mem[i] != poll_rd32(cpu_poll.mem[i].host))
+            run = false;
+      if (!run || CP0.CAUSE != cause || Halted || cpu_Idle
+            || PSX_GetDMACycleSteal() != steal)
+      {
+         cpu_poll.real_next = next_event_ts;
+         next_event_ts      = due;
+         cpu_poll_fake      = true;
+         break;
+      }
+      passed_event = true;
+      last_stop    = at + stop;
+   }
+   /* What is left before an event still to come runs unwatched, at the
+    * interpreter's full speed; the slice after it finds the loop again,
+    * as it is known. A compare about to change: watched anew */
+   if (acc == left)
+      cpu_poll.phase = 0;
+   else if (!cpu_poll_fake)
+   {
+      cpu_poll_armed = false;
+      CPU_RecalcIPCache();
+   }
+   if (!acc)
+      return ts;
+   for (i = 1; i < 32; i++)
+      GPR[i] += acc * cpu_poll.delta.gpr[i];
+   cpu_poll.ldvalue = ldvalue + acc * cpu_poll.delta.ldvalue;
+   for (i = 0; i < cpu_poll.num_mem; i++)
+      if (cpu_poll.delta.mem[i])
+         poll_wr32(cpu_poll.mem[i].host, poll_rd32(cpu_poll.mem[i].host)
+               + acc * cpu_poll.delta.mem[i]);
+   cpu_poll.idx          += acc;
+   cpu_poll.turns_passed += acc;
+   cpu_poll.passes++;
+   /* The last event check made: the one before this head's fetch, acc
+    * turns on, where every instruction's is kept; else the one a slice
+    * begins with, after the last event passed */
+#if !(HAVE_COMPUTED_GOTO && PSX_DISPATCH_REPLICATE)
+   cpu_last_check_ts += (int32_t)acc * cpu_poll.period;
+#else
+   if (passed_event)
+      cpu_last_check_ts = last_stop;
+#endif
+   return ts + (int32_t)acc * cpu_poll.period;
+}
+
 #define BACKING_TO_ACTIVE			\
 	PC = BACKED_PC;				\
 	new_PC = BACKED_new_PC;			\
@@ -1358,17 +2268,22 @@ static uint32_t NO_INLINE CPU_Exception(uint32_t code, uint32_t PC, const uint32
 /* The run loop without free code: the console's, as it always was */
 #define CPU_RUN_NAME CPU_RunReal
 #define CPU_RUN_FREE 0
+#define CPU_RUN_WATCH 0
 #define CPU_FREE_FETCH() do { instr = ReadInstructionInline(&timestamp, PC); } while (0)
 #define CPU_FREE_END() do { } while (0)
 #include "cpu_run.h"
 #undef CPU_RUN_NAME
 #undef CPU_RUN_FREE
+#undef CPU_RUN_WATCH
 #undef CPU_FREE_FETCH
 #undef CPU_FREE_END
 
 /* And with it, for a disc that has patches (CPU_SetKeepRAM) */
 #define CPU_RUN_NAME CPU_RunRealFree
 #define CPU_RUN_FREE 1
+/* with the watch on listed polling loops (CPU_PollStep): a third loop
+ * for it alone takes the compiler's inlining from the other two */
+#define CPU_RUN_WATCH 1
    /* A free range's instruction: fetched as memory is read, at no cost
     * and not through the cache; the pipeline kept as it was on the way in
     * and put back on the way out (CPU_SetFreeRanges) */
@@ -1417,6 +2332,7 @@ static uint32_t NO_INLINE CPU_Exception(uint32_t code, uint32_t PC, const uint32
 #include "cpu_run.h"
 #undef CPU_RUN_NAME
 #undef CPU_RUN_FREE
+#undef CPU_RUN_WATCH
 #undef CPU_FREE_FETCH
 #undef CPU_FREE_END
 

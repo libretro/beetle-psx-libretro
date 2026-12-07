@@ -155,6 +155,12 @@ void    CPU_Destroy(PS_CPU *self);
 
 void              CPU_SetFastMap(PS_CPU *self, void *region_mem, uint32_t region_address, uint32_t region_size);
 void              CPU_SetPatchMemory(PS_CPU *self, void *mem, uint32_t size);
+/* The polling loops the interpreter may pass the turns of (cpu.c,
+ * "Polling loops"), NULL for none; and the turns passed and the times it
+ * did so since last asked */
+struct patch_manager_loop;
+void              CPU_SetPollLoops(const struct patch_manager_loop *loops, unsigned num);
+void              CPU_PollLoopsPassed(unsigned long *turns, unsigned long *passes);
 /* (reached through a pointer: the console's own, or with a disc that has
  * patches the one that knows free code, CPU_SetKeepRAM; kept to this
  * library, so the call is one instruction as the function's was) */

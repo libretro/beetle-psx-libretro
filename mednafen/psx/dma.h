@@ -34,6 +34,7 @@ extern PSX_ENTRY void (*DMA_WakeVirtual)(void);
 /* A write that gives the DMA controller or the MDEC something to do:
  * resets the idle hysteresis. */
 void DMA_NoteActivity(void);
+bool DMA_MayWriteRAM(void);
 extern PSX_ENTRY uint32_t (*DMA_Read)(const int32_t timestamp, uint32_t A);
 
 void DMA_ResetTS(void);

@@ -41,6 +41,7 @@ bool PSX_AnyEventVirtual(void);
 void PSX_WakeVirtual(bool from_cpu);
 
 void PSX_SetDMACycleSteal(unsigned stealage);
+unsigned PSX_GetDMACycleSteal(void);
 
 uint32_t PSX_GetRandU32(uint32_t mina, uint32_t maxa);
 

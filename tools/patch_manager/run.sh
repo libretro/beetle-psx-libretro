@@ -68,5 +68,11 @@ done
 for dynarec in disabled execute; do
    (cd "$WORK" && ${RUN:-} "$HOST" clock "$CORE" $dynarec) || fail=1
 done
+# polling loops: each game's listed wait, turns run against turns passed
+for serial in SCUS-94300 SCUS-94301 SLUS-00214; do
+   for dynarec in disabled execute; do
+      (cd "$WORK" && ${RUN:-} "$HOST" wait "$CORE" "$serial" $dynarec) || fail=1
+   done
+done
 rm -f "$HOST"
 exit $fail

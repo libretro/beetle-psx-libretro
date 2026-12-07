@@ -5,6 +5,26 @@
 
 #define COUNT(a) ((unsigned)(sizeof(a) / sizeof((a)[0])))
 
+/* Code Optimizations: what each game's does. The numbers are the host's
+ * instructions a frame with it on against off, FPS Unlock off, on the
+ * interpreter (tools: callgrind over 40 frames of each scene) */
+#define CO_INFO_WAITS(numbers) \
+   "Skips the game's busy wait for the next picture: after drawing, the " \
+   "game's library spins in a loop that only reads a counter until the " \
+   "vertical blank changes it. The interpreter passes those turns at " \
+   "once instead of running each one. Pictures, sound, timing and " \
+   "savestates are exactly as without it. " numbers " Interpreter only: " \
+   "the dynamic recompiler runs the loop as ever."
+#define CO_INFO_SCUS94300 CO_INFO_WAITS( \
+   "Emulation work saved: about 10% in a race, 12% in the loading game, " \
+   "27% in the menus.")
+#define CO_INFO_SCUS94301 CO_INFO_WAITS( \
+   "Emulation work saved: about 27% in a race, 46% in the menus; none " \
+   "while a race loads, where the game does not wait.")
+#define CO_INFO_SLUS00214 CO_INFO_WAITS( \
+   "Emulation work saved: about 9% in a race, 12% in the loading game, " \
+   "20% on the title screen.")
+
 /* jal to an address in the game's segment */
 #define JAL(a) (0x0C000000u | (((a) & 0x0FFFFFFFu) >> 2))
 
@@ -136,6 +156,33 @@ static const uint32_t scus94300_fps_old_code[] = {
    0x801EE800u, 0x801F0800u, 0x801F2800u, 0x801F4900u
 };
 
+/* An option that is on or off */
+static const patch_manager_value_t pm_on_values[] = {
+   {"enabled", "ON", 0, 0, 0, 0, 0}
+};
+
+/* The waits the interpreter passes the turns of */
+/* libetc's VSync(): its wait for the count of vertical blanks, given up
+ * after its turns */
+static const uint32_t scus94300_loop_vsync[] = {
+   0x8FA20010u, 0x00000000u, 0x2442FFFFu, 0xAFA20010u, 0x8FA20010u,
+   0x00000000u, 0x1443000Cu, 0x00000000u, 0x3C048001u, 0x24841904u,
+   0x0C010078u, 0x00000000u, 0x0C013A05u, 0x00002021u, 0x34040003u,
+   0x0C0138C2u, 0x00002821u, 0x08013A7Eu, 0x00000000u, 0x3C028008u,
+   0x8C42961Cu, 0x00000000u, 0x0044102Au, 0x1440FFE8u, 0x00000000u
+};
+static const patch_manager_loop_t scus94300_loops[] = {
+   {0x8004E994u, scus94300_loop_vsync, COUNT(scus94300_loop_vsync)}
+};
+
+static const patch_manager_shared_t scus94300_waits = {
+   scus94300_loops, COUNT(scus94300_loops)
+};
+
+static const patch_manager_shared_t *const scus94300_shared[] = {
+   &scus94300_waits
+};
+
 static const patch_manager_patch_t scus94300_patches[] = {
    {
       BEETLE_OPT(patch_scus94300_fps),
@@ -162,7 +209,27 @@ static const patch_manager_patch_t scus94300_patches[] = {
       COUNT(scus94300_fps_writes),
       rr_gal_code,
       RR_GAL_CODE,
-      COUNT(rr_gal_code)
+      COUNT(rr_gal_code),
+      0, NULL, 0,
+      NULL, scus94300_shared, COUNT(scus94300_shared)
+   },
+   {
+      BEETLE_OPT(patch_scus94300_opt),
+      "Code Optimizations",
+      CO_INFO_SCUS94300,
+      pm_on_values,
+      NULL,
+      NULL,
+      0, 0, 0,
+      NULL, 0,
+      0, 0,
+      COUNT(pm_on_values),
+      0,
+      NULL, 0, 0,
+      0, NULL, 0,
+      "enabled",
+      scus94300_shared,
+      COUNT(scus94300_shared)
    }
 };
 
@@ -267,6 +334,28 @@ static const patch_manager_value_t scus94301_fps_values[] = {
    {"120",    "120fps",    4, 0,   120000, 750, 2}
 };
 
+/* The waits the interpreter passes the turns of */
+/* libetc's VSync(): its wait for the count of vertical blanks, given up
+ * after its turns */
+static const uint32_t scus94301_loop_vsync[] = {
+   0x8FA20010u, 0x00000000u, 0x2442FFFFu, 0xAFA20010u, 0x8FA20010u,
+   0x00000000u, 0x1443000Cu, 0x00000000u, 0x3C048002u, 0x24848DA8u,
+   0x0C01DB26u, 0x00000000u, 0x0C01B18Bu, 0x00002021u, 0x34040003u,
+   0x0C01B1ABu, 0x00002821u, 0x0801B0F7u, 0x00000000u, 0x3C028008u,
+   0x8C42D04Cu, 0x00000000u, 0x0044102Au, 0x1440FFE8u, 0x00000000u
+};
+static const patch_manager_loop_t scus94301_loops[] = {
+   {0x8006C378u, scus94301_loop_vsync, COUNT(scus94301_loop_vsync)}
+};
+
+static const patch_manager_shared_t scus94301_waits = {
+   scus94301_loops, COUNT(scus94301_loops)
+};
+
+static const patch_manager_shared_t *const scus94301_shared[] = {
+   &scus94301_waits
+};
+
 static const patch_manager_patch_t scus94301_patches[] = {
    {
       BEETLE_OPT(patch_scus94301_fps),
@@ -293,7 +382,27 @@ static const patch_manager_patch_t scus94301_patches[] = {
       COUNT(scus94301_fps_writes),
       wo_fps_code2,
       WO_FPS_CODE2,
-      COUNT(wo_fps_code2)
+      COUNT(wo_fps_code2),
+      0, NULL, 0,
+      NULL, scus94301_shared, COUNT(scus94301_shared)
+   },
+   {
+      BEETLE_OPT(patch_scus94301_opt),
+      "Code Optimizations",
+      CO_INFO_SCUS94301,
+      pm_on_values,
+      NULL,
+      NULL,
+      0, 0, 0,
+      NULL, 0,
+      0, 0,
+      COUNT(pm_on_values),
+      0,
+      NULL, 0, 0,
+      0, NULL, 0,
+      "enabled",
+      scus94301_shared,
+      COUNT(scus94301_shared)
    }
 };
 
@@ -460,6 +569,28 @@ static const uint32_t slus00214_fps_old_code[] = {
    0x801F4000u, 0x801FC800u
 };
 
+/* The waits the interpreter passes the turns of */
+/* libetc's VSync(): its wait for the count of vertical blanks, given up
+ * after its turns */
+static const uint32_t slus00214_loop_vsync[] = {
+   0x8FA20010u, 0x00000000u, 0x2442FFFFu, 0xAFA20010u, 0x8FA20010u,
+   0x00000000u, 0x1443000Cu, 0x00000000u, 0x3C048001u, 0x2484224Cu,
+   0x0C010018u, 0x00000000u, 0x0C015864u, 0x00002021u, 0x34040003u,
+   0x0C015880u, 0x00002821u, 0x08018EEEu, 0x00000000u, 0x3C028007u,
+   0x8C426A58u, 0x00000000u, 0x0044102Au, 0x1440FFE8u, 0x00000000u
+};
+static const patch_manager_loop_t slus00214_loops[] = {
+   {0x80063B54u, slus00214_loop_vsync, COUNT(slus00214_loop_vsync)}
+};
+
+static const patch_manager_shared_t slus00214_waits = {
+   slus00214_loops, COUNT(slus00214_loops)
+};
+
+static const patch_manager_shared_t *const slus00214_shared[] = {
+   &slus00214_waits
+};
+
 static const patch_manager_patch_t slus00214_patches[] = {
    {
       BEETLE_OPT(patch_slus00214_fps),
@@ -487,7 +618,27 @@ static const patch_manager_patch_t slus00214_patches[] = {
       COUNT(slus00214_fps_writes),
       rrr_gal_code,
       RRR_GAL_CODE,
-      COUNT(rrr_gal_code)
+      COUNT(rrr_gal_code),
+      0, NULL, 0,
+      NULL, slus00214_shared, COUNT(slus00214_shared)
+   },
+   {
+      BEETLE_OPT(patch_slus00214_opt),
+      "Code Optimizations",
+      CO_INFO_SLUS00214,
+      pm_on_values,
+      NULL,
+      NULL,
+      0, 0, 0,
+      NULL, 0,
+      0, 0,
+      COUNT(pm_on_values),
+      0,
+      NULL, 0, 0,
+      0, NULL, 0,
+      "enabled",
+      slus00214_shared,
+      COUNT(slus00214_shared)
    }
 };
 
@@ -772,6 +923,39 @@ unsigned patch_manager_gpu_shift(void)
          shift = v->gpu_shift;
    }
    return shift;
+}
+
+#define PATCH_MANAGER_MAX_LOOPS 32
+
+static patch_manager_loop_t pm_loops[PATCH_MANAGER_MAX_LOOPS];
+
+unsigned patch_manager_loops(const patch_manager_loop_t **loops)
+{
+   unsigned i, j, i2, j2, k, n = 0;
+
+   *loops = NULL;
+   if (!pm_game)
+      return 0;
+   for (i = 0; i < pm_game->num_patches && i < PATCH_MANAGER_MAX_PATCHES; i++)
+      for (j = 0; pm_selected[i] && j < pm_game->patches[i].num_shared; j++)
+      {
+         const patch_manager_shared_t *s = pm_game->patches[i].shared[j];
+         int seen = 0;
+
+         /* once, however many of the patches set on list it */
+         for (i2 = 0; i2 <= i; i2++)
+            for (j2 = 0; pm_selected[i2]
+                  && j2 < pm_game->patches[i2].num_shared; j2++)
+               if (pm_game->patches[i2].shared[j2] == s
+                     && (i2 < i || j2 < j))
+                  seen = 1;
+         for (k = 0; !seen && k < s->num_loops
+               && n < PATCH_MANAGER_MAX_LOOPS; k++)
+            pm_loops[n++] = s->loops[k];
+      }
+   if (n)
+      *loops = pm_loops;
+   return n;
 }
 
 /* Patch memory, NULL while the core has none mapped */

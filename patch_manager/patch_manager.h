@@ -93,6 +93,34 @@ typedef struct patch_manager_value
  * which the patch's code is then written for. */
 #define PATCH_MANAGER_STOCK_TIME 1u
 
+/* A loop of the game's own code that only waits: it reads a word of
+ * memory until an interrupt changes it, and counts its turns down to a
+ * give-up. head is where a turn begins (the address its closing branch
+ * goes back to) and words is the code from there, by which the loop is
+ * known to be in memory. Nothing is written for it: the interpreter
+ * watches a listed loop run and, once two turns in a row have shown what
+ * a turn does, passes the turns that follow at once, leaving time,
+ * registers, memory and every device as running them would (cpu.c,
+ * "Polling loops"). What is seen and heard, and every word of the
+ * console's state, is as without it. A loop the interpreter cannot
+ * foretell - one that reads a device's register, multiplies, or takes
+ * another way or another time from turn to turn - is left to run as ever:
+ * listing it does no harm and gains nothing */
+typedef struct patch_manager_loop
+{
+   uint32_t head;
+   const uint32_t *words;
+   unsigned num_words;
+} patch_manager_loop_t;
+
+/* What more than one patch of a game wants, there once: in while any
+ * patch that lists it is set on, out when none is */
+typedef struct patch_manager_shared
+{
+   const patch_manager_loop_t *loops;
+   unsigned num_loops;
+} patch_manager_shared_t;
+
 typedef struct patch_manager_patch
 {
    /* The option: key, name, description */
@@ -139,6 +167,11 @@ typedef struct patch_manager_patch
     * 100); NULL for the same as values */
    const patch_manager_value_t *values_pal;
    unsigned num_values_pal;
+   /* The option's value as the core starts, NULL for off */
+   const char *default_value;
+   /* What this patch wants with others */
+   const patch_manager_shared_t *const *shared;
+   unsigned num_shared;
 } patch_manager_patch_t;
 
 typedef struct patch_manager_game
@@ -188,6 +221,10 @@ unsigned patch_manager_cpu_percent(void);
 /* The least GPU drawing clock the patches turned on and in need, as a
  * power of two, 0 for any */
 unsigned patch_manager_gpu_shift(void);
+
+/* The polling loops of the shared sets a patch set on lists, each set
+ * once: their number, and the first at *loops (NULL for none) */
+unsigned patch_manager_loops(const patch_manager_loop_t **loops);
 
 /* The core's patch memory, size bytes from PATCH_MANAGER_MEM_BASE, or
  * NULL while there is none: addresses there are read and written in it */

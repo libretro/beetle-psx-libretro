@@ -139,6 +139,20 @@ static INLINE bool DMA_ChannelsIdle(void)
    return true;
 }
 
+/* May an update write RAM before the CPU next writes one of DMA's
+ * registers: is a channel that transfers to RAM started or mid-block */
+bool DMA_MayWriteRAM(void)
+{
+   unsigned ch;
+
+   for(ch = 0; ch < 7; ch++)
+      if(((DMACH[ch].ChanControl & (1U << 24)) || DMACH[ch].WordCounter)
+            && !(DMACH[ch].ChanControl & 1))
+         return true;
+
+   return false;
+}
+
 /* DMA's own per-span bookkeeping: the device clock counter and the
  * channel and MDEC clock budgets, all of which saturate or wrap the
  * same way over one long span as over many short ones. */

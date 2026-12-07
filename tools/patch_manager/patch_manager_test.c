@@ -43,8 +43,22 @@
  *      DMA writes there; a savestate keeps it, also loaded into the core
  *      started again; and the next disc without patches has none.
  *
+ *   patch_manager_test wait <core> <serial> <dynarec>
+ *      Polling loops. The BIOS image is wait_test.S with the game's
+ *      listed wait for a count of vertical blanks (a loop that counts its
+ *      turns down to a give-up) copied to its place: waits that end by
+ *      the count and waits that end by the give-up, some within a few
+ *      turns, with a timer's interrupt coming in between. The same run is
+ *      made with the patch that lists the loop off, where every turn is
+ *      run, and on, where the interpreter passes turns: what the program
+ *      leaves as each wait ends (the three root counters, the turns left,
+ *      the count, the interrupts taken), the console's memory and the
+ *      savestate at the end are the same byte for byte, and turns were
+ *      passed. With lightrec, which runs the loop as ever, none are.
+ *
  * Runs in the current directory: it writes the disc images and that BIOS
  * image there. */
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -191,6 +205,59 @@ static int frame(uint8_t *ram)
    return patch_manager_frame(ram, note_written);
 }
 
+/* What patches share: there once while any patch listing it is on, with
+ * the patches set in every combination */
+static void shared_sets(const patch_manager_game_t *game)
+{
+   unsigned mask, n, j, k;
+
+   if (game->num_patches > 8)
+      return;
+   for (mask = 0; mask < (1u << game->num_patches); mask++)
+   {
+      const patch_manager_loop_t *loops = NULL;
+      unsigned num, want = 0;
+
+      patch_manager_set_game(game);
+      for (n = 0; n < game->num_patches; n++)
+         patch_manager_select(n, (mask & (1u << n))
+               ? game->patches[n].values[0].value : NULL);
+      num = patch_manager_loops(&loops);
+      /* each set a patch that is on lists, counted once */
+      for (n = 0; n < game->num_patches; n++)
+         for (j = 0; (mask & (1u << n)) && j < game->patches[n].num_shared;
+               j++)
+         {
+            const patch_manager_shared_t *s = game->patches[n].shared[j];
+            unsigned n2, j2, seen = 0, at = 0, found = 0;
+
+            for (n2 = 0; n2 <= n; n2++)
+               for (j2 = 0; (mask & (1u << n2))
+                     && j2 < game->patches[n2].num_shared; j2++)
+                  if (game->patches[n2].shared[j2] == s
+                        && (n2 < n || j2 < j))
+                     seen = 1;
+            if (seen)
+               continue;
+            want += s->num_loops;
+            for (k = 0; k < s->num_loops; k++)
+            {
+               found = 0;
+               for (at = 0; at < num; at++)
+                  if (loops[at].head == s->loops[k].head
+                        && loops[at].words == s->loops[k].words
+                        && loops[at].num_words == s->loops[k].num_words)
+                     found++;
+               check(found == 1,
+                     "a shared loop is there once while a patch listing"
+                     " it is on, however many do");
+            }
+         }
+      check(num == want && (num != 0) == (loops != NULL),
+            "the loops are those of the patches that are on, no more");
+   }
+}
+
 static int unit(const char *serial)
 {
    const patch_manager_game_t *game = patch_manager_find(serial);
@@ -214,7 +281,47 @@ static int unit(const char *serial)
       unsigned i, j, v;
 
       /* the table itself */
-      check(p->num_values && p->num_writes, "a patch has values and writes");
+      check(p->num_values && (p->num_writes || p->num_shared),
+            "a patch has values, and writes or what it shares");
+      if (p->default_value)
+      {
+         int known = 0;
+         for (v = 0; v < p->num_values; v++)
+            if (!strcmp(p->values[v].value, p->default_value))
+               known = 1;
+         check(known, "a patch's default is one of its values");
+      }
+      for (j = 0; j < p->num_shared; j++)
+      {
+         const patch_manager_shared_t *s = p->shared[j];
+         check(s->num_loops != 0, "a shared set has something in it");
+         for (i = 0; i < s->num_loops; i++)
+         {
+            const patch_manager_loop_t *l = &s->loops[i];
+            unsigned k, w, back = 0;
+            check(l->num_words && (l->head >> 24) == 0x80 && !(l->head & 3)
+                  && (l->head & 0x1FFFFF) + 4 * l->num_words <= RAM_SIZE,
+                  "a loop lies in the game's memory");
+            /* a turn ends in a branch back to the head */
+            for (w = 0; w < l->num_words; w++)
+            {
+               uint32_t op = l->words[w] >> 26;
+               if ((op == 4 || op == 5 || op == 1 || op == 6 || op == 7)
+                     && l->head + 4 * w + 4
+                     + ((uint32_t)(int32_t)(int16_t)(l->words[w] & 0xFFFF)
+                        << 2) == l->head)
+                  back = 1;
+            }
+            check(back, "a loop's words hold the branch back to its head");
+            for (k = 0; k < i; k++)
+               check(s->loops[k].head + 4 * s->loops[k].num_words <= l->head
+                     || l->head + 4 * l->num_words <= s->loops[k].head,
+                     "loops do not overlap");
+         }
+      }
+      /* a patch of shared sets alone: below */
+      if (!p->num_writes)
+         continue;
       for (i = 0; i < p->num_writes; i++)
       {
          uint32_t a = p->writes[i].address;
@@ -533,8 +640,13 @@ static int unit(const char *serial)
          check(!written_calls, "a patch that is off is not written again");
       }
    }
+   shared_sets(game);
    patch_manager_set_game(NULL);
    check(!patch_manager_game(), "no game is no game");
+   {
+      const patch_manager_loop_t *loops = (const patch_manager_loop_t *)ram;
+      check(!patch_manager_loops(&loops) && !loops, "and has no loops");
+   }
    patch_manager_set_memory(NULL, 0);
    free(unit_pmem);
    unit_pmem = NULL;
@@ -743,6 +855,9 @@ static const char *cpu_scale;
 #define OPT_CPU_DYNAREC    "beetle_psx_cpu_dynarec"
 #define OPT_LANE_TIME      "beetle_psx_patch_lane_time"
 #endif
+/* every patch's option starts at the patch's default */
+static int defaults_ok;
+static const patch_manager_game_t *opt_game;
 
 static void scan_options(const struct retro_core_options_v2 *o)
 {
@@ -751,8 +866,21 @@ static void scan_options(const struct retro_core_options_v2 *o)
 
    saw_category = 0;
    saw_option   = 0;
+   defaults_ok  = 1;
    if (!o)
       return;
+   for (d = o->definitions; d && d->key; d++)
+   {
+      unsigned n;
+      for (n = 0; opt_game && n < opt_game->num_patches; n++)
+      {
+         const patch_manager_patch_t *p = &opt_game->patches[n];
+         const char *want = p->default_value ? p->default_value : "disabled";
+         if (!strcmp(d->key, p->key)
+               && (!d->default_value || strcmp(d->default_value, want)))
+            defaults_ok = 0;
+      }
+   }
    for (c = o->categories; c && c->key; c++)
       if (!strcmp(c->key, "patch_manager"))
          saw_category = 1;
@@ -762,11 +890,20 @@ static void scan_options(const struct retro_core_options_v2 *o)
          saw_option = 1;
 }
 
+/* the turns the core says it passed, as a game is unloaded */
+static unsigned long turns_passed;
+
 static void RETRO_CALLCONV host_log(enum retro_log_level level,
       const char *fmt, ...)
 {
    (void)level;
-   (void)fmt;
+   if (fmt && strstr(fmt, "turns of waiting loops"))
+   {
+      va_list ap;
+      va_start(ap, fmt);
+      turns_passed = va_arg(ap, unsigned long);
+      va_end(ap);
+   }
 }
 
 static bool RETRO_CALLCONV host_env(unsigned cmd, void *data)
@@ -1077,6 +1214,7 @@ static int core_test(const char *core_path, const char *serial)
    unsigned n, v;
    FILE *f;
 
+   opt_game = game;
    if (!game)
    {
       printf("FAIL: no patches for %s\n", serial);
@@ -1141,6 +1279,7 @@ static int core_test(const char *core_path, const char *serial)
             return 1;
          check(saw_category && saw_option,
                "the disc has its patch's option in the Patch Manager category");
+         check(defaults_ok, "each patch's option starts at its default");
          check(about(fps_now, base_fps),
                "the frame rate is the console's until the patch is in");
          v_idle = idle_turns(&c);
@@ -1157,7 +1296,8 @@ static int core_test(const char *core_path, const char *serial)
          c.run();
          check(sites_are(ram, p, 1) && code_is(ram, p),
                "the game's words are replaced within a frame");
-         for (i = 0; !v && i < sizeof(tick_calls) / sizeof(tick_calls[0]); i++)
+         for (i = 0; !v && p->code_words
+               && i < sizeof(tick_calls) / sizeof(tick_calls[0]); i++)
             if (!strcmp(tick_calls[i].serial, serial))
             {
                uint32_t loops = rd32(ram, p->state_address
@@ -1402,6 +1542,253 @@ static int pmem_test(const char *core_path, const char *serial,
    check(rd32(ram, 0x40c) == 2 && (rd32(ram, 0x418) & 0x8000),
          "the next disc without patches has no patch memory");
    unload(&c);
+   return failures != 0;
+}
+
+/* The BIOS image's program for polling loops: wait_test.S, which says
+ * what the test puts after it and what it leaves in RAM */
+static const uint32_t wait_program[] = {
+   0x0BF00075u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+   0x3C1A1F80u, 0x8F5B1070u, 0x00000000u, 0x337B0001u, 0x13600008u, 0xAF401070u,
+   0x3C1BBFC0u, 0x8F7B0808u, 0x00000000u, 0x8F7A0000u, 0x00000000u, 0x275A0001u,
+   0xAF7A0000u, 0x8C1A0404u, 0x00000000u, 0x275A0001u, 0xAC1A0404u, 0x401A7000u,
+   0x00000000u, 0x03400008u, 0x42000010u, 0x3C131F80u, 0x3C14BFC0u, 0x3C080001u,
+   0x3508E988u, 0x3C09FFFEu, 0xAD280130u, 0x8E900800u, 0x8E8A0804u, 0x26880810u,
+   0x02004825u, 0x8D0B0000u, 0x25080004u, 0x254AFFFFu, 0xAD2B0000u, 0x1540FFFBu,
+   0x25290004u, 0x04110001u, 0x00000000u, 0x27EC0098u, 0x0FF000C5u, 0x340D0000u,
+   0x8E89080Cu, 0x04110001u, 0x00000000u, 0x27EC0088u, 0x0FF000C5u, 0x340D0000u,
+   0xAE601104u, 0x34080100u, 0xAE681114u, 0x340803E8u, 0xAE681128u, 0x34080258u,
+   0xAE681124u, 0xAE601070u, 0xAE601074u, 0x3C080040u, 0x35080401u, 0x40886000u,
+   0x00000000u, 0x3C158000u, 0x36B51000u, 0x26960A00u, 0x8E970808u, 0x8EC80000u,
+   0x8EC90004u, 0x1100001Du, 0x26D60008u, 0xAE691074u, 0x3C1D801Fu, 0x37BDF000u,
+   0xAFA80010u, 0x8EE40000u, 0x2403FFFFu, 0x02000008u, 0x24840001u, 0x10000002u,
+   0x34080000u, 0x34080001u, 0xAEA80000u, 0x96681100u, 0x96691110u, 0x966A1120u,
+   0xAEA80004u, 0xAEA90008u, 0xAEAA000Cu, 0x8FA80010u, 0x8EE90000u, 0xAEA80010u,
+   0xAEA90014u, 0xAEA20018u, 0x8C080404u, 0x00000000u, 0xAEA8001Cu, 0x1000FFE1u,
+   0x26B50020u, 0x34080001u, 0xAC080400u, 0x1000FFFFu, 0x00000000u, 0x000C7402u,
+   0x3C0F3C18u, 0x01EE7825u, 0xAD2F0000u, 0x318EFFFFu, 0x3C0F3718u, 0x01EE7825u,
+   0xAD2F0004u, 0x3C0F0300u, 0x35EF0008u, 0xAD2F0008u, 0x03E00008u, 0xAD20000Cu,
+   0x00000000u, 0x00000000u
+};
+
+#define WAIT_TABLE   0x800u
+#define WAIT_WAITS   0xA00u
+#define WAIT_DONE    0x400u
+#define WAIT_LOG     0x1000u
+
+/* The waits made: the turns the loop is given, and the interrupts let
+ * through (1 the vertical blank, 0x40 the timer). A count of vertical
+ * blanks comes within a frame; 0x8000 turns are the library's own */
+static const uint32_t wait_waits[][2] = {
+   {0x8000, 0x41}, {0x8000, 0x01}, {37, 0x00}, {3, 0x00}, {2, 0x00},
+   {1, 0x00}, {1000, 0x41}, {5000, 0x40}, {20000, 0x01}, {17639, 0x41},
+   {0x8000, 0x41}, {300, 0x41}, {4, 0x41}, {0x8000, 0x01}, {9, 0x40},
+   {70000, 0x40}, {0x8000, 0x41}
+};
+#define WAIT_COUNT (sizeof(wait_waits) / sizeof(wait_waits[0]))
+
+struct wait_result
+{
+   uint8_t *ram;
+   uint8_t *state;
+   size_t state_size;
+   unsigned long passed;
+   int done;
+};
+
+/* The program run to its end with the patch on or off */
+static int wait_run(struct core *c, const char *value,
+      struct wait_result *r)
+{
+   const uint8_t *ram;
+   unsigned i;
+
+   memset(r, 0, sizeof(*r));
+   opt_value    = value;
+   turns_passed = 0;
+   if (!load(c, "pm_patched.cue"))
+      return 0;
+   ram = (const uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   if (!ram)
+   {
+      printf("FAIL: the core gives no memory\n");
+      return 0;
+   }
+   for (i = 0; i < 600 && rd32(ram, WAIT_DONE) != 1; i++)
+      c->run();
+   r->done = rd32(ram, WAIT_DONE) == 1;
+   c->run();
+   c->run();
+   r->ram        = (uint8_t *)malloc(RAM_SIZE);
+   r->state_size = c->serialize_size();
+   r->state      = (uint8_t *)malloc(r->state_size ? r->state_size : 1);
+   /* (the core writes what a state takes, not all of the size it asks) */
+   if (r->state)
+      memset(r->state, 0, r->state_size ? r->state_size : 1);
+   if (!r->ram || !r->state || !c->serialize(r->state, r->state_size))
+   {
+      printf("FAIL: no state\n");
+      return 0;
+   }
+   memcpy(r->ram, ram, RAM_SIZE);
+   unload(c);
+   r->passed = turns_passed;
+   return 1;
+}
+
+static int wait_test(const char *core_path, const char *serial,
+      const char *dynarec)
+{
+   const patch_manager_game_t *game = patch_manager_find(serial);
+   const patch_manager_loop_t *loop = NULL;
+   const patch_manager_patch_t *patch = NULL;
+   core_handle_t h                  = CORE_OPEN(core_path);
+   static uint32_t image[1024];
+   struct wait_result on, off;
+   struct core c;
+   char boot[64];
+   uint32_t count_at = 0, gives_up = 0;
+   unsigned n, j, i, ends = 0, giveups = 0;
+
+   if (!game)
+   {
+      printf("FAIL: no patches for %s\n", serial);
+      return 1;
+   }
+   if (!h || !core_syms(h, &c))
+   {
+      printf("FAIL: cannot open %s\n", core_path);
+      return 1;
+   }
+   /* The game's wait for a count of vertical blanks, in the set of a
+    * patch that writes nothing: it takes its turns left from 16(sp),
+    * counts them down there, and reads the count it waits for */
+   for (n = 0; n < game->num_patches && !loop; n++)
+      for (j = 0; !game->patches[n].num_writes
+            && j < game->patches[n].num_shared && !loop; j++)
+         for (i = 0; i < game->patches[n].shared[j]->num_loops; i++)
+         {
+            const patch_manager_loop_t *l = &game->patches[n].shared[j]->loops[i];
+            if (l->num_words > 4 && l->words[0] == 0x8FA20010u
+                  && l->words[2] == 0x2442FFFFu && l->words[3] == 0xAFA20010u)
+            {
+               loop  = l;
+               patch = &game->patches[n];
+               break;
+            }
+         }
+   if (!loop)
+   {
+      printf("wait %s: no such loop listed, nothing to test\n", serial);
+      return 0;
+   }
+   /* its count: lui v0, hi; lw v0, lo(v0). Its give-up: the first jal */
+   for (i = 0; i + 1 < loop->num_words; i++)
+   {
+      if (!count_at && (loop->words[i] >> 16) == 0x3C02u
+            && (loop->words[i + 1] >> 16) == 0x8C42u)
+         count_at = (loop->words[i] << 16)
+            + (uint32_t)(int32_t)(int16_t)(loop->words[i + 1] & 0xFFFFu);
+      if (!gives_up && (loop->words[i] >> 26) == 3)
+         gives_up = 0x80000000u | ((loop->words[i] & 0x03FFFFFFu) << 2);
+   }
+   check(count_at && gives_up && loop->num_words <= (WAIT_WAITS - WAIT_TABLE
+            - 16) / 4, "the loop reads a count and has a give-up");
+
+   memset(image, 0, sizeof(image));
+   memcpy(image, wait_program, sizeof(wait_program));
+   image[WAIT_TABLE / 4 + 0] = loop->head;
+   image[WAIT_TABLE / 4 + 1] = loop->num_words;
+   image[WAIT_TABLE / 4 + 2] = count_at;
+   image[WAIT_TABLE / 4 + 3] = gives_up;
+   for (i = 0; i < loop->num_words; i++)
+      image[WAIT_TABLE / 4 + 4 + i] = loop->words[i];
+   for (i = 0; i < WAIT_COUNT; i++)
+   {
+      image[WAIT_WAITS / 4 + 2 * i]     = wait_waits[i][0];
+      image[WAIT_WAITS / 4 + 2 * i + 1] = wait_waits[i][1];
+   }
+   sprintf(boot, "cdrom:%.8s.%.2s;1", serial, serial + 8);
+   if (!write_bios(image, sizeof(image) / sizeof(image[0]))
+         || !write_disc("pm_patched", boot))
+   {
+      printf("FAIL: cannot write the BIOS image and disc\n");
+      return 1;
+   }
+#ifdef HAVE_HW
+   extra_key   = "beetle_psx_hw_cpu_dynarec";
+#else
+   extra_key   = "beetle_psx_cpu_dynarec";
+#endif
+   extra_value = dynarec;
+   opt_key     = patch->key;
+
+   if (!wait_run(&c, NULL, &off) || !wait_run(&c, patch->values[0].value, &on))
+      return 1;
+   check(off.done && on.done, "the program makes every wait");
+   for (i = 0; i < WAIT_COUNT; i++)
+   {
+      const uint32_t *w = wait_waits[i];
+      uint32_t a        = WAIT_LOG + 32 * i;
+
+      if (rd32(off.ram, a) == 1)
+      {
+         giveups++;
+         check(rd32(off.ram, a + 16) == 0xFFFFFFFFu,
+               "a wait given up has used its turns");
+      }
+      else
+      {
+         ends++;
+         check(rd32(off.ram, a + 16) < w[0],
+               "a wait ended by the count has turns left");
+      }
+      for (j = 0; j < 32; j += 4)
+         if (rd32(off.ram, a + j) != rd32(on.ram, a + j))
+         {
+            printf("wait %u (%lu turns, interrupts %lx), word %u: %08lx"
+                  " with every turn run, %08lx with turns passed\n", i,
+                  (unsigned long)w[0], (unsigned long)w[1], j / 4,
+                  (unsigned long)rd32(off.ram, a + j),
+                  (unsigned long)rd32(on.ram, a + j));
+            check(0, "a wait ends at the same time, with the same turns"
+                  " left, count and interrupts, with turns passed");
+         }
+   }
+   check(ends >= 4 && giveups >= 4,
+         "waits end both ways: by the count and by the give-up");
+   check(!memcmp(off.ram, on.ram, RAM_SIZE),
+         "the console's memory is the same with turns passed");
+   check(off.state_size == on.state_size
+         && !memcmp(off.state, on.state, on.state_size),
+         "and so is all of its state: the savestate, byte for byte");
+   check(!off.passed, "no turn is passed with the patch off");
+   if (!strcmp(dynarec, "disabled"))
+      check(on.passed > 1000,
+            "the interpreter passes turns with the patch on");
+   else
+      check(!on.passed, "the dynarec runs every turn");
+   printf("wait %s %s: %u waits ended by the count, %u given up, %lu turns"
+         " passed\n", serial, dynarec, ends, giveups, on.passed);
+   free(off.ram);
+   free(off.state);
+   free(on.ram);
+   free(on.state);
    return failures != 0;
 }
 
@@ -2231,6 +2618,8 @@ int main(int argc, char **argv)
       r = core_test(argv[2], argv[3]);
    else if (argc == 5 && !strcmp(argv[1], "pmem"))
       r = pmem_test(argv[2], argv[3], argv[4]);
+   else if (argc == 5 && !strcmp(argv[1], "wait"))
+      r = wait_test(argv[2], argv[3], argv[4]);
    else if (argc == 4 && !strcmp(argv[1], "clock"))
       r = clock_test(argv[2], argv[3]);
    else if (argc == 5 && !strcmp(argv[1], "free"))
@@ -2240,7 +2629,8 @@ int main(int argc, char **argv)
    else
    {
       printf("usage: %s unit <serial> | core <core> <serial>"
-            " | pmem <core> <serial> <dynarec> | clock <core> <dynarec>"
+            " | pmem <core> <serial> <dynarec>"
+            " | wait <core> <serial> <dynarec> | clock <core> <dynarec>"
             " | free <core> <serial> <dynarec> | stock <core> <dynarec>\n",
             argv[0]);
       return 2;

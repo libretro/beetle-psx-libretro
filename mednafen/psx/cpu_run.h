@@ -1,7 +1,8 @@
 /* The interpreter's run loop (cpu.c), made twice: CPU_RunReal, the
  * console's own, and CPU_RunRealFree, which also runs a Patch Manager
  * patch's code and free sections at no cost (CPU_SetFreeRanges,
- * CPU_FreeSection). cpu.c defines CPU_RUN_NAME, CPU_RUN_FREE,
+ * CPU_FreeSection) and watches that disc's listed polling loops
+ * (CPU_PollStep). cpu.c defines CPU_RUN_NAME, CPU_RUN_FREE, CPU_RUN_WATCH,
  * CPU_FREE_FETCH() and CPU_FREE_END() before each inclusion. */
 
 /* The processor's stores: with free code, a section that puts the
@@ -54,6 +55,11 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 
  do
  {
+#if CPU_RUN_WATCH
+  if(MDFN_UNLIKELY(PC - cpu_poll.first < cpu_poll.span) && !cpu_poll_armed)
+   CPU_PollArm(PC);
+
+#endif
   while(MDFN_LIKELY(timestamp < next_event_ts))
   {
    uint32_t instr;
@@ -210,6 +216,9 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 
    /* CGBEGIN opens a block, closed after the handlers, so the dispatch
     * table is declared at the head of one and the handlers see it. */
+#if CPU_RUN_WATCH
+   PollRedispatch: ;
+#endif
    CGBEGIN
     CGE(op_SLL)  CGE(op_ILL)   CGE(op_SRL)  CGE(op_SRA)   CGE(op_SLLV)    CGE(op_ILL)   CGE(op_SRLV) CGE(op_SRAV)
     CGE(op_JR)   CGE(op_JALR)  CGE(op_ILL)  CGE(op_ILL)   CGE(op_SYSCALL) CGE(op_BREAK) CGE(op_ILL)  CGE(op_ILL)
@@ -2069,7 +2078,11 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 #endif
 	 goto SkipNPCStuff;
 	}
+#if CPU_RUN_WATCH
+	else if(Halted && !cpu_poll_fake)
+#else
 	else if(Halted)
+#endif
 	{
 #if CPU_RUN_FREE
 	 /* in a free range nothing takes time: the bus is the DMA's until
@@ -2097,6 +2110,19 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	 }
 	 goto SkipNPCStuff;
 	}
+#if CPU_RUN_WATCH
+	else if(MDFN_UNLIKELY(cpu_poll_armed) && (cpu_poll_fake
+	      || !((CP0.SR & CP0.CAUSE & 0xFF00) && (CP0.SR & 1))))
+	{
+	 /* No interrupt, or one of an event this slice has yet to end at:
+	  * a polling loop is watched, and the instruction goes on as
+	  * itself */
+	 timestamp = CPU_PollStep(PC, new_PC, instr, timestamp, LDWhich, LDValue);
+	 LDValue   = cpu_poll.ldvalue;
+	 opf      &= 0x7F;
+	 goto PollRedispatch;
+	}
+#endif
 	else
 	{
  	 DO_LDS();
@@ -2118,12 +2144,21 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 #if HAVE_COMPUTED_GOTO && PSX_DISPATCH_REPLICATE
   RunSliceExit:	;
 #endif
+#if CPU_RUN_WATCH
+  if(MDFN_UNLIKELY(cpu_poll_fake))
+   CPU_PollSliceEnd();
+#endif
 #if defined(HAVE_LIGHTREC) && defined(LIGHTREC_DEBUG)
   if (timestamp >= 0 && PC != oldpc)
      print_for_big_ass_debugger(timestamp, PC);
 #endif
  } while(MDFN_LIKELY(PSX_EventHandler(timestamp)));
 
+#if CPU_RUN_WATCH
+ if(MDFN_UNLIKELY(cpu_poll.num))
+  CPU_PollRunEnd();
+
+#endif
 #if CPU_RUN_FREE
  /* between runs the frontend may write the console's RAM */
  if(cpu_keep)
