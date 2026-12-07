@@ -55,7 +55,9 @@ retro_input_state_t dbg_input_state_cb = 0;
 
 #ifdef HAVE_LIGHTREC
 #include <lightrec-config.h>
+#ifndef _GNU_SOURCE /* The Unix build defines it on the command line */
 #define _GNU_SOURCE /* For MFD_HUGETLB feature test macro define */
+#endif
 #include <sys/mman.h>
 
 #ifdef HAVE_ASHMEM

@@ -2878,6 +2878,7 @@ _patch(jit_state_t *_jit, jit_word_t instr, jit_node_t *node)
     else
 	flag = node->u.n->flag;
     assert(!(flag & jit_flag_patch));
+    (void)flag; /* read only by the assert */
     if (_jitc->patches.offset >= _jitc->patches.length) {
 	jit_realloc((jit_pointer_t *)&_jitc->patches.ptr,
 		    _jitc->patches.length * sizeof(jit_patch_t),

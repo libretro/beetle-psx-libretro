@@ -4046,9 +4046,9 @@ static uint8_t *loaded_pixel(LoadedImage *image, int x, int y) {
       char tmp[PATH_MAX_TT];
       RFILE *f;
       bool ok;
-      if (strlen(path) + strlen(tmp_suffix) + 1 >= sizeof(tmp))
+      int tmp_len = snprintf(tmp, sizeof(tmp), "%s%s", path, tmp_suffix);
+      if (tmp_len < 0 || tmp_len >= (int)sizeof(tmp))
          return false;
-      snprintf(tmp, sizeof(tmp), "%s%s", path, tmp_suffix);
       f = filestream_open(tmp, RETRO_VFS_FILE_ACCESS_WRITE, RETRO_VFS_FILE_ACCESS_HINT_NONE);
       if (f == NULL)
          return false; /* replacements folder may not exist */
@@ -5847,7 +5847,6 @@ static bool is_power_of_two(int n) {
       int ppp;
       uint16_t *palette = NULL;
       char dir[PATH_MAX_TT];
-      char path[PATH_MAX_TT];
       uint16_t *src;
       size_t src_len;
       unsigned j, i;
@@ -5881,15 +5880,28 @@ static bool is_power_of_two(int n) {
          static bool pages_dir_made = false;
          if (!pages_dir_made) { ensure_directory(dir); pages_dir_made = true; }
       }
-      if (mode->mode != TextureMode_ABGR1555 && palette == NULL)
-         snprintf(path, sizeof(path), "%s%x-missing.png", dir, (unsigned)page_hash);
-      else
-         snprintf(path, sizeof(path), "%s%x-%x.png", dir, (unsigned)page_hash, (unsigned)palette_hash);
       {
+         int path_len;
          IORequest *dump = (IORequest *)malloc(sizeof(IORequest));
+         if (!dump) {
+            free(src);
+            return;
+         }
+         /* Named straight into the request, not copied there. A name
+          * that would not fit would dump to the wrong file: skip it. */
+         if (mode->mode != TextureMode_ABGR1555 && palette == NULL)
+            path_len = snprintf(dump->path, sizeof(dump->path), "%s%x-missing.png",
+                  dir, (unsigned)page_hash);
+         else
+            path_len = snprintf(dump->path, sizeof(dump->path), "%s%x-%x.png",
+                  dir, (unsigned)page_hash, (unsigned)palette_hash);
+         if (path_len < 0 || path_len >= (int)sizeof(dump->path)) {
+            free(dump);
+            free(src);
+            return;
+         }
          dump->node.next = NULL;
          dump->kind = IORequestKind_Dump;
-         snprintf(dump->path, sizeof(dump->path), "%s", path);
          dump->width  = (int)(page_rect.width * ppp);
          dump->height = (int)page_rect.height;
          dump->pages  = true;

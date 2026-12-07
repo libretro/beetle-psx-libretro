@@ -574,7 +574,7 @@ static GLuint beetle_gl_get_current_framebuffer(void)
  * storage - instead of every flush. */
 #define INDEX_RING_LEN    (INDEX_BUFFER_LEN * 16)
 /* Byte offset of index `first` of the current flush in the ring. */
-#define GL_INDEX_OFFSET(r, first) \
+#define RHI_GL_INDEX_OFFSET(r, first) \
    ((GLvoid*)(((size_t)(r)->index_base + (size_t)(first)) * sizeof(GLushort)))
 
 /* Maximum uniform name length (matches the buffer size used in
@@ -3742,7 +3742,7 @@ static void gl_renderer_ceiling_batch(gl_renderer *renderer,
    glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE);
    glStencilMask(0);
    glDrawElements(batch->draw_mode, batch->count, GL_UNSIGNED_SHORT,
-         GL_INDEX_OFFSET(renderer, batch->first));
+         RHI_GL_INDEX_OFFSET(renderer, batch->first));
    glStencilMask(1);
    glUniform1f(uniform, 0.0f);
    glBlendFuncSeparate(blend_src, blend_dst, GL_ONE, GL_ZERO);
@@ -4040,14 +4040,14 @@ static void gl_renderer_draw(gl_renderer *renderer)
                         it->blend_rect[0], it->blend_rect[1],
                         it->blend_rect[2], it->blend_rect[3]);
                glDrawElements(it->draw_mode, stride, GL_UNSIGNED_SHORT,
-                     GL_INDEX_OFFSET(renderer, first));
+                     RHI_GL_INDEX_OFFSET(renderer, first));
             }
             glActiveTexture(GL_TEXTURE0);
             glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)read_fb);
          }
          else
             glDrawElements(it->draw_mode, it->count, GL_UNSIGNED_SHORT,
-                           GL_INDEX_OFFSET(renderer, it->first));
+                           RHI_GL_INDEX_OFFSET(renderer, it->first));
 
          /* Enhanced 16-bpp storage ends at byte248. UNORM would clamp ADD
           * and quarter-ADD at255 instead, leaving a false residue after SUB.
@@ -4081,7 +4081,7 @@ static void gl_renderer_draw(gl_renderer *renderer)
             glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE);
             glStencilMask(0);
             glDrawElements(it->draw_mode, it->count, GL_UNSIGNED_SHORT,
-                           GL_INDEX_OFFSET(renderer, it->first));
+                           RHI_GL_INDEX_OFFSET(renderer, it->first));
             glStencilMask(1);
             glUniform1ui(renderer->cmd_loc[GL_CMD_LOC_FORCE_ZERO], 0u);
          }
