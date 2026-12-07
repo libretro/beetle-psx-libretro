@@ -521,6 +521,33 @@ uint32_t GPU_PictureRead(void);
 void     GPU_PictureReset(void);
 int      GPU_PictureStateAction(StateMem *sm, int load, int data_only,
       bool pixels);
+
+/* The overlay a picture is drawn in (gpu_overlay.c): a plane of VRAM's
+ * shape at the internal resolution, and which of its tiles of 32x8 of the
+ * console's pixels the drawing has. A tile it has is the drawing's; any
+ * other is VRAM's, which the drawing never writes. The tiles' rows are
+ * the GPU thread's bands', so a lane only ever takes tiles of its own. */
+#define GPU_OV_TILE_W   32
+#define GPU_OV_TILE_H   8
+#define GPU_OV_TILES_X  (1024 / GPU_OV_TILE_W)
+#define GPU_OV_TILES_Y  (512 / GPU_OV_TILE_H)
+typedef struct gpu_overlay
+{
+   uint16_t *plane;
+   uint8_t   own[GPU_OV_TILES_Y][GPU_OV_TILES_X];
+} gpu_overlay_t;
+extern gpu_overlay_t gpu_ov;
+/* A command, its words at cb, drawn into the overlay */
+void gpu_ov_run_command(PS_GPU *g, uint32_t cc, bool cont,
+      const uint32_t *cb);
+/* A word of a CPU-to-VRAM transfer into the overlay; true when it ends */
+bool gpu_ov_fbwrite_word(PS_GPU *g, uint32_t word);
+/* A word of VRAM as the drawing sees it */
+uint16_t gpu_ov_fetch(PS_GPU *g, uint32_t x, uint32_t y);
+/* The rectangle as the drawing sees it, into dst (dpitch words apart) */
+void gpu_ov_capture(PS_GPU *g, uint16_t *dst, unsigned dpitch,
+      unsigned x, unsigned y, unsigned w, unsigned h);
+void gpu_ov_dither(unsigned factor);
 /* Free code can run (a disc that has patches: cpu.h) or cannot: the
  * entries the processor and the DMA reach the GPU by are the ones that
  * look for it, or the console's own */

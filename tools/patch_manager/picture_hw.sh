@@ -10,9 +10,10 @@
 #
 # Every lane must present, in order and with nothing else between: the
 # display's own picture, the three slots, the display's own picture again
-# as it was (VRAM put back), then the three pictures drawn directly - each
-# slot's frame equal to the direct one's pixel for pixel, at the
-# console's resolution and above it. The program's results must say three
+# as it was (VRAM put back), then the three pictures drawn directly (a
+# frame of a drawing still under way may come before each) - each slot's
+# frame equal to the direct one's pixel for pixel, at the console's
+# resolution and above it. The program's results must say three
 # pictures kept and shown and VRAM unchanged around each.
 #
 #   gl1x gl4x     OpenGL, Software Framebuffer on (the default)
@@ -94,9 +95,14 @@ for lane in $LANES; do
    res="$(od -An -tx4 -v "$OUT/$lane/ram.bin" | tr -s ' \n' ' ')"
    set -- "$@" x x x x x x x x
    ok=1
-   [ "$(wc -l < "$OUT/$lane/runs")" -eq 8 ] || ok=0
-   [ "$1" = "$5" ] && [ "$2" = "$6" ] && [ "$3" = "$7" ] && [ "$4" = "$8" ] || ok=0
-   [ "$1" != "$2" ] && [ "$2" != "$3" ] && [ "$3" != "$4" ] && [ "$2" != "$4" ] || ok=0
+   [ "$1" != "$2" ] && [ "$2" != "$3" ] && [ "$3" != "$4" ] && [ "$2" != "$4" ] \
+      && [ "$1" = "$5" ] || ok=0
+   # the game's own drawings may take more than a frame: the frames
+   # between them are left out, and the three must then be the slots'
+   direct="$(tail -n +6 "$OUT/$lane/runs" | grep -x -e "$2" -e "$3" -e "$4" \
+      | tr '\n' ' ')"
+   [ "$direct" = "$2 $3 $4 " ] || ok=0
+   [ "$(wc -l < "$OUT/$lane/runs")" -le 11 ] || ok=0
    # 0x444 SAVEs, 0x448 SHOWs, 0x450 the checking mode's count
    case "$res" in " "????????" 00000007 00000007 "????????" "????0000" "*) ;; *) ok=0 ;; esac
    if [ $ok = 1 ]; then

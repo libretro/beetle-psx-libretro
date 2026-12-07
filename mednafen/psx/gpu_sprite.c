@@ -52,7 +52,7 @@
 static INLINE int DrawSpriteFillVec(PS_GPU *gpu, int32_t x, int32_t y,
       int32_t w, uint16_t fill_color, const int BM_VAL, const int ME_LIT)
 {
-   uint16_t      *row  = &gpu->vram[(uint32_t)(y & 511) << 10];
+   uint16_t      *row  = GPU_NATIVE_ROW(gpu, y, x, w);
    const uint16_t mso  = gpu->MaskSetOR;
    const int      step = (BM_VAL == BLEND_MODE_SUBTRACT) ? 4 : 8;
    int32_t        done = 0;

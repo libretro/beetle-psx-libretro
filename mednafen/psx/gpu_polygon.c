@@ -1238,7 +1238,7 @@ static INLINE void DrawSpan_##SUFFIX(PS_GPU *gpu, int y, int32_t wrapped_y, unsi
    } \
    if (wrapped_y >= 512 * scale) \
       wrapped_y -= 512 * scale; \
-   row = gpu->vram + (uint32_t)wrapped_y * gpu->vram_pitch; \
+   row = GPU_SPAN_ROW(gpu, wrapped_y, x, w); \
    dither_y = (gpu->dither_scale == 1 ? (unsigned)wrapped_y : native_y) & 3; \
    /* Flat opaque spans can write the same word without reading VRAM. */ \
    if (!(TEXTURED_LIT) && !(GOURAUD_LIT) && (BM_VAL) < 0 && !(ME_LIT)) \

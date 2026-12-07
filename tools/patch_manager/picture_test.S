@@ -22,7 +22,8 @@
  *       drawing itself takes, for timing)
  *   16  the checking mode on, and its count read at the end
  *   64  with 1: each picture also gets a shaded triangle, drawn with the
- *       drawing area and offset set to its buffer
+ *       drawing area and offset set to its buffer, and a copy of a part
+ *       of it elsewhere in the buffer
  *   128 no section and no slots: the picture numbered by the word at
  *       0x430, with its triangle, is drawn by the game's own lane in the
  *       buffer at (0,240), where the slots' pictures are drawn, and the
@@ -30,6 +31,8 @@
  *   256 with 1: slot 1 is dropped once the three are scheduled
  *   1024 with 1: the pictures are started and nothing more - no drawing,
  *       no SHOW
+ *   2048 the pictures' rectangle, and the display, are at (16,244):
+ *       not on the overlay's tiles of 32x8
  *   512 the display is the buffer at (0,240) and the pictures are drawn
  *       in the one at (0,0); an op without it puts the display back
  * after the loop at 0x42c has turned so many times. With no word at 0x420
@@ -135,7 +138,12 @@ noswap:	andi	$v0, $s0, 0x280
 	beqz	$v0, nodisp
 	nop
 	li	$v1, 0x0503c000
-nodisp:	sw	$v1, 0x1814($t0)
+nodisp:	andi	$v0, $s0, 0x800
+	beqz	$v0, nodisp2
+	nop
+	li	$s7, 0x00f40010
+	li	$v1, 0x0503d010
+nodisp2:	sw	$v1, 0x1814($t0)
 	lw	$v0, 0x42c($t2)
 	nop
 dly:	bnez	$v0, dly
@@ -326,8 +334,7 @@ scene:	sll	$v0, $a1, 11
 	lui	$v1, 0x02f8
 	or	$v0, $v0, $v1
 	sw	$v0, 0x1810($t0)
-	sll	$v1, $a2, 16
-	sw	$v1, 0x1810($t0)
+	sw	$s7, 0x1810($t0)
 	sw	$s6, 0x1810($t0)
 	andi	$v0, $s0, 0xc0
 	beqz	$v0, scened
@@ -368,6 +375,19 @@ scene:	sll	$v0, $a1, 11
 	lui	$v0, 0xe300
 	sw	$v0, 0x1810($t0)
 	lui	$v0, 0xe500
+	sw	$v0, 0x1810($t0)
+	/* a copy of what the triangle drew, within the buffer */
+	lui	$v0, 0x8000
+	sw	$v0, 0x1810($t0)
+	addiu	$v1, $a2, 90
+	sll	$v1, $v1, 16
+	ori	$v1, $v1, 130
+	sw	$v1, 0x1810($t0)
+	addiu	$v1, $a2, 150
+	sll	$v1, $v1, 16
+	ori	$v1, $v1, 250
+	sw	$v1, 0x1810($t0)
+	li	$v0, 0x00100010
 	sw	$v0, 0x1810($t0)
 scened:	jr	$ra
 	nop

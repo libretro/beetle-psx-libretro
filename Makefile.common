@@ -171,7 +171,8 @@ endif
                 $(LIBRETRO_COMM_DIR)/formats/mpeg1/rmpeg1_video.c \
                 $(LIBRETRO_COMM_DIR)/formats/mp3/rmp3.c \
                 $(CORE_EMU_DIR)/frontio.c \
-                $(CORE_EMU_DIR)/gpu.c
+                $(CORE_EMU_DIR)/gpu.c \
+                $(CORE_EMU_DIR)/gpu_overlay.c
 
    # CD audio tracks decode through libretro-common's rvorbis, the
    # integer clean-room Vorbis decoder (deterministic s16 output).

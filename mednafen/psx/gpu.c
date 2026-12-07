@@ -57,56 +57,7 @@
 #include "../pgxp/pgxp_gpu.h"
 #include "../pgxp/pgxp_mem.h"
 
-/* Forward decl: gpu_common.h's PlotNativePixel template calls
- * texel_put. The actual definition is below at file scope (static)
- * because it's used only inside this translation unit. */
-static void texel_put(PS_GPU *g, uint32_t x, uint32_t y, uint16_t v);
-
-/* A polygon's PGXP vertex.  The emulation thread resolves it and, with
- * the GPU thread running, keeps a copy in the command's ring record,
- * which is what the GPU thread reads (gpu_thread.c). */
-static INLINE void gpu_pgxp_vertex(PS_GPU *g, uint32_t idx,
-      const uint32_t *cb, OGLVertex *vert)
-{
-   uint32_t *side;
-   if (g->role == GPU_ROLE_BACK)
-   {
-      side = g->pgxp_side + 4 * g->pgxp_side_n++;
-      memcpy(&vert->x, &side[0], sizeof(float));
-      memcpy(&vert->y, &side[1], sizeof(float));
-      memcpy(&vert->w, &side[2], sizeof(float));
-      vert->z       = 0.0f;
-      vert->valid_w = (uint8_t)side[3];
-      return;
-   }
-   PGXP_GetVertex(idx, cb, vert, 0, 0);
-   if (g->role == GPU_ROLE_FRONT)
-   {
-      side = g->pgxp_side + 4 * g->pgxp_side_n++;
-      memcpy(&side[0], &vert->x, sizeof(float));
-      memcpy(&side[1], &vert->y, sizeof(float));
-      memcpy(&side[2], &vert->w, sizeof(float));
-      side[3] = vert->valid_w;
-   }
-}
-
-#include "gpu_common.h"
-#include "rhi/rhi_resolution.h"
-
-/* Column phases shared by the raster lanes, rebuilt after they settle. */
-static uint8_t gpu_dither_columns[1024 * PSX_MAX_RESOLUTION_SCALE];
-
-static const int8_t dither_table[4][4] =
-{
-   { -4,  0, -3,  1 },
-   {  2, -2,  3, -1 },
-   { -3,  1, -4,  0 },
-   {  3, -1,  2, -2 },
-};
-
-#include "gpu_polygon.c"
-#include "gpu_sprite.c"
-#include "gpu_line.c"
+#include "gpu_raster.h"
 
 #include "../../beetle_psx_globals.h"
 #include "../../patch_manager/patch_manager.h"
@@ -163,10 +114,18 @@ static void gpu_lane_set(bool free);
 #endif
 
 /* The GPU thread's side of the emulation thread (gpu_thread.c). */
-static uint32_t *gpu_thread_cmd_begin(unsigned len);
-static void      gpu_thread_cmd_end(uint32_t *rec, uint32_t cc, bool cont,
+/* (into each of the FIFO's two entries, as into its one before) */
+#if defined(__GNUC__)
+#define GPU_REC_INLINE inline __attribute__((always_inline))
+#elif defined(_MSC_VER)
+#define GPU_REC_INLINE __forceinline
+#else
+#define GPU_REC_INLINE INLINE
+#endif
+static GPU_REC_INLINE uint32_t *gpu_thread_cmd_begin(unsigned len);
+static GPU_REC_INLINE void gpu_thread_cmd_end(uint32_t *rec, uint32_t cc, bool cont,
       unsigned len);
-static void      gpu_thread_fbwrite(uint32_t word);
+static GPU_REC_INLINE void gpu_thread_fbwrite(uint32_t word);
 static void      gpu_thread_fbwrite_begin(uint32_t words);
 static const uint16_t *gpu_thread_fbwrite_lend(void);
 static void      gpu_thread_fbwrite_end(void);
@@ -183,18 +142,15 @@ static void      gpu_thread_picture(const MDFN_Surface *surface,
       int32_t ufb_x);
 static void      gpu_thread_clear(MDFN_Surface *surface, int32_t rows,
       int32_t cols);
+static void      gpu_thread_cmd_ov(uint32_t *rec);
+static void      gpu_thread_fbwrite_ov(uint32_t word);
+static void      gpu_thread_ov_begin(void);
+static void      gpu_thread_ov_capture(uint16_t *dst, unsigned dpitch,
+      unsigned x, unsigned y, unsigned w, unsigned h);
 static void      gpu_thread_drain(void);
 static void      gpu_thread_settle(void);
 static void      gpu_thread_stop(void);
 
-struct CTEntry
-{
-   void (*func[4][8])(PS_GPU* g, const uint32_t *cb);
-   uint8_t len;
-   uint8_t fifo_fb_len;
-   bool ss_cmd;
-};
-typedef struct CTEntry CTEntry;
 
 /* 64-byte alignment anchors the struct-relative layout to host cache
  * lines: CLUT_Cache spans exactly 8 lines and each padded 16-byte
@@ -380,13 +336,16 @@ static bool    loan_short;
  * the present the patch names (PATCH_MANAGER_PICTURE_PORT). The picture
  * is drawn where the game draws, through the normal path, so textures,
  * the mask bit, blending, PGXP, the internal resolution and the GPU
- * thread are as for any drawing: SAVE keeps the rectangle of VRAM aside
- * (the stash), the free lane draws, SHOW copies the rectangle into a slot
- * at the internal resolution, puts the stash back and schedules the slot.
- * VRAM is afterwards what it was. What the free lane writes outside the
- * rectangle meanwhile (a fill, an upload, a copy, the drawing area of a
- * primitive drawn while it leaves the rectangle) is kept aside as it is
- * decoded and put back with it.
+ * thread are as for any drawing. With the software renderer the free lane
+ * draws into an overlay (gpu_overlay.c) that has VRAM's tiles where it
+ * writes, and SHOW takes the rectangle from it into a slot at the internal
+ * resolution and schedules the slot: VRAM is never written. With a
+ * hardware renderer SAVE keeps the rectangle aside in the renderer (and
+ * in the core's VRAM with the Software Framebuffer), the free lane draws,
+ * SHOW copies the rectangle into a slot and puts it back; what the free
+ * lane writes outside the rectangle meanwhile (a fill, an upload, a copy,
+ * the drawing area of a primitive drawn while it leaves the rectangle) is
+ * kept aside as it is decoded and put back with it.
  *
  * The scan then takes a line from the slot scheduled for the present
  * being scanned out instead of from VRAM, the slot's first pixel at the
@@ -476,6 +435,9 @@ static struct
    bool            clip_open;  /* the drawing area, not kept yet */
 } pm_pic;
 
+/* A picture is being drawn in the overlay (gpu_overlay.c) */
+static bool gpu_ov_on;
+
 #if defined(__GNUC__)
 static void pm_pic_note(uint32_t V) __attribute__((noinline));
 static void pm_pic_end(void) __attribute__((noinline));
@@ -495,48 +457,6 @@ static void pm_pic_fit(bool on);
 #endif
 
 
-static INLINE void InvalidateTexCache(PS_GPU *gpu)
-{
-   unsigned i;
-   gpu->tc_invalidated = true;
-   for (i = 0; i < 256; i++)
-   {
-      gpu->TexCache[i].Tag     = ~0U;
-      gpu->TexCacheTimingTag[i] = ~0U;
-   }
-   /* The same-cache-line shortcut caches a resolved TexCache pointer across
-    * consecutive pixels; drop it whenever the cache is invalidated so it can
-    * never serve a stale line. */
-   gpu->last_tex_line = ~0U;
-   gpu->last_tex_c    = NULL;
-   gpu->last_timing_line = ~0U;
-}
-
-static INLINE void InvalidateCache(PS_GPU *gpu)
-{
-   gpu->CLUT_Cache_VB = ~0U;
-   InvalidateTexCache(gpu);
-}
-
-/* Replicate a native VRAM texel across its scaled pixel block. */
-static void texel_put(PS_GPU *g, uint32_t x, uint32_t y, uint16_t v)
-{
-   const unsigned scale = g->upscale_factor;
-   uint16_t *row = g->vram + y * g->native_row_stride + x * scale;
-   unsigned dy, dx;
-
-   if (scale == 1)
-   {
-      *row = v;
-      return;
-   }
-   for (dy = 0; dy < scale; dy++)
-   {
-      uint16_t *dest = row + dy * g->vram_pitch;
-      for (dx = 0; dx < scale; dx++)
-         dest[dx] = v;
-   }
-}
 
 /* Update the software VRAM layout and raster timing at allocation or resize. */
 static void GPU_set_upscale_factor(uint8_t factor)
@@ -554,678 +474,6 @@ void GPU_RefreshTiming(void)
    gpu_set_role(&GPU, GPU.role);
 }
 
-/* HW polygon-subdivision (textured/Phong tessellation) is not present in this
- * tree -- only the texpage-change flush call site (added alongside the feature
- * upstream) landed here, without the buffer it would drain.  Provide a no-op so
- * the call resolves; there is no pending subdivision buffer to flush, so the
- * empty body is the correct behaviour for this build.  Replace with the real
- * drain if/when the subdivision emitter is merged. */
-static INLINE void gpu_polygon_subdiv_flush(PS_GPU *gpu)
-{
-   (void)gpu;
-}
-
-static void SetTPage(PS_GPU *gpu, const uint32_t cmdw)
-{
-   const unsigned NewTexPageX = (cmdw & 0xF) * 64;
-   const unsigned NewTexPageY = (cmdw & 0x10) * 16;
-   const unsigned NewTexMode  = (cmdw >> 7) & 0x3;
-
-   gpu->abr = (cmdw >> 5) & 0x3;
-
-   if(!NewTexMode != !gpu->TexMode || NewTexPageX != gpu->TexPageX || NewTexPageY != gpu->TexPageY)
-   {
-      /* Flush any pending subdivision buffer BEFORE mutating
-       * TexPageX/Y/TexMode -- the HW subdivision emit callback
-       * reads these from gpu state at flush time on the assumption
-       * that texpage changes trigger flushes (the same convention
-       * FBFill / FBCopy / Clip0 / DrawingOffset etc. follow).
-       * SetTPage is called from two paths: the explicit GP0(E1)
-       * DrawMode command and the in-band per-polygon texpage
-       * update at the top of GP0 polygon-command dispatch.  The
-       * latter fires once per textured polygon command, but the
-       * NewTexPageX/Y comparison above means we only flush when
-       * the texpage actually changes -- consecutive textured polys
-       * sharing a page (the common case within a character mesh)
-       * stay batched. */
-      gpu_polygon_subdiv_flush(gpu);
-      InvalidateTexCache(gpu);
-   }
-
-   /* Bit 11 reaches GPUSTAT bit 15 through "allow texture disable"
-    * (GP1 09h): with it off, any texpage write (E1h or a textured
-    * polygon's) clears the bit rather than leaving it as it was */
-   {
-      bool NewTexDisable = gpu->TexDisableAllowChange && ((cmdw >> 11) & 1);
-
-      if (NewTexDisable != gpu->TexDisable)
-         InvalidateTexCache(gpu);
-
-      gpu->TexDisable = NewTexDisable;
-   }
-
-   gpu->TexPageX = NewTexPageX;
-   gpu->TexPageY = NewTexPageY;
-   gpu->TexMode  = NewTexMode;
-
-   RecalcTexWindowStuff(gpu);
-}
-
-/*
- * G_Command_DrawPolygon - the polygon dispatch wrapper. Sits one
- * layer above Command_DrawPolygon in the call chain so the
- * func[][] dispatch table can hold one pointer per (numvertices,
- * shaded, textured, BlendMode, TexMult, TexMode_TA, MaskEval_TA)
- * combination without also multiplying out by the PGXP-on/off
- * dimension.
- *
- * PGXP (Parallel/Geometry eXtended Precision) is the
- * subpixel-precision projection patch; whether it's enabled is
- * a runtime user setting (PGXP_enabled() reads a global config
- * flag) and toggling it must not require rebuilding the table.
- * The runtime check is cheap enough vs. the rasteriser cost that
- * we accept it; both branches are themselves fully-specialised
- * Command_DrawPolygon instantiations so the inner loop stays
- * branch-free on the seven static template parameters.
- *
- * The "ginormous (in memory usage)" comment alludes to what would
- * happen if the table held both PGXP variants in parallel: ~280
- * specialisations * 2 = ~560, instead of 280, plus the binary
- * cost of every Command_DrawPolygon body twice over. The wrapper
- * lets us pay one extra branch per polygon command for half the
- * code size.
- *
- * The macro DEFINE_G_Command_DrawPolygon emits one specialisation
- * per (NV, G, T, BM_VAL, BM_TAG, TM, MO, ME) tuple; each calls the
- * matching Command_DrawPolygon_<...>_PG0 / _PG1 mangled name based
- * on the runtime PGXP_enabled() check.  The gpu_polygon.cpp side
- * defines the underlying Command_DrawPolygon specs that this
- * wrapper dispatches to.
- */
-#define DEFINE_G_Command_DrawPolygon(SUFFIX, NV_LIT, G_LIT, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT) \
-static void G_Command_DrawPolygon_##SUFFIX(PS_GPU *g, const uint32_t *cb) \
-{ \
-   if (PGXP_enabled()) \
-      Command_DrawPolygon_NV##NV_LIT##_G##G_LIT##_T##T_LIT##_##BM_TAG##_TM##TM_LIT##_MO##MO_LIT##_ME##ME_LIT##_PG1(g, cb); \
-   else \
-      Command_DrawPolygon_NV##NV_LIT##_G##G_LIT##_T##T_LIT##_##BM_TAG##_TM##TM_LIT##_MO##MO_LIT##_ME##ME_LIT##_PG0(g, cb); \
-}
-
-/* GCMD_DRAWPOLY_T0_BMGROUP / GCMD_DRAWPOLY_T1_BMGROUP - emit the
- * 10 (BlendMode * MaskEval) G_ specs for given outer parameters. */
-
-#define GCMD_DRAWPOLY_T0_BMGROUP(RAWNV, RAWG) \
-   DEFINE_G_Command_DrawPolygon(NV##RAWNV##_G##RAWG##_T0_BMopaque_TM0_MO0_ME0, RAWNV, RAWG, 0, -1, BMopaque, 0, 0, 0) \
-   DEFINE_G_Command_DrawPolygon(NV##RAWNV##_G##RAWG##_T0_BMopaque_TM0_MO0_ME1, RAWNV, RAWG, 0, -1, BMopaque, 0, 0, 1) \
-   DEFINE_G_Command_DrawPolygon(NV##RAWNV##_G##RAWG##_T0_BMavg_TM0_MO0_ME0, RAWNV, RAWG, 0,  0, BMavg,    0, 0, 0) \
-   DEFINE_G_Command_DrawPolygon(NV##RAWNV##_G##RAWG##_T0_BMavg_TM0_MO0_ME1, RAWNV, RAWG, 0,  0, BMavg,    0, 0, 1) \
-   DEFINE_G_Command_DrawPolygon(NV##RAWNV##_G##RAWG##_T0_BMadd_TM0_MO0_ME0, RAWNV, RAWG, 0,  1, BMadd,    0, 0, 0) \
-   DEFINE_G_Command_DrawPolygon(NV##RAWNV##_G##RAWG##_T0_BMadd_TM0_MO0_ME1, RAWNV, RAWG, 0,  1, BMadd,    0, 0, 1) \
-   DEFINE_G_Command_DrawPolygon(NV##RAWNV##_G##RAWG##_T0_BMsub_TM0_MO0_ME0, RAWNV, RAWG, 0,  2, BMsub,    0, 0, 0) \
-   DEFINE_G_Command_DrawPolygon(NV##RAWNV##_G##RAWG##_T0_BMsub_TM0_MO0_ME1, RAWNV, RAWG, 0,  2, BMsub,    0, 0, 1) \
-   DEFINE_G_Command_DrawPolygon(NV##RAWNV##_G##RAWG##_T0_BMaddq_TM0_MO0_ME0, RAWNV, RAWG, 0,  3, BMaddq,   0, 0, 0) \
-   DEFINE_G_Command_DrawPolygon(NV##RAWNV##_G##RAWG##_T0_BMaddq_TM0_MO0_ME1, RAWNV, RAWG, 0,  3, BMaddq,   0, 0, 1)
-
-#define GCMD_DRAWPOLY_T1_BMGROUP(RAWNV, RAWG, TM, MO) \
-   DEFINE_G_Command_DrawPolygon(NV##RAWNV##_G##RAWG##_T1_BMopaque_TM##TM##_MO##MO##_ME0, RAWNV, RAWG, 1, -1, BMopaque, TM, MO, 0) \
-   DEFINE_G_Command_DrawPolygon(NV##RAWNV##_G##RAWG##_T1_BMopaque_TM##TM##_MO##MO##_ME1, RAWNV, RAWG, 1, -1, BMopaque, TM, MO, 1) \
-   DEFINE_G_Command_DrawPolygon(NV##RAWNV##_G##RAWG##_T1_BMavg_TM##TM##_MO##MO##_ME0, RAWNV, RAWG, 1,  0, BMavg,    TM, MO, 0) \
-   DEFINE_G_Command_DrawPolygon(NV##RAWNV##_G##RAWG##_T1_BMavg_TM##TM##_MO##MO##_ME1, RAWNV, RAWG, 1,  0, BMavg,    TM, MO, 1) \
-   DEFINE_G_Command_DrawPolygon(NV##RAWNV##_G##RAWG##_T1_BMadd_TM##TM##_MO##MO##_ME0, RAWNV, RAWG, 1,  1, BMadd,    TM, MO, 0) \
-   DEFINE_G_Command_DrawPolygon(NV##RAWNV##_G##RAWG##_T1_BMadd_TM##TM##_MO##MO##_ME1, RAWNV, RAWG, 1,  1, BMadd,    TM, MO, 1) \
-   DEFINE_G_Command_DrawPolygon(NV##RAWNV##_G##RAWG##_T1_BMsub_TM##TM##_MO##MO##_ME0, RAWNV, RAWG, 1,  2, BMsub,    TM, MO, 0) \
-   DEFINE_G_Command_DrawPolygon(NV##RAWNV##_G##RAWG##_T1_BMsub_TM##TM##_MO##MO##_ME1, RAWNV, RAWG, 1,  2, BMsub,    TM, MO, 1) \
-   DEFINE_G_Command_DrawPolygon(NV##RAWNV##_G##RAWG##_T1_BMaddq_TM##TM##_MO##MO##_ME0, RAWNV, RAWG, 1,  3, BMaddq,   TM, MO, 0) \
-   DEFINE_G_Command_DrawPolygon(NV##RAWNV##_G##RAWG##_T1_BMaddq_TM##TM##_MO##MO##_ME1, RAWNV, RAWG, 1,  3, BMaddq,   TM, MO, 1)
-
-#define GCMD_DRAWPOLY_BMGROUP_ALL(RAWNV, RAWG) \
-   GCMD_DRAWPOLY_T0_BMGROUP(RAWNV, RAWG) \
-   GCMD_DRAWPOLY_T1_BMGROUP(RAWNV, RAWG, 0, 0) \
-   GCMD_DRAWPOLY_T1_BMGROUP(RAWNV, RAWG, 0, 1) \
-   GCMD_DRAWPOLY_T1_BMGROUP(RAWNV, RAWG, 0, 2) \
-   GCMD_DRAWPOLY_T1_BMGROUP(RAWNV, RAWG, 1, 0) \
-   GCMD_DRAWPOLY_T1_BMGROUP(RAWNV, RAWG, 1, 1) \
-   GCMD_DRAWPOLY_T1_BMGROUP(RAWNV, RAWG, 1, 2)
-
-/* Emit all 280 G_Command_DrawPolygon specialisations:
- *   2 NV * 2 G * 70 (BM cross) = 280 */
-GCMD_DRAWPOLY_BMGROUP_ALL(3, 0)
-GCMD_DRAWPOLY_BMGROUP_ALL(3, 1)
-GCMD_DRAWPOLY_BMGROUP_ALL(4, 0)
-GCMD_DRAWPOLY_BMGROUP_ALL(4, 1)
-
-
-static void Command_ClearCache(PS_GPU* g, const uint32_t *cb)
-{
-   InvalidateCache(g);
-   if (GPU_ON_EMU_THREAD(g))
-      rhi_intf_invalidate_clut_cache();
-}
-
-static void Command_IRQ(PS_GPU* g, const uint32_t *cb)
-{
-   if (!GPU_ON_EMU_THREAD(g))
-      return;
-   g->IRQPending = true;
-   IRQ_Assert(IRQ_GPU, g->IRQPending);
-}
-
-/* Special RAM write mode(16 pixels at a time), */
-/* does *not* appear to use mask drawing environment settings. */
-/* True if a VRAM rectangle (in 16-bit cells) overlaps the region the GPU
- * is currently scanning out for display. A direct VRAM write into the
- * displayed area (FBFill / FBCopy / FBWrite - used for FMVs, loading
- * screens, effects like FF7's battle swirl) changes what's on screen
- * without the game re-issuing GP1(05h), so the internal-FPS / frame-dupe
- * machinery must treat it as a display update or it will wrongly dupe
- * the previous frame (e.g. the Twisted Metal 4 loading bar). The test is
- * deliberately conservative: a generous display height is used so the
- * answer never misses a real on-screen change (a false positive only
- * costs a dupe we skip; a false negative drops a real frame). Renderer-
- * agnostic - it reads only GPU display state, so SW, GL and Vulkan all
- * go through the same flag. */
-static bool RectOverlapsDisplay(int32_t x, int32_t y, int32_t w, int32_t h)
-{
-   static const uint32_t DotClockRatios[5] = { 10, 8, 5, 4, 7 };
-   const uint32_t dmc = (GPU.DisplayMode & 0x40) ? 4 : (GPU.DisplayMode & 0x3);
-   /* Display width in VRAM cells (matches the scanout dmw; <= 768). */
-   const int32_t  disp_w = (int32_t)(2800 / DotClockRatios[dmc]);
-   /* Generous height bound: a 480i field reads up to 512 lines. Using
-    * the maximum keeps the test from ever under-covering the visible
-    * region regardless of the current vertical timing. */
-   const int32_t  disp_h = 512;
-   const int32_t  dx = (int32_t)GPU.DisplayFB_XStart;
-   const int32_t  dy = (int32_t)GPU.DisplayFB_YStart;
-
-   if (w <= 0 || h <= 0)
-      return false;
-
-   /* Axis-aligned bounding-box overlap, no VRAM wrap handling (a
-    * transfer that wraps the 1024x512 VRAM edge is rare and would only
-    * ever make this return true more often). */
-   if (x >= dx + disp_w || dx >= x + w)
-      return false;
-   if (y >= dy + disp_h || dy >= y + h)
-      return false;
-
-   return true;
-}
-
-static void Command_FBFill(PS_GPU* gpu, const uint32_t *cb)
-{
-   unsigned y;
-   int32_t r                 = cb[0] & 0xFF;
-   int32_t g                 = (cb[0] >> 8) & 0xFF;
-   int32_t b                 = (cb[0] >> 16) & 0xFF;
-   const uint16_t fill_value = ((r >> 3) << 0) | ((g >> 3) << 5) | ((b >> 3) << 10);
-   int32_t destX             = (cb[1] >>  0) & 0x3F0;
-   int32_t destY             = (cb[1] >> 16) & 0x3FF;
-   int32_t width             = (((cb[2] >> 0) & 0x3FF) + 0xF) & ~0xF;
-   int32_t height            = (cb[2] >> 16) & 0x1FF;
-   const bool sw             = GPU_HAS_SW(gpu)
-                               && GPU_TOUCHES_VRAM(gpu);
-
-   gpu->DrawTimeAvail       -= 46; /* Approximate */
-
-   if (GPU_FP(gpu) && width && height)
-   {
-      gpu->fp_write[0] = (uint32_t)destX | ((uint32_t)destY << 16);
-      gpu->fp_write[1] = (uint32_t)width | ((uint32_t)height << 16);
-   }
-
-   for(y = 0; y < height; y++)
-   {
-      const int32_t d_y = (y + destY) & 511;
-
-      if(LineSkipTest(gpu, d_y))
-         continue;
-
-      if (!DfeWouldSkip(gpu, d_y))
-         gpu->DrawTimeAvail -= (width >> 3) + 9;
-
-      /* Only execute the per-pixel software writes when a software
-       * renderer is actually consuming GPU.vram - the trailing
-       * rhi_intf_fill_rect handles the work for hardware backends
-       * directly, so dirtying VRAM here would just be a wasted
-       * width-many texel_puts (each splatting UPSCALE^2 subpixels)
-       * that nothing reads. */
-      if (sw && GPU_ROW_MINE(gpu, d_y))
-      {
-         const unsigned scale = gpu->upscale_factor;
-         const unsigned first = MIN(width, 1024 - destX);
-         const unsigned second = width - first;
-         uint16_t *row = gpu->vram + d_y * gpu->native_row_stride;
-         unsigned subrow;
-
-         for (subrow = 0; subrow < scale; subrow++, row += gpu->vram_pitch)
-         {
-            gpu_fill_span(row + destX * scale, first * scale, fill_value);
-            if (second)
-               gpu_fill_span(row, second * scale, fill_value);
-         }
-      }
-   }
-
-   if (!GPU_ON_EMU_THREAD(gpu))
-      return;
-
-   rhi_intf_fill_rect(cb[0], destX, destY, width, height);
-
-   if (RectOverlapsDisplay(destX, destY, width, height))
-      GPU.display_possibly_dirty = true;
-}
-
-static void Command_FBCopy(PS_GPU* g, const uint32_t *cb)
-{
-   int32_t sourceX = (cb[1] >> 0) & 0x3FF;
-   int32_t sourceY = (cb[1] >> 16) & 0x3FF;
-   int32_t destX   = (cb[2] >> 0) & 0x3FF;
-   int32_t destY   = (cb[2] >> 16) & 0x3FF;
-   int32_t width   = (cb[3] >> 0) & 0x3FF;
-   int32_t height  = (cb[3] >> 16) & 0x1FF;
-
-   if(!width)
-      width = 0x400;
-
-   if(!height)
-      height = 0x200;
-
-   tt_log("gpu Command_FBCopy src=(%d,%d) dst=(%d,%d) %dx%d sw=%d mask_eval=%d mask_set=%d\n",
-         (int)sourceX, (int)sourceY, (int)destX, (int)destY,
-         (int)width, (int)height,
-         (int)GPU_HAS_SW(g),
-         (int)(g->MaskEvalAND != 0),
-         (int)(g->MaskSetOR != 0));
-
-   InvalidateTexCache(g);
-
-   g->DrawTimeAvail -= (width * height) * 2;
-
-   /* Run the in-VRAM copy only when something will actually read
-    * back from GPU.vram.  Hardware backends do the copy themselves
-    * via rhi_intf_copy_rect below, so the per-pixel software loop
-    * would just dirty VRAM that nothing consumes. */
-   /* A copy reads anywhere, so one instance draws all of it */
-   if (GPU_HAS_SW(g) && GPU_TOUCHES_VRAM(g) && !g->band_lanes)
-   {
-      unsigned y;
-      for(y = 0; y < (unsigned)height; y++)
-      {
-         unsigned x;
-
-         for(x = 0; x < (unsigned)width; x += 128)
-         {
-            int32_t chunk_x;
-            int32_t chunk_x_max = (int32_t)(width - x);
-            uint16_t tmpbuf[128]; /* TODO: Check and see if the GPU is actually (ab)using the CLUT or texture cache. */
-            if (chunk_x_max > 128) chunk_x_max = 128;
-
-            for(chunk_x = 0; chunk_x < chunk_x_max; chunk_x++)
-            {
-               int32_t s_y = (y + sourceY) & 511;
-               int32_t s_x = (x + chunk_x + sourceX) & 1023;
-
-               /* XXX make upscaling-friendly, as it is we copy at 1x */
-               tmpbuf[chunk_x] = texel_fetch(g, s_x, s_y);
-            }
-
-            for(chunk_x = 0; chunk_x < chunk_x_max; chunk_x++)
-            {
-               int32_t d_y = (y + destY) & 511;
-               int32_t d_x = (x + chunk_x + destX) & 1023;
-
-               if(!(texel_fetch(g, d_x, d_y) & g->MaskEvalAND))
-                  texel_put(g, d_x, d_y, tmpbuf[chunk_x] | g->MaskSetOR);
-            }
-         }
-      }
-   }
-
-   if (!GPU_ON_EMU_THREAD(g))
-      return;
-
-   rhi_intf_copy_rect(sourceX, sourceY, destX, destY, width, height, g->MaskEvalAND != 0, g->MaskSetOR != 0);
-
-   if (RectOverlapsDisplay(destX, destY, width, height))
-      GPU.display_possibly_dirty = true;
-}
-
-static void Command_FBWrite(PS_GPU* g, const uint32_t *cb)
-{
-   /*assert(InCmd == INCMD_NONE); */
-
-   g->FBRW_X = (cb[1] >>  0) & 0x3FF;
-   g->FBRW_Y = (cb[1] >> 16) & 0x3FF;
-
-   g->FBRW_W = (cb[2] >>  0) & 0x3FF;
-   g->FBRW_H = (cb[2] >> 16) & 0x1FF;
-
-   if(!g->FBRW_W)
-      g->FBRW_W = 0x400;
-
-   if(!g->FBRW_H)
-      g->FBRW_H = 0x200;
-
-   g->FBRW_CurX = g->FBRW_X;
-   g->FBRW_CurY = g->FBRW_Y;
-
-   tt_log("gpu Command_FBWrite rect=(%u,%u %ux%u) sw=%d mask_eval=%d mask_set=%d\n",
-         (unsigned)g->FBRW_X, (unsigned)g->FBRW_Y,
-         (unsigned)g->FBRW_W, (unsigned)g->FBRW_H,
-         (int)GPU_HAS_SW(g),
-         (int)(g->MaskEvalAND != 0),
-         (int)(g->MaskSetOR != 0));
-
-   InvalidateTexCache(g);
-
-   if(g->FBRW_W != 0 && g->FBRW_H != 0)
-      g->InCmd = INCMD_FBWRITE;
-
-   if (GPU_FP(g))
-   {
-      g->fp_write[0] = g->FBRW_X | (g->FBRW_Y << 16);
-      g->fp_write[1] = g->FBRW_W | (g->FBRW_H << 16);
-   }
-
-   if (GPU_ON_EMU_THREAD(g)
-         && RectOverlapsDisplay((int32_t)g->FBRW_X, (int32_t)g->FBRW_Y,
-            (int32_t)g->FBRW_W, (int32_t)g->FBRW_H))
-      GPU.display_possibly_dirty = true;
-}
-
-/* FBRead: PS1 GPU in SCPH-5501 gives odd, inconsistent results when
- * raw_height == 0, or raw_height != 0x200 && (raw_height & 0x1FF) == 0
- */
-
-static void Command_FBRead(PS_GPU* g, const uint32_t *cb)
-{
-   /*assert(g->InCmd == INCMD_NONE); */
-
-   /* The emulation thread reads the transfer out of VRAM itself, after
-    * waiting for the GPU thread (gpu_thread_drain); the GPU thread only
-    * drops its texture cache, as the read does. */
-   if (!GPU_ON_EMU_THREAD(g))
-   {
-      InvalidateTexCache(g);
-      return;
-   }
-
-   g->FBRW_X = (cb[1] >>  0) & 0x3FF;
-   g->FBRW_Y = (cb[1] >> 16) & 0x3FF;
-
-   g->FBRW_W = (cb[2] >>  0) & 0x3FF;
-   g->FBRW_H = (cb[2] >> 16) & 0x3FF;
-
-   if(!g->FBRW_W)
-      g->FBRW_W = 0x400;
-
-   if(g->FBRW_H > 0x200)
-      g->FBRW_H &= 0x1FF;
-
-   g->FBRW_CurX = g->FBRW_X;
-   g->FBRW_CurY = g->FBRW_Y;
-
-   tt_log("gpu Command_FBRead rect=(%u,%u %ux%u) sw=%d\n",
-         (unsigned)g->FBRW_X, (unsigned)g->FBRW_Y,
-         (unsigned)g->FBRW_W, (unsigned)g->FBRW_H,
-         (int)rhi_intf_has_software_renderer());
-
-   InvalidateTexCache(g);
-
-   if(g->FBRW_W != 0 && g->FBRW_H != 0)
-      g->InCmd = INCMD_FBREAD;
-
-   if (!rhi_intf_has_software_renderer())
-   {
-       /* Need a hard readback from GPU renderer.  Return value
-        * is intentionally discarded here - on Vulkan-renderer
-        * failure or non-Vulkan hardware the call is a no-op and
-        * g->vram keeps its prior contents. */
-       (void)rhi_intf_read_vram(
-               g->FBRW_X, g->FBRW_Y,
-               g->FBRW_W, g->FBRW_H,
-               g->vram);
-   }
-}
-
-static void Command_DrawMode(PS_GPU* g, const uint32_t *cb)
-{
-   const uint32_t cmdw = *cb;
-
-   SetTPage(g, cmdw);
-
-   g->SpriteFlip = (cmdw & 0x3000);
-   g->dtd =        (cmdw >> 9) & 1;
-   g->dfe =        (cmdw >> 10) & 1;
-
-   if (g->dfe && GPU_ON_EMU_THREAD(g))
-      GPU.display_possibly_dirty = true;
-}
-
-static void Command_TexWindow(PS_GPU* g, const uint32_t *cb)
-{
-   g->tww = (*cb & 0x1F);
-   g->twh = ((*cb >> 5) & 0x1F);
-   g->twx = ((*cb >> 10) & 0x1F);
-   g->twy = ((*cb >> 15) & 0x1F);
-
-   RecalcTexWindowStuff(g);
-   if (GPU_ON_EMU_THREAD(g))
-      rhi_intf_set_tex_window(g->tww, g->twh, g->twx, g->twy);
-}
-
-static void Command_Clip0(PS_GPU* g, const uint32_t *cb)
-{
-   g->ClipX0 = *cb & 1023;
-   g->ClipY0 = (*cb >> 10) & 1023;
-   if (GPU_ON_EMU_THREAD(g))
-      rhi_intf_set_draw_area(g->ClipX0, g->ClipY0,
-           g->ClipX1, g->ClipY1);
-}
-
-static void Command_Clip1(PS_GPU* g, const uint32_t *cb)
-{
-   g->ClipX1 = *cb & 1023;
-   g->ClipY1 = (*cb >> 10) & 1023;
-   if (GPU_ON_EMU_THREAD(g))
-      rhi_intf_set_draw_area(g->ClipX0, g->ClipY0,
-         g->ClipX1, g->ClipY1);
-}
-
-static void Command_DrawingOffset(PS_GPU* g, const uint32_t *cb)
-{
-   g->OffsX = sign_x_to_s32(11, (*cb & 2047));
-   g->OffsY = sign_x_to_s32(11, ((*cb >> 11) & 2047));
-}
-
-static void Command_MaskSetting(PS_GPU* g, const uint32_t *cb)
-{
-   g->MaskSetOR   = (*cb & 1) ? 0x8000 : 0x0000;
-   g->MaskEvalAND = (*cb & 2) ? 0x8000 : 0x0000;
-}
-
-
-/*
- * Commands[256] - GP0 command opcode dispatch table.
- *
- * Indexed by the high 8 bits of the command word (the GP0
- * opcode). Each entry is a fully-instantiated CTEntry whose
- * func[abr][slot] matrix selects the rasteriser specialisation
- * to invoke, and whose len/fifo_fb_len fields drive the FIFO
- * accounting in the dispatcher.
- *
- * Opcode ranges (see gpu_common.h for the full bit-field
- * decoding of polygon/line/sprite opcodes):
- *
- *   0x00              No-op (NULLCMD)
- *   0x01              ClearCache
- *   0x02              FBFill (rectangle clear in VRAM)
- *   0x03..0x1E        unused
- *   0x1F              IRQ assert
- *   0x20..0x3F        Polygon variants (POLY_HELPER)
- *   0x40..0x5F        Line / polyline variants (LINE_HELPER)
- *   0x60..0x7F        Sprite variants (SPR_HELPER)
- *   0x80..0x9F        FBCopy (VRAM-to-VRAM rectangle copy)
- *   0xA0..0xBF        FBWrite (CPU-to-VRAM transfer)
- *   0xC0..0xDF        FBRead  (VRAM-to-CPU transfer)
- *   0xE0              unused
- *   0xE1              DrawMode  (texture page / dither / etc)
- *   0xE2              TexWindow
- *   0xE3              Clip0 (drawing-area top-left)
- *   0xE4              Clip1 (drawing-area bottom-right)
- *   0xE5              DrawingOffset
- *   0xE6              MaskSetting (MaskSetOR / MaskEvalAND)
- *   0xE7..0xFF        unused
- *
- * The polygon/line/sprite POLY_HELPER macros expand to 32-cell
- * func[][] matrices covering every (BlendMode, TexMode_TA,
- * MaskEval_TA) combination at compile time; the OTHER_HELPER
- * variants replicate a single function pointer across all 32
- * slots.
- */
-static CTEntry Commands[256] =
-{
-   /* 0x00 */
-   NULLCMD(),
-   OTHER_HELPER(1, 2, false, Command_ClearCache),
-   OTHER_HELPER(3, 3, false, Command_FBFill),
-
-   NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(),
-   NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(),
-
-   /* 0x10 */
-   NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(),
-   NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(),
-
-   OTHER_HELPER(1, 1, false,  Command_IRQ),
-
-   /* 0x20 */
-   POLY_HELPER(0x20),
-   POLY_HELPER(0x21),
-   POLY_HELPER(0x22),
-   POLY_HELPER(0x23),
-   POLY_HELPER(0x24),
-   POLY_HELPER(0x25),
-   POLY_HELPER(0x26),
-   POLY_HELPER(0x27),
-   POLY_HELPER(0x28),
-   POLY_HELPER(0x29),
-   POLY_HELPER(0x2a),
-   POLY_HELPER(0x2b),
-   POLY_HELPER(0x2c),
-   POLY_HELPER(0x2d),
-   POLY_HELPER(0x2e),
-   POLY_HELPER(0x2f),
-   POLY_HELPER(0x30),
-   POLY_HELPER(0x31),
-   POLY_HELPER(0x32),
-   POLY_HELPER(0x33),
-   POLY_HELPER(0x34),
-   POLY_HELPER(0x35),
-   POLY_HELPER(0x36),
-   POLY_HELPER(0x37),
-   POLY_HELPER(0x38),
-   POLY_HELPER(0x39),
-   POLY_HELPER(0x3a),
-   POLY_HELPER(0x3b),
-   POLY_HELPER(0x3c),
-   POLY_HELPER(0x3d),
-   POLY_HELPER(0x3e),
-   POLY_HELPER(0x3f),
-
-   LINE_HELPER(0x40),
-   LINE_HELPER(0x41),
-   LINE_HELPER(0x42),
-   LINE_HELPER(0x43),
-   LINE_HELPER(0x44),
-   LINE_HELPER(0x45),
-   LINE_HELPER(0x46),
-   LINE_HELPER(0x47),
-   LINE_HELPER(0x48),
-   LINE_HELPER(0x49),
-   LINE_HELPER(0x4a),
-   LINE_HELPER(0x4b),
-   LINE_HELPER(0x4c),
-   LINE_HELPER(0x4d),
-   LINE_HELPER(0x4e),
-   LINE_HELPER(0x4f),
-   LINE_HELPER(0x50),
-   LINE_HELPER(0x51),
-   LINE_HELPER(0x52),
-   LINE_HELPER(0x53),
-   LINE_HELPER(0x54),
-   LINE_HELPER(0x55),
-   LINE_HELPER(0x56),
-   LINE_HELPER(0x57),
-   LINE_HELPER(0x58),
-   LINE_HELPER(0x59),
-   LINE_HELPER(0x5a),
-   LINE_HELPER(0x5b),
-   LINE_HELPER(0x5c),
-   LINE_HELPER(0x5d),
-   LINE_HELPER(0x5e),
-   LINE_HELPER(0x5f),
-
-   SPR_HELPER(0x60),
-   SPR_HELPER(0x61),
-   SPR_HELPER(0x62),
-   SPR_HELPER(0x63),
-   SPR_HELPER(0x64),
-   SPR_HELPER(0x65),
-   SPR_HELPER(0x66),
-   SPR_HELPER(0x67),
-   SPR_HELPER(0x68),
-   SPR_HELPER(0x69),
-   SPR_HELPER(0x6a),
-   SPR_HELPER(0x6b),
-   SPR_HELPER(0x6c),
-   SPR_HELPER(0x6d),
-   SPR_HELPER(0x6e),
-   SPR_HELPER(0x6f),
-   SPR_HELPER(0x70),
-   SPR_HELPER(0x71),
-   SPR_HELPER(0x72),
-   SPR_HELPER(0x73),
-   SPR_HELPER(0x74),
-   SPR_HELPER(0x75),
-   SPR_HELPER(0x76),
-   SPR_HELPER(0x77),
-   SPR_HELPER(0x78),
-   SPR_HELPER(0x79),
-   SPR_HELPER(0x7a),
-   SPR_HELPER(0x7b),
-   SPR_HELPER(0x7c),
-   SPR_HELPER(0x7d),
-   SPR_HELPER(0x7e),
-   SPR_HELPER(0x7f),
-
-   /* 0x80 ... 0x9F */
-   OTHER_HELPER_X32(4, 2, false, Command_FBCopy),
-
-   /* 0xA0 ... 0xBF */
-   OTHER_HELPER_X32(3, 2, false, Command_FBWrite),
-
-   /* 0xC0 ... 0xDF */
-   OTHER_HELPER_X32(3, 2, false, Command_FBRead),
-
-   /* 0xE0 */
-
-   NULLCMD(),
-   OTHER_HELPER(1, 2, false, Command_DrawMode),
-   OTHER_HELPER(1, 2, false, Command_TexWindow),
-   OTHER_HELPER(1, 1, true,  Command_Clip0),
-   OTHER_HELPER(1, 1, true,  Command_Clip1),
-   OTHER_HELPER(1, 1, true,  Command_DrawingOffset),
-   OTHER_HELPER(1, 2, false, Command_MaskSetting),
-
-   NULLCMD(),
-   NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(),
-
-   /* 0xF0 */
-   NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(),
-   NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(),
-
-};
 
 static INLINE bool CalcFIFOReadyBit(void)
 {
@@ -2297,43 +1545,6 @@ void GPU_ResetTS(void)
 }
 
 
-/* One word of a CPU-to-VRAM transfer into instance g: two pixels, the
- * mask test applied where a software renderer keeps VRAM.  True when the
- * transfer is complete. */
-static INLINE bool gpu_fbwrite_word(PS_GPU *g, uint32_t InData)
-{
-   unsigned i;
-   /* Cannot rely on mask bit if we don't have SW renderer, HW renderer will
-    * perform masking. */
-   const bool sw = GPU_HAS_SW(g);
-
-   for(i = 0; i < 2; i++)
-   {
-      if (GPU_TOUCHES_VRAM(g) && GPU_ROW_MINE(g, g->FBRW_CurY))
-      {
-         bool fetch = false;
-         if (sw)
-            fetch = texel_fetch(g, g->FBRW_CurX & 1023, g->FBRW_CurY & 511) & g->MaskEvalAND;
-
-         if (!fetch)
-            texel_put(g, g->FBRW_CurX & 1023, g->FBRW_CurY & 511, InData | g->MaskSetOR);
-      }
-
-      g->FBRW_CurX++;
-      if(g->FBRW_CurX == (g->FBRW_X + g->FBRW_W))
-      {
-         g->FBRW_CurX = g->FBRW_X;
-         g->FBRW_CurY++;
-         if(g->FBRW_CurY == (g->FBRW_Y + g->FBRW_H))
-         {
-            g->InCmd = INCMD_NONE;
-            return true;
-         }
-      }
-      InData >>= 16;
-   }
-   return false;
-}
 
 /* Run one GP0 command on instance g: a textured polygon's in-band texture
  * page, then the command.  cont: the second half of a quad, or a further
@@ -2341,33 +1552,22 @@ static INLINE bool gpu_fbwrite_word(PS_GPU *g, uint32_t InData)
 static INLINE void gpu_run_command(PS_GPU *g, uint32_t cc, bool cont,
       const uint32_t *CB)
 {
-   const CTEntry *command = &Commands[cc];
-
    if (sw_vram_tables && GPU_ON_EMU_THREAD(g))
       sw_vram_note(g, cc, cont, CB);
-
-   /* A very very ugly kludge to support */
-   /* texture mode specialization. */
-   /* fixme/cleanup/SOMETHING in the future. */
-
-   /* Don't alter SpriteFlip here. */
-   if (!cont && cc >= 0x20 && cc <= 0x3F && (cc & 0x4))
-      SetTPage(g, CB[4 + ((cc >> 4) & 0x1)] >> 16);
-
-   if ((cc >= 0x80) && (cc <= 0x9F))
-      Command_FBCopy(g, CB);
-   else if ((cc >= 0xA0) && (cc <= 0xBF))
-      Command_FBWrite(g, CB);
-   else if ((cc >= 0xC0) && (cc <= 0xDF))
-      Command_FBRead(g, CB);
-   else
-   {
-      if (command->func[g->abr][g->TexMode])
-         command->func[g->abr][g->TexMode | (g->MaskEvalAND ? 0x4 : 0x0)](g, CB);
-   }
+   gpu_dispatch_command(g, cc, cont, CB);
 }
 
-static void ProcessFIFO(uint32_t in_count)
+/* ov: the commands are a picture's, drawn into its overlay (free code
+ * sends them, between SAVE and the picture's end). Inlined into each of
+ * its two entries, so the GPU's own has nothing of the overlay's */
+#if defined(__GNUC__)
+static inline __attribute__((always_inline)) void ProcessFIFO_T(
+      uint32_t in_count, const bool ov)
+#elif defined(_MSC_VER)
+static __forceinline void ProcessFIFO_T(uint32_t in_count, const bool ov)
+#else
+static INLINE void ProcessFIFO_T(uint32_t in_count, const bool ov)
+#endif
 {
    uint32_t CB_local[0x10], InData;
    uint32_t *CB = CB_local;
@@ -2385,6 +1585,15 @@ static void ProcessFIFO(uint32_t in_count)
          break;
       case INCMD_FBWRITE:
          InData = FastFIFO_Read(&GPU_BlitterFIFO);
+
+         if (ov)
+         {
+            if (GPU.role == GPU_ROLE_FRONT)
+               gpu_thread_fbwrite_ov(InData);
+            /* (the software renderer's alone: nothing to hand on) */
+            gpu_ov_fbwrite_word(&GPU, InData);
+            return;
+         }
 
          if (GPU.role == GPU_ROLE_FRONT)
             gpu_thread_fbwrite(InData);
@@ -2470,18 +1679,36 @@ static void ProcessFIFO(uint32_t in_count)
    if (!read_fifo && !command->ss_cmd)
       GPU.DrawTimeAvail -= 2;
 
-   gpu_run_command(&GPU, cc, read_fifo, CB);
+   if (ov)
+      gpu_ov_run_command(&GPU, cc, read_fifo, CB);
+   else
+      gpu_run_command(&GPU, cc, read_fifo, CB);
 
    if (rec)
    {
       gpu_thread_cmd_end(rec, cc, read_fifo, command_len);
-      if (GPU.InCmd == INCMD_FBWRITE)
+      if (ov)
+         gpu_thread_cmd_ov(rec);
+      else if (GPU.InCmd == INCMD_FBWRITE)
          gpu_thread_fbwrite_begin((GPU.FBRW_W * GPU.FBRW_H + 1) / 2);
       /* The transfer is read out of VRAM here, once the GPU thread has
        * drawn everything before it. */
       if (GPU.InCmd == INCMD_FBREAD)
          gpu_thread_drain();
    }
+}
+
+static void ProcessFIFO(uint32_t in_count)
+{
+   ProcessFIFO_T(in_count, false);
+}
+
+#if defined(__GNUC__)
+static void ProcessFIFOOv(uint32_t in_count) __attribute__((noinline));
+#endif
+static void ProcessFIFOOv(uint32_t in_count)
+{
+   ProcessFIFO_T(in_count, true);
 }
 
 
@@ -2634,6 +1861,7 @@ static void gpu_lane_env_get(uint32_t *e)
 }
 
 static void ProcessFIFO(uint32_t in_count);
+static void ProcessFIFOOv(uint32_t in_count);
 
 /* The game's lane has commands to come: in the FIFO, half way through
  * one, or by the game's DMA */
@@ -2723,7 +1951,8 @@ bool GPU_FreeLane(void)
    return gpu_lane_free;
 }
 
-static INLINE void GPU_WriteCB(uint32_t InData, uint32_t addr)
+static INLINE void GPU_WriteCB(uint32_t InData, uint32_t addr,
+      const bool ov)
 {
    if(GPU_BlitterFIFO.in_count >= 0x10
       && (GPU.InCmd != INCMD_NONE || 
@@ -2742,7 +1971,12 @@ static INLINE void GPU_WriteCB(uint32_t InData, uint32_t addr)
    FastFIFO_Write(&GPU_BlitterFIFO, InData);
 
    if(GPU_BlitterFIFO.in_count && GPU.InCmd != INCMD_FBREAD)
-      ProcessFIFO(GPU_BlitterFIFO.in_count);
+   {
+      if (ov)
+         ProcessFIFOOv(GPU_BlitterFIFO.in_count);
+      else
+         ProcessFIFO(GPU_BlitterFIFO.in_count);
+   }
 }
 
 /* GP0 and GP1 from the processor. lanes: free code may be what writes
@@ -2755,7 +1989,15 @@ static INLINE void gpu_write(const int32_t timestamp, uint32_t A, uint32_t V,
       gpu_lane_set(true);
       GPU.DrawTimeAvail = GPU_FREE_TIME;
       if (pm_pic.rec && !(A & 4))
+      {
          pm_pic_note(V << ((A & 3) * 8));
+         /* a picture's command, into its overlay */
+         if (gpu_ov_on)
+         {
+            GPU_WriteCB(V << ((A & 3) * 8), A, true);
+            return;
+         }
+      }
    }
    else
    {
@@ -2913,7 +2155,7 @@ static INLINE void gpu_write(const int32_t timestamp, uint32_t A, uint32_t V,
    }
    else     /* GP0 ("Data") */
    {
-      GPU_WriteCB(V, A);
+      GPU_WriteCB(V, A, false);
    }
 }
 
@@ -2930,7 +2172,7 @@ static void GPU_WriteLanes(const int32_t timestamp, uint32_t A, uint32_t V)
 void GPU_WriteDMA(uint32_t V, uint32_t addr)
 {
    GPU.idle_write_seen = true;
-   GPU_WriteCB(V, addr);
+   GPU_WriteCB(V, addr, false);
 }
 
 /* A word of a free transfer's (dma.c): on the free lane */
@@ -2940,7 +2182,10 @@ void GPU_WriteDMAFree(uint32_t V, uint32_t addr)
    GPU.DrawTimeAvail = GPU_FREE_TIME;
    if (pm_pic.rec)
       pm_pic_note(V);
-   GPU_WriteCB(V, addr);
+   if (gpu_ov_on)
+      GPU_WriteCB(V, addr, true);
+   else
+      GPU_WriteCB(V, addr, false);
 }
 
 static INLINE uint32_t GPU_ReadData(void)
@@ -3358,16 +2603,19 @@ static void pm_pic_stash(unsigned x, unsigned y, unsigned w, unsigned h,
    const unsigned pitch = GPU.vram_pitch;
    const size_t   off   = (size_t)y * up * pitch + (size_t)x * up;
 
+   /* The software renderer draws a picture in the overlay; a hardware
+    * renderer in its own VRAM, and with the Software Framebuffer in the
+    * core's too: those are kept aside and put back */
+   if (rhi_intf_is_type() == RHI_SOFTWARE)
+      return;
    if (back)
       pm_pic_blit(GPU.vram + off, pitch, pm_pic.mem + off, pitch,
             w * up, h * up);
    else
       pm_pic_blit(pm_pic.mem + off, pitch, GPU.vram + off, pitch,
             w * up, h * up);
-   /* and the hardware renderer's own VRAM */
-   if (rhi_intf_is_type() != RHI_SOFTWARE)
-      rhi_intf_slot_stash((uint16_t)x, (uint16_t)y, (uint16_t)w,
-            (uint16_t)h, back);
+   rhi_intf_slot_stash((uint16_t)x, (uint16_t)y, (uint16_t)w,
+         (uint16_t)h, back);
 }
 
 /* The rectangle is about to be written: what no rectangle kept so far
@@ -3573,6 +2821,7 @@ static void pm_pic_end(void)
    if (!pm_pic.rec)
       return;
    pm_pic.rec = false;
+   gpu_ov_on  = false;
    for (i = 0; i < pm_pic.nrects; i++)
    {
       const pm_pic_rect_t *r = &pm_pic.rect[i];
@@ -3830,6 +3079,8 @@ static void pm_pic_fit(bool on)
    pm_pic.pool       = pm_pic.mem + plane;
    pm_pic.pool_words = PM_PIC_PLANES * plane;
    pm_pic.stage      = pm_pic.pool + pm_pic.pool_words;
+   /* the overlay has VRAM's shape, where the stash was */
+   gpu_ov.plane      = pm_pic.mem;
    /* numbers no other run of the core gives its pictures */
    if (!pm_pic.gen_next)
       pm_pic.gen_next = ((uint64_t)cpu_features_get_perf_counter() << 24) | 1;
@@ -3905,6 +3156,22 @@ void GPU_Picture(uint32_t address)
          pm_pic.rec      = true;
          pm_pic.rec_slot = (uint8_t)slot;
          pm_pic.nrects   = 0;
+         if (rhi_intf_is_type() == RHI_SOFTWARE)
+         {
+            /* drawn in the overlay, which has no tile yet, with the
+             * dithering columns of the scale */
+            static uint8_t ov_dither;
+            if (ov_dither != GPU.dither_scale)
+            {
+               ov_dither = GPU.dither_scale;
+               gpu_ov_dither(ov_dither ? ov_dither : 1);
+            }
+            gpu_ov_on = true;
+            if (GPU.role == GPU_ROLE_FRONT)
+               gpu_thread_ov_begin();
+            else
+               memset(gpu_ov.own, 0, sizeof(gpu_ov.own));
+         }
          pm_pic_keep(x, y, w, h);
          pm_pic.clip_open = true;
          res = 1;
@@ -3931,11 +3198,14 @@ void GPU_Picture(uint32_t address)
             }
             if (e)
             {
-               if (rhi_intf_is_type() == RHI_SOFTWARE)
-                  pm_pic_blit(pm_pic.pool + e->off, r.w * up,
-                        GPU.vram + (size_t)r.y * up * GPU.vram_pitch
-                           + (size_t)r.x * up,
-                        GPU.vram_pitch, r.w * up, r.h * up);
+               if (rhi_intf_is_type() != RHI_SOFTWARE)
+                  ;
+               else if (GPU.role == GPU_ROLE_FRONT)
+                  gpu_thread_ov_capture(pm_pic.pool + e->off, r.w * up,
+                        r.x, r.y, r.w, r.h);
+               else
+                  gpu_ov_capture(&GPU, pm_pic.pool + e->off, r.w * up,
+                        r.x, r.y, r.w, r.h);
                s->gen   = e->gen;
                s->w     = r.w;
                s->h     = r.h;

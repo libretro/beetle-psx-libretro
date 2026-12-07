@@ -202,7 +202,14 @@ options only while a disc that has patches is loaded.
   `PMPICD` with their pixels at the console's resolution where another
   run of the core may load the state); a picture a load cannot bring back
   shows the one shown last. The copies are records of the GPU thread's
-  ring: the emulation thread waits for none. The hardware renderers keep
+  ring: the emulation thread waits for none. With the software renderer
+  the picture is drawn in an overlay instead (mednafen/psx/gpu_overlay.c:
+  the drawing in gpu_raster.h compiled a second time, VRAM's tiles taken
+  into the overlay on first write unless a fill covers them, reads seeing
+  the overlay where it was written): VRAM is never written, nothing is
+  put back, and SHOW takes the rectangle into its slot once. gpu.c's own
+  drawing is the first compilation and pays nothing for it. The hardware
+  renderers keep
   the pictures themselves (`rhi_intf_slot_*`): what the drawing writes is
   kept aside and put back by GPU copies, in the renderer's VRAM and, with
   the Software Framebuffer, in the core's too; OpenGL keeps a picture as

@@ -73,9 +73,14 @@ enum
    GPU_REC_CLEAR,    /* [surface] [rows] [cols]                         */
    GPU_REC_RECT,     /* [dst] [src] [dst pitch] [src pitch] [words] [rows]:
                       * rows of 16-bit pixels (a Patch Manager picture) */
-   GPU_REC_PICTURE   /* [surface] [line] [y] [src] [src pitch]
+   GPU_REC_PICTURE,  /* [surface] [line] [y] [src] [src pitch]
                       * [skip_margin] [udx_start] [udx_end] [udmw] [ufb_x]:
                       * a scanout line from a Patch Manager picture      */
+   GPU_REC_CMDOV,    /* as GPU_REC_CMD, drawn into the picture overlay  */
+   GPU_REC_FBWRITEOV,/* transfer words, into the picture overlay        */
+   GPU_REC_OVBEGIN,  /* a picture starts: the overlay has no tile       */
+   GPU_REC_OVCAPTURE /* [dst] [dst pitch] [x | y << 16] [w | h << 16]:
+                      * the picture into its slot                        */
 };
 #define GPU_REC(type, len) ((uint32_t)(type) | ((uint32_t)(len) << 8))
 
@@ -213,11 +218,40 @@ static void gpu_back_picture(PS_GPU *g, const uint32_t *rec)
          }
       }
    }
-   else if ((rec[0] & 0xFF) == GPU_REC_PICTURE && GPU_ROW_MINE(g, p[3]))
-      gpu_scanout_picture((const MDFN_Surface*)gpu_get_ptr(p),
-            (int32_t)p[2], (const uint16_t*)gpu_get_ptr(p + 4), p[6],
-            p[7] != 0, (int32_t)p[8], (int32_t)p[9], p[10],
-            (int32_t)p[11], g->upscale_factor);
+   else if ((rec[0] & 0xFF) == GPU_REC_PICTURE)
+   {
+      if (GPU_ROW_MINE(g, p[3]))
+         gpu_scanout_picture((const MDFN_Surface*)gpu_get_ptr(p),
+               (int32_t)p[2], (const uint16_t*)gpu_get_ptr(p + 4), p[6],
+               p[7] != 0, (int32_t)p[8], (int32_t)p[9], p[10],
+               (int32_t)p[11], g->upscale_factor);
+   }
+   else if ((rec[0] & 0xFF) == GPU_REC_CMDOV)
+   {
+      const uint32_t len = (p[0] >> 16) & 0xFF;
+      g->pgxp_side   = (uint32_t *)p + 1 + len;
+      g->pgxp_side_n = 0;
+      gpu_ov_run_command(g, p[0] & 0xFF, (p[0] >> 8) & 1, p + 1);
+   }
+   else if ((rec[0] & 0xFF) == GPU_REC_FBWRITEOV)
+   {
+      const uint32_t len = rec[0] >> 8;
+      uint32_t i;
+      for (i = 0; i < len; i++)
+         if (gpu_ov_fbwrite_word(g, p[i]))
+            break;
+   }
+   else if ((rec[0] & 0xFF) == GPU_REC_OVBEGIN)
+   {
+      if (!g->band_lanes)
+         memset(gpu_ov.own, 0, sizeof(gpu_ov.own));
+   }
+   else if ((rec[0] & 0xFF) == GPU_REC_OVCAPTURE)
+   {
+      if (!g->band_lanes)
+         gpu_ov_capture(g, (uint16_t *)gpu_get_ptr(p), p[2], p[3] & 0xFFFF,
+               p[3] >> 16, p[4] & 0xFFFF, p[4] >> 16);
+   }
 }
 
 /* One record on lane g: every lane follows every record's state, and
@@ -382,6 +416,21 @@ static void gpu_lanes_merge(void)
    GPU_R.last_tex_c    = NULL;
 }
 
+/* A Patch Manager picture's records */
+static uint32_t gpu_rec_flags_picture(const uint32_t *rec)
+{
+   switch (rec[0] & 0xFF)
+   {
+      case GPU_REC_CMDOV:
+         return rec[1] & (GPU_CMD_BARRIER | GPU_CMD_SERIAL | GPU_CMD_WHOLE
+               | GPU_CMD_BANDED);
+      case GPU_REC_OVBEGIN:
+      case GPU_REC_OVCAPTURE:
+         return GPU_CMD_WHOLE;
+   }
+   return 0;
+}
+
 static INLINE uint32_t gpu_rec_flags(const uint32_t *rec)
 {
    switch (rec[0] & 0xFF)
@@ -393,6 +442,8 @@ static INLINE uint32_t gpu_rec_flags(const uint32_t *rec)
       case GPU_REC_CLEAR:
       case GPU_REC_RECT:
          return GPU_CMD_WHOLE;
+      default:
+         return gpu_rec_flags_picture(rec);
    }
    return 0;
 }
@@ -617,7 +668,7 @@ static INLINE void gpu_thread_disp(void)
 }
 
 /* Starts a command record; its words go where the return points. */
-static uint32_t *gpu_thread_cmd_begin(unsigned len)
+static GPU_REC_INLINE uint32_t *gpu_thread_cmd_begin(unsigned len)
 {
    uint32_t *rec;
    gpu_thread_disp();
@@ -754,7 +805,7 @@ static uint32_t gpu_lanes_flags(uint32_t cc, bool cont)
    return f;
 }
 
-static void gpu_thread_cmd_end(uint32_t *rec, uint32_t cc, bool cont,
+static GPU_REC_INLINE void gpu_thread_cmd_end(uint32_t *rec, uint32_t cc, bool cont,
       unsigned len)
 {
    const uint32_t plen = 1 + len + 4 * GPU.pgxp_side_n;
@@ -785,7 +836,7 @@ static void gpu_thread_fbwrite_begin(uint32_t words)
 #endif
 }
 
-static void gpu_thread_fbwrite(uint32_t word)
+static GPU_REC_INLINE void gpu_thread_fbwrite(uint32_t word)
 {
    if (!gpu_fbw_hdr)
    {
@@ -884,6 +935,39 @@ static void gpu_thread_picture(const MDFN_Surface *surface,
    rec[11] = udmw;
    rec[12] = (uint32_t)ufb_x;
    gpu_ring_commit(13);
+}
+
+/* A picture's records (gpu_back_picture) */
+static void gpu_thread_cmd_ov(uint32_t *rec)
+{
+   rec[0] = GPU_REC(GPU_REC_CMDOV, rec[0] >> 8);
+}
+
+static void gpu_thread_ov_begin(void)
+{
+   uint32_t *rec = gpu_ring_reserve(1);
+   rec[0] = GPU_REC(GPU_REC_OVBEGIN, 0);
+   gpu_ring_commit(1);
+}
+
+static void gpu_thread_ov_capture(uint16_t *dst, unsigned dpitch,
+      unsigned x, unsigned y, unsigned w, unsigned h)
+{
+   uint32_t *rec = gpu_ring_reserve(6);
+   rec[0] = GPU_REC(GPU_REC_OVCAPTURE, 5);
+   gpu_put_ptr(rec + 1, dst);
+   rec[3] = dpitch;
+   rec[4] = x | (y << 16);
+   rec[5] = w | (h << 16);
+   gpu_ring_commit(6);
+}
+
+static void gpu_thread_fbwrite_ov(uint32_t word)
+{
+   uint32_t *rec = gpu_ring_reserve(2);
+   rec[0] = GPU_REC(GPU_REC_FBWRITEOV, 1);
+   rec[1] = word;
+   gpu_ring_commit(2);
 }
 
 static void gpu_thread_clear(MDFN_Surface *surface, int32_t rows,
@@ -1147,6 +1231,11 @@ static INLINE void gpu_thread_picture(const MDFN_Surface *surface,
       int32_t ufb_x) { }
 static INLINE void gpu_thread_clear(MDFN_Surface *surface, int32_t rows,
       int32_t cols) { }
+static INLINE void gpu_thread_cmd_ov(uint32_t *rec) { }
+static INLINE void gpu_thread_ov_begin(void) { }
+static INLINE void gpu_thread_ov_capture(uint16_t *dst, unsigned dpitch,
+      unsigned x, unsigned y, unsigned w, unsigned h) { }
+static INLINE void gpu_thread_fbwrite_ov(uint32_t word) { }
 static INLINE void gpu_thread_drain(void) { }
 static INLINE void gpu_thread_settle(void) { }
 static INLINE void gpu_thread_stop(void) { }
