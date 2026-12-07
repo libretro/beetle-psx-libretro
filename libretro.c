@@ -1524,14 +1524,21 @@ static struct event_list_entry events[PSX_EVENT__COUNT];
  * does), or a write wakes every virtual device at once. */
 static uint32_t virtual_events;
 
+/* Where the processor stops next: the first event that is not virtual,
+ * or the end of the line an idle GPU's virtual events lead to, which is
+ * real (GPU_VirtualAdvance) and runs at its own time */
 static INLINE int32_t FirstRealEventTS(void)
 {
    struct event_list_entry *e = events[PSX_EVENT__SYNFIRST].next;
+   int32_t ts;
 
    while(virtual_events & (1U << e->which))
       e = e->next;
 
-   return e->event_time;
+   ts = e->event_time;
+   if((virtual_events & (1U << PSX_EVENT_GPU)) && GPU_IdleLineEnd() < ts)
+      ts = GPU_IdleLineEnd();
+   return ts;
 }
 
 bool PSX_AnyEventVirtual(void)

@@ -4301,6 +4301,12 @@ bool GPU_EventVirtual(void)
    return GPU.idle_virtual;
 }
 
+/* The end of the line an idle GPU's virtual events lead to */
+int32_t GPU_IdleLineEnd(void)
+{
+   return GPU.idle_line_end;
+}
+
 static void GPU_WakeVirtualGame(void)
 {
    if(!GPU.idle_virtual)

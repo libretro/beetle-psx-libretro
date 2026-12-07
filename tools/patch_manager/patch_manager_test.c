@@ -3461,13 +3461,14 @@ static int stock_mode(const char *core_path, const char *dynarec)
    stock_irq_what = 0;
    /* and with root counter 2's interrupt every 384 clocks and a long
     * block in the wait: the console's frame end, found by a device's
-    * read, stops the processor at once. (A dynarec is not held there yet
-    * at more pictures than fields) */
+    * read, stops the processor at once, and a vertical blank in a line no
+    * other event comes near is taken at its time with the patch off too.
+    * (A dynarec is not held there yet at more pictures than fields) */
    stock_irq_what = 16;
-   stock_irq_disc_more(&c, "pm_lane.cue", 0, 0,
+   stock_irq_disc_more(&c, "pm_lane.cue", 0, !strcmp(dynarec, "disabled"),
          !strcmp(dynarec, "disabled"));
-   stock_irq_disc_more(&c, "pm_lane_pal.cue", 1, 0,
-         !strcmp(dynarec, "disabled"));
+   stock_irq_disc_more(&c, "pm_lane_pal.cue", 1,
+         !strcmp(dynarec, "disabled"), !strcmp(dynarec, "disabled"));
    stock_irq_what = 0;
    extra_key = extra_value = NULL;
    opt_key   = NULL;
