@@ -261,6 +261,12 @@ typedef struct patch_manager_patch
    /* Put in, and its code written again, only while this holds; once
     * in, left in */
    patch_manager_ready_t ready;
+   /* Words of the game's an earlier version wrote and this one does not
+    * (value unused): where one leads into an earlier version's code (a
+    * state from an earlier core), the game's own goes back, the patch on
+    * or off. NULL for none */
+   const patch_manager_write_t *gone;
+   unsigned num_gone;
 } patch_manager_patch_t;
 
 typedef struct patch_manager_game

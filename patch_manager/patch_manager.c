@@ -1350,10 +1350,40 @@ static void pm_write(uint8_t *ram, uint32_t address, uint32_t value)
    p[3]       = (uint8_t)(value >> 24);
 }
 
+/* Is from in this version's code, its first stretch or its second */
+static int pm_in_code(const patch_manager_patch_t *p, uint32_t from)
+{
+   return (from >= p->code_address
+            && from < p->code_address + 4 * p->code_words)
+      || (p->code2_words && from >= p->code2_address
+            && from < p->code2_address + 4 * p->code2_words);
+}
+
+/* Where an earlier version's code at old ends at the most: at the next
+ * code that comes after it, this version's or another earlier one's,
+ * which it did not reach into; past all of them, as long as this one's.
+ * An earlier version's code can be longer than this one's */
+static uint32_t pm_old_code_end(const patch_manager_patch_t *p, uint32_t old)
+{
+   uint32_t end = 0;
+   unsigned i;
+   if (p->code_address > old)
+      end = p->code_address;
+   if (p->code2_words && p->code2_address > old
+         && (!end || p->code2_address < end))
+      end = p->code2_address;
+   for (i = 0; i < p->num_old_code_addresses; i++)
+      if (p->old_code_addresses[i] > old
+            && (!end || p->old_code_addresses[i] < end))
+         end = p->old_code_addresses[i];
+   return end ? end : old + 4 * p->code_words;
+}
+
 /* Is word what an earlier version of the patch, with its code at one of
- * the old addresses, put where this one puts value: a jal into that code.
- * Not always to the entry point this one's goes to: a version can give a
- * site an entry point of its own that an earlier one led elsewhere from */
+ * the old addresses, put where this one puts value: a jal (or a j) into
+ * that code. Not always to the entry point this one's goes to: a version
+ * can give a site an entry point of its own that an earlier one led
+ * elsewhere from */
 static int pm_is_old_value(const patch_manager_patch_t *p, uint32_t value,
       uint32_t word)
 {
@@ -1361,28 +1391,18 @@ static int pm_is_old_value(const patch_manager_patch_t *p, uint32_t value,
    uint32_t from   = 0x80000000u | ((word & 0x03FFFFFFu) << 2);
    unsigned i;
 
-   /* this version's word leads into its code, the first stretch or the
-    * second: a site an earlier version led into the first can be led
-    * into the second */
-   if ((value >> 26) != 3 || (word >> 26) != 3
-         || ((target < p->code_address
-               || target >= p->code_address + 4 * p->code_words)
-            && (!p->code2_words || target < p->code2_address
-               || target >= p->code2_address + 4 * p->code2_words)))
+   /* this version's word leads into its code by the same kind of jump */
+   if (((word >> 26) != 2 && (word >> 26) != 3)
+         || (value >> 26) != (word >> 26) || !pm_in_code(p, target))
       return 0;
    for (i = 0; i < p->num_old_code_addresses; i++)
       if (from >= p->old_code_addresses[i]
-            && from < p->old_code_addresses[i] + 4 * p->code_words)
+            && from < pm_old_code_end(p, p->old_code_addresses[i]))
          return 1;
-   /* or a jal elsewhere into this code: a version with words added after
-    * an earlier one's, which lie where they did, can lead a word of the
-    * game's to another entry point than that one had */
-   if (from >= p->code_address
-         && from < p->code_address + 4 * p->code_words)
-      return 1;
-   /* or into its second stretch */
-   return p->code2_words && from >= p->code2_address
-      && from < p->code2_address + 4 * p->code2_words;
+   /* or a jump elsewhere into this code: a version with words added
+    * after an earlier one's, which lie where they did, can lead a word of
+    * the game's to another entry point than that one had */
+   return pm_in_code(p, from);
 }
 
 #define PM_ORIGINAL 0
@@ -1541,6 +1561,29 @@ static void pm_install(uint8_t *ram, const patch_manager_patch_t *p,
    pm_write_all(ram, p, 1, code_written);
 }
 
+/* The game's own words back where an earlier version had words this one
+ * does not, as long as they lead into that version's code */
+static void pm_gone(uint8_t *ram, const patch_manager_patch_t *p,
+      void (*code_written)(uint32_t address, uint32_t words))
+{
+   unsigned i, k;
+   for (i = 0; i < p->num_gone; i++)
+   {
+      uint32_t word = pm_read(ram, p->gone[i].address);
+      uint32_t from = 0x80000000u | ((word & 0x03FFFFFFu) << 2);
+      if ((word >> 26) != 2 && (word >> 26) != 3)
+         continue;
+      for (k = 0; k < p->num_old_code_addresses; k++)
+         if (from >= p->old_code_addresses[k]
+               && from < pm_old_code_end(p, p->old_code_addresses[k]))
+         {
+            pm_write(ram, p->gone[i].address, p->gone[i].original);
+            code_written(p->gone[i].address, 1);
+            break;
+         }
+   }
+}
+
 int patch_manager_frame(uint8_t *ram,
       void (*code_written)(uint32_t address, uint32_t words))
 {
@@ -1555,6 +1598,7 @@ int patch_manager_frame(uint8_t *ram,
       const patch_manager_patch_t *p = &pm_game->patches[i];
       const patch_manager_value_t *v = pm_value(i);
 
+      pm_gone(ram, p, code_written);
       if (!v)
       {
          /* Off: the game's own words back, from this version of the patch

@@ -865,27 +865,40 @@ static int unit(const char *serial)
                {
                   uint32_t value  = p->writes[i].value;
                   uint32_t target = 0x80000000u | ((value & 0x03FFFFFFu) << 2);
-                  if ((value >> 26) == 3 && target >= p->code_address
+                  /* a jal, or a j (a stub of the patch's), into its
+                   * code */
+                  if (((value >> 26) == 3 || (value >> 26) == 2)
+                        && target >= p->code_address
                         && target < p->code_address + 4 * p->code_words)
                   {
                      uint32_t entry = target - p->code_address;
-                     if (other)
+                     if (other && (value >> 26) == 3)
                      {
                         entry = entry ? entry - 8 : 8;
                         other = 0;
                      }
-                     wr32(ram, p->writes[i].address, 0x0C000000u
+                     wr32(ram, p->writes[i].address, (value & 0xFC000000u)
                            | (((entry + old) & 0x0FFFFFFFu) >> 2));
                      moved++;
                   }
                   else
                      wr32(ram, p->writes[i].address, value);
                }
+               /* the earlier version's words this one has not: a j into
+                * its code, or (pass 2) something else of the game's */
+               for (i = 0; i < p->num_gone; i++)
+                  wr32(ram, p->gone[i].address, pass == 2 ? 0x22222222u
+                        : 0x08000000u | (((old + 4 * i) & 0x0FFFFFFFu) >> 2));
                wr32(ram, old, 0x11111111u);
                patch_manager_select(n, pass & 1 ? NULL : val->value);
                frame(ram);
                check(rd32(ram, old) == 0x11111111u,
                      "an earlier version's code is left as it is");
+               for (i = 0; i < p->num_gone; i++)
+                  check(rd32(ram, p->gone[i].address) == (pass == 2
+                           ? 0x22222222u : p->gone[i].original),
+                        "an earlier version's word this one has not is the "
+                        "game's again, and nothing else there is touched");
                if (pass & 1)
                   check(sites_are(ram, p, 0),
                         "off takes an earlier version out");
