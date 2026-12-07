@@ -1589,6 +1589,16 @@ static const struct tick_call tick_calls[] = {
 
 #define JAL_WORD(a) (0x0C000000u | (((a) & 0x0FFFFFFFu) >> 2))
 
+/* Does the patch replace the word at site: the call is that patch's */
+static int writes_at(const patch_manager_patch_t *p, uint32_t site)
+{
+   unsigned i;
+   for (i = 0; i < p->num_writes; i++)
+      if (p->writes[i].address == site)
+         return 1;
+   return 0;
+}
+
 /* Runs the patch's entry point for that call on the console, on a loop
  * that is not a tick's first and then on one that is, with a routine
  * that counts its calls where the game's is. The calls counted, or -1
@@ -1774,7 +1784,8 @@ static int core_test(const char *core_path, const char *serial)
                "the game's words are replaced within a frame");
          for (i = 0; !v && p->code_words
                && i < sizeof(tick_calls) / sizeof(tick_calls[0]); i++)
-            if (!strcmp(tick_calls[i].serial, serial))
+            if (!strcmp(tick_calls[i].serial, serial)
+                  && writes_at(p, tick_calls[i].site))
             {
                uint32_t loops = rd32(ram, p->state_address
                      + tick_calls[i].loop_word);

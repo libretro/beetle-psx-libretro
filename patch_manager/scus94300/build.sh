@@ -26,4 +26,12 @@ $OBJCOPY -O binary -j .text "$TMP/rr_gal.elf" "$TMP/rr_gal.bin"
 $NM "$TMP/rr_gal.elf" > "$TMP/rr_gal.sym"
 grep -E " (rr|rr_gal)$" "$TMP/rr_fps.sym" >> "$TMP/rr_gal.sym"
 python3 gen_gal.py "$TMP/rr_gal.bin" "$TMP/rr_gal.sym" > rr_gal_code.h
+# the course drawn twice as far: code of its own in patch memory
+$CC $FLAGS -c rr_gfx.c -o "$TMP/rr_gfx.o"
+$CC $FLAGS -c rr_gfx_stubs.S -o "$TMP/rr_gfx_stubs.o"
+$CC $FLAGS -c rr_gfx_cull.S -o "$TMP/rr_gfx_cull.o"
+$LD -EL -T rr_gfx.ld "$TMP/rr_gfx_stubs.o" "$TMP/rr_gfx.o" "$TMP/rr_gfx_cull.o" -o "$TMP/rr_gfx.elf"
+$OBJCOPY -O binary -j .text "$TMP/rr_gfx.elf" "$TMP/rr_gfx.bin"
+$NM "$TMP/rr_gfx.elf" > "$TMP/rr_gfx.sym"
+python3 gen_gfx.py "$TMP/rr_gfx.bin" "$TMP/rr_gfx.sym" > rr_gfx_code.h
 rm -rf "$TMP"

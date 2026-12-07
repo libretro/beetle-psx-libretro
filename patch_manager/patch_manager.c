@@ -183,6 +183,76 @@ static const patch_manager_shared_t *const scus94300_shared[] = {
    &scus94300_waits
 };
 
+/* Graphics Enhancements. The course drawn twice as far: the game walks a
+ * fan of cells before the camera and draws those in its zone of the
+ * course and the next and the one before; with the option the fan is
+ * twice as deep and the zones reach further, the cells past the game's
+ * list of 64 drawn after it by the same passes. scus94300/rr_gfx.c is the
+ * code and says how. The writes: the two calls of the routine that makes
+ * the list (in the race's handler and in the routine the title screen's
+ * race, the replays and FPS Unlock's pictures draw with), and the far
+ * colour's call that follows the passes in each. FPS Unlock's words are
+ * left alone: the passes are called through them */
+#include "scus94300/rr_gfx_code.h"
+
+/* j to an address in the game's segment */
+#define J(a) (0x08000000u | (((a) & 0x0FFFFFFFu) >> 2))
+
+#define RR_GFX_CELLS JAL(RR_GFX_CODE + 0x00)
+#define RR_GFX_MORE  JAL(RR_GFX_CODE + 0x08)
+
+static const patch_manager_write_t scus94300_gfx_writes[] = {
+   {0x80014EFCu, RR_GFX_CELLS, 0x0C0048ECu},
+   {0x800125E8u, RR_GFX_CELLS, 0x0C0048ECu},
+   {0x80014F88u, RR_GFX_MORE,  0x0C0119CDu},
+   {0x80012674u, RR_GFX_MORE,  0x0C0119CDu},
+   /* a car's model by its distance from the camera (the two distances
+    * summed): the whole one to 0xd00, the simple one to 0x2500, none
+    * past it. Twice as far */
+   {0x80020C70u, 0x28621A00u, 0x28620D00u},
+   {0x80021034u, 0x28624A00u, 0x28622500u},
+   /* the shift of a depth to its place in the ordering table, which in
+    * the far block leaves out what the game draws itself
+    * (scus94300/rr_gfx_cull.S) */
+   {0x800343B0u, J(RR_GFX_CULL_800343B0), 0x00529007u},
+   {0x800347C0u, J(RR_GFX_CULL_800347C0), 0x00529007u},
+   {0x80034980u, J(RR_GFX_CULL_80034980), 0x00621007u},
+   {0x80034A90u, J(RR_GFX_CULL_80034A90), 0x00434807u},
+   {0x80034BF8u, J(RR_GFX_CULL_80034BF8), 0x00621007u},
+   {0x80034D08u, J(RR_GFX_CULL_80034D08), 0x00434807u},
+   {0x80034E7Cu, J(RR_GFX_CULL_80034E7C), 0x00621007u},
+   {0x80035010u, J(RR_GFX_CULL_80035010), 0x00621007u},
+   {0x80035134u, J(RR_GFX_CULL_80035134), 0x00434807u},
+   {0x800352B0u, J(RR_GFX_CULL_800352B0), 0x00621007u},
+   {0x800353B0u, J(RR_GFX_CULL_800353B0), 0x00434807u},
+   {0x80035524u, J(RR_GFX_CULL_80035524), 0x00621007u},
+   {0x80035754u, J(RR_GFX_CULL_80035754), 0x00621007u},
+   {0x80035A50u, J(RR_GFX_CULL_80035A50), 0x00508007u},
+   {0x80035BB4u, J(RR_GFX_CULL_80035BB4), 0x00621007u},
+   {0x80035CB4u, J(RR_GFX_CULL_80035CB4), 0x00434007u},
+   {0x80035E28u, J(RR_GFX_CULL_80035E28), 0x00621007u},
+   {0x80035FC8u, J(RR_GFX_CULL_80035FC8), 0x00621007u},
+   {0x800362B0u, J(RR_GFX_CULL_800362B0), 0x00508007u},
+   {0x800363F4u, J(RR_GFX_CULL_800363F4), 0x00621007u},
+   {0x80036504u, J(RR_GFX_CULL_80036504), 0x00434007u},
+   {0x80036678u, J(RR_GFX_CULL_80036678), 0x00621007u},
+   {0x8003690Cu, J(RR_GFX_CULL_8003690C), 0x00621007u},
+   {0x80036C14u, J(RR_GFX_CULL_80036C14), 0x00518807u},
+   {0x80036E50u, J(RR_GFX_CULL_80036E50), 0x00621007u},
+   {0x8003714Cu, J(RR_GFX_CULL_8003714C), 0x00518807u},
+   {0x80037340u, J(RR_GFX_CULL_80037340), 0x00621007u},
+   {0x80046C1Cu, J(RR_GFX_CULL_80046C1C), 0x00431007u},
+   {0x80046E14u, J(RR_GFX_CULL_80046E14), 0x00431007u},
+   {0x80047598u, J(RR_GFX_CULL_80047598), 0x00431007u}
+};
+
+/* The setting is the zones either way of the camera's that are drawn.
+ * The GPU draws more in a picture: at its own clock a race, which waits
+ * two fields for a picture, would sometimes wait three */
+static const patch_manager_value_t scus94300_gfx_values[] = {
+   {"enabled", "ON", 4, 0, 0, 0, 1, 0, 0}
+};
+
 static const patch_manager_patch_t scus94300_patches[] = {
    {
       BEETLE_OPT(patch_scus94300_fps),
@@ -230,6 +300,24 @@ static const patch_manager_patch_t scus94300_patches[] = {
       "enabled",
       scus94300_shared,
       COUNT(scus94300_shared)
+   },
+   {
+      BEETLE_OPT(patch_scus94300_gfx),
+      "Graphics Enhancements",
+      "Draws the course, the scenery and the other cars twice as far "
+      "ahead, and shows the cars' detailed models twice as far, so less "
+      "appears from nowhere a short way before the car.",
+      scus94300_gfx_values,
+      scus94300_gfx_writes,
+      rr_gfx_code,
+      RR_GFX_CODE,
+      RR_GFX_STATE,
+      RR_GFX_STATE + 4,
+      NULL, 0,
+      COUNT(rr_gfx_code),
+      RR_GFX_STATE_WORDS,
+      COUNT(scus94300_gfx_values),
+      COUNT(scus94300_gfx_writes)
    }
 };
 
