@@ -1414,37 +1414,25 @@ static void rec_exit_early_at(struct lightrec_cstate *state,
 			      const struct block *block, u16 offset,
 			      u32 exit_code, u32 pc, bool redo);
 
-/* Emit a check of the per-page cached-code flags for the target address
- * of a store opcode. If the page contains cached code that has not been
- * re-validated since it was installed, exit the block early with
- * LIGHTREC_EXIT_CODE_INV; lightrec_execute() will re-validate the blocks
- * overlapping the written address and resume execution at this store
- * opcode, whose page check will then pass. This catches stores that
- * patch the interior of an already-cached block, which the inline LUT
- * invalidation cannot detect. The hot path costs a few ALU ops, one
- * 8-bit load and one normally-not-taken branch. */
-static void rec_store_invalidate_blocks(struct lightrec_cstate *cstate,
-					const struct block *block,
-					u16 offset)
+/* True for a store that executes in a branch's delay slot: after the
+ * branch in the list, or before it where the optimizer switched them. */
+static bool rec_store_in_ds(const struct block *block, u16 offset)
+{
+	return op_flag_no_ds(block->opcode_list[offset].flags) ||
+		(offset > 0 && has_delay_slot(block->opcode_list[offset - 1].c));
+}
+
+/* Emit the test of the per-word cached-code flag for the target address
+ * of a store opcode; returns the branch taken when the word holds no
+ * cached code. */
+static jit_node_t *rec_store_code_test(struct lightrec_cstate *cstate,
+				       const struct block *block, u16 offset)
 {
 	struct regcache *reg_cache = cstate->reg_cache;
 	union code c = block->opcode_list[offset].c;
 	jit_state_t *_jit = block->_jit;
 	jit_node_t *no_code;
-	struct regcache_snapshot regs_backup;
 	u8 tmp, tmp2, rs;
-
-	/* Stores that the optimizer proved can never hit code do not need
-	 * the check. Note that this deliberately does not depend on the
-	 * DMA-only invalidation mode: this check is what keeps games that
-	 * patch their own code working in that mode. */
-	if (op_flag_no_invalidate(block->opcode_list[offset].flags))
-		return;
-
-	/* Exiting the block from a delay slot would lose the branch;
-	 * skip the check there. */
-	if (offset > 0 && has_delay_slot(block->opcode_list[offset - 1].c))
-		return;
 
 	rs = lightrec_alloc_reg_in(reg_cache, _jit, c.i.rs, 0);
 	tmp = lightrec_alloc_reg_temp(reg_cache, _jit);
@@ -1476,6 +1464,43 @@ static void rec_store_invalidate_blocks(struct lightrec_cstate *cstate,
 	no_code = jit_bmci(tmp2, 1);
 
 	lightrec_free_reg(reg_cache, tmp2);
+
+	return no_code;
+}
+
+/* Emit a check of the per-page cached-code flags for the target address
+ * of a store opcode. If the page contains cached code that has not been
+ * re-validated since it was installed, exit the block early with
+ * LIGHTREC_EXIT_CODE_INV; lightrec_execute() will re-validate the blocks
+ * overlapping the written address and resume execution at this store
+ * opcode, whose page check will then pass. This catches stores that
+ * patch the interior of an already-cached block, which the inline LUT
+ * invalidation cannot detect. The hot path costs a few ALU ops, one
+ * 8-bit load and one normally-not-taken branch. */
+static void rec_store_invalidate_blocks(struct lightrec_cstate *cstate,
+					const struct block *block,
+					u16 offset)
+{
+	struct regcache *reg_cache = cstate->reg_cache;
+	union code c = block->opcode_list[offset].c;
+	jit_state_t *_jit = block->_jit;
+	jit_node_t *no_code;
+	struct regcache_snapshot regs_backup;
+	u8 tmp, tmp2, rs;
+
+	/* Stores that the optimizer proved can never hit code do not need
+	 * the check. Note that this deliberately does not depend on the
+	 * DMA-only invalidation mode: this check is what keeps games that
+	 * patch their own code working in that mode. */
+	if (op_flag_no_invalidate(block->opcode_list[offset].flags))
+		return;
+
+	/* Exiting the block from a delay slot would lose the branch;
+	 * skip the check there. */
+	if (rec_store_in_ds(block, offset))
+		return;
+
+	no_code = rec_store_code_test(cstate, block, offset);
 
 	lightrec_regcache_enter_branch(reg_cache, &regs_backup);
 
@@ -1970,14 +1995,13 @@ static void rec_store_guarded(struct lightrec_cstate *cstate,
 		jit_patch(end_patch);
 }
 
-static void rec_store(struct lightrec_cstate *state,
-		      const struct block *block, u16 offset,
-		      jit_code_t code, jit_code_t swap_code)
+static void rec_store_mode(struct lightrec_cstate *state,
+			   const struct block *block, u16 offset,
+			   jit_code_t code, jit_code_t swap_code)
 {
 	u32 flags = block->opcode_list[offset].flags;
 	u32 mode = LIGHTREC_FLAGS_GET_IO_MODE(flags);
-	bool in_ds = offset > 0 &&
-		has_delay_slot(block->opcode_list[offset - 1].c);
+	bool in_ds = rec_store_in_ds(block, offset);
 	/* In DMA-only invalidation mode, stores normally skip the inline
 	 * LUT invalidation; the per-word code check catches the ones that
 	 * overwrite cached code. That check cannot be emitted for stores
@@ -2056,6 +2080,46 @@ static void rec_store(struct lightrec_cstate *state,
 
 	if (is_swc2)
 		lightrec_discard_reg_if_loaded(state->reg_cache, REG_TEMP);
+}
+
+/* A store in a branch delay slot cannot exit the block to have the blocks
+ * it overwrites re-validated, and the inline invalidation clears only the
+ * entry of the word written: a store into the interior of a cached block
+ * (code loaded over code that ran before, by a byte copy loop whose store
+ * is in the branch's delay slot) would leave that block to run. Where the
+ * word holds cached code the store is done by the generic path, which
+ * invalidates the blocks overlapping it; elsewhere it is as it was. */
+static void rec_store(struct lightrec_cstate *state,
+		      const struct block *block, u16 offset,
+		      jit_code_t code, jit_code_t swap_code)
+{
+	struct regcache *reg_cache = state->reg_cache;
+	jit_state_t *_jit = block->_jit;
+	u32 flags = block->opcode_list[offset].flags;
+	u32 mode = LIGHTREC_FLAGS_GET_IO_MODE(flags);
+	union code c = block->opcode_list[offset].c;
+	struct regcache_snapshot regs_backup;
+	jit_node_t *no_code, *to_end;
+
+	if (!rec_store_in_ds(block, offset) || op_flag_no_invalidate(flags) || c.i.op == OP_SWC2
+	    || (mode != LIGHTREC_IO_RAM && mode != LIGHTREC_IO_RAM_GUARDED
+		&& mode != LIGHTREC_IO_DIRECT)) {
+		rec_store_mode(state, block, offset, code, swap_code);
+		return;
+	}
+
+	no_code = rec_store_code_test(state, block, offset);
+
+	lightrec_regcache_enter_branch(reg_cache, &regs_backup);
+	rec_io(state, block, offset, true, false);
+	lightrec_regcache_leave_branch(reg_cache, &regs_backup);
+
+	to_end = jit_b();
+	jit_patch(no_code);
+
+	rec_store_mode(state, block, offset, code, swap_code);
+
+	jit_patch(to_end);
 }
 
 static void rec_SB(struct lightrec_cstate *state,

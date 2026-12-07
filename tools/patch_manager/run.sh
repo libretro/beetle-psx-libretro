@@ -75,6 +75,10 @@ done
 for dynarec in disabled execute; do
    (cd "$WORK" && ${RUN:-} "$HOST" hook "$CORE" $dynarec) || fail=1
 done
+# a store in a branch delay slot over code the dynarec has compiled
+for dynarec in disabled execute; do
+   (cd "$WORK" && ${RUN:-} "$HOST" dsstore "$CORE" $dynarec) || fail=1
+done
 # the CPU clock option and the devices' time, which is the same without
 # patches
 for dynarec in disabled execute; do

@@ -4496,6 +4496,69 @@ static int hook_mode(const char *core_path, const char *dynarec)
    return failures != 0;
 }
 
+/* The BIOS image's program for stores in branch delay slots:
+ * dsstore_test.S, which says what it leaves in RAM */
+static const uint32_t dsstore_program[] = {
+   0x3C108000u, 0x3C118001u, 0x3C08BFC0u, 0x250800B0u, 0x02204825u, 0x340A0005u,
+   0x8D0B0000u, 0x25080004u, 0xAD2B0000u, 0x254AFFFFu, 0x1540FFFBu, 0x25290004u,
+   0x3C12005Bu, 0x36528D80u, 0x0220F809u, 0x00000000u, 0x2652FFFFu, 0x1640FFFCu,
+   0x00000000u, 0xAE020400u, 0x34130BB8u, 0x00005825u, 0x3C08BFC0u, 0x250800C4u,
+   0x26290004u, 0x340A0004u, 0x910C0000u, 0x25080001u, 0x25290001u, 0x256B0001u,
+   0x254AFFFFu, 0x1540FFFAu, 0xA12CFFFFu, 0x0220F809u, 0x00000000u, 0x2673FFFFu,
+   0x1660FFF1u, 0x00000000u, 0xAE020404u, 0xAE0B040Cu, 0x340D0001u, 0xAE0D0408u,
+   0x1000FFFFu, 0x00000000u, 0x24020001u, 0x24030002u, 0x00431021u, 0x03E00008u,
+   0x00000000u, 0x24030005u, 0x00000000u, 0x00000000u
+};
+
+/* A byte copy loop whose store is in its branch's delay slot overwrites
+ * the interior of a routine the dynarec has compiled: the routine must run
+ * as it was written, and the loop copy all of its bytes. With the
+ * dynarec option at dynarec. */
+static int dsstore_mode(const char *core_path, const char *dynarec)
+{
+   core_handle_t h = CORE_OPEN(core_path);
+   struct core c;
+   const uint8_t *ram;
+   unsigned i;
+
+   if (!h || !core_syms(h, &c))
+   {
+      printf("FAIL: cannot open %s\n", core_path);
+      return 1;
+   }
+   if (!write_bios(dsstore_program,
+            sizeof(dsstore_program) / sizeof(dsstore_program[0]))
+         || !write_disc("pm_lane", "cdrom:SLUS_Z00.0Z;1"))
+   {
+      printf("FAIL: cannot write the BIOS or the disc\n");
+      return 1;
+   }
+   extra_key   = OPT_CPU_DYNAREC;
+   extra_value = dynarec;
+   opt_key     = NULL;
+   opt_value   = NULL;
+   if (!load(&c, "pm_lane.cue"))
+      return 1;
+   ram = (const uint8_t *)c.get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   for (i = 0; ram && i < 600 && rd32(ram, 0x408) != 1; i++)
+      c.run();
+   check(ram && rd32(ram, 0x408) == 1, "the program runs to its end");
+   if (ram)
+   {
+      printf("  result before %u, after %u, bytes copied %u\n",
+            (unsigned)rd32(ram, 0x400), (unsigned)rd32(ram, 0x404),
+            (unsigned)rd32(ram, 0x40C));
+      check(rd32(ram, 0x400) == 3, "the routine returns 1 + 2");
+      check(rd32(ram, 0x40C) == 12000, "the loop copies 12000 bytes");
+      check(rd32(ram, 0x404) == 6,
+            "the routine as the copy left it returns 1 + 5");
+   }
+   unload(&c);
+   extra_key = extra_value = NULL;
+   write_bios(idle_loop, sizeof(idle_loop) / sizeof(idle_loop[0]));
+   return failures != 0;
+}
+
 /* The lane's disc and the picture program as the BIOS, in the directory
  * the host is run in, for a host that cannot write the console's RAM
  * (tools/patch_manager/picture_hw.sh): each of up to four arguments
@@ -4562,6 +4625,8 @@ int main(int argc, char **argv)
       r = picture_mode(argv[2], argv[3]);
    else if (argc == 4 && !strcmp(argv[1], "hook"))
       r = hook_mode(argv[2], argv[3]);
+   else if (argc == 4 && !strcmp(argv[1], "dsstore"))
+      r = dsstore_mode(argv[2], argv[3]);
    else if (argc >= 3 && !strcmp(argv[1], "picture-files"))
       return picture_files(argc - 2, argv + 2);
    else
@@ -4573,6 +4638,7 @@ int main(int argc, char **argv)
             " | wait <core> <serial> <dynarec> | clock <core> <dynarec>"
             " | free <core> <serial> <dynarec> | stock <core> <dynarec>"
             " | picture <core> <dynarec> | hook <core> <dynarec>"
+            " | dsstore <core> <dynarec>"
             " | picture-files <blank:what:lead:picture>...\n",
             argv[0]);
       return 2;
