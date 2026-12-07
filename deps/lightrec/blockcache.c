@@ -360,22 +360,49 @@ struct blockcache * lightrec_blockcache_init(struct lightrec_state *state)
 	return cache;
 }
 
+static inline u32 hash_rotl(u32 x, unsigned int r)
+{
+	return (x << r) | (x >> (32 - r));
+}
+
+#define HASH_P1 0x9E3779B1u
+#define HASH_P2 0x85EBCA77u
+#define HASH_P3 0xC2B2AE3Du
+#define HASH_P4 0x27D4EB2Fu
+
 u32 lightrec_calculate_block_hash(const struct block *block)
 {
 	const u32 *code = block->code;
-	u32 hash = 0xffffffff;
-	unsigned int i;
+	unsigned int n = block->nb_ops, i = 0;
+	u32 hash;
 
-	/* Jenkins one-at-a-time hash algorithm */
-	for (i = 0; i < block->nb_ops; i++) {
-		hash += *code++;
-		hash += (hash << 10);
-		hash ^= (hash >> 6);
+	/* xxHash32's rounds over whole words: four lanes that do not wait
+	 * on each other, where Jenkins' one-at-a-time hash made each word
+	 * wait on the one before. Only compared with itself, never kept */
+	if (n >= 4) {
+		u32 a = HASH_P1 + HASH_P2, b = HASH_P2, c = 0, d = 0 - HASH_P1;
+
+		for (; i + 4 <= n; i += 4) {
+			a = hash_rotl(a + code[i + 0] * HASH_P2, 13) * HASH_P1;
+			b = hash_rotl(b + code[i + 1] * HASH_P2, 13) * HASH_P1;
+			c = hash_rotl(c + code[i + 2] * HASH_P2, 13) * HASH_P1;
+			d = hash_rotl(d + code[i + 3] * HASH_P2, 13) * HASH_P1;
+		}
+		hash = hash_rotl(a, 1) + hash_rotl(b, 7)
+			+ hash_rotl(c, 12) + hash_rotl(d, 18);
+	} else {
+		hash = HASH_P4;
 	}
 
-	hash += (hash << 3);
-	hash ^= (hash >> 11);
-	hash += (hash << 15);
+	hash += n * 4;
+	for (; i < n; i++)
+		hash = hash_rotl(hash + code[i] * HASH_P3, 17) * HASH_P4;
+
+	hash ^= hash >> 15;
+	hash *= HASH_P2;
+	hash ^= hash >> 13;
+	hash *= HASH_P3;
+	hash ^= hash >> 16;
 
 	return hash;
 }
@@ -429,7 +456,17 @@ bool lightrec_block_is_outdated(struct lightrec_state *state, struct block *bloc
 		/* The block was marked as outdated, but the content is still
 		 * the same */
 
-		if (ENABLE_THREADED_COMPILER) {
+		if (block_has_flag(block, BLOCK_NEVER_COMPILE)) {
+			/* Never compiled, so never covered by a block the
+			 * threaded compiler installs entry points for: the
+			 * resolver goes in its slot at once, and the block is
+			 * not hashed again until a write to its words empties
+			 * the slot (the interpreted code of a free range,
+			 * entered at every call and return, was hashed each
+			 * time) */
+			lut_write(state, offset, state->get_next_block);
+			lightrec_mark_block_pages(state, block);
+		} else if (ENABLE_THREADED_COMPILER) {
 			/*
 			 * When compiling a block that covers ours, the threaded
 			 * compiler will set the LUT entries of the various
