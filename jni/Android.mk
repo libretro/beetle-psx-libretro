@@ -54,9 +54,6 @@ ifeq ($(HAVE_HW),1)
 				  -I$(CORE_DIR)/parallel-psx/renderer \
 				  -I$(CORE_DIR)/parallel-psx/khronos/include \
 				  -I$(CORE_DIR)/parallel-psx/glsl/prebuilt \
-				  -I$(CORE_DIR)/parallel-psx/SPIRV-Cross \
-				  -I$(CORE_DIR)/parallel-psx/vulkan/SPIRV-Cross \
-				  -I$(CORE_DIR)/parallel-psx/vulkan/SPIRV-Cross/include \
 				  -I$(CORE_DIR)/parallel-psx/util \
 				  -I$(CORE_DIR)/parallel-psx/volk
 endif

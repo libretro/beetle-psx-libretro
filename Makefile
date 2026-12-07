@@ -649,11 +649,7 @@ CFLAGS   += $(FLAGS)
 # tables (significant size savings on console targets) and so any
 # accidentally-reintroduced throw becomes a hard build failure rather
 # than silent UB.
-#
-# SPIRV-Cross (vendored Khronos library) is converted via its own
-# SPIRV_CROSS_EXCEPTIONS_TO_ASSERTIONS flag, which routes its
-# SPIRV_CROSS_THROW macro through report_and_abort() instead of throw.
-CXXFLAGS += -fno-exceptions -DSPIRV_CROSS_EXCEPTIONS_TO_ASSERTIONS
+CXXFLAGS += -fno-exceptions
 
 ifneq ($(SANITIZER),)
    CFLAGS   := -fsanitize=$(SANITIZER) $(CFLAGS)

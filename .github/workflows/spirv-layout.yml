@@ -1,0 +1,30 @@
+name: SPIR-V module info
+
+# The core does not parse or hash SPIR-V: each prebuilt module's hash and
+# resource layout are generated beside it (<name>.info.inc) by
+# tools/spirv_layout. A shader rebuilt without regenerating them fails here.
+
+on:
+  push:
+    paths:
+      - 'rhi/shaders_vulkan/**'
+      - 'tools/spirv_layout/**'
+      - '.github/workflows/spirv-layout.yml'
+  pull_request:
+    paths:
+      - 'rhi/shaders_vulkan/**'
+      - 'tools/spirv_layout/**'
+      - '.github/workflows/spirv-layout.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Module info matches every prebuilt module
+        run: sh tools/spirv_layout/check.sh

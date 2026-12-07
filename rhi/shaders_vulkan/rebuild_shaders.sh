@@ -158,3 +158,15 @@ mkdir -p prebuilt
 # disabling the check - which is what happened when the band-pass was removed.
 "$GLSLC" -o /dev/null ../../tools/analog/reference_chain.comp
 "$GLSLC" -o /dev/null -DPAL ../../tools/analog/reference_chain.comp
+
+# Module info. The core does not parse or hash SPIR-V: each prebuilt module's
+# hash and its descriptor, push constant and spec constant layout are written
+# beside it as <name>.info.inc and compiled in. CI checks they match.
+CC="${CC:-cc}"
+SPIRV_LAYOUT="$(mktemp -d)/spirv_layout"
+"$CC" -O2 -o "$SPIRV_LAYOUT" ../../tools/spirv_layout/spirv_layout.c || exit 1
+for inc in prebuilt/*.inc; do
+	case "$inc" in *.info.inc) continue ;; esac
+	"$SPIRV_LAYOUT" "$inc" "${inc%.inc}.info.inc" || exit 1
+done
+rm -f "$SPIRV_LAYOUT"
