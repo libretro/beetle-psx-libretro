@@ -10,6 +10,12 @@
  * a device: free code's are made at the time it runs at, which stands
  * still - a load so much before it as the bus adds on the way to the
  * device (cpu_free_read_ts), so that no device is brought past it */
+#undef CPU_RUN_EVENTS
+#if CPU_RUN_FREE
+#define CPU_RUN_EVENTS(ts) cpu_free_events(ts)
+#else
+#define CPU_RUN_EVENTS(ts) PSX_EventHandler(ts)
+#endif
 #undef CPU_WRITE_u8
 #undef CPU_WRITE_u16
 #undef CPU_WRITE_u32
@@ -2172,7 +2178,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
   if (timestamp >= 0 && PC != oldpc)
      print_for_big_ass_debugger(timestamp, PC);
 #endif
- } while(MDFN_LIKELY(PSX_EventHandler(timestamp)));
+ } while(MDFN_LIKELY(CPU_RUN_EVENTS(timestamp)));
 
 #if CPU_RUN_WATCH
  if(MDFN_UNLIKELY(cpu_poll.num))

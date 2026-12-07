@@ -1761,6 +1761,17 @@ bool PSX_ScanStop(const int32_t timestamp)
       && timestamp < e->next->event_time && GPU_ScanOnly(e->event_time);
 }
 
+/* With the console's time kept its run ends where the console's own
+ * frame does, not where the scan's does: the processor's loop, standing
+ * at timestamp after the event that ended it, brings every device there
+ * as the end of a run does */
+void PSX_StockFrameEnd(const int32_t timestamp)
+{
+   GPU_StockFrameEnd = false;
+   GPU_StockEventNow();
+   ForceEventUpdates(timestamp);
+}
+
 void PSX_RequestMLExit(void)
 {
    Running = 0;

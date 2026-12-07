@@ -351,6 +351,7 @@ static int32_t CPU_RunReal(PS_CPU *self, int32_t timestamp_in);
 static int32_t CPU_RunRealFree(PS_CPU *self, int32_t timestamp_in);
 static int32_t CPU_RunGame(PS_CPU *self, int32_t timestamp_in);
 static int32_t CPU_RunFree(PS_CPU *self, int32_t timestamp_in);
+bool CPU_RunLeft;
 
 /* Code the program's time does not pass in: see CPU_SetFreeRanges and
  * CPU_FreeSection */
@@ -2266,6 +2267,16 @@ static int32_t POLL_COLD CPU_PollStep(uint32_t pc, uint32_t new_pc,
 #define GPR_DEPRES_END ReadAbsorb[0] = back; }
 
 /* The run loop without free code: the console's, as it always was */
+/* The events due, and after them the console's own frame end where the
+ * GPU found it (a patch that keeps the console's time) */
+static INLINE bool cpu_free_events(const int32_t timestamp)
+{
+   const bool run = PSX_EventHandler(timestamp);
+   if (MDFN_UNLIKELY(GPU_StockFrameEnd))
+      PSX_StockFrameEnd(timestamp);
+   return run;
+}
+
 /* The time free code's load at a device is made at: its own time less
  * what the load and the bus add before the device is asked */
 static int32_t cpu_free_read_ts(uint32_t address, unsigned bytes)
@@ -2406,12 +2417,17 @@ static int32_t CPU_RunGame(PS_CPU *self, int32_t timestamp_in)
 /* With a disc that has patches: the loops that know free code */
 static int32_t CPU_RunFree(PS_CPU *self, int32_t timestamp_in)
 {
+   int32_t timestamp;
    cpu_run_begin(self);
 #ifdef HAVE_LIGHTREC
    if (psx_dynarec != DYNAREC_DISABLED)
-      return lightrec_plugin_execute_free(self, timestamp_in);
+      timestamp = lightrec_plugin_execute_free(self, timestamp_in);
+   else
 #endif
-   return CPU_RunRealFree(self, timestamp_in);
+   timestamp = CPU_RunRealFree(self, timestamp_in);
+   /* (what brings the devices to the run's end is told so: dma.c) */
+   CPU_RunLeft = true;
+   return timestamp;
 }
 
 /* The console's own, or with a disc that has patches (CPU_SetKeepRAM) the

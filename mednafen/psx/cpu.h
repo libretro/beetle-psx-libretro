@@ -247,6 +247,9 @@ void CPU_KeepRAMWrite(uint32_t address);
 /* The processor is running free code (a free range's or a section's): the
  * GPU and DMA work it starts is free too (gpu.c, dma.c) */
 bool CPU_InFree(void);
+/* The processor has returned from a run with a disc that has patches, and
+ * the devices have not been brought to its end yet */
+extern bool CPU_RunLeft;
 /* Free code can run at all (a disc that has patches, CPU_SetKeepRAM): what
  * the GPU and DMA do for it is looked at only then */
 extern bool cpu_free_capable;

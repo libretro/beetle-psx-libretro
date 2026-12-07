@@ -15,6 +15,9 @@
  * interrupt came at and root counter 2 then; the reads until ready;
  * root counters 0, 1 (horizontal blanks) and 2 after them; the count of
  * root counter 2's interrupts; GPUSTAT.
+ * With bit 2 of the word at 0x408 the drawing is a linked list of 64
+ * fills sent by DMA, and the reads counted are first those of the
+ * channel's control until the transfer is over.
  * With bit 0 of the word at 0x408 each turn of its wait for the next
  * vertical blank opens and closes a free section; with bit 1 too it
  * reads in the section a register of every device: the three root
@@ -85,6 +88,30 @@ main:	lui	$t0, 0x1f80
 	sw	$zero, 0x1070($t0)
 	ori	$v0, $zero, 0x41
 	sw	$v0, 0x1074($t0)
+	/* a list of 64 fills for the GPU's DMA, at 0x2000: long enough for
+	 * its transfer to meet the GPU's events at their own times */
+	li	$v0, 0x04000002
+	sw	$v0, 0x1814($t0)
+	li	$v0, 0x07654b21
+	sw	$v0, 0x10f0($t0)
+	ori	$a0, $t2, 0x2000
+	ori	$a1, $zero, 64
+	lui	$a2, 0x0300
+	ori	$a3, $zero, 0x2010
+list:	or	$v0, $a2, $a3
+	sw	$v0, 0($a0)
+	li	$v0, 0x02404040
+	sw	$v0, 4($a0)
+	ori	$v0, $zero, 0x200
+	sw	$v0, 8($a0)
+	li	$v0, 0x00400040
+	sw	$v0, 12($a0)
+	addiu	$a0, $a0, 16
+	addiu	$a1, $a1, -1
+	bnez	$a1, list
+	addiu	$a3, $a3, 16
+	li	$v0, 0x03ffffff
+	sw	$v0, -16($a0)
 	li	$v0, 0x00400401
 	mtc0	$v0, $12
 	move	$s7, $zero
@@ -132,7 +159,26 @@ nosec:	lw	$v0, 0x400($t2)
 	lw	$v1, 0($a0)
 	nop
 	sw	$v1, 0x1104($t0)
-	li	$v0, 0x02000080
+	lw	$v0, 0x408($t2)
+	move	$v1, $zero
+	andi	$v0, $v0, 4
+	beqz	$v0, fills
+	nop
+	/* the list by DMA, and the reads of its channel until it is done */
+	ori	$v0, $zero, 0x2000
+	sw	$v0, 0x10a0($t0)
+	sw	$zero, 0x10a4($t0)
+	li	$v0, 0x01000401
+	sw	$v0, 0x10a8($t0)
+dma:	lw	$v0, 0x10a8($t0)
+	addiu	$v1, $v1, 1
+	srl	$v0, $v0, 24
+	andi	$v0, $v0, 1
+	bnez	$v0, dma
+	nop
+	b	poll
+	nop
+fills:	li	$v0, 0x02000080
 	sw	$v0, 0x1810($t0)
 	sw	$zero, 0x1810($t0)
 	li	$v0, 0x00f00140
@@ -143,7 +189,6 @@ nosec:	lw	$v0, 0x400($t2)
 	sw	$v0, 0x1810($t0)
 	li	$v0, 0x00400040
 	sw	$v0, 0x1810($t0)
-	move	$v1, $zero
 poll:	lw	$v0, 0x1814($t0)
 	addiu	$v1, $v1, 1
 	srl	$v0, $v0, 26

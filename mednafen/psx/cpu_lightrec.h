@@ -351,7 +351,11 @@ static int32_t LR_NAME(lightrec_plugin_execute)(PS_CPU *self, int32_t timestamp)
          /* Handle software interrupts */
          PC = CPU_Exception(EXCEPTION_INT, PC, PC, 0);
       }
+#if LR_FREE
+   } while (MDFN_LIKELY(cpu_free_events(timestamp)));
+#else
    } while (MDFN_LIKELY(PSX_EventHandler(timestamp)));
+#endif
 
    memcpy(&s_cpu.GPR_full,lightrec_regs->gpr,sizeof(lightrec_regs->gpr));
 

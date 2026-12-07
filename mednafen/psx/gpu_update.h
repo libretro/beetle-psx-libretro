@@ -13,7 +13,10 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
    const uint32_t dmw = 2800 / DotClockRatios[dmc];   /* Must be <= 768 */
    int32_t sys_clocks = sys_timestamp - GPU.lastts;
 
-   if(!sys_clocks)
+   /* (nothing to do: but the console's side may be behind the scan's,
+    * and something that brings the GPU up to date is asking) */
+   if(!sys_clocks && !(GPU_UPDATE_STOCK && gpu_stock.on && gpu_stock.pend
+            && mode != GPU_UPD_EVENT))
       goto TheEnd;
 
    if (GPU_UPDATE_STOCK && gpu_stock.on)

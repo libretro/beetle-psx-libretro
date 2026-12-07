@@ -2616,27 +2616,37 @@ static const uint32_t stock_irq_program[] = {
    0x401A7000u, 0x00000000u, 0x03400008u, 0x42000010u, 0x3C081F80u, 0x3C0A8000u,
    0xAD001814u, 0x3C020800u, 0x34420001u, 0xAD021814u, 0x3C020300u, 0xAD021814u,
    0x34023000u, 0xAD021128u, 0x34020258u, 0xAD021124u, 0x34020100u, 0xAD021114u,
-   0xAD001070u, 0x34020041u, 0xAD021074u, 0x3C020040u, 0x34420401u, 0x40826000u,
-   0x0000B825u, 0x8D450408u, 0x00000000u, 0x30A20001u, 0x10400017u, 0x00000000u,
-   0x34020001u, 0xAD022068u, 0x30A20002u, 0x10400011u, 0x00000000u, 0x8D021100u,
-   0x8D021110u, 0x8D021120u, 0x95021DAAu, 0x8D021C00u, 0x91021800u, 0x8D021800u,
-   0x8D021070u, 0x8D021074u, 0x8D0210F0u, 0x8D0210F4u, 0x8D021814u, 0x8D021824u,
-   0x95021044u, 0x95021054u, 0x00000000u, 0xAD002068u, 0x8D420400u, 0x00000000u,
-   0x1057FFE2u, 0x00000000u, 0x0040B825u, 0x2EE30040u, 0x1060FFDEu, 0x00000000u,
-   0x0017B140u, 0x02CAB021u, 0x32E30003u, 0x00031880u, 0x3C04BFC0u, 0x248403C8u,
-   0x00832021u, 0x8C830000u, 0x00000000u, 0xAD031104u, 0x3C020200u, 0x34420080u,
-   0xAD021810u, 0xAD001810u, 0x3C0200F0u, 0x34420140u, 0xAD021810u, 0x3C020200u,
-   0x34428000u, 0xAD021810u, 0x34020200u, 0xAD021810u, 0x3C020040u, 0x34420040u,
-   0xAD021810u, 0x00001825u, 0x8D021814u, 0x24630001u, 0x00021682u, 0x30420001u,
-   0x1040FFFBu, 0x00000000u, 0xAEC31008u, 0x8D021100u, 0x00000000u, 0xAEC2100Cu,
-   0x8D021110u, 0x00000000u, 0xAEC21010u, 0x8D021120u, 0x00000000u, 0xAEC21014u,
-   0x8D420404u, 0x00000000u, 0xAEC21018u, 0x8D021814u, 0x00000000u, 0xAEC2101Cu,
-   0x1000FFACu, 0x00000000u, 0x00000000u, 0x00000100u, 0x00000103u, 0x00000105u,
-   0x00000000u, 0x00000000u
+   0xAD001070u, 0x34020041u, 0xAD021074u, 0x3C020400u, 0x34420002u, 0xAD021814u,
+   0x3C020765u, 0x34424B21u, 0xAD0210F0u, 0x35442000u, 0x34050040u, 0x3C060300u,
+   0x34072010u, 0x00C71025u, 0xAC820000u, 0x3C020240u, 0x34424040u, 0xAC820004u,
+   0x34020200u, 0xAC820008u, 0x3C020040u, 0x34420040u, 0xAC82000Cu, 0x24840010u,
+   0x24A5FFFFu, 0x14A0FFF3u, 0x24E70010u, 0x3C0203FFu, 0x3442FFFFu, 0xAC82FFF0u,
+   0x3C020040u, 0x34420401u, 0x40826000u, 0x0000B825u, 0x8D450408u, 0x00000000u,
+   0x30A20001u, 0x10400017u, 0x00000000u, 0x34020001u, 0xAD022068u, 0x30A20002u,
+   0x10400011u, 0x00000000u, 0x8D021100u, 0x8D021110u, 0x8D021120u, 0x95021DAAu,
+   0x8D021C00u, 0x91021800u, 0x8D021800u, 0x8D021070u, 0x8D021074u, 0x8D0210F0u,
+   0x8D0210F4u, 0x8D021814u, 0x8D021824u, 0x95021044u, 0x95021054u, 0x00000000u,
+   0xAD002068u, 0x8D420400u, 0x00000000u, 0x1057FFE2u, 0x00000000u, 0x0040B825u,
+   0x2EE30040u, 0x1060FFDEu, 0x00000000u, 0x0017B140u, 0x02CAB021u, 0x32E30003u,
+   0x00031880u, 0x3C04BFC0u, 0x2484047Cu, 0x00832021u, 0x8C830000u, 0x00000000u,
+   0xAD031104u, 0x8D420408u, 0x00001825u, 0x30420004u, 0x1040000Fu, 0x00000000u,
+   0x34022000u, 0xAD0210A0u, 0xAD0010A4u, 0x3C020100u, 0x34420401u, 0xAD0210A8u,
+   0x8D0210A8u, 0x24630001u, 0x00021602u, 0x30420001u, 0x1440FFFBu, 0x00000000u,
+   0x10000010u, 0x00000000u, 0x3C020200u, 0x34420080u, 0xAD021810u, 0xAD001810u,
+   0x3C0200F0u, 0x34420140u, 0xAD021810u, 0x3C020200u, 0x34428000u, 0xAD021810u,
+   0x34020200u, 0xAD021810u, 0x3C020040u, 0x34420040u, 0xAD021810u, 0x8D021814u,
+   0x24630001u, 0x00021682u, 0x30420001u, 0x1040FFFBu, 0x00000000u, 0xAEC31008u,
+   0x8D021100u, 0x00000000u, 0xAEC2100Cu, 0x8D021110u, 0x00000000u, 0xAEC21010u,
+   0x8D021120u, 0x00000000u, 0xAEC21014u, 0x8D420404u, 0x00000000u, 0xAEC21018u,
+   0x8D021814u, 0x00000000u, 0xAEC2101Cu, 0x1000FF9Au, 0x00000000u, 0x00000000u,
+   0x00000100u, 0x00000103u, 0x00000105u, 0x00000000u
 };
 
 #define STOCK_IRQ_LOG   0x1000u
 #define STOCK_IRQ_BYTES (64u * 32u)
+
+/* (the program's word at 0x408, for the runs that follow) */
+static uint32_t stock_irq_what;
 
 static int stock_irq_run(struct core *c, const char *cue, const char *value,
       uint8_t *log)
@@ -2651,6 +2661,8 @@ static int stock_irq_run(struct core *c, const char *cue, const char *value,
    ram = (const uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
    if (!ram)
       return 0;
+   wr32((uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM), 0x408,
+         stock_irq_what);
    for (i = 0; i < 400 && rd32(ram, 0x400) < 66; i++)
       c->run();
    memcpy(log, ram + STOCK_IRQ_LOG, STOCK_IRQ_BYTES);
@@ -2660,10 +2672,9 @@ static int stock_irq_run(struct core *c, const char *cue, const char *value,
    return ok;
 }
 
-/* The fields of a that are not b's; but: with the patch off root counter
- * 0 is not compared in the fields the program has it count dots */
+/* The fields of a that are not b's */
 static unsigned stock_irq_differ(const uint8_t *a, const uint8_t *b,
-      const char *value, int but)
+      const char *value)
 {
    unsigned f, w, differ = 0;
 
@@ -2671,8 +2682,7 @@ static unsigned stock_irq_differ(const uint8_t *a, const uint8_t *b,
    {
       int same = 1;
       for (w = 0; w < 8; w++)
-         if (rd32(a, 32 * f + 4 * w) != rd32(b, 32 * f + 4 * w)
-               && !(but && w == 3 && (f & 1)))
+         if (rd32(a, 32 * f + 4 * w) != rd32(b, 32 * f + 4 * w))
             same = 0;
       if (same)
          continue;
@@ -2704,19 +2714,19 @@ static void stock_irq_disc(struct core *c, const char *cue, int pal,
          "the program runs its fields with the patch off");
    /* a picture a field: the setting whose scan is the console's */
    check(stock_irq_run(c, cue, pal ? "50" : "60", own)
-         && (!stock_irq_differ(off, own, pal ? "50" : "60", 1) || !exact),
+         && (!stock_irq_differ(off, own, pal ? "50" : "60") || !exact),
          "a field's interrupts, counters and drawing time are the"
          " console's with the patch in");
    for (i = 0; i < 3; i++)
    {
       const char *value = pal ? palv[i] : ntsc[i];
       check(stock_irq_run(c, cue, value, at)
-            && !stock_irq_differ(own, at, value, 0),
+            && !stock_irq_differ(own, at, value),
             "and the same at a setting with more pictures than fields");
    }
    /* nothing of the game before is left in the core */
    check(stock_irq_run(c, cue, NULL, at)
-         && !stock_irq_differ(off, at, "off again", 0),
+         && !stock_irq_differ(off, at, "off again"),
          "the patch off again is the console as it was");
 }
 
@@ -2833,6 +2843,10 @@ static int stock_mode(const char *core_path, const char *dynarec)
    free_read_test(&c, "120");
    stock_irq_disc(&c, "pm_lane.cue", 0, !strcmp(dynarec, "disabled"));
    stock_irq_disc(&c, "pm_lane_pal.cue", 1, !strcmp(dynarec, "disabled"));
+   /* and with the drawing sent as a linked list by DMA */
+   stock_irq_what = 4;
+   stock_irq_disc(&c, "pm_lane.cue", 0, !strcmp(dynarec, "disabled"));
+   stock_irq_what = 0;
    extra_key = extra_value = NULL;
    opt_key   = NULL;
    write_bios(idle_loop, sizeof(idle_loop) / sizeof(idle_loop[0]));

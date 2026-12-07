@@ -502,6 +502,12 @@ bool GPU_StockTime(void);
 /* The GPU's event at event_time is the scan's own line end and nothing
  * of the console's */
 bool GPU_ScanOnly(const int32_t event_time);
+/* The console's own frame ended at the event just run (set by the GPU,
+ * taken by the processor's loop: PSX_StockFrameEnd); the GPU's next event
+ * call is the console's own; the clocks the DMA is owed (dma.c) */
+extern bool GPU_StockFrameEnd;
+void GPU_StockEventNow(void);
+int32_t *GPU_StockDMACarry(void);
 /* The free lane is in the GPU */
 bool GPU_FreeLane(void);
 /* Free code can run (a disc that has patches: cpu.h) or cannot: the

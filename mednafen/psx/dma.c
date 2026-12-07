@@ -1040,6 +1040,30 @@ static void DMA_WriteFree(const int32_t timestamp, uint32_t A, uint32_t V)
 
 static int32_t DMA_UpdateLanes(const int32_t timestamp)
 {
+   int32_t *carry = GPU_StockDMACarry();
+
+   /* The update that brings the devices to a run's end. With the
+    * console's time kept a run ends where the scan's frame does, which is
+    * no moment of the console's: the channels do no work there, and the
+    * clocks they are owed go to the next update. (Where the console's own
+    * run ends they have just been brought there: PSX_StockFrameEnd) */
+   if (MDFN_UNLIKELY(CPU_RunLeft))
+   {
+      CPU_RunLeft = false;
+      if (GPU_StockTime())
+      {
+         int32_t left;
+         *carry += timestamp - lastts;
+         lastts  = timestamp;
+         left    = CalcNextEvent(0x10000000) - *carry;
+         return timestamp + (left < 1 ? 1 : left);
+      }
+   }
+   if (*carry)
+   {
+      lastts -= *carry;
+      *carry  = 0;
+   }
    GPU_GameTime(timestamp);
    return DMA_UpdateInt(timestamp, true);
 }

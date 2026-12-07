@@ -1648,6 +1648,9 @@ static struct
    uint32_t line_y;      /* as DisplayFB_CurLineYReadout */
    int32_t  pend;        /* system clocks its side has not been given */
    int32_t  left;        /* system clocks to its next event */
+   int32_t  dma_carry;   /* system clocks the DMA was not given at a run's
+                          * end (DMA_UpdateLanes) */
+   bool     zero;        /* its scanline 0 has come since its frame's end */
    uint8_t  line_phase;
    uint8_t  phase_change;
    uint8_t  field;
@@ -1667,6 +1670,7 @@ void GPU_SetStockTime(bool on)
    {
       gpu_stock.pend         = 0;
       gpu_stock.left         = 0;
+      gpu_stock.zero         = GPU.sl_zero_reached;
       gpu_stock.clocks       = GPU.GPUClockCounter;
       gpu_stock.line_clocks  = GPU.LineClockCounter;
       gpu_stock.dot_clocks   = GPU.DotClockCounter;
@@ -1700,6 +1704,22 @@ void GPU_SetStockTime(bool on)
 bool GPU_StockTime(void)
 {
    return gpu_stock.on;
+}
+
+/* The console's own frame has ended: its run would end here, with every
+ * device brought to the processor's time and the GPU's event made from
+ * there. The processor's loop does the same where it next stands
+ * (PSX_StockFrameEnd), the GPU's event the console's own this once */
+bool GPU_StockFrameEnd;
+
+void GPU_StockEventNow(void)
+{
+   gpu_stock.left = 0;
+}
+
+int32_t *GPU_StockDMACarry(void)
+{
+   return &gpu_stock.dma_carry;
 }
 
 bool GPU_ScanOnly(const int32_t event_time)
@@ -1739,11 +1759,21 @@ static void gpu_stock_line_end(const int32_t sys_timestamp)
       gpu_stock.scanline     = (gpu_stock.scanline + 1) % gpu_stock.lines;
       gpu_stock.phase_change = !gpu_stock.phase_change;
 
+      /* its frame's end, where the console's run ends (GPU_UpdateInt's
+       * three places) */
+      if (gpu_stock.zero
+            && (   gpu_stock.scanline == (GPU.HardwarePALType ? 308u : 256u)
+                || gpu_stock.scanline == gpu_stock.lines - 1))
+      {
+         gpu_stock.zero     = false;
+         GPU_StockFrameEnd  = true;
+      }
       if (gpu_stock.scanline == gpu_stock.lines - 1)
          gpu_stock.field = (GPU.DisplayMode & DISP_INTERLACED)
             ? !gpu_stock.field : 0;
       if (gpu_stock.scanline == 0)
       {
+         gpu_stock.zero = true;
          if (GPU.DisplayMode & DISP_INTERLACED)
             gpu_stock.lines = ((GPU.DisplayMode & DISP_PAL) ? 313 : 263)
                - gpu_stock.field;
@@ -1755,6 +1785,12 @@ static void gpu_stock_line_end(const int32_t sys_timestamp)
       }
       if (gpu_stock.scanline == GPU.VertEnd && !gpu_stock.in_vblank)
       {
+         if (gpu_stock.zero
+               && gpu_stock.scanline >= (GPU.HardwarePALType ? 260u : 232u))
+         {
+            gpu_stock.zero    = false;
+            GPU_StockFrameEnd = true;
+         }
          gpu_stock.in_vblank = true;
          gpu_stock.y_offset  = 0;
          gpu_stock.readout   = (GPU.DisplayMode & 0x24) == 0x24
@@ -4106,7 +4142,7 @@ void GPU_GameTime(const int32_t sys_timestamp)
 {
    gpu_lane_set(false);
    /* (the DMA's own update of the GPU then finds it there) */
-   if (gpu_stock.on && sys_timestamp > GPU.lastts)
+   if (gpu_stock.on && (sys_timestamp > GPU.lastts || gpu_stock.pend))
       GPU_UpdateIntStock(sys_timestamp, GPU_UPD_PASSIVE);
 }
 
@@ -4143,6 +4179,8 @@ static int GPU_StateActionLanes(StateMem *sm, int load, int data_only)
       SFVARN(gpu_stock.in_vblank, "in_vblank"),
       SFVARN(gpu_stock.pend, "pend"),
       SFVARN(gpu_stock.left, "left"),
+      SFVARN(gpu_stock.dma_carry, "dma_carry"),
+      SFVARN(gpu_stock.zero, "zero"),
       SFEND
    };
    int ret;
@@ -4156,8 +4194,14 @@ static int GPU_StateActionLanes(StateMem *sm, int load, int data_only)
       gpu_stock.on   = false;
       gpu_stock.pend = 0;
       gpu_stock.left = 0;
+      gpu_stock.zero = false;
+      GPU_StockFrameEnd = false;
       ret &= MDFNSS_StateActionOptional(sm, load, data_only, StockRegs,
             "GPUSTOCK");
+      /* (a state is taken at a run's end: what brings the devices to
+       * the time after its load is that same moment's) */
+      if (gpu_stock.on)
+         CPU_RunLeft = true;
    }
    else if (gpu_stock.on)
       ret &= MDFNSS_StateAction(sm, load, data_only, StockRegs, "GPUSTOCK");
@@ -4181,6 +4225,7 @@ void GPU_SetFreeCapable(bool capable)
    gpu_lane_reset();
    /* (nothing of a game before is kept) */
    memset(&gpu_stock, 0, sizeof(gpu_stock));
+   GPU_StockFrameEnd = false;
    GPU_Write       = capable ? GPU_WriteLanes : GPU_WriteGame;
    GPU_Read        = capable ? GPU_ReadLanes : GPU_ReadGame;
    GPU_Update         = capable ? GPU_UpdateLanes : GPU_UpdateGame;

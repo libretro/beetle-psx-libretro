@@ -162,7 +162,14 @@ options only while a disc that has patches is loaded.
   at them: the console's lines, the drawing time and the commands
   waiting for it are brought on only at the console's own events
   (`gpu_stock.left`), and a dynarec does not look for interrupts where
-  it stopped for the scan alone (`PSX_ScanStop`). The scan's rate is
+  it stopped for the scan alone (`PSX_ScanStop`). What asks the GPU
+  to be up to date between them (the DMA) gets the console's side too.
+  A run of the console ends at its own frame's end, with every device
+  brought to the processor's time: with the console's time kept that
+  moment is found on the console's own lines and done from the
+  processor's loop (`PSX_StockFrameEnd`), and the end of a `retro_run`,
+  which is the scan's, leaves the DMA's channels where they were
+  (`DMA_UpdateLanes`). The scan's rate is
   a whole ratio of pictures to the console's fields (`presents`,
   `present_fields`; 3 in 2 for 90). The
   frontend is told the setting's rate and the sample rate that plays the
