@@ -416,11 +416,39 @@ static const patch_manager_write_t scus94163_battle_writes[] = {
    {0x800D32ACu, BT_POST_EMIT, 0x03E00008u},
 };
 
+/* The minigames' pictures between ticks (scus94163/mg_fps.S): in their
+ * own part of patch memory, put in with each minigame's words */
+#include "scus94163/mg_code.h"
+#define MG_GB_LAST  JAL(MG_CODE + 0x00)
+#define MG_GB_PART1 JAL(MG_CODE + 0x08)
+#define MG_GB_PART2 JAL(MG_CODE + 0x10)
+#define MG_GB_PART3 JAL(MG_CODE + 0x18)
+#define MG_GB_PART4 JAL(MG_CODE + 0x20)
+#define MG_GB_MODEL JAL(MG_CODE + 0x28)
+#define MG_GB_VSYNC JAL(MG_CODE + 0x30)
+
+/* The motorcycle (MINI/HIGHWAY.BIN): its loop's last routine, before
+ * which what the tick drew with is kept, and its VSync(2), after its
+ * DrawSync(0), where the pictures between its ticks are built
+ * (scus94163/mg_gbike.c); and the riders', the effects' and the bodies'
+ * drawing calls, kept as each tick makes them */
+static const patch_manager_write_t scus94163_gbike_writes[] = {
+   {0x800A0278u, MG_GB_LAST,  0x0C02ADCEu},
+   {0x800A0288u, MG_GB_VSYNC, 0x0C00F3B7u},
+   {0x800A97E8u, MG_GB_PART1, 0x0C028AB7u},
+   {0x800A9C34u, MG_GB_PART2, 0x0C028AB7u},
+   {0x800A9DC8u, MG_GB_PART3, 0x0C028AB7u},
+   {0x800B0594u, MG_GB_PART4, 0x0C028AB7u},
+   {0x800AFE4Cu, MG_GB_MODEL, 0x0C02C4ACu}
+};
+
 static const patch_manager_group_t scus94163_fps_groups[] = {
    {scus94163_build_writes, COUNT(scus94163_build_writes), {0u, 0u},
       NULL, 0, 0},
    {scus94163_battle_writes, COUNT(scus94163_battle_writes), {0u, 0u},
-      bt_fps_code, BT_FPS_CODE, COUNT(bt_fps_code)}
+      bt_fps_code, BT_FPS_CODE, COUNT(bt_fps_code)},
+   {scus94163_gbike_writes, COUNT(scus94163_gbike_writes), {0u, 0u},
+      mg_code, MG_CODE, COUNT(mg_code)}
 };
 #define FF_GROUPS scus94163_fps_groups, COUNT(scus94163_fps_groups)
 
