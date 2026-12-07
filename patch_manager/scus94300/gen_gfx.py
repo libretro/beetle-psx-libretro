@@ -23,6 +23,20 @@ print("/* Made by build.sh from rr_gfx.c and rr_gfx_stubs.S: do not edit. */")
 print("#define RR_GFX_STATE 0x%08Xu" % syms["rr_gfx"])
 print("#define RR_GFX_STATE_WORDS %uu" % ((syms["rr_gfx_state_end"] - syms["rr_gfx"]) // 4))
 print("#define RR_GFX_CODE 0x%08Xu" % base)
+# the stubs of rr_gfx_cull.S, by the game's word each takes the place of
+for name in sorted(n for n in syms if n.startswith("rr_gfx_cull_")):
+    print("#define RR_GFX_CULL_%s 0x%08Xu" % (name[12:].upper(), syms[name]))
+# each stub of the cull file goes back to the word 8 bytes after the one
+# it takes the place of, and nowhere else
+words = struct.unpack("<%dI" % (len(code) // 4), code)
+stubs = sorted((syms[n], n) for n in syms if n.startswith("rr_gfx_cull_"))
+for k, (start, name) in enumerate(stubs):
+    end = stubs[k + 1][0] if k + 1 < len(stubs) else start + 0x80
+    site = int(name[len("rr_gfx_cull_"):], 16)
+    jumps = [w for w in words[(start - base) // 4:(end - base) // 4]
+             if (w >> 26) == 2]
+    if len(jumps) != 1 or (0x80000000 | ((jumps[0] & 0x3FFFFFF) << 2)) != site + 8:
+        sys.exit("%s does not go back to the word after the next" % name)
 print("static const uint32_t rr_gfx_code[] = {")
 words = struct.unpack("<%dI" % (len(code) // 4), code)
 for i in range(0, len(words), 6):
