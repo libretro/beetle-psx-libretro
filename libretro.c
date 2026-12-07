@@ -1802,6 +1802,15 @@ void MDFN_FASTCALL PSX_MemWrite8(int32_t timestamp, uint32_t A, uint32_t V)
 {
    if(A < 0x00800000)                       { MASMEM_WriteU8(MainRAM, A & 0x1FFFFF, V); return; }
    if(A >= 0x1FC00000 && A <= (0x1FC00000 + bios_addr_mask))   return;
+   /* Patch memory (PSX_MemRead8): a store there runs no events from free
+    * code, the game's own run those due */
+   if((A - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE && PatchMem)
+   {
+      if(!CPU_InFree() && timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
+         PSX_EventHandler(timestamp);
+      MASMEM_WriteU8(PatchMem, PATCH_MEM_OFFSET(A), V);
+      return;
+   }
    if(timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
       PSX_EventHandler(timestamp);
    if(A >= 0x1F801000 && A <= 0x1F802FFF)
@@ -1819,14 +1828,21 @@ void MDFN_FASTCALL PSX_MemWrite8(int32_t timestamp, uint32_t A, uint32_t V)
    }
    if(A >= 0x1F000000 && A <= 0x1F7FFFFF)   return;
    if(A == 0xFFFE0130)                      CPU_SetBIU(PSX_CPU, V);
-   /* past everything a console answers at, as nothing else is reached */
-   else if((A - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE && PatchMem)    MASMEM_WriteU8(PatchMem, PATCH_MEM_OFFSET(A), V);
 }
 
 void MDFN_FASTCALL PSX_MemWrite16(int32_t timestamp, uint32_t A, uint32_t V)
 {
    if(A < 0x00800000)                       { MASMEM_WriteU16(MainRAM, A & 0x1FFFFF, V); return; }
    if(A >= 0x1FC00000 && A <= (0x1FC00000 + bios_addr_mask))   return;
+   /* Patch memory (PSX_MemRead8): a store there runs no events from free
+    * code, the game's own run those due */
+   if((A - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE && PatchMem)
+   {
+      if(!CPU_InFree() && timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
+         PSX_EventHandler(timestamp);
+      MASMEM_WriteU16(PatchMem, PATCH_MEM_OFFSET(A), V);
+      return;
+   }
    if(timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
       PSX_EventHandler(timestamp);
    if(A >= 0x1F801000 && A <= 0x1F802FFF)
@@ -1844,14 +1860,21 @@ void MDFN_FASTCALL PSX_MemWrite16(int32_t timestamp, uint32_t A, uint32_t V)
    }
    if(A >= 0x1F000000 && A <= 0x1F7FFFFF)   return;
    if(A == 0xFFFE0130)                      CPU_SetBIU(PSX_CPU, V);
-   /* past everything a console answers at, as nothing else is reached */
-   else if((A - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE && PatchMem)    MASMEM_WriteU16(PatchMem, PATCH_MEM_OFFSET(A), V);
 }
 
 void MDFN_FASTCALL PSX_MemWrite24(int32_t timestamp, uint32_t A, uint32_t V)
 {
    if(A < 0x00800000)                       { MASMEM_WriteU24(MainRAM, A & 0x1FFFFF, V); return; }
    if(A >= 0x1FC00000 && A <= (0x1FC00000 + bios_addr_mask))   return;
+   /* Patch memory (PSX_MemRead8): a store there runs no events from free
+    * code, the game's own run those due */
+   if((A - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE && PatchMem)
+   {
+      if(!CPU_InFree() && timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
+         PSX_EventHandler(timestamp);
+      MASMEM_WriteU24(PatchMem, PATCH_MEM_OFFSET(A), V);
+      return;
+   }
    if(timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
       PSX_EventHandler(timestamp);
    if(A >= 0x1F801000 && A <= 0x1F802FFF)
@@ -1869,14 +1892,21 @@ void MDFN_FASTCALL PSX_MemWrite24(int32_t timestamp, uint32_t A, uint32_t V)
    }
    if(A >= 0x1F000000 && A <= 0x1F7FFFFF)   return;
    if(A == 0xFFFE0130)                      CPU_SetBIU(PSX_CPU, V);
-   /* past everything a console answers at, as nothing else is reached */
-   else if((A - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE && PatchMem)    MASMEM_WriteU24(PatchMem, PATCH_MEM_OFFSET(A), V);
 }
 
 void MDFN_FASTCALL PSX_MemWrite32(int32_t timestamp, uint32_t A, uint32_t V)
 {
    if(A < 0x00800000)                       { MASMEM_WriteU32(MainRAM, A & 0x1FFFFF, V); return; }
    if(A >= 0x1FC00000 && A <= (0x1FC00000 + bios_addr_mask))   return;
+   /* Patch memory (PSX_MemRead8): a store there runs no events from free
+    * code, the game's own run those due */
+   if((A - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE && PatchMem)
+   {
+      if(!CPU_InFree() && timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
+         PSX_EventHandler(timestamp);
+      MASMEM_WriteU32(PatchMem, PATCH_MEM_OFFSET(A), V);
+      return;
+   }
    if(timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
       PSX_EventHandler(timestamp);
    if(A >= 0x1F801000 && A <= 0x1F802FFF)
@@ -1899,8 +1929,6 @@ void MDFN_FASTCALL PSX_MemWrite32(int32_t timestamp, uint32_t A, uint32_t V)
    }
    if(A >= 0x1F000000 && A <= 0x1F7FFFFF)   return;
    if(A == 0xFFFE0130)                      CPU_SetBIU(PSX_CPU, V);
-   /* past everything a console answers at, as nothing else is reached */
-   else if((A - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE && PatchMem)    MASMEM_WriteU32(PatchMem, PATCH_MEM_OFFSET(A), V);
 }
 
 /* What PSX_MemRead8 to 32 add to the time on the way to the device a
@@ -1938,6 +1966,17 @@ uint8_t MDFN_FASTCALL PSX_MemRead8(int32_t *timestamp, uint32_t A)
    }
    if(A >= 0x1FC00000 && A <= (0x1FC00000 + bios_addr_mask))
       return MASMEM_ReadU8(BIOSROM, A & bios_addr_mask);
+   /* Patch memory, past everything a console answers at. A load there
+    * takes no time and runs no events: free code's time stands still, and
+    * the events due at it are run where the game's code next is. The
+    * game's own loads there (patch_manager.h) run the events due, as on a
+    * console, which answers 0 there at no cost */
+   if((A - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE && PatchMem)
+   {
+      if(!CPU_InFree() && *timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
+         PSX_EventHandler(*timestamp);
+      return MASMEM_ReadU8(PatchMem, PATCH_MEM_OFFSET(A));
+   }
    if(*timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
       PSX_EventHandler(*timestamp);
    if(A >= 0x1F801000 && A <= 0x1F802FFF)
@@ -1973,13 +2012,6 @@ uint8_t MDFN_FASTCALL PSX_MemRead8(int32_t *timestamp, uint32_t A)
    }
    if(A == 0xFFFE0130)
       return CPU_GetBIU(PSX_CPU);
-   /* past everything a console answers at, as nothing else is reached */
-   if((A - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE && PatchMem)
-   {
-      if (!psx_gte_overclock)
-         *timestamp += 3;
-      return MASMEM_ReadU8(PatchMem, PATCH_MEM_OFFSET(A));
-   }
    return 0;
 }
 
@@ -1995,6 +2027,17 @@ uint16_t MDFN_FASTCALL PSX_MemRead16(int32_t *timestamp, uint32_t A)
    }
    if(A >= 0x1FC00000 && A <= (0x1FC00000 + bios_addr_mask))
       return MASMEM_ReadU16(BIOSROM, A & bios_addr_mask);
+   /* Patch memory, past everything a console answers at. A load there
+    * takes no time and runs no events: free code's time stands still, and
+    * the events due at it are run where the game's code next is. The
+    * game's own loads there (patch_manager.h) run the events due, as on a
+    * console, which answers 0 there at no cost */
+   if((A - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE && PatchMem)
+   {
+      if(!CPU_InFree() && *timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
+         PSX_EventHandler(*timestamp);
+      return MASMEM_ReadU16(PatchMem, PATCH_MEM_OFFSET(A));
+   }
    if(*timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
       PSX_EventHandler(*timestamp);
    if(A >= 0x1F801000 && A <= 0x1F802FFF)
@@ -2039,13 +2082,6 @@ uint16_t MDFN_FASTCALL PSX_MemRead16(int32_t *timestamp, uint32_t A)
    }
    if(A == 0xFFFE0130)
       return CPU_GetBIU(PSX_CPU);
-   /* past everything a console answers at, as nothing else is reached */
-   if((A - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE && PatchMem)
-   {
-      if (!psx_gte_overclock)
-         *timestamp += 3;
-      return MASMEM_ReadU16(PatchMem, PATCH_MEM_OFFSET(A));
-   }
    return 0;
 }
 
@@ -2061,6 +2097,17 @@ uint32_t MDFN_FASTCALL PSX_MemRead24(int32_t *timestamp, uint32_t A)
    }
    if(A >= 0x1FC00000 && A <= (0x1FC00000 + bios_addr_mask))
       return MASMEM_ReadU24(BIOSROM, A & bios_addr_mask);
+   /* Patch memory, past everything a console answers at. A load there
+    * takes no time and runs no events: free code's time stands still, and
+    * the events due at it are run where the game's code next is. The
+    * game's own loads there (patch_manager.h) run the events due, as on a
+    * console, which answers 0 there at no cost */
+   if((A - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE && PatchMem)
+   {
+      if(!CPU_InFree() && *timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
+         PSX_EventHandler(*timestamp);
+      return MASMEM_ReadU24(PatchMem, PATCH_MEM_OFFSET(A));
+   }
    if(*timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
       PSX_EventHandler(*timestamp);
    if(A >= 0x1F801000 && A <= 0x1F802FFF)
@@ -2099,13 +2146,6 @@ uint32_t MDFN_FASTCALL PSX_MemRead24(int32_t *timestamp, uint32_t A)
    }
    if(A == 0xFFFE0130)
       return CPU_GetBIU(PSX_CPU);
-   /* past everything a console answers at, as nothing else is reached */
-   if((A - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE && PatchMem)
-   {
-      if (!psx_gte_overclock)
-         *timestamp += 3;
-      return MASMEM_ReadU24(PatchMem, PATCH_MEM_OFFSET(A));
-   }
    return 0;
 }
 
@@ -2121,6 +2161,17 @@ uint32_t MDFN_FASTCALL PSX_MemRead32(int32_t *timestamp, uint32_t A)
    }
    if(A >= 0x1FC00000 && A <= (0x1FC00000 + bios_addr_mask))
       return MASMEM_ReadU32(BIOSROM, A & bios_addr_mask);
+   /* Patch memory, past everything a console answers at. A load there
+    * takes no time and runs no events: free code's time stands still, and
+    * the events due at it are run where the game's code next is. The
+    * game's own loads there (patch_manager.h) run the events due, as on a
+    * console, which answers 0 there at no cost */
+   if((A - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE && PatchMem)
+   {
+      if(!CPU_InFree() && *timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
+         PSX_EventHandler(*timestamp);
+      return MASMEM_ReadU32(PatchMem, PATCH_MEM_OFFSET(A));
+   }
    if(*timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
       PSX_EventHandler(*timestamp);
    if(A >= 0x1F801000 && A <= 0x1F802FFF)
@@ -2167,13 +2218,6 @@ uint32_t MDFN_FASTCALL PSX_MemRead32(int32_t *timestamp, uint32_t A)
    }
    if(A == 0xFFFE0130)
       return CPU_GetBIU(PSX_CPU);
-   /* past everything a console answers at, as nothing else is reached */
-   if((A - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE && PatchMem)
-   {
-      if (!psx_gte_overclock)
-         *timestamp += 3;
-      return MASMEM_ReadU32(PatchMem, PATCH_MEM_OFFSET(A));
-   }
    return 0;
 }
 

@@ -82,15 +82,25 @@ RETRO_BEGIN_DECLS
 
 /* Patch memory: 1 MiB the core maps at physical 0x00800000 (0x80800000
  * cached, 0xA0800000 uncached), just past the mirrors of the console's
- * 2 MiB, while a game with patches is loaded. Nothing of the game's ever
- * addresses it, so a patch's code and what it keeps are safe there from
- * anything the game does: the code runs from it (jal from the game's own
- * words reaches it), it is read and written like RAM, and the GPU's and
- * ordering-table DMA reach it (a linked list may lie there). Savestates
- * keep it. New patches put their code and state here; the game's memory
- * is only written at the words in writes. */
+ * 2 MiB, while a game with patches is loaded. The game's code does not
+ * write there, so a patch's code and what it keeps are safe from it: the
+ * code runs from it (jal from the game's own words reaches it), it is
+ * read and written like RAM, and the GPU's and ordering-table DMA reach
+ * it (a linked list may lie there). Savestates keep it. New patches put
+ * their code and state here; the game's memory is only written at the
+ * words in writes. */
 #define PATCH_MANAGER_MEM_BASE 0x00800000u
 #define PATCH_MANAGER_MEM_SIZE 0x00100000u
+
+/* A few of the game's loads land in patch memory, where a console answers
+ * 0 at no cost. The core charges them no time, but they read what is
+ * there, so a patch keeps every byte listed here at 0. FF7's kernel loads
+ * the byte at 0x00807568 (a table at 0x7568 indexed past the end of the
+ * RAM it covers). Physical addresses; the lane checks every patch's code
+ * against them, and a patch's gate checks what its code writes at run
+ * time. Add to it what a trace of a new game's loads there finds. */
+#define PATCH_MANAGER_MEM_GAME_LOAD 0x00807568u
+#define PATCH_MANAGER_MEM_GAME_LOADS 1u
 
 /* One word of the game's code replaced. Each write stands alone: the
  * processor may be anywhere when it is made */

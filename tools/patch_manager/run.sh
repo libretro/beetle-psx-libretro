@@ -51,6 +51,7 @@ done
 for dynarec in disabled execute; do
    (cd "$WORK" && ${RUN:-} "$HOST" pmem "$CORE" SCUS-94300 $dynarec) || fail=1
    (cd "$WORK" && ${RUN:-} "$HOST" pmem-pgxp "$CORE" SCUS-94300 $dynarec) || fail=1
+   (cd "$WORK" && ${RUN:-} "$HOST" stray "$CORE" SCUS-94300 $dynarec) || fail=1
 done
 # free code and free sections, for every game with patches, on both CPU
 # cores

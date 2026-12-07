@@ -321,6 +321,22 @@ static int unit(const char *serial)
                      "loops do not overlap");
          }
       }
+      /* the bytes of patch memory the game is known to load keep the
+       * value a console has there: nothing of a patch's code lies on one
+       * but a zero byte (patch_manager.h) */
+      for (i = 0; i < PATCH_MANAGER_MEM_GAME_LOADS; i++)
+      {
+         static const uint32_t loads[] = { PATCH_MANAGER_MEM_GAME_LOAD };
+         uint32_t a = loads[i];
+         uint32_t c = p->code_address & 0x1FFFFFFFu;
+         uint32_t d = p->code2_address & 0x1FFFFFFFu;
+         if (p->code_words && a >= c && a < c + 4 * p->code_words)
+            check(!((p->code[(a - c) >> 2] >> (8 * (a & 3))) & 0xFF),
+                  "a patch's code leaves the game's loads in patch memory 0");
+         if (p->code2_words && a >= d && a < d + 4 * p->code2_words)
+            check(!((p->code2[(a - d) >> 2] >> (8 * (a & 3))) & 0xFF),
+                  "a patch's second stretch leaves them 0");
+      }
       /* a patch of shared sets alone: below */
       if (!p->num_writes)
          continue;
@@ -1609,6 +1625,90 @@ static int pmem_test(const char *core_path, const char *serial,
    return failures != 0;
 }
 
+/* The BIOS image's program for a load of the game's own in the patch
+ * memory window: stray_test.S, which says what it leaves in RAM */
+static const uint32_t stray_program[] = {
+   0x3C131F80u, 0x3C128000u, 0x3C110080u, 0xAE601124u, 0x8E681120u, 0x00000000u,
+   0x92297568u, 0x00000000u, 0x8E6A1120u, 0x00000000u, 0x01485023u, 0x314AFFFFu,
+   0xAE4A0400u, 0xAE490404u, 0x340B0001u, 0xAE4B0408u, 0x1000FFFFu, 0x00000000u
+};
+
+/* The program's load, on a disc of serial or one without patches */
+static int stray_run(struct core *c, const char *cue, uint32_t *clocks,
+      uint32_t *byte)
+{
+   const uint8_t *ram;
+   unsigned i;
+
+   if (!load(c, cue))
+      return 0;
+   ram = (const uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   for (i = 0; ram && i < 10 && rd32(ram, 0x408) != 1; i++)
+      c->run();
+   if (!ram || rd32(ram, 0x408) != 1)
+   {
+      unload(c);
+      return 0;
+   }
+   *clocks = rd32(ram, 0x400);
+   *byte   = rd32(ram, 0x404);
+   unload(c);
+   return 1;
+}
+
+/* A load of the game's own in the patch memory window (FF7's kernel makes
+ * one at 0x00807568) with the dynarec option at dynarec: with a disc that
+ * has patches, its patches off, it takes the time it takes with a disc
+ * without them, where nothing answers, and reads what a patch left there:
+ * nothing, here */
+static int stray_test(const char *core_path, const char *serial,
+      const char *dynarec)
+{
+   const patch_manager_game_t *game = patch_manager_find(serial);
+   core_handle_t h                  = CORE_OPEN(core_path);
+   struct core c;
+   char boot[64];
+   uint32_t clocks0 = 0, byte0 = 0, clocks1 = 0, byte1 = 0;
+
+   if (!game)
+   {
+      printf("FAIL: no patches for %s\n", serial);
+      return 1;
+   }
+   if (!h || !core_syms(h, &c))
+   {
+      printf("FAIL: cannot open %s\n", core_path);
+      return 1;
+   }
+   sprintf(boot, "cdrom:%.8s.%.2s;1", serial, serial + 8);
+   write_bios(stray_program, sizeof(stray_program) / sizeof(stray_program[0]));
+   if (!write_disc("pm_patched", boot)
+         || !write_disc("pm_other", "cdrom:XXXX-000.00;1"))
+   {
+      printf("FAIL: cannot write the BIOS image and discs\n");
+      return 1;
+   }
+#ifdef HAVE_HW
+   extra_key   = "beetle_psx_hw_cpu_dynarec";
+#else
+   extra_key   = "beetle_psx_cpu_dynarec";
+#endif
+   extra_value = dynarec;
+   opt_key     = game->patches[0].key;
+   opt_value   = NULL;
+   check(stray_run(&c, "pm_other.cue", &clocks0, &byte0),
+         "without patches the program loads there");
+   check(stray_run(&c, "pm_patched.cue", &clocks1, &byte1),
+         "with patches the program loads there");
+   if (clocks1 != clocks0)
+      printf("  clocks over the load: %u with patches, %u without\n",
+            (unsigned)clocks1, (unsigned)clocks0);
+   check(clocks1 == clocks0,
+         "the game's load there takes the time it takes without patches");
+   check(byte0 == 0 && byte1 == 0, "and reads 0, as without patches");
+   return failures != 0;
+}
+
 /* The BIOS image's program for polling loops: wait_test.S, which says
  * what the test puts after it and what it leaves in RAM */
 static const uint32_t wait_program[] = {
@@ -2675,24 +2775,27 @@ static const uint32_t stock_irq_program[] = {
    0x34020200u, 0xAC820008u, 0x3C020040u, 0x34420040u, 0xAC82000Cu, 0x24840010u,
    0x24A5FFFFu, 0x14A0FFF3u, 0x24E70010u, 0x3C0203FFu, 0x3442FFFFu, 0xAC82FFF0u,
    0x3C020040u, 0x34420401u, 0x40826000u, 0x0000B825u, 0x8D450408u, 0x00000000u,
-   0x30A20001u, 0x10400017u, 0x00000000u, 0x34020001u, 0xAD022068u, 0x30A20002u,
+   0x30A20001u, 0x1040002Bu, 0x00000000u, 0x34020001u, 0xAD022068u, 0x30A20002u,
    0x10400011u, 0x00000000u, 0x8D021100u, 0x8D021110u, 0x8D021120u, 0x95021DAAu,
    0x8D021C00u, 0x91021800u, 0x8D021800u, 0x8D021070u, 0x8D021074u, 0x8D0210F0u,
    0x8D0210F4u, 0x8D021814u, 0x8D021824u, 0x95021044u, 0x95021054u, 0x00000000u,
-   0xAD002068u, 0x8D420400u, 0x00000000u, 0x1057FFE2u, 0x00000000u, 0x0040B825u,
-   0x2EE30040u, 0x1060FFDEu, 0x00000000u, 0x0017B140u, 0x02CAB021u, 0x32E30003u,
-   0x00031880u, 0x3C04BFC0u, 0x2484047Cu, 0x00832021u, 0x8C830000u, 0x00000000u,
-   0xAD031104u, 0x8D420408u, 0x00001825u, 0x30420004u, 0x1040000Fu, 0x00000000u,
-   0x34022000u, 0xAD0210A0u, 0xAD0010A4u, 0x3C020100u, 0x34420401u, 0xAD0210A8u,
-   0x8D0210A8u, 0x24630001u, 0x00021602u, 0x30420001u, 0x1440FFFBu, 0x00000000u,
-   0x10000010u, 0x00000000u, 0x3C020200u, 0x34420080u, 0xAD021810u, 0xAD001810u,
-   0x3C0200F0u, 0x34420140u, 0xAD021810u, 0x3C020200u, 0x34428000u, 0xAD021810u,
-   0x34020200u, 0xAD021810u, 0x3C020040u, 0x34420040u, 0xAD021810u, 0x8D021814u,
-   0x24630001u, 0x00021682u, 0x30420001u, 0x1040FFFBu, 0x00000000u, 0xAEC31008u,
-   0x8D021100u, 0x00000000u, 0xAEC2100Cu, 0x8D021110u, 0x00000000u, 0xAEC21010u,
-   0x8D021120u, 0x00000000u, 0xAEC21014u, 0x8D420404u, 0x00000000u, 0xAEC21018u,
-   0x8D021814u, 0x00000000u, 0xAEC2101Cu, 0x1000FF9Au, 0x00000000u, 0x00000000u,
-   0x00000100u, 0x00000103u, 0x00000105u, 0x00000000u
+   0x30A20008u, 0x10400012u, 0x3C03808Fu, 0x8C620100u, 0x00000000u, 0xAC620100u,
+   0x90620109u, 0x00000000u, 0xA0620109u, 0x9462010Au, 0x00000000u, 0xA462010Au,
+   0x88620113u, 0x98620110u, 0x00000000u, 0x3C03A08Fu, 0x8C620114u, 0x00000000u,
+   0xAC620114u, 0x00000000u, 0xAD002068u, 0x8D420400u, 0x00000000u, 0x1057FFCEu,
+   0x00000000u, 0x0040B825u, 0x2EE30040u, 0x1060FFCAu, 0x00000000u, 0x0017B140u,
+   0x02CAB021u, 0x32E30003u, 0x00031880u, 0x3C04BFC0u, 0x248404CCu, 0x00832021u,
+   0x8C830000u, 0x00000000u, 0xAD031104u, 0x8D420408u, 0x00001825u, 0x30420004u,
+   0x1040000Fu, 0x00000000u, 0x34022000u, 0xAD0210A0u, 0xAD0010A4u, 0x3C020100u,
+   0x34420401u, 0xAD0210A8u, 0x8D0210A8u, 0x24630001u, 0x00021602u, 0x30420001u,
+   0x1440FFFBu, 0x00000000u, 0x10000010u, 0x00000000u, 0x3C020200u, 0x34420080u,
+   0xAD021810u, 0xAD001810u, 0x3C0200F0u, 0x34420140u, 0xAD021810u, 0x3C020200u,
+   0x34428000u, 0xAD021810u, 0x34020200u, 0xAD021810u, 0x3C020040u, 0x34420040u,
+   0xAD021810u, 0x8D021814u, 0x24630001u, 0x00021682u, 0x30420001u, 0x1040FFFBu,
+   0x00000000u, 0xAEC31008u, 0x8D021100u, 0x00000000u, 0xAEC2100Cu, 0x8D021110u,
+   0x00000000u, 0xAEC21010u, 0x8D021120u, 0x00000000u, 0xAEC21014u, 0x8D420404u,
+   0x00000000u, 0xAEC21018u, 0x8D021814u, 0x00000000u, 0xAEC2101Cu, 0x1000FF86u,
+   0x00000000u, 0x00000000u, 0x00000100u, 0x00000103u, 0x00000105u
 };
 
 #define STOCK_IRQ_LOG   0x1000u
@@ -2821,17 +2924,13 @@ static uint8_t *free_read_run(struct core *c, const char *value,
    return st;
 }
 
-static void free_read_test(struct core *c, const char *value)
+/* The two runs' states the same, or under PM_VERBOSE the sections that
+ * differ */
+static void free_read_same(const uint8_t *empty, size_t empty_size,
+      const uint8_t *read, size_t read_size, const char *what)
 {
-   size_t empty_size = 0, read_size = 0;
-   uint8_t *empty = free_read_run(c, value, 1, &empty_size);
-   uint8_t *read  = free_read_run(c, value, 3, &read_size);
-
-   check(empty && read, "the runs with free sections are made");
    check(empty && read && empty_size == read_size
-         && !memcmp(empty, read, empty_size),
-         "what free code reads of the devices leaves them, the"
-         " interrupts and the console's RAM as they were");
+         && !memcmp(empty, read, empty_size), what);
    if (getenv("PM_VERBOSE") && empty && read && empty_size == read_size)
    {
       size_t p = 32;
@@ -2848,6 +2947,25 @@ static void free_read_test(struct core *c, const char *value)
          p += 36 + n;
       }
    }
+}
+
+static void free_read_test(struct core *c, const char *value)
+{
+   size_t empty_size = 0, read_size = 0;
+   uint8_t *empty = free_read_run(c, value, 1, &empty_size);
+   uint8_t *read  = free_read_run(c, value, 3, &read_size);
+
+   check(empty && read, "the runs with free sections are made");
+   free_read_same(empty, empty_size, read, read_size,
+         "what free code reads of the devices leaves them, the"
+         " interrupts and the console's RAM as they were");
+   free(read);
+   /* and loads and stores of patch memory there: they run no events at
+    * free code's standing time */
+   read = free_read_run(c, value, 9, &read_size);
+   free_read_same(empty, empty_size, read, read_size,
+         "free code's loads and stores of patch memory leave the devices,"
+         " the interrupts and the console's RAM as they were");
    free(empty);
    free(read);
 }
@@ -3515,6 +3633,8 @@ int main(int argc, char **argv)
          pgxp_mode = "memory only";
       r = pmem_test(argv[2], argv[3], argv[4]);
    }
+   else if (argc == 5 && !strcmp(argv[1], "stray"))
+      r = stray_test(argv[2], argv[3], argv[4]);
    else if (argc == 5 && !strcmp(argv[1], "wait"))
       r = wait_test(argv[2], argv[3], argv[4]);
    else if (argc == 4 && !strcmp(argv[1], "clock"))
@@ -3532,6 +3652,7 @@ int main(int argc, char **argv)
       printf("usage: %s unit <serial> | core <core> <serial>"
             " | pmem <core> <serial> <dynarec>"
             " | pmem-pgxp <core> <serial> <dynarec>"
+            " | stray <core> <serial> <dynarec>"
             " | wait <core> <serial> <dynarec> | clock <core> <dynarec>"
             " | free <core> <serial> <dynarec> | stock <core> <dynarec>"
             " | picture <core> <dynarec>"

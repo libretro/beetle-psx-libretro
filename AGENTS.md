@@ -84,8 +84,15 @@ options only while a disc that has patches is loaded.
   patches is loaded the core maps 1 MiB of its own at physical
   `0x00800000` (`PATCH_MANAGER_MEM_BASE`/`_SIZE`; `0x80800000` cached,
   `0xA0800000` uncached), just past the mirrors of the console's 2 MiB.
-  No game addresses it, so nothing the game does can touch what is
-  there. It is read, written and executed like RAM (interpreter and
+  No game writes there, so nothing the game does can touch what is
+  there. A few of the game's loads do land there (FF7's kernel loads the
+  byte at `0x00807568`). A console answers those with 0 at no cost. The
+  core charges them no time, but they read what is there, so **a patch
+  keeps every byte the game is known to load there at 0**:
+  `PATCH_MANAGER_MEM_GAME_LOAD` lists them, the lane checks every patch's
+  code against the list, and a patch's gate checks what its code writes
+  at run time. With a new game, trace its loads into the window over
+  its scenes and add any address the trace finds. It is read, written and executed like RAM (interpreter and
   lightrec, code there invalidated when written), GPU and
   ordering-table DMA reach it, and savestates keep it (optional
   sections; a state from before it loads with it cleared, and the core

@@ -23,7 +23,9 @@
  * reads in the section a register of every device: the three root
  * counters, the SPU (16 and 32 bits), the CD (8 and 32), the interrupt
  * controller's two, the DMA's two, GPUSTAT, the MDEC's status, the pad's
- * and the serial port's. */
+ * and the serial port's. With bit 3 it loads words of patch memory
+ * in the section and stores each back where it was (bytes, halfwords,
+ * words, lwl/lwr; cached and uncached). */
 	.set noreorder
 	.set noat
 	.text
@@ -123,7 +125,7 @@ loop:	lw	$a1, 0x408($t2)
 	ori	$v0, $zero, 1
 	sw	$v0, 0x2068($t0)
 	andi	$v0, $a1, 2
-	beqz	$v0, endsec
+	beqz	$v0, pmem
 	nop
 	lw	$v0, 0x1100($t0)
 	lw	$v0, 0x1110($t0)
@@ -140,6 +142,26 @@ loop:	lw	$a1, 0x408($t2)
 	lw	$v0, 0x1824($t0)
 	lhu	$v0, 0x1044($t0)
 	lhu	$v0, 0x1054($t0)
+	nop
+pmem:	andi	$v0, $a1, 8
+	beqz	$v0, endsec
+	lui	$v1, 0x808f
+	lw	$v0, 0x100($v1)
+	nop
+	sw	$v0, 0x100($v1)
+	lbu	$v0, 0x109($v1)
+	nop
+	sb	$v0, 0x109($v1)
+	lhu	$v0, 0x10a($v1)
+	nop
+	sh	$v0, 0x10a($v1)
+	lwl	$v0, 0x113($v1)
+	lwr	$v0, 0x110($v1)
+	nop
+	lui	$v1, 0xa08f
+	lw	$v0, 0x114($v1)
+	nop
+	sw	$v0, 0x114($v1)
 	nop
 endsec:	sw	$zero, 0x2068($t0)
 nosec:	lw	$v0, 0x400($t2)
