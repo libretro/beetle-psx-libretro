@@ -2446,6 +2446,98 @@ static void free_test(struct core *c, const patch_manager_game_t *game)
 }
 
 
+/* Loads in the delay slots that lead into and out of the patch's code take
+ * none of the console's time and leave none of its pipeline's: the BIOS
+ * image's program (tools/patch_manager/free_load_test.S) times calls of a
+ * routine of the patch's code that returns with a load in its jump's delay
+ * slot, and calls with a load in the call's delay slot, each against the
+ * same instructions with the call made to the instruction after it */
+static void free_load_program(uint32_t *w, uint32_t routines)
+{
+   static const uint32_t body[] = {
+      0x3C1D801Fu, 0x3C081F80u, 0x35081120u, 0x3C0B8000u, 0x8D6A0400u, 0x00000000u,
+      0x1140FFFDu, 0x00000000u, 0x3C090000u, 0x35290000u, 0x3C0A03E0u, 0x354A0008u,
+      0xAD2A0000u, 0x3C0C8D61u, 0x358C0400u, 0xAD2C0004u, 0xAD2A0008u, 0xAD20000Cu,
+      0x252F0008u, 0xAD000004u, 0x3C0DBFC0u, 0x25AD0060u, 0x01A00008u, 0x00000000u,
+      0x34120400u, 0x00009825u, 0x8D100000u, 0x0120F809u, 0x00000000u, 0x02619821u,
+      0x2652FFFFu, 0x1640FFFBu, 0x00000000u, 0x8D110000u, 0x00000000u, 0x02308823u,
+      0xAD710500u, 0xAD730510u, 0x3C0DBFC0u, 0x25AD00B0u, 0x3C18BFC0u, 0x271800C4u,
+      0x01A00008u, 0x00000000u, 0x34120400u, 0x00009825u, 0x8D100000u, 0x0300F809u,
+      0x34010001u, 0x02619821u, 0x2652FFFFu, 0x1640FFFBu, 0x00000000u, 0x8D110000u,
+      0x00000000u, 0x02308823u, 0xAD710504u, 0xAD730514u, 0x3C0DBFC0u, 0x25AD00F8u,
+      0x01A00008u, 0x00000000u, 0x34120400u, 0x8D100000u, 0x01E0F809u, 0x8D610400u,
+      0x2652FFFFu, 0x1640FFFCu, 0x00000000u, 0x8D110000u, 0x00000000u, 0x02308823u,
+      0xAD710508u, 0x3C0DBFC0u, 0x25AD013Cu, 0x3C18BFC0u, 0x2718014Cu, 0x01A00008u,
+      0x00000000u, 0x34120400u, 0x8D100000u, 0x0300F809u, 0x8D610400u, 0x2652FFFFu,
+      0x1640FFFCu, 0x00000000u, 0x8D110000u, 0x00000000u, 0x02308823u, 0xAD71050Cu,
+      0x340A0001u, 0xAD6A0408u, 0x1000FFFFu, 0x00000000u, 0x00000000u, 0x00000000u
+   };
+   unsigned i;
+   for (i = 0; i < sizeof(body) / sizeof(body[0]); i++)
+      w[i] = body[i];
+   w[8] |= routines >> 16;
+   w[9] |= routines & 0xFFFFu;
+}
+
+#define FREE_LOAD_WORDS 96
+
+static int free_load_run(struct core *c, const patch_manager_patch_t *p,
+      uint32_t *t)
+{
+   uint8_t *ram;
+   unsigned i;
+
+   opt_value = p->values[0].value;
+   if (!load(c, "pm_patched.cue"))
+      return 0;
+   ram = (uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   if (!ram)
+      return 0;
+   plant(ram, p);
+   c->run();
+   c->run();
+   wr32(ram, 0x400, 1);
+   for (i = 0; i < 10 && !rd32(ram, 0x408); i++)
+      c->run();
+   for (i = 0; i < 4; i++)
+      t[i] = rd32(ram, 0x500 + 4 * i) & 0xFFFFu;
+   t[4] = rd32(ram, 0x510);
+   t[5] = rd32(ram, 0x514);
+   i = rd32(ram, 0x408) == 1;
+   unload(c);
+   return (int)i;
+}
+
+static void free_load_test(struct core *c, const patch_manager_game_t *game)
+{
+   const patch_manager_patch_t *p = &game->patches[0];
+   uint32_t program[FREE_LOAD_WORDS], t[6];
+   int ok;
+
+   if (!p->code_words)
+      return;
+   free_load_program(program, p->code_address + 4 * p->code_words - 16);
+   write_bios(program, FREE_LOAD_WORDS);
+   ok = free_load_run(c, p, t);
+   if (getenv("PM_VERBOSE"))
+      printf("  free loads: leaving %u with, %u without (sums %u, %u);"
+            " entering %u with, %u without\n", (unsigned)t[0], (unsigned)t[1],
+            (unsigned)t[4], (unsigned)t[5], (unsigned)t[2], (unsigned)t[3]);
+   /* (under the patch's CPU floor the counter steps once in several of
+    * the CPU's clocks: the two may differ by that one step, as in
+    * free_test) */
+   check(ok && (t[0] == t[1] || (p->values[0].cpu_percent > 100
+               && (t[0] == t[1] + 1 || t[0] + 1 == t[1]))),
+         "a load in the delay slot leaving the patch's code takes no time");
+   check(ok && t[4] == 1024 && t[5] == 1024,
+         "and is done when the game goes on");
+   check(ok && (t[2] == t[3] || (p->values[0].cpu_percent > 100
+               && (t[2] == t[3] + 1 || t[2] + 1 == t[3]))),
+         "one in the delay slot entering it takes its own");
+   write_bios(idle_loop, sizeof(idle_loop) / sizeof(idle_loop[0]));
+}
+
+
 /* Free GPU and DMA work (gpu.c "Free GPU work", dma.c "Free DMA"): the
  * BIOS image's program (tools/patch_manager/gpu_free_test.S) times with
  * root counter 2 the game's own linked-list DMA of a 320x240 fill, while
@@ -2867,6 +2959,7 @@ static int free_mode(const char *core_path, const char *serial,
    extra_value = dynarec;
    opt_key     = game->patches[0].key;
    free_test(&c, game);
+   free_load_test(&c, game);
    gpu_free_test(&c, game);
    keep_test(&c);
    section_test(&c, dynarec);

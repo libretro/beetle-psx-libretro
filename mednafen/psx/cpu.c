@@ -404,6 +404,10 @@ static int32_t  cpu_free_muldiv;
  * code led into it is taken at the game's instruction after it, where the
  * console without the patch takes it */
 static bool     cpu_free_hold;
+/* The game's load in flight as free code was entered: its register and its
+ * cycles, the pipeline's as it goes on */
+static uint32_t cpu_free_ldwhich = 0x22;
+static uint32_t cpu_free_ldabsorb;
 /* The game's own word where a patch's word is (CPU_SetGameWord) */
 static uint32_t (*cpu_game_word)(uint32_t address, uint32_t word);
 
@@ -818,6 +822,8 @@ void CPU_Power(PS_CPU *self)
    cpu_free_on      = false;
    cpu_free_section = false;
    cpu_free_hold    = false;
+   cpu_free_ldwhich  = 0x22;
+   cpu_free_ldabsorb = 0;
    cpu_keep         = false;
    cpu_keep_track   = false;
    cpu_keep_arm     = false;
@@ -878,6 +884,8 @@ int CPU_FreeStateAction(StateMem *sm, const unsigned load, const bool data_only)
       SFARRAY32(cpu_keep_gte, 65),
       SFARRAY(cpu_keep_scratch, sizeof(cpu_keep_scratch)),
       SFVAR(cpu_free_hold),
+      SFVAR(cpu_free_ldwhich),
+      SFVAR(cpu_free_ldabsorb),
       SFEND
    };
    SFORMAT KeepRAM[] =
@@ -892,6 +900,8 @@ int CPU_FreeStateAction(StateMem *sm, const unsigned load, const bool data_only)
       cpu_free_on      = false;
       cpu_free_section = false;
       cpu_free_hold    = false;
+      cpu_free_ldwhich  = 0x22;
+      cpu_free_ldabsorb = 0;
       cpu_keep         = false;
       cpu_keep_track   = false;
       cpu_keep_arm     = false;
@@ -2339,6 +2349,10 @@ static int32_t cpu_free_read_ts(uint32_t address, unsigned bytes)
             cpu_free_gte          = gte_ts_done - timestamp; \
             cpu_free_muldiv       = muldiv_ts_done - timestamp; \
             cpu_free_hold         = true; \
+            /* a load the game's code left in flight lands as free code \
+             * runs; its timing is the game's, kept for the way out */ \
+            cpu_free_ldwhich      = LDWhich; \
+            cpu_free_ldabsorb     = LDAbsorb; \
          } \
          else if (!free_ && cpu_free_on) \
          { \
@@ -2347,6 +2361,14 @@ static int32_t cpu_free_read_ts(uint32_t address, unsigned bytes)
             ReadFudge       = cpu_free_fudge; \
             gte_ts_done     = timestamp + cpu_free_gte; \
             muldiv_ts_done  = timestamp + cpu_free_muldiv; \
+            /* free code's own load in flight is done now, as all its work \
+             * is when the game goes on; the game's own load in flight as \
+             * it went in lands at the game's first instruction, as it \
+             * would without the free code */ \
+            s_cpu.GPR_full[LDWhich] = LDValue; \
+            LDWhich         = cpu_free_ldwhich; \
+            LDValue         = s_cpu.GPR_full[LDWhich]; \
+            LDAbsorb        = cpu_free_ldabsorb; \
             if (cpu_free_hold) \
             { \
                cpu_free_hold = false; \
