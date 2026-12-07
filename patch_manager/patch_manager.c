@@ -210,40 +210,48 @@ static const patch_manager_write_t scus94300_gfx_writes[] = {
     * summed): the whole one to 0xd00, the simple one to 0x2500, none
     * past it. Twice as far */
    {0x80020C70u, 0x28621A00u, 0x28620D00u},
-   {0x80021034u, 0x28624A00u, 0x28622500u},
-   /* the shift of a depth to its place in the ordering table, which in
-    * the far block leaves out what the game draws itself
-    * (scus94300/rr_gfx_cull.S) */
-   {0x800343B0u, J(RR_GFX_CULL_800343B0), 0x00529007u},
-   {0x800347C0u, J(RR_GFX_CULL_800347C0), 0x00529007u},
-   {0x80034980u, J(RR_GFX_CULL_80034980), 0x00621007u},
-   {0x80034A90u, J(RR_GFX_CULL_80034A90), 0x00434807u},
-   {0x80034BF8u, J(RR_GFX_CULL_80034BF8), 0x00621007u},
-   {0x80034D08u, J(RR_GFX_CULL_80034D08), 0x00434807u},
-   {0x80034E7Cu, J(RR_GFX_CULL_80034E7C), 0x00621007u},
-   {0x80035010u, J(RR_GFX_CULL_80035010), 0x00621007u},
-   {0x80035134u, J(RR_GFX_CULL_80035134), 0x00434807u},
-   {0x800352B0u, J(RR_GFX_CULL_800352B0), 0x00621007u},
-   {0x800353B0u, J(RR_GFX_CULL_800353B0), 0x00434807u},
-   {0x80035524u, J(RR_GFX_CULL_80035524), 0x00621007u},
-   {0x80035754u, J(RR_GFX_CULL_80035754), 0x00621007u},
-   {0x80035A50u, J(RR_GFX_CULL_80035A50), 0x00508007u},
-   {0x80035BB4u, J(RR_GFX_CULL_80035BB4), 0x00621007u},
-   {0x80035CB4u, J(RR_GFX_CULL_80035CB4), 0x00434007u},
-   {0x80035E28u, J(RR_GFX_CULL_80035E28), 0x00621007u},
-   {0x80035FC8u, J(RR_GFX_CULL_80035FC8), 0x00621007u},
-   {0x800362B0u, J(RR_GFX_CULL_800362B0), 0x00508007u},
-   {0x800363F4u, J(RR_GFX_CULL_800363F4), 0x00621007u},
-   {0x80036504u, J(RR_GFX_CULL_80036504), 0x00434007u},
-   {0x80036678u, J(RR_GFX_CULL_80036678), 0x00621007u},
-   {0x8003690Cu, J(RR_GFX_CULL_8003690C), 0x00621007u},
-   {0x80036C14u, J(RR_GFX_CULL_80036C14), 0x00518807u},
-   {0x80036E50u, J(RR_GFX_CULL_80036E50), 0x00621007u},
-   {0x8003714Cu, J(RR_GFX_CULL_8003714C), 0x00518807u},
-   {0x80037340u, J(RR_GFX_CULL_80037340), 0x00621007u},
-   {0x80046C1Cu, J(RR_GFX_CULL_80046C1C), 0x00431007u},
-   {0x80046E14u, J(RR_GFX_CULL_80046E14), 0x00431007u},
-   {0x80047598u, J(RR_GFX_CULL_80047598), 0x00431007u}
+   {0x80021034u, 0x28624A00u, 0x28622500u}
+};
+
+/* Where the first version had stubs at the game's depth culls (j into
+ * its code): the game's own words */
+static const patch_manager_write_t scus94300_gfx_gone[] = {
+   {0x800343B0u, 0, 0x00529007u},
+   {0x800347C0u, 0, 0x00529007u},
+   {0x80034980u, 0, 0x00621007u},
+   {0x80034A90u, 0, 0x00434807u},
+   {0x80034BF8u, 0, 0x00621007u},
+   {0x80034D08u, 0, 0x00434807u},
+   {0x80034E7Cu, 0, 0x00621007u},
+   {0x80035010u, 0, 0x00621007u},
+   {0x80035134u, 0, 0x00434807u},
+   {0x800352B0u, 0, 0x00621007u},
+   {0x800353B0u, 0, 0x00434807u},
+   {0x80035524u, 0, 0x00621007u},
+   {0x80035754u, 0, 0x00621007u},
+   {0x80035A50u, 0, 0x00508007u},
+   {0x80035BB4u, 0, 0x00621007u},
+   {0x80035CB4u, 0, 0x00434007u},
+   {0x80035E28u, 0, 0x00621007u},
+   {0x80035FC8u, 0, 0x00621007u},
+   {0x800362B0u, 0, 0x00508007u},
+   {0x800363F4u, 0, 0x00621007u},
+   {0x80036504u, 0, 0x00434007u},
+   {0x80036678u, 0, 0x00621007u},
+   {0x8003690Cu, 0, 0x00621007u},
+   {0x80036C14u, 0, 0x00518807u},
+   {0x80036E50u, 0, 0x00621007u},
+   {0x8003714Cu, 0, 0x00518807u},
+   {0x80037340u, 0, 0x00621007u},
+   {0x80046C1Cu, 0, 0x00431007u},
+   {0x80046E14u, 0, 0x00431007u},
+   {0x80047598u, 0, 0x00431007u}
+};
+
+/* Where earlier versions of the code were kept: the first drew past the
+ * game's edge, with stubs at the game's depth culls */
+static const uint32_t scus94300_gfx_old_code[] = {
+   0x80888000u
 };
 
 /* The setting is the zones either way of the camera's that are drawn.
@@ -313,11 +321,21 @@ static const patch_manager_patch_t scus94300_patches[] = {
       RR_GFX_CODE,
       RR_GFX_STATE,
       RR_GFX_STATE + 4,
-      NULL, 0,
+      scus94300_gfx_old_code,
+      COUNT(scus94300_gfx_old_code),
       COUNT(rr_gfx_code),
       RR_GFX_STATE_WORDS,
       COUNT(scus94300_gfx_values),
-      COUNT(scus94300_gfx_writes)
+      COUNT(scus94300_gfx_writes),
+      NULL, 0, 0,
+      0,
+      NULL, 0,
+      NULL,
+      NULL, 0,
+      NULL, 0,
+      {0, 0},
+      scus94300_gfx_gone,
+      COUNT(scus94300_gfx_gone)
    }
 };
 

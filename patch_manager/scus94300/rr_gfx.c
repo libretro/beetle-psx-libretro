@@ -27,21 +27,17 @@
  * what stands by them (with bits of their own, the game's put back after),
  * through the words the game calls them by: where FPS Unlock leaves a
  * pass out, it is left out for these too. That is all done in a free
- * section, as the far block below: the game's own work, and its time, are
- * the game's.
+ * section: the game's own work, and its time, are the game's.
  *
- * Past that depth, the course, what stands by it and the cars are drawn
- * again
- * before the game's own, with the view at half its scale: what the GTE
- * projects is the same and every depth half, so the GTE holds twice as
- * far and the game's edge is twice as far. That is a block of the
- * picture of its own, drawn into an ordering table of the patch's
- * (rr_gfx_cull.S keeps only what lies past the game's edge there, or
- * just short of it: the game draws over those), which goes in the game's at its next to
- * farthest place: after the sky, which is in the farthest, and before
- * the course, which is never that far. The game's own drawing, and all it
- * keeps, is as without the patch: the view, the ordering table and the
- * shift are the game's again before the hook returns.
+ * What the walk finds of the fan depends on the camera's cell, the
+ * sixteenth it faces and its zone alone, with each cell's zone a byte of
+ * the course's map: it is worked out again only when one of those
+ * changes, and each picture only the game's own cells are taken out and
+ * the rest turned before the camera.
+ *
+ * Nothing more is drawn past the game's depth edge: the cells walked
+ * reach 14 either way, some 40,500 units at the most, and the edge is
+ * some 57,000 units out, so the course never reaches it.
  *
  * Built for the R3000 and kept in patch memory; see build.sh. */
 
@@ -52,10 +48,10 @@ typedef int s32;
 typedef unsigned short u16;
 typedef short s16;
 typedef signed char s8;
+typedef unsigned char u8;
 
 /* the game's: a cell's zone, the passes, the far colour, what stands by
- * the course, the cars (the race's handler draws them as this does), the
- * view into the GTE, an ordering table cleared */
+ * the course */
 #define CellZone    ((s32 (*)(s32, s32))0x80015254)
 #define CellsDraw   ((void (*)(void))0x800123b0)
 #define Pass0       ((u32 (*)(u32, u32, s32 *, s32))0x80034038)
@@ -63,9 +59,6 @@ typedef u32 (*rr_gfx_pass_t)(u32, u32, s32 *, s32);
 #define SetFarColor ((void (*)(u32, u32, u32))0x80046734)
 #define RoadsideDraw ((void (*)(void))0x80015b90)
 #define SceneryDraw  ((void (*)(void))0x800129e0)
-#define CarsDraw     ((void (*)(void))0x80025528)
-#define SetRotMatrix ((void (*)(const s16 *))0x80047324)
-#define ClearOTag   ((void (*)(u32 *, u32))0x800418bc)
 
 #define FAN         ((const s8 *)0x80056d64)
 #define CAM_X       (*(s32 *)0x801dcb84)
@@ -75,6 +68,8 @@ typedef u32 (*rr_gfx_pass_t)(u32, u32, s32 *, s32);
 #define VIEW        ((s16 *)0x801ecd60)
 #define COURSE      (*(s32 *)0x801ecd80)
 #define ZONES(c)    (*(s32 *)(0x80070348 + (c) * 8))
+/* the course's map CellZone reads */
+#define ZMAP(c)     (*(u32 *)(0x8007034c + (c) * 8))
 #define BLOCKS      (*(const s16 **)0x801dbb24)
 #define ROWS        ((u32 *)0x801dbb2c)
 #define LIST        ((s32 *)0x801db060)
@@ -85,12 +80,10 @@ typedef u32 (*rr_gfx_pass_t)(u32, u32, s32 *, s32);
  * 0 closes it. FPS Unlock opens none in this game */
 #define FREE        (*(volatile u32 *)0x1f802068)
 #define CTX         0x1f800038u
-#define CTX_OT      (*(u32 *)CTX)
 /* the frame being drawn: its ordering table from +0x70, 704 places, its
- * primitives from +0xb70 to its end; the game has two */
+ * primitives from +0xb70 to its end; the game has two. OT_SIZE for the
+ * layout of struct rr_gfx alone */
 #define FRAME_BUF   (*(u32 *)0x80130ea4)
-#define FRAME0      0x80131114u
-#define FRAME_OT    0x70u
 #define FRAME_SIZE  142324u
 #define OT_SIZE     704
 
@@ -99,47 +92,68 @@ typedef u32 (*rr_gfx_pass_t)(u32, u32, s32 *, s32);
 #define FAN_MAX     320
 #define MORE_MAX    256
 #define CELLS_MAX   (LIST_SIZE + MORE_MAX)
-/* The game's edge in a depth at half scale (places from 447 on), less a
- * little: the quads at the edge are drawn in both, the game's over the
- * block's, so where a quad of the one meets a quad of the other, made at
- * the other scale, no crack shows between them */
-#define FAR_MIN     ((447 << 4) - 0x100)
 
 struct rr_gfx
 {
    u32 made;
    u32 reach;     /* zones either way the camera's that are drawn */
    u32 more;      /* cells in list */
-   u32 far;       /* past the game's edge alone: the least depth kept
-                     (rr_gfx_cull.S, as rr_gfx_far), 0 for the game's own
-                     drawing */
-   u32 cells;     /* cells in half */
+   /* The words to cell[] are as the first version had them, which kept
+    * a block drawn past the game's edge (far to ot): a state made with
+    * that version's code goes on with this one's */
+   u32 far;
+   u32 cells;
    u32 game_rows[32];   /* the game's bits */
    u32 more_rows[32];   /* the bits of the cells in list */
    u32 count[16];
    s32 list[MORE_MAX * 4];
-   /* every cell, at half scale */
    s32 half[CELLS_MAX * 4];
-   /* the place before the camera of each cell in half */
    s32 rel[CELLS_MAX * 3];
-   /* an ordering table for each of the game's frames */
    u32 ot[2][OT_SIZE];
    /* The fan of each sixteenth: each of the game's cells at twice its
     * distance and the cells about it, nearest first. Made once from the
     * game's table */
    s8 cell[16][FAN_MAX][2];
+   /* Each cell's zone as CellZone gives it, for the course whose map
+    * zmap_map is (0 for none yet); and for the camera's zone zok_zone,
+    * the zones' count zok_zones and the reach zok_reach, whether a zone
+    * passes the game's test reaching further (1 no, 2 yes, 0 not yet
+    * worked out). Both are the same each picture, worked out once */
+   u32 zmap_map;
+   s32 zok_zone;
+   s32 zok_zones;
+   s32 zok_reach;
+   u8 zmap[32][32];
+   u8 zok[256];
+   /* rr_gfx_make_cand's, for the key after it */
+   struct
+   {
+      u8 x;
+      u8 y;
+      s16 block;
+   } cand[FAN_MAX];
+   u32 cand_n;
+   u32 cand_ok;
+   s32 cand_cx;
+   s32 cand_cy;
+   u32 cand_d;
+   s32 cand_zone;
+   u32 cand_blocks;
 };
 extern struct rr_gfx rr_gfx;
-/* rr_gfx.ld puts rr_gfx_far 12 bytes in, and the code after 0x8000 */
-typedef char rr_gfx_far_where[offsetof(struct rr_gfx, far) == 12 ? 1 : -1];
+/* rr_gfx.ld puts the code past 0x8000 */
 typedef char rr_gfx_fits[sizeof(struct rr_gfx) <= 0x8000 ? 1 : -1];
 
 static void rr_gfx_make_fan(void)
 {
-   u32 d, i, j, k;
+   u32 d, i, j;
    for (d = 0; d < 16; d++)
    {
+      /* the cells taken, a bit each (x and y offset by REACH) */
+      u32 taken[2 * REACH + 1];
       u32 n = 0;
+      for (i = 0; i < 2 * REACH + 1; i++)
+         taken[i] = 0;
       for (i = 0; i < 64; i++)
       {
          s32 dx = FAN[d * 256 + i * 2];
@@ -150,11 +164,9 @@ static void rr_gfx_make_fan(void)
             s32 y = 2 * dy + (s32)(j / 3) - 1;
             if (x < -REACH || x > REACH || y < -REACH || y > REACH)
                continue;
-            for (k = 0; k < n; k++)
-               if (rr_gfx.cell[d][k][0] == x && rr_gfx.cell[d][k][1] == y)
-                  break;
-            if (k == n && n < FAN_MAX)
+            if (!(taken[y + REACH] & (1u << (x + REACH))) && n < FAN_MAX)
             {
+               taken[y + REACH] |= 1u << (x + REACH);
                rr_gfx.cell[d][n][0] = (s8)x;
                rr_gfx.cell[d][n][1] = (s8)y;
                n++;
@@ -212,19 +224,71 @@ static s32 rr_gfx_near(s32 v)
    return (v + (v < 0 ? 0xbff : 0x400)) >> 11;
 }
 
-/* A cell's place before the camera, in v; kept for the far block */
-static void rr_gfx_far_cell(s32 x, s32 y, s32 block, s32 *v)
+/* A cell's place before the camera, in v */
+static void rr_gfx_place(s32 x, s32 y, s32 *v)
 {
    v[0] = (x << 11) - CAM_X;
    v[1] = -CAM_Y;
    v[2] = (y << 11) - CAM_Z;
-   if (rr_gfx.cells >= CELLS_MAX)
-      return;
-   rr_gfx.rel[3 * rr_gfx.cells + 0] = v[0];
-   rr_gfx.rel[3 * rr_gfx.cells + 1] = v[1];
-   rr_gfx.rel[3 * rr_gfx.cells + 2] = v[2];
-   rr_gfx.half[4 * rr_gfx.cells + 3] = block;
-   rr_gfx.cells++;
+}
+
+/* The zones of the course's cells, as CellZone gives them: a byte of the
+ * course's map each (0x80015254 reads the map ZMAP gives) */
+static void rr_gfx_make_zmap(void)
+{
+   s32 x, y;
+   for (y = 0; y < 32; y++)
+      for (x = 0; x < 32; x++)
+         rr_gfx.zmap[y][x] = (u8)CellZone(x, y);
+   rr_gfx.zmap_map = ZMAP(COURSE);
+   rr_gfx.cand_ok  = 0;
+}
+
+/* The fan's cells for the camera's cell and sixteenth that are on the
+ * course and pass the game's zone test reaching further, nearest first,
+ * with their blocks: the same until the camera's cell, sixteenth or zone
+ * changes, or the course */
+static void rr_gfx_make_cand(const s16 *blocks, s32 cx, s32 cy, u32 d,
+      s32 zone, s32 zones, s32 reach)
+{
+   u32 i;
+   rr_gfx.cand_n = 0;
+   for (i = 0; i < rr_gfx.count[d]; i++)
+   {
+      s32 x = cx + rr_gfx.cell[d][i][0];
+      s32 y = cy + rr_gfx.cell[d][i][1];
+      s32 z, k;
+      if ((u32)x >= 32u || (u32)y >= 32u)
+         continue;
+      z = rr_gfx.zmap[y][x];
+      if (z != zone)
+      {
+         /* the game's test (0x8001536c), reaching further */
+         if (!rr_gfx.zok[z])
+         {
+            rr_gfx.zok[z] = 1;
+            if (zones > 0)
+               for (k = 1; k <= reach; k++)
+                  if ((z + k) % zones == zone || (zone + k) % zones == z)
+                  {
+                     rr_gfx.zok[z] = 2;
+                     break;
+                  }
+         }
+         if (rr_gfx.zok[z] != 2)
+            continue;
+      }
+      rr_gfx.cand[rr_gfx.cand_n].x     = (u8)x;
+      rr_gfx.cand[rr_gfx.cand_n].y     = (u8)y;
+      rr_gfx.cand[rr_gfx.cand_n].block = blocks[y * 32 + 30 - x];
+      rr_gfx.cand_n++;
+   }
+   rr_gfx.cand_cx     = cx;
+   rr_gfx.cand_cy     = cy;
+   rr_gfx.cand_d      = d;
+   rr_gfx.cand_zone   = zone;
+   rr_gfx.cand_blocks = (u32)blocks;
+   rr_gfx.cand_ok     = 1;
 }
 
 /* In the place of the game's call of 0x800123b0, which makes the game's
@@ -248,45 +312,39 @@ void rr_gfx_cells(void)
    reach  = (s32)rr_gfx.reach;
    if (!rr_gfx.made)
       rr_gfx_make_fan();
+   if (rr_gfx.zmap_map != ZMAP(COURSE))
+      rr_gfx_make_zmap();
+   if (zone != rr_gfx.zok_zone || zones != rr_gfx.zok_zones
+         || reach != rr_gfx.zok_reach)
+   {
+      for (i = 0; i < 256; i++)
+         rr_gfx.zok[i] = 0;
+      rr_gfx.cand_ok   = 0;
+      rr_gfx.zok_zone  = zone;
+      rr_gfx.zok_zones = zones;
+      rr_gfx.zok_reach = reach;
+   }
    rr_gfx.more  = 0;
-   rr_gfx.cells = 0;
    for (i = 0; i < 32; i++)
    {
       rr_gfx.game_rows[i] = ROWS[i];
       rr_gfx.more_rows[i] = 0;
    }
-   for (i = 0; i < rr_gfx.count[d]; i++)
+   if (!rr_gfx.cand_ok || cx != rr_gfx.cand_cx || cy != rr_gfx.cand_cy
+         || d != rr_gfx.cand_d || zone != rr_gfx.cand_zone
+         || (u32)blocks != rr_gfx.cand_blocks)
+      rr_gfx_make_cand(blocks, cx, cy, d, zone, zones, reach);
+   for (i = 0; i < rr_gfx.cand_n; i++)
    {
-      s32 x = cx + rr_gfx.cell[d][i][0];
-      s32 y = cy + rr_gfx.cell[d][i][1];
-      s32 z, k, block;
-      if ((u32)x >= 32u || (u32)y >= 32u)
-         continue;
-      block = blocks[y * 32 + 30 - x];
+      s32 x = rr_gfx.cand[i].x, y = rr_gfx.cand[i].y;
+      s32 block = rr_gfx.cand[i].block;
       if (rr_gfx.game_rows[y] & (1u << x))
-      {
-         /* the game's: for the far block alone */
-         if (block >= 0)
-            rr_gfx_far_cell(x, y, block, v);
          continue;
-      }
-      z = CellZone(x, y);
-      if (z != zone)
-      {
-         /* the game's test (0x8001536c), reaching further */
-         if (zones <= 0)
-            continue;
-         for (k = 1; k <= reach; k++)
-            if ((z + k) % zones == zone || (zone + k) % zones == z)
-               break;
-         if (k > reach)
-            continue;
-      }
       rr_gfx.more_rows[y] |= 1u << x;
       if (block < 0 || rr_gfx.more >= MORE_MAX)
          continue;
       e = &rr_gfx.list[4 * rr_gfx.more++];
-      rr_gfx_far_cell(x, y, block, v);
+      rr_gfx_place(x, y, v);
       rr_gfx_rotate(VIEW, v, e);
       e[3] = block;
    }
@@ -303,7 +361,7 @@ static rr_gfx_pass_t rr_gfx_called(u32 site)
 #define CELL_ROOM   0x2000u
 /* Room left for what is drawn after the course */
 #define AFTER_ROOM  0x8000u
-/* Room what stands by the course takes at most in the far block */
+/* Room what stands by the course takes at most */
 #define FAR_ROOM    0x6000u
 
 /* The three passes over a list of cells, a cell at a time while there is
@@ -324,48 +382,6 @@ static void rr_gfx_passes(s32 *list, u32 count, u32 track, u32 track2,
    }
 }
 
-/* What lies past the game's edge, at half scale, into the ordering table
- * of the frame's own, which goes in the game's at its next to farthest
- * place */
-static void rr_gfx_far(u32 track, u32 track2, u32 end)
-{
-   u32 frame   = FRAME_BUF;
-   u32 *ot     = rr_gfx.ot[frame == FRAME0 ? 0 : 1];
-   u32 *place  = (u32 *)(frame + FRAME_OT) + 1;
-   u32 keep_ot = CTX_OT;
-   u32 keep_view[5];
-   u32 i;
-
-   if (PRIM_NEXT >= end || end - PRIM_NEXT < FAR_ROOM)
-      return;
-   for (i = 0; i < 5; i++)
-      keep_view[i] = ((const u32 *)VIEW)[i];
-   for (i = 0; i < 9; i++)
-      VIEW[i] = (s16)((VIEW[i] + 1) >> 1);
-   for (i = 0; i < rr_gfx.cells; i++)
-      rr_gfx_rotate(VIEW, &rr_gfx.rel[3 * i], &rr_gfx.half[4 * i]);
-   ClearOTag(ot, OT_SIZE);
-   CTX_OT     = (u32)&ot[OT_SIZE - 1];
-   rr_gfx.far = FAR_MIN;
-   SetRotMatrix(VIEW);
-   rr_gfx_passes(rr_gfx.half, rr_gfx.cells, track, track2,
-         end - FAR_ROOM);
-   for (i = 0; i < 32; i++)
-      ROWS[i] = rr_gfx.game_rows[i] | rr_gfx.more_rows[i];
-   RoadsideDraw();
-   SceneryDraw();
-   CarsDraw();
-   rr_gfx.far = 0;
-   CTX_OT     = keep_ot;
-   for (i = 0; i < 5; i++)
-      ((u32 *)VIEW)[i] = keep_view[i];
-   SetRotMatrix(VIEW);
-   /* in after the place: the block's end leads where the place led */
-   ot[OT_SIZE - 1] = (ot[OT_SIZE - 1] & 0xff000000u)
-      | (*place & 0x00ffffffu);
-   *place = (*place & 0xff000000u) | ((u32)ot & 0x00ffffffu);
-}
-
 /* In the place of the game's call of SetFarColor after the course's
  * passes, which returns to ret: their calls are 0x48 and 0x28 bytes
  * before it */
@@ -382,7 +398,6 @@ void rr_gfx_more(u32 r, u32 g, u32 b, u32 ret)
       RoadsideDraw();
       SceneryDraw();
    }
-   rr_gfx_far(ret - 0x48, ret - 0x28, end);
    for (i = 0; i < 32; i++)
       ROWS[i] = rr_gfx.game_rows[i];
    FREE = 0;
