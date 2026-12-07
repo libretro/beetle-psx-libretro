@@ -173,6 +173,35 @@ typedef struct patch_manager_shared
    unsigned num_loops;
 } patch_manager_shared_t;
 
+/* A condition for putting a patch or a group in: the word at address,
+ * masked, is not zero. A mask of zero is no condition. A program that
+ * clears memory as it starts, or a part of the game that is loaded
+ * before it starts, says with such a word that it has started */
+typedef struct patch_manager_ready
+{
+   uint32_t address;
+   uint32_t mask;
+} patch_manager_ready_t;
+
+/* Words of a part of the game that is not always in memory, such as an
+ * overlay loaded over another: put in while every one of them is the
+ * part's own (it has just been loaded), left alone while they are another
+ * part's, taken out with the patch. They lead into the patch's code, which
+ * the patch's own writes put in first */
+typedef struct patch_manager_group
+{
+   const patch_manager_write_t *writes;
+   unsigned num_writes;
+   /* Put in only while this holds; once in, left in */
+   patch_manager_ready_t ready;
+   /* Code of the group's own, written before its words and again when
+    * it is found changed while the group is in and ready holds: kept in
+    * memory the part leaves alone while it is loaded */
+   const uint32_t *code;
+   uint32_t code_address;
+   unsigned code_words;
+} patch_manager_group_t;
+
 typedef struct patch_manager_patch
 {
    /* The option: key, name, description */
@@ -224,6 +253,12 @@ typedef struct patch_manager_patch
    /* What this patch wants with others */
    const patch_manager_shared_t *const *shared;
    unsigned num_shared;
+   /* The patch's writes in the parts of the game that come and go */
+   const patch_manager_group_t *groups;
+   unsigned num_groups;
+   /* Put in, and its code written again, only while this holds; once
+    * in, left in */
+   patch_manager_ready_t ready;
 } patch_manager_patch_t;
 
 typedef struct patch_manager_game

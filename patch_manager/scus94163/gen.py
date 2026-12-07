@@ -1,0 +1,30 @@
+import struct
+import sys
+
+# The entry points the core's table of writes names: ff_fps.S keeps them
+# in this order, eight bytes each, at the start of the code.
+KERNEL = ("ff_entry_logic", "ff_entry_model", "ff_entry_load")
+
+kernel = open(sys.argv[1], "rb").read()
+syms = {}
+for line in open(sys.argv[2]):
+    parts = line.split()
+    if len(parts) == 3:
+        syms[parts[2]] = int(parts[0], 16)
+
+base = syms[KERNEL[0]]
+for i, name in enumerate(KERNEL):
+    if syms[name] != base + 8 * i:
+        sys.exit("%s is not where the core's writes expect it" % name)
+if len(kernel) % 4:
+    sys.exit("code is not whole words")
+
+print("/* Made by build.sh from ff_fps.S: do not edit. */")
+print("#define FF_FPS_STATE 0x%08Xu" % syms["ff"])
+print("#define FF_FPS_STATE_WORDS %uu" % ((base - syms["ff"]) // 4))
+print("#define FF_FPS_CODE 0x%08Xu" % base)
+print("static const uint32_t ff_fps_code[] = {")
+w = struct.unpack("<%dI" % (len(kernel) // 4), kernel)
+for i in range(0, len(w), 6):
+    print("   " + " ".join("0x%08Xu," % x for x in w[i:i + 6]))
+print("};")

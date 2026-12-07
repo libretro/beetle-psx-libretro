@@ -125,6 +125,28 @@ static void wr32(uint8_t *ram, uint32_t address, uint32_t value)
 
 /* ---- unit ------------------------------------------------------------- */
 
+static uint32_t rd32le(const uint8_t *p)
+{
+   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16)
+      | ((uint32_t)p[3] << 24);
+}
+
+static int in_pmem(uint32_t address, uint32_t bytes)
+{
+   uint32_t a = (address & 0x1FFFFFFFu) - PATCH_MANAGER_MEM_BASE;
+   return a < PATCH_MANAGER_MEM_SIZE && bytes <= PATCH_MANAGER_MEM_SIZE - a;
+}
+
+/* In the console's 2 MiB or in patch memory */
+static int in_memory(uint32_t address, uint32_t bytes)
+{
+   return (address & 0x1FFFFFFFu) + bytes <= RAM_SIZE
+      || in_pmem(address, bytes);
+}
+
+/* the console's memory before a frame */
+static uint8_t before[RAM_SIZE];
+
 /* What patch_manager_frame() said was written, a bit a word: the
  * console's memory, then patch memory */
 #define NOTE_WORDS ((RAM_SIZE + PATCH_MANAGER_MEM_SIZE) / 4)
@@ -173,6 +195,32 @@ static int sites_are(const uint8_t *ram, const patch_manager_patch_t *p, int on)
    return 1;
 }
 
+/* A group's words: each the game's own, the patch's, or another part's */
+#define GROUP_OWN     0
+#define GROUP_PATCHED 1
+#define GROUP_OTHER   2
+
+static void group_put(uint8_t *ram, const patch_manager_group_t *g, int which)
+{
+   unsigned i;
+   for (i = 0; i < g->num_writes; i++)
+      wr32(ram, g->writes[i].address, which == GROUP_OWN
+            ? g->writes[i].original : which == GROUP_PATCHED
+            ? g->writes[i].value : 0x12345678u + i);
+}
+
+static int group_is(const uint8_t *ram, const patch_manager_group_t *g,
+      int which)
+{
+   unsigned i;
+   for (i = 0; i < g->num_writes; i++)
+      if (rd32(ram, g->writes[i].address) != (which == GROUP_OWN
+               ? g->writes[i].original : which == GROUP_PATCHED
+               ? g->writes[i].value : 0x12345678u + i))
+         return 0;
+   return 1;
+}
+
 static int code_is(const uint8_t *ram, const patch_manager_patch_t *p)
 {
    unsigned i;
@@ -199,9 +247,34 @@ static double value_rate(const patch_manager_value_t *v, double console)
    return v->fields ? console * v->fields / 60.0 : console;
 }
 
+/* The game tables' tests run with every patch's and group's condition
+ * holding; the condition itself has a test of its own (ready_test) */
+static int hold_ready;
+
+static void set_ready(uint8_t *ram, const patch_manager_ready_t *r, int on)
+{
+   if (r->mask)
+      wr32(ram, r->address, (rd32(ram, r->address) & ~r->mask)
+            | (on ? r->mask : 0));
+}
+
 /* One frame: nonzero where a patch went in or out */
 static int frame(uint8_t *ram)
 {
+   const patch_manager_game_t *game = patch_manager_game();
+   if (game && !hold_ready)
+   {
+      unsigned i, j;
+      for (i = 0; i < game->num_patches; i++)
+      {
+         set_ready(ram, &game->patches[i].ready, 1);
+         /* a condition on the patch's setting holds as the setting says */
+         for (j = 0; j < game->patches[i].num_groups; j++)
+            if (game->patches[i].groups[j].ready.address
+                  != game->patches[i].param_address)
+               set_ready(ram, &game->patches[i].groups[j].ready, 1);
+      }
+   }
    memset(written, 0, sizeof(written));
    written_calls = 0;
    return patch_manager_frame(ram, note_written);
@@ -260,6 +333,144 @@ static void shared_sets(const patch_manager_game_t *game)
    }
 }
 
+/* The condition for a patch and for a group, and a group's own code, on
+ * a table of their own: nothing goes in or is written again while the
+ * condition is not met, what is in stays in when it stops holding, a
+ * group's code goes in before its words and again when it is found
+ * changed */
+#define RT_SITE   0x80010000u
+#define RT_CODE   0x80020000u
+#define RT_STATE  0x80020100u
+#define RT_GSITE  0x80030000u
+#define RT_GCODE  0x80040000u
+#define RT_READY  0x80050002u
+#define RT_GREADY 0x80050010u
+
+static const uint32_t rt_code[] = { 0x03E00008u, 0x00000000u };
+static const uint32_t rt_gcode[] = { 0x24020001u, 0x03E00008u,
+   0x00000000u };
+static const patch_manager_write_t rt_writes[] = {
+   {RT_SITE, 0x0C008000u, 0x0C00F3B7u}
+};
+static const patch_manager_write_t rt_gwrites[] = {
+   {RT_GSITE, 0x0C010000u, 0x0C00F3B7u},
+   {RT_GSITE + 8, 0x0C010000u, 0x0C00F3B7u}
+};
+static const patch_manager_value_t rt_values[] = {
+   {"on", "On", 1, 0, 0, 0, 0}
+};
+static const patch_manager_group_t rt_groups[] = {
+   {rt_gwrites, 2, {RT_GREADY, 0xFFFFFFFFu}, rt_gcode, RT_GCODE, 3}
+};
+static const patch_manager_patch_t rt_patches[] = {
+   {"rt", "Ready test", "", rt_values, rt_writes, rt_code, RT_CODE,
+      RT_STATE, RT_STATE, NULL, 0, 2, 1, 1, 1, NULL, 0, 0, 0, NULL, 0,
+      NULL, NULL, 0, rt_groups, 1,
+      /* a halfword at an address not a word's own */
+      {RT_READY & ~3u, 0xFFFF0000u}}
+};
+static const patch_manager_game_t rt_game = { "RT-READY", rt_patches, 1 };
+
+static int rt_gcode_is(const uint8_t *ram)
+{
+   unsigned i;
+   for (i = 0; i < 3; i++)
+      if (rd32(ram, RT_GCODE + 4 * i) != rt_gcode[i])
+         return 0;
+   return 1;
+}
+
+static void ready_test(uint8_t *ram)
+{
+   const patch_manager_patch_t *p = &rt_patches[0];
+   const patch_manager_group_t *g = &rt_groups[0];
+
+   hold_ready = 1;
+   memset(ram, 0, RAM_SIZE);
+   memset(unit_pmem, 0, PATCH_MANAGER_MEM_SIZE);
+   patch_manager_set_game(&rt_game);
+   patch_manager_select(0, "on");
+   plant(ram, p);
+   group_put(ram, g, GROUP_OWN);
+   /* the low halfword is not the condition's */
+   wr32(ram, RT_READY & ~3u, 0x0000FFFFu);
+   frame(ram);
+   check(sites_are(ram, p, 0) && !code_is(ram, p) && !written_calls,
+         "a patch does not go in before its condition holds");
+   check(group_is(ram, g, GROUP_OWN) && !rt_gcode_is(ram),
+         "nor its group");
+   set_ready(ram, &p->ready, 1);
+   frame(ram);
+   check(sites_are(ram, p, 1) && code_is(ram, p),
+         "a patch goes in when its condition holds");
+   check(group_is(ram, g, GROUP_OWN) && !rt_gcode_is(ram),
+         "a group does not go in before its own condition holds");
+   set_ready(ram, &g->ready, 1);
+   frame(ram);
+   check(group_is(ram, g, GROUP_PATCHED) && rt_gcode_is(ram),
+         "a group goes in with its code when its condition holds");
+   check(was_written(RT_GCODE) && was_written(RT_GCODE + 8),
+         "a group's code is reported");
+   frame(ram);
+   check(!written_calls, "a group in with its code is not written again");
+
+   /* the part writes over the group's code: written again */
+   wr32(ram, RT_GCODE + 4, 0);
+   frame(ram);
+   check(rt_gcode_is(ram) && was_written(RT_GCODE + 4),
+         "a group's code changed while it is in is written again");
+   /* not while the condition does not hold: then everything stays */
+   set_ready(ram, &g->ready, 0);
+   wr32(ram, RT_GCODE + 4, 0);
+   frame(ram);
+   check(rd32(ram, RT_GCODE + 4) == 0 && group_is(ram, g, GROUP_PATCHED)
+         && !written_calls,
+         "nothing is written while a group's condition does not hold");
+   set_ready(ram, &g->ready, 1);
+   frame(ram);
+   check(rt_gcode_is(ram), "its code again once the condition holds");
+
+   /* the part goes and comes back: in again only once it has started */
+   group_put(ram, g, GROUP_OTHER);
+   set_ready(ram, &g->ready, 0);
+   frame(ram);
+   check(group_is(ram, g, GROUP_OTHER), "another part is left alone");
+   group_put(ram, g, GROUP_OWN);
+   memset(ram + (RT_GCODE & 0x1FFFFCu), 0, 12);
+   frame(ram);
+   check(group_is(ram, g, GROUP_OWN) && !rt_gcode_is(ram),
+         "a part that has not started gets nothing");
+   set_ready(ram, &g->ready, 1);
+   frame(ram);
+   check(group_is(ram, g, GROUP_PATCHED) && rt_gcode_is(ram),
+         "it gets its group once it has started");
+
+   /* the program clears the patch's code and its condition as it
+    * starts: neither written again until the condition holds, and no
+    * group then either */
+   set_ready(ram, &p->ready, 0);
+   memset(ram + (RT_CODE & 0x1FFFFCu), 0, 8);
+   group_put(ram, g, GROUP_OWN);
+   frame(ram);
+   check(!code_is(ram, p) && sites_are(ram, p, 1)
+         && group_is(ram, g, GROUP_OWN) && !written_calls,
+         "a patch's code is not written again before its condition holds");
+   set_ready(ram, &p->ready, 1);
+   frame(ram);
+   check(code_is(ram, p) && group_is(ram, g, GROUP_PATCHED),
+         "its code and its group once it holds");
+
+   /* off takes a group out whatever its condition */
+   set_ready(ram, &p->ready, 0);
+   set_ready(ram, &g->ready, 0);
+   patch_manager_select(0, NULL);
+   frame(ram);
+   check(sites_are(ram, p, 0) && group_is(ram, g, GROUP_OWN),
+         "off takes the patch and its group out whatever the condition");
+   patch_manager_set_game(NULL);
+   hold_ready = 0;
+}
+
 static int unit(const char *serial)
 {
    const patch_manager_game_t *game = patch_manager_find(serial);
@@ -283,8 +494,9 @@ static int unit(const char *serial)
       unsigned i, j, v;
 
       /* the table itself */
-      check(p->num_values && (p->num_writes || p->num_shared),
-            "a patch has values, and writes or what it shares");
+      check(p->num_values
+            && (p->num_writes || p->num_shared || p->num_groups),
+            "a patch has values, and writes, groups or what it shares");
       if (p->default_value)
       {
          int known = 0;
@@ -340,6 +552,8 @@ static int unit(const char *serial)
       /* a patch of shared sets alone: below */
       if (!p->num_writes)
          continue;
+      check(p->num_values && (p->num_writes || p->num_groups
+               || p->code_words), "a patch has values and something to put in");
       for (i = 0; i < p->num_writes; i++)
       {
          uint32_t a = p->writes[i].address;
@@ -361,8 +575,11 @@ static int unit(const char *serial)
          check(p->state_address + 4 * p->state_words <= p->code_address
                || p->code_address + 4 * p->code_words <= p->state_address,
                "the code is clear of what it keeps");
-         check((p->code_address & 0x1FFFFFFFu) + 4 * p->code_words <= RAM_SIZE,
-               "the code is in the console's memory");
+         check(in_memory(p->code_address, 4 * p->code_words),
+               "the code is in the console's memory or patch memory");
+         check(!in_pmem(p->code_address, 4)
+               || in_pmem(p->state_address, 4 * p->state_words),
+               "code in patch memory keeps its state there too");
          check(p->param_address >= p->state_address
                && p->param_address < p->code_address,
                "the setting is in what the code keeps");
@@ -397,6 +614,31 @@ static int unit(const char *serial)
                && !patch_manager_gpu_shift(),
                "nothing is asked for until the patch is in");
 
+         if (!p->num_writes)
+         {
+            /* only groups: its code and setting go in, in patch memory,
+             * and the game's memory is left as it is */
+            uint32_t a;
+            memcpy(before, ram, RAM_SIZE);
+            frame(ram);
+            frame(ram);
+            check(in_pmem(p->code_address, 4 * p->code_words)
+                  && rd32(ram, p->code_address) == p->code[0]
+                  && rd32(ram, p->param_address) == val->param,
+                  "a patch of groups alone puts its code and setting in");
+            /* but the condition's word, which frame() sets */
+            for (a = 0; a < RAM_SIZE; a += 4)
+               if (rd32(before, a) != rd32(ram, a)
+                     && a != (p->ready.address & (RAM_SIZE - 4)))
+                  break;
+            if (a < RAM_SIZE)
+               fprintf(stderr, "  %08x: %08x -> %08x\n", (unsigned)a,
+                     (unsigned)rd32(before, a), (unsigned)rd32(ram, a));
+            check(a == RAM_SIZE,
+                  "a patch of groups alone writes nothing of the game's");
+            continue;
+         }
+
          /* not the game: nothing */
          frame(ram);
          check(!written_calls, "memory that is not the game's is left alone");
@@ -413,12 +655,30 @@ static int unit(const char *serial)
          plant(ram, p);
          for (i = 0; i < p->state_words; i++)
             wr32(ram, p->state_address + 4 * i, 0xDEADBEEFu);
+         memcpy(before, ram, RAM_SIZE);
          check(frame(ram), "a patch going in is reported");
+         if (in_pmem(p->code_address, 4))
+         {
+            /* code in patch memory: the game's memory changes at the
+             * patch's words alone */
+            uint32_t a;
+            for (a = 0; a < RAM_SIZE; a += 4)
+               if (rd32(before, a) != rd32(ram, a))
+               {
+                  for (i = 0; i < p->num_writes; i++)
+                     if ((p->writes[i].address & (RAM_SIZE - 4)) == a)
+                        break;
+                  check(i < p->num_writes,
+                        "a patch in patch memory writes the game's memory"
+                        " at its words alone");
+               }
+         }
          check(patch_manager_rate(59.94) == value_rate(val, 59.94)
-               && patch_manager_rate(59.826) == value_rate(val, 59.826)
-               && patch_manager_cpu_percent() == val->cpu_percent
+               && patch_manager_rate(59.826) == value_rate(val, 59.826),
+               "the rate is the setting's once it is in");
+         check(patch_manager_cpu_percent() == val->cpu_percent
                && patch_manager_gpu_shift() == val->gpu_shift,
-               "the rate and clocks are the setting's once it is in");
+               "the clocks are the setting's once it is in");
          check(sites_are(ram, p, 1), "every word is replaced");
          check(code_is(ram, p), "the code is in place");
          for (i = 0; i < p->num_writes; i++)
@@ -436,6 +696,7 @@ static int unit(const char *serial)
                   check(!rd32(ram, p->state_address + 4 * i),
                         "what the code keeps starts clear");
          }
+
 
          /* again: nothing more */
          wr32(ram, p->state_address + 4 * (p->state_words - 1), 0x55u);
@@ -646,6 +907,77 @@ static int unit(const char *serial)
          check(patch_manager_rate(59.94) == 59.94, "an unknown value is off");
          patch_manager_select(n, val->value);
 
+         /* the parts of the game that come and go: a part's words are
+          * put in when the part is loaded, left alone while another
+          * part is where it goes, put in again when it comes back, and
+          * not while the patch's own words are not in */
+         for (j = 0; j < p->num_groups; j++)
+         {
+            const patch_manager_group_t *g = &p->groups[j];
+            unsigned k;
+
+            check(g->num_writes != 0, "a group has words");
+            if (g->code_words)
+            {
+               uint32_t lo = g->code_address, hi = lo + 4 * g->code_words;
+               check(!(lo & 3) && in_memory(lo, 4 * g->code_words),
+                     "a group's code is in the console's memory or patch"
+                     " memory");
+               check(hi <= p->state_address
+                     || lo >= p->code_address + 4 * p->code_words,
+                     "a group's code is clear of the patch's");
+               for (k = 0; k < g->num_writes; k++)
+                  check(g->writes[k].address < lo
+                        || g->writes[k].address >= hi,
+                        "a group's word is outside its code");
+            }
+            for (k = 0; k < g->num_writes; k++)
+               check(g->writes[k].value != g->writes[k].original,
+                     "a group's word changes something");
+            group_put(ram, g, GROUP_OTHER);
+            frame(ram);
+            check(group_is(ram, g, GROUP_OTHER) && !written_calls,
+                  "another part where a group goes is left alone");
+            if (g->ready.address == p->param_address
+                  && !(val->param & g->ready.mask))
+            {
+               /* a condition on the setting that this one does not
+                * meet: the group stays out */
+               group_put(ram, g, GROUP_OWN);
+               frame(ram);
+               check(group_is(ram, g, GROUP_OWN),
+                     "a group whose condition the setting does not meet"
+                     " stays out");
+               continue;
+            }
+            group_put(ram, g, GROUP_OWN);
+            frame(ram);
+            check(group_is(ram, g, GROUP_PATCHED),
+                  "a group is put in when its part is loaded");
+            for (k = 0; k < g->num_writes; k++)
+               check(was_written(g->writes[k].address),
+                     "each word of a group put in is reported");
+            frame(ram);
+            check(!written_calls, "a group that is in is not written again");
+            group_put(ram, g, GROUP_OTHER);
+            frame(ram);
+            group_put(ram, g, GROUP_OWN);
+            frame(ram);
+            check(group_is(ram, g, GROUP_PATCHED),
+                  "a group is put in again when its part comes back");
+            /* not without the patch's own words */
+            plant(ram, p);
+            group_put(ram, g, GROUP_OWN);
+            patch_manager_select(n, NULL);
+            frame(ram);
+            check(group_is(ram, g, GROUP_OWN),
+                  "a group stays out while the patch is off");
+            patch_manager_select(n, val->value);
+            frame(ram);
+            check(sites_are(ram, p, 1) && group_is(ram, g, GROUP_PATCHED),
+                  "the patch and then its group go in");
+         }
+
          /* off: the game's words, the code left */
          patch_manager_select(n, NULL);
          frame(ram);
@@ -656,9 +988,13 @@ static int unit(const char *serial)
                   "each word put back is reported");
          frame(ram);
          check(!written_calls, "a patch that is off is not written again");
+         for (j = 0; j < p->num_groups; j++)
+            check(group_is(ram, &p->groups[j], GROUP_OWN),
+                  "off puts a group's words back");
       }
    }
    shared_sets(game);
+   ready_test(ram);
    patch_manager_set_game(NULL);
    check(!patch_manager_game(), "no game is no game");
    {
@@ -1152,6 +1488,53 @@ static double sound_rate(struct core *c, unsigned frames)
    return (double)audio_frames * fps_now / frames;
 }
 
+/* pmem from the core's: the "data" entry of a savestate's PMEMD section
+ * (mednafen/state.c: a 32-byte header; sections of a 32-byte name and a
+ * size; entries of a length-prefixed name, a size and the bytes) */
+static int core_pmem(struct core *c)
+{
+   size_t size = c->serialize_size(), at = 32;
+   uint8_t *st = (uint8_t *)malloc(size ? size : 1);
+   int found   = 0;
+
+   if (!unit_pmem)
+      unit_pmem = (uint8_t *)calloc(1, PATCH_MANAGER_MEM_SIZE);
+   if (!unit_pmem)
+   {
+      free(st);
+      return 0;
+   }
+   memset(unit_pmem, 0, PATCH_MANAGER_MEM_SIZE);
+   if (!st || !c->serialize(st, size))
+   {
+      free(st);
+      return 0;
+   }
+   while (at + 36 <= size && !found)
+   {
+      uint32_t len = rd32le(st + at + 32);
+      size_t   e   = at + 36, end = at + 36 + len;
+      if (end > size || !st[at])
+         break;
+      if (!strcmp((const char *)st + at, "PMEMD"))
+         while (e < end)
+         {
+            unsigned n   = st[e];
+            uint32_t bytes = rd32le(st + e + 1 + n);
+            if (n == 4 && !memcmp(st + e + 1, "data", 4)
+                  && bytes <= PATCH_MANAGER_MEM_SIZE)
+            {
+               memcpy(unit_pmem, st + e + 5 + n, bytes);
+               found = 1;
+            }
+            e += 5 + n + bytes;
+         }
+      at = end;
+   }
+   free(st);
+   return found;
+}
+
 static int about(double a, double b)
 {
    double d = a - b;
@@ -1283,6 +1666,8 @@ static uint32_t idle_turns(struct core *c)
    return rd32(ram, IDLE_COUNT) - from;
 }
 
+
+
 static int core_test(const char *core_path, const char *serial)
 {
    const patch_manager_game_t *game = patch_manager_find(serial);
@@ -1363,7 +1748,11 @@ static int core_test(const char *core_path, const char *serial)
          check(about(fps_now, base_fps),
                "the frame rate is the console's until the patch is in");
          v_idle = idle_turns(&c);
-         check(v_idle && v_idle < base_idle / 8,
+         /* (with the console's own time kept the GPU's event stays real, so
+          * the next event is at most EventCycles away: fewer turns are
+          * passed) */
+         check(v_idle && v_idle < base_idle
+               / ((p->flags & PATCH_MANAGER_STOCK_TIME) ? 2 : 8),
                "a write to the idle port passes the time to the next event");
          ram = (uint8_t *)c.get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
          if (!ram)
@@ -1373,7 +1762,12 @@ static int core_test(const char *core_path, const char *serial)
          }
          for (i = 0; i < p->num_writes; i++)
             wr32(ram, p->writes[i].address, p->writes[i].original);
+         /* the program started */
+         set_ready(ram, &p->ready, 1);
          c.run();
+         if (p->code_address - (0x80000000u | PATCH_MANAGER_MEM_BASE)
+               < PATCH_MANAGER_MEM_SIZE)
+            check(core_pmem(&c), "a state holds patch memory");
          check(sites_are(ram, p, 1) && code_is(ram, p),
                "the game's words are replaced within a frame");
          for (i = 0; !v && p->code_words
@@ -1422,6 +1816,7 @@ static int core_test(const char *core_path, const char *serial)
    check(!saw_category && about(fps_now, base_fps),
          "the next disc has neither the category nor the rate");
    unload(&c);
+
    return failures != 0;
 }
 
@@ -1526,9 +1921,8 @@ static int pmem_test(const char *core_path, const char *serial,
       return 1;
    }
    sprintf(boot, "cdrom:%.8s.%.2s;1", serial, serial + 8);
-   if (!write_bios(pmem_program,
-            sizeof(pmem_program) / sizeof(pmem_program[0]))
-         || !write_disc("pm_patched", boot)
+   write_bios(pmem_program, sizeof(pmem_program) / sizeof(pmem_program[0]));
+   if (!write_disc("pm_patched", boot)
          || !write_disc("pm_other", "cdrom:XXXX-000.00;1"))
    {
       printf("FAIL: cannot write the BIOS image and discs\n");

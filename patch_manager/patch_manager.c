@@ -233,6 +233,83 @@ static const patch_manager_patch_t scus94300_patches[] = {
    }
 };
 
+/* ---- Final Fantasy VII (USA), SCUS-94163 -------------------------------
+ *
+ * FPS Unlock. The game keeps the console's own time at every setting
+ * (PATCH_MANAGER_STOCK_TIME): its code, its vertical blanks and every
+ * device run as on the console, and the core presents the setting's rate.
+ * The field's pictures between ticks are built at the end of each tick's
+ * logic as free work and handed to the core's picture slots
+ * (scus94163/ff_build.c); with a renderer that has none the game's own
+ * pictures are presented, each at every present of its time. The field's, the battle's, the world map's and the
+ * minigames' code are loaded over each other at 0x800a0000, so their words
+ * are groups. */
+/* the vertical blank count: the kernel has started */
+#define FF_KERNEL_READY {0x80051568u, 0xFFFFFFFFu}
+#include "scus94163/ff_fps_code.h"
+
+#define FF_LOGIC    JAL(FF_FPS_CODE + 0x00)
+#define FF_MODEL    JAL(FF_FPS_CODE + 0x08)
+#define FF_LOAD     JAL(FF_FPS_CODE + 0x10)
+
+/* The field's pictures between ticks: the logic's last call, ModelsDraw's
+ * two ModelDraw calls, the scene's three LoadImage calls. The field draws
+ * a picture a tick of two fields: at every setting the builder makes the
+ * presents between (one at 59.83 and 60, two at 90, three at 120) */
+static const patch_manager_write_t scus94163_build_writes[] = {
+   {0x800A297Cu, FF_LOGIC, 0x0C02A0C1u},
+   {0x800AAFB8u, FF_MODEL, 0x0C02B88Fu}, {0x800AAFE8u, FF_MODEL, 0x0C02B88Fu},
+   {0x800B1D38u, FF_LOAD, 0x0C011000u}, {0x800B1D88u, FF_LOAD, 0x0C011000u},
+   {0x800B1E04u, FF_LOAD, 0x0C011000u},
+   /* the models' and the scene's other uploads in their drawing */
+   {0x800AC8B8u, FF_LOAD, 0x0C011000u}, {0x800AD824u, FF_LOAD, 0x0C011000u},
+   {0x800ADA6Cu, FF_LOAD, 0x0C011000u}, {0x800CDACCu, FF_LOAD, 0x0C011000u},
+   {0x800CDBD4u, FF_LOAD, 0x0C011000u}
+};
+
+static const patch_manager_group_t scus94163_fps_groups[] = {
+   {scus94163_build_writes, COUNT(scus94163_build_writes), {0u, 0u},
+      NULL, 0, 0}
+};
+#define FF_GROUPS scus94163_fps_groups, COUNT(scus94163_fps_groups)
+
+/* The code's setting is the presents in two fields. Not 90 yet: at three
+ * presents in two fields the game's flip comes in the middle of a present
+ * (ff7/FINDINGS.md) */
+static const patch_manager_value_t scus94163_fps_values[] = {
+   {"59.83",  "59.83fps",  2, 0,   0,      0, 0, 0, 0},
+   {"60",     "60fps",     2, 0,   60000,  0, 0, 0, 0},
+   {"119.65", "119.65fps", 4, 120, 0,      0, 0, 0, 0},
+   {"119.88", "119.88fps", 4, 0,   119880, 0, 0, 0, 0},
+   {"120",    "120fps",    4, 0,   120000, 0, 0, 0, 0}
+};
+
+static const patch_manager_patch_t scus94163_patches[] = {
+   {
+      BEETLE_OPT(patch_scus94163_fps),
+      "FPS Unlock",
+      "Presents up to 120 fps with the game's own timing kept.",
+      scus94163_fps_values,
+      NULL,
+      ff_fps_code,
+      FF_FPS_CODE,
+      FF_FPS_STATE,
+      FF_FPS_STATE,
+      NULL,
+      0,
+      COUNT(ff_fps_code),
+      FF_FPS_STATE_WORDS,
+      COUNT(scus94163_fps_values),
+      0,
+      NULL, 0, 0,
+      PATCH_MANAGER_STOCK_TIME,
+      NULL, 0,
+      NULL, NULL, 0,
+      FF_GROUPS,
+      FF_KERNEL_READY
+   }
+};
+
 /* ---------------------------------------------------------------------- */
 /* Wipeout (USA): FPS Unlock.
  *
@@ -694,7 +771,12 @@ static const patch_manager_game_t patch_manager_games[] = {
    {"SCUS-94301", scus94301_patches, COUNT(scus94301_patches)},
    {"SLUS-00214", slus00214_patches, COUNT(slus00214_patches)},
    {"SLUS-Z000Z", lane_patches, COUNT(lane_patches)},
-   {"SLES-Z000Z", lane_patches, COUNT(lane_patches)}
+   {"SLES-Z000Z", lane_patches, COUNT(lane_patches)},
+   {"SCUS-94163", scus94163_patches, COUNT(scus94163_patches)},
+   /* discs 2 and 3: the same executable (SCUS_941.64/.65 byte for byte
+    * SCUS_941.63) and the same modules, so the same patch */
+   {"SCUS-94164", scus94163_patches, COUNT(scus94163_patches)},
+   {"SCUS-94165", scus94163_patches, COUNT(scus94163_patches)}
 };
 
 #define PATCH_MANAGER_MAX_PATCHES 8
@@ -986,6 +1068,12 @@ static uint32_t pm_read(const uint8_t *ram, uint32_t address)
       | ((uint32_t)p[3] << 24);
 }
 
+/* A patch's or a group's condition: none, or its word masked not zero */
+static int pm_ready(const uint8_t *ram, const patch_manager_ready_t *r)
+{
+   return !r->mask || (pm_read(ram, r->address) & r->mask) != 0;
+}
+
 static void pm_write(uint8_t *ram, uint32_t address, uint32_t value)
 {
    uint8_t *p = pm_word(ram, address);
@@ -1037,45 +1125,115 @@ static int pm_is_old_value(const patch_manager_patch_t *p, uint32_t value,
 /* Does every write of the patch find the word it replaces (PM_ORIGINAL),
  * the word it puts there (PM_CURRENT), or that or an earlier version's
  * (PM_ANY)? */
-static int pm_writes_are(const uint8_t *ram, const patch_manager_patch_t *p,
-      int which)
+static int pm_words_are(const uint8_t *ram, const patch_manager_patch_t *p,
+      const patch_manager_write_t *writes, unsigned num_writes, int which)
 {
    unsigned i;
    int patched = 0;
 
-   for (i = 0; i < p->num_writes; i++)
+   for (i = 0; i < num_writes; i++)
    {
-      uint32_t word = pm_read(ram, p->writes[i].address);
+      uint32_t word = pm_read(ram, writes[i].address);
 
       if (which == PM_ORIGINAL)
       {
-         if (word != p->writes[i].original)
+         if (word != writes[i].original)
             return 0;
       }
-      else if (word == p->writes[i].value)
+      else if (word == writes[i].value)
          patched = 1;
       else if (which == PM_CURRENT)
          return 0;
       /* an earlier version's word, or the game's own where an earlier
        * version had no word of its own */
-      else if (pm_is_old_value(p, p->writes[i].value, word))
+      else if (pm_is_old_value(p, writes[i].value, word))
          patched = 1;
-      else if (word != p->writes[i].original)
+      else if (word != writes[i].original)
          return 0;
    }
    return which == PM_ORIGINAL || patched;
 }
 
-static void pm_write_all(uint8_t *ram, const patch_manager_patch_t *p, int on,
+static int pm_writes_are(const uint8_t *ram, const patch_manager_patch_t *p,
+      int which)
+{
+   /* a patch of groups alone has no words of the game's to look at: it is
+    * in where it is on */
+   if (!p->num_writes)
+      return 1;
+   return pm_words_are(ram, p, p->writes, p->num_writes, which);
+}
+
+static void pm_write_words(uint8_t *ram, const patch_manager_write_t *writes,
+      unsigned num_writes, int on,
       void (*code_written)(uint32_t address, uint32_t words))
 {
    unsigned i;
 
-   for (i = 0; i < p->num_writes; i++)
+   for (i = 0; i < num_writes; i++)
    {
-      pm_write(ram, p->writes[i].address,
-            on ? p->writes[i].value : p->writes[i].original);
-      code_written(p->writes[i].address, 1);
+      pm_write(ram, writes[i].address,
+            on ? writes[i].value : writes[i].original);
+      code_written(writes[i].address, 1);
+   }
+}
+
+static void pm_write_all(uint8_t *ram, const patch_manager_patch_t *p, int on,
+      void (*code_written)(uint32_t address, uint32_t words))
+{
+   pm_write_words(ram, p->writes, p->num_writes, on, code_written);
+}
+
+/* A group's code where it differs, from the first word that does */
+static void pm_group_code(uint8_t *ram, const patch_manager_group_t *grp,
+      void (*code_written)(uint32_t address, uint32_t words))
+{
+   unsigned j;
+
+   for (j = 0; j < grp->code_words; j++)
+      if (pm_read(ram, grp->code_address + 4 * j) != grp->code[j])
+         break;
+   if (j == grp->code_words)
+      return;
+   for (; j < grp->code_words; j++)
+      pm_write(ram, grp->code_address + 4 * j, grp->code[j]);
+   code_written(grp->code_address, grp->code_words);
+}
+
+/* The patch's groups: each in while its part of the game is, the patch on
+ * and its own writes in; out with the patch */
+static void pm_groups(uint8_t *ram, const patch_manager_patch_t *p, int on,
+      void (*code_written)(uint32_t address, uint32_t words))
+{
+   unsigned g;
+
+   for (g = 0; g < p->num_groups; g++)
+   {
+      const patch_manager_group_t *grp = &p->groups[g];
+
+      if (!on)
+      {
+         if (pm_words_are(ram, p, grp->writes, grp->num_writes, PM_ANY))
+            pm_write_words(ram, grp->writes, grp->num_writes, 0,
+                  code_written);
+      }
+      else if (!pm_ready(ram, &grp->ready))
+         continue;
+      else if (pm_words_are(ram, p, grp->writes, grp->num_writes,
+               PM_ORIGINAL)
+            || (!pm_words_are(ram, p, grp->writes, grp->num_writes,
+                  PM_CURRENT)
+               && pm_words_are(ram, p, grp->writes, grp->num_writes,
+                  PM_ANY)))
+      {
+         /* the code first, then the way into it */
+         pm_group_code(ram, grp, code_written);
+         pm_write_words(ram, grp->writes, grp->num_writes, 1, code_written);
+      }
+      else if (pm_words_are(ram, p, grp->writes, grp->num_writes,
+               PM_CURRENT))
+         /* in: its code again if the part wrote over it */
+         pm_group_code(ram, grp, code_written);
    }
 }
 
@@ -1137,9 +1295,16 @@ int patch_manager_frame(uint8_t *ram,
           * may be in it; nothing calls it again */
          if (pm_writes_are(ram, p, PM_ANY))
             pm_write_all(ram, p, 0, code_written);
+         pm_groups(ram, p, 0, code_written);
       }
-      else if (pm_writes_are(ram, p, PM_ORIGINAL))
-         /* The game as it loads */
+      else if (!pm_ready(ram, &p->ready))
+      {
+         /* Not started: nothing put in or written again. What is in
+          * stays */
+      }
+      else if (p->num_writes && pm_writes_are(ram, p, PM_ORIGINAL))
+         /* The game as it loads (a patch with no words of its own in the
+          * game, only groups, is put in below: its code and setting) */
          pm_install(ram, p, v, code_written);
       else if (pm_writes_are(ram, p, PM_CURRENT))
       {
@@ -1184,13 +1349,24 @@ int patch_manager_frame(uint8_t *ram,
             pm_install(ram, p, v, code_written);
       }
 
+      if (v && pm_ready(ram, &p->ready)
+            && pm_writes_are(ram, p, PM_CURRENT))
+         pm_groups(ram, p, 1, code_written);
+
       {
          unsigned char in = v && pm_writes_are(ram, p, PM_CURRENT);
          /* a patch that is in: its code takes none of the console's time */
          if (in)
          {
+            unsigned g;
             pm_free_add(p->code_address, p->code_words);
             pm_free_add(p->code2_address, p->code2_words);
+            for (g = 0; g < p->num_groups; g++)
+               if (p->groups[g].code_words
+                     && pm_words_are(ram, p, p->groups[g].writes,
+                        p->groups[g].num_writes, PM_CURRENT))
+                  pm_free_add(p->groups[g].code_address,
+                        p->groups[g].code_words);
          }
          if (in != pm_in[i])
          {

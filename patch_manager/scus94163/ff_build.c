@@ -1,0 +1,745 @@
+/* Final Fantasy VII (SCUS-94163): the field's pictures between ticks, built
+ * at the end of each tick's logic as free work, for the core to present
+ * (coretime/FINDINGS.md, DESIGN RECIPE; ff7/FINDINGS.md, "Field builder").
+ *
+ * The field draws a tick's picture after the flip that ends the tick's
+ * wait: state t's picture is drawn after flip t and shown from flip t+1,
+ * so the presents between flip t and flip t+1 are the ones between state
+ * t-1 and state t, and both are known at the end of tick t's logic, before
+ * flip t. Nothing here adds latency to the game's own pictures.
+ *
+ * At the end of the logic (ff_fps.S, ff_logic: after the logic's last
+ * routine, 0x800a8304, returns) the game's memory is the tick's state with
+ * nothing of its drawing done. In one free section that puts the RAM, the
+ * scratchpad and the GTE back (opened with 2, put back with 3), ff_build:
+ *  - runs the game's own drawing of the tick as its loop would (BgDraw ..
+ *    WindowsDraw), keeping what the drawing evaluates for the tick: each
+ *    model's bones (ModelDraw's argument), the rain's drops after their
+ *    step, the six drawing offsets the scroll sets; with the actors' places
+ *    and the background scroll read before it, that is state t;
+ *  - for k = 1 .. N-1 (N the presents in a tick of two fields), from the
+ *    logic's end again (op 3), puts the actors, the scroll, the bones and
+ *    the drops k/N of the way from state t-1's to state t's, runs the same
+ *    drawing and the game's present (without its flip) into picture slot
+ *    k, shown k presents after the game's flip.
+ * The game's routines run on the game's own stack (ff_game_call): they read
+ * words below it they did not write, which must be the game's own each
+ * time. The game's memory and the GPU's drawing settings are as they were
+ * when this returns; VRAM is not written (the drawing's texture uploads,
+ * which the game's own drawing makes after this, are skipped here).
+ *
+ * Test builds: FF_PIC_EMULATE answers the picture port in patch memory on
+ * a core without it (FB_PICS: the pictures; fb.vram_changed: builds that
+ * left VRAM changed); FB_PROBE keeps a digest of the RAM at every logic end
+ * (tools/build/probe.py); FB_CHECK has the core's (e) compare VRAM before
+ * and after every picture (fb.check); FB_EMPTY=4 is the section alone with one read of
+ * root counter 1 (a core issue, ff7/FINDINGS.md). */
+
+typedef unsigned int u32;
+typedef int s32;
+typedef unsigned short u16;
+
+/* the code's state (ff_fps.S): ff[0] is n, the presents in two fields */
+extern u32 ff[];
+extern struct ff_build fb;
+
+#define FREE         (*(volatile u32 *)0x1f802068)
+/* the RAM, scratchpad and GTE back as the section found them, the section
+ * still open: no interrupt between the pictures */
+#define FB_RESTORE() (FREE = 3)
+#define GP0          (*(volatile u32 *)0x1f801810)
+#define GPUREAD      (*(volatile u32 *)0x1f801810)
+#define GP1          (*(volatile u32 *)0x1f801814)
+#define GPUSTAT      (*(volatile u32 *)0x1f801814)
+#define VCOUNT       (*(volatile s32 *)0x80051568)
+/* the library's GPU queue: free work hides it (the section puts it back) */
+#define GPU_QUEUE_IN  (*(volatile u32 *)0x80062d04)
+#define GPU_QUEUE_OUT (*(volatile u32 *)0x80062d08)
+
+/* The game's routines run on the game's own stack, as its loop calls
+ * them (ff_fps.S, ff_game_call): what they leave below it and read again
+ * is then the game's own every time, not this code's */
+u32 ff_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
+#define GAME(fn, a0, a1, a2, a3) \
+   (fb.call_fn = (fn), ff_game_call((u32)(a0), (u32)(a1), (u32)(a2), (u32)(a3)))
+#define DrawSync(a)          GAME(0x80043dd8u, a, 0, 0, 0)
+#define PutDrawEnv(a)        GAME(0x800443b0u, a, 0, 0, 0)
+#define DrawOTag(a)          GAME(0x8004433cu, a, 0, 0, 0)
+#define ClearImage(a, r, g, b) GAME(0x80043f6cu, a, r, g, b)
+#define BgDraw(f)            GAME(0x800a364cu, f, 0, 0, 0)
+#define ModelsDraw(f)        GAME(0x800aab24u, f, 0, 0, 0)
+#define FieldDraw1()         GAME(0x800ab728u, 0, 0, 0, 0)
+#define FieldDraw2(a, b, c, d) GAME(0x800ab5e8u, a, b, c, d)
+#define FieldDraw3(a, b, c)  GAME(0x800abfe8u, a, b, c, 0)
+#define WindowsDraw()        GAME(0x800138ecu, 0, 0, 0, 0)
+
+#define BUF_INDEX    (*(volatile u16 *)0x80075dec)
+#define FRAME(i)     (0x800e4df0u + (u32)(i) * 0x1789cu)
+#define DRAWENV(i)   (0x8007eaacu + (u32)(i) * 0x5cu)
+#define DISPENV(i)   (0x8007eb68u + (u32)(i) * 0x14u)
+#define MOVIE        (*(volatile u16 *)0x80114488)
+#define MOVIE_BG     (*(volatile s32 *)0x8009a060)
+#define NO_SCENE     (*(volatile unsigned char *)0x8009ac2c)
+#define MENU_ON      (*(volatile u16 *)0x8009ac40)
+#define MENU_OT(i)   (0x8007e7a0u + (u32)(i) * 4u)
+#define CAMERA       (*(volatile u32 *)0x80071e40)
+#define FIELD3_ARG   (*(volatile u32 *)0x800716c4)
+#define ACTORS       (*(volatile short *)0x8009ac1c)
+#define ACTOR(i)     ((volatile s32 *)(0x80074eb0u + (u32)(i) * 0x84u))
+#define SCROLL(l)    (*(volatile u32 *)(0x80071a48u + (u32)(l) * 4u))
+#define FF_ENVS      6
+#define FF_ENV(f, j) ((volatile u32 *)((f) + 0x4198u + (u32)(j) * 0x40u))
+#define FF_AREA_DY   232   /* the second frame struct's offsets, lines down */
+#define FF_DROPS     64
+#define FF_DROP(i)   ((volatile short *)(0x800e42d8u + (u32)(i) * 0x18u))
+
+#define FF_CUT_POS    (64 << 12)   /* an actor's place */
+#define FF_CUT_BONE   256          /* a bone's translation */
+#define FF_CUT_TURN   (2 * 4096 * 4096) /* a bone's rotation: trace(A'B) of
+                                         * 1 + 2 cos 60 degrees */
+#define FF_CUT_SCROLL 32           /* the background's scroll */
+#define FF_CUT_DROP   512          /* a raindrop's end */
+#define FB_ACTORS     32
+#define FB_MODELS     16
+#define FB_POOL       (0x2a00 / 4) /* words of bone matrices a set */
+#define FB_MAGIC      0x46464231u  /* "FFB1" */
+#define FB_GAP        8            /* fields between two logic ends that
+                                    * are still neighbouring ticks */
+
+struct fb_model
+{
+   u32 model;     /* the model, 0 for a free slot */
+   u32 words;     /* its matrices' words */
+   u32 at;        /* where in the set's pool */
+};
+
+/* A tick's state, as its drawing uses it */
+/* The field's screen fade, stepped once a tick (16 a tick in and out):
+ * two halfwords the drawing reads */
+#define FB_FADES 2
+static volatile short *const fb_fade_at[FB_FADES] = {
+   (volatile short *)0x8009ac42u, (volatile short *)0x80074f8au
+};
+#define FF_CUT_FADE 0x40
+
+struct fb_set
+{
+   u32 actors;
+   s32 pos[FB_ACTORS][3];
+   u32 scroll[2];
+   s32 fade[FB_FADES];        /* the screen's fade (FB_FADE) */
+   u32 envoff[FF_ENVS];       /* as for the upper area */
+   u32 rain[FF_DROPS][4];
+   struct fb_model model[FB_MODELS];
+   u32 pool_used;
+   u32 pool[FB_POOL];
+};
+
+/* In patch memory at fb (ff_fps.ld); the first words are ff_fps.S's */
+struct ff_build
+{
+   u32 mode;      /* 0 the game's drawing, 1 keeping a tick, 2 between */
+   u32 game_sp;   /* ff_fps.S: the game's $sp and $ra at the hook */
+   u32 game_ra;
+   u32 call_fn;   /* ff_fps.S, ff_game_call: the routine, this code's $sp
+                   * and $ra meanwhile */
+   u32 call_sp;
+   u32 call_ra;
+   u32 m_ra;      /* ff_fps.S, ff_model: ModelDraw's $ra, $a0, the game's
+                   * $sp */
+   u32 m_a0;
+   u32 m_sp;
+   u32 magic;
+   u32 frac;      /* of 4096, while mode is 2 */
+   u32 cur;       /* the set the last tick filled */
+   u32 have_prev; /* the other set is the tick before's */
+   s32 last_vcount;
+   u32 builds;    /* ticks built, pictures made */
+   u32 pictures;
+   u32 estate[6]; /* the GPU's drawing settings E1..E6 */
+   u32 probe_at;     /* the test: RAM at each tick's logic end */
+   u32 probe[128][4];
+   u32 pblock[128][64]; /* and of each 32 KiB of it */
+   u32 req[5];    /* the picture port's request block */
+   u32 flip;      /* the present the tick's flip shows at */
+   u32 present_base; /* the present the console's field 0 would begin at */
+   u32 present_now;  /* the present the last build was made in */
+   u32 base_known;
+   u32 pic_y;        /* the display area being drawn: 0 or 232 */
+   u32 refused;      /* SAVEs the core refused (no slots: no in-betweens) */
+   u32 show_failed;  /* SHOWs the core did not do */
+   u32 shown[4];  /* the test bench: the present each picture is for */
+   u32 vram_changed; /* builds that left VRAM changed */
+   u32 check;        /* FB_CHECK: the core's CHECK answer, the last build's:
+                      * pictures that left VRAM changed | refused << 16 */
+   struct fb_set set[2];
+};
+
+
+/* ---- the picture slots: the core's (e), PATCH_MANAGER_PICTURE_PORT
+ * 0x1F802064 (core-timing worker's tree src/cte). A write is the address
+ * of {op | slot << 8, x | y << 16, w | h << 16, present}; the last word is
+ * written back 1 done, 0 not. SAVE keeps the rectangle aside and the free
+ * drawing goes into VRAM as the game's would; SHOW takes the rectangle as
+ * the slot's picture for that present and puts VRAM back. The slot is
+ * shown with its first pixel at the display's first, so the rectangle is
+ * the display area the drawing area lies in. A read gives the present the
+ * frame being run shows (bits 0..23), P presents in F fields (24..27,
+ * 28..31). SAVE is refused with another renderer: then no in-betweens. */
+#define PICTURE_PORT (*(volatile u32 *)0x1f802064)
+#define PIC_SAVE  1u
+#define PIC_SHOW  2u
+#define PIC_DROP  3u
+#define PIC_CHECK 4u
+
+#ifdef FF_PIC_EMULATE
+/* The test bench on a core without (e): the same requests answered here.
+ * The stash and the pictures 0..3 are in patch memory; the present
+ * counter is made from the field count (n presents in two fields) */
+#define FB_KEEP    ((volatile u32 *)0x808ce000u)  /* the stash */
+#define FB_PICS    0x80838000u                    /* pictures 0..3,
+                                                    * their first 320 columns */
+#define FB_PIC_WORDS (368u * 240u / 2u)   /* the stash's */
+#define FB_PIC(k)  ((volatile u32 *)(FB_PICS + (u32)(k) * 320u * 240u * 2u))
+
+static void fb_vram_read(volatile u32 *to, const volatile u32 *q)
+{
+   u32 words = ((q[2] & 0xffff) * (q[2] >> 16) + 1) / 2, i;
+   GP0 = 0x01000000u;
+   GP0 = 0xc0000000u;
+   GP0 = q[1];
+   GP0 = q[2];
+   for (i = 0; i < words && i < FB_PIC_WORDS; i++)
+      to[i] = GPUREAD;
+}
+
+static void fb_vram_write(const volatile u32 *from, const volatile u32 *q)
+{
+   u32 words = ((q[2] & 0xffff) * (q[2] >> 16) + 1) / 2, i;
+   GP0 = 0xe6000000u;
+   GP0 = 0x01000000u;
+   GP0 = 0xa0000000u;
+   GP0 = q[1];
+   GP0 = q[2];
+   for (i = 0; i < words && i < FB_PIC_WORDS; i++)
+      GP0 = from[i];
+}
+
+static u32 fb_vram_hash(void)
+{
+   u32 h = 2166136261u, i;
+   GP0 = 0x01000000u;
+   GP0 = 0xc0000000u;
+   GP0 = 0;
+   GP0 = (512u << 16) | 1024u;
+   for (i = 0; i < 1024u * 512u / 2u; i++)
+      h = (h ^ GPUREAD) * 16777619u;
+   return h;
+}
+
+static void fb_port(volatile u32 *q)
+{
+   u32 op = q[0] & 0xff, slot = (q[0] >> 8) & 0xff;
+   if (op == PIC_SAVE)
+      fb_vram_read(FB_KEEP, q);
+   else if (op == PIC_SHOW)
+   {
+      slot &= 3;
+      {
+         /* the stash's room, then the picture's first 320 columns */
+         volatile u32 *to = FB_PIC(slot);
+         u32 w = (q[2] & 0xffff) / 2, h = q[2] >> 16, r, c;
+         GP0 = 0x01000000u;
+         GP0 = 0xc0000000u;
+         GP0 = q[1];
+         GP0 = q[2];
+         for (r = 0; r < h && r < 240; r++)
+            for (c = 0; c < w; c++)
+            {
+               u32 px = GPUREAD;
+               if (c < 160)
+                  *to++ = px;
+            }
+      }
+      fb_vram_write(FB_KEEP, q);
+      fb.shown[slot & 3] = q[3];
+   }
+   q[3] = 1;
+}
+
+static u32 fb_port_read(void)
+{
+   u32 n = ff[0];
+   return (((u32)VCOUNT * n / 2) & 0xffffffu) | n << 24 | 2u << 28;
+}
+#else
+static void fb_port(volatile u32 *q)
+{
+   PICTURE_PORT = (u32)q;
+}
+
+static u32 fb_port_read(void)
+{
+   return PICTURE_PORT;
+}
+#endif
+
+static u32 fb_req(u32 op, u32 slot, u32 x, u32 y, u32 w, u32 h, u32 present)
+{
+   volatile u32 *q = fb.req;
+   q[0] = op | slot << 8;
+   q[1] = x | y << 16;
+   q[2] = w | h << 16;
+   q[3] = present;
+   fb_port(q);
+   return q[3];
+}
+
+/* The present the game's flip at the end of this tick's wait shows at:
+ * the field it waits for (VSync(2) from the last wait, one from now at the
+ * least) at the core's P presents in F fields. The read names the present
+ * being made, somewhere in the current field: the present each field
+ * begins at is the least of (present - field * P / F) seen, kept while
+ * ticks follow each other */
+static u32 fb_flip_present(void)
+{
+   u32 r = fb_port_read(), p = r & 0xffffffu, np = (r >> 24) & 15u,
+       nf = r >> 28;
+   s32 v = VCOUNT, until = *(volatile s32 *)0x800504a8 + 2;
+   u32 base;
+   fb.present_now = p;
+   if (!nf || !np)
+      return 0;
+   if (until - v < 1)
+      until = v + 1;
+   base = (p - (u32)v * np / nf) & 0xffffffu;
+   if (!fb.have_prev || (s32)((base - fb.present_base) << 8) < 0
+         || !fb.base_known)
+      fb.present_base = base;
+   fb.base_known = 1;
+   return (fb.present_base + (u32)until * np / nf) & 0xffffffu;
+}
+
+/* Picture k's slot: a tick's pictures are still waiting for their
+ * presents when the next tick's are made, so ticks take turns with slots
+ * 0..3 and 4..7 */
+static u32 fb_slot(u32 k)
+{
+   return (k & 3) | (fb.builds & 1) << 2;
+}
+
+/* Picture k is drawn into the drawing area of env from here on; the
+ * slot's rectangle is the display area holding it, as wide as the scan
+ * takes from VRAM (the field's display range shows 350 of its pixels: the
+ * core's scan only takes a line from a slot that covers it whole) */
+#define FB_PIC_W 368
+static u32 ff_pic_begin(u32 k, u32 env)
+{
+   const short *r = (const short *)env;
+   u32 y = (u32)r[1] >= FF_AREA_DY ? FF_AREA_DY : 0;
+   fb.pic_y = y;
+   return fb_req(PIC_SAVE, fb_slot(k), 0, y, FB_PIC_W, 240, 0);
+}
+
+/* Picture k is done: shown k presents after the game's flip */
+static void ff_pic_end(u32 k, u32 env)
+{
+   (void)env;
+   if (!fb_req(PIC_SHOW, fb_slot(k), 0, fb.pic_y, FB_PIC_W, 240,
+            (fb.flip + k) & 0xffffffu))
+      fb.show_failed++;
+}
+
+/* ---- helpers ------------------------------------------------------- */
+static s32 fb_abs(s32 v)
+{
+   return v < 0 ? -v : v;
+}
+
+static s32 fb_lerp(s32 a, s32 b, u32 f)
+{
+   return a + (s32)(((b - a) * (s32)f) >> 12);
+}
+
+/* to the nearest whole: a scroll moves whole pixels */
+static s32 fb_lerp_round(s32 a, s32 b, u32 f)
+{
+   return a + (s32)(((b - a) * (s32)f + 2048) >> 12);
+}
+
+static u32 fb_off_y(u32 e, s32 dy)
+{
+   return (e & ~(0x7ffu << 11)) | ((((e >> 11) + (u32)dy) & 0x7ff) << 11);
+}
+
+static u32 fb_off_lerp(u32 a, u32 b, u32 f)
+{
+   s32 ax = (s32)(a & 0x7ff), bx = (s32)(b & 0x7ff);
+   s32 ay = (s32)((a >> 11) & 0x7ff), by = (s32)((b >> 11) & 0x7ff);
+   if (fb_abs(bx - ax) > FF_CUT_SCROLL || fb_abs(by - ay) > FF_CUT_SCROLL)
+      return b;
+   return (b & ~0x3fffffu) | ((u32)fb_lerp_round(ay, by, f) & 0x7ff) << 11
+      | ((u32)fb_lerp_round(ax, bx, f) & 0x7ff);
+}
+
+static void fb_zero(u32 *p, u32 words)
+{
+   while (words--)
+      *p++ = 0;
+}
+
+static struct fb_model *fb_find(struct fb_set *s, u32 model)
+{
+   u32 i;
+   for (i = 0; i < FB_MODELS; i++)
+      if (s->model[i].model == model)
+         return &s->model[i];
+   return 0;
+}
+
+/* ---- the GPU's drawing settings, put back as they were -------------- */
+static void fb_estate_keep(void)
+{
+   u32 s = GPUSTAT, i;
+   fb.estate[0] = 0xe1000000u | (s & 0x7ffu) | ((s >> 4) & 0x800u);
+   for (i = 2; i <= 5; i++)
+   {
+      GP1 = 0x10000000u | i;
+      fb.estate[i - 1] = (0xe0000000u + (i << 24))
+         | (GPUREAD & (i == 5 ? 0x3fffffu : 0xfffffu));
+   }
+   fb.estate[5] = 0xe6000000u | ((s >> 11) & 3u);
+}
+
+static void fb_estate_put(void)
+{
+   u32 i;
+   for (i = 0; i < 6; i++)
+      GP0 = fb.estate[i];
+}
+
+/* The hooks at ModelsDraw's and the scene's calls (ff_fps.S): the game's
+ * own routines but while this draws, so that the game enters them with
+ * its registers as it left them */
+extern u32 ff_entry_model[2], ff_entry_load[2];
+void ff_model(void);
+#define FB_J(a) (0x08000000u | (((u32)(a) & 0x0FFFFFFFu) >> 2))
+static void fb_hooks(int on)
+{
+   ff_entry_model[0] = on ? FB_J(ff_model) : FB_J(0x800ae23cu);
+   ff_entry_load[0]  = on ? 0x03E00008u : FB_J(0x80044000u); /* jr $ra */
+   ff_entry_load[1]  = on ? 0x00001021u : 0u;                /* move $v0, $zero */
+}
+
+/* ---- ModelDraw's sites while a drawing here runs (ff_fps.S, ff_model):
+ * the model's bones kept, or put between the two ticks', before the
+ * game's ModelDraw runs on them from the game's own stack */
+void ff_model_bones(u32 model)
+{
+   u32 words = (u32)(*(volatile unsigned char *)(model + 2)) * 8;
+   u32 *bones = *(u32 **)(model + 0x20);
+   struct fb_set *cur = &fb.set[fb.cur];
+   struct fb_model *m, *p;
+   u32 i, j;
+
+   if (fb.mode == 1)
+   {
+      if (!words || cur->pool_used + words > FB_POOL)
+         return;
+      m = fb_find(cur, model);
+      if (!m || m->words != words)
+      {
+         m = fb_find(cur, 0);
+         if (!m)
+            return;
+         m->model = model;
+         m->words = words;
+         m->at    = cur->pool_used;
+         cur->pool_used += words;
+      }
+      for (i = 0; i < words; i++)
+         cur->pool[m->at + i] = bones[i];
+      return;
+   }
+   m = fb_find(cur, model);
+   p = fb_find(&fb.set[fb.cur ^ 1], model);
+   if (m && p && m->words == words && p->words == words)
+   {
+      const s32 *a = (const s32 *)&fb.set[fb.cur ^ 1].pool[p->at];
+      const s32 *b = (const s32 *)&cur->pool[m->at];
+      for (i = 0; i < words; i += 8)
+         if (fb_abs(b[i + 5] - a[i + 5]) > FF_CUT_BONE
+               || fb_abs(b[i + 6] - a[i + 6]) > FF_CUT_BONE
+               || fb_abs(b[i + 7] - a[i + 7]) > FF_CUT_BONE)
+            a = b;
+      for (i = 0; i < words; i += 8)
+      {
+         /* a 3x3 of s16 in the first 18 bytes, the translation in the
+          * last 3 words. A bone turned more than 60 degrees in the tick is
+          * this tick's: halfway between two rotations far apart is a
+          * matrix near nothing, which the model's drawing blows up */
+         s32 dot = 0;
+         for (j = 0; j < 9; j++)
+         {
+            s32 ea = (short)(j & 1 ? a[i + j / 2] >> 16 : a[i + j / 2]);
+            s32 eb = (short)(j & 1 ? b[i + j / 2] >> 16 : b[i + j / 2]);
+            dot += ea * eb;
+         }
+         if (dot < FF_CUT_TURN)
+         {
+            for (j = 0; j < 8; j++)
+               bones[i + j] = (u32)b[i + j];
+            continue;
+         }
+         for (j = 0; j < 5; j++)
+         {
+            s32 lo = fb_lerp((short)a[i + j], (short)b[i + j], fb.frac);
+            s32 hi = fb_lerp(a[i + j] >> 16, b[i + j] >> 16, fb.frac);
+            bones[i + j] = ((u32)hi << 16) | ((u32)lo & 0xffff);
+         }
+         for (j = 5; j < 8; j++)
+            bones[i + j] = (u32)fb_lerp(a[i + j], b[i + j], fb.frac);
+      }
+   }
+}
+
+/* ---- the rain ------------------------------------------------------- */
+static void fb_rain_keep(struct fb_set *s)
+{
+   u32 i;
+   for (i = 0; i < FF_DROPS; i++)
+   {
+      volatile const short *d = FF_DROP(i);
+      u32 *k = s->rain[i];
+      k[0] = ((u32)(u16)d[1] << 16) | (u16)d[0];
+      k[1] = ((u32)(d[0xb] == 1) << 16) | (u16)d[2];
+      k[2] = ((u32)(u16)d[5] << 16) | (u16)d[4];
+      k[3] = (u16)d[6];
+   }
+}
+
+static void fb_rain_put(const struct fb_set *sa, const struct fb_set *sb,
+      u32 frac)
+{
+   u32 i, j;
+   for (i = 0; i < FF_DROPS; i++)
+   {
+      const u32 *a = sa->rain[i], *b = sb->rain[i];
+      volatile short *d = FF_DROP(i);
+      short v[6], w[6];
+      if (!(b[1] >> 16) || !(a[1] >> 16))
+         continue;
+      v[0] = (short)b[0]; v[1] = (short)(b[0] >> 16); v[2] = (short)b[1];
+      v[3] = (short)b[2]; v[4] = (short)(b[2] >> 16); v[5] = (short)b[3];
+      w[0] = (short)a[0]; w[1] = (short)(a[0] >> 16); w[2] = (short)a[1];
+      w[3] = (short)a[2]; w[4] = (short)(a[2] >> 16); w[5] = (short)a[3];
+      for (j = 0; j < 6; j++)
+         if (fb_abs(v[j] - w[j]) > FF_CUT_DROP)
+            break;
+      if (j < 6)
+         continue;
+      for (j = 0; j < 6; j++)
+         v[j] = (short)fb_lerp(w[j], v[j], frac);
+      d[0] = v[0]; d[1] = v[1]; d[2] = v[2];
+      d[4] = v[3]; d[5] = v[4]; d[6] = v[5];
+   }
+}
+
+/* ---- the game's drawing of a tick, as its loop runs it (0x800A2984 ..
+ * 0x800A2A0C); between ticks, the drops are put between after their step */
+static void fb_draw(u32 f)
+{
+   if (!MOVIE || MOVIE_BG == 1)
+      BgDraw(f);
+   ModelsDraw(f);
+   FieldDraw1();
+   if (fb.mode == 1)
+      fb_rain_keep(&fb.set[fb.cur]);
+   else
+      fb_rain_put(&fb.set[fb.cur ^ 1], &fb.set[fb.cur], fb.frac);
+   FieldDraw2(f, f + 0x1749c, CAMERA, f + 0x17490);
+   FieldDraw3(f, CAMERA, FIELD3_ARG + 0x38);
+   WindowsDraw();
+}
+
+/* ---- the game's present of frame struct i (0x800A2B34 .. 0x800A2D2C),
+ * without its flip, into picture k. Not its call of 0x800ab310: that is
+ * the movie player's step (no movie plays while pictures are built) */
+/* nonzero: drawn (zero: the core refused the slot) */
+static u32 fb_present(u32 i, u32 k)
+{
+   u32 f = FRAME(i);
+   if (!ff_pic_begin(k, DRAWENV(i)))
+   {
+      fb.refused++;
+      return 0;
+   }
+   PutDrawEnv(DRAWENV(i));
+   ClearImage(DRAWENV(i), 0, 0, 0);
+   if (!NO_SCENE)
+   {
+      DrawOTag(f + 0x4190);
+      DrawOTag(f + 0x3ffc);
+      DrawOTag(f + 0x418c);
+      if (MENU_ON)
+         DrawOTag(MENU_OT(i));
+   }
+   DrawOTag(f + 0x1748c);
+   DrawSync(0);
+   ff_pic_end(k, DRAWENV(i));
+   fb.pictures++;
+   return 1;
+}
+
+/* The tick's state: read, then evaluated by the game's own drawing */
+static void fb_keep(u32 i)
+{
+   struct fb_set *s = &fb.set[fb.cur];
+   u32 f = FRAME(i), n = (u32)(s32)ACTORS, a, j;
+   if (n > FB_ACTORS)
+      n = FB_ACTORS;
+   s->actors = n;
+   for (a = 0; a < n; a++)
+      for (j = 0; j < 3; j++)
+         s->pos[a][j] = ACTOR(a)[j];
+   s->scroll[0] = SCROLL(0);
+   s->scroll[1] = SCROLL(1);
+   for (j = 0; j < FB_FADES; j++)
+      s->fade[j] = *fb_fade_at[j];
+   s->pool_used = 0;
+   for (j = 0; j < FB_MODELS; j++)
+      s->model[j].model = 0;
+   fb.mode = 1;
+   fb_hooks(1);
+   fb_draw(f);
+   fb_hooks(0);
+   fb.mode = 0;
+   for (j = 0; j < FF_ENVS; j++)
+      s->envoff[j] = fb_off_y(FF_ENV(f, j)[2], -(s32)i * FF_AREA_DY);
+}
+
+/* A picture frac of the way from the tick before to this one */
+static u32 fb_between(u32 i, u32 frac, u32 k)
+{
+   const struct fb_set *sa = &fb.set[fb.cur ^ 1], *sb = &fb.set[fb.cur];
+   u32 f = FRAME(i), a, j;
+   for (a = 0; a < sb->actors; a++)
+   {
+      const s32 *pa = sa->pos[a], *pb = sb->pos[a];
+      if (a >= sa->actors || fb_abs(pb[0] - pa[0]) > FF_CUT_POS
+            || fb_abs(pb[1] - pa[1]) > FF_CUT_POS
+            || fb_abs(pb[2] - pa[2]) > FF_CUT_POS)
+         continue;
+      for (j = 0; j < 3; j++)
+         ACTOR(a)[j] = fb_lerp(pa[j], pb[j], frac);
+   }
+   for (j = 0; j < 2; j++)
+   {
+      u32 va = sa->scroll[j], vb = sb->scroll[j];
+      s32 ax = (short)va, ay = (s32)va >> 16, bx = (short)vb, by = (s32)vb >> 16;
+      if (fb_abs(bx - ax) <= FF_CUT_SCROLL && fb_abs(by - ay) <= FF_CUT_SCROLL)
+         SCROLL(j) = ((u32)fb_lerp_round(ay, by, frac) << 16)
+            | ((u32)fb_lerp_round(ax, bx, frac) & 0xffff);
+   }
+   for (j = 0; j < FB_FADES; j++)
+      if (fb_abs(sb->fade[j] - sa->fade[j]) <= FF_CUT_FADE)
+         *fb_fade_at[j] = (short)fb_lerp_round(sa->fade[j], sb->fade[j], frac);
+   fb.frac = frac;
+   fb.mode = 2;
+   fb_hooks(1);
+   fb_draw(f);
+   fb_hooks(0);
+   fb.mode = 0;
+   for (j = 0; j < FF_ENVS; j++)
+      FF_ENV(f, j)[2] = fb_off_y(fb_off_lerp(sa->envoff[j], sb->envoff[j],
+               frac), (s32)i * FF_AREA_DY);
+   return fb_present(i, k);
+}
+
+/* The library's queue hidden from the free work: what is in it is the
+ * game's, run on the game's lane; the section puts it back */
+static void fb_queue_hide(void)
+{
+   GPU_QUEUE_OUT = GPU_QUEUE_IN;
+}
+
+#ifdef FB_PROBE
+/* From ff_fps.S at every logic end, before anything else (no section: it
+ * only reads): the field count, the line count, a digest of the RAM */
+void ff_probe(void)
+{
+   const volatile u32 *r = (const volatile u32 *)0x80000000u;
+   u32 h = 2166136261u, i;
+   u32 *bl = fb.pblock[fb.probe_at & 127];
+   u32 *l = fb.probe[fb.probe_at++ & 127];
+   for (i = 0; i < 0x200000u / 4; i++)
+   {
+      if (!(i & 0x1fff))
+         bl[i >> 13] = 2166136261u;
+      bl[i >> 13] = (bl[i >> 13] ^ r[i]) * 16777619u;
+      h = (h ^ r[i]) * 16777619u;
+   }
+   l[0] = (u32)VCOUNT;
+   l[1] = *(volatile u32 *)0x1f801110;
+   l[2] = h;
+   l[3] = *(volatile u32 *)0x1f801100;
+}
+#endif
+
+/* From ff_fps.S at the end of the tick's logic, in a section opened with
+ * 2, on patch memory's stack */
+void ff_build(void)
+{
+   u32 i = BUF_INDEX & 1, n = ff[0], k;
+   s32 v = VCOUNT;
+#ifdef FF_PIC_EMULATE
+   u32 vram;
+#endif
+#ifdef FB_EMPTY
+   (void)*(volatile u32 *)0x1f801110;   /* test: one read of root counter 1 */
+   if (v)
+      return;
+#endif
+
+   if (fb.magic != FB_MAGIC)
+   {
+      fb_zero((u32 *)&fb.frac,
+            (sizeof(fb) - ((u32)&fb.frac - (u32)&fb)) / 4);
+      fb.magic = FB_MAGIC;
+   }
+   if (v - fb.last_vcount > FB_GAP || v - fb.last_vcount <= 0)
+      fb.have_prev = 0;
+   fb.last_vcount = v;
+#ifdef FF_PIC_EMULATE
+   vram = fb_vram_hash();
+#endif
+   fb.flip = fb_flip_present();
+#ifdef FB_CHECK
+   /* test: the core compares all of VRAM before and after each picture */
+   fb.check = fb_req(PIC_CHECK, 0, 1, 0, 0, 0, 0);
+#endif
+   fb_estate_keep();
+   fb_queue_hide();
+   fb.cur ^= 1;
+   fb_keep(i);
+#ifdef FF_PIC_EMULATE
+   /* the test bench: the tick's own picture too, to compare with the
+    * game's (the drawing done here must be the game's to the pixel) */
+   fb_present(i, 0);
+#endif
+   if (fb.have_prev && fb.flip)
+      for (k = 1; k < n; k++)
+      {
+         FB_RESTORE();
+         fb_queue_hide();
+         if (!fb_between(i, (k << 12) / n, k))
+            break;
+      }
+   fb_estate_put();
+#ifdef FF_PIC_EMULATE
+   if (fb_vram_hash() != vram)
+      fb.vram_changed++;
+#endif
+   fb.have_prev = 1;
+   fb.builds++;
+}
