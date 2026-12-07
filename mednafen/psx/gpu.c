@@ -384,8 +384,9 @@ static bool    loan_short;
  * (the stash), the free lane draws, SHOW copies the rectangle into a slot
  * at the internal resolution, puts the stash back and schedules the slot.
  * VRAM is afterwards what it was. What the free lane writes outside the
- * rectangle meanwhile (a fill, an upload, a copy, a drawing area that
- * leaves it) is kept aside as it is decoded and put back with it.
+ * rectangle meanwhile (a fill, an upload, a copy, the drawing area of a
+ * primitive drawn while it leaves the rectangle) is kept aside as it is
+ * decoded and put back with it.
  *
  * The scan then takes a line from the slot scheduled for the present
  * being scanned out instead of from VRAM, the slot's first pixel at the
@@ -472,6 +473,7 @@ static struct
    bool            open;       /* the frame's lines are being scanned */
    bool            late;       /* the picture changed after lines of it */
    bool            check;
+   bool            clip_open;  /* the drawing area, not kept yet */
 } pm_pic;
 
 #if defined(__GNUC__)
@@ -3496,6 +3498,17 @@ static void pm_pic_note(uint32_t V)
    if (GPU.InCmd != INCMD_NONE)
       return;
    cc  = (n ? FastFIFO_Peek(&GPU_BlitterFIFO) : V) >> 24;
+   /* a primitive draws in the drawing area alone: that is kept when the
+    * first one comes, not before */
+   if (cc >= 0x20 && cc <= 0x7F)
+   {
+      if (pm_pic.clip_open)
+      {
+         pm_pic.clip_open = false;
+         pm_pic_keep_clip(GPU.ClipX0, GPU.ClipY0, GPU.ClipX1, GPU.ClipY1);
+      }
+      return;
+   }
    len = Commands[cc].len;
    if (n + 1 != len || len > 4)
       return;
@@ -3521,10 +3534,8 @@ static void pm_pic_note(uint32_t V)
       pm_pic_keep(w[1] & 0x3FF, (w[1] >> 16) & 511,
             cw ? cw : 0x400, ch ? ch : 0x200);
    }
-   else if (cc == 0xE3)
-      pm_pic_keep_clip(V & 1023, (V >> 10) & 1023, GPU.ClipX1, GPU.ClipY1);
-   else if (cc == 0xE4)
-      pm_pic_keep_clip(GPU.ClipX0, GPU.ClipY0, V & 1023, (V >> 10) & 1023);
+   else if (cc == 0xE3 || cc == 0xE4)
+      pm_pic.clip_open = true;
 }
 
 /* All of VRAM, for the checking mode: the core's and, read back into the
@@ -3890,7 +3901,7 @@ void GPU_Picture(uint32_t address)
          pm_pic.rec_slot = (uint8_t)slot;
          pm_pic.nrects   = 0;
          pm_pic_keep(x, y, w, h);
-         pm_pic_keep_clip(GPU.ClipX0, GPU.ClipY0, GPU.ClipX1, GPU.ClipY1);
+         pm_pic.clip_open = true;
          res = 1;
          break;
       case PATCH_MANAGER_PICTURE_SHOW:
