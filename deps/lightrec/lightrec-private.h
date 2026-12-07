@@ -26,7 +26,8 @@
 #define X32_FMT "0x%08"PRIx32
 #define PC_FMT "PC "X32_FMT
 
-#define ARRAY_SIZE(x) (sizeof(x) ? sizeof(x) / sizeof((x)[0]) : 0)
+/* ARRAY_SIZE */
+#include <retro_miscellaneous.h>
 
 #define GENMASK(h, l) \
 	(((uintptr_t)-1 << (l)) & ((uintptr_t)-1 >> (__WORDSIZE - 1 - (h))))
