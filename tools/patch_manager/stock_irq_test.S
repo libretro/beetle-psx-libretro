@@ -25,7 +25,10 @@
  * controller's two, the DMA's two, GPUSTAT, the MDEC's status, the pad's
  * and the serial port's. With bit 3 it loads words of patch memory
  * in the section and stores each back where it was (bytes, halfwords,
- * words, lwl/lwr; cached and uncached). */
+ * words, lwl/lwr; cached and uncached). With bit 4 root counter 2's
+ * target is 0x30 (an interrupt every 384 clocks) and each turn of the
+ * wait runs 192 instructions without a branch, a dynarec's block that it
+ * stops at the end of only. */
 	.set noreorder
 	.set noat
 	.text
@@ -82,7 +85,13 @@ main:	lui	$t0, 0x1f80
 	li	$v0, 0x03000000
 	sw	$v0, 0x1814($t0)
 	ori	$v0, $zero, 0x3000
-	sw	$v0, 0x1128($t0)
+	lw	$v1, 0x408($t2)
+	nop
+	andi	$v1, $v1, 16
+	beqz	$v1, slow
+	nop
+	ori	$v0, $zero, 0x30
+slow:	sw	$v0, 0x1128($t0)
 	ori	$v0, $zero, 0x0258
 	sw	$v0, 0x1124($t0)
 	ori	$v0, $zero, 0x0100
@@ -164,7 +173,202 @@ pmem:	andi	$v0, $a1, 8
 	sw	$v0, 0x114($v1)
 	nop
 endsec:	sw	$zero, 0x2068($t0)
-nosec:	lw	$v0, 0x400($t2)
+nosec:	andi	$v0, $a1, 16
+	beqz	$v0, nolong
+	nop
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+	addiu	$v1, $v1, 1
+nolong:	lw	$v0, 0x400($t2)
 	nop
 	beq	$v0, $s7, loop
 	nop

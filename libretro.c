@@ -1501,6 +1501,10 @@ unsigned PSX_GetDMACycleSteal(void)
 /* Event stuff */
 
 static int32_t Running; // Set to -1 when not desiring exit, and 0 when we are.
+/* What the processor's next stop is made with: Running, and 0 while the
+ * console's own frame end, which a patch that keeps the console's time
+ * has found, waits for the processor (PSX_StopNow) */
+static int32_t RunningNT;
 
 struct event_list_entry
 {
@@ -1542,7 +1546,7 @@ void PSX_EventVirtual(const int type, bool virt)
    else
       virtual_events &= ~(1U << type);
 
-   CPU_SetEventNT(FirstRealEventTS() & Running);
+   CPU_SetEventNT(FirstRealEventTS() & RunningNT);
 }
 
 static INLINE int32_t VirtualAdvance(const struct event_list_entry *e)
@@ -1639,7 +1643,7 @@ void PSX_SetEventNT(const int type, const int32_t next_timestamp)
       next_timestamp <= e->next->event_time)
    {
       e->event_time = next_timestamp;
-      CPU_SetEventNT(FirstRealEventTS() & Running);
+      CPU_SetEventNT(FirstRealEventTS() & RunningNT);
       return;
    }
 
@@ -1686,7 +1690,7 @@ void PSX_SetEventNT(const int type, const int32_t next_timestamp)
       e->event_time = next_timestamp;
    }
 
-   CPU_SetEventNT(FirstRealEventTS() & Running);
+   CPU_SetEventNT(FirstRealEventTS() & RunningNT);
 }
 
 // Called from debug.cpp too.
@@ -1769,14 +1773,24 @@ bool PSX_ScanStop(const int32_t timestamp)
  * as the end of a run does */
 void PSX_StockFrameEnd(const int32_t timestamp)
 {
+   RunningNT = Running;
    GPU_StockFrameEnd = false;
    GPU_StockEventNow();
    ForceEventUpdates(timestamp);
 }
 
+/* The processor stops where it next looks for an event, and goes on
+ * after PSX_StockFrameEnd */
+void PSX_StopNow(void)
+{
+   RunningNT = 0;
+   CPU_SetEventNT(0);
+}
+
 void PSX_RequestMLExit(void)
 {
    Running = 0;
+   RunningNT = 0;
    CPU_SetEventNT(0);
 }
 
@@ -7566,6 +7580,7 @@ void retro_run(void)
    GPU_StartFrame(espec);
 
    Running = -1;
+   RunningNT = -1;
    CPU_SetEventNT(FirstRealEventTS());
    timestamp = CPU_Run(PSX_CPU, timestamp);
 

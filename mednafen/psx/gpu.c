@@ -1903,6 +1903,10 @@ static void gpu_stock_line_end(const int32_t sys_timestamp)
       {
          gpu_stock.zero     = false;
          GPU_StockFrameEnd  = true;
+         /* the processor stops at once, as it does at the console's
+          * run end (PSX_RequestMLExit), also where a device's read or
+          * write ran this event */
+         PSX_StopNow();
       }
       if (gpu_stock.scanline == gpu_stock.lines - 1)
          gpu_stock.field = (GPU.DisplayMode & DISP_INTERLACED)
@@ -1926,6 +1930,7 @@ static void gpu_stock_line_end(const int32_t sys_timestamp)
          {
             gpu_stock.zero    = false;
             GPU_StockFrameEnd = true;
+            PSX_StopNow();
          }
          gpu_stock.in_vblank = true;
          gpu_stock.y_offset  = 0;
