@@ -421,6 +421,8 @@ static const patch_manager_write_t scus94163_battle_writes[] = {
 #define MG_CH_BONES1 JAL(MG_CODE + 0x40)
 #define MG_CH_BONES2 JAL(MG_CODE + 0x48)
 #define MG_CH_BONES3 JAL(MG_CODE + 0x50)
+#define MG_SB_EXEC   JAL(MG_CODE + 0x58)
+#define MG_SB_VSYNC  JAL(MG_CODE + 0x60)
 
 /* The motorcycle (MINI/HIGHWAY.BIN): its loop's last routine, before
  * which what the tick drew with is kept, and its VSync(2), after its
@@ -449,6 +451,15 @@ static const patch_manager_write_t scus94163_chocobo_writes[] = {
    {0x800A14A0u, MG_CH_BONES3, 0x0C02BC47u}
 };
 
+/* The snowboard (MINI/SNOBO.BIN): its loop's call that draws the queue of
+ * objects, before which the view and the queue are kept, and its present's
+ * VSync, where the pictures between its ticks are built
+ * (scus94163/mg_snow.c) */
+static const patch_manager_write_t scus94163_snowboard_writes[] = {
+   {0x800A04FCu, MG_SB_EXEC,  0x0C02ABA6u},
+   {0x800A1710u, MG_SB_VSYNC, 0x0C00F3B7u}
+};
+
 static const patch_manager_group_t scus94163_fps_groups[] = {
    {scus94163_build_writes, COUNT(scus94163_build_writes), {0u, 0u},
       NULL, 0, 0},
@@ -457,6 +468,8 @@ static const patch_manager_group_t scus94163_fps_groups[] = {
    {scus94163_gbike_writes, COUNT(scus94163_gbike_writes), {0u, 0u},
       mg_code, MG_CODE, COUNT(mg_code)},
    {scus94163_chocobo_writes, COUNT(scus94163_chocobo_writes), {0u, 0u},
+      mg_code, MG_CODE, COUNT(mg_code)},
+   {scus94163_snowboard_writes, COUNT(scus94163_snowboard_writes), {0u, 0u},
       mg_code, MG_CODE, COUNT(mg_code)}
 };
 #define FF_GROUPS scus94163_fps_groups, COUNT(scus94163_fps_groups)

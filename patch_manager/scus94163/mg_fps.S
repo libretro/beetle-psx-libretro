@@ -76,7 +76,19 @@ mg_entry_ch_bones3:
 	j	mg_ch_bones3
 	lui	$ra, MG_HI
 
+/* the snowboard (MINI/SNOBO.BIN): its loop's jal 0x800aae98 (the queue's
+ * drawing) at 0x800A04FC, and its present's jal VSync at 0x800A1710 */
+	.globl mg_entry_sb_exec
+mg_entry_sb_exec:
+	j	mg_sb_exec
+	lui	$ra, MG_HI
+	.globl mg_entry_sb_vsync
+mg_entry_sb_vsync:
+	j	mg_sb_vsync
+	lui	$ra, MG_HI
+
 	.text
+#define SB_EXEC   0x800aae98
 #define CH_BONES  0x800af11c
 #define GB_LAST   0x800ab738
 #define GB_VSYNC  0x8003cedc
@@ -164,6 +176,32 @@ mg_ch_wait:
 	sw	$t1, 0x2068($t2)
 	lui	$sp, %hi(mg_stack)
 	jal	mg_ch_build
+	addiu	$sp, $sp, %lo(mg_stack)
+	lui	$t2, 0x1f80
+	sw	$zero, 0x2068($t2)
+	LOAD_ALL
+	LEAVE(GB_VSYNC)
+
+/* The snowboard's queue about to be drawn: the view and the queue kept
+ * (mg_sb_keep, free code), then the game's routine as called */
+mg_sb_exec:
+	ENTER(0x800a0504)
+	lui	$sp, %hi(mg_stack)
+	jal	mg_sb_keep
+	addiu	$sp, $sp, %lo(mg_stack)
+	LOAD_ALL
+	LEAVE(SB_EXEC)
+
+/* The snowboard's present, the GPU done with the tick before: the
+ * pictures between it and this tick (mg_sb_build, in a free section),
+ * then the game's VSync */
+mg_sb_vsync:
+	ENTER(0x800a1718)
+	ori	$t1, $zero, 2
+	lui	$t2, 0x1f80
+	sw	$t1, 0x2068($t2)
+	lui	$sp, %hi(mg_stack)
+	jal	mg_sb_build
 	addiu	$sp, $sp, %lo(mg_stack)
 	lui	$t2, 0x1f80
 	sw	$zero, 0x2068($t2)
@@ -310,3 +348,26 @@ mg_gte_rt_put:
 	ctc2	$t2, $6
 	jr	$ra
 	ctc2	$t3, $7
+
+/* u32 mg_scratch_call4(fn, a0, a1, a2): the game's routine fn(a0, a1, a2)
+ * on the scratchpad's stack, its result returned */
+	.globl mg_scratch_call4
+mg_scratch_call4:
+	lui	$t0, %hi(mg_call_fn)
+	sw	$ra, %lo(mg_call_ra)($t0)
+	sw	$sp, %lo(mg_call_sp)($t0)
+	move	$t9, $a0
+	move	$a0, $a1
+	move	$a1, $a2
+	move	$a2, $a3
+	lui	$t1, 0x1f80
+	sw	$sp, 0x3fc($t1)
+	ori	$sp, $t1, 0x3f8
+	jalr	$t9
+	nop
+	lui	$t0, %hi(mg_call_fn)
+	lw	$sp, %lo(mg_call_sp)($t0)
+	lw	$ra, %lo(mg_call_ra)($t0)
+	nop
+	jr	$ra
+	nop
