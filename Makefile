@@ -122,7 +122,7 @@ ifneq (,$(findstring unix,$(platform)))
       SHARED := -shared -Wl,--no-undefined -Wl,--version-script=link.T
    endif
    ifeq ($(LINK_STATIC_LIBCPLUSPLUS),1)
-      LDFLAGS += -static-libgcc -static-libstdc++
+      LDFLAGS += -static-libgcc
    endif
    ifneq ($(shell uname -p | $(GREP) -E '((i.|x)86|amd64)'),)
       IS_X86 = 1
@@ -256,7 +256,7 @@ else ifeq ($(platform), tvos-arm64)
 else ifeq ($(platform), qnx)
    TARGET := $(TARGET_NAME)_libretro_$(platform).so
    fpic   := -fPIC
-   SHARED := -lcpp -lm -shared -Wl,--no-undefined -Wl,--version-script=link.T
+   SHARED := -lm -shared -Wl,--no-undefined -Wl,--version-script=link.T
    #LDFLAGS += $(PTHREAD_FLAGS)
    CC     = qcc -Vgcc_ntoarmv7le
    CXX    = QCC -Vgcc_ntoarmv7le_cpp
@@ -508,7 +508,7 @@ else
    CXX     ?= g++
    IS_X86   = 1
    SHARED  := -shared -Wl,--no-undefined -Wl,--version-script=link.T
-   LDFLAGS += -static-libgcc -static-libstdc++ -lwinmm
+   LDFLAGS += -static-libgcc -lwinmm
    HAVE_CDROM = 1
 
    ifeq ($(HAVE_OPENGL),1)
@@ -643,14 +643,6 @@ FLAGS    += $(EXTRA_FLAGS)
 
 CFLAGS   += $(FLAGS)
 
-# The libretro core has been audited to remove all exception throws
-# from C++ code that could unwind across the C ABI boundary. Compile
-# C++ with -fno-exceptions so the compiler can drop the unwinding
-# tables (significant size savings on console targets) and so any
-# accidentally-reintroduced throw becomes a hard build failure rather
-# than silent UB.
-CXXFLAGS += -fno-exceptions
-
 ifneq ($(SANITIZER),)
    CFLAGS   := -fsanitize=$(SANITIZER) $(CFLAGS)
    CXXFLAGS := -fsanitize=$(SANITIZER) $(CXXFLAGS)
@@ -670,7 +662,10 @@ else
    LD = link.exe
 endif
 else
-   LD = $(CXX)
+   # The core is C only: link with the C compiler, so no C++ runtime is
+   # pulled in. libm is then not implied and is named.
+   LD = $(CC)
+   LIBS += -lm
 endif
 
 $(TARGET): $(OBJECTS)

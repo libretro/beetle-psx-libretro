@@ -1,2 +1,2 @@
-APP_STL := c++_static 
+APP_STL := none
 APP_ABI := all
