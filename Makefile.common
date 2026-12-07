@@ -1,4 +1,3 @@
-SOURCES_CXX :=
 SOURCES_C   :=
 
 DEPS_DIR     := $(CORE_DIR)/deps
@@ -60,17 +59,14 @@ ifeq ($(HAVE_OPENGL), 1)
    ifeq ($(GLES3), 1)
       GLFLAGS  := -DHAVE_OPENGLES -DHAVE_OPENGLES3
       CFLAGS   += $(GLFLAGS)
-      CXXFLAGS += $(GLFLAGS)
       SOURCES_C += $(LIBRETRO_COMM_DIR)/glsym/glsym_es3.c
    else ifeq ($(GLES), 1)
       GLFLAGS  := -DHAVE_OPENGLES -DHAVE_OPENGLES2
       CFLAGS   += $(GLFLAGS)
-      CXXFLAGS += $(GLFLAGS)
       SOURCES_C += $(LIBRETRO_COMM_DIR)/glsym/glsym_es2.c
    else
       GLFLAGS   := -DHAVE_OPENGL -DCORE
       CFLAGS    += $(GLFLAGS)
-      CXXFLAGS  += $(GLFLAGS)
       SOURCES_C += $(LIBRETRO_COMM_DIR)/glsym/glsym_gl.c
    endif
 
@@ -224,7 +220,6 @@ endif
    ifneq ($(RHI_DUMP),)
       SOURCES_C   += $(CORE_DIR)/rhi/rhi_dump.c
       CFLAGS      += -DRHI_DUMP
-      CXXFLAGS    += -DRHI_DUMP
    endif
 
    # HAVE_TRACE: env-gated diagnostic tracing of VRAM-mutating ops.
@@ -236,14 +231,13 @@ endif
    ifeq ($(HAVE_TRACE), 1)
       SOURCES_C   += $(CORE_DIR)/rhi/tt_trace.c
       CFLAGS      += -DHAVE_TRACE
-      CXXFLAGS    += -DHAVE_TRACE
    endif
 
    # Shared HD-texture replacement/tracking engine (rhi/rhi_tt.c): used by both
    # the GL and Vulkan RHI backends, so it is built whenever either HW renderer
    # is. Image decode/encode goes through the libretro-common formats front end
    # (IMAGE_FORMAT_SOURCES_C above). Gate on the renderer switches directly and
-   # publish the defines through FLAGS: SET_HAVE_HW and CFLAGS/CXXFLAGS are
+   # publish the defines through FLAGS: SET_HAVE_HW and CFLAGS are
    # top-level-Makefile conventions that the jni (ndk-build) build never sets -
    # it assigns HAVE_OPENGL/HAVE_VULKAN itself and consumes SOURCES_* + FLAGS
    # only, so the previous gating left rhi_tt.c and the decoders out of the
@@ -304,13 +298,11 @@ endif
 
       ifeq ($(HAVE_CDROM), 1)
          CFLAGS    += -DHAVE_CDROM
-         CXXFLAGS  += -DHAVE_CDROM
          SOURCES_C += $(LIBRETRO_COMM_DIR)/cdrom/cdrom.c \
                       $(LIBRETRO_COMM_DIR)/vfs/vfs_implementation_cdrom.c
 
          ifeq ($(CDROM_DEBUG), 1)
             CFLAGS += -DCDROM_DEBUG
-            CXXFLAGS += -DCDROM_DEBUG
          endif
       endif
 

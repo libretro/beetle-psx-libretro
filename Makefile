@@ -184,7 +184,6 @@ else ifeq ($(platform), osx)
 	TARGET_RULE   = -target $(LIBRETRO_APPLE_PLATFORM) -isysroot $(LIBRETRO_APPLE_ISYSROOT)
 	CFLAGS   += $(TARGET_RULE)
 	CPPFLAGS += $(TARGET_RULE)
-	CXXFLAGS += $(TARGET_RULE)
 	LDFLAGS  += $(TARGET_RULE)
    endif
 
@@ -209,7 +208,6 @@ else ifneq (,$(findstring ios,$(platform)))
    endif
 
    CC = cc -arch $(iarch) -isysroot $(IOSSDK)
-   CXX = c++ -arch $(iarch) -isysroot $(IOSSDK)
    IPHONEMINVER :=
    ifeq ($(platform),$(filter $(platform),ios9 ios-arm64))
       IPHONEMINVER = -miphoneos-version-min=8.0
@@ -223,7 +221,6 @@ else ifneq (,$(findstring ios,$(platform)))
    LDFLAGS += $(IPHONEMINVER)
    FLAGS   += $(IPHONEMINVER) -DHAVE_UNISTD_H -DIOS=1
    CC      += $(IPHONEMINVER)
-   CXX     += $(IPHONEMINVER)
 
 # tvOS
 else ifeq ($(platform), tvos-arm64)
@@ -245,12 +242,10 @@ else ifeq ($(platform), tvos-arm64)
    endif
 
    CC = cc -arch arm64 -isysroot $(IOSSDK)
-   CXX = c++ -arch arm64 -isysroot $(IOSSDK)
    MINVER = -mappletvos-version-min=11.0
    LDFLAGS += $(MINVER)
    FLAGS += $(MINVER)
    CC += $(MINVER)
-   CXX += $(MINVER)
 
 # QNX
 else ifeq ($(platform), qnx)
@@ -259,7 +254,6 @@ else ifeq ($(platform), qnx)
    SHARED := -lm -shared -Wl,--no-undefined -Wl,--version-script=link.T
    #LDFLAGS += $(PTHREAD_FLAGS)
    CC     = qcc -Vgcc_ntoarmv7le
-   CXX    = QCC -Vgcc_ntoarmv7le_cpp
    AR     = QCC -Vgcc_ntoarmv7le
    FLAGS += -D__BLACKBERRY_QNX__ -marm -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=softfp
    ifeq ($(HAVE_OPENGL),1)
@@ -270,7 +264,6 @@ else ifeq ($(platform), qnx)
 else ifeq ($(platform), ps3)
    TARGET := $(TARGET_NAME)_libretro_$(platform).a
    CC      = $(CELL_SDK)/host-win32/ppu/bin/ppu-lv2-gcc.exe
-   CXX     = $(CELL_SDK)/host-win32/ppu/bin/ppu-lv2-g++.exe
    AR      = $(CELL_SDK)/host-win32/ppu/bin/ppu-lv2-ar.exe
    ENDIANNESS_DEFINES := -DMSB_FIRST
    OLD_GCC := 1
@@ -281,7 +274,6 @@ else ifeq ($(platform), ps3)
 else ifeq ($(platform), sncps3)
    TARGET := $(TARGET_NAME)_libretro_ps3.a
    CC      = $(CELL_SDK)/host-win32/sn/bin/ps3ppusnc.exe
-   CXX     = $(CELL_SDK)/host-win32/sn/bin/ps3ppusnc.exe
    AR      = $(CELL_SDK)/host-win32/sn/bin/ps3snarl.exe
    ENDIANNESS_DEFINES := -DMSB_FIRST
    # Previously enabled SNC exception support via '-Xc+=exceptions'
@@ -298,7 +290,6 @@ else ifeq ($(platform), psl1ght)
    HAVE_LIGHTREC = 0
    TARGET := $(TARGET_NAME)_libretro_$(platform).a
    CC      = $(PS3DEV)/ppu/bin/ppu-gcc$(EXE_EXT)
-   CXX     = $(PS3DEV)/ppu/bin/ppu-g++$(EXE_EXT)
    AR      = $(PS3DEV)/ppu/bin/ppu-ar$(EXE_EXT)
    ENDIANNESS_DEFINES := -DMSB_FIRST
    FLAGS += -DARCH_POWERPC_ALTIVEC
@@ -308,7 +299,6 @@ else ifeq ($(platform), psl1ght)
 else ifeq ($(platform), psp1)
    TARGET := $(TARGET_NAME)_libretro_$(platform).a
    CC      = psp-gcc$(EXE_EXT)
-   CXX     = psp-g++$(EXE_EXT)
    AR      = psp-ar$(EXE_EXT)
    FLAGS  += -DPSP -G0
    STATIC_LINKING = 1
@@ -318,7 +308,6 @@ else ifeq ($(platform), psp1)
 else ifeq ($(platform), vita)
    TARGET := $(TARGET_NAME)_libretro_$(platform).a
    CC      = arm-vita-eabi-gcc$(EXE_EXT)
-   CXX     = arm-vita-eabi-g++$(EXE_EXT)
    AR      = arm-vita-eabi-ar$(EXE_EXT)
    FLAGS  += -DVITA
    STATIC_LINKING = 1
@@ -327,7 +316,6 @@ else ifeq ($(platform), vita)
 else ifeq ($(platform), xenon)
    TARGET := $(TARGET_NAME)_libretro_xenon360.a
    CC      = xenon-gcc$(EXE_EXT)
-   CXX     = xenon-g++$(EXE_EXT)
    AR      = xenon-ar$(EXE_EXT)
    ENDIANNESS_DEFINES += -D__LIBXENON__ -m32 -D__ppc__ -DMSB_FIRST
    LIBS := $(PTHREAD_FLAGS)
@@ -344,7 +332,6 @@ else ifneq (,$(filter $(platform),ngc wii))
    endif
    ENDIANNESS_DEFINES += -DGEKKO -mrvl -mcpu=750 -meabi -mhard-float -DMSB_FIRST
    CC  = $(DEVKITPPC)/bin/powerpc-eabi-gcc$(EXE_EXT)
-   CXX = $(DEVKITPPC)/bin/powerpc-eabi-g++$(EXE_EXT)
    AR  = $(DEVKITPPC)/bin/powerpc-eabi-ar$(EXE_EXT)
    EXTRA_INCLUDES := -I$(DEVKITPRO)/libogc/include
    STATIC_LINKING = 1
@@ -353,7 +340,6 @@ else ifneq (,$(filter $(platform),ngc wii))
 else ifeq ($(platform), wiiu)
    TARGET := $(TARGET_NAME)_libretro_$(platform).a
    CC      = $(DEVKITPPC)/bin/powerpc-eabi-gcc$(EXE_EXT)
-   CXX     = $(DEVKITPPC)/bin/powerpc-eabi-g++$(EXE_EXT)
    AR      = $(DEVKITPPC)/bin/powerpc-eabi-ar$(EXE_EXT)
    FLAGS  += -DGEKKO -D__wiiu__ -mcpu=750 -meabi -mhard-float
    FLAGS  += -U__INT32_TYPE__ -U __UINT32_TYPE__ -D__INT32_TYPE__=int
@@ -366,7 +352,6 @@ else ifeq ($(platform), wiiu)
 else ifeq ($(platform), gcw0)
    TARGET  := $(TARGET_NAME)_libretro.so
    CC       = /opt/gcw0-toolchain/usr/bin/mipsel-linux-gcc
-   CXX      = /opt/gcw0-toolchain/usr/bin/mipsel-linux-g++
    AR       = /opt/gcw0-toolchain/usr/bin/mipsel-linux-ar
    fpic    := -fPIC
    SHARED  := -shared -Wl,--no-undefined -Wl,--version-script=link.T
@@ -399,7 +384,6 @@ else ifeq ($(platform), rpi4_64)
    GREP = grep
    SHARED := -shared -Wl,--no-undefined -Wl,--version-script=link.T
    CFLAGS   += -O3 -DNDEBUG -march=armv8-a+crc+simd -mtune=cortex-a72 -fsigned-char 
-   CXXFLAGS += -O3 -DNDEBUG -march=armv8-a+crc+simd -mtune=cortex-a72 -fsigned-char
    LDFLAGS += $(PTHREAD_FLAGS) -ldl -lrt
    HAVE_LIGHTREC = 1
    FLAGS += -DHAVE_SHM
@@ -428,12 +412,10 @@ else ifneq (,$(findstring windows_msvc2017,$(platform)))
    endif
 
    CFLAGS += $(MSVC2017CompileFlags)
-   CXXFLAGS += $(MSVC2017CompileFlags)
 
    TargetArchMoniker = $(subst $(WinPartition)_,,$(PlatformSuffix))
 
    CC  = cl.exe
-   CXX = cl.exe
    LD = link.exe
 
    reg_query = $(call filter_out2,$(subst $2,,$(shell reg query "$2" -v "$1" 2>nul)))
@@ -505,7 +487,6 @@ else ifneq (,$(findstring windows_msvc2017,$(platform)))
 else
    TARGET  := $(TARGET_NAME)_libretro.dll
    CC      ?= gcc
-   CXX     ?= g++
    IS_X86   = 1
    SHARED  := -shared -Wl,--no-undefined -Wl,--version-script=link.T
    LDFLAGS += -static-libgcc -lwinmm
@@ -555,8 +536,8 @@ else
    FLAGS += $(MEDNAFEN_GCC_FLAGS)
 endif
 
-OBJECTS := $(SOURCES_CXX:.cpp=.o) $(SOURCES_C:.c=.o)
-DEPS    := $(SOURCES_CXX:.cpp=.d) $(SOURCES_C:.c=.d)
+OBJECTS := $(SOURCES_C:.c=.o)
+DEPS    := $(SOURCES_C:.c=.d)
 
 all: $(TARGET)
 
@@ -569,33 +550,25 @@ ifeq ($(DEBUG), 1)
    # must not wire up the hybrid VFS there (see Makefile.common / libretro.c).
    FLAGS += -DSTATIC_LINKING
          CFLAGS   += -MTd
-         CXXFLAGS += -MTd
       else
          CFLAGS   += -MDd
-         CXXFLAGS += -MDd
       endif
 
       CFLAGS   += -Od -Zi -DDEBUG -D_DEBUG
-      CXXFLAGS += -Od -Zi -DDEBUG -D_DEBUG
    else
       CFLAGS   += -O0 -g -DDEBUG -MMD
-      CXXFLAGS += -O0 -g -DDEBUG -MMD
    endif
 else
    ifneq (,$(findstring msvc,$(platform)))
       ifeq ($(STATIC_LINKING),1)
          CFLAGS   += -MT
-         CXXFLAGS += -MT
       else
          CFLAGS   += -MD
-         CXXFLAGS += -MD
       endif
 
       CFLAGS   += -O2 -DNDEBUG
-      CXXFLAGS += -O2 -DNDEBUG
    else
       CFLAGS   += -O3 -DNDEBUG -MMD
-      CXXFLAGS += -O3 -DNDEBUG -MMD
    endif
 endif
 
@@ -632,7 +605,6 @@ ifeq ($(HAVE_VULKAN),1)
    FLAGS += -DHAVE_VULKAN
 endif
 
-CXXFLAGS += $(FLAGS)
 # Hook for extra defines from the command line. A plain `make FLAGS=...` or
 # `make CFLAGS=...` cannot be used for this: a command-line assignment
 # overrides every `+=` in the makefile, so the include paths and platform
@@ -645,7 +617,6 @@ CFLAGS   += $(FLAGS)
 
 ifneq ($(SANITIZER),)
    CFLAGS   := -fsanitize=$(SANITIZER) $(CFLAGS)
-   CXXFLAGS := -fsanitize=$(SANITIZER) $(CXXFLAGS)
    LDFLAGS  := -fsanitize=$(SANITIZER) $(LDFLAGS)
 endif
 
@@ -674,12 +645,6 @@ ifeq ($(STATIC_LINKING), 1)
 else
 	@$(LD) $(LINKOUT)$@ $^ $(LDFLAGS) $(GL_LIB) $(LIBS)
 endif
-
-%.o: %.cpp
-	@if [ $(SILENT) -ne 1 ]; then\
-		$(if $@, $(shell echo echo CXX $<),);\
-	fi
-	$(CXX) -c $(OBJOUT)$@ $< $(CXXFLAGS)
 
 %.o: %.c
 	@if [ $(SILENT) -ne 1 ]; then\
