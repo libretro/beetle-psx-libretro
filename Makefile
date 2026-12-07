@@ -646,6 +646,11 @@ else
 	@$(LD) $(LINKOUT)$@ $^ $(LDFLAGS) $(GL_LIB) $(LIBS)
 endif
 
+# A header or .inc named in a dependency file may since have moved or gone:
+# rebuild what used it instead of stopping with "No rule to make target".
+%.h: ;
+%.inc: ;
+
 %.o: %.c
 	@if [ $(SILENT) -ne 1 ]; then\
 		$(if $@, $(shell echo echo CC $<),);\

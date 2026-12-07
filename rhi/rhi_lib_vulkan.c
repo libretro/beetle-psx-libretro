@@ -5,7 +5,8 @@
  * stack folded in. Previously the renderer lived under
  * parallel-psx/renderer/renderer.{hpp,cpp}; that directory is gone
  * and its contents (header content first, then implementation) sit
- * directly below the libretro plumbing's preamble. */
+ * directly below the libretro plumbing's preamble. parallel-psx's
+ * licence notice is kept in rhi/COPYING.parallel-psx. */
 
 #include "rhi_lib_vulkan.h"
 #include "mednafen/mednafen.h"

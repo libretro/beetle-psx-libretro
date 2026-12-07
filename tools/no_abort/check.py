@@ -3,7 +3,7 @@
 no abort() or exit() calls, printf()/puts() or
 stdout/stderr in the core's own sources (comments aside). A failure goes
 to log_cb and the core carries on. Libraries kept as they come (deps/,
-libretro-common/, parallel-psx/) and test tools are not the core's.
+libretro-common/) and test tools are not the core's.
 
 usage: python3 tools/no_abort/check.py   (from the repository root)"""
 import os, re, sys

@@ -266,7 +266,8 @@ endif
       $(CORE_DIR)/rhi/rhi_lib_vulkan.o: CFLAGS += -Werror=declaration-after-statement
       $(CORE_DIR)/rhi/rhi_upscaler.o: CFLAGS += -Werror=declaration-after-statement
 
-      EXTRA_INCLUDES += -I$(CORE_DIR)/parallel-psx/khronos/include
+      # Khronos Vulkan headers (include/vulkan); the core needs no system ones.
+      EXTRA_INCLUDES += -I$(CORE_DIR)/include
 
       ifneq ($(VULKAN_DEBUG),)
          FLAGS += -DVULKAN_DEBUG

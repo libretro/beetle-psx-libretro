@@ -26,7 +26,7 @@ ${CC:-cc} -c -O3 -fstack-usage -o "$work/libretro.o" libretro.c \
    -fwrapv -fsigned-char \
    -I. -I./mednafen -I./mednafen/include -I./libretro-common/include \
    -I./deps/lightning/include -I./deps/lightrec -I./include \
-   -I./parallel-psx/khronos/include -include ./include/debug.h \
+   -include ./include/debug.h \
    2>"$work/cc.log" || { cat "$work/cc.log"; exit 1; }
 
 fail=0
