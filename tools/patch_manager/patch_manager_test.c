@@ -4542,6 +4542,10 @@ static void hook_test(struct core *c, const char *value, int exact)
    }
    check(!in_code, "none in the patch's code");
    check(late_b <= late_a + 32, "none later with the hook than without");
+   /* (a dynarec too takes one at once where the events that raised it
+    * ran, not at its next stop: how far that is would depend on how
+    * many stops the devices make) */
+   check(late_a <= 128, "each is taken within 128 cycles of its coming");
    if (!value)
    {
       memcpy(hook_off_b, logb, sizeof(hook_off_b));

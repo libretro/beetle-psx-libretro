@@ -309,7 +309,13 @@ static int32_t LR_NAME(lightrec_plugin_execute)(PS_CPU *self, int32_t timestamp)
    uint32_t new_PC_mask;
    uint32_t LDWhich;
    uint32_t LDValue;
-   uint32_t      flags;
+   uint32_t      flags = LIGHTREC_EXIT_NORMAL;
+   /* As the events last ran: an interrupt was pending already (the
+    * stop's own check below left it), or the stop is one the console
+    * does not have (PSX_ScanStop) or the console's time is kept apart
+    * from the scan's. Otherwise one the events raised is taken at once */
+   bool          pending_before = true;
+   bool          scan_only      = false;
 
    (void)self;
    (void)new_PC_mask;
@@ -335,6 +341,20 @@ static int32_t LR_NAME(lightrec_plugin_execute)(PS_CPU *self, int32_t timestamp)
       /* time passed by a wait, which free code may be in */
       bool passed = false;
 #endif
+      /* An interrupt the events just run raised is taken before the next
+       * instruction, as the interpreter takes it, and not at the stop
+       * after, wherever that falls: how far that is would depend on how
+       * many stops the devices make */
+      if (!pending_before && !scan_only && !Halted &&
+          (CP0.SR & CP0.CAUSE & 0xFF00) && (CP0.SR & 1)
+#if LR_FREE
+          && !cpu_free_section
+          && (!cpu_is_free(PC)
+             || LR_NAME(lightrec_free_to_end)(&PC, &timestamp))
+#endif
+          )
+         PC = CPU_Exception(EXCEPTION_INT, PC, PC, 0);
+
       lightrec_reset_cycle_count(lightrec_state, timestamp);
 
       if (Halted)
@@ -416,6 +436,15 @@ static int32_t LR_NAME(lightrec_plugin_execute)(PS_CPU *self, int32_t timestamp)
          /* Handle software interrupts */
          PC = CPU_Exception(EXCEPTION_INT, PC, PC, 0);
       }
+      pending_before = (CP0.SR & CP0.CAUSE & 0xFF00) && (CP0.SR & 1);
+#if LR_FREE
+      /* (with the console's time kept apart from the scan's, interrupts
+       * are taken at the stops as they always were: the scan's own stops
+       * are not the console's, and the console's must stay where the
+       * console's own setting has them) */
+      scan_only = GPU_StockTime()
+         || (flags == LIGHTREC_EXIT_NORMAL && PSX_ScanStop(timestamp));
+#endif
 #if LR_FREE
    } while (MDFN_LIKELY(cpu_free_events(timestamp)));
 #else
