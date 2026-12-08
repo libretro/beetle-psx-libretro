@@ -1,5 +1,6 @@
-/* Wipeout (SCUS-94301): the track, the scenery and the other ships drawn
- * twice as far, and the track's finer detail twice as far.
+/* Wipeout (SCUS-94301): the track and the scenery drawn three times as
+ * far, whether or not the game's lists say they can be seen, the track's
+ * finer detail three times as far, and the other ships twice as far.
  *
  * The track is a chain of sections (a 0x9c-byte record each, the track's
  * header at *0x8007e458: +8 the sections, +0xc the vertices, +0x10 the
@@ -20,21 +21,23 @@
  *
  * - The drawers' calls for the middle and far bands go through
  *   wo_gfx_band_mid and wo_gfx_band_far, which give each section of a
- *   run the band its distance gives at twice the game's distances: never
+ *   run the band its distance gives at three times the game's: never
  *   a coarser band than the game's. What the game draws in its own band
  *   is drawn as the game draws it, in its time; a section drawn finer
  *   goes into pools of this code's own, in a free section.
  *
  * - At the end of the scenery (0x80020648, which the race and FPS
- *   Unlock's pictures in between both reach), in a free section: each far
- *   run is carried on along the track by as many sections again, away
- *   from the camera, and those sections are drawn, with the far band's
- *   faces the game left out, by this code's own drawer at half scale (the
- *   GTE's 16 bits hold twice as far). The scenery seen from the far ends
- *   of the runs, and not from the camera's section, is drawn by the game's
- *   own object drawer with the view at half scale: SetRotMatrix and
- *   SetTransMatrix (wo_gfx_stubs.S) halve what they set while half is
- *   set.
+ *   Unlock's pictures in between both reach), in a free section: the
+ *   track is walked both ways from the camera's section out to three
+ *   times the game's far distance, and every section the game's lists
+ *   left out is drawn, with the far band's faces the game left out, by
+ *   this code's own drawer, each face at the finest scale the GTE's 16
+ *   bits hold (full, a half, a quarter). What the lists judged hidden is
+ *   drawn over by what is nearer, as the game's own is. The scenery seen
+ *   from those sections, and not from the camera's, is drawn by the
+ *   game's own object drawer with the view at a quarter of its scale:
+ *   SetRotMatrix and SetTransMatrix (wo_gfx_stubs.S) shift what they set
+ *   by wo_gfx_half while it is set.
  *
  * - All that is added goes into the game's ordering table at its true
  *   depth where the table reaches it (8,190 entries of depth / 4), and
@@ -88,11 +91,18 @@ typedef unsigned char u8;
 #define WO_GFX_SECS     2048
 #define WO_GFX_OBJS     4096
 #define WO_GFX_EXT      256
-#define WO_GFX_ENDS     16
+#define WO_GFX_ENDS     WO_GFX_EXT
+/* sections walked along the track each way at most */
+#define WO_GFX_WALK     240
+/* how many times the game's reach */
+#define WO_GFX_REACH    3
 
-/* twice the game's bands' reach, as squared distances in units of 16 */
-#define WO_GFX_NEAR2    ((11000 >> 4) * (11000 >> 4))
-#define WO_GFX_MID2     ((24000 >> 4) * (24000 >> 4))
+/* the bands' reach, the game's (5,500 and 12,000) times WO_GFX_REACH, as
+ * squared distances in units of 16 */
+#define WO_GFX_NEAR2    (((5500 * WO_GFX_REACH) >> 4) * ((5500 * WO_GFX_REACH) >> 4))
+#define WO_GFX_MID2     (((12000 * WO_GFX_REACH) >> 4) * ((12000 * WO_GFX_REACH) >> 4))
+/* scenery past the track's reach is drawn at a quarter of its scale */
+#define WO_GFX_OBJ_SHIFT 2
 /* the game's: its simple ship model past 1600 (distance / 8) */
 #define WO_GFX_SHIP2    (1600 * 1600)
 
@@ -110,6 +120,8 @@ struct wo_gfx
    u32 tmp_used;
    u32 ext_n;
    u32 ends_n;
+   /* the scale the view's place is set at for wo_gfx_faces (0xff: not) */
+   u32 tr_shift;
    u32 ext[WO_GFX_EXT];
    u32 ends[WO_GFX_ENDS];
    u8 mark[WO_GFX_SECS];
@@ -154,6 +166,19 @@ static s32 wo_gfx_dist2(u32 sec, u32 cam)
    s32 y = (*(s32 *)(sec + 0x10) + *(s32 *)(cam + 0x18)) >> 4;
    s32 z = (*(s32 *)(sec + 0x14) + *(s32 *)(cam + 0x1c)) >> 4;
    return x * x + y * y + z * z;
+}
+
+/* Whether a section lies within WO_GFX_REACH times the game's far
+ * distance (some 41,000 units) of the camera */
+static u32 wo_gfx_within(u32 sec, u32 cam)
+{
+   s32 x = (*(s32 *)(sec + 0x0c) + *(s32 *)(cam + 0x14)) >> 6;
+   s32 y = (*(s32 *)(sec + 0x10) + *(s32 *)(cam + 0x18)) >> 6;
+   s32 z = (*(s32 *)(sec + 0x14) + *(s32 *)(cam + 0x1c)) >> 6;
+   const s32 r = (41000 * WO_GFX_REACH) >> 6;
+   if (x < -r || x > r || y < -r || y > r || z < -r || z > r)
+      return 0;
+   return (u32)(x * x + y * y + z * z) <= (u32)(r * r);
 }
 
 static void wo_gfx_fill(u32 *pool, u32 n)
@@ -285,16 +310,17 @@ void wo_gfx_ship(u32 obj, u32 cam, u32 a2, u32 ship)
 
 /* ---- the far track ---- */
 
-/* A primitive into the game's table at its true depth, or this code's
- * past it: sz is half the depth */
+/* A primitive into the game's table at its true depth (sz, the GTE's
+ * average depth at full scale, its table's entry sz / 4), or this code's
+ * past it */
 static void wo_gfx_link(u32 *prim, u32 sz, u32 *ot, u32 *far)
 {
-   u32 e = sz >> 1, *slot;
+   u32 e = sz >> 2, *slot;
    if (e < WO_GFX_OT_LAST)
       slot = &ot[e];
    else
    {
-      u32 f = ((sz << 1) - 32760u) >> 8;
+      u32 f = (sz - 32760u) >> 8;
       slot = &far[f < WO_GFX_FAR_N ? f : WO_GFX_FAR_N - 1];
    }
    prim[0] = 0x09000000u | (*slot & 0xffffffu);
@@ -322,10 +348,22 @@ static void wo_gfx_vec(const s32 *q, u32 n)
    }
 }
 
-/* A section's faces as the far drawer (0x80010000) makes them, from
- * corners at half scale: all, or those the game leaves out */
+/* The view's place (TR) at the scale of 1 >> shift, set where it changes */
+static void wo_gfx_scale(struct wo_gfx *g, const u32 *tr, u32 shift)
+{
+   if (g->tr_shift == shift)
+      return;
+   g->tr_shift = shift;
+   WO_GFX_CTC2((s32)tr[0] >> shift, 5);
+   WO_GFX_CTC2((s32)tr[1] >> shift, 6);
+   WO_GFX_CTC2((s32)tr[2] >> shift, 7);
+}
+
+/* A section's faces as the far drawer (0x80010000) makes them, each at
+ * the finest scale whose corners the GTE's 16 bits hold (full, a half or
+ * a quarter): all, or those the game leaves out */
 static void wo_gfx_faces(struct wo_gfx *g, u32 sec, u32 cam, u32 left_out,
-      u32 *ot, u32 *far, u32 buf)
+      const u32 *tr, u32 *ot, u32 *far, u32 buf)
 {
    u32 t = WO_GFX_TRACK;
    const s32 *verts = *(const s32 **)(t + 0x0c);
@@ -337,22 +375,30 @@ static void wo_gfx_faces(struct wo_gfx *g, u32 sec, u32 cam, u32 left_out,
    s32 tz = *(s32 *)(cam + 0x1c);
    for (; n > 0; n--, face += 0x14)
    {
-      s32 q[4][3];
-      u32 j, out = 0, out2 = 0, fl, xy0, xy1, xy2, xy3, sz, w, tex;
+      s32 c[4][3], q[4][3], m = 0;
+      u32 j, k, shift, fl, xy0, xy1, xy2, xy3, sz, w, tex;
       u32 *prim;
       for (j = 0; j < 4; j++)
       {
          const s32 *v = verts + 4 * *(const s16 *)(face + 2 * j);
-         s32 x = v[0] + tx, y = v[1] + ty, z = v[2] + tz;
-         out  |= WO_GFX_OUT16(x) | WO_GFX_OUT16(y) | WO_GFX_OUT16(z);
-         q[j][0] = x >> 1;
-         q[j][1] = y >> 1;
-         q[j][2] = z >> 1;
-         out2 |= WO_GFX_OUT16(q[j][0]) | WO_GFX_OUT16(q[j][1])
-               | WO_GFX_OUT16(q[j][2]);
+         c[j][0] = v[0] + tx;
+         c[j][1] = v[1] + ty;
+         c[j][2] = v[2] + tz;
+         for (k = 0; k < 3; k++)
+         {
+            s32 a = c[j][k] < 0 ? -c[j][k] - 1 : c[j][k];
+            if (a > m)
+               m = a;
+         }
       }
-      if ((left_out && !out) || out2 || g->prim_n >= WO_GFX_PRIMS)
+      /* what the game draws itself it draws at full scale */
+      shift = m < 0x8000 ? 0 : m < 0x10000 ? 1 : m < 0x20000 ? 2 : 3;
+      if ((left_out && !shift) || shift > 2 || g->prim_n >= WO_GFX_PRIMS)
          continue;
+      for (j = 0; j < 4; j++)
+         for (k = 0; k < 3; k++)
+            q[j][k] = c[j][k] >> shift;
+      wo_gfx_scale(g, tr, shift);
       wo_gfx_vec(q[3], 0);
       WO_GFX_RTPS();
       WO_GFX_CFC2(fl, 31);
@@ -387,7 +433,7 @@ static void wo_gfx_faces(struct wo_gfx *g, u32 sec, u32 cam, u32 left_out,
       prim[7] = *(u16 *)(tex + 8);
       prim[8] = xy3;
       prim[9] = *(u16 *)(tex + 0x0a);
-      wo_gfx_link(prim, sz & 0xffffu, ot, far);
+      wo_gfx_link(prim, (sz & 0xffffu) << shift, ot, far);
    }
 }
 
@@ -439,61 +485,41 @@ static void wo_gfx_track(struct wo_gfx *g, u32 player, u32 view, u32 *ot,
             if ((u32)list[0] + k < count)
                g->mark[list[0] + k] = (u8)(b == 2 ? 1 : 2);
    }
-   /* each far run carried on away from the camera */
+   /* the track itself, both ways along it from the camera's section, out
+    * to WO_GFX_REACH times the game's far distance: every section the
+    * game left out (its lists stop where they judge the track hidden),
+    * each a place the scenery is seen from too. What is hidden after all
+    * is drawn over by what is nearer, as the game's own is. */
    g->ext_n = g->ends_n = 0;
+   for (b = 0; b < 2; b++)
    {
-      u32 po = wo_gfx_lists[set][2];
-      const s16 *list = *(const s16 **)(sec + po);
-      s32 n = *(s16 *)(sec + 0x60 + (po - 0x24) / 2) / 2;
-      for (; n > 0; n--, list += 2)
+      u32 s = sec, step = b ? 4 : 8;
+      for (k = 0; k < WO_GFX_WALK; k++)
       {
-         u32 a, z, s, step, len = (u32)list[1];
-         if (!len || (u32)list[0] + len > count)
+         u32 next = *(u32 *)(s + step), i2;
+         i2 = wo_gfx_index(next, first, count);
+         if (i2 == 0xffffffffu || next == sec || !wo_gfx_within(next, cam))
+            break;
+         s = next;
+         if (g->mark[i2] || g->ext_n >= WO_GFX_EXT)
             continue;
-         a = first + (u32)list[0] * WO_GFX_SEC;
-         z = a + (len - 1) * WO_GFX_SEC;
-         if (wo_gfx_dist2(z, cam) >= wo_gfx_dist2(a, cam))
-         {
-            s = z;
-            step = 8;
-         }
-         else
-         {
-            s = a;
-            step = 4;
-         }
-         if (g->ends_n < WO_GFX_ENDS)
-            g->ends[g->ends_n++] = s;
-         for (k = 0; k < len; k++)
-         {
-            u32 next = *(u32 *)(s + step), i2;
-            i2 = wo_gfx_index(next, first, count);
-            if (i2 == 0xffffffffu)
-               break;
-            s = next;
-            if (!g->mark[i2] && g->ext_n < WO_GFX_EXT)
-            {
-               g->mark[i2] = 3;
-               g->ext[g->ext_n++] = s;
-            }
-         }
+         g->mark[i2] = 3;
+         g->ext[g->ext_n++] = s;
          if (g->ends_n < WO_GFX_ENDS)
             g->ends[g->ends_n++] = s;
       }
    }
-   /* the view as the far drawer sets it, its place at half scale */
+   /* the view as the far drawer sets it, its place scaled with each face */
    WoMatrix(*(u32 *)(cam + 0x44));
    WO_GFX_CFC2(tr[0], 5);
    WO_GFX_CFC2(tr[1], 6);
    WO_GFX_CFC2(tr[2], 7);
-   WO_GFX_CTC2((s32)tr[0] >> 1, 5);
-   WO_GFX_CTC2((s32)tr[1] >> 1, 6);
-   WO_GFX_CTC2((s32)tr[2] >> 1, 7);
+   g->tr_shift = 0;
    for (i = 0; i < count; i++)
       if (g->mark[i] == 1)
-         wo_gfx_faces(g, first + i * WO_GFX_SEC, cam, 1, ot, far, buf);
+         wo_gfx_faces(g, first + i * WO_GFX_SEC, cam, 1, tr, ot, far, buf);
    for (i = 0; i < g->ext_n; i++)
-      wo_gfx_faces(g, g->ext[i], cam, 0, ot, far, buf);
+      wo_gfx_faces(g, g->ext[i], cam, 0, tr, ot, far, buf);
    WO_GFX_CTC2(tr[0], 5);
    WO_GFX_CTC2(tr[1], 6);
    WO_GFX_CTC2(tr[2], 7);
@@ -517,7 +543,8 @@ static void wo_gfx_splice(struct wo_gfx *g, u32 *ot, u32 *far)
    for (j = 0; j < WO_GFX_TMP_N; j++)
    {
       u32 stop = j ? ((u32)&g->tmp_ot[j - 1] & 0xffffffu) : 0xffffffu;
-      u32 head = g->tmp_ot[j] & 0xffffffu, tail = head, *slot, e = j << 1;
+      u32 head = g->tmp_ot[j] & 0xffffffu, tail = head, *slot;
+      u32 e = j << WO_GFX_OBJ_SHIFT;
       if (head == stop)
          continue;
       while ((*(u32 *)(0x80000000u | tail) & 0xffffffu) != stop)
@@ -526,7 +553,7 @@ static void wo_gfx_splice(struct wo_gfx *g, u32 *ot, u32 *far)
          slot = &ot[e];
       else
       {
-         u32 f = ((j << 3) - 32760u) >> 8;
+         u32 f = ((j << (2 + WO_GFX_OBJ_SHIFT)) - 32760u) >> 8;
          slot = &far[f < WO_GFX_FAR_N ? f : WO_GFX_FAR_N - 1];
       }
       *(u32 *)(0x80000000u | tail) = (*(u32 *)(0x80000000u | tail)
@@ -557,7 +584,7 @@ static void wo_gfx_object(struct wo_gfx *g, u32 obj, u32 cam, u32 a2,
    prim_was = WO_GFX_OBJ_PRIM;
    WO_GFX_OT[buf]  = (u32)g->tmp_ot;
    WO_GFX_OBJ_PRIM = g->objp_next;
-   g->half = 1;
+   g->half = WO_GFX_OBJ_SHIFT;
    WoDrawObj(obj, cam, a2);
    g->half = 0;
    g->objp_next    = WO_GFX_OBJ_PRIM;

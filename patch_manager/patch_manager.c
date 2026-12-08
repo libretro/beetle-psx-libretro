@@ -765,10 +765,11 @@ static const patch_manager_patch_t scus94301_patches[] = {
    {
       BEETLE_OPT(patch_scus94301_gfx),
       "Graphics Enhancements",
-      "Draws the track, the scenery and the other ships twice as far "
-      "ahead, and keeps the track's finer detail and the ships' detailed "
-      "models twice as far, so less appears from nowhere or changes "
-      "a short way before the ship.",
+      "Draws the track and the scenery three times as far, including "
+      "what the game would leave out, keeps the track's finer detail "
+      "three times as far, and draws the other ships and their detailed "
+      "models twice as far, so less appears from nowhere or changes a "
+      "short way before the ship.",
       scus94301_gfx_values,
       scus94301_gfx_writes,
       wo_gfx_code,
