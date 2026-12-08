@@ -1262,6 +1262,8 @@ static double sample_rate_now;
 static unsigned long audio_frames;
 /* The CPU clock option's value, NULL for none */
 static const char *cpu_scale;
+/* The 8 MiB RAM option's value, NULL for the console's 2 MiB */
+static const char *pm_test_ram_8mb;
 #ifdef HAVE_HW
 #define OPT_CPU_FREQ_SCALE "beetle_psx_hw_cpu_freq_scale"
 #define OPT_CPU_DYNAREC    "beetle_psx_hw_cpu_dynarec"
@@ -1271,6 +1273,7 @@ static const char *cpu_scale;
 #define OPT_INTERNAL_RES   "beetle_psx_hw_internal_resolution"
 #define OPT_GPU_THREAD     "beetle_psx_hw_gpu_thread"
 #define OPT_FRAME_DUPING   "beetle_psx_hw_frame_duping"
+#define OPT_ENABLE_8MB_RAM "beetle_psx_hw_enable_8mb_ram"
 #else
 #define OPT_CPU_FREQ_SCALE "beetle_psx_cpu_freq_scale"
 #define OPT_CPU_DYNAREC    "beetle_psx_cpu_dynarec"
@@ -1280,6 +1283,7 @@ static const char *cpu_scale;
 #define OPT_INTERNAL_RES   "beetle_psx_internal_resolution"
 #define OPT_GPU_THREAD     "beetle_psx_gpu_thread"
 #define OPT_FRAME_DUPING   "beetle_psx_frame_duping"
+#define OPT_ENABLE_8MB_RAM "beetle_psx_enable_8mb_ram"
 #endif
 /* every patch's option starts at the patch's default */
 static int defaults_ok;
@@ -1387,6 +1391,12 @@ static bool RETRO_CALLCONV host_env(unsigned cmd, void *data)
                   var->value = pic_opt_value[i];
                   return true;
                }
+         }
+         if (var->key && pm_test_ram_8mb
+               && !strcmp(var->key, OPT_ENABLE_8MB_RAM))
+         {
+            var->value = pm_test_ram_8mb;
+            return true;
          }
          if (var->key && cpu_scale
                && !strcmp(var->key, OPT_CPU_FREQ_SCALE))
@@ -1802,6 +1812,10 @@ static int core_test(const char *core_path, const char *serial)
          unsigned i;
 
          opt_value = val->value;
+         /* a patch that keeps what it needs past 2 MiB goes in only on a
+          * console with 8 MiB (on 2 MiB it stays out: unit) */
+         pm_test_ram_8mb = (p->flags & PATCH_MANAGER_EXPANSION_RAM)
+            ? "enabled" : NULL;
          if (!load(&c, "pm_patched.cue"))
             return 1;
          check(saw_category && saw_option,
@@ -1869,6 +1883,7 @@ static int core_test(const char *core_path, const char *serial)
          check(sites_are(ram, p, 1), "on again replaces them again");
          check(about(fps_now, want_fps), "the frame rate is the setting's again");
          unload(&c);
+         pm_test_ram_8mb = NULL;
       }
    }
 
