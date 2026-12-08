@@ -29,6 +29,7 @@
 #include "../../pgxp/pgxp_main.h"
 #include "../../pgxp/pgxp_types.h"
 #include "../../pgxp/pgxp_value.h"
+#include "../../mednafen/psx/psx_mem.h"
 
 /* Replica of gte.c's ColorFIFO pack; see oracle.c for why it is mirrored
  * rather than included. */
@@ -81,9 +82,14 @@ static uint32_t gte_produce(int32_t m1, int32_t m2, int32_t m3, uint8_t cd)
 static void gpu_deliver(const uint32_t* addrs, const uint32_t* words,
                         unsigned n)
 {
+   static const PGXP_value none;
    unsigned i;
    for (i = 0; i < n; i++)
-      PGXP_WriteFIFO(ReadMem(addrs[i]), i);   /* GPU_WriteCB */
+   {
+      /* GPU_WriteCB: a word PGXP keeps nothing for has no value */
+      PGXP_value *pv = ReadMem(addrs[i]);
+      PGXP_WriteFIFO(pv ? pv : (PGXP_value *)&none, i);
+   }
    for (i = 0; i < n; i++)
       PGXP_WriteCB(PGXP_ReadFIFO(i), i);      /* ProcessFIFO */
    (void)words;
@@ -116,6 +122,39 @@ static void test_swc2_direct(void)
        rgb[1] != (float)m2 / 16.0f ||
        rgb[2] != (float)m3 / 16.0f)
       fail("swc2 direct: wrong payload", 0, 0);
+}
+
+/* ---------------------------------------------------------------------
+ * Patch memory (a Patch Manager game's, mapped at 0x00800000): a patch
+ * that has the game's drawers build primitives there keeps their precise
+ * values, delivered from the DMA's 24-bit address, and they are its own,
+ * not those of the RAM word the 2 MiB mirror mask would alias them to.
+ */
+static void test_swc2_patch_memory(void)
+{
+   static MultiAccessSizeMem mapped;
+   int32_t  m1 = 0x0712, m2 = 0x0306, m3 = 0x0C40;
+   uint32_t packed, list = 0x80840000u, dma = 0x00840000u;
+   uint32_t alias = 0x00040000u;
+   float    rgb[3];
+   PGXP_value *in_ram;
+
+   PatchMem = &mapped;
+   packed = gte_produce(m1, m2, m3, 0x30);
+   PGXP_GTE_SWC2(INSTR_RT(22), packed, list);
+   gpu_deliver(&dma, &packed, 1);
+
+   if (!PGXP_GetColor(0, &packed, rgb))
+      fail("patch memory: not accepted", 0, 1);
+   else if (rgb[0] != (float)m1 / 16.0f ||
+            rgb[1] != (float)m2 / 16.0f ||
+            rgb[2] != (float)m3 / 16.0f)
+      fail("patch memory: wrong payload", 0, 0);
+
+   in_ram = ReadMem(alias);
+   if (in_ram && in_ram->flags)
+      fail("patch memory: aliases RAM", in_ram->flags, 0);
+   PatchMem = NULL;
 }
 
 /* ---------------------------------------------------------------------
@@ -431,6 +470,9 @@ int main(void)
 
    printf("[T1] swc2 $22 -> display list -> GP0\n");
    test_swc2_direct();
+
+   printf("[T1b] swc2 $22 -> list in patch memory -> GP0\n");
+   test_swc2_patch_memory();
 
    printf("[T2] mfc2 + or(cmd byte) + sw -> GP0\n");
    test_mfc2_ori_sw();

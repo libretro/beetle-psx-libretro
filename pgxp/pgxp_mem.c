@@ -16,13 +16,22 @@
 #define USER_MEM_MAX      (PSX_RAM_WINDOW_SIZE / 4)
 #define SCRATCH_MEM_COUNT (1024 / 4)
 #define REGISTER_MEM_COUNT (0x2000 / 4)
+/* Patch memory (PSX_PATCH_MEM_BASE, mapped only while a Patch Manager
+ * game is loaded), last: a patch that builds the game's primitives there
+ * keeps their precise vertices as the game's own RAM does. Static and
+ * left untouched (all zero) until a patch's store reaches it. */
+#define PATCH_SHADOW_COUNT (PSX_PATCH_MEM_SIZE / 4)
 
 static PGXP_value StandardUserMem[USER_MEM_STANDARD];
 static PGXP_value *UserMem = StandardUserMem;
 static PGXP_value ScratchMem[SCRATCH_MEM_COUNT];
 static PGXP_value RegisterMem[REGISTER_MEM_COUNT];
+static PGXP_value pgxp_patch_shadow[PATCH_SHADOW_COUNT];
+/* pgxp_patch_shadow may hold something PGXP_InitMem must clear */
+static bool pgxp_patch_shadow_used;
 
-#define PGXP_MEM_TOTAL_MAX (USER_MEM_MAX + SCRATCH_MEM_COUNT + REGISTER_MEM_COUNT)
+#define PGXP_MEM_TOTAL_MAX (USER_MEM_MAX + SCRATCH_MEM_COUNT + \
+		REGISTER_MEM_COUNT + PATCH_SHADOW_COUNT)
 
 /* One-way "ever PGXP-written" bitmap over the packed address space,
  * one bit per shadow word (~64 KB total, L2-resident).
@@ -89,7 +98,9 @@ static bool memory_tracking;
 static uint32_t UserMemMask = USER_MEM_STANDARD - 1;
 static uint32_t ScratchOffset = USER_MEM_STANDARD;
 static uint32_t RegisterOffset = USER_MEM_STANDARD + SCRATCH_MEM_COUNT;
-static uint32_t InvalidAddress = USER_MEM_STANDARD + SCRATCH_MEM_COUNT + REGISTER_MEM_COUNT;
+static uint32_t PatchOffset = USER_MEM_STANDARD + SCRATCH_MEM_COUNT + REGISTER_MEM_COUNT;
+static uint32_t InvalidAddress = USER_MEM_STANDARD + SCRATCH_MEM_COUNT +
+		REGISTER_MEM_COUNT + PATCH_SHADOW_COUNT;
 
 static unsigned pgxp_memory_pages(void)
 {
@@ -129,7 +140,8 @@ bool PGXP_MemorySetRAMSize(uint32_t ram_size)
 	UserMemMask = words - 1;
 	ScratchOffset = words;
 	RegisterOffset = words + SCRATCH_MEM_COUNT;
-	InvalidAddress = RegisterOffset + REGISTER_MEM_COUNT;
+	PatchOffset    = RegisterOffset + REGISTER_MEM_COUNT;
+	InvalidAddress = PatchOffset + PATCH_SHADOW_COUNT;
 	return true;
 }
 
@@ -154,7 +166,9 @@ static inline PGXP_value* PtrFromPacked(uint32_t paddr)
 		return &UserMem[paddr];
 	if (paddr < RegisterOffset)
 		return &ScratchMem[paddr - ScratchOffset];
-	return &RegisterMem[paddr - RegisterOffset];
+	if (paddr < PatchOffset)
+		return &RegisterMem[paddr - RegisterOffset];
+	return &pgxp_patch_shadow[paddr - PatchOffset];
 }
 
 static PGXP_value *pgxp_memory_page_address(unsigned page)
@@ -379,6 +393,9 @@ void PGXP_InitMem()
 	memset(UserMem,     0, ScratchOffset * sizeof(*UserMem));
 	memset(ScratchMem,  0, sizeof(ScratchMem));
 	memset(RegisterMem, 0, sizeof(RegisterMem));
+	if (pgxp_patch_shadow_used)
+		memset(pgxp_patch_shadow, 0, sizeof(pgxp_patch_shadow));
+	pgxp_patch_shadow_used = false;
 	memset(MemEverWritten, 0, ((InvalidAddress + 31) / 32) * sizeof(*MemEverWritten));
 }
 
@@ -429,11 +446,12 @@ uint32_t PGXP_ConvertAddress(uint32_t addr)
 	case 0xa0:
 	case 0x00:
 		/* Patch memory (mapped just past the RAM mirrors only while
-		 * a Patch Manager game is loaded) has no shadow: keep it
-		 * from aliasing RAM through the mirror mask below. */
+		 * a Patch Manager game is loaded): its own shadow, not RAM's
+		 * through the mirror mask below */
 		if ((paddr & 0x800000) && PATCH_MEM_HAS(paddr))
 		{
-			paddr = InvalidAddress;
+			pgxp_patch_shadow_used = true;
+			paddr = PatchOffset + (PATCH_MEM_OFFSET(paddr) >> 2);
 			break;
 		}
 		paddr = (paddr >> 2) & UserMemMask;

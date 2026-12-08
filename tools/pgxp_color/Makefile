@@ -13,19 +13,19 @@ PGXP_SRC := $(ROOT)/pgxp/pgxp_gpu.c $(ROOT)/pgxp/pgxp_gte.c \
 all: oracle transport range gte_projection state
 
 oracle: oracle.c $(PGXP_SRC)
-	$(CC) $(CFLAGS) $(CPPFLAGS) -o $@ oracle.c $(PGXP_SRC) stub_log.c -lm
+	$(CC) $(CFLAGS) $(CPPFLAGS) -o $@ oracle.c $(PGXP_SRC) stub_log.c stub_patch.c -lm
 
 range: range.c $(PGXP_SRC)
-	$(CC) $(CFLAGS) $(CPPFLAGS) -o $@ range.c $(PGXP_SRC) stub_log.c -lm
+	$(CC) $(CFLAGS) $(CPPFLAGS) -o $@ range.c $(PGXP_SRC) stub_log.c stub_patch.c -lm
 
 transport: transport.c $(PGXP_SRC)
-	$(CC) $(CFLAGS) $(CPPFLAGS) -o $@ transport.c $(PGXP_SRC) stub_log.c -lm
+	$(CC) $(CFLAGS) $(CPPFLAGS) -o $@ transport.c $(PGXP_SRC) stub_log.c stub_patch.c -lm
 
 gte_projection: gte_projection.c $(PGXP_SRC) $(ROOT)/mednafen/psx/gte.c
-	$(CC) $(CFLAGS) $(CPPFLAGS) -iquote$(ROOT)/mednafen/psx -iquote$(ROOT)/mednafen -o $@ gte_projection.c $(PGXP_SRC) $(ROOT)/mednafen/psx/gte.c -lm
+	$(CC) $(CFLAGS) $(CPPFLAGS) -iquote$(ROOT)/mednafen/psx -iquote$(ROOT)/mednafen -o $@ gte_projection.c $(PGXP_SRC) $(ROOT)/mednafen/psx/gte.c stub_patch.c -lm
 
 state: state.c $(PGXP_SRC) $(ROOT)/mednafen/psx/gte.c
-	$(CC) $(CFLAGS) $(CPPFLAGS) -iquote$(ROOT)/mednafen/psx -iquote$(ROOT)/mednafen -o $@ state.c $(PGXP_SRC) $(ROOT)/mednafen/psx/gte.c -lm \
+	$(CC) $(CFLAGS) $(CPPFLAGS) -iquote$(ROOT)/mednafen/psx -iquote$(ROOT)/mednafen -o $@ state.c $(PGXP_SRC) $(ROOT)/mednafen/psx/gte.c stub_patch.c -lm \
 		-Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc
 
 check: oracle transport range gte_projection state

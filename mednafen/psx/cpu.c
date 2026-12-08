@@ -3034,6 +3034,9 @@ static int lightrec_plugin_init(PS_CPU *self)
       lightrec_map[PSX_MAP_KERNEL_USER_RAM].ops = &pgxp_nonhw_regs_ops;
       lightrec_map[PSX_MAP_BIOS].ops            = &pgxp_nonhw_regs_ops;
       lightrec_map[PSX_MAP_SCRATCH_PAD].ops     = &pgxp_nonhw_regs_ops;
+      /* a patch's code builds primitives in patch memory with the game's
+       * own drawers: their vertices are tracked there as in RAM */
+      lightrec_map[PSX_MAP_PATCH].ops           = &pgxp_nonhw_regs_ops;
 
       /* Drive PGXP CPU-mode tracking from recompiled code only when CPU
        * mode is actually selected.  pgxp_ops is static and reused across
@@ -3055,6 +3058,7 @@ static int lightrec_plugin_init(PS_CPU *self)
       lightrec_map[PSX_MAP_KERNEL_USER_RAM].ops = NULL;
       lightrec_map[PSX_MAP_BIOS].ops            = NULL;
       lightrec_map[PSX_MAP_SCRATCH_PAD].ops     = NULL;
+      lightrec_map[PSX_MAP_PATCH].ops           = NULL;
 
       cop_ops = &ops;
    }

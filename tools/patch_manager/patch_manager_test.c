@@ -4807,7 +4807,7 @@ int main(int argc, char **argv)
             || !strcmp(argv[1], "pmem-pgxp")))
    {
       /* with PGXP on, the words of a list in patch memory go to the GPU
-       * with no PGXP value of their own */
+       * with the values PGXP keeps for patch memory, apart from RAM's */
       if (argv[1][4])
          pgxp_mode = "memory only";
       r = pmem_test(argv[2], argv[3], argv[4]);

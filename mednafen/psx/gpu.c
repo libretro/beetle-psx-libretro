@@ -2009,8 +2009,7 @@ static INLINE void GPU_WriteCB(uint32_t InData, uint32_t addr,
 
    if(PGXP_enabled())
    {
-      /* A word from where PGXP keeps nothing (patch memory) has no
-       * value of its own */
+      /* A word from where PGXP keeps nothing has no value of its own */
       static const PGXP_value none;
       PGXP_value *pv = ReadMem(addr);
       PGXP_WriteFIFO(pv ? pv : (PGXP_value *)&none,
