@@ -151,6 +151,10 @@ typedef struct patch_manager_value
  * expanded RAM, patch_manager_set_ram_size), and is off elsewhere,
  * whatever its option says */
 #define PATCH_MANAGER_EXPANSION_RAM 2u
+/* The patch's param word gets PATCH_MANAGER_PARAM_8MB set beside its
+ * value's param on a console with 8 MiB, for code that does more there */
+#define PATCH_MANAGER_RAM_PARAM 4u
+#define PATCH_MANAGER_PARAM_8MB 0x80000000u
 
 /* A loop of the game's own code that only waits: it reads a word of
  * memory until an interrupt changes it, and counts its turns down to a

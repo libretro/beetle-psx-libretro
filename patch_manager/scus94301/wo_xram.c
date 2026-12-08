@@ -40,7 +40,8 @@ typedef unsigned char u8;
 #define XRAM_INDEX    ((u16 *)0x80201000)
 #define XRAM_SLOT_LBA ((u16 *)0x80211000)
 #define XRAM_DATA     0x80213000u
-#define XRAM_SLOTS    ((0x80800000u - XRAM_DATA) / 2048u)
+/* up to the top 2 MiB, which Graphics Enhancements' pools take */
+#define XRAM_SLOTS    ((0x80600000u - XRAM_DATA) / 2048u)
 #endif
 #ifndef XRAM_PTR
 #define XRAM_PTR u32
@@ -82,8 +83,10 @@ u32 wo_xram_get(u32 lba, u32 count, u8 *buf)
    if (!count || count > XRAM_SLOTS || lba >= XRAM_LBAS
          || count > XRAM_LBAS - lba)
       return 0;
+   /* a slot past the cache's end is not one (a save state's from a build
+    * whose cache reached further) */
    for (i = 0; i < count; i++)
-      if (!XRAM_INDEX[lba + i])
+      if (!XRAM_INDEX[lba + i] || XRAM_INDEX[lba + i] > XRAM_SLOTS)
          return 0;
    for (i = 0; i < count; i++)
       xram_copy(buf + i * XRAM_SECTOR,
@@ -102,7 +105,7 @@ void wo_xram_put(u32 lba, u32 count, const u8 *buf)
    {
       u32 sector = lba + i;
       u32 slot   = XRAM_INDEX[sector];
-      if (slot)
+      if (slot && slot <= XRAM_SLOTS)
          slot--;
       else
       {

@@ -87,6 +87,13 @@ typedef unsigned char u8;
 #define WO_GFX_FAR_N    512
 #define WO_GFX_TMP_N    16384
 #define WO_GFX_POOL_N   640
+/* With 8 MiB (PATCH_MANAGER_PARAM_8MB in param): the pools in the RAM past
+ * the game's 2 MiB that Expansion RAM Enhancements leaves alone, the top
+ * 2 MiB, so much larger that what is in reach is drawn finer */
+#define WO_GFX_PARAM_8MB   0x80000000u
+#define WO_GFX_BIG         0x80600000u
+#define WO_GFX_BIG_NEAR    12288
+#define WO_GFX_BIG_MID     6144
 #define WO_GFX_PRIMS    1536
 #define WO_GFX_OBJP     0x6000
 #define WO_GFX_SECS     2048
@@ -111,6 +118,8 @@ typedef unsigned char u8;
 
 struct wo_gfx
 {
+   /* WO_GFX_MADE once set up: anything else, a save state's from a build
+    * that kept this differently, is set up again */
    u32 made;
    u32 param;
    /* wo_gfx_stubs.S's SetRotMatrix and SetTransMatrix halve while set */
@@ -125,6 +134,20 @@ struct wo_gfx
    u32 ends_n;
    /* the scale the view's place is set at for wo_gfx_faces (0xff: not) */
    u32 tr_shift;
+   /* the pools the finer bands go into, a pair each, and how many
+    * primitives each holds */
+   u32 *near_at[2];
+   u32 *mid_at[2];
+   u32 near_cap;
+   u32 mid_cap;
+   /* how far (squared, units of 16) the finer bands reach: less than the
+    * most while a picture finds a pool too small, so that whether a
+    * section is drawn finer goes by its distance alone; whether the
+    * picture being made found one too small */
+   u32 near_r2;
+   u32 mid_r2;
+   u32 near_over;
+   u32 mid_over;
    u32 ext[WO_GFX_EXT];
    u32 ends[WO_GFX_ENDS];
    u8 mark[WO_GFX_SECS];
@@ -140,6 +163,8 @@ struct wo_gfx
 /* wo_gfx.ld: the state, and wo_gfx_half where wo_gfx_stubs.S reads it */
 extern struct wo_gfx wo_gfx;
 typedef char wo_gfx_half_where[offsetof(struct wo_gfx, half) == 8 ? 1 : -1];
+#define WO_GFX_MADE ((u32)0x57470000u ^ (u32)sizeof(struct wo_gfx) \
+      ^ ((u32)offsetof(struct wo_gfx, near_r2) << 20))
 typedef char wo_gfx_fits[sizeof(struct wo_gfx) <= 0x80000 ? 1 : -1];
 
 /* ---- the GTE ---- */
@@ -205,15 +230,18 @@ static u32 wo_gfx_finer(u32 band, u32 sec, u32 cam, s32 n, u32 s2)
    u16 count;
    for (i = 0; i < (u32)n; i++)
       faces += *(u16 *)(sec + i * WO_GFX_SEC + 0x90);
-   if (!g->made)
+   if (g->made != WO_GFX_MADE)
       return 0;
    if (band == 0)
    {
-      if (g->near_n[buf] + faces * 16 > WO_GFX_POOL_N)
+      if (g->near_n[buf] + faces * 16 > g->near_cap)
+      {
+         g->near_over = 1;
          return 0;
+      }
       base  = WO_GFX_POOL_NEAR[buf];
       count = WO_GFX_N_NEAR;
-      WO_GFX_POOL_NEAR[buf] = (u32)g->near_pool[buf];
+      WO_GFX_POOL_NEAR[buf] = (u32)g->near_at[buf];
       WO_GFX_N_NEAR = (u16)g->near_n[buf];
       WoDrawNear(sec, cam, s2, n);
       g->near_n[buf] = WO_GFX_N_NEAR;
@@ -222,11 +250,14 @@ static u32 wo_gfx_finer(u32 band, u32 sec, u32 cam, s32 n, u32 s2)
    }
    else
    {
-      if (g->mid_n[buf] + faces * 4 > WO_GFX_POOL_N)
+      if (g->mid_n[buf] + faces * 4 > g->mid_cap)
+      {
+         g->mid_over = 1;
          return 0;
+      }
       base  = WO_GFX_POOL_MID[buf];
       count = WO_GFX_N_MID;
-      WO_GFX_POOL_MID[buf] = (u32)g->mid_pool[buf];
+      WO_GFX_POOL_MID[buf] = (u32)g->mid_at[buf];
       WO_GFX_N_MID = (u16)g->mid_n[buf];
       WoDrawMid(sec, cam, n);
       g->mid_n[buf] = WO_GFX_N_MID;
@@ -255,11 +286,16 @@ static void wo_gfx_band(u32 sec, u32 cam, s32 n, u32 s2, u32 band)
       wo_gfx_game_band(band, sec, cam, n);
       return;
    }
+   if (wo_gfx.made != WO_GFX_MADE)
+   {
+      wo_gfx_game_band(band, sec, cam, n);
+      return;
+   }
    WO_GFX_FREE = 1;
    for (i = 0; i < n; i++)
    {
-      s32 d = wo_gfx_dist2(sec + (u32)i * WO_GFX_SEC, cam);
-      u32 w = d < WO_GFX_NEAR2 ? 0 : d < WO_GFX_MID2 ? 1 : 2;
+      u32 d = (u32)wo_gfx_dist2(sec + (u32)i * WO_GFX_SEC, cam);
+      u32 w = d < wo_gfx.near_r2 ? 0 : d < wo_gfx.mid_r2 ? 1 : 2;
       want[i] = (u8)(w < band ? w : band);
    }
    WO_GFX_FREE = 0;
@@ -314,7 +350,7 @@ void wo_gfx_ship(u32 obj, u32 cam, u32 a2, u32 ship)
       return;
    }
    WO_GFX_FREE = 1;
-   if (d2 < WO_GFX_SHIP_FAR2 || !g->made
+   if (d2 < WO_GFX_SHIP_FAR2 || g->made != WO_GFX_MADE
          || g->objp_next + 0x34u * *(u16 *)(obj + 0x20) > g->objp_end)
    {
       if (d2 < WO_GFX_SHIP_FAR2)
@@ -667,6 +703,21 @@ static void wo_gfx_objp_next(struct wo_gfx *g, u32 buf)
    g->objp_end  = (u32)&g->objp[buf][WO_GFX_OBJP];
 }
 
+/* A finer band's reach for the next picture: an eighth less where this
+ * one's pool was too small, back out a little at a time where it is less
+ * than three quarters full, never past the most */
+static void wo_gfx_reach(u32 *r2, u32 most, u32 over, u32 used, u32 cap)
+{
+   if (over)
+      *r2 -= *r2 >> 3;
+   else if (used < cap - (cap >> 2) && *r2 < most)
+   {
+      *r2 += most >> 5;
+      if (*r2 > most)
+         *r2 = most;
+   }
+}
+
 /* wo_gfx_stubs.S: the end of the scenery (0x80020648), the player's ship
  * and the view ({camera, section}) as the routine had them */
 void wo_gfx_scene(u32 player, u32 view)
@@ -674,13 +725,49 @@ void wo_gfx_scene(u32 player, u32 view)
    struct wo_gfx *g = &wo_gfx;
    u32 buf = WO_GFX_BUF, *ot = (u32 *)WO_GFX_OT[buf], *far = g->far_ot[buf];
    WO_GFX_FREE = 1;
-   if (!g->made)
+   if (g->made != WO_GFX_MADE)
    {
-      wo_gfx_fill(g->near_pool[0], 2 * WO_GFX_POOL_N);
-      wo_gfx_fill(g->mid_pool[0], 2 * WO_GFX_POOL_N);
+      if (g->param & WO_GFX_PARAM_8MB)
+      {
+         u32 *big = (u32 *)WO_GFX_BIG;
+         g->near_cap  = WO_GFX_BIG_NEAR;
+         g->mid_cap   = WO_GFX_BIG_MID;
+         g->near_at[0] = big;
+         g->near_at[1] = big + WO_GFX_BIG_NEAR * 10;
+         g->mid_at[0]  = big + 2 * WO_GFX_BIG_NEAR * 10;
+         g->mid_at[1]  = g->mid_at[0] + WO_GFX_BIG_MID * 10;
+      }
+      else
+      {
+         g->near_cap  = WO_GFX_POOL_N;
+         g->mid_cap   = WO_GFX_POOL_N;
+         g->near_at[0] = g->near_pool[0];
+         g->near_at[1] = g->near_pool[1];
+         g->mid_at[0]  = g->mid_pool[0];
+         g->mid_at[1]  = g->mid_pool[1];
+      }
+      wo_gfx_fill(g->near_at[0], g->near_cap);
+      wo_gfx_fill(g->near_at[1], g->near_cap);
+      wo_gfx_fill(g->mid_at[0], g->mid_cap);
+      wo_gfx_fill(g->mid_at[1], g->mid_cap);
+      g->half       = 0;
+      g->tmp_used   = 0;
+      g->near_n[0]  = g->near_n[1] = 0;
+      g->mid_n[0]   = g->mid_n[1] = 0;
+      g->near_r2 = WO_GFX_NEAR2;
+      g->mid_r2  = WO_GFX_MID2;
       wo_gfx_objp_next(g, buf);
-      g->made = 1;
+      g->made = WO_GFX_MADE;
    }
+   else
+   {
+      /* this picture's finer bands are drawn: their reach for the next */
+      wo_gfx_reach(&g->near_r2, WO_GFX_NEAR2, g->near_over,
+            g->near_n[buf], g->near_cap);
+      wo_gfx_reach(&g->mid_r2, WO_GFX_MID2, g->mid_over,
+            g->mid_n[buf], g->mid_cap);
+   }
+   g->near_over = g->mid_over = 0;
    /* the next picture's pools, which the GPU is done with */
    g->near_n[buf ^ 1] = 0;
    g->mid_n[buf ^ 1]  = 0;

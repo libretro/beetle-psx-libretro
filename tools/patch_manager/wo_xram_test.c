@@ -274,6 +274,18 @@ int main(void)
    XRAM_CHECK(xram_test_index[20000] == 1, "a next slot past the end is the first");
    XRAM_CHECK(xram_test_consistent(), "the index names only what a slot holds");
 
+   /* a sector a save state lists past the cache's end (a build whose
+    * cache reached further): not in it, and put back in a slot of its own */
+   xram_test_index[21000] = (u16)(XRAM_TEST_SLOTS + 3u);
+   XRAM_CHECK(!wo_xram_get(21000, 1, buf), "a slot past the end is not one");
+   xram_test_fill(21000, 1, want);
+   wo_xram_put(21000, 1, want);
+   XRAM_CHECK(xram_test_index[21000] >= 1
+         && xram_test_index[21000] <= XRAM_TEST_SLOTS,
+         "a sector listed past the end goes into a slot of the cache");
+   XRAM_CHECK(wo_xram_get(21000, 1, buf) && !memcmp(buf, want, 2048),
+         "and reads back as written");
+
    xram_test_lzss();
 
    if (xram_test_failures)

@@ -671,9 +671,12 @@ static const patch_manager_write_t scus94301_gfx_writes[] = {
    {0x800655F0u, WO_GFX_TRANS, 0x8C880014u}
 };
 
-/* The GPU draws more in a picture */
+/* The GPU draws more in a picture: with FPS Unlock at 60 a GPU clock of
+ * 2x falls so far behind that the game runs at a quarter of its speed, at
+ * 4x it keeps up; 8x leaves room for the larger pools of 8 MiB */
+#define WO_GFX_GPU_SHIFT 3
 static const patch_manager_value_t scus94301_gfx_values[] = {
-   {"enabled", "ON", 1, 0, 0, 0, 1, 0, 0}
+   {"enabled", "ON", 1, 0, 0, 0, WO_GFX_GPU_SHIFT, 0, 0}
 };
 
 static const patch_manager_shared_t *const scus94301_shared[] = {
@@ -780,7 +783,9 @@ static const patch_manager_patch_t scus94301_patches[] = {
       COUNT(wo_gfx_code),
       WO_GFX_STATE_WORDS,
       COUNT(scus94301_gfx_values),
-      COUNT(scus94301_gfx_writes)
+      COUNT(scus94301_gfx_writes),
+      NULL, 0, 0,
+      PATCH_MANAGER_RAM_PARAM
    },
    {
       BEETLE_OPT(patch_scus94301_xram),
@@ -1329,6 +1334,17 @@ const patch_manager_value_t *patch_manager_values(
 /* The console's main RAM: PATCH_MANAGER_EXPANSION_RAM wants 8 MiB */
 static uint32_t pm_ram_size = 0x200000u;
 
+/* What a patch's param word holds at a value: its param, and with
+ * PATCH_MANAGER_RAM_PARAM whether the console has 8 MiB */
+static uint32_t pm_param(const patch_manager_patch_t *p,
+      const patch_manager_value_t *v)
+{
+   uint32_t param = v->param;
+   if ((p->flags & PATCH_MANAGER_RAM_PARAM) && pm_ram_size >= 0x800000u)
+      param |= PATCH_MANAGER_PARAM_8MB;
+   return param;
+}
+
 void patch_manager_set_ram_size(uint32_t size)
 {
    pm_ram_size = size;
@@ -1766,7 +1782,7 @@ static void pm_install(uint8_t *ram, const patch_manager_patch_t *p,
    if (p->code_words)
    {
       code_written(p->code_address, p->code_words);
-      pm_write(ram, p->param_address, v->param);
+      pm_write(ram, p->param_address, pm_param(p, v));
    }
    pm_write_all(ram, p, 1, code_written);
 }
@@ -1797,6 +1813,7 @@ static void pm_gone(uint8_t *ram, const patch_manager_patch_t *p,
 int patch_manager_frame(uint8_t *ram,
       void (*code_written)(uint32_t address, uint32_t words))
 {
+
    unsigned i;
    int changed = 0;
 
@@ -1843,8 +1860,8 @@ int patch_manager_frame(uint8_t *ram,
             code_written(p->code_address, p->code_words);
          }
          pm_code2(ram, p, code_written);
-         if (p->code_words && pm_read(ram, p->param_address) != v->param)
-            pm_write(ram, p->param_address, v->param);
+         if (p->code_words && pm_read(ram, p->param_address) != pm_param(p, v))
+            pm_write(ram, p->param_address, pm_param(p, v));
       }
       else if (pm_writes_are(ram, p, PM_ANY))
       {
@@ -1862,8 +1879,8 @@ int patch_manager_frame(uint8_t *ram,
                   pm_write(ram, p->code_address + 4 * j, p->code[j]);
             code_written(p->code_address, p->code_words);
             pm_code2(ram, p, code_written);
-            if (pm_read(ram, p->param_address) != v->param)
-               pm_write(ram, p->param_address, v->param);
+            if (pm_read(ram, p->param_address) != pm_param(p, v))
+               pm_write(ram, p->param_address, pm_param(p, v));
             pm_write_all(ram, p, 1, code_written);
          }
          else

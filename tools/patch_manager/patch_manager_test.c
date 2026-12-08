@@ -471,6 +471,17 @@ static void ready_test(uint8_t *ram)
    hold_ready = 0;
 }
 
+/* What a patch's param word holds at a value: with PATCH_MANAGER_RAM_PARAM
+ * on a console of 8 MiB, the bit that says so too */
+static uint32_t unit_ram_size = 0x200000u;
+static uint32_t unit_param(const patch_manager_patch_t *p,
+      const patch_manager_value_t *v)
+{
+   if ((p->flags & PATCH_MANAGER_RAM_PARAM) && unit_ram_size >= 0x800000u)
+      return v->param | PATCH_MANAGER_PARAM_8MB;
+   return v->param;
+}
+
 static int unit(const char *serial)
 {
    const patch_manager_game_t *game = patch_manager_find(serial);
@@ -487,6 +498,18 @@ static int unit(const char *serial)
    patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
    check(!patch_manager_find("XXXX-00000"), "an unknown serial has no patches");
 
+   /* Wipeout's Graphics Enhancements: with FPS Unlock the GPU must draw at
+    * least four times as fast as the console's, or the game falls behind
+    * to a quarter of its speed */
+   for (n = 0; n < game->num_patches && !strcmp(serial, "SCUS-94301"); n++)
+   {
+      const patch_manager_patch_t *p = &game->patches[n];
+      size_t k = strlen(p->key);
+      if (k > 4 && !strcmp(p->key + k - 4, "_gfx"))
+         check(p->values[0].gpu_shift >= 2,
+               "graphics enhancements ask for a GPU at least 4x the console's");
+   }
+
    /* A patch that keeps what it needs past 2 MiB is off on a console of
     * 2 MiB whatever its option says: nothing of it goes in */
    patch_manager_set_game(game);
@@ -499,13 +522,13 @@ static int unit(const char *serial)
       memset(ram, 0, RAM_SIZE);
       for (w = 0; w < p->num_writes; w++)
          wr32(ram, p->writes[w].address, p->writes[w].original);
-      patch_manager_set_ram_size(0x200000u);
+      patch_manager_set_ram_size(unit_ram_size = 0x200000u);
       patch_manager_select(n, p->values[0].value);
       patch_manager_frame(ram, note_written);
       for (w = 0; w < p->num_writes; w++)
          check(rd32(ram, p->writes[w].address) == p->writes[w].original,
                "an expansion RAM patch stays out with 2 MiB");
-      patch_manager_set_ram_size(0x800000u);
+      patch_manager_set_ram_size(unit_ram_size = 0x800000u);
       patch_manager_select(n, p->values[0].value);
       patch_manager_frame(ram, note_written);
       for (w = 0; w < p->num_writes; w++)
@@ -517,7 +540,7 @@ static int unit(const char *serial)
    patch_manager_set_game(NULL);
    /* the rest of this check: every patch on a console that has what it
     * needs */
-   patch_manager_set_ram_size(0x800000u);
+   patch_manager_set_ram_size(unit_ram_size = 0x800000u);
    memset(ram, 0, RAM_SIZE);
    check(!patch_manager_find(NULL), "no serial has no patches");
 
@@ -657,7 +680,7 @@ static int unit(const char *serial)
             frame(ram);
             check(in_pmem(p->code_address, 4 * p->code_words)
                   && rd32(ram, p->code_address) == p->code[0]
-                  && rd32(ram, p->param_address) == val->param,
+                  && rd32(ram, p->param_address) == unit_param(p, val),
                   "a patch of groups alone puts its code and setting in");
             /* but the condition's word, which frame() sets */
             for (a = 0; a < RAM_SIZE; a += 4)
@@ -722,7 +745,7 @@ static int unit(const char *serial)
                   "the code is reported");
          if (p->code_words)
          {
-            check(rd32(ram, p->param_address) == val->param,
+            check(rd32(ram, p->param_address) == unit_param(p, val),
                   "the setting is in place");
             for (i = 0; i < p->state_words; i++)
                if (p->state_address + 4 * i != p->param_address)
@@ -771,7 +794,7 @@ static int unit(const char *serial)
                &p->values[(v + 1) % p->num_values];
             patch_manager_select(n, other->value);
             frame(ram);
-            check(rd32(ram, p->param_address) == other->param
+            check(rd32(ram, p->param_address) == unit_param(p, other)
                   && !written_calls && sites_are(ram, p, 1),
                   "another setting changes its word alone");
             check(patch_manager_rate(59.94) == value_rate(other, 59.94),
@@ -810,7 +833,7 @@ static int unit(const char *serial)
                check(code_is(ram, p) && sites_are(ram, p, 1),
                      "a version added to an earlier one goes in");
                check(rd32(ram, p->state_address + 4 * keep) == 0x66u
-                     && rd32(ram, p->param_address) == val->param,
+                     && rd32(ram, p->param_address) == unit_param(p, val),
                      "what the earlier version keeps is left as it is");
                check(patch_manager_rate(59.94) == value_rate(val, 59.94),
                      "the rate is the setting's with the added version in");
@@ -937,7 +960,7 @@ static int unit(const char *serial)
                         "off takes an earlier version out");
                else
                   check(sites_are(ram, p, 1) && code_is(ram, p)
-                        && rd32(ram, p->param_address) == val->param,
+                        && rd32(ram, p->param_address) == unit_param(p, val),
                         "an earlier version is led into this one");
             }
             check(moved, "an earlier version had words leading into its code");
