@@ -91,6 +91,7 @@
 #include "irq.h"
 #include "cdc.h"
 #include "spu.h"
+#include "psx_events.h"
 
 uint32_t IntermediateBufferPos;
 int16_t IntermediateBuffer[4096][2];
@@ -1791,21 +1792,31 @@ void SPU_Init(void)
          case 0x06: ReverbVol[1] = (int16_t)V;
                     break;
 
-                    /* Voice ON: */
-         case 0x08: VoiceOn &= 0xFFFF0000;
+                    /* Voice ON and OFF: taken at the next sample. A write
+                     * replaces what the last one left, as on the console,
+                     * where a game's writes are a sample apart. With the
+                     * CPU overclocked several may come within one sample,
+                     * and each would undo the one before: a game keying
+                     * its voices off one by one would leave all but the
+                     * last playing. There each adds its voices, so every
+                     * one the game asked for is taken at the next sample */
+         case 0x08: if (!psx_overclock_factor)
+                       VoiceOn &= 0xFFFF0000;
                     VoiceOn |= V << 0;
                     break;
 
-         case 0x0a: VoiceOn &= 0x0000FFFF;
+         case 0x0a: if (!psx_overclock_factor)
+                       VoiceOn &= 0x0000FFFF;
                     VoiceOn |= (V & 0xFF) << 16;
                     break;
 
-                    /* Voice OFF: */
-         case 0x0c: VoiceOff &= 0xFFFF0000;
+         case 0x0c: if (!psx_overclock_factor)
+                       VoiceOff &= 0xFFFF0000;
                     VoiceOff |= V << 0;
                     break;
 
-         case 0x0e: VoiceOff &= 0x0000FFFF;
+         case 0x0e: if (!psx_overclock_factor)
+                       VoiceOff &= 0x0000FFFF;
                     VoiceOff |= (V & 0xFF) << 16;
                     break;
 
