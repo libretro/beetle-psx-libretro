@@ -17,6 +17,15 @@
  * The cache: an index from a sector (below 0x8000) to its slot, and the
  * slots, filled in turn, the oldest given up first.
  *
+ * The game's files are LZSS (0x80046b9c, its one caller 0x8003d5f4): a
+ * flag bit, then a literal of 8 bits or a 13-bit window position (0 ends)
+ * and a 4-bit length, the window 8 KiB on the caller's stack, its
+ * position starting at 1, every bit read by itself. wo_xram_expand reads
+ * the same stream through a 32-bit buffer of bits and keeps the window
+ * where and as the game does, so what it writes, the window included, is
+ * what the game's routine writes. Patch memory's code takes none of the
+ * console's time.
+ *
  * Built for the R3000; see build.sh. */
 
 #ifndef XRAM_HOST
@@ -110,5 +119,55 @@ void wo_xram_put(u32 lba, u32 count, const u8 *buf)
          XRAM_INDEX[sector]  = (u16)(slot + 1u);
       }
       xram_copy(xram_slot(slot), buf + i * XRAM_SECTOR);
+   }
+}
+
+/* The game's LZSS stream at src, decoded to dst; win the game's 8 KiB
+ * window (wo_xram_stubs.S puts it where the game's routine has it). Bits
+ * are read most significant first, a byte at a time as the game reads
+ * them; up to three bytes past the stream's end may be looked at. */
+#define XRAM_WIN_MASK 0x1fffu
+#define XRAM_BITS(n, v) \
+   do { \
+      while (nbits < (n)) \
+      { \
+         bits |= (u32)*src++ << (24u - nbits); \
+         nbits += 8u; \
+      } \
+      (v)    = bits >> (32u - (n)); \
+      bits <<= (n); \
+      nbits -= (n); \
+   } while (0)
+
+void wo_xram_expand(const u8 *src, u8 *dst, u8 *win)
+{
+   u32 bits = 0, nbits = 0, w = 1, flag, v, off, len;
+
+   for (;;)
+   {
+      XRAM_BITS(1u, flag);
+      if (flag)
+      {
+         XRAM_BITS(8u, v);
+         *dst++ = (u8)v;
+         win[w] = (u8)v;
+         w      = (w + 1u) & XRAM_WIN_MASK;
+         continue;
+      }
+      XRAM_BITS(13u, off);
+      if (!off)
+         return;
+      XRAM_BITS(4u, len);
+      /* the game copies its length and three more; a byte is read before
+       * the window's next is written, which it may be */
+      len += 3u;
+      do
+      {
+         u8 c   = win[off];
+         off    = (off + 1u) & XRAM_WIN_MASK;
+         *dst++ = c;
+         win[w] = c;
+         w      = (w + 1u) & XRAM_WIN_MASK;
+      } while (--len);
    }
 }

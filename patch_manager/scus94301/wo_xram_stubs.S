@@ -8,7 +8,11 @@
  *
  * fill_*: in place of a wait for the read (0x80071d48): the wait as
  * ever, and where it sees the read finished (0) the sectors read go into
- * the cache. */
+ * the cache.
+ *
+ * expand: in place of the call of the game's LZSS (0x80046b9c, a0 the
+ * stream, a1 where it goes): wo_xram_expand, with the window where the
+ * game's routine keeps it, the 8 KiB below the caller's stack. */
 	.set noreorder
 	.set noat
 	.section .text.entry,"ax",@progbits
@@ -32,6 +36,10 @@ wo_xram_entry_fill_file:
 	.globl wo_xram_entry_fill_dir
 wo_xram_entry_fill_dir:
 	j	fill_dir
+	nop
+	.globl wo_xram_entry_expand
+wo_xram_entry_expand:
+	j	expand
 	nop
 
 	.text
@@ -153,3 +161,13 @@ fill_dir:
 	lw	$v0, 20($sp)
 	jr	$ra
 	addiu	$sp, $sp, 32
+/* the window at sp - 0x2000 as the game's; this frame below it */
+expand:
+	addiu	$sp, $sp, -0x2018
+	sw	$ra, 16($sp)
+	jal	wo_xram_expand
+	addiu	$a2, $sp, 0x18
+	lw	$ra, 16($sp)
+	nop
+	jr	$ra
+	addiu	$sp, $sp, 0x2018

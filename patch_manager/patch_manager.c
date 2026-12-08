@@ -693,6 +693,8 @@ static const patch_manager_shared_t *const scus94301_shared[] = {
 /* jal 0x80046e40 (the position), jal 0x80071d48 (the wait for a read) */
 #define WO_XRAM_POS_OLD  0x0C011B90u
 #define WO_XRAM_SYNC_OLD 0x0C01C752u
+/* jal 0x80046b9c (the game's LZSS) */
+#define WO_XRAM_LZSS_OLD 0x0C011AE7u
 
 static const patch_manager_write_t scus94301_xram_writes[] = {
    {0x80047C00u, JAL(WO_XRAM_CODE + 0x00), WO_XRAM_POS_OLD},
@@ -703,7 +705,9 @@ static const patch_manager_write_t scus94301_xram_writes[] = {
    {0x8004755Cu, JAL(WO_XRAM_CODE + 0x20), WO_XRAM_SYNC_OLD},
    {0x8004758Cu, JAL(WO_XRAM_CODE + 0x20), WO_XRAM_SYNC_OLD},
    {0x800476E4u, JAL(WO_XRAM_CODE + 0x20), WO_XRAM_SYNC_OLD},
-   {0x80047714u, JAL(WO_XRAM_CODE + 0x20), WO_XRAM_SYNC_OLD}
+   {0x80047714u, JAL(WO_XRAM_CODE + 0x20), WO_XRAM_SYNC_OLD},
+   /* the call of the game's LZSS, in its file loader */
+   {0x8003D5F4u, JAL(WO_XRAM_CODE + 0x28), WO_XRAM_LZSS_OLD}
 };
 
 static const patch_manager_value_t scus94301_xram_values[] = {

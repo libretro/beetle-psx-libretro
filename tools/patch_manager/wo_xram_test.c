@@ -6,6 +6,12 @@
  * holds another sector, and what is kept is what was put last; reads past
  * the index or longer than the slots are neither kept nor found.
  *
+ * Its LZSS decoder (wo_xram_expand) against the game's routine
+ * (0x80046b9c) written out bit by bit as the game reads: streams of
+ * literals, copies overlapping what they write and copies from a whole
+ * window back, made by an encoder here, decode to the same bytes and
+ * leave the window the same.
+ *
  *   cc -std=c89 -pedantic -Wall -o wo_xram_test wo_xram_test.c && ./wo_xram_test */
 #include <stdio.h>
 #include <stdlib.h>
@@ -59,6 +65,145 @@ static int xram_test_consistent(void)
             && xram_test_slot_lba[xram_test_index[lba] - 1u] != lba)
          return 0;
    return 1;
+}
+
+/* The game's 0x80046b9c: a bit at a time, most significant first */
+struct xram_test_bitin { const u8 *src; u32 cur, mask; };
+
+static u32 xram_test_bit(struct xram_test_bitin *in)
+{
+   u32 b;
+   if (in->mask == 0x80u)
+      in->cur = *in->src++;
+   b = in->cur & in->mask;
+   in->mask >>= 1;
+   if (!in->mask)
+      in->mask = 0x80u;
+   return b ? 1u : 0u;
+}
+
+static u32 xram_test_bits(struct xram_test_bitin *in, u32 n)
+{
+   u32 v = 0;
+   while (n--)
+      v = (v << 1) | xram_test_bit(in);
+   return v;
+}
+
+static u32 xram_test_game_expand(const u8 *src, u8 *dst, u8 *win)
+{
+   struct xram_test_bitin in;
+   u32 w = 1, n = 0, off, len, i;
+   in.src = src; in.cur = 0; in.mask = 0x80u;
+   for (;;)
+   {
+      if (xram_test_bit(&in))
+      {
+         u8 c = (u8)xram_test_bits(&in, 8);
+         dst[n++] = c; win[w] = c; w = (w + 1u) & 0x1fffu;
+         continue;
+      }
+      off = xram_test_bits(&in, 13);
+      if (!off)
+         return n;
+      len = xram_test_bits(&in, 4) + 2u;
+      for (i = 0; i <= len; i++)
+      {
+         u8 c = win[(off + i) & 0x1fffu];
+         dst[n++] = c; win[w] = c; w = (w + 1u) & 0x1fffu;
+      }
+   }
+}
+
+/* A stream, most significant bit first */
+struct xram_test_bitout { u8 *dst; u32 n, acc, nbits; };
+
+static void xram_test_put(struct xram_test_bitout *o, u32 v, u32 n)
+{
+   while (n--)
+   {
+      o->acc = (o->acc << 1) | ((v >> n) & 1u);
+      if (++o->nbits == 8u)
+      {
+         o->dst[o->n++] = (u8)o->acc;
+         o->acc = 0; o->nbits = 0;
+      }
+   }
+}
+
+/* Items picked by seed: literals, copies of 3..18 from 1 to 8192 back
+ * (window positions), the end; the bytes it stands for into plain */
+static u32 xram_test_encode(u32 seed, u32 items, u8 *dst, u8 *plain,
+      u32 *plain_n)
+{
+   struct xram_test_bitout o;
+   u32 w = 1, n = 0, i;
+   o.dst = dst; o.n = 0; o.acc = 0; o.nbits = 0;
+   for (i = 0; i < items; i++)
+   {
+      seed = seed * 1103515245u + 12345u;
+      if (n < 3u || ((seed >> 16) & 3u) == 0u)
+      {
+         u8 c = (u8)(seed >> 8);
+         xram_test_put(&o, 1, 1);
+         xram_test_put(&o, c, 8);
+         plain[n++] = c; w = (w + 1u) & 0x1fffu;
+      }
+      else
+      {
+         u32 len  = 3u + ((seed >> 20) & 15u);
+         u32 back = 1u + ((seed >> 4) % (n < 8192u ? n : 8192u));
+         u32 off  = (w - back) & 0x1fffu, k;
+         /* a whole window back now and then */
+         if (n >= 8192u && ((seed >> 28) & 7u) == 0u)
+            off = w, back = 8192u;
+         if (!off)
+         {
+            i--;
+            continue;
+         }
+         xram_test_put(&o, 0, 1);
+         xram_test_put(&o, off, 13);
+         xram_test_put(&o, len - 3u, 4);
+         for (k = 0; k < len; k++, n++)
+            plain[n] = plain[n - back];
+         w = (w + len) & 0x1fffu;
+      }
+   }
+   xram_test_put(&o, 0, 1);
+   xram_test_put(&o, 0, 13);
+   xram_test_put(&o, 0, 7);
+   /* what the decoder may look at past the end */
+   dst[o.n] = dst[o.n + 1] = dst[o.n + 2] = dst[o.n + 3] = 0x5A;
+   *plain_n = n;
+   return o.n;
+}
+
+static void xram_test_lzss(void)
+{
+   static u8 stream[200000], plain[400000];
+   static u8 got[400000], want[400000];
+   static u8 win_got[0x2000], win_want[0x2000];
+   u32 seed, plain_n, n, i;
+
+   for (seed = 1; seed <= 40u; seed++)
+   {
+      xram_test_encode(seed * 7919u, 2000u + seed * 900u, stream, plain,
+            &plain_n);
+      /* the same garbage in both windows to start, as on the stack */
+      for (i = 0; i < 0x2000u; i++)
+         win_got[i] = win_want[i] = (u8)(i * 13u + seed);
+      memset(got, 0xEE, plain_n + 16u);
+      memset(want, 0xEE, plain_n + 16u);
+      n = xram_test_game_expand(stream, want, win_want);
+      wo_xram_expand(stream, got, win_got);
+      XRAM_CHECK(n == plain_n && !memcmp(want, plain, n),
+            "the game's routine gives back what was encoded");
+      XRAM_CHECK(!memcmp(got, want, plain_n + 16u),
+            "the patch's LZSS writes what the game's does, and no more");
+      XRAM_CHECK(!memcmp(win_got, win_want, sizeof(win_got)),
+            "and leaves the window as the game's does");
+   }
 }
 
 int main(void)
@@ -128,6 +273,8 @@ int main(void)
    wo_xram_put(20000, 1, want);
    XRAM_CHECK(xram_test_index[20000] == 1, "a next slot past the end is the first");
    XRAM_CHECK(xram_test_consistent(), "the index names only what a slot holds");
+
+   xram_test_lzss();
 
    if (xram_test_failures)
    {
