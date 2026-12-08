@@ -41,6 +41,7 @@ void DMA_ResetTS(void);
 
 /* The game's GPU channel has a transfer started or a block in flight */
 bool DMA_GPUBusy(void);
+void DMA_WakeGPUStall(void);
 /* Free code can run (a disc that has patches: cpu.h) or cannot: the
  * entries the processor reaches the registers by are the ones that look
  * for it, or the console's own */

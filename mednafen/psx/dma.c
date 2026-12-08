@@ -32,6 +32,7 @@
 #include "spu.h"
 #include "mdec.h"
 #include "gpu.h"
+#include "timer.h"
 #include "dma.h"
 
 /* Notes:
@@ -98,6 +99,13 @@ static int32_t lastts;
  * back whenever the GPU's does, or when a write gives DMA or the MDEC
  * work. Not saved: a loaded state re-phases through ForceEventUpdates(). */
 static bool idle_virtual;
+/* The event is also virtual while the GPU channel waits at a block or
+ * list node for the GPU to drain its FIFO and the GPU still owes drawing
+ * time: until that time is paid the GPU runs no command, so the channel
+ * reads no word and the updates in between change nothing but DMA's own
+ * counters. The first grid point where it could be paid is real again
+ * (DMA_GPUStalledAt). Not saved, as idle_virtual. */
+static bool dma_gpu_stall;
 static bool idle_write_seen;
 static uint8_t idle_streak;
 
@@ -178,29 +186,54 @@ static INLINE void DMA_AdvanceCounters(const int32_t timestamp)
       DMACycleCounter += EventCycles;
 }
 
+static INLINE bool DMA_GPUStalledAt(const int32_t at);
+
 int32_t DMA_VirtualAdvance(const int32_t event_time)
 {
-   DMA_AdvanceCounters(event_time);
+   int32_t nt;
 
-   return (event_time + CalcNextEvent(0x10000000));
+   DMA_AdvanceCounters(event_time);
+   nt = event_time + CalcNextEvent(0x10000000);
+
+   if(dma_gpu_stall && !DMA_GPUStalledAt(nt))
+   {
+      /* The GPU may run a command at the next point: that one is real,
+       * with the GPU's state as the cadence left it at this one. */
+      GPU_UpdatePassive(event_time);
+      dma_gpu_stall = false;
+      PSX_EventVirtual(PSX_EVENT_DMA, false);
+   }
+
+   return nt;
 }
 
 static void DMA_WakeVirtualGame(void)
 {
-   if(!idle_virtual)
+   if(!idle_virtual && !dma_gpu_stall)
       return;
 
    /* The regular cadence updated the GPU at every DMA point it ran. */
    GPU_UpdatePassive(lastts);
 
-   idle_virtual = false;
+   idle_virtual  = false;
+   dma_gpu_stall = false;
    PSX_EventVirtual(PSX_EVENT_DMA, false);
+}
+
+/* Free code takes the GPU's free lane: the cadence waiting on the game's
+ * GPU is real again first, as everything the free lane's commands may
+ * change is the game's lane's once it is back */
+void DMA_WakeGPUStall(void)
+{
+   if(dma_gpu_stall)
+      PSX_WakeVirtual(true);
 }
 
 void DMA_Power(void)
 {
    lastts = 0;
    idle_virtual = false;
+   dma_gpu_stall = false;
    idle_write_seen = false;
    idle_streak = 0;
 
@@ -855,6 +888,38 @@ static INLINE int32_t CalcNextEvent(int32_t next_event)
    return(next_event);
 }
 
+/* Whether an update at the grid point at 'at' would find the GPU channel
+ * waiting at a block or list node with the GPU unable to run a command
+ * by then, and nothing else for the update to do. Then the update reads
+ * no word and changes nothing the program can see: DICR and the IRQ line
+ * stay, no halt comes, the GPU's skipped passive updates are exact over
+ * any span while its drawing time is owed, and its dot clocks feed no
+ * timer. With patches the GPU is the game's lane meanwhile (the free one
+ * wakes it: DMA_WakeGPUStall), and the console's own time keeps the
+ * regular cadence. */
+static INLINE bool DMA_GPUStalledAt(const int32_t at)
+{
+   unsigned ch;
+   const uint32_t cc = DMACH[CH_GPU].ChanControl;
+
+   if(GPU_StockTime() || TIMER_DotClockActive() || GPU_FreeLane())
+      return false;
+
+   if(!(cc & (1U << 24)) || !(cc & 0x1) || !(cc & 0x600)
+         || DMACH[CH_GPU].WordCounter || ChCan(CH_GPU, cc))
+      return false;
+
+   for(ch = 0; ch < 7; ch++)
+   {
+      if(ch == CH_GPU)
+         continue;
+      if((DMACH[ch].ChanControl & (1U << 24)) || DMACH[ch].WordCounter)
+         return false;
+   }
+
+   return MDEC_IsBlocked() && GPU_DrawOwedAt(at);
+}
+
 static int32_t DMA_UpdateInt(const int32_t timestamp, bool from_event)
 {
    int32_t clocks, i;
@@ -898,11 +963,12 @@ static int32_t DMA_UpdateInt(const int32_t timestamp, bool from_event)
       else if(idle_streak < 2)
          idle_streak++;
 
-      if(idle_virtual)
+      if(idle_virtual || dma_gpu_stall)
       {
          /* A real update while the event was virtual (ForceEventUpdates
           * at a frame edge or a state load): real from here. */
-         idle_virtual = false;
+         idle_virtual  = false;
+         dma_gpu_stall = false;
          PSX_EventVirtual(PSX_EVENT_DMA, false);
       }
 
@@ -911,6 +977,17 @@ static int32_t DMA_UpdateInt(const int32_t timestamp, bool from_event)
       {
          idle_virtual = true;
          PSX_EventVirtual(PSX_EVENT_DMA, true);
+      }
+      else
+      {
+         const int32_t nt = timestamp + CalcNextEvent(0x10000000);
+
+         if(DMA_GPUStalledAt(nt))
+         {
+            dma_gpu_stall = true;
+            PSX_EventVirtual(PSX_EVENT_DMA, true);
+         }
+         return nt;
       }
    }
 
@@ -1189,9 +1266,10 @@ int DMA_StateAction(StateMem *sm, int load, int data_only)
 
    int ret = MDFNSS_StateAction(sm, load, data_only, StateRegs, "DMA");
 
-   if(load && idle_virtual)
+   if(load && (idle_virtual || dma_gpu_stall))
    {
-      idle_virtual = false;
+      idle_virtual  = false;
+      dma_gpu_stall = false;
       PSX_EventVirtual(PSX_EVENT_DMA, false);
    }
 

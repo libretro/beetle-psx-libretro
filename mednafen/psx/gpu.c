@@ -1925,6 +1925,7 @@ static void gpu_lane_set(bool free)
       return;
    if (free)
    {
+      DMA_WakeGPUStall();
       /* the game's caches, which its drawing time goes by, and its
        * drawing settings, aside */
       memcpy(gpu_lane_clut, GPU.CLUT_Cache, sizeof(gpu_lane_clut));
@@ -2054,7 +2055,8 @@ static INLINE void gpu_write(const int32_t timestamp, uint32_t A, uint32_t V,
          gpu_lane_set(false);
       GPU.idle_write_seen = true;
       GPU_Unlazy();
-      if(GPU.idle_virtual)
+      /* (DMA's event may be virtual waiting on the GPU, too) */
+      if(PSX_AnyEventVirtual())
          GPU_WakeFromIdle(true);
    }
 
@@ -4489,6 +4491,34 @@ uint32_t GPU_get_crop_window(void)
 bool GPU_DMACanWrite(void)
 {
    return CalcFIFOReadyBit();
+}
+
+/* Whether, brought up to sys_timestamp, the GPU would still owe drawing
+ * time with nothing it may run meanwhile: a polygon or polyline in
+ * progress, or a drawing command at the FIFO's head. Its drawing time
+ * grows by the same amount per cycle until it is no longer owed (the cap
+ * is above 0), whoever updates it in between, and until then those wait.
+ * A VRAM transfer moves words regardless, and a command that only sets
+ * state runs regardless. */
+bool GPU_DrawOwedAt(const int32_t sys_timestamp)
+{
+   int64_t avail = GPU.DrawTimeAvail;
+
+   if(GPU.InCmd & (INCMD_FBREAD | INCMD_FBWRITE))
+      return false;
+
+   if(!(GPU.InCmd & (INCMD_PLINE | INCMD_QUAD)))
+   {
+      if(!GPU_BlitterFIFO.in_count
+            || Commands[FastFIFO_Peek(&GPU_BlitterFIFO) >> 24].ss_cmd)
+         return false;
+   }
+
+   if(sys_timestamp > GPU.lastts)
+      avail += (int64_t)(sys_timestamp - GPU.lastts)
+         << (1 + psx_gpu_overclock_shift);
+
+   return avail < 0;
 }
 
 /* The game's time drives the game's lane */
