@@ -869,7 +869,18 @@ static int32_t DMA_UpdateInt(const int32_t timestamp, bool from_event)
    MDEC_Run(clocks);
 
    for (i = 0; i < 7; i++)
+   {
+      /* A channel neither started nor in the middle of a block moves no
+       * word: of its run only its clock counter's step is left, which
+       * the run caps at 0 */
+      if (!(DMACH[i].ChanControl & (1U << 24)) && !DMACH[i].WordCounter)
+      {
+         const int32_t c = DMACH[i].ClockCounter + clocks;
+         DMACH[i].ClockCounter = c > 0 ? 0 : c;
+         continue;
+      }
       RunChannel(timestamp, clocks, i);
+   }
 
    DMACycleCounter -= clocks;
    while(DMACycleCounter <= 0)
