@@ -38,6 +38,11 @@ $CC -std=c89 -pedantic -Wall -Wno-long-long -O1 $DEFS ${SANITIZE:-} \
    -o "$HOST" tools/patch_manager/patch_manager_test.c \
    patch_manager/patch_manager.c $LIBS
 
+# Wipeout's Expansion RAM cache, its code on the host
+$CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
+   -o tools/patch_manager/wo_xram_test tools/patch_manager/wo_xram_test.c
+${RUN:-} tools/patch_manager/wo_xram_test
+
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 HOST="$(pwd)/$HOST"

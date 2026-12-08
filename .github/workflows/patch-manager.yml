@@ -1,7 +1,10 @@
 name: Patch Manager
 
 # patch_manager.c by itself for every game with patches (strict C89,
-# ASan/UBSan); and the built core with the lane's hook test on the
+# ASan/UBSan); Wipeout's Expansion RAM cache on the host; Wipeout's patch
+# code rebuilt for the R3000, which must match the headers in the tree
+# and passes build.sh's checks (the load delay among them); and the built
+# core with the lane's hook test on the
 # interpreter and on lightrec: a patch's code, its hook and the
 # interrupts at it, with patch memory mapped (the whole core lane,
 # tools/patch_manager/run.sh, takes longer than this job's budget).
@@ -42,6 +45,20 @@ jobs:
           for serial in SCUS-94300 SCUS-94301 SLUS-00214 SCUS-94163; do
              ./pmt unit "$serial"
           done
+      - name: Wipeout's Expansion RAM cache (C89, ASan/UBSan)
+        run: |
+          cc -std=c89 -pedantic -Wall -Wextra -O1 \
+             -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+             -o wo_xram_test tools/patch_manager/wo_xram_test.c
+          ./wo_xram_test
+      - name: Install the R3000 toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mipsel-linux-gnu binutils-mipsel-linux-gnu
+      - name: Wipeout's patch code as the tree has it
+        run: |
+          sh patch_manager/scus94301/build.sh
+          git diff --exit-code -- patch_manager/scus94301/
 
   hook:
     runs-on: ubuntu-24.04

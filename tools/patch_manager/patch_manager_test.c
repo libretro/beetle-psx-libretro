@@ -486,6 +486,39 @@ static int unit(const char *serial)
    }
    patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
    check(!patch_manager_find("XXXX-00000"), "an unknown serial has no patches");
+
+   /* A patch that keeps what it needs past 2 MiB is off on a console of
+    * 2 MiB whatever its option says: nothing of it goes in */
+   patch_manager_set_game(game);
+   for (n = 0; n < game->num_patches; n++)
+   {
+      const patch_manager_patch_t *p = &game->patches[n];
+      unsigned w;
+      if (!(p->flags & PATCH_MANAGER_EXPANSION_RAM))
+         continue;
+      memset(ram, 0, RAM_SIZE);
+      for (w = 0; w < p->num_writes; w++)
+         wr32(ram, p->writes[w].address, p->writes[w].original);
+      patch_manager_set_ram_size(0x200000u);
+      patch_manager_select(n, p->values[0].value);
+      patch_manager_frame(ram, note_written);
+      for (w = 0; w < p->num_writes; w++)
+         check(rd32(ram, p->writes[w].address) == p->writes[w].original,
+               "an expansion RAM patch stays out with 2 MiB");
+      patch_manager_set_ram_size(0x800000u);
+      patch_manager_select(n, p->values[0].value);
+      patch_manager_frame(ram, note_written);
+      for (w = 0; w < p->num_writes; w++)
+         check(rd32(ram, p->writes[w].address) == p->writes[w].value,
+               "an expansion RAM patch goes in with 8 MiB");
+      patch_manager_select(n, NULL);
+      patch_manager_frame(ram, note_written);
+   }
+   patch_manager_set_game(NULL);
+   /* the rest of this check: every patch on a console that has what it
+    * needs */
+   patch_manager_set_ram_size(0x800000u);
+   memset(ram, 0, RAM_SIZE);
    check(!patch_manager_find(NULL), "no serial has no patches");
 
    for (n = 0; n < game->num_patches; n++)

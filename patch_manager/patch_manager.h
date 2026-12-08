@@ -146,6 +146,11 @@ typedef struct patch_manager_value
  * Without it the setting's rate is the console's vertical blank itself,
  * which the patch's code is then written for. */
 #define PATCH_MANAGER_STOCK_TIME 1u
+/* The patch keeps what its code needs in the console's main RAM past the
+ * 2 MiB a game uses: it goes in only on a console with 8 MiB (the core's
+ * expanded RAM, patch_manager_set_ram_size), and is off elsewhere,
+ * whatever its option says */
+#define PATCH_MANAGER_EXPANSION_RAM 2u
 
 /* A loop of the game's own code that only waits: it reads a word of
  * memory until an interrupt changes it, and counts its turns down to a
@@ -291,6 +296,10 @@ void patch_manager_set_pal(int pal);
  * them */
 const patch_manager_value_t *patch_manager_values(
       const patch_manager_patch_t *patch, unsigned *count);
+
+/* The console's main RAM, bytes (2 MiB unless set): before the options
+ * are read, as the game is loaded */
+void patch_manager_set_ram_size(uint32_t size);
 
 /* Patch number patch of the loaded game set to the option value given:
  * off for NULL or a value it has none for */

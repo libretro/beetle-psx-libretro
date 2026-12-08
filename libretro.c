@@ -7040,6 +7040,7 @@ bool retro_load_game(const struct retro_game_info *info)
    content_is_pal = (disc_region == REGION_EU);
 
    /* The disc's patches, their options, and the clocks those change */
+   patch_manager_set_ram_size(MainRAM->size);
    patch_manager_set_game(patch_manager_find(compatibility_disc_serial));
    if (patch_manager_game())
    {

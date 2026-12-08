@@ -680,6 +680,36 @@ static const patch_manager_shared_t *const scus94301_shared[] = {
    &scus94301_waits
 };
 
+/* Expansion RAM Enhancements: on a console with 8 MiB, the disc's
+ * sectors the game reads are kept in the RAM past its 2 MiB, and a read
+ * of sectors kept there is done from it at once, without the drive.
+ * scus94301/wo_xram.c is the code and says how. The writes: the position
+ * of a read's first sector in the game's iso9660.c (a file's read, the
+ * directory search's first and next), where a read found kept is done
+ * and the game led on past its wait; and every wait for those reads,
+ * where one the drive finished is kept */
+#include "scus94301/wo_xram_code.h"
+
+/* jal 0x80046e40 (the position), jal 0x80071d48 (the wait for a read) */
+#define WO_XRAM_POS_OLD  0x0C011B90u
+#define WO_XRAM_SYNC_OLD 0x0C01C752u
+
+static const patch_manager_write_t scus94301_xram_writes[] = {
+   {0x80047C00u, JAL(WO_XRAM_CODE + 0x00), WO_XRAM_POS_OLD},
+   {0x800474C0u, JAL(WO_XRAM_CODE + 0x08), WO_XRAM_POS_OLD},
+   {0x80047648u, JAL(WO_XRAM_CODE + 0x10), WO_XRAM_POS_OLD},
+   {0x80047C94u, JAL(WO_XRAM_CODE + 0x18), WO_XRAM_SYNC_OLD},
+   {0x80047CC8u, JAL(WO_XRAM_CODE + 0x18), WO_XRAM_SYNC_OLD},
+   {0x8004755Cu, JAL(WO_XRAM_CODE + 0x20), WO_XRAM_SYNC_OLD},
+   {0x8004758Cu, JAL(WO_XRAM_CODE + 0x20), WO_XRAM_SYNC_OLD},
+   {0x800476E4u, JAL(WO_XRAM_CODE + 0x20), WO_XRAM_SYNC_OLD},
+   {0x80047714u, JAL(WO_XRAM_CODE + 0x20), WO_XRAM_SYNC_OLD}
+};
+
+static const patch_manager_value_t scus94301_xram_values[] = {
+   {"auto", "Auto", 0, 0, 0, 0, 0}
+};
+
 static const patch_manager_patch_t scus94301_patches[] = {
    {
       BEETLE_OPT(patch_scus94301_fps),
@@ -746,6 +776,31 @@ static const patch_manager_patch_t scus94301_patches[] = {
       WO_GFX_STATE_WORDS,
       COUNT(scus94301_gfx_values),
       COUNT(scus94301_gfx_writes)
+   },
+   {
+      BEETLE_OPT(patch_scus94301_xram),
+      "Expansion RAM Enhancements",
+      "With 'Enable 8 MB RAM' on: keeps what the game reads from the disc "
+      "in the RAM past the console's own 2 MB, and reads it from there "
+      "again at once instead of from the disc, for much shorter loading. "
+      "Auto is on whenever 8 MB RAM is; without it this does nothing.",
+      scus94301_xram_values,
+      scus94301_xram_writes,
+      wo_xram_code,
+      WO_XRAM_CODE,
+      WO_XRAM_STATE,
+      WO_XRAM_STATE,
+      NULL,
+      0,
+      COUNT(wo_xram_code),
+      WO_XRAM_STATE_WORDS,
+      COUNT(scus94301_xram_values),
+      COUNT(scus94301_xram_writes),
+      NULL, 0, 0,
+      PATCH_MANAGER_EXPANSION_RAM,
+      NULL, 0,
+      "auto",
+      NULL, 0
    }
 };
 
@@ -1266,6 +1321,14 @@ const patch_manager_value_t *patch_manager_values(
    return patch->values;
 }
 
+/* The console's main RAM: PATCH_MANAGER_EXPANSION_RAM wants 8 MiB */
+static uint32_t pm_ram_size = 0x200000u;
+
+void patch_manager_set_ram_size(uint32_t size)
+{
+   pm_ram_size = size;
+}
+
 void patch_manager_select(unsigned patch, const char *value)
 {
    const patch_manager_patch_t *p;
@@ -1278,6 +1341,8 @@ void patch_manager_select(unsigned patch, const char *value)
    p                 = &pm_game->patches[patch];
    pm_selected[patch] = 0;
    if (!value)
+      return;
+   if ((p->flags & PATCH_MANAGER_EXPANSION_RAM) && pm_ram_size < 0x800000u)
       return;
    values = patch_manager_values(p, &n);
    for (i = 0; i < n; i++)

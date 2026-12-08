@@ -1,6 +1,7 @@
 #!/bin/sh
-# Rebuilds wo_fps_code.h, the words of wo_fps.c and wo_stubs.S the core
-# writes into the game's memory. Needs a mipsel-linux-gnu GCC and binutils
+# Rebuilds wo_fps_code.h and wo_xram_code.h, the words of wo_fps.c with
+# wo_stubs.S and of wo_xram.c with wo_xram_stubs.S the core writes into
+# the game's memory. Needs a mipsel-linux-gnu GCC and binutils
 # (Debian: gcc-mipsel-linux-gnu) and python3. The header is kept in the
 # tree: the core's own build needs none of this.
 set -e
@@ -19,6 +20,12 @@ $OBJCOPY -O binary -j .text "$TMP/wo_fps.elf" "$TMP/wo_fps.bin"
 $OBJCOPY -O binary -j .ext2 "$TMP/wo_fps.elf" "$TMP/wo_fps2.bin"
 $NM "$TMP/wo_fps.elf" > "$TMP/wo_fps.sym"
 python3 gen.py "$TMP/wo_fps.bin" "$TMP/wo_fps.sym" "$TMP/wo_fps2.bin" > wo_fps_code.h
+$CC $FLAGS -c wo_xram.c -o "$TMP/wo_xram.o"
+$CC $FLAGS -c wo_xram_stubs.S -o "$TMP/wo_xram_stubs.o"
+$LD -EL -T wo_xram.ld "$TMP/wo_xram_stubs.o" "$TMP/wo_xram.o" -o "$TMP/wo_xram.elf"
+$OBJCOPY -O binary -j .text "$TMP/wo_xram.elf" "$TMP/wo_xram.bin"
+$NM "$TMP/wo_xram.elf" > "$TMP/wo_xram.sym"
+python3 gen_xram.py "$TMP/wo_xram.bin" "$TMP/wo_xram.sym" > wo_xram_code.h
 rm -rf "$TMP"
 # Graphics Enhancements: code of its own in patch memory
 TMP=${TMPDIR:-/tmp}/wo_gfx.$$
