@@ -918,6 +918,31 @@ int lightrec_recompiler_add(struct recompiler *rec, struct block *block)
 	    || retro_atomic_load_acquire_int(&rec->must_flush))
 		return 0;
 
+	/* With no worker, a slot is given back only when its block is asked
+	 * for again (rec_compile_inline): blocks run once, as code that sets
+	 * a program up is, would hold every slot for good, and no block would
+	 * be compiled from then on. The one asked for least gives its slot
+	 * up: asked for again, it is queued again */
+	if (!free_slot && !rec->nb_recs) {
+		struct rec_slot *least = NULL;
+		int least_requests = 0, requests;
+
+		for (i = 0; i < REC_SLOTS; i++) {
+			slot = &rec->slots[i];
+			if (retro_atomic_load_acquire_int(&slot->state) != SLOT_PENDING)
+				continue;
+			requests = retro_atomic_load_relaxed_int(&slot->requests);
+			if (!least || requests < least_requests) {
+				least = slot;
+				least_requests = requests;
+			}
+		}
+
+		if (least && retro_atomic_cas_int(&least->state, SLOT_PENDING,
+						  SLOT_FREE))
+			free_slot = least;
+	}
+
 	if (!free_slot)
 		return 0;
 

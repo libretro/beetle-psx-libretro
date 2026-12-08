@@ -40,6 +40,7 @@ FRAMES="${1:-300}"
 CC="${CC:-cc}"
 HOST=tools/lightrec/lightrec_host
 EXE=/tmp/lightrec_lane.exe
+ONESHOTEXE=/tmp/lightrec_lane_oneshot.exe
 GPUEXE=/tmp/lightrec_lane_gpu.exe
 STATEXE=/tmp/lightrec_lane_stat.exe
 TIMEREXE=/tmp/lightrec_lane_timer.exe
@@ -85,6 +86,7 @@ TAG_ITER=12604
 mkdir -p "$SYS"
 [ -f "$SYS/scph5501.bin" ] || head -c 524288 /dev/zero > "$SYS/scph5501.bin"
 python3 tools/lightrec/gen_exe.py "$EXE"
+python3 tools/lightrec/gen_oneshot_exe.py "$ONESHOTEXE"
 python3 tools/lightrec/gen_gpu_exe.py "$GPUEXE"
 python3 tools/lightrec/gen_stat_exe.py "$STATEXE"
 python3 tools/lightrec/gen_timer_exe.py "$TIMEREXE"
@@ -200,6 +202,11 @@ echo "== lane 2b: ASan+UBSan, single-core shape (no worker, inline compile)"
 lane_build DEBUG=1 SANITIZER=address,undefined \
 	EXTRA_FLAGS="-fno-sanitize=alignment -DLIGHTREC_TEST_WORKERS=0 -DLIGHTREC_CODEBUFFER_SIZE=262144"
 lane_run execute
+# more blocks queued once than the queue has slots, then a loop: it is
+# compiled and the run ends in time (blocks queued once used to hold every
+# slot, and the loop ran interpreted: past five minutes)
+ASAN_OPTIONS=detect_leaks=1:fast_unwind_on_malloc=0 \
+	timeout 120 "$HOST" ./mednafen_psx_libretro.so "$ONESHOTEXE" 300 execute "" nosum
 
 echo "== lane 3: non-threaded recompiler"
 $CC -O1 -g -Ilibretro-common/include -o "$HOST" tools/lightrec/lightrec_host.c -ldl
