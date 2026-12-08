@@ -530,6 +530,8 @@ static const patch_manager_write_t scus94163_battle_writes[] = {
 #define MG_CH_BONES3 JAL(MG_CODE + 0x50)
 #define MG_SB_EXEC   JAL(MG_CODE + 0x58)
 #define MG_SB_VSYNC  JAL(MG_CODE + 0x60)
+#define MG_CD_EXEC   JAL(MG_CODE + 0x68)
+#define MG_CD_VSYNC  JAL(MG_CODE + 0x70)
 
 /* The motorcycle (MINI/HIGHWAY.BIN): its loop's last routine, before
  * which what the tick drew with is kept, and its VSync(2), after its
@@ -567,6 +569,15 @@ static const patch_manager_write_t scus94163_snowboard_writes[] = {
    {0x800A1710u, MG_SB_VSYNC, 0x0C00F3B7u}
 };
 
+/* Fort Condor (MINI/CONDOR.BIN): the call of the routine that draws every
+ * screen, before which the words it draws from are kept, and its
+ * present's VSync(0), where the pictures between its ticks are built
+ * (scus94163/mg_condor.c) */
+static const patch_manager_write_t scus94163_condor_writes[] = {
+   {0x800B7EA0u, MG_CD_EXEC,  0x0C02E59Au},
+   {0x800B7978u, MG_CD_VSYNC, 0x0C00F3B7u}
+};
+
 static const patch_manager_group_t scus94163_fps_groups[] = {
    {scus94163_build_writes, COUNT(scus94163_build_writes), {0u, 0u},
       NULL, 0, 0},
@@ -577,6 +588,8 @@ static const patch_manager_group_t scus94163_fps_groups[] = {
    {scus94163_chocobo_writes, COUNT(scus94163_chocobo_writes), {0u, 0u},
       mg_code, MG_CODE, COUNT(mg_code)},
    {scus94163_snowboard_writes, COUNT(scus94163_snowboard_writes), {0u, 0u},
+      mg_code, MG_CODE, COUNT(mg_code)},
+   {scus94163_condor_writes, COUNT(scus94163_condor_writes), {0u, 0u},
       mg_code, MG_CODE, COUNT(mg_code)}
 };
 #define FF_GROUPS scus94163_fps_groups, COUNT(scus94163_fps_groups)

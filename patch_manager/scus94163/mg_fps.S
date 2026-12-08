@@ -87,7 +87,19 @@ mg_entry_sb_vsync:
 	j	mg_sb_vsync
 	lui	$ra, MG_HI
 
+/* Fort Condor (MINI/CONDOR.BIN): the jal 0x800b9668 (the tick's drawing)
+ * at 0x800B7EA0 and its present's jal VSync(0) at 0x800B7978 */
+	.globl mg_entry_cd_exec
+mg_entry_cd_exec:
+	j	mg_cd_exec
+	lui	$ra, MG_HI
+	.globl mg_entry_cd_vsync
+mg_entry_cd_vsync:
+	j	mg_cd_vsync
+	lui	$ra, MG_HI
+
 	.text
+#define CD_DRAW   0x800b9668
 #define SB_EXEC   0x800aae98
 #define CH_BONES  0x800af11c
 #define GB_LAST   0x800ab738
@@ -371,3 +383,29 @@ mg_scratch_call4:
 	nop
 	jr	$ra
 	nop
+
+/* Fort Condor's drawing about to be called: the words it draws from kept
+ * (mg_cd_keep, free code), then the game's routine as called */
+mg_cd_exec:
+	ENTER(0x800b7ea8)
+	lui	$sp, %hi(mg_stack)
+	jal	mg_cd_keep
+	addiu	$sp, $sp, %lo(mg_stack)
+	LOAD_ALL
+	LEAVE(CD_DRAW)
+
+/* Fort Condor's present, the GPU done with the tick before: the pictures
+ * between it and this tick (mg_cd_build, in a free section), then the
+ * game's VSync(0) */
+mg_cd_vsync:
+	ENTER(0x800b7980)
+	ori	$t1, $zero, 2
+	lui	$t2, 0x1f80
+	sw	$t1, 0x2068($t2)
+	lui	$sp, %hi(mg_stack)
+	jal	mg_cd_build
+	addiu	$sp, $sp, %lo(mg_stack)
+	lui	$t2, 0x1f80
+	sw	$zero, 0x2068($t2)
+	LOAD_ALL
+	LEAVE(GB_VSYNC)
