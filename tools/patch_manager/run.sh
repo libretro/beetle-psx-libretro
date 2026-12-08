@@ -79,6 +79,10 @@ done
 for dynarec in disabled execute; do
    (cd "$WORK" && ${RUN:-} "$HOST" dsstore "$CORE" $dynarec) || fail=1
 done
+# loads and stores where nothing is mapped, which the dynarec goes on with
+for dynarec in disabled execute; do
+   (cd "$WORK" && ${RUN:-} "$HOST" unmapped "$CORE" $dynarec) || fail=1
+done
 # the CPU clock option and the devices' time, which is the same without
 # patches
 for dynarec in disabled execute; do

@@ -313,8 +313,17 @@ u32 lightrec_rw(struct lightrec_state *state, union code op, u32 base,
 
 	map = lightrec_get_map(state, &host, addr);
 	if (!map) {
-		__segfault_cb(state, addr, block);
-		return 0;
+		/* Nothing mapped there: the bus answers as it does for the
+		 * hardware registers' callbacks, which take any address (as
+		 * the console does: no exception, a load gives what the bus
+		 * has). Leaving the dynarec here would drop the registers it
+		 * holds in the middle of a block */
+		map = &state->maps[PSX_MAP_HW_REGISTERS];
+		host = NULL;
+		if (!map->ops) {
+			__segfault_cb(state, addr, block);
+			return 0;
+		}
 	}
 
 	if (flags)

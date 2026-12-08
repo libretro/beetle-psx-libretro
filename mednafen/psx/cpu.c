@@ -1474,6 +1474,15 @@ static uint32_t NO_INLINE CPU_Exception(uint32_t code, uint32_t PC, const uint32
 
    assert(code < 16);
 
+   /* A fault in a free section (an address or bus error, a bad
+    * instruction, a break): the patch's work can not go on, and with the
+    * section open no time would pass in the handler the console runs
+    * then, which never returns (the BIOS's fatal error waits for ever).
+    * The section closes, what it kept back in place, and the console's
+    * time goes on with the exception */
+   if (cpu_free_section && code != EXCEPTION_INT && code != EXCEPTION_SYSCALL)
+      CPU_FreeSection(0, 0);
+
    if (CP0.SR & (1 << 22)) /* BEV */
       handler = 0xBFC00180;
 

@@ -1285,11 +1285,15 @@ static void scan_options(const struct retro_core_options_v2 *o)
 
 /* the turns the core says it passed, as a game is unloaded */
 static unsigned long turns_passed;
+/* the times the core said its dynarec stopped at a bad load or store */
+static unsigned long dynarec_faults;
 
 static void RETRO_CALLCONV host_log(enum retro_log_level level,
       const char *fmt, ...)
 {
    (void)level;
+   if (fmt && strstr(fmt, "Segfault at cycle"))
+      dynarec_faults++;
    if (fmt && strstr(fmt, "turns of waiting loops"))
    {
       va_list ap;
@@ -2942,6 +2946,64 @@ static void section_test(struct core *c, const char *dynarec)
    write_bios(idle_loop, sizeof(idle_loop) / sizeof(idle_loop[0]));
 }
 
+/* The BIOS image's program for a fault in a free section: fault_test.S,
+ * which says what it leaves in RAM */
+static const uint32_t fault_program[] = {
+   0x3C0A8000u, 0x3C08BFC0u, 0x25080070u, 0x3C09BFC0u, 0x252900B4u, 0x01405825u,
+   0x8D0C0000u, 0x25080004u, 0xAD6C0080u, 0x1509FFFCu, 0x256B0004u, 0x40806000u,
+   0x00000000u, 0x3C081F80u, 0xAD001124u, 0x8D420400u, 0x00000000u, 0x1040FFFDu,
+   0x00000000u, 0x3402DEADu, 0xAD420600u, 0x34020002u, 0xAD022068u, 0x34021234u,
+   0xAD420600u, 0xAD420602u, 0x1000FFFFu, 0x00000000u, 0x3C0A8000u, 0x3C081F80u,
+   0x8D0B1120u, 0x340D03E8u, 0x25ADFFFFu, 0x15A0FFFEu, 0x00000000u, 0x8D0C1120u,
+   0x400D6800u, 0xAD4B0510u, 0xAD4C0514u, 0xAD4D0518u, 0x340E0001u, 0xAD4E0418u,
+   0xAD002068u, 0x1000FFFFu, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u
+};
+
+/* An address error in a section that keeps RAM: the section closes, what
+ * it kept put back, and the handler the console runs then, which never
+ * returns, has the console's time (on the interpreter: the dynarec takes
+ * no address errors) */
+static void fault_test(struct core *c, const char *dynarec)
+{
+   uint8_t *ram;
+   unsigned i;
+
+   if (strcmp(dynarec, "disabled"))
+      return;
+   write_bios(fault_program,
+         sizeof(fault_program) / sizeof(fault_program[0]));
+   opt_value = NULL;
+   if (!load(c, "pm_patched.cue"))
+   {
+      check(0, "a fault in a section: the disc loads");
+      return;
+   }
+   ram = (uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   if (ram)
+   {
+      c->run();
+      wr32(ram, 0x400, 1);
+      for (i = 0; i < 10 && rd32(ram, 0x418) != 1; i++)
+         c->run();
+      c->run();
+      if (getenv("PM_VERBOSE"))
+         printf("  fault: counter %04x to %04x, cause %08x, 0x600 %08x\n",
+               (unsigned)rd32(ram, 0x510), (unsigned)rd32(ram, 0x514),
+               (unsigned)rd32(ram, 0x518), (unsigned)rd32(ram, 0x600));
+      check(rd32(ram, 0x418) == 1
+            && ((rd32(ram, 0x518) >> 2) & 0x1F) == 5,
+            "a store at an odd address in a section is an address error");
+      check(((rd32(ram, 0x514) - rd32(ram, 0x510)) & 0xFFFF) != 0,
+            "the handler of a fault in a section has the console's time");
+      check(rd32(ram, 0x600) == 0xDEAD,
+            "and what the section kept is put back");
+   }
+   else
+      check(0, "a fault in a section: the console's RAM");
+   unload(c);
+   write_bios(idle_loop, sizeof(idle_loop) / sizeof(idle_loop[0]));
+}
+
 /* Free code and free sections (PATCH_MANAGER_FREE_PORT) on a CPU core */
 static int free_mode(const char *core_path, const char *serial,
       const char *dynarec)
@@ -2976,6 +3038,7 @@ static int free_mode(const char *core_path, const char *serial,
    gpu_free_test(&c, game);
    keep_test(&c);
    section_test(&c, dynarec);
+   fault_test(&c, dynarec);
    extra_key = extra_value = NULL;
    return failures != 0;
 }
@@ -4603,6 +4666,63 @@ static int dsstore_mode(const char *core_path, const char *dynarec)
    return failures != 0;
 }
 
+/* The BIOS image's program for loads and stores where nothing is mapped:
+ * unmapped_test.S, which says what it leaves in RAM */
+static const uint32_t unmapped_program[] = {
+   0x3C108000u, 0x3C08BF81u, 0x3C0A0003u, 0x354A0D40u, 0x00005825u, 0x00006025u,
+   0xAD0C0000u, 0x8D090000u, 0x258C0001u, 0x254AFFFFu, 0x1540FFFBu, 0x01695821u,
+   0xAE0B0400u, 0xAE0C0404u, 0x340D0001u, 0xAE0D0408u, 0x1000FFFFu, 0x00000000u,
+   0x00000000u, 0x00000000u
+};
+
+/* Loads and stores where nothing is mapped answer as the bus does, on
+ * either CPU core: the dynarec goes on with them, as the interpreter
+ * does, and does not stop. With the dynarec option at dynarec. */
+static int unmapped_mode(const char *core_path, const char *dynarec)
+{
+   core_handle_t h = CORE_OPEN(core_path);
+   struct core c;
+   const uint8_t *ram;
+   unsigned i;
+
+   if (!h || !core_syms(h, &c))
+   {
+      printf("FAIL: cannot open %s\n", core_path);
+      return 1;
+   }
+   if (!write_bios(unmapped_program,
+            sizeof(unmapped_program) / sizeof(unmapped_program[0]))
+         || !write_disc("pm_lane", "cdrom:SLUS_Z00.0Z;1"))
+   {
+      printf("FAIL: cannot write the BIOS or the disc\n");
+      return 1;
+   }
+   extra_key   = OPT_CPU_DYNAREC;
+   extra_value = dynarec;
+   opt_key     = NULL;
+   opt_value   = NULL;
+   dynarec_faults = 0;
+   if (!load(&c, "pm_lane.cue"))
+      return 1;
+   ram = (const uint8_t *)c.get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   for (i = 0; ram && i < 600 && rd32(ram, 0x408) != 1; i++)
+      c.run();
+   check(ram && rd32(ram, 0x408) == 1, "the program runs to its end");
+   if (ram)
+   {
+      printf("  turns %u, the loads' sum %u, dynarec stops %lu\n",
+            (unsigned)rd32(ram, 0x404), (unsigned)rd32(ram, 0x400),
+            dynarec_faults);
+      check(rd32(ram, 0x404) == 200000, "the loop runs all its turns");
+      check(rd32(ram, 0x400) == 0, "nothing mapped answers 0");
+      check(!dynarec_faults, "the dynarec goes on");
+   }
+   unload(&c);
+   extra_key = extra_value = NULL;
+   write_bios(idle_loop, sizeof(idle_loop) / sizeof(idle_loop[0]));
+   return failures != 0;
+}
+
 /* The lane's disc and the picture program as the BIOS, in the directory
  * the host is run in, for a host that cannot write the console's RAM
  * (tools/patch_manager/picture_hw.sh): each of up to four arguments
@@ -4671,6 +4791,8 @@ int main(int argc, char **argv)
       r = hook_mode(argv[2], argv[3]);
    else if (argc == 4 && !strcmp(argv[1], "dsstore"))
       r = dsstore_mode(argv[2], argv[3]);
+   else if (argc == 4 && !strcmp(argv[1], "unmapped"))
+      r = unmapped_mode(argv[2], argv[3]);
    else if (argc >= 3 && !strcmp(argv[1], "picture-files"))
       return picture_files(argc - 2, argv + 2);
    else
@@ -4682,7 +4804,7 @@ int main(int argc, char **argv)
             " | wait <core> <serial> <dynarec> | clock <core> <dynarec>"
             " | free <core> <serial> <dynarec> | stock <core> <dynarec>"
             " | picture <core> <dynarec> | hook <core> <dynarec>"
-            " | dsstore <core> <dynarec>"
+            " | dsstore <core> <dynarec> | unmapped <core> <dynarec>"
             " | picture-files <blank:what:lead:picture>...\n",
             argv[0]);
       return 2;
