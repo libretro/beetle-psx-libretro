@@ -1,6 +1,6 @@
 /* Wipeout (SCUS-94301): the track and the scenery drawn three times as
  * far, whether or not the game's lists say they can be seen, the track's
- * finer detail three times as far, and the other ships twice as far.
+ * finer detail and the other ships three times as far.
  *
  * The track is a chain of sections (a 0x9c-byte record each, the track's
  * header at *0x8007e458: +8 the sections, +0xc the vertices, +0x10 the
@@ -44,9 +44,10 @@
  *   past that into a table of this code's own, linked in after the
  *   farthest entry, which holds the sky and the screen's clear.
  *
- * - The ships' distances are doubled (0x80021e60, 0x80021ec8: the core's
+ * - The ships' distances are tripled (0x80021e60, 0x80021ec8: the core's
  *   writes); a ship the game would not draw, or draw simpler, is drawn in
- *   a free section (wo_gfx_ship).
+ *   a free section, one past what the GTE's 16 bits hold at full scale at
+ *   a quarter of it, spliced in with the far scenery (wo_gfx_ship).
  *
  * Built for the R3000 and kept in patch memory; see build.sh. */
 
@@ -105,6 +106,8 @@ typedef unsigned char u8;
 #define WO_GFX_OBJ_SHIFT 2
 /* the game's: its simple ship model past 1600 (distance / 8) */
 #define WO_GFX_SHIP2    (1600 * 1600)
+/* a ship past 28,800 units drawn at a quarter of its scale (/ 8) */
+#define WO_GFX_SHIP_FAR2 (3600 * 3600)
 
 struct wo_gfx
 {
@@ -291,21 +294,51 @@ void wo_gfx_band_far(u32 sec, u32 cam, s32 n, u32 s2)
 
 /* ---- the ships ---- */
 
+static void wo_gfx_clear(u32 *ot, u32 n);
+
 /* The ship drawer's model call (0x80021f8c), the ship in a3: one the game
- * would draw simpler or not at all is drawn in a free section */
+ * would draw simpler or not at all is drawn in a free section; one past
+ * what the GTE's 16 bits hold at full scale at a quarter of its scale,
+ * into the table the far scenery's go into (wo_gfx_object), spliced in
+ * at its true depth with them */
 void wo_gfx_ship(u32 obj, u32 cam, u32 a2, u32 ship)
 {
+   struct wo_gfx *g = &wo_gfx;
    s32 x = (*(s32 *)(ship + 0x34) + *(s32 *)(cam + 0x14)) >> 3;
    s32 y = (*(s32 *)(ship + 0x38) + *(s32 *)(cam + 0x18)) >> 3;
    s32 z = (*(s32 *)(ship + 0x3c) + *(s32 *)(cam + 0x1c)) >> 3;
-   if (x * x + y * y + z * z >= WO_GFX_SHIP2)
+   u32 d2 = (u32)(x * x + y * y + z * z), buf, ot_was, prim_was;
+   if (d2 < WO_GFX_SHIP2)
    {
-      WO_GFX_FREE = 1;
       WoDrawObj(obj, cam, a2);
-      WO_GFX_FREE = 0;
+      return;
    }
-   else
-      WoDrawObj(obj, cam, a2);
+   WO_GFX_FREE = 1;
+   if (d2 < WO_GFX_SHIP_FAR2 || !g->made
+         || g->objp_next + 0x34u * *(u16 *)(obj + 0x20) > g->objp_end)
+   {
+      if (d2 < WO_GFX_SHIP_FAR2)
+         WoDrawObj(obj, cam, a2);
+      WO_GFX_FREE = 0;
+      return;
+   }
+   buf = WO_GFX_BUF;
+   if (!g->tmp_used)
+   {
+      wo_gfx_clear(g->tmp_ot, WO_GFX_TMP_N);
+      g->tmp_used = 1;
+   }
+   ot_was   = WO_GFX_OT[buf];
+   prim_was = WO_GFX_OBJ_PRIM;
+   WO_GFX_OT[buf]  = (u32)g->tmp_ot;
+   WO_GFX_OBJ_PRIM = g->objp_next;
+   g->half = WO_GFX_OBJ_SHIFT;
+   WoDrawObj(obj, cam, a2);
+   g->half = 0;
+   g->objp_next    = WO_GFX_OBJ_PRIM;
+   WO_GFX_OBJ_PRIM = prim_was;
+   WO_GFX_OT[buf]  = ot_was;
+   WO_GFX_FREE = 0;
 }
 
 /* ---- the far track ---- */
@@ -601,9 +634,6 @@ static void wo_gfx_scenery(struct wo_gfx *g, u32 player, u32 view,
    const u32 *objs = WO_GFX_OBJECTS;
    const s16 *list = *(const s16 **)(sec + 0x1c);
    s32 n = *(s16 *)(sec + 0x20);
-   g->tmp_used  = 0;
-   g->objp_next = (u32)g->objp[buf];
-   g->objp_end  = (u32)&g->objp[buf][WO_GFX_OBJP];
    for (i = 0; i < WO_GFX_OBJS; i++)
       g->seen[i] = 0;
    for (; n > 0; n--, list++)
@@ -626,6 +656,15 @@ static void wo_gfx_scenery(struct wo_gfx *g, u32 player, u32 view,
    }
    if (g->tmp_used)
       wo_gfx_splice(g, ot, far);
+   g->tmp_used = 0;
+}
+
+/* The pools the next picture's far ships (drawn before its scenery) and
+ * far scenery share */
+static void wo_gfx_objp_next(struct wo_gfx *g, u32 buf)
+{
+   g->objp_next = (u32)g->objp[buf];
+   g->objp_end  = (u32)&g->objp[buf][WO_GFX_OBJP];
 }
 
 /* wo_gfx_stubs.S: the end of the scenery (0x80020648), the player's ship
@@ -639,6 +678,7 @@ void wo_gfx_scene(u32 player, u32 view)
    {
       wo_gfx_fill(g->near_pool[0], 2 * WO_GFX_POOL_N);
       wo_gfx_fill(g->mid_pool[0], 2 * WO_GFX_POOL_N);
+      wo_gfx_objp_next(g, buf);
       g->made = 1;
    }
    /* the next picture's pools, which the GPU is done with */
@@ -653,5 +693,6 @@ void wo_gfx_scene(u32 player, u32 view)
    far[0] = ot[WO_GFX_OT_LAST] & 0xffffffu;
    ot[WO_GFX_OT_LAST] = (ot[WO_GFX_OT_LAST] & 0xff000000u)
          | ((u32)&far[WO_GFX_FAR_N - 1] & 0xffffffu);
+   wo_gfx_objp_next(g, buf ^ 1);
    WO_GFX_FREE = 0;
 }

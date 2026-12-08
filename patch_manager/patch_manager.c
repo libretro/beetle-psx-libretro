@@ -662,10 +662,10 @@ static const patch_manager_write_t scus94301_gfx_writes[] = {
    {0x8001FE00u, WO_GFX_FAR, 0x0C004000u},
    {0x8001FFDCu, WO_GFX_FAR, 0x0C004000u},
    /* a ship's model, and the distances (/ 8) it is drawn to and drawn
-    * simpler past: twice as far */
+    * simpler past: three times as far */
    {0x80021F8Cu, WO_GFX_SHIP, 0x0C004926u},
-   {0x80021E60u, 0x2A220F80u, 0x2A2207D0u},
-   {0x80021EC8u, 0x2A220C80u, 0x2A220640u},
+   {0x80021E60u, 0x2A221770u, 0x2A2207D0u},
+   {0x80021EC8u, 0x2A2212C0u, 0x2A220640u},
    /* SetRotMatrix and SetTransMatrix: lw t0, 0(a0) and lw t0, 0x14(a0) */
    {0x80065560u, WO_GFX_ROT,   0x8C880000u},
    {0x800655F0u, WO_GFX_TRANS, 0x8C880014u}
@@ -765,11 +765,11 @@ static const patch_manager_patch_t scus94301_patches[] = {
    {
       BEETLE_OPT(patch_scus94301_gfx),
       "Graphics Enhancements",
-      "Draws the track and the scenery three times as far, including "
-      "what the game would leave out, keeps the track's finer detail "
-      "three times as far, and draws the other ships and their detailed "
-      "models twice as far, so less appears from nowhere or changes a "
-      "short way before the ship.",
+      "Draws the track, the scenery and the other ships three times as "
+      "far, including what the game would leave out, and keeps the "
+      "track's finer detail and the ships' detailed models three times "
+      "as far, so less appears from nowhere or changes a short way "
+      "before the ship.",
       scus94301_gfx_values,
       scus94301_gfx_writes,
       wo_gfx_code,
