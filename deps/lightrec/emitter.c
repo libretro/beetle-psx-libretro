@@ -1454,8 +1454,10 @@ static jit_node_t *rec_store_code_test(struct lightrec_cstate *cstate,
 	jit_rshi_u(tmp2, tmp, 5);
 	jit_lshi(tmp2, tmp2, 2);
 	jit_add_state(tmp2, tmp2);
+	/* the bitmap follows the code LUT, patch memory's slots included
+	 * (lightrec_init) */
 	jit_ldxi_ui(tmp2, tmp2, lightrec_offset(code_lut)
-		    + lightrec_lut_entries(state->ram_size) * lut_elm_size(state));
+		    + state->code_lut_size * lut_elm_size(state));
 
 	/* Test the bit for this word */
 	jit_andi(tmp, tmp, 0x1f);

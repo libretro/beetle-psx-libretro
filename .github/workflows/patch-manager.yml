@@ -1,0 +1,64 @@
+name: Patch Manager
+
+# patch_manager.c by itself for every game with patches (strict C89,
+# ASan/UBSan); and the built core with the lane's hook test on the
+# interpreter and on lightrec: a patch's code, its hook and the
+# interrupts at it, with patch memory mapped (the whole core lane,
+# tools/patch_manager/run.sh, takes longer than this job's budget).
+
+on:
+  push:
+    paths:
+      - 'patch_manager/**'
+      - 'tools/patch_manager/**'
+      - 'deps/lightrec/**'
+      - 'mednafen/psx/cpu.c'
+      - '.github/workflows/patch-manager.yml'
+  pull_request:
+    paths:
+      - 'patch_manager/**'
+      - 'tools/patch_manager/**'
+      - 'deps/lightrec/**'
+      - 'mednafen/psx/cpu.c'
+      - '.github/workflows/patch-manager.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: patch_manager.c, every game (C89, ASan/UBSan)
+        run: |
+          cc -std=c89 -pedantic -Wall -Wno-long-long -O1 \
+             -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+             -Ilibretro-common/include -o pmt \
+             tools/patch_manager/patch_manager_test.c \
+             patch_manager/patch_manager.c -ldl
+          for serial in SCUS-94300 SCUS-94301 SLUS-00214 SCUS-94163; do
+             ./pmt unit "$serial"
+          done
+
+  hook:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the core
+        run: make -j"$(nproc)"
+      - name: The hook, interpreter and lightrec
+        run: |
+          cc -std=c89 -pedantic -Wall -Wno-long-long -O1 \
+             -Ilibretro-common/include -o pmt \
+             tools/patch_manager/patch_manager_test.c \
+             patch_manager/patch_manager.c -ldl
+          CORE="$(pwd)/mednafen_psx_libretro.so"
+          WORK="$(mktemp -d)"
+          cd "$WORK"
+          for dynarec in disabled execute; do
+             timeout 300 "$OLDPWD/pmt" hook "$CORE" "$dynarec"
+          done
