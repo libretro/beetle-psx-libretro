@@ -1526,6 +1526,9 @@ static uint32_t virtual_events;
 /* Events the processor goes past, run as ever where it next stops or
  * reaches a device (PSX_EventLazy) */
 static uint32_t lazy_events;
+/* The event handler is running: the processor's next stop is made once,
+ * as it ends, not at each event it moves */
+static unsigned events_running;
 
 /* Where the processor stops next: the first event that is not virtual,
  * or the end of the line an idle GPU's virtual events lead to, which is
@@ -1558,7 +1561,8 @@ void PSX_EventLazy(const int type, bool lazy)
    else
       lazy_events &= ~(1U << type);
 
-   CPU_SetEventNT(FirstRealEventTS() & RunningNT);
+   if (!events_running)
+      CPU_SetEventNT(FirstRealEventTS() & RunningNT);
 }
 
 void PSX_EventVirtual(const int type, bool virt)
@@ -1568,7 +1572,8 @@ void PSX_EventVirtual(const int type, bool virt)
    else
       virtual_events &= ~(1U << type);
 
-   CPU_SetEventNT(FirstRealEventTS() & RunningNT);
+   if (!events_running)
+      CPU_SetEventNT(FirstRealEventTS() & RunningNT);
 }
 
 static INLINE int32_t VirtualAdvance(const struct event_list_entry *e)
@@ -1666,7 +1671,8 @@ void PSX_SetEventNT(const int type, const int32_t next_timestamp)
       next_timestamp <= e->next->event_time)
    {
       e->event_time = next_timestamp;
-      CPU_SetEventNT(FirstRealEventTS() & RunningNT);
+      if (!events_running)
+         CPU_SetEventNT(FirstRealEventTS() & RunningNT);
       return;
    }
 
@@ -1713,7 +1719,8 @@ void PSX_SetEventNT(const int type, const int32_t next_timestamp)
       e->event_time = next_timestamp;
    }
 
-   CPU_SetEventNT(FirstRealEventTS() & RunningNT);
+   if (!events_running)
+      CPU_SetEventNT(FirstRealEventTS() & RunningNT);
 }
 
 // Called from debug.cpp too.
@@ -1734,6 +1741,8 @@ void ForceEventUpdates(const int32_t timestamp)
 bool MDFN_FASTCALL PSX_EventHandler(const int32_t timestamp)
 {
    struct event_list_entry *e = events[PSX_EVENT__SYNFIRST].next;
+
+   events_running++;
 
    while(timestamp >= e->event_time)   // If Running = 0, PSX_EventHandler() may be called even if there isn't an event per-se, so while() instead of do { ... } while
    {
@@ -1775,6 +1784,8 @@ bool MDFN_FASTCALL PSX_EventHandler(const int32_t timestamp)
       e = prev->next;
    }
 
+   if (!--events_running)
+      CPU_SetEventNT(FirstRealEventTS() & RunningNT);
    return(Running);
 }
 
