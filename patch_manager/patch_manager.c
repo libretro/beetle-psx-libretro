@@ -630,6 +630,52 @@ static const patch_manager_shared_t scus94301_waits = {
    scus94301_loops, COUNT(scus94301_loops)
 };
 
+/* Graphics Enhancements: the track, the scenery and the other ships
+ * drawn twice as far, and the track's finer detail twice as far.
+ * scus94301/wo_gfx.c is the code and says how. The writes: the end of the
+ * scenery, the track routines' middle and far drawer calls, the ship
+ * drawer's model call and its distances, and the first words of
+ * SetRotMatrix and SetTransMatrix, which set the view at half scale for
+ * the far scenery */
+#include "scus94301/wo_gfx_code.h"
+
+#define WO_GFX_SCENE JAL(WO_GFX_CODE + 0x00)
+#define WO_GFX_MID   JAL(WO_GFX_CODE + 0x08)
+#define WO_GFX_FAR   JAL(WO_GFX_CODE + 0x10)
+#define WO_GFX_SHIP  JAL(WO_GFX_CODE + 0x18)
+#define WO_GFX_ROT   WO_J(WO_GFX_CODE + 0x20)
+#define WO_GFX_TRANS WO_J(WO_GFX_CODE + 0x28)
+
+static const patch_manager_write_t scus94301_gfx_writes[] = {
+   /* lw v0, 0x48(gp), after the scenery's loop; its delay slot a nop */
+   {0x80020648u, WO_GFX_SCENE, 0x8F820048u},
+   /* the middle (0x80010434) and far (0x80010000) drawers' calls, in the
+    * view inside the ship (four ways it faces) and behind it */
+   {0x8001F8A0u, WO_GFX_MID, 0x0C00410Du},
+   {0x8001FAA8u, WO_GFX_MID, 0x0C00410Du},
+   {0x8001FCE4u, WO_GFX_MID, 0x0C00410Du},
+   {0x8001FE84u, WO_GFX_MID, 0x0C00410Du},
+   {0x80020060u, WO_GFX_MID, 0x0C00410Du},
+   {0x8001F81Cu, WO_GFX_FAR, 0x0C004000u},
+   {0x8001FA24u, WO_GFX_FAR, 0x0C004000u},
+   {0x8001FC60u, WO_GFX_FAR, 0x0C004000u},
+   {0x8001FE00u, WO_GFX_FAR, 0x0C004000u},
+   {0x8001FFDCu, WO_GFX_FAR, 0x0C004000u},
+   /* a ship's model, and the distances (/ 8) it is drawn to and drawn
+    * simpler past: twice as far */
+   {0x80021F8Cu, WO_GFX_SHIP, 0x0C004926u},
+   {0x80021E60u, 0x2A220F80u, 0x2A2207D0u},
+   {0x80021EC8u, 0x2A220C80u, 0x2A220640u},
+   /* SetRotMatrix and SetTransMatrix: lw t0, 0(a0) and lw t0, 0x14(a0) */
+   {0x80065560u, WO_GFX_ROT,   0x8C880000u},
+   {0x800655F0u, WO_GFX_TRANS, 0x8C880014u}
+};
+
+/* The GPU draws more in a picture */
+static const patch_manager_value_t scus94301_gfx_values[] = {
+   {"enabled", "ON", 1, 0, 0, 0, 1, 0, 0}
+};
+
 static const patch_manager_shared_t *const scus94301_shared[] = {
    &scus94301_waits
 };
@@ -681,6 +727,25 @@ static const patch_manager_patch_t scus94301_patches[] = {
       "enabled",
       scus94301_shared,
       COUNT(scus94301_shared)
+   },
+   {
+      BEETLE_OPT(patch_scus94301_gfx),
+      "Graphics Enhancements",
+      "Draws the track, the scenery and the other ships twice as far "
+      "ahead, and keeps the track's finer detail and the ships' detailed "
+      "models twice as far, so less appears from nowhere or changes "
+      "a short way before the ship.",
+      scus94301_gfx_values,
+      scus94301_gfx_writes,
+      wo_gfx_code,
+      WO_GFX_CODE,
+      WO_GFX_STATE,
+      WO_GFX_STATE + 4,
+      NULL, 0,
+      COUNT(wo_gfx_code),
+      WO_GFX_STATE_WORDS,
+      COUNT(scus94301_gfx_values),
+      COUNT(scus94301_gfx_writes)
    }
 };
 

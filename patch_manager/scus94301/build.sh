@@ -20,3 +20,14 @@ $OBJCOPY -O binary -j .ext2 "$TMP/wo_fps.elf" "$TMP/wo_fps2.bin"
 $NM "$TMP/wo_fps.elf" > "$TMP/wo_fps.sym"
 python3 gen.py "$TMP/wo_fps.bin" "$TMP/wo_fps.sym" "$TMP/wo_fps2.bin" > wo_fps_code.h
 rm -rf "$TMP"
+# Graphics Enhancements: code of its own in patch memory
+TMP=${TMPDIR:-/tmp}/wo_gfx.$$
+FLAGS="-EL -mips1 -msoft-float -mno-abicalls -fno-pic -G0 -mno-check-zero-division -ffreestanding -nostdlib -fno-builtin -fno-asynchronous-unwind-tables -Os -std=c89 -pedantic -Wall -Wextra -Werror"
+mkdir -p "$TMP"
+$CC $FLAGS -c wo_gfx.c -o "$TMP/wo_gfx.o"
+$CC $FLAGS -c wo_gfx_stubs.S -o "$TMP/wo_gfx_stubs.o"
+$LD -EL -T wo_gfx.ld "$TMP/wo_gfx_stubs.o" "$TMP/wo_gfx.o" -o "$TMP/wo_gfx.elf"
+$OBJCOPY -O binary -j .text "$TMP/wo_gfx.elf" "$TMP/wo_gfx.bin"
+$NM "$TMP/wo_gfx.elf" > "$TMP/wo_gfx.sym"
+python3 gen_gfx.py "$TMP/wo_gfx.bin" "$TMP/wo_gfx.sym" > wo_gfx_code.h
+rm -rf "$TMP"
