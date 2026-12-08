@@ -29,7 +29,10 @@ RETRO_BEGIN_DECLS
  * calling the game's own routines goes in a free section: a write of 1
  * here opens one, 0 closes it, 2 opens one that at its close puts the
  * console's RAM, the scratchpad and the GTE back as they were when it was
- * opened, 3 puts them back so now and leaves that section open. In a
+ * opened, 3 puts them back so now and leaves that section open. A
+ * section opened while one is open is part of it: its close ends nothing
+ * (a patch's code that the game's routines reach, called from another
+ * patch's section). In a
  * section the CPU's clock stands still, no interrupt is taken
  * (one that comes is taken at the close), and the GPU and DMA channels 2
  * and 6 run its work at once on a lane of their own, so the game's

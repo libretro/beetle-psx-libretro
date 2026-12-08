@@ -360,6 +360,8 @@ static uint32_t cpu_free_len[CPU_FREE_RANGES];
 static unsigned cpu_free_n;
 /* A free section is open (CPU_FreeSection) */
 static bool     cpu_free_section;
+/* Sections opened while one was open: closes that only count down */
+static uint32_t cpu_free_depth;
 /* Anything to look at: ranges, a section, or free code being run */
 static bool     cpu_free_watch;
 /* The instruction being run is free; the timestamp before it */
@@ -655,6 +657,19 @@ void CPU_FreeSection(unsigned mode, int32_t timestamp)
       }
       return;
    }
+   /* a section opened inside one (a patch's code reached from the game's
+    * routines another patch's section calls) is part of it: the close
+    * that matches it ends nothing */
+   if (on && cpu_free_section)
+   {
+      cpu_free_depth++;
+      return;
+   }
+   if (!on && cpu_free_depth)
+   {
+      cpu_free_depth--;
+      return;
+   }
    if (on == cpu_free_section)
       return;
    if (on && mode == 2)
@@ -821,6 +836,7 @@ void CPU_Power(PS_CPU *self)
 
    cpu_free_on      = false;
    cpu_free_section = false;
+   cpu_free_depth   = 0;
    cpu_free_hold    = false;
    cpu_free_ldwhich  = 0x22;
    cpu_free_ldabsorb = 0;
@@ -875,6 +891,7 @@ int CPU_FreeStateAction(StateMem *sm, const unsigned load, const bool data_only)
       SFVAR(cpu_free_on),
       SFVAR(cpu_free_section),
       SFVAR(cpu_free_section_ts),
+      SFVAR(cpu_free_depth),
       SFARRAY(cpu_free_absorb, sizeof(cpu_free_absorb)),
       SFVAR(cpu_free_absorb_which),
       SFVAR(cpu_free_fudge),
@@ -899,6 +916,7 @@ int CPU_FreeStateAction(StateMem *sm, const unsigned load, const bool data_only)
    {
       cpu_free_on      = false;
       cpu_free_section = false;
+      cpu_free_depth   = 0;
       cpu_free_hold    = false;
       cpu_free_ldwhich  = 0x22;
       cpu_free_ldabsorb = 0;

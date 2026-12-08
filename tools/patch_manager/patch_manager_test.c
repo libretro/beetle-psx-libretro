@@ -2827,6 +2827,30 @@ static void keep_test(struct core *c)
 }
 
 
+/* A section opened while one is open is part of it: its close leaves the
+ * first open, which puts the RAM back only as it closes
+ * (tools/patch_manager/nest_test.S) */
+static const uint32_t nest_program[] = {
+   0x3C081F80u, 0x3C0A8000u, 0x8D420400u, 0x00000000u, 0x1040FFFDu,
+   0x00000000u, 0x3C021234u, 0x34425678u, 0xAD420600u, 0x340E0002u,
+   0xAD0E2068u, 0xAD400600u, 0x340E0001u, 0xAD0E2068u, 0xAD002068u,
+   0x8D420600u, 0x00000000u, 0xAD420500u, 0xAD002068u, 0x8D420600u,
+   0x00000000u, 0xAD420504u, 0x34020001u, 0xAD420418u, 0x1000FFFFu,
+   0x00000000u, 0x00000000u, 0x00000000u
+};
+
+static void nest_test(struct core *c)
+{
+   uint32_t res[4];
+
+   write_bios(nest_program, sizeof(nest_program) / sizeof(nest_program[0]));
+   check(keep_run(c, 2, res) && !res[0],
+         "a section opened inside one leaves it open as it closes");
+   check(res[1] == 0x12345678u,
+         "the first section puts the RAM back as it closes");
+   write_bios(idle_loop, sizeof(idle_loop) / sizeof(idle_loop[0]));
+}
+
 /* What a section opened with 2 puts back is all the section changed:
  * words, bytes and halves the processor stored in many pages, an ordering
  * table the DMA cleared, the GTE and the scratchpad; and a state saved
@@ -3108,6 +3132,7 @@ static int free_mode(const char *core_path, const char *serial,
    free_load_test(&c, game);
    gpu_free_test(&c, game);
    keep_test(&c);
+   nest_test(&c);
    section_test(&c, dynarec);
    fault_test(&c, dynarec);
    extra_key = extra_value = NULL;
