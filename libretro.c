@@ -1345,6 +1345,7 @@ static uint32_t bios_mapped_size = BIOS_SIZE_STD;
 bool psx_bios_is_scph5903 = false;
 MultiAccessSizeMem *PIOMem = NULL;
 MultiAccessSizeMem *MainRAM = NULL;
+uint32_t psx_main_ram_mask = PSX_RAM_SIZE_STANDARD - 1;
 MultiAccessSizeMem *ScratchRAM = NULL;
 /* See psx_mem.h: there only while a Patch Manager game is loaded */
 MultiAccessSizeMem *PatchMem = NULL;
@@ -1361,7 +1362,7 @@ static uint8_t *patch_keep_ram;
 static void patch_memory_map(bool on)
 {
    if (on && !patch_keep_ram)
-      patch_keep_ram = (uint8_t *)malloc(0x200000);
+      patch_keep_ram = (uint8_t *)malloc(MainRAM->size);
    CPU_SetKeepRAM(on ? patch_keep_ram : NULL);
    if (!on && patch_keep_ram)
    {
@@ -3422,6 +3423,7 @@ static void Cleanup(void)
 
    PGXP_StateEnable(false);
    PGXP_MemorySetRAMSize(PSX_RAM_SIZE_STANDARD);
+   psx_main_ram_mask = PSX_RAM_SIZE_STANDARD - 1;
 
    cdifs_loaded = 0;
 }
@@ -3632,6 +3634,7 @@ static bool InitCommon(const bool EmulateMemcards, const bool WantPIOMem)
       MDFN_Error(0, "Could not allocate PlayStation memory");
       return false;
    }
+   psx_main_ram_mask = ram_size - 1;
 
    apply_pgxp_settings();
 
@@ -8345,6 +8348,7 @@ bool retro_unserialize(const void *data, size_t size)
    bool okay;
    bool pgxp = false;
    bool gpu_snapshot = false;
+   bool same_instance;
    struct state_token token;
    uint32_t version;
 
@@ -8380,11 +8384,13 @@ bool retro_unserialize(const void *data, size_t size)
    st.sizing         = false;
 
    FastSaveStates = UsingFastSavestates();
+   same_instance  = state_same_instance();
 
    /* Reject an incompatible RAM layout before touching the running
-    * renderer, PGXP shadows or subsystem state. */
+    * renderer, PGXP shadows or subsystem state. A state of this
+    * instance's own has its RAM size (the option needs a restart). */
    if (!MDFNSS_ReadStateHeader(&st, &version) ||
-         !MainStateAction(&st, version, 0, true))
+         (!same_instance && !MainStateAction(&st, version, 0, true)))
    {
       FastSaveStates = false;
       return false;
@@ -8395,7 +8401,7 @@ bool retro_unserialize(const void *data, size_t size)
    if (!pgxp)
       PGXP_GTE_InvalidateFogRing();
 
-   FrontIO_SetStateLoadMarksMemcardsDirty(!state_same_instance());
+   FrontIO_SetStateLoadMarksMemcardsDirty(!same_instance);
    okay           = StateAction(&st, version, 0);
    FrontIO_SetStateLoadMarksMemcardsDirty(true);
    FastSaveStates = false;

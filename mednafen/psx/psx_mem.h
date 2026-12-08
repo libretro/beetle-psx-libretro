@@ -37,10 +37,13 @@ extern MultiAccessSizeMem *PatchMem;
       (((A) & 0x1FFFFFFFu) - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE)
 #define PATCH_MEM_OFFSET(A) ((A) & (PSX_PATCH_MEM_SIZE - 1))
 
-/* Content is loaded before any CPU, DMA or debugger access. */
+/* MainRAM->size - 1, set as content loads, before any CPU, DMA or
+ * debugger access: one load on the bus paths, not two */
+extern uint32_t psx_main_ram_mask;
+
 static INLINE uint32_t PSX_RAMMask(void)
 {
-   return MainRAM->size - 1;
+   return psx_main_ram_mask;
 }
 
 #endif

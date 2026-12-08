@@ -380,7 +380,7 @@ static uint8_t *cpu_keep_ram;
  * closes); not followed, it holds them all. Armed: followed from the
  * section's first instruction, after which no time passes for a device to
  * write in */
-static uint32_t cpu_keep_map[0x200000 / 0x1000 / 32];
+static uint32_t cpu_keep_map[PSX_RAM_WINDOW_SIZE / 0x1000 / 32];
 static bool     cpu_keep_track;
 static bool     cpu_keep_arm;
 static void     cpu_keep_complete(void);
@@ -565,7 +565,7 @@ static void cpu_keep_begin(void)
 /* A write to the console's RAM while they are: its page is kept first */
 static NO_INLINE void cpu_keep_page(uint32_t address)
 {
-   const uint32_t page = (address & 0x1FFFFF) >> 12;
+   const uint32_t page = (address & PSX_RAMMask()) >> 12;
    if (!(cpu_keep_map[page >> 5] & (1u << (page & 31))))
    {
       cpu_keep_map[page >> 5] |= 1u << (page & 31);
@@ -602,7 +602,7 @@ static void cpu_keep_complete(void)
       cpu_keep_begin();
    if (!cpu_keep_track)
       return;
-   for (page = 0; page < 0x200; page++)
+   for (page = 0; page < (MainRAM->size >> 12); page++)
       if (!(cpu_keep_map[page >> 5] & (1u << (page & 31))))
          memcpy(cpu_keep_ram + (page << 12), MainRAM->data8 + (page << 12),
                0x1000);
@@ -623,7 +623,7 @@ static void cpu_put_back_ram(bool close)
          cpu_keep_arm = false;
       return;
    }
-   for (page = 0; page < 0x200; page++)
+   for (page = 0; page < (MainRAM->size >> 12); page++)
    {
       const uint32_t a = page << 12;
       if (!all && !(cpu_keep_map[page >> 5] & (1u << (page & 31))))
@@ -668,7 +668,7 @@ void CPU_FreeSection(unsigned mode, int32_t timestamp)
 #ifdef HAVE_LIGHTREC
          /* recompiled code writes where nothing sees it: all of it now */
          if (lightrec_state && psx_dynarec != DYNAREC_DISABLED)
-            memcpy(cpu_keep_ram, MainRAM->data8, 0x200000);
+            memcpy(cpu_keep_ram, MainRAM->data8, MainRAM->size);
          else
 #endif
          if (cpu_free_on)
@@ -890,7 +890,7 @@ int CPU_FreeStateAction(StateMem *sm, const unsigned load, const bool data_only)
    };
    SFORMAT KeepRAM[] =
    {
-      SFARRAY(cpu_keep_ram, 0x200000),
+      SFARRAY(cpu_keep_ram, MainRAM->size),
       SFEND
    };
    if (!cpu_free_capable)
