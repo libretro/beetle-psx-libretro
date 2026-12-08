@@ -1757,7 +1757,16 @@ bool MDFN_FASTCALL PSX_EventHandler(const int32_t timestamp)
             break;
          case PSX_EVENT_GPU:
             if(virtual_events & (1U << PSX_EVENT_GPU))
+            {
+               /* The grid points due up to the next event's time at
+                * once: each would be re-armed first in the list again,
+                * and run next, as here */
+               const int32_t limit = e->next->event_time - 1 < timestamp
+                  ? e->next->event_time - 1 : timestamp;
                nt = GPU_VirtualAdvance(e->event_time);
+               while(nt <= limit && (virtual_events & (1U << PSX_EVENT_GPU)))
+                  nt = GPU_VirtualAdvance(nt);
+            }
             else
                nt = GPU_Update(e->event_time);
             break;
@@ -1769,7 +1778,14 @@ bool MDFN_FASTCALL PSX_EventHandler(const int32_t timestamp)
             break;
          case PSX_EVENT_DMA:
             if(virtual_events & (1U << PSX_EVENT_DMA))
+            {
+               /* (as the GPU's: up to the next event's time at once) */
+               const int32_t limit = e->next->event_time - 1 < timestamp
+                  ? e->next->event_time - 1 : timestamp;
                nt = DMA_VirtualAdvance(e->event_time);
+               while(nt <= limit && (virtual_events & (1U << PSX_EVENT_DMA)))
+                  nt = DMA_VirtualAdvance(nt);
+            }
             else
                nt = DMA_Update(e->event_time);
             break;
