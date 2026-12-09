@@ -129,7 +129,7 @@ static uint8_t memory_dirty[PGXP_MEMORY_PADDED_PAGES];
 static bool memory_tracking;
 
 static uint32_t UserMemMask = USER_MEM_STANDARD - 1;
-static uint32_t ScratchOffset = USER_MEM_STANDARD;
+uint32_t PGXP_RAMWordCount = USER_MEM_STANDARD;
 static uint32_t RegisterOffset = USER_MEM_STANDARD + SCRATCH_MEM_COUNT;
 static uint32_t PatchOffset = USER_MEM_STANDARD + SCRATCH_MEM_COUNT + REGISTER_MEM_COUNT;
 static uint32_t InvalidAddress = USER_MEM_STANDARD + SCRATCH_MEM_COUNT +
@@ -157,7 +157,7 @@ bool PGXP_MemorySetRAMSize(uint32_t ram_size)
 
 	if (ram_size != PSX_RAM_SIZE_STANDARD && ram_size != PSX_RAM_WINDOW_SIZE)
 		return false;
-	if (words == ScratchOffset)
+	if (words == PGXP_RAMWordCount)
 		return true;
 
 	if (words > USER_MEM_STANDARD)
@@ -171,7 +171,7 @@ bool PGXP_MemorySetRAMSize(uint32_t ram_size)
 		free(UserMem);
 	UserMem = shadow;
 	UserMemMask = words - 1;
-	ScratchOffset = words;
+	PGXP_RAMWordCount = words;
 	RegisterOffset = words + SCRATCH_MEM_COUNT;
 	PatchOffset    = RegisterOffset + REGISTER_MEM_COUNT;
 	InvalidAddress = PatchOffset + PATCH_SHADOW_COUNT;
@@ -195,10 +195,10 @@ static inline void MemBitSet(uint32_t paddr)
  * Caller guarantees paddr < InvalidAddress. */
 static inline PGXP_value* MemSlot(uint32_t paddr)
 {
-	if (paddr < ScratchOffset)
+	if (paddr < PGXP_RAMWordCount)
 		return &UserMem[paddr];
 	if (paddr < RegisterOffset)
-		return &ScratchMem[paddr - ScratchOffset];
+		return &ScratchMem[paddr - PGXP_RAMWordCount];
 	if (paddr < PatchOffset)
 		return &RegisterMem[paddr - RegisterOffset];
 	return &pgxp_patch_shadow[paddr - PatchOffset];
@@ -515,10 +515,10 @@ static void InvalidateRange(uint32_t first, uint32_t end)
 void PGXP_InvalidateRAM(uint32_t addr, uint32_t words, int decrement)
 {
 	uint32_t first = PGXP_ConvertAddress(addr);
-	if (!words || first >= ScratchOffset)
+	if (!words || first >= PGXP_RAMWordCount)
 		return;
-	if (words >= ScratchOffset)
-		InvalidateRange(0, ScratchOffset);
+	if (words >= PGXP_RAMWordCount)
+		InvalidateRange(0, PGXP_RAMWordCount);
 	else if (decrement)
 	{
 		if (words <= first + 1)
@@ -526,15 +526,15 @@ void PGXP_InvalidateRAM(uint32_t addr, uint32_t words, int decrement)
 		else
 		{
 			InvalidateRange(0, first + 1);
-			InvalidateRange(ScratchOffset - (words - first - 1), ScratchOffset);
+			InvalidateRange(PGXP_RAMWordCount - (words - first - 1), PGXP_RAMWordCount);
 		}
 	}
-	else if (words <= ScratchOffset - first)
+	else if (words <= PGXP_RAMWordCount - first)
 		InvalidateRange(first, first + words);
 	else
 	{
-		InvalidateRange(first, ScratchOffset);
-		InvalidateRange(0, words - (ScratchOffset - first));
+		InvalidateRange(first, PGXP_RAMWordCount);
+		InvalidateRange(0, words - (PGXP_RAMWordCount - first));
 	}
 }
 
@@ -577,45 +577,18 @@ void ValidateAddress(uint32_t addr)
 
 uint32_t PGXP_ConvertAddress(uint32_t addr)
 {
-	uint32_t paddr = addr;
-
-	switch (paddr >> 24)
-	{
-	case 0x80:
-	case 0xa0:
-	case 0x00:
-		/* Patch memory (mapped just past the RAM mirrors only while
-		 * a Patch Manager game is loaded): its own shadow, not RAM's
-		 * through the mirror mask below */
-		if ((paddr & 0x800000) && PATCH_MEM_HAS(paddr))
-		{
-			paddr = PatchOffset + (PATCH_MEM_OFFSET(paddr) >> 2);
-			break;
-		}
-		paddr = (paddr >> 2) & UserMemMask;
-		break;
-	default:
-		if ((paddr >> 20) == 0x1f8)
-		{
-			if (paddr >= 0x1f801000)
-			{
-				paddr = ((paddr & 0xFFFF) - 0x1000) >> 2;
-				paddr = RegisterOffset + paddr;
-				break;
-			}
-			else
-			{
-				paddr = (paddr & 0x3FF) >> 2;
-				paddr = ScratchOffset + paddr;
-				break;
-			}
-		}
-
-		paddr = InvalidAddress;
-		break;
-	}
-
-	return paddr;
+	/* KSEG0 and KSEG1 alias the physical bus; other segments do not. */
+	if ((addr & 0xc0000000u) == 0x80000000u)
+		addr &= 0x1fffffffu;
+	if (addr < PSX_RAM_WINDOW_SIZE)
+		return (addr >> 2) & UserMemMask;
+	if (addr >= PSX_PATCH_MEM_BASE && addr - PSX_PATCH_MEM_BASE < PSX_PATCH_MEM_SIZE && PatchMem)
+		return PatchOffset + (PATCH_MEM_OFFSET(addr) >> 2);
+	if (addr >= 0x1f800000u && addr < 0x1f800400u)
+		return PGXP_RAMWordCount + ((addr - 0x1f800000u) >> 2);
+	if (addr >= 0x1f801000u && addr < 0x1f803000u)
+		return RegisterOffset + ((addr - 0x1f801000u) >> 2);
+	return InvalidAddress;
 }
 
 PGXP_value* GetPtr(uint32_t addr)

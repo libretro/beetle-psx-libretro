@@ -1,6 +1,8 @@
 /* Memory-domain ownership during Lightrec's temporary isolated RAM window. */
 #include <stdio.h>
 #include <string.h>
+#include <boolean.h>
+#include "../../mednafen/psx/psx_mem.h"
 #include "../../pgxp/pgxp_cpu.h"
 #include "../../pgxp/pgxp_gpu.h"
 #include "../../pgxp/pgxp_gte.h"
@@ -109,7 +111,7 @@ int main(void)
    WriteMem(&original, 0x1000);
    PGXP_CacheIsolation(1); PGXP_InvalidateRAM(0x1000, 0, 0); PGXP_CacheIsolation(0);
    vertex(0x1000, 12.25f, 1, "empty DMA preserves saved owners");
-   PGXP_CacheIsolation(1); PGXP_InvalidateRAM(0, PGXP_RAM_WORDS, 0); PGXP_CacheIsolation(0);
+   PGXP_CacheIsolation(1); PGXP_InvalidateRAM(0, (PSX_RAM_SIZE_STANDARD / 4), 0); PGXP_CacheIsolation(0);
    vertex(0x1000, 12.f, 0, "whole RAM DMA cannot revive any saved owner");
    PGXP_SetModes(0); PGXP_CacheIsolation(1);
    PGXP_SetModes(PGXP_MODE_MEMORY | PGXP_MODE_CPU);
@@ -119,6 +121,36 @@ int main(void)
    WriteMem(&original, 0x1000);
    PGXP_CacheIsolation(1); WriteMem(&temporary, 0x1000); PGXP_CacheIsolation(0);
    vertex(0x1000, 12.25f, 1, "fresh snapshot recovers after missing-snapshot fallback");
+   /* Move the shadow layout to 8 MiB before taking a saved timeline.
+    * A reverse DMA wrap must retire the last actual RAM word, without
+    * retiring the old 2 MiB boundary or the following scratchpad domain. */
+   PGXP_InitMem();
+   if (!PGXP_MemorySetRAMSize(PSX_RAM_WINDOW_SIZE))
+      return 1;
+   WriteMem(&original, 0);
+   WriteMem(&original, 0x1ffffc);
+   WriteMem(&original, PSX_RAM_WINDOW_SIZE - 4);
+   WriteMem(&temporary, 0x1f800000);
+   PGXP_InvalidateRAM(0, 2, 1);
+   vertex(0, 12.f, 0, "8 MiB reverse DMA retires first word");
+   vertex(PSX_RAM_WINDOW_SIZE - 4, 12.f, 0, "8 MiB reverse DMA wraps at actual RAM size");
+   vertex(0x1ffffc, 12.25f, 1, "8 MiB reverse DMA leaves 2 MiB boundary intact");
+   vertex(0x1f800000, 12.75f, 1, "8 MiB reverse DMA does not touch scratchpad");
+   WriteMem(&original, 0x1000);
+   PGXP_CacheIsolation(1);
+   WriteMem(&temporary, 0x1000);
+   if (!PGXP_MemoryStateReserve(1) || !PGXP_MemoryStateSave(0))
+      return 1;
+   PGXP_InvalidateRAMWord(0x1000);
+   PGXP_CacheIsolation(0);
+   PGXP_MemoryStateLoad(0);
+   vertex(0x1000, 12.75f, 1, "managed load restores the isolated active owner");
+   PGXP_CacheIsolation(0);
+   vertex(0x1000, 12.25f, 1, "leaving isolation uses the saved RAM owner");
+   PGXP_MemoryStateRelease();
+   PGXP_InitMem();
+   if (!PGXP_MemorySetRAMSize(PSX_RAM_SIZE_STANDARD))
+      return 1;
    PGXP_Shutdown();
    printf("isolation checks=%u failures=%u\n", checks, failures);
    return failures != 0;

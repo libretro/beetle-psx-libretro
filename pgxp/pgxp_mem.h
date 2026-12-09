@@ -41,6 +41,7 @@ extern "C" {
    /* Logical ownership bits. Readers must resolve entries through this module;
     * raw shadow bytes can outlive their owner after reset or a DMA write. */
    extern uint32_t PGXP_MemInitialized[];
+   extern uint32_t PGXP_RAMWordCount;
 #ifdef HAVE_LIGHTREC
    /* Written only by the memory module; DMA tests this rare state inline. */
    extern int PGXP_IsolatedRAMValid;
@@ -54,6 +55,8 @@ extern "C" {
    {
       uint32_t word = addr >> 2;
       uint32_t mask = (uint32_t)1 << (word & 31);
+      if (word >= PGXP_RAMWordCount)
+         return;
       if (PGXP_MemInitialized[word >> 5] & mask)
       {
          PGXP_MemInitialized[word >> 5] &= ~mask;

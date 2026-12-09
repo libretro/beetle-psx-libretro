@@ -30,10 +30,10 @@ state: state.c $(PGXP_SRC) $(ROOT)/mednafen/psx/gte.c
 		-Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc
 
 precision: precision.c $(PGXP_SRC)
-	$(CC) $(CFLAGS) $(CPPFLAGS) -o $@ precision.c $(PGXP_SRC) stub_log.c -lm
+	$(CC) $(CFLAGS) $(CPPFLAGS) -o $@ precision.c $(PGXP_SRC) stub_log.c stub_patch.c -lm
 
 isolation: isolation.c $(PGXP_SRC)
-	$(CC) $(CFLAGS) $(CPPFLAGS) -DHAVE_LIGHTREC=1 -o $@ isolation.c $(PGXP_SRC) stub_log.c -lm
+	$(CC) $(CFLAGS) $(CPPFLAGS) -DHAVE_LIGHTREC=1 -o $@ isolation.c $(PGXP_SRC) stub_log.c stub_patch.c -lm
 
 check: oracle transport range precision isolation gte_projection state
 	./oracle
