@@ -48,6 +48,11 @@ $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
    -o tools/patch_manager/wo_gfx_test tools/patch_manager/wo_gfx_test.c
 ${RUN:-} tools/patch_manager/wo_gfx_test
 
+# Geometry Correction (Internal)'s picture tables
+$CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
+   -o tools/patch_manager/pgxp_picture_test tools/patch_manager/pgxp_picture_test.c
+${RUN:-} tools/patch_manager/pgxp_picture_test
+
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 HOST="$(pwd)/$HOST"

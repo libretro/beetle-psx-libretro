@@ -352,8 +352,13 @@ static bool state_lifetime;
 
 static void apply_pgxp_settings(void)
 {
-   PGXP_SetModes(psx_pgxp_mode | psx_pgxp_vertex_caching |
-         psx_pgxp_texture_correction | psx_pgxp_nclip);
+   /* Geometry Correction (Internal): PGXP's own options set aside */
+   if (patch_manager_game()
+         && patch_manager_geometry() == PATCH_MANAGER_GEOMETRY_INTERNAL)
+      PGXP_SetModes(PGXP_MODE_PATCH | PGXP_TEXTURE_CORRECTION);
+   else
+      PGXP_SetModes(psx_pgxp_mode | psx_pgxp_vertex_caching |
+            psx_pgxp_texture_correction | psx_pgxp_nclip);
    PGXP_StateEnable(state_lifetime && PGXP_GetModes());
 }
 

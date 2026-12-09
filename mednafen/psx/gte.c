@@ -27,6 +27,7 @@
 #include "../state_helpers.h"
 #include "../pgxp/pgxp_gte.h"
 #include "../pgxp/pgxp_main.h"
+#include "../pgxp/pgxp_gpu.h"
 #include "gte.h"
 
 extern bool psx_gte_overclock;
@@ -1451,6 +1452,8 @@ static INLINE void TransformXY(int64_t h_div_sz, int64_t z_acc)
       precise_y = float_max(-0x400, float_min(precise_y, 0x3ff));
 
       PGXP_pushSXYZ2f(precise_x, precise_y, precise_z, value);
+      if (PGXP_GetModes() & PGXP_MODE_PATCH)
+         PGXP_PictureVertex(value, precise_x, precise_y, precise_z);
    }
 }
 

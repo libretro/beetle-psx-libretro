@@ -674,6 +674,31 @@ void PGXP_GetColorStats(uint32_t stats[4])
 #endif
 }
 
+#include "pgxp_picture.h"
+
+static pgxp_picture_state pgxp_pictures;
+
+void PGXP_AllocPictures(void)
+{
+	if (!pgxp_picture_alloc(&pgxp_pictures))
+		pgxp_picture_free(&pgxp_pictures);
+}
+
+void PGXP_FreePictures(void)
+{
+	pgxp_picture_free(&pgxp_pictures);
+}
+
+void PGXP_PictureVertex(uint32_t value, float x, float y, float z)
+{
+	pgxp_picture_put(&pgxp_pictures, value, x, y, z);
+}
+
+void PGXP_PictureEnd(void)
+{
+	pgxp_picture_end(&pgxp_pictures);
+}
+
 int PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutput, int xOffs, int yOffs)
 {
 	PGXP_value* vert = PGXP_ReadCB(offset);          /* pointer to vertex */
@@ -700,6 +725,16 @@ int PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutp
 			/* This value does not have a valid W coordinate */
 			pOutput->valid_w = 0;
 		}
+	}
+	else if ((PGXP_GetModes() & PGXP_MODE_PATCH)
+			&& pgxp_picture_get(&pgxp_pictures, psxWord,
+				&pOutput->x, &pOutput->y, &pOutput->w))
+	{
+		/* The picture's own vertex for this screen word */
+		pOutput->x      += xOffs;
+		pOutput->y      += yOffs;
+		pOutput->z       = 0.95f;
+		pOutput->valid_w = 1;
 	}
 	else
 	{

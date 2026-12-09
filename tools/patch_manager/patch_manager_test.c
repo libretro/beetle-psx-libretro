@@ -551,8 +551,23 @@ static int unit(const char *serial)
 
       /* the table itself */
       check(p->num_values
-            && (p->num_writes || p->num_shared || p->num_groups),
-            "a patch has values, and writes, groups or what it shares");
+            && (p->num_writes || p->num_shared || p->num_groups
+               || p->values[0].geometry),
+            "a patch has values, and writes, groups, what it shares or a "
+            "Geometry Correction");
+      /* Geometry Correction: the setting is the game's, and off is none */
+      if (p->values[0].geometry)
+      {
+         for (i = 0; i < p->num_values; i++)
+         {
+            patch_manager_select(n, p->values[i].value);
+            check(patch_manager_geometry() == p->values[i].geometry,
+                  "Geometry Correction follows its setting");
+         }
+         patch_manager_select(n, NULL);
+         check(patch_manager_geometry() == 0,
+               "Geometry Correction off is none");
+      }
       if (p->default_value)
       {
          int known = 0;

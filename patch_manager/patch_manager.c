@@ -681,6 +681,14 @@ static const patch_manager_write_t scus94301_gfx_writes[] = {
  * 2x falls so far behind that the game runs at a quarter of its speed, at
  * 4x it keeps up; 8x leaves room for the larger pools of 8 MiB */
 #define WO_GFX_GPU_SHIFT 3
+/* Geometry Correction: the track is subdivided for its textures, a tile
+ * a quad, not for perspective, so it is drawn as it is either way */
+static const patch_manager_value_t scus94301_geometry_values[] = {
+   {"internal", "ON (Internal)", 0, 0, 0, 0, 0, 0, 0,
+      PATCH_MANAGER_GEOMETRY_INTERNAL},
+   {"pgxp", "ON (PGXP)", 0, 0, 0, 0, 0, 0, 0, PATCH_MANAGER_GEOMETRY_PGXP}
+};
+
 static const patch_manager_value_t scus94301_gfx_values[] = {
    {"enabled", "ON", 1, 0, 0, 0, WO_GFX_GPU_SHIFT, 0, 0}
 };
@@ -770,6 +778,26 @@ static const patch_manager_patch_t scus94301_patches[] = {
       "enabled",
       scus94301_shared,
       COUNT(scus94301_shared)
+   },
+   {
+      BEETLE_OPT(patch_scus94301_geometry),
+      "Geometry Correction",
+      "Polygons at their exact positions and textures in perspective. "
+      "Internal does it for this game alone at a fraction of PGXP's cost, "
+      "and sets PGXP's own options aside while it is on; PGXP leaves it to "
+      "PGXP's options.",
+      scus94301_geometry_values,
+      NULL,
+      NULL,
+      0, 0, 0,
+      NULL, 0,
+      0, 0,
+      COUNT(scus94301_geometry_values),
+      0,
+      NULL, 0, 0,
+      0, NULL, 0,
+      NULL,
+      NULL, 0
    },
    {
       BEETLE_OPT(patch_scus94301_gfx),
@@ -1398,6 +1426,20 @@ static double pm_value_rate(const patch_manager_value_t *v, double console)
 {
    return v->millihertz ? v->millihertz / 1000.0
       : console * v->fields / 60.0;
+}
+
+unsigned patch_manager_geometry(void)
+{
+   unsigned i, g = 0;
+   if (!pm_game)
+      return 0;
+   for (i = 0; i < pm_game->num_patches && i < PATCH_MANAGER_MAX_PATCHES; i++)
+   {
+      const patch_manager_value_t *v = pm_value(i);
+      if (v && v->geometry > g)
+         g = v->geometry;
+   }
+   return g;
 }
 
 int patch_manager_stock_time(double console, unsigned *presents,

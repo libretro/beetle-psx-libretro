@@ -33,6 +33,10 @@
 #define PGXP_MODE_MEMORY (1 << 0)
 #define PGXP_MODE_CPU (1 << 1)
 #define PGXP_MODE_GTE (1 << 2)
+/* The Patch Manager's Geometry Correction (Internal): every projected
+ * vertex looked up by its screen word, picture by picture
+ * (pgxp_picture.h), with no CPU or memory shadow */
+#define PGXP_MODE_PATCH (1 << 3)
 
 #define PGXP_VERTEX_CACHE (1 << 4)
 #define PGXP_TEXTURE_CORRECTION (1 << 5)
@@ -61,7 +65,8 @@ extern "C" {
 	void	PGXP_DisableModes(uint32_t modes);
 
         static inline int PGXP_enabled(void) {
-          return (PGXP_GetModes() & (PGXP_MODE_MEMORY | PGXP_VERTEX_CACHE)) != 0;
+          return (PGXP_GetModes() & (PGXP_MODE_MEMORY | PGXP_VERTEX_CACHE
+                | PGXP_MODE_PATCH)) != 0;
         }
 
         /* True if the user has enabled perspective-correct texturing.

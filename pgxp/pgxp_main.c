@@ -27,6 +27,7 @@ void PGXP_Shutdown(void)
 	gMode = 0;
 	PGXP_StateEnable(false);
 	PGXP_FreeVertexCache();
+	PGXP_FreePictures();
 }
 
 /* Apply a mode transition. The vertex cache is allocated when its bit
@@ -42,6 +43,10 @@ static void apply_modes(uint32_t new_modes)
 		PGXP_AllocVertexCache();
 	if ((old_modes & PGXP_VERTEX_CACHE) && !(new_modes & PGXP_VERTEX_CACHE))
 		PGXP_FreeVertexCache();
+	if (!(old_modes & PGXP_MODE_PATCH) && (new_modes & PGXP_MODE_PATCH))
+		PGXP_AllocPictures();
+	if ((old_modes & PGXP_MODE_PATCH) && !(new_modes & PGXP_MODE_PATCH))
+		PGXP_FreePictures();
 	/* Off to on: TransformXY skips the vertex push entirely while gMode is
 	 * zero, so the screen-XY FIFO holds entries from before PGXP was last
 	 * disabled. Retire them rather than let a stale one match by chance. */

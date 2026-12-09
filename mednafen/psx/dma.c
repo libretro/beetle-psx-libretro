@@ -28,6 +28,8 @@
 #include "psx_mem.h"
 #include "irq.h"
 #include "cpu.h"
+#include "../pgxp/pgxp_main.h"
+#include "../pgxp/pgxp_gpu.h"
 #include "cdc.h"
 #include "spu.h"
 #include "mdec.h"
@@ -867,7 +869,12 @@ static bool DMA_FreeWrite(uint32_t A, uint32_t V)
          DMAFree[ch].ChanControl = (ch == CH_OT) ? ((V & 0x51000000) | 0x2)
             : (V & 0x71770703);
          if (V & (1U << 24))
+         {
+            if (ch == 2 && (V & (1U << 10))
+                  && (PGXP_GetModes() & PGXP_MODE_PATCH))
+               PGXP_PictureEnd();
             DMA_FreeRun(ch);
+         }
          break;
    }
    return true;
@@ -1095,6 +1102,12 @@ static void DMA_WriteGame(const int32_t timestamp, uint32_t A, uint32_t V)
             {
                DMACH[ch].WordCounter = 0;
                DMACH[ch].ClockCounter = 0;
+
+               /* A linked list to the GPU: a picture's end for
+                * Geometry Correction (Internal) */
+               if (ch == 2 && (V & (1U << 10))
+                     && (PGXP_GetModes() & PGXP_MODE_PATCH))
+                  PGXP_PictureEnd();
 
                /*
                 * Viewpoint starts a short MEM->GPU LL DMA and apparently has race conditions that can cause a crash if it doesn't finish almost immediately(

@@ -52,6 +52,11 @@ extern "C" {
 	void	PGXP_CacheVertex(int16_t sx, int16_t sy, const PGXP_value* _pVertex);
 
 	void	PGXP_AllocVertexCache(void);
+	/* PGXP_MODE_PATCH: its tables, a projected vertex, a picture sent */
+	void	PGXP_AllocPictures(void);
+	void	PGXP_FreePictures(void);
+	void	PGXP_PictureVertex(uint32_t value, float x, float y, float z);
+	void	PGXP_PictureEnd(void);
 	void	PGXP_FreeVertexCache(void);
 	/* Bytes held by the vertex cache: 0 while its mode is off. */
 	size_t	PGXP_VertexCacheBytes(void);

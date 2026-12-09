@@ -139,7 +139,16 @@ typedef struct patch_manager_value
     * the console's own rate, half as much again and twice it */
    unsigned presents;
    unsigned present_fields;
+   /* Geometry Correction: PATCH_MANAGER_GEOMETRY_* (0 none) */
+   unsigned geometry;
 } patch_manager_value_t;
+
+/* patch_manager_value_t.geometry. PGXP: the game's patches for it, and
+ * PGXP as its options set it. INTERNAL: the same patches, PGXP's own
+ * options set aside, and the core's projected vertices matched to the
+ * GPU's picture by picture (PGXP_MODE_PATCH) */
+#define PATCH_MANAGER_GEOMETRY_PGXP     1u
+#define PATCH_MANAGER_GEOMETRY_INTERNAL 2u
 
 /* patch_manager_patch_t.flags */
 /* The game keeps the console's own time at every setting: its vertical
@@ -320,6 +329,10 @@ void patch_manager_select(unsigned patch, const char *value);
  * fast as the frontend plays it */
 int patch_manager_stock_time(double console, unsigned *presents,
       unsigned *fields);
+
+/* The Geometry Correction of the loaded game's options:
+ * PATCH_MANAGER_GEOMETRY_*, 0 for none */
+unsigned patch_manager_geometry(void);
 
 /* Vertical blanks a second the patches turned on and in the game's memory
  * run the console at, where its own rate is console */
