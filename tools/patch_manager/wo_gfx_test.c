@@ -16,9 +16,12 @@
  *   quartered with it, every sprite among its other primitives and only
  *   their sizes, and put back as they were; a type it does not know ends
  *   the walk without a write past it.
+ * - What the game judges hidden: an object the camera's section's list
+ *   leaves out is hidden within that list's reach, in every direction,
+ *   and not past it; one the list names never is.
  * - The far track's part of its ring with 8 MiB holds the most a picture
  *   took on the six circuits, so no face is left out from one picture to
- *   the next; the finer bands' parts hold theirs.
+ *   the next; the finest band's part holds its.
  *
  *   cc -std=c89 -pedantic -Wall -o wo_gfx_test wo_gfx_test.c && ./wo_gfx_test */
 #include <stdio.h>
@@ -191,12 +194,33 @@ static void sprite_test(void)
          "the sizes are put back as they were");
 }
 
+static void hidden_test(void)
+{
+   /* a list reaching 40,000 units (units of 64, squared) */
+   const u32 reach2 = (40000 >> 6) * (40000 >> 6);
+   check(wo_gfx_obj_hidden(0, 20000, 0, 0, reach2),
+         "left out within its list's reach: hidden");
+   check(wo_gfx_obj_hidden(0, 0, -30000, 20000, reach2),
+         "hidden in any direction within the reach");
+   check(!wo_gfx_obj_hidden(1, 20000, 0, 0, reach2),
+         "named by the list: not hidden");
+   check(!wo_gfx_obj_hidden(0, 50000, 0, 0, reach2)
+         && !wo_gfx_obj_hidden(0, 0, 30000, 30000, reach2),
+         "past the list's reach: the list says nothing of it");
+   check(!wo_gfx_obj_hidden(0, 0x7fffffff, 0, 0, reach2)
+         && !wo_gfx_obj_hidden(0, -0x7fffffff, 0, 0, 0xffffffffu),
+         "far past it, however far, not hidden");
+   check(!wo_gfx_obj_hidden(0, 1000, 0, 0, 0),
+         "a list that names nothing near hides nothing past its middle");
+}
+
 static void ring_test(void)
 {
-   check(WO_GFX_BIG_FAR_RING_N / 3 >= 4100,
-         "the far track's part holds the most a picture took");
-   check(WO_GFX_BIG_RING_N / 4 >= 600 && WO_GFX_BIG_RING_N / 8 >= 1400,
-         "the finer bands' parts hold the most a picture took");
+   check(WO_GFX_BIG_FAR_RING_N / 3 >= 4000 + 1300 + 1300,
+         "the far track's part holds the most the far and middle bands "
+         "took, with room for the sections the game's lists skip");
+   check(WO_GFX_BIG_RING_N / 4 >= 600,
+         "the finest band's part holds the most a picture took");
 }
 
 int main(void)
@@ -204,6 +228,7 @@ int main(void)
    drawn_test();
    reach_test();
    sprite_test();
+   hidden_test();
    ring_test();
    if (wo_gfx_test_failures)
    {

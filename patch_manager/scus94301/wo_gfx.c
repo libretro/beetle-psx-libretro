@@ -69,9 +69,7 @@ typedef unsigned char u8;
 #define WO_GFX_TRACK    (*(u32 *)0x8007e458)
 #define WO_GFX_OBJECTS  (*(u32 **)0x8007e4b0)
 #define WO_GFX_OBJ_PRIM (*(u32 *)0x8007e488)
-#define WO_GFX_POOL_MID  ((u32 *)0x8007e5bc)
 #define WO_GFX_POOL_NEAR ((u32 *)0x8007e4f4)
-#define WO_GFX_N_MID    (*(u16 *)0x8007e302)
 #define WO_GFX_N_NEAR   (*(u16 *)0x8007e304)
 #define WO_GFX_TEX      0x800c409cu
 
@@ -113,10 +111,9 @@ typedef unsigned char u8;
 /* sections walked along the track each way at most */
 #define WO_GFX_WALK     240
 
-/* the bands' reach, the game's (5,500 and 12,000) times WO_GFX_REACH, as
- * squared distances in units of 16 */
+/* the finest band's reach, the game's (5,500), as a squared distance in
+ * units of 16 */
 #define WO_GFX_NEAR2    ((5500 >> 4) * (5500 >> 4))
-#define WO_GFX_MID2     (((12000 * WO_GFX_REACH) >> 4) * ((12000 * WO_GFX_REACH) >> 4))
 /* scenery past the track's reach is drawn at a quarter of its scale */
 #define WO_GFX_OBJ_SHIFT 2
 /* the game's: its simple ship model past 1600 (distance / 8) */
@@ -147,9 +144,7 @@ struct wo_gfx
    u32 ring_n;
    u32 ring_at;
    u32 near_used;
-   u32 mid_used;
    u32 near_cap;
-   u32 mid_cap;
    u32 *far_ring;
    u32 far_ring_n;
    u32 far_at;
@@ -160,14 +155,12 @@ struct wo_gfx
    u32 obj_at;
    u32 obj_used;
    u32 obj_cap;
-   /* how far (squared, units of 16) the finer bands reach: less than the
-    * most while a picture finds its part too small, so that whether a
+   /* how far (squared, units of 16) the finest band reaches: less than
+    * the most while a picture finds its part too small, so that whether a
     * section is drawn finer goes by its distance alone; whether the
-    * picture being made found one too small */
+    * picture being made found it too small */
    u32 near_r2;
-   u32 mid_r2;
    u32 near_over;
-   u32 mid_over;
    u32 ext[WO_GFX_EXT];
    u8 mark[WO_GFX_SECS];
    /* each section's reach from its middle (wo_gfx_radii), for the track
@@ -182,10 +175,19 @@ struct wo_gfx
    u32 walk_track;
    u32 far_n;
    u32 far_secs[WO_GFX_EXT];
+   /* the game's middle band's sections in the picture being made */
+   u32 mid_n;
+   u32 mid_secs[WO_GFX_EXT];
    /* the track's objects, for the track they were counted for
     * (wo_gfx_count) */
    u32 obj_track;
    u32 obj_n;
+   /* how far each section's list of the scenery seen from it reaches
+    * (squared, units of 64), and which objects the camera's section's
+    * list names (for the section listed_sec) */
+   u32 seen_r2[WO_GFX_SECS];
+   u32 listed[WO_GFX_OBJS / 32];
+   u32 listed_sec;
    /* the objects the game's scenery loop drew in the picture being made,
     * by address, open addressing (0: empty) */
    u32 drawn[WO_GFX_DRAWN_N];
@@ -271,9 +273,9 @@ static void wo_gfx_fill(u32 *pool, u32 n)
 
 /* ---- the bands ---- */
 
-/* A run drawn finer than the game's band, into this code's ring: false
- * where the picture has taken its part of it */
-static u32 wo_gfx_finer(u32 band, u32 sec, u32 cam, s32 n, u32 s2)
+/* A run of the game's middle band drawn as its finest, into this code's
+ * ring: false where the picture has taken its part of it */
+static u32 wo_gfx_finer(u32 sec, u32 cam, s32 n, u32 s2)
 {
    struct wo_gfx *g = &wo_gfx;
    u32 buf = WO_GFX_BUF, faces = 0, i, base, need, at, used;
@@ -282,43 +284,24 @@ static u32 wo_gfx_finer(u32 band, u32 sec, u32 cam, s32 n, u32 s2)
       faces += *(u16 *)(sec + i * WO_GFX_SEC + 0x90);
    if (g->made != WO_GFX_MADE)
       return 0;
-   need = faces * (band == 0 ? 16 : 4);
-   if ((band == 0 ? g->near_used : g->mid_used) + need
-         > (band == 0 ? g->near_cap : g->mid_cap))
+   need = faces * 16;
+   if (g->near_used + need > g->near_cap)
    {
-      if (band == 0)
-         g->near_over = 1;
-      else
-         g->mid_over = 1;
+      g->near_over = 1;
       return 0;
    }
    if (g->ring_at + need > g->ring_n)
       g->ring_at = 0;
    at = (u32)(g->ring + 10 * g->ring_at);
-   if (band == 0)
-   {
-      base  = WO_GFX_POOL_NEAR[buf];
-      count = WO_GFX_N_NEAR;
-      WO_GFX_POOL_NEAR[buf] = at;
-      WO_GFX_N_NEAR = 0;
-      WoDrawNear(sec, cam, s2, n);
-      used = WO_GFX_N_NEAR;
-      g->near_used += used;
-      WO_GFX_POOL_NEAR[buf] = base;
-      WO_GFX_N_NEAR = count;
-   }
-   else
-   {
-      base  = WO_GFX_POOL_MID[buf];
-      count = WO_GFX_N_MID;
-      WO_GFX_POOL_MID[buf] = at;
-      WO_GFX_N_MID = 0;
-      WoDrawMid(sec, cam, n);
-      used = WO_GFX_N_MID;
-      g->mid_used += used;
-      WO_GFX_POOL_MID[buf] = base;
-      WO_GFX_N_MID = count;
-   }
+   base  = WO_GFX_POOL_NEAR[buf];
+   count = WO_GFX_N_NEAR;
+   WO_GFX_POOL_NEAR[buf] = at;
+   WO_GFX_N_NEAR = 0;
+   WoDrawNear(sec, cam, s2, n);
+   used = WO_GFX_N_NEAR;
+   g->near_used += used;
+   WO_GFX_POOL_NEAR[buf] = base;
+   WO_GFX_N_NEAR = count;
    g->ring_at += used;
    return 1;
 }
@@ -331,8 +314,11 @@ static void wo_gfx_game_band(u32 band, u32 sec, u32 cam, s32 n)
       WoDrawFar(sec, cam, n);
 }
 
-/* A run of the game's middle (1) or far (2) band: each section in the
- * band twice the game's distances give it, or the game's */
+/* A run of the game's middle (1) or far (2) band. The far band is drawn
+ * at the scenery's end (wo_gfx_track), each face 2 by 2 as the middle
+ * band is but where the game's far drawer orders it, so that what the
+ * game draws over its far band (a hill beside the track) stays over it;
+ * a middle band's section within the finest band's reach drawn finest */
 static void wo_gfx_band(u32 sec, u32 cam, s32 n, u32 s2, u32 band)
 {
    u8 want[64];
@@ -342,6 +328,8 @@ static void wo_gfx_band(u32 sec, u32 cam, s32 n, u32 s2, u32 band)
       wo_gfx_game_band(band, sec, cam, n);
       return;
    }
+   if (band == 2)
+      return;
    /* in parts of 64 sections */
    for (; n > 0; n -= part, sec += (u32)part * WO_GFX_SEC)
    {
@@ -350,8 +338,7 @@ static void wo_gfx_band(u32 sec, u32 cam, s32 n, u32 s2, u32 band)
       for (i = 0; i < part; i++)
       {
          u32 d = (u32)wo_gfx_dist2(sec + (u32)i * WO_GFX_SEC, cam);
-         u32 w = d < wo_gfx.near_r2 ? 0 : d < wo_gfx.mid_r2 ? 1 : 2;
-         want[i] = (u8)(w < band ? w : band);
+         want[i] = (u8)(d < wo_gfx.near_r2 ? 0 : 1);
       }
       WO_GFX_FREE = 0;
       for (i = 0; i < part; i = k)
@@ -359,16 +346,21 @@ static void wo_gfx_band(u32 sec, u32 cam, s32 n, u32 s2, u32 band)
          u32 at = sec + (u32)i * WO_GFX_SEC;
          for (k = i + 1; k < part && want[k] == want[i]; k++)
             ;
-         /* the far band is drawn at the scenery's end, as the middle
-          * band is drawn (wo_gfx_track) */
-         if (want[i] == 2)
-            continue;
          if (want[i] == band)
-            wo_gfx_game_band(band, at, cam, k - i);
+         {
+            /* the middle band drawn with the far band, by this code: the
+             * same faces 2 by 2 with the same tiles, and drawn whole
+             * however far (the game's drawer loses a section whose
+             * corners pass what the GTE's 16 bits hold) */
+            s32 j;
+            for (j = i; j < k; j++)
+               if (wo_gfx.mid_n < WO_GFX_EXT)
+                  wo_gfx.mid_secs[wo_gfx.mid_n++] = sec + (u32)j * WO_GFX_SEC;
+         }
          else
          {
             WO_GFX_FREE = 1;
-            if (!wo_gfx_finer(want[i], at, cam, k - i, s2))
+            if (!wo_gfx_finer(at, cam, k - i, s2))
                wo_gfx_game_band(band, at, cam, k - i);
             WO_GFX_FREE = 0;
          }
@@ -523,7 +515,7 @@ static const u8 wo_gfx_mid_quads[4][4] = {
  * the middle band, so that the far band's single tile, and the line where
  * the track changes to it, are never seen */
 static void wo_gfx_faces(struct wo_gfx *g, u32 sec, u32 cam,
-      const u32 *tr, u32 *ot, u32 *far)
+      const u32 *tr, u32 *ot, u32 *far, u32 whole)
 {
    u32 t = WO_GFX_TRACK;
    const s32 *verts = *(const s32 **)(t + 0x0c);
@@ -536,7 +528,7 @@ static void wo_gfx_faces(struct wo_gfx *g, u32 sec, u32 cam,
    for (; n > 0; n--, face += 0x14)
    {
       s32 c[4][3], p[9][3], m = 0;
-      u32 j, k, shift, fl, xy[9], z[9], tex;
+      u32 j, k, shift, fl, xy[9], z[9], tex, sz, bad;
       u32 *prim;
       for (j = 0; j < 4; j++)
       {
@@ -553,7 +545,9 @@ static void wo_gfx_faces(struct wo_gfx *g, u32 sec, u32 cam,
       }
       /* what the game draws itself it draws at full scale */
       shift = m < 0x8000 ? 0 : m < 0x10000 ? 1 : m < 0x20000 ? 2 : 3;
-      if (shift > 2 || g->far_used + 4 > g->far_cap)
+      /* a section not joined to the camera's along the track: only where
+       * the game's far drawer would draw it, within the GTE's 16 bits */
+      if (shift > ((whole & 1) ? 2u : 0u) || g->far_used + 4 > g->far_cap)
          continue;
       /* the middle band's grid (0x80010434): its corners the face's
        * second, first, third and fourth, the edges' middles and the
@@ -574,23 +568,22 @@ static void wo_gfx_faces(struct wo_gfx *g, u32 sec, u32 cam,
          for (k = 0; k < 3; k++)
             p[j][k] >>= shift;
       wo_gfx_scale(g, tr, shift);
-      for (j = 0; j < 9; j += 3)
+      /* each point by itself: a point the GTE cannot place (behind the
+       * view, too far off the screen) leaves out only the quads it is a
+       * corner of. Leaving out the whole face for one such corner left
+       * holes in the ground near the view that came and went as it moved */
+      bad = 0;
+      for (j = 0; j < 9; j++)
       {
          wo_gfx_vec(p[j], 0);
-         wo_gfx_vec(p[j + 1], 1);
-         wo_gfx_vec(p[j + 2], 2);
-         WO_GFX_RTPT();
+         WO_GFX_RTPS();
          WO_GFX_CFC2(fl, 31);
          if (fl & WO_GFX_FLAGS)
-            break;
-         WO_GFX_MFC2(xy[j], 12);
-         WO_GFX_MFC2(xy[j + 1], 13);
-         WO_GFX_MFC2(xy[j + 2], 14);
-         WO_GFX_MFC2(z[j], 17);
-         WO_GFX_MFC2(z[j + 1], 18);
-         WO_GFX_MFC2(z[j + 2], 19);
+            bad |= 1u << j;
+         WO_GFX_MFC2(xy[j], 14);
+         WO_GFX_MFC2(z[j], 19);
       }
-      if (j < 9)
+      if (bad == 0x1ffu)
          continue;
       /* its four quads, each with its tile of the texture's middle set
        * (the face's second set where it says so), from its own word */
@@ -600,9 +593,19 @@ static void wo_gfx_faces(struct wo_gfx *g, u32 sec, u32 cam,
       for (k = 0; k < 4; k++, tex += 0x0c)
       {
          const u8 *ix = wo_gfx_mid_quads[k];
-         u32 sz = ((z[ix[0]] & 0xffffu) + (z[ix[1]] & 0xffffu)
-               + (z[ix[2]] & 0xffffu) + (z[ix[3]] & 0xffffu)) >> 2;
          u32 w = *(u32 *)tex;
+         if (bad & ((1u << ix[0]) | (1u << ix[1]) | (1u << ix[2])
+               | (1u << ix[3])))
+            continue;
+         /* ordered as the game orders its own: the middle band each
+          * quad by the mean of its corners' depths (0x80010788), the far
+          * band the whole face by its third corner's (0x8001032c). So a
+          * hill of the middle band stays over the road behind it */
+         if (whole & 2)
+            sz = ((z[ix[0]] & 0xffffu) + (z[ix[1]] & 0xffffu)
+                  + (z[ix[2]] & 0xffffu) + (z[ix[3]] & 0xffffu)) >> 2;
+         else
+            sz = z[6] & 0xffffu;
          if (g->far_at >= g->far_ring_n)
             g->far_at = 0;
          prim = g->far_ring + 10 * g->far_at++;
@@ -733,9 +736,10 @@ static void wo_gfx_track(struct wo_gfx *g, u32 player, u32 view, u32 *ot,
    }
    /* the track itself, both ways along it from the camera's section, out
     * to WO_GFX_REACH times the game's far distance: every section the
-    * game left out (its lists stop where they judge the track hidden).
-    * What is hidden after all is drawn over by what is nearer, as the
-    * game's own is. */
+    * game's lists leave out is drawn here, so that the track is whole
+    * from the camera out, with no gap where the lists skip a section or
+    * stop at the game's own distance; the sections the lists name on the
+    * way are joined to the camera's */
    g->ext_n = 0;
    for (b = 0; b < 2; b++)
    {
@@ -747,16 +751,23 @@ static void wo_gfx_track(struct wo_gfx *g, u32 player, u32 view, u32 *ot,
          if (i2 == 0xffffffffu || next == sec || !wo_gfx_within(next, cam))
             break;
          s = next;
+         if ((g->mark[i2] & 0x7f) == 1 || (g->mark[i2] & 0x7f) == 2)
+         {
+            g->mark[i2] |= 0x80;
+            continue;
+         }
          if (g->mark[i2] || g->ext_n >= WO_GFX_EXT)
             continue;
          g->mark[i2] = 3;
          g->ext[g->ext_n++] = s;
       }
    }
+   /* the game's far band, each with whether it is joined (bit 0) */
    g->far_n = 0;
    for (i = 0; i < count && g->far_n < WO_GFX_EXT; i++)
-      if (g->mark[i] == 1)
-         g->far_secs[g->far_n++] = first + i * WO_GFX_SEC;
+      if ((g->mark[i] & 0x7f) == 1)
+         g->far_secs[g->far_n++] = (first + i * WO_GFX_SEC)
+               | (u32)(g->mark[i] >> 7);
 walked:
    /* the view as the far drawer sets it, its place scaled with each face */
    WoMatrix(*(u32 *)(cam + 0x44));
@@ -782,19 +793,22 @@ walked:
    g->view_tr[1] = tr[1];
    g->view_tr[2] = tr[2];
    g->tr_shift = 0;
-   /* the game's far band past the middle band's reach: drawn here, not by
-    * the game (wo_gfx_band); only what can be in the view */
+   /* the game's far band: drawn here, not by the game (wo_gfx_band);
+    * only what can be in the view */
    for (i = 0; i < g->far_n; i++)
    {
-      u32 fs = g->far_secs[i];
-      if ((u32)wo_gfx_dist2(fs, cam) >= g->mid_r2
-            && wo_gfx_in_view(g, (fs - first) / WO_GFX_SEC, fs, cam, rot, tr))
-         wo_gfx_faces(g, fs, cam, tr, ot, far);
+      u32 fs = g->far_secs[i] & ~1u;
+      if (wo_gfx_in_view(g, (fs - first) / WO_GFX_SEC, fs, cam, rot, tr))
+         wo_gfx_faces(g, fs, cam, tr, ot, far, g->far_secs[i] & 1);
    }
+   for (i = 0; i < g->mid_n; i++)
+      if (wo_gfx_in_view(g, (g->mid_secs[i] - first) / WO_GFX_SEC,
+            g->mid_secs[i], cam, rot, tr))
+         wo_gfx_faces(g, g->mid_secs[i], cam, tr, ot, far, 3);
    for (i = 0; i < g->ext_n; i++)
       if (wo_gfx_in_view(g, (g->ext[i] - first) / WO_GFX_SEC, g->ext[i],
             cam, rot, tr))
-         wo_gfx_faces(g, g->ext[i], cam, tr, ot, far);
+         wo_gfx_faces(g, g->ext[i], cam, tr, ot, far, 1);
    WO_GFX_CTC2(tr[0], 5);
    WO_GFX_CTC2(tr[1], 6);
    WO_GFX_CTC2(tr[2], 7);
@@ -936,6 +950,31 @@ static void wo_gfx_count(struct wo_gfx *g, u32 t, u32 first, u32 count)
    }
    g->obj_n     = n;
    g->obj_track = t;
+   g->listed_sec = 0;
+   /* each section's list's reach: from its middle to the farthest object
+    * it names */
+   for (i = 0; i < count; i++)
+   {
+      u32 sec = first + i * WO_GFX_SEC, r2 = 0;
+      const s16 *list = *(const s16 **)(sec + 0x1c);
+      s32 k = *(s16 *)(sec + 0x20);
+      for (; k > 0; k--, list++)
+      {
+         const s32 *at;
+         s32 x, y, z;
+         u32 d2;
+         if ((u32)*list >= n)
+            continue;
+         at = (const s32 *)(*(u32 *)(WO_GFX_OBJECTS[*list] + 0x30) + 0x14);
+         x = (at[0] - *(s32 *)(sec + 0x0c)) >> 6;
+         y = (at[1] - *(s32 *)(sec + 0x10)) >> 6;
+         z = (at[2] - *(s32 *)(sec + 0x14)) >> 6;
+         d2 = (u32)(x * x + y * y + z * z);
+         if (d2 > r2)
+            r2 = d2;
+      }
+      g->seen_r2[i] = r2;
+   }
 }
 
 static u32 wo_gfx_obj_within(const s32 *at, s32 r, u32 cam)
@@ -970,24 +1009,46 @@ void wo_gfx_scenery_obj(u32 obj, u32 cam, u32 a2)
 }
 
 /* The scenery: every object of the track within reach and in the view
- * that the game's scenery loop did not draw in this picture. By its
- * distance alone, whichever section the camera is in and whichever lists
- * name it, so that an object drawn from afar is drawn all the way in */
+ * that the game's scenery loop did not draw in this picture, except what
+ * the game judges hidden: an object the camera's section's list leaves
+ * out within the reach of that list (behind a hill, a building) is left
+ * out, as without a depth buffer it would be drawn over what hides it.
+ * Past what the list reaches, by distance alone */
 static void wo_gfx_scenery(struct wo_gfx *g, u32 player, u32 view,
       u32 *ot, u32 *far, u32 buf)
 {
-   u32 cam = *(u32 *)view, t = WO_GFX_TRACK, i, a2;
+   u32 cam = *(u32 *)view, sec = *(u32 *)(view + 4), t = WO_GFX_TRACK;
+   u32 first = *(u32 *)(t + 0x14), count = *(u32 *)(t + 8), i, a2, si;
    const u32 *objs = WO_GFX_OBJECTS;
+   if (count > WO_GFX_SECS)
+      return;
    if (g->obj_track != t)
-      wo_gfx_count(g, t, *(u32 *)(t + 0x14), *(u32 *)(t + 8));
+      wo_gfx_count(g, t, first, count);
+   si = wo_gfx_index(sec, first, count);
+   if (si == 0xffffffffu)
+      return;
+   if (g->listed_sec != sec)
+   {
+      const s16 *list = *(const s16 **)(sec + 0x1c);
+      s32 k = *(s16 *)(sec + 0x20);
+      for (i = 0; i < WO_GFX_OBJS / 32; i++)
+         g->listed[i] = 0;
+      for (; k > 0; k--, list++)
+         if ((u32)*list < WO_GFX_OBJS)
+            g->listed[(u32)*list >> 5] |= 1u << (*list & 31);
+      g->listed_sec = sec;
+   }
    a2 = (*(u32 *)(player + 0x0c) & 4) ? (u32)(s32)*(s16 *)(player + 0x68)
          : 0;
    for (i = 0; i < g->obj_n; i++)
    {
       u32 obj = objs[i];
-      if (!wo_gfx_obj_within((const s32 *)(*(u32 *)(obj + 0x30) + 0x14),
-               *(s32 *)(obj + 0x34), cam)
-            || wo_gfx_drawn_has(g->drawn, obj))
+      const s32 *at = (const s32 *)(*(u32 *)(obj + 0x30) + 0x14);
+      if (!wo_gfx_obj_within(at, *(s32 *)(obj + 0x34), cam)
+            || wo_gfx_drawn_has(g->drawn, obj)
+            || wo_gfx_obj_hidden((g->listed[i >> 5] >> (i & 31)) & 1,
+               at[0] + *(s32 *)(cam + 0x14), at[1] + *(s32 *)(cam + 0x18),
+               at[2] + *(s32 *)(cam + 0x1c), g->seen_r2[si]))
          continue;
       wo_gfx_object(g, obj, cam, a2, buf);
    }
@@ -1042,37 +1103,35 @@ void wo_gfx_scene(u32 player, u32 view)
       /* a picture's part: so much less than a ring that what one takes is
        * taken again only pictures later */
       g->near_cap = g->ring_n >> 2;
-      g->mid_cap  = g->ring_n >> 3;
       g->far_cap  = g->far_ring_n / 3;
       g->obj_cap  = g->obj_ring_n / 3;
       wo_gfx_fill(g->ring, g->ring_n);
       g->ring_at  = g->far_at = g->obj_at = 0;
-      g->near_used = g->mid_used = g->far_used = g->obj_used = 0;
+      g->near_used = g->far_used = g->obj_used = 0;
       g->half     = 0;
       g->tmp_used = 0;
       g->far_k    = 0;
       g->walk_track = 0;
       g->rad_track  = 0;
       g->obj_track  = 0;
+      g->mid_n      = 0;
       for (i = 0; i < WO_GFX_DRAWN_N; i++)
          g->drawn[i] = 0;
       g->near_r2  = WO_GFX_NEAR2;
-      g->mid_r2   = WO_GFX_MID2;
       g->made     = WO_GFX_MADE;
    }
    else
    {
-      /* this picture's finer bands are drawn: their reach for the next */
+      /* this picture's finest band is drawn: its reach for the next */
       wo_gfx_reach(&g->near_r2, WO_GFX_NEAR2, g->near_over,
             g->near_used, g->near_cap);
-      wo_gfx_reach(&g->mid_r2, WO_GFX_MID2, g->mid_over,
-            g->mid_used, g->mid_cap);
    }
-   g->near_over = g->mid_over = 0;
+   g->near_over = 0;
    g->far_k = (g->far_k + 1) % WO_GFX_FAR_OTS;
    far = g->far_ot[g->far_k];
    wo_gfx_clear(far, WO_GFX_FAR_N);
    wo_gfx_track(g, player, view, ot, far);
+   g->mid_n = 0;
    wo_gfx_scenery(g, player, view, ot, far, buf);
    /* the next picture's */
    for (i = 0; i < WO_GFX_DRAWN_N; i++)
@@ -1082,6 +1141,6 @@ void wo_gfx_scene(u32 player, u32 view)
    ot[WO_GFX_OT_LAST] = (ot[WO_GFX_OT_LAST] & 0xff000000u)
          | ((u32)&far[WO_GFX_FAR_N - 1] & 0xffffffu);
    /* the next picture's parts */
-   g->near_used = g->mid_used = g->far_used = g->obj_used = 0;
+   g->near_used = g->far_used = g->obj_used = 0;
    WO_GFX_FREE = 0;
 }

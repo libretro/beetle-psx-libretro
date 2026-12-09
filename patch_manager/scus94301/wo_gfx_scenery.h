@@ -58,15 +58,31 @@ static u32 wo_gfx_reach_in(s32 x, s32 y, s32 z, s32 r)
    return (u32)(x * x + y * y + z * z) <= (u32)(reach * reach);
 }
 
-/* The far track's ring with 8 MiB, and the finer bands' (primitives of
- * ten words). A picture takes a third of the far ring at most, a quarter
- * of the other for the finest band and an eighth for the middle one. On
- * the six circuits a picture's far track takes some 4,000 primitives at
- * most, the finer bands some 500 and 1,300: what does not fit is left
- * out, and with less room the far track lost faces from one picture to
- * the next */
-#define WO_GFX_BIG_RING_N     16384
-#define WO_GFX_BIG_FAR_RING_N 15360
+/* Whether an object at x, y, z from the camera is hidden from it: the
+ * camera's section's list of what is seen from it does not name it
+ * (listed 0), and it lies within reach2, the square of the distance (in
+ * units of 64) to the farthest object that list names. The game judged
+ * it hidden; past that reach the list says nothing of it */
+static u32 wo_gfx_obj_hidden(u32 listed, s32 x, s32 y, s32 z, u32 reach2)
+{
+   x >>= 6;
+   y >>= 6;
+   z >>= 6;
+   if (listed || x < -32767 || x > 32767 || y < -32767 || y > 32767
+         || z < -32767 || z > 32767)
+      return 0;
+   return (u32)(x * x) + (u32)(y * y) + (u32)(z * z) <= reach2;
+}
+
+/* The far track's ring with 8 MiB, and the finest band's (primitives of
+ * ten words). A picture takes a third of the far ring at most and a
+ * quarter of the other. The far ring holds the middle band too: on the
+ * six circuits a picture's far band took some 4,000 primitives at most
+ * and its middle band some 1,300, the finest band some 500. What does not
+ * fit is left out, and with less room the far track lost faces from one
+ * picture to the next */
+#define WO_GFX_BIG_RING_N     8192
+#define WO_GFX_BIG_FAR_RING_N 24576
 
 /* the sprites of an object whose sizes are scaled with it, at most */
 #define WO_GFX_SPRITES  128
