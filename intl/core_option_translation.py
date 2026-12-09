@@ -383,6 +383,63 @@ def json2h(intl_dir_path: str, file_list) -> None:
    return
 
 
+def drop_untranslated(intl_text: str) -> str:
+   """Leaves out of each language's option definitions every option with no
+   text translated into that language (all of its macros NULL). Frontends
+   match a language's options to the English ones by key and show the
+   English text for an option a language does not list, so such an entry
+   only took space: each is a full retro_core_option_v2_definition, about
+   2 KiB, in every language.
+
+   :param intl_text: Content of 'libretro_core_options_intl.h'.
+   :return: The content with those entries left out.
+   """
+   sections = re.split(r'(?m)^(?=/\* RETRO_LANGUAGE_\w+ \*/$)', intl_text)
+   out = []
+   for section in sections:
+      lang = re.match(r'/\* RETRO_LANGUAGE(_\w+) \*/', section)
+      if not lang:
+         out.append(section)
+         continue
+      lang_up = lang.group(1)
+      translated = set()
+      for define in re.finditer(r'(?m)^#define (\w+' + re.escape(lang_up) + r') (.*)$', section):
+         if define.group(2).strip() != 'NULL':
+            translated.add(define.group(1))
+      names = re.compile(r'\b\w+' + re.escape(lang_up) + r'\b')
+
+      def filter_table(table_match):
+         lines = table_match.group(0).split('\n')
+         kept, entry = [], None
+         for line in lines:
+            if entry is None:
+               if line == '   {':
+                  entry = [line]
+               else:
+                  kept.append(line)
+            else:
+               entry.append(line)
+               if line == '   },':
+                  block = '\n'.join(entry)
+                  if any(n in translated for n in names.findall(block)):
+                     kept.extend(entry)
+                  entry = None
+         # a conditional left with nothing in it goes too
+         empty = True
+         while empty:
+            empty = False
+            for i in range(len(kept) - 1):
+               if kept[i].startswith('#if') and kept[i + 1].startswith('#endif'):
+                  del kept[i:i + 2]
+                  empty = True
+                  break
+         return '\n'.join(kept)
+
+      out.append(re.sub(r'(?ms)^struct retro_core_option_v2_definition option_defs_\w+\[\] = \{.*?^\};',
+                        filter_table, section))
+   return ''.join(out)
+
+
 def get_crowdin_client(dir_path: str) -> str:
    """Makes sure the Crowdin CLI client is present. If it isn't, it is fetched & extracted.
 
@@ -593,7 +650,7 @@ def create_intl_file(intl_file_path: str, localisations_path: str, text: str, fi
    # only write to file, if there is anything worthwhile to write!
    if overwrite:
       with open(intl_file_path, 'w', encoding='utf-8') as intl:
-         intl.write(out_txt + '\n#ifdef __cplusplus\n'
+         intl.write(drop_untranslated(out_txt) + '\n#ifdef __cplusplus\n'
                               '}\n#endif\n'
                               '\n#endif')
    return
