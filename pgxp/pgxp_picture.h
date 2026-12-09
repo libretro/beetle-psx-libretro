@@ -82,6 +82,8 @@ typedef struct pgxp_picture_state
 } pgxp_picture_state;
 
 #define PGXP_PICTURE_AMBIGUOUS 0x80000000u
+/* in screen pixels: as near as one point projected twice comes to itself */
+#define PGXP_PICTURE_SAME (1.0f / 16.0f)
 
 static uint32_t pgxp_picture_hash(uint32_t key)
 {
@@ -171,15 +173,20 @@ static void pgxp_picture_put(pgxp_picture_state *s, uint32_t key,
       }
       if (e->key == key)
       {
-         /* Both lie in the screen word's pixel: within a depth's 1/128 of
-          * each other they are one point (a game projecting it twice, as
-          * the corners of a split face's pieces) and the first stands; a
-          * vertex refused would be no nearer, its pixel's corner and no
-          * depth. Further apart they are two, kept side by side */
+         /* Both lie in the screen word's pixel: within a depth's 1/128 and
+          * a sixteenth of a pixel of each other they are one point (a game
+          * projecting it twice, as the corners of a split face's pieces)
+          * and the first stands; a vertex refused would be no nearer, its
+          * pixel's corner and no depth. Further apart they are two, kept
+          * side by side: far away, a row's vertices share a depth and
+          * crowd onto one pixel */
          float dz = e->z > z ? e->z - z : z - e->z;
+         float dx = e->x > x ? e->x - x : x - e->x;
+         float dy = e->y > y ? e->y - y : y - e->y;
          if (e->gen & PGXP_PICTURE_AMBIGUOUS)
             return;
-         if (dz <= z * (1.0f / 128.0f))
+         if (dz <= z * (1.0f / 128.0f)
+               && dx <= PGXP_PICTURE_SAME && dy <= PGXP_PICTURE_SAME)
             return;
          if (!first)
             first = e;
@@ -317,6 +324,89 @@ static unsigned pgxp_picture_nearest(const pgxp_picture_cand *c, unsigned n,
       if (d[i] - d[nearest] <= PGXP_PICTURE_TWIN && c[i].z < c[best].z)
          best = i;
    return best;
+}
+
+/* A polygon's corners chosen together (pgxp_picture_corners). Corners
+ * past this many candidates' combinations are left to one at a time */
+#define PGXP_PICTURE_COMBOS 64u
+
+/* Of a polygon's nv corners, each with cn[j] candidates in cc[j] (none:
+ * the corner takes no part), the candidates that together lie nearest
+ * in projection order: each corner's distance to its nearest other
+ * corner, summed, is least. A mesh projects a face's corners together,
+ * a column's rows one after the other; another object on the same pixel
+ * was projected at another time. A word on two corners (a face so far
+ * away that two rows share a pixel) is two vertices, in the order they
+ * were projected. Into idx; 0 where there is no such choice */
+static int pgxp_picture_corners(const uint32_t *words,
+      pgxp_picture_cand cc[][PGXP_PICTURE_CANDS], const unsigned *cn,
+      unsigned nv, unsigned *idx)
+{
+   unsigned j, i, t, combos = 1, parts = 0, best = 0;
+   uint32_t best_cost = 0xFFFFFFFFu;
+   for (j = 0; j < nv; j++)
+      if (cn[j])
+      {
+         combos *= cn[j];
+         parts++;
+         if (combos > PGXP_PICTURE_COMBOS)
+            return 0;
+      }
+   if (parts < 2)
+      return 0;
+   for (t = 0; t < combos; t++)
+   {
+      unsigned rem = t, ok = 1;
+      uint32_t cost = 0;
+      for (j = 0; j < nv; j++)
+         if (cn[j])
+         {
+            idx[j] = rem % cn[j];
+            rem   /= cn[j];
+         }
+      for (j = 0; j < nv && ok; j++)
+         for (i = j + 1; i < nv; i++)
+            if (cn[j] && cn[i] && words[j] == words[i]
+                  && cc[j][idx[j]].seq >= cc[i][idx[i]].seq)
+            {
+               ok = 0;
+               break;
+            }
+      if (!ok)
+         continue;
+      for (j = 0; j < nv; j++)
+      {
+         uint32_t nearest = 0xFFFFFFFFu;
+         if (!cn[j])
+            continue;
+         for (i = 0; i < nv; i++)
+         {
+            uint32_t a, b, e;
+            if (i == j || !cn[i])
+               continue;
+            a = cc[j][idx[j]].seq;
+            b = cc[i][idx[i]].seq;
+            e = a > b ? a - b : b - a;
+            if (e < nearest)
+               nearest = e;
+         }
+         cost += nearest;
+      }
+      if (cost < best_cost)
+      {
+         best_cost = cost;
+         best      = t;
+      }
+   }
+   if (best_cost == 0xFFFFFFFFu)
+      return 0;
+   for (j = 0; j < nv; j++)
+      if (cn[j])
+      {
+         idx[j] = best % cn[j];
+         best  /= cn[j];
+      }
+   return 1;
 }
 
 #endif

@@ -10,6 +10,8 @@
  *   sending it retires the old one's.
  * - Sending with no vertex since the last keeps the picture being drawn.
  * - A full table takes no more and still finds what it holds.
+ * - Points of one depth apart across a pixel are two; a face's corners
+ *   are chosen together, a word on two corners being two vertices.
  * - Many pictures in a row: entries of earlier ones never come back.
  *
  *   cc -std=c89 -pedantic -Wall -o pgxp_picture_test pgxp_picture_test.c */
@@ -72,7 +74,10 @@ int main(void)
    pgxp_picture_put(&s, 0x00300050u, 80.4f, 48.2f, 900.0f);
    /* one point projected twice, its depth a little apart */
    pgxp_picture_put(&s, 0x00310051u, 81.2f, 49.1f, 1000.0f);
-   pgxp_picture_put(&s, 0x00310051u, 81.3f, 49.0f, 1005.0f);
+   pgxp_picture_put(&s, 0x00310051u, 81.21f, 49.09f, 1005.0f);
+   /* two points of one depth on one pixel, apart across it */
+   pgxp_picture_put(&s, 0x00330053u, 83.1f, 51.2f, 1000.0f);
+   pgxp_picture_put(&s, 0x00330053u, 83.1f, 51.8f, 1000.0f);
    /* two points, their depths further apart than 1/128 */
    pgxp_picture_put(&s, 0x00320052u, 82.2f, 50.1f, 1000.0f);
    pgxp_picture_put(&s, 0x00320052u, 82.3f, 50.0f, 1010.0f);
@@ -93,6 +98,11 @@ int main(void)
       pgxp_picture_cand c[PGXP_PICTURE_CANDS];
       check(cands(&s, 0x00320052u, c) == 2,
             "depths more than 1/128 apart are two points");
+   }
+   {
+      pgxp_picture_cand c[PGXP_PICTURE_CANDS];
+      check(cands(&s, 0x00330053u, c) == 2,
+            "one depth but a pixel's part apart are two points");
    }
    check(has(&s, 0x00100020u, 32.25f, 16.5f, 1000.0f),
          "the picture before is held while nothing new is projected");
@@ -148,6 +158,32 @@ int main(void)
       ref[0] = 12u;
       check(pgxp_picture_nearest(twins, 3, ref, 1) == 1,
             "of a mesh's twins the nearest in depth is picked");
+   }
+
+   {
+      /* a column's rows projected one after the other, two to a pixel:
+       * a face's corners on rows 630 and 631 of it, its third on another
+       * column */
+      static const uint32_t words[3] = { 0x005d0099u, 0x005e0099u, 0x005d00b5u };
+      static const uint32_t twice[3] = { 0x00640096u, 0x006500a4u, 0x00640096u };
+      pgxp_picture_cand cc[3][PGXP_PICTURE_CANDS];
+      unsigned cn[3], idx[3];
+      cc[0][0].seq = 629u; cc[0][1].seq = 630u; cn[0] = 2;
+      cc[1][0].seq = 631u; cc[1][1].seq = 632u; cn[1] = 2;
+      cc[2][0].seq = 951u; cn[2] = 1;
+      check(pgxp_picture_corners(words, cc, cn, 3, idx)
+            && idx[0] == 1 && idx[1] == 0,
+            "a face's corners are the candidates projected together");
+      /* the same word on two corners: two rows, in projection order */
+      cc[0][0].seq = 840u; cc[0][1].seq = 856u; cn[0] = 2;
+      cc[1][0].seq = 841u; cn[1] = 1;
+      cc[2][0].seq = 840u; cc[2][1].seq = 856u; cn[2] = 2;
+      check(pgxp_picture_corners(twice, cc, cn, 3, idx)
+            && idx[0] == 0 && idx[2] == 1,
+            "one word on two corners is two vertices, in order");
+      cn[1] = 0; cn[2] = 0;
+      check(!pgxp_picture_corners(words, cc, cn, 3, idx),
+            "one corner alone is no choice together");
    }
 
    /* full */

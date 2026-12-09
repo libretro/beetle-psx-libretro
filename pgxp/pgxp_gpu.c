@@ -746,6 +746,39 @@ static int pgxp_picture_vertex(uint32_t offset, const uint32_t *addr,
 	unsigned k = 0;
 	if (!n)
 		return 0;
+	/* a polygon's corners, where its command shows them, are chosen
+	 * together */
+	if (n > 1 && offset)
+	{
+		const uint32_t *base = addr - offset;
+		uint32_t cmd = base[0] >> 24;
+		if (cmd >= 0x20 && cmd <= 0x3f)
+		{
+			unsigned stride = 1 + ((cmd & 0x04) ? 1 : 0) + ((cmd & 0x10) ? 1 : 0);
+			unsigned nv     = (cmd & 0x08) ? 4 : 3;
+			unsigned me     = (offset - 1) / stride;
+			if ((offset - 1) % stride == 0 && me < nv)
+			{
+				pgxp_picture_cand cc[4][PGXP_PICTURE_CANDS];
+				uint32_t words[4];
+				unsigned cn[4], idx[4], j;
+				for (j = 0; j < nv; j++)
+				{
+					words[j] = base[1 + j * stride];
+					cn[j]    = pgxp_picture_get(&pgxp_pictures, words[j], cc[j]);
+				}
+				if (pgxp_picture_corners(words, cc, cn, nv, idx))
+				{
+					k = idx[me];
+					pgxp_picture_last_seq = cc[me][k].seq;
+					*x = cc[me][k].x;
+					*y = cc[me][k].y;
+					*z = cc[me][k].z;
+					return 1;
+				}
+			}
+		}
+	}
 	if (n > 1)
 		k = pgxp_picture_nearest(c, n, &pgxp_picture_last_seq, 1);
 	/* the vertex given out before is mostly a corner of the same polygon:
