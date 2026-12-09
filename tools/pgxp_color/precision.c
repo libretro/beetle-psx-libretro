@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <boolean.h>
+#include "../../mednafen/psx/psx_mem.h"
 #include "../../pgxp/pgxp_cpu.h"
 #include "../../pgxp/pgxp_gpu.h"
 #include "../../pgxp/pgxp_gte.h"
@@ -1017,10 +1019,10 @@ static void test_payload_domains(void)
 static void test_dma_ownership(void)
 {
    static const uint32_t starts[] = {0, 1, 30, 31, 32, 33, 63,
-      PGXP_RAM_WORDS - 33, PGXP_RAM_WORDS - 32,
-      PGXP_RAM_WORDS - 2, PGXP_RAM_WORDS - 1};
+      (PSX_RAM_SIZE_STANDARD / 4) - 33, (PSX_RAM_SIZE_STANDARD / 4) - 32,
+      (PSX_RAM_SIZE_STANDARD / 4) - 2, (PSX_RAM_SIZE_STANDARD / 4) - 1};
    static const uint32_t lengths[] = {0, 1, 2, 31, 32, 33, 64,
-      PGXP_RAM_WORDS - 1, PGXP_RAM_WORDS, PGXP_RAM_WORDS + 1, UINT32_MAX};
+      (PSX_RAM_SIZE_STANDARD / 4) - 1, (PSX_RAM_SIZE_STANDARD / 4), (PSX_RAM_SIZE_STANDARD / 4) + 1, UINT32_MAX};
    PGXP_value color, copied;
    uint32_t word = 0x30ff2010;
    float rgb[3];
@@ -1036,7 +1038,7 @@ static void test_dma_ownership(void)
             PGXP_InitMem();
             for (i = 0; i < 192; i++)
             {
-               uint32_t index = i < 96 ? i : PGXP_RAM_WORDS - (i - 95);
+               uint32_t index = i < 96 ? i : (PSX_RAM_SIZE_STANDARD / 4) - (i - 95);
                WriteMem(&color, index * 4);
             }
             WriteMem(&color, 0x1f800000);
@@ -1044,9 +1046,9 @@ static void test_dma_ownership(void)
             PGXP_InvalidateRAM(0x80000000u + starts[s] * 4, lengths[n], reverse);
             for (i = 0; i < 192; i++)
             {
-               uint32_t index = i < 96 ? i : PGXP_RAM_WORDS - (i - 95);
-               uint32_t distance = reverse ? (starts[s] - index) & (PGXP_RAM_WORDS - 1)
-                                           : (index - starts[s]) & (PGXP_RAM_WORDS - 1);
+               uint32_t index = i < 96 ? i : (PSX_RAM_SIZE_STANDARD / 4) - (i - 95);
+               uint32_t distance = reverse ? (starts[s] - index) & ((PSX_RAM_SIZE_STANDARD / 4) - 1)
+                                           : (index - starts[s]) & ((PSX_RAM_SIZE_STANDARD / 4) - 1);
                int retired = distance < lengths[n];
                /* Exercise both copy-only and pointer-based consumers: stale
                 * raw shadow bytes deliberately still contain a valid color. */
