@@ -129,14 +129,25 @@ int main(void)
    {
       pgxp_picture_cand c[PGXP_PICTURE_CANDS];
       uint32_t ref[2];
+      static const pgxp_picture_cand apart[3] = {
+         {1.0f, 1.0f, 300.0f, 0u}, {1.0f, 1.0f, 200.0f, 500u},
+         {1.0f, 1.0f, 100.0f, 1000u}
+      };
+      static const pgxp_picture_cand twins[3] = {
+         {1.0f, 1.0f, 300.0f, 10u}, {1.0f, 1.0f, 200.0f, 11u},
+         {1.0f, 1.0f, 900.0f, 12u}
+      };
       unsigned n = cands(&s, 0x00610081u, c);
       check(n == 3, "three vertices on a word are kept");
-      ref[0] = c[2].seq + 1;
-      check(pgxp_picture_nearest(c, n, ref, 1) == 2,
+      ref[0] = 490u;
+      check(pgxp_picture_nearest(apart, 3, ref, 1) == 1,
             "the candidate projected nearest the corner is picked");
-      ref[0] = 1000000u; ref[1] = c[0].seq;
-      check(pgxp_picture_nearest(c, n, ref, 2) == 0,
+      ref[0] = 1000000u; ref[1] = 3u;
+      check(pgxp_picture_nearest(apart, 3, ref, 2) == 0,
             "the nearest to any corner is picked");
+      ref[0] = 12u;
+      check(pgxp_picture_nearest(twins, 3, ref, 1) == 1,
+            "of a mesh's twins the nearest in depth is picked");
    }
 
    /* full */

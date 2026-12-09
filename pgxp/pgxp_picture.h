@@ -289,22 +289,33 @@ static int pgxp_picture_latest(const pgxp_picture_state *s, uint32_t key,
 }
 
 /* Of n candidates, the one projected nearest in order to any of the nref
- * vertices in ref (the polygon's other corners): its index */
+ * vertices in ref (the polygon's other corners): its index. Candidates
+ * near as close as the nearest, within PGXP_PICTURE_TWIN of it, are one
+ * mesh's twins (a thin model seen edge on, its far side's vertex on its
+ * near side's pixel): of those the nearest in depth, the far side facing
+ * away and culled */
+#define PGXP_PICTURE_TWIN 64u
 static unsigned pgxp_picture_nearest(const pgxp_picture_cand *c, unsigned n,
       const uint32_t *ref, unsigned nref)
 {
-   unsigned i, j, best = 0;
-   uint32_t best_d = 0xFFFFFFFFu;
+   uint32_t d[PGXP_PICTURE_CANDS];
+   unsigned i, j, best = 0, nearest;
    for (i = 0; i < n; i++)
+   {
+      d[i] = 0xFFFFFFFFu;
       for (j = 0; j < nref; j++)
       {
-         uint32_t d = c[i].seq > ref[j] ? c[i].seq - ref[j] : ref[j] - c[i].seq;
-         if (d < best_d)
-         {
-            best_d = d;
-            best   = i;
-         }
+         uint32_t e = c[i].seq > ref[j] ? c[i].seq - ref[j] : ref[j] - c[i].seq;
+         if (e < d[i])
+            d[i] = e;
       }
+      if (d[i] < d[best])
+         best = i;
+   }
+   nearest = best;
+   for (i = 0; i < n; i++)
+      if (d[i] - d[nearest] <= PGXP_PICTURE_TWIN && c[i].z < c[best].z)
+         best = i;
    return best;
 }
 

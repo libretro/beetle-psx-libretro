@@ -717,8 +717,10 @@ void PGXP_PictureBegin(void)
 }
 
 /* The order of the vertex last given out: what a vertex word with more
- * than one candidate is matched against when its polygon says nothing */
+ * than one candidate is matched against first */
 static uint32_t pgxp_picture_last_seq;
+/* projected within this many vertices of it: the same mesh */
+#define PGXP_PICTURE_NEAR 64u
 
 /* The picture's own vertex for a polygon's vertex word, at offset words
  * into the polygon's command. Where the word has more than one candidate
@@ -734,6 +736,13 @@ static int pgxp_picture_vertex(uint32_t offset, const uint32_t *addr,
 	if (!n)
 		return 0;
 	if (n > 1)
+		k = pgxp_picture_nearest(c, n, &pgxp_picture_last_seq, 1);
+	/* the vertex given out before is mostly a corner of the same polygon:
+	 * a candidate projected near it is the one. Else the polygon's own
+	 * corners decide */
+	if (n > 1 && (c[k].seq > pgxp_picture_last_seq
+				? c[k].seq - pgxp_picture_last_seq
+				: pgxp_picture_last_seq - c[k].seq) > PGXP_PICTURE_NEAR)
 	{
 		uint32_t ref[2 * PGXP_PICTURE_CANDS + 1];
 		unsigned nref = 0;
