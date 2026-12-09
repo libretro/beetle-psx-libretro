@@ -832,14 +832,29 @@ static int pgxp_picture_choose(uint32_t offset, const uint32_t *addr,
 	return 1;
 }
 
+/* the last polygon command seen: a quad's last corner comes on its own,
+ * with no command before it */
+static uint32_t pgxp_picture_cmd;
+
 /* ... and where the picture's polygons meet at its word */
 static int pgxp_picture_vertex(uint32_t offset, const uint32_t *addr,
 		float *x, float *y, float *z)
 {
+	if (offset)
+	{
+		uint32_t cmd = addr[-(int)offset] >> 24;
+		if (cmd >= 0x20 && cmd <= 0x3f)
+			pgxp_picture_cmd = cmd;
+	}
 	if (!pgxp_picture_choose(offset, addr, x, y, z))
 		return 0;
 	if (PGXP_GetModes() & PGXP_PICTURE_JOINED)
-		pgxp_picture_pin(&pgxp_pictures, *addr, x, y);
+	{
+		/* a textured polygon's texture coordinate follows each vertex */
+		uint32_t uv = (pgxp_picture_cmd & 0x04)
+			? ((addr[1] & 0xFFFFu) | 0x10000u) : 0;
+		pgxp_picture_pin(&pgxp_pictures, *addr, uv, x, y);
+	}
 	return 1;
 }
 

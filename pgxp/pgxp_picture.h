@@ -49,12 +49,21 @@ typedef struct pgxp_picture_entry
    float z;
    /* its place in the order the picture's vertices were projected */
    uint32_t seq;
-   /* on a word's first entry: set once a polygon has been drawn with
-    * the word, at the position kept in pin_x, pin_y (pgxp_picture_pin) */
-   uint32_t pinned;
-   float pin_x;
-   float pin_y;
 } pgxp_picture_entry;
+
+/* Where a polygon drawn with a screen word and texture coordinate put
+ * the word (pgxp_picture_pin) */
+typedef struct pgxp_picture_pin_entry
+{
+   uint32_t key;
+   /* the texture coordinate, bit 16 set; 0: untextured */
+   uint32_t uv;
+   /* the drawn table's generation, twice, and which table it is: 0 for
+    * none */
+   uint32_t tag;
+   float x;
+   float y;
+} pgxp_picture_pin_entry;
 
 /* A vertex word's candidates, as pgxp_picture_get gives them */
 #define PGXP_PICTURE_CANDS 8u
@@ -84,6 +93,8 @@ typedef struct pgxp_picture_state
     * without projecting anything (paused, two buffers shown in turn)
     * finds both */
    unsigned held;
+   /* PGXP_PICTURE_SLOTS of them, for the picture being drawn */
+   pgxp_picture_pin_entry *pins;
 } pgxp_picture_state;
 
 #define PGXP_PICTURE_AMBIGUOUS 0x80000000u
@@ -109,6 +120,15 @@ static int pgxp_picture_alloc(pgxp_picture_state *s)
       s->table[i].gen   = 1;
       s->table[i].count = 0;
    }
+   if (!s->pins)
+      s->pins = (pgxp_picture_pin_entry *)calloc(PGXP_PICTURE_SLOTS,
+            sizeof(pgxp_picture_pin_entry));
+   if (!s->pins)
+      return 0;
+   /* zeroed or not, no table's tag is 0 once its generation has moved
+    * on from 0: tags of an earlier session never match */
+   for (i = 0; i < PGXP_PICTURE_SLOTS; i++)
+      s->pins[i].tag = 0;
    s->build = 0;
    s->held  = 0;
    return 1;
@@ -123,6 +143,8 @@ static void pgxp_picture_free(pgxp_picture_state *s)
       s->table[i].entries = NULL;
       s->table[i].count   = 0;
    }
+   free(s->pins);
+   s->pins = NULL;
 }
 
 /* A table emptied: its generation moves on, which retires every entry
@@ -173,7 +195,6 @@ static void pgxp_picture_put(pgxp_picture_state *s, uint32_t key,
          e->y   = y;
          e->z   = z;
          e->seq = t->seq++;
-         e->pinned = 0;
          t->count++;
          return;
       }
@@ -266,48 +287,46 @@ static unsigned pgxp_picture_get(const pgxp_picture_state *s, uint32_t key,
    return found;
 }
 
-/* A word's first entry in a table, or NULL */
-static pgxp_picture_entry *pgxp_picture_first(pgxp_picture_table *t,
-      uint32_t key)
-{
-   uint32_t i, n;
-   if (!t->entries)
-      return NULL;
-   i = pgxp_picture_hash(key);
-   for (n = 0; n < PGXP_PICTURE_SLOTS; n++, i = (i + 1) & (PGXP_PICTURE_SLOTS - 1))
-   {
-      pgxp_picture_entry *e = &t->entries[i];
-      if ((e->gen & ~PGXP_PICTURE_AMBIGUOUS) != t->gen)
-         return NULL;
-      if (e->key == key)
-         return e;
-   }
-   return NULL;
-}
-
-/* A polygon is drawn with a word's vertex at x, y. The first polygon
- * drawn with it sets where the word is on screen for the rest of the
- * picture: polygons that meet at a word then meet at one point, whichever
- * of its vertices each takes its depth from, and no crack opens between
- * them. Its candidates all lie in the word's pixel. Where the word has
- * no entry, nothing changes */
+/* A polygon is drawn with a word's vertex at x, y, its texture
+ * coordinate uv (bit 16 set; 0 untextured). The first polygon drawn with
+ * the word and coordinate sets where the word is on screen for the rest
+ * of the picture: the polygons meeting at a mesh's corner share its
+ * texture coordinate there, and meet at one point whichever vertex each
+ * takes its depth from, so no crack opens between them. Something else
+ * on the same pixel has a coordinate of its own and keeps its own point.
+ * Without a picture being drawn, nothing changes */
+#define PGXP_PICTURE_PIN_PROBES 64u
 static void pgxp_picture_pin(pgxp_picture_state *s, uint32_t key,
-      float *x, float *y)
+      uint32_t uv, float *x, float *y)
 {
-   pgxp_picture_entry *e = pgxp_picture_first(&s->table[s->build ^ 1u], key);
-   if (!e && s->held)
-      e = pgxp_picture_first(&s->table[s->build], key);
-   if (!e)
+   const pgxp_picture_table *t = &s->table[s->build ^ 1u];
+   uint32_t tag, i, n;
+   if (!s->pins || !t->entries)
       return;
-   if (e->pinned)
+   tag = (t->gen << 1) | (s->build ^ 1u);
+   if (!tag)
+      return;
+   i = pgxp_picture_hash(key ^ (uv * 0x85EBCA6Bu));
+   for (n = 0; n < PGXP_PICTURE_PIN_PROBES;
+         n++, i = (i + 1) & (PGXP_PICTURE_SLOTS - 1))
    {
-      *x = e->pin_x;
-      *y = e->pin_y;
-      return;
+      pgxp_picture_pin_entry *e = &s->pins[i];
+      if (e->tag != tag)
+      {
+         e->tag = tag;
+         e->key = key;
+         e->uv  = uv;
+         e->x   = *x;
+         e->y   = *y;
+         return;
+      }
+      if (e->key == key && e->uv == uv)
+      {
+         *x = e->x;
+         *y = e->y;
+         return;
+      }
    }
-   e->pinned = 1;
-   e->pin_x  = *x;
-   e->pin_y  = *y;
 }
 
 /* The vertex last projected with this screen word into the picture
