@@ -148,6 +148,20 @@ int main(void)
    PGXP_CacheIsolation(0);
    vertex(0x1000, 12.25f, 1, "leaving isolation uses the saved RAM owner");
    PGXP_MemoryStateRelease();
+
+   /* Reuse a live page. A byte store changes only its metadata, so a
+    * managed save must see the retirement even when the bits are equal. */
+   WriteMem(&original, 0x1000);
+   if (!PGXP_MemoryStateReserve(2) || !PGXP_MemoryStateSave(0))
+      return 1;
+   PGXP_CPU_SB(0, (uint8_t)word, 0x1000);
+   if (!PGXP_MemoryStateSave(1))
+      return 1;
+   PGXP_MemoryStateLoad(0);
+   vertex(0x1000, 12.25f, 1, "before byte store has the saved precise owner");
+   PGXP_MemoryStateLoad(1);
+   vertex(0x1000, 12.f, 0, "after byte store retains the saved retirement");
+   PGXP_MemoryStateRelease();
    PGXP_InitMem();
    if (!PGXP_MemorySetRAMSize(PSX_RAM_SIZE_STANDARD))
       return 1;

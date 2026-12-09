@@ -613,6 +613,15 @@ PGXP_value* ReadMem(uint32_t addr)
 	return NULL;
 }
 
+PGXP_value* PGXP_GetMemForWrite(uint32_t addr)
+{
+	uint32_t paddr = PGXP_ConvertAddress(addr);
+	if (paddr >= InvalidAddress)
+		return NULL;
+	PGXP_MarkRAMWordDirty(paddr);
+	return PtrFromPacked(paddr);
+}
+
 void PGXP_InvalidateMem(uint32_t addr)
 {
 	uint32_t paddr = PGXP_ConvertAddress(addr);
