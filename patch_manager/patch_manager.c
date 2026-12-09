@@ -1631,6 +1631,18 @@ static int pm_is_old_value(const patch_manager_patch_t *p, uint32_t value,
    return pm_in_code(p, from);
 }
 
+/* An earlier version's constant: a site where this version changes only
+ * the immediate of the game's instruction (a distance, a count) holds
+ * that instruction with another immediate. Without this a state saved
+ * with an earlier version's constant keeps that version in for good,
+ * on or off */
+static int pm_is_old_constant(uint32_t value, uint32_t original,
+      uint32_t word)
+{
+   return (value & 0xFFFF0000u) == (original & 0xFFFF0000u)
+      && (word & 0xFFFF0000u) == (value & 0xFFFF0000u);
+}
+
 #define PM_ORIGINAL 0
 #define PM_CURRENT  1
 #define PM_ANY      2
@@ -1660,6 +1672,10 @@ static int pm_words_are(const uint8_t *ram, const patch_manager_patch_t *p,
       /* an earlier version's word, or the game's own where an earlier
        * version had no word of its own */
       else if (pm_is_old_value(p, writes[i].value, word))
+         patched = 1;
+      else if (word != writes[i].original
+            && pm_is_old_constant(writes[i].value, writes[i].original,
+               word))
          patched = 1;
       else if (word != writes[i].original)
          return 0;

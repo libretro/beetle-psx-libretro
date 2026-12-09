@@ -850,6 +850,33 @@ static int unit(const char *serial)
             }
          }
 
+         /* an earlier version's constant: a site where this version
+          * changes an instruction's immediate alone holds another
+          * immediate. This version goes in, and off takes it out */
+         for (i = 0; i < p->num_writes; i++)
+            if ((p->writes[i].value & 0xFFFF0000u)
+                  == (p->writes[i].original & 0xFFFF0000u)
+                  && p->writes[i].value != p->writes[i].original)
+               break;
+         if (i < p->num_writes)
+         {
+            const uint32_t old = (p->writes[i].value & 0xFFFF0000u)
+               | ((p->writes[i].value + 0x10u) & 0xFFFFu);
+            wr32(ram, p->writes[i].address, old);
+            frame(ram);
+            check(sites_are(ram, p, 1),
+                  "an earlier version's constant is replaced by this one's");
+            wr32(ram, p->writes[i].address, old);
+            patch_manager_select(n, NULL);
+            frame(ram);
+            check(sites_are(ram, p, 0),
+                  "off takes an earlier version's constant out");
+            patch_manager_select(n, val->value);
+            frame(ram);
+            check(code_is(ram, p) && sites_are(ram, p, 1),
+                  "and on again puts this one in");
+         }
+
          /* an earlier version in the same place led a word into the
           * first stretch that this one leads into the second: the word
           * goes there, what the code keeps is left, and off takes it out */
