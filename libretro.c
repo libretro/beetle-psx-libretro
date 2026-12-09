@@ -2008,6 +2008,7 @@ void MDFN_FASTCALL PSX_MemWrite32(int32_t timestamp, uint32_t A, uint32_t V)
       if(A == PATCH_MANAGER_FREE_PORT){ if (patch_manager_game()) CPU_FreeSection(V > 3 ? 1 : V, timestamp); return; }
       if(A == PATCH_MANAGER_PICTURE_PORT){ if (patch_manager_game()) GPU_Picture(V); return; }
       if(A == PATCH_MANAGER_GEOMETRY_PORT){ if (patch_manager_game()) PGXP_PictureBegin(); return; }
+      if(A == PATCH_MANAGER_GEOMETRY_SCALE_PORT){ if (patch_manager_game()) PGXP_PictureScale(V); return; }
    }
    if(A >= 0x1F000000 && A <= 0x1F7FFFFF)   return;
    if(A == 0xFFFE0130)                      CPU_SetBIU(PSX_CPU, V);

@@ -689,9 +689,18 @@ void PGXP_FreePictures(void)
 	pgxp_picture_free(&pgxp_pictures);
 }
 
+/* The factor the depths projected now are to the game's own view's
+ * (PATCH_MANAGER_GEOMETRY_SCALE_PORT); 1 at each picture's start */
+static float pgxp_picture_scale = 1.0f;
+
 void PGXP_PictureVertex(uint32_t value, float x, float y, float z)
 {
-	pgxp_picture_put(&pgxp_pictures, value, x, y, z);
+	pgxp_picture_put(&pgxp_pictures, value, x, y, z * pgxp_picture_scale);
+}
+
+void PGXP_PictureScale(uint32_t factor)
+{
+	pgxp_picture_scale = (factor > 1 && factor <= 16) ? (float)factor : 1.0f;
 }
 
 int PGXP_PictureLatest(uint32_t value, float *x, float *y, float *z)
@@ -707,11 +716,13 @@ int PGXP_PictureLatest(uint32_t value, float *x, float *y, float *z)
 
 void PGXP_PictureEnd(void)
 {
+	pgxp_picture_scale = 1.0f;
 	pgxp_picture_end(&pgxp_pictures);
 }
 
 void PGXP_PictureBegin(void)
 {
+	pgxp_picture_scale = 1.0f;
 	if (PGXP_GetModes() & PGXP_MODE_PATCH)
 		pgxp_picture_begin(&pgxp_pictures);
 }

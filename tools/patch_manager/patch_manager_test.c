@@ -988,10 +988,21 @@ static int unit(const char *serial)
                   wr32(ram, p->gone[i].address, pass == 2 ? 0x22222222u
                         : 0x08000000u | (((old + 4 * i) & 0x0FFFFFFFu) >> 2));
                wr32(ram, old, 0x11111111u);
+               if (p->state_words)
+                  wr32(ram, p->state_address + 4 * (p->state_words - 1),
+                        0x33333333u);
                patch_manager_select(n, pass & 1 ? NULL : val->value);
                frame(ram);
                check(rd32(ram, old) == 0x11111111u,
                      "an earlier version's code is left as it is");
+               if (!(pass & 1) && p->state_words
+                     && p->state_address + 4 * (p->state_words - 1)
+                        != p->param_address)
+                  check((rd32(ram, p->state_address
+                              + 4 * (p->state_words - 1)) == 0x33333333u)
+                        == ((p->flags & PATCH_MANAGER_STATE_KEPT) != 0),
+                        "what an earlier version kept is kept where the "
+                        "patch says so, and cleared where not");
                for (i = 0; i < p->num_gone; i++)
                   check(rd32(ram, p->gone[i].address) == (pass == 2
                            ? 0x22222222u : p->gone[i].original),

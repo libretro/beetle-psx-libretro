@@ -92,6 +92,10 @@ typedef u32 (*rr_gfx_pass_t)(u32, u32, s32 *, s32);
  * which the game's routines called here take none of the console's time,
  * 0 closes it. FPS Unlock opens none in this game */
 #define FREE        (*(volatile u32 *)0x1f802068)
+/* PATCH_MANAGER_GEOMETRY_SCALE_PORT of patch_manager.h: the factor the
+ * depths projected from now on are to the game's view's, for the core's
+ * Geometry Correction */
+#define GEOMETRY_SCALE (*(volatile u32 *)0x1f802070)
 #define CTX         0x1f800038u
 #define CTX_OT      (*(u32 *)CTX)
 /* the frame being drawn: its ordering table from +0x70, 704 places, its
@@ -531,6 +535,7 @@ static void rr_gfx_far(u32 track, u32 track2, u32 end)
    CTX_OT     = (u32)&ot[OT_SIZE - 1];
    rr_gfx.far = FAR_MIN;
    SetRotMatrix(VIEW);
+   GEOMETRY_SCALE = 2;
    rr_gfx_passes(rr_gfx.half, rr_gfx_far_cells(), track, track2,
          end - FAR_ROOM);
    for (i = 0; i < 32; i++)
@@ -543,6 +548,7 @@ static void rr_gfx_far(u32 track, u32 track2, u32 end)
    for (i = 0; i < 5; i++)
       ((u32 *)VIEW)[i] = keep_view[i];
    SetRotMatrix(VIEW);
+   GEOMETRY_SCALE = 1;
    /* in after the place: the block's end leads where the place led */
    ot[OT_SIZE - 1] = (ot[OT_SIZE - 1] & 0xff000000u)
       | (*place & 0x00ffffffu);

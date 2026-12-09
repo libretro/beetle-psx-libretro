@@ -248,10 +248,11 @@ static const patch_manager_write_t scus94300_gfx_writes[] = {
 
 /* Where earlier versions of the code were kept: the first; the second,
  * which made the cells' list only when the camera's cell, its sixteenth
- * or its zone changed and left the far block out; and the third, whose
- * far block went through every cell */
+ * or its zone changed and left the far block out; the third, whose far
+ * block went through every cell; and the fourth, which did not tell the
+ * core of the far block's half scale */
 static const uint32_t scus94300_gfx_old_code[] = {
-   0x80888000u, 0x80890000u, 0x80898000u
+   0x80888000u, 0x80890000u, 0x80898000u, 0x808A0000u
 };
 
 /* The setting is the zones either way of the camera's that are drawn.
@@ -399,7 +400,11 @@ static const patch_manager_patch_t scus94300_patches[] = {
       COUNT(rr_gfx_code),
       RR_GFX_STATE_WORDS,
       COUNT(scus94300_gfx_values),
-      COUNT(scus94300_gfx_writes)
+      COUNT(scus94300_gfx_writes),
+      NULL, 0, 0,
+      /* its far block's ordering table, in what it keeps, is in the
+       * game's picture */
+      PATCH_MANAGER_STATE_KEPT
    },
    {
       BEETLE_OPT(patch_scus94300_geometry),
@@ -1925,13 +1930,15 @@ static void pm_code2(uint8_t *ram, const patch_manager_patch_t *p,
 
 static void pm_install(uint8_t *ram, const patch_manager_patch_t *p,
       const patch_manager_value_t *v,
-      void (*code_written)(uint32_t address, uint32_t words))
+      void (*code_written)(uint32_t address, uint32_t words), int keep)
 {
    unsigned j;
 
-   /* the code first, then the way into it */
-   for (j = 0; j < p->state_words; j++)
-      pm_write(ram, p->state_address + 4 * j, 0);
+   /* the code first, then the way into it; what it keeps clear, or as an
+    * earlier version left it (PATCH_MANAGER_STATE_KEPT) */
+   if (!keep)
+      for (j = 0; j < p->state_words; j++)
+         pm_write(ram, p->state_address + 4 * j, 0);
    for (j = 0; j < p->code_words; j++)
       pm_write(ram, p->code_address + 4 * j, p->code[j]);
    pm_code2(ram, p, code_written);
@@ -1999,7 +2006,7 @@ int patch_manager_frame(uint8_t *ram,
       else if (p->num_writes && pm_writes_are(ram, p, PM_ORIGINAL))
          /* The game as it loads (a patch with no words of its own in the
           * game, only groups, is put in below: its code and setting) */
-         pm_install(ram, p, v, code_written);
+         pm_install(ram, p, v, code_written, 0);
       else if (pm_writes_are(ram, p, PM_CURRENT))
       {
          /* On already, as in a savestate: this setting. A program that
@@ -2040,7 +2047,8 @@ int patch_manager_frame(uint8_t *ram,
             pm_write_all(ram, p, 1, code_written);
          }
          else
-            pm_install(ram, p, v, code_written);
+            pm_install(ram, p, v, code_written,
+                  (p->flags & PATCH_MANAGER_STATE_KEPT) != 0);
       }
 
       if (v && pm_ready(ram, &p->ready)

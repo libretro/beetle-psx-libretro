@@ -91,6 +91,15 @@ RETRO_BEGIN_DECLS
  * answers and the write does nothing. */
 #define PATCH_MANAGER_GEOMETRY_PORT 0x1F80206Cu
 
+/* Depths at another scale, for Geometry Correction (Internal): a patch's
+ * code that has the game draw with its view scaled down (Ridge Racer's
+ * Graphics Enhancements draws what lies far at half scale: the same
+ * screen positions, every depth half) writes the factor here before it
+ * projects, and 1 after. The core records those depths times the factor,
+ * so that a point drawn at both scales is one point. Each picture starts
+ * at 1. On a console nothing answers and the write does nothing. */
+#define PATCH_MANAGER_GEOMETRY_SCALE_PORT 0x1F802070u
+
 /* Patch memory: 1 MiB the core maps at physical 0x00800000 (0x80800000
  * cached, 0xA0800000 uncached), just past the mirrors of the console's
  * 2 MiB, while a game with patches is loaded. The game's code does not
@@ -174,6 +183,12 @@ typedef struct patch_manager_value
 /* The patch's param word gets PATCH_MANAGER_PARAM_8MB set beside its
  * value's param on a console with 8 MiB, for code that does more there */
 #define PATCH_MANAGER_RAM_PARAM 4u
+/* What the code keeps is laid out as its earlier versions kept it: on
+ * with an earlier version (a savestate from an earlier core), this one
+ * goes on with it, not cleared. What the code keeps can be in the game's
+ * picture still (an ordering table of its own linked into the game's,
+ * which a paused game sends again without making it anew) */
+#define PATCH_MANAGER_STATE_KEPT 8u
 #define PATCH_MANAGER_PARAM_8MB 0x80000000u
 
 /* A loop of the game's own code that only waits: it reads a word of
