@@ -1451,8 +1451,9 @@ static INLINE void TransformXY(int64_t h_div_sz, int64_t z_acc)
       precise_x = float_max(-0x400, float_min(precise_x, 0x3ff));
       precise_y = float_max(-0x400, float_min(precise_y, 0x3ff));
 
-      PGXP_pushSXYZ2f(precise_x, precise_y, precise_z, value);
-      if (PGXP_GetModes() & PGXP_MODE_PATCH)
+      if (!(PGXP_GetModes() & PGXP_MODE_PATCH))
+         PGXP_pushSXYZ2f(precise_x, precise_y, precise_z, value);
+      else
       {
          /* Past the depth SZ3 holds, the shadow above is where the vertex
           * truly is, but the console drew it with its depth clamped to
@@ -1468,7 +1469,11 @@ static INLINE void TransformXY(int64_t h_div_sz, int64_t z_acc)
             precise_y = float_max(-0x400, float_min(
                      fofy + ((float)IR2 * clamp_h_div_sz), 0x3ff));
          }
-         PGXP_PictureVertex(value, precise_x, precise_y, precise_z);
+         /* The register's shadow is the picture's vertex too: a store
+          * of the register carries it to the polygon it is a corner of */
+         PGXP_pushSXYZ2f(precise_x, precise_y,
+               PGXP_PictureVertex(value, precise_x, precise_y, precise_z),
+               value);
       }
    }
 }

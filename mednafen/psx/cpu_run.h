@@ -879,7 +879,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
          if (PGXP_GetModes() & PGXP_MODE_GTE)
             PGXP_GTE_LWC2(instr, value, address);
          else if (PGXP_GetModes() & PGXP_MODE_PATCH)
-            PGXP_PictureSXY(rt, value);
+            PGXP_PictureLoad(rt, value, address);
 
 	}
 	// GTE stuff here
@@ -935,6 +935,8 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 	  * port as the word is written */
 	 if (PGXP_GetModes() & PGXP_MODE_GTE)
             PGXP_GTE_SWC2(instr, value, address);
+	 else if (PGXP_GetModes() & PGXP_MODE_PATCH)
+            PGXP_PictureStore(rt, value, address);
 
 	 CPU_WRITE_u32(&timestamp, address, value, false);
 	}

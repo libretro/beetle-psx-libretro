@@ -115,6 +115,17 @@ struct lightrec_mem_map {
 
 struct lightrec_ops {
 	void (*cop2_notify)(struct lightrec_state *state, u32 op, u32 data);
+	/* cop2_notify is wanted only for moves of the data registers 12..15
+	 * (SXY0..SXYP): the other registers' moves stay inline */
+	_Bool cop2_notify_sxy;
+	/* Optional: an LWC2 has loaded data from addr. With either of these
+	 * two set, the moves they are told of (SWC2 of the data registers
+	 * 12..14, LWC2 to 12..15) take the generic path */
+	void (*cop2_load)(struct lightrec_state *state, u32 op, u32 addr,
+			  u32 data);
+	/* Optional: an SWC2 stores data at addr */
+	void (*cop2_store)(struct lightrec_state *state, u32 op, u32 addr,
+			   u32 data);
 	void (*cop2_op)(struct lightrec_state *state, u32 op);
 	void (*enable_ram)(struct lightrec_state *state, _Bool enable);
 	_Bool (*hw_direct)(u32 kaddr, _Bool is_write, u8 size);

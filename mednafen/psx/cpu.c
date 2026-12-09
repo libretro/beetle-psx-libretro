@@ -2629,9 +2629,7 @@ static void pgxp_cop2_notify(struct lightrec_state *state, uint32_t op, uint32_t
 {
 	/* Geometry Correction (Internal): a screen position loaded */
 	if (PGXP_GetModes() & PGXP_MODE_PATCH) {
-		if ((op >> 26) == OP_LWC2)
-			PGXP_PictureSXY((op >> 16) & 0x1F, data);
-		else if ((op >> 26) == OP_CP2 && ((op >> 21) & 0x1F) == 0x04)
+		if ((op >> 26) == OP_CP2 && ((op >> 21) & 0x1F) == 0x04)
 			PGXP_PictureSXY((op >> 11) & 0x1F, data);
 		return;
 	}
@@ -3002,6 +3000,33 @@ static struct lightrec_ops pgxp_ops = {
 	.enable_ram = enable_ram,
 };
 
+/* Geometry Correction (Internal): a screen position stored */
+static void pgxp_patch_cop2_store(struct lightrec_state *state, uint32_t op,
+		uint32_t addr, uint32_t data)
+{
+	(void)state;
+	PGXP_PictureStore((op >> 16) & 0x1F, data, addr);
+}
+
+/* ... and loaded */
+static void pgxp_patch_cop2_load(struct lightrec_state *state, uint32_t op,
+		uint32_t addr, uint32_t data)
+{
+	(void)state;
+	PGXP_PictureLoad((op >> 16) & 0x1F, data, addr);
+}
+
+/* PGXP_MODE_PATCH: memory stays direct, and only the screen positions'
+ * moves are followed */
+static struct lightrec_ops pgxp_patch_ops = {
+	.cop2_notify = pgxp_cop2_notify,
+	.cop2_notify_sxy = true,
+	.cop2_load = pgxp_patch_cop2_load,
+	.cop2_store = pgxp_patch_cop2_store,
+	.cop2_op = cop2_op,
+	.enable_ram = enable_ram,
+};
+
 static int lightrec_plugin_init(PS_CPU *self)
 {
    struct lightrec_ops *cop_ops;
@@ -3086,7 +3111,7 @@ static int lightrec_plugin_init(PS_CPU *self)
       lightrec_map[PSX_MAP_SCRATCH_PAD].ops     = NULL;
       lightrec_map[PSX_MAP_PATCH].ops           = NULL;
 
-      cop_ops = &ops;
+      cop_ops = (PGXP_GetModes() & PGXP_MODE_PATCH) ? &pgxp_patch_ops : &ops;
    }
 
    /* with a disc that has patches, the handlers that know free code */

@@ -693,9 +693,12 @@ void PGXP_FreePictures(void)
  * (PATCH_MANAGER_GEOMETRY_SCALE_PORT); 1 at each picture's start */
 static float pgxp_picture_scale = 1.0f;
 
-void PGXP_PictureVertex(uint32_t value, float x, float y, float z)
+/* the depth it is kept with */
+float PGXP_PictureVertex(uint32_t value, float x, float y, float z)
 {
-	pgxp_picture_put(&pgxp_pictures, value, x, y, z * pgxp_picture_scale);
+	z *= pgxp_picture_scale;
+	pgxp_picture_put(&pgxp_pictures, value, x, y, z);
+	return z;
 }
 
 void PGXP_PictureScale(uint32_t factor)
@@ -714,8 +717,30 @@ int PGXP_PictureLatest(uint32_t value, float *x, float *y, float *z)
 	return 1;
 }
 
+/* How many vertices had been projected when each of the last pictures
+ * was sent, newest first, a picture with no vertex of its own not
+ * counted. A vertex that came with its word from memory is the
+ * picture's own when it was projected since the oldest: older, it was
+ * left behind where something else has since put the same word */
+#define PGXP_PICTURE_SENT 3
+static uint32_t pgxp_picture_sent[PGXP_PICTURE_SENT];
+
+int PGXP_PictureFresh(uint32_t count)
+{
+	uint32_t now = PGXP_VertexPushCount();
+	return (now - count) <= (now - pgxp_picture_sent[PGXP_PICTURE_SENT - 1]);
+}
+
 void PGXP_PictureEnd(void)
 {
+	uint32_t now = PGXP_VertexPushCount();
+	if (now != pgxp_picture_sent[0])
+	{
+		unsigned i;
+		for (i = PGXP_PICTURE_SENT - 1; i > 0; i--)
+			pgxp_picture_sent[i] = pgxp_picture_sent[i - 1];
+		pgxp_picture_sent[0] = now;
+	}
 	pgxp_picture_scale = 1.0f;
 	pgxp_picture_end(&pgxp_pictures);
 }
@@ -738,7 +763,7 @@ static uint32_t pgxp_picture_last_seq;
  * the one projected nearest the polygon's other corners is it: a mesh's
  * corners are projected together, another object's that lands on the
  * same pixel at another time */
-static int pgxp_picture_choose(uint32_t offset, const uint32_t *addr,
+static int pgxp_picture_vertex(uint32_t offset, const uint32_t *addr,
 		float *x, float *y, float *z)
 {
 	pgxp_picture_cand c[PGXP_PICTURE_CANDS];
@@ -832,32 +857,6 @@ static int pgxp_picture_choose(uint32_t offset, const uint32_t *addr,
 	return 1;
 }
 
-/* the last polygon command seen: a quad's last corner comes on its own,
- * with no command before it */
-static uint32_t pgxp_picture_cmd;
-
-/* ... and where the picture's polygons meet at its word */
-static int pgxp_picture_vertex(uint32_t offset, const uint32_t *addr,
-		float *x, float *y, float *z)
-{
-	if (offset)
-	{
-		uint32_t cmd = addr[-(int)offset] >> 24;
-		if (cmd >= 0x20 && cmd <= 0x3f)
-			pgxp_picture_cmd = cmd;
-	}
-	if (!pgxp_picture_choose(offset, addr, x, y, z))
-		return 0;
-	if (PGXP_GetModes() & PGXP_PICTURE_JOINED)
-	{
-		/* a textured polygon's texture coordinate follows each vertex */
-		uint32_t uv = (pgxp_picture_cmd & 0x04)
-			? ((addr[1] & 0xFFFFu) | 0x10000u) : 0;
-		pgxp_picture_pin(&pgxp_pictures, *addr, uv, x, y);
-	}
-	return 1;
-}
-
 int PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutput, int xOffs, int yOffs)
 {
 	PGXP_value* vert = PGXP_ReadCB(offset);          /* pointer to vertex */
@@ -870,7 +869,12 @@ int PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutp
 	int16_t psxX = (int16_t)(psxWord & 0xFFFF);
 	int16_t psxY = (int16_t)(psxWord >> 16);
 
-	if (vert && ((vert->flags & VALID_01) == VALID_01) && (vert->value == psxWord))
+	/* With PGXP_MODE_PATCH the value is the one the game stored from the
+	 * GTE at this corner's place in memory, the vertex itself whatever
+	 * else shares its pixel; without one, the picture's table decides */
+	if (vert && ((vert->flags & VALID_01) == VALID_01) && (vert->value == psxWord)
+			&& (!(PGXP_GetModes() & PGXP_MODE_PATCH)
+				|| PGXP_PictureFresh(vert->count)))
 	{
 		/* There is a value here with valid X and Y coordinates */
 		pOutput->x = (vert->x + xOffs);

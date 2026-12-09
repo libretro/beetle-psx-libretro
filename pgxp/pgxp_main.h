@@ -41,9 +41,6 @@
 #define PGXP_VERTEX_CACHE (1 << 4)
 #define PGXP_TEXTURE_CORRECTION (1 << 5)
 #define PGXP_NCLIP_IMPL (1 << 6)
-/* With PGXP_MODE_PATCH: polygons meeting at a screen word meet at one
- * point (pgxp_picture_pin) */
-#define PGXP_PICTURE_JOINED (1 << 7)
 
 #ifdef __cplusplus
 extern "C" {

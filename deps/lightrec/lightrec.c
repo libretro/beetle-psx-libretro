@@ -190,6 +190,9 @@ static void lightrec_swc2(struct lightrec_state *state, union code op,
 {
 	u32 data = lightrec_mfc2(state, op.i.rt);
 
+	if (state->ops.cop2_store)
+		(*state->ops.cop2_store)(state, op.opcode, addr, data);
+
 	ops->sw(state, op.opcode, host, addr, data);
 }
 
@@ -234,6 +237,9 @@ static void lightrec_lwc2(struct lightrec_state *state, union code op,
 	u32 data = ops->lw(state, op.opcode, host, addr);
 
 	lightrec_mtc2(state, op.i.rt, data);
+
+	if (state->ops.cop2_load)
+		(*state->ops.cop2_load)(state, op.opcode, addr, data);
 }
 
 static enum psx_map

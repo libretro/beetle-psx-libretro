@@ -309,6 +309,84 @@ static int vertex_cache(void)
    return failed;
 }
 
+/* within a pixel's 64th */
+static int patch_near(float a, float b)
+{
+   float d = a > b ? a - b : b - a;
+   return d < 1.0f / 64.0f;
+}
+
+/* Geometry Correction (Internal): a screen position stored from the GTE
+ * takes its vertex with it, another on the same pixel its own, and a
+ * copy through a GTE register the first's. One left behind in memory by
+ * an earlier picture is not taken for the picture's */
+static int patch_stores(void)
+{
+   static const PGXP_value none;
+   uint32_t word[2] = {0, 0};
+   float x[2] = {0, 0};
+   OGLVertex v;
+   unsigned z, n = 0, i;
+   int failed = 0;
+
+   PGXP_SetModes(PGXP_MODE_PATCH | PGXP_TEXTURE_CORRECTION | PGXP_NCLIP_IMPL);
+   configure_fractional(512, 0);
+   /* two vertices on one pixel, a part of it apart */
+   for (z = 600; z < 700 && n < 2; z++)
+   {
+      set_input(0, 30, 3, z);
+      GTE_Instruction((1u << 19) | 0x01);
+      if (n && (GTE_ReadDR(14) != word[0]
+               || patch_near(PGXP_GTE_DataReg(14)->x, x[0])))
+         continue;
+      word[n] = GTE_ReadDR(14);
+      x[n]    = PGXP_GTE_DataReg(14)->x;
+      PGXP_PictureStore(14, word[n], 0x10600 + n * 4);
+      n++;
+   }
+   if (n < 2)
+   {
+      fprintf(stderr, "patch stores: no two vertices on one pixel\n");
+      return 1;
+   }
+   PGXP_PictureLoad(14, word[0], 0x10600);
+   PGXP_PictureStore(14, word[0], 0x10608);
+   PGXP_PictureEnd();
+
+   for (i = 0; i < 3; i++)
+   {
+      memset(&v, 0, sizeof(v));
+      PGXP_WriteCB(ReadMem(0x10600 + i * 4), 0);
+      PGXP_GetVertex(0, &word[i & 1], &v, 0, 0);
+      if (!v.valid_w || !patch_near(v.x, x[i & 1]))
+         failed = 1;
+   }
+   /* the word from somewhere nothing was stored: one of the picture's */
+   memset(&v, 0, sizeof(v));
+   PGXP_WriteCB((PGXP_value *)&none, 0);
+   PGXP_GetVertex(0, &word[0], &v, 0, 0);
+   if (!v.valid_w || (!patch_near(v.x, x[0]) && !patch_near(v.x, x[1])))
+      failed = 1;
+
+   /* pictures later, with the word no longer projected */
+   for (i = 0; i < 4; i++)
+   {
+      set_input(0, 100 + (int)i, 50, 512);
+      GTE_Instruction((1u << 19) | 0x01);
+      PGXP_PictureEnd();
+   }
+   memset(&v, 0, sizeof(v));
+   PGXP_WriteCB(ReadMem(0x10600), 0);
+   PGXP_GetVertex(0, &word[0], &v, 0, 0);
+   if (v.valid_w)
+      failed = 1;
+
+   PGXP_SetModes(0);
+   if (failed)
+      fprintf(stderr, "patch stores failed\n");
+   return failed;
+}
+
 int main(void)
 {
    static const uint32_t operations[] = {0x01, 0x30};
@@ -337,6 +415,7 @@ int main(void)
    failed |= fifo_order();
    failed |= lwc2_sources();
    failed |= vertex_cache();
+   failed |= patch_stores();
    PGXP_Shutdown();
    return failed;
 }

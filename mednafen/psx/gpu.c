@@ -2012,7 +2012,8 @@ static INLINE void GPU_WriteCB(uint32_t InData, uint32_t addr,
    {
       /* A word from where PGXP keeps nothing has no value of its own */
       static const PGXP_value none;
-      PGXP_value *pv = (PGXP_GetModes() & PGXP_MODE_MEMORY)
+      PGXP_value *pv = (PGXP_GetModes()
+            & (PGXP_MODE_MEMORY | PGXP_MODE_PATCH))
          ? ReadMem(addr) : NULL;
       PGXP_WriteFIFO(pv ? pv : (PGXP_value *)&none,
             GPU_BlitterFIFO.write_pos);

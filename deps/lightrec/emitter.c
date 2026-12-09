@@ -29,6 +29,16 @@ static void rec_pgxp_addu_identity(struct lightrec_cstate *state,
 		const struct block *block, u16 offset);
 static void rec_cp2_do_mtc2(struct lightrec_cstate *state,
 			    const struct block *block, u16 offset, u8 reg, u8 in_reg);
+/* A move of this data register goes through cop2_notify (a control
+ * register's: pass 0) */
+static bool rec_cop2_notified(const struct lightrec_cstate *state, u8 reg)
+{
+	const struct lightrec_ops *ops = &state->state->ops;
+
+	return ops->cop2_notify
+		&& (!ops->cop2_notify_sxy || (reg >= 12 && reg <= 15));
+}
+
 static void rec_cp2_do_mfc2(struct lightrec_cstate *state,
 			    const struct block *block, u16 offset,
 			    u8 reg, u8 out_reg);
@@ -2149,6 +2159,13 @@ static void rec_SW(struct lightrec_cstate *state,
 	union code c = block->opcode_list[offset].c;
 
 	_jit_name(block->_jit, c.i.op == OP_SWC2 ? "rec_SWC2" : "rec_SW");
+	/* cop2_store is told where a screen position goes: by the generic
+	 * path, which has the address */
+	if (c.i.op == OP_SWC2 && state->state->ops.cop2_store
+	    && c.i.rt >= 12 && c.i.rt <= 14) {
+		rec_io(state, block, offset, true, false);
+		return;
+	}
 	rec_store(state, block, offset,
 		  jit_code_stxi_i, jit_code_bswapr_ui);
 }
@@ -2725,6 +2742,12 @@ static void rec_LW(struct lightrec_cstate *state, const struct block *block, u16
 		code = jit_code_ldxi_i;
 
 	_jit_name(block->_jit, c.i.op == OP_LWC2 ? "rec_LWC2" : "rec_LW");
+	/* cop2_load is told where a screen position comes from */
+	if (c.i.op == OP_LWC2 && state->state->ops.cop2_load
+	    && c.i.rt >= 12 && c.i.rt <= 15) {
+		rec_io(state, block, offset, false, true);
+		return;
+	}
 	rec_load(state, block, offset, code, jit_code_bswapr_ui, false);
 }
 
@@ -3004,7 +3027,7 @@ static void rec_cp2_do_mfc2(struct lightrec_cstate *state,
 
 	_jit_name(block->_jit, __func__);
 
-	if (state->state->ops.cop2_notify) {
+	if (rec_cop2_notified(state, reg)) {
 		/* We must call cop2_notify, handle that in C. */
 		rec_mfc(state, block, offset);
 		return;
@@ -3089,7 +3112,7 @@ static void rec_cp2_basic_CFC2(struct lightrec_cstate *state,
 
 	_jit_name(block->_jit, __func__);
 
-	if (state->state->ops.cop2_notify) {
+	if (rec_cop2_notified(state, 0)) {
 		/* We must call cop2_notify, handle that in C. */
 		rec_mfc(state, block, offset);
 		return;
@@ -3125,7 +3148,7 @@ static void rec_cp2_do_mtc2(struct lightrec_cstate *state,
 
 	_jit_name(block->_jit, __func__);
 
-	if (state->state->ops.cop2_notify) {
+	if (rec_cop2_notified(state, reg)) {
 		/* We must call cop2_notify, handle that in C. */
 		rec_mtc(state, block, offset);
 		return;
@@ -3213,7 +3236,7 @@ static void rec_cp2_basic_CTC2(struct lightrec_cstate *state,
 
 	_jit_name(block->_jit, __func__);
 
-	if (state->state->ops.cop2_notify) {
+	if (rec_cop2_notified(state, 0)) {
 		/* We must call cop2_notify, handle that in C. */
 		rec_mtc(state, block, offset);
 		return;

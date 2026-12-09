@@ -12,8 +12,6 @@
  * - A full table takes no more and still finds what it holds.
  * - Points of one depth apart across a pixel are two; a face's corners
  *   are chosen together, a word on two corners being two vertices.
- * - Polygons meeting at a word and texture coordinate meet at the first
- *   one's point; another coordinate on the pixel keeps its own.
  * - Many pictures in a row: entries of earlier ones never come back.
  *
  *   cc -std=c89 -pedantic -Wall -o pgxp_picture_test pgxp_picture_test.c */
@@ -188,20 +186,6 @@ int main(void)
             "one corner alone is no choice together");
    }
 
-   {
-      /* polygons meeting at a word and texture coordinate meet at the
-       * first one's point; another coordinate keeps its own */
-      float x0 = 96.3f, y0 = 64.2f, x1 = 96.7f, y1 = 64.9f;
-      float x2 = 96.5f, y2 = 64.5f, x3 = 96.8f, y3 = 64.1f;
-      pgxp_picture_pin(&s, 0x00400060u, 0x10203u, &x0, &y0);
-      pgxp_picture_pin(&s, 0x00400060u, 0x10203u, &x1, &y1);
-      pgxp_picture_pin(&s, 0x00400060u, 0x10405u, &x2, &y2);
-      pgxp_picture_pin(&s, 0x00400060u, 0x10405u, &x3, &y3);
-      check(x1 == 96.3f && y1 == 64.2f,
-            "a corner's later polygons meet the first at its point");
-      check(x2 == 96.5f && y2 == 64.5f && x3 == 96.5f && y3 == 64.5f,
-            "another texture coordinate on the pixel keeps its own point");
-   }
    /* full */
    for (i = 0; i < PGXP_PICTURE_SLOTS; i++)
       pgxp_picture_put(&s, 0x01000000u + i, (float)i, 1.0f, 2.0f);

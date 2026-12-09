@@ -325,13 +325,23 @@ static const patch_manager_write_t scus94300_geometry_writes[] = {
     * the depth's shift: to the negu $s4 of the second, which clamps to
     * 0, then move $s5, $zero */
    {0x80036A4Cu, 0x1040006Au, 0x10400067u},
+   /* 0x80047e38 sends those faces, a strip: each face's first and third
+    * corners are the two points before, copied from where SWC2 left
+    * them. Through SXY2, which nothing reads there, in place of $t6 and
+    * $t7, which nothing reads after: lwc2 14, 92($a1); swc2 14,
+    * 8($a0); lwc2 14, 96($a1); swc2 14, 24($a0). The copies are then
+    * known for the vertices they are */
+   {0x800481A0u, 0xC8AE005Cu, 0x8CAE005Cu},
+   {0x800481A4u, 0xE88E0008u, 0x8CAF0060u},
+   {0x800481A8u, 0xC8AE0060u, 0xAC8E0008u},
+   {0x800481ACu, 0xE88E0018u, 0xAC8F0018u},
    /* ClearOTag's return */
    {0x80041960u, J(RR_GEOM_CODE), 0x03E00008u}
 };
 
 static const patch_manager_value_t scus94300_geometry_values[] = {
    {"internal", "ON (Internal)", 0, 0, 0, 0, 0, 0, 0,
-      PATCH_MANAGER_GEOMETRY_JOINED},
+      PATCH_MANAGER_GEOMETRY_INTERNAL},
    {"pgxp", "ON (PGXP)", 0, 0, 0, 0, 0, 0, 0, PATCH_MANAGER_GEOMETRY_PGXP}
 };
 

@@ -56,7 +56,8 @@ extern "C" {
 	 * picture begun anew */
 	void	PGXP_AllocPictures(void);
 	void	PGXP_FreePictures(void);
-	void	PGXP_PictureVertex(uint32_t value, float x, float y, float z);
+	int	PGXP_PictureFresh(uint32_t count);
+	float	PGXP_PictureVertex(uint32_t value, float x, float y, float z);
 	void	PGXP_PictureEnd(void);
 	void	PGXP_PictureBegin(void);
 	void	PGXP_PictureScale(uint32_t factor);

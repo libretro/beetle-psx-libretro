@@ -111,7 +111,10 @@ void	PGXP_GTE_CTC2(uint32_t instr, uint32_t rdVal, uint32_t rtVal);		// copy GPR
 void	PGXP_InvalidateVertexFIFO(void);
 
 void	PGXP_GTE_LWC2(uint32_t instr, uint32_t rtVal, uint32_t addr);
-void	PGXP_PictureSXY(uint32_t reg, uint32_t value);	// PGXP_MODE_PATCH: a screen position loaded	// copy memory to GTE reg
+void	PGXP_PictureLoad(uint32_t reg, uint32_t value, uint32_t addr);	// PGXP_MODE_PATCH: a screen position loaded from memory
+	void	PGXP_PictureStore(uint32_t reg, uint32_t value, uint32_t addr);	// PGXP_MODE_PATCH: a screen position stored
+	uint32_t	PGXP_VertexPushCount(void);
+	void	PGXP_PictureSXY(uint32_t reg, uint32_t value);	// PGXP_MODE_PATCH: a screen position loaded	// copy memory to GTE reg
 void	PGXP_GTE_SWC2(uint32_t instr, uint32_t rtVal, uint32_t addr);	// copy GTE reg to memory
 
 /* --- Transform-range instrumentation ---------------------------------

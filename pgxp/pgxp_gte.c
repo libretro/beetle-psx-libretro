@@ -138,6 +138,11 @@ void PGXP_InvalidateVertexFIFO(void)
 
 static uint32_t vertex_push_count, color_push_count;
 
+uint32_t PGXP_VertexPushCount(void)
+{
+	return vertex_push_count;
+}
+
 void PGXP_pushSXYZ2f(float _x, float _y, float _z, uint32_t _v)
 {
 	PGXP_value *sxy2 = ring_push(sxy_ring, &sxy_head);
@@ -407,6 +412,35 @@ void PGXP_PictureSXY(uint32_t reg, uint32_t value)
 	else
 		v.flags = 0;
 	PGXP_MTC2_int(&v, reg);
+}
+
+/* PGXP_MODE_PATCH: a screen position stored from the GTE (SWC2 of
+ * SXY0..SXY2) takes its precise vertex to memory with it, as PGXP's
+ * memory mode has it, and the GPU finds it there when the word is sent
+ * as a polygon's corner. Nothing else is followed: a word that reaches
+ * its polygon another way is looked up in the picture's table */
+void PGXP_PictureStore(uint32_t reg, uint32_t value, uint32_t addr)
+{
+	if (reg < 12 || reg > 14)
+		return;
+	Validate(gte_data(reg), value);
+	WriteMem(gte_data(reg), addr);
+}
+
+/* ... and loaded again from where one was stored (LWC2 to SXY0..SXYP),
+ * the register has its vertex back. From anywhere else, it is the one
+ * the picture last projected with the word */
+void PGXP_PictureLoad(uint32_t reg, uint32_t value, uint32_t addr)
+{
+	const PGXP_value *m;
+	if (reg < 12 || reg > 15)
+		return;
+	m = ValidateAndBorrowMem(addr, value);
+	if ((m->flags & VALID_01) == VALID_01 && m->value == value
+			&& PGXP_PictureFresh(m->count))
+		PGXP_MTC2_int(m, reg);
+	else
+		PGXP_PictureSXY(reg, value);
 }
 
 void	PGXP_GTE_LWC2(uint32_t instr, uint32_t rtVal, uint32_t addr)
