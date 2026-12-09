@@ -12,6 +12,7 @@
  * - A full table takes no more and still finds what it holds.
  * - Points of one depth apart across a pixel are two; a face's corners
  *   are chosen together, a word on two corners being two vertices.
+ * - Polygons meeting at a word meet at the first one's point.
  * - Many pictures in a row: entries of earlier ones never come back.
  *
  *   cc -std=c89 -pedantic -Wall -o pgxp_picture_test pgxp_picture_test.c */
@@ -184,6 +185,17 @@ int main(void)
       cn[1] = 0; cn[2] = 0;
       check(!pgxp_picture_corners(words, cc, cn, 3, idx),
             "one corner alone is no choice together");
+   }
+
+   {
+      /* polygons meeting at a word meet at the first one's point */
+      float x0 = 96.3f, y0 = 64.2f, x1 = 96.7f, y1 = 64.9f, xs = 1.0f, ys = 1.0f;
+      pgxp_picture_pin(&s, 0x00400060u, &x0, &y0);
+      pgxp_picture_pin(&s, 0x00400060u, &x1, &y1);
+      check(x0 == 96.3f && y0 == 64.2f && x1 == 96.3f && y1 == 64.2f,
+            "a word's later polygons meet the first at its point");
+      pgxp_picture_pin(&s, 0x7fff7fffu, &xs, &ys);
+      check(xs == 1.0f && ys == 1.0f, "a word with no vertex is left as it is");
    }
 
    /* full */

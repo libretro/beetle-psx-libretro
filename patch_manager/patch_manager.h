@@ -166,6 +166,11 @@ typedef struct patch_manager_value
  * GPU's picture by picture (PGXP_MODE_PATCH) */
 #define PATCH_MANAGER_GEOMETRY_PGXP     1u
 #define PATCH_MANAGER_GEOMETRY_INTERNAL 2u
+/* INTERNAL, and polygons that meet at a screen word meet at one point,
+ * the first drawn there setting it: for a game whose meshes must stay
+ * closed (a road of rows), not one whose models share pixels with each
+ * other */
+#define PATCH_MANAGER_GEOMETRY_JOINED   3u
 
 /* patch_manager_patch_t.flags */
 /* The game keeps the console's own time at every setting: its vertical

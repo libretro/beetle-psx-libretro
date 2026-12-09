@@ -331,7 +331,7 @@ static const patch_manager_write_t scus94300_geometry_writes[] = {
 
 static const patch_manager_value_t scus94300_geometry_values[] = {
    {"internal", "ON (Internal)", 0, 0, 0, 0, 0, 0, 0,
-      PATCH_MANAGER_GEOMETRY_INTERNAL},
+      PATCH_MANAGER_GEOMETRY_JOINED},
    {"pgxp", "ON (PGXP)", 0, 0, 0, 0, 0, 0, 0, PATCH_MANAGER_GEOMETRY_PGXP}
 };
 

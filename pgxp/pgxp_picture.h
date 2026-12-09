@@ -49,6 +49,11 @@ typedef struct pgxp_picture_entry
    float z;
    /* its place in the order the picture's vertices were projected */
    uint32_t seq;
+   /* on a word's first entry: set once a polygon has been drawn with
+    * the word, at the position kept in pin_x, pin_y (pgxp_picture_pin) */
+   uint32_t pinned;
+   float pin_x;
+   float pin_y;
 } pgxp_picture_entry;
 
 /* A vertex word's candidates, as pgxp_picture_get gives them */
@@ -168,6 +173,7 @@ static void pgxp_picture_put(pgxp_picture_state *s, uint32_t key,
          e->y   = y;
          e->z   = z;
          e->seq = t->seq++;
+         e->pinned = 0;
          t->count++;
          return;
       }
@@ -258,6 +264,50 @@ static unsigned pgxp_picture_get(const pgxp_picture_state *s, uint32_t key,
    if (!found && s->held)
       found = pgxp_picture_find(&s->table[s->build], key, c);
    return found;
+}
+
+/* A word's first entry in a table, or NULL */
+static pgxp_picture_entry *pgxp_picture_first(pgxp_picture_table *t,
+      uint32_t key)
+{
+   uint32_t i, n;
+   if (!t->entries)
+      return NULL;
+   i = pgxp_picture_hash(key);
+   for (n = 0; n < PGXP_PICTURE_SLOTS; n++, i = (i + 1) & (PGXP_PICTURE_SLOTS - 1))
+   {
+      pgxp_picture_entry *e = &t->entries[i];
+      if ((e->gen & ~PGXP_PICTURE_AMBIGUOUS) != t->gen)
+         return NULL;
+      if (e->key == key)
+         return e;
+   }
+   return NULL;
+}
+
+/* A polygon is drawn with a word's vertex at x, y. The first polygon
+ * drawn with it sets where the word is on screen for the rest of the
+ * picture: polygons that meet at a word then meet at one point, whichever
+ * of its vertices each takes its depth from, and no crack opens between
+ * them. Its candidates all lie in the word's pixel. Where the word has
+ * no entry, nothing changes */
+static void pgxp_picture_pin(pgxp_picture_state *s, uint32_t key,
+      float *x, float *y)
+{
+   pgxp_picture_entry *e = pgxp_picture_first(&s->table[s->build ^ 1u], key);
+   if (!e && s->held)
+      e = pgxp_picture_first(&s->table[s->build], key);
+   if (!e)
+      return;
+   if (e->pinned)
+   {
+      *x = e->pin_x;
+      *y = e->pin_y;
+      return;
+   }
+   e->pinned = 1;
+   e->pin_x  = *x;
+   e->pin_y  = *y;
 }
 
 /* The vertex last projected with this screen word into the picture

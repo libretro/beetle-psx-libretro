@@ -738,7 +738,7 @@ static uint32_t pgxp_picture_last_seq;
  * the one projected nearest the polygon's other corners is it: a mesh's
  * corners are projected together, another object's that lands on the
  * same pixel at another time */
-static int pgxp_picture_vertex(uint32_t offset, const uint32_t *addr,
+static int pgxp_picture_choose(uint32_t offset, const uint32_t *addr,
 		float *x, float *y, float *z)
 {
 	pgxp_picture_cand c[PGXP_PICTURE_CANDS];
@@ -829,6 +829,17 @@ static int pgxp_picture_vertex(uint32_t offset, const uint32_t *addr,
 	*x = c[k].x;
 	*y = c[k].y;
 	*z = c[k].z;
+	return 1;
+}
+
+/* ... and where the picture's polygons meet at its word */
+static int pgxp_picture_vertex(uint32_t offset, const uint32_t *addr,
+		float *x, float *y, float *z)
+{
+	if (!pgxp_picture_choose(offset, addr, x, y, z))
+		return 0;
+	if (PGXP_GetModes() & PGXP_PICTURE_JOINED)
+		pgxp_picture_pin(&pgxp_pictures, *addr, x, y);
 	return 1;
 }
 
