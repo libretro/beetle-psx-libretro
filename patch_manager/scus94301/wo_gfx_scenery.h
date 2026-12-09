@@ -58,4 +58,62 @@ static u32 wo_gfx_reach_in(s32 x, s32 y, s32 z, s32 r)
    return (u32)(x * x + y * y + z * z) <= (u32)(reach * reach);
 }
 
+/* The far track's ring with 8 MiB, and the finer bands' (primitives of
+ * ten words). A picture takes a third of the far ring at most, a quarter
+ * of the other for the finest band and an eighth for the middle one. On
+ * the six circuits a picture's far track takes some 4,000 primitives at
+ * most, the finer bands some 500 and 1,300: what does not fit is left
+ * out, and with less room the far track lost faces from one picture to
+ * the next */
+#define WO_GFX_BIG_RING_N     16384
+#define WO_GFX_BIG_FAR_RING_N 15360
+
+/* the sprites of an object whose sizes are scaled with it, at most */
+#define WO_GFX_SPRITES  128
+
+/* The bytes of each of the game's primitive types, its header of two
+ * halfwords (type, flags) included: flat, textured, Gouraud, Gouraud
+ * textured triangles and quads (1 to 8), sprites standing on or hanging
+ * from their place (10, 11: place, width, height, texture, colour),
+ * splines (20); 0 for a type it has not */
+static const unsigned char wo_gfx_prim_bytes[21] = {
+   0, 16, 28, 16, 32, 24, 36, 28, 44, 0, 16, 16,
+   0, 0, 0, 0, 0, 0, 0, 0, 56
+};
+
+/* An object drawn at 1 >> shift of its scale (its place and corners so
+ * scaled) has its sprites' sizes so scaled too: the drawer sizes a sprite
+ * by its depth, so at a quarter of the depth it would be four times too
+ * big, and replaced by one of the right size as it comes nearer. The n
+ * primitives from prim; size keeps what each sprite had, and restore puts
+ * it back. A type it does not know ends the walk. */
+static void wo_gfx_sprite_sizes(unsigned char *prim, s32 n, u32 *size,
+      u32 shift, u32 restore)
+{
+   u32 k = 0;
+   for (; n > 0 && k < WO_GFX_SPRITES; n--)
+   {
+      u32 type = prim[0] | ((u32)prim[1] << 8);
+      if (type > 20 || !wo_gfx_prim_bytes[type])
+         break;
+      if (type == 10 || type == 11)
+      {
+         unsigned short *wh = (unsigned short *)(prim + 6);
+         if (restore)
+         {
+            wh[0] = (unsigned short)size[k];
+            wh[1] = (unsigned short)(size[k] >> 16);
+         }
+         else
+         {
+            size[k] = wh[0] | ((u32)wh[1] << 16);
+            wh[0] = (unsigned short)((short)wh[0] >> shift);
+            wh[1] = (unsigned short)((short)wh[1] >> shift);
+         }
+         k++;
+      }
+      prim += wo_gfx_prim_bytes[type];
+   }
+}
+
 #endif

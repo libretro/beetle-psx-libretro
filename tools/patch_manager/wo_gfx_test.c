@@ -12,6 +12,13 @@
  * - The reach: by distance alone, the same in every direction; what is
  *   within reach at one distance is within it at every lesser one, along
  *   any line towards the camera; an object's radius widens it.
+ * - An object drawn at a quarter of its scale has its sprites' sizes
+ *   quartered with it, every sprite among its other primitives and only
+ *   their sizes, and put back as they were; a type it does not know ends
+ *   the walk without a write past it.
+ * - The far track's part of its ring with 8 MiB holds the most a picture
+ *   took on the six circuits, so no face is left out from one picture to
+ *   the next; the finer bands' parts hold theirs.
  *
  *   cc -std=c89 -pedantic -Wall -o wo_gfx_test wo_gfx_test.c && ./wo_gfx_test */
 #include <stdio.h>
@@ -132,10 +139,72 @@ static void reach_test(void)
             "an object's radius widens the reach by itself");
 }
 
+static void put16(unsigned char *p, int v)
+{
+   p[0] = (unsigned char)v;
+   p[1] = (unsigned char)(v >> 8);
+}
+
+static int get16(const unsigned char *p)
+{
+   return (short)(p[0] | (p[1] << 8));
+}
+
+static void sprite_test(void)
+{
+   /* a textured triangle, a hanging sprite, a Gouraud quad, a standing
+    * sprite, a spline, then a type the game has not */
+   static const int types[] = { 6, 11, 7, 10, 20, 9 };
+   unsigned char prims[512], was[512];
+   u32 size[WO_GFX_SPRITES];
+   unsigned i, at = 0, spr[2], ns = 0;
+   for (i = 0; i < sizeof(prims); i++)
+      prims[i] = (unsigned char)(i * 37 + 11);
+   for (i = 0; i < 6; i++)
+   {
+      put16(prims + at, types[i]);
+      if (types[i] == 10 || types[i] == 11)
+      {
+         spr[ns++] = at;
+         put16(prims + at + 6, 1200 + 100 * (int)i);
+         put16(prims + at + 8, 2603 + (int)i);
+      }
+      if (types[i] == 9)
+         break;
+      at += wo_gfx_prim_bytes[types[i]];
+   }
+   memcpy(was, prims, sizeof(prims));
+   wo_gfx_sprite_sizes(prims, 6, size, 2, 0);
+   check(get16(prims + spr[0] + 6) == 1300 / 4
+         && get16(prims + spr[0] + 8) == 2604 / 4
+         && get16(prims + spr[1] + 6) == 1500 / 4
+         && get16(prims + spr[1] + 8) == 2606 / 4,
+         "each sprite's size is quartered");
+   for (i = 0; i < sizeof(prims); i++)
+      if (prims[i] != was[i]
+            && !((i >= spr[0] + 6 && i < spr[0] + 10)
+               || (i >= spr[1] + 6 && i < spr[1] + 10)))
+         break;
+   check(i == sizeof(prims), "nothing but the sprites' sizes is written");
+   wo_gfx_sprite_sizes(prims, 6, size, 2, 1);
+   check(!memcmp(prims, was, sizeof(prims)),
+         "the sizes are put back as they were");
+}
+
+static void ring_test(void)
+{
+   check(WO_GFX_BIG_FAR_RING_N / 3 >= 4100,
+         "the far track's part holds the most a picture took");
+   check(WO_GFX_BIG_RING_N / 4 >= 600 && WO_GFX_BIG_RING_N / 8 >= 1400,
+         "the finer bands' parts hold the most a picture took");
+}
+
 int main(void)
 {
    drawn_test();
    reach_test();
+   sprite_test();
+   ring_test();
    if (wo_gfx_test_failures)
    {
       printf("wo_gfx: %d failed\n", wo_gfx_test_failures);

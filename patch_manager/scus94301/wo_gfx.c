@@ -105,8 +105,6 @@ typedef unsigned char u8;
 #define WO_GFX_RING_N      (WO_GFX_POOL_N * 4)
 #define WO_GFX_FAR_RING_N  (WO_GFX_PRIMS * 2)
 #define WO_GFX_OBJ_RING    (WO_GFX_OBJP * 2 - 0x1000)
-#define WO_GFX_BIG_RING_N     30720
-#define WO_GFX_BIG_FAR_RING_N 7680
 #define WO_GFX_BIG_OBJ_RING   (0x80000 - (WO_GFX_BIG_RING_N \
       + WO_GFX_BIG_FAR_RING_N) * 10)
 #define WO_GFX_SECS     2048
@@ -191,6 +189,9 @@ struct wo_gfx
    /* the objects the game's scenery loop drew in the picture being made,
     * by address, open addressing (0: empty) */
    u32 drawn[WO_GFX_DRAWN_N];
+   /* the sizes of the sprites of an object drawn at a smaller scale, as
+    * they were (wo_gfx_sprites) */
+   u32 spr_size[WO_GFX_SPRITES];
    /* the view's rotation and place as the track was drawn with them, for
     * the scenery's test (wo_gfx_object) */
    s16 view_rot[10];
@@ -849,6 +850,12 @@ static s32 wo_gfx_reach_of(s32 x, s32 y, s32 z, s32 r)
    return (m > z ? m : z) + r;
 }
 
+static void wo_gfx_sprites(struct wo_gfx *g, u32 obj, u32 shift, u32 restore)
+{
+   wo_gfx_sprite_sizes(*(u8 **)(obj + 0x24), *(s16 *)(obj + 0x20),
+         g->spr_size, shift, restore);
+}
+
 /* An object drawn as its distance allows: all of it within what the GTE's
  * 16 bits hold, whole and at full scale into the game's table, as the
  * scenery's loop draws its own; else at a quarter of its scale, into the
@@ -874,7 +881,9 @@ static u32 wo_gfx_obj_draw(struct wo_gfx *g, u32 obj, u32 cam, u32 a2,
       ot_was = WO_GFX_OT[buf];
       WO_GFX_OT[buf] = (u32)g->tmp_ot;
       g->half = WO_GFX_OBJ_SHIFT;
+      wo_gfx_sprites(g, obj, WO_GFX_OBJ_SHIFT, 0);
       WoDrawObj(obj, cam, a2);
+      wo_gfx_sprites(g, obj, WO_GFX_OBJ_SHIFT, 1);
       g->half = 0;
       WO_GFX_OT[buf] = ot_was;
    }
