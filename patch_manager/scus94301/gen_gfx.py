@@ -5,7 +5,8 @@ import sys
 # and the entry points the core's table of writes names, eight bytes each
 # in this order at the start of the code.
 ENTRIES = ("wo_gfx_entry_scene", "wo_gfx_entry_mid", "wo_gfx_entry_far",
-           "wo_gfx_entry_ship", "wo_gfx_entry_rot", "wo_gfx_entry_trans")
+           "wo_gfx_entry_ship", "wo_gfx_entry_rot", "wo_gfx_entry_trans",
+           "wo_gfx_entry_obj")
 
 code = open(sys.argv[1], "rb").read()
 syms = {}

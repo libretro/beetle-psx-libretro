@@ -12,6 +12,7 @@
 	.globl	wo_gfx_entry_ship
 	.globl	wo_gfx_entry_rot
 	.globl	wo_gfx_entry_trans
+	.globl	wo_gfx_entry_obj
 /* the scenery's end (0x80020648, lw v0, 0x48(gp)): from a jal */
 wo_gfx_entry_scene:
 	j	wo_gfx_scene_s
@@ -36,6 +37,11 @@ wo_gfx_entry_rot:
 /* SetTransMatrix's first word (0x800655f0), likewise */
 wo_gfx_entry_trans:
 	j	wo_gfx_trans_s
+	nop
+/* the scenery's loop's object drawer calls (0x800205e8, 0x80020620): its
+ * arguments as they are, the object's matrix set for its test */
+wo_gfx_entry_obj:
+	j	wo_gfx_scenery_obj
 	nop
 
 	.text

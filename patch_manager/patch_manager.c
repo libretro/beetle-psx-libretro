@@ -645,6 +645,7 @@ static const patch_manager_shared_t scus94301_waits = {
 #define WO_GFX_SHIP  JAL(WO_GFX_CODE + 0x18)
 #define WO_GFX_ROT   WO_J(WO_GFX_CODE + 0x20)
 #define WO_GFX_TRANS WO_J(WO_GFX_CODE + 0x28)
+#define WO_GFX_OBJ   JAL(WO_GFX_CODE + 0x30)
 
 static const patch_manager_write_t scus94301_gfx_writes[] = {
    /* lw v0, 0x48(gp), after the scenery's loop; its delay slot a nop */
@@ -666,6 +667,11 @@ static const patch_manager_write_t scus94301_gfx_writes[] = {
    {0x80021F8Cu, WO_GFX_SHIP, 0x0C004926u},
    {0x80021E60u, 0x2A221770u, 0x2A2207D0u},
    {0x80021EC8u, 0x2A2212C0u, 0x2A220640u},
+   /* the scenery's loop's object drawer calls: what the game draws is
+    * noted, so the far scenery draws the rest; an object too far for the
+    * GTE's 16 bits drawn as the far scenery is */
+   {0x800205E8u, WO_GFX_OBJ, 0x0C004926u},
+   {0x80020620u, WO_GFX_OBJ, 0x0C004926u},
    /* SetRotMatrix and SetTransMatrix: lw t0, 0(a0) and lw t0, 0x14(a0) */
    {0x80065560u, WO_GFX_ROT,   0x8C880000u},
    {0x800655F0u, WO_GFX_TRANS, 0x8C880014u}
