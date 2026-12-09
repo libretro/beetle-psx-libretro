@@ -699,6 +699,12 @@ void PGXP_PictureEnd(void)
 	pgxp_picture_end(&pgxp_pictures);
 }
 
+void PGXP_PictureBegin(void)
+{
+	if (PGXP_GetModes() & PGXP_MODE_PATCH)
+		pgxp_picture_begin(&pgxp_pictures);
+}
+
 int PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutput, int xOffs, int yOffs)
 {
 	PGXP_value* vert = PGXP_ReadCB(offset);          /* pointer to vertex */

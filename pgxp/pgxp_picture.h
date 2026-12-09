@@ -151,6 +151,14 @@ static void pgxp_picture_end(pgxp_picture_state *s)
    pgxp_picture_empty(&s->table[s->build]);
 }
 
+/* A picture begins anew (PATCH_MANAGER_GEOMETRY_PORT): the vertices made
+ * since the last picture was sent are not its own */
+static void pgxp_picture_begin(pgxp_picture_state *s)
+{
+   if (s->table[s->build].entries)
+      pgxp_picture_empty(&s->table[s->build]);
+}
+
 /* The precise vertex of a vertex word of the picture being drawn: 0 where
  * the table has none for it or it is ambiguous */
 static int pgxp_picture_get(const pgxp_picture_state *s, uint32_t key,

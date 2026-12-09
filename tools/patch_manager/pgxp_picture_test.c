@@ -75,6 +75,24 @@ int main(void)
    check(has(&s, 0x00200040u, 64.0f, 32.0f, 500.0f),
          "sending with no vertex since keeps the picture drawn");
 
+   /* a picture drawn again (FPS Unlock): what was projected before it
+    * began, from another view, neither clashes with it nor is drawn */
+   pgxp_picture_put(&s, 0x00400060u, 96.0f, 64.0f, 300.0f);
+   pgxp_picture_put(&s, 0x00500070u, 112.0f, 80.0f, 400.0f);
+   pgxp_picture_begin(&s);
+   check(has(&s, 0x00200040u, 64.0f, 32.0f, 500.0f),
+         "a picture begun leaves the drawn one alone");
+   pgxp_picture_put(&s, 0x00400060u, 96.3f, 64.2f, 310.0f);
+   pgxp_picture_end(&s);
+   check(has(&s, 0x00400060u, 96.3f, 64.2f, 310.0f),
+         "a picture begun anew has its own vertex, not a clash");
+   check(none(&s, 0x00500070u),
+         "a vertex from before the picture began is not drawn");
+   pgxp_picture_begin(&s);
+   pgxp_picture_end(&s);
+   check(has(&s, 0x00400060u, 96.3f, 64.2f, 310.0f),
+         "a picture begun with no vertex keeps the one drawn");
+
    /* full */
    for (i = 0; i < PGXP_PICTURE_SLOTS; i++)
       pgxp_picture_put(&s, 0x01000000u + i, (float)i, 1.0f, 2.0f);

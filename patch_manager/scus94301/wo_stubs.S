@@ -265,8 +265,8 @@ wo_flip2:
 	addiu	$sp, $sp, 24
 
 /* ClearOTag's return (0x80068108): in a picture between two ticks (wo_draw
- * clears its ordering table first), the weapons and particles drawn into
- * it first, as the game's logic drew them before its drawing. Its result
+ * clears its ordering table first), the picture's beginning told to the
+ * core and the weapons and particles drawn into it first, as the game's logic drew them before its drawing. Its result
  * (v0) is kept. Offset in struct wo_fps: redraw 0x0c. */
 	.globl wo_clrot
 wo_clrot:
@@ -279,7 +279,7 @@ wo_clrot:
 	nop
 1:	addiu	$sp, $sp, -24
 	sw	$ra, 16($sp)
-	jal	wo_extras
+	jal	wo_picture
 	sw	$v0, 20($sp)
 	lw	$ra, 16($sp)
 	lw	$v0, 20($sp)

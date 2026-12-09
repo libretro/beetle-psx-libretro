@@ -39,6 +39,7 @@ retro_input_state_t dbg_input_state_cb = 0;
 #include "pgxp/pgxp_mem.h"
 #include "pgxp/pgxp_state.h"
 #include "pgxp/pgxp_gte.h"
+#include "pgxp/pgxp_gpu.h"
 #include "rhi/hdr_display.h"
 #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
 #define HAVE_HDR_TRANSFORM
@@ -2003,6 +2004,7 @@ void MDFN_FASTCALL PSX_MemWrite32(int32_t timestamp, uint32_t A, uint32_t V)
       /* (after every device, whose writes it then costs nothing) */
       if(A == PATCH_MANAGER_FREE_PORT){ if (patch_manager_game()) CPU_FreeSection(V > 3 ? 1 : V, timestamp); return; }
       if(A == PATCH_MANAGER_PICTURE_PORT){ if (patch_manager_game()) GPU_Picture(V); return; }
+      if(A == PATCH_MANAGER_GEOMETRY_PORT){ if (patch_manager_game()) PGXP_PictureBegin(); return; }
    }
    if(A >= 0x1F000000 && A <= 0x1F7FFFFF)   return;
    if(A == 0xFFFE0130)                      CPU_SetBIU(PSX_CPU, V);

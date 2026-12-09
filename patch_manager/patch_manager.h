@@ -83,6 +83,14 @@ RETRO_BEGIN_DECLS
 #define PATCH_MANAGER_PICTURE_DROP  3u
 #define PATCH_MANAGER_PICTURE_CHECK 4u
 
+/* A picture's beginning, for Geometry Correction (Internal): a patch's
+ * code that has the game draw a picture again (FPS Unlock's pictures
+ * between two ticks) writes a word here before the picture's first
+ * vertex. The vertices projected before it, the tick's own drawing and
+ * logic, are then not looked at for that picture. On a console nothing
+ * answers and the write does nothing. */
+#define PATCH_MANAGER_GEOMETRY_PORT 0x1F80206Cu
+
 /* Patch memory: 1 MiB the core maps at physical 0x00800000 (0x80800000
  * cached, 0xA0800000 uncached), just past the mirrors of the console's
  * 2 MiB, while a game with patches is loaded. The game's code does not

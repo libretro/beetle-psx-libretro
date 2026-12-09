@@ -26,6 +26,8 @@ typedef short s16;
 #define HCOUNT      (*(volatile u32 *)0x1f801110)
 /* PATCH_MANAGER_IDLE_PORT of patch_manager.h */
 #define IDLE        (*(volatile u32 *)0x1f802060)
+/* PATCH_MANAGER_GEOMETRY_PORT of patch_manager.h */
+#define GEOMETRY    (*(volatile u32 *)0x1f80206c)
 
 #define FLIP        ((void (*)(void))0x8001a3c8)
 #define ClearOTag   ((void (*)(u32, u32))0x80068090)
@@ -1047,4 +1049,16 @@ EXT void wo_extras(void)
       if (parent)
          *(unsigned short *)(parent + 0x40) = flag;
    }
+}
+
+/* ---- Added after the fourth version, after every word of it, so that a
+ * savestate made in any of its code goes on where it was. ---- */
+
+/* ClearOTag's return in a picture between two ticks (wo_clrot): the
+ * picture begins, so what the tick projected is not part of it for the
+ * core's Geometry Correction; then the weapons and particles */
+EXT void wo_picture(void)
+{
+   GEOMETRY = 1;
+   wo_extras();
 }
