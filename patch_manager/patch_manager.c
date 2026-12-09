@@ -261,6 +261,79 @@ static const patch_manager_value_t scus94300_gfx_values[] = {
    {"enabled", "ON", 4, 0, 0, 0, 1, 0, 0}
 };
 
+/* Geometry Correction. The two routines that draw the course, and the
+ * four that draw what stands by it, split each face into a grid before
+ * it is projected, to hide the warp of a texture drawn without
+ * perspective: by the face's own count less its
+ * depth / 1024, so a near face more. A face nearer than the routine's near
+ * depth (its struct's +0x1c) also needs the split to be drawn at all, the
+ * pieces of one that reaches past the screen culled alone and none of
+ * them bigger than the GPU draws: those keep it. One past it is drawn
+ * whole, its count 0, as the game draws a far one: the far branch goes
+ * straight to the counts' clamp with the high count 0 (its delay slot),
+ * past the subtraction, and the near path loads the high count itself
+ * (lb, the sign-extended high byte the sra made), in a load delay slot.
+ * The first course routine keeps the low count in s4 and the high in s3,
+ * the second the other way round.
+ *
+ * And the end of the frame's ordering table being cleared (ClearOTag's
+ * jr $ra, from the game's loop and from FPS Unlock's pictures) tells the
+ * core a picture begins (PATCH_MANAGER_GEOMETRY_PORT): what the game's
+ * tick projected before FPS Unlock draws its picture is not part of it */
+/* what the code keeps: its setting, and a word to spare */
+#define RR_GEOM_PARAM 0x80820008u
+#define RR_GEOM_CODE  0x80820010u
+
+static const uint32_t scus94300_geometry_code[] = {
+   /* the frame's own table (its 704 places from the frame's +0x70):
+    * ClearOTag returns its last place's address, the frame's +0xb6c.
+    * Graphics Enhancements clears a table of its own in the picture */
+   0x3C018013u, /* lui   $at, 0x8013          */
+   0x8C210EA4u, /* lw    $at, 0x0ea4($at)     the frame */
+   0x00000000u, /* nop                        */
+   0x24210B6Cu, /* addiu $at, $at, 0x0b6c     */
+   0x14220002u, /* bne   $at, $v0, the jr     */
+   0x3C011F80u, /* lui   $at, 0x1f80          */
+   0xAC21206Cu, /* sw    $at, 0x206c($at)     a picture begins */
+   0x03E00008u, /* jr    $ra                  */
+   0x00000000u  /* nop                        */
+};
+
+static const patch_manager_write_t scus94300_geometry_writes[] = {
+   /* 0x800340cc: beqz $v1, the clamp's move $s4, $zero (was to the
+    * subtraction); move $s3, $zero (was sra $s3, $v0, 24); lb $s3,
+    * 9($s1) (was a nop) */
+   {0x80034200u, 0x10600065u, 0x10600061u},
+   {0x80034204u, 0x00009821u, 0x00029E03u},
+   {0x8003420Cu, 0x82330009u, 0x00000000u},
+   /* 0x800344e0: the same with $s3 and $s4 the other way round */
+   {0x80034610u, 0x10600065u, 0x10600061u},
+   {0x80034614u, 0x0000A021u, 0x0002A603u},
+   {0x8003461Cu, 0x82340009u, 0x00000000u},
+   /* the four routines that draw what stands by the course, their counts
+    * in $s5 and $s2 or $s4: the far branch to the clamp's move of the
+    * second count to 0, with move $s5, $zero in its delay slot (was a
+    * nop) */
+   {0x80035890u, 0x1040006Cu, 0x10400061u},
+   {0x80035894u, 0x0000A821u, 0x00000000u},
+   {0x800360F0u, 0x1040006Cu, 0x10400061u},
+   {0x800360F4u, 0x0000A821u, 0x00000000u},
+   {0x80036F8Cu, 0x1040006Cu, 0x10400061u},
+   {0x80036F90u, 0x0000A821u, 0x00000000u},
+   /* the third keeps one count, 4 less the depth / 1024, its delay slot
+    * the depth's shift: to the negu $s4 of the second, which clamps to
+    * 0, then move $s5, $zero */
+   {0x80036A4Cu, 0x1040006Au, 0x10400067u},
+   /* ClearOTag's return */
+   {0x80041960u, J(RR_GEOM_CODE), 0x03E00008u}
+};
+
+static const patch_manager_value_t scus94300_geometry_values[] = {
+   {"internal", "ON (Internal)", 0, 0, 0, 0, 0, 0, 0,
+      PATCH_MANAGER_GEOMETRY_INTERNAL},
+   {"pgxp", "ON (PGXP)", 0, 0, 0, 0, 0, 0, 0, PATCH_MANAGER_GEOMETRY_PGXP}
+};
+
 static const patch_manager_patch_t scus94300_patches[] = {
    {
       BEETLE_OPT(patch_scus94300_fps),
@@ -327,6 +400,25 @@ static const patch_manager_patch_t scus94300_patches[] = {
       RR_GFX_STATE_WORDS,
       COUNT(scus94300_gfx_values),
       COUNT(scus94300_gfx_writes)
+   },
+   {
+      BEETLE_OPT(patch_scus94300_geometry),
+      "Geometry Correction",
+      "Polygons at their exact positions and textures in perspective, "
+      "with fewer polygons where the game split them to hide the warp. "
+      "Internal does it for this game alone at a fraction of PGXP's cost, "
+      "and sets PGXP's own options aside while it is on; PGXP leaves it to "
+      "PGXP's options.",
+      scus94300_geometry_values,
+      scus94300_geometry_writes,
+      scus94300_geometry_code,
+      RR_GEOM_CODE,
+      RR_GEOM_PARAM,
+      RR_GEOM_PARAM,
+      NULL, 0,
+      COUNT(scus94300_geometry_code), 2,
+      COUNT(scus94300_geometry_values),
+      COUNT(scus94300_geometry_writes)
    }
 };
 
