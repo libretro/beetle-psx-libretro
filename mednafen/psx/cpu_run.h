@@ -740,6 +740,8 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 
                 if (PGXP_GetModes() & PGXP_MODE_GTE)
                    PGXP_GTE_MTC2(instr, val, val);
+                else if (PGXP_GetModes() & PGXP_MODE_PATCH)
+                   PGXP_PictureSXY(rd, val);
 
 		break;
 
@@ -876,6 +878,8 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in)
 
          if (PGXP_GetModes() & PGXP_MODE_GTE)
             PGXP_GTE_LWC2(instr, value, address);
+         else if (PGXP_GetModes() & PGXP_MODE_PATCH)
+            PGXP_PictureSXY(rt, value);
 
 	}
 	// GTE stuff here

@@ -694,6 +694,17 @@ void PGXP_PictureVertex(uint32_t value, float x, float y, float z)
 	pgxp_picture_put(&pgxp_pictures, value, x, y, z);
 }
 
+int PGXP_PictureLatest(uint32_t value, float *x, float *y, float *z)
+{
+	pgxp_picture_cand c;
+	if (!pgxp_picture_latest(&pgxp_pictures, value, &c))
+		return 0;
+	*x = c.x;
+	*y = c.y;
+	*z = c.z;
+	return 1;
+}
+
 void PGXP_PictureEnd(void)
 {
 	pgxp_picture_end(&pgxp_pictures);

@@ -2627,6 +2627,14 @@ static void print_for_big_ass_debugger(int32_t timestamp, uint32_t PC)
 
 static void pgxp_cop2_notify(struct lightrec_state *state, uint32_t op, uint32_t data)
 {
+	/* Geometry Correction (Internal): a screen position loaded */
+	if (PGXP_GetModes() & PGXP_MODE_PATCH) {
+		if ((op >> 26) == OP_LWC2)
+			PGXP_PictureSXY((op >> 16) & 0x1F, data);
+		else if ((op >> 26) == OP_CP2 && ((op >> 21) & 0x1F) == 0x04)
+			PGXP_PictureSXY((op >> 11) & 0x1F, data);
+		return;
+	}
 	if((op >> 26) == OP_CP2) {
 		switch ((op >> 21) & 0x1F) {
 			case 0x00: PGXP_GTE_MFC2(op, data, data); break;

@@ -52,7 +52,7 @@ typedef struct pgxp_picture_entry
 } pgxp_picture_entry;
 
 /* A vertex word's candidates, as pgxp_picture_get gives them */
-#define PGXP_PICTURE_CANDS 4u
+#define PGXP_PICTURE_CANDS 8u
 typedef struct pgxp_picture_cand
 {
    float x;
@@ -74,6 +74,11 @@ typedef struct pgxp_picture_state
    /* [build]: the picture being made; the other: the one being drawn */
    pgxp_picture_table table[2];
    unsigned build;
+   /* [build] still holds the picture sent before the one being drawn: no
+    * vertex has been made since. A game that sends its pictures again
+    * without projecting anything (paused, two buffers shown in turn)
+    * finds both */
+   unsigned held;
 } pgxp_picture_state;
 
 #define PGXP_PICTURE_AMBIGUOUS 0x80000000u
@@ -98,6 +103,7 @@ static int pgxp_picture_alloc(pgxp_picture_state *s)
       s->table[i].count = 0;
    }
    s->build = 0;
+   s->held  = 0;
    return 1;
 }
 
@@ -136,6 +142,11 @@ static void pgxp_picture_put(pgxp_picture_state *s, uint32_t key,
    uint32_t i, n, same = 0;
    if (!t->entries)
       return;
+   if (s->held)
+   {
+      pgxp_picture_empty(t);
+      s->held = 0;
+   }
    i = pgxp_picture_hash(key);
    for (n = 0; n < PGXP_PICTURE_SLOTS; n++, i = (i + 1) & (PGXP_PICTURE_SLOTS - 1))
    {
@@ -178,15 +189,16 @@ static void pgxp_picture_put(pgxp_picture_state *s, uint32_t key,
 }
 
 /* The GPU is sent a picture: the vertices made since become the ones it
- * is drawn with, and the other table is emptied for the next picture.
- * Without a vertex since the last, nothing changes (a game sending more
- * than one list for a picture) */
+ * is drawn with, and the other table, the picture before, is held until
+ * the next vertex is made. Without a vertex since the last, nothing
+ * changes (a game sending more than one list for a picture, or the same
+ * pictures again) */
 static void pgxp_picture_end(pgxp_picture_state *s)
 {
-   if (!s->table[s->build].entries || !s->table[s->build].count)
+   if (!s->table[s->build].entries || s->held || !s->table[s->build].count)
       return;
    s->build ^= 1u;
-   pgxp_picture_empty(&s->table[s->build]);
+   s->held   = 1;
 }
 
 /* A picture begins anew (PATCH_MANAGER_GEOMETRY_PORT): the vertices made
@@ -195,15 +207,14 @@ static void pgxp_picture_begin(pgxp_picture_state *s)
 {
    if (s->table[s->build].entries)
       pgxp_picture_empty(&s->table[s->build]);
+   s->held = 0;
 }
 
-/* The precise vertices of a vertex word of the picture being drawn, up
- * to PGXP_PICTURE_CANDS of them into c: their count, 0 where the table
- * has none for it or it is ambiguous */
-static unsigned pgxp_picture_get(const pgxp_picture_state *s, uint32_t key,
+/* A vertex word's precise vertices in a table, up to PGXP_PICTURE_CANDS
+ * of them into c: their count, 0 where it has none or it is ambiguous */
+static unsigned pgxp_picture_find(const pgxp_picture_table *t, uint32_t key,
       pgxp_picture_cand *c)
 {
-   const pgxp_picture_table *t = &s->table[s->build ^ 1u];
    uint32_t i, n;
    unsigned found = 0;
    if (!t->entries)
@@ -225,6 +236,52 @@ static unsigned pgxp_picture_get(const pgxp_picture_state *s, uint32_t key,
             c[found].z   = e->z;
             c[found].seq = e->seq;
             found++;
+         }
+      }
+   }
+   return found;
+}
+
+/* ... of the picture being drawn, or, without one there while the picture
+ * before is held, of that one */
+static unsigned pgxp_picture_get(const pgxp_picture_state *s, uint32_t key,
+      pgxp_picture_cand *c)
+{
+   unsigned found = pgxp_picture_find(&s->table[s->build ^ 1u], key, c);
+   if (!found && s->held)
+      found = pgxp_picture_find(&s->table[s->build], key, c);
+   return found;
+}
+
+/* The vertex last projected with this screen word into the picture
+ * being made: a game loading a screen position back into the GTE (to
+ * test which way a polygon faces) loads the one it projected last. 0
+ * where there is none */
+static int pgxp_picture_latest(const pgxp_picture_state *s, uint32_t key,
+      pgxp_picture_cand *c)
+{
+   const pgxp_picture_table *t = &s->table[s->build];
+   uint32_t i, n;
+   int found = 0;
+   if (!t->entries || s->held)
+      return 0;
+   i = pgxp_picture_hash(key);
+   for (n = 0; n < PGXP_PICTURE_SLOTS; n++, i = (i + 1) & (PGXP_PICTURE_SLOTS - 1))
+   {
+      const pgxp_picture_entry *e = &t->entries[i];
+      if ((e->gen & ~PGXP_PICTURE_AMBIGUOUS) != t->gen)
+         break;
+      if (e->key == key)
+      {
+         if (e->gen & PGXP_PICTURE_AMBIGUOUS)
+            return 0;
+         if (!found || e->seq > c->seq)
+         {
+            c->x   = e->x;
+            c->y   = e->y;
+            c->z   = e->z;
+            c->seq = e->seq;
+            found  = 1;
          }
       }
    }

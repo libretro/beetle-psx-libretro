@@ -94,7 +94,8 @@ int main(void)
       check(cands(&s, 0x00320052u, c) == 2,
             "depths more than 1/128 apart are two points");
    }
-   check(none(&s, 0x00100020u), "a sent picture retires the one before");
+   check(has(&s, 0x00100020u, 32.25f, 16.5f, 1000.0f),
+         "the picture before is held while nothing new is projected");
 
    pgxp_picture_end(&s);
    check(has(&s, 0x00200040u, 64.0f, 32.0f, 500.0f),
@@ -154,10 +155,28 @@ int main(void)
       pgxp_picture_put(&s, 0x02000000u + i, 1.0f, 1.0f, (float)i);
       pgxp_picture_end(&s);
    }
-   for (i = ok = 0; i < 999; i++)
+   for (i = ok = 0; i < 998; i++)
       ok += none(&s, 0x02000000u + i);
-   check(ok == 999 && has(&s, 0x02000000u + 999, 1.0f, 1.0f, 999.0f),
-         "only the last picture's vertices are found");
+   check(ok == 998 && has(&s, 0x02000000u + 999, 1.0f, 1.0f, 999.0f)
+         && has(&s, 0x02000000u + 998, 1.0f, 1.0f, 998.0f),
+         "only the last picture's vertices and the one before are found");
+   /* the same pictures sent again, nothing projected (paused): both kept */
+   pgxp_picture_end(&s);
+   pgxp_picture_end(&s);
+   check(has(&s, 0x02000000u + 999, 1.0f, 1.0f, 999.0f)
+         && has(&s, 0x02000000u + 998, 1.0f, 1.0f, 998.0f),
+         "pictures sent again without a vertex keep both");
+   {
+      pgxp_picture_cand c;
+      check(!pgxp_picture_latest(&s, 0x02000000u + 998, &c),
+            "the held picture is not the one being made");
+      pgxp_picture_put(&s, 0x03000000u, 5.0f, 6.0f, 7.0f);
+      pgxp_picture_put(&s, 0x03000000u, 5.5f, 6.5f, 70.0f);
+      check(none(&s, 0x02000000u + 998),
+            "a vertex made retires the picture held");
+      check(pgxp_picture_latest(&s, 0x03000000u, &c) && c.z == 70.0f,
+            "the vertex last projected with a word is the latest");
+   }
 
    pgxp_picture_free(&s);
    check(none(&s, 0x02000000u + 999), "freed tables find nothing");

@@ -59,6 +59,7 @@ extern "C" {
 	void	PGXP_PictureVertex(uint32_t value, float x, float y, float z);
 	void	PGXP_PictureEnd(void);
 	void	PGXP_PictureBegin(void);
+	int	PGXP_PictureLatest(uint32_t value, float *x, float *y, float *z);
 	void	PGXP_FreeVertexCache(void);
 	/* Bytes held by the vertex cache: 0 while its mode is off. */
 	size_t	PGXP_VertexCacheBytes(void);

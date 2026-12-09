@@ -387,6 +387,28 @@ void PGXP_GTE_CTC2(uint32_t instr, uint32_t rdVal, uint32_t rtVal)
 /* ============================================================
  * Memory Access
  * ============================================================ */
+/* PGXP_MODE_PATCH: a screen position loaded into the GTE (MTC2, LWC2 to
+ * SXY0..SXYP) gets the precise vertex the picture last projected with
+ * that word, so that NCLIP on it is precise as PGXP's memory mode has it.
+ * Without one the shadow is left invalid, and NCLIP the console's own */
+void PGXP_PictureSXY(uint32_t reg, uint32_t value)
+{
+	PGXP_value v = PGXP_value_zero;
+	float x, y, z;
+	if (reg < 12 || reg > 15)
+		return;
+	v.value = value;
+	if (PGXP_PictureLatest(value, &x, &y, &z))
+	{
+		v.x = x;
+		v.y = y;
+		v.z = (PGXP_GetModes() & PGXP_TEXTURE_CORRECTION) ? z : 1.f;
+	}
+	else
+		v.flags = 0;
+	PGXP_MTC2_int(&v, reg);
+}
+
 void	PGXP_GTE_LWC2(uint32_t instr, uint32_t rtVal, uint32_t addr)
 {
 	/* GTE_D[Rt] = Mem[addr], the entry lent */
