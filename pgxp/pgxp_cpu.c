@@ -178,7 +178,7 @@ void InvalidLoad(uint32_t addr, uint32_t code, uint32_t value)
 void InvalidStore(uint32_t addr, uint32_t code, uint32_t value)
 {
 	uint32_t reg = ((code >> 16) & 0x1F); /* The rt part of the instruction register */
-	PGXP_value* dest = ReadMem(addr);
+	PGXP_value* dest = PGXP_GetMemForWrite(addr);
 	if (dest)
 	{
 		/* Retire in place. The remaining bytes are unchanged, including
@@ -1225,7 +1225,7 @@ void PGXP_CPU_SW(uint32_t instr, uint32_t rtVal, uint32_t addr)
 
 		if ((vertex->flags & (VALID_012 | PGXP_COLOR | PGXP_DEPTH_TAGS)) == VALID_012 &&
 		    vertex->count == source->count && vertex->z == source->z)
-			vertex->z *= 1.0f / 16.0f;
+			PGXP_GetMemForWrite(addr - 4)->z *= 1.0f / 16.0f;
 	}
 }
 

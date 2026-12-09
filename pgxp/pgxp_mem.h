@@ -80,6 +80,8 @@ extern "C" {
 
    PGXP_value* GetPtr(uint32_t addr);
    PGXP_value* ReadMem(uint32_t addr);
+   /* Direct mutations must dirty their managed-state page. */
+   PGXP_value* PGXP_GetMemForWrite(uint32_t addr);
 
    void ValidateAndCopyMem(PGXP_value* dest, uint32_t addr, uint32_t value);
    /* As ValidateAndCopyMem, the entry lent rather than copied: valid
