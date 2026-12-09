@@ -353,10 +353,13 @@ static bool state_lifetime;
 
 static void apply_pgxp_settings(void)
 {
-   /* Geometry Correction (Internal): PGXP's own options set aside */
+   /* Geometry Correction (Internal): PGXP's own options set aside. Its
+    * NCLIP goes with it: the GTE's own precise screen positions decide
+    * which way a small polygon faces, as PGXP's does */
    if (patch_manager_game()
          && patch_manager_geometry() == PATCH_MANAGER_GEOMETRY_INTERNAL)
-      PGXP_SetModes(PGXP_MODE_PATCH | PGXP_TEXTURE_CORRECTION);
+      PGXP_SetModes(PGXP_MODE_PATCH | PGXP_TEXTURE_CORRECTION
+            | PGXP_NCLIP_IMPL);
    else
       PGXP_SetModes(psx_pgxp_mode | psx_pgxp_vertex_caching |
             psx_pgxp_texture_correction | psx_pgxp_nclip);

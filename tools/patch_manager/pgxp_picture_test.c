@@ -28,17 +28,25 @@ static void check(int ok, const char *what)
    }
 }
 
+/* the word has this one vertex */
 static int has(const pgxp_picture_state *s, uint32_t key, float x, float y,
       float z)
 {
-   float a = 0, b = 0, c = 0;
-   return pgxp_picture_get(s, key, &a, &b, &c) && a == x && b == y && c == z;
+   pgxp_picture_cand c[PGXP_PICTURE_CANDS];
+   return pgxp_picture_get(s, key, c) == 1
+      && c[0].x == x && c[0].y == y && c[0].z == z;
 }
 
 static int none(const pgxp_picture_state *s, uint32_t key)
 {
-   float a, b, c;
-   return !pgxp_picture_get(s, key, &a, &b, &c);
+   pgxp_picture_cand c[PGXP_PICTURE_CANDS];
+   return !pgxp_picture_get(s, key, c);
+}
+
+static unsigned cands(const pgxp_picture_state *s, uint32_t key,
+      pgxp_picture_cand *c)
+{
+   return pgxp_picture_get(s, key, c);
 }
 
 int main(void)
@@ -62,13 +70,30 @@ int main(void)
    pgxp_picture_put(&s, 0x00200040u, 64.0f, 32.0f, 500.0f);
    pgxp_picture_put(&s, 0x00300050u, 80.1f, 48.0f, 700.0f);
    pgxp_picture_put(&s, 0x00300050u, 80.4f, 48.2f, 900.0f);
+   /* one point projected twice, its depth a little apart */
+   pgxp_picture_put(&s, 0x00310051u, 81.2f, 49.1f, 1000.0f);
+   pgxp_picture_put(&s, 0x00310051u, 81.3f, 49.0f, 1005.0f);
+   /* two points, their depths further apart than 1/128 */
+   pgxp_picture_put(&s, 0x00320052u, 82.2f, 50.1f, 1000.0f);
+   pgxp_picture_put(&s, 0x00320052u, 82.3f, 50.0f, 1010.0f);
    check(has(&s, 0x00100020u, 32.25f, 16.5f, 1000.0f),
          "the next picture's vertices leave the drawn one alone");
    pgxp_picture_end(&s);
    check(has(&s, 0x00200040u, 64.0f, 32.0f, 500.0f),
          "the same vertex put twice is kept");
-   check(none(&s, 0x00300050u),
-         "two vertices with one screen word are refused");
+   {
+      pgxp_picture_cand c[PGXP_PICTURE_CANDS];
+      check(cands(&s, 0x00300050u, c) == 2 && c[0].z == 700.0f
+            && c[1].z == 900.0f && c[1].seq > c[0].seq,
+            "two vertices with one screen word are both kept, in order");
+   }
+   check(has(&s, 0x00310051u, 81.2f, 49.1f, 1000.0f),
+         "one point projected twice keeps its first");
+   {
+      pgxp_picture_cand c[PGXP_PICTURE_CANDS];
+      check(cands(&s, 0x00320052u, c) == 2,
+            "depths more than 1/128 apart are two points");
+   }
    check(none(&s, 0x00100020u), "a sent picture retires the one before");
 
    pgxp_picture_end(&s);
@@ -92,6 +117,26 @@ int main(void)
    pgxp_picture_end(&s);
    check(has(&s, 0x00400060u, 96.3f, 64.2f, 310.0f),
          "a picture begun with no vertex keeps the one drawn");
+
+   /* more candidates than kept: refused; the nearest in order */
+   for (i = 0; i <= PGXP_PICTURE_CANDS; i++)
+      pgxp_picture_put(&s, 0x00600080u, 1.0f, 1.0f, 100.0f * (float)(i + 1));
+   for (i = 0; i < 3; i++)
+      pgxp_picture_put(&s, 0x00610081u, 2.0f, 2.0f, 100.0f * (float)(i + 1));
+   pgxp_picture_end(&s);
+   check(none(&s, 0x00600080u), "more vertices on a word than kept are refused");
+   {
+      pgxp_picture_cand c[PGXP_PICTURE_CANDS];
+      uint32_t ref[2];
+      unsigned n = cands(&s, 0x00610081u, c);
+      check(n == 3, "three vertices on a word are kept");
+      ref[0] = c[2].seq + 1;
+      check(pgxp_picture_nearest(c, n, ref, 1) == 2,
+            "the candidate projected nearest the corner is picked");
+      ref[0] = 1000000u; ref[1] = c[0].seq;
+      check(pgxp_picture_nearest(c, n, ref, 2) == 0,
+            "the nearest to any corner is picked");
+   }
 
    /* full */
    for (i = 0; i < PGXP_PICTURE_SLOTS; i++)

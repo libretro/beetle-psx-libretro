@@ -705,6 +705,69 @@ void PGXP_PictureBegin(void)
 		pgxp_picture_begin(&pgxp_pictures);
 }
 
+/* The order of the vertex last given out: what a vertex word with more
+ * than one candidate is matched against when its polygon says nothing */
+static uint32_t pgxp_picture_last_seq;
+
+/* The picture's own vertex for a polygon's vertex word, at offset words
+ * into the polygon's command. Where the word has more than one candidate
+ * the one projected nearest the polygon's other corners is it: a mesh's
+ * corners are projected together, another object's that lands on the
+ * same pixel at another time */
+static int pgxp_picture_vertex(uint32_t offset, const uint32_t *addr,
+		float *x, float *y, float *z)
+{
+	pgxp_picture_cand c[PGXP_PICTURE_CANDS];
+	unsigned n = pgxp_picture_get(&pgxp_pictures, *addr, c);
+	unsigned k = 0;
+	if (!n)
+		return 0;
+	if (n > 1)
+	{
+		uint32_t ref[2 * PGXP_PICTURE_CANDS + 1];
+		unsigned nref = 0;
+		const uint32_t *base = addr - offset;
+		uint32_t cmd = offset ? base[0] >> 24 : 0;
+		/* a polygon (GP0 0x20..0x3f): its vertex words a stride apart
+		 * after the command, a colour before each with Gouraud
+		 * shading, a texture word after each when textured */
+		if (cmd >= 0x20 && cmd <= 0x3f)
+		{
+			unsigned stride = 1 + ((cmd & 0x04) ? 1 : 0) + ((cmd & 0x10) ? 1 : 0);
+			unsigned nv     = (cmd & 0x08) ? 4 : 3;
+			if ((offset - 1) % stride == 0 && (offset - 1) / stride < nv)
+			{
+				pgxp_picture_cand o[PGXP_PICTURE_CANDS];
+				unsigned j, m, pass;
+				/* the corners with one vertex; if none has, all of
+				 * the corners' candidates */
+				for (pass = 0; pass < 2 && !nref; pass++)
+					for (j = 0; j < nv; j++)
+					{
+						const uint32_t *w = base + 1 + j * stride;
+						unsigned i;
+						if (w == addr)
+							continue;
+						m = pgxp_picture_get(&pgxp_pictures, *w, o);
+						if (!pass && m == 1)
+							ref[nref++] = o[0].seq;
+						else if (pass)
+							for (i = 0; i < m && nref < 2 * PGXP_PICTURE_CANDS; i++)
+								ref[nref++] = o[i].seq;
+					}
+			}
+		}
+		if (!nref)
+			ref[nref++] = pgxp_picture_last_seq;
+		k = pgxp_picture_nearest(c, n, ref, nref);
+	}
+	pgxp_picture_last_seq = c[k].seq;
+	*x = c[k].x;
+	*y = c[k].y;
+	*z = c[k].z;
+	return 1;
+}
+
 int PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutput, int xOffs, int yOffs)
 {
 	PGXP_value* vert = PGXP_ReadCB(offset);          /* pointer to vertex */
@@ -733,7 +796,7 @@ int PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutp
 		}
 	}
 	else if ((PGXP_GetModes() & PGXP_MODE_PATCH)
-			&& pgxp_picture_get(&pgxp_pictures, psxWord,
+			&& pgxp_picture_vertex(offset, addr,
 				&pOutput->x, &pOutput->y, &pOutput->w))
 	{
 		/* The picture's own vertex for this screen word */

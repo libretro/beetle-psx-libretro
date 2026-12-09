@@ -12,11 +12,18 @@
  * other. A vertex word the table holds gets the precise vertex; any other
  * the console's own.
  *
- * Two different vertices with the same screen word in one picture make
- * the word ambiguous: it is refused, and gets the console's own vertex,
- * rather than one of them that may be the wrong one. The same vertex
- * projected again (shared corners, RTPT overlap) is the same bits and is
- * kept.
+ * Different vertices with the same screen word in one picture (far
+ * geometry converging on a pixel) are kept side by side, up to
+ * PGXP_PICTURE_CANDS of them, each with the order it was projected in;
+ * the GPU's side picks the one projected nearest the other corners of
+ * the polygon it draws (pgxp_picture_nearest). More than that make the
+ * word ambiguous: it is refused, and gets the console's own vertex. The
+ * same vertex projected again (shared corners, RTPT overlap, a split
+ * face's pieces) is kept once: the same bits, or a depth within 1/128 of
+ * the first's.
+ *
+ * A patch's code that draws a picture again can say where it begins
+ * (pgxp_picture_begin): what was projected before is then left out.
  *
  * Plain C, included by pgxp_gpu.c and by tools/pgxp_picture/test.c. The
  * tables are allocated when the mode goes on, never during play. */
@@ -40,13 +47,26 @@ typedef struct pgxp_picture_entry
    float x;
    float y;
    float z;
+   /* its place in the order the picture's vertices were projected */
+   uint32_t seq;
 } pgxp_picture_entry;
+
+/* A vertex word's candidates, as pgxp_picture_get gives them */
+#define PGXP_PICTURE_CANDS 4u
+typedef struct pgxp_picture_cand
+{
+   float x;
+   float y;
+   float z;
+   uint32_t seq;
+} pgxp_picture_cand;
 
 typedef struct pgxp_picture_table
 {
    pgxp_picture_entry *entries;
    uint32_t gen;
    uint32_t count;
+   uint32_t seq;
 } pgxp_picture_table;
 
 typedef struct pgxp_picture_state
@@ -97,6 +117,7 @@ static void pgxp_picture_free(pgxp_picture_state *s)
 static void pgxp_picture_empty(pgxp_picture_table *t)
 {
    t->count = 0;
+   t->seq   = 0;
    if (++t->gen >= PGXP_PICTURE_AMBIGUOUS)
    {
       unsigned i;
@@ -111,7 +132,8 @@ static void pgxp_picture_put(pgxp_picture_state *s, uint32_t key,
       float x, float y, float z)
 {
    pgxp_picture_table *t = &s->table[s->build];
-   uint32_t i, n;
+   pgxp_picture_entry *first = NULL;
+   uint32_t i, n, same = 0;
    if (!t->entries)
       return;
    i = pgxp_picture_hash(key);
@@ -122,19 +144,35 @@ static void pgxp_picture_put(pgxp_picture_state *s, uint32_t key,
       {
          if (t->count >= PGXP_PICTURE_FULL)
             return;
+         if (same >= PGXP_PICTURE_CANDS)
+         {
+            first->gen |= PGXP_PICTURE_AMBIGUOUS;
+            return;
+         }
          e->key = key;
          e->gen = t->gen;
          e->x   = x;
          e->y   = y;
          e->z   = z;
+         e->seq = t->seq++;
          t->count++;
          return;
       }
       if (e->key == key)
       {
-         if (e->x != x || e->y != y || e->z != z)
-            e->gen |= PGXP_PICTURE_AMBIGUOUS;
-         return;
+         /* Both lie in the screen word's pixel: within a depth's 1/128 of
+          * each other they are one point (a game projecting it twice, as
+          * the corners of a split face's pieces) and the first stands; a
+          * vertex refused would be no nearer, its pixel's corner and no
+          * depth. Further apart they are two, kept side by side */
+         float dz = e->z > z ? e->z - z : z - e->z;
+         if (e->gen & PGXP_PICTURE_AMBIGUOUS)
+            return;
+         if (dz <= z * (1.0f / 128.0f))
+            return;
+         if (!first)
+            first = e;
+         same++;
       }
    }
 }
@@ -159,13 +197,15 @@ static void pgxp_picture_begin(pgxp_picture_state *s)
       pgxp_picture_empty(&s->table[s->build]);
 }
 
-/* The precise vertex of a vertex word of the picture being drawn: 0 where
- * the table has none for it or it is ambiguous */
-static int pgxp_picture_get(const pgxp_picture_state *s, uint32_t key,
-      float *x, float *y, float *z)
+/* The precise vertices of a vertex word of the picture being drawn, up
+ * to PGXP_PICTURE_CANDS of them into c: their count, 0 where the table
+ * has none for it or it is ambiguous */
+static unsigned pgxp_picture_get(const pgxp_picture_state *s, uint32_t key,
+      pgxp_picture_cand *c)
 {
    const pgxp_picture_table *t = &s->table[s->build ^ 1u];
    uint32_t i, n;
+   unsigned found = 0;
    if (!t->entries)
       return 0;
    i = pgxp_picture_hash(key);
@@ -173,18 +213,42 @@ static int pgxp_picture_get(const pgxp_picture_state *s, uint32_t key,
    {
       const pgxp_picture_entry *e = &t->entries[i];
       if ((e->gen & ~PGXP_PICTURE_AMBIGUOUS) != t->gen)
-         return 0;
+         break;
       if (e->key == key)
       {
          if (e->gen & PGXP_PICTURE_AMBIGUOUS)
             return 0;
-         *x = e->x;
-         *y = e->y;
-         *z = e->z;
-         return 1;
+         if (found < PGXP_PICTURE_CANDS)
+         {
+            c[found].x   = e->x;
+            c[found].y   = e->y;
+            c[found].z   = e->z;
+            c[found].seq = e->seq;
+            found++;
+         }
       }
    }
-   return 0;
+   return found;
+}
+
+/* Of n candidates, the one projected nearest in order to any of the nref
+ * vertices in ref (the polygon's other corners): its index */
+static unsigned pgxp_picture_nearest(const pgxp_picture_cand *c, unsigned n,
+      const uint32_t *ref, unsigned nref)
+{
+   unsigned i, j, best = 0;
+   uint32_t best_d = 0xFFFFFFFFu;
+   for (i = 0; i < n; i++)
+      for (j = 0; j < nref; j++)
+      {
+         uint32_t d = c[i].seq > ref[j] ? c[i].seq - ref[j] : ref[j] - c[i].seq;
+         if (d < best_d)
+         {
+            best_d = d;
+            best   = i;
+         }
+      }
+   return best;
 }
 
 #endif

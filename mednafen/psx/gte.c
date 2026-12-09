@@ -1453,7 +1453,23 @@ static INLINE void TransformXY(int64_t h_div_sz, int64_t z_acc)
 
       PGXP_pushSXYZ2f(precise_x, precise_y, precise_z, value);
       if (PGXP_GetModes() & PGXP_MODE_PATCH)
+      {
+         /* Past the depth SZ3 holds, the shadow above is where the vertex
+          * truly is, but the console drew it with its depth clamped to
+          * 0xffff, up to many pixels from there, and a game can rely on
+          * that (a sky's corners). The vertex the picture gets is the
+          * console's, with that depth for its perspective as well */
+         if (z_acc >= (INT64_C(65536) << 12))
+         {
+            float clamp_h_div_sz = pgxp_precise_h_div_sz(65535.0f);
+            precise_z = 65535.0f;
+            precise_x = float_max(-0x400, float_min(
+                     fofx + ((float)IR1 * clamp_h_div_sz) * aspect, 0x3ff));
+            precise_y = float_max(-0x400, float_min(
+                     fofy + ((float)IR2 * clamp_h_div_sz), 0x3ff));
+         }
          PGXP_PictureVertex(value, precise_x, precise_y, precise_z);
+      }
    }
 }
 
