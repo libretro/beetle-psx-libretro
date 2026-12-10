@@ -223,6 +223,14 @@ static void test_reset_and_modes(void)
    PGXP_GetVertex(0, &word, &vertex, 0, 0);
    check(vertex.x == 12.f && vertex.y == 34.f && !vertex.valid_w,
          "off-to-on refuses pre-disable memory precision with equal native word");
+   seed(1, word, 12.25f, 34.75f, 8.f);
+   WriteMem(&CPU_reg[1], 0x10000);
+   PGXP_SetModes(PGXP_MODE_MEMORY | PGXP_TEXTURE_CORRECTION | PGXP_DEPTH_BUFFER);
+   PGXP_CPU_LW(itype(0, 2, 0), word, 0x10000);
+   PGXP_WriteCB(&CPU_reg[2], 0);
+   PGXP_GetVertex(0, &word, &vertex, 0, 0);
+   check(vertex.x == 12.f && vertex.y == 34.f && !vertex.valid_w,
+         "projection-policy change retires old precision through the consumer");
 }
 
 static void test_texture_modes(void)
