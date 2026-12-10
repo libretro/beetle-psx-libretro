@@ -39,10 +39,10 @@ static void apply_modes(uint32_t new_modes)
 {
 	uint32_t old_modes = gMode;
 	uint32_t tracking_modes = PGXP_MODE_MEMORY | PGXP_MODE_CPU | PGXP_MODE_GTE |
-		PGXP_TEXTURE_CORRECTION;
+		PGXP_TEXTURE_CORRECTION | PGXP_DEPTH_BUFFER;
 
 	/* Disabled tracking cannot describe intervening native writes. Texture
-	 * correction also changes whether producers retain depth or unit W. */
+	 * correction and depth testing can change the projected vertex data. */
 	if ((old_modes ^ new_modes) & tracking_modes)
 		PGXP_Init();
 	gMode = new_modes;

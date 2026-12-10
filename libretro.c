@@ -347,6 +347,7 @@ int psx_pgxp_2d_tol;
 unsigned int psx_pgxp_vertex_caching;
 unsigned int psx_pgxp_texture_correction;
 unsigned int psx_pgxp_nclip;
+bool psx_pgxp_depth_buffer;
 bool psx_pgxp_gl_line_expansion;
 
 static bool state_lifetime;
@@ -361,8 +362,11 @@ static void apply_pgxp_settings(void)
       PGXP_SetModes(PGXP_MODE_PATCH | PGXP_TEXTURE_CORRECTION
             | PGXP_NCLIP_IMPL);
    else
-      PGXP_SetModes(psx_pgxp_mode ? psx_pgxp_mode | psx_pgxp_vertex_caching |
-            psx_pgxp_texture_correction | psx_pgxp_nclip : PGXP_MODE_NONE);
+     PGXP_SetModes(psx_pgxp_mode ? psx_pgxp_mode | psx_pgxp_vertex_caching |
+           psx_pgxp_texture_correction | psx_pgxp_nclip |
+           (psx_pgxp_depth_buffer && psx_pgxp_texture_correction &&
+            rhi_intf_is_type() != RHI_SOFTWARE ?
+            PGXP_DEPTH_BUFFER : 0) : PGXP_MODE_NONE);
    PGXP_StateEnable(state_lifetime && PGXP_GetModes());
 }
 
@@ -5925,6 +5929,13 @@ static void check_variables(bool startup)
       psx_pgxp_texture_correction = PGXP_MODE_NONE;
    // \iCB
 
+   if (startup)
+   {
+      var.key = BEETLE_OPT(pgxp_depth_buffer);
+      psx_pgxp_depth_buffer = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) &&
+            var.value && strcmp(var.value, "enabled") == 0;
+   }
+
    var.key = BEETLE_OPT(pgxp_nclip);
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
@@ -7087,6 +7098,9 @@ bool retro_load_game(const struct retro_game_info *info)
       replace_software_surface(NULL);
 
    update_resolution_visibility(true);
+
+   /* The effective renderer can differ after a hardware fallback. */
+   apply_pgxp_settings();
 
    /* Hide irrelevant core options */
    switch (rhi_intf_is_type())
