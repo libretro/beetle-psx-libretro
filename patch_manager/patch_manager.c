@@ -1203,6 +1203,18 @@ static const patch_manager_value_t slus00214_gfx_values[] = {
    {"enabled", "ON", 4, 0, 0, 0, 1, 0, 0}
 };
 
+/* Geometry Correction: what the game copies a polygon's corners with
+ * keeps them known for the vertices they are, as Wipeout's and Ridge
+ * Racer's: scus94301/gen_geom.py says how, and makes the code and the
+ * writes */
+#include "slus00214/rrr_geom_code.h"
+
+static const patch_manager_value_t slus00214_geometry_values[] = {
+   {"internal", "ON (Internal)", 0, 0, 0, 0, 0, 0, 0,
+      PATCH_MANAGER_GEOMETRY_INTERNAL},
+   {"pgxp", "ON (PGXP)", 0, 0, 0, 0, 0, 0, 0, PATCH_MANAGER_GEOMETRY_PGXP}
+};
+
 static const patch_manager_patch_t slus00214_patches[] = {
    {
       BEETLE_OPT(patch_slus00214_fps),
@@ -1270,6 +1282,28 @@ static const patch_manager_patch_t slus00214_patches[] = {
       RRR_GFX_STATE_WORDS,
       COUNT(slus00214_gfx_values),
       COUNT(slus00214_gfx_writes)
+   },
+   {
+      BEETLE_OPT(patch_slus00214_geometry),
+      "Geometry Correction",
+      "Polygons at their exact positions and textures in perspective. "
+      "Internal does it for this game alone at a fraction of PGXP's cost, "
+      "and sets PGXP's own options aside while it is on; PGXP leaves it to "
+      "PGXP's options.",
+      slus00214_geometry_values,
+      slus00214_geometry_writes,
+      rrr_geom_code,
+      RRR_GEOM_CODE,
+      RRR_GEOM_PARAM,
+      RRR_GEOM_PARAM,
+      NULL, 0,
+      COUNT(rrr_geom_code), 2,
+      COUNT(slus00214_geometry_values),
+      COUNT(slus00214_geometry_writes),
+      NULL, 0, 0,
+      0, NULL, 0,
+      NULL,
+      NULL, 0
    }
 };
 

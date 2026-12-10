@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Makes scus94301/wo_geom_code.h: Wipeout's Geometry Correction writes.
+"""Makes the Geometry Correction writes of the games that copy a
+polygon's corners through CPU registers: scus94301/wo_geom_code.h
+(Wipeout) and slus00214/rrr_geom_code.h (Ridge Racer Revolution).
 
 Wipeout projects a vertex into a list of its own (SWC2 of SXY0..2), and
 copies it from there into each polygon it is a corner of through a CPU
@@ -29,13 +31,26 @@ leads into the group, its first two words are no branches nor a delay
 slot, and $at, which the code uses, is not read after it before it is
 written.
 
-usage: gen_geom.py RAM out.h
+Ridge Racer Revolution (slus00214) copies the same way in its face
+routines (0x80052000..0x80057000, a polygon in $a2 or $a3), and its
+strip as Ridge Racer's does: see build().
+
+usage: gen_geom.py scus94301|slus00214 RAM out.h
   RAM: the console's 2 MiB of main RAM with a race loaded, or a
   savestate of this core made there (uncompressed)."""
 import struct,sys
-d=open(sys.argv[1],'rb').read()
+GAMES={
+ # the renderer's range, the registers a polygon is addressed by, where
+ # the code goes and the word it keeps SXY0 in, the names in the header
+ 'scus94301': dict(range=(0x80010000,0x80015000), prims=(18,19), code=0x80820010, save=0x000C,
+                   name='wo_geom_code', macro='WO_GEOM', writes='scus94301_geometry_writes'),
+ 'slus00214': dict(range=(0x80052000,0x80057000), prims=(6,7), code=0x80830010, save=0x000C,
+                   name='rrr_geom_code', macro='RRR_GEOM', writes='slus00214_geometry_writes'),
+}
+GAME=sys.argv[1]; G=GAMES[GAME]
+d=open(sys.argv[2],'rb').read()
 if d[:8]==b'MDFNSVST': d=d[0xA6:]
-A0,A1=0x80010000,0x80015000
+A0,A1=G['range']
 def W(pc): return struct.unpack_from('<I',d,pc-0x80000000)[0]
 def dec(x):
     op=x>>26; rs=(x>>21)&31; rt=(x>>16)&31; rd=(x>>11)&31; imm=x&0xffff; s=imm-0x10000 if imm&0x8000 else imm
@@ -76,7 +91,7 @@ def source(pc,reg):
 sites=[]; pc=A0
 while pc<A1:
     x=W(pc); op,rs,rt,rd,s=dec(x)
-    if op==0x2B and rs in (18,19) and rt!=0:
+    if op==0x2B and rs in G['prims'] and rt!=0:
         # gather group within next 12 instrs
         grp=[]
         for q in range(pc,pc+48,4):
@@ -84,13 +99,15 @@ while pc<A1:
             if o2==0x2B and r2==rs:
                 src=source(q,t2)
                 if src: grp.append((q,t2,s2,src))
-        offs=[g[2] for g in grp]
-        if len(grp)>=3 and len(set(offs))==len(offs) and min(offs)==8 and len(set(b-a for a,b in zip(offs,offs[1:])))==1 and (offs[1]-offs[0]) in (8,12,16):
-            grp=grp[:4] if len(grp)>=4 and offs[3]-offs[2]==offs[1]-offs[0] else grp[:3]
-            sites.append((rs,grp)); pc=grp[-1][0]+4; continue
+        done=False
+        for k in (4,3):
+            g2=grp[:k]; offs=[g[2] for g in g2]
+            if len(g2)==k and offs[0]==8 and len(set(b-a for a,b in zip(offs,offs[1:])))==1 and (offs[1]-offs[0]) in (4,8,12,16,20):
+                sites.append((rs,g2)); pc=g2[-1][0]+4; done=True; break
+        if done: continue
     pc+=4
 # ---- the patch ----
-CODE=0x80820010; SAVE_HI=0x8082; SAVE_LO=0x000C
+CODE=G['code']; SAVE_HI=CODE>>16; SAVE_LO=G['save']
 def J(a): return 0x08000000|((a>>2)&0x3ffffff)
 def lwc2(r,off,b): return 0xC8000000|(b<<21)|(r<<16)|(off&0xffff)
 def swc2(r,off,b): return 0xE8000000|(b<<21)|(r<<16)|(off&0xffff)
@@ -137,36 +154,50 @@ def build():
         a=cave(first,first+8,prim,[(b,so,o) for q,t,o,(lq,b,so) in grp])
         wr.append((first,J(a),W(first)))
         for q,t,o,src in grp[1:]: wr.append((q,0,W(q)))
-    # the course's pieces: 0x80011fec stores $a0..$a3, which each of its
-    # callers loads from the scratch pad's vertices; they pass where
-    # the vertices are instead
-    sub=0x80011fec; calls=[pc for pc in range(A0,A1,4) if W(pc)==0x0C000000|((sub>>2)&0x3ffffff)]
-    good=True
-    for c in calls:
-        pat=[(c-12,4),(c-8,5),(c-4,6),(c+4,7)]
-        for q,reg in pat:
-            op,rs,rt,rd,s=dec(W(q))
-            if not (op==0x23 and rt==reg and rs==30): good=False
-    others=[pc for pc in range(0x80010000,0x80070000,4) if target(pc,W(pc))==sub and pc not in calls]
-    if good and not others and at_safe(sub):
+    calls=[]
+    if GAME=='scus94301':
+        # the course's pieces: 0x80011fec stores $a0..$a3, which each of its
+        # callers loads from the scratch pad's vertices; they pass where
+        # the vertices are instead
+        sub=0x80011fec; calls=[pc for pc in range(A0,A1,4) if W(pc)==0x0C000000|((sub>>2)&0x3ffffff)]
+        good=True
         for c in calls:
-            for q,reg in [(c-12,4),(c-8,5),(c-4,6),(c+4,7)]:
+            pat=[(c-12,4),(c-8,5),(c-4,6),(c+4,7)]
+            for q,reg in pat:
                 op,rs,rt,rd,s=dec(W(q))
-                wr.append((q,0x24000000|(rs<<21)|(rt<<16)|(s&0xffff),W(q)))   # addiu reg, fp, off
-        a=cave(sub,sub+8,19,[(4,0,8),(5,0,16),(6,0,24),(7,0,32)])
-        wr.append((sub,J(a),W(sub)))
-        for q in (sub+4,sub+8,sub+12): wr.append((q,0,W(q)))
-    else: skipped.append(sub)
+                if not (op==0x23 and rt==reg and rs==30): good=False
+        others=[pc for pc in range(0x80010000,0x80070000,4) if target(pc,W(pc))==sub and pc not in calls]
+        if good and not others and at_safe(sub):
+            for c in calls:
+                for q,reg in [(c-12,4),(c-8,5),(c-4,6),(c+4,7)]:
+                    op,rs,rt,rd,s=dec(W(q))
+                    wr.append((q,0x24000000|(rs<<21)|(rt<<16)|(s&0xffff),W(q)))   # addiu reg, fp, off
+            a=cave(sub,sub+8,19,[(4,0,8),(5,0,16),(6,0,24),(7,0,32)])
+            wr.append((sub,J(a),W(sub)))
+            for q in (sub+4,sub+8,sub+12): wr.append((q,0,W(q)))
+        else: skipped.append(sub)
+    if GAME=='slus00214':
+        # the strip (0x800535xx): each face's first and third corners are
+        # the two points before, copied from where SWC2 left them with
+        # $t6 and $t7, which nothing reads after. Through SXY2 instead,
+        # which holds the second of them already and holds it again
+        # after: lwc2 14, 316($a0); swc2 14, 8($a3); lwc2 14, 320($a0);
+        # swc2 14, 24($a3)
+        a=0x80053944
+        want=[0x8C8E013C,0x8C8F0140,0xACEE0008,0xACEF0018]
+        if [W(a+4*i) for i in range(4)]==want and not any(t in targets for t in range(a+4,a+16,4)) and W(0x800538E8)==lwc2(14,0x140,4):
+            for i,n in enumerate([lwc2(14,0x13C,4),swc2(14,8,7),lwc2(14,0x140,4),swc2(14,0x18,7)]): wr.append((a+4*i,n,want[i]))
+        else: skipped.append(a)
     return code,sorted(wr),skipped,calls
 if __name__=='__main__':
     code,wr,skipped,calls=build()
     print('code words',len(code),'writes',len(wr),'skipped',[hex(s) for s in skipped],'calls',len(calls))
-    if len(sys.argv)>2:
-        o=open(sys.argv[2],'w')
+    if len(sys.argv)>3:
+        o=open(sys.argv[3],'w')
         o.write('/* Made by gen_geom.py from the game\'s own code: do not edit. */\n')
-        o.write('#define WO_GEOM_PARAM 0x80820008u\n#define WO_GEOM_CODE  0x%08Xu\n\n'%CODE)
-        o.write('static const uint32_t wo_geom_code[] = {\n')
+        o.write('#define %s_PARAM 0x%08Xu\n#define %s_CODE  0x%08Xu\n\n'%(G['macro'],(CODE&~0xFFFF)|8,G['macro'],CODE))
+        o.write('static const uint32_t %s[] = {\n'%G['name'])
         for i in range(0,len(code),4): o.write('   '+' '.join('0x%08Xu,'%w for w in code[i:i+4])+'\n')
-        o.write('};\n\nstatic const patch_manager_write_t scus94301_geometry_writes[] = {\n')
+        o.write('};\n\nstatic const patch_manager_write_t %s[] = {\n'%G['writes'])
         for a,n,old in wr: o.write('   {0x%08Xu, 0x%08Xu, 0x%08Xu},\n'%(a,n,old))
         o.write('};\n')
