@@ -53,6 +53,12 @@ $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
    -o tools/patch_manager/pgxp_picture_test tools/patch_manager/pgxp_picture_test.c
 ${RUN:-} tools/patch_manager/pgxp_picture_test
 
+# Geometry Correction's writes for the games that copy corners through
+# CPU registers (Wipeout, Ridge Racer Revolution)
+$CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} -I. \
+   -o tools/patch_manager/geom_writes_test tools/patch_manager/geom_writes_test.c
+${RUN:-} tools/patch_manager/geom_writes_test
+
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 HOST="$(pwd)/$HOST"

@@ -21,9 +21,10 @@ and rewrites each group of them:
   each corner through it from where the lw took it;
 - the mtc2 of such a register into SXY0..2, which the game does to see
   which way a face looks (NCLIP): lwc2 from where the lw took it;
-- 0x80011fec, which stores $a0..$a3 for its 32 callers (the course's
-  pieces): the callers pass where the vertices are (addiu in place of
-  lw), and the routine's four sw become the same code.
+- 0x80011fec and 0x800123fc, which store $a0..$a3 for their 32 and 4
+  callers (the course's pieces): the callers pass where the vertices
+  are (addiu in place of lw), and the routine's four sw become the same
+  code.
 
 A group is left alone, and named, unless: nothing between a lw and the
 group changes the register it loaded from or the polygon's, no branch
@@ -156,26 +157,44 @@ def build():
         for q,t,o,src in grp[1:]: wr.append((q,0,W(q)))
     calls=[]
     if GAME=='scus94301':
-        # the course's pieces: 0x80011fec stores $a0..$a3, which each of its
-        # callers loads from the scratch pad's vertices; they pass where
-        # the vertices are instead
-        sub=0x80011fec; calls=[pc for pc in range(A0,A1,4) if W(pc)==0x0C000000|((sub>>2)&0x3ffffff)]
-        good=True
-        for c in calls:
-            pat=[(c-12,4),(c-8,5),(c-4,6),(c+4,7)]
-            for q,reg in pat:
-                op,rs,rt,rd,s=dec(W(q))
-                if not (op==0x23 and rt==reg and rs==30): good=False
-        others=[pc for pc in range(0x80010000,0x80070000,4) if target(pc,W(pc))==sub and pc not in calls]
-        if good and not others and at_safe(sub):
-            for c in calls:
+        # Routines that store $a0..$a3 as a polygon's corners for their
+        # callers, each of which loads them from the vertices' list (lw
+        # $a0..$a2 before the jal, $a3 in its delay slot): the callers
+        # pass where the vertices are instead (addiu in place of lw), and
+        # the routine's four sw become the code. 0x80011fec is the
+        # course's pieces', 0x800123fc the pieces' of a face cut in four
+        for sub,stores,prim in ((0x80011fec,(0x80011fec,0x80011ff0,0x80011ff4,0x80011ff8),19),
+                                (0x800123fc,(0x8001240c,0x80012410,0x80012414,0x8001241c),12)):
+            sc=[pc for pc in range(A0,A1,4) if W(pc)==0x0C000000|((sub>>2)&0x3ffffff)]
+            good=bool(sc)
+            for c in sc:
                 for q,reg in [(c-12,4),(c-8,5),(c-4,6),(c+4,7)]:
-                    op,rs,rt,rd,s=dec(W(q))
-                    wr.append((q,0x24000000|(rs<<21)|(rt<<16)|(s&0xffff),W(q)))   # addiu reg, fp, off
-            a=cave(sub,sub+8,19,[(4,0,8),(5,0,16),(6,0,24),(7,0,32)])
-            wr.append((sub,J(a),W(sub)))
-            for q in (sub+4,sub+8,sub+12): wr.append((q,0,W(q)))
-        else: skipped.append(sub)
+                    op,rs,rt,rd,sv=dec(W(q))
+                    if not (op==0x23 and rt==reg and rs not in (4,5,6,7)): good=False
+                # nothing after the call reads them before it writes them
+                for reg in (4,5,6,7):
+                    for z in range(c+8,c+8+4*24,4):
+                        if reads(W(z),reg): good=False; break
+                        if writes(W(z))==reg: break
+                    else: good=False
+            for i,q in enumerate(stores):
+                op,rs,rt,rd,sv=dec(W(q))
+                if not (op==0x2B and rs==prim and rt==4+i and sv==8+8*i): good=False
+            # nor does the routine, but to store them
+            for z in range(sub,stores[-1]+4,4):
+                if z not in stores and any(reads(W(z),r) for r in (4,5,6,7)): good=False
+            if stores[1]!=stores[0]+4 or isbr(W(stores[0]-4)) or any(t in targets for t in range(stores[0]+4,stores[-1]+4,4)): good=False
+            others=[pc for pc in range(0x80010000,0x80070000,4) if target(pc,W(pc))==sub and pc not in sc]
+            if good and not others and at_safe(stores[0]):
+                for c in sc:
+                    for q,reg in [(c-12,4),(c-8,5),(c-4,6),(c+4,7)]:
+                        op,rs,rt,rd,sv=dec(W(q))
+                        wr.append((q,0x24000000|(rs<<21)|(rt<<16)|(sv&0xffff),W(q)))   # addiu reg, base, off
+                a=cave(stores[0],stores[0]+8,prim,[(4,0,8),(5,0,16),(6,0,24),(7,0,32)])
+                wr.append((stores[0],J(a),W(stores[0])))
+                for q in stores[1:]: wr.append((q,0,W(q)))
+                calls+=sc
+            else: skipped.append(sub)
     if GAME=='slus00214':
         # the strip (0x800535xx): each face's first and third corners are
         # the two points before, copied from where SWC2 left them with
