@@ -1192,9 +1192,10 @@ static const patch_manager_write_t slus00214_gfx_writes[] = {
 };
 
 /* Where earlier versions of the code were kept: the first made the
- * cells' list anew each picture */
+ * cells' list anew each picture, the second did not tell the core its
+ * far block's scale (PATCH_MANAGER_GEOMETRY_SCALE_PORT) */
 static const uint32_t slus00214_gfx_old_code[] = {
-   0x80888000u
+   0x80888000u, 0x80890000u
 };
 
 /* The setting is the zones either way of the camera's that are drawn;
@@ -1281,7 +1282,12 @@ static const patch_manager_patch_t slus00214_patches[] = {
       COUNT(rrr_gfx_code),
       RRR_GFX_STATE_WORDS,
       COUNT(slus00214_gfx_values),
-      COUNT(slus00214_gfx_writes)
+      COUNT(slus00214_gfx_writes),
+      NULL, 0, 0,
+      /* its far block's ordering table, in what it keeps, is in the
+       * game's picture: a savestate from an earlier version goes on with
+       * it rather than clear it under the picture being drawn */
+      PATCH_MANAGER_STATE_KEPT
    },
    {
       BEETLE_OPT(patch_slus00214_geometry),

@@ -43,6 +43,10 @@ typedef unsigned char u8;
 /* the game's: the list, a cell's zone, the course's routine, what stands
  * by it, the cars, the view into the GTE, a rotation of a vector of 32
  * bits */
+/* PATCH_MANAGER_GEOMETRY_SCALE_PORT of patch_manager.h: the factor the
+ * depths projected from now on are to the game's view's, for the core's
+ * Geometry Correction */
+#define GEOMETRY_SCALE (*(volatile u32 *)0x1f802070)
 #define CellsMake   ((void (*)(s32, s32))0x80042f7c)
 #define CellZone    ((s32 (*)(s32, s32))0x8002dd6c)
 #define CourseDraw  ((void (*)(u32, s32 *, s32))0x80052db0)
@@ -414,11 +418,15 @@ static void rrr_gfx_far_block(u32 end)
     * where the one meets the other */
    rrr_gfx.far = 431u << (shift - 1);
    SetRotMatrix(VIEW);
+   /* the depths projected from here are half the game's view's: the
+    * core's Geometry Correction keeps them as they would be in it */
+   GEOMETRY_SCALE = 2;
    rrr_gfx_course(rrr_gfx.half, rrr_gfx.cells, end - FAR_ROOM);
    for (i = 0; i < 32; i++)
       ROWS[i] = rrr_gfx.game_rows[i] | rrr_gfx.more_rows[i];
    RoadsideDraw();
    CarsDraw();
+   GEOMETRY_SCALE = 1;
    rrr_gfx.far = 0;
    CTX_OT      = keep_ot;
    for (i = 0; i < 5; i++)
