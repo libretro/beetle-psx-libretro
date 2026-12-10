@@ -341,10 +341,20 @@ static unsigned pgxp_picture_nearest(const pgxp_picture_cand *c, unsigned n,
  * past this many candidates' combinations are left to one at a time */
 #define PGXP_PICTURE_COMBOS 64u
 
+/* A corner projected this many vertices or more from every other corner
+ * of its polygon was not projected with them */
+#define PGXP_PICTURE_APART 64u
+
 /* Of a polygon's nv corners, each with cn[j] candidates in cc[j] (none:
  * the corner takes no part), the candidates that together lie nearest
  * in projection order: each corner's distance to its nearest other
- * corner, summed, is least. A mesh projects a face's corners together,
+ * corner, summed, is least. A face that joins two meshes (a course's
+ * edge to what stands beside it) has a corner projected long before or
+ * after the others, and there the order says nothing: between a corner's
+ * candidates that are all PGXP_PICTURE_APART from the rest, the polygon
+ * that is least deep from its nearest corner to its farthest is the one,
+ * a face being small beside the distance between two things that share
+ * a pixel. A mesh projects a face's corners together,
  * a column's rows one after the other; another object on the same pixel
  * was projected at another time. A word on two corners (a face so far
  * away that two rows share a pixel) is two vertices, in the order they
@@ -355,6 +365,7 @@ static int pgxp_picture_corners(const uint32_t *words,
 {
    unsigned j, i, t, combos = 1, parts = 0, best = 0;
    uint32_t best_cost = 0xFFFFFFFFu;
+   float best_spread = 0.0f;
    for (j = 0; j < nv; j++)
       if (cn[j])
       {
@@ -369,6 +380,7 @@ static int pgxp_picture_corners(const uint32_t *words,
    {
       unsigned rem = t, ok = 1;
       uint32_t cost = 0;
+      float lo = 0.0f, hi = 0.0f, spread;
       for (j = 0; j < nv; j++)
          if (cn[j])
          {
@@ -401,12 +413,19 @@ static int pgxp_picture_corners(const uint32_t *words,
             if (e < nearest)
                nearest = e;
          }
-         cost += nearest;
+         /* past the mesh's own reach no order is nearer than another */
+         cost += nearest < PGXP_PICTURE_APART ? nearest : PGXP_PICTURE_APART;
+         if (lo == 0.0f || cc[j][idx[j]].z < lo)
+            lo = cc[j][idx[j]].z;
+         if (cc[j][idx[j]].z > hi)
+            hi = cc[j][idx[j]].z;
       }
-      if (cost < best_cost)
+      spread = hi - lo;
+      if (cost < best_cost || (cost == best_cost && spread < best_spread))
       {
-         best_cost = cost;
-         best      = t;
+         best_cost   = cost;
+         best_spread = spread;
+         best        = t;
       }
    }
    if (best_cost == 0xFFFFFFFFu)

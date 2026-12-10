@@ -168,6 +168,7 @@ int main(void)
       static const uint32_t twice[3] = { 0x00640096u, 0x006500a4u, 0x00640096u };
       pgxp_picture_cand cc[3][PGXP_PICTURE_CANDS];
       unsigned cn[3], idx[3];
+      memset(cc, 0, sizeof(cc));
       cc[0][0].seq = 629u; cc[0][1].seq = 630u; cn[0] = 2;
       cc[1][0].seq = 631u; cc[1][1].seq = 632u; cn[1] = 2;
       cc[2][0].seq = 951u; cn[2] = 1;
@@ -181,6 +182,19 @@ int main(void)
       check(pgxp_picture_corners(twice, cc, cn, 3, idx)
             && idx[0] == 0 && idx[2] == 1,
             "one word on two corners is two vertices, in order");
+      /* a face between two meshes: its first corner's two candidates
+       * were both projected long before the other corners, and the one
+       * at their depth is it (Wipeout, a trackside light's face) */
+      cc[0][0].seq = 42u; cc[0][0].z = 17831.6f;
+      cc[0][1].seq = 73u; cc[0][1].z = 25050.8f; cn[0] = 2;
+      cc[1][0].seq = 556u; cc[1][0].z = 17494.7f; cn[1] = 1;
+      cc[2][0].seq = 557u; cc[2][0].z = 18165.5f; cn[2] = 1;
+      check(pgxp_picture_corners(words, cc, cn, 3, idx) && idx[0] == 0,
+            "a corner projected apart from the rest is the one at their depth");
+      /* within a mesh's reach the order still decides, whatever the depth */
+      cc[0][0].seq = 500u; cc[0][1].seq = 553u;
+      check(pgxp_picture_corners(words, cc, cn, 3, idx) && idx[0] == 1,
+            "a corner projected with the rest is the one nearest in order");
       cn[1] = 0; cn[2] = 0;
       check(!pgxp_picture_corners(words, cc, cn, 3, idx),
             "one corner alone is no choice together");
