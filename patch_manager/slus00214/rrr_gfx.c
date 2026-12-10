@@ -94,6 +94,16 @@ typedef unsigned char u8;
 #define FAN_MAX     320
 #define MORE_MAX    256
 #define CELLS_MAX   (LIST_SIZE + MORE_MAX)
+/* The blocks whose reach is kept, and the unit it is kept in */
+#define RAD_MAX     512
+#define RAD_UNIT    512
+#define RAD_ALL     255
+/* Where each block's quads are, by its number (the context's +8). A
+ * block is runs of quads: a kind and a count, 16 bits each, then so many
+ * quads of the kind's size, to a count of 0. A quad begins with its four
+ * corners from the cell's corner: x and y, 16 bits each, of each, then
+ * the four depths; some kinds have four more corners 24 bytes on */
+#define BLOCK_QUADS (*(const u8 * const **)(CTX + 8))
 
 struct rrr_gfx
 {
@@ -139,6 +149,14 @@ struct rrr_gfx
    u32 cand_d;
    s32 cand_zone;
    u32 cand_blocks;
+   /* Each block's reach from its cell's corner, the furthest corner of
+    * its quads, in units of RAD_UNIT rounded up, plus 1 (0: not worked
+    * out yet, RAD_ALL: not known, the block always drawn); for the
+    * course whose blocks rad_blocks and map rad_map are. After all an
+    * earlier version kept, which had nothing here */
+   u32 rad_blocks;
+   u32 rad_map;
+   u8 rad[RAD_MAX];
 };
 extern struct rrr_gfx rrr_gfx;
 /* rrr_gfx.ld puts rrr_gfx_far 12 bytes in, and the code after 0x8000 */
@@ -385,6 +403,100 @@ static void rrr_gfx_course(s32 *list, u32 count, u32 end)
    }
 }
 
+/* A quad's size by its kind (the game's routines by kind, 0x800755f0);
+ * with 0x80 where it has the second four corners; 0 for a kind the game
+ * has no routine for */
+static const u8 rrr_gfx_quad[33] = {
+   40, 40, 40, 40, 48, 32, 64 | 0x80, 72 | 0x80, 56 | 0x80, 40, 48, 32,
+   64 | 0x80, 72 | 0x80, 56 | 0x80, 0, 0, 32, 0, 0, 0, 40, 48, 0, 0, 0, 0,
+   40, 48, 32, 64 | 0x80, 72 | 0x80, 56 | 0x80
+};
+
+/* The furthest of four corners at q from the cell's corner, squared,
+ * where it is further than far2 */
+static u32 rrr_gfx_corners(const s16 *q, u32 far2)
+{
+   u32 k;
+   for (k = 0; k < 4; k++)
+   {
+      s32 x = q[2 * k], y = q[2 * k + 1], z = q[8 + k];
+      u32 d2 = (u32)(x * x) + (u32)(y * y) + (u32)(z * z);
+      if (d2 > far2)
+         far2 = d2;
+   }
+   return far2;
+}
+
+/* A block's reach from its cell's corner, in RAD_UNIT rounded up, plus 1;
+ * RAD_ALL where its quads are not all of a kind known here */
+static u32 rrr_gfx_reach(const u8 *b)
+{
+   u32 far2 = 0, r = 0, quads = 0;
+   if (!b)
+      return RAD_ALL;
+   for (;;)
+   {
+      u32 kind = *(const u16 *)b, n = *(const u16 *)(b + 2), size, i;
+      b += 4;
+      if (!n)
+         break;
+      if (kind > 32 || !rrr_gfx_quad[kind] || (quads += n) > 4096)
+         return RAD_ALL;
+      size = rrr_gfx_quad[kind] & 0x7fu;
+      for (i = 0; i < n; i++, b += size)
+      {
+         far2 = rrr_gfx_corners((const s16 *)b, far2);
+         if (rrr_gfx_quad[kind] & 0x80u)
+            far2 = rrr_gfx_corners((const s16 *)(b + 24), far2);
+      }
+   }
+   /* the root, rounded up: r * r reaches far2 */
+   while (r * r < far2)
+      r += 64;
+   r = (r + RAD_UNIT - 1) / RAD_UNIT + 1;
+   return r < RAD_ALL ? r : RAD_ALL;
+}
+
+/* The far block's course: of every cell at half scale, those that can
+ * reach past the game's edge. A corner of a block's quads is at most
+ * its reach from the cell's corner, and its depth at half scale at most
+ * half of that more than the corner's (the view at half scale turns no
+ * length to more than half, with a little to spare); a quad is kept from
+ * a mean depth of four times rrr_gfx.far on (its place is a quarter of
+ * it), which its deepest corner has at least. The other cells make only
+ * quads the far block leaves out */
+static void rrr_gfx_far_course(u32 end)
+{
+   const u8 * const *blocks = BLOCK_QUADS;
+   s32 least = (s32)(4 * rrr_gfx.far);
+   u32 i;
+   if ((u32)blocks != rrr_gfx.rad_blocks || rrr_gfx_map() != rrr_gfx.rad_map)
+   {
+      for (i = 0; i < RAD_MAX; i++)
+         rrr_gfx.rad[i] = 0;
+      rrr_gfx.rad_blocks = (u32)blocks;
+      rrr_gfx.rad_map    = rrr_gfx_map();
+   }
+   for (i = 0; i < rrr_gfx.cells; i++)
+   {
+      s32 *h    = &rrr_gfx.half[4 * i];
+      s32 block = h[3];
+      if (block >= 0 && block < RAD_MAX)
+      {
+         s32 reach;
+         if (!rrr_gfx.rad[block])
+            rrr_gfx.rad[block] = (u8)rrr_gfx_reach(blocks[block]);
+         reach = (rrr_gfx.rad[block] - 1) * RAD_UNIT;
+         if (rrr_gfx.rad[block] != RAD_ALL
+               && h[2] + (reach >> 1) + (reach >> 6) + 64 < least)
+            continue;
+      }
+      if (PRIM_NEXT >= end || end - PRIM_NEXT < CELL_ROOM)
+         break;
+      CourseDraw(CTX, h, 1);
+   }
+}
+
 /* What lies past the game's edge, at half scale, into the ordering table
  * of the frame's own, which goes in the game's at the place before the
  * sky's */
@@ -421,7 +533,7 @@ static void rrr_gfx_far_block(u32 end)
    /* the depths projected from here are half the game's view's: the
     * core's Geometry Correction keeps them as they would be in it */
    GEOMETRY_SCALE = 2;
-   rrr_gfx_course(rrr_gfx.half, rrr_gfx.cells, end - FAR_ROOM);
+   rrr_gfx_far_course(end - FAR_ROOM);
    for (i = 0; i < 32; i++)
       ROWS[i] = rrr_gfx.game_rows[i] | rrr_gfx.more_rows[i];
    RoadsideDraw();

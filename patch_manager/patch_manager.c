@@ -1193,9 +1193,10 @@ static const patch_manager_write_t slus00214_gfx_writes[] = {
 
 /* Where earlier versions of the code were kept: the first made the
  * cells' list anew each picture, the second did not tell the core its
- * far block's scale (PATCH_MANAGER_GEOMETRY_SCALE_PORT) */
+ * far block's scale (PATCH_MANAGER_GEOMETRY_SCALE_PORT), the third drew
+ * every cell again in its far block */
 static const uint32_t slus00214_gfx_old_code[] = {
-   0x80888000u, 0x80890000u
+   0x80888000u, 0x80890000u, 0x80898000u
 };
 
 /* The setting is the zones either way of the camera's that are drawn;
