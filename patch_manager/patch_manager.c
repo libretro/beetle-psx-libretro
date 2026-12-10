@@ -790,6 +790,11 @@ static const patch_manager_write_t scus94301_gfx_writes[] = {
 #define WO_GFX_GPU_SHIFT 3
 /* Geometry Correction: the track is subdivided for its textures, a tile
  * a quad, not for perspective, so it is drawn as it is either way */
+/* And what the game copies a polygon's corners with keeps them known for
+ * the vertices they are: scus94301/gen_geom.py says how, and makes the
+ * code and the writes */
+#include "scus94301/wo_geom_code.h"
+
 static const patch_manager_value_t scus94301_geometry_values[] = {
    {"internal", "ON (Internal)", 0, 0, 0, 0, 0, 0, 0,
       PATCH_MANAGER_GEOMETRY_INTERNAL},
@@ -894,13 +899,15 @@ static const patch_manager_patch_t scus94301_patches[] = {
       "and sets PGXP's own options aside while it is on; PGXP leaves it to "
       "PGXP's options.",
       scus94301_geometry_values,
-      NULL,
-      NULL,
-      0, 0, 0,
+      scus94301_geometry_writes,
+      wo_geom_code,
+      WO_GEOM_CODE,
+      WO_GEOM_PARAM,
+      WO_GEOM_PARAM,
       NULL, 0,
-      0, 0,
+      COUNT(wo_geom_code), 2,
       COUNT(scus94301_geometry_values),
-      0,
+      COUNT(scus94301_geometry_writes),
       NULL, 0, 0,
       0, NULL, 0,
       NULL,

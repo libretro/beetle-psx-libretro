@@ -275,6 +275,19 @@ int main(void)
    check(none(&s, 0x04000010u) && has(&s, 0x05000001u, 1.0f, 2.0f, 3.0f),
          "after 70000 pictures only the last ones' vertices are found");
 
+   {
+      /* a letter's half (its corners on one row and one column) and a
+       * projected face */
+      static const int16_t tx[3] = { 28, 34, 28 }, ty[3] = { 62, 62, 70 };
+      static const int16_t ux[3] = { 34, 28, 34 }, uy[3] = { 62, 70, 70 };
+      static const int16_t fx[3] = { 36, 24, 19 }, fy[3] = { 63, 62, 58 };
+      static const int16_t gx[3] = { 10, 20, 30 }, gy[3] = { 50, 50, 60 };
+      check(pgxp_picture_upright(tx, ty) && pgxp_picture_upright(ux, uy),
+            "half an upright rectangle is one, either half");
+      check(!pgxp_picture_upright(fx, fy) && !pgxp_picture_upright(gx, gy),
+            "a face askew is not, nor one with a level edge alone");
+   }
+
    pgxp_picture_free(&s);
    check(none(&s, 0x02000000u + 999), "freed tables find nothing");
 

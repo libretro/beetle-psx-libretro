@@ -758,6 +758,49 @@ static uint32_t pgxp_picture_last_seq;
 /* projected within this many vertices of it: the same mesh */
 #define PGXP_PICTURE_NEAR 64u
 
+/* Whether the triangle whose command has the vertex word at offset words
+ * (a quadrangle comes as two) may take vertices from the picture's
+ * table. What the game laid out itself (its texts, its gauges) was not
+ * projected, and where a corner of it falls on a pixel a projected
+ * vertex lies in, that vertex is not the corner's: taken for it, it
+ * would pull that corner alone off its pixel and give it a depth, and
+ * the text would bend. Such a triangle is half an upright rectangle,
+ * and some corner of it has no precise vertex at all, neither stored
+ * with it nor in the table; what the game projected is not both (a face
+ * it split has corners it made itself, but does not stand upright on
+ * its pixels) */
+static int pgxp_picture_projected(uint32_t offset, const uint32_t *addr)
+{
+	const uint32_t *base = addr - offset;
+	uint32_t cmd = offset ? base[0] >> 24 : 0;
+	unsigned stride, j;
+	int16_t px[3], py[3];
+	if (cmd < 0x20 || cmd > 0x3f)
+		return 1;
+	stride = 1 + ((cmd & 0x04) ? 1 : 0) + ((cmd & 0x10) ? 1 : 0);
+	if ((offset - 1) % stride || (offset - 1) / stride >= 3)
+		return 1;
+	for (j = 0; j < 3; j++)
+	{
+		px[j] = (int16_t)(base[1 + j * stride] & 0xFFFFu);
+		py[j] = (int16_t)(base[1 + j * stride] >> 16);
+	}
+	if (!pgxp_picture_upright(px, py))
+		return 1;
+	for (j = 0; j < 3; j++)
+	{
+		pgxp_picture_cand c[PGXP_PICTURE_CANDS];
+		const PGXP_value *v = PGXP_ReadCB(1 + j * stride);
+		if (v && (v->flags & VALID_01) == VALID_01
+				&& v->value == base[1 + j * stride]
+				&& PGXP_PictureFresh(v->count))
+			continue;
+		if (!pgxp_picture_get(&pgxp_pictures, base[1 + j * stride], c))
+			return 0;
+	}
+	return 1;
+}
+
 /* The picture's own vertex for a polygon's vertex word, at offset words
  * into the polygon's command. Where the word has more than one candidate
  * the one projected nearest the polygon's other corners is it: a mesh's
@@ -769,7 +812,7 @@ static int pgxp_picture_vertex(uint32_t offset, const uint32_t *addr,
 	pgxp_picture_cand c[PGXP_PICTURE_CANDS];
 	unsigned n = pgxp_picture_get(&pgxp_pictures, *addr, c);
 	unsigned k = 0;
-	if (!n)
+	if (!n || !pgxp_picture_projected(offset, addr))
 		return 0;
 	/* a polygon's corners, where its command shows them, are chosen
 	 * together */

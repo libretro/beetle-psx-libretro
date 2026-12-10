@@ -439,4 +439,20 @@ static int pgxp_picture_corners(const uint32_t *words,
    return 1;
 }
 
+/* Whether three corners are half an upright rectangle: one of them has
+ * another beside it on its row and the third on its column. The game's
+ * texts and gauges are (pgxp_picture_projected) */
+static int pgxp_picture_upright(const int16_t *px, const int16_t *py)
+{
+   unsigned j;
+   for (j = 0; j < 3; j++)
+   {
+      unsigned p = (j + 1) % 3, q = (j + 2) % 3;
+      if ((py[j] == py[p] && px[j] == px[q])
+            || (py[j] == py[q] && px[j] == px[p]))
+         return 1;
+   }
+   return 0;
+}
+
 #endif
