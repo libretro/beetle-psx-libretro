@@ -27,6 +27,7 @@
 
 #include <string.h>
 #include <stdlib.h>
+#include <math.h>
 
 #include <libretro.h>
 #include <retro_inline.h>
@@ -38,6 +39,7 @@
 #include "pgxp_state.h"
 #include "pgxp_cpu.h"
 #include "pgxp_gpu.h"
+#include "../mednafen/psx/gte.h"
 
 /* Same declaration pgxp_gpu.c uses; the frontend owns the callback. */
 extern retro_log_printf_t log_cb;
@@ -136,6 +138,32 @@ void PGXP_InvalidateVertexFIFO(void)
 	SXY2.flags = 0;
 }
 
+/* Normalize only the depth shadow. The native projection and its hot path
+ * stay unchanged when a game does not need this compatibility setting. */
+static float pgxp_normalize_depth(float depth)
+{
+	static uint32_t previous_xy, previous_z;
+	static double scale;
+	static bool valid;
+	uint32_t xy = GTE_ReadCR(3);
+	uint32_t z = GTE_ReadCR(4) & 0xffffu;
+
+	/* Exact native-row keys also cover reset, restoration and register-bank
+	 * changes. A zero row uses raw depth instead of a previous scale. */
+	if (!valid || xy != previous_xy || z != previous_z)
+	{
+		double x = (int16_t)xy;
+		double y = (int16_t)(xy >> 16);
+		double third = (int16_t)z;
+		double length = sqrt(x * x + y * y + third * third);
+		scale = length > 0.0 ? 4096.0 / length : 1.0;
+		previous_xy = xy;
+		previous_z = z;
+		valid = true;
+	}
+	return (float)(depth * scale);
+}
+
 static uint32_t vertex_push_count, color_push_count;
 
 uint32_t PGXP_VertexPushCount(void)
@@ -146,16 +174,22 @@ uint32_t PGXP_VertexPushCount(void)
 void PGXP_pushSXYZ2f(float _x, float _y, float _z, uint32_t _v)
 {
 	PGXP_value *sxy2 = ring_push(sxy_ring, &sxy_head);
+	uint32_t modes = PGXP_GetModes();
 
 	sxy2->x		= _x;
 	sxy2->y		= _y;
-	sxy2->z		= (PGXP_GetModes() & PGXP_TEXTURE_CORRECTION) ? _z : 1.f;
+	if (!(modes & PGXP_TEXTURE_CORRECTION))
+		sxy2->z = 1.f;
+	else if (modes & PGXP_NORMALIZE_DEPTH)
+		sxy2->z = pgxp_normalize_depth(_z);
+	else
+		sxy2->z = _z;
 	sxy2->value	= _v;
 	sxy2->flags	= VALID_ALL;
 	sxy2->count	= vertex_push_count++;
 
 	/* PGXP_GetVertex consults the cache only while this mode is set. */
-	if (PGXP_GetModes() & PGXP_VERTEX_CACHE)
+	if (modes & PGXP_VERTEX_CACHE)
 	{
 		low_value temp;
 		temp.word = _v;

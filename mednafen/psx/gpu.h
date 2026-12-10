@@ -193,6 +193,7 @@ struct PS_GPU
    tri_vertex InQuad_F3Vertices[3];
    uint32_t InQuad_clut;
    bool InQuad_invalidW;
+   bool InQuad_normalized_depth;
    uint32_t killQuadPart;	// bit flags for tris in quad that are to be culled
 
    // primitive UV offsets (used to correct flipped sprites)

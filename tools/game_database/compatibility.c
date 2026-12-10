@@ -28,6 +28,7 @@ static void check_database_structure(void)
       PSX_COMPAT_FBWRITE_FIFO_DELAY |
       PSX_COMPAT_PGXP_CACHE_ON |
       PSX_COMPAT_PGXP_CACHE_OFF |
+      PSX_COMPAT_PGXP_NORMALIZE_DEPTH |
       PSX_COMPAT_CD_SPEED_MASK |
       BEETLE_DB_PORT1_SUPPORT_MASK;
    const size_t expected_count = sizeof(source_compatibility_entries) /
@@ -54,6 +55,8 @@ static void check_database_structure(void)
       memset(normalized, 0, sizeof(normalized));
       if (!expected->settings || (expected->settings & ~known_settings) ||
           ((expected->settings & PSX_COMPAT_PGXP_PCT_ON) &&
+           (expected->settings & PSX_COMPAT_PGXP_PCT_OFF)) ||
+          ((expected->settings & PSX_COMPAT_PGXP_NORMALIZE_DEPTH) &&
            (expected->settings & PSX_COMPAT_PGXP_PCT_OFF)) ||
           ((expected->settings & PSX_COMPAT_PGXP_CACHE_ON) &&
            (expected->settings & PSX_COMPAT_PGXP_CACHE_OFF)))
@@ -189,6 +192,46 @@ int main(void)
    const uint32_t vertex_cache_settings =
       PSX_COMPAT_PGXP_CACHE_ON |
       PSX_COMPAT_PGXP_CACHE_OFF;
+   const char *normalized_spyro[] = {
+      "SCUS-94228"
+   };
+   const char *restricted_spyro[] = {
+      "SCES-01438", "SCUS-94425", "SCES-02104", "SCUS-94467", "SCES-02835"
+   };
+   size_t i;
+
+   if (PSX_COMPAT_PGXP_NORMALIZE_DEPTH &
+        (vertex_cache_settings | PSX_COMPAT_CD_SPEED_MASK |
+         BEETLE_DB_PORT1_SUPPORT_MASK))
+   {
+      fprintf(stderr, "FAIL Spyro depth-normalization compatibility\n");
+      failures++;
+   }
+
+   for (i = 0; i < sizeof(normalized_spyro) / sizeof(normalized_spyro[0]); i++)
+   {
+      const struct beetle_game_database_entry *game =
+         beetle_game_database_lookup(normalized_spyro[i]);
+      if (!game || !(game->settings & PSX_COMPAT_PGXP_NORMALIZE_DEPTH) ||
+          !(game->settings & PSX_COMPAT_PGXP_MEM_CPU) ||
+          (game->settings & PSX_COMPAT_PGXP_PCT_OFF))
+      {
+         fprintf(stderr, "FAIL Spyro normalization: %s\n", normalized_spyro[i]);
+         failures++;
+      }
+   }
+
+   for (i = 0; i < sizeof(restricted_spyro) / sizeof(restricted_spyro[0]); i++)
+   {
+      const struct beetle_game_database_entry *game =
+         beetle_game_database_lookup(restricted_spyro[i]);
+      if (!game || !(game->settings & PSX_COMPAT_PGXP_PCT_OFF) ||
+          (game->settings & PSX_COMPAT_PGXP_NORMALIZE_DEPTH))
+      {
+         fprintf(stderr, "FAIL retained Spyro restriction: %s\n", restricted_spyro[i]);
+         failures++;
+      }
+   }
 
    check_boot_serial("cdrom:\\SLUS_012.34;1", "SLUS-01234");
    check_boot_serial("cdrom:SLUS_012.34;1", "SLUS-01234");
