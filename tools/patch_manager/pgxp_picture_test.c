@@ -225,6 +225,42 @@ int main(void)
             "the vertex last projected with a word is the latest");
    }
 
+   /* A vertex that comes again bit for bit is kept once in its picture,
+    * and is the next picture's own all the same */
+   {
+      pgxp_picture_cand c[PGXP_PICTURE_CANDS];
+      pgxp_picture_end(&s);
+      pgxp_picture_put(&s, 0x04000010u, 9.0f, 8.0f, 7.0f);
+      pgxp_picture_put(&s, 0x04000011u, 9.5f, 8.0f, 7.0f);
+      pgxp_picture_put(&s, 0x04000010u, 9.0f, 8.0f, 7.0f);
+      pgxp_picture_put(&s, 0x04000010u, 9.0f, 8.0f, 70.0f);
+      pgxp_picture_put(&s, 0x04000010u, 9.0f, 8.0f, 7.0f);
+      pgxp_picture_end(&s);
+      check(pgxp_picture_find(&s.table[s.build ^ 1u], 0x04000010u, c) == 2
+            && c[0].z == 7.0f && c[1].z == 70.0f,
+            "a vertex put again is kept once, another on its word beside it");
+      pgxp_picture_put(&s, 0x04000010u, 9.0f, 8.0f, 7.0f);
+      pgxp_picture_end(&s);
+      check(pgxp_picture_find(&s.table[s.build ^ 1u], 0x04000010u, c) == 1
+            && c[0].z == 7.0f,
+            "the next picture has the vertex the last one ended with");
+      pgxp_picture_put(&s, 0x04000010u, 9.0f, 8.0f, 7.0f);
+      pgxp_picture_begin(&s);
+      pgxp_picture_put(&s, 0x04000010u, 9.0f, 8.0f, 7.0f);
+      pgxp_picture_end(&s);
+      check(pgxp_picture_find(&s.table[s.build ^ 1u], 0x04000010u, c) == 1,
+            "and a picture begun anew the vertex put before it began");
+   }
+   /* the many pictures of a long play: none of an earlier one's words
+    * comes back */
+   for (i = 0; i < 70000u; i++)
+   {
+      pgxp_picture_put(&s, 0x05000000u + (i & 1u), 1.0f, 2.0f, 3.0f);
+      pgxp_picture_end(&s);
+   }
+   check(none(&s, 0x04000010u) && has(&s, 0x05000001u, 1.0f, 2.0f, 3.0f),
+         "after 70000 pictures only the last ones' vertices are found");
+
    pgxp_picture_free(&s);
    check(none(&s, 0x02000000u + 999), "freed tables find nothing");
 

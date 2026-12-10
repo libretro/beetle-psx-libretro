@@ -32,23 +32,25 @@
 
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
-/* entries a picture's table holds, a power of two; a picture's vertices
- * past three quarters of it are left out */
+/* places a picture's table has for its vertices' screen words, a power
+ * of two; a picture's vertices past three quarters of it are left out */
 #define PGXP_PICTURE_SLOTS 32768u
 #define PGXP_PICTURE_FULL  (PGXP_PICTURE_SLOTS - PGXP_PICTURE_SLOTS / 4u)
 
+/* A vertex, in the order the picture's were projected: the table's
+ * vertices lie one after the other as they came, and a screen word's
+ * place holds only where its vertex is among them. What a picture
+ * touches is then as small as the picture: its vertices and 64 KiB of
+ * places, which stay in the processor's cache from one vertex to the
+ * next */
 typedef struct pgxp_picture_entry
 {
    uint32_t key;
-   /* the table's generation this entry was written in; bit 31 set:
-    * ambiguous */
-   uint32_t gen;
    float x;
    float y;
    float z;
-   /* its place in the order the picture's vertices were projected */
-   uint32_t seq;
 } pgxp_picture_entry;
 
 /* A vertex word's candidates, as pgxp_picture_get gives them */
@@ -64,9 +66,10 @@ typedef struct pgxp_picture_cand
 typedef struct pgxp_picture_table
 {
    pgxp_picture_entry *entries;
-   uint32_t gen;
+   /* a screen word's place: 0 for none, or its vertex's order + 1, with
+    * PGXP_PICTURE_SLOT_AMBIGUOUS */
+   uint16_t *slots;
    uint32_t count;
-   uint32_t seq;
 } pgxp_picture_table;
 
 typedef struct pgxp_picture_state
@@ -81,7 +84,8 @@ typedef struct pgxp_picture_state
    unsigned held;
 } pgxp_picture_state;
 
-#define PGXP_PICTURE_AMBIGUOUS 0x80000000u
+#define PGXP_PICTURE_SLOT_AMBIGUOUS 0x8000u
+#define PGXP_PICTURE_SLOT_ORDER     0x7FFFu
 /* in screen pixels: as near as one point projected twice comes to itself */
 #define PGXP_PICTURE_SAME (1.0f / 16.0f)
 
@@ -95,13 +99,15 @@ static int pgxp_picture_alloc(pgxp_picture_state *s)
    unsigned i;
    for (i = 0; i < 2; i++)
    {
+      /* one block: the vertices, then the places */
       if (!s->table[i].entries)
-         s->table[i].entries = (pgxp_picture_entry *)calloc(
-               PGXP_PICTURE_SLOTS, sizeof(pgxp_picture_entry));
+         s->table[i].entries = (pgxp_picture_entry *)calloc(1,
+               PGXP_PICTURE_FULL * sizeof(pgxp_picture_entry)
+               + PGXP_PICTURE_SLOTS * sizeof(uint16_t));
       if (!s->table[i].entries)
          return 0;
-      /* entries are zeroed: generation 1 finds none of them */
-      s->table[i].gen   = 1;
+      s->table[i].slots = (uint16_t *)(s->table[i].entries + PGXP_PICTURE_FULL);
+      memset(s->table[i].slots, 0, PGXP_PICTURE_SLOTS * sizeof(uint16_t));
       s->table[i].count = 0;
    }
    s->build = 0;
@@ -116,23 +122,18 @@ static void pgxp_picture_free(pgxp_picture_state *s)
    {
       free(s->table[i].entries);
       s->table[i].entries = NULL;
+      s->table[i].slots   = NULL;
       s->table[i].count   = 0;
    }
 }
 
-/* A table emptied: its generation moves on, which retires every entry
- * without touching them. At the end of the 31 bits it is cleared */
+/* A table emptied: its places are cleared, the vertices left as they
+ * are */
 static void pgxp_picture_empty(pgxp_picture_table *t)
 {
+   if (t->count)
+      memset(t->slots, 0, PGXP_PICTURE_SLOTS * sizeof(uint16_t));
    t->count = 0;
-   t->seq   = 0;
-   if (++t->gen >= PGXP_PICTURE_AMBIGUOUS)
-   {
-      unsigned i;
-      for (i = 0; i < PGXP_PICTURE_SLOTS; i++)
-         t->entries[i].gen = 0;
-      t->gen = 1;
-   }
 }
 
 /* A projected vertex, into the picture being made */
@@ -140,7 +141,8 @@ static void pgxp_picture_put(pgxp_picture_state *s, uint32_t key,
       float x, float y, float z)
 {
    pgxp_picture_table *t = &s->table[s->build];
-   pgxp_picture_entry *first = NULL;
+   uint16_t *first = NULL;
+   pgxp_picture_entry *e;
    uint32_t i, n, same = 0;
    if (!t->entries)
       return;
@@ -152,25 +154,25 @@ static void pgxp_picture_put(pgxp_picture_state *s, uint32_t key,
    i = pgxp_picture_hash(key);
    for (n = 0; n < PGXP_PICTURE_SLOTS; n++, i = (i + 1) & (PGXP_PICTURE_SLOTS - 1))
    {
-      pgxp_picture_entry *e = &t->entries[i];
-      if ((e->gen & ~PGXP_PICTURE_AMBIGUOUS) != t->gen)
+      uint16_t *slot = &t->slots[i];
+      if (!*slot)
       {
          if (t->count >= PGXP_PICTURE_FULL)
             return;
          if (same >= PGXP_PICTURE_CANDS)
          {
-            first->gen |= PGXP_PICTURE_AMBIGUOUS;
+            *first |= PGXP_PICTURE_SLOT_AMBIGUOUS;
             return;
          }
+         e      = &t->entries[t->count];
          e->key = key;
-         e->gen = t->gen;
          e->x   = x;
          e->y   = y;
          e->z   = z;
-         e->seq = t->seq++;
-         t->count++;
+         *slot  = (uint16_t)++t->count;
          return;
       }
+      e = &t->entries[(*slot & PGXP_PICTURE_SLOT_ORDER) - 1u];
       if (e->key == key)
       {
          /* Both lie in the screen word's pixel: within a depth's 1/128 and
@@ -180,16 +182,18 @@ static void pgxp_picture_put(pgxp_picture_state *s, uint32_t key,
           * pixel's corner and no depth. Further apart they are two, kept
           * side by side: far away, a row's vertices share a depth and
           * crowd onto one pixel */
-         float dz = e->z > z ? e->z - z : z - e->z;
-         float dx = e->x > x ? e->x - x : x - e->x;
-         float dy = e->y > y ? e->y - y : y - e->y;
-         if (e->gen & PGXP_PICTURE_AMBIGUOUS)
+         float dz, dx, dy;
+         if (first ? (*first & PGXP_PICTURE_SLOT_AMBIGUOUS)
+               : (*slot & PGXP_PICTURE_SLOT_AMBIGUOUS))
             return;
+         dz = e->z > z ? e->z - z : z - e->z;
+         dx = e->x > x ? e->x - x : x - e->x;
+         dy = e->y > y ? e->y - y : y - e->y;
          if (dz <= z * (1.0f / 128.0f)
                && dx <= PGXP_PICTURE_SAME && dy <= PGXP_PICTURE_SAME)
             return;
          if (!first)
-            first = e;
+            first = slot;
          same++;
       }
    }
@@ -229,19 +233,23 @@ static unsigned pgxp_picture_find(const pgxp_picture_table *t, uint32_t key,
    i = pgxp_picture_hash(key);
    for (n = 0; n < PGXP_PICTURE_SLOTS; n++, i = (i + 1) & (PGXP_PICTURE_SLOTS - 1))
    {
-      const pgxp_picture_entry *e = &t->entries[i];
-      if ((e->gen & ~PGXP_PICTURE_AMBIGUOUS) != t->gen)
+      uint32_t slot = t->slots[i], order;
+      const pgxp_picture_entry *e;
+      if (!slot)
          break;
+      order = (slot & PGXP_PICTURE_SLOT_ORDER) - 1u;
+      e     = &t->entries[order];
       if (e->key == key)
       {
-         if (e->gen & PGXP_PICTURE_AMBIGUOUS)
+         /* the word's first vertex carries the mark */
+         if (!found && (slot & PGXP_PICTURE_SLOT_AMBIGUOUS))
             return 0;
          if (found < PGXP_PICTURE_CANDS)
          {
             c[found].x   = e->x;
             c[found].y   = e->y;
             c[found].z   = e->z;
-            c[found].seq = e->seq;
+            c[found].seq = order;
             found++;
          }
       }
@@ -275,19 +283,22 @@ static int pgxp_picture_latest(const pgxp_picture_state *s, uint32_t key,
    i = pgxp_picture_hash(key);
    for (n = 0; n < PGXP_PICTURE_SLOTS; n++, i = (i + 1) & (PGXP_PICTURE_SLOTS - 1))
    {
-      const pgxp_picture_entry *e = &t->entries[i];
-      if ((e->gen & ~PGXP_PICTURE_AMBIGUOUS) != t->gen)
+      uint32_t slot = t->slots[i], order;
+      const pgxp_picture_entry *e;
+      if (!slot)
          break;
+      order = (slot & PGXP_PICTURE_SLOT_ORDER) - 1u;
+      e     = &t->entries[order];
       if (e->key == key)
       {
-         if (e->gen & PGXP_PICTURE_AMBIGUOUS)
+         if (!found && (slot & PGXP_PICTURE_SLOT_AMBIGUOUS))
             return 0;
-         if (!found || e->seq > c->seq)
+         if (!found || order > c->seq)
          {
             c->x   = e->x;
             c->y   = e->y;
             c->z   = e->z;
-            c->seq = e->seq;
+            c->seq = order;
             found  = 1;
          }
       }

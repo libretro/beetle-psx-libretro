@@ -1358,6 +1358,23 @@ static void rec_io(struct lightrec_cstate *state,
 	}
 }
 
+/* SWC2 of, LWC2 to a screen position whose address cop2_store, cop2_load
+ * are told: in C, where the address is at hand, by a path of its own
+ * that has only this to do */
+static void rec_cp2_sxy(struct lightrec_cstate *state,
+			const struct block *block, u16 offset)
+{
+	struct regcache *reg_cache = state->reg_cache;
+	jit_state_t *_jit = block->_jit;
+	union code c = block->opcode_list[offset].c;
+
+	jit_note(__FILE__, __LINE__);
+
+	lightrec_clean_reg_if_loaded(reg_cache, _jit, c.i.rs, false);
+
+	call_to_c_wrapper(state, block, c.opcode, C_WRAPPER_CP2_SXY);
+}
+
 static u32 rec_ram_mask(const struct lightrec_state *state)
 {
 	return (state->mirrors_mapped ? RAM_WINDOW_SIZE : state->ram_size) - 1;
@@ -2159,11 +2176,10 @@ static void rec_SW(struct lightrec_cstate *state,
 	union code c = block->opcode_list[offset].c;
 
 	_jit_name(block->_jit, c.i.op == OP_SWC2 ? "rec_SWC2" : "rec_SW");
-	/* cop2_store is told where a screen position goes: by the generic
-	 * path, which has the address */
+	/* cop2_store is told where a screen position goes */
 	if (c.i.op == OP_SWC2 && state->state->ops.cop2_store
 	    && c.i.rt >= 12 && c.i.rt <= 14) {
-		rec_io(state, block, offset, true, false);
+		rec_cp2_sxy(state, block, offset);
 		return;
 	}
 	rec_store(state, block, offset,
@@ -2745,7 +2761,7 @@ static void rec_LW(struct lightrec_cstate *state, const struct block *block, u16
 	/* cop2_load is told where a screen position comes from */
 	if (c.i.op == OP_LWC2 && state->state->ops.cop2_load
 	    && c.i.rt >= 12 && c.i.rt <= 15) {
-		rec_io(state, block, offset, false, true);
+		rec_cp2_sxy(state, block, offset);
 		return;
 	}
 	rec_load(state, block, offset, code, jit_code_bswapr_ui, false);

@@ -489,9 +489,17 @@ PGXP_value* GetPtr(uint32_t addr)
 	return NULL;
 }
 
+/* NULL too for an entry never written: the zero it holds is no value,
+ * and the GPU, which asks for every word it is sent, most of them colours
+ * and texture coordinates that no one stored a value with, is spared the
+ * entry's cache line */
 PGXP_value* ReadMem(uint32_t addr)
 {
-	return GetPtr(addr);
+	addr = PGXP_ConvertAddress(addr);
+
+	if (addr < InvalidAddress && MemBitTest(addr))
+		return PtrFromPacked(addr);
+	return NULL;
 }
 
 static const PGXP_value pgxp_mem_zero;

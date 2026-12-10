@@ -555,6 +555,54 @@ static void lightrec_rw_generic_cb(struct lightrec_state *state, u32 arg)
 	lightrec_rw_helper(state, op->c, &op->flags, block, offset);
 }
 
+/* SWC2 of, LWC2 to a screen position while cop2_store, cop2_load are
+ * told its address (rec_cp2_sxy). A game keeps its polygons and what it
+ * makes them of in main RAM, on the scratch pad or, a patched game, in
+ * patch memory, and there the access is made here; anywhere else, as any
+ * other by lightrec_rw */
+static void lightrec_cp2_sxy_cb(struct lightrec_state *state, u32 arg)
+{
+	static const u8 direct[] = {
+		PSX_MAP_KERNEL_USER_RAM, PSX_MAP_SCRATCH_PAD, PSX_MAP_PATCH,
+	};
+	union code c = { .opcode = arg };
+	u32 addr = kunseg(state->regs.gpr[c.i.rs] + (s16) c.i.imm);
+	const struct lightrec_mem_map *map;
+	u32 data, *host = NULL;
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(direct) && !(addr & 3); i++) {
+		map = &state->maps[direct[i]];
+
+		if (direct[i] < state->nb_maps && !map->ops &&
+		    addr - map->pc < map->length) {
+			host = (u32 *)((u8 *) map->address + (addr - map->pc));
+			break;
+		}
+	}
+
+	if (unlikely(!host)) {
+		lightrec_rw_helper(state, c, NULL, NULL, 0);
+		return;
+	}
+
+	if (c.i.op == OP_SWC2) {
+		data = lightrec_mfc2(state, c.i.rt);
+
+		if (state->ops.cop2_store)
+			(*state->ops.cop2_store)(state, c.opcode, addr, data);
+
+		lightrec_default_sw(state, c.opcode, host, addr, data);
+	} else {
+		data = LE32TOH(*host);
+
+		lightrec_mtc2(state, c.i.rt, data);
+
+		if (state->ops.cop2_load)
+			(*state->ops.cop2_load)(state, c.opcode, addr, data);
+	}
+}
+
 static u32 clamp_s32(s32 val, s32 min, s32 max)
 {
 	return val < min ? min : val > max ? max : val;
@@ -2630,6 +2678,7 @@ struct lightrec_state * lightrec_init(char *argv0,
 	state->c_wrappers[C_WRAPPER_PGXP_CPU] = lightrec_pgxp_cpu_cb;
 	state->c_wrappers[C_WRAPPER_PGXP_ADDU_IDENTITY] =
 		lightrec_pgxp_addu_identity_cb;
+	state->c_wrappers[C_WRAPPER_CP2_SXY] = lightrec_cp2_sxy_cb;
 
 	map = &maps[PSX_MAP_BIOS];
 	state->offset_bios = (uintptr_t)map->address - map->pc;
