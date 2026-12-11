@@ -550,10 +550,9 @@ static void lightrec_rw_cb(struct lightrec_state *state, u32 arg)
 	lightrec_rw_helper(state, (union code) arg, NULL, NULL, 0);
 }
 
-#if defined(__ANDROID__) && defined(__aarch64__)
 /* Tagged aligned word accesses can resolve the map and perform the access
  * in one callback. Keep the generic path for delayed or exceptional access. */
-static inline __attribute__((always_inline)) void
+static inline void
 lightrec_rw_word_cb(struct lightrec_state *state, u32 arg, bool store)
 {
 	union code op = { .opcode = arg };
@@ -595,7 +594,6 @@ static void lightrec_sw_cb(struct lightrec_state *state, u32 arg)
 {
 	lightrec_rw_word_cb(state, arg, true);
 }
-#endif
 
 static void lightrec_rw_generic_cb(struct lightrec_state *state, u32 arg)
 {
@@ -909,7 +907,6 @@ static void lightrec_mtc_cb(struct lightrec_state *state, u32 arg)
 	}
 
 	lightrec_mtc(state, op, reg, data);
-#if defined(__ANDROID__) && defined(__aarch64__)
 }
 
 static void lightrec_pgxp_mfc2_cb(struct lightrec_state *state, union code op)
@@ -927,7 +924,6 @@ static void lightrec_pgxp_mtc2_cb(struct lightrec_state *state, union code op)
 
 	lightrec_mtc2(state, op.r.rd, data);
 	state->ops.pgxp_mtc2(op.opcode, data, data);
-#endif
 }
 
 void lightrec_rfe(struct lightrec_state *state)
@@ -2899,17 +2895,13 @@ struct lightrec_state * lightrec_init(char *argv0,
 #endif
 
 	state->c_wrappers[C_WRAPPER_RW] = lightrec_rw_cb;
-#if defined(__ANDROID__) && defined(__aarch64__)
 	state->c_wrappers[C_WRAPPER_LW] = lightrec_lw_cb;
 	state->c_wrappers[C_WRAPPER_SW] = lightrec_sw_cb;
-#endif
 	state->c_wrappers[C_WRAPPER_RW_GENERIC] = lightrec_rw_generic_cb;
 	state->c_wrappers[C_WRAPPER_MFC] = lightrec_mfc_cb;
 	state->c_wrappers[C_WRAPPER_MTC] = lightrec_mtc_cb;
-#if defined(__ANDROID__) && defined(__aarch64__)
 	state->c_wrappers[C_WRAPPER_PGXP_MFC2] = lightrec_pgxp_mfc2_cb;
 	state->c_wrappers[C_WRAPPER_PGXP_MTC2] = lightrec_pgxp_mtc2_cb;
-#endif
 	state->c_wrappers[C_WRAPPER_CP] = lightrec_cp_cb;
 	state->c_wrappers[C_WRAPPER_CP2_GTE] = lightrec_cp2_gte_cb;
 	state->c_wrappers[C_WRAPPER_PGXP_CPU] = lightrec_pgxp_cpu_cb;

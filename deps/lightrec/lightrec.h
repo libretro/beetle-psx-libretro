@@ -197,12 +197,10 @@ struct lightrec_ops {
 	/* Optional preselected handlers for the lifetime of this instance.
 	 * Requires pgxp_cpu as the generic fallback. */
 	const struct lightrec_pgxp_alu_ops *pgxp_alu;
-#if defined(__ANDROID__) && defined(__aarch64__)
 	/* Optional JIT counterparts of cop2_notify for ordinary data
 	 * transfers. Both values passed to a handler are the native word. */
 	void (*pgxp_mfc2)(u32 instr, u32 result, u32 source);
 	void (*pgxp_mtc2)(u32 instr, u32 result, u32 source);
-#endif
 };
 
 struct lightrec_registers {

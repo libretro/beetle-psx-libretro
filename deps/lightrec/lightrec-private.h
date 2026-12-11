@@ -177,14 +177,10 @@ enum c_wrappers {
 	C_WRAPPER_PGXP_SLT,
 	C_WRAPPER_PGXP_SLTU,
 	C_WRAPPER_PGXP_LUI,
-#if defined(__ANDROID__) && defined(__aarch64__)
 	C_WRAPPER_LW,
 	C_WRAPPER_SW,
-#endif
-#if defined(__ANDROID__) && defined(__aarch64__)
 	C_WRAPPER_PGXP_MFC2,
 	C_WRAPPER_PGXP_MTC2,
-#endif
 	C_WRAPPERS_COUNT,
 };
 

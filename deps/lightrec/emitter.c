@@ -1528,7 +1528,6 @@ static void rec_io(struct lightrec_cstate *state,
 	}
 
 	if (is_tagged) {
-#if defined(__ANDROID__) && defined(__aarch64__)
 		/* These wrappers retain the memory-map callbacks, including PGXP. */
 		enum c_wrappers wrapper = C_WRAPPER_RW;
 
@@ -1539,9 +1538,6 @@ static void rec_io(struct lightrec_cstate *state,
 				wrapper = C_WRAPPER_SW;
 		}
 		call_to_c_wrapper(state, block, c.opcode, wrapper);
-#else
-		call_to_c_wrapper(state, block, c.opcode, C_WRAPPER_RW);
-#endif
 	} else {
 		lut_entry = lightrec_get_lut_entry(block);
 		call_to_c_wrapper(state, block, (lut_entry << 16) | offset,
@@ -3030,14 +3026,12 @@ static void rec_mfc(struct lightrec_cstate *state, const struct block *block, u1
 			rec_set_load_target(state, block, offset);
 		} else {
 			lightrec_clean_reg_if_loaded(reg_cache, _jit, c.i.rt, true);
-#if defined(__ANDROID__) && defined(__aarch64__)
 			if (c.i.op == OP_CP2 && c.r.rs == OP_CP2_BASIC_MFC2 &&
 			    state->state->ops.pgxp_mfc2) {
 				call_to_c_wrapper(state, block, c.opcode,
 						  C_WRAPPER_PGXP_MFC2);
 				return;
 			}
-#endif
 		}
 	}
 
@@ -3051,7 +3045,6 @@ static void rec_mtc(struct lightrec_cstate *state, const struct block *block, u1
 	jit_state_t *_jit = block->_jit;
 
 	jit_note(__FILE__, __LINE__);
-#if defined(__ANDROID__) && defined(__aarch64__)
 	if (c.i.op == OP_CP2 && c.r.rs == OP_CP2_BASIC_MTC2 &&
 	    state->state->ops.pgxp_mtc2) {
 		lightrec_clean_reg_if_loaded(reg_cache, _jit, c.i.rt, false);
@@ -3059,7 +3052,6 @@ static void rec_mtc(struct lightrec_cstate *state, const struct block *block, u1
 		return;
 	}
 
-#endif
 	lightrec_clean_reg_if_loaded(reg_cache, _jit, c.i.rs, false);
 	lightrec_clean_reg_if_loaded(reg_cache, _jit, c.i.rt, false);
 	lightrec_clean_reg_if_loaded(reg_cache, _jit, REG_TEMP, false);

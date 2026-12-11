@@ -3193,10 +3193,8 @@ static int lightrec_plugin_init(PS_CPU *self)
       pgxp_ops.pgxp_cpu = (PGXP_GetModes() & PGXP_MODE_CPU)
                           ? pgxp_cpu_track : NULL;
       pgxp_ops.pgxp_alu = pgxp_ops.pgxp_cpu ? &pgxp_alu : NULL;
-#if defined(__ANDROID__) && defined(__aarch64__)
       pgxp_ops.pgxp_mfc2 = (PGXP_GetModes() & PGXP_MODE_GTE) ? PGXP_GTE_MFC2 : NULL;
       pgxp_ops.pgxp_mtc2 = (PGXP_GetModes() & PGXP_MODE_GTE) ? PGXP_GTE_MTC2 : NULL;
-#endif
       pgxp_ops.pgxp_addu_identity =
             (PGXP_GetModes() & PGXP_MODE_MEMORY) &&
             !(PGXP_GetModes() & PGXP_MODE_CPU)

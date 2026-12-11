@@ -1143,18 +1143,6 @@ void PGXP_CPU_LWL(uint32_t instr, uint32_t rtVal, uint32_t addr)
 		LoadPartialWord(&CPU_reg[rt(instr)], rtVal, addr, (addr & 3) == 3);
 }
 
-#if !defined(__ANDROID__) || !defined(__aarch64__)
-void PGXP_CPU_LW(uint32_t instr, uint32_t rtVal, uint32_t addr)
-{
-	/* Rt = Mem[Rs + Im] */
-	if (rt(instr) == 0)
-		return;
-
-	ValidateAndCopyMem(&CPU_reg[rt(instr)], addr, rtVal);
-	PGXP_CPU_ValidateColor(&CPU_reg[rt(instr)]);
-}
-#endif
-
 void PGXP_CPU_LWR(uint32_t instr, uint32_t rtVal, uint32_t addr)
 {
 	if (rt(instr) != 0)
