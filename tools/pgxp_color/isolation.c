@@ -8,6 +8,7 @@
 #include "../../pgxp/pgxp_gte.h"
 #include "../../pgxp/pgxp_main.h"
 #include "../../pgxp/pgxp_mem.h"
+#include "../../pgxp/pgxp_state.h"
 #include "../../pgxp/pgxp_value.h"
 
 #ifndef HAVE_LIGHTREC

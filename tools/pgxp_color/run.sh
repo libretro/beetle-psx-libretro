@@ -9,7 +9,8 @@ cd "$(dirname "$0")/../.."
 CC="${CC:-cc}"
 TESTS="tools/pgxp_color/oracle tools/pgxp_color/transport
        tools/pgxp_color/range tools/pgxp_color/gte_projection
-       tools/pgxp_color/state
+       tools/pgxp_color/state tools/pgxp_color/precision
+       tools/pgxp_color/isolation
        tools/game_database/compatibility"
 
 run_all()
