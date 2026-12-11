@@ -265,21 +265,17 @@ int GTE_StateAction(StateMem *sm, int load, int data_only)
    int16_t _ZSF4 = ZSF4;
    int ret;
 
-   /* The data registers go through these. They are filled from DR on
-    * load as well as on save, so a field the state does not carry keeps
-    * its live value. Vectors' [i][3] pads stay zero, keeping two
-    * serializations of one state identical. */
+   /* Data registers whose savestate layout differs from DR's go through
+    * these. They are filled from DR on load as well as on save, so a
+    * field the state does not carry keeps its live value. Vectors' [i][3]
+    * pads stay zero, keeping two serializations of one state identical.
+    * Registers stored the way DR holds them (RGBC, RGB FIFO, RES1, MAC,
+    * LZCS, LZCR) are lent to the loader directly instead. */
    int16_t Vectors[3][4] = {{0}};
-   int32_t MAC[4];
    uint16_t _OTZ;
-   gtergb RGB;
    int16_t IR[4];
    gtexy XY_FIFO[4];
    uint16_t Z_FIFO[4];
-   gtergb RGB_FIFO[3];
-   uint32_t _LZCS;
-   uint32_t _LZCR;
-   uint32_t _Reg23;
    int i;
 
    if(!load)
@@ -311,31 +307,13 @@ int GTE_StateAction(StateMem *sm, int load, int data_only)
       Vectors[i][2] = DR[i * 2 + 1];
    }
 
-   RGB.c.R  = DR[6];
-   RGB.c.G  = DR[6] >> 8;
-   RGB.c.B  = DR[6] >> 16;
-   RGB.c.CD = DR[6] >> 24;
-
    _OTZ = DR[7];
 
    for(i = 0; i < 4; i++)
    {
       IR[i]     = DR[8 + i];
       Z_FIFO[i] = DR[16 + i];
-      MAC[i]    = DR[24 + i];
    }
-
-   for(i = 0; i < 3; i++)
-   {
-      RGB_FIFO[i].c.R  = DR[20 + i];
-      RGB_FIFO[i].c.G  = DR[20 + i] >> 8;
-      RGB_FIFO[i].c.B  = DR[20 + i] >> 16;
-      RGB_FIFO[i].c.CD = DR[20 + i] >> 24;
-   }
-
-   _Reg23 = DR[23];
-   _LZCS  = DR[30];
-   _LZCR  = DR[31];
 
    for(i = 0; i < 3; i++)
    {
@@ -346,7 +324,9 @@ int GTE_StateAction(StateMem *sm, int load, int data_only)
    XY_FIFO[3] = XY_FIFO[2];
 
    /* The table takes the values filled in above, so it opens a block of
-    * its own here. */
+    * its own here. The lent entries keep their tag names and byte
+    * layout: RLSB32 writes a word as the R, G, B, CD bytes the old
+    * Raw8 arrays held. */
    {
    SFORMAT StateRegs[] =
    {
@@ -368,7 +348,7 @@ int GTE_StateAction(StateMem *sm, int load, int data_only)
 
       SFARRAY16(&Vectors[0][0], 3 * 4),
 
-      SFARRAY(RGB.Raw8, 4),
+      SFARRAY32N(&DR[6], 1, "RGB.Raw8"),
       SFVARN(_OTZ, "OTZ"),
       SFARRAY16(IR, 4),
 
@@ -383,15 +363,15 @@ int GTE_StateAction(StateMem *sm, int load, int data_only)
 
       SFARRAY16(Z_FIFO, 4),
 
-      SFARRAY(RGB_FIFO[0].Raw8, 4),
-      SFARRAY(RGB_FIFO[1].Raw8, 4),
-      SFARRAY(RGB_FIFO[2].Raw8, 4),
+      SFARRAY32N(&DR[20], 1, "RGB_FIFO[0].Raw8"),
+      SFARRAY32N(&DR[21], 1, "RGB_FIFO[1].Raw8"),
+      SFARRAY32N(&DR[22], 1, "RGB_FIFO[2].Raw8"),
 
-      SFARRAY32(MAC, 4),
+      SFARRAY32N(&DR[24], 4, "MAC"),
 
-      SFVARN(_LZCS, "LZCS"),
-      SFVARN(_LZCR, "LZCR"),
-      SFVARN(_Reg23, "Reg23"),
+      SFVARN(DR[30], "LZCS"),
+      SFVARN(DR[31], "LZCR"),
+      SFVARN(DR[23], "Reg23"),
 
       SFEND
    };
@@ -404,23 +384,15 @@ int GTE_StateAction(StateMem *sm, int load, int data_only)
          DR[i * 2]     = (uint16_t)Vectors[i][0] | ((uint16_t)Vectors[i][1] << 16);
          DR[i * 2 + 1] = (int16_t)Vectors[i][2];
       }
-      DR[6] = RGB.c.R | (RGB.c.G << 8) | (RGB.c.B << 16) | ((uint32_t)RGB.c.CD << 24);
       DR[7] = _OTZ;
       for(i = 0; i < 4; i++)
       {
          DR[8 + i]  = (int16_t)IR[i];
          DR[12 + i] = (uint16_t)XY_FIFO[i].X | ((uint16_t)XY_FIFO[i].Y << 16);
          DR[16 + i] = Z_FIFO[i];
-         DR[24 + i] = MAC[i];
       }
-      for(i = 0; i < 3; i++)
-         DR[20 + i] = RGB_FIFO[i].c.R | (RGB_FIFO[i].c.G << 8)
-               | (RGB_FIFO[i].c.B << 16) | ((uint32_t)RGB_FIFO[i].c.CD << 24);
-      DR[23] = _Reg23;
       DR[28] = Sat5(IR[1] >> 7) | (Sat5(IR[2] >> 7) << 5) | (Sat5(IR[3] >> 7) << 10);
       DR[29] = DR[28];
-      DR[30] = _LZCS;
-      DR[31] = _LZCR;
    }
    }
 
