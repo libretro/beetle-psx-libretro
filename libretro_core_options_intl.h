@@ -127,6 +127,8 @@ extern "C" {
 #define OPTION_VAL_730_AR NULL
 #define OPTION_VAL_740_AR NULL
 #define OPTION_VAL_750_AR NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_AR NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_AR NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_AR NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_AR NULL
 #define OPTION_VAL_1X_NATIVE_AR "1x (أصلي)"
@@ -965,6 +967,8 @@ struct retro_core_options_v2 options_ar = {
 #define OPTION_VAL_730_AST NULL
 #define OPTION_VAL_740_AST NULL
 #define OPTION_VAL_750_AST NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_AST NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_AST NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_AST NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_AST NULL
 #define OPTION_VAL_1X_NATIVE_AST NULL
@@ -2134,6 +2138,8 @@ struct retro_core_options_v2 options_ast = {
 #define OPTION_VAL_730_BE "730 %"
 #define OPTION_VAL_740_BE "740 %"
 #define OPTION_VAL_750_BE "750 %"
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_BE NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_BE NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_BE "Разгон GPU-растэрызатара"
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_BE "Разганяе 2D-растэрызатар усярэдзіне GPU эмуляванай PSX. Не ўплывае на якасць 3D-рэндэрынгу і ў цэлым не аказвае значны эфект."
 #define OPTION_VAL_1X_NATIVE_BE "1x (родная)"
@@ -4283,6 +4289,8 @@ struct retro_core_options_v2 options_be = {
 #define OPTION_VAL_730_BG NULL
 #define OPTION_VAL_740_BG NULL
 #define OPTION_VAL_750_BG NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_BG NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_BG NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_BG NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_BG NULL
 #define OPTION_VAL_1X_NATIVE_BG NULL
@@ -4944,6 +4952,8 @@ struct retro_core_options_v2 options_bg = {
 #define OPTION_VAL_730_CA NULL
 #define OPTION_VAL_740_CA NULL
 #define OPTION_VAL_750_CA NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_CA NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_CA NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_CA "Augmentar velocitat del rasteritzador de la GPU"
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_CA "Augmenta la velocitat del rasteritzador 2D que es troba a la GPU emulada del PSX. No millora el renderitzat 3D i el seu efecte acostuma a ser limitat."
 #define OPTION_VAL_1X_NATIVE_CA "1x (Natiu)"
@@ -7859,6 +7869,8 @@ struct retro_core_options_v2 options_ca = {
 #define OPTION_VAL_730_CHS NULL
 #define OPTION_VAL_740_CHS NULL
 #define OPTION_VAL_750_CHS NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_CHS NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_CHS NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_CHS "GPU 光栅器超频"
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_CHS "启用对模拟 PSX GPU 内置的 2D 光栅化器进行超频。此选项不会提升 3D 渲染效果，通常影响甚微。32x"
 #define OPTION_VAL_1X_NATIVE_CHS "1x（原生）"
@@ -10774,6 +10786,8 @@ struct retro_core_options_v2 options_chs = {
 #define OPTION_VAL_730_CHT NULL
 #define OPTION_VAL_740_CHT NULL
 #define OPTION_VAL_750_CHT NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_CHT NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_CHT NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_CHT NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_CHT NULL
 #define OPTION_VAL_1X_NATIVE_CHT "1倍 (原廠)"
@@ -12274,6 +12288,8 @@ struct retro_core_options_v2 options_cht = {
 #define OPTION_VAL_730_CS NULL
 #define OPTION_VAL_740_CS NULL
 #define OPTION_VAL_750_CS NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_CS NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_CS NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_CS "Přetaktování GPU Rasterizer"
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_CS "Povolení přetaktování 2D rasterizéru obsaženého v grafickém procesoru emulované konzole PSX. Nezlepšuje 3D vykreslování a obecně má malý vliv."
 #define OPTION_VAL_1X_NATIVE_CS "1x (Nativní)"
@@ -14350,6 +14366,8 @@ struct retro_core_options_v2 options_cs = {
 #define OPTION_VAL_730_CY NULL
 #define OPTION_VAL_740_CY NULL
 #define OPTION_VAL_750_CY NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_CY NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_CY NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_CY NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_CY NULL
 #define OPTION_VAL_1X_NATIVE_CY NULL
@@ -15072,6 +15090,8 @@ struct retro_core_options_v2 options_cy = {
 #define OPTION_VAL_730_DA NULL
 #define OPTION_VAL_740_DA NULL
 #define OPTION_VAL_750_DA NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_DA NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_DA NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_DA NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_DA NULL
 #define OPTION_VAL_1X_NATIVE_DA NULL
@@ -15733,6 +15753,8 @@ struct retro_core_options_v2 options_da = {
 #define OPTION_VAL_730_DE "730 %"
 #define OPTION_VAL_740_DE "740 %"
 #define OPTION_VAL_750_DE "750 %"
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_DE "8 MB RAM aktivieren (Neustart erforderlich)"
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_DE "Erweitert den Hauptspeicher für kompatible Software von 2 MB auf 8 MB. Lade den Inhalt neu, um diese Option anzuwenden."
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_DE "GPU-Rasterübertaktung"
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_DE "Aktiviert Übertaktung des 2D-Rasters, welcher in der GPU-Emulation der PSX enthalten ist. Verbessert nicht die 3D-Darstellung und hat im Allgemeinen wenig Effekt."
 #define OPTION_VAL_1X_NATIVE_DE "1x (Nativ)"
@@ -16379,6 +16401,20 @@ struct retro_core_option_v2_definition option_defs_de[] = {
          { NULL, NULL },
       },
       "100%"
+   },
+   {
+      BEETLE_OPT(enable_8mb_ram),
+      BEETLE_OPT_ENABLE_8MB_RAM_LABEL_DE,
+      NULL,
+      BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_DE,
+      NULL,
+      "system",
+      {
+         { "disabled", NULL },
+         { "enabled",  NULL },
+         { NULL, NULL },
+      },
+      "disabled"
    },
    {
       BEETLE_OPT(gpu_overclock),
@@ -18648,6 +18684,8 @@ struct retro_core_options_v2 options_de = {
 #define OPTION_VAL_730_EL NULL
 #define OPTION_VAL_740_EL NULL
 #define OPTION_VAL_750_EL NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_EL NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_EL NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_EL NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_EL NULL
 #define OPTION_VAL_1X_NATIVE_EL NULL
@@ -19683,6 +19721,8 @@ struct retro_core_options_v2 options_el = {
 #define OPTION_VAL_730_EN NULL
 #define OPTION_VAL_740_EN NULL
 #define OPTION_VAL_750_EN NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_EN NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_EN NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_EN "GPU Rasteriser Over-clock"
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_EN "Enable over-clocking of the 2D rasteriser contained within the emulated PS1's GPU. Does not improve 3D rendering, and in general has little effect."
 #define OPTION_VAL_1X_NATIVE_EN NULL
@@ -20692,6 +20732,8 @@ struct retro_core_options_v2 options_en = {
 #define OPTION_VAL_730_EO NULL
 #define OPTION_VAL_740_EO NULL
 #define OPTION_VAL_750_EO NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_EO NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_EO NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_EO "Trorapidigo de rastrumilo de grafika procesoro"
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_EO "Ebligi trorapidigon de la 2D-a rastrumilo enhavita en la grafikan procesoron de la imitita PSX. Ne plibonigas 3D-an bildigon, kaj ĝenerale havas malmulton da efiko."
 #define OPTION_VAL_1X_NATIVE_EO "1x (indiĝena)"
@@ -23239,6 +23281,8 @@ struct retro_core_options_v2 options_eo = {
 #define OPTION_VAL_730_ES "730 %"
 #define OPTION_VAL_740_ES "740 %"
 #define OPTION_VAL_750_ES "750 %"
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_ES NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_ES NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_ES "Acelerar el rasterizador de la GPU"
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_ES "Aumenta la velocidad del rasterizador 2D incluido en la GPU emulada de PSX. No mejora el renderizado 3D y su efecto suele ser limitado."
 #define OPTION_VAL_1X_NATIVE_ES "× 1 (nativa)"
@@ -26154,6 +26198,8 @@ struct retro_core_options_v2 options_es = {
 #define OPTION_VAL_730_FA NULL
 #define OPTION_VAL_740_FA NULL
 #define OPTION_VAL_750_FA NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_FA NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_FA NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_FA NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_FA NULL
 #define OPTION_VAL_1X_NATIVE_FA NULL
@@ -26881,6 +26927,8 @@ struct retro_core_options_v2 options_fa = {
 #define OPTION_VAL_730_FI "730 %"
 #define OPTION_VAL_740_FI "740 %"
 #define OPTION_VAL_750_FI "750 %"
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_FI NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_FI NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_FI "Näytönohjaimen rasteroijan ylikelloitus"
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_FI "Ota käyttöön emuloidun PS1:n näytönohjaimen 2D rasteroijan ylikelloitus. Ei paranna 3D-renderointintia, ja yleensä sillä on vähän vaikutusta."
 #define OPTION_VAL_1X_NATIVE_FI "1x (Natiivi)"
@@ -28484,6 +28532,8 @@ struct retro_core_options_v2 options_fi = {
 #define OPTION_VAL_730_FR "730 %"
 #define OPTION_VAL_740_FR "740 %"
 #define OPTION_VAL_750_FR "750 %"
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_FR NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_FR NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_FR "Overclocking du rastériseur processeur graphique"
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_FR "Active l'overclocking du rastériseur 2D contenu dans le processeur graphique de la PSX émulée. N'améliore pas le rendu 3D, et en général n'a que peu d'effet."
 #define OPTION_VAL_1X_NATIVE_FR "x1 (native)"
@@ -31191,6 +31241,8 @@ struct retro_core_options_v2 options_fr = {
 #define OPTION_VAL_730_GA NULL
 #define OPTION_VAL_740_GA NULL
 #define OPTION_VAL_750_GA NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_GA "Cumasaigh 8 MB RAM (Teastaíonn atosú)"
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_GA "Méadaigh an phríomh-RAM ó 2 MB go 8 MB le haghaidh bogearraí comhoiriúnacha. Athlódáil an t-ábhar chun an rogha seo a chur i bhfeidhm."
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_GA "Róchlogáil Rasterizer GPU"
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_GA "Cumasaigh róchlogáil an rastairitheora 2T atá laistigh de GPU an PSX aithrisithe. Ní fheabhsaíonn sé rindreáil 3T, agus i gcoitinne níl mórán éifeacht aige."
 #define OPTION_VAL_1X_NATIVE_GA "1x (Dúchasach)"
@@ -31837,6 +31889,20 @@ struct retro_core_option_v2_definition option_defs_ga[] = {
          { NULL, NULL },
       },
       "100%"
+   },
+   {
+      BEETLE_OPT(enable_8mb_ram),
+      BEETLE_OPT_ENABLE_8MB_RAM_LABEL_GA,
+      NULL,
+      BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_GA,
+      NULL,
+      "system",
+      {
+         { "disabled", NULL },
+         { "enabled",  NULL },
+         { NULL, NULL },
+      },
+      "disabled"
    },
    {
       BEETLE_OPT(gpu_overclock),
@@ -34106,6 +34172,8 @@ struct retro_core_options_v2 options_ga = {
 #define OPTION_VAL_730_GL NULL
 #define OPTION_VAL_740_GL NULL
 #define OPTION_VAL_750_GL NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_GL NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_GL NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_GL "Overclock de GPU Rasterizer"
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_GL "Activa o overclocking do rasterizador 2D contido na GPU da PSX emulada. Non mellora o renderizado 3D e, en xeral, ten pouco efecto."
 #define OPTION_VAL_1X_NATIVE_GL "1x (Nativo)"
@@ -36853,6 +36921,8 @@ struct retro_core_options_v2 options_gl = {
 #define OPTION_VAL_730_HE NULL
 #define OPTION_VAL_740_HE NULL
 #define OPTION_VAL_750_HE NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_HE NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_HE NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_HE NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_HE NULL
 #define OPTION_VAL_1X_NATIVE_HE NULL
@@ -37655,6 +37725,8 @@ struct retro_core_options_v2 options_he = {
 #define OPTION_VAL_730_HR NULL
 #define OPTION_VAL_740_HR NULL
 #define OPTION_VAL_750_HR NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_HR NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_HR NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_HR NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_HR NULL
 #define OPTION_VAL_1X_NATIVE_HR NULL
@@ -38400,6 +38472,8 @@ struct retro_core_options_v2 options_hr = {
 #define OPTION_VAL_730_HU NULL
 #define OPTION_VAL_740_HU NULL
 #define OPTION_VAL_750_HU NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_HU NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_HU NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_HU "GPU rasterizer túlhajtás"
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_HU "Az emulált PSX GPU-jához tartozó 2D rasterizer túlhajtása. A 3D megjelenítést nem javítja, és általánosságban kevés hatása van."
 #define OPTION_VAL_1X_NATIVE_HU "1x (eredeti)"
@@ -40513,6 +40587,8 @@ struct retro_core_options_v2 options_hu = {
 #define OPTION_VAL_730_ID NULL
 #define OPTION_VAL_740_ID NULL
 #define OPTION_VAL_750_ID NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_ID NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_ID NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_ID NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_ID NULL
 #define OPTION_VAL_1X_NATIVE_ID "1x (Lokal)"
@@ -41798,6 +41874,8 @@ struct retro_core_options_v2 options_id = {
 #define OPTION_VAL_730_IT NULL
 #define OPTION_VAL_740_IT NULL
 #define OPTION_VAL_750_IT NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_IT NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_IT NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_IT "Overclock Rasterizzatore GPU"
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_IT "Abilita l'overclock per il rasterizzatore 2D contenuto nella GPU del PSX emulato. Non migliora il rendering 3D e ha poco effetto in generale."
 #define OPTION_VAL_1X_NATIVE_IT "1x (Nativo)"
@@ -44059,6 +44137,8 @@ struct retro_core_options_v2 options_it = {
 #define OPTION_VAL_730_JA NULL
 #define OPTION_VAL_740_JA NULL
 #define OPTION_VAL_750_JA NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_JA NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_JA NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_JA "GPU ラスタライザオーバークロック"
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_JA "エミュレートされた PS1 の GPU に含まれる 2D ラスタライザのオーバークロックを有効にします。3D レンダリングは改善されず、一般的にはほとんど効果がありません。"
 #define OPTION_VAL_1X_NATIVE_JA "1x (ネイティブ)"
@@ -46158,6 +46238,8 @@ struct retro_core_options_v2 options_ja = {
 #define OPTION_VAL_730_KO NULL
 #define OPTION_VAL_740_KO NULL
 #define OPTION_VAL_750_KO NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_KO NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_KO NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_KO "GPU 래스터라이저 오버클럭"
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_KO "에뮬레이트되는 PSX GPU의 2D 래스터라이저를 오버클럭합니다. 3D 렌더링은 개선되지 않으며, 전반적으로 큰 효과는 없습니다."
 #define OPTION_VAL_1X_NATIVE_KO "1x (네이티브)"
@@ -48701,6 +48783,8 @@ struct retro_core_options_v2 options_ko = {
 #define OPTION_VAL_730_NL NULL
 #define OPTION_VAL_740_NL NULL
 #define OPTION_VAL_750_NL NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_NL NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_NL NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_NL NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_NL NULL
 #define OPTION_VAL_1X_NATIVE_NL NULL
@@ -49517,6 +49601,8 @@ struct retro_core_options_v2 options_nl = {
 #define OPTION_VAL_730_NO NULL
 #define OPTION_VAL_740_NO NULL
 #define OPTION_VAL_750_NO NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_NO NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_NO NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_NO NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_NO NULL
 #define OPTION_VAL_1X_NATIVE_NO NULL
@@ -50288,6 +50374,8 @@ struct retro_core_options_v2 options_no = {
 #define OPTION_VAL_730_OR NULL
 #define OPTION_VAL_740_OR NULL
 #define OPTION_VAL_750_OR NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_OR NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_OR NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_OR NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_OR NULL
 #define OPTION_VAL_1X_NATIVE_OR NULL
@@ -50949,6 +51037,8 @@ struct retro_core_options_v2 options_or = {
 #define OPTION_VAL_730_PL NULL
 #define OPTION_VAL_740_PL NULL
 #define OPTION_VAL_750_PL NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_PL NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_PL NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_PL "Podkręcenie Rasterizera GPU"
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_PL "Pozwala na podkręcanie rasterizera 2D zawartego w GPU emulowanego PSX-a. Nie poprawia renderowania 3D, i zwykle ma mały efekt."
 #define OPTION_VAL_1X_NATIVE_PL "1x (Natywna)"
@@ -53574,6 +53664,8 @@ struct retro_core_options_v2 options_pl = {
 #define OPTION_VAL_730_PT_BR NULL
 #define OPTION_VAL_740_PT_BR NULL
 #define OPTION_VAL_750_PT_BR NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_PT_BR NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_PT_BR NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_PT_BR "Overclock do rasterizador da GPU"
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_PT_BR "Ativa o overclocking do rasterizador 2D contido dentro da GPU emulada do PSX. Não melhora a renderização 3D, e em geral tem pouco efeito."
 #define OPTION_VAL_1X_NATIVE_PT_BR "1x (nativa)"
@@ -56281,6 +56373,8 @@ struct retro_core_options_v2 options_pt_br = {
 #define OPTION_VAL_730_PT_PT NULL
 #define OPTION_VAL_740_PT_PT NULL
 #define OPTION_VAL_750_PT_PT NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_PT_PT NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_PT_PT NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_PT_PT NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_PT_PT NULL
 #define OPTION_VAL_1X_NATIVE_PT_PT NULL
@@ -57166,6 +57260,8 @@ struct retro_core_options_v2 options_pt_pt = {
 #define OPTION_VAL_730_RU NULL
 #define OPTION_VAL_740_RU NULL
 #define OPTION_VAL_750_RU NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_RU NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_RU NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_RU "Разгон GPU-растеризатора"
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_RU "Разгоняет 2D-растеризатор внутри GPU эмулируемой PSX. Не влияет на качество 3D-рендеринга и в целом не оказывает значимый эффект."
 #define OPTION_VAL_1X_NATIVE_RU "1x (нативно)"
@@ -59626,6 +59722,8 @@ struct retro_core_options_v2 options_ru = {
 #define OPTION_VAL_730_SK NULL
 #define OPTION_VAL_740_SK NULL
 #define OPTION_VAL_750_SK NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_SK NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_SK NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_SK "Pretaktovanie GPU rasterizéra"
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_SK "Povolí pretaktovanie 2D rasterizéra v emulovanom GPU PSX. Nezlepšuje 3D vykresľovanie a vo všeobecnosti má malý vplyv."
 #define OPTION_VAL_1X_NATIVE_SK "1x (natívne)"
@@ -62541,6 +62639,8 @@ struct retro_core_options_v2 options_sk = {
 #define OPTION_VAL_730_SR NULL
 #define OPTION_VAL_740_SR NULL
 #define OPTION_VAL_750_SR NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_SR NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_SR NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_SR NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_SR NULL
 #define OPTION_VAL_1X_NATIVE_SR NULL
@@ -63222,6 +63322,8 @@ struct retro_core_options_v2 options_sr = {
 #define OPTION_VAL_730_SV NULL
 #define OPTION_VAL_740_SV NULL
 #define OPTION_VAL_750_SV NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_SV NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_SV NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_SV "Överklockning för GPU-rasterisering"
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_SV "Aktivera överklockning av den 2D-rasteriserare som finns i den emulerade PSX-enhetens GPU. Förbättrar inte 3D-renderingen och har i allmänhet liten effekt."
 #define OPTION_VAL_1X_NATIVE_SV "1× (ursprunglig)"
@@ -66137,6 +66239,8 @@ struct retro_core_options_v2 options_sv = {
 #define OPTION_VAL_730_TH NULL
 #define OPTION_VAL_740_TH NULL
 #define OPTION_VAL_750_TH NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_TH NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_TH NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_TH "โอเวอร์คล็อก GPU Rasterizer"
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_TH "เปิดใช้งานการโอเวอร์คล็อก 2D rasterizer ภายใน GPU ของ PSX ที่จำลองขึ้น ไม่ช่วยปรับปรุงการเรนเดอร์ 3D และโดยทั่วไปมีผลเพียงเล็กน้อย"
 #define OPTION_VAL_1X_NATIVE_TH "1x (ดั้งเดิม)"
@@ -68470,6 +68574,8 @@ struct retro_core_options_v2 options_th = {
 #define OPTION_VAL_730_TR "%730"
 #define OPTION_VAL_740_TR "%740"
 #define OPTION_VAL_750_TR "%750"
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_TR NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_TR NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_TR "GPU Rasterleştirici Hız Aşırtma"
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_TR "Taklit edilmiş PSX GPU üstünde bulunan 2D rasterleştiricinin hız aşırtmasını etkinleştirin. 3B oluşturmayı iyileştirmez ve genel olarak çok az etkisi vardır."
 #define OPTION_VAL_1X_NATIVE_TR "1x (Doğal)"
@@ -70596,6 +70702,8 @@ struct retro_core_options_v2 options_tr = {
 #define OPTION_VAL_730_TT NULL
 #define OPTION_VAL_740_TT NULL
 #define OPTION_VAL_750_TT NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_TT NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_TT NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_TT NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_TT NULL
 #define OPTION_VAL_1X_NATIVE_TT NULL
@@ -71316,6 +71424,8 @@ struct retro_core_options_v2 options_tt = {
 #define OPTION_VAL_730_UK NULL
 #define OPTION_VAL_740_UK NULL
 #define OPTION_VAL_750_UK NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_UK NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_UK NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_UK "Перевизначення частоти GPU Rasterizer"
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_UK "Увімкнути блокування 2D растеризатора, що міститься в емулятивному графічному режимі PSX. Не покращує 3D-рендеринг і загалом мало ефекту."
 #define OPTION_VAL_1X_NATIVE_UK "1x (рідна)"
@@ -74006,6 +74116,8 @@ struct retro_core_options_v2 options_uk = {
 #define OPTION_VAL_730_VAL NULL
 #define OPTION_VAL_740_VAL NULL
 #define OPTION_VAL_750_VAL NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_VAL NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_VAL NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_VAL NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_VAL NULL
 #define OPTION_VAL_1X_NATIVE_VAL NULL
@@ -74737,6 +74849,8 @@ struct retro_core_options_v2 options_val = {
 #define OPTION_VAL_730_VN NULL
 #define OPTION_VAL_740_VN NULL
 #define OPTION_VAL_750_VN NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_VN "Bật RAM 8 MB (Cần khởi động lại)"
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_VN "Tăng RAM chính từ 2 MB lên 8 MB để tương thích với các phần mềm hỗ trợ. Tải lại nội dung để áp dụng tùy chọn này."
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_VN "Ép xung bộ xử lý đồ họa (GPU Rasterizer)"
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_VN "Bật ép xung bộ raster 2D bên trong GPU giả lập của PSX. Không cải thiện việc hiển thị 3D và nhìn chung tác động rất nhỏ."
 #define OPTION_VAL_1X_NATIVE_VN "1x (gốc)"
@@ -74774,16 +74888,16 @@ struct retro_core_options_v2 options_val = {
 #define OPTION_VAL_PAL_VN "PAL (Châu Âu)"
 #define BEETLE_OPT_INTERNAL_RESOLUTION_LABEL_VN "Độ phân giải GPU nội bộ"
 #define BEETLE_OPT_INTERNAL_RESOLUTION_INFO_0_VN "Độ phân giải cao hơn “1x (Native)” sẽ cải thiện độ chi tiết của các mô hình 3D nhưng yêu cầu hiệu năng cao hơn. Các thành phần 2D nhìn chung không bị ảnh hưởng bởi thiết lập này."
-#define BEETLE_OPT_RENDERER_LABEL_VN "Renderer (Trình Dựng hình)"
+#define BEETLE_OPT_RENDERER_LABEL_VN "Trình dựng hình"
 #define BEETLE_OPT_RENDERER_INFO_0_VN "Trình Dựng hình phần mềm cho độ chính xác cao nhất nhưng yêu cầu hiệu năng rất lớn khi tăng độ phân giải GPU nội bộ.Các trình Dựng hình phần cứng tuy kém chính xác hơn nhưng cải thiện hiệu năng so với phần mềm khi chạy ở độ phân giải nội bộ cao, đồng thời cho phép nhiều cải tiến đồ họa.“Hardware (Auto)” sẽ tự động chọn trình Dựng hình Vulkan hoặc OpenGL tùy theo driver video của frontend libretro hiện tại. Nếu driver không hỗ trợ Vulkan hoặc OpenGL 3.3, trình giả lập sẽ quay về trình Dựng hình phần mềm.Cần khởi động lại để áp dụng."
 #define OPTION_VAL_HARDWARE_VN "Phần cứng (Tự động)"
 #define OPTION_VAL_HARDWARE_GL_VN "Phần cứng (OpenGL)"
 #define OPTION_VAL_HARDWARE_VK_VN "Phần cứng (Vulkan)"
 #define OPTION_VAL_SOFTWARE_VN "Phần mềm"
 #define BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_VN "Bộ nhớ khung phần mềm"
-#define BEETLE_OPT_RENDERER_SOFTWARE_FB_INFO_0_VN "Duy trì một bản sao bộ nhớ hình ảnh VRAM ở độ phân giải gốc do bộ dựng hình bằng phần mềm tạo ra, song song với bộ dựng hình bằng phần cứng, trên luồng xử lý đồ họa riêng nếu có thể sử dụng. Khi đó, trò chơi sẽ đọc dữ liệu VRAM và trạng thái lưu từ bản sao này, đúng như dữ liệu mà phần cứng thực tế cung cấp. Nếu tắt, dữ liệu sẽ được đọc ngược từ GPU, khiến quá trình giả lập bị đình trệ và khi độ phân giải kết xuất nội bộ được tăng lên, trò chơi sẽ nhận được các điểm ảnh đã bị thu nhỏ độ phân giải, có thể gây ra lỗi đồ họa. Chỉ tắt thiết lập này mới tiết kiệm được thời gian khi luồng xử lý đồ họa riêng không hoạt động: trên hệ thống chỉ có một trình giả lập xử lý tốc độ cao, khi kết nối súng quang hoặc khi không xác định được số trình giả lập CPU, trừ khi đã chọn số luồng xử lý. Nếu không chắc chắn, hãy giữ thiết lập này ở trạng thái bật."
+#define BEETLE_OPT_RENDERER_SOFTWARE_FB_INFO_0_VN "Duy trì một bản sao bộ nhớ hình ảnh VRAM ở độ phân giải gốc do bộ dựng hình bằng phần mềm tạo ra, song song với bộ dựng hình bằng phần cứng, trên luồng xử lý đồ họa riêng nếu có thể sử dụng. Khi đó, trò chơi sẽ đọc dữ liệu VRAM và trạng thái lưu từ bản sao này, đúng như dữ liệu mà phần cứng thực tế cung cấp. Nếu tắt, dữ liệu sẽ được đọc ngược từ GPU, khiến quá trình giả lập bị đình trệ và khi độ phân giải Dựng hình nội bộ được tăng lên, trò chơi sẽ nhận được các điểm ảnh đã bị thu nhỏ độ phân giải, có thể gây ra lỗi đồ họa. Chỉ tắt thiết lập này mới tiết kiệm được thời gian khi luồng xử lý đồ họa riêng không hoạt động: trên hệ thống chỉ có một trình giả lập xử lý tốc độ cao, khi kết nối súng quang hoặc khi không xác định được số trình giả lập CPU, trừ khi đã chọn số luồng xử lý. Nếu không chắc chắn, hãy giữ thiết lập này ở trạng thái bật."
 #define BEETLE_OPT_GPU_THREAD_LABEL_VN "Luồng xử lý GPU"
-#define BEETLE_OPT_GPU_THREAD_INFO_0_VN "Kết xuất hình ảnh của bộ dựng hình bằng phần mềm và bộ đệm khung hình bằng phần mềm khi sử dụng các bộ dựng hình bằng phần cứng trên một luồng riêng nếu CPU có từ hai trình giả lập xử lý tốc độ cao trở lên. Chế độ 'Bật' cũng chia hình ảnh đã tăng độ phân giải thành các dải hàng điểm ảnh và phân bổ cho những trình giả lập xử lý tốc độ cao còn trống; việc chọn số luồng sẽ chia mọi hình ảnh cho số luồng tương ứng. Khi kết nối súng quang hoặc khi không xác định được số trình giả lập CPU, chế độ 'Bật' vẫn kết xuất hình ảnh trên luồng giả lập; còn khi chọn số luồng, các luồng riêng vẫn được khởi chạy. Hình ảnh và thời gian mô phỏng đều giống nhau trong cả hai trường hợp."
+#define BEETLE_OPT_GPU_THREAD_INFO_0_VN "Dựng hình hình ảnh của bộ dựng hình bằng phần mềm và bộ đệm khung hình bằng phần mềm khi sử dụng các bộ dựng hình bằng phần cứng trên một luồng riêng nếu CPU có từ hai trình giả lập xử lý tốc độ cao trở lên. Chế độ 'Bật' cũng chia hình ảnh đã tăng độ phân giải thành các dải hàng điểm ảnh và phân bổ cho những trình giả lập xử lý tốc độ cao còn trống; việc chọn số luồng sẽ chia mọi hình ảnh cho số luồng tương ứng. Khi kết nối súng quang hoặc khi không xác định được số trình giả lập CPU, chế độ 'Bật' vẫn Dựng hình hình ảnh trên luồng giả lập; còn khi chọn số luồng, các luồng riêng vẫn được khởi chạy. Hình ảnh và thời gian mô phỏng đều giống nhau trong cả hai trường hợp."
 #define OPTION_VAL_1_VN "1 làn"
 #define OPTION_VAL_2_VN "2 làn"
 #define OPTION_VAL_3_VN "3 làn"
@@ -75037,7 +75151,7 @@ struct retro_core_options_v2 options_val = {
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_VN "Họa tiết theo phối cảnh PGXP"
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_VN "Thay thế ánh xạ họa tiết affine nguyên bản của PSX bằng ánh xạ họa tiết hiệu chỉnh phối cảnh (perspective correct). Loại bỏ hiện tượng méo và biến dạng họa tiết phụ thuộc vào vị trí, giúp họa tiết được căn chỉnh chính xác hơn. Tùy chọn này chỉ được áp dụng khi bật chế độ PGXP Operation Mode. Được hỗ trợ bởi trình dựng phần cứng và cả trình dựng phần mềm."
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_VN "Hiển thị FPS nội bộ"
-#define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_VN "Hiển thị tốc độ khung hình nội bộ mà hệ thống PlayStation giả lập đang render nội dung. Lưu ý: Cần bật thông báo trên màn hình trong frontend libretro."
+#define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_VN "Hiển thị tốc độ khung hình nội bộ mà hệ thống PlayStation giả lập đang dựng hình nội dung. Lưu ý: Cần bật thông báo trên màn hình trong frontend libretro."
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_VN "Hiển thị thông báo OSD"
 #define BEETLE_OPT_DISPLAY_OSD_INFO_0_VN "Hiển thị các thông báo OSD do trình giả lập tạo ra."
 #define BEETLE_OPT_DISPLAY_VRAM_LABEL_VN "Hiển thị toàn bộ VRAM (Gỡ lỗi)"
@@ -75383,6 +75497,20 @@ struct retro_core_option_v2_definition option_defs_vn[] = {
          { NULL, NULL },
       },
       "100%"
+   },
+   {
+      BEETLE_OPT(enable_8mb_ram),
+      BEETLE_OPT_ENABLE_8MB_RAM_LABEL_VN,
+      NULL,
+      BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_VN,
+      NULL,
+      "system",
+      {
+         { "disabled", NULL },
+         { "enabled",  NULL },
+         { NULL, NULL },
+      },
+      "disabled"
    },
    {
       BEETLE_OPT(gpu_overclock),
