@@ -327,6 +327,7 @@ mednafen/psx/gpu.c: InQuad_F3Vertices[2].y
 mednafen/psx/gpu.c: InQuad_clut
 mednafen/psx/gpu.c: InQuad_invalidW
 mednafen/psx/gpu.c: InQuad_may_be_2d
+mednafen/psx/gpu.c: InQuad_normalized_depth
 mednafen/psx/gpu.c: InQuad_off_u
 mednafen/psx/gpu.c: InQuad_off_v
 mednafen/psx/gpu.c: InVBlank
