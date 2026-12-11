@@ -48,6 +48,23 @@ static PGXP_value isolated_ram[ISOLATED_RAM_WORDS];
 static uint32_t isolated_initialized[ISOLATED_RAM_WORDS / 32];
 int PGXP_IsolatedRAMValid;
 
+/* Copy the entries of the first `words` words whose ownership bit is set.
+ * An entry whose bit is clear is logically zero whatever its bytes hold, so
+ * the rest of the window (usually nearly all of it) is never touched. */
+static void CopyInitializedWords(PGXP_value *dst, const PGXP_value *src,
+		const uint32_t *bits, uint32_t words)
+{
+	uint32_t i;
+	for (i = 0; i < words / 32; i++)
+	{
+		uint32_t m = bits[i];
+		uint32_t w = i * 32;
+		for (; m; m >>= 1, w++)
+			if (m & 1)
+				dst[w] = src[w];
+	}
+}
+
 void PGXP_CacheIsolation(int isolated)
 {
 	if (isolated)
@@ -55,9 +72,10 @@ void PGXP_CacheIsolation(int isolated)
 		PGXP_IsolatedRAMValid = 0;
 		if (PGXP_GetModes() & (PGXP_MODE_MEMORY | PGXP_MODE_GTE))
 		{
-			memcpy(isolated_ram, UserMem, sizeof(isolated_ram));
 			memcpy(isolated_initialized, PGXP_MemInitialized,
 				sizeof(isolated_initialized));
+			CopyInitializedWords(isolated_ram, UserMem, isolated_initialized,
+				ISOLATED_RAM_WORDS);
 			PGXP_IsolatedRAMValid = 1;
 		}
 	}
@@ -65,7 +83,8 @@ void PGXP_CacheIsolation(int isolated)
 	{
 		if (PGXP_IsolatedRAMValid)
 		{
-			memcpy(UserMem, isolated_ram, sizeof(isolated_ram));
+			CopyInitializedWords(UserMem, isolated_ram, isolated_initialized,
+				ISOLATED_RAM_WORDS);
 			memcpy(PGXP_MemInitialized, isolated_initialized,
 				sizeof(isolated_initialized));
 		}
@@ -390,8 +409,9 @@ bool PGXP_MemoryStateSave(unsigned slot)
 	memory_isolated[slot].valid = PGXP_IsolatedRAMValid;
 	if (PGXP_IsolatedRAMValid)
 	{
-		memcpy(memory_isolated[slot].words, isolated_ram, sizeof(isolated_ram));
 		memcpy(memory_isolated[slot].bits, isolated_initialized, sizeof(isolated_initialized));
+		CopyInitializedWords(memory_isolated[slot].words, isolated_ram,
+			isolated_initialized, ISOLATED_RAM_WORDS);
 	}
 #endif
 	memcpy(pages, memory_pages, pgxp_memory_table_entries() * sizeof(*pages));
@@ -451,8 +471,9 @@ void PGXP_MemoryStateLoad(unsigned slot)
 	PGXP_IsolatedRAMValid = memory_isolated[slot].valid;
 	if (PGXP_IsolatedRAMValid)
 	{
-		memcpy(isolated_ram, memory_isolated[slot].words, sizeof(isolated_ram));
 		memcpy(isolated_initialized, memory_isolated[slot].bits, sizeof(isolated_initialized));
+		CopyInitializedWords(isolated_ram, memory_isolated[slot].words,
+			isolated_initialized, ISOLATED_RAM_WORDS);
 	}
 #endif
 }

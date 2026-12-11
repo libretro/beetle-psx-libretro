@@ -122,6 +122,37 @@ int main(void)
    WriteMem(&original, 0x1000);
    PGXP_CacheIsolation(1); WriteMem(&temporary, 0x1000); PGXP_CacheIsolation(0);
    vertex(0x1000, 12.25f, 1, "fresh snapshot recovers after missing-snapshot fallback");
+   /* Isolation copies only the words the ownership bitmap holds: every
+    * one of them, each to its own place, wherever it sits in a bitmap word. */
+   {
+      static unsigned char owner[64 * 1024 / 4];
+      unsigned wrong = 0;
+      PGXP_InitMem();
+      memset(owner, 0, sizeof(owner));
+      for (i = 0; i < 64 * 1024 / 4; i++)
+      {
+         PGXP_value v = original;
+         /* Scattered, and the edges of the first bitmap words. */
+         if (i % 37 && i != 31 && i != 32 && i != 63 && i != 64 && i != 16383)
+            continue;
+         v.x = (float)i;
+         WriteMem(&v, i * 4);
+         owner[i] = 1;
+      }
+      PGXP_CacheIsolation(1);
+      for (i = 0; i < 64 * 1024 / 4; i++)
+         WriteMem(&temporary, i * 4);
+      PGXP_CacheIsolation(0);
+      for (i = 0; i < 64 * 1024 / 4; i++)
+      {
+         const PGXP_value *v = ValidateAndBorrowMem(i * 4, word);
+         if (owner[i] ? !(v->flags & VALID_0) || v->x != (float)i
+                      : (v->flags & VALID_0) != 0)
+            wrong++;
+      }
+      check(owner[31] && owner[32], "owners on both sides of a bitmap word");
+      check(wrong == 0, "every scattered owner restored to its own word, no other");
+   }
    /* Move the shadow layout to 8 MiB before taking a saved timeline.
     * A reverse DMA wrap must retire the last actual RAM word, without
     * retiring the old 2 MiB boundary or the following scratchpad domain. */
