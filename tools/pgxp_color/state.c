@@ -118,7 +118,7 @@ int main(void)
    check("RAM shadow restored", ReadMem(0x80001000)->x == 1.5f &&
          ReadMem(0x80001000)->value == 0x11);
    check("scratchpad shadow restored", ReadMem(0x1F800010)->x == 2.5f);
-   check("later write undone", ReadMem(0x80100000)->flags == 0);
+   check("later write undone", ReadMem(0x80100000) == NULL);
    check("SXY2 restored", PGXP_GTE_DataReg(14)->value == a_word &&
          PGXP_GTE_DataReg(14)->x == 10.f);
    check("A vertex cached after load", cached_w(a_word) == 512.f);

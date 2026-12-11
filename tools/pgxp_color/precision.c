@@ -132,7 +132,11 @@ static void test_stored_depth(void)
       PGXP_CPU_ORI(itype(2, 2, 0xa000), 0xa100, 256);
       if (i == 4)
       {
+         check(ReadMem(record + 16) == NULL, "depth store starts without a matching XY shadow");
          PGXP_CPU_SW(sw, 0xa100, record + 20);
+         check(ReadMem(record + 20) && ReadMem(record + 20)->value == 0xa100,
+               "depth-only store retains its own word without creating an XY shadow");
+         check(ReadMem(record + 16) == NULL, "depth-only store leaves neighboring XY absent");
          PGXP_CPU_SH(itype(0, 2, 20), 0xa100, record + 20);
          PGXP_CPU_LW(itype(0, 2, 20), 0xa100, record + 20);
          check(!(CPU_reg[2].flags & PGXP_DEPTH_TAGS),
@@ -151,7 +155,7 @@ static void test_stored_depth(void)
       }
    }
    PGXP_SetModes(modes);
-   check(!(ReadMem(record)->flags & VALID_012), "depth-policy transition retires scratchpad shadow");
+   check(ReadMem(record) == NULL, "depth-policy transition retires scratchpad shadow");
    PGXP_pushSXYZ2f(12.25f, 34.75f, raw_w, xy);
    PGXP_GTE_SWC2(itype(0, 14, 0), xy, record);
    PGXP_GTE_MFC2(mfc2, 4097, 4097);
@@ -786,7 +790,7 @@ static void test_memory_ownership(void)
          "unmapped segments do not acquire RAM precision");
 
    PGXP_InitMem();
-   check(ReadMem(0x10000)->flags==0 && ReadMem(0x10000)->value==0,
+   check(ReadMem(0x10000) == NULL,
          "lazy pointer access cannot expose an earlier timeline");
    SetValue(&value,12);value.x=12.25f;
    WriteMem16(&value,0x10000);
