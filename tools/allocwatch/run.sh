@@ -35,6 +35,7 @@ python3 tools/lightrec/gen_dma_exe.py "$OUT/dma.exe"
 python3 tools/glhost/gen_copy_exe.py "$OUT/copy.exe"
 python3 tools/tt_replace/gen_clut_exe.py "$OUT/clut.exe"
 python3 tools/hdr_post/gen_post_exe.py "$OUT/post.exe"
+python3 tools/pgxp_depth/gen_depth_exe.py "$OUT/depth.exe"
 
 ALL="frame sw_vram motion gpu dma copy clut post"
 scenes=$ALL
@@ -78,6 +79,11 @@ watch vulkan     vk hardware_vk "${P}_cpu_dynarec=execute;${P}_internal_resoluti
 watch vk_rollback vk hardware_vk "${P}_cpu_dynarec=disabled;${P}_internal_resolution=2x;$PG" VKHOST_PREEMPT=1 VKHOST_LIFETIME=1
 
 watch vk_states  vk hardware_vk "${P}_cpu_dynarec=execute;${P}_internal_resolution=2x;$PG" VKHOST_PREEMPT=1
+# The PGXP Depth Buffer: its groups, its feedback splits and its stored
+# depth (tools/pgxp_depth)
+scenes="depth motion"
+watch gl_depth   gl hardware_gl "${P}_cpu_dynarec=execute;${P}_internal_resolution=2x;$PG;${P}_pgxp_depth_buffer=enabled"
+watch vk_depth   vk hardware_vk "${P}_cpu_dynarec=execute;${P}_internal_resolution=2x;$PG;${P}_pgxp_depth_buffer=enabled"
 # The video cable filters cost most of a frame on llvmpipe and lavapipe
 # and do not depend on what is drawn: one scene each
 scenes=frame

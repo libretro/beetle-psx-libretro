@@ -279,6 +279,10 @@ options only while a disc that has patches is loaded.
   `sh tools/glhost/pgxp_rollback_lanes.sh` - managed rollback on OpenGL,
   Software and (with PGXP) Vulkan against uninterrupted play. Need a built
   core.
+- `sh tools/pgxp_depth/lanes.sh` - the PGXP Depth Buffer on OpenGL and
+  Vulkan: depth tested against painter order, Vulkan's depth group
+  carried across a feedback split with no validation message, the GPU
+  thread and rollback drawing the same. Needs a built core.
 - `sh tools/glhost/sw_vram_verify.sh` - the Software renderer's VRAM
   captures against VRAM on every page they skip; a new path that writes
   `GPU.vram` must mark its rows (`sw_vram_note` in gpu.c) or this fails.

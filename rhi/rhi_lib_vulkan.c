@@ -6252,9 +6252,10 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
          OpaqueQueue queue;
          unsigned primitive_index;
          rhi_pgxp_depth_state pgxp_depth;
-         ImageHandle pgxp_depth_attachment;
          TTRect pgxp_depth_valid_rect;
-         bool pgxp_depth_storage_failed;
+         /* depth_attachment is a stored image, not a transient one:
+          * PGXP depth groups carry it across feedback splits. */
+         bool depth_storable;
          bool render_pass_is_feedback;
          float last_uv_scale_x, last_uv_scale_y;
 
@@ -7390,8 +7391,6 @@ static void renderer_request_programs(Device *device, unsigned scale, unsigned s
 
 static void renderer_snapshot_copy(Renderer *self, const Image *dst, const Image *src);
 
-static bool renderer_ensure_saved_depth(Renderer *self);
-
 static void renderer_init(Renderer *self,
       Device *device_,
       unsigned scaling_,
@@ -7546,15 +7545,33 @@ static void renderer_init(Renderer *self,
        * lower self->scaling factor to compensate. */
    }
    /* Hold the depth image with the color images so a successful
-    * replacement can draw immediately at the selected sample count. */
-   info = image_create_info_transient_render_target(FB_WIDTH * self->scaling,
-         FB_HEIGHT * self->scaling, device_get_default_depth_format(self->device));
-   info.samples = (VkSampleCountFlagBits)self->msaa;
-   ih_move(&self->depth_attachment, device_create_image(self->device, &info, NULL));
+    * replacement can draw immediately at the selected sample count.
+    * With the PGXP Depth Buffer it is the one image every pass uses,
+    * stored where a depth group carries over a feedback split; without
+    * it, it stays transient. Its group table is made here, never in play. */
+   self->depth_storable = false;
+   if (psx_pgxp_depth_buffer && vkCmdClearAttachments &&
+       PGXPDepthGroupVec_reserve(&self->queue.depth_groups, RHI_PGXP_DEPTH_GROUPS_MAX))
+   {
+      info = image_create_info_render_target(FB_WIDTH * self->scaling,
+            FB_HEIGHT * self->scaling, device_get_default_depth_format(self->device));
+      info.samples = (VkSampleCountFlagBits)self->msaa;
+      info.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+      info.initial_layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+      ih_move(&self->depth_attachment, device_create_image(self->device, &info, NULL));
+      self->depth_storable = ih_is_valid(&self->depth_attachment);
+      if (!self->depth_storable)
+         LOGE("Vulkan: could not allocate depth storage for PGXP feedback splits.\n");
+   }
+   if (!self->depth_storable)
+   {
+      info = image_create_info_transient_render_target(FB_WIDTH * self->scaling,
+            FB_HEIGHT * self->scaling, device_get_default_depth_format(self->device));
+      info.samples = (VkSampleCountFlagBits)self->msaa;
+      ih_move(&self->depth_attachment, device_create_image(self->device, &info, NULL));
+   }
    if (!ih_is_valid(&self->depth_attachment))
       return;
-   if (psx_pgxp_depth_buffer)
-      renderer_ensure_saved_depth(self);
 
    fbatlas_set_hazard_listener(&self->atlas, self);
    {
@@ -11582,8 +11599,7 @@ static RHI_NOINLINE void renderer_split_pgxp_depth(Renderer *self, unsigned coun
        self->atlas.renderpass.inside &&
        ClearCandidateVec_empty(&self->queue.clear_candidates) &&
        !BufferVertexVec_empty(&self->queue.vertices) &&
-       PGXPDepthGroupVec_size(groups) < 256 &&
-       PGXPDepthGroupVec_grow_by_one(groups))
+       PGXPDepthGroupVec_size(groups) < groups->cap)
    {
       PGXPDepthGroup *group = &groups->items[groups->count++];
       group->opaque_end = PrimitiveInfoVec_size(&self->queue.opaque_scissor);
@@ -12132,32 +12148,9 @@ static void renderer_sync_saved_depth(Renderer *self)
          VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
    const VkAccessFlags access =
          VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-   commandbuffer_image_barrier(cbh_get(&self->cmd), ih_get(&self->pgxp_depth_attachment),
+   commandbuffer_image_barrier(cbh_get(&self->cmd), ih_get(&self->depth_attachment),
          VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
          VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, tests, access, tests, access);
-}
-
-static bool renderer_ensure_saved_depth(Renderer *self)
-{
-   if (!vkCmdClearAttachments || self->pgxp_depth_storage_failed)
-      return false;
-   if (ih_is_valid(&self->pgxp_depth_attachment))
-      return true;
-   {
-      ImageCreateInfo info = image_create_info_render_target(FB_WIDTH * self->scaling,
-            FB_HEIGHT * self->scaling, device_get_default_depth_format(self->device));
-      info.samples = (VkSampleCountFlagBits)self->msaa;
-      info.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
-      info.initial_layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-      ih_move(&self->pgxp_depth_attachment, device_create_image(self->device, &info, NULL));
-   }
-   if (!ih_is_valid(&self->pgxp_depth_attachment))
-   {
-      LOGE("Vulkan: could not allocate depth storage for PGXP feedback splits.\n");
-      self->pgxp_depth_storage_failed = true;
-      return false;
-   }
-   return true;
 }
 
 static void renderer_flush_render_pass(Renderer *self, const TTRect *rect, bool feedback_split)
@@ -12192,10 +12185,10 @@ static void renderer_flush_render_pass(Renderer *self, const TTRect *rect, bool 
    info.num_color_attachments = 1;
    info.store_attachments = 1 << 0;
    info.op_flags = RENDER_PASS_OP_CLEAR_DEPTH_STENCIL_BIT;
-   store_depth = store_depth && ih_is_valid(&self->pgxp_depth_attachment);
+   store_depth = store_depth && self->depth_storable;
+   info.depth_stencil = image_get_view(ih_get(&self->depth_attachment));
    if (load_depth || store_depth)
    {
-      info.depth_stencil = image_get_view(ih_get(&self->pgxp_depth_attachment));
       renderer_sync_saved_depth(self);
       if (load_depth)
          info.op_flags = RENDER_PASS_OP_LOAD_DEPTH_STENCIL_BIT;
@@ -12227,8 +12220,6 @@ static void renderer_flush_render_pass(Renderer *self, const TTRect *rect, bool 
          }
       }
    }
-   else
-      info.depth_stencil = image_get_view(ih_get(&self->depth_attachment));
 
    render_pass_info_subpass_defaults(subpasses);
    subpasses[0].num_color_attachments = 1;
@@ -13395,7 +13386,6 @@ static void renderer_fini(Renderer *self)
    ih_reset(&self->scaled_framebuffer);
    ih_reset(&self->scaled_framebuffer_msaa);
    ih_reset(&self->depth_attachment);
-   ih_reset(&self->pgxp_depth_attachment);
    ih_reset(&self->scaled_read_snapshot);
    ih_reset(&self->bias_framebuffer);
    ih_reset(&self->framebuffer);
@@ -25125,12 +25115,6 @@ void rhi_vulkan_apply_pending_geometry(void)
    if (rhi_vulkan_context_ready())
    {
       unsigned target_scale, target_msaa;
-      /* A live depth-buffer option change prepares the image between
-       * emulated frames. A failed allocation is retried after a new enable. */
-      if (!psx_pgxp_depth_buffer)
-         renderer->pgxp_depth_storage_failed = false;
-      else if (!ih_is_valid(&renderer->pgxp_depth_attachment))
-         renderer_ensure_saved_depth(renderer);
       upscaler_poll();
       /* In play the new configuration's programs are made first and the
        * renderer rebuilt once the warm-up threads have their pipelines:

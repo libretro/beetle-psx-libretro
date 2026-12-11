@@ -6,6 +6,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* Depth groups one render pass holds; made with the renderer. */
+#define RHI_PGXP_DEPTH_GROUPS_MAX 256
+
 typedef struct rhi_pgxp_depth_state
 {
    bool active;

@@ -29,6 +29,10 @@ name: VRAM readback coherence
 # (tools/glhost/pgxp_rollback_lanes.sh); and the Software renderer's VRAM
 # captures, which skip the pages no command marked, match VRAM on every
 # page they skip and after every restore (tools/glhost/sw_vram_verify.sh).
+# With the PGXP Depth Buffer, OpenGL and Vulkan depth test interpenetrating
+# geometry, Vulkan carries a depth group across a feedback split with no
+# validation message, and the GPU thread and rollback draw the same
+# (tools/pgxp_depth/lanes.sh).
 
 on:
   push:
@@ -44,6 +48,7 @@ on:
       - 'tools/upscaler/gen_motion_exe.py'
       - 'Makefile*'
       - 'tools/rhi_coherence/**'
+      - 'tools/pgxp_depth/**'
       - 'tools/vkhost/**'
       - 'tools/glhost/**'
       - '.github/workflows/rhi-coherence.yml'
@@ -60,6 +65,7 @@ on:
       - 'tools/upscaler/gen_motion_exe.py'
       - 'Makefile*'
       - 'tools/rhi_coherence/**'
+      - 'tools/pgxp_depth/**'
       - 'tools/vkhost/**'
       - 'tools/glhost/**'
       - '.github/workflows/rhi-coherence.yml'
@@ -113,5 +119,7 @@ jobs:
         run: sh tools/glhost/lifetime_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
       - name: PGXP rollback lanes
         run: sh tools/glhost/pgxp_rollback_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
+      - name: PGXP depth buffer lanes
+        run: sh tools/pgxp_depth/lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
       - name: Software VRAM capture verification
         run: sh tools/glhost/sw_vram_verify.sh "$PWD/mednafen_psx_hw_libretro.so"
