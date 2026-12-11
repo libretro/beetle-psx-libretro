@@ -1702,6 +1702,19 @@ static u32 lightrec_check_load_delay(struct lightrec_state *state, u32 pc, u8 re
 	struct block *block;
 	union code first_op;
 
+	/* Work started in a free range completes before ordinary code resumes.
+	 * Keep the ordinary load delay within either execution domain. */
+	if (reg & LIGHTREC_LOAD_FROM_FREE) {
+		reg &= ~LIGHTREC_LOAD_FROM_FREE;
+		if (!lightrec_pc_is_free(state, pc)) {
+			state->regs.gpr[reg] = state->temp_reg;
+			if (state->ops.load_delay)
+				state->ops.load_delay(state, reg, state->temp_reg,
+						      LIGHTREC_LOAD_COMMIT);
+			return pc;
+		}
+	}
+
 	first_op = lightrec_read_opcode(state, pc);
 
 	if (likely(!opcode_reads_register(first_op, reg))) {

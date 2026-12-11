@@ -233,6 +233,9 @@ struct lightrec_compiled {
 
 #define CODE_PAGE_SHIFT	12
 
+/* Dispatcher argument bit alongside the delayed load's GPR index. */
+#define LIGHTREC_LOAD_FROM_FREE BIT(5)
+
 enum lightrec_load_target {
 	LIGHTREC_LOAD_GPR,
 	LIGHTREC_LOAD_TEMP,

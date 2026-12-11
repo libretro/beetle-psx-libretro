@@ -126,7 +126,8 @@ static void lightrec_emit_end_of_block(struct lightrec_cstate *state,
 		 * executed. Handle this by jumping to a special section of
 		 * the dispatcher. It expects the loaded value to be in
 		 * REG_TEMP, and the target register number to be in JIT_V1.*/
-		jit_movi(JIT_V1, ds->c.i.rt);
+		jit_movi(JIT_V1, ds->c.i.rt |
+			 (state->free_block ? LIGHTREC_LOAD_FROM_FREE : 0));
 
 		lightrec_jump_to_ds_check(state, _jit);
 	} else {
