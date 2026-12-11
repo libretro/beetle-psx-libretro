@@ -6256,7 +6256,6 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
          /* depth_attachment is a stored image, not a transient one:
           * PGXP depth groups carry it across feedback splits. */
          bool depth_storable;
-         bool render_pass_is_feedback;
          float last_uv_scale_x, last_uv_scale_y;
 
 
@@ -6406,6 +6405,8 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
          bool textured, bool projected);
    static void renderer_render_opaque_primitives(Renderer *self,
          PrimitiveInfoVec *scissors);
+   static bool renderer_semi_trans_needs_feedback(const Renderer *self,
+         const SemiTransparentState *state);
    static void renderer_render_semi_transparent_primitives(Renderer *self, SemiTransparentStateVec *states);
    static void renderer_semi_transparent_set_state(Renderer *self,
          const SemiTransparentState *state);
@@ -7420,7 +7421,6 @@ static void renderer_init(Renderer *self,
    self->polygon_2d_filter_exclude = FilterExcludeNone;
    self->texture_tracking_enabled = false;
    self->primitive_index = 0;
-   self->render_pass_is_feedback = false;
    self->quad.data = NULL;
    self->upscaler = psx_upscaler_new();
 
@@ -11725,10 +11725,6 @@ static void renderer_draw_triangle(Renderer *self, const Vertex *vertices)
          SemiTransparentStateVec_push(&self->queue.semi_transparent_state, &_sts);
       }
 
-      /* We've hit the dragon path, we'll need programmable blending for this
-       * render pass. self->render_pass_is_feedback enables self dependency in
-       * renderpass which is necessary for barriers between draws. */
-      self->render_pass_is_feedback = true;
    }
    }
    }
@@ -11813,8 +11809,6 @@ static void renderer_draw_quad(Renderer *self, const Vertex *vertices, bool poly
       state.triangle_index = triangle + 1;
       SemiTransparentStateVec_push(&self->queue.semi_transparent_state, &state);
 
-      /* We've hit the dragon path, we'll need programmable blending for this render pass. */
-      self->render_pass_is_feedback = true;
       }
    }
    }
@@ -12040,7 +12034,7 @@ static bool renderer_upload_queued_vertices(Renderer *self)
    return true;
 }
 
-static RHI_NOINLINE void renderer_render_depth_groups(Renderer *self)
+static RHI_NOINLINE void renderer_render_depth_groups(Renderer *self, bool needs_feedback)
 {
    unsigned opaque_start = 0, textured_start = 0;
    unsigned semi_opaque_start = 0, blended_start = 0;
@@ -12094,7 +12088,7 @@ static RHI_NOINLINE void renderer_render_depth_groups(Renderer *self)
          renderer_render_semi_transparent_opaque_texture_primitives(self, &semi_opaque, group->active);
          if (blended.count)
          {
-            if (!feedback)
+            if (needs_feedback && !feedback)
             {
                commandbuffer_next_subpass(cbh_get(&self->cmd));
                feedback = true;
@@ -12109,7 +12103,7 @@ static RHI_NOINLINE void renderer_render_depth_groups(Renderer *self)
       blended_start = group->blended_end;
    }
    /* Queue allocation can leave the declared feedback subpass empty. */
-   if (self->render_pass_is_feedback && !feedback)
+   if (needs_feedback && !feedback)
       commandbuffer_next_subpass(cbh_get(&self->cmd));
 }
 
@@ -12203,6 +12197,17 @@ static void renderer_flush_render_pass(Renderer *self, const TTRect *rect, bool 
    TTRect depth_rect = *rect;
    TTRect valid_depth = self->pgxp_depth_valid_rect;
    bool staged;
+   bool needs_feedback = false;
+   unsigned i;
+
+   /* Use the same blend policy as the draw that will read the attachment. */
+   for (i = 0; i < SemiTransparentStateVec_size(&self->queue.semi_transparent_state); i++)
+      if (renderer_semi_trans_needs_feedback(self,
+            SemiTransparentStateVec_at(&self->queue.semi_transparent_state, i)))
+      {
+         needs_feedback = true;
+         break;
+      }
 
    renderer_ensure_command_buffer(self);
    renderer_snapshot_scaled_texture_reads(self);
@@ -12259,10 +12264,10 @@ static void renderer_flush_render_pass(Renderer *self, const TTRect *rect, bool 
    subpasses[0].num_color_attachments = 1;
    subpasses[0].color_attachments[0] = 0;
    subpasses[1] = subpasses[0];
-   info.num_subpasses = self->render_pass_is_feedback ? 2 : 1;
+   info.num_subpasses = needs_feedback ? 2 : 1;
    info.subpasses = subpasses;
 
-   if (self->render_pass_is_feedback)
+   if (needs_feedback)
    {
       subpasses[1].num_input_attachments = 1;
       subpasses[1].input_attachments[0] = 0;
@@ -12311,7 +12316,7 @@ static void renderer_flush_render_pass(Renderer *self, const TTRect *rect, bool 
 
    staged = renderer_upload_queued_vertices(self);
    if (staged && !PGXPDepthGroupVec_empty(&self->queue.depth_groups))
-      renderer_render_depth_groups(self);
+      renderer_render_depth_groups(self, needs_feedback);
    else
    {
       if (staged)
@@ -12322,7 +12327,7 @@ static void renderer_flush_render_pass(Renderer *self, const TTRect *rect, bool 
          renderer_render_semi_transparent_opaque_texture_primitives(self,
                &self->queue.semi_transparent_opaque_scissor, self->pgxp_depth.active);
       }
-      if (self->render_pass_is_feedback)
+      if (needs_feedback)
          commandbuffer_next_subpass(cbh_get(&self->cmd));
       if (staged)
          renderer_render_semi_transparent_primitives(self, &self->queue.semi_transparent_state);
@@ -12751,17 +12756,6 @@ static void renderer_render_semi_transparent_primitives(Renderer *self, SemiTran
       {
          unsigned to_draw = i - last_draw_offset;
          commandbuffer_set_specialization_constant_mask(cbh_get(&self->cmd), -1);
-
-         {
-            VkMemoryBarrier barrier = { VK_STRUCTURE_TYPE_MEMORY_BARRIER };
-            barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-            barrier.dstAccessMask = VK_ACCESS_INPUT_ATTACHMENT_READ_BIT;
-            vkCmdPipelineBarrier(commandbuffer_get_command_buffer(cbh_get(&self->cmd)),
-               VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-               VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-               VK_DEPENDENCY_BY_REGION_BIT,
-               1, &barrier, 0, NULL, 0, NULL);
-         }
 
          if (renderer_semi_trans_batch_wants_sub_floor(self, &last_state))
             renderer_emit_sub_ceiling(self, &last_state, last_draw_offset, to_draw);
@@ -13560,7 +13554,6 @@ static void renderer_reset_queue(Renderer *self)
    ClearCandidateVec_clear(&self->queue.clear_candidates);
    Rect2DVec_clear(&self->queue.scaled_texture_reads);
    self->primitive_index = 0;
-   self->render_pass_is_feedback = false;
 
    renderer_reset_scissor_queue(self);
 
