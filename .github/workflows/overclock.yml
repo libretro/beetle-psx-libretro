@@ -1,0 +1,36 @@
+name: CPU overclock
+
+# A device's next event in the CPU's clock at every CPU overclock the
+# core takes: exact, and never before the time it is scheduled from
+# (tools/overclock).
+
+on:
+  push:
+    paths:
+      - 'mednafen/psx/psx_events.h'
+      - 'tools/overclock/**'
+      - '.github/workflows/overclock.yml'
+  pull_request:
+    paths:
+      - 'mednafen/psx/psx_events.h'
+      - 'tools/overclock/**'
+      - '.github/workflows/overclock.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  overclock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux, C89 and ASan + UBSan
+        run: sh tools/overclock/run.sh
+      - name: Install mingw-w64 and Wine
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 wine64 wine
+      - name: Windows (mingw-w64 under Wine)
+        run: CC=x86_64-w64-mingw32-gcc WINEDEBUG=-all RUN=wine sh tools/overclock/run.sh

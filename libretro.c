@@ -5297,10 +5297,7 @@ static void check_cpu_freq_scale(void)
    if (scale_percent < (int)patch_manager_cpu_percent())
       scale_percent = (int)patch_manager_cpu_percent();
 
-   if (scale_percent == 100)
-      psx_overclock_factor = 0;
-   else
-      psx_overclock_factor = ((scale_percent << OVERCLOCK_SHIFT) + 50) / 100;
+   psx_overclock_factor = overclock_factor_from_percent(scale_percent);
 
    // Need to adjust the CPU<->GPU frequency ratio if the overclocking changes
    GPU_RecalcClockRatio();

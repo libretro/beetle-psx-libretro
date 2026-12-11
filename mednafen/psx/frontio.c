@@ -763,8 +763,6 @@ static void FrontIO_Destroy(FrontIO *self_)
 int32_t FrontIO_CalcNextEventTS(FrontIO *self_, int32_t timestamp, int32_t next_event)
 {
    FrontIO *self = self_;
-
-   int64_t ret;
    int i;
 
    if(self->ClockDivider > 0 && self->ClockDivider < next_event)
@@ -774,19 +772,11 @@ int32_t FrontIO_CalcNextEventTS(FrontIO *self_, int32_t timestamp, int32_t next_
       if(self->dsr_pulse_delay[i] > 0 && next_event > self->dsr_pulse_delay[i])
          next_event = self->dsr_pulse_delay[i];
 
-   /* The idle delay can exceed INT32_MAX once scaled. Keep it wide
-    * until the absolute IRQ deadlines below bound the result. */
-   ret = timestamp + overclock_device_to_cpu_wide(next_event);
-
    /* XXX Not sure if this is overclock-proof. This is probably only
       useful for lightgun support however */
-   if(self->irq10_pulse_ts[0] < ret)
-      ret = self->irq10_pulse_ts[0];
-
-   if(self->irq10_pulse_ts[1] < ret)
-      ret = self->irq10_pulse_ts[1];
-
-   return (int32_t)ret;
+   return overclock_device_deadline(timestamp, next_event,
+         self->irq10_pulse_ts[0] < self->irq10_pulse_ts[1]
+         ? self->irq10_pulse_ts[0] : self->irq10_pulse_ts[1]);
 }
 
 static const uint8_t ScaleShift[4] = { 0, 0, 4, 6 };

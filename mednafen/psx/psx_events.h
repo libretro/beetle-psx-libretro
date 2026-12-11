@@ -18,7 +18,7 @@ enum
    PSX_EVENT__SYNFIRST = 0,
    PSX_EVENT_GPU,
    PSX_EVENT_CDC,
-   //PSX_EVENT_SPU,
+   /*PSX_EVENT_SPU,*/
    PSX_EVENT_TIMER,
    PSX_EVENT_DMA,
    PSX_EVENT_FIO,
@@ -63,6 +63,24 @@ static INLINE int64_t overclock_device_to_cpu_wide(int32_t clock)
 static INLINE void overclock_device_to_cpu(int32_t *clock)
 {
    *clock = (int32_t)overclock_device_to_cpu_wide(*clock);
+}
+
+/* psx_overclock_factor for a CPU clock of percent of the console's */
+static INLINE int32_t overclock_factor_from_percent(int percent)
+{
+   if (percent == 100)
+      return 0;
+   return ((percent << OVERCLOCK_SHIFT) + 50) / 100;
+}
+
+/* timestamp plus a device's clocks in the CPU's, or bound if that is
+ * sooner. A device's idle wait (0x10000000) scaled past 750% does not fit
+ * in 32 bits, so the sum stays wide until bound limits it. */
+static INLINE int32_t overclock_device_deadline(int32_t timestamp,
+      int32_t clock, int32_t bound)
+{
+   const int64_t ts = (int64_t)timestamp + overclock_device_to_cpu_wide(clock);
+   return ts < bound ? (int32_t)ts : bound;
 }
 
 /* A span of the CPU's clocks as a device's, for a device that is brought
