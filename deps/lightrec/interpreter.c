@@ -197,7 +197,10 @@ static u32 int_delay_slot(struct interpreter *inter, u32 pc, bool branch)
 	 * interpreter in that case.
 	 * Same goes for when we have a branch in a delay slot of another
 	 * branch. */
-	load_in_ds = opcode_has_load_delay(op->c);
+	/* A free-range load must finish before a taken branch returns to
+	 * ordinary code. Do not consume the target instruction here. */
+	load_in_ds = opcode_has_load_delay(op->c) &&
+		!(state->in_free && branch && !lightrec_pc_is_free(state, pc));
 	branch_in_ds = has_delay_slot(op->c);
 
 	if (branch) {
