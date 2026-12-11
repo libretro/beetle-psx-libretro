@@ -45,7 +45,7 @@ extern uint16_t psx_hdr_panel_xy[8];
 extern int   psx_hdr_sdr_eotf;
 extern int   psx_hdr_overbright_hot;
 extern unsigned int psx_pgxp_mode;
-extern bool psx_pgxp_depth_buffer;
+extern bool psx_pgxp_depth_test;
 extern int   psx_pgxp_color;   /* PGXP precise colour: vertex colour may exceed 1.0 on fp16 */
 extern int   psx_src_primaries;
 
@@ -7284,18 +7284,14 @@ static void vertex_preprocessing(
          gl_renderer_draw(renderer);
    }
 
-   if (psx_pgxp_depth_buffer || renderer->pgxp_depth.active)
+   if (psx_pgxp_depth_test || renderer->pgxp_depth.active)
    {
-      float w[4];
       float maximum = 0.f;
-      unsigned i;
       bool active;
-      for (i = 0; i < count && i < 4; i++)
-         w[i] = v[i].position[3];
       /* Native interpolation reuses W for packed UV data. Its explicit
        * geometry tag must win even if those bits resemble a valid depth. */
-      active = rhi_pgxp_depth_valid(w, count,
-            psx_pgxp_depth_buffer && is_textured &&
+      active = rhi_pgxp_depth_valid(&v[0].position[3], sizeof(*v), count,
+            psx_pgxp_depth_test && is_textured &&
             !is_semi_transparent && !mask_test &&
             !(v[0].native_flags & 12), &maximum);
       if (renderer->pgxp_depth_boundary ||

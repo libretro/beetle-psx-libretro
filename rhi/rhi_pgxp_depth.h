@@ -3,6 +3,7 @@
 
 #include <boolean.h>
 #include <retro_inline.h>
+#include <stddef.h>
 #include <stdint.h>
 
 typedef struct rhi_pgxp_depth_state
@@ -39,21 +40,26 @@ static INLINE bool rhi_pgxp_depth_ordering_boundary(uint8_t *empty_links,
 }
 
 /* Unit W denotes unavailable depth. Values outside the native depth range
- * retain painter ordering rather than clipping valid far geometry. */
-static INLINE bool rhi_pgxp_depth_valid(const float *w, unsigned count,
-      bool allowed, float *maximum)
+ * retain painter ordering rather than clipping valid far geometry. W is read
+ * in place: w points at the first vertex's W, stride is the vertex size. */
+static INLINE bool rhi_pgxp_depth_valid(const float *w, size_t stride,
+      unsigned count, bool allowed, float *maximum)
 {
    unsigned i;
+   float peak;
    if (!allowed || count < 3 || count > 4)
       return false;
-   *maximum = w[0];
+   peak = *w;
    for (i = 0; i < count; i++)
    {
-      if (!(w[i] > 1.f && w[i] <= 65535.f))
+      const float wi = *w;
+      if (!(wi > 1.f && wi <= 65535.f))
          return false;
-      if (w[i] > *maximum)
-         *maximum = w[i];
+      if (wi > peak)
+         peak = wi;
+      w = (const float *)((const char *)w + stride);
    }
+   *maximum = peak;
    return true;
 }
 

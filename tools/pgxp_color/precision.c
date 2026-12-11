@@ -688,6 +688,36 @@ static void test_depth_ordering_boundary(void)
          "a second unrelated jump cannot carry a stale boundary");
 }
 
+/* W is read where the renderer keeps it, inside interleaved vertices. */
+static void test_depth_valid_in_place(void)
+{
+   struct interleaved { float position[4]; uint16_t uv[2]; uint8_t flags; } v[4];
+   float maximum = 0.f;
+   unsigned i;
+
+   memset(v, 0, sizeof(v));
+   for (i = 0; i < 4; i++)
+   {
+      v[i].position[3] = 100.f + 50.f * i;
+      v[i].uv[0] = 0xffff;
+   }
+   check(rhi_pgxp_depth_valid(&v[0].position[3], sizeof(v[0]), 4, true, &maximum) &&
+         maximum == 250.f, "quad depth and maximum read across the vertex stride");
+   check(rhi_pgxp_depth_valid(&v[0].position[3], sizeof(v[0]), 3, true, &maximum) &&
+         maximum == 200.f, "triangle reads only its own three vertices");
+   v[2].position[3] = 1.f;
+   check(!rhi_pgxp_depth_valid(&v[0].position[3], sizeof(v[0]), 4, true, &maximum),
+         "a unit W in any vertex keeps painter order");
+   v[2].position[3] = 70000.f;
+   check(!rhi_pgxp_depth_valid(&v[0].position[3], sizeof(v[0]), 3, true, &maximum),
+         "W beyond the native range keeps painter order");
+   v[2].position[3] = 120.f;
+   check(!rhi_pgxp_depth_valid(&v[0].position[3], sizeof(v[0]), 4, false, &maximum),
+         "a disallowed primitive is never depth tested");
+   check(!rhi_pgxp_depth_valid(&v[0].position[3], sizeof(v[0]), 2, true, &maximum),
+         "lines and sprites are never depth tested");
+}
+
 static void test_zero_register(void)
 {
    uint32_t word = 0;
@@ -1208,6 +1238,7 @@ int main(void)
    RUN_TEST(test_long_shift_sign);
    RUN_TEST(test_unprojected_vertex_bounds);
    RUN_TEST(test_depth_ordering_boundary);
+   RUN_TEST(test_depth_valid_in_place);
    RUN_TEST(test_zero_register);
    RUN_TEST(test_numeric_limits);
    RUN_TEST(test_memory_ownership);

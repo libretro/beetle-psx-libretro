@@ -348,6 +348,8 @@ unsigned int psx_pgxp_vertex_caching;
 unsigned int psx_pgxp_texture_correction;
 unsigned int psx_pgxp_nclip;
 bool psx_pgxp_depth_buffer;
+/* PGXP_DEPTH_BUFFER as applied: the renderers test this, not the option. */
+bool psx_pgxp_depth_test;
 static uint32_t psx_pgxp_depth_normalization;
 bool psx_pgxp_gl_line_expansion;
 
@@ -369,6 +371,7 @@ static void apply_pgxp_settings(void)
             (psx_pgxp_depth_buffer && psx_pgxp_texture_correction &&
              rhi_intf_is_type() != RHI_SOFTWARE ?
              PGXP_DEPTH_BUFFER : 0) : PGXP_MODE_NONE);
+   psx_pgxp_depth_test = (PGXP_GetModes() & PGXP_DEPTH_BUFFER) != 0;
    PGXP_StateEnable(state_lifetime && PGXP_GetModes());
 }
 

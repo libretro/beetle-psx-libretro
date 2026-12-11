@@ -107,6 +107,7 @@ extern retro_log_printf_t log_cb;
 extern int   psx_hdr_overbright_hot;   /* additive/sub source: 0 clamped, 1 hot */
 extern unsigned int psx_pgxp_mode;
 extern bool psx_pgxp_depth_buffer;
+extern bool psx_pgxp_depth_test;
 extern int   psx_pgxp_color;           /* PGXP precise colour: vertex colour may exceed 1.0 on fp16 */
 /* "HDR True Multi-Pass Blending": 1 routes non-masked subtractive prims
  * through the per-primitive programmable-blend path; 0 keeps them on
@@ -11612,16 +11613,12 @@ static void renderer_prepare_pgxp_depth(Renderer *self, const Vertex *vertices,
    if (count < 3 && !PGXPDepthGroupVec_empty(&self->queue.depth_groups))
       fbatlas_flush_render_pass(&self->atlas);
 
-   if (psx_pgxp_depth_buffer || self->pgxp_depth.active)
+   if (psx_pgxp_depth_test || self->pgxp_depth.active)
    {
-      float w[4];
       float maximum = 0.f;
-      unsigned i;
-      bool active;
-      for (i = 0; i < count && i < 4; i++)
-         w[i] = vertices[i].w;
-      active = rhi_pgxp_depth_valid(w, count,
-            psx_pgxp_depth_buffer &&
+      bool active = vertices && rhi_pgxp_depth_valid(&vertices[0].w,
+            sizeof(*vertices), count,
+            psx_pgxp_depth_test &&
             self->render_state.texture_mode != TextureMode_None &&
             self->render_state.semi_transparent == SemiTransparentMode_None &&
             !self->render_state.mask_test, &maximum);
