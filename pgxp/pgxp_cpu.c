@@ -1223,7 +1223,7 @@ void PGXP_CPU_SW(uint32_t instr, uint32_t rtVal, uint32_t addr)
 	{
 		PGXP_value *vertex = ReadMem(addr - 4);
 
-		if ((vertex->flags & (VALID_012 | PGXP_COLOR | PGXP_DEPTH_TAGS)) == VALID_012 &&
+		if (vertex && (vertex->flags & (VALID_012 | PGXP_COLOR | PGXP_DEPTH_TAGS)) == VALID_012 &&
 		    vertex->count == source->count && vertex->z == source->z)
 			PGXP_GetMemForWrite(addr - 4)->z *= 1.0f / 16.0f;
 	}
