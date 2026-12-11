@@ -265,29 +265,25 @@ int GTE_StateAction(StateMem *sm, int load, int data_only)
    int16_t _ZSF4 = ZSF4;
    int ret;
 
-   /* compatibility variables, transfer to/from CR/DR[32] during save states.
-    * Vectors is zero-initialised because the save path only fills
-    * elements [i][0..2]: the [i][3] pads previously went into the
-    * savestate as uninitialised stack bytes, making two serializations
-    * of identical emulator state differ - poison for anything that
-    * compares or hashes states (netplay, runahead diagnostics,
-    * serialize-unserialize-serialize fixed-point checks). The load
-    * side never reads the pads, so this changes no behaviour. */
+   /* The data registers go through these. They are filled from DR on
+    * load as well as on save, so a field the state does not carry keeps
+    * its live value. Vectors' [i][3] pads stay zero, keeping two
+    * serializations of one state identical. */
    int16_t Vectors[3][4] = {{0}};
    int32_t MAC[4];
-   uint16_t _OTZ = OTZ;
+   uint16_t _OTZ;
    gtergb RGB;
    int16_t IR[4];
    gtexy XY_FIFO[4];
-   uint16_t Z_FIFO[4] = {Z_FIFO(0), Z_FIFO(1), Z_FIFO(2), Z_FIFO(3)};
+   uint16_t Z_FIFO[4];
    gtergb RGB_FIFO[3];
-   uint32_t _LZCS = LZCS;
-   uint32_t _LZCR = LZCR;
-   uint32_t _Reg23 = Reg23;
+   uint32_t _LZCS;
+   uint32_t _LZCR;
+   uint32_t _Reg23;
+   int i;
 
    if(!load)
    {
-      int i;
       for(i = 0; i < 24; i++)
       {
          int which = i;
@@ -306,95 +302,51 @@ int GTE_StateAction(StateMem *sm, int load, int data_only)
 #endif
          }
       }
-
-      Vectors[0][0] = DR[0];
-      Vectors[0][1] = DR[0] >> 16;
-
-      Vectors[0][2] = DR[1];
-
-      Vectors[1][0] = DR[2];
-      Vectors[1][1] = DR[2] >> 16;
-
-      Vectors[1][2] = DR[3];
-
-      Vectors[2][0] = DR[4];
-      Vectors[2][1] = DR[4] >> 16;
-
-      Vectors[2][2] = DR[5];
-
-      RGB.c.R = DR[6] >> 0;
-      RGB.c.G = DR[6] >> 8;
-      RGB.c.B = DR[6] >> 16;
-      RGB.c.CD = DR[6] >> 24;
-
-      _OTZ = DR[7];
-
-      IR[0] = DR[8];
-
-      IR[1] = DR[9];
-
-      IR[2] = DR[10];
-
-      IR[3] = DR[11];
-
-      XY_FIFO[0].X = DR[12];
-      XY_FIFO[0].Y = DR[12] >> 16;
-
-      XY_FIFO[1].X = DR[13];
-      XY_FIFO[1].Y = DR[13] >> 16;
-
-      XY_FIFO[2].X = DR[14];
-      XY_FIFO[2].Y = DR[14] >> 16;
-
-      //15 is a mirror of 14
-      XY_FIFO[3].X = DR[14];
-      XY_FIFO[3].Y = DR[14] >> 16;
-
-      Z_FIFO[0] = DR[16];
-
-      Z_FIFO[1] = DR[17];
-
-      Z_FIFO[2] = DR[18];
-
-      Z_FIFO[3] = DR[19];
-
-      RGB_FIFO[0].c.R = DR[20];
-      RGB_FIFO[0].c.G = DR[20] >> 8;
-      RGB_FIFO[0].c.B = DR[20] >> 16;
-      RGB_FIFO[0].c.CD = DR[20] >> 24;
-
-      RGB_FIFO[1].c.R = DR[21];
-      RGB_FIFO[1].c.G = DR[21] >> 8;
-      RGB_FIFO[1].c.B = DR[21] >> 16;
-      RGB_FIFO[1].c.CD = DR[21] >> 24;
-
-      RGB_FIFO[2].c.R = DR[22];
-      RGB_FIFO[2].c.G = DR[22] >> 8;
-      RGB_FIFO[2].c.B = DR[22] >> 16;
-      RGB_FIFO[2].c.CD = DR[22] >> 24;
-
-      _Reg23 = DR[23];
-
-      MAC[0] = DR[24];
-
-      MAC[1] = DR[25];
-
-      MAC[2] = DR[26];
-
-      MAC[3] = DR[27];
-
-      //28: Overwrites value 9,10,11
-
-      //29: Read-only
-
-      _LZCS = DR[30];
-      _LZCR = DR[31];
-
-      //31: Read-only
    }
 
-   /* The table takes the values the save path above has just filled in,
-    * so it opens a block of its own here. */
+   for(i = 0; i < 3; i++)
+   {
+      Vectors[i][0] = DR[i * 2];
+      Vectors[i][1] = DR[i * 2] >> 16;
+      Vectors[i][2] = DR[i * 2 + 1];
+   }
+
+   RGB.c.R  = DR[6];
+   RGB.c.G  = DR[6] >> 8;
+   RGB.c.B  = DR[6] >> 16;
+   RGB.c.CD = DR[6] >> 24;
+
+   _OTZ = DR[7];
+
+   for(i = 0; i < 4; i++)
+   {
+      IR[i]     = DR[8 + i];
+      Z_FIFO[i] = DR[16 + i];
+      MAC[i]    = DR[24 + i];
+   }
+
+   for(i = 0; i < 3; i++)
+   {
+      RGB_FIFO[i].c.R  = DR[20 + i];
+      RGB_FIFO[i].c.G  = DR[20 + i] >> 8;
+      RGB_FIFO[i].c.B  = DR[20 + i] >> 16;
+      RGB_FIFO[i].c.CD = DR[20 + i] >> 24;
+   }
+
+   _Reg23 = DR[23];
+   _LZCS  = DR[30];
+   _LZCR  = DR[31];
+
+   for(i = 0; i < 3; i++)
+   {
+      XY_FIFO[i].X = DR[12 + i];
+      XY_FIFO[i].Y = DR[12 + i] >> 16;
+   }
+   /* 15 is a mirror of 14, and not current after the dynarec */
+   XY_FIFO[3] = XY_FIFO[2];
+
+   /* The table takes the values filled in above, so it opens a block of
+    * its own here. */
    {
    SFORMAT StateRegs[] =
    {
@@ -447,36 +399,26 @@ int GTE_StateAction(StateMem *sm, int load, int data_only)
 
    if(load)
    {
-      DR[0] = (uint16_t)Vectors[0][0] | ((uint16_t)Vectors[0][1] << 16);
-      DR[1] = (int16_t)Vectors[0][2];
-      DR[2] = (uint16_t)Vectors[1][0] | ((uint16_t)Vectors[1][1] << 16);
-      DR[3] = (int16_t)Vectors[1][2];
-      DR[4] = (uint16_t)Vectors[2][0] | ((uint16_t)Vectors[2][1] << 16);
-      DR[5] = (int16_t)Vectors[2][2];
-      DR[6] = RGB.c.R | (RGB.c.G << 8) | (RGB.c.B << 16) | (RGB.c.CD << 24);
+      for(i = 0; i < 3; i++)
+      {
+         DR[i * 2]     = (uint16_t)Vectors[i][0] | ((uint16_t)Vectors[i][1] << 16);
+         DR[i * 2 + 1] = (int16_t)Vectors[i][2];
+      }
+      DR[6] = RGB.c.R | (RGB.c.G << 8) | (RGB.c.B << 16) | ((uint32_t)RGB.c.CD << 24);
       DR[7] = _OTZ;
-      DR[8] = (int16_t)IR[0];
-      DR[9] = (int16_t)IR[1];
-      DR[10] = (int16_t)IR[2];
-      DR[11] = (int16_t)IR[3];
-      DR[12] = (uint16_t)XY_FIFO[0].X | ((uint16_t)XY_FIFO[0].Y << 16);
-      DR[13] = (uint16_t)XY_FIFO[1].X | ((uint16_t)XY_FIFO[1].Y << 16);
-      DR[14] = (uint16_t)XY_FIFO[2].X | ((uint16_t)XY_FIFO[2].Y << 16);
-      DR[15] = (uint16_t)XY_FIFO[3].X | ((uint16_t)XY_FIFO[3].Y << 16);
-      DR[16] = Z_FIFO[0];
-      DR[17] = Z_FIFO[1];
-      DR[18] = Z_FIFO[2];
-      DR[19] = Z_FIFO[3];
-      DR[20] = RGB_FIFO[0].c.R | (RGB_FIFO[0].c.G << 8) | (RGB_FIFO[0].c.B << 16) | (RGB_FIFO[0].c.CD << 24);
-      DR[21] = RGB_FIFO[1].c.R | (RGB_FIFO[1].c.G << 8) | (RGB_FIFO[1].c.B << 16) | (RGB_FIFO[1].c.CD << 24);
-      DR[22] = RGB_FIFO[2].c.R | (RGB_FIFO[2].c.G << 8) | (RGB_FIFO[2].c.B << 16) | (RGB_FIFO[2].c.CD << 24);
+      for(i = 0; i < 4; i++)
+      {
+         DR[8 + i]  = (int16_t)IR[i];
+         DR[12 + i] = (uint16_t)XY_FIFO[i].X | ((uint16_t)XY_FIFO[i].Y << 16);
+         DR[16 + i] = Z_FIFO[i];
+         DR[24 + i] = MAC[i];
+      }
+      for(i = 0; i < 3; i++)
+         DR[20 + i] = RGB_FIFO[i].c.R | (RGB_FIFO[i].c.G << 8)
+               | (RGB_FIFO[i].c.B << 16) | ((uint32_t)RGB_FIFO[i].c.CD << 24);
       DR[23] = _Reg23;
-      DR[24] = MAC[0];
-      DR[25] = MAC[1];
-      DR[26] = MAC[2];
-      DR[27] = MAC[3];
       DR[28] = Sat5(IR[1] >> 7) | (Sat5(IR[2] >> 7) << 5) | (Sat5(IR[3] >> 7) << 10);
-      DR[29] = Sat5(IR[1] >> 7) | (Sat5(IR[2] >> 7) << 5) | (Sat5(IR[3] >> 7) << 10);
+      DR[29] = DR[28];
       DR[30] = _LZCS;
       DR[31] = _LZCR;
    }

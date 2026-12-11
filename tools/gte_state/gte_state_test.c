@@ -51,7 +51,7 @@
 #define MARKER      0x600DF00Du
 /* Loop passes before the second set goes in: tens of frames in every
  * CPU mode, so the save lands well before it and the end well after */
-#define COUNTDOWN   0x00080000u
+#define COUNTDOWN   0x00030000u
 #define SAVE_FRAME  5
 #define END_FRAME   300
 
@@ -93,8 +93,21 @@ struct gte_reg
 
 static const struct gte_reg regs[] =
 {
+   { "VXY0", 0,  { 0x12345678u, 0x0ABC0DEFu }, { 0x12345678u, 0x0ABC0DEFu } },
+   /* VZ, IR and MAC sign-extend a halfword, or keep a whole word */
+   { "VZ0",  1,  { 0x0000FFF0u, 0x00000123u }, { 0xFFFFFFF0u, 0x00000123u } },
+   { "VXY1", 2,  { 0x11112222u, 0x33334444u }, { 0x11112222u, 0x33334444u } },
+   { "VZ1",  3,  { 0x00000456u, 0x00008000u }, { 0x00000456u, 0xFFFF8000u } },
+   { "VXY2", 4,  { 0x55556666u, 0x77778888u }, { 0x55556666u, 0x77778888u } },
+   { "VZ2",  5,  { 0x00007FFFu, 0x0000ABCDu }, { 0x00007FFFu, 0xFFFFABCDu } },
+   { "RGBC", 6,  { 0x11223344u, 0x55667788u }, { 0x11223344u, 0x55667788u } },
    { "OTZ",  7,  { 0x00001234u, 0x00005678u }, { 0x00001234u, 0x00005678u } },
    { "IR0",  8,  { 0x00000777u, 0x00000333u }, { 0x00000777u, 0x00000333u } },
+   { "IR1",  9,  { 0x00000100u, 0x0000FF00u }, { 0x00000100u, 0xFFFFFF00u } },
+   { "IR2",  10, { 0x00008001u, 0x00000200u }, { 0xFFFF8001u, 0x00000200u } },
+   { "IR3",  11, { 0x00000300u, 0x00000F80u }, { 0x00000300u, 0x00000F80u } },
+   { "SXY0", 12, { 0x00AA00BBu, 0x00CC00DDu }, { 0x00AA00BBu, 0x00CC00DDu } },
+   { "SXY1", 13, { 0xFFEE0011u, 0x0022FFDDu }, { 0xFFEE0011u, 0x0022FFDDu } },
    { "SXY2", 14, { 0x00110022u, 0x00330044u }, { 0x00110022u, 0x00330044u } },
    /* Not written (a write pushes the FIFO): reads as SXY2 */
    { "SXYP", 15, { 0, 0 },                    { 0x00110022u, 0x00330044u } },
@@ -102,7 +115,14 @@ static const struct gte_reg regs[] =
    { "SZ1",  17, { 0x00002222u, 0x00006666u }, { 0x00002222u, 0x00006666u } },
    { "SZ2",  18, { 0x00003333u, 0x00007777u }, { 0x00003333u, 0x00007777u } },
    { "SZ3",  19, { 0x00004444u, 0x00008888u }, { 0x00004444u, 0x00008888u } },
+   { "RGB0", 20, { 0x01020304u, 0x05060708u }, { 0x01020304u, 0x05060708u } },
+   { "RGB1", 21, { 0x090A0B0Cu, 0x0D0E0F10u }, { 0x090A0B0Cu, 0x0D0E0F10u } },
+   { "RGB2", 22, { 0x11121314u, 0x15161718u }, { 0x11121314u, 0x15161718u } },
    { "RES1", 23, { 0xDEADBEEFu, 0x01234567u }, { 0xDEADBEEFu, 0x01234567u } },
+   { "MAC0", 24, { 0x80000001u, 0x7FFFFFFEu }, { 0x80000001u, 0x7FFFFFFEu } },
+   { "MAC1", 25, { 0x00010002u, 0xFFFF0003u }, { 0x00010002u, 0xFFFF0003u } },
+   { "MAC2", 26, { 0x12340000u, 0x00005678u }, { 0x12340000u, 0x00005678u } },
+   { "MAC3", 27, { 0xCAFEBABEu, 0x0BADF00Du }, { 0xCAFEBABEu, 0x0BADF00Du } },
    /* LZCR counts 12 leading ones, then 16 leading zeroes */
    { "LZCS", 30, { 0xFFF00000u, 0x0000FFFFu }, { 0xFFF00000u, 0x0000FFFFu } },
    { "LZCR", 31, { 0, 0 },                    { 12u, 16u } }
@@ -139,7 +159,7 @@ static size_t emit_set(uint32_t *code, size_t n, unsigned set)
 
 static int write_probe(void)
 {
-   uint32_t      code[256];
+   uint32_t      code[512];
    unsigned char hdr[0x800];
    size_t        n = 0, i, loop;
    FILE         *f;
@@ -432,11 +452,16 @@ static int case_load(void)
    return fail;
 }
 
-/* Keep the tagged section well formed while hiding the fields whose
- * restoration fallback must use the current GTE register values. */
+/* Keep the tagged section well formed while hiding every data register
+ * field, so each one has to keep its live value. */
 static bool omit_restore_tags(uint8_t *state, size_t size)
 {
-   static const char *tags[] = {"OTZ", "Z_FIFO", "LZCS", "LZCR", "Reg23"};
+   static const char *tags[] = {
+      "&Vectors[0][0]", "RGB.Raw8", "OTZ", "IR",
+      "XY_FIFO[0].X", "XY_FIFO[0].Y", "XY_FIFO[1].X", "XY_FIFO[1].Y",
+      "XY_FIFO[2].X", "XY_FIFO[2].Y", "XY_FIFO[3].X", "XY_FIFO[3].Y",
+      "Z_FIFO", "RGB_FIFO[0].Raw8", "RGB_FIFO[1].Raw8", "RGB_FIFO[2].Raw8",
+      "MAC", "LZCS", "LZCR", "Reg23"};
    size_t end, offset = 32;
 
    if (size < offset || memcmp(state, "MDFNSVST", 8))
@@ -486,8 +511,7 @@ static bool omit_restore_tags(uint8_t *state, size_t size)
 static int case_missing(void)
 {
    uint8_t *state;
-   size_t size, i;
-   int fail = 0;
+   size_t size;
 
    run_frames(SAVE_FRAME);
    if (check_regs(ram, READBACK, 0, "at save"))
@@ -514,21 +538,7 @@ static int case_missing(void)
    }
    free(state);
    run_frames(1);
-   for (i = 0; i < N_REGS; i++)
-   {
-      unsigned r = regs[i].index;
-      unsigned from_live = r == 7 || (r >= 16 && r <= 19) ||
-                           r == 23 || r == 30 || r == 31;
-      uint32_t got = ram32(ram, READBACK + i * 4);
-      uint32_t expected = regs[i].read[from_live];
-      if (got != expected)
-      {
-         fprintf(stderr, "[gte_state] missing tags: %s = 0x%08lX, want 0x%08lX\n",
-               regs[i].name, (unsigned long)got, (unsigned long)expected);
-         fail = 1;
-      }
-   }
-   return fail;
+   return check_regs(ram, READBACK, 1, "missing tags");
 }
 
 static int case_reset(void)

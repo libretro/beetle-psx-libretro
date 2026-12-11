@@ -1,0 +1,39 @@
+name: GTE state
+
+# Every GTE data register comes back from a loaded state, keeps its live
+# value when the state does not carry its field, survives switching
+# between the interpreter and the dynarec, and starts from power-on after
+# a reset (tools/gte_state).
+
+on:
+  push:
+    paths:
+      - 'mednafen/psx/gte*'
+      - 'mednafen/psx/cpu*'
+      - 'mednafen/state*'
+      - 'deps/lightrec/**'
+      - 'tools/gte_state/**'
+      - '.github/workflows/gte-state.yml'
+  pull_request:
+    paths:
+      - 'mednafen/psx/gte*'
+      - 'mednafen/psx/cpu*'
+      - 'mednafen/state*'
+      - 'deps/lightrec/**'
+      - 'tools/gte_state/**'
+      - '.github/workflows/gte-state.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gte-state:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the core
+        run: make -j"$(nproc)"
+      - name: GTE registers through savestates
+        run: sh tools/gte_state/run.sh "$PWD/mednafen_psx_libretro.so"
