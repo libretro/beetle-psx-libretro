@@ -198,6 +198,29 @@ bool PGXP_MemorySetRAMSize(uint32_t ram_size)
 }
 
 
+/* Everything but RAM: kept out of line so the RAM case inlines small. */
+static uint32_t pgxp_mem_convert_other(uint32_t addr)
+{
+	if (addr >= PSX_PATCH_MEM_BASE && addr - PSX_PATCH_MEM_BASE < PSX_PATCH_MEM_SIZE && PatchMem)
+		return PatchOffset + (PATCH_MEM_OFFSET(addr) >> 2);
+	if (addr >= 0x1f800000u && addr < 0x1f800400u)
+		return PGXP_RAMWordCount + ((addr - 0x1f800000u) >> 2);
+	if (addr >= 0x1f801000u && addr < 0x1f803000u)
+		return RegisterOffset + ((addr - 0x1f801000u) >> 2);
+	return InvalidAddress;
+}
+
+/* Every guest load and store the shadow follows comes through here. */
+static inline uint32_t pgxp_mem_convert_address(uint32_t addr)
+{
+	/* KSEG0 and KSEG1 alias the physical bus; other segments do not. */
+	if ((addr & 0xc0000000u) == 0x80000000u)
+		addr &= 0x1fffffffu;
+	if (addr < PSX_RAM_WINDOW_SIZE)
+		return (addr >> 2) & UserMemMask;
+	return pgxp_mem_convert_other(addr);
+}
+
 static inline int MemBitTest(uint32_t paddr)
 {
 	return (PGXP_MemInitialized[paddr >> 5] >> (paddr & 31)) & 1;
@@ -535,7 +558,7 @@ static void InvalidateRange(uint32_t first, uint32_t end)
 
 void PGXP_InvalidateRAM(uint32_t addr, uint32_t words, int decrement)
 {
-	uint32_t first = PGXP_ConvertAddress(addr);
+	uint32_t first = pgxp_mem_convert_address(addr);
 	if (!words || first >= PGXP_RAMWordCount)
 		return;
 	if (words >= PGXP_RAMWordCount)
@@ -598,23 +621,12 @@ void ValidateAddress(uint32_t addr)
 
 uint32_t PGXP_ConvertAddress(uint32_t addr)
 {
-	/* KSEG0 and KSEG1 alias the physical bus; other segments do not. */
-	if ((addr & 0xc0000000u) == 0x80000000u)
-		addr &= 0x1fffffffu;
-	if (addr < PSX_RAM_WINDOW_SIZE)
-		return (addr >> 2) & UserMemMask;
-	if (addr >= PSX_PATCH_MEM_BASE && addr - PSX_PATCH_MEM_BASE < PSX_PATCH_MEM_SIZE && PatchMem)
-		return PatchOffset + (PATCH_MEM_OFFSET(addr) >> 2);
-	if (addr >= 0x1f800000u && addr < 0x1f800400u)
-		return PGXP_RAMWordCount + ((addr - 0x1f800000u) >> 2);
-	if (addr >= 0x1f801000u && addr < 0x1f803000u)
-		return RegisterOffset + ((addr - 0x1f801000u) >> 2);
-	return InvalidAddress;
+	return pgxp_mem_convert_address(addr);
 }
 
 PGXP_value* GetPtr(uint32_t addr)
 {
-	addr = PGXP_ConvertAddress(addr);
+	addr = pgxp_mem_convert_address(addr);
 
 	if (addr < InvalidAddress)
 		return PtrFromPacked(addr);
@@ -627,7 +639,7 @@ PGXP_value* GetPtr(uint32_t addr)
  * entry's cache line */
 PGXP_value* ReadMem(uint32_t addr)
 {
-	addr = PGXP_ConvertAddress(addr);
+	addr = pgxp_mem_convert_address(addr);
 
 	if (addr < InvalidAddress && MemBitTest(addr))
 		return PtrFromPacked(addr);
@@ -636,7 +648,7 @@ PGXP_value* ReadMem(uint32_t addr)
 
 PGXP_value* PGXP_GetMemForWrite(uint32_t addr)
 {
-	uint32_t paddr = PGXP_ConvertAddress(addr);
+	uint32_t paddr = pgxp_mem_convert_address(addr);
 	if (paddr >= InvalidAddress)
 		return NULL;
 	PGXP_MarkRAMWordDirty(paddr);
@@ -645,7 +657,7 @@ PGXP_value* PGXP_GetMemForWrite(uint32_t addr)
 
 void PGXP_InvalidateMem(uint32_t addr)
 {
-	uint32_t paddr = PGXP_ConvertAddress(addr);
+	uint32_t paddr = pgxp_mem_convert_address(addr);
 	if (paddr < InvalidAddress && MemBitTest(paddr))
 	{
 		PGXP_MemInitialized[paddr >> 5] &= ~((uint32_t)1 << (paddr & 31));
@@ -657,7 +669,7 @@ static const PGXP_value pgxp_mem_zero;
 
 const PGXP_value* ValidateAndBorrowMem(uint32_t addr, uint32_t value)
 {
-	uint32_t paddr = PGXP_ConvertAddress(addr);
+	uint32_t paddr = pgxp_mem_convert_address(addr);
 	if (paddr < InvalidAddress)
 	{
 		PGXP_value* pMem;
@@ -704,7 +716,7 @@ void ValidateAndCopyMem16(PGXP_value* dest, uint32_t addr, uint32_t value, int s
 	psx_value val, mask;
 	PGXP_value zero_local;
 	PGXP_value* pMem = NULL;
-	uint32_t paddr = PGXP_ConvertAddress(addr);
+	uint32_t paddr = pgxp_mem_convert_address(addr);
 
 	if (paddr < InvalidAddress)
 	{
@@ -771,7 +783,7 @@ void ValidateAndCopyMem16(PGXP_value* dest, uint32_t addr, uint32_t value, int s
 
 void WriteMem(PGXP_value* value, uint32_t addr)
 {
-	uint32_t paddr = PGXP_ConvertAddress(addr);
+	uint32_t paddr = pgxp_mem_convert_address(addr);
 
 	if (paddr < InvalidAddress)
 	{
@@ -783,7 +795,7 @@ void WriteMem(PGXP_value* value, uint32_t addr)
 void WriteMem16(PGXP_value* src, uint32_t addr)
 {
 	PGXP_value* dest = NULL;
-	uint32_t paddr = PGXP_ConvertAddress(addr);
+	uint32_t paddr = pgxp_mem_convert_address(addr);
 
 	if (paddr < InvalidAddress)
 	{
