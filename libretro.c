@@ -8502,72 +8502,71 @@ void retro_cheat_reset(void)
 
 static CheatFormatStruct CheatFormats[] =
 {
-   { "GameShark", "Sharks with lamprey eels for eyes.", DecodeGS },
+   { "GameShark", "PlayStation GameShark codes.", DecodeGS },
 };
 
 void retro_cheat_set(unsigned index, bool enabled, const char * codeLine)
 {
    const CheatFormatStruct* cf = CheatFormats;
+   const char *token_start = NULL;
+   const char *address_token = NULL;
    char name[256];
-   /* PSX cheat codes are tokens of hex digits.  Each token is at
-    * most 12 chars (full code) or 8 chars (half-code; two of these
-    * concatenate to a full code).  An entire codeLine yields one
-    * token roughly per 4 chars, so a 64-token cap covers everything
-    * realistic.  Bounded buffer avoids dynamic allocation entirely. */
-   char codeParts[64][16];
-   int  numParts = 0;
-   int  matchLength = 0;
-   int  cursor;
-   char part[32];
+   char part[13];
+   size_t token_len = 0;
+   size_t cursor;
+   unsigned code_count = 0;
    MemoryPatch patch;
 
    if (!codeLine)
       return;
 
-   /* Break the code into Parts */
+   /* Decode one GameShark code at a time, without limiting the number of
+    * codes in a RetroArch cheat entry. */
+   MemoryPatch_Init(&patch);
    for (cursor = 0; ; cursor++)
    {
-      if (ISHEXDEC)
-         matchLength++;
-      else
-      {
-         if (matchLength)
-         {
-            int copy_len = matchLength;
-            if (copy_len >= (int)sizeof(codeParts[0]))
-               copy_len = (int)sizeof(codeParts[0]) - 1;
-            if (numParts < (int)(sizeof(codeParts) / sizeof(codeParts[0])))
-            {
-               memcpy(codeParts[numParts], codeLine + cursor - matchLength, copy_len);
-               codeParts[numParts][copy_len] = '\0';
-               numParts++;
-            }
-            matchLength = 0;
-         }
-      }
-      if (!codeLine[cursor])
-         break;
-   }
+      bool complete = false;
 
-   MemoryPatch_Init(&patch);
-   for (cursor = 0; cursor < numParts; cursor++)
-   {
-      size_t plen;
-      strlcpy(part, codeParts[cursor], sizeof(part));
-      plen = strlen(part);
-      if (plen == 8 && cursor + 1 < numParts)
+      if (ISHEXDEC)
       {
-         strlcat(part, codeParts[++cursor], sizeof(part));
-         plen = strlen(part);
+         if (!token_len)
+            token_start = codeLine + cursor;
+         if (token_len < sizeof(part))
+            token_len++;
+         continue;
       }
-      if (plen == 12)
+
+      if (token_len)
       {
-         /* Decode the cheat. DecodeCheat returns false on bad codes;
-          * MDFNI_AddCheat does not throw. */
+         if (address_token && token_len == 4)
+         {
+            memcpy(part, address_token, 8);
+            memcpy(part + 8, token_start, 4);
+            complete = true;
+            address_token = NULL;
+         }
+         else
+         {
+            /* Retain the legacy treatment of incomplete split pairs. */
+            if (!address_token && token_len == 12)
+            {
+               memcpy(part, token_start, 12);
+               complete = true;
+            }
+            address_token = !address_token && token_len == 8 ? token_start : NULL;
+         }
+
+         token_len = 0;
+      }
+
+      if (complete)
+      {
+         part[12] = '\0';
+         /* The legacy decoder returns true while it needs another code. */
          if (!cf->DecodeCheat(part, &patch))
          {
             /* Generate a name */
-            snprintf(name, sizeof(name), "cheat_%i_%i", index, cursor);
+            snprintf(name, sizeof(name), "cheat_%u_%u", index, code_count++);
 
             /* Set parameters */
             strlcpy(patch.name, name, sizeof(patch.name));
@@ -8577,6 +8576,9 @@ void retro_cheat_set(unsigned index, bool enabled, const char * codeLine)
             MemoryPatch_Init(&patch);
          }
       }
+
+      if (!codeLine[cursor])
+         break;
    }
 }
 
