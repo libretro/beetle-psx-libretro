@@ -10,16 +10,6 @@
 extern "C" {
 #endif
 
-struct MemoryPatch;
-
-typedef struct
-{
-   const char *FullName;
-   const char *Description;
-
-   bool (*DecodeCheat)(const char *cheat_string, struct MemoryPatch *patch);
-} CheatFormatStruct;
-
 /* DoSimpleCommand opcodes. Originally a much larger enum from
  * Mednafen covering coin slots, DIP switches, and per-disk
  * insertion shortcuts for arcade and multi-disk console targets;

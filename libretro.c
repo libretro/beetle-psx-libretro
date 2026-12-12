@@ -4501,191 +4501,151 @@ static void DoSimpleCommand(int cmd)
    }
 }
 
-static void GSCondCode(MemoryPatch* patch, const char* cc, const unsigned len, const uint32_t addr, const uint16_t val)
+enum GameSharkDecodeResult
 {
-   char tmp[256];
+   GS_INVALID,
+   GS_UNSUPPORTED,
+   GS_MORE,
+   GS_COMPLETE
+};
 
-   if (patch->conditions[0] != 0)
-      strlcat(patch->conditions, ", ", sizeof(patch->conditions));
+static enum GameSharkDecodeResult GSCondCode(MemoryPatch *patch,
+      unsigned length, uint32_t addr, const char *operation, uint32_t value)
+{
+   char condition[40];
+   size_t used = strlen(patch->conditions);
+   int len = snprintf(condition, sizeof(condition), "%s%u L 0x%08x %s 0x%x",
+         used ? ", " : "", length, (unsigned)addr, operation, (unsigned)value);
 
-   if (len == 2)
-      snprintf(tmp, 256, "%u L 0x%08x %s 0x%04x", len, addr, cc, val & 0xFFFFU);
-   else
-      snprintf(tmp, 256, "%u L 0x%08x %s 0x%02x", len, addr, cc, val & 0xFFU);
-
-   strlcat(patch->conditions, tmp, sizeof(patch->conditions));
+   if (len < 0 || (size_t)len >= sizeof(condition) ||
+       (size_t)len >= sizeof(patch->conditions) - used)
+      return GS_INVALID;
+   memcpy(patch->conditions + used, condition, (size_t)len + 1);
+   return GS_MORE;
 }
 
-static bool DecodeGS(const char *cheat_string, MemoryPatch *patch)
+static bool GameSharkWideOpcode(unsigned opcode)
 {
-   uint64_t code = 0;
-   unsigned nybble_count = 0;
-   const size_t len = strlen(cheat_string);
-   uint8_t  code_type;
-   uint64_t cl;
-   unsigned i;
+   return opcode == 0x90 || opcode == 0xA4 || opcode == 0xA6 || opcode == 0xA7;
+}
 
-   for(i = 0; i < len; i++)
+static bool GameSharkConditionOpcode(unsigned opcode)
+{
+   return (opcode >= 0xD0 && opcode <= 0xD3) ||
+          (opcode >= 0xE0 && opcode <= 0xE3);
+}
+
+static bool GameSharkRequiresOperand(unsigned opcode)
+{
+   return opcode == 0x00 || opcode == 0x50 || opcode == 0xA8 || opcode == 0xC2 ||
+          GameSharkWideOpcode(opcode) || GameSharkConditionOpcode(opcode);
+}
+
+/* The tokenizer passes exactly 12 or 16 hex digits. A pending copy or slide
+ * must receive its destination before the patch can be installed. */
+static enum GameSharkDecodeResult DecodeGS(const char *command, size_t length,
+      MemoryPatch *patch, bool *slide)
+{
+   uint64_t code = strtoull(command, NULL, 16);
+   bool wide = length == 16;
+   unsigned opcode = (unsigned)(code >> (wide ? 56 : 40));
+   uint32_t addr = (uint32_t)(code >> (wide ? 32 : 16)) & 0xFFFFFFU;
+   uint32_t value = wide ? (uint32_t)code : (uint16_t)code;
+
+   if (!wide && GameSharkWideOpcode(opcode))
+      return GS_INVALID;
+   if (patch->type == 'T')
    {
-      if(cheat_string[i] == ' ' || cheat_string[i] == '-' || cheat_string[i] == ':' || cheat_string[i] == '+')
-         continue;
+      if (wide || opcode != 0x80)
+         return GS_INVALID;
+      patch->addr = addr;
+      return GS_COMPLETE;
+   }
+   if (*slide && opcode != 0x10 && opcode != 0x11 &&
+       opcode != 0x20 && opcode != 0x21 &&
+       opcode != 0x30 && opcode != 0x50 && opcode != 0x80 && opcode != 0x90 &&
+       opcode != 0xC2 &&
+       !GameSharkConditionOpcode(opcode))
+      return GS_INVALID;
+   if (wide && !GameSharkWideOpcode(opcode))
+      return GS_INVALID;
 
-      nybble_count++;
-      code <<= 4;
-
-      if(cheat_string[i] >= '0' && cheat_string[i] <= '9')
-         code |= cheat_string[i] - '0';
-      else if(cheat_string[i] >= 'a' && cheat_string[i] <= 'f')
-         code |= cheat_string[i] - 'a' + 0xA;
-      else if(cheat_string[i] >= 'A' && cheat_string[i] <= 'F')
-         code |= cheat_string[i] - 'A' + 0xA;
-      else
+   patch->addr = addr;
+   switch (opcode)
+   {
+      case 0x00:
+         if (code != 0xFFFF)
+            return GS_INVALID;
+         patch->type = 'E';
+         break;
+      case 0x10:
+      case 0x11:
+      case 0x20:
+      case 0x21:
+         patch->type = 'A';
+         patch->length = opcode < 0x20 ? 2 : 1;
+         patch->val = opcode & 1 ? 0U - value : value;
+         patch->mltpl_val_inc &= 0xFF;
+         break;
+      case 0x30:
+      case 0x80:
+      case 0x90:
+         patch->type = 'R';
+         patch->length = opcode == 0x30 ? 1 : opcode == 0x80 ? 2 : 4;
+         patch->val = value;
+         if (opcode != 0x90)
+            patch->mltpl_val_inc &= 0xFF;
+         break;
+      case 0x50:
+         *slide = true;
+         patch->mltpl_count = (addr >> 8) & 0xFF;
+         patch->mltpl_addr_inc = addr & 0xFF;
+         patch->mltpl_val_inc = value;
+         return GS_MORE;
+      case 0xA4:
+         patch->type = 'B';
+         patch->val = value;
+         break;
+      case 0xA6:
+      case 0xA7:
+      case 0xA8:
+         /* One restore must belong to a single RAM lifetime. */
+         if (opcode == 0xA7 && addr == PSX_PATCH_MEM_BASE - 1)
+            return GS_INVALID;
+         patch->type = 'M';
+         patch->length = opcode == 0xA8 ? 1 : 2;
+         patch->compare = value >> (8 * patch->length);
+         patch->val = value & (opcode == 0xA8 ? 0xFFU : 0xFFFFU);
+         patch->restore = opcode != 0xA6;
+         break;
+      case 0xC2:
+         /* A copy supplies its own repeat parameters, even after a slide. */
+         *slide = false;
+         patch->type = 'T';
+         patch->length = 1;
+         patch->copy_src_addr = addr;
+         patch->copy_src_addr_inc = 1;
+         patch->mltpl_count = value;
+         patch->mltpl_addr_inc = 1;
+         patch->mltpl_val_inc = 0;
+         return GS_MORE;
+      case 0xD0:
+      case 0xD1:
+      case 0xD2:
+      case 0xD3:
+      case 0xE0:
+      case 0xE1:
+      case 0xE2:
+      case 0xE3:
       {
-         if(cheat_string[i] & 0x80)
-            log_cb(RETRO_LOG_ERROR, "Invalid character in GameShark code..\n");
-         else
-            log_cb(RETRO_LOG_ERROR, "Invalid character in GameShark code: %c.\n", cheat_string[i]);
-         return false;
+         static const char *const operations[] = { "==", "!=", "<", ">" };
+         return GSCondCode(patch, opcode < 0xE0 ? 2 : 1, addr,
+               operations[opcode & 3], value & (opcode < 0xE0 ? 0xFFFFU : 0xFFU));
       }
+      default:
+         return GS_UNSUPPORTED;
    }
-
-   if(nybble_count != 12)
-   {
-      log_cb(RETRO_LOG_ERROR, "GameShark code is of an incorrect length.\n");
-      return false;
-   }
-
-   code_type = code >> 40;
-   cl = code & 0xFFFFFFFFFFULL;
-
-   patch->bigendian = false;
-   patch->compare = 0;
-
-   if(patch->type == 'T')
-   {
-      if(code_type != 0x80)
-      log_cb(RETRO_LOG_ERROR, "Unrecognized GameShark code type for second part to copy bytes code.\n");
-
-      patch->addr = cl >> 16;
-      return(false);
-   }
-
-   switch(code_type)
-   {
-   default:
-      log_cb(RETRO_LOG_ERROR, "GameShark code type 0x%02X is currently not supported.\n", code_type);
-      return(false);
-
-   // TODO:
-   case 0x10:   // 16-bit increment
-      patch->length = 2;
-      patch->type = 'A';
-      patch->addr = cl >> 16;
-      patch->val = cl & 0xFFFF;
-      return(false);
-
-   case 0x11:   // 16-bit decrement
-      patch->length = 2;
-      patch->type = 'A';
-      patch->addr = cl >> 16;
-      patch->val = (0 - cl) & 0xFFFF;
-      return(false);
-
-   case 0x20:   // 8-bit increment
-      patch->length = 1;
-      patch->type = 'A';
-      patch->addr = cl >> 16;
-      patch->val = cl & 0xFF;
-      return(false);
-
-   case 0x21:   // 8-bit decrement
-      patch->length = 1;
-      patch->type = 'A';
-      patch->addr = cl >> 16;
-      patch->val = (0 - cl) & 0xFF;
-      return(false);
-   //
-   //
-   //
-
-   case 0x30:   // 8-bit constant
-      patch->length = 1;
-      patch->type = 'R';
-      patch->addr = cl >> 16;
-      patch->val = cl & 0xFF;
-      return(false);
-
-   case 0x80:   // 16-bit constant
-      patch->length = 2;
-      patch->type = 'R';
-      patch->addr = cl >> 16;
-      patch->val = cl & 0xFFFF;
-      return(false);
-
-   case 0x50:   // Repeat thingy
-   {
-      const uint8_t wcount = (cl >> 24) & 0xFF;
-      const uint8_t addr_inc = (cl >> 16) & 0xFF;
-      const uint8_t val_inc = (cl >> 0) & 0xFF;
-
-      patch->mltpl_count = wcount;
-      patch->mltpl_addr_inc = addr_inc;
-      patch->mltpl_val_inc = val_inc;
-   }
-   return(true);
-
-   case 0xC2:   // Copy
-   {
-      const uint16_t ccount = cl & 0xFFFF;
-
-      patch->type = 'T';
-      patch->val = 0;
-      patch->length = 1;
-
-      patch->copy_src_addr = cl >> 16;
-      patch->copy_src_addr_inc = 1;
-
-      patch->mltpl_count = ccount;
-      patch->mltpl_addr_inc = 1;
-      patch->mltpl_val_inc = 0;
-   }
-   return(true);
-
-  case 0xD0:   // 16-bit == condition
-   GSCondCode(patch, "==", 2, cl >> 16, cl);
-   return(true);
-
-  case 0xD1:   // 16-bit != condition
-   GSCondCode(patch, "!=", 2, cl >> 16, cl);
-   return(true);
-
-  case 0xD2:   // 16-bit < condition
-   GSCondCode(patch, "<", 2, cl >> 16, cl);
-   return(true);
-
-  case 0xD3:   // 16-bit > condition
-   GSCondCode(patch, ">", 2, cl >> 16, cl);
-   return(true);
-
-
-
-  case 0xE0:   // 8-bit == condition
-   GSCondCode(patch, "==", 1, cl >> 16, cl);
-   return(true);
-
-  case 0xE1:   // 8-bit != condition
-   GSCondCode(patch, "!=", 1, cl >> 16, cl);
-   return(true);
-
-  case 0xE2:   // 8-bit < condition
-   GSCondCode(patch, "<", 1, cl >> 16, cl);
-   return(true);
-
-  case 0xE3:   // 8-bit > condition
-   GSCondCode(patch, ">", 1, cl >> 16, cl);
-   return(true);
-
- }
+   return GS_COMPLETE;
 }
 
 static MDFN_Surface *new_software_surface(unsigned scale)
@@ -8500,84 +8460,171 @@ void retro_cheat_reset(void)
    MDFN_FlushGameCheats(1);
 }
 
-static CheatFormatStruct CheatFormats[] =
+void retro_cheat_set(unsigned index, bool enabled, const char *codeLine)
 {
-   { "GameShark", "Sharks with lamprey eels for eyes.", DecodeGS },
-};
-
-void retro_cheat_set(unsigned index, bool enabled, const char * codeLine)
-{
-   const CheatFormatStruct* cf = CheatFormats;
-   char name[256];
-   /* PSX cheat codes are tokens of hex digits.  Each token is at
-    * most 12 chars (full code) or 8 chars (half-code; two of these
-    * concatenate to a full code).  An entire codeLine yields one
-    * token roughly per 4 chars, so a 64-token cap covers everything
-    * realistic.  Bounded buffer avoids dynamic allocation entirely. */
-   char codeParts[64][16];
-   int  numParts = 0;
-   int  matchLength = 0;
-   int  cursor;
-   char part[32];
+   const char *token_start = NULL;
+   const char *address_token = NULL;
+   const char *prefixed_token = NULL;
+   unsigned address_opcode = 0;
+   bool address_prefixed = false;
+   char part[17];
+   size_t token_len = 0;
+   size_t cursor;
+   size_t count = 0;
+   size_t capacity = 0;
    MemoryPatch patch;
+   MemoryPatch *patches = NULL;
+   bool slide = false;
+   bool pending = false;
+   bool success = false;
 
+   if (!enabled)
+   {
+      MDFNI_SetCheats(index, NULL, 0);
+      return;
+   }
    if (!codeLine)
       return;
 
-   /* Break the code into Parts */
+   /* Decode one joined or split command at a time. Stage the whole slot
+    * so a failed decode or allocation cannot disturb the installed slot. */
+   MemoryPatch_Init(&patch);
    for (cursor = 0; ; cursor++)
    {
+      size_t part_len = 0;
+
       if (ISHEXDEC)
-         matchLength++;
-      else
       {
-         if (matchLength)
+         if (!token_len)
+            token_start = codeLine + cursor;
+         if (token_len < sizeof(part))
+            token_len++;
+         continue;
+      }
+
+      if (token_len)
+      {
+         const bool prefixed = token_start == prefixed_token;
+         const size_t value_len = GameSharkWideOpcode(address_opcode) ? 8 : 4;
+
+         if (token_len == 1 && token_start[0] == '0' &&
+             (codeLine[cursor] == 'x' || codeLine[cursor] == 'X'))
          {
-            int copy_len = matchLength;
-            if (copy_len >= (int)sizeof(codeParts[0]))
-               copy_len = (int)sizeof(codeParts[0]) - 1;
-            if (numParts < (int)(sizeof(codeParts) / sizeof(codeParts[0])))
+            /* A prefix belongs to one token. Its first digit cannot
+             * start a second prefix. */
+            if (prefixed || !isxdigit((unsigned char)codeLine[cursor + 1]))
+               goto finish;
+            prefixed_token = codeLine + cursor + 1;
+            token_len = 0;
+            continue;
+         }
+         /* The older three-core codes reserve 0xADDRESS+0xVALUE for
+          * these foreign commands. Whitespace-separated words use
+          * the normal Beetle decoder, with or without prefixes. A reserved
+          * pair is padding and leaves a pending command in place. */
+         if (address_token && address_prefixed && prefixed && token_len == 8 &&
+             token_start - address_token == 11 && address_token[8] == '+' &&
+             (address_opcode == 0x00 || address_opcode == 0xA4 ||
+              address_opcode == 0xA7 || address_opcode == 0xF1 ||
+              address_opcode == 0xF6))
+         {
+            address_token = NULL;
+            token_len = 0;
+            if (!codeLine[cursor])
+               break;
+            continue;
+         }
+         if (address_token && token_len == value_len)
+         {
+            memcpy(part, address_token, 8);
+            memcpy(part + 8, token_start, token_len);
+            part_len = 8 + token_len;
+            address_token = NULL;
+         }
+         else
+         {
+            /* Recover a stray legacy address. Require operands for
+             * extended opcodes and legacy control commands. */
+            if (address_token && (pending || GameSharkRequiresOperand(address_opcode) ||
+                  (token_len != 8 && token_len != 12 && token_len != 16)))
+               goto finish;
+            address_token = NULL;
+            if (token_len == 8)
             {
-               memcpy(codeParts[numParts], codeLine + cursor - matchLength, copy_len);
-               codeParts[numParts][copy_len] = '\0';
-               numParts++;
+               char opcode_text[3];
+               opcode_text[0] = token_start[0];
+               opcode_text[1] = token_start[1];
+               opcode_text[2] = '\0';
+               address_opcode = (unsigned)strtoul(opcode_text, NULL, 16);
+               address_token = token_start;
+               address_prefixed = prefixed;
             }
-            matchLength = 0;
+            else if (token_len == 12 || token_len == 16)
+            {
+               memcpy(part, token_start, token_len);
+               part_len = token_len;
+            }
+            else if (prefixed || token_len != 1 || token_start[0] != '0')
+               goto finish;
+         }
+         token_len = 0;
+      }
+
+      if (part_len)
+      {
+         enum GameSharkDecodeResult result;
+
+         part[part_len] = '\0';
+         result = DecodeGS(part, part_len, &patch, &slide);
+         if (result == GS_INVALID)
+            goto finish;
+         if (result == GS_UNSUPPORTED)
+         {
+            if (pending)
+               goto finish;
+            log_cb(RETRO_LOG_WARN, "Skipping unsupported GameShark command in slot %u.\n",
+                  index);
+            MemoryPatch_Init(&patch);
+         }
+         pending = result == GS_MORE;
+         if (result == GS_COMPLETE)
+         {
+            if (count == capacity)
+            {
+               const size_t max_count = SIZE_MAX / sizeof(*patches);
+               size_t next = capacity ? capacity * 2 : 8;
+               MemoryPatch *grown;
+
+               if (capacity > max_count / 2)
+                  next = max_count;
+               if (next <= count)
+                  goto finish;
+               grown = (MemoryPatch *)realloc(patches, next * sizeof(*patches));
+               if (!grown)
+                  goto finish;
+               patches = grown;
+               capacity = next;
+            }
+            snprintf(patch.name, sizeof(patch.name), "cheat_%u_%lu", index,
+                  (unsigned long)count);
+            patch.owner_index = index;
+            patch.status = true;
+            memcpy(&patches[count++], &patch, sizeof(patch));
+            MemoryPatch_Init(&patch);
+            slide = false;
          }
       }
+
       if (!codeLine[cursor])
          break;
    }
+   if (count && !pending && !address_token)
+      success = MDFNI_SetCheats(index, patches, count);
 
-   MemoryPatch_Init(&patch);
-   for (cursor = 0; cursor < numParts; cursor++)
-   {
-      size_t plen;
-      strlcpy(part, codeParts[cursor], sizeof(part));
-      plen = strlen(part);
-      if (plen == 8 && cursor + 1 < numParts)
-      {
-         strlcat(part, codeParts[++cursor], sizeof(part));
-         plen = strlen(part);
-      }
-      if (plen == 12)
-      {
-         /* Decode the cheat. DecodeCheat returns false on bad codes;
-          * MDFNI_AddCheat does not throw. */
-         if (!cf->DecodeCheat(part, &patch))
-         {
-            /* Generate a name */
-            snprintf(name, sizeof(name), "cheat_%i_%i", index, cursor);
-
-            /* Set parameters */
-            strlcpy(patch.name, name, sizeof(patch.name));
-            patch.status = enabled;
-
-            MDFNI_AddCheat(&patch);
-            MemoryPatch_Init(&patch);
-         }
-      }
-   }
+finish:
+   if (!success)
+      log_cb(RETRO_LOG_ERROR, "Could not install GameShark cheat slot %u.\n", index);
+   free(patches);
 }
 
 void MDFN_MakeFName(MakeFName_Type type, int id1, const char *cd1,
