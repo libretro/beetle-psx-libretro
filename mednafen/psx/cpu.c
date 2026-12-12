@@ -619,9 +619,24 @@ static void cpu_keep_complete(void)
    cpu_keep_track = false;
 }
 
-/* The console's RAM back as it was at the section's opening: only the
- * pages the section changed are written, and code the processor may have
- * read from them is told of (the recompiler's blocks, the cache) */
+static void cpu_refresh_cached_word(uint32_t address, const uint8_t *data)
+{
+   __ICache *ic = &ICache[(address & 0xFFC) >> 2];
+   uint32_t pa = address & 0x1FFFFFFC;
+   uint32_t cached_pa = ic->TV & 0x1FFFFFFC;
+   bool same_word = pa == cached_pa;
+
+   if (!same_word && pa < PSX_RAM_WINDOW_SIZE &&
+       cached_pa < PSX_RAM_WINDOW_SIZE)
+      same_word = ((pa ^ cached_pa) & PSX_RAMMask()) == 0;
+
+   /* Preserve the tag and timing of the other words in the cache line. */
+   if (same_word && !(ic->TV & 0x2))
+      ic->Data = (uint32_t)data[0] | ((uint32_t)data[1] << 8)
+         | ((uint32_t)data[2] << 16) | ((uint32_t)data[3] << 24);
+}
+
+/* Restore changed pages and refresh cached instructions in changed words. */
 static void cpu_put_back_ram(bool close)
 {
    uint32_t page;
@@ -636,12 +651,22 @@ static void cpu_put_back_ram(bool close)
    for (page = 0; page < (MainRAM->size >> 12); page++)
    {
       const uint32_t a = page << 12;
+      uint8_t *live = MainRAM->data8 + a;
+      const uint8_t *kept = cpu_keep_ram + a;
       if (!all && !(cpu_keep_map[page >> 5] & (1u << (page & 31))))
          continue;
-      if (memcmp(MainRAM->data8 + a, cpu_keep_ram + a, 0x1000))
+      if (memcmp(live, kept, 0x1000))
       {
-         memcpy(MainRAM->data8 + a, cpu_keep_ram + a, 0x1000);
-         CPU_CodeWritten(0x80000000u | a, 0x1000 / 4);
+         uint32_t offset;
+         /* A word that stayed the same in RAM can still differ in cache. */
+         for (offset = 0; offset < 0x1000; offset += 4)
+            if (memcmp(live + offset, kept + offset, 4))
+               cpu_refresh_cached_word(0x80000000u | (a + offset), kept + offset);
+         memcpy(live, kept, 0x1000);
+#ifdef HAVE_LIGHTREC
+         if (lightrec_state)
+            lightrec_invalidate(lightrec_state, 0x80000000u | a, 0x1000);
+#endif
       }
    }
    /* (left open, the pages kept stay kept: they are as at the opening) */
@@ -781,20 +806,9 @@ void CPU_CodeWritten(uint32_t address, uint32_t words)
 
    for (i = 0; i < words; i++)
    {
-      uint32_t   a  = address + 4 * i;
-      __ICache *ic = &ICache[(a & 0xFFC) >> 2];
-
-      /* a line that holds the word: the new word in it, the line as it
-       * was otherwise, so the cache's timing is the program's own (a
-       * patch's word stands where the game's was; dropping the line would
-       * make the next fetch of its neighbours a miss the console never
-       * had) */
-      if (!((ic->TV ^ a) & 0x1FFFFFFC) && !(ic->TV & 0x2))
-      {
-         const uint8_t *p = (const uint8_t *)(FastMap[a >> FAST_MAP_SHIFT] + a);
-         ic->Data = (uint32_t)p[0] | ((uint32_t)p[1] << 8)
-            | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-      }
+      uint32_t a = address + 4 * i;
+      const uint8_t *p = (const uint8_t *)(FastMap[a >> FAST_MAP_SHIFT] + a);
+      cpu_refresh_cached_word(a, p);
    }
 #ifdef HAVE_LIGHTREC
    if (lightrec_state)
