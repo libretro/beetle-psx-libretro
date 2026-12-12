@@ -17,6 +17,9 @@ on:
       - 'tools/patch_manager/**'
       - 'deps/lightrec/**'
       - 'mednafen/psx/cpu.c'
+      - 'mednafen/psx/cpu.h'
+      - 'mednafen/mempatcher*'
+      - 'libretro.c'
       - '.github/workflows/patch-manager.yml'
   pull_request:
     paths:
@@ -24,6 +27,9 @@ on:
       - 'tools/patch_manager/**'
       - 'deps/lightrec/**'
       - 'mednafen/psx/cpu.c'
+      - 'mednafen/psx/cpu.h'
+      - 'mednafen/mempatcher*'
+      - 'libretro.c'
       - '.github/workflows/patch-manager.yml'
   workflow_dispatch:
 
@@ -76,7 +82,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build the core
         run: make -j"$(nproc)"
-      - name: The hook, interpreter and lightrec
+      - name: Patch hooks and cheats, interpreter and Lightrec
         run: |
           cc -std=c89 -pedantic -Wall -Wno-long-long -O1 \
              -Ilibretro-common/include -o pmt \
@@ -87,4 +93,5 @@ jobs:
           cd "$WORK"
           for dynarec in disabled execute; do
              timeout 300 "$OLDPWD/pmt" hook "$CORE" "$dynarec"
+             timeout 300 "$OLDPWD/pmt" cheats "$CORE" "$dynarec"
           done
