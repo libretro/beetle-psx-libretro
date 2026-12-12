@@ -81,6 +81,10 @@ for serial in SCUS-94300 SCUS-94301 SLUS-00214; do
       (cd "$WORK" && ${RUN:-} "$HOST" free "$CORE" "$serial" $dynarec) || fail=1
    done
 done
+# GameShark parsing, slot lifecycle, and undo across a saved free section.
+for dynarec in disabled execute; do
+   (cd "$WORK" && ${RUN:-} "$HOST" cheats "$CORE" $dynarec) || fail=1
+done
 # a patch that keeps the console's time, at every setting, on an NTSC and
 # a PAL console (the lane's own patch and discs)
 for dynarec in disabled execute; do

@@ -601,6 +601,53 @@ void CPU_KeepRAMWrite(uint32_t address)
       cpu_keep_page(address);
 }
 
+void CPU_ReplaceKeptRAM(uint32_t address, uint32_t match,
+      uint32_t replacement, unsigned length, bool replace_live)
+{
+   uint8_t *saved[4];
+   unsigned i;
+   bool has_saved = false;
+   bool matches = true;
+
+   if (!cpu_keep || !cpu_keep_ram || cpu_keep_arm || length > sizeof(saved) / sizeof(saved[0]))
+      return;
+
+   for (i = 0; i < length; i++)
+   {
+      uint32_t a = address + i;
+      uint32_t offset = a & PSX_RAMMask();
+      uint32_t page = offset >> 12;
+      uint8_t value;
+
+      saved[i] = NULL;
+      if (a < PSX_RAM_WINDOW_SIZE &&
+          (!cpu_keep_track || (cpu_keep_map[page >> 5] & (1u << (page & 31)))))
+      {
+         saved[i] = cpu_keep_ram + offset;
+         has_saved = true;
+      }
+      value = saved[i] ? *saved[i] : PSX_MemPeek8(a);
+      if (value != (uint8_t)(match >> (8 * i)))
+         matches = false;
+   }
+
+   if (!has_saved || (!matches && !replace_live))
+      return;
+   for (i = 0; i < length; i++)
+   {
+      uint32_t a = address + i;
+      if (a < PSX_RAM_WINDOW_SIZE)
+      {
+         /* An untouched page also contributes to this value. Keep its
+          * old bytes before an external write can split the kept value. */
+         if (!saved[i])
+            cpu_keep_page(a);
+         if (matches)
+            cpu_keep_ram[a & PSX_RAMMask()] = (uint8_t)(replacement >> (8 * i));
+      }
+   }
+}
+
 /* Something is about to write that is not followed (a device as time
  * passes, the frontend between runs), or all of the RAM is wanted (a
  * state): every page not kept yet is, and the section's close looks at

@@ -1303,6 +1303,8 @@ struct core
    size_t (*serialize_size)(void);
    bool (*serialize)(void *, size_t);
    bool (*unserialize)(const void *, size_t);
+   void (*cheat_set)(unsigned, bool, const char *);
+   void (*cheat_reset)(void);
 };
 
 /* The frontend: the patch's option as value says, everything else at its
@@ -1577,6 +1579,8 @@ static int core_syms(core_handle_t h, struct core *c)
    SYM(serialize_size,         "retro_serialize_size");
    SYM(serialize,              "retro_serialize");
    SYM(unserialize,            "retro_unserialize");
+   SYM(cheat_set,              "retro_cheat_set");
+   SYM(cheat_reset,            "retro_cheat_reset");
 #undef SYM
    return 1;
 }
@@ -2877,6 +2881,470 @@ static void keep_test(struct core *c)
    check(keep_run(c, 1, res) && !res[0] && !res[1] && !res[2] && !res[3],
          "a section opened with 1 leaves them as it made them");
    write_bios(idle_loop, sizeof(idle_loop) / sizeof(idle_loop[0]));
+}
+
+/* Wait for the host to open the section, report that it is open, then
+ * wait for permission to close it. Read the restored word as the guest. */
+static const uint32_t cheat_section_program[] = {
+   0x3C081F80u, 0x3C0A8000u,
+   0x8D420400u, 0, 0x1040FFFDu, 0, /* wait at RAM[400] */
+   0x34020002u, 0xAD022068u,        /* open a RAM-restoring section */
+   0x34020022u, 0xA1420FFFu,        /* touch only the first page at 0xFFF */
+   0x3402BEEFu, 0xAD420600u,        /* live RAM differs from the kept copy */
+   0x34020001u, 0xAD420410u,        /* RAM[410] = open */
+   0xAD002060u,                     /* idle until next event */
+   0x8D420420u, 0, 0x1040FFFCu, 0, /* wait at RAM[420] */
+   0xAD002068u,                     /* close the section */
+   0x8D420600u, 0, 0xAD420500u,     /* RAM[500] = restored word */
+   0x34020001u, 0xAD420418u,        /* RAM[418] = closed */
+   0x8D420430u, 0, 0x1040FFFDu, 0, /* wait at RAM[430] before opening again */
+   0x1000FFE4u, 0
+};
+
+static void cheat_section_case(struct core *c, uint32_t kept,
+      uint32_t live, uint32_t expected, bool load_state, bool split_page)
+{
+   uint8_t *ram, *state = NULL;
+   size_t size;
+   unsigned i;
+
+   if (!load(c, "pm_patched.cue"))
+   {
+      check(0, "load cheat section fixture");
+      return;
+   }
+   ram = (uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   c->run();
+   wr32(ram, 0x600, kept);
+   /* A false guard keeps the code from modifying either fixture value. */
+   if (split_page)
+   {
+      ram[0xFFF] = 0xFE;
+      ram[0x1000] = 0x22;
+      c->cheat_set(0, true, "A4000604 ABCDEF12 A7000FFF 11112222 00000000 FFFF");
+   }
+   else
+      c->cheat_set(0, true, "A4000604 ABCDEF12 A7000600 11112222 00000000 FFFF");
+   wr32(ram, 0x400, 1);
+   for (i = 0; i < 10 && !rd32(ram, 0x410); i++)
+      c->run();
+   check(rd32(ram, 0x410) == 1 && !rd32(ram, 0x418),
+         "guest opened the RAM-restoring section and is waiting");
+   if (split_page)
+   {
+      check(ram[0xFFF] == 0x22 && ram[0x1000] == 0x22,
+            "guest made the live halfword match on just one page");
+      c->cheat_set(0, false, NULL);
+      check(ram[0xFFF] == 0x11 && ram[0x1000] == 0x11,
+            "disable restores both live bytes");
+      wr32(ram, 0x420, 1);
+      for (i = 0; i < 10 && !rd32(ram, 0x418); i++)
+         c->run();
+      check(rd32(ram, 0x418) == 1 && ram[0xFFF] == 0xFE && ram[0x1000] == 0x22,
+            "closing preserves the whole kept halfword across pages");
+      goto done;
+   }
+   if (load_state)
+   {
+      check(rd32(ram, 0x600) == 0xBEEF && kept != 0xBEEF,
+            "save while live RAM and kept RAM have different values");
+      size = c->serialize_size();
+      state = (uint8_t *)malloc(size);
+      if (!state || !c->serialize(state, size))
+      {
+         check(0, "save the open section");
+         goto done;
+      }
+      wr32(ram, 0x420, 1);
+      for (i = 0; i < 10 && !rd32(ram, 0x418); i++)
+         c->run();
+      check(rd32(ram, 0x418) == 1 && rd32(ram, 0x500) == kept,
+            "first close proves the kept value differs from the saved live value");
+      wr32(ram, 0x600, 0xFACE);
+      wr32(ram, 0x410, 0);
+      wr32(ram, 0x418, 0);
+      wr32(ram, 0x420, 0);
+      wr32(ram, 0x430, 1);
+      for (i = 0; i < 10 && !rd32(ram, 0x410); i++)
+         c->run();
+      check(rd32(ram, 0x410) == 1 && !rd32(ram, 0x418),
+            "guest opened a second section with different kept RAM");
+      wr32(ram, 0x420, 1);
+      for (i = 0; i < 10 && !rd32(ram, 0x418); i++)
+         c->run();
+      check(rd32(ram, 0x418) == 1 && rd32(ram, 0x500) == 0xFACE,
+            "guest closed the second section and read its distinct kept RAM");
+      if (!c->unserialize(state, size))
+      {
+         check(0, "load the open section");
+         goto done;
+      }
+      check(rd32(ram, 0x410) == 1 && rd32(ram, 0x600) == 0xBEEF,
+            "loading the open section restores its separate live value");
+      check(!rd32(ram, 0x418), "loading returns to before the guest closed the section");
+   }
+   wr32(ram, 0x600, live);
+   c->cheat_set(0, false, NULL);
+   check(rd32(ram, 0x600) == (live == 0x2222 ? 0x1111 : live),
+         "disable restores a matching live value and preserves a third value");
+   wr32(ram, 0x420, 1);
+   for (i = 0; i < 10 && !rd32(ram, 0x418); i++)
+      c->run();
+   if (rd32(ram, 0x500) != expected)
+      printf("  guest read %04X after close, expected %04X\n",
+            (unsigned)rd32(ram, 0x500), (unsigned)expected);
+   check(rd32(ram, 0x418) == 1 && rd32(ram, 0x500) == expected,
+         "the guest reads the expected value after the section closes");
+done:
+   free(state);
+   unload(c);
+}
+
+static void cheat_parser_test(struct core *c)
+{
+   static const char * const invalid[] = {
+      "D0093014 80093016BEEF", "E0093014 80093016BEEF",
+      "50000202 80093016BEEF", "C2090000 80093016BEEF",
+      "A7000600 80093016BEEF", "A6000600 80093016BEEF",
+      "90000600 80093016BEEF", "A8000600 11112222 80093016BEEF",
+      "A800060011112222 80093016BEEF",
+      "C2090000 0001 FF093016 12345678",
+      "C2000600 0001 80000700DEADBEEF",
+      "80093016BEEF 80000600 0",
+      "00000000 80093016BEEF",
+      "A77FFFFF 11112222",
+      "D0093014 0001 FF0930160000 80093016BEEF",
+      "80093016BEEF C2000600 0002 0xF6000000+0x00000000",
+      "80093016BEEF 50000202 0001 0xF6000000+0x00000000",
+      "80093016BEEF 50000202 0001 50000302 0002",
+      "80093016BEEF 50000100 0000 C2000600 0002",
+      "80093016BEEF 0x", "80093016BEEF 0X",
+      "80093016BEEF 0x+0 80000720 CAFE",
+      "80093016BEEF 0x0", "80093016BEEF 0X0X0",
+      "80093016BEEF 80000720 0x0xCAFE",
+      "80093016BEEF 80000720 0x0 xCAFE",
+      "0x0xA4000604+0xABCDEF12 80000720 CAFE",
+      "12345", "80093016BEEF 12345", "0", "", NULL
+   };
+   const char *guarded = "A4000604 ABCDEF12 A7000600 11112222 00000000 FFFF";
+   char *long_code;
+   uint8_t *ram;
+   unsigned i;
+   bool long_ok = true;
+
+   if (!load(c, "pm_patched.cue"))
+   {
+      check(0, "load cheat parser fixture");
+      return;
+   }
+   ram = (uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   c->run();
+   wr32(ram, 0x600, 0x1111);
+   wr32(ram, 0x604, 0xABCDEF12u);
+   c->cheat_set(0, true, guarded);
+   c->run();
+   check(rd32(ram, 0x600) == 0x2222, "guarded A7 applies");
+
+   wr32(ram, 0x604, 0);
+   for (i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++)
+   {
+      wr32(ram, 0x604, 0);
+      c->cheat_set(0, true, invalid[i]);
+      c->run();
+      check(rd32(ram, 0x600) == 0x2222 && !rd32(ram, 0x93014) && !rd32(ram, 0x720),
+            "malformed enabled replacement preserves the slot and its RAM");
+      wr32(ram, 0x600, 0x1111);
+      wr32(ram, 0x604, 0xABCDEF12u);
+      c->run();
+      check(rd32(ram, 0x600) == 0x2222,
+            "the previously installed slot still applies after a rejected replacement");
+      if (rd32(ram, 0x600) != 0x2222)
+      {
+         c->cheat_set(0, true, guarded);
+         c->run();
+      }
+      wr32(ram, 0x93014, 0);
+      wr32(ram, 0x720, 0);
+   }
+   wr32(ram, 0x604, 0);
+   c->cheat_set(0, true, guarded);
+   c->run();
+   check(rd32(ram, 0x600) == 0x2222, "identical resubmission has no undo");
+   c->cheat_set(0, false, NULL);
+   check(rd32(ram, 0x600) == 0x1111, "explicit disable still restores A7");
+
+   c->cheat_set(0, true,
+         "80000000 80093010 1234 FF0930129999 0x80093014 5678 "
+         "50000202 0100 80093020 1000 50000204 0100 90093024 FFFFFF01 0+0");
+   c->run();
+   check(rd32(ram, 0x93010) == 0x1234 && rd32(ram, 0x93014) == 0x5678,
+         "recover a split code, accept a legacy 0x prefix and skip standalone unknown");
+   check(rd32(ram, 0x93020) == 0x10001000 &&
+         rd32(ram, 0x93024) == 0xFFFFFF01u && rd32(ram, 0x93028) == 1,
+         "50/80 keeps the legacy increment and 50/90 uses all 16 bits");
+   c->cheat_reset();
+
+   wr32(ram, 0x600, 0);
+   wr32(ram, 0x700, 0);
+   c->cheat_set(0, true,
+         "50000202 0001 D0000600 1234 0xF6000000+0x00000000 0+0 80000700 0010");
+   c->run();
+   check(!rd32(ram, 0x700), "reserved padding preserves a false slide condition");
+   wr32(ram, 0x600, 0x1234);
+   c->run();
+   check(rd32(ram, 0x700) == 0x00110010, "a legacy slide can cross reserved padding");
+   c->cheat_reset();
+
+   c->cheat_set(0, true, "C2000600 0002 0xF6000000+0x00000000 0+0 80000708 0000");
+   c->run();
+   check(rd32(ram, 0x708) == 0x1234, "a legacy copy can cross reserved padding");
+   c->cheat_reset();
+
+   c->cheat_set(0, true, "50000204 0001 50000302 0002 80000710 0010");
+   c->run();
+   check(rd32(ram, 0x710) == 0x00120010 && rd32(ram, 0x714) == 0x0014,
+         "a second slide replaces the count and strides of the first");
+   c->cheat_reset();
+
+   c->cheat_set(0, true, "50000100 0000 C2000600 0002 80000718 0000");
+   c->run();
+   check(rd32(ram, 0x718) == 0x1234, "a copy after a slide uses its own count and strides");
+   c->cheat_reset();
+
+   wr32(ram, 0x600, 0);
+   wr32(ram, 0x700, 0);
+   c->cheat_set(0, true, "50000202 0001 D0000600 1234 80000700 0010");
+   c->run();
+   check(!rd32(ram, 0x700), "a false condition skips the entire slide");
+   wr32(ram, 0x600, 0x1234);
+   c->run();
+   check(rd32(ram, 0x700) == 0x00110010, "a condition can follow the legacy slide prefix");
+   c->cheat_reset();
+
+   c->cheat_set(0, true, "0xA4000604 0xABCDEF12 80000704BEEF 00000000 FFFF");
+   c->run();
+   check(!rd32(ram, 0x704), "a prefixed A4 with a false guard skips the write");
+   wr32(ram, 0x604, 0xABCDEF12u);
+   c->run();
+   check(rd32(ram, 0x704) == 0xBEEF, "a prefixed A4 with a matching guard allows the write");
+   c->cheat_reset();
+
+   c->cheat_set(0, true, "80000604 0000xA4000604+0xABCDEF12 80000720 BEEF");
+   c->run();
+   check(rd32(ram, 0x604) == 0xABCD0000u && !rd32(ram, 0x720),
+         "a trailing zero in the preceding operand cannot hide an A4 guard");
+   c->cheat_reset();
+   wr32(ram, 0x720, 0);
+   c->cheat_set(0, true, "80000604 0001xA4000604+0xABCDEF12 80000720 BEEF");
+   c->run();
+   check(rd32(ram, 0x604) == 0xABCD0001u && !rd32(ram, 0x720),
+         "a different preceding operand takes the same A4 guard path");
+   c->cheat_reset();
+   c->cheat_set(0, true, "80000604 EF12xA4000604+0xABCDEF12 80000720 BEEF");
+   c->run();
+   check(rd32(ram, 0x604) == 0xABCDEF12u && rd32(ram, 0x720) == 0xBEEF,
+         "a matching A4 guard still allows the write after a separator");
+   c->cheat_reset();
+
+   c->cheat_set(0, true, "50000202 0101 10093034 0001");
+   c->run();
+   check(rd32(ram, 0x93034) == 0x00020001,
+         "legacy increment slide uses the low byte of the step");
+   c->cheat_reset();
+
+   c->cheat_set(0, true,
+         "D0093010 1234 0xF6000000+0x00000000 0+0 80093030 BEEF");
+   wr32(ram, 0x93010, 0);
+   c->run();
+   check(!rd32(ram, 0x93030), "reserved padding preserves a false comparison");
+   wr32(ram, 0x93010, 0x1234);
+   c->run();
+   check(rd32(ram, 0x93030) == 0xBEEF,
+         "foreign universal-list padding leaves the Beetle condition pending");
+   c->cheat_reset();
+
+   c->cheat_set(0, true, "808FFFFF 1234");
+   c->run();
+   /* The last byte of mapped Patch Manager RAM can also be a legacy
+    * boundary. Use an A4 on the last full word to observe the write. */
+   c->cheat_set(1, true, "A48FFFFC 34000000 8009302C 9ABC");
+   c->run();
+   check(rd32(ram, 0x9302C) == 0x9ABC, "legacy 80 writes the mapped byte at a boundary");
+   c->cheat_reset();
+
+   wr32(ram, 0x600, 0x1234);
+   c->cheat_set(0, true, "A7000600 12345678 A7000600 56789ABC");
+   c->run();
+   check(rd32(ram, 0x600) == 0x9ABC, "matching writes chain");
+   c->cheat_reset();
+   check(rd32(ram, 0x600) == 0x1234, "restore unwinds the chain");
+
+   c->cheat_set(0, true, "A8000600 349A");
+   c->run();
+   check(rd32(ram, 0x600) == 0x129A, "A8 replaces only its matching byte");
+   c->cheat_set(0, false, NULL);
+   check(rd32(ram, 0x600) == 0x1234, "A8 disable restores only its matching byte");
+
+   long_code = (char *)malloc(1000 * 13 + 1);
+   if (long_code)
+   {
+      for (i = 0; i < 1000; i++)
+         sprintf(long_code + 13 * i, "80%06X%04X ", 0x94000 + 4 * i, i + 1);
+      c->cheat_set(0, true, long_code);
+      c->run();
+      for (i = 0; i < 1000; i++)
+         if (rd32(ram, 0x94000 + 4 * i) != i + 1)
+            long_ok = false;
+      c->cheat_reset();
+   }
+   check(long_code && long_ok, "all 1,000 commands reach guest RAM");
+   free(long_code);
+   unload(c);
+
+   if (!load(c, "pm_other.cue"))
+   {
+      check(0, "load fixture with no Patch Manager RAM");
+      return;
+   }
+   ram = (uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   c->run();
+   ram[0x1FFFFF] = 0xA5;
+   c->cheat_set(0, true, "907FFFFF 12345678");
+   c->run();
+   check(ram[0x1FFFFF] == 0xA5, "90 needs a fully mapped destination");
+   c->cheat_set(0, true, "807FFFFF 1234");
+   c->run();
+   check(ram[0x1FFFFF] == 0x34, "80 still writes the last mapped byte");
+   unload(c);
+}
+
+/* Warm two instructions through a mirror and sample them after external
+ * writes. Only a changed RAM word may replace the cached instruction. */
+static const uint32_t cheat_cache_program[] = {
+   0x3C081F80u, 0x3C0A8000u,
+   0x3C09FFFEu, 0x3C0B0001u, 0x356BE988u, 0xAD2B0130u, /* enable I-cache */
+   0x3C108020u, 0x36100600u, 0x26110100u, /* $s0 = mirror+600, $s1 = mirror+700 */
+   0x8D420400u, 0, 0x1040FFFDu, 0,        /* wait for code at RAM[600] and [700] */
+   0x0200F809u, 0, 0xAD420500u,          /* warm both instructions and record $v0 */
+   0x0220F809u, 0, 0xAD420504u,
+   0x8D420404u, 0, 0x1040FFFDu, 0,        /* wait for the crossing write */
+   0x0200F809u, 0, 0xAD420514u,
+   0x8D420408u, 0, 0x1040FFFDu, 0,        /* wait for the crossing undo */
+   0x0220F809u, 0, 0xAD420518u,
+   0x8D42040Cu, 0, 0x1040FFFDu, 0,        /* wait to open the section */
+   0x34020002u, 0xAD022068u,               /* open */
+   0x3C022402u, 0x34420044u, 0xAD420700u, /* change only the second instruction */
+   0xAD002068u,                           /* close */
+   0x0200F809u, 0, 0xAD420508u,          /* execute both instructions again */
+   0x0220F809u, 0, 0xAD42050Cu,
+   0x34020001u, 0xAD420510u,
+   0x8D420414u, 0, 0x1040FFFDu, 0,        /* wait for a change in the second word */
+   0x0200F809u, 0, 0xAD42051Cu,
+   0x8D42041Cu, 0, 0x1040FFFDu, 0,        /* wait for undo to change the second word */
+   0x0220F809u, 0, 0xAD420520u,
+   0x1000FFFFu, 0
+};
+
+static void cheat_cache_test(struct core *c)
+{
+   uint8_t *ram;
+   unsigned offset, i;
+
+   if (!write_bios(cheat_cache_program,
+            sizeof(cheat_cache_program) / sizeof(cheat_cache_program[0])) ||
+       !load(c, "pm_patched.cue"))
+   {
+      check(0, "load the instruction-cache fixture");
+      return;
+   }
+   ram = (uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   c->run();
+   for (offset = 0x600; offset <= 0x700; offset += 0x100)
+   {
+      wr32(ram, offset, 0x24020011u); /* addiu $v0, $zero, 0x11 */
+      wr32(ram, offset + 4, 0x03E00008u); /* jr $ra */
+      wr32(ram, offset + 8, 0);
+   }
+   wr32(ram, 0x400, 1);
+   for (i = 0; i < 10 && !rd32(ram, 0x504); i++)
+      c->run();
+   check(rd32(ram, 0x500) == 0x11 && rd32(ram, 0x504) == 0x11,
+         "guest warmed both instructions through a cached mirror");
+   wr32(ram, 0x600, 0x24020022u);
+   wr32(ram, 0x700, 0x24020033u);
+   ram[0x5FF] = 0;
+   c->cheat_set(0, true, "800005FF 22AA");
+   c->run();
+   check(ram[0x5FF] == 0xAA && rd32(ram, 0x600) == 0x24020022u,
+         "crossing cheat changed the first word only");
+   wr32(ram, 0x404, 1);
+   for (i = 0; i < 10 && !rd32(ram, 0x514); i++)
+      c->run();
+   check(rd32(ram, 0x514) == 0x11, "crossing cheat keeps the untouched cached word");
+
+   ram[0x6FF] = 0xAA;
+   c->cheat_set(0, true, "A70006FF 33BB33AA");
+   c->cheat_set(0, false, NULL);
+   check(ram[0x6FF] == 0xBB && rd32(ram, 0x700) == 0x24020033u,
+         "crossing undo changed the first word only");
+   wr32(ram, 0x408, 1);
+   for (i = 0; i < 10 && !rd32(ram, 0x518); i++)
+      c->run();
+   check(rd32(ram, 0x518) == 0x11, "crossing undo keeps the untouched cached word");
+
+   wr32(ram, 0x40C, 1);
+   for (i = 0; i < 10 && !rd32(ram, 0x510); i++)
+      c->run();
+   check(rd32(ram, 0x510) == 1 && rd32(ram, 0x600) == 0x24020022u &&
+         rd32(ram, 0x700) == 0x24020033u,
+         "guest finished the section and RAM contains both host edits");
+   check(rd32(ram, 0x508) == 0x11, "section close preserves an untouched cached word");
+   check(rd32(ram, 0x50C) == 0x33, "section close refreshes the restored cached word");
+
+   c->cheat_set(0, true, "800005FF 44AA");
+   c->run();
+   check(ram[0x5FF] == 0xAA && rd32(ram, 0x600) == 0x24020044u,
+         "crossing cheat changed the second word only");
+   wr32(ram, 0x414, 1);
+   for (i = 0; i < 10 && !rd32(ram, 0x51C); i++)
+      c->run();
+   check(rd32(ram, 0x51C) == 0x44, "crossing cheat refreshes the changed cached word");
+
+   c->cheat_set(0, true, "A70006FF 55BB33BB");
+   c->cheat_set(0, false, NULL);
+   check(ram[0x6FF] == 0xBB && rd32(ram, 0x700) == 0x24020055u,
+         "crossing undo changed the second word only");
+   wr32(ram, 0x41C, 1);
+   for (i = 0; i < 10 && !rd32(ram, 0x520); i++)
+      c->run();
+   check(rd32(ram, 0x520) == 0x55, "crossing undo refreshes the changed cached word");
+   unload(c);
+}
+
+static int cheat_mode(const char *core_path, const char *dynarec)
+{
+   core_handle_t h = CORE_OPEN(core_path);
+   struct core c;
+
+   if (!h || !core_syms(h, &c) ||
+       !write_bios(cheat_section_program,
+            sizeof(cheat_section_program) / sizeof(cheat_section_program[0])) ||
+       !write_disc("pm_patched", "cdrom:SCUS_943.00;1") ||
+       !write_disc("pm_other", "cdrom:XXXX-000.00;1"))
+      return 1;
+   extra_key = OPT_CPU_DYNAREC;
+   extra_value = dynarec;
+   variable_size = 1;
+   cheat_section_case(&c, 0x2222, 0x2222, 0x1111, true, false);
+   cheat_section_case(&c, 0xCAFE, 0x2222, 0xCAFE, true, false);
+   cheat_section_case(&c, 0x2222, 0xCAFE, 0x1111, true, false);
+   cheat_section_case(&c, 0x2222, 0x2222, 0x1111, false, false);
+   cheat_section_case(&c, 0, 0, 0, false, true);
+   cheat_parser_test(&c);
+   if (!strcmp(dynarec, "disabled"))
+      cheat_cache_test(&c);
+   variable_size = 0;
+   return failures != 0;
 }
 
 
@@ -4946,6 +5414,8 @@ int main(int argc, char **argv)
       r = dsstore_mode(argv[2], argv[3]);
    else if (argc == 4 && !strcmp(argv[1], "unmapped"))
       r = unmapped_mode(argv[2], argv[3]);
+   else if (argc == 4 && !strcmp(argv[1], "cheats"))
+      r = cheat_mode(argv[2], argv[3]);
    else if (argc >= 3 && !strcmp(argv[1], "picture-files"))
       return picture_files(argc - 2, argv + 2);
    else
@@ -4958,6 +5428,7 @@ int main(int argc, char **argv)
             " | free <core> <serial> <dynarec> | stock <core> <dynarec>"
             " | picture <core> <dynarec> | hook <core> <dynarec>"
             " | dsstore <core> <dynarec> | unmapped <core> <dynarec>"
+            " | cheats <core> <dynarec>"
             " | picture-files <blank:what:lead:picture>...\n",
             argv[0]);
       return 2;
@@ -4966,7 +5437,8 @@ int main(int argc, char **argv)
       printf("%s %s %s: %s\n", argv[1], argv[3], argv[4],
             r ? "FAILED" : "ok");
    else if (!strcmp(argv[1], "clock") || !strcmp(argv[1], "stock")
-         || !strcmp(argv[1], "picture") || !strcmp(argv[1], "hook"))
+         || !strcmp(argv[1], "picture") || !strcmp(argv[1], "hook")
+         || !strcmp(argv[1], "cheats"))
       printf("%s %s: %s\n", argv[1], argv[3], r ? "FAILED" : "ok");
    else
       printf("%s %s: %s\n", argv[1], argv[argc - 1], r ? "FAILED" : "ok");

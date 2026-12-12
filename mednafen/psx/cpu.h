@@ -250,6 +250,10 @@ void CPU_SetKeepRAM(uint8_t *ram);
 /* A device about to write the console's RAM for free code (the DMA's free
  * transfers): what a section opened with 2 puts back there is kept */
 void CPU_KeepRAMWrite(uint32_t address);
+/* An external cheat removal also applies to the RAM a free section will
+ * restore. Replace the saved bytes only when the whole value matches. */
+void CPU_ReplaceKeptRAM(uint32_t address, uint32_t match,
+      uint32_t replacement, unsigned length, bool replace_live);
 
 /* The processor is running free code (a free range's or a section's): the
  * GPU and DMA work it starts is free too (gpu.c, dma.c) */
