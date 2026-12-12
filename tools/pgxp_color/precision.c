@@ -377,6 +377,69 @@ static void test_gte_alias(void)
          "direct SXY2 read retains precision");
 }
 
+static OGLVertex packed_vertex(uint32_t word, float x, float y, unsigned sh,
+      unsigned clip, bool variable)
+{
+   const uint32_t shift = sh << 6;
+   const uint32_t packed = (word << sh) + clip;
+   uint32_t output = packed >> sh;
+   OGLVertex vertex;
+
+   if (packed & 0x80000000u)
+      output |= ~0u << (32 - sh);
+
+   PGXP_pushSXYZ2f(x, y, 2048.f, word);
+   PGXP_GTE_MFC2(rtype(0, 1, 14, 0), word, word);
+   if (variable)
+   {
+      seed(6, sh, (float)sh, 0.f, 0.f);
+      PGXP_CPU_SLLV(rtype(6, 1, 2, 4), word << sh, word, sh);
+   }
+   else
+      PGXP_CPU_SLL(rtype(0, 1, 2, 0) | shift, word << sh, word);
+   PGXP_CPU_ADDI(itype(2, 2, clip), packed, word << sh);
+   PGXP_CPU_SW(itype(0, 2, 0), packed, 0x18000);
+   PGXP_CPU_LW(itype(0, 3, 0), packed, 0x18000);
+   if (variable)
+      PGXP_CPU_SRAV(rtype(6, 3, 4, 7), output, packed, sh);
+   else
+      PGXP_CPU_SRA(rtype(0, 3, 4, 3) | shift, output, packed);
+
+   PGXP_CPU_SW(itype(0, 4, 0), output, 0x18004);
+   PGXP_WriteFIFO(ReadMem(0x18004), 0);
+   PGXP_WriteCB(PGXP_ReadFIFO(0), 0);
+   PGXP_GetVertex(0, &output, &vertex, 0, 0);
+   return vertex;
+}
+
+static void test_packed_vertex(void)
+{
+   const uint32_t word = 0x005effebu;
+   const float x = -20.07098388671875f;
+   const float y = 94.322784423828125f;
+   OGLVertex a, b;
+   unsigned clip;
+
+   PGXP_SetModes(PGXP_MODE_MEMORY | PGXP_MODE_GTE | PGXP_MODE_CPU |
+         PGXP_TEXTURE_CORRECTION);
+   for (clip = 0; clip < 32; clip++)
+   {
+      a = packed_vertex(word, x, y, 5, clip, (clip & 1) != 0);
+      check(a.x == x && a.y == y && a.valid_w && a.w == 2048.f,
+            "stored clip flags leave the shared projected position intact");
+   }
+   b = packed_vertex(word, -20.5f, 94.75f, 5, 12, false);
+   check(b.x == -20.5f && b.y == 94.75f && b.valid_w,
+         "another projection of the same native pixel keeps its own position");
+   a = packed_vertex(0xfff7fffdu, -2.75f, -8.5f, 3, 5, false);
+   check(a.x == -2.75f && a.y == -8.5f && a.valid_w,
+         "negative packed coordinates preserve arithmetic sign extension");
+   a = packed_vertex(0x005dffd5u, -42.743011474609375f, 93.50279235839844f,
+         5, 12, false);
+   check(a.x == -42.743011474609375f && a.y == 93.50279235839844f,
+         "second Crystal Flight endpoint reproduces exactly");
+}
+
 static void test_shifts(void)
 {
    unsigned sh, i;
@@ -1268,6 +1331,7 @@ int main(void)
    RUN_TEST(test_reset_and_modes);
    RUN_TEST(test_texture_modes);
    RUN_TEST(test_gte_alias);
+   RUN_TEST(test_packed_vertex);
    RUN_TEST(test_shifts);
    RUN_TEST(test_shift_sign_extension);
    RUN_TEST(test_scalar_divide_after_shift);

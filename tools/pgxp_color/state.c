@@ -9,6 +9,7 @@
 
 #include <libretro.h>
 #include "../../mednafen/psx/gte.h"
+#include "../../pgxp/pgxp_cpu.h"
 #include "../../pgxp/pgxp_gpu.h"
 #include "../../pgxp/pgxp_gte.h"
 #include "../../pgxp/pgxp_main.h"
@@ -78,6 +79,67 @@ static float cached_w(uint32_t word)
    PGXP_WriteCB(&miss, 0);
    PGXP_GetVertex(0, &word, &v, 0, 0);
    return v.w;
+}
+
+static void store_packed_vertex(uint32_t addr, float x)
+{
+   const uint32_t word = 0x005effebu;
+   const uint32_t packed = (word << 5) + 12;
+
+   PGXP_pushSXYZ2f(x, 94.322784423828125f, 2048.f, word);
+   PGXP_GTE_MFC2((1u << 16) | (14u << 11), word, word);
+   PGXP_CPU_SLL((1u << 16) | (2u << 11) | (5u << 6), word << 5, word);
+   PGXP_CPU_ADDI((2u << 21) | (2u << 16) | 12, packed, word << 5);
+   PGXP_CPU_SW(2u << 16, packed, addr);
+}
+
+static OGLVertex read_packed_vertex(uint32_t addr)
+{
+   const uint32_t word = 0x005effebu;
+   const uint32_t packed = (word << 5) + 12;
+   OGLVertex vertex;
+
+   PGXP_CPU_LW(3u << 16, packed, addr);
+   PGXP_CPU_SRA((3u << 16) | (4u << 11) | (5u << 6), word, packed);
+   PGXP_CPU_SW(4u << 16, word, addr + 4);
+   PGXP_WriteFIFO(ReadMem(addr + 4), 0);
+   PGXP_WriteCB(PGXP_ReadFIFO(0), 0);
+   PGXP_GetVertex(0, &word, &vertex, 0, 0);
+   return vertex;
+}
+
+static void packed_vertex_restore(void)
+{
+   const uint32_t addr = 0x80006000;
+   const float first = -20.07098388671875f;
+   const float second = -20.5f;
+   uint32_t slot, gen;
+   OGLVertex vertex;
+
+   store_packed_vertex(addr, first);
+   if (!PGXP_StateSave(&slot, &gen))
+   {
+      check("save packed projected position", 0);
+      return;
+   }
+   store_packed_vertex(addr, second);
+   vertex = read_packed_vertex(addr);
+   check("replacement at the same native word", vertex.x == second && vertex.w == 2048.f);
+   if (PGXP_StatePrepare(slot, gen))
+   {
+      PGXP_StateLoad(slot, gen);
+      vertex = read_packed_vertex(addr);
+      check("restored projected position reaches the GPU", vertex.x == first &&
+            vertex.y == 94.322784423828125f && vertex.w == 2048.f && vertex.valid_w);
+   }
+   else
+      check("prepare packed projected position", 0);
+
+   PGXP_StateRelease(slot, gen);
+   PGXP_InvalidateRAM(addr, 1, 0);
+   vertex = read_packed_vertex(addr);
+   check("invalidated packed position falls back at the GPU",
+         vertex.x == -21.f && vertex.y == 94.f && !vertex.valid_w);
 }
 
 int main(void)
@@ -182,6 +244,9 @@ int main(void)
    check("disabled refuses", !PGXP_StatePrepare(slot, gen) &&
          !PGXP_StateSave(&slot, &gen));
 
+   PGXP_SetModes(MODES & ~PGXP_VERTEX_CACHE);
+   PGXP_StateEnable(true);
+   packed_vertex_restore();
    PGXP_Shutdown();
    if (!failures)
       printf("PGXP state: PASS\n");

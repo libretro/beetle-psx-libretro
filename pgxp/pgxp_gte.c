@@ -396,6 +396,7 @@ void MFC2(int reg) {
 	case 11:
 		(*gte_data(reg)).value = (int32_t)val.sw.l;
 		(*gte_data(reg)).y = 0.f;
+		(*gte_data(reg)).flags &= ~PGXP_XY_SHIFT_MASK;
 		break;
 
 	case 7:
@@ -405,6 +406,7 @@ void MFC2(int reg) {
 	case 19:
 		(*gte_data(reg)).value = (uint32_t)val.w.l;
 		(*gte_data(reg)).y = 0.f;
+		(*gte_data(reg)).flags &= ~PGXP_XY_SHIFT_MASK;
 		break;
 
 	case 15:

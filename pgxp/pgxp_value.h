@@ -89,7 +89,12 @@ extern "C" {
 #define PGXP_DEPTH_SCALAR (1u << 26)
 #define PGXP_DEPTH_SCALED (1u << 27)
 #define PGXP_DEPTH_TAGS (PGXP_DEPTH_SCALAR | PGXP_DEPTH_SCALED)
-#define INV_VALID_ALL  (ALL ^ (VALID_ALL | PGXP_COLOR | PGXP_DEPTH_TAGS))
+/* A lossless short SLL of a packed screen position. The width travels
+ * with both halves through full-word copies until an inverse SRA. */
+#define PGXP_XY_SHIFT_BITS 28
+#define PGXP_XY_SHIFT_MASK (15u << PGXP_XY_SHIFT_BITS)
+#define PGXP_VALUE_TAGS (PGXP_COLOR | PGXP_DEPTH_TAGS | PGXP_XY_SHIFT_MASK)
+#define INV_VALID_ALL  (ALL ^ (VALID_ALL | PGXP_VALUE_TAGS))
 //} PGXP_value_flags;
 
         static const PGXP_value PGXP_value_invalid_address = { 0.f, 0.f, 0.f, {0}, 0, 0, INVALID_ADDRESS, 0, 0 };
@@ -132,7 +137,7 @@ extern "C" {
 	{
 		/* assume pV is not NULL */
 		if ((pV->value & mask) != (psxV & mask))
-			pV->flags &= ALL ^ (validMask | PGXP_COLOR | PGXP_DEPTH_TAGS);
+			pV->flags &= ALL ^ (validMask | PGXP_VALUE_TAGS);
 	}
 
 	uint32_t		ValueToTolerance(PGXP_value *pV, uint32_t psxV, float tolerance);

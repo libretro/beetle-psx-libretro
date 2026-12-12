@@ -239,6 +239,22 @@ void PGXP_CPU_ADDI(uint32_t instr, uint32_t rtVal, uint32_t rsVal)
 	tempImm.d = imm(instr);
 	tempImm.sd = (int32_t)(int16_t)tempImm.w.l;	/* sign extend low 16 -> 32 */
 
+	/* A small positive immediate can fill bits vacated by SLL. Keep
+	 * the shift provenance only when the addition stays in that field,
+	 * and wrap in double before rounding the packed low half. */
+	if (ret.flags & PGXP_XY_SHIFT_MASK)
+	{
+		uint32_t scale = 1u << (ret.flags >> PGXP_XY_SHIFT_BITS);
+		if (tempImm.d < scale && (rsVal & (scale - 1)) + tempImm.d < scale)
+		{
+			double low = f16Unsign(ret.x) + tempImm.d;
+			ret.x = f16Sign(low);
+			ret.y = f16Sign(ret.y + f16Overflow(low));
+			*dest = ret;
+			return;
+		}
+	}
+
 	ret.x = f16Unsign(ret.x);
 	ret.x += tempImm.w.l;
 
@@ -250,7 +266,7 @@ void PGXP_CPU_ADDI(uint32_t instr, uint32_t rtVal, uint32_t rsVal)
 	/* truncate on overflow/underflow */
 	ret.y += (ret.y >= (float)SHRT_MAX + 1.f) ? -(USHRT_MAX + 1) : (ret.y < SHRT_MIN) ? USHRT_MAX + 1 : 0.f;
 
-	ret.flags &= ~(PGXP_COLOR | PGXP_DEPTH_TAGS);
+	ret.flags &= ~PGXP_VALUE_TAGS;
 	*dest = ret;
 }
 
@@ -293,7 +309,7 @@ void PGXP_CPU_ANDI(uint32_t instr, uint32_t rtVal, uint32_t rsVal)
 
 	ret.flags |= VALID_1;
 
-	ret.flags &= ~(PGXP_COLOR | PGXP_DEPTH_TAGS);
+	ret.flags &= ~PGXP_VALUE_TAGS;
 	CPU_reg[rt(instr)] = ret;
 	CPU_reg[rt(instr)].value = rtVal;
 }
@@ -327,7 +343,7 @@ void PGXP_CPU_ORI(uint32_t instr, uint32_t rtVal, uint32_t rsVal)
 	/* The guest ORs clip flags into the shifted depth. The paired store
 	 * checks the native payload before using it. */
 	if (imm(instr) != 0)
-		ret.flags &= ~PGXP_COLOR;
+		ret.flags &= ~(PGXP_COLOR | PGXP_XY_SHIFT_MASK);
 	CPU_reg[rt(instr)] = ret;
 }
 
@@ -358,7 +374,7 @@ void PGXP_CPU_XORI(uint32_t instr, uint32_t rtVal, uint32_t rsVal)
 
 	ret.value = rtVal;
 	if (imm(instr) != 0)
-		ret.flags &= ~(PGXP_COLOR | PGXP_DEPTH_TAGS);
+		ret.flags &= ~PGXP_VALUE_TAGS;
 	CPU_reg[rt(instr)] = ret;
 }
 
@@ -476,7 +492,7 @@ void PGXP_CPU_ADD(uint32_t instr, uint32_t rdVal, uint32_t rsVal, uint32_t rtVal
 
 	ret.value = rdVal;
 
-	ret.flags &= ~(PGXP_COLOR | PGXP_DEPTH_TAGS);
+	ret.flags &= ~PGXP_VALUE_TAGS;
 	*dest = ret;
 }
 
@@ -553,7 +569,7 @@ void PGXP_CPU_SUB(uint32_t instr, uint32_t rdVal, uint32_t rsVal, uint32_t rtVal
 
 	ret.value = rdVal;
 
-	ret.flags &= ~(PGXP_COLOR | PGXP_DEPTH_TAGS);
+	ret.flags &= ~PGXP_VALUE_TAGS;
 	CPU_reg[rd(instr)] = ret;
 }
 
@@ -748,8 +764,8 @@ void PGXP_CPU_MULT(uint32_t instr, uint32_t hiVal, uint32_t loVal, uint32_t rsVa
 	}
 
 	CPU_Lo = CPU_Hi = CPU_reg[rs(instr)];
-	CPU_Lo.flags &= ~(PGXP_COLOR | PGXP_DEPTH_TAGS);
-	CPU_Hi.flags &= ~(PGXP_COLOR | PGXP_DEPTH_TAGS);
+	CPU_Lo.flags &= ~PGXP_VALUE_TAGS;
+	CPU_Hi.flags &= ~PGXP_VALUE_TAGS;
 
 	CPU_Lo.halfFlags[0] = CPU_Hi.halfFlags[0] = (CPU_reg[rs(instr)].halfFlags[0] & CPU_reg[rt(instr)].halfFlags[0]);
 
@@ -796,8 +812,8 @@ void PGXP_CPU_MULTU(uint32_t instr, uint32_t hiVal, uint32_t loVal, uint32_t rsV
 	}
 
 	CPU_Lo = CPU_Hi = CPU_reg[rs(instr)];
-	CPU_Lo.flags &= ~(PGXP_COLOR | PGXP_DEPTH_TAGS);
-	CPU_Hi.flags &= ~(PGXP_COLOR | PGXP_DEPTH_TAGS);
+	CPU_Lo.flags &= ~PGXP_VALUE_TAGS;
+	CPU_Hi.flags &= ~PGXP_VALUE_TAGS;
 
 	CPU_Lo.halfFlags[0] = CPU_Hi.halfFlags[0] = (CPU_reg[rs(instr)].halfFlags[0] & CPU_reg[rt(instr)].halfFlags[0]);
 
@@ -867,8 +883,8 @@ void PGXP_CPU_DIV(uint32_t instr, uint32_t hiVal, uint32_t loVal, uint32_t rsVal
 	}
 
 	CPU_Lo = CPU_Hi = CPU_reg[rs(instr)];
-	CPU_Lo.flags &= ~(PGXP_COLOR | PGXP_DEPTH_TAGS);
-	CPU_Hi.flags &= ~(PGXP_COLOR | PGXP_DEPTH_TAGS);
+	CPU_Lo.flags &= ~PGXP_VALUE_TAGS;
+	CPU_Hi.flags &= ~PGXP_VALUE_TAGS;
 
 	CPU_Lo.halfFlags[0] = CPU_Hi.halfFlags[0] = (CPU_reg[rs(instr)].halfFlags[0] & CPU_reg[rt(instr)].halfFlags[0]);
 
@@ -910,8 +926,8 @@ void PGXP_CPU_DIVU(uint32_t instr, uint32_t hiVal, uint32_t loVal, uint32_t rsVa
 	}
 
 	CPU_Lo = CPU_Hi = CPU_reg[rs(instr)];
-	CPU_Lo.flags &= ~(PGXP_COLOR | PGXP_DEPTH_TAGS);
-	CPU_Hi.flags &= ~(PGXP_COLOR | PGXP_DEPTH_TAGS);
+	CPU_Lo.flags &= ~PGXP_VALUE_TAGS;
+	CPU_Hi.flags &= ~PGXP_VALUE_TAGS;
 
 	CPU_Lo.halfFlags[0] = CPU_Hi.halfFlags[0] = (CPU_reg[rs(instr)].halfFlags[0] & CPU_reg[rt(instr)].halfFlags[0]);
 
@@ -961,13 +977,27 @@ static void PGXP_CPU_ShiftLeft(uint32_t instr, uint32_t rdVal,
 	}
 	else if (sh != 0)
 	{
-		x = f16Unsign(ret.x) * (1u << sh);
-		y = f16Unsign(ret.y) * (1u << sh) + f16Overflow(x);
+		unsigned scale = 1u << sh;
+		x = f16Unsign(ret.x) * scale;
+		y = f16Unsign(ret.y) * scale + f16Overflow(x);
+
+		/* Only tag whole projected positions whose native sign bits
+		 * survive the round trip. Bound the residuals so each can
+		 * be unwrapped unambiguously in a signed halfword. */
+		if ((ret.flags & (VALID_ALL | PGXP_VALUE_TAGS)) == VALID_ALL &&
+		    ((rtVal ^ (rtVal << 1)) >> (32 - sh)) == 0 &&
+		    fabs((ret.x - (int16_t)rtVal) * (double)scale) < 32768.0 &&
+		    fabs((ret.y - (int16_t)(rtVal >> 16)) * (double)scale) < 32768.0)
+			ret.flags |= sh << PGXP_XY_SHIFT_BITS;
+		else
+			ret.flags &= ~PGXP_XY_SHIFT_MASK;
 		ret.x = f16Sign(x);
 		ret.y = f16Sign(y);
 	}
 	ret.value = rdVal;
-	if (sh != 0)
+	if (sh >= 16)
+		ret.flags &= ~PGXP_VALUE_TAGS;
+	else if (sh != 0)
 		ret.flags &= ~(PGXP_COLOR | PGXP_DEPTH_TAGS);
 	CPU_reg[rd(instr)] = ret;
 }
@@ -1010,6 +1040,24 @@ static void PGXP_CPU_ShiftRight(uint32_t instr, uint32_t rdVal,
 		ret.lFlags = ret.hFlags;
 		ret.hFlags = VALID_HALF;
 	}
+	else if (arithmetic && sh && (ret.flags >> PGXP_XY_SHIFT_BITS) == sh)
+	{
+		double native_x = (int16_t)rdVal;
+		double native_y = (int16_t)(rdVal >> 16);
+		double spill;
+
+		scale = 1u << sh;
+		inverse_scale = (1u << (16 - sh)) * (1.0 / 65536.0);
+
+		/* Subtract the native packed low half first to remove the
+		 * clip bits. Undo the spill from X before recovering Y. */
+		x = native_x + f16Sign((double)ret.x - (uint16_t)rtVal) * inverse_scale;
+		spill = f16Overflow(f16Unsign(x) * scale + (rtVal & (scale - 1)));
+		y = native_y + f16Sign((double)ret.y - spill - native_y * scale) *
+			inverse_scale;
+		ret.x = (float)x;
+		ret.y = (float)y;
+	}
 	else if (sh != 0)
 	{
 		scale = 1u << sh;
@@ -1050,7 +1098,7 @@ static void PGXP_CPU_ShiftRight(uint32_t instr, uint32_t rdVal,
 		int scaled_depth = (ret.flags & PGXP_DEPTH_SCALAR) &&
 			!arithmetic && sh == 4 && rtVal == ret.gFlags &&
 			rdVal == (rtVal >> 4);
-		ret.flags &= ~(PGXP_COLOR | PGXP_DEPTH_TAGS);
+		ret.flags &= ~PGXP_VALUE_TAGS;
 		if (scaled_depth)
 		{
 			ret.flags |= PGXP_DEPTH_SCALED;
