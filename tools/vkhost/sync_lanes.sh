@@ -6,8 +6,11 @@
 # Content is gen_semi_exe.py (every semi-transparency mode under every
 # mask setting: fixed-function blends and feedback reads in one pass) and
 # tools/rhi_coherence/gen_frame_exe.py (additive, draw area, feedback),
-# at 1x and 4x, with MSAA, supersampling, both together, HDR and the PGXP
-# depth buffer. The frame content stays off supersampling: it draws
+# at 1x and 4x, with MSAA, supersampling, both together and the PGXP
+# depth buffer, in 24-bit colour and (with the 16-bit float target's own
+# subtractive paths) HDR10. vkhost defaults to HDR10, so each
+# lane names its colour format and checks the scanout format it got: a
+# value the core does not take falls back to 24-bit without a word. The frame content stays off supersampling: it draws
 # outside the displayed rect, and the layer counts the resolve's sampler
 # as reading all of the image, so it reports draws the resolve never
 # reads.
@@ -32,12 +35,14 @@ python3 tools/rhi_coherence/gen_frame_exe.py "$OUT/frame.exe" additive drawarea 
 fail=0
 lane()
 {
-   # $1 name, $2 content, $3 frames, $4 options
-   VKHOST_SYNC_VALIDATION=1 VKHOST_SYSTEM_DIR="$SYS" VKHOST_SAVE_DIR="$OUT/save" \
-   VKHOST_VARS="${P}_renderer=hardware_vk;${P}_renderer_software_fb=disabled;$4" \
+   # $1 name, $2 content, $3 frames, $4 options, $5 scanout formats
+   # the last frame may have (VkFormat numbers; 37 is 24-bit's RGBA8)
+   VKHOST_DUMP_INTERVAL=$3 VKHOST_SYNC_VALIDATION=1 VKHOST_SYSTEM_DIR="$SYS" VKHOST_SAVE_DIR="$OUT/save" \
+   VKHOST_VARS="${P}_renderer=hardware_vk;${P}_renderer_software_fb=disabled;${P}_color_format=24bit;$4" \
       tools/vkhost/vkhost "$CORE" "$OUT/$2.exe" - "$3" "$OUT/$1" \
       > "$OUT/$1.log" 2>&1 || true
-   if grep -q "done: $3 frames run, $3 valid, 0 validation errors" "$OUT/$1.log"; then
+   if grep -q "done: $3 frames run, $3 valid, 0 validation errors" "$OUT/$1.log" &&
+      grep -Eq "dumped .* fmt (${5:-37})\)" "$OUT/$1.log"; then
       echo "$1: ok"
    else
       grep -m 3 "VVL" "$OUT/$1.log" >&2 || tail -5 "$OUT/$1.log" >&2
@@ -52,7 +57,9 @@ lane semi_4x       semi  8 "$R4"
 lane semi_4x_msaa  semi  8 "$R4;${P}_msaa=4x"
 lane semi_4x_ssaa  semi  8 "$R4;${P}_super_sampling=enabled"
 lane semi_4x_both  semi  8 "$R4;${P}_msaa=4x;${P}_super_sampling=enabled"
-lane semi_2x_hdr   semi  8 "${P}_internal_resolution=2x;${P}_color_format=hdr10"
+HDR="${P}_color_format=30bit_hdr"
+lane semi_2x_hdr   semi  8 "${P}_internal_resolution=2x;$HDR" "64|97"
+lane semi_4x_both_hdr semi 8 "$R4;${P}_msaa=4x;${P}_super_sampling=enabled;$HDR" "64|97"
 lane semi_2x_depth semi  8 "${P}_internal_resolution=2x;${P}_pgxp_mode=memory only;${P}_pgxp_texture=enabled;${P}_pgxp_depth_buffer=enabled"
 lane frame_2x      frame 12 "${P}_internal_resolution=2x"
 lane frame_4x_msaa frame 12 "$R4;${P}_msaa=4x"
