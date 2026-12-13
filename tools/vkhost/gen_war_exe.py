@@ -9,8 +9,9 @@ block before the quad after it overwrites it, so it must hold the
 previous pass's colour. After PASSES passes it copies all of VRAM to RAM
 at 0x100000 through GP0(C0h) and stops: the row holds the last 32
 passes' sprites, each one pass behind its own.
-With "off" the display stays off, so no frame scans anything out.
-usage: gen_war_exe.py out.exe [off]"""
+With "off" the display stays off, so no frame scans anything out. With
+"self" the sprite goes at (964,484), over the texels it reads.
+usage: gen_war_exe.py out.exe [off] [self]"""
 import struct, sys
 BASE = 0xA0010000
 DEST = 0xA0100000
@@ -74,7 +75,10 @@ gp0(0x01000000)                                          # clear texture cache
 wait_ready()
 gp0(0x7D000000)                                          # raw 16x16 sprite
 emit(andi(T5, S0, 31)); emit(sll(T5, T5, 4))             # x = 16 * slot
-li32(T0, xy(0, 300)); emit(or_(T0, T0, T5)); emit(sw(T0, S1, 0))
+if 'self' in sys.argv[2:]:
+    gp0(xy(964, 484))                                    # over its own texels
+else:
+    li32(T0, xy(0, 300)); emit(or_(T0, T0, T5)); emit(sw(T0, S1, 0))
 gp0(224 << 8)                                            # texels at (960,480)
 # Colour 8q+7 in red and green, q the pass & 31.
 emit(andi(T4, S0, 31)); emit(sll(T4, T4, 3)); emit(ori(T4, T4, 7))

@@ -343,6 +343,21 @@ static VKAPI_ATTR void VKAPI_CALL core_vkCmdDispatch(VkCommandBuffer cb,
       uint32_t x, uint32_t y, uint32_t z)
 { dispatch_groups += (unsigned long long)x * y * z; real_cmd_dispatch(cb, x, y, z); }
 
+/* Image-to-image copies the core records, and their texels. */
+static unsigned long long image_copies, image_copy_texels;
+static PFN_vkCmdCopyImage real_cmd_copy_image;
+static VKAPI_ATTR void VKAPI_CALL core_vkCmdCopyImage(VkCommandBuffer cb,
+      VkImage src, VkImageLayout src_layout, VkImage dst, VkImageLayout dst_layout,
+      uint32_t n, const VkImageCopy *r)
+{
+   uint32_t i;
+   image_copies += n;
+   for (i = 0; i < n; i++)
+      image_copy_texels += (unsigned long long)r[i].extent.width *
+            r[i].extent.height * r[i].extent.depth;
+   real_cmd_copy_image(cb, src, src_layout, dst, dst_layout, n, r);
+}
+
 /* Pipelines the core builds, by thread: on the thread that runs the core
  * (retro_load_game, context_reset, retro_run - the frame's thread), and on
  * any thread of the core's own. A pipeline built on the frame's thread
@@ -456,6 +471,8 @@ static PFN_vkVoidFunction core_queue_entry(const char *name, PFN_vkVoidFunction 
    { real_create_compute_pipelines = (PFN_vkCreateComputePipelines)real; return (PFN_vkVoidFunction)core_vkCreateComputePipelines; }
    if (!strcmp(name, "vkCmdDispatch"))
    { real_cmd_dispatch = (PFN_vkCmdDispatch)real; return (PFN_vkVoidFunction)core_vkCmdDispatch; }
+   if (!strcmp(name, "vkCmdCopyImage"))
+   { real_cmd_copy_image = (PFN_vkCmdCopyImage)real; return (PFN_vkVoidFunction)core_vkCmdCopyImage; }
    if (!strcmp(name, "vkCreateImage"))
    { real_create_image = (PFN_vkCreateImage)real; return (PFN_vkVoidFunction)core_vkCreateImage; }
    if (!strcmp(name, "vkCreateImageView"))
@@ -1786,6 +1803,8 @@ run_frames_sw:
          dispatch_groups - dispatch_groups_half);
    fprintf(stderr, "[vkhost] steady state: %lu queue submits in the second half of the run (%d frames, with teardown)\n",
          __atomic_load_n(&queue_submits, __ATOMIC_SEQ_CST) - queue_submits_half, frames - frames / 2);
+   fprintf(stderr, "[vkhost] image copies: %llu (%llu texels)\n",
+         image_copies, image_copy_texels);
    fprintf(stderr, "[vkhost] pipelines: %lu built on the frame's thread (%lu of them during play), %lu on the core's own threads\n",
          __atomic_load_n(&pipelines_host, __ATOMIC_SEQ_CST),
          __atomic_load_n(&pipelines_host_running, __ATOMIC_SEQ_CST),

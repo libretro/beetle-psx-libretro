@@ -6143,6 +6143,9 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
          ImageHandle depth_attachment;
          ImageHandle scaled_read_snapshot;
          bool scaled_read_snapshot_failed;
+         /* No draw of the pass writes a block it reads scaled: sample the
+          * attachment itself and skip the snapshot copy. */
+         bool scaled_read_live;
          ImageHandle bias_framebuffer;
          ImageHandle framebuffer;
          ImageHandle framebuffer_ssaa;
@@ -7434,6 +7437,7 @@ static void renderer_init(Renderer *self,
    self->scaled_framebuffer.data      = NULL;
    self->scaled_framebuffer_msaa.data = NULL;
    self->scaled_read_snapshot.data    = NULL;
+   self->scaled_read_live             = false;
    self->bias_framebuffer.data        = NULL;
    self->framebuffer.data             = NULL;
    self->palette_cache.data           = NULL;
@@ -11943,14 +11947,51 @@ static void renderer_preserve_palette(Renderer *self,
          VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
 }
 
+/* Whether a draw of the open pass covers a block it reads scaled. */
+static bool renderer_scaled_reads_written(Renderer *self)
+{
+   unsigned i, x, y;
+   for (i = 0; i < Rect2DVec_size(&self->queue.scaled_texture_reads); i++)
+   {
+      const VkRect2D *rect = Rect2DVec_at(&self->queue.scaled_texture_reads, i);
+      unsigned x0 = (unsigned)rect->offset.x / BLOCK_WIDTH;
+      unsigned y0 = (unsigned)rect->offset.y / BLOCK_HEIGHT;
+      unsigned x1 = ((unsigned)rect->offset.x + rect->extent.width - 1) / BLOCK_WIDTH;
+      unsigned y1 = ((unsigned)rect->offset.y + rect->extent.height - 1) / BLOCK_HEIGHT;
+      for (y = y0; y <= y1; y++)
+         for (x = x0; x <= x1; x++)
+            if (fbatlas_block_test(self->atlas.pending_fragment_write, x, y))
+               return true;
+   }
+   return false;
+}
+
 static void renderer_snapshot_scaled_texture_reads(Renderer *self)
 {
    Image *src;
    Image *dst;
    unsigned i;
 
+   self->scaled_read_live = false;
    if (Rect2DVec_empty(&self->queue.scaled_texture_reads))
       return;
+
+   /* Single-sample: the reads are of blocks the pass leaves alone. */
+   if (self->msaa == 1 && !renderer_scaled_reads_written(self))
+   {
+      renderer_flush_blits(self);
+      renderer_flush_resolves(self);
+      commandbuffer_image_barrier(cbh_get(&self->cmd), ih_get(&self->scaled_framebuffer),
+            VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+            VK_PIPELINE_STAGE_TRANSFER_BIT |
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+            VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT |
+            VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+      self->scaled_read_live = true;
+      return;
+   }
 
    src = self->msaa > 1 ? ih_get(&self->scaled_framebuffer_msaa) :
          ih_get(&self->scaled_framebuffer);
@@ -12374,7 +12415,7 @@ static void renderer_flush_render_pass(Renderer *self, const TTRect *rect, bool 
 
 static const ImageView *renderer_get_scaled_read_view(Renderer *self)
 {
-   if (self->scaling > 1 && self->msaa == 1)
+   if (self->scaling > 1 && self->msaa == 1 && !self->scaled_read_live)
       return image_get_view(ih_get(&self->scaled_read_snapshot));
    if (self->scaling > 1 || self->msaa == 1)
       return iv_get(imageview_vec_at(&self->scaled_views, 0));

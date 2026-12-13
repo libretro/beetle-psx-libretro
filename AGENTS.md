@@ -316,6 +316,11 @@ options only while a disc that has patches is loaded.
   frames run with video off draw no picture, and the frames shown are
   those of a frontend that reports video on throughout. Needs a HAVE_HW=1
   build and a Vulkan device (lavapipe works).
+- `sh tools/vkhost/war_lanes.sh` - write-after-read on the scaled
+  framebuffer: no sprite reads a block drawn after it, at 1x and 4x; at
+  4x a read the pass leaves alone copies no image, and a sprite over its
+  own texels reads a snapshot. Needs a HAVE_HW=1 build and a Vulkan
+  device (lavapipe works).
 - `sh tools/vkhost/sync_lanes.sh` - the Vulkan renderer under the
   layer's synchronization validation: every semi-transparency mode and
   mask setting, with MSAA, supersampling, HDR and the PGXP depth buffer.
