@@ -357,20 +357,17 @@ int PGXP_NCLIP_sign(void)
 	return nclip > 0.1 ? 1 : nclip < -0.1 ? -1 : 0;
 }
 
-static void PGXP_MTC2_int(const PGXP_value *value, uint32_t reg)
+/* SXYP pushes the FIFO and reads alias SXY2, so the pushed slot is
+ * the only copy. Returns the written slot, NULL for LZCR. */
+static PGXP_value *PGXP_MTC2_int(const PGXP_value *value, uint32_t reg)
 {
 	PGXP_value *dest;
 	if (reg == 31)
-		return;
-	if (reg == 15)
-	{
-		dest = ring_push(sxy_ring, &sxy_head);
-		*dest = *value;
-		dest->flags &= ~PGXP_DEPTH_TAGS;
-	}
-	dest = gte_data(reg);
+		return NULL;
+	dest = reg == 15 ? ring_push(sxy_ring, &sxy_head) : gte_data(reg);
 	*dest = *value;
 	dest->flags &= ~PGXP_DEPTH_TAGS;
+	return dest;
 }
 
 /* ============================================================
@@ -418,9 +415,10 @@ void PGXP_GTE_ReadDelayed(uint32_t instr, uint32_t value)
 void PGXP_GTE_MTC2(uint32_t instr, uint32_t rdVal, uint32_t rtVal)
 {
 	PGXP_value *source = &CPU_reg[rt(instr)];
+	PGXP_value *dest;
 	Validate(source, rtVal);
-	PGXP_MTC2_int(source, rd(instr));
-	gte_data(rd(instr))->value = rdVal;
+	dest = PGXP_MTC2_int(source, rd(instr));
+	(dest ? dest : gte_data(rd(instr)))->value = rdVal;
 }
 
 void PGXP_GTE_CFC2(uint32_t instr, uint32_t rtVal, uint32_t rdVal)

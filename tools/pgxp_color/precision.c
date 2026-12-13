@@ -375,6 +375,17 @@ static void test_gte_alias(void)
    PGXP_GTE_MFC2(instruction, word, word);
    check(CPU_reg[8].x == 12.25f && CPU_reg[8].y == 34.75f,
          "direct SXY2 read retains precision");
+
+   /* SXYP writes land in the pushed slot, which SXYP and SXY2 read. */
+   seed(9, 0x00410007u, 7.5f, 65.25f, 3.f);
+   PGXP_GTE_MTC2((9u << 16) | (15u << 11), 0x00410007u, 0x00410007u);
+   check(PGXP_GTE_DataReg(14)->value == 0x00410007u &&
+         PGXP_GTE_DataReg(14)->x == 7.5f &&
+         PGXP_GTE_DataReg(13)->value == word,
+         "MTC2 SXYP pushes into SXY2 with the GTE value");
+   PGXP_GTE_MFC2((8u << 16) | (15u << 11), 0x00410007u, 0x00410007u);
+   check(CPU_reg[8].x == 7.5f && CPU_reg[8].y == 65.25f,
+         "MFC2 SXYP after MTC2 SXYP reads the pushed precision");
 }
 
 static OGLVertex packed_vertex(uint32_t word, float x, float y, unsigned sh,
