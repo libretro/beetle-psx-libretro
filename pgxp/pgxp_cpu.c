@@ -214,6 +214,25 @@ static inline float AddWrapLow(float value)
 /* ============================================================
  * Arithmetic with immediate value
  * ============================================================ */
+
+/* A tagged short SLL result can gain bits in its vacated low field
+ * (clip flags). Apply the native change when it stays in that field,
+ * wrapping in double before rounding the packed low half. */
+static int PGXP_CPU_ShiftFieldAdd(PGXP_value *ret, uint32_t base,
+      uint32_t result)
+{
+	uint32_t scale = 1u << (ret->flags >> PGXP_XY_SHIFT_BITS);
+	uint32_t delta = result - base;
+	double low;
+
+	if (delta >= scale || (base & (scale - 1)) + delta >= scale)
+		return 0;
+	low = f16Unsign(ret->x) + delta;
+	ret->x = f16Sign(low);
+	ret->y = f16Sign(ret->y + f16Overflow(low));
+	return 1;
+}
+
 void PGXP_CPU_ADDI(uint32_t instr, uint32_t rtVal, uint32_t rsVal)
 {
 	/* Rt = Rs + Imm (signed) */
@@ -239,20 +258,11 @@ void PGXP_CPU_ADDI(uint32_t instr, uint32_t rtVal, uint32_t rsVal)
 	tempImm.d = imm(instr);
 	tempImm.sd = (int32_t)(int16_t)tempImm.w.l;	/* sign extend low 16 -> 32 */
 
-	/* A small positive immediate can fill bits vacated by SLL. Keep
-	 * the shift provenance only when the addition stays in that field,
-	 * and wrap in double before rounding the packed low half. */
-	if (ret.flags & PGXP_XY_SHIFT_MASK)
+	if ((ret.flags & PGXP_XY_SHIFT_MASK) &&
+	    PGXP_CPU_ShiftFieldAdd(&ret, rsVal, rtVal))
 	{
-		uint32_t scale = 1u << (ret.flags >> PGXP_XY_SHIFT_BITS);
-		if (tempImm.d < scale && (rsVal & (scale - 1)) + tempImm.d < scale)
-		{
-			double low = f16Unsign(ret.x) + tempImm.d;
-			ret.x = f16Sign(low);
-			ret.y = f16Sign(ret.y + f16Overflow(low));
-			*dest = ret;
-			return;
-		}
+		*dest = ret;
+		return;
 	}
 
 	ret.x = f16Unsign(ret.x);
@@ -325,6 +335,15 @@ void PGXP_CPU_ORI(uint32_t instr, uint32_t rtVal, uint32_t rsVal)
 
 	Validate(&CPU_reg[rs(instr)], rsVal);
 	ret = CPU_reg[rs(instr)];
+	ret.value = rtVal;
+
+	/* Clip flags ORed into a tagged position's vacated field. */
+	if (imm(instr) != 0 && (ret.flags & PGXP_XY_SHIFT_MASK) &&
+	    PGXP_CPU_ShiftFieldAdd(&ret, rsVal, rtVal))
+	{
+		CPU_reg[rt(instr)] = ret;
+		return;
+	}
 
 	vRt.d = rtVal;
 

@@ -378,7 +378,7 @@ static void test_gte_alias(void)
 }
 
 static OGLVertex packed_vertex(uint32_t word, float x, float y, unsigned sh,
-      unsigned clip, bool variable)
+      unsigned clip, bool variable, bool use_ori)
 {
    const uint32_t shift = sh << 6;
    const uint32_t packed = (word << sh) + clip;
@@ -397,7 +397,10 @@ static OGLVertex packed_vertex(uint32_t word, float x, float y, unsigned sh,
    }
    else
       PGXP_CPU_SLL(rtype(0, 1, 2, 0) | shift, word << sh, word);
-   PGXP_CPU_ADDI(itype(2, 2, clip), packed, word << sh);
+   if (use_ori)
+      PGXP_CPU_ORI(itype(2, 2, clip), packed, word << sh);
+   else
+      PGXP_CPU_ADDI(itype(2, 2, clip), packed, word << sh);
    PGXP_CPU_SW(itype(0, 2, 0), packed, 0x18000);
    PGXP_CPU_LW(itype(0, 3, 0), packed, 0x18000);
    if (variable)
@@ -424,18 +427,33 @@ static void test_packed_vertex(void)
          PGXP_TEXTURE_CORRECTION);
    for (clip = 0; clip < 32; clip++)
    {
-      a = packed_vertex(word, x, y, 5, clip, (clip & 1) != 0);
+      a = packed_vertex(word, x, y, 5, clip, (clip & 1) != 0, false);
       check(a.x == x && a.y == y && a.valid_w && a.w == 2048.f,
             "stored clip flags leave the shared projected position intact");
+      a = packed_vertex(word, x, y, 5, clip, (clip & 2) != 0, true);
+      check(a.x == x && a.y == y && a.valid_w && a.w == 2048.f,
+            "ORI clip flags leave the shared projected position intact");
    }
-   b = packed_vertex(word, -20.5f, 94.75f, 5, 12, false);
+   /* An immediate reaching past the vacated field drops the tag. */
+   PGXP_pushSXYZ2f(x, y, 2048.f, word);
+   PGXP_GTE_MFC2(rtype(0, 1, 14, 0), word, word);
+   PGXP_CPU_SLL(rtype(0, 1, 2, 0) | (5u << 6), word << 5, word);
+   PGXP_CPU_ORI(itype(2, 2, 0x80), (word << 5) | 0x80, word << 5);
+   check(!(CPU_reg[2].flags & PGXP_XY_SHIFT_MASK) &&
+         CPU_reg[2].x == (float)(int16_t)((word << 5) | 0x80),
+         "ORI outside the vacated field falls back to the native low half");
+   PGXP_CPU_SLL(rtype(0, 1, 2, 0) | (5u << 6), word << 5, word);
+   PGXP_CPU_ADDI(itype(2, 2, 0x20), (word << 5) + 0x20, word << 5);
+   check(!(CPU_reg[2].flags & PGXP_XY_SHIFT_MASK),
+         "ADDI carrying out of the vacated field drops the tag");
+   b = packed_vertex(word, -20.5f, 94.75f, 5, 12, false, false);
    check(b.x == -20.5f && b.y == 94.75f && b.valid_w,
          "another projection of the same native pixel keeps its own position");
-   a = packed_vertex(0xfff7fffdu, -2.75f, -8.5f, 3, 5, false);
+   a = packed_vertex(0xfff7fffdu, -2.75f, -8.5f, 3, 5, false, false);
    check(a.x == -2.75f && a.y == -8.5f && a.valid_w,
          "negative packed coordinates preserve arithmetic sign extension");
    a = packed_vertex(0x005dffd5u, -42.743011474609375f, 93.50279235839844f,
-         5, 12, false);
+         5, 12, false, true);
    check(a.x == -42.743011474609375f && a.y == 93.50279235839844f,
          "second Crystal Flight endpoint reproduces exactly");
 }
