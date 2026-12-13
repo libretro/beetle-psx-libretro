@@ -1368,6 +1368,37 @@ static const patch_manager_patch_t slus00214_patches[] = {
 
 /* ---------------------------------------------------------------------- */
 
+/* Burning Road (USA). The track renderer adds narrow textured quads
+ * along subdivided road faces to cover cracks in native rasterization.
+ * The filler repeats the edge's texture coordinates across its width. */
+static const patch_manager_write_t slus00324_road_writes[] = {
+   /* The track table starts 0x100 buckets into the 0x1770-entry draw
+    * table. Bucket 0x166e is immediately in front of the backdrop at
+    * draw bucket 0x176f, so the strips only fill gaps behind the road. */
+   {0x800221A8u, 0x3404166Eu, 0x8FA40358u},
+   {0x800222B0u, 0x3404166Eu, 0x8FA40358u},
+   {0x800223B8u, 0x3404166Eu, 0x8FA40358u},
+   {0x800224C0u, 0x3404166Eu, 0x8FA40358u}
+};
+
+static const patch_manager_patch_t slus00324_patches[] = {
+   {
+      BEETLE_OPT(patch_slus00324_road),
+      "Road Texture Correction",
+      "Fixes texture seams where road sections meet. The seams can be more "
+      "noticeable when upscaling.",
+      pm_on_values,
+      slus00324_road_writes,
+      NULL, 0, 0, 0,
+      NULL, 0,
+      0, 0,
+      COUNT(pm_on_values),
+      COUNT(slus00324_road_writes)
+   }
+};
+
+/* ---------------------------------------------------------------------- */
+
 /* The test lane's (tools/patch_manager): a patch of no game, with which
  * the lane's own programs see the console keep its time at every setting
  * (PATCH_MANAGER_STOCK_TIME) on an NTSC and on a PAL console. Its serials
@@ -1448,6 +1479,7 @@ static const patch_manager_game_t patch_manager_games[] = {
    {"SCES-00001", sces00001_patches, COUNT(sces00001_patches)},
    {"SCUS-94301", scus94301_patches, COUNT(scus94301_patches)},
    {"SLUS-00214", slus00214_patches, COUNT(slus00214_patches)},
+   {"SLUS-00324", slus00324_patches, COUNT(slus00324_patches)},
    {"SLUS-Z000Z", lane_patches, COUNT(lane_patches)},
    {"SLES-Z000Z", lane_patches, COUNT(lane_patches)},
    {"SCUS-94163", scus94163_patches, COUNT(scus94163_patches)},
