@@ -553,8 +553,41 @@ static int unit(const char *serial)
       check(p->num_values
             && (p->num_writes || p->num_shared || p->num_groups
                || p->values[0].geometry),
-            "a patch has values, and writes, groups, what it shares or a "
-            "Geometry Correction");
+            "a patch has values and a behavior");
+      if (p->flags & PATCH_MANAGER_WIDESCREEN_16_9)
+      {
+         patch_manager_set_game(game);
+         plant(ram, p);
+         wr32(ram, p->ready.address, 0);
+         patch_manager_select(n, p->values[0].value);
+         check(patch_manager_widescreen_16_9, "selection sets frontend aspect before boot");
+         patch_manager_frame(ram, note_written);
+         wr32(ram, p->state_address, 1);
+         check(!patch_manager_widescreen_project(), "projection waits for the game");
+         wr32(ram, p->ready.address, p->ready.mask);
+         check(patch_manager_frame(ram, note_written)
+               && patch_manager_widescreen_16_9, "widescreen follows readiness");
+         check(!patch_manager_widescreen_project(), "menu draws use the game's projection");
+         wr32(ram, p->state_address, 1);
+         check(patch_manager_widescreen_project() && patch_manager_widescreen_16_9,
+               "the race draw gets wider projection at the selected aspect");
+         wr32(ram, p->state_address, 0);
+         wr32(ram, p->state_address + 8, 1);
+         check(!patch_manager_widescreen_project() && patch_manager_widescreen_16_9,
+               "legacy buffer tags no longer select the frontend aspect");
+         patch_manager_select(n, NULL);
+         check(!patch_manager_widescreen_16_9 && patch_manager_frame(ram, note_written)
+               && sites_are(ram, p, 0), "widescreen and its hooks clear on disable");
+         patch_manager_select(n, p->values[0].value);
+         patch_manager_frame(ram, note_written);
+         wr32(ram, p->ready.address, 0);
+         wr32(ram, p->state_address, 1);
+         check(patch_manager_frame(ram, note_written)
+               && !patch_manager_widescreen_project() && patch_manager_widescreen_16_9,
+               "reset clears projection and preserves the selected aspect");
+         patch_manager_set_game(NULL);
+         check(!patch_manager_widescreen_16_9, "unload clears the selected aspect");
+      }
       /* Geometry Correction: the setting is the game's, and off is none */
       if (p->values[0].geometry)
       {
