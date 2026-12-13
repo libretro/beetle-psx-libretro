@@ -1927,7 +1927,8 @@ static void Command_DrawPolygon_##SUFFIX(PS_GPU *gpu, const uint32_t *cb) \
       if (v == 0 || GOURAUD_LIT) \
       { \
          uint32_t raw_color = (*cb & 0xFFFFFF); \
-         float pgxp_rgb[3], pgxp_pre[3], pgxp_fc[3], pgxp_t; \
+         const PGXP_value *pgxp_col = NULL; \
+         const PGXP_fog *pgxp_fog = NULL; \
          vertices[v].r = raw_color & 0xFF; \
          vertices[v].g = (raw_color >> 8) & 0xFF; \
          vertices[v].b = (raw_color >> 16) & 0xFF; \
@@ -1936,8 +1937,14 @@ static void Command_DrawPolygon_##SUFFIX(PS_GPU *gpu, const uint32_t *cb) \
           * whose CD byte the GTE carries). The accept rule guarantees a \
           * refused or absent shadow degrades to the architectural bytes, \
           * so the miss path below is today's picture exactly. */ \
-         if (PGXP_LIT && GPU_ON_EMU_THREAD(gpu) && psx_pgxp_fog && psx_pgxp_color && \
-             PGXP_GetFog(cb - baseCB, cb, pgxp_pre, pgxp_fc, &pgxp_t)) \
+         /* One accept per word; the shadow and its cue are lent. */ \
+         if (PGXP_LIT && GPU_ON_EMU_THREAD(gpu) && psx_pgxp_color) \
+         { \
+            pgxp_col = PGXP_AcceptColor(cb - baseCB, cb); \
+            if (pgxp_col && psx_pgxp_fog) \
+               pgxp_fog = PGXP_FogOf(pgxp_col); \
+         } \
+         if (pgxp_fog) \
          { \
             /* Depth cue recovered: redo the console's mix HERE, per vertex,
              * in float, and hand the rasterizer the finished colour. Two
@@ -1968,16 +1975,16 @@ static void Command_DrawPolygon_##SUFFIX(PS_GPU *gpu, const uint32_t *cb) \
             { int _fch; float _fmix; \
               for (_fch = 0; _fch < 3; _fch++) \
               { \
-                 _fmix = pgxp_pre[_fch] + pgxp_t * (pgxp_fc[_fch] - pgxp_pre[_fch]); \
+                 _fmix = pgxp_fog->pre[_fch] + pgxp_fog->t * (pgxp_fog->fc[_fch] - pgxp_fog->pre[_fch]); \
                  vertices[v].cf[_fch] = (_fmix > 0.0f ? _fmix : 0.0f) / 255.0f; \
               } \
             } \
          } \
-         else if (PGXP_LIT && GPU_ON_EMU_THREAD(gpu) && psx_pgxp_color && PGXP_GetColor(cb - baseCB, cb, pgxp_rgb)) \
+         else if (pgxp_col) \
          { \
-            vertices[v].cf[0] = (pgxp_rgb[0] > 0.0f ? pgxp_rgb[0] : 0.0f) / 255.0f; \
-            vertices[v].cf[1] = (pgxp_rgb[1] > 0.0f ? pgxp_rgb[1] : 0.0f) / 255.0f; \
-            vertices[v].cf[2] = (pgxp_rgb[2] > 0.0f ? pgxp_rgb[2] : 0.0f) / 255.0f; \
+            vertices[v].cf[0] = (pgxp_col->x > 0.0f ? pgxp_col->x : 0.0f) / 255.0f; \
+            vertices[v].cf[1] = (pgxp_col->y > 0.0f ? pgxp_col->y : 0.0f) / 255.0f; \
+            vertices[v].cf[2] = (pgxp_col->z > 0.0f ? pgxp_col->z : 0.0f) / 255.0f; \
          } \
          else \
          { \

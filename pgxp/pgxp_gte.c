@@ -235,13 +235,7 @@ void PGXP_pushSXYZ2s(int64_t _x, int64_t _y, int64_t _z, uint32_t v)
  * an older count. The count itself must not wrap and alias a live owner. */
 #define PGXP_FOG_RING_SIZE 4096u
 
-typedef struct
-{
-	float    pre[3];
-	float    fc[3];
-	float    t;        /* IR0/4096 clamped to [0,1]; < 0 means no cue */
-	uint32_t count;
-} pgxp_fog_entry;
+typedef PGXP_fog pgxp_fog_entry;
 
 static pgxp_fog_entry pgxp_fog_ring[PGXP_FOG_RING_SIZE];
 static pgxp_fog_entry pgxp_fog_pending;
@@ -281,11 +275,19 @@ void PGXP_GTE_ResetColorCount(void)
 	color_push_count = 0;
 }
 
-int PGXP_GTE_GetFogByCount(uint32_t count, float out_pre[3],
-		float out_fc[3], float *out_t)
+const PGXP_fog *PGXP_GTE_FogOf(uint32_t count)
 {
 	const pgxp_fog_entry *e = &pgxp_fog_ring[count % PGXP_FOG_RING_SIZE];
 	if (count == UINT32_MAX || e->count != count || e->t < 0.0f)
+		return NULL;
+	return e;
+}
+
+int PGXP_GTE_GetFogByCount(uint32_t count, float out_pre[3],
+		float out_fc[3], float *out_t)
+{
+	const pgxp_fog_entry *e = PGXP_GTE_FogOf(count);
+	if (!e)
 		return 0;
 	out_pre[0] = e->pre[0]; out_pre[1] = e->pre[1]; out_pre[2] = e->pre[2];
 	out_fc[0]  = e->fc[0];  out_fc[1]  = e->fc[1];  out_fc[2]  = e->fc[2];

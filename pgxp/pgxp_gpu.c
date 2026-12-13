@@ -601,11 +601,10 @@ static int32_t pgxp_requant8(float f)
 	return q;
 }
 
-int PGXP_GetColor(const uint32_t offset, const uint32_t* addr, float* out_rgb)
+const PGXP_value *PGXP_AcceptColor(const uint32_t offset, const uint32_t* addr)
 {
-	PGXP_value* col = PGXP_ReadCB(offset);
-	uint32_t word   = *addr;
-	int ok          = 0;
+	const PGXP_value* col = PGXP_ReadCB(offset);
+	uint32_t word         = *addr;
 
 	COLOR_STAT(0);
 
@@ -621,53 +620,48 @@ int PGXP_GetColor(const uint32_t offset, const uint32_t* addr, float* out_rgb)
 		    pgxp_requant8(col->y) == (int32_t)((word >> 8) & 0xFF) &&
 		    pgxp_requant8(col->z) == (int32_t)((word >> 16) & 0xFF))
 		{
-			if (out_rgb)
-			{
-				out_rgb[0] = col->x;
-				out_rgb[1] = col->y;
-				out_rgb[2] = col->z;
-			}
-			/* Recorded whether or not the caller wanted the value: the
-			 * measurement slice passes NULL and this is the number it
-			 * exists to collect. */
 #if PGXP_DIAG
 			color_note_range(col->x, col->y, col->z);
 #endif
 			COLOR_STAT(1);
-			ok = 1;
+			return col;
 		}
-		else
-			COLOR_STAT(3);
+		COLOR_STAT(3);
 	}
 	else
 		COLOR_STAT(2);
+	return NULL;
+}
 
-	/* The measurement scaffolding that used to print a cumulative
-	 * [PGXP color] line here every ~1M colour words is gone: the
-	 * renderer slice it was the go/no-go for shipped long ago, and the
-	 * durable API is PGXP_GetColorStats / PGXP_GetColorRangeStats,
-	 * which the offline range harness still consumes. */
+int PGXP_GetColor(const uint32_t offset, const uint32_t* addr, float* out_rgb)
+{
+	const PGXP_value *col = PGXP_AcceptColor(offset, addr);
+	if (!col)
+		return 0;
+	if (out_rgb)
+	{
+		out_rgb[0] = col->x;
+		out_rgb[1] = col->y;
+		out_rgb[2] = col->z;
+	}
+	return 1;
+}
 
-	return ok;
+const PGXP_fog *PGXP_FogOf(const PGXP_value *col)
+{
+	return PGXP_GTE_FogOf(col->count);
 }
 
 int PGXP_GetFog(const uint32_t offset, const uint32_t* addr,
 		float out_pre[3], float out_fc[3], float* out_t)
 {
-	PGXP_value* col = PGXP_ReadCB(offset);
-	float       rgb[3];
-
-	/* The colour accept is the safety gate; run it first (it also keeps the
-	 * hit statistics honest -- a fog probe is a colour probe). */
-	if (!PGXP_GetColor(offset, addr, rgb))
+	const PGXP_value *col = PGXP_AcceptColor(offset, addr);
+	const PGXP_fog   *fog = col ? PGXP_FogOf(col) : NULL;
+	if (!fog)
 		return 0;
-
-	if (!col)
-		return 0;
-
-	if (!PGXP_GTE_GetFogByCount(col->count, out_pre, out_fc, out_t))
-		return 0;
-
+	out_pre[0] = fog->pre[0]; out_pre[1] = fog->pre[1]; out_pre[2] = fog->pre[2];
+	out_fc[0]  = fog->fc[0];  out_fc[1]  = fog->fc[1];  out_fc[2]  = fog->fc[2];
+	*out_t     = fog->t;
 	return 1;
 }
 

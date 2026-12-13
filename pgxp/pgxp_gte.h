@@ -71,6 +71,9 @@ void	PGXP_pushRGBf(float _r, float _g, float _b, uint32_t _v);
 	int	PGXP_GTE_GetFogByCount(uint32_t count, float out_pre[3],
 			float out_fc[3], float *out_t);
 
+	/* The same slot lent in place, NULL where GetFogByCount refuses. */
+	const PGXP_fog *PGXP_GTE_FogOf(uint32_t count);
+
 	/* Refuse every stored cue. Called on init and savestate load: the push
 	 * counter restarts there while counts inside RAM shadows survive, and a
 	 * recycled slot must not satisfy a pre-load association. */

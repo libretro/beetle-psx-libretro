@@ -35,4 +35,13 @@ typedef struct PGXP_value_Tag
    uint8_t     hFlags;
 } PGXP_value;
 
+/* A colour push's depth cue, in 8-bit-scale floats (pgxp_gte.c). */
+typedef struct
+{
+	float    pre[3];
+	float    fc[3];
+	float    t;        /* IR0/4096 in [0,1]; < 0 means no cue */
+	uint32_t count;
+} PGXP_fog;
+
 #endif/*_PGXP_TYPES_H_*/

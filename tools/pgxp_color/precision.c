@@ -836,6 +836,43 @@ static void test_memory_ownership(void)
          "ordinary halfword merge preserves the current opposite half");
 }
 
+/* The renderer's single accept: the shadow and its cue lent in place agree
+ * with the copying lookups, and a word without a cue lends none. */
+static void test_color_lend(void)
+{
+   uint32_t fogged = 0x30402010u, plain = 0x30605040u, wrong;
+   float rgb[3], pre[3], far[3], t;
+   const PGXP_value *col;
+   const PGXP_fog *fog;
+   PGXP_Init();
+   PGXP_SetModes(PGXP_MODE_MEMORY | PGXP_MODE_CPU | PGXP_MODE_GTE);
+   PGXP_GTE_SetFogContext(10.5f, 20.5f, 300.f, 1.f, 2.f, 3.f, .25f);
+   PGXP_pushRGBf(16.25f, 32.5f, 64.75f, fogged);
+   PGXP_GTE_SWC2(itype(0, 22, 0), fogged, 0x10000);
+   PGXP_pushRGBf(64.5f, 80.25f, 96.5f, plain);
+   PGXP_GTE_SWC2(itype(0, 22, 0), plain, 0x10004);
+   PGXP_WriteCB(ReadMem(0x10000), 0);
+   PGXP_WriteCB(ReadMem(0x10004), 1);
+
+   col = PGXP_AcceptColor(0, &fogged);
+   check(col && col == PGXP_ReadCB(0) && col->x == 16.25f &&
+         col->y == 32.5f && col->z == 64.75f, "accept lends the shadow in place");
+   fog = col ? PGXP_FogOf(col) : NULL;
+   check(fog && PGXP_GetFog(0, &fogged, pre, far, &t) &&
+         fog->pre[0] == pre[0] && fog->pre[2] == 300.f && fog->fc[1] == far[1] &&
+         fog->t == t && t == .25f, "lent cue matches the copied one");
+   check(PGXP_GetColor(0, &fogged, rgb) && rgb[1] == col->y,
+         "GetColor copies what the accept lends");
+
+   col = PGXP_AcceptColor(1, &plain);
+   check(col && col->z == 96.5f && !PGXP_FogOf(col) &&
+         !PGXP_GetFog(1, &plain, pre, far, &t), "a push without a cue lends none");
+
+   wrong = plain ^ 0x00000100u;
+   check(!PGXP_AcceptColor(1, &wrong) && !PGXP_GetColor(1, &wrong, rgb),
+         "a changed word is refused by both");
+}
+
 static void test_color_bitwise(void)
 {
    typedef void (*bitwise_op)(uint32_t, uint32_t, uint32_t, uint32_t);
@@ -1245,6 +1282,7 @@ int main(void)
    RUN_TEST(test_payload_domains);
    RUN_TEST(test_boolean_results);
    RUN_TEST(test_color_bitwise);
+   RUN_TEST(test_color_lend);
    RUN_TEST(test_memory_only_color);
    RUN_TEST(test_dma_ownership);
    RUN_TEST(test_partial_words);

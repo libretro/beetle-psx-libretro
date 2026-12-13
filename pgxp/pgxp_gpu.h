@@ -97,6 +97,13 @@ extern "C" {
 	 * Maintains hit-rate statistics; see PGXP_GetColorStats. */
 	int		PGXP_GetColor(const uint32_t offset, const uint32_t* addr, float* out_rgb);
 
+	/* PGXP_GetColor's accept, the shadow lent in place (x, y, z the
+	 * channels): NULL where GetColor refuses. */
+	const PGXP_value *PGXP_AcceptColor(const uint32_t offset, const uint32_t* addr);
+
+	/* The depth cue of an accepted shadow, lent in place; NULL for none. */
+	const PGXP_fog *PGXP_FogOf(const PGXP_value *col);
+
 	/* Depth-cue recovery for the GP0 color word at `offset`. Succeeds only
 	 * when PGXP_GetColor would accept the word (same shadow, same
 	 * requantization guarantee -- the POST-fog value must reproduce the
