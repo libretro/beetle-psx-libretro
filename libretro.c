@@ -1393,24 +1393,30 @@ static uint8_t *patch_keep_ram;
 /* Patch memory in or out of the console's address space */
 static void patch_memory_map(bool on)
 {
-   if (on && !patch_keep_ram)
-      patch_keep_ram = (uint8_t *)malloc(MainRAM->size);
+   /* Publish both buffers together. Guest code also needs the CPU's
+    * free sections, which are enabled by the RAM backup. */
+   if (on)
+   {
+      if (!patch_keep_ram)
+         patch_keep_ram = (uint8_t *)malloc(MainRAM->size);
+      if (!PatchMem && patch_keep_ram)
+         PatchMem = MultiAccessSizeMem_New(PSX_PATCH_MEM_SIZE);
+      if (!patch_keep_ram || !PatchMem)
+      {
+         log_cb(RETRO_LOG_WARN, "Could not allocate patch memory. "
+               "Patches requiring it are disabled.\n");
+         on = false;
+      }
+   }
    CPU_SetKeepRAM(on ? patch_keep_ram : NULL);
-   if (!on && patch_keep_ram)
+   if (PatchMem)
+      CPU_SetPatchMemory(PSX_CPU, on ? PatchMem->data8 : NULL,
+            PSX_PATCH_MEM_SIZE);
+   patch_manager_set_memory(on ? PatchMem->data8 : NULL, PSX_PATCH_MEM_SIZE);
+   if (!on)
    {
       free(patch_keep_ram);
       patch_keep_ram = NULL;
-   }
-   if (on && !PatchMem)
-      PatchMem = MultiAccessSizeMem_New(PSX_PATCH_MEM_SIZE);
-   if (!on && !PatchMem)
-      return;
-   CPU_SetPatchMemory(PSX_CPU, on && PatchMem ? PatchMem->data8 : NULL,
-         PSX_PATCH_MEM_SIZE);
-   patch_manager_set_memory(on && PatchMem ? PatchMem->data8 : NULL,
-         PSX_PATCH_MEM_SIZE);
-   if (!on)
-   {
       MultiAccessSizeMem_Free(PatchMem);
       PatchMem = NULL;
    }
@@ -4297,6 +4303,13 @@ static void CDSelect(void)
 
 static bool state_managed(void);
 
+static int patch_memory_extent(StateMem *sm, int load, int data_only,
+      uint32_t *extent)
+{
+   SFORMAT fields[] = { SFVARN(*extent, "extent"), SFEND };
+   return MDFNSS_StateActionOptional(sm, load, data_only, fields, "PMEM");
+}
+
 static int MainStateAction(StateMem *sm, int load, int data_only, bool probe)
 {
    SFORMAT StateRegs[] =
@@ -4315,6 +4328,14 @@ static int MainStateAction(StateMem *sm, int load, int data_only, bool probe)
       SFEND
    };
 
+   if (probe && !PatchMem && patch_manager_game())
+   {
+      /* The saved CPU can be inside a patch. Check before restoring
+       * anything, accepting older states without a patch section. */
+      uint32_t extent = 0;
+      if (!patch_memory_extent(sm, load, data_only, &extent) || extent)
+         return 0;
+   }
    if (probe)
       return MDFNSS_StateFieldSizeMatches(sm, StateRegs, "MAIN", "MainRAM.data8");
    return MDFNSS_StateAction(sm, load, data_only, StateRegs, "MAIN");
@@ -4411,11 +4432,6 @@ int StateAction(StateMem *sm, int load, int data_only)
       /* (and the pictures they have the core present) */
       int pic_ok = GPU_PictureStateAction(sm, load, data_only,
             !state_managed());
-      SFORMAT PmemExtent[] =
-      {
-         SFVARN(extent, "extent"),
-         SFEND
-      };
       SFORMAT PmemData[3];
 
       ret &= free_ok;
@@ -4436,8 +4452,7 @@ int StateAction(StateMem *sm, int load, int data_only)
             extent--;
          extent = (extent + 0xFFF) & ~0xFFFu;
       }
-      ret &= MDFNSS_StateActionOptional(sm, load, data_only, PmemExtent,
-            "PMEM");
+      ret &= patch_memory_extent(sm, load, data_only, &extent);
       if (extent > PSX_PATCH_MEM_SIZE || (extent & 0xFFF))
          extent = 0;
       /* the size, so the section always has something in it */
