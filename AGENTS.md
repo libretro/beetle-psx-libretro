@@ -316,6 +316,10 @@ options only while a disc that has patches is loaded.
   frames run with video off draw no picture, and the frames shown are
   those of a frontend that reports video on throughout. Needs a HAVE_HW=1
   build and a Vulkan device (lavapipe works).
+- `sh tools/vkhost/sync_lanes.sh` - the Vulkan renderer under the
+  layer's synchronization validation: every semi-transparency mode and
+  mask setting, with MSAA, supersampling, HDR and the PGXP depth buffer.
+  Needs a HAVE_HW=1 build and a Vulkan device (lavapipe works).
 - `sh tools/allocwatch/run.sh` - nothing allocated during play: every
   renderer, the dynarec and its threads, the GPU thread, PGXP and a
   rollback every frame, under an allocation shim. Needs a

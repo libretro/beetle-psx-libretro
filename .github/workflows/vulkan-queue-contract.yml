@@ -24,6 +24,10 @@ name: Vulkan queue contract
 # And that no pipeline its list knows is built in a frame: a second start
 # with the list the first one wrote builds every listed pipeline before
 # its first frame, with no pause after loading (tools/vkhost/pipeline_warm.sh).
+#
+# And the layer's synchronization validation over every semi-transparency
+# mode and mask setting, with MSAA, supersampling, HDR and the PGXP depth
+# buffer (tools/vkhost/sync_lanes.sh).
 
 on:
   push:
@@ -31,6 +35,7 @@ on:
       - 'rhi/**'
       - 'tools/vkhost/**'
       - 'tools/glhost/gen_copy_exe.py'
+      - 'tools/rhi_coherence/gen_frame_exe.py'
       - 'libretro.c'
       - 'Makefile*'
       - '.github/workflows/vulkan-queue-contract.yml'
@@ -39,6 +44,7 @@ on:
       - 'rhi/**'
       - 'tools/vkhost/**'
       - 'tools/glhost/gen_copy_exe.py'
+      - 'tools/rhi_coherence/gen_frame_exe.py'
       - 'libretro.c'
       - 'Makefile*'
       - '.github/workflows/vulkan-queue-contract.yml'
@@ -71,3 +77,5 @@ jobs:
         run: sh tools/vkhost/host_caches.sh "$PWD/mednafen_psx_hw_libretro.so"
       - name: No listed pipeline built in a frame
         run: sh tools/vkhost/pipeline_warm.sh "$PWD/mednafen_psx_hw_libretro.so"
+      - name: Synchronization validation
+        run: sh tools/vkhost/sync_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"

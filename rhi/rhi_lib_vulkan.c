@@ -8576,6 +8576,12 @@ static void renderer_ssaa_framebuffer(Renderer *self)
 
    renderer_ensure_command_buffer(self);
 
+   /* The last scanout's reads of the target land before these writes. */
+   commandbuffer_image_barrier(cbh_get(&self->cmd), ih_get(&self->framebuffer_ssaa),
+      VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
+      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT);
+
    commandbuffer_set_specialization_constant(cbh_get(&self->cmd), SpecConstIndex_Samples, self->msaa);
    commandbuffer_set_specialization_constant(cbh_get(&self->cmd), SpecConstIndex_FilterMode, 1);
    commandbuffer_set_specialization_constant(cbh_get(&self->cmd), SpecConstIndex_Scaling, self->scaling);
@@ -8586,7 +8592,14 @@ static void renderer_ssaa_framebuffer(Renderer *self)
    commandbuffer_set_program(cbh_get(&self->cmd), self->pipelines.resolve_to_unscaled);
    commandbuffer_set_storage_texture(cbh_get(&self->cmd), 0, 0, image_get_view(ih_get(&self->framebuffer_ssaa)));
    if (self->msaa > 1)
+   {
+      /* The atlas orders the single-sample image only. */
+      commandbuffer_image_barrier(cbh_get(&self->cmd), ih_get(&self->scaled_framebuffer_msaa),
+         VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+         VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
       commandbuffer_set_texture_view_stock(cbh_get(&self->cmd), 0, 1, image_get_view(ih_get(&self->scaled_framebuffer_msaa)), StockSampler_NearestClamp);
+   }
    else
       commandbuffer_set_texture_view_stock(cbh_get(&self->cmd), 0, 1, iv_get(imageview_vec_at(&self->scaled_views, 0)), StockSampler_LinearClamp);
 
@@ -8611,6 +8624,12 @@ static void renderer_ssaa_framebuffer(Renderer *self)
       commandbuffer_set_specialization_constant_mask(cbh_get(&self->cmd), -1);
       commandbuffer_dispatch(cbh_get(&self->cmd), 1, 1, to_run);
    } }
+
+   /* The scanout samples what the dispatches wrote. */
+   commandbuffer_image_barrier(cbh_get(&self->cmd), ih_get(&self->framebuffer_ssaa),
+      VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
 }
 
 static TTRect renderer_compute_vram_framebuffer_rect(Renderer *self)
