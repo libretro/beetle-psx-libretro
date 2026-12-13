@@ -64,7 +64,7 @@ trap 'rm -rf "$WORK"' EXIT
 HOST="$(pwd)/$HOST"
 
 fail=0
-for serial in SCUS-94300 SCUS-94301 SLUS-00214 SCUS-94163; do
+for serial in SCUS-94300 SCUS-94301 SLUS-00214 SCUS-94163 SLUS-00324; do
    "$HOST" unit "$serial" || fail=1
    (cd "$WORK" && ${RUN:-} "$HOST" core "$CORE" "$serial") || fail=1
 done
