@@ -383,42 +383,6 @@ static PGXP_value *PGXP_ReadDataRegister(uint32_t reg)
 	return gte_data(reg == 15 ? 14 : reg);
 }
 
-void MFC2(int reg) {
-	psx_value val;
-	val.d = (*gte_data(reg)).value;
-	switch (reg) {
-	case 1:
-	case 3:
-	case 5:
-	case 8:
-	case 9:
-	case 10:
-	case 11:
-		(*gte_data(reg)).value = (int32_t)val.sw.l;
-		(*gte_data(reg)).y = 0.f;
-		(*gte_data(reg)).flags &= ~PGXP_XY_SHIFT_MASK;
-		break;
-
-	case 7:
-	case 16:
-	case 17:
-	case 18:
-	case 19:
-		(*gte_data(reg)).value = (uint32_t)val.w.l;
-		(*gte_data(reg)).y = 0.f;
-		(*gte_data(reg)).flags &= ~PGXP_XY_SHIFT_MASK;
-		break;
-
-	case 15:
-		(*gte_data(reg)) = SXY2;
-		break;
-
-	case 28:
-	case 29:
-		break;
-	}
-}
-
 void PGXP_GTE_MFC2(uint32_t instr, uint32_t rtVal, uint32_t rdVal)
 {
 	/* CPU[Rt] = GTE_D[Rd] */
