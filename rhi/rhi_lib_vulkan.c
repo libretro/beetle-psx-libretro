@@ -22,6 +22,13 @@
 #include <retro_inline.h>
 #include <math.h>
 #include "rhi_tt.h"
+#include "rhi_blocks.h"
+
+/* rhi_blocks.h's block grid is the atlas's. */
+typedef char rhi_blocks_grid_matches[(RHI_BLOCKS_X == (unsigned)NUM_BLOCKS_X &&
+      RHI_BLOCKS_Y == (unsigned)NUM_BLOCKS_Y &&
+      (1u << RHI_BLOCK_SHIFT) == (unsigned)BLOCK_WIDTH &&
+      (unsigned)BLOCK_WIDTH == (unsigned)BLOCK_HEIGHT) ? 1 : -1];
 #include "rhi_upscaler.h"
 #include "rhi_resolution.h"
 #include "rhi_vulkan_limits.h"
@@ -5447,23 +5454,13 @@ static StatusFlags *fbatlas_info(FBAtlas *self,
 
    static void fbatlas_mark_blocks(uint32_t *blocks, const TTRect *rect)
    {
-      unsigned xbegin, xend, ybegin, yend, x, y;
+      rhi_blocks_op(blocks, rect->x, rect->y, rect->width, rect->height, true);
+   }
 
-      if (!rect->width || !rect->height)
-         return;
-
-      xbegin = rect->x / BLOCK_WIDTH;
-      xend = (rect->x + rect->width - 1) / BLOCK_WIDTH;
-      ybegin = rect->y / BLOCK_HEIGHT;
-      yend = (rect->y + rect->height - 1) / BLOCK_HEIGHT;
-
-      for (y = ybegin; y <= yend; y++)
-         for (x = xbegin; x <= xend; x++)
-         {
-            unsigned index = NUM_BLOCKS_X * (y & (NUM_BLOCKS_Y - 1)) +
-                  (x & (NUM_BLOCKS_X - 1));
-            blocks[index / 32] |= 1u << (index & 31);
-         }
+   static bool fbatlas_blocks_any(const uint32_t *blocks, unsigned x,
+         unsigned y, unsigned width, unsigned height)
+   {
+      return rhi_blocks_op((uint32_t *)blocks, x, y, width, height, false);
    }
 
    static void fbatlas_init(FBAtlas *a)
@@ -11950,18 +11947,14 @@ static void renderer_preserve_palette(Renderer *self,
 /* Whether a draw of the open pass covers a block it reads scaled. */
 static bool renderer_scaled_reads_written(Renderer *self)
 {
-   unsigned i, x, y;
+   unsigned i;
    for (i = 0; i < Rect2DVec_size(&self->queue.scaled_texture_reads); i++)
    {
       const VkRect2D *rect = Rect2DVec_at(&self->queue.scaled_texture_reads, i);
-      unsigned x0 = (unsigned)rect->offset.x / BLOCK_WIDTH;
-      unsigned y0 = (unsigned)rect->offset.y / BLOCK_HEIGHT;
-      unsigned x1 = ((unsigned)rect->offset.x + rect->extent.width - 1) / BLOCK_WIDTH;
-      unsigned y1 = ((unsigned)rect->offset.y + rect->extent.height - 1) / BLOCK_HEIGHT;
-      for (y = y0; y <= y1; y++)
-         for (x = x0; x <= x1; x++)
-            if (fbatlas_block_test(self->atlas.pending_fragment_write, x, y))
-               return true;
+      if (fbatlas_blocks_any(self->atlas.pending_fragment_write,
+            (unsigned)rect->offset.x, (unsigned)rect->offset.y,
+            rect->extent.width, rect->extent.height))
+         return true;
    }
    return false;
 }
@@ -23593,18 +23586,18 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
     * can reorder equal-depth polygons across texture states. */
    static bool fbatlas_sampled_in_render_pass(FBAtlas *self, const TTRect *rect)
    {
-      unsigned xbegin = rect->x / BLOCK_WIDTH;
-      unsigned xend   = (rect->x + rect->width - 1) / BLOCK_WIDTH;
-      unsigned ybegin = rect->y / BLOCK_HEIGHT;
-      unsigned yend   = (rect->y + rect->height - 1) / BLOCK_HEIGHT;
-      unsigned x, y;
-      bool preserve_depth_order = psx_pgxp_depth_test;
+      unsigned xbegin, xend, ybegin, yend, x, y;
 
+      if (!psx_pgxp_depth_test)
+         return fbatlas_blocks_any(self->pending_scaled_texture_read,
+               rect->x, rect->y, rect->width, rect->height);
+      xbegin = rect->x / BLOCK_WIDTH;
+      xend   = (rect->x + rect->width - 1) / BLOCK_WIDTH;
+      ybegin = rect->y / BLOCK_HEIGHT;
+      yend   = (rect->y + rect->height - 1) / BLOCK_HEIGHT;
       for (y = ybegin; y <= yend; y++)
          for (x = xbegin; x <= xend; x++)
-            if (preserve_depth_order
-                  ? ((*fbatlas_info(self, x, y) & STATUS_TEXTURE_READ) != 0)
-                  : fbatlas_block_test(self->pending_scaled_texture_read, x, y))
+            if ((*fbatlas_info(self, x, y) & STATUS_TEXTURE_READ) != 0)
                return true;
       return false;
    }
