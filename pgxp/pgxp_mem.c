@@ -600,25 +600,6 @@ void PGXP_InvalidateRAM(uint32_t addr, uint32_t words, int decrement)
 0xa000_0000-0xa01f_ffff		Kernel and User Memory Mirror (2 Meg) Uncached
 0xbfc0_0000-0xbfc7_ffff		BIOS Mirror (512K) Uncached
 */
-void ValidateAddress(uint32_t addr)
-{
-	if ((addr >= 0x00000000) && (addr <= 0x007fffff)) {}	/* Kernel + User Memory x 8 */
-	else if ((addr >= 0x1f000000) && (addr <= 0x1f00ffff)) {}	/* Parallel Port */
-	else if ((addr >= 0x1f800000) && (addr <= 0x1f8003ff)) {}	/* Scratch Pad */
-	else if ((addr >= 0x1f801000) && (addr <= 0x1f802fff)) {}	/* Hardware Registers */
-	else if ((addr >= 0x1fc00000) && (addr <= 0x1fc7ffff)) {}	/* Bios */
-	else if ((addr >= 0x80000000) && (addr <= 0x807fffff)) {}	/* Kernel + User Memory x 8 Cached mirror */
-	else if ((addr >= 0x9fc00000) && (addr <= 0x9fc7ffff)) {}	/* Bios Cached Mirror */
-	else if ((addr >= 0xa0000000) && (addr <= 0xa07fffff)) {}	/* Kernel + User Memory x 8 Uncached mirror */
-	else if ((addr >= 0xbfc00000) && (addr <= 0xbfc7ffff)) {}	/* Bios Uncached Mirror */
-	else if (addr == 0xfffe0130) {}								/* Used for cache flushing */
-	else
-	{
-		/* Unrecognized address - debug breakpoint hook would go here */
-	}
-
-}
-
 uint32_t PGXP_ConvertAddress(uint32_t addr)
 {
 	return pgxp_mem_convert_address(addr);
