@@ -1330,6 +1330,7 @@ static const patch_manager_write_t slus00324_road_writes[] = {
 };
 
 #include "slus00324/widescreen.h"
+#include "slus00324/save_overwrite.h"
 
 #define BURNING_ROAD_WIDE_STATE 0x80820000u
 
@@ -1375,6 +1376,20 @@ static const patch_manager_patch_t slus00324_patches[] = {
       NULL, 0,
       /* The SetGeomOffset call is loaded with the game executable. */
       {0x80013874u, 0x04000000u}
+   },
+   {
+      BEETLE_OPT(patch_slus00324_save_overwrite),
+      "Memory Card Save Overwrite",
+      "Workaround for a bug that causes overwriting a memory card save to fail.",
+      pm_on_values,
+      slus00324_save_overwrite_writes,
+      slus00324_save_overwrite_code,
+      0x80825020u, 0x80825018u, 0x80825018u,
+      NULL, 0,
+      COUNT(slus00324_save_overwrite_code), 2,
+      COUNT(pm_on_values), COUNT(slus00324_save_overwrite_writes),
+      NULL, 0, 0,
+      0, NULL, 0
    }
 };
 
