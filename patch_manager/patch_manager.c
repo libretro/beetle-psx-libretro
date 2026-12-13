@@ -1492,6 +1492,7 @@ static const patch_manager_game_t patch_manager_games[] = {
 #define PATCH_MANAGER_MAX_PATCHES 8
 
 static const patch_manager_game_t *pm_game;
+int patch_manager_widescreen_16_9;
 /* The game's console is a PAL one */
 static int pm_pal;
 /* For each patch of the game 1 + the value it is set to, 0 for off */
@@ -1578,6 +1579,7 @@ const patch_manager_game_t *patch_manager_find(const char *serial)
 void patch_manager_set_game(const patch_manager_game_t *game)
 {
    pm_game = game;
+   patch_manager_widescreen_16_9 = 0;
    memset(pm_selected, 0, sizeof(pm_selected));
    memset(pm_in, 0, sizeof(pm_in));
    pm_free_n = 0;
@@ -1635,14 +1637,23 @@ void patch_manager_select(unsigned patch, const char *value)
       return;
    p                 = &pm_game->patches[patch];
    pm_selected[patch] = 0;
-   if (!value)
-      return;
-   if ((p->flags & PATCH_MANAGER_EXPANSION_RAM) && pm_ram_size < 0x800000u)
-      return;
-   values = patch_manager_values(p, &n);
-   for (i = 0; i < n; i++)
-      if (!strcmp(values[i].value, value))
-         pm_selected[patch] = i + 1;
+   if (value && (!(p->flags & PATCH_MANAGER_EXPANSION_RAM)
+         || pm_ram_size >= 0x800000u))
+   {
+      values = patch_manager_values(p, &n);
+      for (i = 0; i < n; i++)
+         if (!strcmp(values[i].value, value))
+            pm_selected[patch] = i + 1;
+   }
+
+   /* The frontend aspect is selected before the game is ready to patch. */
+   if (p->flags & PATCH_MANAGER_WIDESCREEN_16_9)
+   {
+      patch_manager_widescreen_16_9 = 0;
+      for (i = 0; i < pm_game->num_patches && i < PATCH_MANAGER_MAX_PATCHES; i++)
+         if (pm_selected[i] && (pm_game->patches[i].flags & PATCH_MANAGER_WIDESCREEN_16_9))
+            patch_manager_widescreen_16_9 = 1;
+   }
 }
 
 static const patch_manager_value_t *pm_value(unsigned patch);
