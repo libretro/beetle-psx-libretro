@@ -29,6 +29,7 @@
 #include "../pgxp/pgxp_main.h"
 #include "../pgxp/pgxp_gpu.h"
 #include "gte.h"
+#include "../../patch_manager/patch_manager.h"
 
 extern bool psx_gte_overclock;
 
@@ -1297,11 +1298,14 @@ static INLINE void TransformXY(int64_t h_div_sz, int64_t z_acc)
       36045, /* 5: 21:9   (0.55) */
       24249  /* 6: 32:9   (0.37) */
    };
-   unsigned ws_idx     = (unsigned)widescreen_hack_aspect_ratio_setting;
+   unsigned ws_idx     = patch_manager_widescreen_16_9 ? 1 :
+      (unsigned)widescreen_hack_aspect_ratio_setting;
    int32_t  aspect_q16 = ws_aspect_q16[(ws_idx < 7) ? ws_idx : 1];
+   bool     widescreen = patch_manager_widescreen_16_9
+      ? patch_manager_widescreen_project() != 0 : widescreen_hack;
    int16_t  tmp;
 
-   if (widescreen_hack)
+   if (widescreen)
       SET_MAC(0, F((int64_t)OFX + ((IR1 * h_div_sz * aspect_q16) >> 16)) >> 16);
    else
       SET_MAC(0, F((int64_t)OFX + IR1 * h_div_sz) >> 16);
@@ -1346,7 +1350,7 @@ static INLINE void TransformXY(int64_t h_div_sz, int64_t z_acc)
        * constant (exact: aspect_q16 * 2^-16).  The PGXP shadow stays
        * float because precise_h_div_sz is float; only the ratio source
        * is shared so the two paths cannot drift apart. */
-      float aspect     = widescreen_hack ? (float)aspect_q16 / 65536.0f : 1.0f;
+      float aspect     = widescreen ? (float)aspect_q16 / 65536.0f : 1.0f;
 
       /* Increased precision calculation (sub-pixel precision) */
       float precise_x  = fofx + ((float)IR1 * precise_h_div_sz) * aspect;

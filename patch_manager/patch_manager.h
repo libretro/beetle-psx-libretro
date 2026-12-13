@@ -189,7 +189,8 @@ typedef struct patch_manager_value
  * picture still (an ordering table of its own linked into the game's,
  * which a paused game sends again without making it anew) */
 #define PATCH_MANAGER_STATE_KEPT 8u
-/* Report a core-provided 16:9 aspect while this patch is selected. */
+/* A 16:9 frontend aspect while selected, plus a 3:4 GTE scale while
+ * the installed patch is drawing the wider scene. */
 #define PATCH_MANAGER_WIDESCREEN_16_9 16u
 #define PATCH_MANAGER_PARAM_8MB 0x80000000u
 
@@ -359,8 +360,10 @@ int patch_manager_stock_time(double console, unsigned *presents,
  * PATCH_MANAGER_GEOMETRY_*, 0 for none */
 unsigned patch_manager_geometry(void);
 
-/* The selected patches request a 16:9 frontend aspect. */
+/* Frontend aspect follows selection. Projection also requires the
+ * installed patch to mark the current guest draw. */
 extern int patch_manager_widescreen_16_9;
+int patch_manager_widescreen_project(void);
 
 /* Vertical blanks a second the patches turned on and in the game's memory
  * run the console at, where its own rate is console */

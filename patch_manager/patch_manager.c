@@ -1329,6 +1329,17 @@ static const patch_manager_write_t slus00324_road_writes[] = {
    {0x800224C0u, 0x3404166Eu, 0x8FA40358u}
 };
 
+#include "slus00324/widescreen.h"
+
+#define BURNING_ROAD_WIDE_STATE 0x80820000u
+
+static const uint32_t slus00324_widescreen_old_code[] = {
+   BURNING_ROAD_WIDE_STATE + 0x20,
+   BURNING_ROAD_WIDE_STATE + 0x1020,
+   BURNING_ROAD_WIDE_STATE + 0x2020,
+   BURNING_ROAD_WIDE_STATE + 0x3020
+};
+
 static const patch_manager_patch_t slus00324_patches[] = {
    {
       BEETLE_OPT(patch_slus00324_road),
@@ -1342,6 +1353,28 @@ static const patch_manager_patch_t slus00324_patches[] = {
       0, 0,
       COUNT(pm_on_values),
       COUNT(slus00324_road_writes)
+   },
+   {
+      BEETLE_OPT(patch_slus00324_widescreen),
+      "Widescreen 16:9",
+      NULL,
+      pm_on_values,
+      slus00324_widescreen_writes,
+      slus00324_widescreen_code,
+      BURNING_ROAD_WIDE_STATE + 0x4020,
+      BURNING_ROAD_WIDE_STATE,
+      BURNING_ROAD_WIDE_STATE + 0x10,
+      slus00324_widescreen_old_code, COUNT(slus00324_widescreen_old_code),
+      COUNT(slus00324_widescreen_code), 7,
+      COUNT(pm_on_values), COUNT(slus00324_widescreen_writes),
+      NULL, 0, 0,
+      PATCH_MANAGER_WIDESCREEN_16_9 | PATCH_MANAGER_STATE_KEPT,
+      NULL, 0,
+      NULL,
+      NULL, 0,
+      NULL, 0,
+      /* The SetGeomOffset call is loaded with the game executable. */
+      {0x80013874u, 0x04000000u}
    }
 };
 
@@ -1440,6 +1473,7 @@ static const patch_manager_game_t patch_manager_games[] = {
 
 static const patch_manager_game_t *pm_game;
 int patch_manager_widescreen_16_9;
+static int pm_widescreen_in;
 /* The game's console is a PAL one */
 static int pm_pal;
 /* For each patch of the game 1 + the value it is set to, 0 for off */
@@ -1527,6 +1561,7 @@ void patch_manager_set_game(const patch_manager_game_t *game)
 {
    pm_game = game;
    patch_manager_widescreen_16_9 = 0;
+   pm_widescreen_in = 0;
    memset(pm_selected, 0, sizeof(pm_selected));
    memset(pm_in, 0, sizeof(pm_in));
    pm_free_n = 0;
@@ -1807,6 +1842,12 @@ static uint32_t pm_read(const uint8_t *ram, uint32_t address)
       | ((uint32_t)p[3] << 24);
 }
 
+int patch_manager_widescreen_project(void)
+{
+   return pm_widescreen_in && pm_mem_size >= 0x20004u
+      && pm_read(NULL, BURNING_ROAD_WIDE_STATE) != 0;
+}
+
 /* A patch's or a group's condition: none, or its word masked not zero */
 static int pm_ready(const uint8_t *ram, const patch_manager_ready_t *r)
 {
@@ -2080,6 +2121,7 @@ int patch_manager_frame(uint8_t *ram,
 
    unsigned i;
    int changed = 0;
+   int widescreen_16_9 = 0;
 
    pm_free_n = 0;
    if (!pm_game)
@@ -2171,12 +2213,20 @@ int patch_manager_frame(uint8_t *ram,
                   pm_free_add(p->groups[g].code_address,
                         p->groups[g].code_words);
          }
+         if (in && (p->flags & PATCH_MANAGER_WIDESCREEN_16_9)
+               && pm_ready(ram, &p->ready))
+            widescreen_16_9 = 1;
          if (in != pm_in[i])
          {
             pm_in[i] = in;
             changed  = 1;
          }
       }
+   }
+   if (widescreen_16_9 != pm_widescreen_in)
+   {
+      pm_widescreen_in = widescreen_16_9;
+      changed = 1;
    }
    return changed;
 }
