@@ -381,8 +381,8 @@ unsigned patch_manager_gpu_shift(void);
  * once: their number, and the first at *loops (NULL for none) */
 unsigned patch_manager_loops(const patch_manager_loop_t **loops);
 
-/* The core's patch memory, size bytes from PATCH_MANAGER_MEM_BASE, or
- * NULL while there is none: addresses there are read and written in it */
+/* The core maps the whole PATCH_MANAGER_MEM_SIZE window or none of it.
+ * A missing or short mapping leaves patches that need it inactive. */
 void patch_manager_set_memory(uint8_t *mem, uint32_t size);
 
 /* The code of the patches that are in, as ranges of addresses: at most

@@ -482,6 +482,54 @@ static uint32_t unit_param(const patch_manager_patch_t *p,
    return v->param;
 }
 
+/* Burning Road has direct road writes and two patches with guest code.
+ * Losing the mapping must remove the latter without losing the settings. */
+static void patch_memory_test(uint8_t *ram, const patch_manager_game_t *game)
+{
+   const patch_manager_patch_t *road = &game->patches[0];
+   const patch_manager_patch_t *wide = &game->patches[1];
+   const patch_manager_patch_t *save = &game->patches[2];
+   uint32_t lo[2], len[2];
+   unsigned i;
+
+   memset(ram, 0, RAM_SIZE);
+   patch_manager_set_game(game);
+   patch_manager_set_memory(NULL, 0);
+   for (i = 0; i < game->num_patches; i++)
+   {
+      plant(ram, &game->patches[i]);
+      patch_manager_select(i, game->patches[i].values[0].value);
+   }
+   set_ready(ram, &wide->ready, 1);
+   memcpy(before, ram, RAM_SIZE);
+   for (i = 0; i < road->num_writes; i++)
+      wr32(before, road->writes[i].address, road->writes[i].value);
+   check(frame(ram) && !memcmp(before, ram, RAM_SIZE)
+         && !patch_manager_widescreen_16_9,
+         "without patch memory only the road words change");
+   check(!frame(ram) && !written_calls, "no retries into unmapped memory");
+
+   patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
+   check(patch_manager_widescreen_16_9 && frame(ram)
+         && sites_are(ram, wide, 1) && sites_are(ram, save, 1)
+         && code_is(ram, wide) && code_is(ram, save)
+         && patch_manager_free_ranges(lo, len, 2) == 2,
+         "mapping memory installs both patches at their requested settings");
+   wr32(ram, wide->state_address, 1);
+   check(patch_manager_widescreen_project(), "the race is drawing wide");
+   patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE - 1);
+   check(frame(ram) && !memcmp(before, ram, RAM_SIZE)
+         && !patch_manager_widescreen_16_9 && !patch_manager_widescreen_project()
+         && !patch_manager_free_ranges(lo, len, 2),
+         "a short mapping restores the hooks and clears the active projection");
+   patch_manager_select(2, NULL);
+   patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
+   check(frame(ram) && sites_are(ram, wide, 1) && sites_are(ram, save, 0)
+         && sites_are(ram, road, 1) && !patch_manager_widescreen_project(),
+         "recovery respects changes made while memory was unavailable");
+   patch_manager_set_game(NULL);
+}
+
 static int unit(const char *serial)
 {
    const patch_manager_game_t *game = patch_manager_find(serial);
@@ -497,6 +545,8 @@ static int unit(const char *serial)
    }
    patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
    check(!patch_manager_find("XXXX-00000"), "an unknown serial has no patches");
+   if (!strcmp(serial, "SLUS-00324"))
+      patch_memory_test(ram, game);
 
    /* Wipeout's Graphics Enhancements: with FPS Unlock the GPU must draw at
     * least four times as fast as the console's, or the game falls behind

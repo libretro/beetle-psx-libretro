@@ -1487,6 +1487,9 @@ static const patch_manager_game_t patch_manager_games[] = {
 #define PATCH_MANAGER_MAX_PATCHES 8
 
 static const patch_manager_game_t *pm_game;
+/* Only a complete mapping can run guest code that uses patch memory.
+ * The code can use buffers anywhere in the window. */
+static uint8_t *pm_mem;
 int patch_manager_widescreen_16_9;
 static int pm_widescreen_in;
 /* The game's console is a PAL one */
@@ -1623,6 +1626,56 @@ void patch_manager_set_ram_size(uint32_t size)
    pm_ram_size = size;
 }
 
+static uint32_t pm_patch_offset(uint32_t address)
+{
+   return (address & 0x1FFFFFFCu) - PATCH_MANAGER_MEM_BASE;
+}
+
+/* Code in main RAM can still use patch memory for its state, a second
+ * stretch of code or a group. Keep all the patch's hooks out together. */
+static int pm_needs_patch_memory(const patch_manager_patch_t *p)
+{
+   unsigned i;
+   if (pm_patch_offset(p->code_address) < PATCH_MANAGER_MEM_SIZE
+         || pm_patch_offset(p->code2_address) < PATCH_MANAGER_MEM_SIZE
+         || pm_patch_offset(p->state_address) < PATCH_MANAGER_MEM_SIZE
+         || pm_patch_offset(p->param_address) < PATCH_MANAGER_MEM_SIZE)
+      return 1;
+   for (i = 0; i < p->num_groups; i++)
+      if (pm_patch_offset(p->groups[i].code_address) < PATCH_MANAGER_MEM_SIZE)
+         return 1;
+   return 0;
+}
+
+/* Keep the requested option across a change of mapping. Only settings
+ * the machine can apply count towards the aspect, rate and clocks. */
+static const patch_manager_value_t *pm_value(unsigned patch)
+{
+   const patch_manager_patch_t *p = &pm_game->patches[patch];
+   unsigned n;
+   if (!pm_selected[patch] || (!pm_mem && pm_needs_patch_memory(p)))
+      return NULL;
+   return &patch_manager_values(p, &n)[pm_selected[patch] - 1];
+}
+
+static void pm_update_widescreen(void)
+{
+   unsigned i;
+   patch_manager_widescreen_16_9 = 0;
+   if (!pm_game)
+      return;
+   for (i = 0; i < pm_game->num_patches && i < PATCH_MANAGER_MAX_PATCHES; i++)
+      if ((pm_game->patches[i].flags & PATCH_MANAGER_WIDESCREEN_16_9)
+            && pm_value(i))
+         patch_manager_widescreen_16_9 = 1;
+}
+
+void patch_manager_set_memory(uint8_t *mem, uint32_t size)
+{
+   pm_mem = size >= PATCH_MANAGER_MEM_SIZE ? mem : NULL;
+   pm_update_widescreen();
+}
+
 void patch_manager_select(unsigned patch, const char *value)
 {
    const patch_manager_patch_t *p;
@@ -1645,29 +1698,13 @@ void patch_manager_select(unsigned patch, const char *value)
 
    /* The frontend aspect is selected before the game is ready to patch. */
    if (p->flags & PATCH_MANAGER_WIDESCREEN_16_9)
-   {
-      patch_manager_widescreen_16_9 = 0;
-      for (i = 0; i < pm_game->num_patches && i < PATCH_MANAGER_MAX_PATCHES; i++)
-         if (pm_selected[i] && (pm_game->patches[i].flags & PATCH_MANAGER_WIDESCREEN_16_9))
-            patch_manager_widescreen_16_9 = 1;
-   }
+      pm_update_widescreen();
 }
-
-static const patch_manager_value_t *pm_value(unsigned patch);
 
 /* The setting of a patch that is in */
 static const patch_manager_value_t *pm_value_in(unsigned patch)
 {
    return pm_in[patch] ? pm_value(patch) : NULL;
-}
-
-static const patch_manager_value_t *pm_value(unsigned patch)
-{
-   unsigned n;
-   if (!pm_selected[patch])
-      return NULL;
-   return &patch_manager_values(&pm_game->patches[patch], &n)
-      [pm_selected[patch] - 1];
 }
 
 static double pm_value_rate(const patch_manager_value_t *v, double console)
@@ -1808,14 +1845,14 @@ unsigned patch_manager_loops(const patch_manager_loop_t **loops)
    if (!pm_game)
       return 0;
    for (i = 0; i < pm_game->num_patches && i < PATCH_MANAGER_MAX_PATCHES; i++)
-      for (j = 0; pm_selected[i] && j < pm_game->patches[i].num_shared; j++)
+      for (j = 0; pm_value(i) && j < pm_game->patches[i].num_shared; j++)
       {
          const patch_manager_shared_t *s = pm_game->patches[i].shared[j];
          int seen = 0;
 
          /* once, however many of the patches set on list it */
          for (i2 = 0; i2 <= i; i2++)
-            for (j2 = 0; pm_selected[i2]
+            for (j2 = 0; pm_value(i2)
                   && j2 < pm_game->patches[i2].num_shared; j2++)
                if (pm_game->patches[i2].shared[j2] == s
                      && (i2 < i || j2 < j))
@@ -1829,23 +1866,12 @@ unsigned patch_manager_loops(const patch_manager_loop_t **loops)
    return n;
 }
 
-/* Patch memory, NULL while the core has none mapped */
-static uint8_t *pm_mem;
-static uint32_t pm_mem_size;
-
-void patch_manager_set_memory(uint8_t *mem, uint32_t size)
-{
-   pm_mem      = mem;
-   pm_mem_size = mem ? size : 0;
-}
-
-/* The word at address: in patch memory where it lies there, else in the
- * console's 2 MiB */
+/* An unmapped patch address must never alias a word of main RAM. */
 static uint8_t *pm_word(uint8_t *ram, uint32_t address)
 {
-   uint32_t offset = (address & 0x1FFFFFFCu) - PATCH_MANAGER_MEM_BASE;
-   if (offset < pm_mem_size)
-      return pm_mem + offset;
+   uint32_t offset = pm_patch_offset(address);
+   if (offset < PATCH_MANAGER_MEM_SIZE)
+      return pm_mem ? pm_mem + offset : NULL;
    return ram + (address & 0x1FFFFCu);
 }
 
@@ -1853,13 +1879,15 @@ static uint8_t *pm_word(uint8_t *ram, uint32_t address)
 static uint32_t pm_read(const uint8_t *ram, uint32_t address)
 {
    const uint8_t *p = pm_word((uint8_t *)ram, address);
+   if (!p)
+      return 0;
    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16)
       | ((uint32_t)p[3] << 24);
 }
 
 int patch_manager_widescreen_project(void)
 {
-   return pm_widescreen_in && pm_mem_size >= 0x20004u
+   return pm_widescreen_in && pm_mem
       && pm_read(NULL, BURNING_ROAD_WIDE_STATE) != 0;
 }
 
@@ -1872,6 +1900,8 @@ static int pm_ready(const uint8_t *ram, const patch_manager_ready_t *r)
 static void pm_write(uint8_t *ram, uint32_t address, uint32_t value)
 {
    uint8_t *p = pm_word(ram, address);
+   if (!p)
+      return;
    p[0]       = (uint8_t)value;
    p[1]       = (uint8_t)(value >> 8);
    p[2]       = (uint8_t)(value >> 16);
