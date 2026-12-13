@@ -388,6 +388,27 @@ static void test_gte_alias(void)
          "MFC2 SXYP after MTC2 SXYP reads the pushed precision");
 }
 
+static void test_fifo_banks(void)
+{
+   uint32_t word = 0x0022000cu;
+   OGLVertex vertex = {0};
+
+   seed(1, word, 12.25f, 34.75f, 8.f);
+   seed(2, word, 3.5f, 1.25f, 8.f);
+   PGXP_WriteFIFO(&CPU_reg[1], 3);
+   PGXP_SwapFIFO();
+   PGXP_WriteFIFO(&CPU_reg[2], 3);
+   check(PGXP_ReadFIFO(3)->x == 3.5f, "the other lane's bank holds its own slot");
+   PGXP_SwapFIFO();
+   check(PGXP_ReadFIFO(3)->x == 12.25f && PGXP_ReadFIFO(3)->y == 34.75f,
+         "swapping back gives the lane its own slot again");
+   PGXP_InvalidateFIFO(3);
+   PGXP_WriteCB(PGXP_ReadFIFO(3), 0);
+   PGXP_GetVertex(0, &word, &vertex, 0, 0);
+   check(vertex.x == 12.f && vertex.y == 34.f && !vertex.valid_w,
+         "an invalidated slot falls back to the native word");
+}
+
 static OGLVertex packed_vertex(uint32_t word, float x, float y, unsigned sh,
       unsigned clip, bool variable, bool use_ori)
 {
@@ -1360,6 +1381,7 @@ int main(void)
    RUN_TEST(test_reset_and_modes);
    RUN_TEST(test_texture_modes);
    RUN_TEST(test_gte_alias);
+   RUN_TEST(test_fifo_banks);
    RUN_TEST(test_packed_vertex);
    RUN_TEST(test_shifts);
    RUN_TEST(test_shift_sign_extension);

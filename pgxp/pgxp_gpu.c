@@ -45,7 +45,10 @@ extern retro_log_printf_t log_cb;
  * Partial FIFO and Command Buffer implementation
  * ============================================================ */
 
-PGXP_value FIFO[32];
+/* One bank per GPU lane: a lane swap flips the bank in use instead of
+ * copying the slots out and back. */
+static PGXP_value fifo_banks[2][32];
+static PGXP_value *FIFO = fifo_banks[0];
 
 /* The command buffer borrows FIFO slots rather than copying them: a
  * command runs as soon as its words are read, before any write can
@@ -61,7 +64,7 @@ static PGXP_value *CB[16] = {
 void PGXP_InitGPU(void)
 {
 	unsigned i;
-	memset(FIFO, 0, sizeof(FIFO));
+	memset(fifo_banks, 0, sizeof(fifo_banks));
 	for (i = 0; i < sizeof(CB) / sizeof(CB[0]); i++)
 		CB[i] = &pgxp_cb_none;
 	PGXP_InvalidateVertexCache();
@@ -71,6 +74,18 @@ void PGXP_WriteFIFO(PGXP_value* pV, uint32_t pos)
 {
 	assert(pos < 32);
 	FIFO[pos] = *pV;
+}
+
+/* A word with no shadow: only the flags are read before a rewrite. */
+void PGXP_InvalidateFIFO(uint32_t pos)
+{
+	assert(pos < 32);
+	FIFO[pos].flags = 0;
+}
+
+void PGXP_SwapFIFO(void)
+{
+	FIFO = FIFO == fifo_banks[0] ? fifo_banks[1] : fifo_banks[0];
 }
 
 PGXP_value* PGXP_ReadFIFO(uint32_t pos)
@@ -1042,11 +1057,11 @@ int PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutp
 
 size_t PGXP_GPUStateSize(void)
 {
-	return sizeof(FIFO) + sizeof(cacheMode);
+	return sizeof(fifo_banks[0]) + sizeof(cacheMode);
 }
 
 void PGXP_GPUState(uint8_t *data, bool load)
 {
-	pgxp_state_copy(&data, &FIFO, sizeof(FIFO), load);
+	pgxp_state_copy(&data, FIFO, sizeof(fifo_banks[0]), load);
 	pgxp_state_copy(&data, &cacheMode, sizeof(cacheMode), load);
 }

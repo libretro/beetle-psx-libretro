@@ -1786,7 +1786,6 @@ static void ProcessFIFOOv(uint32_t in_count)
 typedef struct gpu_lane
 {
    FastFIFO   fifo;
-   PGXP_value pgxp[FASTFIFO_SIZE];
    tri_vertex InQuad_F3Vertices[3];
    line_point InPLine_PrevPoint;
    uint32_t   InQuad_clut;
@@ -1820,10 +1819,7 @@ static uint32_t   gpu_lane_env[6];
 
 static void gpu_lane_take(gpu_lane_t *l)
 {
-   unsigned i;
    l->fifo = GPU_BlitterFIFO;
-   for (i = 0; i < FASTFIFO_SIZE; i++)
-      l->pgxp[i] = *PGXP_ReadFIFO(i);
    memcpy(l->InQuad_F3Vertices, GPU.InQuad_F3Vertices,
          sizeof(l->InQuad_F3Vertices));
    l->InPLine_PrevPoint = GPU.InPLine_PrevPoint;
@@ -1853,10 +1849,7 @@ static void gpu_lane_take(gpu_lane_t *l)
 
 static void gpu_lane_give(const gpu_lane_t *l)
 {
-   unsigned i;
    GPU_BlitterFIFO = l->fifo;
-   for (i = 0; i < FASTFIFO_SIZE; i++)
-      PGXP_WriteFIFO((PGXP_value *)&l->pgxp[i], i);
    memcpy(GPU.InQuad_F3Vertices, l->InQuad_F3Vertices,
          sizeof(l->InQuad_F3Vertices));
    GPU.InPLine_PrevPoint = l->InPLine_PrevPoint;
@@ -1890,6 +1883,7 @@ static void gpu_lane_swap(void)
    gpu_lane_take(&t);
    gpu_lane_give(&gpu_lane_kept);
    gpu_lane_kept = t;
+   PGXP_SwapFIFO();
 }
 
 /* The drawing settings as E1h..E6h commands */
@@ -2012,12 +2006,13 @@ static INLINE void GPU_WriteCB(uint32_t InData, uint32_t addr,
    if(PGXP_enabled())
    {
       /* A word from where PGXP keeps nothing has no value of its own */
-      static const PGXP_value none;
       PGXP_value *pv = (PGXP_GetModes()
             & (PGXP_MODE_MEMORY | PGXP_MODE_PATCH))
          ? ReadMem(addr) : NULL;
-      PGXP_WriteFIFO(pv ? pv : (PGXP_value *)&none,
-            GPU_BlitterFIFO.write_pos);
+      if (pv)
+         PGXP_WriteFIFO(pv, GPU_BlitterFIFO.write_pos);
+      else
+         PGXP_InvalidateFIFO(GPU_BlitterFIFO.write_pos);
    }
    if ((InData >> 24) == 0x1F)
       GPU_Unlazy();
