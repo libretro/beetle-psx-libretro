@@ -175,6 +175,7 @@ static void patch_manager_set_options(void);
 static void patch_manager_free_options(void);
 /* The patches turned on changed how fast the console's display runs */
 static bool patch_manager_timing_dirty;
+static int patch_manager_last_widescreen;
 static unsigned disk_get_num_images(void);
 bool cd_async = false;
 bool cd_warned_slow = false;
@@ -7348,6 +7349,7 @@ void retro_unload_game(void)
       GPU_RecalcClockRatio();
    }
    patch_manager_timing_dirty = false;
+   patch_manager_last_widescreen = 0;
 
    clear_disc_state();
 
@@ -7768,6 +7770,10 @@ void retro_run(void)
    }
 
    /* end of Emulate */
+
+   if (MDFN_UNLIKELY(patch_manager_widescreen_16_9 != patch_manager_last_widescreen)
+         && retro_set_geometry())
+      patch_manager_last_widescreen = patch_manager_widescreen_16_9;
 
    // Check if aspect ratio needs to be changed due to display mode change on this frame
    if (MDFN_UNLIKELY((aspect_ratio_setting == 1) && aspect_ratio_dirty))
