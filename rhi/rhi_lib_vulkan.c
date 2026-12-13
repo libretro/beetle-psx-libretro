@@ -5311,6 +5311,7 @@ static const DeviceFeatures *device_get_device_features(Device *self) { return &
        * blocks covered by queued primitives separately so empty gaps do not
        * become rendered texture content when the pass is submitted. */
       uint32_t pending_fragment_write[FBATLAS_BLOCK_WORDS];
+      uint32_t pending_scaled_texture_read[FBATLAS_BLOCK_WORDS];
       Renderer *listener;
 
       /* Retained CLUT selection (see fbatlas_palette_preserve). valid: a
@@ -5472,6 +5473,7 @@ static StatusFlags *fbatlas_info(FBAtlas *self,
          a->fb_info[i] = STATUS_FB_PREFER;
       memset(a->pending_fragment_write, 0,
             sizeof(a->pending_fragment_write));
+      memset(a->pending_scaled_texture_read, 0, sizeof(a->pending_scaled_texture_read));
       a->listener = NULL;
       a->palette_cache_x = 0;
       a->palette_cache_y = 0;
@@ -6256,7 +6258,6 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
          /* depth_attachment is a stored image, not a transient one:
           * PGXP depth groups carry it across feedback splits. */
          bool depth_storable;
-         bool render_pass_is_feedback;
          float last_uv_scale_x, last_uv_scale_y;
 
 
@@ -6406,6 +6407,8 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
          bool textured, bool projected);
    static void renderer_render_opaque_primitives(Renderer *self,
          PrimitiveInfoVec *scissors);
+   static bool renderer_semi_trans_needs_feedback(const Renderer *self,
+         const SemiTransparentState *state);
    static void renderer_render_semi_transparent_primitives(Renderer *self, SemiTransparentStateVec *states);
    static void renderer_semi_transparent_set_state(Renderer *self,
          const SemiTransparentState *state);
@@ -7420,7 +7423,6 @@ static void renderer_init(Renderer *self,
    self->polygon_2d_filter_exclude = FilterExcludeNone;
    self->texture_tracking_enabled = false;
    self->primitive_index = 0;
-   self->render_pass_is_feedback = false;
    self->quad.data = NULL;
    self->upscaler = psx_upscaler_new();
 
@@ -8563,8 +8565,11 @@ static void renderer_ssaa_framebuffer(Renderer *self)
    TTRect *rect = &self->render_state.display_fb_rect;
    unsigned left = rect->x / BLOCK_WIDTH;
    unsigned top = rect->y / BLOCK_HEIGHT;
-   unsigned right = (rect->x + rect->width + BLOCK_WIDTH - 1) / BLOCK_WIDTH;
-   unsigned bottom = (rect->y + rect->height + BLOCK_HEIGHT - 1) / BLOCK_HEIGHT;
+   /* Resolve each wrapped VRAM block once, even for oversized display ranges. */
+   unsigned right = min_((rect->x + rect->width + BLOCK_WIDTH - 1) / BLOCK_WIDTH,
+         left + FB_WIDTH / BLOCK_WIDTH);
+   unsigned bottom = min_((rect->y + rect->height + BLOCK_HEIGHT - 1) / BLOCK_HEIGHT,
+         top + FB_HEIGHT / BLOCK_HEIGHT);
 
    unsigned cols = right > left ? right - left : 0;
    unsigned size = (bottom > top && cols) ? (bottom - top) * cols : 0;
@@ -10706,52 +10711,83 @@ static HdTextureHandle renderer_get_hd_texture_index(Renderer *self,
 }
 
 /* --- GPU-written VRAM provenance (see vram_gpu_written) --- */
-static void vram_prov_op(Renderer *self, int x, int y, int w, int h, int set)
+struct VramProvenanceRange
 {
-   int bx0, by0, bx1, by1, bx, by;
+   int first_word, last_word, first_row, last_row;
+   uint32_t first_mask, last_mask;
+};
+
+/* Derive an inclusive word/row range from the clipped pixel rectangle.
+ * Only its two edge words need masks; interior words are entirely covered. */
+RHI_INLINE bool vram_prov_range(int x, int y, int w, int h,
+      struct VramProvenanceRange *range)
+{
+   int first, last;
    if (w <= 0 || h <= 0)
-      return;
+      return false;
    if (x < 0) { w += x; x = 0; }
    if (y < 0) { h += y; y = 0; }
    if (x >= (int)FB_WIDTH || y >= (int)FB_HEIGHT || w <= 0 || h <= 0)
-      return;
-   if (w > (int)FB_WIDTH - x)  w = (int)FB_WIDTH  - x;
+      return false;
+   if (w > (int)FB_WIDTH - x)  w = (int)FB_WIDTH - x;
    if (h > (int)FB_HEIGHT - y) h = (int)FB_HEIGHT - y;
-   bx0 = x / 8; by0 = y / 8;
-   bx1 = (x + w - 1) / 8; by1 = (y + h - 1) / 8;
-   for (by = by0; by <= by1; by++)
-      for (bx = bx0; bx <= bx1; bx++)
+   first = x / 8;
+   last = (x + w - 1) / 8;
+   range->first_word = first / 32;
+   range->last_word = last / 32;
+   range->first_row = y / 8;
+   range->last_row = (y + h - 1) / 8;
+   range->first_mask = 0xffffffffu << (first & 31);
+   range->last_mask = 0xffffffffu >> (31 - (last & 31));
+   if (range->first_word == range->last_word)
+      range->first_mask &= range->last_mask;
+   return true;
+}
+
+RHI_INLINE uint32_t vram_prov_mask(const struct VramProvenanceRange *range,
+      int word)
+{
+   return word == range->first_word ? range->first_mask :
+         word == range->last_word ? range->last_mask : 0xffffffffu;
+}
+
+static void vram_prov_op(Renderer *self, int x, int y, int w, int h, int set)
+{
+   struct VramProvenanceRange range;
+   int word_x, by;
+   if (!vram_prov_range(x, y, w, h, &range))
+      return;
+   /* Each column uses the same mask on every row. */
+   for (word_x = range.first_word; word_x <= range.last_word; word_x++)
+   {
+      uint32_t mask = vram_prov_mask(&range, word_x);
+      for (by = range.first_row; by <= range.last_row; by++)
       {
-         unsigned bit  = (unsigned)(by * VRAM_PROV_BLOCKS_X + bx);
-         unsigned word = bit / 32u;
-         uint32_t m    = 1u << (bit & 31u);
+         unsigned word = (unsigned)(by * (VRAM_PROV_BLOCKS_X / 32) + word_x);
          if (set)
-            self->vram_gpu_written[word] |= m;
+            self->vram_gpu_written[word] |= mask;
          else
-            self->vram_gpu_written[word] &= ~m;
+            self->vram_gpu_written[word] &= ~mask;
       }
+   }
 }
 
 static bool vram_prov_any(Renderer *self, int x, int y, int w, int h)
 {
-   int bx0, by0, bx1, by1, bx, by;
-   if (w <= 0 || h <= 0)
+   struct VramProvenanceRange range;
+   int word_x, by;
+   if (!vram_prov_range(x, y, w, h, &range))
       return false;
-   if (x < 0) { w += x; x = 0; }
-   if (y < 0) { h += y; y = 0; }
-   if (x >= (int)FB_WIDTH || y >= (int)FB_HEIGHT || w <= 0 || h <= 0)
-      return false;
-   if (w > (int)FB_WIDTH - x)  w = (int)FB_WIDTH  - x;
-   if (h > (int)FB_HEIGHT - y) h = (int)FB_HEIGHT - y;
-   bx0 = x / 8; by0 = y / 8;
-   bx1 = (x + w - 1) / 8; by1 = (y + h - 1) / 8;
-   for (by = by0; by <= by1; by++)
-      for (bx = bx0; bx <= bx1; bx++)
+   for (word_x = range.first_word; word_x <= range.last_word; word_x++)
+   {
+      uint32_t mask = vram_prov_mask(&range, word_x);
+      for (by = range.first_row; by <= range.last_row; by++)
       {
-         unsigned bit  = (unsigned)(by * VRAM_PROV_BLOCKS_X + bx);
-         if (self->vram_gpu_written[bit / 32u] & (1u << (bit & 31u)))
+         unsigned word = (unsigned)(by * (VRAM_PROV_BLOCKS_X / 32) + word_x);
+         if (self->vram_gpu_written[word] & mask)
             return true;
       }
+   }
    return false;
 }
 
@@ -11691,10 +11727,6 @@ static void renderer_draw_triangle(Renderer *self, const Vertex *vertices)
          SemiTransparentStateVec_push(&self->queue.semi_transparent_state, &_sts);
       }
 
-      /* We've hit the dragon path, we'll need programmable blending for this
-       * render pass. self->render_pass_is_feedback enables self dependency in
-       * renderpass which is necessary for barriers between draws. */
-      self->render_pass_is_feedback = true;
    }
    }
    }
@@ -11779,8 +11811,6 @@ static void renderer_draw_quad(Renderer *self, const Vertex *vertices, bool poly
       state.triangle_index = triangle + 1;
       SemiTransparentStateVec_push(&self->queue.semi_transparent_state, &state);
 
-      /* We've hit the dragon path, we'll need programmable blending for this render pass. */
-      self->render_pass_is_feedback = true;
       }
    }
    }
@@ -12006,7 +12036,7 @@ static bool renderer_upload_queued_vertices(Renderer *self)
    return true;
 }
 
-static RHI_NOINLINE void renderer_render_depth_groups(Renderer *self)
+static RHI_NOINLINE void renderer_render_depth_groups(Renderer *self, bool needs_feedback)
 {
    unsigned opaque_start = 0, textured_start = 0;
    unsigned semi_opaque_start = 0, blended_start = 0;
@@ -12060,7 +12090,7 @@ static RHI_NOINLINE void renderer_render_depth_groups(Renderer *self)
          renderer_render_semi_transparent_opaque_texture_primitives(self, &semi_opaque, group->active);
          if (blended.count)
          {
-            if (!feedback)
+            if (needs_feedback && !feedback)
             {
                commandbuffer_next_subpass(cbh_get(&self->cmd));
                feedback = true;
@@ -12075,7 +12105,7 @@ static RHI_NOINLINE void renderer_render_depth_groups(Renderer *self)
       blended_start = group->blended_end;
    }
    /* Queue allocation can leave the declared feedback subpass empty. */
-   if (self->render_pass_is_feedback && !feedback)
+   if (needs_feedback && !feedback)
       commandbuffer_next_subpass(cbh_get(&self->cmd));
 }
 
@@ -12169,6 +12199,17 @@ static void renderer_flush_render_pass(Renderer *self, const TTRect *rect, bool 
    TTRect depth_rect = *rect;
    TTRect valid_depth = self->pgxp_depth_valid_rect;
    bool staged;
+   bool needs_feedback = false;
+   unsigned i;
+
+   /* Use the same blend policy as the draw that will read the attachment. */
+   for (i = 0; i < SemiTransparentStateVec_size(&self->queue.semi_transparent_state); i++)
+      if (renderer_semi_trans_needs_feedback(self,
+            SemiTransparentStateVec_at(&self->queue.semi_transparent_state, i)))
+      {
+         needs_feedback = true;
+         break;
+      }
 
    renderer_ensure_command_buffer(self);
    renderer_snapshot_scaled_texture_reads(self);
@@ -12225,10 +12266,10 @@ static void renderer_flush_render_pass(Renderer *self, const TTRect *rect, bool 
    subpasses[0].num_color_attachments = 1;
    subpasses[0].color_attachments[0] = 0;
    subpasses[1] = subpasses[0];
-   info.num_subpasses = self->render_pass_is_feedback ? 2 : 1;
+   info.num_subpasses = needs_feedback ? 2 : 1;
    info.subpasses = subpasses;
 
-   if (self->render_pass_is_feedback)
+   if (needs_feedback)
    {
       subpasses[1].num_input_attachments = 1;
       subpasses[1].input_attachments[0] = 0;
@@ -12277,7 +12318,7 @@ static void renderer_flush_render_pass(Renderer *self, const TTRect *rect, bool 
 
    staged = renderer_upload_queued_vertices(self);
    if (staged && !PGXPDepthGroupVec_empty(&self->queue.depth_groups))
-      renderer_render_depth_groups(self);
+      renderer_render_depth_groups(self, needs_feedback);
    else
    {
       if (staged)
@@ -12288,7 +12329,7 @@ static void renderer_flush_render_pass(Renderer *self, const TTRect *rect, bool 
          renderer_render_semi_transparent_opaque_texture_primitives(self,
                &self->queue.semi_transparent_opaque_scissor, self->pgxp_depth.active);
       }
-      if (self->render_pass_is_feedback)
+      if (needs_feedback)
          commandbuffer_next_subpass(cbh_get(&self->cmd));
       if (staged)
          renderer_render_semi_transparent_primitives(self, &self->queue.semi_transparent_state);
@@ -12717,17 +12758,6 @@ static void renderer_render_semi_transparent_primitives(Renderer *self, SemiTran
       {
          unsigned to_draw = i - last_draw_offset;
          commandbuffer_set_specialization_constant_mask(cbh_get(&self->cmd), -1);
-
-         {
-            VkMemoryBarrier barrier = { VK_STRUCTURE_TYPE_MEMORY_BARRIER };
-            barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-            barrier.dstAccessMask = VK_ACCESS_INPUT_ATTACHMENT_READ_BIT;
-            vkCmdPipelineBarrier(commandbuffer_get_command_buffer(cbh_get(&self->cmd)),
-               VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-               VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-               VK_DEPENDENCY_BY_REGION_BIT,
-               1, &barrier, 0, NULL, 0, NULL);
-         }
 
          if (renderer_semi_trans_batch_wants_sub_floor(self, &last_state))
             renderer_emit_sub_ceiling(self, &last_state, last_draw_offset, to_draw);
@@ -13526,7 +13556,6 @@ static void renderer_reset_queue(Renderer *self)
    ClearCandidateVec_clear(&self->queue.clear_candidates);
    Rect2DVec_clear(&self->queue.scaled_texture_reads);
    self->primitive_index = 0;
-   self->render_pass_is_feedback = false;
 
    renderer_reset_scissor_queue(self);
 
@@ -23180,6 +23209,12 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
       fbatlas_read_domain(self, domain, Stage_FragmentTexture, &shifted);
       if (palette && read_palette)
          fbatlas_read_domain(self, domain, Stage_FragmentTexture, &palette_rect);
+      if (domain == Domain_Scaled)
+      {
+         fbatlas_mark_blocks(self->pending_scaled_texture_read, &shifted);
+         if (palette && read_palette)
+            fbatlas_mark_blocks(self->pending_scaled_texture_read, &palette_rect);
+      }
       }
    }
 
@@ -23458,6 +23493,7 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
       /* Clear out the "shadow" stage. */
       { unsigned _i; for (_i = 0; _i < NUM_BLOCKS_X * NUM_BLOCKS_Y; _i++)
          self->fb_info[_i] &= ~STATUS_TEXTURE_READ; }
+      memset(self->pending_scaled_texture_read, 0, sizeof(self->pending_scaled_texture_read));
 
       self->renderpass.inside = false;
       { const TTRect *rect = &self->renderpass.rect;
@@ -23490,7 +23526,11 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
       fbatlas_flush_render_pass_with_depth(self, false);
    }
 
-   /* Whether a draw in the open render pass sampled any block of @rect. */
+   /* Growing the render area writes the scaled color attachment. Native
+    * texture reads use a separate image. Their dependencies are handled by
+    * the normal domain writes and resolves when that image is updated.
+    * With PGXP depth testing, keep the original split: combining batches
+    * can reorder equal-depth polygons across texture states. */
    static bool fbatlas_sampled_in_render_pass(FBAtlas *self, const TTRect *rect)
    {
       unsigned xbegin = rect->x / BLOCK_WIDTH;
@@ -23498,10 +23538,13 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
       unsigned ybegin = rect->y / BLOCK_HEIGHT;
       unsigned yend   = (rect->y + rect->height - 1) / BLOCK_HEIGHT;
       unsigned x, y;
+      bool preserve_depth_order = psx_pgxp_depth_test;
 
       for (y = ybegin; y <= yend; y++)
          for (x = xbegin; x <= xend; x++)
-            if ((*fbatlas_info(self, x, y)) & STATUS_TEXTURE_READ)
+            if (preserve_depth_order
+                  ? ((*fbatlas_info(self, x, y) & STATUS_TEXTURE_READ) != 0)
+                  : fbatlas_block_test(self->pending_scaled_texture_read, x, y))
                return true;
       return false;
    }
@@ -23530,10 +23573,10 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
          TTRect grown = self->renderpass.rect;
          rect_extend_bounding_box(&grown, &scissored_rect);
 
-         /* Growing over blocks a draw in this pass sampled is a
-          * write-after-read on them: the pass that read them is recorded
-          * first, and the write starts a new one behind the barrier. A
-          * clear over the whole pass discards it below instead. */
+         /* Growth can write blocks the pass sampled from the scaled
+          * attachment. Depth-tested batches also split on native reads
+          * to preserve equal-depth ordering. A clear over the whole pass
+          * can discard it below. */
          if (     !(!scissor && rect_eq(&scissored_rect, &grown))
                && fbatlas_sampled_in_render_pass(self, &grown))
          {
@@ -23746,6 +23789,7 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
       self->renderpass.inside = false;
       memset(self->pending_fragment_write, 0,
             sizeof(self->pending_fragment_write));
+      memset(self->pending_scaled_texture_read, 0, sizeof(self->pending_scaled_texture_read));
       renderer_reset_queue(self->listener);
    }
 

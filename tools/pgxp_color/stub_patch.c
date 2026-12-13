@@ -4,3 +4,6 @@
 #include "../../mednafen/psx/psx_mem.h"
 
 MultiAccessSizeMem *PatchMem = NULL;
+
+/* Standalone GTE tests use the default non-HDR fog setting. */
+int psx_pgxp_fog;
