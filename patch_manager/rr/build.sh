@@ -20,12 +20,16 @@ mkdir -p "$TMP"
 trap 'rm -rf "$TMP"' EXIT
 
 # serial, the prefix of its names in the headers ("" for the first, whose
-# names are the ones the tree had before the others), its headers' prefix
+# names are the ones the tree had before the others), its headers' prefix,
+# and the parts it has: fps, gal (the game played while it loads), gfx
+has() { case " $PARTS " in *" $1 "*) return 0 ;; esac; return 1; }
+
 build() {
    V=$1
    H=rr_$V.h
    export RR_MACRO=RR_$2 RR_ARRAY=rr_$(echo "$2" | tr 'A-Z' 'a-z')
    OUT=rr_$3
+   PARTS=${4:-fps gal gfx}
    F="$FLAGS -include $H"
    T=$TMP/$V
    mkdir -p "$T"
@@ -40,6 +44,7 @@ build() {
    $OBJCOPY -O binary -j .text "$T/rr_fps.elf" "$T/rr_fps.bin"
    $NM "$T/rr_fps.elf" > "$T/rr_fps.sym"
    python3 gen.py "$T/rr_fps.bin" "$T/rr_fps.sym" > ${OUT}fps_code.h
+   if has gal; then
    # the game played while it loads: code of its own in patch memory,
    # beside the code above, whose state it reads
    $CC $F -c rr_gal.c -o "$T/rr_gal.o"
@@ -48,6 +53,8 @@ build() {
    $NM "$T/rr_gal.elf" > "$T/rr_gal.sym"
    grep -E " (rr|rr_gal)$" "$T/rr_fps.sym" >> "$T/rr_gal.sym"
    python3 gen_gal.py "$T/rr_gal.bin" "$T/rr_gal.sym" > ${OUT}gal_code.h
+   fi
+   if has gfx; then
    # the course drawn twice as far: code of its own in patch memory
    $CC $F -c rr_gfx.c -o "$T/rr_gfx.o"
    $CC $F -c rr_gfx_stubs.S -o "$T/rr_gfx_stubs.o"
@@ -56,8 +63,10 @@ build() {
    $OBJCOPY -O binary -j .text "$T/rr_gfx.elf" "$T/rr_gfx.bin"
    $NM "$T/rr_gfx.elf" > "$T/rr_gfx.sym"
    python3 gen_gfx.py "$T/rr_gfx.bin" "$T/rr_gfx.sym" > ${OUT}gfx_code.h
+   fi
 }
 
 build scus94300 "" ""
 build sces00001 PAL_ sces00001_
 build slps00001 JP_ slps00001_
+build slus90049 BONUS_ slus90049_ fps

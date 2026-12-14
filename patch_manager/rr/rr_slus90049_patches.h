@@ -1,0 +1,148 @@
+/* ---- Ridge Racer Turbo Mode Bonus Disc (USA), SLUS-90049 ----------------
+ *
+ * The disc's menu starts one of two games: RR30/RIDGE.EXE, the original
+ * Ridge Racer rebuilt (the Japanese version's source, a newer compiler,
+ * linked at 0x80018000), and RR60, Namco's own 60 fps Turbo Mode. These
+ * are the original's: FPS Unlock and Code Optimizations, SCUS-94300's code
+ * built with rr_slus90049.h and these tables at its addresses. Its words
+ * are in memory only while RR30 runs, so nothing is written in the menu or
+ * in RR60. RR30 has no name entry, no ending and no game played while it
+ * loads (a plain picture), so their words are not here. */
+#include "rr_slus90049_fps_code.h"
+
+#define RR_BONUS_VSYNC      JAL(RR_BONUS_FPS_CODE + 0x00)
+#define RR_BONUS_WAIT       JAL(RR_BONUS_FPS_CODE + 0x08)
+#define RR_BONUS_PAD        JAL(RR_BONUS_FPS_CODE + 0x10)
+#define RR_BONUS_CD         JAL(RR_BONUS_FPS_CODE + 0x18)
+#define RR_BONUS_SOUND      JAL(RR_BONUS_FPS_CODE + 0x20)
+#define RR_BONUS_DISPATCH   JAL(RR_BONUS_FPS_CODE + 0x28)
+#define RR_BONUS_TRACK1     JAL(RR_BONUS_FPS_CODE + 0x30)
+#define RR_BONUS_TRACK2     JAL(RR_BONUS_FPS_CODE + 0x38)
+#define RR_BONUS_SCENERY1   JAL(RR_BONUS_FPS_CODE + 0x40)
+#define RR_BONUS_SCENERY2   JAL(RR_BONUS_FPS_CODE + 0x48)
+#define RR_BONUS_SPIN       JAL(RR_BONUS_FPS_CODE + 0x50)
+#define RR_BONUS_SWING      JAL(RR_BONUS_FPS_CODE + 0x58)
+#define RR_BONUS_WINDOW     JAL(RR_BONUS_FPS_CODE + 0x60)
+#define RR_BONUS_GALRAND    JAL(RR_BONUS_FPS_CODE + 0x70)
+#define RR_BONUS_STREAM     JAL(RR_BONUS_FPS_CODE + 0x78)
+#define RR_BONUS_ROTOR      JAL(RR_BONUS_FPS_CODE + 0x80)
+
+static const patch_manager_write_t slus90049_fps_writes[] = {
+   {0x80019684u, RR_BONUS_CD, 0x0C00D7D9u},
+   {0x8001968Cu, RR_BONUS_SOUND, 0x0C00D931u},
+   {0x800196ACu, RR_BONUS_DISPATCH, 0x0040F809u},
+   {0x800196C4u, RR_BONUS_WAIT, 0x0C010B0Eu},
+   {0x800196FCu, 0x00000000u, 0x0C010B0Eu},
+   {0x80019704u, RR_BONUS_PAD, 0x0C00BDEAu},
+   {0x8001C4B0u, RR_BONUS_TRACK1, 0x0C00C318u},
+   {0x8001C4CCu, RR_BONUS_TRACK2, 0x0C00C420u},
+   {0x8001C540u, RR_BONUS_SCENERY1, 0x0C00CAA7u},
+   {0x8001C54Cu, RR_BONUS_SCENERY2, 0x0C00737Cu},
+   {0x80019E68u, RR_BONUS_TRACK1, 0x0C00C318u},
+   {0x80019E84u, RR_BONUS_TRACK2, 0x0C00C420u},
+   {0x8001A228u, RR_BONUS_SCENERY1, 0x0C00CAA7u},
+   {0x8001A234u, RR_BONUS_SCENERY2, 0x0C00737Cu},
+   {0x8001D604u, RR_BONUS_SPIN, 0x0C007BF2u},
+   {0x8001DC4Cu, RR_BONUS_SWING, 0x0C00F796u},
+   {0x8001C704u, RR_BONUS_WINDOW, 0x0C00B075u},
+   {0x800196BCu, RR_BONUS_STREAM, 0x0C00CF4Bu},
+   {0x80034D04u, RR_BONUS_ROTOR, 0x0C007BD7u},
+   {0x8001976Cu, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x8002F464u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x8002F66Cu, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x8002F680u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x80033D58u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x80033DBCu, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x80034040u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x80035ED0u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x80035EE8u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x8003D5ACu, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x8003D5E0u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x8003D7E4u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x8003D8D0u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x8003D9C4u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x8003DB14u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x80040598u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x800405E4u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x80040818u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x80040864u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x80040C68u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x80040CC0u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x80041350u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x80041398u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x80042354u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x80042380u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x800423B4u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x8004258Cu, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x800425B8u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x800426F0u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x800427A4u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x800427C0u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x80042860u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x8004287Cu, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x800428F4u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x8004290Cu, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x800429FCu, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x80042A84u, RR_BONUS_VSYNC, 0x0C010B0Eu},
+   {0x80042AB4u, RR_BONUS_VSYNC, 0x0C010B0Eu}
+};
+
+static const uint32_t slus90049_loop_vsync[] = {
+   0x8FA20010u, 0x00000000u, 0x2442FFFFu, 0xAFA20010u, 0x8FA20010u,
+   0x00000000u, 0x1443000Bu, 0x00000000u, 0x3C048002u, 0x0C0105DAu,
+   0x248492BCu, 0x0C00E43Au, 0x00002021u, 0x24040003u, 0x0C010B92u,
+   0x00002821u, 0x08010B8Eu, 0x00000000u, 0x3C028007u, 0x8C42E92Cu,
+   0x00000000u, 0x0044102Au, 0x1440FFE9u, 0x00000000u
+};
+
+static const patch_manager_loop_t slus90049_loops[] = {
+   {0x80042DD8u, slus90049_loop_vsync, COUNT(slus90049_loop_vsync)}
+};
+
+static const patch_manager_shared_t slus90049_waits = {
+   slus90049_loops, COUNT(slus90049_loops)
+};
+
+static const patch_manager_shared_t *const slus90049_shared[] = {
+   &slus90049_waits
+};
+
+static const patch_manager_patch_t slus90049_patches[] = {
+   {
+      BEETLE_OPT(patch_slus90049_fps),
+      "FPS Unlock",
+      RR_FPS_INFO,
+      scus94300_fps_values,
+      slus90049_fps_writes,
+      rr_bonus_fps_code,
+      RR_BONUS_FPS_CODE,
+      RR_BONUS_FPS_STATE,
+      RR_BONUS_FPS_STATE,
+      NULL, 0,
+      COUNT(rr_bonus_fps_code),
+      RR_BONUS_FPS_STATE_WORDS,
+      COUNT(scus94300_fps_values),
+      COUNT(slus90049_fps_writes),
+      NULL, 0, 0,
+      0, rr_fps_values_pal, COUNT(rr_fps_values_pal),
+      NULL, slus90049_shared, COUNT(slus90049_shared)
+   },
+   {
+      BEETLE_OPT(patch_slus90049_opt),
+      "Code Optimizations",
+      RR_CO_INFO,
+      pm_on_values,
+      NULL,
+      NULL,
+      0, 0, 0,
+      NULL, 0,
+      0, 0,
+      COUNT(pm_on_values),
+      0,
+      NULL, 0, 0,
+      0, NULL, 0,
+      "enabled",
+      slus90049_shared,
+      COUNT(slus90049_shared)
+   }
+};

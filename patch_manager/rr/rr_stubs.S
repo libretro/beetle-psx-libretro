@@ -138,13 +138,13 @@ rr_skip_or_call:
 
 	.globl rr_draw_scene
 rr_draw_scene:
-	addiu	$sp, $sp, -0x30
-	sw	$ra, 0x2c($sp)
-	sw	$s4, 0x28($sp)
-	sw	$s3, 0x24($sp)
-	sw	$s2, 0x20($sp)
-	sw	$s1, 0x1c($sp)
-	sw	$s0, 0x18($sp)
+	addiu	$sp, $sp, -RRA_PAUSE_FRAME
+	sw	$ra, RRA_PAUSE_FRAME - 0x04($sp)
+	sw	$s4, RRA_PAUSE_FRAME - 0x08($sp)
+	sw	$s3, RRA_PAUSE_FRAME - 0x0c($sp)
+	sw	$s2, RRA_PAUSE_FRAME - 0x10($sp)
+	sw	$s1, RRA_PAUSE_FRAME - 0x14($sp)
+	sw	$s0, RRA_PAUSE_FRAME - 0x18($sp)
 	lui	$s3, %hi(RRA_PLAYER)
 	addiu	$s3, $s3, %lo(RRA_PLAYER)
 	j	RRA_PAUSE_TRACK

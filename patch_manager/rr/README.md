@@ -15,7 +15,7 @@ open.
 | SCUS-94300 | Ridge Racer (USA)                 | SCUS-943.00       | 0x80010000 | all four patches; the reference |
 | SCES-00001 | Ridge Racer (Europe)              | SCES_000.01       | 0x80010000 | all four patches |
 | SLPS-00001 | Ridge Racer (Japan)               | PSX.EXE           | 0x80010000 | FPS Unlock, Graphics Enhancements, Geometry Correction |
-| SLUS-90049 | Ridge Racer Turbo Mode Bonus Disc | RR30/RIDGE.EXE    | 0x80018000 | not started |
+| SLUS-90049 | Ridge Racer Turbo Mode Bonus Disc | RR30/RIDGE.EXE    | 0x80018000 | FPS Unlock, Code Optimizations |
 
 - **SCUS-94300** is the one the patches were written for. Every address in
   the C and assembly is SCUS-94300's, so the code reads as the game does.
@@ -32,14 +32,18 @@ open.
   (`beetle_game_database_volume_serial`, libretro_game_database.c).
 - **SLUS-90049** is the bonus disc that came with Ridge Racer Type 4. Its
   boot executable is a menu (MAIN.EXE). It holds two games:
-  - **RR30/RIDGE.EXE** is the original Ridge Racer, the same source
-    rebuilt. Its data files are byte for byte the JP and PAL discs' except
+  - **RR30/RIDGE.EXE** is the original Ridge Racer, the Japanese
+    version's source rebuilt (its time-up count is JP's, 0xdf). Its data files are byte for byte the JP and PAL discs' except
     TEX0.TMS and TEX3.TMS, and its main loop is the same as SCUS-94300's.
     But it was built with a newer compiler that puts globals in small data
     reached through `$gp` and encodes `li` differently, and linked with a
     newer PsyQ (the later libetc's VSync()). It is linked at 0x80018000,
     so the disc's own boot loader stays resident at 0x80010000. Matching
-    its routines takes the coarse (opcode-only) mode described below.
+    its routines takes the call graph (below). It is cut down: the name
+    entry and the ending are modes that only return, the game played while
+    it loads is a plain picture, a race has two cars, Select+Start goes
+    back to the disc's menu (mode 0x28), and the race handler's stack frame
+    is 0x28 bytes where the others' is 0x30 (`RRA_PAUSE_FRAME`).
   - **RR60/RIDGE.EXE** is Namco's own 60 fps "Turbo Mode": a game tick
     every field, with data in new formats (MAP.RIM, OBJ.RIO, TEX0.PIM),
     smooth-shaded lit cars and different lighting. It is a much larger
@@ -105,8 +109,8 @@ tree, because they need the discs.
    `lui` immediates, and the offsets of loads, stores and `addiu` off a
    register other than `$sp`. The two executables' routine lists are
    aligned with a sequence matcher. Runs that differ are paired by
-   similarity, keeping their order. For RR30 only the opcode classes are
-   compared, because its registers and encodings differ.
+   similarity, keeping their order. That is not enough for RR30, whose
+   registers and encodings differ: see 5.
 2. **Instructions.** Within each pair of routines, instructions are
    aligned the same way. That maps every code address of SCUS-94300 to
    the version.
@@ -121,7 +125,18 @@ tree, because they need the discs.
    PutDispEnv(), Sine(), SetRotMatrix() and SetFarColor() are found
    from the mapped call sites in the game's code. The main loop calls
    most of them.
-5. **Checked in the game.** The patches go in (their first write reads
+5. **RR30: the call graph.** With a newer compiler and small data the
+   instructions do not line up, so its routines were matched through the
+   call graph instead: from the mode table (same mode numbers, SCUS-94300's
+   at 0x8006e7bc, RR30's at 0x80064604) and the main loop's calls, a matched
+   pair's calls are paired in order. It was done from SCUS-94300 and from
+   SLPS-00001 (the same source), and where the two disagree (RotateY) the
+   offsets between neighbouring routines decided. A hook site is the call
+   of the same rank to the matched routine. Its data was found from the
+   code (`$gp` 0x8006f40c) and from RAM: the same race run in SCES-00001 and
+   RR30 with the same input, RAM kept at every tick, and each address's
+   history matched (the player's place, the flyers, the cell list).
+6. **Checked in the game.** The patches go in (their first write reads
    back as the patch's `jal`), and a race driven with them on keeps the
    game's speed. At 100 fps, the race's frame count after N fields
    matches the count with the patch off after N/2 fields, give or take
@@ -210,11 +225,11 @@ Check each address on its own.
 
 ## Still to do
 
-- **SLUS-90049 RR30:**
-  - match it in the coarse mode;
-  - read its globals through `$gp` (gp 0x8006f40c);
-  - check its later libetc VSync() and its own wait loop;
-  - gate every patch on RR30's words.
+- **SLUS-90049 RR30: Graphics Enhancements and Geometry Correction.** Its
+  routines are recompiled, so their layouts differ: rr_gfx_more's 0x48/0x28
+  back to the course passes' calls are 0x40/0x24 there, the depth shifts
+  use other registers, and Geometry Correction's branch rewrites have to
+  be redone in each routine.
 - **FPS Unlock Type: Interpolated / Real.** Interpolated is what FPS
   Unlock does now. Real would run the game's tick once a field, with
   every per-tick step halved. PAL does not show how, since it does not

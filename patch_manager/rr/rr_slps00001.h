@@ -112,6 +112,10 @@
  * text on the screen */
 #define RRA_TIMEUP           0xdf
 
+/* The race handler's stack frame, which its tail from RRA_PAUSE_TRACK
+ * returns through (rr_stubs.S's rr_draw_scene builds it) */
+#define RRA_PAUSE_FRAME      0x30
+
 /* The first libetc: VSync() keeps no count of vertical blanks (rr_oldetc.h).
  * RRA_VCOUNT and RRA_VSYNC_V are the patch's own words, at the end of
  * struct rr_fps's page, RRA_VSYNC_H the library's count of lines */

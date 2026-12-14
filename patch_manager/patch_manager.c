@@ -466,6 +466,7 @@ static const patch_manager_patch_t scus94300_patches[] = {
 /* The other versions of Ridge Racer: the same patches */
 #include "rr/rr_sces00001_patches.h"
 #include "rr/rr_slps00001_patches.h"
+#include "rr/rr_slus90049_patches.h"
 
 /* ---- Final Fantasy VII (USA), SCUS-94163 -------------------------------
  *
@@ -1538,6 +1539,7 @@ static const patch_manager_game_t patch_manager_games[] = {
    {"SCUS-94300", scus94300_patches, COUNT(scus94300_patches)},
    {"SCES-00001", sces00001_patches, COUNT(sces00001_patches)},
    {"SLPS-00001", slps00001_patches, COUNT(slps00001_patches)},
+   {"SLUS-90049", slus90049_patches, COUNT(slus90049_patches)},
    {"SCUS-94301", scus94301_patches, COUNT(scus94301_patches)},
    {"SLUS-00214", slus00214_patches, COUNT(slus00214_patches)},
    {"SLUS-00324", burning_road_us_patches, COUNT(burning_road_us_patches)},

@@ -112,6 +112,10 @@
  * text on the screen */
 #define RRA_TIMEUP           0xee
 
+/* The race handler's stack frame, which its tail from RRA_PAUSE_TRACK
+ * returns through (rr_stubs.S's rr_draw_scene builds it) */
+#define RRA_PAUSE_FRAME      0x30
+
 /* The game's depth shifts the far block of rr_gfx.c culls at (rr_gfx_cull.S) */
 #ifdef __ASSEMBLER__
 #define RRA_CULL_SITES \
