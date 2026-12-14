@@ -160,8 +160,12 @@ typedef struct patch_manager_value
    unsigned geometry;
    /* For the Real FPS type: the logic ticks the setting's rate, this many
     * to each tick of the game's own (2 for the field at 60); 0 where the
-    * setting has no Real, which is Interpolated. Last, so 0 is left out */
+    * setting has no Real, which is Interpolated */
    unsigned real_den;
+   /* With the Real type: the least CPU clock, percent, where it needs more
+    * than cpu_percent (a whole tick of the game's in each vertical
+    * blank); 0 for cpu_percent. Last, so 0 is left out */
+   unsigned real_cpu_percent;
 } patch_manager_value_t;
 
 /* patch_manager_value_t.geometry. PGXP: the game's patches for it, and

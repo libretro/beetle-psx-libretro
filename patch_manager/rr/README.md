@@ -2,7 +2,8 @@
 
 This directory holds the Patch Manager's code for Ridge Racer, for every
 version of the original game: FPS Unlock (with the game played while it
-loads), Graphics Enhancements and Geometry Correction. Code Optimizations
+loads, and on the Turbo Mode Bonus Disc a Real type), Graphics
+Enhancements and Geometry Correction. Code Optimizations
 needs no code of its own. What each patch does, and the rules every patch
 follows, are in patch_manager.c and AGENTS.md. This file is what is known
 about the versions, how their addresses were found, and what is still
@@ -253,36 +254,107 @@ Enhancements and Geometry Correction (Internal) on, the race going on
 lap after lap without a validation error; buildings past the game's edge
 drawn, the walls' textures straight.
 
+## Real: the Turbo Mode Bonus Disc (SLUS-90049)
+
+FPS Unlock Type = Real, at the settings with a Real (59.83 and 60, and
+49.76 and 50 on a PAL console), runs RR30's race a tick every field. The
+title screen's race, replays and the credits stay Interpolated. The other
+versions have no Real yet: RR30 is the original game's source, so the
+same edits carry over once each version's addresses are matched.
+
+How it is put in:
+
+- A Real group of FPS Unlock (`slus90049_fps_groups`): the race's logic
+  edited for a tick of half the length, its code in patch memory at
+  0x808d0000 (`rr_slus90049_real_code.h`), and a word, 1, at the FPS
+  code's state + 0xff8. `rr_dispatch()` sees that word and runs the race
+  handler every loop, drawing nothing in between; `rr_wait()` then waits
+  one vertical blank. The CD and the sound keep the game's pace: they
+  tick before every other race tick.
+- The group's words must not be FPS Unlock's own words: a patch counts
+  as in only while all of its own words are, and its rate and clocks go
+  with that. Redirecting FPS Unlock's dispatch and wait from the group
+  left the patch "out", the rate at 59.94 and the CPU at 100%.
+- The state + 0xffc word is the race's tick phase, toggled at the race
+  handler's entry. `struct rr_fps` must stay under 0xff8 bytes.
+- A whole race tick in one field needs the CPU at 240% at least (a long
+  drive on the bot never fell behind at 240%, 230% did); Real asks for
+  270% (`real_cpu_percent`), Interpolated's 230% stays as it was.
+- `real/` makes the header: `gen_real.py` from RR30/RIDGE.EXE of the
+  disc, with the edits in `real_edits.py`, routines with words added
+  moved by `reloc.py` (jump tables included), helpers assembled by
+  `asm.py` (mipsel-linux-gnu binutils).
+
+The method (a council of three decided it, 2 to 1): keep RR30's units,
+and change what a tick does, so that two ticks do what one did:
+
+- A step added a tick is halved. Halving rounds by the tick's phase
+  (`(d + phase) >> 1`), so two ticks add exactly d where d holds still.
+- A decay of k a tick becomes sqrt(k) a tick: 0.996 is 0.998, 0.94 is
+  0.97, 143/160 in the air is 151/160, 0.8 and 0.7 of the slides are
+  229/256 and 214/256. A decay whose tail steps by 1 (x 31/32, x 15/16,
+  truncated toward 0) takes half its stock step, rounded by the phase,
+  so the tail still takes a step every two ticks (`dec_helper`).
+- "Move 1/5 of the gap a tick" becomes 1 - sqrt(0.8) of it
+  (x 0x360da3a4 >> 33 in place of x 0x66666667 >> 33).
+- A count of time moves on every other tick only (phase 1): the race's
+  count RACE_FRAME, the time left, the lap's and the race's times, the
+  timers after the race. They keep 30 Hz units, thresholds and the times
+  shown, and an "== N" event (the countdown's sounds) fires once.
+- RR60 is a guide, not the target: it keeps some 30 Hz factors at 60 Hz
+  (the 0.8 and 0.7 decays, the engine's 1/8 and 1/16 smoothing, the
+  pedal's ramp of 25, gp+40's halving), which changes how the game
+  drives. Real keeps the stock game's timing.
+
+What was ported (RR30 addresses):
+
+- The car (0x8006f860): +0x82 gear, +0x84 rpm, +0xa0 velocity, +0xa4 the
+  engine's push, +0xb4 the drive model's state (0 grip, 1 slide,
+  2 recover, 3 wheelspin at the start).
+- Physics, 0x80022540: +0xac's steps, yaw += 3 x yaw rate (halved),
+  position += velocity >> 8 (>> 9), in the air height / 8 and gravity 12
+  (/ 16, 6), the air-time counts (16 to 31, 21 to 41), the decays.
+- Speed, 0x8002046c (jump table at 0x80018138): the engine's push
+  (speed x gear >> 20 or >> 17, now 21 and 18): the velocity is the sum
+  of 0.996 of itself and the push (0x800298f4), so the push is added a
+  tick. The rpm step, the pedal's ramp, the engine's smoothing, the
+  landing boost, the slip the sound reads, gp+40's smoothing, the decays.
+  Its two "time left < 30" stay: the time left keeps stock units.
+- The four drive-model handlers it calls by +0xb4: 0x80029aa8 (grip),
+  0x8002a2a0 (slide: the slide's energy 0x8006f6e4 drains by half of
+  each stock step, the yaw rate gp+824's push and decay, heading += yaw
+  rate / 512), 0x8002a18c (the slide's angle), 0x8002a9b0 (recover:
+  gp+820, gp+832), 0x8002ac68 (wheelspin: its energy 0x8006f6dc).
+- The race handler, 0x8001b9a0: its counts as above; the CPU cars
+  (0x800283e8, all twelve, their contact with the player included) and
+  what flies (0x80034554, 0x80034dc8, 0x80035358) update on phase-1
+  ticks only, at the stock pace (the council, 2 to 1, as a first step:
+  their logic is not understood yet). They are drawn where they last
+  are: never later than the stock game shows them.
+
+What was checked:
+
+- A bot drive of a whole race (12000 frames) from the same state, stock
+  and Real: the distance covered stays within 1.5% at every point and
+  the laps within about a second (stock 1'03"901 and 1'07"700, Real
+  1'04"921 and 1'07"145). The bot steers at the CPU car's trail, so its
+  path itself differs a little between runs.
+- The start: stock's rpm in wheelspin cycles 6180..6770 (the step
+  overshoots), Real's settles at ~7090; Real shifts 1 to 3 where stock
+  goes 1 to 2. Lap times are not changed by more than the above.
+- The race ends, its replay plays (Interpolated), GAME OVER follows.
+- Not yet on hardware.
+
 ## Still to do
 
-- **FPS Unlock Type: Interpolated / Real.** Interpolated is what FPS
-  Unlock does now. Real would run the game's tick once a field, with
-  every per-tick step halved. PAL does not show how, since it does not
-  compensate. RR60 is the reference: Namco's own 60-tick build, compared
-  with RR30 (same compiler) to find what Namco halved. Known so far:
-  - RR60 ticks once a field: its race's counters move by one every
-    field (RR30's every two). The game's own frame wait (RR30's
-    FRAME_WAIT, 0x8006f5cc) is read by the main loop alone: nothing in
-    RR30 scales by it, so every per-tick step is a constant in code.
-  - RR60's player car is at 0x80088880 (RR30's 0x8006f860), the same
-    layout with one word gone before +0x5c, so offsets past it are 4
-    less (+0x5c to +0x58, +0x54 to +0x50, +0x48 to +0x44).
-  - The car's physics: RR30's 0x80022540 (2180 bytes) is RR60's
-    0x800249e8 (2640 bytes), 63% the same instruction for instruction.
-    Where they differ RR60 halves: a speed halved before it is compared
-    with the gear's limit (3500 less the gear times 200), and shifts
-    one more (sra 17 to 18, sra 16 to 17); some constants change too
-    (0x10000 to 0x30000 beside the first of those shifts), not yet
-    understood. 76 places differ in that routine alone.
-  - In a race, 76 of RR30's routines write the game's state (78 of
-    RR60's), drawing among them: each that is logic is to be paired with
-    RR60's and its differences ported, then the result carried to the
-    other versions, which share RR30's source.
-  - Tools: RR60's race is reached from the bonus disc's menu (Turbo
-    Mode, then START): a state with the race started is the reference.
-    An interpreter built with a write watch (the store macros of
-    cpu_run.h calling a hook with the PC) lists which code writes a
-    range, tick by tick; it stays out of the tree.
+- **Real, what is left** (see "Real" above): the camera (0x8001f0a0)
+  and the effects are not read yet: whatever they step a tick, they now
+  step every field; the main loop's count (gp+412) and
+  the race's time 0x8006f5aa drive animations (blinks, the rotor) at
+  30 Hz; the CPU cars and what flies move at 30 Hz, to be ported like
+  the player's car; the random numbers are drawn twice as often, so the
+  CPU cars' choices are not the stock game's; then SCUS-94300, SCES-00001
+  and SLPS-00001.
 - **Turbo Mode Enhancements.** An option shown while Graphics
   Enhancements is on: On/Off, default Off. Its content is the parts of
   RR60's look that can be drawn by the original game's own renderer

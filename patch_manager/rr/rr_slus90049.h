@@ -70,6 +70,9 @@
 #define RRA_RACE_PAUSED      0x8006f64c
 #define RRA_RACE_STATE       0x8006f658
 #define RRA_RACE_FRAME       0x8006f5f4
+/* The Real type's tick phase (rr_slus90049_real_code.h): the last word of
+ * the FPS code's state */
+#define RRA_REAL_PHASE       (RRA_FPS_STATE + 0xffc)
 #define RRA_VIEW             0x800b98c8
 #define RRA_CAM_X            0x800b98c8
 #define RRA_CAM_Y            0x800b98cc

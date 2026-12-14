@@ -33,6 +33,37 @@
 #define RR_BONUS_GEOM_PARAM 0x80820008u
 #define RR_BONUS_GEOM_CODE  0x80820010u
 
+/* The Real FPS type (real/real_edits.py): the race's logic for a tick a
+ * field, its phase in the FPS code's state */
+#include "rr_slus90049_real_code.h"
+typedef char rr_bonus_real_phase_fits[
+   RR_BONUS_REAL_PHASE == RR_BONUS_FPS_STATE + 0xFFCu ? 1 : -1];
+
+/* The settings, as the other versions' with a Real at the console's rate
+ * and 60 (and at 50 on a PAL console): a tick of the race a field, the
+ * whole of it in each, which takes the CPU at 270% (240% is the least a
+ * race was seen to need) */
+static const patch_manager_value_t slus90049_fps_values[] = {
+   {"59.83",  "59.83fps",  2, 0,   0,      230, 1, 0, 0, 0, 2, 270},
+   {"60",     "60fps",     2, 0,   60000,  230, 1, 0, 0, 0, 2, 270},
+   {"90",     "90fps",     3, 0,   90000,  340, 2},
+   {"119.65", "119.65fps", 4, 120, 0,      450, 2},
+   {"119.88", "119.88fps", 4, 0,   119880, 450, 2},
+   {"120",    "120fps",    4, 0,   120000, 450, 2}
+};
+static const patch_manager_value_t slus90049_fps_values_pal[] = {
+   {"49.76",  "49.76fps",  2, 0,   0,      230, 1, 0, 0, 0, 2, 270},
+   {"50",     "50fps",     2, 0,   50000,  230, 1, 0, 0, 0, 2, 270},
+   {"75",     "75fps",     3, 0,   75000,  340, 2},
+   {"99.52",  "99.52fps",  4, 120, 0,      450, 2},
+   {"100",    "100fps",    4, 0,   100000, 450, 2}
+};
+
+static const patch_manager_group_t slus90049_fps_groups[] = {
+   {slus90049_real_writes, COUNT(slus90049_real_writes), {0u, 0u},
+      rr_bonus_real_code, RR_BONUS_REAL_CODE, COUNT(rr_bonus_real_code), 1}
+};
+
 static const patch_manager_write_t slus90049_fps_writes[] = {
    {0x80019684u, RR_BONUS_CD, 0x0C00D7D9u},
    {0x8001968Cu, RR_BONUS_SOUND, 0x0C00D931u},
@@ -195,7 +226,7 @@ static const patch_manager_patch_t slus90049_patches[] = {
       BEETLE_OPT(patch_slus90049_fps),
       "FPS Unlock",
       RR_FPS_INFO,
-      scus94300_fps_values,
+      slus90049_fps_values,
       slus90049_fps_writes,
       rr_bonus_fps_code,
       RR_BONUS_FPS_CODE,
@@ -204,11 +235,13 @@ static const patch_manager_patch_t slus90049_patches[] = {
       NULL, 0,
       COUNT(rr_bonus_fps_code),
       RR_BONUS_FPS_STATE_WORDS,
-      COUNT(scus94300_fps_values),
+      COUNT(slus90049_fps_values),
       COUNT(slus90049_fps_writes),
       NULL, 0, 0,
-      0, rr_fps_values_pal, COUNT(rr_fps_values_pal),
-      NULL, slus90049_shared, COUNT(slus90049_shared)
+      PATCH_MANAGER_FPS_TYPE,
+      slus90049_fps_values_pal, COUNT(slus90049_fps_values_pal),
+      NULL, slus90049_shared, COUNT(slus90049_shared),
+      slus90049_fps_groups, COUNT(slus90049_fps_groups)
    },
    {
       BEETLE_OPT(patch_slus90049_opt),

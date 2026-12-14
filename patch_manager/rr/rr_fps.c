@@ -183,12 +183,25 @@ struct rr_fps
    u32 now;
    u32 kept;      /* obj[now] and fly[now] are where all stands: no handler
                      has run since they were taken */
+#ifdef RRA_REAL_PHASE
+   u32 real;      /* the Real type's race: the handler runs every loop, a
+                     tick of the game's a vertical blank */
+#endif
 };
 #define PREV     rr.obj[rr.now ^ 1]
 #define CUR      rr.obj[rr.now]
 #define PREV_FLY rr.fly[rr.now ^ 1]
 #define CUR_FLY  rr.fly[rr.now]
 typedef char rr_fps_fits[sizeof(struct rr_fps) <= 0x1000 ? 1 : -1];
+#ifdef RRA_REAL_PHASE
+/* The Real type (rr_<serial>_real_code.h; only where the version's header
+ * names its phase, so the others' code stays as it was), in the page's
+ * last two words: nonzero while its words are in (one of them), and its
+ * race tick's phase, 1 on the ticks the race's own counts move */
+typedef char rr_fps_fits_real[sizeof(struct rr_fps) <= 0xff8 ? 1 : -1];
+#define REAL_ON    (*(volatile u32 *)(RRA_REAL_PHASE - 4))
+#define REAL_PHASE (*(volatile u32 *)RRA_REAL_PHASE)
+#endif
 #ifdef RRA_OLD_LIBETC
 /* the count of blanks and what goes with it are the page's last words */
 typedef char rr_fps_fits_count[sizeof(struct rr_fps) <= 0xff0 ? 1 : -1];
@@ -327,6 +340,17 @@ s32 rr_wait(void)
 {
    s32 v;
    u32 p = 0;
+#ifdef RRA_REAL_PHASE
+   /* the Real type's race: the next vertical blank, a tick's length */
+   if (rr.real)
+   {
+      rr_sync(1);
+      rr.owed  = 0;
+      rr.phase = 0;
+      rr.tick  = VCOUNT;
+      return 0x7fff;
+   }
+#endif
    if (rr.active)
       rr_sync(1);
    else if (rr.owed)
@@ -353,15 +377,24 @@ void rr_pad(void)
       PadRead();
 }
 
+/* The Real type's race ticks once a vertical blank: the CD and the sound
+ * keep the game's own pace, ticking before every other one (the one its
+ * phase makes 1, where the race's counts move) */
+#ifdef RRA_REAL_PHASE
+#define rr_own_pace() (!rr.phase && !(rr.real && REAL_PHASE))
+#else
+#define rr_own_pace() (!rr.phase)
+#endif
+
 void rr_cd(void)
 {
-   if (!rr.phase)
+   if (rr_own_pace())
       CdTick();
 }
 
 void rr_sound(void)
 {
-   if (!rr.phase)
+   if (rr_own_pace())
       SoundTick();
 }
 
@@ -935,6 +968,22 @@ static u32 rr_name(void (*handler)(void))
 void rr_dispatch(void (*handler)(void))
 {
    u32 scene;
+
+#ifdef RRA_REAL_PHASE
+   /* The Real type: the race's handler is a tick of the game every
+    * vertical blank, its logic made for a tick of half the length by the
+    * type's own words, its picture the handler's own. The title screen's
+    * race, replays and the credits stay as Interpolated has them */
+   rr.real = REAL_ON && (u32)handler == RaceHandler && rr.n == 2;
+   if (rr.real)
+   {
+      rr.active = 0;
+      rr.phase  = 0;
+      rr.kept   = 0;
+      handler();
+      return;
+   }
+#endif
 
    if (rr_name(handler))
    {

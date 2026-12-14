@@ -2223,6 +2223,10 @@ unsigned patch_manager_cpu_percent(void)
       const patch_manager_value_t *v = pm_value_in(i);
       if (v && v->cpu_percent > percent)
          percent = v->cpu_percent;
+      if (v && v->real_den && pm_fps_real
+            && (pm_game->patches[i].flags & PATCH_MANAGER_FPS_TYPE)
+            && v->real_cpu_percent > percent)
+         percent = v->real_cpu_percent;
    }
    return percent;
 }

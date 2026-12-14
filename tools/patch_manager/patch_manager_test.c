@@ -1154,6 +1154,8 @@ static int unit(const char *serial)
             const patch_manager_group_t *g = &p->groups[j];
             unsigned k;
 
+            /* a Real group goes in with that type only */
+            patch_manager_set_fps_type(g->real != 0);
             check(g->num_writes != 0, "a group has words");
             if (g->code_words)
             {
@@ -1182,6 +1184,12 @@ static int unit(const char *serial)
                uint32_t now = g->writes[k].value;
                uint32_t to  = (now & 0x03FFFFFFu) << 2 | 0x80000000u;
 
+               /* a Real group may edit the game's logic for the shorter
+                * tick in place (rr/real/real_edits.py), and call its own
+                * helpers, leaves that keep every register the game has
+                * live there */
+               if (g->real)
+                  continue;
                check((was >> 26) == 2 || (was >> 26) == 3
                      || (was & 0xFC1FFFFFu) == 8u,
                      "a group's word replaces a jal, a j or a jr");
@@ -1198,8 +1206,9 @@ static int unit(const char *serial)
             frame(ram);
             check(group_is(ram, g, GROUP_OTHER) && !written_calls,
                   "another part where a group goes is left alone");
-            if (g->ready.address == p->param_address
-                  && !(val->param & g->ready.mask))
+            if ((g->real && !val->real_den)
+                  || (g->ready.address == p->param_address
+                     && !(val->param & g->ready.mask)))
             {
                /* a condition on the setting that this one does not
                 * meet: the group stays out */
@@ -1237,6 +1246,7 @@ static int unit(const char *serial)
             check(sites_are(ram, p, 1) && group_is(ram, g, GROUP_PATCHED),
                   "the patch and then its group go in");
          }
+         patch_manager_set_fps_type(0);
 
          /* off: the game's words, the code left */
          patch_manager_select(n, NULL);
@@ -5061,7 +5071,7 @@ static int fps_type_mode(void)
 {
    static const char *const serials[] = {
       "SCUS-94300", "SCUS-94301", "SLUS-00214", "SCUS-94163", "SCUS-94164",
-      "SCUS-94165"
+      "SCUS-94165", "SLUS-90049"
    };
    static const char *const palv[] = {"30", "50", "60", "90", "120"};
    const patch_manager_game_t *lane = patch_manager_find("SLES-Z000Z");
@@ -5081,12 +5091,14 @@ static int fps_type_mode(void)
          continue;
       /* Real is Interpolated wherever no group is checked for it: only
        * the field of the three NTSC releases of the game with the
-       * 0x16xxx serials has one so far */
+       * 0x16xxx serials and Ridge Racer's race on the Turbo Mode Bonus
+       * Disc have one so far */
       patch_manager_set_fps_type(1);
       for (j = 0; j < g->num_patches; j++)
          for (k = 0; k < g->patches[j].num_groups; k++)
             check(!patch_manager_group_real(&g->patches[j].groups[k])
-                  || !strncmp(serials[i], "SCUS-9416", 9),
+                  || !strncmp(serials[i], "SCUS-9416", 9)
+                  || !strcmp(serials[i], "SLUS-90049"),
                   "no group of another game runs as Real yet");
       patch_manager_set_fps_type(0);
       q          = g->patches[0];

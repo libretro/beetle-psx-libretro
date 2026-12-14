@@ -1,0 +1,289 @@
+"""Ridge Racer Turbo Mode Bonus Disc (SLUS-90049, RR30/RIDGE.EXE): the Real
+FPS type's edits of the race's logic for a tick of half the length, in RR30's
+units (see ../README.md, "Real").
+Each routine: (start, end, [edits]). Edit kinds:
+  ('w', addr, new_word, old_word)    the same word count, in place
+  ('blk', addr, [words])             words in place from addr
+  ('jal', addr, helper)              a call of a helper below in place
+  ('ib', addr, [words])              words before addr (branches to addr
+                                     land on them)
+  ('rep', addr, count, [words])      count words from addr replaced by more
+  ('table', addr, count)             a jump table into the routine
+A routine with words added runs from patch memory (reloc.py); its callers
+are pointed there. Comments say what each does, and where RR60 (the
+disc's 60 Hz Ridge Racer) does the same."""
+
+def sra(rd,rt,sa): return (rt<<16)|(rd<<11)|(sa<<6)|0x03
+def srl(rd,rt,sa): return (rt<<16)|(rd<<11)|(sa<<6)|0x02
+def addu(rd,rs,rt): return (rs<<21)|(rt<<16)|(rd<<11)|0x21
+def lui(rt,imm): return (0x0f<<26)|(rt<<16)|imm
+def ori(rt,rs,imm): return (0x0d<<26)|(rs<<21)|(rt<<16)|imm
+V0,V1,A0,A1,A2,T0=2,3,4,5,6,8
+from asm import asm
+
+PHYSICS=(0x80022540,0x80022dc4,[
+   # +0xac's step from the car's state, (v*k)>>17 rounded toward 0:
+   # half a step a tick, >>18 (RR60 0x80024c24/0x80024c38)
+   ('w',0x80022754,lui(V0,3),lui(V0,1)),
+   ('w',0x80022768,sra(V1,V1,0x12),sra(V1,V1,0x11)),
+   # the other branch, (v*k)>>16: >>17, its bias 0x1ffff (RR60 0x80024c54..64)
+   ('w',0x80022784,lui(V0,1),ori(V0,0,0xffff)),
+   ('ib',0x80022788,[ori(V0,V0,0xffff)]),
+   ('w',0x80022790,sra(V1,V1,0x11),sra(V1,V1,0x10)),
+   # yaw (+0x38 of the car, 12 bits) += 3 * yaw rate, capped: half of it a
+   # tick, rounded toward 0 (RR60 0x80024cb4..c8)
+   ('ib',0x800227dc,[srl(V0,V1,31),addu(V1,V1,V0),sra(V1,V1,1)]),
+   # position += velocity (+0x60, +0x68) >> 8 rounded toward 0: >> 9
+   ('w',0x80022818,0x246301ff,0x246300ff),
+   ('w',0x80022820,sra(V1,V1,9),sra(V1,V1,8)),
+   ('w',0x8002283c,0x246301ff,0x246300ff),
+   ('w',0x80022848,sra(V1,V1,9),sra(V1,V1,8)),
+   # in the air: height += vertical speed / 8 -> / 16, gravity 12 -> 6
+   # a tick (RR60 0x80024dc8/0x80024dd0/0x80024de4)
+   ('w',0x800228e0,0x2463000f,0x24630007),
+   ('w',0x800228e8,sra(V1,V1,4),sra(V1,V1,3)),
+   ('w',0x800228fc,0x24420006,0x2442000c),
+   # ticks in the air: a long jump's sound after 16 -> 31 (RR60 0x80024e1c),
+   # its landing effect after 21 -> 41. The air time / 3 kept in gp+716
+   # stays / 3: twice the ticks, so the landing boost it counts down lasts
+   # as long, and the speed routine takes half of it a tick (below)
+   ('w',0x80022934,0x2842001f,0x28420010),
+   ('w',0x8002296c,0x28630029,0x28630015),
+   # the decay of +0x7c (x 0.8 a tick) and of the yaw rate +0xa0 (x 0.7):
+   # their square roots a tick, 229/256 and 214/256, rounded toward 0 as
+   # the division was. RR60 keeps 0.8 and 0.7 at 60 Hz, which halves how
+   # long a slide lasts; this keeps it as the stock game has it
+   ('blk',0x80022d40,asm(['lw $2,88($17)','addiu $5,$0,229','lw $3,72($17)',
+      'mult $2,$5','addiu $6,$0,214','mflo $2','nop','nop','mult $3,$6',
+      'sra $8,$2,31','andi $8,$8,255','addu $2,$2,$8','sra $2,$2,8',
+      'sw $2,88($17)','mflo $3','sra $8,$3,31','andi $8,$8,255',
+      'addu $3,$3,$8','sra $3,$3,8','sw $3,72($17)','nop','nop','nop','nop',
+      'nop'])),
+])
+
+SPEED=(0x8002046c,0x80020fac,[
+   # (a jump table at 0x80018138 points into it: relocated with it)
+   ('table',0x80018138,8),
+   # (its two "time left < 30" stay: the time left keeps 30 Hz units)
+   # the pedal's ramp, 25 a tick to 256: 12 (256 in the same time)
+   ('w',0x8002054c,0x2442fff4,0x2442ffe7),
+   ('w',0x80020568,0x2462000c,0x24620019),
+   # the engine's smoothing of gp+724 toward gp+680, 1/8 or 1/16 of the
+   # gap a tick: 1/16 and 1/32 (RR60 keeps the 30 Hz ones)
+   ('w',0x80020870,0x2442000f,0x24420007),
+   ('w',0x80020878,sra(V0,V0,4),sra(V0,V0,3)),
+   ('w',0x80020884,0x2442001f,0x2442000f),
+   ('w',0x80020888,sra(V0,V0,5),sra(V0,V0,4)),
+   # the landing boost, 20 x gp+716 a tick: 10 x, with gp+716 twice as many
+   # ticks (the speed's delta is halved below, so this is per stock tick)
+   ('w',0x80020c84,0x00031840,0x00031880),
+   # speed += (s2 - s0) / 2 a tick, rounded down on even ticks and up on
+   # odd ones, so two ticks add what one did (RR60 halves it by its
+   # doubled units). jal at the subu's place, the subu in its delay slot
+   ('jal',0x80020c98,'speed_step'),
+   ('w',0x80020c9c,0x02501023,0x00621021),
+   # gp+700 (a slip the sound reads) += |a0| / 2, its decay 0x40000 -> 0x20000
+   ('jal',0x80020984,'slip_step'),
+   ('w',0x80020988,0x00000000,0xaf8302bc),
+   ('w',0x800209a8,lui(V0,0xfffe),lui(V0,0xfffc)),
+   # the engine's push, +0xa4 = (speed x gear) >> 20 (one transmission) or
+   # >> 17 (the other), rounded toward 0: the velocity +0xa0 is the sum of
+   # it and the old velocity (0x800298f4), so it is added a tick. Half a
+   # tick: >> 21 and >> 18, their biases 0x1fffff and 0x3ffff
+   ('w',0x80020cec,lui(V0,0x1f),lui(V0,0xf)),
+   ('w',0x80020d1c,sra(V1,A1,0x15),sra(V1,A1,0x14)),
+   ('w',0x80020d40,lui(V0,3),lui(V0,1)),
+   ('w',0x80020d6c,sra(V1,A1,0x12),sra(V1,A1,0x11)),
+   # +0xa0's decay, x 996/1000 (one transmission) or x 94/100 (the other) a
+   # tick: their square roots, 998/1000 and 97/100 (RR60 0x80022fc8 and
+   # 0x80023020 do the same). ('rep', first, old count, new words)
+   ('rep',0x80020d04,5,asm(['sll $2,$3,10','sll $1,$3,4','subu $2,$2,$1',
+      'sll $1,$3,3','subu $2,$2,$1','sll $1,$3,1','subu $2,$2,$1'])),
+   ('rep',0x80020d54,5,asm(['sll $2,$3,6','sll $1,$3,5','addu $2,$2,$1',
+      'addu $2,$2,$3'])),
+   # in the air +0xa4 x 143/160 a tick: 151/160 (RR60 keeps 143)
+   ('rep',0x80020da0,4,asm(['sll $2,$3,7','sll $1,$3,4','addu $2,$2,$1',
+      'sll $1,$3,3','addu $2,$2,$1','subu $2,$2,$3'])),
+   # gp+40 = (gp+40 + target) / 2 a tick: 1 - 1/sqrt(2) of the gap a tick
+   ('jal',0x80020948,'half_smooth'),
+   ('w',0x8002094c,0x00000000,0x00431021),
+   ('w',0x80020950,0x00000000,0x00021043),
+])
+
+# Helpers in patch memory. Free in the routines that call them: at, t8, t9.
+# The race tick (RACE_FRAME, u16 at 0x8006f5f4) gives the rounding parity.
+REAL_PHASE=0x808c0ffc  # the last word of rr_fps.c's state (rr): the tick's phase, 1 on the tick the race's 30 Hz count moves
+HELPERS={
+ 'speed_step':['lui $1,0x808c','lw $1,0xffc($1)','nop','andi $1,$1,1',
+   'addu $2,$2,$1','sra $2,$2,1','jr $31','addu $2,$3,$2'],
+ 'slip_step':['lui $1,0x808c','lw $1,0xffc($1)','nop','andi $1,$1,1',
+   'addu $2,$2,$1','sra $2,$2,1','addu $3,$3,$2','jr $31','sw $3,700($28)'],
+ 'half_smooth':['lw $25,40($28)','nop','subu $2,$2,$25','subu $2,$2,$25',
+   'sll $24,$2,6','sll $1,$2,3','addu $24,$24,$1','sll $1,$2,1',
+   'addu $24,$24,$1','addu $24,$24,$2','sra $1,$24,31','andi $1,$1,255',
+   'addu $24,$24,$1','sra $24,$24,8','jr $31','addu $2,$25,$24'],
+}
+
+HELPERS.update({
+ # the race handler's count: += the phase (toggled here, a tick), stored
+ # here; v0 for its "== 3" is the count on the tick it moved, else 0xffff
+ 'rf_tick':['lui $1,0x808c','lw $25,0xffc($1)','nop','xori $25,$25,1',
+   'sw $25,0xffc($1)','addu $2,$2,$25','lui $1,0x8007','sh $2,-2572($1)',
+   'addiu $25,$25,-1','andi $25,$25,0xffff','jr $31','or $2,$2,$25'],
+ # v0 -= phase / v0 += phase, at put back as the code left it (0x8007....)
+ 'p_sub':['lui $1,0x808c','lw $1,0xffc($1)','nop','subu $2,$2,$1','jr $31','lui $1,0x8007'],
+ 'p_add':['lui $1,0x808c','lw $1,0xffc($1)','nop','addu $2,$2,$1','jr $31','lui $1,0x8007'],
+ # the count for an "== N" event: as it is on the tick it moved, else 0xffff
+ 'rf_ev_a0':['lui $1,0x808c','lw $1,0xffc($1)','lui $4,0x8007','lhu $4,-2572($4)',
+   'addiu $1,$1,-1','andi $1,$1,0xffff','jr $31','or $4,$4,$1'],
+ 'rf_ev_v1':['lui $1,0x808c','lw $1,0xffc($1)','lui $3,0x8007','lhu $3,-2572($3)',
+   'addiu $1,$1,-1','andi $1,$1,0xffff','jr $31','or $3,$3,$1'],
+})
+
+# The race handler (0x8001b9a0): its count (RACE_FRAME, the countdown's
+# lights and sounds, when the race starts, ends) and the time left and
+# the lap's time move on every other tick, so they keep the stock game's
+# 30 Hz units, thresholds and the times shown; its "== N" events fire
+# once
+RACE=(0x8001b9a0,0x8001c2b0,[
+   ('jal',0x8001b9d0,'rf_tick'),
+   ('w',0x8001b9d8,0x00000000,0xa422f5f4),
+   # paused: the count held (it -= what the entry added)
+   ('jal',0x8001bba8,'p_sub'),
+   # the lap's time
+   ('jal',0x8001bd2c,'p_add'),
+   # the countdown's sounds at 120/150/180/210 (0x8001b800)
+   ('jal',0x8001be18,'rf_ev_a0'),
+   ('w',0x8001be1c,0x00000000,0x9484f5f4),
+   # "== 300"
+   ('jal',0x8001be40,'rf_ev_v1'),
+   ('w',0x8001be44,0x00000000,0x9463f5f4),
+   # the time left, both places
+   ('jal',0x8001bea0,'p_sub'),
+   ('jal',0x8001c058,'p_sub'),
+])
+
+def dec_helper(n,R):
+    # R = v1 decayed by (2^n-1)/2^n over two ticks: |v1| less half its stock
+    # step ceil(|v1|/2^n) a tick, the half rounded by the phase, so the tail
+    # (a step of 1) still takes a step every two ticks as the stock game's did
+    r='$%d'%R
+    return ['sra $24,$3,31','xor $25,$3,$24','subu $25,$25,$24',
+      'addiu $1,$25,%d'%((1<<n)-1),'sra $1,$1,%d'%n,
+      'lui %s,0x808c'%r,'lw %s,0xffc(%s)'%(r,r),'nop','addu $1,$1,%s'%r,'sra $1,$1,1',
+      'subu $25,$25,$1','xor %s,$25,$24'%r,'jr $31','subu %s,%s,$24'%(r,r)]
+HELPERS['dec32_v0']=dec_helper(5,2)
+HELPERS['dec32_a0']=dec_helper(5,4)
+HELPERS['dec16_v0']=dec_helper(4,2)
+PHASE_HALF=asm(['lui $1,0x808c','lw $1,0xffc($1)','nop','addu $2,$2,$1','sra $2,$2,1'])
+
+# "Move 1/5 of the gap a tick" (x 0x66666667 >> 33, toward 0): 1 - sqrt(0.8)
+# of it a tick, x 0x360da3a4 >> 33
+def fifth(lui_at, reg):
+    return [('w',lui_at,0x3c000000|(reg<<16)|0x360d,0x3c000000|(reg<<16)|0x6666),
+            ('w',lui_at+4,0x34000000|(reg<<21)|(reg<<16)|0xa3a4,0x34000000|(reg<<21)|(reg<<16)|0x6667)]
+
+# The drive-model handlers the speed routine calls by the car's state
+# (+0xb4): 0 grip, 1 sliding, 2 recovering, 3 wheelspin at the start
+H_GRIP=(0x80029aa8,0x80029de4,fifth(0x80029ad8,3)+[
+   # the ticks the slide's trigger has been held: every other tick
+   ('jal',0x80029dac,'p_add'),
+])
+H_SLIDE=(0x8002a2a0,0x8002a9b0,[
+   # the slide's energy (0x8006f6e4) drained by half of each stock step:
+   ('w',0x8002a3bc,0x246301ff,0x246300ff),
+   ('w',0x8002a3c8,sra(V1,V1,9),sra(V1,V1,8)),
+   ('w',0x8002a408,0x00031840,0x00031880),
+   # the yaw rate gp+824's push from the steering, half a tick
+   ('w',0x8002a490,0x001010c0,0x00101100),
+   # its decay x 31/32 (dec32), and the turn toward the course it gets
+   # added: half a tick, rounded by the phase
+   ('jal',0x8002a4d8,'dec32_v0'),
+   ('w',0x8002a4dc,0,0x00431023),
+   ('w',0x8002a4e0,0,0x04410002),
+   ('w',0x8002a4e8,0,0x2442001f),
+   ('w',0x8002a4f4,0,0x00021143),
+   ('ib',0x8002a508,PHASE_HALF),
+   ('w',0x8002a520,sra(V0,V0,2),sra(V0,V0,1)),
+   # heading += yaw rate / 256 a tick: / 512
+   ('w',0x8002a56c,0x246301ff,0x246300ff),
+   ('w',0x8002a574,sra(V1,V1,9),sra(V1,V1,8)),
+   # the energy: -64 a tick, the angle's square >> 16, the gap / 64, the
+   # speed under half of +0x9c / 8, +0xca x 4: each half
+   ('w',0x8002a590,0x2442ffe0,0x2442ffc0),
+   ('w',0x8002a5cc,sra(V0,A0,0x11),sra(V0,A0,0x10)),
+   ('w',0x8002a5e0,sra(V0,A1,7),sra(V0,A1,6)),
+   ('w',0x8002a5e4,0x24a5007f,0x24a5003f),
+   ('w',0x8002a5e8,sra(V0,A1,7),sra(V0,A1,6)),
+   ('w',0x8002a620,0x2442000f,0x24420007),
+   ('w',0x8002a624,sra(V0,V0,4),sra(V0,V0,3)),
+   ('w',0x8002a640,0x00021040,0x00021080),
+   # out of energy: the yaw rate x 15/16 a tick (dec16)
+   ('jal',0x8002a660,'dec16_v0'),
+   ('w',0x8002a664,0,0x00431023),
+   ('w',0x8002a668,0,0x04410002),
+   ('w',0x8002a670,0,0x2442000f),
+   ('w',0x8002a674,0,0x00021103),
+])
+# the slide angle +0xa8 toward its target, 1/5 a tick (0x8002a18c)
+H_SLIDE_ANGLE=(0x8002a18c,0x8002a2a0,fifth(0x8002a25c,3))
+H_RECOVER=(0x8002a9b0,0x8002ac68,fifth(0x8002a9dc,3)+[
+   ('jal',0x8002abd4,'p_add'),
+   # gp+820 and gp+832 x 31/32 a tick (dec32): it ends when both are 0
+   ('jal',0x8002abf8,'dec32_a0'),
+   ('w',0x8002abfc,0,0x00431023),
+   ('w',0x8002ac00,0,0x04410002),
+   ('w',0x8002ac08,0,0x2442001f),
+   ('w',0x8002ac10,0,0x00022143),
+   ('jal',0x8002ac18,'dec32_v0'),
+   ('w',0x8002ac1c,0,0x00431023),
+   ('w',0x8002ac20,0,0x04410002),
+   ('w',0x8002ac28,0,0x2442001f),
+   ('w',0x8002ac2c,0,0x00021143),
+])
+H_SPIN=(0x8002ac68,0x8002aed0,fifth(0x8002ac94,3)+[
+   # the wheelspin's energy (0x8006f6dc) less +0xca and +0xc8 + 8 a tick:
+   # half of each
+   ('ib',0x8002adfc,[sra(V0,V0,1)]),
+   ('ib',0x8002ae0c,[sra(1,16,1)]),
+   ('w',0x8002ae0c,0x00411023,0x00501023),
+])
+
+# The CPU cars (0x800283e8, all twelve, their contact with the player
+# included) update on the phase-1 ticks only: stock behaviour at 30 Hz,
+# drawn where they last are (council 2-1, 2026-12-14: port them later)
+def gate(target):
+    # on to target when the phase is 1, else back
+    return ['raw',0x3c01808c,0x8c210ffc,0x00000000,0x10200003,
+      0x00000000,0x08000000|((target>>2)&0x03ffffff),0x00000000,0x03e00008,0x00000000]
+HELPERS['cpu_gate']=gate(0x800283e8)
+# What flies over the course (the helicopter, the airliner, the rest),
+# moved by these once a tick: on the phase-1 ticks, as the CPU cars
+HELPERS['fly_gate1']=gate(0x80034554)
+HELPERS['fly_gate2']=gate(0x80034dc8)
+HELPERS['fly_gate3']=gate(0x80035358)
+RACE[2].append(('jal',0x8001c554,'cpu_gate'))
+RACE[2].extend([('jal',0x8001c5a0,'fly_gate1'),('jal',0x8001c5a8,'fly_gate2'),
+   ('jal',0x8001c5b0,'fly_gate3')])
+HELPERS.update({
+ 'p_sub_v1':['lui $1,0x808c','lw $1,0xffc($1)','nop','subu $3,$3,$1','jr $31','lui $1,0x8007'],
+ 'p_add_v1':['lui $1,0x808c','lw $1,0xffc($1)','nop','addu $3,$3,$1','jr $31','lui $1,0x8007'],
+ # 0x8006f5ce + 1 - phase into v1: the handler's "v0 = v1 - 1" stores it
+ # less the phase
+ 'ld_f5ce':['lui $3,0x8007','lhu $3,-2610($3)','lui $1,0x808c','lw $1,0xffc($1)',
+   'addiu $3,$3,1','jr $31','subu $3,$3,$1'],
+ # a0 = the lap's ticks (+0xdc[lap]) + phase
+ 'lap_tick':['lw $4,220($16)','lui $1,0x808c','lw $1,0xffc($1)','nop','jr $31','addu $4,$4,$1'],
+})
+RACE[2].extend([
+   # a timer (0x8006f5ce) counted down while not 0
+   ('jal',0x8001bd40,'ld_f5ce'),
+   ('w',0x8001bd44,0,0x9463f5ce),
+   # the lap's own time (+0xdc[lap]) and the race's (0x8006f5c4)
+   ('jal',0x8001c074,'lap_tick'),
+   ('w',0x8001c07c,0,0x24840001),
+   ('jal',0x8001c094,'p_add_v1'),
+   # the count down 0x8006f63c after the race (twice)
+   ('jal',0x8001c124,'p_sub'),
+   ('jal',0x8001c1b0,'p_sub_v1'),
+])
