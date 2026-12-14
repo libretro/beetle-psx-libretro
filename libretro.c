@@ -1776,6 +1776,8 @@ void ForceEventUpdates(const int32_t timestamp)
 
    PSX_SetEventNT(PSX_EVENT_FIO, FrontIO_Update(PSX_FIO, timestamp));
 
+   PSX_SetEventNT(PSX_EVENT_SIO, SIO_Update(timestamp));
+
    CPU_SetEventNT(FirstRealEventTS());
 }
 
@@ -1832,6 +1834,9 @@ bool MDFN_FASTCALL PSX_EventHandler(const int32_t timestamp)
             break;
          case PSX_EVENT_FIO:
             nt = FrontIO_Update(PSX_FIO, e->event_time);
+            break;
+         case PSX_EVENT_SIO:
+            nt = SIO_Update(e->event_time);
             break;
       }
 
@@ -7361,12 +7366,18 @@ bool retro_load_game(const struct retro_game_info *info)
          VCD_SetMode(VCD_MODE_OFF);
    }
 
+   /* the link cable, where the frontend has a link bus for this console:
+    * plugged into the serial port, and joined by the frontend */
+   if (ret && sio_link_init(environ_cb))
+      sio_link_attach(content_is_pal && !fast_pal);
+
    compatibility_runtime_ready = ret;
    return ret;
 }
 
 void retro_unload_game(void)
 {
+   sio_link_detach();
    PGXP_StateEnable(false);
    VCD_SetMode(VCD_MODE_OFF);
    VCD_Reset();
@@ -7745,12 +7756,16 @@ void retro_run(void)
 
    Running = -1;
    RunningNT = -1;
+   /* the link cable's frame-start advance, before anything runs */
+   sio_link_frame_begin();
    CPU_SetEventNT(FirstRealEventTS());
    timestamp = CPU_Run(PSX_CPU, timestamp);
 
    assert(timestamp);
 
    ForceEventUpdates(timestamp);
+   /* and its frame-end publish */
+   sio_link_frame_end(timestamp);
 
    GPU_ThreadFrameEnd();
 

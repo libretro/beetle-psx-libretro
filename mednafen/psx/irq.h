@@ -14,6 +14,7 @@ enum
  IRQ_TIMER_1    = 5,
  IRQ_TIMER_2    = 6,
  IRQ_SIO        = 7,
+ IRQ_SIO1       = 8,
  IRQ_SPU        = 9,
  IRQ_PIO        = 10
 };
