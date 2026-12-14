@@ -61,6 +61,12 @@ extern u32 ff[];
  * held (the walk's ramp to a run) */
 #define HELD     (*(volatile u32 *)0x8009c6d8u)
 #define KEEP_HELD (*(volatile u32 *)0x80809104u)
+#define RL_FRAME 0x62u       /* in an actor's record: its animation's frame */
+#define RL_FRAME_MAX 0x40    /* the most a tick steps it */
+#define RL_DROP0 0x800e42d8u   /* the rain's 64 drops, 0x18 each, +0x16 is 1 */
+#define RL_DROPS 64u
+#define RL_DROP_SIZE 0x18u
+#define RL_DROP_ON 0x16u
 #define CUT_POS  (64 << 12)                      /* an actor's place moved
                                                   * further: a cut */
 
@@ -90,6 +96,12 @@ static u32 rl_why(void)
       return 6;
    if (ACTORS < 1 || ACTORS > RL_MAX)
       return 7;
+   /* the rain's drops are stepped by the drawing, which a Real tick would
+    * do again: any drop on, the game's own ticks (not seen outside the
+    * one rain state, with its menu open) */
+   for (i = 0; i < RL_DROPS; i++)
+      if (*(volatile u16 *)(RL_DROP0 + i * RL_DROP_SIZE + RL_DROP_ON) == 1)
+         return 8;
    return 0;
 }
 
@@ -197,8 +209,15 @@ void rl_post(void)
       volatile s32 *at = (volatile s32 *)(ENT_BASE + i * ENT_SIZE + 12u);
       const volatile s32 *was = (const volatile s32 *)((u32)KEEP
             + i * ENT_SIZE + 12u);
+      volatile u16 *fr = (volatile u16 *)(ENT_BASE + i * ENT_SIZE + RL_FRAME);
+      u16 fr0 = *(const volatile u16 *)((u32)KEEP + i * ENT_SIZE + RL_FRAME);
+      s32 fd = (s32)(s16)(*fr - fr0);
       s32 d[3];
       int cut = 0;
+      /* the animation's frame (sixteenths of one) goes on in proportion
+       * too: a step of the game's own, not a jump to another animation */
+      if (fd > 0 && fd <= RL_FRAME_MAX)
+         *fr = (u16)(fr0 + fd * (s32)done / (s32)den);
       for (k = 0; k < 3; k++)
       {
          d[k] = at[k] - was[k];
