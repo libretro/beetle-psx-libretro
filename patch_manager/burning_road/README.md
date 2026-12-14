@@ -407,8 +407,8 @@ the USA disc) and drives into lap 2 by frame 8400 on every version.
 Values ON (Internal) and ON (PGXP), as Ridge Racer's. Internal sets
 PGXP's own options aside and turns on the core's per-game correction
 (`PATCH_MANAGER_GEOMETRY_INTERNAL`: `PGXP_MODE_PATCH`, texture
-correction, NCLIP); PGXP leaves it to PGXP's options. The patch writes
-nothing into the game yet.
+correction, NCLIP); PGXP leaves it to PGXP's options. Either value's
+writes make the copies of a split face's corners through the GTE (below).
 
 What the core follows: a screen position stored from the GTE (SWC2 of
 SXY0..2) carries its precise vertex to memory, and the GPU finds it
@@ -431,10 +431,36 @@ How Burning Road draws its track (USA addresses):
   `0x80047ad8`, `0x800476d8` and `0x80047f58`. Those project every
   midpoint with RTPT and store it with SWC2.
 - The split's outer corners reach the divider's work area through CPU
-  halfword copies (`lhu`/`sh` from the primitive into `0x8005ab5c`), and
-  the leaves copy every corner into their primitive with `lw`/`sw`
-  (`0x80047a54` and the other leaf routines). Those corners are found by
-  their value.
+  halfword copies (`lhu`/`sh` from the primitive, `$t3`, into
+  `0x8005ab5c`), and the leaves copy every corner into their primitive
+  with `lw`/`sw` (`0x80047a54` and the other leaf routines). A corner
+  copied so is no longer known for the vertex it is, and is found by its
+  value.
+
+The writes (59 words a version, `geometry_rows` in `generate.py`) make
+both copies through the GTE, in place and in as many instructions:
+
+- at the track's five calls of a divider (USA `0x80020c20`, `0x80021114`,
+  `0x8002158c`, `0x80021b34`, `0x800220d4`), a corner's `sh x, d(base)`
+  becomes `lwc2 12, source($t3)` and its `sh y, d+2(base)` becomes
+  `swc2 12, d(base)`. The `lhu` that fed them stay: the last call also
+  keeps the halves in `$gp` words. Two of the `swc2` are in the call's
+  delay slot;
+- the three leaves' `lw`/`sw` of the corners become `lwc2`/`swc2` of
+  SXY0..2 (USA `0x80047a8c`, `0x80047f04`, `0x80048428`). The two with
+  four corners send the fourth through SXY0 once the first is stored;
+  no store follows its load by less than two instructions.
+
+SXY0..2 are free there: after a call the track routine loads the next
+face's vertices and projects them before it reads a screen position,
+and a divider projects its midpoints after its own loads. The midpoints
+were stored with SWC2 already, so every corner of a split face is now
+followed. Main RAM after a race is the same with and without the writes
+but for the written words (USA, Japan: menu, Championship, 5000 frames
+at 120), and of 19 pictures compared along a Vulkan run 17 are the
+same and 2 differ in a few pixels. Of the corners sent in a Vulkan run
+from the menu into a race, those found by their value went from 5.3
+million to 0.58 million (17.6 million followed).
 
 Driven on all three versions with Internal (USA and Europe at 4:3,
 Japan at 16:9): the track's and the cliffs' textures are in
@@ -442,9 +468,6 @@ perspective, and nothing tears or spikes over two laps.
 
 Still to do, as Ridge Racer's has them:
 
-- the leaves' and the split's corner copies through the GTE
-  (`lwc2`/`swc2` through SXY0), so that every corner is followed and none
-  is matched by its pixel;
 - fewer polygons: a face the game splits only to hide the texture warp
   drawn whole, keeping the split where a face reaches behind the camera
   or past the GPU's size limit;

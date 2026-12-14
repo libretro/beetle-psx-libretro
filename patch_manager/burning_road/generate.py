@@ -48,6 +48,31 @@ MENU_SUBMITS = 7
 VERSIONS = {
     'us': {
         'serial': 'SLUS-00324',
+        # Geometry Correction: the dividers' three leaves (the first of
+        # each one's corner loads) and, for the track's five calls of a
+        # divider, each corner's two halfword stores into the work area
+        # with the offset in the primitive ($t3) it comes from
+        'geom_leaves': (0x80047a8c, 0x80047f04, 0x80048428),
+        'geom_corners': (
+            (0x80020b8c, 0xa6220010, 0x80020b98, 0xa6220012, 8),
+            (0x80020ba4, 0xa6220028, 0x80020bb0, 0xa622002a, 12),
+            (0x80020bbc, 0xa6220040, 0x80020bc8, 0xa6220042, 16),
+            (0x80020bd4, 0xa6220058, 0x80020be4, 0xa622005a, 20),
+            (0x800210a0, 0xa622001c, 0x800210ac, 0xa622001e, 8),
+            (0x800210b8, 0xa6220034, 0x800210c4, 0xa6220036, 16),
+            (0x800210d0, 0xa622004c, 0x80021118, 0xa627004e, 24),
+            (0x80021520, 0xa622001c, 0x8002152c, 0xa622001e, 8),
+            (0x80021538, 0xa6220034, 0x80021544, 0xa6220036, 16),
+            (0x80021550, 0xa622004c, 0x80021590, 0xa627004e, 24),
+            (0x80021aa4, 0xa6220010, 0x80021ab0, 0xa6220012, 8),
+            (0x80021abc, 0xa6220028, 0x80021ac8, 0xa622002a, 16),
+            (0x80021ad4, 0xa6220040, 0x80021ae0, 0xa6220042, 24),
+            (0x80021aec, 0xa6220058, 0x80021b38, 0xa628005a, 32),
+            (0x80022020, 0xa6890010, 0x8002202c, 0xa6880012, 8),
+            (0x80022038, 0xa6870028, 0x80022044, 0xa686002a, 16),
+            (0x80022050, 0xa6850040, 0x80022074, 0xa6820042, 24),
+            (0x80022088, 0xa6830058, 0x800220c4, 0xa682005a, 32),
+        ),
         'defs': {
             'BR_OT_FIRST': 0x800b9948, 'BR_PRIM_FIRST': 0x8005d680,
             'BR_PRIM_CURSOR': 0x8005a848, 'BR_DRAW_OT': 0x8004917c,
@@ -128,6 +153,31 @@ VERSIONS = {
     },
     'eu': {
         'serial': 'SLES-00345',
+        # Geometry Correction: the dividers' three leaves (the first of
+        # each one's corner loads) and, for the track's five calls of a
+        # divider, each corner's two halfword stores into the work area
+        # with the offset in the primitive ($t3) it comes from
+        'geom_leaves': (0x80047870, 0x80047ce8, 0x8004820c),
+        'geom_corners': (
+            (0x80020ca8, 0xa6220010, 0x80020cb4, 0xa6220012, 8),
+            (0x80020cc0, 0xa6220028, 0x80020ccc, 0xa622002a, 12),
+            (0x80020cd8, 0xa6220040, 0x80020ce4, 0xa6220042, 16),
+            (0x80020cf0, 0xa6220058, 0x80020d00, 0xa622005a, 20),
+            (0x800211bc, 0xa622001c, 0x800211c8, 0xa622001e, 8),
+            (0x800211d4, 0xa6220034, 0x800211e0, 0xa6220036, 16),
+            (0x800211ec, 0xa622004c, 0x80021234, 0xa627004e, 24),
+            (0x8002163c, 0xa622001c, 0x80021648, 0xa622001e, 8),
+            (0x80021654, 0xa6220034, 0x80021660, 0xa6220036, 16),
+            (0x8002166c, 0xa622004c, 0x800216ac, 0xa627004e, 24),
+            (0x80021bc0, 0xa6220010, 0x80021bcc, 0xa6220012, 8),
+            (0x80021bd8, 0xa6220028, 0x80021be4, 0xa622002a, 16),
+            (0x80021bf0, 0xa6220040, 0x80021bfc, 0xa6220042, 24),
+            (0x80021c08, 0xa6220058, 0x80021c54, 0xa628005a, 32),
+            (0x8002213c, 0xa6890010, 0x80022148, 0xa6880012, 8),
+            (0x80022154, 0xa6870028, 0x80022160, 0xa686002a, 16),
+            (0x8002216c, 0xa6850040, 0x80022190, 0xa6820042, 24),
+            (0x800221a4, 0xa6830058, 0x800221e0, 0xa682005a, 32),
+        ),
         'defs': {
             'BR_OT_FIRST': 0x800b9708, 'BR_PRIM_FIRST': 0x8005d440,
             'BR_PRIM_CURSOR': 0x8005a608, 'BR_DRAW_OT': 0x80048f60,
@@ -208,6 +258,31 @@ VERSIONS = {
     },
     'jp': {
         'serial': 'SLPS-00518',
+        # Geometry Correction: the dividers' three leaves (the first of
+        # each one's corner loads) and, for the track's five calls of a
+        # divider, each corner's two halfword stores into the work area
+        # with the offset in the primitive ($t3) it comes from
+        'geom_leaves': (0x800490dc, 0x80049554, 0x80049a78),
+        'geom_corners': (
+            (0x80020b80, 0xa6220010, 0x80020b8c, 0xa6220012, 8),
+            (0x80020b98, 0xa6220028, 0x80020ba4, 0xa622002a, 12),
+            (0x80020bb0, 0xa6220040, 0x80020bbc, 0xa6220042, 16),
+            (0x80020bc8, 0xa6220058, 0x80020bd8, 0xa622005a, 20),
+            (0x80021094, 0xa622001c, 0x800210a0, 0xa622001e, 8),
+            (0x800210ac, 0xa6220034, 0x800210b8, 0xa6220036, 16),
+            (0x800210c4, 0xa622004c, 0x8002110c, 0xa627004e, 24),
+            (0x80021514, 0xa622001c, 0x80021520, 0xa622001e, 8),
+            (0x8002152c, 0xa6220034, 0x80021538, 0xa6220036, 16),
+            (0x80021544, 0xa622004c, 0x80021584, 0xa627004e, 24),
+            (0x80021a98, 0xa6220010, 0x80021aa4, 0xa6220012, 8),
+            (0x80021ab0, 0xa6220028, 0x80021abc, 0xa622002a, 16),
+            (0x80021ac8, 0xa6220040, 0x80021ad4, 0xa6220042, 24),
+            (0x80021ae0, 0xa6220058, 0x80021b2c, 0xa628005a, 32),
+            (0x80022014, 0xa6890010, 0x80022020, 0xa6880012, 8),
+            (0x8002202c, 0xa6870028, 0x80022038, 0xa686002a, 16),
+            (0x80022044, 0xa6850040, 0x80022068, 0xa6820042, 24),
+            (0x8002207c, 0xa6830058, 0x800220b8, 0xa682005a, 32),
+        ),
         'defs': {
             'BR_OT_FIRST': 0x800bafb8, 'BR_PRIM_FIRST': 0x8005ecf0,
             'BR_PRIM_CURSOR': 0x8005beb0, 'BR_DRAW_OT': 0x8004a7cc,
@@ -293,6 +368,64 @@ VERSIONS = {
 
 def jal(address):
     return 0x0c000000 | ((address >> 2) & 0x03ffffff)
+
+
+def lw(rt, off, base):
+    return 0x8c000000 | (base << 21) | (rt << 16) | off
+
+
+def sw(rt, off, base):
+    return 0xac000000 | (base << 21) | (rt << 16) | off
+
+
+def lwc2(reg, off, base):
+    return 0xc8000000 | (base << 21) | (reg << 16) | off
+
+
+def swc2(reg, off, base):
+    return 0xe8000000 | (base << 21) | (reg << 16) | off
+
+
+def geometry_rows(v):
+    """Every corner the track's dividers copy with the CPU, copied
+    through SXY0..2 instead (see the README's Geometry Correction)."""
+    a0, t0, t1, t2, t3, t4, t5, t6, t7, t8 = 4, 8, 9, 10, 11, 12, 13, 14, 15, 24
+    ft3, f4, ft4 = v['geom_leaves']
+    leaves = (
+        (ft3,
+         (lw(t4, 16, t0), lw(t5, 16, t1), lw(t6, 16, t2),
+          sw(t4, 8, a0), sw(t5, 16, a0), sw(t6, 24, a0)),
+         (lwc2(12, 16, t0), lwc2(13, 16, t1), lwc2(14, 16, t2),
+          swc2(12, 8, a0), swc2(13, 16, a0), swc2(14, 24, a0))),
+        # four corners through three registers: the fourth goes through
+        # SXY0 once the first is stored
+        (f4,
+         (lw(t4, 16, t0), lw(t5, 16, t1), lw(t6, 16, t2), lw(t7, 16, t3),
+          sw(t8, 4, a0),
+          sw(t4, 8, a0), sw(t5, 12, a0), sw(t6, 16, a0), sw(t7, 20, a0)),
+         (lwc2(12, 16, t0), lwc2(13, 16, t1), lwc2(14, 16, t2), sw(t8, 4, a0),
+          swc2(12, 8, a0), swc2(13, 12, a0), lwc2(12, 16, t3),
+          swc2(14, 16, a0), swc2(12, 20, a0))),
+        (ft4,
+         (lw(t4, 16, t0), lw(t5, 16, t1), lw(t6, 16, t2), lw(t7, 16, t3),
+          sw(t4, 8, a0), sw(t5, 16, a0), sw(t6, 24, a0), sw(t7, 32, a0)),
+         (lwc2(12, 16, t0), lwc2(13, 16, t1), lwc2(14, 16, t2),
+          swc2(12, 8, a0), lwc2(12, 16, t3),
+          swc2(13, 16, a0), swc2(14, 24, a0), swc2(12, 32, a0))),
+    )
+    rows = []
+    for pc_x, old_x, pc_y, old_y, source in v['geom_corners']:
+        # sh x, d(base); sh y, d+2(base): lwc2 12, source($t3) in the
+        # first's place and swc2 12, d(base) in the second's
+        base, d = (old_x >> 21) & 31, old_x & 0xffff
+        assert old_x >> 26 == 0x29 and old_y >> 26 == 0x29
+        assert (old_y >> 21) & 31 == base and old_y & 0xffff == d + 2
+        assert pc_y - pc_x >= 8
+        rows.append((pc_x, lwc2(12, source, t3), old_x))
+        rows.append((pc_y, swc2(12, d, base), old_y))
+    for pc, old, new in leaves:
+        rows += [(pc + 4 * k, n, o) for k, (o, n) in enumerate(zip(old, new)) if o != n]
+    return rows
 
 
 def widescreen_hooks(v):
@@ -464,6 +597,10 @@ def main():
                           jal(fd['BR_HUD_DIGIT'])),
                          (time_sites[1], jal(fsyms['br_entry_time_ones']),
                           jal(fd['BR_HUD_DIGIT']))])
+        geometry = geometry_rows(v)
+        for pc, _, old in geometry:
+            check(version, pc, old)
+        lines += writes(prefix + '_geometry_writes', geometry)
         road = []
         for pc in v['road']:
             check(version, pc, ROAD_OLD)

@@ -1276,12 +1276,12 @@ static const patch_manager_patch_t burning_road_##v##_patches[] = { \
       "Geometry Correction", \
       BR_GEOMETRY_INFO, \
       burning_road_geometry_values, \
-      NULL, \
+      burning_road_##v##_geometry_writes, \
       NULL, 0, 0, 0, \
       NULL, 0, \
       0, 0, \
       COUNT(burning_road_geometry_values), \
-      0 \
+      COUNT(burning_road_##v##_geometry_writes) \
    }, \
    { \
       BEETLE_OPT(patch_burning_road_save_overwrite), \

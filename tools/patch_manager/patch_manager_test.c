@@ -547,6 +547,50 @@ static void patch_memory_test(uint8_t *ram, const patch_manager_game_t *game)
    patch_manager_set_game(NULL);
 }
 
+/* Burning Road's Geometry Correction makes the copies of a split face's
+ * corners through SXY0..2 in place (generate.py's geometry_rows): 59
+ * words, each a lwc2 or swc2 of one of the three, or a store moved up
+ * to make room; and what a swc2 stores was loaded by a lwc2 two words
+ * before it at least, the load's delay being one */
+static void geometry_copies_test(const patch_manager_game_t *game)
+{
+   const patch_manager_patch_t *geometry = patch_named(game, "_geometry");
+   unsigned i, j, ok = geometry && geometry->num_writes == 59;
+   for (i = 0; ok && i < geometry->num_writes; i++)
+   {
+      const patch_manager_write_t *w = &geometry->writes[i];
+      uint32_t op  = w->value >> 26;
+      uint32_t reg = (w->value >> 16) & 31;
+      if (op != 0x32 && op != 0x3A)
+      {
+         /* the store that moved: one of the words taken out */
+         for (j = 0; j < geometry->num_writes; j++)
+            if (geometry->writes[j].original == w->value)
+               break;
+         ok = j < geometry->num_writes && op == 0x2B;
+         continue;
+      }
+      if (reg < 12 || reg > 14)
+         ok = 0;
+      if (op == 0x3A)
+      {
+         const patch_manager_write_t *load = NULL;
+         for (j = 0; j < geometry->num_writes; j++)
+         {
+            const patch_manager_write_t *q = &geometry->writes[j];
+            if (q->value >> 26 == 0x32 && ((q->value >> 16) & 31) == reg
+                  && q->address < w->address
+                  && (!load || q->address > load->address))
+               load = q;
+         }
+         if (!load || w->address - load->address < 8
+               || w->address - load->address > 0x60)
+            ok = 0;
+      }
+   }
+   check(ok, "Burning Road's corner copies go through SXY0..2");
+}
+
 static int unit(const char *serial)
 {
    const patch_manager_game_t *game = patch_manager_find(serial);
@@ -564,7 +608,10 @@ static int unit(const char *serial)
    check(!patch_manager_find("XXXX-00000"), "an unknown serial has no patches");
    if (!strcmp(serial, "SLUS-00324") || !strcmp(serial, "SLES-00345")
          || !strcmp(serial, "SLPS-00518"))
+   {
       patch_memory_test(ram, game);
+      geometry_copies_test(game);
+   }
 
    /* Wipeout's Graphics Enhancements: with FPS Unlock the GPU must draw at
     * least four times as fast as the console's, or the game falls behind
