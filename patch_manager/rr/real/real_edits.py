@@ -173,13 +173,23 @@ PHASE_HALF=asm(['lui $1,0x808c','lw $1,0xffc($1)','nop','addu $2,$2,$1','sra $2,
 
 # "Move 1/5 of the gap a tick" (x 0x66666667 >> 33, toward 0): 1 - sqrt(0.8)
 # of it a tick, x 0x360da3a4 >> 33
-def fifth(lui_at, reg):
-    return [('w',lui_at,0x3c000000|(reg<<16)|0x360d,0x3c000000|(reg<<16)|0x6666),
-            ('w',lui_at+4,0x34000000|(reg<<21)|(reg<<16)|0xa3a4,0x34000000|(reg<<21)|(reg<<16)|0x6667)]
+# rounded to the nearest, not toward 0: toward 0 the smaller step stops
+# short of a gap under 10 (the stock step under 5), which held the
+# heading back a field or two at the start of every turn. Rounded, it
+# moves from a gap of 5 as the stock step does. round_at: the sra of the
+# high word and the subu after it, with their registers
+def fifth(lui_at, reg, round_at=None, rd=5, rs=3):
+    e=[('w',lui_at,0x3c000000|(reg<<16)|0x360d,0x3c000000|(reg<<16)|0x6666),
+       ('w',lui_at+4,0x34000000|(reg<<21)|(reg<<16)|0xa3a4,0x34000000|(reg<<21)|(reg<<16)|0x6667)]
+    if round_at:
+        sra_at, subu_at = round_at
+        e+=[('w',sra_at,0x24000000|(rs<<21)|(rd<<16)|1,sra(rd,rs,1)),
+            ('w',subu_at,sra(rd,rd,1),(rd<<21)|(2<<16)|(rd<<11)|0x23)]
+    return e
 
 # The drive-model handlers the speed routine calls by the car's state
 # (+0xb4): 0 grip, 1 sliding, 2 recovering, 3 wheelspin at the start
-H_GRIP=(0x80029aa8,0x80029de4,fifth(0x80029ad8,3)+[
+H_GRIP=(0x80029aa8,0x80029de4,fifth(0x80029ad8,3,(0x80029af0,0x80029af8))+[
    # the ticks the slide's trigger has been held: every other tick
    ('jal',0x80029dac,'p_add'),
 ])
@@ -220,8 +230,8 @@ H_SLIDE=(0x8002a2a0,0x8002a9b0,[
    ('w',0x8002a674,0,0x00021103),
 ])
 # the slide angle +0xa8 toward its target, 1/5 a tick (0x8002a18c)
-H_SLIDE_ANGLE=(0x8002a18c,0x8002a2a0,fifth(0x8002a25c,3))
-H_RECOVER=(0x8002a9b0,0x8002ac68,fifth(0x8002a9dc,3)+[
+H_SLIDE_ANGLE=(0x8002a18c,0x8002a2a0,fifth(0x8002a25c,3,(0x8002a274,0x8002a278),4,6))
+H_RECOVER=(0x8002a9b0,0x8002ac68,fifth(0x8002a9dc,3,(0x8002a9f4,0x8002a9fc))+[
    ('jal',0x8002abd4,'p_add'),
    # gp+820 and gp+832 x 31/32 a tick (dec32): it ends when both are 0
    ('jal',0x8002abf8,'dec32_a0'),
@@ -235,7 +245,7 @@ H_RECOVER=(0x8002a9b0,0x8002ac68,fifth(0x8002a9dc,3)+[
    ('w',0x8002ac28,0,0x2442001f),
    ('w',0x8002ac2c,0,0x00021143),
 ])
-H_SPIN=(0x8002ac68,0x8002aed0,fifth(0x8002ac94,3)+[
+H_SPIN=(0x8002ac68,0x8002aed0,fifth(0x8002ac94,3,(0x8002acac,0x8002acb4))+[
    # the wheelspin's energy (0x8006f6dc) less +0xca and +0xc8 + 8 a tick:
    # half of each
    ('ib',0x8002adfc,[sra(V0,V0,1)]),
@@ -334,26 +344,19 @@ CAMERA=(0x8002e21c,0x8002e8d0,[
 
 PHASE_LOAD=asm(['lui $1,0x808c','lw $1,0xffc($1)','nop'])
 
-# The body on the road (0x80030a74, the physics routine's call): its
-# pitch +0x28 less 4 x the wheels' front-to-back gap a tick (2 now), its
-# roll +0x20 plus 4 x their side-to-side gap a tick (2 now: 0x8006f6c4
-# keeps 4 x, the chase view sways by it), its height plus |sin(roll)| / 64
-# a tick (/ 128 now). Its height toward the road (x 0.3 of the wheels'
-# gaps) is a snap, and +0xac's share of the push is half already (the
-# push is)
-GROUND=(0x80030a74,0x80030bc8,[
-   ('w',0x80030aac,0x00041840,0x00041880),
-   ('ib',0x80030b80,[sra(V1,V1,1)]),
-   ('w',0x80030b90,sra(V1,V0,7),sra(V1,V0,6)),
-   ('w',0x80030b94,0x2442007f,0x2442003f),
-   ('w',0x80030b98,sra(V1,V0,7),sra(V1,V0,6)),
-])
+# The body on the road (0x80030a74, the physics routine's call): the
+# physics rebuilds the body's place and angles from the road each tick,
+# and this adds offsets to them: the wheels' gaps x 4 to the pitch +0x28
+# and the roll +0x20 (0x8006f6c4), 0.3 of them and |sin(roll)| / 64 to the
+# height. Offsets, not steps: they stay. Only +0xac's share of the push is
+# a step a tick, and it is half already, as the push is
+GROUND=(0x80030a74,0x80030bc8,[])
 
-# The body's dip (0x8003092c, a leaf: the physics routine's call): a rate
-# 0x8006f6cc added to the roll +0x20 a tick, which ramps +1 a tick to 16
-# (8) at the end of the time or under the throttle, -2 a tick to -16, and
-# x 3/4 a tick otherwise. The ramp on phase-1 ticks, -1, x 221/256 (the
-# square root), and half the rate added, rounded by the phase
+# The body's dip (0x8003092c, a leaf: the physics routine's call): an
+# offset 0x8006f6cc added to the roll +0x20 (rebuilt from the road each
+# tick, so it is added whole), which ramps +1 a tick to 16 (8) at the end
+# of the time or under the throttle, -2 a tick to -16, and x 3/4 a tick
+# otherwise: the ramp on phase-1 ticks, -1, x 221/256 (the square root)
 PITCH=(0x8003092c,0x80030a74,[
    ('ib',0x80030978,PHASE_LOAD),
    ('w',0x80030978,0x00411021,0x24420001),
@@ -363,7 +366,6 @@ PITCH=(0x8003092c,0x80030a74,[
    ('rep',0x80030a38,6,asm(['sra $1,$3,31','xor $2,$3,$1','subu $2,$2,$1',
       'ori $24,$0,221','mult $2,$24','mflo $2','nop','nop','sra $2,$2,8',
       'xor $2,$2,$1','subu $2,$2,$1'])),
-   ('ib',0x80030a68,PHASE_LOAD+asm(['addu $3,$3,$1','sra $3,$3,1'])),
 ])
 
 # The rev counter's needle gp+736 (0x80021478, the gauges): 1/4 of the

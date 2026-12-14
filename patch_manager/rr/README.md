@@ -296,7 +296,12 @@ and change what a tick does, so that two ticks do what one did:
   truncated toward 0) takes half its stock step, rounded by the phase,
   so the tail still takes a step every two ticks (`dec_helper`).
 - "Move 1/5 of the gap a tick" becomes 1 - sqrt(0.8) of it
-  (x 0x360da3a4 >> 33 in place of x 0x66666667 >> 33).
+  (x 0x360da3a4 >> 33 in place of x 0x66666667 >> 33), rounded to the
+  nearest: toward 0, as stock rounds, the smaller step stops short of a
+  gap under 10 (stock's under 5), which held the heading back a field or
+  two at the start of every turn. Rounded, a held turn reaches +30 and
+  +200 of heading in the same fields as stock's (pressed on either field
+  of a stock tick).
 - A count of time moves on every other tick only (phase 1): the race's
   count RACE_FRAME, the time left, the lap's and the race's times, the
   timers after the race. They keep 30 Hz units, thresholds and the times
@@ -364,18 +369,32 @@ What was ported (RR30 addresses):
   half now); the body's roll gp+692 +-6 a tick (3) and x 7/8 (15/16).
   With 640 and the old limit the wheel stopped at 4480, and a held turn
   turned less.
-- The chase view (0x8002e21c, mode 3): its yaw gp+888 moves 1/4 of the
-  way to the car's a tick, now 1 - sqrt(3/4). The in-car view (mode 1)
-  is the car's own place and angles each tick: nothing to port.
-- The body on the road, 0x80030a74 (the physics' call): its pitch +0x28
-  takes 4 x the wheels' front-to-back gap a tick (2 now), its roll +0x20
-  4 x their side-to-side gap (2 now; 0x8006f6c4 keeps 4 x, the chase
-  view sways by it), its height |sin(roll)| / 64 (/ 128). Its height
-  toward the road (0.3 of the four wheels' gaps a tick) snaps and stays.
-  +0xac's share of the push is half already, as the push is.
-- The body's dip, 0x8003092c (a leaf, so its edits are inline): the rate
-  0x8006f6cc added to the roll each tick ramps +1 a tick (now on phase-1
-  ticks), -2 (-1), x 3/4 (x 221/256), and is added half a tick.
+- The two views (0x8002e21c; triangle switches mode 1 and 3):
+  - in-car (mode 1): the car's place and angles each tick, 24 up, the
+    roll less twice gp+692 (the body's roll, ported). Nothing of its own
+    to port.
+  - chase (mode 3): its yaw gp+888 moves 1/4 of the way to the car's a
+    tick, now 1 - sqrt(3/4); its pitch is the car's plus 80 less the
+    body's offsets (0x8006f6c4, f6cc, f6d0, f6d4); its place is behind
+    the car at gp+888 less 1/6 of the gap to the car's heading, made new
+    each tick.
+  - Checked through a held turn from the same state: the view's place
+    against the car's within 1 to 4 and its yaw within 10 of 4096 of
+    stock's at every field. Real moves it every field, where stock moves
+    it every other field.
+  - Then the view's matrices (0x8001f0a0) and the texture streaming's
+    place (0x80033b54) are made from it each tick: nothing to port.
+- The body on the road, 0x80030a74 (the physics' call): the physics
+  rebuilds the body's place, pitch and roll from the road each tick, and
+  this adds offsets to them (the wheels' gaps x 4 to the pitch +0x28 and
+  the roll +0x20, 0.3 of them and |sin(roll)| / 64 to the height). They
+  are offsets, not steps, and stay as they are; an earlier cut halved
+  them, which put the chase view 7 lower than stock's. +0xac's share of
+  the push is a step, half already as the push is.
+- The body's dip, 0x8003092c (a leaf, so its edits are inline): the
+  offset 0x8006f6cc added to the roll (whole, the roll being rebuilt
+  each tick) ramps +1 a tick (now on phase-1 ticks), -2 (-1) and
+  x 3/4 (x 221/256).
 - The rev counter's needle, 0x80021478: 1/4 of the way to the rpm a tick,
   now 1 - sqrt(3/4).
 - Read and left as they are: the view's matrices (0x8001f0a0, made
