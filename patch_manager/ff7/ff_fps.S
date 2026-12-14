@@ -36,6 +36,38 @@ ff_entry_load:
 	j	0x80044000
 	nop
 
+/* the Real type (ff_real.c): the wait that ends a tick, the gates that
+ * skip a call on a tick that is not a group's first, the pad's reading
+ * that restores the actors first, and the movement pass */
+	.globl ff_entry_rl_wait
+ff_entry_rl_wait:
+	j	ff_rl_wait
+	nop
+	.globl ff_entry_rl_script
+ff_entry_rl_script:
+	j	ff_rl_script
+	nop
+	.globl ff_entry_rl_pad
+ff_entry_rl_pad:
+	j	ff_rl_pad
+	nop
+	.globl ff_entry_rl_424c
+ff_entry_rl_424c:
+	j	ff_rl_424c
+	nop
+	.globl ff_entry_rl_4bec
+ff_entry_rl_4bec:
+	j	ff_rl_4bec
+	nop
+	.globl ff_entry_rl_14d8
+ff_entry_rl_14d8:
+	j	ff_rl_14d8
+	nop
+	.globl ff_entry_rl_pass
+ff_entry_rl_pass:
+	j	ff_rl_pass
+	nop
+
 	.text
 	.text
 /* the builder's first words (ff_build.c, struct ff_build) */
@@ -118,6 +150,9 @@ ff_logic:
 	lw	$t1, %lo(ff + FF_N)($t0)
 	lui	$t2, MOVIE_HI
 	sltiu	$t1, $t1, 2
+	lw	$t3, %lo(ff + 16)($t0)
+	nop
+	or	$t1, $t1, $t3
 #ifdef FB_OFF
 	ori	$t1, $zero, 1	/* test: the sites and the probe, no builder */
 #endif
@@ -214,4 +249,101 @@ ff_game_call:
 	jr	$ra
 	nop
 
+/* The state words ff_real.c keeps (ff[n]) */
+#define RL_SUB_AT    12
+#define RL_ACTIVE_AT 16
+#define RL_RA_AT     24
+#define RL_SP_AT     28
+#define RL_A0_AT     36
 
+/* A call the game's tick makes, left out on a tick that is not a group's
+ * first: no stack, the game's own entered as the game's jal enters it */
+#define RL_GATE(name, target) \
+name: \
+	lui	$t0, %hi(ff); \
+	lw	$t1, %lo(ff + RL_SUB_AT)($t0); \
+	nop; \
+	beqz	$t1, 1f; \
+	nop; \
+	jr	$ra; \
+	nop; \
+1:	j	target; \
+	nop
+
+RL_GATE(ff_rl_script, 0x800ba65c)
+RL_GATE(ff_rl_424c, 0x800a424c)
+RL_GATE(ff_rl_4bec, 0x800a4bec)
+RL_GATE(ff_rl_14d8, 0x800a14d8)
+
+/* The pad's reading: on a tick that is not a group's first, the actors as
+ * the first tick's pass found them first */
+ff_rl_pad:
+	lui	$t0, %hi(ff)
+	lw	$t1, %lo(ff + RL_SUB_AT)($t0)
+	nop
+	beqz	$t1, 1f
+	nop
+	sw	$ra, %lo(ff + RL_RA_AT)($t0)
+	sw	$sp, %lo(ff + RL_SP_AT)($t0)
+	lui	$sp, %hi(fb_stack)
+	jal	rl_restore
+	addiu	$sp, $sp, %lo(fb_stack)
+	lui	$t0, %hi(ff)
+	lw	$sp, %lo(ff + RL_SP_AT)($t0)
+	jal	0x800a4430
+	nop
+	lui	$t0, %hi(ff)
+	lw	$ra, %lo(ff + RL_RA_AT)($t0)
+	nop
+	jr	$ra
+	nop
+1:	j	0x800a4430
+	nop
+
+/* The movement pass ($a0 the game's): the actors kept before it on a
+ * group's first tick, their places in proportion after it */
+ff_rl_pass:
+	lui	$t0, %hi(ff)
+	lw	$t1, %lo(ff + RL_ACTIVE_AT)($t0)
+	nop
+	bnez	$t1, 1f
+	nop
+	j	0x800a65a4
+	nop
+1:	sw	$ra, %lo(ff + RL_RA_AT)($t0)
+	sw	$sp, %lo(ff + RL_SP_AT)($t0)
+	sw	$a0, %lo(ff + RL_A0_AT)($t0)
+	lui	$sp, %hi(fb_stack)
+	jal	rl_pre
+	addiu	$sp, $sp, %lo(fb_stack)
+	lui	$t0, %hi(ff)
+	lw	$sp, %lo(ff + RL_SP_AT)($t0)
+	lw	$a0, %lo(ff + RL_A0_AT)($t0)
+	jal	0x800a65a4
+	nop
+	lui	$t0, %hi(ff)
+	lui	$sp, %hi(fb_stack)
+	jal	rl_post
+	addiu	$sp, $sp, %lo(fb_stack)
+	lui	$t0, %hi(ff)
+	lw	$sp, %lo(ff + RL_SP_AT)($t0)
+	lw	$ra, %lo(ff + RL_RA_AT)($t0)
+	nop
+	jr	$ra
+	nop
+
+/* The wait that ends a tick (ff_real.c): its vertical blanks, then the
+ * game's VSync */
+ff_rl_wait:
+	lui	$t0, %hi(ff)
+	sw	$ra, %lo(ff + RL_RA_AT)($t0)
+	sw	$sp, %lo(ff + RL_SP_AT)($t0)
+	lui	$sp, %hi(fb_stack)
+	jal	rl_wait
+	addiu	$sp, $sp, %lo(fb_stack)
+	lui	$t0, %hi(ff)
+	lw	$sp, %lo(ff + RL_SP_AT)($t0)
+	lw	$ra, %lo(ff + RL_RA_AT)($t0)
+	move	$a0, $v0
+	j	0x8003cedc
+	nop

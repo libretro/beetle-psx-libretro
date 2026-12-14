@@ -5062,12 +5062,15 @@ static int fps_type_mode(void)
             "a game with an FPS Unlock has the type option");
       if (!g)
          continue;
-      /* Real is Interpolated wherever no group is checked for it */
+      /* Real is Interpolated wherever no group is checked for it: only
+       * the field of the three NTSC releases of the game with the
+       * 0x16xxx serials has one so far */
       patch_manager_set_fps_type(1);
       for (j = 0; j < g->num_patches; j++)
          for (k = 0; k < g->patches[j].num_groups; k++)
-            check(!patch_manager_group_real(&g->patches[j].groups[k]),
-                  "no group of a game runs as Real yet");
+            check(!patch_manager_group_real(&g->patches[j].groups[k])
+                  || !strncmp(serials[i], "SCUS-9416", 9),
+                  "no group of another game runs as Real yet");
       patch_manager_set_fps_type(0);
       q          = g->patches[0];
       q.flags   &= ~PATCH_MANAGER_FPS_TYPE;

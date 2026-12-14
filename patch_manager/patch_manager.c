@@ -488,6 +488,13 @@ static const patch_manager_patch_t scus94300_patches[] = {
 #define FF_LOGIC    JAL(FF_FPS_CODE + 0x00)
 #define FF_MODEL    JAL(FF_FPS_CODE + 0x08)
 #define FF_LOAD     JAL(FF_FPS_CODE + 0x10)
+#define FF_RL_WAIT   JAL(FF_FPS_CODE + 0x18)
+#define FF_RL_SCRIPT JAL(FF_FPS_CODE + 0x20)
+#define FF_RL_PAD    JAL(FF_FPS_CODE + 0x28)
+#define FF_RL_424C   JAL(FF_FPS_CODE + 0x30)
+#define FF_RL_4BEC   JAL(FF_FPS_CODE + 0x38)
+#define FF_RL_14D8   JAL(FF_FPS_CODE + 0x40)
+#define FF_RL_PASS   JAL(FF_FPS_CODE + 0x48)
 
 /* The field's pictures between ticks: the logic's last call, ModelsDraw's
  * two ModelDraw calls, the scene's three LoadImage calls. The field draws
@@ -502,6 +509,21 @@ static const patch_manager_write_t scus94163_build_writes[] = {
    {0x800AC8B8u, FF_LOAD, 0x0C011000u}, {0x800AD824u, FF_LOAD, 0x0C011000u},
    {0x800ADA6Cu, FF_LOAD, 0x0C011000u}, {0x800CDACCu, FF_LOAD, 0x0C011000u},
    {0x800CDBD4u, FF_LOAD, 0x0C011000u}
+};
+
+/* The Real type in the field at 60 (ff7/ff_real.c): the tick's wait
+ * is a field, and a tick that is not the first of two of them leaves out the
+ * scripts, the other logic and the actors' movement but for the pad's
+ * reading and the pass; only with that type */
+static const patch_manager_write_t scus94163_real_writes[] = {
+   {0x800A2A68u, FF_RL_WAIT,   0x0C00F3B7u},
+   {0x800A26B4u, FF_RL_SCRIPT, 0x0C02E997u},
+   {0x800A26CCu, FF_RL_PAD,    0x0C02910Cu},
+   {0x800A26DCu, FF_RL_424C,   0x0C029093u},
+   {0x800A26E4u, FF_RL_424C,   0x0C029093u},
+   {0x800A26ECu, FF_RL_4BEC,   0x0C0292FBu},
+   {0x800A271Cu, FF_RL_14D8,   0x0C028536u},
+   {0x800A2948u, FF_RL_PASS,   0x0C029969u}
 };
 
 #include "ff7/bt_fps_code.h"
@@ -642,7 +664,9 @@ static const patch_manager_group_t scus94163_fps_groups[] = {
    {scus94163_condor_writes, COUNT(scus94163_condor_writes), {0u, 0u},
       mg_code, MG_CODE, COUNT(mg_code)},
    {scus94163_world_writes, COUNT(scus94163_world_writes), {0u, 0u},
-      wm_code, WM_CODE, COUNT(wm_code)}
+      wm_code, WM_CODE, COUNT(wm_code)},
+   {scus94163_real_writes, COUNT(scus94163_real_writes), {0u, 0u},
+      NULL, 0, 0, 1}
 };
 #define FF_GROUPS scus94163_fps_groups, COUNT(scus94163_fps_groups)
 
@@ -650,8 +674,8 @@ static const patch_manager_group_t scus94163_fps_groups[] = {
  * presents in two fields the game's flip comes in the middle of a present
  * (ff7/FINDINGS.md) */
 static const patch_manager_value_t scus94163_fps_values[] = {
-   {"59.83",  "59.83fps",  2, 0,   0,      0, 0, 0, 0},
-   {"60",     "60fps",     2, 0,   60000,  0, 0, 0, 0},
+   {"59.83",  "59.83fps",  2, 0,   0,      0, 0, 0, 0, 0, 2},
+   {"60",     "60fps",     2, 0,   60000,  0, 0, 0, 0, 0, 2},
    {"119.65", "119.65fps", 4, 120, 0,      0, 0, 0, 0},
    {"119.88", "119.88fps", 4, 0,   119880, 0, 0, 0, 0},
    {"120",    "120fps",    4, 0,   120000, 0, 0, 0, 0}
@@ -2313,6 +2337,17 @@ static void pm_group_code(uint8_t *ram, const patch_manager_group_t *grp,
    code_written(grp->code_address, grp->code_words);
 }
 
+/* Whether a Real group of the patch is in: the Real type, and the patch's
+ * setting has a Real */
+static int pm_real_group_in(const patch_manager_patch_t *p)
+{
+   const patch_manager_value_t *v;
+   if (!pm_fps_real || !pm_game)
+      return 0;
+   v = pm_value((unsigned)(p - pm_game->patches));
+   return v && v->real_den;
+}
+
 /* The patch's groups: each in while its part of the game is, the patch on
  * and its own writes in; out with the patch */
 static void pm_groups(uint8_t *ram, const patch_manager_patch_t *p, int on,
@@ -2324,7 +2359,7 @@ static void pm_groups(uint8_t *ram, const patch_manager_patch_t *p, int on,
    {
       const patch_manager_group_t *grp = &p->groups[g];
 
-      if (!on)
+      if (!on || (grp->real && !pm_real_group_in(p)))
       {
          if (pm_words_are(ram, p, grp->writes, grp->num_writes, PM_ANY))
             pm_write_words(ram, grp->writes, grp->num_writes, 0,

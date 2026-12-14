@@ -158,6 +158,10 @@ typedef struct patch_manager_value
    unsigned present_fields;
    /* Geometry Correction: PATCH_MANAGER_GEOMETRY_* (0 none) */
    unsigned geometry;
+   /* For the Real FPS type: the logic ticks the setting's rate, this many
+    * to each tick of the game's own (2 for the field at 60); 0 where the
+    * setting has no Real, which is Interpolated. Last, so 0 is left out */
+   unsigned real_den;
 } patch_manager_value_t;
 
 /* patch_manager_value_t.geometry. PGXP: the game's patches for it, and
@@ -253,9 +257,10 @@ typedef struct patch_manager_group
    const uint32_t *code;
    uint32_t code_address;
    unsigned code_words;
-   /* Its timing is verified for the Real FPS type (the logic ticking at
-    * the setting's rate); 0 for a group that is not, which then keeps
-    * Interpolated whatever the type is. Last, so 0 is left out */
+   /* A group of the Real FPS type: its words are in only with that type
+    * and a setting that has a Real (real_den), and out otherwise, so a
+    * part of a game it does not cover keeps Interpolated whatever the
+    * type is. Last, so 0 is left out */
    unsigned real;
 } patch_manager_group_t;
 
