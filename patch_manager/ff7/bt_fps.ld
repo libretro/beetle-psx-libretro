@@ -3,8 +3,9 @@ SECTIONS
 {
    /* The battle's part (bt_build.c) in the core's patch memory: code,
     * then its state and the stack its free work runs on. 0x80880000 ..
-    * 0x80900000 is the battle's (ff7/FINDINGS.md); the field's part is
-    * below 0x80840000 */
+    * 0x808FF000 is the battle's (ff7/FINDINGS.md); the field's part is
+    * below 0x80840000, and the top past the stack is the expansion RAM
+    * patch's (ff_xram.ld) */
    . = 0x80880000;
    .text : { *(.text.entry) *(.text) *(.text.*) *(.rodata) *(.rodata.*) }
    ASSERT(. <= 0x80887e00, "the code is past its memory")

@@ -1,0 +1,268 @@
+/* Final Fantasy VII: the game's modules kept unpacked in the 6 MiB of
+ * main RAM past the console's 2 MiB, which the game never uses, on a
+ * console with 8 MiB.
+ *
+ * The game runs one module at a time at 0x800A0000 and swaps them as it
+ * goes: the field, the battle, the world map, the minigames. A swap
+ * reads the module's file from the disc (0x80033E34, a0 its position on
+ * the disc, a1 its length, a2 where it goes) and unpacks it (0x80015CA0,
+ * a0 the file, a1 where it goes; deflate behind a header of the unpacked
+ * length and the length to clear after it). Nothing in the game
+ * remembers a module it has already had, so every random encounter reads
+ * the battle's 130,322 bytes and unpacks them into 342,188, and reads
+ * the field's 85,435 and unpacks them into 264,008 when it comes back.
+ *
+ * Here the unpacked module is kept, the first time, where the game
+ * cannot see it. The next time the read is left undone and the unpack
+ * copies what is kept: the bytes the unpack would have written, and the
+ * same clearing after them. What is kept is known by the position and
+ * length of the read that brought it and by where that read put it and
+ * where it was unpacked, so only the same file unpacked the same way is
+ * served from it.
+ *
+ * Nothing of the game's own is changed, so its words put back at any
+ * time leave it as it always was; what is kept lives in the console's
+ * memory, so a savestate holds it as it was taken.
+ *
+ * Built for the R3000; see build.sh. */
+
+#ifndef XRAM_HOST
+typedef unsigned int u32;
+typedef unsigned char u8;
+#endif
+
+/* tools/patch_manager/ff_xram_test.c puts these in memory of its own */
+#ifndef FF_XR_HEAD
+#define FF_XR_HEAD  ((volatile u32 *)0x80200000)
+#define FF_XR_DIR   ((volatile u32 *)0x80200040)
+#define FF_XR_DATA  0x80210000u
+#define FF_XR_END   0x80800000u
+#endif
+#ifndef FF_XR_PTR
+#define FF_XR_PTR u32
+#endif
+/* a place in the console's memory, which the test bench puts in memory of
+ * its own */
+#ifndef FF_XR_AT
+#define FF_XR_AT(a) ((u8 *)(a))
+#endif
+
+/* what is kept outlives the patch going out and in, as the memory does:
+ * head[0] says the memory holds this layout, head[1] is the next free
+ * byte of it */
+#define FF_XR_MAGIC  0x46463758u
+#define FF_XR_NEXT   (FF_XR_HEAD[1])
+#ifndef FF_XR_SLOTS
+#define FF_XR_SLOTS  16u
+#endif
+#define FF_XR_WORDS  8u
+/* the modules are hundreds of kilobytes; the small files the game
+ * unpacks beside them are left to the disc */
+#ifndef FF_XR_MIN
+#define FF_XR_MIN    0x10000u
+#endif
+
+/* a slot: the file (its position on the disc and its length) and the
+ * bytes of it as they are read, where it was unpacked and the unpacked
+ * bytes, the unpacked length and the length cleared after it. The buffer
+ * a read puts the file in is not the file's name here: the game stages
+ * the same module in one of two buffers, by turns */
+#define FF_XR_LBA    0u
+#define FF_XR_LEN    1u
+#define FF_XR_POFF   2u
+#define FF_XR_DEST   3u
+#define FF_XR_USZ    4u
+#define FF_XR_BSS    5u
+#define FF_XR_UOFF   6u
+#define FF_XR_USED   7u
+
+/* The slot a read was served from and the buffer it was served into, for
+ * the unpack that follows it, and the read last let through, for the
+ * module it brings to be kept. Kept with what is kept, which outlives
+ * the patch going out and in, and not in patch memory: the patch's own
+ * setting is written there every picture */
+#define xr_pending (FF_XR_HEAD[2])
+#define xr_pblob   (FF_XR_HEAD[3])
+#define xr_lba     (FF_XR_HEAD[4])
+#define xr_len     (FF_XR_HEAD[5])
+#define xr_blob    (FF_XR_HEAD[6])
+
+static void xr_copy(u8 *dst, const u8 *src, u32 len)
+{
+   u32 i = 0;
+   if (!(((FF_XR_PTR)dst | (FF_XR_PTR)src) & 3u))
+   {
+      u32 *d = (u32 *)dst;
+      const u32 *s = (const u32 *)src;
+      u32 n = len >> 2;
+      while (i + 4u <= n)
+      {
+         u32 a = s[i], b = s[i + 1], c = s[i + 2], e = s[i + 3];
+         d[i] = a; d[i + 1] = b; d[i + 2] = c; d[i + 3] = e;
+         i += 4u;
+      }
+      for (; i < n; i++)
+         d[i] = s[i];
+      i <<= 2;
+   }
+   for (; i < len; i++)
+      dst[i] = src[i];
+}
+
+static void xr_clear(u32 *dst, u32 words)
+{
+   u32 i = 0;
+   while (i + 4u <= words)
+   {
+      dst[i] = 0; dst[i + 1] = 0; dst[i + 2] = 0; dst[i + 3] = 0;
+      i += 4u;
+   }
+   for (; i < words; i++)
+      dst[i] = 0;
+}
+
+static volatile u32 *xr_slot(u32 i)
+{
+   return FF_XR_DIR + i * FF_XR_WORDS;
+}
+
+static int xr_ready(void)
+{
+   if (FF_XR_HEAD[0] == FF_XR_MAGIC)
+      return 1;
+   /* nothing of this layout is there: start it empty */
+   {
+      u32 i;
+      for (i = 0; i < FF_XR_SLOTS; i++)
+         xr_slot(i)[FF_XR_USED] = 0;
+   }
+   FF_XR_NEXT    = FF_XR_DATA;
+   xr_pending    = 0;
+   xr_pblob      = 0;
+   xr_lba        = 0;
+   xr_len        = 0;
+   xr_blob       = 0;
+   FF_XR_HEAD[0] = FF_XR_MAGIC;
+   return 1;
+}
+
+/* a slot holding the file this read wants */
+static u32 xr_find(u32 lba, u32 len)
+{
+   u32 i;
+   for (i = 0; i < FF_XR_SLOTS; i++)
+   {
+      volatile u32 *s = xr_slot(i);
+      if (s[FF_XR_USED] && s[FF_XR_LBA] == lba && s[FF_XR_LEN] == len)
+         return i + 1u;
+   }
+   return 0;
+}
+
+/* bytes of the arena for a slot, 0 where there are none left */
+static u32 xr_take(u32 len)
+{
+   u32 next = (FF_XR_NEXT + 3u) & ~3u;
+   if (next < FF_XR_DATA || next > FF_XR_END || len > FF_XR_END - next)
+      return 0;
+   FF_XR_NEXT = next + ((len + 3u) & ~3u);
+   return next;
+}
+
+/* The read (a0 its position, a1 its length, a2 where it goes): 1 where
+ * the module it brings is kept and the read can be left undone, else 0
+ * and the read as ever */
+u32 ff_xram_read(u32 lba, u32 len, u32 dest)
+{
+   u32 slot;
+   xr_pending = 0;
+   xr_lba     = 0;
+   if (!xr_ready())
+      return 0;
+   slot = xr_find(lba, len);
+   if (slot)
+   {
+      /* the bytes the read would have brought, so the buffer holds what
+       * it always does whatever the game does with it next */
+      xr_copy(FF_XR_AT(dest), FF_XR_AT(xr_slot(slot - 1u)[FF_XR_POFF]), len);
+      xr_pending = slot;
+      xr_pblob   = dest;
+      return 1;
+   }
+   xr_lba  = lba;
+   xr_len  = len;
+   xr_blob = dest;
+   return 0;
+}
+
+/* The unpack (a0 the file, a1 where it goes): 1 where what it would
+ * write is kept and was written from it, else 0 and the unpack as ever */
+u32 ff_xram_serve(u32 blob, u32 dest)
+{
+   volatile u32 *s;
+   u32 usz, bss, slot = xr_pending;
+   xr_pending = 0;
+   if (!slot)
+      return 0;
+   s = xr_slot(slot - 1u);
+   if (xr_pblob != blob || s[FF_XR_DEST] != dest || !s[FF_XR_USED])
+      return 0;
+   usz = s[FF_XR_USZ];
+   bss = s[FF_XR_BSS];
+   xr_copy(FF_XR_AT(dest), FF_XR_AT(s[FF_XR_UOFF]), usz);
+   xr_clear((u32 *)FF_XR_AT(dest + (usz & ~3u)), bss >> 2);
+   return 1;
+}
+
+/* After an unpack of its own: the module kept, where there is room for
+ * it and it is one of the large ones. The read it came from is the one
+ * last let through into the same place */
+void ff_xram_keep(u32 blob, u32 dest)
+{
+   const u32 *hdr = (const u32 *)FF_XR_AT(blob);
+   u32 usz, bss, i, free_slot = FF_XR_SLOTS, poff, uoff;
+   if (!xr_lba || xr_blob != blob)
+      return;
+   usz = hdr[0];
+   bss = hdr[1];
+   if (usz < FF_XR_MIN)
+      return;
+   if (!xr_ready())
+      return;
+   if (xr_find(xr_lba, xr_len))
+      return;
+   for (i = 0; i < FF_XR_SLOTS; i++)
+      if (!xr_slot(i)[FF_XR_USED])
+      {
+         free_slot = i;
+         break;
+      }
+   if (free_slot >= FF_XR_SLOTS)
+      return;
+   /* both stretches or neither: the bytes of the file and the unpacked
+    * bytes are of no use apart */
+   {
+      u32 next = (FF_XR_NEXT + 3u) & ~3u;
+      u32 need = ((xr_len + 3u) & ~3u) + ((usz + 3u) & ~3u);
+      if (next < FF_XR_DATA || next > FF_XR_END || need > FF_XR_END - next)
+         return;
+   }
+   poff = xr_take(xr_len);
+   uoff = xr_take(usz);
+   if (!poff || !uoff)
+      return;
+   xr_copy(FF_XR_AT(poff), FF_XR_AT(blob), xr_len);
+   xr_copy(FF_XR_AT(uoff), FF_XR_AT(dest), usz);
+   {
+      volatile u32 *s = xr_slot(free_slot);
+      s[FF_XR_LBA]  = xr_lba;
+      s[FF_XR_LEN]  = xr_len;
+      s[FF_XR_POFF] = poff;
+      s[FF_XR_DEST] = dest;
+      s[FF_XR_USZ]  = usz;
+      s[FF_XR_BSS]  = bss;
+      s[FF_XR_UOFF] = uoff;
+      s[FF_XR_USED] = 1;
+   }
+   xr_lba = 0;
+}

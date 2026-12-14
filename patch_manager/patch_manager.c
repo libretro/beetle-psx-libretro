@@ -737,6 +737,32 @@ static const patch_manager_group_t scus94163_pal_fps_groups[] = {
 };
 
 
+/* Expansion RAM Enhancements: on a console with 8 MiB, a module the game
+ * swaps in is kept unpacked in the RAM past its 2 MiB, and the next swap
+ * to it leaves the disc alone and copies what is kept instead of reading
+ * the file and unpacking it again. ff7/ff_xram.c is the code and says
+ * how. The writes: the first word of the game's read of a file, where a
+ * read whose module is kept is left undone, and the first word of its
+ * unpack, where what is kept is copied and a module unpacked for the
+ * first time is kept. Both are in the kernel, which is read once and
+ * stays, and the words they go over name the kernel: no word of the
+ * game's is asked about before they are written */
+#include "ff7/ff_xram_code.h"
+
+/* addiu $sp, $sp, -0x20 (the read), addiu $sp, $sp, -0x28 (the unpack) */
+#define FF_XRAM_READ_OLD   0x27BDFFE0u
+#define FF_XRAM_UNPACK_OLD 0x27BDFFD8u
+
+static const patch_manager_write_t scus94163_xram_writes[] = {
+   {0x80033E34u, J(FF_XRAM_CODE + 0x00), FF_XRAM_READ_OLD},
+   {0x80015CA0u, J(FF_XRAM_CODE + 0x08), FF_XRAM_UNPACK_OLD}
+};
+
+static const patch_manager_value_t scus94163_xram_values[] = {
+   {"auto", "Auto", 0, 0, 0, 0, 0}
+};
+
+
 /* The code's setting is the presents in two fields. Not 90 yet: at three
  * presents in two fields the game's flip comes in the middle of a present
  * (ff7/FINDINGS.md) */
@@ -780,6 +806,36 @@ static const patch_manager_patch_t scus94163_patches[] = {
       NULL, NULL, 0,
       FF_GROUPS,
       FF_KERNEL_READY
+   },
+   {
+      BEETLE_OPT(patch_scus94163_xram),
+      "Expansion RAM Enhancements",
+      "With 'Enable 8 MB RAM' on: keeps the parts of the game it swaps "
+      "between in the RAM past the console's own 2 MB, and goes from one "
+      "to another by copying what is kept instead of reading it from the "
+      "disc and unpacking it again, so a swap starts at once. What is "
+      "kept is the console's own memory, so a savestate holds it; a "
+      "savestate, a replay, netplay and run-ahead want this setting the "
+      "same on both sides. Auto is on whenever 8 MB RAM is; without it "
+      "this does nothing.",
+      scus94163_xram_values,
+      scus94163_xram_writes,
+      ff_xram_code,
+      FF_XRAM_CODE,
+      FF_XRAM_STATE,
+      FF_XRAM_STATE,
+      NULL,
+      0,
+      COUNT(ff_xram_code),
+      FF_XRAM_STATE_WORDS,
+      COUNT(scus94163_xram_values),
+      COUNT(scus94163_xram_writes),
+      NULL, 0, 0,
+      PATCH_MANAGER_EXPANSION_RAM,
+      NULL, 0,
+      "auto",
+      NULL, 0,
+      NULL, 0
    }
 };
 

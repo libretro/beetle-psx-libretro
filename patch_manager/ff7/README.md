@@ -58,6 +58,7 @@ Addresses written 0x8xxxxxxx are KSEG0 virtual, 0x00xxxxxx physical.
    - 4.9 Resident memory: what was proven free and what was not
    - 4.10 Sound driver
    - 4.11 Discs 2 and 3
+   - 4.12 Expansion RAM Enhancements: the modules kept unpacked
 5. [Field group](#5-field-group)
 6. [Battle group](#6-battle-group)
 7. [World map group](#7-world-map-group)
@@ -107,7 +108,10 @@ with their hashes.
 ### 2.1 Settings and values
 
 The option key is patch_scus94163_fps (with the core's option prefix,
-beetle_psx_ or the hardware build's own). Its values:
+beetle_psx_ for the software build and beetle_psx_hw_ for the hardware
+one: a run of the game that passes the wrong one leaves every option at
+its default and proves nothing). The game's other option,
+patch_scus94163_xram, is in 4.12. The FPS values:
 
 | Value | Label | param word (presents in two fields) | Rate given to the frontend |
 |-------|-------|--------------------------------------|----------------------------|
@@ -235,6 +239,7 @@ holds a patch in patch memory to that. The core's side is in 9.1.
 | 0x80868000..0x808680FF | minigames | mg_regs; mg_game_sp 0x80868100, mg_call_fn/sp/ra 0x80868104/08/0C |
 | 0x8086C000.. | minigames | the running module's state: mg_gb, mg_ch, mg_sb, mg_cd all at 0x8086C000 (a module at a time; each has its own magic word); limit 0x8087E000 for the G-bike's |
 | 0x80880000.. | battle | code (limit 0x80887E00); bt_regs 0x80887E00, bt_regs2 0x80887F00 (34 words each); state bt at 0x80888000; stack top 0x808FF000 |
+| 0x808FF000..0x808FFFFF | expansion RAM | state `ff_xram` (16 words; ff_xram[0] is the patch's own setting, written by the core every picture) then code (limit 0x80900000, asserted by the linker script) |
 
 - The ranges are claimed in coordination: field 0x80800000..0x8083FFFF;
   world map 0x80840000..0x8085FFFF; minigames 0x80860000..0x8087FFFF;
@@ -450,6 +455,32 @@ Constants that matter in ff_build.c: FB_ACTORS 32, FB_MODELS 16, FB_MAGIC
   main loop switches on the u16 at 0x8009c560: 1 field, 2 battle, 3 world
   map, 6..14 the minigames. Modules are gzip-packed on disc and unpacked at
   0x800a0000.
+- A module's file is an eight byte header, the unpacked length and the
+  length to clear after it, then one gzip member (deflate, no flags) that
+  inflates to exactly the unpacked length. The three that matter:
+
+  | File | LBA | On the disc | Unpacked | Cleared after |
+  |------|-----|-------------|----------|---------------|
+  | FIELD/FIELD.BIN | 55000 | 85,435 | 264,008 (0x40748) | 212,444 |
+  | BATTLE/BATTLE.X | 17699 | 130,322 | 342,188 (0x538AC) | 475,608 |
+  | WORLD/WORLD.BIN | — | 66,715 | 164,032 (0x280C0) | 320,596 |
+
+- The kernel's three calls a module load is made of:
+
+  | Address | What it is | Arguments |
+  |---------|------------|-----------|
+  | 0x80033E34 | read a file from the disc; posts command 3 to the CD loader's queue (0x80033CB8) and gives back 0 | a0 the first sector, a1 the length in bytes, a2 where it goes, a3 what to call when it is there (0 for none) |
+  | 0x80034B44 | one step of the CD loader's state machine; gives back the state (0x80071A60), 0 when there is nothing left to do, so the `bnez` loops around it end at once when no read was posted | — |
+  | 0x80015CA0 | unpack a module: inflate (0x80017108, the gzip header checked at its head, the deflate tables at 0x80048E44 and 0x80048EC4) then clear `header[1] >> 2` words from `dest + (header[0] & ~3)` | a0 the file with its header, a1 where it goes |
+
+- The module load sites are 0x80011358 and 0x800118F8 (the main loop, from
+  the buffer at 0x80180000 or 0x801C0000 by turns) and 0x80014680 (the
+  battle's loader 0x80014658, which reads through 0x80014578 into
+  0x801B0000, waits at 0x800145BC and unpacks). None of them asks whether
+  the module is already there: **every random encounter reads BATTLE.X's
+  130,322 bytes and inflates them into 342,188 at 0x800A0000, and the
+  return to the field reads FIELD.BIN's 85,435 and inflates them into
+  264,008** (traced in the emulator: 4.12).
 - The kernel's vertical-blank callback (0x8001155c) switches on the s16
   at 0x80095dd4: 1 the field/menu callback (0x8001146c), 2 the battle
   (0x800d8d78), 3 the swirl (0x800140a4), 4 0x80022b5c. The play time at
@@ -657,6 +688,73 @@ SCUS_941.64 and SCUS_941.65 are byte-identical to SCUS_941.63 (md5
 d33e837f...), and FIELD, WORLD, BATTLE and the MINI modules are identical on
 all three discs (verified by extracting). One patch table serves the three
 serials; a disc swap through the disk control keeps the patch.
+
+### 4.12 Expansion RAM Enhancements: the modules kept unpacked
+
+Option key patch_scus94163_xram, one value `auto`, flag
+PATCH_MANAGER_EXPANSION_RAM, so it does nothing unless the core's
+"Enable 8 MB RAM" is on. Code patch_manager/ff7/ff_xram.c with
+ff_xram_stubs.S, in patch memory at 0x808FF000 (2.3). Two words of the
+game are written, both in the resident kernel, so the patch has no groups
+and only waits for the kernel (FF_KERNEL_READY):
+
+| Site | Original | Replaced by | What the stub does |
+|------|----------|-------------|--------------------|
+| 0x80033E34 | `addiu $sp, $sp, -0x20` | `j ff_xram_entry_read` | a read of a file that is kept is served from the memory past 2 MiB and left undone; else the read as ever, by the word written over and the one after it |
+| 0x80015CA0 | `addiu $sp, $sp, -0x28` | `j ff_xram_entry_unpack` | an unpack whose module is kept is a copy of it with the same clearing after; else the unpack as ever, and the module it wrote is kept |
+
+What is kept lives in 0x80200000 onwards, the 6 MiB the game never
+addresses (4.9): a head (its magic 0x46463758, the next free byte, and the
+slot and buffer a read was served into), a directory of 16 slots of 8
+words at 0x80200040, and the bytes from 0x80210000 to 0x80800000. A slot
+holds the file's first sector and length, the bytes of the file as the
+drive brings them, where it was unpacked, the unpacked bytes, and the
+unpacked and cleared lengths. The three modules take 606,196 bytes of the
+6 MiB; nothing else the game unpacks reaches the 64 KiB floor.
+
+Three things this got wrong before it was right, all of them worth
+keeping in mind for any patch of this shape:
+
+- **The buffer a read goes into is not part of the file's name.** The game
+  stages the same module in 0x80180000 or 0x801C0000 by turns, and reaches
+  the field's file from two different call sites, so a key that included
+  the buffer never matched the second time. The key is the file alone
+  (its first sector and length); the unpack is served only when the buffer
+  it reads from is the one this patch served the read into and the place
+  it writes to is the place that module was unpacked to before.
+- **A served read still puts the file's bytes in the buffer.** Leaving the
+  buffer alone would be faster where the unpack is served too, but then
+  anything else the game did with that buffer would read whatever was
+  there. The file's own bytes are kept beside the unpacked ones for this,
+  130,322 of them for the battle: a suppressed read leaves memory exactly
+  as the drive would have. It is also what makes a savestate taken
+  between a served read and its unpack safe when the option is off
+  afterwards: the buffer holds the file, so the game's own unpack works
+  from it.
+- **The patch's state cannot sit on its own param word.** The Patch
+  Manager writes a patch's setting to `param_address` whenever it differs,
+  every picture, so the slot a read was served into was cleared between
+  the read and the unpack that followed it. What the patch keeps between
+  the two now lives in the memory past 2 MiB with the rest.
+
+The copies cost the console no time: patch code is a free range of the
+CPU (2.7), so a swap that is served ends in the game's own time at once
+rather than in the hundreds of milliseconds a read and an inflate take.
+
+Which files stay resident is a floor on the unpacked length (64 KiB)
+rather than a list of their places on the disc, so the same code holds
+for every region without a table per disc; the handover's per-game
+resident list is the direction once the core's own "load from image" hook
+exists, and this patch is the Expansion RAM half of it, which stands on
+its own.
+
+Verified: the file's bytes and the unpacked bytes kept in the memory past
+2 MiB are byte-identical to the files on the disc and to a reference
+inflate of them (FIELD.BIN and BATTLE.X, both exact); in the emulator the
+return from the first battle to the field serves both the read and the
+unpack, where without the patch both happen in full; the host lane
+tools/patch_manager/ff_xram_test.c covers the logic and fails on four
+deliberate breakages of it.
 
 ## 5. Field group
 

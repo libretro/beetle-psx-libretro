@@ -69,3 +69,17 @@ tools/tt_replace/tt_dir_mode_test_asan
 tools/tt_replace/tt_dir_mode_test_asan.exe
 tools/tt_replace/tt_dir_mode_test_tsan
 tools/tt_replace/tt_dir_mode_test_tsan.exe
+
+# Patch Manager lane build output (tools/patch_manager)
+tools/patch_manager/patch_manager_test
+tools/patch_manager/patch_manager_test.exe
+tools/patch_manager/wo_xram_test
+tools/patch_manager/wo_xram_test.exe
+tools/patch_manager/wo_gfx_test
+tools/patch_manager/wo_gfx_test.exe
+tools/patch_manager/ff_xram_test
+tools/patch_manager/ff_xram_test.exe
+tools/patch_manager/pgxp_picture_test
+tools/patch_manager/pgxp_picture_test.exe
+tools/patch_manager/geom_writes_test
+tools/patch_manager/geom_writes_test.exe

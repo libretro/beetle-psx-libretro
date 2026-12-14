@@ -43,6 +43,11 @@ $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
    -o tools/patch_manager/wo_xram_test tools/patch_manager/wo_xram_test.c
 ${RUN:-} tools/patch_manager/wo_xram_test
 
+# Final Fantasy VII's modules kept in Expansion RAM, its code on the host
+$CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
+   -o tools/patch_manager/ff_xram_test tools/patch_manager/ff_xram_test.c
+${RUN:-} tools/patch_manager/ff_xram_test
+
 # Wipeout's Graphics Enhancements far scenery, its plain-C parts
 $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
    -o tools/patch_manager/wo_gfx_test tools/patch_manager/wo_gfx_test.c
