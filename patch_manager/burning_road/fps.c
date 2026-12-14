@@ -287,6 +287,13 @@ static void br_keep_tick(void)
       u32 type = V32(node + 8);
       if (type == 1 || type == 2 || type == 4 || type == 5 || type == 6)
          br_keep_model(set, V32(node + 12));
+      /* a type 2's two parts that turn (its handler, 0x80024da4, turns
+       * them 246 a tick; the model's drawing draws them) */
+      if (type == 2)
+      {
+         br_keep_model(set, V32(node + 16));
+         br_keep_model(set, V32(node + 20));
+      }
       node = V32(node + 4);
    }
 }

@@ -247,8 +247,10 @@ listed. What the redraw calls, in the tick's order:
 - **The race's object list** (first node at 0x8005a988; a node's next
   at +4, type at +8, model at +12), without what the handlers move:
   types 1, 4 and 6 (traffic and cars) drawn when 0x80017fec says the
-  model is in view, with 0x80030210 of the halfword at +30; type 2 with
-  the one at +34; type 5 (models that turn, such as the windmills)
+  model is in view, with 0x80030210 of the halfword at +30; type 2 (the
+  helicopter) with the one at +34, its two rotors the models at +16 and
+  +20, which its handler (0x80024da4) turns 246 a tick and the
+  helicopter's drawing draws with it; type 5 (models that turn, such as the windmills)
   through 0x80022560 with the one at +16.
 - The routines that only draw: the track (0x800202d8), 0x8003d2f4, the
   view mode's routines, the HUD (0x8003dcb0), 0x800285e4, 0x80023284,
@@ -316,6 +318,8 @@ vertices and not with the last picture's between.
   its place (one that differs from both its neighbours more than they
   differ from each other), none twice; RAM as without the patch. The
   race's opening cameras between ticks match the game's own pictures.
+- The helicopter's rotors turn in the pictures between ticks too (their
+  models are kept and set k of the way like the others).
 - Not done: the countdown's "GO!" and the lap time move with the ticks.
 
 ### Why no Real
