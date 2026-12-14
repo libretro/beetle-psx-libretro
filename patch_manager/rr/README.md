@@ -351,6 +351,21 @@ What was ported (RR30 addresses):
 - The chase view (0x8002e21c, mode 3): its yaw gp+888 moves 1/4 of the
   way to the car's a tick, now 1 - sqrt(3/4). The in-car view (mode 1)
   is the car's own place and angles each tick: nothing to port.
+- The body on the road, 0x80030a74 (the physics' call): its pitch +0x28
+  takes 4 x the wheels' front-to-back gap a tick (2 now), its roll +0x20
+  4 x their side-to-side gap (2 now; 0x8006f6c4 keeps 4 x, the chase
+  view sways by it), its height |sin(roll)| / 64 (/ 128). Its height
+  toward the road (0.3 of the four wheels' gaps a tick) snaps and stays.
+  +0xac's share of the push is half already, as the push is.
+- The body's dip, 0x8003092c (a leaf, so its edits are inline): the rate
+  0x8006f6cc added to the roll each tick ramps +1 a tick (now on phase-1
+  ticks), -2 (-1), x 3/4 (x 221/256), and is added half a tick.
+- The rev counter's needle, 0x80021478: 1/4 of the way to the rpm a tick,
+  now 1 - sqrt(3/4).
+- Read and left as they are: the view's matrices (0x8001f0a0, made
+  from the view each tick), the sound effects' voices (0x8003898c and
+  0x80036ecc set each tick from the cars), the sound's and the CD's
+  ticks (0x800366ec, 0x800360f8), which keep the game's pace already.
 
 What was checked:
 
@@ -377,13 +392,9 @@ What was checked:
 
 ## Still to do
 
-- **Real, what is left** (see "Real" above): the body's pitch and the
-  ground under the wheels (0x80030a74, 0x8003092c: +0x20, +0x28 and
-  0x8006f6cc each step a tick), the camera's shake (0x8001f0a0) and the
-  effects (0x80036868, 0x80036ecc: smoke and sparks) are not ported
-  yet: whatever they step a tick, they now step every field; the main loop's count (gp+412) and
-  the race's time 0x8006f5aa drive animations (blinks, the rotor) at
-  30 Hz; the CPU cars and what flies move at 30 Hz, to be ported like
+- **Real, what is left** (see "Real" above): the race's time
+  0x8006f5aa moves at 30 Hz, so what it drives (the rotor, blinks) steps
+  at 30 Hz; the CPU cars and what flies move at 30 Hz, to be ported like
   the player's car; the random numbers are drawn twice as often, so the
   CPU cars' choices are not the stock game's; then SCUS-94300, SCES-00001
   and SLPS-00001.

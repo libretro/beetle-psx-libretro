@@ -330,3 +330,46 @@ CAMERA=(0x8002e21c,0x8002e8d0,[
    ('w',0x8002e51c,0,0x24630003),
    ('w',0x8002e524,0,0x00031883),
 ])
+
+PHASE_LOAD=asm(['lui $1,0x808c','lw $1,0xffc($1)','nop'])
+
+# The body on the road (0x80030a74, the physics routine's call): its
+# pitch +0x28 less 4 x the wheels' front-to-back gap a tick (2 now), its
+# roll +0x20 plus 4 x their side-to-side gap a tick (2 now: 0x8006f6c4
+# keeps 4 x, the chase view sways by it), its height plus |sin(roll)| / 64
+# a tick (/ 128 now). Its height toward the road (x 0.3 of the wheels'
+# gaps) is a snap, and +0xac's share of the push is half already (the
+# push is)
+GROUND=(0x80030a74,0x80030bc8,[
+   ('w',0x80030aac,0x00041840,0x00041880),
+   ('ib',0x80030b80,[sra(V1,V1,1)]),
+   ('w',0x80030b90,sra(V1,V0,7),sra(V1,V0,6)),
+   ('w',0x80030b94,0x2442007f,0x2442003f),
+   ('w',0x80030b98,sra(V1,V0,7),sra(V1,V0,6)),
+])
+
+# The body's dip (0x8003092c, a leaf: the physics routine's call): a rate
+# 0x8006f6cc added to the roll +0x20 a tick, which ramps +1 a tick to 16
+# (8) at the end of the time or under the throttle, -2 a tick to -16, and
+# x 3/4 a tick otherwise. The ramp on phase-1 ticks, -1, x 221/256 (the
+# square root), and half the rate added, rounded by the phase
+PITCH=(0x8003092c,0x80030a74,[
+   ('ib',0x80030978,PHASE_LOAD),
+   ('w',0x80030978,0x00411021,0x24420001),
+   ('ib',0x800309cc,PHASE_LOAD),
+   ('w',0x800309cc,0x00411021,0x24420001),
+   ('w',0x80030a0c,0x2442ffff,0x2442fffe),
+   ('rep',0x80030a38,6,asm(['sra $1,$3,31','xor $2,$3,$1','subu $2,$2,$1',
+      'ori $24,$0,221','mult $2,$24','mflo $2','nop','nop','sra $2,$2,8',
+      'xor $2,$2,$1','subu $2,$2,$1'])),
+   ('ib',0x80030a68,PHASE_LOAD+asm(['addu $3,$3,$1','sra $3,$3,1'])),
+])
+
+# The rev counter's needle gp+736 (0x80021478, the gauges): 1/4 of the
+# way to the rpm a tick, now 1 - sqrt(3/4)
+HELPERS['cam_k_v0']=mul_helper(2,8781,16)
+GAUGES=(0x80021478,0x800215cc,[
+   ('jal',0x800214a8,'cam_k_v0'),
+   ('w',0x800214b0,0,0x24420003),
+   ('w',0x800214b4,0,0x00021083),
+])
