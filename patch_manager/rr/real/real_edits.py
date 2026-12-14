@@ -49,16 +49,10 @@ PHYSICS=(0x80022540,0x80022dc4,[
    # as long, and the speed routine takes half of it a tick (below)
    ('w',0x80022934,0x2842001f,0x28420010),
    ('w',0x8002296c,0x28630029,0x28630015),
-   # the decay of +0x7c (x 0.8 a tick) and of the yaw rate +0xa0 (x 0.7):
-   # their square roots a tick, 229/256 and 214/256, rounded toward 0 as
-   # the division was. RR60 keeps 0.8 and 0.7 at 60 Hz, which halves how
-   # long a slide lasts; this keeps it as the stock game has it
-   ('blk',0x80022d40,asm(['lw $2,88($17)','addiu $5,$0,229','lw $3,72($17)',
-      'mult $2,$5','addiu $6,$0,214','mflo $2','nop','nop','mult $3,$6',
-      'sra $8,$2,31','andi $8,$8,255','addu $2,$2,$8','sra $2,$2,8',
-      'sw $2,88($17)','mflo $3','sra $8,$3,31','andi $8,$8,255',
-      'addu $3,$3,$8','sra $3,$3,8','sw $3,72($17)','nop','nop','nop','nop',
-      'nop'])),
+   # (a hit on the course's side, 0x80022d40: the push back (0x80030474),
+   # +0xb0 x 0.8 and the velocity +0xa0 x 0.7, stay as they are: they
+   # are an event, not a tick's decay, and a car grazing a wall hits it
+   # as often a second either way. RR60 keeps them too)
 ])
 
 SPEED=(0x8002046c,0x80020fac,[

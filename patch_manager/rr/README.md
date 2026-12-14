@@ -291,8 +291,8 @@ and change what a tick does, so that two ticks do what one did:
 - A step added a tick is halved. Halving rounds by the tick's phase
   (`(d + phase) >> 1`), so two ticks add exactly d where d holds still.
 - A decay of k a tick becomes sqrt(k) a tick: 0.996 is 0.998, 0.94 is
-  0.97, 143/160 in the air is 151/160, 0.8 and 0.7 of the slides are
-  229/256 and 214/256. A decay whose tail steps by 1 (x 31/32, x 15/16,
+  0.97, 143/160 in the air is 151/160. A decay whose tail steps by 1
+  (x 31/32, x 15/16,
   truncated toward 0) takes half its stock step, rounded by the phase,
   so the tail still takes a step every two ticks (`dec_helper`).
 - "Move 1/5 of the gap a tick" becomes 1 - sqrt(0.8) of it
@@ -301,10 +301,16 @@ and change what a tick does, so that two ticks do what one did:
   count RACE_FRAME, the time left, the lap's and the race's times, the
   timers after the race. They keep 30 Hz units, thresholds and the times
   shown, and an "== N" event (the countdown's sounds) fires once.
+- An event is not a tick: a hit on the course's side (0x80022d40, after
+  the push back of 0x80030474) takes +0xb0 x 0.8 and the velocity x 0.7
+  once a hit. A car grazing a wall hits it about as often a second at
+  either rate (6 and 7 hits in the same 50-frame grind), so the factors
+  stay. Taking their square roots, as an earlier cut did, let a car
+  scrape along a wall at nearly twice the stock speed.
 - RR60 is a guide, not the target: it keeps some 30 Hz factors at 60 Hz
-  (the 0.8 and 0.7 decays, the engine's 1/8 and 1/16 smoothing, the
-  pedal's ramp of 25, gp+40's halving), which changes how the game
-  drives. Real keeps the stock game's timing.
+  (the engine's 1/8 and 1/16 smoothing, the pedal's ramp of 25, gp+40's
+  halving), which changes how the game drives. Real keeps the stock
+  game's timing.
 
 What was ported (RR30 addresses):
 
@@ -313,7 +319,7 @@ What was ported (RR30 addresses):
   2 recover, 3 wheelspin at the start).
 - Physics, 0x80022540: +0xac's steps, yaw += 3 x yaw rate (halved),
   position += velocity >> 8 (>> 9), in the air height / 8 and gravity 12
-  (/ 16, 6), the air-time counts (16 to 31, 21 to 41), the decays.
+  (/ 16, 6), the air-time counts (16 to 31, 21 to 41).
 - Speed, 0x8002046c (jump table at 0x80018138): the engine's push
   (speed x gear >> 20 or >> 17, now 21 and 18): the velocity is the sum
   of 0.996 of itself and the push (0x800298f4), so the push is added a
@@ -334,15 +340,24 @@ What was ported (RR30 addresses):
 
 What was checked:
 
-- A bot drive of a whole race (12000 frames) from the same state, stock
-  and Real: the distance covered stays within 1.5% at every point and
-  the laps within about a second (stock 1'03"901 and 1'07"700, Real
-  1'04"921 and 1'07"145). The bot steers at the CPU car's trail, so its
-  path itself differs a little between runs.
+- The same inputs, frame by frame, from the same mid-race state: the
+  heading through a held turn stays within about 15 of 4096 of stock's,
+  straight-line speed and top speed match, and a wall grind hits the
+  wall as often.
+- A bot drive of a whole race from the same state, stock and Real: the
+  distance covered stays within 1.5% of stock. Lap times do not gauge
+  the physics: the bot steers by the CPU car's trail every frame, and
+  every wall it hits costs seconds. At 60 Hz it is steered every tick
+  and hits fewer: on Vulkan, stock 1'03"901, 1'07"700, 1'03"997 (2nd,
+  3'15"598), Real 0'58"111, 0'57"592, 0'58"388 (2nd, 2'54"091).
+- Pause (and its menu), going back to the race, switching to
+  Interpolated and back in a race, and a state saved and loaded in Real
+  all keep the race's count at one a two fields.
+- Vulkan with the validation layer, 14400 frames: no errors.
 - The start: stock's rpm in wheelspin cycles 6180..6770 (the step
   overshoots), Real's settles at ~7090; Real shifts 1 to 3 where stock
   goes 1 to 2. Lap times are not changed by more than the above.
-- The race ends, its replay plays (Interpolated), GAME OVER follows.
+- The race ends, its replay plays (Interpolated), the title follows.
 - Not yet on hardware.
 
 ## Still to do
