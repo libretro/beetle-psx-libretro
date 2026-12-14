@@ -10,13 +10,31 @@ extern "C" {
 #endif
 
 /* A libretro cheat slot can contribute multiple patches and block markers,
- * in owner_index's order. Conditions hold the
- * comma-separated comparisons for the next write or block guard. */
-#define MDFN_MEMPATCH_CONDITIONS_LEN 256
+ * in owner_index's order. Conditions are the comparisons that must all
+ * hold for the next write or block guard. */
+#define MDFN_MEMPATCH_CONDITIONS_MAX 12
+
+enum
+{
+   MDFN_CHEAT_COND_EQ = 0,
+   MDFN_CHEAT_COND_NE,
+   MDFN_CHEAT_COND_LT,
+   MDFN_CHEAT_COND_GT
+};
+
+/* The little-endian value of cond_length bytes at cond_addr, compared */
+typedef struct MemoryPatchCondition
+{
+   uint32_t cond_addr;
+   uint16_t cond_value;
+   uint8_t  cond_length;
+   uint8_t  cond_op; /* MDFN_CHEAT_COND_* */
+} MemoryPatchCondition;
 
 typedef struct MemoryPatch
 {
-   char     conditions[MDFN_MEMPATCH_CONDITIONS_LEN];
+   MemoryPatchCondition conditions[MDFN_MEMPATCH_CONDITIONS_MAX];
+   unsigned condition_count;
    uint32_t addr;
    uint32_t val;
    uint32_t compare;

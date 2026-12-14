@@ -6,10 +6,8 @@
  * (at your option) any later version.
  */
 
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <ctype.h>
 
 #ifdef _WIN32
 #include <compat/msvc.h>
@@ -93,15 +91,31 @@ static bool CheatRAMMapped(uint32_t addr, unsigned length)
    return last < PSX_RAM_WINDOW_SIZE || PATCH_MEM_HAS(last);
 }
 
+/* The byte behind a console address in RAM (with its mirrors) or patch
+ * memory, both little-endian byte arrays; NULL anywhere else */
+static INLINE uint8_t *CheatByte(uint32_t a)
+{
+   if (a < PSX_RAM_WINDOW_SIZE)
+      return MainRAM->data8 + (a & PSX_RAMMask());
+   if (PATCH_MEM_HAS(a))
+      return PatchMem->data8 + PATCH_MEM_OFFSET(a);
+   return NULL;
+}
+
+static uint8_t CheatPeek8(uint32_t a)
+{
+   const uint8_t *p = CheatByte(a);
+   return p ? *p : PSX_MemPeek8(a);
+}
+
+/* For a mapped value (CheatRAMMapped) */
 static uint32_t ReadCheatValue(uint32_t addr, unsigned length)
 {
    uint32_t value = 0;
    unsigned i;
 
-   if (length == 4 && !(addr & 3U))
-      return PSX_MemPeek32(addr);
    for (i = 0; i < length; i++)
-      value |= (uint32_t)PSX_MemPeek8(addr + i) << (8 * i);
+      value |= (uint32_t)*CheatByte(addr + i) << (8 * i);
    return value;
 }
 
@@ -129,7 +143,7 @@ static void WriteCheatValue(uint32_t addr, uint32_t old_value, uint32_t value,
       CPU_KeepRAMWrite(last & PSX_RAMMask());
    for (i = 0; i < length; i++)
       if ((uint8_t)(changed >> (8 * i)))
-         PSX_MemPoke8(addr + i, (uint8_t)(value >> (8 * i)));
+         *CheatByte(addr + i) = (uint8_t)(value >> (8 * i));
 
    /* A byte already at the requested value must leave its cached word alone. */
    /* Lightrec handles normal RAM and Patch Manager memory separately. */
@@ -225,78 +239,29 @@ bool MDFNI_CommitCheats(unsigned owner_index, size_t count)
    return true;
 }
 
-/*
- Condition format(ws = white space):
-
-  <variable size><ws><endian><ws><address><ws><operation><ws><value>
-	  [,second condition...etc.]
-
-  Value should be unsigned integer, hex(with a 0x prefix) or
-  base-10.
-
-  Operations: >=, <=, >, <, ==, !=, & (AND nonzero), !& (AND zero),
-              ^, !^, |, !|
-
-  Full example:
-
-  2 L 0xADDE == 0xDEAD, 1 L 0xC000 == 0xA0
-*/
-static bool TestConditions(const char *string)
+static bool TestConditions(const MemoryPatch *patch)
 {
-   char         address[64];
-   char         operation[64];
-   char         value[64];
-   char         endian;
-   unsigned int bytelen;
-   bool         passed = true;
+   unsigned i;
 
-   while (passed)
+   for (i = 0; i < patch->condition_count; i++)
    {
-      uint32_t v_address;
-      uint64_t v_value;
-      uint64_t value_at_address;
-      unsigned int x;
+      const MemoryPatchCondition *c = &patch->conditions[i];
+      uint32_t v = CheatPeek8(c->cond_addr);
+      bool passed;
 
-      if (sscanf(string, "%u %c %63s %63s %63s",
-                 &bytelen, &endian, address, operation, value) != 5)
-         return false;
-      if (address[0] == '0' && address[1] == 'x')
-         v_address = strtoul(address + 2, NULL, 16);
-      else
-         v_address = strtoul(address, NULL, 10);
-
-      if (value[0] == '0' && value[1] == 'x')
-         v_value = strtoull(value + 2, NULL, 16);
-      else
-         v_value = strtoull(value, NULL, 0);
-
-      value_at_address = 0;
-      for (x = 0; x < bytelen; x++)
+      if (c->cond_length == 2)
+         v |= (uint32_t)CheatPeek8(c->cond_addr + 1) << 8;
+      switch (c->cond_op)
       {
-         unsigned int shiftie = (endian == 'B') ? (bytelen - 1 - x) * 8 : x * 8;
-         value_at_address |= (uint64_t)PSX_MemPeek8(v_address + x) << shiftie;
+         case MDFN_CHEAT_COND_EQ: passed = v == c->cond_value; break;
+         case MDFN_CHEAT_COND_NE: passed = v != c->cond_value; break;
+         case MDFN_CHEAT_COND_LT: passed = v <  c->cond_value; break;
+         default:                 passed = v >  c->cond_value; break;
       }
-
-      if      (!strcmp(operation, ">="))  { if (!(value_at_address >= v_value)) passed = false; }
-      else if (!strcmp(operation, "<="))  { if (!(value_at_address <= v_value)) passed = false; }
-      else if (!strcmp(operation, ">"))   { if (!(value_at_address >  v_value)) passed = false; }
-      else if (!strcmp(operation, "<"))   { if (!(value_at_address <  v_value)) passed = false; }
-      else if (!strcmp(operation, "==")) { if (!(value_at_address == v_value)) passed = false; }
-      else if (!strcmp(operation, "!=")) { if (!(value_at_address != v_value)) passed = false; }
-      else if (!strcmp(operation, "&"))   { if (!(value_at_address &  v_value)) passed = false; }
-      else if (!strcmp(operation, "!&"))  { if  ((value_at_address &  v_value)) passed = false; }
-      else if (!strcmp(operation, "^"))   { if (!(value_at_address ^  v_value)) passed = false; }
-      else if (!strcmp(operation, "!^"))  { if  ((value_at_address ^  v_value)) passed = false; }
-      else if (!strcmp(operation, "|"))   { if (!(value_at_address |  v_value)) passed = false; }
-      else if (!strcmp(operation, "!|"))  { if  ((value_at_address |  v_value)) passed = false; }
-
-      string = strchr(string, ',');
-      if (!string)
-         break;
-      string++;
+      if (!passed)
+         return false;
    }
-
-   return passed;
+   return true;
 }
 
 void MDFNMP_ApplyPeriodicCheats(void)
@@ -325,7 +290,7 @@ void MDFNMP_ApplyPeriodicCheats(void)
       if (chit->type == 'B')
       {
          skip_block = !CheatRAMMapped(chit->addr, 4) ||
-            (chit->conditions[0] && !TestConditions(chit->conditions)) ||
+            (chit->condition_count && !TestConditions(chit)) ||
             ReadCheatValue(chit->addr, 4) != chit->val;
          block_owner = chit->owner_index;
          continue;
@@ -333,7 +298,7 @@ void MDFNMP_ApplyPeriodicCheats(void)
       if (chit->type != 'R' && chit->type != 'A' && chit->type != 'T' &&
           chit->type != 'M')
          continue;
-      if (chit->conditions[0] != 0 && !TestConditions(chit->conditions))
+      if (chit->condition_count && !TestConditions(chit))
          continue;
       if (chit->type == 'M')
       {
@@ -364,7 +329,7 @@ void MDFNMP_ApplyPeriodicCheats(void)
                if (chit->type == 'A')
                   value += current;
                else if (chit->type == 'T')
-                  value = PSX_MemPeek8(copy_src_addr);
+                  value = CheatPeek8(copy_src_addr);
                value &= UINT32_MAX >> (32 - length * 8);
                WriteCheatValue(mltpl_addr, current, value, length, true);
             }

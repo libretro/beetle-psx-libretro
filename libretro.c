@@ -4612,17 +4612,17 @@ enum GameSharkDecodeResult
 };
 
 static enum GameSharkDecodeResult GSCondCode(MemoryPatch *patch,
-      unsigned length, uint32_t addr, const char *operation, uint32_t value)
+      unsigned length, uint32_t addr, unsigned op, uint32_t value)
 {
-   char condition[40];
-   size_t used = strlen(patch->conditions);
-   int len = snprintf(condition, sizeof(condition), "%s%u L 0x%08x %s 0x%x",
-         used ? ", " : "", length, (unsigned)addr, operation, (unsigned)value);
+   MemoryPatchCondition *c;
 
-   if (len < 0 || (size_t)len >= sizeof(condition) ||
-       (size_t)len >= sizeof(patch->conditions) - used)
+   if (patch->condition_count >= MDFN_MEMPATCH_CONDITIONS_MAX)
       return GS_INVALID;
-   memcpy(patch->conditions + used, condition, (size_t)len + 1);
+   c              = &patch->conditions[patch->condition_count++];
+   c->cond_addr   = addr;
+   c->cond_value  = (uint16_t)value;
+   c->cond_length = (uint8_t)length;
+   c->cond_op     = (uint8_t)op;
    return GS_MORE;
 }
 
@@ -4739,11 +4739,9 @@ static enum GameSharkDecodeResult DecodeGS(const char *command, size_t length,
       case 0xE1:
       case 0xE2:
       case 0xE3:
-      {
-         static const char *const operations[] = { "==", "!=", "<", ">" };
+         /* D0-D3/E0-E3: ==, !=, <, > as MDFN_CHEAT_COND_* */
          return GSCondCode(patch, opcode < 0xE0 ? 2 : 1, addr,
-               operations[opcode & 3], value & (opcode < 0xE0 ? 0xFFFFU : 0xFFU));
-      }
+               opcode & 3, value & (opcode < 0xE0 ? 0xFFFFU : 0xFFU));
       default:
          return GS_UNSUPPORTED;
    }
