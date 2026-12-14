@@ -70,6 +70,12 @@
 #define RRA_RACE_PAUSED      0x801d77d0
 #define RRA_RACE_STATE       0x801d9060
 #define RRA_RACE_FRAME       0x80173310
+/* The Real type's tick phase (rr_slps00001_real_code.h): the word before
+ * the patch's own count of vertical blanks, the state page's last two */
+#define RRA_REAL_PHASE       (RRA_FPS_STATE + 0xfec)
+/* The seed of the game's random numbers: the BIOS's rand, which the Real
+ * type's words give a seed of their own, in patch memory */
+#define RRA_RAND_SEED        0x808cfff0
 #define RRA_VIEW             0x801d9068
 #define RRA_CAM_X            0x801d9068
 #define RRA_CAM_Y            0x801d906c

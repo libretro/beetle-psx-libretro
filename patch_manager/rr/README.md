@@ -2,7 +2,7 @@
 
 This directory holds the Patch Manager's code for Ridge Racer, for every
 version of the original game: FPS Unlock (with the game played while it
-loads, and on the Turbo Mode Bonus Disc and the USA disc a Real type), Graphics
+loads, and a Real type), Graphics
 Enhancements and Geometry Correction. Code Optimizations
 needs no code of its own. What each patch does, and the rules every patch
 follows, are in patch_manager.c and AGENTS.md. This file is what is known
@@ -277,14 +277,15 @@ Enhancements and Geometry Correction (Internal) on, the race going on
 lap after lap without a validation error; buildings past the game's edge
 drawn, the walls' textures straight.
 
-## Real: the Turbo Mode Bonus Disc (SLUS-90049) and the USA disc (SCUS-94300)
+## Real: every version
 
 FPS Unlock Type = Real, at the settings with a Real (59.83 and 60, and
-49.76 and 50 on the Bonus Disc on a PAL console), runs the race a tick
-every field. The title screen's race, replays and the credits stay
-Interpolated. RR30 had it first; the USA disc's is the same edits found
-again in its own code (see "Real on the USA disc" below). The European
-and Japanese discs have no Real yet.
+49.76 and 50 on a PAL console for the Bonus Disc and the European disc),
+runs the race a tick every field. The title screen's race, replays and
+the credits stay Interpolated. RR30 had it first; the USA disc's is the
+same edits found again in its own code, and the European and Japanese
+discs' are the USA disc's found again in theirs (see "Real on the USA
+disc" and "Real on the European and Japanese discs" below).
 
 How it is put in:
 
@@ -327,7 +328,8 @@ and change what a tick does, so that two ticks do what one did:
   loses half a unit a tick to that on average, two fields a whole one,
   which held the velocity at 134 in the wheelspin where stock's reached
   142. So they add a quarter of the divisor first (250, 25 and 40), and
-  lose a quarter a field. A decay whose tail steps by 1
+  lose a quarter a field. The velocity's square root (|velocity + push|,
+  >> 6) does the same, + 16 before the shift. A decay whose tail steps by 1
   (x 31/32, x 15/16,
   truncated toward 0) takes half its stock step, rounded by the phase,
   so the tail still takes a step every two ticks (`dec_helper`).
@@ -549,11 +551,38 @@ none of RR30's words carry over; each edit was found again in its code:
   steers every field), from boot into a race at every rate on Vulkan,
   with the other Ridge Racer options on.
 
+## Real on the European and Japanese discs (SCES-00001, SLPS-00001)
+
+- The European disc's code is the USA disc's, each routine moved by an
+  offset (0x3c8 to 0x834), and its data elsewhere: `real_sces00001.py`
+  runs `real_scus94300.py` with its offsets and addresses (the race's
+  count, the gp+40 of RR30, the replay's recording, the at each count's
+  store uses). Every edited word is checked against the disc's own by
+  `gen_real.py`. Its FPS code's state is in patch memory (0x808c0000).
+  Its Real is at 49.76 and 50 on a PAL console (the game ticks 25 a
+  second there), at 59.83 and 60 on an NTSC one.
+- The Japanese disc's code is the USA disc's logic built again: other
+  registers and constants in places ("1/5 of the gap" a division by 5,
+  the slide's energy and the CPU cars' sideways move with RR30's shifts).
+  `real_slps00001.py` has each edit's address (where its routine lines up
+  with the USA disc's) and its own edits where the words differ. Its FPS
+  code keeps its own count of blanks in the state page's last two words
+  (RRA_OLD_LIBETC), so its phase is the word before them (+ 0xfec).
+- Checked as the USA disc: accelerating from the start, stock and Real
+  from the same boot. Europe follows stock's rpm, gears and velocity as
+  the USA disc does. Japan's Real follows the USA and European discs'
+  stock to the unit; its own stock is slower out of the wheelspin (by 10
+  to 20 in velocity, then the same). Most likely the random numbers: the
+  wheelspin's shake draws them, stock from the BIOS's state (another BIOS
+  here), Real from its own seed, the same on every disc, which is why
+  the three discs' Real runs agree to the unit. From boot into a race at
+  every rate on Vulkan.
+
 ## Still to do
 
 - **Real, what is left** (see "Real" above): the race's time
   0x8006f5aa moves at 30 Hz (what it drives is drawn half a tick on
-  between); then SCES-00001 and SLPS-00001.
+  between).
 - **Turbo Mode Enhancements.** An option shown while Graphics
   Enhancements is on: On/Off, default Off. Its content is the parts of
   RR60's look that can be drawn by the original game's own renderer

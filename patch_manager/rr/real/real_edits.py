@@ -495,3 +495,13 @@ SPEED[2].extend([
    ('ib',0x80020a68,asm(['lui $1,0x808d','sw $16,-8($1)'])),
 ])
 HELPERS['speed_step']=['lui $1,0x808d','lw $1,-8($1)','nop','subu $2,$2,$1']+HELPERS['speed_step']
+
+# The velocity (0x800298f4, the handlers' call): |velocity + push| as the
+# square root of the vectors' sum, >> 6, truncated: stock loses half a unit
+# a tick to that on average, two fields a whole one, which held a car in
+# the wheelspin back. It adds a quarter (16 >> 6) first
+VEL=(0x800298f4,0x80029aa8,[
+   ('ib',0x80029a64,asm(['addiu $2,$2,16'])),
+])
+ROUTINES=[VEL,FLY_HELI,FLY_PLANE,FLY_BIRDS,CPU_SPEED,CPU_MOVE,GROUND,PITCH,H_GRIP,
+   H_SLIDE_ANGLE,H_SLIDE,H_RECOVER,H_SPIN,SPEED,PHYSICS,RACE,STEER,CAMERA,GAUGES]

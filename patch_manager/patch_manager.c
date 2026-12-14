@@ -167,19 +167,10 @@ static const patch_manager_write_t scus94300_fps_writes[] = {
 
 /* The code's setting is loops a tick: vertical blanks in two fields. The
  * console's own multiples keep the game's speed to the last tick; the
- * round rates are a few tenths of a percent faster */
+ * round rates are a few tenths of a percent faster. A Real at the
+ * console's rate and 60: a tick of the race a field, the whole of it in
+ * each, at a CPU clock of 270% */
 static const patch_manager_value_t scus94300_fps_values[] = {
-   {"59.83",  "59.83fps",  2, 0,   0,      230, 1},
-   {"60",     "60fps",     2, 0,   60000,  230, 1},
-   {"90",     "90fps",     3, 0,   90000,  340, 2},
-   {"119.65", "119.65fps", 4, 120, 0,      450, 2},
-   {"119.88", "119.88fps", 4, 0,   119880, 450, 2},
-   {"120",    "120fps",    4, 0,   120000, 450, 2}
-};
-
-/* The USA version's, with a Real at the console's rate and 60: a tick of
- * the race a field, the whole of it in each, at a CPU clock of 270% */
-static const patch_manager_value_t scus94300_real_fps_values[] = {
    {"59.83",  "59.83fps",  2, 0,   0,      230, 1, 0, 0, 0, 2, 270},
    {"60",     "60fps",     2, 0,   60000,  230, 1, 0, 0, 0, 2, 270},
    {"90",     "90fps",     3, 0,   90000,  340, 2},
@@ -197,6 +188,15 @@ static const patch_manager_group_t scus94300_fps_groups[] = {
 static const patch_manager_value_t rr_fps_values_pal[] = {
    {"49.76",  "49.76fps",  2, 0,   0,      230, 1},
    {"50",     "50fps",     2, 0,   50000,  230, 1},
+   {"75",     "75fps",     3, 0,   75000,  340, 2},
+   {"99.52",  "99.52fps",  4, 120, 0,      450, 2},
+   {"100",    "100fps",    4, 0,   100000, 450, 2}
+};
+
+/* The same with a Real at the console's rate and 50 (the European disc's) */
+static const patch_manager_value_t rr_real_fps_values_pal[] = {
+   {"49.76",  "49.76fps",  2, 0,   0,      230, 1, 0, 0, 0, 2, 270},
+   {"50",     "50fps",     2, 0,   50000,  230, 1, 0, 0, 0, 2, 270},
    {"75",     "75fps",     3, 0,   75000,  340, 2},
    {"99.52",  "99.52fps",  4, 120, 0,      450, 2},
    {"100",    "100fps",    4, 0,   100000, 450, 2}
@@ -413,7 +413,7 @@ static const patch_manager_patch_t scus94300_patches[] = {
       BEETLE_OPT(patch_scus94300_fps),
       "FPS Unlock",
       RR_FPS_INFO,
-      scus94300_real_fps_values,
+      scus94300_fps_values,
       scus94300_fps_writes,
       rr_fps_code,
       RR_FPS_CODE,
@@ -423,7 +423,7 @@ static const patch_manager_patch_t scus94300_patches[] = {
       COUNT(scus94300_fps_old_code),
       COUNT(rr_fps_code),
       RR_FPS_STATE_WORDS,
-      COUNT(scus94300_real_fps_values),
+      COUNT(scus94300_fps_values),
       COUNT(scus94300_fps_writes),
       rr_gal_code,
       RR_GAL_CODE,

@@ -8,6 +8,17 @@
 #include "rr_slps00001_fps_code.h"
 #include "rr_slps00001_gal_code.h"
 #include "rr_slps00001_gfx_code.h"
+/* The Real FPS type (real/real_slps00001.py): the race's logic for a tick
+ * a field, its phase in the FPS code's state before the patch's own count
+ * of blanks */
+#include "rr_slps00001_real_code.h"
+typedef char rr_jp_real_phase_fits[
+   RR_JP_REAL_PHASE == RR_JP_FPS_STATE + 0xFECu ? 1 : -1];
+
+static const patch_manager_group_t slps00001_fps_groups[] = {
+   {slps00001_real_writes, COUNT(slps00001_real_writes), {0u, 0u},
+      rr_jp_real_code, RR_JP_REAL_CODE, COUNT(rr_jp_real_code), 1}
+};
 
 #define RR_JP_VSYNC      JAL(RR_JP_FPS_CODE + 0x00)
 #define RR_JP_WAIT       JAL(RR_JP_FPS_CODE + 0x08)
@@ -170,8 +181,9 @@ static const patch_manager_patch_t slps00001_patches[] = {
       rr_jp_gal_code,
       RR_JP_GAL_CODE,
       COUNT(rr_jp_gal_code),
-      0, rr_fps_values_pal, COUNT(rr_fps_values_pal),
-      NULL, NULL, 0
+      PATCH_MANAGER_FPS_TYPE, rr_fps_values_pal, COUNT(rr_fps_values_pal),
+      NULL, NULL, 0,
+      slps00001_fps_groups, COUNT(slps00001_fps_groups)
    },
    {
       BEETLE_OPT(patch_slps00001_gfx),

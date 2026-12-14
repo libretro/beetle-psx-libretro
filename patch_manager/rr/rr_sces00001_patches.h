@@ -8,6 +8,16 @@
 #include "rr_sces00001_fps_code.h"
 #include "rr_sces00001_gal_code.h"
 #include "rr_sces00001_gfx_code.h"
+/* The Real FPS type (real/real_sces00001.py): the race's logic for a tick
+ * a field, its phase in the FPS code's state */
+#include "rr_sces00001_real_code.h"
+typedef char rr_pal_real_phase_fits[
+   RR_PAL_REAL_PHASE == RR_PAL_FPS_STATE + 0xFFCu ? 1 : -1];
+
+static const patch_manager_group_t sces00001_fps_groups[] = {
+   {sces00001_real_writes, COUNT(sces00001_real_writes), {0u, 0u},
+      rr_pal_real_code, RR_PAL_REAL_CODE, COUNT(rr_pal_real_code), 1}
+};
 
 #define RR_PAL_VSYNC      JAL(RR_PAL_FPS_CODE + 0x00)
 #define RR_PAL_WAIT       JAL(RR_PAL_FPS_CODE + 0x08)
@@ -204,8 +214,10 @@ static const patch_manager_patch_t sces00001_patches[] = {
       rr_pal_gal_code,
       RR_PAL_GAL_CODE,
       COUNT(rr_pal_gal_code),
-      0, rr_fps_values_pal, COUNT(rr_fps_values_pal),
-      NULL, sces00001_shared, COUNT(sces00001_shared)
+      PATCH_MANAGER_FPS_TYPE,
+      rr_real_fps_values_pal, COUNT(rr_real_fps_values_pal),
+      NULL, sces00001_shared, COUNT(sces00001_shared),
+      sces00001_fps_groups, COUNT(sces00001_fps_groups)
    },
    {
       BEETLE_OPT(patch_sces00001_opt),

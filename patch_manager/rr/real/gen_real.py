@@ -1,15 +1,17 @@
 """Makes a version's Real FPS type, the race's logic for a tick of half
-the length: ../rr_slus90049_real_code.h (the Turbo Mode Bonus Disc,
-SLUS-90049) and ../rr_scus94300_real_code.h (the USA disc).
+the length, ../rr_<serial>_real_code.h:
 
    python3 gen_real.py RIDGE.EXE > ../rr_slus90049_real_code.h
    python3 gen_real.py SCUS-943.00 real_scus94300 > ../rr_scus94300_real_code.h
+   python3 gen_real.py SCES_000.01 real_sces00001 > ../rr_sces00001_real_code.h
+   python3 gen_real.py PSX.EXE real_slps00001 > ../rr_slps00001_real_code.h
 
-RIDGE.EXE is RR30/RIDGE.EXE of the Bonus Disc, SCUS-943.00 the USA disc's
-executable (its edits in real_scus94300.py). The headers are kept in the
-tree: the core's build needs none of this. Needs mipsel-linux-gnu binutils for
-the helpers (asm.py). The edits are real_edits.py, the routines with words
-added are moved to patch memory by reloc.py."""
+RIDGE.EXE is RR30/RIDGE.EXE of the Turbo Mode Bonus Disc (its edits in
+real_edits.py), the others each disc's executable (the European and
+Japanese discs' edits are the USA disc's, found again in their code).
+The headers are kept in the tree: the core's build needs none of this.
+Needs mipsel-linux-gnu binutils for the helpers (asm.py). The routines
+with words added are moved to patch memory by reloc.py."""
 import sys
 import importlib
 

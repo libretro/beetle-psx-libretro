@@ -195,11 +195,13 @@ struct rr_fps
 typedef char rr_fps_fits[sizeof(struct rr_fps) <= 0x1000 ? 1 : -1];
 #ifdef RRA_REAL_PHASE
 /* The Real type (rr_<serial>_real_code.h; only where the version's header
- * names its phase, so the others' code stays as it was), in the page's
- * last two words: nonzero while its words are in (one of them), and its
- * race tick's phase, 1 on the ticks the race's own counts move; the
- * eight words before them the birds' steps (rr_slus90049_real_code.h) */
-typedef char rr_fps_fits_real[sizeof(struct rr_fps) <= 0xfd8 ? 1 : -1];
+ * names its phase, so the others' code stays as it was), in two words at
+ * the page's end (before the patch's own count of blanks on SLPS-00001):
+ * nonzero while its words are in (one of them), and its race tick's
+ * phase, 1 on the ticks the race's own counts move; the eight words
+ * before them the birds' steps (rr_<serial>_real_code.h) */
+typedef char rr_fps_fits_real[sizeof(struct rr_fps)
+      <= (RRA_REAL_PHASE - RRA_FPS_STATE) - 0x24 ? 1 : -1];
 #define REAL_ON    (*(volatile u32 *)(RRA_REAL_PHASE - 4))
 #define REAL_PHASE (*(volatile u32 *)RRA_REAL_PHASE)
 #define RAND_SEED  (*(volatile u32 *)RRA_RAND_SEED)
