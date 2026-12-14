@@ -18,6 +18,8 @@ reworked (see below).
 - `widescreen.c`, `save_overwrite.c`: the guest code, C for the R3000,
   kept in Patch Manager memory. Every game address in them is a `BR_*`
   macro that `generate.py` passes per version.
+- `geometry.S`: Geometry Correction's guest code, the same for every
+  version (see Geometry Correction).
 - `generate.py`: the per-version address table, and the build. It
   compiles each guest file once per version and writes `burning_road.h`.
 - `burning_road.h`: generated, never edited by hand. Per version
@@ -408,7 +410,8 @@ Values ON (Internal) and ON (PGXP), as Ridge Racer's. Internal sets
 PGXP's own options aside and turns on the core's per-game correction
 (`PATCH_MANAGER_GEOMETRY_INTERNAL`: `PGXP_MODE_PATCH`, texture
 correction, NCLIP); PGXP leaves it to PGXP's options. Either value's
-writes make the copies of a split face's corners through the GTE (below).
+writes make the copies of a split face's corners through the GTE, and
+draw a near face whole where textures are in perspective (below).
 
 What the core follows: a screen position stored from the GTE (SWC2 of
 SXY0..2) carries its precise vertex to memory, and the GPU finds it
@@ -437,7 +440,7 @@ How Burning Road draws its track (USA addresses):
   copied so is no longer known for the vertex it is, and is found by its
   value.
 
-The writes (59 words a version, `geometry_rows` in `generate.py`) make
+59 of the writes (`geometry_rows` in `generate.py`) make
 both copies through the GTE, in place and in as many instructions:
 
 - at the track's five calls of a divider (USA `0x80020c20`, `0x80021114`,
@@ -466,10 +469,47 @@ Driven on all three versions with Internal (USA and Europe at 4:3,
 Japan at 16:9): the track's and the cliffs' textures are in
 perspective, and nothing tears or spikes over two laps.
 
-Still to do, as Ridge Racer's has them:
+### Whole faces
 
-- fewer polygons: a face the game splits only to hide the texture warp
-  drawn whole, keeping the split where a face reaches behind the camera
-  or past the GPU's size limit;
-- (done: FPS Unlock's pictures between ticks begin pictures for it,
-  `PATCH_MANAGER_GEOMETRY_PORT`; see FPS Unlock.)
+The split hides the warp of a texture drawn without perspective. A
+hardware renderer with the vertices' depths draws the texture in
+perspective, and a near face is then drawn whole (`geometry.S`, the
+same code for every version, in patch memory at `0x80826010`).
+
+Each of the track's five routines makes two tests on a near face's
+screen box, `slti v0, v0, 48` on its width and then on its height, each
+with a `beqz` to the split (USA `0x80020a30`, `0x80020ed8`, `0x80021358`,
+`0x800218c0`, `0x80021e48`). The first test becomes a `jal` into the
+code and its `beqz` a nop; the code returns to the second test's `beqz`
+with the answer in `$v0`. `$ra` is free there: the routines keep
+nothing in it between their own calls.
+
+The core says whether textures are in perspective in the patch's param
+word (`0x80826000`, bit 30, `PATCH_MANAGER_PARAM_PERSPECTIVE`): a
+hardware renderer and PGXP's texture correction, which Internal has on.
+It is brought up to date every frame, so a change of renderer or a
+savestate from another one is followed. Without it the code makes the
+game's own two tests, and the game draws as it always did: with the
+software renderer the picture and main RAM are the same as without the
+code, but for the ten written words (USA, 5000 frames at 120).
+
+With it, a face is still split where it could not be drawn whole:
+
+- its box is 1024 or more wide or 512 or more high, past what the GPU
+  draws;
+- its rightmost X is 1023, the GTE's limit, so the corner is further
+  out than its screen position says. The other three limits cannot be
+  met here: the routine has already left out a face wholly off the
+  screen, and the box is under the GPU's size;
+- a corner's SZ is not over H / 2, nearer than the GTE projects: the
+  divider leaves out the pieces behind the camera. SZ1..3 are a
+  triangle's corners and SZ0..3 a quad's (RTPT, and RTPS for the
+  fourth), still in the GTE at the tests.
+
+Compared on Vulkan with the split (USA at 60, every tenth frame of a
+run from the menu into a race, 440 pictures): the game is at the same
+place and time in both, and the pictures differ in the texels of noisy
+textures, where a whole face's coordinates are not rounded at each
+midpoint as the pieces' are, and along the lines where a split wall's
+pieces meet.
+

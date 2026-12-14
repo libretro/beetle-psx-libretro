@@ -1277,11 +1277,22 @@ static const patch_manager_patch_t burning_road_##v##_patches[] = { \
       BR_GEOMETRY_INFO, \
       burning_road_geometry_values, \
       burning_road_##v##_geometry_writes, \
-      NULL, 0, 0, 0, \
+      burning_road_geometry_code, \
+      BURNING_ROAD_GEOMETRY_CODE, \
+      BURNING_ROAD_GEOMETRY_PARAM, \
+      BURNING_ROAD_GEOMETRY_PARAM, \
       NULL, 0, \
-      0, 0, \
+      COUNT(burning_road_geometry_code), 4, \
       COUNT(burning_road_geometry_values), \
-      COUNT(burning_road_##v##_geometry_writes) \
+      COUNT(burning_road_##v##_geometry_writes), \
+      NULL, 0, 0, \
+      PATCH_MANAGER_PERSPECTIVE_PARAM, \
+      NULL, 0, \
+      NULL, \
+      NULL, 0, \
+      NULL, 0, \
+      /* the track's routines are loaded with the game executable */ \
+      {BURNING_ROAD_##V##_READY, 0x04000000u} \
    }, \
    { \
       BEETLE_OPT(patch_burning_road_save_overwrite), \
@@ -1656,15 +1667,26 @@ const patch_manager_value_t *patch_manager_values(
 /* The console's main RAM: PATCH_MANAGER_EXPANSION_RAM wants 8 MiB */
 static uint32_t pm_ram_size = 0x200000u;
 
-/* What a patch's param word holds at a value: its param, and with
- * PATCH_MANAGER_RAM_PARAM whether the console has 8 MiB */
+/* Textures drawn in perspective: PATCH_MANAGER_PERSPECTIVE_PARAM */
+static int pm_perspective;
+
+/* What a patch's param word holds at a value: its param, with
+ * PATCH_MANAGER_RAM_PARAM whether the console has 8 MiB, and with
+ * PATCH_MANAGER_PERSPECTIVE_PARAM whether textures are in perspective */
 static uint32_t pm_param(const patch_manager_patch_t *p,
       const patch_manager_value_t *v)
 {
    uint32_t param = v->param;
    if ((p->flags & PATCH_MANAGER_RAM_PARAM) && pm_ram_size >= 0x800000u)
       param |= PATCH_MANAGER_PARAM_8MB;
+   if ((p->flags & PATCH_MANAGER_PERSPECTIVE_PARAM) && pm_perspective)
+      param |= PATCH_MANAGER_PARAM_PERSPECTIVE;
    return param;
+}
+
+void patch_manager_set_perspective(int on)
+{
+   pm_perspective = on != 0;
 }
 
 void patch_manager_set_ram_size(uint32_t size)

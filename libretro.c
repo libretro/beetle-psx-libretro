@@ -5438,6 +5438,10 @@ static void patch_manager_sync(void)
 
    if (!patch_manager_game())
       return;
+   /* a hardware renderer draws a texture in perspective from the
+    * projected vertices' depths; the software renderer has none */
+   patch_manager_set_perspective(rhi_intf_is_type() != RHI_SOFTWARE
+         && (PGXP_GetModes() & PGXP_TEXTURE_CORRECTION));
    changed = patch_manager_frame(MainRAM->data8, CPU_CodeWritten);
    /* the paths that know free code while a patch is in (from before its
     * time is chosen, which they keep) */

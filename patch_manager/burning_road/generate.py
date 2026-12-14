@@ -16,6 +16,9 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parent
 WIDESCREEN_CODE = 0x80824020
 SAVE_OVERWRITE_CODE = 0x80825020
+# Geometry Correction: its param word, then its code
+GEOMETRY_PARAM = 0x80826000
+GEOMETRY_CODE = 0x80826010
 # FPS Unlock in patch memory: code, then the kept registers and the words
 # beside them, the state, and the stack (its top)
 FPS_CODE = 0x80840000
@@ -72,6 +75,15 @@ VERSIONS = {
             (0x80022038, 0xa6870028, 0x80022044, 0xa686002a, 16),
             (0x80022050, 0xa6850040, 0x80022074, 0xa6820042, 24),
             (0x80022088, 0xa6830058, 0x800220c4, 0xa682005a, 32),
+        ),
+        # ... and the five routines' first box test (slti v0, v0, 48), a
+        # face's corners and the beqz after it
+        'geom_whole': (
+            (0x80020a30, 4, 0x10400017),
+            (0x80020ed8, 3, 0x1040001c),
+            (0x80021358, 3, 0x1040001c),
+            (0x800218c0, 4, 0x1040001b),
+            (0x80021e48, 4, 0x10400010),
         ),
         'defs': {
             'BR_OT_FIRST': 0x800b9948, 'BR_PRIM_FIRST': 0x8005d680,
@@ -178,6 +190,15 @@ VERSIONS = {
             (0x8002216c, 0xa6850040, 0x80022190, 0xa6820042, 24),
             (0x800221a4, 0xa6830058, 0x800221e0, 0xa682005a, 32),
         ),
+        # ... and the five routines' first box test (slti v0, v0, 48), a
+        # face's corners and the beqz after it
+        'geom_whole': (
+            (0x80020b4c, 4, 0x10400017),
+            (0x80020ff4, 3, 0x1040001c),
+            (0x80021474, 3, 0x1040001c),
+            (0x800219dc, 4, 0x1040001b),
+            (0x80021f64, 4, 0x10400010),
+        ),
         'defs': {
             'BR_OT_FIRST': 0x800b9708, 'BR_PRIM_FIRST': 0x8005d440,
             'BR_PRIM_CURSOR': 0x8005a608, 'BR_DRAW_OT': 0x80048f60,
@@ -283,6 +304,15 @@ VERSIONS = {
             (0x80022044, 0xa6850040, 0x80022068, 0xa6820042, 24),
             (0x8002207c, 0xa6830058, 0x800220b8, 0xa682005a, 32),
         ),
+        # ... and the five routines' first box test (slti v0, v0, 48), a
+        # face's corners and the beqz after it
+        'geom_whole': (
+            (0x80020a24, 4, 0x10400017),
+            (0x80020ecc, 3, 0x1040001c),
+            (0x8002134c, 3, 0x1040001c),
+            (0x800218b4, 4, 0x1040001b),
+            (0x80021e3c, 4, 0x10400010),
+        ),
         'defs': {
             'BR_OT_FIRST': 0x800bafb8, 'BR_PRIM_FIRST': 0x8005ecf0,
             'BR_PRIM_CURSOR': 0x8005beb0, 'BR_DRAW_OT': 0x8004a7cc,
@@ -386,9 +416,10 @@ def swc2(reg, off, base):
     return 0xe8000000 | (base << 21) | (reg << 16) | off
 
 
-def geometry_rows(v):
+def geometry_rows(v, symbols):
     """Every corner the track's dividers copy with the CPU, copied
-    through SXY0..2 instead (see the README's Geometry Correction)."""
+    through SXY0..2 instead, and the five box tests led to geometry.S
+    (see the README's Geometry Correction)."""
     a0, t0, t1, t2, t3, t4, t5, t6, t7, t8 = 4, 8, 9, 10, 11, 12, 13, 14, 15, 24
     ft3, f4, ft4 = v['geom_leaves']
     leaves = (
@@ -425,6 +456,13 @@ def geometry_rows(v):
         rows.append((pc_y, swc2(12, d, base), old_y))
     for pc, old, new in leaves:
         rows += [(pc + 4 * k, n, o) for k, (o, n) in enumerate(zip(old, new)) if o != n]
+    for pc, corners, split in v['geom_whole']:
+        # slti v0, v0, 48; beqz v0, the split
+        assert split >> 16 == 0x1040
+        entry = symbols['br_geometry_whole_quad' if corners == 4
+                        else 'br_geometry_whole_triangle']
+        rows.append((pc, jal(entry), 0x28420030))
+        rows.append((pc + 4, 0, split))
     return rows
 
 
@@ -510,6 +548,26 @@ def build_fps(tool, defs, tmp):
     return [w[0] for w in struct.iter_unpack('<I', data)], symbols
 
 
+def build_geometry(tool, tmp):
+    """geometry.S, the same for every version."""
+    obj = str(Path(tmp) / 'geometry.o')
+    elf = str(Path(tmp) / 'geometry.elf')
+    binary = Path(tmp) / 'geometry.bin'
+    tool('gcc', '-march=r3000', '-mabi=32', '-msoft-float', '-mno-abicalls', '-fno-pic', '-G0',
+         f'-DBR_GEOMETRY_PARAM=0x{GEOMETRY_PARAM:08x}', '-c', ROOT / 'geometry.S', '-o', obj)
+    tool('ld', '-Ttext', hex(GEOMETRY_CODE), '-e', 'br_geometry_whole_triangle', obj, '-o', elf)
+    tool('objcopy', '-O', 'binary', '-j', '.text', elf, binary)
+    syms = tool('nm', '--defined-only', elf, capture_output=True, text=True).stdout
+    symbols = {f[2]: int(f[0], 16) for f in (row.split() for row in syms.splitlines())
+               if len(f) == 3 and f[1] in 'tT'}
+    data = binary.read_bytes()
+    words = [w[0] for w in struct.iter_unpack('<I', data[:len(data) & ~3])]
+    # the linker's section padding differs between toolchains
+    while words and words[-1] == 0:
+        words.pop()
+    return words, symbols
+
+
 def array(name, words):
     lines = [f'static const uint32_t {name}[] = {{']
     for i in range(0, len(words), 6):
@@ -552,9 +610,14 @@ def main():
             found = word_at(version, pc)
             assert found == word, (version, hex(pc), hex(found), hex(word))
 
-    lines = ['/* Generated by generate.py from widescreen.c, save_overwrite.c, fps.S and fps.c. */', '',
+    lines = ['/* Generated by generate.py from widescreen.c, save_overwrite.c, geometry.S, fps.S and fps.c. */', '',
              f'#define BURNING_ROAD_FPS_CODE 0x{FPS_CODE:08x}u',
              f'#define BURNING_ROAD_FPS_STATE 0x{FPS_STATE:08x}u', '']
+    with TemporaryDirectory(prefix='burning-road-mips-') as tmp:
+        gwords, gsyms = build_geometry(tool, tmp)
+    lines += [f'#define BURNING_ROAD_GEOMETRY_PARAM 0x{GEOMETRY_PARAM:08x}u',
+              f'#define BURNING_ROAD_GEOMETRY_CODE 0x{GEOMETRY_CODE:08x}u', '']
+    lines += array('burning_road_geometry_code', gwords)
     for version, v in VERSIONS.items():
         prefix = f'burning_road_{version}'
         # ready: the SetGeomOffset call (a JAL) the executable is loaded with
@@ -597,7 +660,7 @@ def main():
                           jal(fd['BR_HUD_DIGIT'])),
                          (time_sites[1], jal(fsyms['br_entry_time_ones']),
                           jal(fd['BR_HUD_DIGIT']))])
-        geometry = geometry_rows(v)
+        geometry = geometry_rows(v, gsyms)
         for pc, _, old in geometry:
             check(version, pc, old)
         lines += writes(prefix + '_geometry_writes', geometry)

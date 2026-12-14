@@ -548,19 +548,23 @@ static void patch_memory_test(uint8_t *ram, const patch_manager_game_t *game)
 }
 
 /* Burning Road's Geometry Correction makes the copies of a split face's
- * corners through SXY0..2 in place (generate.py's geometry_rows): 59
- * words, each a lwc2 or swc2 of one of the three, or a store moved up
- * to make room; and what a swc2 stores was loaded by a lwc2 two words
- * before it at least, the load's delay being one */
+ * corners through SXY0..2 in place (generate.py's geometry_rows): of
+ * its 69 words, 59 are each a lwc2 or swc2 of one of the three, or a
+ * store moved up to make room; and what a swc2 stores was loaded by a
+ * lwc2 two words before it at least, the load's delay being one. The
+ * other ten lead the five box tests to geometry.S */
 static void geometry_copies_test(const patch_manager_game_t *game)
 {
    const patch_manager_patch_t *geometry = patch_named(game, "_geometry");
-   unsigned i, j, ok = geometry && geometry->num_writes == 59;
+   unsigned i, j, ok = geometry && geometry->num_writes == 69;
    for (i = 0; ok && i < geometry->num_writes; i++)
    {
       const patch_manager_write_t *w = &geometry->writes[i];
       uint32_t op  = w->value >> 26;
       uint32_t reg = (w->value >> 16) & 31;
+      /* a box test led to geometry.S: jal, and a nop for its beqz */
+      if (op == 3 || (!w->value && w->original >> 16 == 0x1040))
+         continue;
       if (op != 0x32 && op != 0x3A)
       {
          /* the store that moved: one of the words taken out */
@@ -591,6 +595,38 @@ static void geometry_copies_test(const patch_manager_game_t *game)
    check(ok, "Burning Road's corner copies go through SXY0..2");
 }
 
+/* ... and its param word says whether the core draws textures in
+ * perspective, from the frame after the core says so: the code draws a
+ * face whole only then */
+static void geometry_perspective_test(uint8_t *ram,
+      const patch_manager_game_t *game)
+{
+   const patch_manager_patch_t *geometry = patch_named(game, "_geometry");
+   const unsigned geometry_index = (unsigned)(geometry - game->patches);
+   int off, on, off_again;
+
+   memset(ram, 0, RAM_SIZE);
+   patch_manager_set_game(game);
+   patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
+   plant(ram, geometry);
+   set_ready(ram, &geometry->ready, 1);
+   patch_manager_select(geometry_index, geometry->values[0].value);
+   patch_manager_set_perspective(0);
+   frame(ram);
+   off = sites_are(ram, geometry, 1) && code_is(ram, geometry)
+      && !rd32(ram, geometry->param_address);
+   patch_manager_set_perspective(1);
+   frame(ram);
+   on = rd32(ram, geometry->param_address)
+      == PATCH_MANAGER_PARAM_PERSPECTIVE;
+   patch_manager_set_perspective(0);
+   frame(ram);
+   off_again = !rd32(ram, geometry->param_address);
+   check(off && on && off_again,
+         "Burning Road's whole faces follow the core's perspective");
+   patch_manager_set_game(NULL);
+}
+
 static int unit(const char *serial)
 {
    const patch_manager_game_t *game = patch_manager_find(serial);
@@ -611,6 +647,7 @@ static int unit(const char *serial)
    {
       patch_memory_test(ram, game);
       geometry_copies_test(game);
+      geometry_perspective_test(ram, game);
    }
 
    /* Wipeout's Graphics Enhancements: with FPS Unlock the GPU must draw at

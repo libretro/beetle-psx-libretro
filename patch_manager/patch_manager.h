@@ -213,7 +213,13 @@ typedef struct patch_manager_value
 /* The patch is an FPS unlock: the Unlocked FPS Type option applies to it
  * (patch_manager_set_fps_type) */
 #define PATCH_MANAGER_FPS_TYPE 32u
+/* The patch's param word gets PATCH_MANAGER_PARAM_PERSPECTIVE set beside
+ * its value's param while the core draws textures in perspective
+ * (patch_manager_set_perspective), for code that needs no split faces
+ * then */
+#define PATCH_MANAGER_PERSPECTIVE_PARAM 64u
 #define PATCH_MANAGER_PARAM_8MB 0x80000000u
+#define PATCH_MANAGER_PARAM_PERSPECTIVE 0x40000000u
 
 /* A loop of the game's own code that only waits: it reads a word of
  * memory until an interrupt changes it, and counts its turns down to a
@@ -378,6 +384,13 @@ const patch_manager_value_t *patch_manager_values(
 /* The console's main RAM, bytes (2 MiB unless set): before the options
  * are read, as the game is loaded */
 void patch_manager_set_ram_size(uint32_t size);
+
+/* Whether the core draws a polygon's texture in perspective now: a
+ * hardware renderer with the projected vertices' depths (PGXP's texture
+ * correction, which Geometry Correction (Internal) has on). The param
+ * word of a patch with PATCH_MANAGER_PERSPECTIVE_PARAM follows it at the
+ * next patch_manager_frame */
+void patch_manager_set_perspective(int on);
 
 /* Patch number patch of the loaded game set to the option value given:
  * off for NULL or a value it has none for */
