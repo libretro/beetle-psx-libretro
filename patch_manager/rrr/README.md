@@ -188,7 +188,8 @@ decides runs more than once a tick.
 - **The settings**: 59.83 and 119.65 are the console's own rate and
   twice it; 60, 90, 119.88 and 120 are exact. The CPU runs at no less
   than 230%, 340% or 450%, the GPU's rasterizer at 2x or 4x. FPS Unlock
-  Type = Real, on SLUS-00214 at 59.83 and 60: below.
+  Type = Real, at 59.83 and 60 (and 49.76 and 50 on a PAL console for
+  SCES-00242): below.
 - **Other addresses**: PadRead 0x80040194, CdTick 0x8003ce8c, MusicTick
   0x80024e10, TimeTick 0x8003d8d8, RotateY 0x800527dc, RotateZ
   0x8005276c, Sine 0x8005e5cc; FRAME_WAIT 0x80194cb0, FRAME_BUF
@@ -196,10 +197,11 @@ decides runs more than once a tick.
   RACE_PAUSED 0x801dd838, RACE_STATE 0x801de358, TRACK_MIRROR
   0x801dc9c4, PLAYER_RANK 0x8007c508.
 
-### Real (SLUS-00214)
+### Real
 
 FPS Unlock Type = Real runs the race a tick every field, at 59.83 and 60
-(Interpolated's other settings stay as they are). The title screen's
+(Interpolated's other settings stay as they are), on every version: the
+USA disc's below, the others' after it. The title screen's
 race, replays and the credits stay Interpolated. The method is Ridge
 Racer's (`../rr/README.md`, "Real: every version"): keep the game's
 units and change what a tick does, so that two ticks do what one did.
@@ -314,6 +316,36 @@ race's count; the Vulkan host from boot):
   targets, its own in each.
 - From boot with the Patch Manager tests' options: 0 validation errors.
 
+### Real on the European and Japanese discs
+
+The USA disc's edits found again in each disc's RIDGE.EXE
+(`real/version.py`): each address by the words around it in the USA
+disc's code (their immediates and jumps' targets left out, branches
+whole), the data the edits use read from the disc's own instructions
+(the race's count, the engine's smoothed target, the speed routine's
+jump table, the "lui at" each count's store uses, the three counts the
+delay-slot helpers load). `real_slps00150.py`, `real_slps00150r1.py`
+and `real_sces00242.py` run `real_slus00214.py` with that
+(`C_OVERRIDE`); `gen_real.py` makes their headers given the USA disc's
+RIDGE.EXE too (`RRR_USA`). Their state is in patch memory (0x808c0000),
+so the phase is at 0x808c17fc.
+
+- **The Japanese discs** (both executables): every routine and edit
+  where the USA disc has it, at the same offsets within each routine,
+  only the data elsewhere. Their Real drives as the USA disc's to the
+  unit (accelerating, the drift).
+- **The European disc** ticks 25 times a second, and some of its steps
+  are the USA disc's x 6/5, worked out where they are added (x 6 x
+  0x66666667 >> 33, toward 0): the speed's step, the place's step from
+  the velocity, the CPU cars' move along their heading (kept at +0x68,
+  +0x70 and added x 6/5). The halving goes after the x 6/5 there
+  (`fix` of `real_sces00242.py`), and its gravity is 14 a tick (7).
+  The rest is the USA disc's. Its Real is at 49.76 and 50 on a PAL
+  console (`rr_real_fps_values_pal`, Ridge Racer's European disc's
+  list), and at 59.83 and 60 on an NTSC one. Accelerating from the
+  start, its velocity and place stay within 0.1% of stock's; a drift
+  within 2 to 3%, ending on the same tick.
+
 ### Galaxian while it loads
 
 Galaxian (0x8003c6c8) ticks once a field: its frame (0x8002a014) runs
@@ -418,6 +450,4 @@ makes the code and the writes; the core's test
 
 ## Still to do
 
-- Real on the European and Japanese discs (SCES-00242, SLPS-00150 and
-  its Rev 1): the USA disc's edits found again in their code, as Ridge
-  Racer's were.
+- Nothing known.

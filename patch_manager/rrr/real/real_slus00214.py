@@ -27,12 +27,27 @@ def hi_lo(a):
     return (a + 0x8000) >> 16, a - (((a + 0x8000) >> 16) << 16)
 
 
-NAMES = ('Ridge Racer Revolution (USA), SLUS-00214', 'RRR_REAL', 'rrr_real',
-         'slus00214_real_writes')
+# The version: this disc's addresses. real_<serial>.py runs this file with
+# its own (C_OVERRIDE): its data's addresses, the "lui at" the game's
+# stores of each count use (his), and its map of this disc's code to its
+# own (map, word: see moved())
+C = globals().get('C_OVERRIDE') or dict(
+    names=('Ridge Racer Revolution (USA), SLUS-00214', 'RRR_REAL', 'rrr_real',
+           'slus00214_real_writes'),
+    phase=0x801F77FC,          # the FPS code's state + 0x17fc
+    race_frame=0x801DC940,     # the race's count of ticks
+    smooth=0x80070E0C,         # the engine's smoothed target
+    table=0x80010000,          # the speed routine's jump table
+    his={'p_sub_rf': 0x801E, 'p_add_8008': 0x8008, 'p_sub_8019': 0x8019,
+         'p_v0_v1_801e': 0x801E, 'p_v1_v0_801e': 0x801E,
+         'p_v0_v1_8019': 0x8019, 'p_add_801e': 0x801E, 'pk': 0x801E},
+    ld={'ld_after': 0x801DD398, 'ld_shake': 0x801DDD94,
+        'ld_flash': 0x801DCAA4})
+NAMES = C['names']
 BASE = 0x808D0000
-REAL_PHASE = 0x801F77FC          # the FPS code's state + 0x17fc
-RACE_FRAME = 0x801DC940          # the race's count of ticks
-SMOOTH = 0x80070E0C              # the engine's smoothed target
+REAL_PHASE = C['phase']
+RACE_FRAME = C['race_frame']
+SMOOTH = C['smooth']
 RAND_SEED = 0x808CFFF0
 A0TERM = 0x808CFFF8
 VEL_OLD = 0x808CFFE8             # the player's velocity at the tick's start
@@ -44,9 +59,15 @@ RS_HI, RS_LO = hi_lo(RAND_SEED)
 
 # The demo's and the credits' calls of what they share with the race keep
 # the stock code: they run a tick a frame, as Interpolated has them
-KEEP = (0x8001F620, 0x8001F6C8,   # the title screen's race, its CPU cars
-        0x8001F7C0, 0x8001F868,   # the credits' drive, its CPU cars
-        0x80031428)               # the credits' airship (flyer C)
+def M(a):
+    # an address of this disc's code where it is in the version's
+    return C['map'](a) if C.get('map') else a
+
+
+KEEP = tuple(M(a) for a in (
+    0x8001F620, 0x8001F6C8,       # the title screen's race, its CPU cars
+    0x8001F7C0, 0x8001F868,       # the credits' drive, its CPU cars
+    0x80031428))                  # the credits' airship (flyer C)
 
 
 def ph(r='$1'):
@@ -135,25 +156,26 @@ def pstep(name, op, rd, rs, hi):
                             'lui $1,0x%x' % hi]
 
 
-pstep('p_sub_rf', 'subu', 2, 2, 0x801E)
-pstep('p_add_8008', 'addu', 2, 2, 0x8008)
-pstep('p_sub_8019', 'subu', 2, 2, 0x8019)
-pstep('p_v0_v1_801e', 'subu', 2, 3, 0x801E)
-pstep('p_v1_v0_801e', 'subu', 3, 2, 0x801E)
-pstep('p_v0_v1_8019', 'subu', 2, 3, 0x8019)
-pstep('p_add_801e', 'addu', 2, 2, 0x801E)
+pstep('p_sub_rf', 'subu', 2, 2, C['his']['p_sub_rf'])
+pstep('p_add_8008', 'addu', 2, 2, C['his']['p_add_8008'])
+pstep('p_sub_8019', 'subu', 2, 2, C['his']['p_sub_8019'])
+pstep('p_v0_v1_801e', 'subu', 2, 3, C['his']['p_v0_v1_801e'])
+pstep('p_v1_v0_801e', 'subu', 3, 2, C['his']['p_v1_v0_801e'])
+pstep('p_v0_v1_8019', 'subu', 2, 3, C['his']['p_v0_v1_8019'])
+pstep('p_add_801e', 'addu', 2, 2, C['his']['p_add_801e'])
 
 
-def ld_ph(name, r, hi, lo, shift=0):
+def ld_ph(name, r, shift=0):
     # r = a word of the game's, and at = the phase (x 2 for shift 1), for
     # a step in a branch's delay slot
+    hi, lo = hi_lo(C['ld'][name])
     HELPERS[name] = ['lui $%d,0x%x' % (r, hi), 'lw $%d,%d($%d)' % (r, lo, r)] + \
         ph() + (['sll $1,$1,%d' % shift] if shift else []) + ['jr $31', 'nop']
 
 
-ld_ph('ld_after', 3, 0x801E, -11368)
-ld_ph('ld_shake', 2, 0x801E, -8812, 1)
-ld_ph('ld_flash', 2, 0x801E, -13660)
+ld_ph('ld_after', 3)
+ld_ph('ld_shake', 2, 1)
+ld_ph('ld_flash', 2)
 
 
 def pk(name, k):
@@ -161,7 +183,7 @@ def pk(name, k):
     # back (lui at,0x801e)
     HELPERS[name] = ph() + ['subu $1,$0,$1', 'addiu $25,$0,%d' % k,
                             'and $1,$1,$25', 'addu $2,$2,$1', 'jr $31',
-                            'lui $1,0x801e']
+                            'lui $1,0x%x' % C['his']['pk']]
 
 
 pk('pk_10', 10)
@@ -208,7 +230,7 @@ def gate(target):
 
 
 # The replay's recording (0x8002679c): on the phase-1 ticks
-HELPERS['rec_gate'] = gate(0x8002679C)
+HELPERS['rec_gate'] = gate(M(0x8002679C))
 
 # rand: the BIOS's generator (A(2Fh)), its seed here, where rrr_fps.c
 # can keep it
@@ -257,7 +279,7 @@ PHYSICS = (0x80014F6C, 0x800159FC, [
 # The engine and the speed (0x80012618, the physics' call; the USA
 # disc's)
 SPEED = (0x80012618, 0x800133B8, [
-    ('table', 0x80010000, 8),
+    ('table', C['table'], 8),
     # the pedal's ramp, 25 a tick to 256: 12
     w(0x800126F0, 'addiu $2,$2,-12', 'addiu $2,$2,-25'),
     w(0x80012710, 'addiu $2,$3,12', 'addiu $2,$3,25'),
@@ -589,7 +611,42 @@ FLY_C = (0x80034FA0, 0x80035354, [
     ('ib', 0x80035334, PHASE_HALF),
 ])
 
-ROUTINES = [RAND, VEL, FLY_HELI, FLY_B, FLY_C, CPU_SPEED, CPU_MOVE, CPU_RUN,
+
+
+def moved(r):
+    """A routine and its edits where they are in the version's code (M).
+    A word replaced whose old word is not this disc's there: where it is
+    taken out (a nop: a load of a word the version keeps elsewhere) the
+    version's own; else the version's fix (C['fix'], by this disc's
+    address: the edits that take the edit's place, at the version's
+    addresses; or a function of this module's names that makes them)"""
+    s, e, ed = r
+    if not C.get('map'):
+        return r
+    fix = C.get('fix') or {}
+    if callable(fix):
+        fix = fix(globals())
+    out = []
+    for x in ed:
+        if x[0] == 'table':
+            out.append(x)
+            continue
+        if x[1] in fix:
+            out += fix[x[1]]
+            continue
+        a = M(x[1])
+        if x[0] == 'w':
+            v = C['word'](a)
+            if v != x[3]:
+                if x[2] != 0:
+                    raise ValueError('%08x: %08x where this disc has %08x'
+                                     % (x[1], v, x[3]))
+                x = ('w', x[1], 0, v)
+        out.append((x[0], a) + tuple(x[2:]))
+    return (M(s), M(e - 4) + 4, out)
+
+
+ROUTINES = [moved(r) for r in (RAND, VEL, FLY_HELI, FLY_B, FLY_C, CPU_SPEED, CPU_MOVE, CPU_RUN,
             PITCH,
             H_GRIP, H_SLIDE, H_RECOVER, H_SPIN, SPEED, PHYSICS, RACE, STEER,
-            CAMERA, GAUGES, BOARD]
+            CAMERA, GAUGES, BOARD)]

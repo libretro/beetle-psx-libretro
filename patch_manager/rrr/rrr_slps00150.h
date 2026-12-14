@@ -96,6 +96,11 @@
 /* FPS Unlock's state (struct rr_fps of rrr_fps.c) and code */
 #define RRA_FPS_STATE            0x808c0000
 #define RRA_FPS_CODE             0x808c2000
+/* The Real type's (real/real_slps00150.py): its phase, the state's last
+ * word ("Real in" the word before it), and the seed of the random numbers
+ * its race draws */
+#define RRA_REAL_PHASE           0x808c17fc
+#define RRA_RAND_SEED            0x808cfff0
 
 /* The depth culls Graphics Enhancements' far block leaves the game's own
  * drawing out at (rrr_gfx_cull.S; assembly only) */

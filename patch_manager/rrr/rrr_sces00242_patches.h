@@ -9,6 +9,10 @@
  * (0x808c0000). The game ticks 25 times a second, in two of the PAL
  * console's fields. */
 #include "rrr_sces00242_fps_code.h"
+/* The Real FPS type (real/real_sces00242.py, the USA disc's found again) */
+#include "rrr_sces00242_real_code.h"
+typedef char rrr_pal_real_phase_fits[
+   RRR_PAL_REAL_PHASE == RRR_PAL_FPS_STATE + 0x17FCu ? 1 : -1];
 #include "rrr_sces00242_gal_code.h"
 
 #define RRR_PAL_VSYNC    JAL(RRR_PAL_FPS_CODE + 0x00)
@@ -138,8 +142,8 @@ static const patch_manager_write_t sces00242_fps_writes[] = {
 /* The code's setting is loops a tick: vertical blanks in two fields, as
  * Ridge Racer's */
 static const patch_manager_value_t sces00242_fps_values[] = {
-   {"59.83",  "59.83fps",  2, 0,   0,      230, 1},
-   {"60",     "60fps",     2, 0,   60000,  230, 1},
+   {"59.83",  "59.83fps",  2, 0,   0,      230, 1, 0, 0, 0, 2, 270},
+   {"60",     "60fps",     2, 0,   60000,  230, 1, 0, 0, 0, 2, 270},
    {"90",     "90fps",     3, 0,   90000,  340, 2},
    {"119.65", "119.65fps", 4, 120, 0,      450, 2},
    {"119.88", "119.88fps", 4, 0,   119880, 450, 2},
@@ -230,6 +234,11 @@ static const patch_manager_value_t sces00242_geometry_values[] = {
    {"pgxp", "ON (PGXP)", 0, 0, 0, 0, 0, 0, 0, PATCH_MANAGER_GEOMETRY_PGXP}
 };
 
+static const patch_manager_group_t sces00242_fps_groups[] = {
+   {sces00242_real_writes, COUNT(sces00242_real_writes), {0u, 0u},
+      rrr_pal_real_code, RRR_PAL_REAL_CODE, COUNT(rrr_pal_real_code), 1}
+};
+
 static const patch_manager_patch_t sces00242_patches[] = {
    {
       BEETLE_OPT(patch_sces00242_fps),
@@ -257,8 +266,10 @@ static const patch_manager_patch_t sces00242_patches[] = {
       rrr_pal_gal_code,
       RRR_PAL_GAL_CODE,
       COUNT(rrr_pal_gal_code),
-      PATCH_MANAGER_FPS_TYPE, rr_fps_values_pal, COUNT(rr_fps_values_pal),
-      NULL, sces00242_shared, COUNT(sces00242_shared)
+      PATCH_MANAGER_FPS_TYPE, rr_real_fps_values_pal,
+      COUNT(rr_real_fps_values_pal),
+      NULL, sces00242_shared, COUNT(sces00242_shared),
+      sces00242_fps_groups, COUNT(sces00242_fps_groups)
    },
    {
       BEETLE_OPT(patch_sces00242_opt),

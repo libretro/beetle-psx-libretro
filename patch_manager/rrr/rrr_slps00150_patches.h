@@ -12,6 +12,10 @@
  * (rrr_slps00150r1_patches.h): Patch Manager takes the version whose
  * word at its id address is in memory (slps00150_game, below). */
 #include "rrr_slps00150_fps_code.h"
+/* The Real FPS type (real/real_slps00150.py, the USA disc's found again) */
+#include "rrr_slps00150_real_code.h"
+typedef char rrr_jp_real_phase_fits[
+   RRR_JP_REAL_PHASE == RRR_JP_FPS_STATE + 0x17FCu ? 1 : -1];
 #include "rrr_slps00150_gal_code.h"
 
 #define RRR_JP_VSYNC    JAL(RRR_JP_FPS_CODE + 0x00)
@@ -142,8 +146,8 @@ static const patch_manager_write_t slps00150_fps_writes[] = {
 /* The code's setting is loops a tick: vertical blanks in two fields, as
  * Ridge Racer's */
 static const patch_manager_value_t slps00150_fps_values[] = {
-   {"59.83",  "59.83fps",  2, 0,   0,      230, 1},
-   {"60",     "60fps",     2, 0,   60000,  230, 1},
+   {"59.83",  "59.83fps",  2, 0,   0,      230, 1, 0, 0, 0, 2, 270},
+   {"60",     "60fps",     2, 0,   60000,  230, 1, 0, 0, 0, 2, 270},
    {"90",     "90fps",     3, 0,   90000,  340, 2},
    {"119.65", "119.65fps", 4, 120, 0,      450, 2},
    {"119.88", "119.88fps", 4, 0,   119880, 450, 2},
@@ -234,6 +238,11 @@ static const patch_manager_value_t slps00150_geometry_values[] = {
    {"pgxp", "ON (PGXP)", 0, 0, 0, 0, 0, 0, 0, PATCH_MANAGER_GEOMETRY_PGXP}
 };
 
+static const patch_manager_group_t slps00150_fps_groups[] = {
+   {slps00150_real_writes, COUNT(slps00150_real_writes), {0u, 0u},
+      rrr_jp_real_code, RRR_JP_REAL_CODE, COUNT(rrr_jp_real_code), 1}
+};
+
 static const patch_manager_patch_t slps00150_patches[] = {
    {
       BEETLE_OPT(patch_slps00150_fps),
@@ -262,7 +271,8 @@ static const patch_manager_patch_t slps00150_patches[] = {
       RRR_JP_GAL_CODE,
       COUNT(rrr_jp_gal_code),
       PATCH_MANAGER_FPS_TYPE, NULL, 0,
-      NULL, slps00150_shared, COUNT(slps00150_shared)
+      NULL, slps00150_shared, COUNT(slps00150_shared),
+      slps00150_fps_groups, COUNT(slps00150_fps_groups)
    },
    {
       BEETLE_OPT(patch_slps00150_opt),

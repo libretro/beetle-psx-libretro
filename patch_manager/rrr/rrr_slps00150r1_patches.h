@@ -4,6 +4,10 @@
  * addresses (rrr_slps00150r1.h). The options are the first version's:
  * the patches are in the same order with the same settings. */
 #include "rrr_slps00150r1_fps_code.h"
+/* The Real FPS type (real/real_slps00150r1.py, the USA disc's found again) */
+#include "rrr_slps00150r1_real_code.h"
+typedef char rrr_jp1_real_phase_fits[
+   RRR_JP1_REAL_PHASE == RRR_JP1_FPS_STATE + 0x17FCu ? 1 : -1];
 #include "rrr_slps00150r1_gal_code.h"
 
 #define RRR_JP1_VSYNC    JAL(RRR_JP1_FPS_CODE + 0x00)
@@ -133,8 +137,8 @@ static const patch_manager_write_t slps00150r1_fps_writes[] = {
 /* The code's setting is loops a tick: vertical blanks in two fields, as
  * Ridge Racer's */
 static const patch_manager_value_t slps00150r1_fps_values[] = {
-   {"59.83",  "59.83fps",  2, 0,   0,      230, 1},
-   {"60",     "60fps",     2, 0,   60000,  230, 1},
+   {"59.83",  "59.83fps",  2, 0,   0,      230, 1, 0, 0, 0, 2, 270},
+   {"60",     "60fps",     2, 0,   60000,  230, 1, 0, 0, 0, 2, 270},
    {"90",     "90fps",     3, 0,   90000,  340, 2},
    {"119.65", "119.65fps", 4, 120, 0,      450, 2},
    {"119.88", "119.88fps", 4, 0,   119880, 450, 2},
@@ -225,6 +229,11 @@ static const patch_manager_value_t slps00150r1_geometry_values[] = {
    {"pgxp", "ON (PGXP)", 0, 0, 0, 0, 0, 0, 0, PATCH_MANAGER_GEOMETRY_PGXP}
 };
 
+static const patch_manager_group_t slps00150r1_fps_groups[] = {
+   {slps00150r1_real_writes, COUNT(slps00150r1_real_writes), {0u, 0u},
+      rrr_jp1_real_code, RRR_JP1_REAL_CODE, COUNT(rrr_jp1_real_code), 1}
+};
+
 static const patch_manager_patch_t slps00150r1_patches[] = {
    {
       BEETLE_OPT(patch_slps00150_fps),
@@ -253,7 +262,8 @@ static const patch_manager_patch_t slps00150r1_patches[] = {
       RRR_JP1_GAL_CODE,
       COUNT(rrr_jp1_gal_code),
       PATCH_MANAGER_FPS_TYPE, NULL, 0,
-      NULL, slps00150r1_shared, COUNT(slps00150r1_shared)
+      NULL, slps00150r1_shared, COUNT(slps00150r1_shared),
+      slps00150r1_fps_groups, COUNT(slps00150r1_fps_groups)
    },
    {
       BEETLE_OPT(patch_slps00150_opt),

@@ -5797,7 +5797,8 @@ static int fps_type_mode(void)
        * the field of the three NTSC releases of the game with the
        * 0x16xxx serials, Ridge Racer's race on the Turbo Mode Bonus
        * Disc and the USA, European and Japanese discs, and Ridge Racer
-       * Revolution's on the USA disc have one so far */
+       * Revolution's on the USA, European and Japanese discs have one
+       * so far */
       patch_manager_set_fps_type(1);
       for (j = 0; j < g->num_patches; j++)
          for (k = 0; k < g->patches[j].num_groups; k++)
@@ -5807,7 +5808,9 @@ static int fps_type_mode(void)
                   || !strcmp(serials[i], "SCUS-94300")
                   || !strcmp(serials[i], "SCES-00001")
                   || !strcmp(serials[i], "SLPS-00001")
-                  || !strcmp(serials[i], "SLUS-00214"),
+                  || !strcmp(serials[i], "SLUS-00214")
+                  || !strcmp(serials[i], "SLPS-00150")
+                  || !strcmp(serials[i], "SCES-00242"),
                   "no group of another game runs as Real yet");
       patch_manager_set_fps_type(0);
       q          = g->patches[0];
