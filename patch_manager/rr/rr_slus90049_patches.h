@@ -3,12 +3,14 @@
  * The disc's menu starts one of two games: RR30/RIDGE.EXE, the original
  * Ridge Racer rebuilt (the Japanese version's source, a newer compiler,
  * linked at 0x80018000), and RR60, Namco's own 60 fps Turbo Mode. These
- * are the original's: FPS Unlock and Code Optimizations, SCUS-94300's code
- * built with rr_slus90049.h and these tables at its addresses. Its words
+ * are the original's: FPS Unlock, Code Optimizations, Graphics
+ * Enhancements and Geometry Correction, SCUS-94300's code built with
+ * rr_slus90049.h and these tables at its addresses. Its words
  * are in memory only while RR30 runs, so nothing is written in the menu or
  * in RR60. RR30 has no name entry, no ending and no game played while it
  * loads (a plain picture), so their words are not here. */
 #include "rr_slus90049_fps_code.h"
+#include "rr_slus90049_gfx_code.h"
 
 #define RR_BONUS_VSYNC      JAL(RR_BONUS_FPS_CODE + 0x00)
 #define RR_BONUS_WAIT       JAL(RR_BONUS_FPS_CODE + 0x08)
@@ -26,6 +28,10 @@
 #define RR_BONUS_GALRAND    JAL(RR_BONUS_FPS_CODE + 0x70)
 #define RR_BONUS_STREAM     JAL(RR_BONUS_FPS_CODE + 0x78)
 #define RR_BONUS_ROTOR      JAL(RR_BONUS_FPS_CODE + 0x80)
+#define RR_BONUS_GFX_CELLS  JAL(RR_BONUS_GFX_CODE + 0x00)
+#define RR_BONUS_GFX_MORE   JAL(RR_BONUS_GFX_CODE + 0x08)
+#define RR_BONUS_GEOM_PARAM 0x80820008u
+#define RR_BONUS_GEOM_CODE  0x80820010u
 
 static const patch_manager_write_t slus90049_fps_writes[] = {
    {0x80019684u, RR_BONUS_CD, 0x0C00D7D9u},
@@ -87,6 +93,83 @@ static const patch_manager_write_t slus90049_fps_writes[] = {
    {0x80042AB4u, RR_BONUS_VSYNC, 0x0C010B0Eu}
 };
 
+static const patch_manager_write_t slus90049_gfx_writes[] = {
+   {0x8001C46Cu, RR_BONUS_GFX_CELLS, 0x0C0066F9u},
+   {0x80019E1Cu, RR_BONUS_GFX_CELLS, 0x0C0066F9u},
+   {0x8001C4E8u, RR_BONUS_GFX_MORE, 0x0C00F9B6u},
+   {0x80019EA0u, RR_BONUS_GFX_MORE, 0x0C00F9B6u},
+   {0x800249E4u, 0x28621A00u, 0x28620D00u},
+   {0x80024D9Cu, 0x28624A00u, 0x28622500u},
+   {0x80030F48u, J(RR_BONUS_GFX_CULL_80030F48), 0x00529007u},
+   {0x80031360u, J(RR_BONUS_GFX_CULL_80031360), 0x00529007u},
+   {0x80031518u, J(RR_BONUS_GFX_CULL_80031518), 0x00621007u},
+   {0x80031628u, J(RR_BONUS_GFX_CULL_80031628), 0x00434807u},
+   {0x80031794u, J(RR_BONUS_GFX_CULL_80031794), 0x00621007u},
+   {0x800318A8u, J(RR_BONUS_GFX_CULL_800318A8), 0x00434807u},
+   {0x80031A20u, J(RR_BONUS_GFX_CULL_80031A20), 0x00621007u},
+   {0x80031BB0u, J(RR_BONUS_GFX_CULL_80031BB0), 0x00621007u},
+   {0x80031CD0u, J(RR_BONUS_GFX_CULL_80031CD0), 0x00434807u},
+   {0x80031E50u, J(RR_BONUS_GFX_CULL_80031E50), 0x00621007u},
+   {0x80031F54u, J(RR_BONUS_GFX_CULL_80031F54), 0x00434807u},
+   {0x800320CCu, J(RR_BONUS_GFX_CULL_800320CC), 0x00621007u},
+   {0x800322ECu, J(RR_BONUS_GFX_CULL_800322EC), 0x00621007u},
+   {0x800325D8u, J(RR_BONUS_GFX_CULL_800325D8), 0x00508007u},
+   {0x80032714u, J(RR_BONUS_GFX_CULL_80032714), 0x00621007u},
+   {0x80032828u, J(RR_BONUS_GFX_CULL_80032828), 0x00434007u},
+   {0x800329A0u, J(RR_BONUS_GFX_CULL_800329A0), 0x00621007u},
+   {0x80032C34u, J(RR_BONUS_GFX_CULL_80032C34), 0x00621007u},
+   {0x80032F44u, J(RR_BONUS_GFX_CULL_80032F44), 0x00518807u},
+   {0x80033178u, J(RR_BONUS_GFX_CULL_80033178), 0x00621007u},
+   {0x80033478u, J(RR_BONUS_GFX_CULL_80033478), 0x00508007u},
+   {0x8003366Cu, J(RR_BONUS_GFX_CULL_8003366C), 0x00621007u},
+   {0x8004BEA8u, J(RR_BONUS_GFX_CULL_8004BEA8), 0x00431007u},
+   {0x8004C68Cu, J(RR_BONUS_GFX_CULL_8004C68C), 0x00431007u},
+   {0x8004C884u, J(RR_BONUS_GFX_CULL_8004C884), 0x00431007u}
+};
+
+/* Geometry Correction: SCUS-94300's words (patch_manager.c) where this
+ * rebuild has them. The far branch of each routine that splits faces
+ * goes to the clamp of the counts with them 0; this compiler put the
+ * second subtraction after the first clamp, which then subtracts the
+ * slt's 0. It has no routine like SCUS-94300's 0x80035620, whose callers
+ * are among the modes it left out */
+static const patch_manager_write_t slus90049_geometry_writes[] = {
+   /* 0x80030c60, counts in $s4 and $s3 */
+   {0x80030D94u, 0x10400065u, 0x10400061u},
+   {0x80030D98u, 0x00009821u, 0x00039E03u},
+   {0x80030DA0u, 0x82330009u, 0x00000000u},
+   /* 0x80031080, the other way round */
+   {0x800311A8u, 0x10400066u, 0x10400062u},
+   {0x800311ACu, 0x0000A021u, 0x0003A603u},
+   {0x800311B4u, 0x82340009u, 0x00000000u},
+   /* what stands by the course: $s5 and $s1 or $s4 */
+   {0x80032414u, 0x1040006Du, 0x10400062u},
+   {0x80032418u, 0x0000A821u, 0x00000000u},
+   {0x800332B4u, 0x1040006Du, 0x10400062u},
+   {0x800332B8u, 0x0000A821u, 0x00000000u},
+   /* the one count: to the negu $s4 */
+   {0x80032D74u, 0x1040006Cu, 0x10400069u},
+   /* the strip's copies, through SXY2 */
+   {0x8003F290u, 0xC8AE005Cu, 0x8CAE005Cu},
+   {0x8003F294u, 0xE88E0008u, 0x8CAF0060u},
+   {0x8003F298u, 0xC8AE0060u, 0xAC8E0008u},
+   {0x8003F29Cu, 0xE88E0018u, 0xAC8F0018u},
+   /* ClearOTag's return, its delay slot the stack's addiu */
+   {0x8003B478u, J(RR_BONUS_GEOM_CODE), 0x03E00008u}
+};
+
+static const uint32_t slus90049_geometry_code[] = {
+   0x3C018007u, /* lui   $at, the frame's word */
+   0x8C21F5D0u, /* lw    $at, the frame        */
+   0x00000000u, /* nop                        */
+   0x24210B6Cu, /* addiu $at, $at, 0x0b6c     */
+   0x14220002u, /* bne   $at, $v0, the jr     */
+   0x3C011F80u, /* lui   $at, 0x1f80          */
+   0xAC21206Cu, /* sw    $at, 0x206c($at)     a picture begins */
+   0x03E00008u, /* jr    $ra                  */
+   0x00000000u  /* nop                        */
+};
+
 static const uint32_t slus90049_loop_vsync[] = {
    0x8FA20010u, 0x00000000u, 0x2442FFFFu, 0xAFA20010u, 0x8FA20010u,
    0x00000000u, 0x1443000Bu, 0x00000000u, 0x3C048002u, 0x0C0105DAu,
@@ -144,5 +227,38 @@ static const patch_manager_patch_t slus90049_patches[] = {
       "enabled",
       slus90049_shared,
       COUNT(slus90049_shared)
+   },
+   {
+      BEETLE_OPT(patch_slus90049_gfx),
+      "Graphics Enhancements",
+      RR_GFX_INFO,
+      scus94300_gfx_values,
+      slus90049_gfx_writes,
+      rr_bonus_gfx_code,
+      RR_BONUS_GFX_CODE,
+      RR_BONUS_GFX_STATE,
+      RR_BONUS_GFX_STATE + 4,
+      NULL, 0,
+      COUNT(rr_bonus_gfx_code),
+      RR_BONUS_GFX_STATE_WORDS,
+      COUNT(scus94300_gfx_values),
+      COUNT(slus90049_gfx_writes),
+      NULL, 0, 0,
+      PATCH_MANAGER_STATE_KEPT
+   },
+   {
+      BEETLE_OPT(patch_slus90049_geometry),
+      "Geometry Correction",
+      RR_GEOMETRY_INFO,
+      scus94300_geometry_values,
+      slus90049_geometry_writes,
+      slus90049_geometry_code,
+      RR_BONUS_GEOM_CODE,
+      RR_BONUS_GEOM_PARAM,
+      RR_BONUS_GEOM_PARAM,
+      NULL, 0,
+      COUNT(slus90049_geometry_code), 2,
+      COUNT(scus94300_geometry_values),
+      COUNT(slus90049_geometry_writes)
    }
 };

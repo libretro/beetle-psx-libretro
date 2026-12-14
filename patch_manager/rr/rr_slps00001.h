@@ -121,6 +121,11 @@
  * struct rr_fps's page, RRA_VSYNC_H the library's count of lines */
 #define RRA_OLD_LIBETC 1
 
+/* How far before the return of the game's call of SetFarColor after the
+ * course's passes their two calls are (rr_gfx.c's rr_gfx_more) */
+#define RRA_GFX_TRACK1_BACK  0x48
+#define RRA_GFX_TRACK2_BACK  0x28
+
 /* The game's depth shifts the far block of rr_gfx.c culls at (rr_gfx_cull.S) */
 #ifdef __ASSEMBLER__
 #define RRA_CULL_SITES \

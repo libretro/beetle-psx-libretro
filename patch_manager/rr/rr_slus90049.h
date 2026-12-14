@@ -93,7 +93,7 @@
 #define RRA_FLY10            0x801dc134
 #define RRA_LIST             0x800b9448
 #define RRA_ROWS             0x800b9848
-#define RRA_BLOCKS           0x800b9840
+#define RRA_BLOCKS           0x8006f654
 #define RRA_SPAN3            0x80066800
 #define RRA_SPAN4            0x8006f824
 #define RRA_VIEWS16          0x800b98f8
@@ -121,10 +121,39 @@
  * empty return, so their handlers and routines here are 0. No game
  * played while it loads */
 
+/* How far before the return of the game's call of SetFarColor after the
+ * course's passes their two calls are (rr_gfx.c's rr_gfx_more) */
+#define RRA_GFX_TRACK1_BACK  0x40
+#define RRA_GFX_TRACK2_BACK  0x24
+
 /* The game's depth shifts the far block of rr_gfx.c culls at (rr_gfx_cull.S) */
 #ifdef __ASSEMBLER__
 #define RRA_CULL_SITES \
-
+	CULL_CTX 80030f48, $s2, $s2, $s0, 0x2642ffff ; \
+	CULL_CTX 80031360, $s2, $s2, $s0, 0x2642ffff ; \
+	CULL     80031518, $v0, $v0, $v1, 0xae42002c ; \
+	CULL_CTX 80031628, $t1, $v1, $s2, 0x2522ffff ; \
+	CULL     80031794, $v0, $v0, $v1, 0xae42002c ; \
+	CULL_CTX 800318a8, $t1, $v1, $s2, 0x2522ffff ; \
+	CULL     80031a20, $v0, $v0, $v1, 0xae42002c ; \
+	CULL     80031bb0, $v0, $v0, $v1, 0xae42002c ; \
+	CULL_CTX 80031cd0, $t1, $v1, $s2, 0x2522ffff ; \
+	CULL     80031e50, $v0, $v0, $v1, 0xae42002c ; \
+	CULL_CTX 80031f54, $t1, $v1, $s2, 0x2522ffff ; \
+	CULL     800320cc, $v0, $v0, $v1, 0xae42002c ; \
+	CULL     800322ec, $v0, $v0, $v1, 0xae42002c ; \
+	CULL_CTX 800325d8, $s0, $s0, $s2, 0x2602ffff ; \
+	CULL     80032714, $v0, $v0, $v1, 0xae42002c ; \
+	CULL_CTX 80032828, $t0, $v1, $s2, 0x2502ffff ; \
+	CULL     800329a0, $v0, $v0, $v1, 0xae42002c ; \
+	CULL     80032c34, $v0, $v0, $v1, 0xae02002c ; \
+	CULL_CTX 80032f44, $s1, $s1, $s0, 0x2622ffff ; \
+	CULL     80033178, $v0, $v0, $v1, 0xae22002c ; \
+	CULL_CTX 80033478, $s0, $s0, $s1, 0x2602ffff ; \
+	CULL     8003366c, $v0, $v0, $v1, 0xae22002c ; \
+	CULL_OTZ 8004bea8, $v0, $v1, $v0, 0x2443ffff ; \
+	CULL_OTZ 8004c68c, $v0, $v1, $v0, 0x2443ffff ; \
+	CULL_OTZ 8004c884, $v0, $v1, $v0, 0x2443ffff
 #endif
 
 #endif

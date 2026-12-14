@@ -116,6 +116,11 @@
  * returns through (rr_stubs.S's rr_draw_scene builds it) */
 #define RRA_PAUSE_FRAME      0x30
 
+/* How far before the return of the game's call of SetFarColor after the
+ * course's passes their two calls are (rr_gfx.c's rr_gfx_more) */
+#define RRA_GFX_TRACK1_BACK  0x48
+#define RRA_GFX_TRACK2_BACK  0x28
+
 /* The game's depth shifts the far block of rr_gfx.c culls at (rr_gfx_cull.S) */
 #ifdef __ASSEMBLER__
 #define RRA_CULL_SITES \

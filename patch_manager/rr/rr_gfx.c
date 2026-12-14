@@ -556,14 +556,14 @@ static void rr_gfx_far(u32 track, u32 track2, u32 end)
 }
 
 /* In the place of the game's call of SetFarColor after the course's
- * passes, which returns to ret: their calls are 0x48 and 0x28 bytes
- * before it */
+ * passes, which returns to ret: their calls are RRA_GFX_TRACK1_BACK and
+ * RRA_GFX_TRACK2_BACK bytes before it */
 void rr_gfx_more(u32 r, u32 g, u32 b, u32 ret)
 {
    u32 end = FRAME_BUF + FRAME_SIZE - AFTER_ROOM;
    u32 i;
    FREE = 1;
-   rr_gfx_passes(rr_gfx.list, rr_gfx.more, ret - 0x48, ret - 0x28, end);
+   rr_gfx_passes(rr_gfx.list, rr_gfx.more, ret - RRA_GFX_TRACK1_BACK, ret - RRA_GFX_TRACK2_BACK, end);
    if (PRIM_NEXT < end && end - PRIM_NEXT >= FAR_ROOM)
    {
       for (i = 0; i < 32; i++)
@@ -571,7 +571,7 @@ void rr_gfx_more(u32 r, u32 g, u32 b, u32 ret)
       RoadsideDraw();
       SceneryDraw();
    }
-   rr_gfx_far(ret - 0x48, ret - 0x28, end);
+   rr_gfx_far(ret - RRA_GFX_TRACK1_BACK, ret - RRA_GFX_TRACK2_BACK, end);
    for (i = 0; i < 32; i++)
       ROWS[i] = rr_gfx.game_rows[i];
    FREE = 0;

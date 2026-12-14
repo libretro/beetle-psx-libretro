@@ -15,7 +15,7 @@ open.
 | SCUS-94300 | Ridge Racer (USA)                 | SCUS-943.00       | 0x80010000 | all four patches; the reference |
 | SCES-00001 | Ridge Racer (Europe)              | SCES_000.01       | 0x80010000 | all four patches |
 | SLPS-00001 | Ridge Racer (Japan)               | PSX.EXE           | 0x80010000 | FPS Unlock, Graphics Enhancements, Geometry Correction |
-| SLUS-90049 | Ridge Racer Turbo Mode Bonus Disc | RR30/RIDGE.EXE    | 0x80018000 | FPS Unlock, Code Optimizations |
+| SLUS-90049 | Ridge Racer Turbo Mode Bonus Disc | RR30/RIDGE.EXE    | 0x80018000 | FPS Unlock, Code Optimizations, Graphics Enhancements, Geometry Correction |
 
 - **SCUS-94300** is the one the patches were written for. Every address in
   the C and assembly is SCUS-94300's, so the code reads as the game does.
@@ -223,13 +223,38 @@ Check each address on its own.
   open-loop list of inputs does not replay the same drive: steer from
   the game's state instead.
 
+## RR30's Graphics Enhancements and Geometry Correction
+
+RR30's routines are recompiled, so the words differ where the logic does
+not:
+
+- The course passes' two calls are 0x40 and 0x24 bytes before the return
+  of the SetFarColor() call rr_gfx_more replaces, not 0x48 and 0x28
+  (RRA_GFX_TRACK1_BACK and RRA_GFX_TRACK2_BACK in each header).
+- The depth shifts (RRA_CULL_SITES) are 25, not 30: RR30 has no routine
+  like SCUS-94300's 0x80035620, whose callers are among the modes it left
+  out, so its five sites and its Geometry Correction write go too.
+- In Geometry Correction's far branches, the compiler put the second
+  count's subtraction after the first's clamp. The branch still goes to
+  the clamp of a count with the other count 0 in its delay slot: the
+  subtraction that follows subtracts the slt's 0.
+- ClearOTag() is libgs's newer one: it ends the table with a terminator
+  primitive (0x8007899c) rather than 0xffffff, and returns through
+  `jr ra` with the stack's `addiu` in its delay slot, which the jump to
+  Geometry Correction's code keeps.
+- The block table's pointer is a small-data global, 0x8006f654, not the
+  word before the cells' bits as in the other versions. With the wrong
+  one the far passes read garbage blocks and the game hangs at the
+  race's start.
+
+Checked on Vulkan (lavapipe) and the software renderer: a bot drive of
+10800 frames at 120 fps with FPS Unlock, Code Optimizations, Graphics
+Enhancements and Geometry Correction (Internal) on, the race going on
+lap after lap without a validation error; buildings past the game's edge
+drawn, the walls' textures straight.
+
 ## Still to do
 
-- **SLUS-90049 RR30: Graphics Enhancements and Geometry Correction.** Its
-  routines are recompiled, so their layouts differ: rr_gfx_more's 0x48/0x28
-  back to the course passes' calls are 0x40/0x24 there, the depth shifts
-  use other registers, and Geometry Correction's branch rewrites have to
-  be redone in each routine.
 - **FPS Unlock Type: Interpolated / Real.** Interpolated is what FPS
   Unlock does now. Real would run the game's tick once a field, with
   every per-tick step halved. PAL does not show how, since it does not
