@@ -46,12 +46,56 @@ typedef unsigned char u8;
 #ifndef XRAM_PTR
 #define XRAM_PTR u32
 #endif
+/* A place in the console's memory as a word, and back, which the test
+ * bench puts in memory of its own */
+#ifndef XRAM_ADDR
+#define XRAM_ADDR(p) ((u32)(XRAM_PTR)(p))
+#endif
 #define XRAM_LBAS     0x8000u
 #define XRAM_SECTOR   2048u
 
 /* the next slot to fill, kept with the cache: it outlives the patch going
  * out and in, as the cache does */
 #define XRAM_NEXT     (XRAM_HEAD[0])
+
+/* The patch's own words: the first is its setting, which the core writes
+ * every picture, and the four at wo_xram_req are a request to the core
+ * for a stretch of the disc (PATCH_MANAGER_READ_PORT). They are in patch
+ * memory and not in the memory past 2 MiB, which a console of 2 MiB does
+ * not have */
+#ifndef XRAM_STATE
+extern volatile u32 wo_xram[4];
+extern volatile u32 wo_xram_req[8];
+#define XRAM_STATE    wo_xram
+#define XRAM_REQ      wo_xram_req
+#define XRAM_PORT_READ()   (*(volatile u32 *)0x1F802078)
+#define XRAM_PORT_WRITE(v) (*(volatile u32 *)0x1F802078 = (v))
+#endif
+/* PATCH_MANAGER_PARAM_RESIDENT: the game's expansion RAM option is on
+ * and the console has 8 MiB, so the sectors read may be kept */
+#define XRAM_RESIDENT 0x20000000u
+
+void wo_xram_put(u32 lba, u32 count, const u8 *buf);
+
+static int xram_keeps(void)
+{
+   return (XRAM_STATE[0] & XRAM_RESIDENT) != 0;
+}
+
+/* The sectors straight from the disc image into the console's RAM, done
+ * by the core before the write ends: 1 where it was done, 0 where the
+ * drive must read them as ever */
+static u32 xram_image(u32 lba, u32 count, u8 *buf)
+{
+   if (!XRAM_PORT_READ())
+      return 0;
+   XRAM_REQ[0] = lba;
+   XRAM_REQ[1] = count * XRAM_SECTOR;
+   XRAM_REQ[2] = XRAM_ADDR(buf);
+   XRAM_REQ[3] = 0;
+   XRAM_PORT_WRITE(XRAM_ADDR(XRAM_REQ));
+   return XRAM_REQ[3] ? 1u : 0u;
+}
 
 static void xram_copy(u8 *dst, const u8 *src)
 {
@@ -76,21 +120,38 @@ static u8 *xram_slot(u32 slot)
    return (u8 *)XRAM_DATA + slot * XRAM_SECTOR;
 }
 
-/* Every sector of the read in the cache: copied to buf, 1. Else 0 */
+/* The read done here and the drive left alone: from what is kept where
+ * every sector of it is kept, else from the disc image where the core
+ * will do it, and what it brought is kept too. 0 where the drive must
+ * read it as ever */
 u32 wo_xram_get(u32 lba, u32 count, u8 *buf)
 {
    u32 i;
+   int keeps = xram_keeps();
    if (!count || count > XRAM_SLOTS || lba >= XRAM_LBAS
          || count > XRAM_LBAS - lba)
       return 0;
-   /* a slot past the cache's end is not one (a save state's from a build
-    * whose cache reached further) */
-   for (i = 0; i < count; i++)
-      if (!XRAM_INDEX[lba + i] || XRAM_INDEX[lba + i] > XRAM_SLOTS)
-         return 0;
-   for (i = 0; i < count; i++)
-      xram_copy(buf + i * XRAM_SECTOR,
-            xram_slot(XRAM_INDEX[lba + i] - 1u));
+   /* the memory past 2 MiB is only there to be touched while the game's
+    * expansion RAM option is on and the console has it */
+   if (keeps)
+   {
+      /* a slot past the cache's end is not one (a save state's from a
+       * build whose cache reached further) */
+      for (i = 0; i < count; i++)
+         if (!XRAM_INDEX[lba + i] || XRAM_INDEX[lba + i] > XRAM_SLOTS)
+            break;
+      if (i == count)
+      {
+         for (i = 0; i < count; i++)
+            xram_copy(buf + i * XRAM_SECTOR,
+                  xram_slot(XRAM_INDEX[lba + i] - 1u));
+         return 1;
+      }
+   }
+   if (!xram_image(lba, count, buf))
+      return 0;
+   if (keeps)
+      wo_xram_put(lba, count, buf);
    return 1;
 }
 
@@ -98,7 +159,7 @@ u32 wo_xram_get(u32 lba, u32 count, u8 *buf)
 void wo_xram_put(u32 lba, u32 count, const u8 *buf)
 {
    u32 i;
-   if (!count || count > XRAM_SLOTS || lba >= XRAM_LBAS
+   if (!xram_keeps() || !count || count > XRAM_SLOTS || lba >= XRAM_LBAS
          || count > XRAM_LBAS - lba)
       return;
    for (i = 0; i < count; i++)

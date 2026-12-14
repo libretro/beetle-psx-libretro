@@ -27,7 +27,25 @@ static u16 xram_test_index[0x8000];
 static u16 xram_test_slot_lba[XRAM_TEST_SLOTS];
 static u8  xram_test_data[XRAM_TEST_SLOTS * 2048u];
 
+/* the patch's own words, the first its setting, and the core's answer at
+ * the port: 1 while it would bring a stretch of the disc */
+static u32 xram_test_state[4];
+static u32 xram_test_req[8];
+static u32 xram_test_port;
+static u32 xram_test_image_reads;
+static void xram_test_port_write(u32 address);
+
+/* the console's memory the test works in, so that a place in it is a
+ * word as it is on the console */
+static u8 xram_test_ram[0x40000];
+#define XRAM_ADDR(p) ((u32)((const u8 *)(p) - xram_test_ram))
+#define XRAM_AT(a)   (xram_test_ram + (a))
+
 #define XRAM_HOST
+#define XRAM_STATE    xram_test_state
+#define XRAM_REQ      xram_test_req
+#define XRAM_PORT_READ()   xram_test_port
+#define XRAM_PORT_WRITE(v) xram_test_port_write(v)
 #define XRAM_PTR      size_t
 #define XRAM_HEAD     ((volatile u32 *)xram_test_head)
 #define XRAM_INDEX    xram_test_index
@@ -54,6 +72,22 @@ static void xram_test_fill(u32 lba, u32 count, u8 *buf)
    u32 i;
    for (i = 0; i < count; i++)
       xram_test_sector(lba + i, buf + i * 2048u);
+}
+
+/* The core at PATCH_MANAGER_READ_PORT: the sectors straight from the
+ * disc image into the console's RAM, and the fourth word written back */
+static void xram_test_port_write(u32 address)
+{
+   u32 lba = xram_test_req[0], bytes = xram_test_req[1];
+   u8 *dst = XRAM_AT(xram_test_req[2]);
+   (void)address;
+   xram_test_req[3] = 0;
+   if (!xram_test_port || (bytes % 2048u)
+         || xram_test_req[2] + bytes > sizeof xram_test_ram)
+      return;
+   xram_test_fill(lba, bytes / 2048u, dst);
+   xram_test_req[3] = 1;
+   xram_test_image_reads++;
 }
 
 /* every index entry names a slot that says it holds that sector */
@@ -208,9 +242,15 @@ static void xram_test_lzss(void)
 
 int main(void)
 {
-   static u8 buf[(XRAM_TEST_SLOTS + 1u) * 2048u];
-   static u8 want[(XRAM_TEST_SLOTS + 1u) * 2048u];
+   /* two buffers in it, each big enough for every sector a case uses */
+   static const u32 bufsize = (XRAM_TEST_SLOTS + 1u) * 2048u;
+   u8 *buf  = xram_test_ram;
+   u8 *want = xram_test_ram + (XRAM_TEST_SLOTS + 1u) * 2048u;
    u32 i, kept;
+
+   /* what is read may be kept; the core brings nothing of its own yet */
+   xram_test_state[0] = XRAM_RESIDENT;
+   xram_test_port     = 0;
 
    /* nothing kept: a miss, the buffer as it was */
    memset(buf, 0xAA, 4 * 2048u);
@@ -221,7 +261,7 @@ int main(void)
    /* put and got back, also into a buffer not on a word */
    xram_test_fill(1000, 4, want);
    wo_xram_put(1000, 4, want);
-   memset(buf, 0, sizeof(buf));
+   memset(buf, 0, bufsize);
    XRAM_CHECK(wo_xram_get(1000, 4, buf), "what was put is found");
    XRAM_CHECK(!memcmp(buf, want, 4 * 2048u), "and is the same bytes");
    XRAM_CHECK(wo_xram_get(1001, 2, buf + 1), "a part of it, unaligned");
@@ -287,6 +327,63 @@ int main(void)
          "and reads back as written");
 
    xram_test_lzss();
+
+   /* Fast I/O with nothing kept: the core brings the sectors, and the
+    * memory past 2 MiB, which a console of 2 MiB does not have, is not
+    * touched at all */
+   /* A console of 2 MiB has no memory past it: what the cache would be
+    * there is the game's own words, which must not be read as a cache
+    * nor written. They are put here as words that would pass for one */
+   for (i = 0; i < 0x8000u; i++)
+      xram_test_index[i] = 1;
+   for (i = 0; i < XRAM_TEST_SLOTS; i++)
+      xram_test_slot_lba[i] = (u16)(i + 1u);
+   for (i = 0; i < sizeof xram_test_head / sizeof *xram_test_head; i++)
+      xram_test_head[i] = 0x900D0000u + i;
+   xram_test_state[0]    = 0;
+   xram_test_port        = 1;
+   xram_test_image_reads = 0;
+   memset(buf, 0xAA, 4 * 2048u);
+   XRAM_CHECK(wo_xram_get(2000, 4, buf) == 1,
+         "with the core able to read, the read is done here");
+   XRAM_CHECK(xram_test_image_reads == 1, "by the core, once");
+   xram_test_fill(2000, 4, want);
+   XRAM_CHECK(!memcmp(buf, want, 4 * 2048u),
+         "with the bytes the drive would have brought");
+   for (i = 0, kept = 0; i < 0x8000u; i++)
+      if (xram_test_index[i] != 1)
+         kept++;
+   for (i = 0; i < sizeof xram_test_head / sizeof *xram_test_head; i++)
+      if (xram_test_head[i] != 0x900D0000u + i)
+         kept++;
+   XRAM_CHECK(kept == 0, "and nothing past the console's 2 MB is touched");
+   wo_xram_put(2000, 4, want);
+   for (i = 0, kept = 0; i < 0x8000u; i++)
+      if (xram_test_index[i] != 1)
+         kept++;
+   XRAM_CHECK(kept == 0, "nor by a put without the setting");
+
+   /* both on: the core reads it once and what it brought is kept */
+   memset(xram_test_head, 0, sizeof xram_test_head);
+   memset(xram_test_index, 0, sizeof xram_test_index);
+   memset(xram_test_slot_lba, 0, sizeof xram_test_slot_lba);
+   xram_test_state[0]    = XRAM_RESIDENT;
+   xram_test_image_reads = 0;
+   memset(buf, 0xAA, 4 * 2048u);
+   XRAM_CHECK(wo_xram_get(2100, 4, buf) == 1, "the core reads it");
+   XRAM_CHECK(xram_test_image_reads == 1, "once");
+   memset(buf, 0xAA, 4 * 2048u);
+   XRAM_CHECK(wo_xram_get(2100, 4, buf) == 1, "and the next read is served");
+   XRAM_CHECK(xram_test_image_reads == 1, "from what was kept, not the core");
+   xram_test_fill(2100, 4, want);
+   XRAM_CHECK(!memcmp(buf, want, 4 * 2048u), "with the same bytes");
+
+   /* the core refusing: the drive reads as ever */
+   xram_test_port = 0;
+   memset(buf, 0xAA, 4 * 2048u);
+   XRAM_CHECK(!wo_xram_get(2200, 4, buf),
+         "with the core refusing the read is the drive's");
+   XRAM_CHECK(buf[0] == 0xAA, "and the buffer is left alone");
 
    if (xram_test_failures)
    {

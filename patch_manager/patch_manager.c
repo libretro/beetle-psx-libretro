@@ -210,6 +210,16 @@ static const uint32_t scus94300_fps_old_code[] = {
 };
 
 /* An option that is on or off */
+/* Every game's Fast I/O says the same thing */
+#define PM_FASTIO_INFO \
+   "Reads the game's files from the disc image at once instead of " \
+   "through the emulated drive, so loading is as fast as the disk " \
+   "the image is on, byte for byte what the drive would bring. " \
+   "'CD Loading Speed' still paces what this does not cover, among " \
+   "them streamed sound and video and the seeking, and can stay at " \
+   "its native speed. Off on a real disc in a drive. Savestates, " \
+   "netplay and run-ahead want it the same on both sides."
+
 static const patch_manager_value_t pm_on_values[] = {
    {"enabled", "ON", 0, 0, 0, 0, 0}
 };
@@ -777,13 +787,7 @@ static const patch_manager_value_t scus94163_xram_values[] = {
    { \
       BEETLE_OPT(patch_scus94163_fastio), \
       "Fast I/O", \
-      "Reads the game's files from the disc image at once instead of " \
-      "through the emulated drive, so loading is as fast as the disk " \
-      "the image is on, byte for byte what the drive would bring. " \
-      "'CD Loading Speed' still paces what this does not cover, among " \
-      "them streamed sound and video and the seeking, and can stay at " \
-      "its native speed. Off on a real disc in a drive. Savestates, " \
-      "netplay and run-ahead want it the same on both sides.", \
+      PM_FASTIO_INFO, \
       pm_on_values, \
       writes, \
       code, \
@@ -1229,13 +1233,10 @@ static const patch_manager_patch_t scus94301_patches[] = {
       PATCH_MANAGER_RAM_PARAM
    },
    {
-      BEETLE_OPT(patch_scus94301_xram),
-      "Expansion RAM Enhancements",
-      "With 'Enable 8 MB RAM' on: keeps what the game reads from the disc "
-      "in the RAM past the console's own 2 MB, and reads it from there "
-      "again at once instead of from the disc, for much shorter loading. "
-      "Auto is on whenever 8 MB RAM is; without it this does nothing.",
-      scus94301_xram_values,
+      BEETLE_OPT(patch_scus94301_fastio),
+      "Fast I/O",
+      PM_FASTIO_INFO,
+      pm_on_values,
       scus94301_xram_writes,
       wo_xram_code,
       WO_XRAM_CODE,
@@ -1245,8 +1246,28 @@ static const patch_manager_patch_t scus94301_patches[] = {
       0,
       COUNT(wo_xram_code),
       WO_XRAM_STATE_WORDS,
-      COUNT(scus94301_xram_values),
+      COUNT(pm_on_values),
       COUNT(scus94301_xram_writes),
+      NULL, 0, 0,
+      PATCH_MANAGER_IMAGE_READ | PATCH_MANAGER_RESIDENT_PARAM
+         | PATCH_MANAGER_ON_WITH_RESIDENT,
+      NULL, 0,
+      "enabled",
+      NULL, 0
+   },
+   {
+      BEETLE_OPT(patch_scus94301_xram),
+      "Expansion RAM Enhancements",
+      "With 'Enable 8 MB RAM' on: keeps what the game has read from the "
+      "disc in the RAM past the console's own 2 MB, and reads it from "
+      "there again instead of from the disc at all. Auto is on whenever "
+      "8 MB RAM is; without it this does nothing. A savestate holds what "
+      "is kept and wants this setting the same on both sides.",
+      scus94301_xram_values,
+      NULL, NULL, 0, 0, 0,
+      NULL, 0, 0, 0,
+      COUNT(scus94301_xram_values),
+      0,
       NULL, 0, 0,
       PATCH_MANAGER_EXPANSION_RAM,
       NULL, 0,
