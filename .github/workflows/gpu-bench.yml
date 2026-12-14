@@ -1,0 +1,32 @@
+name: Software renderer pictures
+
+# The software renderer draws gpu_bench.c's mixed load (every primitive,
+# blend mode, texture depth and mask setting) to the same pictures at 1x
+# and 4x, GPU thread off and on (tools/gpu_bench/run.sh).
+
+on:
+  push:
+    paths:
+      - 'mednafen/psx/gpu*'
+      - 'tools/gpu_bench/**'
+      - '.github/workflows/gpu-bench.yml'
+  pull_request:
+    paths:
+      - 'mednafen/psx/gpu*'
+      - 'tools/gpu_bench/**'
+      - '.github/workflows/gpu-bench.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pictures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the core
+        run: make -j"$(nproc)"
+      - name: Pictures at 1x and 4x
+        run: sh tools/gpu_bench/run.sh

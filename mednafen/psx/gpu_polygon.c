@@ -1446,7 +1446,7 @@ DEFINE_DrawSpanX(cost_t1_g1_mo2, 1, 1, -1, BMopaque, 0, 2, 0, 1, 0)
  * is observable in some games' rendering.
  */
 #define DEFINE_DrawTriangleX(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, COST_LIT, TRACK_LIT) \
-static INLINE void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *vertices, const bool pct) \
+static NO_INLINE void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *vertices, const bool pct) \
 { \
    i_deltas idl; \
    unsigned core_vertex; \
@@ -1662,21 +1662,9 @@ static INLINE void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *vertices, cons
 #define DEFINE_DrawTriangle(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT) \
    DEFINE_DrawTriangleX(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, 0, 0) \
    DEFINE_DrawTriangleX(SUFFIX##_tk, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, 0, 1)
-/* A triangle drawn by the instance that draws: a lane drawing bands draws
- * it with the variant that stamps its rows and texture cache reads */
-#define GPU_DRAW_TRIANGLE(NAME) \
-   if (gpu->tc_track) \
-   { \
-      gpu->tc_draw += 0x10000; \
-      gpu->tc_row   = 0; \
-      NAME##_tk(gpu, vertices, pct); \
-   } \
-   else \
-      NAME(gpu, vertices, pct);
 #else
 #define DEFINE_DrawTriangle(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT) \
    DEFINE_DrawTriangleX(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, 0, 0)
-#define GPU_DRAW_TRIANGLE(NAME) NAME(gpu, vertices, pct);
 #endif
 
 #define DRAWTRI_T0_BMGROUP(G) \
@@ -1748,8 +1736,12 @@ DEFINE_DrawTriangleX(cost_t1_g1_mo2, 1, 1, -1, BMopaque, 0, 2, 0, 1, 0)
          nv[k].precise[0] *= inv; \
          nv[k].precise[1] *= inv; \
       } \
-      if (TEXTURED_LIT) \
-         DrawTriangle_cost_t1_g##GOURAUD_LIT##_mo##MO_LIT((gpu), nv, (pct)); \
+      if ((TEXTURED_LIT) && (MO_LIT) == 0) \
+         DrawTriangle_cost_t1_g##GOURAUD_LIT##_mo0((gpu), nv, (pct)); \
+      else if ((TEXTURED_LIT) && (MO_LIT) == 1) \
+         DrawTriangle_cost_t1_g##GOURAUD_LIT##_mo1((gpu), nv, (pct)); \
+      else if (TEXTURED_LIT) \
+         DrawTriangle_cost_t1_g##GOURAUD_LIT##_mo2((gpu), nv, (pct)); \
       else if (GOURAUD_LIT) \
          DrawTriangle_cost_t0_g1((gpu), nv, (pct)); \
       else if ((BM_VAL) >= 0 || (ME_LIT)) \
@@ -1849,8 +1841,23 @@ extern int psx_pgxp_2d_tol;
 #define POLYGON_DITHER_ENABLED(gpu, textured, modulated, gouraud) \
    (DitherEnabled(gpu) && ((textured) ? (modulated) : (gouraud)))
 
-#define DEFINE_Command_DrawPolygon(SUFFIX, NV_LIT, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, PGXP_LIT) \
-static void Command_DrawPolygon_##SUFFIX(PS_GPU *gpu, const uint32_t *cb) \
+/* A triangle of one drawing mode (DrawTriangle_*), and its variant that
+ * stamps rows and texture cache reads (_tk, with the GPU thread) */
+typedef void (*gpu_draw_tri_fn)(PS_GPU *gpu, tri_vertex *vertices, const bool pct);
+#ifdef GPU_HAVE_THREAD
+#define GPU_DRAW_TRI_TK(NAME) NAME##_tk
+#else
+#define GPU_DRAW_TRI_TK(NAME) NULL
+#endif
+
+/* The handler's body, once per vertex count, shading, texturing and PGXP:
+ * the blend mode, texture modulation, texture depth and mask test only
+ * pick the triangle drawn and are passed on, so they are arguments. */
+#define DEFINE_Command_DrawPolygon_body(NV_LIT, GOURAUD_LIT, TEXTURED_LIT, PGXP_LIT) \
+static NO_INLINE void Command_DrawPolygon_NV##NV_LIT##_G##GOURAUD_LIT##_T##TEXTURED_LIT##_PG##PGXP_LIT( \
+      PS_GPU *gpu, const uint32_t *cb, const int poly_bm, const int poly_tm, \
+      const int poly_mo, const int poly_me, gpu_draw_tri_fn poly_draw, \
+      gpu_draw_tri_fn poly_draw_tk) \
 { \
    tri_vertex     vertices[3]; \
    const uint32_t *baseCB = cb; \
@@ -2031,7 +2038,12 @@ static void Command_DrawPolygon_##SUFFIX(PS_GPU *gpu, const uint32_t *cb) \
          if (v == 0) \
          { \
             clut = ((*cb >> 16) & 0xFFFF) << 4; \
-            Update_CLUT_Cache_TM##MO_LIT(gpu, (*cb >> 16) & 0xFFFF); \
+            if (poly_mo == 0) \
+               Update_CLUT_Cache_TM0(gpu, (*cb >> 16) & 0xFFFF); \
+            else if (poly_mo == 1) \
+               Update_CLUT_Cache_TM1(gpu, (*cb >> 16) & 0xFFFF); \
+            else \
+               Update_CLUT_Cache_TM2(gpu, (*cb >> 16) & 0xFFFF); \
          } \
          cb++; \
       } \
@@ -2138,7 +2150,7 @@ static void Command_DrawPolygon_##SUFFIX(PS_GPU *gpu, const uint32_t *cb) \
       } \
       if (TEXTURED_LIT) \
       { \
-         if (TM_LIT) \
+         if (poly_tm) \
             blend_mode = BLEND_MODE_SUBTRACT; \
          else \
             blend_mode = BLEND_MODE_ADD; \
@@ -2194,10 +2206,10 @@ static void Command_DrawPolygon_##SUFFIX(PS_GPU *gpu, const uint32_t *cb) \
                   gpu->TexPageX, gpu->TexPageY, \
                   clut_x, clut_y, \
                   blend_mode, \
-                  2 - (MO_LIT), \
-                  POLYGON_DITHER_ENABLED(gpu, TEXTURED_LIT, TM_LIT, GOURAUD_LIT), \
-                  (BM_VAL), \
-                  (ME_LIT), \
+                  2 - (poly_mo), \
+                  POLYGON_DITHER_ENABLED(gpu, TEXTURED_LIT, poly_tm, GOURAUD_LIT), \
+                  (poly_bm), \
+                  (poly_me), \
                   gpu->MaskSetOR != 0, \
                   false, \
                   gpu->may_be_2d, \
@@ -2237,10 +2249,10 @@ static void Command_DrawPolygon_##SUFFIX(PS_GPU *gpu, const uint32_t *cb) \
                gpu->TexPageX, gpu->TexPageY, \
                clut_x, clut_y, \
                blend_mode, \
-               2 - (MO_LIT), \
-               POLYGON_DITHER_ENABLED(gpu, TEXTURED_LIT, TM_LIT, GOURAUD_LIT), \
-               (BM_VAL), \
-               (ME_LIT), \
+               2 - (poly_mo), \
+               POLYGON_DITHER_ENABLED(gpu, TEXTURED_LIT, poly_tm, GOURAUD_LIT), \
+               (poly_bm), \
+               (poly_me), \
                gpu->MaskSetOR != 0, \
                gpu->may_be_2d); \
             if (gpu->killQuadPart == 2) \
@@ -2282,7 +2294,7 @@ static void Command_DrawPolygon_##SUFFIX(PS_GPU *gpu, const uint32_t *cb) \
           * nothing draws, and the walk charges what drawing would. */ \
          if (!lineAdded \
                && (gpu->role == GPU_ROLE_FRONT || GPU_RASTER_WALKS(gpu) || !sw)) \
-            POLY_TIMING_WALK(gpu, walk, false, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, MO_LIT, ME_LIT); \
+            POLY_TIMING_WALK(gpu, walk, false, GOURAUD_LIT, TEXTURED_LIT, poly_bm, poly_mo, poly_me); \
          if (sw) \
          { \
             if (GPU_FP(gpu)) \
@@ -2292,7 +2304,14 @@ static void Command_DrawPolygon_##SUFFIX(PS_GPU *gpu, const uint32_t *cb) \
                int32_t time_before = 0; \
                if (lineAdded) \
                   gpu_line_added_begin(gpu, &time_before); \
-               GPU_DRAW_TRIANGLE(DrawTriangle_g##GOURAUD_LIT##_t##TEXTURED_LIT##_##BM_TAG##_TM##TM_LIT##_MO##MO_LIT##_ME##ME_LIT) \
+               if (gpu->tc_track && poly_draw_tk) \
+               { \
+                  gpu->tc_draw += 0x10000; \
+                  gpu->tc_row   = 0; \
+                  poly_draw_tk(gpu, vertices, pct); \
+               } \
+               else \
+                  poly_draw(gpu, vertices, pct); \
                if (lineAdded) \
                   gpu_line_added_end(gpu, time_before); \
             } \
@@ -2305,6 +2324,15 @@ static void Command_DrawPolygon_##SUFFIX(PS_GPU *gpu, const uint32_t *cb) \
          lineAdded = true; \
       } \
    } while (lineFound); \
+}
+
+#define DEFINE_Command_DrawPolygon(SUFFIX, NV_LIT, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, PGXP_LIT) \
+static void Command_DrawPolygon_##SUFFIX(PS_GPU *gpu, const uint32_t *cb) \
+{ \
+   Command_DrawPolygon_NV##NV_LIT##_G##GOURAUD_LIT##_T##TEXTURED_LIT##_PG##PGXP_LIT(gpu, cb, \
+         BM_VAL, TM_LIT, MO_LIT, ME_LIT, \
+         DrawTriangle_g##GOURAUD_LIT##_t##TEXTURED_LIT##_##BM_TAG##_TM##TM_LIT##_MO##MO_LIT##_ME##ME_LIT, \
+         GPU_DRAW_TRI_TK(DrawTriangle_g##GOURAUD_LIT##_t##TEXTURED_LIT##_##BM_TAG##_TM##TM_LIT##_MO##MO_LIT##_ME##ME_LIT)); \
 }
 
 /* CMD_DRAWPOLY_T0_BMGROUP and CMD_DRAWPOLY_T1_BMGROUP emit the
@@ -2346,8 +2374,19 @@ static void Command_DrawPolygon_##SUFFIX(PS_GPU *gpu, const uint32_t *cb) \
    CMD_DRAWPOLY_T1_BMGROUP(RAWNV, RAWG, 1, 1, RAWPG) \
    CMD_DRAWPOLY_T1_BMGROUP(RAWNV, RAWG, 1, 2, RAWPG)
 
-/* Emit all 560 Command_DrawPolygon specialisations:
+/* The 16 bodies, then the 560 entries of the command table:
  *   2 NV * 2 G * 2 PG * 70 (BM cross) = 560 */
+#define CMD_DRAWPOLY_BODIES(RAWNV, RAWG, RAWPG) \
+   DEFINE_Command_DrawPolygon_body(RAWNV, RAWG, 0, RAWPG) \
+   DEFINE_Command_DrawPolygon_body(RAWNV, RAWG, 1, RAWPG)
+CMD_DRAWPOLY_BODIES(3, 0, 0)
+CMD_DRAWPOLY_BODIES(3, 0, 1)
+CMD_DRAWPOLY_BODIES(3, 1, 0)
+CMD_DRAWPOLY_BODIES(3, 1, 1)
+CMD_DRAWPOLY_BODIES(4, 0, 0)
+CMD_DRAWPOLY_BODIES(4, 0, 1)
+CMD_DRAWPOLY_BODIES(4, 1, 0)
+CMD_DRAWPOLY_BODIES(4, 1, 1)
 CMD_DRAWPOLY_BMGROUP_ALL(3, 0, 0)
 CMD_DRAWPOLY_BMGROUP_ALL(3, 0, 1)
 CMD_DRAWPOLY_BMGROUP_ALL(3, 1, 0)
