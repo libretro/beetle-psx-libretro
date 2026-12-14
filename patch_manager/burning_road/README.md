@@ -197,6 +197,40 @@ running game. Nothing else compensates for 50 Hz: the matched routines'
 constants are the same as the USA's apart from screen positions, sprite
 numbers and a few timers.
 
+### No frame skipping
+
+A pass of the race loop is one step of the game and one picture,
+whatever time it took. Looked for, for FPS Unlock to take out, and not
+there:
+
+- nothing reads how long a pass took. Root counter 1 is set back to 0
+  after the flip (`0x80030f38`, ResetRCnt and StartRCnt, from USA
+  `0x800413d8`) and read only by the wait for 507. The other routines
+  that read it (`0x80030ee0`, `0x80030f68`, and `0x80030f98`, which
+  draws a bar of the time used) are a developer's meter nothing calls.
+  The game asks for the vertical blank count twice, never to pace
+  itself: as it starts, keeping the low byte (`0x800140b8`), and to
+  seed its random numbers (`0x80042878`);
+- every routine the loop calls to move or to draw is called on every
+  pass: none is behind a test of time or of a counter's parity;
+- a late pass is not made up for. With the CPU at 50% the game makes
+  about 22 passes a second in place of 31, and its race time (30 counts
+  to its second) goes up one a pass all the same: the game runs slow,
+  it does not skip. At 100% with the dynarec it holds 31;
+- every car moves on every pass (the eight cars' positions over 50
+  passes, taken from the last frame before each pass's count).
+
+The pass counter (USA `0x8005aad0`, up one a pass at `0x800413f8`) does
+time things that are meant to come every few passes: text that blinks
+on its parity or its low two bits (`0x8003e158`, `0x8003e330`), and
+smoke, sparks and sounds started when its low two bits are 0, or equal
+a car's turn (`0x8002cacc`, `0x8002d8c4` and the like). Those are the
+game's own rhythm, not pictures left out.
+
+The loop leaves out its wait while the word at USA `0x8005aa50` is 0,
+which only a linked second console's side of a link race sets: it is
+paced by the first console's data.
+
 ## FPS Unlock
 
 Interpolated, for all three versions: NTSC 59.83, 60, 119.65, 119.88 and
