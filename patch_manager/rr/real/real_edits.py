@@ -256,9 +256,14 @@ HELPERS['cpu_gate']=gate(0x800283e8)
 HELPERS['fly_gate1']=gate(0x80034554)
 HELPERS['fly_gate2']=gate(0x80034dc8)
 HELPERS['fly_gate3']=gate(0x80035358)
+# The replay's recording (0x8002d880): the player's and the leader's place
+# and angles each tick into 1800 entries (0x8002d680), which the replay
+# plays back an entry a tick: recorded on the phase-1 ticks, it holds the
+# stock game's minute and plays at its speed
+HELPERS['rec_gate']=gate(0x8002d880)
 RACE[2].append(('jal',0x8001c554,'cpu_gate'))
 RACE[2].extend([('jal',0x8001c5a0,'fly_gate1'),('jal',0x8001c5a8,'fly_gate2'),
-   ('jal',0x8001c5b0,'fly_gate3')])
+   ('jal',0x8001c5b0,'fly_gate3'),('jal',0x8001c5f0,'rec_gate')])
 HELPERS.update({
  'p_sub_v1':['lui $1,0x808c','lw $1,0xffc($1)','nop','subu $3,$3,$1','jr $31','lui $1,0x8007'],
  'p_add_v1':['lui $1,0x808c','lw $1,0xffc($1)','nop','addu $3,$3,$1','jr $31','lui $1,0x8007'],
@@ -280,4 +285,48 @@ RACE[2].extend([
    # the count down 0x8006f63c after the race (twice)
    ('jal',0x8001c124,'p_sub'),
    ('jal',0x8001c1b0,'p_sub_v1'),
+])
+
+def mul_helper(r, k, sh):
+    # register r = r x k >> sh, rounded toward 0 (t8 and at used)
+    r='$%d'%r
+    return ['sra $1,%s,31'%r,'xor %s,%s,$1'%(r,r),'subu %s,%s,$1'%(r,r),
+      'ori $24,$0,%d'%k,'mult %s,$24'%r,'mflo %s'%r,'nop','nop',
+      'sra %s,%s,%d'%(r,r,sh),'xor %s,%s,$1'%(r,r),'jr $31','subu %s,%s,$1'%(r,r)]
+# x sqrt(1/2) = 181/256
+HELPERS['mul181_v0']=mul_helper(2,181,8)
+# 1 - sqrt(3/4) = 8781/65536
+HELPERS['cam_k_v1']=mul_helper(3,8781,16)
+
+# The wheel's turn and the body's roll the view leans with (0x800221f0,
+# the physics routine's call; the physics steers by it too): +0x74 moves
+# 1280 a tick while steering,
+# halves a tick when let go (quarters in the air); gp+692 (the roll)
+# +-6 a tick, x 7/8 a tick. Half the steps, the square roots of the
+# factors (181/256 for 1/2, 15/16 for 7/8, 1/2 for 1/4)
+STEER=(0x800221f0,0x80022540,[
+   # (it steps while under 4096: by 640 it stops at 4480, by 1280 at
+   # 5120. It steps while under 4481 now, to stop at 5120 as before)
+   ('w',0x80022338,0x2862ee80,0x2862f001),
+   ('w',0x8002237c,0x28621181,0x28621000),
+   ('w',0x80022348,0x2462fd80,0x2462fb00),
+   ('w',0x8002238c,0x24620280,0x24620500),
+   ('w',0x80022358,0x2442fffd,0x2442fffa),
+   ('w',0x8002239c,0x24420003,0x24420006),
+   ('jal',0x800223b4,'mul181_v0'),
+   ('w',0x800223b8,0,0x00431021),
+   ('w',0x800223bc,0,0x00021043),
+   ('w',0x800223d0,0x00031100,0x000310c0),
+   ('w',0x800223e0,0x2442000f,0x24420007),
+   ('w',0x800223e4,0x00021103,0x000210c3),
+   ('w',0x800224bc,0x24420001,0x24420003),
+   ('w',0x800224c0,0x00021043,0x00021083),
+])
+
+# The chase view (0x8002e21c, mode 3): its yaw gp+888 moves 1/4 of the
+# way to the car's a tick: 1 - sqrt(3/4) of it
+CAMERA=(0x8002e21c,0x8002e8d0,[
+   ('jal',0x8002e514,'cam_k_v1'),
+   ('w',0x8002e51c,0,0x24630003),
+   ('w',0x8002e524,0,0x00031883),
 ])

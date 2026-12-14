@@ -337,11 +337,25 @@ What was ported (RR30 addresses):
   ticks only, at the stock pace (the council, 2 to 1, as a first step:
   their logic is not understood yet). They are drawn where they last
   are: never later than the stock game shows them.
+- The replay's recording, 0x8002d880: the player's and the leader's
+  place and angles go into 1800 entries (0x8002d680), one a tick, which
+  the replay plays back one a tick. At a tick a field it would hold half
+  the race at double speed; it records on phase-1 ticks only.
+- The wheel's turn, 0x800221f0 (called by the physics, which steers by
+  it): +0x74 steps 1280 a tick while steering, to a stop at 5120 (it
+  steps while under 4096). Real steps 640 while under 4481, to the same
+  stop. Let go it halves a tick (181/256 now), in the air quarters (a
+  half now); the body's roll gp+692 +-6 a tick (3) and x 7/8 (15/16).
+  With 640 and the old limit the wheel stopped at 4480, and a held turn
+  turned less.
+- The chase view (0x8002e21c, mode 3): its yaw gp+888 moves 1/4 of the
+  way to the car's a tick, now 1 - sqrt(3/4). The in-car view (mode 1)
+  is the car's own place and angles each tick: nothing to port.
 
 What was checked:
 
 - The same inputs, frame by frame, from the same mid-race state: the
-  heading through a held turn stays within about 15 of 4096 of stock's,
+  heading through a held turn stays within about 10 of 4096 of stock's,
   straight-line speed and top speed match, and a wall grind hits the
   wall as often.
 - A bot drive of a whole race from the same state, stock and Real: the
@@ -357,14 +371,17 @@ What was checked:
 - The start: stock's rpm in wheelspin cycles 6180..6770 (the step
   overshoots), Real's settles at ~7090; Real shifts 1 to 3 where stock
   goes 1 to 2. Lap times are not changed by more than the above.
-- The race ends, its replay plays (Interpolated), the title follows.
+- The race ends, its replay plays (Interpolated) as long as stock's
+  (about 3100 fields each), the title follows.
 - Not yet on hardware.
 
 ## Still to do
 
-- **Real, what is left** (see "Real" above): the camera (0x8001f0a0)
-  and the effects are not read yet: whatever they step a tick, they now
-  step every field; the main loop's count (gp+412) and
+- **Real, what is left** (see "Real" above): the body's pitch and the
+  ground under the wheels (0x80030a74, 0x8003092c: +0x20, +0x28 and
+  0x8006f6cc each step a tick), the camera's shake (0x8001f0a0) and the
+  effects (0x80036868, 0x80036ecc: smoke and sparks) are not ported
+  yet: whatever they step a tick, they now step every field; the main loop's count (gp+412) and
   the race's time 0x8006f5aa drive animations (blinks, the rotor) at
   30 Hz; the CPU cars and what flies move at 30 Hz, to be ported like
   the player's car; the random numbers are drawn twice as often, so the

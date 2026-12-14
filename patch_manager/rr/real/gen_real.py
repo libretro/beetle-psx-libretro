@@ -41,7 +41,7 @@ def main():
         hel[name] = BASE + 4 * len(code)
         code += lines[1:] if lines and lines[0] == 'raw' else asm(lines)
     rout = [R.H_GRIP, R.H_SLIDE_ANGLE, R.H_SLIDE, R.H_RECOVER, R.H_SPIN,
-            R.SPEED, R.PHYSICS, R.RACE]
+            R.SPEED, R.PHYSICS, R.RACE, R.STEER, R.CAMERA]
     moved = [(s, e) for s, e, ed in rout
              if any(x[0] in ('ib', 'ia', 'rep', 'table') for x in ed)]
     built = {}
