@@ -709,8 +709,19 @@ void SIO_Write(int32_t timestamp, uint32_t A, uint32_t V)
 
 /* ---- the cable ----------------------------------------------------- */
 
+/* A console's cable end as it is at power-on, for each game loaded: the
+ * link clock starts at 0, unbounded, nothing heard */
+static void sio_link_clear(void)
+{
+   memset(&sio_link, 0, sizeof(sio_link));
+   sio_link.granted = SIO_TICK_NONE;
+   sio_port.dsr     = 0;
+   sio_port.cts     = 0;
+}
+
 bool sio_link_init(retro_environment_t environ_cb)
 {
+   sio_link_clear();
    memset(&sio_link_iface, 0, sizeof(sio_link_iface));
    sio_link_iface.interface_version = RETRO_LINK_INTERFACE_VERSION;
    sio_link_iface.ports             = sio_link_port_list;
@@ -739,13 +750,9 @@ void sio_link_detach(void)
 {
    if (sio_link_handle)
       sio_link_iface.detach(sio_link_handle);
-   sio_link_handle        = NULL;
-   sio_link_in_frame      = false;
-   sio_link.span          = 0;
-   sio_link.granted       = SIO_TICK_NONE;
-   sio_link.peer_count    = 0;
-   sio_link.pending_count = 0;
-   sio_link_forget_peer();
+   sio_link_handle   = NULL;
+   sio_link_in_frame = false;
+   sio_link_clear();
 }
 
 void sio_link_frame_begin(void)
