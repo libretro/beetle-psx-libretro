@@ -1397,6 +1397,18 @@ static const uint32_t burning_road_widescreen_old_code[] = {
    BURNING_ROAD_WIDE_STATE + 0x3020
 };
 
+#define BR_GEOMETRY_INFO \
+   "Polygons at their exact positions and textures in perspective. " \
+   "Internal does it for this game alone at a fraction of PGXP's cost, " \
+   "and sets PGXP's own options aside while it is on; PGXP leaves it to " \
+   "PGXP's options."
+
+static const patch_manager_value_t burning_road_geometry_values[] = {
+   {"internal", "ON (Internal)", 0, 0, 0, 0, 0, 0, 0,
+      PATCH_MANAGER_GEOMETRY_INTERNAL},
+   {"pgxp", "ON (PGXP)", 0, 0, 0, 0, 0, 0, 0, PATCH_MANAGER_GEOMETRY_PGXP}
+};
+
 #define BURNING_ROAD_PATCHES(v, V) \
 static const patch_manager_patch_t burning_road_##v##_patches[] = { \
    { \
@@ -1436,6 +1448,18 @@ static const patch_manager_patch_t burning_road_##v##_patches[] = { \
       NULL, 0, \
       /* the SetGeomOffset call is loaded with the game executable */ \
       {BURNING_ROAD_##V##_READY, 0x04000000u} \
+   }, \
+   { \
+      BEETLE_OPT(patch_burning_road_geometry), \
+      "Geometry Correction", \
+      BR_GEOMETRY_INFO, \
+      burning_road_geometry_values, \
+      NULL, \
+      NULL, 0, 0, 0, \
+      NULL, 0, \
+      0, 0, \
+      COUNT(burning_road_geometry_values), \
+      0 \
    }, \
    { \
       BEETLE_OPT(patch_burning_road_save_overwrite), \

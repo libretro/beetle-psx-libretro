@@ -185,12 +185,49 @@ the USA disc) and drives into lap 2 by frame 8400 on every version.
 
 ## Geometry Correction
 
-Not done yet. Ridge Racer's (scus94300) shows what one needs: remove
-the game's depth-based face subdivision where it only hides affine
-texture warp (keeping the split a near face needs to be drawn at all),
-make the corner copies of projected vertices go through the GTE
-(lwc2/swc2) so the core and PGXP keep track of them
-(`scus94301/gen_geom.py` finds and rewrites such copies), and tell the
-core where a picture begins (`PATCH_MANAGER_GEOMETRY_PORT`). Burning
-Road's road is subdivided too (the road strips above are drawn along
-those faces), so Road Texture Correction has to be checked against it.
+Values ON (Internal) and ON (PGXP), as Ridge Racer's. Internal sets
+PGXP's own options aside and turns on the core's per-game correction
+(`PATCH_MANAGER_GEOMETRY_INTERNAL`: `PGXP_MODE_PATCH`, texture
+correction, NCLIP); PGXP leaves it to PGXP's options. The patch writes
+nothing into the game yet.
+
+What the core follows: a screen position stored from the GTE (SWC2 of
+SXY0..2) carries its precise vertex to memory, and the GPU finds it
+there when that word is sent as a corner. A word that reaches its
+polygon another way is looked up by its value in the picture's table,
+which is exact unless two vertices land on the same pixel.
+
+How Burning Road draws its track (USA addresses):
+
+- `0x80020464` draws the track (a 904-byte frame), `0x80022568` a second
+  pass. Faces come in runs by type (the halfword at a group's start):
+  type 0 flat triangles, 1 flat quads (POLY_F4, 24 bytes), 2 and 3
+  skipped here, 4 textured triangles (POLY_FT3), and more after.
+- A face is projected with RTPT (and RTPS for a quad's fourth corner),
+  culled with NCLIP, and its corners stored into the primitive with SWC2,
+  so a whole face is followed exactly.
+- A face nearer than depth 512 (the average of its corners' SZ over 8)
+  whose screen box is 48 pixels or more wide or high is split instead,
+  2 levels deep, 3 nearer than 200, by the library's recursive dividers
+  `0x80047ad8`, `0x800476d8` and `0x80047f58`. Those project every
+  midpoint with RTPT and store it with SWC2.
+- The split's outer corners reach the divider's work area through CPU
+  halfword copies (`lhu`/`sh` from the primitive into `0x8005ab5c`), and
+  the leaves copy every corner into their primitive with `lw`/`sw`
+  (`0x80047a54` and the other leaf routines). Those corners are found by
+  their value.
+
+Driven on all three versions with Internal (USA and Europe at 4:3,
+Japan at 16:9): the track's and the cliffs' textures are in
+perspective, and nothing tears or spikes over two laps.
+
+Still to do, as Ridge Racer's has them:
+
+- the leaves' and the split's corner copies through the GTE
+  (`lwc2`/`swc2` through SXY0), so that every corner is followed and none
+  is matched by its pixel;
+- fewer polygons: a face the game splits only to hide the texture warp
+  drawn whole, keeping the split where a face reaches behind the camera
+  or past the GPU's size limit;
+- the picture-begins port (`PATCH_MANAGER_GEOMETRY_PORT`), once FPS
+  Unlock draws pictures between ticks.
