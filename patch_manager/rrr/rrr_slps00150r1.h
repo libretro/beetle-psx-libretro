@@ -1,0 +1,122 @@
+/* Ridge Racer Revolution (Japan) (Rev 1), SLPS-00150: the game's addresses the Ridge Racer Revolution patches
+ * use. Plain numbers: the C code, the assembly and the linker scripts
+ * all include it (build.sh) */
+#ifndef RRR_RRR_SLPS00150R1_H
+#define RRR_RRR_SLPS00150R1_H
+
+/* Code the patches call */
+#define RRA_VSYNC                0x80063910
+#define RRA_PADREAD              0x80040120
+#define RRA_CDTICK               0x8003ce18
+#define RRA_MUSICTICK            0x80024da4
+#define RRA_TIMETICK             0x8003d864
+#define RRA_STREAM               0x80031bb4
+#define RRA_ROTATEY              0x80052708
+#define RRA_ROTATEZ              0x80052698
+#define RRA_SINE                 0x8005e4f8
+#define RRA_CLEAROTAG            0x800578d4
+#define RRA_PUTDRAWENV           0x80057a24
+#define RRA_DRAWOTAG             0x800579b4
+#define RRA_DRAWSYNC             0x800574a4
+#define RRA_PUTDISPENV           0x80057b7c
+#define RRA_SETROTMATRIX         0x8005c628
+#define RRA_APPLYMATRIXLV        0x8005cc94
+#define RRA_GALAXIANDRAW         0x80027380
+#define RRA_CELLSMAKE            0x80042f1c
+#define RRA_CELLZONE             0x8002dd00
+#define RRA_COURSEDRAW           0x80052cdc
+
+/* The mode handlers FPS Unlock runs a tick at a time */
+#define RRA_RACEHANDLER          0x80023258
+#define RRA_DEMOHANDLER          0x80052418
+#define RRA_REPLAYHANDLER        0x80026e74
+#define RRA_ENDINGHANDLER        0x80030e3c
+
+/* The handlers' calls that draw, which FPS Unlock takes down and makes again (rr_calls of rrr_fps.c) */
+#define RRA_CALL_VIEW            0x800527e8
+#define RRA_CALL_CAR             0x8001b60c
+#define RRA_CALL_CAR_LIT         0x8003b264
+#define RRA_CALL_GAUGES          0x800138d8
+#define RRA_CALL_FADE            0x80019124
+#define RRA_CALL_TIME_UP         0x8002ec24
+#define RRA_CALL_COURSE          0x800431d0
+#define RRA_CALL_ROADSIDE        0x8002108c
+#define RRA_CALL_CARS            0x8001f308
+#define RRA_CALL_MIRROR          0x80049ff4
+#define RRA_CALL_FLYER_B         0x80034370
+#define RRA_CALL_FLYER_C         0x80034d48
+#define RRA_CALL_FLYER_A         0x800352e8
+#define RRA_CALL_TICKER          0x8003a2fc
+#define RRA_CALL_WINDOW          0x8002df0c
+#define RRA_CALL_LOGO            0x80047538
+#define RRA_CALL_REPLAY_CARS     0x8001f3a8
+#define RRA_CALL_REPLAY_TEXT     0x80048150
+#define RRA_CALL_CREDITS         0x80030b70
+#define RRA_CALL_CREDITS_CARS    0x8001f3f0
+#define RRA_CALL_BOARD           0x8002fd34
+#define RRA_CALL_BANNER          0x8002eae4
+
+/* Variables and tables the patches read or write */
+#define RRA_VCOUNT               0x800769b4
+#define RRA_VSYNC_V              0x800769f8
+#define RRA_VSYNC_H              0x800769f4
+#define RRA_FRAME_WAIT           0x80194c0c
+#define RRA_FRAME_BUF            0x80194ec4
+#define RRA_FRAME0               0x80195948
+#define RRA_GAME_MODE            0x801dd018
+#define RRA_RACE_PAUSED          0x801dd794
+#define RRA_RACE_STATE           0x801de2b4
+#define RRA_TRACK_MIRROR         0x801dc920
+#define RRA_VIEW                 0x801de2bc
+#define RRA_CAM_YAW              0x801de2d0
+#define RRA_PLAYER_RANK          0x8007c464
+#define RRA_PLAYER               0x8007c394
+#define RRA_CARS                 0x801f9a74
+#define RRA_FLYER_B              0x801dd110
+#define RRA_FLYER_C              0x801dd0d8
+#define RRA_FLYER_A              0x801ddf84
+#define RRA_BOARD_SLIDE          0x800773c8
+#define RRA_BOARD_DROP           0x800773cc
+#define RRA_GAL_COUNT            0x80194f34
+#define RRA_GAL_BUFFER           0x801dd700
+#define RRA_GAL_STATE            0x801de270
+#define RRA_GAL_TICK             0x80195060
+#define RRA_GAL_FRAMES           0x801dc980
+#define RRA_GAL_STARS            0x801dca18
+#define RRA_GAL_ENEMIES          0x800722c0
+#define RRA_GAL_SHIPS            0x80072360
+#define RRA_FAN                  0x800737c4
+#define RRA_VIEWS16              0x801f99b8
+#define RRA_COURSE               0x801f99d8
+#define RRA_COURSES              0x801dd6f8
+#define RRA_BLOCKS               0x801de198
+#define RRA_ROWS                 0x801de21c
+#define RRA_LIST                 0x801dd7cc
+
+/* FPS Unlock's state (struct rr_fps of rrr_fps.c) and code */
+#define RRA_FPS_STATE            0x808c0000
+#define RRA_FPS_CODE             0x808c2000
+
+/* The depth culls Graphics Enhancements' far block leaves the game's own
+ * drawing out at (rrr_gfx_cull.S; assembly only) */
+#define RRA_CULL_SITES \
+	CULL 80052f90 ; \
+	CULL 800531e8 ; \
+	CULL 80053434 ; \
+	CULL 80053af8 ; \
+	CULL 80053e8c ; \
+	CULL 80054070 ; \
+	CULL 800542c8 ; \
+	CULL 80054490 ; \
+	CULL 800547b8 ; \
+	CULL 80054a7c ; \
+	CULL 80054c6c ; \
+	CULL 80054f10 ; \
+	CULL 800550c8 ; \
+	CULL 80055460 ; \
+	CULL 800556c4 ; \
+	CULL 80055888 ; \
+	CULL 80055bc0 ; \
+	CULL 80055e70
+
+#endif

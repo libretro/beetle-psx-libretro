@@ -36,7 +36,7 @@ Ridge Racer Revolution (slus00214) copies the same way in its face
 routines (0x80052000..0x80057000, a polygon in $a2 or $a3), and its
 strip as Ridge Racer's does: see build().
 
-usage: gen_geom.py scus94301|slus00214|sces00242 RAM out.h
+usage: gen_geom.py scus94301|slus00214|sces00242|slps00150|slps00150r1 RAM out.h
   RAM: the console's 2 MiB of main RAM with a race loaded, or a
   savestate of this core made there (uncompressed), or the game's
   executable laid out at its address (Ridge Racer Revolution's routines
@@ -53,6 +53,12 @@ GAMES={
  'sces00242': dict(range=(0x80052248,0x80057248), prims=(6,7), code=0x80830010, save=0x000C,
                    name='rrr_pal_geom_code', macro='RRR_PAL_GEOM', writes='sces00242_geometry_writes',
                    strip=(0x80053B8C,0x80053B30)),
+ 'slps00150': dict(range=(0x80051F6C,0x80056F6C), prims=(6,7), code=0x80830010, save=0x000C,
+                   name='rrr_jp_geom_code', macro='RRR_JP_GEOM', writes='slps00150_geometry_writes',
+                   strip=(0x800538B0,0x80053854)),
+ 'slps00150r1': dict(range=(0x80051F2C,0x80056F2C), prims=(6,7), code=0x80830010, save=0x000C,
+                   name='rrr_jp1_geom_code', macro='RRR_JP1_GEOM', writes='slps00150r1_geometry_writes',
+                   strip=(0x80053870,0x80053814)),
 }
 GAME=sys.argv[1]; G=GAMES[GAME]
 d=open(sys.argv[2],'rb').read()
@@ -201,7 +207,7 @@ def build():
                 for q in stores[1:]: wr.append((q,0,W(q)))
                 calls+=sc
             else: skipped.append(sub)
-    if GAME in ('slus00214','sces00242'):
+    if GAME in ('slus00214','sces00242','slps00150','slps00150r1'):
         # the strip (0x800535xx): each face's first and third corners are
         # the two points before, copied from where SWC2 left them with
         # $t6 and $t7, which nothing reads after. Through SXY2 instead,

@@ -353,6 +353,14 @@ typedef struct patch_manager_game
    const char *serial;
    const patch_manager_patch_t *patches;
    unsigned num_patches;
+   /* Another executable on a disc of the same serial, such as a revision:
+    * its patches, in the same order with the same settings, are the ones
+    * taken while the word at its id_address is its id_word. Each game of
+    * the chain has its id word; the first is taken where none is found.
+    * NULL for none */
+   const struct patch_manager_game *other;
+   uint32_t id_address;
+   uint32_t id_word;
 } patch_manager_game_t;
 
 /* The patches of the disc with this serial ("SCUS-94300"), NULL for none */

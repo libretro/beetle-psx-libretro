@@ -1137,6 +1137,8 @@ static const patch_manager_patch_t scus94301_patches[] = {
 
 #include "rrr/rrr_slus00214_patches.h"
 #include "rrr/rrr_sces00242_patches.h"
+#include "rrr/rrr_slps00150_patches.h"
+#include "rrr/rrr_slps00150r1_patches.h"
 
 /* ---------------------------------------------------------------------- */
 
@@ -1459,6 +1461,10 @@ static const patch_manager_game_t patch_manager_games[] = {
    {"SCUS-94301", scus94301_patches, COUNT(scus94301_patches)},
    {"SLUS-00214", slus00214_patches, COUNT(slus00214_patches)},
    {"SCES-00242", sces00242_patches, COUNT(sces00242_patches)},
+   /* the first Japanese disc and its Rev 1 (rrr_slps00150_patches.h):
+    * VSync()'s second word, which differs between them */
+   {"SLPS-00150", slps00150_patches, COUNT(slps00150_patches),
+      &slps00150r1_game, 0x80063B40u, 0x8C426C1Cu},
    {"SLUS-00324", burning_road_us_patches, COUNT(burning_road_us_patches)},
    {"SLES-00345", burning_road_eu_patches, COUNT(burning_road_eu_patches)},
    {"SLPS-00518", burning_road_jp_patches, COUNT(burning_road_jp_patches)},
@@ -1480,6 +1486,8 @@ static const patch_manager_game_t patch_manager_games[] = {
 #define PATCH_MANAGER_MAX_PATCHES 8
 
 static const patch_manager_game_t *pm_game;
+/* The game the frontend set: pm_game is it or one of its others */
+static const patch_manager_game_t *pm_base;
 /* Only a complete mapping can run guest code that uses patch memory.
  * The code can use buffers anywhere in the window. */
 static uint8_t *pm_mem;
@@ -1605,6 +1613,7 @@ void patch_manager_set_game(const patch_manager_game_t *game)
    unsigned i;
 
    pm_game = game;
+   pm_base = game;
    memset(pm_group_marked, 0, sizeof(pm_group_marked));
    patch_manager_widescreen_scale = 0;
    patch_manager_widescreen_aspect = 0.0f;
@@ -1622,7 +1631,7 @@ void patch_manager_set_game(const patch_manager_game_t *game)
 
 const patch_manager_game_t *patch_manager_game(void)
 {
-   return pm_game;
+   return pm_base;
 }
 
 void patch_manager_set_pal(int pal)
@@ -2333,6 +2342,16 @@ int patch_manager_frame(uint8_t *ram,
    pm_free_n = 0;
    if (!pm_game)
       return 0;
+   if (pm_base->other)
+   {
+      /* the executable in memory: the first of the chain whose id word
+       * is there, else the first */
+      const patch_manager_game_t *g;
+      for (g = pm_base; g; g = g->other)
+         if (pm_read(ram, g->id_address) == g->id_word)
+            break;
+      pm_game = g ? g : pm_base;
+   }
    for (i = 0; i < pm_game->num_patches && i < PATCH_MANAGER_MAX_PATCHES; i++)
    {
       const patch_manager_patch_t *p = &pm_game->patches[i];

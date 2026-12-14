@@ -12,8 +12,8 @@ where this file says "as Ridge Racer's" the details are there.
 |---|---|---|---|---|
 | SLUS-00214 | Ridge Racer Revolution (USA) | SLUS_002.14 | RIDGE.EXE | FPS Unlock, Code Optimizations, Graphics Enhancements, Geometry Correction |
 | SCES-00242 | Ridge Racer Revolution (Europe) | SCES_002.42 | RIDGE.EXE | FPS Unlock, Code Optimizations, Graphics Enhancements, Geometry Correction |
-| SLPS-00150 | Ridge Racer Revolution (Japan) | SLPS_001.50 | RIDGE.EXE | none yet |
-| SLPS-00150 | Ridge Racer Revolution (Japan) (Rev 1) | SLPS_001.50 | RIDGE.EXE | none yet |
+| SLPS-00150 | Ridge Racer Revolution (Japan) | SLPS_001.50 | RIDGE.EXE | FPS Unlock, Code Optimizations, Graphics Enhancements, Geometry Correction |
+| SLPS-00150 | Ridge Racer Revolution (Japan) (Rev 1) | SLPS_001.50 | RIDGE.EXE | FPS Unlock, Code Optimizations, Graphics Enhancements, Geometry Correction |
 
 - The boot file is a loader. It shows the logos and loads RIDGE.EXE,
   the game, at 0x80010000 (0x67800 bytes in every version). The boot
@@ -22,7 +22,17 @@ where this file says "as Ridge Racer's" the details are there.
 - The games' entry points: SLUS-00214 0x80056014, SCES-00242
   0x8005625c, SLPS-00150 0x80055f80, SLPS-00150 Rev 1 0x80055f40.
 - The two Japanese discs share a serial, so the serial alone cannot tell
-  them apart: a patch for them has to check the game's own words.
+  them apart. Patch Manager's game entry for SLPS-00150 is the first
+  disc's patches (`rrr_slps00150_patches.h`) with the Rev 1 executable's
+  as its `other` (`rrr_slps00150r1_patches.h`, `slps00150r1_game`): each
+  has an id word, VSync()'s second word (`lw v0, VCOUNT`: 0x8C426C1C at
+  0x80063b40 in the first, 0x8C4269EC at 0x80063914 in Rev 1), and each
+  frame the executable whose id word is in memory is the one patched.
+  The options are the first's: the two lists of patches are in the same
+  order with the same settings. Both keep their code at the same patch
+  memory addresses, since only one is ever loaded.
+- The first Japanese executable calls VSync() twice more than the others
+  (31 calls, in the library from 0x80060000): every call is written.
 - SCES-00242 is a PAL game. It ticks 25 times a second, in two of the
   PAL console's fields: its timers count to other numbers (the race's
   ten minutes are 14999 ticks, not 17999), and the credits roll at
@@ -107,6 +117,10 @@ the tree, because they need the discs.
 5. **Checked in the game**: booted into a race on Vulkan, the bot
    driving, at every rate. FPS Unlock draws a new picture every field
    where the stock game repeats every other one.
+
+The two Japanese executables against SLUS-00214. The first: the library
+moves by -0x94 up to VSync() and +0x158 after it, the data by +0x178 to
++0x18c. Rev 1: the library by -0xd4, the data by -0xa4 throughout.
 
 SCES-00242 against SLUS-00214: the game's code moves by -0xdc to +0x260
 from routine to routine, the library (from 0x80052000) by +0x248; the
@@ -287,6 +301,4 @@ makes the code and the writes; the core's test
 
 ## Still to do
 
-- **SLPS-00150 and SLPS-00150 Rev 1 (Japan)**: every patch, with the
-  two revisions told apart by the game's own words.
 - A Real FPS Unlock type, as Ridge Racer's Turbo Mode Bonus Disc has.

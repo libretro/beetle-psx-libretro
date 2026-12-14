@@ -647,9 +647,64 @@ static void geometry_perspective_test(uint8_t *ram,
    patch_manager_set_game(NULL);
 }
 
+static int unit_game(const patch_manager_game_t *game, const char *serial);
+
+/* A serial's games: the one found, and each other executable on a disc of
+ * that serial, each checked on its own; then the chain: with an other's
+ * executable in memory, the first set is the other's patches that go in */
 static int unit(const char *serial)
 {
    const patch_manager_game_t *game = patch_manager_find(serial);
+   const patch_manager_game_t *g;
+   int r = 0;
+
+   if (!game)
+      return unit_game(game, serial);
+   for (g = game; g; g = g->other)
+   {
+      patch_manager_game_t one = *g;
+      one.other = NULL;
+      r |= unit_game(&one, serial);
+   }
+   for (g = game->other; g; g = g->other)
+   {
+      uint8_t *ram = (uint8_t *)calloc(1, RAM_SIZE);
+      const patch_manager_patch_t *p = &g->patches[0];
+      unsigned w;
+      if (!ram)
+         return 1;
+      unit_pmem = (uint8_t *)calloc(1, PATCH_MANAGER_MEM_SIZE);
+      patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
+      patch_manager_set_ram_size(unit_ram_size = 0x800000u);
+      check(rd32(ram, game->id_address) != game->id_word,
+            "memory starts without the first executable's id word");
+      for (w = 0; w < p->num_writes; w++)
+         wr32(ram, p->writes[w].address, p->writes[w].original);
+      wr32(ram, g->id_address, g->id_word);
+      check(rd32(ram, game->id_address) != game->id_word,
+            "the other executable lacks the first's id word");
+      patch_manager_set_game(game);
+      patch_manager_select(0, p->values[0].value);
+      patch_manager_frame(ram, note_written);
+      for (w = 0; w < p->num_writes; w++)
+         check(rd32(ram, p->writes[w].address) == p->writes[w].value,
+               "the other executable's patch goes in under the first's serial");
+      check(patch_manager_game() == game, "the frontend keeps the first game");
+      patch_manager_select(0, NULL);
+      patch_manager_frame(ram, note_written);
+      for (w = 0; w < p->num_writes; w++)
+         check(rd32(ram, p->writes[w].address) == p->writes[w].original,
+               "and comes out");
+      patch_manager_set_game(NULL);
+      free(ram);
+      free(unit_pmem);
+      unit_pmem = NULL;
+   }
+   return r | (failures != 0);
+}
+
+static int unit_game(const patch_manager_game_t *game, const char *serial)
+{
    uint8_t *ram                     = (uint8_t *)calloc(1, RAM_SIZE);
    unsigned n;
 
@@ -5690,7 +5745,8 @@ static int picture_files(int n, char **spec)
 static int fps_type_mode(void)
 {
    static const char *const serials[] = {
-      "SCUS-94300", "SCUS-94301", "SLUS-00214", "SCES-00242", "SCUS-94163",
+      "SCUS-94300", "SCUS-94301", "SLUS-00214", "SCES-00242", "SLPS-00150",
+      "SCUS-94163",
       "SCUS-94164",
       "SCUS-94165", "SLUS-90049"
    };

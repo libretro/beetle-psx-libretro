@@ -61,3 +61,5 @@ build() {
 
 build slus00214 "" ""
 build sces00242 PAL_ sces00242_
+build slps00150 JP_ slps00150_
+build slps00150r1 JP1_ slps00150r1_

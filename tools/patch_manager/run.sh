@@ -69,7 +69,7 @@ trap 'rm -rf "$WORK"' EXIT
 HOST="$(pwd)/$HOST"
 
 fail=0
-for serial in SCUS-94300 SCES-00001 SLPS-00001 SLUS-90049 SCUS-94301 SLUS-00214 SCES-00242 SCUS-94163 SLUS-00324 SLES-00345 SLPS-00518; do
+for serial in SCUS-94300 SCES-00001 SLPS-00001 SLUS-90049 SCUS-94301 SLUS-00214 SCES-00242 SLPS-00150 SCUS-94163 SLUS-00324 SLES-00345 SLPS-00518; do
    "$HOST" unit "$serial" || fail=1
    (cd "$WORK" && ${RUN:-} "$HOST" core "$CORE" "$serial") || fail=1
 done
@@ -87,7 +87,7 @@ for dynarec in disabled execute; do
 done
 # free code and free sections, for every game with patches, on both CPU
 # cores
-for serial in SCUS-94300 SCUS-94301 SLUS-00214 SCES-00242; do
+for serial in SCUS-94300 SCUS-94301 SLUS-00214 SCES-00242 SLPS-00150; do
    for dynarec in disabled execute; do
       (cd "$WORK" && ${RUN:-} "$HOST" free "$CORE" "$serial" $dynarec) || fail=1
    done
@@ -125,7 +125,7 @@ for dynarec in disabled execute; do
    (cd "$WORK" && ${RUN:-} "$HOST" clock "$CORE" $dynarec) || fail=1
 done
 # polling loops: each game's listed wait, turns run against turns passed
-for serial in SCUS-94300 SCUS-94301 SLUS-00214 SCES-00242 SLUS-00324 SLES-00345 SLPS-00518; do
+for serial in SCUS-94300 SCUS-94301 SLUS-00214 SCES-00242 SLPS-00150 SLUS-00324 SLES-00345 SLPS-00518; do
    for dynarec in disabled execute; do
       (cd "$WORK" && ${RUN:-} "$HOST" wait "$CORE" "$serial" $dynarec) || fail=1
    done

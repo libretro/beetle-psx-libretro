@@ -49,7 +49,7 @@ jobs:
              -Ilibretro-common/include -o pmt \
              tools/patch_manager/patch_manager_test.c \
              patch_manager/patch_manager.c -ldl
-          for serial in SCUS-94300 SCES-00001 SLPS-00001 SLUS-90049 SCUS-94301 SLUS-00214 SCES-00242 SCUS-94163 SLUS-00324 SLES-00345 SLPS-00518; do
+          for serial in SCUS-94300 SCES-00001 SLPS-00001 SLUS-90049 SCUS-94301 SLUS-00214 SCES-00242 SLPS-00150 SCUS-94163 SLUS-00324 SLES-00345 SLPS-00518; do
              ./pmt unit "$serial"
           done
       - name: Wipeout's Expansion RAM cache (C89, ASan/UBSan)
