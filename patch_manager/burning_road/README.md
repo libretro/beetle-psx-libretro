@@ -320,7 +320,19 @@ vertices and not with the last picture's between.
   race's opening cameras between ticks match the game's own pictures.
 - The helicopter's rotors turn in the pictures between ticks too (their
   models are kept and set k of the way like the others).
-- Not done: the countdown's "GO!" and the lap time move with the ticks.
+- The countdown (3, 2, 1, GO): the race's call of the digit's routine
+  (USA 0x8003d43c, calling 0x8003d1d4 with the stage and its count; Europe
+  0x8003d25c, Japan 0x8003de88) is pointed at FPS Unlock's code, which
+  runs the routine as the call would and keeps the stage and count. A
+  picture between ticks draws the digit itself, with the routines the
+  routine draws it with, at a count part of the way from the tick
+  before's: from 12 the digit comes in from 25 * (25 - count) + 300 away
+  to 300, turning (24 - count) * 256, so it now comes in smoothly.
+- RAM with the countdown's call through the patch: as without the patch
+  but for the two hooked words and the registers the kernel keeps for an
+  interrupt that came in the race's wait a few cycles apart (the call
+  costs a few cycles a tick, which the wait takes back).
+- Not done: the lap time moves with the ticks.
 
 ### Why no Real
 

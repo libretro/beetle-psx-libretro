@@ -87,6 +87,12 @@ VERSIONS = {
             'BR_VIEW_MODEL_ARG': 0x800b54c0,
             'BR_GP': 0x8005a5a0,
             'BR_SYNC_SITE': 0x8004121c,
+            # the countdown's digit (its counter and stage): the race's call
+            # of it, the routine, and what it draws with
+            'BR_COUNT_SITE': 0x8003d43c, 'BR_COUNT_DIGIT': 0x8003d1d4,
+            'BR_MODEL_NEW': 0x80017f94, 'BR_MODEL_SHAPE': 0x80017e78,
+            'BR_MODEL_PLACE': 0x80017e9c, 'BR_MODEL_TURN': 0x80017eac,
+            'BR_MODEL_DRAW': 0x80018e54, 'BR_MODEL_FREE': 0x80017fcc,
             'BR_DRAWSYNC': 0x80048c18,
             'BR_CLEAROTAGR': 0x80049084,
             'BR_PUTDRAWENV': 0x800491f0,
@@ -157,6 +163,12 @@ VERSIONS = {
             'BR_VIEW_MODEL_ARG': 0x800b5280,
             'BR_GP': 0x8005a368,
             'BR_SYNC_SITE': 0x80041020,
+            # the countdown's digit (its counter and stage): the race's call
+            # of it, the routine, and what it draws with
+            'BR_COUNT_SITE': 0x8003d25c, 'BR_COUNT_DIGIT': 0x8003d054,
+            'BR_MODEL_NEW': 0x800180b0, 'BR_MODEL_SHAPE': 0x80017f94,
+            'BR_MODEL_PLACE': 0x80017fb8, 'BR_MODEL_TURN': 0x80017fc8,
+            'BR_MODEL_DRAW': 0x80018f70, 'BR_MODEL_FREE': 0x800180e8,
             'BR_DRAWSYNC': 0x800489fc,
             'BR_CLEAROTAGR': 0x80048e68,
             'BR_PUTDRAWENV': 0x80048fd4,
@@ -229,6 +241,12 @@ VERSIONS = {
             'BR_VIEW_MODEL_ARG': 0x800b6b30,
             'BR_GP': 0x8005bbb4,
             'BR_SYNC_SITE': 0x80042090,
+            # the countdown's digit (its counter and stage): the race's call
+            # of it, the routine, and what it draws with
+            'BR_COUNT_SITE': 0x8003de88, 'BR_COUNT_DIGIT': 0x8003dc20,
+            'BR_MODEL_NEW': 0x80017f8c, 'BR_MODEL_SHAPE': 0x80017e70,
+            'BR_MODEL_PLACE': 0x80017e94, 'BR_MODEL_TURN': 0x80017ea4,
+            'BR_MODEL_DRAW': 0x80018e4c, 'BR_MODEL_FREE': 0x80017fc4,
             'BR_DRAWSYNC': 0x8004a268,
             'BR_CLEAROTAGR': 0x8004a6d4,
             'BR_PUTDRAWENV': 0x8004a840,
@@ -419,11 +437,14 @@ def main():
                    'BR_DRAW_OT': v['defs']['BR_DRAW_OT'],
                    'BR_QUALIFY_TEXT': v['defs']['BR_QUALIFY_TEXT']})
         check(version, fd['BR_SYNC_SITE'], jal(fd['BR_DRAWSYNC']))
+        check(version, fd['BR_COUNT_SITE'], jal(fd['BR_COUNT_DIGIT']))
         with TemporaryDirectory(prefix='burning-road-mips-') as tmp:
             fwords, fsyms = build_fps(tool, fd, tmp)
         lines += array(prefix + '_fps_code', fwords)
         lines += writes(prefix + '_fps_writes',
-                        [(fd['BR_SYNC_SITE'], jal(fsyms['br_entry_sync']), jal(fd['BR_DRAWSYNC']))])
+                        [(fd['BR_SYNC_SITE'], jal(fsyms['br_entry_sync']), jal(fd['BR_DRAWSYNC'])),
+                         (fd['BR_COUNT_SITE'], jal(fsyms['br_entry_count']),
+                          jal(fd['BR_COUNT_DIGIT']))])
         road = []
         for pc in v['road']:
             check(version, pc, ROAD_OLD)

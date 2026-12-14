@@ -74,6 +74,11 @@ struct br_fps
    u32 last_flip_q8;    /* the last coming flip, from present 0 */
    u32 last_present;    /* the last present a picture was drawn for */
    u32 next_slot;       /* the slot the next picture is drawn in */
+   u32 count_new;       /* the countdown's digit was drawn this tick, */
+   u32 count_stage;     /* at this stage */
+   u32 count_count;     /* and count of it */
+   u32 redraw;          /* a picture between ticks is being drawn, */
+   u32 redraw_f;        /* this far between them (of 4096) */
 };
 
 extern struct br_fps br_state;
@@ -95,6 +100,9 @@ struct br_set
    s16 view_mat[10];    /* the view's matrix (+32), as the game made it */
    struct br_model m[BR_MODELS];
    u32 cars;
+   u32 count_on;        /* the countdown's digit, as the tick drew it */
+   u32 count_stage;
+   u32 count_count;
    s32 car_y[16][4];    /* each car's four points' heights (its shadow) */
 };
 extern struct br_set br_sets[2];
@@ -281,6 +289,10 @@ static void br_keep_tick(void)
          set->car_y[i][j] = CAR_Y(c, j);
    }
    set->cars = i;
+   set->count_on    = st.count_new;
+   set->count_stage = st.count_stage;
+   set->count_count = st.count_count;
+   st.count_new     = 0;
    node = V32(BR_OBJECTS);
    while (node && k++ < 256)
    {
@@ -361,6 +373,64 @@ static void br_draw_objects(void)
 
 /* The tick's drawing, as the race's loop runs it, without the routines
  * that move anything */
+/* The countdown's digit (3, 2, 1, then GO), from the race's call of
+ * BR_COUNT_DIGIT (stage, count): the count goes up one a tick, and from
+ * 12 the stage's digit comes in, from 25 * (25 - count) + 300 away to
+ * 300 and turning (24 - count) * 256 (GO's count stays 0). A tick has the
+ * routine draw it, and the digit is kept; a picture between ticks draws
+ * it with the count part of the way from the tick before's, with the
+ * routines the routine draws it with. */
+#define CALL(fn) ((u32 (*)(u32, u32, u32, u32))(fn))
+static void br_count_draw(u32 stage, s32 count_q12)
+{
+   u32 model = CALL(BR_MODEL_NEW)(stage, 0, 0, 0), shape;
+   s32 away = 300, turn = 0;
+   if (stage == 4)
+      count_q12 = 0;
+   if (count_q12 < (12 << 12))
+      shape = stage ? stage + 39 : 0xffffu;
+   else
+   {
+      away  = 300 + ((25 * ((25 << 12) - count_q12)) >> 12);
+      if (away < 300)
+         away = 300;
+      turn  = (((24 << 12) - count_q12) * 256) >> 12;
+      shape = stage + 40;
+   }
+   if (shape != 0xffffu)
+   {
+      CALL(BR_MODEL_SHAPE)(shape, model, 0, 0);
+      CALL(BR_MODEL_PLACE)(model, 0, 0, (u32)away);
+      CALL(BR_MODEL_TURN)(model, 0, (u32)(s32)(s16)turn, (u32)(s32)(s16)turn);
+      CALL(BR_MODEL_DRAW)(model, 0, 0, 0);
+   }
+   CALL(BR_MODEL_FREE)(model, 0, 0, 0);
+}
+
+void br_count(u32 stage, u32 count);
+void br_count(u32 stage, u32 count)
+{
+   const struct br_set *a = &br_sets[st.cur ^ 1], *b = &br_sets[st.cur];
+   s32 q;
+   if (!st.redraw)
+   {
+      st.count_new   = 1;
+      st.count_stage = stage & 0xffffu;
+      st.count_count = count & 0xffffu;
+      CALL(BR_COUNT_DIGIT)(stage, count, 0, 0);
+      return;
+   }
+   if (!b->count_on)
+   {
+      CALL(BR_COUNT_DIGIT)(stage, count, 0, 0);
+      return;
+   }
+   q = (s32)(s16)b->count_count << 12;
+   if (st.have_prev && a->count_on && a->count_stage == b->count_stage)
+      q = br_lerp((s32)(s16)a->count_count << 12, q, st.redraw_f);
+   br_count_draw(b->count_stage, q);
+}
+
 static void br_draw_tick(void)
 {
    u32 mode = V16(BR_VIEW_MODE);
@@ -407,7 +477,10 @@ static u32 br_between(u32 slot, u32 present, u32 env, u32 y, u32 f)
    GEOMETRY = 1;
    GAME(BR_RACE_BEGIN, 0, 0, 0, 0);
    GAME(BR_CLEAROTAGR, ot, OT_LEN, 0, 0);
+   st.redraw   = 1;
+   st.redraw_f = st.have_prev ? f : 4096u;
    br_draw_tick();
+   st.redraw   = 0;
    if (!br_req(PIC_SAVE, slot, 0, y, 320, 240, 0))
    {
       st.refused++;
@@ -543,7 +616,10 @@ void br_build(void)
       GEOMETRY = 1;
       GAME(BR_RACE_BEGIN, 0, 0, 0, 0);
       GAME(BR_CLEAROTAGR, OT, OT_LEN, 0, 0);
+      st.redraw   = 1;
+      st.redraw_f = 4096u;
       br_draw_tick();
+      st.redraw   = 0;
    }
    FREE_RESTORE();
    br_estate_put();

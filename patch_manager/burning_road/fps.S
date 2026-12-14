@@ -16,6 +16,12 @@
 br_entry_sync:
 	j	br_sync
 	nop
+/* the countdown's digit (BR_COUNT_SITE): fps.c's br_count, a C call on
+ * the game's stack with the game's $ra */
+	.globl br_entry_count
+br_entry_count:
+	j	br_count
+	nop
 
 	.text
 /* every register but $zero/$ra kept at br_regs (hi/lo after), $ra the
