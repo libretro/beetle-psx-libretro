@@ -265,16 +265,40 @@ At each tick's `DrawSync` the builder keeps the tick's state: the view
 (a model at 0x800c54c0: place at +8, angles at +24, matrix at +32) and
 every model the redraw draws, by address (place and angles; the model
 drawing makes the matrix from the angles). For each present between
-the coming flip and the next it sets the view and every model k of the
-way from the tick before to this tick (angles the short way round;
-nothing that moved further than 0x2000 or turned more than 0x200 in a
-tick, which is a reset), rebuilds the view's matrix with the game's
-own 0x800180fc, and redraws. Each car's shadow (0x800297f4, drawn from
-the model's place and the heights of the car's four points at record
-+92, +108, +124 and +140) has those heights set the same way. The presents come from root counter 1:
-507 less its count, at the console's lines a field (263, PAL 313), give
-the coming flip; the next one follows 525 lines on. The ticks take
-turns with slots 0..7 and 8..15.
+the coming flip and the next it sets every model k of the way from the
+tick before to this tick (angles the short way round; nothing that
+moved further than 0x2000 or turned more than 0x200 in a tick, which is
+a reset), and the view's place and matrix the same way (not its
+angles: the cameras as the race begins make the matrix another way than
+0x800180fc does from them; a matrix entry that moved 0x800 or more in a
+tick is a cut to another view), and redraws. Each car's shadow
+(0x800297f4, drawn from the model's place and the heights of the car's
+four points at record +92, +108, +124 and +140) has those heights set
+the same way.
+
+When the presents are:
+
+- the coming flip is 507 less root counter 1's count, in the console's
+  lines (263 a field, PAL 313), on from where the present shown now is:
+  the core says how far its scan is (`PATCH_MANAGER_PICTURE_PHASE_PORT`,
+  to the line), as the present's number alone is only to the present;
+- the next flip is a tick on, and a tick is the wait and what the race
+  does after it before it resets the counter: fewer lines the faster the
+  processor runs (the dynarec), so it is measured from one coming flip
+  to the next and averaged (525 lines at first);
+- a tick's pictures start at the present after the last one the tick
+  before drew, so where a flip is reckoned a little off no present is
+  drawn twice or left out (one left out shows the console's own picture,
+  a jump back);
+- the pictures take the 16 slots in turn, so a slot is drawn again 16
+  presents on at the soonest (with a tick that gets one present, two
+  ticks a slot bank apart would draw over the one being shown).
+
+Geometry Correction (Internal): each picture between ticks starts a
+picture for the core (`PATCH_MANAGER_GEOMETRY_PORT`), and after them the
+tick is projected once more as it is, the last thing before the race
+sends its own picture, so the game's picture is drawn with its own
+vertices and not with the last picture's between.
 
 ### Checked
 
@@ -284,6 +308,14 @@ turns with slots 0..7 and 8..15.
 - Driven with the GL renderer, two laps to the results, the replay and
   the next race: USA at 60 with Widescreen 16:9, Japan at 120 with 21:9,
   Europe at 100. At 120 every present is a new picture.
+- With the dynarec, 8 MiB, Geometry Correction (Internal), Code
+  Optimizations and Widescreen 16:9 (USA, a race state from a player's
+  options, GL): a lap and a half at 120, and stretches at 60 and 119.65
+  (software renderer, with and without the dynarec); Europe at 50, 75
+  and 100 with the dynarec. Checked frame by frame: no present out of
+  its place (one that differs from both its neighbours more than they
+  differ from each other), none twice; RAM as without the patch. The
+  race's opening cameras between ticks match the game's own pictures.
 - Not done: the countdown's "GO!" and the lap time move with the ticks.
 
 ### Why no Real
@@ -385,5 +417,5 @@ Still to do, as Ridge Racer's has them:
 - fewer polygons: a face the game splits only to hide the texture warp
   drawn whole, keeping the split where a face reaches behind the camera
   or past the GPU's size limit;
-- the picture-begins port (`PATCH_MANAGER_GEOMETRY_PORT`), once FPS
-  Unlock draws pictures between ticks.
+- (done: FPS Unlock's pictures between ticks begin pictures for it,
+  `PATCH_MANAGER_GEOMETRY_PORT`; see FPS Unlock.)

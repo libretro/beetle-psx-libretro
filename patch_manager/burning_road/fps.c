@@ -25,7 +25,14 @@ typedef short s16;
 #define GP1          (*(volatile u32 *)0x1f801814)
 #define GPUSTAT      (*(volatile u32 *)0x1f801814)
 #define PICTURE_PORT (*(volatile u32 *)0x1f802064)
+/* PATCH_MANAGER_GEOMETRY_PORT of patch_manager.h: a picture begins, so
+ * the vertices projected before it are not its own (Geometry
+ * Correction) */
+#define GEOMETRY     (*(volatile u32 *)0x1f80206c)
 #define RCNT1        (*(volatile u32 *)0x1f801110)
+/* PATCH_MANAGER_PICTURE_PHASE_PORT: the present's scan lines gone by
+ * (0..15) and its lines (16..31) */
+#define PHASE_PORT   (*(volatile u32 *)0x1f802074)
 #define PIC_SAVE  1u
 #define PIC_SHOW  2u
 
@@ -62,6 +69,11 @@ struct br_fps
    u32 cur;             /* the set of this tick (0 or 1) */
    u32 have_prev;       /* the other set is the tick before */
    u32 last_tick;       /* the race's tick count the last set was kept at */
+   u32 rate;            /* the presents and fields the period is for */
+   s32 period_q8;       /* a tick, in 256ths of a present, as measured */
+   u32 last_flip_q8;    /* the last coming flip, from present 0 */
+   u32 last_present;    /* the last present a picture was drawn for */
+   u32 next_slot;       /* the slot the next picture is drawn in */
 };
 
 extern struct br_fps br_state;
@@ -80,7 +92,7 @@ struct br_set
 {
    u32 count;
    s32 view_pos[3];
-   s16 view_ang[4];
+   s16 view_mat[10];    /* the view's matrix (+32), as the game made it */
    struct br_model m[BR_MODELS];
    u32 cars;
    s32 car_y[16][4];    /* each car's four points' heights (its shadow) */
@@ -92,6 +104,10 @@ extern struct br_set br_sets[2];
  * is drawn. The view is one at BR_VIEW */
 #define MODEL_POS(m, i) (*(volatile s32 *)((m) + 8 + 4 * (i)))
 #define MODEL_ANG(m, i) (*(volatile s16 *)((m) + 24 + 2 * (i)))
+#define MODEL_MAT(m, i) (*(volatile s16 *)((m) + 32 + 2 * (i)))
+/* a turn of about 30 degrees in a tick in one of the view matrix's
+ * entries (of 4096): a cut to another view */
+#define BR_CUT_MAT 0x800
 #define BR_CUT_POS 0x2000
 /* a car's four points (from +68, 16 bytes apart): their heights, which
  * the shadow (BR_CAR_PART) is drawn at */
@@ -178,14 +194,34 @@ static void br_set_between(u32 f)
 {
    const struct br_set *a = &br_sets[st.cur ^ 1], *b = &br_sets[st.cur];
    u32 i, j;
-   if (!br_jump(a->view_pos, a->view_ang, b->view_pos, b->view_ang))
+   /* The view: its place, and its matrix as the game made it, k of the
+    * way, where it did not cut to another view in the tick. Not made
+    * again from its angles: the race's views do not all make it from
+    * them the one way (the cameras as the race begins). A matrix's rows
+    * between two near ones are as near to a turn as the picture needs */
    {
+      s32 d = 0;
+      for (i = 0; i < 9; i++)
+      {
+         s32 e = b->view_mat[i] - a->view_mat[i];
+         if (e < 0)
+            e = -e;
+         if (e > d)
+            d = e;
+      }
       for (i = 0; i < 3; i++)
       {
-         MODEL_POS(BR_VIEW, i) = br_lerp(a->view_pos[i], b->view_pos[i], f);
-         MODEL_ANG(BR_VIEW, i) = br_lerp_ang(a->view_ang[i], b->view_ang[i], f);
+         s32 e = b->view_pos[i] - a->view_pos[i];
+         if (e > BR_CUT_POS || e < -BR_CUT_POS)
+            d = BR_CUT_MAT;
       }
-      GAME(BR_MODEL_MATRIX, BR_VIEW, 0, 0, 0);
+      if (d < BR_CUT_MAT)
+      {
+         for (i = 0; i < 3; i++)
+            MODEL_POS(BR_VIEW, i) = br_lerp(a->view_pos[i], b->view_pos[i], f);
+         for (i = 0; i < 9; i++)
+            MODEL_MAT(BR_VIEW, i) = (s16)br_lerp(a->view_mat[i], b->view_mat[i], f);
+      }
    }
    for (i = 0; i < b->count; i++)
    {
@@ -234,8 +270,9 @@ static void br_keep_tick(void)
    for (i = 0; i < 3; i++)
    {
       set->view_pos[i] = MODEL_POS(BR_VIEW, i);
-      set->view_ang[i] = MODEL_ANG(BR_VIEW, i);
    }
+   for (i = 0; i < 9; i++)
+      set->view_mat[i] = MODEL_MAT(BR_VIEW, i);
    for (i = 0; i < n && i < 16; i++)
    {
       u32 c = BR_CARS + i * BR_CAR_SIZE, j;
@@ -360,6 +397,7 @@ static u32 br_between(u32 slot, u32 present, u32 env, u32 y, u32 f)
    u32 ot = OT;
    if (st.have_prev)
       br_set_between(f);
+   GEOMETRY = 1;
    GAME(BR_RACE_BEGIN, 0, 0, 0, 0);
    GAME(BR_CLEAROTAGR, ot, OT_LEN, 0, 0);
    br_draw_tick();
@@ -403,17 +441,22 @@ void br_build(void)
    }
    if (!np || !nf)
       return;
-   /* the coming flip and the next one, in presents from the one shown
-    * now (in 256ths), from the lines still to wait at the console's
-    * lines a field */
+   /* the coming flip and the next one, in presents from the start of the
+    * one shown now (in 256ths), from the lines still to wait at the
+    * console's lines a field */
    lpf   = (GPUSTAT & 0x100000u) ? 313 : 263;
    lines = RCNT1 & 0xffffu;
    left  = BR_WAIT_LINES - (s32)lines;
    if (left < 0)
       left = 0;
    per_line_q16 = (s32)((np << 16) / (nf * lpf));
-   flip_q8 = (left * per_line_q16) >> 8;
-   next_q8 = flip_q8 + ((BR_TICK_LINES * per_line_q16) >> 8);
+   /* from the start of the present shown now: how far it is, to the
+    * line, and the wait's lines left */
+   {
+      u32 ph = PHASE_PORT, gone = ph & 0xffffu, all = ph >> 16;
+      flip_q8 = (all && gone < all) ? (s32)((gone << 8) / all) : 0;
+   }
+   flip_q8 += (left * per_line_q16) >> 8;
 
    /* the area the coming flip shows, drawn with the other buffer's
     * environment (the one whose area it is) */
@@ -432,18 +475,68 @@ void br_build(void)
       st.have_prev = st.builds && tick == st.last_tick + 1;
       st.last_tick = tick;
    }
-   br_estate_keep();
-   /* each present after the coming flip and before the next: k of the
-    * way from the tick before to this one; the ticks take turns with
-    * slots 0..7 and 8..15 */
-   for (r = (u32)(flip_q8 >> 8) + 1; (s32)(r << 8) < next_q8 && n < 8; r++)
+   /* The next flip: a tick on. A tick is the wait's lines and what the
+    * race does after its wait before it resets the counter, which is
+    * fewer lines the faster the processor runs, so it is measured: from
+    * one coming flip to the next, in presents from present 0, and
+    * averaged; from the wait's lines and what follows them by default
+    * (BR_TICK_LINES) */
    {
-      u32 f = (u32)((((s32)(r << 8) - flip_q8) << 12) / (next_q8 - flip_q8));
+      s32 nominal = (BR_TICK_LINES * per_line_q16) >> 8;
+      u32 rate = rr >> 24, at = (p << 8) + (u32)flip_q8;
+      if (st.rate != rate || !st.period_q8)
+      {
+         st.rate      = rate;
+         st.period_q8 = nominal;
+      }
+      else if (st.have_prev)
+      {
+         s32 m = (s32)(at - st.last_flip_q8);
+         if (m > nominal - (nominal >> 2) && m < nominal + (nominal >> 2))
+            st.period_q8 += (m - st.period_q8) >> 3;
+      }
+      st.last_flip_q8 = at;
+      next_q8 = flip_q8 + st.period_q8;
+   }
+   br_estate_keep();
+   /* each present from the one after the tick before's last (the
+    * coming flip's next when there was none) to the next flip: k of the
+    * way from the tick before to this one. Where the flips are reckoned
+    * a little off, so the presents come one after another all the same:
+    * none twice, none left out. The slots are used in turn, all 16 of
+    * them: a slot is used again 16 presents on at the soonest, long after
+    * its present (a tick that has two slots in turn with another's could
+    * draw over the one being shown, where it comes a present after) */
+   r = (u32)(flip_q8 >> 8) + 1;
+   if (st.have_prev)
+   {
+      u32 d = (st.last_present + 1u - p) & 0xffffffu;
+      r = (d - 1u < 0x7fffffu) ? d : 1u;
+   }
+   for (; (s32)(r << 8) < next_q8 && n < 8; r++)
+   {
+      s32 num = (s32)(r << 8) - flip_q8;
+      u32 f   = num <= 0 ? 0u : (u32)((num << 12) / (next_q8 - flip_q8));
+      if (f > 4095u)
+         f = 4095u;
       FREE_RESTORE();
-      slot = (n & 7) | (st.builds & 1) << 3;
+      slot = st.next_slot++ & 15u;
       if (!br_between(slot, p + r, other, y, f))
          break;
+      st.last_present = (p + r) & 0xffffffu;
       n++;
+   }
+   /* The tick's own picture, which the race sends after its wait, was
+    * projected before the pictures above: projected again as it is, as
+    * the last thing before that, so that Geometry Correction draws it
+    * with its own vertices and not the ones of the pictures between */
+   if (n)
+   {
+      FREE_RESTORE();
+      GEOMETRY = 1;
+      GAME(BR_RACE_BEGIN, 0, 0, 0, 0);
+      GAME(BR_CLEAROTAGR, OT, OT_LEN, 0, 0);
+      br_draw_tick();
    }
    FREE_RESTORE();
    br_estate_put();
