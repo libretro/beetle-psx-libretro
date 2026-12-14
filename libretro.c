@@ -1374,6 +1374,9 @@ MultiAccessSizeMem *BIOSROM = NULL;
  * 0xFFFFF for the 1M SCPH-5903 image.  Set once at load time. */
 static uint32_t bios_addr_mask = 0x7FFFF;
 static uint32_t bios_mapped_size = BIOS_SIZE_STD;
+/* Offset of the kernel's call to the shell, which Skip BIOS and EXE
+ * side-loading patch; 0 when the BIOS has none we know. */
+static uint32_t bios_shell_call;
 bool psx_bios_is_scph5903 = false;
 MultiAccessSizeMem *PIOMem = NULL;
 MultiAccessSizeMem *MainRAM = NULL;
@@ -3534,6 +3537,58 @@ static void CDEject(void)
       CDInsertEject();
 }
 
+/* The Sony kernels call the shell at 6990h. OpenBIOS moves the call with
+ * every build, so it is found by its shape: startShell(7) as
+ * "li a0,7; jal startShell", startShell being the function that jumps to
+ * the shell at 80030000h. Anything else, or more than one match, leaves
+ * the BIOS unpatched. */
+static uint32_t find_bios_shell_call(void)
+{
+   static const char banner[] = "PS-X Realtime Kernel OpenBios";
+   const uint8_t *rom         = BIOSROM->data8;
+   const uint32_t blen        = sizeof(banner) - 1;
+   uint32_t off, site = 0;
+   unsigned hits = 0;
+
+   for (off = 0; off + blen <= bios_mapped_size; off++)
+      if (rom[off] == 'P' && !memcmp(rom + off, banner, blen))
+         break;
+   if (off + blen > bios_mapped_size)
+      return 0x6990;
+
+   for (off = 0; off + 8 <= bios_mapped_size; off += 4)
+   {
+      uint32_t jal = MASMEM_ReadU32(BIOSROM, off + 4);
+      uint32_t fn, i;
+      bool to_shell = false;
+
+      if (MASMEM_ReadU32(BIOSROM, off) != 0x24040007 || (jal >> 26) != 3)
+         continue;
+      fn = ((jal & 0x03FFFFFF) << 2) - (0xBFC00000 & 0x0FFFFFFF);
+      if (fn >= bios_mapped_size)
+         continue;
+      for (i = 0; i < 64 && fn + i * 4 + 4 <= bios_mapped_size; i++)
+      {
+         uint32_t op = MASMEM_ReadU32(BIOSROM, fn + i * 4);
+         if ((op & 0xFFE0FFFF) == 0x3C008003) /* lui rt,8003h */
+            to_shell = true;
+         else if (to_shell && (op & 0xFC1FFFFF) == 0x00000008
+               && (op >> 21) != 31)           /* jr, not jr ra */
+         {
+            site = off + 4;
+            hits++;
+            break;
+         }
+      }
+   }
+   if (hits != 1)
+   {
+      log_cb(RETRO_LOG_WARN, "OpenBIOS: shell call not found; Skip BIOS and EXE loading unavailable\n");
+      return 0;
+   }
+   return site;
+}
+
 static bool InitCommon(const bool EmulateMemcards, const bool WantPIOMem)
 {
    struct retro_variable ram_option = { BEETLE_OPT(enable_8mb_ram), NULL };
@@ -3807,9 +3862,11 @@ static bool InitCommon(const bool EmulateMemcards, const bool WantPIOMem)
       bios_addr_mask       = BIOS_SIZE_STD - 1;
       bios_mapped_size     = BIOS_SIZE_STD;
       psx_bios_is_scph5903 = false;
-      memset(BIOSROM->data8, 0, BIOS_SIZE);
       memcpy(BIOSROM->data8, openbios, sizeof(openbios));
+      memset(BIOSROM->data8 + sizeof(openbios), 0, BIOS_SIZE - sizeof(openbios));
    }
+
+   bios_shell_call = find_bios_shell_call();
 
    i = 0;
 
@@ -3919,8 +3976,13 @@ static bool LoadEXE(const uint8_t *data, const uint32_t size, bool ignore_pcsp)
 
    memcpy(&TextMem[TextStart - TextMem_Start], data + 0x800, TextSize);
 
-   /* BIOS patch */
-   MASMEM_WriteU32(BIOSROM, 0x6990, (3 << 26) | ((0xBF001000 >> 2) & ((1 << 26) - 1)));
+   /* The kernel calls the loader below in place of the shell */
+   if (!bios_shell_call)
+   {
+      MDFN_Error(0, "This BIOS cannot side-load an EXE");
+      return false;
+   }
+   MASMEM_WriteU32(BIOSROM, bios_shell_call, (3 << 26) | ((0xBF001000 >> 2) & ((1 << 26) - 1)));
 
    po = &PIOMem->data8[0x0800];
 
@@ -4256,8 +4318,8 @@ static int LoadCD(void)
       return 0;
    }
 
-   if (psx_skipbios == 1 && BIOSROM)
-      MASMEM_WriteU32(BIOSROM, 0x6990, 0);
+   if (psx_skipbios == 1 && BIOSROM && bios_shell_call)
+      MASMEM_WriteU32(BIOSROM, bios_shell_call, 0);
 
    return 1;
 }

@@ -1,0 +1,37 @@
+name: OpenBIOS
+
+# The built-in OpenBIOS: deps/openbios/openbios.bin matches the header the
+# core embeds and the SHA-256 in its README, and boots a disc and a
+# side-loaded EXE with Skip BIOS off and on, Skip BIOS reaching the disc's
+# program sooner (tools/openbios/run.sh).
+
+on:
+  push:
+    paths:
+      - 'deps/openbios/**'
+      - 'tools/openbios/**'
+      - 'libretro.c'
+      - '.github/workflows/openbios.yml'
+  pull_request:
+    paths:
+      - 'deps/openbios/**'
+      - 'tools/openbios/**'
+      - 'libretro.c'
+      - '.github/workflows/openbios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the core
+        run: make -j"$(nproc)"
+      - name: Image, disc and EXE boots
+        run: |
+          command -v xxd >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends xxd; }
+          sh tools/openbios/run.sh
