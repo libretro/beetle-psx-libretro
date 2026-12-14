@@ -346,14 +346,26 @@ What was ported (RR30 addresses):
     velocity x 200 >> 17 a field (>> 16 stock); its count to 1800 moves
     on phase-1 ticks.
   - the others, 0x80035358 (eight of 0x34 bytes at 0x801dc300): their
-    counts move on phase-1 ticks, and a new one is tried for on phase-1
-    ticks only, as often a second as stock; their step along their path
-    is halved, rounded by the phase; their place eases by 1/32 a field
-    (1/16 stock).
+    counts move on phase-1 ticks, and a new one is tried for on phase-0
+    ticks only, as often a second as stock; their place eases by 1/32 a
+    field (1/16 stock). Their step along their path is the stock tick's
+    over its two fields: phase 0 adds half and keeps the rest (a word a
+    bird, 0x808c0fd8, past rr_fps.c's state, cleared when Real comes
+    in), phase 1 adds the rest. A bird that crosses into the next part
+    of its path halfway keeps the step it started the tick with, and
+    only a phase-1 field ends its path, as stock.
   Checked: the airliner moves 27 units a field where stock moves 54 a
   tick, every field the same; the helicopter 4 to 5 a field. The
   helicopter's path picks its step by the player's distance, so it parts
-  from stock as the cars do; the others start at random.
+  from stock as the cars do.
+- The random numbers (rand, 0x80039238, its seed at 0x801dc798): in a
+  race the wheelspin's shake (0x8002ac68), the birds and the airliner
+  draw them; the CPU cars draw none. Every field draws them now, so
+  rr_fps.c puts the seed back after the second field of each stock
+  tick: the first field starts from the state the stock tick starts
+  from, so its draws are the stock tick's. Checked: a minute's race,
+  the player standing still from the same state, the game drew 1882
+  numbers in both, each on the same field as stock or one later.
 - The race's time 0x8006f5aa (what turns the rotor, the signs and the
   flags) moves on phase-1 ticks: on the others the picture is drawn half
   a tick past it (rr.back), so these turn every field too.
@@ -373,8 +385,7 @@ What was ported (RR30 addresses):
     (+0x64, +0x6c) hold the half-tick step now.
   - With the player standing still from the same state, the CPU car's
     place along the course stays within 1% of the stock car's for the
-    whole race; its decisions (which line, when to pass) are made every
-    field and draw random numbers twice as often.
+    whole race.
 - The replay's recording, 0x8002d880: the player's and the leader's
   place and angles go into 1800 entries (0x8002d680), one a tick, which
   the replay plays back one a tick. At a tick a field it would hold half
@@ -446,9 +457,7 @@ What was checked:
 
 - **Real, what is left** (see "Real" above): the race's time
   0x8006f5aa moves at 30 Hz (what it drives is drawn half a tick on
-  between); the random numbers are drawn twice as often, so the CPU cars' choices are
-  not the stock game's; then SCUS-94300, SCES-00001
-  and SLPS-00001.
+  between); then SCUS-94300, SCES-00001 and SLPS-00001.
 - **Turbo Mode Enhancements.** An option shown while Graphics
   Enhancements is on: On/Off, default Off. Its content is the parts of
   RR60's look that can be drawn by the original game's own renderer

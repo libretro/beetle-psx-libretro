@@ -197,10 +197,12 @@ typedef char rr_fps_fits[sizeof(struct rr_fps) <= 0x1000 ? 1 : -1];
 /* The Real type (rr_<serial>_real_code.h; only where the version's header
  * names its phase, so the others' code stays as it was), in the page's
  * last two words: nonzero while its words are in (one of them), and its
- * race tick's phase, 1 on the ticks the race's own counts move */
-typedef char rr_fps_fits_real[sizeof(struct rr_fps) <= 0xff8 ? 1 : -1];
+ * race tick's phase, 1 on the ticks the race's own counts move; the
+ * eight words before them the birds' steps (rr_slus90049_real_code.h) */
+typedef char rr_fps_fits_real[sizeof(struct rr_fps) <= 0xfd8 ? 1 : -1];
 #define REAL_ON    (*(volatile u32 *)(RRA_REAL_PHASE - 4))
 #define REAL_PHASE (*(volatile u32 *)RRA_REAL_PHASE)
+#define RAND_SEED  (*(volatile u32 *)RRA_RAND_SEED)
 #endif
 #ifdef RRA_OLD_LIBETC
 /* the count of blanks and what goes with it are the page's last words */
@@ -974,7 +976,19 @@ void rr_dispatch(void (*handler)(void))
     * vertical blank, its logic made for a tick of half the length by the
     * type's own words, its picture the handler's own. The title screen's
     * race, replays and the credits stay as Interpolated has them */
-   rr.real = REAL_ON && (u32)handler == RaceHandler && rr.n == 2;
+   {
+      u32 rr_real_was = rr.real;
+      rr.real = REAL_ON && (u32)handler == RaceHandler && rr.n == 2;
+      if (rr.real && !rr_real_was)
+      {
+         /* in: the birds' steps (what is left of a tick for its phase-1
+          * field) start from none */
+         volatile u32 *rr_real_birds = (volatile u32 *)(RRA_REAL_PHASE - 0x24);
+         unsigned rr_real_i;
+         for (rr_real_i = 0; rr_real_i < 8; rr_real_i++)
+            rr_real_birds[rr_real_i] = 0;
+      }
+   }
    if (rr.real)
    {
       rr.active = 0;
@@ -985,7 +999,18 @@ void rr_dispatch(void (*handler)(void))
        * 1, which the handler makes it: on the others the picture is half
        * a tick past that time */
       rr.back   = REAL_PHASE ? -8 : 0;
-      handler();
+      if (!rr.back)
+      {
+         /* the second field of the stock game's tick: the first drew its
+          * random numbers from the state the stock tick starts from, so
+          * this one leaves the seed as it found it, and the game draws
+          * them when, and as often as, the stock one does */
+         u32 rr_real_seed = RAND_SEED;
+         handler();
+         RAND_SEED = rr_real_seed;
+      }
+      else
+         handler();
       rr.back   = 0;
       return;
    }

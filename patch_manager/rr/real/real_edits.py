@@ -436,9 +436,28 @@ FLY_PLANE=(0x80034dc8,0x80035104,[
 ])
 # - the eight others (0x80035358, 0x34 bytes from 0x801dc300): their
 #   count of ticks gp+948 and each one's on phase-1 ticks, a new one tried
-#   for (a random number) on phase-1 ticks only, so as often a second; the
+#   for (a random number) on phase-0 ticks only, so as often a second; the
 #   step along their path halved, rounded by the phase; their place eases
 #   to the path's by 1/16 a tick: 1/32
+# Their step along their path (v0, the path's step for the segment p
+# is in; p in v1): as the stock tick's, over its two fields. Phase 0 adds
+# half of it and keeps the rest + 1 for phase 1 (a word a bird, s3, at
+# 0x808c0fd8, past rr_fps.c's state), adding none if half would take the
+# bird past its path's end (-12(s0)), which only a phase-1 field ends;
+# phase 1 adds the rest (none after a phase 0 that started the bird), so
+# a bird that crosses into another segment halfway keeps the step it
+# started the tick with, as stock
+BIRD_STEP=[
+   'lui $25,0x808c','lw $24,0xffc($25)','sll $1,$19,2','addu $25,$25,$1',
+   'bnez $24,1f','sra $24,$2,1',
+   'addu $1,$3,$24','sra $1,$1,12','sw $2,0xfd8($25)','lw $2,-12($16)','nop',
+   'slt $1,$1,$2','bnez $1,3f','nop','move $24,$0',
+   '3: lw $2,0xfd8($25)','nop','subu $2,$2,$24','addiu $2,$2,1',
+   'sw $2,0xfd8($25)','b 2f','move $2,$24',
+   '1: lw $1,0xfd8($25)','nop','beqz $1,2f','move $2,$0',
+   'sw $0,0xfd8($25)','addiu $2,$1,-1',
+   '2: nop',
+]
 FLY_BIRDS=(0x80035358,0x80035688,[
    ('ib',0x80035390,PHASE_LOAD),
    ('w',0x80035390,0x00411021,0x24420001),
@@ -448,6 +467,6 @@ FLY_BIRDS=(0x80035358,0x80035688,[
    ('w',0x800354b0,sra(V0,V0,5),sra(V0,V0,4)),
    ('ib',0x800354dc,PHASE_LOAD),
    ('w',0x800354dc,0x00411021,0x24420001),
-   ('ib',0x800354fc,PHASE_LOAD+asm(['addu $2,$2,$1','sra $2,$2,1'])),
-   ('ib',0x80035538,PHASE_LOAD+asm(['xori $1,$1,1','or $2,$2,$1'])),
+   ('ib',0x800354fc,asm(BIRD_STEP)),
+   ('ib',0x80035538,PHASE_LOAD+asm(['or $2,$2,$1'])),
 ])
