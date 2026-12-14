@@ -69,6 +69,7 @@ bool MDFNSS_ReadStateHeader(StateMem *st, uint32_t *version);
 int MDFNSS_StateAction(void *st, int load, int data_only,
       SFORMAT *sf, const char *name);
 /* The same for a section a state may not have: loads nothing then */
+int MDFNSS_HasSection(void *st_p, const char *name);
 int MDFNSS_StateActionOptional(void *st, int load, int data_only,
       SFORMAT *sf, const char *name);
 

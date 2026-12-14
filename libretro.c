@@ -4321,7 +4321,18 @@ static int MainStateAction(StateMem *sm, int load, int data_only, bool probe)
 
 int StateAction(StateMem *sm, int load, int data_only)
 {
-   int ret = MainStateAction(sm, load, data_only, false);
+   int ret;
+
+   /* a state of a game with patches made with free code open, the
+    * console's own time kept or pictures of a patch's is read with the
+    * paths that know them (the next frame goes back to the console's own
+    * if no patch is in) */
+   if (load && patch_manager_game()
+         && (MDFNSS_HasSection(sm, "CPUFREE")
+            || MDFNSS_HasSection(sm, "GPUSTOCK")
+            || MDFNSS_HasSection(sm, "PMPIC")))
+      CPU_SetFreeCapable(true);
+   ret = MainStateAction(sm, load, data_only, false);
 
    /* Call SetDisc() BEFORE we load CDC state, since SetDisc() has emulation side effects.
     * We might want to clean this up in the future. */
@@ -5360,6 +5371,10 @@ static void patch_manager_sync(void)
    if (!patch_manager_game())
       return;
    changed = patch_manager_frame(MainRAM->data8, CPU_CodeWritten);
+   /* the paths that know free code while a patch is in (from before its
+    * time is chosen, which they keep) */
+   if (patch_manager_any_in())
+      CPU_SetFreeCapable(true);
    /* a patch that keeps the console's time: from where the GPU is as the
     * patch goes in, before the scan's rate is the GPU's */
    {
@@ -5392,6 +5407,11 @@ static void patch_manager_sync(void)
       last_presents = presents;
       last_fields   = fields;
    }
+   /* and the console's own when every patch is out and nothing free is
+    * open (after its own time has gone back to the scan) */
+   if (cpu_free_capable && !patch_manager_any_in() && !CPU_FreeBusy()
+         && !GPU_StockTime())
+      CPU_SetFreeCapable(false);
    if (changed)
    {
       check_cpu_freq_scale();

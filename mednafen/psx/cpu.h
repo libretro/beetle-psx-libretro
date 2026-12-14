@@ -247,6 +247,11 @@ void CPU_FreeSection(unsigned mode, int32_t timestamp);
 /* Storage for the console's RAM a section opened with 2 puts back at its
  * close (2 MiB; NULL for none): given with a disc that has patches */
 void CPU_SetKeepRAM(uint8_t *ram);
+/* The paths that know free code, or the console's own: on while a patch
+ * is in (libretro.c), and never off while free code has something open
+ * (CPU_FreeBusy) */
+void CPU_SetFreeCapable(bool capable);
+bool CPU_FreeBusy(void);
 /* A device about to write the console's RAM for free code (the DMA's free
  * transfers): what a section opened with 2 puts back there is kept */
 void CPU_KeepRAMWrite(uint32_t address);
@@ -257,8 +262,8 @@ bool CPU_InFree(void);
 /* The processor has returned from a run with a disc that has patches, and
  * the devices have not been brought to its end yet */
 extern bool CPU_RunLeft;
-/* Free code can run at all (a disc that has patches, CPU_SetKeepRAM): what
- * the GPU and DMA do for it is looked at only then */
+/* Free code can run at all (a patch in, CPU_SetFreeCapable): what the GPU
+ * and DMA do for it is looked at only then */
 extern bool cpu_free_capable;
 
 #ifdef __cplusplus

@@ -1309,6 +1309,9 @@ struct core
  * default; what the core set its options to, and the frame rate it gave */
 static const char *opt_key;
 static const char *opt_value;
+/* a setting of the game's first patch that is on: the paths that know free
+ * code run with one selected, the console's own with every patch off */
+static const char *lane_on;
 /* one more option, for the CPU's dynarec */
 #define PIC_NONE 0xFFFFFFFFu
 /* What host_video saw of the last frame: the colour at its centre, how
@@ -2848,7 +2851,7 @@ static int keep_run(struct core *c, uint32_t mode, uint32_t *res)
    uint8_t *ram;
    unsigned i;
 
-   opt_value = NULL;
+   opt_value = lane_on;
    if (!load(c, "pm_patched.cue"))
       return 0;
    ram = (uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
@@ -2947,7 +2950,7 @@ static int section_run_n(struct core *c, uint32_t mode, int wait,
    unsigned i;
    int ok = 0;
 
-   opt_value = NULL;
+   opt_value = lane_on;
    if (!load(c, "pm_patched.cue"))
       return 0;
    ram = (uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
@@ -3120,7 +3123,7 @@ static void fault_test(struct core *c, const char *dynarec)
       return;
    write_bios(fault_program,
          sizeof(fault_program) / sizeof(fault_program[0]));
-   opt_value = NULL;
+   opt_value = lane_on;
    if (!load(c, "pm_patched.cue"))
    {
       check(0, "a fault in a section: the disc loads");
@@ -3181,6 +3184,7 @@ static int free_mode(const char *core_path, const char *serial,
    extra_key   = OPT_CPU_DYNAREC;
    extra_value = dynarec;
    opt_key     = game->patches[0].key;
+   lane_on     = game->patches[0].values[0].value;
    free_test(&c, game);
    free_load_test(&c, game);
    gpu_free_test(&c, game);
@@ -3901,7 +3905,9 @@ static int stock_mode(const char *core_path, const char *dynarec)
    /* (a dynarec takes an interrupt where it next stops for an event,
     * and with the console's time kept the GPU's event is never virtual:
     * against the patch off only the interpreter is held to the cycle) */
-   free_read_test(&c, NULL);
+   /* (free code reads the devices only with a setting on: with the lane's
+    * time option off the console's own paths run and no free section is
+    * open) */
    free_read_test(&c, "120");
    stock_reanchor(&c, "pm_lane.cue", 0);
    stock_reanchor(&c, "pm_lane_pal.cue", 1);

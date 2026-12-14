@@ -547,12 +547,22 @@ void CPU_Idle(void)
 
 void CPU_SetKeepRAM(uint8_t *ram)
 {
-   const bool capable = ram != NULL;
    cpu_keep_ram = ram;
+   if (!ram)
+      CPU_SetFreeCapable(false);
+}
+
+bool CPU_FreeBusy(void)
+{
+   return cpu_free_on || cpu_free_section || cpu_keep;
+}
+
+void CPU_SetFreeCapable(bool capable)
+{
    if (capable == cpu_free_capable)
       return;
-   /* everything that looks at free code is chosen here, once: without a
-    * disc that has patches the console's own paths run, with no test */
+   /* everything that looks at free code is chosen here: without a patch
+    * in the console's own paths run, with no test */
    cpu_free_capable = capable;
    CPU_Run          = capable ? CPU_RunFree : CPU_RunGame;
    GPU_SetFreeCapable(capable);

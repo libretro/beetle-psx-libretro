@@ -957,6 +957,32 @@ int MDFNSS_StateActionOptional(
    return(MDFNSS_StateAction_internal(st, load, 0, &love, NULL));
 }
 
+/* Has the state being loaded a section of this name, from where the
+ * load stands (it stays there) */
+int MDFNSS_HasSection(void *st_p, const char *name)
+{
+   StateMem *st       = (StateMem*)st_p;
+   uint32_t entry_loc = st->loc;
+   int found          = 0;
+   char sname[32];
+   uint32_t tmp_size;
+
+   while(smem_read(st, (uint8_t *)sname, 32) == 32)
+   {
+      if(!sname[0] || smem_read32le(st, &tmp_size) != 4)
+         break;
+      if(!strncmp(sname, name, 32))
+      {
+         found = 1;
+         break;
+      }
+      if(smem_seek(st, tmp_size, SSEEK_CUR) < 0)
+         break;
+   }
+   smem_seek(st, entry_loc, SSEEK_SET);
+   return found;
+}
+
 int MDFNSS_SaveSM(void *st_p, int a, int b, const void *c, const void *d,
       const void *e)
 {

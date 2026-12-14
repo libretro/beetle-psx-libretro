@@ -1576,6 +1576,16 @@ void patch_manager_select(unsigned patch, const char *value)
 static const patch_manager_value_t *pm_value(unsigned patch);
 
 /* The setting of a patch that is in */
+int patch_manager_any_in(void)
+{
+   unsigned i;
+
+   for (i = 0; i < PATCH_MANAGER_MAX_PATCHES; i++)
+      if (pm_in[i] || pm_selected[i])
+         return 1;
+   return 0;
+}
+
 static const patch_manager_value_t *pm_value_in(unsigned patch)
 {
    return pm_in[patch] ? pm_value(patch) : NULL;

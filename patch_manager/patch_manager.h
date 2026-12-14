@@ -389,6 +389,9 @@ uint32_t patch_manager_game_word(uint32_t address, uint32_t word);
  * 2 MiB, patch memory the one set above; code_written is told of each run of words changed that the
  * processor may have read as code. Nonzero where a patch went in or out,
  * which changes what the rate and clocks above give */
+/* Is a patch in (its words in the game's memory, at a value): the core's
+ * paths for free code run only then */
+int patch_manager_any_in(void); /* a patch is selected (on) or in */
 int patch_manager_frame(uint8_t *ram,
       void (*code_written)(uint32_t address, uint32_t words));
 
