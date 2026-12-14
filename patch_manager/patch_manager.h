@@ -363,6 +363,9 @@ unsigned patch_manager_geometry(void);
 /* Frontend aspect follows selection. Projection also requires the
  * installed patch to mark the current guest draw. */
 extern int patch_manager_widescreen_16_9;
+/* The installed patch's state word in patch memory while it is in and
+ * ready, NULL otherwise: not zero while it draws the wider scene */
+extern const uint32_t *patch_manager_widescreen_word;
 int patch_manager_widescreen_project(void);
 
 /* Vertical blanks a second the patches turned on and in the game's memory

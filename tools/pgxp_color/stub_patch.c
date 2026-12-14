@@ -4,10 +4,7 @@
 #include "../../mednafen/psx/psx_mem.h"
 
 int patch_manager_widescreen_16_9;
-int patch_manager_widescreen_project(void)
-{
-   return 0;
-}
+const uint32_t *patch_manager_widescreen_word;
 
 MultiAccessSizeMem *PatchMem = NULL;
 

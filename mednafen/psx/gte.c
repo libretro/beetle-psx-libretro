@@ -1302,8 +1302,9 @@ static INLINE void TransformXY(int64_t h_div_sz, int64_t z_acc)
    unsigned ws_idx     = patch_manager_widescreen_16_9 ? 1 :
       (unsigned)widescreen_hack_aspect_ratio_setting;
    int32_t  aspect_q16 = ws_aspect_q16[(ws_idx < 7) ? ws_idx : 1];
+   const uint32_t *ws_word = patch_manager_widescreen_word;
    bool     widescreen = patch_manager_widescreen_16_9
-      ? patch_manager_widescreen_project() != 0 : widescreen_hack;
+      ? (ws_word && *ws_word) : widescreen_hack;
    int16_t  tmp;
 
    if (widescreen)
