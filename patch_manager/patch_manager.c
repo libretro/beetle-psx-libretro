@@ -1497,6 +1497,11 @@ static unsigned pm_selected[PATCH_MANAGER_MAX_PATCHES];
  * what it asks of the console counts only then. Until the game's code is
  * there the console runs as its own, the BIOS's start included */
 static unsigned char pm_in[PATCH_MANAGER_MAX_PATCHES];
+/* what a group is written over, as it was at the last sync
+ * (pm_group_settled) */
+#define PM_MAX_GROUPS 16u
+static uint32_t pm_group_mark[PATCH_MANAGER_MAX_PATCHES][PM_MAX_GROUPS];
+static unsigned char pm_group_marked[PATCH_MANAGER_MAX_PATCHES][PM_MAX_GROUPS];
 /* patch_manager_free_ranges' */
 #define PM_FREE_MAX 8
 static uint32_t pm_free_lo[PM_FREE_MAX];
@@ -1598,6 +1603,7 @@ void patch_manager_set_game(const patch_manager_game_t *game)
    unsigned i;
 
    pm_game = game;
+   memset(pm_group_marked, 0, sizeof(pm_group_marked));
    patch_manager_widescreen_scale = 0;
    patch_manager_widescreen_aspect = 0.0f;
    patch_manager_widescreen_word = NULL;
@@ -2159,6 +2165,60 @@ static int pm_real_group_in(const patch_manager_patch_t *p)
    return v && v->real_den;
 }
 
+/* A group's part of the game is loaded over the last one's, in pieces:
+ * its words can be the ones looked for while the rest of it is still
+ * being written (a loader of the game's own, which copies what it has
+ * written already). A word put in then is copied with it, and the copy
+ * is a way into the group's code from somewhere the code knows nothing
+ * of. So a group goes in only once what it writes over has stopped
+ * changing: the part it covers, a word every 16, as it was at the last
+ * sync. */
+static uint32_t pm_group_span_mark(const uint8_t *ram,
+      const patch_manager_group_t *grp)
+{
+   uint32_t lo = 0xFFFFFFFFu, hi = 0u, a, step, mark = 2166136261u;
+   unsigned i;
+
+   for (i = 0; i < grp->num_writes; i++)
+   {
+      const uint32_t at = grp->writes[i].address;
+      if (at < lo)
+         lo = at;
+      if (at > hi)
+         hi = at;
+   }
+   if (lo > hi)
+      return mark;
+   /* a word every so many, at most 1024 of them across the part */
+   step = ((hi - lo) / 1024u) & ~3u;
+   if (step < 4u)
+      step = 4u;
+   for (a = lo; a <= hi; a += step)
+      mark = (mark ^ pm_read(ram, a)) * 16777619u;
+   return mark;
+}
+
+/* True once the group's part has been the same at two syncs in a row */
+static int pm_group_settled(const uint8_t *ram,
+      const patch_manager_patch_t *p, unsigned g,
+      const patch_manager_group_t *grp)
+{
+   unsigned pi;
+   uint32_t mark;
+
+   if (!pm_game || g >= PM_MAX_GROUPS)
+      return 1;
+   pi = (unsigned)(p - pm_game->patches);
+   if (pi >= PATCH_MANAGER_MAX_PATCHES)
+      return 1;
+   mark = pm_group_span_mark(ram, grp);
+   if (pm_group_marked[pi][g] && pm_group_mark[pi][g] == mark)
+      return 1;
+   pm_group_marked[pi][g] = 1;
+   pm_group_mark[pi][g]   = mark;
+   return 0;
+}
+
 /* The patch's groups: each in while its part of the game is, the patch on
  * and its own writes in; out with the patch */
 static void pm_groups(uint8_t *ram, const patch_manager_patch_t *p, int on,
@@ -2185,6 +2245,8 @@ static void pm_groups(uint8_t *ram, const patch_manager_patch_t *p, int on,
                && pm_words_are(ram, p, grp->writes, grp->num_writes,
                   PM_ANY)))
       {
+         if (!pm_group_settled(ram, p, g, grp))
+            continue;
          /* the code first, then the way into it */
          pm_group_code(ram, grp, code_written);
          pm_write_words(ram, grp->writes, grp->num_writes, 1, code_written);

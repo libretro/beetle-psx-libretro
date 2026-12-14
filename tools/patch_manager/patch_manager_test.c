@@ -407,10 +407,28 @@ static void ready_test(uint8_t *ram)
          "a group does not go in before its own condition holds");
    set_ready(ram, &g->ready, 1);
    frame(ram);
+   check(group_is(ram, g, GROUP_OWN),
+         "a group waits a sync for the part it is written over");
+   frame(ram);
    check(group_is(ram, g, GROUP_PATCHED) && rt_gcode_is(ram),
          "a group goes in with its code when its condition holds");
    check(was_written(RT_GCODE) && was_written(RT_GCODE + 8),
          "a group's code is reported");
+   /* and a part still being written gets nothing: its words can be the
+    * ones looked for while a loader of the game's own is still writing
+    * the rest of it (a word put in then is copied on with it) */
+   group_put(ram, g, GROUP_OWN);
+   wr32(ram, RT_GSITE + 4, 0x11111111u);
+   frame(ram);
+   wr32(ram, RT_GSITE + 4, 0x22222222u);
+   frame(ram);
+   check(group_is(ram, g, GROUP_OWN),
+         "a group stays out while the part it goes in is still written");
+   wr32(ram, RT_GSITE + 4, 0x33333333u);
+   frame(ram);
+   frame(ram);
+   check(group_is(ram, g, GROUP_PATCHED),
+         "and goes in once that part has stopped changing");
    frame(ram);
    check(!written_calls, "a group in with its code is not written again");
 
@@ -442,6 +460,7 @@ static void ready_test(uint8_t *ram)
          "a part that has not started gets nothing");
    set_ready(ram, &g->ready, 1);
    frame(ram);
+   frame(ram);
    check(group_is(ram, g, GROUP_PATCHED) && rt_gcode_is(ram),
          "it gets its group once it has started");
 
@@ -456,6 +475,7 @@ static void ready_test(uint8_t *ram)
          && group_is(ram, g, GROUP_OWN) && !written_calls,
          "a patch's code is not written again before its condition holds");
    set_ready(ram, &p->ready, 1);
+   frame(ram);
    frame(ram);
    check(code_is(ram, p) && group_is(ram, g, GROUP_PATCHED),
          "its code and its group once it holds");
@@ -1305,6 +1325,10 @@ static int unit(const char *serial)
             }
             group_put(ram, g, GROUP_OWN);
             frame(ram);
+            /* the part a group is written over has to have stopped
+             * changing: at the first sight of it that takes a sync */
+            if (!group_is(ram, g, GROUP_PATCHED))
+               frame(ram);
             check(group_is(ram, g, GROUP_PATCHED),
                   "a group is put in when its part is loaded");
             for (k = 0; k < g->num_writes; k++)
@@ -1316,6 +1340,8 @@ static int unit(const char *serial)
             frame(ram);
             group_put(ram, g, GROUP_OWN);
             frame(ram);
+            if (!group_is(ram, g, GROUP_PATCHED))
+               frame(ram);
             check(group_is(ram, g, GROUP_PATCHED),
                   "a group is put in again when its part comes back");
             /* not without the patch's own words */
