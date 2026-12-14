@@ -37,9 +37,14 @@ typedef struct MemoryPatch
 /* Clear a decoded command and reset its repeat count to one. */
 void MemoryPatch_Init(MemoryPatch *p);
 
-/* Install the complete decoded slot. On failure the previous slot remains
- * installed. A zero count removes the slot. */
-bool MDFNI_SetCheats(unsigned owner_index, const MemoryPatch *patches, size_t count);
+/* A slot is decoded in the table's room past the installed commands: the
+ * place of its command number n (0 first), NULL without memory. Staging
+ * again can move the table, so each command is staged as it begins. */
+MemoryPatch *MDFNI_StageCheat(size_t n);
+
+/* Install the count commands staged as owner_index's slot in place of
+ * the one installed; a zero count removes the slot. */
+bool MDFNI_CommitCheats(unsigned owner_index, size_t count);
 
 #ifdef __cplusplus
 }

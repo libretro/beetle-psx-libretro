@@ -8628,24 +8628,25 @@ void retro_cheat_set(unsigned index, bool enabled, const char *codeLine)
    size_t token_len = 0;
    size_t cursor;
    size_t count = 0;
-   size_t capacity = 0;
-   MemoryPatch patch;
-   MemoryPatch *patches = NULL;
+   MemoryPatch *patch;
    bool slide = false;
    bool pending = false;
    bool success = false;
 
    if (!enabled)
    {
-      MDFNI_SetCheats(index, NULL, 0);
+      MDFNI_CommitCheats(index, 0);
       return;
    }
    if (!codeLine)
       return;
 
-   /* Decode one joined or split command at a time. Stage the whole slot
-    * so a failed decode or allocation cannot disturb the installed slot. */
-   MemoryPatch_Init(&patch);
+   /* Decode one joined or split command at a time, straight into the
+    * table's room past the installed slots, so a failed decode or
+    * allocation cannot disturb the installed slot. */
+   if (!(patch = MDFNI_StageCheat(0)))
+      goto finish;
+   MemoryPatch_Init(patch);
    for (cursor = 0; ; cursor++)
    {
       size_t part_len = 0;
@@ -8732,7 +8733,7 @@ void retro_cheat_set(unsigned index, bool enabled, const char *codeLine)
          enum GameSharkDecodeResult result;
 
          part[part_len] = '\0';
-         result = DecodeGS(part, part_len, &patch, &slide);
+         result = DecodeGS(part, part_len, patch, &slide);
          if (result == GS_INVALID)
             goto finish;
          if (result == GS_UNSUPPORTED)
@@ -8741,31 +8742,17 @@ void retro_cheat_set(unsigned index, bool enabled, const char *codeLine)
                goto finish;
             log_cb(RETRO_LOG_WARN, "Skipping unsupported GameShark command in slot %u.\n",
                   index);
-            MemoryPatch_Init(&patch);
+            MemoryPatch_Init(patch);
          }
          pending = result == GS_MORE;
          if (result == GS_COMPLETE)
          {
-            if (count == capacity)
-            {
-               const size_t max_count = SIZE_MAX / sizeof(*patches);
-               size_t next = capacity ? capacity * 2 : 8;
-               MemoryPatch *grown;
-
-               if (capacity > max_count / 2)
-                  next = max_count;
-               if (next <= count)
-                  goto finish;
-               grown = (MemoryPatch *)realloc(patches, next * sizeof(*patches));
-               if (!grown)
-                  goto finish;
-               patches = grown;
-               capacity = next;
-            }
-            patch.owner_index = index;
-            patch.status = true;
-            memcpy(&patches[count++], &patch, sizeof(patch));
-            MemoryPatch_Init(&patch);
+            patch->owner_index = index;
+            patch->status      = true;
+            /* (the table can move as it grows: the next one's place) */
+            if (!(patch = MDFNI_StageCheat(++count)))
+               goto finish;
+            MemoryPatch_Init(patch);
             slide = false;
          }
       }
@@ -8774,12 +8761,11 @@ void retro_cheat_set(unsigned index, bool enabled, const char *codeLine)
          break;
    }
    if (count && !pending && !address_token)
-      success = MDFNI_SetCheats(index, patches, count);
+      success = MDFNI_CommitCheats(index, count);
 
 finish:
    if (!success)
       log_cb(RETRO_LOG_ERROR, "Could not install GameShark cheat slot %u.\n", index);
-   free(patches);
 }
 
 void MDFN_MakeFName(MakeFName_Type type, int id1, const char *cd1,

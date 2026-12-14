@@ -3336,6 +3336,30 @@ static void cheat_parser_test(struct core *c)
    c->cheat_set(0, false, NULL);
    check(rd32(ram, 0x600) == 0x1234, "A8 disable restores only its matching byte");
 
+   /* Slots apply in index order whatever order they come in: one set
+    * before an installed later slot, then replaced by a longer one, then
+    * by a shorter one; the later slot's write lands last each time. */
+   c->cheat_set(1, true, "80000740 2222");
+   c->cheat_set(0, true, "80000740 1111 80000744 1111");
+   c->run();
+   check(rd32(ram, 0x740) == 0x2222 && rd32(ram, 0x744) == 0x1111,
+         "a slot set before an installed later slot applies before it");
+   c->cheat_set(0, true, "80000740 3333 80000744 3333 80000748 3333");
+   c->run();
+   check(rd32(ram, 0x740) == 0x2222 && rd32(ram, 0x748) == 0x3333,
+         "a longer replacement keeps its place before the later slot");
+   wr32(ram, 0x744, 0);
+   wr32(ram, 0x748, 0);
+   c->cheat_set(0, true, "80000744 4444");
+   c->cheat_set(1, true, "80000748 5555");
+   c->run();
+   check(rd32(ram, 0x744) == 0x4444 && rd32(ram, 0x748) == 0x5555,
+         "shorter replacements of both slots apply");
+   c->cheat_set(1, true, "80000744 6666");
+   c->run();
+   check(rd32(ram, 0x744) == 0x6666, "the later slot still writes last");
+   c->cheat_reset();
+
    long_code = (char *)malloc(1000 * 13 + 1);
    if (long_code)
    {

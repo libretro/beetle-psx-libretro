@@ -171,13 +171,31 @@ void MDFN_FlushGameCheats(int nosave)
    cheats_count = 0;
 }
 
-bool MDFNI_SetCheats(unsigned owner_index, const MemoryPatch *patches, size_t count)
+MemoryPatch *MDFNI_StageCheat(size_t n)
 {
+   if (n > SIZE_MAX - cheats_count - 1 || !cheats_reserve(cheats_count + n + 1))
+      return NULL;
+   return cheats + cheats_count + n;
+}
+
+static void cheats_reverse(MemoryPatch *p, size_t n)
+{
+   size_t i;
+   for (i = 0; i < n / 2; i++)
+   {
+      MemoryPatch t    = p[i];
+      p[i]             = p[n - 1 - i];
+      p[n - 1 - i]     = t;
+   }
+}
+
+bool MDFNI_CommitCheats(unsigned owner_index, size_t count)
+{
+   MemoryPatch *staged = cheats + cheats_count;
    size_t first = 0;
    size_t end;
    size_t tail;
    size_t i;
-   size_t new_count;
 
    /* Slot index defines precedence, even after disable and re-enable. */
    while (first < cheats_count && cheats[first].owner_index < owner_index)
@@ -185,26 +203,25 @@ bool MDFNI_SetCheats(unsigned owner_index, const MemoryPatch *patches, size_t co
    end = first;
    while (end < cheats_count && cheats[end].owner_index == owner_index)
       end++;
-   if (count == end - first)
-   {
-      /* Commands are zero-initialized and stored as byte copies. */
-      if (!count || memcmp(cheats + first, patches, count * sizeof(*cheats)) == 0)
-         return true;
-   }
-   tail = cheats_count - end;
-   if (count > SIZE_MAX - first - tail)
-      return false;
-   new_count = first + count + tail;
-   if (!cheats_reserve(new_count))
-      return false;
+   /* Commands are zero-initialized, so equal slots are equal bytes. */
+   if (count == end - first &&
+       (!count || !memcmp(cheats + first, staged, count * sizeof(*cheats))))
+      return true;
 
    for (i = end; i > first; i--)
       RestoreCheat(&cheats[i - 1]);
-   if (tail)
-      memmove(cheats + first + count, cheats + end, tail * sizeof(*cheats));
-   if (count)
-      memcpy(cheats + first, patches, count * sizeof(*cheats));
-   cheats_count = new_count;
+   tail = cheats_count - end;
+   /* The old slot's room goes; the staged slot then moves ahead of the
+    * slots after it. Appending a new last slot moves nothing. */
+   if (end != first)
+      memmove(cheats + first, cheats + end, (tail + count) * sizeof(*cheats));
+   if (tail && count)
+   {
+      cheats_reverse(cheats + first, tail);
+      cheats_reverse(cheats + first + tail, count);
+      cheats_reverse(cheats + first, tail + count);
+   }
+   cheats_count = first + count + tail;
    return true;
 }
 
