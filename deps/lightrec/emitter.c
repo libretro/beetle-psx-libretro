@@ -1638,9 +1638,10 @@ static bool rec_store_in_ds(const struct block *block, u16 offset)
 
 /* Emit the test of the per-word cached-code flag for the target address
  * of a store opcode; returns the branch taken when the word holds no
- * cached code. */
+ * cached code, or, with_code, the one taken when it holds some. */
 static jit_node_t *rec_store_code_test(struct lightrec_cstate *cstate,
-				       const struct block *block, u16 offset)
+				       const struct block *block, u16 offset,
+				       bool with_code)
 {
 	const struct lightrec_state *state = cstate->state;
 	struct regcache *reg_cache = cstate->reg_cache;
@@ -1679,7 +1680,7 @@ static jit_node_t *rec_store_code_test(struct lightrec_cstate *cstate,
 
 	lightrec_free_reg(reg_cache, tmp);
 
-	no_code = jit_bmci(tmp2, 1);
+	no_code = with_code ? jit_bmsi(tmp2, 1) : jit_bmci(tmp2, 1);
 
 	lightrec_free_reg(reg_cache, tmp2);
 
@@ -1718,7 +1719,7 @@ static void rec_store_invalidate_blocks(struct lightrec_cstate *cstate,
 	if (rec_store_in_ds(block, offset))
 		return;
 
-	no_code = rec_store_code_test(cstate, block, offset);
+	no_code = rec_store_code_test(cstate, block, offset, false);
 
 	lightrec_regcache_enter_branch(reg_cache, &regs_backup);
 
@@ -2307,7 +2308,14 @@ static void rec_store_mode(struct lightrec_cstate *state,
  * (code loaded over code that ran before, by a byte copy loop whose store
  * is in the branch's delay slot) would leave that block to run. Where the
  * word holds cached code the store is done by the generic path, which
- * invalidates the blocks overlapping it; elsewhere it is as it was. */
+ * invalidates the blocks overlapping it; elsewhere it is as it was.
+ *
+ * The two arms join, so the generic one has to leave every register as
+ * the inline one does: its call takes JIT_R1 and a temporary, and what
+ * the inline arm spills or maps is not what it does. It comes second and
+ * is brought to the inline arm's mapping (a guest register held dirty in
+ * JIT_R1 across the join was stored back after it as whatever the call
+ * left there). */
 static void rec_store(struct lightrec_cstate *state,
 		      const struct block *block, u16 offset,
 		      jit_code_t code, jit_code_t swap_code)
@@ -2317,8 +2325,8 @@ static void rec_store(struct lightrec_cstate *state,
 	u32 flags = block->opcode_list[offset].flags;
 	u32 mode = LIGHTREC_FLAGS_GET_IO_MODE(flags);
 	union code c = block->opcode_list[offset].c;
-	struct regcache_snapshot regs_backup;
-	jit_node_t *no_code, *to_end;
+	struct regcache_snapshot entry_regs, join_regs;
+	jit_node_t *has_code, *to_end;
 
 	if (!rec_store_in_ds(block, offset) || op_flag_no_invalidate(flags) || c.i.op == OP_SWC2
 	    || (mode != LIGHTREC_IO_RAM && mode != LIGHTREC_IO_RAM_GUARDED
@@ -2327,16 +2335,17 @@ static void rec_store(struct lightrec_cstate *state,
 		return;
 	}
 
-	no_code = rec_store_code_test(state, block, offset);
+	has_code = rec_store_code_test(state, block, offset, true);
 
-	lightrec_regcache_enter_branch(reg_cache, &regs_backup);
-	rec_io(state, block, offset, true, false);
-	lightrec_regcache_leave_branch(reg_cache, &regs_backup);
-
-	to_end = jit_b();
-	jit_patch(no_code);
-
+	lightrec_regcache_enter_branch(reg_cache, &entry_regs);
 	rec_store_mode(state, block, offset, code, swap_code);
+	lightrec_regcache_enter_branch(reg_cache, &join_regs);
+	to_end = jit_b();
+
+	jit_patch(has_code);
+	lightrec_regcache_leave_branch(reg_cache, &entry_regs);
+	rec_io(state, block, offset, true, false);
+	lightrec_regcache_rejoin_branch(reg_cache, _jit, &join_regs);
 
 	jit_patch(to_end);
 }
