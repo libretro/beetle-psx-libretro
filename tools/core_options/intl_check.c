@@ -51,24 +51,28 @@ int main(void)
 
    for (lang = 0; lang < RETRO_LANGUAGE_LAST; lang++)
    {
+      const struct beetle_option_tr *t;
+      const struct retro_core_options_v2 *local;
       const struct retro_core_option_v2_definition *d;
       /* English is the list itself */
-      if (lang == RETRO_LANGUAGE_ENGLISH || !options_intl[lang]
-            || !options_intl[lang]->definitions)
+      if (lang == RETRO_LANGUAGE_ENGLISH || !options_intl[lang])
          continue;
-      for (d = options_intl[lang]->definitions; d->key; d++)
+      for (t = options_intl[lang]->definitions; t->key; t++)
+         if (!intl_check_us(t->key))
+         {
+            printf("FAIL: language %u lists %s, which the English list "
+                  "does not have\n", lang, t->key);
+            intl_check_failures++;
+         }
+      /* what the frontend is given for the language */
+      if (!(local = core_options_build_local(lang)))
+         continue;
+      for (d = local->definitions; d->key; d++)
       {
          const struct retro_core_option_v2_definition *us =
                intl_check_us(d->key);
          unsigned v, own = 0;
          entries++;
-         if (!us)
-         {
-            printf("FAIL: language %u lists %s, which the English list "
-                  "does not have\n", lang, d->key);
-            intl_check_failures++;
-            continue;
-         }
          own = intl_check_differs(d->desc, us->desc)
                || intl_check_differs(d->desc_categorized,
                      us->desc_categorized)

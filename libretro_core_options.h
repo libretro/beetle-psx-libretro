@@ -2415,8 +2415,8 @@ struct retro_core_options_v2 options_us = {
 */
 
 #ifndef HAVE_NO_LANGEXTRA
-struct retro_core_options_v2 *options_intl[RETRO_LANGUAGE_LAST] = {
-   &options_us,    /* RETRO_LANGUAGE_ENGLISH */
+const struct beetle_options_tr *options_intl[RETRO_LANGUAGE_LAST] = {
+   NULL,             /* RETRO_LANGUAGE_ENGLISH: option_defs_us itself */
    &options_ja,      /* RETRO_LANGUAGE_JAPANESE */
    &options_fr,      /* RETRO_LANGUAGE_FRENCH */
    &options_es,      /* RETRO_LANGUAGE_SPANISH */
@@ -2457,6 +2457,59 @@ struct retro_core_options_v2 *options_intl[RETRO_LANGUAGE_LAST] = {
  ********************************
 */
 
+#ifndef HAVE_NO_LANGEXTRA
+/* The frontend's language's definitions, as the translation tables held
+ * them before they were written compactly (compact_tables() in
+ * intl/core_option_translation.py): the English definition of each
+ * option a language translates, with its text in that language, NULL
+ * where it has none. Built once as the options are registered. */
+static struct retro_core_option_v2_definition
+      core_option_defs_local[sizeof(option_defs_us) / sizeof(option_defs_us[0])];
+static struct retro_core_options_v2 core_options_local;
+
+static struct retro_core_options_v2 *core_options_build_local(unsigned language)
+{
+   const struct beetle_options_tr *tr;
+   const struct beetle_option_tr *t;
+   size_t count = 0;
+
+   if (language >= RETRO_LANGUAGE_LAST || !(tr = options_intl[language]))
+      return NULL;
+   for (t = tr->definitions; t->key; t++)
+   {
+      struct retro_core_option_v2_definition *def;
+      size_t i, v;
+
+      for (i = 0; option_defs_us[i].key; i++)
+         if (!strcmp(option_defs_us[i].key, t->key))
+            break;
+      if (!option_defs_us[i].key)
+         continue;
+      def                   = &core_option_defs_local[count++];
+      *def                  = option_defs_us[i];
+      def->desc             = t->desc;
+      def->desc_categorized = t->desc_categorized;
+      def->info             = t->info;
+      def->info_categorized = t->info_categorized;
+      for (v = 0; def->values[v].value; v++)
+      {
+         const char *const *pair = t->labels;
+         def->values[v].label = NULL;
+         for (; pair && pair[0]; pair += 2)
+            if (!strcmp(pair[0], def->values[v].value))
+            {
+               def->values[v].label = pair[1];
+               break;
+            }
+      }
+   }
+   memset(&core_option_defs_local[count], 0, sizeof(core_option_defs_local[count]));
+   core_options_local.categories  = tr->categories;
+   core_options_local.definitions = core_option_defs_local;
+   return &core_options_local;
+}
+#endif
+
 /* Handles configuration/setting of core options.
  * Should be called as early as possible - ideally inside
  * retro_set_environment(), and no later than retro_load_game()
@@ -2489,9 +2542,8 @@ static INLINE void libretro_register_core_options(retro_environment_t environ_cb
       core_options_intl.us    = &options_us;
       core_options_intl.local = NULL;
 
-      if (environ_cb(RETRO_ENVIRONMENT_GET_LANGUAGE, &language) &&
-          (language < RETRO_LANGUAGE_LAST) && (language != RETRO_LANGUAGE_ENGLISH))
-         core_options_intl.local = options_intl[language];
+      if (environ_cb(RETRO_ENVIRONMENT_GET_LANGUAGE, &language))
+         core_options_intl.local = core_options_build_local(language);
 
       *categories_supported = environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL,
             &core_options_intl);
@@ -2559,10 +2611,12 @@ static INLINE void libretro_register_core_options(retro_environment_t environ_cb
          }
 
 #ifndef HAVE_NO_LANGEXTRA
-         if (environ_cb(RETRO_ENVIRONMENT_GET_LANGUAGE, &language) &&
-             (language < RETRO_LANGUAGE_LAST) && (language != RETRO_LANGUAGE_ENGLISH) &&
-             options_intl[language])
-            option_defs_intl = options_intl[language]->definitions;
+         if (environ_cb(RETRO_ENVIRONMENT_GET_LANGUAGE, &language))
+         {
+            struct retro_core_options_v2 *local = core_options_build_local(language);
+            if (local)
+               option_defs_intl = local->definitions;
+         }
 
          if (option_defs_intl)
          {
@@ -2780,26 +2834,15 @@ static void libretro_set_core_options(retro_environment_t environ_cb,
       bool *categories_supported)
 {
    struct retro_core_option_v2_definition original_us;
+   /* (the language's definitions are built from these as they are
+    * registered, so they have the same values) */
    struct retro_core_option_v2_definition *us = libretro_resolution_options(
          &options_us, &original_us);
-#ifndef HAVE_NO_LANGEXTRA
-   unsigned language = 0;
-   struct retro_core_option_v2_definition original_local;
-   struct retro_core_option_v2_definition *local = NULL;
-   if (environ_cb(RETRO_ENVIRONMENT_GET_LANGUAGE, &language) &&
-         language < RETRO_LANGUAGE_LAST && language != RETRO_LANGUAGE_ENGLISH)
-      local = libretro_resolution_options(options_intl[language],
-            &original_local);
-#endif
 
    libretro_register_core_options(environ_cb, categories_supported);
 
    if (us)
       *us = original_us;
-#ifndef HAVE_NO_LANGEXTRA
-   if (local)
-      *local = original_local;
-#endif
 }
 
 #endif

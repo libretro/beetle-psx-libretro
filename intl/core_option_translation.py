@@ -440,6 +440,90 @@ def drop_untranslated(intl_text: str) -> str:
    return ''.join(out)
 
 
+def compact_tables(intl_text: str) -> str:
+   """Writes each language's option definitions as the text it translates
+   rather than as retro_core_option_v2_definition arrays: a definition has
+   room for 128 values, about 2 KiB, almost all NULL, in every language,
+   while the frontend only ever needs one language. The core builds that
+   language's definitions from the English ones and this text as it
+   registers its options (libretro_core_options.h).
+
+   Each option becomes '{ key, desc, desc_categorized, info,
+   info_categorized, labels }', labels a NULL-ended list of value, label
+   pairs for the values with a translated label (or NULL); the language's
+   'options_<lang>' pairs its categories with that list.
+
+   :param intl_text: Content of 'libretro_core_options_intl.h'.
+   :return: The content in that form.
+   """
+   sections = re.split(r'(?m)^(?=/\* RETRO_LANGUAGE_\w+ \*/$)', intl_text)
+   out = []
+   for section in sections:
+      lang = re.match(r'/\* RETRO_LANGUAGE(_\w+) \*/', section)
+      if not lang:
+         out.append(section)
+         continue
+      lang_up = lang.group(1)
+      translated = set()
+      for define in re.finditer(r'(?m)^#define (\w+' + re.escape(lang_up) + r') (.*)$', section):
+         if define.group(2).strip() != 'NULL':
+            translated.add(define.group(1))
+
+      def compact(table_match):
+         name = table_match.group(1)
+         lines = table_match.group(2).split('\n')
+         lists, rows, entry = [], [], None
+         for line in lines:
+            if line.strip().startswith(('//', '/*', '*')):
+               continue  # a comment carried over from the English list
+            if entry is None:
+               if line == '   {':
+                  entry = []
+               elif line.startswith('#'):
+                  rows.append(line)
+               elif line.strip() and line.strip() != '{ NULL, NULL, NULL, NULL, NULL, NULL, {{0}}, NULL },':
+                  raise ValueError(f'{name}: unexpected line {line!r}')
+               continue
+            if line != '   },':
+               # (a trailing comment goes: none of the strings holds '//')
+               entry.append(re.sub(r'\s*//[^"]*$', '', line).strip())
+               continue
+            # key, desc, desc_categorized, info, info_categorized,
+            # category, '{', values..., '},', default
+            if len(entry) < 9 or entry[6] != '{' or entry[-2] != '},':
+               raise ValueError(f'{name}: unexpected entry {entry!r}')
+            fields = [f.rstrip(',') for f in entry[:5]]
+            pairs, have_pair = [], False
+            for value in entry[7:-2]:
+               if value.startswith('#'):
+                  pairs.append(value)  # a value only some builds have
+                  continue
+               m = re.fullmatch(r'\{ *("(?:[^"\\]|\\.)*"|NULL), *(\w+|"(?:[^"\\]|\\.)*") *\},', value)
+               if not m:
+                  raise ValueError(f'{name}: unexpected value {value!r}')
+               if m.group(1) != 'NULL' and (m.group(2) in translated
+                                            or m.group(2).startswith('"')):
+                  pairs.append(f'   {m.group(1)}, {m.group(2)},')
+                  have_pair = True
+            labels = 'NULL'
+            if have_pair:
+               labels = f'{name}_{len(lists)}'
+               lists.append(f'static const char *const {labels}[] = {{\n'
+                            + '\n'.join(pairs) + '\n   NULL\n};')
+            rows.append('   { ' + ', '.join(fields + [labels]) + ' },')
+            entry = None
+         body = '\n'.join(lists + [f'static const struct beetle_option_tr {name}[] = {{']
+                          + rows + ['   { NULL, NULL, NULL, NULL, NULL, NULL }', '};'])
+         return body
+
+      section = re.sub(r'(?ms)^struct retro_core_option_v2_definition (option_defs_\w+)\[\] = \{\n(.*?)\n^\};',
+                       compact, section)
+      section = re.sub(r'(?m)^struct retro_core_options_v2 (options_\w+) = \{$',
+                       r'const struct beetle_options_tr \1 = {', section)
+      out.append(section)
+   return ''.join(out)
+
+
 def get_crowdin_client(dir_path: str) -> str:
    """Makes sure the Crowdin CLI client is present. If it isn't, it is fetched & extracted.
 
@@ -565,7 +649,25 @@ def create_intl_file(intl_file_path: str, localisations_path: str, text: str, fi
              "#include <libretro.h>\n\n" \
              '#ifdef __cplusplus\n' \
              'extern "C" {\n' \
-             '#endif\n'
+             '#endif\n\n' \
+             "/* One option's text in a language (compact_tables() in\n" \
+             " * intl/core_option_translation.py): labels is a NULL-ended list\n" \
+             " * of value, label pairs, or NULL */\n" \
+             "struct beetle_option_tr\n" \
+             "{\n" \
+             "   const char *key;\n" \
+             "   const char *desc;\n" \
+             "   const char *desc_categorized;\n" \
+             "   const char *info;\n" \
+             "   const char *info_categorized;\n" \
+             "   const char *const *labels;\n" \
+             "};\n\n" \
+             "struct beetle_options_tr\n" \
+             "{\n" \
+             "   struct retro_core_option_v2_category *categories;\n" \
+             "   const struct beetle_option_tr *definitions;\n" \
+             "};\n\n"
+
 
    if os.path.isfile(intl_file_path):
       # copy top of the file for re-use
@@ -650,7 +752,7 @@ def create_intl_file(intl_file_path: str, localisations_path: str, text: str, fi
    # only write to file, if there is anything worthwhile to write!
    if overwrite:
       with open(intl_file_path, 'w', encoding='utf-8') as intl:
-         intl.write(drop_untranslated(out_txt) + '\n#ifdef __cplusplus\n'
+         intl.write(compact_tables(drop_untranslated(out_txt)) + '\n#ifdef __cplusplus\n'
                               '}\n#endif\n'
                               '\n#endif')
    return
