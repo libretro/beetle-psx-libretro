@@ -11,7 +11,7 @@ where this file says "as Ridge Racer's" the details are there.
 | Serial | Disc | Boot file | Game | Patches |
 |---|---|---|---|---|
 | SLUS-00214 | Ridge Racer Revolution (USA) | SLUS_002.14 | RIDGE.EXE | FPS Unlock, Code Optimizations, Graphics Enhancements, Geometry Correction |
-| SCES-00242 | Ridge Racer Revolution (Europe) | SCES_002.42 | RIDGE.EXE | none yet |
+| SCES-00242 | Ridge Racer Revolution (Europe) | SCES_002.42 | RIDGE.EXE | FPS Unlock, Code Optimizations, Graphics Enhancements, Geometry Correction |
 | SLPS-00150 | Ridge Racer Revolution (Japan) | SLPS_001.50 | RIDGE.EXE | none yet |
 | SLPS-00150 | Ridge Racer Revolution (Japan) (Rev 1) | SLPS_001.50 | RIDGE.EXE | none yet |
 
@@ -23,10 +23,37 @@ where this file says "as Ridge Racer's" the details are there.
   0x8005625c, SLPS-00150 0x80055f80, SLPS-00150 Rev 1 0x80055f40.
 - The two Japanese discs share a serial, so the serial alone cannot tell
   them apart: a patch for them has to check the game's own words.
-- SCES-00242 is a PAL game: its FPS Unlock is to offer 50 fps (and the
-  PAL list as Ridge Racer's SCES-00001: 49.76, 50, 75, 99.52, 100).
+- SCES-00242 is a PAL game. It ticks 25 times a second, in two of the
+  PAL console's fields: its timers count to other numbers (the race's
+  ten minutes are 14999 ticks, not 17999), and the credits roll at
+  their own pace. Its FPS Unlock offers the PAL list, as Ridge Racer's
+  SCES-00001: 49.76, 50, 75, 99.52 and 100 fps.
 
 ## The sources
+
+One set of sources builds every version:
+
+- `rrr_<serial>.h` holds a version's addresses as plain numbers (`RRA_*`),
+  so the C code, the assembly and the linker scripts can all include
+  it: the routines the patches call, the mode handlers, the 22 calls
+  FPS Unlock takes down, the variables and tables, FPS Unlock's state
+  and code addresses, and the depth sites Graphics Enhancements culls
+  at (`RRA_CULL_SITES`, assembly only).
+- `build.sh` builds each version with `-include rrr_<serial>.h`, the
+  linker scripts run through the C preprocessor first. SLUS-00214's
+  headers keep the names they always had (`rrr_fps_code.h`,
+  `RRR_FPS_CODE`); the others' are prefixed (`rrr_sces00242_fps_code.h`,
+  `RRR_PAL_FPS_CODE`, `rrr_pal_fps_code[]`).
+- `rrr_<serial>_patches.h` holds a version's tables, included by
+  `../patch_manager.c`.
+- SLUS-00214's FPS Unlock code and state are in the game's own memory
+  (below); every other version keeps them in patch memory at 0x808c0000
+  (state) and 0x808c2000 (code), where the game's own data lies in those
+  versions (SCES-00242's data from 0x801f6000 on is 0x3144 bytes lower).
+  Galaxian (0x80800000), Geometry Correction (0x80820000) and Graphics
+  Enhancements (0x80880000) use the same patch memory in every version.
+
+What each part is, by SLUS-00214's addresses:
 
 - `rrr_fps.c` with `rrr_stubs.S`: FPS Unlock. Its code at 0x801fdf40,
   what it keeps at 0x801f6000 (0x1800 bytes), in the game's own memory
@@ -49,6 +76,43 @@ where this file says "as Ridge Racer's" the details are there.
 - SLUS-00214's words must stay byte for byte as they are: savestates
   hold the code (the game's memory, and patch memory), and a state from
   an earlier core goes on with the code under it.
+
+## How the addresses were found
+
+As Ridge Racer's versions were (`../rr/README.md`). The tools are not in
+the tree, because they need the discs.
+
+1. **Routines.** Each routine starts at a `jal` target. Its signature
+   is its instructions with the relocated fields masked out: `jal`/`j`
+   targets, branch offsets, `lui` immediates, and the offsets of loads,
+   stores, `addiu` and `ori` off a register other than `$sp`. The two
+   executables' routine lists are aligned with a sequence matcher; runs
+   that differ are paired in order.
+2. **Instructions.** Within each pair of routines, instructions are
+   aligned the same way. That maps every code address of SLUS-00214 to
+   the version. Where a pair is too unlike to align whole (in SCES-00242
+   the routine the main loop is in, whose start differs), a word is
+   mapped at the offset of its nearest mapped neighbour where the eight
+   words around it match there.
+3. **Data.** Each absolute address the code forms (`lui` and an offset)
+   is recorded; for aligned instructions, SLUS-00214's address votes for
+   the version's. Every address the patches use had votes, all for one
+   address.
+4. **Tables.** Each write is moved to the mapped address and its
+   original word checked: the same word, or a `jal` to the matched
+   routine. Every call of VSync() in the version is written (29 in
+   each). The VSync() wait loop's words are the version's own.
+   Geometry Correction is made by `gen_geom.py` from the version's own
+   executable (its routines all lie in RIDGE.EXE).
+5. **Checked in the game**: booted into a race on Vulkan, the bot
+   driving, at every rate. FPS Unlock draws a new picture every field
+   where the stock game repeats every other one.
+
+SCES-00242 against SLUS-00214: the game's code moves by -0xdc to +0x260
+from routine to routine, the library (from 0x80052000) by +0x248; the
+data at 0x8007xxxx by +0x248, at 0x80194cb0 by +0x248 and from
+0x80194f68 by +0x24c, at 0x801dxxxx by +0x24c, and from 0x801f6000 on by
+-0x3144. Check each address on its own.
 
 ## The game's loop
 
@@ -215,20 +279,14 @@ makes the code and the writes; the core's test
 - `tools/patch_manager/run.sh`: the Patch Manager tests, among them the
   core's own lane for SLUS-00214 (the game's words replaced within a
   frame, off and on again).
-- Play: a race from the title screen with the bot is not set up for this
-  game (the RR bot reads Ridge Racer's addresses); savestates at a
-  race's start, standing still, were used for Graphics Enhancements.
+- Play: the Vulkan host's bot drives Revolution too, given the player's
+  and the cars' addresses and the cars' size (0x118): in SCES-00242 the
+  player at 0x8007c680, the cars at 0x801f69d4. From boot (Skip BIOS),
+  START every 200 fields from field 600 to 2000 gets through the
+  warning, the title and the race's menu into a Novice race.
 
 ## Still to do
 
-- **SCES-00242 (Europe)**: every patch, at its addresses, FPS Unlock with
-  the PAL list including 50 fps.
 - **SLPS-00150 and SLPS-00150 Rev 1 (Japan)**: every patch, with the
   two revisions told apart by the game's own words.
-- How the addresses will be found: as Ridge Racer's versions were (see
-  "How the addresses were found" in `../rr/README.md`): routines matched
-  by their masked instructions, instructions aligned within each pair,
-  data addresses voted by the aligned code and checked by hand; each
-  version's addresses in a header of its own, so one set of sources
-  builds them all, SLUS-00214's words left byte for byte as they are.
 - A Real FPS Unlock type, as Ridge Racer's Turbo Mode Bonus Disc has.

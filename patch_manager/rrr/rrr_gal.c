@@ -34,40 +34,40 @@ typedef int s32;
 typedef unsigned short u16;
 typedef short s16;
 
-#define VSync       ((s32 (*)(s32))0x800639e4)
-#define GalaxianDraw ((void (*)(void))0x800273ec)
-#define ClearOTag   ((void (*)(u32, u32))0x800579a8)
-#define PutDrawEnv  ((void (*)(u32))0x80057af8)
-#define DrawOTag    ((void (*)(u32))0x80057a88)
-#define DrawSync    ((s32 (*)(s32))0x80057578)
-#define PutDispEnv  ((void (*)(u32))0x80057c50)
+#define VSync       ((s32 (*)(s32))RRA_VSYNC)
+#define GalaxianDraw ((void (*)(void))RRA_GALAXIANDRAW)
+#define ClearOTag   ((void (*)(u32, u32))RRA_CLEAROTAG)
+#define PutDrawEnv  ((void (*)(u32))RRA_PUTDRAWENV)
+#define DrawOTag    ((void (*)(u32))RRA_DRAWOTAG)
+#define DrawSync    ((s32 (*)(s32))RRA_DRAWSYNC)
+#define PutDispEnv  ((void (*)(u32))RRA_PUTDISPENV)
 
-#define VCOUNT      (*(volatile s32 *)0x80076a58)
-#define VSYNC_V     (*(s32 *)0x80076a9c)
-#define VSYNC_H     (*(u32 *)0x80076a98)
+#define VCOUNT      (*(volatile s32 *)RRA_VCOUNT)
+#define VSYNC_V     (*(s32 *)RRA_VSYNC_V)
+#define VSYNC_H     (*(u32 *)RRA_VSYNC_H)
 #define GPUSTAT     (*(volatile u32 *)0x1f801814)
 #define HCOUNT      (*(volatile u32 *)0x1f801110)
 /* PATCH_MANAGER_IDLE_PORT of patch_manager.h */
 #define IDLE        (*(volatile u32 *)0x1f802060)
-#define FRAME_BUF   (*(u32 *)0x80194f68)
+#define FRAME_BUF   (*(u32 *)RRA_FRAME_BUF)
 #define PRIM_NEXT   (*(u32 *)0x1f800000)
-#define GAL_COUNT   (*(u32 *)0x80194fd8)
-#define GAL_BUFFER  (*(u32 *)0x801dd7a4)
-#define GAL_STATE   (*(u32 *)0x801de314)
+#define GAL_COUNT   (*(u32 *)RRA_GAL_COUNT)
+#define GAL_BUFFER  (*(u32 *)RRA_GAL_BUFFER)
+#define GAL_STATE   (*(u32 *)RRA_GAL_STATE)
 #define GAL_PLAYING 2
-#define GAL_TICK    (*(u16 *)0x80195104)
-#define GAL_FRAMES  (*(u16 *)0x801dca24)
-#define GAL_STARS   ((s16 *)0x801dcabc)
-#define GAL_ENEMIES ((s16 *)0x80072394)
-#define GAL_SHIPS   ((s16 *)0x80072434)
+#define GAL_TICK    (*(u16 *)RRA_GAL_TICK)
+#define GAL_FRAMES  (*(u16 *)RRA_GAL_FRAMES)
+#define GAL_STARS   ((s16 *)RRA_GAL_STARS)
+#define GAL_ENEMIES ((s16 *)RRA_GAL_ENEMIES)
+#define GAL_SHIPS   ((s16 *)RRA_GAL_SHIPS)
 #define NUM_STARS   128
 #define NUM_ENEMIES 10
 #define NUM_SHIPS   7
-#define GAL_FB(i)   (0x801959ecu + (u32)(i) * 0x23750u)
+#define GAL_FB(i)   (RRA_FRAME0 + (u32)(i) * 0x23750u)
 
 /* rrr_fps.c's: struct rr_fps's n and half (build.sh checks where rr is) */
-#define RR_N        (*(u32 *)0x801f6000)
-#define RR_HALF     (*(u32 *)0x801f600c)
+#define RR_N        (*(u32 *)RRA_FPS_STATE)
+#define RR_HALF     (*(u32 *)(RRA_FPS_STATE + 0xc))
 
 /* What a tick left, and whether Galaxian was being played */
 struct rrr_shots

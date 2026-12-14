@@ -47,27 +47,27 @@ typedef unsigned char u8;
  * depths projected from now on are to the game's view's, for the core's
  * Geometry Correction */
 #define GEOMETRY_SCALE (*(volatile u32 *)0x1f802070)
-#define CellsMake   ((void (*)(s32, s32))0x80042f7c)
-#define CellZone    ((s32 (*)(s32, s32))0x8002dd6c)
-#define CourseDraw  ((void (*)(u32, s32 *, s32))0x80052db0)
-#define RoadsideDraw ((void (*)(void))0x800210e0)
-#define CarsDraw    ((void (*)(void))0x8001f35c)
-#define SetRotMatrix ((void (*)(const s16 *))0x8005c6fc)
-#define ApplyMatrixLV ((void (*)(const s16 *, const s32 *, s32 *))0x8005cd68)
+#define CellsMake   ((void (*)(s32, s32))RRA_CELLSMAKE)
+#define CellZone    ((s32 (*)(s32, s32))RRA_CELLZONE)
+#define CourseDraw  ((void (*)(u32, s32 *, s32))RRA_COURSEDRAW)
+#define RoadsideDraw ((void (*)(void))RRA_CALL_ROADSIDE)
+#define CarsDraw    ((void (*)(void))RRA_CALL_CARS)
+#define SetRotMatrix ((void (*)(const s16 *))RRA_SETROTMATRIX)
+#define ApplyMatrixLV ((void (*)(const s16 *, const s32 *, s32 *))RRA_APPLYMATRIXLV)
 
-#define FAN         ((const s8 *)0x80073898)
-#define CAM_X       (*(s32 *)0x801de360)
-#define CAM_Y       (*(s32 *)0x801de364)
-#define CAM_Z       (*(s32 *)0x801de368)
-#define CAM_YAW     (*(s32 *)0x801de374)
-#define VIEW        ((s16 *)0x801f9a5c)
+#define FAN         ((const s8 *)RRA_FAN)
+#define CAM_X       (*(s32 *)RRA_VIEW)
+#define CAM_Y       (*(s32 *)(RRA_VIEW + 4))
+#define CAM_Z       (*(s32 *)(RRA_VIEW + 8))
+#define CAM_YAW     (*(s32 *)RRA_CAM_YAW)
+#define VIEW        ((s16 *)RRA_VIEWS16)
 /* the course's map: 1 from the race's start in some of its modes, 0 from
  * its tick 0x80023c98 sets it on, and for the race after */
-#define COURSE      (*(s32 *)0x801f9a7c)
-#define COURSES     (*(u32 *)0x801dd79c)
-#define BLOCKS      (*(const s16 **)0x801de23c)
-#define ROWS        (*(u32 **)0x801de2c0)
-#define LIST        (*(s32 **)0x801dd870)
+#define COURSE      (*(s32 *)RRA_COURSE)
+#define COURSES     (*(u32 *)RRA_COURSES)
+#define BLOCKS      (*(const s16 **)RRA_BLOCKS)
+#define ROWS        (*(u32 **)RRA_ROWS)
+#define LIST        (*(s32 **)RRA_LIST)
 #define LIST_SIZE   64
 #define CTX         0x1f800000u
 #define PRIM_NEXT   (*(u32 *)CTX)
@@ -78,8 +78,8 @@ typedef unsigned char u8;
 #define FREE        (*(volatile u32 *)0x1f802068)
 /* the frame being drawn: its ordering table from +0xcc, 704 places drawn
  * from the last, its primitives after it to its end; the game has two */
-#define FRAME_BUF   (*(u32 *)0x80194f68)
-#define FRAME0      0x801959ecu
+#define FRAME_BUF   (*(u32 *)RRA_FRAME_BUF)
+#define FRAME0      RRA_FRAME0
 #define FRAME_OT    0xccu
 #define FRAME_SIZE  0x23750u
 #define OT_SIZE     704

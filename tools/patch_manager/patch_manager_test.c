@@ -5690,7 +5690,8 @@ static int picture_files(int n, char **spec)
 static int fps_type_mode(void)
 {
    static const char *const serials[] = {
-      "SCUS-94300", "SCUS-94301", "SLUS-00214", "SCUS-94163", "SCUS-94164",
+      "SCUS-94300", "SCUS-94301", "SLUS-00214", "SCES-00242", "SCUS-94163",
+      "SCUS-94164",
       "SCUS-94165", "SLUS-90049"
    };
    static const char *const palv[] = {"30", "50", "60", "90", "120"};

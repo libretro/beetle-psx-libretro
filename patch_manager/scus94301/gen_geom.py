@@ -36,9 +36,11 @@ Ridge Racer Revolution (slus00214) copies the same way in its face
 routines (0x80052000..0x80057000, a polygon in $a2 or $a3), and its
 strip as Ridge Racer's does: see build().
 
-usage: gen_geom.py scus94301|slus00214 RAM out.h
+usage: gen_geom.py scus94301|slus00214|sces00242 RAM out.h
   RAM: the console's 2 MiB of main RAM with a race loaded, or a
-  savestate of this core made there (uncompressed)."""
+  savestate of this core made there (uncompressed), or the game's
+  executable laid out at its address (Ridge Racer Revolution's routines
+  are all in RIDGE.EXE)."""
 import struct,sys
 GAMES={
  # the renderer's range, the registers a polygon is addressed by, where
@@ -47,6 +49,10 @@ GAMES={
                    name='wo_geom_code', macro='WO_GEOM', writes='scus94301_geometry_writes'),
  'slus00214': dict(range=(0x80052000,0x80057000), prims=(6,7), code=0x80830010, save=0x000C,
                    name='rrr_geom_code', macro='RRR_GEOM', writes='slus00214_geometry_writes'),
+ # Ridge Racer Revolution's other versions: the same routines, moved
+ 'sces00242': dict(range=(0x80052248,0x80057248), prims=(6,7), code=0x80830010, save=0x000C,
+                   name='rrr_pal_geom_code', macro='RRR_PAL_GEOM', writes='sces00242_geometry_writes',
+                   strip=(0x80053B8C,0x80053B30)),
 }
 GAME=sys.argv[1]; G=GAMES[GAME]
 d=open(sys.argv[2],'rb').read()
@@ -195,16 +201,16 @@ def build():
                 for q in stores[1:]: wr.append((q,0,W(q)))
                 calls+=sc
             else: skipped.append(sub)
-    if GAME=='slus00214':
+    if GAME in ('slus00214','sces00242'):
         # the strip (0x800535xx): each face's first and third corners are
         # the two points before, copied from where SWC2 left them with
         # $t6 and $t7, which nothing reads after. Through SXY2 instead,
         # which holds the second of them already and holds it again
         # after: lwc2 14, 316($a0); swc2 14, 8($a3); lwc2 14, 320($a0);
         # swc2 14, 24($a3)
-        a=0x80053944
+        a,b=G.get('strip',(0x80053944,0x800538E8))
         want=[0x8C8E013C,0x8C8F0140,0xACEE0008,0xACEF0018]
-        if [W(a+4*i) for i in range(4)]==want and not any(t in targets for t in range(a+4,a+16,4)) and W(0x800538E8)==lwc2(14,0x140,4):
+        if [W(a+4*i) for i in range(4)]==want and not any(t in targets for t in range(a+4,a+16,4)) and W(b)==lwc2(14,0x140,4):
             for i,n in enumerate([lwc2(14,0x13C,4),swc2(14,8,7),lwc2(14,0x140,4),swc2(14,0x18,7)]): wr.append((a+4*i,n,want[i]))
         else: skipped.append(a)
     return code,sorted(wr),skipped,calls

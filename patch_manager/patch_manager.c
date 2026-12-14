@@ -1136,6 +1136,7 @@ static const patch_manager_patch_t scus94301_patches[] = {
 /* ---------------------------------------------------------------------- */
 
 #include "rrr/rrr_slus00214_patches.h"
+#include "rrr/rrr_sces00242_patches.h"
 
 /* ---------------------------------------------------------------------- */
 
@@ -1457,6 +1458,7 @@ static const patch_manager_game_t patch_manager_games[] = {
    {"SLUS-90049", slus90049_patches, COUNT(slus90049_patches)},
    {"SCUS-94301", scus94301_patches, COUNT(scus94301_patches)},
    {"SLUS-00214", slus00214_patches, COUNT(slus00214_patches)},
+   {"SCES-00242", sces00242_patches, COUNT(sces00242_patches)},
    {"SLUS-00324", burning_road_us_patches, COUNT(burning_road_us_patches)},
    {"SLES-00345", burning_road_eu_patches, COUNT(burning_road_eu_patches)},
    {"SLPS-00518", burning_road_jp_patches, COUNT(burning_road_jp_patches)},

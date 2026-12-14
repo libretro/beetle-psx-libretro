@@ -28,45 +28,45 @@ typedef int s32;
 typedef unsigned short u16;
 typedef short s16;
 
-#define VSync       ((s32 (*)(s32))0x800639e4)
-#define PadRead     ((void (*)(void))0x80040194)
-#define CdTick      ((void (*)(void))0x8003ce8c)
-#define MusicTick   ((void (*)(void))0x80024e10)
-#define TimeTick    ((void (*)(void))0x8003d8d8)
-#define Stream      ((void (*)(void))0x80031c20)
-#define RotateY     ((void (*)(u32, s32))0x800527dc)
-#define RotateZ     ((void (*)(u32, s32))0x8005276c)
-#define Sine        ((s32 (*)(s32))0x8005e5cc)
-#define RaceHandler   0x800232c4u
-#define DemoHandler   0x800524ecu
-#define ReplayHandler 0x80026ee0u
-#define EndingHandler 0x80030ea8u
+#define VSync       ((s32 (*)(s32))RRA_VSYNC)
+#define PadRead     ((void (*)(void))RRA_PADREAD)
+#define CdTick      ((void (*)(void))RRA_CDTICK)
+#define MusicTick   ((void (*)(void))RRA_MUSICTICK)
+#define TimeTick    ((void (*)(void))RRA_TIMETICK)
+#define Stream      ((void (*)(void))RRA_STREAM)
+#define RotateY     ((void (*)(u32, s32))RRA_ROTATEY)
+#define RotateZ     ((void (*)(u32, s32))RRA_ROTATEZ)
+#define Sine        ((s32 (*)(s32))RRA_SINE)
+#define RaceHandler   RRA_RACEHANDLER
+#define DemoHandler   RRA_DEMOHANDLER
+#define ReplayHandler RRA_REPLAYHANDLER
+#define EndingHandler RRA_ENDINGHANDLER
 
-#define VCOUNT      (*(volatile s32 *)0x80076a58)
-#define VSYNC_V     (*(s32 *)0x80076a9c)
-#define VSYNC_H     (*(u32 *)0x80076a98)
+#define VCOUNT      (*(volatile s32 *)RRA_VCOUNT)
+#define VSYNC_V     (*(s32 *)RRA_VSYNC_V)
+#define VSYNC_H     (*(u32 *)RRA_VSYNC_H)
 #define GPUSTAT     (*(volatile u32 *)0x1f801814)
 #define HCOUNT      (*(volatile u32 *)0x1f801110)
 /* PATCH_MANAGER_IDLE_PORT of patch_manager.h */
 #define IDLE        (*(volatile u32 *)0x1f802060)
-#define FRAME_WAIT  (*(u16 *)0x80194cb0)
-#define FRAME_BUF   (*(u32 *)0x80194f68)
+#define FRAME_WAIT  (*(u16 *)RRA_FRAME_WAIT)
+#define FRAME_BUF   (*(u32 *)RRA_FRAME_BUF)
 #define PRIM_NEXT   (*(u32 *)0x1f800000)
 #define OT_NOW      (*(u32 *)0x1f800004)
-#define GAME_MODE   (*(u16 *)0x801dd0bc)
-#define RACE_PAUSED (*(u16 *)0x801dd838)
-#define RACE_STATE  (*(s16 *)0x801de358)
-#define TRACK_MIRROR (*(s16 *)0x801dc9c4)
-#define VIEW         ((s32 *)0x801de360)
-#define PLAYER_RANK  (*(s16 *)0x8007c508)
+#define GAME_MODE   (*(u16 *)RRA_GAME_MODE)
+#define RACE_PAUSED (*(u16 *)RRA_RACE_PAUSED)
+#define RACE_STATE  (*(s16 *)RRA_RACE_STATE)
+#define TRACK_MIRROR (*(s16 *)RRA_TRACK_MIRROR)
+#define VIEW         ((s32 *)RRA_VIEW)
+#define PLAYER_RANK  (*(s16 *)RRA_PLAYER_RANK)
 
 /* The two ordering tables, one after the other from the frame's buffer */
 #define OT_FIRST    0xcc
 #define OT_WORDS    (2 * 0x2c0)
 #define OT_HALF     0x2c0
 
-#define PLAYER      0x8007c438u
-#define CARS        0x801f9b18u
+#define PLAYER      RRA_PLAYER
+#define CARS        RRA_CARS
 #define CAR_SIZE    0x118u
 #define NUM_CARS    12
 
@@ -82,7 +82,7 @@ static const u32 rr_objects[] = {
    CARS + 0x10 + 6 * CAR_SIZE, CARS + 0x10 + 7 * CAR_SIZE,
    CARS + 0x10 + 8 * CAR_SIZE, CARS + 0x10 + 9 * CAR_SIZE,
    CARS + 0x10 + 10 * CAR_SIZE, CARS + 0x10 + 11 * CAR_SIZE,
-   0x801dd1b4, 0x801dd17c, 0x801de028
+   RRA_FLYER_B, RRA_FLYER_C, RRA_FLYER_A
 };
 #define NUM_OBJS     16
 #define PLACE_ONLY   15
@@ -102,16 +102,18 @@ enum
 };
 
 static const u32 rr_calls[RR_CALLS] = {
-   0x800528bc, 0x8001b660, 0x8003b2d8, 0x8001392c, 0x80019178, 0x8002ec90,
-   0x80043230, 0x800210e0, 0x8001f35c, 0x8004a150, 0x800343dc, 0x80034db4,
-   0x80035354, 0x8003a370, 0x8002df78, 0x800475d4, 0x8001f3fc, 0x800482ac,
-   0x80030bdc, 0x8001f444, 0x8002fda0, 0x8002eb50
+   RRA_CALL_VIEW, RRA_CALL_CAR, RRA_CALL_CAR_LIT, RRA_CALL_GAUGES,
+   RRA_CALL_FADE, RRA_CALL_TIME_UP, RRA_CALL_COURSE, RRA_CALL_ROADSIDE,
+   RRA_CALL_CARS, RRA_CALL_MIRROR, RRA_CALL_FLYER_B, RRA_CALL_FLYER_C,
+   RRA_CALL_FLYER_A, RRA_CALL_TICKER, RRA_CALL_WINDOW, RRA_CALL_LOGO,
+   RRA_CALL_REPLAY_CARS, RRA_CALL_REPLAY_TEXT, RRA_CALL_CREDITS,
+   RRA_CALL_CREDITS_CARS, RRA_CALL_BOARD, RRA_CALL_BANNER
 };
 
 /* The board held up at the start slides in and out by these, a step each
  * time it is drawn (0x800301fc) */
-#define BOARD_SLIDE (*(volatile u16 *)0x8007746cu)
-#define BOARD_DROP  (*(volatile u16 *)0x80077470u)
+#define BOARD_SLIDE (*(volatile u16 *)RRA_BOARD_SLIDE)
+#define BOARD_DROP  (*(volatile u16 *)RRA_BOARD_DROP)
 
 typedef u32 (*rr_fn)(u32, u32, u32, u32, u32, u32);
 
@@ -162,26 +164,26 @@ extern struct rr_fps rr;
  * nothing else reads; its wait for the frame's end (0x80029f14) shows
  * the buffer. What moves: 128 stars, ten enemies, and the ship and its
  * shots; in quarter pixels, the enemies' turn in 4096ths */
-#define GAL_COUNT   (*(u32 *)0x80194fd8)
-#define GAL_BUFFER  (*(u32 *)0x801dd7a4)
-#define GAL_STATE   (*(u32 *)0x801de314)
+#define GAL_COUNT   (*(u32 *)RRA_GAL_COUNT)
+#define GAL_BUFFER  (*(u32 *)RRA_GAL_BUFFER)
+#define GAL_STATE   (*(u32 *)RRA_GAL_STATE)
 #define GAL_PLAYING 2
 /* counted by the drawing, read by the logic */
-#define GAL_FRAMES  (*(u16 *)0x801dca24)
-#define GAL_STARS   ((s16 *)0x801dcabc)
-#define GAL_ENEMIES ((s16 *)0x80072398)
-#define GAL_SHIPS   ((s16 *)0x80072434)
+#define GAL_FRAMES  (*(u16 *)RRA_GAL_FRAMES)
+#define GAL_STARS   ((s16 *)RRA_GAL_STARS)
+#define GAL_ENEMIES ((s16 *)(RRA_GAL_ENEMIES + 4))
+#define GAL_SHIPS   ((s16 *)RRA_GAL_SHIPS)
 #define NUM_STARS   128
 #define NUM_ENEMIES 10
 #define NUM_SHIPS   7
 #define GAL_MOVE_MAX 128
-#define GalaxianDraw ((void (*)(void))0x800273ec)
-#define ClearOTag   ((void (*)(u32, u32))0x800579a8)
-#define PutDrawEnv  ((void (*)(u32))0x80057af8)
-#define DrawOTag    ((void (*)(u32))0x80057a88)
-#define DrawSync    ((s32 (*)(s32))0x80057578)
-#define PutDispEnv  ((void (*)(u32))0x80057c50)
-#define GAL_FB(i)   (0x801959ecu + (u32)(i) * 0x23750u)
+#define GalaxianDraw ((void (*)(void))RRA_GALAXIANDRAW)
+#define ClearOTag   ((void (*)(u32, u32))RRA_CLEAROTAG)
+#define PutDrawEnv  ((void (*)(u32))RRA_PUTDRAWENV)
+#define DrawOTag    ((void (*)(u32))RRA_DRAWOTAG)
+#define DrawSync    ((s32 (*)(s32))RRA_DRAWSYNC)
+#define PutDispEnv  ((void (*)(u32))RRA_PUTDISPENV)
+#define GAL_FB(i)   (RRA_FRAME0 + (u32)(i) * 0x23750u)
 
 /* Where each moving thing was at the tick before, and is at this one:
  * the stars' place, the enemies' place and turn, the ships' kind and
