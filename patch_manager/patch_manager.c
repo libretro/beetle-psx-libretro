@@ -1456,6 +1456,28 @@ static const patch_manager_patch_t burning_road_##v##_patches[] = { \
       0, NULL, 0 \
    }, \
    { \
+      BEETLE_OPT(patch_burning_road_fastio), \
+      "Fast I/O", \
+      PM_FASTIO_INFO, \
+      pm_on_values, \
+      burning_road_##v##_fastio_writes, \
+      burning_road_##v##_fastio_code, \
+      BURNING_ROAD_FASTIO_CODE, \
+      BURNING_ROAD_FASTIO_REQUEST, \
+      BURNING_ROAD_FASTIO_REQUEST, \
+      NULL, 0, \
+      COUNT(burning_road_##v##_fastio_code), 4, \
+      COUNT(pm_on_values), COUNT(burning_road_##v##_fastio_writes), \
+      NULL, 0, 0, \
+      PATCH_MANAGER_IMAGE_READ, \
+      NULL, 0, \
+      "enabled", \
+      NULL, 0, \
+      NULL, 0, \
+      /* the routine is in the game's executable */ \
+      {BURNING_ROAD_##V##_READY, 0x04000000u} \
+   }, \
+   { \
       BEETLE_OPT(patch_burning_road_opt), \
       "Code Optimizations", \
       CO_INFO_BURNING_ROAD, \

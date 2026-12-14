@@ -18,6 +18,7 @@ reworked (see below).
 - `widescreen.c`, `save_overwrite.c`: the guest code, C for the R3000,
   kept in Patch Manager memory. Every game address in them is a `BR_*`
   macro that `generate.py` passes per version.
+- `fastio.S`: Fast I/O's guest code, built per version (see Fast I/O).
 - `geometry.S`: Geometry Correction's guest code, the same for every
   version (see Geometry Correction).
 - `camera.h`: FPS Unlock's view between ticks, plain C that `fps.c`
@@ -500,6 +501,66 @@ menus; Square (1) accelerates; Left/Right (6/7) steer. Pressing Start in
 a race pauses it. Pressing Start/Cross every 90 frames from frame 200 to
 2800, then holding Square, reaches the race (GO at about frame 3960 on
 the USA disc) and drives into lap 2 by frame 8400 on every version.
+
+## Fast I/O
+
+The disc has two files beside the executable: `ENTRY.DAT` (4096 bytes,
+a table of sizes, read once at the start into `0x800cf734`) and
+`FILE.DAT` (8.8 MB, everything else). The game reads `FILE.DAT` as one
+stream, 64 KiB (32 sectors) at a time into a buffer of its own, and
+copies out of the buffer what each loader asks for (USA `0x800417e0`,
+the copy a byte at a time at `0x80041500`).
+
+Every one of those reads, and the two of `ENTRY.DAT`, goes through one
+routine, `read_sectors(place, to, sectors)` (USA `0x8004154c`, Europe
+`0x80041358`, Japan `0x800423c4`): it sets the drive's mode to double
+speed, starts a read at the place (minute, second and sector in BCD),
+takes each sector as the drive has it ready, pauses the drive, and
+answers 1, or 0 where a sector did not come and its caller asks again.
+Nothing is called back and nothing else runs meanwhile: the game waits
+in it. That makes it the whole of Fast I/O for this game (`fastio.S`,
+in patch memory at `0x80827010`, its request's four words at
+`0x80827000`):
+
+- the routine's first two words (`addiu sp, sp, -40`, `sw s0, 24(sp)`)
+  become a jump to the code and a nop;
+- where the core would bring the sectors itself (a read of
+  `PATCH_MANAGER_READ_PORT` gives 1: the disc is an image and the
+  option is on) the code works the sector out from the place, fills in
+  the request and writes its address to the port. The sectors are in
+  the game's memory when that write ends, and the routine answers 1;
+- where it would not (a real disc in a drive, the tray open) or did
+  not, the code makes the two words it lies over and the routine goes
+  on from its third as ever.
+
+The drive is left as it was. The game sets the drive's mode itself
+before everything it asks of it, here and where it starts its music,
+and the music plays after a load made this way as after the drive's.
+
+Measured from the menu's last press of the pad (Championship, then a
+car) to the race's first tick, with "CD Loading Speed" at its native
+2x (the core at 120 frames a second for USA and Japan, 100 for
+Europe; a frame was looked at every ten):
+
+| Version | Drive | Fast I/O |
+|---------|-------|----------|
+| USA | 1470 frames (12.3 s) | 180 (1.5 s) |
+| Europe | 1190 (11.9 s) | 140 (1.4 s) |
+| Japan | 1430 (11.9 s) | 170 (1.4 s) |
+
+From power on, with a frame looked at every 400, the USA menu is there
+at frame 2000 where the drive's has it at 2800. What is left is the
+game's own work on what it loaded.
+
+The loads bring what the drive brings: main RAM at the race's first
+tick is the same after either, all 2 MiB of it, but for 19 bytes (the
+two words written and a few of the CD library's own). Europe and Japan
+were booted to the menu and into a race with it, and Europe through
+its demo race and back.
+
+With the core made to refuse every request (as it does for a real
+disc), the option on and its words in, the same race loads from the
+drive in the drive's own time.
 
 ## Geometry Correction
 

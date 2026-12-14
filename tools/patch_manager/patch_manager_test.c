@@ -652,6 +652,34 @@ static int unit_game(const patch_manager_game_t *game, const char *serial);
 /* A serial's games: the one found, and each other executable on a disc of
  * that serial, each checked on its own; then the chain: with an other's
  * executable in memory, the first set is the other's patches that go in */
+/* Burning Road's Fast I/O: the routine that reads sectors for every
+ * load begins with a jump to the code and a nop, the patch asks the core
+ * for the disc image (PATCH_MANAGER_IMAGE_READ), and it is on unless
+ * turned off */
+static void burning_road_fastio_test(const patch_manager_game_t *game)
+{
+   const patch_manager_patch_t *fastio = patch_named(game, "_fastio");
+   int ok = fastio && fastio->num_writes == 2
+      && (fastio->flags & PATCH_MANAGER_IMAGE_READ)
+      && fastio->default_value && !strcmp(fastio->default_value, "enabled");
+   if (ok)
+   {
+      const patch_manager_write_t *w = fastio->writes;
+      ok = w[0].value == (0x08000000u | ((fastio->code_address >> 2) & 0x3FFFFFFu))
+         && w[0].original == 0x27BDFFD8u
+         && w[1].address == w[0].address + 4
+         && w[1].value == 0 && w[1].original == 0xAFB00018u
+         /* the code ends by making those two words and going on from
+          * the third: addiu sp, sp, -40; j; sw s0, 24(sp) */
+         && fastio->code_words >= 3
+         && fastio->code[fastio->code_words - 3] == 0x27BDFFD8u
+         && fastio->code[fastio->code_words - 2]
+            == (0x08000000u | (((w[0].address + 8) >> 2) & 0x3FFFFFFu))
+         && fastio->code[fastio->code_words - 1] == 0xAFB00018u;
+   }
+   check(ok, "Burning Road's Fast I/O takes the read routine's first two words");
+}
+
 static int unit(const char *serial)
 {
    const patch_manager_game_t *game = patch_manager_find(serial);
@@ -722,6 +750,7 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
    {
       patch_memory_test(ram, game);
       geometry_copies_test(game);
+      burning_road_fastio_test(game);
       geometry_perspective_test(ram, game);
    }
 
