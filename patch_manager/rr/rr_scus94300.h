@@ -3,6 +3,13 @@
 #ifndef RR_RR_SCUS94300_H
 #define RR_RR_SCUS94300_H
 
+/* The one routine the game loads a file with: a CdlFILE (its position on
+ * the disc in binary coded decimal, then its length) and where it goes.
+ * RR_LOADFILE_FRAME is the first word of it, which Fast I/O writes over
+ * and its code runs in its place */
+#define RRA_LOADFILE         0x800328a8
+#define RR_LOADFILE_FRAME    -0x28
+
 /* Code the patches call */
 #define RRA_VSYNC            0x8004e824
 #define RRA_PADREAD          0x8002e0bc

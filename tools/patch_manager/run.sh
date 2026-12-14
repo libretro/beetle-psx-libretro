@@ -48,6 +48,11 @@ $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
    -o tools/patch_manager/ff_xram_test tools/patch_manager/ff_xram_test.c
 ${RUN:-} tools/patch_manager/ff_xram_test
 
+# Ridge Racer's files read from the disc image, its code on the host
+$CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
+   -o tools/patch_manager/rr_fio_test tools/patch_manager/rr_fio_test.c
+${RUN:-} tools/patch_manager/rr_fio_test
+
 # Wipeout's Graphics Enhancements far scenery, its plain-C parts
 $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
    -o tools/patch_manager/wo_gfx_test tools/patch_manager/wo_gfx_test.c

@@ -418,6 +418,19 @@ static const patch_manager_value_t scus94300_geometry_values[] = {
    {"pgxp", "ON (PGXP)", 0, 0, 0, 0, 0, 0, 0, PATCH_MANAGER_GEOMETRY_PGXP}
 };
 
+/* Fast I/O: the game's files brought in from the disc image in one call,
+ * in place of the one routine it loads a file with. rr/rr_fio.c is the
+ * code and says how; the word it goes over is that routine's first,
+ * which names it */
+#include "rr/rr_fio_code.h"
+
+/* addiu $sp, $sp, -0x28 */
+#define RR_FIO_LOAD_OLD 0x27BDFFD8u
+
+static const patch_manager_write_t scus94300_fio_writes[] = {
+   {0x800328A8u, J(RR_FIO_CODE), RR_FIO_LOAD_OLD}
+};
+
 static const patch_manager_patch_t scus94300_patches[] = {
    {
       BEETLE_OPT(patch_scus94300_fps),
@@ -495,6 +508,28 @@ static const patch_manager_patch_t scus94300_patches[] = {
       COUNT(scus94300_geometry_code), 2,
       COUNT(scus94300_geometry_values),
       COUNT(scus94300_geometry_writes)
+   },
+   {
+      BEETLE_OPT(patch_scus94300_fastio),
+      "Fast I/O",
+      PM_FASTIO_INFO,
+      pm_on_values,
+      scus94300_fio_writes,
+      rr_fio_code,
+      RR_FIO_CODE,
+      RR_FIO_STATE,
+      RR_FIO_STATE,
+      NULL,
+      0,
+      COUNT(rr_fio_code),
+      RR_FIO_STATE_WORDS,
+      COUNT(pm_on_values),
+      COUNT(scus94300_fio_writes),
+      NULL, 0, 0,
+      PATCH_MANAGER_IMAGE_READ,
+      NULL, 0,
+      "enabled",
+      NULL, 0
    }
 };
 

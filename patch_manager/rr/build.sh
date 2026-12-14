@@ -54,6 +54,17 @@ build() {
    grep -E " (rr|rr_gal)$" "$T/rr_fps.sym" >> "$T/rr_gal.sym"
    python3 gen_gal.py "$T/rr_gal.bin" "$T/rr_gal.sym" > ${OUT}gal_code.h
    fi
+   if has fio; then
+   # the game's files read from the disc image: code of its own in patch
+   # memory, in place of the one routine it loads a file with
+   $CPP -include $H rr_fio.ld > "$T/rr_fio.ld"
+   $CC $F -c rr_fio.c -o "$T/rr_fio.o"
+   $CC $F -c rr_fio_stubs.S -o "$T/rr_fio_stubs.o"
+   $LD -EL -T "$T/rr_fio.ld" "$T/rr_fio_stubs.o" "$T/rr_fio.o" -o "$T/rr_fio.elf"
+   $OBJCOPY -O binary -j .text "$T/rr_fio.elf" "$T/rr_fio.bin"
+   $NM "$T/rr_fio.elf" > "$T/rr_fio.sym"
+   python3 gen_fio.py "$T/rr_fio.bin" "$T/rr_fio.sym" > ${OUT}fio_code.h
+   fi
    if has gfx; then
    # the course drawn twice as far: code of its own in patch memory
    $CC $F -c rr_gfx.c -o "$T/rr_gfx.o"
@@ -66,7 +77,7 @@ build() {
    fi
 }
 
-build scus94300 "" ""
+build scus94300 "" "" "fps gal gfx fio"
 build sces00001 PAL_ sces00001_
 build slps00001 JP_ slps00001_
 build slus90049 BONUS_ slus90049_ "fps gfx"

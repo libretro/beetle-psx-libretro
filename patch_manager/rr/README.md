@@ -9,6 +9,35 @@ follows, are in patch_manager.c and AGENTS.md. This file is what is known
 about the versions, how their addresses were found, and what is still
 open.
 
+
+## Fast I/O: the game's files from the disc image
+
+The game loads every file with one routine, `RRA_LOADFILE` (0x800328A8 on
+SCUS-94300). It is given a `CdlFILE` — four bytes of position on the disc
+in binary coded decimal, then the length in bytes — and where the file
+goes. It works out the sectors as `(length + 2047) >> 11`, calls
+`CdControl(CdlSetloc)` and then `CdRead(sectors, where, 0x80)`, waits,
+and gives the length back; it tries ten times over before giving up.
+
+Nothing in the tree had recorded it. It was found by logging the drive's
+read commands from the core and walking the console's stack at each one
+for return addresses in the game's own code: every read led through
+libcd and out to this routine. Its first word, `addiu $sp, $sp, -0x28`,
+is unique at that address in the executable.
+
+Fast I/O (patch_scus94300_fastio, one value `enabled`, default on) writes
+that word to lead into rr/rr_fio.c in patch memory at 0x80820000. The
+code turns the position into the sector the drive counts — minute and
+second times seventy-five, plus the sector, less the hundred and fifty
+the drive counts from — asks the core for that many whole sectors
+(PATCH_MANAGER_READ_PORT), and gives back the length the routine gives
+back. Where the core will not do it, the routine runs as ever by the word
+that was written over and the one after it.
+
+Checked against the drive: with Fast I/O on the game asks for sectors
+478, 238, 494, 502, 844, 941, 1010 and 1064 in that order, which are the
+sectors and the order the drive reads without it.
+
 ## The versions
 
 | Serial     | Disc                              | Executable        | Loads at   | Status |
