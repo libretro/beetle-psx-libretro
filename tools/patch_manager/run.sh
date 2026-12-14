@@ -59,6 +59,11 @@ $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} -I. \
    -o tools/patch_manager/geom_writes_test tools/patch_manager/geom_writes_test.c
 ${RUN:-} tools/patch_manager/geom_writes_test
 
+# Burning Road's view between ticks, its plain-C part
+$CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} -I. \
+   -o tools/patch_manager/br_camera_test tools/patch_manager/br_camera_test.c -lm
+${RUN:-} tools/patch_manager/br_camera_test
+
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 HOST="$(pwd)/$HOST"

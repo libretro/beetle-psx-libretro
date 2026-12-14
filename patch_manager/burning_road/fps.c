@@ -53,8 +53,10 @@ u32 br_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
    (br_call_fn = (fn), br_game_call((u32)(a0), (u32)(a1), (u32)(a2), \
       (u32)(a3)))
 
-#define BR_FPS_MAGIC 0x42524631u /* "BRF1" */
+#define BR_FPS_MAGIC 0x42524632u /* "BRF2" */
 #define BR_WAIT_LINES 507
+
+#include "camera.h"
 
 struct br_fps
 {
@@ -79,6 +81,12 @@ struct br_fps
    u32 count_count;     /* and count of it */
    u32 redraw;          /* a picture between ticks is being drawn, */
    u32 redraw_f;        /* this far between them (of 4096) */
+   /* the view without its steps (camera.h): what follows its angles and
+    * its place from its car, the angles it went on from (not round a
+    * turn), and the game's own a tick ago */
+   struct br_camera_track camera;
+   s32 camera_at[BR_CAMERA_SIGNALS];
+   s16 camera_ang[4];
 };
 
 extern struct br_fps br_state;
@@ -105,6 +113,13 @@ struct br_set
    u32 count_stage;
    u32 count_count;
    s32 car_y[16][4];    /* each car's four points' heights (its shadow) */
+   /* the view without its steps: 0 where it is not made from its angles
+    * about its car, 1 where it begins here, 2 where it goes on from the
+    * tick before; its angles and its place from its car (in 256ths),
+    * and its car's place */
+   u32 camera_on;
+   s32 camera[BR_CAMERA_SIGNALS];
+   s32 camera_car[3];
 };
 extern struct br_set br_sets[2];
 
@@ -224,7 +239,27 @@ static void br_set_between(u32 f)
          if (e > BR_CUT_POS || e < -BR_CUT_POS)
             d = BR_CUT_MAT;
       }
-      if (d < BR_CUT_MAT)
+      if (a->camera_on && b->camera_on == 2)
+      {
+         /* its angles and its place from its car as camera.h follows
+          * them, and its matrix made from those angles */
+         unsigned angle[3];
+         short matrix[9];
+         for (i = 0; i < 3; i++)
+         {
+            s32 turn  = br_lerp(a->camera[i], b->camera[i], f);
+            s32 place = br_lerp(a->camera[3 + i], b->camera[3 + i], f);
+            angle[i]  = (u32)turn & (BR_CAMERA_TURN_Q8 - 1u);
+            MODEL_ANG(BR_VIEW, i) = (s16)(((angle[i] + 128u) >> 8) & 4095u);
+            MODEL_POS(BR_VIEW, i) =
+               br_lerp(a->camera_car[i], b->camera_car[i], f)
+               + ((place + 128) >> 8);
+         }
+         br_camera_matrix(angle, matrix);
+         for (i = 0; i < 9; i++)
+            MODEL_MAT(BR_VIEW, i) = matrix[i];
+      }
+      else if (d < BR_CUT_MAT)
       {
          for (i = 0; i < 3; i++)
             MODEL_POS(BR_VIEW, i) = br_lerp(a->view_pos[i], b->view_pos[i], f);
@@ -538,6 +573,75 @@ static u32 br_between(u32 slot, u32 present, u32 env, u32 y, u32 f)
    return 1;
 }
 
+/* The view's car (the model its place is taken about) */
+#define BR_VIEW_ABOUT   V32(BR_VIEW + 80)
+/* the most the view's matrix is from camera.h's for its angles where the
+ * game made it from them (it is 9 at most there, from the game's own
+ * sines), and the most an angle or the place moves in a tick that goes
+ * on from the one before */
+#define BR_CAMERA_NEAR  16
+#define BR_CAMERA_TURNS 0x100
+#define BR_CAMERA_MOVES 0x200
+
+/* This tick's view for camera.h, once it is known whether the tick
+ * before was the one before (st.have_prev) */
+static void br_keep_camera(void)
+{
+   struct br_set *set = &br_sets[st.cur];
+   const struct br_set *was = &br_sets[st.cur ^ 1];
+   u32 about = BR_VIEW_ABOUT, i;
+   unsigned angle[3];
+   short matrix[9];
+   s32 now[BR_CAMERA_SIGNALS], on = 1;
+
+   set->camera_on = 0;
+   if (about < 0x80010000u || about >= 0x80200000u || (about & 3u))
+      return;
+   for (i = 0; i < 3; i++)
+   {
+      angle[i] = ((u32)MODEL_ANG(BR_VIEW, i) & 4095u) << 8;
+      set->camera_car[i] = MODEL_POS(about, i);
+   }
+   br_camera_matrix(angle, matrix);
+   for (i = 0; i < 9; i++)
+   {
+      s32 e = matrix[i] - set->view_mat[i];
+      if (e > BR_CAMERA_NEAR || e < -BR_CAMERA_NEAR)
+         return;
+   }
+   /* goes on from the tick before where that had it and nothing in it
+    * leapt: the angles from where they were, the short way round */
+   if (st.have_prev && was->camera_on)
+      on = 2;
+   for (i = 0; i < 3; i++)
+   {
+      s32 ang  = (s32)(angle[i] >> 8);
+      s32 turn = ((ang - st.camera_ang[i] + 2048) & 4095) - 2048;
+      s32 move;
+      now[3 + i] = set->view_pos[i] - set->camera_car[i];
+      move       = now[3 + i] - st.camera_at[3 + i];
+      if (turn > BR_CAMERA_TURNS || turn < -BR_CAMERA_TURNS
+            || move > BR_CAMERA_MOVES || move < -BR_CAMERA_MOVES)
+         on = 1;
+      now[i] = st.camera_at[i] + turn;
+      st.camera_ang[i] = (s16)ang;
+   }
+   if (on == 1)
+   {
+      for (i = 0; i < 3; i++)
+         now[i] = (s32)(angle[i] >> 8);
+      br_camera_track_begin(&st.camera, now);
+   }
+   else
+      br_camera_track_step(&st.camera, now);
+   for (i = 0; i < BR_CAMERA_SIGNALS; i++)
+   {
+      st.camera_at[i] = now[i];
+      set->camera[i]  = st.camera.br_camera_est_q8[i];
+   }
+   set->camera_on = (u32)on;
+}
+
 /* From fps.S after the tick's DrawSync(0), in a free section opened with 2 */
 void br_build(void)
 {
@@ -588,6 +692,7 @@ void br_build(void)
       br_keep_tick();
       st.have_prev = st.builds && tick == st.last_tick + 1;
       st.last_tick = tick;
+      br_keep_camera();
    }
    /* The next flip: a tick on. A tick is the wait's lines and what the
     * race does after its wait before it resets the counter, which is

@@ -20,6 +20,9 @@ reworked (see below).
   macro that `generate.py` passes per version.
 - `geometry.S`: Geometry Correction's guest code, the same for every
   version (see Geometry Correction).
+- `camera.h`: FPS Unlock's view between ticks, plain C that `fps.c`
+  includes and `tools/patch_manager/br_camera_test.c` checks on the
+  host (see "The view without its steps").
 - `generate.py`: the per-version address table, and the build. It
   compiles each guest file once per version and writes `burning_road.h`.
 - `burning_road.h`: generated, never edited by hand. Per version
@@ -344,6 +347,55 @@ picture for the core (`PATCH_MANAGER_GEOMETRY_PORT`), and after them the
 tick is projected once more as it is, the last thing before the race
 sends its own picture, so the game's picture is drawn with its own
 vertices and not with the last picture's between.
+
+### The view without its steps
+
+What was left uneven at 120 was the game's own view. Measured on the
+pictures between ticks (USA, a race from the menu): the game's time
+goes on 0.2586 of a tick a present to within 1%, every car moves every
+tick and the view's place keeps to its car. Its angles do not move
+evenly:
+
+- the view (routines at USA `0x8001d388` to `0x8001d994`, from
+  `0x8001e298`) is aimed from a place behind its car (the model at the
+  view's +80) at a point ahead of it, both turned with the car's own
+  angles, and its angles are taken from that line with a table of 1024
+  (`0x8001cd70`), its roll from the car's;
+- the car's pitch and roll come from the whole heights under its four
+  wheels over a short wheelbase. On a slope the pitch holds for three
+  or four ticks and then moves 3 to 5 of 4096 in one, and the view's
+  pitch, its place behind the car (its height by 4 to 6) and, in a
+  turn, its yaw move with it: 0, 12, 6, 11, 6, 16 of 4096 in six ticks
+  of one turn. One of 4096 is 0.26 of a pixel at the game's own size
+  (its screen is 170 away, `SetGeomScreen`).
+
+`camera.h` takes the steps out of the pictures between ticks. At each
+tick it follows the view's three angles and its place from its car at
+the speed each has had over the last four ticks, an eighth of the way
+back to the game's own number each tick, and never further from the
+game's than 4 of 4096 for an angle or 8 for the place: what holds
+still stays still, what moves in steps moves evenly, and what truly
+turns is followed no later than that band is wide. Nothing is shown
+later for it. The pictures take what follows k of the way from the
+tick before to this one, the place about the car's own place between
+the ticks, and the matrix is made from those angles in 256ths
+(`br_camera_matrix`: about Z by the roll, times about X by the pitch,
+times about Y by the yaw, as `0x8001d590` makes it from whole ones).
+
+It is used where the view is made that way: the model at +80 is one,
+and the game's matrix is `br_camera_matrix`'s for the game's angles to
+16 of 4096 (it is within 9 in a race; the game's sines differ a
+little). Elsewhere, and across a tick where an angle moved more than
+0x100 or the place more than 0x200, the view goes as before, place and
+matrix k of the way.
+
+Measured the same way with and without it (4000 pictures of the same
+race at 120): how much the view's turning changes from one picture to
+the next, as a root mean square in thousandths of a radian, went from
+0.34 to 0.16 for the pitch, 0.31 to 0.25 for the yaw and 0.28 to 0.17
+for the roll. On the slope above the pitch went from four pictures at
+-2.0 and four at +0.2 to every picture near -0.6. Main RAM is the same
+with and without it.
 
 ### Checked
 
