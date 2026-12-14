@@ -16,6 +16,29 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parent
 WIDESCREEN_CODE = 0x80824020
 SAVE_OVERWRITE_CODE = 0x80825020
+# FPS Unlock in patch memory: code, then the kept registers and the words
+# beside them, the state, and the stack (its top)
+FPS_CODE = 0x80840000
+FPS_REGS = 0x80848000
+FPS_STATE = 0x80830000
+FPS_STACK_TOP = 0x80860000
+FPS_TICK_LINES = 525
+FPS_LD = '''SECTIONS
+{
+  . = 0x%08x;
+  .text : { *(.text.entry) *(.text*) *(.rodata*) *(.data*) *(.sdata*) *(.bss*) *(.sbss*) }
+  br_regs = 0x%08x;
+  br_game_sp = br_regs + 34 * 4;
+  br_call_fn = br_game_sp + 4;
+  br_call_sp = br_game_sp + 8;
+  br_call_ra = br_game_sp + 12;
+  br_state = 0x%08x;
+  br_sets = br_state + 0x400;
+  br_stack_top = 0x%08x;
+  ASSERT(. <= br_regs, "FPS Unlock's code runs into its registers")
+  /DISCARD/ : { *(.reginfo) *(.MIPS.abiflags) *(.pdr) *(.comment) *(.gnu.attributes) }
+}
+''' % (FPS_CODE, FPS_REGS, FPS_STATE, FPS_STACK_TOP)
 ROAD_OLD = 0x8FA40358            # lw a0, 0x358(sp)
 ROAD_NEW = 0x3404166E            # li a0, 0x166e
 
@@ -44,6 +67,46 @@ VERSIONS = {
         'menus': (0x800314c4, 0x80031648, 0x80031810, 0x80031cb8,
                   0x80031d70, 0x80031e20, 0x80039ac0),
         'card': (0x8004419c, 0x800441d8),
+        # FPS Unlock: the race's DrawSync site, the routines and globals it uses
+        'fps_gp_offsets': (572, 1324, 1332, 972),
+        'fps': {
+            'BR_VIEW': 0x800c54c0,
+            'BR_MODEL_MATRIX': 0x800180fc,
+            'BR_RACE_TICK': 0x8005a7cc,
+            'BR_OBJECTS': 0x8005a988,
+            'BR_IN_VIEW': 0x80017fec,
+            'BR_TURN_MODEL': 0x80022560,
+            'BR_CAR_PICK': 0x80030210,
+            'BR_CAR_PART': 0x800297f4,
+            'BR_VIEW_MODEL': 0x8001bfd4,
+            'BR_CAR_COUNT': 0x8005a864,
+            'BR_PLAYER_ON': 0x8005a8ec,
+            'BR_CARS': 0x800cdcac,
+            'BR_VIEW_MODEL_ON': 0x8005a8a4,
+            'BR_VIEW_CAR': 0x8005aab4,
+            'BR_VIEW_MODEL_ARG': 0x800b54c0,
+            'BR_GP': 0x8005a5a0,
+            'BR_SYNC_SITE': 0x8004121c,
+            'BR_DRAWSYNC': 0x80048c18,
+            'BR_CLEAROTAGR': 0x80049084,
+            'BR_PUTDRAWENV': 0x800491f0,
+            'BR_TICK_DRAW2': 0x800202d8,
+            'BR_TICK_DRAW3': 0x8003d2f4,
+            'BR_VIEW0': 0x8003f2d8,
+            'BR_VIEW1A': 0x8003efb4,
+            'BR_VIEW1B': 0x8003f6fc,
+            'BR_VIEW2A': 0x8003f068,
+            'BR_VIEW2B': 0x8003fe34,
+            'BR_TICK_DRAW4': 0x8003dcb0,
+            'BR_TICK_DRAW6': 0x800285e4,
+            'BR_TICK_DRAW7': 0x80023284,
+            'BR_TICK_DRAW8': 0x80031238,
+            'BR_TICK_DRAW9': 0x8003db14,
+            'BR_VIEW_MODE': 0x8005aad8,
+            'BR_TICK_DRAW9_ON': 0x8005a840,
+            'BR_TICK_DRAW9_MODE': 0x8005a9e8,
+            'BR_QUALIFY_ON': 0x8005a868,
+        },
         # libetc VSync()'s wait for the count of vertical blanks
         'vsync_loop': (0x80045064, (
             0x8fa20010, 0x00000000, 0x2442ffff, 0xafa20010, 0x8fa20010,
@@ -74,6 +137,46 @@ VERSIONS = {
         'menus': (0x80031458, 0x800315dc, 0x800317a4, 0x80031c4c,
                   0x80031d04, 0x80031db4, 0x80039940),
         'card': (0x80043f94, 0x80043fd0),
+        # FPS Unlock: the race's DrawSync site, the routines and globals it uses
+        'fps_gp_offsets': (564, 1316, 1324, 964),
+        'fps': {
+            'BR_VIEW': 0x800c5280,
+            'BR_MODEL_MATRIX': 0x80018218,
+            'BR_RACE_TICK': 0x8005a58c,
+            'BR_OBJECTS': 0x8005a748,
+            'BR_IN_VIEW': 0x80018108,
+            'BR_TURN_MODEL': 0x8002267c,
+            'BR_CAR_PICK': 0x800301b4,
+            'BR_CAR_PART': 0x80029884,
+            'BR_VIEW_MODEL': 0x8001c0f0,
+            'BR_CAR_COUNT': 0x8005a624,
+            'BR_PLAYER_ON': 0x8005a6ac,
+            'BR_CARS': 0x800cda6c,
+            'BR_VIEW_MODEL_ON': 0x8005a664,
+            'BR_VIEW_CAR': 0x8005a874,
+            'BR_VIEW_MODEL_ARG': 0x800b5280,
+            'BR_GP': 0x8005a368,
+            'BR_SYNC_SITE': 0x80041020,
+            'BR_DRAWSYNC': 0x800489fc,
+            'BR_CLEAROTAGR': 0x80048e68,
+            'BR_PUTDRAWENV': 0x80048fd4,
+            'BR_TICK_DRAW2': 0x800203f4,
+            'BR_TICK_DRAW3': 0x8003d174,
+            'BR_VIEW0': 0x8003f0dc,
+            'BR_VIEW1A': 0x8003edb8,
+            'BR_VIEW1B': 0x8003f500,
+            'BR_VIEW2A': 0x8003ee6c,
+            'BR_VIEW2B': 0x8003fc38,
+            'BR_TICK_DRAW4': 0x8003dad0,
+            'BR_TICK_DRAW6': 0x80028674,
+            'BR_TICK_DRAW7': 0x800233a0,
+            'BR_TICK_DRAW8': 0x800311cc,
+            'BR_TICK_DRAW9': 0x8003d934,
+            'BR_VIEW_MODE': 0x8005a898,
+            'BR_TICK_DRAW9_ON': 0x8005a600,
+            'BR_TICK_DRAW9_MODE': 0x8005a7a8,
+            'BR_QUALIFY_ON': 0x8005a628,
+        },
         # libetc VSync()'s wait for the count of vertical blanks
         'vsync_loop': (0x80044e48, (
             0x8fa20010, 0x00000000, 0x2442ffff, 0xafa20010, 0x8fa20010,
@@ -106,6 +209,46 @@ VERSIONS = {
         # Its save routine already skips the create-and-reopen when the
         # save exists; only the failed write leaves a descriptor open.
         'card': (None, 0x80045784),
+        # FPS Unlock: the race's DrawSync site, the routines and globals it uses
+        'fps_gp_offsets': (656, 1416, 1424, 1056),
+        'fps': {
+            'BR_VIEW': 0x800c6b30,
+            'BR_MODEL_MATRIX': 0x800180f4,
+            'BR_RACE_TICK': 0x8005be34,
+            'BR_OBJECTS': 0x8005bff4,
+            'BR_IN_VIEW': 0x80017fe4,
+            'BR_TURN_MODEL': 0x80022554,
+            'BR_CAR_PICK': 0x80030304,
+            'BR_CAR_PART': 0x800298e8,
+            'BR_VIEW_MODEL': 0x8001bfcc,
+            'BR_CAR_COUNT': 0x8005becc,
+            'BR_PLAYER_ON': 0x8005bf54,
+            'BR_CARS': 0x800cf31c,
+            'BR_VIEW_MODEL_ON': 0x8005bf0c,
+            'BR_VIEW_CAR': 0x8005c124,
+            'BR_VIEW_MODEL_ARG': 0x800b6b30,
+            'BR_GP': 0x8005bbb4,
+            'BR_SYNC_SITE': 0x80042090,
+            'BR_DRAWSYNC': 0x8004a268,
+            'BR_CLEAROTAGR': 0x8004a6d4,
+            'BR_PUTDRAWENV': 0x8004a840,
+            'BR_TICK_DRAW2': 0x800202cc,
+            'BR_TICK_DRAW3': 0x8003dd40,
+            'BR_VIEW0': 0x8003fd24,
+            'BR_VIEW1A': 0x8003fa00,
+            'BR_VIEW1B': 0x80040148,
+            'BR_VIEW2A': 0x8003fab4,
+            'BR_VIEW2B': 0x80040880,
+            'BR_TICK_DRAW4': 0x8003e6fc,
+            'BR_TICK_DRAW6': 0x800286d8,
+            'BR_TICK_DRAW7': 0x80023278,
+            'BR_TICK_DRAW8': 0x8003132c,
+            'BR_TICK_DRAW9': 0x8003e560,
+            'BR_VIEW_MODE': 0x8005c148,
+            'BR_TICK_DRAW9_ON': 0x8005bea8,
+            'BR_TICK_DRAW9_MODE': 0x8005c054,
+            'BR_QUALIFY_ON': 0x8005bed0,
+        },
         # libetc VSync()'s wait for the count of vertical blanks
         'vsync_loop': (0x800466b4, (
             0x8fa20010, 0x00000000, 0x2442ffff, 0xafa20010, 0x8fa20010,
@@ -174,6 +317,36 @@ def build(tool, stem, address, entry, defs, tmp):
     return [w[0] for w in struct.iter_unpack('<I', data)], symbols
 
 
+def build_fps(tool, defs, tmp):
+    cflags = ['-Os', '-march=r3000', '-mabi=32', '-msoft-float', '-mno-abicalls', '-fno-pic',
+              '-G0', '-ffreestanding', '-fno-builtin', '-fno-unwind-tables',
+              '-fno-asynchronous-unwind-tables', '-fno-strict-aliasing', '-Wall', '-Wextra', '-Werror']
+    objs = []
+    for stem, suffix in (('fps', '.S'), ('fps', '.c')):
+        obj = str(Path(tmp) / (stem + suffix + '.o'))
+        u = 'u' if suffix == '.c' else ''
+        tool('gcc', *cflags, *[f'-D{k}=0x{a:08x}{u}' for k, a in sorted(defs.items())],
+             '-c', ROOT / (stem + suffix), '-o', obj)
+        objs.append(obj)
+    ld = Path(tmp) / 'fps.ld'
+    ld.write_text(FPS_LD)
+    elf = str(Path(tmp) / 'fps.elf')
+    binary = Path(tmp) / 'fps.bin'
+    tool('ld', '-T', str(ld), '-e', 'br_entry_sync', *objs, '-o', elf)
+    tool('objcopy', '-O', 'binary', '-j', '.text', elf, binary)
+    syms = tool('nm', '-S', '--defined-only', elf, capture_output=True, text=True).stdout
+    symbols, end = {}, FPS_CODE
+    for row in syms.splitlines():
+        f = row.split()
+        if len(f) >= 3 and f[-2] in 'tT':
+            symbols[f[-1]] = int(f[0], 16)
+            if len(f) == 4:
+                end = max(end, int(f[0], 16) + int(f[1], 16))
+    data = binary.read_bytes()
+    data = data[:max(end - FPS_CODE, len(data.rstrip(b'\0')) + 3 & ~3)]
+    return [w[0] for w in struct.iter_unpack('<I', data)], symbols
+
+
 def array(name, words):
     lines = [f'static const uint32_t {name}[] = {{']
     for i in range(0, len(words), 6):
@@ -216,7 +389,9 @@ def main():
             found = word_at(version, pc)
             assert found == word, (version, hex(pc), hex(found), hex(word))
 
-    lines = ['/* Generated by generate.py from widescreen.c and save_overwrite.c. */', '']
+    lines = ['/* Generated by generate.py from widescreen.c, save_overwrite.c, fps.S and fps.c. */', '',
+             f'#define BURNING_ROAD_FPS_CODE 0x{FPS_CODE:08x}u',
+             f'#define BURNING_ROAD_FPS_STATE 0x{FPS_STATE:08x}u', '']
     for version, v in VERSIONS.items():
         prefix = f'burning_road_{version}'
         # ready: the SetGeomOffset call (a JAL) the executable is loaded with
@@ -231,6 +406,24 @@ def main():
         lines.append(f'#define BURNING_ROAD_{version.upper()}_LOOP_VSYNC 0x{loop_pc:08x}u')
         lines.append('')
         lines += array(prefix + '_loop_vsync', list(loop_words))
+        fd = dict(v['fps'])
+        # the tick's buffer index, draw and display environments and table,
+        # at $gp offsets that differ between the versions
+        for name, off in zip(('BR_BUFFER', 'BR_DRAWENV_AT', 'BR_DISPENV_AT', 'BR_OT_AT'),
+                             v['fps_gp_offsets']):
+            fd[name] = fd['BR_GP'] + off
+        fd.update({'BR_SYNC_RET': fd['BR_SYNC_SITE'] + 8, 'BR_TICK_LINES': FPS_TICK_LINES,
+                   'BR_CAR_MODEL': v['defs']['BR_CAR_PREVIEW'], 'BR_CAR_SIZE': 0x114,
+                   'BR_SUBMIT_SITE': v['race'][2], 'BR_WIDE_STATE': 0x80820000,
+                   'BR_RACE_BEGIN': v['defs']['BR_RACE_BEGIN'],
+                   'BR_DRAW_OT': v['defs']['BR_DRAW_OT'],
+                   'BR_QUALIFY_TEXT': v['defs']['BR_QUALIFY_TEXT']})
+        check(version, fd['BR_SYNC_SITE'], jal(fd['BR_DRAWSYNC']))
+        with TemporaryDirectory(prefix='burning-road-mips-') as tmp:
+            fwords, fsyms = build_fps(tool, fd, tmp)
+        lines += array(prefix + '_fps_code', fwords)
+        lines += writes(prefix + '_fps_writes',
+                        [(fd['BR_SYNC_SITE'], jal(fsyms['br_entry_sync']), jal(fd['BR_DRAWSYNC']))])
         road = []
         for pc in v['road']:
             check(version, pc, ROAD_OLD)

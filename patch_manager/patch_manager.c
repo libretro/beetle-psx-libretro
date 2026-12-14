@@ -193,6 +193,7 @@ static const patch_manager_value_t pm_on_values[] = {
    {"enabled", "ON", 0, 0, 0, 0, 0}
 };
 
+
 /* PATCH_MANAGER_WIDESCREEN: the core's widescreen aspects (its 21:9 is
  * 64:27), as 4:3 over the aspect in Q16 */
 static const patch_manager_value_t pm_widescreen_values[] = {
@@ -1453,8 +1454,52 @@ BURNING_ROAD_WAITS(us, US)
 BURNING_ROAD_WAITS(eu, EU)
 BURNING_ROAD_WAITS(jp, JP)
 
+#define BR_FPS_INFO \
+   "Presents races at up to 120 fps with the game's own timing kept: " \
+   "pictures between the game's ticks are drawn by its own routines."
+
+/* On a PAL console: its own rate and the multiples the stock time is
+ * tested at (the lane's PAL list) */
+static const patch_manager_value_t burning_road_fps_values_pal[] = {
+   {"49.76",  "49.76fps",  2, 0,   0,      0, 0, 0, 0},
+   {"50",     "50fps",     2, 0,   50000,  0, 0, 0, 0},
+   {"75",     "75fps",     3, 0,   75000,  0, 0, 3, 2},
+   {"99.52",  "99.52fps",  4, 120, 0,      0, 0, 0, 0},
+   {"100",    "100fps",    4, 0,   100000, 0, 0, 2, 1}
+};
+
+static const patch_manager_value_t burning_road_fps_values[] = {
+   {"59.83",  "59.83fps",  2, 0,   0,      0, 0, 0, 0},
+   {"60",     "60fps",     2, 0,   60000,  0, 0, 0, 0},
+   {"119.65", "119.65fps", 4, 120, 0,      0, 0, 0, 0},
+   {"119.88", "119.88fps", 4, 0,   119880, 0, 0, 0, 0},
+   {"120",    "120fps",    4, 0,   120000, 0, 0, 0, 0}
+};
+
 #define BURNING_ROAD_PATCHES(v, V) \
 static const patch_manager_patch_t burning_road_##v##_patches[] = { \
+   { \
+      BEETLE_OPT(patch_burning_road_fps), \
+      "FPS Unlock", \
+      BR_FPS_INFO, \
+      burning_road_fps_values, \
+      burning_road_##v##_fps_writes, \
+      burning_road_##v##_fps_code, \
+      BURNING_ROAD_FPS_CODE, \
+      BURNING_ROAD_FPS_STATE, \
+      BURNING_ROAD_FPS_STATE, \
+      NULL, 0, \
+      COUNT(burning_road_##v##_fps_code), 32, \
+      COUNT(burning_road_fps_values), \
+      COUNT(burning_road_##v##_fps_writes), \
+      NULL, 0, 0, \
+      PATCH_MANAGER_STOCK_TIME | PATCH_MANAGER_FPS_TYPE, \
+      burning_road_fps_values_pal, COUNT(burning_road_fps_values_pal), \
+      NULL, \
+      NULL, 0, \
+      NULL, 0, \
+      {BURNING_ROAD_##V##_READY, 0x04000000u} \
+   }, \
    { \
       BEETLE_OPT(patch_burning_road_road), \
       "Road Texture Correction", \
@@ -1571,6 +1616,7 @@ static const patch_manager_value_t lane_time_values_pal[] = {
    {"99.52",  "99.52fps",  4, 120, 0,      0, 0, 0, 0},
    {"100",    "100fps",    4, 0,   100000, 0, 0, 2, 1}
 };
+
 
 /* The PAL list of an FPS unlock, for either FPS type: the console's own
  * 50 (49.76) is the pace of the pictures at 30 too, as the game's menus

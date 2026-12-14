@@ -188,118 +188,102 @@ running game. Nothing else compensates for 50 Hz: the matched routines'
 constants are the same as the USA's apart from screen positions, sprite
 numbers and a few timers.
 
-## FPS Unlock: what is known (not built yet)
+## FPS Unlock
 
-FPS Unlock is to work as Ridge Racer's and Final Fantasy VII's minigames
-do: the game keeps the console's own time (`PATCH_MANAGER_STOCK_TIME`),
-so its 507-line tick, its pad reads and everything it counts stay as
-they are, and the patch draws pictures between two ticks in free
-sections with the game's own routines, the view and the cars
-interpolated, which the core presents (`PATCH_MANAGER_PICTURE_PORT`).
-An option FPS Unlock Type, Interpolated (the default) or Real, is to
-choose this or a real 60-tick game. USA addresses below; `$gp` is
-0x8005a5a0 (Europe 0x8005a368, Japan 0x8005bbb4), and the game reads
-many globals through it.
+Interpolated, for all three versions: NTSC 59.83, 60, 119.65, 119.88 and
+120; PAL 49.76, 50, 75, 99.52 and 100 (the stock-time list the lane
+tests). The patch has `PATCH_MANAGER_STOCK_TIME` and
+`PATCH_MANAGER_FPS_TYPE`: the game keeps the console's own time, and
+the core's FPS Unlock Type option applies (Real is not done for this
+game; it runs as Interpolated). Code in patch memory: `fps.S` (the
+entry) and `fps.c` (the builder), built per version by `generate.py`
+(code at 0x80840000, the kept registers at 0x80848000, the state at
+0x80830000 with the two ticks' sets 0x400 after it, the stack below
+0x80860000).
 
-### The race's loop (0x80040f90 .. 0x80041450)
+### The race's loop (USA addresses; `generate.py` has every version's)
 
 Each pass is one tick:
 
-1. `SetSp(0x1f8003fc)`: the tick runs on a stack in the scratchpad.
-2. The pad (0x80011a20), then 0x800135d8, the tick's buffers (the one
-   at `$gp+572`, 0x8005a7dc, flipped at the pass's end): the draw
-   environment (`$gp+1324`), the display environment (`$gp+1332`), the
-   ordering table (`$gp+972`, 0x800b9948 + buffer x 0x5dc0, 0x1770
-   entries) and the primitive cursor (`$gp+680`, 0x8005a848). Buffer 0
-   draws at y 240 and shows y 0; buffer 1 the other way round (draw
-   environments 0x800cd72c and 0x800cd788, display environments
-   0x800cd7e4 and 0x800cd7f8, 320 x 240 each).
-3. `ClearOTagR(ot, 0x1770)`, then the tick: logic and drawing mixed.
-   Calls that only reach logic (no primitive, no projection):
-   0x80026af0, 0x8002ea64, 0x8002ecec, 0x8003068c, 0x800289f0 (some
-   modes), 0x80030d9c, 0x8003f1bc, 0x800404d4, 0x8003da70. Calls that
-   draw: 0x8002ccac (calls the car model drawing 0x8001a454), 0x80026758,
-   0x800202d8 (the track, 0x80020464), 0x8003d2f4, the view mode's
-   (0x8003f2d8; 0x8003efb4 and 0x8003f6fc; 0x8003f068 and 0x8003fe34),
-   0x8003dcb0 (the HUD), 0x8002401c, 0x800285e4, 0x80023284, 0x80031238
-   and 0x8003db14. Whether each drawing routine also moves anything is
-   still to be checked, by redrawing a tick and comparing.
-4. The sound tick (0x8002e3e0) and 0x8002f0bc. Sounds the tick asks for
-   (0x8002e284, 0x8002e300) only go into a queue in RAM (0x800b57d0, 24
-   entries) that the sound tick plays, so a redraw in a free section
-   that puts RAM back plays nothing.
-5. `DrawSync(0)` (jal at 0x8004121c), then the wait: `GetRCnt(1)` until
-   it reads 507 lines (0x80041258).
-6. `PutDispEnv` of the display environment the tick before drew into
-   (0x800492ec; the flip), the qualifying text, the pause, `PutDrawEnv`
-   (0x800491f0) and `DrawOTag` of this tick's table (0x8004917c), then
-   0x80030f38, which resets root counter 1.
+1. `SetSp(0x1f8003fc)` (the tick runs on a scratchpad stack), the pad,
+   and 0x800135d8, the tick's buffers: the buffer index, the draw and
+   display environments, the ordering table (0x1770 entries) and the
+   primitive cursor 0x8005a848. The game reaches them through `$gp`
+   (USA 0x8005a5a0 + 572, 1324, 1332, 972; Europe 0x8005a368 + 564, 1316,
+   1324, 964; Japan 0x8005bbb4 + 656, 1416, 1424, 1056: the offsets
+   differ between versions). Buffer 0 draws at y 240 and shows y 0, and
+   the other way round.
+2. `ClearOTagR`, then the tick: logic and drawing mixed (below).
+3. The sound tick. Sounds the tick asks for (0x8002e284, 0x8002e300)
+   only go into a queue in RAM (0x800b57d0) that the sound tick plays, so
+   a redraw in a free section that puts RAM back plays nothing.
+   0x80013b3c drives the CD (the music) and is never run again.
+4. `DrawSync(0)` (jal at 0x8004121c), then the wait: `GetRCnt(1)` until
+   507 lines (0x80041258).
+5. `PutDispEnv` (the flip), the qualifying text, the pause,
+   `PutDrawEnv`, `DrawOTag` (through Widescreen's code when it is in),
+   and 0x80030f38, which resets root counter 1.
 
-So a tick's picture is drawn after its wait and shown from the next
-tick's flip, about 507 lines later; the tick period is the 507 lines
-plus the few after the wait. At tick t's `DrawSync` the states of ticks
-t-1 and t are both known, and the presents between flip t and flip t+1
-are the ones between them, as with the snowboard.
+A tick's picture is drawn after its wait and shown from the next tick's
+flip. **The game tears**: the flip lands in the middle of a scan, at a
+row that drifts by about 16 a field, because a tick is not a whole
+number of fields. With FPS Unlock every present is a whole picture, so
+the tear is gone.
 
-### First redraws (local build, not in the tree)
+### What the redraw draws
 
-A first build of the hook and builder (the jal at 0x8004121c pointed at
-code in patch memory that runs the game's `DrawSync` as called, then a
-free section) redraws a tick into picture slots at 60 fps. What it
-showed:
+Each drawing routine was run alone from a tick's own state (in a free
+section, RAM put back between them), and the words it changed were
+listed. What the redraw calls, in the tick's order:
 
-- **The game tears.** With FPS Unlock off, every field the core shows
-  differs from the one before, by a band of rows that drifts by about 16
-  rows a field (0..134, 119..239, 0..118, 103..239, ...): the flip
-  (`PutDispEnv` after the 507-line wait) lands in the middle of a scan,
-  and a tick (the wait and the lines after it) is not a whole number of
-  fields. Pictures in slots cover whole presents, so with FPS Unlock on
-  the tear is gone: at 60 the two presents of a tick were both slots.
-- **The slots work.** The hook, the game's `DrawSync` run as at the site,
-  the free section, `SAVE`/`SHOW` over the display area the coming flip
-  shows (drawn with the other buffer's draw environment), and the
-  presents worked out from root counter 1 (507 less its count, at the
-  console's lines a field) all held: every present had a picture.
-- **0x8002ccac is not drawing alone.** For each car (the count at
-  0x8005a964; records of 0x114 bytes from 0x800cdcac, each with four
-  points at +0x58 that move with the car) it copies the record to the
-  scratchpad, runs 0x8002ce70 on it (the car's step: one of the routines
-  whose constants PAL changes) and copies it back, then 0x80028840; only
-  after the loop does it draw the player's car (0x8001a454 with the car
-  at 0x800cdcd0, 0x800297f4 for its extra part). A redraw that calls it
-  runs a car step again, so its pictures show the tick after: the first
-  redraw matched the game's own pictures of a later tick, row for row,
-  apart from the lap time (rows 68 to 76).
-- The CD calls 0x80013b3c makes (CdControl: the music) are left out of
-  any redraw.
+- **The cars**, without their step. 0x8002ccac runs each car's step
+  (0x8002ce70, on a copy of the 0x114-byte record from 0x800cdcac) and
+  the step draws the car at its end; the player's car is drawn after
+  the loop. The redraw does what those ends do, per car: 0x80030210
+  with the record's halfword at +154, the model at +36 through 0x8001a454,
+  and 0x800297f4 (model, record + 68, record + 164) when the flag at +88
+  of the object at +40 has bit 2. The player's car (the first record,
+  while 0x8005a8ec says there is one) comes last.
+- **The race's object list** (first node at 0x8005a988; a node's next
+  at +4, type at +8, model at +12), without what the handlers move:
+  types 1, 4 and 6 (traffic and cars) drawn when 0x80017fec says the
+  model is in view, with 0x80030210 of the halfword at +30; type 2 with
+  the one at +34; type 5 (models that turn, such as the windmills)
+  through 0x80022560 with the one at +16.
+- The routines that only draw: the track (0x800202d8), 0x8003d2f4, the
+  view mode's routines, the HUD (0x8003dcb0), 0x800285e4, 0x80023284,
+  0x80031238, 0x8003db14 (when the game calls it) and the qualifying
+  text.
+- The view car's model, as 0x8002401c draws it (without its counters).
 
-So the redraw has to call the cars' drawing without their step: the
-player's car through 0x8001a454 as 0x8002ccac calls it, and the other
-cars wherever the tick draws them (one of 0x80026758, 0x8002401c or
-0x800285e4, all of which reach the model renderers). Each of the other
-"drawing" routines is to be checked the same way, by its writes to the
-records.
+A redraw of a tick with nothing interpolated matched the game's own
+pictures, row for row, over a hundred fields with traffic about.
 
-### The plan
+### Between two ticks
 
-- A hook on the `jal DrawSync` at 0x8004121c: the game's `DrawSync(0)`
-  as called, then, in a free section that puts RAM, scratchpad and GTE
-  back, for each present k between the coming flip and the next: the
-  view and the cars set k/P of the way from tick t-1 to tick t, the
-  tick's table cleared, the tick's drawing routines run again into it,
-  and the table drawn into a picture slot over the area the coming flip
-  shows, scheduled k presents after the flip.
-- The flip's present from the counter: the presents now (the picture
-  port's read) plus the lines still to wait (507 less root counter 1)
-  at the console's lines a field (263 NTSC, 313 PAL) and the setting's
-  presents a field.
-- First step: redraw tick t unchanged and compare it with the game's own
-  picture of tick t. That shows the drawing routines are all there and
-  move nothing. Then the view, then the cars, from RAM diffs between
-  ticks.
-- Real (FPS Unlock Type): the tick every half period, every per-tick
-  step halved. PAL does not show how (see above); the per-tick
-  quantities have to be found.
+At each tick's `DrawSync` the builder keeps the tick's state: the view
+(a model at 0x800c54c0: place at +8, angles at +24, matrix at +32) and
+every model the redraw draws, by address (place and angles; the model
+drawing makes the matrix from the angles). For each present between
+the coming flip and the next it sets the view and every model k of the
+way from the tick before to this tick (angles the short way round;
+nothing that moved further than 0x2000 or turned more than 0x200 in a
+tick, which is a reset), rebuilds the view's matrix with the game's
+own 0x800180fc, and redraws. The presents come from root counter 1:
+507 less its count, at the console's lines a field (263, PAL 313), give
+the coming flip; the next one follows 525 lines on. The ticks take
+turns with slots 0..7 and 8..15.
+
+### Checked
+
+- The game is the same: RAM after the same number of fields from a race
+  state is byte for byte the RAM without the patch, the hook's word
+  apart (USA at 60 and 119.65, Europe at 99.52).
+- Driven with the GL renderer, two laps to the results, the replay and
+  the next race: USA at 60 with Widescreen 16:9, Japan at 120 with 21:9,
+  Europe at 100. At 120 every present is a new picture.
+- Not done: Real (FPS Unlock Type); the car's extra part (0x800297f4) is
+  drawn where the tick left it; the lap time shows the tick's.
 
 ## Testing
 

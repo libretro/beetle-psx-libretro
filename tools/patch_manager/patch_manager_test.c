@@ -484,11 +484,26 @@ static uint32_t unit_param(const patch_manager_patch_t *p,
 
 /* Burning Road has direct road writes and two patches with guest code.
  * Losing the mapping must remove the latter without losing the settings. */
+static const patch_manager_patch_t *patch_named(
+      const patch_manager_game_t *game, const char *suffix)
+{
+   unsigned i;
+   size_t n = strlen(suffix);
+   for (i = 0; i < game->num_patches; i++)
+   {
+      size_t k = strlen(game->patches[i].key);
+      if (k >= n && !strcmp(game->patches[i].key + k - n, suffix))
+         return &game->patches[i];
+   }
+   return NULL;
+}
+
 static void patch_memory_test(uint8_t *ram, const patch_manager_game_t *game)
 {
-   const patch_manager_patch_t *road = &game->patches[0];
-   const patch_manager_patch_t *wide = &game->patches[1];
-   const patch_manager_patch_t *save = &game->patches[2];
+   const patch_manager_patch_t *road = patch_named(game, "_road");
+   const patch_manager_patch_t *wide = patch_named(game, "_widescreen");
+   const patch_manager_patch_t *save = patch_named(game, "_save_overwrite");
+   const unsigned save_index = (unsigned)(save - game->patches);
    uint32_t lo[2], len[2];
    unsigned i;
 
@@ -497,8 +512,10 @@ static void patch_memory_test(uint8_t *ram, const patch_manager_game_t *game)
    patch_manager_set_memory(NULL, 0);
    for (i = 0; i < game->num_patches; i++)
    {
-      plant(ram, &game->patches[i]);
-      patch_manager_select(i, game->patches[i].values[0].value);
+      const patch_manager_patch_t *p = &game->patches[i];
+      plant(ram, p);
+      if (p == road || p == wide || p == save)
+         patch_manager_select(i, p->values[0].value);
    }
    set_ready(ram, &wide->ready, 1);
    memcpy(before, ram, RAM_SIZE);
@@ -522,7 +539,7 @@ static void patch_memory_test(uint8_t *ram, const patch_manager_game_t *game)
          && !patch_manager_widescreen_scale && !patch_manager_widescreen_project()
          && !patch_manager_free_ranges(lo, len, 2),
          "a short mapping restores the hooks and clears the active projection");
-   patch_manager_select(2, NULL);
+   patch_manager_select(save_index, NULL);
    patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
    check(frame(ram) && sites_are(ram, wide, 1) && sites_are(ram, save, 0)
          && sites_are(ram, road, 1) && !patch_manager_widescreen_project(),
