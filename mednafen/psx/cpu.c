@@ -714,15 +714,25 @@ static void cpu_put_back_ram(bool close)
          continue;
       if (memcmp(live, kept, 0x1000))
       {
-         uint32_t offset;
-         /* Only the words put back change: the cache keeps the rest. */
+         uint32_t offset, lo = 0x1000, hi = 0;
+         /* Only the words that differ are written and refreshed in the
+          * cache, and only their span is code to compile again. */
          for (offset = 0; offset < 0x1000; offset += 4)
-            if (memcmp(live + offset, kept + offset, 4))
-               cpu_refresh_cached_word(0x80000000u | (a + offset), kept + offset);
-         memcpy(live, kept, 0x1000);
+         {
+            uint32_t live_word, kept_word;
+            memcpy(&live_word, live + offset, 4);
+            memcpy(&kept_word, kept + offset, 4);
+            if (live_word == kept_word)
+               continue;
+            memcpy(live + offset, &kept_word, 4);
+            cpu_refresh_cached_word(0x80000000u | (a + offset), kept + offset);
+            if (offset < lo)
+               lo = offset;
+            hi = offset + 4;
+         }
 #ifdef HAVE_LIGHTREC
          if (lightrec_state)
-            lightrec_invalidate(lightrec_state, 0x80000000u | a, 0x1000);
+            lightrec_invalidate(lightrec_state, 0x80000000u | (a + lo), hi - lo);
 #endif
       }
    }
