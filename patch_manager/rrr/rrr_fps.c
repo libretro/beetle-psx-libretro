@@ -154,9 +154,25 @@ struct rr_fps
    s32 map_live[NUM_CARS + 1][6];
    /* the ordering tables before the gauges drew */
    u32 table[OT_HALF];
+#ifdef RRA_REAL_PHASE
+   u32 real;      /* the Real type's race: the handler runs every loop, a
+                     tick of the game's a vertical blank */
+#endif
 };
 
 extern struct rr_fps rr;
+#ifdef RRA_REAL_PHASE
+/* The Real type (rrr_<serial>_real_code.h, made by real/; only where the
+ * version's header names its phase, so the others' code stays as it was),
+ * in the state's last two words: nonzero while its words are in (one of
+ * them), and its race tick's phase, 1 on the ticks the race's own counts
+ * move */
+typedef char rr_fps_fits_real[sizeof(struct rr_fps)
+      <= (RRA_REAL_PHASE - RRA_FPS_STATE) - 4 ? 1 : -1];
+#define REAL_ON    (*(volatile u32 *)(RRA_REAL_PHASE - 4))
+#define REAL_PHASE (*(volatile u32 *)RRA_REAL_PHASE)
+#define RAND_SEED  (*(volatile u32 *)RRA_RAND_SEED)
+#endif
 
 /* Galaxian, played while the game loads (0x8003c6c8): a tick a field, its
  * frame (0x8002a014) the logic and then the drawing (0x800273ec) into
@@ -258,6 +274,20 @@ s32 rr_wait(void)
 {
    s32 v;
    u32 p = 0;
+#ifdef RRA_REAL_PHASE
+   /* the Real type's race: the next vertical blank, a tick's length. Its
+    * phase as the last field left it: the CD, the music, the time played
+    * and the course's data (rr_cd, rr_music, rr_time, rr_stream) tick on
+    * the fields before the phase-0 ones, once a tick of the game's, and
+    * the pad is read every field */
+   if (rr.real)
+   {
+      rr_sync(1);
+      rr.phase = REAL_PHASE;
+      rr.tick  = VCOUNT;
+      return 0x7fff;
+   }
+#endif
    if (rr.active)
       rr_sync(1);
    else
@@ -277,6 +307,13 @@ s32 rr_wait(void)
 
 void rr_pad(void)
 {
+#ifdef RRA_REAL_PHASE
+   if (rr.real)
+   {
+      PadRead();
+      return;
+   }
+#endif
    if (!rr.phase)
       PadRead();
 }
@@ -729,6 +766,37 @@ void rr_dispatch(void (*handler)(void))
 {
    u32 h = (u32)handler;
    u32 i;
+
+#ifdef RRA_REAL_PHASE
+   /* The Real type: the race's handler is a tick of the game every
+    * vertical blank, its logic made for a tick of half the length by the
+    * type's own words, its picture the handler's own. The title screen's
+    * race, replays and the credits stay as Interpolated has them */
+   if (rr.real)
+      /* the phase rr_wait() gave the CD and the rest, not the drawing's:
+       * a loop after the race's last is the game's own */
+      rr.phase = 0;
+   rr.real = REAL_ON && h == RaceHandler && rr.n == 2;
+   if (rr.real)
+   {
+      /* the stock tick's first field draws its random numbers from the
+       * state the tick starts from; the second (its phase 1, which the
+       * handler makes it) leaves the seed as it found it, so the game
+       * draws them when, and as often as, the stock one does */
+      u32 seed  = RAND_SEED;
+      rr.active = 0;
+      rr.skip   = 0;
+      /* the race's time (what turns the rotor, the signs and the swings,
+       * rr_rotor, rr_spin, rr_swing) moves on the phase-1 ticks: on the
+       * others the picture is half a tick past that time */
+      rr.back   = REAL_PHASE ? -8 : 0;
+      handler();
+      if (REAL_PHASE)
+         RAND_SEED = seed;
+      rr.back   = 0;
+      return;
+   }
+#endif
 
    if ((h != RaceHandler && h != DemoHandler && h != ReplayHandler
             && h != EndingHandler) || rr.n < 2)

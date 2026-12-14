@@ -1228,11 +1228,26 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
          {
             uint32_t old   = p->old_code_addresses[j];
             unsigned moved = 0;
+            uint32_t span  = 4 * p->num_gone;
             int pass;
 
-            check((old + 4 * p->code_words <= p->state_address
+            /* what of it the words below lead into: the entry points this
+             * version's words lead into, at the same offsets, and a word
+             * for each site it had that this one has not. Its code can
+             * reach past that, up to the next code (pm_old_code_end) */
+            for (i = 0; i < p->num_writes; i++)
+            {
+               uint32_t value  = p->writes[i].value;
+               uint32_t target = 0x80000000u | ((value & 0x03FFFFFFu) << 2);
+               if (((value >> 26) == 3 || (value >> 26) == 2)
+                     && target >= p->code_address
+                     && target < p->code_address + 4 * p->code_words
+                     && target - p->code_address + 4 > span)
+                  span = target - p->code_address + 4;
+            }
+            check((old + span <= p->state_address
                      || old >= p->state_address + 4 * p->state_words)
-                  && (old + 4 * p->code_words <= p->code_address
+                  && (old + span <= p->code_address
                      || old >= p->code_address + 4 * p->code_words),
                   "an earlier version's code is clear of this one's");
             /* passes 2 and 3: the earlier version had no word of its own
@@ -5780,8 +5795,9 @@ static int fps_type_mode(void)
          continue;
       /* Real is Interpolated wherever no group is checked for it: only
        * the field of the three NTSC releases of the game with the
-       * 0x16xxx serials and Ridge Racer's race on the Turbo Mode Bonus
-       * Disc and the USA, European and Japanese discs have one so far */
+       * 0x16xxx serials, Ridge Racer's race on the Turbo Mode Bonus
+       * Disc and the USA, European and Japanese discs, and Ridge Racer
+       * Revolution's on the USA disc have one so far */
       patch_manager_set_fps_type(1);
       for (j = 0; j < g->num_patches; j++)
          for (k = 0; k < g->patches[j].num_groups; k++)
@@ -5790,7 +5806,8 @@ static int fps_type_mode(void)
                   || !strcmp(serials[i], "SLUS-90049")
                   || !strcmp(serials[i], "SCUS-94300")
                   || !strcmp(serials[i], "SCES-00001")
-                  || !strcmp(serials[i], "SLPS-00001"),
+                  || !strcmp(serials[i], "SLPS-00001")
+                  || !strcmp(serials[i], "SLUS-00214"),
                   "no group of another game runs as Real yet");
       patch_manager_set_fps_type(0);
       q          = g->patches[0];

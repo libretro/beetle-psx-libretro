@@ -6,9 +6,13 @@ the length, ../rr_<serial>_real_code.h:
    python3 gen_real.py SCES_000.01 real_sces00001 > ../rr_sces00001_real_code.h
    python3 gen_real.py PSX.EXE real_slps00001 > ../rr_slps00001_real_code.h
 
+(Ridge Racer Revolution's are made the same way from ../../rrr/real.)
+
 RIDGE.EXE is RR30/RIDGE.EXE of the Turbo Mode Bonus Disc (its edits in
 real_edits.py), the others each disc's executable (the European and
 Japanese discs' edits are the USA disc's, found again in their code).
+A module's KEEP lists calls left to the stock routine (a title screen's
+or credits' call of a routine the race shares with them).
 The headers are kept in the tree: the core's build needs none of this.
 Needs mipsel-linux-gnu binutils for the helpers (asm.py). The routines
 with words added are moved to patch memory by reloc.py."""
@@ -66,7 +70,8 @@ def main():
                 elif x[0] == 'rep':
                     a, n, new = x[1], x[2], x[3]
                     for k in range(n):
-                        r.replace_word(a + 4 * k, new[k] if k < len(new) else 0)
+                        r.replace_word(a + 4 * k, new[k] if k < len(new) else 0,
+                                       raw=True)
                     if len(new) > n:
                         r.insert_after(a + 4 * (n - 1), new[n:])
                 elif x[0] == 'w':
@@ -89,6 +94,8 @@ def main():
             code += out
             built[s] = at
             for c in callers(mem, s):
+                if c in getattr(R, 'KEEP', ()):
+                    continue
                 if not any(a <= c < b for a, b in moved):
                     writes.append((c, jal(at), mem[c]))
             writes += r.table_writes

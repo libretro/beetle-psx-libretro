@@ -187,15 +187,132 @@ decides runs more than once a tick.
   it.
 - **The settings**: 59.83 and 119.65 are the console's own rate and
   twice it; 60, 90, 119.88 and 120 are exact. The CPU runs at no less
-  than 230%, 340% or 450%, the GPU's rasterizer at 2x or 4x. There is no
-  Real type for this game yet (`PATCH_MANAGER_FPS_TYPE` lists the
-  option; only Interpolated is built).
+  than 230%, 340% or 450%, the GPU's rasterizer at 2x or 4x. FPS Unlock
+  Type = Real, on SLUS-00214 at 59.83 and 60: below.
 - **Other addresses**: PadRead 0x80040194, CdTick 0x8003ce8c, MusicTick
   0x80024e10, TimeTick 0x8003d8d8, RotateY 0x800527dc, RotateZ
   0x8005276c, Sine 0x8005e5cc; FRAME_WAIT 0x80194cb0, FRAME_BUF
   0x80194f68 (the two ordering tables from +0xcc, 0x2c0 words each),
   RACE_PAUSED 0x801dd838, RACE_STATE 0x801de358, TRACK_MIRROR
   0x801dc9c4, PLAYER_RANK 0x8007c508.
+
+### Real (SLUS-00214)
+
+FPS Unlock Type = Real runs the race a tick every field, at 59.83 and 60
+(Interpolated's other settings stay as they are). The title screen's
+race, replays and the credits stay Interpolated. The method is Ridge
+Racer's (`../rr/README.md`, "Real: every version"): keep the game's
+units and change what a tick does, so that two ticks do what one did.
+
+How it is put in, as Ridge Racer's:
+
+- A Real group of FPS Unlock (`slus00214_fps_groups`): the race's logic
+  edited for a tick of half the length, its code in patch memory at
+  0x808d0000 (`rrr_slus00214_real_code.h`), and a word, 1, at the FPS
+  code's state + 0x17f8 ("Real in"). `rr_dispatch()` sees it and runs
+  the race handler every loop, the picture the handler's own;
+  `rr_wait()` waits one vertical blank. The state's last word
+  (`RRA_REAL_PHASE`, 0x801f77fc) is the tick's phase, toggled at the race
+  handler's entry: 1 on the fields where the race's counts move. The
+  CD, the music, the time played and the course's data tick on the
+  fields before the phase-0 ones, once a tick; the pad is read every
+  field. `struct rr_fps` must stay under 0x17f8 bytes.
+- The game's random numbers come from the BIOS's rand (the stub at
+  0x80056ff0). With Real in, the stub jumps to the same generator in
+  patch memory, its seed at 0x808cfff0; the phase-1 field leaves the
+  seed as it found it, so the numbers are drawn as often as stock draws
+  them.
+- The demo's and the credits' calls of the CPU cars' routines and of
+  flyer C keep the stock code (`KEEP` of the module): they run a tick a
+  frame there.
+- Real asks for a CPU of 270% (`real_cpu_percent`), as Ridge Racer.
+- `real/real_slus00214.py` has the edits, each with what it does;
+  `../rr/real/gen_real.py` makes the header (see the module's
+  docstring), `../rr/real/reloc.py` moves the routines with words added.
+
+The edits, each routine from the Ridge Racer build whose code is closer
+(RR30 or the USA disc), and what is this game's own:
+
+- **Ridge Racer's, found again** (RR30's: the body 0x80014f6c, the
+  steering 0x80014b94, the CPU cars 0x8001d2d4 and 0x8001e710, the
+  helicopter 0x80033c34; the USA disc's: the speed 0x80012618, the
+  velocity 0x800159fc, the drive models 0x80015bbc, 0x800175d8 and
+  0x800165e8, the view 0x8002b3b4 in both of its chase modes, the dip
+  0x80017e68, the gauges 0x8001392c, the race handler 0x800232c4): the
+  same halving, square roots of the decays, "1/5 of the gap" as 1 -
+  sqrt(0.8), the counts on phase-1 ticks, the gearbox once a tick and
+  the engine's loss against the wheels taken whole, as there. The air's
+  gravity here is 12 (6); the gearbox has a lock of 4 ticks after a
+  change (0x801dc95c), counted down on phase-1 ticks.
+- **The velocity's decay** (x 996/1000 sliding, x 941/1000 otherwise,
+  truncated): the stock tick's loss is worked out on the phase-0 field
+  from the velocity the tick starts with (kept at 0x808cffe8), half of
+  it taken then and the rest (0x808cffec) on the phase-1 field. A
+  decay of a field truncated twice (sqrt(k), or (1 + k) / 2 with half
+  the push) held the speed up to 1.5% apart from stock's, as wide as
+  the truncation's dead band is.
+- **The wheels' spin** 0x801de2fc (the engine's rpm lifts by it):
+  its decay 0x10000 a tick is 0x8000.
+- **The drift** (0x8001685c, this game's own; 0x80194cf4 picks its
+  entry or the drift itself). The entry: the velocity and the rpm less
+  / (k + 128 or 80) and / (k + 256 or 160) a tick, now / 2D with D / 2
+  added first, so the truncation takes half a unit a tick as stock's.
+  The yaw rate's push is the turn since the last call x 16: the turn is
+  half a field already, so it stays; the heading + yaw rate / 512. The
+  drift: its energy (0x801dc924) less half of each of its six drains a
+  field; out of energy, the yaw rate x 15/16 a tick (dec16, as Ridge
+  Racer's). Both parts' "1/5 of the gap" as the other handlers'.
+- **The drift's score** 0x801dc91c (+10, +1, -8 + a random 0..15, +-10
+  a tick, halved and capped at 100 at the race's end): its steps on
+  phase-1 ticks.
+- **The CPU cars**: their speed steps on the phase-0 field, whole (the
+  step toward a target, the target from the car ahead's speed among
+  others: each car sees the others' speeds as stock's), and they move
+  half of it a field (CPU_MOVE). The cars out of sight ahead and behind
+  move in the cars' tick itself (0x8001f8b8): their speed's step on the
+  phase-0 field, their move halved by the phase. A half step a field,
+  each field deciding, had them a half step apart, each target lower,
+  3% under stock.
+- **What flies**: the helicopter as RR30's. Flyers B (0x800346a8) and C
+  (0x80034fa0), this game's own, go from a segment's ends by their tick
+  in it: the segments' lengths read twice as long, the tick counted
+  every field, and their place + a vector / 4 a tick halved by the
+  phase (a vector / 8 held the slow one still). B's count of ticks to
+  450 (or 150) on phase-1 ticks. Ridge Racer's birds (0x80035ad0) are
+  in the code but nothing calls them.
+- **The race handler's own counts**, besides Ridge Racer's: the race's
+  time on its other branch (0x801dc94c), the view's switch held off 10
+  ticks (0x80195aac, two places), the ticks over a speed till a voice
+  (0x801ddd28), the gauges' shake (0x801ddd94, -2 a tick), the count
+  after the race in a delay slot (0x801dd398), 0x801dcaa4 from 165 to 0,
+  and the countdown's sounds twice ("== 120 .. 210").
+- **The board held up at the start** (0x8002fda0): it slides in 12 a
+  tick, drops 10, and back: 6 and 5.
+
+How it was checked (rrhost, the software host, stock against Real by the
+race's count; the Vulkan host from boot):
+
+- Accelerating from the start, no steering: the gears change on the
+  same counts, the velocity within 1% from the first shift on, the top
+  speed 1151 against 1149, the distance 0.7% ahead at the end of the
+  straight. In the wheelspin the rpm settles higher and the velocity is
+  up to 5% over stock's, as Ridge Racer's.
+- A scripted drift (the throttle off 16 ticks, then on, steering left)
+  in both parts (0x80194cf4 set for the second): the yaw within 5 units,
+  the energy and the velocity within 1 to 2% but for a 2% dip in the
+  velocity on the drift's first ticks; it ends on the same tick.
+- RAM against stock at counts 120, 250 and 299 of the countdown: the far
+  CPU cars' places, speeds and course positions, the flyers, the timers
+  and the board as stock's, but for the random numbers (below).
+- The CPU cars on the grid follow stock's to the unit until their
+  random targets part: the race's set-up draws from the BIOS's
+  generator, whose numbers depend on how often it ran while loading,
+  so a stock run and a Real run start with other targets (stock runs
+  with and without the dynamic recompiler differ the same way).
+- A bot's whole race (three laps, Novice): Real 3'35"60 (3rd) against
+  stock's 3'40"03 (5th), the bot's line, and the CPU cars' random
+  targets, its own in each.
+- From boot with the Patch Manager tests' options: 0 validation errors.
 
 ### Galaxian while it loads
 
@@ -301,4 +418,6 @@ makes the code and the writes; the core's test
 
 ## Still to do
 
-- A Real FPS Unlock type, as Ridge Racer's Turbo Mode Bonus Disc has.
+- Real on the European and Japanese discs (SCES-00242, SLPS-00150 and
+  its Rev 1): the USA disc's edits found again in their code, as Ridge
+  Racer's were.

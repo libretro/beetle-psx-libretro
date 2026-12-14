@@ -20,12 +20,15 @@ class Reloc:
     def __init__(self, mem, s, e):
         self.mem=mem; self.s=s; self.e=e
         self.before={}; self.after={}; self.replace={}
+        self.raw=set()   # replaced words taken as they are (a 'rep' block's)
         self.tables=[]   # (address, entries) of jump tables into the routine
     def jump_table(self,addr,n): self.tables.append((addr,n))
     def word(self,a): return self.mem[a]
     def insert_before(self,a,words): self.before.setdefault(a,[]).extend(words)
     def insert_after(self,a,words): self.after.setdefault(a,[]).extend(words)
-    def replace_word(self,a,word): self.replace[a]=word
+    def replace_word(self,a,word,raw=False):
+        self.replace[a]=word
+        if raw: self.raw.add(a)
     def build(self, base):
         items=[]  # (orig_addr or None, word, kind)
         label={}  # orig addr -> index where a branch to it lands
@@ -45,6 +48,8 @@ class Reloc:
         def naddr(i): return base+4*i
         for i,(a,w) in enumerate(items):
             pc=naddr(i)
+            if a in self.raw:
+                out[i]=w; continue
             if a is not None and is_branch(w):
                 t=btarget(w,a)
                 if self.s<=t<self.e: nt=naddr(label[t])

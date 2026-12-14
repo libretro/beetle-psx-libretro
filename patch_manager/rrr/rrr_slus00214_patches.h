@@ -17,6 +17,11 @@
  * player's car; and three rotations that go by the tick's count. */
 #include "rrr_fps_code.h"
 #include "rrr_gal_code.h"
+/* The Real FPS type (real/real_slus00214.py): the race's logic for a tick
+ * a field, its phase in the FPS code's state */
+#include "rrr_slus00214_real_code.h"
+typedef char rrr_real_phase_fits[
+   RRR_REAL_PHASE == RRR_FPS_STATE + 0x17FCu ? 1 : -1];
 
 #define RRR_VSYNC    JAL(RRR_FPS_CODE + 0x00)
 #define RRR_WAIT     JAL(RRR_FPS_CODE + 0x08)
@@ -143,10 +148,11 @@ static const patch_manager_write_t slus00214_fps_writes[] = {
 };
 
 /* The code's setting is loops a tick: vertical blanks in two fields, as
- * Ridge Racer's */
+ * Ridge Racer's. A Real at the console's rate and 60: a tick of the race
+ * a field, the whole of it in each, at a CPU clock of 270% */
 static const patch_manager_value_t slus00214_fps_values[] = {
-   {"59.83",  "59.83fps",  2, 0,   0,      230, 1},
-   {"60",     "60fps",     2, 0,   60000,  230, 1},
+   {"59.83",  "59.83fps",  2, 0,   0,      230, 1, 0, 0, 0, 2, 270},
+   {"60",     "60fps",     2, 0,   60000,  230, 1, 0, 0, 0, 2, 270},
    {"90",     "90fps",     3, 0,   90000,  340, 2},
    {"119.65", "119.65fps", 4, 120, 0,      450, 2},
    {"119.88", "119.88fps", 4, 0,   119880, 450, 2},
@@ -251,6 +257,11 @@ static const patch_manager_value_t slus00214_geometry_values[] = {
    {"pgxp", "ON (PGXP)", 0, 0, 0, 0, 0, 0, 0, PATCH_MANAGER_GEOMETRY_PGXP}
 };
 
+static const patch_manager_group_t slus00214_fps_groups[] = {
+   {slus00214_real_writes, COUNT(slus00214_real_writes), {0u, 0u},
+      rrr_real_code, RRR_REAL_CODE, COUNT(rrr_real_code), 1}
+};
+
 static const patch_manager_patch_t slus00214_patches[] = {
    {
       BEETLE_OPT(patch_slus00214_fps),
@@ -280,7 +291,8 @@ static const patch_manager_patch_t slus00214_patches[] = {
       RRR_GAL_CODE,
       COUNT(rrr_gal_code),
       PATCH_MANAGER_FPS_TYPE, NULL, 0,
-      NULL, slus00214_shared, COUNT(slus00214_shared)
+      NULL, slus00214_shared, COUNT(slus00214_shared),
+      slus00214_fps_groups, COUNT(slus00214_fps_groups)
    },
    {
       BEETLE_OPT(patch_slus00214_opt),
