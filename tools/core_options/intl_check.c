@@ -7,6 +7,10 @@
  * the English text of an option a language leaves out, so an entry with
  * none only takes space.
  *
+ * It reads the packed text the core reads (libretro_core_options_intl_z.h).
+ * A language's text serves every build, so an option the build lacks is
+ * only an error in the build with every option (INTL_CHECK_ALL_OPTIONS).
+ *
  * Built twice by intl.sh: as the software build and as the hardware build
  * defines its options. */
 
@@ -56,15 +60,11 @@ static const char *intl_check_us_label(
    return NULL;
 }
 
-/* The values a language's text for option us gives labels: each must be
- * one of us's values */
-static void intl_check_pairs(unsigned lang,
+/* The values a language's text for option us gives labels, at p: each
+ * must be one of us's values. Returns the next option's text. */
+static const char *intl_check_pairs(unsigned lang,
       const struct retro_core_option_v2_definition *us, const char *p)
 {
-   unsigned f;
-   /* key, desc, desc_categorized, info, info_categorized */
-   for (f = 0; f < 5; f++)
-      p += strlen(p) + 1;
    while (*p)
    {
       const char *value = p;
@@ -72,18 +72,19 @@ static void intl_check_pairs(unsigned lang,
       if (!*p)
       {
          printf("FAIL: language %u, %s: value %s has no label\n",
-               lang, us->key, value);
+               lang, us ? us->key : "?", value);
          intl_check_failures++;
-         return;
+         return p + 1;
       }
       p += strlen(p) + 1;
-      if (!intl_check_us_value(us, value))
+      if (us && !intl_check_us_value(us, value))
       {
          printf("FAIL: language %u, %s: a label for %s, which the English "
                "option does not have\n", lang, us->key, value);
          intl_check_failures++;
       }
    }
+   return p + 1;
 }
 
 int main(void)
@@ -92,23 +93,39 @@ int main(void)
 
    for (lang = 0; lang < RETRO_LANGUAGE_LAST; lang++)
    {
-      const char *const *t;
+      const char *p;
       const struct retro_core_options_v2 *local;
       const struct retro_core_option_v2_definition *d;
       /* English is the list itself */
-      if (lang == RETRO_LANGUAGE_ENGLISH || !options_intl[lang])
+      if (lang == RETRO_LANGUAGE_ENGLISH
+            || !(p = core_options_tr_decode(lang)))
          continue;
-      for (t = options_intl[lang]->definitions; *t; t++)
+      /* the categories */
+      while (*p)
       {
-         const struct retro_core_option_v2_definition *us = intl_check_us(*t);
-         if (!us)
+         unsigned f;
+         for (f = 0; f < 3; f++)
+            p += strlen(p) + 1;
+      }
+      p++;
+      while (*p)
+      {
+         static char full[256];
+         const struct retro_core_option_v2_definition *us;
+         unsigned f;
+         snprintf(full, sizeof(full), "%s%s", BEETLE_OPT_PREFIX, p);
+         if (!(us = intl_check_us(full)))
          {
+#ifdef INTL_CHECK_ALL_OPTIONS
             printf("FAIL: language %u lists %s, which the English list "
-                  "does not have\n", lang, *t);
+                  "does not have\n", lang, full);
             intl_check_failures++;
+#endif
          }
-         else
-            intl_check_pairs(lang, us, *t);
+         /* key, desc, desc_categorized, info, info_categorized */
+         for (f = 0; f < 5; f++)
+            p += strlen(p) + 1;
+         p = intl_check_pairs(lang, us, p);
       }
       /* what the frontend is given for the language */
       if (!(local = core_options_build_local(lang)))

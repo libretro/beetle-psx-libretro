@@ -1,16 +1,18 @@
 name: Core option translations
 
-# The translated core options (libretro_core_options_intl.h) as the
-# software and the hardware build define their options: every option a
-# language lists and every value it labels is one the English options
-# have, its text reads field for field, and each carries text of its own
-# (tools/core_options/intl.sh).
+# The translated core options as the software build and a build with every
+# option define their options: every option a language lists and every
+# value it labels is one the English options have, its text reads field
+# for field, and each carries text of its own; and the packed text the
+# core reads (libretro_core_options_intl_z.h) is libretro_core_options_intl.h
+# packed (tools/core_options/intl.sh).
 
 on:
   push:
     paths:
       - 'libretro_core_options.h'
       - 'libretro_core_options_intl.h'
+      - 'libretro_core_options_intl_z.h'
       - 'libretro_options.h'
       - 'intl/core_option_translation.py'
       - 'tools/core_options/**'
@@ -19,6 +21,7 @@ on:
     paths:
       - 'libretro_core_options.h'
       - 'libretro_core_options_intl.h'
+      - 'libretro_core_options_intl_z.h'
       - 'libretro_options.h'
       - 'intl/core_option_translation.py'
       - 'tools/core_options/**'

@@ -531,10 +531,12 @@ def text_tables(intl_text: str) -> str:
    of file in all, for text read once as the options are registered.
 
    An option's text is its fields one after another, each ending in a NUL:
-   key, desc, desc_categorized, info, info_categorized (a field the
-   language leaves NULL is "\\1"), then value, label pairs, then an empty
-   string. The core reads it into that language's definitions
-   (core_options_build_local() in libretro_core_options.h).
+   key (without the BEETLE_OPT() prefix), desc, desc_categorized, info,
+   info_categorized (a field the language leaves NULL is "\\1"), then
+   value, label pairs, then an empty string. The text leaves out the
+   #if lines of the definitions: it serves every build, a build skipping
+   the options it does not have. tools/core_options/pack.c packs it
+   into libretro_core_options_intl_z.h, which the core reads.
 
    :param intl_text: Content of 'libretro_core_options_intl.h' after
                      compact_tables().
@@ -564,8 +566,7 @@ def text_tables(intl_text: str) -> str:
          lines = []
          for line in list_match.group(2).split('\n'):
             if line.startswith('#'):
-               lines.append(line)
-               continue
+               continue  # the text serves every build
             line = line.strip()
             if line == 'NULL':
                continue
@@ -584,23 +585,19 @@ def text_tables(intl_text: str) -> str:
          rows = []
          for line in table_match.group(2).split('\n'):
             if line.startswith('#'):
-               rows.append(line)
-               continue
+               continue  # the text serves every build
             line = line.strip()
             if line == '{ NULL, NULL, NULL, NULL, NULL, NULL }':
                continue
             m = re.fullmatch(r'\{ BEETLE_OPT\((\w+)\), (\w+|"(?:[^"\\]|\\.)*"), (\w+), (\w+|"(?:[^"\\]|\\.)*"), (\w+), (\w+) \},', line)
             if not m:
                raise ValueError(f'{table_match.group(1)}: unexpected row {line!r}')
-            text = [f'   BEETLE_OPT_PREFIX "{m.group(1)}" "\\0"']
+            text = [f'   "{m.group(1)}" "\\0"']
             for field in m.group(2, 3, 4, 5):
                text.append(f'      {piece(field, True)} "\\0"')
             if m.group(6) != 'NULL':
                text += lists[m.group(6)]
-            if text[-1].startswith('#'):
-               text.append('      ,')  # after a value only some builds have
-            else:
-               text[-1] += ','
+            text[-1] += ','
             rows += text
          return '\n'.join([f'static const char *const {table_match.group(1)}[] = {{']
                           + rows + ['   NULL', '};'])

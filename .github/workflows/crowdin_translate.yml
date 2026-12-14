@@ -34,12 +34,13 @@ jobs:
           CROWDIN_API_KEY: ${{ secrets.CROWDIN_API_KEY }}
         run: |
           python3 intl/download_workflow.py $CROWDIN_API_KEY "beetle-psx-libretro" "libretro_core_options_intl.h"
+          sh tools/core_options/pack.sh
 
       - name: Commit files
         run: |
           git config --local user.email "github-actions@github.com"
           git config --local user.name "github-actions[bot]"
-          git add intl/*_workflow.py "libretro_core_options_intl.h"
+          git add intl/*_workflow.py "libretro_core_options_intl.h" "libretro_core_options_intl_z.h"
           git commit -m "Fetch translations & Recreate libretro_core_options_intl.h"
 
       - name: GitHub Push

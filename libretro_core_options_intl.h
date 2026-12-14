@@ -702,48 +702,44 @@ struct retro_core_option_v2_category option_cats_ar[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_ar[] = {
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_AR "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "auto" "\0" OPTION_VAL_AUTO_AR "\0",
-   BEETLE_OPT_PREFIX "internal_resolution" "\0"
+   "internal_resolution" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_AR "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_AR "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_AR "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "nearest" "\0" OPTION_VAL_NEAREST_AR "\0"
       "bilinear" "\0" OPTION_VAL_BILINEAR_AR "\0",
-#endif
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -752,7 +748,7 @@ static const char *const option_defs_ar[] = {
       "blue" "\0" OPTION_VAL_BLUE_AR "\0"
       "green" "\0" OPTION_VAL_GREEN_AR "\0"
       "yellow" "\0" OPTION_VAL_YELLOW_AR "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -761,13 +757,13 @@ static const char *const option_defs_ar[] = {
       "red" "\0" OPTION_VAL_RED_AR "\0"
       "green" "\0" OPTION_VAL_GREEN_AR "\0"
       "yellow" "\0" OPTION_VAL_YELLOW_AR "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "linear" "\0" OPTION_VAL_LINEAR_AR "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -1435,7 +1431,7 @@ struct retro_core_option_v2_category option_cats_ast[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_ast[] = {
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -1445,16 +1441,14 @@ static const char *const option_defs_ast[] = {
       "8x" "\0" OPTION_VAL_8X_AST "\0"
       "16x" "\0" OPTION_VAL_16X_AST "\0"
       "32x" "\0" OPTION_VAL_32X_AST "\0",
-#ifndef EMSCRIPTEN
-   BEETLE_OPT_PREFIX "cd_access_method" "\0"
+   "cd_access_method" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "sync" "\0" OPTION_VAL_SYNC_AST "\0"
       "async" "\0" OPTION_VAL_ASYNC_AST "\0",
-#endif
-   BEETLE_OPT_PREFIX "cd_fastload" "\0"
+   "cd_fastload" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -1465,25 +1459,25 @@ static const char *const option_defs_ast[] = {
       "10x" "\0" OPTION_VAL_10X_AST "\0"
       "12x" "\0" OPTION_VAL_12X_AST "\0"
       "14x" "\0" OPTION_VAL_14X_AST "\0",
-   BEETLE_OPT_PREFIX "skip_bios" "\0"
+   "skip_bios" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_SKIP_BIOS_INFO_0_AST "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "override_bios" "\0"
+   "override_bios" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "psxonpsp" "\0" OPTION_VAL_PSXONPSP_AST "\0"
       "ps1_rom" "\0" OPTION_VAL_PS1_ROM_AST "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       BEETLE_OPT_REGION_LABEL_AST "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "ntsc-j" "\0" OPTION_VAL_NTSC_J_AST "\0",
-   BEETLE_OPT_PREFIX "internal_resolution" "\0"
+   "internal_resolution" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -1492,14 +1486,13 @@ static const char *const option_defs_ast[] = {
       "4x" "\0" OPTION_VAL_4X_AST "\0"
       "8x" "\0" OPTION_VAL_8X_AST "\0"
       "16x" "\0" OPTION_VAL_16X_AST "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "hdr_gt_linear" "\0"
+   "hdr_gt_linear" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "0.50" "\0" OPTION_VAL_0_50_AST "\0",
-   BEETLE_OPT_PREFIX "phase_error" "\0"
+   "phase_error" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -1508,23 +1501,19 @@ static const char *const option_defs_ast[] = {
       "5" "\0" OPTION_VAL_5_AST "\0"
       "25" "\0" OPTION_VAL_25_AST "\0"
       "45" "\0" OPTION_VAL_45_AST "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "internal resolution" "\0" OPTION_VAL_INTERNAL_RESOLUTION_AST "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "bilinear" "\0" OPTION_VAL_BILINEAR_AST "\0",
-#endif
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "msaa" "\0"
+   "msaa" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -1534,20 +1523,19 @@ static const char *const option_defs_ast[] = {
       "4x" "\0" OPTION_VAL_4X_AST "\0"
       "8x" "\0" OPTION_VAL_8X_AST "\0"
       "16x" "\0" OPTION_VAL_16X_AST "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_mode" "\0"
+   "pgxp_mode" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "memory + CPU" "\0" OPTION_VAL_MEMORY_CPU_AST "\0",
-   BEETLE_OPT_PREFIX "gun_input_mode" "\0"
+   "gun_input_mode" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "touchscreen" "\0" OPTION_VAL_TOUCHSCREEN_AST "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -1562,7 +1550,7 @@ static const char *const option_defs_ast[] = {
       "purple" "\0" OPTION_VAL_PURPLE_AST "\0"
       "black" "\0" OPTION_VAL_BLACK_AST "\0"
       "white" "\0" OPTION_VAL_WHITE_AST "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -1577,35 +1565,35 @@ static const char *const option_defs_ast[] = {
       "purple" "\0" OPTION_VAL_PURPLE_AST "\0"
       "black" "\0" OPTION_VAL_BLACK_AST "\0"
       "white" "\0" OPTION_VAL_WHITE_AST "\0",
-   BEETLE_OPT_PREFIX "mouse_sensitivity" "\0"
+   "mouse_sensitivity" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_AST "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_AST "\0",
-   BEETLE_OPT_PREFIX "aspect_ratio" "\0"
+   "aspect_ratio" "\0"
       BEETLE_OPT_ASPECT_RATIO_LABEL_AST "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "image_crop" "\0"
+   "image_crop" "\0"
       BEETLE_OPT_IMAGE_CROP_LABEL_AST "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-   BEETLE_OPT_PREFIX "last_scanline" "\0"
+   "last_scanline" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "239" "\0" OPTION_VAL_239_AST "\0",
-   BEETLE_OPT_PREFIX "last_scanline_pal" "\0"
+   "last_scanline_pal" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -2273,7 +2261,7 @@ struct retro_core_option_v2_category option_cats_be[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_be[] = {
-   BEETLE_OPT_PREFIX "cpu_freq_scale" "\0"
+   "cpu_freq_scale" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_LABEL_BE "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_INFO_0_BE "\0"
@@ -2348,19 +2336,18 @@ static const char *const option_defs_be[] = {
       "730%" "\0" OPTION_VAL_730_BE "\0"
       "740%" "\0" OPTION_VAL_740_BE "\0"
       "750%" "\0" OPTION_VAL_750_BE "\0",
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_BE "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_INFO_0_BE "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_BE "\0",
-   BEETLE_OPT_PREFIX "gte_overclock" "\0"
+   "gte_overclock" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_LABEL_BE "\0"
       "\1" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_INFO_0_BE "\0"
       "\1" "\0",
-#ifndef EMSCRIPTEN
-   BEETLE_OPT_PREFIX "cd_access_method" "\0"
+   "cd_access_method" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -2368,8 +2355,7 @@ static const char *const option_defs_be[] = {
       "sync" "\0" OPTION_VAL_SYNC_BE "\0"
       "async" "\0" OPTION_VAL_ASYNC_BE "\0"
       "precache" "\0" OPTION_VAL_PRECACHE_BE "\0",
-#endif
-   BEETLE_OPT_PREFIX "cd_fastload" "\0"
+   "cd_fastload" "\0"
       BEETLE_OPT_CD_FASTLOAD_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
@@ -2377,55 +2363,50 @@ static const char *const option_defs_be[] = {
       "2x(native)" "\0" OPTION_VAL_2X_NATIVE_BE "\0"
       "12x" "\0" OPTION_VAL_12X_BE "\0"
       "14x" "\0" OPTION_VAL_14X_BE "\0",
-   BEETLE_OPT_PREFIX "skip_bios" "\0"
+   "skip_bios" "\0"
       BEETLE_OPT_SKIP_BIOS_LABEL_BE "\0"
       "\1" "\0"
       BEETLE_OPT_SKIP_BIOS_INFO_0_BE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       BEETLE_OPT_REGION_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "auto" "\0" OPTION_VAL_AUTO_BE "\0",
-   BEETLE_OPT_PREFIX "internal_resolution" "\0"
+   "internal_resolution" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_BE "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "renderer" "\0"
+   "renderer" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "hardware" "\0" OPTION_VAL_HARDWARE_BE "\0"
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
       "hardware_gl" "\0" OPTION_VAL_HARDWARE_GL_BE "\0"
-#endif
-#if defined(HAVE_VULKAN)
       "hardware_vk" "\0" OPTION_VAL_HARDWARE_VK_BE "\0"
-#endif
       "software" "\0" OPTION_VAL_SOFTWARE_BE "\0",
-   BEETLE_OPT_PREFIX "renderer_software_fb" "\0"
+   "renderer_software_fb" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_BE "\0",
-   BEETLE_OPT_PREFIX "hdr_agx_look" "\0"
+   "hdr_agx_look" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BE "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_contrast" "\0"
+   "hdr_filmiclog_contrast" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -2433,42 +2414,36 @@ static const char *const option_defs_be[] = {
       "low" "\0" OPTION_VAL_LOW_BE "\0"
       "medium" "\0" OPTION_VAL_MEDIUM_BE "\0"
       "high" "\0" OPTION_VAL_HIGH_BE "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_select" "\0"
+   "hdr_bloom_select" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "classic" "\0" OPTION_VAL_CLASSIC_BE "\0",
-   BEETLE_OPT_PREFIX "video_cable" "\0"
+   "video_cable" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "composite" "\0" OPTION_VAL_COMPOSITE_BE "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "depth" "\0"
+   "depth" "\0"
       BEETLE_OPT_DEPTH_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       BEETLE_OPT_DITHER_MODE_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_BE "\0"
       "internal resolution" "\0" OPTION_VAL_INTERNAL_RESOLUTION_BE "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "scaled_uv_offset" "\0"
+   "scaled_uv_offset" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_LABEL_BE "\0"
       "\1" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_INFO_0_BE "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       BEETLE_OPT_FILTER_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
@@ -2476,160 +2451,149 @@ static const char *const option_defs_be[] = {
       "nearest" "\0" OPTION_VAL_NEAREST_BE "\0"
       "bilinear" "\0" OPTION_VAL_BILINEAR_BE "\0"
       "3-point" "\0" OPTION_VAL_3_POINT_BE "\0",
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "filter_exclude_sprite" "\0"
+   "filter_exclude_sprite" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_LABEL_BE "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_INFO_0_BE "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_BE "\0"
       "all" "\0" OPTION_VAL_ALL_BE "\0",
-   BEETLE_OPT_PREFIX "filter_exclude_2d_polygon" "\0"
+   "filter_exclude_2d_polygon" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_LABEL_BE "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_INFO_0_BE "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_BE "\0"
       "all" "\0" OPTION_VAL_ALL_BE "\0",
-#endif
-#endif
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "adaptive_smoothing" "\0"
+   "adaptive_smoothing" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_LABEL_BE "\0"
       "\1" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_INFO_0_BE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "super_sampling" "\0"
+   "super_sampling" "\0"
       BEETLE_OPT_SUPER_SAMPLING_LABEL_BE "\0"
       "\1" "\0"
       BEETLE_OPT_SUPER_SAMPLING_INFO_0_BE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "msaa" "\0"
+   "msaa" "\0"
       BEETLE_OPT_MSAA_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "mdec_yuv" "\0"
+   "mdec_yuv" "\0"
       BEETLE_OPT_MDEC_YUV_LABEL_BE "\0"
       "\1" "\0"
       BEETLE_OPT_MDEC_YUV_INFO_0_BE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "track_textures" "\0"
+   "track_textures" "\0"
       BEETLE_OPT_TRACK_TEXTURES_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#ifdef TEXTURE_DUMPING_ENABLED
-   BEETLE_OPT_PREFIX "dump_textures" "\0"
+   "dump_textures" "\0"
       BEETLE_OPT_DUMP_TEXTURES_LABEL_BE "\0"
       "\1" "\0"
       BEETLE_OPT_DUMP_TEXTURES_INFO_0_BE "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "replace_textures" "\0"
+   "replace_textures" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_LABEL_BE "\0"
       "\1" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_INFO_0_BE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_cache_vram_budget" "\0"
+   "hd_cache_vram_budget" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "256" "\0" OPTION_VAL_256_BE "\0",
-   BEETLE_OPT_PREFIX "hd_cache_ram_budget" "\0"
+   "hd_cache_ram_budget" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "256" "\0" OPTION_VAL_256_BE "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_mode" "\0"
+   "pgxp_mode" "\0"
       BEETLE_OPT_PGXP_MODE_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "memory only" "\0" OPTION_VAL_MEMORY_ONLY_BE "\0"
       "memory + CPU" "\0" OPTION_VAL_MEMORY_CPU_BE "\0",
-   BEETLE_OPT_PREFIX "pgxp_2d_tol" "\0"
+   "pgxp_2d_tol" "\0"
       BEETLE_OPT_PGXP_2D_TOL_LABEL_BE "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_2D_TOL_INFO_0_BE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pgxp_nclip" "\0"
+   "pgxp_nclip" "\0"
       BEETLE_OPT_PGXP_NCLIP_LABEL_BE "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_NCLIP_INFO_0_BE "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "pgxp_vertex" "\0"
+   "pgxp_vertex" "\0"
       BEETLE_OPT_PGXP_VERTEX_LABEL_BE "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_VERTEX_INFO_0_BE "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_texture" "\0"
+   "pgxp_texture" "\0"
       BEETLE_OPT_PGXP_TEXTURE_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_internal_fps" "\0"
+   "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_BE "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_BE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_osd" "\0"
+   "display_osd" "\0"
       BEETLE_OPT_DISPLAY_OSD_LABEL_BE "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_OSD_INFO_0_BE "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "display_vram" "\0"
+   "display_vram" "\0"
       BEETLE_OPT_DISPLAY_VRAM_LABEL_BE "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_VRAM_INFO_0_BE "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "analog_calibration" "\0"
+   "analog_calibration" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle" "\0"
+   "analog_toggle" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_LABEL_BE "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_INFO_0_BE "\0"
       "\1" "\0"
       "enabled-analog" "\0" OPTION_VAL_ENABLED_ANALOG_BE "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_combo" "\0"
+   "analog_toggle_combo" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_hold" "\0"
+   "analog_toggle_hold" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_BE "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port1" "\0"
+   "enable_multitap_port1" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_INFO_0_BE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port2" "\0"
+   "enable_multitap_port2" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_INFO_0_BE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gun_input_mode" "\0"
+   "gun_input_mode" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "lightgun" "\0" OPTION_VAL_LIGHTGUN_BE "\0"
       "touchscreen" "\0" OPTION_VAL_TOUCHSCREEN_BE "\0",
-   BEETLE_OPT_PREFIX "gun_cursor" "\0"
+   "gun_cursor" "\0"
       BEETLE_OPT_GUN_CURSOR_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
@@ -2637,7 +2601,7 @@ static const char *const option_defs_be[] = {
       "off" "\0" "disabled" "\0"
       "cross" "\0" OPTION_VAL_CROSS_BE "\0"
       "dot" "\0" OPTION_VAL_DOT_BE "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -2652,7 +2616,7 @@ static const char *const option_defs_be[] = {
       "purple" "\0" OPTION_VAL_PURPLE_BE "\0"
       "black" "\0" OPTION_VAL_BLACK_BE "\0"
       "white" "\0" OPTION_VAL_WHITE_BE "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -2667,7 +2631,7 @@ static const char *const option_defs_be[] = {
       "purple" "\0" OPTION_VAL_PURPLE_BE "\0"
       "black" "\0" OPTION_VAL_BLACK_BE "\0"
       "white" "\0" OPTION_VAL_WHITE_BE "\0",
-   BEETLE_OPT_PREFIX "mouse_sensitivity" "\0"
+   "mouse_sensitivity" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
@@ -2708,7 +2672,7 @@ static const char *const option_defs_be[] = {
       "190%" "\0" OPTION_VAL_190_BE "\0"
       "195%" "\0" OPTION_VAL_195_BE "\0"
       "200%" "\0" OPTION_VAL_200_BE "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
@@ -2716,7 +2680,7 @@ static const char *const option_defs_be[] = {
       "linear" "\0" OPTION_VAL_LINEAR_BE "\0"
       "quadratic" "\0" OPTION_VAL_QUADRATIC_BE "\0"
       "cubic" "\0" OPTION_VAL_CUBIC_BE "\0",
-   BEETLE_OPT_PREFIX "negcon_deadzone" "\0"
+   "negcon_deadzone" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
@@ -2724,57 +2688,55 @@ static const char *const option_defs_be[] = {
       "15%" "\0" OPTION_VAL_15_BE "\0"
       "20%" "\0" OPTION_VAL_20_BE "\0"
       "30%" "\0" OPTION_VAL_30_BE "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       BEETLE_OPT_LINE_RENDER_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_BE "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_BE "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack" "\0"
+   "widescreen_hack" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_LABEL_BE "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_INFO_0_BE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack_aspect_ratio" "\0"
+   "widescreen_hack_aspect_ratio" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#if defined(HAVE_LIGHTREC)
-   BEETLE_OPT_PREFIX "cpu_dynarec" "\0"
+   "cpu_dynarec" "\0"
       BEETLE_OPT_CPU_DYNAREC_LABEL_BE "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_DYNAREC_INFO_0_BE "\0"
       "\1" "\0"
       "execute" "\0" OPTION_VAL_EXECUTE_BE "\0"
       "run_interpreter" "\0" OPTION_VAL_RUN_INTERPRETER_BE "\0",
-   BEETLE_OPT_PREFIX "dynarec_invalidate" "\0"
+   "dynarec_invalidate" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_LABEL_BE "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_INFO_0_BE "\0"
       "\1" "\0"
       "full" "\0" OPTION_VAL_FULL_BE "\0"
       "dma" "\0" OPTION_VAL_DMA_BE "\0",
-   BEETLE_OPT_PREFIX "dynarec_eventcycles" "\0"
+   "dynarec_eventcycles" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_LABEL_BE "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_INFO_0_BE "\0"
       "\1" "\0"
       "128" "\0" OPTION_VAL_128_BE "\0",
-   BEETLE_OPT_PREFIX "dynarec_spu_samples" "\0"
+   "dynarec_spu_samples" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_LABEL_BE "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_INFO_0_BE "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "core_timing_fps" "\0"
+   "core_timing_fps" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "force_interlaced" "\0" OPTION_VAL_FORCE_INTERLACED_BE "\0",
-   BEETLE_OPT_PREFIX "aspect_ratio" "\0"
+   "aspect_ratio" "\0"
       BEETLE_OPT_ASPECT_RATIO_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
@@ -2783,50 +2745,48 @@ static const char *const option_defs_be[] = {
       "uncorrected" "\0" OPTION_VAL_UNCORRECTED_BE "\0"
       "4:3" "\0" OPTION_VAL_4_3_BE "\0"
       "ntsc" "\0" OPTION_VAL_NTSC_BE "\0",
-   BEETLE_OPT_PREFIX "crop_overscan" "\0"
+   "crop_overscan" "\0"
       BEETLE_OPT_CROP_OVERSCAN_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" "Disabled" "\0"
       "static" "\0" OPTION_VAL_STATIC_BE "\0",
-   BEETLE_OPT_PREFIX "image_crop" "\0"
+   "image_crop" "\0"
       BEETLE_OPT_IMAGE_CROP_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-   BEETLE_OPT_PREFIX "image_offset" "\0"
+   "image_offset" "\0"
       BEETLE_OPT_IMAGE_OFFSET_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "image_offset_cycles" "\0"
+   "image_offset_cycles" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "0" "\0" "0" "\0",
-#endif
-   BEETLE_OPT_PREFIX "initial_scanline" "\0"
+   "initial_scanline" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "last_scanline" "\0"
+   "last_scanline" "\0"
       BEETLE_OPT_LAST_SCANLINE_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "239" "\0" OPTION_VAL_239_BE "\0",
-   BEETLE_OPT_PREFIX "initial_scanline_pal" "\0"
+   "initial_scanline_pal" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "last_scanline_pal" "\0"
+   "last_scanline_pal" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_LABEL_BE "\0"
       "\1" "\0"
       "\1" "\0"
@@ -4156,25 +4116,24 @@ struct retro_core_option_v2_category option_cats_ca[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_ca[] = {
-   BEETLE_OPT_PREFIX "cpu_freq_scale" "\0"
+   "cpu_freq_scale" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_INFO_0_CA "\0"
       "\1" "\0"
       "100%" "\0" OPTION_VAL_100_CA "\0",
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_INFO_0_CA "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_CA "\0",
-   BEETLE_OPT_PREFIX "gte_overclock" "\0"
+   "gte_overclock" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_INFO_0_CA "\0"
       "\1" "\0",
-#ifndef EMSCRIPTEN
-   BEETLE_OPT_PREFIX "cd_access_method" "\0"
+   "cd_access_method" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_INFO_0_CA "\0"
@@ -4182,24 +4141,23 @@ static const char *const option_defs_ca[] = {
       "sync" "\0" OPTION_VAL_SYNC_CA "\0"
       "async" "\0" OPTION_VAL_ASYNC_CA "\0"
       "precache" "\0" OPTION_VAL_PRECACHE_CA "\0",
-#endif
-   BEETLE_OPT_PREFIX "cd_fastload" "\0"
+   "cd_fastload" "\0"
       BEETLE_OPT_CD_FASTLOAD_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_CD_FASTLOAD_INFO_0_CA "\0"
       "\1" "\0"
       "2x(native)" "\0" OPTION_VAL_2X_NATIVE_CA "\0",
-   BEETLE_OPT_PREFIX "skip_bios" "\0"
+   "skip_bios" "\0"
       BEETLE_OPT_SKIP_BIOS_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_SKIP_BIOS_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "override_bios" "\0"
+   "override_bios" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       BEETLE_OPT_REGION_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_REGION_INFO_0_CA "\0"
@@ -4208,32 +4166,27 @@ static const char *const option_defs_ca[] = {
       "ntsc-j" "\0" OPTION_VAL_NTSC_J_CA "\0"
       "ntsc-u" "\0" OPTION_VAL_NTSC_U_CA "\0"
       "pal" "\0" OPTION_VAL_PAL_CA "\0",
-   BEETLE_OPT_PREFIX "internal_resolution" "\0"
+   "internal_resolution" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_INFO_0_CA "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_CA "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "renderer" "\0"
+   "renderer" "\0"
       BEETLE_OPT_RENDERER_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_RENDERER_INFO_0_CA "\0"
       "\1" "\0"
       "hardware" "\0" OPTION_VAL_HARDWARE_CA "\0"
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
       "hardware_gl" "\0" OPTION_VAL_HARDWARE_GL_CA "\0"
-#endif
-#if defined(HAVE_VULKAN)
       "hardware_vk" "\0" OPTION_VAL_HARDWARE_VK_CA "\0"
-#endif
       "software" "\0" OPTION_VAL_SOFTWARE_CA "\0",
-   BEETLE_OPT_PREFIX "renderer_software_fb" "\0"
+   "renderer_software_fb" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gpu_thread" "\0"
+   "gpu_thread" "\0"
       BEETLE_OPT_GPU_THREAD_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_THREAD_INFO_0_CA "\0"
@@ -4244,7 +4197,7 @@ static const char *const option_defs_ca[] = {
       "4" "\0" OPTION_VAL_4_CA "\0"
       "6" "\0" OPTION_VAL_6_CA "\0"
       "8" "\0" OPTION_VAL_8_CA "\0",
-   BEETLE_OPT_PREFIX "color_format" "\0"
+   "color_format" "\0"
       BEETLE_OPT_COLOR_FORMAT_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_COLOR_FORMAT_INFO_0_CA "\0"
@@ -4252,7 +4205,7 @@ static const char *const option_defs_ca[] = {
       "24bit" "\0" OPTION_VAL_24BIT_CA "\0"
       "30bit_hdr" "\0" OPTION_VAL_30BIT_HDR_CA "\0"
       "64bit_scrgb" "\0" OPTION_VAL_64BIT_SCRGB_CA "\0",
-   BEETLE_OPT_PREFIX "hdr_display_transform" "\0"
+   "hdr_display_transform" "\0"
       BEETLE_OPT_HDR_DISPLAY_TRANSFORM_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_DISPLAY_TRANSFORM_INFO_0_CA "\0"
@@ -4276,14 +4229,14 @@ static const char *const option_defs_ca[] = {
       "tumblin" "\0" OPTION_VAL_TUMBLIN_CA "\0"
       "ward" "\0" OPTION_VAL_WARD_CA "\0"
       "schlick" "\0" OPTION_VAL_SCHLICK_CA "\0",
-   BEETLE_OPT_PREFIX "hdr_peak" "\0"
+   "hdr_peak" "\0"
       BEETLE_OPT_HDR_PEAK_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_PEAK_INFO_0_CA "\0"
       "\1" "\0"
       "auto" "\0" OPTION_VAL_AUTO_BEETLE_OPT_HDR_PEAK_CA "\0"
       "display" "\0" OPTION_VAL_DISPLAY_CA "\0",
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       BEETLE_OPT_HDR_EXPANSION_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_EXPANSION_INFO_0_CA "\0"
@@ -4291,19 +4244,19 @@ static const char *const option_defs_ca[] = {
       "disabled" "\0" OPTION_VAL_DISABLED_CA "\0"
       "inverse" "\0" OPTION_VAL_INVERSE_CA "\0"
       "hue" "\0" OPTION_VAL_HUE_CA "\0",
-   BEETLE_OPT_PREFIX "hdr_highlight_hue" "\0"
+   "hdr_highlight_hue" "\0"
       BEETLE_OPT_HDR_HIGHLIGHT_HUE_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_HIGHLIGHT_HUE_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hdr_aces2_surround" "\0"
+   "hdr_aces2_surround" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_ACES2_SURROUND_INFO_0_CA "\0"
       "\1" "\0"
       "dark" "\0" OPTION_VAL_DARK_CA "\0"
       "average" "\0" OPTION_VAL_AVERAGE_CA "\0",
-   BEETLE_OPT_PREFIX "hdr_aces2_gamut" "\0"
+   "hdr_aces2_gamut" "\0"
       BEETLE_OPT_HDR_ACES2_GAMUT_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_ACES2_GAMUT_INFO_0_CA "\0"
@@ -4312,14 +4265,14 @@ static const char *const option_defs_ca[] = {
       "rec2020" "\0" OPTION_VAL_REC2020_CA "\0"
       "p3" "\0" OPTION_VAL_P3_CA "\0"
       "rec709" "\0" OPTION_VAL_REC709_CA "\0",
-   BEETLE_OPT_PREFIX "hdr_agx_look" "\0"
+   "hdr_agx_look" "\0"
       BEETLE_OPT_HDR_AGX_LOOK_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_AGX_LOOK_INFO_0_CA "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_CA "\0"
       "punchy" "\0" OPTION_VAL_PUNCHY_CA "\0",
-   BEETLE_OPT_PREFIX "hdr_gt_toe" "\0"
+   "hdr_gt_toe" "\0"
       BEETLE_OPT_HDR_GT_TOE_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_GT_TOE_INFO_0_CA "\0"
@@ -4327,14 +4280,14 @@ static const char *const option_defs_ca[] = {
       "0.10" "\0" OPTION_VAL_0_10_CA "\0"
       "0.22" "\0" OPTION_VAL_0_22_CA "\0"
       "0.40" "\0" OPTION_VAL_0_40_CA "\0",
-   BEETLE_OPT_PREFIX "hdr_gt_linear" "\0"
+   "hdr_gt_linear" "\0"
       BEETLE_OPT_HDR_GT_LINEAR_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_GT_LINEAR_INFO_0_CA "\0"
       "\1" "\0"
       "0.40" "\0" OPTION_VAL_0_40_BEETLE_OPT_HDR_GT_LINEAR_CA "\0"
       "0.50" "\0" OPTION_VAL_0_50_CA "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_contrast" "\0"
+   "hdr_filmiclog_contrast" "\0"
       BEETLE_OPT_HDR_FILMICLOG_CONTRAST_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_FILMICLOG_CONTRAST_INFO_0_CA "\0"
@@ -4346,7 +4299,7 @@ static const char *const option_defs_ca[] = {
       "medhigh" "\0" OPTION_VAL_MEDHIGH_CA "\0"
       "high" "\0" OPTION_VAL_HIGH_CA "\0"
       "veryhigh" "\0" OPTION_VAL_VERYHIGH_CA "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_range" "\0"
+   "hdr_filmiclog_range" "\0"
       BEETLE_OPT_HDR_FILMICLOG_RANGE_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_FILMICLOG_RANGE_INFO_0_CA "\0"
@@ -4355,7 +4308,7 @@ static const char *const option_defs_ca[] = {
       "6" "\0" OPTION_VAL_6_BEETLE_OPT_HDR_FILMICLOG_RANGE_CA "\0"
       "8" "\0" OPTION_VAL_8_BEETLE_OPT_HDR_FILMICLOG_RANGE_CA "\0"
       "10" "\0" OPTION_VAL_10_CA "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom" "\0"
+   "hdr_bloom" "\0"
       BEETLE_OPT_HDR_BLOOM_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_INFO_0_CA "\0"
@@ -4363,14 +4316,14 @@ static const char *const option_defs_ca[] = {
       "subtle" "\0" OPTION_VAL_SUBTLE_CA "\0"
       "standard" "\0" OPTION_VAL_STANDARD_CA "\0"
       "intense" "\0" OPTION_VAL_INTENSE_CA "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_select" "\0"
+   "hdr_bloom_select" "\0"
       BEETLE_OPT_HDR_BLOOM_SELECT_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_SELECT_INFO_0_CA "\0"
       "\1" "\0"
       "classic" "\0" OPTION_VAL_CLASSIC_CA "\0"
       "knee" "\0" OPTION_VAL_KNEE_CA "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_range" "\0"
+   "hdr_bloom_range" "\0"
       BEETLE_OPT_HDR_BLOOM_RANGE_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_RANGE_INFO_0_CA "\0"
@@ -4378,19 +4331,19 @@ static const char *const option_defs_ca[] = {
       "standard" "\0" OPTION_VAL_STANDARD_BEETLE_OPT_HDR_BLOOM_RANGE_CA "\0"
       "wide" "\0" OPTION_VAL_WIDE_CA "\0"
       "widest" "\0" OPTION_VAL_WIDEST_CA "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_convolution" "\0"
+   "hdr_bloom_convolution" "\0"
       BEETLE_OPT_HDR_BLOOM_CONVOLUTION_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_CONVOLUTION_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hdr_halation" "\0"
+   "hdr_halation" "\0"
       BEETLE_OPT_HDR_HALATION_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_HALATION_INFO_0_CA "\0"
       "\1" "\0"
       "subtle" "\0" OPTION_VAL_SUBTLE_CA "\0"
       "strong" "\0" OPTION_VAL_STRONG_CA "\0",
-   BEETLE_OPT_PREFIX "hdr_chromatic" "\0"
+   "hdr_chromatic" "\0"
       BEETLE_OPT_HDR_CHROMATIC_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_CHROMATIC_INFO_0_CA "\0"
@@ -4398,12 +4351,12 @@ static const char *const option_defs_ca[] = {
       "subtle" "\0" OPTION_VAL_SUBTLE_CA "\0"
       "strong" "\0" OPTION_VAL_STRONG_CA "\0"
       "heavy" "\0" OPTION_VAL_HEAVY_CA "\0",
-   BEETLE_OPT_PREFIX "hdr_post_compact" "\0"
+   "hdr_post_compact" "\0"
       BEETLE_OPT_HDR_POST_COMPACT_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_POST_COMPACT_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "src_primaries" "\0"
+   "src_primaries" "\0"
       BEETLE_OPT_SRC_PRIMARIES_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_SRC_PRIMARIES_INFO_0_CA "\0"
@@ -4412,7 +4365,7 @@ static const char *const option_defs_ca[] = {
       "auto" "\0" OPTION_VAL_AUTO_BEETLE_OPT_SRC_PRIMARIES_CA "\0"
       "smptec" "\0" OPTION_VAL_SMPTEC_CA "\0"
       "ntsc1953" "\0" OPTION_VAL_NTSC1953_CA "\0",
-   BEETLE_OPT_PREFIX "black_setup" "\0"
+   "black_setup" "\0"
       BEETLE_OPT_BLACK_SETUP_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_BLACK_SETUP_INFO_0_CA "\0"
@@ -4420,7 +4373,7 @@ static const char *const option_defs_ca[] = {
       "off" "\0" OPTION_VAL_OFF_BEETLE_OPT_BLACK_SETUP_CA "\0"
       "lifted" "\0" OPTION_VAL_LIFTED_CA "\0"
       "crushed" "\0" OPTION_VAL_CRUSHED_CA "\0",
-   BEETLE_OPT_PREFIX "phase_error" "\0"
+   "phase_error" "\0"
       BEETLE_OPT_PHASE_ERROR_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_PHASE_ERROR_INFO_0_CA "\0"
@@ -4430,56 +4383,50 @@ static const char *const option_defs_ca[] = {
       "10" "\0" OPTION_VAL_10_BEETLE_OPT_PHASE_ERROR_CA "\0"
       "25" "\0" OPTION_VAL_25_CA "\0"
       "45" "\0" OPTION_VAL_45_CA "\0",
-   BEETLE_OPT_PREFIX "video_cable" "\0"
+   "video_cable" "\0"
       BEETLE_OPT_VIDEO_CABLE_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_VIDEO_CABLE_INFO_0_CA "\0"
       "\1" "\0"
       "off" "\0" OPTION_VAL_OFF_BEETLE_OPT_VIDEO_CABLE_CA "\0"
       "composite" "\0" OPTION_VAL_COMPOSITE_CA "\0",
-   BEETLE_OPT_PREFIX "hdr_sdr_gamma" "\0"
+   "hdr_sdr_gamma" "\0"
       BEETLE_OPT_HDR_SDR_GAMMA_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_SDR_GAMMA_INFO_0_CA "\0"
       "\1" "\0"
       "srgb" "\0" OPTION_VAL_SRGB_CA "\0",
-   BEETLE_OPT_PREFIX "hdr_overbright" "\0"
+   "hdr_overbright" "\0"
       BEETLE_OPT_HDR_OVERBRIGHT_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_OVERBRIGHT_INFO_0_CA "\0"
       "\1" "\0"
       "clamped" "\0" OPTION_VAL_CLAMPED_CA "\0"
       "hot" "\0" OPTION_VAL_HOT_CA "\0",
-   BEETLE_OPT_PREFIX "hdr_multipass" "\0"
+   "hdr_multipass" "\0"
       BEETLE_OPT_HDR_MULTIPASS_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_MULTIPASS_INFO_0_CA "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "depth" "\0"
+   "depth" "\0"
       BEETLE_OPT_DEPTH_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_DEPTH_INFO_0_CA "\0"
       "\1" "\0"
       "native" "\0" OPTION_VAL_NATIVE_CA "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       BEETLE_OPT_DITHER_MODE_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_DITHER_MODE_INFO_0_CA "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_CA "\0"
       "internal resolution" "\0" OPTION_VAL_INTERNAL_RESOLUTION_CA "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "scaled_uv_offset" "\0"
+   "scaled_uv_offset" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_INFO_0_CA "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       BEETLE_OPT_FILTER_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_INFO_0_CA "\0"
@@ -4487,56 +4434,51 @@ static const char *const option_defs_ca[] = {
       "nearest" "\0" OPTION_VAL_NEAREST_CA "\0"
       "bilinear" "\0" OPTION_VAL_BILINEAR_CA "\0"
       "3-point" "\0" OPTION_VAL_3_POINT_CA "\0",
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "filter_exclude_sprite" "\0"
+   "filter_exclude_sprite" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_INFO_0_CA "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_CA "\0"
       "all" "\0" OPTION_VAL_ALL_CA "\0",
-   BEETLE_OPT_PREFIX "filter_exclude_2d_polygon" "\0"
+   "filter_exclude_2d_polygon" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_INFO_0_CA "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_CA "\0"
       "all" "\0" OPTION_VAL_ALL_CA "\0",
-#endif
-#endif
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "adaptive_smoothing" "\0"
+   "adaptive_smoothing" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "super_sampling" "\0"
+   "super_sampling" "\0"
       BEETLE_OPT_SUPER_SAMPLING_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_SUPER_SAMPLING_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "msaa" "\0"
+   "msaa" "\0"
       BEETLE_OPT_MSAA_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_MSAA_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "mdec_yuv" "\0"
+   "mdec_yuv" "\0"
       BEETLE_OPT_MDEC_YUV_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_MDEC_YUV_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "track_textures" "\0"
+   "track_textures" "\0"
       BEETLE_OPT_TRACK_TEXTURES_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_TRACK_TEXTURES_INFO_0_CA "\0"
       "\1" "\0",
-#ifdef TEXTURE_DUMPING_ENABLED
-   BEETLE_OPT_PREFIX "dump_textures" "\0"
+   "dump_textures" "\0"
       BEETLE_OPT_DUMP_TEXTURES_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_DUMP_TEXTURES_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_dump_mode" "\0"
+   "hd_dump_mode" "\0"
       BEETLE_OPT_HD_DUMP_MODE_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_HD_DUMP_MODE_INFO_0_CA "\0"
@@ -4544,13 +4486,12 @@ static const char *const option_defs_ca[] = {
       "upload_rect" "\0" OPTION_VAL_UPLOAD_RECT_CA "\0"
       "page_aligned" "\0" OPTION_VAL_PAGE_ALIGNED_CA "\0"
       "both" "\0" OPTION_VAL_BOTH_CA "\0",
-#endif
-   BEETLE_OPT_PREFIX "replace_textures" "\0"
+   "replace_textures" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "texture_directory" "\0"
+   "texture_directory" "\0"
       BEETLE_OPT_TEXTURE_DIRECTORY_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_TEXTURE_DIRECTORY_INFO_0_CA "\0"
@@ -4558,24 +4499,24 @@ static const char *const option_defs_ca[] = {
       "content" "\0" OPTION_VAL_CONTENT_CA "\0"
       "system" "\0" OPTION_VAL_SYSTEM_CA "\0"
       "save" "\0" OPTION_VAL_SAVE_CA "\0",
-   BEETLE_OPT_PREFIX "hd_replacement_mode" "\0"
+   "hd_replacement_mode" "\0"
       BEETLE_OPT_HD_REPLACEMENT_MODE_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_HD_REPLACEMENT_MODE_INFO_0_CA "\0"
       "\1" "\0"
       "upload_rect" "\0" OPTION_VAL_UPLOAD_RECT_CA "\0"
       "page_aligned" "\0" OPTION_VAL_PAGE_ALIGNED_CA "\0",
-   BEETLE_OPT_PREFIX "hd_replacement_fallback" "\0"
+   "hd_replacement_fallback" "\0"
       BEETLE_OPT_HD_REPLACEMENT_FALLBACK_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_HD_REPLACEMENT_FALLBACK_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "reduce_palette_range" "\0"
+   "reduce_palette_range" "\0"
       BEETLE_OPT_REDUCE_PALETTE_RANGE_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_REDUCE_PALETTE_RANGE_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_caching_method" "\0"
+   "hd_caching_method" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_INFO_0_CA "\0"
@@ -4583,81 +4524,76 @@ static const char *const option_defs_ca[] = {
       "eager" "\0" OPTION_VAL_EAGER_CA "\0"
       "lazy" "\0" OPTION_VAL_LAZY_CA "\0"
       "lazy_sync" "\0" OPTION_VAL_LAZY_SYNC_CA "\0",
-   BEETLE_OPT_PREFIX "hd_cache_vram_budget" "\0"
+   "hd_cache_vram_budget" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_cache_ram_budget" "\0"
+   "hd_cache_ram_budget" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_INFO_0_CA "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_mode" "\0"
+   "pgxp_mode" "\0"
       BEETLE_OPT_PGXP_MODE_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_MODE_INFO_0_CA "\0"
       "\1" "\0"
       "memory only" "\0" OPTION_VAL_MEMORY_ONLY_CA "\0"
       "memory + CPU" "\0" OPTION_VAL_MEMORY_CPU_CA "\0",
-   BEETLE_OPT_PREFIX "pgxp_2d_tol" "\0"
+   "pgxp_2d_tol" "\0"
       BEETLE_OPT_PGXP_2D_TOL_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_2D_TOL_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pgxp_nclip" "\0"
+   "pgxp_nclip" "\0"
       BEETLE_OPT_PGXP_NCLIP_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_NCLIP_INFO_0_CA "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "pgxp_vertex" "\0"
+   "pgxp_vertex" "\0"
       BEETLE_OPT_PGXP_VERTEX_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_VERTEX_INFO_0_CA "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_texture" "\0"
+   "pgxp_texture" "\0"
       BEETLE_OPT_PGXP_TEXTURE_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_TEXTURE_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_internal_fps" "\0"
+   "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_osd" "\0"
+   "display_osd" "\0"
       BEETLE_OPT_DISPLAY_OSD_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_OSD_INFO_0_CA "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "display_vram" "\0"
+   "display_vram" "\0"
       BEETLE_OPT_DISPLAY_VRAM_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_VRAM_INFO_0_CA "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "analog_calibration" "\0"
+   "analog_calibration" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle" "\0"
+   "analog_toggle" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_INFO_0_CA "\0"
       "\1" "\0"
       "enabled-analog" "\0" OPTION_VAL_ENABLED_ANALOG_CA "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_combo" "\0"
+   "analog_toggle_combo" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_INFO_0_CA "\0"
       "\1" "\0"
       "l1+l2+r1+r2+start+select" "\0" OPTION_VAL_L1_L2_R1_R2_START_SELECT_CA "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_hold" "\0"
+   "analog_toggle_hold" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_INFO_0_CA "\0"
@@ -4668,24 +4604,24 @@ static const char *const option_defs_ca[] = {
       "3" "\0" OPTION_VAL_3_BEETLE_OPT_ANALOG_TOGGLE_HOLD_CA "\0"
       "4" "\0" OPTION_VAL_4_BEETLE_OPT_ANALOG_TOGGLE_HOLD_CA "\0"
       "5" "\0" OPTION_VAL_5_BEETLE_OPT_ANALOG_TOGGLE_HOLD_CA "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port1" "\0"
+   "enable_multitap_port1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port2" "\0"
+   "enable_multitap_port2" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gun_input_mode" "\0"
+   "gun_input_mode" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_INFO_0_CA "\0"
       "\1" "\0"
       "lightgun" "\0" OPTION_VAL_LIGHTGUN_CA "\0"
       "touchscreen" "\0" OPTION_VAL_TOUCHSCREEN_CA "\0",
-   BEETLE_OPT_PREFIX "gun_cursor" "\0"
+   "gun_cursor" "\0"
       BEETLE_OPT_GUN_CURSOR_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_CURSOR_INFO_0_CA "\0"
@@ -4693,7 +4629,7 @@ static const char *const option_defs_ca[] = {
       "off" "\0" "disabled" "\0"
       "cross" "\0" OPTION_VAL_CROSS_CA "\0"
       "dot" "\0" OPTION_VAL_DOT_CA "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_INFO_0_CA "\0"
@@ -4708,7 +4644,7 @@ static const char *const option_defs_ca[] = {
       "purple" "\0" OPTION_VAL_PURPLE_CA "\0"
       "black" "\0" OPTION_VAL_BLACK_CA "\0"
       "white" "\0" OPTION_VAL_WHITE_CA "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_INFO_0_CA "\0"
@@ -4723,12 +4659,12 @@ static const char *const option_defs_ca[] = {
       "purple" "\0" OPTION_VAL_PURPLE_CA "\0"
       "black" "\0" OPTION_VAL_BLACK_CA "\0"
       "white" "\0" OPTION_VAL_WHITE_CA "\0",
-   BEETLE_OPT_PREFIX "mouse_sensitivity" "\0"
+   "mouse_sensitivity" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_INFO_0_CA "\0"
@@ -4736,62 +4672,61 @@ static const char *const option_defs_ca[] = {
       "linear" "\0" OPTION_VAL_LINEAR_CA "\0"
       "quadratic" "\0" OPTION_VAL_QUADRATIC_CA "\0"
       "cubic" "\0" OPTION_VAL_CUBIC_CA "\0",
-   BEETLE_OPT_PREFIX "negcon_deadzone" "\0"
+   "negcon_deadzone" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "use_mednafen_memcard0_method" "\0"
+   "use_mednafen_memcard0_method" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_memcard1" "\0"
+   "enable_memcard1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "shared_memory_cards" "\0"
+   "shared_memory_cards" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "memcard_left_index" "\0"
+   "memcard_left_index" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_INFO_0_CA "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_CA "\0",
-   BEETLE_OPT_PREFIX "memcard_right_index" "\0"
+   "memcard_right_index" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_INFO_0_CA "\0"
       "\1" "\0"
       "1" "\0" OPTION_VAL_1_BEETLE_OPT_MEMCARD_RIGHT_INDEX_CA "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       BEETLE_OPT_LINE_RENDER_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_LINE_RENDER_INFO_0_CA "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_CA "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_CA "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack" "\0"
+   "widescreen_hack" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack_aspect_ratio" "\0"
+   "widescreen_hack_aspect_ratio" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "spu_silent_voice" "\0"
+   "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_INFO_0_CA "\0"
       "\1" "\0",
-#if defined(HAVE_LIGHTREC)
-   BEETLE_OPT_PREFIX "cpu_dynarec" "\0"
+   "cpu_dynarec" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_DYNAREC_INFO_0_CA "\0"
@@ -4799,46 +4734,45 @@ static const char *const option_defs_ca[] = {
       "disabled" "\0" OPTION_VAL_DISABLED_BEETLE_OPT_CPU_DYNAREC_CA "\0"
       "execute" "\0" OPTION_VAL_EXECUTE_CA "\0"
       "run_interpreter" "\0" OPTION_VAL_RUN_INTERPRETER_CA "\0",
-   BEETLE_OPT_PREFIX "dynarec_invalidate" "\0"
+   "dynarec_invalidate" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_INFO_0_CA "\0"
       "\1" "\0"
       "full" "\0" OPTION_VAL_FULL_CA "\0"
       "dma" "\0" OPTION_VAL_DMA_CA "\0",
-   BEETLE_OPT_PREFIX "dynarec_op_cycles" "\0"
+   "dynarec_op_cycles" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_INFO_0_CA "\0"
       "\1" "\0"
       "2" "\0" OPTION_VAL_2_BEETLE_OPT_DYNAREC_OP_CYCLES_CA "\0"
       "1" "\0" OPTION_VAL_1_BEETLE_OPT_DYNAREC_OP_CYCLES_CA "\0",
-   BEETLE_OPT_PREFIX "dynarec_eventcycles" "\0"
+   "dynarec_eventcycles" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_INFO_0_CA "\0"
       "\1" "\0"
       "128" "\0" OPTION_VAL_128_CA "\0",
-   BEETLE_OPT_PREFIX "dynarec_spu_samples" "\0"
+   "dynarec_spu_samples" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_INFO_0_CA "\0"
       "\1" "\0"
       "1" "\0" OPTION_VAL_1_BEETLE_OPT_MEMCARD_RIGHT_INDEX_CA "\0",
-   BEETLE_OPT_PREFIX "dynarec_spgp_opt" "\0"
+   "dynarec_spgp_opt" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_INFO_0_CA "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "compatibility_settings" "\0"
+   "compatibility_settings" "\0"
       BEETLE_OPT_COMPATIBILITY_SETTINGS_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_COMPATIBILITY_SETTINGS_INFO_0_CA "\0"
       "\1" "\0"
       "enabled" "\0" OPTION_VAL_ENABLED_CA "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_BEETLE_OPT_COMPATIBILITY_SETTINGS_CA "\0",
-   BEETLE_OPT_PREFIX "core_timing_fps" "\0"
+   "core_timing_fps" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_INFO_0_CA "\0"
@@ -4846,24 +4780,24 @@ static const char *const option_defs_ca[] = {
       "auto_toggle" "\0" OPTION_VAL_AUTO_TOGGLE_CA "\0"
       "force_progressive" "\0" OPTION_VAL_FORCE_PROGRESSIVE_CA "\0"
       "force_interlaced" "\0" OPTION_VAL_FORCE_INTERLACED_CA "\0",
-   BEETLE_OPT_PREFIX "deinterlacer" "\0"
+   "deinterlacer" "\0"
       BEETLE_OPT_DEINTERLACER_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_DEINTERLACER_INFO_0_CA "\0"
       "\1" "\0"
       "fastmad" "\0" OPTION_VAL_FASTMAD_CA "\0"
       "off" "\0" "Off" "\0",
-   BEETLE_OPT_PREFIX "frame_duping" "\0"
+   "frame_duping" "\0"
       BEETLE_OPT_FRAME_DUPING_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_FRAME_DUPING_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pal_video_timing_override" "\0"
+   "pal_video_timing_override" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_INFO_0_CA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "aspect_ratio" "\0"
+   "aspect_ratio" "\0"
       BEETLE_OPT_ASPECT_RATIO_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_ASPECT_RATIO_INFO_0_CA "\0"
@@ -4873,7 +4807,7 @@ static const char *const option_defs_ca[] = {
       "4:3" "\0" OPTION_VAL_4_3_CA "\0"
       "ntsc" "\0" OPTION_VAL_NTSC_CA "\0"
       "16:9" "\0" OPTION_VAL_16_9_BEETLE_OPT_ASPECT_RATIO_CA "\0",
-   BEETLE_OPT_PREFIX "crop_overscan" "\0"
+   "crop_overscan" "\0"
       BEETLE_OPT_CROP_OVERSCAN_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_CROP_OVERSCAN_INFO_0_CA "\0"
@@ -4881,45 +4815,43 @@ static const char *const option_defs_ca[] = {
       "disabled" "\0" "Disabled" "\0"
       "static" "\0" OPTION_VAL_STATIC_CA "\0"
       "smart" "\0" OPTION_VAL_SMART_CA "\0",
-   BEETLE_OPT_PREFIX "image_crop" "\0"
+   "image_crop" "\0"
       BEETLE_OPT_IMAGE_CROP_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_CROP_INFO_0_CA "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-   BEETLE_OPT_PREFIX "image_offset" "\0"
+   "image_offset" "\0"
       BEETLE_OPT_IMAGE_OFFSET_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_INFO_0_CA "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "image_offset_cycles" "\0"
+   "image_offset_cycles" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_INFO_0_CA "\0"
       "\1" "\0"
       "0" "\0" "0" "\0",
-#endif
-   BEETLE_OPT_PREFIX "initial_scanline" "\0"
+   "initial_scanline" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_INFO_0_CA "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_CA "\0",
-   BEETLE_OPT_PREFIX "last_scanline" "\0"
+   "last_scanline" "\0"
       BEETLE_OPT_LAST_SCANLINE_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_INFO_0_CA "\0"
       "\1" "\0"
       "239" "\0" OPTION_VAL_239_CA "\0",
-   BEETLE_OPT_PREFIX "initial_scanline_pal" "\0"
+   "initial_scanline_pal" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_INFO_0_CA "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_CA "\0",
-   BEETLE_OPT_PREFIX "last_scanline_pal" "\0"
+   "last_scanline_pal" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_LABEL_CA "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_INFO_0_CA "\0"
@@ -5587,25 +5519,24 @@ struct retro_core_option_v2_category option_cats_chs[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_chs[] = {
-   BEETLE_OPT_PREFIX "cpu_freq_scale" "\0"
+   "cpu_freq_scale" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_INFO_0_CHS "\0"
       "\1" "\0"
       "100%" "\0" OPTION_VAL_100_CHS "\0",
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_INFO_0_CHS "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_CHS "\0",
-   BEETLE_OPT_PREFIX "gte_overclock" "\0"
+   "gte_overclock" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_INFO_0_CHS "\0"
       "\1" "\0",
-#ifndef EMSCRIPTEN
-   BEETLE_OPT_PREFIX "cd_access_method" "\0"
+   "cd_access_method" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_INFO_0_CHS "\0"
@@ -5613,24 +5544,23 @@ static const char *const option_defs_chs[] = {
       "sync" "\0" OPTION_VAL_SYNC_CHS "\0"
       "async" "\0" OPTION_VAL_ASYNC_CHS "\0"
       "precache" "\0" OPTION_VAL_PRECACHE_CHS "\0",
-#endif
-   BEETLE_OPT_PREFIX "cd_fastload" "\0"
+   "cd_fastload" "\0"
       BEETLE_OPT_CD_FASTLOAD_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_CD_FASTLOAD_INFO_0_CHS "\0"
       "\1" "\0"
       "2x(native)" "\0" OPTION_VAL_2X_NATIVE_CHS "\0",
-   BEETLE_OPT_PREFIX "skip_bios" "\0"
+   "skip_bios" "\0"
       BEETLE_OPT_SKIP_BIOS_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_SKIP_BIOS_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "override_bios" "\0"
+   "override_bios" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       BEETLE_OPT_REGION_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_REGION_INFO_0_CHS "\0"
@@ -5639,32 +5569,27 @@ static const char *const option_defs_chs[] = {
       "ntsc-j" "\0" OPTION_VAL_NTSC_J_CHS "\0"
       "ntsc-u" "\0" OPTION_VAL_NTSC_U_CHS "\0"
       "pal" "\0" OPTION_VAL_PAL_CHS "\0",
-   BEETLE_OPT_PREFIX "internal_resolution" "\0"
+   "internal_resolution" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_INFO_0_CHS "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_CHS "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "renderer" "\0"
+   "renderer" "\0"
       BEETLE_OPT_RENDERER_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_RENDERER_INFO_0_CHS "\0"
       "\1" "\0"
       "hardware" "\0" OPTION_VAL_HARDWARE_CHS "\0"
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
       "hardware_gl" "\0" OPTION_VAL_HARDWARE_GL_CHS "\0"
-#endif
-#if defined(HAVE_VULKAN)
       "hardware_vk" "\0" OPTION_VAL_HARDWARE_VK_CHS "\0"
-#endif
       "software" "\0" OPTION_VAL_SOFTWARE_CHS "\0",
-   BEETLE_OPT_PREFIX "renderer_software_fb" "\0"
+   "renderer_software_fb" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gpu_thread" "\0"
+   "gpu_thread" "\0"
       BEETLE_OPT_GPU_THREAD_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_THREAD_INFO_0_CHS "\0"
@@ -5675,7 +5600,7 @@ static const char *const option_defs_chs[] = {
       "4" "\0" OPTION_VAL_4_CHS "\0"
       "6" "\0" OPTION_VAL_6_CHS "\0"
       "8" "\0" OPTION_VAL_8_CHS "\0",
-   BEETLE_OPT_PREFIX "color_format" "\0"
+   "color_format" "\0"
       BEETLE_OPT_COLOR_FORMAT_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_COLOR_FORMAT_INFO_0_CHS "\0"
@@ -5683,7 +5608,7 @@ static const char *const option_defs_chs[] = {
       "24bit" "\0" OPTION_VAL_24BIT_CHS "\0"
       "30bit_hdr" "\0" OPTION_VAL_30BIT_HDR_CHS "\0"
       "64bit_scrgb" "\0" OPTION_VAL_64BIT_SCRGB_CHS "\0",
-   BEETLE_OPT_PREFIX "hdr_display_transform" "\0"
+   "hdr_display_transform" "\0"
       BEETLE_OPT_HDR_DISPLAY_TRANSFORM_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_DISPLAY_TRANSFORM_INFO_0_CHS "\0"
@@ -5711,14 +5636,14 @@ static const char *const option_defs_chs[] = {
       "tumblin" "\0" OPTION_VAL_TUMBLIN_CHS "\0"
       "ward" "\0" OPTION_VAL_WARD_CHS "\0"
       "schlick" "\0" OPTION_VAL_SCHLICK_CHS "\0",
-   BEETLE_OPT_PREFIX "hdr_peak" "\0"
+   "hdr_peak" "\0"
       BEETLE_OPT_HDR_PEAK_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_PEAK_INFO_0_CHS "\0"
       "\1" "\0"
       "auto" "\0" OPTION_VAL_AUTO_BEETLE_OPT_HDR_PEAK_CHS "\0"
       "display" "\0" OPTION_VAL_DISPLAY_CHS "\0",
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       BEETLE_OPT_HDR_EXPANSION_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_EXPANSION_INFO_0_CHS "\0"
@@ -5726,12 +5651,12 @@ static const char *const option_defs_chs[] = {
       "disabled" "\0" OPTION_VAL_DISABLED_CHS "\0"
       "inverse" "\0" OPTION_VAL_INVERSE_CHS "\0"
       "hue" "\0" OPTION_VAL_HUE_CHS "\0",
-   BEETLE_OPT_PREFIX "hdr_highlight_hue" "\0"
+   "hdr_highlight_hue" "\0"
       BEETLE_OPT_HDR_HIGHLIGHT_HUE_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_HIGHLIGHT_HUE_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hdr_aces2_surround" "\0"
+   "hdr_aces2_surround" "\0"
       BEETLE_OPT_HDR_ACES2_SURROUND_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_ACES2_SURROUND_INFO_0_CHS "\0"
@@ -5739,7 +5664,7 @@ static const char *const option_defs_chs[] = {
       "dark" "\0" OPTION_VAL_DARK_CHS "\0"
       "dim" "\0" OPTION_VAL_DIM_CHS "\0"
       "average" "\0" OPTION_VAL_AVERAGE_CHS "\0",
-   BEETLE_OPT_PREFIX "hdr_aces2_gamut" "\0"
+   "hdr_aces2_gamut" "\0"
       BEETLE_OPT_HDR_ACES2_GAMUT_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_ACES2_GAMUT_INFO_0_CHS "\0"
@@ -5748,14 +5673,14 @@ static const char *const option_defs_chs[] = {
       "rec2020" "\0" OPTION_VAL_REC2020_CHS "\0"
       "p3" "\0" OPTION_VAL_P3_CHS "\0"
       "rec709" "\0" OPTION_VAL_REC709_CHS "\0",
-   BEETLE_OPT_PREFIX "hdr_agx_look" "\0"
+   "hdr_agx_look" "\0"
       BEETLE_OPT_HDR_AGX_LOOK_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_AGX_LOOK_INFO_0_CHS "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_CHS "\0"
       "punchy" "\0" OPTION_VAL_PUNCHY_CHS "\0",
-   BEETLE_OPT_PREFIX "hdr_gt_toe" "\0"
+   "hdr_gt_toe" "\0"
       BEETLE_OPT_HDR_GT_TOE_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_GT_TOE_INFO_0_CHS "\0"
@@ -5763,7 +5688,7 @@ static const char *const option_defs_chs[] = {
       "0.10" "\0" OPTION_VAL_0_10_CHS "\0"
       "0.22" "\0" OPTION_VAL_0_22_CHS "\0"
       "0.40" "\0" OPTION_VAL_0_40_CHS "\0",
-   BEETLE_OPT_PREFIX "hdr_gt_linear" "\0"
+   "hdr_gt_linear" "\0"
       BEETLE_OPT_HDR_GT_LINEAR_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_GT_LINEAR_INFO_0_CHS "\0"
@@ -5771,7 +5696,7 @@ static const char *const option_defs_chs[] = {
       "0.20" "\0" OPTION_VAL_0_20_CHS "\0"
       "0.40" "\0" OPTION_VAL_0_40_BEETLE_OPT_HDR_GT_LINEAR_CHS "\0"
       "0.70" "\0" OPTION_VAL_0_70_CHS "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_contrast" "\0"
+   "hdr_filmiclog_contrast" "\0"
       BEETLE_OPT_HDR_FILMICLOG_CONTRAST_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_FILMICLOG_CONTRAST_INFO_0_CHS "\0"
@@ -5783,7 +5708,7 @@ static const char *const option_defs_chs[] = {
       "medhigh" "\0" OPTION_VAL_MEDHIGH_CHS "\0"
       "high" "\0" OPTION_VAL_HIGH_CHS "\0"
       "veryhigh" "\0" OPTION_VAL_VERYHIGH_CHS "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_range" "\0"
+   "hdr_filmiclog_range" "\0"
       BEETLE_OPT_HDR_FILMICLOG_RANGE_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_FILMICLOG_RANGE_INFO_0_CHS "\0"
@@ -5792,7 +5717,7 @@ static const char *const option_defs_chs[] = {
       "6" "\0" OPTION_VAL_6_BEETLE_OPT_HDR_FILMICLOG_RANGE_CHS "\0"
       "8" "\0" OPTION_VAL_8_BEETLE_OPT_HDR_FILMICLOG_RANGE_CHS "\0"
       "10" "\0" OPTION_VAL_10_CHS "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom" "\0"
+   "hdr_bloom" "\0"
       BEETLE_OPT_HDR_BLOOM_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_INFO_0_CHS "\0"
@@ -5800,14 +5725,14 @@ static const char *const option_defs_chs[] = {
       "subtle" "\0" OPTION_VAL_SUBTLE_CHS "\0"
       "standard" "\0" OPTION_VAL_STANDARD_CHS "\0"
       "intense" "\0" OPTION_VAL_INTENSE_CHS "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_select" "\0"
+   "hdr_bloom_select" "\0"
       BEETLE_OPT_HDR_BLOOM_SELECT_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_SELECT_INFO_0_CHS "\0"
       "\1" "\0"
       "classic" "\0" OPTION_VAL_CLASSIC_CHS "\0"
       "knee" "\0" OPTION_VAL_KNEE_CHS "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_range" "\0"
+   "hdr_bloom_range" "\0"
       BEETLE_OPT_HDR_BLOOM_RANGE_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_RANGE_INFO_0_CHS "\0"
@@ -5815,19 +5740,19 @@ static const char *const option_defs_chs[] = {
       "standard" "\0" OPTION_VAL_STANDARD_BEETLE_OPT_HDR_BLOOM_RANGE_CHS "\0"
       "wide" "\0" OPTION_VAL_WIDE_CHS "\0"
       "widest" "\0" OPTION_VAL_WIDEST_CHS "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_convolution" "\0"
+   "hdr_bloom_convolution" "\0"
       BEETLE_OPT_HDR_BLOOM_CONVOLUTION_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_CONVOLUTION_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hdr_halation" "\0"
+   "hdr_halation" "\0"
       BEETLE_OPT_HDR_HALATION_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_HALATION_INFO_0_CHS "\0"
       "\1" "\0"
       "subtle" "\0" OPTION_VAL_SUBTLE_CHS "\0"
       "strong" "\0" OPTION_VAL_STRONG_CHS "\0",
-   BEETLE_OPT_PREFIX "hdr_chromatic" "\0"
+   "hdr_chromatic" "\0"
       BEETLE_OPT_HDR_CHROMATIC_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_CHROMATIC_INFO_0_CHS "\0"
@@ -5835,12 +5760,12 @@ static const char *const option_defs_chs[] = {
       "subtle" "\0" OPTION_VAL_SUBTLE_CHS "\0"
       "strong" "\0" OPTION_VAL_STRONG_CHS "\0"
       "heavy" "\0" OPTION_VAL_HEAVY_CHS "\0",
-   BEETLE_OPT_PREFIX "hdr_post_compact" "\0"
+   "hdr_post_compact" "\0"
       BEETLE_OPT_HDR_POST_COMPACT_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_POST_COMPACT_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "src_primaries" "\0"
+   "src_primaries" "\0"
       BEETLE_OPT_SRC_PRIMARIES_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_SRC_PRIMARIES_INFO_0_CHS "\0"
@@ -5850,7 +5775,7 @@ static const char *const option_defs_chs[] = {
       "smptec" "\0" OPTION_VAL_SMPTEC_CHS "\0"
       "ebu" "\0" OPTION_VAL_EBU_CHS "\0"
       "ntsc1953" "\0" OPTION_VAL_NTSC1953_CHS "\0",
-   BEETLE_OPT_PREFIX "black_setup" "\0"
+   "black_setup" "\0"
       BEETLE_OPT_BLACK_SETUP_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_BLACK_SETUP_INFO_0_CHS "\0"
@@ -5858,7 +5783,7 @@ static const char *const option_defs_chs[] = {
       "off" "\0" OPTION_VAL_OFF_BEETLE_OPT_BLACK_SETUP_CHS "\0"
       "lifted" "\0" OPTION_VAL_LIFTED_CHS "\0"
       "crushed" "\0" OPTION_VAL_CRUSHED_CHS "\0",
-   BEETLE_OPT_PREFIX "phase_error" "\0"
+   "phase_error" "\0"
       BEETLE_OPT_PHASE_ERROR_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_PHASE_ERROR_INFO_0_CHS "\0"
@@ -5868,7 +5793,7 @@ static const char *const option_defs_chs[] = {
       "10" "\0" OPTION_VAL_10_BEETLE_OPT_PHASE_ERROR_CHS "\0"
       "25" "\0" OPTION_VAL_25_CHS "\0"
       "45" "\0" OPTION_VAL_45_CHS "\0",
-   BEETLE_OPT_PREFIX "video_cable" "\0"
+   "video_cable" "\0"
       BEETLE_OPT_VIDEO_CABLE_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_VIDEO_CABLE_INFO_0_CHS "\0"
@@ -5877,7 +5802,7 @@ static const char *const option_defs_chs[] = {
       "svideo" "\0" OPTION_VAL_SVIDEO_CHS "\0"
       "composite" "\0" OPTION_VAL_COMPOSITE_CHS "\0"
       "rf" "\0" OPTION_VAL_RF_CHS "\0",
-   BEETLE_OPT_PREFIX "hdr_sdr_gamma" "\0"
+   "hdr_sdr_gamma" "\0"
       BEETLE_OPT_HDR_SDR_GAMMA_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_SDR_GAMMA_INFO_0_CHS "\0"
@@ -5885,43 +5810,37 @@ static const char *const option_defs_chs[] = {
       "bt1886" "\0" OPTION_VAL_BT1886_CHS "\0"
       "gamma22" "\0" OPTION_VAL_GAMMA22_CHS "\0"
       "srgb" "\0" OPTION_VAL_SRGB_CHS "\0",
-   BEETLE_OPT_PREFIX "hdr_overbright" "\0"
+   "hdr_overbright" "\0"
       BEETLE_OPT_HDR_OVERBRIGHT_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_OVERBRIGHT_INFO_0_CHS "\0"
       "\1" "\0"
       "clamped" "\0" OPTION_VAL_CLAMPED_CHS "\0"
       "hot" "\0" OPTION_VAL_HOT_CHS "\0",
-   BEETLE_OPT_PREFIX "hdr_multipass" "\0"
+   "hdr_multipass" "\0"
       BEETLE_OPT_HDR_MULTIPASS_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_MULTIPASS_INFO_0_CHS "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "depth" "\0"
+   "depth" "\0"
       BEETLE_OPT_DEPTH_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_DEPTH_INFO_0_CHS "\0"
       "\1" "\0"
       "native" "\0" OPTION_VAL_NATIVE_CHS "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       BEETLE_OPT_DITHER_MODE_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_DITHER_MODE_INFO_0_CHS "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_CHS "\0"
       "internal resolution" "\0" OPTION_VAL_INTERNAL_RESOLUTION_CHS "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "scaled_uv_offset" "\0"
+   "scaled_uv_offset" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_INFO_0_CHS "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       BEETLE_OPT_FILTER_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_INFO_0_CHS "\0"
@@ -5929,56 +5848,51 @@ static const char *const option_defs_chs[] = {
       "nearest" "\0" OPTION_VAL_NEAREST_CHS "\0"
       "bilinear" "\0" OPTION_VAL_BILINEAR_CHS "\0"
       "3-point" "\0" OPTION_VAL_3_POINT_CHS "\0",
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "filter_exclude_sprite" "\0"
+   "filter_exclude_sprite" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_INFO_0_CHS "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_CHS "\0"
       "all" "\0" OPTION_VAL_ALL_CHS "\0",
-   BEETLE_OPT_PREFIX "filter_exclude_2d_polygon" "\0"
+   "filter_exclude_2d_polygon" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_INFO_0_CHS "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_CHS "\0"
       "all" "\0" OPTION_VAL_ALL_CHS "\0",
-#endif
-#endif
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "adaptive_smoothing" "\0"
+   "adaptive_smoothing" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "super_sampling" "\0"
+   "super_sampling" "\0"
       BEETLE_OPT_SUPER_SAMPLING_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_SUPER_SAMPLING_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "msaa" "\0"
+   "msaa" "\0"
       BEETLE_OPT_MSAA_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_MSAA_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "mdec_yuv" "\0"
+   "mdec_yuv" "\0"
       BEETLE_OPT_MDEC_YUV_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_MDEC_YUV_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "track_textures" "\0"
+   "track_textures" "\0"
       BEETLE_OPT_TRACK_TEXTURES_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_TRACK_TEXTURES_INFO_0_CHS "\0"
       "\1" "\0",
-#ifdef TEXTURE_DUMPING_ENABLED
-   BEETLE_OPT_PREFIX "dump_textures" "\0"
+   "dump_textures" "\0"
       BEETLE_OPT_DUMP_TEXTURES_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_DUMP_TEXTURES_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_dump_mode" "\0"
+   "hd_dump_mode" "\0"
       BEETLE_OPT_HD_DUMP_MODE_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_HD_DUMP_MODE_INFO_0_CHS "\0"
@@ -5986,13 +5900,12 @@ static const char *const option_defs_chs[] = {
       "upload_rect" "\0" OPTION_VAL_UPLOAD_RECT_CHS "\0"
       "page_aligned" "\0" OPTION_VAL_PAGE_ALIGNED_CHS "\0"
       "both" "\0" OPTION_VAL_BOTH_CHS "\0",
-#endif
-   BEETLE_OPT_PREFIX "replace_textures" "\0"
+   "replace_textures" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "texture_directory" "\0"
+   "texture_directory" "\0"
       BEETLE_OPT_TEXTURE_DIRECTORY_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_TEXTURE_DIRECTORY_INFO_0_CHS "\0"
@@ -6000,24 +5913,24 @@ static const char *const option_defs_chs[] = {
       "content" "\0" OPTION_VAL_CONTENT_CHS "\0"
       "system" "\0" OPTION_VAL_SYSTEM_CHS "\0"
       "save" "\0" OPTION_VAL_SAVE_CHS "\0",
-   BEETLE_OPT_PREFIX "hd_replacement_mode" "\0"
+   "hd_replacement_mode" "\0"
       BEETLE_OPT_HD_REPLACEMENT_MODE_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_HD_REPLACEMENT_MODE_INFO_0_CHS "\0"
       "\1" "\0"
       "upload_rect" "\0" OPTION_VAL_UPLOAD_RECT_CHS "\0"
       "page_aligned" "\0" OPTION_VAL_PAGE_ALIGNED_CHS "\0",
-   BEETLE_OPT_PREFIX "hd_replacement_fallback" "\0"
+   "hd_replacement_fallback" "\0"
       BEETLE_OPT_HD_REPLACEMENT_FALLBACK_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_HD_REPLACEMENT_FALLBACK_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "reduce_palette_range" "\0"
+   "reduce_palette_range" "\0"
       BEETLE_OPT_REDUCE_PALETTE_RANGE_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_REDUCE_PALETTE_RANGE_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_caching_method" "\0"
+   "hd_caching_method" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_INFO_0_CHS "\0"
@@ -6025,75 +5938,70 @@ static const char *const option_defs_chs[] = {
       "eager" "\0" OPTION_VAL_EAGER_CHS "\0"
       "lazy" "\0" OPTION_VAL_LAZY_CHS "\0"
       "lazy_sync" "\0" OPTION_VAL_LAZY_SYNC_CHS "\0",
-   BEETLE_OPT_PREFIX "hd_cache_vram_budget" "\0"
+   "hd_cache_vram_budget" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_cache_ram_budget" "\0"
+   "hd_cache_ram_budget" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_INFO_0_CHS "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_mode" "\0"
+   "pgxp_mode" "\0"
       BEETLE_OPT_PGXP_MODE_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_MODE_INFO_0_CHS "\0"
       "\1" "\0"
       "memory only" "\0" OPTION_VAL_MEMORY_ONLY_CHS "\0"
       "memory + CPU" "\0" OPTION_VAL_MEMORY_CPU_CHS "\0",
-   BEETLE_OPT_PREFIX "pgxp_2d_tol" "\0"
+   "pgxp_2d_tol" "\0"
       BEETLE_OPT_PGXP_2D_TOL_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_2D_TOL_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pgxp_nclip" "\0"
+   "pgxp_nclip" "\0"
       BEETLE_OPT_PGXP_NCLIP_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_NCLIP_INFO_0_CHS "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "pgxp_vertex" "\0"
+   "pgxp_vertex" "\0"
       BEETLE_OPT_PGXP_VERTEX_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_VERTEX_INFO_0_CHS "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_texture" "\0"
+   "pgxp_texture" "\0"
       BEETLE_OPT_PGXP_TEXTURE_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_TEXTURE_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_internal_fps" "\0"
+   "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_osd" "\0"
+   "display_osd" "\0"
       BEETLE_OPT_DISPLAY_OSD_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_OSD_INFO_0_CHS "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "display_vram" "\0"
+   "display_vram" "\0"
       BEETLE_OPT_DISPLAY_VRAM_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_VRAM_INFO_0_CHS "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "analog_calibration" "\0"
+   "analog_calibration" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle" "\0"
+   "analog_toggle" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_INFO_0_CHS "\0"
       "\1" "\0"
       "enabled-analog" "\0" OPTION_VAL_ENABLED_ANALOG_CHS "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_combo" "\0"
+   "analog_toggle_combo" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_INFO_0_CHS "\0"
@@ -6103,7 +6011,7 @@ static const char *const option_defs_chs[] = {
       "l1+r1+start" "\0" OPTION_VAL_L1_R1_START_CHS "\0"
       "l2+r2+select" "\0" OPTION_VAL_L2_R2_SELECT_CHS "\0"
       "l2+r2+start" "\0" OPTION_VAL_L2_R2_START_CHS "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_hold" "\0"
+   "analog_toggle_hold" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_INFO_0_CHS "\0"
@@ -6114,24 +6022,24 @@ static const char *const option_defs_chs[] = {
       "3" "\0" OPTION_VAL_3_BEETLE_OPT_ANALOG_TOGGLE_HOLD_CHS "\0"
       "4" "\0" OPTION_VAL_4_BEETLE_OPT_ANALOG_TOGGLE_HOLD_CHS "\0"
       "5" "\0" OPTION_VAL_5_BEETLE_OPT_ANALOG_TOGGLE_HOLD_CHS "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port1" "\0"
+   "enable_multitap_port1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port2" "\0"
+   "enable_multitap_port2" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gun_input_mode" "\0"
+   "gun_input_mode" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_INFO_0_CHS "\0"
       "\1" "\0"
       "lightgun" "\0" OPTION_VAL_LIGHTGUN_CHS "\0"
       "touchscreen" "\0" OPTION_VAL_TOUCHSCREEN_CHS "\0",
-   BEETLE_OPT_PREFIX "gun_cursor" "\0"
+   "gun_cursor" "\0"
       BEETLE_OPT_GUN_CURSOR_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_CURSOR_INFO_0_CHS "\0"
@@ -6139,7 +6047,7 @@ static const char *const option_defs_chs[] = {
       "off" "\0" "disabled" "\0"
       "cross" "\0" OPTION_VAL_CROSS_CHS "\0"
       "dot" "\0" OPTION_VAL_DOT_CHS "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_INFO_0_CHS "\0"
@@ -6154,7 +6062,7 @@ static const char *const option_defs_chs[] = {
       "purple" "\0" OPTION_VAL_PURPLE_CHS "\0"
       "black" "\0" OPTION_VAL_BLACK_CHS "\0"
       "white" "\0" OPTION_VAL_WHITE_CHS "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_INFO_0_CHS "\0"
@@ -6169,13 +6077,13 @@ static const char *const option_defs_chs[] = {
       "purple" "\0" OPTION_VAL_PURPLE_CHS "\0"
       "black" "\0" OPTION_VAL_BLACK_CHS "\0"
       "white" "\0" OPTION_VAL_WHITE_CHS "\0",
-   BEETLE_OPT_PREFIX "mouse_sensitivity" "\0"
+   "mouse_sensitivity" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_INFO_0_CHS "\0"
       "\1" "\0"
       "145%" "\0" OPTION_VAL_145_CHS "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_INFO_0_CHS "\0"
@@ -6183,62 +6091,61 @@ static const char *const option_defs_chs[] = {
       "linear" "\0" OPTION_VAL_LINEAR_CHS "\0"
       "quadratic" "\0" OPTION_VAL_QUADRATIC_CHS "\0"
       "cubic" "\0" OPTION_VAL_CUBIC_CHS "\0",
-   BEETLE_OPT_PREFIX "negcon_deadzone" "\0"
+   "negcon_deadzone" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "use_mednafen_memcard0_method" "\0"
+   "use_mednafen_memcard0_method" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_memcard1" "\0"
+   "enable_memcard1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "shared_memory_cards" "\0"
+   "shared_memory_cards" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "memcard_left_index" "\0"
+   "memcard_left_index" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_INFO_0_CHS "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_CHS "\0",
-   BEETLE_OPT_PREFIX "memcard_right_index" "\0"
+   "memcard_right_index" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_INFO_0_CHS "\0"
       "\1" "\0"
       "1" "\0" OPTION_VAL_1_BEETLE_OPT_MEMCARD_RIGHT_INDEX_CHS "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       BEETLE_OPT_LINE_RENDER_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_LINE_RENDER_INFO_0_CHS "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_CHS "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_CHS "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack" "\0"
+   "widescreen_hack" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack_aspect_ratio" "\0"
+   "widescreen_hack_aspect_ratio" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "spu_silent_voice" "\0"
+   "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_INFO_0_CHS "\0"
       "\1" "\0",
-#if defined(HAVE_LIGHTREC)
-   BEETLE_OPT_PREFIX "cpu_dynarec" "\0"
+   "cpu_dynarec" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_DYNAREC_INFO_0_CHS "\0"
@@ -6246,46 +6153,45 @@ static const char *const option_defs_chs[] = {
       "disabled" "\0" OPTION_VAL_DISABLED_BEETLE_OPT_CPU_DYNAREC_CHS "\0"
       "execute" "\0" OPTION_VAL_EXECUTE_CHS "\0"
       "run_interpreter" "\0" OPTION_VAL_RUN_INTERPRETER_CHS "\0",
-   BEETLE_OPT_PREFIX "dynarec_invalidate" "\0"
+   "dynarec_invalidate" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_INFO_0_CHS "\0"
       "\1" "\0"
       "full" "\0" OPTION_VAL_FULL_CHS "\0"
       "dma" "\0" OPTION_VAL_DMA_CHS "\0",
-   BEETLE_OPT_PREFIX "dynarec_op_cycles" "\0"
+   "dynarec_op_cycles" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_INFO_0_CHS "\0"
       "\1" "\0"
       "2" "\0" OPTION_VAL_2_BEETLE_OPT_DYNAREC_OP_CYCLES_CHS "\0"
       "1" "\0" OPTION_VAL_1_BEETLE_OPT_DYNAREC_OP_CYCLES_CHS "\0",
-   BEETLE_OPT_PREFIX "dynarec_eventcycles" "\0"
+   "dynarec_eventcycles" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_INFO_0_CHS "\0"
       "\1" "\0"
       "128" "\0" OPTION_VAL_128_CHS "\0",
-   BEETLE_OPT_PREFIX "dynarec_spu_samples" "\0"
+   "dynarec_spu_samples" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_INFO_0_CHS "\0"
       "\1" "\0"
       "1" "\0" OPTION_VAL_1_BEETLE_OPT_MEMCARD_RIGHT_INDEX_CHS "\0",
-   BEETLE_OPT_PREFIX "dynarec_spgp_opt" "\0"
+   "dynarec_spgp_opt" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_INFO_0_CHS "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "compatibility_settings" "\0"
+   "compatibility_settings" "\0"
       BEETLE_OPT_COMPATIBILITY_SETTINGS_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_COMPATIBILITY_SETTINGS_INFO_0_CHS "\0"
       "\1" "\0"
       "enabled" "\0" OPTION_VAL_ENABLED_CHS "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_BEETLE_OPT_COMPATIBILITY_SETTINGS_CHS "\0",
-   BEETLE_OPT_PREFIX "core_timing_fps" "\0"
+   "core_timing_fps" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_INFO_0_CHS "\0"
@@ -6293,7 +6199,7 @@ static const char *const option_defs_chs[] = {
       "auto_toggle" "\0" OPTION_VAL_AUTO_TOGGLE_CHS "\0"
       "force_progressive" "\0" OPTION_VAL_FORCE_PROGRESSIVE_CHS "\0"
       "force_interlaced" "\0" OPTION_VAL_FORCE_INTERLACED_CHS "\0",
-   BEETLE_OPT_PREFIX "deinterlacer" "\0"
+   "deinterlacer" "\0"
       BEETLE_OPT_DEINTERLACER_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_DEINTERLACER_INFO_0_CHS "\0"
@@ -6302,17 +6208,17 @@ static const char *const option_defs_chs[] = {
       "bob_offset" "\0" OPTION_VAL_BOB_OFFSET_CHS "\0"
       "fastmad" "\0" OPTION_VAL_FASTMAD_CHS "\0"
       "off" "\0" "Off" "\0",
-   BEETLE_OPT_PREFIX "frame_duping" "\0"
+   "frame_duping" "\0"
       BEETLE_OPT_FRAME_DUPING_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_FRAME_DUPING_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pal_video_timing_override" "\0"
+   "pal_video_timing_override" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_INFO_0_CHS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "aspect_ratio" "\0"
+   "aspect_ratio" "\0"
       BEETLE_OPT_ASPECT_RATIO_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_ASPECT_RATIO_INFO_0_CHS "\0"
@@ -6322,7 +6228,7 @@ static const char *const option_defs_chs[] = {
       "4:3" "\0" OPTION_VAL_4_3_CHS "\0"
       "ntsc" "\0" OPTION_VAL_NTSC_CHS "\0"
       "16:9" "\0" OPTION_VAL_16_9_BEETLE_OPT_ASPECT_RATIO_CHS "\0",
-   BEETLE_OPT_PREFIX "crop_overscan" "\0"
+   "crop_overscan" "\0"
       BEETLE_OPT_CROP_OVERSCAN_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_CROP_OVERSCAN_INFO_0_CHS "\0"
@@ -6330,45 +6236,43 @@ static const char *const option_defs_chs[] = {
       "disabled" "\0" "Disabled" "\0"
       "static" "\0" OPTION_VAL_STATIC_CHS "\0"
       "smart" "\0" OPTION_VAL_SMART_CHS "\0",
-   BEETLE_OPT_PREFIX "image_crop" "\0"
+   "image_crop" "\0"
       BEETLE_OPT_IMAGE_CROP_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_CROP_INFO_0_CHS "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-   BEETLE_OPT_PREFIX "image_offset" "\0"
+   "image_offset" "\0"
       BEETLE_OPT_IMAGE_OFFSET_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_INFO_0_CHS "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "image_offset_cycles" "\0"
+   "image_offset_cycles" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_INFO_0_CHS "\0"
       "\1" "\0"
       "0" "\0" "0" "\0",
-#endif
-   BEETLE_OPT_PREFIX "initial_scanline" "\0"
+   "initial_scanline" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_INFO_0_CHS "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_CHS "\0",
-   BEETLE_OPT_PREFIX "last_scanline" "\0"
+   "last_scanline" "\0"
       BEETLE_OPT_LAST_SCANLINE_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_INFO_0_CHS "\0"
       "\1" "\0"
       "239" "\0" OPTION_VAL_239_CHS "\0",
-   BEETLE_OPT_PREFIX "initial_scanline_pal" "\0"
+   "initial_scanline_pal" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_INFO_0_CHS "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_CHS "\0",
-   BEETLE_OPT_PREFIX "last_scanline_pal" "\0"
+   "last_scanline_pal" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_LABEL_CHS "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_INFO_0_CHS "\0"
@@ -7036,7 +6940,7 @@ struct retro_core_option_v2_category option_cats_cht[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_cht[] = {
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -7047,7 +6951,7 @@ static const char *const option_defs_cht[] = {
       "8x" "\0" OPTION_VAL_8X_CHT "\0"
       "16x" "\0" OPTION_VAL_16X_CHT "\0"
       "32x" "\0" OPTION_VAL_32X_CHT "\0",
-   BEETLE_OPT_PREFIX "cd_fastload" "\0"
+   "cd_fastload" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -7059,25 +6963,25 @@ static const char *const option_defs_cht[] = {
       "10x" "\0" OPTION_VAL_10X_CHT "\0"
       "12x" "\0" OPTION_VAL_12X_CHT "\0"
       "14x" "\0" OPTION_VAL_14X_CHT "\0",
-   BEETLE_OPT_PREFIX "skip_bios" "\0"
+   "skip_bios" "\0"
       BEETLE_OPT_SKIP_BIOS_LABEL_CHT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "override_bios" "\0"
+   "override_bios" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "psxonpsp" "\0" OPTION_VAL_PSXONPSP_CHT "\0"
       "ps1_rom" "\0" OPTION_VAL_PS1_ROM_CHT "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       BEETLE_OPT_REGION_LABEL_CHT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "auto" "\0" OPTION_VAL_AUTO_CHT "\0",
-   BEETLE_OPT_PREFIX "internal_resolution" "\0"
+   "internal_resolution" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_LABEL_CHT "\0"
       "\1" "\0"
       "\1" "\0"
@@ -7087,27 +6991,22 @@ static const char *const option_defs_cht[] = {
       "4x" "\0" OPTION_VAL_4X_CHT "\0"
       "8x" "\0" OPTION_VAL_8X_CHT "\0"
       "16x" "\0" OPTION_VAL_16X_CHT "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "renderer" "\0"
+   "renderer" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "hardware" "\0" OPTION_VAL_HARDWARE_CHT "\0"
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
       "hardware_gl" "\0" OPTION_VAL_HARDWARE_GL_CHT "\0"
-#endif
-#if defined(HAVE_VULKAN)
       "hardware_vk" "\0" OPTION_VAL_HARDWARE_VK_CHT "\0"
-#endif
       "software" "\0" OPTION_VAL_SOFTWARE_CHT "\0",
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_CHT "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_contrast" "\0"
+   "hdr_filmiclog_contrast" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -7115,67 +7014,59 @@ static const char *const option_defs_cht[] = {
       "low" "\0" OPTION_VAL_LOW_CHT "\0"
       "medium" "\0" OPTION_VAL_MEDIUM_CHT "\0"
       "high" "\0" OPTION_VAL_HIGH_CHT "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_select" "\0"
+   "hdr_bloom_select" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "classic" "\0" OPTION_VAL_CLASSIC_CHT "\0",
-   BEETLE_OPT_PREFIX "video_cable" "\0"
+   "video_cable" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "svideo" "\0" OPTION_VAL_SVIDEO_CHT "\0"
       "composite" "\0" OPTION_VAL_COMPOSITE_CHT "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "depth" "\0"
+   "depth" "\0"
       BEETLE_OPT_DEPTH_LABEL_CHT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "32bpp" "\0" OPTION_VAL_32BPP_CHT "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       BEETLE_OPT_DITHER_MODE_LABEL_CHT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_CHT "\0"
       "internal resolution" "\0" OPTION_VAL_INTERNAL_RESOLUTION_CHT "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       BEETLE_OPT_FILTER_LABEL_CHT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "nearest" "\0" OPTION_VAL_NEAREST_CHT "\0"
       "bilinear" "\0" OPTION_VAL_BILINEAR_CHT "\0",
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "filter_exclude_sprite" "\0"
+   "filter_exclude_sprite" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_CHT "\0"
       "all" "\0" OPTION_VAL_ALL_CHT "\0",
-   BEETLE_OPT_PREFIX "filter_exclude_2d_polygon" "\0"
+   "filter_exclude_2d_polygon" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_INFO_0_CHT "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_CHT "\0"
       "all" "\0" OPTION_VAL_ALL_CHT "\0",
-#endif
-#endif
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "super_sampling" "\0"
+   "super_sampling" "\0"
       BEETLE_OPT_SUPER_SAMPLING_LABEL_CHT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "msaa" "\0"
+   "msaa" "\0"
       BEETLE_OPT_MSAA_LABEL_CHT "\0"
       "\1" "\0"
       "\1" "\0"
@@ -7185,15 +7076,14 @@ static const char *const option_defs_cht[] = {
       "4x" "\0" OPTION_VAL_4X_CHT "\0"
       "8x" "\0" OPTION_VAL_8X_CHT "\0"
       "16x" "\0" OPTION_VAL_16X_CHT "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_mode" "\0"
+   "pgxp_mode" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "memory only" "\0" OPTION_VAL_MEMORY_ONLY_CHT "\0"
       "memory + CPU" "\0" OPTION_VAL_MEMORY_CPU_CHT "\0",
-   BEETLE_OPT_PREFIX "pgxp_2d_tol" "\0"
+   "pgxp_2d_tol" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -7207,29 +7097,29 @@ static const char *const option_defs_cht[] = {
       "6px" "\0" OPTION_VAL_6PX_CHT "\0"
       "7px" "\0" OPTION_VAL_7PX_CHT "\0"
       "8px" "\0" OPTION_VAL_8PX_CHT "\0",
-   BEETLE_OPT_PREFIX "analog_calibration" "\0"
+   "analog_calibration" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_LABEL_CHT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port1" "\0"
+   "enable_multitap_port1" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_INFO_0_CHT "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port2" "\0"
+   "enable_multitap_port2" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_INFO_0_CHT "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gun_input_mode" "\0"
+   "gun_input_mode" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_LABEL_CHT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "lightgun" "\0" OPTION_VAL_LIGHTGUN_CHT "\0"
       "touchscreen" "\0" OPTION_VAL_TOUCHSCREEN_CHT "\0",
-   BEETLE_OPT_PREFIX "gun_cursor" "\0"
+   "gun_cursor" "\0"
       BEETLE_OPT_GUN_CURSOR_LABEL_CHT "\0"
       "\1" "\0"
       "\1" "\0"
@@ -7237,7 +7127,7 @@ static const char *const option_defs_cht[] = {
       "off" "\0" "disabled" "\0"
       "cross" "\0" OPTION_VAL_CROSS_CHT "\0"
       "dot" "\0" OPTION_VAL_DOT_CHT "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -7252,7 +7142,7 @@ static const char *const option_defs_cht[] = {
       "purple" "\0" OPTION_VAL_PURPLE_CHT "\0"
       "black" "\0" OPTION_VAL_BLACK_CHT "\0"
       "white" "\0" OPTION_VAL_WHITE_CHT "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -7267,79 +7157,77 @@ static const char *const option_defs_cht[] = {
       "purple" "\0" OPTION_VAL_PURPLE_CHT "\0"
       "black" "\0" OPTION_VAL_BLACK_CHT "\0"
       "white" "\0" OPTION_VAL_WHITE_CHT "\0",
-   BEETLE_OPT_PREFIX "mouse_sensitivity" "\0"
+   "mouse_sensitivity" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_CHT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_LABEL_CHT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "linear" "\0" OPTION_VAL_LINEAR_CHT "\0",
-   BEETLE_OPT_PREFIX "negcon_deadzone" "\0"
+   "negcon_deadzone" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_LABEL_CHT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "use_mednafen_memcard0_method" "\0"
+   "use_mednafen_memcard0_method" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "libretro" "\0" OPTION_VAL_LIBRETRO_CHT "\0"
       "mednafen" "\0" OPTION_VAL_MEDNAFEN_CHT "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_CHT "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_CHT "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack" "\0"
+   "widescreen_hack" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_LABEL_CHT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack_aspect_ratio" "\0"
+   "widescreen_hack_aspect_ratio" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_CHT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#if defined(HAVE_LIGHTREC)
-   BEETLE_OPT_PREFIX "cpu_dynarec" "\0"
+   "cpu_dynarec" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "execute" "\0" OPTION_VAL_EXECUTE_CHT "\0",
-   BEETLE_OPT_PREFIX "dynarec_invalidate" "\0"
+   "dynarec_invalidate" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "full" "\0" OPTION_VAL_FULL_CHT "\0",
-   BEETLE_OPT_PREFIX "dynarec_eventcycles" "\0"
+   "dynarec_eventcycles" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "128" "\0" OPTION_VAL_128_CHT "\0",
-#endif
-   BEETLE_OPT_PREFIX "aspect_ratio" "\0"
+   "aspect_ratio" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "uncorrected" "\0" OPTION_VAL_UNCORRECTED_CHT "\0",
-   BEETLE_OPT_PREFIX "crop_overscan" "\0"
+   "crop_overscan" "\0"
       BEETLE_OPT_CROP_OVERSCAN_LABEL_CHT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" "Disabled" "\0",
-   BEETLE_OPT_PREFIX "image_crop" "\0"
+   "image_crop" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -7365,13 +7253,13 @@ static const char *const option_defs_cht[] = {
       "18px" "\0" OPTION_VAL_18PX_CHT "\0"
       "19px" "\0" OPTION_VAL_19PX_CHT "\0"
       "20px" "\0" OPTION_VAL_20PX_CHT "\0",
-   BEETLE_OPT_PREFIX "last_scanline" "\0"
+   "last_scanline" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "239" "\0" OPTION_VAL_239_CHT "\0",
-   BEETLE_OPT_PREFIX "last_scanline_pal" "\0"
+   "last_scanline_pal" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -8039,68 +7927,65 @@ struct retro_core_option_v2_category option_cats_cs[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_cs[] = {
-   BEETLE_OPT_PREFIX "cpu_freq_scale" "\0"
+   "cpu_freq_scale" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_LABEL_CS "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_INFO_0_CS "\0"
       "\1" "\0"
       "100%" "\0" OPTION_VAL_100_CS "\0",
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_CS "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_INFO_0_CS "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_CS "\0",
-   BEETLE_OPT_PREFIX "gte_overclock" "\0"
+   "gte_overclock" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_LABEL_CS "\0"
       "\1" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_INFO_0_CS "\0"
       "\1" "\0",
-#ifndef EMSCRIPTEN
-   BEETLE_OPT_PREFIX "cd_access_method" "\0"
+   "cd_access_method" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_LABEL_CS "\0"
       "\1" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_INFO_0_CS "\0"
       "\1" "\0"
       "sync" "\0" OPTION_VAL_SYNC_CS "\0"
       "async" "\0" OPTION_VAL_ASYNC_CS "\0",
-#endif
-   BEETLE_OPT_PREFIX "cd_fastload" "\0"
+   "cd_fastload" "\0"
       BEETLE_OPT_CD_FASTLOAD_LABEL_CS "\0"
       "\1" "\0"
       BEETLE_OPT_CD_FASTLOAD_INFO_0_CS "\0"
       "\1" "\0"
       "2x(native)" "\0" OPTION_VAL_2X_NATIVE_CS "\0",
-   BEETLE_OPT_PREFIX "skip_bios" "\0"
+   "skip_bios" "\0"
       BEETLE_OPT_SKIP_BIOS_LABEL_CS "\0"
       "\1" "\0"
       BEETLE_OPT_SKIP_BIOS_INFO_0_CS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       BEETLE_OPT_REGION_LABEL_CS "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "internal_resolution" "\0"
+   "internal_resolution" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_LABEL_CS "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_CS "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_CS "\0",
-   BEETLE_OPT_PREFIX "hdr_agx_look" "\0"
+   "hdr_agx_look" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_CS "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_contrast" "\0"
+   "hdr_filmiclog_contrast" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -8108,189 +7993,172 @@ static const char *const option_defs_cs[] = {
       "low" "\0" OPTION_VAL_LOW_CS "\0"
       "medium" "\0" OPTION_VAL_MEDIUM_CS "\0"
       "high" "\0" OPTION_VAL_HIGH_CS "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_select" "\0"
+   "hdr_bloom_select" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "classic" "\0" OPTION_VAL_CLASSIC_CS "\0",
-   BEETLE_OPT_PREFIX "video_cable" "\0"
+   "video_cable" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "composite" "\0" OPTION_VAL_COMPOSITE_CS "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "depth" "\0"
+   "depth" "\0"
       BEETLE_OPT_DEPTH_LABEL_CS "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       BEETLE_OPT_DITHER_MODE_LABEL_CS "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_CS "\0"
       "internal resolution" "\0" OPTION_VAL_INTERNAL_RESOLUTION_CS "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "scaled_uv_offset" "\0"
+   "scaled_uv_offset" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_LABEL_CS "\0"
       "\1" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_INFO_0_CS "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       BEETLE_OPT_FILTER_LABEL_CS "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "nearest" "\0" OPTION_VAL_NEAREST_CS "\0"
       "bilinear" "\0" OPTION_VAL_BILINEAR_CS "\0",
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "filter_exclude_sprite" "\0"
+   "filter_exclude_sprite" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_LABEL_CS "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_INFO_0_CS "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_CS "\0"
       "all" "\0" OPTION_VAL_ALL_CS "\0",
-   BEETLE_OPT_PREFIX "filter_exclude_2d_polygon" "\0"
+   "filter_exclude_2d_polygon" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_LABEL_CS "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_INFO_0_CS "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_CS "\0"
       "all" "\0" OPTION_VAL_ALL_CS "\0",
-#endif
-#endif
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "adaptive_smoothing" "\0"
+   "adaptive_smoothing" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_LABEL_CS "\0"
       "\1" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_INFO_0_CS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "super_sampling" "\0"
+   "super_sampling" "\0"
       BEETLE_OPT_SUPER_SAMPLING_LABEL_CS "\0"
       "\1" "\0"
       BEETLE_OPT_SUPER_SAMPLING_INFO_0_CS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "msaa" "\0"
+   "msaa" "\0"
       BEETLE_OPT_MSAA_LABEL_CS "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "mdec_yuv" "\0"
+   "mdec_yuv" "\0"
       BEETLE_OPT_MDEC_YUV_LABEL_CS "\0"
       "\1" "\0"
       BEETLE_OPT_MDEC_YUV_INFO_0_CS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "track_textures" "\0"
+   "track_textures" "\0"
       BEETLE_OPT_TRACK_TEXTURES_LABEL_CS "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#ifdef TEXTURE_DUMPING_ENABLED
-   BEETLE_OPT_PREFIX "dump_textures" "\0"
+   "dump_textures" "\0"
       BEETLE_OPT_DUMP_TEXTURES_LABEL_CS "\0"
       "\1" "\0"
       BEETLE_OPT_DUMP_TEXTURES_INFO_0_CS "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "replace_textures" "\0"
+   "replace_textures" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_LABEL_CS "\0"
       "\1" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_INFO_0_CS "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_mode" "\0"
+   "pgxp_mode" "\0"
       BEETLE_OPT_PGXP_MODE_LABEL_CS "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "memory only" "\0" OPTION_VAL_MEMORY_ONLY_CS "\0"
       "memory + CPU" "\0" OPTION_VAL_MEMORY_CPU_CS "\0",
-   BEETLE_OPT_PREFIX "pgxp_2d_tol" "\0"
+   "pgxp_2d_tol" "\0"
       BEETLE_OPT_PGXP_2D_TOL_LABEL_CS "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_2D_TOL_INFO_0_CS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pgxp_nclip" "\0"
+   "pgxp_nclip" "\0"
       BEETLE_OPT_PGXP_NCLIP_LABEL_CS "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_NCLIP_INFO_0_CS "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "pgxp_vertex" "\0"
+   "pgxp_vertex" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_VERTEX_INFO_0_CS "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_texture" "\0"
+   "pgxp_texture" "\0"
       BEETLE_OPT_PGXP_TEXTURE_LABEL_CS "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_internal_fps" "\0"
+   "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_CS "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_CS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_osd" "\0"
+   "display_osd" "\0"
       BEETLE_OPT_DISPLAY_OSD_LABEL_CS "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_OSD_INFO_0_CS "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "display_vram" "\0"
+   "display_vram" "\0"
       BEETLE_OPT_DISPLAY_VRAM_LABEL_CS "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_VRAM_INFO_0_CS "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "analog_calibration" "\0"
+   "analog_calibration" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_LABEL_CS "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle" "\0"
+   "analog_toggle" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_LABEL_CS "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_INFO_0_CS "\0"
       "\1" "\0"
       "enabled-analog" "\0" OPTION_VAL_ENABLED_ANALOG_CS "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_combo" "\0"
+   "analog_toggle_combo" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_LABEL_CS "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_hold" "\0"
+   "analog_toggle_hold" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_LABEL_CS "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_CS "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port1" "\0"
+   "enable_multitap_port1" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_INFO_0_CS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port2" "\0"
+   "enable_multitap_port2" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_INFO_0_CS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gun_input_mode" "\0"
+   "gun_input_mode" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_LABEL_CS "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "touchscreen" "\0" OPTION_VAL_TOUCHSCREEN_CS "\0",
-   BEETLE_OPT_PREFIX "gun_cursor" "\0"
+   "gun_cursor" "\0"
       BEETLE_OPT_GUN_CURSOR_LABEL_CS "\0"
       "\1" "\0"
       "\1" "\0"
@@ -8298,7 +8166,7 @@ static const char *const option_defs_cs[] = {
       "off" "\0" "disabled" "\0"
       "cross" "\0" OPTION_VAL_CROSS_CS "\0"
       "dot" "\0" OPTION_VAL_DOT_CS "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -8313,7 +8181,7 @@ static const char *const option_defs_cs[] = {
       "purple" "\0" OPTION_VAL_PURPLE_CS "\0"
       "black" "\0" OPTION_VAL_BLACK_CS "\0"
       "white" "\0" OPTION_VAL_WHITE_CS "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -8328,12 +8196,12 @@ static const char *const option_defs_cs[] = {
       "purple" "\0" OPTION_VAL_PURPLE_CS "\0"
       "black" "\0" OPTION_VAL_BLACK_CS "\0"
       "white" "\0" OPTION_VAL_WHITE_CS "\0",
-   BEETLE_OPT_PREFIX "mouse_sensitivity" "\0"
+   "mouse_sensitivity" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_CS "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -8341,62 +8209,60 @@ static const char *const option_defs_cs[] = {
       "linear" "\0" OPTION_VAL_LINEAR_CS "\0"
       "quadratic" "\0" OPTION_VAL_QUADRATIC_CS "\0"
       "cubic" "\0" OPTION_VAL_CUBIC_CS "\0",
-   BEETLE_OPT_PREFIX "negcon_deadzone" "\0"
+   "negcon_deadzone" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_LABEL_CS "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_CS "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_CS "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack" "\0"
+   "widescreen_hack" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_LABEL_CS "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_INFO_0_CS "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack_aspect_ratio" "\0"
+   "widescreen_hack_aspect_ratio" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_CS "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#if defined(HAVE_LIGHTREC)
-   BEETLE_OPT_PREFIX "cpu_dynarec" "\0"
+   "cpu_dynarec" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_DYNAREC_INFO_0_CS "\0"
       "\1" "\0"
       "execute" "\0" OPTION_VAL_EXECUTE_CS "\0"
       "run_interpreter" "\0" OPTION_VAL_RUN_INTERPRETER_CS "\0",
-   BEETLE_OPT_PREFIX "dynarec_invalidate" "\0"
+   "dynarec_invalidate" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_LABEL_CS "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_INFO_0_CS "\0"
       "\1" "\0"
       "full" "\0" OPTION_VAL_FULL_CS "\0"
       "dma" "\0" OPTION_VAL_DMA_CS "\0",
-   BEETLE_OPT_PREFIX "dynarec_eventcycles" "\0"
+   "dynarec_eventcycles" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_LABEL_CS "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_INFO_0_CS "\0"
       "\1" "\0"
       "128" "\0" OPTION_VAL_128_CS "\0",
-   BEETLE_OPT_PREFIX "dynarec_spu_samples" "\0"
+   "dynarec_spu_samples" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_LABEL_CS "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_INFO_0_CS "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "core_timing_fps" "\0"
+   "core_timing_fps" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_LABEL_CS "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "force_interlaced" "\0" OPTION_VAL_FORCE_INTERLACED_CS "\0",
-   BEETLE_OPT_PREFIX "aspect_ratio" "\0"
+   "aspect_ratio" "\0"
       BEETLE_OPT_ASPECT_RATIO_LABEL_CS "\0"
       "\1" "\0"
       "\1" "\0"
@@ -8405,50 +8271,48 @@ static const char *const option_defs_cs[] = {
       "uncorrected" "\0" OPTION_VAL_UNCORRECTED_CS "\0"
       "4:3" "\0" OPTION_VAL_4_3_CS "\0"
       "ntsc" "\0" OPTION_VAL_NTSC_CS "\0",
-   BEETLE_OPT_PREFIX "crop_overscan" "\0"
+   "crop_overscan" "\0"
       BEETLE_OPT_CROP_OVERSCAN_LABEL_CS "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" "Disabled" "\0"
       "static" "\0" OPTION_VAL_STATIC_CS "\0",
-   BEETLE_OPT_PREFIX "image_crop" "\0"
+   "image_crop" "\0"
       BEETLE_OPT_IMAGE_CROP_LABEL_CS "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-   BEETLE_OPT_PREFIX "image_offset" "\0"
+   "image_offset" "\0"
       BEETLE_OPT_IMAGE_OFFSET_LABEL_CS "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "image_offset_cycles" "\0"
+   "image_offset_cycles" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_LABEL_CS "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "0" "\0" "0" "\0",
-#endif
-   BEETLE_OPT_PREFIX "initial_scanline" "\0"
+   "initial_scanline" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_LABEL_CS "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "last_scanline" "\0"
+   "last_scanline" "\0"
       BEETLE_OPT_LAST_SCANLINE_LABEL_CS "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "239" "\0" OPTION_VAL_239_CS "\0",
-   BEETLE_OPT_PREFIX "initial_scanline_pal" "\0"
+   "initial_scanline_pal" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_LABEL_CS "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "last_scanline_pal" "\0"
+   "last_scanline_pal" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_LABEL_CS "\0"
       "\1" "\0"
       "\1" "\0"
@@ -9116,21 +8980,19 @@ struct retro_core_option_v2_category option_cats_cy[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_cy[] = {
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_CY "\0",
-#endif
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "red" "\0" OPTION_VAL_RED_CY "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -10460,7 +10322,7 @@ struct retro_core_option_v2_category option_cats_de[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_de[] = {
-   BEETLE_OPT_PREFIX "cpu_freq_scale" "\0"
+   "cpu_freq_scale" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_INFO_0_DE "\0"
@@ -10536,24 +10398,23 @@ static const char *const option_defs_de[] = {
       "730%" "\0" OPTION_VAL_730_DE "\0"
       "740%" "\0" OPTION_VAL_740_DE "\0"
       "750%" "\0" OPTION_VAL_750_DE "\0",
-   BEETLE_OPT_PREFIX "enable_8mb_ram" "\0"
+   "enable_8mb_ram" "\0"
       BEETLE_OPT_ENABLE_8MB_RAM_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_DE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_INFO_0_DE "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_DE "\0",
-   BEETLE_OPT_PREFIX "gte_overclock" "\0"
+   "gte_overclock" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_INFO_0_DE "\0"
       "\1" "\0",
-#ifndef EMSCRIPTEN
-   BEETLE_OPT_PREFIX "cd_access_method" "\0"
+   "cd_access_method" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_INFO_0_DE "\0"
@@ -10561,25 +10422,24 @@ static const char *const option_defs_de[] = {
       "sync" "\0" OPTION_VAL_SYNC_DE "\0"
       "async" "\0" OPTION_VAL_ASYNC_DE "\0"
       "precache" "\0" OPTION_VAL_PRECACHE_DE "\0",
-#endif
-   BEETLE_OPT_PREFIX "cd_fastload" "\0"
+   "cd_fastload" "\0"
       BEETLE_OPT_CD_FASTLOAD_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_CD_FASTLOAD_INFO_0_DE "\0"
       "\1" "\0"
       "2x(native)" "\0" OPTION_VAL_2X_NATIVE_DE "\0"
       "6x" "\0" OPTION_VAL_6X_DE "\0",
-   BEETLE_OPT_PREFIX "skip_bios" "\0"
+   "skip_bios" "\0"
       BEETLE_OPT_SKIP_BIOS_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_SKIP_BIOS_INFO_0_DE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "override_bios" "\0"
+   "override_bios" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_INFO_0_DE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       BEETLE_OPT_REGION_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_REGION_INFO_0_DE "\0"
@@ -10587,30 +10447,24 @@ static const char *const option_defs_de[] = {
       "auto" "\0" OPTION_VAL_AUTO_DE "\0"
       "ntsc-u" "\0" OPTION_VAL_NTSC_U_DE "\0"
       "pal" "\0" OPTION_VAL_PAL_DE "\0",
-   BEETLE_OPT_PREFIX "internal_resolution" "\0"
+   "internal_resolution" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_INFO_0_DE "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_DE "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "renderer" "\0"
+   "renderer" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_RENDERER_INFO_0_DE "\0"
       "\1" "\0"
-      "hardware" "\0" OPTION_VAL_HARDWARE_DE "\0"
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
-#endif
-#if defined(HAVE_VULKAN)
-#endif
-      ,
-   BEETLE_OPT_PREFIX "renderer_software_fb" "\0"
+      "hardware" "\0" OPTION_VAL_HARDWARE_DE "\0",
+   "renderer_software_fb" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_INFO_0_DE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gpu_thread" "\0"
+   "gpu_thread" "\0"
       BEETLE_OPT_GPU_THREAD_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_THREAD_INFO_0_DE "\0"
@@ -10621,7 +10475,7 @@ static const char *const option_defs_de[] = {
       "4" "\0" OPTION_VAL_4_DE "\0"
       "6" "\0" OPTION_VAL_6_DE "\0"
       "8" "\0" OPTION_VAL_8_DE "\0",
-   BEETLE_OPT_PREFIX "color_format" "\0"
+   "color_format" "\0"
       BEETLE_OPT_COLOR_FORMAT_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_COLOR_FORMAT_INFO_0_DE "\0"
@@ -10629,7 +10483,7 @@ static const char *const option_defs_de[] = {
       "24bit" "\0" OPTION_VAL_24BIT_DE "\0"
       "30bit_hdr" "\0" OPTION_VAL_30BIT_HDR_DE "\0"
       "64bit_scrgb" "\0" OPTION_VAL_64BIT_SCRGB_DE "\0",
-   BEETLE_OPT_PREFIX "hdr_display_transform" "\0"
+   "hdr_display_transform" "\0"
       BEETLE_OPT_HDR_DISPLAY_TRANSFORM_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_DISPLAY_TRANSFORM_INFO_0_DE "\0"
@@ -10645,14 +10499,14 @@ static const char *const option_defs_de[] = {
       "drago" "\0" OPTION_VAL_DRAGO_DE "\0"
       "expo" "\0" OPTION_VAL_EXPO_DE "\0"
       "tumblin" "\0" OPTION_VAL_TUMBLIN_DE "\0",
-   BEETLE_OPT_PREFIX "hdr_peak" "\0"
+   "hdr_peak" "\0"
       BEETLE_OPT_HDR_PEAK_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_PEAK_INFO_0_DE "\0"
       "\1" "\0"
       "auto" "\0" OPTION_VAL_AUTO_BEETLE_OPT_HDR_PEAK_DE "\0"
       "display" "\0" OPTION_VAL_DISPLAY_DE "\0",
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       BEETLE_OPT_HDR_EXPANSION_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_EXPANSION_INFO_0_DE "\0"
@@ -10660,12 +10514,12 @@ static const char *const option_defs_de[] = {
       "disabled" "\0" OPTION_VAL_DISABLED_DE "\0"
       "inverse" "\0" OPTION_VAL_INVERSE_DE "\0"
       "hue" "\0" OPTION_VAL_HUE_DE "\0",
-   BEETLE_OPT_PREFIX "hdr_highlight_hue" "\0"
+   "hdr_highlight_hue" "\0"
       BEETLE_OPT_HDR_HIGHLIGHT_HUE_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_HIGHLIGHT_HUE_INFO_0_DE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hdr_aces2_surround" "\0"
+   "hdr_aces2_surround" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_ACES2_SURROUND_INFO_0_DE "\0"
@@ -10673,7 +10527,7 @@ static const char *const option_defs_de[] = {
       "dark" "\0" OPTION_VAL_DARK_DE "\0"
       "dim" "\0" OPTION_VAL_DIM_DE "\0"
       "average" "\0" OPTION_VAL_AVERAGE_DE "\0",
-   BEETLE_OPT_PREFIX "hdr_aces2_gamut" "\0"
+   "hdr_aces2_gamut" "\0"
       BEETLE_OPT_HDR_ACES2_GAMUT_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_ACES2_GAMUT_INFO_0_DE "\0"
@@ -10682,14 +10536,14 @@ static const char *const option_defs_de[] = {
       "rec2020" "\0" OPTION_VAL_REC2020_DE "\0"
       "p3" "\0" OPTION_VAL_P3_DE "\0"
       "rec709" "\0" OPTION_VAL_REC709_DE "\0",
-   BEETLE_OPT_PREFIX "hdr_agx_look" "\0"
+   "hdr_agx_look" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_AGX_LOOK_INFO_0_DE "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_DE "\0"
       "punchy" "\0" OPTION_VAL_PUNCHY_DE "\0",
-   BEETLE_OPT_PREFIX "hdr_gt_toe" "\0"
+   "hdr_gt_toe" "\0"
       BEETLE_OPT_HDR_GT_TOE_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_GT_TOE_INFO_0_DE "\0"
@@ -10699,7 +10553,7 @@ static const char *const option_defs_de[] = {
       "0.22" "\0" OPTION_VAL_0_22_DE "\0"
       "0.30" "\0" OPTION_VAL_0_30_DE "\0"
       "0.40" "\0" OPTION_VAL_0_40_DE "\0",
-   BEETLE_OPT_PREFIX "hdr_gt_linear" "\0"
+   "hdr_gt_linear" "\0"
       BEETLE_OPT_HDR_GT_LINEAR_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_GT_LINEAR_INFO_0_DE "\0"
@@ -10709,7 +10563,7 @@ static const char *const option_defs_de[] = {
       "0.40" "\0" OPTION_VAL_0_40_BEETLE_OPT_HDR_GT_LINEAR_DE "\0"
       "0.50" "\0" OPTION_VAL_0_50_DE "\0"
       "0.70" "\0" OPTION_VAL_0_70_DE "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_contrast" "\0"
+   "hdr_filmiclog_contrast" "\0"
       BEETLE_OPT_HDR_FILMICLOG_CONTRAST_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_FILMICLOG_CONTRAST_INFO_0_DE "\0"
@@ -10721,7 +10575,7 @@ static const char *const option_defs_de[] = {
       "medhigh" "\0" OPTION_VAL_MEDHIGH_DE "\0"
       "high" "\0" OPTION_VAL_HIGH_DE "\0"
       "veryhigh" "\0" OPTION_VAL_VERYHIGH_DE "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_range" "\0"
+   "hdr_filmiclog_range" "\0"
       BEETLE_OPT_HDR_FILMICLOG_RANGE_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_FILMICLOG_RANGE_INFO_0_DE "\0"
@@ -10730,21 +10584,21 @@ static const char *const option_defs_de[] = {
       "6" "\0" OPTION_VAL_6_BEETLE_OPT_HDR_FILMICLOG_RANGE_DE "\0"
       "8" "\0" OPTION_VAL_8_BEETLE_OPT_HDR_FILMICLOG_RANGE_DE "\0"
       "10" "\0" OPTION_VAL_10_DE "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom" "\0"
+   "hdr_bloom" "\0"
       BEETLE_OPT_HDR_BLOOM_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_INFO_0_DE "\0"
       "\1" "\0"
       "subtle" "\0" OPTION_VAL_SUBTLE_DE "\0"
       "intense" "\0" OPTION_VAL_INTENSE_DE "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_select" "\0"
+   "hdr_bloom_select" "\0"
       BEETLE_OPT_HDR_BLOOM_SELECT_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_SELECT_INFO_0_DE "\0"
       "\1" "\0"
       "classic" "\0" OPTION_VAL_CLASSIC_DE "\0"
       "knee" "\0" OPTION_VAL_KNEE_DE "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_range" "\0"
+   "hdr_bloom_range" "\0"
       BEETLE_OPT_HDR_BLOOM_RANGE_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_RANGE_INFO_0_DE "\0"
@@ -10752,19 +10606,19 @@ static const char *const option_defs_de[] = {
       "standard" "\0" OPTION_VAL_STANDARD_BEETLE_OPT_HDR_BLOOM_RANGE_DE "\0"
       "wide" "\0" OPTION_VAL_WIDE_DE "\0"
       "widest" "\0" OPTION_VAL_WIDEST_DE "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_convolution" "\0"
+   "hdr_bloom_convolution" "\0"
       BEETLE_OPT_HDR_BLOOM_CONVOLUTION_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_CONVOLUTION_INFO_0_DE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hdr_halation" "\0"
+   "hdr_halation" "\0"
       BEETLE_OPT_HDR_HALATION_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_HALATION_INFO_0_DE "\0"
       "\1" "\0"
       "subtle" "\0" OPTION_VAL_SUBTLE_DE "\0"
       "strong" "\0" OPTION_VAL_STRONG_DE "\0",
-   BEETLE_OPT_PREFIX "hdr_chromatic" "\0"
+   "hdr_chromatic" "\0"
       BEETLE_OPT_HDR_CHROMATIC_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_CHROMATIC_INFO_0_DE "\0"
@@ -10772,12 +10626,12 @@ static const char *const option_defs_de[] = {
       "subtle" "\0" OPTION_VAL_SUBTLE_DE "\0"
       "strong" "\0" OPTION_VAL_STRONG_DE "\0"
       "heavy" "\0" OPTION_VAL_HEAVY_DE "\0",
-   BEETLE_OPT_PREFIX "hdr_post_compact" "\0"
+   "hdr_post_compact" "\0"
       BEETLE_OPT_HDR_POST_COMPACT_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_POST_COMPACT_INFO_0_DE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "src_primaries" "\0"
+   "src_primaries" "\0"
       BEETLE_OPT_SRC_PRIMARIES_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_SRC_PRIMARIES_INFO_0_DE "\0"
@@ -10785,7 +10639,7 @@ static const char *const option_defs_de[] = {
       "off" "\0" OPTION_VAL_OFF_DE "\0"
       "auto" "\0" OPTION_VAL_AUTO_BEETLE_OPT_SRC_PRIMARIES_DE "\0"
       "ntsc1953" "\0" OPTION_VAL_NTSC1953_DE "\0",
-   BEETLE_OPT_PREFIX "black_setup" "\0"
+   "black_setup" "\0"
       BEETLE_OPT_BLACK_SETUP_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_BLACK_SETUP_INFO_0_DE "\0"
@@ -10793,7 +10647,7 @@ static const char *const option_defs_de[] = {
       "off" "\0" OPTION_VAL_OFF_BEETLE_OPT_BLACK_SETUP_DE "\0"
       "lifted" "\0" OPTION_VAL_LIFTED_DE "\0"
       "crushed" "\0" OPTION_VAL_CRUSHED_DE "\0",
-   BEETLE_OPT_PREFIX "phase_error" "\0"
+   "phase_error" "\0"
       BEETLE_OPT_PHASE_ERROR_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_PHASE_ERROR_INFO_0_DE "\0"
@@ -10803,13 +10657,13 @@ static const char *const option_defs_de[] = {
       "10" "\0" OPTION_VAL_10_BEETLE_OPT_PHASE_ERROR_DE "\0"
       "25" "\0" OPTION_VAL_25_DE "\0"
       "45" "\0" OPTION_VAL_45_DE "\0",
-   BEETLE_OPT_PREFIX "video_cable" "\0"
+   "video_cable" "\0"
       BEETLE_OPT_VIDEO_CABLE_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_VIDEO_CABLE_INFO_0_DE "\0"
       "\1" "\0"
       "off" "\0" OPTION_VAL_OFF_BEETLE_OPT_VIDEO_CABLE_DE "\0",
-   BEETLE_OPT_PREFIX "hdr_sdr_gamma" "\0"
+   "hdr_sdr_gamma" "\0"
       BEETLE_OPT_HDR_SDR_GAMMA_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_SDR_GAMMA_INFO_0_DE "\0"
@@ -10817,99 +10671,88 @@ static const char *const option_defs_de[] = {
       "bt1886" "\0" OPTION_VAL_BT1886_DE "\0"
       "gamma22" "\0" OPTION_VAL_GAMMA22_DE "\0"
       "srgb" "\0" OPTION_VAL_SRGB_DE "\0",
-   BEETLE_OPT_PREFIX "hdr_overbright" "\0"
+   "hdr_overbright" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_OVERBRIGHT_INFO_0_DE "\0"
       "\1" "\0"
       "clamped" "\0" OPTION_VAL_CLAMPED_DE "\0"
       "hot" "\0" OPTION_VAL_HOT_DE "\0",
-   BEETLE_OPT_PREFIX "hdr_multipass" "\0"
+   "hdr_multipass" "\0"
       BEETLE_OPT_HDR_MULTIPASS_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_MULTIPASS_INFO_0_DE "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "depth" "\0"
+   "depth" "\0"
       BEETLE_OPT_DEPTH_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_DEPTH_INFO_0_DE "\0"
       "\1" "\0"
       "native" "\0" OPTION_VAL_NATIVE_DE "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       BEETLE_OPT_DITHER_MODE_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_DITHER_MODE_INFO_0_DE "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_DE "\0"
       "internal resolution" "\0" OPTION_VAL_INTERNAL_RESOLUTION_DE "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "scaled_uv_offset" "\0"
+   "scaled_uv_offset" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_INFO_0_DE "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       BEETLE_OPT_FILTER_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_INFO_0_DE "\0"
       "\1" "\0"
       "nearest" "\0" OPTION_VAL_NEAREST_DE "\0"
       "3-point" "\0" OPTION_VAL_3_POINT_DE "\0",
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "filter_exclude_sprite" "\0"
+   "filter_exclude_sprite" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_INFO_0_DE "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_DE "\0"
       "all" "\0" OPTION_VAL_ALL_DE "\0",
-   BEETLE_OPT_PREFIX "filter_exclude_2d_polygon" "\0"
+   "filter_exclude_2d_polygon" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_INFO_0_DE "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_DE "\0"
       "all" "\0" OPTION_VAL_ALL_DE "\0",
-#endif
-#endif
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "adaptive_smoothing" "\0"
+   "adaptive_smoothing" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_INFO_0_DE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "super_sampling" "\0"
+   "super_sampling" "\0"
       BEETLE_OPT_SUPER_SAMPLING_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_SUPER_SAMPLING_INFO_0_DE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "msaa" "\0"
+   "msaa" "\0"
       BEETLE_OPT_MSAA_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_MSAA_INFO_0_DE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "mdec_yuv" "\0"
+   "mdec_yuv" "\0"
       BEETLE_OPT_MDEC_YUV_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_MDEC_YUV_INFO_0_DE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "track_textures" "\0"
+   "track_textures" "\0"
       BEETLE_OPT_TRACK_TEXTURES_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_TRACK_TEXTURES_INFO_0_DE "\0"
       "\1" "\0",
-#ifdef TEXTURE_DUMPING_ENABLED
-   BEETLE_OPT_PREFIX "dump_textures" "\0"
+   "dump_textures" "\0"
       BEETLE_OPT_DUMP_TEXTURES_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_DUMP_TEXTURES_INFO_0_DE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_dump_mode" "\0"
+   "hd_dump_mode" "\0"
       BEETLE_OPT_HD_DUMP_MODE_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_HD_DUMP_MODE_INFO_0_DE "\0"
@@ -10917,13 +10760,12 @@ static const char *const option_defs_de[] = {
       "upload_rect" "\0" OPTION_VAL_UPLOAD_RECT_DE "\0"
       "page_aligned" "\0" OPTION_VAL_PAGE_ALIGNED_DE "\0"
       "both" "\0" OPTION_VAL_BOTH_DE "\0",
-#endif
-   BEETLE_OPT_PREFIX "replace_textures" "\0"
+   "replace_textures" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_INFO_0_DE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "texture_directory" "\0"
+   "texture_directory" "\0"
       BEETLE_OPT_TEXTURE_DIRECTORY_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_TEXTURE_DIRECTORY_INFO_0_DE "\0"
@@ -10931,24 +10773,24 @@ static const char *const option_defs_de[] = {
       "content" "\0" OPTION_VAL_CONTENT_DE "\0"
       "system" "\0" OPTION_VAL_SYSTEM_DE "\0"
       "save" "\0" OPTION_VAL_SAVE_DE "\0",
-   BEETLE_OPT_PREFIX "hd_replacement_mode" "\0"
+   "hd_replacement_mode" "\0"
       BEETLE_OPT_HD_REPLACEMENT_MODE_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_HD_REPLACEMENT_MODE_INFO_0_DE "\0"
       "\1" "\0"
       "upload_rect" "\0" OPTION_VAL_UPLOAD_RECT_DE "\0"
       "page_aligned" "\0" OPTION_VAL_PAGE_ALIGNED_DE "\0",
-   BEETLE_OPT_PREFIX "hd_replacement_fallback" "\0"
+   "hd_replacement_fallback" "\0"
       BEETLE_OPT_HD_REPLACEMENT_FALLBACK_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_HD_REPLACEMENT_FALLBACK_INFO_0_DE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "reduce_palette_range" "\0"
+   "reduce_palette_range" "\0"
       BEETLE_OPT_REDUCE_PALETTE_RANGE_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_REDUCE_PALETTE_RANGE_INFO_0_DE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_caching_method" "\0"
+   "hd_caching_method" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_INFO_0_DE "\0"
@@ -10956,26 +10798,25 @@ static const char *const option_defs_de[] = {
       "eager" "\0" OPTION_VAL_EAGER_DE "\0"
       "lazy" "\0" OPTION_VAL_LAZY_DE "\0"
       "lazy_sync" "\0" OPTION_VAL_LAZY_SYNC_DE "\0",
-   BEETLE_OPT_PREFIX "hd_cache_vram_budget" "\0"
+   "hd_cache_vram_budget" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_INFO_0_DE "\0"
       "\1" "\0"
       "1536" "\0" OPTION_VAL_1536_DE "\0",
-   BEETLE_OPT_PREFIX "hd_cache_ram_budget" "\0"
+   "hd_cache_ram_budget" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_INFO_0_DE "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_mode" "\0"
+   "pgxp_mode" "\0"
       BEETLE_OPT_PGXP_MODE_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_MODE_INFO_0_DE "\0"
       "\1" "\0"
       "memory only" "\0" OPTION_VAL_MEMORY_ONLY_DE "\0"
       "memory + CPU" "\0" OPTION_VAL_MEMORY_CPU_DE "\0",
-   BEETLE_OPT_PREFIX "pgxp_2d_tol" "\0"
+   "pgxp_2d_tol" "\0"
       BEETLE_OPT_PGXP_2D_TOL_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_2D_TOL_INFO_0_DE "\0"
@@ -10989,57 +10830,53 @@ static const char *const option_defs_de[] = {
       "6px" "\0" OPTION_VAL_6PX_DE "\0"
       "7px" "\0" OPTION_VAL_7PX_DE "\0"
       "8px" "\0" OPTION_VAL_8PX_DE "\0",
-   BEETLE_OPT_PREFIX "pgxp_nclip" "\0"
+   "pgxp_nclip" "\0"
       BEETLE_OPT_PGXP_NCLIP_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_NCLIP_INFO_0_DE "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "pgxp_vertex" "\0"
+   "pgxp_vertex" "\0"
       BEETLE_OPT_PGXP_VERTEX_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_VERTEX_INFO_0_DE "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_texture" "\0"
+   "pgxp_texture" "\0"
       BEETLE_OPT_PGXP_TEXTURE_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_TEXTURE_INFO_0_DE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_internal_fps" "\0"
+   "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_DE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_osd" "\0"
+   "display_osd" "\0"
       BEETLE_OPT_DISPLAY_OSD_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_OSD_INFO_0_DE "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "display_vram" "\0"
+   "display_vram" "\0"
       BEETLE_OPT_DISPLAY_VRAM_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_VRAM_INFO_0_DE "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "analog_calibration" "\0"
+   "analog_calibration" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_INFO_0_DE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle" "\0"
+   "analog_toggle" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_INFO_0_DE "\0"
       "\1" "\0"
       "enabled-analog" "\0" OPTION_VAL_ENABLED_ANALOG_DE "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_combo" "\0"
+   "analog_toggle_combo" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_INFO_0_DE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_hold" "\0"
+   "analog_toggle_hold" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_INFO_0_DE "\0"
@@ -11050,23 +10887,23 @@ static const char *const option_defs_de[] = {
       "3" "\0" OPTION_VAL_3_BEETLE_OPT_ANALOG_TOGGLE_HOLD_DE "\0"
       "4" "\0" OPTION_VAL_4_BEETLE_OPT_ANALOG_TOGGLE_HOLD_DE "\0"
       "5" "\0" OPTION_VAL_5_BEETLE_OPT_ANALOG_TOGGLE_HOLD_DE "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port1" "\0"
+   "enable_multitap_port1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_INFO_0_DE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port2" "\0"
+   "enable_multitap_port2" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_INFO_0_DE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gun_input_mode" "\0"
+   "gun_input_mode" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_INFO_0_DE "\0"
       "\1" "\0"
       "lightgun" "\0" OPTION_VAL_LIGHTGUN_DE "\0",
-   BEETLE_OPT_PREFIX "gun_cursor" "\0"
+   "gun_cursor" "\0"
       BEETLE_OPT_GUN_CURSOR_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_CURSOR_INFO_0_DE "\0"
@@ -11074,7 +10911,7 @@ static const char *const option_defs_de[] = {
       "off" "\0" "disabled" "\0"
       "cross" "\0" OPTION_VAL_CROSS_DE "\0"
       "dot" "\0" OPTION_VAL_DOT_DE "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_INFO_0_DE "\0"
@@ -11086,7 +10923,7 @@ static const char *const option_defs_de[] = {
       "purple" "\0" OPTION_VAL_PURPLE_DE "\0"
       "black" "\0" OPTION_VAL_BLACK_DE "\0"
       "white" "\0" OPTION_VAL_WHITE_DE "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_INFO_0_DE "\0"
@@ -11098,7 +10935,7 @@ static const char *const option_defs_de[] = {
       "purple" "\0" OPTION_VAL_PURPLE_DE "\0"
       "black" "\0" OPTION_VAL_BLACK_DE "\0"
       "white" "\0" OPTION_VAL_WHITE_DE "\0",
-   BEETLE_OPT_PREFIX "mouse_sensitivity" "\0"
+   "mouse_sensitivity" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_INFO_0_DE "\0"
@@ -11143,14 +10980,14 @@ static const char *const option_defs_de[] = {
       "190%" "\0" OPTION_VAL_190_DE "\0"
       "195%" "\0" OPTION_VAL_195_DE "\0"
       "200%" "\0" OPTION_VAL_200_DE "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_INFO_0_DE "\0"
       "\1" "\0"
       "quadratic" "\0" OPTION_VAL_QUADRATIC_DE "\0"
       "cubic" "\0" OPTION_VAL_CUBIC_DE "\0",
-   BEETLE_OPT_PREFIX "negcon_deadzone" "\0"
+   "negcon_deadzone" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_INFO_0_DE "\0"
@@ -11162,57 +10999,56 @@ static const char *const option_defs_de[] = {
       "20%" "\0" OPTION_VAL_20_DE "\0"
       "25%" "\0" OPTION_VAL_25_BEETLE_OPT_MOUSE_SENSITIVITY_DE "\0"
       "30%" "\0" OPTION_VAL_30_DE "\0",
-   BEETLE_OPT_PREFIX "use_mednafen_memcard0_method" "\0"
+   "use_mednafen_memcard0_method" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_INFO_0_DE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_memcard1" "\0"
+   "enable_memcard1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_INFO_0_DE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "shared_memory_cards" "\0"
+   "shared_memory_cards" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_INFO_0_DE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "memcard_left_index" "\0"
+   "memcard_left_index" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_INFO_0_DE "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_DE "\0",
-   BEETLE_OPT_PREFIX "memcard_right_index" "\0"
+   "memcard_right_index" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_INFO_0_DE "\0"
       "\1" "\0"
       "1" "\0" OPTION_VAL_1_BEETLE_OPT_MEMCARD_RIGHT_INDEX_DE "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       BEETLE_OPT_LINE_RENDER_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_LINE_RENDER_INFO_0_DE "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_DE "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_DE "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack" "\0"
+   "widescreen_hack" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_INFO_0_DE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack_aspect_ratio" "\0"
+   "widescreen_hack_aspect_ratio" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_DE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "spu_silent_voice" "\0"
+   "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_INFO_0_DE "\0"
       "\1" "\0",
-#if defined(HAVE_LIGHTREC)
-   BEETLE_OPT_PREFIX "cpu_dynarec" "\0"
+   "cpu_dynarec" "\0"
       BEETLE_OPT_CPU_DYNAREC_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_DYNAREC_INFO_0_DE "\0"
@@ -11220,46 +11056,45 @@ static const char *const option_defs_de[] = {
       "disabled" "\0" OPTION_VAL_DISABLED_BEETLE_OPT_CPU_DYNAREC_DE "\0"
       "execute" "\0" OPTION_VAL_EXECUTE_DE "\0"
       "run_interpreter" "\0" OPTION_VAL_RUN_INTERPRETER_DE "\0",
-   BEETLE_OPT_PREFIX "dynarec_invalidate" "\0"
+   "dynarec_invalidate" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_INFO_0_DE "\0"
       "\1" "\0"
       "full" "\0" OPTION_VAL_FULL_DE "\0"
       "dma" "\0" OPTION_VAL_DMA_DE "\0",
-   BEETLE_OPT_PREFIX "dynarec_op_cycles" "\0"
+   "dynarec_op_cycles" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_INFO_0_DE "\0"
       "\1" "\0"
       "2" "\0" OPTION_VAL_2_BEETLE_OPT_DYNAREC_OP_CYCLES_DE "\0"
       "1" "\0" OPTION_VAL_1_BEETLE_OPT_DYNAREC_OP_CYCLES_DE "\0",
-   BEETLE_OPT_PREFIX "dynarec_eventcycles" "\0"
+   "dynarec_eventcycles" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_INFO_0_DE "\0"
       "\1" "\0"
       "128" "\0" OPTION_VAL_128_DE "\0",
-   BEETLE_OPT_PREFIX "dynarec_spu_samples" "\0"
+   "dynarec_spu_samples" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_INFO_0_DE "\0"
       "\1" "\0"
       "1" "\0" OPTION_VAL_1_BEETLE_OPT_MEMCARD_RIGHT_INDEX_DE "\0",
-   BEETLE_OPT_PREFIX "dynarec_spgp_opt" "\0"
+   "dynarec_spgp_opt" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_INFO_0_DE "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "compatibility_settings" "\0"
+   "compatibility_settings" "\0"
       BEETLE_OPT_COMPATIBILITY_SETTINGS_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_COMPATIBILITY_SETTINGS_INFO_0_DE "\0"
       "\1" "\0"
       "enabled" "\0" OPTION_VAL_ENABLED_DE "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_BEETLE_OPT_COMPATIBILITY_SETTINGS_DE "\0",
-   BEETLE_OPT_PREFIX "core_timing_fps" "\0"
+   "core_timing_fps" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_INFO_0_DE "\0"
@@ -11267,24 +11102,24 @@ static const char *const option_defs_de[] = {
       "auto_toggle" "\0" OPTION_VAL_AUTO_TOGGLE_DE "\0"
       "force_progressive" "\0" OPTION_VAL_FORCE_PROGRESSIVE_DE "\0"
       "force_interlaced" "\0" OPTION_VAL_FORCE_INTERLACED_DE "\0",
-   BEETLE_OPT_PREFIX "deinterlacer" "\0"
+   "deinterlacer" "\0"
       BEETLE_OPT_DEINTERLACER_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_DEINTERLACER_INFO_0_DE "\0"
       "\1" "\0"
       "fastmad" "\0" OPTION_VAL_FASTMAD_DE "\0"
       "off" "\0" "Off" "\0",
-   BEETLE_OPT_PREFIX "frame_duping" "\0"
+   "frame_duping" "\0"
       BEETLE_OPT_FRAME_DUPING_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_FRAME_DUPING_INFO_0_DE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pal_video_timing_override" "\0"
+   "pal_video_timing_override" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_INFO_0_DE "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "aspect_ratio" "\0"
+   "aspect_ratio" "\0"
       BEETLE_OPT_ASPECT_RATIO_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_ASPECT_RATIO_INFO_0_DE "\0"
@@ -11294,14 +11129,14 @@ static const char *const option_defs_de[] = {
       "4:3" "\0" OPTION_VAL_4_3_DE "\0"
       "ntsc" "\0" OPTION_VAL_NTSC_DE "\0"
       "16:9" "\0" OPTION_VAL_16_9_BEETLE_OPT_ASPECT_RATIO_DE "\0",
-   BEETLE_OPT_PREFIX "crop_overscan" "\0"
+   "crop_overscan" "\0"
       BEETLE_OPT_CROP_OVERSCAN_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_CROP_OVERSCAN_INFO_0_DE "\0"
       "\1" "\0"
       "disabled" "\0" "Disabled" "\0"
       "smart" "\0" OPTION_VAL_SMART_DE "\0",
-   BEETLE_OPT_PREFIX "image_crop" "\0"
+   "image_crop" "\0"
       BEETLE_OPT_IMAGE_CROP_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_CROP_INFO_0_DE "\0"
@@ -11327,7 +11162,7 @@ static const char *const option_defs_de[] = {
       "18px" "\0" OPTION_VAL_18PX_DE "\0"
       "19px" "\0" OPTION_VAL_19PX_DE "\0"
       "20px" "\0" OPTION_VAL_20PX_DE "\0",
-   BEETLE_OPT_PREFIX "image_offset" "\0"
+   "image_offset" "\0"
       BEETLE_OPT_IMAGE_OFFSET_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_INFO_0_DE "\0"
@@ -11357,33 +11192,31 @@ static const char *const option_defs_de[] = {
       "+10px" "\0" OPTION_VAL_10PX_BEETLE_OPT_IMAGE_OFFSET_0_DE "\0"
       "+11px" "\0" OPTION_VAL_11PX_BEETLE_OPT_IMAGE_OFFSET_0_DE "\0"
       "+12px" "\0" OPTION_VAL_12PX_BEETLE_OPT_IMAGE_OFFSET_0_DE "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "image_offset_cycles" "\0"
+   "image_offset_cycles" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_INFO_0_DE "\0"
       "\1" "\0"
       "0" "\0" "0" "\0",
-#endif
-   BEETLE_OPT_PREFIX "initial_scanline" "\0"
+   "initial_scanline" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_INFO_0_DE "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_DE "\0",
-   BEETLE_OPT_PREFIX "last_scanline" "\0"
+   "last_scanline" "\0"
       BEETLE_OPT_LAST_SCANLINE_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_INFO_0_DE "\0"
       "\1" "\0"
       "239" "\0" OPTION_VAL_239_DE "\0",
-   BEETLE_OPT_PREFIX "initial_scanline_pal" "\0"
+   "initial_scanline_pal" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_INFO_0_DE "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_DE "\0",
-   BEETLE_OPT_PREFIX "last_scanline_pal" "\0"
+   "last_scanline_pal" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_LABEL_DE "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_INFO_0_DE "\0"
@@ -12051,35 +11884,31 @@ struct retro_core_option_v2_category option_cats_el[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_el[] = {
-   BEETLE_OPT_PREFIX "cpu_freq_scale" "\0"
+   "cpu_freq_scale" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "80%" "\0" OPTION_VAL_80_EL "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "auto" "\0" OPTION_VAL_AUTO_EL "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_EL "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "nearest" "\0" OPTION_VAL_NEAREST_EL "\0",
-#endif
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -12088,7 +11917,7 @@ static const char *const option_defs_el[] = {
       "blue" "\0" OPTION_VAL_BLUE_EL "\0"
       "green" "\0" OPTION_VAL_GREEN_EL "\0"
       "yellow" "\0" OPTION_VAL_YELLOW_EL "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -12097,31 +11926,31 @@ static const char *const option_defs_el[] = {
       "red" "\0" OPTION_VAL_RED_EL "\0"
       "green" "\0" OPTION_VAL_GREEN_EL "\0"
       "yellow" "\0" OPTION_VAL_YELLOW_EL "\0",
-   BEETLE_OPT_PREFIX "mouse_sensitivity" "\0"
+   "mouse_sensitivity" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_EL "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "80%" "\0" OPTION_VAL_80_EL "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "linear" "\0" OPTION_VAL_LINEAR_EL "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_EL "\0",
-   BEETLE_OPT_PREFIX "last_scanline" "\0"
+   "last_scanline" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "239" "\0" OPTION_VAL_239_EL "\0",
-   BEETLE_OPT_PREFIX "last_scanline_pal" "\0"
+   "last_scanline_pal" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -12789,112 +12618,98 @@ struct retro_core_option_v2_category option_cats_en[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_en[] = {
-   BEETLE_OPT_PREFIX "cpu_freq_scale" "\0"
+   "cpu_freq_scale" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_LABEL_EN "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_INFO_0_EN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_EN "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_INFO_0_EN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gte_overclock" "\0"
+   "gte_overclock" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_LABEL_EN "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "renderer_software_fb" "\0"
+   "renderer_software_fb" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_EN "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "depth" "\0"
+   "depth" "\0"
       BEETLE_OPT_DEPTH_LABEL_EN "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "filter_exclude_sprite" "\0"
+   "filter_exclude_sprite" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_INFO_0_EN "\0"
       "\1" "\0",
-#endif
-#endif
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "super_sampling" "\0"
+   "super_sampling" "\0"
       BEETLE_OPT_SUPER_SAMPLING_LABEL_EN "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "mdec_yuv" "\0"
+   "mdec_yuv" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_MDEC_YUV_INFO_0_EN "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "display_internal_fps" "\0"
+   "display_internal_fps" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_EN "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "display_vram" "\0"
+   "display_vram" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_VRAM_INFO_0_EN "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "analog_calibration" "\0"
+   "analog_calibration" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_LABEL_EN "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle" "\0"
+   "analog_toggle" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_LABEL_EN "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port1" "\0"
+   "enable_multitap_port1" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_INFO_0_EN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port2" "\0"
+   "enable_multitap_port2" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_INFO_0_EN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "negcon_deadzone" "\0"
+   "negcon_deadzone" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_LABEL_EN "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack" "\0"
+   "widescreen_hack" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_INFO_0_EN "\0"
       "\1" "\0",
-#if defined(HAVE_LIGHTREC)
-   BEETLE_OPT_PREFIX "cpu_dynarec" "\0"
+   "cpu_dynarec" "\0"
       BEETLE_OPT_CPU_DYNAREC_LABEL_EN "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_DYNAREC_INFO_0_EN "\0"
       "\1" "\0"
       "execute" "\0" OPTION_VAL_EXECUTE_EN "\0"
       "run_interpreter" "\0" OPTION_VAL_RUN_INTERPRETER_EN "\0",
-   BEETLE_OPT_PREFIX "dynarec_invalidate" "\0"
+   "dynarec_invalidate" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_LABEL_EN "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#endif
    NULL
 };
 const struct beetle_options_tr options_en = {
@@ -13557,25 +13372,24 @@ struct retro_core_option_v2_category option_cats_eo[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_eo[] = {
-   BEETLE_OPT_PREFIX "cpu_freq_scale" "\0"
+   "cpu_freq_scale" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_INFO_0_EO "\0"
       "\1" "\0"
       "100%" "\0" OPTION_VAL_100_EO "\0",
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_INFO_0_EO "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_EO "\0",
-   BEETLE_OPT_PREFIX "gte_overclock" "\0"
+   "gte_overclock" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_INFO_0_EO "\0"
       "\1" "\0",
-#ifndef EMSCRIPTEN
-   BEETLE_OPT_PREFIX "cd_access_method" "\0"
+   "cd_access_method" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_INFO_0_EO "\0"
@@ -13583,26 +13397,25 @@ static const char *const option_defs_eo[] = {
       "sync" "\0" OPTION_VAL_SYNC_EO "\0"
       "async" "\0" OPTION_VAL_ASYNC_EO "\0"
       "precache" "\0" OPTION_VAL_PRECACHE_EO "\0",
-#endif
-   BEETLE_OPT_PREFIX "cd_fastload" "\0"
+   "cd_fastload" "\0"
       BEETLE_OPT_CD_FASTLOAD_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_CD_FASTLOAD_INFO_0_EO "\0"
       "\1" "\0"
       "2x(native)" "\0" OPTION_VAL_2X_NATIVE_EO "\0",
-   BEETLE_OPT_PREFIX "skip_bios" "\0"
+   "skip_bios" "\0"
       BEETLE_OPT_SKIP_BIOS_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_SKIP_BIOS_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "override_bios" "\0"
+   "override_bios" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_INFO_0_EO "\0"
       "\1" "\0"
       "psxonpsp" "\0" OPTION_VAL_PSXONPSP_EO "\0"
       "ps1_rom" "\0" OPTION_VAL_PS1_ROM_EO "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       BEETLE_OPT_REGION_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_REGION_INFO_0_EO "\0"
@@ -13611,51 +13424,46 @@ static const char *const option_defs_eo[] = {
       "ntsc-j" "\0" OPTION_VAL_NTSC_J_EO "\0"
       "ntsc-u" "\0" OPTION_VAL_NTSC_U_EO "\0"
       "pal" "\0" OPTION_VAL_PAL_EO "\0",
-   BEETLE_OPT_PREFIX "internal_resolution" "\0"
+   "internal_resolution" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_INFO_0_EO "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_EO "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "renderer" "\0"
+   "renderer" "\0"
       BEETLE_OPT_RENDERER_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_RENDERER_INFO_0_EO "\0"
       "\1" "\0"
       "hardware" "\0" OPTION_VAL_HARDWARE_EO "\0"
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
       "hardware_gl" "\0" OPTION_VAL_HARDWARE_GL_EO "\0"
-#endif
-#if defined(HAVE_VULKAN)
       "hardware_vk" "\0" OPTION_VAL_HARDWARE_VK_EO "\0"
-#endif
       "software" "\0" OPTION_VAL_SOFTWARE_EO "\0",
-   BEETLE_OPT_PREFIX "renderer_software_fb" "\0"
+   "renderer_software_fb" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_EO "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "color_format" "\0"
+   "color_format" "\0"
       BEETLE_OPT_COLOR_FORMAT_LABEL_EO "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "24bit" "\0" OPTION_VAL_24BIT_EO "\0"
       "30bit_hdr" "\0" OPTION_VAL_30BIT_HDR_EO "\0",
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_EO "\0",
-   BEETLE_OPT_PREFIX "hdr_agx_look" "\0"
+   "hdr_agx_look" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_EO "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_contrast" "\0"
+   "hdr_filmiclog_contrast" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -13663,43 +13471,37 @@ static const char *const option_defs_eo[] = {
       "low" "\0" OPTION_VAL_LOW_EO "\0"
       "medium" "\0" OPTION_VAL_MEDIUM_EO "\0"
       "high" "\0" OPTION_VAL_HIGH_EO "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_select" "\0"
+   "hdr_bloom_select" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "classic" "\0" OPTION_VAL_CLASSIC_EO "\0",
-   BEETLE_OPT_PREFIX "video_cable" "\0"
+   "video_cable" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "composite" "\0" OPTION_VAL_COMPOSITE_EO "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "depth" "\0"
+   "depth" "\0"
       BEETLE_OPT_DEPTH_LABEL_EO "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "32bpp" "\0" OPTION_VAL_32BPP_EO "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       BEETLE_OPT_DITHER_MODE_LABEL_EO "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_EO "\0"
       "internal resolution" "\0" OPTION_VAL_INTERNAL_RESOLUTION_EO "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "scaled_uv_offset" "\0"
+   "scaled_uv_offset" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_INFO_0_EO "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       BEETLE_OPT_FILTER_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_INFO_0_EO "\0"
@@ -13707,56 +13509,51 @@ static const char *const option_defs_eo[] = {
       "nearest" "\0" OPTION_VAL_NEAREST_EO "\0"
       "bilinear" "\0" OPTION_VAL_BILINEAR_EO "\0"
       "3-point" "\0" OPTION_VAL_3_POINT_EO "\0",
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "filter_exclude_sprite" "\0"
+   "filter_exclude_sprite" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_INFO_0_EO "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_EO "\0"
       "all" "\0" OPTION_VAL_ALL_EO "\0",
-   BEETLE_OPT_PREFIX "filter_exclude_2d_polygon" "\0"
+   "filter_exclude_2d_polygon" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_INFO_0_EO "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_EO "\0"
       "all" "\0" OPTION_VAL_ALL_EO "\0",
-#endif
-#endif
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "adaptive_smoothing" "\0"
+   "adaptive_smoothing" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "super_sampling" "\0"
+   "super_sampling" "\0"
       BEETLE_OPT_SUPER_SAMPLING_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_SUPER_SAMPLING_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "msaa" "\0"
+   "msaa" "\0"
       BEETLE_OPT_MSAA_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_MSAA_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "mdec_yuv" "\0"
+   "mdec_yuv" "\0"
       BEETLE_OPT_MDEC_YUV_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_MDEC_YUV_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "track_textures" "\0"
+   "track_textures" "\0"
       BEETLE_OPT_TRACK_TEXTURES_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_TRACK_TEXTURES_INFO_0_EO "\0"
       "\1" "\0",
-#ifdef TEXTURE_DUMPING_ENABLED
-   BEETLE_OPT_PREFIX "dump_textures" "\0"
+   "dump_textures" "\0"
       BEETLE_OPT_DUMP_TEXTURES_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_DUMP_TEXTURES_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_dump_mode" "\0"
+   "hd_dump_mode" "\0"
       BEETLE_OPT_HD_DUMP_MODE_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_HD_DUMP_MODE_INFO_0_EO "\0"
@@ -13764,13 +13561,12 @@ static const char *const option_defs_eo[] = {
       "upload_rect" "\0" OPTION_VAL_UPLOAD_RECT_EO "\0"
       "page_aligned" "\0" OPTION_VAL_PAGE_ALIGNED_EO "\0"
       "both" "\0" OPTION_VAL_BOTH_EO "\0",
-#endif
-   BEETLE_OPT_PREFIX "replace_textures" "\0"
+   "replace_textures" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "texture_directory" "\0"
+   "texture_directory" "\0"
       BEETLE_OPT_TEXTURE_DIRECTORY_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_TEXTURE_DIRECTORY_INFO_0_EO "\0"
@@ -13778,24 +13574,24 @@ static const char *const option_defs_eo[] = {
       "content" "\0" OPTION_VAL_CONTENT_EO "\0"
       "system" "\0" OPTION_VAL_SYSTEM_EO "\0"
       "save" "\0" OPTION_VAL_SAVE_EO "\0",
-   BEETLE_OPT_PREFIX "hd_replacement_mode" "\0"
+   "hd_replacement_mode" "\0"
       BEETLE_OPT_HD_REPLACEMENT_MODE_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_HD_REPLACEMENT_MODE_INFO_0_EO "\0"
       "\1" "\0"
       "upload_rect" "\0" OPTION_VAL_UPLOAD_RECT_EO "\0"
       "page_aligned" "\0" OPTION_VAL_PAGE_ALIGNED_EO "\0",
-   BEETLE_OPT_PREFIX "hd_replacement_fallback" "\0"
+   "hd_replacement_fallback" "\0"
       BEETLE_OPT_HD_REPLACEMENT_FALLBACK_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_HD_REPLACEMENT_FALLBACK_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "reduce_palette_range" "\0"
+   "reduce_palette_range" "\0"
       BEETLE_OPT_REDUCE_PALETTE_RANGE_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_REDUCE_PALETTE_RANGE_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_caching_method" "\0"
+   "hd_caching_method" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_INFO_0_EO "\0"
@@ -13803,103 +13599,98 @@ static const char *const option_defs_eo[] = {
       "eager" "\0" OPTION_VAL_EAGER_EO "\0"
       "lazy" "\0" OPTION_VAL_LAZY_EO "\0"
       "lazy_sync" "\0" OPTION_VAL_LAZY_SYNC_EO "\0",
-   BEETLE_OPT_PREFIX "hd_cache_vram_budget" "\0"
+   "hd_cache_vram_budget" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_cache_ram_budget" "\0"
+   "hd_cache_ram_budget" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_INFO_0_EO "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_mode" "\0"
+   "pgxp_mode" "\0"
       BEETLE_OPT_PGXP_MODE_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_MODE_INFO_0_EO "\0"
       "\1" "\0"
       "memory only" "\0" OPTION_VAL_MEMORY_ONLY_EO "\0"
       "memory + CPU" "\0" OPTION_VAL_MEMORY_CPU_EO "\0",
-   BEETLE_OPT_PREFIX "pgxp_2d_tol" "\0"
+   "pgxp_2d_tol" "\0"
       BEETLE_OPT_PGXP_2D_TOL_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_2D_TOL_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pgxp_nclip" "\0"
+   "pgxp_nclip" "\0"
       BEETLE_OPT_PGXP_NCLIP_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_NCLIP_INFO_0_EO "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "pgxp_vertex" "\0"
+   "pgxp_vertex" "\0"
       BEETLE_OPT_PGXP_VERTEX_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_VERTEX_INFO_0_EO "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_texture" "\0"
+   "pgxp_texture" "\0"
       BEETLE_OPT_PGXP_TEXTURE_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_TEXTURE_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_internal_fps" "\0"
+   "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_osd" "\0"
+   "display_osd" "\0"
       BEETLE_OPT_DISPLAY_OSD_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_OSD_INFO_0_EO "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "display_vram" "\0"
+   "display_vram" "\0"
       BEETLE_OPT_DISPLAY_VRAM_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_VRAM_INFO_0_EO "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "analog_calibration" "\0"
+   "analog_calibration" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle" "\0"
+   "analog_toggle" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_INFO_0_EO "\0"
       "\1" "\0"
       "enabled-analog" "\0" OPTION_VAL_ENABLED_ANALOG_EO "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_combo" "\0"
+   "analog_toggle_combo" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_hold" "\0"
+   "analog_toggle_hold" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_INFO_0_EO "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_EO "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port1" "\0"
+   "enable_multitap_port1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port2" "\0"
+   "enable_multitap_port2" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gun_input_mode" "\0"
+   "gun_input_mode" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_INFO_0_EO "\0"
       "\1" "\0"
       "lightgun" "\0" OPTION_VAL_LIGHTGUN_EO "\0"
       "touchscreen" "\0" OPTION_VAL_TOUCHSCREEN_EO "\0",
-   BEETLE_OPT_PREFIX "gun_cursor" "\0"
+   "gun_cursor" "\0"
       BEETLE_OPT_GUN_CURSOR_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_CURSOR_INFO_0_EO "\0"
@@ -13907,7 +13698,7 @@ static const char *const option_defs_eo[] = {
       "off" "\0" "disabled" "\0"
       "cross" "\0" OPTION_VAL_CROSS_EO "\0"
       "dot" "\0" OPTION_VAL_DOT_EO "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_INFO_0_EO "\0"
@@ -13922,7 +13713,7 @@ static const char *const option_defs_eo[] = {
       "purple" "\0" OPTION_VAL_PURPLE_EO "\0"
       "black" "\0" OPTION_VAL_BLACK_EO "\0"
       "white" "\0" OPTION_VAL_WHITE_EO "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_INFO_0_EO "\0"
@@ -13937,12 +13728,12 @@ static const char *const option_defs_eo[] = {
       "purple" "\0" OPTION_VAL_PURPLE_EO "\0"
       "black" "\0" OPTION_VAL_BLACK_EO "\0"
       "white" "\0" OPTION_VAL_WHITE_EO "\0",
-   BEETLE_OPT_PREFIX "mouse_sensitivity" "\0"
+   "mouse_sensitivity" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_INFO_0_EO "\0"
@@ -13950,96 +13741,94 @@ static const char *const option_defs_eo[] = {
       "linear" "\0" OPTION_VAL_LINEAR_EO "\0"
       "quadratic" "\0" OPTION_VAL_QUADRATIC_EO "\0"
       "cubic" "\0" OPTION_VAL_CUBIC_EO "\0",
-   BEETLE_OPT_PREFIX "negcon_deadzone" "\0"
+   "negcon_deadzone" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "use_mednafen_memcard0_method" "\0"
+   "use_mednafen_memcard0_method" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_memcard1" "\0"
+   "enable_memcard1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "shared_memory_cards" "\0"
+   "shared_memory_cards" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "memcard_left_index" "\0"
+   "memcard_left_index" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "memcard_right_index" "\0"
+   "memcard_right_index" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       BEETLE_OPT_LINE_RENDER_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_LINE_RENDER_INFO_0_EO "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_EO "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_EO "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack" "\0"
+   "widescreen_hack" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack_aspect_ratio" "\0"
+   "widescreen_hack_aspect_ratio" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "spu_silent_voice" "\0"
+   "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_INFO_0_EO "\0"
       "\1" "\0",
-#if defined(HAVE_LIGHTREC)
-   BEETLE_OPT_PREFIX "cpu_dynarec" "\0"
+   "cpu_dynarec" "\0"
       BEETLE_OPT_CPU_DYNAREC_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_DYNAREC_INFO_0_EO "\0"
       "\1" "\0"
       "execute" "\0" OPTION_VAL_EXECUTE_EO "\0"
       "run_interpreter" "\0" OPTION_VAL_RUN_INTERPRETER_EO "\0",
-   BEETLE_OPT_PREFIX "dynarec_invalidate" "\0"
+   "dynarec_invalidate" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_INFO_0_EO "\0"
       "\1" "\0"
       "full" "\0" OPTION_VAL_FULL_EO "\0"
       "dma" "\0" OPTION_VAL_DMA_EO "\0",
-   BEETLE_OPT_PREFIX "dynarec_op_cycles" "\0"
+   "dynarec_op_cycles" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "dynarec_eventcycles" "\0"
+   "dynarec_eventcycles" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_INFO_0_EO "\0"
       "\1" "\0"
       "128" "\0" OPTION_VAL_128_EO "\0",
-   BEETLE_OPT_PREFIX "dynarec_spu_samples" "\0"
+   "dynarec_spu_samples" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "dynarec_spgp_opt" "\0"
+   "dynarec_spgp_opt" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_INFO_0_EO "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "core_timing_fps" "\0"
+   "core_timing_fps" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_INFO_0_EO "\0"
@@ -14047,7 +13836,7 @@ static const char *const option_defs_eo[] = {
       "auto_toggle" "\0" OPTION_VAL_AUTO_TOGGLE_EO "\0"
       "force_progressive" "\0" OPTION_VAL_FORCE_PROGRESSIVE_EO "\0"
       "force_interlaced" "\0" OPTION_VAL_FORCE_INTERLACED_EO "\0",
-   BEETLE_OPT_PREFIX "deinterlacer" "\0"
+   "deinterlacer" "\0"
       BEETLE_OPT_DEINTERLACER_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_DEINTERLACER_INFO_0_EO "\0"
@@ -14055,17 +13844,17 @@ static const char *const option_defs_eo[] = {
       "bob_offset" "\0" OPTION_VAL_BOB_OFFSET_EO "\0"
       "fastmad" "\0" OPTION_VAL_FASTMAD_EO "\0"
       "off" "\0" "Off" "\0",
-   BEETLE_OPT_PREFIX "frame_duping" "\0"
+   "frame_duping" "\0"
       BEETLE_OPT_FRAME_DUPING_LABEL_EO "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pal_video_timing_override" "\0"
+   "pal_video_timing_override" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "aspect_ratio" "\0"
+   "aspect_ratio" "\0"
       BEETLE_OPT_ASPECT_RATIO_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_ASPECT_RATIO_INFO_0_EO "\0"
@@ -14074,7 +13863,7 @@ static const char *const option_defs_eo[] = {
       "uncorrected" "\0" OPTION_VAL_UNCORRECTED_EO "\0"
       "4:3" "\0" OPTION_VAL_4_3_EO "\0"
       "ntsc" "\0" OPTION_VAL_NTSC_EO "\0",
-   BEETLE_OPT_PREFIX "crop_overscan" "\0"
+   "crop_overscan" "\0"
       BEETLE_OPT_CROP_OVERSCAN_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_CROP_OVERSCAN_INFO_0_EO "\0"
@@ -14082,43 +13871,41 @@ static const char *const option_defs_eo[] = {
       "disabled" "\0" "Disabled" "\0"
       "static" "\0" OPTION_VAL_STATIC_EO "\0"
       "smart" "\0" OPTION_VAL_SMART_EO "\0",
-   BEETLE_OPT_PREFIX "image_crop" "\0"
+   "image_crop" "\0"
       BEETLE_OPT_IMAGE_CROP_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_CROP_INFO_0_EO "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-   BEETLE_OPT_PREFIX "image_offset" "\0"
+   "image_offset" "\0"
       BEETLE_OPT_IMAGE_OFFSET_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_INFO_0_EO "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "image_offset_cycles" "\0"
+   "image_offset_cycles" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_INFO_0_EO "\0"
       "\1" "\0"
       "0" "\0" "0" "\0",
-#endif
-   BEETLE_OPT_PREFIX "initial_scanline" "\0"
+   "initial_scanline" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "last_scanline" "\0"
+   "last_scanline" "\0"
       BEETLE_OPT_LAST_SCANLINE_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_INFO_0_EO "\0"
       "\1" "\0"
       "239" "\0" OPTION_VAL_239_EO "\0",
-   BEETLE_OPT_PREFIX "initial_scanline_pal" "\0"
+   "initial_scanline_pal" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_INFO_0_EO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "last_scanline_pal" "\0"
+   "last_scanline_pal" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_LABEL_EO "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_INFO_0_EO "\0"
@@ -14786,7 +14573,7 @@ struct retro_core_option_v2_category option_cats_es[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_es[] = {
-   BEETLE_OPT_PREFIX "cpu_freq_scale" "\0"
+   "cpu_freq_scale" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_INFO_0_ES "\0"
@@ -14862,7 +14649,7 @@ static const char *const option_defs_es[] = {
       "730%" "\0" OPTION_VAL_730_ES "\0"
       "740%" "\0" OPTION_VAL_740_ES "\0"
       "750%" "\0" OPTION_VAL_750_ES "\0",
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_INFO_0_ES "\0"
@@ -14873,13 +14660,12 @@ static const char *const option_defs_es[] = {
       "8x" "\0" OPTION_VAL_8X_ES "\0"
       "16x" "\0" OPTION_VAL_16X_ES "\0"
       "32x" "\0" OPTION_VAL_32X_ES "\0",
-   BEETLE_OPT_PREFIX "gte_overclock" "\0"
+   "gte_overclock" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_INFO_0_ES "\0"
       "\1" "\0",
-#ifndef EMSCRIPTEN
-   BEETLE_OPT_PREFIX "cd_access_method" "\0"
+   "cd_access_method" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_INFO_0_ES "\0"
@@ -14887,8 +14673,7 @@ static const char *const option_defs_es[] = {
       "sync" "\0" OPTION_VAL_SYNC_ES "\0"
       "async" "\0" OPTION_VAL_ASYNC_ES "\0"
       "precache" "\0" OPTION_VAL_PRECACHE_ES "\0",
-#endif
-   BEETLE_OPT_PREFIX "cd_fastload" "\0"
+   "cd_fastload" "\0"
       BEETLE_OPT_CD_FASTLOAD_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_CD_FASTLOAD_INFO_0_ES "\0"
@@ -14900,19 +14685,19 @@ static const char *const option_defs_es[] = {
       "10x" "\0" OPTION_VAL_10X_ES "\0"
       "12x" "\0" OPTION_VAL_12X_ES "\0"
       "14x" "\0" OPTION_VAL_14X_ES "\0",
-   BEETLE_OPT_PREFIX "skip_bios" "\0"
+   "skip_bios" "\0"
       BEETLE_OPT_SKIP_BIOS_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_SKIP_BIOS_INFO_0_ES "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "override_bios" "\0"
+   "override_bios" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_INFO_0_ES "\0"
       "\1" "\0"
       "psxonpsp" "\0" OPTION_VAL_PSXONPSP_ES "\0"
       "ps1_rom" "\0" OPTION_VAL_PS1_ROM_ES "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       BEETLE_OPT_REGION_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_REGION_INFO_0_ES "\0"
@@ -14921,7 +14706,7 @@ static const char *const option_defs_es[] = {
       "ntsc-j" "\0" OPTION_VAL_NTSC_J_ES "\0"
       "ntsc-u" "\0" OPTION_VAL_NTSC_U_ES "\0"
       "pal" "\0" OPTION_VAL_PAL_ES "\0",
-   BEETLE_OPT_PREFIX "internal_resolution" "\0"
+   "internal_resolution" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_INFO_0_ES "\0"
@@ -14931,29 +14716,23 @@ static const char *const option_defs_es[] = {
       "4x" "\0" OPTION_VAL_4X_ES "\0"
       "8x" "\0" OPTION_VAL_8X_ES "\0"
       "16x" "\0" OPTION_VAL_16X_ES "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "renderer" "\0"
+   "renderer" "\0"
       BEETLE_OPT_RENDERER_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_RENDERER_INFO_0_ES "\0"
       "\1" "\0"
-      "hardware" "\0" OPTION_VAL_HARDWARE_ES "\0"
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
-#endif
-#if defined(HAVE_VULKAN)
-#endif
-      ,
-   BEETLE_OPT_PREFIX "renderer_software_fb" "\0"
+      "hardware" "\0" OPTION_VAL_HARDWARE_ES "\0",
+   "renderer_software_fb" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_INFO_0_ES "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gpu_thread" "\0"
+   "gpu_thread" "\0"
       BEETLE_OPT_GPU_THREAD_LABEL_ES "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "color_format" "\0"
+   "color_format" "\0"
       BEETLE_OPT_COLOR_FORMAT_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_COLOR_FORMAT_INFO_0_ES "\0"
@@ -14961,7 +14740,7 @@ static const char *const option_defs_es[] = {
       "24bit" "\0" OPTION_VAL_24BIT_ES "\0"
       "30bit_hdr" "\0" OPTION_VAL_30BIT_HDR_ES "\0"
       "64bit_scrgb" "\0" OPTION_VAL_64BIT_SCRGB_ES "\0",
-   BEETLE_OPT_PREFIX "hdr_display_transform" "\0"
+   "hdr_display_transform" "\0"
       BEETLE_OPT_HDR_DISPLAY_TRANSFORM_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_DISPLAY_TRANSFORM_INFO_0_ES "\0"
@@ -14985,7 +14764,7 @@ static const char *const option_defs_es[] = {
       "tumblin" "\0" OPTION_VAL_TUMBLIN_ES "\0"
       "ward" "\0" OPTION_VAL_WARD_ES "\0"
       "schlick" "\0" OPTION_VAL_SCHLICK_ES "\0",
-   BEETLE_OPT_PREFIX "hdr_peak" "\0"
+   "hdr_peak" "\0"
       BEETLE_OPT_HDR_PEAK_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_PEAK_INFO_0_ES "\0"
@@ -14998,7 +14777,7 @@ static const char *const option_defs_es[] = {
       "1500" "\0" OPTION_VAL_1500_ES "\0"
       "2000" "\0" OPTION_VAL_2000_ES "\0"
       "4000" "\0" OPTION_VAL_4000_ES "\0",
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       BEETLE_OPT_HDR_EXPANSION_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_EXPANSION_INFO_0_ES "\0"
@@ -15006,12 +14785,12 @@ static const char *const option_defs_es[] = {
       "disabled" "\0" OPTION_VAL_DISABLED_ES "\0"
       "inverse" "\0" OPTION_VAL_INVERSE_ES "\0"
       "hue" "\0" OPTION_VAL_HUE_ES "\0",
-   BEETLE_OPT_PREFIX "hdr_highlight_hue" "\0"
+   "hdr_highlight_hue" "\0"
       BEETLE_OPT_HDR_HIGHLIGHT_HUE_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_HIGHLIGHT_HUE_INFO_0_ES "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hdr_aces2_surround" "\0"
+   "hdr_aces2_surround" "\0"
       BEETLE_OPT_HDR_ACES2_SURROUND_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_ACES2_SURROUND_INFO_0_ES "\0"
@@ -15019,7 +14798,7 @@ static const char *const option_defs_es[] = {
       "dark" "\0" OPTION_VAL_DARK_ES "\0"
       "dim" "\0" OPTION_VAL_DIM_ES "\0"
       "average" "\0" OPTION_VAL_AVERAGE_ES "\0",
-   BEETLE_OPT_PREFIX "hdr_aces2_gamut" "\0"
+   "hdr_aces2_gamut" "\0"
       BEETLE_OPT_HDR_ACES2_GAMUT_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_ACES2_GAMUT_INFO_0_ES "\0"
@@ -15028,14 +14807,14 @@ static const char *const option_defs_es[] = {
       "rec2020" "\0" OPTION_VAL_REC2020_ES "\0"
       "p3" "\0" OPTION_VAL_P3_ES "\0"
       "rec709" "\0" OPTION_VAL_REC709_ES "\0",
-   BEETLE_OPT_PREFIX "hdr_agx_look" "\0"
+   "hdr_agx_look" "\0"
       BEETLE_OPT_HDR_AGX_LOOK_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_AGX_LOOK_INFO_0_ES "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_ES "\0"
       "punchy" "\0" OPTION_VAL_PUNCHY_ES "\0",
-   BEETLE_OPT_PREFIX "hdr_gt_toe" "\0"
+   "hdr_gt_toe" "\0"
       BEETLE_OPT_HDR_GT_TOE_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_GT_TOE_INFO_0_ES "\0"
@@ -15045,7 +14824,7 @@ static const char *const option_defs_es[] = {
       "0.22" "\0" OPTION_VAL_0_22_ES "\0"
       "0.30" "\0" OPTION_VAL_0_30_ES "\0"
       "0.40" "\0" OPTION_VAL_0_40_ES "\0",
-   BEETLE_OPT_PREFIX "hdr_gt_linear" "\0"
+   "hdr_gt_linear" "\0"
       BEETLE_OPT_HDR_GT_LINEAR_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_GT_LINEAR_INFO_0_ES "\0"
@@ -15055,7 +14834,7 @@ static const char *const option_defs_es[] = {
       "0.40" "\0" OPTION_VAL_0_40_BEETLE_OPT_HDR_GT_LINEAR_ES "\0"
       "0.50" "\0" OPTION_VAL_0_50_ES "\0"
       "0.70" "\0" OPTION_VAL_0_70_ES "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_contrast" "\0"
+   "hdr_filmiclog_contrast" "\0"
       BEETLE_OPT_HDR_FILMICLOG_CONTRAST_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_FILMICLOG_CONTRAST_INFO_0_ES "\0"
@@ -15067,13 +14846,13 @@ static const char *const option_defs_es[] = {
       "medhigh" "\0" OPTION_VAL_MEDHIGH_ES "\0"
       "high" "\0" OPTION_VAL_HIGH_ES "\0"
       "veryhigh" "\0" OPTION_VAL_VERYHIGH_ES "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_range" "\0"
+   "hdr_filmiclog_range" "\0"
       BEETLE_OPT_HDR_FILMICLOG_RANGE_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_FILMICLOG_RANGE_INFO_0_ES "\0"
       "\1" "\0"
       "10" "\0" OPTION_VAL_10_ES "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom" "\0"
+   "hdr_bloom" "\0"
       BEETLE_OPT_HDR_BLOOM_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_INFO_0_ES "\0"
@@ -15081,14 +14860,14 @@ static const char *const option_defs_es[] = {
       "subtle" "\0" OPTION_VAL_SUBTLE_ES "\0"
       "standard" "\0" OPTION_VAL_STANDARD_ES "\0"
       "intense" "\0" OPTION_VAL_INTENSE_ES "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_select" "\0"
+   "hdr_bloom_select" "\0"
       BEETLE_OPT_HDR_BLOOM_SELECT_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_SELECT_INFO_0_ES "\0"
       "\1" "\0"
       "classic" "\0" OPTION_VAL_CLASSIC_ES "\0"
       "knee" "\0" OPTION_VAL_KNEE_ES "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_range" "\0"
+   "hdr_bloom_range" "\0"
       BEETLE_OPT_HDR_BLOOM_RANGE_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_RANGE_INFO_0_ES "\0"
@@ -15096,19 +14875,19 @@ static const char *const option_defs_es[] = {
       "standard" "\0" OPTION_VAL_STANDARD_BEETLE_OPT_HDR_BLOOM_RANGE_ES "\0"
       "wide" "\0" OPTION_VAL_WIDE_ES "\0"
       "widest" "\0" OPTION_VAL_WIDEST_ES "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_convolution" "\0"
+   "hdr_bloom_convolution" "\0"
       BEETLE_OPT_HDR_BLOOM_CONVOLUTION_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_CONVOLUTION_INFO_0_ES "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hdr_halation" "\0"
+   "hdr_halation" "\0"
       BEETLE_OPT_HDR_HALATION_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_HALATION_INFO_0_ES "\0"
       "\1" "\0"
       "subtle" "\0" OPTION_VAL_SUBTLE_ES "\0"
       "strong" "\0" OPTION_VAL_STRONG_ES "\0",
-   BEETLE_OPT_PREFIX "hdr_chromatic" "\0"
+   "hdr_chromatic" "\0"
       BEETLE_OPT_HDR_CHROMATIC_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_CHROMATIC_INFO_0_ES "\0"
@@ -15116,12 +14895,12 @@ static const char *const option_defs_es[] = {
       "subtle" "\0" OPTION_VAL_SUBTLE_ES "\0"
       "strong" "\0" OPTION_VAL_STRONG_ES "\0"
       "heavy" "\0" OPTION_VAL_HEAVY_ES "\0",
-   BEETLE_OPT_PREFIX "hdr_post_compact" "\0"
+   "hdr_post_compact" "\0"
       BEETLE_OPT_HDR_POST_COMPACT_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_POST_COMPACT_INFO_0_ES "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "src_primaries" "\0"
+   "src_primaries" "\0"
       BEETLE_OPT_SRC_PRIMARIES_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_SRC_PRIMARIES_INFO_0_ES "\0"
@@ -15130,7 +14909,7 @@ static const char *const option_defs_es[] = {
       "auto" "\0" OPTION_VAL_AUTO_BEETLE_OPT_SRC_PRIMARIES_ES "\0"
       "smptec" "\0" OPTION_VAL_SMPTEC_ES "\0"
       "ntsc1953" "\0" OPTION_VAL_NTSC1953_ES "\0",
-   BEETLE_OPT_PREFIX "black_setup" "\0"
+   "black_setup" "\0"
       BEETLE_OPT_BLACK_SETUP_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_BLACK_SETUP_INFO_0_ES "\0"
@@ -15138,7 +14917,7 @@ static const char *const option_defs_es[] = {
       "off" "\0" OPTION_VAL_OFF_BEETLE_OPT_BLACK_SETUP_ES "\0"
       "lifted" "\0" OPTION_VAL_LIFTED_ES "\0"
       "crushed" "\0" OPTION_VAL_CRUSHED_ES "\0",
-   BEETLE_OPT_PREFIX "phase_error" "\0"
+   "phase_error" "\0"
       BEETLE_OPT_PHASE_ERROR_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_PHASE_ERROR_INFO_0_ES "\0"
@@ -15148,57 +14927,51 @@ static const char *const option_defs_es[] = {
       "10" "\0" OPTION_VAL_10_BEETLE_OPT_PHASE_ERROR_ES "\0"
       "25" "\0" OPTION_VAL_25_ES "\0"
       "45" "\0" OPTION_VAL_45_ES "\0",
-   BEETLE_OPT_PREFIX "video_cable" "\0"
+   "video_cable" "\0"
       BEETLE_OPT_VIDEO_CABLE_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_VIDEO_CABLE_INFO_0_ES "\0"
       "\1" "\0"
       "off" "\0" OPTION_VAL_OFF_BEETLE_OPT_VIDEO_CABLE_ES "\0"
       "composite" "\0" OPTION_VAL_COMPOSITE_ES "\0",
-   BEETLE_OPT_PREFIX "hdr_sdr_gamma" "\0"
+   "hdr_sdr_gamma" "\0"
       BEETLE_OPT_HDR_SDR_GAMMA_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_SDR_GAMMA_INFO_0_ES "\0"
       "\1" "\0"
       "srgb" "\0" OPTION_VAL_SRGB_ES "\0",
-   BEETLE_OPT_PREFIX "hdr_overbright" "\0"
+   "hdr_overbright" "\0"
       BEETLE_OPT_HDR_OVERBRIGHT_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_OVERBRIGHT_INFO_0_ES "\0"
       "\1" "\0"
       "clamped" "\0" OPTION_VAL_CLAMPED_ES "\0"
       "hot" "\0" OPTION_VAL_HOT_ES "\0",
-   BEETLE_OPT_PREFIX "hdr_multipass" "\0"
+   "hdr_multipass" "\0"
       BEETLE_OPT_HDR_MULTIPASS_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_MULTIPASS_INFO_0_ES "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "depth" "\0"
+   "depth" "\0"
       BEETLE_OPT_DEPTH_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_DEPTH_INFO_0_ES "\0"
       "\1" "\0"
       "native" "\0" OPTION_VAL_NATIVE_ES "\0"
       "16bpp(native)" "\0" OPTION_VAL_16BPP_NATIVE_ES "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       BEETLE_OPT_DITHER_MODE_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_DITHER_MODE_INFO_0_ES "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_ES "\0"
       "internal resolution" "\0" OPTION_VAL_INTERNAL_RESOLUTION_ES "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "scaled_uv_offset" "\0"
+   "scaled_uv_offset" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_INFO_0_ES "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       BEETLE_OPT_FILTER_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_INFO_0_ES "\0"
@@ -15206,35 +14979,31 @@ static const char *const option_defs_es[] = {
       "nearest" "\0" OPTION_VAL_NEAREST_ES "\0"
       "bilinear" "\0" OPTION_VAL_BILINEAR_ES "\0"
       "3-point" "\0" OPTION_VAL_3_POINT_ES "\0",
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "filter_exclude_sprite" "\0"
+   "filter_exclude_sprite" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_INFO_0_ES "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_ES "\0"
       "all" "\0" OPTION_VAL_ALL_ES "\0",
-   BEETLE_OPT_PREFIX "filter_exclude_2d_polygon" "\0"
+   "filter_exclude_2d_polygon" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_INFO_0_ES "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_ES "\0"
       "all" "\0" OPTION_VAL_ALL_ES "\0",
-#endif
-#endif
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "adaptive_smoothing" "\0"
+   "adaptive_smoothing" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_INFO_0_ES "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "super_sampling" "\0"
+   "super_sampling" "\0"
       BEETLE_OPT_SUPER_SAMPLING_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_SUPER_SAMPLING_INFO_0_ES "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "msaa" "\0"
+   "msaa" "\0"
       BEETLE_OPT_MSAA_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_MSAA_INFO_0_ES "\0"
@@ -15244,23 +15013,22 @@ static const char *const option_defs_es[] = {
       "4x" "\0" OPTION_VAL_4X_ES "\0"
       "8x" "\0" OPTION_VAL_8X_ES "\0"
       "16x" "\0" OPTION_VAL_16X_ES "\0",
-   BEETLE_OPT_PREFIX "mdec_yuv" "\0"
+   "mdec_yuv" "\0"
       BEETLE_OPT_MDEC_YUV_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_MDEC_YUV_INFO_0_ES "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "track_textures" "\0"
+   "track_textures" "\0"
       BEETLE_OPT_TRACK_TEXTURES_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_TRACK_TEXTURES_INFO_0_ES "\0"
       "\1" "\0",
-#ifdef TEXTURE_DUMPING_ENABLED
-   BEETLE_OPT_PREFIX "dump_textures" "\0"
+   "dump_textures" "\0"
       BEETLE_OPT_DUMP_TEXTURES_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_DUMP_TEXTURES_INFO_0_ES "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_dump_mode" "\0"
+   "hd_dump_mode" "\0"
       BEETLE_OPT_HD_DUMP_MODE_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_HD_DUMP_MODE_INFO_0_ES "\0"
@@ -15268,13 +15036,12 @@ static const char *const option_defs_es[] = {
       "upload_rect" "\0" OPTION_VAL_UPLOAD_RECT_ES "\0"
       "page_aligned" "\0" OPTION_VAL_PAGE_ALIGNED_ES "\0"
       "both" "\0" OPTION_VAL_BOTH_ES "\0",
-#endif
-   BEETLE_OPT_PREFIX "replace_textures" "\0"
+   "replace_textures" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_INFO_0_ES "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "texture_directory" "\0"
+   "texture_directory" "\0"
       BEETLE_OPT_TEXTURE_DIRECTORY_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_TEXTURE_DIRECTORY_INFO_0_ES "\0"
@@ -15282,24 +15049,24 @@ static const char *const option_defs_es[] = {
       "content" "\0" OPTION_VAL_CONTENT_ES "\0"
       "system" "\0" OPTION_VAL_SYSTEM_ES "\0"
       "save" "\0" OPTION_VAL_SAVE_ES "\0",
-   BEETLE_OPT_PREFIX "hd_replacement_mode" "\0"
+   "hd_replacement_mode" "\0"
       BEETLE_OPT_HD_REPLACEMENT_MODE_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_HD_REPLACEMENT_MODE_INFO_0_ES "\0"
       "\1" "\0"
       "upload_rect" "\0" OPTION_VAL_UPLOAD_RECT_ES "\0"
       "page_aligned" "\0" OPTION_VAL_PAGE_ALIGNED_ES "\0",
-   BEETLE_OPT_PREFIX "hd_replacement_fallback" "\0"
+   "hd_replacement_fallback" "\0"
       BEETLE_OPT_HD_REPLACEMENT_FALLBACK_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_HD_REPLACEMENT_FALLBACK_INFO_0_ES "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "reduce_palette_range" "\0"
+   "reduce_palette_range" "\0"
       BEETLE_OPT_REDUCE_PALETTE_RANGE_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_REDUCE_PALETTE_RANGE_INFO_0_ES "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_caching_method" "\0"
+   "hd_caching_method" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_INFO_0_ES "\0"
@@ -15307,7 +15074,7 @@ static const char *const option_defs_es[] = {
       "eager" "\0" OPTION_VAL_EAGER_ES "\0"
       "lazy" "\0" OPTION_VAL_LAZY_ES "\0"
       "lazy_sync" "\0" OPTION_VAL_LAZY_SYNC_ES "\0",
-   BEETLE_OPT_PREFIX "hd_cache_vram_budget" "\0"
+   "hd_cache_vram_budget" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_INFO_0_ES "\0"
@@ -15320,7 +15087,7 @@ static const char *const option_defs_es[] = {
       "4096" "\0" OPTION_VAL_4096_ES "\0"
       "6144" "\0" OPTION_VAL_6144_ES "\0"
       "8192" "\0" OPTION_VAL_8192_ES "\0",
-   BEETLE_OPT_PREFIX "hd_cache_ram_budget" "\0"
+   "hd_cache_ram_budget" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_INFO_0_ES "\0"
@@ -15330,15 +15097,14 @@ static const char *const option_defs_es[] = {
       "2048" "\0" OPTION_VAL_2048_ES "\0"
       "4096" "\0" OPTION_VAL_4096_ES "\0"
       "8192" "\0" OPTION_VAL_8192_ES "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_mode" "\0"
+   "pgxp_mode" "\0"
       BEETLE_OPT_PGXP_MODE_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_MODE_INFO_0_ES "\0"
       "\1" "\0"
       "memory only" "\0" OPTION_VAL_MEMORY_ONLY_ES "\0"
       "memory + CPU" "\0" OPTION_VAL_MEMORY_CPU_ES "\0",
-   BEETLE_OPT_PREFIX "pgxp_2d_tol" "\0"
+   "pgxp_2d_tol" "\0"
       BEETLE_OPT_PGXP_2D_TOL_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_2D_TOL_INFO_0_ES "\0"
@@ -15352,57 +15118,53 @@ static const char *const option_defs_es[] = {
       "6px" "\0" OPTION_VAL_6PX_ES "\0"
       "7px" "\0" OPTION_VAL_7PX_ES "\0"
       "8px" "\0" OPTION_VAL_8PX_ES "\0",
-   BEETLE_OPT_PREFIX "pgxp_nclip" "\0"
+   "pgxp_nclip" "\0"
       BEETLE_OPT_PGXP_NCLIP_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_NCLIP_INFO_0_ES "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "pgxp_vertex" "\0"
+   "pgxp_vertex" "\0"
       BEETLE_OPT_PGXP_VERTEX_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_VERTEX_INFO_0_ES "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_texture" "\0"
+   "pgxp_texture" "\0"
       BEETLE_OPT_PGXP_TEXTURE_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_TEXTURE_INFO_0_ES "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_internal_fps" "\0"
+   "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_ES "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_osd" "\0"
+   "display_osd" "\0"
       BEETLE_OPT_DISPLAY_OSD_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_OSD_INFO_0_ES "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "display_vram" "\0"
+   "display_vram" "\0"
       BEETLE_OPT_DISPLAY_VRAM_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_VRAM_INFO_0_ES "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "analog_calibration" "\0"
+   "analog_calibration" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_INFO_0_ES "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle" "\0"
+   "analog_toggle" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_INFO_0_ES "\0"
       "\1" "\0"
       "enabled-analog" "\0" OPTION_VAL_ENABLED_ANALOG_ES "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_combo" "\0"
+   "analog_toggle_combo" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_INFO_0_ES "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_hold" "\0"
+   "analog_toggle_hold" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_INFO_0_ES "\0"
@@ -15413,24 +15175,24 @@ static const char *const option_defs_es[] = {
       "3" "\0" OPTION_VAL_3_BEETLE_OPT_ANALOG_TOGGLE_HOLD_ES "\0"
       "4" "\0" OPTION_VAL_4_BEETLE_OPT_ANALOG_TOGGLE_HOLD_ES "\0"
       "5" "\0" OPTION_VAL_5_BEETLE_OPT_ANALOG_TOGGLE_HOLD_ES "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port1" "\0"
+   "enable_multitap_port1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_INFO_0_ES "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port2" "\0"
+   "enable_multitap_port2" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_INFO_0_ES "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gun_input_mode" "\0"
+   "gun_input_mode" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_INFO_0_ES "\0"
       "\1" "\0"
       "lightgun" "\0" OPTION_VAL_LIGHTGUN_ES "\0"
       "touchscreen" "\0" OPTION_VAL_TOUCHSCREEN_ES "\0",
-   BEETLE_OPT_PREFIX "gun_cursor" "\0"
+   "gun_cursor" "\0"
       BEETLE_OPT_GUN_CURSOR_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_CURSOR_INFO_0_ES "\0"
@@ -15438,7 +15200,7 @@ static const char *const option_defs_es[] = {
       "off" "\0" "disabled" "\0"
       "cross" "\0" OPTION_VAL_CROSS_ES "\0"
       "dot" "\0" OPTION_VAL_DOT_ES "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_INFO_0_ES "\0"
@@ -15453,7 +15215,7 @@ static const char *const option_defs_es[] = {
       "purple" "\0" OPTION_VAL_PURPLE_ES "\0"
       "black" "\0" OPTION_VAL_BLACK_ES "\0"
       "white" "\0" OPTION_VAL_WHITE_ES "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_INFO_0_ES "\0"
@@ -15468,7 +15230,7 @@ static const char *const option_defs_es[] = {
       "purple" "\0" OPTION_VAL_PURPLE_ES "\0"
       "black" "\0" OPTION_VAL_BLACK_ES "\0"
       "white" "\0" OPTION_VAL_WHITE_ES "\0",
-   BEETLE_OPT_PREFIX "mouse_sensitivity" "\0"
+   "mouse_sensitivity" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_INFO_0_ES "\0"
@@ -15513,7 +15275,7 @@ static const char *const option_defs_es[] = {
       "190%" "\0" OPTION_VAL_190_ES "\0"
       "195%" "\0" OPTION_VAL_195_ES "\0"
       "200%" "\0" OPTION_VAL_200_ES "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_INFO_0_ES "\0"
@@ -15521,7 +15283,7 @@ static const char *const option_defs_es[] = {
       "linear" "\0" OPTION_VAL_LINEAR_ES "\0"
       "quadratic" "\0" OPTION_VAL_QUADRATIC_ES "\0"
       "cubic" "\0" OPTION_VAL_CUBIC_ES "\0",
-   BEETLE_OPT_PREFIX "negcon_deadzone" "\0"
+   "negcon_deadzone" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_INFO_0_ES "\0"
@@ -15533,57 +15295,56 @@ static const char *const option_defs_es[] = {
       "20%" "\0" OPTION_VAL_20_ES "\0"
       "25%" "\0" OPTION_VAL_25_BEETLE_OPT_MOUSE_SENSITIVITY_ES "\0"
       "30%" "\0" OPTION_VAL_30_ES "\0",
-   BEETLE_OPT_PREFIX "use_mednafen_memcard0_method" "\0"
+   "use_mednafen_memcard0_method" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_INFO_0_ES "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_memcard1" "\0"
+   "enable_memcard1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_INFO_0_ES "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "shared_memory_cards" "\0"
+   "shared_memory_cards" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_INFO_0_ES "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "memcard_left_index" "\0"
+   "memcard_left_index" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_INFO_0_ES "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_ES "\0",
-   BEETLE_OPT_PREFIX "memcard_right_index" "\0"
+   "memcard_right_index" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_INFO_0_ES "\0"
       "\1" "\0"
       "1" "\0" OPTION_VAL_1_BEETLE_OPT_MEMCARD_RIGHT_INDEX_ES "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       BEETLE_OPT_LINE_RENDER_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_LINE_RENDER_INFO_0_ES "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_ES "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_ES "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack" "\0"
+   "widescreen_hack" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_INFO_0_ES "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack_aspect_ratio" "\0"
+   "widescreen_hack_aspect_ratio" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_ES "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "spu_silent_voice" "\0"
+   "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_INFO_0_ES "\0"
       "\1" "\0",
-#if defined(HAVE_LIGHTREC)
-   BEETLE_OPT_PREFIX "cpu_dynarec" "\0"
+   "cpu_dynarec" "\0"
       BEETLE_OPT_CPU_DYNAREC_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_DYNAREC_INFO_0_ES "\0"
@@ -15591,46 +15352,45 @@ static const char *const option_defs_es[] = {
       "disabled" "\0" OPTION_VAL_DISABLED_BEETLE_OPT_CPU_DYNAREC_ES "\0"
       "execute" "\0" OPTION_VAL_EXECUTE_ES "\0"
       "run_interpreter" "\0" OPTION_VAL_RUN_INTERPRETER_ES "\0",
-   BEETLE_OPT_PREFIX "dynarec_invalidate" "\0"
+   "dynarec_invalidate" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_INFO_0_ES "\0"
       "\1" "\0"
       "full" "\0" OPTION_VAL_FULL_ES "\0"
       "dma" "\0" OPTION_VAL_DMA_ES "\0",
-   BEETLE_OPT_PREFIX "dynarec_op_cycles" "\0"
+   "dynarec_op_cycles" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_INFO_0_ES "\0"
       "\1" "\0"
       "2" "\0" OPTION_VAL_2_BEETLE_OPT_DYNAREC_OP_CYCLES_ES "\0"
       "1" "\0" OPTION_VAL_1_BEETLE_OPT_DYNAREC_OP_CYCLES_ES "\0",
-   BEETLE_OPT_PREFIX "dynarec_eventcycles" "\0"
+   "dynarec_eventcycles" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_INFO_0_ES "\0"
       "\1" "\0"
       "128" "\0" OPTION_VAL_128_ES "\0",
-   BEETLE_OPT_PREFIX "dynarec_spu_samples" "\0"
+   "dynarec_spu_samples" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_INFO_0_ES "\0"
       "\1" "\0"
       "1" "\0" OPTION_VAL_1_BEETLE_OPT_MEMCARD_RIGHT_INDEX_ES "\0",
-   BEETLE_OPT_PREFIX "dynarec_spgp_opt" "\0"
+   "dynarec_spgp_opt" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_INFO_0_ES "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "compatibility_settings" "\0"
+   "compatibility_settings" "\0"
       BEETLE_OPT_COMPATIBILITY_SETTINGS_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_COMPATIBILITY_SETTINGS_INFO_0_ES "\0"
       "\1" "\0"
       "enabled" "\0" OPTION_VAL_ENABLED_ES "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_BEETLE_OPT_COMPATIBILITY_SETTINGS_ES "\0",
-   BEETLE_OPT_PREFIX "core_timing_fps" "\0"
+   "core_timing_fps" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_INFO_0_ES "\0"
@@ -15638,7 +15398,7 @@ static const char *const option_defs_es[] = {
       "auto_toggle" "\0" OPTION_VAL_AUTO_TOGGLE_ES "\0"
       "force_progressive" "\0" OPTION_VAL_FORCE_PROGRESSIVE_ES "\0"
       "force_interlaced" "\0" OPTION_VAL_FORCE_INTERLACED_ES "\0",
-   BEETLE_OPT_PREFIX "deinterlacer" "\0"
+   "deinterlacer" "\0"
       BEETLE_OPT_DEINTERLACER_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_DEINTERLACER_INFO_0_ES "\0"
@@ -15647,17 +15407,17 @@ static const char *const option_defs_es[] = {
       "bob_offset" "\0" OPTION_VAL_BOB_OFFSET_ES "\0"
       "fastmad" "\0" OPTION_VAL_FASTMAD_ES "\0"
       "off" "\0" "Off" "\0",
-   BEETLE_OPT_PREFIX "frame_duping" "\0"
+   "frame_duping" "\0"
       BEETLE_OPT_FRAME_DUPING_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_FRAME_DUPING_INFO_0_ES "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pal_video_timing_override" "\0"
+   "pal_video_timing_override" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_INFO_0_ES "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "aspect_ratio" "\0"
+   "aspect_ratio" "\0"
       BEETLE_OPT_ASPECT_RATIO_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_ASPECT_RATIO_INFO_0_ES "\0"
@@ -15667,13 +15427,13 @@ static const char *const option_defs_es[] = {
       "4:3" "\0" OPTION_VAL_4_3_ES "\0"
       "ntsc" "\0" OPTION_VAL_NTSC_ES "\0"
       "16:9" "\0" OPTION_VAL_16_9_BEETLE_OPT_ASPECT_RATIO_ES "\0",
-   BEETLE_OPT_PREFIX "crop_overscan" "\0"
+   "crop_overscan" "\0"
       BEETLE_OPT_CROP_OVERSCAN_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_CROP_OVERSCAN_INFO_0_ES "\0"
       "\1" "\0"
       "disabled" "\0" "Disabled" "\0",
-   BEETLE_OPT_PREFIX "image_crop" "\0"
+   "image_crop" "\0"
       BEETLE_OPT_IMAGE_CROP_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_CROP_INFO_0_ES "\0"
@@ -15699,7 +15459,7 @@ static const char *const option_defs_es[] = {
       "18px" "\0" OPTION_VAL_18PX_ES "\0"
       "19px" "\0" OPTION_VAL_19PX_ES "\0"
       "20px" "\0" OPTION_VAL_20PX_ES "\0",
-   BEETLE_OPT_PREFIX "image_offset" "\0"
+   "image_offset" "\0"
       BEETLE_OPT_IMAGE_OFFSET_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_INFO_0_ES "\0"
@@ -15729,33 +15489,31 @@ static const char *const option_defs_es[] = {
       "+10px" "\0" OPTION_VAL_10PX_BEETLE_OPT_IMAGE_OFFSET_0_ES "\0"
       "+11px" "\0" OPTION_VAL_11PX_BEETLE_OPT_IMAGE_OFFSET_0_ES "\0"
       "+12px" "\0" OPTION_VAL_12PX_BEETLE_OPT_IMAGE_OFFSET_0_ES "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "image_offset_cycles" "\0"
+   "image_offset_cycles" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_INFO_0_ES "\0"
       "\1" "\0"
       "0" "\0" "0" "\0",
-#endif
-   BEETLE_OPT_PREFIX "initial_scanline" "\0"
+   "initial_scanline" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_INFO_0_ES "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_ES "\0",
-   BEETLE_OPT_PREFIX "last_scanline" "\0"
+   "last_scanline" "\0"
       BEETLE_OPT_LAST_SCANLINE_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_INFO_0_ES "\0"
       "\1" "\0"
       "239" "\0" OPTION_VAL_239_ES "\0",
-   BEETLE_OPT_PREFIX "initial_scanline_pal" "\0"
+   "initial_scanline_pal" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_INFO_0_ES "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_ES "\0",
-   BEETLE_OPT_PREFIX "last_scanline_pal" "\0"
+   "last_scanline_pal" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_INFO_0_ES "\0"
@@ -16423,32 +16181,30 @@ struct retro_core_option_v2_category option_cats_fa[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_fa[] = {
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "auto" "\0" OPTION_VAL_AUTO_FA "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_FA "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_contrast" "\0"
+   "hdr_filmiclog_contrast" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "medium" "\0" OPTION_VAL_MEDIUM_FA "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_select" "\0"
+   "hdr_bloom_select" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "classic" "\0" OPTION_VAL_CLASSIC_FA "\0",
-#endif
    NULL
 };
 const struct beetle_options_tr options_fa = {
@@ -17111,7 +16867,7 @@ struct retro_core_option_v2_category option_cats_fi[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_fi[] = {
-   BEETLE_OPT_PREFIX "cpu_freq_scale" "\0"
+   "cpu_freq_scale" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_LABEL_FI "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_INFO_0_FI "\0"
@@ -17187,19 +16943,18 @@ static const char *const option_defs_fi[] = {
       "730%" "\0" OPTION_VAL_730_FI "\0"
       "740%" "\0" OPTION_VAL_740_FI "\0"
       "750%" "\0" OPTION_VAL_750_FI "\0",
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_FI "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_INFO_0_FI "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_FI "\0",
-   BEETLE_OPT_PREFIX "gte_overclock" "\0"
+   "gte_overclock" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_LABEL_FI "\0"
       "\1" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_INFO_0_FI "\0"
       "\1" "\0",
-#ifndef EMSCRIPTEN
-   BEETLE_OPT_PREFIX "cd_access_method" "\0"
+   "cd_access_method" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_LABEL_FI "\0"
       "\1" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_INFO_0_FI "\0"
@@ -17207,26 +16962,25 @@ static const char *const option_defs_fi[] = {
       "sync" "\0" OPTION_VAL_SYNC_FI "\0"
       "async" "\0" OPTION_VAL_ASYNC_FI "\0"
       "precache" "\0" OPTION_VAL_PRECACHE_FI "\0",
-#endif
-   BEETLE_OPT_PREFIX "cd_fastload" "\0"
+   "cd_fastload" "\0"
       BEETLE_OPT_CD_FASTLOAD_LABEL_FI "\0"
       "\1" "\0"
       BEETLE_OPT_CD_FASTLOAD_INFO_0_FI "\0"
       "\1" "\0"
       "2x(native)" "\0" OPTION_VAL_2X_NATIVE_FI "\0",
-   BEETLE_OPT_PREFIX "skip_bios" "\0"
+   "skip_bios" "\0"
       BEETLE_OPT_SKIP_BIOS_LABEL_FI "\0"
       "\1" "\0"
       BEETLE_OPT_SKIP_BIOS_INFO_0_FI "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "override_bios" "\0"
+   "override_bios" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_LABEL_FI "\0"
       "\1" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_INFO_0_FI "\0"
       "\1" "\0"
       "psxonpsp" "\0" OPTION_VAL_PSXONPSP_FI "\0"
       "ps1_rom" "\0" OPTION_VAL_PS1_ROM_FI "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       BEETLE_OPT_REGION_LABEL_FI "\0"
       "\1" "\0"
       "\1" "\0"
@@ -17235,73 +16989,64 @@ static const char *const option_defs_fi[] = {
       "ntsc-j" "\0" OPTION_VAL_NTSC_J_FI "\0"
       "ntsc-u" "\0" OPTION_VAL_NTSC_U_FI "\0"
       "pal" "\0" OPTION_VAL_PAL_FI "\0",
-   BEETLE_OPT_PREFIX "internal_resolution" "\0"
+   "internal_resolution" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_LABEL_FI "\0"
       "\1" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_INFO_0_FI "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_FI "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "renderer" "\0"
+   "renderer" "\0"
       BEETLE_OPT_RENDERER_LABEL_FI "\0"
       "\1" "\0"
       BEETLE_OPT_RENDERER_INFO_0_FI "\0"
       "\1" "\0"
       "hardware" "\0" OPTION_VAL_HARDWARE_FI "\0"
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
       "hardware_gl" "\0" OPTION_VAL_HARDWARE_GL_FI "\0"
-#endif
-#if defined(HAVE_VULKAN)
       "hardware_vk" "\0" OPTION_VAL_HARDWARE_VK_FI "\0"
-#endif
       "software" "\0" OPTION_VAL_SOFTWARE_FI "\0",
-   BEETLE_OPT_PREFIX "renderer_software_fb" "\0"
+   "renderer_software_fb" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_FI "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_FI "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_contrast" "\0"
+   "hdr_filmiclog_contrast" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "low" "\0" OPTION_VAL_LOW_FI "\0"
       "high" "\0" OPTION_VAL_HIGH_FI "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_select" "\0"
+   "hdr_bloom_select" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "classic" "\0" OPTION_VAL_CLASSIC_FI "\0",
-   BEETLE_OPT_PREFIX "video_cable" "\0"
+   "video_cable" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "composite" "\0" OPTION_VAL_COMPOSITE_FI "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "depth" "\0"
+   "depth" "\0"
       BEETLE_OPT_DEPTH_LABEL_FI "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_FI "\0"
       "internal resolution" "\0" OPTION_VAL_INTERNAL_RESOLUTION_FI "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       BEETLE_OPT_FILTER_LABEL_FI "\0"
       "\1" "\0"
       "\1" "\0"
@@ -17309,24 +17054,22 @@ static const char *const option_defs_fi[] = {
       "nearest" "\0" OPTION_VAL_NEAREST_FI "\0"
       "bilinear" "\0" OPTION_VAL_BILINEAR_FI "\0"
       "3-point" "\0" OPTION_VAL_3_POINT_FI "\0",
-#endif
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "adaptive_smoothing" "\0"
+   "adaptive_smoothing" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_LABEL_FI "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "replace_textures" "\0"
+   "replace_textures" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_LABEL_FI "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_caching_method" "\0"
+   "hd_caching_method" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_LABEL_FI "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_cache_vram_budget" "\0"
+   "hd_cache_vram_budget" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -17340,7 +17083,7 @@ static const char *const option_defs_fi[] = {
       "4096" "\0" OPTION_VAL_4096_FI "\0"
       "6144" "\0" OPTION_VAL_6144_FI "\0"
       "8192" "\0" OPTION_VAL_8192_FI "\0",
-   BEETLE_OPT_PREFIX "hd_cache_ram_budget" "\0"
+   "hd_cache_ram_budget" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -17351,8 +17094,7 @@ static const char *const option_defs_fi[] = {
       "2048" "\0" OPTION_VAL_2048_FI "\0"
       "4096" "\0" OPTION_VAL_4096_FI "\0"
       "8192" "\0" OPTION_VAL_8192_FI "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_2d_tol" "\0"
+   "pgxp_2d_tol" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_2D_TOL_INFO_0_FI "\0"
@@ -17366,32 +17108,30 @@ static const char *const option_defs_fi[] = {
       "6px" "\0" OPTION_VAL_6PX_FI "\0"
       "7px" "\0" OPTION_VAL_7PX_FI "\0"
       "8px" "\0" OPTION_VAL_8PX_FI "\0",
-   BEETLE_OPT_PREFIX "display_internal_fps" "\0"
+   "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_FI "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "display_vram" "\0"
+   "display_vram" "\0"
       BEETLE_OPT_DISPLAY_VRAM_LABEL_FI "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "analog_toggle_hold" "\0"
+   "analog_toggle_hold" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_LABEL_FI "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_FI "\0",
-   BEETLE_OPT_PREFIX "gun_input_mode" "\0"
+   "gun_input_mode" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "lightgun" "\0" OPTION_VAL_LIGHTGUN_FI "\0"
       "touchscreen" "\0" OPTION_VAL_TOUCHSCREEN_FI "\0",
-   BEETLE_OPT_PREFIX "gun_cursor" "\0"
+   "gun_cursor" "\0"
       BEETLE_OPT_GUN_CURSOR_LABEL_FI "\0"
       "\1" "\0"
       "\1" "\0"
@@ -17399,7 +17139,7 @@ static const char *const option_defs_fi[] = {
       "off" "\0" "disabled" "\0"
       "cross" "\0" OPTION_VAL_CROSS_FI "\0"
       "dot" "\0" OPTION_VAL_DOT_FI "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -17414,7 +17154,7 @@ static const char *const option_defs_fi[] = {
       "purple" "\0" OPTION_VAL_PURPLE_FI "\0"
       "black" "\0" OPTION_VAL_BLACK_FI "\0"
       "white" "\0" OPTION_VAL_WHITE_FI "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -17429,7 +17169,7 @@ static const char *const option_defs_fi[] = {
       "purple" "\0" OPTION_VAL_PURPLE_FI "\0"
       "black" "\0" OPTION_VAL_BLACK_FI "\0"
       "white" "\0" OPTION_VAL_WHITE_FI "\0",
-   BEETLE_OPT_PREFIX "mouse_sensitivity" "\0"
+   "mouse_sensitivity" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_FI "\0"
       "\1" "\0"
       "\1" "\0"
@@ -17470,13 +17210,13 @@ static const char *const option_defs_fi[] = {
       "190%" "\0" OPTION_VAL_190_FI "\0"
       "195%" "\0" OPTION_VAL_195_FI "\0"
       "200%" "\0" OPTION_VAL_200_FI "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "linear" "\0" OPTION_VAL_LINEAR_FI "\0",
-   BEETLE_OPT_PREFIX "negcon_deadzone" "\0"
+   "negcon_deadzone" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -17484,43 +17224,41 @@ static const char *const option_defs_fi[] = {
       "15%" "\0" OPTION_VAL_15_FI "\0"
       "20%" "\0" OPTION_VAL_20_FI "\0"
       "30%" "\0" OPTION_VAL_30_FI "\0",
-   BEETLE_OPT_PREFIX "use_mednafen_memcard0_method" "\0"
+   "use_mednafen_memcard0_method" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_LABEL_FI "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_memcard1" "\0"
+   "enable_memcard1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_LABEL_FI "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "shared_memory_cards" "\0"
+   "shared_memory_cards" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_LABEL_FI "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_FI "\0",
-#if defined(HAVE_LIGHTREC)
-   BEETLE_OPT_PREFIX "dynarec_invalidate" "\0"
+   "dynarec_invalidate" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_INFO_0_FI "\0"
       "\1" "\0"
       "full" "\0" OPTION_VAL_FULL_FI "\0"
       "dma" "\0" OPTION_VAL_DMA_FI "\0",
-   BEETLE_OPT_PREFIX "dynarec_eventcycles" "\0"
+   "dynarec_eventcycles" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "128" "\0" OPTION_VAL_128_FI "\0",
-#endif
-   BEETLE_OPT_PREFIX "aspect_ratio" "\0"
+   "aspect_ratio" "\0"
       BEETLE_OPT_ASPECT_RATIO_LABEL_FI "\0"
       "\1" "\0"
       "\1" "\0"
@@ -17529,7 +17267,7 @@ static const char *const option_defs_fi[] = {
       "uncorrected" "\0" OPTION_VAL_UNCORRECTED_FI "\0"
       "4:3" "\0" OPTION_VAL_4_3_FI "\0"
       "ntsc" "\0" OPTION_VAL_NTSC_FI "\0",
-   BEETLE_OPT_PREFIX "image_crop" "\0"
+   "image_crop" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -17555,13 +17293,13 @@ static const char *const option_defs_fi[] = {
       "18px" "\0" OPTION_VAL_18PX_FI "\0"
       "19px" "\0" OPTION_VAL_19PX_FI "\0"
       "20px" "\0" OPTION_VAL_20PX_FI "\0",
-   BEETLE_OPT_PREFIX "last_scanline" "\0"
+   "last_scanline" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "239" "\0" OPTION_VAL_239_FI "\0",
-   BEETLE_OPT_PREFIX "last_scanline_pal" "\0"
+   "last_scanline_pal" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -18229,7 +17967,7 @@ struct retro_core_option_v2_category option_cats_fr[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_fr[] = {
-   BEETLE_OPT_PREFIX "cpu_freq_scale" "\0"
+   "cpu_freq_scale" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_INFO_0_FR "\0"
@@ -18305,7 +18043,7 @@ static const char *const option_defs_fr[] = {
       "730%" "\0" OPTION_VAL_730_FR "\0"
       "740%" "\0" OPTION_VAL_740_FR "\0"
       "750%" "\0" OPTION_VAL_750_FR "\0",
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_INFO_0_FR "\0"
@@ -18316,13 +18054,12 @@ static const char *const option_defs_fr[] = {
       "8x" "\0" OPTION_VAL_8X_FR "\0"
       "16x" "\0" OPTION_VAL_16X_FR "\0"
       "32x" "\0" OPTION_VAL_32X_FR "\0",
-   BEETLE_OPT_PREFIX "gte_overclock" "\0"
+   "gte_overclock" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_INFO_0_FR "\0"
       "\1" "\0",
-#ifndef EMSCRIPTEN
-   BEETLE_OPT_PREFIX "cd_access_method" "\0"
+   "cd_access_method" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_INFO_0_FR "\0"
@@ -18330,8 +18067,7 @@ static const char *const option_defs_fr[] = {
       "sync" "\0" OPTION_VAL_SYNC_FR "\0"
       "async" "\0" OPTION_VAL_ASYNC_FR "\0"
       "precache" "\0" OPTION_VAL_PRECACHE_FR "\0",
-#endif
-   BEETLE_OPT_PREFIX "cd_fastload" "\0"
+   "cd_fastload" "\0"
       BEETLE_OPT_CD_FASTLOAD_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_CD_FASTLOAD_INFO_0_FR "\0"
@@ -18343,26 +18079,26 @@ static const char *const option_defs_fr[] = {
       "10x" "\0" OPTION_VAL_10X_FR "\0"
       "12x" "\0" OPTION_VAL_12X_FR "\0"
       "14x" "\0" OPTION_VAL_14X_FR "\0",
-   BEETLE_OPT_PREFIX "skip_bios" "\0"
+   "skip_bios" "\0"
       BEETLE_OPT_SKIP_BIOS_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_SKIP_BIOS_INFO_0_FR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "override_bios" "\0"
+   "override_bios" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_INFO_0_FR "\0"
       "\1" "\0"
       "psxonpsp" "\0" OPTION_VAL_PSXONPSP_FR "\0"
       "ps1_rom" "\0" OPTION_VAL_PS1_ROM_FR "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       BEETLE_OPT_REGION_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_REGION_INFO_0_FR "\0"
       "\1" "\0"
       "ntsc-j" "\0" OPTION_VAL_NTSC_J_FR "\0"
       "ntsc-u" "\0" OPTION_VAL_NTSC_U_FR "\0",
-   BEETLE_OPT_PREFIX "internal_resolution" "\0"
+   "internal_resolution" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_INFO_0_FR "\0"
@@ -18372,57 +18108,52 @@ static const char *const option_defs_fr[] = {
       "4x" "\0" OPTION_VAL_4X_FR "\0"
       "8x" "\0" OPTION_VAL_8X_FR "\0"
       "16x" "\0" OPTION_VAL_16X_FR "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "renderer" "\0"
+   "renderer" "\0"
       BEETLE_OPT_RENDERER_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_RENDERER_INFO_0_FR "\0"
       "\1" "\0"
       "hardware" "\0" OPTION_VAL_HARDWARE_FR "\0"
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
       "hardware_gl" "\0" OPTION_VAL_HARDWARE_GL_FR "\0"
-#endif
-#if defined(HAVE_VULKAN)
       "hardware_vk" "\0" OPTION_VAL_HARDWARE_VK_FR "\0"
-#endif
       "software" "\0" OPTION_VAL_SOFTWARE_FR "\0",
-   BEETLE_OPT_PREFIX "renderer_software_fb" "\0"
+   "renderer_software_fb" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_FR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "color_format" "\0"
+   "color_format" "\0"
       BEETLE_OPT_COLOR_FORMAT_LABEL_FR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "24bit" "\0" OPTION_VAL_24BIT_FR "\0"
       "30bit_hdr" "\0" OPTION_VAL_30BIT_HDR_FR "\0",
-   BEETLE_OPT_PREFIX "hdr_display_transform" "\0"
+   "hdr_display_transform" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "reinhard" "\0" OPTION_VAL_REINHARD_FR "\0",
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_FR "\0",
-   BEETLE_OPT_PREFIX "hdr_agx_look" "\0"
+   "hdr_agx_look" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_FR "\0",
-   BEETLE_OPT_PREFIX "hdr_gt_linear" "\0"
+   "hdr_gt_linear" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "0.50" "\0" OPTION_VAL_0_50_FR "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_contrast" "\0"
+   "hdr_filmiclog_contrast" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -18430,13 +18161,13 @@ static const char *const option_defs_fr[] = {
       "low" "\0" OPTION_VAL_LOW_FR "\0"
       "medium" "\0" OPTION_VAL_MEDIUM_FR "\0"
       "high" "\0" OPTION_VAL_HIGH_FR "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_select" "\0"
+   "hdr_bloom_select" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "classic" "\0" OPTION_VAL_CLASSIC_FR "\0",
-   BEETLE_OPT_PREFIX "src_primaries" "\0"
+   "src_primaries" "\0"
       BEETLE_OPT_SRC_PRIMARIES_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_SRC_PRIMARIES_INFO_0_FR "\0"
@@ -18444,14 +18175,14 @@ static const char *const option_defs_fr[] = {
       "off" "\0" OPTION_VAL_OFF_FR "\0"
       "smptec" "\0" OPTION_VAL_SMPTEC_FR "\0"
       "ntsc1953" "\0" OPTION_VAL_NTSC1953_FR "\0",
-   BEETLE_OPT_PREFIX "black_setup" "\0"
+   "black_setup" "\0"
       BEETLE_OPT_BLACK_SETUP_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_BLACK_SETUP_INFO_0_FR "\0"
       "\1" "\0"
       "lifted" "\0" OPTION_VAL_LIFTED_FR "\0"
       "crushed" "\0" OPTION_VAL_CRUSHED_FR "\0",
-   BEETLE_OPT_PREFIX "phase_error" "\0"
+   "phase_error" "\0"
       BEETLE_OPT_PHASE_ERROR_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_PHASE_ERROR_INFO_0_FR "\0"
@@ -18460,13 +18191,13 @@ static const char *const option_defs_fr[] = {
       "5" "\0" OPTION_VAL_5_FR "\0"
       "25" "\0" OPTION_VAL_25_FR "\0"
       "45" "\0" OPTION_VAL_45_FR "\0",
-   BEETLE_OPT_PREFIX "video_cable" "\0"
+   "video_cable" "\0"
       BEETLE_OPT_VIDEO_CABLE_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_VIDEO_CABLE_INFO_0_FR "\0"
       "\1" "\0"
       "rgb" "\0" OPTION_VAL_RGB_FR "\0",
-   BEETLE_OPT_PREFIX "hdr_sdr_gamma" "\0"
+   "hdr_sdr_gamma" "\0"
       BEETLE_OPT_HDR_SDR_GAMMA_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_SDR_GAMMA_INFO_0_FR "\0"
@@ -18474,42 +18205,36 @@ static const char *const option_defs_fr[] = {
       "bt1886" "\0" OPTION_VAL_BT1886_FR "\0"
       "gamma22" "\0" OPTION_VAL_GAMMA22_FR "\0"
       "srgb" "\0" OPTION_VAL_SRGB_FR "\0",
-   BEETLE_OPT_PREFIX "hdr_overbright" "\0"
+   "hdr_overbright" "\0"
       BEETLE_OPT_HDR_OVERBRIGHT_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_OVERBRIGHT_INFO_0_FR "\0"
       "\1" "\0"
       "clamped" "\0" OPTION_VAL_CLAMPED_FR "\0"
       "hot" "\0" OPTION_VAL_HOT_FR "\0",
-   BEETLE_OPT_PREFIX "hdr_multipass" "\0"
+   "hdr_multipass" "\0"
       BEETLE_OPT_HDR_MULTIPASS_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_MULTIPASS_INFO_0_FR "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "depth" "\0"
+   "depth" "\0"
       BEETLE_OPT_DEPTH_LABEL_FR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       BEETLE_OPT_DITHER_MODE_LABEL_FR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_FR "\0"
       "internal resolution" "\0" OPTION_VAL_INTERNAL_RESOLUTION_FR "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "scaled_uv_offset" "\0"
+   "scaled_uv_offset" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_INFO_0_FR "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       BEETLE_OPT_FILTER_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_INFO_0_FR "\0"
@@ -18517,35 +18242,31 @@ static const char *const option_defs_fr[] = {
       "nearest" "\0" OPTION_VAL_NEAREST_FR "\0"
       "bilinear" "\0" OPTION_VAL_BILINEAR_FR "\0"
       "3-point" "\0" OPTION_VAL_3_POINT_FR "\0",
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "filter_exclude_sprite" "\0"
+   "filter_exclude_sprite" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_INFO_0_FR "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_FR "\0"
       "all" "\0" OPTION_VAL_ALL_FR "\0",
-   BEETLE_OPT_PREFIX "filter_exclude_2d_polygon" "\0"
+   "filter_exclude_2d_polygon" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_INFO_0_FR "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_FR "\0"
       "all" "\0" OPTION_VAL_ALL_FR "\0",
-#endif
-#endif
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "adaptive_smoothing" "\0"
+   "adaptive_smoothing" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_INFO_0_FR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "super_sampling" "\0"
+   "super_sampling" "\0"
       BEETLE_OPT_SUPER_SAMPLING_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_SUPER_SAMPLING_INFO_0_FR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "msaa" "\0"
+   "msaa" "\0"
       BEETLE_OPT_MSAA_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_MSAA_INFO_0_FR "\0"
@@ -18555,23 +18276,22 @@ static const char *const option_defs_fr[] = {
       "4x" "\0" OPTION_VAL_4X_FR "\0"
       "8x" "\0" OPTION_VAL_8X_FR "\0"
       "16x" "\0" OPTION_VAL_16X_FR "\0",
-   BEETLE_OPT_PREFIX "mdec_yuv" "\0"
+   "mdec_yuv" "\0"
       BEETLE_OPT_MDEC_YUV_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_MDEC_YUV_INFO_0_FR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "track_textures" "\0"
+   "track_textures" "\0"
       BEETLE_OPT_TRACK_TEXTURES_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_TRACK_TEXTURES_INFO_0_FR "\0"
       "\1" "\0",
-#ifdef TEXTURE_DUMPING_ENABLED
-   BEETLE_OPT_PREFIX "dump_textures" "\0"
+   "dump_textures" "\0"
       BEETLE_OPT_DUMP_TEXTURES_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_DUMP_TEXTURES_INFO_0_FR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_dump_mode" "\0"
+   "hd_dump_mode" "\0"
       BEETLE_OPT_HD_DUMP_MODE_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_HD_DUMP_MODE_INFO_0_FR "\0"
@@ -18579,13 +18299,12 @@ static const char *const option_defs_fr[] = {
       "upload_rect" "\0" OPTION_VAL_UPLOAD_RECT_FR "\0"
       "page_aligned" "\0" OPTION_VAL_PAGE_ALIGNED_FR "\0"
       "both" "\0" OPTION_VAL_BOTH_FR "\0",
-#endif
-   BEETLE_OPT_PREFIX "replace_textures" "\0"
+   "replace_textures" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_INFO_0_FR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "texture_directory" "\0"
+   "texture_directory" "\0"
       BEETLE_OPT_TEXTURE_DIRECTORY_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_TEXTURE_DIRECTORY_INFO_0_FR "\0"
@@ -18593,24 +18312,24 @@ static const char *const option_defs_fr[] = {
       "content" "\0" OPTION_VAL_CONTENT_FR "\0"
       "system" "\0" OPTION_VAL_SYSTEM_FR "\0"
       "save" "\0" OPTION_VAL_SAVE_FR "\0",
-   BEETLE_OPT_PREFIX "hd_replacement_mode" "\0"
+   "hd_replacement_mode" "\0"
       BEETLE_OPT_HD_REPLACEMENT_MODE_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_HD_REPLACEMENT_MODE_INFO_0_FR "\0"
       "\1" "\0"
       "upload_rect" "\0" OPTION_VAL_UPLOAD_RECT_FR "\0"
       "page_aligned" "\0" OPTION_VAL_PAGE_ALIGNED_FR "\0",
-   BEETLE_OPT_PREFIX "hd_replacement_fallback" "\0"
+   "hd_replacement_fallback" "\0"
       BEETLE_OPT_HD_REPLACEMENT_FALLBACK_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_HD_REPLACEMENT_FALLBACK_INFO_0_FR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "reduce_palette_range" "\0"
+   "reduce_palette_range" "\0"
       BEETLE_OPT_REDUCE_PALETTE_RANGE_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_REDUCE_PALETTE_RANGE_INFO_0_FR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_caching_method" "\0"
+   "hd_caching_method" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_INFO_0_FR "\0"
@@ -18618,7 +18337,7 @@ static const char *const option_defs_fr[] = {
       "eager" "\0" OPTION_VAL_EAGER_FR "\0"
       "lazy" "\0" OPTION_VAL_LAZY_FR "\0"
       "lazy_sync" "\0" OPTION_VAL_LAZY_SYNC_FR "\0",
-   BEETLE_OPT_PREFIX "hd_cache_vram_budget" "\0"
+   "hd_cache_vram_budget" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_INFO_0_FR "\0"
@@ -18632,7 +18351,7 @@ static const char *const option_defs_fr[] = {
       "4096" "\0" OPTION_VAL_4096_FR "\0"
       "6144" "\0" OPTION_VAL_6144_FR "\0"
       "8192" "\0" OPTION_VAL_8192_FR "\0",
-   BEETLE_OPT_PREFIX "hd_cache_ram_budget" "\0"
+   "hd_cache_ram_budget" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_INFO_0_FR "\0"
@@ -18643,15 +18362,14 @@ static const char *const option_defs_fr[] = {
       "2048" "\0" OPTION_VAL_2048_FR "\0"
       "4096" "\0" OPTION_VAL_4096_FR "\0"
       "8192" "\0" OPTION_VAL_8192_FR "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_mode" "\0"
+   "pgxp_mode" "\0"
       BEETLE_OPT_PGXP_MODE_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_MODE_INFO_0_FR "\0"
       "\1" "\0"
       "memory only" "\0" OPTION_VAL_MEMORY_ONLY_FR "\0"
       "memory + CPU" "\0" OPTION_VAL_MEMORY_CPU_FR "\0",
-   BEETLE_OPT_PREFIX "pgxp_2d_tol" "\0"
+   "pgxp_2d_tol" "\0"
       BEETLE_OPT_PGXP_2D_TOL_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_2D_TOL_INFO_0_FR "\0"
@@ -18665,80 +18383,76 @@ static const char *const option_defs_fr[] = {
       "6px" "\0" OPTION_VAL_6PX_FR "\0"
       "7px" "\0" OPTION_VAL_7PX_FR "\0"
       "8px" "\0" OPTION_VAL_8PX_FR "\0",
-   BEETLE_OPT_PREFIX "pgxp_nclip" "\0"
+   "pgxp_nclip" "\0"
       BEETLE_OPT_PGXP_NCLIP_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_NCLIP_INFO_0_FR "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "pgxp_vertex" "\0"
+   "pgxp_vertex" "\0"
       BEETLE_OPT_PGXP_VERTEX_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_VERTEX_INFO_0_FR "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_texture" "\0"
+   "pgxp_texture" "\0"
       BEETLE_OPT_PGXP_TEXTURE_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_TEXTURE_INFO_0_FR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_internal_fps" "\0"
+   "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_FR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_osd" "\0"
+   "display_osd" "\0"
       BEETLE_OPT_DISPLAY_OSD_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_OSD_INFO_0_FR "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "display_vram" "\0"
+   "display_vram" "\0"
       BEETLE_OPT_DISPLAY_VRAM_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_VRAM_INFO_0_FR "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "analog_calibration" "\0"
+   "analog_calibration" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_INFO_0_FR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle" "\0"
+   "analog_toggle" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_INFO_0_FR "\0"
       "\1" "\0"
       "enabled-analog" "\0" OPTION_VAL_ENABLED_ANALOG_FR "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_combo" "\0"
+   "analog_toggle_combo" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_INFO_0_FR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_hold" "\0"
+   "analog_toggle_hold" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_INFO_0_FR "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_FR "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port1" "\0"
+   "enable_multitap_port1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_INFO_0_FR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port2" "\0"
+   "enable_multitap_port2" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_INFO_0_FR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gun_input_mode" "\0"
+   "gun_input_mode" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_INFO_0_FR "\0"
       "\1" "\0"
       "lightgun" "\0" OPTION_VAL_LIGHTGUN_FR "\0"
       "touchscreen" "\0" OPTION_VAL_TOUCHSCREEN_FR "\0",
-   BEETLE_OPT_PREFIX "gun_cursor" "\0"
+   "gun_cursor" "\0"
       BEETLE_OPT_GUN_CURSOR_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_CURSOR_INFO_0_FR "\0"
@@ -18746,7 +18460,7 @@ static const char *const option_defs_fr[] = {
       "off" "\0" "disabled" "\0"
       "cross" "\0" OPTION_VAL_CROSS_FR "\0"
       "dot" "\0" OPTION_VAL_DOT_FR "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_INFO_0_FR "\0"
@@ -18759,7 +18473,7 @@ static const char *const option_defs_fr[] = {
       "purple" "\0" OPTION_VAL_PURPLE_FR "\0"
       "black" "\0" OPTION_VAL_BLACK_FR "\0"
       "white" "\0" OPTION_VAL_WHITE_FR "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_INFO_0_FR "\0"
@@ -18772,7 +18486,7 @@ static const char *const option_defs_fr[] = {
       "purple" "\0" OPTION_VAL_PURPLE_FR "\0"
       "black" "\0" OPTION_VAL_BLACK_FR "\0"
       "white" "\0" OPTION_VAL_WHITE_FR "\0",
-   BEETLE_OPT_PREFIX "mouse_sensitivity" "\0"
+   "mouse_sensitivity" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_INFO_0_FR "\0"
@@ -18813,7 +18527,7 @@ static const char *const option_defs_fr[] = {
       "190%" "\0" OPTION_VAL_190_FR "\0"
       "195%" "\0" OPTION_VAL_195_FR "\0"
       "200%" "\0" OPTION_VAL_200_FR "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_INFO_0_FR "\0"
@@ -18821,7 +18535,7 @@ static const char *const option_defs_fr[] = {
       "linear" "\0" OPTION_VAL_LINEAR_FR "\0"
       "quadratic" "\0" OPTION_VAL_QUADRATIC_FR "\0"
       "cubic" "\0" OPTION_VAL_CUBIC_FR "\0",
-   BEETLE_OPT_PREFIX "negcon_deadzone" "\0"
+   "negcon_deadzone" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_INFO_0_FR "\0"
@@ -18829,97 +18543,95 @@ static const char *const option_defs_fr[] = {
       "15%" "\0" OPTION_VAL_15_FR "\0"
       "20%" "\0" OPTION_VAL_20_FR "\0"
       "30%" "\0" OPTION_VAL_30_FR "\0",
-   BEETLE_OPT_PREFIX "use_mednafen_memcard0_method" "\0"
+   "use_mednafen_memcard0_method" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_INFO_0_FR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_memcard1" "\0"
+   "enable_memcard1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_INFO_0_FR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "shared_memory_cards" "\0"
+   "shared_memory_cards" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_INFO_0_FR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "memcard_left_index" "\0"
+   "memcard_left_index" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_INFO_0_FR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "memcard_right_index" "\0"
+   "memcard_right_index" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_INFO_0_FR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       BEETLE_OPT_LINE_RENDER_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_LINE_RENDER_INFO_0_FR "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_FR "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_FR "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack" "\0"
+   "widescreen_hack" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_INFO_0_FR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack_aspect_ratio" "\0"
+   "widescreen_hack_aspect_ratio" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_FR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "spu_silent_voice" "\0"
+   "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_INFO_0_FR "\0"
       "\1" "\0",
-#if defined(HAVE_LIGHTREC)
-   BEETLE_OPT_PREFIX "cpu_dynarec" "\0"
+   "cpu_dynarec" "\0"
       BEETLE_OPT_CPU_DYNAREC_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_DYNAREC_INFO_0_FR "\0"
       "\1" "\0"
       "execute" "\0" OPTION_VAL_EXECUTE_FR "\0"
       "run_interpreter" "\0" OPTION_VAL_RUN_INTERPRETER_FR "\0",
-   BEETLE_OPT_PREFIX "dynarec_invalidate" "\0"
+   "dynarec_invalidate" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_INFO_0_FR "\0"
       "\1" "\0"
       "full" "\0" OPTION_VAL_FULL_FR "\0"
       "dma" "\0" OPTION_VAL_DMA_FR "\0",
-   BEETLE_OPT_PREFIX "dynarec_op_cycles" "\0"
+   "dynarec_op_cycles" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_INFO_0_FR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "dynarec_eventcycles" "\0"
+   "dynarec_eventcycles" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_INFO_0_FR "\0"
       "\1" "\0"
       "128" "\0" OPTION_VAL_128_FR "\0",
-   BEETLE_OPT_PREFIX "dynarec_spu_samples" "\0"
+   "dynarec_spu_samples" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_INFO_0_FR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "dynarec_spgp_opt" "\0"
+   "dynarec_spgp_opt" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_INFO_0_FR "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "compatibility_settings" "\0"
+   "compatibility_settings" "\0"
       BEETLE_OPT_COMPATIBILITY_SETTINGS_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_COMPATIBILITY_SETTINGS_INFO_0_FR "\0"
       "\1" "\0"
       "enabled" "\0" OPTION_VAL_ENABLED_FR "\0",
-   BEETLE_OPT_PREFIX "core_timing_fps" "\0"
+   "core_timing_fps" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_INFO_0_FR "\0"
@@ -18927,7 +18639,7 @@ static const char *const option_defs_fr[] = {
       "auto_toggle" "\0" OPTION_VAL_AUTO_TOGGLE_FR "\0"
       "force_progressive" "\0" OPTION_VAL_FORCE_PROGRESSIVE_FR "\0"
       "force_interlaced" "\0" OPTION_VAL_FORCE_INTERLACED_FR "\0",
-   BEETLE_OPT_PREFIX "deinterlacer" "\0"
+   "deinterlacer" "\0"
       BEETLE_OPT_DEINTERLACER_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_DEINTERLACER_INFO_0_FR "\0"
@@ -18937,17 +18649,17 @@ static const char *const option_defs_fr[] = {
       "bob_offset" "\0" OPTION_VAL_BOB_OFFSET_FR "\0"
       "fastmad" "\0" OPTION_VAL_FASTMAD_FR "\0"
       "off" "\0" "Off" "\0",
-   BEETLE_OPT_PREFIX "frame_duping" "\0"
+   "frame_duping" "\0"
       BEETLE_OPT_FRAME_DUPING_LABEL_FR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pal_video_timing_override" "\0"
+   "pal_video_timing_override" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_INFO_0_FR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "aspect_ratio" "\0"
+   "aspect_ratio" "\0"
       BEETLE_OPT_ASPECT_RATIO_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_ASPECT_RATIO_INFO_0_FR "\0"
@@ -18956,7 +18668,7 @@ static const char *const option_defs_fr[] = {
       "uncorrected" "\0" OPTION_VAL_UNCORRECTED_FR "\0"
       "4:3" "\0" OPTION_VAL_4_3_FR "\0"
       "ntsc" "\0" OPTION_VAL_NTSC_FR "\0",
-   BEETLE_OPT_PREFIX "crop_overscan" "\0"
+   "crop_overscan" "\0"
       BEETLE_OPT_CROP_OVERSCAN_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_CROP_OVERSCAN_INFO_0_FR "\0"
@@ -18964,7 +18676,7 @@ static const char *const option_defs_fr[] = {
       "disabled" "\0" "Disabled" "\0"
       "static" "\0" OPTION_VAL_STATIC_FR "\0"
       "smart" "\0" OPTION_VAL_SMART_FR "\0",
-   BEETLE_OPT_PREFIX "image_crop" "\0"
+   "image_crop" "\0"
       BEETLE_OPT_IMAGE_CROP_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_CROP_INFO_0_FR "\0"
@@ -18990,37 +18702,35 @@ static const char *const option_defs_fr[] = {
       "18px" "\0" OPTION_VAL_18PX_FR "\0"
       "19px" "\0" OPTION_VAL_19PX_FR "\0"
       "20px" "\0" OPTION_VAL_20PX_FR "\0",
-   BEETLE_OPT_PREFIX "image_offset" "\0"
+   "image_offset" "\0"
       BEETLE_OPT_IMAGE_OFFSET_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_INFO_0_FR "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "image_offset_cycles" "\0"
+   "image_offset_cycles" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_INFO_0_FR "\0"
       "\1" "\0"
       "0" "\0" "0" "\0",
-#endif
-   BEETLE_OPT_PREFIX "initial_scanline" "\0"
+   "initial_scanline" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_INFO_0_FR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "last_scanline" "\0"
+   "last_scanline" "\0"
       BEETLE_OPT_LAST_SCANLINE_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_INFO_0_FR "\0"
       "\1" "\0"
       "239" "\0" OPTION_VAL_239_FR "\0",
-   BEETLE_OPT_PREFIX "initial_scanline_pal" "\0"
+   "initial_scanline_pal" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_INFO_0_FR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "last_scanline_pal" "\0"
+   "last_scanline_pal" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_LABEL_FR "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_INFO_0_FR "\0"
@@ -19688,30 +19398,29 @@ struct retro_core_option_v2_category option_cats_ga[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_ga[] = {
-   BEETLE_OPT_PREFIX "cpu_freq_scale" "\0"
+   "cpu_freq_scale" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_INFO_0_GA "\0"
       "\1" "\0"
       "100%" "\0" OPTION_VAL_100_GA "\0",
-   BEETLE_OPT_PREFIX "enable_8mb_ram" "\0"
+   "enable_8mb_ram" "\0"
       BEETLE_OPT_ENABLE_8MB_RAM_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_INFO_0_GA "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_GA "\0",
-   BEETLE_OPT_PREFIX "gte_overclock" "\0"
+   "gte_overclock" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_INFO_0_GA "\0"
       "\1" "\0",
-#ifndef EMSCRIPTEN
-   BEETLE_OPT_PREFIX "cd_access_method" "\0"
+   "cd_access_method" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_INFO_0_GA "\0"
@@ -19719,24 +19428,23 @@ static const char *const option_defs_ga[] = {
       "sync" "\0" OPTION_VAL_SYNC_GA "\0"
       "async" "\0" OPTION_VAL_ASYNC_GA "\0"
       "precache" "\0" OPTION_VAL_PRECACHE_GA "\0",
-#endif
-   BEETLE_OPT_PREFIX "cd_fastload" "\0"
+   "cd_fastload" "\0"
       BEETLE_OPT_CD_FASTLOAD_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_CD_FASTLOAD_INFO_0_GA "\0"
       "\1" "\0"
       "2x(native)" "\0" OPTION_VAL_2X_NATIVE_GA "\0",
-   BEETLE_OPT_PREFIX "skip_bios" "\0"
+   "skip_bios" "\0"
       BEETLE_OPT_SKIP_BIOS_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_SKIP_BIOS_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "override_bios" "\0"
+   "override_bios" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       BEETLE_OPT_REGION_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_REGION_INFO_0_GA "\0"
@@ -19745,32 +19453,27 @@ static const char *const option_defs_ga[] = {
       "ntsc-j" "\0" OPTION_VAL_NTSC_J_GA "\0"
       "ntsc-u" "\0" OPTION_VAL_NTSC_U_GA "\0"
       "pal" "\0" OPTION_VAL_PAL_GA "\0",
-   BEETLE_OPT_PREFIX "internal_resolution" "\0"
+   "internal_resolution" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_INFO_0_GA "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_GA "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "renderer" "\0"
+   "renderer" "\0"
       BEETLE_OPT_RENDERER_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_RENDERER_INFO_0_GA "\0"
       "\1" "\0"
       "hardware" "\0" OPTION_VAL_HARDWARE_GA "\0"
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
       "hardware_gl" "\0" OPTION_VAL_HARDWARE_GL_GA "\0"
-#endif
-#if defined(HAVE_VULKAN)
       "hardware_vk" "\0" OPTION_VAL_HARDWARE_VK_GA "\0"
-#endif
       "software" "\0" OPTION_VAL_SOFTWARE_GA "\0",
-   BEETLE_OPT_PREFIX "renderer_software_fb" "\0"
+   "renderer_software_fb" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gpu_thread" "\0"
+   "gpu_thread" "\0"
       BEETLE_OPT_GPU_THREAD_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_THREAD_INFO_0_GA "\0"
@@ -19781,7 +19484,7 @@ static const char *const option_defs_ga[] = {
       "4" "\0" OPTION_VAL_4_GA "\0"
       "6" "\0" OPTION_VAL_6_GA "\0"
       "8" "\0" OPTION_VAL_8_GA "\0",
-   BEETLE_OPT_PREFIX "color_format" "\0"
+   "color_format" "\0"
       BEETLE_OPT_COLOR_FORMAT_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_COLOR_FORMAT_INFO_0_GA "\0"
@@ -19789,7 +19492,7 @@ static const char *const option_defs_ga[] = {
       "24bit" "\0" OPTION_VAL_24BIT_GA "\0"
       "30bit_hdr" "\0" OPTION_VAL_30BIT_HDR_GA "\0"
       "64bit_scrgb" "\0" OPTION_VAL_64BIT_SCRGB_GA "\0",
-   BEETLE_OPT_PREFIX "hdr_display_transform" "\0"
+   "hdr_display_transform" "\0"
       BEETLE_OPT_HDR_DISPLAY_TRANSFORM_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_DISPLAY_TRANSFORM_INFO_0_GA "\0"
@@ -19814,7 +19517,7 @@ static const char *const option_defs_ga[] = {
       "tumblin" "\0" OPTION_VAL_TUMBLIN_GA "\0"
       "ward" "\0" OPTION_VAL_WARD_GA "\0"
       "schlick" "\0" OPTION_VAL_SCHLICK_GA "\0",
-   BEETLE_OPT_PREFIX "hdr_peak" "\0"
+   "hdr_peak" "\0"
       BEETLE_OPT_HDR_PEAK_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_PEAK_INFO_0_GA "\0"
@@ -19827,7 +19530,7 @@ static const char *const option_defs_ga[] = {
       "1500" "\0" OPTION_VAL_1500_GA "\0"
       "2000" "\0" OPTION_VAL_2000_GA "\0"
       "4000" "\0" OPTION_VAL_4000_GA "\0",
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       BEETLE_OPT_HDR_EXPANSION_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_EXPANSION_INFO_0_GA "\0"
@@ -19835,12 +19538,12 @@ static const char *const option_defs_ga[] = {
       "disabled" "\0" OPTION_VAL_DISABLED_GA "\0"
       "inverse" "\0" OPTION_VAL_INVERSE_GA "\0"
       "hue" "\0" OPTION_VAL_HUE_GA "\0",
-   BEETLE_OPT_PREFIX "hdr_highlight_hue" "\0"
+   "hdr_highlight_hue" "\0"
       BEETLE_OPT_HDR_HIGHLIGHT_HUE_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_HIGHLIGHT_HUE_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hdr_aces2_surround" "\0"
+   "hdr_aces2_surround" "\0"
       BEETLE_OPT_HDR_ACES2_SURROUND_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_ACES2_SURROUND_INFO_0_GA "\0"
@@ -19848,7 +19551,7 @@ static const char *const option_defs_ga[] = {
       "dark" "\0" OPTION_VAL_DARK_GA "\0"
       "dim" "\0" OPTION_VAL_DIM_GA "\0"
       "average" "\0" OPTION_VAL_AVERAGE_GA "\0",
-   BEETLE_OPT_PREFIX "hdr_aces2_gamut" "\0"
+   "hdr_aces2_gamut" "\0"
       BEETLE_OPT_HDR_ACES2_GAMUT_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_ACES2_GAMUT_INFO_0_GA "\0"
@@ -19857,14 +19560,14 @@ static const char *const option_defs_ga[] = {
       "rec2020" "\0" OPTION_VAL_REC2020_GA "\0"
       "p3" "\0" OPTION_VAL_P3_GA "\0"
       "rec709" "\0" OPTION_VAL_REC709_GA "\0",
-   BEETLE_OPT_PREFIX "hdr_agx_look" "\0"
+   "hdr_agx_look" "\0"
       BEETLE_OPT_HDR_AGX_LOOK_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_AGX_LOOK_INFO_0_GA "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_GA "\0"
       "punchy" "\0" OPTION_VAL_PUNCHY_GA "\0",
-   BEETLE_OPT_PREFIX "hdr_gt_toe" "\0"
+   "hdr_gt_toe" "\0"
       BEETLE_OPT_HDR_GT_TOE_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_GT_TOE_INFO_0_GA "\0"
@@ -19872,7 +19575,7 @@ static const char *const option_defs_ga[] = {
       "0.10" "\0" OPTION_VAL_0_10_GA "\0"
       "0.22" "\0" OPTION_VAL_0_22_GA "\0"
       "0.40" "\0" OPTION_VAL_0_40_GA "\0",
-   BEETLE_OPT_PREFIX "hdr_gt_linear" "\0"
+   "hdr_gt_linear" "\0"
       BEETLE_OPT_HDR_GT_LINEAR_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_GT_LINEAR_INFO_0_GA "\0"
@@ -19880,7 +19583,7 @@ static const char *const option_defs_ga[] = {
       "0.20" "\0" OPTION_VAL_0_20_GA "\0"
       "0.40" "\0" OPTION_VAL_0_40_BEETLE_OPT_HDR_GT_LINEAR_GA "\0"
       "0.70" "\0" OPTION_VAL_0_70_GA "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_contrast" "\0"
+   "hdr_filmiclog_contrast" "\0"
       BEETLE_OPT_HDR_FILMICLOG_CONTRAST_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_FILMICLOG_CONTRAST_INFO_0_GA "\0"
@@ -19892,7 +19595,7 @@ static const char *const option_defs_ga[] = {
       "medhigh" "\0" OPTION_VAL_MEDHIGH_GA "\0"
       "high" "\0" OPTION_VAL_HIGH_GA "\0"
       "veryhigh" "\0" OPTION_VAL_VERYHIGH_GA "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_range" "\0"
+   "hdr_filmiclog_range" "\0"
       BEETLE_OPT_HDR_FILMICLOG_RANGE_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_FILMICLOG_RANGE_INFO_0_GA "\0"
@@ -19901,7 +19604,7 @@ static const char *const option_defs_ga[] = {
       "6" "\0" OPTION_VAL_6_BEETLE_OPT_HDR_FILMICLOG_RANGE_GA "\0"
       "8" "\0" OPTION_VAL_8_BEETLE_OPT_HDR_FILMICLOG_RANGE_GA "\0"
       "10" "\0" OPTION_VAL_10_GA "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom" "\0"
+   "hdr_bloom" "\0"
       BEETLE_OPT_HDR_BLOOM_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_INFO_0_GA "\0"
@@ -19909,14 +19612,14 @@ static const char *const option_defs_ga[] = {
       "subtle" "\0" OPTION_VAL_SUBTLE_GA "\0"
       "standard" "\0" OPTION_VAL_STANDARD_GA "\0"
       "intense" "\0" OPTION_VAL_INTENSE_GA "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_select" "\0"
+   "hdr_bloom_select" "\0"
       BEETLE_OPT_HDR_BLOOM_SELECT_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_SELECT_INFO_0_GA "\0"
       "\1" "\0"
       "classic" "\0" OPTION_VAL_CLASSIC_GA "\0"
       "knee" "\0" OPTION_VAL_KNEE_GA "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_range" "\0"
+   "hdr_bloom_range" "\0"
       BEETLE_OPT_HDR_BLOOM_RANGE_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_RANGE_INFO_0_GA "\0"
@@ -19924,19 +19627,19 @@ static const char *const option_defs_ga[] = {
       "standard" "\0" OPTION_VAL_STANDARD_BEETLE_OPT_HDR_BLOOM_RANGE_GA "\0"
       "wide" "\0" OPTION_VAL_WIDE_GA "\0"
       "widest" "\0" OPTION_VAL_WIDEST_GA "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_convolution" "\0"
+   "hdr_bloom_convolution" "\0"
       BEETLE_OPT_HDR_BLOOM_CONVOLUTION_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_CONVOLUTION_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hdr_halation" "\0"
+   "hdr_halation" "\0"
       BEETLE_OPT_HDR_HALATION_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_HALATION_INFO_0_GA "\0"
       "\1" "\0"
       "subtle" "\0" OPTION_VAL_SUBTLE_GA "\0"
       "strong" "\0" OPTION_VAL_STRONG_GA "\0",
-   BEETLE_OPT_PREFIX "hdr_chromatic" "\0"
+   "hdr_chromatic" "\0"
       BEETLE_OPT_HDR_CHROMATIC_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_CHROMATIC_INFO_0_GA "\0"
@@ -19944,12 +19647,12 @@ static const char *const option_defs_ga[] = {
       "subtle" "\0" OPTION_VAL_SUBTLE_GA "\0"
       "strong" "\0" OPTION_VAL_STRONG_GA "\0"
       "heavy" "\0" OPTION_VAL_HEAVY_GA "\0",
-   BEETLE_OPT_PREFIX "hdr_post_compact" "\0"
+   "hdr_post_compact" "\0"
       BEETLE_OPT_HDR_POST_COMPACT_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_POST_COMPACT_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "src_primaries" "\0"
+   "src_primaries" "\0"
       BEETLE_OPT_SRC_PRIMARIES_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_SRC_PRIMARIES_INFO_0_GA "\0"
@@ -19958,7 +19661,7 @@ static const char *const option_defs_ga[] = {
       "auto" "\0" OPTION_VAL_AUTO_BEETLE_OPT_SRC_PRIMARIES_GA "\0"
       "smptec" "\0" OPTION_VAL_SMPTEC_GA "\0"
       "ntsc1953" "\0" OPTION_VAL_NTSC1953_GA "\0",
-   BEETLE_OPT_PREFIX "black_setup" "\0"
+   "black_setup" "\0"
       BEETLE_OPT_BLACK_SETUP_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_BLACK_SETUP_INFO_0_GA "\0"
@@ -19966,7 +19669,7 @@ static const char *const option_defs_ga[] = {
       "off" "\0" OPTION_VAL_OFF_BEETLE_OPT_BLACK_SETUP_GA "\0"
       "lifted" "\0" OPTION_VAL_LIFTED_GA "\0"
       "crushed" "\0" OPTION_VAL_CRUSHED_GA "\0",
-   BEETLE_OPT_PREFIX "phase_error" "\0"
+   "phase_error" "\0"
       BEETLE_OPT_PHASE_ERROR_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_PHASE_ERROR_INFO_0_GA "\0"
@@ -19976,7 +19679,7 @@ static const char *const option_defs_ga[] = {
       "10" "\0" OPTION_VAL_10_BEETLE_OPT_PHASE_ERROR_GA "\0"
       "25" "\0" OPTION_VAL_25_GA "\0"
       "45" "\0" OPTION_VAL_45_GA "\0",
-   BEETLE_OPT_PREFIX "video_cable" "\0"
+   "video_cable" "\0"
       BEETLE_OPT_VIDEO_CABLE_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_VIDEO_CABLE_INFO_0_GA "\0"
@@ -19984,7 +19687,7 @@ static const char *const option_defs_ga[] = {
       "off" "\0" OPTION_VAL_OFF_BEETLE_OPT_VIDEO_CABLE_GA "\0"
       "svideo" "\0" OPTION_VAL_SVIDEO_GA "\0"
       "composite" "\0" OPTION_VAL_COMPOSITE_GA "\0",
-   BEETLE_OPT_PREFIX "hdr_sdr_gamma" "\0"
+   "hdr_sdr_gamma" "\0"
       BEETLE_OPT_HDR_SDR_GAMMA_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_SDR_GAMMA_INFO_0_GA "\0"
@@ -19992,43 +19695,37 @@ static const char *const option_defs_ga[] = {
       "bt1886" "\0" OPTION_VAL_BT1886_GA "\0"
       "gamma22" "\0" OPTION_VAL_GAMMA22_GA "\0"
       "srgb" "\0" OPTION_VAL_SRGB_GA "\0",
-   BEETLE_OPT_PREFIX "hdr_overbright" "\0"
+   "hdr_overbright" "\0"
       BEETLE_OPT_HDR_OVERBRIGHT_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_OVERBRIGHT_INFO_0_GA "\0"
       "\1" "\0"
       "clamped" "\0" OPTION_VAL_CLAMPED_GA "\0"
       "hot" "\0" OPTION_VAL_HOT_GA "\0",
-   BEETLE_OPT_PREFIX "hdr_multipass" "\0"
+   "hdr_multipass" "\0"
       BEETLE_OPT_HDR_MULTIPASS_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_MULTIPASS_INFO_0_GA "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "depth" "\0"
+   "depth" "\0"
       BEETLE_OPT_DEPTH_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_DEPTH_INFO_0_GA "\0"
       "\1" "\0"
       "native" "\0" OPTION_VAL_NATIVE_GA "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       BEETLE_OPT_DITHER_MODE_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_DITHER_MODE_INFO_0_GA "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_GA "\0"
       "internal resolution" "\0" OPTION_VAL_INTERNAL_RESOLUTION_GA "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "scaled_uv_offset" "\0"
+   "scaled_uv_offset" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_INFO_0_GA "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       BEETLE_OPT_FILTER_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_INFO_0_GA "\0"
@@ -20036,56 +19733,51 @@ static const char *const option_defs_ga[] = {
       "nearest" "\0" OPTION_VAL_NEAREST_GA "\0"
       "bilinear" "\0" OPTION_VAL_BILINEAR_GA "\0"
       "3-point" "\0" OPTION_VAL_3_POINT_GA "\0",
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "filter_exclude_sprite" "\0"
+   "filter_exclude_sprite" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_INFO_0_GA "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_GA "\0"
       "all" "\0" OPTION_VAL_ALL_GA "\0",
-   BEETLE_OPT_PREFIX "filter_exclude_2d_polygon" "\0"
+   "filter_exclude_2d_polygon" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_INFO_0_GA "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_GA "\0"
       "all" "\0" OPTION_VAL_ALL_GA "\0",
-#endif
-#endif
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "adaptive_smoothing" "\0"
+   "adaptive_smoothing" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "super_sampling" "\0"
+   "super_sampling" "\0"
       BEETLE_OPT_SUPER_SAMPLING_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_SUPER_SAMPLING_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "msaa" "\0"
+   "msaa" "\0"
       BEETLE_OPT_MSAA_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_MSAA_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "mdec_yuv" "\0"
+   "mdec_yuv" "\0"
       BEETLE_OPT_MDEC_YUV_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_MDEC_YUV_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "track_textures" "\0"
+   "track_textures" "\0"
       BEETLE_OPT_TRACK_TEXTURES_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_TRACK_TEXTURES_INFO_0_GA "\0"
       "\1" "\0",
-#ifdef TEXTURE_DUMPING_ENABLED
-   BEETLE_OPT_PREFIX "dump_textures" "\0"
+   "dump_textures" "\0"
       BEETLE_OPT_DUMP_TEXTURES_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_DUMP_TEXTURES_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_dump_mode" "\0"
+   "hd_dump_mode" "\0"
       BEETLE_OPT_HD_DUMP_MODE_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_HD_DUMP_MODE_INFO_0_GA "\0"
@@ -20093,13 +19785,12 @@ static const char *const option_defs_ga[] = {
       "upload_rect" "\0" OPTION_VAL_UPLOAD_RECT_GA "\0"
       "page_aligned" "\0" OPTION_VAL_PAGE_ALIGNED_GA "\0"
       "both" "\0" OPTION_VAL_BOTH_GA "\0",
-#endif
-   BEETLE_OPT_PREFIX "replace_textures" "\0"
+   "replace_textures" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "texture_directory" "\0"
+   "texture_directory" "\0"
       BEETLE_OPT_TEXTURE_DIRECTORY_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_TEXTURE_DIRECTORY_INFO_0_GA "\0"
@@ -20107,24 +19798,24 @@ static const char *const option_defs_ga[] = {
       "content" "\0" OPTION_VAL_CONTENT_GA "\0"
       "system" "\0" OPTION_VAL_SYSTEM_GA "\0"
       "save" "\0" OPTION_VAL_SAVE_GA "\0",
-   BEETLE_OPT_PREFIX "hd_replacement_mode" "\0"
+   "hd_replacement_mode" "\0"
       BEETLE_OPT_HD_REPLACEMENT_MODE_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_HD_REPLACEMENT_MODE_INFO_0_GA "\0"
       "\1" "\0"
       "upload_rect" "\0" OPTION_VAL_UPLOAD_RECT_GA "\0"
       "page_aligned" "\0" OPTION_VAL_PAGE_ALIGNED_GA "\0",
-   BEETLE_OPT_PREFIX "hd_replacement_fallback" "\0"
+   "hd_replacement_fallback" "\0"
       BEETLE_OPT_HD_REPLACEMENT_FALLBACK_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_HD_REPLACEMENT_FALLBACK_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "reduce_palette_range" "\0"
+   "reduce_palette_range" "\0"
       BEETLE_OPT_REDUCE_PALETTE_RANGE_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_REDUCE_PALETTE_RANGE_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_caching_method" "\0"
+   "hd_caching_method" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_INFO_0_GA "\0"
@@ -20132,80 +19823,75 @@ static const char *const option_defs_ga[] = {
       "eager" "\0" OPTION_VAL_EAGER_GA "\0"
       "lazy" "\0" OPTION_VAL_LAZY_GA "\0"
       "lazy_sync" "\0" OPTION_VAL_LAZY_SYNC_GA "\0",
-   BEETLE_OPT_PREFIX "hd_cache_vram_budget" "\0"
+   "hd_cache_vram_budget" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_cache_ram_budget" "\0"
+   "hd_cache_ram_budget" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_INFO_0_GA "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_mode" "\0"
+   "pgxp_mode" "\0"
       BEETLE_OPT_PGXP_MODE_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_MODE_INFO_0_GA "\0"
       "\1" "\0"
       "memory only" "\0" OPTION_VAL_MEMORY_ONLY_GA "\0"
       "memory + CPU" "\0" OPTION_VAL_MEMORY_CPU_GA "\0",
-   BEETLE_OPT_PREFIX "pgxp_2d_tol" "\0"
+   "pgxp_2d_tol" "\0"
       BEETLE_OPT_PGXP_2D_TOL_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_2D_TOL_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pgxp_nclip" "\0"
+   "pgxp_nclip" "\0"
       BEETLE_OPT_PGXP_NCLIP_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_NCLIP_INFO_0_GA "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "pgxp_vertex" "\0"
+   "pgxp_vertex" "\0"
       BEETLE_OPT_PGXP_VERTEX_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_VERTEX_INFO_0_GA "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_texture" "\0"
+   "pgxp_texture" "\0"
       BEETLE_OPT_PGXP_TEXTURE_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_TEXTURE_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_internal_fps" "\0"
+   "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_osd" "\0"
+   "display_osd" "\0"
       BEETLE_OPT_DISPLAY_OSD_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_OSD_INFO_0_GA "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "display_vram" "\0"
+   "display_vram" "\0"
       BEETLE_OPT_DISPLAY_VRAM_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_VRAM_INFO_0_GA "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "analog_calibration" "\0"
+   "analog_calibration" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle" "\0"
+   "analog_toggle" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_INFO_0_GA "\0"
       "\1" "\0"
       "enabled-analog" "\0" OPTION_VAL_ENABLED_ANALOG_GA "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_combo" "\0"
+   "analog_toggle_combo" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_hold" "\0"
+   "analog_toggle_hold" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_INFO_0_GA "\0"
@@ -20216,24 +19902,24 @@ static const char *const option_defs_ga[] = {
       "3" "\0" OPTION_VAL_3_BEETLE_OPT_ANALOG_TOGGLE_HOLD_GA "\0"
       "4" "\0" OPTION_VAL_4_BEETLE_OPT_ANALOG_TOGGLE_HOLD_GA "\0"
       "5" "\0" OPTION_VAL_5_BEETLE_OPT_ANALOG_TOGGLE_HOLD_GA "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port1" "\0"
+   "enable_multitap_port1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port2" "\0"
+   "enable_multitap_port2" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gun_input_mode" "\0"
+   "gun_input_mode" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_INFO_0_GA "\0"
       "\1" "\0"
       "lightgun" "\0" OPTION_VAL_LIGHTGUN_GA "\0"
       "touchscreen" "\0" OPTION_VAL_TOUCHSCREEN_GA "\0",
-   BEETLE_OPT_PREFIX "gun_cursor" "\0"
+   "gun_cursor" "\0"
       BEETLE_OPT_GUN_CURSOR_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_CURSOR_INFO_0_GA "\0"
@@ -20241,7 +19927,7 @@ static const char *const option_defs_ga[] = {
       "off" "\0" "disabled" "\0"
       "cross" "\0" OPTION_VAL_CROSS_GA "\0"
       "dot" "\0" OPTION_VAL_DOT_GA "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_INFO_0_GA "\0"
@@ -20256,7 +19942,7 @@ static const char *const option_defs_ga[] = {
       "purple" "\0" OPTION_VAL_PURPLE_GA "\0"
       "black" "\0" OPTION_VAL_BLACK_GA "\0"
       "white" "\0" OPTION_VAL_WHITE_GA "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_INFO_0_GA "\0"
@@ -20271,12 +19957,12 @@ static const char *const option_defs_ga[] = {
       "purple" "\0" OPTION_VAL_PURPLE_GA "\0"
       "black" "\0" OPTION_VAL_BLACK_GA "\0"
       "white" "\0" OPTION_VAL_WHITE_GA "\0",
-   BEETLE_OPT_PREFIX "mouse_sensitivity" "\0"
+   "mouse_sensitivity" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_INFO_0_GA "\0"
@@ -20284,62 +19970,61 @@ static const char *const option_defs_ga[] = {
       "linear" "\0" OPTION_VAL_LINEAR_GA "\0"
       "quadratic" "\0" OPTION_VAL_QUADRATIC_GA "\0"
       "cubic" "\0" OPTION_VAL_CUBIC_GA "\0",
-   BEETLE_OPT_PREFIX "negcon_deadzone" "\0"
+   "negcon_deadzone" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "use_mednafen_memcard0_method" "\0"
+   "use_mednafen_memcard0_method" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_memcard1" "\0"
+   "enable_memcard1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "shared_memory_cards" "\0"
+   "shared_memory_cards" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "memcard_left_index" "\0"
+   "memcard_left_index" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_INFO_0_GA "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_GA "\0",
-   BEETLE_OPT_PREFIX "memcard_right_index" "\0"
+   "memcard_right_index" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_INFO_0_GA "\0"
       "\1" "\0"
       "1" "\0" OPTION_VAL_1_BEETLE_OPT_MEMCARD_RIGHT_INDEX_GA "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       BEETLE_OPT_LINE_RENDER_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_LINE_RENDER_INFO_0_GA "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_GA "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_GA "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack" "\0"
+   "widescreen_hack" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack_aspect_ratio" "\0"
+   "widescreen_hack_aspect_ratio" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "spu_silent_voice" "\0"
+   "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_INFO_0_GA "\0"
       "\1" "\0",
-#if defined(HAVE_LIGHTREC)
-   BEETLE_OPT_PREFIX "cpu_dynarec" "\0"
+   "cpu_dynarec" "\0"
       BEETLE_OPT_CPU_DYNAREC_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_DYNAREC_INFO_0_GA "\0"
@@ -20347,46 +20032,45 @@ static const char *const option_defs_ga[] = {
       "disabled" "\0" OPTION_VAL_DISABLED_BEETLE_OPT_CPU_DYNAREC_GA "\0"
       "execute" "\0" OPTION_VAL_EXECUTE_GA "\0"
       "run_interpreter" "\0" OPTION_VAL_RUN_INTERPRETER_GA "\0",
-   BEETLE_OPT_PREFIX "dynarec_invalidate" "\0"
+   "dynarec_invalidate" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_INFO_0_GA "\0"
       "\1" "\0"
       "full" "\0" OPTION_VAL_FULL_GA "\0"
       "dma" "\0" OPTION_VAL_DMA_GA "\0",
-   BEETLE_OPT_PREFIX "dynarec_op_cycles" "\0"
+   "dynarec_op_cycles" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_INFO_0_GA "\0"
       "\1" "\0"
       "2" "\0" OPTION_VAL_2_BEETLE_OPT_DYNAREC_OP_CYCLES_GA "\0"
       "1" "\0" OPTION_VAL_1_BEETLE_OPT_DYNAREC_OP_CYCLES_GA "\0",
-   BEETLE_OPT_PREFIX "dynarec_eventcycles" "\0"
+   "dynarec_eventcycles" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_INFO_0_GA "\0"
       "\1" "\0"
       "128" "\0" OPTION_VAL_128_GA "\0",
-   BEETLE_OPT_PREFIX "dynarec_spu_samples" "\0"
+   "dynarec_spu_samples" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_INFO_0_GA "\0"
       "\1" "\0"
       "1" "\0" OPTION_VAL_1_BEETLE_OPT_MEMCARD_RIGHT_INDEX_GA "\0",
-   BEETLE_OPT_PREFIX "dynarec_spgp_opt" "\0"
+   "dynarec_spgp_opt" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_INFO_0_GA "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "compatibility_settings" "\0"
+   "compatibility_settings" "\0"
       BEETLE_OPT_COMPATIBILITY_SETTINGS_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_COMPATIBILITY_SETTINGS_INFO_0_GA "\0"
       "\1" "\0"
       "enabled" "\0" OPTION_VAL_ENABLED_GA "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_BEETLE_OPT_COMPATIBILITY_SETTINGS_GA "\0",
-   BEETLE_OPT_PREFIX "core_timing_fps" "\0"
+   "core_timing_fps" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_INFO_0_GA "\0"
@@ -20394,7 +20078,7 @@ static const char *const option_defs_ga[] = {
       "auto_toggle" "\0" OPTION_VAL_AUTO_TOGGLE_GA "\0"
       "force_progressive" "\0" OPTION_VAL_FORCE_PROGRESSIVE_GA "\0"
       "force_interlaced" "\0" OPTION_VAL_FORCE_INTERLACED_GA "\0",
-   BEETLE_OPT_PREFIX "deinterlacer" "\0"
+   "deinterlacer" "\0"
       BEETLE_OPT_DEINTERLACER_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_DEINTERLACER_INFO_0_GA "\0"
@@ -20403,17 +20087,17 @@ static const char *const option_defs_ga[] = {
       "bob_offset" "\0" OPTION_VAL_BOB_OFFSET_GA "\0"
       "fastmad" "\0" OPTION_VAL_FASTMAD_GA "\0"
       "off" "\0" "Off" "\0",
-   BEETLE_OPT_PREFIX "frame_duping" "\0"
+   "frame_duping" "\0"
       BEETLE_OPT_FRAME_DUPING_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_FRAME_DUPING_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pal_video_timing_override" "\0"
+   "pal_video_timing_override" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_INFO_0_GA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "aspect_ratio" "\0"
+   "aspect_ratio" "\0"
       BEETLE_OPT_ASPECT_RATIO_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_ASPECT_RATIO_INFO_0_GA "\0"
@@ -20423,7 +20107,7 @@ static const char *const option_defs_ga[] = {
       "4:3" "\0" OPTION_VAL_4_3_GA "\0"
       "ntsc" "\0" OPTION_VAL_NTSC_GA "\0"
       "16:9" "\0" OPTION_VAL_16_9_BEETLE_OPT_ASPECT_RATIO_GA "\0",
-   BEETLE_OPT_PREFIX "crop_overscan" "\0"
+   "crop_overscan" "\0"
       BEETLE_OPT_CROP_OVERSCAN_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_CROP_OVERSCAN_INFO_0_GA "\0"
@@ -20431,45 +20115,43 @@ static const char *const option_defs_ga[] = {
       "disabled" "\0" "Disabled" "\0"
       "static" "\0" OPTION_VAL_STATIC_GA "\0"
       "smart" "\0" OPTION_VAL_SMART_GA "\0",
-   BEETLE_OPT_PREFIX "image_crop" "\0"
+   "image_crop" "\0"
       BEETLE_OPT_IMAGE_CROP_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_CROP_INFO_0_GA "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-   BEETLE_OPT_PREFIX "image_offset" "\0"
+   "image_offset" "\0"
       BEETLE_OPT_IMAGE_OFFSET_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_INFO_0_GA "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "image_offset_cycles" "\0"
+   "image_offset_cycles" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_INFO_0_GA "\0"
       "\1" "\0"
       "0" "\0" "0" "\0",
-#endif
-   BEETLE_OPT_PREFIX "initial_scanline" "\0"
+   "initial_scanline" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_INFO_0_GA "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_GA "\0",
-   BEETLE_OPT_PREFIX "last_scanline" "\0"
+   "last_scanline" "\0"
       BEETLE_OPT_LAST_SCANLINE_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_INFO_0_GA "\0"
       "\1" "\0"
       "239" "\0" OPTION_VAL_239_GA "\0",
-   BEETLE_OPT_PREFIX "initial_scanline_pal" "\0"
+   "initial_scanline_pal" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_INFO_0_GA "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_GA "\0",
-   BEETLE_OPT_PREFIX "last_scanline_pal" "\0"
+   "last_scanline_pal" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_INFO_0_GA "\0"
@@ -21137,25 +20819,24 @@ struct retro_core_option_v2_category option_cats_gl[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_gl[] = {
-   BEETLE_OPT_PREFIX "cpu_freq_scale" "\0"
+   "cpu_freq_scale" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_INFO_0_GL "\0"
       "\1" "\0"
       "100%" "\0" OPTION_VAL_100_GL "\0",
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_INFO_0_GL "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_GL "\0",
-   BEETLE_OPT_PREFIX "gte_overclock" "\0"
+   "gte_overclock" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_INFO_0_GL "\0"
       "\1" "\0",
-#ifndef EMSCRIPTEN
-   BEETLE_OPT_PREFIX "cd_access_method" "\0"
+   "cd_access_method" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_INFO_0_GL "\0"
@@ -21163,24 +20844,23 @@ static const char *const option_defs_gl[] = {
       "sync" "\0" OPTION_VAL_SYNC_GL "\0"
       "async" "\0" OPTION_VAL_ASYNC_GL "\0"
       "precache" "\0" OPTION_VAL_PRECACHE_GL "\0",
-#endif
-   BEETLE_OPT_PREFIX "cd_fastload" "\0"
+   "cd_fastload" "\0"
       BEETLE_OPT_CD_FASTLOAD_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_CD_FASTLOAD_INFO_0_GL "\0"
       "\1" "\0"
       "2x(native)" "\0" OPTION_VAL_2X_NATIVE_GL "\0",
-   BEETLE_OPT_PREFIX "skip_bios" "\0"
+   "skip_bios" "\0"
       BEETLE_OPT_SKIP_BIOS_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_SKIP_BIOS_INFO_0_GL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "override_bios" "\0"
+   "override_bios" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_INFO_0_GL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       BEETLE_OPT_REGION_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_REGION_INFO_0_GL "\0"
@@ -21188,24 +20868,23 @@ static const char *const option_defs_gl[] = {
       "ntsc-j" "\0" OPTION_VAL_NTSC_J_GL "\0"
       "ntsc-u" "\0" OPTION_VAL_NTSC_U_GL "\0"
       "pal" "\0" OPTION_VAL_PAL_GL "\0",
-   BEETLE_OPT_PREFIX "internal_resolution" "\0"
+   "internal_resolution" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_INFO_0_GL "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_GL "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "renderer" "\0"
+   "renderer" "\0"
       BEETLE_OPT_RENDERER_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_RENDERER_INFO_0_GL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "renderer_software_fb" "\0"
+   "renderer_software_fb" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_INFO_0_GL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gpu_thread" "\0"
+   "gpu_thread" "\0"
       BEETLE_OPT_GPU_THREAD_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_THREAD_INFO_0_GL "\0"
@@ -21216,7 +20895,7 @@ static const char *const option_defs_gl[] = {
       "4" "\0" OPTION_VAL_4_GL "\0"
       "6" "\0" OPTION_VAL_6_GL "\0"
       "8" "\0" OPTION_VAL_8_GL "\0",
-   BEETLE_OPT_PREFIX "color_format" "\0"
+   "color_format" "\0"
       BEETLE_OPT_COLOR_FORMAT_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_COLOR_FORMAT_INFO_0_GL "\0"
@@ -21224,7 +20903,7 @@ static const char *const option_defs_gl[] = {
       "24bit" "\0" OPTION_VAL_24BIT_GL "\0"
       "30bit_hdr" "\0" OPTION_VAL_30BIT_HDR_GL "\0"
       "64bit_scrgb" "\0" OPTION_VAL_64BIT_SCRGB_GL "\0",
-   BEETLE_OPT_PREFIX "hdr_display_transform" "\0"
+   "hdr_display_transform" "\0"
       BEETLE_OPT_HDR_DISPLAY_TRANSFORM_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_DISPLAY_TRANSFORM_INFO_0_GL "\0"
@@ -21245,14 +20924,14 @@ static const char *const option_defs_gl[] = {
       "tumblin" "\0" OPTION_VAL_TUMBLIN_GL "\0"
       "ward" "\0" OPTION_VAL_WARD_GL "\0"
       "schlick" "\0" OPTION_VAL_SCHLICK_GL "\0",
-   BEETLE_OPT_PREFIX "hdr_peak" "\0"
+   "hdr_peak" "\0"
       BEETLE_OPT_HDR_PEAK_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_PEAK_INFO_0_GL "\0"
       "\1" "\0"
       "auto" "\0" OPTION_VAL_AUTO_BEETLE_OPT_HDR_PEAK_GL "\0"
       "display" "\0" OPTION_VAL_DISPLAY_GL "\0",
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       BEETLE_OPT_HDR_EXPANSION_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_EXPANSION_INFO_0_GL "\0"
@@ -21260,19 +20939,19 @@ static const char *const option_defs_gl[] = {
       "disabled" "\0" OPTION_VAL_DISABLED_GL "\0"
       "inverse" "\0" OPTION_VAL_INVERSE_GL "\0"
       "hue" "\0" OPTION_VAL_HUE_GL "\0",
-   BEETLE_OPT_PREFIX "hdr_agx_look" "\0"
+   "hdr_agx_look" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_GL "\0",
-   BEETLE_OPT_PREFIX "hdr_gt_linear" "\0"
+   "hdr_gt_linear" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "0.40" "\0" OPTION_VAL_0_40_BEETLE_OPT_HDR_GT_LINEAR_GL "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_contrast" "\0"
+   "hdr_filmiclog_contrast" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -21280,13 +20959,13 @@ static const char *const option_defs_gl[] = {
       "low" "\0" OPTION_VAL_LOW_GL "\0"
       "medium" "\0" OPTION_VAL_MEDIUM_GL "\0"
       "high" "\0" OPTION_VAL_HIGH_GL "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_select" "\0"
+   "hdr_bloom_select" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "classic" "\0" OPTION_VAL_CLASSIC_GL "\0",
-   BEETLE_OPT_PREFIX "src_primaries" "\0"
+   "src_primaries" "\0"
       BEETLE_OPT_SRC_PRIMARIES_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_SRC_PRIMARIES_INFO_0_GL "\0"
@@ -21294,14 +20973,14 @@ static const char *const option_defs_gl[] = {
       "off" "\0" OPTION_VAL_OFF_GL "\0"
       "smptec" "\0" OPTION_VAL_SMPTEC_GL "\0"
       "ntsc1953" "\0" OPTION_VAL_NTSC1953_GL "\0",
-   BEETLE_OPT_PREFIX "black_setup" "\0"
+   "black_setup" "\0"
       BEETLE_OPT_BLACK_SETUP_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_BLACK_SETUP_INFO_0_GL "\0"
       "\1" "\0"
       "lifted" "\0" OPTION_VAL_LIFTED_GL "\0"
       "crushed" "\0" OPTION_VAL_CRUSHED_GL "\0",
-   BEETLE_OPT_PREFIX "phase_error" "\0"
+   "phase_error" "\0"
       BEETLE_OPT_PHASE_ERROR_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_PHASE_ERROR_INFO_0_GL "\0"
@@ -21310,110 +20989,99 @@ static const char *const option_defs_gl[] = {
       "5" "\0" OPTION_VAL_5_GL "\0"
       "25" "\0" OPTION_VAL_25_GL "\0"
       "45" "\0" OPTION_VAL_45_GL "\0",
-   BEETLE_OPT_PREFIX "video_cable" "\0"
+   "video_cable" "\0"
       BEETLE_OPT_VIDEO_CABLE_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_VIDEO_CABLE_INFO_0_GL "\0"
       "\1" "\0"
       "composite" "\0" OPTION_VAL_COMPOSITE_GL "\0",
-   BEETLE_OPT_PREFIX "hdr_sdr_gamma" "\0"
+   "hdr_sdr_gamma" "\0"
       BEETLE_OPT_HDR_SDR_GAMMA_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_SDR_GAMMA_INFO_0_GL "\0"
       "\1" "\0"
       "bt1886" "\0" OPTION_VAL_BT1886_GL "\0"
       "srgb" "\0" OPTION_VAL_SRGB_GL "\0",
-   BEETLE_OPT_PREFIX "hdr_overbright" "\0"
+   "hdr_overbright" "\0"
       BEETLE_OPT_HDR_OVERBRIGHT_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_OVERBRIGHT_INFO_0_GL "\0"
       "\1" "\0"
       "clamped" "\0" OPTION_VAL_CLAMPED_GL "\0"
       "hot" "\0" OPTION_VAL_HOT_GL "\0",
-   BEETLE_OPT_PREFIX "hdr_multipass" "\0"
+   "hdr_multipass" "\0"
       BEETLE_OPT_HDR_MULTIPASS_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_MULTIPASS_INFO_0_GL "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "depth" "\0"
+   "depth" "\0"
       BEETLE_OPT_DEPTH_LABEL_GL "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       BEETLE_OPT_DITHER_MODE_LABEL_GL "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_GL "\0"
       "internal resolution" "\0" OPTION_VAL_INTERNAL_RESOLUTION_GL "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "scaled_uv_offset" "\0"
+   "scaled_uv_offset" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_INFO_0_GL "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       BEETLE_OPT_FILTER_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_INFO_0_GL "\0"
       "\1" "\0"
       "3-point" "\0" OPTION_VAL_3_POINT_GL "\0",
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "filter_exclude_sprite" "\0"
+   "filter_exclude_sprite" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_INFO_0_GL "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_GL "\0"
       "all" "\0" OPTION_VAL_ALL_GL "\0",
-   BEETLE_OPT_PREFIX "filter_exclude_2d_polygon" "\0"
+   "filter_exclude_2d_polygon" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_INFO_0_GL "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_GL "\0"
       "all" "\0" OPTION_VAL_ALL_GL "\0",
-#endif
-#endif
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "adaptive_smoothing" "\0"
+   "adaptive_smoothing" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_INFO_0_GL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "super_sampling" "\0"
+   "super_sampling" "\0"
       BEETLE_OPT_SUPER_SAMPLING_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_SUPER_SAMPLING_INFO_0_GL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "msaa" "\0"
+   "msaa" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_MSAA_INFO_0_GL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "mdec_yuv" "\0"
+   "mdec_yuv" "\0"
       BEETLE_OPT_MDEC_YUV_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_MDEC_YUV_INFO_0_GL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "track_textures" "\0"
+   "track_textures" "\0"
       BEETLE_OPT_TRACK_TEXTURES_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_TRACK_TEXTURES_INFO_0_GL "\0"
       "\1" "\0",
-#ifdef TEXTURE_DUMPING_ENABLED
-   BEETLE_OPT_PREFIX "dump_textures" "\0"
+   "dump_textures" "\0"
       BEETLE_OPT_DUMP_TEXTURES_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_DUMP_TEXTURES_INFO_0_GL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_dump_mode" "\0"
+   "hd_dump_mode" "\0"
       BEETLE_OPT_HD_DUMP_MODE_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_HD_DUMP_MODE_INFO_0_GL "\0"
@@ -21421,13 +21089,12 @@ static const char *const option_defs_gl[] = {
       "upload_rect" "\0" OPTION_VAL_UPLOAD_RECT_GL "\0"
       "page_aligned" "\0" OPTION_VAL_PAGE_ALIGNED_GL "\0"
       "both" "\0" OPTION_VAL_BOTH_GL "\0",
-#endif
-   BEETLE_OPT_PREFIX "replace_textures" "\0"
+   "replace_textures" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_INFO_0_GL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "texture_directory" "\0"
+   "texture_directory" "\0"
       BEETLE_OPT_TEXTURE_DIRECTORY_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_TEXTURE_DIRECTORY_INFO_0_GL "\0"
@@ -21435,24 +21102,24 @@ static const char *const option_defs_gl[] = {
       "content" "\0" OPTION_VAL_CONTENT_GL "\0"
       "system" "\0" OPTION_VAL_SYSTEM_GL "\0"
       "save" "\0" OPTION_VAL_SAVE_GL "\0",
-   BEETLE_OPT_PREFIX "hd_replacement_mode" "\0"
+   "hd_replacement_mode" "\0"
       BEETLE_OPT_HD_REPLACEMENT_MODE_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_HD_REPLACEMENT_MODE_INFO_0_GL "\0"
       "\1" "\0"
       "upload_rect" "\0" OPTION_VAL_UPLOAD_RECT_GL "\0"
       "page_aligned" "\0" OPTION_VAL_PAGE_ALIGNED_GL "\0",
-   BEETLE_OPT_PREFIX "hd_replacement_fallback" "\0"
+   "hd_replacement_fallback" "\0"
       BEETLE_OPT_HD_REPLACEMENT_FALLBACK_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_HD_REPLACEMENT_FALLBACK_INFO_0_GL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "reduce_palette_range" "\0"
+   "reduce_palette_range" "\0"
       BEETLE_OPT_REDUCE_PALETTE_RANGE_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_REDUCE_PALETTE_RANGE_INFO_0_GL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_caching_method" "\0"
+   "hd_caching_method" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_INFO_0_GL "\0"
@@ -21460,103 +21127,98 @@ static const char *const option_defs_gl[] = {
       "eager" "\0" OPTION_VAL_EAGER_GL "\0"
       "lazy" "\0" OPTION_VAL_LAZY_GL "\0"
       "lazy_sync" "\0" OPTION_VAL_LAZY_SYNC_GL "\0",
-   BEETLE_OPT_PREFIX "hd_cache_vram_budget" "\0"
+   "hd_cache_vram_budget" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_INFO_0_GL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_cache_ram_budget" "\0"
+   "hd_cache_ram_budget" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_INFO_0_GL "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_mode" "\0"
+   "pgxp_mode" "\0"
       BEETLE_OPT_PGXP_MODE_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_MODE_INFO_0_GL "\0"
       "\1" "\0"
       "memory only" "\0" OPTION_VAL_MEMORY_ONLY_GL "\0"
       "memory + CPU" "\0" OPTION_VAL_MEMORY_CPU_GL "\0",
-   BEETLE_OPT_PREFIX "pgxp_2d_tol" "\0"
+   "pgxp_2d_tol" "\0"
       BEETLE_OPT_PGXP_2D_TOL_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_2D_TOL_INFO_0_GL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pgxp_nclip" "\0"
+   "pgxp_nclip" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_NCLIP_INFO_0_GL "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "pgxp_vertex" "\0"
+   "pgxp_vertex" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_VERTEX_INFO_0_GL "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_texture" "\0"
+   "pgxp_texture" "\0"
       BEETLE_OPT_PGXP_TEXTURE_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_TEXTURE_INFO_0_GL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_internal_fps" "\0"
+   "display_internal_fps" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_GL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_osd" "\0"
+   "display_osd" "\0"
       BEETLE_OPT_DISPLAY_OSD_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_OSD_INFO_0_GL "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "display_vram" "\0"
+   "display_vram" "\0"
       BEETLE_OPT_DISPLAY_VRAM_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_VRAM_INFO_0_GL "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "analog_calibration" "\0"
+   "analog_calibration" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_INFO_0_GL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle" "\0"
+   "analog_toggle" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_INFO_0_GL "\0"
       "\1" "\0"
       "enabled-analog" "\0" OPTION_VAL_ENABLED_ANALOG_GL "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_combo" "\0"
+   "analog_toggle_combo" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_INFO_0_GL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_hold" "\0"
+   "analog_toggle_hold" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_INFO_0_GL "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_GL "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port1" "\0"
+   "enable_multitap_port1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_INFO_0_GL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port2" "\0"
+   "enable_multitap_port2" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_INFO_0_GL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gun_input_mode" "\0"
+   "gun_input_mode" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_INFO_0_GL "\0"
       "\1" "\0"
       "lightgun" "\0" OPTION_VAL_LIGHTGUN_GL "\0"
       "touchscreen" "\0" OPTION_VAL_TOUCHSCREEN_GL "\0",
-   BEETLE_OPT_PREFIX "gun_cursor" "\0"
+   "gun_cursor" "\0"
       BEETLE_OPT_GUN_CURSOR_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_CURSOR_INFO_0_GL "\0"
@@ -21564,7 +21226,7 @@ static const char *const option_defs_gl[] = {
       "off" "\0" "disabled" "\0"
       "cross" "\0" OPTION_VAL_CROSS_GL "\0"
       "dot" "\0" OPTION_VAL_DOT_GL "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_INFO_0_GL "\0"
@@ -21579,7 +21241,7 @@ static const char *const option_defs_gl[] = {
       "purple" "\0" OPTION_VAL_PURPLE_GL "\0"
       "black" "\0" OPTION_VAL_BLACK_GL "\0"
       "white" "\0" OPTION_VAL_WHITE_GL "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_INFO_0_GL "\0"
@@ -21594,7 +21256,7 @@ static const char *const option_defs_gl[] = {
       "purple" "\0" OPTION_VAL_PURPLE_GL "\0"
       "black" "\0" OPTION_VAL_BLACK_GL "\0"
       "white" "\0" OPTION_VAL_WHITE_GL "\0",
-   BEETLE_OPT_PREFIX "mouse_sensitivity" "\0"
+   "mouse_sensitivity" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_INFO_0_GL "\0"
@@ -21603,7 +21265,7 @@ static const char *const option_defs_gl[] = {
       "10%" "\0" OPTION_VAL_10_BEETLE_OPT_MOUSE_SENSITIVITY_GL "\0"
       "25%" "\0" OPTION_VAL_25_BEETLE_OPT_MOUSE_SENSITIVITY_GL "\0"
       "45%" "\0" OPTION_VAL_45_BEETLE_OPT_MOUSE_SENSITIVITY_GL "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_INFO_0_GL "\0"
@@ -21611,7 +21273,7 @@ static const char *const option_defs_gl[] = {
       "linear" "\0" OPTION_VAL_LINEAR_GL "\0"
       "quadratic" "\0" OPTION_VAL_QUADRATIC_GL "\0"
       "cubic" "\0" OPTION_VAL_CUBIC_GL "\0",
-   BEETLE_OPT_PREFIX "negcon_deadzone" "\0"
+   "negcon_deadzone" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_INFO_0_GL "\0"
@@ -21620,101 +21282,99 @@ static const char *const option_defs_gl[] = {
       "5%" "\0" OPTION_VAL_5_BEETLE_OPT_MOUSE_SENSITIVITY_GL "\0"
       "10%" "\0" OPTION_VAL_10_BEETLE_OPT_MOUSE_SENSITIVITY_GL "\0"
       "25%" "\0" OPTION_VAL_25_BEETLE_OPT_MOUSE_SENSITIVITY_GL "\0",
-   BEETLE_OPT_PREFIX "use_mednafen_memcard0_method" "\0"
+   "use_mednafen_memcard0_method" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_INFO_0_GL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_memcard1" "\0"
+   "enable_memcard1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_INFO_0_GL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "shared_memory_cards" "\0"
+   "shared_memory_cards" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_INFO_0_GL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "memcard_left_index" "\0"
+   "memcard_left_index" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_INFO_0_GL "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_GL "\0",
-   BEETLE_OPT_PREFIX "memcard_right_index" "\0"
+   "memcard_right_index" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_INFO_0_GL "\0"
       "\1" "\0"
       "1" "\0" OPTION_VAL_1_BEETLE_OPT_MEMCARD_RIGHT_INDEX_GL "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       BEETLE_OPT_LINE_RENDER_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_LINE_RENDER_INFO_0_GL "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_GL "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_GL "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack" "\0"
+   "widescreen_hack" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_INFO_0_GL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack_aspect_ratio" "\0"
+   "widescreen_hack_aspect_ratio" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_GL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "spu_silent_voice" "\0"
+   "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_INFO_0_GL "\0"
       "\1" "\0",
-#if defined(HAVE_LIGHTREC)
-   BEETLE_OPT_PREFIX "cpu_dynarec" "\0"
+   "cpu_dynarec" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_DYNAREC_INFO_0_GL "\0"
       "\1" "\0"
       "execute" "\0" OPTION_VAL_EXECUTE_GL "\0"
       "run_interpreter" "\0" OPTION_VAL_RUN_INTERPRETER_GL "\0",
-   BEETLE_OPT_PREFIX "dynarec_invalidate" "\0"
+   "dynarec_invalidate" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_INFO_0_GL "\0"
       "\1" "\0"
       "full" "\0" OPTION_VAL_FULL_GL "\0"
       "dma" "\0" OPTION_VAL_DMA_GL "\0",
-   BEETLE_OPT_PREFIX "dynarec_op_cycles" "\0"
+   "dynarec_op_cycles" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_INFO_0_GL "\0"
       "\1" "\0"
       "2" "\0" OPTION_VAL_2_BEETLE_OPT_DYNAREC_OP_CYCLES_GL "\0",
-   BEETLE_OPT_PREFIX "dynarec_eventcycles" "\0"
+   "dynarec_eventcycles" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_INFO_0_GL "\0"
       "\1" "\0"
       "128" "\0" OPTION_VAL_128_GL "\0",
-   BEETLE_OPT_PREFIX "dynarec_spu_samples" "\0"
+   "dynarec_spu_samples" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_INFO_0_GL "\0"
       "\1" "\0"
       "1" "\0" OPTION_VAL_1_BEETLE_OPT_MEMCARD_RIGHT_INDEX_GL "\0",
-   BEETLE_OPT_PREFIX "dynarec_spgp_opt" "\0"
+   "dynarec_spgp_opt" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_INFO_0_GL "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "compatibility_settings" "\0"
+   "compatibility_settings" "\0"
       BEETLE_OPT_COMPATIBILITY_SETTINGS_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_COMPATIBILITY_SETTINGS_INFO_0_GL "\0"
       "\1" "\0"
       "enabled" "\0" OPTION_VAL_ENABLED_GL "\0",
-   BEETLE_OPT_PREFIX "core_timing_fps" "\0"
+   "core_timing_fps" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_INFO_0_GL "\0"
@@ -21722,7 +21382,7 @@ static const char *const option_defs_gl[] = {
       "auto_toggle" "\0" OPTION_VAL_AUTO_TOGGLE_GL "\0"
       "force_progressive" "\0" OPTION_VAL_FORCE_PROGRESSIVE_GL "\0"
       "force_interlaced" "\0" OPTION_VAL_FORCE_INTERLACED_GL "\0",
-   BEETLE_OPT_PREFIX "deinterlacer" "\0"
+   "deinterlacer" "\0"
       BEETLE_OPT_DEINTERLACER_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_DEINTERLACER_INFO_0_GL "\0"
@@ -21730,17 +21390,17 @@ static const char *const option_defs_gl[] = {
       "weave" "\0" OPTION_VAL_WEAVE_GL "\0"
       "fastmad" "\0" OPTION_VAL_FASTMAD_GL "\0"
       "off" "\0" "Off" "\0",
-   BEETLE_OPT_PREFIX "frame_duping" "\0"
+   "frame_duping" "\0"
       BEETLE_OPT_FRAME_DUPING_LABEL_GL "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pal_video_timing_override" "\0"
+   "pal_video_timing_override" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_INFO_0_GL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "aspect_ratio" "\0"
+   "aspect_ratio" "\0"
       BEETLE_OPT_ASPECT_RATIO_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_ASPECT_RATIO_INFO_0_GL "\0"
@@ -21750,19 +21410,19 @@ static const char *const option_defs_gl[] = {
       "4:3" "\0" OPTION_VAL_4_3_GL "\0"
       "ntsc" "\0" OPTION_VAL_NTSC_GL "\0"
       "16:9" "\0" OPTION_VAL_16_9_BEETLE_OPT_ASPECT_RATIO_GL "\0",
-   BEETLE_OPT_PREFIX "crop_overscan" "\0"
+   "crop_overscan" "\0"
       BEETLE_OPT_CROP_OVERSCAN_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_CROP_OVERSCAN_INFO_0_GL "\0"
       "\1" "\0"
       "disabled" "\0" "Disabled" "\0",
-   BEETLE_OPT_PREFIX "image_crop" "\0"
+   "image_crop" "\0"
       BEETLE_OPT_IMAGE_CROP_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_CROP_INFO_0_GL "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-   BEETLE_OPT_PREFIX "image_offset" "\0"
+   "image_offset" "\0"
       BEETLE_OPT_IMAGE_OFFSET_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_INFO_0_GL "\0"
@@ -21792,32 +21452,30 @@ static const char *const option_defs_gl[] = {
       "+10px" "\0" OPTION_VAL_10PX_BEETLE_OPT_IMAGE_OFFSET_0_GL "\0"
       "+11px" "\0" OPTION_VAL_11PX_BEETLE_OPT_IMAGE_OFFSET_0_GL "\0"
       "+12px" "\0" OPTION_VAL_12PX_BEETLE_OPT_IMAGE_OFFSET_0_GL "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "image_offset_cycles" "\0"
+   "image_offset_cycles" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_INFO_0_GL "\0"
       "\1" "\0"
       "0" "\0" "0" "\0",
-#endif
-   BEETLE_OPT_PREFIX "initial_scanline" "\0"
+   "initial_scanline" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_INFO_0_GL "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_GL "\0",
-   BEETLE_OPT_PREFIX "last_scanline" "\0"
+   "last_scanline" "\0"
       BEETLE_OPT_LAST_SCANLINE_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_INFO_0_GL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "initial_scanline_pal" "\0"
+   "initial_scanline_pal" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_INFO_0_GL "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_GL "\0",
-   BEETLE_OPT_PREFIX "last_scanline_pal" "\0"
+   "last_scanline_pal" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_LABEL_GL "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_INFO_0_GL "\0"
@@ -22485,36 +22143,32 @@ struct retro_core_option_v2_category option_cats_he[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_he[] = {
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "auto" "\0" OPTION_VAL_AUTO_HE "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_HE "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_select" "\0"
+   "hdr_bloom_select" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "classic" "\0" OPTION_VAL_CLASSIC_HE "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "nearest" "\0" OPTION_VAL_NEAREST_HE "\0"
       "bilinear" "\0" OPTION_VAL_BILINEAR_HE "\0",
-#endif
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -22523,7 +22177,7 @@ static const char *const option_defs_he[] = {
       "blue" "\0" OPTION_VAL_BLUE_HE "\0"
       "green" "\0" OPTION_VAL_GREEN_HE "\0"
       "yellow" "\0" OPTION_VAL_YELLOW_HE "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -22532,13 +22186,13 @@ static const char *const option_defs_he[] = {
       "red" "\0" OPTION_VAL_RED_HE "\0"
       "green" "\0" OPTION_VAL_GREEN_HE "\0"
       "yellow" "\0" OPTION_VAL_YELLOW_HE "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "linear" "\0" OPTION_VAL_LINEAR_HE "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -23206,33 +22860,31 @@ struct retro_core_option_v2_category option_cats_hr[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_hr[] = {
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       BEETLE_OPT_REGION_LABEL_HR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_HR "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_contrast" "\0"
+   "hdr_filmiclog_contrast" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "low" "\0" OPTION_VAL_LOW_HR "\0"
       "high" "\0" OPTION_VAL_HIGH_HR "\0",
-   BEETLE_OPT_PREFIX "video_cable" "\0"
+   "video_cable" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "composite" "\0" OPTION_VAL_COMPOSITE_HR "\0",
-#endif
-   BEETLE_OPT_PREFIX "crop_overscan" "\0"
+   "crop_overscan" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -23901,24 +23553,23 @@ struct retro_core_option_v2_category option_cats_hu[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_hu[] = {
-   BEETLE_OPT_PREFIX "cpu_freq_scale" "\0"
+   "cpu_freq_scale" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_LABEL_HU "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_INFO_0_HU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_HU "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_INFO_0_HU "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_HU "\0",
-   BEETLE_OPT_PREFIX "gte_overclock" "\0"
+   "gte_overclock" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_LABEL_HU "\0"
       "\1" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_INFO_0_HU "\0"
       "\1" "\0",
-#ifndef EMSCRIPTEN
-   BEETLE_OPT_PREFIX "cd_access_method" "\0"
+   "cd_access_method" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -23926,62 +23577,56 @@ static const char *const option_defs_hu[] = {
       "sync" "\0" OPTION_VAL_SYNC_HU "\0"
       "async" "\0" OPTION_VAL_ASYNC_HU "\0"
       "precache" "\0" OPTION_VAL_PRECACHE_HU "\0",
-#endif
-   BEETLE_OPT_PREFIX "cd_fastload" "\0"
+   "cd_fastload" "\0"
       BEETLE_OPT_CD_FASTLOAD_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "2x(native)" "\0" OPTION_VAL_2X_NATIVE_HU "\0",
-   BEETLE_OPT_PREFIX "skip_bios" "\0"
+   "skip_bios" "\0"
       BEETLE_OPT_SKIP_BIOS_LABEL_HU "\0"
       "\1" "\0"
       BEETLE_OPT_SKIP_BIOS_INFO_0_HU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       BEETLE_OPT_REGION_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "auto" "\0" OPTION_VAL_AUTO_HU "\0",
-   BEETLE_OPT_PREFIX "internal_resolution" "\0"
+   "internal_resolution" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_HU "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "renderer" "\0"
+   "renderer" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "hardware" "\0" OPTION_VAL_HARDWARE_HU "\0"
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
       "hardware_gl" "\0" OPTION_VAL_HARDWARE_GL_HU "\0"
-#endif
-#if defined(HAVE_VULKAN)
       "hardware_vk" "\0" OPTION_VAL_HARDWARE_VK_HU "\0"
-#endif
       "software" "\0" OPTION_VAL_SOFTWARE_HU "\0",
-   BEETLE_OPT_PREFIX "renderer_software_fb" "\0"
+   "renderer_software_fb" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_HU "\0",
-   BEETLE_OPT_PREFIX "hdr_agx_look" "\0"
+   "hdr_agx_look" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_HU "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_contrast" "\0"
+   "hdr_filmiclog_contrast" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -23989,42 +23634,36 @@ static const char *const option_defs_hu[] = {
       "low" "\0" OPTION_VAL_LOW_HU "\0"
       "medium" "\0" OPTION_VAL_MEDIUM_HU "\0"
       "high" "\0" OPTION_VAL_HIGH_HU "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_select" "\0"
+   "hdr_bloom_select" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "classic" "\0" OPTION_VAL_CLASSIC_HU "\0",
-   BEETLE_OPT_PREFIX "video_cable" "\0"
+   "video_cable" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "composite" "\0" OPTION_VAL_COMPOSITE_HU "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "depth" "\0"
+   "depth" "\0"
       BEETLE_OPT_DEPTH_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       BEETLE_OPT_DITHER_MODE_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_HU "\0"
       "internal resolution" "\0" OPTION_VAL_INTERNAL_RESOLUTION_HU "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "scaled_uv_offset" "\0"
+   "scaled_uv_offset" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_LABEL_HU "\0"
       "\1" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_INFO_0_HU "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       BEETLE_OPT_FILTER_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
@@ -24032,143 +23671,132 @@ static const char *const option_defs_hu[] = {
       "nearest" "\0" OPTION_VAL_NEAREST_HU "\0"
       "bilinear" "\0" OPTION_VAL_BILINEAR_HU "\0"
       "3-point" "\0" OPTION_VAL_3_POINT_HU "\0",
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "filter_exclude_sprite" "\0"
+   "filter_exclude_sprite" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_LABEL_HU "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_INFO_0_HU "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_HU "\0"
       "all" "\0" OPTION_VAL_ALL_HU "\0",
-   BEETLE_OPT_PREFIX "filter_exclude_2d_polygon" "\0"
+   "filter_exclude_2d_polygon" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_LABEL_HU "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_INFO_0_HU "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_HU "\0"
       "all" "\0" OPTION_VAL_ALL_HU "\0",
-#endif
-#endif
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "adaptive_smoothing" "\0"
+   "adaptive_smoothing" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_LABEL_HU "\0"
       "\1" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_INFO_0_HU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "super_sampling" "\0"
+   "super_sampling" "\0"
       BEETLE_OPT_SUPER_SAMPLING_LABEL_HU "\0"
       "\1" "\0"
       BEETLE_OPT_SUPER_SAMPLING_INFO_0_HU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "msaa" "\0"
+   "msaa" "\0"
       BEETLE_OPT_MSAA_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "mdec_yuv" "\0"
+   "mdec_yuv" "\0"
       BEETLE_OPT_MDEC_YUV_LABEL_HU "\0"
       "\1" "\0"
       BEETLE_OPT_MDEC_YUV_INFO_0_HU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "track_textures" "\0"
+   "track_textures" "\0"
       BEETLE_OPT_TRACK_TEXTURES_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#ifdef TEXTURE_DUMPING_ENABLED
-   BEETLE_OPT_PREFIX "dump_textures" "\0"
+   "dump_textures" "\0"
       BEETLE_OPT_DUMP_TEXTURES_LABEL_HU "\0"
       "\1" "\0"
       BEETLE_OPT_DUMP_TEXTURES_INFO_0_HU "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "replace_textures" "\0"
+   "replace_textures" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_LABEL_HU "\0"
       "\1" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_INFO_0_HU "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_mode" "\0"
+   "pgxp_mode" "\0"
       BEETLE_OPT_PGXP_MODE_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "memory only" "\0" OPTION_VAL_MEMORY_ONLY_HU "\0"
       "memory + CPU" "\0" OPTION_VAL_MEMORY_CPU_HU "\0",
-   BEETLE_OPT_PREFIX "pgxp_2d_tol" "\0"
+   "pgxp_2d_tol" "\0"
       BEETLE_OPT_PGXP_2D_TOL_LABEL_HU "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_2D_TOL_INFO_0_HU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pgxp_nclip" "\0"
+   "pgxp_nclip" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_NCLIP_INFO_0_HU "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "pgxp_vertex" "\0"
+   "pgxp_vertex" "\0"
       BEETLE_OPT_PGXP_VERTEX_LABEL_HU "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_VERTEX_INFO_0_HU "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "display_internal_fps" "\0"
+   "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_HU "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_HU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_osd" "\0"
+   "display_osd" "\0"
       BEETLE_OPT_DISPLAY_OSD_LABEL_HU "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_OSD_INFO_0_HU "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "display_vram" "\0"
+   "display_vram" "\0"
       BEETLE_OPT_DISPLAY_VRAM_LABEL_HU "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_VRAM_INFO_0_HU "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "analog_calibration" "\0"
+   "analog_calibration" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle" "\0"
+   "analog_toggle" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_LABEL_HU "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_INFO_0_HU "\0"
       "\1" "\0"
       "enabled-analog" "\0" OPTION_VAL_ENABLED_ANALOG_HU "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_combo" "\0"
+   "analog_toggle_combo" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_hold" "\0"
+   "analog_toggle_hold" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_HU "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port1" "\0"
+   "enable_multitap_port1" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_INFO_0_HU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port2" "\0"
+   "enable_multitap_port2" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_INFO_0_HU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gun_input_mode" "\0"
+   "gun_input_mode" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "lightgun" "\0" OPTION_VAL_LIGHTGUN_HU "\0"
       "touchscreen" "\0" OPTION_VAL_TOUCHSCREEN_HU "\0",
-   BEETLE_OPT_PREFIX "gun_cursor" "\0"
+   "gun_cursor" "\0"
       BEETLE_OPT_GUN_CURSOR_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
@@ -24176,7 +23804,7 @@ static const char *const option_defs_hu[] = {
       "off" "\0" "disabled" "\0"
       "cross" "\0" OPTION_VAL_CROSS_HU "\0"
       "dot" "\0" OPTION_VAL_DOT_HU "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -24191,7 +23819,7 @@ static const char *const option_defs_hu[] = {
       "purple" "\0" OPTION_VAL_PURPLE_HU "\0"
       "black" "\0" OPTION_VAL_BLACK_HU "\0"
       "white" "\0" OPTION_VAL_WHITE_HU "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -24206,12 +23834,12 @@ static const char *const option_defs_hu[] = {
       "purple" "\0" OPTION_VAL_PURPLE_HU "\0"
       "black" "\0" OPTION_VAL_BLACK_HU "\0"
       "white" "\0" OPTION_VAL_WHITE_HU "\0",
-   BEETLE_OPT_PREFIX "mouse_sensitivity" "\0"
+   "mouse_sensitivity" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
@@ -24219,69 +23847,67 @@ static const char *const option_defs_hu[] = {
       "linear" "\0" OPTION_VAL_LINEAR_HU "\0"
       "quadratic" "\0" OPTION_VAL_QUADRATIC_HU "\0"
       "cubic" "\0" OPTION_VAL_CUBIC_HU "\0",
-   BEETLE_OPT_PREFIX "negcon_deadzone" "\0"
+   "negcon_deadzone" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       BEETLE_OPT_LINE_RENDER_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_HU "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_HU "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack" "\0"
+   "widescreen_hack" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_LABEL_HU "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_INFO_0_HU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack_aspect_ratio" "\0"
+   "widescreen_hack_aspect_ratio" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#if defined(HAVE_LIGHTREC)
-   BEETLE_OPT_PREFIX "cpu_dynarec" "\0"
+   "cpu_dynarec" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_DYNAREC_INFO_0_HU "\0"
       "\1" "\0"
       "execute" "\0" OPTION_VAL_EXECUTE_HU "\0"
       "run_interpreter" "\0" OPTION_VAL_RUN_INTERPRETER_HU "\0",
-   BEETLE_OPT_PREFIX "dynarec_invalidate" "\0"
+   "dynarec_invalidate" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_LABEL_HU "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_INFO_0_HU "\0"
       "\1" "\0"
       "full" "\0" OPTION_VAL_FULL_HU "\0"
       "dma" "\0" OPTION_VAL_DMA_HU "\0",
-   BEETLE_OPT_PREFIX "dynarec_eventcycles" "\0"
+   "dynarec_eventcycles" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_LABEL_HU "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_INFO_0_HU "\0"
       "\1" "\0"
       "128" "\0" OPTION_VAL_128_HU "\0",
-   BEETLE_OPT_PREFIX "dynarec_spu_samples" "\0"
+   "dynarec_spu_samples" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_LABEL_HU "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_INFO_0_HU "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "core_timing_fps" "\0"
+   "core_timing_fps" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "force_interlaced" "\0" OPTION_VAL_FORCE_INTERLACED_HU "\0",
-   BEETLE_OPT_PREFIX "deinterlacer" "\0"
+   "deinterlacer" "\0"
       BEETLE_OPT_DEINTERLACER_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "weave" "\0" OPTION_VAL_WEAVE_HU "\0"
       "off" "\0" "Off" "\0",
-   BEETLE_OPT_PREFIX "aspect_ratio" "\0"
+   "aspect_ratio" "\0"
       BEETLE_OPT_ASPECT_RATIO_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
@@ -24290,50 +23916,48 @@ static const char *const option_defs_hu[] = {
       "uncorrected" "\0" OPTION_VAL_UNCORRECTED_HU "\0"
       "4:3" "\0" OPTION_VAL_4_3_HU "\0"
       "ntsc" "\0" OPTION_VAL_NTSC_HU "\0",
-   BEETLE_OPT_PREFIX "crop_overscan" "\0"
+   "crop_overscan" "\0"
       BEETLE_OPT_CROP_OVERSCAN_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" "Disabled" "\0"
       "static" "\0" OPTION_VAL_STATIC_HU "\0",
-   BEETLE_OPT_PREFIX "image_crop" "\0"
+   "image_crop" "\0"
       BEETLE_OPT_IMAGE_CROP_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-   BEETLE_OPT_PREFIX "image_offset" "\0"
+   "image_offset" "\0"
       BEETLE_OPT_IMAGE_OFFSET_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "image_offset_cycles" "\0"
+   "image_offset_cycles" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "0" "\0" "0" "\0",
-#endif
-   BEETLE_OPT_PREFIX "initial_scanline" "\0"
+   "initial_scanline" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "last_scanline" "\0"
+   "last_scanline" "\0"
       BEETLE_OPT_LAST_SCANLINE_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "239" "\0" OPTION_VAL_239_HU "\0",
-   BEETLE_OPT_PREFIX "initial_scanline_pal" "\0"
+   "initial_scanline_pal" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "last_scanline_pal" "\0"
+   "last_scanline_pal" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_LABEL_HU "\0"
       "\1" "\0"
       "\1" "\0"
@@ -25001,192 +24625,171 @@ struct retro_core_option_v2_category option_cats_id[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_id[] = {
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_ID "\0",
-   BEETLE_OPT_PREFIX "cd_fastload" "\0"
+   "cd_fastload" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "2x(native)" "\0" OPTION_VAL_2X_NATIVE_ID "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "auto" "\0" OPTION_VAL_AUTO_ID "\0",
-   BEETLE_OPT_PREFIX "internal_resolution" "\0"
+   "internal_resolution" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_LABEL_ID "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_ID "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "renderer" "\0"
+   "renderer" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "hardware" "\0" OPTION_VAL_HARDWARE_ID "\0"
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
       "hardware_gl" "\0" OPTION_VAL_HARDWARE_GL_ID "\0"
-#endif
-#if defined(HAVE_VULKAN)
-      "hardware_vk" "\0" OPTION_VAL_HARDWARE_VK_ID "\0"
-#endif
-      ,
-   BEETLE_OPT_PREFIX "renderer_software_fb" "\0"
+      "hardware_vk" "\0" OPTION_VAL_HARDWARE_VK_ID "\0",
+   "renderer_software_fb" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_ID "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_ID "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "depth" "\0"
+   "depth" "\0"
       BEETLE_OPT_DEPTH_LABEL_ID "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       BEETLE_OPT_DITHER_MODE_LABEL_ID "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_ID "\0"
       "internal resolution" "\0" OPTION_VAL_INTERNAL_RESOLUTION_ID "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "scaled_uv_offset" "\0"
+   "scaled_uv_offset" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_LABEL_ID "\0"
       "\1" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_INFO_0_ID "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       BEETLE_OPT_FILTER_LABEL_ID "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "filter_exclude_sprite" "\0"
+   "filter_exclude_sprite" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_LABEL_ID "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_INFO_0_ID "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_ID "\0"
       "all" "\0" OPTION_VAL_ALL_ID "\0",
-   BEETLE_OPT_PREFIX "filter_exclude_2d_polygon" "\0"
+   "filter_exclude_2d_polygon" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_LABEL_ID "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_INFO_0_ID "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_ID "\0"
       "all" "\0" OPTION_VAL_ALL_ID "\0",
-#endif
-#endif
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "adaptive_smoothing" "\0"
+   "adaptive_smoothing" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_LABEL_ID "\0"
       "\1" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_INFO_0_ID "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "super_sampling" "\0"
+   "super_sampling" "\0"
       BEETLE_OPT_SUPER_SAMPLING_LABEL_ID "\0"
       "\1" "\0"
       BEETLE_OPT_SUPER_SAMPLING_INFO_0_ID "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "mdec_yuv" "\0"
+   "mdec_yuv" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_MDEC_YUV_INFO_0_ID "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "track_textures" "\0"
+   "track_textures" "\0"
       BEETLE_OPT_TRACK_TEXTURES_LABEL_ID "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#ifdef TEXTURE_DUMPING_ENABLED
-   BEETLE_OPT_PREFIX "dump_textures" "\0"
+   "dump_textures" "\0"
       BEETLE_OPT_DUMP_TEXTURES_LABEL_ID "\0"
       "\1" "\0"
       BEETLE_OPT_DUMP_TEXTURES_INFO_0_ID "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "replace_textures" "\0"
+   "replace_textures" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_LABEL_ID "\0"
       "\1" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_INFO_0_ID "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "display_internal_fps" "\0"
+   "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_ID "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_ID "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "display_vram" "\0"
+   "display_vram" "\0"
       BEETLE_OPT_DISPLAY_VRAM_LABEL_ID "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_VRAM_INFO_0_ID "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "analog_calibration" "\0"
+   "analog_calibration" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_LABEL_ID "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle" "\0"
+   "analog_toggle" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_LABEL_ID "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_INFO_0_ID "\0"
       "\1" "\0"
       "enabled-analog" "\0" OPTION_VAL_ENABLED_ANALOG_ID "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_combo" "\0"
+   "analog_toggle_combo" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_LABEL_ID "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_hold" "\0"
+   "analog_toggle_hold" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_LABEL_ID "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_ID "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port1" "\0"
+   "enable_multitap_port1" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_INFO_0_ID "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port2" "\0"
+   "enable_multitap_port2" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_INFO_0_ID "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gun_input_mode" "\0"
+   "gun_input_mode" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_LABEL_ID "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "touchscreen" "\0" OPTION_VAL_TOUCHSCREEN_ID "\0",
-   BEETLE_OPT_PREFIX "gun_cursor" "\0"
+   "gun_cursor" "\0"
       BEETLE_OPT_GUN_CURSOR_LABEL_ID "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "off" "\0" "disabled" "\0"
       "cross" "\0" OPTION_VAL_CROSS_ID "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -25200,7 +24803,7 @@ static const char *const option_defs_id[] = {
       "purple" "\0" OPTION_VAL_PURPLE_ID "\0"
       "black" "\0" OPTION_VAL_BLACK_ID "\0"
       "white" "\0" OPTION_VAL_WHITE_ID "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -25214,23 +24817,23 @@ static const char *const option_defs_id[] = {
       "purple" "\0" OPTION_VAL_PURPLE_ID "\0"
       "black" "\0" OPTION_VAL_BLACK_ID "\0"
       "white" "\0" OPTION_VAL_WHITE_ID "\0",
-   BEETLE_OPT_PREFIX "mouse_sensitivity" "\0"
+   "mouse_sensitivity" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_ID "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_LABEL_ID "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "crop_overscan" "\0"
+   "crop_overscan" "\0"
       BEETLE_OPT_CROP_OVERSCAN_LABEL_ID "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" "Disabled" "\0",
-   BEETLE_OPT_PREFIX "image_crop" "\0"
+   "image_crop" "\0"
       BEETLE_OPT_IMAGE_CROP_LABEL_ID "\0"
       "\1" "\0"
       "\1" "\0"
@@ -25898,49 +25501,47 @@ struct retro_core_option_v2_category option_cats_it[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_it[] = {
-   BEETLE_OPT_PREFIX "cpu_freq_scale" "\0"
+   "cpu_freq_scale" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_INFO_0_IT "\0"
       "\1" "\0"
       "100%" "\0" OPTION_VAL_100_IT "\0",
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_INFO_0_IT "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_IT "\0",
-   BEETLE_OPT_PREFIX "gte_overclock" "\0"
+   "gte_overclock" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_INFO_0_IT "\0"
       "\1" "\0",
-#ifndef EMSCRIPTEN
-   BEETLE_OPT_PREFIX "cd_access_method" "\0"
+   "cd_access_method" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_INFO_0_IT "\0"
       "\1" "\0"
       "sync" "\0" OPTION_VAL_SYNC_IT "\0"
       "async" "\0" OPTION_VAL_ASYNC_IT "\0",
-#endif
-   BEETLE_OPT_PREFIX "cd_fastload" "\0"
+   "cd_fastload" "\0"
       BEETLE_OPT_CD_FASTLOAD_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_CD_FASTLOAD_INFO_0_IT "\0"
       "\1" "\0"
       "2x(native)" "\0" OPTION_VAL_2X_NATIVE_IT "\0",
-   BEETLE_OPT_PREFIX "skip_bios" "\0"
+   "skip_bios" "\0"
       BEETLE_OPT_SKIP_BIOS_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_SKIP_BIOS_INFO_0_IT "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "override_bios" "\0"
+   "override_bios" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_INFO_0_IT "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       BEETLE_OPT_REGION_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
@@ -25948,42 +25549,36 @@ static const char *const option_defs_it[] = {
       "ntsc-j" "\0" OPTION_VAL_NTSC_J_IT "\0"
       "ntsc-u" "\0" OPTION_VAL_NTSC_U_IT "\0"
       "pal" "\0" OPTION_VAL_PAL_IT "\0",
-   BEETLE_OPT_PREFIX "internal_resolution" "\0"
+   "internal_resolution" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_INFO_0_IT "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_IT "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "renderer" "\0"
+   "renderer" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_RENDERER_INFO_0_IT "\0"
       "\1" "\0"
-      "hardware" "\0" OPTION_VAL_HARDWARE_IT "\0"
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
-#endif
-#if defined(HAVE_VULKAN)
-#endif
-      ,
-   BEETLE_OPT_PREFIX "renderer_software_fb" "\0"
+      "hardware" "\0" OPTION_VAL_HARDWARE_IT "\0",
+   "renderer_software_fb" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_IT "\0",
-   BEETLE_OPT_PREFIX "hdr_agx_look" "\0"
+   "hdr_agx_look" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_IT "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_contrast" "\0"
+   "hdr_filmiclog_contrast" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -25991,42 +25586,36 @@ static const char *const option_defs_it[] = {
       "low" "\0" OPTION_VAL_LOW_IT "\0"
       "medium" "\0" OPTION_VAL_MEDIUM_IT "\0"
       "high" "\0" OPTION_VAL_HIGH_IT "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_select" "\0"
+   "hdr_bloom_select" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "classic" "\0" OPTION_VAL_CLASSIC_IT "\0",
-   BEETLE_OPT_PREFIX "video_cable" "\0"
+   "video_cable" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "composite" "\0" OPTION_VAL_COMPOSITE_IT "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "depth" "\0"
+   "depth" "\0"
       BEETLE_OPT_DEPTH_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_IT "\0"
       "internal resolution" "\0" OPTION_VAL_INTERNAL_RESOLUTION_IT "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "scaled_uv_offset" "\0"
+   "scaled_uv_offset" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_INFO_0_IT "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       BEETLE_OPT_FILTER_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
@@ -26034,148 +25623,137 @@ static const char *const option_defs_it[] = {
       "nearest" "\0" OPTION_VAL_NEAREST_IT "\0"
       "bilinear" "\0" OPTION_VAL_BILINEAR_IT "\0"
       "3-point" "\0" OPTION_VAL_3_POINT_IT "\0",
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "filter_exclude_sprite" "\0"
+   "filter_exclude_sprite" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_INFO_0_IT "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_IT "\0"
       "all" "\0" OPTION_VAL_ALL_IT "\0",
-   BEETLE_OPT_PREFIX "filter_exclude_2d_polygon" "\0"
+   "filter_exclude_2d_polygon" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_INFO_0_IT "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_IT "\0"
       "all" "\0" OPTION_VAL_ALL_IT "\0",
-#endif
-#endif
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "adaptive_smoothing" "\0"
+   "adaptive_smoothing" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_INFO_0_IT "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "super_sampling" "\0"
+   "super_sampling" "\0"
       BEETLE_OPT_SUPER_SAMPLING_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_SUPER_SAMPLING_INFO_0_IT "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "msaa" "\0"
+   "msaa" "\0"
       BEETLE_OPT_MSAA_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "mdec_yuv" "\0"
+   "mdec_yuv" "\0"
       BEETLE_OPT_MDEC_YUV_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_MDEC_YUV_INFO_0_IT "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "track_textures" "\0"
+   "track_textures" "\0"
       BEETLE_OPT_TRACK_TEXTURES_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#ifdef TEXTURE_DUMPING_ENABLED
-   BEETLE_OPT_PREFIX "dump_textures" "\0"
+   "dump_textures" "\0"
       BEETLE_OPT_DUMP_TEXTURES_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_DUMP_TEXTURES_INFO_0_IT "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "replace_textures" "\0"
+   "replace_textures" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_INFO_0_IT "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_mode" "\0"
+   "pgxp_mode" "\0"
       BEETLE_OPT_PGXP_MODE_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "memory only" "\0" OPTION_VAL_MEMORY_ONLY_IT "\0"
       "memory + CPU" "\0" OPTION_VAL_MEMORY_CPU_IT "\0",
-   BEETLE_OPT_PREFIX "pgxp_2d_tol" "\0"
+   "pgxp_2d_tol" "\0"
       BEETLE_OPT_PGXP_2D_TOL_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_2D_TOL_INFO_0_IT "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pgxp_nclip" "\0"
+   "pgxp_nclip" "\0"
       BEETLE_OPT_PGXP_NCLIP_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_NCLIP_INFO_0_IT "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "pgxp_vertex" "\0"
+   "pgxp_vertex" "\0"
       BEETLE_OPT_PGXP_VERTEX_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_VERTEX_INFO_0_IT "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_texture" "\0"
+   "pgxp_texture" "\0"
       BEETLE_OPT_PGXP_TEXTURE_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_internal_fps" "\0"
+   "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_IT "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_osd" "\0"
+   "display_osd" "\0"
       BEETLE_OPT_DISPLAY_OSD_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_OSD_INFO_0_IT "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "display_vram" "\0"
+   "display_vram" "\0"
       BEETLE_OPT_DISPLAY_VRAM_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_VRAM_INFO_0_IT "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "analog_calibration" "\0"
+   "analog_calibration" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle" "\0"
+   "analog_toggle" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_INFO_0_IT "\0"
       "\1" "\0"
       "enabled-analog" "\0" OPTION_VAL_ENABLED_ANALOG_IT "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_combo" "\0"
+   "analog_toggle_combo" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_hold" "\0"
+   "analog_toggle_hold" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_IT "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port1" "\0"
+   "enable_multitap_port1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_INFO_0_IT "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port2" "\0"
+   "enable_multitap_port2" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_INFO_0_IT "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gun_input_mode" "\0"
+   "gun_input_mode" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "lightgun" "\0" OPTION_VAL_LIGHTGUN_IT "\0"
       "touchscreen" "\0" OPTION_VAL_TOUCHSCREEN_IT "\0",
-   BEETLE_OPT_PREFIX "gun_cursor" "\0"
+   "gun_cursor" "\0"
       BEETLE_OPT_GUN_CURSOR_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
@@ -26183,7 +25761,7 @@ static const char *const option_defs_it[] = {
       "off" "\0" "disabled" "\0"
       "cross" "\0" OPTION_VAL_CROSS_IT "\0"
       "dot" "\0" OPTION_VAL_DOT_IT "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -26198,7 +25776,7 @@ static const char *const option_defs_it[] = {
       "purple" "\0" OPTION_VAL_PURPLE_IT "\0"
       "black" "\0" OPTION_VAL_BLACK_IT "\0"
       "white" "\0" OPTION_VAL_WHITE_IT "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -26213,12 +25791,12 @@ static const char *const option_defs_it[] = {
       "purple" "\0" OPTION_VAL_PURPLE_IT "\0"
       "black" "\0" OPTION_VAL_BLACK_IT "\0"
       "white" "\0" OPTION_VAL_WHITE_IT "\0",
-   BEETLE_OPT_PREFIX "mouse_sensitivity" "\0"
+   "mouse_sensitivity" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
@@ -26226,89 +25804,87 @@ static const char *const option_defs_it[] = {
       "linear" "\0" OPTION_VAL_LINEAR_IT "\0"
       "quadratic" "\0" OPTION_VAL_QUADRATIC_IT "\0"
       "cubic" "\0" OPTION_VAL_CUBIC_IT "\0",
-   BEETLE_OPT_PREFIX "negcon_deadzone" "\0"
+   "negcon_deadzone" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "use_mednafen_memcard0_method" "\0"
+   "use_mednafen_memcard0_method" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_memcard1" "\0"
+   "enable_memcard1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_INFO_0_IT "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "shared_memory_cards" "\0"
+   "shared_memory_cards" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_INFO_0_IT "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "memcard_left_index" "\0"
+   "memcard_left_index" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       BEETLE_OPT_LINE_RENDER_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_IT "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_IT "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack" "\0"
+   "widescreen_hack" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_INFO_0_IT "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack_aspect_ratio" "\0"
+   "widescreen_hack_aspect_ratio" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#if defined(HAVE_LIGHTREC)
-   BEETLE_OPT_PREFIX "cpu_dynarec" "\0"
+   "cpu_dynarec" "\0"
       BEETLE_OPT_CPU_DYNAREC_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_DYNAREC_INFO_0_IT "\0"
       "\1" "\0"
       "execute" "\0" OPTION_VAL_EXECUTE_IT "\0"
       "run_interpreter" "\0" OPTION_VAL_RUN_INTERPRETER_IT "\0",
-   BEETLE_OPT_PREFIX "dynarec_invalidate" "\0"
+   "dynarec_invalidate" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_INFO_0_IT "\0"
       "\1" "\0"
       "full" "\0" OPTION_VAL_FULL_IT "\0"
       "dma" "\0" OPTION_VAL_DMA_IT "\0",
-   BEETLE_OPT_PREFIX "dynarec_eventcycles" "\0"
+   "dynarec_eventcycles" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_INFO_0_IT "\0"
       "\1" "\0"
       "128" "\0" OPTION_VAL_128_IT "\0",
-   BEETLE_OPT_PREFIX "dynarec_spu_samples" "\0"
+   "dynarec_spu_samples" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_INFO_0_IT "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "core_timing_fps" "\0"
+   "core_timing_fps" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "force_interlaced" "\0" OPTION_VAL_FORCE_INTERLACED_IT "\0",
-   BEETLE_OPT_PREFIX "deinterlacer" "\0"
+   "deinterlacer" "\0"
       BEETLE_OPT_DEINTERLACER_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "weave" "\0" OPTION_VAL_WEAVE_IT "\0"
       "off" "\0" "Off" "\0",
-   BEETLE_OPT_PREFIX "aspect_ratio" "\0"
+   "aspect_ratio" "\0"
       BEETLE_OPT_ASPECT_RATIO_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
@@ -26317,50 +25893,48 @@ static const char *const option_defs_it[] = {
       "uncorrected" "\0" OPTION_VAL_UNCORRECTED_IT "\0"
       "4:3" "\0" OPTION_VAL_4_3_IT "\0"
       "ntsc" "\0" OPTION_VAL_NTSC_IT "\0",
-   BEETLE_OPT_PREFIX "crop_overscan" "\0"
+   "crop_overscan" "\0"
       BEETLE_OPT_CROP_OVERSCAN_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" "Disabled" "\0"
       "static" "\0" OPTION_VAL_STATIC_IT "\0",
-   BEETLE_OPT_PREFIX "image_crop" "\0"
+   "image_crop" "\0"
       BEETLE_OPT_IMAGE_CROP_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-   BEETLE_OPT_PREFIX "image_offset" "\0"
+   "image_offset" "\0"
       BEETLE_OPT_IMAGE_OFFSET_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "image_offset_cycles" "\0"
+   "image_offset_cycles" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_LABEL_IT "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_INFO_0_IT "\0"
       "\1" "\0"
       "0" "\0" "0" "\0",
-#endif
-   BEETLE_OPT_PREFIX "initial_scanline" "\0"
+   "initial_scanline" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "last_scanline" "\0"
+   "last_scanline" "\0"
       BEETLE_OPT_LAST_SCANLINE_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "239" "\0" OPTION_VAL_239_IT "\0",
-   BEETLE_OPT_PREFIX "initial_scanline_pal" "\0"
+   "initial_scanline_pal" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "last_scanline_pal" "\0"
+   "last_scanline_pal" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_LABEL_IT "\0"
       "\1" "\0"
       "\1" "\0"
@@ -27028,24 +26602,23 @@ struct retro_core_option_v2_category option_cats_ja[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_ja[] = {
-   BEETLE_OPT_PREFIX "cpu_freq_scale" "\0"
+   "cpu_freq_scale" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_LABEL_JA "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_INFO_0_JA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_JA "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_INFO_0_JA "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_JA "\0",
-   BEETLE_OPT_PREFIX "gte_overclock" "\0"
+   "gte_overclock" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_LABEL_JA "\0"
       "\1" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_INFO_0_JA "\0"
       "\1" "\0",
-#ifndef EMSCRIPTEN
-   BEETLE_OPT_PREFIX "cd_access_method" "\0"
+   "cd_access_method" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -27053,56 +26626,50 @@ static const char *const option_defs_ja[] = {
       "sync" "\0" OPTION_VAL_SYNC_JA "\0"
       "async" "\0" OPTION_VAL_ASYNC_JA "\0"
       "precache" "\0" OPTION_VAL_PRECACHE_JA "\0",
-#endif
-   BEETLE_OPT_PREFIX "cd_fastload" "\0"
+   "cd_fastload" "\0"
       BEETLE_OPT_CD_FASTLOAD_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "2x(native)" "\0" OPTION_VAL_2X_NATIVE_JA "\0",
-   BEETLE_OPT_PREFIX "skip_bios" "\0"
+   "skip_bios" "\0"
       BEETLE_OPT_SKIP_BIOS_LABEL_JA "\0"
       "\1" "\0"
       BEETLE_OPT_SKIP_BIOS_INFO_0_JA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       BEETLE_OPT_REGION_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "auto" "\0" OPTION_VAL_AUTO_JA "\0",
-   BEETLE_OPT_PREFIX "internal_resolution" "\0"
+   "internal_resolution" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_JA "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "renderer" "\0"
+   "renderer" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "hardware" "\0" OPTION_VAL_HARDWARE_JA "\0"
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
       "hardware_gl" "\0" OPTION_VAL_HARDWARE_GL_JA "\0"
-#endif
-#if defined(HAVE_VULKAN)
       "hardware_vk" "\0" OPTION_VAL_HARDWARE_VK_JA "\0"
-#endif
       "software" "\0" OPTION_VAL_SOFTWARE_JA "\0",
-   BEETLE_OPT_PREFIX "renderer_software_fb" "\0"
+   "renderer_software_fb" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_JA "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_contrast" "\0"
+   "hdr_filmiclog_contrast" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -27110,158 +26677,141 @@ static const char *const option_defs_ja[] = {
       "low" "\0" OPTION_VAL_LOW_JA "\0"
       "medium" "\0" OPTION_VAL_MEDIUM_JA "\0"
       "high" "\0" OPTION_VAL_HIGH_JA "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_select" "\0"
+   "hdr_bloom_select" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "classic" "\0" OPTION_VAL_CLASSIC_JA "\0",
-   BEETLE_OPT_PREFIX "video_cable" "\0"
+   "video_cable" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "svideo" "\0" OPTION_VAL_SVIDEO_JA "\0"
       "composite" "\0" OPTION_VAL_COMPOSITE_JA "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "depth" "\0"
+   "depth" "\0"
       BEETLE_OPT_DEPTH_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       BEETLE_OPT_DITHER_MODE_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_JA "\0"
       "internal resolution" "\0" OPTION_VAL_INTERNAL_RESOLUTION_JA "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "scaled_uv_offset" "\0"
+   "scaled_uv_offset" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_LABEL_JA "\0"
       "\1" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_INFO_0_JA "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       BEETLE_OPT_FILTER_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "nearest" "\0" OPTION_VAL_NEAREST_JA "\0"
       "bilinear" "\0" OPTION_VAL_BILINEAR_JA "\0",
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "filter_exclude_sprite" "\0"
+   "filter_exclude_sprite" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_LABEL_JA "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_INFO_0_JA "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_JA "\0"
       "all" "\0" OPTION_VAL_ALL_JA "\0",
-   BEETLE_OPT_PREFIX "filter_exclude_2d_polygon" "\0"
+   "filter_exclude_2d_polygon" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_LABEL_JA "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_INFO_0_JA "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_JA "\0"
       "all" "\0" OPTION_VAL_ALL_JA "\0",
-#endif
-#endif
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "adaptive_smoothing" "\0"
+   "adaptive_smoothing" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_LABEL_JA "\0"
       "\1" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_INFO_0_JA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "super_sampling" "\0"
+   "super_sampling" "\0"
       BEETLE_OPT_SUPER_SAMPLING_LABEL_JA "\0"
       "\1" "\0"
       BEETLE_OPT_SUPER_SAMPLING_INFO_0_JA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "msaa" "\0"
+   "msaa" "\0"
       BEETLE_OPT_MSAA_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "mdec_yuv" "\0"
+   "mdec_yuv" "\0"
       BEETLE_OPT_MDEC_YUV_LABEL_JA "\0"
       "\1" "\0"
       BEETLE_OPT_MDEC_YUV_INFO_0_JA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "track_textures" "\0"
+   "track_textures" "\0"
       BEETLE_OPT_TRACK_TEXTURES_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#ifdef TEXTURE_DUMPING_ENABLED
-   BEETLE_OPT_PREFIX "dump_textures" "\0"
+   "dump_textures" "\0"
       BEETLE_OPT_DUMP_TEXTURES_LABEL_JA "\0"
       "\1" "\0"
       BEETLE_OPT_DUMP_TEXTURES_INFO_0_JA "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "replace_textures" "\0"
+   "replace_textures" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_LABEL_JA "\0"
       "\1" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_INFO_0_JA "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_mode" "\0"
+   "pgxp_mode" "\0"
       BEETLE_OPT_PGXP_MODE_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "memory only" "\0" OPTION_VAL_MEMORY_ONLY_JA "\0"
       "memory + CPU" "\0" OPTION_VAL_MEMORY_CPU_JA "\0",
-   BEETLE_OPT_PREFIX "pgxp_2d_tol" "\0"
+   "pgxp_2d_tol" "\0"
       BEETLE_OPT_PGXP_2D_TOL_LABEL_JA "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_2D_TOL_INFO_0_JA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pgxp_nclip" "\0"
+   "pgxp_nclip" "\0"
       BEETLE_OPT_PGXP_NCLIP_LABEL_JA "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_NCLIP_INFO_0_JA "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "pgxp_vertex" "\0"
+   "pgxp_vertex" "\0"
       BEETLE_OPT_PGXP_VERTEX_LABEL_JA "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_VERTEX_INFO_0_JA "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_texture" "\0"
+   "pgxp_texture" "\0"
       BEETLE_OPT_PGXP_TEXTURE_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_internal_fps" "\0"
+   "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_JA "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_JA "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "display_vram" "\0"
+   "display_vram" "\0"
       BEETLE_OPT_DISPLAY_VRAM_LABEL_JA "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_VRAM_INFO_0_JA "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "analog_calibration" "\0"
+   "analog_calibration" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle" "\0"
+   "analog_toggle" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_LABEL_JA "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_INFO_0_JA "\0"
       "\1" "\0"
       "enabled-analog" "\0" OPTION_VAL_ENABLED_ANALOG_JA "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_combo" "\0"
+   "analog_toggle_combo" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
@@ -27271,30 +26821,30 @@ static const char *const option_defs_ja[] = {
       "l1+r1+start" "\0" OPTION_VAL_L1_R1_START_JA "\0"
       "l2+r2+select" "\0" OPTION_VAL_L2_R2_SELECT_JA "\0"
       "l2+r2+start" "\0" OPTION_VAL_L2_R2_START_JA "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_hold" "\0"
+   "analog_toggle_hold" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_JA "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port1" "\0"
+   "enable_multitap_port1" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_INFO_0_JA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port2" "\0"
+   "enable_multitap_port2" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_INFO_0_JA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gun_input_mode" "\0"
+   "gun_input_mode" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "lightgun" "\0" OPTION_VAL_LIGHTGUN_JA "\0"
       "touchscreen" "\0" OPTION_VAL_TOUCHSCREEN_JA "\0",
-   BEETLE_OPT_PREFIX "gun_cursor" "\0"
+   "gun_cursor" "\0"
       BEETLE_OPT_GUN_CURSOR_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
@@ -27302,7 +26852,7 @@ static const char *const option_defs_ja[] = {
       "off" "\0" "disabled" "\0"
       "cross" "\0" OPTION_VAL_CROSS_JA "\0"
       "dot" "\0" OPTION_VAL_DOT_JA "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -27317,7 +26867,7 @@ static const char *const option_defs_ja[] = {
       "purple" "\0" OPTION_VAL_PURPLE_JA "\0"
       "black" "\0" OPTION_VAL_BLACK_JA "\0"
       "white" "\0" OPTION_VAL_WHITE_JA "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -27332,12 +26882,12 @@ static const char *const option_defs_ja[] = {
       "purple" "\0" OPTION_VAL_PURPLE_JA "\0"
       "black" "\0" OPTION_VAL_BLACK_JA "\0"
       "white" "\0" OPTION_VAL_WHITE_JA "\0",
-   BEETLE_OPT_PREFIX "mouse_sensitivity" "\0"
+   "mouse_sensitivity" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
@@ -27345,68 +26895,66 @@ static const char *const option_defs_ja[] = {
       "linear" "\0" OPTION_VAL_LINEAR_JA "\0"
       "quadratic" "\0" OPTION_VAL_QUADRATIC_JA "\0"
       "cubic" "\0" OPTION_VAL_CUBIC_JA "\0",
-   BEETLE_OPT_PREFIX "negcon_deadzone" "\0"
+   "negcon_deadzone" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       BEETLE_OPT_LINE_RENDER_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_JA "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_JA "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack" "\0"
+   "widescreen_hack" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_LABEL_JA "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_INFO_0_JA "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack_aspect_ratio" "\0"
+   "widescreen_hack_aspect_ratio" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#if defined(HAVE_LIGHTREC)
-   BEETLE_OPT_PREFIX "cpu_dynarec" "\0"
+   "cpu_dynarec" "\0"
       BEETLE_OPT_CPU_DYNAREC_LABEL_JA "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_DYNAREC_INFO_0_JA "\0"
       "\1" "\0"
       "execute" "\0" OPTION_VAL_EXECUTE_JA "\0"
       "run_interpreter" "\0" OPTION_VAL_RUN_INTERPRETER_JA "\0",
-   BEETLE_OPT_PREFIX "dynarec_invalidate" "\0"
+   "dynarec_invalidate" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_LABEL_JA "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_INFO_0_JA "\0"
       "\1" "\0"
       "full" "\0" OPTION_VAL_FULL_JA "\0"
       "dma" "\0" OPTION_VAL_DMA_JA "\0",
-   BEETLE_OPT_PREFIX "dynarec_eventcycles" "\0"
+   "dynarec_eventcycles" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_LABEL_JA "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_INFO_0_JA "\0"
       "\1" "\0"
       "128" "\0" OPTION_VAL_128_JA "\0",
-   BEETLE_OPT_PREFIX "dynarec_spu_samples" "\0"
+   "dynarec_spu_samples" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_LABEL_JA "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_INFO_0_JA "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "core_timing_fps" "\0"
+   "core_timing_fps" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "force_interlaced" "\0" OPTION_VAL_FORCE_INTERLACED_JA "\0",
-   BEETLE_OPT_PREFIX "deinterlacer" "\0"
+   "deinterlacer" "\0"
       BEETLE_OPT_DEINTERLACER_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "off" "\0" "Off" "\0",
-   BEETLE_OPT_PREFIX "aspect_ratio" "\0"
+   "aspect_ratio" "\0"
       BEETLE_OPT_ASPECT_RATIO_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
@@ -27415,50 +26963,48 @@ static const char *const option_defs_ja[] = {
       "uncorrected" "\0" OPTION_VAL_UNCORRECTED_JA "\0"
       "4:3" "\0" OPTION_VAL_4_3_JA "\0"
       "ntsc" "\0" OPTION_VAL_NTSC_JA "\0",
-   BEETLE_OPT_PREFIX "crop_overscan" "\0"
+   "crop_overscan" "\0"
       BEETLE_OPT_CROP_OVERSCAN_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" "Disabled" "\0"
       "static" "\0" OPTION_VAL_STATIC_JA "\0",
-   BEETLE_OPT_PREFIX "image_crop" "\0"
+   "image_crop" "\0"
       BEETLE_OPT_IMAGE_CROP_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-   BEETLE_OPT_PREFIX "image_offset" "\0"
+   "image_offset" "\0"
       BEETLE_OPT_IMAGE_OFFSET_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "image_offset_cycles" "\0"
+   "image_offset_cycles" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "0" "\0" "0" "\0",
-#endif
-   BEETLE_OPT_PREFIX "initial_scanline" "\0"
+   "initial_scanline" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "last_scanline" "\0"
+   "last_scanline" "\0"
       BEETLE_OPT_LAST_SCANLINE_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "239" "\0" OPTION_VAL_239_JA "\0",
-   BEETLE_OPT_PREFIX "initial_scanline_pal" "\0"
+   "initial_scanline_pal" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "last_scanline_pal" "\0"
+   "last_scanline_pal" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_LABEL_JA "\0"
       "\1" "\0"
       "\1" "\0"
@@ -28126,26 +27672,25 @@ struct retro_core_option_v2_category option_cats_ko[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_ko[] = {
-   BEETLE_OPT_PREFIX "cpu_freq_scale" "\0"
+   "cpu_freq_scale" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_INFO_0_KO "\0"
       "\1" "\0"
       "100%" "\0" OPTION_VAL_100_KO "\0",
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_INFO_0_KO "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_KO "\0"
       "32x" "\0" OPTION_VAL_32X_KO "\0",
-   BEETLE_OPT_PREFIX "gte_overclock" "\0"
+   "gte_overclock" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_INFO_0_KO "\0"
       "\1" "\0",
-#ifndef EMSCRIPTEN
-   BEETLE_OPT_PREFIX "cd_access_method" "\0"
+   "cd_access_method" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_INFO_0_KO "\0"
@@ -28153,8 +27698,7 @@ static const char *const option_defs_ko[] = {
       "sync" "\0" OPTION_VAL_SYNC_KO "\0"
       "async" "\0" OPTION_VAL_ASYNC_KO "\0"
       "precache" "\0" OPTION_VAL_PRECACHE_KO "\0",
-#endif
-   BEETLE_OPT_PREFIX "cd_fastload" "\0"
+   "cd_fastload" "\0"
       BEETLE_OPT_CD_FASTLOAD_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_CD_FASTLOAD_INFO_0_KO "\0"
@@ -28163,17 +27707,17 @@ static const char *const option_defs_ko[] = {
       "10x" "\0" OPTION_VAL_10X_KO "\0"
       "12x" "\0" OPTION_VAL_12X_KO "\0"
       "14x" "\0" OPTION_VAL_14X_KO "\0",
-   BEETLE_OPT_PREFIX "skip_bios" "\0"
+   "skip_bios" "\0"
       BEETLE_OPT_SKIP_BIOS_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_SKIP_BIOS_INFO_0_KO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "override_bios" "\0"
+   "override_bios" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_INFO_0_KO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       BEETLE_OPT_REGION_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_REGION_INFO_0_KO "\0"
@@ -28182,57 +27726,52 @@ static const char *const option_defs_ko[] = {
       "ntsc-j" "\0" OPTION_VAL_NTSC_J_KO "\0"
       "ntsc-u" "\0" OPTION_VAL_NTSC_U_KO "\0"
       "pal" "\0" OPTION_VAL_PAL_KO "\0",
-   BEETLE_OPT_PREFIX "internal_resolution" "\0"
+   "internal_resolution" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_INFO_0_KO "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_KO "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "renderer" "\0"
+   "renderer" "\0"
       BEETLE_OPT_RENDERER_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_RENDERER_INFO_0_KO "\0"
       "\1" "\0"
       "hardware" "\0" OPTION_VAL_HARDWARE_KO "\0"
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
       "hardware_gl" "\0" OPTION_VAL_HARDWARE_GL_KO "\0"
-#endif
-#if defined(HAVE_VULKAN)
       "hardware_vk" "\0" OPTION_VAL_HARDWARE_VK_KO "\0"
-#endif
       "software" "\0" OPTION_VAL_SOFTWARE_KO "\0",
-   BEETLE_OPT_PREFIX "renderer_software_fb" "\0"
+   "renderer_software_fb" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_KO "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "color_format" "\0"
+   "color_format" "\0"
       BEETLE_OPT_COLOR_FORMAT_LABEL_KO "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "24bit" "\0" OPTION_VAL_24BIT_KO "\0"
       "30bit_hdr" "\0" OPTION_VAL_30BIT_HDR_KO "\0",
-   BEETLE_OPT_PREFIX "hdr_display_transform" "\0"
+   "hdr_display_transform" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "reinhard" "\0" OPTION_VAL_REINHARD_KO "\0",
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_KO "\0",
-   BEETLE_OPT_PREFIX "hdr_agx_look" "\0"
+   "hdr_agx_look" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_KO "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_contrast" "\0"
+   "hdr_filmiclog_contrast" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -28240,13 +27779,13 @@ static const char *const option_defs_ko[] = {
       "low" "\0" OPTION_VAL_LOW_KO "\0"
       "medium" "\0" OPTION_VAL_MEDIUM_KO "\0"
       "high" "\0" OPTION_VAL_HIGH_KO "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_select" "\0"
+   "hdr_bloom_select" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "classic" "\0" OPTION_VAL_CLASSIC_KO "\0",
-   BEETLE_OPT_PREFIX "src_primaries" "\0"
+   "src_primaries" "\0"
       BEETLE_OPT_SRC_PRIMARIES_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_SRC_PRIMARIES_INFO_0_KO "\0"
@@ -28254,14 +27793,14 @@ static const char *const option_defs_ko[] = {
       "off" "\0" OPTION_VAL_OFF_KO "\0"
       "smptec" "\0" OPTION_VAL_SMPTEC_KO "\0"
       "ntsc1953" "\0" OPTION_VAL_NTSC1953_KO "\0",
-   BEETLE_OPT_PREFIX "video_cable" "\0"
+   "video_cable" "\0"
       BEETLE_OPT_VIDEO_CABLE_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_VIDEO_CABLE_INFO_0_KO "\0"
       "\1" "\0"
       "svideo" "\0" OPTION_VAL_SVIDEO_KO "\0"
       "composite" "\0" OPTION_VAL_COMPOSITE_KO "\0",
-   BEETLE_OPT_PREFIX "hdr_sdr_gamma" "\0"
+   "hdr_sdr_gamma" "\0"
       BEETLE_OPT_HDR_SDR_GAMMA_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_SDR_GAMMA_INFO_0_KO "\0"
@@ -28269,37 +27808,31 @@ static const char *const option_defs_ko[] = {
       "bt1886" "\0" OPTION_VAL_BT1886_KO "\0"
       "gamma22" "\0" OPTION_VAL_GAMMA22_KO "\0"
       "srgb" "\0" OPTION_VAL_SRGB_KO "\0",
-   BEETLE_OPT_PREFIX "hdr_overbright" "\0"
+   "hdr_overbright" "\0"
       BEETLE_OPT_HDR_OVERBRIGHT_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_OVERBRIGHT_INFO_0_KO "\0"
       "\1" "\0"
       "clamped" "\0" OPTION_VAL_CLAMPED_KO "\0"
       "hot" "\0" OPTION_VAL_HOT_KO "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "depth" "\0"
+   "depth" "\0"
       BEETLE_OPT_DEPTH_LABEL_KO "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       BEETLE_OPT_DITHER_MODE_LABEL_KO "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_KO "\0"
       "internal resolution" "\0" OPTION_VAL_INTERNAL_RESOLUTION_KO "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "scaled_uv_offset" "\0"
+   "scaled_uv_offset" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_INFO_0_KO "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       BEETLE_OPT_FILTER_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_INFO_0_KO "\0"
@@ -28307,62 +27840,56 @@ static const char *const option_defs_ko[] = {
       "nearest" "\0" OPTION_VAL_NEAREST_KO "\0"
       "bilinear" "\0" OPTION_VAL_BILINEAR_KO "\0"
       "3-point" "\0" OPTION_VAL_3_POINT_KO "\0",
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "filter_exclude_sprite" "\0"
+   "filter_exclude_sprite" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_INFO_0_KO "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_KO "\0"
       "all" "\0" OPTION_VAL_ALL_KO "\0",
-   BEETLE_OPT_PREFIX "filter_exclude_2d_polygon" "\0"
+   "filter_exclude_2d_polygon" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_INFO_0_KO "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_KO "\0"
       "all" "\0" OPTION_VAL_ALL_KO "\0",
-#endif
-#endif
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "adaptive_smoothing" "\0"
+   "adaptive_smoothing" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_INFO_0_KO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "super_sampling" "\0"
+   "super_sampling" "\0"
       BEETLE_OPT_SUPER_SAMPLING_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_SUPER_SAMPLING_INFO_0_KO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "msaa" "\0"
+   "msaa" "\0"
       BEETLE_OPT_MSAA_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_MSAA_INFO_0_KO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "mdec_yuv" "\0"
+   "mdec_yuv" "\0"
       BEETLE_OPT_MDEC_YUV_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_MDEC_YUV_INFO_0_KO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "track_textures" "\0"
+   "track_textures" "\0"
       BEETLE_OPT_TRACK_TEXTURES_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_TRACK_TEXTURES_INFO_0_KO "\0"
       "\1" "\0",
-#ifdef TEXTURE_DUMPING_ENABLED
-   BEETLE_OPT_PREFIX "dump_textures" "\0"
+   "dump_textures" "\0"
       BEETLE_OPT_DUMP_TEXTURES_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_DUMP_TEXTURES_INFO_0_KO "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "replace_textures" "\0"
+   "replace_textures" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_INFO_0_KO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_cache_vram_budget" "\0"
+   "hd_cache_vram_budget" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_INFO_0_KO "\0"
@@ -28375,7 +27902,7 @@ static const char *const option_defs_ko[] = {
       "4096" "\0" OPTION_VAL_4096_KO "\0"
       "6144" "\0" OPTION_VAL_6144_KO "\0"
       "8192" "\0" OPTION_VAL_8192_KO "\0",
-   BEETLE_OPT_PREFIX "hd_cache_ram_budget" "\0"
+   "hd_cache_ram_budget" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_INFO_0_KO "\0"
@@ -28385,65 +27912,60 @@ static const char *const option_defs_ko[] = {
       "2048" "\0" OPTION_VAL_2048_KO "\0"
       "4096" "\0" OPTION_VAL_4096_KO "\0"
       "8192" "\0" OPTION_VAL_8192_KO "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_mode" "\0"
+   "pgxp_mode" "\0"
       BEETLE_OPT_PGXP_MODE_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_MODE_INFO_0_KO "\0"
       "\1" "\0"
       "memory only" "\0" OPTION_VAL_MEMORY_ONLY_KO "\0"
       "memory + CPU" "\0" OPTION_VAL_MEMORY_CPU_KO "\0",
-   BEETLE_OPT_PREFIX "pgxp_2d_tol" "\0"
+   "pgxp_2d_tol" "\0"
       BEETLE_OPT_PGXP_2D_TOL_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_2D_TOL_INFO_0_KO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pgxp_nclip" "\0"
+   "pgxp_nclip" "\0"
       BEETLE_OPT_PGXP_NCLIP_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_NCLIP_INFO_0_KO "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "pgxp_vertex" "\0"
+   "pgxp_vertex" "\0"
       BEETLE_OPT_PGXP_VERTEX_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_VERTEX_INFO_0_KO "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_texture" "\0"
+   "pgxp_texture" "\0"
       BEETLE_OPT_PGXP_TEXTURE_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_TEXTURE_INFO_0_KO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_internal_fps" "\0"
+   "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_KO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_osd" "\0"
+   "display_osd" "\0"
       BEETLE_OPT_DISPLAY_OSD_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_OSD_INFO_0_KO "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "display_vram" "\0"
+   "display_vram" "\0"
       BEETLE_OPT_DISPLAY_VRAM_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_VRAM_INFO_0_KO "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "analog_calibration" "\0"
+   "analog_calibration" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_INFO_0_KO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle" "\0"
+   "analog_toggle" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_INFO_0_KO "\0"
       "\1" "\0"
       "enabled-analog" "\0" OPTION_VAL_ENABLED_ANALOG_KO "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_combo" "\0"
+   "analog_toggle_combo" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_INFO_0_KO "\0"
@@ -28453,30 +27975,30 @@ static const char *const option_defs_ko[] = {
       "l1+r1+start" "\0" OPTION_VAL_L1_R1_START_KO "\0"
       "l2+r2+select" "\0" OPTION_VAL_L2_R2_SELECT_KO "\0"
       "l2+r2+start" "\0" OPTION_VAL_L2_R2_START_KO "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_hold" "\0"
+   "analog_toggle_hold" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_INFO_0_KO "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_KO "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port1" "\0"
+   "enable_multitap_port1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_INFO_0_KO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port2" "\0"
+   "enable_multitap_port2" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_INFO_0_KO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gun_input_mode" "\0"
+   "gun_input_mode" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_INFO_0_KO "\0"
       "\1" "\0"
       "lightgun" "\0" OPTION_VAL_LIGHTGUN_KO "\0"
       "touchscreen" "\0" OPTION_VAL_TOUCHSCREEN_KO "\0",
-   BEETLE_OPT_PREFIX "gun_cursor" "\0"
+   "gun_cursor" "\0"
       BEETLE_OPT_GUN_CURSOR_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_CURSOR_INFO_0_KO "\0"
@@ -28484,7 +28006,7 @@ static const char *const option_defs_ko[] = {
       "off" "\0" "disabled" "\0"
       "cross" "\0" OPTION_VAL_CROSS_KO "\0"
       "dot" "\0" OPTION_VAL_DOT_KO "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_INFO_0_KO "\0"
@@ -28499,7 +28021,7 @@ static const char *const option_defs_ko[] = {
       "purple" "\0" OPTION_VAL_PURPLE_KO "\0"
       "black" "\0" OPTION_VAL_BLACK_KO "\0"
       "white" "\0" OPTION_VAL_WHITE_KO "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_INFO_0_KO "\0"
@@ -28514,12 +28036,12 @@ static const char *const option_defs_ko[] = {
       "purple" "\0" OPTION_VAL_PURPLE_KO "\0"
       "black" "\0" OPTION_VAL_BLACK_KO "\0"
       "white" "\0" OPTION_VAL_WHITE_KO "\0",
-   BEETLE_OPT_PREFIX "mouse_sensitivity" "\0"
+   "mouse_sensitivity" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_INFO_0_KO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_INFO_0_KO "\0"
@@ -28527,96 +28049,94 @@ static const char *const option_defs_ko[] = {
       "linear" "\0" OPTION_VAL_LINEAR_KO "\0"
       "quadratic" "\0" OPTION_VAL_QUADRATIC_KO "\0"
       "cubic" "\0" OPTION_VAL_CUBIC_KO "\0",
-   BEETLE_OPT_PREFIX "negcon_deadzone" "\0"
+   "negcon_deadzone" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_INFO_0_KO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "use_mednafen_memcard0_method" "\0"
+   "use_mednafen_memcard0_method" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_INFO_0_KO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_memcard1" "\0"
+   "enable_memcard1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_INFO_0_KO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "shared_memory_cards" "\0"
+   "shared_memory_cards" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_INFO_0_KO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "memcard_left_index" "\0"
+   "memcard_left_index" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_INFO_0_KO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "memcard_right_index" "\0"
+   "memcard_right_index" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_INFO_0_KO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       BEETLE_OPT_LINE_RENDER_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_LINE_RENDER_INFO_0_KO "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_KO "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_KO "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack" "\0"
+   "widescreen_hack" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_INFO_0_KO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack_aspect_ratio" "\0"
+   "widescreen_hack_aspect_ratio" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_KO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "spu_silent_voice" "\0"
+   "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_INFO_0_KO "\0"
       "\1" "\0",
-#if defined(HAVE_LIGHTREC)
-   BEETLE_OPT_PREFIX "cpu_dynarec" "\0"
+   "cpu_dynarec" "\0"
       BEETLE_OPT_CPU_DYNAREC_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_DYNAREC_INFO_0_KO "\0"
       "\1" "\0"
       "execute" "\0" OPTION_VAL_EXECUTE_KO "\0"
       "run_interpreter" "\0" OPTION_VAL_RUN_INTERPRETER_KO "\0",
-   BEETLE_OPT_PREFIX "dynarec_invalidate" "\0"
+   "dynarec_invalidate" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_INFO_0_KO "\0"
       "\1" "\0"
       "full" "\0" OPTION_VAL_FULL_KO "\0"
       "dma" "\0" OPTION_VAL_DMA_KO "\0",
-   BEETLE_OPT_PREFIX "dynarec_op_cycles" "\0"
+   "dynarec_op_cycles" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_INFO_0_KO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "dynarec_eventcycles" "\0"
+   "dynarec_eventcycles" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_INFO_0_KO "\0"
       "\1" "\0"
       "128" "\0" OPTION_VAL_128_KO "\0",
-   BEETLE_OPT_PREFIX "dynarec_spu_samples" "\0"
+   "dynarec_spu_samples" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_INFO_0_KO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "dynarec_spgp_opt" "\0"
+   "dynarec_spgp_opt" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_INFO_0_KO "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "core_timing_fps" "\0"
+   "core_timing_fps" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_INFO_0_KO "\0"
@@ -28624,7 +28144,7 @@ static const char *const option_defs_ko[] = {
       "auto_toggle" "\0" OPTION_VAL_AUTO_TOGGLE_KO "\0"
       "force_progressive" "\0" OPTION_VAL_FORCE_PROGRESSIVE_KO "\0"
       "force_interlaced" "\0" OPTION_VAL_FORCE_INTERLACED_KO "\0",
-   BEETLE_OPT_PREFIX "deinterlacer" "\0"
+   "deinterlacer" "\0"
       BEETLE_OPT_DEINTERLACER_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_DEINTERLACER_INFO_0_KO "\0"
@@ -28632,17 +28152,17 @@ static const char *const option_defs_ko[] = {
       "bob_offset" "\0" OPTION_VAL_BOB_OFFSET_KO "\0"
       "fastmad" "\0" OPTION_VAL_FASTMAD_KO "\0"
       "off" "\0" "Off" "\0",
-   BEETLE_OPT_PREFIX "frame_duping" "\0"
+   "frame_duping" "\0"
       BEETLE_OPT_FRAME_DUPING_LABEL_KO "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pal_video_timing_override" "\0"
+   "pal_video_timing_override" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_INFO_0_KO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "aspect_ratio" "\0"
+   "aspect_ratio" "\0"
       BEETLE_OPT_ASPECT_RATIO_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_ASPECT_RATIO_INFO_0_KO "\0"
@@ -28651,7 +28171,7 @@ static const char *const option_defs_ko[] = {
       "uncorrected" "\0" OPTION_VAL_UNCORRECTED_KO "\0"
       "4:3" "\0" OPTION_VAL_4_3_KO "\0"
       "ntsc" "\0" OPTION_VAL_NTSC_KO "\0",
-   BEETLE_OPT_PREFIX "crop_overscan" "\0"
+   "crop_overscan" "\0"
       BEETLE_OPT_CROP_OVERSCAN_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_CROP_OVERSCAN_INFO_0_KO "\0"
@@ -28659,43 +28179,41 @@ static const char *const option_defs_ko[] = {
       "disabled" "\0" "Disabled" "\0"
       "static" "\0" OPTION_VAL_STATIC_KO "\0"
       "smart" "\0" OPTION_VAL_SMART_KO "\0",
-   BEETLE_OPT_PREFIX "image_crop" "\0"
+   "image_crop" "\0"
       BEETLE_OPT_IMAGE_CROP_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_CROP_INFO_0_KO "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-   BEETLE_OPT_PREFIX "image_offset" "\0"
+   "image_offset" "\0"
       BEETLE_OPT_IMAGE_OFFSET_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_INFO_0_KO "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "image_offset_cycles" "\0"
+   "image_offset_cycles" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_INFO_0_KO "\0"
       "\1" "\0"
       "0" "\0" "0" "\0",
-#endif
-   BEETLE_OPT_PREFIX "initial_scanline" "\0"
+   "initial_scanline" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_INFO_0_KO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "last_scanline" "\0"
+   "last_scanline" "\0"
       BEETLE_OPT_LAST_SCANLINE_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_INFO_0_KO "\0"
       "\1" "\0"
       "239" "\0" OPTION_VAL_239_KO "\0",
-   BEETLE_OPT_PREFIX "initial_scanline_pal" "\0"
+   "initial_scanline_pal" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_INFO_0_KO "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "last_scanline_pal" "\0"
+   "last_scanline_pal" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_LABEL_KO "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_INFO_0_KO "\0"
@@ -29363,41 +28881,37 @@ struct retro_core_option_v2_category option_cats_nl[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_nl[] = {
-   BEETLE_OPT_PREFIX "gte_overclock" "\0"
+   "gte_overclock" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_INFO_0_NL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "auto" "\0" OPTION_VAL_AUTO_NL "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_NL "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_select" "\0"
+   "hdr_bloom_select" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "classic" "\0" OPTION_VAL_CLASSIC_NL "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "nearest" "\0" OPTION_VAL_NEAREST_NL "\0"
       "bilinear" "\0" OPTION_VAL_BILINEAR_NL "\0",
-#endif
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -29406,7 +28920,7 @@ static const char *const option_defs_nl[] = {
       "blue" "\0" OPTION_VAL_BLUE_NL "\0"
       "green" "\0" OPTION_VAL_GREEN_NL "\0"
       "yellow" "\0" OPTION_VAL_YELLOW_NL "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -29415,13 +28929,13 @@ static const char *const option_defs_nl[] = {
       "red" "\0" OPTION_VAL_RED_NL "\0"
       "green" "\0" OPTION_VAL_GREEN_NL "\0"
       "yellow" "\0" OPTION_VAL_YELLOW_NL "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "linear" "\0" OPTION_VAL_LINEAR_NL "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -30089,35 +29603,31 @@ struct retro_core_option_v2_category option_cats_no[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_no[] = {
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_NO "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_select" "\0"
+   "hdr_bloom_select" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "classic" "\0" OPTION_VAL_CLASSIC_NO "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "internal resolution" "\0" OPTION_VAL_INTERNAL_RESOLUTION_NO "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "bilinear" "\0" OPTION_VAL_BILINEAR_NO "\0",
-#endif
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -30126,7 +29636,7 @@ static const char *const option_defs_no[] = {
       "blue" "\0" OPTION_VAL_BLUE_NO "\0"
       "green" "\0" OPTION_VAL_GREEN_NO "\0"
       "yellow" "\0" OPTION_VAL_YELLOW_NO "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -31459,7 +30969,7 @@ struct retro_core_option_v2_category option_cats_pl[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_pl[] = {
-   BEETLE_OPT_PREFIX "cpu_freq_scale" "\0"
+   "cpu_freq_scale" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_INFO_0_PL "\0"
@@ -31468,19 +30978,18 @@ static const char *const option_defs_pl[] = {
       "60%" "\0" OPTION_VAL_60_PL "\0"
       "80%" "\0" OPTION_VAL_80_PL "\0"
       "100%" "\0" OPTION_VAL_100_PL "\0",
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_INFO_0_PL "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_PL "\0",
-   BEETLE_OPT_PREFIX "gte_overclock" "\0"
+   "gte_overclock" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_INFO_0_PL "\0"
       "\1" "\0",
-#ifndef EMSCRIPTEN
-   BEETLE_OPT_PREFIX "cd_access_method" "\0"
+   "cd_access_method" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_INFO_0_PL "\0"
@@ -31488,26 +30997,25 @@ static const char *const option_defs_pl[] = {
       "sync" "\0" OPTION_VAL_SYNC_PL "\0"
       "async" "\0" OPTION_VAL_ASYNC_PL "\0"
       "precache" "\0" OPTION_VAL_PRECACHE_PL "\0",
-#endif
-   BEETLE_OPT_PREFIX "cd_fastload" "\0"
+   "cd_fastload" "\0"
       BEETLE_OPT_CD_FASTLOAD_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_CD_FASTLOAD_INFO_0_PL "\0"
       "\1" "\0"
       "2x(native)" "\0" OPTION_VAL_2X_NATIVE_PL "\0",
-   BEETLE_OPT_PREFIX "skip_bios" "\0"
+   "skip_bios" "\0"
       BEETLE_OPT_SKIP_BIOS_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_SKIP_BIOS_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "override_bios" "\0"
+   "override_bios" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_INFO_0_PL "\0"
       "\1" "\0"
       "psxonpsp" "\0" OPTION_VAL_PSXONPSP_PL "\0"
       "ps1_rom" "\0" OPTION_VAL_PS1_ROM_PL "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       BEETLE_OPT_REGION_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_REGION_INFO_0_PL "\0"
@@ -31516,51 +31024,46 @@ static const char *const option_defs_pl[] = {
       "ntsc-j" "\0" OPTION_VAL_NTSC_J_PL "\0"
       "ntsc-u" "\0" OPTION_VAL_NTSC_U_PL "\0"
       "pal" "\0" OPTION_VAL_PAL_PL "\0",
-   BEETLE_OPT_PREFIX "internal_resolution" "\0"
+   "internal_resolution" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_INFO_0_PL "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_PL "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "renderer" "\0"
+   "renderer" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_RENDERER_INFO_0_PL "\0"
       "\1" "\0"
       "hardware" "\0" OPTION_VAL_HARDWARE_PL "\0"
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
       "hardware_gl" "\0" OPTION_VAL_HARDWARE_GL_PL "\0"
-#endif
-#if defined(HAVE_VULKAN)
       "hardware_vk" "\0" OPTION_VAL_HARDWARE_VK_PL "\0"
-#endif
       "software" "\0" OPTION_VAL_SOFTWARE_PL "\0",
-   BEETLE_OPT_PREFIX "renderer_software_fb" "\0"
+   "renderer_software_fb" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_PL "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "color_format" "\0"
+   "color_format" "\0"
       BEETLE_OPT_COLOR_FORMAT_LABEL_PL "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "24bit" "\0" OPTION_VAL_24BIT_PL "\0"
       "30bit_hdr" "\0" OPTION_VAL_30BIT_HDR_PL "\0",
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_PL "\0",
-   BEETLE_OPT_PREFIX "hdr_agx_look" "\0"
+   "hdr_agx_look" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_PL "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_contrast" "\0"
+   "hdr_filmiclog_contrast" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -31568,27 +31071,27 @@ static const char *const option_defs_pl[] = {
       "low" "\0" OPTION_VAL_LOW_PL "\0"
       "medium" "\0" OPTION_VAL_MEDIUM_PL "\0"
       "high" "\0" OPTION_VAL_HIGH_PL "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_select" "\0"
+   "hdr_bloom_select" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "classic" "\0" OPTION_VAL_CLASSIC_PL "\0",
-   BEETLE_OPT_PREFIX "src_primaries" "\0"
+   "src_primaries" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "off" "\0" OPTION_VAL_OFF_PL "\0"
       "ntsc1953" "\0" OPTION_VAL_NTSC1953_PL "\0",
-   BEETLE_OPT_PREFIX "black_setup" "\0"
+   "black_setup" "\0"
       BEETLE_OPT_BLACK_SETUP_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_BLACK_SETUP_INFO_0_PL "\0"
       "\1" "\0"
       "lifted" "\0" OPTION_VAL_LIFTED_PL "\0"
       "crushed" "\0" OPTION_VAL_CRUSHED_PL "\0",
-   BEETLE_OPT_PREFIX "phase_error" "\0"
+   "phase_error" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -31597,41 +31100,35 @@ static const char *const option_defs_pl[] = {
       "5" "\0" OPTION_VAL_5_PL "\0"
       "25" "\0" OPTION_VAL_25_PL "\0"
       "45" "\0" OPTION_VAL_45_PL "\0",
-   BEETLE_OPT_PREFIX "video_cable" "\0"
+   "video_cable" "\0"
       BEETLE_OPT_VIDEO_CABLE_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_VIDEO_CABLE_INFO_0_PL "\0"
       "\1" "\0"
       "composite" "\0" OPTION_VAL_COMPOSITE_PL "\0",
-   BEETLE_OPT_PREFIX "hdr_sdr_gamma" "\0"
+   "hdr_sdr_gamma" "\0"
       BEETLE_OPT_HDR_SDR_GAMMA_LABEL_PL "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "depth" "\0"
+   "depth" "\0"
       BEETLE_OPT_DEPTH_LABEL_PL "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       BEETLE_OPT_DITHER_MODE_LABEL_PL "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_PL "\0"
       "internal resolution" "\0" OPTION_VAL_INTERNAL_RESOLUTION_PL "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "scaled_uv_offset" "\0"
+   "scaled_uv_offset" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_INFO_0_PL "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       BEETLE_OPT_FILTER_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_INFO_0_PL "\0"
@@ -31639,69 +31136,63 @@ static const char *const option_defs_pl[] = {
       "nearest" "\0" OPTION_VAL_NEAREST_PL "\0"
       "bilinear" "\0" OPTION_VAL_BILINEAR_PL "\0"
       "3-point" "\0" OPTION_VAL_3_POINT_PL "\0",
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "filter_exclude_sprite" "\0"
+   "filter_exclude_sprite" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_INFO_0_PL "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_PL "\0"
       "all" "\0" OPTION_VAL_ALL_PL "\0",
-   BEETLE_OPT_PREFIX "filter_exclude_2d_polygon" "\0"
+   "filter_exclude_2d_polygon" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_INFO_0_PL "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_PL "\0"
       "all" "\0" OPTION_VAL_ALL_PL "\0",
-#endif
-#endif
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "adaptive_smoothing" "\0"
+   "adaptive_smoothing" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "super_sampling" "\0"
+   "super_sampling" "\0"
       BEETLE_OPT_SUPER_SAMPLING_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_SUPER_SAMPLING_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "msaa" "\0"
+   "msaa" "\0"
       BEETLE_OPT_MSAA_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_MSAA_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "mdec_yuv" "\0"
+   "mdec_yuv" "\0"
       BEETLE_OPT_MDEC_YUV_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_MDEC_YUV_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "track_textures" "\0"
+   "track_textures" "\0"
       BEETLE_OPT_TRACK_TEXTURES_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_TRACK_TEXTURES_INFO_0_PL "\0"
       "\1" "\0",
-#ifdef TEXTURE_DUMPING_ENABLED
-   BEETLE_OPT_PREFIX "dump_textures" "\0"
+   "dump_textures" "\0"
       BEETLE_OPT_DUMP_TEXTURES_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_DUMP_TEXTURES_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_dump_mode" "\0"
+   "hd_dump_mode" "\0"
       BEETLE_OPT_HD_DUMP_MODE_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_HD_DUMP_MODE_INFO_0_PL "\0"
       "\1" "\0"
       "page_aligned" "\0" OPTION_VAL_PAGE_ALIGNED_PL "\0"
       "both" "\0" OPTION_VAL_BOTH_PL "\0",
-#endif
-   BEETLE_OPT_PREFIX "replace_textures" "\0"
+   "replace_textures" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "texture_directory" "\0"
+   "texture_directory" "\0"
       BEETLE_OPT_TEXTURE_DIRECTORY_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_TEXTURE_DIRECTORY_INFO_0_PL "\0"
@@ -31709,23 +31200,23 @@ static const char *const option_defs_pl[] = {
       "content" "\0" OPTION_VAL_CONTENT_PL "\0"
       "system" "\0" OPTION_VAL_SYSTEM_PL "\0"
       "save" "\0" OPTION_VAL_SAVE_PL "\0",
-   BEETLE_OPT_PREFIX "hd_replacement_mode" "\0"
+   "hd_replacement_mode" "\0"
       BEETLE_OPT_HD_REPLACEMENT_MODE_LABEL_PL "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "page_aligned" "\0" OPTION_VAL_PAGE_ALIGNED_PL "\0",
-   BEETLE_OPT_PREFIX "hd_replacement_fallback" "\0"
+   "hd_replacement_fallback" "\0"
       BEETLE_OPT_HD_REPLACEMENT_FALLBACK_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_HD_REPLACEMENT_FALLBACK_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "reduce_palette_range" "\0"
+   "reduce_palette_range" "\0"
       BEETLE_OPT_REDUCE_PALETTE_RANGE_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_REDUCE_PALETTE_RANGE_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_caching_method" "\0"
+   "hd_caching_method" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_INFO_0_PL "\0"
@@ -31733,103 +31224,98 @@ static const char *const option_defs_pl[] = {
       "eager" "\0" OPTION_VAL_EAGER_PL "\0"
       "lazy" "\0" OPTION_VAL_LAZY_PL "\0"
       "lazy_sync" "\0" OPTION_VAL_LAZY_SYNC_PL "\0",
-   BEETLE_OPT_PREFIX "hd_cache_vram_budget" "\0"
+   "hd_cache_vram_budget" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_cache_ram_budget" "\0"
+   "hd_cache_ram_budget" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_INFO_0_PL "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_mode" "\0"
+   "pgxp_mode" "\0"
       BEETLE_OPT_PGXP_MODE_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_MODE_INFO_0_PL "\0"
       "\1" "\0"
       "memory only" "\0" OPTION_VAL_MEMORY_ONLY_PL "\0"
       "memory + CPU" "\0" OPTION_VAL_MEMORY_CPU_PL "\0",
-   BEETLE_OPT_PREFIX "pgxp_2d_tol" "\0"
+   "pgxp_2d_tol" "\0"
       BEETLE_OPT_PGXP_2D_TOL_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_2D_TOL_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pgxp_nclip" "\0"
+   "pgxp_nclip" "\0"
       BEETLE_OPT_PGXP_NCLIP_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_NCLIP_INFO_0_PL "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "pgxp_vertex" "\0"
+   "pgxp_vertex" "\0"
       BEETLE_OPT_PGXP_VERTEX_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_VERTEX_INFO_0_PL "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_texture" "\0"
+   "pgxp_texture" "\0"
       BEETLE_OPT_PGXP_TEXTURE_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_TEXTURE_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_internal_fps" "\0"
+   "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_osd" "\0"
+   "display_osd" "\0"
       BEETLE_OPT_DISPLAY_OSD_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_OSD_INFO_0_PL "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "display_vram" "\0"
+   "display_vram" "\0"
       BEETLE_OPT_DISPLAY_VRAM_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_VRAM_INFO_0_PL "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "analog_calibration" "\0"
+   "analog_calibration" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle" "\0"
+   "analog_toggle" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_INFO_0_PL "\0"
       "\1" "\0"
       "enabled-analog" "\0" OPTION_VAL_ENABLED_ANALOG_PL "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_combo" "\0"
+   "analog_toggle_combo" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_hold" "\0"
+   "analog_toggle_hold" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_INFO_0_PL "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_PL "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port1" "\0"
+   "enable_multitap_port1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port2" "\0"
+   "enable_multitap_port2" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gun_input_mode" "\0"
+   "gun_input_mode" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_INFO_0_PL "\0"
       "\1" "\0"
       "lightgun" "\0" OPTION_VAL_LIGHTGUN_PL "\0"
       "touchscreen" "\0" OPTION_VAL_TOUCHSCREEN_PL "\0",
-   BEETLE_OPT_PREFIX "gun_cursor" "\0"
+   "gun_cursor" "\0"
       BEETLE_OPT_GUN_CURSOR_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_CURSOR_INFO_0_PL "\0"
@@ -31837,7 +31323,7 @@ static const char *const option_defs_pl[] = {
       "off" "\0" "disabled" "\0"
       "cross" "\0" OPTION_VAL_CROSS_PL "\0"
       "dot" "\0" OPTION_VAL_DOT_PL "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_INFO_0_PL "\0"
@@ -31852,7 +31338,7 @@ static const char *const option_defs_pl[] = {
       "purple" "\0" OPTION_VAL_PURPLE_PL "\0"
       "black" "\0" OPTION_VAL_BLACK_PL "\0"
       "white" "\0" OPTION_VAL_WHITE_PL "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_INFO_0_PL "\0"
@@ -31867,7 +31353,7 @@ static const char *const option_defs_pl[] = {
       "purple" "\0" OPTION_VAL_PURPLE_PL "\0"
       "black" "\0" OPTION_VAL_BLACK_PL "\0"
       "white" "\0" OPTION_VAL_WHITE_PL "\0",
-   BEETLE_OPT_PREFIX "mouse_sensitivity" "\0"
+   "mouse_sensitivity" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_INFO_0_PL "\0"
@@ -31876,7 +31362,7 @@ static const char *const option_defs_pl[] = {
       "50%" "\0" OPTION_VAL_50_PL "\0"
       "60%" "\0" OPTION_VAL_60_PL "\0"
       "80%" "\0" OPTION_VAL_80_PL "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_LABEL_PL "\0"
       "\1" "\0"
       "\1" "\0"
@@ -31884,103 +31370,101 @@ static const char *const option_defs_pl[] = {
       "linear" "\0" OPTION_VAL_LINEAR_PL "\0"
       "quadratic" "\0" OPTION_VAL_QUADRATIC_PL "\0"
       "cubic" "\0" OPTION_VAL_CUBIC_PL "\0",
-   BEETLE_OPT_PREFIX "negcon_deadzone" "\0"
+   "negcon_deadzone" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_LABEL_PL "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "30%" "\0" OPTION_VAL_30_PL "\0",
-   BEETLE_OPT_PREFIX "use_mednafen_memcard0_method" "\0"
+   "use_mednafen_memcard0_method" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_memcard1" "\0"
+   "enable_memcard1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "shared_memory_cards" "\0"
+   "shared_memory_cards" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "memcard_left_index" "\0"
+   "memcard_left_index" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "memcard_right_index" "\0"
+   "memcard_right_index" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       BEETLE_OPT_LINE_RENDER_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_LINE_RENDER_INFO_0_PL "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_PL "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_PL "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack" "\0"
+   "widescreen_hack" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack_aspect_ratio" "\0"
+   "widescreen_hack_aspect_ratio" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "spu_silent_voice" "\0"
+   "spu_silent_voice" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_INFO_0_PL "\0"
       "\1" "\0",
-#if defined(HAVE_LIGHTREC)
-   BEETLE_OPT_PREFIX "cpu_dynarec" "\0"
+   "cpu_dynarec" "\0"
       BEETLE_OPT_CPU_DYNAREC_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_DYNAREC_INFO_0_PL "\0"
       "\1" "\0"
       "execute" "\0" OPTION_VAL_EXECUTE_PL "\0"
       "run_interpreter" "\0" OPTION_VAL_RUN_INTERPRETER_PL "\0",
-   BEETLE_OPT_PREFIX "dynarec_invalidate" "\0"
+   "dynarec_invalidate" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_INFO_0_PL "\0"
       "\1" "\0"
       "full" "\0" OPTION_VAL_FULL_PL "\0"
       "dma" "\0" OPTION_VAL_DMA_PL "\0",
-   BEETLE_OPT_PREFIX "dynarec_op_cycles" "\0"
+   "dynarec_op_cycles" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "dynarec_eventcycles" "\0"
+   "dynarec_eventcycles" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_INFO_0_PL "\0"
       "\1" "\0"
       "128" "\0" OPTION_VAL_128_PL "\0",
-   BEETLE_OPT_PREFIX "dynarec_spu_samples" "\0"
+   "dynarec_spu_samples" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "dynarec_spgp_opt" "\0"
+   "dynarec_spgp_opt" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_INFO_0_PL "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "compatibility_settings" "\0"
+   "compatibility_settings" "\0"
       BEETLE_OPT_COMPATIBILITY_SETTINGS_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_COMPATIBILITY_SETTINGS_INFO_0_PL "\0"
       "\1" "\0"
       "enabled" "\0" OPTION_VAL_ENABLED_PL "\0",
-   BEETLE_OPT_PREFIX "core_timing_fps" "\0"
+   "core_timing_fps" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_INFO_0_PL "\0"
@@ -31988,7 +31472,7 @@ static const char *const option_defs_pl[] = {
       "auto_toggle" "\0" OPTION_VAL_AUTO_TOGGLE_PL "\0"
       "force_progressive" "\0" OPTION_VAL_FORCE_PROGRESSIVE_PL "\0"
       "force_interlaced" "\0" OPTION_VAL_FORCE_INTERLACED_PL "\0",
-   BEETLE_OPT_PREFIX "deinterlacer" "\0"
+   "deinterlacer" "\0"
       BEETLE_OPT_DEINTERLACER_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_DEINTERLACER_INFO_0_PL "\0"
@@ -31996,17 +31480,17 @@ static const char *const option_defs_pl[] = {
       "bob_offset" "\0" OPTION_VAL_BOB_OFFSET_PL "\0"
       "fastmad" "\0" OPTION_VAL_FASTMAD_PL "\0"
       "off" "\0" "Off" "\0",
-   BEETLE_OPT_PREFIX "frame_duping" "\0"
+   "frame_duping" "\0"
       BEETLE_OPT_FRAME_DUPING_LABEL_PL "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pal_video_timing_override" "\0"
+   "pal_video_timing_override" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "aspect_ratio" "\0"
+   "aspect_ratio" "\0"
       BEETLE_OPT_ASPECT_RATIO_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_ASPECT_RATIO_INFO_0_PL "\0"
@@ -32015,7 +31499,7 @@ static const char *const option_defs_pl[] = {
       "uncorrected" "\0" OPTION_VAL_UNCORRECTED_PL "\0"
       "4:3" "\0" OPTION_VAL_4_3_PL "\0"
       "ntsc" "\0" OPTION_VAL_NTSC_PL "\0",
-   BEETLE_OPT_PREFIX "crop_overscan" "\0"
+   "crop_overscan" "\0"
       BEETLE_OPT_CROP_OVERSCAN_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_CROP_OVERSCAN_INFO_0_PL "\0"
@@ -32023,43 +31507,41 @@ static const char *const option_defs_pl[] = {
       "disabled" "\0" "Disabled" "\0"
       "static" "\0" OPTION_VAL_STATIC_PL "\0"
       "smart" "\0" OPTION_VAL_SMART_PL "\0",
-   BEETLE_OPT_PREFIX "image_crop" "\0"
+   "image_crop" "\0"
       BEETLE_OPT_IMAGE_CROP_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_CROP_INFO_0_PL "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-   BEETLE_OPT_PREFIX "image_offset" "\0"
+   "image_offset" "\0"
       BEETLE_OPT_IMAGE_OFFSET_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_INFO_0_PL "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "image_offset_cycles" "\0"
+   "image_offset_cycles" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_INFO_0_PL "\0"
       "\1" "\0"
       "0" "\0" "0" "\0",
-#endif
-   BEETLE_OPT_PREFIX "initial_scanline" "\0"
+   "initial_scanline" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "last_scanline" "\0"
+   "last_scanline" "\0"
       BEETLE_OPT_LAST_SCANLINE_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_INFO_0_PL "\0"
       "\1" "\0"
       "239" "\0" OPTION_VAL_239_PL "\0",
-   BEETLE_OPT_PREFIX "initial_scanline_pal" "\0"
+   "initial_scanline_pal" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_INFO_0_PL "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "last_scanline_pal" "\0"
+   "last_scanline_pal" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_LABEL_PL "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_INFO_0_PL "\0"
@@ -32727,25 +32209,24 @@ struct retro_core_option_v2_category option_cats_pt_br[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_pt_br[] = {
-   BEETLE_OPT_PREFIX "cpu_freq_scale" "\0"
+   "cpu_freq_scale" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_INFO_0_PT_BR "\0"
       "\1" "\0"
       "100%" "\0" OPTION_VAL_100_PT_BR "\0",
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_INFO_0_PT_BR "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_PT_BR "\0",
-   BEETLE_OPT_PREFIX "gte_overclock" "\0"
+   "gte_overclock" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_INFO_0_PT_BR "\0"
       "\1" "\0",
-#ifndef EMSCRIPTEN
-   BEETLE_OPT_PREFIX "cd_access_method" "\0"
+   "cd_access_method" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_INFO_0_PT_BR "\0"
@@ -32753,26 +32234,25 @@ static const char *const option_defs_pt_br[] = {
       "sync" "\0" OPTION_VAL_SYNC_PT_BR "\0"
       "async" "\0" OPTION_VAL_ASYNC_PT_BR "\0"
       "precache" "\0" OPTION_VAL_PRECACHE_PT_BR "\0",
-#endif
-   BEETLE_OPT_PREFIX "cd_fastload" "\0"
+   "cd_fastload" "\0"
       BEETLE_OPT_CD_FASTLOAD_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_CD_FASTLOAD_INFO_0_PT_BR "\0"
       "\1" "\0"
       "2x(native)" "\0" OPTION_VAL_2X_NATIVE_PT_BR "\0",
-   BEETLE_OPT_PREFIX "skip_bios" "\0"
+   "skip_bios" "\0"
       BEETLE_OPT_SKIP_BIOS_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_SKIP_BIOS_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "override_bios" "\0"
+   "override_bios" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_INFO_0_PT_BR "\0"
       "\1" "\0"
       "psxonpsp" "\0" OPTION_VAL_PSXONPSP_PT_BR "\0"
       "ps1_rom" "\0" OPTION_VAL_PS1_ROM_PT_BR "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       BEETLE_OPT_REGION_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_REGION_INFO_0_PT_BR "\0"
@@ -32781,61 +32261,55 @@ static const char *const option_defs_pt_br[] = {
       "ntsc-j" "\0" OPTION_VAL_NTSC_J_PT_BR "\0"
       "ntsc-u" "\0" OPTION_VAL_NTSC_U_PT_BR "\0"
       "pal" "\0" OPTION_VAL_PAL_PT_BR "\0",
-   BEETLE_OPT_PREFIX "internal_resolution" "\0"
+   "internal_resolution" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_INFO_0_PT_BR "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_PT_BR "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "renderer" "\0"
+   "renderer" "\0"
       BEETLE_OPT_RENDERER_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_RENDERER_INFO_0_PT_BR "\0"
       "\1" "\0"
-      "hardware" "\0" OPTION_VAL_HARDWARE_PT_BR "\0"
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
-#endif
-#if defined(HAVE_VULKAN)
-#endif
-      ,
-   BEETLE_OPT_PREFIX "renderer_software_fb" "\0"
+      "hardware" "\0" OPTION_VAL_HARDWARE_PT_BR "\0",
+   "renderer_software_fb" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_PT_BR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "color_format" "\0"
+   "color_format" "\0"
       BEETLE_OPT_COLOR_FORMAT_LABEL_PT_BR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "24bit" "\0" OPTION_VAL_24BIT_PT_BR "\0"
       "30bit_hdr" "\0" OPTION_VAL_30BIT_HDR_PT_BR "\0",
-   BEETLE_OPT_PREFIX "hdr_display_transform" "\0"
+   "hdr_display_transform" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "reinhard" "\0" OPTION_VAL_REINHARD_PT_BR "\0",
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_PT_BR "\0",
-   BEETLE_OPT_PREFIX "hdr_agx_look" "\0"
+   "hdr_agx_look" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_PT_BR "\0",
-   BEETLE_OPT_PREFIX "hdr_gt_linear" "\0"
+   "hdr_gt_linear" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "0.50" "\0" OPTION_VAL_0_50_PT_BR "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_contrast" "\0"
+   "hdr_filmiclog_contrast" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -32843,13 +32317,13 @@ static const char *const option_defs_pt_br[] = {
       "low" "\0" OPTION_VAL_LOW_PT_BR "\0"
       "medium" "\0" OPTION_VAL_MEDIUM_PT_BR "\0"
       "high" "\0" OPTION_VAL_HIGH_PT_BR "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_select" "\0"
+   "hdr_bloom_select" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "classic" "\0" OPTION_VAL_CLASSIC_PT_BR "\0",
-   BEETLE_OPT_PREFIX "src_primaries" "\0"
+   "src_primaries" "\0"
       BEETLE_OPT_SRC_PRIMARIES_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_SRC_PRIMARIES_INFO_0_PT_BR "\0"
@@ -32857,14 +32331,14 @@ static const char *const option_defs_pt_br[] = {
       "off" "\0" OPTION_VAL_OFF_PT_BR "\0"
       "smptec" "\0" OPTION_VAL_SMPTEC_PT_BR "\0"
       "ntsc1953" "\0" OPTION_VAL_NTSC1953_PT_BR "\0",
-   BEETLE_OPT_PREFIX "black_setup" "\0"
+   "black_setup" "\0"
       BEETLE_OPT_BLACK_SETUP_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_BLACK_SETUP_INFO_0_PT_BR "\0"
       "\1" "\0"
       "lifted" "\0" OPTION_VAL_LIFTED_PT_BR "\0"
       "crushed" "\0" OPTION_VAL_CRUSHED_PT_BR "\0",
-   BEETLE_OPT_PREFIX "phase_error" "\0"
+   "phase_error" "\0"
       BEETLE_OPT_PHASE_ERROR_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_PHASE_ERROR_INFO_0_PT_BR "\0"
@@ -32873,110 +32347,99 @@ static const char *const option_defs_pt_br[] = {
       "5" "\0" OPTION_VAL_5_PT_BR "\0"
       "25" "\0" OPTION_VAL_25_PT_BR "\0"
       "45" "\0" OPTION_VAL_45_PT_BR "\0",
-   BEETLE_OPT_PREFIX "video_cable" "\0"
+   "video_cable" "\0"
       BEETLE_OPT_VIDEO_CABLE_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_VIDEO_CABLE_INFO_0_PT_BR "\0"
       "\1" "\0"
       "composite" "\0" OPTION_VAL_COMPOSITE_PT_BR "\0",
-   BEETLE_OPT_PREFIX "hdr_sdr_gamma" "\0"
+   "hdr_sdr_gamma" "\0"
       BEETLE_OPT_HDR_SDR_GAMMA_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_SDR_GAMMA_INFO_0_PT_BR "\0"
       "\1" "\0"
       "bt1886" "\0" OPTION_VAL_BT1886_PT_BR "\0"
       "gamma22" "\0" OPTION_VAL_GAMMA22_PT_BR "\0",
-   BEETLE_OPT_PREFIX "hdr_overbright" "\0"
+   "hdr_overbright" "\0"
       BEETLE_OPT_HDR_OVERBRIGHT_LABEL_PT_BR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "clamped" "\0" OPTION_VAL_CLAMPED_PT_BR "\0"
       "hot" "\0" OPTION_VAL_HOT_PT_BR "\0",
-   BEETLE_OPT_PREFIX "hdr_multipass" "\0"
+   "hdr_multipass" "\0"
       BEETLE_OPT_HDR_MULTIPASS_LABEL_PT_BR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "depth" "\0"
+   "depth" "\0"
       BEETLE_OPT_DEPTH_LABEL_PT_BR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       BEETLE_OPT_DITHER_MODE_LABEL_PT_BR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_PT_BR "\0"
       "internal resolution" "\0" OPTION_VAL_INTERNAL_RESOLUTION_PT_BR "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "scaled_uv_offset" "\0"
+   "scaled_uv_offset" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_INFO_0_PT_BR "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       BEETLE_OPT_FILTER_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_INFO_0_PT_BR "\0"
       "\1" "\0"
       "3-point" "\0" OPTION_VAL_3_POINT_PT_BR "\0",
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "filter_exclude_sprite" "\0"
+   "filter_exclude_sprite" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_INFO_0_PT_BR "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_PT_BR "\0"
       "all" "\0" OPTION_VAL_ALL_PT_BR "\0",
-   BEETLE_OPT_PREFIX "filter_exclude_2d_polygon" "\0"
+   "filter_exclude_2d_polygon" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_INFO_0_PT_BR "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_PT_BR "\0"
       "all" "\0" OPTION_VAL_ALL_PT_BR "\0",
-#endif
-#endif
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "adaptive_smoothing" "\0"
+   "adaptive_smoothing" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "super_sampling" "\0"
+   "super_sampling" "\0"
       BEETLE_OPT_SUPER_SAMPLING_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_SUPER_SAMPLING_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "msaa" "\0"
+   "msaa" "\0"
       BEETLE_OPT_MSAA_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_MSAA_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "mdec_yuv" "\0"
+   "mdec_yuv" "\0"
       BEETLE_OPT_MDEC_YUV_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_MDEC_YUV_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "track_textures" "\0"
+   "track_textures" "\0"
       BEETLE_OPT_TRACK_TEXTURES_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_TRACK_TEXTURES_INFO_0_PT_BR "\0"
       "\1" "\0",
-#ifdef TEXTURE_DUMPING_ENABLED
-   BEETLE_OPT_PREFIX "dump_textures" "\0"
+   "dump_textures" "\0"
       BEETLE_OPT_DUMP_TEXTURES_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_DUMP_TEXTURES_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_dump_mode" "\0"
+   "hd_dump_mode" "\0"
       BEETLE_OPT_HD_DUMP_MODE_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_HD_DUMP_MODE_INFO_0_PT_BR "\0"
@@ -32984,13 +32447,12 @@ static const char *const option_defs_pt_br[] = {
       "upload_rect" "\0" OPTION_VAL_UPLOAD_RECT_PT_BR "\0"
       "page_aligned" "\0" OPTION_VAL_PAGE_ALIGNED_PT_BR "\0"
       "both" "\0" OPTION_VAL_BOTH_PT_BR "\0",
-#endif
-   BEETLE_OPT_PREFIX "replace_textures" "\0"
+   "replace_textures" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "texture_directory" "\0"
+   "texture_directory" "\0"
       BEETLE_OPT_TEXTURE_DIRECTORY_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_TEXTURE_DIRECTORY_INFO_0_PT_BR "\0"
@@ -32998,24 +32460,24 @@ static const char *const option_defs_pt_br[] = {
       "content" "\0" OPTION_VAL_CONTENT_PT_BR "\0"
       "system" "\0" OPTION_VAL_SYSTEM_PT_BR "\0"
       "save" "\0" OPTION_VAL_SAVE_PT_BR "\0",
-   BEETLE_OPT_PREFIX "hd_replacement_mode" "\0"
+   "hd_replacement_mode" "\0"
       BEETLE_OPT_HD_REPLACEMENT_MODE_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_HD_REPLACEMENT_MODE_INFO_0_PT_BR "\0"
       "\1" "\0"
       "upload_rect" "\0" OPTION_VAL_UPLOAD_RECT_PT_BR "\0"
       "page_aligned" "\0" OPTION_VAL_PAGE_ALIGNED_PT_BR "\0",
-   BEETLE_OPT_PREFIX "hd_replacement_fallback" "\0"
+   "hd_replacement_fallback" "\0"
       BEETLE_OPT_HD_REPLACEMENT_FALLBACK_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_HD_REPLACEMENT_FALLBACK_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "reduce_palette_range" "\0"
+   "reduce_palette_range" "\0"
       BEETLE_OPT_REDUCE_PALETTE_RANGE_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_REDUCE_PALETTE_RANGE_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_caching_method" "\0"
+   "hd_caching_method" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_INFO_0_PT_BR "\0"
@@ -33023,26 +32485,25 @@ static const char *const option_defs_pt_br[] = {
       "eager" "\0" OPTION_VAL_EAGER_PT_BR "\0"
       "lazy" "\0" OPTION_VAL_LAZY_PT_BR "\0"
       "lazy_sync" "\0" OPTION_VAL_LAZY_SYNC_PT_BR "\0",
-   BEETLE_OPT_PREFIX "hd_cache_vram_budget" "\0"
+   "hd_cache_vram_budget" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_INFO_0_PT_BR "\0"
       "\1" "\0"
       "1536" "\0" OPTION_VAL_1536_PT_BR "\0",
-   BEETLE_OPT_PREFIX "hd_cache_ram_budget" "\0"
+   "hd_cache_ram_budget" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_INFO_0_PT_BR "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_mode" "\0"
+   "pgxp_mode" "\0"
       BEETLE_OPT_PGXP_MODE_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_MODE_INFO_0_PT_BR "\0"
       "\1" "\0"
       "memory only" "\0" OPTION_VAL_MEMORY_ONLY_PT_BR "\0"
       "memory + CPU" "\0" OPTION_VAL_MEMORY_CPU_PT_BR "\0",
-   BEETLE_OPT_PREFIX "pgxp_2d_tol" "\0"
+   "pgxp_2d_tol" "\0"
       BEETLE_OPT_PGXP_2D_TOL_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_2D_TOL_INFO_0_PT_BR "\0"
@@ -33056,80 +32517,76 @@ static const char *const option_defs_pt_br[] = {
       "6px" "\0" OPTION_VAL_6PX_PT_BR "\0"
       "7px" "\0" OPTION_VAL_7PX_PT_BR "\0"
       "8px" "\0" OPTION_VAL_8PX_PT_BR "\0",
-   BEETLE_OPT_PREFIX "pgxp_nclip" "\0"
+   "pgxp_nclip" "\0"
       BEETLE_OPT_PGXP_NCLIP_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_NCLIP_INFO_0_PT_BR "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "pgxp_vertex" "\0"
+   "pgxp_vertex" "\0"
       BEETLE_OPT_PGXP_VERTEX_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_VERTEX_INFO_0_PT_BR "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_texture" "\0"
+   "pgxp_texture" "\0"
       BEETLE_OPT_PGXP_TEXTURE_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_TEXTURE_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_internal_fps" "\0"
+   "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_osd" "\0"
+   "display_osd" "\0"
       BEETLE_OPT_DISPLAY_OSD_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_OSD_INFO_0_PT_BR "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "display_vram" "\0"
+   "display_vram" "\0"
       BEETLE_OPT_DISPLAY_VRAM_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_VRAM_INFO_0_PT_BR "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "analog_calibration" "\0"
+   "analog_calibration" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle" "\0"
+   "analog_toggle" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_INFO_0_PT_BR "\0"
       "\1" "\0"
       "enabled-analog" "\0" OPTION_VAL_ENABLED_ANALOG_PT_BR "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_combo" "\0"
+   "analog_toggle_combo" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_hold" "\0"
+   "analog_toggle_hold" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_INFO_0_PT_BR "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_PT_BR "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port1" "\0"
+   "enable_multitap_port1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port2" "\0"
+   "enable_multitap_port2" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gun_input_mode" "\0"
+   "gun_input_mode" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_INFO_0_PT_BR "\0"
       "\1" "\0"
       "lightgun" "\0" OPTION_VAL_LIGHTGUN_PT_BR "\0"
       "touchscreen" "\0" OPTION_VAL_TOUCHSCREEN_PT_BR "\0",
-   BEETLE_OPT_PREFIX "gun_cursor" "\0"
+   "gun_cursor" "\0"
       BEETLE_OPT_GUN_CURSOR_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_CURSOR_INFO_0_PT_BR "\0"
@@ -33137,7 +32594,7 @@ static const char *const option_defs_pt_br[] = {
       "off" "\0" "disabled" "\0"
       "cross" "\0" OPTION_VAL_CROSS_PT_BR "\0"
       "dot" "\0" OPTION_VAL_DOT_PT_BR "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_INFO_0_PT_BR "\0"
@@ -33152,7 +32609,7 @@ static const char *const option_defs_pt_br[] = {
       "purple" "\0" OPTION_VAL_PURPLE_PT_BR "\0"
       "black" "\0" OPTION_VAL_BLACK_PT_BR "\0"
       "white" "\0" OPTION_VAL_WHITE_PT_BR "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_INFO_0_PT_BR "\0"
@@ -33167,114 +32624,112 @@ static const char *const option_defs_pt_br[] = {
       "purple" "\0" OPTION_VAL_PURPLE_PT_BR "\0"
       "black" "\0" OPTION_VAL_BLACK_PT_BR "\0"
       "white" "\0" OPTION_VAL_WHITE_PT_BR "\0",
-   BEETLE_OPT_PREFIX "mouse_sensitivity" "\0"
+   "mouse_sensitivity" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_INFO_0_PT_BR "\0"
       "\1" "\0"
       "quadratic" "\0" OPTION_VAL_QUADRATIC_PT_BR "\0"
       "cubic" "\0" OPTION_VAL_CUBIC_PT_BR "\0",
-   BEETLE_OPT_PREFIX "negcon_deadzone" "\0"
+   "negcon_deadzone" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "use_mednafen_memcard0_method" "\0"
+   "use_mednafen_memcard0_method" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_memcard1" "\0"
+   "enable_memcard1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "shared_memory_cards" "\0"
+   "shared_memory_cards" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "memcard_left_index" "\0"
+   "memcard_left_index" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "memcard_right_index" "\0"
+   "memcard_right_index" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       BEETLE_OPT_LINE_RENDER_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_LINE_RENDER_INFO_0_PT_BR "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_PT_BR "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_PT_BR "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack" "\0"
+   "widescreen_hack" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack_aspect_ratio" "\0"
+   "widescreen_hack_aspect_ratio" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "spu_silent_voice" "\0"
+   "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_INFO_0_PT_BR "\0"
       "\1" "\0",
-#if defined(HAVE_LIGHTREC)
-   BEETLE_OPT_PREFIX "cpu_dynarec" "\0"
+   "cpu_dynarec" "\0"
       BEETLE_OPT_CPU_DYNAREC_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_DYNAREC_INFO_0_PT_BR "\0"
       "\1" "\0"
       "execute" "\0" OPTION_VAL_EXECUTE_PT_BR "\0"
       "run_interpreter" "\0" OPTION_VAL_RUN_INTERPRETER_PT_BR "\0",
-   BEETLE_OPT_PREFIX "dynarec_invalidate" "\0"
+   "dynarec_invalidate" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_INFO_0_PT_BR "\0"
       "\1" "\0"
       "full" "\0" OPTION_VAL_FULL_PT_BR "\0"
       "dma" "\0" OPTION_VAL_DMA_PT_BR "\0",
-   BEETLE_OPT_PREFIX "dynarec_op_cycles" "\0"
+   "dynarec_op_cycles" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "dynarec_eventcycles" "\0"
+   "dynarec_eventcycles" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_INFO_0_PT_BR "\0"
       "\1" "\0"
       "128" "\0" OPTION_VAL_128_PT_BR "\0",
-   BEETLE_OPT_PREFIX "dynarec_spu_samples" "\0"
+   "dynarec_spu_samples" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "dynarec_spgp_opt" "\0"
+   "dynarec_spgp_opt" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_INFO_0_PT_BR "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "compatibility_settings" "\0"
+   "compatibility_settings" "\0"
       BEETLE_OPT_COMPATIBILITY_SETTINGS_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_COMPATIBILITY_SETTINGS_INFO_0_PT_BR "\0"
       "\1" "\0"
       "enabled" "\0" OPTION_VAL_ENABLED_PT_BR "\0",
-   BEETLE_OPT_PREFIX "core_timing_fps" "\0"
+   "core_timing_fps" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_INFO_0_PT_BR "\0"
@@ -33282,24 +32737,24 @@ static const char *const option_defs_pt_br[] = {
       "auto_toggle" "\0" OPTION_VAL_AUTO_TOGGLE_PT_BR "\0"
       "force_progressive" "\0" OPTION_VAL_FORCE_PROGRESSIVE_PT_BR "\0"
       "force_interlaced" "\0" OPTION_VAL_FORCE_INTERLACED_PT_BR "\0",
-   BEETLE_OPT_PREFIX "deinterlacer" "\0"
+   "deinterlacer" "\0"
       BEETLE_OPT_DEINTERLACER_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_DEINTERLACER_INFO_0_PT_BR "\0"
       "\1" "\0"
       "fastmad" "\0" OPTION_VAL_FASTMAD_PT_BR "\0"
       "off" "\0" "Off" "\0",
-   BEETLE_OPT_PREFIX "frame_duping" "\0"
+   "frame_duping" "\0"
       BEETLE_OPT_FRAME_DUPING_LABEL_PT_BR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pal_video_timing_override" "\0"
+   "pal_video_timing_override" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "aspect_ratio" "\0"
+   "aspect_ratio" "\0"
       BEETLE_OPT_ASPECT_RATIO_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_ASPECT_RATIO_INFO_0_PT_BR "\0"
@@ -33308,13 +32763,13 @@ static const char *const option_defs_pt_br[] = {
       "uncorrected" "\0" OPTION_VAL_UNCORRECTED_PT_BR "\0"
       "4:3" "\0" OPTION_VAL_4_3_PT_BR "\0"
       "ntsc" "\0" OPTION_VAL_NTSC_PT_BR "\0",
-   BEETLE_OPT_PREFIX "crop_overscan" "\0"
+   "crop_overscan" "\0"
       BEETLE_OPT_CROP_OVERSCAN_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_CROP_OVERSCAN_INFO_0_PT_BR "\0"
       "\1" "\0"
       "disabled" "\0" "Disabled" "\0",
-   BEETLE_OPT_PREFIX "image_crop" "\0"
+   "image_crop" "\0"
       BEETLE_OPT_IMAGE_CROP_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_CROP_INFO_0_PT_BR "\0"
@@ -33340,37 +32795,35 @@ static const char *const option_defs_pt_br[] = {
       "18px" "\0" OPTION_VAL_18PX_PT_BR "\0"
       "19px" "\0" OPTION_VAL_19PX_PT_BR "\0"
       "20px" "\0" OPTION_VAL_20PX_PT_BR "\0",
-   BEETLE_OPT_PREFIX "image_offset" "\0"
+   "image_offset" "\0"
       BEETLE_OPT_IMAGE_OFFSET_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_INFO_0_PT_BR "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "image_offset_cycles" "\0"
+   "image_offset_cycles" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_INFO_0_PT_BR "\0"
       "\1" "\0"
       "0" "\0" "0" "\0",
-#endif
-   BEETLE_OPT_PREFIX "initial_scanline" "\0"
+   "initial_scanline" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "last_scanline" "\0"
+   "last_scanline" "\0"
       BEETLE_OPT_LAST_SCANLINE_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_INFO_0_PT_BR "\0"
       "\1" "\0"
       "239" "\0" OPTION_VAL_239_PT_BR "\0",
-   BEETLE_OPT_PREFIX "initial_scanline_pal" "\0"
+   "initial_scanline_pal" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_INFO_0_PT_BR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "last_scanline_pal" "\0"
+   "last_scanline_pal" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_LABEL_PT_BR "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_INFO_0_PT_BR "\0"
@@ -34038,35 +33491,31 @@ struct retro_core_option_v2_category option_cats_pt_pt[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_pt_pt[] = {
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "auto" "\0" OPTION_VAL_AUTO_PT_PT "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_PT_PT "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "nearest" "\0" OPTION_VAL_NEAREST_PT_PT "\0",
-#endif
-   BEETLE_OPT_PREFIX "analog_toggle" "\0"
+   "analog_toggle" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_LABEL_PT_PT "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_INFO_0_PT_PT "\0"
       "\1" "\0"
       "enabled-analog" "\0" OPTION_VAL_ENABLED_ANALOG_PT_PT "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -34075,7 +33524,7 @@ static const char *const option_defs_pt_pt[] = {
       "blue" "\0" OPTION_VAL_BLUE_PT_PT "\0"
       "green" "\0" OPTION_VAL_GREEN_PT_PT "\0"
       "yellow" "\0" OPTION_VAL_YELLOW_PT_PT "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -34084,13 +33533,13 @@ static const char *const option_defs_pt_pt[] = {
       "red" "\0" OPTION_VAL_RED_PT_PT "\0"
       "green" "\0" OPTION_VAL_GREEN_PT_PT "\0"
       "yellow" "\0" OPTION_VAL_YELLOW_PT_PT "\0",
-   BEETLE_OPT_PREFIX "last_scanline" "\0"
+   "last_scanline" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "239" "\0" OPTION_VAL_239_PT_PT "\0",
-   BEETLE_OPT_PREFIX "last_scanline_pal" "\0"
+   "last_scanline_pal" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -34758,25 +34207,24 @@ struct retro_core_option_v2_category option_cats_ru[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_ru[] = {
-   BEETLE_OPT_PREFIX "cpu_freq_scale" "\0"
+   "cpu_freq_scale" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_INFO_0_RU "\0"
       "\1" "\0"
       "100%" "\0" OPTION_VAL_100_RU "\0",
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_INFO_0_RU "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_RU "\0",
-   BEETLE_OPT_PREFIX "gte_overclock" "\0"
+   "gte_overclock" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_INFO_0_RU "\0"
       "\1" "\0",
-#ifndef EMSCRIPTEN
-   BEETLE_OPT_PREFIX "cd_access_method" "\0"
+   "cd_access_method" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_INFO_0_RU "\0"
@@ -34784,24 +34232,23 @@ static const char *const option_defs_ru[] = {
       "sync" "\0" OPTION_VAL_SYNC_RU "\0"
       "async" "\0" OPTION_VAL_ASYNC_RU "\0"
       "precache" "\0" OPTION_VAL_PRECACHE_RU "\0",
-#endif
-   BEETLE_OPT_PREFIX "cd_fastload" "\0"
+   "cd_fastload" "\0"
       BEETLE_OPT_CD_FASTLOAD_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_CD_FASTLOAD_INFO_0_RU "\0"
       "\1" "\0"
       "2x(native)" "\0" OPTION_VAL_2X_NATIVE_RU "\0",
-   BEETLE_OPT_PREFIX "skip_bios" "\0"
+   "skip_bios" "\0"
       BEETLE_OPT_SKIP_BIOS_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_SKIP_BIOS_INFO_0_RU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "override_bios" "\0"
+   "override_bios" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_INFO_0_RU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       BEETLE_OPT_REGION_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_REGION_INFO_0_RU "\0"
@@ -34810,44 +34257,39 @@ static const char *const option_defs_ru[] = {
       "ntsc-j" "\0" OPTION_VAL_NTSC_J_RU "\0"
       "ntsc-u" "\0" OPTION_VAL_NTSC_U_RU "\0"
       "pal" "\0" OPTION_VAL_PAL_RU "\0",
-   BEETLE_OPT_PREFIX "internal_resolution" "\0"
+   "internal_resolution" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_INFO_0_RU "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_RU "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "renderer" "\0"
+   "renderer" "\0"
       BEETLE_OPT_RENDERER_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_RENDERER_INFO_0_RU "\0"
       "\1" "\0"
       "hardware" "\0" OPTION_VAL_HARDWARE_RU "\0"
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
       "hardware_gl" "\0" OPTION_VAL_HARDWARE_GL_RU "\0"
-#endif
-#if defined(HAVE_VULKAN)
       "hardware_vk" "\0" OPTION_VAL_HARDWARE_VK_RU "\0"
-#endif
       "software" "\0" OPTION_VAL_SOFTWARE_RU "\0",
-   BEETLE_OPT_PREFIX "renderer_software_fb" "\0"
+   "renderer_software_fb" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_RU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_RU "\0",
-   BEETLE_OPT_PREFIX "hdr_agx_look" "\0"
+   "hdr_agx_look" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_RU "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_contrast" "\0"
+   "hdr_filmiclog_contrast" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -34855,43 +34297,37 @@ static const char *const option_defs_ru[] = {
       "low" "\0" OPTION_VAL_LOW_RU "\0"
       "medium" "\0" OPTION_VAL_MEDIUM_RU "\0"
       "high" "\0" OPTION_VAL_HIGH_RU "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_select" "\0"
+   "hdr_bloom_select" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "classic" "\0" OPTION_VAL_CLASSIC_RU "\0",
-   BEETLE_OPT_PREFIX "video_cable" "\0"
+   "video_cable" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "composite" "\0" OPTION_VAL_COMPOSITE_RU "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "depth" "\0"
+   "depth" "\0"
       BEETLE_OPT_DEPTH_LABEL_RU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "32bpp" "\0" OPTION_VAL_32BPP_RU "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       BEETLE_OPT_DITHER_MODE_LABEL_RU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_RU "\0"
       "internal resolution" "\0" OPTION_VAL_INTERNAL_RESOLUTION_RU "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "scaled_uv_offset" "\0"
+   "scaled_uv_offset" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_INFO_0_RU "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       BEETLE_OPT_FILTER_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_INFO_0_RU "\0"
@@ -34899,68 +34335,62 @@ static const char *const option_defs_ru[] = {
       "nearest" "\0" OPTION_VAL_NEAREST_RU "\0"
       "bilinear" "\0" OPTION_VAL_BILINEAR_RU "\0"
       "3-point" "\0" OPTION_VAL_3_POINT_RU "\0",
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "filter_exclude_sprite" "\0"
+   "filter_exclude_sprite" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_INFO_0_RU "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_RU "\0"
       "all" "\0" OPTION_VAL_ALL_RU "\0",
-   BEETLE_OPT_PREFIX "filter_exclude_2d_polygon" "\0"
+   "filter_exclude_2d_polygon" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_INFO_0_RU "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_RU "\0"
       "all" "\0" OPTION_VAL_ALL_RU "\0",
-#endif
-#endif
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "adaptive_smoothing" "\0"
+   "adaptive_smoothing" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_INFO_0_RU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "super_sampling" "\0"
+   "super_sampling" "\0"
       BEETLE_OPT_SUPER_SAMPLING_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_SUPER_SAMPLING_INFO_0_RU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "msaa" "\0"
+   "msaa" "\0"
       BEETLE_OPT_MSAA_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_MSAA_INFO_0_RU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "mdec_yuv" "\0"
+   "mdec_yuv" "\0"
       BEETLE_OPT_MDEC_YUV_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_MDEC_YUV_INFO_0_RU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "track_textures" "\0"
+   "track_textures" "\0"
       BEETLE_OPT_TRACK_TEXTURES_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_TRACK_TEXTURES_INFO_0_RU "\0"
       "\1" "\0",
-#ifdef TEXTURE_DUMPING_ENABLED
-   BEETLE_OPT_PREFIX "dump_textures" "\0"
+   "dump_textures" "\0"
       BEETLE_OPT_DUMP_TEXTURES_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_DUMP_TEXTURES_INFO_0_RU "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "replace_textures" "\0"
+   "replace_textures" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_INFO_0_RU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_caching_method" "\0"
+   "hd_caching_method" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_LABEL_RU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "eager" "\0" OPTION_VAL_EAGER_RU "\0",
-   BEETLE_OPT_PREFIX "hd_cache_vram_budget" "\0"
+   "hd_cache_vram_budget" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_INFO_0_RU "\0"
@@ -34973,7 +34403,7 @@ static const char *const option_defs_ru[] = {
       "4096" "\0" OPTION_VAL_4096_RU "\0"
       "6144" "\0" OPTION_VAL_6144_RU "\0"
       "8192" "\0" OPTION_VAL_8192_RU "\0",
-   BEETLE_OPT_PREFIX "hd_cache_ram_budget" "\0"
+   "hd_cache_ram_budget" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_INFO_0_RU "\0"
@@ -34983,15 +34413,14 @@ static const char *const option_defs_ru[] = {
       "2048" "\0" OPTION_VAL_2048_RU "\0"
       "4096" "\0" OPTION_VAL_4096_RU "\0"
       "8192" "\0" OPTION_VAL_8192_RU "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_mode" "\0"
+   "pgxp_mode" "\0"
       BEETLE_OPT_PGXP_MODE_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_MODE_INFO_0_RU "\0"
       "\1" "\0"
       "memory only" "\0" OPTION_VAL_MEMORY_ONLY_RU "\0"
       "memory + CPU" "\0" OPTION_VAL_MEMORY_CPU_RU "\0",
-   BEETLE_OPT_PREFIX "pgxp_2d_tol" "\0"
+   "pgxp_2d_tol" "\0"
       BEETLE_OPT_PGXP_2D_TOL_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_2D_TOL_INFO_0_RU "\0"
@@ -35005,80 +34434,76 @@ static const char *const option_defs_ru[] = {
       "6px" "\0" OPTION_VAL_6PX_RU "\0"
       "7px" "\0" OPTION_VAL_7PX_RU "\0"
       "8px" "\0" OPTION_VAL_8PX_RU "\0",
-   BEETLE_OPT_PREFIX "pgxp_nclip" "\0"
+   "pgxp_nclip" "\0"
       BEETLE_OPT_PGXP_NCLIP_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_NCLIP_INFO_0_RU "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "pgxp_vertex" "\0"
+   "pgxp_vertex" "\0"
       BEETLE_OPT_PGXP_VERTEX_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_VERTEX_INFO_0_RU "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_texture" "\0"
+   "pgxp_texture" "\0"
       BEETLE_OPT_PGXP_TEXTURE_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_TEXTURE_INFO_0_RU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_internal_fps" "\0"
+   "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_RU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_osd" "\0"
+   "display_osd" "\0"
       BEETLE_OPT_DISPLAY_OSD_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_OSD_INFO_0_RU "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "display_vram" "\0"
+   "display_vram" "\0"
       BEETLE_OPT_DISPLAY_VRAM_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_VRAM_INFO_0_RU "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "analog_calibration" "\0"
+   "analog_calibration" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_INFO_0_RU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle" "\0"
+   "analog_toggle" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_INFO_0_RU "\0"
       "\1" "\0"
       "enabled-analog" "\0" OPTION_VAL_ENABLED_ANALOG_RU "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_combo" "\0"
+   "analog_toggle_combo" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_INFO_0_RU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_hold" "\0"
+   "analog_toggle_hold" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_INFO_0_RU "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_RU "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port1" "\0"
+   "enable_multitap_port1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_INFO_0_RU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port2" "\0"
+   "enable_multitap_port2" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_INFO_0_RU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gun_input_mode" "\0"
+   "gun_input_mode" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_INFO_0_RU "\0"
       "\1" "\0"
       "lightgun" "\0" OPTION_VAL_LIGHTGUN_RU "\0"
       "touchscreen" "\0" OPTION_VAL_TOUCHSCREEN_RU "\0",
-   BEETLE_OPT_PREFIX "gun_cursor" "\0"
+   "gun_cursor" "\0"
       BEETLE_OPT_GUN_CURSOR_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_CURSOR_INFO_0_RU "\0"
@@ -35086,7 +34511,7 @@ static const char *const option_defs_ru[] = {
       "off" "\0" "disabled" "\0"
       "cross" "\0" OPTION_VAL_CROSS_RU "\0"
       "dot" "\0" OPTION_VAL_DOT_RU "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_INFO_0_RU "\0"
@@ -35101,7 +34526,7 @@ static const char *const option_defs_ru[] = {
       "purple" "\0" OPTION_VAL_PURPLE_RU "\0"
       "black" "\0" OPTION_VAL_BLACK_RU "\0"
       "white" "\0" OPTION_VAL_WHITE_RU "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_INFO_0_RU "\0"
@@ -35116,12 +34541,12 @@ static const char *const option_defs_ru[] = {
       "purple" "\0" OPTION_VAL_PURPLE_RU "\0"
       "black" "\0" OPTION_VAL_BLACK_RU "\0"
       "white" "\0" OPTION_VAL_WHITE_RU "\0",
-   BEETLE_OPT_PREFIX "mouse_sensitivity" "\0"
+   "mouse_sensitivity" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_INFO_0_RU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_INFO_0_RU "\0"
@@ -35129,96 +34554,94 @@ static const char *const option_defs_ru[] = {
       "linear" "\0" OPTION_VAL_LINEAR_RU "\0"
       "quadratic" "\0" OPTION_VAL_QUADRATIC_RU "\0"
       "cubic" "\0" OPTION_VAL_CUBIC_RU "\0",
-   BEETLE_OPT_PREFIX "negcon_deadzone" "\0"
+   "negcon_deadzone" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_INFO_0_RU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "use_mednafen_memcard0_method" "\0"
+   "use_mednafen_memcard0_method" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_INFO_0_RU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_memcard1" "\0"
+   "enable_memcard1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_INFO_0_RU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "shared_memory_cards" "\0"
+   "shared_memory_cards" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_INFO_0_RU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "memcard_left_index" "\0"
+   "memcard_left_index" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_INFO_0_RU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "memcard_right_index" "\0"
+   "memcard_right_index" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_INFO_0_RU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       BEETLE_OPT_LINE_RENDER_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_LINE_RENDER_INFO_0_RU "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_RU "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_RU "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack" "\0"
+   "widescreen_hack" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_INFO_0_RU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack_aspect_ratio" "\0"
+   "widescreen_hack_aspect_ratio" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_RU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "spu_silent_voice" "\0"
+   "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_INFO_0_RU "\0"
       "\1" "\0",
-#if defined(HAVE_LIGHTREC)
-   BEETLE_OPT_PREFIX "cpu_dynarec" "\0"
+   "cpu_dynarec" "\0"
       BEETLE_OPT_CPU_DYNAREC_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_DYNAREC_INFO_0_RU "\0"
       "\1" "\0"
       "execute" "\0" OPTION_VAL_EXECUTE_RU "\0"
       "run_interpreter" "\0" OPTION_VAL_RUN_INTERPRETER_RU "\0",
-   BEETLE_OPT_PREFIX "dynarec_invalidate" "\0"
+   "dynarec_invalidate" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_INFO_0_RU "\0"
       "\1" "\0"
       "full" "\0" OPTION_VAL_FULL_RU "\0"
       "dma" "\0" OPTION_VAL_DMA_RU "\0",
-   BEETLE_OPT_PREFIX "dynarec_op_cycles" "\0"
+   "dynarec_op_cycles" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_INFO_0_RU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "dynarec_eventcycles" "\0"
+   "dynarec_eventcycles" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_INFO_0_RU "\0"
       "\1" "\0"
       "128" "\0" OPTION_VAL_128_RU "\0",
-   BEETLE_OPT_PREFIX "dynarec_spu_samples" "\0"
+   "dynarec_spu_samples" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_INFO_0_RU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "dynarec_spgp_opt" "\0"
+   "dynarec_spgp_opt" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_INFO_0_RU "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "core_timing_fps" "\0"
+   "core_timing_fps" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_INFO_0_RU "\0"
@@ -35226,7 +34649,7 @@ static const char *const option_defs_ru[] = {
       "auto_toggle" "\0" OPTION_VAL_AUTO_TOGGLE_RU "\0"
       "force_progressive" "\0" OPTION_VAL_FORCE_PROGRESSIVE_RU "\0"
       "force_interlaced" "\0" OPTION_VAL_FORCE_INTERLACED_RU "\0",
-   BEETLE_OPT_PREFIX "deinterlacer" "\0"
+   "deinterlacer" "\0"
       BEETLE_OPT_DEINTERLACER_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_DEINTERLACER_INFO_0_RU "\0"
@@ -35234,17 +34657,17 @@ static const char *const option_defs_ru[] = {
       "bob_offset" "\0" OPTION_VAL_BOB_OFFSET_RU "\0"
       "fastmad" "\0" OPTION_VAL_FASTMAD_RU "\0"
       "off" "\0" "Off" "\0",
-   BEETLE_OPT_PREFIX "frame_duping" "\0"
+   "frame_duping" "\0"
       BEETLE_OPT_FRAME_DUPING_LABEL_RU "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pal_video_timing_override" "\0"
+   "pal_video_timing_override" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_INFO_0_RU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "aspect_ratio" "\0"
+   "aspect_ratio" "\0"
       BEETLE_OPT_ASPECT_RATIO_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_ASPECT_RATIO_INFO_0_RU "\0"
@@ -35253,7 +34676,7 @@ static const char *const option_defs_ru[] = {
       "uncorrected" "\0" OPTION_VAL_UNCORRECTED_RU "\0"
       "4:3" "\0" OPTION_VAL_4_3_RU "\0"
       "ntsc" "\0" OPTION_VAL_NTSC_RU "\0",
-   BEETLE_OPT_PREFIX "crop_overscan" "\0"
+   "crop_overscan" "\0"
       BEETLE_OPT_CROP_OVERSCAN_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_CROP_OVERSCAN_INFO_0_RU "\0"
@@ -35261,7 +34684,7 @@ static const char *const option_defs_ru[] = {
       "disabled" "\0" "Disabled" "\0"
       "static" "\0" OPTION_VAL_STATIC_RU "\0"
       "smart" "\0" OPTION_VAL_SMART_RU "\0",
-   BEETLE_OPT_PREFIX "image_crop" "\0"
+   "image_crop" "\0"
       BEETLE_OPT_IMAGE_CROP_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_CROP_INFO_0_RU "\0"
@@ -35287,37 +34710,35 @@ static const char *const option_defs_ru[] = {
       "18px" "\0" OPTION_VAL_18PX_RU "\0"
       "19px" "\0" OPTION_VAL_19PX_RU "\0"
       "20px" "\0" OPTION_VAL_20PX_RU "\0",
-   BEETLE_OPT_PREFIX "image_offset" "\0"
+   "image_offset" "\0"
       BEETLE_OPT_IMAGE_OFFSET_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_INFO_0_RU "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "image_offset_cycles" "\0"
+   "image_offset_cycles" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_INFO_0_RU "\0"
       "\1" "\0"
       "0" "\0" "0" "\0",
-#endif
-   BEETLE_OPT_PREFIX "initial_scanline" "\0"
+   "initial_scanline" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_INFO_0_RU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "last_scanline" "\0"
+   "last_scanline" "\0"
       BEETLE_OPT_LAST_SCANLINE_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_INFO_0_RU "\0"
       "\1" "\0"
       "239" "\0" OPTION_VAL_239_RU "\0",
-   BEETLE_OPT_PREFIX "initial_scanline_pal" "\0"
+   "initial_scanline_pal" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_INFO_0_RU "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "last_scanline_pal" "\0"
+   "last_scanline_pal" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_LABEL_RU "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_INFO_0_RU "\0"
@@ -35985,25 +35406,24 @@ struct retro_core_option_v2_category option_cats_sk[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_sk[] = {
-   BEETLE_OPT_PREFIX "cpu_freq_scale" "\0"
+   "cpu_freq_scale" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_INFO_0_SK "\0"
       "\1" "\0"
       "100%" "\0" OPTION_VAL_100_SK "\0",
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_INFO_0_SK "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_SK "\0",
-   BEETLE_OPT_PREFIX "gte_overclock" "\0"
+   "gte_overclock" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_INFO_0_SK "\0"
       "\1" "\0",
-#ifndef EMSCRIPTEN
-   BEETLE_OPT_PREFIX "cd_access_method" "\0"
+   "cd_access_method" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_INFO_0_SK "\0"
@@ -36011,24 +35431,23 @@ static const char *const option_defs_sk[] = {
       "sync" "\0" OPTION_VAL_SYNC_SK "\0"
       "async" "\0" OPTION_VAL_ASYNC_SK "\0"
       "precache" "\0" OPTION_VAL_PRECACHE_SK "\0",
-#endif
-   BEETLE_OPT_PREFIX "cd_fastload" "\0"
+   "cd_fastload" "\0"
       BEETLE_OPT_CD_FASTLOAD_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_CD_FASTLOAD_INFO_0_SK "\0"
       "\1" "\0"
       "2x(native)" "\0" OPTION_VAL_2X_NATIVE_SK "\0",
-   BEETLE_OPT_PREFIX "skip_bios" "\0"
+   "skip_bios" "\0"
       BEETLE_OPT_SKIP_BIOS_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_SKIP_BIOS_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "override_bios" "\0"
+   "override_bios" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       BEETLE_OPT_REGION_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_REGION_INFO_0_SK "\0"
@@ -36036,32 +35455,27 @@ static const char *const option_defs_sk[] = {
       "ntsc-j" "\0" OPTION_VAL_NTSC_J_SK "\0"
       "ntsc-u" "\0" OPTION_VAL_NTSC_U_SK "\0"
       "pal" "\0" OPTION_VAL_PAL_SK "\0",
-   BEETLE_OPT_PREFIX "internal_resolution" "\0"
+   "internal_resolution" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_INFO_0_SK "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_SK "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "renderer" "\0"
+   "renderer" "\0"
       BEETLE_OPT_RENDERER_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_RENDERER_INFO_0_SK "\0"
       "\1" "\0"
       "hardware" "\0" OPTION_VAL_HARDWARE_SK "\0"
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
       "hardware_gl" "\0" OPTION_VAL_HARDWARE_GL_SK "\0"
-#endif
-#if defined(HAVE_VULKAN)
       "hardware_vk" "\0" OPTION_VAL_HARDWARE_VK_SK "\0"
-#endif
       "software" "\0" OPTION_VAL_SOFTWARE_SK "\0",
-   BEETLE_OPT_PREFIX "renderer_software_fb" "\0"
+   "renderer_software_fb" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gpu_thread" "\0"
+   "gpu_thread" "\0"
       BEETLE_OPT_GPU_THREAD_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_THREAD_INFO_0_SK "\0"
@@ -36072,7 +35486,7 @@ static const char *const option_defs_sk[] = {
       "4" "\0" OPTION_VAL_4_SK "\0"
       "6" "\0" OPTION_VAL_6_SK "\0"
       "8" "\0" OPTION_VAL_8_SK "\0",
-   BEETLE_OPT_PREFIX "color_format" "\0"
+   "color_format" "\0"
       BEETLE_OPT_COLOR_FORMAT_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_COLOR_FORMAT_INFO_0_SK "\0"
@@ -36080,7 +35494,7 @@ static const char *const option_defs_sk[] = {
       "24bit" "\0" OPTION_VAL_24BIT_SK "\0"
       "30bit_hdr" "\0" OPTION_VAL_30BIT_HDR_SK "\0"
       "64bit_scrgb" "\0" OPTION_VAL_64BIT_SCRGB_SK "\0",
-   BEETLE_OPT_PREFIX "hdr_display_transform" "\0"
+   "hdr_display_transform" "\0"
       BEETLE_OPT_HDR_DISPLAY_TRANSFORM_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_DISPLAY_TRANSFORM_INFO_0_SK "\0"
@@ -36099,7 +35513,7 @@ static const char *const option_defs_sk[] = {
       "tumblin" "\0" OPTION_VAL_TUMBLIN_SK "\0"
       "ward" "\0" OPTION_VAL_WARD_SK "\0"
       "schlick" "\0" OPTION_VAL_SCHLICK_SK "\0",
-   BEETLE_OPT_PREFIX "hdr_peak" "\0"
+   "hdr_peak" "\0"
       BEETLE_OPT_HDR_PEAK_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_PEAK_INFO_0_SK "\0"
@@ -36112,7 +35526,7 @@ static const char *const option_defs_sk[] = {
       "1500" "\0" OPTION_VAL_1500_SK "\0"
       "2000" "\0" OPTION_VAL_2000_SK "\0"
       "4000" "\0" OPTION_VAL_4000_SK "\0",
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       BEETLE_OPT_HDR_EXPANSION_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_EXPANSION_INFO_0_SK "\0"
@@ -36120,12 +35534,12 @@ static const char *const option_defs_sk[] = {
       "disabled" "\0" OPTION_VAL_DISABLED_SK "\0"
       "inverse" "\0" OPTION_VAL_INVERSE_SK "\0"
       "hue" "\0" OPTION_VAL_HUE_SK "\0",
-   BEETLE_OPT_PREFIX "hdr_highlight_hue" "\0"
+   "hdr_highlight_hue" "\0"
       BEETLE_OPT_HDR_HIGHLIGHT_HUE_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_HIGHLIGHT_HUE_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hdr_aces2_surround" "\0"
+   "hdr_aces2_surround" "\0"
       BEETLE_OPT_HDR_ACES2_SURROUND_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_ACES2_SURROUND_INFO_0_SK "\0"
@@ -36133,7 +35547,7 @@ static const char *const option_defs_sk[] = {
       "dark" "\0" OPTION_VAL_DARK_SK "\0"
       "dim" "\0" OPTION_VAL_DIM_SK "\0"
       "average" "\0" OPTION_VAL_AVERAGE_SK "\0",
-   BEETLE_OPT_PREFIX "hdr_aces2_gamut" "\0"
+   "hdr_aces2_gamut" "\0"
       BEETLE_OPT_HDR_ACES2_GAMUT_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_ACES2_GAMUT_INFO_0_SK "\0"
@@ -36142,14 +35556,14 @@ static const char *const option_defs_sk[] = {
       "rec2020" "\0" OPTION_VAL_REC2020_SK "\0"
       "p3" "\0" OPTION_VAL_P3_SK "\0"
       "rec709" "\0" OPTION_VAL_REC709_SK "\0",
-   BEETLE_OPT_PREFIX "hdr_agx_look" "\0"
+   "hdr_agx_look" "\0"
       BEETLE_OPT_HDR_AGX_LOOK_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_AGX_LOOK_INFO_0_SK "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_SK "\0"
       "punchy" "\0" OPTION_VAL_PUNCHY_SK "\0",
-   BEETLE_OPT_PREFIX "hdr_gt_toe" "\0"
+   "hdr_gt_toe" "\0"
       BEETLE_OPT_HDR_GT_TOE_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_GT_TOE_INFO_0_SK "\0"
@@ -36159,7 +35573,7 @@ static const char *const option_defs_sk[] = {
       "0.22" "\0" OPTION_VAL_0_22_SK "\0"
       "0.30" "\0" OPTION_VAL_0_30_SK "\0"
       "0.40" "\0" OPTION_VAL_0_40_SK "\0",
-   BEETLE_OPT_PREFIX "hdr_gt_linear" "\0"
+   "hdr_gt_linear" "\0"
       BEETLE_OPT_HDR_GT_LINEAR_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_GT_LINEAR_INFO_0_SK "\0"
@@ -36168,7 +35582,7 @@ static const char *const option_defs_sk[] = {
       "0.30" "\0" OPTION_VAL_0_30_SK "\0"
       "0.40" "\0" OPTION_VAL_0_40_BEETLE_OPT_HDR_GT_LINEAR_SK "\0"
       "0.70" "\0" OPTION_VAL_0_70_SK "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_contrast" "\0"
+   "hdr_filmiclog_contrast" "\0"
       BEETLE_OPT_HDR_FILMICLOG_CONTRAST_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_FILMICLOG_CONTRAST_INFO_0_SK "\0"
@@ -36180,7 +35594,7 @@ static const char *const option_defs_sk[] = {
       "medhigh" "\0" OPTION_VAL_MEDHIGH_SK "\0"
       "high" "\0" OPTION_VAL_HIGH_SK "\0"
       "veryhigh" "\0" OPTION_VAL_VERYHIGH_SK "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_range" "\0"
+   "hdr_filmiclog_range" "\0"
       BEETLE_OPT_HDR_FILMICLOG_RANGE_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_FILMICLOG_RANGE_INFO_0_SK "\0"
@@ -36189,7 +35603,7 @@ static const char *const option_defs_sk[] = {
       "6" "\0" OPTION_VAL_6_BEETLE_OPT_HDR_FILMICLOG_RANGE_SK "\0"
       "8" "\0" OPTION_VAL_8_BEETLE_OPT_HDR_FILMICLOG_RANGE_SK "\0"
       "10" "\0" OPTION_VAL_10_SK "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom" "\0"
+   "hdr_bloom" "\0"
       BEETLE_OPT_HDR_BLOOM_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_INFO_0_SK "\0"
@@ -36197,14 +35611,14 @@ static const char *const option_defs_sk[] = {
       "subtle" "\0" OPTION_VAL_SUBTLE_SK "\0"
       "standard" "\0" OPTION_VAL_STANDARD_SK "\0"
       "intense" "\0" OPTION_VAL_INTENSE_SK "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_select" "\0"
+   "hdr_bloom_select" "\0"
       BEETLE_OPT_HDR_BLOOM_SELECT_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_SELECT_INFO_0_SK "\0"
       "\1" "\0"
       "classic" "\0" OPTION_VAL_CLASSIC_SK "\0"
       "knee" "\0" OPTION_VAL_KNEE_SK "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_range" "\0"
+   "hdr_bloom_range" "\0"
       BEETLE_OPT_HDR_BLOOM_RANGE_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_RANGE_INFO_0_SK "\0"
@@ -36212,19 +35626,19 @@ static const char *const option_defs_sk[] = {
       "standard" "\0" OPTION_VAL_STANDARD_BEETLE_OPT_HDR_BLOOM_RANGE_SK "\0"
       "wide" "\0" OPTION_VAL_WIDE_SK "\0"
       "widest" "\0" OPTION_VAL_WIDEST_SK "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_convolution" "\0"
+   "hdr_bloom_convolution" "\0"
       BEETLE_OPT_HDR_BLOOM_CONVOLUTION_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_CONVOLUTION_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hdr_halation" "\0"
+   "hdr_halation" "\0"
       BEETLE_OPT_HDR_HALATION_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_HALATION_INFO_0_SK "\0"
       "\1" "\0"
       "subtle" "\0" OPTION_VAL_SUBTLE_SK "\0"
       "strong" "\0" OPTION_VAL_STRONG_SK "\0",
-   BEETLE_OPT_PREFIX "hdr_chromatic" "\0"
+   "hdr_chromatic" "\0"
       BEETLE_OPT_HDR_CHROMATIC_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_CHROMATIC_INFO_0_SK "\0"
@@ -36232,12 +35646,12 @@ static const char *const option_defs_sk[] = {
       "subtle" "\0" OPTION_VAL_SUBTLE_SK "\0"
       "strong" "\0" OPTION_VAL_STRONG_SK "\0"
       "heavy" "\0" OPTION_VAL_HEAVY_SK "\0",
-   BEETLE_OPT_PREFIX "hdr_post_compact" "\0"
+   "hdr_post_compact" "\0"
       BEETLE_OPT_HDR_POST_COMPACT_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_POST_COMPACT_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "src_primaries" "\0"
+   "src_primaries" "\0"
       BEETLE_OPT_SRC_PRIMARIES_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_SRC_PRIMARIES_INFO_0_SK "\0"
@@ -36245,7 +35659,7 @@ static const char *const option_defs_sk[] = {
       "off" "\0" OPTION_VAL_OFF_SK "\0"
       "auto" "\0" OPTION_VAL_AUTO_BEETLE_OPT_SRC_PRIMARIES_SK "\0"
       "ntsc1953" "\0" OPTION_VAL_NTSC1953_SK "\0",
-   BEETLE_OPT_PREFIX "black_setup" "\0"
+   "black_setup" "\0"
       BEETLE_OPT_BLACK_SETUP_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_BLACK_SETUP_INFO_0_SK "\0"
@@ -36253,7 +35667,7 @@ static const char *const option_defs_sk[] = {
       "off" "\0" OPTION_VAL_OFF_BEETLE_OPT_BLACK_SETUP_SK "\0"
       "lifted" "\0" OPTION_VAL_LIFTED_SK "\0"
       "crushed" "\0" OPTION_VAL_CRUSHED_SK "\0",
-   BEETLE_OPT_PREFIX "phase_error" "\0"
+   "phase_error" "\0"
       BEETLE_OPT_PHASE_ERROR_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_PHASE_ERROR_INFO_0_SK "\0"
@@ -36263,56 +35677,50 @@ static const char *const option_defs_sk[] = {
       "10" "\0" OPTION_VAL_10_BEETLE_OPT_PHASE_ERROR_SK "\0"
       "25" "\0" OPTION_VAL_25_SK "\0"
       "45" "\0" OPTION_VAL_45_SK "\0",
-   BEETLE_OPT_PREFIX "video_cable" "\0"
+   "video_cable" "\0"
       BEETLE_OPT_VIDEO_CABLE_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_VIDEO_CABLE_INFO_0_SK "\0"
       "\1" "\0"
       "off" "\0" OPTION_VAL_OFF_BEETLE_OPT_VIDEO_CABLE_SK "\0"
       "composite" "\0" OPTION_VAL_COMPOSITE_SK "\0",
-   BEETLE_OPT_PREFIX "hdr_sdr_gamma" "\0"
+   "hdr_sdr_gamma" "\0"
       BEETLE_OPT_HDR_SDR_GAMMA_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_SDR_GAMMA_INFO_0_SK "\0"
       "\1" "\0"
       "srgb" "\0" OPTION_VAL_SRGB_SK "\0",
-   BEETLE_OPT_PREFIX "hdr_overbright" "\0"
+   "hdr_overbright" "\0"
       BEETLE_OPT_HDR_OVERBRIGHT_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_OVERBRIGHT_INFO_0_SK "\0"
       "\1" "\0"
       "clamped" "\0" OPTION_VAL_CLAMPED_SK "\0"
       "hot" "\0" OPTION_VAL_HOT_SK "\0",
-   BEETLE_OPT_PREFIX "hdr_multipass" "\0"
+   "hdr_multipass" "\0"
       BEETLE_OPT_HDR_MULTIPASS_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_MULTIPASS_INFO_0_SK "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "depth" "\0"
+   "depth" "\0"
       BEETLE_OPT_DEPTH_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_DEPTH_INFO_0_SK "\0"
       "\1" "\0"
       "native" "\0" OPTION_VAL_NATIVE_SK "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       BEETLE_OPT_DITHER_MODE_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_DITHER_MODE_INFO_0_SK "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_SK "\0"
       "internal resolution" "\0" OPTION_VAL_INTERNAL_RESOLUTION_SK "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "scaled_uv_offset" "\0"
+   "scaled_uv_offset" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_INFO_0_SK "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       BEETLE_OPT_FILTER_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_INFO_0_SK "\0"
@@ -36320,56 +35728,51 @@ static const char *const option_defs_sk[] = {
       "nearest" "\0" OPTION_VAL_NEAREST_SK "\0"
       "bilinear" "\0" OPTION_VAL_BILINEAR_SK "\0"
       "3-point" "\0" OPTION_VAL_3_POINT_SK "\0",
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "filter_exclude_sprite" "\0"
+   "filter_exclude_sprite" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_INFO_0_SK "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_SK "\0"
       "all" "\0" OPTION_VAL_ALL_SK "\0",
-   BEETLE_OPT_PREFIX "filter_exclude_2d_polygon" "\0"
+   "filter_exclude_2d_polygon" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_INFO_0_SK "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_SK "\0"
       "all" "\0" OPTION_VAL_ALL_SK "\0",
-#endif
-#endif
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "adaptive_smoothing" "\0"
+   "adaptive_smoothing" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "super_sampling" "\0"
+   "super_sampling" "\0"
       BEETLE_OPT_SUPER_SAMPLING_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_SUPER_SAMPLING_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "msaa" "\0"
+   "msaa" "\0"
       BEETLE_OPT_MSAA_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_MSAA_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "mdec_yuv" "\0"
+   "mdec_yuv" "\0"
       BEETLE_OPT_MDEC_YUV_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_MDEC_YUV_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "track_textures" "\0"
+   "track_textures" "\0"
       BEETLE_OPT_TRACK_TEXTURES_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_TRACK_TEXTURES_INFO_0_SK "\0"
       "\1" "\0",
-#ifdef TEXTURE_DUMPING_ENABLED
-   BEETLE_OPT_PREFIX "dump_textures" "\0"
+   "dump_textures" "\0"
       BEETLE_OPT_DUMP_TEXTURES_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_DUMP_TEXTURES_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_dump_mode" "\0"
+   "hd_dump_mode" "\0"
       BEETLE_OPT_HD_DUMP_MODE_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_HD_DUMP_MODE_INFO_0_SK "\0"
@@ -36377,13 +35780,12 @@ static const char *const option_defs_sk[] = {
       "upload_rect" "\0" OPTION_VAL_UPLOAD_RECT_SK "\0"
       "page_aligned" "\0" OPTION_VAL_PAGE_ALIGNED_SK "\0"
       "both" "\0" OPTION_VAL_BOTH_SK "\0",
-#endif
-   BEETLE_OPT_PREFIX "replace_textures" "\0"
+   "replace_textures" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "texture_directory" "\0"
+   "texture_directory" "\0"
       BEETLE_OPT_TEXTURE_DIRECTORY_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_TEXTURE_DIRECTORY_INFO_0_SK "\0"
@@ -36391,24 +35793,24 @@ static const char *const option_defs_sk[] = {
       "content" "\0" OPTION_VAL_CONTENT_SK "\0"
       "system" "\0" OPTION_VAL_SYSTEM_SK "\0"
       "save" "\0" OPTION_VAL_SAVE_SK "\0",
-   BEETLE_OPT_PREFIX "hd_replacement_mode" "\0"
+   "hd_replacement_mode" "\0"
       BEETLE_OPT_HD_REPLACEMENT_MODE_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_HD_REPLACEMENT_MODE_INFO_0_SK "\0"
       "\1" "\0"
       "upload_rect" "\0" OPTION_VAL_UPLOAD_RECT_SK "\0"
       "page_aligned" "\0" OPTION_VAL_PAGE_ALIGNED_SK "\0",
-   BEETLE_OPT_PREFIX "hd_replacement_fallback" "\0"
+   "hd_replacement_fallback" "\0"
       BEETLE_OPT_HD_REPLACEMENT_FALLBACK_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_HD_REPLACEMENT_FALLBACK_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "reduce_palette_range" "\0"
+   "reduce_palette_range" "\0"
       BEETLE_OPT_REDUCE_PALETTE_RANGE_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_REDUCE_PALETTE_RANGE_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_caching_method" "\0"
+   "hd_caching_method" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_INFO_0_SK "\0"
@@ -36416,81 +35818,76 @@ static const char *const option_defs_sk[] = {
       "eager" "\0" OPTION_VAL_EAGER_SK "\0"
       "lazy" "\0" OPTION_VAL_LAZY_SK "\0"
       "lazy_sync" "\0" OPTION_VAL_LAZY_SYNC_SK "\0",
-   BEETLE_OPT_PREFIX "hd_cache_vram_budget" "\0"
+   "hd_cache_vram_budget" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_INFO_0_SK "\0"
       "\1" "\0"
       "1536" "\0" OPTION_VAL_1536_SK "\0",
-   BEETLE_OPT_PREFIX "hd_cache_ram_budget" "\0"
+   "hd_cache_ram_budget" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_INFO_0_SK "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_mode" "\0"
+   "pgxp_mode" "\0"
       BEETLE_OPT_PGXP_MODE_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_MODE_INFO_0_SK "\0"
       "\1" "\0"
       "memory only" "\0" OPTION_VAL_MEMORY_ONLY_SK "\0"
       "memory + CPU" "\0" OPTION_VAL_MEMORY_CPU_SK "\0",
-   BEETLE_OPT_PREFIX "pgxp_2d_tol" "\0"
+   "pgxp_2d_tol" "\0"
       BEETLE_OPT_PGXP_2D_TOL_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_2D_TOL_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pgxp_nclip" "\0"
+   "pgxp_nclip" "\0"
       BEETLE_OPT_PGXP_NCLIP_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_NCLIP_INFO_0_SK "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "pgxp_vertex" "\0"
+   "pgxp_vertex" "\0"
       BEETLE_OPT_PGXP_VERTEX_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_VERTEX_INFO_0_SK "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_texture" "\0"
+   "pgxp_texture" "\0"
       BEETLE_OPT_PGXP_TEXTURE_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_TEXTURE_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_internal_fps" "\0"
+   "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_osd" "\0"
+   "display_osd" "\0"
       BEETLE_OPT_DISPLAY_OSD_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_OSD_INFO_0_SK "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "display_vram" "\0"
+   "display_vram" "\0"
       BEETLE_OPT_DISPLAY_VRAM_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_VRAM_INFO_0_SK "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "analog_calibration" "\0"
+   "analog_calibration" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle" "\0"
+   "analog_toggle" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_INFO_0_SK "\0"
       "\1" "\0"
       "enabled-analog" "\0" OPTION_VAL_ENABLED_ANALOG_SK "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_combo" "\0"
+   "analog_toggle_combo" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_hold" "\0"
+   "analog_toggle_hold" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_INFO_0_SK "\0"
@@ -36501,24 +35898,24 @@ static const char *const option_defs_sk[] = {
       "3" "\0" OPTION_VAL_3_BEETLE_OPT_ANALOG_TOGGLE_HOLD_SK "\0"
       "4" "\0" OPTION_VAL_4_BEETLE_OPT_ANALOG_TOGGLE_HOLD_SK "\0"
       "5" "\0" OPTION_VAL_5_BEETLE_OPT_ANALOG_TOGGLE_HOLD_SK "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port1" "\0"
+   "enable_multitap_port1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port2" "\0"
+   "enable_multitap_port2" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gun_input_mode" "\0"
+   "gun_input_mode" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_INFO_0_SK "\0"
       "\1" "\0"
       "lightgun" "\0" OPTION_VAL_LIGHTGUN_SK "\0"
       "touchscreen" "\0" OPTION_VAL_TOUCHSCREEN_SK "\0",
-   BEETLE_OPT_PREFIX "gun_cursor" "\0"
+   "gun_cursor" "\0"
       BEETLE_OPT_GUN_CURSOR_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_CURSOR_INFO_0_SK "\0"
@@ -36526,7 +35923,7 @@ static const char *const option_defs_sk[] = {
       "off" "\0" "disabled" "\0"
       "cross" "\0" OPTION_VAL_CROSS_SK "\0"
       "dot" "\0" OPTION_VAL_DOT_SK "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_INFO_0_SK "\0"
@@ -36541,7 +35938,7 @@ static const char *const option_defs_sk[] = {
       "purple" "\0" OPTION_VAL_PURPLE_SK "\0"
       "black" "\0" OPTION_VAL_BLACK_SK "\0"
       "white" "\0" OPTION_VAL_WHITE_SK "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_INFO_0_SK "\0"
@@ -36556,12 +35953,12 @@ static const char *const option_defs_sk[] = {
       "purple" "\0" OPTION_VAL_PURPLE_SK "\0"
       "black" "\0" OPTION_VAL_BLACK_SK "\0"
       "white" "\0" OPTION_VAL_WHITE_SK "\0",
-   BEETLE_OPT_PREFIX "mouse_sensitivity" "\0"
+   "mouse_sensitivity" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_INFO_0_SK "\0"
@@ -36569,62 +35966,61 @@ static const char *const option_defs_sk[] = {
       "linear" "\0" OPTION_VAL_LINEAR_SK "\0"
       "quadratic" "\0" OPTION_VAL_QUADRATIC_SK "\0"
       "cubic" "\0" OPTION_VAL_CUBIC_SK "\0",
-   BEETLE_OPT_PREFIX "negcon_deadzone" "\0"
+   "negcon_deadzone" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "use_mednafen_memcard0_method" "\0"
+   "use_mednafen_memcard0_method" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_memcard1" "\0"
+   "enable_memcard1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "shared_memory_cards" "\0"
+   "shared_memory_cards" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "memcard_left_index" "\0"
+   "memcard_left_index" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_INFO_0_SK "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_SK "\0",
-   BEETLE_OPT_PREFIX "memcard_right_index" "\0"
+   "memcard_right_index" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_INFO_0_SK "\0"
       "\1" "\0"
       "1" "\0" OPTION_VAL_1_BEETLE_OPT_MEMCARD_RIGHT_INDEX_SK "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       BEETLE_OPT_LINE_RENDER_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_LINE_RENDER_INFO_0_SK "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_SK "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_SK "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack" "\0"
+   "widescreen_hack" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack_aspect_ratio" "\0"
+   "widescreen_hack_aspect_ratio" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "spu_silent_voice" "\0"
+   "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_INFO_0_SK "\0"
       "\1" "\0",
-#if defined(HAVE_LIGHTREC)
-   BEETLE_OPT_PREFIX "cpu_dynarec" "\0"
+   "cpu_dynarec" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_DYNAREC_INFO_0_SK "\0"
@@ -36632,46 +36028,45 @@ static const char *const option_defs_sk[] = {
       "disabled" "\0" OPTION_VAL_DISABLED_BEETLE_OPT_CPU_DYNAREC_SK "\0"
       "execute" "\0" OPTION_VAL_EXECUTE_SK "\0"
       "run_interpreter" "\0" OPTION_VAL_RUN_INTERPRETER_SK "\0",
-   BEETLE_OPT_PREFIX "dynarec_invalidate" "\0"
+   "dynarec_invalidate" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_INFO_0_SK "\0"
       "\1" "\0"
       "full" "\0" OPTION_VAL_FULL_SK "\0"
       "dma" "\0" OPTION_VAL_DMA_SK "\0",
-   BEETLE_OPT_PREFIX "dynarec_op_cycles" "\0"
+   "dynarec_op_cycles" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_INFO_0_SK "\0"
       "\1" "\0"
       "2" "\0" OPTION_VAL_2_BEETLE_OPT_DYNAREC_OP_CYCLES_SK "\0"
       "1" "\0" OPTION_VAL_1_BEETLE_OPT_DYNAREC_OP_CYCLES_SK "\0",
-   BEETLE_OPT_PREFIX "dynarec_eventcycles" "\0"
+   "dynarec_eventcycles" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_INFO_0_SK "\0"
       "\1" "\0"
       "128" "\0" OPTION_VAL_128_SK "\0",
-   BEETLE_OPT_PREFIX "dynarec_spu_samples" "\0"
+   "dynarec_spu_samples" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_INFO_0_SK "\0"
       "\1" "\0"
       "1" "\0" OPTION_VAL_1_BEETLE_OPT_MEMCARD_RIGHT_INDEX_SK "\0",
-   BEETLE_OPT_PREFIX "dynarec_spgp_opt" "\0"
+   "dynarec_spgp_opt" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_INFO_0_SK "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "compatibility_settings" "\0"
+   "compatibility_settings" "\0"
       BEETLE_OPT_COMPATIBILITY_SETTINGS_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_COMPATIBILITY_SETTINGS_INFO_0_SK "\0"
       "\1" "\0"
       "enabled" "\0" OPTION_VAL_ENABLED_SK "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_BEETLE_OPT_COMPATIBILITY_SETTINGS_SK "\0",
-   BEETLE_OPT_PREFIX "core_timing_fps" "\0"
+   "core_timing_fps" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_INFO_0_SK "\0"
@@ -36679,24 +36074,24 @@ static const char *const option_defs_sk[] = {
       "auto_toggle" "\0" OPTION_VAL_AUTO_TOGGLE_SK "\0"
       "force_progressive" "\0" OPTION_VAL_FORCE_PROGRESSIVE_SK "\0"
       "force_interlaced" "\0" OPTION_VAL_FORCE_INTERLACED_SK "\0",
-   BEETLE_OPT_PREFIX "deinterlacer" "\0"
+   "deinterlacer" "\0"
       BEETLE_OPT_DEINTERLACER_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_DEINTERLACER_INFO_0_SK "\0"
       "\1" "\0"
       "weave" "\0" OPTION_VAL_WEAVE_SK "\0"
       "off" "\0" "Off" "\0",
-   BEETLE_OPT_PREFIX "frame_duping" "\0"
+   "frame_duping" "\0"
       BEETLE_OPT_FRAME_DUPING_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_FRAME_DUPING_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pal_video_timing_override" "\0"
+   "pal_video_timing_override" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_INFO_0_SK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "aspect_ratio" "\0"
+   "aspect_ratio" "\0"
       BEETLE_OPT_ASPECT_RATIO_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_ASPECT_RATIO_INFO_0_SK "\0"
@@ -36706,7 +36101,7 @@ static const char *const option_defs_sk[] = {
       "4:3" "\0" OPTION_VAL_4_3_SK "\0"
       "ntsc" "\0" OPTION_VAL_NTSC_SK "\0"
       "16:9" "\0" OPTION_VAL_16_9_BEETLE_OPT_ASPECT_RATIO_SK "\0",
-   BEETLE_OPT_PREFIX "crop_overscan" "\0"
+   "crop_overscan" "\0"
       BEETLE_OPT_CROP_OVERSCAN_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_CROP_OVERSCAN_INFO_0_SK "\0"
@@ -36714,45 +36109,43 @@ static const char *const option_defs_sk[] = {
       "disabled" "\0" "Disabled" "\0"
       "static" "\0" OPTION_VAL_STATIC_SK "\0"
       "smart" "\0" OPTION_VAL_SMART_SK "\0",
-   BEETLE_OPT_PREFIX "image_crop" "\0"
+   "image_crop" "\0"
       BEETLE_OPT_IMAGE_CROP_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_CROP_INFO_0_SK "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-   BEETLE_OPT_PREFIX "image_offset" "\0"
+   "image_offset" "\0"
       BEETLE_OPT_IMAGE_OFFSET_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_INFO_0_SK "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "image_offset_cycles" "\0"
+   "image_offset_cycles" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_INFO_0_SK "\0"
       "\1" "\0"
       "0" "\0" "0" "\0",
-#endif
-   BEETLE_OPT_PREFIX "initial_scanline" "\0"
+   "initial_scanline" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_INFO_0_SK "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_SK "\0",
-   BEETLE_OPT_PREFIX "last_scanline" "\0"
+   "last_scanline" "\0"
       BEETLE_OPT_LAST_SCANLINE_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_INFO_0_SK "\0"
       "\1" "\0"
       "239" "\0" OPTION_VAL_239_SK "\0",
-   BEETLE_OPT_PREFIX "initial_scanline_pal" "\0"
+   "initial_scanline_pal" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_INFO_0_SK "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_SK "\0",
-   BEETLE_OPT_PREFIX "last_scanline_pal" "\0"
+   "last_scanline_pal" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_INFO_0_SK "\0"
@@ -37420,14 +36813,12 @@ struct retro_core_option_v2_category option_cats_sr[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_sr[] = {
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "bilinear" "\0" OPTION_VAL_BILINEAR_SR "\0",
-#endif
    NULL
 };
 const struct beetle_options_tr options_sr = {
@@ -38090,25 +37481,24 @@ struct retro_core_option_v2_category option_cats_sv[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_sv[] = {
-   BEETLE_OPT_PREFIX "cpu_freq_scale" "\0"
+   "cpu_freq_scale" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_INFO_0_SV "\0"
       "\1" "\0"
       "100%" "\0" OPTION_VAL_100_SV "\0",
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_INFO_0_SV "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_SV "\0",
-   BEETLE_OPT_PREFIX "gte_overclock" "\0"
+   "gte_overclock" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_INFO_0_SV "\0"
       "\1" "\0",
-#ifndef EMSCRIPTEN
-   BEETLE_OPT_PREFIX "cd_access_method" "\0"
+   "cd_access_method" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_INFO_0_SV "\0"
@@ -38116,55 +37506,49 @@ static const char *const option_defs_sv[] = {
       "sync" "\0" OPTION_VAL_SYNC_SV "\0"
       "async" "\0" OPTION_VAL_ASYNC_SV "\0"
       "precache" "\0" OPTION_VAL_PRECACHE_SV "\0",
-#endif
-   BEETLE_OPT_PREFIX "cd_fastload" "\0"
+   "cd_fastload" "\0"
       BEETLE_OPT_CD_FASTLOAD_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_CD_FASTLOAD_INFO_0_SV "\0"
       "\1" "\0"
       "2x(native)" "\0" OPTION_VAL_2X_NATIVE_SV "\0",
-   BEETLE_OPT_PREFIX "skip_bios" "\0"
+   "skip_bios" "\0"
       BEETLE_OPT_SKIP_BIOS_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_SKIP_BIOS_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "override_bios" "\0"
+   "override_bios" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       BEETLE_OPT_REGION_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_REGION_INFO_0_SV "\0"
       "\1" "\0"
       "ntsc-u" "\0" OPTION_VAL_NTSC_U_SV "\0"
       "pal" "\0" OPTION_VAL_PAL_SV "\0",
-   BEETLE_OPT_PREFIX "internal_resolution" "\0"
+   "internal_resolution" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_INFO_0_SV "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_SV "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "renderer" "\0"
+   "renderer" "\0"
       BEETLE_OPT_RENDERER_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_RENDERER_INFO_0_SV "\0"
       "\1" "\0"
       "hardware" "\0" OPTION_VAL_HARDWARE_SV "\0"
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
       "hardware_gl" "\0" OPTION_VAL_HARDWARE_GL_SV "\0"
-#endif
-#if defined(HAVE_VULKAN)
-#endif
       "software" "\0" OPTION_VAL_SOFTWARE_SV "\0",
-   BEETLE_OPT_PREFIX "renderer_software_fb" "\0"
+   "renderer_software_fb" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gpu_thread" "\0"
+   "gpu_thread" "\0"
       BEETLE_OPT_GPU_THREAD_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_THREAD_INFO_0_SV "\0"
@@ -38175,7 +37559,7 @@ static const char *const option_defs_sv[] = {
       "4" "\0" OPTION_VAL_4_SV "\0"
       "6" "\0" OPTION_VAL_6_SV "\0"
       "8" "\0" OPTION_VAL_8_SV "\0",
-   BEETLE_OPT_PREFIX "color_format" "\0"
+   "color_format" "\0"
       BEETLE_OPT_COLOR_FORMAT_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_COLOR_FORMAT_INFO_0_SV "\0"
@@ -38183,7 +37567,7 @@ static const char *const option_defs_sv[] = {
       "24bit" "\0" OPTION_VAL_24BIT_SV "\0"
       "30bit_hdr" "\0" OPTION_VAL_30BIT_HDR_SV "\0"
       "64bit_scrgb" "\0" OPTION_VAL_64BIT_SCRGB_SV "\0",
-   BEETLE_OPT_PREFIX "hdr_display_transform" "\0"
+   "hdr_display_transform" "\0"
       BEETLE_OPT_HDR_DISPLAY_TRANSFORM_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_DISPLAY_TRANSFORM_INFO_0_SV "\0"
@@ -38204,7 +37588,7 @@ static const char *const option_defs_sv[] = {
       "tumblin" "\0" OPTION_VAL_TUMBLIN_SV "\0"
       "ward" "\0" OPTION_VAL_WARD_SV "\0"
       "schlick" "\0" OPTION_VAL_SCHLICK_SV "\0",
-   BEETLE_OPT_PREFIX "hdr_peak" "\0"
+   "hdr_peak" "\0"
       BEETLE_OPT_HDR_PEAK_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_PEAK_INFO_0_SV "\0"
@@ -38217,7 +37601,7 @@ static const char *const option_defs_sv[] = {
       "1500" "\0" OPTION_VAL_1500_SV "\0"
       "2000" "\0" OPTION_VAL_2000_SV "\0"
       "4000" "\0" OPTION_VAL_4000_SV "\0",
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       BEETLE_OPT_HDR_EXPANSION_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_EXPANSION_INFO_0_SV "\0"
@@ -38225,12 +37609,12 @@ static const char *const option_defs_sv[] = {
       "disabled" "\0" OPTION_VAL_DISABLED_SV "\0"
       "inverse" "\0" OPTION_VAL_INVERSE_SV "\0"
       "hue" "\0" OPTION_VAL_HUE_SV "\0",
-   BEETLE_OPT_PREFIX "hdr_highlight_hue" "\0"
+   "hdr_highlight_hue" "\0"
       BEETLE_OPT_HDR_HIGHLIGHT_HUE_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_HIGHLIGHT_HUE_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hdr_aces2_surround" "\0"
+   "hdr_aces2_surround" "\0"
       BEETLE_OPT_HDR_ACES2_SURROUND_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_ACES2_SURROUND_INFO_0_SV "\0"
@@ -38238,7 +37622,7 @@ static const char *const option_defs_sv[] = {
       "dark" "\0" OPTION_VAL_DARK_SV "\0"
       "dim" "\0" OPTION_VAL_DIM_SV "\0"
       "average" "\0" OPTION_VAL_AVERAGE_SV "\0",
-   BEETLE_OPT_PREFIX "hdr_aces2_gamut" "\0"
+   "hdr_aces2_gamut" "\0"
       BEETLE_OPT_HDR_ACES2_GAMUT_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_ACES2_GAMUT_INFO_0_SV "\0"
@@ -38247,14 +37631,14 @@ static const char *const option_defs_sv[] = {
       "rec2020" "\0" OPTION_VAL_REC2020_SV "\0"
       "p3" "\0" OPTION_VAL_P3_SV "\0"
       "rec709" "\0" OPTION_VAL_REC709_SV "\0",
-   BEETLE_OPT_PREFIX "hdr_agx_look" "\0"
+   "hdr_agx_look" "\0"
       BEETLE_OPT_HDR_AGX_LOOK_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_AGX_LOOK_INFO_0_SV "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_SV "\0"
       "punchy" "\0" OPTION_VAL_PUNCHY_SV "\0",
-   BEETLE_OPT_PREFIX "hdr_gt_toe" "\0"
+   "hdr_gt_toe" "\0"
       BEETLE_OPT_HDR_GT_TOE_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_GT_TOE_INFO_0_SV "\0"
@@ -38264,7 +37648,7 @@ static const char *const option_defs_sv[] = {
       "0.22" "\0" OPTION_VAL_0_22_SV "\0"
       "0.30" "\0" OPTION_VAL_0_30_SV "\0"
       "0.40" "\0" OPTION_VAL_0_40_SV "\0",
-   BEETLE_OPT_PREFIX "hdr_gt_linear" "\0"
+   "hdr_gt_linear" "\0"
       BEETLE_OPT_HDR_GT_LINEAR_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_GT_LINEAR_INFO_0_SV "\0"
@@ -38273,7 +37657,7 @@ static const char *const option_defs_sv[] = {
       "0.30" "\0" OPTION_VAL_0_30_SV "\0"
       "0.40" "\0" OPTION_VAL_0_40_BEETLE_OPT_HDR_GT_LINEAR_SV "\0"
       "0.70" "\0" OPTION_VAL_0_70_SV "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_contrast" "\0"
+   "hdr_filmiclog_contrast" "\0"
       BEETLE_OPT_HDR_FILMICLOG_CONTRAST_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_FILMICLOG_CONTRAST_INFO_0_SV "\0"
@@ -38284,7 +37668,7 @@ static const char *const option_defs_sv[] = {
       "medhigh" "\0" OPTION_VAL_MEDHIGH_SV "\0"
       "high" "\0" OPTION_VAL_HIGH_SV "\0"
       "veryhigh" "\0" OPTION_VAL_VERYHIGH_SV "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_range" "\0"
+   "hdr_filmiclog_range" "\0"
       BEETLE_OPT_HDR_FILMICLOG_RANGE_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_FILMICLOG_RANGE_INFO_0_SV "\0"
@@ -38293,21 +37677,21 @@ static const char *const option_defs_sv[] = {
       "6" "\0" OPTION_VAL_6_BEETLE_OPT_HDR_FILMICLOG_RANGE_SV "\0"
       "8" "\0" OPTION_VAL_8_BEETLE_OPT_HDR_FILMICLOG_RANGE_SV "\0"
       "10" "\0" OPTION_VAL_10_SV "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom" "\0"
+   "hdr_bloom" "\0"
       BEETLE_OPT_HDR_BLOOM_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_INFO_0_SV "\0"
       "\1" "\0"
       "subtle" "\0" OPTION_VAL_SUBTLE_SV "\0"
       "intense" "\0" OPTION_VAL_INTENSE_SV "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_select" "\0"
+   "hdr_bloom_select" "\0"
       BEETLE_OPT_HDR_BLOOM_SELECT_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_SELECT_INFO_0_SV "\0"
       "\1" "\0"
       "classic" "\0" OPTION_VAL_CLASSIC_SV "\0"
       "knee" "\0" OPTION_VAL_KNEE_SV "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_range" "\0"
+   "hdr_bloom_range" "\0"
       BEETLE_OPT_HDR_BLOOM_RANGE_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_RANGE_INFO_0_SV "\0"
@@ -38315,19 +37699,19 @@ static const char *const option_defs_sv[] = {
       "standard" "\0" OPTION_VAL_STANDARD_BEETLE_OPT_HDR_BLOOM_RANGE_SV "\0"
       "wide" "\0" OPTION_VAL_WIDE_SV "\0"
       "widest" "\0" OPTION_VAL_WIDEST_SV "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_convolution" "\0"
+   "hdr_bloom_convolution" "\0"
       BEETLE_OPT_HDR_BLOOM_CONVOLUTION_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_CONVOLUTION_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hdr_halation" "\0"
+   "hdr_halation" "\0"
       BEETLE_OPT_HDR_HALATION_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_HALATION_INFO_0_SV "\0"
       "\1" "\0"
       "subtle" "\0" OPTION_VAL_SUBTLE_SV "\0"
       "strong" "\0" OPTION_VAL_STRONG_SV "\0",
-   BEETLE_OPT_PREFIX "hdr_chromatic" "\0"
+   "hdr_chromatic" "\0"
       BEETLE_OPT_HDR_CHROMATIC_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_CHROMATIC_INFO_0_SV "\0"
@@ -38335,19 +37719,19 @@ static const char *const option_defs_sv[] = {
       "subtle" "\0" OPTION_VAL_SUBTLE_SV "\0"
       "strong" "\0" OPTION_VAL_STRONG_SV "\0"
       "heavy" "\0" OPTION_VAL_HEAVY_SV "\0",
-   BEETLE_OPT_PREFIX "hdr_post_compact" "\0"
+   "hdr_post_compact" "\0"
       BEETLE_OPT_HDR_POST_COMPACT_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_POST_COMPACT_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "src_primaries" "\0"
+   "src_primaries" "\0"
       BEETLE_OPT_SRC_PRIMARIES_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_SRC_PRIMARIES_INFO_0_SV "\0"
       "\1" "\0"
       "off" "\0" OPTION_VAL_OFF_SV "\0"
       "auto" "\0" OPTION_VAL_AUTO_BEETLE_OPT_SRC_PRIMARIES_SV "\0",
-   BEETLE_OPT_PREFIX "black_setup" "\0"
+   "black_setup" "\0"
       BEETLE_OPT_BLACK_SETUP_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_BLACK_SETUP_INFO_0_SV "\0"
@@ -38355,7 +37739,7 @@ static const char *const option_defs_sv[] = {
       "off" "\0" OPTION_VAL_OFF_BEETLE_OPT_BLACK_SETUP_SV "\0"
       "lifted" "\0" OPTION_VAL_LIFTED_SV "\0"
       "crushed" "\0" OPTION_VAL_CRUSHED_SV "\0",
-   BEETLE_OPT_PREFIX "phase_error" "\0"
+   "phase_error" "\0"
       BEETLE_OPT_PHASE_ERROR_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_PHASE_ERROR_INFO_0_SV "\0"
@@ -38365,14 +37749,14 @@ static const char *const option_defs_sv[] = {
       "10" "\0" OPTION_VAL_10_BEETLE_OPT_PHASE_ERROR_SV "\0"
       "25" "\0" OPTION_VAL_25_SV "\0"
       "45" "\0" OPTION_VAL_45_SV "\0",
-   BEETLE_OPT_PREFIX "video_cable" "\0"
+   "video_cable" "\0"
       BEETLE_OPT_VIDEO_CABLE_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_VIDEO_CABLE_INFO_0_SV "\0"
       "\1" "\0"
       "off" "\0" OPTION_VAL_OFF_BEETLE_OPT_VIDEO_CABLE_SV "\0"
       "composite" "\0" OPTION_VAL_COMPOSITE_SV "\0",
-   BEETLE_OPT_PREFIX "hdr_sdr_gamma" "\0"
+   "hdr_sdr_gamma" "\0"
       BEETLE_OPT_HDR_SDR_GAMMA_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_SDR_GAMMA_INFO_0_SV "\0"
@@ -38380,43 +37764,37 @@ static const char *const option_defs_sv[] = {
       "bt1886" "\0" OPTION_VAL_BT1886_SV "\0"
       "gamma22" "\0" OPTION_VAL_GAMMA22_SV "\0"
       "srgb" "\0" OPTION_VAL_SRGB_SV "\0",
-   BEETLE_OPT_PREFIX "hdr_overbright" "\0"
+   "hdr_overbright" "\0"
       BEETLE_OPT_HDR_OVERBRIGHT_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_OVERBRIGHT_INFO_0_SV "\0"
       "\1" "\0"
       "clamped" "\0" OPTION_VAL_CLAMPED_SV "\0"
       "hot" "\0" OPTION_VAL_HOT_SV "\0",
-   BEETLE_OPT_PREFIX "hdr_multipass" "\0"
+   "hdr_multipass" "\0"
       BEETLE_OPT_HDR_MULTIPASS_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_MULTIPASS_INFO_0_SV "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "depth" "\0"
+   "depth" "\0"
       BEETLE_OPT_DEPTH_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_DEPTH_INFO_0_SV "\0"
       "\1" "\0"
       "native" "\0" OPTION_VAL_NATIVE_SV "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       BEETLE_OPT_DITHER_MODE_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_DITHER_MODE_INFO_0_SV "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_SV "\0"
       "internal resolution" "\0" OPTION_VAL_INTERNAL_RESOLUTION_SV "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "scaled_uv_offset" "\0"
+   "scaled_uv_offset" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_INFO_0_SV "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       BEETLE_OPT_FILTER_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_INFO_0_SV "\0"
@@ -38424,56 +37802,51 @@ static const char *const option_defs_sv[] = {
       "nearest" "\0" OPTION_VAL_NEAREST_SV "\0"
       "bilinear" "\0" OPTION_VAL_BILINEAR_SV "\0"
       "3-point" "\0" OPTION_VAL_3_POINT_SV "\0",
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "filter_exclude_sprite" "\0"
+   "filter_exclude_sprite" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_INFO_0_SV "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_SV "\0"
       "all" "\0" OPTION_VAL_ALL_SV "\0",
-   BEETLE_OPT_PREFIX "filter_exclude_2d_polygon" "\0"
+   "filter_exclude_2d_polygon" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_INFO_0_SV "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_SV "\0"
       "all" "\0" OPTION_VAL_ALL_SV "\0",
-#endif
-#endif
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "adaptive_smoothing" "\0"
+   "adaptive_smoothing" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "super_sampling" "\0"
+   "super_sampling" "\0"
       BEETLE_OPT_SUPER_SAMPLING_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_SUPER_SAMPLING_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "msaa" "\0"
+   "msaa" "\0"
       BEETLE_OPT_MSAA_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_MSAA_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "mdec_yuv" "\0"
+   "mdec_yuv" "\0"
       BEETLE_OPT_MDEC_YUV_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_MDEC_YUV_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "track_textures" "\0"
+   "track_textures" "\0"
       BEETLE_OPT_TRACK_TEXTURES_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_TRACK_TEXTURES_INFO_0_SV "\0"
       "\1" "\0",
-#ifdef TEXTURE_DUMPING_ENABLED
-   BEETLE_OPT_PREFIX "dump_textures" "\0"
+   "dump_textures" "\0"
       BEETLE_OPT_DUMP_TEXTURES_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_DUMP_TEXTURES_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_dump_mode" "\0"
+   "hd_dump_mode" "\0"
       BEETLE_OPT_HD_DUMP_MODE_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_HD_DUMP_MODE_INFO_0_SV "\0"
@@ -38481,13 +37854,12 @@ static const char *const option_defs_sv[] = {
       "upload_rect" "\0" OPTION_VAL_UPLOAD_RECT_SV "\0"
       "page_aligned" "\0" OPTION_VAL_PAGE_ALIGNED_SV "\0"
       "both" "\0" OPTION_VAL_BOTH_SV "\0",
-#endif
-   BEETLE_OPT_PREFIX "replace_textures" "\0"
+   "replace_textures" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "texture_directory" "\0"
+   "texture_directory" "\0"
       BEETLE_OPT_TEXTURE_DIRECTORY_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_TEXTURE_DIRECTORY_INFO_0_SV "\0"
@@ -38495,24 +37867,24 @@ static const char *const option_defs_sv[] = {
       "content" "\0" OPTION_VAL_CONTENT_SV "\0"
       "system" "\0" OPTION_VAL_SYSTEM_SV "\0"
       "save" "\0" OPTION_VAL_SAVE_SV "\0",
-   BEETLE_OPT_PREFIX "hd_replacement_mode" "\0"
+   "hd_replacement_mode" "\0"
       BEETLE_OPT_HD_REPLACEMENT_MODE_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_HD_REPLACEMENT_MODE_INFO_0_SV "\0"
       "\1" "\0"
       "upload_rect" "\0" OPTION_VAL_UPLOAD_RECT_SV "\0"
       "page_aligned" "\0" OPTION_VAL_PAGE_ALIGNED_SV "\0",
-   BEETLE_OPT_PREFIX "hd_replacement_fallback" "\0"
+   "hd_replacement_fallback" "\0"
       BEETLE_OPT_HD_REPLACEMENT_FALLBACK_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_HD_REPLACEMENT_FALLBACK_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "reduce_palette_range" "\0"
+   "reduce_palette_range" "\0"
       BEETLE_OPT_REDUCE_PALETTE_RANGE_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_REDUCE_PALETTE_RANGE_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_caching_method" "\0"
+   "hd_caching_method" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_INFO_0_SV "\0"
@@ -38520,80 +37892,75 @@ static const char *const option_defs_sv[] = {
       "eager" "\0" OPTION_VAL_EAGER_SV "\0"
       "lazy" "\0" OPTION_VAL_LAZY_SV "\0"
       "lazy_sync" "\0" OPTION_VAL_LAZY_SYNC_SV "\0",
-   BEETLE_OPT_PREFIX "hd_cache_vram_budget" "\0"
+   "hd_cache_vram_budget" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_cache_ram_budget" "\0"
+   "hd_cache_ram_budget" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_INFO_0_SV "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_mode" "\0"
+   "pgxp_mode" "\0"
       BEETLE_OPT_PGXP_MODE_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_MODE_INFO_0_SV "\0"
       "\1" "\0"
       "memory only" "\0" OPTION_VAL_MEMORY_ONLY_SV "\0"
       "memory + CPU" "\0" OPTION_VAL_MEMORY_CPU_SV "\0",
-   BEETLE_OPT_PREFIX "pgxp_2d_tol" "\0"
+   "pgxp_2d_tol" "\0"
       BEETLE_OPT_PGXP_2D_TOL_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_2D_TOL_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pgxp_nclip" "\0"
+   "pgxp_nclip" "\0"
       BEETLE_OPT_PGXP_NCLIP_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_NCLIP_INFO_0_SV "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "pgxp_vertex" "\0"
+   "pgxp_vertex" "\0"
       BEETLE_OPT_PGXP_VERTEX_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_VERTEX_INFO_0_SV "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_texture" "\0"
+   "pgxp_texture" "\0"
       BEETLE_OPT_PGXP_TEXTURE_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_TEXTURE_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_internal_fps" "\0"
+   "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_osd" "\0"
+   "display_osd" "\0"
       BEETLE_OPT_DISPLAY_OSD_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_OSD_INFO_0_SV "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "display_vram" "\0"
+   "display_vram" "\0"
       BEETLE_OPT_DISPLAY_VRAM_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_VRAM_INFO_0_SV "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "analog_calibration" "\0"
+   "analog_calibration" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle" "\0"
+   "analog_toggle" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_INFO_0_SV "\0"
       "\1" "\0"
       "enabled-analog" "\0" OPTION_VAL_ENABLED_ANALOG_SV "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_combo" "\0"
+   "analog_toggle_combo" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_hold" "\0"
+   "analog_toggle_hold" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_INFO_0_SV "\0"
@@ -38604,24 +37971,24 @@ static const char *const option_defs_sv[] = {
       "3" "\0" OPTION_VAL_3_BEETLE_OPT_ANALOG_TOGGLE_HOLD_SV "\0"
       "4" "\0" OPTION_VAL_4_BEETLE_OPT_ANALOG_TOGGLE_HOLD_SV "\0"
       "5" "\0" OPTION_VAL_5_BEETLE_OPT_ANALOG_TOGGLE_HOLD_SV "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port1" "\0"
+   "enable_multitap_port1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port2" "\0"
+   "enable_multitap_port2" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gun_input_mode" "\0"
+   "gun_input_mode" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_INFO_0_SV "\0"
       "\1" "\0"
       "lightgun" "\0" OPTION_VAL_LIGHTGUN_SV "\0"
       "touchscreen" "\0" OPTION_VAL_TOUCHSCREEN_SV "\0",
-   BEETLE_OPT_PREFIX "gun_cursor" "\0"
+   "gun_cursor" "\0"
       BEETLE_OPT_GUN_CURSOR_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_CURSOR_INFO_0_SV "\0"
@@ -38629,7 +37996,7 @@ static const char *const option_defs_sv[] = {
       "off" "\0" "disabled" "\0"
       "cross" "\0" OPTION_VAL_CROSS_SV "\0"
       "dot" "\0" OPTION_VAL_DOT_SV "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_INFO_0_SV "\0"
@@ -38642,7 +38009,7 @@ static const char *const option_defs_sv[] = {
       "purple" "\0" OPTION_VAL_PURPLE_SV "\0"
       "black" "\0" OPTION_VAL_BLACK_SV "\0"
       "white" "\0" OPTION_VAL_WHITE_SV "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_INFO_0_SV "\0"
@@ -38655,7 +38022,7 @@ static const char *const option_defs_sv[] = {
       "purple" "\0" OPTION_VAL_PURPLE_SV "\0"
       "black" "\0" OPTION_VAL_BLACK_SV "\0"
       "white" "\0" OPTION_VAL_WHITE_SV "\0",
-   BEETLE_OPT_PREFIX "mouse_sensitivity" "\0"
+   "mouse_sensitivity" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_INFO_0_SV "\0"
@@ -38665,7 +38032,7 @@ static const char *const option_defs_sv[] = {
       "25%" "\0" OPTION_VAL_25_BEETLE_OPT_MOUSE_SENSITIVITY_SV "\0"
       "45%" "\0" OPTION_VAL_45_BEETLE_OPT_MOUSE_SENSITIVITY_SV "\0"
       "100%" "\0" OPTION_VAL_100_BEETLE_OPT_MOUSE_SENSITIVITY_SV "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_INFO_0_SV "\0"
@@ -38673,7 +38040,7 @@ static const char *const option_defs_sv[] = {
       "linear" "\0" OPTION_VAL_LINEAR_SV "\0"
       "quadratic" "\0" OPTION_VAL_QUADRATIC_SV "\0"
       "cubic" "\0" OPTION_VAL_CUBIC_SV "\0",
-   BEETLE_OPT_PREFIX "negcon_deadzone" "\0"
+   "negcon_deadzone" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_INFO_0_SV "\0"
@@ -38682,57 +38049,56 @@ static const char *const option_defs_sv[] = {
       "5%" "\0" OPTION_VAL_5_BEETLE_OPT_MOUSE_SENSITIVITY_SV "\0"
       "10%" "\0" OPTION_VAL_10_BEETLE_OPT_MOUSE_SENSITIVITY_SV "\0"
       "25%" "\0" OPTION_VAL_25_BEETLE_OPT_MOUSE_SENSITIVITY_SV "\0",
-   BEETLE_OPT_PREFIX "use_mednafen_memcard0_method" "\0"
+   "use_mednafen_memcard0_method" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_memcard1" "\0"
+   "enable_memcard1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "shared_memory_cards" "\0"
+   "shared_memory_cards" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "memcard_left_index" "\0"
+   "memcard_left_index" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_INFO_0_SV "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_SV "\0",
-   BEETLE_OPT_PREFIX "memcard_right_index" "\0"
+   "memcard_right_index" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_INFO_0_SV "\0"
       "\1" "\0"
       "1" "\0" OPTION_VAL_1_BEETLE_OPT_MEMCARD_RIGHT_INDEX_SV "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       BEETLE_OPT_LINE_RENDER_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_LINE_RENDER_INFO_0_SV "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_SV "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_SV "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack" "\0"
+   "widescreen_hack" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack_aspect_ratio" "\0"
+   "widescreen_hack_aspect_ratio" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "spu_silent_voice" "\0"
+   "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_INFO_0_SV "\0"
       "\1" "\0",
-#if defined(HAVE_LIGHTREC)
-   BEETLE_OPT_PREFIX "cpu_dynarec" "\0"
+   "cpu_dynarec" "\0"
       BEETLE_OPT_CPU_DYNAREC_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_DYNAREC_INFO_0_SV "\0"
@@ -38740,45 +38106,44 @@ static const char *const option_defs_sv[] = {
       "disabled" "\0" OPTION_VAL_DISABLED_BEETLE_OPT_CPU_DYNAREC_SV "\0"
       "execute" "\0" OPTION_VAL_EXECUTE_SV "\0"
       "run_interpreter" "\0" OPTION_VAL_RUN_INTERPRETER_SV "\0",
-   BEETLE_OPT_PREFIX "dynarec_invalidate" "\0"
+   "dynarec_invalidate" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_INFO_0_SV "\0"
       "\1" "\0"
       "dma" "\0" OPTION_VAL_DMA_SV "\0",
-   BEETLE_OPT_PREFIX "dynarec_op_cycles" "\0"
+   "dynarec_op_cycles" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_INFO_0_SV "\0"
       "\1" "\0"
       "2" "\0" OPTION_VAL_2_BEETLE_OPT_DYNAREC_OP_CYCLES_SV "\0"
       "1" "\0" OPTION_VAL_1_BEETLE_OPT_DYNAREC_OP_CYCLES_SV "\0",
-   BEETLE_OPT_PREFIX "dynarec_eventcycles" "\0"
+   "dynarec_eventcycles" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_INFO_0_SV "\0"
       "\1" "\0"
       "128" "\0" OPTION_VAL_128_SV "\0",
-   BEETLE_OPT_PREFIX "dynarec_spu_samples" "\0"
+   "dynarec_spu_samples" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_INFO_0_SV "\0"
       "\1" "\0"
       "1" "\0" OPTION_VAL_1_BEETLE_OPT_MEMCARD_RIGHT_INDEX_SV "\0",
-   BEETLE_OPT_PREFIX "dynarec_spgp_opt" "\0"
+   "dynarec_spgp_opt" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_INFO_0_SV "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "compatibility_settings" "\0"
+   "compatibility_settings" "\0"
       BEETLE_OPT_COMPATIBILITY_SETTINGS_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_COMPATIBILITY_SETTINGS_INFO_0_SV "\0"
       "\1" "\0"
       "enabled" "\0" OPTION_VAL_ENABLED_SV "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_BEETLE_OPT_COMPATIBILITY_SETTINGS_SV "\0",
-   BEETLE_OPT_PREFIX "core_timing_fps" "\0"
+   "core_timing_fps" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_INFO_0_SV "\0"
@@ -38786,7 +38151,7 @@ static const char *const option_defs_sv[] = {
       "auto_toggle" "\0" OPTION_VAL_AUTO_TOGGLE_SV "\0"
       "force_progressive" "\0" OPTION_VAL_FORCE_PROGRESSIVE_SV "\0"
       "force_interlaced" "\0" OPTION_VAL_FORCE_INTERLACED_SV "\0",
-   BEETLE_OPT_PREFIX "deinterlacer" "\0"
+   "deinterlacer" "\0"
       BEETLE_OPT_DEINTERLACER_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_DEINTERLACER_INFO_0_SV "\0"
@@ -38794,17 +38159,17 @@ static const char *const option_defs_sv[] = {
       "bob_offset" "\0" OPTION_VAL_BOB_OFFSET_SV "\0"
       "fastmad" "\0" OPTION_VAL_FASTMAD_SV "\0"
       "off" "\0" "Off" "\0",
-   BEETLE_OPT_PREFIX "frame_duping" "\0"
+   "frame_duping" "\0"
       BEETLE_OPT_FRAME_DUPING_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_FRAME_DUPING_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pal_video_timing_override" "\0"
+   "pal_video_timing_override" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_INFO_0_SV "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "aspect_ratio" "\0"
+   "aspect_ratio" "\0"
       BEETLE_OPT_ASPECT_RATIO_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_ASPECT_RATIO_INFO_0_SV "\0"
@@ -38814,7 +38179,7 @@ static const char *const option_defs_sv[] = {
       "4:3" "\0" OPTION_VAL_4_3_SV "\0"
       "ntsc" "\0" OPTION_VAL_NTSC_SV "\0"
       "16:9" "\0" OPTION_VAL_16_9_BEETLE_OPT_ASPECT_RATIO_SV "\0",
-   BEETLE_OPT_PREFIX "crop_overscan" "\0"
+   "crop_overscan" "\0"
       BEETLE_OPT_CROP_OVERSCAN_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_CROP_OVERSCAN_INFO_0_SV "\0"
@@ -38822,13 +38187,13 @@ static const char *const option_defs_sv[] = {
       "disabled" "\0" "Disabled" "\0"
       "static" "\0" OPTION_VAL_STATIC_SV "\0"
       "smart" "\0" OPTION_VAL_SMART_SV "\0",
-   BEETLE_OPT_PREFIX "image_crop" "\0"
+   "image_crop" "\0"
       BEETLE_OPT_IMAGE_CROP_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_CROP_INFO_0_SV "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-   BEETLE_OPT_PREFIX "image_offset" "\0"
+   "image_offset" "\0"
       BEETLE_OPT_IMAGE_OFFSET_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_INFO_0_SV "\0"
@@ -38858,33 +38223,31 @@ static const char *const option_defs_sv[] = {
       "+10px" "\0" OPTION_VAL_10PX_BEETLE_OPT_IMAGE_OFFSET_0_SV "\0"
       "+11px" "\0" OPTION_VAL_11PX_BEETLE_OPT_IMAGE_OFFSET_0_SV "\0"
       "+12px" "\0" OPTION_VAL_12PX_BEETLE_OPT_IMAGE_OFFSET_0_SV "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "image_offset_cycles" "\0"
+   "image_offset_cycles" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_INFO_0_SV "\0"
       "\1" "\0"
       "0" "\0" "0" "\0",
-#endif
-   BEETLE_OPT_PREFIX "initial_scanline" "\0"
+   "initial_scanline" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_INFO_0_SV "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_SV "\0",
-   BEETLE_OPT_PREFIX "last_scanline" "\0"
+   "last_scanline" "\0"
       BEETLE_OPT_LAST_SCANLINE_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_INFO_0_SV "\0"
       "\1" "\0"
       "239" "\0" OPTION_VAL_239_SV "\0",
-   BEETLE_OPT_PREFIX "initial_scanline_pal" "\0"
+   "initial_scanline_pal" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_INFO_0_SV "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_SV "\0",
-   BEETLE_OPT_PREFIX "last_scanline_pal" "\0"
+   "last_scanline_pal" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_INFO_0_SV "\0"
@@ -39552,91 +38915,84 @@ struct retro_core_option_v2_category option_cats_th[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_th[] = {
-   BEETLE_OPT_PREFIX "cpu_freq_scale" "\0"
+   "cpu_freq_scale" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_INFO_0_TH "\0"
       "\1" "\0"
       "100%" "\0" OPTION_VAL_100_TH "\0",
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_INFO_0_TH "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_TH "\0",
-   BEETLE_OPT_PREFIX "gte_overclock" "\0"
+   "gte_overclock" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_INFO_0_TH "\0"
       "\1" "\0",
-#ifndef EMSCRIPTEN
-   BEETLE_OPT_PREFIX "cd_access_method" "\0"
+   "cd_access_method" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_INFO_0_TH "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "cd_fastload" "\0"
+   "cd_fastload" "\0"
       BEETLE_OPT_CD_FASTLOAD_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_CD_FASTLOAD_INFO_0_TH "\0"
       "\1" "\0"
       "2x(native)" "\0" OPTION_VAL_2X_NATIVE_TH "\0",
-   BEETLE_OPT_PREFIX "skip_bios" "\0"
+   "skip_bios" "\0"
       BEETLE_OPT_SKIP_BIOS_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_SKIP_BIOS_INFO_0_TH "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "override_bios" "\0"
+   "override_bios" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_INFO_0_TH "\0"
       "\1" "\0"
       "openbios" "\0" OPTION_VAL_OPENBIOS_TH "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       BEETLE_OPT_REGION_LABEL_TH "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "auto" "\0" OPTION_VAL_AUTO_TH "\0",
-   BEETLE_OPT_PREFIX "internal_resolution" "\0"
+   "internal_resolution" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_INFO_0_TH "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_TH "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "renderer" "\0"
+   "renderer" "\0"
       BEETLE_OPT_RENDERER_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_RENDERER_INFO_0_TH "\0"
       "\1" "\0"
       "hardware" "\0" OPTION_VAL_HARDWARE_TH "\0"
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
       "hardware_gl" "\0" OPTION_VAL_HARDWARE_GL_TH "\0"
-#endif
-#if defined(HAVE_VULKAN)
       "hardware_vk" "\0" OPTION_VAL_HARDWARE_VK_TH "\0"
-#endif
       "software" "\0" OPTION_VAL_SOFTWARE_TH "\0",
-   BEETLE_OPT_PREFIX "renderer_software_fb" "\0"
+   "renderer_software_fb" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_TH "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_TH "\0",
-   BEETLE_OPT_PREFIX "hdr_agx_look" "\0"
+   "hdr_agx_look" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_TH "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_contrast" "\0"
+   "hdr_filmiclog_contrast" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -39644,177 +39000,160 @@ static const char *const option_defs_th[] = {
       "low" "\0" OPTION_VAL_LOW_TH "\0"
       "medium" "\0" OPTION_VAL_MEDIUM_TH "\0"
       "high" "\0" OPTION_VAL_HIGH_TH "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "depth" "\0"
+   "depth" "\0"
       BEETLE_OPT_DEPTH_LABEL_TH "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       BEETLE_OPT_DITHER_MODE_LABEL_TH "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_TH "\0"
       "internal resolution" "\0" OPTION_VAL_INTERNAL_RESOLUTION_TH "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "scaled_uv_offset" "\0"
+   "scaled_uv_offset" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_INFO_0_TH "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       BEETLE_OPT_FILTER_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_INFO_0_TH "\0"
       "\1" "\0"
       "nearest" "\0" OPTION_VAL_NEAREST_TH "\0",
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "filter_exclude_sprite" "\0"
+   "filter_exclude_sprite" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_INFO_0_TH "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_TH "\0"
       "all" "\0" OPTION_VAL_ALL_TH "\0",
-   BEETLE_OPT_PREFIX "filter_exclude_2d_polygon" "\0"
+   "filter_exclude_2d_polygon" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_INFO_0_TH "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_TH "\0"
       "all" "\0" OPTION_VAL_ALL_TH "\0",
-#endif
-#endif
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "adaptive_smoothing" "\0"
+   "adaptive_smoothing" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_INFO_0_TH "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "super_sampling" "\0"
+   "super_sampling" "\0"
       BEETLE_OPT_SUPER_SAMPLING_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_SUPER_SAMPLING_INFO_0_TH "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "msaa" "\0"
+   "msaa" "\0"
       BEETLE_OPT_MSAA_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_MSAA_INFO_0_TH "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "mdec_yuv" "\0"
+   "mdec_yuv" "\0"
       BEETLE_OPT_MDEC_YUV_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_MDEC_YUV_INFO_0_TH "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "track_textures" "\0"
+   "track_textures" "\0"
       BEETLE_OPT_TRACK_TEXTURES_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_TRACK_TEXTURES_INFO_0_TH "\0"
       "\1" "\0",
-#ifdef TEXTURE_DUMPING_ENABLED
-   BEETLE_OPT_PREFIX "dump_textures" "\0"
+   "dump_textures" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_DUMP_TEXTURES_INFO_0_TH "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "replace_textures" "\0"
+   "replace_textures" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_INFO_0_TH "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_mode" "\0"
+   "pgxp_mode" "\0"
       BEETLE_OPT_PGXP_MODE_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_MODE_INFO_0_TH "\0"
       "\1" "\0"
       "memory only" "\0" OPTION_VAL_MEMORY_ONLY_TH "\0"
       "memory + CPU" "\0" OPTION_VAL_MEMORY_CPU_TH "\0",
-   BEETLE_OPT_PREFIX "pgxp_2d_tol" "\0"
+   "pgxp_2d_tol" "\0"
       BEETLE_OPT_PGXP_2D_TOL_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_2D_TOL_INFO_0_TH "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pgxp_nclip" "\0"
+   "pgxp_nclip" "\0"
       BEETLE_OPT_PGXP_NCLIP_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_NCLIP_INFO_0_TH "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "pgxp_vertex" "\0"
+   "pgxp_vertex" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_VERTEX_INFO_0_TH "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_texture" "\0"
+   "pgxp_texture" "\0"
       BEETLE_OPT_PGXP_TEXTURE_LABEL_TH "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_internal_fps" "\0"
+   "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_TH "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_osd" "\0"
+   "display_osd" "\0"
       BEETLE_OPT_DISPLAY_OSD_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_OSD_INFO_0_TH "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "display_vram" "\0"
+   "display_vram" "\0"
       BEETLE_OPT_DISPLAY_VRAM_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_VRAM_INFO_0_TH "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "analog_calibration" "\0"
+   "analog_calibration" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_INFO_0_TH "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle" "\0"
+   "analog_toggle" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_INFO_0_TH "\0"
       "\1" "\0"
       "enabled-analog" "\0" OPTION_VAL_ENABLED_ANALOG_TH "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_combo" "\0"
+   "analog_toggle_combo" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_INFO_0_TH "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_hold" "\0"
+   "analog_toggle_hold" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_INFO_0_TH "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_TH "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port1" "\0"
+   "enable_multitap_port1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_INFO_0_TH "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port2" "\0"
+   "enable_multitap_port2" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_INFO_0_TH "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gun_input_mode" "\0"
+   "gun_input_mode" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_INFO_0_TH "\0"
       "\1" "\0"
       "lightgun" "\0" OPTION_VAL_LIGHTGUN_TH "\0"
       "touchscreen" "\0" OPTION_VAL_TOUCHSCREEN_TH "\0",
-   BEETLE_OPT_PREFIX "gun_cursor" "\0"
+   "gun_cursor" "\0"
       BEETLE_OPT_GUN_CURSOR_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_CURSOR_INFO_0_TH "\0"
@@ -39822,7 +39161,7 @@ static const char *const option_defs_th[] = {
       "off" "\0" "disabled" "\0"
       "cross" "\0" OPTION_VAL_CROSS_TH "\0"
       "dot" "\0" OPTION_VAL_DOT_TH "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_INFO_0_TH "\0"
@@ -39835,7 +39174,7 @@ static const char *const option_defs_th[] = {
       "purple" "\0" OPTION_VAL_PURPLE_TH "\0"
       "black" "\0" OPTION_VAL_BLACK_TH "\0"
       "white" "\0" OPTION_VAL_WHITE_TH "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_INFO_0_TH "\0"
@@ -39848,91 +39187,89 @@ static const char *const option_defs_th[] = {
       "purple" "\0" OPTION_VAL_PURPLE_TH "\0"
       "black" "\0" OPTION_VAL_BLACK_TH "\0"
       "white" "\0" OPTION_VAL_WHITE_TH "\0",
-   BEETLE_OPT_PREFIX "mouse_sensitivity" "\0"
+   "mouse_sensitivity" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_INFO_0_TH "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_INFO_0_TH "\0"
       "\1" "\0"
       "linear" "\0" OPTION_VAL_LINEAR_TH "\0",
-   BEETLE_OPT_PREFIX "negcon_deadzone" "\0"
+   "negcon_deadzone" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_INFO_0_TH "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "use_mednafen_memcard0_method" "\0"
+   "use_mednafen_memcard0_method" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_INFO_0_TH "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_memcard1" "\0"
+   "enable_memcard1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_INFO_0_TH "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "shared_memory_cards" "\0"
+   "shared_memory_cards" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_INFO_0_TH "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "memcard_left_index" "\0"
+   "memcard_left_index" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_INFO_0_TH "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "memcard_right_index" "\0"
+   "memcard_right_index" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_INFO_0_TH "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_LINE_RENDER_INFO_0_TH "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_TH "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_TH "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack" "\0"
+   "widescreen_hack" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_INFO_0_TH "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack_aspect_ratio" "\0"
+   "widescreen_hack_aspect_ratio" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_TH "\0"
       "\1" "\0",
-#if defined(HAVE_LIGHTREC)
-   BEETLE_OPT_PREFIX "cpu_dynarec" "\0"
+   "cpu_dynarec" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_DYNAREC_INFO_0_TH "\0"
       "\1" "\0"
       "execute" "\0" OPTION_VAL_EXECUTE_TH "\0",
-   BEETLE_OPT_PREFIX "dynarec_invalidate" "\0"
+   "dynarec_invalidate" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_INFO_0_TH "\0"
       "\1" "\0"
       "full" "\0" OPTION_VAL_FULL_TH "\0"
       "dma" "\0" OPTION_VAL_DMA_TH "\0",
-   BEETLE_OPT_PREFIX "dynarec_eventcycles" "\0"
+   "dynarec_eventcycles" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_INFO_0_TH "\0"
       "\1" "\0"
       "128" "\0" OPTION_VAL_128_TH "\0",
-   BEETLE_OPT_PREFIX "dynarec_spu_samples" "\0"
+   "dynarec_spu_samples" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_INFO_0_TH "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "core_timing_fps" "\0"
+   "core_timing_fps" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_INFO_0_TH "\0"
@@ -39940,23 +39277,23 @@ static const char *const option_defs_th[] = {
       "auto_toggle" "\0" OPTION_VAL_AUTO_TOGGLE_TH "\0"
       "force_progressive" "\0" OPTION_VAL_FORCE_PROGRESSIVE_TH "\0"
       "force_interlaced" "\0" OPTION_VAL_FORCE_INTERLACED_TH "\0",
-   BEETLE_OPT_PREFIX "deinterlacer" "\0"
+   "deinterlacer" "\0"
       BEETLE_OPT_DEINTERLACER_LABEL_TH "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "off" "\0" "Off" "\0",
-   BEETLE_OPT_PREFIX "frame_duping" "\0"
+   "frame_duping" "\0"
       BEETLE_OPT_FRAME_DUPING_LABEL_TH "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pal_video_timing_override" "\0"
+   "pal_video_timing_override" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_INFO_0_TH "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "aspect_ratio" "\0"
+   "aspect_ratio" "\0"
       BEETLE_OPT_ASPECT_RATIO_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_ASPECT_RATIO_INFO_0_TH "\0"
@@ -39965,7 +39302,7 @@ static const char *const option_defs_th[] = {
       "uncorrected" "\0" OPTION_VAL_UNCORRECTED_TH "\0"
       "4:3" "\0" OPTION_VAL_4_3_TH "\0"
       "ntsc" "\0" OPTION_VAL_NTSC_TH "\0",
-   BEETLE_OPT_PREFIX "crop_overscan" "\0"
+   "crop_overscan" "\0"
       BEETLE_OPT_CROP_OVERSCAN_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_CROP_OVERSCAN_INFO_0_TH "\0"
@@ -39973,43 +39310,41 @@ static const char *const option_defs_th[] = {
       "disabled" "\0" "Disabled" "\0"
       "static" "\0" OPTION_VAL_STATIC_TH "\0"
       "smart" "\0" OPTION_VAL_SMART_TH "\0",
-   BEETLE_OPT_PREFIX "image_crop" "\0"
+   "image_crop" "\0"
       BEETLE_OPT_IMAGE_CROP_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_CROP_INFO_0_TH "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-   BEETLE_OPT_PREFIX "image_offset" "\0"
+   "image_offset" "\0"
       BEETLE_OPT_IMAGE_OFFSET_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_INFO_0_TH "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "image_offset_cycles" "\0"
+   "image_offset_cycles" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_LABEL_TH "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_INFO_0_TH "\0"
       "\1" "\0"
       "0" "\0" "0" "\0",
-#endif
-   BEETLE_OPT_PREFIX "initial_scanline" "\0"
+   "initial_scanline" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_INFO_0_TH "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "last_scanline" "\0"
+   "last_scanline" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_INFO_0_TH "\0"
       "\1" "\0"
       "239" "\0" OPTION_VAL_239_TH "\0",
-   BEETLE_OPT_PREFIX "initial_scanline_pal" "\0"
+   "initial_scanline_pal" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_INFO_0_TH "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "last_scanline_pal" "\0"
+   "last_scanline_pal" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_INFO_0_TH "\0"
@@ -40677,7 +40012,7 @@ struct retro_core_option_v2_category option_cats_tr[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_tr[] = {
-   BEETLE_OPT_PREFIX "cpu_freq_scale" "\0"
+   "cpu_freq_scale" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_LABEL_TR "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_INFO_0_TR "\0"
@@ -40753,19 +40088,18 @@ static const char *const option_defs_tr[] = {
       "730%" "\0" OPTION_VAL_730_TR "\0"
       "740%" "\0" OPTION_VAL_740_TR "\0"
       "750%" "\0" OPTION_VAL_750_TR "\0",
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_TR "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_INFO_0_TR "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_TR "\0",
-   BEETLE_OPT_PREFIX "gte_overclock" "\0"
+   "gte_overclock" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_LABEL_TR "\0"
       "\1" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_INFO_0_TR "\0"
       "\1" "\0",
-#ifndef EMSCRIPTEN
-   BEETLE_OPT_PREFIX "cd_access_method" "\0"
+   "cd_access_method" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_LABEL_TR "\0"
       "\1" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_INFO_0_TR "\0"
@@ -40773,67 +40107,61 @@ static const char *const option_defs_tr[] = {
       "sync" "\0" OPTION_VAL_SYNC_TR "\0"
       "async" "\0" OPTION_VAL_ASYNC_TR "\0"
       "precache" "\0" OPTION_VAL_PRECACHE_TR "\0",
-#endif
-   BEETLE_OPT_PREFIX "cd_fastload" "\0"
+   "cd_fastload" "\0"
       BEETLE_OPT_CD_FASTLOAD_LABEL_TR "\0"
       "\1" "\0"
       BEETLE_OPT_CD_FASTLOAD_INFO_0_TR "\0"
       "\1" "\0"
       "2x(native)" "\0" OPTION_VAL_2X_NATIVE_TR "\0",
-   BEETLE_OPT_PREFIX "skip_bios" "\0"
+   "skip_bios" "\0"
       BEETLE_OPT_SKIP_BIOS_LABEL_TR "\0"
       "\1" "\0"
       BEETLE_OPT_SKIP_BIOS_INFO_0_TR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "override_bios" "\0"
+   "override_bios" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_INFO_0_TR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       BEETLE_OPT_REGION_LABEL_TR "\0"
       "\1" "\0"
       BEETLE_OPT_REGION_INFO_0_TR "\0"
       "\1" "\0"
       "auto" "\0" OPTION_VAL_AUTO_TR "\0",
-   BEETLE_OPT_PREFIX "internal_resolution" "\0"
+   "internal_resolution" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_TR "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "renderer" "\0"
+   "renderer" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "hardware" "\0" OPTION_VAL_HARDWARE_TR "\0"
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
       "hardware_gl" "\0" OPTION_VAL_HARDWARE_GL_TR "\0"
-#endif
-#if defined(HAVE_VULKAN)
       "hardware_vk" "\0" OPTION_VAL_HARDWARE_VK_TR "\0"
-#endif
       "software" "\0" OPTION_VAL_SOFTWARE_TR "\0",
-   BEETLE_OPT_PREFIX "renderer_software_fb" "\0"
+   "renderer_software_fb" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_TR "\0",
-   BEETLE_OPT_PREFIX "hdr_agx_look" "\0"
+   "hdr_agx_look" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_TR "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_contrast" "\0"
+   "hdr_filmiclog_contrast" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -40841,183 +40169,166 @@ static const char *const option_defs_tr[] = {
       "low" "\0" OPTION_VAL_LOW_TR "\0"
       "medium" "\0" OPTION_VAL_MEDIUM_TR "\0"
       "high" "\0" OPTION_VAL_HIGH_TR "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_select" "\0"
+   "hdr_bloom_select" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "classic" "\0" OPTION_VAL_CLASSIC_TR "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "depth" "\0"
+   "depth" "\0"
       BEETLE_OPT_DEPTH_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       BEETLE_OPT_DITHER_MODE_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_TR "\0"
       "internal resolution" "\0" OPTION_VAL_INTERNAL_RESOLUTION_TR "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "scaled_uv_offset" "\0"
+   "scaled_uv_offset" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_LABEL_TR "\0"
       "\1" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_INFO_0_TR "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       BEETLE_OPT_FILTER_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "nearest" "\0" OPTION_VAL_NEAREST_TR "\0"
       "bilinear" "\0" OPTION_VAL_BILINEAR_TR "\0",
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "filter_exclude_sprite" "\0"
+   "filter_exclude_sprite" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_LABEL_TR "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_INFO_0_TR "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_TR "\0"
       "all" "\0" OPTION_VAL_ALL_TR "\0",
-   BEETLE_OPT_PREFIX "filter_exclude_2d_polygon" "\0"
+   "filter_exclude_2d_polygon" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_LABEL_TR "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_INFO_0_TR "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_TR "\0"
       "all" "\0" OPTION_VAL_ALL_TR "\0",
-#endif
-#endif
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "adaptive_smoothing" "\0"
+   "adaptive_smoothing" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_LABEL_TR "\0"
       "\1" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_INFO_0_TR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "super_sampling" "\0"
+   "super_sampling" "\0"
       BEETLE_OPT_SUPER_SAMPLING_LABEL_TR "\0"
       "\1" "\0"
       BEETLE_OPT_SUPER_SAMPLING_INFO_0_TR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "msaa" "\0"
+   "msaa" "\0"
       BEETLE_OPT_MSAA_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "mdec_yuv" "\0"
+   "mdec_yuv" "\0"
       BEETLE_OPT_MDEC_YUV_LABEL_TR "\0"
       "\1" "\0"
       BEETLE_OPT_MDEC_YUV_INFO_0_TR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "track_textures" "\0"
+   "track_textures" "\0"
       BEETLE_OPT_TRACK_TEXTURES_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#ifdef TEXTURE_DUMPING_ENABLED
-   BEETLE_OPT_PREFIX "dump_textures" "\0"
+   "dump_textures" "\0"
       BEETLE_OPT_DUMP_TEXTURES_LABEL_TR "\0"
       "\1" "\0"
       BEETLE_OPT_DUMP_TEXTURES_INFO_0_TR "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "replace_textures" "\0"
+   "replace_textures" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_LABEL_TR "\0"
       "\1" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_INFO_0_TR "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_mode" "\0"
+   "pgxp_mode" "\0"
       BEETLE_OPT_PGXP_MODE_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "memory only" "\0" OPTION_VAL_MEMORY_ONLY_TR "\0"
       "memory + CPU" "\0" OPTION_VAL_MEMORY_CPU_TR "\0",
-   BEETLE_OPT_PREFIX "pgxp_2d_tol" "\0"
+   "pgxp_2d_tol" "\0"
       BEETLE_OPT_PGXP_2D_TOL_LABEL_TR "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_2D_TOL_INFO_0_TR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pgxp_nclip" "\0"
+   "pgxp_nclip" "\0"
       BEETLE_OPT_PGXP_NCLIP_LABEL_TR "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_NCLIP_INFO_0_TR "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "pgxp_vertex" "\0"
+   "pgxp_vertex" "\0"
       BEETLE_OPT_PGXP_VERTEX_LABEL_TR "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_VERTEX_INFO_0_TR "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_texture" "\0"
+   "pgxp_texture" "\0"
       BEETLE_OPT_PGXP_TEXTURE_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_internal_fps" "\0"
+   "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_TR "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_TR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_osd" "\0"
+   "display_osd" "\0"
       BEETLE_OPT_DISPLAY_OSD_LABEL_TR "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_OSD_INFO_0_TR "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "display_vram" "\0"
+   "display_vram" "\0"
       BEETLE_OPT_DISPLAY_VRAM_LABEL_TR "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_VRAM_INFO_0_TR "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "analog_calibration" "\0"
+   "analog_calibration" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle" "\0"
+   "analog_toggle" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_LABEL_TR "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_INFO_0_TR "\0"
       "\1" "\0"
       "enabled-analog" "\0" OPTION_VAL_ENABLED_ANALOG_TR "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_combo" "\0"
+   "analog_toggle_combo" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_hold" "\0"
+   "analog_toggle_hold" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_TR "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port1" "\0"
+   "enable_multitap_port1" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_INFO_0_TR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port2" "\0"
+   "enable_multitap_port2" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_INFO_0_TR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gun_input_mode" "\0"
+   "gun_input_mode" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "touchscreen" "\0" OPTION_VAL_TOUCHSCREEN_TR "\0",
-   BEETLE_OPT_PREFIX "gun_cursor" "\0"
+   "gun_cursor" "\0"
       BEETLE_OPT_GUN_CURSOR_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
@@ -41025,7 +40336,7 @@ static const char *const option_defs_tr[] = {
       "off" "\0" "disabled" "\0"
       "cross" "\0" OPTION_VAL_CROSS_TR "\0"
       "dot" "\0" OPTION_VAL_DOT_TR "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -41040,7 +40351,7 @@ static const char *const option_defs_tr[] = {
       "purple" "\0" OPTION_VAL_PURPLE_TR "\0"
       "black" "\0" OPTION_VAL_BLACK_TR "\0"
       "white" "\0" OPTION_VAL_WHITE_TR "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -41055,7 +40366,7 @@ static const char *const option_defs_tr[] = {
       "purple" "\0" OPTION_VAL_PURPLE_TR "\0"
       "black" "\0" OPTION_VAL_BLACK_TR "\0"
       "white" "\0" OPTION_VAL_WHITE_TR "\0",
-   BEETLE_OPT_PREFIX "mouse_sensitivity" "\0"
+   "mouse_sensitivity" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
@@ -41096,7 +40407,7 @@ static const char *const option_defs_tr[] = {
       "190%" "\0" OPTION_VAL_190_TR "\0"
       "195%" "\0" OPTION_VAL_195_TR "\0"
       "200%" "\0" OPTION_VAL_200_TR "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
@@ -41104,7 +40415,7 @@ static const char *const option_defs_tr[] = {
       "linear" "\0" OPTION_VAL_LINEAR_TR "\0"
       "quadratic" "\0" OPTION_VAL_QUADRATIC_TR "\0"
       "cubic" "\0" OPTION_VAL_CUBIC_TR "\0",
-   BEETLE_OPT_PREFIX "negcon_deadzone" "\0"
+   "negcon_deadzone" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
@@ -41112,62 +40423,60 @@ static const char *const option_defs_tr[] = {
       "15%" "\0" OPTION_VAL_15_TR "\0"
       "20%" "\0" OPTION_VAL_20_TR "\0"
       "30%" "\0" OPTION_VAL_30_TR "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       BEETLE_OPT_LINE_RENDER_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_TR "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_TR "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack" "\0"
+   "widescreen_hack" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_LABEL_TR "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_INFO_0_TR "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack_aspect_ratio" "\0"
+   "widescreen_hack_aspect_ratio" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#if defined(HAVE_LIGHTREC)
-   BEETLE_OPT_PREFIX "cpu_dynarec" "\0"
+   "cpu_dynarec" "\0"
       BEETLE_OPT_CPU_DYNAREC_LABEL_TR "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_DYNAREC_INFO_0_TR "\0"
       "\1" "\0"
       "execute" "\0" OPTION_VAL_EXECUTE_TR "\0",
-   BEETLE_OPT_PREFIX "dynarec_invalidate" "\0"
+   "dynarec_invalidate" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_LABEL_TR "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_INFO_0_TR "\0"
       "\1" "\0"
       "full" "\0" OPTION_VAL_FULL_TR "\0"
       "dma" "\0" OPTION_VAL_DMA_TR "\0",
-   BEETLE_OPT_PREFIX "dynarec_eventcycles" "\0"
+   "dynarec_eventcycles" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_LABEL_TR "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_INFO_0_TR "\0"
       "\1" "\0"
       "128" "\0" OPTION_VAL_128_TR "\0",
-   BEETLE_OPT_PREFIX "dynarec_spu_samples" "\0"
+   "dynarec_spu_samples" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_LABEL_TR "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_INFO_0_TR "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "core_timing_fps" "\0"
+   "core_timing_fps" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "force_interlaced" "\0" OPTION_VAL_FORCE_INTERLACED_TR "\0",
-   BEETLE_OPT_PREFIX "deinterlacer" "\0"
+   "deinterlacer" "\0"
       BEETLE_OPT_DEINTERLACER_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "off" "\0" "Off" "\0",
-   BEETLE_OPT_PREFIX "aspect_ratio" "\0"
+   "aspect_ratio" "\0"
       BEETLE_OPT_ASPECT_RATIO_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
@@ -41176,50 +40485,48 @@ static const char *const option_defs_tr[] = {
       "uncorrected" "\0" OPTION_VAL_UNCORRECTED_TR "\0"
       "4:3" "\0" OPTION_VAL_4_3_TR "\0"
       "ntsc" "\0" OPTION_VAL_NTSC_TR "\0",
-   BEETLE_OPT_PREFIX "crop_overscan" "\0"
+   "crop_overscan" "\0"
       BEETLE_OPT_CROP_OVERSCAN_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" "Disabled" "\0"
       "static" "\0" OPTION_VAL_STATIC_TR "\0",
-   BEETLE_OPT_PREFIX "image_crop" "\0"
+   "image_crop" "\0"
       BEETLE_OPT_IMAGE_CROP_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-   BEETLE_OPT_PREFIX "image_offset" "\0"
+   "image_offset" "\0"
       BEETLE_OPT_IMAGE_OFFSET_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "image_offset_cycles" "\0"
+   "image_offset_cycles" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "0" "\0" "0" "\0",
-#endif
-   BEETLE_OPT_PREFIX "initial_scanline" "\0"
+   "initial_scanline" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "last_scanline" "\0"
+   "last_scanline" "\0"
       BEETLE_OPT_LAST_SCANLINE_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "239" "\0" OPTION_VAL_239_TR "\0",
-   BEETLE_OPT_PREFIX "initial_scanline_pal" "\0"
+   "initial_scanline_pal" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "last_scanline_pal" "\0"
+   "last_scanline_pal" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_LABEL_TR "\0"
       "\1" "\0"
       "\1" "\0"
@@ -41887,14 +41194,14 @@ struct retro_core_option_v2_category option_cats_tt[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_tt[] = {
-   BEETLE_OPT_PREFIX "gun_cursor" "\0"
+   "gun_cursor" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "off" "\0" "disabled" "\0"
       "dot" "\0" OPTION_VAL_DOT_TT "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -41903,7 +41210,7 @@ static const char *const option_defs_tt[] = {
       "pink" "\0" OPTION_VAL_PINK_TT "\0"
       "black" "\0" OPTION_VAL_BLACK_TT "\0"
       "white" "\0" OPTION_VAL_WHITE_TT "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -42574,26 +41881,25 @@ struct retro_core_option_v2_category option_cats_uk[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_uk[] = {
-   BEETLE_OPT_PREFIX "cpu_freq_scale" "\0"
+   "cpu_freq_scale" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_INFO_0_UK "\0"
       "\1" "\0"
       "100%" "\0" OPTION_VAL_100_UK "\0",
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_INFO_0_UK "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_UK "\0"
       "32x" "\0" OPTION_VAL_32X_UK "\0",
-   BEETLE_OPT_PREFIX "gte_overclock" "\0"
+   "gte_overclock" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_INFO_0_UK "\0"
       "\1" "\0",
-#ifndef EMSCRIPTEN
-   BEETLE_OPT_PREFIX "cd_access_method" "\0"
+   "cd_access_method" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_INFO_0_UK "\0"
@@ -42601,8 +41907,7 @@ static const char *const option_defs_uk[] = {
       "sync" "\0" OPTION_VAL_SYNC_UK "\0"
       "async" "\0" OPTION_VAL_ASYNC_UK "\0"
       "precache" "\0" OPTION_VAL_PRECACHE_UK "\0",
-#endif
-   BEETLE_OPT_PREFIX "cd_fastload" "\0"
+   "cd_fastload" "\0"
       BEETLE_OPT_CD_FASTLOAD_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_CD_FASTLOAD_INFO_0_UK "\0"
@@ -42610,19 +41915,19 @@ static const char *const option_defs_uk[] = {
       "2x(native)" "\0" OPTION_VAL_2X_NATIVE_UK "\0"
       "10x" "\0" OPTION_VAL_10X_UK "\0"
       "12x" "\0" OPTION_VAL_12X_UK "\0",
-   BEETLE_OPT_PREFIX "skip_bios" "\0"
+   "skip_bios" "\0"
       BEETLE_OPT_SKIP_BIOS_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_SKIP_BIOS_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "override_bios" "\0"
+   "override_bios" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_INFO_0_UK "\0"
       "\1" "\0"
       "ps1_rom" "\0" OPTION_VAL_PS1_ROM_UK "\0"
       "openbios" "\0" OPTION_VAL_OPENBIOS_UK "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       BEETLE_OPT_REGION_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_REGION_INFO_0_UK "\0"
@@ -42631,56 +41936,51 @@ static const char *const option_defs_uk[] = {
       "ntsc-j" "\0" OPTION_VAL_NTSC_J_UK "\0"
       "ntsc-u" "\0" OPTION_VAL_NTSC_U_UK "\0"
       "pal" "\0" OPTION_VAL_PAL_UK "\0",
-   BEETLE_OPT_PREFIX "internal_resolution" "\0"
+   "internal_resolution" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_INFO_0_UK "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_UK "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "renderer" "\0"
+   "renderer" "\0"
       BEETLE_OPT_RENDERER_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_RENDERER_INFO_0_UK "\0"
       "\1" "\0"
       "hardware" "\0" OPTION_VAL_HARDWARE_UK "\0"
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
       "hardware_gl" "\0" OPTION_VAL_HARDWARE_GL_UK "\0"
-#endif
-#if defined(HAVE_VULKAN)
-#endif
       "software" "\0" OPTION_VAL_SOFTWARE_UK "\0",
-   BEETLE_OPT_PREFIX "renderer_software_fb" "\0"
+   "renderer_software_fb" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_UK "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "color_format" "\0"
+   "color_format" "\0"
       BEETLE_OPT_COLOR_FORMAT_LABEL_UK "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "24bit" "\0" OPTION_VAL_24BIT_UK "\0"
       "30bit_hdr" "\0" OPTION_VAL_30BIT_HDR_UK "\0",
-   BEETLE_OPT_PREFIX "hdr_display_transform" "\0"
+   "hdr_display_transform" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "reinhard" "\0" OPTION_VAL_REINHARD_UK "\0",
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_UK "\0",
-   BEETLE_OPT_PREFIX "hdr_agx_look" "\0"
+   "hdr_agx_look" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_UK "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_contrast" "\0"
+   "hdr_filmiclog_contrast" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -42688,23 +41988,23 @@ static const char *const option_defs_uk[] = {
       "low" "\0" OPTION_VAL_LOW_UK "\0"
       "medium" "\0" OPTION_VAL_MEDIUM_UK "\0"
       "high" "\0" OPTION_VAL_HIGH_UK "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_select" "\0"
+   "hdr_bloom_select" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "classic" "\0" OPTION_VAL_CLASSIC_UK "\0",
-   BEETLE_OPT_PREFIX "src_primaries" "\0"
+   "src_primaries" "\0"
       BEETLE_OPT_SRC_PRIMARIES_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_SRC_PRIMARIES_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "black_setup" "\0"
+   "black_setup" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_BLACK_SETUP_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "phase_error" "\0"
+   "phase_error" "\0"
       BEETLE_OPT_PHASE_ERROR_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_PHASE_ERROR_INFO_0_UK "\0"
@@ -42713,53 +42013,47 @@ static const char *const option_defs_uk[] = {
       "5" "\0" OPTION_VAL_5_UK "\0"
       "25" "\0" OPTION_VAL_25_UK "\0"
       "45" "\0" OPTION_VAL_45_UK "\0",
-   BEETLE_OPT_PREFIX "video_cable" "\0"
+   "video_cable" "\0"
       BEETLE_OPT_VIDEO_CABLE_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_VIDEO_CABLE_INFO_0_UK "\0"
       "\1" "\0"
       "composite" "\0" OPTION_VAL_COMPOSITE_UK "\0",
-   BEETLE_OPT_PREFIX "hdr_sdr_gamma" "\0"
+   "hdr_sdr_gamma" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_SDR_GAMMA_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hdr_overbright" "\0"
+   "hdr_overbright" "\0"
       BEETLE_OPT_HDR_OVERBRIGHT_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_OVERBRIGHT_INFO_0_UK "\0"
       "\1" "\0"
       "clamped" "\0" OPTION_VAL_CLAMPED_UK "\0"
       "hot" "\0" OPTION_VAL_HOT_UK "\0",
-   BEETLE_OPT_PREFIX "hdr_multipass" "\0"
+   "hdr_multipass" "\0"
       BEETLE_OPT_HDR_MULTIPASS_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_MULTIPASS_INFO_0_UK "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "depth" "\0"
+   "depth" "\0"
       BEETLE_OPT_DEPTH_LABEL_UK "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       BEETLE_OPT_DITHER_MODE_LABEL_UK "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_UK "\0"
       "internal resolution" "\0" OPTION_VAL_INTERNAL_RESOLUTION_UK "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "scaled_uv_offset" "\0"
+   "scaled_uv_offset" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_INFO_0_UK "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       BEETLE_OPT_FILTER_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_INFO_0_UK "\0"
@@ -42768,56 +42062,51 @@ static const char *const option_defs_uk[] = {
       "bilinear" "\0" OPTION_VAL_BILINEAR_UK "\0"
       "3-point" "\0" OPTION_VAL_3_POINT_UK "\0"
       "JINC2" "\0" OPTION_VAL_JINC2_UK "\0",
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "filter_exclude_sprite" "\0"
+   "filter_exclude_sprite" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_INFO_0_UK "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_UK "\0"
       "all" "\0" OPTION_VAL_ALL_UK "\0",
-   BEETLE_OPT_PREFIX "filter_exclude_2d_polygon" "\0"
+   "filter_exclude_2d_polygon" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_INFO_0_UK "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_UK "\0"
       "all" "\0" OPTION_VAL_ALL_UK "\0",
-#endif
-#endif
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "adaptive_smoothing" "\0"
+   "adaptive_smoothing" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "super_sampling" "\0"
+   "super_sampling" "\0"
       BEETLE_OPT_SUPER_SAMPLING_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_SUPER_SAMPLING_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "msaa" "\0"
+   "msaa" "\0"
       BEETLE_OPT_MSAA_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_MSAA_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "mdec_yuv" "\0"
+   "mdec_yuv" "\0"
       BEETLE_OPT_MDEC_YUV_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_MDEC_YUV_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "track_textures" "\0"
+   "track_textures" "\0"
       BEETLE_OPT_TRACK_TEXTURES_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_TRACK_TEXTURES_INFO_0_UK "\0"
       "\1" "\0",
-#ifdef TEXTURE_DUMPING_ENABLED
-   BEETLE_OPT_PREFIX "dump_textures" "\0"
+   "dump_textures" "\0"
       BEETLE_OPT_DUMP_TEXTURES_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_DUMP_TEXTURES_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_dump_mode" "\0"
+   "hd_dump_mode" "\0"
       BEETLE_OPT_HD_DUMP_MODE_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_HD_DUMP_MODE_INFO_0_UK "\0"
@@ -42825,13 +42114,12 @@ static const char *const option_defs_uk[] = {
       "upload_rect" "\0" OPTION_VAL_UPLOAD_RECT_UK "\0"
       "page_aligned" "\0" OPTION_VAL_PAGE_ALIGNED_UK "\0"
       "both" "\0" OPTION_VAL_BOTH_UK "\0",
-#endif
-   BEETLE_OPT_PREFIX "replace_textures" "\0"
+   "replace_textures" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "texture_directory" "\0"
+   "texture_directory" "\0"
       BEETLE_OPT_TEXTURE_DIRECTORY_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_TEXTURE_DIRECTORY_INFO_0_UK "\0"
@@ -42839,24 +42127,24 @@ static const char *const option_defs_uk[] = {
       "content" "\0" OPTION_VAL_CONTENT_UK "\0"
       "system" "\0" OPTION_VAL_SYSTEM_UK "\0"
       "save" "\0" OPTION_VAL_SAVE_UK "\0",
-   BEETLE_OPT_PREFIX "hd_replacement_mode" "\0"
+   "hd_replacement_mode" "\0"
       BEETLE_OPT_HD_REPLACEMENT_MODE_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_HD_REPLACEMENT_MODE_INFO_0_UK "\0"
       "\1" "\0"
       "upload_rect" "\0" OPTION_VAL_UPLOAD_RECT_UK "\0"
       "page_aligned" "\0" OPTION_VAL_PAGE_ALIGNED_UK "\0",
-   BEETLE_OPT_PREFIX "hd_replacement_fallback" "\0"
+   "hd_replacement_fallback" "\0"
       BEETLE_OPT_HD_REPLACEMENT_FALLBACK_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_HD_REPLACEMENT_FALLBACK_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "reduce_palette_range" "\0"
+   "reduce_palette_range" "\0"
       BEETLE_OPT_REDUCE_PALETTE_RANGE_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_REDUCE_PALETTE_RANGE_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_caching_method" "\0"
+   "hd_caching_method" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_INFO_0_UK "\0"
@@ -42864,7 +42152,7 @@ static const char *const option_defs_uk[] = {
       "eager" "\0" OPTION_VAL_EAGER_UK "\0"
       "lazy" "\0" OPTION_VAL_LAZY_UK "\0"
       "lazy_sync" "\0" OPTION_VAL_LAZY_SYNC_UK "\0",
-   BEETLE_OPT_PREFIX "hd_cache_vram_budget" "\0"
+   "hd_cache_vram_budget" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_INFO_0_UK "\0"
@@ -42878,7 +42166,7 @@ static const char *const option_defs_uk[] = {
       "4096" "\0" OPTION_VAL_4096_UK "\0"
       "6144" "\0" OPTION_VAL_6144_UK "\0"
       "8192" "\0" OPTION_VAL_8192_UK "\0",
-   BEETLE_OPT_PREFIX "hd_cache_ram_budget" "\0"
+   "hd_cache_ram_budget" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_INFO_0_UK "\0"
@@ -42889,65 +42177,60 @@ static const char *const option_defs_uk[] = {
       "2048" "\0" OPTION_VAL_2048_UK "\0"
       "4096" "\0" OPTION_VAL_4096_UK "\0"
       "8192" "\0" OPTION_VAL_8192_UK "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_mode" "\0"
+   "pgxp_mode" "\0"
       BEETLE_OPT_PGXP_MODE_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_MODE_INFO_0_UK "\0"
       "\1" "\0"
       "memory only" "\0" OPTION_VAL_MEMORY_ONLY_UK "\0"
       "memory + CPU" "\0" OPTION_VAL_MEMORY_CPU_UK "\0",
-   BEETLE_OPT_PREFIX "pgxp_2d_tol" "\0"
+   "pgxp_2d_tol" "\0"
       BEETLE_OPT_PGXP_2D_TOL_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_2D_TOL_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pgxp_nclip" "\0"
+   "pgxp_nclip" "\0"
       BEETLE_OPT_PGXP_NCLIP_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_NCLIP_INFO_0_UK "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "pgxp_vertex" "\0"
+   "pgxp_vertex" "\0"
       BEETLE_OPT_PGXP_VERTEX_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_VERTEX_INFO_0_UK "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_texture" "\0"
+   "pgxp_texture" "\0"
       BEETLE_OPT_PGXP_TEXTURE_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_TEXTURE_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_internal_fps" "\0"
+   "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_osd" "\0"
+   "display_osd" "\0"
       BEETLE_OPT_DISPLAY_OSD_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_OSD_INFO_0_UK "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "display_vram" "\0"
+   "display_vram" "\0"
       BEETLE_OPT_DISPLAY_VRAM_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_VRAM_INFO_0_UK "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "analog_calibration" "\0"
+   "analog_calibration" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle" "\0"
+   "analog_toggle" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_INFO_0_UK "\0"
       "\1" "\0"
       "enabled-analog" "\0" OPTION_VAL_ENABLED_ANALOG_UK "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_combo" "\0"
+   "analog_toggle_combo" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_INFO_0_UK "\0"
@@ -42957,30 +42240,30 @@ static const char *const option_defs_uk[] = {
       "l1+r1+start" "\0" OPTION_VAL_L1_R1_START_UK "\0"
       "l2+r2+select" "\0" OPTION_VAL_L2_R2_SELECT_UK "\0"
       "l2+r2+start" "\0" OPTION_VAL_L2_R2_START_UK "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_hold" "\0"
+   "analog_toggle_hold" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_INFO_0_UK "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_UK "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port1" "\0"
+   "enable_multitap_port1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port2" "\0"
+   "enable_multitap_port2" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gun_input_mode" "\0"
+   "gun_input_mode" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_INFO_0_UK "\0"
       "\1" "\0"
       "lightgun" "\0" OPTION_VAL_LIGHTGUN_UK "\0"
       "touchscreen" "\0" OPTION_VAL_TOUCHSCREEN_UK "\0",
-   BEETLE_OPT_PREFIX "gun_cursor" "\0"
+   "gun_cursor" "\0"
       BEETLE_OPT_GUN_CURSOR_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_CURSOR_INFO_0_UK "\0"
@@ -42988,7 +42271,7 @@ static const char *const option_defs_uk[] = {
       "off" "\0" "disabled" "\0"
       "cross" "\0" OPTION_VAL_CROSS_UK "\0"
       "dot" "\0" OPTION_VAL_DOT_UK "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_INFO_0_UK "\0"
@@ -43003,7 +42286,7 @@ static const char *const option_defs_uk[] = {
       "purple" "\0" OPTION_VAL_PURPLE_UK "\0"
       "black" "\0" OPTION_VAL_BLACK_UK "\0"
       "white" "\0" OPTION_VAL_WHITE_UK "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_INFO_0_UK "\0"
@@ -43018,12 +42301,12 @@ static const char *const option_defs_uk[] = {
       "purple" "\0" OPTION_VAL_PURPLE_UK "\0"
       "black" "\0" OPTION_VAL_BLACK_UK "\0"
       "white" "\0" OPTION_VAL_WHITE_UK "\0",
-   BEETLE_OPT_PREFIX "mouse_sensitivity" "\0"
+   "mouse_sensitivity" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_INFO_0_UK "\0"
@@ -43031,103 +42314,101 @@ static const char *const option_defs_uk[] = {
       "linear" "\0" OPTION_VAL_LINEAR_UK "\0"
       "quadratic" "\0" OPTION_VAL_QUADRATIC_UK "\0"
       "cubic" "\0" OPTION_VAL_CUBIC_UK "\0",
-   BEETLE_OPT_PREFIX "negcon_deadzone" "\0"
+   "negcon_deadzone" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "use_mednafen_memcard0_method" "\0"
+   "use_mednafen_memcard0_method" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_INFO_0_UK "\0"
       "\1" "\0"
       "libretro" "\0" OPTION_VAL_LIBRETRO_UK "\0",
-   BEETLE_OPT_PREFIX "enable_memcard1" "\0"
+   "enable_memcard1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "shared_memory_cards" "\0"
+   "shared_memory_cards" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "memcard_left_index" "\0"
+   "memcard_left_index" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "memcard_right_index" "\0"
+   "memcard_right_index" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       BEETLE_OPT_LINE_RENDER_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_LINE_RENDER_INFO_0_UK "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_UK "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_UK "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack" "\0"
+   "widescreen_hack" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack_aspect_ratio" "\0"
+   "widescreen_hack_aspect_ratio" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "spu_silent_voice" "\0"
+   "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_INFO_0_UK "\0"
       "\1" "\0",
-#if defined(HAVE_LIGHTREC)
-   BEETLE_OPT_PREFIX "cpu_dynarec" "\0"
+   "cpu_dynarec" "\0"
       "\1" "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_DYNAREC_INFO_0_UK "\0"
       "\1" "\0"
       "execute" "\0" OPTION_VAL_EXECUTE_UK "\0"
       "run_interpreter" "\0" OPTION_VAL_RUN_INTERPRETER_UK "\0",
-   BEETLE_OPT_PREFIX "dynarec_invalidate" "\0"
+   "dynarec_invalidate" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_INFO_0_UK "\0"
       "\1" "\0"
       "full" "\0" OPTION_VAL_FULL_UK "\0"
       "dma" "\0" OPTION_VAL_DMA_UK "\0",
-   BEETLE_OPT_PREFIX "dynarec_op_cycles" "\0"
+   "dynarec_op_cycles" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "dynarec_eventcycles" "\0"
+   "dynarec_eventcycles" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_INFO_0_UK "\0"
       "\1" "\0"
       "128" "\0" OPTION_VAL_128_UK "\0",
-   BEETLE_OPT_PREFIX "dynarec_spu_samples" "\0"
+   "dynarec_spu_samples" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "dynarec_spgp_opt" "\0"
+   "dynarec_spgp_opt" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_INFO_0_UK "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "compatibility_settings" "\0"
+   "compatibility_settings" "\0"
       BEETLE_OPT_COMPATIBILITY_SETTINGS_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_COMPATIBILITY_SETTINGS_INFO_0_UK "\0"
       "\1" "\0"
       "enabled" "\0" OPTION_VAL_ENABLED_UK "\0",
-   BEETLE_OPT_PREFIX "core_timing_fps" "\0"
+   "core_timing_fps" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_INFO_0_UK "\0"
@@ -43135,7 +42416,7 @@ static const char *const option_defs_uk[] = {
       "auto_toggle" "\0" OPTION_VAL_AUTO_TOGGLE_UK "\0"
       "force_progressive" "\0" OPTION_VAL_FORCE_PROGRESSIVE_UK "\0"
       "force_interlaced" "\0" OPTION_VAL_FORCE_INTERLACED_UK "\0",
-   BEETLE_OPT_PREFIX "deinterlacer" "\0"
+   "deinterlacer" "\0"
       BEETLE_OPT_DEINTERLACER_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_DEINTERLACER_INFO_0_UK "\0"
@@ -43145,17 +42426,17 @@ static const char *const option_defs_uk[] = {
       "bob_offset" "\0" OPTION_VAL_BOB_OFFSET_UK "\0"
       "fastmad" "\0" OPTION_VAL_FASTMAD_UK "\0"
       "off" "\0" "Off" "\0",
-   BEETLE_OPT_PREFIX "frame_duping" "\0"
+   "frame_duping" "\0"
       BEETLE_OPT_FRAME_DUPING_LABEL_UK "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pal_video_timing_override" "\0"
+   "pal_video_timing_override" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "aspect_ratio" "\0"
+   "aspect_ratio" "\0"
       BEETLE_OPT_ASPECT_RATIO_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_ASPECT_RATIO_INFO_0_UK "\0"
@@ -43164,7 +42445,7 @@ static const char *const option_defs_uk[] = {
       "uncorrected" "\0" OPTION_VAL_UNCORRECTED_UK "\0"
       "4:3" "\0" OPTION_VAL_4_3_UK "\0"
       "ntsc" "\0" OPTION_VAL_NTSC_UK "\0",
-   BEETLE_OPT_PREFIX "crop_overscan" "\0"
+   "crop_overscan" "\0"
       BEETLE_OPT_CROP_OVERSCAN_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_CROP_OVERSCAN_INFO_0_UK "\0"
@@ -43172,7 +42453,7 @@ static const char *const option_defs_uk[] = {
       "disabled" "\0" "Disabled" "\0"
       "static" "\0" OPTION_VAL_STATIC_UK "\0"
       "smart" "\0" OPTION_VAL_SMART_UK "\0",
-   BEETLE_OPT_PREFIX "image_crop" "\0"
+   "image_crop" "\0"
       BEETLE_OPT_IMAGE_CROP_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_CROP_INFO_0_UK "\0"
@@ -43182,37 +42463,35 @@ static const char *const option_defs_uk[] = {
       "12px" "\0" OPTION_VAL_12PX_UK "\0"
       "13px" "\0" OPTION_VAL_13PX_UK "\0"
       "19px" "\0" OPTION_VAL_19PX_UK "\0",
-   BEETLE_OPT_PREFIX "image_offset" "\0"
+   "image_offset" "\0"
       BEETLE_OPT_IMAGE_OFFSET_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_INFO_0_UK "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "image_offset_cycles" "\0"
+   "image_offset_cycles" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_INFO_0_UK "\0"
       "\1" "\0"
       "0" "\0" "0" "\0",
-#endif
-   BEETLE_OPT_PREFIX "initial_scanline" "\0"
+   "initial_scanline" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "last_scanline" "\0"
+   "last_scanline" "\0"
       BEETLE_OPT_LAST_SCANLINE_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_INFO_0_UK "\0"
       "\1" "\0"
       "239" "\0" OPTION_VAL_239_UK "\0",
-   BEETLE_OPT_PREFIX "initial_scanline_pal" "\0"
+   "initial_scanline_pal" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_INFO_0_UK "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "last_scanline_pal" "\0"
+   "last_scanline_pal" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_LABEL_UK "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_INFO_0_UK "\0"
@@ -43880,34 +43159,30 @@ struct retro_core_option_v2_category option_cats_val[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_val[] = {
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "auto" "\0" OPTION_VAL_AUTO_VAL "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_VAL "\0",
-   BEETLE_OPT_PREFIX "hdr_gt_linear" "\0"
+   "hdr_gt_linear" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "0.50" "\0" OPTION_VAL_0_50_VAL "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "\1" "\0"
       "bilinear" "\0" OPTION_VAL_BILINEAR_VAL "\0",
-#endif
    NULL
 };
 const struct beetle_options_tr options_val = {
@@ -44570,30 +43845,29 @@ struct retro_core_option_v2_category option_cats_vn[] = {
    { NULL, NULL, NULL },
 };
 static const char *const option_defs_vn[] = {
-   BEETLE_OPT_PREFIX "cpu_freq_scale" "\0"
+   "cpu_freq_scale" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_INFO_0_VN "\0"
       "\1" "\0"
       "100%" "\0" OPTION_VAL_100_VN "\0",
-   BEETLE_OPT_PREFIX "enable_8mb_ram" "\0"
+   "enable_8mb_ram" "\0"
       BEETLE_OPT_ENABLE_8MB_RAM_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gpu_overclock" "\0"
+   "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_INFO_0_VN "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_VN "\0",
-   BEETLE_OPT_PREFIX "gte_overclock" "\0"
+   "gte_overclock" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_GTE_OVERCLOCK_INFO_0_VN "\0"
       "\1" "\0",
-#ifndef EMSCRIPTEN
-   BEETLE_OPT_PREFIX "cd_access_method" "\0"
+   "cd_access_method" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_CD_ACCESS_METHOD_INFO_0_VN "\0"
@@ -44601,19 +43875,18 @@ static const char *const option_defs_vn[] = {
       "sync" "\0" OPTION_VAL_SYNC_VN "\0"
       "async" "\0" OPTION_VAL_ASYNC_VN "\0"
       "precache" "\0" OPTION_VAL_PRECACHE_VN "\0",
-#endif
-   BEETLE_OPT_PREFIX "cd_fastload" "\0"
+   "cd_fastload" "\0"
       BEETLE_OPT_CD_FASTLOAD_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_CD_FASTLOAD_INFO_0_VN "\0"
       "\1" "\0"
       "2x(native)" "\0" OPTION_VAL_2X_NATIVE_VN "\0",
-   BEETLE_OPT_PREFIX "skip_bios" "\0"
+   "skip_bios" "\0"
       BEETLE_OPT_SKIP_BIOS_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_SKIP_BIOS_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "override_bios" "\0"
+   "override_bios" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_OVERRIDE_BIOS_INFO_0_VN "\0"
@@ -44621,7 +43894,7 @@ static const char *const option_defs_vn[] = {
       "psxonpsp" "\0" OPTION_VAL_PSXONPSP_VN "\0"
       "ps1_rom" "\0" OPTION_VAL_PS1_ROM_VN "\0"
       "openbios" "\0" OPTION_VAL_OPENBIOS_VN "\0",
-   BEETLE_OPT_PREFIX "region" "\0"
+   "region" "\0"
       BEETLE_OPT_REGION_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_REGION_INFO_0_VN "\0"
@@ -44630,32 +43903,27 @@ static const char *const option_defs_vn[] = {
       "ntsc-j" "\0" OPTION_VAL_NTSC_J_VN "\0"
       "ntsc-u" "\0" OPTION_VAL_NTSC_U_VN "\0"
       "pal" "\0" OPTION_VAL_PAL_VN "\0",
-   BEETLE_OPT_PREFIX "internal_resolution" "\0"
+   "internal_resolution" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_INTERNAL_RESOLUTION_INFO_0_VN "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_VN "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "renderer" "\0"
+   "renderer" "\0"
       BEETLE_OPT_RENDERER_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_RENDERER_INFO_0_VN "\0"
       "\1" "\0"
       "hardware" "\0" OPTION_VAL_HARDWARE_VN "\0"
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
       "hardware_gl" "\0" OPTION_VAL_HARDWARE_GL_VN "\0"
-#endif
-#if defined(HAVE_VULKAN)
       "hardware_vk" "\0" OPTION_VAL_HARDWARE_VK_VN "\0"
-#endif
       "software" "\0" OPTION_VAL_SOFTWARE_VN "\0",
-   BEETLE_OPT_PREFIX "renderer_software_fb" "\0"
+   "renderer_software_fb" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_RENDERER_SOFTWARE_FB_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gpu_thread" "\0"
+   "gpu_thread" "\0"
       BEETLE_OPT_GPU_THREAD_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_GPU_THREAD_INFO_0_VN "\0"
@@ -44666,7 +43934,7 @@ static const char *const option_defs_vn[] = {
       "4" "\0" OPTION_VAL_4_VN "\0"
       "6" "\0" OPTION_VAL_6_VN "\0"
       "8" "\0" OPTION_VAL_8_VN "\0",
-   BEETLE_OPT_PREFIX "color_format" "\0"
+   "color_format" "\0"
       BEETLE_OPT_COLOR_FORMAT_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_COLOR_FORMAT_INFO_0_VN "\0"
@@ -44674,7 +43942,7 @@ static const char *const option_defs_vn[] = {
       "24bit" "\0" OPTION_VAL_24BIT_VN "\0"
       "30bit_hdr" "\0" OPTION_VAL_30BIT_HDR_VN "\0"
       "64bit_scrgb" "\0" OPTION_VAL_64BIT_SCRGB_VN "\0",
-   BEETLE_OPT_PREFIX "hdr_display_transform" "\0"
+   "hdr_display_transform" "\0"
       BEETLE_OPT_HDR_DISPLAY_TRANSFORM_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_DISPLAY_TRANSFORM_INFO_0_VN "\0"
@@ -44698,7 +43966,7 @@ static const char *const option_defs_vn[] = {
       "tumblin" "\0" OPTION_VAL_TUMBLIN_VN "\0"
       "ward" "\0" OPTION_VAL_WARD_VN "\0"
       "schlick" "\0" OPTION_VAL_SCHLICK_VN "\0",
-   BEETLE_OPT_PREFIX "hdr_peak" "\0"
+   "hdr_peak" "\0"
       BEETLE_OPT_HDR_PEAK_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_PEAK_INFO_0_VN "\0"
@@ -44711,7 +43979,7 @@ static const char *const option_defs_vn[] = {
       "1500" "\0" OPTION_VAL_1500_VN "\0"
       "2000" "\0" OPTION_VAL_2000_VN "\0"
       "4000" "\0" OPTION_VAL_4000_VN "\0",
-   BEETLE_OPT_PREFIX "hdr_expansion" "\0"
+   "hdr_expansion" "\0"
       BEETLE_OPT_HDR_EXPANSION_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_EXPANSION_INFO_0_VN "\0"
@@ -44719,12 +43987,12 @@ static const char *const option_defs_vn[] = {
       "disabled" "\0" OPTION_VAL_DISABLED_VN "\0"
       "inverse" "\0" OPTION_VAL_INVERSE_VN "\0"
       "hue" "\0" OPTION_VAL_HUE_VN "\0",
-   BEETLE_OPT_PREFIX "hdr_highlight_hue" "\0"
+   "hdr_highlight_hue" "\0"
       BEETLE_OPT_HDR_HIGHLIGHT_HUE_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_HIGHLIGHT_HUE_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hdr_aces2_surround" "\0"
+   "hdr_aces2_surround" "\0"
       BEETLE_OPT_HDR_ACES2_SURROUND_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_ACES2_SURROUND_INFO_0_VN "\0"
@@ -44732,7 +44000,7 @@ static const char *const option_defs_vn[] = {
       "dark" "\0" OPTION_VAL_DARK_VN "\0"
       "dim" "\0" OPTION_VAL_DIM_VN "\0"
       "average" "\0" OPTION_VAL_AVERAGE_VN "\0",
-   BEETLE_OPT_PREFIX "hdr_aces2_gamut" "\0"
+   "hdr_aces2_gamut" "\0"
       BEETLE_OPT_HDR_ACES2_GAMUT_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_ACES2_GAMUT_INFO_0_VN "\0"
@@ -44741,14 +44009,14 @@ static const char *const option_defs_vn[] = {
       "rec2020" "\0" OPTION_VAL_REC2020_VN "\0"
       "p3" "\0" OPTION_VAL_P3_VN "\0"
       "rec709" "\0" OPTION_VAL_REC709_VN "\0",
-   BEETLE_OPT_PREFIX "hdr_agx_look" "\0"
+   "hdr_agx_look" "\0"
       BEETLE_OPT_HDR_AGX_LOOK_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_AGX_LOOK_INFO_0_VN "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_VN "\0"
       "punchy" "\0" OPTION_VAL_PUNCHY_VN "\0",
-   BEETLE_OPT_PREFIX "hdr_gt_toe" "\0"
+   "hdr_gt_toe" "\0"
       BEETLE_OPT_HDR_GT_TOE_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_GT_TOE_INFO_0_VN "\0"
@@ -44756,7 +44024,7 @@ static const char *const option_defs_vn[] = {
       "0.10" "\0" OPTION_VAL_0_10_VN "\0"
       "0.22" "\0" OPTION_VAL_0_22_VN "\0"
       "0.40" "\0" OPTION_VAL_0_40_VN "\0",
-   BEETLE_OPT_PREFIX "hdr_gt_linear" "\0"
+   "hdr_gt_linear" "\0"
       BEETLE_OPT_HDR_GT_LINEAR_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_GT_LINEAR_INFO_0_VN "\0"
@@ -44764,7 +44032,7 @@ static const char *const option_defs_vn[] = {
       "0.20" "\0" OPTION_VAL_0_20_VN "\0"
       "0.40" "\0" OPTION_VAL_0_40_BEETLE_OPT_HDR_GT_LINEAR_VN "\0"
       "0.70" "\0" OPTION_VAL_0_70_VN "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_contrast" "\0"
+   "hdr_filmiclog_contrast" "\0"
       BEETLE_OPT_HDR_FILMICLOG_CONTRAST_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_FILMICLOG_CONTRAST_INFO_0_VN "\0"
@@ -44776,7 +44044,7 @@ static const char *const option_defs_vn[] = {
       "medhigh" "\0" OPTION_VAL_MEDHIGH_VN "\0"
       "high" "\0" OPTION_VAL_HIGH_VN "\0"
       "veryhigh" "\0" OPTION_VAL_VERYHIGH_VN "\0",
-   BEETLE_OPT_PREFIX "hdr_filmiclog_range" "\0"
+   "hdr_filmiclog_range" "\0"
       BEETLE_OPT_HDR_FILMICLOG_RANGE_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_FILMICLOG_RANGE_INFO_0_VN "\0"
@@ -44785,7 +44053,7 @@ static const char *const option_defs_vn[] = {
       "6" "\0" OPTION_VAL_6_BEETLE_OPT_HDR_FILMICLOG_RANGE_VN "\0"
       "8" "\0" OPTION_VAL_8_BEETLE_OPT_HDR_FILMICLOG_RANGE_VN "\0"
       "10" "\0" OPTION_VAL_10_VN "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom" "\0"
+   "hdr_bloom" "\0"
       BEETLE_OPT_HDR_BLOOM_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_INFO_0_VN "\0"
@@ -44793,14 +44061,14 @@ static const char *const option_defs_vn[] = {
       "subtle" "\0" OPTION_VAL_SUBTLE_VN "\0"
       "standard" "\0" OPTION_VAL_STANDARD_VN "\0"
       "intense" "\0" OPTION_VAL_INTENSE_VN "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_select" "\0"
+   "hdr_bloom_select" "\0"
       BEETLE_OPT_HDR_BLOOM_SELECT_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_SELECT_INFO_0_VN "\0"
       "\1" "\0"
       "classic" "\0" OPTION_VAL_CLASSIC_VN "\0"
       "knee" "\0" OPTION_VAL_KNEE_VN "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_range" "\0"
+   "hdr_bloom_range" "\0"
       BEETLE_OPT_HDR_BLOOM_RANGE_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_RANGE_INFO_0_VN "\0"
@@ -44808,19 +44076,19 @@ static const char *const option_defs_vn[] = {
       "standard" "\0" OPTION_VAL_STANDARD_BEETLE_OPT_HDR_BLOOM_RANGE_VN "\0"
       "wide" "\0" OPTION_VAL_WIDE_VN "\0"
       "widest" "\0" OPTION_VAL_WIDEST_VN "\0",
-   BEETLE_OPT_PREFIX "hdr_bloom_convolution" "\0"
+   "hdr_bloom_convolution" "\0"
       BEETLE_OPT_HDR_BLOOM_CONVOLUTION_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_BLOOM_CONVOLUTION_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hdr_halation" "\0"
+   "hdr_halation" "\0"
       BEETLE_OPT_HDR_HALATION_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_HALATION_INFO_0_VN "\0"
       "\1" "\0"
       "subtle" "\0" OPTION_VAL_SUBTLE_VN "\0"
       "strong" "\0" OPTION_VAL_STRONG_VN "\0",
-   BEETLE_OPT_PREFIX "hdr_chromatic" "\0"
+   "hdr_chromatic" "\0"
       BEETLE_OPT_HDR_CHROMATIC_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_CHROMATIC_INFO_0_VN "\0"
@@ -44828,12 +44096,12 @@ static const char *const option_defs_vn[] = {
       "subtle" "\0" OPTION_VAL_SUBTLE_VN "\0"
       "strong" "\0" OPTION_VAL_STRONG_VN "\0"
       "heavy" "\0" OPTION_VAL_HEAVY_VN "\0",
-   BEETLE_OPT_PREFIX "hdr_post_compact" "\0"
+   "hdr_post_compact" "\0"
       BEETLE_OPT_HDR_POST_COMPACT_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_POST_COMPACT_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "src_primaries" "\0"
+   "src_primaries" "\0"
       BEETLE_OPT_SRC_PRIMARIES_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_SRC_PRIMARIES_INFO_0_VN "\0"
@@ -44842,7 +44110,7 @@ static const char *const option_defs_vn[] = {
       "auto" "\0" OPTION_VAL_AUTO_BEETLE_OPT_SRC_PRIMARIES_VN "\0"
       "smptec" "\0" OPTION_VAL_SMPTEC_VN "\0"
       "ntsc1953" "\0" OPTION_VAL_NTSC1953_VN "\0",
-   BEETLE_OPT_PREFIX "black_setup" "\0"
+   "black_setup" "\0"
       BEETLE_OPT_BLACK_SETUP_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_BLACK_SETUP_INFO_0_VN "\0"
@@ -44850,7 +44118,7 @@ static const char *const option_defs_vn[] = {
       "off" "\0" OPTION_VAL_OFF_BEETLE_OPT_BLACK_SETUP_VN "\0"
       "lifted" "\0" OPTION_VAL_LIFTED_VN "\0"
       "crushed" "\0" OPTION_VAL_CRUSHED_VN "\0",
-   BEETLE_OPT_PREFIX "phase_error" "\0"
+   "phase_error" "\0"
       BEETLE_OPT_PHASE_ERROR_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_PHASE_ERROR_INFO_0_VN "\0"
@@ -44860,113 +44128,102 @@ static const char *const option_defs_vn[] = {
       "10" "\0" OPTION_VAL_10_BEETLE_OPT_PHASE_ERROR_VN "\0"
       "25" "\0" OPTION_VAL_25_VN "\0"
       "45" "\0" OPTION_VAL_45_VN "\0",
-   BEETLE_OPT_PREFIX "video_cable" "\0"
+   "video_cable" "\0"
       BEETLE_OPT_VIDEO_CABLE_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_VIDEO_CABLE_INFO_0_VN "\0"
       "\1" "\0"
       "off" "\0" OPTION_VAL_OFF_BEETLE_OPT_VIDEO_CABLE_VN "\0"
       "composite" "\0" OPTION_VAL_COMPOSITE_VN "\0",
-   BEETLE_OPT_PREFIX "hdr_sdr_gamma" "\0"
+   "hdr_sdr_gamma" "\0"
       BEETLE_OPT_HDR_SDR_GAMMA_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_SDR_GAMMA_INFO_0_VN "\0"
       "\1" "\0"
       "srgb" "\0" OPTION_VAL_SRGB_VN "\0",
-   BEETLE_OPT_PREFIX "hdr_overbright" "\0"
+   "hdr_overbright" "\0"
       BEETLE_OPT_HDR_OVERBRIGHT_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_OVERBRIGHT_INFO_0_VN "\0"
       "\1" "\0"
       "clamped" "\0" OPTION_VAL_CLAMPED_VN "\0"
       "hot" "\0" OPTION_VAL_HOT_VN "\0",
-   BEETLE_OPT_PREFIX "hdr_multipass" "\0"
+   "hdr_multipass" "\0"
       BEETLE_OPT_HDR_MULTIPASS_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_HDR_MULTIPASS_INFO_0_VN "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "depth" "\0"
+   "depth" "\0"
       BEETLE_OPT_DEPTH_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_DEPTH_INFO_0_VN "\0"
       "\1" "\0"
       "native" "\0" OPTION_VAL_NATIVE_VN "\0"
       "16bpp(native)" "\0" OPTION_VAL_16BPP_NATIVE_VN "\0",
-#endif
-   BEETLE_OPT_PREFIX "dither_mode" "\0"
+   "dither_mode" "\0"
       BEETLE_OPT_DITHER_MODE_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_DITHER_MODE_INFO_0_VN "\0"
       "\1" "\0"
       "1x(native)" "\0" OPTION_VAL_1X_NATIVE_VN "\0"
       "internal resolution" "\0" OPTION_VAL_INTERNAL_RESOLUTION_VN "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "scaled_uv_offset" "\0"
+   "scaled_uv_offset" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_SCALED_UV_OFFSET_INFO_0_VN "\0"
       "\1" "\0",
-#endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "filter" "\0"
+   "filter" "\0"
       BEETLE_OPT_FILTER_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_INFO_0_VN "\0"
       "\1" "\0"
       "nearest" "\0" OPTION_VAL_NEAREST_VN "\0"
       "bilinear" "\0" OPTION_VAL_BILINEAR_VN "\0",
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "filter_exclude_sprite" "\0"
+   "filter_exclude_sprite" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_SPRITE_INFO_0_VN "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_VN "\0"
       "all" "\0" OPTION_VAL_ALL_VN "\0",
-   BEETLE_OPT_PREFIX "filter_exclude_2d_polygon" "\0"
+   "filter_exclude_2d_polygon" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_FILTER_EXCLUDE_2D_POLYGON_INFO_0_VN "\0"
       "\1" "\0"
       "opaque" "\0" OPTION_VAL_OPAQUE_VN "\0"
       "all" "\0" OPTION_VAL_ALL_VN "\0",
-#endif
-#endif
-#ifdef HAVE_VULKAN
-   BEETLE_OPT_PREFIX "adaptive_smoothing" "\0"
+   "adaptive_smoothing" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_ADAPTIVE_SMOOTHING_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "super_sampling" "\0"
+   "super_sampling" "\0"
       BEETLE_OPT_SUPER_SAMPLING_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_SUPER_SAMPLING_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "msaa" "\0"
+   "msaa" "\0"
       BEETLE_OPT_MSAA_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_MSAA_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "mdec_yuv" "\0"
+   "mdec_yuv" "\0"
       BEETLE_OPT_MDEC_YUV_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_MDEC_YUV_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "track_textures" "\0"
+   "track_textures" "\0"
       BEETLE_OPT_TRACK_TEXTURES_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_TRACK_TEXTURES_INFO_0_VN "\0"
       "\1" "\0",
-#ifdef TEXTURE_DUMPING_ENABLED
-   BEETLE_OPT_PREFIX "dump_textures" "\0"
+   "dump_textures" "\0"
       BEETLE_OPT_DUMP_TEXTURES_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_DUMP_TEXTURES_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_dump_mode" "\0"
+   "hd_dump_mode" "\0"
       BEETLE_OPT_HD_DUMP_MODE_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_HD_DUMP_MODE_INFO_0_VN "\0"
@@ -44974,13 +44231,12 @@ static const char *const option_defs_vn[] = {
       "upload_rect" "\0" OPTION_VAL_UPLOAD_RECT_VN "\0"
       "page_aligned" "\0" OPTION_VAL_PAGE_ALIGNED_VN "\0"
       "both" "\0" OPTION_VAL_BOTH_VN "\0",
-#endif
-   BEETLE_OPT_PREFIX "replace_textures" "\0"
+   "replace_textures" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_REPLACE_TEXTURES_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "texture_directory" "\0"
+   "texture_directory" "\0"
       BEETLE_OPT_TEXTURE_DIRECTORY_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_TEXTURE_DIRECTORY_INFO_0_VN "\0"
@@ -44988,24 +44244,24 @@ static const char *const option_defs_vn[] = {
       "content" "\0" OPTION_VAL_CONTENT_VN "\0"
       "system" "\0" OPTION_VAL_SYSTEM_VN "\0"
       "save" "\0" OPTION_VAL_SAVE_VN "\0",
-   BEETLE_OPT_PREFIX "hd_replacement_mode" "\0"
+   "hd_replacement_mode" "\0"
       BEETLE_OPT_HD_REPLACEMENT_MODE_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_HD_REPLACEMENT_MODE_INFO_0_VN "\0"
       "\1" "\0"
       "upload_rect" "\0" OPTION_VAL_UPLOAD_RECT_VN "\0"
       "page_aligned" "\0" OPTION_VAL_PAGE_ALIGNED_VN "\0",
-   BEETLE_OPT_PREFIX "hd_replacement_fallback" "\0"
+   "hd_replacement_fallback" "\0"
       BEETLE_OPT_HD_REPLACEMENT_FALLBACK_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_HD_REPLACEMENT_FALLBACK_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "reduce_palette_range" "\0"
+   "reduce_palette_range" "\0"
       BEETLE_OPT_REDUCE_PALETTE_RANGE_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_REDUCE_PALETTE_RANGE_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "hd_caching_method" "\0"
+   "hd_caching_method" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHING_METHOD_INFO_0_VN "\0"
@@ -45013,82 +44269,77 @@ static const char *const option_defs_vn[] = {
       "eager" "\0" OPTION_VAL_EAGER_VN "\0"
       "lazy" "\0" OPTION_VAL_LAZY_VN "\0"
       "lazy_sync" "\0" OPTION_VAL_LAZY_SYNC_VN "\0",
-   BEETLE_OPT_PREFIX "hd_cache_vram_budget" "\0"
+   "hd_cache_vram_budget" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_VRAM_BUDGET_INFO_0_VN "\0"
       "\1" "\0"
       "512" "\0" OPTION_VAL_512_VN "\0",
-   BEETLE_OPT_PREFIX "hd_cache_ram_budget" "\0"
+   "hd_cache_ram_budget" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_HD_CACHE_RAM_BUDGET_INFO_0_VN "\0"
       "\1" "\0"
       "512" "\0" OPTION_VAL_512_VN "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_mode" "\0"
+   "pgxp_mode" "\0"
       BEETLE_OPT_PGXP_MODE_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_MODE_INFO_0_VN "\0"
       "\1" "\0"
       "memory only" "\0" OPTION_VAL_MEMORY_ONLY_VN "\0"
       "memory + CPU" "\0" OPTION_VAL_MEMORY_CPU_VN "\0",
-   BEETLE_OPT_PREFIX "pgxp_2d_tol" "\0"
+   "pgxp_2d_tol" "\0"
       BEETLE_OPT_PGXP_2D_TOL_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_2D_TOL_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pgxp_nclip" "\0"
+   "pgxp_nclip" "\0"
       BEETLE_OPT_PGXP_NCLIP_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_NCLIP_INFO_0_VN "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "pgxp_vertex" "\0"
+   "pgxp_vertex" "\0"
       BEETLE_OPT_PGXP_VERTEX_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_VERTEX_INFO_0_VN "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "pgxp_texture" "\0"
+   "pgxp_texture" "\0"
       BEETLE_OPT_PGXP_TEXTURE_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_TEXTURE_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_internal_fps" "\0"
+   "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "display_osd" "\0"
+   "display_osd" "\0"
       BEETLE_OPT_DISPLAY_OSD_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_OSD_INFO_0_VN "\0"
       "\1" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "display_vram" "\0"
+   "display_vram" "\0"
       BEETLE_OPT_DISPLAY_VRAM_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_DISPLAY_VRAM_INFO_0_VN "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "analog_calibration" "\0"
+   "analog_calibration" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_CALIBRATION_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle" "\0"
+   "analog_toggle" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_INFO_0_VN "\0"
       "\1" "\0"
       "enabled-analog" "\0" OPTION_VAL_ENABLED_ANALOG_VN "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_combo" "\0"
+   "analog_toggle_combo" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_COMBO_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "analog_toggle_hold" "\0"
+   "analog_toggle_hold" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_ANALOG_TOGGLE_HOLD_INFO_0_VN "\0"
@@ -45099,24 +44350,24 @@ static const char *const option_defs_vn[] = {
       "3" "\0" OPTION_VAL_3_BEETLE_OPT_ANALOG_TOGGLE_HOLD_VN "\0"
       "4" "\0" OPTION_VAL_4_BEETLE_OPT_ANALOG_TOGGLE_HOLD_VN "\0"
       "5" "\0" OPTION_VAL_5_BEETLE_OPT_ANALOG_TOGGLE_HOLD_VN "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port1" "\0"
+   "enable_multitap_port1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT1_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_multitap_port2" "\0"
+   "enable_multitap_port2" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MULTITAP_PORT2_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "gun_input_mode" "\0"
+   "gun_input_mode" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_INPUT_MODE_INFO_0_VN "\0"
       "\1" "\0"
       "lightgun" "\0" OPTION_VAL_LIGHTGUN_VN "\0"
       "touchscreen" "\0" OPTION_VAL_TOUCHSCREEN_VN "\0",
-   BEETLE_OPT_PREFIX "gun_cursor" "\0"
+   "gun_cursor" "\0"
       BEETLE_OPT_GUN_CURSOR_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_GUN_CURSOR_INFO_0_VN "\0"
@@ -45124,7 +44375,7 @@ static const char *const option_defs_vn[] = {
       "off" "\0" "disabled" "\0"
       "cross" "\0" OPTION_VAL_CROSS_VN "\0"
       "dot" "\0" OPTION_VAL_DOT_VN "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p1" "\0"
+   "crosshair_color_p1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P1_INFO_0_VN "\0"
@@ -45139,7 +44390,7 @@ static const char *const option_defs_vn[] = {
       "purple" "\0" OPTION_VAL_PURPLE_VN "\0"
       "black" "\0" OPTION_VAL_BLACK_VN "\0"
       "white" "\0" OPTION_VAL_WHITE_VN "\0",
-   BEETLE_OPT_PREFIX "crosshair_color_p2" "\0"
+   "crosshair_color_p2" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_CROSSHAIR_COLOR_P2_INFO_0_VN "\0"
@@ -45154,12 +44405,12 @@ static const char *const option_defs_vn[] = {
       "purple" "\0" OPTION_VAL_PURPLE_VN "\0"
       "black" "\0" OPTION_VAL_BLACK_VN "\0"
       "white" "\0" OPTION_VAL_WHITE_VN "\0",
-   BEETLE_OPT_PREFIX "mouse_sensitivity" "\0"
+   "mouse_sensitivity" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_MOUSE_SENSITIVITY_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "negcon_response" "\0"
+   "negcon_response" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_RESPONSE_INFO_0_VN "\0"
@@ -45167,62 +44418,61 @@ static const char *const option_defs_vn[] = {
       "linear" "\0" OPTION_VAL_LINEAR_VN "\0"
       "quadratic" "\0" OPTION_VAL_QUADRATIC_VN "\0"
       "cubic" "\0" OPTION_VAL_CUBIC_VN "\0",
-   BEETLE_OPT_PREFIX "negcon_deadzone" "\0"
+   "negcon_deadzone" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_NEGCON_DEADZONE_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "use_mednafen_memcard0_method" "\0"
+   "use_mednafen_memcard0_method" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "enable_memcard1" "\0"
+   "enable_memcard1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_ENABLE_MEMCARD1_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "shared_memory_cards" "\0"
+   "shared_memory_cards" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_SHARED_MEMORY_CARDS_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "memcard_left_index" "\0"
+   "memcard_left_index" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_LEFT_INDEX_INFO_0_VN "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_VN "\0",
-   BEETLE_OPT_PREFIX "memcard_right_index" "\0"
+   "memcard_right_index" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_MEMCARD_RIGHT_INDEX_INFO_0_VN "\0"
       "\1" "\0"
       "1" "\0" OPTION_VAL_1_BEETLE_OPT_MEMCARD_RIGHT_INDEX_VN "\0",
-   BEETLE_OPT_PREFIX "line_render" "\0"
+   "line_render" "\0"
       BEETLE_OPT_LINE_RENDER_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_LINE_RENDER_INFO_0_VN "\0"
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_VN "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_VN "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack" "\0"
+   "widescreen_hack" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "widescreen_hack_aspect_ratio" "\0"
+   "widescreen_hack_aspect_ratio" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "spu_silent_voice" "\0"
+   "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_INFO_0_VN "\0"
       "\1" "\0",
-#if defined(HAVE_LIGHTREC)
-   BEETLE_OPT_PREFIX "cpu_dynarec" "\0"
+   "cpu_dynarec" "\0"
       BEETLE_OPT_CPU_DYNAREC_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_CPU_DYNAREC_INFO_0_VN "\0"
@@ -45230,46 +44480,45 @@ static const char *const option_defs_vn[] = {
       "disabled" "\0" OPTION_VAL_DISABLED_BEETLE_OPT_CPU_DYNAREC_VN "\0"
       "execute" "\0" OPTION_VAL_EXECUTE_VN "\0"
       "run_interpreter" "\0" OPTION_VAL_RUN_INTERPRETER_VN "\0",
-   BEETLE_OPT_PREFIX "dynarec_invalidate" "\0"
+   "dynarec_invalidate" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_INVALIDATE_INFO_0_VN "\0"
       "\1" "\0"
       "full" "\0" OPTION_VAL_FULL_VN "\0"
       "dma" "\0" OPTION_VAL_DMA_VN "\0",
-   BEETLE_OPT_PREFIX "dynarec_op_cycles" "\0"
+   "dynarec_op_cycles" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_OP_CYCLES_INFO_0_VN "\0"
       "\1" "\0"
       "2" "\0" OPTION_VAL_2_BEETLE_OPT_DYNAREC_OP_CYCLES_VN "\0"
       "1" "\0" OPTION_VAL_1_BEETLE_OPT_DYNAREC_OP_CYCLES_VN "\0",
-   BEETLE_OPT_PREFIX "dynarec_eventcycles" "\0"
+   "dynarec_eventcycles" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_EVENTCYCLES_INFO_0_VN "\0"
       "\1" "\0"
       "128" "\0" OPTION_VAL_128_VN "\0",
-   BEETLE_OPT_PREFIX "dynarec_spu_samples" "\0"
+   "dynarec_spu_samples" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPU_SAMPLES_INFO_0_VN "\0"
       "\1" "\0"
       "1" "\0" OPTION_VAL_1_BEETLE_OPT_MEMCARD_RIGHT_INDEX_VN "\0",
-   BEETLE_OPT_PREFIX "dynarec_spgp_opt" "\0"
+   "dynarec_spgp_opt" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_DYNAREC_SPGP_OPT_INFO_0_VN "\0"
       "\1" "\0",
-#endif
-   BEETLE_OPT_PREFIX "compatibility_settings" "\0"
+   "compatibility_settings" "\0"
       BEETLE_OPT_COMPATIBILITY_SETTINGS_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_COMPATIBILITY_SETTINGS_INFO_0_VN "\0"
       "\1" "\0"
       "enabled" "\0" OPTION_VAL_ENABLED_VN "\0"
       "disabled" "\0" OPTION_VAL_DISABLED_BEETLE_OPT_COMPATIBILITY_SETTINGS_VN "\0",
-   BEETLE_OPT_PREFIX "core_timing_fps" "\0"
+   "core_timing_fps" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_CORE_TIMING_FPS_INFO_0_VN "\0"
@@ -45277,7 +44526,7 @@ static const char *const option_defs_vn[] = {
       "auto_toggle" "\0" OPTION_VAL_AUTO_TOGGLE_VN "\0"
       "force_progressive" "\0" OPTION_VAL_FORCE_PROGRESSIVE_VN "\0"
       "force_interlaced" "\0" OPTION_VAL_FORCE_INTERLACED_VN "\0",
-   BEETLE_OPT_PREFIX "deinterlacer" "\0"
+   "deinterlacer" "\0"
       BEETLE_OPT_DEINTERLACER_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_DEINTERLACER_INFO_0_VN "\0"
@@ -45285,17 +44534,17 @@ static const char *const option_defs_vn[] = {
       "bob_offset" "\0" OPTION_VAL_BOB_OFFSET_VN "\0"
       "fastmad" "\0" OPTION_VAL_FASTMAD_VN "\0"
       "off" "\0" "Off" "\0",
-   BEETLE_OPT_PREFIX "frame_duping" "\0"
+   "frame_duping" "\0"
       BEETLE_OPT_FRAME_DUPING_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_FRAME_DUPING_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "pal_video_timing_override" "\0"
+   "pal_video_timing_override" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_PAL_VIDEO_TIMING_OVERRIDE_INFO_0_VN "\0"
       "\1" "\0",
-   BEETLE_OPT_PREFIX "aspect_ratio" "\0"
+   "aspect_ratio" "\0"
       BEETLE_OPT_ASPECT_RATIO_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_ASPECT_RATIO_INFO_0_VN "\0"
@@ -45305,7 +44554,7 @@ static const char *const option_defs_vn[] = {
       "4:3" "\0" OPTION_VAL_4_3_VN "\0"
       "ntsc" "\0" OPTION_VAL_NTSC_VN "\0"
       "16:9" "\0" OPTION_VAL_16_9_BEETLE_OPT_ASPECT_RATIO_VN "\0",
-   BEETLE_OPT_PREFIX "crop_overscan" "\0"
+   "crop_overscan" "\0"
       BEETLE_OPT_CROP_OVERSCAN_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_CROP_OVERSCAN_INFO_0_VN "\0"
@@ -45313,45 +44562,43 @@ static const char *const option_defs_vn[] = {
       "disabled" "\0" "Disabled" "\0"
       "static" "\0" OPTION_VAL_STATIC_VN "\0"
       "smart" "\0" OPTION_VAL_SMART_VN "\0",
-   BEETLE_OPT_PREFIX "image_crop" "\0"
+   "image_crop" "\0"
       BEETLE_OPT_IMAGE_CROP_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_CROP_INFO_0_VN "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-   BEETLE_OPT_PREFIX "image_offset" "\0"
+   "image_offset" "\0"
       BEETLE_OPT_IMAGE_OFFSET_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_INFO_0_VN "\0"
       "\1" "\0"
       "disabled" "\0" "0" "\0",
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-   BEETLE_OPT_PREFIX "image_offset_cycles" "\0"
+   "image_offset_cycles" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_IMAGE_OFFSET_CYCLES_INFO_0_VN "\0"
       "\1" "\0"
       "0" "\0" "0" "\0",
-#endif
-   BEETLE_OPT_PREFIX "initial_scanline" "\0"
+   "initial_scanline" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_INFO_0_VN "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_VN "\0",
-   BEETLE_OPT_PREFIX "last_scanline" "\0"
+   "last_scanline" "\0"
       BEETLE_OPT_LAST_SCANLINE_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_INFO_0_VN "\0"
       "\1" "\0"
       "239" "\0" OPTION_VAL_239_VN "\0",
-   BEETLE_OPT_PREFIX "initial_scanline_pal" "\0"
+   "initial_scanline_pal" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_INITIAL_SCANLINE_PAL_INFO_0_VN "\0"
       "\1" "\0"
       "0" "\0" OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_VN "\0",
-   BEETLE_OPT_PREFIX "last_scanline_pal" "\0"
+   "last_scanline_pal" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_LAST_SCANLINE_PAL_INFO_0_VN "\0"

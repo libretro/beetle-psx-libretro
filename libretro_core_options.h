@@ -8,7 +8,8 @@
 #include <retro_inline.h>
 
 #ifndef HAVE_NO_LANGEXTRA
-#include "libretro_core_options_intl.h"
+#include <encodings/rzstd.h>
+#include "libretro_core_options_intl_z.h"
 #endif
 
 #include "libretro_options.h"
@@ -2410,49 +2411,6 @@ struct retro_core_options_v2 options_us = {
 
 /*
  ********************************
- * Language Mapping
- ********************************
-*/
-
-#ifndef HAVE_NO_LANGEXTRA
-const struct beetle_options_tr *options_intl[RETRO_LANGUAGE_LAST] = {
-   NULL,             /* RETRO_LANGUAGE_ENGLISH: option_defs_us itself */
-   &options_ja,      /* RETRO_LANGUAGE_JAPANESE */
-   &options_fr,      /* RETRO_LANGUAGE_FRENCH */
-   &options_es,      /* RETRO_LANGUAGE_SPANISH */
-   &options_de,      /* RETRO_LANGUAGE_GERMAN */
-   &options_it,      /* RETRO_LANGUAGE_ITALIAN */
-   &options_nl,      /* RETRO_LANGUAGE_DUTCH */
-   &options_pt_br,   /* RETRO_LANGUAGE_PORTUGUESE_BRAZIL */
-   &options_pt_pt,   /* RETRO_LANGUAGE_PORTUGUESE_PORTUGAL */
-   &options_ru,      /* RETRO_LANGUAGE_RUSSIAN */
-   &options_ko,      /* RETRO_LANGUAGE_KOREAN */
-   &options_cht,     /* RETRO_LANGUAGE_CHINESE_TRADITIONAL */
-   &options_chs,     /* RETRO_LANGUAGE_CHINESE_SIMPLIFIED */
-   &options_eo,      /* RETRO_LANGUAGE_ESPERANTO */
-   &options_pl,      /* RETRO_LANGUAGE_POLISH */
-   &options_vn,      /* RETRO_LANGUAGE_VIETNAMESE */
-   &options_ar,      /* RETRO_LANGUAGE_ARABIC */
-   &options_el,      /* RETRO_LANGUAGE_GREEK */
-   &options_tr,      /* RETRO_LANGUAGE_TURKISH */
-   &options_sk,      /* RETRO_LANGUAGE_SLOVAK */
-   &options_fa,      /* RETRO_LANGUAGE_PERSIAN */
-   &options_he,      /* RETRO_LANGUAGE_HEBREW */
-   &options_ast,     /* RETRO_LANGUAGE_ASTURIAN */
-   &options_fi,      /* RETRO_LANGUAGE_FINNISH */
-   &options_id,      /* RETRO_LANGUAGE_INDONESIAN */
-   &options_sv,      /* RETRO_LANGUAGE_SWEDISH */
-   &options_uk,      /* RETRO_LANGUAGE_UKRAINIAN */
-   &options_cs,      /* RETRO_LANGUAGE_CZECH */
-   &options_val,     /* RETRO_LANGUAGE_CATALAN_VALENCIA */
-   &options_ca,      /* RETRO_LANGUAGE_CATALAN */
-   &options_en,      /* RETRO_LANGUAGE_BRITISH_ENGLISH */
-   &options_hu,      /* RETRO_LANGUAGE_HUNGARIAN */
-};
-#endif
-
-/*
- ********************************
  * Functions
  ********************************
 */
@@ -2460,16 +2418,21 @@ const struct beetle_options_tr *options_intl[RETRO_LANGUAGE_LAST] = {
 #ifndef HAVE_NO_LANGEXTRA
 /* The frontend's language's definitions: the English definition of each
  * option a language translates, with its text in that language, NULL
- * where it has none. Built once as the options are registered, from the
- * language's text (text_tables() in intl/core_option_translation.py):
- * per option its key, desc, desc_categorized, info and info_categorized,
- * each ending in a NUL ("\1" for NULL), then value, label pairs, then an
- * empty string. */
+ * where it has none, and the language's categories. Built once as the
+ * options are registered, from the language's text, decoded from
+ * libretro_core_options_intl_z.h (tools/core_options/pack.c): its
+ * categories (key, desc, info), an empty string, then per option its key
+ * without the BEETLE_OPT() prefix, desc, desc_categorized, info and
+ * info_categorized, then value, label pairs, then an empty string; then
+ * an empty string. Every field ends in a NUL; "\1" is NULL. */
 static struct retro_core_option_v2_definition
       core_option_defs_local[sizeof(option_defs_us) / sizeof(option_defs_us[0])];
+static struct retro_core_option_v2_category
+      core_option_cats_local[BEETLE_OPTIONS_TR_CATS_MAX + 1];
+static char core_options_tr_text[BEETLE_OPTIONS_TR_RAW_MAX];
 static struct retro_core_options_v2 core_options_local;
 
-/* The next field of an option's text at *p */
+/* The next field of a language's text at *p */
 static const char *core_options_tr_field(const char **p)
 {
    const char *field = *p;
@@ -2477,41 +2440,80 @@ static const char *core_options_tr_field(const char **p)
    return (field[0] == '\1' && !field[1]) ? NULL : field;
 }
 
+/* The text of language, decoded, or NULL when it has none */
+static const char *core_options_tr_decode(unsigned language)
+{
+   size_t wrote = 0;
+
+   if (language >= sizeof(beetle_options_tr_lang) / sizeof(beetle_options_tr_lang[0])
+         || !beetle_options_tr_lang[language].raw)
+      return NULL;
+   if (rzstd_decode((uint8_t*)core_options_tr_text,
+            sizeof(core_options_tr_text),
+            beetle_options_tr_z + beetle_options_tr_lang[language].offset,
+            beetle_options_tr_lang[language].size, &wrote) != RZSTD_PROCESS_END
+         || wrote != beetle_options_tr_lang[language].raw)
+      return NULL;
+   return core_options_tr_text;
+}
+
 static struct retro_core_options_v2 *core_options_build_local(unsigned language)
 {
-   const struct beetle_options_tr *tr;
-   const char *const *t;
-   size_t count = 0;
+   const size_t prefix = sizeof(BEETLE_OPT_PREFIX) - 1;
+   const char *p       = core_options_tr_decode(language);
+   size_t count        = 0;
 
-   if (language >= RETRO_LANGUAGE_LAST || !(tr = options_intl[language]))
+   if (!p)
       return NULL;
-   for (t = tr->definitions; *t; t++)
+   while (*p)
    {
-      struct retro_core_option_v2_definition *def;
-      const char *p     = *t;
+      struct retro_core_option_v2_category *cat = &core_option_cats_local[count++];
+      cat->key  = core_options_tr_field(&p);
+      cat->desc = core_options_tr_field(&p);
+      cat->info = core_options_tr_field(&p);
+   }
+   p++;
+   memset(&core_option_cats_local[count], 0, sizeof(core_option_cats_local[count]));
+
+   count = 0;
+   while (*p)
+   {
+      struct retro_core_option_v2_definition *def = &core_option_defs_local[count];
       const char *key   = core_options_tr_field(&p);
-      const char *pairs;
+      const char *desc  = core_options_tr_field(&p);
+      const char *desc_categorized = core_options_tr_field(&p);
+      const char *info  = core_options_tr_field(&p);
+      const char *info_categorized = core_options_tr_field(&p);
+      const char *pairs = p;
       size_t i, v;
 
+      /* past the pairs to the next option */
+      while (*p)
+      {
+         p += strlen(p) + 1;
+         p += strlen(p) + 1;
+      }
+      p++;
+      /* an option this build does not have is left out */
       for (i = 0; option_defs_us[i].key; i++)
-         if (!strcmp(option_defs_us[i].key, key))
+         if (!strcmp(option_defs_us[i].key + prefix, key))
             break;
       if (!option_defs_us[i].key)
          continue;
-      def                   = &core_option_defs_local[count++];
+      count++;
       *def                  = option_defs_us[i];
-      def->desc             = core_options_tr_field(&p);
-      def->desc_categorized = core_options_tr_field(&p);
-      def->info             = core_options_tr_field(&p);
-      def->info_categorized = core_options_tr_field(&p);
-      pairs                 = p;
+      def->desc             = desc;
+      def->desc_categorized = desc_categorized;
+      def->info             = info;
+      def->info_categorized = info_categorized;
       for (v = 0; def->values[v].value; v++)
       {
+         const char *q = pairs;
          def->values[v].label = NULL;
-         for (p = pairs; *p; )
+         while (*q)
          {
-            const char *value = core_options_tr_field(&p);
-            const char *label = core_options_tr_field(&p);
+            const char *value = core_options_tr_field(&q);
+            const char *label = core_options_tr_field(&q);
             if (!strcmp(value, def->values[v].value))
             {
                def->values[v].label = label;
@@ -2521,7 +2523,7 @@ static struct retro_core_options_v2 *core_options_build_local(unsigned language)
       }
    }
    memset(&core_option_defs_local[count], 0, sizeof(core_option_defs_local[count]));
-   core_options_local.categories  = tr->categories;
+   core_options_local.categories  = core_option_cats_local;
    core_options_local.definitions = core_option_defs_local;
    return &core_options_local;
 }
