@@ -81,12 +81,18 @@ extern PS_GPU GPU;
 #define GPU_DRAW_SLICE_3(x) x
 #endif
 
+/* One GP0 opcode: the routines it can reach (gpu_common.h, "The command
+ * table", for the index), the words it takes, and how its routine is picked */
 struct CTEntry
 {
-   void (*func[4][8])(PS_GPU* g, const uint32_t *cb);
+   void (*const *fn)(PS_GPU* g, const uint32_t *cb);
    uint8_t len;
    uint8_t fifo_fb_len;
    bool ss_cmd;
+   uint8_t abr_mask;
+   uint8_t tm_mask;
+   uint8_t me_mask;
+   uint8_t tm_count;
 };
 typedef struct CTEntry CTEntry;
 
@@ -262,7 +268,7 @@ static void SetTPage(PS_GPU *gpu, const uint32_t cmdw)
 /*
  * G_Command_DrawPolygon - the polygon dispatch wrapper. Sits one
  * layer above Command_DrawPolygon in the call chain so the
- * func[][] dispatch table can hold one pointer per (numvertices,
+ * command table can hold one pointer per (numvertices,
  * shaded, textured, BlendMode, TexMult, TexMode_TA, MaskEval_TA)
  * combination without also multiplying out by the PGXP-on/off
  * dimension.
@@ -695,185 +701,280 @@ static void Command_MaskSetting(PS_GPU* g, const uint32_t *cb)
 
 
 /*
- * Commands[256] - GP0 command opcode dispatch table.
+ * Commands[256] - the GP0 command table, indexed by the command word's
+ * top byte.
  *
- * Indexed by the high 8 bits of the command word (the GP0
- * opcode). Each entry is a fully-instantiated CTEntry whose
- * func[abr][slot] matrix selects the rasteriser specialisation
- * to invoke, and whose len/fifo_fb_len fields drive the FIFO
- * accounting in the dispatcher.
- *
- * Opcode ranges (see gpu_common.h for the full bit-field
- * decoding of polygon/line/sprite opcodes):
- *
- *   0x00              No-op (NULLCMD)
+ *   0x00              No-op
  *   0x01              ClearCache
  *   0x02              FBFill (rectangle clear in VRAM)
  *   0x03..0x1E        unused
  *   0x1F              IRQ assert
- *   0x20..0x3F        Polygon variants (POLY_HELPER)
- *   0x40..0x5F        Line / polyline variants (LINE_HELPER)
- *   0x60..0x7F        Sprite variants (SPR_HELPER)
+ *   0x20..0x3F        Polygons
+ *   0x40..0x5F        Lines and polylines
+ *   0x60..0x7F        Sprites
  *   0x80..0x9F        FBCopy (VRAM-to-VRAM rectangle copy)
  *   0xA0..0xBF        FBWrite (CPU-to-VRAM transfer)
  *   0xC0..0xDF        FBRead  (VRAM-to-CPU transfer)
- *   0xE0              unused
- *   0xE1              DrawMode  (texture page / dither / etc)
- *   0xE2              TexWindow
- *   0xE3              Clip0 (drawing-area top-left)
- *   0xE4              Clip1 (drawing-area bottom-right)
- *   0xE5              DrawingOffset
- *   0xE6              MaskSetting (MaskSetOR / MaskEvalAND)
- *   0xE7..0xFF        unused
+ *   0xE1..0xE6        DrawMode, TexWindow, Clip0, Clip1, DrawingOffset,
+ *                     MaskSetting
+ *   0xE0, 0xE7..0xFF  unused
  *
- * The polygon/line/sprite POLY_HELPER macros expand to 32-cell
- * func[][] matrices covering every (BlendMode, TexMode_TA,
- * MaskEval_TA) combination at compile time; the OTHER_HELPER
- * variants replicate a single function pointer across all 32
- * slots.
+ * Each drawing opcode has its own array of the routines it can reach
+ * (gpu_common.h, "The command table"); the table is read-only.
  */
-static CTEntry Commands[256] =
+GPU_CMD_FNS(POLY, 0x20);
+GPU_CMD_FNS(POLY, 0x21);
+GPU_CMD_FNS(POLY, 0x22);
+GPU_CMD_FNS(POLY, 0x23);
+GPU_CMD_FNS(POLY, 0x24);
+GPU_CMD_FNS(POLY, 0x25);
+GPU_CMD_FNS(POLY, 0x26);
+GPU_CMD_FNS(POLY, 0x27);
+GPU_CMD_FNS(POLY, 0x28);
+GPU_CMD_FNS(POLY, 0x29);
+GPU_CMD_FNS(POLY, 0x2a);
+GPU_CMD_FNS(POLY, 0x2b);
+GPU_CMD_FNS(POLY, 0x2c);
+GPU_CMD_FNS(POLY, 0x2d);
+GPU_CMD_FNS(POLY, 0x2e);
+GPU_CMD_FNS(POLY, 0x2f);
+GPU_CMD_FNS(POLY, 0x30);
+GPU_CMD_FNS(POLY, 0x31);
+GPU_CMD_FNS(POLY, 0x32);
+GPU_CMD_FNS(POLY, 0x33);
+GPU_CMD_FNS(POLY, 0x34);
+GPU_CMD_FNS(POLY, 0x35);
+GPU_CMD_FNS(POLY, 0x36);
+GPU_CMD_FNS(POLY, 0x37);
+GPU_CMD_FNS(POLY, 0x38);
+GPU_CMD_FNS(POLY, 0x39);
+GPU_CMD_FNS(POLY, 0x3a);
+GPU_CMD_FNS(POLY, 0x3b);
+GPU_CMD_FNS(POLY, 0x3c);
+GPU_CMD_FNS(POLY, 0x3d);
+GPU_CMD_FNS(POLY, 0x3e);
+GPU_CMD_FNS(POLY, 0x3f);
+
+GPU_CMD_FNS(LINE, 0x40);
+GPU_CMD_FNS(LINE, 0x41);
+GPU_CMD_FNS(LINE, 0x42);
+GPU_CMD_FNS(LINE, 0x43);
+GPU_CMD_FNS(LINE, 0x44);
+GPU_CMD_FNS(LINE, 0x45);
+GPU_CMD_FNS(LINE, 0x46);
+GPU_CMD_FNS(LINE, 0x47);
+GPU_CMD_FNS(LINE, 0x48);
+GPU_CMD_FNS(LINE, 0x49);
+GPU_CMD_FNS(LINE, 0x4a);
+GPU_CMD_FNS(LINE, 0x4b);
+GPU_CMD_FNS(LINE, 0x4c);
+GPU_CMD_FNS(LINE, 0x4d);
+GPU_CMD_FNS(LINE, 0x4e);
+GPU_CMD_FNS(LINE, 0x4f);
+GPU_CMD_FNS(LINE, 0x50);
+GPU_CMD_FNS(LINE, 0x51);
+GPU_CMD_FNS(LINE, 0x52);
+GPU_CMD_FNS(LINE, 0x53);
+GPU_CMD_FNS(LINE, 0x54);
+GPU_CMD_FNS(LINE, 0x55);
+GPU_CMD_FNS(LINE, 0x56);
+GPU_CMD_FNS(LINE, 0x57);
+GPU_CMD_FNS(LINE, 0x58);
+GPU_CMD_FNS(LINE, 0x59);
+GPU_CMD_FNS(LINE, 0x5a);
+GPU_CMD_FNS(LINE, 0x5b);
+GPU_CMD_FNS(LINE, 0x5c);
+GPU_CMD_FNS(LINE, 0x5d);
+GPU_CMD_FNS(LINE, 0x5e);
+GPU_CMD_FNS(LINE, 0x5f);
+
+GPU_CMD_FNS(SPR, 0x60);
+GPU_CMD_FNS(SPR, 0x61);
+GPU_CMD_FNS(SPR, 0x62);
+GPU_CMD_FNS(SPR, 0x63);
+GPU_CMD_FNS(SPR, 0x64);
+GPU_CMD_FNS(SPR, 0x65);
+GPU_CMD_FNS(SPR, 0x66);
+GPU_CMD_FNS(SPR, 0x67);
+GPU_CMD_FNS(SPR, 0x68);
+GPU_CMD_FNS(SPR, 0x69);
+GPU_CMD_FNS(SPR, 0x6a);
+GPU_CMD_FNS(SPR, 0x6b);
+GPU_CMD_FNS(SPR, 0x6c);
+GPU_CMD_FNS(SPR, 0x6d);
+GPU_CMD_FNS(SPR, 0x6e);
+GPU_CMD_FNS(SPR, 0x6f);
+GPU_CMD_FNS(SPR, 0x70);
+GPU_CMD_FNS(SPR, 0x71);
+GPU_CMD_FNS(SPR, 0x72);
+GPU_CMD_FNS(SPR, 0x73);
+GPU_CMD_FNS(SPR, 0x74);
+GPU_CMD_FNS(SPR, 0x75);
+GPU_CMD_FNS(SPR, 0x76);
+GPU_CMD_FNS(SPR, 0x77);
+GPU_CMD_FNS(SPR, 0x78);
+GPU_CMD_FNS(SPR, 0x79);
+GPU_CMD_FNS(SPR, 0x7a);
+GPU_CMD_FNS(SPR, 0x7b);
+GPU_CMD_FNS(SPR, 0x7c);
+GPU_CMD_FNS(SPR, 0x7d);
+GPU_CMD_FNS(SPR, 0x7e);
+GPU_CMD_FNS(SPR, 0x7f);
+
+GPU_CMD_ONE(Command_ClearCache);
+GPU_CMD_ONE(Command_FBFill);
+GPU_CMD_ONE(Command_IRQ);
+GPU_CMD_ONE(Command_FBCopy);
+GPU_CMD_ONE(Command_FBWrite);
+GPU_CMD_ONE(Command_FBRead);
+GPU_CMD_ONE(Command_DrawMode);
+GPU_CMD_ONE(Command_TexWindow);
+GPU_CMD_ONE(Command_Clip0);
+GPU_CMD_ONE(Command_Clip1);
+GPU_CMD_ONE(Command_DrawingOffset);
+GPU_CMD_ONE(Command_MaskSetting);
+
+static const CTEntry Commands[256] =
 {
    /* 0x00 */
-   NULLCMD(),
-   OTHER_HELPER(1, 2, false, Command_ClearCache),
-   OTHER_HELPER(3, 3, false, Command_FBFill),
+   GPU_CMD_NULL(),
+   GPU_CMD_OTHER(1, 2, false, Command_ClearCache),
+   GPU_CMD_OTHER(3, 3, false, Command_FBFill),
 
-   NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(),
-   NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(),
+   GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(),
+   GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(),
 
    /* 0x10 */
-   NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(),
-   NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(),
+   GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(),
+   GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(),
 
-   OTHER_HELPER(1, 1, false,  Command_IRQ),
+   GPU_CMD_OTHER(1, 1, false, Command_IRQ),
 
-   /* 0x20 */
-   POLY_HELPER(0x20),
-   POLY_HELPER(0x21),
-   POLY_HELPER(0x22),
-   POLY_HELPER(0x23),
-   POLY_HELPER(0x24),
-   POLY_HELPER(0x25),
-   POLY_HELPER(0x26),
-   POLY_HELPER(0x27),
-   POLY_HELPER(0x28),
-   POLY_HELPER(0x29),
-   POLY_HELPER(0x2a),
-   POLY_HELPER(0x2b),
-   POLY_HELPER(0x2c),
-   POLY_HELPER(0x2d),
-   POLY_HELPER(0x2e),
-   POLY_HELPER(0x2f),
-   POLY_HELPER(0x30),
-   POLY_HELPER(0x31),
-   POLY_HELPER(0x32),
-   POLY_HELPER(0x33),
-   POLY_HELPER(0x34),
-   POLY_HELPER(0x35),
-   POLY_HELPER(0x36),
-   POLY_HELPER(0x37),
-   POLY_HELPER(0x38),
-   POLY_HELPER(0x39),
-   POLY_HELPER(0x3a),
-   POLY_HELPER(0x3b),
-   POLY_HELPER(0x3c),
-   POLY_HELPER(0x3d),
-   POLY_HELPER(0x3e),
-   POLY_HELPER(0x3f),
+   /* 0x20 polygons */
+   GPU_CMD_DRAW(POLY, 0x20),
+   GPU_CMD_DRAW(POLY, 0x21),
+   GPU_CMD_DRAW(POLY, 0x22),
+   GPU_CMD_DRAW(POLY, 0x23),
+   GPU_CMD_DRAW(POLY, 0x24),
+   GPU_CMD_DRAW(POLY, 0x25),
+   GPU_CMD_DRAW(POLY, 0x26),
+   GPU_CMD_DRAW(POLY, 0x27),
+   GPU_CMD_DRAW(POLY, 0x28),
+   GPU_CMD_DRAW(POLY, 0x29),
+   GPU_CMD_DRAW(POLY, 0x2a),
+   GPU_CMD_DRAW(POLY, 0x2b),
+   GPU_CMD_DRAW(POLY, 0x2c),
+   GPU_CMD_DRAW(POLY, 0x2d),
+   GPU_CMD_DRAW(POLY, 0x2e),
+   GPU_CMD_DRAW(POLY, 0x2f),
+   GPU_CMD_DRAW(POLY, 0x30),
+   GPU_CMD_DRAW(POLY, 0x31),
+   GPU_CMD_DRAW(POLY, 0x32),
+   GPU_CMD_DRAW(POLY, 0x33),
+   GPU_CMD_DRAW(POLY, 0x34),
+   GPU_CMD_DRAW(POLY, 0x35),
+   GPU_CMD_DRAW(POLY, 0x36),
+   GPU_CMD_DRAW(POLY, 0x37),
+   GPU_CMD_DRAW(POLY, 0x38),
+   GPU_CMD_DRAW(POLY, 0x39),
+   GPU_CMD_DRAW(POLY, 0x3a),
+   GPU_CMD_DRAW(POLY, 0x3b),
+   GPU_CMD_DRAW(POLY, 0x3c),
+   GPU_CMD_DRAW(POLY, 0x3d),
+   GPU_CMD_DRAW(POLY, 0x3e),
+   GPU_CMD_DRAW(POLY, 0x3f),
 
-   LINE_HELPER(0x40),
-   LINE_HELPER(0x41),
-   LINE_HELPER(0x42),
-   LINE_HELPER(0x43),
-   LINE_HELPER(0x44),
-   LINE_HELPER(0x45),
-   LINE_HELPER(0x46),
-   LINE_HELPER(0x47),
-   LINE_HELPER(0x48),
-   LINE_HELPER(0x49),
-   LINE_HELPER(0x4a),
-   LINE_HELPER(0x4b),
-   LINE_HELPER(0x4c),
-   LINE_HELPER(0x4d),
-   LINE_HELPER(0x4e),
-   LINE_HELPER(0x4f),
-   LINE_HELPER(0x50),
-   LINE_HELPER(0x51),
-   LINE_HELPER(0x52),
-   LINE_HELPER(0x53),
-   LINE_HELPER(0x54),
-   LINE_HELPER(0x55),
-   LINE_HELPER(0x56),
-   LINE_HELPER(0x57),
-   LINE_HELPER(0x58),
-   LINE_HELPER(0x59),
-   LINE_HELPER(0x5a),
-   LINE_HELPER(0x5b),
-   LINE_HELPER(0x5c),
-   LINE_HELPER(0x5d),
-   LINE_HELPER(0x5e),
-   LINE_HELPER(0x5f),
+   /* 0x40 lines */
+   GPU_CMD_DRAW(LINE, 0x40),
+   GPU_CMD_DRAW(LINE, 0x41),
+   GPU_CMD_DRAW(LINE, 0x42),
+   GPU_CMD_DRAW(LINE, 0x43),
+   GPU_CMD_DRAW(LINE, 0x44),
+   GPU_CMD_DRAW(LINE, 0x45),
+   GPU_CMD_DRAW(LINE, 0x46),
+   GPU_CMD_DRAW(LINE, 0x47),
+   GPU_CMD_DRAW(LINE, 0x48),
+   GPU_CMD_DRAW(LINE, 0x49),
+   GPU_CMD_DRAW(LINE, 0x4a),
+   GPU_CMD_DRAW(LINE, 0x4b),
+   GPU_CMD_DRAW(LINE, 0x4c),
+   GPU_CMD_DRAW(LINE, 0x4d),
+   GPU_CMD_DRAW(LINE, 0x4e),
+   GPU_CMD_DRAW(LINE, 0x4f),
+   GPU_CMD_DRAW(LINE, 0x50),
+   GPU_CMD_DRAW(LINE, 0x51),
+   GPU_CMD_DRAW(LINE, 0x52),
+   GPU_CMD_DRAW(LINE, 0x53),
+   GPU_CMD_DRAW(LINE, 0x54),
+   GPU_CMD_DRAW(LINE, 0x55),
+   GPU_CMD_DRAW(LINE, 0x56),
+   GPU_CMD_DRAW(LINE, 0x57),
+   GPU_CMD_DRAW(LINE, 0x58),
+   GPU_CMD_DRAW(LINE, 0x59),
+   GPU_CMD_DRAW(LINE, 0x5a),
+   GPU_CMD_DRAW(LINE, 0x5b),
+   GPU_CMD_DRAW(LINE, 0x5c),
+   GPU_CMD_DRAW(LINE, 0x5d),
+   GPU_CMD_DRAW(LINE, 0x5e),
+   GPU_CMD_DRAW(LINE, 0x5f),
 
-   SPR_HELPER(0x60),
-   SPR_HELPER(0x61),
-   SPR_HELPER(0x62),
-   SPR_HELPER(0x63),
-   SPR_HELPER(0x64),
-   SPR_HELPER(0x65),
-   SPR_HELPER(0x66),
-   SPR_HELPER(0x67),
-   SPR_HELPER(0x68),
-   SPR_HELPER(0x69),
-   SPR_HELPER(0x6a),
-   SPR_HELPER(0x6b),
-   SPR_HELPER(0x6c),
-   SPR_HELPER(0x6d),
-   SPR_HELPER(0x6e),
-   SPR_HELPER(0x6f),
-   SPR_HELPER(0x70),
-   SPR_HELPER(0x71),
-   SPR_HELPER(0x72),
-   SPR_HELPER(0x73),
-   SPR_HELPER(0x74),
-   SPR_HELPER(0x75),
-   SPR_HELPER(0x76),
-   SPR_HELPER(0x77),
-   SPR_HELPER(0x78),
-   SPR_HELPER(0x79),
-   SPR_HELPER(0x7a),
-   SPR_HELPER(0x7b),
-   SPR_HELPER(0x7c),
-   SPR_HELPER(0x7d),
-   SPR_HELPER(0x7e),
-   SPR_HELPER(0x7f),
+   /* 0x60 sprites */
+   GPU_CMD_DRAW(SPR, 0x60),
+   GPU_CMD_DRAW(SPR, 0x61),
+   GPU_CMD_DRAW(SPR, 0x62),
+   GPU_CMD_DRAW(SPR, 0x63),
+   GPU_CMD_DRAW(SPR, 0x64),
+   GPU_CMD_DRAW(SPR, 0x65),
+   GPU_CMD_DRAW(SPR, 0x66),
+   GPU_CMD_DRAW(SPR, 0x67),
+   GPU_CMD_DRAW(SPR, 0x68),
+   GPU_CMD_DRAW(SPR, 0x69),
+   GPU_CMD_DRAW(SPR, 0x6a),
+   GPU_CMD_DRAW(SPR, 0x6b),
+   GPU_CMD_DRAW(SPR, 0x6c),
+   GPU_CMD_DRAW(SPR, 0x6d),
+   GPU_CMD_DRAW(SPR, 0x6e),
+   GPU_CMD_DRAW(SPR, 0x6f),
+   GPU_CMD_DRAW(SPR, 0x70),
+   GPU_CMD_DRAW(SPR, 0x71),
+   GPU_CMD_DRAW(SPR, 0x72),
+   GPU_CMD_DRAW(SPR, 0x73),
+   GPU_CMD_DRAW(SPR, 0x74),
+   GPU_CMD_DRAW(SPR, 0x75),
+   GPU_CMD_DRAW(SPR, 0x76),
+   GPU_CMD_DRAW(SPR, 0x77),
+   GPU_CMD_DRAW(SPR, 0x78),
+   GPU_CMD_DRAW(SPR, 0x79),
+   GPU_CMD_DRAW(SPR, 0x7a),
+   GPU_CMD_DRAW(SPR, 0x7b),
+   GPU_CMD_DRAW(SPR, 0x7c),
+   GPU_CMD_DRAW(SPR, 0x7d),
+   GPU_CMD_DRAW(SPR, 0x7e),
+   GPU_CMD_DRAW(SPR, 0x7f),
 
    /* 0x80 ... 0x9F */
-   OTHER_HELPER_X32(4, 2, false, Command_FBCopy),
+   GPU_CMD_OTHER_X32(4, 2, false, Command_FBCopy),
 
    /* 0xA0 ... 0xBF */
-   OTHER_HELPER_X32(3, 2, false, Command_FBWrite),
+   GPU_CMD_OTHER_X32(3, 2, false, Command_FBWrite),
 
    /* 0xC0 ... 0xDF */
-   OTHER_HELPER_X32(3, 2, false, Command_FBRead),
+   GPU_CMD_OTHER_X32(3, 2, false, Command_FBRead),
 
    /* 0xE0 */
+   GPU_CMD_NULL(),
+   GPU_CMD_OTHER(1, 2, false, Command_DrawMode),
+   GPU_CMD_OTHER(1, 2, false, Command_TexWindow),
+   GPU_CMD_OTHER(1, 1, true,  Command_Clip0),
+   GPU_CMD_OTHER(1, 1, true,  Command_Clip1),
+   GPU_CMD_OTHER(1, 1, true,  Command_DrawingOffset),
+   GPU_CMD_OTHER(1, 2, false, Command_MaskSetting),
 
-   NULLCMD(),
-   OTHER_HELPER(1, 2, false, Command_DrawMode),
-   OTHER_HELPER(1, 2, false, Command_TexWindow),
-   OTHER_HELPER(1, 1, true,  Command_Clip0),
-   OTHER_HELPER(1, 1, true,  Command_Clip1),
-   OTHER_HELPER(1, 1, true,  Command_DrawingOffset),
-   OTHER_HELPER(1, 2, false, Command_MaskSetting),
-
-   NULLCMD(),
-   NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(),
+   GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(),
 
    /* 0xF0 */
-   NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(),
-   NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(), NULLCMD(),
-
+   GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(),
+   GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL(), GPU_CMD_NULL()
 };
 
 /* One word of a CPU-to-VRAM transfer into instance g: two pixels, the
@@ -936,8 +1037,13 @@ static INLINE void gpu_dispatch_command(PS_GPU *g, uint32_t cc, bool cont,
       Command_FBRead(g, CB);
    else
    {
-      if (command->func[g->abr][g->TexMode])
-         command->func[g->abr][g->TexMode | (g->MaskEvalAND ? 0x4 : 0x0)](g, CB);
+      /* TexMode 3 draws as 15-bit, like 2 */
+      static const uint8_t gpu_cmd_tm_slot[4] = { 0, 1, 2, 2 };
+
+      if (command->fn)
+         command->fn[(((g->abr & command->abr_mask) * command->tm_count
+                  + gpu_cmd_tm_slot[g->TexMode & command->tm_mask]) << 1)
+               + ((g->MaskEvalAND ? 1 : 0) & command->me_mask)](g, CB);
    }
 }
 

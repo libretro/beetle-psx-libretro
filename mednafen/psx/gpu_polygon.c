@@ -1843,7 +1843,7 @@ extern int psx_pgxp_2d_tol;
  *   PGXP_LIT      - 0/1: PGXP subpixel-precision path
  *
  * Reached from the GP0 dispatch via:
- *   Commands[0x20..0x3F].func[abr][slot] (POLY_HELPER family)
+ *   Commands[0x20..0x3F].fn[] (GPU_CMD_FNS)
  *     -> G_Command_DrawPolygon (PGXP runtime gate, in gpu.cpp)
  *       -> Command_DrawPolygon (this body)
  *         -> DrawTriangle_<...> (per triangle, mangled-name call)

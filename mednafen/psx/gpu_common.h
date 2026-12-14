@@ -950,30 +950,15 @@ static INLINE bool LineSkipTest(PS_GPU* g, unsigned y)
  *  Command table generation macros
  * ===========================================================================
  *
- * The Commands[256] dispatch table at the top of gpu.cpp is a
- * fully-instantiated lookup of every GP0 command opcode the GPU
- * may receive. Each table entry (CTEntry) has:
+ * The Commands[256] table (gpu_raster.h) has an entry (CTEntry) per GP0
+ * opcode: the array of routines the opcode can reach, the FIFO words it
+ * takes (len, fifo_fb_len), ss_cmd for simple state commands that skip
+ * draw-time accounting, and how its routine is picked from the
+ * semi-transparency mode (abr), texture depth (TexMode) and mask test
+ * (see "The command table" below).
  *
- *   func[abr][slot] : 4*8 = 32 function pointers, one per dynamic
- *                     dispatch combination of:
- *                       abr  (0..3)  - semi-transparency mode
- *                       slot (0..7)  - low 2 bits = TexMode_TA
- *                                      (0..2; 3 reserved/duplicated)
- *                                    - bit 2     = MaskEval_TA
- *   len             : Number of FIFO words this command consumes
- *                     before drawing begins.
- *   fifo_fb_len     : Frame-buffer-related extra length, used by
- *                     framebuffer copy/write/read variants.
- *   ss_cmd          : true  for "simple" / state-setting commands
- *                     that don't touch VRAM (ClearCache, IRQ,
- *                     SetMask, etc); allows the dispatcher to
- *                     short-circuit drawtime accounting.
- *
- * Each row of the func[][] matrix is generated at compile time by
- * a HELPER macro family, one per primitive class (POLY, SPR,
- * LINE, OTHER). The macros take `cv` - the GP0 command opcode -
- * and decode the relevant bits to select the matching template
- * specialisation:
+ * The macros below take `cv` - the GP0 command opcode - and decode the
+ * relevant bits to name the matching specialisation:
  *
  *   POLY  (0x20..0x3F):  bit 0   = raw (unblended)
  *                        bit 1   = blended (semi-transparent)
@@ -992,15 +977,7 @@ static INLINE bool LineSkipTest(PS_GPU* g, unsigned y)
  *                        bits 3-4 = size class
  *                                   (00=variable, 01=1x1, 10=8x8, 11=16x16)
  *
- *   OTHER (0x00, 0x01, 0x02, 0x1F, 0x80-0xDF, 0xE1-0xE6, 0xFF):
- *                        Single function pointer, replicated
- *                        across all 32 dispatch slots since the
- *                        rasteriser parameters don't apply.
- *
- * The row dimension (`bm` / abr) and inner indexing
- * (TexMode_TA + MaskEval_TA) are common to all draw helpers and
- * are dispatched at the func[][] index level rather than baked
- * into each entry.
+ *   OTHER (0x01, 0x02, 0x1F, 0x80-0xDF, 0xE1-0xE6): one routine.
  *
  * BlendMode in the template arguments resolves to:
  *   - The runtime `bm` value (0..3) when `cv` indicates blended,
@@ -1011,14 +988,8 @@ static INLINE bool LineSkipTest(PS_GPU* g, unsigned y)
  * TexMult collapses to 0 when not textured (since per-vertex
  * colour modulation is meaningless without a texture).
  *
- * The duplicated entries within POLY/SPR/LINE _FG (slots 2&3,
- * 6&7) cover the unused TexMode_TA == 3 dispatch index. The
- * hardware never produces it, but the table needs an entry to
- * keep the dispatch math branchless.
- *
- * Same-arity HELPER macros for non-textured draw classes
- * (LINE_HELPER_FG) leave all 8 slots routed through the same
- * non-texture-mode-dependent specialisation.
+ * TexMode 3 is drawn as 2 (15-bit); the table maps it to the same
+ * routine.
  */
 
 /*
@@ -1243,58 +1214,16 @@ static INLINE bool LineSkipTest(PS_GPU* g, unsigned y)
 #define POLY_HELPER_SUB(bm, cv, mo, mam) \
    POLY_HELPER_NAME(POLY_HELPER_NV_##cv, POLY_HELPER_G_##cv, POLY_HELPER_T_##cv, POLY_HELPER_BM_##cv(bm), POLY_HELPER_TM_##cv, POLY_HELPER_MO_##cv(mo), mam)
 
-/*
- * POLY_HELPER_FG - emit one row (8 entries) of the func[][]
- * matrix for a polygon command. The eight slots cover (TexMode,
- * MaskEval) in (slot & 3, slot >> 2) order; for non-textured
- * primitives the TexMode dimension collapses to 0 via the
- * `((cv & 0x4) ? N : 0)` ternary.
- */
-#define POLY_HELPER_FG(bm, cv) \
-   { \
-      POLY_HELPER_SUB(bm, cv, 0, 0), \
-      POLY_HELPER_SUB(bm, cv, 1, 0), \
-      POLY_HELPER_SUB(bm, cv, 2, 0), \
-      POLY_HELPER_SUB(bm, cv, 2, 0), \
-      POLY_HELPER_SUB(bm, cv, 0, 1), \
-      POLY_HELPER_SUB(bm, cv, 1, 1), \
-      POLY_HELPER_SUB(bm, cv, 2, 1), \
-      POLY_HELPER_SUB(bm, cv, 2, 1)  \
-   }
 
 /*
- * POLY_HELPER - top-level entry for one polygon opcode. Emits a
- * full CTEntry: 4 BlendMode rows of 8 (TexMode, MaskEval) slots
- * each, plus the GP0 word counts.
- *
- *   len = 1 + 3 * (1 + textured + gouraud) - gouraud
- *       = base 1 word (command+colour) + 3 vertices, each
- *         carrying 1 word for x/y plus optional uv (textured)
- *         and optional rgb (gouraud); first vertex's rgb is
- *         already in word 0, hence the trailing `- gouraud`.
- *
- *   fifo_fb_len = 1 (the command word itself counts)
- *
- * Quads (cv & 0x8) are handled by the rasteriser as two tris;
- * the table doesn't need to multiply the count.
- */
-#define POLY_HELPER(cv)														\
-	{ 															\
-	 { POLY_HELPER_FG(0, cv), POLY_HELPER_FG(1, cv), POLY_HELPER_FG(2, cv), POLY_HELPER_FG(3, cv) },			\
-	 1 + (3 /*+ ((cv & 0x8) >> 3)*/) * ( 1 + ((cv & 0x4) >> 2) + ((cv & 0x10) >> 4) ) - ((cv & 0x10) >> 4),			\
-	 1,															\
- 	 false															\
-	}
-
-/*
- * SPR_HELPER_SUB / _FG / SPR_HELPER - sprite analogue of the
+ * SPR_HELPER_SUB - sprite analogue of the
  * POLY_HELPER family. raw_size encoding (cv bits 3-4):
  *   00 = variable - dimensions in extra GP0 word
  *   01 = 1x1
  *   10 = 8x8
  *   11 = 16x16
  *
- * SPR_HELPER's `len` and `fifo_fb_len` calculations:
+ * GPU_CMD_LEN_SPR's `len` and `fifo_fb_len`:
  *   len         = 2 + textured + variable_size
  *                 (1 word command, 1 vertex, optional uv/clut,
  *                  optional w/h)
@@ -1314,9 +1243,8 @@ static INLINE bool LineSkipTest(PS_GPU* g, unsigned y)
  *                                                 from bits 0+2)
  *
  * The MaskEval (mam) and TexMode_TA (mo) dimensions are pasted
- * directly as literals at the FG level.  For non-textured cv the
- * MO dimension collapses (TexMode_TA fixed at 0); SPR_HELPER_FG
- * still emits 4 slots of the same name to fill the dispatch row.
+ * in by the table (GPU_CMD_FNS).  For non-textured cv the MO
+ * dimension collapses (TexMode_TA fixed at 0).
  *
  * The bm-tag rewrite goes through the LINE_BMTAG_* family from the
  * line block above (BMavg/BMadd/BMsub/BMaddq tags - same layout). */
@@ -1497,41 +1425,12 @@ static INLINE bool LineSkipTest(PS_GPU* g, unsigned y)
 #define SPR_HELPER_SUB(bm, cv, mo, mam) \
    SPR_HELPER_NAME(SPR_HELPER_S_##cv, SPR_HELPER_T_##cv, SPR_HELPER_BM_##cv(bm), SPR_HELPER_TM_##cv, SPR_HELPER_MO_##cv(mo), mam)
 
-#define SPR_HELPER_FG(bm, cv) \
-   { \
-      SPR_HELPER_SUB(bm, cv, 0, 0), \
-      SPR_HELPER_SUB(bm, cv, 1, 0), \
-      SPR_HELPER_SUB(bm, cv, 2, 0), \
-      SPR_HELPER_SUB(bm, cv, 2, 0), \
-      SPR_HELPER_SUB(bm, cv, 0, 1), \
-      SPR_HELPER_SUB(bm, cv, 1, 1), \
-      SPR_HELPER_SUB(bm, cv, 2, 1), \
-      SPR_HELPER_SUB(bm, cv, 2, 1)  \
-   }
-
-
-#define SPR_HELPER(cv)												\
-	{													\
-	 { SPR_HELPER_FG(0, cv), SPR_HELPER_FG(1, cv), SPR_HELPER_FG(2, cv), SPR_HELPER_FG(3, cv) },		\
-	 2 + ((cv & 0x4) >> 2) + ((cv & 0x18) ? 0 : 1),								\
-	 2 | ((cv & 0x4) >> 2) | ((cv & 0x18) ? 0 : 1),		/* |, not +, for this */			\
-	 false													\
-	}
 
 /*
- * LINE_HELPER_SUB / _FG / LINE_HELPER - line analogue. Lines are
- * never textured, so TexMode/TexMult are absent from the argument
- * list and all 8 dispatch slots within a row carry the same
- * MaskEval pair (0/0/0/0/1/1/1/1).
+ * LINE_HELPER_SUB - line analogue. Lines are never textured, so
+ * TexMode/TexMult are absent from the argument list.
  *
- * LINE_HELPER's `len`:
- *   3 + polyline
- *      = command + start vertex + end vertex (2 words each
- *        when gouraud, 1 word otherwise; the rasteriser handles
- *        the gouraud read inline). Polyline mode adds 1 word for
- *        the terminator-checking phase the rasteriser performs.
- *
- *   fifo_fb_len = 1
+ * The words a line takes are in GPU_CMD_LEN_LINE below.
  *
  * Each LINE_HELPER_PG_<cv> resolves the polyline / gouraud bits of
  * the opcode at preprocessor time, yielding the correct P<n>_G<n>
@@ -1630,48 +1529,92 @@ static INLINE bool LineSkipTest(PS_GPU* g, unsigned y)
 #define LINE_HELPER_SUB(bm, cv, mam) \
    LINE_HELPER_NAME(LINE_HELPER_PG_##cv, LINE_HELPER_BM_##cv(bm), mam)
 
-#define LINE_HELPER_FG(bm, cv)											\
-	 {													\
-		LINE_HELPER_SUB(bm, cv, 0),									\
-		LINE_HELPER_SUB(bm, cv, 0),									\
-		LINE_HELPER_SUB(bm, cv, 0),									\
-		LINE_HELPER_SUB(bm, cv, 0),									\
-		LINE_HELPER_SUB(bm, cv, 1),									\
-		LINE_HELPER_SUB(bm, cv, 1),									\
-		LINE_HELPER_SUB(bm, cv, 1),									\
-		LINE_HELPER_SUB(bm, cv, 1)									\
-	 }
-
-#define LINE_HELPER(cv)												\
-	{ 													\
-	 { LINE_HELPER_FG(0, cv), LINE_HELPER_FG(1, cv), LINE_HELPER_FG(2, cv), LINE_HELPER_FG(3, cv) },	\
-	 3 + ((cv & 0x10) >> 4),										\
-	 1,													\
-	 false													\
-	}
 
 /*
- * OTHER_HELPER family - state-setting and framebuffer-management
- * commands that don't go through the rasteriser. The same
- * function pointer is replicated across every dispatch slot since
- * BlendMode/TexMode/MaskEval don't apply.
+ * The command table (gpu_raster.h). Each opcode keeps only the routines it
+ * can reach: one array per opcode, indexed by
  *
- * OTHER_HELPER_X{2,4,8,16,32} produce the same entry repeated N
- * times for opcode ranges that all map to the same handler
- * (e.g. 0x80..0x9F all do FBCopy regardless of low-nibble bits).
+ *    ((abr & abr_mask) * tm_count + tm_slot[TexMode & tm_mask]) * 2
+ *       + (MaskEval & me_mask)
+ *
+ * so an opaque untextured draw holds 2 routines, a blended textured one 24
+ * (4 blend modes, 3 texture depths, mask test off/on), and a command that
+ * ignores all three holds 1. The old table held 32 pointers for every
+ * opcode, nearly all repeats.
+ *
+ * The kind of a drawing opcode comes from its T and BM fragments above:
+ * OU opaque untextured, BU blended untextured, OT opaque textured,
+ * BT blended textured. Lines are never textured.
  */
-#define OTHER_HELPER_FG(bm, arg_ptr) { arg_ptr, arg_ptr, arg_ptr, arg_ptr, arg_ptr, arg_ptr, arg_ptr, arg_ptr }
-#define OTHER_HELPER(arg_cs, arg_fbcs, arg_ss, arg_ptr) { { OTHER_HELPER_FG(0, arg_ptr), OTHER_HELPER_FG(1, arg_ptr), OTHER_HELPER_FG(2, arg_ptr), OTHER_HELPER_FG(3, arg_ptr) }, arg_cs, arg_fbcs, arg_ss }
-#define OTHER_HELPER_X2(arg_cs, arg_fbcs, arg_ss, arg_ptr)	OTHER_HELPER(arg_cs, arg_fbcs, arg_ss, arg_ptr), OTHER_HELPER(arg_cs, arg_fbcs, arg_ss, arg_ptr)
-#define OTHER_HELPER_X4(arg_cs, arg_fbcs, arg_ss, arg_ptr)	OTHER_HELPER_X2(arg_cs, arg_fbcs, arg_ss, arg_ptr), OTHER_HELPER_X2(arg_cs, arg_fbcs, arg_ss, arg_ptr)
-#define OTHER_HELPER_X8(arg_cs, arg_fbcs, arg_ss, arg_ptr)	OTHER_HELPER_X4(arg_cs, arg_fbcs, arg_ss, arg_ptr), OTHER_HELPER_X4(arg_cs, arg_fbcs, arg_ss, arg_ptr)
-#define OTHER_HELPER_X16(arg_cs, arg_fbcs, arg_ss, arg_ptr)	OTHER_HELPER_X8(arg_cs, arg_fbcs, arg_ss, arg_ptr), OTHER_HELPER_X8(arg_cs, arg_fbcs, arg_ss, arg_ptr)
-#define OTHER_HELPER_X32(arg_cs, arg_fbcs, arg_ss, arg_ptr)	OTHER_HELPER_X16(arg_cs, arg_fbcs, arg_ss, arg_ptr), OTHER_HELPER_X16(arg_cs, arg_fbcs, arg_ss, arg_ptr)
+typedef void (*gpu_cmd_fn)(PS_GPU *g, const uint32_t *cb);
 
-/*
- * NULLCMD - placeholder for unused opcodes. NULL function pointer
- * across all 32 slots; the dispatcher checks for NULL before
- * calling. ss_cmd=true so drawtime accounting is bypassed.
- */
-#define NULLCMD_FG(bm) { NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL }
-#define NULLCMD() { { NULLCMD_FG(0), NULLCMD_FG(1), NULLCMD_FG(2), NULLCMD_FG(3) }, 1, 1, true }
+#define GPU_CMD_KIND_T0_BMopaque OU
+#define GPU_CMD_KIND_T0_BM_x     BU
+#define GPU_CMD_KIND_T1_BMopaque OT
+#define GPU_CMD_KIND_T1_BM_x     BT
+#define GPU_CMD_KIND__(t, bm)    GPU_CMD_KIND_##t##_##bm
+#define GPU_CMD_KIND_(t, bm)     GPU_CMD_KIND__(t, bm)
+#define GPU_CMD_KIND_POLY(cv)    GPU_CMD_KIND_(POLY_HELPER_T_##cv, POLY_HELPER_BM_##cv(x))
+#define GPU_CMD_KIND_SPR(cv)     GPU_CMD_KIND_(SPR_HELPER_T_##cv, SPR_HELPER_BM_##cv(x))
+#define GPU_CMD_KIND_LINE(cv)    GPU_CMD_KIND_(T0, LINE_HELPER_BM_##cv(x))
+
+/* abr_mask, tm_mask, me_mask, tm_count */
+#define GPU_CMD_SHAPE_OU 0, 0, 1, 1
+#define GPU_CMD_SHAPE_BU 3, 0, 1, 1
+#define GPU_CMD_SHAPE_OT 0, 3, 1, 3
+#define GPU_CMD_SHAPE_BT 3, 3, 1, 3
+#define GPU_CMD_SHAPE_ONE 0, 0, 0, 1
+
+/* One routine: SUB(bm, cv, mo, mam) in the family's naming */
+#define GPU_CMD_SUB_POLY(bm, cv, mo, mam) POLY_HELPER_SUB(bm, cv, mo, mam)
+#define GPU_CMD_SUB_SPR(bm, cv, mo, mam)  SPR_HELPER_SUB(bm, cv, mo, mam)
+#define GPU_CMD_SUB_LINE(bm, cv, mo, mam) LINE_HELPER_SUB(bm, cv, mam)
+
+#define GPU_CMD_ME(f, bm, cv, mo) GPU_CMD_SUB_##f(bm, cv, mo, 0), GPU_CMD_SUB_##f(bm, cv, mo, 1)
+#define GPU_CMD_TM(f, bm, cv) GPU_CMD_ME(f, bm, cv, 0), GPU_CMD_ME(f, bm, cv, 1), GPU_CMD_ME(f, bm, cv, 2)
+#define GPU_CMD_FNS_OU(f, cv) { GPU_CMD_ME(f, 0, cv, 0) }
+#define GPU_CMD_FNS_BU(f, cv) { GPU_CMD_ME(f, 0, cv, 0), GPU_CMD_ME(f, 1, cv, 0), \
+                                GPU_CMD_ME(f, 2, cv, 0), GPU_CMD_ME(f, 3, cv, 0) }
+#define GPU_CMD_FNS_OT(f, cv) { GPU_CMD_TM(f, 0, cv) }
+#define GPU_CMD_FNS_BT(f, cv) { GPU_CMD_TM(f, 0, cv), GPU_CMD_TM(f, 1, cv), \
+                                GPU_CMD_TM(f, 2, cv), GPU_CMD_TM(f, 3, cv) }
+#define GPU_CMD_FNS__(f, cv, k) GPU_CMD_FNS_##k(f, cv)
+#define GPU_CMD_FNS_(f, cv, k)  GPU_CMD_FNS__(f, cv, k)
+#define GPU_CMD_SHAPE__(k)      GPU_CMD_SHAPE_##k
+#define GPU_CMD_SHAPE_(k)       GPU_CMD_SHAPE__(k)
+
+/* The routines of drawing opcode cv of family f (POLY, SPR, LINE) */
+#define GPU_CMD_FNS(f, cv) \
+   static const gpu_cmd_fn gpu_cmd_fns_##cv[] = GPU_CMD_FNS_(f, cv, GPU_CMD_KIND_##f(cv))
+
+/* The words each drawing command takes: len, fifo_fb_len.
+ *   POLY: 1 + 3 * (1 + textured + gouraud) - gouraud, 1 (quads are
+ *         split by the rasteriser, the table does not count them)
+ *   SPR:  2 + textured + variable size, 2 | textured | variable size
+ *   LINE: 3 + gouraud, 1 */
+#define GPU_CMD_LEN_POLY(cv) \
+   1 + 3 * (1 + ((cv & 0x4) >> 2) + ((cv & 0x10) >> 4)) - ((cv & 0x10) >> 4), 1
+#define GPU_CMD_LEN_SPR(cv) \
+   2 + ((cv & 0x4) >> 2) + ((cv & 0x18) ? 0 : 1), \
+   2 | ((cv & 0x4) >> 2) | ((cv & 0x18) ? 0 : 1)
+#define GPU_CMD_LEN_LINE(cv) 3 + ((cv & 0x10) >> 4), 1
+
+/* The table entry of drawing opcode cv; GPU_CMD_FNS(f, cv) comes first */
+#define GPU_CMD_DRAW(f, cv) \
+   { gpu_cmd_fns_##cv, GPU_CMD_LEN_##f(cv), false, \
+     GPU_CMD_SHAPE_(GPU_CMD_KIND_##f(cv)) }
+
+/* A command that ignores blending, texturing and the mask test: its one
+ * routine, the words it takes (len, fifo_fb_len), and whether it is a
+ * simple state command that skips draw-time accounting */
+#define GPU_CMD_ONE(fn) static const gpu_cmd_fn gpu_cmd_fn_##fn[1] = { fn }
+#define GPU_CMD_OTHER(cs, fbcs, ss, fn) \
+   { gpu_cmd_fn_##fn, cs, fbcs, ss, GPU_CMD_SHAPE_ONE }
+#define GPU_CMD_OTHER_X2(cs, fbcs, ss, fn)  GPU_CMD_OTHER(cs, fbcs, ss, fn), GPU_CMD_OTHER(cs, fbcs, ss, fn)
+#define GPU_CMD_OTHER_X4(cs, fbcs, ss, fn)  GPU_CMD_OTHER_X2(cs, fbcs, ss, fn), GPU_CMD_OTHER_X2(cs, fbcs, ss, fn)
+#define GPU_CMD_OTHER_X8(cs, fbcs, ss, fn)  GPU_CMD_OTHER_X4(cs, fbcs, ss, fn), GPU_CMD_OTHER_X4(cs, fbcs, ss, fn)
+#define GPU_CMD_OTHER_X16(cs, fbcs, ss, fn) GPU_CMD_OTHER_X8(cs, fbcs, ss, fn), GPU_CMD_OTHER_X8(cs, fbcs, ss, fn)
+#define GPU_CMD_OTHER_X32(cs, fbcs, ss, fn) GPU_CMD_OTHER_X16(cs, fbcs, ss, fn), GPU_CMD_OTHER_X16(cs, fbcs, ss, fn)
+
+/* An unused opcode: nothing to run, one word, no draw-time accounting */
+#define GPU_CMD_NULL() { NULL, 1, 1, true, GPU_CMD_SHAPE_ONE }
