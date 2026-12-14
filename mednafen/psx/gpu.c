@@ -15,48 +15,6 @@
  * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
-#include "psx.h"
-#include "gpu.h"
-#include "../page_pool.h"
-#include "irq.h"
-#include "timer.h"
-#include "FastFIFO.h"
-#include "psx_mem.h"
-
-#include <retro_endianness.h>
-#include <retro_miscellaneous.h>
-#include <features/features_cpu.h>
-
-#if defined(__SSE2__)
-#include <emmintrin.h>
-#endif
-
-/* NEON counterpart to the SSE2 GPU fast paths.  __ARM_NEON is defined
- * by both AArch64 (-march=armv8-a, NEON is mandatory) and 32-bit ARM
- * built with -mfpu=neon; __ARM_NEON__ is the older spelling some
- * toolchains use.  arm_neon.h provides the same vdupq/vst1q/vld1q
- * intrinsics on both, so a single GPU_HAVE_NEON guard covers 32- and
- * 64-bit.  Only used when __SSE2__ is absent (no target has both). */
-#if !defined(__SSE2__) && \
-    (defined(GPU_HAVE_NEON) || defined(__ARM_NEON) || defined(__ARM_NEON__))
-#include <arm_neon.h>
-#ifndef GPU_HAVE_NEON
-#define GPU_HAVE_NEON 1
-#endif
-#endif
-
-#include "../math_ops.h"
-#include "../state_helpers.h"
-#include "../../rhi/rhi_intf.h"
-#include "../../rhi/tt_trace.h"
-#ifdef PSX_MEASURE_MODULATE
-#include "../../include/debug.h"   /* log_cb */
-#endif
-
-#include "../pgxp/pgxp_main.h"
-#include "../pgxp/pgxp_gpu.h"
-#include "../pgxp/pgxp_mem.h"
-
 #include "gpu_raster.h"
 
 #include "../../beetle_psx_globals.h"

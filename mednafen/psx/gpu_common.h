@@ -585,8 +585,21 @@ static INLINE void RecalcTexWindowStuff(PS_GPU *g)
  * the matching arm; the if (TM_VAL != 2) and if (TM_VAL == 0) tests
  * are literal so dead arms vanish.  TRACK_LIT stamps each cache read
  * for a lane drawing bands (gpu.h, tc_pos). */
+/* Inlined into every textured pixel loop, whatever the compiler would
+ * choose (INLINE is a hint, and left out of line it was a call a pixel) */
+#if defined(_MSC_VER)
+#define GPU_FORCE_INLINE static __forceinline
+#elif defined(__GNUC__)
+#define GPU_FORCE_INLINE static inline __attribute__((always_inline))
+#else
+#define GPU_FORCE_INLINE static INLINE
+#endif
+
+/* (the tracked variant, a lane's, is left to the compiler) */
+#define GPU_TEXEL_INLINE_0 GPU_FORCE_INLINE
+#define GPU_TEXEL_INLINE_1 static INLINE
 #define DEFINE_GetTexel(SUFFIX, TM_VAL, TRACK_LIT) \
-static INLINE uint16_t GetTexel_##SUFFIX(PS_GPU *g, int32_t u_arg, int32_t v_arg) \
+GPU_TEXEL_INLINE_##TRACK_LIT uint16_t GetTexel_##SUFFIX(PS_GPU *g, int32_t u_arg, int32_t v_arg) \
 { \
    uint16_t fbw; \
    uint32_t u_ext   = ((u_arg & g->SUCV.TWX_AND) + g->SUCV.TWX_ADD); \

@@ -1446,7 +1446,7 @@ DEFINE_DrawSpanX(cost_t1_g1_mo2, 1, 1, -1, BMopaque, 0, 2, 0, 1, 0)
  * is observable in some games' rendering.
  */
 #define DEFINE_DrawTriangleX(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, COST_LIT, TRACK_LIT) \
-static NO_INLINE void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *vertices, const bool pct) \
+GPU_TRI_STORAGE_##COST_LIT void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *vertices, const bool pct) \
 { \
    i_deltas idl; \
    unsigned core_vertex; \
@@ -1658,6 +1658,12 @@ static NO_INLINE void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *vertices, c
    } \
 }
 
+/* A drawing mode's triangle is one of the drawing routines (gpu_raster.h:
+ * compiled in its gpu_draw_<n>.c, declared in gpu.c); the timing walk's
+ * (COST_LIT) are gpu.c's own */
+#define GPU_TRI_STORAGE_0 GPU_DRAW_LOCAL NO_INLINE
+#define GPU_TRI_STORAGE_1 static NO_INLINE
+#ifdef GPU_DRAW_PART
 #ifdef GPU_HAVE_THREAD
 #define DEFINE_DrawTriangle(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT) \
    DEFINE_DrawTriangleX(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, 0, 0) \
@@ -1665,6 +1671,16 @@ static NO_INLINE void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *vertices, c
 #else
 #define DEFINE_DrawTriangle(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT) \
    DEFINE_DrawTriangleX(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, 0, 0)
+#endif
+#else
+#ifdef GPU_HAVE_THREAD
+#define DEFINE_DrawTriangle(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT) \
+   GPU_DRAW_LOCAL void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *vertices, const bool pct); \
+   GPU_DRAW_LOCAL void DrawTriangle_##SUFFIX##_tk(PS_GPU *gpu, tri_vertex *vertices, const bool pct);
+#else
+#define DEFINE_DrawTriangle(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT) \
+   GPU_DRAW_LOCAL void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *vertices, const bool pct);
+#endif
 #endif
 
 #define DRAWTRI_T0_BMGROUP(G) \
@@ -1691,22 +1707,23 @@ static NO_INLINE void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *vertices, c
    DEFINE_DrawTriangle(g##G##_t1_BMaddq_TM##TM##_MO##MO##_ME0,   G, 1,  3, BMaddq,   TM, MO, 0) \
    DEFINE_DrawTriangle(g##G##_t1_BMaddq_TM##TM##_MO##MO##_ME1,   G, 1,  3, BMaddq,   TM, MO, 1)
 
-DRAWTRI_T0_BMGROUP(0)
-DRAWTRI_T0_BMGROUP(1)
+GPU_DRAW_SLICE_0(DRAWTRI_T0_BMGROUP(0))
+GPU_DRAW_SLICE_2(DRAWTRI_T0_BMGROUP(1))
 
-DRAWTRI_T1_BMGROUP(0, 0, 0)
-DRAWTRI_T1_BMGROUP(0, 0, 1)
-DRAWTRI_T1_BMGROUP(0, 0, 2)
-DRAWTRI_T1_BMGROUP(0, 1, 0)
-DRAWTRI_T1_BMGROUP(0, 1, 1)
-DRAWTRI_T1_BMGROUP(0, 1, 2)
-DRAWTRI_T1_BMGROUP(1, 0, 0)
-DRAWTRI_T1_BMGROUP(1, 0, 1)
-DRAWTRI_T1_BMGROUP(1, 0, 2)
-DRAWTRI_T1_BMGROUP(1, 1, 0)
-DRAWTRI_T1_BMGROUP(1, 1, 1)
-DRAWTRI_T1_BMGROUP(1, 1, 2)
+GPU_DRAW_SLICE_0(DRAWTRI_T1_BMGROUP(0, 0, 0))
+GPU_DRAW_SLICE_0(DRAWTRI_T1_BMGROUP(0, 0, 1))
+GPU_DRAW_SLICE_0(DRAWTRI_T1_BMGROUP(0, 0, 2))
+GPU_DRAW_SLICE_1(DRAWTRI_T1_BMGROUP(0, 1, 0))
+GPU_DRAW_SLICE_1(DRAWTRI_T1_BMGROUP(0, 1, 1))
+GPU_DRAW_SLICE_1(DRAWTRI_T1_BMGROUP(0, 1, 2))
+GPU_DRAW_SLICE_2(DRAWTRI_T1_BMGROUP(1, 0, 0))
+GPU_DRAW_SLICE_2(DRAWTRI_T1_BMGROUP(1, 0, 1))
+GPU_DRAW_SLICE_2(DRAWTRI_T1_BMGROUP(1, 0, 2))
+GPU_DRAW_SLICE_3(DRAWTRI_T1_BMGROUP(1, 1, 0))
+GPU_DRAW_SLICE_3(DRAWTRI_T1_BMGROUP(1, 1, 1))
+GPU_DRAW_SLICE_3(DRAWTRI_T1_BMGROUP(1, 1, 2))
 
+#ifndef GPU_DRAW_PART
 DEFINE_DrawTriangleX(cost_t0_g0_o,   0, 0, -1, BMopaque, 0, 0, 0, 1, 0)
 DEFINE_DrawTriangleX(cost_t0_g0_b,   0, 0,  0, BMavg,    0, 0, 0, 1, 0)
 DEFINE_DrawTriangleX(cost_t0_g1,     1, 0, -1, BMopaque, 0, 0, 0, 1, 0)
@@ -2400,4 +2417,4 @@ CMD_DRAWPOLY_BMGROUP_ALL(4, 1, 1)
 #undef COORD_POST_PADDING
 #undef COORD_FBS
 #undef COORD_MF_INT
-
+#endif /* GPU_DRAW_PART */

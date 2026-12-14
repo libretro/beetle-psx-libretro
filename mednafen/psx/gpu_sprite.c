@@ -189,7 +189,14 @@ static INLINE int DrawSpriteFillVec(PS_GPU *gpu, int32_t x, int32_t y,
 }
 #endif /* SSE2 || NEON */
 
-/* With the band lanes built, each with the variant they draw with (_tk) */
+/* With the band lanes built, each with the variant they draw with (_tk).
+ * A sprite routine is one of the drawing routines (gpu_raster.h: compiled
+ * in its gpu_draw_<n>.c, declared in gpu.c). */
+#define GPU_SPR_PROTO(SUFFIX) \
+   GPU_DRAW_LOCAL void DrawSprite_##SUFFIX(PS_GPU *gpu, int32_t x_arg, int32_t y_arg, \
+         int32_t w, int32_t h, uint8_t u_arg, uint8_t v_arg, uint32_t color, \
+         uint32_t clut_offset);
+#ifdef GPU_DRAW_PART
 #ifdef GPU_HAVE_THREAD
 #define DEFINE_DrawSprite(SUFFIX, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, FX_LIT, FY_LIT) \
    DEFINE_DrawSpriteX(SUFFIX, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, FX_LIT, FY_LIT, 0) \
@@ -198,11 +205,20 @@ static INLINE int DrawSpriteFillVec(PS_GPU *gpu, int32_t x, int32_t y,
 #define DEFINE_DrawSprite(SUFFIX, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, FX_LIT, FY_LIT) \
    DEFINE_DrawSpriteX(SUFFIX, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, FX_LIT, FY_LIT, 0)
 #endif
+#else
+#ifdef GPU_HAVE_THREAD
+#define DEFINE_DrawSprite(SUFFIX, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, FX_LIT, FY_LIT) \
+   GPU_SPR_PROTO(SUFFIX) GPU_SPR_PROTO(SUFFIX##_tk)
+#else
+#define DEFINE_DrawSprite(SUFFIX, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, FX_LIT, FY_LIT) \
+   GPU_SPR_PROTO(SUFFIX)
+#endif
+#endif
 
 /* TRACK_LIT: drawn by a lane drawing bands, its rows and its texture
  * cache reads stamped (gpu.h, tc_pos) */
 #define DEFINE_DrawSpriteX(SUFFIX, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, FX_LIT, FY_LIT, TRACK_LIT) \
-static void DrawSprite_##SUFFIX(PS_GPU *gpu, int32_t x_arg, int32_t y_arg, int32_t w, int32_t h, \
+GPU_DRAW_LOCAL void DrawSprite_##SUFFIX(PS_GPU *gpu, int32_t x_arg, int32_t y_arg, int32_t w, int32_t h, \
       uint8_t u_arg, uint8_t v_arg, uint32_t color, uint32_t clut_offset) \
 { \
    uint8_t  u = 0, v = 0; \
@@ -415,35 +431,38 @@ static void SpriteTiming(PS_GPU *gpu, int32_t x_arg, int32_t y_arg,
    DEFINE_DrawSprite(T1_BMaddq_TM##TM##_MO##MO##_ME0_FX##FX##_FY##FY,   1,  3, BMaddq,   TM, MO, 0, FX, FY) \
    DEFINE_DrawSprite(T1_BMaddq_TM##TM##_MO##MO##_ME1_FX##FX##_FY##FY,   1,  3, BMaddq,   TM, MO, 1, FX, FY)
 
-DRAWSPRITE_T0_BMGROUP(0, 0)
-DRAWSPRITE_T0_BMGROUP(0, 1)
-DRAWSPRITE_T0_BMGROUP(1, 0)
-DRAWSPRITE_T0_BMGROUP(1, 1)
+GPU_DRAW_SLICE_1(DRAWSPRITE_T0_BMGROUP(0, 0))
+GPU_DRAW_SLICE_1(DRAWSPRITE_T0_BMGROUP(0, 1))
+GPU_DRAW_SLICE_1(DRAWSPRITE_T0_BMGROUP(1, 0))
+GPU_DRAW_SLICE_1(DRAWSPRITE_T0_BMGROUP(1, 1))
 
-DRAWSPRITE_T1_BMGROUP(0, 0, 0, 0)
-DRAWSPRITE_T1_BMGROUP(0, 0, 0, 1)
-DRAWSPRITE_T1_BMGROUP(0, 0, 1, 0)
-DRAWSPRITE_T1_BMGROUP(0, 0, 1, 1)
-DRAWSPRITE_T1_BMGROUP(0, 1, 0, 0)
-DRAWSPRITE_T1_BMGROUP(0, 1, 0, 1)
-DRAWSPRITE_T1_BMGROUP(0, 1, 1, 0)
-DRAWSPRITE_T1_BMGROUP(0, 1, 1, 1)
-DRAWSPRITE_T1_BMGROUP(0, 2, 0, 0)
-DRAWSPRITE_T1_BMGROUP(0, 2, 0, 1)
-DRAWSPRITE_T1_BMGROUP(0, 2, 1, 0)
-DRAWSPRITE_T1_BMGROUP(0, 2, 1, 1)
-DRAWSPRITE_T1_BMGROUP(1, 0, 0, 0)
-DRAWSPRITE_T1_BMGROUP(1, 0, 0, 1)
-DRAWSPRITE_T1_BMGROUP(1, 0, 1, 0)
-DRAWSPRITE_T1_BMGROUP(1, 0, 1, 1)
-DRAWSPRITE_T1_BMGROUP(1, 1, 0, 0)
-DRAWSPRITE_T1_BMGROUP(1, 1, 0, 1)
-DRAWSPRITE_T1_BMGROUP(1, 1, 1, 0)
-DRAWSPRITE_T1_BMGROUP(1, 1, 1, 1)
-DRAWSPRITE_T1_BMGROUP(1, 2, 0, 0)
-DRAWSPRITE_T1_BMGROUP(1, 2, 0, 1)
-DRAWSPRITE_T1_BMGROUP(1, 2, 1, 0)
-DRAWSPRITE_T1_BMGROUP(1, 2, 1, 1)
+GPU_DRAW_SLICE_1(DRAWSPRITE_T1_BMGROUP(0, 0, 0, 0))
+GPU_DRAW_SLICE_1(DRAWSPRITE_T1_BMGROUP(0, 0, 0, 1))
+GPU_DRAW_SLICE_1(DRAWSPRITE_T1_BMGROUP(0, 0, 1, 0))
+GPU_DRAW_SLICE_1(DRAWSPRITE_T1_BMGROUP(0, 0, 1, 1))
+GPU_DRAW_SLICE_1(DRAWSPRITE_T1_BMGROUP(0, 1, 0, 0))
+GPU_DRAW_SLICE_1(DRAWSPRITE_T1_BMGROUP(0, 1, 0, 1))
+GPU_DRAW_SLICE_1(DRAWSPRITE_T1_BMGROUP(0, 1, 1, 0))
+GPU_DRAW_SLICE_1(DRAWSPRITE_T1_BMGROUP(0, 1, 1, 1))
+GPU_DRAW_SLICE_1(DRAWSPRITE_T1_BMGROUP(0, 2, 0, 0))
+GPU_DRAW_SLICE_1(DRAWSPRITE_T1_BMGROUP(0, 2, 0, 1))
+GPU_DRAW_SLICE_1(DRAWSPRITE_T1_BMGROUP(0, 2, 1, 0))
+GPU_DRAW_SLICE_1(DRAWSPRITE_T1_BMGROUP(0, 2, 1, 1))
+GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 0, 0, 0))
+GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 0, 0, 1))
+GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 0, 1, 0))
+GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 0, 1, 1))
+GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 1, 0, 0))
+GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 1, 0, 1))
+GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 1, 1, 0))
+GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 1, 1, 1))
+GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 2, 0, 0))
+GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 2, 0, 1))
+GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 2, 1, 0))
+GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 2, 1, 1))
+
+/* The commands are gpu.c's */
+#ifndef GPU_DRAW_PART
 
 /*
  * Command_DrawSprite - top-level GP0 sprite command handler.
@@ -729,3 +748,4 @@ CMD_DRAWSPRITE_T1_BMGROUP(3, 0, 2)
 CMD_DRAWSPRITE_T1_BMGROUP(3, 1, 0)
 CMD_DRAWSPRITE_T1_BMGROUP(3, 1, 1)
 CMD_DRAWSPRITE_T1_BMGROUP(3, 1, 2)
+#endif /* GPU_DRAW_PART */

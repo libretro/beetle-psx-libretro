@@ -4,7 +4,82 @@
  * and reads see it where it was written ("The picture overlay" below,
  * gpu_common.h's texel_fetch). */
 
+#include "psx.h"
+#include "gpu.h"
+#include "../page_pool.h"
+#include "irq.h"
+#include "timer.h"
+#include "FastFIFO.h"
+#include "psx_mem.h"
+
+#include <retro_endianness.h>
+#include <retro_miscellaneous.h>
+#include <features/features_cpu.h>
+
+#if defined(__SSE2__)
+#include <emmintrin.h>
+#endif
+
+/* NEON counterpart to the SSE2 GPU fast paths.  __ARM_NEON is defined
+ * by both AArch64 (-march=armv8-a, NEON is mandatory) and 32-bit ARM
+ * built with -mfpu=neon; __ARM_NEON__ is the older spelling some
+ * toolchains use.  arm_neon.h provides the same vdupq/vst1q/vld1q
+ * intrinsics on both, so a single GPU_HAVE_NEON guard covers 32- and
+ * 64-bit.  Only used when __SSE2__ is absent (no target has both). */
+#if !defined(__SSE2__) && \
+    (defined(GPU_HAVE_NEON) || defined(__ARM_NEON) || defined(__ARM_NEON__))
+#include <arm_neon.h>
+#ifndef GPU_HAVE_NEON
+#define GPU_HAVE_NEON 1
+#endif
+#endif
+
+#include "../math_ops.h"
+#include "../state_helpers.h"
+#include "../../rhi/rhi_intf.h"
+#include "../../rhi/tt_trace.h"
+#ifdef PSX_MEASURE_MODULATE
+#include "../../include/debug.h"   /* log_cb */
+#endif
+
+#include "../pgxp/pgxp_main.h"
+#include "../pgxp/pgxp_gpu.h"
+#include "../pgxp/pgxp_mem.h"
+
 extern PS_GPU GPU;
+
+/* The drawing routines of each drawing mode (DrawTriangle_*, DrawSprite_*)
+ * are compiled in four files besides gpu.c, so that a build compiles them
+ * at once: gpu_draw_<n>.c defines GPU_DRAW_PART and its GPU_DRAW_SLICE_<n>
+ * as its argument and gets the routines of that slice; gpu.c gets their
+ * declarations and everything else. The commands reach the routines
+ * through pointers, so where they are compiled changes nothing. */
+/* (the routines and what they share are the core's own: never taken from
+ * another module, so the compiler need not allow for it) */
+#if defined(__GNUC__) && !defined(_WIN32) && !defined(__CYGWIN__)
+#define GPU_DRAW_LOCAL __attribute__((visibility("hidden")))
+#else
+#define GPU_DRAW_LOCAL
+#endif
+#ifdef GPU_DRAW_PART
+#ifndef GPU_DRAW_SLICE_0
+#define GPU_DRAW_SLICE_0(x)
+#endif
+#ifndef GPU_DRAW_SLICE_1
+#define GPU_DRAW_SLICE_1(x)
+#endif
+#ifndef GPU_DRAW_SLICE_2
+#define GPU_DRAW_SLICE_2(x)
+#endif
+#ifndef GPU_DRAW_SLICE_3
+#define GPU_DRAW_SLICE_3(x)
+#endif
+#else
+#define GPU_DRAW_SLICE_0(x) x
+#define GPU_DRAW_SLICE_1(x) x
+#define GPU_DRAW_SLICE_2(x) x
+#define GPU_DRAW_SLICE_3(x) x
+#endif
 
 struct CTEntry
 {
@@ -61,8 +136,9 @@ static void ov_texel_put(PS_GPU *g, uint32_t x, uint32_t y, uint16_t v);
 #include "gpu_common.h"
 #include "rhi/rhi_resolution.h"
 
-/* Column phases shared by the raster lanes, rebuilt after they settle. */
-static uint8_t gpu_dither_columns[1024 * PSX_MAX_RESOLUTION_SCALE];
+/* Column phases shared by the raster lanes, rebuilt after they settle
+ * (defined in gpu.c) */
+extern GPU_DRAW_LOCAL uint8_t gpu_dither_columns[1024 * PSX_MAX_RESOLUTION_SCALE];
 
 static const int8_t dither_table[4][4] =
 {
@@ -74,7 +150,6 @@ static const int8_t dither_table[4][4] =
 
 #include "gpu_polygon.c"
 #include "gpu_sprite.c"
-#include "gpu_line.c"
 
 static INLINE void InvalidateTexCache(PS_GPU *gpu)
 {
@@ -123,6 +198,9 @@ static void texel_put(PS_GPU *g, uint32_t x, uint32_t y, uint16_t v)
          dest[dx] = v;
    }
 }
+
+#ifndef GPU_DRAW_PART
+#include "gpu_line.c"
 
 /* HW polygon-subdivision (textured/Phong tessellation) is not present in this
  * tree -- only the texpage-change flush call site (added alongside the feature
@@ -863,6 +941,8 @@ static INLINE void gpu_dispatch_command(PS_GPU *g, uint32_t cc, bool cont,
    }
 }
 
+#endif /* GPU_DRAW_PART */
+
 /*
  ********************************
  * The picture overlay
@@ -878,7 +958,10 @@ static INLINE void gpu_dispatch_command(PS_GPU *g, uint32_t cc, bool cont,
  * is the overlay's rectangle, taken once into its slot.
  */
 
+#ifndef GPU_DRAW_PART
 gpu_overlay_t gpu_ov;
+GPU_DRAW_LOCAL uint8_t gpu_dither_columns[1024 * PSX_MAX_RESOLUTION_SCALE];
+#endif
 
 /* Tile (tx, ty) from VRAM into the overlay, at the internal resolution */
 static void ov_take(const PS_GPU *g, unsigned tx, unsigned ty)
@@ -998,6 +1081,7 @@ static NO_INLINE void ov_texel_put(PS_GPU *g, uint32_t x, uint32_t y, uint16_t v
    }
 }
 
+#ifndef GPU_DRAW_PART
 void gpu_ov_run_command(PS_GPU *g, uint32_t cc, bool cont,
       const uint32_t *cb)
 {
@@ -1048,3 +1132,4 @@ void gpu_ov_capture(PS_GPU *g, uint16_t *dst, unsigned dpitch, unsigned x,
       }
    }
 }
+#endif /* GPU_DRAW_PART */
