@@ -331,12 +331,28 @@ What was ported (RR30 addresses):
   each stock step, the yaw rate gp+824's push and decay, heading += yaw
   rate / 512), 0x8002a18c (the slide's angle), 0x8002a9b0 (recover:
   gp+820, gp+832), 0x8002ac68 (wheelspin: its energy 0x8006f6dc).
-- The race handler, 0x8001b9a0: its counts as above; the CPU cars
-  (0x800283e8, all twelve, their contact with the player included) and
-  what flies (0x80034554, 0x80034dc8, 0x80035358) update on phase-1
-  ticks only, at the stock pace (the council, 2 to 1, as a first step:
-  their logic is not understood yet). They are drawn where they last
-  are: never later than the stock game shows them.
+- The race handler, 0x8001b9a0: its counts as above. What flies
+  (0x80034554, 0x80034dc8, 0x80035358) updates on phase-1 ticks only,
+  at the stock pace, and is drawn where it last is: never later than the
+  stock game shows it.
+- The CPU cars (0x800283e8, twelve of 0x114 bytes at 0x800b9918, their
+  routines taking the car's +0x58 as s0) tick every field. At first
+  they ran on phase-1 ticks only (a council's 2-1 first step); their
+  move and speed are ported now:
+  - their speed, 0x800263d0: a target and a step are picked from the
+    car's tables, and the step is added a tick: half of it, rounded by
+    the phase;
+  - their move, 0x80027498: along their heading speed x cos/sin >> 16 a
+    tick (>> 17), across the road x sin >> 11 (>> 12), the start's step
+    +0x100 / 3 (/ 6), in the air the fall's speed +10 a tick (+5) and
+    the height + it / 8 (/ 16), the ticks in the air and the landing's
+    bounce counted on phase-1 ticks, the bounce's angle added half a
+    tick, the wheels' turn + the speed (half). Their velocity words
+    (+0x64, +0x6c) hold the half-tick step now.
+  - With the player standing still from the same state, the CPU car's
+    place along the course stays within 1% of the stock car's for the
+    whole race; its decisions (which line, when to pass) are made every
+    field and draw random numbers twice as often.
 - The replay's recording, 0x8002d880: the player's and the leader's
   place and angles go into 1800 entries (0x8002d680), one a tick, which
   the replay plays back one a tick. At a tick a field it would hold half
@@ -394,9 +410,9 @@ What was checked:
 
 - **Real, what is left** (see "Real" above): the race's time
   0x8006f5aa moves at 30 Hz, so what it drives (the rotor, blinks) steps
-  at 30 Hz; the CPU cars and what flies move at 30 Hz, to be ported like
-  the player's car; the random numbers are drawn twice as often, so the
-  CPU cars' choices are not the stock game's; then SCUS-94300, SCES-00001
+  at 30 Hz; what flies moves at 30 Hz, to be ported like the cars; the
+  random numbers are drawn twice as often, so the CPU cars' choices are
+  not the stock game's; then SCUS-94300, SCES-00001
   and SLPS-00001.
 - **Turbo Mode Enhancements.** An option shown while Graphics
   Enhancements is on: On/Off, default Off. Its content is the parts of

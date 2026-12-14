@@ -261,7 +261,8 @@ HELPERS['fly_gate3']=gate(0x80035358)
 # plays back an entry a tick: recorded on the phase-1 ticks, it holds the
 # stock game's minute and plays at its speed
 HELPERS['rec_gate']=gate(0x8002d880)
-RACE[2].append(('jal',0x8001c554,'cpu_gate'))
+# (the CPU cars ran on the phase-1 ticks only (cpu_gate) until their
+# logic was ported: they tick every field now)
 RACE[2].extend([('jal',0x8001c5a0,'fly_gate1'),('jal',0x8001c5a8,'fly_gate2'),
    ('jal',0x8001c5b0,'fly_gate3'),('jal',0x8001c5f0,'rec_gate')])
 HELPERS.update({
@@ -372,4 +373,47 @@ GAUGES=(0x80021478,0x800215cc,[
    ('jal',0x800214a8,'cam_k_v0'),
    ('w',0x800214b0,0,0x24420003),
    ('w',0x800214b4,0,0x00021083),
+])
+
+PHASE_HALF_V1=PHASE_LOAD+asm(['addu $3,$3,$1','sra $3,$3,1'])
+
+# The CPU cars (0x800b9918, twelve of 0x114 bytes; the routines below
+# take the car's +0x58 as s0, so s0+0x30 is the car's +0x88)
+# Their speed (0x800263d0): the target and the step it moves by a tick
+# are picked from the car's tables; the step is added a tick: half of it,
+# rounded by the phase
+CPU_SPEED=(0x800263d0,0x80026998,[
+   ('ib',0x80026904,PHASE_HALF_V1),
+])
+
+# Their move (0x80027498): the speed's step at the start (+0x100 / 3 a
+# tick: / 6), the move along their heading (speed x cos, sin >> 16 a
+# tick: >> 17), the move across the road (x sin >> 11: >> 12, four
+# places), in the air (+0xec, the fall's speed, +10 a tick: +5; the
+# height + it / 8: / 16; the ticks in the air +1 on phase-1 ticks), the
+# bounce after a landing (its count down on phase-1 ticks, the angle it
+# adds a tick halved) and the wheels' turn (+ the speed a tick: half)
+CPU_MOVE=(0x80027498,0x80027900,[
+   ('w',0x800274c4,0x3c022aaa,0x3c025555),
+   ('w',0x800274cc,0x3442aaab,0x34425556),
+   ('w',0x80027518,sra(V0,V1,0x11),sra(V0,V1,0x10)),
+   ('w',0x80027538,sra(V0,V1,0x11),sra(V0,V1,0x10)),
+   ('w',0x80027544,sra(V0,V1,0x11),sra(V0,V1,0x10)),
+   ('w',0x800275d4,0x24630fff,0x246307ff),
+   ('w',0x800275d8,sra(V1,V1,0xc),sra(V1,V1,0xb)),
+   ('w',0x80027608,0x24630fff,0x246307ff),
+   ('w',0x80027610,sra(V1,V1,0xc),sra(V1,V1,0xb)),
+   ('w',0x80027648,0x24630fff,0x246307ff),
+   ('w',0x8002764c,sra(V1,V1,0xc),sra(V1,V1,0xb)),
+   ('w',0x8002767c,0x24630fff,0x246307ff),
+   ('w',0x80027684,sra(V1,V1,0xc),sra(V1,V1,0xb)),
+   ('ib',0x800276d0,PHASE_LOAD),
+   ('w',0x800276d0,0x00411021,0x24420001),
+   ('w',0x800276dc,0x2463000f,0x24630007),
+   ('w',0x800276e4,sra(V1,V1,4),sra(V1,V1,3)),
+   ('w',0x800276f8,0x24420005,0x2442000a),
+   ('ib',0x800277a4,PHASE_LOAD+asm(['addu $2,$2,$1','sra $2,$2,1'])),
+   ('ib',0x800277b4,PHASE_LOAD),
+   ('w',0x800277b4,0x00411023,0x2442ffff),
+   ('ib',0x80027858,PHASE_HALF_V1),
 ])
