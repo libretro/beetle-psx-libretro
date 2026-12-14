@@ -5494,15 +5494,26 @@ static int hook_mode(const char *core_path, const char *dynarec)
 /* The BIOS image's program for stores in branch delay slots:
  * dsstore_test.S, which says what it leaves in RAM */
 static const uint32_t dsstore_program[] = {
-   0x3C108000u, 0x3C118001u, 0x3C08BFC0u, 0x250800B0u, 0x02204825u, 0x340A0005u,
+   0x3C108000u, 0x3C118001u, 0x3C08BFC0u, 0x250801B0u, 0x02204825u, 0x340A0005u,
    0x8D0B0000u, 0x25080004u, 0xAD2B0000u, 0x254AFFFFu, 0x1540FFFBu, 0x25290004u,
    0x3C12005Bu, 0x36528D80u, 0x0220F809u, 0x00000000u, 0x2652FFFFu, 0x1640FFFCu,
-   0x00000000u, 0xAE020400u, 0x34130BB8u, 0x00005825u, 0x3C08BFC0u, 0x250800C4u,
+   0x00000000u, 0xAE020400u, 0x34130BB8u, 0x00005825u, 0x3C08BFC0u, 0x250801C4u,
    0x26290004u, 0x340A0004u, 0x910C0000u, 0x25080001u, 0x25290001u, 0x256B0001u,
    0x254AFFFFu, 0x1540FFFAu, 0xA12CFFFFu, 0x0220F809u, 0x00000000u, 0x2673FFFFu,
-   0x1660FFF1u, 0x00000000u, 0xAE020404u, 0xAE0B040Cu, 0x340D0001u, 0xAE0D0408u,
-   0x1000FFFFu, 0x00000000u, 0x24020001u, 0x24030002u, 0x00431021u, 0x03E00008u,
-   0x00000000u, 0x24030005u, 0x00000000u, 0x00000000u
+   0x1660FFF1u, 0x00000000u, 0xAE020404u, 0xAE0B040Cu, 0x3C081111u, 0x35082222u,
+   0xAE080420u, 0x3C083333u, 0x35084444u, 0xAE080424u, 0x3C085555u, 0x35086666u,
+   0xAE080428u, 0x3C087777u, 0x35088888u, 0xAE08042Cu, 0x0000A025u, 0x34130BB8u,
+   0x8E040420u, 0x8E050424u, 0x8E060428u, 0x8E07042Cu, 0x24840001u, 0x24A50001u,
+   0x24C60001u, 0x24E70001u, 0x3C08BFC0u, 0x250801C4u, 0x26290004u, 0x340A0004u,
+   0x910C0000u, 0x25080001u, 0x25290001u, 0x254AFFFFu, 0x1540FFFBu, 0xA12CFFFFu,
+   0x3C0F8000u, 0x8DEF0420u, 0xAE040430u, 0xAE050434u, 0xAE060438u, 0xAE0F043Cu,
+   0x8E0E0420u, 0x00000000u, 0x15EE0010u, 0x00000000u, 0x8E0E0420u, 0x00000000u,
+   0x25CE0001u, 0x148E000Bu, 0x00000000u, 0x8E0E0424u, 0x00000000u, 0x25CE0001u,
+   0x14AE0006u, 0x00000000u, 0x8E0E0428u, 0x00000000u, 0x25CE0001u, 0x10CE0002u,
+   0x00000000u, 0x26940001u, 0x0220F809u, 0x00000000u, 0x2673FFFFu, 0x1660FFD0u,
+   0x00000000u, 0xAE140410u, 0x340D0001u, 0xAE0D0408u, 0x1000FFFFu, 0x00000000u,
+   0x24020001u, 0x24030002u, 0x00431021u, 0x03E00008u, 0x00000000u, 0x24030005u,
+   0x00000000u, 0x00000000u
 };
 
 /* A byte copy loop whose store is in its branch's delay slot overwrites
@@ -5540,13 +5551,15 @@ static int dsstore_mode(const char *core_path, const char *dynarec)
    check(ram && rd32(ram, 0x408) == 1, "the program runs to its end");
    if (ram)
    {
-      printf("  result before %u, after %u, bytes copied %u\n",
+      printf("  result before %u, after %u, bytes copied %u, registers lost %u\n",
             (unsigned)rd32(ram, 0x400), (unsigned)rd32(ram, 0x404),
-            (unsigned)rd32(ram, 0x40C));
+            (unsigned)rd32(ram, 0x40C), (unsigned)rd32(ram, 0x410));
       check(rd32(ram, 0x400) == 3, "the routine returns 1 + 2");
       check(rd32(ram, 0x40C) == 12000, "the loop copies 12000 bytes");
       check(rd32(ram, 0x404) == 6,
             "the routine as the copy left it returns 1 + 5");
+      check(rd32(ram, 0x410) == 0,
+            "a register holds its value across such a store");
    }
    unload(&c);
    extra_key = extra_value = NULL;
