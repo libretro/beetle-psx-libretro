@@ -505,12 +505,12 @@ static void patch_memory_test(uint8_t *ram, const patch_manager_game_t *game)
    for (i = 0; i < road->num_writes; i++)
       wr32(before, road->writes[i].address, road->writes[i].value);
    check(frame(ram) && !memcmp(before, ram, RAM_SIZE)
-         && !patch_manager_widescreen_16_9,
+         && !patch_manager_widescreen_scale,
          "without patch memory only the road words change");
    check(!frame(ram) && !written_calls, "no retries into unmapped memory");
 
    patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
-   check(patch_manager_widescreen_16_9 && frame(ram)
+   check(patch_manager_widescreen_scale && frame(ram)
          && sites_are(ram, wide, 1) && sites_are(ram, save, 1)
          && code_is(ram, wide) && code_is(ram, save)
          && patch_manager_free_ranges(lo, len, 2) == 2,
@@ -519,7 +519,7 @@ static void patch_memory_test(uint8_t *ram, const patch_manager_game_t *game)
    check(patch_manager_widescreen_project(), "the race is drawing wide");
    patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE - 1);
    check(frame(ram) && !memcmp(before, ram, RAM_SIZE)
-         && !patch_manager_widescreen_16_9 && !patch_manager_widescreen_project()
+         && !patch_manager_widescreen_scale && !patch_manager_widescreen_project()
          && !patch_manager_free_ranges(lo, len, 2),
          "a short mapping restores the hooks and clears the active projection");
    patch_manager_select(2, NULL);
@@ -545,7 +545,8 @@ static int unit(const char *serial)
    }
    patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
    check(!patch_manager_find("XXXX-00000"), "an unknown serial has no patches");
-   if (!strcmp(serial, "SLUS-00324"))
+   if (!strcmp(serial, "SLUS-00324") || !strcmp(serial, "SLES-00345")
+         || !strcmp(serial, "SLPS-00518"))
       patch_memory_test(ram, game);
 
    /* Wipeout's Graphics Enhancements: with FPS Unlock the GPU must draw at
@@ -604,39 +605,54 @@ static int unit(const char *serial)
             && (p->num_writes || p->num_shared || p->num_groups
                || p->values[0].geometry),
             "a patch has values and a behavior");
-      if (p->flags & PATCH_MANAGER_WIDESCREEN_16_9)
+      if (p->flags & PATCH_MANAGER_WIDESCREEN)
       {
          patch_manager_set_game(game);
          plant(ram, p);
          wr32(ram, p->ready.address, 0);
          patch_manager_select(n, p->values[0].value);
-         check(patch_manager_widescreen_16_9, "selection sets frontend aspect before boot");
+         check(patch_manager_widescreen_scale, "selection sets frontend aspect before boot");
          patch_manager_frame(ram, note_written);
          wr32(ram, p->state_address, 1);
          check(!patch_manager_widescreen_project(), "projection waits for the game");
          wr32(ram, p->ready.address, p->ready.mask);
          check(patch_manager_frame(ram, note_written)
-               && patch_manager_widescreen_16_9, "widescreen follows readiness");
+               && patch_manager_widescreen_scale, "widescreen follows readiness");
          check(!patch_manager_widescreen_project(), "menu draws use the game's projection");
          wr32(ram, p->state_address, 1);
-         check(patch_manager_widescreen_project() && patch_manager_widescreen_16_9,
+         check(patch_manager_widescreen_project() && patch_manager_widescreen_scale,
                "the race draw gets wider projection at the selected aspect");
          wr32(ram, p->state_address, 0);
          wr32(ram, p->state_address + 8, 1);
-         check(!patch_manager_widescreen_project() && patch_manager_widescreen_16_9,
+         check(!patch_manager_widescreen_project() && patch_manager_widescreen_scale,
                "legacy buffer tags no longer select the frontend aspect");
          patch_manager_select(n, NULL);
-         check(!patch_manager_widescreen_16_9 && patch_manager_frame(ram, note_written)
+         check(!patch_manager_widescreen_scale && patch_manager_frame(ram, note_written)
                && sites_are(ram, p, 0), "widescreen and its hooks clear on disable");
          patch_manager_select(n, p->values[0].value);
          patch_manager_frame(ram, note_written);
          wr32(ram, p->ready.address, 0);
          wr32(ram, p->state_address, 1);
          check(patch_manager_frame(ram, note_written)
-               && !patch_manager_widescreen_project() && patch_manager_widescreen_16_9,
+               && !patch_manager_widescreen_project() && patch_manager_widescreen_scale,
                "reset clears projection and preserves the selected aspect");
+         /* every aspect: its scale to the GTE and the patch's code, and
+          * the frontend aspect that scale makes of 4:3 */
+         wr32(ram, p->ready.address, p->ready.mask);
+         for (i = 0; i < p->num_values; i++)
+         {
+            const double want = 4.0 * 65536.0 / (3.0 * p->values[i].param);
+            patch_manager_select(n, p->values[i].value);
+            patch_manager_frame(ram, note_written);
+            check(p->values[i].param && p->values[i].param < 65536u
+                  && patch_manager_widescreen_scale == p->values[i].param
+                  && rd32(ram, p->param_address) == p->values[i].param
+                  && patch_manager_widescreen_aspect > want - 1e-4
+                  && patch_manager_widescreen_aspect < want + 1e-4,
+                  "each aspect sets its scale and the frontend aspect");
+         }
          patch_manager_set_game(NULL);
-         check(!patch_manager_widescreen_16_9, "unload clears the selected aspect");
+         check(!patch_manager_widescreen_scale, "unload clears the selected aspect");
       }
       /* Geometry Correction: the setting is the game's, and off is none */
       if (p->values[0].geometry)
@@ -801,8 +817,8 @@ static int unit(const char *serial)
          plant(ram, p);
          wr32(ram, p->writes[p->num_writes - 1].address, 0x12345678u);
          frame(ram);
-         check(!written_calls && rd32(ram, p->writes[0].address)
-               == p->writes[0].original,
+         check(!written_calls && (p->num_writes < 2
+                  || rd32(ram, p->writes[0].address) == p->writes[0].original),
                "a game with one word another's is left alone");
 
          /* the game: in */

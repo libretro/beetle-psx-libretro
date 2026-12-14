@@ -191,6 +191,15 @@ static const patch_manager_value_t pm_on_values[] = {
    {"enabled", "ON", 0, 0, 0, 0, 0}
 };
 
+/* PATCH_MANAGER_WIDESCREEN: the core's widescreen aspects (its 21:9 is
+ * 64:27), as 4:3 over the aspect in Q16 */
+static const patch_manager_value_t pm_widescreen_values[] = {
+   {"16:10", "16:10", 54613u, 0, 0, 0, 0},
+   {"16:9",  "16:9",  49152u, 0, 0, 0, 0},
+   {"21:9",  "21:9",  36864u, 0, 0, 0, 0},
+   {"32:9",  "32:9",  24576u, 0, 0, 0, 0}
+};
+
 /* The waits the interpreter passes the turns of */
 /* libetc's VSync(): its wait for the count of vertical blanks, given up
  * after its turns */
@@ -1368,82 +1377,84 @@ static const patch_manager_patch_t slus00214_patches[] = {
 
 /* ---------------------------------------------------------------------- */
 
-/* Burning Road (USA). The track renderer adds narrow textured quads
- * along subdivided road faces to cover cracks in native rasterization.
- * The filler repeats the edge's texture coordinates across its width. */
-static const patch_manager_write_t slus00324_road_writes[] = {
-   /* The track table starts 0x100 buckets into the 0x1770-entry draw
-    * table. Bucket 0x166e is immediately in front of the backdrop at
-    * draw bucket 0x176f, so the strips only fill gaps behind the road. */
-   {0x800221A8u, 0x3404166Eu, 0x8FA40358u},
-   {0x800222B0u, 0x3404166Eu, 0x8FA40358u},
-   {0x800223B8u, 0x3404166Eu, 0x8FA40358u},
-   {0x800224C0u, 0x3404166Eu, 0x8FA40358u}
-};
-
-#include "slus00324/widescreen.h"
-#include "slus00324/save_overwrite.h"
+/* Burning Road, every version (burning_road/generate.py has each one's
+ * addresses). The track renderer adds narrow textured quads along
+ * subdivided road faces to cover cracks in native rasterization; the
+ * filler repeats the edge's texture coordinates across its width. Its
+ * writes put the strips in bucket 0x166e of the 0x1770-entry draw table,
+ * immediately in front of the backdrop at 0x176f, so they only fill gaps
+ * behind the road. */
+#include "burning_road/burning_road.h"
 
 #define BURNING_ROAD_WIDE_STATE 0x80820000u
 
-static const uint32_t slus00324_widescreen_old_code[] = {
+static const uint32_t burning_road_widescreen_old_code[] = {
    BURNING_ROAD_WIDE_STATE + 0x20,
    BURNING_ROAD_WIDE_STATE + 0x1020,
    BURNING_ROAD_WIDE_STATE + 0x2020,
    BURNING_ROAD_WIDE_STATE + 0x3020
 };
 
-static const patch_manager_patch_t slus00324_patches[] = {
-   {
-      BEETLE_OPT(patch_slus00324_road),
-      "Road Texture Correction",
-      "Fixes texture seams where road sections meet. The seams can be more "
-      "noticeable when upscaling.",
-      pm_on_values,
-      slus00324_road_writes,
-      NULL, 0, 0, 0,
-      NULL, 0,
-      0, 0,
-      COUNT(pm_on_values),
-      COUNT(slus00324_road_writes)
-   },
-   {
-      BEETLE_OPT(patch_slus00324_widescreen),
-      "Widescreen 16:9",
-      NULL,
-      pm_on_values,
-      slus00324_widescreen_writes,
-      slus00324_widescreen_code,
-      BURNING_ROAD_WIDE_STATE + 0x4020,
-      BURNING_ROAD_WIDE_STATE,
-      BURNING_ROAD_WIDE_STATE + 0x10,
-      slus00324_widescreen_old_code, COUNT(slus00324_widescreen_old_code),
-      COUNT(slus00324_widescreen_code), 7,
-      COUNT(pm_on_values), COUNT(slus00324_widescreen_writes),
-      NULL, 0, 0,
-      PATCH_MANAGER_WIDESCREEN_16_9 | PATCH_MANAGER_STATE_KEPT,
-      NULL, 0,
-      NULL,
-      NULL, 0,
-      NULL, 0,
-      /* The SetGeomOffset call is loaded with the game executable. */
-      {0x80013874u, 0x04000000u}
-   },
-   {
-      BEETLE_OPT(patch_slus00324_save_overwrite),
-      "Memory Card Save Overwrite",
-      "Workaround for a bug that causes overwriting a memory card save to fail.",
-      pm_on_values,
-      slus00324_save_overwrite_writes,
-      slus00324_save_overwrite_code,
-      0x80825020u, 0x80825018u, 0x80825018u,
-      NULL, 0,
-      COUNT(slus00324_save_overwrite_code), 2,
-      COUNT(pm_on_values), COUNT(slus00324_save_overwrite_writes),
-      NULL, 0, 0,
-      0, NULL, 0
-   }
+#define BURNING_ROAD_PATCHES(v, V) \
+static const patch_manager_patch_t burning_road_##v##_patches[] = { \
+   { \
+      BEETLE_OPT(patch_burning_road_road), \
+      "Road Texture Correction", \
+      "Fixes texture seams where road sections meet. The seams can be more " \
+      "noticeable when upscaling.", \
+      pm_on_values, \
+      burning_road_##v##_road_writes, \
+      NULL, 0, 0, 0, \
+      NULL, 0, \
+      0, 0, \
+      COUNT(pm_on_values), \
+      COUNT(burning_road_##v##_road_writes) \
+   }, \
+   { \
+      BEETLE_OPT(patch_burning_road_widescreen), \
+      "Widescreen", \
+      "Widens the race, car preview, menus and HUD to the selected " \
+      "aspect ratio.", \
+      pm_widescreen_values, \
+      burning_road_##v##_widescreen_writes, \
+      burning_road_##v##_widescreen_code, \
+      BURNING_ROAD_WIDE_STATE + 0x4020, \
+      BURNING_ROAD_WIDE_STATE, \
+      BURNING_ROAD_WIDE_STATE + 0x10, \
+      burning_road_widescreen_old_code, \
+      COUNT(burning_road_widescreen_old_code), \
+      COUNT(burning_road_##v##_widescreen_code), 7, \
+      COUNT(pm_widescreen_values), \
+      COUNT(burning_road_##v##_widescreen_writes), \
+      NULL, 0, 0, \
+      PATCH_MANAGER_WIDESCREEN | PATCH_MANAGER_STATE_KEPT, \
+      NULL, 0, \
+      NULL, \
+      NULL, 0, \
+      NULL, 0, \
+      /* the SetGeomOffset call is loaded with the game executable */ \
+      {BURNING_ROAD_##V##_READY, 0x04000000u} \
+   }, \
+   { \
+      BEETLE_OPT(patch_burning_road_save_overwrite), \
+      "Memory Card Save Overwrite", \
+      "Workaround for a bug that causes overwriting a memory card save to " \
+      "fail.", \
+      pm_on_values, \
+      burning_road_##v##_save_overwrite_writes, \
+      burning_road_##v##_save_overwrite_code, \
+      0x80825020u, 0x80825018u, 0x80825018u, \
+      NULL, 0, \
+      COUNT(burning_road_##v##_save_overwrite_code), 2, \
+      COUNT(pm_on_values), COUNT(burning_road_##v##_save_overwrite_writes), \
+      NULL, 0, 0, \
+      0, NULL, 0 \
+   } \
 };
+
+BURNING_ROAD_PATCHES(us, US)
+BURNING_ROAD_PATCHES(eu, EU)
+BURNING_ROAD_PATCHES(jp, JP)
 
 /* ---------------------------------------------------------------------- */
 
@@ -1527,7 +1538,9 @@ static const patch_manager_game_t patch_manager_games[] = {
    {"SCES-00001", sces00001_patches, COUNT(sces00001_patches)},
    {"SCUS-94301", scus94301_patches, COUNT(scus94301_patches)},
    {"SLUS-00214", slus00214_patches, COUNT(slus00214_patches)},
-   {"SLUS-00324", slus00324_patches, COUNT(slus00324_patches)},
+   {"SLUS-00324", burning_road_us_patches, COUNT(burning_road_us_patches)},
+   {"SLES-00345", burning_road_eu_patches, COUNT(burning_road_eu_patches)},
+   {"SLPS-00518", burning_road_jp_patches, COUNT(burning_road_jp_patches)},
    {"SLUS-Z000Z", lane_patches, COUNT(lane_patches)},
    {"SLES-Z000Z", lane_patches, COUNT(lane_patches)},
    {"SCUS-94163", scus94163_patches, COUNT(scus94163_patches)},
@@ -1543,7 +1556,8 @@ static const patch_manager_game_t *pm_game;
 /* Only a complete mapping can run guest code that uses patch memory.
  * The code can use buffers anywhere in the window. */
 static uint8_t *pm_mem;
-int patch_manager_widescreen_16_9;
+uint32_t patch_manager_widescreen_scale;
+float patch_manager_widescreen_aspect;
 /* The ready 16:9 patch's state word, lent to the GTE, NULL for none */
 const uint32_t *patch_manager_widescreen_word;
 /* That patch's state address, 0 while none is in and ready */
@@ -1659,7 +1673,8 @@ void patch_manager_set_game(const patch_manager_game_t *game)
    unsigned i;
 
    pm_game = game;
-   patch_manager_widescreen_16_9 = 0;
+   patch_manager_widescreen_scale = 0;
+   patch_manager_widescreen_aspect = 0.0f;
    patch_manager_widescreen_word = NULL;
    pm_widescreen_state = 0;
    pm_needs_mem = 0;
@@ -1727,13 +1742,29 @@ static const patch_manager_value_t *pm_value(unsigned patch)
 static void pm_update_widescreen(void)
 {
    unsigned i;
-   patch_manager_widescreen_16_9 = 0;
+   patch_manager_widescreen_scale  = 0;
+   patch_manager_widescreen_aspect = 0.0f;
    if (!pm_game)
       return;
    for (i = 0; i < pm_game->num_patches && i < PATCH_MANAGER_MAX_PATCHES; i++)
-      if ((pm_game->patches[i].flags & PATCH_MANAGER_WIDESCREEN_16_9)
-            && pm_value(i))
-         patch_manager_widescreen_16_9 = 1;
+   {
+      const patch_manager_value_t *v = pm_value(i);
+      if (!v || !(pm_game->patches[i].flags & PATCH_MANAGER_WIDESCREEN)
+            || !v->param)
+         continue;
+      patch_manager_widescreen_scale = v->param;
+      /* the aspect exactly where it is one of the core's */
+      switch (v->param)
+      {
+         case 54613u: patch_manager_widescreen_aspect = 16.0f / 10.0f; break;
+         case 49152u: patch_manager_widescreen_aspect = 16.0f / 9.0f;  break;
+         case 36864u: patch_manager_widescreen_aspect = 64.0f / 27.0f; break;
+         case 24576u: patch_manager_widescreen_aspect = 32.0f / 9.0f;  break;
+         default:
+            patch_manager_widescreen_aspect =
+               (float)(4.0 * 65536.0 / (3.0 * v->param));
+      }
+   }
 }
 
 /* Lend the state word straight out of patch memory: the GTE tests it
@@ -1774,7 +1805,7 @@ void patch_manager_select(unsigned patch, const char *value)
    }
 
    /* The frontend aspect is selected before the game is ready to patch. */
-   if (p->flags & PATCH_MANAGER_WIDESCREEN_16_9)
+   if (p->flags & PATCH_MANAGER_WIDESCREEN)
       pm_update_widescreen();
 }
 
@@ -2344,7 +2375,7 @@ int patch_manager_frame(uint8_t *ram,
                   pm_free_add(p->groups[g].code_address,
                         p->groups[g].code_words);
          }
-         if (in && (p->flags & PATCH_MANAGER_WIDESCREEN_16_9)
+         if (in && (p->flags & PATCH_MANAGER_WIDESCREEN)
                && pm_ready(ram, &p->ready))
             widescreen_state = p->state_address;
          if (in != pm_in[i])

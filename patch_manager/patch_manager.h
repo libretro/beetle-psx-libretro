@@ -189,9 +189,10 @@ typedef struct patch_manager_value
  * picture still (an ordering table of its own linked into the game's,
  * which a paused game sends again without making it anew) */
 #define PATCH_MANAGER_STATE_KEPT 8u
-/* A 16:9 frontend aspect while selected, plus a 3:4 GTE scale while
- * the installed patch is drawing the wider scene. */
-#define PATCH_MANAGER_WIDESCREEN_16_9 16u
+/* A wider frontend aspect while selected, plus the GTE's horizontal
+ * scale while the installed patch is drawing the wider scene: the
+ * value's param is that scale, 4:3 over the aspect, in Q16 */
+#define PATCH_MANAGER_WIDESCREEN 16u
 #define PATCH_MANAGER_PARAM_8MB 0x80000000u
 
 /* A loop of the game's own code that only waits: it reads a word of
@@ -362,7 +363,10 @@ unsigned patch_manager_geometry(void);
 
 /* Frontend aspect follows selection. Projection also requires the
  * installed patch to mark the current guest draw. */
-extern int patch_manager_widescreen_16_9;
+/* The selected widescreen setting's scale (Q16) and frontend aspect,
+ * 0 for none */
+extern uint32_t patch_manager_widescreen_scale;
+extern float patch_manager_widescreen_aspect;
 /* The installed patch's state word in patch memory while it is in and
  * ready, NULL otherwise: not zero while it draws the wider scene */
 extern const uint32_t *patch_manager_widescreen_word;

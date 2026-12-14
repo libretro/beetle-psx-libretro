@@ -1,26 +1,30 @@
-/* SLUS-00324. Built for the R3000 and stored in Patch Manager memory. */
+/* Burning Road, every version. Built for the R3000 by generate.py, which
+ * passes the version's addresses (BR_*), and kept in patch memory. */
 #include <stdint.h>
 
 #define OT_LAST (0x1770 - 1)
-#define OT_FIRST 0x000b9948u
-#define OT_SECOND 0x000bf708u
-#define PRIM_FIRST 0x0005d680u
+#define OT_FIRST (BR_OT_FIRST & DMA_ADDRESS)
+#define OT_SECOND (OT_FIRST + 4u * (OT_LAST + 1))
+#define PRIM_FIRST (BR_PRIM_FIRST & DMA_ADDRESS)
 #define PRIM_END OT_FIRST
 #define DMA_ADDRESS 0x00ffffffu
 #define WIDE_STATE ((volatile uint32_t *)0x80820000u)
 #define DRAW_WIDE WIDE_STATE[0]
 #define PAUSE_WIDE WIDE_STATE[3]
+/* The setting: the horizontal scale, 4:3 over the aspect (Q16) */
+#define WIDE_SCALE WIDE_STATE[4]
 #define QUALIFY_FIRST WIDE_STATE[5]
 #define QUALIFY_END WIDE_STATE[6]
-#define PRIM_CURSOR (*(volatile uint32_t *)0x8005a848u)
-#define GAME_DRAW_OT ((void (*)(uint32_t *))0x8004917cu)
-#define GAME_DRAW_PRIM ((void (*)(const uint32_t *))0x8004911cu)
+#define PRIM_CURSOR (*(volatile uint32_t *)BR_PRIM_CURSOR)
+#define GAME_DRAW_OT ((void (*)(uint32_t *))BR_DRAW_OT)
+#define GAME_DRAW_PRIM ((void (*)(const uint32_t *))BR_DRAW_PRIM)
 
 /* Compress the screen-space geometry about the widget's own anchor.
  * Integer rounding is shared by both ends, including adjoining pieces. */
 static int scale_x(int x, int anchor)
 {
-   return (3 * x + anchor + 2) >> 2;
+   return anchor + (int)(((int64_t)(x - anchor) * (int32_t)WIDE_SCALE
+         + 0x8000) >> 16);
 }
 
 static uint32_t scale_xy(uint32_t xy, int anchor)
@@ -148,13 +152,13 @@ void car_preview_draw(void *model)
    const uint32_t previous = DRAW_WIDE;
    /* The car and turntable use the same GTE projection as racing. */
    DRAW_WIDE = 1;
-   ((void (*)(void *))0x8001a454u)(model);
+   ((void (*)(void *))BR_CAR_PREVIEW)(model);
    DRAW_WIDE = previous;
 }
 
 void race_begin(void)
 {
-   ((void (*)(void))0x800135d8u)();
+   ((void (*)(void))BR_RACE_BEGIN)();
    QUALIFY_FIRST = QUALIFY_END = 0;
    DRAW_WIDE = 1;
 }
@@ -164,7 +168,7 @@ void qualify_text(void)
    /* Keep the scrolling championship message and its time together as
     * the individual glyphs cross the anchors for the fixed HUD widgets. */
    QUALIFY_FIRST = PRIM_CURSOR & DMA_ADDRESS;
-   ((void (*)(void))0x8003a010u)();
+   ((void (*)(void))BR_QUALIFY_TEXT)();
    QUALIFY_END = PRIM_CURSOR & DMA_ADDRESS;
 }
 
@@ -177,7 +181,7 @@ void race_leader_piece(int x, int y, unsigned depth, unsigned sprite)
    unsigned width;
    int left, right, margin;
 
-   ((void (*)(int, int, unsigned, unsigned))0x80015b48u)(x, y, depth, sprite);
+   ((void (*)(int, int, unsigned, unsigned))BR_LEADER_PIECE)(x, y, depth, sprite);
    if (!DRAW_WIDE || PRIM_CURSOR != start + 80
          || (start & DMA_ADDRESS) < PRIM_FIRST
          || (start & DMA_ADDRESS) > PRIM_END - 80
@@ -236,7 +240,7 @@ void menu_submit(uint32_t *ot)
 
 void race_exit(void)
 {
-   ((void (*)(void))0x8001358cu)();
+   ((void (*)(void))BR_RACE_EXIT)();
    DRAW_WIDE = 0;
 }
 
@@ -244,7 +248,7 @@ void race_pause(unsigned player, unsigned controller)
 {
    /* The pause dialog draws directly into the visible race buffer. */
    PAUSE_WIDE = 1;
-   ((void (*)(unsigned, unsigned))0x800406d0u)(player, controller);
+   ((void (*)(unsigned, unsigned))BR_RACE_PAUSE)(player, controller);
    PAUSE_WIDE = 0;
 }
 

@@ -1299,12 +1299,15 @@ static INLINE void TransformXY(int64_t h_div_sz, int64_t z_acc)
       36045, /* 5: 21:9   (0.55) */
       24249  /* 6: 32:9   (0.37) */
    };
-   unsigned ws_idx     = patch_manager_widescreen_16_9 ? 1 :
-      (unsigned)widescreen_hack_aspect_ratio_setting;
-   int32_t  aspect_q16 = ws_aspect_q16[(ws_idx < 7) ? ws_idx : 1];
-   const uint32_t *ws_word = patch_manager_widescreen_word;
-   bool     widescreen = patch_manager_widescreen_16_9
-      ? (ws_word && *ws_word) : widescreen_hack;
+   /* A Patch Manager widescreen setting brings its own scale, and the
+    * patch says which draws take it */
+   const uint32_t  pm_scale   = patch_manager_widescreen_scale;
+   const uint32_t *ws_word    = patch_manager_widescreen_word;
+   unsigned        ws_idx     = (unsigned)widescreen_hack_aspect_ratio_setting;
+   int32_t         aspect_q16 = pm_scale ? (int32_t)pm_scale
+      : ws_aspect_q16[(ws_idx < 7) ? ws_idx : 1];
+   bool            widescreen = pm_scale ? (ws_word && *ws_word)
+      : widescreen_hack;
    int16_t  tmp;
 
    if (widescreen)

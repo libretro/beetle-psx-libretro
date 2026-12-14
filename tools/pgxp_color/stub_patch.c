@@ -3,7 +3,8 @@
 #include <boolean.h>
 #include "../../mednafen/psx/psx_mem.h"
 
-int patch_manager_widescreen_16_9;
+uint32_t patch_manager_widescreen_scale;
+float patch_manager_widescreen_aspect;
 const uint32_t *patch_manager_widescreen_word;
 
 MultiAccessSizeMem *PatchMem = NULL;
