@@ -75,6 +75,11 @@
    "and sets PGXP's own options aside while it is on; PGXP leaves it to " \
    "PGXP's options."
 #include "rr/rr_gal_code.h"
+/* The Real FPS type (rr/real/real_scus94300.py): the race's logic for a
+ * tick a field, its phase in the FPS code's state */
+#include "rr/rr_scus94300_real_code.h"
+typedef char rr_real_phase_fits[
+   RR_REAL_PHASE == RR_FPS_STATE + 0xFFCu ? 1 : -1];
 
 #define RR_VSYNC    JAL(RR_FPS_CODE + 0x00)
 #define RR_WAIT     JAL(RR_FPS_CODE + 0x08)
@@ -170,6 +175,22 @@ static const patch_manager_value_t scus94300_fps_values[] = {
    {"119.65", "119.65fps", 4, 120, 0,      450, 2},
    {"119.88", "119.88fps", 4, 0,   119880, 450, 2},
    {"120",    "120fps",    4, 0,   120000, 450, 2}
+};
+
+/* The USA version's, with a Real at the console's rate and 60: a tick of
+ * the race a field, the whole of it in each, at a CPU clock of 270% */
+static const patch_manager_value_t scus94300_real_fps_values[] = {
+   {"59.83",  "59.83fps",  2, 0,   0,      230, 1, 0, 0, 0, 2, 270},
+   {"60",     "60fps",     2, 0,   60000,  230, 1, 0, 0, 0, 2, 270},
+   {"90",     "90fps",     3, 0,   90000,  340, 2},
+   {"119.65", "119.65fps", 4, 120, 0,      450, 2},
+   {"119.88", "119.88fps", 4, 0,   119880, 450, 2},
+   {"120",    "120fps",    4, 0,   120000, 450, 2}
+};
+
+static const patch_manager_group_t scus94300_fps_groups[] = {
+   {scus94300_real_writes, COUNT(scus94300_real_writes), {0u, 0u},
+      rr_real_code, RR_REAL_CODE, COUNT(rr_real_code), 1}
 };
 
 /* On a PAL console: its own rate and twice it, and the round rates */
@@ -392,7 +413,7 @@ static const patch_manager_patch_t scus94300_patches[] = {
       BEETLE_OPT(patch_scus94300_fps),
       "FPS Unlock",
       RR_FPS_INFO,
-      scus94300_fps_values,
+      scus94300_real_fps_values,
       scus94300_fps_writes,
       rr_fps_code,
       RR_FPS_CODE,
@@ -402,13 +423,14 @@ static const patch_manager_patch_t scus94300_patches[] = {
       COUNT(scus94300_fps_old_code),
       COUNT(rr_fps_code),
       RR_FPS_STATE_WORDS,
-      COUNT(scus94300_fps_values),
+      COUNT(scus94300_real_fps_values),
       COUNT(scus94300_fps_writes),
       rr_gal_code,
       RR_GAL_CODE,
       COUNT(rr_gal_code),
       PATCH_MANAGER_FPS_TYPE, NULL, 0,
-      NULL, scus94300_shared, COUNT(scus94300_shared)
+      NULL, scus94300_shared, COUNT(scus94300_shared),
+      scus94300_fps_groups, COUNT(scus94300_fps_groups)
    },
    {
       BEETLE_OPT(patch_scus94300_opt),

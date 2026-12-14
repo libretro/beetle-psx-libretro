@@ -1,20 +1,27 @@
-"""Makes ../rr_slus90049_real_code.h, the Real FPS type of the Turbo Mode
-Bonus Disc (SLUS-90049): the race's logic for a tick of half the length.
+"""Makes a version's Real FPS type, the race's logic for a tick of half
+the length: ../rr_slus90049_real_code.h (the Turbo Mode Bonus Disc,
+SLUS-90049) and ../rr_scus94300_real_code.h (the USA disc).
 
    python3 gen_real.py RIDGE.EXE > ../rr_slus90049_real_code.h
+   python3 gen_real.py SCUS-943.00 real_scus94300 > ../rr_scus94300_real_code.h
 
-RIDGE.EXE is RR30/RIDGE.EXE of the disc. The header is kept in the tree:
-the core's build needs none of this. Needs mipsel-linux-gnu binutils for
+RIDGE.EXE is RR30/RIDGE.EXE of the Bonus Disc, SCUS-943.00 the USA disc's
+executable (its edits in real_scus94300.py). The headers are kept in the
+tree: the core's build needs none of this. Needs mipsel-linux-gnu binutils for
 the helpers (asm.py). The edits are real_edits.py, the routines with words
 added are moved to patch memory by reloc.py."""
 import sys
+import importlib
 
 from reloc import Reloc, load_exe, callers
 from asm import asm
-import real_edits as R
+R = importlib.import_module(sys.argv[2] if len(sys.argv) > 2 else 'real_edits')
 
 # patch memory: the routines moved and the helpers
-BASE = 0x808D0000
+BASE = getattr(R, 'BASE', 0x808D0000)
+# where it is from, the names in the header and the writes' array
+NAMES = getattr(R, 'NAMES', ('RR30/RIDGE.EXE', 'RR_BONUS_REAL',
+                             'rr_bonus_real', 'slus90049_real_writes'))
 
 
 def jal(t):
@@ -26,7 +33,8 @@ def flat(mem, edits):
     for e in edits:
         if e[0] == 'blk':
             for k, w in enumerate(e[2]):
-                out.append(('w', e[1] + 4 * k, w, mem[e[1] + 4 * k]))
+                if w != mem[e[1] + 4 * k]:
+                    out.append(('w', e[1] + 4 * k, w, mem[e[1] + 4 * k]))
         else:
             out.append(e)
     return out
@@ -40,8 +48,9 @@ def main():
     for name, lines in R.HELPERS.items():
         hel[name] = BASE + 4 * len(code)
         code += lines[1:] if lines and lines[0] == 'raw' else asm(lines)
-    rout = [R.FLY_HELI, R.FLY_PLANE, R.FLY_BIRDS, R.CPU_SPEED, R.CPU_MOVE, R.GROUND, R.PITCH, R.H_GRIP, R.H_SLIDE_ANGLE, R.H_SLIDE, R.H_RECOVER, R.H_SPIN,
-            R.SPEED, R.PHYSICS, R.RACE, R.STEER, R.CAMERA, R.GAUGES]
+    rout = getattr(R, 'ROUTINES', None) or [
+        R.FLY_HELI, R.FLY_PLANE, R.FLY_BIRDS, R.CPU_SPEED, R.CPU_MOVE, R.GROUND, R.PITCH, R.H_GRIP, R.H_SLIDE_ANGLE, R.H_SLIDE, R.H_RECOVER, R.H_SPIN,
+        R.SPEED, R.PHYSICS, R.RACE, R.STEER, R.CAMERA, R.GAUGES]
     moved = [(s, e) for s, e, ed in rout
              if any(x[0] in ('ib', 'ia', 'rep', 'table') for x in ed)]
     built = {}
@@ -88,16 +97,19 @@ def main():
                     writes.append((x[1], x[2], x[3]))
                 elif x[0] == 'jal':
                     writes.append((x[1], jal(hel[x[2]]), mem[x[1]]))
-    print("/* Made by real/gen_real.py from RR30/RIDGE.EXE: do not edit. */")
-    print("#define RR_BONUS_REAL_CODE 0x%08Xu" % BASE)
-    print("#define RR_BONUS_REAL_PHASE 0x%08Xu" % R.REAL_PHASE)
-    print("static const uint32_t rr_bonus_real_code[] = {")
+                elif x[0] == 'j':
+                    writes.append((x[1], 0x08000000 | ((hel[x[2]] >> 2) & 0x03FFFFFF), mem[x[1]]))
+    src, mac, arr, wname = NAMES
+    print("/* Made by real/gen_real.py from %s: do not edit. */" % src)
+    print("#define %s_CODE 0x%08Xu" % (mac, BASE))
+    print("#define %s_PHASE 0x%08Xu" % (mac, R.REAL_PHASE))
+    print("static const uint32_t %s_code[] = {" % arr)
     for i in range(0, len(code), 6):
         print("   " + " ".join("0x%08Xu," % w for w in code[i:i + 6]))
     print("};")
     print("/* the race's logic into it, then the word that tells the FPS")
     print(" * Unlock's code the type is in (beside the phase) */")
-    print("static const patch_manager_write_t slus90049_real_writes[] = {")
+    print("static const patch_manager_write_t %s[] = {" % wname)
     for w in writes:
         print("   {0x%08Xu, 0x%08Xu, 0x%08Xu}," % w)
     print("   {0x%08Xu, 1u, 0u}" % (R.REAL_PHASE - 4))

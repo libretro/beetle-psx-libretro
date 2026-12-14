@@ -5769,13 +5769,14 @@ static int fps_type_mode(void)
       /* Real is Interpolated wherever no group is checked for it: only
        * the field of the three NTSC releases of the game with the
        * 0x16xxx serials and Ridge Racer's race on the Turbo Mode Bonus
-       * Disc have one so far */
+       * Disc and the USA disc have one so far */
       patch_manager_set_fps_type(1);
       for (j = 0; j < g->num_patches; j++)
          for (k = 0; k < g->patches[j].num_groups; k++)
             check(!patch_manager_group_real(&g->patches[j].groups[k])
                   || !strncmp(serials[i], "SCUS-9416", 9)
-                  || !strcmp(serials[i], "SLUS-90049"),
+                  || !strcmp(serials[i], "SLUS-90049")
+                  || !strcmp(serials[i], "SCUS-94300"),
                   "no group of another game runs as Real yet");
       patch_manager_set_fps_type(0);
       q          = g->patches[0];

@@ -21,6 +21,9 @@ def ori(rt,rs,imm): return (0x0d<<26)|(rs<<21)|(rt<<16)|imm
 V0,V1,A0,A1,A2,T0=2,3,4,5,6,8
 from asm import asm
 
+# the phase into at and the step in v1 or v0 halved by it (see below)
+PHASE_HALF_V1=asm(['lui $1,0x808c','lw $1,0xffc($1)','nop','addu $3,$3,$1','sra $3,$3,1'])
+PHASE_HALF_V0=asm(['lui $1,0x808c','lw $1,0xffc($1)','nop','addu $2,$2,$1','sra $2,$2,1'])
 PHYSICS=(0x80022540,0x80022dc4,[
    # +0xac's step from the car's state, (v*k)>>17 rounded toward 0:
    # half a step a tick, >>18 (RR60 0x80024c24/0x80024c38)
@@ -33,11 +36,11 @@ PHYSICS=(0x80022540,0x80022dc4,[
    # yaw (+0x38 of the car, 12 bits) += 3 * yaw rate, capped: half of it a
    # tick, rounded toward 0 (RR60 0x80024cb4..c8)
    ('ib',0x800227dc,[srl(V0,V1,31),addu(V1,V1,V0),sra(V1,V1,1)]),
-   # position += velocity (+0x60, +0x68) >> 8 rounded toward 0: >> 9
-   ('w',0x80022818,0x246301ff,0x246300ff),
-   ('w',0x80022820,sra(V1,V1,9),sra(V1,V1,8)),
-   ('w',0x8002283c,0x246301ff,0x246300ff),
-   ('w',0x80022848,sra(V1,V1,9),sra(V1,V1,8)),
+   # position += velocity (+0x60, +0x68) >> 8 rounded toward 0: the stock
+   # step halved, down on even ticks and up on odd ones (a shift of 9
+   # held a slow car still, as at the start, where >> 8 moves it)
+   ('ib',0x80022824,PHASE_HALF_V1),
+   ('ib',0x8002284c,PHASE_HALF_V1),
    # in the air: height += vertical speed / 8 -> / 16, gravity 12 -> 6
    # a tick (RR60 0x80024dc8/0x80024dd0/0x80024de4)
    ('w',0x800228e0,0x2463000f,0x24630007),
@@ -63,11 +66,10 @@ SPEED=(0x8002046c,0x80020fac,[
    ('w',0x8002054c,0x2442fff4,0x2442ffe7),
    ('w',0x80020568,0x2462000c,0x24620019),
    # the engine's smoothing of gp+724 toward gp+680, 1/8 or 1/16 of the
-   # gap a tick: 1/16 and 1/32 (RR60 keeps the 30 Hz ones)
-   ('w',0x80020870,0x2442000f,0x24420007),
-   ('w',0x80020878,sra(V0,V0,4),sra(V0,V0,3)),
-   ('w',0x80020884,0x2442001f,0x2442000f),
-   ('w',0x80020888,sra(V0,V0,5),sra(V0,V0,4)),
+   # gap a tick, rounded toward 0: the stock step halved, down on even
+   # ticks and up on odd ones (a step of 1/16 or 1/32 stopped short of the
+   # stock one's end, 15 under it where the stock one stops 7 under)
+   ('ib',0x8002088c,PHASE_HALF_V0),
    # the landing boost, 20 x gp+716 a tick: 10 x, with gp+716 twice as many
    # ticks (the speed's delta is halved below, so this is per stock tick)
    ('w',0x80020c84,0x00031840,0x00031880),
@@ -83,21 +85,21 @@ SPEED=(0x8002046c,0x80020fac,[
    # the engine's push, +0xa4 = (speed x gear) >> 20 (one transmission) or
    # >> 17 (the other), rounded toward 0: the velocity +0xa0 is the sum of
    # it and the old velocity (0x800298f4), so it is added a tick. Half a
-   # tick: >> 21 and >> 18, their biases 0x1fffff and 0x3ffff
-   ('w',0x80020cec,lui(V0,0x1f),lui(V0,0xf)),
-   ('w',0x80020d1c,sra(V1,A1,0x15),sra(V1,A1,0x14)),
-   ('w',0x80020d40,lui(V0,3),lui(V0,1)),
-   ('w',0x80020d6c,sra(V1,A1,0x12),sra(V1,A1,0x11)),
+   # tick: the stock push, halved down on even ticks and up on odd ones,
+   # so two fields add it whole (a shift of one more lost the half that
+   # the truncation drops, 3% off the top speed)
+   ('ib',0x80020d24,PHASE_HALF_V1),
+   ('ib',0x80020d74,PHASE_HALF_V1),
    # +0xa0's decay, x 996/1000 (one transmission) or x 94/100 (the other) a
    # tick: their square roots, 998/1000 and 97/100 (RR60 0x80022fc8 and
    # 0x80023020 do the same). ('rep', first, old count, new words)
    ('rep',0x80020d04,5,asm(['sll $2,$3,10','sll $1,$3,4','subu $2,$2,$1',
-      'sll $1,$3,3','subu $2,$2,$1','sll $1,$3,1','subu $2,$2,$1'])),
+      'sll $1,$3,3','subu $2,$2,$1','sll $1,$3,1','subu $2,$2,$1','addiu $2,$2,250'])),
    ('rep',0x80020d54,5,asm(['sll $2,$3,6','sll $1,$3,5','addu $2,$2,$1',
-      'addu $2,$2,$3'])),
+      'addu $2,$2,$3','addiu $2,$2,25'])),
    # in the air +0xa4 x 143/160 a tick: 151/160 (RR60 keeps 143)
    ('rep',0x80020da0,4,asm(['sll $2,$3,7','sll $1,$3,4','addu $2,$2,$1',
-      'sll $1,$3,3','addu $2,$2,$1','subu $2,$2,$3'])),
+      'sll $1,$3,3','addu $2,$2,$1','subu $2,$2,$3','addiu $2,$2,40'])),
    # gp+40 = (gp+40 + target) / 2 a tick: 1 - 1/sqrt(2) of the gap a tick
    ('jal',0x80020948,'half_smooth'),
    ('w',0x8002094c,0x00000000,0x00431021),
@@ -392,9 +394,9 @@ CPU_SPEED=(0x800263d0,0x80026998,[
 CPU_MOVE=(0x80027498,0x80027900,[
    ('w',0x800274c4,0x3c022aaa,0x3c025555),
    ('w',0x800274cc,0x3442aaab,0x34425556),
-   ('w',0x80027518,sra(V0,V1,0x11),sra(V0,V1,0x10)),
-   ('w',0x80027538,sra(V0,V1,0x11),sra(V0,V1,0x10)),
-   ('w',0x80027544,sra(V0,V1,0x11),sra(V0,V1,0x10)),
+   # (the move along the heading: the stock step halved by the phase)
+   ('ib',0x8002751c,PHASE_LOAD+asm(['addu $2,$2,$1','sra $2,$2,1'])),
+   ('ib',0x80027548,PHASE_LOAD+asm(['addu $2,$2,$1','sra $2,$2,1'])),
    ('w',0x800275d4,0x24630fff,0x246307ff),
    ('w',0x800275d8,sra(V1,V1,0xc),sra(V1,V1,0xb)),
    ('w',0x80027608,0x24630fff,0x246307ff),
@@ -470,3 +472,26 @@ FLY_BIRDS=(0x80035358,0x80035688,[
    ('ib',0x800354fc,asm(BIRD_STEP)),
    ('ib',0x80035538,PHASE_LOAD+asm(['or $2,$2,$1'])),
 ])
+
+# The automatic gearbox (the physics routine): a gear up over 6400 rpm, down
+# under 3500 - 200 x (6 - gear), once a tick. A field ticking it moves the
+# gear again before the rpm has fallen from the last change (1 to 3 at the
+# start), so on phase-0 fields it sees 5000 rpm, which changes nothing
+PHYSICS[2].append(('ib', 0x80022644, PHASE_LOAD + asm(['subu $1,$0,$1',
+   'addiu $4,$4,-5000', 'and $4,$4,$1', 'addiu $4,$4,5000'])))
+
+# The rpm's first loss (s0 at 0x80020a68): the engine against the wheels,
+# from the change of rpm x gear since the last tick (a0), outside a dead
+# zone of -12500..100000 (one transmission). A change since the last
+# field is half a tick's, so the dead zone is halved, and the loss is
+# taken whole, not halved with the rest of the step: else a gear change
+# (all of its change in one field) brought the rpm down half as far, and
+# the car ran on at the higher rpm, faster. Kept for speed_step at
+# 0x808cfff8
+SPEED[2].extend([
+   ('w',0x800209e4,0x2882e797,0x2882cf2d),
+   ('w',0x80020a00,lui(V0,0),lui(V0,1)),
+   ('w',0x80020a04,ori(V0,V0,0xc350),ori(V0,V0,0x86a0)),
+   ('ib',0x80020a68,asm(['lui $1,0x808d','sw $16,-8($1)'])),
+])
+HELPERS['speed_step']=['lui $1,0x808d','lw $1,-8($1)','nop','subu $2,$2,$1']+HELPERS['speed_step']

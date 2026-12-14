@@ -2,7 +2,7 @@
 
 This directory holds the Patch Manager's code for Ridge Racer, for every
 version of the original game: FPS Unlock (with the game played while it
-loads, and on the Turbo Mode Bonus Disc a Real type), Graphics
+loads, and on the Turbo Mode Bonus Disc and the USA disc a Real type), Graphics
 Enhancements and Geometry Correction. Code Optimizations
 needs no code of its own. What each patch does, and the rules every patch
 follows, are in patch_manager.c and AGENTS.md. This file is what is known
@@ -277,13 +277,14 @@ Enhancements and Geometry Correction (Internal) on, the race going on
 lap after lap without a validation error; buildings past the game's edge
 drawn, the walls' textures straight.
 
-## Real: the Turbo Mode Bonus Disc (SLUS-90049)
+## Real: the Turbo Mode Bonus Disc (SLUS-90049) and the USA disc (SCUS-94300)
 
 FPS Unlock Type = Real, at the settings with a Real (59.83 and 60, and
-49.76 and 50 on a PAL console), runs RR30's race a tick every field. The
-title screen's race, replays and the credits stay Interpolated. The other
-versions have no Real yet: RR30 is the original game's source, so the
-same edits carry over once each version's addresses are matched.
+49.76 and 50 on the Bonus Disc on a PAL console), runs the race a tick
+every field. The title screen's race, replays and the credits stay
+Interpolated. RR30 had it first; the USA disc's is the same edits found
+again in its own code (see "Real on the USA disc" below). The European
+and Japanese discs have no Real yet.
 
 How it is put in:
 
@@ -313,8 +314,20 @@ and change what a tick does, so that two ticks do what one did:
 
 - A step added a tick is halved. Halving rounds by the tick's phase
   (`(d + phase) >> 1`), so two ticks add exactly d where d holds still.
+  Where the stock step is itself rounded (a shift with its bias), the
+  stock step is worked out first and then halved this way: a shift of
+  one more drops a further fraction each field. That is how the push,
+  the position's move, the CPU cars' move along their heading and the
+  engine's smoothing are halved: a shift of one more had the top speed
+  3% low (the push), held a slow car still at the start where >> 8 moved
+  it (the position), and stopped the engine's smoothing 15 short of its
+  target where stock stops 7 short.
 - A decay of k a tick becomes sqrt(k) a tick: 0.996 is 0.998, 0.94 is
-  0.97, 143/160 in the air is 151/160. A decay whose tail steps by 1
+  0.97, 143/160 in the air is 151/160. These divide and truncate: stock
+  loses half a unit a tick to that on average, two fields a whole one,
+  which held the velocity at 134 in the wheelspin where stock's reached
+  142. So they add a quarter of the divisor first (250, 25 and 40), and
+  lose a quarter a field. A decay whose tail steps by 1
   (x 31/32, x 15/16,
   truncated toward 0) takes half its stock step, rounded by the phase,
   so the tail still takes a step every two ticks (`dec_helper`).
@@ -329,6 +342,19 @@ and change what a tick does, so that two ticks do what one did:
   count RACE_FRAME, the time left, the lap's and the race's times, the
   timers after the race. They keep 30 Hz units, thresholds and the times
   shown, and an "== N" event (the countdown's sounds) fires once.
+- A change since the last tick is half as large since the last field.
+  The rpm's first loss (0x80020a68, s0) is the engine against the
+  wheels: the change of rpm x the gear's ratio since the last tick,
+  outside a dead zone of -12500..100000 (one transmission), / 2048 or /
+  366. It is taken whole, not halved with the rest of the rpm's step,
+  and its dead zone is halved. Halved, a gear change (all of its change
+  in one field) brought the rpm down half as far: the car ran on at the
+  higher rpm, with more push, shifted 1 to 3 and was 25% faster at the
+  start. The step keeps it at 0x808cfff8 for `speed_step`.
+- A choice made once a tick stays once a tick: the automatic gearbox
+  (a gear up over 6400 rpm, down under 3500 - 200 x (6 - gear)) sees
+  5000 rpm on phase-0 fields, which changes nothing, so it changes gear
+  at most once a stock tick.
 - An event is not a tick: a hit on the course's side (0x80022d40, after
   the push back of 0x80030474) takes +0xb0 x 0.8 and the velocity x 0.7
   once a hit. A car grazing a wall hits it about as often a second at
@@ -459,6 +485,11 @@ What was checked:
   heading through a held turn stays within about 10 of 4096 of stock's,
   straight-line speed and top speed match, and a wall grind hits the
   wall as often.
+- Accelerating from the start, no steering, stock and Real from the
+  same boot: the rpm, the gears (1, 2, 3 at the same ticks), the
+  velocity and the distance stay within 1% of stock's (the USA disc
+  within 0.1% of the distance, RR30 within 0.3%); the top speed is
+  stock's (1165 to 1167).
 - A bot drive of a whole race from the same state, stock and Real: the
   distance covered stays within 1.5% of stock. Lap times do not gauge
   the physics: the bot steers by the CPU car's trail every frame, and
@@ -469,18 +500,60 @@ What was checked:
   Interpolated and back in a race, and a state saved and loaded in Real
   all keep the race's count at one a two fields.
 - Vulkan with the validation layer, 14400 frames: no errors.
-- The start: stock's rpm in wheelspin cycles 6180..6770 (the step
-  overshoots), Real's settles at ~7090; Real shifts 1 to 3 where stock
-  goes 1 to 2. Lap times are not changed by more than the above.
+- The start: stock's rpm in wheelspin cycles 6610..7160 (the step
+  overshoots), Real's 7070..7600; the velocity, the gears and the
+  distance follow stock's (above).
 - The race ends, its replay plays (Interpolated) as long as stock's
   (about 3100 fields each), the title follows.
 - Not yet on hardware.
+
+## Real on the USA disc (SCUS-94300)
+
+The USA disc's code comes from an older compiler: the same logic in the
+same order, with other registers, divisions where RR30 multiplies by a
+reciprocal, and absolute addresses where RR30 has gp-relative ones. So
+none of RR30's words carry over; each edit was found again in its code:
+
+- The routines, by matching the race handler's calls, and theirs, with
+  RR30's:
+  race 0x800143cc, physics 0x8001bd80, speed 0x800195b0 (its jump table
+  at 0x80010108), grip 0x800267a4, slide 0x80027074, slide angle
+  0x80026f24, recover 0x800278a4, wheelspin 0x80027be4, steering
+  0x8001b9d4, view 0x8002b520, body's dip 0x800334b4, gauges 0x8001a9a4,
+  the helicopter 0x80038328, the airliner 0x80038c74, the birds
+  0x8003922c, the CPU cars' speed 0x800228a0 and move 0x80023b48 (from
+  the CPU update 0x80024b8c), the replay's recording 0x8002a99c.
+- Each edit by its place in the routine lined up with RR30's (by
+  instruction and constant), then read by hand: "1/5 of
+  the gap" is x 20 / 100 or x 2 / 10 by a division here, so its words
+  (the division's checks are dead with a constant divisor) take the
+  same multiply as RR30's; the push is (speed x gear) >> 8 >> 5 >> 7
+  (or >> 4), all stored at 0x8001a0c4, where it is halved by the phase.
+- The car is at 0x80080194, the CPU cars at 0x801ece34 (0x114 each), the
+  race's count at 0x80176ae4, which its handler compares with 2 before
+  it adds (RR30's with 3 after): `rf_tick` hands it the count before,
+  or 0xffff on a field it does not move.
+- The phase is the last word of the FPS code's state (0x801f8ffc, in the
+  game's RAM, as the USA disc's FPS code is), its "Real in" word before
+  it, the birds' steps before that.
+- Its random numbers come from the BIOS's rand (A(2Fh), the stub at
+  0x80040fb0), whose seed rr_fps.c cannot read: with Real in, the stub
+  jumps to the same generator in patch memory, its seed at 0x808cfff0
+  (RRA_RAND_SEED), which rr_fps.c keeps as on the Bonus Disc.
+- `real_scus94300.py` holds the edits; `gen_real.py SCUS-943.00
+  real_scus94300` makes `rr_scus94300_real_code.h` from the disc's
+  executable.
+- Checked as on the Bonus Disc: accelerating from the start (above),
+  a bot drive from boot (the same distance as stock's for the first
+  1100 fields, within 0.2%; the bot parts from stock's after, as it
+  steers every field), from boot into a race at every rate on Vulkan,
+  with the other Ridge Racer options on.
 
 ## Still to do
 
 - **Real, what is left** (see "Real" above): the race's time
   0x8006f5aa moves at 30 Hz (what it drives is drawn half a tick on
-  between); then SCUS-94300, SCES-00001 and SLPS-00001.
+  between); then SCES-00001 and SLPS-00001.
 - **Turbo Mode Enhancements.** An option shown while Graphics
   Enhancements is on: On/Off, default Off. Its content is the parts of
   RR60's look that can be drawn by the original game's own renderer
