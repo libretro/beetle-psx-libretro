@@ -25,6 +25,7 @@ extern PSX_ENTRY void (*DMA_Write)(const int32_t timestamp, uint32_t A, uint32_t
 /* The event handler's path for the virtual DMA event: DMA's own
  * bookkeeping for the span (exact over any span while idle), none of
  * the per-device work. */
+int32_t DMA_StallWake(const int32_t event_time);
 int32_t DMA_VirtualAdvance(const int32_t event_time);
 
 /* Bring the GPU's state to the last point DMA's cadence ran and make

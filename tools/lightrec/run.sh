@@ -46,6 +46,7 @@ STATEXE=/tmp/lightrec_lane_stat.exe
 TIMEREXE=/tmp/lightrec_lane_timer.exe
 DMAEXE=/tmp/lightrec_lane_dma.exe
 STALLEXE=/tmp/lightrec_lane_stall.exe
+STALLIRQEXE=/tmp/lightrec_lane_stallirq.exe
 STOREEXE=/tmp/lightrec_lane_store.exe
 JOINEXE=/tmp/lightrec_lane_store_join.exe
 LOADJOINEXE=/tmp/lightrec_lane_load_join.exe
@@ -87,6 +88,14 @@ STALL_ITER_REC=3069
 STALL_SUM_REC=3865687885
 STALL_ITER_INT=2199
 STALL_SUM_INT=4117311290
+# The stall program with the channel's interrupt taken in a handler of its
+# own: where the main loop's count stands when it is taken pins that the
+# processor stopped for the end of the wait, where the channel moves on
+# and ends, as it would at every update of the regular cadence.
+STALLIRQ_ITER_REC=1920
+STALLIRQ_SUM_REC=17013197
+STALLIRQ_ITER_INT=1919
+STALLIRQ_SUM_INT=5305194
 # The store program, in the dynarec and in lightrec's interpreter alike.
 STORE_ITER=161773
 # The tag program, 100 frames.
@@ -101,6 +110,7 @@ python3 tools/lightrec/gen_stat_exe.py "$STATEXE"
 python3 tools/lightrec/gen_timer_exe.py "$TIMEREXE"
 python3 tools/lightrec/gen_dma_exe.py "$DMAEXE"
 python3 tools/lightrec/gen_stall_exe.py "$STALLEXE"
+python3 tools/lightrec/gen_stallirq_exe.py "$STALLIRQEXE"
 python3 tools/lightrec/gen_store_exe.py "$STOREEXE"
 python3 tools/lightrec/gen_store_join_exe.py "$JOINEXE"
 python3 tools/lightrec/gen_load_join_exe.py "$LOADJOINEXE"
@@ -143,6 +153,12 @@ lane_run_stall() {
 	ASAN_OPTIONS=detect_leaks=1:fast_unwind_on_malloc=0 \
 	TSAN_OPTIONS=halt_on_error=1 \
 	"$HOST" ./mednafen_psx_libretro.so "$STALLEXE" 300 "$1" "$2" "sum=$3"
+}
+
+lane_run_stallirq() {
+	ASAN_OPTIONS=detect_leaks=1:fast_unwind_on_malloc=0 \
+	TSAN_OPTIONS=halt_on_error=1 \
+	"$HOST" ./mednafen_psx_libretro.so "$STALLIRQEXE" 300 "$1" "$2" "sum=$3"
 }
 
 lane_run_store() {
@@ -218,6 +234,8 @@ lane_run_dma execute $DMA_ITER_REC $DMA_SUM_REC
 lane_run_dma disabled $DMA_ITER_INT $DMA_SUM_INT
 lane_run_stall execute $STALL_ITER_REC $STALL_SUM_REC
 lane_run_stall disabled $STALL_ITER_INT $STALL_SUM_INT
+lane_run_stallirq execute $STALLIRQ_ITER_REC $STALLIRQ_SUM_REC
+lane_run_stallirq disabled $STALLIRQ_ITER_INT $STALLIRQ_SUM_INT
 lane_run_store execute
 lane_run_store run_interpreter
 lane_run_tag execute

@@ -214,6 +214,26 @@ int32_t DMA_VirtualAdvance(const int32_t event_time)
    return nt;
 }
 
+/* Where the processor must stop for the GPU channel's wait: the grid
+ * point whose advance finds the GPU able to run a command at the next
+ * one, where the event turns real. The regular cadence would have run
+ * the update there at once, and an interrupt it raises is the
+ * processor's from there on, not from the stop after it. */
+int32_t DMA_StallWake(const int32_t event_time)
+{
+   int32_t step, d;
+
+   if(!dma_gpu_stall)
+      return 0x7FFFFFFF;
+   step = CalcNextEvent(0x10000000);
+   if(step <= 0)
+      return 0x7FFFFFFF;
+   d = GPU_DrawPaidTS();
+   if(event_time + step < d)
+      return event_time + step * ((d - step - event_time + step - 1) / step);
+   return event_time;
+}
+
 static void DMA_WakeVirtualGame(void)
 {
    if(!idle_virtual && !dma_gpu_stall)

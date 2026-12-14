@@ -379,6 +379,7 @@ void     GPU_WriteDMA(uint32_t V, uint32_t addr);
 void     GPU_BeginPGXPDepthGroup(void);
 uint32_t GPU_ReadDMA(void);
 bool     GPU_DMACanWrite(void);
+int32_t  GPU_DrawPaidTS(void);
 bool     GPU_DrawOwedAt(const int32_t sys_timestamp);
 /* (GPU_Update, GPU_Write, GPU_Read, GPU_VirtualAdvance and GPU_WakeVirtual
  * are reached through pointers: see GPU_SetFreeCapable) */

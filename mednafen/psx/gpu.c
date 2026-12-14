@@ -4513,6 +4513,17 @@ bool GPU_DMACanWrite(void)
  * is above 0), whoever updates it in between, and until then those wait.
  * A VRAM transfer moves words regardless, and a command that only sets
  * state runs regardless. */
+/* The first system timestamp at which the draw time owed is paid */
+int32_t GPU_DrawPaidTS(void)
+{
+   const int64_t avail = GPU.DrawTimeAvail;
+   const unsigned sh = 1 + psx_gpu_overclock_shift;
+
+   if(avail >= 0)
+      return GPU.lastts;
+   return GPU.lastts + (int32_t)(((-avail) + ((int64_t)1 << sh) - 1) >> sh);
+}
+
 bool GPU_DrawOwedAt(const int32_t sys_timestamp)
 {
    int64_t avail = GPU.DrawTimeAvail;

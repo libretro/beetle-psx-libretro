@@ -1583,6 +1583,12 @@ static INLINE int32_t FirstRealEventTS(void)
       e = e->next;
 
    ts = e->event_time;
+   if(virtual_events & (1U << PSX_EVENT_DMA))
+   {
+      const int32_t w = DMA_StallWake(events[PSX_EVENT_DMA].event_time);
+      if(w < ts)
+         ts = w;
+   }
    if((virtual_events & (1U << PSX_EVENT_GPU)) && GPU_IdleLineEnd() < ts)
       ts = GPU_IdleLineEnd();
    if((lazy_events & (1U << PSX_EVENT_GPU)) && GPU_LazyEnd() < ts)
