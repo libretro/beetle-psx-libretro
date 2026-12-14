@@ -188,6 +188,80 @@ running game. Nothing else compensates for 50 Hz: the matched routines'
 constants are the same as the USA's apart from screen positions, sprite
 numbers and a few timers.
 
+## FPS Unlock: what is known (not built yet)
+
+FPS Unlock is to work as Ridge Racer's and Final Fantasy VII's minigames
+do: the game keeps the console's own time (`PATCH_MANAGER_STOCK_TIME`),
+so its 507-line tick, its pad reads and everything it counts stay as
+they are, and the patch draws pictures between two ticks in free
+sections with the game's own routines, the view and the cars
+interpolated, which the core presents (`PATCH_MANAGER_PICTURE_PORT`).
+An option FPS Unlock Type, Interpolated (the default) or Real, is to
+choose this or a real 60-tick game. USA addresses below; `$gp` is
+0x8005a5a0 (Europe 0x8005a368, Japan 0x8005bbb4), and the game reads
+many globals through it.
+
+### The race's loop (0x80040f90 .. 0x80041450)
+
+Each pass is one tick:
+
+1. `SetSp(0x1f8003fc)`: the tick runs on a stack in the scratchpad.
+2. The pad (0x80011a20), then 0x800135d8, the tick's buffers (the one
+   at `$gp+572`, 0x8005a7dc, flipped at the pass's end): the draw
+   environment (`$gp+1324`), the display environment (`$gp+1332`), the
+   ordering table (`$gp+972`, 0x800b9948 + buffer x 0x5dc0, 0x1770
+   entries) and the primitive cursor (`$gp+680`, 0x8005a848). Buffer 0
+   draws at y 240 and shows y 0; buffer 1 the other way round (draw
+   environments 0x800cd72c and 0x800cd788, display environments
+   0x800cd7e4 and 0x800cd7f8, 320 x 240 each).
+3. `ClearOTagR(ot, 0x1770)`, then the tick: logic and drawing mixed.
+   Calls that only reach logic (no primitive, no projection):
+   0x80026af0, 0x8002ea64, 0x8002ecec, 0x8003068c, 0x800289f0 (some
+   modes), 0x80030d9c, 0x8003f1bc, 0x800404d4, 0x8003da70. Calls that
+   draw: 0x8002ccac (calls the car model drawing 0x8001a454), 0x80026758,
+   0x800202d8 (the track, 0x80020464), 0x8003d2f4, the view mode's
+   (0x8003f2d8; 0x8003efb4 and 0x8003f6fc; 0x8003f068 and 0x8003fe34),
+   0x8003dcb0 (the HUD), 0x8002401c, 0x800285e4, 0x80023284, 0x80031238
+   and 0x8003db14. Whether each drawing routine also moves anything is
+   still to be checked, by redrawing a tick and comparing.
+4. The sound tick (0x8002e3e0) and 0x8002f0bc. Sounds the tick asks for
+   (0x8002e284, 0x8002e300) only go into a queue in RAM (0x800b57d0, 24
+   entries) that the sound tick plays, so a redraw in a free section
+   that puts RAM back plays nothing.
+5. `DrawSync(0)` (jal at 0x8004121c), then the wait: `GetRCnt(1)` until
+   it reads 507 lines (0x80041258).
+6. `PutDispEnv` of the display environment the tick before drew into
+   (0x800492ec; the flip), the qualifying text, the pause, `PutDrawEnv`
+   (0x800491f0) and `DrawOTag` of this tick's table (0x8004917c), then
+   0x80030f38, which resets root counter 1.
+
+So a tick's picture is drawn after its wait and shown from the next
+tick's flip, about 507 lines later; the tick period is the 507 lines
+plus the few after the wait. At tick t's `DrawSync` the states of ticks
+t-1 and t are both known, and the presents between flip t and flip t+1
+are the ones between them, as with the snowboard.
+
+### The plan
+
+- A hook on the `jal DrawSync` at 0x8004121c: the game's `DrawSync(0)`
+  as called, then, in a free section that puts RAM, scratchpad and GTE
+  back, for each present k between the coming flip and the next: the
+  view and the cars set k/P of the way from tick t-1 to tick t, the
+  tick's table cleared, the tick's drawing routines run again into it,
+  and the table drawn into a picture slot over the area the coming flip
+  shows, scheduled k presents after the flip.
+- The flip's present from the counter: the presents now (the picture
+  port's read) plus the lines still to wait (507 less root counter 1)
+  at the console's lines a field (263 NTSC, 313 PAL) and the setting's
+  presents a field.
+- First step: redraw tick t unchanged and compare it with the game's own
+  picture of tick t. That shows the drawing routines are all there and
+  move nothing. Then the view, then the cars, from RAM diffs between
+  ticks.
+- Real (FPS Unlock Type): the tick every half period, every per-tick
+  step halved. PAL does not show how (see above); the per-tick
+  quantities have to be found.
+
 ## Testing
 
 Unit lane (all three serials, C89, ASan/UBSan):
