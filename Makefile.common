@@ -263,12 +263,6 @@ endif
    ifeq ($(HAVE_VULKAN), 1)
       SOURCES_C   += $(CORE_DIR)/rhi/rhi_lib_vulkan.c \
                      $(CORE_DIR)/rhi/rhi_upscaler.c
-      # The prebuilt shader modules are one zstd frame (spirv_pack.inc);
-      # the CHD sources bring the decoder where they are built
-      ifneq ($(HAVE_CHD), 1)
-         SOURCES_C += $(LIBRETRO_COMM_DIR)/encodings/encoding_rzstd.c \
-                      $(LIBRETRO_COMM_DIR)/encodings/encoding_xxh64.c
-      endif
 
       # The Vulkan RHI TU targets MSVC C89, which rejects declarations after
       # statements. GCC/Clang only diagnose this under an explicit flag, so make
@@ -338,6 +332,11 @@ ifeq ($(HAVE_CHD), 1)
    SOURCES_C += $(CHD_SOURCES_C)
 
    SOURCES_C += $(CDROM_DIR)/CDAccess_CHD.c
+else
+   # The built-in OpenBIOS and the Vulkan renderer's shader modules are zstd
+   # frames; the CHD sources bring the decoder where they are built
+   SOURCES_C += $(LIBRETRO_COMM_DIR)/encodings/encoding_rzstd.c \
+                $(LIBRETRO_COMM_DIR)/encodings/encoding_xxh64.c
 endif ## ifeq ($(HAVE_CHD), 1)
 
 ifeq ($(HAVE_LIGHTREC), 1)

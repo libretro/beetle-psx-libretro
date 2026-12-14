@@ -27,8 +27,7 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 # The image and what the tree says of it
-cp deps/openbios/openbios.bin deps/openbios/convert.sh "$WORK/"
-(cd "$WORK" && sh ./convert.sh)
+sh deps/openbios/convert.sh "$WORK/openbios.bin.h"
 cmp -s "$WORK/openbios.bin.h" deps/openbios/openbios.bin.h \
    || { echo "FAIL openbios.bin.h is not convert.sh's output for openbios.bin"; exit 1; }
 sum="$(sha256sum deps/openbios/openbios.bin | cut -d' ' -f1)"

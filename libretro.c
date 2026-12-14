@@ -46,6 +46,7 @@ retro_input_state_t dbg_input_state_cb = 0;
 #include "rhi/hdr_transform.h"
 #endif
 
+#include <encodings/rzstd.h>
 #include "deps/openbios/openbios.bin.h"
 
 #if defined(HAVE_ASHMEM) || defined(HAVE_SHM)
@@ -3857,11 +3858,20 @@ static bool InitCommon(const bool EmulateMemcards, const bool WantPIOMem)
    }
    else
    {
+      size_t wrote = 0;
+
       bios_addr_mask       = BIOS_SIZE_STD - 1;
       bios_mapped_size     = BIOS_SIZE_STD;
       psx_bios_is_scph5903 = false;
-      memcpy(BIOSROM->data8, openbios, sizeof(openbios));
-      memset(BIOSROM->data8 + sizeof(openbios), 0, BIOS_SIZE - sizeof(openbios));
+      /* The built-in OpenBIOS, decoded straight into the ROM */
+      if (rzstd_decode(BIOSROM->data8, OPENBIOS_BYTES, openbios_z,
+               sizeof(openbios_z), &wrote) != RZSTD_PROCESS_END
+            || wrote != OPENBIOS_BYTES)
+      {
+         log_cb(RETRO_LOG_ERROR, "The built-in OpenBIOS does not decode\n");
+         return false;
+      }
+      memset(BIOSROM->data8 + OPENBIOS_BYTES, 0, BIOS_SIZE - OPENBIOS_BYTES);
    }
 
    bios_shell_call = find_bios_shell_call();
