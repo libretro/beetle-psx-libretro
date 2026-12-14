@@ -336,7 +336,7 @@ static bool    loan_short;
  * is drawn where the game draws, through the normal path, so textures,
  * the mask bit, blending, PGXP, the internal resolution and the GPU
  * thread are as for any drawing. With the software renderer the free lane
- * draws into an overlay (gpu_overlay.c) that has VRAM's tiles where it
+ * draws into an overlay (gpu_raster.h) that has VRAM's tiles where it
  * writes, and SHOW takes the rectangle from it into a slot at the internal
  * resolution and schedules the slot: VRAM is never written. With a
  * hardware renderer SAVE keeps the rectangle aside in the renderer (and
@@ -434,7 +434,7 @@ static struct
    bool            clip_open;  /* the drawing area, not kept yet */
 } pm_pic;
 
-/* A picture is being drawn in the overlay (gpu_overlay.c) */
+/* A picture is being drawn in the overlay (gpu_raster.h) */
 static bool gpu_ov_on;
 
 #if defined(__GNUC__)
@@ -3233,14 +3233,7 @@ void GPU_Picture(uint32_t address)
          pm_pic.nrects   = 0;
          if (rhi_intf_is_type() == RHI_SOFTWARE)
          {
-            /* drawn in the overlay, which has no tile yet, with the
-             * dithering columns of the scale */
-            static uint8_t ov_dither;
-            if (ov_dither != GPU.dither_scale)
-            {
-               ov_dither = GPU.dither_scale;
-               gpu_ov_dither(ov_dither ? ov_dither : 1);
-            }
+            /* drawn in the overlay, which has no tile yet */
             gpu_ov_on = true;
             if (GPU.role == GPU_ROLE_FRONT)
                gpu_thread_ov_begin();

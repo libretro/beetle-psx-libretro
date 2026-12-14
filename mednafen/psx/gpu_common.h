@@ -7,20 +7,26 @@
 
 extern enum dither_mode psx_gpu_dither_mode;
 
-#ifndef GPU_OVERLAY
+/* VRAM as the drawing sees it: VRAM itself, or while a picture is drawn
+ * (ov_view) the overlay where it has written and VRAM elsewhere, writes
+ * going to the overlay (gpu_raster.h, "The picture overlay"). The check
+ * is once per texture cache line, CLUT load or row, never per pixel. */
 /* Native texture and CLUT reads sample the first sub-pixel of each word. */
 #define texel_fetch(gpu, x, y) \
-   ((gpu)->vram[(uint32_t)(y) * (gpu)->native_row_stride + (uint32_t)(x) * (gpu)->upscale_factor])
+   (MDFN_UNLIKELY((gpu)->ov_view) ? ov_fetch((gpu), (x), (y)) \
+    : (gpu)->vram[(uint32_t)(y) * (gpu)->native_row_stride + (uint32_t)(x) * (gpu)->upscale_factor])
 /* The scaled row wy, for a span of w pixels from x */
 #define GPU_SPAN_ROW(gpu, wy, x, w) \
-   ((gpu)->vram + (uint32_t)(wy) * (gpu)->vram_pitch)
+   (MDFN_UNLIKELY((gpu)->ov_view) ? ov_span_row((gpu), (wy), (x), (w)) \
+    : (gpu)->vram + (uint32_t)(wy) * (gpu)->vram_pitch)
 /* The native row y, for w pixels from x (at the console's resolution) */
 #define GPU_NATIVE_ROW(gpu, y, x, w) \
-   (&(gpu)->vram[(uint32_t)((y) & 511) << 10])
+   (MDFN_UNLIKELY((gpu)->ov_view) ? ov_native_row((gpu), (y), (x), (w)) \
+    : &(gpu)->vram[(uint32_t)((y) & 511) << 10])
 /* The first scaled row of native row y, for a fill of w by h from (x, y0) */
 #define GPU_FILL_ROW(gpu, y, x, w, y0, h) \
-   ((gpu)->vram + (y) * (gpu)->native_row_stride)
-#endif
+   (MDFN_UNLIKELY((gpu)->ov_view) ? ov_fill_row((gpu), (y), (x), (w), (y0), (h)) \
+    : (gpu)->vram + (y) * (gpu)->native_row_stride)
 
 static INLINE int32_t gpu_unscale_coord(int32_t coordinate, unsigned scale)
 {

@@ -129,6 +129,9 @@ struct PS_GPU
    /* Record where each texture cache index was last read (tc_pos), so the
     * lanes' caches can be merged into the one drawing in order would have */
    uint8_t tc_track;
+   /* Drawing a Patch Manager picture into the overlay (gpu_ov): VRAM
+    * access goes through it (gpu_common.h, texel_fetch) */
+   uint8_t ov_view;
    /* GPU_TIMING_*, from role and upscale_factor (gpu_set_role): who
     * charges DrawTimeAvail for what the drawing reads */
    uint8_t timing;
@@ -550,7 +553,7 @@ void     GPU_PictureReset(void);
 int      GPU_PictureStateAction(StateMem *sm, int load, int data_only,
       bool pixels);
 
-/* The overlay a picture is drawn in (gpu_overlay.c): a plane of VRAM's
+/* The overlay a picture is drawn in (gpu_raster.h): a plane of VRAM's
  * shape at the internal resolution, and which of its tiles of 32x8 of the
  * console's pixels the drawing has. A tile it has is the drawing's; any
  * other is VRAM's, which the drawing never writes. The tiles' rows are
@@ -575,7 +578,6 @@ uint16_t gpu_ov_fetch(PS_GPU *g, uint32_t x, uint32_t y);
 /* The rectangle as the drawing sees it, into dst (dpitch words apart) */
 void gpu_ov_capture(PS_GPU *g, uint16_t *dst, unsigned dpitch,
       unsigned x, unsigned y, unsigned w, unsigned h);
-void gpu_ov_dither(unsigned factor);
 /* Free code can run (a disc that has patches: cpu.h) or cannot: the
  * entries the processor and the DMA reach the GPU by are the ones that
  * look for it, or the console's own */

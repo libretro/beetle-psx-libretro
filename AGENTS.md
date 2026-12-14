@@ -203,12 +203,13 @@ options only while a disc that has patches is loaded.
   run of the core may load the state); a picture a load cannot bring back
   shows the one shown last. The copies are records of the GPU thread's
   ring: the emulation thread waits for none. With the software renderer
-  the picture is drawn in an overlay instead (mednafen/psx/gpu_overlay.c:
-  the drawing in gpu_raster.h compiled a second time, VRAM's tiles taken
-  into the overlay on first write unless a fill covers them, reads seeing
-  the overlay where it was written): VRAM is never written, nothing is
-  put back, and SHOW takes the rectangle into its slot once. gpu.c's own
-  drawing is the first compilation and pays nothing for it. The hardware
+  the picture is drawn in an overlay instead (gpu_raster.h, "The picture
+  overlay": the same drawing with ov_view set, VRAM's tiles taken into the
+  overlay on first write unless a fill covers them, reads seeing the
+  overlay where it was written): VRAM is never written, nothing is put
+  back, and SHOW takes the rectangle into its slot once. The drawing
+  checks ov_view once per texture cache line, CLUT load or row, never per
+  pixel; there is no second compilation of the rasterizer. The hardware
   renderers keep
   the pictures themselves (`rhi_intf_slot_*`): what the drawing writes is
   kept aside and put back by GPU copies, in the renderer's VRAM and, with

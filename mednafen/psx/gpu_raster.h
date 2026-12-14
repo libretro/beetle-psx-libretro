@@ -1,9 +1,8 @@
 /* The GPU's drawing: the rasterizer, the GP0 commands and their table, and
- * the access to VRAM they share. gpu.c compiles it for the GPU itself;
- * gpu_overlay.c compiles it a second time with GPU_OVERLAY defined, where
- * VRAM writes go to the picture overlay of a Patch Manager picture being
- * drawn and reads see it where it was written (gpu_common.h, texel_fetch;
- * gpu_overlay.c). Included once in each of the two. */
+ * the access to VRAM they share, compiled once (gpu.c). While a Patch
+ * Manager picture is drawn (ov_view) VRAM writes go to the picture overlay
+ * and reads see it where it was written ("The picture overlay" below,
+ * gpu_common.h's texel_fetch). */
 
 extern PS_GPU GPU;
 
@@ -49,6 +48,16 @@ static INLINE void gpu_pgxp_vertex(PS_GPU *g, uint32_t idx,
    }
 }
 
+/* The picture overlay's access, out of the drawing's way (below) */
+static uint16_t ov_fetch(const PS_GPU *g, uint32_t x, uint32_t y);
+static uint16_t *ov_span_row(const PS_GPU *g, int32_t wy, int32_t x,
+      int32_t w);
+static uint16_t *ov_native_row(const PS_GPU *g, int32_t y, int32_t x,
+      int32_t w);
+static uint16_t *ov_fill_row(PS_GPU *g, unsigned y, unsigned x,
+      unsigned w, unsigned y0, unsigned h);
+static void ov_texel_put(PS_GPU *g, uint32_t x, uint32_t y, uint16_t v);
+
 #include "gpu_common.h"
 #include "rhi/rhi_resolution.h"
 
@@ -90,7 +99,6 @@ static INLINE void InvalidateCache(PS_GPU *gpu)
    InvalidateTexCache(gpu);
 }
 
-#ifndef GPU_OVERLAY
 /* Replicate a native VRAM texel across its scaled pixel block. */
 static void texel_put(PS_GPU *g, uint32_t x, uint32_t y, uint16_t v)
 {
@@ -98,6 +106,11 @@ static void texel_put(PS_GPU *g, uint32_t x, uint32_t y, uint16_t v)
    uint16_t *row = g->vram + y * g->native_row_stride + x * scale;
    unsigned dy, dx;
 
+   if (MDFN_UNLIKELY(g->ov_view))
+   {
+      ov_texel_put(g, x, y, v);
+      return;
+   }
    if (scale == 1)
    {
       *row = v;
@@ -110,7 +123,6 @@ static void texel_put(PS_GPU *g, uint32_t x, uint32_t y, uint16_t v)
          dest[dx] = v;
    }
 }
-#endif
 
 /* HW polygon-subdivision (textured/Phong tessellation) is not present in this
  * tree -- only the texpage-change flush call site (added alongside the feature
@@ -848,5 +860,191 @@ static INLINE void gpu_dispatch_command(PS_GPU *g, uint32_t cc, bool cont,
    {
       if (command->func[g->abr][g->TexMode])
          command->func[g->abr][g->TexMode | (g->MaskEvalAND ? 0x4 : 0x0)](g, CB);
+   }
+}
+
+/*
+ ********************************
+ * The picture overlay
+ ********************************
+ *
+ * A picture a patch has the core present (gpu.c, "Pictures a patch has the
+ * core present"), with the software renderer, is drawn by the drawing above
+ * with ov_view set, writing into an overlay instead of VRAM. A tile of the
+ * overlay is taken from VRAM the first time the picture writes in it, unless
+ * a fill covers all of it; reads see the overlay where the picture has
+ * written and VRAM elsewhere, so a picture can texture from what it drew.
+ * VRAM is never written, so there is nothing to put back, and the picture
+ * is the overlay's rectangle, taken once into its slot.
+ */
+
+gpu_overlay_t gpu_ov;
+
+/* Tile (tx, ty) from VRAM into the overlay, at the internal resolution */
+static void ov_take(const PS_GPU *g, unsigned tx, unsigned ty)
+{
+   const unsigned up    = g->upscale_factor;
+   const unsigned pitch = g->vram_pitch;
+   const size_t   off   = (size_t)ty * GPU_OV_TILE_H * up * pitch
+      + (size_t)tx * GPU_OV_TILE_W * up;
+   const uint16_t *src  = g->vram + off;
+   uint16_t       *dst  = gpu_ov.plane + off;
+   unsigned rows        = GPU_OV_TILE_H * up;
+
+   while (rows--)
+   {
+      memcpy(dst, src, (size_t)GPU_OV_TILE_W * up * sizeof(uint16_t));
+      dst += pitch;
+      src += pitch;
+   }
+   gpu_ov.own[ty][tx] = 1;
+}
+
+/* The tiles of native row y from x0 to x1 (inclusive), the drawing's */
+static void ov_take_row(const PS_GPU *g, unsigned y, unsigned x0,
+      unsigned x1)
+{
+   const unsigned ty = (y & 511) / GPU_OV_TILE_H;
+   unsigned tx;
+
+   for (tx = x0 / GPU_OV_TILE_W; tx <= x1 / GPU_OV_TILE_W; tx++)
+      if (!gpu_ov.own[ty][tx])
+         ov_take(g, tx, ty);
+}
+
+static NO_INLINE uint16_t ov_fetch(const PS_GPU *g, uint32_t x, uint32_t y)
+{
+   const size_t off = (size_t)y * g->native_row_stride
+      + (size_t)x * g->upscale_factor;
+   /* (the emulation thread's instance, with the GPU thread drawing, only
+    * keeps the time: the overlay is the GPU thread's) */
+   if (g->role == GPU_ROLE_FRONT)
+      return g->vram[off];
+   return gpu_ov.own[(y & 511) / GPU_OV_TILE_H][(x & 1023) / GPU_OV_TILE_W]
+      ? gpu_ov.plane[off] : g->vram[off];
+}
+
+static NO_INLINE uint16_t *ov_span_row(const PS_GPU *g, int32_t wy, int32_t x,
+      int32_t w)
+{
+   const unsigned up = g->upscale_factor;
+   if (w > 0)
+      ov_take_row(g, (unsigned)wy / up, (unsigned)x / up,
+            (unsigned)(x + w - 1) / up);
+   return gpu_ov.plane + (uint32_t)wy * g->vram_pitch;
+}
+
+static NO_INLINE uint16_t *ov_native_row(const PS_GPU *g, int32_t y, int32_t x,
+      int32_t w)
+{
+   if (w > 0)
+      ov_take_row(g, (unsigned)y & 511, (unsigned)x,
+            (unsigned)(x + w - 1));
+   return &gpu_ov.plane[(uint32_t)(y & 511) << 10];
+}
+
+/* A fill's row: a tile it covers whole is the drawing's without taking
+ * it from VRAM */
+static NO_INLINE uint16_t *ov_fill_row(PS_GPU *g, unsigned y, unsigned x,
+      unsigned w, unsigned y0, unsigned h)
+{
+   const unsigned ty   = y / GPU_OV_TILE_H;
+   const unsigned top  = ty * GPU_OV_TILE_H;
+   bool     tall       = ((top - y0) & 511) + GPU_OV_TILE_H <= h;
+   unsigned i;
+
+   /* (and the fill writes all the tile's rows) */
+   for (i = 0; tall && i < GPU_OV_TILE_H; i++)
+      if (LineSkipTest(g, top + i))
+         tall = false;
+
+   /* every tile the row's span from x to x + w - 1 touches, wrapping at
+    * VRAM's width */
+   for (i = x / GPU_OV_TILE_W * GPU_OV_TILE_W; i < x + w;
+         i += GPU_OV_TILE_W)
+   {
+      const unsigned tx = (i & 1023) / GPU_OV_TILE_W;
+      if (gpu_ov.own[ty][tx])
+         continue;
+      /* a tile the fill covers whole needs nothing of VRAM's */
+      if (tall && i >= x && i + GPU_OV_TILE_W <= x + w)
+         gpu_ov.own[ty][tx] = 1;
+      else
+         ov_take(g, tx, ty);
+   }
+   return gpu_ov.plane + y * g->native_row_stride;
+}
+
+/* A native texel, all its scaled pixels, into the overlay */
+static NO_INLINE void ov_texel_put(PS_GPU *g, uint32_t x, uint32_t y, uint16_t v)
+{
+   const unsigned scale = g->upscale_factor;
+   uint16_t *row;
+   unsigned dy, dx;
+
+   if (!gpu_ov.own[(y & 511) / GPU_OV_TILE_H][(x & 1023) / GPU_OV_TILE_W])
+      ov_take(g, (x & 1023) / GPU_OV_TILE_W, (y & 511) / GPU_OV_TILE_H);
+   row = gpu_ov.plane + y * g->native_row_stride + x * scale;
+   if (scale == 1)
+   {
+      *row = v;
+      return;
+   }
+   for (dy = 0; dy < scale; dy++)
+   {
+      uint16_t *dest = row + dy * g->vram_pitch;
+      for (dx = 0; dx < scale; dx++)
+         dest[dx] = v;
+   }
+}
+
+void gpu_ov_run_command(PS_GPU *g, uint32_t cc, bool cont,
+      const uint32_t *cb)
+{
+   g->ov_view = 1;
+   gpu_dispatch_command(g, cc, cont, cb);
+   g->ov_view = 0;
+}
+
+bool gpu_ov_fbwrite_word(PS_GPU *g, uint32_t word)
+{
+   bool done;
+   g->ov_view = 1;
+   done = gpu_fbwrite_word(g, word);
+   g->ov_view = 0;
+   return done;
+}
+
+uint16_t gpu_ov_fetch(PS_GPU *g, uint32_t x, uint32_t y)
+{
+   return ov_fetch(g, x & 1023, y & 511);
+}
+
+void gpu_ov_capture(PS_GPU *g, uint16_t *dst, unsigned dpitch, unsigned x,
+      unsigned y, unsigned w, unsigned h)
+{
+   const unsigned up    = g->upscale_factor;
+   const unsigned pitch = g->vram_pitch;
+   unsigned yy;
+
+   for (yy = y; yy < y + h; yy++)
+   {
+      const unsigned ty = yy / GPU_OV_TILE_H;
+      unsigned xx = x;
+      while (xx < x + w)
+      {
+         const unsigned tx  = xx / GPU_OV_TILE_W;
+         const unsigned end = MIN(x + w, (tx + 1) * GPU_OV_TILE_W);
+         const size_t   off = (size_t)yy * up * pitch + (size_t)xx * up;
+         const uint16_t *src = (gpu_ov.own[ty][tx] ? gpu_ov.plane : g->vram)
+            + off;
+         uint16_t *d = dst + (size_t)(yy - y) * up * dpitch
+            + (size_t)(xx - x) * up;
+         unsigned i;
+         for (i = 0; i < up; i++)
+            memcpy(d + (size_t)i * dpitch, src + (size_t)i * pitch,
+                  (size_t)(end - xx) * up * sizeof(uint16_t));
+         xx = end;
+      }
    }
 }
