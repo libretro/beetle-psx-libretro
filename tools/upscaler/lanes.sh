@@ -132,15 +132,24 @@ fi
 # are made first, the renderer rebuilt once the warm-up thread has their
 # pipelines: the frames go on meanwhile, none waiting for a build (no long
 # frame spends more than half a second outside pipelines built on the
-# frame's own thread), and the new scales are drawn
+# frame's own thread and waits for the GPU), and the new scales are drawn
 rm -rf "$OUT/resolution" "$OUT/resolution_save"
 mkdir -p "$OUT/resolution" "$OUT/resolution_save"
 VKHOST_SAVE_DIR="$OUT/resolution_save" VKHOST_DUMP_INTERVAL=10 \
    VKHOST_VARS="${P}_renderer=hardware_vk;${P}_internal_resolution=1x" \
    VKHOST_VARS_AT="20:${P}_internal_resolution=4x;35:${P}_super_sampling=enabled;50:${P}_super_sampling=disabled;120:${P}_internal_resolution=2x" \
    tools/vkhost/vkhost "$CORE" "$OUT/motion.exe" - 220 "$OUT/resolution" > "$OUT/resolution.log" 2>&1 || { cat "$OUT/resolution.log"; exit 1; }
-stall=$(sed -n 's/^Frame took \([0-9]*\) ms: \([0-9]*\) ms building .* \([0-9]*\) ms waiting for the CD, \([0-9]*\) ms in.*/\1 \2 \3 \4/p' \
-   "$OUT/resolution.log" | awk '{ o = $1 - $2 - $3 - $4; if (o > m) m = o } END { print m + 0 }')
+# (each long frame's time less its pipeline builds, CD and AV info change,
+# and the time it waited for the GPU to finish an earlier frame, which
+# vkhost reports right after: a software GPU can take long over a frame
+# at a new scale, and that holds no build up)
+stall=$(sed -n -e 's/^Frame took \([0-9]*\) ms: \([0-9]*\) ms building .* \([0-9]*\) ms waiting for the CD, \([0-9]*\) ms in.*/T \1 \2 \3 \4/p' \
+      -e 's/^\[vkhost\] frame [0-9]*: \([0-9]*\) ms of it waiting for the GPU$/G \1/p' \
+   "$OUT/resolution.log" | awk '
+      function done() { if (have && o > m) m = o; have = 0 }
+      $1 == "T" { done(); o = $2 - $3 - $4 - $5; have = 1; next }
+      $1 == "G" { if (have) o -= $2; done() }
+      END { done(); print m + 0 }')
 if grep -q "context reset" "$OUT/resolution.log" \
    || ! grep -q "frame_01[01][0-9].ppm (1280x960" "$OUT/resolution.log" \
    || ! grep -q "frame_0220.ppm (640x480" "$OUT/resolution.log" \

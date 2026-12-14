@@ -263,6 +263,20 @@ static int host_queue_held_here(void)
       && pthread_equal(queue_owner, pthread_self());
 }
 
+/* Time the core spent in retro_run waiting for the GPU (fences, idles) on
+ * the thread that calls it: the frame loop reports it for a long frame, so
+ * a lane can tell a frame that waited for the GPU from one that waited
+ * for anything else. A wait on another thread holds no frame up */
+static unsigned long long gpu_wait_ns;
+/* the thread that calls the core's entry points */
+static pthread_t     host_thread;
+static unsigned long long now_ns(void)
+{
+   struct timespec t;
+   clock_gettime(CLOCK_MONOTONIC, &t);
+   return (unsigned long long)t.tv_sec * 1000000000ull + (unsigned long long)t.tv_nsec;
+}
+
 static void core_waits(const char *what)
 {
    if (host_queue_held_here() && !queue_waits_locked++)
@@ -291,19 +305,28 @@ static VKAPI_ATTR VkResult VKAPI_CALL core_vkQueueWaitIdle(VkQueue queue)
 {
    core_uses_queue("vkQueueWaitIdle", queue);
    core_waits("vkQueueWaitIdle");
-   return real_queue_wait_idle(queue);
+   { unsigned long long t0 = now_ns(); VkResult r = real_queue_wait_idle(queue);
+     if (pthread_equal(pthread_self(), host_thread))
+        __atomic_add_fetch(&gpu_wait_ns, now_ns() - t0, __ATOMIC_SEQ_CST);
+     return r; }
 }
 static VKAPI_ATTR VkResult VKAPI_CALL core_vkDeviceWaitIdle(VkDevice device)
 {
    core_uses_queue("vkDeviceWaitIdle", VK_NULL_HANDLE);
    core_waits("vkDeviceWaitIdle");
-   return real_device_wait_idle(device);
+   { unsigned long long t0 = now_ns(); VkResult r = real_device_wait_idle(device);
+     if (pthread_equal(pthread_self(), host_thread))
+        __atomic_add_fetch(&gpu_wait_ns, now_ns() - t0, __ATOMIC_SEQ_CST);
+     return r; }
 }
 static VKAPI_ATTR VkResult VKAPI_CALL core_vkWaitForFences(VkDevice device,
       uint32_t count, const VkFence *fences, VkBool32 all, uint64_t timeout)
 {
    core_waits("vkWaitForFences");
-   return real_wait_for_fences(device, count, fences, all, timeout);
+   { unsigned long long t0 = now_ns(); VkResult r = real_wait_for_fences(device, count, fences, all, timeout);
+     if (pthread_equal(pthread_self(), host_thread))
+        __atomic_add_fetch(&gpu_wait_ns, now_ns() - t0, __ATOMIC_SEQ_CST);
+     return r; }
 }
 /* Vulkan objects the core creates, counted so the steady-state report can
  * say how many a run of frames needed: a display path that keeps its
@@ -362,7 +385,6 @@ static VKAPI_ATTR void VKAPI_CALL core_vkCmdCopyImage(VkCommandBuffer cb,
  * (retro_load_game, context_reset, retro_run - the frame's thread), and on
  * any thread of the core's own. A pipeline built on the frame's thread
  * after the first frame is a stall in the middle of play. */
-static pthread_t     host_thread;
 static int           frames_started;
 static unsigned long pipelines_host, pipelines_host_running, pipelines_other;
 static PFN_vkCreateGraphicsPipelines real_create_graphics_pipelines;
@@ -1709,11 +1731,17 @@ run_frames_sw:
          {
             struct timespec f0, f1;
             double ms;
+            __atomic_store_n(&gpu_wait_ns, 0, __ATOMIC_SEQ_CST);
             clock_gettime(CLOCK_MONOTONIC, &f0);
             retro_run_fn();
             clock_gettime(CLOCK_MONOTONIC, &f1);
             lt_phase = RETRO_EXECUTION_PHASE_RETAINED;
             ms = (f1.tv_sec - f0.tv_sec) * 1e3 + (f1.tv_nsec - f0.tv_nsec) / 1e6;
+            /* (as long as the core's own report of a long frame, which
+             * comes just before) */
+            if (ms >= 100.0)
+               fprintf(stderr, "[vkhost] frame %d: %llu ms of it waiting for the GPU\n",
+                     i + 1, __atomic_load_n(&gpu_wait_ns, __ATOMIC_SEQ_CST) / 1000000ull);
             if (frames_started && ms > longest_frame_ms)
             {
                longest_frame_ms = ms;
