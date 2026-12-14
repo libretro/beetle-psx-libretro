@@ -261,11 +261,6 @@ def gate(target):
     return ['raw',0x3c01808c,0x8c210ffc,0x00000000,0x10200003,
       0x00000000,0x08000000|((target>>2)&0x03ffffff),0x00000000,0x03e00008,0x00000000]
 HELPERS['cpu_gate']=gate(0x800283e8)
-# What flies over the course (the helicopter, the airliner, the rest),
-# moved by these once a tick: on the phase-1 ticks, as the CPU cars
-HELPERS['fly_gate1']=gate(0x80034554)
-HELPERS['fly_gate2']=gate(0x80034dc8)
-HELPERS['fly_gate3']=gate(0x80035358)
 # The replay's recording (0x8002d880): the player's and the leader's place
 # and angles each tick into 1800 entries (0x8002d680), which the replay
 # plays back an entry a tick: recorded on the phase-1 ticks, it holds the
@@ -273,8 +268,7 @@ HELPERS['fly_gate3']=gate(0x80035358)
 HELPERS['rec_gate']=gate(0x8002d880)
 # (the CPU cars ran on the phase-1 ticks only (cpu_gate) until their
 # logic was ported: they tick every field now)
-RACE[2].extend([('jal',0x8001c5a0,'fly_gate1'),('jal',0x8001c5a8,'fly_gate2'),
-   ('jal',0x8001c5b0,'fly_gate3'),('jal',0x8001c5f0,'rec_gate')])
+RACE[2].extend([('jal',0x8001c5f0,'rec_gate')])
 HELPERS.update({
  'p_sub_v1':['lui $1,0x808c','lw $1,0xffc($1)','nop','subu $3,$3,$1','jr $31','lui $1,0x8007'],
  'p_add_v1':['lui $1,0x808c','lw $1,0xffc($1)','nop','addu $3,$3,$1','jr $31','lui $1,0x8007'],
@@ -418,4 +412,42 @@ CPU_MOVE=(0x80027498,0x80027900,[
    ('ib',0x800277b4,PHASE_LOAD),
    ('w',0x800277b4,0x00411023,0x2442ffff),
    ('ib',0x80027858,PHASE_HALF_V1),
+])
+
+# What flies over the course. It ran on phase-1 ticks only at first; it
+# ticks every field now:
+# - the helicopter (0x80034554, at 0x801dc280): it moves along its path
+#   by s2 a tick (1, 2, 4 or 16 by its distance): (s2 + phase) / 2 now;
+#   its place eases toward the path's by 1/s3 a tick (s3 12, or 4 near
+#   the path's ends): 1/(2 s3 - 1) now, the square root's step; its
+#   angles turn by the path's rates x s2
+FLY_HELI=(0x80034554,0x80034ba8,[
+   ('ib',0x800347ac,PHASE_LOAD+asm(['addu $18,$18,$1','sra $18,$18,1'])),
+   ('ib',0x800349cc,asm(['addu $19,$19,$19','addiu $19,$19,-1'])),
+])
+# - the airliner (0x80034dc8, at 0x801dc118): its count of ticks to 1800
+#   on phase-1 ticks, its place + its velocity x 200 >> 16 a tick (>> 17)
+FLY_PLANE=(0x80034dc8,0x80035104,[
+   ('ib',0x80034f74,PHASE_LOAD),
+   ('w',0x80034f78,0x00411021,0x24420001),
+   ('w',0x80034fc0,sra(V1,A0,0x11),sra(V1,A0,0x10)),
+   ('w',0x80034fec,sra(V1,5,0x11),sra(V1,5,0x10)),
+   ('w',0x80035008,sra(V0,A0,0x11),sra(V0,A0,0x10)),
+])
+# - the eight others (0x80035358, 0x34 bytes from 0x801dc300): their
+#   count of ticks gp+948 and each one's on phase-1 ticks, a new one tried
+#   for (a random number) on phase-1 ticks only, so as often a second; the
+#   step along their path halved, rounded by the phase; their place eases
+#   to the path's by 1/16 a tick: 1/32
+FLY_BIRDS=(0x80035358,0x80035688,[
+   ('ib',0x80035390,PHASE_LOAD),
+   ('w',0x80035390,0x00411021,0x24420001),
+   ('w',0x80035484,0x2442001f,0x2442000f),
+   ('w',0x80035488,sra(V0,V0,5),sra(V0,V0,4)),
+   ('w',0x800354ac,0x2442001f,0x2442000f),
+   ('w',0x800354b0,sra(V0,V0,5),sra(V0,V0,4)),
+   ('ib',0x800354dc,PHASE_LOAD),
+   ('w',0x800354dc,0x00411021,0x24420001),
+   ('ib',0x800354fc,PHASE_LOAD+asm(['addu $2,$2,$1','sra $2,$2,1'])),
+   ('ib',0x80035538,PHASE_LOAD+asm(['xori $1,$1,1','or $2,$2,$1'])),
 ])

@@ -336,10 +336,27 @@ What was ported (RR30 addresses):
   each stock step, the yaw rate gp+824's push and decay, heading += yaw
   rate / 512), 0x8002a18c (the slide's angle), 0x8002a9b0 (recover:
   gp+820, gp+832), 0x8002ac68 (wheelspin: its energy 0x8006f6dc).
-- The race handler, 0x8001b9a0: its counts as above. What flies
-  (0x80034554, 0x80034dc8, 0x80035358) updates on phase-1 ticks only,
-  at the stock pace, and is drawn where it last is: never later than the
-  stock game shows it.
+- The race handler, 0x8001b9a0: its counts as above.
+- What flies ticks every field (at first it ran on phase-1 ticks only):
+  - the helicopter, 0x80034554 (at 0x801dc280): its step along its path
+    (1, 2, 4 or 16 by how far it is) is (step + phase) / 2; its place
+    eases to the path's by 1/12 (1/4 near the path's ends) a tick, which
+    is 1/23 (1/7) now, the square root's step; its turns go by the step.
+  - the airliner, 0x80034dc8 (at 0x801dc118): its place moves by its
+    velocity x 200 >> 17 a field (>> 16 stock); its count to 1800 moves
+    on phase-1 ticks.
+  - the others, 0x80035358 (eight of 0x34 bytes at 0x801dc300): their
+    counts move on phase-1 ticks, and a new one is tried for on phase-1
+    ticks only, as often a second as stock; their step along their path
+    is halved, rounded by the phase; their place eases by 1/32 a field
+    (1/16 stock).
+  Checked: the airliner moves 27 units a field where stock moves 54 a
+  tick, every field the same; the helicopter 4 to 5 a field. The
+  helicopter's path picks its step by the player's distance, so it parts
+  from stock as the cars do; the others start at random.
+- The race's time 0x8006f5aa (what turns the rotor, the signs and the
+  flags) moves on phase-1 ticks: on the others the picture is drawn half
+  a tick past it (rr.back), so these turn every field too.
 - The CPU cars (0x800283e8, twelve of 0x114 bytes at 0x800b9918, their
   routines taking the car's +0x58 as s0) tick every field. At first
   they ran on phase-1 ticks only (a council's 2-1 first step); their
@@ -428,9 +445,8 @@ What was checked:
 ## Still to do
 
 - **Real, what is left** (see "Real" above): the race's time
-  0x8006f5aa moves at 30 Hz, so what it drives (the rotor, blinks) steps
-  at 30 Hz; what flies moves at 30 Hz, to be ported like the cars; the
-  random numbers are drawn twice as often, so the CPU cars' choices are
+  0x8006f5aa moves at 30 Hz (what it drives is drawn half a tick on
+  between); the random numbers are drawn twice as often, so the CPU cars' choices are
   not the stock game's; then SCUS-94300, SCES-00001
   and SLPS-00001.
 - **Turbo Mode Enhancements.** An option shown while Graphics

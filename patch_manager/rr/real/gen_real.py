@@ -40,7 +40,7 @@ def main():
     for name, lines in R.HELPERS.items():
         hel[name] = BASE + 4 * len(code)
         code += lines[1:] if lines and lines[0] == 'raw' else asm(lines)
-    rout = [R.CPU_SPEED, R.CPU_MOVE, R.GROUND, R.PITCH, R.H_GRIP, R.H_SLIDE_ANGLE, R.H_SLIDE, R.H_RECOVER, R.H_SPIN,
+    rout = [R.FLY_HELI, R.FLY_PLANE, R.FLY_BIRDS, R.CPU_SPEED, R.CPU_MOVE, R.GROUND, R.PITCH, R.H_GRIP, R.H_SLIDE_ANGLE, R.H_SLIDE, R.H_RECOVER, R.H_SPIN,
             R.SPEED, R.PHYSICS, R.RACE, R.STEER, R.CAMERA, R.GAUGES]
     moved = [(s, e) for s, e, ed in rout
              if any(x[0] in ('ib', 'ia', 'rep', 'table') for x in ed)]

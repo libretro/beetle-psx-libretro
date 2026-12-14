@@ -980,7 +980,13 @@ void rr_dispatch(void (*handler)(void))
       rr.active = 0;
       rr.phase  = 0;
       rr.kept   = 0;
+      /* the race's time (what turns the rotor, the signs and the flags,
+       * rr_rotor, rr_spin, rr_swing) moves on the ticks whose phase is
+       * 1, which the handler makes it: on the others the picture is half
+       * a tick past that time */
+      rr.back   = REAL_PHASE ? -8 : 0;
       handler();
+      rr.back   = 0;
       return;
    }
 #endif
