@@ -59,9 +59,14 @@ typedef short s16;
 #define ReplayHandler RRA_REPLAYHANDLER
 #define EndingHandler RRA_ENDINGHANDLER
 
+#ifdef RRA_OLD_LIBETC
+#include "rr_oldetc.h"
+#else
 #define VCOUNT      (*(volatile s32 *)RRA_VCOUNT)
 #define VSYNC_V     (*(s32 *)RRA_VSYNC_V)
 #define VSYNC_H     (*(u32 *)RRA_VSYNC_H)
+#define RR_IDLE_TURN() (IDLE = 0)
+#endif
 #define GPUSTAT     (*(volatile u32 *)0x1f801814)
 #define HCOUNT      (*(volatile u32 *)0x1f801110)
 /* PATCH_MANAGER_IDLE_PORT of patch_manager.h */
@@ -184,6 +189,10 @@ struct rr_fps
 #define PREV_FLY rr.fly[rr.now ^ 1]
 #define CUR_FLY  rr.fly[rr.now]
 typedef char rr_fps_fits[sizeof(struct rr_fps) <= 0x1000 ? 1 : -1];
+#ifdef RRA_OLD_LIBETC
+/* the count of blanks and what goes with it are the page's last words */
+typedef char rr_fps_fits_count[sizeof(struct rr_fps) <= 0xff0 ? 1 : -1];
+#endif
 
 extern struct rr_fps rr;
 void rr_draw_scene(void);
@@ -280,15 +289,20 @@ static s32 rr_sync(u32 n)
     * blank counted, and it is the library's wait and what that does */
    while (VCOUNT <= until)
    {
-      IDLE = 0;
+      RR_IDLE_TURN();
       if (((HCOUNT - from) & 0xffff) > 0x2000)
          return VSync(0);
    }
-   /* interlaced: on to the other field */
+#ifndef RRA_OLD_LIBETC
+   /* interlaced: on to the other field (the first libetc's blanks are
+    * the fields) */
    if ((stat & 0x80000) && (s32)(stat ^ GPUSTAT) >= 0)
       while (!((stat ^ GPUSTAT) & 0x80000000)
             && ((HCOUNT - from) & 0xffff) <= 0x2000)
          ;
+#else
+   (void)stat;
+#endif
    VSYNC_V = VCOUNT;
    VSYNC_H = HCOUNT;
    return lines;
@@ -583,7 +597,7 @@ static void rr_draw(void)
          BackSign(VIEW_MODE == 3 ? -0x18 : 0);
 
       if (state >= 5)
-         TimeUpText(RACE_END - 0xee);
+         TimeUpText(RACE_END - RRA_TIMEUP);
       else if (state == 4)
       {
          s32 fade = 0x100 - ((RACE_END + 0x1e) << 8) / 0x5a;

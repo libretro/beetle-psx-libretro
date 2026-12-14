@@ -108,6 +108,10 @@
 /* struct rr_fps (rr_fps.c) and struct rr_galaxian after it */
 #define RRA_FPS_STATE        0x801f8000
 
+/* The race handler's count after time is up at which it writes the
+ * text on the screen */
+#define RRA_TIMEUP           0xee
+
 /* The game's depth shifts the far block of rr_gfx.c culls at (rr_gfx_cull.S) */
 #ifdef __ASSEMBLER__
 #define RRA_CULL_SITES \

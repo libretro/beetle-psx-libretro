@@ -48,9 +48,14 @@ typedef unsigned char u8;
 #define DrawSync    ((s32 (*)(s32))RRA_DRAWSYNC)
 #define PutDispEnv  ((void (*)(u32))RRA_PUTDISPENV)
 
+#ifdef RRA_OLD_LIBETC
+#include "rr_oldetc.h"
+#else
 #define VCOUNT      (*(volatile s32 *)RRA_VCOUNT)
 #define VSYNC_V     (*(s32 *)RRA_VSYNC_V)
 #define VSYNC_H     (*(u32 *)RRA_VSYNC_H)
+#define RR_IDLE_TURN() (IDLE = 0)
+#endif
 #define GPUSTAT     (*(volatile u32 *)0x1f801814)
 #define HCOUNT      (*(volatile u32 *)0x1f801110)
 /* PATCH_MANAGER_IDLE_PORT of patch_manager.h */
@@ -106,14 +111,18 @@ static s32 gal_sync(u32 n)
       until = VCOUNT;
    while (VCOUNT <= until)
    {
-      IDLE = 0;
+      RR_IDLE_TURN();
       if (((HCOUNT - from) & 0xffff) > 0x2000)
          return VSync(0);
    }
+#ifndef RRA_OLD_LIBETC
    if ((stat & 0x80000) && (s32)(stat ^ GPUSTAT) >= 0)
       while (!((stat ^ GPUSTAT) & 0x80000000)
             && ((HCOUNT - from) & 0xffff) <= 0x2000)
          ;
+#else
+   (void)stat;
+#endif
    VSYNC_V = VCOUNT;
    VSYNC_H = HCOUNT;
    return lines;

@@ -2803,6 +2803,10 @@ static unsigned CalcDiscSCEx(void)
          id = CalcDiscSCEx_BySYSTEMCNF(cdifs.items[i],
                (i == 0) ? &ret_region : NULL, serial);
 
+         /* no SYSTEM.CNF: a disc the database knows by its volume */
+         if (!serial[0] && CDIF_ReadSector(cdifs.items[i], buf, 16, 1))
+            beetle_game_database_volume_serial(buf, serial);
+
          memset(fbuf, 0, sizeof(fbuf));
 
          if(!id && CDIF_ReadSector(cdifs.items[i], buf, 4, 1) == 0x2)

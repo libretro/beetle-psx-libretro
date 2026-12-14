@@ -69,6 +69,11 @@ int beetle_game_database_normalize_serial(const char *source,
       char serial[BEETLE_DISC_SERIAL_SIZE]);
 const struct beetle_game_database_entry *beetle_game_database_lookup(
       const char *serial);
+/* The serial of a disc without a SYSTEM.CNF from its primary volume
+ * descriptor (sector 16, 2048 bytes), where the database knows its
+ * volume: nonzero then */
+int beetle_game_database_volume_serial(const uint8_t *pvd,
+      char serial[BEETLE_DISC_SERIAL_SIZE]);
 const char *beetle_game_database_title(
       const struct beetle_game_database_entry *entry);
 size_t beetle_game_database_count(void);

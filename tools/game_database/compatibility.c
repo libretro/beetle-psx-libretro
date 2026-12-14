@@ -172,6 +172,30 @@ static void check_boot_serial(const char *boot, const char *expected)
    }
 }
 
+/* A primary volume descriptor with these identifier and publisher */
+static void check_volume_serial(const char *volume, const char *publisher,
+      const char *expected)
+{
+   uint8_t pvd[2048];
+   char serial[BEETLE_DISC_SERIAL_SIZE];
+   int found;
+
+   memset(pvd, ' ', sizeof(pvd));
+   pvd[0] = 1;
+   memcpy(pvd + 1, "CD001", 5);
+   memcpy(pvd + 40, volume, strlen(volume));
+   memcpy(pvd + 318, publisher, strlen(publisher));
+   memset(serial, 0, sizeof(serial));
+   found = beetle_game_database_volume_serial(pvd, serial);
+   if (expected ? (!found || strcmp(serial, expected)) : found)
+   {
+      fprintf(stderr, "FAIL volume %s / %s serial=%s expected=%s\n",
+            volume, publisher, found ? serial : "none",
+            expected ? expected : "none");
+      failures++;
+   }
+}
+
 static void check_ctr_culling(void)
 {
    static const char *const serials[] = {
@@ -347,6 +371,10 @@ int main(void)
    check_boot_serial("cdrom0:\\SLUS_012.34;1", NULL);
    check_boot_serial("bu00:SLUS_012.34", NULL);
    check_boot_serial("", NULL);
+   /* Ridge Racer (Japan) has no SYSTEM.CNF */
+   check_volume_serial("RIDGERACER", "NAMCO LIMITED", "SLPS-00001");
+   check_volume_serial("RIDGERACER2", "NAMCO LIMITED", NULL);
+   check_volume_serial("RIDGERACER", "SOMEONE ELSE", NULL);
 
    if ((PSX_COMPAT_PGXP_CACHE_ON &
         PSX_COMPAT_PGXP_CACHE_OFF) ||

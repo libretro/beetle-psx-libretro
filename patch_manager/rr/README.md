@@ -14,7 +14,7 @@ open.
 |------------|-----------------------------------|-------------------|------------|--------|
 | SCUS-94300 | Ridge Racer (USA)                 | SCUS-943.00       | 0x80010000 | all four patches; the reference |
 | SCES-00001 | Ridge Racer (Europe)              | SCES_000.01       | 0x80010000 | all four patches |
-| SLPS-00001 | Ridge Racer (Japan)               | PSX.EXE           | 0x80010000 | in progress, not in the tree yet |
+| SLPS-00001 | Ridge Racer (Japan)               | PSX.EXE           | 0x80010000 | FPS Unlock, Graphics Enhancements, Geometry Correction |
 | SLUS-90049 | Ridge Racer Turbo Mode Bonus Disc | RR30/RIDGE.EXE    | 0x80018000 | not started |
 
 - **SCUS-94300** is the one the patches were written for. Every address in
@@ -27,9 +27,9 @@ open.
   SCUS-94300's 0x80029xxx text routines and of the libraries differs.
 - **SLPS-00001** is the older build (November 1994), with the first
   libetc and libgte (see "Japan" below). It has no SYSTEM.CNF: the BIOS
-  starts PSX.EXE, so the core has to find its serial some other way:
-  from the volume's identifier ("RIDGERACER") and publisher ("NAMCO
-  LIMITED"), which goes in with its patches.
+  starts PSX.EXE, and the core finds its serial from the volume's
+  identifier ("RIDGERACER") and publisher ("NAMCO LIMITED")
+  (`beetle_game_database_volume_serial`, libretro_game_database.c).
 - **SLUS-90049** is the bonus disc that came with Ridge Racer Type 4. Its
   boot executable is a menu (MAIN.EXE). It holds two games:
   - **RR30/RIDGE.EXE** is the original Ridge Racer, the same source
@@ -154,32 +154,37 @@ Check each address on its own.
 
 ## Japan (SLPS-00001)
 
-Not in the tree yet: this is what the work on it has found so far.
-
-
-- **The first libetc's VSync() keeps no count of vertical blanks.**
-  VSync(0) clears the vertical blank's bit in the interrupt status
-  (0x1f801070) and polls until it is set again. Interlaced, it waits for
-  GPUSTAT's field bit to change instead. VSync(1) only returns the lines
-  since the last wait. VSync(n) for n ≥ 2 waits until n × 256 lines have
-  gone by.
-- **How the patch copes (to be `rr_oldetc.h`, under `RRA_OLD_LIBETC`).** The
-  patch counts the blanks itself, in the last words of struct rr_fps's
-  page. It counts one blank each time it finds the bit set (and clears
-  it, as the library does) or the field changed. Every call of VSync()
-  is the patch's, so the blanks the library waits for and the blanks
-  counted are the same. The library's own count of lines
-  (`RRA_VSYNC_H`, 0x80077438) stays the library's, so VSync(1) answers
-  as before.
-- **Code Optimizations does nothing on JP.** Its wait loop reads a device
-  register, which the interpreter cannot foretell, so the version does
-  not offer that option.
-- **Open:** Graphics Enhancements' three cull sites in the library's
-  model routines (SCUS-94300's 0x80046c1c, 0x80046e14 and 0x80047598)
-  have no match in JP's older libgte. They have to be found by hand in
-  the routines that draw the cars and the flyers.
-- **Open:** Galaxian's routine differs from SCUS-94300's in branch
-  offsets. Check the game played while it loads in the running game.
+- **The first libetc's VSync() keeps no count of vertical blanks.** VSync(0)
+  masks the vertical blank's interrupt (the BIOS's handler acknowledges it
+  otherwise; libetc's pointers to GPUSTAT, I_STAT and I_MASK are at
+  0x80077428), clears the blank's bit in I_STAT, polls until it is set
+  again (interlaced: until GPUSTAT's field bit changes) and unmasks it.
+  VSync(1) only returns the lines since the last wait; VSync(n) for n >= 2
+  waits until n * 256 lines have gone by. The library's count of lines at
+  its last wait is at 0x80077438.
+- **So the patch keeps the count itself** (`rr_oldetc.h`, under
+  `RRA_OLD_LIBETC`): one each time it waits for a blank as the library
+  does, and between its waits so many as whole fields' lines (263 at most
+  each) have gone by on root counter 1 since the blank it last saw. The
+  count and that line are the last words of struct rr_fps's page, VSYNC_V
+  beside them; every call of VSync() is the patch's. Polling the
+  interrupt status without masking it, as a first try did, never sees the
+  bit (the handler takes it first): every wait then ran to the patch's
+  give-up of 0x2000 lines, some 31 fields, and the game crawled.
+- **The libraries are older** (libgpu, libgte), so their routines were
+  found from the game's calls and by their words: ClearOTag() is a leaf
+  whose `jr $ra` (0x80045b38) has the returned address set in its delay
+  slot; the strip routine's four copies are at 0x80044410; the model
+  routines' three depth shifts are at 0x8004263c, 0x80042834 and 0x800438f8
+  (the third with a `lwc2 $6` between the OTZ read and the shift, which
+  the stub's read of OTZ again does not mind); rand() is the BIOS's at
+  0x800497c8.
+- **No Code Optimizations:** the library's wait reads a device register,
+  which the interpreter cannot foretell, so the version does not offer it.
+- Checked: the title screen ticks at the game's own rate at 120 fps as
+  without the patch, Galaxian and the title demo get a picture every
+  frame, and a race driven for 10800 frames at 120 fps on Vulkan with all
+  three patches on passed its checkpoint without a validation error.
 
 ## Testing
 
@@ -205,8 +210,6 @@ Not in the tree yet: this is what the work on it has found so far.
 
 ## Still to do
 
-- **SLPS-00001:** finish (the cull sites above), its tables, and a
-  driving test.
 - **SLUS-90049 RR30:**
   - match it in the coarse mode;
   - read its globals through `$gp` (gp 0x8006f40c);

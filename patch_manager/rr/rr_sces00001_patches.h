@@ -2,7 +2,9 @@
  *
  * The patches of SCUS-94300 (patch_manager.c, which says what each does),
  * the same code built for this version's addresses (rr_sces00001.h) and these
- * tables at them. Made by gen_tables.py: do not edit. */
+ * tables at them: each word the tables replace is the one SCUS-94300 has
+ * at the same place in the same routine, found by matching the two
+ * executables routine by routine. */
 #include "rr_sces00001_fps_code.h"
 #include "rr_sces00001_gal_code.h"
 #include "rr_sces00001_gfx_code.h"
@@ -34,8 +36,6 @@
 #define RR_PAL_GEOM_PARAM 0x80820008u
 #define RR_PAL_GEOM_CODE  0x80820010u
 
-/* Made by gen_tables.py from SCUS-94300's tables in patch_manager.c and
- * this version's addresses: do not edit. */
 static const patch_manager_write_t sces00001_fps_writes[] = {
    {0x80011F04u, RR_PAL_CD, 0x0C00E9C1u},
    {0x80011F0Cu, RR_PAL_SOUND, 0x0C00EBA0u},

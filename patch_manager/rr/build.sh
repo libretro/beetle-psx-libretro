@@ -60,3 +60,4 @@ build() {
 
 build scus94300 "" ""
 build sces00001 PAL_ sces00001_
+build slps00001 JP_ slps00001_

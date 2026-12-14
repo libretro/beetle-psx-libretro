@@ -91,6 +91,52 @@ int beetle_game_database_normalize_serial(const char *source,
    return 1;
 }
 
+/* Discs whose executable no SYSTEM.CNF names (the BIOS starts PSX.EXE),
+ * known by their volume's identifier and publisher instead */
+static const struct
+{
+   const char *volume;
+   const char *publisher;
+   const char *serial;
+} game_database_volumes[] = {
+   {"RIDGERACER", "NAMCO LIMITED", "SLPS-00001"}
+};
+
+/* field is a padded ISO 9660 string: the same as text up to its
+ * trailing spaces */
+static int volume_field_is(const char *field, size_t size, const char *text)
+{
+   size_t len = strlen(text);
+   size_t i;
+
+   if (len > size || memcmp(field, text, len))
+      return 0;
+   for (i = len; i < size; i++)
+      if (field[i] != ' ' && field[i] != '\0')
+         return 0;
+   return 1;
+}
+
+int beetle_game_database_volume_serial(const uint8_t *pvd,
+      char serial[BEETLE_DISC_SERIAL_SIZE])
+{
+   size_t i;
+
+   if (!pvd || !serial || pvd[0] != 1 || memcmp(pvd + 1, "CD001", 5))
+      return 0;
+   for (i = 0; i < sizeof(game_database_volumes) /
+         sizeof(game_database_volumes[0]); i++)
+      if (volume_field_is((const char *)pvd + 40, 32,
+               game_database_volumes[i].volume)
+            && volume_field_is((const char *)pvd + 318, 128,
+               game_database_volumes[i].publisher))
+      {
+         strcpy(serial, game_database_volumes[i].serial);
+         return 1;
+      }
+   return 0;
+}
+
 const struct beetle_game_database_entry *beetle_game_database_lookup(
       const char *serial)
 {
