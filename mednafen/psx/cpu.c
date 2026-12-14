@@ -715,7 +715,7 @@ static void cpu_put_back_ram(bool close)
       if (memcmp(live, kept, 0x1000))
       {
          uint32_t offset;
-         /* A word that stayed the same in RAM can still differ in cache. */
+         /* Only the words put back change: the cache keeps the rest. */
          for (offset = 0; offset < 0x1000; offset += 4)
             if (memcmp(live + offset, kept + offset, 4))
                cpu_refresh_cached_word(0x80000000u | (a + offset), kept + offset);

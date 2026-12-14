@@ -3474,10 +3474,11 @@ static void cheat_cache_test(struct core *c)
 
 static int cheat_mode(const char *core_path, const char *dynarec)
 {
+   const patch_manager_game_t *game = patch_manager_find("SCUS-94300");
    core_handle_t h = CORE_OPEN(core_path);
    struct core c;
 
-   if (!h || !core_syms(h, &c) ||
+   if (!game || !h || !core_syms(h, &c) ||
        !write_bios(cheat_section_program,
             sizeof(cheat_section_program) / sizeof(cheat_section_program[0])) ||
        !write_disc("pm_patched", "cdrom:SCUS_943.00;1") ||
@@ -3485,6 +3486,10 @@ static int cheat_mode(const char *core_path, const char *dynarec)
       return 1;
    extra_key = OPT_CPU_DYNAREC;
    extra_value = dynarec;
+   /* Free sections run only with a patch on */
+   opt_key = game->patches[0].key;
+   lane_on = game->patches[0].values[0].value;
+   opt_value = lane_on;
    variable_size = 1;
    cheat_section_case(&c, 0x2222, 0x2222, 0x1111, true, false);
    cheat_section_case(&c, 0xCAFE, 0x2222, 0xCAFE, true, false);
