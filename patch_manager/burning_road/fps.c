@@ -100,6 +100,7 @@ struct br_set
    s16 view_mat[10];    /* the view's matrix (+32), as the game made it */
    struct br_model m[BR_MODELS];
    u32 cars;
+   u32 race_time;       /* the race time's tick count */
    u32 count_on;        /* the countdown's digit, as the tick drew it */
    u32 count_stage;
    u32 count_count;
@@ -289,6 +290,7 @@ static void br_keep_tick(void)
          set->car_y[i][j] = CAR_Y(c, j);
    }
    set->cars = i;
+   set->race_time   = V16(BR_RACE_TIME);
    set->count_on    = st.count_new;
    set->count_stage = st.count_stage;
    set->count_count = st.count_count;
@@ -429,6 +431,38 @@ void br_count(u32 stage, u32 count)
    if (st.have_prev && a->count_on && a->count_stage == b->count_stage)
       q = br_lerp((s32)(s16)a->count_count << 12, q, st.redraw_f);
    br_count_draw(b->count_stage, q);
+}
+
+/* The race time's hundredths: the HUD shows three for each tick of a
+ * second's thirty (BR_RACE_TIME's count), so they went up three at a time.
+ * A picture between two ticks the count went up one in shows the tick
+ * before's and what part of the three has gone by; the tick itself, and
+ * a second's first tick (whose hundredths before are the second
+ * before's), what the game shows. Returns the digit sprite to draw for
+ * the place (10 or 1), or the game's own. */
+#define BR_HUD_DIGIT_0 95u
+static u32 br_time_digit(u32 sprite, u32 place)
+{
+   const struct br_set *a = &br_sets[st.cur ^ 1], *b = &br_sets[st.cur];
+   u32 in_second = b->race_time % 30u, hundredths;
+   if (!st.redraw || !st.have_prev || st.redraw_f >= 4096u || !in_second
+         || ((a->race_time + 1u) & 0xffffu) != b->race_time)
+      return sprite;
+   hundredths = (in_second - 1u) * 3u + ((3u * st.redraw_f) >> 12);
+   return BR_HUD_DIGIT_0 + (place == 10u ? hundredths / 10u
+         : hundredths % 10u);
+}
+
+u32 br_time_tens(u32 x, u32 y, u32 z, u32 sprite);
+u32 br_time_tens(u32 x, u32 y, u32 z, u32 sprite)
+{
+   return CALL(BR_HUD_DIGIT)(x, y, z, br_time_digit(sprite, 10u));
+}
+
+u32 br_time_ones(u32 x, u32 y, u32 z, u32 sprite);
+u32 br_time_ones(u32 x, u32 y, u32 z, u32 sprite)
+{
+   return CALL(BR_HUD_DIGIT)(x, y, z, br_time_digit(sprite, 1u));
 }
 
 static void br_draw_tick(void)

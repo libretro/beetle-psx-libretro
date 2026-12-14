@@ -89,6 +89,10 @@ VERSIONS = {
             'BR_SYNC_SITE': 0x8004121c,
             # the countdown's digit (its counter and stage): the race's call
             # of it, the routine, and what it draws with
+            # the race time's last two digits (the HUD's two calls of the
+            # digit sprite's routine for them) and the tick count it shows
+            'BR_TIME_SITE_TENS': 0x8003e74c, 'BR_TIME_SITE_ONES': 0x8003e764,
+            'BR_HUD_DIGIT': 0x80015b48, 'BR_RACE_TIME': 0x8005ab20,
             'BR_COUNT_SITE': 0x8003d43c, 'BR_COUNT_DIGIT': 0x8003d1d4,
             'BR_MODEL_NEW': 0x80017f94, 'BR_MODEL_SHAPE': 0x80017e78,
             'BR_MODEL_PLACE': 0x80017e9c, 'BR_MODEL_TURN': 0x80017eac,
@@ -165,6 +169,10 @@ VERSIONS = {
             'BR_SYNC_SITE': 0x80041020,
             # the countdown's digit (its counter and stage): the race's call
             # of it, the routine, and what it draws with
+            # the race time's last two digits (the HUD's two calls of the
+            # digit sprite's routine for them) and the tick count it shows
+            'BR_TIME_SITE_TENS': 0x8003e56c, 'BR_TIME_SITE_ONES': 0x8003e584,
+            'BR_HUD_DIGIT': 0x80015c64, 'BR_RACE_TIME': 0x8005a8e0,
             'BR_COUNT_SITE': 0x8003d25c, 'BR_COUNT_DIGIT': 0x8003d054,
             'BR_MODEL_NEW': 0x800180b0, 'BR_MODEL_SHAPE': 0x80017f94,
             'BR_MODEL_PLACE': 0x80017fb8, 'BR_MODEL_TURN': 0x80017fc8,
@@ -243,6 +251,10 @@ VERSIONS = {
             'BR_SYNC_SITE': 0x80042090,
             # the countdown's digit (its counter and stage): the race's call
             # of it, the routine, and what it draws with
+            # the race time's last two digits (the HUD's two calls of the
+            # digit sprite's routine for them) and the tick count it shows
+            'BR_TIME_SITE_TENS': 0x8003f198, 'BR_TIME_SITE_ONES': 0x8003f1b0,
+            'BR_HUD_DIGIT': 0x80015b40, 'BR_RACE_TIME': 0x8005c190,
             'BR_COUNT_SITE': 0x8003de88, 'BR_COUNT_DIGIT': 0x8003dc20,
             'BR_MODEL_NEW': 0x80017f8c, 'BR_MODEL_SHAPE': 0x80017e70,
             'BR_MODEL_PLACE': 0x80017e94, 'BR_MODEL_TURN': 0x80017ea4,
@@ -438,13 +450,20 @@ def main():
                    'BR_QUALIFY_TEXT': v['defs']['BR_QUALIFY_TEXT']})
         check(version, fd['BR_SYNC_SITE'], jal(fd['BR_DRAWSYNC']))
         check(version, fd['BR_COUNT_SITE'], jal(fd['BR_COUNT_DIGIT']))
+        time_sites = (fd.pop('BR_TIME_SITE_TENS'), fd.pop('BR_TIME_SITE_ONES'))
+        for site in time_sites:
+            check(version, site, jal(fd['BR_HUD_DIGIT']))
         with TemporaryDirectory(prefix='burning-road-mips-') as tmp:
             fwords, fsyms = build_fps(tool, fd, tmp)
         lines += array(prefix + '_fps_code', fwords)
         lines += writes(prefix + '_fps_writes',
                         [(fd['BR_SYNC_SITE'], jal(fsyms['br_entry_sync']), jal(fd['BR_DRAWSYNC'])),
                          (fd['BR_COUNT_SITE'], jal(fsyms['br_entry_count']),
-                          jal(fd['BR_COUNT_DIGIT']))])
+                          jal(fd['BR_COUNT_DIGIT'])),
+                         (time_sites[0], jal(fsyms['br_entry_time_tens']),
+                          jal(fd['BR_HUD_DIGIT'])),
+                         (time_sites[1], jal(fsyms['br_entry_time_ones']),
+                          jal(fd['BR_HUD_DIGIT']))])
         road = []
         for pc in v['road']:
             check(version, pc, ROAD_OLD)

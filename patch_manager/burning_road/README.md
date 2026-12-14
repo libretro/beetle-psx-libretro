@@ -332,7 +332,15 @@ vertices and not with the last picture's between.
   but for the two hooked words and the registers the kernel keeps for an
   interrupt that came in the race's wait a few cycles apart (the call
   costs a few cycles a tick, which the wait takes back).
-- Not done: the lap time moves with the ticks.
+- The race time's hundredths: the HUD shows the tick count (USA
+  0x8005ab20, Europe 0x8005a8e0, Japan 0x8005c190) as minutes, seconds
+  and three hundredths for each of a second's thirty ticks, so they went
+  up three at a time. Its two calls of the digit sprite's routine for
+  them (USA 0x8003e74c and 0x8003e764, calling 0x80015b48) go through FPS
+  Unlock's code: a tick draws what the game does, and a picture between
+  two ticks the count went up one in draws the tick before's hundredths
+  and what part of the three has gone by. A second's first tick is left
+  as the game shows it (its hundredths before are the second before's).
 
 ### Why no Real
 

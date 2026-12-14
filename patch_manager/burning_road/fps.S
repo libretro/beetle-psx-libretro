@@ -22,6 +22,16 @@ br_entry_sync:
 br_entry_count:
 	j	br_count
 	nop
+/* the race time's last two digits (BR_TIME_SITE_TENS, _ONES): fps.c's
+ * br_time_tens and br_time_ones, C calls on the game's stack */
+	.globl br_entry_time_tens
+br_entry_time_tens:
+	j	br_time_tens
+	nop
+	.globl br_entry_time_ones
+br_entry_time_ones:
+	j	br_time_ones
+	nop
 
 	.text
 /* every register but $zero/$ra kept at br_regs (hi/lo after), $ra the
