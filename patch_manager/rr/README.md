@@ -258,8 +258,31 @@ drawn, the walls' textures straight.
 - **FPS Unlock Type: Interpolated / Real.** Interpolated is what FPS
   Unlock does now. Real would run the game's tick once a field, with
   every per-tick step halved. PAL does not show how, since it does not
-  compensate. RR60 is the reference: Namco's own 60-tick build, to be
-  compared with RR30 (same compiler) to find what Namco halved.
+  compensate. RR60 is the reference: Namco's own 60-tick build, compared
+  with RR30 (same compiler) to find what Namco halved. Known so far:
+  - RR60 ticks once a field: its race's counters move by one every
+    field (RR30's every two). The game's own frame wait (RR30's
+    FRAME_WAIT, 0x8006f5cc) is read by the main loop alone: nothing in
+    RR30 scales by it, so every per-tick step is a constant in code.
+  - RR60's player car is at 0x80088880 (RR30's 0x8006f860), the same
+    layout with one word gone before +0x5c, so offsets past it are 4
+    less (+0x5c to +0x58, +0x54 to +0x50, +0x48 to +0x44).
+  - The car's physics: RR30's 0x80022540 (2180 bytes) is RR60's
+    0x800249e8 (2640 bytes), 63% the same instruction for instruction.
+    Where they differ RR60 halves: a speed halved before it is compared
+    with the gear's limit (3500 less the gear times 200), and shifts
+    one more (sra 17 to 18, sra 16 to 17); some constants change too
+    (0x10000 to 0x30000 beside the first of those shifts), not yet
+    understood. 76 places differ in that routine alone.
+  - In a race, 76 of RR30's routines write the game's state (78 of
+    RR60's), drawing among them: each that is logic is to be paired with
+    RR60's and its differences ported, then the result carried to the
+    other versions, which share RR30's source.
+  - Tools: RR60's race is reached from the bonus disc's menu (Turbo
+    Mode, then START): a state with the race started is the reference.
+    An interpreter built with a write watch (the store macros of
+    cpu_run.h calling a hook with the PC) lists which code writes a
+    range, tick by tick; it stays out of the tree.
 - **Turbo Mode Enhancements.** An option shown while Graphics
   Enhancements is on: On/Off, default Off. Its content is the parts of
   RR60's look that can be drawn by the original game's own renderer
