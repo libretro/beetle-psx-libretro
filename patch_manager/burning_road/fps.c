@@ -82,6 +82,8 @@ struct br_set
    s32 view_pos[3];
    s16 view_ang[4];
    struct br_model m[BR_MODELS];
+   u32 cars;
+   s32 car_y[16][4];    /* each car's four points' heights (its shadow) */
 };
 extern struct br_set br_sets[2];
 
@@ -91,6 +93,9 @@ extern struct br_set br_sets[2];
 #define MODEL_POS(m, i) (*(volatile s32 *)((m) + 8 + 4 * (i)))
 #define MODEL_ANG(m, i) (*(volatile s16 *)((m) + 24 + 2 * (i)))
 #define BR_CUT_POS 0x2000
+/* a car's four points (from +68, 16 bytes apart): their heights, which
+ * the shadow (BR_CAR_PART) is drawn at */
+#define CAR_Y(c, k) (*(volatile s32 *)((c) + 92 + 16 * (k)))
 #define BR_CUT_ANG 0x200
 
 static u32 br_req(u32 op, u32 slot, u32 x, u32 y, u32 w, u32 h, u32 present)
@@ -202,6 +207,21 @@ static void br_set_between(u32 f)
          MODEL_ANG(eb->at, j) = br_lerp_ang(ea->ang[j], eb->ang[j], f);
       }
    }
+   if (a->cars == b->cars)
+      for (i = 0; i < b->cars; i++)
+      {
+         u32 c = BR_CARS + i * BR_CAR_SIZE;
+         for (j = 0; j < 4; j++)
+         {
+            s32 d = b->car_y[i][j] - a->car_y[i][j];
+            if (d > BR_CUT_POS || d < -BR_CUT_POS)
+               break;
+         }
+         if (j < 4)
+            continue;
+         for (j = 0; j < 4; j++)
+            CAR_Y(c, j) = br_lerp(a->car_y[i][j], b->car_y[i][j], f);
+      }
 }
 
 /* The tick's state, kept at its DrawSync: the view and the models the
@@ -217,7 +237,13 @@ static void br_keep_tick(void)
       set->view_ang[i] = MODEL_ANG(BR_VIEW, i);
    }
    for (i = 0; i < n && i < 16; i++)
-      br_keep_model(set, *(volatile u32 *)(BR_CARS + i * BR_CAR_SIZE + 36));
+   {
+      u32 c = BR_CARS + i * BR_CAR_SIZE, j;
+      br_keep_model(set, *(volatile u32 *)(c + 36));
+      for (j = 0; j < 4; j++)
+         set->car_y[i][j] = CAR_Y(c, j);
+   }
+   set->cars = i;
    node = V32(BR_OBJECTS);
    while (node && k++ < 256)
    {

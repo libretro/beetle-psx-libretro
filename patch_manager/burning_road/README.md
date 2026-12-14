@@ -194,8 +194,8 @@ Interpolated, for all three versions: NTSC 59.83, 60, 119.65, 119.88 and
 120; PAL 49.76, 50, 75, 99.52 and 100 (the stock-time list the lane
 tests). The patch has `PATCH_MANAGER_STOCK_TIME` and
 `PATCH_MANAGER_FPS_TYPE`: the game keeps the console's own time, and
-the core's FPS Unlock Type option applies (Real is not done for this
-game; it runs as Interpolated). Code in patch memory: `fps.S` (the
+the core's FPS Unlock Type option applies: Real runs as Interpolated
+for this game (see "Why no Real" below). Code in patch memory: `fps.S` (the
 entry) and `fps.c` (the builder), built per version by `generate.py`
 (code at 0x80840000, the kept registers at 0x80848000, the state at
 0x80830000 with the two ticks' sets 0x400 after it, the stack below
@@ -269,7 +269,9 @@ the coming flip and the next it sets the view and every model k of the
 way from the tick before to this tick (angles the short way round;
 nothing that moved further than 0x2000 or turned more than 0x200 in a
 tick, which is a reset), rebuilds the view's matrix with the game's
-own 0x800180fc, and redraws. The presents come from root counter 1:
+own 0x800180fc, and redraws. Each car's shadow (0x800297f4, drawn from
+the model's place and the heights of the car's four points at record
++92, +108, +124 and +140) has those heights set the same way. The presents come from root counter 1:
 507 less its count, at the console's lines a field (263, PAL 313), give
 the coming flip; the next one follows 525 lines on. The ticks take
 turns with slots 0..7 and 8..15.
@@ -282,8 +284,34 @@ turns with slots 0..7 and 8..15.
 - Driven with the GL renderer, two laps to the results, the replay and
   the next race: USA at 60 with Widescreen 16:9, Japan at 120 with 21:9,
   Europe at 100. At 120 every present is a new picture.
-- Not done: Real (FPS Unlock Type); the car's extra part (0x800297f4) is
-  drawn where the tick left it; the lap time shows the tick's.
+- Not done: the countdown's "GO!" and the lap time move with the ticks.
+
+### Why no Real
+
+Real would run the race's logic at the presented rate. The game has no
+timestep to change: the European version ticks the same 30 times a
+second with the same constants (a few timers apart), so there is
+nothing in it to copy. Every per-tick step would have to be halved by
+hand, and that cannot keep the game the same:
+
+- A car moves as one body: one speed (record +232), a heading (+238,
+  with +236 and the yaw rate at +234), and a step of half the speed
+  turned by the heading (0x80029760) added to the model's place
+  (0x800297b4). The four points are made from the place afterwards
+  (0x8002a014, 0x80029f6c), the heights from the ground (0x8003056c).
+- About twenty-five places step that state once a tick, most of them
+  integer decays by shifts (`x -= x >> 4`, `>> 19`) and steps of a
+  shifted speed. Two half steps in integers are not one full step, and
+  a decay has no exact half.
+- The car step draws from a table of 256 random numbers (0x800119c8,
+  0x800119f4) several times a tick, so twice the ticks would change
+  every opponent's and every car of the traffic's driving.
+
+So the race would not finish as the game's does. The stock game reads
+the pad just before its step, so a step on every other field (as Final
+Fantasy VII's Real does) would answer no sooner either. Interpolated
+shows nothing later than the game: a present between two flips shows
+the picture the game shows there or one part of the way to the next.
 
 ## Testing
 
