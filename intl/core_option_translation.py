@@ -524,6 +524,93 @@ def compact_tables(intl_text: str) -> str:
    return ''.join(out)
 
 
+def text_tables(intl_text: str) -> str:
+   """Writes each language's options, as compact_tables() leaves them, as
+   one string of text per option instead of a struct of pointers: every
+   pointer in the core is a relocation the loader applies at load, 32 bytes
+   of file in all, for text read once as the options are registered.
+
+   An option's text is its fields one after another, each ending in a NUL:
+   key, desc, desc_categorized, info, info_categorized (a field the
+   language leaves NULL is "\\1"), then value, label pairs, then an empty
+   string. The core reads it into that language's definitions
+   (core_options_build_local() in libretro_core_options.h).
+
+   :param intl_text: Content of 'libretro_core_options_intl.h' after
+                     compact_tables().
+   :return: The content in that form.
+   """
+   sections = re.split(r'(?m)^(?=/\* RETRO_LANGUAGE_\w+ \*/$)', intl_text)
+   out = []
+   for section in sections:
+      if not re.match(r'/\* RETRO_LANGUAGE_\w+ \*/', section):
+         out.append(section)
+         continue
+      defines = {m.group(1): m.group(2).strip() for m in
+                 re.finditer(r'(?m)^#define (\w+) (.*)$', section)}
+      lists = {}
+
+      def piece(token: str, field: bool) -> str:
+         value = defines.get(token, token)
+         if value == 'NULL':
+            if not field:
+               raise ValueError(f'a NULL value or label: {token}')
+            return '"\\1"'
+         if value == '""' and not field:
+            raise ValueError(f'an empty value or label: {token}')
+         return token
+
+      def take_list(list_match):
+         lines = []
+         for line in list_match.group(2).split('\n'):
+            if line.startswith('#'):
+               lines.append(line)
+               continue
+            line = line.strip()
+            if line == 'NULL':
+               continue
+            m = re.fullmatch(r'("(?:[^"\\]|\\.)*"), *(\w+|"(?:[^"\\]|\\.)*"),', line)
+            if not m:
+               raise ValueError(f'{list_match.group(1)}: unexpected pair {line!r}')
+            lines.append(f'      {piece(m.group(1), False)} "\\0" '
+                         f'{piece(m.group(2), False)} "\\0"')
+         lists[list_match.group(1)] = lines
+         return ''
+
+      section = re.sub(r'(?ms)^static const char \*const (option_defs_\w+_\d+)\[\] = \{\n(.*?)\n^\};\n?',
+                       take_list, section)
+
+      def table(table_match):
+         rows = []
+         for line in table_match.group(2).split('\n'):
+            if line.startswith('#'):
+               rows.append(line)
+               continue
+            line = line.strip()
+            if line == '{ NULL, NULL, NULL, NULL, NULL, NULL }':
+               continue
+            m = re.fullmatch(r'\{ BEETLE_OPT\((\w+)\), (\w+|"(?:[^"\\]|\\.)*"), (\w+), (\w+|"(?:[^"\\]|\\.)*"), (\w+), (\w+) \},', line)
+            if not m:
+               raise ValueError(f'{table_match.group(1)}: unexpected row {line!r}')
+            text = [f'   BEETLE_OPT_PREFIX "{m.group(1)}" "\\0"']
+            for field in m.group(2, 3, 4, 5):
+               text.append(f'      {piece(field, True)} "\\0"')
+            if m.group(6) != 'NULL':
+               text += lists[m.group(6)]
+            if text[-1].startswith('#'):
+               text.append('      ,')  # after a value only some builds have
+            else:
+               text[-1] += ','
+            rows += text
+         return '\n'.join([f'static const char *const {table_match.group(1)}[] = {{']
+                          + rows + ['   NULL', '};'])
+
+      section = re.sub(r'(?ms)^static const struct beetle_option_tr (option_defs_\w+)\[\] = \{\n(.*?)\n^\};',
+                       table, section)
+      out.append(section)
+   return ''.join(out)
+
+
 def get_crowdin_client(dir_path: str) -> str:
    """Makes sure the Crowdin CLI client is present. If it isn't, it is fetched & extracted.
 
@@ -650,22 +737,13 @@ def create_intl_file(intl_file_path: str, localisations_path: str, text: str, fi
              '#ifdef __cplusplus\n' \
              'extern "C" {\n' \
              '#endif\n\n' \
-             "/* One option's text in a language (compact_tables() in\n" \
-             " * intl/core_option_translation.py): labels is a NULL-ended list\n" \
-             " * of value, label pairs, or NULL */\n" \
-             "struct beetle_option_tr\n" \
-             "{\n" \
-             "   const char *key;\n" \
-             "   const char *desc;\n" \
-             "   const char *desc_categorized;\n" \
-             "   const char *info;\n" \
-             "   const char *info_categorized;\n" \
-             "   const char *const *labels;\n" \
-             "};\n\n" \
+             "/* A language's categories, and its options' text: one string per\n" \
+             " * option, NULL-ended (text_tables() in\n" \
+             " * intl/core_option_translation.py) */\n" \
              "struct beetle_options_tr\n" \
              "{\n" \
              "   struct retro_core_option_v2_category *categories;\n" \
-             "   const struct beetle_option_tr *definitions;\n" \
+             "   const char *const *definitions;\n" \
              "};\n\n"
 
 
@@ -752,7 +830,7 @@ def create_intl_file(intl_file_path: str, localisations_path: str, text: str, fi
    # only write to file, if there is anything worthwhile to write!
    if overwrite:
       with open(intl_file_path, 'w', encoding='utf-8') as intl:
-         intl.write(compact_tables(drop_untranslated(out_txt)) + '\n#ifdef __cplusplus\n'
+         intl.write(text_tables(compact_tables(drop_untranslated(out_txt))) + '\n#ifdef __cplusplus\n'
                               '}\n#endif\n'
                               '\n#endif')
    return

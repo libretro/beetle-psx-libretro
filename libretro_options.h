@@ -24,10 +24,13 @@
 #define MEDNAFEN_CORE_GEOMETRY_MAX_H 576
 #define MEDNAFEN_CORE_GEOMETRY_ASPECT_RATIO (4.0 / 3.0)
 
+/* BEETLE_OPT_PREFIX "x" is BEETLE_OPT(x) as a bare string literal, to
+ * join to others (libretro_core_options_intl.h) */
 #ifdef HAVE_HW
-#define BEETLE_OPT(_o) ("beetle_psx_hw_" # _o)
+#define BEETLE_OPT_PREFIX "beetle_psx_hw_"
 #else
-#define BEETLE_OPT(_o) ("beetle_psx_" # _o)
+#define BEETLE_OPT_PREFIX "beetle_psx_"
 #endif
+#define BEETLE_OPT(_o) (BEETLE_OPT_PREFIX # _o)
 
 #endif

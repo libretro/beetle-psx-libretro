@@ -2458,49 +2458,66 @@ const struct beetle_options_tr *options_intl[RETRO_LANGUAGE_LAST] = {
 */
 
 #ifndef HAVE_NO_LANGEXTRA
-/* The frontend's language's definitions, as the translation tables held
- * them before they were written compactly (compact_tables() in
- * intl/core_option_translation.py): the English definition of each
+/* The frontend's language's definitions: the English definition of each
  * option a language translates, with its text in that language, NULL
- * where it has none. Built once as the options are registered. */
+ * where it has none. Built once as the options are registered, from the
+ * language's text (text_tables() in intl/core_option_translation.py):
+ * per option its key, desc, desc_categorized, info and info_categorized,
+ * each ending in a NUL ("\1" for NULL), then value, label pairs, then an
+ * empty string. */
 static struct retro_core_option_v2_definition
       core_option_defs_local[sizeof(option_defs_us) / sizeof(option_defs_us[0])];
 static struct retro_core_options_v2 core_options_local;
 
+/* The next field of an option's text at *p */
+static const char *core_options_tr_field(const char **p)
+{
+   const char *field = *p;
+   *p += strlen(field) + 1;
+   return (field[0] == '\1' && !field[1]) ? NULL : field;
+}
+
 static struct retro_core_options_v2 *core_options_build_local(unsigned language)
 {
    const struct beetle_options_tr *tr;
-   const struct beetle_option_tr *t;
+   const char *const *t;
    size_t count = 0;
 
    if (language >= RETRO_LANGUAGE_LAST || !(tr = options_intl[language]))
       return NULL;
-   for (t = tr->definitions; t->key; t++)
+   for (t = tr->definitions; *t; t++)
    {
       struct retro_core_option_v2_definition *def;
+      const char *p     = *t;
+      const char *key   = core_options_tr_field(&p);
+      const char *pairs;
       size_t i, v;
 
       for (i = 0; option_defs_us[i].key; i++)
-         if (!strcmp(option_defs_us[i].key, t->key))
+         if (!strcmp(option_defs_us[i].key, key))
             break;
       if (!option_defs_us[i].key)
          continue;
       def                   = &core_option_defs_local[count++];
       *def                  = option_defs_us[i];
-      def->desc             = t->desc;
-      def->desc_categorized = t->desc_categorized;
-      def->info             = t->info;
-      def->info_categorized = t->info_categorized;
+      def->desc             = core_options_tr_field(&p);
+      def->desc_categorized = core_options_tr_field(&p);
+      def->info             = core_options_tr_field(&p);
+      def->info_categorized = core_options_tr_field(&p);
+      pairs                 = p;
       for (v = 0; def->values[v].value; v++)
       {
-         const char *const *pair = t->labels;
          def->values[v].label = NULL;
-         for (; pair && pair[0]; pair += 2)
-            if (!strcmp(pair[0], def->values[v].value))
+         for (p = pairs; *p; )
+         {
+            const char *value = core_options_tr_field(&p);
+            const char *label = core_options_tr_field(&p);
+            if (!strcmp(value, def->values[v].value))
             {
-               def->values[v].label = pair[1];
+               def->values[v].label = label;
                break;
             }
+         }
       }
    }
    memset(&core_option_defs_local[count], 0, sizeof(core_option_defs_local[count]));
