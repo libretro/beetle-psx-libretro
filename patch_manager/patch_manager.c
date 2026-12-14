@@ -1567,7 +1567,7 @@ static const patch_manager_patch_t burning_road_##v##_patches[] = { \
       COUNT(burning_road_fps_values), \
       COUNT(burning_road_##v##_fps_writes), \
       NULL, 0, 0, \
-      PATCH_MANAGER_STOCK_TIME | PATCH_MANAGER_FPS_TYPE, \
+      PATCH_MANAGER_STOCK_TIME, \
       burning_road_fps_values_pal, COUNT(burning_road_fps_values_pal), \
       NULL, \
       NULL, 0, \

@@ -192,10 +192,10 @@ numbers and a few timers.
 
 Interpolated, for all three versions: NTSC 59.83, 60, 119.65, 119.88 and
 120; PAL 49.76, 50, 75, 99.52 and 100 (the stock-time list the lane
-tests). The patch has `PATCH_MANAGER_STOCK_TIME` and
-`PATCH_MANAGER_FPS_TYPE`: the game keeps the console's own time, and
-the core's FPS Unlock Type option applies: Real runs as Interpolated
-for this game (see "Why no Real" below). Code in patch memory: `fps.S` (the
+tests). The patch has `PATCH_MANAGER_STOCK_TIME`: the game keeps the
+console's own time. It has no `PATCH_MANAGER_FPS_TYPE`, so the core
+shows no FPS Unlock Type option for this game: there is only
+Interpolated (see "Why no Real" below). Code in patch memory: `fps.S` (the
 entry) and `fps.c` (the builder), built per version by `generate.py`
 (code at 0x80840000, the kept registers at 0x80848000, the state at
 0x80830000 with the two ticks' sets 0x400 after it, the stack below

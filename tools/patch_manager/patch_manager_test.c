@@ -5097,6 +5097,16 @@ static int fps_type_mode(void)
       check(!patch_manager_has_fps_type(&none),
             "without a flagged patch there is no type option");
    }
+   /* Burning Road has only Interpolated (patch_manager/burning_road/
+    * README.md, "Why no Real"): no type option */
+   for (i = 0; i < 3; i++)
+   {
+      static const char *const br[] = {"SLUS-00324", "SLES-00345",
+         "SLPS-00518"};
+      const patch_manager_game_t *g = patch_manager_find(br[i]);
+      check(g && !patch_manager_has_fps_type(g),
+            "Burning Road has no FPS Unlock Type option");
+   }
    check(lane != NULL, "the lane has patches");
    for (i = 0; lane && i < lane->num_patches; i++)
       if (lane->patches[i].flags & PATCH_MANAGER_FPS_TYPE)
