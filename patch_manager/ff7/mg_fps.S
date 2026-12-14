@@ -101,14 +101,19 @@ mg_entry_cd_vsync:
 	.text
 #define CD_DRAW   0x800b9668
 #define SB_EXEC   0x800aae98
-#define CH_BONES  0x800af11c
-#define GB_LAST   0x800ab738
+#define CH_BONES  (0x800af11c + GBP)
+#ifdef MG_PAL
+#define GBP 0x14
+#else
+#define GBP 0
+#endif
+#define GB_LAST   (0x800ab738 + GBP)
 #ifdef MG_PAL
 #define GB_VSYNC  (0x8003cedc - 0x134)
 #else
 #define GB_VSYNC  0x8003cedc
 #endif
-#define GB_MODEL  0x800b12b0
+#define GB_MODEL  (0x800b12b0 + GBP)
 #define GB_OBJECT 0x800a2adc
 
 /* every register but $zero/$ra kept at mg_regs (hi/lo after), $ra the
@@ -246,19 +251,19 @@ mg_ch_bones:
 /* A rider's part drawn: kept (mg_gb_keep_part, free code) and drawn by
  * the game's routine as called */
 mg_gb_part1:
-	ENTER(0x800a97f0)
+	ENTER(0x800a97f0 + GBP)
 	b	mg_gb_part
 	nop
 mg_gb_part2:
-	ENTER(0x800a9c3c)
+	ENTER(0x800a9c3c + GBP)
 	b	mg_gb_part
 	nop
 mg_gb_part3:
-	ENTER(0x800a9dd0)
+	ENTER(0x800a9dd0 + GBP)
 	b	mg_gb_part
 	nop
 mg_gb_part4:
-	ENTER(0x800b059c)
+	ENTER(0x800b059c + GBP)
 mg_gb_part:
 	lui	$sp, %hi(mg_stack)
 	jal	mg_gb_keep_part
@@ -269,7 +274,7 @@ mg_gb_part:
 /* A body drawn: the GTE as the game draws it kept (mg_gb_keep_model, free
  * code), then the game's routine as called */
 mg_gb_model:
-	ENTER(0x800afe54)
+	ENTER(0x800afe54 + GBP)
 	lui	$sp, %hi(mg_stack)
 	jal	mg_gb_keep_model
 	addiu	$sp, $sp, %lo(mg_stack)

@@ -30,6 +30,14 @@ typedef unsigned char u8;
 
 #include "mg_addr.h"
 
+/* this module's addresses on a PAL disc: its code has 5 words
+ * more before them */
+#ifdef MG_PAL
+#define MG_A(a) ((a) < 0x800a19fcu ? (a) : (a) + 0x14u)
+#else
+#define MG_A(a) (a)
+#endif
+
 #ifndef FF_FPS_STATE
 #error "FF_FPS_STATE: the field part's state, whose first word is the setting"
 #endif
@@ -62,18 +70,18 @@ void mg_gte_rt_put(const u32 *from);
 #define ClearOTag(a, n)        GAME(MG_K(0x80044244u), a, n, 0, 0)
 
 /* the race's */
-#define BG_DRAW      0x800a2984u   /* the background (scratchpad stack) */
-#define COURSE_DRAW  0x800a2afcu   /* the course (scratchpad stack) */
-#define MODEL_DRAW   0x800ae534u
-#define HUD_DRAW     0x800a8ae8u   /* the display (scratchpad stack) */
-#define BUF          (*(volatile u32 *)0x800f5074)
-#define QUEUED       (*(volatile s32 *)0x800f5078)
-#define QUEUE(i)     (*(volatile u32 *)(0x800f50a0u + 4u * (u32)(i)))
-#define TICKS        (*(volatile u32 *)0x800b7538)
-#define CAMERA       ((volatile u32 *)0x800b7544)
-#define COURSES      (*(volatile u32 *)0x800b7500)
-#define LEADER       (*(volatile s32 *)0x800b753c)
-#define BIRD(i)      (0x800b75ccu + (u32)(i) * 0xa4u)
+#define BG_DRAW      MG_A(0x800a2984u)   /* the background (scratchpad stack) */
+#define COURSE_DRAW  MG_A(0x800a2afcu)   /* the course (scratchpad stack) */
+#define MODEL_DRAW   MG_A(0x800ae534u)
+#define HUD_DRAW     MG_A(0x800a8ae8u)   /* the display (scratchpad stack) */
+#define BUF          (*(volatile u32 *)MG_A(0x800f5074))
+#define QUEUED       (*(volatile s32 *)MG_A(0x800f5078))
+#define QUEUE(i)     (*(volatile u32 *)(MG_A(0x800f50a0u) + 4u * (u32)(i)))
+#define TICKS        (*(volatile u32 *)MG_A(0x800b7538))
+#define CAMERA       ((volatile u32 *)MG_A(0x800b7544))
+#define COURSES      (*(volatile u32 *)MG_A(0x800b7500))
+#define LEADER       (*(volatile s32 *)MG_A(0x800b753c))
+#define BIRD(i)      (MG_A(0x800b75ccu) + (u32)(i) * 0xa4u)
 #define DRAWENV(b)   ((b) + 0x1ea70u)
 
 #define CH_MAGIC     0x4d474331u /* "MGC1" */

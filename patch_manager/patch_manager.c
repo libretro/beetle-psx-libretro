@@ -652,9 +652,20 @@ static const patch_manager_write_t scus94163_world_writes[] = {
 
 };
 
-/* The same on a PAL disc (SCES-00867/8/9): the modules' code is the same
- * and at the same addresses for these two, the jal words the sites held
+/* The same on a PAL disc (SCES-00867, 10867, 20867) for the motorcycle, the chocobo
+ * race and Fort Condor: the modules' code is the same (the first two have 5
+ * words more from one place on, which the guest's addresses follow), the jal words the sites held
  * are the PAL executable's own (its kernel is 0x134 bytes lower) */
+static const patch_manager_write_t scus94163_pal_gbike_writes[] = {
+   {0x800A0278u, MG_GB_LAST,  0x0C02ADD3u},
+   {0x800A0288u, MG_GB_VSYNC, 0x0C00F36Au},
+   {0x800A97FCu, MG_GB_PART1, 0x0C028AB7u},
+   {0x800A9C48u, MG_GB_PART2, 0x0C028AB7u},
+   {0x800A9DDCu, MG_GB_PART3, 0x0C028AB7u},
+   {0x800B05A8u, MG_GB_PART4, 0x0C028AB7u},
+   {0x800AFE60u, MG_GB_MODEL, 0x0C02C4B1u}
+};
+
 static const patch_manager_write_t scus94163_pal_chocobo_writes[] = {
    {0x800A0C80u, MG_CH_WAIT,   0x0C00F36Au},
    {0x800A07F0u, MG_CH_BONES1, 0x0C02BC4Cu},
@@ -688,6 +699,8 @@ static const patch_manager_group_t scus94163_fps_groups[] = {
 #define FF_GROUPS scus94163_fps_groups, COUNT(scus94163_fps_groups)
 
 static const patch_manager_group_t scus94163_pal_fps_groups[] = {
+   {scus94163_pal_gbike_writes, COUNT(scus94163_pal_gbike_writes),
+      {0u, 0u}, mg_code_pal, MG_CODE, COUNT(mg_code_pal)},
    {scus94163_pal_chocobo_writes, COUNT(scus94163_pal_chocobo_writes),
       {0u, 0u}, mg_code_pal, MG_CODE, COUNT(mg_code_pal)},
    {scus94163_pal_condor_writes, COUNT(scus94163_pal_condor_writes),
@@ -1784,10 +1797,12 @@ static const patch_manager_game_t patch_manager_games[] = {
     * SCUS_941.63) and the same modules, so the same patch */
    {"SCUS-94164", scus94163_patches, COUNT(scus94163_patches)},
    {"SCUS-94165", scus94163_patches, COUNT(scus94163_patches)},
-   /* the European disc's three */
+   /* the European discs: 1 is SCES_008.67 (checked); 2 and 3 are
+    * SCES-10867 and SCES-20867, the executable assumed byte for byte the
+    * first's as the American discs' are */
    {"SCES-00867", scus94163_pal_patches, COUNT(scus94163_pal_patches)},
-   {"SCES-00868", scus94163_pal_patches, COUNT(scus94163_pal_patches)},
-   {"SCES-00869", scus94163_pal_patches, COUNT(scus94163_pal_patches)}
+   {"SCES-10867", scus94163_pal_patches, COUNT(scus94163_pal_patches)},
+   {"SCES-20867", scus94163_pal_patches, COUNT(scus94163_pal_patches)}
 };
 
 #define PATCH_MANAGER_MAX_PATCHES 8

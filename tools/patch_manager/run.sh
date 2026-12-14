@@ -71,7 +71,7 @@ done
 "$HOST" fpstype || fail=1
 # the European disc's three serials: the patches (the core's own run is
 # the NTSC rates')
-for serial in SCES-00867 SCES-00868 SCES-00869; do
+for serial in SCES-00867 SCES-10867 SCES-20867; do
    "$HOST" unit "$serial" || fail=1
 done
 # patch memory, which is the same for every game with patches

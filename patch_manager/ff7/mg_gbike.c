@@ -43,6 +43,14 @@ typedef unsigned char u8;
 
 #include "mg_addr.h"
 
+/* this module's addresses on a PAL disc: its code has 5 words
+ * more before them */
+#ifdef MG_PAL
+#define MG_A(a) ((a) < 0x800a3850u ? (a) : (a) + 0x14u)
+#else
+#define MG_A(a) (a)
+#endif
+
 #ifndef FF_FPS_STATE
 #error "FF_FPS_STATE: the field part's state, whose first word is the setting"
 #endif
@@ -76,14 +84,14 @@ void mg_gte_put(const u32 *from);
 #define ClearOTag(a, n)        GAME(MG_K(0x80044244u), a, n, 0, 0)
 
 /* the motorcycle's */
-#define GB_BUF       (*(volatile u32 *)0x80110a90)
-#define GB_VIEW_POS  ((volatile s32 *)0x800b41c8)
-#define GB_VIEW_MAT  (*(volatile u32 *)0x801163e8)
-#define GB_HUD_MODE  (*(volatile u8 *)0x800bc4d4)
-#define GB_MESSAGE   (*(volatile u8 *)0x800bc4dc)
-#define GB_NO_PARENT 0x8010eb90u
-#define GB_OBJECT    0x800a2adcu
-#define GB_MODEL_DRAW 0x800b12b0u
+#define GB_BUF       (*(volatile u32 *)MG_A(0x80110a90))
+#define GB_VIEW_POS  ((volatile s32 *)MG_A(0x800b41c8))
+#define GB_VIEW_MAT  (*(volatile u32 *)MG_A(0x801163e8))
+#define GB_HUD_MODE  (*(volatile u8 *)MG_A(0x800bc4d4))
+#define GB_MESSAGE   (*(volatile u8 *)MG_A(0x800bc4dc))
+#define GB_NO_PARENT MG_A(0x8010eb90u)
+#define GB_OBJECT    MG_A(0x800a2adcu)
+#define GB_MODEL_DRAW MG_A(0x800b12b0u)
 
 #define MG_MAGIC     0x4d474231u /* "MGB1" */
 #define MG_GAP       8           /* fields between two waits that are still
@@ -101,9 +109,9 @@ void mg_gte_put(const u32 *from);
  * it works the view's out in; kept before it runs, put back for the
  * pictures between (address, words) */
 static const u32 mg_last_at[][2] = {
-   {0x800b41c8u, 0x58 / 4}, {0x800bd558u, 0x38 / 4},
-   {0x8010ea2cu, 0x258 / 4}, {0x8010fd40u, 0x40 / 4},
-   {0x80110bc4u, 0x1c / 4}
+   {MG_A(0x800b41c8u), 0x58 / 4}, {MG_A(0x800bd558u), 0x38 / 4},
+   {MG_A(0x8010ea2cu), 0x258 / 4}, {MG_A(0x8010fd40u), 0x40 / 4},
+   {MG_A(0x80110bc4u), 0x1c / 4}
 };
 #define MG_LAST_WORDS ((0x58 + 0x38 + 0x258 + 0x40 + 0x1c) / 4)
 
@@ -366,7 +374,7 @@ void mg_gb_keep_part(void)
    p->obj = obj;
    p->a2 = r[6];
    p->a3 = r[7];
-   p->effect = r[31] == 0x800b059cu;
+   p->effect = r[31] == MG_A(0x800b059cu);
    mg_gte_get(p->gte);
    mg_copy(p->m, (const volatile u32 *)(obj + 4), 8);
    parent = *(volatile u32 *)(obj + 0x24);
@@ -465,7 +473,7 @@ static u32 mg_between(u32 k, u32 f)
    ClearOTag(buf + 0x98, 0x1000);
    ClearOTag(buf + 0x5038, 0x14);
    ClearOTag(buf + 0x70, 0xa);
-   GAME(0x800a3aa0u, buf + 0x5088, 0, 0, 0);
+   GAME(MG_A(0x800a3aa0u), buf + 0x5088, 0, 0, 0);
    /* the riders: their parts, then the bodies (0x800AFC28's last loop) */
    mg_between_parts(buf, f, 0);
    for (i = 0; i < sb->models; i++)
@@ -474,14 +482,14 @@ static u32 mg_between(u32 k, u32 f)
       GAME(GB_MODEL_DRAW, sb->model[i].entry, 0, 0, 0);
    }
    if (GB_MESSAGE)
-      GB_MESSAGE = (u8)GAME(0x800ae6b4u, buf, 0, 0, 0);
-   GAME(0x800a057cu, buf, 0, 0, 0);
-   GAME(0x800ad47cu, buf, 0, 0, 0);
+      GB_MESSAGE = (u8)GAME(MG_A(0x800ae6b4u), buf, 0, 0, 0);
+   GAME(MG_A(0x800a057cu), buf, 0, 0, 0);
+   GAME(MG_A(0x800ad47cu), buf, 0, 0, 0);
    mg_between_parts(buf, f, 1);
    if (GB_HUD_MODE == 1)
-      GAME(0x800a34a4u, buf, 0, 0, 0);
+      GAME(MG_A(0x800a34a4u), buf, 0, 0, 0);
    else
-      GAME(0x800aeb88u, buf, 0, 0, 0);
+      GAME(MG_A(0x800aeb88u), buf, 0, 0, 0);
    /* the present */
    mg.pic_y = (u32)env[1] >= 240 ? 240 : 0;
    if (!mg_req(PIC_SAVE, (k & 3) | (mg.builds & 1) << 2, 0, mg.pic_y,
