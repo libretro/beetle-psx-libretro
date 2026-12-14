@@ -40,38 +40,38 @@ typedef unsigned short u16;
 typedef short s16;
 typedef unsigned char u8;
 
-#define VSync       ((s32 (*)(s32))0x8004e824)
-#define ClearOTag   ((void (*)(u32, u32))0x800418bc)
-#define GalaxianGame ((void (*)(void))0x8002d2b0)
-#define PutDrawEnv  ((void (*)(u32))0x80041ab8)
-#define DrawOTag    ((void (*)(u32))0x80041a48)
-#define DrawSync    ((s32 (*)(s32))0x80041538)
-#define PutDispEnv  ((void (*)(u32))0x80041c10)
+#define VSync       ((s32 (*)(s32))RRA_VSYNC)
+#define ClearOTag   ((void (*)(u32, u32))RRA_CLEAROTAG)
+#define GalaxianGame ((void (*)(void))RRA_GALAXIANGAME)
+#define PutDrawEnv  ((void (*)(u32))RRA_PUTDRAWENV)
+#define DrawOTag    ((void (*)(u32))RRA_DRAWOTAG)
+#define DrawSync    ((s32 (*)(s32))RRA_DRAWSYNC)
+#define PutDispEnv  ((void (*)(u32))RRA_PUTDISPENV)
 
-#define VCOUNT      (*(volatile s32 *)0x8007961c)
-#define VSYNC_V     (*(s32 *)0x80079660)
-#define VSYNC_H     (*(u32 *)0x8007965c)
+#define VCOUNT      (*(volatile s32 *)RRA_VCOUNT)
+#define VSYNC_V     (*(s32 *)RRA_VSYNC_V)
+#define VSYNC_H     (*(u32 *)RRA_VSYNC_H)
 #define GPUSTAT     (*(volatile u32 *)0x1f801814)
 #define HCOUNT      (*(volatile u32 *)0x1f801110)
 /* PATCH_MANAGER_IDLE_PORT of patch_manager.h */
 #define IDLE        (*(volatile u32 *)0x1f802060)
-#define FRAME_BUF   (*(u32 *)0x80130ea4)
+#define FRAME_BUF   (*(u32 *)RRA_FRAME_BUF)
 #define PRIM_NEXT   (*(u32 *)0x1f800000)
-#define RACE_PAUSED (*(u16 *)0x801db000)
-#define GAL         (*(u32 *)0x80176920)
-#define GAL_COUNT   (*(u32 *)0x80130f0c)
-#define GAL_BUFFER  (*(u32 *)0x801daf98)
-#define GAL_CLEAR   (*(u16 *)0x801d6dfc)
-#define GAL_FB(i)   (0x80131114u + (u32)(i) * 0x22bf4u)
+#define RACE_PAUSED (*(u16 *)RRA_RACE_PAUSED)
+#define GAL         (*(u32 *)RRA_GAL)
+#define GAL_COUNT   (*(u32 *)RRA_GAL_COUNT)
+#define GAL_BUFFER  (*(u32 *)RRA_GAL_BUFFER)
+#define GAL_CLEAR   (*(u16 *)RRA_GAL_CLEAR)
+#define GAL_FB(i)   (RRA_FRAME0 + (u32)(i) * 0x22bf4u)
 #define GAL_STARS   256
 #define GAL_ENEMIES 14
 #define GAL_SHOTS   8
 
 /* rr_fps.c's: struct rr_fps's n and half, struct rr_galaxian's drawing
  * (build.sh checks where rr and rr_gal are) */
-#define RR_N        (*(u32 *)0x801f8000)
-#define RR_HALF     (*(u32 *)0x801f800c)
-#define RR_DRAWING  (*(u32 *)0x801f9004)
+#define RR_N        (*(u32 *)RRA_FPS_STATE)
+#define RR_HALF     (*(u32 *)(RRA_FPS_STATE + 0xc))
+#define RR_DRAWING  (*(u32 *)(RRA_FPS_STATE + 0x1004))
 
 /* What the tick before left, and whether it is that */
 struct rr_shots

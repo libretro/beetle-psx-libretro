@@ -5,7 +5,7 @@ SECTIONS
     * old_code_addresses in patch_manager.h. Nothing the game does from
     * power-on, its loading and the game it plays meanwhile included,
     * touches 0x801edb40 to 0x801ffb18 */
-   . = 0x801f8000;
+   . = RRA_FPS_STATE;
    .state : { rr = .; . += 0x1000; rr_gal = .; . += 0x100; }
    .text : { *(.text.entry) *(.text*) *(.rodata*) *(.data*) }
    /DISCARD/ : { *(.reginfo) *(.MIPS.abiflags) *(.pdr) *(.comment) *(.gnu.attributes) *(.mdebug*) *(.note*) *(.eh_frame*) }

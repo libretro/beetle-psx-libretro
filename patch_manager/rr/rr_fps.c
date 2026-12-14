@@ -22,75 +22,75 @@ typedef int s32;
 typedef unsigned short u16;
 typedef short s16;
 
-#define VSync       ((s32 (*)(s32))0x8004e824)
-#define PadRead     ((void (*)(void))0x8002e0bc)
-#define CdTick      ((void (*)(void))0x8003a07c)
-#define SoundTick   ((void (*)(void))0x8003a7f8)
-#define ClearOTag   ((void (*)(u32, u32))0x800418bc)
-#define RaceSigns   ((void (*)(u32))0x8002952c)
-#define ViewMatrix  ((void (*)(void))0x80017f84)
-#define CarDraw     ((void (*)(u32, u32))0x80020bb0)
-#define RotateY     ((void (*)(u32, s32))0x80017eac)
-#define Sine        ((s32 (*)(s32))0x80048e54)
-#define RaceHud     ((void (*)(void))0x8001a9a4)
-#define TrackDraw    ((void (*)(void))0x800125e0)
-#define RoadsideDraw ((void (*)(void))0x80015b90)
-#define SceneryDraw  ((void (*)(void))0x800129e0)
-#define LeaderDraw   ((void (*)(void))0x8002559c)
-#define EffectsDraw  ((void (*)(void))0x80018358)
-#define DemoTitles   ((void (*)(void))0x8002ab18)
-#define ReplayResult ((void (*)(u32))0x80029e10)
-#define ScreenFade   ((void (*)(s32, u32))0x8002a100)
-#define TimeUpText   ((void (*)(s32))0x80029a5c)
-#define CarsDraw     ((void (*)(void))0x80025528)
-#define Credits      ((void (*)(u32))0x8003f5c0)
-#define Window       ((u32 (*)(u32, u32, s32, s32))0x800292e8)
-#define FacesBack    ((u32 (*)(u32))0x8001abb4)
-#define BackSign     ((void (*)(s32))0x80029920)
-#define RotateX     ((void (*)(u32, s32))0x80017e40)
-#define Stream      ((void (*)(void))0x80037a40)
-#define NameRing    ((void (*)(void))0x8003b65c)
-#define NameBack    ((void (*)(void))0x80019334)
-#define RaceHandler   0x800143ccu
-#define NameHandler   0x8003bc4cu
-#define DemoHandler   0x8002ae20u
-#define ReplayHandler 0x8002b074u
-#define EndingHandler 0x8003f6b8u
+#define VSync       ((s32 (*)(s32))RRA_VSYNC)
+#define PadRead     ((void (*)(void))RRA_PADREAD)
+#define CdTick      ((void (*)(void))RRA_CDTICK)
+#define SoundTick   ((void (*)(void))RRA_SOUNDTICK)
+#define ClearOTag   ((void (*)(u32, u32))RRA_CLEAROTAG)
+#define RaceSigns   ((void (*)(u32))RRA_RACESIGNS)
+#define ViewMatrix  ((void (*)(void))RRA_VIEWMATRIX)
+#define CarDraw     ((void (*)(u32, u32))RRA_CARDRAW)
+#define RotateY     ((void (*)(u32, s32))RRA_ROTATEY)
+#define Sine        ((s32 (*)(s32))RRA_SINE)
+#define RaceHud     ((void (*)(void))RRA_RACEHUD)
+#define TrackDraw    ((void (*)(void))RRA_TRACKDRAW)
+#define RoadsideDraw ((void (*)(void))RRA_ROADSIDEDRAW)
+#define SceneryDraw  ((void (*)(void))RRA_SCENERYDRAW)
+#define LeaderDraw   ((void (*)(void))RRA_LEADERDRAW)
+#define EffectsDraw  ((void (*)(void))RRA_EFFECTSDRAW)
+#define DemoTitles   ((void (*)(void))RRA_DEMOTITLES)
+#define ReplayResult ((void (*)(u32))RRA_REPLAYRESULT)
+#define ScreenFade   ((void (*)(s32, u32))RRA_SCREENFADE)
+#define TimeUpText   ((void (*)(s32))RRA_TIMEUPTEXT)
+#define CarsDraw     ((void (*)(void))RRA_CARSDRAW)
+#define Credits      ((void (*)(u32))RRA_CREDITS)
+#define Window       ((u32 (*)(u32, u32, s32, s32))RRA_WINDOW)
+#define FacesBack    ((u32 (*)(u32))RRA_FACESBACK)
+#define BackSign     ((void (*)(s32))RRA_BACKSIGN)
+#define RotateX     ((void (*)(u32, s32))RRA_ROTATEX)
+#define Stream      ((void (*)(void))RRA_STREAM)
+#define NameRing    ((void (*)(void))RRA_NAMERING)
+#define NameBack    ((void (*)(void))RRA_NAMEBACK)
+#define RaceHandler   RRA_RACEHANDLER
+#define NameHandler   RRA_NAMEHANDLER
+#define DemoHandler   RRA_DEMOHANDLER
+#define ReplayHandler RRA_REPLAYHANDLER
+#define EndingHandler RRA_ENDINGHANDLER
 
-#define VCOUNT      (*(volatile s32 *)0x8007961c)
-#define VSYNC_V     (*(s32 *)0x80079660)
-#define VSYNC_H     (*(u32 *)0x8007965c)
+#define VCOUNT      (*(volatile s32 *)RRA_VCOUNT)
+#define VSYNC_V     (*(s32 *)RRA_VSYNC_V)
+#define VSYNC_H     (*(u32 *)RRA_VSYNC_H)
 #define GPUSTAT     (*(volatile u32 *)0x1f801814)
 #define HCOUNT      (*(volatile u32 *)0x1f801110)
 /* PATCH_MANAGER_IDLE_PORT of patch_manager.h */
 #define IDLE        (*(volatile u32 *)0x1f802060)
-#define FRAME_WAIT  (*(u16 *)0x80130cf0)
-#define FRAME_BUF   (*(u32 *)0x80130ea4)
+#define FRAME_WAIT  (*(u16 *)RRA_FRAME_WAIT)
+#define FRAME_BUF   (*(u32 *)RRA_FRAME_BUF)
 #define OT_END      (*(u32 *)0x1f800038)
 #define PRIM_NEXT   (*(u32 *)0x1f800000)
-#define GAME_MODE   (*(u16 *)0x801d6d28)
-#define RACE_PAUSED (*(u16 *)0x801db000)
-#define RACE_STATE  (*(s16 *)0x801dcb7c)
-#define RACE_FRAME  (*(u16 *)0x80176ae4)
-#define VIEW         ((s32 *)0x801dcb84)
-#define TRACK_MIRROR (*(s16 *)0x80176bf8)
-#define VIEW_MODE   (*(u32 *)0x800803bc)
-#define VIEW_CAR    (*(u32 *)0x80080180)
-#define PLAYER_RANK (*(s16 *)0x80080260)
-#define RACE_END    (*(s32 *)0x801dae2c)
-#define FADE_WHITE  (*(s32 *)0x801dbbac)
+#define GAME_MODE   (*(u16 *)RRA_GAME_MODE)
+#define RACE_PAUSED (*(u16 *)RRA_RACE_PAUSED)
+#define RACE_STATE  (*(s16 *)RRA_RACE_STATE)
+#define RACE_FRAME  (*(u16 *)RRA_RACE_FRAME)
+#define VIEW         ((s32 *)RRA_VIEW)
+#define TRACK_MIRROR (*(s16 *)RRA_TRACK_MIRROR)
+#define VIEW_MODE   (*(u32 *)RRA_VIEW_MODE)
+#define VIEW_CAR    (*(u32 *)RRA_VIEW_CAR)
+#define PLAYER_RANK (*(s16 *)RRA_PLAYER_RANK)
+#define RACE_END    (*(s32 *)RRA_RACE_END)
+#define FADE_WHITE  (*(s32 *)RRA_FADE_WHITE)
 #define PLAYER_B4   (*(s32 *)(PLAYER + 0xb4))
-#define REPLAY_END  (*(s32 *)0x801db020)
-#define REPLAY_WON  (*(s32 *)0x80130e8c)
+#define REPLAY_END  (*(s32 *)RRA_REPLAY_END)
+#define REPLAY_WON  (*(s32 *)RRA_REPLAY_WON)
 
 /* the screen a record's name is put in on: the angle its ring of letters
  * is turned to, forty letters of 0x100, and what counts its leaving */
-#define NAME_RING   (*(s32 *)0x801d6e0c)
-#define NAME_LEAVES (*(s32 *)0x80176904)
+#define NAME_RING   (*(s32 *)RRA_NAME_RING)
+#define NAME_LEAVES (*(s32 *)RRA_NAME_LEAVES)
 #define RING_TURN   0x2800
 
-#define PLAYER      0x80080194u
-#define CARS        0x801ece34u
+#define PLAYER      RRA_PLAYER
+#define CARS        RRA_CARS
 #define CAR_SIZE    0x114u
 #define NUM_CARS    12
 #define NUM_OBJS    (NUM_CARS + 1)
@@ -109,12 +109,12 @@ typedef short s16;
 static u32 rr_flyer_place(u32 i)
 {
    if (i == 0)
-      return 0x801db910u;
+      return RRA_FLY0;
    if (i == 1)
-      return 0x801d6dc4u;
+      return RRA_FLY1;
    if (i < 10)
-      return 0x801db98cu + (i - 2) * 0x34u;
-   return 0x801db7b0u + (i - 10) * 0x38u;
+      return RRA_FLY2 + (i - 2) * 0x34u;
+   return RRA_FLY10 + (i - 10) * 0x38u;
 }
 
 /* How far from its place the j-th angle of flyer i is, 0 for none */
@@ -139,8 +139,8 @@ struct rr_span
 /* What of the course is in sight, and what the gauges and the models
  * work in */
 static const struct rr_span rr_draw_spans[] = {
-   {0x801db060, 256}, {0x801dbb2c, 32}, {0x80070a34, 2}, {0x8007f0f4, 3},
-   {0x801ecd60, 5}
+   {RRA_LIST, 256}, {RRA_ROWS, 32}, {RRA_SPAN3, 2}, {RRA_SPAN4, 3},
+   {RRA_VIEWS16, 5}
 };
 #define DRAW_WORDS 298
 
@@ -196,16 +196,16 @@ void rr_draw_scene(void);
  * ship's place at +0xc10, its shot's at +0xc14, fourteen enemies of eight
  * bytes from +0xc1c (two of state, then place) and eight enemy shots of
  * six from +0xc8c; in quarter pixels */
-#define GAL         (*(u32 *)0x80176920)
-#define GAL_COUNT   (*(u32 *)0x80130f0c)
-#define GAL_BUFFER  (*(u32 *)0x801daf98)
-#define GalaxianGame ((void (*)(void))0x8002d2b0)
-#define Rand        ((s32 (*)(void))0x80040fb0)
-#define PutDrawEnv  ((void (*)(u32))0x80041ab8)
-#define DrawOTag    ((void (*)(u32))0x80041a48)
-#define DrawSync    ((s32 (*)(s32))0x80041538)
-#define PutDispEnv  ((void (*)(u32))0x80041c10)
-#define GAL_FB(i)   (0x80131114u + (u32)(i) * 0x22bf4u)
+#define GAL         (*(u32 *)RRA_GAL)
+#define GAL_COUNT   (*(u32 *)RRA_GAL_COUNT)
+#define GAL_BUFFER  (*(u32 *)RRA_GAL_BUFFER)
+#define GalaxianGame ((void (*)(void))RRA_GALAXIANGAME)
+#define Rand        ((s32 (*)(void))RRA_RAND)
+#define PutDrawEnv  ((void (*)(u32))RRA_PUTDRAWENV)
+#define DrawOTag    ((void (*)(u32))RRA_DRAWOTAG)
+#define DrawSync    ((s32 (*)(s32))RRA_DRAWSYNC)
+#define PutDispEnv  ((void (*)(u32))RRA_PUTDISPENV)
+#define GAL_FB(i)   (RRA_FRAME0 + (u32)(i) * 0x22bf4u)
 #define GAL_STARS   256
 #define GAL_ENEMIES 14
 #define GAL_SHOTS   8
@@ -705,7 +705,7 @@ static void rr_gal_between(u32 from, u32 to)
    u32 fb    = GAL_FB(from);
    u32 g     = GAL;
    u16 pause = RACE_PAUSED;
-   u16 ship  = *(u16 *)0x801d6dfc;
+   u16 ship  = *(u16 *)RRA_GAL_CLEAR;
    u16 fade  = *(u16 *)(g + 0xcbe);
    s16 keep[GAL_THINGS][2];
    s16 *star;
@@ -747,7 +747,7 @@ static void rr_gal_between(u32 from, u32 to)
       p[0] = keep[i][0];
       p[1] = keep[i][1];
    }
-   *(u16 *)0x801d6dfc   = ship;
+   *(u16 *)RRA_GAL_CLEAR   = ship;
    *(u16 *)(g + 0xcbe) = fade;
 }
 

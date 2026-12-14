@@ -261,7 +261,8 @@ options only while a disc that has patches is loaded.
 - **Guest code is built into a header.** A patch's code is C and assembly
   under `patch_manager/<serial>/`, built for the R3000 by its `build.sh`
   into a header kept in the tree; the core's build needs no cross
-  compiler.
+  compiler. A game with several versions keeps them in one directory
+  named for the game (Ridge Racer's in `patch_manager/rr/`).
 
 ## Tests
 

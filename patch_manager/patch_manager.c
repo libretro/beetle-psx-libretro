@@ -34,7 +34,7 @@
  * console's vertical blank is at 60, 90 or 120 a second and the race, and
  * the race the title screen gives way to, is drawn at each one: the cars
  * and the view in between where a tick found them and where it left them.
- * scus94300/rr_fps.c is the code and says how. The game's ticks, the pad
+ * rr/rr_fps.c is the code and says how. The game's ticks, the pad
  * they read and all they count are the game's own, as often as they ever
  * were.
  *
@@ -50,8 +50,8 @@
  * A tick's own work and a picture have to fit one vertical blank, where
  * the console had two fields for them, and the GPU draws as many pictures
  * a tick as the rate has: hence the clocks. */
-#include "scus94300/rr_fps_code.h"
-#include "scus94300/rr_gal_code.h"
+#include "rr/rr_fps_code.h"
+#include "rr/rr_gal_code.h"
 
 #define RR_VSYNC    JAL(RR_FPS_CODE + 0x00)
 #define RR_WAIT     JAL(RR_FPS_CODE + 0x08)
@@ -187,13 +187,13 @@ static const patch_manager_shared_t *const scus94300_shared[] = {
  * fan of cells before the camera and draws those in its zone of the
  * course and the next and the one before; with the option the fan is
  * twice as deep and the zones reach further, the cells past the game's
- * list of 64 drawn after it by the same passes. scus94300/rr_gfx.c is the
+ * list of 64 drawn after it by the same passes. rr/rr_gfx.c is the
  * code and says how. The writes: the two calls of the routine that makes
  * the list (in the race's handler and in the routine the title screen's
  * race, the replays and FPS Unlock's pictures draw with), and the far
  * colour's call that follows the passes in each. FPS Unlock's words are
  * left alone: the passes are called through them */
-#include "scus94300/rr_gfx_code.h"
+#include "rr/rr_gfx_code.h"
 
 /* j to an address in the game's segment */
 #define J(a) (0x08000000u | (((a) & 0x0FFFFFFFu) >> 2))
@@ -213,7 +213,7 @@ static const patch_manager_write_t scus94300_gfx_writes[] = {
    {0x80021034u, 0x28624A00u, 0x28622500u},
    /* the shift of a depth to its place in the ordering table, which in
     * the far block leaves out what the game draws itself
-    * (scus94300/rr_gfx_cull.S) */
+    * (rr/rr_gfx_cull.S) */
    {0x800343B0u, J(RR_GFX_CULL_800343B0), 0x00529007u},
    {0x800347C0u, J(RR_GFX_CULL_800347C0), 0x00529007u},
    {0x80034980u, J(RR_GFX_CULL_80034980), 0x00621007u},

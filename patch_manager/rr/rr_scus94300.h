@@ -1,0 +1,146 @@
+/* Ridge Racer (USA), SCUS-94300: the game's addresses the Ridge Racer patches use. Plain
+ * numbers: the C code and the assembly both include it (build.sh) */
+#ifndef RR_RR_SCUS94300_H
+#define RR_RR_SCUS94300_H
+
+/* Code the patches call */
+#define RRA_VSYNC            0x8004e824
+#define RRA_PADREAD          0x8002e0bc
+#define RRA_CDTICK           0x8003a07c
+#define RRA_SOUNDTICK        0x8003a7f8
+#define RRA_CLEAROTAG        0x800418bc
+#define RRA_DRAWOTAG         0x80041a48
+#define RRA_DRAWSYNC         0x80041538
+#define RRA_PUTDRAWENV       0x80041ab8
+#define RRA_PUTDISPENV       0x80041c10
+#define RRA_RAND             0x80040fb0
+#define RRA_SINE             0x80048e54
+#define RRA_SETROTMATRIX     0x80047324
+#define RRA_SETFARCOLOR      0x80046734
+#define RRA_RACESIGNS        0x8002952c
+#define RRA_VIEWMATRIX       0x80017f84
+#define RRA_CARDRAW          0x80020bb0
+#define RRA_ROTATEX          0x80017e40
+#define RRA_ROTATEY          0x80017eac
+#define RRA_RACEHUD          0x8001a9a4
+#define RRA_TRACKDRAW        0x800125e0
+#define RRA_ROADSIDEDRAW     0x80015b90
+#define RRA_SCENERYDRAW      0x800129e0
+#define RRA_LEADERDRAW       0x8002559c
+#define RRA_EFFECTSDRAW      0x80018358
+#define RRA_DEMOTITLES       0x8002ab18
+#define RRA_REPLAYRESULT     0x80029e10
+#define RRA_SCREENFADE       0x8002a100
+#define RRA_TIMEUPTEXT       0x80029a5c
+#define RRA_CARSDRAW         0x80025528
+#define RRA_CREDITS          0x8003f5c0
+#define RRA_WINDOW           0x800292e8
+#define RRA_FACESBACK        0x8001abb4
+#define RRA_BACKSIGN         0x80029920
+#define RRA_STREAM           0x80037a40
+#define RRA_NAMERING         0x8003b65c
+#define RRA_NAMEBACK         0x80019334
+#define RRA_GALAXIANGAME     0x8002d2b0
+#define RRA_CELLZONE         0x80015254
+#define RRA_CELLSDRAW        0x800123b0
+#define RRA_PASS0            0x80034038
+
+/* The mode handlers */
+#define RRA_RACEHANDLER      0x800143cc
+#define RRA_NAMEHANDLER      0x8003bc4c
+#define RRA_DEMOHANDLER      0x8002ae20
+#define RRA_REPLAYHANDLER    0x8002b074
+#define RRA_ENDINGHANDLER    0x8003f6b8
+
+/* Routines the handlers call that the patch leaves out, and where the race handler draws a paused race from the course on */
+#define RRA_TRACK1_FN        0x800340cc
+#define RRA_TRACK2_FN        0x800344e8
+#define RRA_SCENERY1_FN      0x80036778
+#define RRA_SCENERY2_FN      0x800158e8
+#define RRA_PAUSE_TRACK      0x800146bc
+
+/* What the game keeps */
+#define RRA_VCOUNT           0x8007961c
+#define RRA_VSYNC_V          0x80079660
+#define RRA_VSYNC_H          0x8007965c
+#define RRA_FRAME_WAIT       0x80130cf0
+#define RRA_FRAME_BUF        0x80130ea4
+#define RRA_FRAME0           0x80131114
+#define RRA_GAME_MODE        0x801d6d28
+#define RRA_RACE_PAUSED      0x801db000
+#define RRA_RACE_STATE       0x801dcb7c
+#define RRA_RACE_FRAME       0x80176ae4
+#define RRA_VIEW             0x801dcb84
+#define RRA_CAM_X            0x801dcb84
+#define RRA_CAM_Y            0x801dcb88
+#define RRA_CAM_Z            0x801dcb8c
+#define RRA_CAM_YAW          0x801dcb98
+#define RRA_TRACK_MIRROR     0x80176bf8
+#define RRA_VIEW_MODE        0x800803bc
+#define RRA_VIEW_CAR         0x80080180
+#define RRA_PLAYER           0x80080194
+#define RRA_PLAYER_RANK      0x80080260
+#define RRA_CARS             0x801ece34
+#define RRA_RACE_END         0x801dae2c
+#define RRA_FADE_WHITE       0x801dbbac
+#define RRA_REPLAY_END       0x801db020
+#define RRA_REPLAY_WON       0x80130e8c
+#define RRA_NAME_RING        0x801d6e0c
+#define RRA_NAME_LEAVES      0x80176904
+#define RRA_FLY0             0x801db910
+#define RRA_FLY1             0x801d6dc4
+#define RRA_FLY2             0x801db98c
+#define RRA_FLY10            0x801db7b0
+#define RRA_LIST             0x801db060
+#define RRA_ROWS             0x801dbb2c
+#define RRA_BLOCKS           0x801dbb24
+#define RRA_SPAN3            0x80070a34
+#define RRA_SPAN4            0x8007f0f4
+#define RRA_VIEWS16          0x801ecd60
+#define RRA_COURSE           0x801ecd80
+#define RRA_ZONES            0x80070348
+#define RRA_FAN              0x80056d64
+#define RRA_GAL              0x80176920
+#define RRA_GAL_COUNT        0x80130f0c
+#define RRA_GAL_BUFFER       0x801daf98
+#define RRA_GAL_CLEAR        0x801d6dfc
+
+/* struct rr_fps (rr_fps.c) and struct rr_galaxian after it */
+#define RRA_FPS_STATE        0x801f8000
+
+/* The game's depth shifts the far block of rr_gfx.c culls at (rr_gfx_cull.S) */
+#ifdef __ASSEMBLER__
+#define RRA_CULL_SITES \
+	CULL_CTX 800343b0, $s2, $s2, $s0, 0x2642ffff ; \
+	CULL_CTX 800347c0, $s2, $s2, $s0, 0x2642ffff ; \
+	CULL     80034980, $v0, $v0, $v1, 0xae22002c ; \
+	CULL_CTX 80034a90, $t1, $v1, $s1, 0x2522ffff ; \
+	CULL     80034bf8, $v0, $v0, $v1, 0xae22002c ; \
+	CULL_CTX 80034d08, $t1, $v1, $s1, 0x2522ffff ; \
+	CULL     80034e7c, $v0, $v0, $v1, 0xae22002c ; \
+	CULL     80035010, $v0, $v0, $v1, 0xae22002c ; \
+	CULL_CTX 80035134, $t1, $v1, $s1, 0x2522ffff ; \
+	CULL     800352b0, $v0, $v0, $v1, 0xae22002c ; \
+	CULL_CTX 800353b0, $t1, $v1, $s1, 0x2522ffff ; \
+	CULL     80035524, $v0, $v0, $v1, 0xae22002c ; \
+	CULL     80035754, $v0, $v0, $v1, 0xae22002c ; \
+	CULL_CTX 80035a50, $s0, $s0, $s1, 0x2602ffff ; \
+	CULL     80035bb4, $v0, $v0, $v1, 0xae22002c ; \
+	CULL_CTX 80035cb4, $t0, $v1, $s1, 0x2502ffff ; \
+	CULL     80035e28, $v0, $v0, $v1, 0xae22002c ; \
+	CULL     80035fc8, $v0, $v0, $v1, 0xae22002c ; \
+	CULL_CTX 800362b0, $s0, $s0, $s1, 0x2602ffff ; \
+	CULL     800363f4, $v0, $v0, $v1, 0xae22002c ; \
+	CULL_CTX 80036504, $t0, $v1, $s1, 0x2502ffff ; \
+	CULL     80036678, $v0, $v0, $v1, 0xae22002c ; \
+	CULL     8003690c, $v0, $v0, $v1, 0xae02002c ; \
+	CULL_CTX 80036c14, $s1, $s1, $s0, 0x2622ffff ; \
+	CULL     80036e50, $v0, $v0, $v1, 0xae02002c ; \
+	CULL_CTX 8003714c, $s1, $s1, $s0, 0x2622ffff ; \
+	CULL     80037340, $v0, $v0, $v1, 0xae22002c ; \
+	CULL_OTZ 80046c1c, $v0, $v1, $v0, 0x2443ffff ; \
+	CULL_OTZ 80046e14, $v0, $v1, $v0, 0x2443ffff ; \
+	CULL_OTZ 80047598, $v0, $v1, $v0, 0x2443ffff
+#endif
+
+#endif

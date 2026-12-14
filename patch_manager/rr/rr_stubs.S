@@ -36,19 +36,19 @@ rr_entry_dispatch:
 	.globl rr_entry_track1
 rr_entry_track1:
 	j	rr_skip_prim
-	ori	$t8, $zero, 0x40cc
+	ori	$t8, $zero, RRA_TRACK1_FN & 0xffff
 	.globl rr_entry_track2
 rr_entry_track2:
 	j	rr_skip_prim
-	ori	$t8, $zero, 0x44e8
+	ori	$t8, $zero, RRA_TRACK2_FN & 0xffff
 	.globl rr_entry_scenery1
 rr_entry_scenery1:
 	j	rr_skip_call
-	ori	$t8, $zero, 0x6778
+	ori	$t8, $zero, RRA_SCENERY1_FN & 0xffff
 	.globl rr_entry_scenery2
 rr_entry_scenery2:
 	j	rr_skip_call
-	ori	$t8, $zero, 0x58e8
+	ori	$t8, $zero, RRA_SCENERY2_FN & 0xffff
 	.globl rr_entry_spin
 rr_entry_spin:
 	j	rr_spin
@@ -102,16 +102,16 @@ rr_entry_name_tilt:
 /* $t8: the low half of the routine's address, in 0x8003xxxx or, for the
  * last, 0x8001xxxx */
 rr_skip_prim:
-	lui	$t9, 0x8003
+	lui	$t9, RRA_TRACK1_FN >> 16
 	b	rr_skip_or_call
 	or	$t9, $t9, $t8
 rr_skip_call:
-	ori	$at, $zero, 0x58e8
+	ori	$at, $zero, RRA_SCENERY2_FN & 0xffff
 	beq	$t8, $at, 1f
-	lui	$t9, 0x8003
+	lui	$t9, RRA_SCENERY1_FN >> 16
 	b	rr_skip_or_call
 	or	$t9, $t9, $t8
-1:	lui	$t9, 0x8001
+1:	lui	$t9, RRA_SCENERY2_FN >> 16
 	or	$t9, $t9, $t8
 rr_skip_or_call:
 	addiu	$sp, $sp, -0x28
@@ -145,7 +145,7 @@ rr_draw_scene:
 	sw	$s2, 0x20($sp)
 	sw	$s1, 0x1c($sp)
 	sw	$s0, 0x18($sp)
-	lui	$s3, 0x8008
-	addiu	$s3, $s3, 0x194
-	j	0x800146bc
+	lui	$s3, %hi(RRA_PLAYER)
+	addiu	$s3, $s3, %lo(RRA_PLAYER)
+	j	RRA_PAUSE_TRACK
 	ori	$s0, $zero, 2

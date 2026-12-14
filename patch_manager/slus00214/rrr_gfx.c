@@ -1,6 +1,6 @@
 /* Ridge Racer Revolution (SLUS-00214): the course drawn twice as far.
  *
- * As Ridge Racer's (scus94300/rr_gfx.c, which says more): the course is a
+ * As Ridge Racer's (rr/rr_gfx.c, which says more): the course is a
  * grid of 32 by 32 cells of 2048 units, and the routine that draws it
  * (0x80043230, on a stack in the scratchpad) has the game make a list of
  * 64 cells (0x80042f7c) from a fan of 64 for the sixteenth of a turn the

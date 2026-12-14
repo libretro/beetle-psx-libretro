@@ -71,35 +71,6 @@ rr_gfx_cull_\site:
 	nop
 .endm
 
-	/* the course's passes */
-	CULL_CTX 800343b0, $s2, $s2, $s0, 0x2642ffff
-	CULL_CTX 800347c0, $s2, $s2, $s0, 0x2642ffff
-	CULL     80034980, $v0, $v0, $v1, 0xae22002c
-	CULL_CTX 80034a90, $t1, $v1, $s1, 0x2522ffff
-	CULL     80034bf8, $v0, $v0, $v1, 0xae22002c
-	CULL_CTX 80034d08, $t1, $v1, $s1, 0x2522ffff
-	CULL     80034e7c, $v0, $v0, $v1, 0xae22002c
-	CULL     80035010, $v0, $v0, $v1, 0xae22002c
-	CULL_CTX 80035134, $t1, $v1, $s1, 0x2522ffff
-	CULL     800352b0, $v0, $v0, $v1, 0xae22002c
-	CULL_CTX 800353b0, $t1, $v1, $s1, 0x2522ffff
-	CULL     80035524, $v0, $v0, $v1, 0xae22002c
-	CULL     80035754, $v0, $v0, $v1, 0xae22002c
-	CULL_CTX 80035a50, $s0, $s0, $s1, 0x2602ffff
-	CULL     80035bb4, $v0, $v0, $v1, 0xae22002c
-	CULL_CTX 80035cb4, $t0, $v1, $s1, 0x2502ffff
-	CULL     80035e28, $v0, $v0, $v1, 0xae22002c
-	CULL     80035fc8, $v0, $v0, $v1, 0xae22002c
-	CULL_CTX 800362b0, $s0, $s0, $s1, 0x2602ffff
-	CULL     800363f4, $v0, $v0, $v1, 0xae22002c
-	CULL_CTX 80036504, $t0, $v1, $s1, 0x2502ffff
-	CULL     80036678, $v0, $v0, $v1, 0xae22002c
-	CULL     8003690c, $v0, $v0, $v1, 0xae02002c
-	CULL_CTX 80036c14, $s1, $s1, $s0, 0x2622ffff
-	CULL     80036e50, $v0, $v0, $v1, 0xae02002c
-	CULL_CTX 8003714c, $s1, $s1, $s0, 0x2622ffff
-	CULL     80037340, $v0, $v0, $v1, 0xae22002c
-	/* the library's models (cars, what flies) */
-	CULL_OTZ 80046c1c, $v0, $v1, $v0, 0x2443ffff
-	CULL_OTZ 80046e14, $v0, $v1, $v0, 0x2443ffff
-	CULL_OTZ 80047598, $v0, $v1, $v0, 0x2443ffff
+	/* the course's passes and the library's models (cars, what flies):
+	 * the game's own sites, in the version's header */
+	RRA_CULL_SITES

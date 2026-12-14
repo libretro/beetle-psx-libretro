@@ -3,7 +3,8 @@ name: Patch Manager
 # patch_manager.c by itself for every game with patches (strict C89,
 # ASan/UBSan); Wipeout's Expansion RAM cache on the host; Wipeout's patch
 # code rebuilt for the R3000, which must match the headers in the tree
-# and passes build.sh's checks (the load delay among them); and the built
+# and passes build.sh's checks (the load delay among them); Ridge Racer's
+# code for each of its versions, which must match the headers too; and the built
 # core with the lane's hook test on the
 # interpreter and on lightrec: a patch's code, its hook and the
 # interrupts at it, with patch memory mapped (the whole core lane,
@@ -59,6 +60,10 @@ jobs:
         run: |
           sh patch_manager/scus94301/build.sh
           git diff --exit-code -- patch_manager/scus94301/
+      - name: Ridge Racer's patch code, every version, as the tree has it
+        run: |
+          sh patch_manager/rr/build.sh
+          git diff --exit-code -- patch_manager/rr/
 
   hook:
     runs-on: ubuntu-24.04

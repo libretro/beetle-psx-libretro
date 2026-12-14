@@ -62,30 +62,30 @@ typedef unsigned char u8;
 /* the game's: a cell's zone, the passes, the far colour, what stands by
  * the course, the cars (the race's handler draws them as this does), the
  * view into the GTE, an ordering table cleared */
-#define CellZone    ((s32 (*)(s32, s32))0x80015254)
-#define CellsDraw   ((void (*)(void))0x800123b0)
-#define Pass0       ((u32 (*)(u32, u32, s32 *, s32))0x80034038)
+#define CellZone    ((s32 (*)(s32, s32))RRA_CELLZONE)
+#define CellsDraw   ((void (*)(void))RRA_CELLSDRAW)
+#define Pass0       ((u32 (*)(u32, u32, s32 *, s32))RRA_PASS0)
 typedef u32 (*rr_gfx_pass_t)(u32, u32, s32 *, s32);
-#define SetFarColor ((void (*)(u32, u32, u32))0x80046734)
-#define RoadsideDraw ((void (*)(void))0x80015b90)
-#define SceneryDraw  ((void (*)(void))0x800129e0)
-#define CarsDraw     ((void (*)(void))0x80025528)
-#define SetRotMatrix ((void (*)(const s16 *))0x80047324)
-#define ClearOTag   ((void (*)(u32 *, u32))0x800418bc)
+#define SetFarColor ((void (*)(u32, u32, u32))RRA_SETFARCOLOR)
+#define RoadsideDraw ((void (*)(void))RRA_ROADSIDEDRAW)
+#define SceneryDraw  ((void (*)(void))RRA_SCENERYDRAW)
+#define CarsDraw     ((void (*)(void))RRA_CARSDRAW)
+#define SetRotMatrix ((void (*)(const s16 *))RRA_SETROTMATRIX)
+#define ClearOTag   ((void (*)(u32 *, u32))RRA_CLEAROTAG)
 
-#define FAN         ((const s8 *)0x80056d64)
-#define CAM_X       (*(s32 *)0x801dcb84)
-#define CAM_Y       (*(s32 *)0x801dcb88)
-#define CAM_Z       (*(s32 *)0x801dcb8c)
-#define CAM_YAW     (*(s32 *)0x801dcb98)
-#define VIEW        ((s16 *)0x801ecd60)
-#define COURSE      (*(s32 *)0x801ecd80)
-#define ZONES(c)    (*(s32 *)(0x80070348 + (c) * 8))
+#define FAN         ((const s8 *)RRA_FAN)
+#define CAM_X       (*(s32 *)RRA_CAM_X)
+#define CAM_Y       (*(s32 *)RRA_CAM_Y)
+#define CAM_Z       (*(s32 *)RRA_CAM_Z)
+#define CAM_YAW     (*(s32 *)RRA_CAM_YAW)
+#define VIEW        ((s16 *)RRA_VIEWS16)
+#define COURSE      (*(s32 *)RRA_COURSE)
+#define ZONES(c)    (*(s32 *)(RRA_ZONES + (c) * 8))
 /* the course's map CellZone reads */
-#define ZMAP(c)     (*(u32 *)(0x8007034c + (c) * 8))
-#define BLOCKS      (*(const s16 **)0x801dbb24)
-#define ROWS        ((u32 *)0x801dbb2c)
-#define LIST        ((s32 *)0x801db060)
+#define ZMAP(c)     (*(u32 *)(RRA_ZONES + 4 + (c) * 8))
+#define BLOCKS      (*(const s16 **)RRA_BLOCKS)
+#define ROWS        ((u32 *)RRA_ROWS)
+#define LIST        ((s32 *)RRA_LIST)
 #define LIST_SIZE   64
 #define PRIM_NEXT   (*(u32 *)0x1f800000)
 /* PATCH_MANAGER_FREE_PORT of patch_manager.h: 1 opens a free section, in
@@ -100,8 +100,8 @@ typedef u32 (*rr_gfx_pass_t)(u32, u32, s32 *, s32);
 #define CTX_OT      (*(u32 *)CTX)
 /* the frame being drawn: its ordering table from +0x70, 704 places, its
  * primitives from +0xb70 to its end; the game has two */
-#define FRAME_BUF   (*(u32 *)0x80130ea4)
-#define FRAME0      0x80131114u
+#define FRAME_BUF   (*(u32 *)RRA_FRAME_BUF)
+#define FRAME0      RRA_FRAME0
 #define FRAME_OT    0x70u
 #define FRAME_SIZE  142324u
 #define OT_SIZE     704
