@@ -544,6 +544,8 @@ bool GPU_FreeLane(void);
  * patch has the core present"). Only with a disc that has patches */
 void     GPU_Picture(uint32_t address);
 uint32_t GPU_PictureRead(void);
+/* A read of PATCH_MANAGER_PICTURE_PHASE_PORT */
+uint32_t GPU_PicturePhase(void);
 void     GPU_PictureReset(void);
 int      GPU_PictureStateAction(StateMem *sm, int load, int data_only,
       bool pixels);

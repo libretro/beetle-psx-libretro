@@ -100,6 +100,15 @@ RETRO_BEGIN_DECLS
  * at 1. On a console nothing answers and the write does nothing. */
 #define PATCH_MANAGER_GEOMETRY_SCALE_PORT 0x1F802070u
 
+/* Where the present the frame being run shows is (with
+ * PATCH_MANAGER_PICTURE_PORT's present number): a read gives the lines of
+ * its scan gone by, from the vertical blank its present began at, in bits
+ * 0..15, and the lines its scan has in bits 16..31. A patch that has the
+ * core present its pictures between a game's knows from it how far the
+ * present is when the game is at a given place, to the line, and not to
+ * the present only. Only with a disc that has patches. */
+#define PATCH_MANAGER_PICTURE_PHASE_PORT 0x1F802074u
+
 /* Patch memory: 1 MiB the core maps at physical 0x00800000 (0x80800000
  * cached, 0xA0800000 uncached), just past the mirrors of the console's
  * 2 MiB, while a game with patches is loaded. The game's code does not

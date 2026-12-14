@@ -2320,6 +2320,13 @@ uint32_t MDFN_FASTCALL PSX_MemRead32(int32_t *timestamp, uint32_t A)
       if(A >= 0x1F801100 && A <= 0x1F80113F){ (*timestamp)++;   return TIMER_Read(*timestamp, A); }
       /* (after every device, whose reads it then costs nothing) */
       if(A == PATCH_MANAGER_PICTURE_PORT && patch_manager_game()) return GPU_PictureRead();
+      /* (the GPU brought to now first, so its scanline is this one) */
+      if(A == PATCH_MANAGER_PICTURE_PHASE_PORT && patch_manager_game())
+      {
+         if(*timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
+            PSX_EventHandler(*timestamp);
+         return GPU_PicturePhase();
+      }
    }
    if(A >= 0x1F000000 && A <= 0x1F7FFFFF)
    {

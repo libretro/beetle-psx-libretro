@@ -3184,6 +3184,23 @@ uint32_t GPU_PictureRead(void)
    return pm_pic.counter | ((presents & 15) << 24) | ((fields & 15) << 28);
 }
 
+/* The lines of the present's scan gone by and the lines it has: a present
+ * begins where a field's vertical blank begins (pm_pic_frame_end, from
+ * gpu_update.h: the display's end where it is late in the field, else a
+ * fixed line), so the place is the scanline from there; from the GPU's
+ * registers alone, so a savestate has it */
+uint32_t GPU_PicturePhase(void)
+{
+   const uint32_t lines = GPU.LinesPerField ? GPU.LinesPerField : 263;
+   uint32_t begin = GPU.HardwarePALType ? 308 : 256;
+   if (GPU.VertEnd >= (GPU.HardwarePALType ? 260u : 232u)
+         && GPU.VertEnd < begin)
+      begin = GPU.VertEnd;
+   if (begin >= lines)
+      begin = lines - 1;
+   return ((GPU.scanline + lines - begin) % lines) | (lines << 16);
+}
+
 void GPU_Picture(uint32_t address)
 {
    const uint32_t w0   = pm_pic_read32(address);
