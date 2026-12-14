@@ -157,6 +157,37 @@ there; its patch has one write.
 
 Code at 0x80825020, state/param word 0x80825018.
 
+## Code Optimizations
+
+On by default, as the other games'. libetc's VSync() waits for its count
+of vertical blanks in a 25-word loop that reads the count in RAM and
+counts its turns down to a give-up (USA 0x80045064, Europe 0x80044e48,
+Japan 0x800466b4; the words are in `generate.py`, checked against each
+executable). It is listed as a `patch_manager_loop_t`, and the
+interpreter passes its turns; nothing is written into the game.
+
+- Where it helps: wherever the game waits in VSync(), which is the menus
+  (measured on the interpreter, minimum of five runs of 600 frames from
+  a state: about 20% less host time on the race selection screen).
+- Where it does not: the race paces itself by polling root counter 1
+  until 507 lines have passed (below), a device register the interpreter
+  cannot foretell; and the race's loading screen waits on the disc.
+- Exact: RAM and the picture after 600 frames from a menu state and from
+  a race state are byte for byte the same with it on and off, and the
+  lane's `wait` test passes for all three serials on both CPU cores.
+
+## How the game paces itself
+
+Every version's race loop waits after drawing until root counter 1
+(horizontal lines) reads 507 (`GetRCnt(0xf2000001)` in a loop; USA at
+0x80041258), then flips buffers and draws the ordering table. It never
+waits for a vertical blank there. On NTSC that is about two fields, 30
+ticks a second. On PAL, 507 lines is about 1.6 fields, so Europe ticks
+three times in every five fields: still 30 a second, measured in the
+running game. Nothing else compensates for 50 Hz: the matched routines'
+constants are the same as the USA's apart from screen positions, sprite
+numbers and a few timers.
+
 ## Testing
 
 Unit lane (all three serials, C89, ASan/UBSan):

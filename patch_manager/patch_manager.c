@@ -21,6 +21,8 @@
 #define CO_INFO_SCUS94301 CO_INFO_WAITS( \
    "Emulation work saved: about 27% in a race, 46% in the menus; none " \
    "while a race loads, where the game does not wait.")
+#define CO_INFO_BURNING_ROAD CO_INFO_WAITS( \
+   "The saving is in the menus; races wait on a timer instead.")
 #define CO_INFO_SLUS00214 CO_INFO_WAITS( \
    "Emulation work saved: about 9% in a race, 12% in the loading game, " \
    "20% on the title screen.")
@@ -1409,6 +1411,24 @@ static const patch_manager_value_t burning_road_geometry_values[] = {
    {"pgxp", "ON (PGXP)", 0, 0, 0, 0, 0, 0, 0, PATCH_MANAGER_GEOMETRY_PGXP}
 };
 
+/* libetc VSync()'s wait, every version's: the interpreter passes its
+ * turns (Code Optimizations) */
+#define BURNING_ROAD_WAITS(v, V) \
+static const patch_manager_loop_t burning_road_##v##_loops[] = { \
+   {BURNING_ROAD_##V##_LOOP_VSYNC, burning_road_##v##_loop_vsync, \
+      COUNT(burning_road_##v##_loop_vsync)} \
+}; \
+static const patch_manager_shared_t burning_road_##v##_waits = { \
+   burning_road_##v##_loops, COUNT(burning_road_##v##_loops) \
+}; \
+static const patch_manager_shared_t *const burning_road_##v##_shared[] = { \
+   &burning_road_##v##_waits \
+};
+
+BURNING_ROAD_WAITS(us, US)
+BURNING_ROAD_WAITS(eu, EU)
+BURNING_ROAD_WAITS(jp, JP)
+
 #define BURNING_ROAD_PATCHES(v, V) \
 static const patch_manager_patch_t burning_road_##v##_patches[] = { \
    { \
@@ -1475,6 +1495,24 @@ static const patch_manager_patch_t burning_road_##v##_patches[] = { \
       COUNT(pm_on_values), COUNT(burning_road_##v##_save_overwrite_writes), \
       NULL, 0, 0, \
       0, NULL, 0 \
+   }, \
+   { \
+      BEETLE_OPT(patch_burning_road_opt), \
+      "Code Optimizations", \
+      CO_INFO_BURNING_ROAD, \
+      pm_on_values, \
+      NULL, \
+      NULL, \
+      0, 0, 0, \
+      NULL, 0, \
+      0, 0, \
+      COUNT(pm_on_values), \
+      0, \
+      NULL, 0, 0, \
+      0, NULL, 0, \
+      "enabled", \
+      burning_road_##v##_shared, \
+      COUNT(burning_road_##v##_shared) \
    } \
 };
 

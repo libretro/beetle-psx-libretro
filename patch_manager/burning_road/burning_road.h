@@ -3,6 +3,16 @@
 /* SLUS-00324 */
 #define BURNING_ROAD_US_READY 0x80013874u
 
+#define BURNING_ROAD_US_LOOP_VSYNC 0x80045064u
+
+static const uint32_t burning_road_us_loop_vsync[] = {
+   0x8fa20010u, 0x00000000u, 0x2442ffffu, 0xafa20010u, 0x8fa20010u, 0x00000000u,
+   0x1443000cu, 0x00000000u, 0x3c048001u, 0x24840c54u, 0x0c0147a0u, 0x00000000u,
+   0x0c01175au, 0x00002021u, 0x34040003u, 0x0c01175eu, 0x00002821u, 0x08011432u,
+   0x00000000u, 0x3c028005u, 0x8c425174u, 0x00000000u, 0x0044102au, 0x1440ffe8u,
+   0x00000000u,
+};
+
 static const patch_manager_write_t burning_road_us_road_writes[] = {
    {0x800221a8u, 0x3404166eu, 0x8fa40358u},
    {0x800222b0u, 0x3404166eu, 0x8fa40358u},
@@ -164,6 +174,16 @@ static const patch_manager_write_t burning_road_us_save_overwrite_writes[] = {
 /* SLES-00345 */
 #define BURNING_ROAD_EU_READY 0x80013948u
 
+#define BURNING_ROAD_EU_LOOP_VSYNC 0x80044e48u
+
+static const uint32_t burning_road_eu_loop_vsync[] = {
+   0x8fa20010u, 0x00000000u, 0x2442ffffu, 0xafa20010u, 0x8fa20010u, 0x00000000u,
+   0x1443000cu, 0x00000000u, 0x3c048001u, 0x24840becu, 0x0c014719u, 0x00000000u,
+   0x0c0116d3u, 0x00002021u, 0x34040003u, 0x0c0116d7u, 0x00002821u, 0x080113abu,
+   0x00000000u, 0x3c028005u, 0x8c424f3cu, 0x00000000u, 0x0044102au, 0x1440ffe8u,
+   0x00000000u,
+};
+
 static const patch_manager_write_t burning_road_eu_road_writes[] = {
    {0x800222c4u, 0x3404166eu, 0x8fa40358u},
    {0x800223ccu, 0x3404166eu, 0x8fa40358u},
@@ -324,6 +344,16 @@ static const patch_manager_write_t burning_road_eu_save_overwrite_writes[] = {
 
 /* SLPS-00518 */
 #define BURNING_ROAD_JP_READY 0x800137b0u
+
+#define BURNING_ROAD_JP_LOOP_VSYNC 0x800466b4u
+
+static const uint32_t burning_road_jp_loop_vsync[] = {
+   0x8fa20010u, 0x00000000u, 0x2442ffffu, 0xafa20010u, 0x8fa20010u, 0x00000000u,
+   0x1443000cu, 0x00000000u, 0x3c048001u, 0x24840b90u, 0x0c014d34u, 0x00000000u,
+   0x0c011ceeu, 0x00002021u, 0x34040003u, 0x0c011cf2u, 0x00002821u, 0x080119c6u,
+   0x00000000u, 0x3c028005u, 0x8c426788u, 0x00000000u, 0x0044102au, 0x1440ffe8u,
+   0x00000000u,
+};
 
 static const patch_manager_write_t burning_road_jp_road_writes[] = {
    {0x8002219cu, 0x3404166eu, 0x8fa40358u},

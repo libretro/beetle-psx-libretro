@@ -44,6 +44,14 @@ VERSIONS = {
         'menus': (0x800314c4, 0x80031648, 0x80031810, 0x80031cb8,
                   0x80031d70, 0x80031e20, 0x80039ac0),
         'card': (0x8004419c, 0x800441d8),
+        # libetc VSync()'s wait for the count of vertical blanks
+        'vsync_loop': (0x80045064, (
+            0x8fa20010, 0x00000000, 0x2442ffff, 0xafa20010, 0x8fa20010,
+            0x00000000, 0x1443000c, 0x00000000, 0x3c048001, 0x24840c54,
+            0x0c0147a0, 0x00000000, 0x0c01175a, 0x00002021, 0x34040003,
+            0x0c01175e, 0x00002821, 0x08011432, 0x00000000, 0x3c028005,
+            0x8c425174, 0x00000000, 0x0044102a, 0x1440ffe8, 0x00000000,
+        )),
     },
     'eu': {
         'serial': 'SLES-00345',
@@ -66,6 +74,14 @@ VERSIONS = {
         'menus': (0x80031458, 0x800315dc, 0x800317a4, 0x80031c4c,
                   0x80031d04, 0x80031db4, 0x80039940),
         'card': (0x80043f94, 0x80043fd0),
+        # libetc VSync()'s wait for the count of vertical blanks
+        'vsync_loop': (0x80044e48, (
+            0x8fa20010, 0x00000000, 0x2442ffff, 0xafa20010, 0x8fa20010,
+            0x00000000, 0x1443000c, 0x00000000, 0x3c048001, 0x24840bec,
+            0x0c014719, 0x00000000, 0x0c0116d3, 0x00002021, 0x34040003,
+            0x0c0116d7, 0x00002821, 0x080113ab, 0x00000000, 0x3c028005,
+            0x8c424f3c, 0x00000000, 0x0044102a, 0x1440ffe8, 0x00000000,
+        )),
     },
     'jp': {
         'serial': 'SLPS-00518',
@@ -90,6 +106,14 @@ VERSIONS = {
         # Its save routine already skips the create-and-reopen when the
         # save exists; only the failed write leaves a descriptor open.
         'card': (None, 0x80045784),
+        # libetc VSync()'s wait for the count of vertical blanks
+        'vsync_loop': (0x800466b4, (
+            0x8fa20010, 0x00000000, 0x2442ffff, 0xafa20010, 0x8fa20010,
+            0x00000000, 0x1443000c, 0x00000000, 0x3c048001, 0x24840b90,
+            0x0c014d34, 0x00000000, 0x0c011cee, 0x00002021, 0x34040003,
+            0x0c011cf2, 0x00002821, 0x080119c6, 0x00000000, 0x3c028005,
+            0x8c426788, 0x00000000, 0x0044102a, 0x1440ffe8, 0x00000000,
+        )),
     },
 }
 
@@ -201,6 +225,12 @@ def main():
         lines.append(f'/* {v["serial"]} */')
         lines.append(f'#define BURNING_ROAD_{version.upper()}_READY 0x{v["ready"]:08x}u')
         lines.append('')
+        loop_pc, loop_words = v['vsync_loop']
+        for k, word in enumerate(loop_words):
+            check(version, loop_pc + 4 * k, word)
+        lines.append(f'#define BURNING_ROAD_{version.upper()}_LOOP_VSYNC 0x{loop_pc:08x}u')
+        lines.append('')
+        lines += array(prefix + '_loop_vsync', list(loop_words))
         road = []
         for pc in v['road']:
             check(version, pc, ROAD_OLD)
