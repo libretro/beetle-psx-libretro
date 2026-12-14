@@ -45,8 +45,9 @@ xr_read:
 	sw	$a0, 20($sp)
 	sw	$a1, 24($sp)
 	sw	$a2, 28($sp)
-	jal	ff_xram_read
 	sw	$a3, 12($sp)
+	jal	ff_xram_read
+	move	$a3, $a3
 	lw	$ra, 16($sp)
 	lw	$a0, 20($sp)
 	lw	$a1, 24($sp)

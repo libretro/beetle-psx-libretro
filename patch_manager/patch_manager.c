@@ -769,15 +769,68 @@ static const patch_manager_value_t scus94163_xram_values[] = {
    {"auto", "Auto", 0, 0, 0, 0, 0}
 };
 
+/* Fast I/O owns the two words of the game: it is what the loading goes
+ * through, and the expansion RAM option is the list of what stays in the
+ * memory past 2 MiB on top of it (PATCH_MANAGER_ON_WITH_RESIDENT puts
+ * the words in for that list with Fast I/O's own setting off) */
+#define FF_FASTIO_PATCH(writes, code) \
+   { \
+      BEETLE_OPT(patch_scus94163_fastio), \
+      "Fast I/O", \
+      "Reads the game's files from the disc image at once instead of " \
+      "through the emulated drive, so loading is as fast as the disk " \
+      "the image is on, byte for byte what the drive would bring. " \
+      "'CD Loading Speed' still paces what this does not cover, among " \
+      "them streamed sound and video and the seeking, and can stay at " \
+      "its native speed. Off on a real disc in a drive. Savestates, " \
+      "netplay and run-ahead want it the same on both sides.", \
+      pm_on_values, \
+      writes, \
+      code, \
+      FF_XRAM_CODE, \
+      FF_XRAM_STATE, \
+      FF_XRAM_STATE, \
+      NULL, \
+      0, \
+      COUNT(code), \
+      FF_XRAM_STATE_WORDS, \
+      COUNT(pm_on_values), \
+      COUNT(writes), \
+      NULL, 0, 0, \
+      PATCH_MANAGER_IMAGE_READ | PATCH_MANAGER_RESIDENT_PARAM \
+         | PATCH_MANAGER_ON_WITH_RESIDENT, \
+      NULL, 0, \
+      "enabled", \
+      NULL, 0, \
+      NULL, 0 \
+   }
+
+#define FF_XRAM_PATCH \
+   { \
+      BEETLE_OPT(patch_scus94163_xram), \
+      "Expansion RAM Enhancements", \
+      FF_XRAM_INFO, \
+      scus94163_xram_values, \
+      NULL, NULL, 0, 0, 0, \
+      NULL, 0, 0, 0, \
+      COUNT(scus94163_xram_values), \
+      0, \
+      NULL, 0, 0, \
+      PATCH_MANAGER_EXPANSION_RAM, \
+      NULL, 0, \
+      "auto", \
+      NULL, 0, \
+      NULL, 0 \
+   }
+
 #define FF_XRAM_INFO \
    "With 'Enable 8 MB RAM' on: keeps the parts of the game it swaps " \
    "between in the RAM past the console's own 2 MB, and goes from one " \
-   "to another by copying what is kept instead of reading it from the " \
-   "disc and unpacking it again, so a swap starts at once. What is " \
-   "kept is the console's own memory, so a savestate holds it; a " \
-   "savestate, a replay, netplay and run-ahead want this setting the " \
-   "same on both sides. Auto is on whenever 8 MB RAM is; without it " \
-   "this does nothing."
+   "to another by copying what is kept instead of loading and " \
+   "unpacking it again, so a swap starts at once. What is kept is the " \
+   "console's own memory, so a savestate holds it and wants this " \
+   "setting the same on both sides. Auto is on whenever 8 MB RAM is; " \
+   "without it this does nothing."
 
 
 /* The code's setting is the presents in two fields. Not 90 yet: at three
@@ -824,29 +877,8 @@ static const patch_manager_patch_t scus94163_patches[] = {
       FF_GROUPS,
       FF_KERNEL_READY
    },
-   {
-      BEETLE_OPT(patch_scus94163_xram),
-      "Expansion RAM Enhancements",
-      FF_XRAM_INFO,
-      scus94163_xram_values,
-      scus94163_xram_writes,
-      ff_xram_code,
-      FF_XRAM_CODE,
-      FF_XRAM_STATE,
-      FF_XRAM_STATE,
-      NULL,
-      0,
-      COUNT(ff_xram_code),
-      FF_XRAM_STATE_WORDS,
-      COUNT(scus94163_xram_values),
-      COUNT(scus94163_xram_writes),
-      NULL, 0, 0,
-      PATCH_MANAGER_EXPANSION_RAM,
-      NULL, 0,
-      "auto",
-      NULL, 0,
-      NULL, 0
-   }
+   FF_FASTIO_PATCH(scus94163_xram_writes, ff_xram_code),
+   FF_XRAM_PATCH
 };
 
 /* A PAL disc: the same option, for the modules done so far (the field, the
@@ -875,29 +907,8 @@ static const patch_manager_patch_t scus94163_pal_patches[] = {
       scus94163_pal_fps_groups, COUNT(scus94163_pal_fps_groups),
       {0x80051434u, 0xFFFFFFFFu}
    },
-   {
-      BEETLE_OPT(patch_scus94163_xram),
-      "Expansion RAM Enhancements",
-      FF_XRAM_INFO,
-      scus94163_xram_values,
-      sces00867_xram_writes,
-      ff_xram_pal_code,
-      FF_XRAM_CODE,
-      FF_XRAM_STATE,
-      FF_XRAM_STATE,
-      NULL,
-      0,
-      COUNT(ff_xram_pal_code),
-      FF_XRAM_STATE_WORDS,
-      COUNT(scus94163_xram_values),
-      COUNT(sces00867_xram_writes),
-      NULL, 0, 0,
-      PATCH_MANAGER_EXPANSION_RAM,
-      NULL, 0,
-      "auto",
-      NULL, 0,
-      NULL, 0
-   }
+   FF_FASTIO_PATCH(sces00867_xram_writes, ff_xram_pal_code),
+   FF_XRAM_PATCH
 };
 
 /* ---------------------------------------------------------------------- */
@@ -1798,6 +1809,34 @@ static uint32_t pm_ram_size = 0x200000u;
 /* Textures drawn in perspective: PATCH_MANAGER_PERSPECTIVE_PARAM */
 static int pm_perspective;
 
+/* A patch of the game with the flag is on: the memory past 2 MiB may be
+ * used (PATCH_MANAGER_EXPANSION_RAM wants 8 MiB of its own), or the disc
+ * image may be read (PATCH_MANAGER_IMAGE_READ) */
+static int pm_flag_on(unsigned flag)
+{
+   unsigned i;
+
+   if (!pm_game)
+      return 0;
+   /* the setting as it was chosen, so that a patch which is in because
+    * another wants it does not turn that other one on in its turn */
+   for (i = 0; i < pm_game->num_patches && i < PATCH_MANAGER_MAX_PATCHES; i++)
+      if ((pm_game->patches[i].flags & flag) && pm_selected[i])
+         return 1;
+   return 0;
+}
+
+static int pm_resident(void)
+{
+   return pm_ram_size >= 0x800000u
+      && pm_flag_on(PATCH_MANAGER_EXPANSION_RAM);
+}
+
+int patch_manager_image_read(void)
+{
+   return pm_flag_on(PATCH_MANAGER_IMAGE_READ);
+}
+
 /* What a patch's param word holds at a value: its param, with
  * PATCH_MANAGER_RAM_PARAM whether the console has 8 MiB, and with
  * PATCH_MANAGER_PERSPECTIVE_PARAM whether textures are in perspective */
@@ -1809,6 +1848,8 @@ static uint32_t pm_param(const patch_manager_patch_t *p,
       param |= PATCH_MANAGER_PARAM_8MB;
    if ((p->flags & PATCH_MANAGER_PERSPECTIVE_PARAM) && pm_perspective)
       param |= PATCH_MANAGER_PARAM_PERSPECTIVE;
+   if ((p->flags & PATCH_MANAGER_RESIDENT_PARAM) && pm_resident())
+      param |= PATCH_MANAGER_PARAM_RESIDENT;
    return param;
 }
 
@@ -1826,11 +1867,16 @@ void patch_manager_set_ram_size(uint32_t size)
  * the machine can apply count towards the aspect, rate and clocks. */
 static const patch_manager_value_t *pm_value(unsigned patch)
 {
-   unsigned n;
-   if (!pm_selected[patch] || (!pm_mem && ((pm_needs_mem >> patch) & 1u)))
+   unsigned n, sel = pm_selected[patch];
+   /* A patch whose words another patch's work needs is in while that
+    * other one is on, this one's own setting off: the words are the same
+    * ones either way, and only one patch may own a word of the game */
+   if (!sel && (pm_game->patches[patch].flags
+            & PATCH_MANAGER_ON_WITH_RESIDENT) && pm_resident())
+      sel = 1;
+   if (!sel || (!pm_mem && ((pm_needs_mem >> patch) & 1u)))
       return NULL;
-   return &patch_manager_values(&pm_game->patches[patch], &n)
-      [pm_selected[patch] - 1];
+   return &patch_manager_values(&pm_game->patches[patch], &n)[sel - 1];
 }
 
 static void pm_update_widescreen(void)

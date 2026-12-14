@@ -775,11 +775,23 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
    {
       const patch_manager_patch_t *p = &game->patches[n];
       unsigned i, j, v;
+      /* A patch may have no words of the game of its own where it is a
+       * setting another patch of the game acts on: the list of what
+       * stays in the memory past 2 MiB is read by the patch that does
+       * the loading, which owns the words */
+      int acted_on = 0;
+
+      if (p->flags & PATCH_MANAGER_EXPANSION_RAM)
+         for (i = 0; i < game->num_patches; i++)
+            if (game->patches[i].flags
+                  & (PATCH_MANAGER_RESIDENT_PARAM
+                     | PATCH_MANAGER_ON_WITH_RESIDENT))
+               acted_on = 1;
 
       /* the table itself */
       check(p->num_values
             && (p->num_writes || p->num_shared || p->num_groups
-               || p->values[0].geometry),
+               || p->values[0].geometry || acted_on),
             "a patch has values and a behavior");
       if (p->flags & PATCH_MANAGER_WIDESCREEN)
       {

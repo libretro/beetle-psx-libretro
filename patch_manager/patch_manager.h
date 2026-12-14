@@ -109,6 +109,26 @@ RETRO_BEGIN_DECLS
  * the present only. Only with a disc that has patches. */
 #define PATCH_MANAGER_PICTURE_PHASE_PORT 0x1F802074u
 
+/* A stretch of the disc into the console's RAM in one call, for a patch
+ * that loads for the game instead of the drive. A patch's code writes
+ * here the address of four words, in the console's RAM or in patch
+ * memory: the first sector, the bytes wanted, where they go in the
+ * console's RAM, and a word written back, 1 where it was done and 0
+ * where it was not. The core copies them from the disc straight into the
+ * console's RAM before the write ends: no time passes, and nothing is in
+ * flight, so a savestate can never land in the middle of one.
+ *
+ * Refused (0) where no patch of the game asks for it
+ * (PATCH_MANAGER_IMAGE_READ), where the disc is a drive rather than an
+ * image (the frontend's play from a real disc: its pace is the drive's
+ * own and there is nothing to read from), where there is no disc or the
+ * tray is open, where the stretch is not on the disc, and where it would
+ * go outside the console's RAM. A read gives 1 while it would be done
+ * and 0 while it would be refused, so a patch can ask before it builds a
+ * request. On a console nothing answers and the write does nothing.
+ * Only with a disc that has patches. */
+#define PATCH_MANAGER_READ_PORT 0x1F802078u
+
 /* Patch memory: 1 MiB the core maps at physical 0x00800000 (0x80800000
  * cached, 0xA0800000 uncached), just past the mirrors of the console's
  * 2 MiB, while a game with patches is loaded. The game's code does not
@@ -197,6 +217,9 @@ typedef struct patch_manager_value
  * expanded RAM, patch_manager_set_ram_size), and is off elsewhere,
  * whatever its option says */
 #define PATCH_MANAGER_EXPANSION_RAM 2u
+/* The patch loads from the disc image itself (PATCH_MANAGER_READ_PORT),
+ * which the core answers only while such a patch is on */
+#define PATCH_MANAGER_IMAGE_READ 128u
 /* The patch's param word gets PATCH_MANAGER_PARAM_8MB set beside its
  * value's param on a console with 8 MiB, for code that does more there */
 #define PATCH_MANAGER_RAM_PARAM 4u
@@ -218,8 +241,21 @@ typedef struct patch_manager_value
  * (patch_manager_set_perspective), for code that needs no split faces
  * then */
 #define PATCH_MANAGER_PERSPECTIVE_PARAM 64u
+
+/* The patch's words are in while the game's PATCH_MANAGER_EXPANSION_RAM
+ * patch is on, this patch's own setting off: its words are the ones that
+ * list's work goes through, and only one patch may own a word of the
+ * game. Its first value is the one it is in at */
+#define PATCH_MANAGER_ON_WITH_RESIDENT 512u
+
+/* PATCH_MANAGER_PARAM_RESIDENT in the patch's param word while the
+ * game's PATCH_MANAGER_EXPANSION_RAM patch is on and the console has
+ * 8 MiB: what the patch loads may be kept in the memory past 2 MiB */
+#define PATCH_MANAGER_RESIDENT_PARAM 256u
+
 #define PATCH_MANAGER_PARAM_8MB 0x80000000u
 #define PATCH_MANAGER_PARAM_PERSPECTIVE 0x40000000u
+#define PATCH_MANAGER_PARAM_RESIDENT 0x20000000u
 
 /* A loop of the game's own code that only waits: it reads a word of
  * memory until an interrupt changes it, and counts its turns down to a
@@ -462,6 +498,10 @@ uint32_t patch_manager_game_word(uint32_t address, uint32_t word);
  * which changes what the rate and clocks above give */
 /* Is a patch in (its words in the game's memory, at a value): the core's
  * paths for free code run only then */
+/* A patch of the game that loads from the disc image is on: the core
+ * answers PATCH_MANAGER_READ_PORT only then */
+int patch_manager_image_read(void);
+
 int patch_manager_any_in(void); /* a patch is selected (on) or in */
 int patch_manager_frame(uint8_t *ram,
       void (*code_written)(uint32_t address, uint32_t words));

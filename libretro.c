@@ -2019,6 +2019,82 @@ void MDFN_FASTCALL PSX_MemWrite24(int32_t timestamp, uint32_t A, uint32_t V)
    if(A == 0xFFFE0130)                      CPU_SetBIU(PSX_CPU, V);
 }
 
+/* ---- PATCH_MANAGER_READ_PORT: a stretch of the disc into the console's
+ * RAM in one call, for a patch that loads for the game instead of the
+ * drive. The disc must be an image: the frontend's play from a real disc
+ * is a drive, whose pace is its own and which has nothing to read from,
+ * and there the request is refused and the game's read goes to the
+ * emulated drive as ever. */
+
+static INLINE uint32_t pm_arg_read32(uint32_t address)
+{
+   if (PATCH_MEM_HAS(address))
+      return MASMEM_ReadU32(PatchMem, PATCH_MEM_OFFSET(address) & ~3u);
+   return MASMEM_ReadU32(MainRAM, address & PSX_RAMMask() & ~3u);
+}
+
+static INLINE void pm_arg_write32(uint32_t address, uint32_t value)
+{
+   if (PATCH_MEM_HAS(address))
+      MASMEM_WriteU32(PatchMem, PATCH_MEM_OFFSET(address) & ~3u, value);
+   else
+      MASMEM_WriteU32(MainRAM, address & PSX_RAMMask() & ~3u, value);
+}
+
+/* The disc a read would come from, NULL where there is none to read */
+static CDIF *pm_read_disc(void)
+{
+   CDIF *cdif;
+
+   if (!patch_manager_game() || !patch_manager_image_read())
+      return NULL;
+   if (!cdifs_loaded || CD_TrayOpen || CD_SelectedDisc < 0
+         || (size_t)CD_SelectedDisc >= cdifs.count)
+      return NULL;
+   cdif = cdifs.items[(size_t)CD_SelectedDisc];
+   if (!cdif || CDIF_IsPhysical(cdif))
+      return NULL;
+   return cdif;
+}
+
+static void PatchManagerImageRead(uint32_t address)
+{
+   uint8_t  tail[2048];
+   CDIF    *cdif  = pm_read_disc();
+   uint32_t lba   = pm_arg_read32(address);
+   uint32_t bytes = pm_arg_read32(address + 4);
+   uint32_t dest  = pm_arg_read32(address + 8);
+   uint32_t done  = 0;
+
+   if (cdif && MainRAM && bytes)
+   {
+      uint32_t offset = dest & PSX_RAMMask() & ~3u;
+      uint32_t whole  = bytes / 2048u;
+      uint32_t rest   = bytes - whole * 2048u;
+
+      if (bytes <= MainRAM->size && offset <= MainRAM->size - bytes)
+      {
+         done = 1;
+         /* straight from the image into where the game wants it; only a
+          * part of a sector at the end goes through a buffer */
+         if (whole && !CDIF_ReadSector(cdif, MainRAM->data8 + offset, lba,
+                  whole))
+            done = 0;
+         if (done && rest)
+         {
+            if (CDIF_ReadSector(cdif, tail, lba + whole, 1))
+               memcpy(MainRAM->data8 + offset + whole * 2048u, tail, rest);
+            else
+               done = 0;
+         }
+         /* what was written may be code */
+         if (done)
+            CPU_CodeWritten(dest, (bytes + 3u) / 4u);
+      }
+   }
+   pm_arg_write32(address + 12, done);
+}
+
 void MDFN_FASTCALL PSX_MemWrite32(int32_t timestamp, uint32_t A, uint32_t V)
 {
    if(A < PSX_RAM_WINDOW_SIZE)                       { MASMEM_WriteU32(MainRAM, A & PSX_RAMMask(), V); return; }
@@ -2053,6 +2129,7 @@ void MDFN_FASTCALL PSX_MemWrite32(int32_t timestamp, uint32_t A, uint32_t V)
       if(A == PATCH_MANAGER_PICTURE_PORT){ if (patch_manager_game()) GPU_Picture(V); return; }
       if(A == PATCH_MANAGER_GEOMETRY_PORT){ if (patch_manager_game()) PGXP_PictureBegin(); return; }
       if(A == PATCH_MANAGER_GEOMETRY_SCALE_PORT){ if (patch_manager_game()) PGXP_PictureScale(V); return; }
+      if(A == PATCH_MANAGER_READ_PORT){ if (patch_manager_game()) PatchManagerImageRead(V); return; }
    }
    if(A >= 0x1F000000 && A <= 0x1F7FFFFF)   return;
    if(A == 0xFFFE0130)                      CPU_SetBIU(PSX_CPU, V);
@@ -2321,6 +2398,7 @@ uint32_t MDFN_FASTCALL PSX_MemRead32(int32_t *timestamp, uint32_t A)
       if(A >= 0x1F801100 && A <= 0x1F80113F){ (*timestamp)++;   return TIMER_Read(*timestamp, A); }
       /* (after every device, whose reads it then costs nothing) */
       if(A == PATCH_MANAGER_PICTURE_PORT && patch_manager_game()) return GPU_PictureRead();
+      if(A == PATCH_MANAGER_READ_PORT && patch_manager_game()) return pm_read_disc() ? 1u : 0u;
       /* (the GPU brought to now first, so its scanline is this one) */
       if(A == PATCH_MANAGER_PICTURE_PHASE_PORT && patch_manager_game())
       {

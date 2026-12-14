@@ -40,6 +40,12 @@ typedef struct CDIF CDIF;
 CDIF *CDIF_Open(bool *success, const char *path,
       const bool is_device, bool image_memcache);
 
+/* The disc is a drive rather than an image on a disk: the frontend's
+ * play from a real disc, whose tracks are read through a cdrom:// stream.
+ * Nothing may read such a disc as an image, and its own pace is what the
+ * drive does. */
+int CDIF_IsPhysical(CDIF *cdif);
+
 /* Tear down a CDIF (joins the read thread if MT, deletes the
  * underlying CDAccess, frees all resources). */
 void CDIF_Close(CDIF *cdif);

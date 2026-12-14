@@ -28,6 +28,23 @@ if syms["wo_xram"] < 0x80800000 or base + len(code) > 0x80807568:
 # as it was before it (the recompiler may not, the interpreter does). No
 # instruction there names the load's register, read or written.
 LOADS = (0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26)
+
+
+def names(w):
+    """The registers an instruction names. Only an R-type instruction
+    (opcode 0) has a register in bits 11..15; in every other one those
+    bits are part of an immediate, and reading them there says a
+    register is named that is not."""
+    op = w >> 26
+    if op in (2, 3):            # j, jal: no register
+        return ()
+    if op == 0:                 # R-type: rs, rt, rd
+        return ((w >> 21) & 31, (w >> 16) & 31, (w >> 11) & 31)
+    if op == 15:                # lui: rt alone
+        return (((w >> 16) & 31),)
+    return ((w >> 21) & 31, (w >> 16) & 31)
+
+
 words = struct.unpack("<%dI" % (len(code) // 4), code)
 for i in range(len(words) - 1):
     w, n = words[i], words[i + 1]

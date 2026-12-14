@@ -25,6 +25,12 @@ typedef unsigned char u8;
 static u8  ff_test_mem[FF_TEST_MEM];
 static u32 ff_test_head[16];
 static u32 ff_test_dir[FF_TEST_SLOTS * 8u];
+/* the patch's own words, the first its setting, and the core's answer at
+ * the port: 1 while it would bring a stretch of the disc */
+static u32 ff_test_state[16];
+static u32 ff_test_port;
+static u32 ff_test_image_reads;
+static void ff_test_port_write(u32 address);
 
 #define XRAM_HOST
 #define FF_XR_PTR   size_t
@@ -35,6 +41,9 @@ static u32 ff_test_dir[FF_TEST_SLOTS * 8u];
 #define FF_XR_AT(a) (ff_test_mem + (a))
 #define FF_XR_SLOTS FF_TEST_SLOTS
 #define FF_XR_MIN   0x100u
+#define FF_XR_STATE ff_test_state
+#define FF_XR_PORT_READ()   ff_test_port
+#define FF_XR_PORT_WRITE(v) ff_test_port_write(v)
 #include "../../patch_manager/ff7/ff_xram.c"
 
 static int ff_failures;
@@ -53,6 +62,53 @@ static int ff_failures;
 #define FF_BLOB_A 0x00100u
 #define FF_BLOB_B 0x04100u
 #define FF_DEST   0x08100u
+
+/* The files the test puts on the disc, so that the drive and the core
+ * bring the same bytes for the same place on it */
+#define FF_TEST_FILES 8u
+static u32 ff_test_lba[FF_TEST_FILES];
+static u32 ff_test_len[FF_TEST_FILES];
+static u32 ff_test_usz[FF_TEST_FILES];
+static u32 ff_test_bss[FF_TEST_FILES];
+static unsigned ff_test_nfiles;
+
+static void ff_file(u32 lba, u32 len, u32 usz, u32 bss, u8 *out);
+
+static void ff_test_put_on_disc(u32 lba, u32 len, u32 usz, u32 bss)
+{
+   unsigned i;
+   for (i = 0; i < ff_test_nfiles; i++)
+      if (ff_test_lba[i] == lba)
+         return;
+   if (ff_test_nfiles >= FF_TEST_FILES)
+      return;
+   i = ff_test_nfiles++;
+   ff_test_lba[i] = lba; ff_test_len[i] = len;
+   ff_test_usz[i] = usz; ff_test_bss[i] = bss;
+}
+
+/* The core at PATCH_MANAGER_READ_PORT: the stretch of the disc straight
+ * into the console's RAM, and the fourth word written back */
+static void ff_test_port_write(u32 address)
+{
+   u32 *req = ff_test_state + 4;
+   u32 lba = req[0], len = req[1], dest = req[2];
+   unsigned i;
+   (void)address;
+   req[3] = 0;
+   if (!ff_test_port)
+      return;
+   for (i = 0; i < ff_test_nfiles; i++)
+      if (ff_test_lba[i] == lba && ff_test_len[i] == len
+            && len <= FF_TEST_MEM && dest <= FF_TEST_MEM - len)
+      {
+         ff_file(lba, len, ff_test_usz[i], ff_test_bss[i],
+               ff_test_mem + dest);
+         req[3] = 1;
+         ff_test_image_reads++;
+         return;
+      }
+}
 
 /* A file on the disc, known from its position: an eight byte header of
  * the unpacked length and the length cleared after it, then the packed
@@ -85,7 +141,8 @@ static void ff_unpack(u32 lba, u32 usz, u32 bss, u8 *out)
 static int ff_load(u32 lba, u32 len, u32 usz, u32 bss, u32 blob, u32 dest)
 {
    int served_read, served_unpack;
-   served_read = (int)ff_xram_read(lba, len, blob);
+   ff_test_put_on_disc(lba, len, usz, bss);
+   served_read = (int)ff_xram_read(lba, len, blob, 0);
    if (!served_read)
       /* the drive brings the file in, as it always would */
       ff_file(lba, len, usz, bss, ff_test_mem + blob);
@@ -125,6 +182,47 @@ static void ff_reset(void)
    memset(ff_test_head, 0, sizeof ff_test_head);
    memset(ff_test_dir, 0, sizeof ff_test_dir);
    memset(ff_test_mem, 0, sizeof ff_test_mem);
+   memset(ff_test_state, 0, sizeof ff_test_state);
+   ff_test_nfiles      = 0;
+   ff_test_port        = 0;
+   ff_test_image_reads = 0;
+}
+
+/* The two settings the patch works under: what is loaded may be kept
+ * past 2 MiB (the expansion RAM option), and the core will bring a
+ * stretch of the disc (Fast I/O) */
+static void ff_settings(int resident, int fast_io)
+{
+   ff_test_state[0] = resident ? FF_XR_RESIDENT : 0;
+   ff_test_port     = fast_io ? 1u : 0u;
+}
+
+/* A console of 2 MiB has no memory past it: what this patch would keep
+ * there is the game's own words. They are put here as the game's, and
+ * nothing may change them */
+static u32 ff_arena_head[16];
+static u32 ff_arena_dir[FF_TEST_SLOTS * 8u];
+
+static void ff_arena_is_the_game_s(void)
+{
+   unsigned i;
+   for (i = 0; i < sizeof ff_test_head / sizeof *ff_test_head; i++)
+      ff_test_head[i] = 0x900D0000u + i;
+   for (i = 0; i < sizeof ff_test_dir / sizeof *ff_test_dir; i++)
+      ff_test_dir[i] = 0x5EED0000u + i;
+   /* the worst of it: the game's words there read as a read of this
+    * patch's own waiting for its unpack */
+   xr_lba  = 0x1234u;
+   xr_len  = 0x800u;
+   xr_blob = FF_BLOB_A;
+   memcpy(ff_arena_head, ff_test_head, sizeof ff_arena_head);
+   memcpy(ff_arena_dir, ff_test_dir, sizeof ff_arena_dir);
+}
+
+static int ff_arena_untouched(void)
+{
+   return !memcmp(ff_test_head, ff_arena_head, sizeof ff_arena_head)
+      && !memcmp(ff_test_dir, ff_arena_dir, sizeof ff_arena_dir);
 }
 
 int main(void)
@@ -136,6 +234,8 @@ int main(void)
    u32 r;
 
    ff_reset();
+   /* what is kept is kept; the core brings nothing of its own yet */
+   ff_settings(1, 0);
 
    /* nothing is kept: the read is let through, and the module the
     * unpack writes is kept */
@@ -149,7 +249,7 @@ int main(void)
     * kept */
    memset(ff_test_mem + FF_BLOB_B, 0x5A, len1);
    memset(ff_test_mem + FF_DEST, 0x5A, (usz1 & ~3u) + (bss1 >> 2) * 4u);
-   r = (u32)ff_xram_read(lba1, len1, FF_BLOB_B);
+   r = (u32)ff_xram_read(lba1, len1, FF_BLOB_B, 0);
    FF_CHECK(r == 1, "a read of a file that is kept is served");
    FF_CHECK(ff_blob_is(lba1, len1, usz1, bss1, FF_BLOB_B),
          "a served read leaves the buffer holding the file");
@@ -170,13 +270,13 @@ int main(void)
 
    /* an unpack of a served read to another place is not served: the
     * module kept is the one unpacked where it was unpacked before */
-   FF_CHECK(ff_xram_read(lba1, len1, FF_BLOB_A) == 1, "the read is served");
+   FF_CHECK(ff_xram_read(lba1, len1, FF_BLOB_A, 0) == 1, "the read is served");
    FF_CHECK(ff_xram_serve(FF_BLOB_A, FF_DEST + 0x10000u) == 0,
          "an unpack to another place is not served");
    /* and one with no read served before it */
    FF_CHECK(ff_xram_serve(FF_BLOB_A, FF_DEST) == 0,
          "an unpack with no read served before it is not served");
-   FF_CHECK(ff_xram_read(lba1, len1, FF_BLOB_A) == 1, "the read is served again");
+   FF_CHECK(ff_xram_read(lba1, len1, FF_BLOB_A, 0) == 1, "the read is served again");
    FF_CHECK(ff_xram_serve(FF_BLOB_B, FF_DEST) == 0,
          "an unpack of another buffer is not served");
 
@@ -205,7 +305,7 @@ int main(void)
    /* memory holding something else is started empty */
    FF_XR_HEAD[0] = 0x12345678u;
    xr_pending    = 7u;
-   FF_CHECK(ff_xram_read(lba1, len1, FF_BLOB_A) == 0,
+   FF_CHECK(ff_xram_read(lba1, len1, FF_BLOB_A, 0) == 0,
          "with the memory holding something else the read is let through");
    FF_CHECK(FF_XR_HEAD[0] == FF_XR_MAGIC, "and it is started empty");
    FF_CHECK(xr_pending == 0, "with nothing left over from before");
@@ -216,12 +316,79 @@ int main(void)
     * there and the clearing starts at the word the length rounds down
     * to, over the last of them, as the game's own unpack does */
    ff_reset();
+   ff_settings(1, 0);
    FF_CHECK(ff_load(0x3333u, 0x400u, 0x1002u, 0x100u, FF_BLOB_A, FF_DEST) == 0,
          "the first read of a file of part words is let through");
    FF_CHECK(ff_load(0x3333u, 0x400u, 0x1002u, 0x100u, FF_BLOB_B, FF_DEST) == 3,
          "its next read and unpack are served");
    FF_CHECK(ff_dest_is(0x3333u, 0x1002u, 0x100u, FF_DEST),
          "and write the same bytes as the unpack");
+
+   /* Fast I/O with nothing kept: the core brings the file and the
+    * memory past 2 MiB, which a console of 2 MiB does not have, is not
+    * touched at all */
+   ff_reset();
+   ff_settings(0, 1);
+   ff_arena_is_the_game_s();
+   FF_CHECK(ff_xram_read(lba1, len1, FF_BLOB_A, 0) == 0,
+         "a read of a file the core does not have is let through");
+   ff_test_put_on_disc(lba1, len1, usz1, bss1);
+   memset(ff_test_mem + FF_BLOB_A, 0x5A, len1);
+   FF_CHECK(ff_xram_read(lba1, len1, FF_BLOB_A, 0) == 1,
+         "a read the core can do is served");
+   FF_CHECK(ff_test_image_reads == 1, "and the core did it once");
+   FF_CHECK(ff_blob_is(lba1, len1, usz1, bss1, FF_BLOB_A),
+         "with the bytes the drive would have brought");
+   FF_CHECK(ff_xram_serve(FF_BLOB_A, FF_DEST) == 0,
+         "the unpack after it is the game's own");
+   ff_unpack(lba1, usz1, bss1, ff_test_mem + FF_DEST);
+   ff_xram_keep(FF_BLOB_A, FF_DEST);
+   FF_CHECK(ff_arena_untouched(),
+         "and nothing past the console's 2 MB is touched");
+
+   /* a read with something to call when it is there is the drive's: the
+    * game goes on while it runs and nothing here makes that call */
+   FF_CHECK(ff_xram_read(lba1, len1, FF_BLOB_A, 0xDEADu) == 0,
+         "a read with a call to make when it is there is let through");
+   FF_CHECK(ff_test_image_reads == 1, "and the core is not asked for it");
+
+   /* neither: every read is the drive's as ever */
+   ff_reset();
+   ff_settings(0, 0);
+   ff_arena_is_the_game_s();
+   ff_test_put_on_disc(lba1, len1, usz1, bss1);
+   FF_CHECK(ff_xram_read(lba1, len1, FF_BLOB_A, 0) == 0,
+         "with neither setting on the read is let through");
+   FF_CHECK(ff_test_image_reads == 0, "and the core is not asked");
+   FF_CHECK(ff_arena_untouched(), "and nothing past 2 MB is touched");
+
+   /* both: the first load comes from the core and is kept, the next
+    * from what is kept, without the core */
+   ff_reset();
+   ff_settings(1, 1);
+   FF_CHECK(ff_load(lba1, len1, usz1, bss1, FF_BLOB_A, FF_DEST) == 1,
+         "with both on the first read is the core's and the unpack the game's");
+   FF_CHECK(ff_test_image_reads == 1, "the core brought it");
+   FF_CHECK(xr_find(lba1, len1) != 0, "and it was kept");
+   FF_CHECK(ff_load(lba1, len1, usz1, bss1, FF_BLOB_B, FF_DEST) == 3,
+         "the next read and unpack are both served from what is kept");
+   FF_CHECK(ff_test_image_reads == 1, "without asking the core again");
+   FF_CHECK(ff_dest_is(lba1, usz1, bss1, FF_DEST),
+         "and write what the unpack writes");
+
+   /* the core refusing part way: the drive reads as ever */
+   ff_reset();
+   ff_settings(1, 1);
+   ff_test_put_on_disc(lba2, len2, usz2, bss2);
+   ff_test_port = 0;
+   FF_CHECK(ff_load(lba2, len2, usz2, bss2, FF_BLOB_A, FF_DEST) == 0,
+         "with the core refusing the read is let through");
+   FF_CHECK(xr_find(lba2, len2) != 0,
+         "and what the drive brought is still kept");
+   ff_test_port = 1;
+   FF_CHECK(ff_load(lba2, len2, usz2, bss2, FF_BLOB_B, FF_DEST) == 3,
+         "and serves the next load without the core");
+   FF_CHECK(ff_test_image_reads == 0, "which never asked it");
 
    if (ff_failures)
       printf("ff_xram: %d FAILED\n", ff_failures);

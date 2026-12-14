@@ -208,6 +208,10 @@ struct CDIF
    bool       is_mt;
    bool       UnrecoverableError;
    bool       DiscEjected;
+   /* The content is a drive, not an image on a disk: RetroArch's play
+    * from a real disc hands the core a cdrom:// path and every track is
+    * read through that stream. Nothing may read it as an image */
+   bool       IsPhysical;
    TOC        disc_toc;
    CDAccess  *disc_cdaccess;
 
@@ -766,13 +770,33 @@ static CDIF *CDIF_Open_ST(CDAccess *cda)
    return cdif;
 }
 
+/* A drive rather than an image: the VFS reads a cdrom:// stream from the
+ * drive itself (libretro-common/cdrom), and the paths the frontend makes
+ * for it all carry that scheme */
+static bool cdif_path_is_physical(const char *path)
+{
+   static const char scheme[] = "cdrom://";
+   unsigned i;
+
+   if (!path)
+      return false;
+   for (i = 0; i < sizeof scheme - 1; i++)
+   {
+      char c = path[i];
+      if (c >= 'A' && c <= 'Z')
+         c = (char)(c - 'A' + 'a');
+      if (c != scheme[i])
+         return false;
+   }
+   return true;
+}
+
 CDIF *CDIF_Open(bool *success, const char *path,
       const bool is_device, bool image_memcache)
 {
    CDAccess *cda;
    CDIF     *cdif;
-
-   (void)is_device;
+   bool      physical = is_device || cdif_path_is_physical(path);
 
    *success = true;
    cda = cdaccess_open_image(success, path, image_memcache);
@@ -794,6 +818,7 @@ CDIF *CDIF_Open(bool *success, const char *path,
          CDIF_Close(cdif);
          return NULL;
       }
+      cdif->IsPhysical = physical;
       return cdif;
    }
 #endif
@@ -805,6 +830,12 @@ CDIF *CDIF_Open(bool *success, const char *path,
       CDIF_Close(cdif);
       return NULL;
    }
+   cdif->IsPhysical = physical;
    return cdif;
+}
+
+int CDIF_IsPhysical(CDIF *cdif)
+{
+   return cdif && cdif->IsPhysical;
 }
 

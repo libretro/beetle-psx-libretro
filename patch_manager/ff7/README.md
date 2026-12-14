@@ -58,7 +58,7 @@ Addresses written 0x8xxxxxxx are KSEG0 virtual, 0x00xxxxxx physical.
    - 4.9 Resident memory: what was proven free and what was not
    - 4.10 Sound driver
    - 4.11 Discs 2 and 3
-   - 4.12 Expansion RAM Enhancements: the modules kept unpacked
+   - 4.12 Fast I/O and Expansion RAM Enhancements: loading
 5. [Field group](#5-field-group)
 6. [Battle group](#6-battle-group)
 7. [World map group](#7-world-map-group)
@@ -111,7 +111,8 @@ The option key is patch_scus94163_fps (with the core's option prefix,
 beetle_psx_ for the software build and beetle_psx_hw_ for the hardware
 one: a run of the game that passes the wrong one leaves every option at
 its default and proves nothing). The game's other option,
-patch_scus94163_xram, is in 4.12. The FPS values:
+patch_scus94163_xram and patch_scus94163_fastio, are in 4.12. The FPS
+values:
 
 | Value | Label | param word (presents in two fields) | Rate given to the frontend |
 |-------|-------|--------------------------------------|----------------------------|
@@ -239,7 +240,7 @@ holds a patch in patch memory to that. The core's side is in 9.1.
 | 0x80868000..0x808680FF | minigames | mg_regs; mg_game_sp 0x80868100, mg_call_fn/sp/ra 0x80868104/08/0C |
 | 0x8086C000.. | minigames | the running module's state: mg_gb, mg_ch, mg_sb, mg_cd all at 0x8086C000 (a module at a time; each has its own magic word); limit 0x8087E000 for the G-bike's |
 | 0x80880000.. | battle | code (limit 0x80887E00); bt_regs 0x80887E00, bt_regs2 0x80887F00 (34 words each); state bt at 0x80888000; stack top 0x808FF000 |
-| 0x808FF000..0x808FFFFF | expansion RAM | state `ff_xram` (16 words; ff_xram[0] is the patch's own setting, written by the core every picture) then code (limit 0x80900000, asserted by the linker script) |
+| 0x808FF000..0x808FFFFF | loading | state `ff_xram` (16 words; ff_xram[0] is the patch's own setting, written by the core every picture, and the four from ff_xram[4] are a request to the core for a stretch of the disc) then code (limit 0x80900000, asserted by the linker script) |
 
 - The ranges are claimed in coordination: field 0x80800000..0x8083FFFF;
   world map 0x80840000..0x8085FFFF; minigames 0x80860000..0x8087FFFF;
@@ -689,14 +690,50 @@ d33e837f...), and FIELD, WORLD, BATTLE and the MINI modules are identical on
 all three discs (verified by extracting). One patch table serves the three
 serials; a disc swap through the disk control keeps the patch.
 
-### 4.12 Expansion RAM Enhancements: the modules kept unpacked
+### 4.12 Fast I/O and Expansion RAM Enhancements: loading
 
-Option key patch_scus94163_xram, one value `auto`, flag
-PATCH_MANAGER_EXPANSION_RAM, so it does nothing unless the core's
-"Enable 8 MB RAM" is on. Code patch_manager/ff7/ff_xram.c with
-ff_xram_stubs.S, in patch memory at 0x808FF000 (2.3). Two words of the
-game are written, both in the resident kernel, so the patch has no groups
-and only waits for the kernel (FF_KERNEL_READY):
+Two options, one piece of code. **Fast I/O** (patch_scus94163_fastio,
+one value `enabled`, default on) owns the two words of the game and is
+what the loading goes through: a file is read from the disc image in one
+call instead of through the emulated drive. **Expansion RAM
+Enhancements** (patch_scus94163_xram, one value `auto`, flag
+PATCH_MANAGER_EXPANSION_RAM, so nothing unless the core's "Enable 8 MB
+RAM" is on) is the list of what stays in the memory past 2 MiB, on top.
+Only one patch may own a word of the game, so Fast I/O carries
+PATCH_MANAGER_ON_WITH_RESIDENT: its words go in while the expansion RAM
+option is on with its own setting off, and the setting it reads
+(PATCH_MANAGER_PARAM_RESIDENT in its param word) says whether what is
+loaded may be kept.
+
+The code is patch_manager/ff7/ff_xram.c with ff_xram_stubs.S, in patch
+memory at 0x808FF000 (2.3). The two words are both in the resident
+kernel, so the patch has no groups and no ready word: the words they go
+over name the kernel.
+
+What Fast I/O does **not** take from the drive:
+
+- A read with something to call when it is there (its fourth argument):
+  the game goes on while such a read runs and that call is what tells it
+  the bytes have come, and nothing here makes it. The loads this is for
+  name nothing — the game waits for them. Serving one of these was what
+  took the first battle to a crash the first time this was tried.
+- A disc that is a drive rather than an image (the frontend's play from
+  a real disc): there is nothing to read from and the drive's pace is
+  what is being emulated. The core refuses every request there, and the
+  patch's code falls back to the drive by itself.
+- Streamed sound and video, and the seeking, which never come through
+  this call at all. The core's own "CD Loading Speed" still paces those,
+  and with Fast I/O on it can stay at its native speed.
+
+The core's side is PATCH_MANAGER_READ_PORT (patch_manager.h): the patch
+writes the address of four words — the first sector, the bytes, where
+they go and a word written back — and the core copies them from the
+image straight into the console's RAM before the write ends. No time
+passes and nothing is in flight, so a savestate can never land in the
+middle of one. A read of the port gives 1 while the core would do it,
+which is how the patch's code knows whether to ask.
+
+The words written:
 
 | Site | Original | Replaced by | What the stub does |
 |------|----------|-------------|--------------------|
@@ -758,6 +795,12 @@ keeping in mind for any patch of this shape:
   every picture, so the slot a read was served into was cleared between
   the read and the unpack that followed it. What the patch keeps between
   the two now lives in the memory past 2 MiB with the rest.
+- **Nothing may touch the memory past 2 MiB until the setting says so.**
+  Fast I/O works on a console of 2 MiB, where that memory is the game's
+  own words, so every reach for what is kept — the reads that decide
+  there is nothing kept included — is behind the setting. The host lane
+  puts the game's own words there and checks that not one of them
+  changes.
 
 The copies cost the console no time: patch code is a free range of the
 CPU (2.7), so a swap that is served ends in the game's own time at once

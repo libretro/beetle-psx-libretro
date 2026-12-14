@@ -47,6 +47,24 @@ typedef unsigned char u8;
 #define FF_XR_AT(a) ((u8 *)(a))
 #endif
 
+/* The patch's own sixteen words in patch memory (ff_xram.ld): the first
+ * is its setting, which the core writes; the five from the fifth are a
+ * request to the core for a stretch of the disc. They are in patch
+ * memory and not in the memory past 2 MiB, which a console of 2 MiB does
+ * not have */
+#ifndef FF_XR_STATE
+extern volatile u32 ff_xram[16];
+#define FF_XR_STATE  ff_xram
+/* PATCH_MANAGER_READ_PORT: a read gives 1 while the core would bring a
+ * stretch of the disc, a write of a request's address does it */
+#define FF_XR_PORT_READ()   (*(volatile u32 *)0x1F802078)
+#define FF_XR_PORT_WRITE(v) (*(volatile u32 *)0x1F802078 = (v))
+#endif
+/* PATCH_MANAGER_PARAM_RESIDENT: the game's expansion RAM option is on
+ * and the console has 8 MiB */
+#define FF_XR_RESIDENT 0x20000000u
+#define FF_XR_REQ      (FF_XR_STATE + 4)
+
 /* what is kept outlives the patch going out and in, as the memory does:
  * head[0] says the memory holds this layout, head[1] is the next free
  * byte of it */
@@ -121,6 +139,28 @@ static void xr_clear(u32 *dst, u32 words)
       dst[i] = 0;
 }
 
+/* what is loaded may be kept past the console's own 2 MiB */
+static int xr_resident(void)
+{
+   return (FF_XR_STATE[0] & FF_XR_RESIDENT) != 0;
+}
+
+/* A stretch of the disc into the console's RAM, done by the core before
+ * the write ends: 1 where it was done, 0 where the drive must read it as
+ * ever (no disc of its own to read, a drive rather than an image, or the
+ * game's Fast I/O setting off) */
+static u32 xr_image(u32 lba, u32 len, u32 dest)
+{
+   if (!FF_XR_PORT_READ())
+      return 0;
+   FF_XR_REQ[0] = lba;
+   FF_XR_REQ[1] = len;
+   FF_XR_REQ[2] = dest;
+   FF_XR_REQ[3] = 0;
+   FF_XR_PORT_WRITE((u32)(FF_XR_PTR)FF_XR_REQ);
+   return FF_XR_REQ[3] ? 1u : 0u;
+}
+
 static volatile u32 *xr_slot(u32 i)
 {
    return FF_XR_DIR + i * FF_XR_WORDS;
@@ -169,17 +209,30 @@ static u32 xr_take(u32 len)
    return next;
 }
 
-/* The read (a0 its position, a1 its length, a2 where it goes): 1 where
- * the module it brings is kept and the read can be left undone, else 0
- * and the read as ever */
-u32 ff_xram_read(u32 lba, u32 len, u32 dest)
+/* The read (a0 its position, a1 its length, a2 where it goes, a3 what to
+ * call when it is there): 1 where it was done here and the read can be
+ * left undone, else 0 and the read as ever.
+ *
+ * A read with something to call when it is there is left to the drive:
+ * the game goes on while it runs and the call is what tells it the bytes
+ * have come, and nothing here calls it. The loads this is for name
+ * nothing: the game waits for them. */
+u32 ff_xram_read(u32 lba, u32 len, u32 dest, u32 done_fn)
 {
-   u32 slot;
-   xr_pending = 0;
-   xr_lba     = 0;
-   if (!xr_ready())
+   u32 slot = 0;
+   /* the memory past 2 MiB is only there to be touched while the game's
+    * expansion RAM option is on and the console has it */
+   int keep;
+
+   if (done_fn)
       return 0;
-   slot = xr_find(lba, len);
+   keep = xr_resident();
+   if (keep && xr_ready())
+   {
+      xr_pending = 0;
+      xr_lba     = 0;
+      slot       = xr_find(lba, len);
+   }
    if (slot)
    {
       /* the bytes the read would have brought, so the buffer holds what
@@ -189,10 +242,15 @@ u32 ff_xram_read(u32 lba, u32 len, u32 dest)
       xr_pblob   = dest;
       return 1;
    }
-   xr_lba  = lba;
-   xr_len  = len;
-   xr_blob = dest;
-   return 0;
+   if (keep)
+   {
+      xr_lba  = lba;
+      xr_len  = len;
+      xr_blob = dest;
+   }
+   /* not kept: the core brings it from the disc image at once where it
+    * can, else the drive reads it as ever */
+   return xr_image(lba, len, dest);
 }
 
 /* The unpack (a0 the file, a1 where it goes): 1 where what it would
@@ -200,7 +258,10 @@ u32 ff_xram_read(u32 lba, u32 len, u32 dest)
 u32 ff_xram_serve(u32 blob, u32 dest)
 {
    volatile u32 *s;
-   u32 usz, bss, slot = xr_pending;
+   u32 usz, bss, slot;
+   if (!xr_resident())
+      return 0;
+   slot       = xr_pending;
    xr_pending = 0;
    if (!slot)
       return 0;
@@ -221,7 +282,7 @@ void ff_xram_keep(u32 blob, u32 dest)
 {
    const u32 *hdr = (const u32 *)FF_XR_AT(blob);
    u32 usz, bss, i, free_slot = FF_XR_SLOTS, poff, uoff;
-   if (!xr_lba || xr_blob != blob)
+   if (!xr_resident() || !xr_lba || xr_blob != blob)
       return;
    usz = hdr[0];
    bss = hdr[1];
