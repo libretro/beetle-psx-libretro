@@ -24,13 +24,22 @@ for i, name in enumerate(ENTRIES):
 if len(code) % 4:
     sys.exit("code is not whole words")
 
-print("/* Made by build_mg.sh from mg_fps.S, mg_gbike.c, mg_choco.c, mg_snow.c and mg_condor.c: do not edit. */")
-print("#define MG_CODE 0x%08Xu" % base)
-print("#define MG_GB_STATE 0x%08Xu" % syms["mg_gb"])
-print("#define MG_CH_STATE 0x%08Xu" % syms["mg_ch"])
-print("#define MG_SB_STATE 0x%08Xu" % syms["mg_sb"])
-print("#define MG_CD_STATE 0x%08Xu" % syms["mg_cd"])
-print("static const uint32_t mg_code[] = {")
+pal = len(sys.argv) > 3
+if pal:
+    print("/* the same for a PAL disc (MG_PAL): kernel addresses 0x134 lower */")
+else:
+    print("/* Made by build_mg.sh from mg_fps.S, mg_gbike.c, mg_choco.c, mg_snow.c and mg_condor.c: do not edit. */")
+if not pal:
+    print("#define MG_CODE 0x%08Xu" % base)
+if not pal:
+    print("#define MG_GB_STATE 0x%08Xu" % syms["mg_gb"])
+if not pal:
+    print("#define MG_CH_STATE 0x%08Xu" % syms["mg_ch"])
+if not pal:
+    print("#define MG_SB_STATE 0x%08Xu" % syms["mg_sb"])
+if not pal:
+    print("#define MG_CD_STATE 0x%08Xu" % syms["mg_cd"])
+print("static const uint32_t %s[] = {" % ("mg_code_pal" if pal else "mg_code"))
 w = struct.unpack("<%dI" % (len(code) // 4), code)
 for i in range(0, len(w), 6):
     print("   " + " ".join("0x%08X," % x for x in w[i:i + 6]).replace(",", "u,"))

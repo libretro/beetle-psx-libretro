@@ -649,6 +649,22 @@ static const patch_manager_write_t scus94163_world_writes[] = {
    {0x800A167Cu, WM_PUTDRAW, 0x0C0110ECu},
    {0x800A168Cu, WM_PUTDISP, 0x0C01112Bu},
    {0x800B6218u, WM_MODEL, 0x0C03022Au}
+
+};
+
+/* The same on a PAL disc (SCES-00867/8/9): the modules' code is the same
+ * and at the same addresses for these two, the jal words the sites held
+ * are the PAL executable's own (its kernel is 0x134 bytes lower) */
+static const patch_manager_write_t scus94163_pal_chocobo_writes[] = {
+   {0x800A0C80u, MG_CH_WAIT,   0x0C00F36Au},
+   {0x800A07F0u, MG_CH_BONES1, 0x0C02BC4Cu},
+   {0x800A0824u, MG_CH_BONES2, 0x0C02BC4Cu},
+   {0x800A14A0u, MG_CH_BONES3, 0x0C02BC4Cu}
+};
+
+static const patch_manager_write_t scus94163_pal_condor_writes[] = {
+   {0x800B7EA0u, MG_CD_EXEC,  0x0C02E59Au},
+   {0x800B7978u, MG_CD_VSYNC, 0x0C00F36Au}
 };
 
 static const patch_manager_group_t scus94163_fps_groups[] = {
@@ -671,6 +687,14 @@ static const patch_manager_group_t scus94163_fps_groups[] = {
 };
 #define FF_GROUPS scus94163_fps_groups, COUNT(scus94163_fps_groups)
 
+static const patch_manager_group_t scus94163_pal_fps_groups[] = {
+   {scus94163_pal_chocobo_writes, COUNT(scus94163_pal_chocobo_writes),
+      {0u, 0u}, mg_code_pal, MG_CODE, COUNT(mg_code_pal)},
+   {scus94163_pal_condor_writes, COUNT(scus94163_pal_condor_writes),
+      {0u, 0u}, mg_code_pal, MG_CODE, COUNT(mg_code_pal)}
+};
+
+
 /* The code's setting is the presents in two fields. Not 90 yet: at three
  * presents in two fields the game's flip comes in the middle of a present
  * (ff7/FINDINGS.md) */
@@ -680,6 +704,15 @@ static const patch_manager_value_t scus94163_fps_values[] = {
    {"119.65", "119.65fps", 4, 120, 0,      0, 0, 0, 0},
    {"119.88", "119.88fps", 4, 0,   119880, 0, 0, 0, 0},
    {"120",    "120fps",    4, 0,   120000, 0, 0, 0, 0}
+};
+
+/* A PAL console's: the rates are the 50 Hz ones (the game's own pace is
+ * kept as on the NTSC one, at 25 ticks a second) */
+static const patch_manager_value_t scus94163_fps_values_pal[] = {
+   {"49.76",  "49.76fps",  2, 0,   0,      0, 0, 0, 0},
+   {"50",     "50fps",     2, 0,   50000,  0, 0, 0, 0},
+   {"99.52",  "99.52fps",  4, 120, 0,      0, 0, 0, 0},
+   {"100",    "100fps",    4, 0,   100000, 0, 0, 2, 1}
 };
 
 static const patch_manager_patch_t scus94163_patches[] = {
@@ -705,6 +738,34 @@ static const patch_manager_patch_t scus94163_patches[] = {
       NULL, NULL, 0,
       FF_GROUPS,
       FF_KERNEL_READY
+   }
+};
+
+/* A PAL disc: the same option, for the modules done so far (the field, the
+ * battle and the other minigames keep the console's own time) */
+static const patch_manager_patch_t scus94163_pal_patches[] = {
+   {
+      BEETLE_OPT(patch_scus94163_fps),
+      "FPS Unlock",
+      "Presents up to 100 fps with the game's own timing kept.",
+      scus94163_fps_values_pal,
+      NULL,
+      ff_fps_code,
+      FF_FPS_CODE,
+      FF_FPS_STATE,
+      FF_FPS_STATE,
+      NULL,
+      0,
+      COUNT(ff_fps_code),
+      FF_FPS_STATE_WORDS,
+      COUNT(scus94163_fps_values_pal),
+      0,
+      NULL, 0, 0,
+      PATCH_MANAGER_STOCK_TIME,
+      NULL, 0,
+      NULL, NULL, 0,
+      scus94163_pal_fps_groups, COUNT(scus94163_pal_fps_groups),
+      {0x80051434u, 0xFFFFFFFFu}
    }
 };
 
@@ -1722,7 +1783,11 @@ static const patch_manager_game_t patch_manager_games[] = {
    /* discs 2 and 3: the same executable (SCUS_941.64/.65 byte for byte
     * SCUS_941.63) and the same modules, so the same patch */
    {"SCUS-94164", scus94163_patches, COUNT(scus94163_patches)},
-   {"SCUS-94165", scus94163_patches, COUNT(scus94163_patches)}
+   {"SCUS-94165", scus94163_patches, COUNT(scus94163_patches)},
+   /* the European disc's three */
+   {"SCES-00867", scus94163_pal_patches, COUNT(scus94163_pal_patches)},
+   {"SCES-00868", scus94163_pal_patches, COUNT(scus94163_pal_patches)},
+   {"SCES-00869", scus94163_pal_patches, COUNT(scus94163_pal_patches)}
 };
 
 #define PATCH_MANAGER_MAX_PATCHES 8

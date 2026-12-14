@@ -14,13 +14,21 @@ TMP=${TMPDIR:-/tmp}/mg_fps.$$
 STATE=$(sed -n 's/^#define FF_FPS_STATE \(0x[0-9A-F]*\)u$/\1/p' ff_fps_code.h)
 FLAGS="-EL -mips1 -msoft-float -mno-abicalls -fno-pic -G0 -mno-check-zero-division -ffreestanding -nostdlib -fno-builtin -fno-asynchronous-unwind-tables -O2 -ffunction-sections -fdata-sections -std=c89 -pedantic -Wall -Wextra -Werror -DFF_FPS_STATE=$STATE"
 mkdir -p "$TMP"
-$CC $FLAGS $MG_BUILD_FLAGS -c mg_fps.S -o "$TMP/mg_fps.o"
-$CC $FLAGS $MG_BUILD_FLAGS -c mg_gbike.c -o "$TMP/mg_gbike.o"
-$CC $FLAGS $MG_BUILD_FLAGS -c mg_choco.c -o "$TMP/mg_choco.o"
-$CC $FLAGS $MG_BUILD_FLAGS -c mg_snow.c -o "$TMP/mg_snow.o"
-$CC $FLAGS $MG_BUILD_FLAGS -c mg_condor.c -o "$TMP/mg_condor.o"
-$LD -EL -T mg.ld "$TMP/mg_fps.o" "$TMP/mg_gbike.o" "$TMP/mg_choco.o" "$TMP/mg_snow.o" "$TMP/mg_condor.o" -o "$TMP/mg.elf"
-$OBJCOPY -O binary -j .text "$TMP/mg.elf" "$TMP/mg.bin"
-$NM "$TMP/mg.elf" > "$TMP/mg.sym"
-python3 gen_mg.py "$TMP/mg.bin" "$TMP/mg.sym" > mg_code.h
+# once for the NTSC-U disc and once for the PAL one (MG_PAL)
+for V in ntsc pal; do
+   X=; [ $V = pal ] && X=-DMG_PAL
+   $CC $FLAGS $X $MG_BUILD_FLAGS -c mg_fps.S -o "$TMP/mg_fps.o"
+   $CC $FLAGS $X $MG_BUILD_FLAGS -c mg_gbike.c -o "$TMP/mg_gbike.o"
+   $CC $FLAGS $X $MG_BUILD_FLAGS -c mg_choco.c -o "$TMP/mg_choco.o"
+   $CC $FLAGS $X $MG_BUILD_FLAGS -c mg_snow.c -o "$TMP/mg_snow.o"
+   $CC $FLAGS $X $MG_BUILD_FLAGS -c mg_condor.c -o "$TMP/mg_condor.o"
+   $LD -EL -T mg.ld "$TMP/mg_fps.o" "$TMP/mg_gbike.o" "$TMP/mg_choco.o" "$TMP/mg_snow.o" "$TMP/mg_condor.o" -o "$TMP/mg.elf"
+   $OBJCOPY -O binary -j .text "$TMP/mg.elf" "$TMP/mg.bin"
+   $NM "$TMP/mg.elf" > "$TMP/mg.sym"
+   if [ $V = pal ]; then
+      python3 gen_mg.py "$TMP/mg.bin" "$TMP/mg.sym" pal >> mg_code.h
+   else
+      python3 gen_mg.py "$TMP/mg.bin" "$TMP/mg.sym" > mg_code.h
+   fi
+done
 rm -rf "$TMP"

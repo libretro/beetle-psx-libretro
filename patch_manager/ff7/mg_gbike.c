@@ -41,6 +41,8 @@ typedef int s32;
 typedef unsigned short u16;
 typedef unsigned char u8;
 
+#include "mg_addr.h"
+
 #ifndef FF_FPS_STATE
 #error "FF_FPS_STATE: the field part's state, whose first word is the setting"
 #endif
@@ -56,10 +58,10 @@ typedef unsigned char u8;
 #define PICTURE_PORT (*(volatile u32 *)0x1f802064)
 #define PIC_SAVE  1u
 #define PIC_SHOW  2u
-#define VCOUNT       (*(volatile s32 *)0x80051568)
-#define VSYNC_LAST   (*(volatile s32 *)0x800504a8)
-#define GPU_QUEUE_IN  (*(volatile u32 *)0x80062d04)
-#define GPU_QUEUE_OUT (*(volatile u32 *)0x80062d08)
+#define VCOUNT       (*(volatile s32 *)MG_K(0x80051568))
+#define VSYNC_LAST   (*(volatile s32 *)MG_K(0x800504a8))
+#define GPU_QUEUE_IN  (*(volatile u32 *)MG_K(0x80062d04))
+#define GPU_QUEUE_OUT (*(volatile u32 *)MG_K(0x80062d08))
 
 extern u32 mg_call_fn;
 u32 mg_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
@@ -67,11 +69,11 @@ void mg_gte_get(u32 *to);
 void mg_gte_put(const u32 *from);
 #define GAME(fn, a0, a1, a2, a3) \
    (mg_call_fn = (fn), mg_game_call((u32)(a0), (u32)(a1), (u32)(a2), (u32)(a3)))
-#define DrawSync(a)            GAME(0x80043dd8u, a, 0, 0, 0)
-#define PutDrawEnv(a)          GAME(0x800443b0u, a, 0, 0, 0)
-#define DrawOTag(a)            GAME(0x8004433cu, a, 0, 0, 0)
-#define ClearImage(a, r, g, b) GAME(0x80043f6cu, a, r, g, b)
-#define ClearOTag(a, n)        GAME(0x80044244u, a, n, 0, 0)
+#define DrawSync(a)            GAME(MG_K(0x80043dd8u), a, 0, 0, 0)
+#define PutDrawEnv(a)          GAME(MG_K(0x800443b0u), a, 0, 0, 0)
+#define DrawOTag(a)            GAME(MG_K(0x8004433cu), a, 0, 0, 0)
+#define ClearImage(a, r, g, b) GAME(MG_K(0x80043f6cu), a, r, g, b)
+#define ClearOTag(a, n)        GAME(MG_K(0x80044244u), a, n, 0, 0)
 
 /* the motorcycle's */
 #define GB_BUF       (*(volatile u32 *)0x80110a90)

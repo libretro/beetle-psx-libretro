@@ -103,7 +103,11 @@ mg_entry_cd_vsync:
 #define SB_EXEC   0x800aae98
 #define CH_BONES  0x800af11c
 #define GB_LAST   0x800ab738
+#ifdef MG_PAL
+#define GB_VSYNC  (0x8003cedc - 0x134)
+#else
 #define GB_VSYNC  0x8003cedc
+#endif
 #define GB_MODEL  0x800b12b0
 #define GB_OBJECT 0x800a2adc
 
