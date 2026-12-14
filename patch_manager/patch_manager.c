@@ -578,6 +578,23 @@ static const patch_manager_write_t scus94163_condor_writes[] = {
    {0x800B7978u, MG_CD_VSYNC, 0x0C00F3B7u}
 };
 
+/* The world map (WORLD.BIN): its tick's wait, where the pictures between
+ * its ticks are built from the places, the camera and the bones the tick
+ * left (scus94163/wm_build.c), and its models' draw, whose bones are kept
+ * as each build makes them. In their own part of patch memory, put in with
+ * the module's words */
+#include "scus94163/wm_code.h"
+#define WM_WAIT  JAL(WM_CODE + 0x00)
+#define WM_MODEL JAL(WM_CODE + 0x18)
+#define WM_PUTDRAW JAL(WM_CODE + 0x08)
+#define WM_PUTDISP JAL(WM_CODE + 0x10)
+static const patch_manager_write_t scus94163_world_writes[] = {
+   {0x800A1664u, WM_WAIT,  0x0C00F3B7u},
+   {0x800A167Cu, WM_PUTDRAW, 0x0C0110ECu},
+   {0x800A168Cu, WM_PUTDISP, 0x0C01112Bu},
+   {0x800B6218u, WM_MODEL, 0x0C03022Au}
+};
+
 static const patch_manager_group_t scus94163_fps_groups[] = {
    {scus94163_build_writes, COUNT(scus94163_build_writes), {0u, 0u},
       NULL, 0, 0},
@@ -590,7 +607,9 @@ static const patch_manager_group_t scus94163_fps_groups[] = {
    {scus94163_snowboard_writes, COUNT(scus94163_snowboard_writes), {0u, 0u},
       mg_code, MG_CODE, COUNT(mg_code)},
    {scus94163_condor_writes, COUNT(scus94163_condor_writes), {0u, 0u},
-      mg_code, MG_CODE, COUNT(mg_code)}
+      mg_code, MG_CODE, COUNT(mg_code)},
+   {scus94163_world_writes, COUNT(scus94163_world_writes), {0u, 0u},
+      wm_code, WM_CODE, COUNT(wm_code)}
 };
 #define FF_GROUPS scus94163_fps_groups, COUNT(scus94163_fps_groups)
 

@@ -1056,6 +1056,28 @@ static int unit(const char *serial)
             for (k = 0; k < g->num_writes; k++)
                check(g->writes[k].value != g->writes[k].original,
                      "a group's word changes something");
+            /* a hook replaces a control transfer of the game's (jal, j,
+             * jr), and one that enters the group's code enters a stub
+             * (a j, its first word: the stub keeps every register the
+             * game can see, and the jal's return address is the game's) */
+            for (k = 0; k < g->num_writes; k++)
+            {
+               uint32_t was = g->writes[k].original;
+               uint32_t now = g->writes[k].value;
+               uint32_t to  = (now & 0x03FFFFFFu) << 2 | 0x80000000u;
+
+               check((was >> 26) == 2 || (was >> 26) == 3
+                     || (was & 0xFC1FFFFFu) == 8u,
+                     "a group's word replaces a jal, a j or a jr");
+               if (g->code_words && (now >> 26) == 3
+                     && to >= g->code_address
+                     && to < g->code_address + 4 * g->code_words)
+               {
+                  check(!(to & 7), "a hook enters its code at a stub");
+                  check((g->code[(to - g->code_address) / 4] >> 26) == 2,
+                        "a stub of a group's code is a j");
+               }
+            }
             group_put(ram, g, GROUP_OTHER);
             frame(ram);
             check(group_is(ram, g, GROUP_OTHER) && !written_calls,
