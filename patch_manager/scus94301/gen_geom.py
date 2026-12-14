@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Makes the Geometry Correction writes of the games that copy a
 polygon's corners through CPU registers: scus94301/wo_geom_code.h
-(Wipeout) and slus00214/rrr_geom_code.h (Ridge Racer Revolution).
+(Wipeout) and rrr/rrr_geom_code.h (Ridge Racer Revolution).
 
 Wipeout projects a vertex into a list of its own (SWC2 of SXY0..2), and
 copies it from there into each polygon it is a corner of through a CPU

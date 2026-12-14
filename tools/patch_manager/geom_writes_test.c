@@ -32,7 +32,7 @@ typedef struct patch_manager_write
 } patch_manager_write_t;
 
 #include "patch_manager/scus94301/wo_geom_code.h"
-#include "patch_manager/slus00214/rrr_geom_code.h"
+#include "patch_manager/rrr/rrr_geom_code.h"
 
 #define COUNT(a) ((unsigned)(sizeof(a) / sizeof((a)[0])))
 

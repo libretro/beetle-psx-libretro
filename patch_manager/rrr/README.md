@@ -1,0 +1,234 @@
+# Ridge Racer Revolution's patches
+
+Everything known about Ridge Racer Revolution in Patch Manager: the
+versions, what each patch does and how, where the game keeps what the
+patches use, and what is still to do. Ridge Racer's own notes are in
+`../rr/README.md`; Revolution's engine is the same in most things, and
+where this file says "as Ridge Racer's" the details are there.
+
+## The versions
+
+| Serial | Disc | Boot file | Game | Patches |
+|---|---|---|---|---|
+| SLUS-00214 | Ridge Racer Revolution (USA) | SLUS_002.14 | RIDGE.EXE | FPS Unlock, Code Optimizations, Graphics Enhancements, Geometry Correction |
+| SCES-00242 | Ridge Racer Revolution (Europe) | SCES_002.42 | RIDGE.EXE | none yet |
+| SLPS-00150 | Ridge Racer Revolution (Japan) | SLPS_001.50 | RIDGE.EXE | none yet |
+| SLPS-00150 | Ridge Racer Revolution (Japan) (Rev 1) | SLPS_001.50 | RIDGE.EXE | none yet |
+
+- The boot file is a loader. It shows the logos and loads RIDGE.EXE,
+  the game, at 0x80010000 (0x67800 bytes in every version). The boot
+  files of the two Japanese discs are byte for byte the same; their
+  RIDGE.EXE differ.
+- The games' entry points: SLUS-00214 0x80056014, SCES-00242
+  0x8005625c, SLPS-00150 0x80055f80, SLPS-00150 Rev 1 0x80055f40.
+- The two Japanese discs share a serial, so the serial alone cannot tell
+  them apart: a patch for them has to check the game's own words.
+- SCES-00242 is a PAL game: its FPS Unlock is to offer 50 fps (and the
+  PAL list as Ridge Racer's SCES-00001: 49.76, 50, 75, 99.52, 100).
+
+## The sources
+
+- `rrr_fps.c` with `rrr_stubs.S`: FPS Unlock. Its code at 0x801fdf40,
+  what it keeps at 0x801f6000 (0x1800 bytes), in the game's own memory
+  that the program clears as it starts (to 0x801fa840) and leaves alone.
+  Earlier versions of the code were at 0x801f4000 and 0x801fc800
+  (`old_code_addresses`).
+- `rrr_gal.c`: the Galaxian played while the game loads, drawn every
+  vertical blank. Patch memory at 0x80800000.
+- `rrr_gfx.c` with `rrr_gfx_stubs.S` and `rrr_gfx_cull.S`: Graphics
+  Enhancements. What it keeps at 0x80880000, its code at 0x808a0000.
+  Earlier code was at 0x80888000, 0x80890000 and 0x80898000.
+- `rrr_geom_code.h`: Geometry Correction, made by
+  `../scus94301/gen_geom.py slus00214` (Wipeout's generator), code at
+  0x80830010.
+- `rrr_slus00214_patches.h`: the tables (writes, waits, settings, the
+  patches), included by `../patch_manager.c`.
+- `build.sh` rebuilds `rrr_fps_code.h`, `rrr_gal_code.h` and
+  `rrr_gfx_code.h`. It needs a mipsel-linux-gnu GCC and binutils and
+  python3; the core's own build needs none of it.
+- SLUS-00214's words must stay byte for byte as they are: savestates
+  hold the code (the game's memory, and patch memory), and a state from
+  an earlier core goes on with the code under it.
+
+## The game's loop
+
+The main loop clears the two ordering tables (the picture's and the
+rear-view mirror's), ticks the CD, the music and the time played, runs
+the mode's handler (a tick of the game and its picture), waits for the
+frame's end, reads the pad and shows the picture. A race waits two
+fields: the game ticks at 30 a second.
+
+The handlers FPS Unlock knows: the race 0x800232c4, the title screen's
+race (the demo) 0x800524ec, the replay 0x80026ee0, the credits' drive
+0x80030ea8. The mode is GAME_MODE (u16 at 0x801dd0bc).
+
+## FPS Unlock
+
+As Ridge Racer's. While a race, the demo, a replay or the credits' drive
+is on, the loop runs once a vertical blank, n of them a tick (2 at 60,
+3 at 90, 4 at 120). The first loop of a tick is the game's own: the pad
+it read, its CD, music and time ticks, its handler, its work on the
+course's data. The handler's calls that draw are taken down as it makes
+them (22 of them, `rr_calls`) and made again by each loop of the tick,
+with the cars, the things flying over the course and the view k/n of the
+way from where the tick before left them to where this one did; the last
+loop draws where the handler left them. Nothing the game counts or
+decides runs more than once a tick.
+
+- **What moves between ticks** (`rr_objects`): the player (0x8007c438
+  +0x10), the twelve cars (0x801f9b18, 0x118 bytes each, +0x10), and
+  the three things by and over the course (0x801dd1b4, 0x801dd17c, and
+  0x801de028, known by its place alone: its angle words are where it
+  goes next). Each is kept as its place, a spare word and its angles.
+  The view (0x801de360) last, from its own copy. Anything that moved more
+  than 0x300 in a tick was put there and is not drawn in between.
+- **The calls taken down**: the view 0x800528bc, the player's car
+  0x8001b660 and lit 0x8003b2d8, the gauges 0x8001392c, the fade
+  0x80019178, the time-up text 0x8002ec90, the course 0x80043230, what
+  stands by it 0x800210e0, the cars 0x8001f35c, the mirror 0x8004a150,
+  the flyers 0x800343dc, 0x80034db4 and 0x80035354, the ticker
+  0x8003a370, the window 0x8002df78, the logo 0x800475d4, the replay's
+  cars 0x8001f3fc and text 0x800482ac, the credits 0x80030bdc and their
+  cars 0x8001f444, the board held up at the start 0x8002fda0 and the
+  banner 0x8002eb50.
+- **What also counts while it draws**: the gauges' revs run in the
+  handler, its picture put aside. The board at the start slides in and
+  out a step each time it is drawn (0x800301fc; BOARD_SLIDE 0x8007746c,
+  BOARD_DROP 0x80077470): it is set back before each of its pictures.
+- **Rotations by the tick's count** go through `rr_spin`, `rr_swing` and
+  `rr_rotor`, drawn part of a tick on between ticks.
+- **VSync()**: every call is pointed at the code (`RRR_VSYNC`; the game's
+  word is `jal VSync`, 0x0C018E79). The library's VSync (0x800639e4)
+  gives a wait up after 32768 turns of its loop, which a faster CPU goes
+  through in part of a field, so the wait is made in the code on the
+  count the vertical blank's interrupt keeps (VCOUNT 0x80076a58). The
+  library's loop (0x80063b54) is also a wait the interpreter passes the
+  turns of (`slus00214_loops`, shared with Code Optimizations).
+- **The course's data** (0x80031c20) stops when the lines since the last
+  wait reach 470: it runs once a tick after the handler, as the game has
+  it.
+- **The settings**: 59.83 and 119.65 are the console's own rate and
+  twice it; 60, 90, 119.88 and 120 are exact. The CPU runs at no less
+  than 230%, 340% or 450%, the GPU's rasterizer at 2x or 4x. There is no
+  Real type for this game yet (`PATCH_MANAGER_FPS_TYPE` lists the
+  option; only Interpolated is built).
+- **Other addresses**: PadRead 0x80040194, CdTick 0x8003ce8c, MusicTick
+  0x80024e10, TimeTick 0x8003d8d8, RotateY 0x800527dc, RotateZ
+  0x8005276c, Sine 0x8005e5cc; FRAME_WAIT 0x80194cb0, FRAME_BUF
+  0x80194f68 (the two ordering tables from +0xcc, 0x2c0 words each),
+  RACE_PAUSED 0x801dd838, RACE_STATE 0x801de358, TRACK_MIRROR
+  0x801dc9c4, PLAYER_RANK 0x8007c508.
+
+### Galaxian while it loads
+
+Galaxian (0x8003c6c8) ticks once a field: its frame (0x8002a014) runs
+the logic and then the drawing (0x800273ec) into one of two buffers
+(0x801959ec + i x 0x23750), chosen by a count of frames (0x80194fd8)
+that nothing else reads; its wait (0x80029f14) shows the buffer. What
+moves, in quarter pixels: 128 stars of 12 bytes at 0x801dcabc, ten
+enemies of 16 bytes at 0x80072394 (their turn in 4096ths), the ship and
+its shots, seven of 8 bytes at 0x80072434. The drawing counts its calls
+(0x801dca24) and beats the enemies' wings by that count.
+
+Where a field is two vertical blanks, the first shows the picture half
+a tick before the tick's own: everything as the tick before left it and
+moved half its way. A shot the tick fired is half a step short of its
+first place; an enemy the tick hit is whole until the tick's picture; a
+star put back at the top stays where it was. `rrr_gal.c` is the wait's
+entry (0x80029fa8) of the code in `rrr_fps.c`; it reads that code's
+count of vertical blanks a tick.
+
+## Code Optimizations
+
+On by default. Lets the interpreter pass the turns of the library's
+VSync() wait (the shared loop above), so a waiting CPU costs nothing:
+about 9% of the emulation's work saved in a race, 12% in the loading
+game, 20% on the title screen.
+
+## Graphics Enhancements
+
+As Ridge Racer's (`../rr/rr_gfx.c` says more). The course is a grid of
+32 by 32 cells of 2048 units. The routine that draws it (0x80043230, on
+a stack in the scratchpad) has the game make a list of 64 cells
+(0x80042f7c) from a fan of 64 for the sixteenth of a turn the camera
+faces (0x80073898). A cell is drawn when its zone is the camera's or the
+next or the one before (0x8002dd6c, 0x8002de84), and it lies between two
+depths before the camera, the routine's arguments. A bit for each cell
+in a word for each row tells what stands by the course (0x800210e0) what
+to draw. The list is drawn by 0x80052db0, the context at 0x1f800000.
+Every quad is left out where its depth, shifted down by the context's
+shift (+0x2c, 5), comes to 447 places of the ordering table, just short
+of what the GTE's depth holds.
+
+The game makes and draws its list as ever. Then, in a free section (none
+of the console's time):
+
+- the fan is walked again twice as deep and as wide (14 cells either
+  way at most), the zones reaching further (the setting: 4 zones either
+  way);
+- the cells that pass and the game left out are drawn by the same
+  routine, to twice the game's far depth, with what stands by them (bits
+  of their own, the game's put back after);
+- what lies past the game's depth edge (the course, what stands by it
+  and the cars, 0x8001f35c) is drawn again with the view at half scale
+  into an ordering table of the patch's (`rrr_gfx_cull.S` keeps only that
+  part there, through 18 depth sites the writes jump from), which goes
+  in the game's after the sky's place and before the course's;
+- the cars' models are shown twice as far: the whole one to 0x1a00
+  (0xd00 stock), the simple one to 0x4a00 (0x2500), in the race's routine
+  and the replays'.
+
+What the walk finds depends only on the camera's cell, the sixteenth it
+faces and its zone: it is worked out again only when one of those
+changes, and each picture only the game's own cells are taken out and
+the rest turned before the camera.
+
+The game's addresses it uses: CAM_X/Y/Z 0x801de360/4/8, CAM_YAW
+0x801de374, the view 0x801f9a5c, the course table 0x801dd79c, BLOCKS
+0x801de23c, ROWS (pointer) 0x801de2c0, the list (pointer) 0x801dd870.
+
+### The course's map
+
+The cells' zones come from the course's map: the word at 0x801f9a7c
+picks it (`COURSES + map x 4 + 0x30`). It is 1 from the race's start in
+some modes (0x800216b0) and 0 from a few seconds in (0x80023c98) and
+for the rest of the race; map 1's zones reach less far, so with the
+stock game the far course (the tunnel past the start) shows only once
+it changes. The walk uses map 0 throughout, setting the word for its
+walk and putting the game's back after. Before that fix the walk read
+the word at 0x80209a7c, so its zones' cache was never worked out again.
+The zones' caches are worked out again when the map changes; the key
+has its low bit set, so a key kept by an older build in a savestate is
+never taken. Ridge Racer has it the other way (map 0 at the start).
+
+## Geometry Correction
+
+As Wipeout's and Ridge Racer's: the routines the game copies a polygon's
+corners with (0x80052000 to 0x80057000, primitive kinds 6 and 7) keep
+them known for the vertices they are, so the core can place them exactly
+(Internal) or PGXP can (PGXP). `../scus94301/gen_geom.py` says how and
+makes the code and the writes; the core's test
+`tools/patch_manager/geom_writes_test.c` checks them.
+
+## Testing
+
+- `tools/patch_manager/run.sh`: the Patch Manager tests, among them the
+  core's own lane for SLUS-00214 (the game's words replaced within a
+  frame, off and on again).
+- Play: a race from the title screen with the bot is not set up for this
+  game (the RR bot reads Ridge Racer's addresses); savestates at a
+  race's start, standing still, were used for Graphics Enhancements.
+
+## Still to do
+
+- **SCES-00242 (Europe)**: every patch, at its addresses, FPS Unlock with
+  the PAL list including 50 fps.
+- **SLPS-00150 and SLPS-00150 Rev 1 (Japan)**: every patch, with the
+  two revisions told apart by the game's own words.
+- How the addresses will be found: as Ridge Racer's versions were (see
+  "How the addresses were found" in `../rr/README.md`): routines matched
+  by their masked instructions, instructions aligned within each pair,
+  data addresses voted by the aligned code and checked by hand; each
+  version's addresses in a header of its own, so one set of sources
+  builds them all, SLUS-00214's words left byte for byte as they are.
+- A Real FPS Unlock type, as Ridge Racer's Turbo Mode Bonus Disc has.

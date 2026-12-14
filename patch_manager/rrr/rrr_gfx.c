@@ -20,7 +20,7 @@
  * the game's put back after); and what lies past the game's depth edge,
  * the course, what stands by it and the cars (0x8001f35c), is drawn again
  * with the view at half scale into an ordering table of the patch's
- * (slus00214/rrr_gfx_cull.S keeps only that part there), which goes in
+ * (rrr/rrr_gfx_cull.S keeps only that part there), which goes in
  * the game's after the sky's place and before the course's.
  *
  * What the walk finds of the fan depends on the camera's cell, the
