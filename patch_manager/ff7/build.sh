@@ -32,13 +32,25 @@ $OBJCOPY -O binary -j .text "$TMP/bt_fps.elf" "$TMP/bt_fps.bin"
 $NM "$TMP/bt_fps.elf" > "$TMP/bt_fps.sym"
 python3 gen_bt.py "$TMP/bt_fps.bin" "$TMP/bt_fps.sym" > bt_fps_code.h
 rm -rf "$TMP"
-# Expansion RAM Enhancements (ff_xram.c, ff_xram_stubs.S) -> ff_xram_code.h
+# Expansion RAM Enhancements (ff_xram.c, ff_xram_stubs.S) -> ff_xram_code.h,
+# once for an NTSC disc and once for a PAL one, whose kernel has the read
+# and the unpack elsewhere
 TMP=${TMPDIR:-/tmp}/ff_xram.$$
 mkdir -p "$TMP"
-$CC $FLAGS -c ff_xram.c -o "$TMP/ff_xram.o"
-$CC $FLAGS -c ff_xram_stubs.S -o "$TMP/ff_xram_stubs.o"
-$LD -EL -T ff_xram.ld "$TMP/ff_xram_stubs.o" "$TMP/ff_xram.o" -o "$TMP/ff_xram.elf"
-$OBJCOPY -O binary -j .text "$TMP/ff_xram.elf" "$TMP/ff_xram.bin"
-$NM "$TMP/ff_xram.elf" > "$TMP/ff_xram.sym"
-python3 gen_xram.py "$TMP/ff_xram.bin" "$TMP/ff_xram.sym" > ff_xram_code.h
+for V in ntsc pal; do
+   X=; [ $V = pal ] && X=-DFF_XRAM_PAL
+   $CC $FLAGS -c ff_xram.c -o "$TMP/ff_xram.o"
+   $CC $FLAGS $X -c ff_xram_stubs.S -o "$TMP/ff_xram_stubs.o"
+   $LD -EL -T ff_xram.ld "$TMP/ff_xram_stubs.o" "$TMP/ff_xram.o" \
+      -o "$TMP/ff_xram.elf"
+   $OBJCOPY -O binary -j .text "$TMP/ff_xram.elf" "$TMP/ff_xram.bin"
+   $NM "$TMP/ff_xram.elf" > "$TMP/ff_xram.sym"
+   if [ $V = pal ]; then
+      python3 gen_xram.py "$TMP/ff_xram.bin" "$TMP/ff_xram.sym" pal \
+         >> ff_xram_code.h
+   else
+      python3 gen_xram.py "$TMP/ff_xram.bin" "$TMP/ff_xram.sym" \
+         > ff_xram_code.h
+   fi
+done
 rm -rf "$TMP"

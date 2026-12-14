@@ -26,9 +26,15 @@ ff_xram_entry_unpack:
 
 	.text
 
-/* the word after the one written over, in each */
+/* the word after the one written over, in each. A PAL disc's kernel has
+ * the two of them elsewhere (ff7/README.md 4.12) */
+#ifdef FF_XRAM_PAL
+#define READ_NEXT   0x80033E40
+#define UNPACK_NEXT 0x80015CC0
+#else
 #define READ_NEXT   0x80033E38
 #define UNPACK_NEXT 0x80015CA4
+#endif
 /* the words that were written over */
 #define READ_FRAME   -0x20
 #define UNPACK_FRAME -0x28

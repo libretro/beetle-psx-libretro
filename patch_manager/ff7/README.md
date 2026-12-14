@@ -703,6 +703,28 @@ and only waits for the kernel (FF_KERNEL_READY):
 | 0x80033E34 | `addiu $sp, $sp, -0x20` | `j ff_xram_entry_read` | a read of a file that is kept is served from the memory past 2 MiB and left undone; else the read as ever, by the word written over and the one after it |
 | 0x80015CA0 | `addiu $sp, $sp, -0x28` | `j ff_xram_entry_unpack` | an unpack whose module is kept is a copy of it with the same clearing after; else the unpack as ever, and the module it wrote is kept |
 
+Each region's kernel has the two of them in its own place. They were
+found by the words of the two routines, which are the same in every
+build and matched once and only once in each (the read by its posting of
+command 3 to the CD loader's queue, the unpack by its two header words
+and the call of inflate eight bytes on):
+
+| Region | Executable | Read | Unpack |
+|--------|------------|------|--------|
+| USA, discs 1 to 3 | SCUS_941.63/.64/.65 (byte-identical) | 0x80033E34 | 0x80015CA0 |
+| Europe | SCES_008.67 | 0x80033E3C | 0x80015CBC |
+| Japan | SLPS_007.00 | 0x80033C3C | 0x80015BF8 |
+| Japan, International | SLPS_010.57 | 0x80033DA8 | 0x80015C7C |
+
+The first word is `addiu $sp, $sp, -0x20` and `addiu $sp, $sp, -0x28` in
+every one of them and the word after it `move $v0, $a0`, so only the two
+addresses the stub jumps back to differ: ff_xram_stubs.S is built twice
+(FF_XRAM_PAL) and the two codes differ in two words. Europe's discs 2 and
+3 take disc 1's addresses, as its FPS Unlock already does; their
+executables have not been read. The two Japanese releases are not in the
+game table at all yet, so their addresses are written down here and
+nothing is keyed to them.
+
 What is kept lives in 0x80200000 onwards, the 6 MiB the game never
 addresses (4.9): a head (its magic 0x46463758, the next free byte, and the
 slot and buffer a read was served into), a directory of 16 slots of 8

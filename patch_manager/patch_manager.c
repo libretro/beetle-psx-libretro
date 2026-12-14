@@ -758,9 +758,26 @@ static const patch_manager_write_t scus94163_xram_writes[] = {
    {0x80015CA0u, J(FF_XRAM_CODE + 0x08), FF_XRAM_UNPACK_OLD}
 };
 
+/* a PAL disc's kernel has the two of them elsewhere, and its code has
+ * the addresses they lead back to */
+static const patch_manager_write_t sces00867_xram_writes[] = {
+   {0x80033E3Cu, J(FF_XRAM_CODE + 0x00), FF_XRAM_READ_OLD},
+   {0x80015CBCu, J(FF_XRAM_CODE + 0x08), FF_XRAM_UNPACK_OLD}
+};
+
 static const patch_manager_value_t scus94163_xram_values[] = {
    {"auto", "Auto", 0, 0, 0, 0, 0}
 };
+
+#define FF_XRAM_INFO \
+   "With 'Enable 8 MB RAM' on: keeps the parts of the game it swaps " \
+   "between in the RAM past the console's own 2 MB, and goes from one " \
+   "to another by copying what is kept instead of reading it from the " \
+   "disc and unpacking it again, so a swap starts at once. What is " \
+   "kept is the console's own memory, so a savestate holds it; a " \
+   "savestate, a replay, netplay and run-ahead want this setting the " \
+   "same on both sides. Auto is on whenever 8 MB RAM is; without it " \
+   "this does nothing."
 
 
 /* The code's setting is the presents in two fields. Not 90 yet: at three
@@ -810,14 +827,7 @@ static const patch_manager_patch_t scus94163_patches[] = {
    {
       BEETLE_OPT(patch_scus94163_xram),
       "Expansion RAM Enhancements",
-      "With 'Enable 8 MB RAM' on: keeps the parts of the game it swaps "
-      "between in the RAM past the console's own 2 MB, and goes from one "
-      "to another by copying what is kept instead of reading it from the "
-      "disc and unpacking it again, so a swap starts at once. What is "
-      "kept is the console's own memory, so a savestate holds it; a "
-      "savestate, a replay, netplay and run-ahead want this setting the "
-      "same on both sides. Auto is on whenever 8 MB RAM is; without it "
-      "this does nothing.",
+      FF_XRAM_INFO,
       scus94163_xram_values,
       scus94163_xram_writes,
       ff_xram_code,
@@ -864,6 +874,29 @@ static const patch_manager_patch_t scus94163_pal_patches[] = {
       NULL, NULL, 0,
       scus94163_pal_fps_groups, COUNT(scus94163_pal_fps_groups),
       {0x80051434u, 0xFFFFFFFFu}
+   },
+   {
+      BEETLE_OPT(patch_scus94163_xram),
+      "Expansion RAM Enhancements",
+      FF_XRAM_INFO,
+      scus94163_xram_values,
+      sces00867_xram_writes,
+      ff_xram_pal_code,
+      FF_XRAM_CODE,
+      FF_XRAM_STATE,
+      FF_XRAM_STATE,
+      NULL,
+      0,
+      COUNT(ff_xram_pal_code),
+      FF_XRAM_STATE_WORDS,
+      COUNT(scus94163_xram_values),
+      COUNT(sces00867_xram_writes),
+      NULL, 0, 0,
+      PATCH_MANAGER_EXPANSION_RAM,
+      NULL, 0,
+      "auto",
+      NULL, 0,
+      NULL, 0
    }
 };
 

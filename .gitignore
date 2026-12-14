@@ -83,3 +83,5 @@ tools/patch_manager/pgxp_picture_test
 tools/patch_manager/pgxp_picture_test.exe
 tools/patch_manager/geom_writes_test
 tools/patch_manager/geom_writes_test.exe
+tools/patch_manager/br_camera_test
+tools/patch_manager/br_camera_test.exe

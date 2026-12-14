@@ -35,11 +35,17 @@ for i in range(len(words) - 1):
         sys.exit("0x%08X: the load's register is named in its delay slot"
                  % (base + 4 * i))
 
-print("/* Made by build.sh from ff_xram.c and ff_xram_stubs.S: do not edit. */")
-print("#define FF_XRAM_STATE 0x%08Xu" % syms["ff_xram"])
-print("#define FF_XRAM_STATE_WORDS %uu" % ((base - syms["ff_xram"]) // 4))
-print("#define FF_XRAM_CODE 0x%08Xu" % base)
-print("static const uint32_t ff_xram_code[] = {")
+pal = len(sys.argv) > 3
+if pal:
+    print("")
+    print("/* the same for a PAL disc: its kernel has the read and the unpack "
+          "elsewhere */")
+else:
+    print("/* Made by build.sh from ff_xram.c and ff_xram_stubs.S: do not edit. */")
+    print("#define FF_XRAM_STATE 0x%08Xu" % syms["ff_xram"])
+    print("#define FF_XRAM_STATE_WORDS %uu" % ((base - syms["ff_xram"]) // 4))
+    print("#define FF_XRAM_CODE 0x%08Xu" % base)
+print("static const uint32_t %s[] = {" % ("ff_xram_pal_code" if pal else "ff_xram_code"))
 for i in range(0, len(words), 6):
     print("   " + " ".join("0x%08Xu," % w for w in words[i:i + 6]))
 print("};")
