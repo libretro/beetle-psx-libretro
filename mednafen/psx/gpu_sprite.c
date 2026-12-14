@@ -544,79 +544,45 @@ DRAWSPRITE_T1_BMGROUP(1, 2, 1, 1)
 #define GPU_SPR_RHI_PUSH_HOOK(gpu, x, y, w, h, u, v, color, clut, T_LIT, TM_LIT, MO_LIT, BM_VAL, ME_LIT) ((void)0)
 #endif
 
-/* Inner switch helper macro: emit the 4-way SpriteFlip switch with
- * the right per-arm DrawSprite specialisation calls.
- *
- * SPR_DISPATCH_TM0 - used when TM_LIT is 0; the original
- *    `if (!TexMult || color == 0x808080)` is always-true so we only
- *    emit the TM0 branch.  Since textured=0 implies TM=0 too, this
- *    macro covers both T0 and T1+TM0 cases.
- * SPR_DISPATCH_TM1 - used when TM_LIT is 1; both TM0 (mid-grey
- *    shortcut) and TM1 branches are reachable, so emit both.
- */
-/* A sprite function's name, or its tracked variant's for TK 1 */
+/* A sprite routine (DrawSprite_*) */
+typedef void (*gpu_draw_sprite_fn)(PS_GPU *gpu, int32_t x, int32_t y,
+      int32_t w, int32_t h, uint8_t u, uint8_t v, uint32_t color,
+      uint32_t clut);
 #define SPR_FN(TK, n)  SPR_FN_##TK(n)
 #define SPR_FN_0(n)    n
 #define SPR_FN_1(n)    n##_tk
-
-#define SPR_DISPATCH_TM0(BM_TAG, MO_LIT, ME_LIT, T_LIT, TK) \
-   switch (gpu->SpriteFlip & 0x3000) \
-   { \
-      case 0x0000: SPR_FN(TK, DrawSprite_T##T_LIT##_##BM_TAG##_TM0_MO##MO_LIT##_ME##ME_LIT##_FX0_FY0)(gpu, x, y, w, h, u, v, color, clut); break; \
-      case 0x1000: SPR_FN(TK, DrawSprite_T##T_LIT##_##BM_TAG##_TM0_MO##MO_LIT##_ME##ME_LIT##_FX1_FY0)(gpu, x, y, w, h, u, v, color, clut); break; \
-      case 0x2000: SPR_FN(TK, DrawSprite_T##T_LIT##_##BM_TAG##_TM0_MO##MO_LIT##_ME##ME_LIT##_FX0_FY1)(gpu, x, y, w, h, u, v, color, clut); break; \
-      case 0x3000: SPR_FN(TK, DrawSprite_T##T_LIT##_##BM_TAG##_TM0_MO##MO_LIT##_ME##ME_LIT##_FX1_FY1)(gpu, x, y, w, h, u, v, color, clut); break; \
-   }
-
-#define SPR_DISPATCH_TM1(BM_TAG, MO_LIT, ME_LIT, TK) \
-   switch (gpu->SpriteFlip & 0x3000) \
-   { \
-      case 0x0000: \
-         if (color == 0x808080) SPR_FN(TK, DrawSprite_T1_##BM_TAG##_TM0_MO##MO_LIT##_ME##ME_LIT##_FX0_FY0)(gpu, x, y, w, h, u, v, color, clut); \
-         else                   SPR_FN(TK, DrawSprite_T1_##BM_TAG##_TM1_MO##MO_LIT##_ME##ME_LIT##_FX0_FY0)(gpu, x, y, w, h, u, v, color, clut); \
-         break; \
-      case 0x1000: \
-         if (color == 0x808080) SPR_FN(TK, DrawSprite_T1_##BM_TAG##_TM0_MO##MO_LIT##_ME##ME_LIT##_FX1_FY0)(gpu, x, y, w, h, u, v, color, clut); \
-         else                   SPR_FN(TK, DrawSprite_T1_##BM_TAG##_TM1_MO##MO_LIT##_ME##ME_LIT##_FX1_FY0)(gpu, x, y, w, h, u, v, color, clut); \
-         break; \
-      case 0x2000: \
-         if (color == 0x808080) SPR_FN(TK, DrawSprite_T1_##BM_TAG##_TM0_MO##MO_LIT##_ME##ME_LIT##_FX0_FY1)(gpu, x, y, w, h, u, v, color, clut); \
-         else                   SPR_FN(TK, DrawSprite_T1_##BM_TAG##_TM1_MO##MO_LIT##_ME##ME_LIT##_FX0_FY1)(gpu, x, y, w, h, u, v, color, clut); \
-         break; \
-      case 0x3000: \
-         if (color == 0x808080) SPR_FN(TK, DrawSprite_T1_##BM_TAG##_TM0_MO##MO_LIT##_ME##ME_LIT##_FX1_FY1)(gpu, x, y, w, h, u, v, color, clut); \
-         else                   SPR_FN(TK, DrawSprite_T1_##BM_TAG##_TM1_MO##MO_LIT##_ME##ME_LIT##_FX1_FY1)(gpu, x, y, w, h, u, v, color, clut); \
-         break; \
-   }
-
-/* Pick the right SPR_DISPATCH_TM<n> based on TM_LIT.  C preprocessor
- * has no `if`, so use indirection through a pasted helper name. */
-#define SPR_DISPATCH_DRAW_(TM_LIT, BM_TAG, MO_LIT, ME_LIT, T_LIT, TK) SPR_DISPATCH_DRAW_TM##TM_LIT(BM_TAG, MO_LIT, ME_LIT, T_LIT, TK)
-#define SPR_DISPATCH_DRAW(TM_LIT, BM_TAG, MO_LIT, ME_LIT, T_LIT, TK)  SPR_DISPATCH_DRAW_(TM_LIT, BM_TAG, MO_LIT, ME_LIT, T_LIT, TK)
-#define SPR_DISPATCH_DRAW_TM0(BM_TAG, MO_LIT, ME_LIT, T_LIT, TK)      SPR_DISPATCH_TM0(BM_TAG, MO_LIT, ME_LIT, T_LIT, TK)
-#define SPR_DISPATCH_DRAW_TM1(BM_TAG, MO_LIT, ME_LIT, T_LIT, TK)      SPR_DISPATCH_TM1(BM_TAG, MO_LIT, ME_LIT, TK) /* T_LIT must be 1 */
-
-/* A lane drawing bands draws with the variant that stamps its rows and
- * texture cache reads */
+/* The sprite routines of a drawing mode by flip, then raw or modulated:
+ * a mode without modulation has its raw routine in both places */
+#define SPR_PAIR_TM0(TK, T_LIT, BM_TAG, MO_LIT, ME_LIT, F) \
+   SPR_FN(TK, DrawSprite_T##T_LIT##_##BM_TAG##_TM0_MO##MO_LIT##_ME##ME_LIT##_##F), \
+   SPR_FN(TK, DrawSprite_T##T_LIT##_##BM_TAG##_TM0_MO##MO_LIT##_ME##ME_LIT##_##F)
+#define SPR_PAIR_TM1(TK, T_LIT, BM_TAG, MO_LIT, ME_LIT, F) \
+   SPR_FN(TK, DrawSprite_T##T_LIT##_##BM_TAG##_TM0_MO##MO_LIT##_ME##ME_LIT##_##F), \
+   SPR_FN(TK, DrawSprite_T##T_LIT##_##BM_TAG##_TM1_MO##MO_LIT##_ME##ME_LIT##_##F)
+#define SPR_TABLE_(TK, T_LIT, BM_TAG, TM_LIT, MO_LIT, ME_LIT) \
+   SPR_PAIR_TM##TM_LIT(TK, T_LIT, BM_TAG, MO_LIT, ME_LIT, FX0_FY0), \
+   SPR_PAIR_TM##TM_LIT(TK, T_LIT, BM_TAG, MO_LIT, ME_LIT, FX1_FY0), \
+   SPR_PAIR_TM##TM_LIT(TK, T_LIT, BM_TAG, MO_LIT, ME_LIT, FX0_FY1), \
+   SPR_PAIR_TM##TM_LIT(TK, T_LIT, BM_TAG, MO_LIT, ME_LIT, FX1_FY1)
 #ifdef GPU_HAVE_THREAD
-#define SPR_DISPATCH(TM_LIT, BM_TAG, MO_LIT, ME_LIT, T_LIT) \
-   if (gpu->tc_track) \
-   { \
-      gpu->tc_draw += 0x10000; \
-      gpu->tc_row   = 0; \
-      SPR_DISPATCH_DRAW(TM_LIT, BM_TAG, MO_LIT, ME_LIT, T_LIT, 1) \
-   } \
-   else \
-   { \
-      SPR_DISPATCH_DRAW(TM_LIT, BM_TAG, MO_LIT, ME_LIT, T_LIT, 0) \
-   }
+#define SPR_TABLE(T_LIT, BM_TAG, TM_LIT, MO_LIT, ME_LIT) \
+   { SPR_TABLE_(0, T_LIT, BM_TAG, TM_LIT, MO_LIT, ME_LIT), \
+     SPR_TABLE_(1, T_LIT, BM_TAG, TM_LIT, MO_LIT, ME_LIT) }
 #else
-#define SPR_DISPATCH(TM_LIT, BM_TAG, MO_LIT, ME_LIT, T_LIT) \
-   SPR_DISPATCH_DRAW(TM_LIT, BM_TAG, MO_LIT, ME_LIT, T_LIT, 0)
+#define SPR_TABLE(T_LIT, BM_TAG, TM_LIT, MO_LIT, ME_LIT) \
+   { SPR_TABLE_(0, T_LIT, BM_TAG, TM_LIT, MO_LIT, ME_LIT), \
+     NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL }
 #endif
 
-#define DEFINE_Command_DrawSprite(SUFFIX, S_LIT, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT) \
-static void Command_DrawSprite_##SUFFIX(PS_GPU *gpu, const uint32_t *cb) \
+/* The handler's body, once per size and texturing: the blend mode,
+ * texture modulation, texture depth and mask test only pick the sprite
+ * routine and are passed on, so they are arguments, with the mode's
+ * routines (SPR_TABLE: 8 by flip and modulation, then their tracked
+ * variants). */
+#define DEFINE_Command_DrawSprite_body(S_LIT, T_LIT) \
+static NO_INLINE void Command_DrawSprite_S##S_LIT##_T##T_LIT(PS_GPU *gpu, \
+      const uint32_t *cb, const int spr_bm, const int spr_tm, \
+      const int spr_mo, const int spr_me, const gpu_draw_sprite_fn *spr_draw) \
 { \
    int32_t x, y; \
    int32_t w, h; \
@@ -634,7 +600,12 @@ static void Command_DrawSprite_##SUFFIX(PS_GPU *gpu, const uint32_t *cb) \
       u    = *cb & 0xFF; \
       v    = (*cb >> 8) & 0xFF; \
       clut = ((*cb >> 16) & 0xFFFF) << 4; \
-      Update_CLUT_Cache_TM##MO_LIT(gpu, (*cb >> 16) & 0xFFFF); \
+      if (spr_mo == 0) \
+         Update_CLUT_Cache_TM0(gpu, (*cb >> 16) & 0xFFFF); \
+      else if (spr_mo == 1) \
+         Update_CLUT_Cache_TM1(gpu, (*cb >> 16) & 0xFFFF); \
+      else \
+         Update_CLUT_Cache_TM2(gpu, (*cb >> 16) & 0xFFFF); \
       cb++; \
    } \
    switch (S_LIT) \
@@ -647,21 +618,53 @@ static void Command_DrawSprite_##SUFFIX(PS_GPU *gpu, const uint32_t *cb) \
    } \
    x = sign_x_to_s32(11, x + gpu->OffsX); \
    y = sign_x_to_s32(11, y + gpu->OffsY); \
-   GPU_SPR_RHI_PUSH_HOOK(gpu, x, y, w, h, u, v, color, clut, T_LIT, TM_LIT, MO_LIT, BM_VAL, ME_LIT); \
+   GPU_SPR_RHI_PUSH_HOOK(gpu, x, y, w, h, u, v, color, clut, T_LIT, spr_tm, spr_mo, spr_bm, spr_me); \
    /* Timing without drawing: on the emulation thread for the GPU thread, \
     * and without a software renderer, where nothing draws */ \
    if (gpu->role == GPU_ROLE_FRONT || !GPU_HAS_SW(gpu)) \
    { \
       if (GPU_FP(gpu)) \
          gpu_fp_write(gpu, x, y, x + w - 1, y + h - 1, true); \
-      SpriteTiming(gpu, x, y, w, h, u, v, (T_LIT) ? (MO_LIT) : -1, \
-            ((BM_VAL) >= 0) || (ME_LIT), true); \
+      SpriteTiming(gpu, x, y, w, h, u, v, (T_LIT) ? (spr_mo) : -1, \
+            ((spr_bm) >= 0) || (spr_me), true); \
       return; \
    } \
    if ((T_LIT) && GPU_RASTER_WALKS(gpu)) \
-      SpriteTiming(gpu, x, y, w, h, u, v, (MO_LIT), false, false); \
-   SPR_DISPATCH(TM_LIT, BM_TAG, MO_LIT, ME_LIT, T_LIT) \
+      SpriteTiming(gpu, x, y, w, h, u, v, (spr_mo), false, false); \
+   /* flipped in x and y, the modulated texture's mid-grey shortcut, and \
+    * for a lane drawing bands the variant that stamps its rows and \
+    * texture cache reads */ \
+   { \
+      const unsigned flip = (gpu->SpriteFlip >> 12) & 3; \
+      const unsigned mod  = (spr_tm && color != 0x808080) ? 1 : 0; \
+      if (gpu->tc_track && spr_draw[8]) \
+      { \
+         gpu->tc_draw += 0x10000; \
+         gpu->tc_row   = 0; \
+         spr_draw[8 + flip * 2 + mod](gpu, x, y, w, h, u, v, color, clut); \
+      } \
+      else \
+         spr_draw[flip * 2 + mod](gpu, x, y, w, h, u, v, color, clut); \
+   } \
 }
+
+#define DEFINE_Command_DrawSprite(SUFFIX, S_LIT, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT) \
+static void Command_DrawSprite_##SUFFIX(PS_GPU *gpu, const uint32_t *cb) \
+{ \
+   static const gpu_draw_sprite_fn spr_draw[16] = \
+      SPR_TABLE(T_LIT, BM_TAG, TM_LIT, MO_LIT, ME_LIT); \
+   Command_DrawSprite_S##S_LIT##_T##T_LIT(gpu, cb, BM_VAL, TM_LIT, MO_LIT, \
+         ME_LIT, spr_draw); \
+}
+
+DEFINE_Command_DrawSprite_body(0, 0)
+DEFINE_Command_DrawSprite_body(0, 1)
+DEFINE_Command_DrawSprite_body(1, 0)
+DEFINE_Command_DrawSprite_body(1, 1)
+DEFINE_Command_DrawSprite_body(2, 0)
+DEFINE_Command_DrawSprite_body(2, 1)
+DEFINE_Command_DrawSprite_body(3, 0)
+DEFINE_Command_DrawSprite_body(3, 1)
 
 /* CMD_DRAWSPRITE_T0_BMGROUP and CMD_DRAWSPRITE_T1_BMGROUP emit the
  * 10 (BlendMode * MaskEval) specs for given outer parameters.
