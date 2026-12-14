@@ -1,0 +1,1346 @@
+# Final Fantasy VII's Patch Manager patches
+
+This directory holds the Patch Manager's code for Final Fantasy VII
+(USA), discs 1 to 3: FPS Unlock for the field, the battle, the world map
+and four minigames. This file collects what is known about the work: how
+the patch is keyed, laid out, built and verified, what each group of
+sites does and why, what the game does that the patches depend on, what
+the core had to learn for them, and what is open. It is written for a
+maintainer who has not seen the notes it comes from. What each patch does
+for the user, and the rules every patch follows, are in patch_manager.c,
+patch_manager.h and the repository's Patch Manager rules (the top-level
+guidelines file).
+
+The directory was called scus94163 before it was renamed ff7. Old commit
+messages and notes say patch_manager/scus94163/.
+
+## How to read the claims
+
+Every finding carries one of these marks where it matters.
+
+| Mark | Meaning |
+|------|---------|
+| (verified) | measured or proven in a run the notes describe, on the build named or on the tree this file describes |
+| (estimate) | a size, cost or schedule worked out or guessed, not measured |
+| (design) | a design that was written down, not built, or built and not gated |
+| (unverified) | a claim the notes make without a run behind it, or that the code contradicts |
+| (open) | a known defect or missing piece |
+
+Where the notes and the code disagreed, the code was taken. Hashes are the
+commits of this repository's master as of 2026-12-14 (base d2c98d1a) unless
+the text says a hash belongs to a work tree that was rebased since: a few
+notes cite the hash a commit had before it was rebased onto master, and
+those are marked "(pre-rebase)". Addresses are the USA executable's
+(SCUS_941.63) and the USA modules' unless a region section says otherwise.
+Addresses written 0x8xxxxxxx are KSEG0 virtual, 0x00xxxxxx physical.
+
+## Contents
+
+1. [What is in the tree](#1-what-is-in-the-tree)
+2. [What the patch does: settings, keying, memory, ports](#2-what-the-patch-does)
+   - 2.1 Settings and values
+   - 2.2 How the patch is keyed and put in
+   - 2.3 Patch memory map
+   - 2.4 Ports: IDLE, PICTURE, FREE
+   - 2.5 Picture slots
+   - 2.6 Stock time
+   - 2.7 Code that costs the console no time
+3. [Directory layout and how the guest code is built](#3-directory-layout-and-build)
+4. [The game: what the patches depend on](#4-the-game)
+   - 4.1 Disc, executable, modules, module loading
+   - 4.2 Kernel, VSync, vertical blank, clocks
+   - 4.3 Field-to-battle swirl
+   - 4.4 Field engine
+   - 4.5 Script opcodes: time-bearing survey
+   - 4.6 Battle engine
+   - 4.7 World map engine
+   - 4.8 Minigame modules
+   - 4.9 Resident memory: what was proven free and what was not
+   - 4.10 Sound driver
+   - 4.11 Discs 2 and 3
+5. [Field group](#5-field-group)
+6. [Battle group](#6-battle-group)
+7. [World map group](#7-world-map-group)
+8. [Minigames](#8-minigames)
+   - 8.1 Shared code block
+   - 8.2 G-bike (MINI/HIGHWAY.BIN)
+   - 8.3 Chocobo race (MINI/CHOCOBO.BIN)
+   - 8.4 Snowboard (MINI/SNOBO.BIN)
+   - 8.5 Fort Condor (MINI/CONDOR.BIN)
+   - 8.6 Not in the tree: roller coaster, submarine
+9. [Core-side findings and fixes anyone touching this must know](#9-core-side-findings)
+10. [Verification methods](#10-verification-methods)
+11. [Waste in the game's own code and Code Optimizations](#11-waste-and-code-optimizations)
+12. [Regions: PAL, Japan, International](#12-regions)
+13. ["Unlocked FPS Type": Interpolated and Real](#13-unlocked-fps-type)
+14. [Known limitations and open items](#14-known-limitations-and-open-items)
+15. [History: the designs that were tried and left](#15-history)
+16. [Appendix: address tables](#16-appendix-address-tables)
+
+## 1. What is in the tree
+
+| Part | State in this tree | Commit | Notes |
+|------|--------------------|--------|-------|
+| Kernel | no sites at all | | the game keeps the console's time (2.6); only the patch's own words are written |
+| Field | FPS Unlock, pictures between ticks | 83a925d0 | not for scenes with a movie behind the field (they stay at the game's own pictures) |
+| Battle | FPS Unlock, pictures between 3D frames | d90298e4 | effects are paired and moved; see 6 |
+| World map | FPS Unlock, pictures between ticks | a03ff85f | |
+| G-bike | FPS Unlock | ac04ae67 | |
+| Chocobo race | FPS Unlock | 420371ec | |
+| Snowboard | FPS Unlock | 6c747c27 | |
+| Fort Condor | FPS Unlock | de9a61c5 | |
+| Roller coaster (MINI/JET.BIN) | nothing: no group | | the game runs at its own pictures at every setting |
+| Submarine (MINI/SUBMAR.BIN) | nothing: no group | | not looked at beyond a scan for waits |
+| Swirl into battle | nothing | | the game's own steps, at stock cadence (4.3) |
+| Movies and movie-backed field scenes | nothing | | (4.4) |
+| Code Optimizations | not for this game | | candidates are in 11 |
+| Unlocked FPS Type | not in the tree | | one local commit exists; design in 13 |
+| PAL, Japan, International | not in the tree | | notes and one local branch only (12) |
+
+The patch has one option, "FPS Unlock", for the three USA discs
+(SCUS-94163, SCUS-94164, SCUS-94165). The related core changes the patch
+stands on, which are in the core and not in this directory, are listed in 9
+with their hashes.
+
+## 2. What the patch does
+
+### 2.1 Settings and values
+
+The option key is patch_scus94163_fps (with the core's option prefix,
+beetle_psx_ or the hardware build's own). Its values:
+
+| Value | Label | param word (presents in two fields) | Rate given to the frontend |
+|-------|-------|--------------------------------------|----------------------------|
+| off | Off | | the console's own |
+| 59.83 | 59.83fps | 2 | `fields` and `millihertz` both 0: the console's own rate; one present a field |
+| 60 | 60fps | 2 | 60000 mHz |
+| 119.65 | 119.65fps | 4 | `fields` 120 (twice the console's own rate) |
+| 119.88 | 119.88fps | 4 | 119880 mHz |
+| 120 | 120fps | 4 | 120000 mHz |
+
+- The game's patch code reads its setting from the first word of its state
+  (ff[0], at 0x80800000, written by the core): the presents in two fields of
+  the console, 2 or 4. Every group's code reads the same word.
+- `presents` and `present_fields` are left 0 in the table: the core takes
+  the nearest half of rate over console rate (2/2 at 59.83 and 60, 4/2 at
+  119.65, 119.88, 120).
+- 59.83 and 60 run the field and the others at their stock rate too, but with
+  one picture between two ticks of two fields: every picture is new. This
+  was an explicit requirement: only Off is the game as the console draws it
+  (verified, field: 237 of 240 frames new at 59.83 and at 60 in a scene with
+  rain; the three misses are the first tick, which has no "before").
+- 90 is not offered. At three presents in two fields the game's flip falls
+  in the middle of a present, so the present shows the top rows of the
+  picture before (a tear at row ~124 in the rain scene). A fix (the flip's
+  picture kept whole) was written and did not work, and was deleted; the
+  follow-up named is a capture of the picture at the flip (open).
+- Settings are patched in with the game running: a reset, a savestate
+  from another setting and a change while the game runs are the same case.
+  Nothing of the patch is kept outside the emulated machine. No earlier
+  version of the FF7 patch shipped, so there is no older patch state to
+  migrate (verified by listing every state on disk when the field patch
+  was cut: only one held an in-RAM patch of an abandoned layout).
+
+### 2.2 How the patch is keyed and put in
+
+- The patch is found by the disc's serial from SYSTEM.CNF
+  (patch_manager_find, called at load in libretro.c): SCUS-94163,
+  SCUS-94164, SCUS-94165 all point at scus94163_patches. The serial is read
+  once at load; the game's own disc swap through the disk control keeps
+  it, because the three executables are the same (4.11). A session started
+  on disc 2 or 3 finds the patch (verified).
+- The patch's flags: PATCH_MANAGER_STOCK_TIME. It has no words of its own
+  (num_writes 0): a patch of groups alone counts as "in" and is put in
+  through the in-place branch (code and setting). Its state is
+  FF_FPS_STATE_WORDS = 16 words at 0x80800000, its code at 0x80800040
+  (FF_FPS_CODE).
+- Patch ready condition: FF_KERNEL_READY = {0x80051568, 0xFFFFFFFF}, the
+  kernel's vertical blank count. The count is 0 in the executable image
+  and counts only once the kernel's main has run past its start-up clear
+  (0x80062e0c..0x8009fe94). Nothing of the patch is written before it
+  holds, nothing is rewritten while it does not, and Off still takes
+  everything out. A group written before the clear would be wiped by it
+  (this is how Ridge Racer Revolution's boot hang happened); the low half
+  of the count wraps to 0 once in 65536 fields, which costs one skipped
+  repair frame (harmless).
+- Seven groups, each a set of site words (a `jal` or a `jr` the patch
+  turns into a jump into its code) with the original word kept for each
+  site; a group has code of its own (or none: the field's, whose code is the
+  patch's) and no ready condition ({0,0}). A group is put in while its words
+  are the part's own (it has just been loaded), left alone while they are
+  another part's, and taken out with the patch. The modules are loaded over
+  each other at 0x800a0000, so which group is in follows which module is
+  loaded; the check is the words themselves, not the module word.
+
+  | Group | Module | Sites | Code |
+  |-------|--------|-------|------|
+  | build | FIELD.BIN | 10 | none (the patch's own code, ff_fps_code) |
+  | battle | BATTLE.X | 17 | bt_fps_code at 0x80880000 |
+  | gbike | MINI/HIGHWAY.BIN | 6 | mg_code at 0x80860000 |
+  | chocobo | MINI/CHOCOBO.BIN | 4 | mg_code |
+  | snowboard | MINI/SNOBO.BIN | 2 | mg_code |
+  | condor | MINI/CONDOR.BIN | 2 | mg_code |
+  | world | WORLD/WORLD.BIN | 4 | wm_code at 0x80840000 |
+
+  The four minigames share one code block (mg_code); a module's words are in
+  while it is loaded.
+- The rule for a site (patch_manager.h, hook rule; verified by a leak
+  found in the battle): a word that leads into the patch's code replaces a
+  control transfer of the game's (jal, j, jr), never another instruction.
+  The jump leaves the game's time as it was, because the patch's code is
+  free (2.7) and the transfer it replaces is executed as before. A site on
+  the first word of a routine (the battle's parts-draw entry `sw $s0,-4($sp)`
+  was tried) made the game lose that instruction's console time on every
+  call and the game's RAM differed from stock by exactly the words that
+  routine's callers wrote; the entry hook was removed and the return
+  (`jr $ra` made `j`) kept.
+- Registers: every entry takes the place of a call. The game's registers
+  are kept in patch memory using only `$ra` (the site's `jal` has just set
+  it) or `$gp`, the C runs on a stack in patch memory, and every register
+  but `$zero`, `$sp`, `$ra` and hi/lo is put back before the game's routine
+  is entered or returned to. Routines of the game that are called from
+  patch code run on the game's own stack: they read words below `$sp` they
+  never wrote, and those must be the game's, not the patch's earlier
+  leftovers (verified: with the patch's stack the second and third
+  in-between drew the player's model as one huge polygon, the window without
+  its background, and wrote VRAM in the other draw area).
+- Registers the game keeps in `$k0/$k1`: the kernel's exception handler
+  leaves them changed after a syscall the section's game routines make. The
+  hook must not return to the game with them: the next interrupt saves
+  `$k1` into the thread's save area (TCB at 0x8000e294, `$k1` at
+  0x8000e308) and the game never writes it again, so one word of RAM
+  differed for good (verified: found and fixed in the field's ff_logic).
+
+### 2.3 Patch memory map
+
+Patch memory is 1 MiB at physical 0x00800000 (0x80800000 cached, 0xA0800000
+uncached, no mirrors), mapped only while a Patch Manager game is loaded
+(PATCH_MANAGER_MEM_BASE/_SIZE). All patch code, state, pools and lists live
+there. The game's RAM is written only at site words, and a unit lane check
+holds a patch in patch memory to that. The core's side is in 9.1.
+
+| Range | Owner | Contents |
+|-------|-------|----------|
+| 0x80800000..0x8080003F | field | state `ff` (16 words; ff[0] = presents in two fields) |
+| 0x80800040..0x80807FFF | field | code (limit 0x80808000, asserted by the linker script) |
+| 0x8080F000.. | field | fb_regs: the registers the game's logic left, kept while the builder runs |
+| 0x80810000.. | field | fb: the builder's state (struct ff_build: two ticks' sets, bone pools, the rain, the probe) |
+| 0x80828000..0x8082FFFF | field | stack 1 (top 0x80830000) |
+| 0x80830000..0x80837FFF | field | stack 2 (top 0x80838000) |
+| 0x80838000.. | test builds only | FF_PIC_EMULATE pictures; stash at 0x808ce000: overlaps the battle's range, never in a shipped build |
+| 0x80840000..0x8084BFFF | world map | code (limit 0x8084C000) |
+| 0x8084E000..0x8084E2FF | world map | kept registers (wm_regs, wm_game_sp, wm_call_*, wm_redraw_flag, wm_env_word, wm_regs2 at 0x8084E200) |
+| 0x80850000.. | world map | state (wm_state); stack tops 0x8085E000 and 0x80860000 |
+| 0x80860000..0x80867FFF | minigames | mg_code (limit 0x80868000) |
+| 0x80868000..0x808680FF | minigames | mg_regs; mg_game_sp 0x80868100, mg_call_fn/sp/ra 0x80868104/08/0C |
+| 0x8086C000.. | minigames | the running module's state: mg_gb, mg_ch, mg_sb, mg_cd all at 0x8086C000 (a module at a time; each has its own magic word); limit 0x8087E000 for the G-bike's |
+| 0x80880000.. | battle | code (limit 0x80887E00); bt_regs 0x80887E00, bt_regs2 0x80887F00 (34 words each); state bt at 0x80888000; stack top 0x808FF000 |
+
+- The ranges are claimed in coordination: field 0x80800000..0x8083FFFF;
+  world map 0x80840000..0x8085FFFF; minigames 0x80860000..0x8087FFFF;
+  battle 0x80880000..0x808FFFFF. The first minigame layout put blocks at
+  0x808C0000 and above and the code at 0x80900000, which is past the 1 MiB:
+  the first build hung there. Anything at 0x80900000 or above is not
+  patch memory.
+- The battle's state grows with its test builds: the default is below
+  0x808eb87c; with the probe and motion test builds it reaches 0x808f0a84.
+  A typedef check holds the state below 0x808f8000 (verified).
+- A savestate keeps patch memory as the optional sections PMEM (extent, 4
+  KiB rounded, from the top) and PMEMD; a state of the minigames' blocks
+  carries 0xc9000..0xe4000 bytes (their blocks being high). The state sizes
+  are in 9.1.
+- FF7's kernel loads the byte at physical 0x00807568 (a table at 0x7568
+  indexed past the end of the RAM it covers; routine 0x80015f04 reads it
+  with lbu 0x7568+(a0>>4), a0 = 0x08000000). Upstream answers 0 at no
+  cost, so the core charges patch memory's loads nothing and the patch
+  keeps that byte at 0 (PATCH_MANAGER_MEM_GAME_LOAD). The patch never
+  writes there (verified in 14 scenes: the byte is 0 at Off and at 120).
+
+### 2.4 Ports
+
+All act only while a disc with patches is loaded. The numbers below are
+the final ones; the notes' earlier trees used others (see 15).
+
+| Address | Name | Use by FF7 |
+|---------|------|------------|
+| 0x1F802060 | PATCH_MANAGER_IDLE_PORT | the patch's own waits write a word each turn: the CPU idles to the next event. The patch's code waits in no loop of its own in the shipped design except the bounded ones in the builders |
+| 0x1F802064 | PATCH_MANAGER_PICTURE_PORT | the picture slots (2.5) |
+| 0x1F802068 | PATCH_MANAGER_FREE_PORT | free sections: 1 open, 0 close, 2 open and put back RAM, scratchpad and GTE at the close, 3 put them back now and leave the section open (2.7) |
+| 0x1F80206C | PATCH_MANAGER_GEOMETRY_PORT | not used |
+| 0x1F802070 | PATCH_MANAGER_GEOMETRY_SCALE_PORT | not used |
+
+Idle loops of the game's own are not part of this tree's FF7 patch (11).
+
+### 2.5 Picture slots
+
+The core presents pictures the patch makes: in a free section the patch has
+the game's own routines draw a picture in the game's own buffer, and the
+core keeps it in a slot and shows it at the present the patch names. VRAM is
+left as it was.
+
+- A write to 0x1F802064 is the address (RAM or patch memory) of four
+  words: op | slot << 8, x | y << 16, w | h << 16, present. The last is
+  written back: 1 done, 0 refused.
+  - SAVE (1) starts a picture in slot 0..15 over the rectangle; what is
+    there is kept aside; anything else the free lane writes in VRAM
+    meanwhile is kept aside too.
+  - SHOW (2) ends it: the rectangle becomes the slot's picture, at the
+    renderer's resolution, VRAM is put back, the slot is scheduled for the
+    present with that number (low 24 bits). The present the running frame
+    shows may be named. A slot that holds a picture and is not being drawn is
+    scheduled again by a SHOW.
+  - DROP (3), CHECK (4: x = 1 on, 0 off; every picture then compares all of
+    VRAM after it with VRAM before; the answer is the pictures that left a
+    difference and, shifted by 16, the refused requests).
+- A read gives the number of the present the running frame shows (bits
+  0..23), the presents P (24..27) in F of the console's fields (28..31) of
+  the setting. Presents are counted from the port's first use.
+- At its present the slot's picture replaces the display's, its first pixel
+  at the display's first pixel (slot row = vram_y - DisplayFB_YStart). A line
+  the slot does not cover whole, and a 24-bit display, are the display's.
+  480i takes the slot rows of the field being scanned.
+- **The slot's rectangle must cover the scanned width.** The field's display
+  range shows 350 VRAM pixels; a 320-wide slot is never used. All FF7
+  builders save 368 x 240 (FB_PIC_W 368) at x 0, at y 0 or 232 (the display
+  area holding the drawing area) (verified).
+- **A builder whose next tick's logic ends before its pictures are shown must
+  alternate slot banks.** The field uses slot (k & 3) | (builds & 1) << 2:
+  ticks take turns with slots 0..3 and 4..7. With one bank every picture was
+  rescheduled before its present and nothing was shown (verified). The
+  battle makes up to 16 slots' worth (BT_SLOTS 16; 16 slots instead of 8
+  because with the build before the wait about 5 of the previous frame's
+  7 pictures are still scheduled at 120).
+- A refused SAVE (a renderer with no slots) ends the tick's builds: no
+  in-betweens, the game's own pictures stand.
+- Renderers: the software renderer keeps pictures in an overlay (the free
+  lane draws into overlay tiles; one copy per picture; VRAM never written);
+  OpenGL shows a slot as wide as the display at least; Vulkan keeps one no
+  smaller than the display and refuses SHOW otherwise and on a 24-bit
+  display. A savestate made with a hardware renderer has the slots without
+  their pixels. A slot a savestate could not bring back shows the picture
+  shown last (a hold of at most n-1 presents, once after a load).
+- Cost (software renderer, measured on the overlay commit): at 8x, three
+  pictures cost about 8.7 ms against 16.2 ms before the overlay; at 1x the
+  three cost about 1 ms (verified).
+- PGXP: a free-lane picture's vertices are matched at their RAM address at
+  draw time, which holds the last picture built, so in-between pictures fall
+  back to native vertex precision (verified limit, not a defect of one
+  game). Patch memory has a PGXP shadow of its own (7ba4acdc) so a patch's
+  vertices built there keep their value.
+
+### 2.6 Stock time
+
+PATCH_MANAGER_STOCK_TIME: the game keeps the console's own time at every
+setting. Its code, its vertical blanks, the root counters' blanks, GPUSTAT's
+field bit, the sound, the CD and every device run exactly as on the console.
+Only the pictures the core presents come at the setting's rate: the machine
+GPU's clock is the console's x P/F, a stock GPU shadow counts lines and
+fields on the console's clock and drives IRQ_VBLANK, the timers' hblank/
+vblank and GPUSTAT bits 31 and 13, and a machine vertical blank ends a
+retro_run. The frontend is told the setting's rate and the matching sound
+rate (44100 x rate x F / (console x P): 120 on a 59.826 console is 44228
+Hz). The game sees 59.826 vertical blanks a second whatever the setting.
+
+- Consequences for the guest code: no VSync wrapper, no vertical blank
+  callback gate, no field/vblank count split, no CPU or GPU floor
+  (cpu_percent, gpu_shift are 0 for every value). The patch writes no kernel
+  words at all. The game's loop, its waits and its present are the game's.
+  The patch's work is free (2.7) and invisible to the game.
+- With the patch Off or the game not in the patch's reach the paths are the
+  console's own plain paths (05292235: a core with every patch off runs the
+  plain paths, zero host cost without a Patch Manager disc).
+- Measured exactness (verified): a stock-time patch at 59.83 and the game
+  with no patch are bit-identical in game RAM at every console field in 15
+  scenes (field with rain, field with water, the debug room, the world map,
+  the airship, the swirl into battle, a movie, the chocobo race, the
+  coaster, Fort Condor, the basketball minigame, a CD load, the wire phase,
+  a minigame menu, disc 2), 120 console fields each, no exclusions, on the
+  interpreter and on lightrec (baseline gate). With no stock time (the older
+  designs with their own vertical blank) 60, 90, 119.65, 119.88 and 120
+  diverged from the first field because the vertical blank and the hblank
+  counter ran at the rate and the sound driver's tempo reads HCOUNT: that
+  is why stock time exists.
+- The comparison "stock time at 90 or 120 against 59.83" cannot use a
+  lockstep that ends a run at each console vblank: above 60 a retro_run is
+  not a console field (2 to 3 runs a field). Use a guest probe at a fixed
+  game instruction (10).
+- The one thing that is not exact at 90 and 120 on the older design and was
+  fixed in the core: see 9.4.
+
+### 2.7 Code that costs the console no time
+
+- The patch's code is a free range of the CPU (patch_manager_free_ranges,
+  recomputed each frame): an instruction fetched from it takes no fetch
+  cycles, goes through no I-cache and its cycles are taken back at its end.
+  Time passes in a range only through the idle port and while the CPU is
+  halted for DMA. Entering a range snapshots the load-delay absorb state,
+  ReadFudge and the GTE and mul/div completion times; leaving restores
+  them. On the interpreter and on lightrec (lightrec compiles a free
+  range's code at no cost, 3f0c23d8).
+- Work the patch does by calling the game's own routines (DrawOTag,
+  the scene builders) is outside any range, so it runs in a free section
+  (port 0x1F802068): no CPU time, no interrupt taken (one that arrives is
+  taken at the close), the GPU and DMA channels 2 and 6 on a lane of their
+  own that draws at once with unlimited time, the game's lane (FIFO, a
+  command half sent, DrawTimeAvail, GPUREAD, the DMA direction, the texture
+  and CLUT caches) set aside and put back exactly. Mode 2 puts RAM,
+  scratchpad and GTE back at the close; mode 3 puts them back at once and
+  keeps the section open (so a builder returns to the logic's end between
+  pictures with no interrupt between them). A section opened inside another
+  is part of it.
+- A section must not wait for an interrupt (VSync, CD): time passes only
+  through the idle port and the interrupt that would end the wait is held.
+  The builders' DrawSync(0) is the library's own and waits only for the free
+  lane, which is idle: it returns at once (9.6).
+- Cost of mode 2 on the interpreter with write tracking: about 10-12 us per
+  use for 13 pages; lightrec copies and compares all RAM, about 0.33 ms per
+  use (verified).
+- Device reads from free code are made at the section's frozen time, not
+  the bus's cost earlier (a read at frozen time T brings a device to T+k
+  otherwise and a following update at an event time inside (T, T+k) had a
+  negative span) (fix in the core, see 9.4). Device writes from free code
+  are not shadowed: a section runs only game routines that draw.
+
+## 3. Directory layout and build
+
+| File | Role |
+|------|------|
+| ff_fps.S | field entry stubs: ff_entry_logic, ff_entry_model, ff_entry_load (8 bytes apart, in this order), the game-call trampoline, register keeping |
+| ff_build.c | the field builder (in-betweens), C89 |
+| ff_fps.ld | field link script: state 0x80800000, code 0x80800040 (assert < 0x80808000), fb_regs 0x8080F000, fb 0x80810000, stacks 0x80830000 and 0x80838000 (tops) |
+| ff_fps_code.h | generated: FF_FPS_STATE, FF_FPS_STATE_WORDS (16), FF_FPS_CODE, the word array |
+| bt_fps.S, bt_build.c, bt_fps.ld, bt_fps_code.h | the battle's stubs, builder, link script (code 0x80880000, limit 0x80887E00; state 0x80888000; stack top 0x808FF000) and generated block (BT_FPS_CODE, BT_FPS_STATE) |
+| mg_fps.S, mg_gbike.c, mg_choco.c, mg_snow.c, mg_condor.c, mg.ld, mg_code.h | the four minigames' stubs and builders, one shared link script (code 0x80860000, limit 0x80868000, state 0x8086C000 for each module) and generated block (MG_CODE, MG_GB_STATE, MG_CH_STATE, MG_SB_STATE, MG_CD_STATE) |
+| wm_fps.S, wm_build.c, wm.ld, wm_code.h | the world map's (code 0x80840000, limit 0x8084C000; state 0x80850000) |
+| build.sh | builds the field and the battle: ff_fps.S + ff_build.c to ff_fps_code.h (gen.py), bt_fps.S + bt_build.c to bt_fps_code.h (gen_bt.py) |
+| build_mg.sh | the minigames: needs build.sh run first (it reads FF_FPS_STATE from ff_fps_code.h); gen_mg.py |
+| build_wm.sh | the world map; gen_wm.py |
+| gen.py, gen_bt.py, gen_mg.py, gen_wm.py | read the linked image, check the entry symbols sit 8 bytes apart in the listed order and that the code is whole words, print the header |
+
+The headers are checked in; the tree builds nothing of the guest at
+compile time. A change to a .c, .S or .ld is followed by the matching build
+script and the header's commit.
+
+Build requirements: a MIPS cross toolchain (Debian gcc-mipsel-linux-gnu;
+the scripts use `MIPS_CC`, `MIPS_LD`, `MIPS_OBJCOPY`, `MIPS_NM` if set),
+python3. Flags: `-EL -mips1 -msoft-float -mno-abicalls -fno-pic -G0
+-mno-check-zero-division -ffreestanding -nostdlib -fno-builtin
+-fno-asynchronous-unwind-tables -O2 -ffunction-sections -fdata-sections
+-std=c89 -pedantic -Wall -Wextra -Werror`. The link scripts discard .data and
+.bss (an ASSERT checks their size is 0): the guest code has no statics that
+need initialising; all state is at the fixed addresses of the map in 2.3.
+
+Test builds: `FF_BUILD_FLAGS` takes FF_PIC_EMULATE (pictures kept in patch
+memory by the guest instead of slots, for a core without them), FB_PROBE
+(the logic-end digest of 10), FB_CHECK, FB_EMPTY, FB_OFF; `MG_BUILD_FLAGS`
+takes MG_PROBE and MG_TEST_FRAC; `WM_BUILD_FLAGS` takes WM_TEST_FRAC. The
+headers in the tree are built with none of them. The generated word counts
+(rough, counted from the arrays) are about 1.5k words for the field, 5.5k
+for the battle, 4.8k for the minigames and 1.5k for the world map (estimate).
+
+Constants that matter in ff_build.c: FB_ACTORS 32, FB_MODELS 16, FB_MAGIC
+"FFB1", FB_GAP 8, FB_PIC_W 368, and the cut limits in 5.5.
+
+## 4. The game
+
+### 4.1 Disc, executable, modules, module loading
+
+- BOOT = cdrom:\SCUS_941.63;1 (disc 1), text 0x80010000..0x80070800, entry
+  0x800110c0, stack 0x801fff00. The game runs one module at a time. The
+  main loop switches on the u16 at 0x8009c560: 1 field, 2 battle, 3 world
+  map, 6..14 the minigames. Modules are gzip-packed on disc and unpacked at
+  0x800a0000.
+- The kernel's vertical-blank callback (0x8001155c) switches on the s16
+  at 0x80095dd4: 1 the field/menu callback (0x8001146c), 2 the battle
+  (0x800d8d78), 3 the swirl (0x800140a4), 4 0x80022b5c. The play time at
+  0x8009d26c gains 0x444 per vertical blank (carry into the seconds word
+  0x8009d264).
+- A battle is asked for by byte 0x8009abf5 = 2 and the formation in the
+  halfword 0x8009abf6 (& 0x3ff). A minigame is asked for by 0x8009abf5 =
+  0x0c with byte 0x8009ace6 picking the module.
+
+### 4.2 Kernel, VSync, vertical blank, clocks
+
+- VSync = 0x8003cedc; the vertical blank count 0x80051568; VSYNC_LAST
+  0x800504a8; HCOUNT pointer 0x800504a0; GPUSTAT pointer 0x8005049c; the
+  library queue words 0x80062d04/08.
+- The library's VSync(n) busy-waits (n > 1: until n fields since the last
+  call; 0 returns the line count; 1 the next vertical blank; negative the
+  count). It is the game's idle loop: 29.6 % of a field draw frame's CPU and
+  88 % of a world idle frame (11). The patch does not shorten it (stock
+  time).
+- The CD loader's state machine at 0x80034b44 (state 0x80071a60, handlers
+  0x8004a634) polls CdSync and counts the polls at 0x800698ec: an idle write
+  there is not exact, so it is left alone.
+
+### 4.3 Field-to-battle swirl
+
+80 steps = 160 vertical blanks (156 fields measured, depending on the
+frame's start), 30 Hz steps, a feedback warp of 70 POLY_FT4 quads: step
+counter 0x8019da9c, buffer toggle 0x8019da94, quads 0x8019c000 / 0x8019caf4,
+screen grid 0x8019d8ac. The swirl feeds the picture back into VRAM, so a
+picture of the patch between its steps is not possible without a VRAM
+stash; with stock time the swirl runs at its own steps and the patch does
+nothing. The older designs kept a VRAM stash port for it (15, dropped).
+
+### 4.4 Field engine
+
+- Loop 0x800a2314 (body 0x800a25bc..0x800a2d30). The tick is the wait
+  VSync(2) at 0x800a2a68: the field runs at 30 Hz. With a movie behind the
+  field (word 0x80114488 != 0; MOVIE_BG 0x8009a060) the wait is VSync(3)
+  (20 Hz): the patch does not touch those scenes, because the movie is
+  decoded by MDEC into the draw area and no clean copy of it exists for
+  an in-between to be drawn over.
+- Tick order (verified by tracing a scene; addresses are call sites):
+  1. script interpreter 0x800ba65c
+  2. pad to direction 0x800a4430, 0x800a496c
+  3. 0x800a424c (twice), 0x800a4bec
+  4. encounter check 0x800a14d8 (writes the callback mode at 0x80095dd4)
+  5. movement and animation 0x800a65a4..0x800a8274, calling the keyframe
+     steppers 0x800a4094 (12 sites) and 0x800a4134 (4 sites), 0x800aa32c
+     (5), 0x800a6418 (3), 0x800a8df4 (2)
+  6. 0x800aa180
+  7. end of the logic 0x800a8304 (the patch hooks the call at 0x800A297C)
+  8. scene build 0x800aab24 (models, 0x800ae23c ModelDraw called at 0x800aafb8
+     and 0x800aafe8), then the field's draws, the windows (0x800138ec)
+  9. the waits 0x800a2a10, 0x800a2a30, 0x800a2a68 and the present
+- Frame structs: FRAME(i) = 0x800e4df0 + i * 0x1789c, buffer index u16
+  0x80075dec; DRAWENV(i) 0x8007eaac + i * 0x5c; DISPENV(i) 0x8007eb68 + i *
+  0x14. Each frame struct has six drawing environments at f + 0x4198 + j *
+  0x40; word [2] of an environment carries its scroll (x = 320 - sx, y = 232
+  - sy in the upper area, + 232 in the lower area). Scroll words: 0x80071a48/4a
+  (layer 0), 0x80071a4c/4e (layer 1).
+- Present: PutDispEnv 0x800444ac, PutDrawEnv 0x800443b0, ClearImage
+  0x80043f6c, DrawOTag 0x8004433c, LoadImage 0x80044000 (also MoveImage).
+- Draw routines the builder replays: BgDraw 0x800a364c, ModelsDraw
+  0x800aab24, FieldDraw1 0x800ab728 (steps the rain: not run for
+  in-betweens), FieldDraw2 0x800ab5e8 (draws the rain), FieldDraw3
+  0x800abfe8, WindowsDraw 0x800138ec.
+- Actor table: 0x80074eb0, stride 0x84, count s16 at 0x8009ac1c (at most
+  32). Fields: +0, +4, +8 position (20.12 fixed point), +0x2c, +0x34, +0x3a,
+  +0x40 model offsets, +0x52 animation number, +0x56 animation frame (s16, 4
+  fractional bits; a walk adds 0x10 per tick), the byte at 0x80074edf the
+  animation phase, bytes 0x80074edd/ede the keyframe indices.
+- Models: the list at *0x8007e770; model structs at *(*0x8004a62c + 4) + idx
+  * 0x24: byte +2 is the bone count, the word at +0x20 the bone matrix array,
+  0x20 bytes per bone (3x3 s16 matrix + translation). Skeleton evaluation
+  0x800aee24; the sin/cos table at 0x800df120 (256 entries, 8-bit angles).
+- Rain: 64 drops at 0x800e42d8 (0x18 bytes each), stepped by 0x800ab728,
+  drawn by 0x800ab5e8. Fades: halfwords 0x8009ac42 and 0x80074f8a (16 a
+  tick).
+- Per-actor texture uploads (LoadImage at 0x800B1D38, 0x800B1D88,
+  0x800B1E04) are skipped while the builder runs; so are the uploads at
+  0x800AC8B8, 0x800AD824, 0x800ADA6C, 0x800CDACC, 0x800CDBD4 (the same call,
+  made once for the tick, is not repeated for an in-between).
+- The CD streaming of the field: the notes' trace of the traced frames
+  found no CD streaming inside 0x800aab24 (a correction to an earlier note
+  of a "per-tick sector budget there"); a streaming audit is part of the
+  Real design (13), not the shipped patch (unverified).
+
+### 4.5 Script opcodes: the time-bearing survey
+
+Dispatch table 0x800e0228 (256 words), handlers 0x800c0b54..0x800d4780
+(0x800c0b54 is the shared stub for the unused ones). WAIT (0x24) is at
+0x800c0c18, with a u16 counter per entity at 0x800716dc[entity]. About 45
+opcodes carry time, in these groups (survey by reading the handlers, not
+all run):
+
+| Group | Opcodes | Meaning |
+|-------|---------|---------|
+| A | WAIT 0x24, STTIM 0x8C, the window/message family (0x40, 0x41, 0x48, 0x4B.., 0x8A, 0x82, 0x83, 0x8B), IFKEY* 0x84..0x86 | waits and timers |
+| B | MOVE 0xA8, 0xA9, 0xAA, 0xAD, JUMP 0xC0, SLIDR 0xC6, 0xD7, OFST 0xC3/0xC4, turns 0xAB/0xB4/0xB5/0xDE, MSPED 0xB2, 0xB3, 0xC2 | movement |
+| C | 0xA2, 0xA3, 0xAE, 0xAF/0xBA, 0xB0/0xBB, 0xB1/0xBC, 0xDC, 0xDD, 0xAC, ASPED 0xBD | animation |
+| D | 0x21..0x23, 0x26..0x28, SCRLx 0x2F, FADE 0x2B/0x2C, 0x29, 0x2A, SHAKE, 0x80, 0x81, BG* 0xE0..0xE4, palette 0xE5..0xEF | screen |
+| E | 0xF0..0xF6, 0xDA, 0xFC | sound and music (issued at the stock boundary) |
+| F | 0xF8..0xFB | movie (fall back) |
+| G | 0x30..0x32 | battle and encounter (the step counter is distance-keyed) |
+| H | all others | not time-bearing |
+
+About 15 routines would have to become sub-steppable for a Real mode
+(13).
+
+### 4.6 Battle engine
+
+Module BATTLE.X at 0x800a0000. Frame function 0x800b7fdc; the 3D build
+0x800b8438; the wait 0x800d8a88: DrawSync(0), then VSync(u8 at 0x800f19a4 =
+4 fields normally, 2 in the intro), then the flip of the buffer pointer at
+0x801517c0 and the index at 0x800f8368. The swirl's wait `while
+(*0x80095dd4)` is at 0x800b3190.
+- Two buffer structs at 0x800faff4 and +0x40f4: DRAWENV +0, DISPENV +0x5c,
+  main table +0x70, chain head +0x40e0. Pools 0x80168000 and 0x80184000
+  (0x1c000 each), pool pointer 0x80163c74.
+- The callback (mode 2) 0x800d8d78 runs every field. A stock 3D picture is
+  shown 5 fields after its wait ends.
+- Actors: party 0x800ba40c, enemies 0x800ba4c8; per actor the animation
+  step 0x800c1908 (logic) then 0x800ba598 (skeleton and draw); shadows
+  0x800bb030; the stage 0x800b9568 (root 0x800f8158, camera matrix 0x800fa63c;
+  the camera is computed last, 0x800bb75c); the parts draw 0x800d29d4 with
+  its return 0x800d32ac.
+- Skeleton root 0x80151a24 + i * 0xb9c; bone j at root + (j + 1) * 0x34
+  (matrix 0x20 bytes, angles s16 x 3 at +0x20, translation at +0x28, parent
+  at +0x30). Actor block 0x800f83e0 + slot * 0x68 (+0x28 MP, +0x2c HP u32).
+  Shadow structs 0x800fa6e0 + actor * 0x40. RNG word 0x800d3544.
+- Rates: the 3D is at 15 Hz, the camera at 30, the menu at 60.
+
+### 4.7 World map engine
+
+WORLD.BIN (module word 3). The wait is at 0x800A1664 `VSync(s4 - (s4 ==
+1))`; the frame step word 0x8011650c is 2 (30 Hz always).
+- Frames W_FRAME(i) = 0x800c84f4 + i * 0x4074 (DRAWENV +0, DISPENV +0x5c, OT
+  +0x70, primitive buffer pointer +0x4070); the index 0x800d05e8; the
+  primitive cursor 0x800d05e0.
+- Entities: 11 x 0xe0 at 0x80109d74. Camera words 0x800e5698..0x800e56a8 and
+  0x800e56cc..0x800e56d8; heading 0x800e560c; follow height 0x80116508.
+- Draw entry points, in call order: W_FrameStart 0x800a1370, W_Pos
+  0x800aa0e0, W_Sky0 0x800af3a4, W_PrevPos 0x800aa170, W_Terrain 0x800a71e8,
+  W_Terrain2 0x800a7e9c, W_Sky1 0x800ae638, W_Sky2 0x800aea48 (clouds
+  accumulator 0x8010ae44, last heading 0x8010ae48), SetGeom 0x8003b6dc,
+  W_Models 0x800ab570 (ModelDraw 0x800c08a8). Present W_Present 0x800a141c.
+- Animated textures: loop 0x800a1588, table 0x800d75f0 (count at
+  0x800d75ec): 22 entries of 8x32 tiles at x 384..447, y 256..351, 4 or 8
+  frames, each held for 10, 15, 20 or 25 fields; phase = (field count /
+  speed) % frames, copied by MoveImage. They step at stock field times: an
+  in-between needs a fractional phase.
+- Skeleton evaluation 0x800c1490 (calls at 0x800B5FCC, 0x800B6058,
+  0x800B6784). Terrain block list: 32 nodes of 0x18 bytes from 0x80109a38.
+
+### 4.8 Minigame modules
+
+Modules unpack at 0x800a0000 (the word at 0x8009c560):
+
+| Word | Module | Entry | Rate |
+|------|--------|-------|------|
+| 6 | HIGHWAY.BIN (G-bike) | loop 0x800a0184..0x800a038c | see 8.2 |
+| 7 | CHOCOBO.BIN (chocobo race; LBA 639) | 0x800a02d0 | 30 Hz |
+| 8 | SNOBO.BIN (snowboard) | 0x800a0390 | 60 or 30 |
+| 9 | CONDOR.BIN (Fort Condor) | 0x800b6b58 | 60 Hz |
+| 10 | SUBMAR.BIN | 0x800a00bc | not patched |
+| 11 | JET.BIN (coaster) | 0x800a0450 | 60 Hz, not patched |
+| 14 | request byte 6 | | not looked at |
+
+The module is picked from the byte 0x8009ace6 (0 gives 6, 1 gives 7,
+and so on up to 6 giving 14); the basketball minigame and the Gold Saucer's
+scripted scenes run as module 1 (field) and are the field's. The module
+number of the G-bike (6) and the coaster (11) is the notes' by the
+sequence above (estimate for the byte-to-module map beyond the
+chocobo, snowboard and Fort Condor).
+
+### 4.9 Resident memory: what was proven free and what was not
+
+The first designs put their code in game RAM (0x801f1000 and nearby). That
+is why patch memory exists. The facts found, which still decide what a
+patch must not assume:
+- Field data from field 0xaa reaches 0x801f9354.
+- The coaster uses 0x801e8000..0x801fd0c4, so code kept at 0x801f1800 was
+  overwritten there.
+- Fort Condor's load uses 0x801e1c00..0x801f1680 as scratch.
+- The music driver's stash copies (AKAO commands 0x10, 0x14, 0x15 at
+  0x8002b1f8, 0x8002b2f8, 0x8002b3b4) copy to 0x80083580..0x80089580, and
+  the stash copy at 0x8002afb8 copies 0xc00 words 0x80083580 to 0x80086580
+  when the byte 0x8009a14e is non-zero: ranges 0x80088040.. and 0x800864c0..
+  looked free and were not.
+- The required proof for any game RAM range: enter the module from a field,
+  check the range at every frame through the load, fill it with a pattern
+  (0x5a000000 | address) and check the return to the field.
+  All of it is moot for patch memory, which no game code can address (
+  the game's RAM is written only at the site words).
+
+### 4.10 Sound driver
+
+The sound driver's tempo is driven by scanlines (0x80030234, VSync(1)
+lines / 66): it reads HCOUNT. This is why the vertical blank and the hblank
+counter must be the console's own at every setting (2.6).
+
+### 4.11 Discs 2 and 3
+
+SCUS_941.64 and SCUS_941.65 are byte-identical to SCUS_941.63 (md5
+d33e837f...), and FIELD, WORLD, BATTLE and the MINI modules are identical on
+all three discs (verified by extracting). One patch table serves the three
+serials; a disc swap through the disk control keeps the patch.
+
+## 5. Field group
+
+Commit 83a925d0. Sites (10 words, group "build"):
+
+| Site | Original | Replaced by | Entry |
+|------|----------|-------------|-------|
+| 0x800A297C | the call to the logic's end (jal 0x800a8304) | jal FF_LOGIC (0x0C02A0C1) | FF_FPS_CODE + 0x00 |
+| 0x800AAFB8, 0x800AAFE8 | jal ModelDraw 0x800ae23c | jal FF_MODEL (0x0C02B88F) | + 0x08 |
+| the LoadImage sites (0x800B1D38, 0x800B1D88, 0x800B1E04, and the others of 4.4) | 0x0C011000 (jal 0x80044000) | jal FF_LOAD | + 0x10 |
+
+### 5.1 Mechanism
+
+`ff_logic` is entered with every register the game's own. It calls the
+game's logic end (0x800a8304), then builds in one free section opened with
+mode 2:
+1. it replays the tick's own drawing (the game's routines on the game's
+   own stack, `ff_game_call`) and keeps the state t (actors, scroll, bones,
+   rain, environment offsets, fades);
+2. for k = 1 .. N - 1 (N = presents in two fields over 2 for the field's
+   two-field tick, so 1 in-between at 59.83/60 and 3 at 120): it takes the
+   op 3 (DROP) of the slot, lerps the actors, scroll, bones, rain drops,
+   environment offsets and fades by k/N from t-1 to t, replays the drawing
+   and the present without the flip, and SAVE/SHOW into the slot at the
+   present flip + k;
+3. it puts the registers back and returns to the game's return address
+   0x800a2984 (set in the word below `$sp`).
+A tick's in-betweens add no latency to the game's own pictures: the game's
+own picture of the tick is shown at its own present, and the in-betweens
+come before it.
+
+While building, the ModelDraw hook and the LoadImage hook are rewritten:
+the entry words in patch memory are `j ModelDraw` and `j LoadImage` normally
+(the game's own draw takes the call through), and while a build runs they
+are `j ff_model` and `jr $ra; move $v0,$zero` (fb_hooks) so models are drawn
+with interpolated bones and uploads are skipped.
+
+Pictures are 368 x 240 (FB_PIC_W 368) at x 0, y 0 or 232, in the slot bank
+`(k & 3) | (builds & 1) << 2` (2.5).
+
+### 5.2 Cut limits (ff_build.c)
+
+A value that moves more than its limit between two ticks is not lerped
+(it is a cut, a teleport, a scene change): the in-between shows the later
+value.
+
+| Constant | Value | Meaning |
+|----------|-------|---------|
+| FF_CUT_POS | 64 << 12 | an actor's position |
+| FF_CUT_BONE | 256 | a bone matrix entry |
+| FF_CUT_TURN | 2 * 4096 * 4096 | the 60-degree rule: a turn of more than 60 degrees between ticks is not interpolated |
+| FF_CUT_SCROLL | 32 | the scroll in pixels |
+| FF_CUT_DROP | 512 | a rain drop |
+| FF_CUT_FADE | 0x40 | a fade step |
+
+### 5.3 What is interpolated and what is not
+
+- Interpolated: actor positions and turn, model bones (the matrices, by
+  re-evaluating from the lerped angle for the turn or lerping entries), the
+  scroll (layer 0 and layer 1), rain drops, environment offsets, fades
+  (steps of 16 a tick).
+- The 2D background is tiles: a scroll between ticks moves by whole pixels
+  (the whole-pixel limit, 14).
+- Field background flip-book animations (water, the hoop's blink) stay at
+  the game's rate: a decision, not a defect.
+- A scene with a movie behind the field is left to the game's own pictures
+  (VSync(3) scenes).
+- Windows are drawn by WindowsDraw each in-between; text boxes are the
+  game's tick.
+
+### 5.4 Results (verified unless noted)
+
+- Tick pictures pixel-identical to Off at 59.83 and 60 in 14 scenes.
+- The probes (RAM digests at each tick's logic end) at 59.83 against 60, 90
+  and 120: 0 differ in the rain and water scenes after the fixes; stock
+  against stock controls 0; a negative control with different input differs.
+- Motion: the field centroid's median step 1.24 px at 120 (95th percentile
+  5.3) (verified on the scenes tried).
+- Cost: field rain scene, callgrind, 5.36 G instructions Off against 12.08
+  G at 120 for the same console time, x2.25; the patch's own guest code
+  interpreted dominates. A battle-like x3..6 does not apply to the field.
+- Savestates: save/load mid-run identical at 59.83 and 120 on both CPU
+  cores (40 of 40 with the GPU thread off; with it on 28..35 of 40 until
+  b7ff2f27, 9.3).
+
+## 6. Battle group
+
+Commit d90298e4. 17 site words in `scus94163_battle_writes`:
+
+| Site | Original | Role | Entry (BT_FPS_CODE +) |
+|------|----------|------|-----------------------|
+| 0x800D8AA0 | 0x0C00F3B7 (jal VSync) | the wait: the build runs here | 0x00 |
+| 0x800B8440 | 0x0C02E55A | the stage draw 0x800b9568 | 0x08 |
+| 0x800BA460, 0x800BA530 | 0x0C02E966 | actor draw, party / enemy | 0x10, 0x18 |
+| 0x800BA490, 0x800BA558 | 0x0C02EC0C | shadow draw, party / enemy | 0x20, 0x28 |
+| 0x800BA114, 0x800BACE4, 0x800BB2A0 | 0x03E00008 (jr $ra) made j | posts of stage, actor, shadow | 0x30, 0x38, 0x40 |
+| 0x800BA758 (root), 0x800BA7E4, 0x800BABE0, 0x800BAC30, 0x800BB794, 0x800C1430 (root rotations), 0x800BB10C (bones) | 0x0C00F087 (jal RotMatrix 0x8003c21c) | record the rotation words | 0x48 (root), 0x50 (bone) |
+| 0x800D32AC | 0x03E00008 | post_emit, the parts draw's return | 0x58 |
+
+### 6.1 Design
+
+The build runs at the wait AFTER the game's DrawSync(0) and before the game's
+VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
+- The hooks record each draw: the pool range it wrote, `sp`, the camera, the
+  bone and RotMatrix words.
+- In one free section: unlink frame k's packets of the recorded draws; per
+  in-between j, lerp the camera and the bones from k-1 to k, run the
+  recorded draws again at their own `sp` into the other struct's tables,
+  splice the new packets into k's entries, and present into the slot at
+  flip + j.
+- Effects (the parts draws) are paired between frames by creation order and
+  signature per parts call, and lerped; a pair that moves more than 96 px
+  is a cut.
+- A draw whose inputs equal frame k-1's is skipped (`bt_same`; 12.5 % of
+  draws skipped in one state).
+- A camera cut (a jump of the translation) means no pictures that frame
+  (`bt_cut`).
+- The camera's in-betweens use a velocity-continuous Hermite (`bt_ease`);
+  the notes' last entry on it is a local commit not verified as delivered.
+  Bones and places are lerped, not eased (open).
+- A pooled slot count of 16 (BT_SLOTS): with the build before the wait
+  about 5 of the previous frame's 7 pictures are still scheduled at 120.
+
+### 6.2 Rules the battle found
+
+- A hook may only replace a control transfer (2.2). The parts-draw entry hook
+  (replacing the first instruction of the routine) leaked the console time
+  of that instruction on every call.
+- The core's CAUSE.CE residue when an interrupt falls at a `j hook` against
+  a `jr`: the core takes an interrupt at a patch's hook as it would without
+  the hook (8e010e3f, after the CE work f3bb09e8 (pre-rebase)).
+- A section's DrawOTag while the game's list is in flight garbles pictures
+  (found on the G-bike, 8.2). The battle builds after the game's DrawSync(0)
+  for this reason.
+- The camera is computed last (0x800bb75c): the in-betweens cannot use the
+  tick's camera before the stage's draw; the build records at the draw and
+  replays after.
+
+### 6.3 Results and limits
+
+- 17 sites at the 15 Hz of the 3D: 3D 15 Hz, camera 30, menu 60, so the
+  in-betweens are of the 3D frame (4 fields) at 59.83 and 120 (verified in
+  the states tried).
+- Battle CD-load transient: libcd words differ for a few frames on some
+  abilities (a PROVISIONAL class in the gate's list).
+- Host cost: the battle at 120 costs about 3 to 6 times stock per field
+  (callgrind, lightrec, battle f300: 16.2 M instructions a field stock
+  against 107.8 M at 120, 6.6x) (verified). Rule: guest instructions per
+  vertical blank should be a fraction of a stock field's ~565k; the battle
+  does not meet it yet (open).
+- Unpaired effects particles step at 15 fps; shadows and models are fine.
+- The ability sweep (SWEEP.md): 30 of 283 abilities were run on an old
+  core and the results are void; two failures were recorded then:
+  magic_0b_Sleepel_one (a real failure) and Sleepel_all / Silence_one (a
+  guest crash, address error at EPC 0x801f6108 in the old battle code in
+  game RAM; gone in the stock-time design: the "no hang" re-test of 600
+  fields at 59.83 and 1200 runs at 120 passed). A resumable second harness
+  had about 100 of 283 rows ok on 2026-12-08, with a probe core older than
+  0c313b5f. The sweep is incomplete (open): 283 abilities, 1000 formations,
+  layers pass 0 of 283.
+
+## 7. World map group
+
+Commit a03ff85f. 4 site words (group "world", WM_CODE 0x80840000):
+
+| Site | Original | Role | Entry |
+|------|----------|------|-------|
+| 0x800A1664 | 0x0C00F3B7 (VSync) | the wait | WM_CODE + 0x00 |
+| 0x800A167C | 0x0C0110EC (PutDrawEnv) | present, draw env | + 0x08 |
+| 0x800A168C | 0x0C01112B (PutDispEnv) | present, display env | + 0x10 |
+| 0x800B6218 | 0x0C03022A (ModelDraw 0x800c08a8) | models | + 0x18 |
+
+### 7.1 Design
+
+The tick is 30 Hz always. A free section replays the tick's draws in order
+(W_FrameStart .. W_Models, 4.7) per in-between at the lerped camera and
+entity set, with the animated textures at a fractional phase, and presents
+into the slots. Sky (W_Sky0..2) cloud accumulators advance by the fraction.
+
+### 7.2 Findings
+
+- The OT's "empty" entry: ClearOTagR leaves entry 0 pointing to the library
+  terminator 0x80062cbc; a replay that follows the chain must stop there
+  (found for the mini-map).
+- Draw order matters: W_Pos, then W_Sky0, then W_PrevPos, then the terrain.
+- The terrain block list is 32 nodes of 0x18 bytes from 0x80109a38 (an
+  earlier span-keep bug kept one node too few).
+- An open bug of the notes' world-map work tree (world port at 1841aa6e +
+  5849ef3f): the in-betweens showed a black sky (frame index 0x800a0bd4,
+  packets 0x800c6770 + F * 0x24, cloud draw mode packets 0x8010b068 + F *
+  0xc). The tree's commit a03ff85f is later; whether it fixed this is not
+  verified here (unverified).
+- Under the old CPU floors an encounter on the world map started one field
+  earlier than stock, and the animated-texture swap came a tick late; under
+  stock time both should be gone (unverified).
+- Tick pictures against stock: 31 of 31 found in the floor era.
+- The world builder (0x800bc420..0x800bcf00) is 55 % of a draw frame's CPU
+  in the game (11); the idle frame's VSync busy wait is 88 % of an idle frame.
+- Cost: the world map at 120 takes about 2 to 3 times stock (estimate from
+  the world and field figures; not separately measured in the notes).
+
+## 8. Minigames
+
+### 8.1 Shared code block
+
+One block `mg_code` at 0x80860000 (limit 0x80868000) holds the four
+builders; entries (8 bytes each, in this order, each a `j` or a hook):
+
+| Entry (MG_CODE +) | Role |
+|-------------------|------|
+| 0x00 | gb_last |
+| 0x08, 0x10, 0x18, 0x20 | gb_part1..4 (object-draw recorders) |
+| 0x28 | gb_model |
+| 0x30 | gb_vsync |
+| 0x38 | ch_wait |
+| 0x40, 0x48, 0x50 | ch_bones1..3 |
+| 0x58 | sb_exec |
+| 0x60 | sb_vsync |
+| 0x68 | cd_exec |
+| 0x70 | cd_vsync |
+
+The state of the running module is at 0x8086C000 in all four (mg_gb, mg_ch,
+mg_sb, mg_cd are exclusive; each carries its own magic so a stale state of
+another module is told from its own). Registers at 0x80868000, the game's `sp`
+and the call slots at 0x80868100..0x8086810C, the stack top 0x80880000.
+
+### 8.2 G-bike (MINI/HIGHWAY.BIN), commit ac04ae67
+
+Loop 0x800a0184..0x800a038c. 6 sites:
+
+| Site | Original | Role |
+|------|----------|------|
+| 0x800A0278 | 0x0C02ADCE (jal 0x800AB738, the loop's last routine) | MG_GB_LAST |
+| 0x800A0288 | 0x0C00F3B7 (VSync(2)) | MG_GB_VSYNC |
+| 0x800A97E8, 0x800A9C34, 0x800A9DC8, 0x800B0594 | 0x0C028AB7 (jal 0x800A2ADC, object draws) | PART1..4 recorders |
+| 0x800AFE4C | 0x0C02C4AC (jal 0x800B12B0, model draw) | MG_GB_MODEL |
+
+- Buffers: 0x800C4C4C and 0x800E8FAC (0x24360 each), pointer 0x80110A90, the
+  flip byte 0x800B43BC (the replay must NOT toggle it), view 0x800B41C8 +
+  matrix *0x801163E8, model entries *0x800BD658 + i * 0x24, the models' OT
+  pointer 0x800B43C0.
+- The build runs at the VSync(2) after the game's DrawSync(0), NOT before:
+  a section's DrawOTag while the game's GPU list is in flight garbled the
+  pictures on lightrec only (verified, the repro is recorded in the notes;
+  the interpreter did not show it). The GTE (64 registers) is recorded with
+  each replayed call.
+- Callgrind: Off 4.90 G, 59.83 8.37 G, 120 13.92 G (verified).
+
+### 8.3 Chocobo race (MINI/CHOCOBO.BIN), commit 420371ec
+
+4 sites: the wait 0x800A0C80 (VSync(2), orig 0x0C00F3B7) and the bone
+evaluation `jal 0x800AF11C` at 0x800A07F0, 0x800A0824, 0x800A14A0 (orig
+0x0C02BC47).
+- Packet buffers: the base pointer 0x800f5074 alternates 0x800b7a68 and
+  0x800d6548 (0x1eae0 each); the camera block 0x800b7544; the tick counter
+  0x800b7538; the flip byte 0x800b66cc; the course 0x800a2afc; the HUD
+  0x800a8ae8; the models 0x800ae534.
+- In-betweens are drawn into the tick's own buffer; slot (k & 3) | (builds
+  & 1) << 2.
+- 30 Hz module. Callgrind: Off 5.27 G, 59.83 9.46 G, 120 16.15 G.
+
+### 8.4 Snowboard (MINI/SNOBO.BIN), commit 6c747c27
+
+2 sites: `jal 0x800AAE98` at 0x800A04FC (orig 0x0C02ABA6; keeps the view at
+0x801027F4 and the queue at 0x80101194, 0x2C bytes each, count 0x80102954)
+and the present VSync at 0x800A1710 (orig 0x0C00F3B7).
+- Terrain 0x800A212C, sky 0x800AAB88, display 0x800A5E80 / 0x800A1978 /
+  0x800A633C / 0x800A1A68.
+- The game runs at 60 or 30 fps (toggle word 0x80102848; the button 0x0800
+  toggles). Callgrind in the 60 fps state: Off 5.13 G, 59.83 5.98 G, 120
+  9.93 G.
+
+### 8.5 Fort Condor (MINI/CONDOR.BIN), commit de9a61c5
+
+2 sites: `jal 0x800B9668` at 0x800B7EA0 (orig 0x0C02E59A, keeps the areas)
+and the present VSync(0) at 0x800B7978 (orig 0x0C00F3B7). Tick 0x800B7AEC,
+present 0x800B7874. 60 Hz module.
+- The game's state is kept as areas (CD_WORDS 0x1400): 0x80096600 + 0x1100,
+  0x800BE800 + 0x2400, 0x8010B800 + 0xC00, 0x8012C000 + 0x700. A word that
+  moves by 2..1024 between ticks is lerped; others are not.
+- The notes' "VSync sites" at 0x800B2C64 and 0x800B2CB8 are CD loader polls,
+  not waits.
+- The builder calls DrawSync(0) inside the section, on patch memory's stack,
+  after drawing and before SHOW (mg_condor.c).
+- Motion limit: in the state the notes use, the scroll moves 3 px a tick and
+  the in-between shows 1, then 2 px.
+- Callgrind a user state: 38.0 M / 52.2 M / 52.5 M instructions per retro_run
+  (Off, 59.83, 120).
+
+### 8.6 Not in the tree: roller coaster, submarine
+
+The coaster (JET.BIN, 60 Hz) and the submarine (SUBMAR.BIN) have no group:
+the plain VSync-wrapper groups they had in the older designs were removed
+with stock time. They run at the game's own pictures at every setting. The
+coaster's data runs to 0x801fd0c4 (4.9). Basketball and the Gold Saucer's
+scenes are the field's.
+
+## 9. Core-side findings
+
+The patch is code in the game and rules in the core. These are the core
+changes it depends on and the bugs they came from. Where a fix is in the
+tree, its commit is named.
+
+### 9.1 Interface
+
+- Patch memory, ports and the savestate sections: 2.3 to 2.5. Frozen rules
+  from the shared rules file: patch memory 1 MiB at physical 0x00800000;
+  ports IDLE, PICTURE, FREE; new struct fields are appended; a new
+  `lightrec_state` field goes before `code_lut[]`; without a Patch Manager
+  disc the core is upstream bit for bit.
+- Lightrec: patch memory is the map PSX_MAP_PATCH with its own LUT slice,
+  `patch_code_map` and inline arms. After any change to `struct
+  lightrec_state` the stale objects must go (`rm deps/lightrec/*.o`: the
+  tree has no .d files).
+- Savestate: the optional sections are searched through the frontend's
+  whole 16 MiB buffer; state.c stops at the first unnamed section (the
+  "OCREM" remainder is its own section). Picture sections PMPIC and PMPICD.
+- Patch memory takes no time and runs no events (c5e41f3c, d88ea9ea): the
+  load/store branch for patch memory is before the event check, and the
+  +3 cycle charge applies at 0x00807568 only.
+- PGXP: patch memory has a shadow (7ba4acdc "PGXP: patch memory keeps
+  precise vertices"); kept primitives' PGXP data is read at their RAM
+  address, so in-betweens fall back to native vertex precision (verified).
+  An "empty" PGXP value is not a named item in the notes; the nearest facts
+  are this and the OT's empty entry (7.2).
+
+### 9.2 Free ranges and sections
+
+2.7. Commits: 3f0c23d8 (lightrec compiles free-range code), 05292235 (with
+every patch off the processor runs the plain paths).
+
+### 9.3 Bugs found through FF7, with their fixes
+
+| Bug | Cause | Fix | Lane test |
+|-----|-------|-----|-----------|
+| GPU thread command-kind race | a command drawn in a picture was published as a plain command and its kind set after; the thread could read it and draw it into VRAM instead of the overlay | b7ff2f27 "GPU thread: a picture's command is the picture's before the thread can read it": the record gets its kind when published | a case with 1000 small blended rectangles |
+| Lightrec store in a delay slot over cached code | the overlay loader (0x80016360..0x800166a0) does `sb` in the delay slot of a `bne`; lightrec did not invalidate the code it overwrote: black screen after the field-to-battle transition | 6359bd20 / be580507 (also 7817fd1b in the log) "Lightrec: a store in a delay slot over cached code is done by the generic path" | dsstore |
+| Load in a delay slot leaving free code | on the interpreter the free code's pending load landed after the game's first instruction | f076e43b "Patch Manager: a load leaving a patch's code is done as the game goes on", with 6bdbfb07 "lightrec: complete loads before returning from free code" | free_load_test.S |
+| Scan off the console's grid | a state loaded half a field off the console's grid stayed so at 59.83 | ce5e176f "the scan goes back on the console's grid after a load or a setting change" (GPU_StockReanchor, requested at load with GPUSTOCK and at presents/fields change), f8e2e2db | stock_reanchor |
+| Non-aligned picture rectangles | ov_fill_row | fixed in the overlay (024e77d9) | picture |
+| Free sections across the library's DrawSync(0) | idle-and-check never ended in the old free mode | free sections never wait for interrupts (2.7) | free |
+
+### 9.4 Timing exactness at stock time
+
+| Commit | What |
+|--------|------|
+| 3e5d0932 | an idle GPU's line end is a real stop |
+| 0a6ad13d | the frame's end stops the processor at once |
+| 59ec5704 | the console's own time at its transfers and the frame's end (the GPU_GameTime hunk was found because an FF7 probe differed) |
+| 96d1f982 | exactness of the scan |
+| 0392a628 | the dynarec does not stop for a device access at the scan's line end |
+| ba659b17 | lightrec takes an interrupt where the GPU event is passed |
+| 36155745 | an interrupt held right after the hook |
+| 8e010e3f | an interrupt at a hook is taken as without it |
+| 0c313b5f | lightrec: an interrupt the events raise is taken at once |
+| 3302a12b, c9d72d6c | stock time scan/event details |
+| a6147f24 | CPU overclock: devices keep the console's time (the PSX_events remainder carry) |
+
+Free code reading the root counters: what free code reads of a device is
+what the device holds at its time (a read at T - cost), so a section does
+not move a counter.
+The GPU's own overclock rounding is left as upstream (2.2e-5).
+Hashes in the notes that are NOT in this tree: 5df6c9b9 (lightrec stop at
+a hook), 3c8d71d9, bb620ac6.
+
+### 9.5 Dynarec against the interpreter
+
+- Free-range code is compiled by lightrec at no cost (3f0c23d8); free sections
+  run compiled game blocks with the cycles thrown away (CPU_RunRealFree is
+  interpreter-only).
+- Lightrec has no load-delay model: states saved under lightrec may have
+  crashed on the interpreter (an RI at 0x800fc68c).
+- Lightrec Off against a patched run differs in residue of block timing
+  granularity (a dead stack word at 0x8000E2E8 and the kernel/exception
+  area, the sound driver's blocks): it is not game state. Comparisons use
+  the interpreter's result or compare with these ranges named (and each
+  such exclusion needs the writing routine named, 10).
+- A frozen state saved before a core change (walk2, battle1, k1200,
+  pre_enc, after_b in the notes) is void: re-make states with the core under
+  test.
+
+### 9.6 DrawSync(0) in free sections
+
+A section has no GPU wait in the game's lane: the lane is always idle in a
+section, so the library's DrawSync(0) returns at once. The builders call it
+on patch memory's stack after drawing and before SHOW so the library's
+bookkeeping stays right (wm_build.c, mg_condor.c). The game's own
+DrawSync(0) runs the library's loop on the game's lane. The battle and the
+G-bike build AFTER the game's DrawSync(0) (6.1, 8.2).
+
+## 10. Verification methods
+
+### 10.1 The lane
+
+`tools/patch_manager/run.sh`. It builds the core and the guest test
+programs and runs unit checks (patch table, option handling, serial
+matching for the serials in the table: SCUS-94300, SCES-00001, SCUS-94301,
+SLUS-00214, SCUS-94163) and core checks: pmem, free, clock, stock, wait,
+picture, hook, dsstore, stock_reanchor, free_load_test, dma_loop_test, and
+the negatives. The counts moved as it grew (24, 28, 34, 36, 42, 43). At
+the last full run recorded in the notes it was 43 ok, 0 FAIL, the
+interpreter and lightrec both. Run the lane after any change to a core
+file named in 9.
+
+### 10.2 Lockstep against Off
+
+Two cores run side by side, Off and the patched one at 59.83; at every
+console vertical blank (and every field) the game's RAM is compared with no
+exclusions, the site words compared to their expected values. 15 scenes,
+120 fields each, 0 differ on the interpreter and lightrec (verified, 2.6).
+Above 60 a retro_run is not a console field, so use the probe.
+
+### 10.3 Probes
+
+A build flag (FB_PROBE and MG_PROBE) makes the guest write a digest of the
+game's RAM at the logic end of each tick (a fixed game instruction), so 59.83
+and 90/120 can be compared tick by tick. Stock-against-stock control: 0
+differ; negative control with different input differs (e.g. 180 of 180).
+
+### 10.4 Tick pictures
+
+A tick's picture at 59.83 / 60 is compared pixel for pixel with Off's: 14
+scenes identical (verified). At 120 the in-betweens are checked with motion
+metrics: per-draw motion (battle), centroid steps (field, 1.24 px median),
+evenness (world map), per-object steps (minigames).
+
+### 10.5 Negative controls
+
+Every gate has a negative that must fail. The lane's negatives neg1 to
+neg19 are caught (neg11 was missed on the first two tries and caught on
+the third: a reminder to write the negative before trusting a pass). The
+`clock` negative on an upstream core fails as it must.
+
+### 10.6 Sanitizers
+
+An ASan + UBSan lane: clean, apart from UBSan notes of misaligned stores in
+deps/lightning's jit_x86-cpu.c. TSan: 6 reports in retro_spsc_* from a partly
+instrumented build (also with the patch off, so not the patch's). In the
+later picture work the ASan and TSan builds were killed for memory at -j2
+(void) and re-run at -j1. A mingw build links the .dll with no new warnings.
+
+### 10.7 Savestates
+
+Save then load mid-run, then compare: identical at 59.83 and 120 on both
+cores. With the GPU thread on, 28..35 of 40 and the uninterrupted run itself
+differed between two runs until b7ff2f27; later gates owed (open).
+Audio: byte-identical Off / 59.83 / 60 / 120 on the interpreter; lightrec
+Off differs by an intended core change.
+
+### 10.8 The delivery gate (the shared rules)
+
+A game with a patch ships only when all of these hold, on a clean build
+with the provenance (the build's md5) written down:
+1. comparator controls (a negative for each comparator);
+2. a transition run from power-on;
+3. audio levels and the SPU key-write order;
+4. per-object motion;
+5. no game RAM written beyond the sites;
+6. state migration;
+7. interpreter and lightrec both;
+8. forced variants of every option;
+9. the full run again after the last rebase, with a regression test that
+   was negative-tested;
+10. exclusion rules: no new lockstep exclusion without the writing routine,
+    a proof the game logic never reads it, and a second reviewer; a range
+    over 64 bytes only for draw output.
+No game ships with a CPU or GPU floor. Host cost (item 11): the host
+milliseconds per retro_run and a callgrind split are recorded; the guest
+instructions per vertical blank are a fraction of a stock field's ~565k;
+copies and compares belong in the core; no O(n^2) in guest code.
+
+### 10.9 Host cost, as measured
+
+| Scene | Off | 59.83 | 120 |
+|-------|-----|-------|-----|
+| field, rain | 5.36 G | | 12.08 G |
+| battle, f300 (lightrec, per field) | 16.2 M | | 107.8 M |
+| G-bike | 4.90 G | 8.37 G | 13.92 G |
+| chocobo race | 5.27 G | 9.46 G | 16.15 G |
+| snowboard (60 fps state) | 5.13 G | 5.98 G | 9.93 G |
+| Fort Condor (per retro_run) | 38.0 M | 52.2 M | 52.5 M |
+
+All callgrind instruction counts (verified, one run each).
+
+## 11. Waste and Code Optimizations
+
+The idea: the game spends most of its console time waiting; a Code
+Optimizations option could idle the CPU at a wait's back edge, which makes
+no difference to the game when the wait is exact. None of it is in the
+tree for FF7 (idle sites were taken out with the floors). The audit's
+numbers (estimates by profile, not applied):
+
+- the library VSync busy wait: 29.6 % of a field draw frame, 88 % of a
+  world idle frame, 80 % of a battle menu-only frame;
+- DrawSync and the GPU queue waits: 19 to 37 % at the old 120;
+- identical texture re-uploads: world water 22 a tick (about 20 identical),
+  field 15 a tick (about 13 identical);
+- empty OT entries walked: 4100 of 5519 nodes in a field;
+- redundant E1 (draw mode) commands: 317 of 335 in a field;
+- world zero-area polygons 19..25 a picture;
+- the battle's menu layer 61k draw cycles a frame;
+- the world builder 0x800bc420..0x800bcf00 is 55 % of a draw frame's CPU.
+
+Candidates A to I; A (an idle write in the library VSync loop at the back
+edge 0x8003d040..0x8003d0a0) is exact; B and C are exact in pixels only;
+G and H are not exact. Idle loops listed: DrawSync 0x80046190 / 0x800461c4,
+GPU queue 0x80045df4, CD command wait 0x8003f2d8, CD DMA wait 0x8003f974,
+CdReadSync 0x80041ec8; world 0x800a0eac, 0x800a0f9c, 0x800a3948,
+0x800a4d7c; battle 0x800b3190..0x800b31a0 (exact), 0x800b7f80 (not proven);
+the loader loops are not exact.
+
+## 12. Regions
+
+| Region | Serials | Executable | State |
+|--------|---------|------------|-------|
+| USA | SCUS-94163, SCUS-94164, SCUS-94165 (discs 1 to 3) | SCUS_941.63 / .64 / .65 | in the tree; console 59.826 Hz |
+| PAL | SCES-00867, SCES-00868, SCES-00869 (the disc number by analogy) | the notes do not give it (unverified) | not in the tree |
+| Japan | none in the notes | | not looked at |
+| International | none in the notes | | not looked at |
+
+For anyone starting those: the Japanese release and the International
+release (Japan-only, a different executable and disc layout) have
+their own serials; the notes hold no data for them, and from general
+knowledge (unverified) they are SLPS-00700, 00701, 00702 (Japan) and
+SLPS-01057, 01058, 01059 (International). Nothing here is checked against a
+disc.
+
+### 12.1 PAL addresses and the PAL branch
+
+- Kernel addresses are 0x134 lower in the PAL executable: VSync 0x8003CEDC
+  becomes 0x8003CDA8; the vertical blank count 0x80051568 becomes 0x80051434;
+  libgpu, the queue words and VSYNC_LAST were found by their neighbours
+  (VSYNC_LAST by neighbours only: unverified).
+- PAL display is 240 lines.
+- Work done on a local branch `pal-mg` (not in the repository): `mg_addr.h`
+  with `MG_K()`; `build_mg.sh` builds the guest twice (MG_PAL); `mg_code.h`
+  keeps the USA array byte-identical and adds `mg_code_pal` (37 words
+  differ); tables for the PAL chocobo race (sites unchanged, the jal words
+  0x0C00F36A and 0x0C02BC4C) and Fort Condor (0x0C02E59A and 0x0C00F36A);
+  PAL values 49.76, 50, 99.52, 100; ready word 0x80051434.
+- Not done: G-bike (five sites at +0x14 and data at +0x14), snowboard (site
+  0x800A1718), field, battle, world map.
+- Unverified: no PAL state existed; the work is built and unit-tested only
+  (unit SCES-00867/8/9; lane exit 0; not run on a PAL disc). The core test
+  for SCES serials is not in the lane (it assumes NTSC rates).
+- Method for finding the shifts: extract the disc's files (an iso extractor),
+  gunzip each module (gzip at offset 8), and search a masked window of each
+  USA routine in the PAL module.
+- The decision to support PAL in addition to USA, and the supplied PAL disc
+  1 image, came from the project owner (2026-12-14); no file of it is in
+  the repository.
+
+### 12.2 PAL timing (verified in the lane's stock case)
+
+- Console 49.761 Hz progressive, 50.0 interlaced. With the USA value strings
+  60, 90, 120 against 50 Hz the presents per field are 6/5, 9/5, 12/5
+  (uneven), so the PAL values should be multiples of 50: 50, 75, 100 (2/2,
+  3/2, 4/2). 49.76, 50, 99.52, 100 are the branch's.
+- Lane `stock` numbers: PAL progressive 886.23 samples, 314 hblanks a field at
+  49.76, 50, 75, 99.52, 100 (50 gives 44311.8 Hz; 75 gives 1.500 pictures);
+  PAL interlaced 882.00 samples, 312.5 hblanks.
+- `values_pal` of the FF7 patch is NULL in the tree.
+
+## 13. Unlocked FPS Type
+
+Decided 2026-12-14 (by the project owner; the decisions are not in the code):
+
+- Two types: Interpolated (the default; behaves as the tree does) and Real
+  (the game's logic really ticks at the chosen rate).
+- PAL values Off, 30, 50, 60, 90, 120 in both types. At 30 the
+  interpolated picture still comes at 50 since the UI runs at 50. The
+  option exists on all discs. A group not verified for Real falls back to
+  Interpolated.
+
+### 13.1 Code state (not in the tree)
+
+A branch `fpstype` (on 05292235): the flag PATCH_MANAGER_FPS_TYPE,
+`group.real`, `patch_manager_set_fps_type` and `patch_manager_group_real`,
+and a `pm_fps_values_pal` list 30, 50, 60, 90, 120 (used by the lane's patch
+only; the PAL branch's FF7 list 49.76, 50, 99.52, 100 must switch to it).
+The lane gate: 43 ok, 0 FAIL; f300 RAM and picture md5 equal at 59.83 and
+120 for Interpolated and Real on the interpreter and on lightrec; Real
+equals Interpolated because no group has real = 1. A local commit
+dba2fdc8 in a battle work tree is the only commit of this; at the base d2c98d1a
+none of it is in the repository.
+
+### 13.2 Accumulator design
+
+At the Real setting the game's tick (30 Hz in the field) is the
+reference; a Real tick j of den per base tick advances state by part_j =
+floor(d * (j + 1) / den) - floor(d * j / den) of the stock step d, summed
+exactly (a remainder carry accumulator): the total after den Real ticks is
+the stock tick. Only integer ratios (USA 60 and 120 from 30; PAL 50 from
+25). PAL 30 and 60 are 1.2x and 2.4x (fractional): those fall back to
+Interpolated.
+
+### 13.3 Field slice 1 (design, not built)
+
+- At a group's first Real tick save the base B (the movement and animation
+  fields of every entity record and the scroll words).
+- At every Real tick j restore B, run pad to direction and the full
+  movement pass (stock step: collision, walkmesh) giving S_j, and show B +
+  part_j(S_j - B); keyframes fractional through the existing bone lerp;
+  the last tick of the group keeps S_(den-1) = the stock tick.
+- The scripts, the encounter 0x800a14d8, 0x800a424c / 0x800a4bec and the CD
+  streaming run only on the group's first Real tick (gates at the jal sites in
+  ff_fps.S).
+- Open: a per-guest-state console rate switch in the core; pinning the
+  entity-record fields the pass changes; the build and draw per Real tick
+  (60: VSync(1) at 0x800a2a68; 90 and 120: the free-section builder).
+- Effort (estimate): 3 to 4 weeks; the first gate-able milestone is
+  walking only, in one scene, about a week. The full field Real, with the
+  about 40 time-bearing opcodes (4.5), movement, animation and streaming
+  audit, is weeks with high risk. The VSync(3) movie scenes stay stock.
+
+## 14. Known limitations and open items
+
+| Item | Status |
+|------|--------|
+| 90 not offered (3 presents in 2 fields tears at the game's flip) | open; capture at the flip |
+| Movie-backed field scenes stay at the game's pictures | by design |
+| Field background flip-book animation stays at the game's rate | decision |
+| Whole-pixel limit of 2D tiles (scroll stepped mid-tick, clouds) | limit |
+| World map black sky of the old tree; encounter one field early (floor era) | unverified in the tree |
+| Battle: unpaired effect particles step at 15 fps; no Hermite for bones/places | open |
+| Battle host cost 3 to 6.6x stock | open |
+| Lightrec residue (kernel/exception area, sound driver blocks) in several lanes | known |
+| Coaster and submarine have no group | not done |
+| PAL for G-bike, snowboard, field, battle, world | not done |
+| Japan and International | not looked at |
+| GL and Vulkan picture paths run on lavapipe only, not on real GPUs | open |
+| 480i LineSkipTest reads the scan's field (inexact at 3/2, 2/1) | open |
+| Ability sweep incomplete (283 abilities, 1000 formations) | open |
+| Real mode | design only |
+| Savestates with the GPU thread race | fixed by b7ff2f27; later gates owed |
+| Movie counter plus or minus 1 jitter | floor era; unverified now |
+| Code Optimizations for FF7 | not implemented |
+
+## 15. History: designs tried and left
+
+Listed so nobody redoes them.
+- A guest in game RAM at 0x801f1000 with CPU floors and VSync wrappers
+  (ff_vsync, ff_vcount, ff_vblank gate): replaced by stock time and patch
+  memory. The RAM ranges it used are why 4.9 exists.
+- Floors: the CPU and GPU percent floors (150 to 350 %, later a 400/600/1000
+  % stopgap) made the game run its time at the setting; no new game may ship
+  with one.
+- A VRAM stash port for the swirl (2 slots, later 18); the kept-lists port
+  (LIST); a RAM-keep port; free mode in the battle tree.
+- Old port numbers in old logs: 0x64 was the VRAM stash, 0x6C LIST, 0x70 the
+  RAM-keep port; FREE was 0x68 in some trees and 0x6C in a battle tree;
+  0x80, 0x84, 0x88 BIOS reads. The final map is in 2.4.
+- Battle in-betweens in a main-thread wait with a CPU floor.
+- A fix of the tear at 90 (the flip's picture kept whole): deleted.
+
+### Commits
+
+| Commit | Subject |
+|--------|---------|
+| 83a925d0 | field screens |
+| d90298e4 | battles |
+| ac04ae67 | G-bike |
+| 420371ec | chocobo race |
+| 6c747c27 | snowboard |
+| de9a61c5 | Fort Condor |
+| a03ff85f | world map |
+| 05292235 | with every patch off the processor runs the plain paths |
+| 98af1734 | pictures of a patch's own, presented by the core |
+| 3ef26951 | sixteen picture slots |
+| 5674f49c | Vulkan pictures |
+| 024e77d9 | the software overlay |
+| b7ff2f27 | GPU thread command-kind race |
+| 3f0c23d8 | lightrec compiles free range |
+| f076e43b | load leaving free code |
+| 6359bd20, be580507, 7817fd1b | store in a delay slot |
+| c5e41f3c, d88ea9ea | patch memory takes no time |
+| 59ec5704, 0a6ad13d, 3e5d0932, ce5e176f, 0392a628, ba659b17, 36155745, 8e010e3f, 0c313b5f | timing and dynarec |
+| a6147f24 | overclock |
+| 7ba4acdc | PGXP patch memory |
+
+## 16. Appendix: address tables
+
+The tables above are the appendix: sites in 5, 6, 7 and 8; the patch
+memory map in 2.3; the ports in 2.4; the game's structures in 4. The
+kernel's: VSync 0x8003cedc; vertical blank count 0x80051568; callback
+0x8001155c; callback mode word 0x80095dd4; module word 0x8009c560; play time
+0x8009d26c.
