@@ -1,4 +1,4 @@
-/* Ridge Racer (SCUS-94300): the race drawn once a vertical blank.
+/* Ridge Racer: the race drawn once a vertical blank.
  *
  * The game's loop is: clear the ordering table, tick the CD and the sound,
  * run the mode's handler (a tick of the game, and its picture), wait for
@@ -15,7 +15,9 @@
  * tick, and what drawing a picture changes in the game's memory is put
  * back after each one: the game goes on from what its own handler left.
  *
- * Built for the R3000 and kept in the game's unused heap; see build.sh. */
+ * Built for the R3000 and kept in the game's unused heap (SCUS-94300) or
+ * in patch memory (the other versions); see build.sh. The addresses are
+ * SCUS-94300's, each version's in its rr_<serial>.h. */
 
 typedef unsigned int u32;
 typedef int s32;

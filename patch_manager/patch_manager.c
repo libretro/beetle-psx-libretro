@@ -15,7 +15,7 @@
    "once instead of running each one. Pictures, sound, timing and " \
    "savestates are exactly as without it. " numbers " Interpreter only: " \
    "the dynamic recompiler runs the loop as ever."
-#define CO_INFO_SCUS94300 CO_INFO_WAITS( \
+#define RR_CO_INFO CO_INFO_WAITS( \
    "Emulation work saved: about 10% in a race, 12% in the loading game, " \
    "27% in the menus.")
 #define CO_INFO_SCUS94301 CO_INFO_WAITS( \
@@ -51,6 +51,27 @@
  * the console had two fields for them, and the GPU draws as many pictures
  * a tick as the rate has: hence the clocks. */
 #include "rr/rr_fps_code.h"
+
+/* What each Ridge Racer patch does, in every version's option */
+#define RR_FPS_INFO \
+   "Draws races, replays, the title demo, the credits and the game " \
+   "played while it loads at up to 120 fps at the game's own speed: " \
+   "cars and camera move every frame between the game's steps, and " \
+   "the controls are read as often as before. The console's own rate " \
+   "and twice it keep the game's speed exactly; the round rates are " \
+   "exact, for a display at that rate, the game up to 0.5% faster. The " \
+   "CPU runs at no less than 230%, 340% or 450%, the GPU's rasterizer " \
+   "at 2x or 4x."
+#define RR_GFX_INFO \
+   "Draws the course, the scenery and the other cars twice as far " \
+   "ahead, and shows the cars' detailed models twice as far, so less " \
+   "appears from nowhere a short way before the car."
+#define RR_GEOMETRY_INFO \
+   "Polygons at their exact positions and textures in perspective, " \
+   "with fewer polygons where the game split them to hide the warp. " \
+   "Internal does it for this game alone at a fraction of PGXP's cost, " \
+   "and sets PGXP's own options aside while it is on; PGXP leaves it to " \
+   "PGXP's options."
 #include "rr/rr_gal_code.h"
 
 #define RR_VSYNC    JAL(RR_FPS_CODE + 0x00)
@@ -147,6 +168,15 @@ static const patch_manager_value_t scus94300_fps_values[] = {
    {"119.65", "119.65fps", 4, 120, 0,      450, 2},
    {"119.88", "119.88fps", 4, 0,   119880, 450, 2},
    {"120",    "120fps",    4, 0,   120000, 450, 2}
+};
+
+/* On a PAL console: its own rate and twice it, and the round rates */
+static const patch_manager_value_t rr_fps_values_pal[] = {
+   {"49.76",  "49.76fps",  2, 0,   0,      230, 1},
+   {"50",     "50fps",     2, 0,   50000,  230, 1},
+   {"75",     "75fps",     3, 0,   75000,  340, 2},
+   {"99.52",  "99.52fps",  4, 120, 0,      450, 2},
+   {"100",    "100fps",    4, 0,   100000, 450, 2}
 };
 
 /* The first version, races and the title screen's race; the second, with
@@ -349,14 +379,7 @@ static const patch_manager_patch_t scus94300_patches[] = {
    {
       BEETLE_OPT(patch_scus94300_fps),
       "FPS Unlock",
-      "Draws races, replays, the title demo, the credits and the game "
-      "played while it loads at up to 120 fps at the game's own speed: "
-      "cars and camera move every frame between the game's 30 steps a "
-      "second, and the controls are read as "
-      "often as before. 59.83 and 119.65 are the console's own rate and "
-      "twice it; 60, 90, 119.88 and 120 are exact, for a display at that "
-      "rate, the game up to 0.3% faster. The CPU runs at no less than 230%, 340% or 450%, "
-      "the GPU's rasterizer at 2x or 4x.",
+      RR_FPS_INFO,
       scus94300_fps_values,
       scus94300_fps_writes,
       rr_fps_code,
@@ -378,7 +401,7 @@ static const patch_manager_patch_t scus94300_patches[] = {
    {
       BEETLE_OPT(patch_scus94300_opt),
       "Code Optimizations",
-      CO_INFO_SCUS94300,
+      RR_CO_INFO,
       pm_on_values,
       NULL,
       NULL,
@@ -396,9 +419,7 @@ static const patch_manager_patch_t scus94300_patches[] = {
    {
       BEETLE_OPT(patch_scus94300_gfx),
       "Graphics Enhancements",
-      "Draws the course, the scenery and the other cars twice as far "
-      "ahead, and shows the cars' detailed models twice as far, so less "
-      "appears from nowhere a short way before the car.",
+      RR_GFX_INFO,
       scus94300_gfx_values,
       scus94300_gfx_writes,
       rr_gfx_code,
@@ -419,11 +440,7 @@ static const patch_manager_patch_t scus94300_patches[] = {
    {
       BEETLE_OPT(patch_scus94300_geometry),
       "Geometry Correction",
-      "Polygons at their exact positions and textures in perspective, "
-      "with fewer polygons where the game split them to hide the warp. "
-      "Internal does it for this game alone at a fraction of PGXP's cost, "
-      "and sets PGXP's own options aside while it is on; PGXP leaves it to "
-      "PGXP's options.",
+      RR_GEOMETRY_INFO,
       scus94300_geometry_values,
       scus94300_geometry_writes,
       scus94300_geometry_code,
@@ -436,6 +453,9 @@ static const patch_manager_patch_t scus94300_patches[] = {
       COUNT(scus94300_geometry_writes)
    }
 };
+
+/* The other versions of Ridge Racer: the same patches */
+#include "rr/rr_sces00001_patches.h"
 
 /* ---- Final Fantasy VII (USA), SCUS-94163 -------------------------------
  *
@@ -1425,6 +1445,7 @@ static const patch_manager_patch_t lane_patches[] = {
 
 static const patch_manager_game_t patch_manager_games[] = {
    {"SCUS-94300", scus94300_patches, COUNT(scus94300_patches)},
+   {"SCES-00001", sces00001_patches, COUNT(sces00001_patches)},
    {"SCUS-94301", scus94301_patches, COUNT(scus94301_patches)},
    {"SLUS-00214", slus00214_patches, COUNT(slus00214_patches)},
    {"SLUS-Z000Z", lane_patches, COUNT(lane_patches)},
