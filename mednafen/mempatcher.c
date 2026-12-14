@@ -29,10 +29,6 @@
 
 extern retro_log_printf_t log_cb;
 
-static uint8_t **RAMPtrs = NULL;
-static uint32_t  PageSize;
-static uint32_t  NumPages;
-
 /* Keep each slot's decoded commands contiguous and in execution order.
  * The table can grow when the frontend installs a cheat. The per-frame
  * pass uses the existing table without allocating. */
@@ -40,40 +36,8 @@ static MemoryPatch *cheats;
 static size_t       cheats_count;
 static size_t       cheats_cap;
 static bool         CheatsActive = true;
-
-/* SubCheats is the per-byte expansion of the cheat table, bucketed
- * by (addr & 0x7) for fast lookup in the (currently no-op) read-side
- * patch path.  Eight independent dyn-arrays. */
-typedef struct
-{
-   SUBCHEAT *items;
-   size_t    count;
-   size_t    cap;
-} SubCheatBucket;
-
-static SubCheatBucket SubCheats[8];
-
-static int subcheat_push(SubCheatBucket *b, const SUBCHEAT *sc)
-{
-   if (b->count == b->cap)
-   {
-      size_t new_cap     = b->cap ? b->cap * 2 : 8;
-      SUBCHEAT *new_items = (SUBCHEAT *)realloc(b->items, new_cap * sizeof(*new_items));
-      if (!new_items)
-         return -1;
-      b->items = new_items;
-      b->cap   = new_cap;
-   }
-   b->items[b->count++] = *sc;
-   return 0;
-}
-
-static void subcheat_clear_all(void)
-{
-   int i;
-   for (i = 0; i < 8; i++)
-      SubCheats[i].count = 0;
-}
+/* Between MDFNMP_Init and MDFNMP_Kill: the console's RAM is there */
+static bool         cheats_ram_ready;
 
 static bool cheats_reserve(size_t count)
 {
@@ -99,18 +63,10 @@ static bool cheats_reserve(size_t count)
 
 static void cheats_free(void)
 {
-   int i;
    free(cheats);
    cheats       = NULL;
    cheats_count = 0;
    cheats_cap   = 0;
-   for (i = 0; i < 8; i++)
-   {
-      free(SubCheats[i].items);
-      SubCheats[i].items = NULL;
-      SubCheats[i].count = 0;
-      SubCheats[i].cap   = 0;
-   }
 }
 
 void MemoryPatch_Init(MemoryPatch *p)
@@ -119,88 +75,16 @@ void MemoryPatch_Init(MemoryPatch *p)
    p->mltpl_count = 1;
 }
 
-static void RebuildSubCheats(void)
+void MDFNMP_Init(void)
 {
-   size_t ci;
-
-   subcheat_clear_all();
-
-   if (!CheatsActive)
-      return;
-
-   for (ci = 0; ci < cheats_count; ci++)
-   {
-      MemoryPatch *chit = &cheats[ci];
-      unsigned     x;
-
-      if (!chit->status || (chit->type != 'S' && chit->type != 'C'))
-         continue;
-
-      for (x = 0; x < chit->length; x++)
-      {
-         SUBCHEAT     tmpsub;
-         unsigned int shiftie = chit->bigendian ? (chit->length - 1 - x) * 8 : x * 8;
-
-         tmpsub.addr  = chit->addr + x;
-         tmpsub.value = (chit->val >> shiftie) & 0xFF;
-         if (chit->type == 'C')
-            tmpsub.compare = (chit->compare >> shiftie) & 0xFF;
-         else
-            tmpsub.compare = -1;
-
-         subcheat_push(&SubCheats[(chit->addr + x) & 0x7], &tmpsub);
-      }
-   }
-}
-
-bool MDFNMP_Init(uint32_t ps, uint32_t numpages)
-{
-   PageSize = ps;
-   NumPages = numpages;
-
-   RAMPtrs = (uint8_t **)calloc(numpages, sizeof(uint8_t *));
-
-   CheatsActive = MDFN_GetSettingB("cheats");
-   return RAMPtrs != NULL;
+   CheatsActive     = MDFN_GetSettingB("cheats");
+   cheats_ram_ready = true;
 }
 
 void MDFNMP_Kill(void)
 {
-   if (RAMPtrs)
-   {
-      free(RAMPtrs);
-      RAMPtrs = NULL;
-   }
+   cheats_ram_ready = false;
    cheats_free();
-}
-
-
-void MDFNMP_AddRAM(uint32_t size, uint32_t A, uint8_t *RAM)
-{
-   uint32_t AB = A / PageSize;
-   unsigned int x;
-
-   size /= PageSize;
-
-   for (x = 0; x < size; x++)
-   {
-      RAMPtrs[AB + x] = RAM;
-      if (RAM) /* Don't increment the RAM pointer if we're passed a NULL pointer */
-         RAM += PageSize;
-   }
-}
-
-/* These are placeholders for read-side cheat patches that PSX doesn't
- * actually wire up - the emulator core uses MDFN_MemRead* directly
- * rather than going through a per-address callback. The functions are
- * still called from cheat-management paths, so we keep them as
- * no-ops rather than removing the call sites. */
-void MDFNMP_InstallReadPatches(void) { }
-void MDFNMP_RemoveReadPatches(void)  { }
-
-void MDFN_LoadGameCheats(void)
-{
-   RebuildSubCheats();
 }
 
 static bool CheatRAMMapped(uint32_t addr, unsigned length)
@@ -264,7 +148,7 @@ static void RestoreCheat(const MemoryPatch *patch)
 {
    /* The code supplies both values. The current RAM value determines
     * whether to restore, including after a savestate load. */
-   if (CheatsActive && RAMPtrs && patch->status && patch->restore &&
+   if (CheatsActive && cheats_ram_ready && patch->status && patch->restore &&
        patch->compare != patch->val &&
        CheatRAMMapped(patch->addr, patch->length))
    {
@@ -285,7 +169,6 @@ void MDFN_FlushGameCheats(int nosave)
    for (i = cheats_count; i > 0; i--)
       RestoreCheat(&cheats[i - 1]);
    cheats_count = 0;
-   RebuildSubCheats();
 }
 
 bool MDFNI_SetCheats(unsigned owner_index, const MemoryPatch *patches, size_t count)
@@ -322,9 +205,6 @@ bool MDFNI_SetCheats(unsigned owner_index, const MemoryPatch *patches, size_t co
    if (count)
       memcpy(cheats + first, patches, count * sizeof(*cheats));
    cheats_count = new_count;
-   MDFNMP_RemoveReadPatches();
-   RebuildSubCheats();
-   MDFNMP_InstallReadPatches();
    return true;
 }
 

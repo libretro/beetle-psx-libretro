@@ -3774,16 +3774,7 @@ static bool InitCommon(const bool EmulateMemcards, const bool WantPIOMem)
    }
 
 
-   if (!MDFNMP_Init(1024, ((uint64_t)1 << 29) / 1024))
-   {
-      MDFN_Error(0, "Could not allocate the cheat memory map");
-      return false;
-   }
-   MDFNMP_AddRAM(ram_size, 0x00000000, MainRAM->data8);
-   /* Scratchpad (1KB at 0x1F800000): exposed for cheats. Games such as
-    * the Rockman Complete Works ports keep lives/health/ammo here, and
-    * "1F800XXX" GameShark codes target it. */
-   MDFNMP_AddRAM(1024, 0x1F800000, ScratchRAM->data8);
+   MDFNMP_Init();
 
    if(firmware_is_present(region))
    {
@@ -6800,8 +6791,6 @@ static bool MDFNI_LoadCD(const char *devicename)
       return false;
    }
 
-   MDFN_LoadGameCheats();
-   MDFNMP_InstallReadPatches();
 
    return true;
 }
@@ -7157,8 +7146,6 @@ bool retro_load_game(const struct retro_game_info *info)
    if (!MDFNI_LoadGame(retro_cd_path))
       return false;
 
-   MDFN_LoadGameCheats();
-   MDFNMP_InstallReadPatches();
 
    /* The software surface size depends on the display standard. */
    disc_region = CalcDiscSCEx();
@@ -8775,8 +8762,6 @@ void retro_cheat_set(unsigned index, bool enabled, const char *codeLine)
                patches = grown;
                capacity = next;
             }
-            snprintf(patch.name, sizeof(patch.name), "cheat_%u_%lu", index,
-                  (unsigned long)count);
             patch.owner_index = index;
             patch.status = true;
             memcpy(&patches[count++], &patch, sizeof(patch));
