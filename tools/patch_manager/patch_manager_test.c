@@ -5038,6 +5038,79 @@ static int picture_files(int n, char **spec)
    return 0;
 }
 
+/* The Unlocked FPS Type option: which games have it, the PAL list, and that
+ * Real is only where a group is checked for it */
+static int fps_type_mode(void)
+{
+   static const char *const serials[] = {
+      "SCUS-94300", "SCUS-94301", "SLUS-00214", "SCUS-94163", "SCUS-94164",
+      "SCUS-94165"
+   };
+   static const char *const palv[] = {"30", "50", "60", "90", "120"};
+   const patch_manager_game_t *lane = patch_manager_find("SLES-Z000Z");
+   const patch_manager_patch_t *lp  = NULL;
+   unsigned i, j, k, n;
+
+   check(!patch_manager_has_fps_type(NULL), "no game has no type option");
+   for (i = 0; i < sizeof(serials) / sizeof(serials[0]); i++)
+   {
+      const patch_manager_game_t *g = patch_manager_find(serials[i]);
+      patch_manager_patch_t q;
+      patch_manager_game_t none;
+
+      check(g && patch_manager_has_fps_type(g),
+            "a game with an FPS Unlock has the type option");
+      if (!g)
+         continue;
+      /* Real is Interpolated wherever no group is checked for it */
+      patch_manager_set_fps_type(1);
+      for (j = 0; j < g->num_patches; j++)
+         for (k = 0; k < g->patches[j].num_groups; k++)
+            check(!patch_manager_group_real(&g->patches[j].groups[k]),
+                  "no group of a game runs as Real yet");
+      patch_manager_set_fps_type(0);
+      q          = g->patches[0];
+      q.flags   &= ~PATCH_MANAGER_FPS_TYPE;
+      none.serial      = "X";
+      none.patches     = &q;
+      none.num_patches = 1;
+      check(!patch_manager_has_fps_type(&none),
+            "without a flagged patch there is no type option");
+   }
+   check(lane != NULL, "the lane has patches");
+   for (i = 0; lane && i < lane->num_patches; i++)
+      if (lane->patches[i].flags & PATCH_MANAGER_FPS_TYPE)
+         lp = &lane->patches[i];
+   check(lp && lp->num_groups == 2, "the lane has an FPS unlock of two groups");
+   if (!lp)
+      return 1;
+   patch_manager_set_pal(0);
+   check(patch_manager_values(lp, &n) == lp->values && n == 6
+         && !strcmp(lp->values[0].value, "59.83")
+         && !strcmp(lp->values[5].value, "120"),
+         "the NTSC list is as it was");
+   patch_manager_set_pal(1);
+   {
+      const patch_manager_value_t *v = patch_manager_values(lp, &n);
+      check(n == 5, "the PAL list has five rates");
+      for (i = 0; i < n && i < 5; i++)
+         check(!strcmp(v[i].value, palv[i]), "the PAL list is 30 50 60 90 120");
+   }
+   patch_manager_set_pal(0);
+   patch_manager_set_fps_type(0);
+   check(!patch_manager_fps_real()
+         && !patch_manager_group_real(&lp->groups[0])
+         && !patch_manager_group_real(&lp->groups[1]),
+         "Interpolated: no group is Real");
+   patch_manager_set_fps_type(1);
+   check(patch_manager_fps_real() && patch_manager_group_real(&lp->groups[0])
+         && !patch_manager_group_real(&lp->groups[1])
+         && !patch_manager_group_real(NULL),
+         "Real: a checked group is, an unchecked one stays Interpolated");
+   patch_manager_set_fps_type(0);
+   return failures != 0;
+}
+
 int main(int argc, char **argv)
 {
    int r;
@@ -5069,6 +5142,8 @@ int main(int argc, char **argv)
       r = picture_mode(argv[2], argv[3]);
    else if (argc == 4 && !strcmp(argv[1], "hook"))
       r = hook_mode(argv[2], argv[3]);
+   else if (argc == 2 && !strcmp(argv[1], "fpstype"))
+      r = fps_type_mode();
    else if (argc == 4 && !strcmp(argv[1], "dsstore"))
       r = dsstore_mode(argv[2], argv[3]);
    else if (argc == 4 && !strcmp(argv[1], "unmapped"))
@@ -5085,7 +5160,8 @@ int main(int argc, char **argv)
             " | free <core> <serial> <dynarec> | stock <core> <dynarec>"
             " | picture <core> <dynarec> | hook <core> <dynarec>"
             " | dsstore <core> <dynarec> | unmapped <core> <dynarec>"
-            " | picture-files <blank:what:lead:picture>...\n",
+            " | fpstype"
+            " | fpstype | picture-files <blank:what:lead:picture>...\n",
             argv[0]);
       return 2;
    }

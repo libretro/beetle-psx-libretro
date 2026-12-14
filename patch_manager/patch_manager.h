@@ -193,6 +193,9 @@ typedef struct patch_manager_value
  * scale while the installed patch is drawing the wider scene: the
  * value's param is that scale, 4:3 over the aspect, in Q16 */
 #define PATCH_MANAGER_WIDESCREEN 16u
+/* The patch is an FPS unlock: the Unlocked FPS Type option applies to it
+ * (patch_manager_set_fps_type) */
+#define PATCH_MANAGER_FPS_TYPE 32u
 #define PATCH_MANAGER_PARAM_8MB 0x80000000u
 
 /* A loop of the game's own code that only waits: it reads a word of
@@ -250,6 +253,10 @@ typedef struct patch_manager_group
    const uint32_t *code;
    uint32_t code_address;
    unsigned code_words;
+   /* Its timing is verified for the Real FPS type (the logic ticking at
+    * the setting's rate); 0 for a group that is not, which then keeps
+    * Interpolated whatever the type is. Last, so 0 is left out */
+   unsigned real;
 } patch_manager_group_t;
 
 typedef struct patch_manager_patch
@@ -334,6 +341,16 @@ const patch_manager_game_t *patch_manager_game(void);
 /* The console the loaded game runs on is a PAL one: its patches' settings
  * are the PAL lists. Before the options are made and set */
 void patch_manager_set_pal(int pal);
+
+/* The Unlocked FPS Type option: 1 for Real, 0 for Interpolated. A group
+ * is run as Real only where this is 1 and the group's real is set
+ * (patch_manager_group_real); every other is Interpolated, so a group
+ * never runs at a speed it was not checked at */
+void patch_manager_set_fps_type(int real);
+int patch_manager_fps_real(void);
+int patch_manager_group_real(const patch_manager_group_t *group);
+/* The game has a patch the option applies to */
+int patch_manager_has_fps_type(const patch_manager_game_t *game);
 
 /* The settings of a patch of the loaded game on its console, *count of
  * them */

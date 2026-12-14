@@ -406,7 +406,7 @@ static const patch_manager_patch_t scus94300_patches[] = {
       rr_gal_code,
       RR_GAL_CODE,
       COUNT(rr_gal_code),
-      0, NULL, 0,
+      PATCH_MANAGER_FPS_TYPE, NULL, 0,
       NULL, scus94300_shared, COUNT(scus94300_shared)
    },
    {
@@ -675,7 +675,7 @@ static const patch_manager_patch_t scus94163_patches[] = {
       COUNT(scus94163_fps_values),
       0,
       NULL, 0, 0,
-      PATCH_MANAGER_STOCK_TIME,
+      PATCH_MANAGER_STOCK_TIME | PATCH_MANAGER_FPS_TYPE,
       NULL, 0,
       NULL, NULL, 0,
       FF_GROUPS,
@@ -935,7 +935,7 @@ static const patch_manager_patch_t scus94301_patches[] = {
       wo_fps_code2,
       WO_FPS_CODE2,
       COUNT(wo_fps_code2),
-      0, NULL, 0,
+      PATCH_MANAGER_FPS_TYPE, NULL, 0,
       NULL, scus94301_shared, COUNT(scus94301_shared)
    },
    {
@@ -1310,7 +1310,7 @@ static const patch_manager_patch_t slus00214_patches[] = {
       rrr_gal_code,
       RRR_GAL_CODE,
       COUNT(rrr_gal_code),
-      0, NULL, 0,
+      PATCH_MANAGER_FPS_TYPE, NULL, 0,
       NULL, slus00214_shared, COUNT(slus00214_shared)
    },
    {
@@ -1548,6 +1548,19 @@ static const patch_manager_value_t lane_time_values_pal[] = {
    {"100",    "100fps",    4, 0,   100000, 0, 0, 2, 1}
 };
 
+/* The PAL list of an FPS unlock, for either FPS type: the console's own
+ * 50 (49.76) is the pace of the pictures at 30 too, as the game's menus
+ * and in battle its interface run at 50; the others are the pictures the
+ * core presents in so many of the console's fields (6 in 5 for 60), the
+ * param the nearest whole presents in two fields */
+static const patch_manager_value_t pm_fps_values_pal[] = {
+   {"30",  "30fps",  2, 0, 0, 0, 0, 0,  0},
+   {"50",  "50fps",  2, 0, 0, 0, 0, 0,  0},
+   {"60",  "60fps",  2, 0, 0, 0, 0, 6,  5},
+   {"90",  "90fps",  4, 0, 0, 0, 0, 9,  5},
+   {"120", "120fps", 5, 0, 0, 0, 0, 12, 5}
+};
+
 /* And a hook: a routine's `jr $ra` at 0x80000FE0 (memory no program's
  * code is in) replaced by a jump into code of the patch's own that
  * returns, as a patch's hooks replace a control transfer of the game's.
@@ -1564,6 +1577,13 @@ static const uint32_t lane_hook_code[] = {
 
 static const patch_manager_value_t lane_hook_values[] = {
    {"enabled", "Enabled", 1, 0, 0, 0, 0, 0, 0}
+};
+
+/* The lane's FPS unlock: no words, two groups of which one is checked for
+ * Real and one not (patch_manager_group_real) */
+static const patch_manager_group_t lane_fps_groups[] = {
+   {NULL, 0, {0u, 0u}, NULL, 0, 0, 1},
+   {NULL, 0, {0u, 0u}, NULL, 0, 0, 0}
 };
 
 static const patch_manager_patch_t lane_patches[] = {
@@ -1594,6 +1614,25 @@ static const patch_manager_patch_t lane_patches[] = {
       COUNT(lane_hook_code), 0,
       COUNT(lane_hook_values),
       COUNT(lane_hook_writes)
+   },
+   {
+      BEETLE_OPT(patch_lane_fps),
+      "Lane: FPS Unlock",
+      "The test lane's.",
+      lane_time_values,
+      NULL,
+      NULL, 0, 0, 0,
+      NULL, 0,
+      0, 0,
+      COUNT(lane_time_values),
+      0,
+      NULL, 0, 0,
+      PATCH_MANAGER_STOCK_TIME | PATCH_MANAGER_FPS_TYPE,
+      pm_fps_values_pal,
+      COUNT(pm_fps_values_pal),
+      NULL,
+      NULL, 0,
+      lane_fps_groups, COUNT(lane_fps_groups)
    }
 };
 
@@ -1761,6 +1800,36 @@ const patch_manager_game_t *patch_manager_game(void)
 void patch_manager_set_pal(int pal)
 {
    pm_pal = pal;
+}
+
+/* Unlocked FPS Type: 0 Interpolated (the game's own pace, pictures in
+ * between), 1 Real (the game's logic ticks at the rate) */
+static int pm_fps_real;
+
+void patch_manager_set_fps_type(int real)
+{
+   pm_fps_real = real != 0;
+}
+
+int patch_manager_fps_real(void)
+{
+   return pm_fps_real;
+}
+
+int patch_manager_group_real(const patch_manager_group_t *group)
+{
+   return pm_fps_real && group && group->real;
+}
+
+int patch_manager_has_fps_type(const patch_manager_game_t *game)
+{
+   unsigned i;
+   if (!game)
+      return 0;
+   for (i = 0; i < game->num_patches; i++)
+      if (game->patches[i].flags & PATCH_MANAGER_FPS_TYPE)
+         return 1;
+   return 0;
 }
 
 const patch_manager_value_t *patch_manager_values(

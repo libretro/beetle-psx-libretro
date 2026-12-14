@@ -5329,6 +5329,15 @@ static bool patch_manager_check_variables(void)
       patch_manager_select(i, var.value);
    }
    {
+      struct retro_variable var;
+
+      var.key   = BEETLE_OPT(patch_fps_type);
+      var.value = NULL;
+      if (!environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var))
+         var.value = NULL;
+      patch_manager_set_fps_type(var.value && !strcmp(var.value, "real"));
+   }
+   {
       const patch_manager_loop_t *loops;
       unsigned num = patch_manager_loops(&loops);
       CPU_SetPollLoops(loops, num);
@@ -8197,7 +8206,7 @@ static void patch_manager_set_options(void)
    while (option_cats_us[num_cats].key)
       num_cats++;
    patch_option_defs = (struct retro_core_option_v2_definition *)calloc(
-         num_defs + game->num_patches + 1, sizeof(*patch_option_defs));
+         num_defs + game->num_patches + 2, sizeof(*patch_option_defs));
    patch_option_cats = (struct retro_core_option_v2_category *)calloc(
          num_cats + 2, sizeof(*patch_option_cats));
    if (!patch_option_defs || !patch_option_cats)
@@ -8237,6 +8246,26 @@ static void patch_manager_set_options(void)
       }
       def->default_value   = patch->default_value ? patch->default_value
          : "disabled";
+   }
+   if (patch_manager_has_fps_type(game))
+   {
+      /* one for every patch that unlocks the rate: Interpolated is the
+       * game's own pace with pictures between, Real its logic at the
+       * rate where that is checked */
+      struct retro_core_option_v2_definition *def =
+         &patch_option_defs[num_defs + game->num_patches];
+      def->key                 = BEETLE_OPT(patch_fps_type);
+      def->desc                = "Unlocked FPS Type";
+      def->info                = "Interpolated keeps the game's own pace and "
+         "shows pictures between its frames. Real runs the game's logic at "
+         "the FPS Unlock rate where that is known to work, and is "
+         "Interpolated for the parts of a game where it is not.";
+      def->category_key        = "patch_manager";
+      def->values[0].value     = "interpolated";
+      def->values[0].label     = "Interpolated";
+      def->values[1].value     = "real";
+      def->values[1].label     = "Real";
+      def->default_value       = "interpolated";
    }
    options_us.categories  = patch_option_cats;
    options_us.definitions = patch_option_defs;

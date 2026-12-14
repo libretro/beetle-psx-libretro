@@ -68,6 +68,7 @@ for serial in SCUS-94300 SCES-00001 SLPS-00001 SLUS-90049 SCUS-94301 SLUS-00214 
    "$HOST" unit "$serial" || fail=1
    (cd "$WORK" && ${RUN:-} "$HOST" core "$CORE" "$serial") || fail=1
 done
+"$HOST" fpstype || fail=1
 # patch memory, which is the same for every game with patches
 for dynarec in disabled execute; do
    (cd "$WORK" && ${RUN:-} "$HOST" pmem "$CORE" SCUS-94300 $dynarec) || fail=1
