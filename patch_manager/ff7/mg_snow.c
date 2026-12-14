@@ -59,25 +59,36 @@ u32 mg_scratch_call4(u32 fn, u32 a0, u32 a1, u32 a2);
 #define DrawOTag(a)            GAME(MG_K(0x8004433cu), a, 0, 0, 0)
 #define ClearOTag(a, n)        GAME(MG_K(0x80044244u), a, n, 0, 0)
 
-/* the snowboard's */
-#define SB_MODE_FN   (*(volatile u32 *)0x800dd748)
-#define SB_RACING    0x800a0820u
-#define SB_BUFFER    (*(volatile u32 *)0x800dd74c)
-#define SB_OT        (*(volatile u32 *)0x80102794)
-#define SB_PRIMS     (*(volatile u32 *)0x80102798)
-#define SB_CAMERA    ((volatile u32 *)0x801027f4)
-#define SB_QUEUE     ((volatile u32 *)0x80101194)
-#define SB_COUNT     (*(volatile s16 *)0x80102954)
-#define SB_SEGMENT   (*(volatile s16 *)0x801027c4)
-#define SB_ORIGIN    ((volatile u32 *)0x8010284c)  /* three words */
-#define SB_SKY       (*(volatile s16 *)0x801028f4)
-#define SB_COURSE    (*(volatile u32 *)0x801028d4)
-#define SB_PLAYER    0x800db1f8u
-#define SB_VIEWER    0x800db1d4u
+/* the snowboard's. The European module is a rearranged build of the same
+ * code: its functions and variables are each found by matching the
+ * function's body (masked of addresses) and the addresses its code
+ * builds, which is what the second column of each is */
+#ifdef MG_PAL
+#define SBC(n, p) (p)
+#define SBD(n, p) (p)
+#else
+#define SBC(n, p) (n)
+#define SBD(n, p) (n)
+#endif
+#define SB_MODE_FN   (*(volatile u32 *)SBD(0x800dd748, 0x800dd7e8))
+#define SB_RACING    SBC(0x800a0820u, 0x800a0820u)
+#define SB_BUFFER    (*(volatile u32 *)SBD(0x800dd74c, 0x800dd7ec))
+#define SB_OT        (*(volatile u32 *)SBD(0x80102794, 0x80102834))
+#define SB_PRIMS     (*(volatile u32 *)SBD(0x80102798, 0x80102838))
+#define SB_CAMERA_AT SBD(0x801027f4u, 0x80102894u)
+#define SB_CAMERA    ((volatile u32 *)SB_CAMERA_AT)
+#define SB_QUEUE     ((volatile u32 *)SBD(0x80101194, 0x80101234))
+#define SB_COUNT     (*(volatile s16 *)SBD(0x80102954, 0x801029f0))
+#define SB_SEGMENT   (*(volatile s16 *)SBD(0x801027c4, 0x80102864))
+#define SB_ORIGIN    ((volatile u32 *)SBD(0x8010284c, 0x801028ec))  /* three words */
+#define SB_SKY       (*(volatile s16 *)SBD(0x801028f4, 0x80102994))
+#define SB_COURSE    (*(volatile u32 *)SBD(0x801028d4, 0x80102974))
+#define SB_PLAYER    SBD(0x800db1f8u, 0x800dcf3cu)
+#define SB_VIEWER    SBD(0x800db1d4u, 0x800dcf18u)
 #define SB_SCRATCH   0x1f800000u
-#define SB_DRAWENV(i) (0x800bfd8cu + (i) * 0x5cu)
-#define SB_OT_AT(i)   (0x800f7750u + (i) * 0x4000u)
-#define SB_PRIMS_AT(i) (0x800dd750u + (i) * 0xd000u)
+#define SB_DRAWENV(i) (SBD(0x800bfd8cu, 0x800bfe28u) + (i) * 0x5cu)
+#define SB_OT_AT(i)   (SBD(0x800f7750u, 0x800f77f0u) + (i) * 0x4000u)
+#define SB_PRIMS_AT(i) (SBD(0x800dd750u, 0x800dd7f0u) + (i) * 0xd000u)
 
 #define SB_MAGIC     0x4d475331u /* "MGS1" */
 #define SB_GAP       8
@@ -319,16 +330,16 @@ static u32 sb_between(u32 k, u32 f)
    course = *(volatile u8 *)(*(volatile u32 *)(SB_COURSE + 0x10)
          + (u32)(s32)SB_SEGMENT);
    a2 = course + 1;
-   GAME(0x800a212cu, 0, 1, a2, 0);
+   GAME(SBC(0x800a212cu, 0x800a2130u), 0, 1, a2, 0);
    if (SB_SKY)
-      GAME(0x800a18c4u, 0, 0, 0, 0);
+      GAME(SBC(0x800a18c4u, 0x800a18ccu), 0, 0, 0, 0);
    if (SB_SKY)
-      GAME(0x800aab88u, SB_VIEWER, 0x801027f4u, SB_SCRATCH, (u32)(s32)SB_SKY);
-   GAME(0x800a5e80u, 0, 0, 0, 0);
-   GAME(0x800a1978u, 0, 0, 0, 0);
-   GAME(0x800a633cu, 0, 0, 0, 0);
-   GAME(0x800a1a68u, 0, 0, 0, 0);
-   SB_PRIMS = mg_scratch_call4(0x800aae98u, 0x80180000u, SB_OT, SB_PRIMS);
+      GAME(SBC(0x800aab88u, 0x800bfb7cu), SB_VIEWER, SB_CAMERA_AT, SB_SCRATCH, (u32)(s32)SB_SKY);
+   GAME(SBC(0x800a5e80u, 0x800a5e84u), 0, 0, 0, 0);
+   GAME(SBC(0x800a1978u, 0x800a1980u), 0, 0, 0, 0);
+   GAME(SBC(0x800a633cu, 0x800a63b8u), 0, 0, 0, 0);
+   GAME(SBC(0x800a1a68u, 0x800a1a6cu), 0, 0, 0, 0);
+   SB_PRIMS = mg_scratch_call4(SBC(0x800aae98u, 0x800a6578u), 0x80180000u, SB_OT, SB_PRIMS);
    /* the present */
    y = (u32)e[1] & 0xffffu;
    w = (u32)e[2] & 0xffffu;

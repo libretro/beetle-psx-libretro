@@ -100,7 +100,13 @@ mg_entry_cd_vsync:
 
 	.text
 #define CD_DRAW   0x800b9668
+#ifdef MG_PAL
+#define SB_EXEC   0x800a6578
+#define SBP       8
+#else
 #define SB_EXEC   0x800aae98
+#define SBP       0
+#endif
 #define CH_BONES  (0x800af11c + GBP)
 #ifdef MG_PAL
 #define GBP 0x14
@@ -217,7 +223,7 @@ mg_sb_exec:
  * pictures between it and this tick (mg_sb_build, in a free section),
  * then the game's VSync */
 mg_sb_vsync:
-	ENTER(0x800a1718)
+	ENTER(0x800a1718 + SBP)
 	ori	$t1, $zero, 2
 	lui	$t2, 0x1f80
 	sw	$t1, 0x2068($t2)

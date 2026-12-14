@@ -678,6 +678,11 @@ static const patch_manager_write_t scus94163_pal_condor_writes[] = {
    {0x800B7978u, MG_CD_VSYNC, 0x0C00F36Au}
 };
 
+static const patch_manager_write_t scus94163_pal_snowboard_writes[] = {
+   {0x800A04FCu, MG_SB_EXEC,  0x0C02995Eu},
+   {0x800A1718u, MG_SB_VSYNC, 0x0C00F36Au}
+};
+
 static const patch_manager_group_t scus94163_fps_groups[] = {
    {scus94163_build_writes, COUNT(scus94163_build_writes), {0u, 0u},
       NULL, 0, 0},
@@ -702,6 +707,8 @@ static const patch_manager_group_t scus94163_pal_fps_groups[] = {
    {scus94163_pal_gbike_writes, COUNT(scus94163_pal_gbike_writes),
       {0u, 0u}, mg_code_pal, MG_CODE, COUNT(mg_code_pal)},
    {scus94163_pal_chocobo_writes, COUNT(scus94163_pal_chocobo_writes),
+      {0u, 0u}, mg_code_pal, MG_CODE, COUNT(mg_code_pal)},
+   {scus94163_pal_snowboard_writes, COUNT(scus94163_pal_snowboard_writes),
       {0u, 0u}, mg_code_pal, MG_CODE, COUNT(mg_code_pal)},
    {scus94163_pal_condor_writes, COUNT(scus94163_pal_condor_writes),
       {0u, 0u}, mg_code_pal, MG_CODE, COUNT(mg_code_pal)}
