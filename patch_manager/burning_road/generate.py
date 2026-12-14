@@ -36,7 +36,7 @@ FPS_LD = '''SECTIONS
   br_call_sp = br_game_sp + 8;
   br_call_ra = br_game_sp + 12;
   br_state = 0x%08x;
-  br_sets = br_state + 0x400;
+  br_sets = br_state + 0x1000;
   br_stack_top = 0x%08x;
   ASSERT(. <= br_regs, "FPS Unlock's code runs into its registers")
   /DISCARD/ : { *(.reginfo) *(.MIPS.abiflags) *(.pdr) *(.comment) *(.gnu.attributes) }

@@ -53,7 +53,7 @@ u32 br_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
    (br_call_fn = (fn), br_game_call((u32)(a0), (u32)(a1), (u32)(a2), \
       (u32)(a3)))
 
-#define BR_FPS_MAGIC 0x42524632u /* "BRF2" */
+#define BR_FPS_MAGIC 0x42524633u /* "BRF3" */
 #define BR_WAIT_LINES 507
 
 #include "camera.h"
@@ -87,9 +87,15 @@ struct br_fps
    struct br_camera_track camera;
    s32 camera_at[BR_CAMERA_SIGNALS];
    s16 camera_ang[4];
+   /* each car's pitch and roll the same way */
+   struct br_camera_tilt tilt[16];
+   s32 tilt_at[16][2];
+   s16 tilt_ang[16][2];
 };
 
 extern struct br_fps br_state;
+/* the sets come 0x1000 after it (generate.py's br_sets) */
+typedef char br_state_fits[sizeof(struct br_fps) <= 0x1000 ? 1 : -1];
 #define st br_state
 
 /* What moves between two ticks: the view's place and angles, and every
@@ -120,8 +126,15 @@ struct br_set
    u32 camera_on;
    s32 camera[BR_CAMERA_SIGNALS];
    s32 camera_car[3];
+   /* each car's pitch and roll without their steps (in 256ths), its
+    * model, and 0, 1 or 2 as for the view */
+   u32 tilt_on[16];
+   u32 tilt_model[16];
+   s32 tilt[16][2];
 };
 extern struct br_set br_sets[2];
+/* ... and end before the code's memory, 0x10000 after the state */
+typedef char br_sets_fit[2 * sizeof(struct br_set) <= 0xf000 ? 1 : -1];
 
 /* a model: its place at +8 (three words), its angles at +24 (three
  * halfwords of 4096 a turn); its matrix (+32) is made from them when it
@@ -302,6 +315,14 @@ static void br_set_between(u32 f)
          for (j = 0; j < 4; j++)
             CAR_Y(c, j) = br_lerp(a->car_y[i][j], b->car_y[i][j], f);
       }
+   /* each car's pitch and roll as camera.h follows them, to the whole
+    * angles its model is drawn from */
+   for (i = 0; i < b->cars; i++)
+      if (a->tilt_on[i] && b->tilt_on[i] == 2
+            && a->tilt_model[i] == b->tilt_model[i])
+         for (j = 0; j < 2; j++)
+            MODEL_ANG(b->tilt_model[i], 2 * j) = (s16)(((br_lerp(
+                        a->tilt[i][j], b->tilt[i][j], f) + 128) >> 8) & 4095);
 }
 
 /* The tick's state, kept at its DrawSync: the view and the models the
@@ -637,9 +658,52 @@ static void br_keep_camera(void)
    for (i = 0; i < BR_CAMERA_SIGNALS; i++)
    {
       st.camera_at[i] = now[i];
-      set->camera[i]  = st.camera.br_camera_est_q8[i];
+      set->camera[i]  = st.camera.br_camera_of[i].br_camera_est_q8;
    }
    set->camera_on = (u32)on;
+}
+
+/* ... and each car's pitch and roll (its model's angles 0 and 2) */
+static void br_keep_tilt(void)
+{
+   struct br_set *set = &br_sets[st.cur];
+   const struct br_set *was = &br_sets[st.cur ^ 1];
+   u32 i, j;
+   for (i = 0; i < 16; i++)
+   {
+      u32 model = i < set->cars
+         ? *(volatile u32 *)(BR_CARS + i * BR_CAR_SIZE + 36) : 0;
+      s32 now[2], on = 1;
+      set->tilt_on[i]    = 0;
+      set->tilt_model[i] = model;
+      if (model < 0x80010000u || model >= 0x80200000u || (model & 3u))
+         continue;
+      if (st.have_prev && was->tilt_on[i] && was->tilt_model[i] == model)
+         on = 2;
+      for (j = 0; j < 2; j++)
+      {
+         s32 ang  = (s32)((u32)MODEL_ANG(model, 2 * j) & 4095u);
+         s32 turn = ((ang - st.tilt_ang[i][j] + 2048) & 4095) - 2048;
+         if (turn > BR_CAMERA_TURNS || turn < -BR_CAMERA_TURNS)
+            on = 1;
+         now[j] = st.tilt_at[i][j] + turn;
+         st.tilt_ang[i][j] = (s16)ang;
+      }
+      if (on == 1)
+      {
+         for (j = 0; j < 2; j++)
+            now[j] = st.tilt_ang[i][j];
+         br_camera_tilt_begin(&st.tilt[i], now[0], now[1]);
+      }
+      else
+         br_camera_tilt_step(&st.tilt[i], now[0], now[1]);
+      for (j = 0; j < 2; j++)
+      {
+         st.tilt_at[i][j] = now[j];
+         set->tilt[i][j]  = st.tilt[i].br_camera_of[j].br_camera_est_q8;
+      }
+      set->tilt_on[i] = (u32)on;
+   }
 }
 
 /* From fps.S after the tick's DrawSync(0), in a free section opened with 2 */
@@ -693,6 +757,7 @@ void br_build(void)
       st.have_prev = st.builds && tick == st.last_tick + 1;
       st.last_tick = tick;
       br_keep_camera();
+      br_keep_tilt();
    }
    /* The next flip: a tick on. A tick is the wait's lines and what the
     * race does after its wait before it resets the counter, which is

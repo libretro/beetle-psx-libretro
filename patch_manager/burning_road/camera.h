@@ -15,7 +15,8 @@
  * last BR_CAMERA_WINDOW ticks, never further from the game's own number
  * than a band the size of those steps: where the number is still, or
  * moves evenly, so does what follows it, and where it truly turns, what
- * follows it is no later than the band is wide.
+ * follows it is no later than the band is wide. br_camera_tilt_step
+ * does the same for a car's own pitch and roll.
  *
  * br_camera_matrix makes the view's matrix from angles in 256ths of the
  * game's, as the game's routine at USA 0x8001d590 makes it from whole
@@ -34,51 +35,97 @@
 /* a turn in 256ths of the game's 4096 */
 #define BR_CAMERA_TURN_Q8  0x100000
 
+/* One number followed: the game's own for the last ticks ([0] a tick
+ * ago) and what follows it, in 256ths */
+struct br_camera_follow
+{
+   int br_camera_past[BR_CAMERA_WINDOW];
+   int br_camera_est_q8;
+};
+
+/* begins at the game's number */
+static void br_camera_follow_begin(struct br_camera_follow *f, int x)
+{
+   unsigned k;
+   for (k = 0; k < BR_CAMERA_WINDOW; k++)
+      f->br_camera_past[k] = x;
+   f->br_camera_est_q8 = x * 256;
+}
+
+/* a tick on: the game's number now (an angle goes on past 4095 and
+ * below 0, not round), the band it is kept within, and whether the
+ * window's ticks have all been since it began */
+static void br_camera_follow_step(struct br_camera_follow *f, int x,
+      int band, int full)
+{
+   unsigned k;
+   int now = x * 256;
+   int est = f->br_camera_est_q8;
+   /* its speed over the window, and an eighth of the way back to the
+    * game's own, so that it does not rest to one side of it */
+   if (full)
+      est += ((x - f->br_camera_past[BR_CAMERA_WINDOW - 1]) * 256)
+         / BR_CAMERA_WINDOW;
+   est += (now - est) / 8;
+   if (est > now + band * 256)
+      est = now + band * 256;
+   if (est < now - band * 256)
+      est = now - band * 256;
+   f->br_camera_est_q8 = est;
+   for (k = BR_CAMERA_WINDOW - 1; k > 0; k--)
+      f->br_camera_past[k] = f->br_camera_past[k - 1];
+   f->br_camera_past[0] = x;
+}
+
+/* The view's six */
 struct br_camera_track
 {
-   int br_camera_past[BR_CAMERA_SIGNALS][BR_CAMERA_WINDOW]; /* [0] a tick ago */
-   int br_camera_est_q8[BR_CAMERA_SIGNALS];
+   struct br_camera_follow br_camera_of[BR_CAMERA_SIGNALS];
    unsigned br_camera_ticks;   /* stepped since it was begun, at most the window */
 };
 
 /* begins at the game's numbers */
 static void br_camera_track_begin(struct br_camera_track *t, const int *x)
 {
-   unsigned i, k;
+   unsigned i;
    for (i = 0; i < BR_CAMERA_SIGNALS; i++)
-   {
-      for (k = 0; k < BR_CAMERA_WINDOW; k++)
-         t->br_camera_past[i][k] = x[i];
-      t->br_camera_est_q8[i] = x[i] * 256;
-   }
+      br_camera_follow_begin(&t->br_camera_of[i], x[i]);
    t->br_camera_ticks = 0;
 }
 
-/* a tick on: the game's numbers now (an angle goes on past 4095 and
- * below 0, not round) */
+/* a tick on */
 static void br_camera_track_step(struct br_camera_track *t, const int *x)
 {
-   unsigned i, k;
+   unsigned i;
+   int full = t->br_camera_ticks + 1 >= BR_CAMERA_WINDOW;
    for (i = 0; i < BR_CAMERA_SIGNALS; i++)
-   {
-      int band = (i < 3 ? BR_CAMERA_BAND_ANG : BR_CAMERA_BAND_POS) * 256;
-      int now  = x[i] * 256;
-      int est  = t->br_camera_est_q8[i];
-      /* its speed over the window, and an eighth of the way back to the
-       * game's own, so that it does not rest to one side of it */
-      if (t->br_camera_ticks + 1 >= BR_CAMERA_WINDOW)
-         est += ((x[i] - t->br_camera_past[i][BR_CAMERA_WINDOW - 1]) * 256)
-            / BR_CAMERA_WINDOW;
-      est += (now - est) / 8;
-      if (est > now + band)
-         est = now + band;
-      if (est < now - band)
-         est = now - band;
-      t->br_camera_est_q8[i] = est;
-      for (k = BR_CAMERA_WINDOW - 1; k > 0; k--)
-         t->br_camera_past[i][k] = t->br_camera_past[i][k - 1];
-      t->br_camera_past[i][0] = x[i];
-   }
+      br_camera_follow_step(&t->br_camera_of[i], x[i],
+            i < 3 ? BR_CAMERA_BAND_ANG : BR_CAMERA_BAND_POS, full);
+   if (t->br_camera_ticks < BR_CAMERA_WINDOW)
+      t->br_camera_ticks++;
+}
+
+/* A car's pitch and roll, which step as the view's do (and are why it
+ * does): followed the same way, to the whole angles its model is drawn
+ * from */
+struct br_camera_tilt
+{
+   struct br_camera_follow br_camera_of[2];
+   unsigned br_camera_ticks;
+};
+
+static void br_camera_tilt_begin(struct br_camera_tilt *t, int pitch, int roll)
+{
+   br_camera_follow_begin(&t->br_camera_of[0], pitch);
+   br_camera_follow_begin(&t->br_camera_of[1], roll);
+   t->br_camera_ticks = 0;
+}
+
+static void br_camera_tilt_step(struct br_camera_tilt *t, int pitch, int roll)
+{
+   int full = t->br_camera_ticks + 1 >= BR_CAMERA_WINDOW;
+   br_camera_follow_step(&t->br_camera_of[0], pitch, BR_CAMERA_BAND_ANG, full);
+   br_camera_follow_step(&t->br_camera_of[1], roll, BR_CAMERA_BAND_ANG, full);
    if (t->br_camera_ticks < BR_CAMERA_WINDOW)
       t->br_camera_ticks++;
 }

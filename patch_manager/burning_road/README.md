@@ -244,7 +244,7 @@ shows no FPS Unlock Type option for this game: there is only
 Interpolated (see "Why no Real" below). Code in patch memory: `fps.S` (the
 entry) and `fps.c` (the builder), built per version by `generate.py`
 (code at 0x80840000, the kept registers at 0x80848000, the state at
-0x80830000 with the two ticks' sets 0x400 after it, the stack below
+0x80830000 with the two ticks' sets 0x1000 after it, the stack below
 0x80860000).
 
 ### The race's loop (USA addresses; `generate.py` has every version's)
@@ -388,6 +388,17 @@ and the game's matrix is `br_camera_matrix`'s for the game's angles to
 little). Elsewhere, and across a tick where an angle moved more than
 0x100 or the place more than 0x200, the view goes as before, place and
 matrix k of the way.
+
+Each car's own pitch and roll (its model's angles 0 and 2), where the
+steps come from, are followed the same way (`br_camera_tilt_step`) and
+set to the nearest whole angle, which is what a model is drawn from:
+a car tilts one of 4096 at a time between ticks, not 3 to 5 at once.
+
+Europe's and Japan's views are made the same way: in a race of each
+from the menu every tick was taken this way (1356 and 1073 ticks,
+with 5 and 4 beginnings). The view from further back that the pad
+chooses was driven too (USA) and draws as it should; whether it is
+taken this way or as before was not read out.
 
 Measured the same way with and without it (4000 pictures of the same
 race at 120): how much the view's turning changes from one picture to

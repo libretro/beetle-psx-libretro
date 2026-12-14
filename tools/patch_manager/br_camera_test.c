@@ -105,19 +105,19 @@ int main(void)
       {
          br_camera_track_step(&t, x);
          for (i = 0; i < BR_CAMERA_SIGNALS; i++)
-            if (t.br_camera_est_q8[i] != 100 * 256)
+            if (t.br_camera_of[i].br_camera_est_q8 != 100 * 256)
                still = 0;
       }
       br_camera_check(still, "a still number is followed still");
       /* the game's steps: still for four ticks, then four at once */
-      last = t.br_camera_est_q8[0];
+      last = t.br_camera_of[0].br_camera_est_q8;
       for (tick = 0; tick < 200; tick++)
       {
          int now, step;
          for (i = 0; i < BR_CAMERA_SIGNALS; i++)
             x[i] = 100 + 4 * (tick / 4);
          br_camera_track_step(&t, x);
-         now  = t.br_camera_est_q8[0];
+         now  = t.br_camera_of[0].br_camera_est_q8;
          step = now - last;
          last = now;
          if (now - x[0] * 256 > BR_CAMERA_BAND_ANG * 256
@@ -138,9 +138,34 @@ int main(void)
       for (i = 0; i < BR_CAMERA_SIGNALS; i++)
          x[i] += 1000;
       br_camera_track_step(&t, x);
-      br_camera_check(t.br_camera_est_q8[0] >= (x[0] - BR_CAMERA_BAND_ANG) * 256
-            && t.br_camera_est_q8[3] >= (x[3] - BR_CAMERA_BAND_POS) * 256,
+      br_camera_check(t.br_camera_of[0].br_camera_est_q8 >= (x[0] - BR_CAMERA_BAND_ANG) * 256
+            && t.br_camera_of[3].br_camera_est_q8 >= (x[3] - BR_CAMERA_BAND_POS) * 256,
             "within the band at once after a leap");
+   }
+
+   {
+      /* a car's tilt: the same steps, followed evenly */
+      struct br_camera_tilt tilt;
+      int tick, last, least = 1 << 30, most = -(1 << 30);
+      br_camera_tilt_begin(&tilt, 20, -7);
+      last = tilt.br_camera_of[0].br_camera_est_q8;
+      for (tick = 0; tick < 200; tick++)
+      {
+         int step;
+         br_camera_tilt_step(&tilt, 20 + 4 * (tick / 4), -7);
+         step = tilt.br_camera_of[0].br_camera_est_q8 - last;
+         last = tilt.br_camera_of[0].br_camera_est_q8;
+         if (tick >= 40)
+         {
+            if (step < least)
+               least = step;
+            if (step > most)
+               most = step;
+         }
+      }
+      br_camera_check(least >= 128 && most <= 384
+            && tilt.br_camera_of[1].br_camera_est_q8 == -7 * 256,
+            "a car's tilt is followed as the view is");
    }
 
    if (br_camera_test_failures)
