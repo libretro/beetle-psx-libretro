@@ -8432,6 +8432,12 @@ bool retro_serialize(void *data, size_t size)
    FastSaveStates = false;
    GPU_SetStateSnapshotSaved(false);
 
+   /* A frontend that takes the fixed size gets the rest of its buffer
+    * zeroed, not left as it held it: the same moment saves the same
+    * bytes, whatever the buffer held before */
+   if (ret && st.len < size)
+      memset((uint8_t*)data + st.len, 0, size - st.len);
+
    if (!ret)
       log_cb(RETRO_LOG_ERROR,
             "retro_serialize: saving into the frontend's %u bytes failed\n",
