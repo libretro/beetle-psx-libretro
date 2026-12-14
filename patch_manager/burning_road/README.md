@@ -241,6 +241,45 @@ plus the few after the wait. At tick t's `DrawSync` the states of ticks
 t-1 and t are both known, and the presents between flip t and flip t+1
 are the ones between them, as with the snowboard.
 
+### First redraws (local build, not in the tree)
+
+A first build of the hook and builder (the jal at 0x8004121c pointed at
+code in patch memory that runs the game's `DrawSync` as called, then a
+free section) redraws a tick into picture slots at 60 fps. What it
+showed:
+
+- **The game tears.** With FPS Unlock off, every field the core shows
+  differs from the one before, by a band of rows that drifts by about 16
+  rows a field (0..134, 119..239, 0..118, 103..239, ...): the flip
+  (`PutDispEnv` after the 507-line wait) lands in the middle of a scan,
+  and a tick (the wait and the lines after it) is not a whole number of
+  fields. Pictures in slots cover whole presents, so with FPS Unlock on
+  the tear is gone: at 60 the two presents of a tick were both slots.
+- **The slots work.** The hook, the game's `DrawSync` run as at the site,
+  the free section, `SAVE`/`SHOW` over the display area the coming flip
+  shows (drawn with the other buffer's draw environment), and the
+  presents worked out from root counter 1 (507 less its count, at the
+  console's lines a field) all held: every present had a picture.
+- **0x8002ccac is not drawing alone.** For each car (the count at
+  0x8005a964; records of 0x114 bytes from 0x800cdcac, each with four
+  points at +0x58 that move with the car) it copies the record to the
+  scratchpad, runs 0x8002ce70 on it (the car's step: one of the routines
+  whose constants PAL changes) and copies it back, then 0x80028840; only
+  after the loop does it draw the player's car (0x8001a454 with the car
+  at 0x800cdcd0, 0x800297f4 for its extra part). A redraw that calls it
+  runs a car step again, so its pictures show the tick after: the first
+  redraw matched the game's own pictures of a later tick, row for row,
+  apart from the lap time (rows 68 to 76).
+- The CD calls 0x80013b3c makes (CdControl: the music) are left out of
+  any redraw.
+
+So the redraw has to call the cars' drawing without their step: the
+player's car through 0x8001a454 as 0x8002ccac calls it, and the other
+cars wherever the tick draws them (one of 0x80026758, 0x8002401c or
+0x800285e4, all of which reach the model renderers). Each of the other
+"drawing" routines is to be checked the same way, by its writes to the
+records.
+
 ### The plan
 
 - A hook on the `jal DrawSync` at 0x8004121c: the game's `DrawSync(0)`
