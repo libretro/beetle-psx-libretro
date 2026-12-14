@@ -473,13 +473,13 @@ static const patch_manager_patch_t scus94300_patches[] = {
  * device run as on the console, and the core presents the setting's rate.
  * The field's pictures between ticks are built at the end of each tick's
  * logic as free work and handed to the core's picture slots
- * (scus94163/ff_build.c); with a renderer that has none the game's own
+ * (ff7/ff_build.c); with a renderer that has none the game's own
  * pictures are presented, each at every present of its time. The field's, the battle's, the world map's and the
  * minigames' code are loaded over each other at 0x800a0000, so their words
  * are groups. */
 /* the vertical blank count: the kernel has started */
 #define FF_KERNEL_READY {0x80051568u, 0xFFFFFFFFu}
-#include "scus94163/ff_fps_code.h"
+#include "ff7/ff_fps_code.h"
 
 #define FF_LOGIC    JAL(FF_FPS_CODE + 0x00)
 #define FF_MODEL    JAL(FF_FPS_CODE + 0x08)
@@ -500,7 +500,7 @@ static const patch_manager_write_t scus94163_build_writes[] = {
    {0x800CDBD4u, FF_LOAD, 0x0C011000u}
 };
 
-#include "scus94163/bt_fps_code.h"
+#include "ff7/bt_fps_code.h"
 
 #define BT_J(a)        (0x08000000u | (((a) & 0x0FFFFFFFu) >> 2))
 #define BT_WAIT        JAL(BT_FPS_CODE + 0x00)
@@ -516,7 +516,7 @@ static const patch_manager_write_t scus94163_build_writes[] = {
 #define BT_ROT_BONE    JAL(BT_FPS_CODE + 0x50)
 #define BT_POST_EMIT   BT_J(BT_FPS_CODE + 0x58)
 
-/* The battle's pictures between its 3D frames (scus94163/bt_build.c),
+/* The battle's pictures between its 3D frames (ff7/bt_build.c),
  * built at the frame's wait: the wait's VSync, the 3D build's stage, actor
  * and shadow draws and their returns, the RotMatrix calls of a model's and
  * a shadow's draw (the pose as the animation leaves it), the effects'
@@ -543,9 +543,9 @@ static const patch_manager_write_t scus94163_battle_writes[] = {
    {0x800D32ACu, BT_POST_EMIT, 0x03E00008u},
 };
 
-/* The minigames' pictures between ticks (scus94163/mg_fps.S): in their
+/* The minigames' pictures between ticks (ff7/mg_fps.S): in their
  * own part of patch memory, put in with each minigame's words */
-#include "scus94163/mg_code.h"
+#include "ff7/mg_code.h"
 #define MG_GB_LAST  JAL(MG_CODE + 0x00)
 #define MG_GB_PART1 JAL(MG_CODE + 0x08)
 #define MG_GB_PART2 JAL(MG_CODE + 0x10)
@@ -565,7 +565,7 @@ static const patch_manager_write_t scus94163_battle_writes[] = {
 /* The motorcycle (MINI/HIGHWAY.BIN): its loop's last routine, before
  * which what the tick drew with is kept, and its VSync(2), after its
  * DrawSync(0), where the pictures between its ticks are built
- * (scus94163/mg_gbike.c); and the riders', the effects' and the bodies'
+ * (ff7/mg_gbike.c); and the riders', the effects' and the bodies'
  * drawing calls, kept as each tick makes them */
 static const patch_manager_write_t scus94163_gbike_writes[] = {
    {0x800A0278u, MG_GB_LAST,  0x0C02ADCEu},
@@ -579,7 +579,7 @@ static const patch_manager_write_t scus94163_gbike_writes[] = {
 
 /* The chocobo race (MINI/CHOCOBO.BIN): its loop's VSync(2), where the
  * pictures between its ticks are built from the camera and the bones the
- * tick left (scus94163/mg_choco.c), and its calls that set a model's
+ * tick left (ff7/mg_choco.c), and its calls that set a model's
  * bones, whose entries are kept as each tick makes them. The same code as
  * the motorcycle's: a module's words are in while it is loaded */
 static const patch_manager_write_t scus94163_chocobo_writes[] = {
@@ -592,7 +592,7 @@ static const patch_manager_write_t scus94163_chocobo_writes[] = {
 /* The snowboard (MINI/SNOBO.BIN): its loop's call that draws the queue of
  * objects, before which the view and the queue are kept, and its present's
  * VSync, where the pictures between its ticks are built
- * (scus94163/mg_snow.c) */
+ * (ff7/mg_snow.c) */
 static const patch_manager_write_t scus94163_snowboard_writes[] = {
    {0x800A04FCu, MG_SB_EXEC,  0x0C02ABA6u},
    {0x800A1710u, MG_SB_VSYNC, 0x0C00F3B7u}
@@ -601,7 +601,7 @@ static const patch_manager_write_t scus94163_snowboard_writes[] = {
 /* Fort Condor (MINI/CONDOR.BIN): the call of the routine that draws every
  * screen, before which the words it draws from are kept, and its
  * present's VSync(0), where the pictures between its ticks are built
- * (scus94163/mg_condor.c) */
+ * (ff7/mg_condor.c) */
 static const patch_manager_write_t scus94163_condor_writes[] = {
    {0x800B7EA0u, MG_CD_EXEC,  0x0C02E59Au},
    {0x800B7978u, MG_CD_VSYNC, 0x0C00F3B7u}
@@ -609,10 +609,10 @@ static const patch_manager_write_t scus94163_condor_writes[] = {
 
 /* The world map (WORLD.BIN): its tick's wait, where the pictures between
  * its ticks are built from the places, the camera and the bones the tick
- * left (scus94163/wm_build.c), and its models' draw, whose bones are kept
+ * left (ff7/wm_build.c), and its models' draw, whose bones are kept
  * as each build makes them. In their own part of patch memory, put in with
  * the module's words */
-#include "scus94163/wm_code.h"
+#include "ff7/wm_code.h"
 #define WM_WAIT  JAL(WM_CODE + 0x00)
 #define WM_MODEL JAL(WM_CODE + 0x18)
 #define WM_PUTDRAW JAL(WM_CODE + 0x08)
