@@ -172,3 +172,6 @@ for inc in prebuilt/*.inc; do
 	"$SPIRV_LAYOUT" "$inc" "${inc%.inc}.info.inc" || exit 1
 done
 rm -f "$SPIRV_LAYOUT"
+
+# The modules the renderer uses, packed into one zstd frame (modules.h)
+sh ../../tools/spirv_pack/pack.sh || exit 1

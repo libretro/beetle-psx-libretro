@@ -10,12 +10,14 @@ on:
       - 'rhi/shaders_vulkan/**'
       - 'rhi/rhi_vulkan_limits.h'
       - 'tools/spirv_layout/**'
+      - 'tools/spirv_pack/**'
       - '.github/workflows/spirv-layout.yml'
   pull_request:
     paths:
       - 'rhi/shaders_vulkan/**'
       - 'rhi/rhi_vulkan_limits.h'
       - 'tools/spirv_layout/**'
+      - 'tools/spirv_pack/**'
       - '.github/workflows/spirv-layout.yml'
   workflow_dispatch:
 
@@ -30,3 +32,5 @@ jobs:
       - uses: actions/checkout@v4
       - name: Module info matches every prebuilt module
         run: sh tools/spirv_layout/check.sh
+      - name: The module pack is current and unpacks to the modules
+        run: sh tools/spirv_pack/check.sh

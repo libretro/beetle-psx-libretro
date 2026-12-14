@@ -516,6 +516,7 @@ PFN_vkGetPhysicalDeviceSurfaceSupportKHR vkGetPhysicalDeviceSurfaceSupportKHR;
 #include <rthreads/rthreads.h>
 #include <streams/file_stream.h>
 #include <encodings/crc32.h>
+#include <encodings/rzstd.h>
 #include <file/file_path.h>
 #ifdef HAVE_THREADS
 #include <rthreads/rthreads.h>
@@ -6718,564 +6719,331 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
       self->render_state.vert_start = y1;
       self->render_state.vert_end = y2;
    }
-   static const uint32_t quad_vert[] =
-#include "shaders_vulkan/prebuilt/quad.vert.inc"
-      ;
+/* The prebuilt SPIR-V modules, packed into one zstd frame
+ * (shaders_vulkan/prebuilt/modules.h, tools/spirv_pack) and unpacked once
+ * as the renderer opens (vk_spirv_unpack, from rhi_vulkan_open):
+ * VK_SPIRV(name) is a module's words, VK_SPIRV_SIZE(name) its bytes. */
+#include "shaders_vulkan/prebuilt/spirv_pack.inc"
+static uint32_t *vk_spirv_words;
+#define VK_SPIRV(name)      ((const uint32_t *)(vk_spirv_words + VK_SPIRV_OFF_##name))
+#define VK_SPIRV_SIZE(name) ((size_t)VK_SPIRV_BYTES_##name)
+
+static bool vk_spirv_unpack(void)
+{
+   size_t    wrote = 0;
+   uint32_t *words;
+
+   if (vk_spirv_words)
+      return true;
+   words = (uint32_t *)malloc(VK_SPIRV_PACK_WORDS * sizeof(uint32_t));
+   if (!words)
+      return false;
+   if (rzstd_decode((uint8_t *)words, VK_SPIRV_PACK_WORDS * sizeof(uint32_t),
+            vk_spirv_pack, sizeof(vk_spirv_pack), &wrote) != RZSTD_PROCESS_END
+         || wrote != VK_SPIRV_PACK_WORDS * sizeof(uint32_t))
+   {
+      free(words);
+      return false;
+   }
+#ifdef MSB_FIRST
+   {
+      /* (the frame holds the words little-endian) */
+      size_t i;
+      for (i = 0; i < VK_SPIRV_PACK_WORDS; i++)
+      {
+         const uint8_t *b = (const uint8_t *)&words[i];
+         const uint32_t w = (uint32_t)b[0] | ((uint32_t)b[1] << 8)
+            | ((uint32_t)b[2] << 16) | ((uint32_t)b[3] << 24);
+         words[i] = w;
+      }
+   }
+#endif
+   vk_spirv_words = words;
+   return true;
+}
+
    static const ShaderModuleInfo quad_vert_info =
 #include "shaders_vulkan/prebuilt/quad.vert.info.inc"
-      ;
-   static const uint32_t upscaler_motion_vert[] =
-#include "shaders_vulkan/prebuilt/upscaler_motion.vert.inc"
       ;
    static const ShaderModuleInfo upscaler_motion_vert_info =
 #include "shaders_vulkan/prebuilt/upscaler_motion.vert.info.inc"
       ;
-   static const uint32_t upscaler_motion_frag[] =
-#include "shaders_vulkan/prebuilt/upscaler_motion.frag.inc"
-      ;
    static const ShaderModuleInfo upscaler_motion_frag_info =
 #include "shaders_vulkan/prebuilt/upscaler_motion.frag.info.inc"
-      ;
-   static const uint32_t scaled_quad_frag[] =
-#include "shaders_vulkan/prebuilt/scaled.quad.frag.inc"
       ;
    static const ShaderModuleInfo scaled_quad_frag_info =
 #include "shaders_vulkan/prebuilt/scaled.quad.frag.info.inc"
       ;
-   static const uint32_t bpp24_quad_frag[] =
-#include "shaders_vulkan/prebuilt/bpp24.quad.frag.inc"
-      ;
    static const ShaderModuleInfo bpp24_quad_frag_info =
 #include "shaders_vulkan/prebuilt/bpp24.quad.frag.info.inc"
-      ;
-   static const uint32_t bpp24_yuv_quad_frag[] =
-#include "shaders_vulkan/prebuilt/bpp24.yuv.quad.frag.inc"
       ;
    static const ShaderModuleInfo bpp24_yuv_quad_frag_info =
 #include "shaders_vulkan/prebuilt/bpp24.yuv.quad.frag.info.inc"
       ;
-   static const uint32_t unscaled_quad_frag[] =
-#include "shaders_vulkan/prebuilt/unscaled.quad.frag.inc"
-      ;
    static const ShaderModuleInfo unscaled_quad_frag_info =
 #include "shaders_vulkan/prebuilt/unscaled.quad.frag.info.inc"
-      ;
-   static const uint32_t hdr_scaled_quad_frag[] =
-#include "shaders_vulkan/prebuilt/hdr.scaled.quad.frag.inc"
       ;
    static const ShaderModuleInfo hdr_scaled_quad_frag_info =
 #include "shaders_vulkan/prebuilt/hdr.scaled.quad.frag.info.inc"
       ;
-   static const uint32_t hdr_unscaled_quad_frag[] =
-#include "shaders_vulkan/prebuilt/hdr.unscaled.quad.frag.inc"
-      ;
    static const ShaderModuleInfo hdr_unscaled_quad_frag_info =
 #include "shaders_vulkan/prebuilt/hdr.unscaled.quad.frag.info.inc"
-      ;
-   static const uint32_t hdr_bpp24_quad_frag[] =
-#include "shaders_vulkan/prebuilt/hdr.bpp24.quad.frag.inc"
       ;
    static const ShaderModuleInfo hdr_bpp24_quad_frag_info =
 #include "shaders_vulkan/prebuilt/hdr.bpp24.quad.frag.info.inc"
       ;
-   static const uint32_t hdr_bpp24_yuv_quad_frag[] =
-#include "shaders_vulkan/prebuilt/hdr.bpp24.yuv.quad.frag.inc"
-      ;
    static const ShaderModuleInfo hdr_bpp24_yuv_quad_frag_info =
 #include "shaders_vulkan/prebuilt/hdr.bpp24.yuv.quad.frag.info.inc"
-      ;
-   static const uint32_t copy_vram_comp[] =
-#include "shaders_vulkan/prebuilt/copy_vram.comp.inc"
       ;
    static const ShaderModuleInfo copy_vram_comp_info =
 #include "shaders_vulkan/prebuilt/copy_vram.comp.info.inc"
       ;
-   static const uint32_t readback_pack_comp[] =
-#include "shaders_vulkan/prebuilt/readback_pack.comp.inc"
-      ;
    static const ShaderModuleInfo readback_pack_comp_info =
 #include "shaders_vulkan/prebuilt/readback_pack.comp.info.inc"
-      ;
-   static const uint32_t copy_vram_masked_comp[] =
-#include "shaders_vulkan/prebuilt/copy_vram.masked.comp.inc"
       ;
    static const ShaderModuleInfo copy_vram_masked_comp_info =
 #include "shaders_vulkan/prebuilt/copy_vram.masked.comp.info.inc"
       ;
-   static const uint32_t resolve_to_scaled[] =
-#include "shaders_vulkan/prebuilt/resolve.scaled.comp.inc"
-      ;
    static const ShaderModuleInfo resolve_to_scaled_info =
 #include "shaders_vulkan/prebuilt/resolve.scaled.comp.info.inc"
-      ;
-   static const uint32_t resolve_to_scaled_hdr16[] =
-#include "shaders_vulkan/prebuilt/resolve.hdr16.scaled.comp.inc"
       ;
    static const ShaderModuleInfo resolve_to_scaled_hdr16_info =
 #include "shaders_vulkan/prebuilt/resolve.hdr16.scaled.comp.info.inc"
       ;
-   static const uint32_t resolve_to_msaa_scaled[] =
-#include "shaders_vulkan/prebuilt/resolve.msaa.scaled.comp.inc"
-      ;
    static const ShaderModuleInfo resolve_to_msaa_scaled_info =
 #include "shaders_vulkan/prebuilt/resolve.msaa.scaled.comp.info.inc"
-      ;
-   static const uint32_t resolve_to_msaa_scaled_hdr16[] =
-#include "shaders_vulkan/prebuilt/resolve.hdr16.msaa.scaled.comp.inc"
       ;
    static const ShaderModuleInfo resolve_to_msaa_scaled_hdr16_info =
 #include "shaders_vulkan/prebuilt/resolve.hdr16.msaa.scaled.comp.info.inc"
       ;
-   static const uint32_t resolve_to_unscaled[] =
-#include "shaders_vulkan/prebuilt/resolve.unscaled.comp.inc"
-      ;
    static const ShaderModuleInfo resolve_to_unscaled_info =
 #include "shaders_vulkan/prebuilt/resolve.unscaled.comp.info.inc"
-      ;
-   static const uint32_t resolve_msaa_to_unscaled[] =
-#include "shaders_vulkan/prebuilt/resolve.msaa.unscaled.comp.inc"
       ;
    static const ShaderModuleInfo resolve_msaa_to_unscaled_info =
 #include "shaders_vulkan/prebuilt/resolve.msaa.unscaled.comp.info.inc"
       ;
-   static const uint32_t msaa_resolve_weighted_comp[] =
-#include "shaders_vulkan/prebuilt/msaa_resolve_weighted.comp.inc"
-      ;
    static const ShaderModuleInfo msaa_resolve_weighted_comp_info =
 #include "shaders_vulkan/prebuilt/msaa_resolve_weighted.comp.info.inc"
-      ;
-   static const uint32_t msaa_resolve_weighted_sdr_comp[] =
-#include "shaders_vulkan/prebuilt/msaa_resolve_weighted.sdr.comp.inc"
       ;
    static const ShaderModuleInfo msaa_resolve_weighted_sdr_comp_info =
 #include "shaders_vulkan/prebuilt/msaa_resolve_weighted.sdr.comp.info.inc"
       ;
 
-   static const uint32_t flat_vert[] =
-#include "shaders_vulkan/prebuilt/flat.vert.inc"
-      ;
    static const ShaderModuleInfo flat_vert_info =
 #include "shaders_vulkan/prebuilt/flat.vert.info.inc"
-      ;
-   static const uint32_t flat_unscaled_vert[] =
-#include "shaders_vulkan/prebuilt/flat.unscaled.vert.inc"
       ;
    static const ShaderModuleInfo flat_unscaled_vert_info =
 #include "shaders_vulkan/prebuilt/flat.unscaled.vert.info.inc"
       ;
-   static const uint32_t flat_frag[] =
-#include "shaders_vulkan/prebuilt/flat.frag.inc"
-      ;
    static const ShaderModuleInfo flat_frag_info =
 #include "shaders_vulkan/prebuilt/flat.frag.info.inc"
-      ;
-   static const uint32_t floor_frag[] =
-#include "shaders_vulkan/prebuilt/floor.frag.inc"
       ;
    static const ShaderModuleInfo floor_frag_info =
 #include "shaders_vulkan/prebuilt/floor.frag.info.inc"
       ;
-   static const uint32_t textured_vert[] =
-#include "shaders_vulkan/prebuilt/textured.vert.inc"
-      ;
    static const ShaderModuleInfo textured_vert_info =
 #include "shaders_vulkan/prebuilt/textured.vert.info.inc"
-      ;
-   static const uint32_t textured_unscaled_vert[] =
-#include "shaders_vulkan/prebuilt/textured.unscaled.vert.inc"
       ;
    static const ShaderModuleInfo textured_unscaled_vert_info =
 #include "shaders_vulkan/prebuilt/textured.unscaled.vert.info.inc"
       ;
-   static const uint32_t textured_frag[] =
-#include "shaders_vulkan/prebuilt/textured.frag.inc"
-      ;
    static const ShaderModuleInfo textured_frag_info =
 #include "shaders_vulkan/prebuilt/textured.frag.info.inc"
-      ;
-   static const uint32_t textured_unscaled_frag[] =
-#include "shaders_vulkan/prebuilt/textured.unscaled.frag.inc"
       ;
    static const ShaderModuleInfo textured_unscaled_frag_info =
 #include "shaders_vulkan/prebuilt/textured.unscaled.frag.info.inc"
       ;
-   static const uint32_t textured_msaa_frag[] =
-#include "shaders_vulkan/prebuilt/textured.msaa.frag.inc"
-      ;
    static const ShaderModuleInfo textured_msaa_frag_info =
 #include "shaders_vulkan/prebuilt/textured.msaa.frag.info.inc"
-      ;
-   static const uint32_t textured_msaa_unscaled_frag[] =
-#include "shaders_vulkan/prebuilt/textured.msaa.unscaled.frag.inc"
       ;
    static const ShaderModuleInfo textured_msaa_unscaled_frag_info =
 #include "shaders_vulkan/prebuilt/textured.msaa.unscaled.frag.info.inc"
       ;
-   static const uint32_t flat_ceiling_frag[] =
-#include "shaders_vulkan/prebuilt/flat.ceiling.frag.inc"
-      ;
    static const ShaderModuleInfo flat_ceiling_frag_info =
 #include "shaders_vulkan/prebuilt/flat.ceiling.frag.info.inc"
-      ;
-   static const uint32_t textured_ceiling_frag[] =
-#include "shaders_vulkan/prebuilt/textured.ceiling.frag.inc"
       ;
    static const ShaderModuleInfo textured_ceiling_frag_info =
 #include "shaders_vulkan/prebuilt/textured.ceiling.frag.info.inc"
       ;
-   static const uint32_t textured_ceiling_unscaled_frag[] =
-#include "shaders_vulkan/prebuilt/textured.ceiling.unscaled.frag.inc"
-      ;
    static const ShaderModuleInfo textured_ceiling_unscaled_frag_info =
 #include "shaders_vulkan/prebuilt/textured.ceiling.unscaled.frag.info.inc"
       ;
-   static const uint32_t textured_ceiling_msaa_frag[] =
-#include "shaders_vulkan/prebuilt/textured.ceiling.msaa.frag.inc"
-      ;
    static const ShaderModuleInfo textured_ceiling_msaa_frag_info =
 #include "shaders_vulkan/prebuilt/textured.ceiling.msaa.frag.info.inc"
-      ;
-   static const uint32_t textured_ceiling_msaa_unscaled_frag[] =
-#include "shaders_vulkan/prebuilt/textured.ceiling.msaa.unscaled.frag.inc"
       ;
    static const ShaderModuleInfo textured_ceiling_msaa_unscaled_frag_info =
 #include "shaders_vulkan/prebuilt/textured.ceiling.msaa.unscaled.frag.info.inc"
       ;
 
-   static const uint32_t reduce_cached_color_comp[] =
-#include "shaders_vulkan/prebuilt/reduce_cached_color.comp.inc"
-      ;
    static const ShaderModuleInfo reduce_cached_color_comp_info =
 #include "shaders_vulkan/prebuilt/reduce_cached_color.comp.info.inc"
-      ;
-   static const uint32_t blit_vram_scaled_comp[] =
-#include "shaders_vulkan/prebuilt/blit_vram.scaled.comp.inc"
       ;
    static const ShaderModuleInfo blit_vram_scaled_comp_info =
 #include "shaders_vulkan/prebuilt/blit_vram.scaled.comp.info.inc"
       ;
-   static const uint32_t blit_vram_scaled_comp_hdr16[] =
-#include "shaders_vulkan/prebuilt/blit_vram.hdr16.scaled.comp.inc"
-      ;
    static const ShaderModuleInfo blit_vram_scaled_comp_hdr16_info =
 #include "shaders_vulkan/prebuilt/blit_vram.hdr16.scaled.comp.info.inc"
-      ;
-   static const uint32_t blit_vram_scaled_masked_comp[] =
-#include "shaders_vulkan/prebuilt/blit_vram.masked.scaled.comp.inc"
       ;
    static const ShaderModuleInfo blit_vram_scaled_masked_comp_info =
 #include "shaders_vulkan/prebuilt/blit_vram.masked.scaled.comp.info.inc"
       ;
-   static const uint32_t blit_vram_scaled_masked_comp_hdr16[] =
-#include "shaders_vulkan/prebuilt/blit_vram.hdr16.masked.scaled.comp.inc"
-      ;
    static const ShaderModuleInfo blit_vram_scaled_masked_comp_hdr16_info =
 #include "shaders_vulkan/prebuilt/blit_vram.hdr16.masked.scaled.comp.info.inc"
-      ;
-   static const uint32_t blit_vram_cached_scaled_comp[] =
-#include "shaders_vulkan/prebuilt/blit_vram.cached.scaled.comp.inc"
       ;
    static const ShaderModuleInfo blit_vram_cached_scaled_comp_info =
 #include "shaders_vulkan/prebuilt/blit_vram.cached.scaled.comp.info.inc"
       ;
-   static const uint32_t blit_vram_cached_scaled_comp_hdr16[] =
-#include "shaders_vulkan/prebuilt/blit_vram.hdr16.cached.scaled.comp.inc"
-      ;
    static const ShaderModuleInfo blit_vram_cached_scaled_comp_hdr16_info =
 #include "shaders_vulkan/prebuilt/blit_vram.hdr16.cached.scaled.comp.info.inc"
       ;
-   static const uint32_t blit_vram_cached_scaled_masked_comp[] =
-#include "shaders_vulkan/prebuilt/blit_vram.cached.masked.scaled.comp.inc"
-      ;
    static const ShaderModuleInfo blit_vram_cached_scaled_masked_comp_info =
 #include "shaders_vulkan/prebuilt/blit_vram.cached.masked.scaled.comp.info.inc"
-      ;
-   static const uint32_t blit_vram_cached_scaled_masked_comp_hdr16[] =
-#include "shaders_vulkan/prebuilt/blit_vram.hdr16.cached.masked.scaled.comp.inc"
       ;
    static const ShaderModuleInfo blit_vram_cached_scaled_masked_comp_hdr16_info =
 #include "shaders_vulkan/prebuilt/blit_vram.hdr16.cached.masked.scaled.comp.info.inc"
       ;
 
-   static const uint32_t blit_vram_msaa_scaled_comp[] =
-#include "shaders_vulkan/prebuilt/blit_vram.msaa.scaled.comp.inc"
-      ;
    static const ShaderModuleInfo blit_vram_msaa_scaled_comp_info =
 #include "shaders_vulkan/prebuilt/blit_vram.msaa.scaled.comp.info.inc"
-      ;
-   static const uint32_t blit_vram_msaa_scaled_comp_hdr16[] =
-#include "shaders_vulkan/prebuilt/blit_vram.hdr16.msaa.scaled.comp.inc"
       ;
    static const ShaderModuleInfo blit_vram_msaa_scaled_comp_hdr16_info =
 #include "shaders_vulkan/prebuilt/blit_vram.hdr16.msaa.scaled.comp.info.inc"
       ;
-   static const uint32_t blit_vram_msaa_scaled_masked_comp[] =
-#include "shaders_vulkan/prebuilt/blit_vram.msaa.masked.scaled.comp.inc"
-      ;
    static const ShaderModuleInfo blit_vram_msaa_scaled_masked_comp_info =
 #include "shaders_vulkan/prebuilt/blit_vram.msaa.masked.scaled.comp.info.inc"
-      ;
-   static const uint32_t blit_vram_msaa_scaled_masked_comp_hdr16[] =
-#include "shaders_vulkan/prebuilt/blit_vram.hdr16.msaa.masked.scaled.comp.inc"
       ;
    static const ShaderModuleInfo blit_vram_msaa_scaled_masked_comp_hdr16_info =
 #include "shaders_vulkan/prebuilt/blit_vram.hdr16.msaa.masked.scaled.comp.info.inc"
       ;
-   static const uint32_t blit_vram_msaa_cached_scaled_comp[] =
-#include "shaders_vulkan/prebuilt/blit_vram.msaa.cached.scaled.comp.inc"
-      ;
    static const ShaderModuleInfo blit_vram_msaa_cached_scaled_comp_info =
 #include "shaders_vulkan/prebuilt/blit_vram.msaa.cached.scaled.comp.info.inc"
-      ;
-   static const uint32_t blit_vram_msaa_cached_scaled_comp_hdr16[] =
-#include "shaders_vulkan/prebuilt/blit_vram.hdr16.msaa.cached.scaled.comp.inc"
       ;
    static const ShaderModuleInfo blit_vram_msaa_cached_scaled_comp_hdr16_info =
 #include "shaders_vulkan/prebuilt/blit_vram.hdr16.msaa.cached.scaled.comp.info.inc"
       ;
-   static const uint32_t blit_vram_msaa_cached_scaled_masked_comp[] =
-#include "shaders_vulkan/prebuilt/blit_vram.msaa.cached.masked.scaled.comp.inc"
-      ;
    static const ShaderModuleInfo blit_vram_msaa_cached_scaled_masked_comp_info =
 #include "shaders_vulkan/prebuilt/blit_vram.msaa.cached.masked.scaled.comp.info.inc"
-      ;
-   static const uint32_t blit_vram_msaa_cached_scaled_masked_comp_hdr16[] =
-#include "shaders_vulkan/prebuilt/blit_vram.hdr16.msaa.cached.masked.scaled.comp.inc"
       ;
    static const ShaderModuleInfo blit_vram_msaa_cached_scaled_masked_comp_hdr16_info =
 #include "shaders_vulkan/prebuilt/blit_vram.hdr16.msaa.cached.masked.scaled.comp.info.inc"
       ;
 
-   static const uint32_t blit_vram_unscaled_comp[] =
-#include "shaders_vulkan/prebuilt/blit_vram.unscaled.comp.inc"
-      ;
    static const ShaderModuleInfo blit_vram_unscaled_comp_info =
 #include "shaders_vulkan/prebuilt/blit_vram.unscaled.comp.info.inc"
-      ;
-   static const uint32_t blit_vram_unscaled_masked_comp[] =
-#include "shaders_vulkan/prebuilt/blit_vram.masked.unscaled.comp.inc"
       ;
    static const ShaderModuleInfo blit_vram_unscaled_masked_comp_info =
 #include "shaders_vulkan/prebuilt/blit_vram.masked.unscaled.comp.info.inc"
       ;
 
-   static const uint32_t blit_vram_cached_unscaled_comp[] =
-#include "shaders_vulkan/prebuilt/blit_vram.cached.unscaled.comp.inc"
-      ;
    static const ShaderModuleInfo blit_vram_cached_unscaled_comp_info =
 #include "shaders_vulkan/prebuilt/blit_vram.cached.unscaled.comp.info.inc"
-      ;
-   static const uint32_t blit_vram_cached_unscaled_masked_comp[] =
-#include "shaders_vulkan/prebuilt/blit_vram.cached.masked.unscaled.comp.inc"
       ;
    static const ShaderModuleInfo blit_vram_cached_unscaled_masked_comp_info =
 #include "shaders_vulkan/prebuilt/blit_vram.cached.masked.unscaled.comp.info.inc"
       ;
 
-   static const uint32_t feedback_frag[] =
-#include "shaders_vulkan/prebuilt/feedback.frag.inc"
-      ;
    static const ShaderModuleInfo feedback_frag_info =
 #include "shaders_vulkan/prebuilt/feedback.frag.info.inc"
       ;
-   static const uint32_t feedback_unscaled_frag[] =
-#include "shaders_vulkan/prebuilt/feedback.unscaled.frag.inc"
-      ;
    static const ShaderModuleInfo feedback_unscaled_frag_info =
 #include "shaders_vulkan/prebuilt/feedback.unscaled.frag.info.inc"
-      ;
-   static const uint32_t feedback_flat_frag[] =
-#include "shaders_vulkan/prebuilt/feedback.flat.frag.inc"
       ;
    static const ShaderModuleInfo feedback_flat_frag_info =
 #include "shaders_vulkan/prebuilt/feedback.flat.frag.info.inc"
       ;
 
-   static const uint32_t feedback_msaa_frag[] =
-#include "shaders_vulkan/prebuilt/feedback.msaa.frag.inc"
-      ;
    static const ShaderModuleInfo feedback_msaa_frag_info =
 #include "shaders_vulkan/prebuilt/feedback.msaa.frag.info.inc"
-      ;
-   static const uint32_t feedback_msaa_resolved_frag[] =
-#include "shaders_vulkan/prebuilt/feedback.msaa.resolved.frag.inc"
       ;
    static const ShaderModuleInfo feedback_msaa_resolved_frag_info =
 #include "shaders_vulkan/prebuilt/feedback.msaa.resolved.frag.info.inc"
       ;
-   static const uint32_t feedback_msaa_unscaled_frag[] =
-#include "shaders_vulkan/prebuilt/feedback.msaa.unscaled.frag.inc"
-      ;
    static const ShaderModuleInfo feedback_msaa_unscaled_frag_info =
 #include "shaders_vulkan/prebuilt/feedback.msaa.unscaled.frag.info.inc"
-      ;
-   static const uint32_t feedback_msaa_flat_frag[] =
-#include "shaders_vulkan/prebuilt/feedback.msaa.flat.frag.inc"
       ;
    static const ShaderModuleInfo feedback_msaa_flat_frag_info =
 #include "shaders_vulkan/prebuilt/feedback.msaa.flat.frag.info.inc"
       ;
 
-   static const uint32_t mipmap_vert[] =
-#include "shaders_vulkan/prebuilt/mipmap.vert.inc"
-      ;
    static const ShaderModuleInfo mipmap_vert_info =
 #include "shaders_vulkan/prebuilt/mipmap.vert.info.inc"
-      ;
-   static const uint32_t mipmap_shifted_vert[] =
-#include "shaders_vulkan/prebuilt/mipmap.shifted.vert.inc"
       ;
    static const ShaderModuleInfo mipmap_shifted_vert_info =
 #include "shaders_vulkan/prebuilt/mipmap.shifted.vert.info.inc"
       ;
-   static const uint32_t mipmap_energy_first_frag[] =
-#include "shaders_vulkan/prebuilt/mipmap.energy.first.frag.inc"
-      ;
    static const ShaderModuleInfo mipmap_energy_first_frag_info =
 #include "shaders_vulkan/prebuilt/mipmap.energy.first.frag.info.inc"
       ;
-   static const uint32_t mipmap_resolve_frag[] =
-#include "shaders_vulkan/prebuilt/mipmap.resolve.frag.inc"
-      ;
    static const ShaderModuleInfo mipmap_resolve_frag_info =
 #include "shaders_vulkan/prebuilt/mipmap.resolve.frag.info.inc"
-      ;
-   static const uint32_t hdr_mipmap_resolve_frag[] =
-#include "shaders_vulkan/prebuilt/hdr.mipmap.resolve.frag.inc"
       ;
    static const ShaderModuleInfo hdr_mipmap_resolve_frag_info =
 #include "shaders_vulkan/prebuilt/hdr.mipmap.resolve.frag.info.inc"
       ;
 
-   static const uint32_t analog_vert[] =
-#include "shaders_vulkan/prebuilt/analog.vert.inc"
-   ;
    static const ShaderModuleInfo analog_vert_info =
 #include "shaders_vulkan/prebuilt/analog.vert.info.inc"
-   ;
-   static const uint32_t analog_downsample_frag[] =
-#include "shaders_vulkan/prebuilt/analog.downsample.frag.inc"
    ;
    static const ShaderModuleInfo analog_downsample_frag_info =
 #include "shaders_vulkan/prebuilt/analog.downsample.frag.info.inc"
    ;
-   static const uint32_t analog_encode_frag[] =
-#include "shaders_vulkan/prebuilt/analog.encode.frag.inc"
-   ;
    static const ShaderModuleInfo analog_encode_frag_info =
 #include "shaders_vulkan/prebuilt/analog.encode.frag.info.inc"
-   ;
-   static const uint32_t analog_encode_pal_frag[] =
-#include "shaders_vulkan/prebuilt/analog.encode.pal.frag.inc"
    ;
    static const ShaderModuleInfo analog_encode_pal_frag_info =
 #include "shaders_vulkan/prebuilt/analog.encode.pal.frag.info.inc"
    ;
-   static const uint32_t analog_comb_frag[] =
-#include "shaders_vulkan/prebuilt/analog.comb.frag.inc"
-   ;
    static const ShaderModuleInfo analog_comb_frag_info =
 #include "shaders_vulkan/prebuilt/analog.comb.frag.info.inc"
-   ;
-   static const uint32_t analog_comb_pal_frag[] =
-#include "shaders_vulkan/prebuilt/analog.comb.pal.frag.inc"
    ;
    static const ShaderModuleInfo analog_comb_pal_frag_info =
 #include "shaders_vulkan/prebuilt/analog.comb.pal.frag.info.inc"
    ;
-   static const uint32_t analog_demod_frag[] =
-#include "shaders_vulkan/prebuilt/analog.demod.frag.inc"
-   ;
    static const ShaderModuleInfo analog_demod_frag_info =
 #include "shaders_vulkan/prebuilt/analog.demod.frag.info.inc"
-   ;
-   static const uint32_t analog_demod_pal_frag[] =
-#include "shaders_vulkan/prebuilt/analog.demod.pal.frag.inc"
    ;
    static const ShaderModuleInfo analog_demod_pal_frag_info =
 #include "shaders_vulkan/prebuilt/analog.demod.pal.frag.info.inc"
    ;
-   static const uint32_t analog_notch_comp[] =
-#include "shaders_vulkan/prebuilt/analog.notch.comp.inc"
-   ;
    static const ShaderModuleInfo analog_notch_comp_info =
 #include "shaders_vulkan/prebuilt/analog.notch.comp.info.inc"
-   ;
-   static const uint32_t analog_notch_pal_comp[] =
-#include "shaders_vulkan/prebuilt/analog.notch.pal.comp.inc"
    ;
    static const ShaderModuleInfo analog_notch_pal_comp_info =
 #include "shaders_vulkan/prebuilt/analog.notch.pal.comp.info.inc"
    ;
-   static const uint32_t analog_rgb_frag[] =
-#include "shaders_vulkan/prebuilt/analog.rgb.frag.inc"
-   ;
    static const ShaderModuleInfo analog_rgb_frag_info =
 #include "shaders_vulkan/prebuilt/analog.rgb.frag.info.inc"
-   ;
-   static const uint32_t analog_rgb_pal_frag[] =
-#include "shaders_vulkan/prebuilt/analog.rgb.pal.frag.inc"
    ;
    static const ShaderModuleInfo analog_rgb_pal_frag_info =
 #include "shaders_vulkan/prebuilt/analog.rgb.pal.frag.info.inc"
    ;
-   static const uint32_t analog_resolve_frag[] =
-#include "shaders_vulkan/prebuilt/analog.resolve.frag.inc"
-   ;
    static const ShaderModuleInfo analog_resolve_frag_info =
 #include "shaders_vulkan/prebuilt/analog.resolve.frag.info.inc"
-   ;
-   static const uint32_t analog_resolve_hdr_frag[] =
-#include "shaders_vulkan/prebuilt/analog.resolve.hdr.frag.inc"
    ;
    static const ShaderModuleInfo analog_resolve_hdr_frag_info =
 #include "shaders_vulkan/prebuilt/analog.resolve.hdr.frag.info.inc"
    ;
-   static const uint32_t hdr_bloom_bright_frag[] =
-#include "shaders_vulkan/prebuilt/hdr.bloom.bright.frag.inc"
-   ;
    static const ShaderModuleInfo hdr_bloom_bright_frag_info =
 #include "shaders_vulkan/prebuilt/hdr.bloom.bright.frag.info.inc"
-   ;
-   static const uint32_t hdr_bloom_blur_frag[] =
-#include "shaders_vulkan/prebuilt/hdr.bloom.blur.frag.inc"
    ;
    static const ShaderModuleInfo hdr_bloom_blur_frag_info =
 #include "shaders_vulkan/prebuilt/hdr.bloom.blur.frag.info.inc"
    ;
-   static const uint32_t hdr_bloom_down_frag[] =
-#include "shaders_vulkan/prebuilt/hdr.bloom.down.frag.inc"
-   ;
    static const ShaderModuleInfo hdr_bloom_down_frag_info =
 #include "shaders_vulkan/prebuilt/hdr.bloom.down.frag.info.inc"
-   ;
-   static const uint32_t hdr_bloom_down_karis_frag[] =
-#include "shaders_vulkan/prebuilt/hdr.bloom.down.karis.frag.inc"
    ;
    static const ShaderModuleInfo hdr_bloom_down_karis_frag_info =
 #include "shaders_vulkan/prebuilt/hdr.bloom.down.karis.frag.info.inc"
    ;
-   static const uint32_t hdr_bloom_up_frag[] =
-#include "shaders_vulkan/prebuilt/hdr.bloom.up.frag.inc"
-   ;
    static const ShaderModuleInfo hdr_bloom_up_frag_info =
 #include "shaders_vulkan/prebuilt/hdr.bloom.up.frag.info.inc"
-   ;
-   static const uint32_t hdr_post_frag[] =
-#include "shaders_vulkan/prebuilt/hdr.post.frag.inc"
    ;
    static const ShaderModuleInfo hdr_post_frag_info =
 #include "shaders_vulkan/prebuilt/hdr.post.frag.info.inc"
    ;
       ;
-   static const uint32_t mipmap_energy_frag[] =
-#include "shaders_vulkan/prebuilt/mipmap.energy.frag.inc"
-      ;
    static const ShaderModuleInfo mipmap_energy_frag_info =
 #include "shaders_vulkan/prebuilt/mipmap.energy.frag.info.inc"
-      ;
-   static const uint32_t mipmap_energy_blur_frag[] =
-#include "shaders_vulkan/prebuilt/mipmap.energy.blur.frag.inc"
       ;
    static const ShaderModuleInfo mipmap_energy_blur_frag_info =
 #include "shaders_vulkan/prebuilt/mipmap.energy.blur.frag.info.inc"
@@ -7930,42 +7698,42 @@ static void renderer_init_primitive_pipelines(Renderer *self)
 {
    if (self->msaa > 1 || self->scaling > 1)
    {
-      self->pipelines.flat = device_request_program_graphics_code(self->device, flat_vert, sizeof(flat_vert), &flat_vert_info, flat_frag, sizeof(flat_frag), &flat_frag_info);
-      self->pipelines.flat_floor = device_request_program_graphics_code(self->device, flat_vert, sizeof(flat_vert), &flat_vert_info, floor_frag, sizeof(floor_frag), &floor_frag_info);
-      self->pipelines.flat_ceiling = device_request_program_graphics_code(self->device, flat_vert, sizeof(flat_vert), &flat_vert_info, flat_ceiling_frag, sizeof(flat_ceiling_frag), &flat_ceiling_frag_info);
+      self->pipelines.flat = device_request_program_graphics_code(self->device, VK_SPIRV(flat_vert), VK_SPIRV_SIZE(flat_vert), &flat_vert_info, VK_SPIRV(flat_frag), VK_SPIRV_SIZE(flat_frag), &flat_frag_info);
+      self->pipelines.flat_floor = device_request_program_graphics_code(self->device, VK_SPIRV(flat_vert), VK_SPIRV_SIZE(flat_vert), &flat_vert_info, VK_SPIRV(floor_frag), VK_SPIRV_SIZE(floor_frag), &floor_frag_info);
+      self->pipelines.flat_ceiling = device_request_program_graphics_code(self->device, VK_SPIRV(flat_vert), VK_SPIRV_SIZE(flat_vert), &flat_vert_info, VK_SPIRV(flat_ceiling_frag), VK_SPIRV_SIZE(flat_ceiling_frag), &flat_ceiling_frag_info);
    }
    else
    {
-      self->pipelines.flat = device_request_program_graphics_code(self->device, flat_unscaled_vert, sizeof(flat_unscaled_vert), &flat_unscaled_vert_info, flat_frag, sizeof(flat_frag), &flat_frag_info);
-      self->pipelines.flat_floor = device_request_program_graphics_code(self->device, flat_unscaled_vert, sizeof(flat_unscaled_vert), &flat_unscaled_vert_info, floor_frag, sizeof(floor_frag), &floor_frag_info);
-      self->pipelines.flat_ceiling = device_request_program_graphics_code(self->device, flat_unscaled_vert, sizeof(flat_unscaled_vert), &flat_unscaled_vert_info, flat_ceiling_frag, sizeof(flat_ceiling_frag), &flat_ceiling_frag_info);
+      self->pipelines.flat = device_request_program_graphics_code(self->device, VK_SPIRV(flat_unscaled_vert), VK_SPIRV_SIZE(flat_unscaled_vert), &flat_unscaled_vert_info, VK_SPIRV(flat_frag), VK_SPIRV_SIZE(flat_frag), &flat_frag_info);
+      self->pipelines.flat_floor = device_request_program_graphics_code(self->device, VK_SPIRV(flat_unscaled_vert), VK_SPIRV_SIZE(flat_unscaled_vert), &flat_unscaled_vert_info, VK_SPIRV(floor_frag), VK_SPIRV_SIZE(floor_frag), &floor_frag_info);
+      self->pipelines.flat_ceiling = device_request_program_graphics_code(self->device, VK_SPIRV(flat_unscaled_vert), VK_SPIRV_SIZE(flat_unscaled_vert), &flat_unscaled_vert_info, VK_SPIRV(flat_ceiling_frag), VK_SPIRV_SIZE(flat_ceiling_frag), &flat_ceiling_frag_info);
    }
 
    if (self->msaa > 1)
    {
-      self->pipelines.textured_scaled = device_request_program_graphics_code(self->device, textured_vert, sizeof(textured_vert), &textured_vert_info,
-            self->scaling > 1 ? textured_frag : textured_msaa_frag,
-            self->scaling > 1 ? sizeof(textured_frag) : sizeof(textured_msaa_frag),
+      self->pipelines.textured_scaled = device_request_program_graphics_code(self->device, VK_SPIRV(textured_vert), VK_SPIRV_SIZE(textured_vert), &textured_vert_info,
+            self->scaling > 1 ? VK_SPIRV(textured_frag) : VK_SPIRV(textured_msaa_frag),
+            self->scaling > 1 ? VK_SPIRV_SIZE(textured_frag) : VK_SPIRV_SIZE(textured_msaa_frag),
             self->scaling > 1 ? &textured_frag_info : &textured_msaa_frag_info);
-      self->pipelines.textured_unscaled = device_request_program_graphics_code(self->device, textured_vert, sizeof(textured_vert), &textured_vert_info, textured_msaa_unscaled_frag, sizeof(textured_msaa_unscaled_frag), &textured_msaa_unscaled_frag_info);
-      self->pipelines.textured_ceiling_scaled = device_request_program_graphics_code(self->device, textured_vert, sizeof(textured_vert), &textured_vert_info, textured_ceiling_msaa_frag, sizeof(textured_ceiling_msaa_frag), &textured_ceiling_msaa_frag_info);
-      self->pipelines.textured_ceiling_unscaled = device_request_program_graphics_code(self->device, textured_vert, sizeof(textured_vert), &textured_vert_info, textured_ceiling_msaa_unscaled_frag, sizeof(textured_ceiling_msaa_unscaled_frag), &textured_ceiling_msaa_unscaled_frag_info);
+      self->pipelines.textured_unscaled = device_request_program_graphics_code(self->device, VK_SPIRV(textured_vert), VK_SPIRV_SIZE(textured_vert), &textured_vert_info, VK_SPIRV(textured_msaa_unscaled_frag), VK_SPIRV_SIZE(textured_msaa_unscaled_frag), &textured_msaa_unscaled_frag_info);
+      self->pipelines.textured_ceiling_scaled = device_request_program_graphics_code(self->device, VK_SPIRV(textured_vert), VK_SPIRV_SIZE(textured_vert), &textured_vert_info, VK_SPIRV(textured_ceiling_msaa_frag), VK_SPIRV_SIZE(textured_ceiling_msaa_frag), &textured_ceiling_msaa_frag_info);
+      self->pipelines.textured_ceiling_unscaled = device_request_program_graphics_code(self->device, VK_SPIRV(textured_vert), VK_SPIRV_SIZE(textured_vert), &textured_vert_info, VK_SPIRV(textured_ceiling_msaa_unscaled_frag), VK_SPIRV_SIZE(textured_ceiling_msaa_unscaled_frag), &textured_ceiling_msaa_unscaled_frag_info);
    }
    else
    {
       if (self->scaling > 1)
       {
-         self->pipelines.textured_scaled = device_request_program_graphics_code(self->device, textured_vert, sizeof(textured_vert), &textured_vert_info, textured_frag, sizeof(textured_frag), &textured_frag_info);
-         self->pipelines.textured_unscaled = device_request_program_graphics_code(self->device, textured_vert, sizeof(textured_vert), &textured_vert_info, textured_unscaled_frag, sizeof(textured_unscaled_frag), &textured_unscaled_frag_info);
-         self->pipelines.textured_ceiling_scaled = device_request_program_graphics_code(self->device, textured_vert, sizeof(textured_vert), &textured_vert_info, textured_ceiling_frag, sizeof(textured_ceiling_frag), &textured_ceiling_frag_info);
-         self->pipelines.textured_ceiling_unscaled = device_request_program_graphics_code(self->device, textured_vert, sizeof(textured_vert), &textured_vert_info, textured_ceiling_unscaled_frag, sizeof(textured_ceiling_unscaled_frag), &textured_ceiling_unscaled_frag_info);
+         self->pipelines.textured_scaled = device_request_program_graphics_code(self->device, VK_SPIRV(textured_vert), VK_SPIRV_SIZE(textured_vert), &textured_vert_info, VK_SPIRV(textured_frag), VK_SPIRV_SIZE(textured_frag), &textured_frag_info);
+         self->pipelines.textured_unscaled = device_request_program_graphics_code(self->device, VK_SPIRV(textured_vert), VK_SPIRV_SIZE(textured_vert), &textured_vert_info, VK_SPIRV(textured_unscaled_frag), VK_SPIRV_SIZE(textured_unscaled_frag), &textured_unscaled_frag_info);
+         self->pipelines.textured_ceiling_scaled = device_request_program_graphics_code(self->device, VK_SPIRV(textured_vert), VK_SPIRV_SIZE(textured_vert), &textured_vert_info, VK_SPIRV(textured_ceiling_frag), VK_SPIRV_SIZE(textured_ceiling_frag), &textured_ceiling_frag_info);
+         self->pipelines.textured_ceiling_unscaled = device_request_program_graphics_code(self->device, VK_SPIRV(textured_vert), VK_SPIRV_SIZE(textured_vert), &textured_vert_info, VK_SPIRV(textured_ceiling_unscaled_frag), VK_SPIRV_SIZE(textured_ceiling_unscaled_frag), &textured_ceiling_unscaled_frag_info);
       }
       else
       {
-         self->pipelines.textured_scaled = device_request_program_graphics_code(self->device, textured_unscaled_vert, sizeof(textured_unscaled_vert), &textured_unscaled_vert_info, textured_frag, sizeof(textured_frag), &textured_frag_info);
-         self->pipelines.textured_unscaled = device_request_program_graphics_code(self->device, textured_unscaled_vert, sizeof(textured_unscaled_vert), &textured_unscaled_vert_info, textured_unscaled_frag, sizeof(textured_unscaled_frag), &textured_unscaled_frag_info);
-         self->pipelines.textured_ceiling_scaled = device_request_program_graphics_code(self->device, textured_unscaled_vert, sizeof(textured_unscaled_vert), &textured_unscaled_vert_info, textured_ceiling_frag, sizeof(textured_ceiling_frag), &textured_ceiling_frag_info);
-         self->pipelines.textured_ceiling_unscaled = device_request_program_graphics_code(self->device, textured_unscaled_vert, sizeof(textured_unscaled_vert), &textured_unscaled_vert_info, textured_ceiling_unscaled_frag, sizeof(textured_ceiling_unscaled_frag), &textured_ceiling_unscaled_frag_info);
+         self->pipelines.textured_scaled = device_request_program_graphics_code(self->device, VK_SPIRV(textured_unscaled_vert), VK_SPIRV_SIZE(textured_unscaled_vert), &textured_unscaled_vert_info, VK_SPIRV(textured_frag), VK_SPIRV_SIZE(textured_frag), &textured_frag_info);
+         self->pipelines.textured_unscaled = device_request_program_graphics_code(self->device, VK_SPIRV(textured_unscaled_vert), VK_SPIRV_SIZE(textured_unscaled_vert), &textured_unscaled_vert_info, VK_SPIRV(textured_unscaled_frag), VK_SPIRV_SIZE(textured_unscaled_frag), &textured_unscaled_frag_info);
+         self->pipelines.textured_ceiling_scaled = device_request_program_graphics_code(self->device, VK_SPIRV(textured_unscaled_vert), VK_SPIRV_SIZE(textured_unscaled_vert), &textured_unscaled_vert_info, VK_SPIRV(textured_ceiling_frag), VK_SPIRV_SIZE(textured_ceiling_frag), &textured_ceiling_frag_info);
+         self->pipelines.textured_ceiling_unscaled = device_request_program_graphics_code(self->device, VK_SPIRV(textured_unscaled_vert), VK_SPIRV_SIZE(textured_unscaled_vert), &textured_unscaled_vert_info, VK_SPIRV(textured_ceiling_unscaled_frag), VK_SPIRV_SIZE(textured_ceiling_unscaled_frag), &textured_ceiling_unscaled_frag_info);
       }
    }
 }
@@ -7975,34 +7743,34 @@ static void renderer_init_primitive_feedback_pipelines(Renderer *self)
    /* TODO: The masked self->pipelines do not have filter options. */
    if (self->msaa > 1)
    {
-      self->pipelines.textured_masked_scaled = device_request_program_graphics_code(self->device, textured_vert, sizeof(textured_vert), &textured_vert_info,
-            self->scaling > 1 ? feedback_msaa_resolved_frag : feedback_msaa_frag,
-            self->scaling > 1 ? sizeof(feedback_msaa_resolved_frag) : sizeof(feedback_msaa_frag),
+      self->pipelines.textured_masked_scaled = device_request_program_graphics_code(self->device, VK_SPIRV(textured_vert), VK_SPIRV_SIZE(textured_vert), &textured_vert_info,
+            self->scaling > 1 ? VK_SPIRV(feedback_msaa_resolved_frag) : VK_SPIRV(feedback_msaa_frag),
+            self->scaling > 1 ? VK_SPIRV_SIZE(feedback_msaa_resolved_frag) : VK_SPIRV_SIZE(feedback_msaa_frag),
             self->scaling > 1 ? &feedback_msaa_resolved_frag_info : &feedback_msaa_frag_info);
-      self->pipelines.textured_masked_unscaled = device_request_program_graphics_code(self->device, textured_vert, sizeof(textured_vert), &textured_vert_info,
-            feedback_msaa_unscaled_frag, sizeof(feedback_msaa_unscaled_frag), &feedback_msaa_unscaled_frag_info);
-      self->pipelines.flat_masked = device_request_program_graphics_code(self->device, flat_vert, sizeof(flat_vert), &flat_vert_info,
-            feedback_msaa_flat_frag, sizeof(feedback_msaa_flat_frag), &feedback_msaa_flat_frag_info);
+      self->pipelines.textured_masked_unscaled = device_request_program_graphics_code(self->device, VK_SPIRV(textured_vert), VK_SPIRV_SIZE(textured_vert), &textured_vert_info,
+            VK_SPIRV(feedback_msaa_unscaled_frag), VK_SPIRV_SIZE(feedback_msaa_unscaled_frag), &feedback_msaa_unscaled_frag_info);
+      self->pipelines.flat_masked = device_request_program_graphics_code(self->device, VK_SPIRV(flat_vert), VK_SPIRV_SIZE(flat_vert), &flat_vert_info,
+            VK_SPIRV(feedback_msaa_flat_frag), VK_SPIRV_SIZE(feedback_msaa_flat_frag), &feedback_msaa_flat_frag_info);
    }
    else
    {
       if (self->scaling > 1)
       {
-         self->pipelines.flat_masked = device_request_program_graphics_code(self->device, flat_vert, sizeof(flat_vert), &flat_vert_info,
-               feedback_flat_frag, sizeof(feedback_flat_frag), &feedback_flat_frag_info);
-         self->pipelines.textured_masked_scaled = device_request_program_graphics_code(self->device, textured_vert, sizeof(textured_vert), &textured_vert_info,
-               feedback_frag, sizeof(feedback_frag), &feedback_frag_info);
-         self->pipelines.textured_masked_unscaled = device_request_program_graphics_code(self->device, textured_vert, sizeof(textured_vert), &textured_vert_info,
-               feedback_unscaled_frag, sizeof(feedback_unscaled_frag), &feedback_unscaled_frag_info);
+         self->pipelines.flat_masked = device_request_program_graphics_code(self->device, VK_SPIRV(flat_vert), VK_SPIRV_SIZE(flat_vert), &flat_vert_info,
+               VK_SPIRV(feedback_flat_frag), VK_SPIRV_SIZE(feedback_flat_frag), &feedback_flat_frag_info);
+         self->pipelines.textured_masked_scaled = device_request_program_graphics_code(self->device, VK_SPIRV(textured_vert), VK_SPIRV_SIZE(textured_vert), &textured_vert_info,
+               VK_SPIRV(feedback_frag), VK_SPIRV_SIZE(feedback_frag), &feedback_frag_info);
+         self->pipelines.textured_masked_unscaled = device_request_program_graphics_code(self->device, VK_SPIRV(textured_vert), VK_SPIRV_SIZE(textured_vert), &textured_vert_info,
+               VK_SPIRV(feedback_unscaled_frag), VK_SPIRV_SIZE(feedback_unscaled_frag), &feedback_unscaled_frag_info);
       }
       else
       {
-         self->pipelines.flat_masked = device_request_program_graphics_code(self->device, flat_unscaled_vert, sizeof(flat_unscaled_vert), &flat_unscaled_vert_info,
-               feedback_flat_frag, sizeof(feedback_flat_frag), &feedback_flat_frag_info);
-         self->pipelines.textured_masked_scaled = device_request_program_graphics_code(self->device, textured_unscaled_vert, sizeof(textured_unscaled_vert), &textured_unscaled_vert_info,
-               feedback_frag, sizeof(feedback_frag), &feedback_frag_info);
-         self->pipelines.textured_masked_unscaled = device_request_program_graphics_code(self->device, textured_unscaled_vert, sizeof(textured_unscaled_vert), &textured_unscaled_vert_info,
-               feedback_unscaled_frag, sizeof(feedback_unscaled_frag), &feedback_unscaled_frag_info);
+         self->pipelines.flat_masked = device_request_program_graphics_code(self->device, VK_SPIRV(flat_unscaled_vert), VK_SPIRV_SIZE(flat_unscaled_vert), &flat_unscaled_vert_info,
+               VK_SPIRV(feedback_flat_frag), VK_SPIRV_SIZE(feedback_flat_frag), &feedback_flat_frag_info);
+         self->pipelines.textured_masked_scaled = device_request_program_graphics_code(self->device, VK_SPIRV(textured_unscaled_vert), VK_SPIRV_SIZE(textured_unscaled_vert), &textured_unscaled_vert_info,
+               VK_SPIRV(feedback_frag), VK_SPIRV_SIZE(feedback_frag), &feedback_frag_info);
+         self->pipelines.textured_masked_unscaled = device_request_program_graphics_code(self->device, VK_SPIRV(textured_unscaled_vert), VK_SPIRV_SIZE(textured_unscaled_vert), &textured_unscaled_vert_info,
+               VK_SPIRV(feedback_unscaled_frag), VK_SPIRV_SIZE(feedback_unscaled_frag), &feedback_unscaled_frag_info);
       }
    }
 }
@@ -8010,46 +7778,46 @@ static void renderer_init_primitive_feedback_pipelines(Renderer *self)
 static void renderer_init_pipelines(Renderer *self)
 {
    if (self->msaa > 1)
-      self->pipelines.resolve_to_unscaled = device_request_program_compute_code(self->device, resolve_msaa_to_unscaled, sizeof(resolve_msaa_to_unscaled), &resolve_msaa_to_unscaled_info);
+      self->pipelines.resolve_to_unscaled = device_request_program_compute_code(self->device, VK_SPIRV(resolve_msaa_to_unscaled), VK_SPIRV_SIZE(resolve_msaa_to_unscaled), &resolve_msaa_to_unscaled_info);
    else
-      self->pipelines.resolve_to_unscaled = device_request_program_compute_code(self->device, resolve_to_unscaled, sizeof(resolve_to_unscaled), &resolve_to_unscaled_info);
+      self->pipelines.resolve_to_unscaled = device_request_program_compute_code(self->device, VK_SPIRV(resolve_to_unscaled), VK_SPIRV_SIZE(resolve_to_unscaled), &resolve_to_unscaled_info);
 
-   self->pipelines.msaa_resolve_weighted = device_request_program_compute_code(self->device, msaa_resolve_weighted_comp, sizeof(msaa_resolve_weighted_comp), &msaa_resolve_weighted_comp_info);
-   self->pipelines.msaa_resolve_weighted_sdr = device_request_program_compute_code(self->device, msaa_resolve_weighted_sdr_comp, sizeof(msaa_resolve_weighted_sdr_comp), &msaa_resolve_weighted_sdr_comp_info);
+   self->pipelines.msaa_resolve_weighted = device_request_program_compute_code(self->device, VK_SPIRV(msaa_resolve_weighted_comp), VK_SPIRV_SIZE(msaa_resolve_weighted_comp), &msaa_resolve_weighted_comp_info);
+   self->pipelines.msaa_resolve_weighted_sdr = device_request_program_compute_code(self->device, VK_SPIRV(msaa_resolve_weighted_sdr_comp), VK_SPIRV_SIZE(msaa_resolve_weighted_sdr_comp), &msaa_resolve_weighted_sdr_comp_info);
 
    self->pipelines.scaled_quad_blitter =
-      device_request_program_graphics_code(self->device, quad_vert, sizeof(quad_vert), &quad_vert_info, scaled_quad_frag, sizeof(scaled_quad_frag), &scaled_quad_frag_info);
+      device_request_program_graphics_code(self->device, VK_SPIRV(quad_vert), VK_SPIRV_SIZE(quad_vert), &quad_vert_info, VK_SPIRV(scaled_quad_frag), VK_SPIRV_SIZE(scaled_quad_frag), &scaled_quad_frag_info);
    self->pipelines.upscaler_motion =
-      device_request_program_graphics_code(self->device, upscaler_motion_vert, sizeof(upscaler_motion_vert), &upscaler_motion_vert_info,
-                                           upscaler_motion_frag, sizeof(upscaler_motion_frag), &upscaler_motion_frag_info);
+      device_request_program_graphics_code(self->device, VK_SPIRV(upscaler_motion_vert), VK_SPIRV_SIZE(upscaler_motion_vert), &upscaler_motion_vert_info,
+                                           VK_SPIRV(upscaler_motion_frag), VK_SPIRV_SIZE(upscaler_motion_frag), &upscaler_motion_frag_info);
    self->pipelines.bpp24_quad_blitter =
-      device_request_program_graphics_code(self->device, quad_vert, sizeof(quad_vert), &quad_vert_info, bpp24_quad_frag, sizeof(bpp24_quad_frag), &bpp24_quad_frag_info);
+      device_request_program_graphics_code(self->device, VK_SPIRV(quad_vert), VK_SPIRV_SIZE(quad_vert), &quad_vert_info, VK_SPIRV(bpp24_quad_frag), VK_SPIRV_SIZE(bpp24_quad_frag), &bpp24_quad_frag_info);
    self->pipelines.bpp24_yuv_quad_blitter =
-      device_request_program_graphics_code(self->device, quad_vert, sizeof(quad_vert), &quad_vert_info, bpp24_yuv_quad_frag, sizeof(bpp24_yuv_quad_frag), &bpp24_yuv_quad_frag_info);
+      device_request_program_graphics_code(self->device, VK_SPIRV(quad_vert), VK_SPIRV_SIZE(quad_vert), &quad_vert_info, VK_SPIRV(bpp24_yuv_quad_frag), VK_SPIRV_SIZE(bpp24_yuv_quad_frag), &bpp24_yuv_quad_frag_info);
    self->pipelines.unscaled_quad_blitter =
-      device_request_program_graphics_code(self->device, quad_vert, sizeof(quad_vert), &quad_vert_info, unscaled_quad_frag, sizeof(unscaled_quad_frag), &unscaled_quad_frag_info);
+      device_request_program_graphics_code(self->device, VK_SPIRV(quad_vert), VK_SPIRV_SIZE(quad_vert), &quad_vert_info, VK_SPIRV(unscaled_quad_frag), VK_SPIRV_SIZE(unscaled_quad_frag), &unscaled_quad_frag_info);
 
    self->pipelines.hdr_scaled_quad_blitter =
-      device_request_program_graphics_code(self->device, quad_vert, sizeof(quad_vert), &quad_vert_info, hdr_scaled_quad_frag, sizeof(hdr_scaled_quad_frag), &hdr_scaled_quad_frag_info);
+      device_request_program_graphics_code(self->device, VK_SPIRV(quad_vert), VK_SPIRV_SIZE(quad_vert), &quad_vert_info, VK_SPIRV(hdr_scaled_quad_frag), VK_SPIRV_SIZE(hdr_scaled_quad_frag), &hdr_scaled_quad_frag_info);
    self->pipelines.hdr_unscaled_quad_blitter =
-      device_request_program_graphics_code(self->device, quad_vert, sizeof(quad_vert), &quad_vert_info, hdr_unscaled_quad_frag, sizeof(hdr_unscaled_quad_frag), &hdr_unscaled_quad_frag_info);
+      device_request_program_graphics_code(self->device, VK_SPIRV(quad_vert), VK_SPIRV_SIZE(quad_vert), &quad_vert_info, VK_SPIRV(hdr_unscaled_quad_frag), VK_SPIRV_SIZE(hdr_unscaled_quad_frag), &hdr_unscaled_quad_frag_info);
    self->pipelines.hdr_bpp24_quad_blitter =
-      device_request_program_graphics_code(self->device, quad_vert, sizeof(quad_vert), &quad_vert_info, hdr_bpp24_quad_frag, sizeof(hdr_bpp24_quad_frag), &hdr_bpp24_quad_frag_info);
+      device_request_program_graphics_code(self->device, VK_SPIRV(quad_vert), VK_SPIRV_SIZE(quad_vert), &quad_vert_info, VK_SPIRV(hdr_bpp24_quad_frag), VK_SPIRV_SIZE(hdr_bpp24_quad_frag), &hdr_bpp24_quad_frag_info);
    self->pipelines.hdr_bpp24_yuv_quad_blitter =
-      device_request_program_graphics_code(self->device, quad_vert, sizeof(quad_vert), &quad_vert_info, hdr_bpp24_yuv_quad_frag, sizeof(hdr_bpp24_yuv_quad_frag), &hdr_bpp24_yuv_quad_frag_info);
+      device_request_program_graphics_code(self->device, VK_SPIRV(quad_vert), VK_SPIRV_SIZE(quad_vert), &quad_vert_info, VK_SPIRV(hdr_bpp24_yuv_quad_frag), VK_SPIRV_SIZE(hdr_bpp24_yuv_quad_frag), &hdr_bpp24_yuv_quad_frag_info);
 
    self->pipelines.reduce_cached_color = device_request_program_compute_code(self->device,
-         reduce_cached_color_comp, sizeof(reduce_cached_color_comp), &reduce_cached_color_comp_info);
-   self->pipelines.copy_to_vram = device_request_program_compute_code(self->device, copy_vram_comp, sizeof(copy_vram_comp), &copy_vram_comp_info);
-   self->pipelines.copy_to_vram_masked = device_request_program_compute_code(self->device, copy_vram_masked_comp, sizeof(copy_vram_masked_comp), &copy_vram_masked_comp_info);
-   self->pipelines.readback_pack = device_request_program_compute_code(self->device, readback_pack_comp, sizeof(readback_pack_comp), &readback_pack_comp_info);
+         VK_SPIRV(reduce_cached_color_comp), VK_SPIRV_SIZE(reduce_cached_color_comp), &reduce_cached_color_comp_info);
+   self->pipelines.copy_to_vram = device_request_program_compute_code(self->device, VK_SPIRV(copy_vram_comp), VK_SPIRV_SIZE(copy_vram_comp), &copy_vram_comp_info);
+   self->pipelines.copy_to_vram_masked = device_request_program_compute_code(self->device, VK_SPIRV(copy_vram_masked_comp), VK_SPIRV_SIZE(copy_vram_masked_comp), &copy_vram_masked_comp_info);
+   self->pipelines.readback_pack = device_request_program_compute_code(self->device, VK_SPIRV(readback_pack_comp), VK_SPIRV_SIZE(readback_pack_comp), &readback_pack_comp_info);
 
    /* Select the 16F storage program twin when the scaled framebuffer is
     * R16F (see scaled_fb_format); the rgba8 program otherwise. One
     * decision per program at build time, so the dispatch sites are
     * unchanged. */
 #define SSP_FB16 (self->scaled_fb_format == VK_FORMAT_R16G16B16A16_SFLOAT)
-#define SSP(a) device_request_program_compute_code(self->device, SSP_FB16 ? a##_hdr16 : a, SSP_FB16 ? sizeof(a##_hdr16) : sizeof(a), SSP_FB16 ? &a##_hdr16##_info : &a##_info)
+#define SSP(a) device_request_program_compute_code(self->device, SSP_FB16 ? VK_SPIRV(a##_hdr16) : VK_SPIRV(a), SSP_FB16 ? VK_SPIRV_SIZE(a##_hdr16) : VK_SPIRV_SIZE(a), SSP_FB16 ? &a##_hdr16##_info : &a##_info)
 
    if (self->msaa > 1)
    {
@@ -8081,64 +7849,64 @@ static void renderer_init_pipelines(Renderer *self)
 #undef SSP
 #undef SSP_FB16
 
-   self->pipelines.blit_vram_unscaled = device_request_program_compute_code(self->device, blit_vram_unscaled_comp, sizeof(blit_vram_unscaled_comp), &blit_vram_unscaled_comp_info);
+   self->pipelines.blit_vram_unscaled = device_request_program_compute_code(self->device, VK_SPIRV(blit_vram_unscaled_comp), VK_SPIRV_SIZE(blit_vram_unscaled_comp), &blit_vram_unscaled_comp_info);
    self->pipelines.blit_vram_unscaled_masked =
-      device_request_program_compute_code(self->device, blit_vram_unscaled_masked_comp, sizeof(blit_vram_unscaled_masked_comp), &blit_vram_unscaled_masked_comp_info);
+      device_request_program_compute_code(self->device, VK_SPIRV(blit_vram_unscaled_masked_comp), VK_SPIRV_SIZE(blit_vram_unscaled_masked_comp), &blit_vram_unscaled_masked_comp_info);
    self->pipelines.blit_vram_cached_unscaled =
-      device_request_program_compute_code(self->device, blit_vram_cached_unscaled_comp, sizeof(blit_vram_cached_unscaled_comp), &blit_vram_cached_unscaled_comp_info);
+      device_request_program_compute_code(self->device, VK_SPIRV(blit_vram_cached_unscaled_comp), VK_SPIRV_SIZE(blit_vram_cached_unscaled_comp), &blit_vram_cached_unscaled_comp_info);
    self->pipelines.blit_vram_cached_unscaled_masked =
-      device_request_program_compute_code(self->device, blit_vram_cached_unscaled_masked_comp, sizeof(blit_vram_cached_unscaled_masked_comp), &blit_vram_cached_unscaled_masked_comp_info);
+      device_request_program_compute_code(self->device, VK_SPIRV(blit_vram_cached_unscaled_masked_comp), VK_SPIRV_SIZE(blit_vram_cached_unscaled_masked_comp), &blit_vram_cached_unscaled_masked_comp_info);
 
    self->pipelines.mipmap_resolve =
-      device_request_program_graphics_code(self->device, mipmap_vert, sizeof(mipmap_vert), &mipmap_vert_info, mipmap_resolve_frag, sizeof(mipmap_resolve_frag), &mipmap_resolve_frag_info);
+      device_request_program_graphics_code(self->device, VK_SPIRV(mipmap_vert), VK_SPIRV_SIZE(mipmap_vert), &mipmap_vert_info, VK_SPIRV(mipmap_resolve_frag), VK_SPIRV_SIZE(mipmap_resolve_frag), &mipmap_resolve_frag_info);
    self->pipelines.hdr_mipmap_resolve =
-      device_request_program_graphics_code(self->device, mipmap_vert, sizeof(mipmap_vert), &mipmap_vert_info, hdr_mipmap_resolve_frag, sizeof(hdr_mipmap_resolve_frag), &hdr_mipmap_resolve_frag_info);
+      device_request_program_graphics_code(self->device, VK_SPIRV(mipmap_vert), VK_SPIRV_SIZE(mipmap_vert), &mipmap_vert_info, VK_SPIRV(hdr_mipmap_resolve_frag), VK_SPIRV_SIZE(hdr_mipmap_resolve_frag), &hdr_mipmap_resolve_frag_info);
 
    self->pipelines.analog_downsample =
-      device_request_program_graphics_code(self->device, analog_vert, sizeof(analog_vert), &analog_vert_info, analog_downsample_frag, sizeof(analog_downsample_frag), &analog_downsample_frag_info);
+      device_request_program_graphics_code(self->device, VK_SPIRV(analog_vert), VK_SPIRV_SIZE(analog_vert), &analog_vert_info, VK_SPIRV(analog_downsample_frag), VK_SPIRV_SIZE(analog_downsample_frag), &analog_downsample_frag_info);
    self->pipelines.analog_encode =
-      device_request_program_graphics_code(self->device, analog_vert, sizeof(analog_vert), &analog_vert_info, analog_encode_frag, sizeof(analog_encode_frag), &analog_encode_frag_info);
+      device_request_program_graphics_code(self->device, VK_SPIRV(analog_vert), VK_SPIRV_SIZE(analog_vert), &analog_vert_info, VK_SPIRV(analog_encode_frag), VK_SPIRV_SIZE(analog_encode_frag), &analog_encode_frag_info);
    self->pipelines.analog_encode_pal =
-      device_request_program_graphics_code(self->device, analog_vert, sizeof(analog_vert), &analog_vert_info, analog_encode_pal_frag, sizeof(analog_encode_pal_frag), &analog_encode_pal_frag_info);
+      device_request_program_graphics_code(self->device, VK_SPIRV(analog_vert), VK_SPIRV_SIZE(analog_vert), &analog_vert_info, VK_SPIRV(analog_encode_pal_frag), VK_SPIRV_SIZE(analog_encode_pal_frag), &analog_encode_pal_frag_info);
    self->pipelines.analog_comb =
-      device_request_program_graphics_code(self->device, analog_vert, sizeof(analog_vert), &analog_vert_info, analog_comb_frag, sizeof(analog_comb_frag), &analog_comb_frag_info);
+      device_request_program_graphics_code(self->device, VK_SPIRV(analog_vert), VK_SPIRV_SIZE(analog_vert), &analog_vert_info, VK_SPIRV(analog_comb_frag), VK_SPIRV_SIZE(analog_comb_frag), &analog_comb_frag_info);
    self->pipelines.analog_comb_pal =
-      device_request_program_graphics_code(self->device, analog_vert, sizeof(analog_vert), &analog_vert_info, analog_comb_pal_frag, sizeof(analog_comb_pal_frag), &analog_comb_pal_frag_info);
+      device_request_program_graphics_code(self->device, VK_SPIRV(analog_vert), VK_SPIRV_SIZE(analog_vert), &analog_vert_info, VK_SPIRV(analog_comb_pal_frag), VK_SPIRV_SIZE(analog_comb_pal_frag), &analog_comb_pal_frag_info);
    self->pipelines.analog_demod =
-      device_request_program_graphics_code(self->device, analog_vert, sizeof(analog_vert), &analog_vert_info, analog_demod_frag, sizeof(analog_demod_frag), &analog_demod_frag_info);
+      device_request_program_graphics_code(self->device, VK_SPIRV(analog_vert), VK_SPIRV_SIZE(analog_vert), &analog_vert_info, VK_SPIRV(analog_demod_frag), VK_SPIRV_SIZE(analog_demod_frag), &analog_demod_frag_info);
    self->pipelines.analog_demod_pal =
-      device_request_program_graphics_code(self->device, analog_vert, sizeof(analog_vert), &analog_vert_info, analog_demod_pal_frag, sizeof(analog_demod_pal_frag), &analog_demod_pal_frag_info);
+      device_request_program_graphics_code(self->device, VK_SPIRV(analog_vert), VK_SPIRV_SIZE(analog_vert), &analog_vert_info, VK_SPIRV(analog_demod_pal_frag), VK_SPIRV_SIZE(analog_demod_pal_frag), &analog_demod_pal_frag_info);
    self->pipelines.analog_notch =
-      device_request_program_compute_code(self->device, analog_notch_comp, sizeof(analog_notch_comp), &analog_notch_comp_info);
+      device_request_program_compute_code(self->device, VK_SPIRV(analog_notch_comp), VK_SPIRV_SIZE(analog_notch_comp), &analog_notch_comp_info);
    self->pipelines.analog_notch_pal =
-      device_request_program_compute_code(self->device, analog_notch_pal_comp, sizeof(analog_notch_pal_comp), &analog_notch_pal_comp_info);
+      device_request_program_compute_code(self->device, VK_SPIRV(analog_notch_pal_comp), VK_SPIRV_SIZE(analog_notch_pal_comp), &analog_notch_pal_comp_info);
    self->pipelines.analog_rgb =
-      device_request_program_graphics_code(self->device, analog_vert, sizeof(analog_vert), &analog_vert_info, analog_rgb_frag, sizeof(analog_rgb_frag), &analog_rgb_frag_info);
+      device_request_program_graphics_code(self->device, VK_SPIRV(analog_vert), VK_SPIRV_SIZE(analog_vert), &analog_vert_info, VK_SPIRV(analog_rgb_frag), VK_SPIRV_SIZE(analog_rgb_frag), &analog_rgb_frag_info);
    self->pipelines.analog_rgb_pal =
-      device_request_program_graphics_code(self->device, analog_vert, sizeof(analog_vert), &analog_vert_info, analog_rgb_pal_frag, sizeof(analog_rgb_pal_frag), &analog_rgb_pal_frag_info);
+      device_request_program_graphics_code(self->device, VK_SPIRV(analog_vert), VK_SPIRV_SIZE(analog_vert), &analog_vert_info, VK_SPIRV(analog_rgb_pal_frag), VK_SPIRV_SIZE(analog_rgb_pal_frag), &analog_rgb_pal_frag_info);
    self->pipelines.analog_resolve =
-      device_request_program_graphics_code(self->device, analog_vert, sizeof(analog_vert), &analog_vert_info, analog_resolve_frag, sizeof(analog_resolve_frag), &analog_resolve_frag_info);
+      device_request_program_graphics_code(self->device, VK_SPIRV(analog_vert), VK_SPIRV_SIZE(analog_vert), &analog_vert_info, VK_SPIRV(analog_resolve_frag), VK_SPIRV_SIZE(analog_resolve_frag), &analog_resolve_frag_info);
    self->pipelines.analog_resolve_hdr =
-      device_request_program_graphics_code(self->device, analog_vert, sizeof(analog_vert), &analog_vert_info, analog_resolve_hdr_frag, sizeof(analog_resolve_hdr_frag), &analog_resolve_hdr_frag_info);
+      device_request_program_graphics_code(self->device, VK_SPIRV(analog_vert), VK_SPIRV_SIZE(analog_vert), &analog_vert_info, VK_SPIRV(analog_resolve_hdr_frag), VK_SPIRV_SIZE(analog_resolve_hdr_frag), &analog_resolve_hdr_frag_info);
    self->pipelines.hdr_bloom_bright =
-      device_request_program_graphics_code(self->device, analog_vert, sizeof(analog_vert), &analog_vert_info, hdr_bloom_bright_frag, sizeof(hdr_bloom_bright_frag), &hdr_bloom_bright_frag_info);
+      device_request_program_graphics_code(self->device, VK_SPIRV(analog_vert), VK_SPIRV_SIZE(analog_vert), &analog_vert_info, VK_SPIRV(hdr_bloom_bright_frag), VK_SPIRV_SIZE(hdr_bloom_bright_frag), &hdr_bloom_bright_frag_info);
    self->pipelines.hdr_bloom_blur =
-      device_request_program_graphics_code(self->device, analog_vert, sizeof(analog_vert), &analog_vert_info, hdr_bloom_blur_frag, sizeof(hdr_bloom_blur_frag), &hdr_bloom_blur_frag_info);
+      device_request_program_graphics_code(self->device, VK_SPIRV(analog_vert), VK_SPIRV_SIZE(analog_vert), &analog_vert_info, VK_SPIRV(hdr_bloom_blur_frag), VK_SPIRV_SIZE(hdr_bloom_blur_frag), &hdr_bloom_blur_frag_info);
    self->pipelines.hdr_bloom_down =
-      device_request_program_graphics_code(self->device, analog_vert, sizeof(analog_vert), &analog_vert_info, hdr_bloom_down_frag, sizeof(hdr_bloom_down_frag), &hdr_bloom_down_frag_info);
+      device_request_program_graphics_code(self->device, VK_SPIRV(analog_vert), VK_SPIRV_SIZE(analog_vert), &analog_vert_info, VK_SPIRV(hdr_bloom_down_frag), VK_SPIRV_SIZE(hdr_bloom_down_frag), &hdr_bloom_down_frag_info);
    self->pipelines.hdr_bloom_down_karis =
-      device_request_program_graphics_code(self->device, analog_vert, sizeof(analog_vert), &analog_vert_info, hdr_bloom_down_karis_frag, sizeof(hdr_bloom_down_karis_frag), &hdr_bloom_down_karis_frag_info);
+      device_request_program_graphics_code(self->device, VK_SPIRV(analog_vert), VK_SPIRV_SIZE(analog_vert), &analog_vert_info, VK_SPIRV(hdr_bloom_down_karis_frag), VK_SPIRV_SIZE(hdr_bloom_down_karis_frag), &hdr_bloom_down_karis_frag_info);
    self->pipelines.hdr_bloom_up =
-      device_request_program_graphics_code(self->device, analog_vert, sizeof(analog_vert), &analog_vert_info, hdr_bloom_up_frag, sizeof(hdr_bloom_up_frag), &hdr_bloom_up_frag_info);
+      device_request_program_graphics_code(self->device, VK_SPIRV(analog_vert), VK_SPIRV_SIZE(analog_vert), &analog_vert_info, VK_SPIRV(hdr_bloom_up_frag), VK_SPIRV_SIZE(hdr_bloom_up_frag), &hdr_bloom_up_frag_info);
    self->pipelines.hdr_post =
-      device_request_program_graphics_code(self->device, analog_vert, sizeof(analog_vert), &analog_vert_info, hdr_post_frag, sizeof(hdr_post_frag), &hdr_post_frag_info);
+      device_request_program_graphics_code(self->device, VK_SPIRV(analog_vert), VK_SPIRV_SIZE(analog_vert), &analog_vert_info, VK_SPIRV(hdr_post_frag), VK_SPIRV_SIZE(hdr_post_frag), &hdr_post_frag_info);
 
-   self->pipelines.mipmap_energy = device_request_program_graphics_code(self->device, mipmap_shifted_vert, sizeof(mipmap_shifted_vert), &mipmap_shifted_vert_info,
-         mipmap_energy_frag, sizeof(mipmap_energy_frag), &mipmap_energy_frag_info);
-   self->pipelines.mipmap_energy_first = device_request_program_graphics_code(self->device, mipmap_shifted_vert, sizeof(mipmap_shifted_vert), &mipmap_shifted_vert_info,
-         mipmap_energy_first_frag, sizeof(mipmap_energy_first_frag), &mipmap_energy_first_frag_info);
-   self->pipelines.mipmap_energy_blur = device_request_program_graphics_code(self->device, mipmap_shifted_vert, sizeof(mipmap_shifted_vert), &mipmap_shifted_vert_info,
-         mipmap_energy_blur_frag, sizeof(mipmap_energy_blur_frag), &mipmap_energy_blur_frag_info);
+   self->pipelines.mipmap_energy = device_request_program_graphics_code(self->device, VK_SPIRV(mipmap_shifted_vert), VK_SPIRV_SIZE(mipmap_shifted_vert), &mipmap_shifted_vert_info,
+         VK_SPIRV(mipmap_energy_frag), VK_SPIRV_SIZE(mipmap_energy_frag), &mipmap_energy_frag_info);
+   self->pipelines.mipmap_energy_first = device_request_program_graphics_code(self->device, VK_SPIRV(mipmap_shifted_vert), VK_SPIRV_SIZE(mipmap_shifted_vert), &mipmap_shifted_vert_info,
+         VK_SPIRV(mipmap_energy_first_frag), VK_SPIRV_SIZE(mipmap_energy_first_frag), &mipmap_energy_first_frag_info);
+   self->pipelines.mipmap_energy_blur = device_request_program_graphics_code(self->device, VK_SPIRV(mipmap_shifted_vert), VK_SPIRV_SIZE(mipmap_shifted_vert), &mipmap_shifted_vert_info,
+         VK_SPIRV(mipmap_energy_blur_frag), VK_SPIRV_SIZE(mipmap_energy_blur_frag), &mipmap_energy_blur_frag_info);
 
    renderer_init_primitive_pipelines(self);
    renderer_init_primitive_feedback_pipelines(self);
@@ -24432,6 +24200,9 @@ static bool libretro_create_device2(
 
 bool rhi_vulkan_open(bool is_pal)
 {
+   /* (the shader modules, before anything can build a pipeline) */
+   if (!vk_spirv_unpack())
+      return false;
    libretro_log   = log_cb;
    content_is_pal = is_pal;
    psx_gpu_vulkan_scale = 1;
