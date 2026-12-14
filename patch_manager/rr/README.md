@@ -224,6 +224,29 @@ Check each address on its own.
   open-loop list of inputs does not replay the same drive: steer from
   the game's state instead.
 
+## Graphics Enhancements at the race's start, every version
+
+The course's map (RRA_COURSE, which CellZone reads the cells' zones
+from) is 0 until the race's tick 300, then 1 for the first three
+courses and 2 for the fourth (RRA_COURSE_SEL < 3), set in the race's
+handler. Map 0's zones reach less far: with the stock game too, the far
+course before the camera at the start (the overpass beside the
+signal) shows only once the map changes, some seconds after GO. The
+cells further out are now taken from the race's map from the start
+(rr_gfx_cells sets the word for its walk and puts the game's back
+after); the game's own cells are its own, as ever. The zones' caches
+are worked out again when the map changes, the key with its low bit
+set so a key kept by an older build in a savestate is not taken.
+
+Ridge Racer Revolution (slus00214/rrr_gfx.c) has it the other way: its
+map is 1 from the start in some modes and 0 from a few seconds in
+(0x80023c98), and its walk takes 0 throughout. Its word is 0x801f9a7c;
+the walk read 0x80209a7c before, so its zones' cache was never worked
+out again, and the tunnel past the start showed late.
+
+Checked from two savestates taken at the start, standing still: the far course is there
+from the countdown on, with no jump when the game's map changes.
+
 ## RR30's Graphics Enhancements and Geometry Correction
 
 RR30's routines are recompiled, so the words differ where the logic does

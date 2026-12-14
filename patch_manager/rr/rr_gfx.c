@@ -298,8 +298,10 @@ static void rr_gfx_make_zmap(void)
    for (y = 0; y < 32; y++)
       for (x = 0; x < 32; x++)
          rr_gfx.zmap[y][x] = (u8)CellZone(x, y);
-   rr_gfx.zmap_map = ZMAP(COURSE);
+   rr_gfx.zmap_map = ZMAP(COURSE) | 1u;
    rr_gfx.cand_ok  = 0;
+   /* the zones' test again too: a zone of one map is not the other's */
+   rr_gfx.zok_zones = -1;
 }
 
 /* The fan's cells for the camera's cell and sixteenth that are on the
@@ -354,12 +356,19 @@ static void rr_gfx_make_cand(const s16 *blocks, s32 cx, s32 cy, u32 d,
 void rr_gfx_cells(void)
 {
    const s16 *blocks;
-   s32 yaw, cx, cy, zone, zones, reach;
+   s32 yaw, cx, cy, zone, zones, reach, course;
    u32 d, i;
    s32 *e, v[3];
 
    CellsDraw();
    FREE   = 1;
+   /* Until the race's tick 300 the game's course map is 0, whose zones
+    * reach less far: the start's view would show the far course only from
+    * then on. The cells further out are taken from the map the race goes
+    * on with, the game's own word put back after */
+   course = COURSE;
+   if (!course)
+      COURSE = *(const s16 *)RRA_COURSE_SEL < 3 ? 1 : 2;
    blocks = BLOCKS;
    yaw    = CAM_YAW;
    d      = (u32)((yaw < 0 ? yaw + 0xff : yaw) >> 8) & 15u;
@@ -370,7 +379,9 @@ void rr_gfx_cells(void)
    reach  = (s32)rr_gfx.reach;
    if (!rr_gfx.made)
       rr_gfx_make_fan();
-   if (rr_gfx.zmap_map != ZMAP(COURSE))
+   /* the key is the map's word with its low bit set, which a key kept by
+    * an older build (in a savestate) never has */
+   if (rr_gfx.zmap_map != (ZMAP(COURSE) | 1u))
       rr_gfx_make_zmap();
    if (zone != rr_gfx.zok_zone || zones != rr_gfx.zok_zones
          || reach != rr_gfx.zok_reach)
@@ -412,6 +423,7 @@ void rr_gfx_cells(void)
       rr_gfx_rotate(VIEW, v, e);
       e[3] = block;
    }
+   COURSE = course;
    FREE = 0;
 }
 

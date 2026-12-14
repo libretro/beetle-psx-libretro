@@ -103,6 +103,10 @@
 #define RRA_SPAN4            0x8006f824
 #define RRA_VIEWS16          0x800b98f8
 #define RRA_COURSE           0x8006f664
+/* The course chosen (16 bits): the race's course map is 1 for the first
+ * three, 2 for the fourth, set at the race's tick 300 (the map before is 0,
+ * whose zones reach less far) */
+#define RRA_COURSE_SEL       0x8006f5ac
 #define RRA_ZONES            0x80066198
 #define RRA_FAN              0x8004cbac
 #define RRA_GAL              0x00000000

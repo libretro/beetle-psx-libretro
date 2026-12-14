@@ -61,7 +61,9 @@ typedef unsigned char u8;
 #define CAM_Z       (*(s32 *)0x801de368)
 #define CAM_YAW     (*(s32 *)0x801de374)
 #define VIEW        ((s16 *)0x801f9a5c)
-#define COURSE      (*(s32 *)0x80209a7c)
+/* the course's map: 1 from the race's start in some of its modes, 0 from
+ * its tick 0x80023c98 sets it on, and for the race after */
+#define COURSE      (*(s32 *)0x801f9a7c)
 #define COURSES     (*(u32 *)0x801dd79c)
 #define BLOCKS      (*(const s16 **)0x801de23c)
 #define ROWS        (*(u32 **)0x801de2c0)
@@ -239,8 +241,10 @@ static void rrr_gfx_make_zmap(void)
    for (y = 0; y < 32; y++)
       for (x = 0; x < 32; x++)
          rrr_gfx.zmap[y][x] = (u8)CellZone(x, y);
-   rrr_gfx.zmap_map = rrr_gfx_map();
+   rrr_gfx.zmap_map = rrr_gfx_map() | 1u;
    rrr_gfx.cand_ok  = 0;
+   /* the zones' test again too: a zone of one map is not the other's */
+   rrr_gfx.zok_zones = -1;
 }
 
 /* The fan's cells for the camera's cell and sixteenth that are on the
@@ -312,12 +316,18 @@ void rrr_gfx_cells(s32 near, s32 far)
 {
    const s16 *blocks;
    u32 *rows;
-   s32 yaw, cx, cy, zone, zones, reach;
+   s32 yaw, cx, cy, zone, zones, reach, course;
    u32 d, i;
    s32 v[3], p[3];
 
    CellsMake(near, far);
    FREE   = 1;
+   /* The start's map (1) reaches less far than the race's (0), which the
+    * game sets a few seconds into the race: the cells further out are
+    * taken from the race's from the start, the game's word put back
+    * after */
+   course = COURSE;
+   COURSE = 0;
    blocks = BLOCKS;
    rows   = ROWS;
    yaw    = CAM_YAW;
@@ -336,7 +346,9 @@ void rrr_gfx_cells(s32 near, s32 far)
       rrr_gfx.game_rows[i] = rows[i];
       rrr_gfx.more_rows[i] = 0;
    }
-   if (rrr_gfx.zmap_map != rrr_gfx_map())
+   /* the key is the map's word with its low bit set, which a key kept by
+    * an older build (in a savestate) never has */
+   if (rrr_gfx.zmap_map != (rrr_gfx_map() | 1u))
       rrr_gfx_make_zmap();
    if (zone != rrr_gfx.zok_zone || zones != rrr_gfx.zok_zones
          || reach != rrr_gfx.zok_reach)
@@ -380,6 +392,7 @@ void rrr_gfx_cells(s32 near, s32 far)
       e[2] = p[2];
       e[3] = block;
    }
+   COURSE = course;
    FREE = 0;
 }
 
