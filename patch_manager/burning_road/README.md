@@ -57,8 +57,15 @@ and ADDIU/ORI not based on $sp/$fp). Then:
   function, and every function itself matched 64/64;
 - the draw-OT and draw-primitive callers were listed in every version:
   Europe has exactly the USA's; Japan has two more direct
-  draw-primitive callers (0x80031d88, 0x80041788), its own text, which
-  the patch leaves alone;
+  draw-primitive callers (0x80031d88, 0x80041788), which the patch
+  leaves alone. Each draws one black quad over the whole screen (0,0 to
+  321,257) and then a link cable message with the game's text routine:
+  "LINK CABLE IS / DISCONNECTED / RECONNECT IT" from the menus (routine
+  0x80031cec, seven callers) and "CONNECTION LOST / PLEASE CHECK YOUR
+  LINK CABLE / ..." from a race (routine 0x800416ec). Both need a link
+  session that has dropped; with no second console Link Mode returns to
+  the main menu without showing either, so Widescreen has nothing to
+  narrow there;
 - data addresses were read back out of the matched LUI/ADDIU pairs.
   Europe's lie 0x240 below the USA's, Japan's 0x1668 above. The second
   ordering table follows the first by 0x1770 entries (0x5dc0 bytes) in
