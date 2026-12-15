@@ -4953,6 +4953,91 @@ static void stock_reanchor(struct core *c, const char *cue)
    opt_value = NULL;
 }
 
+/* A display moved while the console's own field is in its vertical
+ * blank (tools/patch_manager/flip_test.S): at a setting of more pictures
+ * than fields the scan has shown the first lines of its picture by then,
+ * which the console's beam has not, so they are the moved display's too:
+ * every picture the frontend gets is one buffer's alone, red or green
+ * whole, as with the patch off */
+static const uint32_t flip_program[] = {
+   0x3C081F80u, 0x3C0A8000u, 0xAD001074u, 0x34020100u, 0xAD021114u, 0xAD001814u,
+   0x3C020800u, 0x34420001u, 0xAD021814u, 0x3C020500u, 0xAD021814u, 0x3C0206C6u,
+   0x34420260u, 0xAD021814u, 0x3C020704u, 0x34420010u, 0xAD021814u, 0x3C020300u,
+   0xAD021814u, 0x3C020200u, 0x344200FFu, 0xAD021810u, 0xAD001810u, 0x3C0200F0u,
+   0x34420140u, 0xAD021810u, 0x3C020200u, 0x3442FF00u, 0xAD021810u, 0x3C0300F0u,
+   0xAD031810u, 0x3C0200F0u, 0x34420140u, 0xAD021810u, 0x00008025u, 0x00008825u,
+   0x3C120500u, 0x8D021070u, 0x00000000u, 0x30420001u, 0x1040FFFCu, 0x00000000u,
+   0x2402FFFEu, 0xAD021070u, 0x8D041110u, 0x00000000u, 0x8D021110u, 0x00000000u,
+   0x00441023u, 0x3042FFFFu, 0x2C420010u, 0x1440FFFAu, 0x00000000u, 0x26310001u,
+   0xAD510400u, 0x8D420420u, 0x00000000u, 0x14400003u, 0x00000000u, 0x3C020800u,
+   0x34420001u, 0xAD021814u, 0x3A1000F0u, 0x00101280u, 0x00521025u, 0x1000FFE3u,
+   0xAD021814u, 0x00000000u,
+};
+
+/* a PAL console's display mode for the program, after its first run */
+static void stock_flip_mode(struct core *c, int pal)
+{
+   uint8_t *wram = (uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   c->run();
+   if (wram && pal)
+      wr32(wram, 0x420, 0x08000009u);
+}
+
+static void stock_flip_disc(struct core *c, const char *cue, int pal,
+      const char *value)
+{
+   unsigned long whole = 0;
+   unsigned i, shown = 0, torn = 0, red = 0, green = 0;
+
+   opt_value = value;
+   if (!load(c, cue))
+   {
+      check(0, "the display moved in the vertical blank: the disc loads");
+      return;
+   }
+   stock_flip_mode(c, pal);
+   for (i = 0; i < 40; i++)
+      c->run();
+   for (i = 0; i < 240; i++)
+   {
+      c->run();
+      if (pic_colour != 0xF80000u && pic_colour != 0x00F800u)
+         continue;
+      if (pic_colour == 0x00F800u)
+         green++;
+      else
+         red++;
+      shown++;
+      if (pic_pixels > whole)
+         whole = pic_pixels;
+   }
+   unload(c);
+   /* the same again, each picture against the whole one's count */
+   if (load(c, cue))
+   {
+      stock_flip_mode(c, pal);
+      for (i = 0; i < 40; i++)
+         c->run();
+      for (i = 0; i < 240; i++)
+      {
+         c->run();
+         if (pic_colour != 0xF80000u && pic_colour != 0x00F800u)
+            continue;
+         if (pic_pixels != whole)
+            torn++;
+      }
+      unload(c);
+   }
+   if (getenv("PM_VERBOSE"))
+      printf("  flip %s: %u pictures (%u red, %u green), %u not whole,"
+            " %lu pixels, last %06x\n", value ? value : "off", shown, red,
+            green, torn, whole, (unsigned)pic_colour);
+   check(shown > 100 && red && green,
+         "the display moved in the vertical blank: both buffers are shown");
+   check(!torn, "each picture is one buffer's alone, its first lines too");
+   opt_value = NULL;
+}
+
 static int stock_mode(const char *core_path, const char *dynarec)
 {
    core_handle_t h = CORE_OPEN(core_path);
@@ -4982,6 +5067,20 @@ static int stock_mode(const char *core_path, const char *dynarec)
    stock_disc(&c, "pm_lane.cue", 0, 0x08000024u);
    stock_disc(&c, "pm_lane_pal.cue", 1, 0x08000008u);
    stock_disc(&c, "pm_lane_pal.cue", 1, 0x0800002Cu);
+   if (!write_bios(flip_program,
+            sizeof(flip_program) / sizeof(flip_program[0]))
+         || !write_bios_as("scph5502.bin", flip_program,
+            sizeof(flip_program) / sizeof(flip_program[0])))
+   {
+      printf("FAIL: cannot write the BIOS\n");
+      return 1;
+   }
+   stock_flip_disc(&c, "pm_lane.cue", 0, NULL);
+   stock_flip_disc(&c, "pm_lane.cue", 0, "119.65");
+   stock_flip_disc(&c, "pm_lane.cue", 0, "120");
+   stock_flip_disc(&c, "pm_lane_pal.cue", 1, NULL);
+   stock_flip_disc(&c, "pm_lane_pal.cue", 1, "119.65");
+   stock_flip_disc(&c, "pm_lane_pal.cue", 1, "120");
    if (!write_bios(stock_irq_program,
             sizeof(stock_irq_program) / sizeof(stock_irq_program[0]))
          || !write_bios_as("scph5502.bin", stock_irq_program,

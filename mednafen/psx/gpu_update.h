@@ -172,6 +172,15 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
                   GPU.field = 0;
             }
 
+            /* a present's scan begins: in the console's vertical blank
+             * or not */
+            if (GPU_UPDATE_STOCK && GPU.scanline == 0)
+            {
+               gpu_stock_nlines     = 0;
+               gpu_stock_line_blank = gpu_stock.on && gpu_stock.in_vblank;
+               gpu_stock_latched    = false;
+            }
+
             if(GPU.scanline == 0)
             {
                assert(GPU.sl_zero_reached == false);
@@ -411,6 +420,20 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
                   int32_t udx_end     = dx_end   * GPU.upscale_factor;
                   int32_t ufb_x       = fb_x     * GPU.upscale_factor;
 
+                  /* the rest of a present that began before the console's
+                   * vertical blank: the display start the console's field
+                   * had */
+                  if (     GPU_UPDATE_STOCK && gpu_stock_latched
+                        && !gpu_stock_line_blank && gpu_stock.in_vblank
+                        && !(GPU.DisplayMode & DISP_RGB24))
+                  {
+                     y      = (y + gpu_stock_latch_y - GPU.DisplayFB_YStart)
+                        & 0x1FF;
+                     ufb_x += ((int32_t)gpu_stock_latch_x
+                           - (int32_t)GPU.DisplayFB_XStart) * 2
+                        * (int32_t)GPU.upscale_factor;
+                  }
+
                   /* The loan is as wide as line 0 was last frame. */
                   if (     dest_line == 0
                         && GPU.espec->loan
@@ -516,6 +539,28 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
                         l->fb_x      = (int16_t)fb_x;
                         l->rgb24     = (GPU.DisplayMode & DISP_RGB24) != 0;
                         l->slot      = picture;
+                     }
+
+                     /* A line the console's beam has not reached: a
+                      * display start set before it does is the line's */
+                     if (GPU_UPDATE_STOCK && gpu_stock.on && !picture)
+                     {
+                        if (     !gpu_stock.in_vblank
+                              || (GPU.DisplayMode & DISP_RGB24))
+                           gpu_stock_nlines = 0;
+                        if (     gpu_stock.in_vblank && gpu_stock_line_blank
+                              && !(GPU.DisplayMode & DISP_RGB24)
+                              && gpu_stock_nlines < GPU_DEST_LINE_MAX)
+                        {
+                           gpu_stock_line_t *sl =
+                              &gpu_stock_line[gpu_stock_nlines++];
+                           sl->dest_line = dest_line;
+                           sl->y         = y;
+                           sl->udx_start = udx_start;
+                           sl->udx_end   = udx_end;
+                           sl->udmw      = udmw;
+                           sl->ufb_x     = ufb_x;
+                        }
                      }
 
                      /* With the GPU thread running, it scans the line

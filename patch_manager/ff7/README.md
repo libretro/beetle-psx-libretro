@@ -1264,13 +1264,10 @@ at 0x800A4728 (orig 0x0C028F96). 60 Hz module: a tick is a field.
   changed. Every stock picture is among the pictures at 50 and 100 on the
   PAL disc (300 of 300). Firing (mini_jet_b.st, lightrec, 120): the target
   plane and the beams move at every picture.
-- Open: at 120 on the NTSC-U disc, while the ride's tick ends in a field's
-  second present, a one-pixel star (a shaded triangle) in the top three
-  lines of the game's own picture shows one tick late (228 of 300 stock
-  pictures exact; the rest differ by one or two such pixels). The RAM is
-  the same as off at every wait and VRAM is put back, so it lies in the
-  scan of the display, not in the game's state; with the pictures between
-  built but not drawn, or none built, all 300 are exact.
+- The game's own pictures at 120 on the NTSC-U disc: 300 of 300 stock
+  pictures are among them. Before the core's fix for a display moved in
+  the console's vertical blank (9.3) 228 were, the others differing in
+  lines 0 to 4 (the scan at 120 has shown them when the game flips).
 
 ### 8.7 Submarine (MINI/SUBMAR.BIN)
 
@@ -1308,9 +1305,8 @@ A tick is two fields (30 pictures a second at the console's rate).
   vblanks off; NTSC-U 198 in 200 at 60, 396 in 400 at 120; PAL 199 in 200 at
   50, 399 in 400 at 100. The RAM at the end the same as off but for the two
   site words. Every stock picture is among the pictures at 50 and 100 on the
-  PAL disc (200 of 200) and at 60 on the NTSC-U disc (199 of 200); at 120 on
-  the NTSC-U disc 178 of 200, the others differing in lines 0 to 4 only (as
-  the coaster's, 8.6).
+  PAL disc (200 of 200) and on the NTSC-U disc at 60 and 120 (199 of 200:
+  the run's first picture, before the two runs meet).
 
 ## 9. Core-side findings
 
@@ -1356,6 +1352,7 @@ every patch off the processor runs the plain paths).
 | Scan off the console's grid | a state loaded half a field off the console's grid stayed so at 59.83 | ce5e176f "the scan goes back on the console's grid after a load or a setting change" (GPU_StockReanchor, requested at load with GPUSTOCK and at presents/fields change), f8e2e2db | stock_reanchor |
 | Non-aligned picture rectangles | ov_fill_row | fixed in the overlay (024e77d9) | picture |
 | Free sections across the library's DrawSync(0) | idle-and-check never ended in the old free mode | free sections never wait for interrupts (2.7) | free |
+| A display moved in the console's vertical blank | at more pictures than fields the scan of a present has shown its first lines before the console's beam reaches them; a game that flips late in its blank (the coaster, the submarine at 120 on the NTSC-U disc) had those lines from the other buffer, and on a PAL console the end of the present before took the new display start | the lines of a present that began in the console's blank are scanned again from a display start set in it; a present that began before it keeps the display start the blank began with (gpu.c, gpu_update.h) | stock: tools/patch_manager/flip_test.S |
 
 ### 9.4 Timing exactness at stock time
 
@@ -1697,7 +1694,6 @@ Interpolated.
 | Battle: unpaired effect particles step at 15 fps; no Hermite for bones/places | open |
 | Battle host cost 3 to 6.6x stock | open |
 | Lightrec residue (kernel/exception area, sound driver blocks) in several lanes | known |
-| Coaster and submarine at 120 on the NTSC-U disc: after a picture between is drawn, the top lines (0 to 4) of some of the game's own pictures come out changed (8.6, 8.7); none on the PAL disc | open |
 | PAL minigames run on a PAL disc | built and unit-tested only (12.1) |
 | Japan and International | not looked at |
 | GL and Vulkan picture paths run on lavapipe only, not on real GPUs | open |

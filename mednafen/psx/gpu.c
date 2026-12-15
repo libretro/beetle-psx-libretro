@@ -1000,6 +1000,32 @@ static struct
    bool     on;
 } gpu_stock;
 
+/* The lines the scan has shown of a present that began in the console's
+ * own vertical blank, while that blank lasts: the console's beam has not
+ * reached them, so a display start the program sets in that blank is the
+ * one they show (gpu_stock_rescan) */
+typedef struct
+{
+   int32_t  dest_line;
+   uint32_t y;
+   int32_t  udx_start;
+   int32_t  udx_end;
+   uint32_t udmw;
+   int32_t  ufb_x;
+} gpu_stock_line_t;
+
+static gpu_stock_line_t gpu_stock_line[GPU_DEST_LINE_MAX];
+static unsigned         gpu_stock_nlines;
+static bool             gpu_stock_line_blank; /* the present began in it */
+/* The display start when the console's vertical blank began: what the
+ * rest of a present that began before it shows, the console having shown
+ * its field by then (a display start set in the blank is the next
+ * field's) */
+static bool             gpu_stock_latched;
+static uint32_t         gpu_stock_latch_x;
+static uint32_t         gpu_stock_latch_y;
+static void gpu_stock_rescan(uint32_t was_x, uint32_t was_y);
+
 void GPU_SetStockTime(bool on)
 {
    if (on == gpu_stock.on)
@@ -1187,11 +1213,17 @@ static void gpu_stock_line_end(const int32_t sys_timestamp)
          }
          gpu_stock.in_vblank = true;
          gpu_stock.y_offset  = 0;
+         gpu_stock_latched   = true;
+         gpu_stock_latch_x   = GPU.DisplayFB_XStart;
+         gpu_stock_latch_y   = GPU.DisplayFB_YStart;
          gpu_stock.readout   = (GPU.DisplayMode & 0x24) == 0x24
             ? !gpu_stock.field : 0;
       }
       if (gpu_stock.scanline == GPU.VertStart && gpu_stock.in_vblank)
+      {
          gpu_stock.in_vblank = false;
+         gpu_stock_nlines    = 0;
+      }
 
       IRQ_Assert(IRQ_VBLANK, gpu_stock.in_vblank);
       TIMER_SetVBlank(gpu_stock.in_vblank);
@@ -2075,11 +2107,17 @@ static INLINE void gpu_write(const int32_t timestamp, uint32_t A, uint32_t V,
             break;
 
          case 0x05:  /* Start of display area in framebuffer */
+         {
+            const uint32_t was_x = GPU.DisplayFB_XStart;
+            const uint32_t was_y = GPU.DisplayFB_YStart;
             GPU.DisplayFB_XStart = V & 0x3FE; /* Lower bit is apparently ignored. */
             GPU.DisplayFB_YStart = (V >> 10) & 0x1FF;
+            if (gpu_stock_nlines)
+               gpu_stock_rescan(was_x, was_y);
             GPU.display_change_count++;
             rhi_intf_set_vram_framebuffer_coords(GPU.DisplayFB_XStart, GPU.DisplayFB_YStart);
             break;
+         }
 
          case 0x06:  /* Horizontal display range */
             /* A new range is a new picture, even with VRAM unchanged */
@@ -2566,6 +2604,36 @@ static void gpu_scanout_line(const MDFN_Surface *surface, int32_t dest_line,
             surface->pixels + (size_t)row * surface->pitch32,
             rgb24, src, udx_start, udx_end, udmw, ufb_x, up,
             skip_margin);
+   }
+}
+
+/* The display start set while the console's field is in its vertical
+ * blank: the lines the scan has shown of this present again, from it */
+static void gpu_stock_rescan(uint32_t was_x, uint32_t was_y)
+{
+   const int32_t dx = ((int32_t)GPU.DisplayFB_XStart - (int32_t)was_x) * 2
+      * (int32_t)GPU.upscale_factor;
+   unsigned i;
+
+   if (     !gpu_stock.on || !gpu_stock.in_vblank || !GPU.surface
+         || !gpu_stock_line_blank
+         || rhi_intf_is_type() != RHI_SOFTWARE)
+   {
+      gpu_stock_nlines = 0;
+      return;
+   }
+   for (i = 0; i < gpu_stock_nlines; i++)
+   {
+      gpu_stock_line_t *l = &gpu_stock_line[i];
+      l->y      = (l->y + GPU.DisplayFB_YStart - was_y) & 0x1FF;
+      l->ufb_x += dx;
+      if (GPU.role == GPU_ROLE_FRONT)
+         gpu_thread_scanout(GPU.surface, l->dest_line, l->y, false, false,
+               l->udx_start, l->udx_end, l->udmw, l->ufb_x);
+      else
+         gpu_scanout_line(GPU.surface, l->dest_line, l->y, false, false,
+               l->udx_start, l->udx_end, l->udmw, l->ufb_x, GPU.vram,
+               GPU.upscale_factor);
    }
 }
 
