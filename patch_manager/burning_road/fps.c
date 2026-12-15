@@ -874,10 +874,20 @@ void br_build(void)
       GAME(BR_CLEAROTAGR, OT, OT_LEN, 0, 0);
       st.redraw   = 1;
       st.redraw_f = 4096u;
+      /* Graphics Enhancements' far track is left out of it: the tick's
+       * own picture is not shown while pictures between ticks are made
+       * (BR_GFX_COVER), so there is none to project it for */
+      V32(BR_GFX_SKIP) = 1;
       br_draw_tick();
+      V32(BR_GFX_SKIP) = 0;
       st.redraw   = 0;
    }
    FREE_RESTORE();
+   /* pictures made for the presents up to the next flip: the tick's own
+    * picture is not shown (Graphics Enhancements leaves its far track
+    * out of it) */
+   if (n)
+      V32(BR_GFX_COVER) = st.builds + 1u;
    br_estate_put();
    st.builds++;
 }

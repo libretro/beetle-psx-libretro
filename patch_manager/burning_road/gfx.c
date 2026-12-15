@@ -46,6 +46,10 @@ typedef int s32;
 typedef unsigned short u16;
 typedef short s16;
 
+/* Geometry Correction (Internal)'s factor for the depths projected
+ * (patch_manager.h): 2 while the view's depth is halved */
+#define GEOMETRY_SCALE (*(volatile u32 *)0x1f802070)
+
 #define V16(a)        (*(volatile s16 *)(a))
 #define V32(a)        (*(volatile u32 *)(a))
 #define S32(a)        (*(volatile s32 *)(a))
@@ -74,12 +78,21 @@ typedef char far_words_aligned[(FAR_WORDS & (FAR_WORDS - 1u)) == 0 ? 1 : -1];
 #define AREA_BYTES    (BR_GFX_RING_BYTES / PLACES & ~15u)
 #define OT_SECOND     (BR_GFX_OT_FIRST + 4u * (OT_LAST + 1u))
 
-/* a block past this far in front (its centre less its radius), or all
- * nearer than BR_GFX_NEAR_ALL, has nothing of its own past the game's */
-#define FAR_MOST      100000
-#define NEAR_ALL      40000
+/* A block is drawn here when some face of it can be in the far table:
+ * its vertices' depths (the view's depth of its place, and at most its
+ * reach more or less, its vertices' farthest from its place) reach from
+ * NEAR_DEPTH to FAR_DEPTH. A face is taken from an average depth of about
+ * 45,936 (BR_GFX_NEAR at the game's 8 a bucket) to one of about 111,400
+ * (BR_GFX_FAR_N buckets of 64 on); each with a margin for the view's
+ * halved row's rounding */
+#define NEAR_DEPTH    45700
+#define FAR_DEPTH     111700
 
-#define GFX_MADE      (0x47460000u ^ DRAWER_WORDS ^ (BR_GFX_WATCH_N << 12))
+/* the blocks' bounds, worked out once for a track (block_bound) */
+#define REACH_MOST    1024u
+#define REACH         ((s16 *)BR_GFX_REACH)
+
+#define GFX_MADE      (0x47470000u ^ DRAWER_WORDS ^ (BR_GFX_WATCH_N << 12))
 
 typedef void (*drawer_t)(u32);
 #define COPY          ((u32 *)BR_GFX_COPY)
@@ -95,6 +108,11 @@ struct br_gfx
    u32 blocks;
    u32 blocks_lists;
    u32 blocks_table;
+   /* the block table the bounds (REACH) were worked out for */
+   u32 bounds_table;
+   /* FPS Unlock's count of ticks it made pictures for (BR_GFX_COVER), as
+    * the race's last pass saw it */
+   u32 cover_seen;
    /* the drawer's words the other patches write, as the copy has them */
    u32 watch[BR_GFX_WATCH_N];
    /* what is put back */
@@ -180,7 +198,9 @@ static int copy_current(void)
    return 1;
 }
 
-/* the blocks the cells' lists name: one past the highest */
+static void block_bound(u32 rec, s16 *out);
+
+/* the blocks the cells' lists name: one past the highest, and their reach */
 static void count_blocks(void)
 {
    const u32 *cells = (const u32 *)V32(BR_GFX_CELL_LISTS);
@@ -204,6 +224,15 @@ static void count_blocks(void)
             most = (u32)at[k] + 1;
    }
    g->blocks = most;
+   g->bounds_table = 0;
+}
+
+static void make_bounds(void)
+{
+   u32 table = V32(BR_GFX_BLOCK_TABLE), base = V32(BR_GFX_BLOCK_BASE), b;
+   for (b = 0; b < g->blocks && b < REACH_MOST; b++)
+      block_bound(base + ((V32(table + 4 * b) >> 2) << 2), &REACH[4 * b]);
+   g->bounds_table = table;
 }
 
 /* the depth row of a matrix (its shorts 6..8) halved, rounding */
@@ -263,14 +292,69 @@ static void keep_ram(int back)
    }
 }
 
-/* how far in front of the camera a block's centre is, along the view's
- * level heading (the yaw matrix's depth row, as the game's drawer tests
- * it) */
-static s32 block_depth(u32 rec)
+/* a block's bound (REACH, 4 halfwords a block): the middle of its
+ * vertices' box (shorts at +28, 8 bytes each, +24 of them), from its
+ * place, and the farthest of them from that middle, rounded up */
+static void block_bound(u32 rec, s16 *out)
 {
-   s32 dx = (S32(rec + 12) - S32(BR_GFX_CAM_X)) >> 2;
-   s32 dz = (S32(rec + 16) - S32(BR_GFX_CAM_Z)) >> 2;
-   return (dx * g->yaw[0] + dz * g->yaw[2]) >> 10;
+   u32 n = V32(rec + 24), k, most = 0, r = 0, step;
+   const s16 *v = (const s16 *)(rec + 28);
+   s32 lo[3] = {32767, 32767, 32767}, hi[3] = {-32768, -32768, -32768}, c[3];
+   out[3] = (s16)0x7fff;
+   out[0] = out[1] = out[2] = 0;
+   if (!n || n > 8192)
+      return;
+   for (k = 0; k < n; k++)
+   {
+      u32 i;
+      for (i = 0; i < 3; i++)
+      {
+         if (v[4 * k + i] < lo[i])
+            lo[i] = v[4 * k + i];
+         if (v[4 * k + i] > hi[i])
+            hi[i] = v[4 * k + i];
+      }
+   }
+   for (k = 0; k < 3; k++)
+      c[k] = (lo[k] + hi[k]) >> 1;
+   for (k = 0; k < n; k++, v += 4)
+   {
+      u32 x = (u32)(v[0] - c[0] < 0 ? c[0] - v[0] : v[0] - c[0]);
+      u32 y = (u32)(v[1] - c[1] < 0 ? c[1] - v[1] : v[1] - c[1]);
+      u32 z = (u32)(v[2] - c[2] < 0 ? c[2] - v[2] : v[2] - c[2]);
+      u32 d;
+      /* in 4ths, so three squares of up to 65535 fit */
+      x = (x + 3) >> 2;
+      y = (y + 3) >> 2;
+      z = (z + 3) >> 2;
+      d = x * x + y * y + z * z;
+      if (d > most)
+         most = d;
+   }
+   /* the root, rounded up */
+   for (step = 1u << 15; step; step >>= 1)
+      if ((r + step) * (r + step) <= most)
+         r += step;
+   if (r * r < most)
+      r++;
+   /* back from 4ths */
+   r *= 4;
+   if (r + 1 >= 0x7fff)
+      return;
+   out[0] = (s16)c[0];
+   out[1] = (s16)c[1];
+   out[2] = (s16)c[2];
+   out[3] = (s16)(r + 1);
+}
+
+/* the view's depth of a block's bound's middle (the view's row as the
+ * game has it, not yet halved: g->rot) */
+static s32 block_depth(u32 rec, const s16 *bound)
+{
+   s32 dx = (S32(rec + 0) + bound[0] - S32(BR_GFX_CAM_X)) >> 2;
+   s32 dy = (S32(rec + 4) + bound[1] - S32(BR_GFX_CAM_X + 4)) >> 2;
+   s32 dz = (S32(rec + 8) + bound[2] - S32(BR_GFX_CAM_Z)) >> 2;
+   return (dx * g->rot[0] + dy * g->rot[1] + dz * g->rot[2]) >> 10;
 }
 
 /* gfx.S's entries call it in a free section: fps 1 for FPS Unlock's
@@ -280,6 +364,21 @@ void br_gfx_far(u32 fps)
 {
    u32 *ot = (u32 *)V32(BR_GFX_OT_PTR), *far, b, used, h, k, place, area;
    u32 table, base;
+   /* What is not shown is not drawn. FPS Unlock's projection of the
+    * tick again, which only the tick's own picture needs (BR_GFX_SKIP);
+    * and the tick's own picture while FPS Unlock makes the pictures
+    * between ticks, which show in its place: its count of ticks it made
+    * pictures for (BR_GFX_COVER) has gone on since the race's last
+    * pass */
+   if (fps && V32(BR_GFX_SKIP))
+      return;
+   if (!fps)
+   {
+      u32 cover = V32(BR_GFX_COVER), seen = g->cover_seen;
+      g->cover_seen = cover;
+      if (cover != seen && g->made == GFX_MADE)
+         return;
+   }
    if (g->made != GFX_MADE)
    {
       make_copy();
@@ -293,6 +392,8 @@ void br_gfx_far(u32 fps)
       count_blocks();
    table = V32(BR_GFX_BLOCK_TABLE);
    base = V32(BR_GFX_BLOCK_BASE);
+   if (table && g->bounds_table != table)
+      make_bounds();
    if (!ot || !g->blocks || !table || !V32(BR_GFX_VEC_PTR)
          || !V32(BR_GFX_STRUCT_A) || !V32(BR_GFX_STRUCT_B))
       return;
@@ -302,6 +403,7 @@ void br_gfx_far(u32 fps)
    halve_row(BR_GFX_YAW, g->yaw);
    h = br_gfx_h_get();
    br_gfx_h_set(h >> 1);
+   GEOMETRY_SCALE = 2;
 
    /* a table: its end's tag (where it is linked out), then the buckets,
     * nearest first */
@@ -317,13 +419,17 @@ void br_gfx_far(u32 fps)
          && g->cursor + BR_GFX_BLOCK_MOST <= area + AREA_BYTES; b++)
    {
       u32 rec = base + ((V32(table + 4 * b) >> 2) << 2);
-      s32 z = block_depth(rec), r = S32(rec + 20);
-      if (z + r < NEAR_ALL || z - r > FAR_MOST)
-         continue;
+      if (b < REACH_MOST)
+      {
+         s32 z = block_depth(rec, &REACH[4 * b]), r = REACH[4 * b + 3];
+         if (z + r < NEAR_DEPTH || z - r > FAR_DEPTH)
+            continue;
+      }
       ((drawer_t)COPY)(b);
    }
    used = g->cursor - area;
 
+   GEOMETRY_SCALE = 1;
    restore_row(BR_GFX_YAW, g->yaw);
    restore_row(BR_GFX_VIEW_ROT, g->rot);
    br_gfx_gte_load(g->gte);

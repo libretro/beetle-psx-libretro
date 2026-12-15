@@ -379,6 +379,9 @@ extern "C" {
 #endif
 
 void     GPU_WriteDMA(uint32_t V, uint32_t addr);
+/* a word of a patch's own list in patch memory: its command takes none
+ * of the GPU's time */
+void     GPU_WriteDMAPatch(uint32_t V, uint32_t addr);
 void     GPU_BeginPGXPDepthGroup(void);
 uint32_t GPU_ReadDMA(void);
 bool     GPU_DMACanWrite(void);

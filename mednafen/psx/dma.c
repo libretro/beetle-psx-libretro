@@ -386,7 +386,12 @@ static INLINE void ChRW(const unsigned ch, const uint32_t CRModeCache, const uin
 
       case CH_GPU:
          if(CRModeCache & 0x1)
-            GPU_WriteDMA(*V, addr);
+         {
+            if(MDFN_UNLIKELY(addr & 0x800000) && PATCH_MEM_HAS(addr))
+               GPU_WriteDMAPatch(*V, addr);
+            else
+               GPU_WriteDMA(*V, addr);
+         }
          else
             *V = GPU_ReadDMA();
          break;

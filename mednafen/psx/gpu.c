@@ -1598,6 +1598,13 @@ static INLINE void gpu_run_command(PS_GPU *g, uint32_t cc, bool cont,
    gpu_dispatch_command(g, cc, cont, CB);
 }
 
+/* The FIFO's words that came from a patch's own list in patch memory
+ * (GPU_WriteDMAPatch), a bit for each of its places: a command they
+ * start takes none of the GPU's time, as the patch's DMA takes none
+ * (dma.c), so the game's own drawing keeps its time */
+static uint32_t gpu_fifo_patch;
+static bool gpu_fifo_patch_in;
+
 /* ov: the commands are a picture's, drawn into its overlay (free code
  * sends them, between SAVE and the picture's end). Inlined into each of
  * its two entries, so the GPU's own has nothing of the overlay's */
@@ -1612,6 +1619,7 @@ static INLINE void ProcessFIFO_T(uint32_t in_count, const bool ov)
 {
    uint32_t CB_local[0x10], InData;
    uint32_t *CB = CB_local;
+   int32_t patch_time;
    uint32_t *rec = NULL;
    unsigned i;
    unsigned command_len;
@@ -1699,6 +1707,10 @@ static INLINE void ProcessFIFO_T(uint32_t in_count, const bool ov)
    if(in_count < command_len)
       return;
 
+   /* a patch's command (gpu_fifo_patch): the time it takes is given back */
+   patch_time = (gpu_fifo_patch >> GPU_BlitterFIFO.read_pos) & 1u
+      ? GPU.DrawTimeAvail : INT32_MIN;
+
    /* The command's words go once from the FIFO to where they are run
     * from: the ring record the GPU thread runs them from too. */
    if (GPU.role == GPU_ROLE_FRONT)
@@ -1724,6 +1736,8 @@ static INLINE void ProcessFIFO_T(uint32_t in_count, const bool ov)
       gpu_ov_run_command(&GPU, cc, read_fifo, CB);
    else
       gpu_run_command(&GPU, cc, read_fifo, CB);
+   if (MDFN_UNLIKELY(patch_time != INT32_MIN))
+      GPU.DrawTimeAvail = patch_time;
 
    if (rec)
    {
@@ -2006,6 +2020,10 @@ static INLINE void GPU_WriteCB(uint32_t InData, uint32_t addr,
    }
    if ((InData >> 24) == 0x1F)
       GPU_Unlazy();
+   if (MDFN_UNLIKELY(gpu_fifo_patch_in))
+      gpu_fifo_patch |= 1u << GPU_BlitterFIFO.write_pos;
+   else
+      gpu_fifo_patch &= ~(1u << GPU_BlitterFIFO.write_pos);
    FastFIFO_Write(&GPU_BlitterFIFO, InData);
 
    if(GPU_BlitterFIFO.in_count && GPU.InCmd != INCMD_FBREAD)
@@ -2227,6 +2245,14 @@ void GPU_WriteDMA(uint32_t V, uint32_t addr)
 {
    GPU.idle_write_seen = true;
    GPU_WriteCB(V, addr, false);
+}
+
+/* A word of a patch's own list in patch memory (dma.c) */
+void GPU_WriteDMAPatch(uint32_t V, uint32_t addr)
+{
+   gpu_fifo_patch_in = true;
+   GPU_WriteDMA(V, addr);
+   gpu_fifo_patch_in = false;
 }
 
 /* A word of a free transfer's (dma.c): on the free lane */

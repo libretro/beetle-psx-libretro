@@ -39,6 +39,12 @@ FPS_TICK_LINES = 525
 GFX_STATE = 0x80860000
 GFX_STATE_WORDS = 256
 GFX_KEEP = 0x80860400
+# FPS Unlock's words for it: its count of ticks it made pictures for, and
+# 1 while it projects the tick again (gfx.c)
+GFX_COVER = 0x80860540
+GFX_SKIP = 0x80860544
+# the blocks' bounds (gfx.c), 4 halfwords each for 1024, after the ring
+GFX_REACH = 0x808f0000
 GFX_COPY = 0x80861000
 GFX_FAR = 0x80864000
 # buckets of a far table, which has its end's tag before them: 1024 words
@@ -882,7 +888,8 @@ def build_gfx(tool, tmp, v, draw2, watch):
             'BR_GFX_NEAR': GFX_NEAR, 'BR_GFX_FAR_N': GFX_FAR_N, 'BR_GFX_FAR': GFX_FAR,
             'BR_GFX_COPY': GFX_COPY, 'BR_GFX_RING': GFX_RING,
             'BR_GFX_RING_BYTES': GFX_RING_BYTES, 'BR_GFX_BLOCK_MOST': GFX_BLOCK_MOST,
-            'BR_GFX_WATCH_N': len(watch), 'BR_GFX_OT_FIRST': v['defs']['BR_OT_FIRST'],
+            'BR_GFX_WATCH_N': len(watch), 'BR_GFX_REACH': GFX_REACH,
+            'BR_GFX_COVER': GFX_COVER, 'BR_GFX_SKIP': GFX_SKIP, 'BR_GFX_OT_FIRST': v['defs']['BR_OT_FIRST'],
             # the block's place and what 0x8001808c makes of it: the
             # drawer's copy at xyz, the rotated place at xyz + 56
             'BR_GFX_XYZ': g['xyz'] - 8, 'BR_GFX_XYZ_WORDS': 20}
@@ -1115,6 +1122,7 @@ def main():
                    # Graphics Enhancements' site, its jal when the patch is
                    # in, and its entry for the pictures between ticks
                    'BR_GFX_SITE': v['gfx']['site'], 'BR_GFX_JAL': jal(GFX_CODE),
+                   'BR_GFX_COVER': GFX_COVER, 'BR_GFX_SKIP': GFX_SKIP,
                    'BR_GFX_FPS': GFX_CODE + 8})
         check(version, fd['BR_SYNC_SITE'], jal(fd['BR_DRAWSYNC']))
         check(version, fd['BR_COUNT_SITE'], jal(fd['BR_COUNT_DIGIT']))

@@ -780,8 +780,11 @@ site holds that jal. In a free section:
   patch memory. Of each face it keeps only what the game left out for
   its depth, from bucket 5,742 (one bucket of overlap, so a face the two
   round differently is drawn twice rather than not at all) out to twice
-  the game's distance. A block wholly nearer than 40,000 is passed over.
-  What the cells' lists leave out nearer, as hidden, stays out;
+  the game's distance. A block none of whose vertices can be that far
+  is passed over: its bound (the middle of its vertices' box and the
+  farthest of them from it, worked out once for a track) against the
+  view's depth row, pitch and all. What the cells' lists leave out
+  nearer, as hidden, stays out;
 - while the copy draws, the depth row of the view (`0x800c54e0`) and of
   the level heading's matrix is halved, and so is the GTE's H. H over
   depth is unchanged, so the projection and the depth cue (the far
@@ -849,16 +852,27 @@ in, param at +4), the entries' kept registers at 0x80860400, the copy at
 0x80870000, the code at 0x80870000, the three areas (149 KiB each) from
 0x80880000. The model stubs keep each routine's `$ra` at 0x80860500.
 
-The far table and the far primitives are in patch memory, which the
-console's DMA now reads at no time (`dma.c`), as a patch's code runs at
-no time. The GPU's own drawing time for them stays, in the game's
-picture: at the GPU's own clock that can make a tick late, and the race
-then goes otherwise from there on (a run from the menu with the throttle
-held parted from the same run without the patch within its first lap).
-So the value asks for a GPU clock of at least 4x (`gpu_shift` 2), as
-Wipeout's Graphics Enhancements does. At 4x a race goes as it goes
-without the patch at 4x; with the DMA's time charged, a run at 59.83
-parted from it even at 16x.
+The far table and the far primitives are in patch memory, and take none
+of the console's time: the DMA reads a list there at no time (`dma.c`),
+and a GPU command that comes from one is drawn at no time (`gpu.c`, a
+bit for each of the FIFO's places tells which words came from patch
+memory), as a patch's code runs at no time. With the GPU's time charged,
+a tick could end late at the GPU's own clock and the race went otherwise
+from there on; with it not, a race goes as it goes without the patch at
+the GPU's own clock, so the value asks for no GPU overclock.
+
+What is not shown is not drawn. With FPS Unlock making the pictures
+between ticks, every present shows one of them, and the tick's own
+picture (which the race still sends after its wait) is shown in none:
+FPS Unlock counts the ticks it made pictures for (`BR_GFX_COVER`), and
+while that count goes on the race's own pass leaves the far track out.
+FPS Unlock's projection of the tick again, which is for the tick's own
+picture alone (Geometry Correction's vertices for it), leaves it out too
+(`BR_GFX_SKIP`). That is two passes of the six a tick has at 120.
+
+While the copy draws, Geometry Correction (Internal) is told the depths
+are at half scale (`PATCH_MANAGER_GEOMETRY_SCALE_PORT`, 2, and 1 after),
+as Ridge Racer's far block does.
 
 The entries open the free section with their first word and close it
 with their last: free code outside a section still waits while the DMA
@@ -872,8 +886,15 @@ Checked (USA, from the menu: Championship, a car, a race):
 
 - the RAM every 400 frames over 6,000 at 59.83 and 12,000 at 120, from
   the menu into a race with the throttle held, with the patch on and off
-  at 4x: the same but for the words that link to the far tables and the
-  race site's jal;
+  at the GPU's own clock: the pass counter and the cars the same;
+- a whole race at 120 from the menu: FPS Unlock made 7,741 pictures in
+  2,000 ticks, none refused and none shown late, so the tick's own
+  picture was never shown;
+- the host's time (the software renderer, a race at 120, 1,200 frames):
+  the patch's own about 40% less than before the two passes were left
+  out; the far faces projected and not kept about 10% fewer with the
+  blocks' bounds, which also keep about 3% more of the faces the old
+  test (the level heading's depth, 40,000) left out;
 - the far track's primitives: at most 3.3 KiB a block and 69 KiB a
   picture on the first course;
 - pictures on Vulkan (lavapipe), all three versions: the road and the

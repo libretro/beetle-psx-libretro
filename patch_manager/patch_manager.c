@@ -1610,14 +1610,12 @@ BURNING_ROAD_WAITS(jp, JP)
    "Draws the track twice as far, so less of it appears from nowhere " \
    "ahead. What the game draws nearer is left as it is."
 
-/* The GPU draws the far track's faces in the game's own picture, in its
- * drawing time (their list in patch memory takes no DMA time: dma.c). At
- * the GPU's own clock that can make a tick late and the race goes
- * otherwise; at 4x a race goes as it goes without them at 4x */
-#define BR_GFX_GPU_SHIFT 2
-
+/* The far track's faces take none of the console's time: their list
+ * in patch memory none of the DMA's (dma.c) and their commands none of
+ * the GPU's (gpu.c), so a race goes as it goes without them at the
+ * GPU's own clock */
 static const patch_manager_value_t burning_road_gfx_values[] = {
-   {"enabled", "ON", 1, 0, 0, 0, BR_GFX_GPU_SHIFT, 0, 0}
+   {"enabled", "ON", 1, 0, 0, 0, 0, 0, 0}
 };
 
 #define BR_FPS_INFO \
