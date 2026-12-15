@@ -420,16 +420,19 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
                   int32_t udx_end     = dx_end   * GPU.upscale_factor;
                   int32_t ufb_x       = fb_x     * GPU.upscale_factor;
 
-                  /* the rest of a present that began before the console's
-                   * vertical blank: the display start the console's field
-                   * had */
+                  /* what the line is scanned from in VRAM: for the rest of
+                   * a present that began before the console's vertical
+                   * blank, the display start the console's field had (a
+                   * present is one field's picture or the next's, whole) */
+                  uint32_t vram_y   = y;
+                  int32_t  vram_fbx = ufb_x;
                   if (     GPU_UPDATE_STOCK && gpu_stock_latched
-                        && !gpu_stock_line_blank && gpu_stock.in_vblank
+                        && !gpu_stock_line_blank
                         && !(GPU.DisplayMode & DISP_RGB24))
                   {
-                     y      = (y + gpu_stock_latch_y - GPU.DisplayFB_YStart)
+                     vram_y    = (y + gpu_stock_latch_y - GPU.DisplayFB_YStart)
                         & 0x1FF;
-                     ufb_x += ((int32_t)gpu_stock_latch_x
+                     vram_fbx += ((int32_t)gpu_stock_latch_x
                            - (int32_t)GPU.DisplayFB_XStart) * 2
                         * (int32_t)GPU.upscale_factor;
                   }
@@ -568,13 +571,13 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
                      if (picture)
                         ;
                      else if (GPU.role == GPU_ROLE_FRONT)
-                        gpu_thread_scanout(GPU.surface, dest_line, y,
+                        gpu_thread_scanout(GPU.surface, dest_line, vram_y,
                               (GPU.DisplayMode & DISP_RGB24) != 0,
-                              skip_margin, udx_start, udx_end, udmw, ufb_x);
+                              skip_margin, udx_start, udx_end, udmw, vram_fbx);
                      else
-                        gpu_scanout_line(GPU.surface, dest_line, y,
+                        gpu_scanout_line(GPU.surface, dest_line, vram_y,
                               (GPU.DisplayMode & DISP_RGB24) != 0,
-                              skip_margin, udx_start, udx_end, udmw, ufb_x,
+                              skip_margin, udx_start, udx_end, udmw, vram_fbx,
                               GPU.vram, GPU.upscale_factor);
 
                      if (dest_line >= 0 && dest_line < GPU_DEST_LINE_MAX)

@@ -5076,9 +5076,11 @@ static int stock_mode(const char *core_path, const char *dynarec)
       return 1;
    }
    stock_flip_disc(&c, "pm_lane.cue", 0, NULL);
+   stock_flip_disc(&c, "pm_lane.cue", 0, "90");
    stock_flip_disc(&c, "pm_lane.cue", 0, "119.65");
    stock_flip_disc(&c, "pm_lane.cue", 0, "120");
    stock_flip_disc(&c, "pm_lane_pal.cue", 1, NULL);
+   stock_flip_disc(&c, "pm_lane_pal.cue", 1, "90");
    stock_flip_disc(&c, "pm_lane_pal.cue", 1, "119.65");
    stock_flip_disc(&c, "pm_lane_pal.cue", 1, "120");
    if (!write_bios(stock_irq_program,
