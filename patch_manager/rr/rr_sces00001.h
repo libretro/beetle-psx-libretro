@@ -166,4 +166,19 @@
 	CULL_OTZ 80047d54, $v0, $v1, $v0, 0x2443ffff
 #endif
 
+/* Fast I/O and Skip Galaxian Minigame at Start (rr_fio.c, rr_skip.S):
+ * the calls the loading routine fetches a file's sectors and asks how
+ * many are still to come with (CdRead, CdReadSync), the game played
+ * while the disc loads (its frame and its frame's end), the pad as the
+ * load reads it for START, and the ticks that game is given by the drive
+ * on a console from its first to the title, measured from a boot
+ * through the drive: what Fast I/O gives it too */
+#define RRA_CDREAD           0x8004af80
+#define RRA_CDREADSYNC       0x8004af60
+#define RRA_GAL_FRAME        0x8002e1fc
+#define RRA_GAL_FRAME_END    0x8002e164
+#define RRA_GAL_PAD          0x801dcafe
+/* 25 ticks a second, the PAL console's */
+#define RRA_GAL_DRIVE_TICKS  784
+
 #endif

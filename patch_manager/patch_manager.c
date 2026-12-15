@@ -450,6 +450,11 @@ static const patch_manager_write_t scus94300_fio_writes[] = {
  * to no screen, and the two words its last loop reads the pad with
  * (lui v0, 0x801d; lhu v0, 0x6de2(v0)) */
 #include "rr/rr_skip_code.h"
+#define RR_SKIP_INFO \
+   "With Fast I/O on: goes from the console's start-up straight to " \
+   "the title, without the game that is played while the disc " \
+   "loads. Does nothing while Fast I/O is off or the disc is a real " \
+   "one in a drive."
 #define RR_SKIP_FRAME_OLD 0x0C00B79Bu
 #define RR_SKIP_END_OLD   0x0C00B775u
 static const patch_manager_write_t scus94300_skip_writes[] = {
@@ -580,10 +585,7 @@ static const patch_manager_patch_t scus94300_patches[] = {
    {
       BEETLE_OPT(patch_scus94300_skip),
       "Skip Galaxian Minigame at Start",
-      "With Fast I/O on: goes from the console's start-up straight to "
-      "the title, without the game that is played while the disc "
-      "loads. Does nothing while Fast I/O is off or the disc is a real "
-      "one in a drive.",
+      RR_SKIP_INFO,
       pm_on_values,
       scus94300_skip_writes,
       rr_skip_code,

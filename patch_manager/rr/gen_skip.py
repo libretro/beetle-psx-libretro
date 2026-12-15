@@ -1,5 +1,9 @@
+import os
 import struct
 import sys
+
+MACRO = os.environ.get("RR_MACRO", "RR_")
+ARRAY = os.environ.get("RR_ARRAY", "rr_")
 
 # The entry points the core's table of writes names: rr_skip.S keeps
 # them at the start of the code, eight bytes each.
@@ -46,10 +50,10 @@ for i in range(len(words) - 1):
                  % (base + 4 * i))
 
 print("/* Made by build.sh from rr_skip.S: do not edit. */")
-print("#define RR_SKIP_STATE 0x%08Xu" % syms["rr_skip"])
-print("#define RR_SKIP_STATE_WORDS %uu" % ((base - syms["rr_skip"]) // 4))
-print("#define RR_SKIP_CODE 0x%08Xu" % base)
-print("static const uint32_t rr_skip_code[] = {")
+print("#define %sSKIP_STATE 0x%08Xu" % (MACRO, syms["rr_skip"]))
+print("#define %sSKIP_STATE_WORDS %uu" % (MACRO, (base - syms["rr_skip"]) // 4))
+print("#define %sSKIP_CODE 0x%08Xu" % (MACRO, base))
+print("static const uint32_t %sskip_code[] = {" % ARRAY)
 for i in range(0, len(words), 6):
     print("   " + " ".join("0x%08Xu," % w for w in words[i:i + 6]))
 print("};")

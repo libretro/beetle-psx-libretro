@@ -86,6 +86,6 @@ build() {
 }
 
 build scus94300 "" "" "fps gal gfx fio"
-build sces00001 PAL_ sces00001_
-build slps00001 JP_ slps00001_
+build sces00001 PAL_ sces00001_ "fps gal gfx fio"
+build slps00001 JP_ slps00001_ "fps gal gfx fio"
 build slus90049 BONUS_ slus90049_ "fps gfx"

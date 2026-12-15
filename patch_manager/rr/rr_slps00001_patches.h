@@ -8,6 +8,8 @@
 #include "rr_slps00001_fps_code.h"
 #include "rr_slps00001_gal_code.h"
 #include "rr_slps00001_gfx_code.h"
+#include "rr_slps00001_fio_code.h"
+#include "rr_slps00001_skip_code.h"
 /* The Real FPS type (real/real_slps00001.py): the race's logic for a tick
  * a field, its phase in the FPS code's state before the patch's own count
  * of blanks */
@@ -162,6 +164,40 @@ static const uint32_t slps00001_geometry_code[] = {
    0x00000000u  /* nop                        */
 };
 
+/* Fast I/O (rr_fio.c): the loading routine's call of CdRead and of
+ * CdReadSync, as on SCUS-94300 */
+static const patch_manager_write_t slps00001_fio_writes[] = {
+   {0x800329B0u, JAL(RR_JP_FIO_CODE), 0x0C0147E3u},
+   {0x800329CCu, JAL(RR_JP_FIO_CODE + 0x08), 0x0C01472Bu},
+   /* the call after the last file, which this disc's load ends with:
+    * that call, then the game played to the drive's length (rr_fio_wait) */
+   {0x80032D1Cu, JAL(RR_JP_FIO_CODE + 0x18), 0x0C005735u}
+};
+
+/* Skip Galaxian Minigame at Start (rr_skip.S): the load's calls of the
+ * game's frame and of its frame's end, every one but the frame its start
+ * draws to no screen */
+static const patch_manager_write_t slps00001_skip_writes[] = {
+   {0x80032978u, JAL(RR_JP_SKIP_CODE), 0x0C00B94Au},
+   {0x80032998u, JAL(RR_JP_SKIP_CODE), 0x0C00B94Au},
+   {0x800329B8u, JAL(RR_JP_SKIP_CODE), 0x0C00B94Au},
+   {0x800329F4u, JAL(RR_JP_SKIP_CODE), 0x0C00B94Au},
+   {0x80037C90u, JAL(RR_JP_SKIP_CODE), 0x0C00B94Au},
+   {0x80037CD4u, JAL(RR_JP_SKIP_CODE), 0x0C00B94Au},
+   {0x80037D50u, JAL(RR_JP_SKIP_CODE), 0x0C00B94Au},
+   {0x80037D7Cu, JAL(RR_JP_SKIP_CODE), 0x0C00B94Au},
+   {0x80037E98u, JAL(RR_JP_SKIP_CODE), 0x0C00B94Au},
+   {0x80032980u, JAL(RR_JP_SKIP_CODE + 0x08), 0x0C00B924u},
+   {0x800329A0u, JAL(RR_JP_SKIP_CODE + 0x08), 0x0C00B924u},
+   {0x800329C0u, JAL(RR_JP_SKIP_CODE + 0x08), 0x0C00B924u},
+   {0x800329FCu, JAL(RR_JP_SKIP_CODE + 0x08), 0x0C00B924u},
+   {0x80037CCCu, JAL(RR_JP_SKIP_CODE + 0x08), 0x0C00B924u},
+   {0x80037D10u, JAL(RR_JP_SKIP_CODE + 0x08), 0x0C00B924u},
+   {0x80037D74u, JAL(RR_JP_SKIP_CODE + 0x08), 0x0C00B924u},
+   {0x80037E90u, JAL(RR_JP_SKIP_CODE + 0x08), 0x0C00B924u},
+   {0x80037F40u, JAL(RR_JP_SKIP_CODE + 0x08), 0x0C00B924u}
+};
+
 static const patch_manager_patch_t slps00001_patches[] = {
    {
       BEETLE_OPT(patch_slps00001_fps),
@@ -217,5 +253,49 @@ static const patch_manager_patch_t slps00001_patches[] = {
       COUNT(slps00001_geometry_code), 2,
       COUNT(scus94300_geometry_values),
       COUNT(slps00001_geometry_writes)
+   },
+   {
+      BEETLE_OPT(patch_slps00001_fastio),
+      "Fast I/O",
+      PM_FASTIO_INFO,
+      pm_on_values,
+      slps00001_fio_writes,
+      rr_jp_fio_code,
+      RR_JP_FIO_CODE,
+      RR_JP_FIO_STATE,
+      RR_JP_FIO_STATE,
+      NULL,
+      0,
+      COUNT(rr_jp_fio_code),
+      RR_JP_FIO_STATE_WORDS,
+      COUNT(pm_on_values),
+      COUNT(slps00001_fio_writes),
+      NULL, 0, 0,
+      PATCH_MANAGER_IMAGE_READ,
+      NULL, 0,
+      "enabled",
+      NULL, 0
+   },
+   {
+      BEETLE_OPT(patch_slps00001_skip),
+      "Skip Galaxian Minigame at Start",
+      RR_SKIP_INFO,
+      pm_on_values,
+      slps00001_skip_writes,
+      rr_jp_skip_code,
+      RR_JP_SKIP_CODE,
+      RR_JP_SKIP_STATE,
+      RR_JP_SKIP_STATE,
+      NULL,
+      0,
+      COUNT(rr_jp_skip_code),
+      RR_JP_SKIP_STATE_WORDS,
+      COUNT(pm_on_values),
+      COUNT(slps00001_skip_writes),
+      NULL, 0, 0,
+      PATCH_MANAGER_WITH_IMAGE_READ,
+      NULL, 0,
+      NULL,
+      NULL, 0
    }
 };

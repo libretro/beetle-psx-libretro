@@ -27,7 +27,47 @@ static void rr_test_port_write(u32 address);
 static u32 rr_test_ticks;
 #define RR_FIO_GAL_TICKS() rr_test_ticks
 #define RR_FIO_GAL_DRIVE   850
+/* the Japanese disc's wait (rr_fio_wait): the load's last calls of the
+ * game's frame and its end, the pad, and the game's frame and end, which
+ * here count themselves and the ticks, and press START when told */
+#define RRA_GAL_WAIT_AFTER 0x80015cd4u
+#define RRA_GAL_FRAME      0x8002e528u
+#define RRA_GAL_FRAME_END  0x8002e490u
+static u32 rr_test_site[2];
+static unsigned short rr_test_pad;
+static u32 rr_test_frames, rr_test_ends, rr_test_start_at;
+static void rr_test_call(u32 address);
+#define RR_FIO_GAL_SITE(n) rr_test_site[n]
+#define RR_FIO_GAL_PAD()   rr_test_pad
+#define RR_FIO_GAL_CALL(a) rr_test_call(a)
 #include "../../patch_manager/rr/rr_fio.c"
+
+static void rr_test_call(u32 address)
+{
+   if (address == RRA_GAL_FRAME)
+   {
+      rr_test_frames++;
+      rr_test_ticks++;
+      if (rr_test_start_at && rr_test_ticks == rr_test_start_at)
+         rr_test_pad |= 0x800u;
+   }
+   else if (address == RRA_GAL_FRAME_END)
+      rr_test_ends++;
+}
+
+static void rr_test_wait(u32 port, u32 ticks, u32 start_at, int skipped)
+{
+   rr_test_port     = port;
+   rr_test_ticks    = ticks;
+   rr_test_start_at = start_at;
+   rr_test_pad      = 0;
+   rr_test_frames   = rr_test_ends = 0;
+   rr_test_site[0]  = 0x0C000000u | ((RRA_GAL_FRAME >> 2) & 0x03FFFFFFu);
+   rr_test_site[1]  = 0x0C000000u | ((RRA_GAL_FRAME_END >> 2) & 0x03FFFFFFu);
+   if (skipped)
+      rr_test_site[0] = rr_test_site[1] = 0x0C214000u;
+   rr_fio_wait();
+}
 
 static int rr_failures;
 
@@ -164,6 +204,30 @@ int main(void)
    RR_CHECK(rr_fio_gal() == 300u, "with the core refusing the count is the game's");
    rr_test_ticks = 301;
    RR_CHECK(rr_fio_gal() == 301u, "and its own 301 ends it");
+
+   /* the Japanese disc, whose load has no last loop: the game played on
+    * to the drive's ticks while the core reads, a frame's end after each
+    * frame; START ends it; nothing while the core does not read, the
+    * ticks are already the drive's, or the skip has the load's calls */
+   rr_test_wait(1u, 40u, 0, 0);
+   RR_CHECK(rr_test_ticks == 850u, "the wait plays to the drive's ticks");
+   RR_CHECK(rr_test_frames == 810u && rr_test_ends == 810u,
+         "a frame and its end for each tick");
+   rr_test_wait(1u, 40u, 100u, 0);
+   RR_CHECK(rr_test_ticks == 100u, "START ends the wait");
+   rr_test_wait(0, 40u, 0, 0);
+   RR_CHECK(rr_test_frames == 0, "no wait where the core does not read");
+   rr_test_wait(1u, 850u, 0, 0);
+   RR_CHECK(rr_test_frames == 0, "no wait past the drive's ticks");
+   rr_test_wait(1u, 40u, 0, 1);
+   RR_CHECK(rr_test_frames == 0, "no wait while the skip has the load's calls");
+   rr_test_wait(1u, 849u, 0, 0);
+   RR_CHECK(rr_test_frames == 1u, "the tick before the drive's last is played");
+   rr_test_ticks   = 40u;
+   rr_test_frames  = 0;
+   rr_test_site[1] = 0;
+   rr_fio_wait();
+   RR_CHECK(rr_test_frames == 0, "no wait unless both of the load's calls are the game's");
 
    if (rr_failures)
       printf("rr_fio: %d FAILED\n", rr_failures);

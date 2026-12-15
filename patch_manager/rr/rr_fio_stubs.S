@@ -27,6 +27,15 @@ rr_fio_entry_sync:
 rr_fio_entry_gal:
 	j	rr_fio_gal
 	nop
+#ifdef RRA_GAL_WAIT_AFTER
+	/* in place of the call that follows the last file, on a disc whose
+	 * load has no last loop: that call, then rr_fio_wait, v0 the
+	 * call's */
+	.globl rr_fio_entry_wait
+rr_fio_entry_wait:
+	j	wait
+	nop
+#endif
 
 	.text
 
@@ -74,3 +83,19 @@ sync:
 synced:
 	jr	$ra
 	move	$v0, $zero
+
+#ifdef RRA_GAL_WAIT_AFTER
+wait:
+	addiu	$sp, $sp, -32
+	sw	$ra, 16($sp)
+	lui	$t0, %hi(RRA_GAL_WAIT_AFTER)
+	addiu	$t0, $t0, %lo(RRA_GAL_WAIT_AFTER)
+	jalr	$t0
+	nop
+	jal	rr_fio_wait
+	sw	$v0, 20($sp)
+	lw	$ra, 16($sp)
+	lw	$v0, 20($sp)
+	jr	$ra
+	addiu	$sp, $sp, 32
+#endif

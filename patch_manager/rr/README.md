@@ -82,13 +82,74 @@ title is up about 20 frames after the BIOS, where it was 880. The one
 frame the game's start draws (0x8002DF64) is left to it. With Fast I/O
 off, or a real disc in a drive, every call is the game's own.
 
+### Fast I/O on the European and Japanese discs
+
+The same rr_fio.c, rr_fio_stubs.S and rr_skip.S, built for each disc
+(build.sh's `fio` part; gen_fio.py and gen_skip.py name what they print
+after `RR_MACRO`), at the USA disc's patch memory (0x80840000 and
+0x80850000). The routines were found by matching each executable
+against SCUS-943.00, and every word replaced was read from that
+executable. Options `patch_sces00001_fastio` / `_skip` and
+`patch_slps00001_fastio` / `_skip`.
+
+| | SCES-00001 | SLPS-00001 |
+|---|---|---|
+| the loader's `jal CdRead` / `jal CdReadSync` | 0x80032CA0 / 0x80032CBC | 0x800329B0 / 0x800329CC |
+| CdRead / CdReadSync | 0x8004af80 / 0x8004af60 | 0x80051f8c / 0x80051cac |
+| the game's frame / its end | 0x8002e1fc / 0x8002e164 | 0x8002e528 / 0x8002e490 |
+| calls of the frame / of its end written by the skip | 10 / 10 | 9 / 9 |
+| the tick count's pointer (`RRA_GAL`) | 0x8017c64c | 0x80173148 |
+| the last loop's tick getter call | 0x80033080 | none |
+| the last loop's pad read | 0x800330A4 (pad 0x801dcafe) | none |
+| `RRA_GAL_DRIVE_TICKS` | 784 | 851 |
+
+The drive's ticks were measured as on the USA disc: a boot with Fast
+I/O off, the game's tick count when it stops rising (the title): 849 on
+SCUS-94300 (850 in its header), 783 on SCES-00001 (its ticks are the
+PAL console's), 850 on SLPS-00001. Each header has one more, the count
+the game reaches with Fast I/O.
+
+The Japanese executable is the older build: its start-up load has no
+last loop. It returns as the last file is in (0x80032D24), so with the
+files in at once the game played while it loads would be over in a few
+frames, and there is no question of the loop's to answer. There Fast
+I/O takes the call that follows the last file (`jal 0x80015cd4` at
+0x80032D1C, `RRA_GAL_WAIT_AFTER`): the entry at +0x18 makes that call
+and then `rr_fio_wait`, a loop of the game's frame and its end until the
+ticks are the drive's, START is down, or the core does not read. It
+plays the game only while the load's last calls of the frame and its
+end (0x800329F4, 0x800329FC) are the game's: with Skip Galaxian Minigame
+at Start they are the skip's, and there is nothing to wait for. The
+skip has no pad to answer on this disc.
+
+Checked on each disc from boot on the Vulkan renderer with the user's
+options (the European disc with Skip BIOS: the PAL BIOS in the
+workspace does not boot):
+
+- Fast I/O on: the game plays until the ticks are the drive's, as on
+  the USA disc: 850 on SCUS-94300, 784 on SCES-00001, 851 on
+  SLPS-00001, and the title follows.
+- Fast I/O on, skip on: the title straight after the logos.
+- Fast I/O off, skip on: the drive's load, the game for its whole
+  length, as stock.
+- Fast I/O on into a race with every patch on, driven by the bot
+  through the course.
+- The drive: with Fast I/O on the reads asked of the core are the
+  drive's without it, the same sectors in the same order (SCES-00001:
+  248, 409, 425, 665, 673, 1015, 1112, 1181, 1235, 1368 and 1586;
+  SLPS-00001: 231, 247, 487, 495, 837, 934, 1003, 1057, 1190 and 1408).
+- START during the last part of the game did not end it on any of the
+  three discs, the USA one included: the pad word the last loop reads
+  (0x801D6DE2 there) stays 0 while the load runs, so the game plays to
+  the drive's ticks.
+
 ## The versions
 
 | Serial     | Disc                              | Executable        | Loads at   | Status |
 |------------|-----------------------------------|-------------------|------------|--------|
-| SCUS-94300 | Ridge Racer (USA)                 | SCUS-943.00       | 0x80010000 | all four patches; the reference |
-| SCES-00001 | Ridge Racer (Europe)              | SCES_000.01       | 0x80010000 | all four patches |
-| SLPS-00001 | Ridge Racer (Japan)               | PSX.EXE           | 0x80010000 | FPS Unlock, Graphics Enhancements, Geometry Correction |
+| SCUS-94300 | Ridge Racer (USA)                 | SCUS-943.00       | 0x80010000 | all four patches, Fast I/O, Skip Galaxian; the reference |
+| SCES-00001 | Ridge Racer (Europe)              | SCES_000.01       | 0x80010000 | all four patches, Fast I/O, Skip Galaxian |
+| SLPS-00001 | Ridge Racer (Japan)               | PSX.EXE           | 0x80010000 | FPS Unlock, Graphics Enhancements, Geometry Correction, Fast I/O, Skip Galaxian |
 | SLUS-90049 | Ridge Racer Turbo Mode Bonus Disc | RR30/RIDGE.EXE    | 0x80018000 | FPS Unlock, Code Optimizations, Graphics Enhancements, Geometry Correction |
 
 - **SCUS-94300** is the one the patches were written for. Every address in

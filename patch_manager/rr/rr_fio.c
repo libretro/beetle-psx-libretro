@@ -128,3 +128,38 @@ u32 rr_fio_gal(void)
       return 0;
    return ticks;
 }
+
+/* The Japanese disc's load has no last loop: it returns as the last
+ * file is in, and with the files in at once the game played while it
+ * loads would be over in a few frames. So there the call that follows
+ * the last file (RRA_GAL_WAIT_AFTER) is followed by such a loop, made
+ * here, while the core reads the image: the game's frame and its end,
+ * through the targets of the load's own last calls of them, until the
+ * ticks are the drive's or START is down. Where those calls are not the
+ * game's (Skip Galaxian Minigame at Start has them), the game is not
+ * played, and there is nothing to wait for. */
+#ifdef RRA_GAL_WAIT_AFTER
+#ifndef RR_FIO_GAL_SITE
+#define RR_FIO_GAL_SITE(n)  (*(volatile u32 *)(RRA_GAL_LAST_FRAME + 8u * (n)))
+#define RR_FIO_GAL_PAD()    (*(volatile unsigned short *)RRA_GAL_PAD)
+#define RR_FIO_GAL_CALL(a)  ((void (*)(void))(a))()
+#endif
+static u32 rr_fio_jal(u32 word, u32 target)
+{
+   return word == (0x0C000000u | ((target >> 2) & 0x03FFFFFFu));
+}
+
+void rr_fio_wait(void)
+{
+   if (!rr_fio_jal(RR_FIO_GAL_SITE(0), RRA_GAL_FRAME)
+         || !rr_fio_jal(RR_FIO_GAL_SITE(1), RRA_GAL_FRAME_END))
+      return;
+   while (RR_FIO_PORT_READ()
+         && RR_FIO_GAL_TICKS() < (u32)RR_FIO_GAL_DRIVE
+         && !(RR_FIO_GAL_PAD() & 0x800u))
+   {
+      RR_FIO_GAL_CALL(RRA_GAL_FRAME);
+      RR_FIO_GAL_CALL(RRA_GAL_FRAME_END);
+   }
+}
+#endif
