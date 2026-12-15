@@ -151,6 +151,32 @@ RETRO_BEGIN_DECLS
  * disc that has patches. */
 #define PATCH_MANAGER_SPU_PORT 0x1F80207Cu
 
+/* A packed file unpacked in one call, for a patch that unpacks for the
+ * game instead of its own code doing it on the console's processor. A
+ * patch's code writes here the address of seven words, in the console's
+ * RAM or in patch memory: the format, where the packed bytes are, how
+ * many there are at most, where the unpacked bytes go in the console's
+ * RAM, how many may go there at most, and two words written back: the
+ * bytes written (0 where nothing was) and the packed bytes taken. The
+ * core unpacks on the host and writes the console's RAM before the write
+ * ends: no time passes and nothing is in flight. Nothing is written
+ * where the packed bytes are not whole, are not in the format, or would
+ * unpack to more than there is room for, so a patch can leave the unpack
+ * to the game's own code then.
+ *
+ * The packed bytes are in the console's RAM, or, with
+ * PATCH_MANAGER_UNPACK_IMAGE in the format, on the disc image from the
+ * sector the second word names (refused wherever PATCH_MANAGER_READ_PORT
+ * is). A read gives the formats the core unpacks, as 1 << format. On a
+ * console nothing answers and the write does nothing. Only with a disc
+ * that has patches. The formats (patch_manager_unpack.h):
+ *   LZSS32 LZSS with a 4 KiB window, its count of packed bytes before it
+ *   GZIP   a gzip member */
+#define PATCH_MANAGER_UNPACK_PORT   0x1F802080u
+#define PATCH_MANAGER_UNPACK_LZSS32 1u
+#define PATCH_MANAGER_UNPACK_GZIP   2u
+#define PATCH_MANAGER_UNPACK_IMAGE  0x80000000u
+
 /* Patch memory: 1 MiB the core maps at physical 0x00800000 (0x80800000
  * cached, 0xA0800000 uncached), just past the mirrors of the console's
  * 2 MiB, while a game with patches is loaded. The game's code does not

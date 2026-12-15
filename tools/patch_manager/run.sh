@@ -43,6 +43,22 @@ $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
    -o tools/patch_manager/wo_xram_test tools/patch_manager/wo_xram_test.c
 ${RUN:-} tools/patch_manager/wo_xram_test
 
+# The packed formats PATCH_MANAGER_UNPACK_PORT unpacks, on the host; the
+# inflater is libretro-common's, its files built as the core builds them
+# (POSIX, not C89)
+UNPACK_OBJ=tools/patch_manager/unpack_objs
+mkdir -p $UNPACK_OBJ
+for f in encodings/encoding_deflate encodings/encoding_crc32 \
+      features/features_cpu; do
+   $CC -O1 ${SANITIZE:-} -DHAVE_CHD -Ilibretro-common/include \
+      -c libretro-common/$f.c -o $UNPACK_OBJ/$(basename $f).o
+done
+$CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} -DHAVE_CHD \
+   -Ilibretro-common/include -o tools/patch_manager/pm_unpack_test \
+   tools/patch_manager/pm_unpack_test.c patch_manager/patch_manager_unpack.c \
+   $UNPACK_OBJ/*.o
+${RUN:-} tools/patch_manager/pm_unpack_test
+
 # Final Fantasy VII's modules kept in Expansion RAM, its code on the host
 $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
    -o tools/patch_manager/ff_xram_test tools/patch_manager/ff_xram_test.c

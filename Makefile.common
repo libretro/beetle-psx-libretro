@@ -197,7 +197,8 @@ endif
 
    SOURCES_C += $(CORE_DIR)/libretro.c \
                 $(CORE_DIR)/libretro_game_database.c \
-                $(CORE_DIR)/patch_manager/patch_manager.c
+                $(CORE_DIR)/patch_manager/patch_manager.c \
+                $(CORE_DIR)/patch_manager/patch_manager_unpack.c
 
    SOURCES_C +=   $(MEDNAFEN_DIR)/mempatcher.c \
                   $(MEDNAFEN_DIR)/general.c \

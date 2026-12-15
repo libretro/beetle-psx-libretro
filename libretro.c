@@ -48,6 +48,7 @@ retro_input_state_t dbg_input_state_cb = 0;
 
 #include <encodings/rzstd.h>
 #include "deps/openbios/openbios.bin.h"
+#include "patch_manager/patch_manager_unpack.h"
 
 #if defined(HAVE_ASHMEM) || defined(HAVE_SHM)
 #include <errno.h>
@@ -2128,6 +2129,76 @@ static void PatchManagerSpuWrite(int32_t timestamp, uint32_t address)
    pm_arg_write32(address + 12, done);
 }
 
+/* ---- PATCH_MANAGER_UNPACK_PORT: a packed file unpacked on the host into
+ * the console's RAM, in one call */
+
+/* the formats the core unpacks, as the port's read gives them */
+static uint32_t pm_unpack_formats(void)
+{
+   uint32_t f = 1u << PATCH_MANAGER_UNPACK_LZSS32;
+#ifdef HAVE_CHD
+   f |= 1u << PATCH_MANAGER_UNPACK_GZIP;
+#endif
+   return f;
+}
+
+static void PatchManagerUnpack(uint32_t address)
+{
+   uint32_t format   = pm_arg_read32(address);
+   uint32_t from     = pm_arg_read32(address + 4);
+   uint32_t src_len  = pm_arg_read32(address + 8);
+   uint32_t dest     = pm_arg_read32(address + 12);
+   uint32_t out_max  = pm_arg_read32(address + 16);
+   uint32_t kind     = format & ~PATCH_MANAGER_UNPACK_IMAGE;
+   uint8_t *src      = NULL;
+   uint8_t *out      = NULL;
+   size_t   wrote    = 0, used = 0;
+   uint32_t offset   = dest & PSX_RAMMask();
+
+   if (!MainRAM || kind >= 32 || !(pm_unpack_formats() & (1u << kind))
+         || !src_len || src_len > 0x800000u || !out_max
+         || out_max > MainRAM->size || offset > MainRAM->size - out_max)
+      goto done;
+
+   if (format & PATCH_MANAGER_UNPACK_IMAGE)
+   {
+      CDIF    *cdif    = pm_read_disc();
+      uint32_t sectors = (src_len + 2047u) / 2048u;
+      if (!cdif || !(src = (uint8_t *)malloc((size_t)sectors * 2048u)))
+         goto done;
+      if (!CDIF_ReadSector(cdif, src, from, sectors))
+         goto done;
+   }
+   else
+   {
+      uint32_t at = from & PSX_RAMMask();
+      if (src_len > MainRAM->size || at > MainRAM->size - src_len)
+         goto done;
+      if (!(src = (uint8_t *)malloc(src_len)))
+         goto done;
+      memcpy(src, MainRAM->data8 + at, src_len);
+   }
+
+   if (!(out = (uint8_t *)malloc(out_max)))
+      goto done;
+   if (kind == PATCH_MANAGER_UNPACK_LZSS32)
+      wrote = pm_unpack_lzss32(src, src_len, out, out_max, &used);
+   else
+      wrote = pm_unpack_gzip(src, src_len, out, out_max, &used);
+   if (wrote)
+   {
+      /* all of it or none: written only once it unpacked whole */
+      memcpy(MainRAM->data8 + offset, out, wrote);
+      CPU_CodeWritten(dest, (uint32_t)((wrote + 3u) / 4u));
+   }
+
+done:
+   free(src);
+   free(out);
+   pm_arg_write32(address + 20, (uint32_t)wrote);
+   pm_arg_write32(address + 24, (uint32_t)used);
+}
+
 void MDFN_FASTCALL PSX_MemWrite32(int32_t timestamp, uint32_t A, uint32_t V)
 {
    if(A < PSX_RAM_WINDOW_SIZE)                       { MASMEM_WriteU32(MainRAM, A & PSX_RAMMask(), V); return; }
@@ -2164,6 +2235,7 @@ void MDFN_FASTCALL PSX_MemWrite32(int32_t timestamp, uint32_t A, uint32_t V)
       if(A == PATCH_MANAGER_GEOMETRY_SCALE_PORT){ if (patch_manager_game()) PGXP_PictureScale(V); return; }
       if(A == PATCH_MANAGER_READ_PORT){ if (patch_manager_game()) PatchManagerImageRead(V); return; }
       if(A == PATCH_MANAGER_SPU_PORT){ if (patch_manager_game()) PatchManagerSpuWrite(timestamp, V); return; }
+      if(A == PATCH_MANAGER_UNPACK_PORT){ if (patch_manager_game()) PatchManagerUnpack(V); return; }
    }
    if(A >= 0x1F000000 && A <= 0x1F7FFFFF)   return;
    if(A == 0xFFFE0130)                      CPU_SetBIU(PSX_CPU, V);
@@ -2434,6 +2506,7 @@ uint32_t MDFN_FASTCALL PSX_MemRead32(int32_t *timestamp, uint32_t A)
       if(A == PATCH_MANAGER_PICTURE_PORT && patch_manager_game()) return GPU_PictureRead();
       if((A == PATCH_MANAGER_READ_PORT || A == PATCH_MANAGER_SPU_PORT)
             && patch_manager_game()) return pm_read_disc() ? 1u : 0u;
+      if(A == PATCH_MANAGER_UNPACK_PORT && patch_manager_game()) return pm_unpack_formats();
       /* (the GPU brought to now first, so its scanline is this one) */
       if(A == PATCH_MANAGER_PICTURE_PHASE_PORT && patch_manager_game())
       {
