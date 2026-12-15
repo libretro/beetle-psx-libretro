@@ -119,8 +119,24 @@ mg_entry_jt_beams:
 	j	mg_jt_beams
 	lui	$ra, MG_HI
 
+/* the submarine (MINI/SUBMAR.BIN): the jal 0x800a1be8 that starts its
+ * drawing part at 0x800A06C4, and its loop's jal VSync(2) at 0x800A0B3C */
+	.globl mg_entry_sm_keep
+mg_entry_sm_keep:
+	j	mg_sm_keep_hook
+	lui	$ra, MG_HI
+	.globl mg_entry_sm_vsync
+mg_entry_sm_vsync:
+	j	mg_sm_vsync
+	lui	$ra, MG_HI
+
 	.text
 #define CD_DRAW   0x800b9668
+#ifdef MG_PAL
+#define SM_CAMERA 0x800a1bfc
+#else
+#define SM_CAMERA 0x800a1be8
+#endif
 #ifdef MG_PAL
 #define SB_EXEC   0x800a6578
 #define SBP       8
@@ -487,3 +503,36 @@ mg_jt_vsync:
 	sw	$zero, 0x2068($t2)
 	LOAD_ALL
 	LEAVE(GB_VSYNC)
+
+/* The submarine's drawing part about to start: the words it draws from
+ * kept (mg_sm_keep, free code), then the game's routine as called */
+mg_sm_keep_hook:
+	ENTER(0x800a06cc)
+	lui	$sp, %hi(mg_stack)
+	jal	mg_sm_keep
+	addiu	$sp, $sp, %lo(mg_stack)
+	LOAD_ALL
+	LEAVE(SM_CAMERA)
+
+/* The submarine's wait, the GPU done with the tick before: the pictures
+ * between it and this tick (mg_sm_build, in a free section), then the
+ * game's VSync(2) */
+mg_sm_vsync:
+	ENTER(0x800a0b44)
+	ori	$t1, $zero, 2
+	lui	$t2, 0x1f80
+	sw	$t1, 0x2068($t2)
+	lui	$sp, %hi(mg_stack)
+	jal	mg_sm_build
+	addiu	$sp, $sp, %lo(mg_stack)
+	lui	$t2, 0x1f80
+	sw	$zero, 0x2068($t2)
+	LOAD_ALL
+	LEAVE(GB_VSYNC)
+
+/* mg_gte_h_put(h): the GTE's projection distance (control register 26) */
+	.globl mg_gte_h_put
+mg_gte_h_put:
+	ctc2	$a0, $26
+	jr	$ra
+	nop

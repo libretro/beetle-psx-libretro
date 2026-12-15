@@ -10,7 +10,7 @@ ENTRIES = ("mg_entry_gb_last", "mg_entry_gb_part1", "mg_entry_gb_part2",
            "mg_entry_ch_bones3", "mg_entry_sb_exec", "mg_entry_sb_vsync",
            "mg_entry_cd_exec", "mg_entry_cd_vsync",
            "mg_entry_jt_vsync", "mg_entry_jt_draw_a", "mg_entry_jt_draw_b",
-           "mg_entry_jt_beams")
+           "mg_entry_jt_beams", "mg_entry_sm_keep", "mg_entry_sm_vsync")
 
 code = open(sys.argv[1], "rb").read()
 syms = {}
@@ -30,7 +30,7 @@ pal = len(sys.argv) > 3
 if pal:
     print("/* the same for a PAL disc (MG_PAL): kernel addresses 0x134 lower */")
 else:
-    print("/* Made by build_mg.sh from mg_fps.S, mg_gbike.c, mg_choco.c, mg_snow.c, mg_condor.c and mg_jet.c: do not edit. */")
+    print("/* Made by build_mg.sh from mg_fps.S, mg_gbike.c, mg_choco.c, mg_snow.c, mg_condor.c, mg_jet.c and mg_sub.c: do not edit. */")
 if not pal:
     print("#define MG_CODE 0x%08Xu" % base)
 if not pal:
@@ -43,6 +43,8 @@ if not pal:
     print("#define MG_CD_STATE 0x%08Xu" % syms["mg_cd"])
 if not pal:
     print("#define MG_JT_STATE 0x%08Xu" % syms["mg_jt"])
+if not pal:
+    print("#define MG_SM_STATE 0x%08Xu" % syms["mg_sm"])
 print("static const uint32_t %s[] = {" % ("mg_code_pal" if pal else "mg_code"))
 w = struct.unpack("<%dI" % (len(code) // 4), code)
 for i in range(0, len(w), 6):

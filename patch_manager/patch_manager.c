@@ -732,6 +732,8 @@ static const patch_manager_write_t scus94163_battle_writes[] = {
 #define MG_JT_DRAW_A JAL(MG_CODE + 0x80)
 #define MG_JT_DRAW_B JAL(MG_CODE + 0x88)
 #define MG_JT_BEAMS  JAL(MG_CODE + 0x90)
+#define MG_SM_KEEP   JAL(MG_CODE + 0x98)
+#define MG_SM_VSYNC  JAL(MG_CODE + 0xA0)
 
 /* The motorcycle (MINI/HIGHWAY.BIN): its loop's last routine, before
  * which what the tick drew with is kept, and its VSync(2), after its
@@ -789,6 +791,14 @@ static const patch_manager_write_t scus94163_coaster_writes[] = {
    {0x800A4728u, MG_JT_BEAMS,  0x0C028F96u}
 };
 
+/* The submarine (MINI/SUBMAR.BIN): the first call of its drawing part,
+ * where what the drawing reads is kept, and its loop's VSync(2), where the
+ * pictures between are built */
+static const patch_manager_write_t scus94163_submarine_writes[] = {
+   {0x800A06C4u, MG_SM_KEEP,  0x0C0286FAu},
+   {0x800A0B3Cu, MG_SM_VSYNC, 0x0C00F3B7u}
+};
+
 /* The world map (WORLD.BIN): its tick's wait, where the pictures between
  * its ticks are built from the places, the camera and the bones the tick
  * left (ff7/wm_build.c), and its models' draw, whose bones are kept
@@ -841,6 +851,13 @@ static const patch_manager_write_t scus94163_pal_coaster_writes[] = {
    {0x800A4728u, MG_JT_BEAMS,  0x0C028F96u}
 };
 
+/* SUBMAR.BIN on a PAL disc: the same places, what they call 20 bytes
+ * further on */
+static const patch_manager_write_t scus94163_pal_submarine_writes[] = {
+   {0x800A06C4u, MG_SM_KEEP,  0x0C0286FFu},
+   {0x800A0B3Cu, MG_SM_VSYNC, 0x0C00F36Au}
+};
+
 static const patch_manager_write_t scus94163_pal_snowboard_writes[] = {
    {0x800A04FCu, MG_SB_EXEC,  0x0C02995Eu},
    {0x800A1718u, MG_SB_VSYNC, 0x0C00F36Au}
@@ -860,6 +877,8 @@ static const patch_manager_group_t scus94163_fps_groups[] = {
    {scus94163_condor_writes, COUNT(scus94163_condor_writes), {0u, 0u},
       mg_code, MG_CODE, COUNT(mg_code)},
    {scus94163_coaster_writes, COUNT(scus94163_coaster_writes), {0u, 0u},
+      mg_code, MG_CODE, COUNT(mg_code)},
+   {scus94163_submarine_writes, COUNT(scus94163_submarine_writes), {0u, 0u},
       mg_code, MG_CODE, COUNT(mg_code)},
    {scus94163_world_writes, COUNT(scus94163_world_writes), {0u, 0u},
       wm_code, WM_CODE, COUNT(wm_code)},
@@ -922,6 +941,8 @@ static const patch_manager_group_t scus94163_pal_fps_groups[] = {
    {scus94163_pal_condor_writes, COUNT(scus94163_pal_condor_writes),
       {0u, 0u}, mg_code_pal, MG_CODE, COUNT(mg_code_pal)},
    {scus94163_pal_coaster_writes, COUNT(scus94163_pal_coaster_writes),
+      {0u, 0u}, mg_code_pal, MG_CODE, COUNT(mg_code_pal)},
+   {scus94163_pal_submarine_writes, COUNT(scus94163_pal_submarine_writes),
       {0u, 0u}, mg_code_pal, MG_CODE, COUNT(mg_code_pal)},
    {scus94163_pal_build_writes, COUNT(scus94163_pal_build_writes), {0u, 0u},
       NULL, 0, 0},

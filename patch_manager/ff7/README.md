@@ -2,7 +2,7 @@
 
 This directory holds the Patch Manager's code for Final Fantasy VII
 (USA), discs 1 to 3: FPS Unlock for the field, the battle, the world map
-and five minigames. This file collects what is known about the work: how
+and six minigames. This file collects what is known about the work: how
 the patch is keyed, laid out, built and verified, what each group of
 sites does and why, what the game does that the patches depend on, what
 the core had to learn for them, and what is open. It is written for a
@@ -69,7 +69,7 @@ Addresses written 0x8xxxxxxx are KSEG0 virtual, 0x00xxxxxx physical.
    - 8.4 Snowboard (MINI/SNOBO.BIN)
    - 8.5 Fort Condor (MINI/CONDOR.BIN)
    - 8.6 Roller coaster (MINI/JET.BIN)
-   - 8.7 Not in the tree: submarine
+   - 8.7 Submarine (MINI/SUBMAR.BIN)
 9. [Core-side findings and fixes anyone touching this must know](#9-core-side-findings)
 10. [Verification methods](#10-verification-methods)
 11. [Waste in the game's own code and Code Optimizations](#11-waste-and-code-optimizations)
@@ -97,7 +97,7 @@ Addresses written 0x8xxxxxxx are KSEG0 virtual, 0x00xxxxxx physical.
 | Movies and movie-backed field scenes | nothing | | (4.4) |
 | Code Optimizations | not for this game | | candidates are in 11 |
 | Unlocked FPS Type | Real for the field at 60 (59.83, 60); every other group and rate is Interpolated | 3d1fb157, c9a4043f | `ff_real.c`; design in 13 |
-| PAL (SCES-00867, 10867, 20867) | FPS Unlock for the field, the battle, the world map and the five minigames; Fast I/O; Expansion RAM Enhancements | 7e903e98, 50c6b9ad, 8dbcd36e, 9112fc27 | (12) |
+| PAL (SCES-00867, 10867, 20867) | FPS Unlock for the field, the battle, the world map and the six minigames; Fast I/O; Expansion RAM Enhancements | 7e903e98, 50c6b9ad, 8dbcd36e, 9112fc27 | (12) |
 | Japan, International | not in the tree | | not looked at (12) |
 | Fast I/O | on by default, USA and PAL | b647f741 | (4.12) |
 | Expansion RAM Enhancements | with 'Enable 8 MB RAM', USA and PAL | e788c51d, 9112fc27 | (4.12) |
@@ -194,7 +194,7 @@ values:
   | condor | MINI/CONDOR.BIN | 2 | mg_code |
   | world | WORLD/WORLD.BIN | 4 | wm_code at 0x80840000 |
 
-  The five minigames share one code block (mg_code); a module's words are in
+  The six minigames share one code block (mg_code); a module's words are in
   while it is loaded.
 - The rule for a site (patch_manager.h, hook rule; verified by a leak
   found in the battle): a word that leads into the patch's code replaces a
@@ -423,7 +423,7 @@ Hz). The game sees 59.826 vertical blanks a second whatever the setting.
 | ff_fps.ld | field link script: state 0x80800000, code 0x80800040 (assert < 0x80808000), fb_regs 0x8080F000, fb 0x80810000, stacks 0x80830000 and 0x80838000 (tops) |
 | ff_fps_code.h | generated: FF_FPS_STATE, FF_FPS_STATE_WORDS (16), FF_FPS_CODE, the word array |
 | bt_fps.S, bt_build.c, bt_fps.ld, bt_fps_code.h | the battle's stubs, builder, link script (code 0x80880000, limit 0x80887E00; state 0x80888000; stack top 0x808FF000) and generated block (BT_FPS_CODE, BT_FPS_STATE) |
-| mg_fps.S, mg_gbike.c, mg_choco.c, mg_snow.c, mg_condor.c, mg_jet.c, mg.ld, mg_code.h | the five minigames' stubs and builders, one shared link script (code 0x80860000, limit 0x80868000, state 0x8086C000 for each module) and generated block (MG_CODE, MG_GB_STATE, MG_CH_STATE, MG_SB_STATE, MG_CD_STATE, MG_JT_STATE) |
+| mg_fps.S, mg_gbike.c, mg_choco.c, mg_snow.c, mg_condor.c, mg_jet.c, mg_sub.c, mg.ld, mg_code.h | the six minigames' stubs and builders, one shared link script (code 0x80860000, limit 0x80868000, state 0x8086C000 for each module) and generated block (MG_CODE, MG_GB_STATE, MG_CH_STATE, MG_SB_STATE, MG_CD_STATE, MG_JT_STATE, MG_SM_STATE) |
 | wm_fps.S, wm_build.c, wm.ld, wm_code.h | the world map's (code 0x80840000, limit 0x8084C000; state 0x80850000) |
 | build.sh | builds the field and the battle: ff_fps.S + ff_build.c to ff_fps_code.h (gen.py), bt_fps.S + bt_build.c to bt_fps_code.h (gen_bt.py) |
 | build_mg.sh | the minigames: needs build.sh run first (it reads FF_FPS_STATE from ff_fps_code.h); gen_mg.py |
@@ -1272,12 +1272,45 @@ at 0x800A4728 (orig 0x0C028F96). 60 Hz module: a tick is a field.
   scan of the display, not in the game's state; with the pictures between
   built but not drawn, or none built, all 300 are exact.
 
-### 8.7 Not in the tree: submarine
+### 8.7 Submarine (MINI/SUBMAR.BIN)
 
-The submarine (SUBMAR.BIN) has no group: the plain VSync-wrapper group it
-had in the older designs was removed with stock time. It runs at the game's
-own pictures at every setting. Basketball and the Gold Saucer's scenes are
-the field's. The coaster's data runs to 0x801fd0c4 (4.9).
+2 sites, the same places on both discs: `jal 0x800A1BE8` at 0x800A06C4
+(orig 0x0C0286FA; PAL 0x0C0286FF), the first call of the tick's drawing
+part, where what it draws from is kept; the loop's VSync(2) at 0x800A0B3C
+(orig 0x0C00F3B7; PAL 0x0C00F36A), where the pictures between are built.
+A tick is two fields (30 pictures a second at the console's rate).
+- The loop: DrawOTag of the buffer the tick before built (its table at
+  0x801B730C + index * 0x1800 from entry *(s16 *)0x800AD3BA, 0x801C5700 +
+  index * 0x240, 0x801BCF58, 0x801BCF08), the index (0x800AD3B8) turned and
+  the new table cleared, the tick's logic, its drawing part (0x800A06C4 ..
+  0x800A0A18), sounds, DrawSync(0), VSync(2), PutDispEnv and PutDrawEnv of
+  the new index. At the wait the tick before goes on show and this tick is
+  built, as on the coaster.
+- Kept at the start of the drawing part: 0x828 words, 0x800AD380 + 0xC80
+  (the game's variables, flags at 0x800AD388), 0x800AE880 + 0x380 (the
+  camera), 0x800B08E0 + 0x420 (the vessels), 0x800C2FC0 + 0xC40,
+  0x800F5F40 + 0x40 (the view's matrix). A picture between (mg_sub.c): every
+  halfword that moves by 2..1024 between the two ticks set k/P of the way
+  (Fort Condor's rule), the index turned to the other buffer, its table
+  cleared, the drawing part run again as the loop runs it (its routines
+  gated by the same flags, the GTE's matrix and projection distance as it
+  sets them, the screen's shake into the drawing environment), and the four
+  tables drawn as the loop draws them, into the display area that holds
+  that buffer's area.
+- With the fraction fixed at 1 (MG_TEST_FRAC=4096) a picture between is the
+  game's own picture of the tick: the replay draws what the tick draws.
+- PAL (SCES-00867): five words more before 0x800A18E8; the code and the
+  data after them are 20 bytes further on (mg_sub.c's SP(), the stub's
+  SM_CAMERA), every address checked by the instructions that name it.
+  Entered from a field for the test with index 4 (0x8009ABB0 = 4 << 16,
+  0x8009AAC0 = 0x0C00; NTSC-U 0x8009ACE4, 0x8009ABF4).
+- Checked on the interpreter, moving and turning: new pictures 99 in 200
+  vblanks off; NTSC-U 198 in 200 at 60, 396 in 400 at 120; PAL 199 in 200 at
+  50, 399 in 400 at 100. The RAM at the end the same as off but for the two
+  site words. Every stock picture is among the pictures at 50 and 100 on the
+  PAL disc (200 of 200) and at 60 on the NTSC-U disc (199 of 200); at 120 on
+  the NTSC-U disc 178 of 200, the others differing in lines 0 to 4 only (as
+  the coaster's, 8.6).
 
 ## 9. Core-side findings
 
@@ -1498,7 +1531,7 @@ the loader loops are not exact.
 | Region | Serials | Executable | State |
 |--------|---------|------------|-------|
 | USA | SCUS-94163, SCUS-94164, SCUS-94165 (discs 1 to 3) | SCUS_941.63 / .64 / .65 | in the tree; console 59.826 Hz |
-| PAL | SCES-00867, SCES-10867, SCES-20867 (discs 1 to 3) | kernel 0x134 lower than the USA one (12.1) | in the tree for the field, the battle, the world map, the five minigames, Fast I/O and Expansion RAM Enhancements |
+| PAL | SCES-00867, SCES-10867, SCES-20867 (discs 1 to 3) | kernel 0x134 lower than the USA one (12.1) | in the tree for the field, the battle, the world map, the six minigames, Fast I/O and Expansion RAM Enhancements |
 | Japan | none in the notes | | not looked at |
 | International | none in the notes | | not looked at |
 
@@ -1664,8 +1697,7 @@ Interpolated.
 | Battle: unpaired effect particles step at 15 fps; no Hermite for bones/places | open |
 | Battle host cost 3 to 6.6x stock | open |
 | Lightrec residue (kernel/exception area, sound driver blocks) in several lanes | known |
-| Submarine has no group | not done |
-| Coaster at 120 on the NTSC-U disc: in stretches where the ride's tick ends in a field's second present, a star pixel in the top three lines of the game's own picture shows one tick late (8.6) | open |
+| Coaster and submarine at 120 on the NTSC-U disc: after a picture between is drawn, the top lines (0 to 4) of some of the game's own pictures come out changed (8.6, 8.7); none on the PAL disc | open |
 | PAL minigames run on a PAL disc | built and unit-tested only (12.1) |
 | Japan and International | not looked at |
 | GL and Vulkan picture paths run on lavapipe only, not on real GPUs | open |
