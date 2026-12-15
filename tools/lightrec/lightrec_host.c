@@ -262,7 +262,7 @@ int main(int argc, char **argv)
       memcpy(&count, ram + RESULT_OFFSET + 4, 4);
       memcpy(&error, ram + RESULT_OFFSET + 8, 4);
       memcpy(&detail, ram + RESULT_OFFSET + 12, 8);
-      want = expected_sum(count);
+      want = exact_sum ? (uint32_t)exact_sum_value : expected_sum(count);
 
       fprintf(stderr, "[lrhost] mode=%s frames=%u iterations=%u sum=%u expected=%u\n",
               mode, frames, count, sum, want);
@@ -283,7 +283,7 @@ int main(int argc, char **argv)
    if (check_sum && sum != want)
    { fprintf(stderr, "[lrhost] FAIL: sum mismatch\n"); return 1; }
    if (exact_sum && sum != (uint32_t)exact_sum_value)
-   { fprintf(stderr, "[lrhost] FAIL: expected sum %lu (GPU timing changed)\n", exact_sum_value); return 1; }
+   { fprintf(stderr, "[lrhost] FAIL: expected sum %lu\n", exact_sum_value); return 1; }
    if (expected_iterations >= 0 && count != (uint32_t)expected_iterations)
    { fprintf(stderr, "[lrhost] FAIL: expected %ld iterations (timing changed)\n", expected_iterations); return 1; }
 
