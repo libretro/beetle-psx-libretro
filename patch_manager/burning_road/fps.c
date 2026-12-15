@@ -105,6 +105,7 @@ typedef char br_state_fits[sizeof(struct br_fps) <= 0x1000 ? 1 : -1];
  * a box 512 a side that goes round at its sides and has the view at its
  * middle. The routine that draws them moves them on as it does: down 8
  * a tick, and back by the way the view went */
+#define BR_CAR_REV     204
 #define BR_FLAKE_COUNT 130
 #define BR_FLAKE_SIZE  40
 #define BR_FLAKE_BOX   512
@@ -130,6 +131,10 @@ struct br_set
    /* the weather's flakes, each one's place in its 512 box */
    s16 flake[BR_FLAKE_COUNT][3];
    s16 flake_pad;
+   /* the view's car and its engine's speed (record +204), which the
+    * HUD turns its needle by (USA 0x8003e9d4) */
+   u32 rev_car;
+   s32 rev;
    /* the view without its steps: 0 where it is not made from its angles
     * about its car, 1 where it begins here, 2 where it goes on from the
     * tick before; its angles and its place from its car (in 256ths),
@@ -291,6 +296,9 @@ static void br_set_between(u32 f)
             MODEL_MAT(BR_VIEW, i) = (s16)br_lerp(a->view_mat[i], b->view_mat[i], f);
       }
    }
+   /* the needle */
+   if (b->rev_car && a->rev_car == b->rev_car)
+      V32(b->rev_car + BR_CAR_REV) = (u32)br_lerp(a->rev, b->rev, f);
    /* the flakes, each the short way round its box */
    for (i = 0; i < BR_FLAKE_COUNT; i++)
       for (j = 0; j < 3; j++)
@@ -374,6 +382,13 @@ static void br_keep_tick(void)
       for (j = 0; j < 3; j++)
          set->flake[i][j] = (s16)BR_FLAKE(i, j);
    }
+   set->rev_car = V32(BR_VIEW_CAR);
+   set->rev     = 0;
+   if (set->rev_car >= 0x80010000u && set->rev_car < 0x80200000u
+         && !(set->rev_car & 3u))
+      set->rev = (s32)V32(set->rev_car + BR_CAR_REV);
+   else
+      set->rev_car = 0;
    set->race_time   = V16(BR_RACE_TIME);
    set->count_on    = st.count_new;
    set->count_stage = st.count_stage;

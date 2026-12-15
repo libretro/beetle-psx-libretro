@@ -343,6 +343,33 @@ a flake moves it on: down 8, and back by the way the view went (about
 50 a tick at speed). The builder keeps each tick's places and sets
 them k of the way too, the short way round the box.
 
+The HUD's needle is turned by the view's car's engine speed (the word
+at its record +204, read at USA `0x8003e9d4`: 0x5dc less half of it is
+the needle's angle), which the tick sets: kept each tick and set k of
+the way like the rest.
+
+What else the redraw's routines were searched for (every routine the
+redraw calls and what they call, for stores to the game's own memory,
+and every 8 by 8 block of the picture for one that changes once in four
+presents where the rest change in each):
+
+- Counts that a routine adds one to as it draws (USA `0x8005a808`,
+  `0x8005aa98`, `0x8005a8f8`, `0x8005a79c`, `0x8005a7e0`, `0x8005ab34`,
+  `0x8005a78c`, `0x8005ab24`): which frame of a blinking text or a
+  sign's animation is shown. Whole steps with nothing between them.
+- Light that comes up or goes down 8 or 16 a tick (the weather's
+  stretch, the red of a crash, USA `0x8005a798`, `0x8005a7a4`,
+  `0x8005aa60`): left at the tick's.
+- The five models whose angles the race sets each tick from three
+  springs (USA `0x8002401c`, the table at `BR_VIEW_MODEL_ARG`) are
+  drawn only where the word at USA `0x8005a8a4` is set, and nothing in
+  the game sets it: not in any of the three views, nor in a replay.
+- A cone that is hit goes up about 6800 (USA, the second course: from
+  1403 to -5382 in 28 ticks, back down in as many). That is the game's:
+  the same with every patch here off, and with FPS Unlock on or off the
+  race's memory is the same word for word at every tick compared (11
+  over 36 seconds), the cars, the objects and the view.
+
 When the presents are:
 
 - the coming flip is 507 less root counter 1's count, in the console's
