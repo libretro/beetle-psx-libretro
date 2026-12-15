@@ -887,7 +887,11 @@ static const patch_manager_write_t scus94163_xram_writes[] = {
    {0x800343ACu, JAL(FF_XRAM_DIRREAD), 0x0C01074Au},
    {0x800343B8u, JAL(FF_XRAM_DIRSYNC), 0x0C01078Cu},
    {0x80034F94u, JAL(FF_XRAM_DIRREAD), 0x0C01074Au},
-   {0x80034FA0u, JAL(FF_XRAM_DIRSYNC), 0x0C01078Cu}
+   {0x80034FA0u, JAL(FF_XRAM_DIRSYNC), 0x0C01078Cu},
+   /* the vertical blank's call of a step of the swirl into a battle (jal
+    * 0x800140A4), whose steps left are left out once the screen is black
+    * and the battle has all it needs */
+   {0x800115BCu, JAL(FF_XRAM_SWIRL), 0x0C005029u}
 };
 
 /* a PAL disc's kernel has the two of them elsewhere, and its code has
@@ -901,7 +905,18 @@ static const patch_manager_write_t sces00867_xram_writes[] = {
    {0x800343B0u, JAL(FF_XRAM_DIRREAD), 0x0C010707u},
    {0x800343BCu, JAL(FF_XRAM_DIRSYNC), 0x0C010749u},
    {0x80034F70u, JAL(FF_XRAM_DIRREAD), 0x0C010707u},
-   {0x80034F7Cu, JAL(FF_XRAM_DIRSYNC), 0x0C010749u}
+   {0x80034F7Cu, JAL(FF_XRAM_DIRSYNC), 0x0C010749u},
+   {0x800115BCu, JAL(FF_XRAM_SWIRL), 0x0C005030u}
+};
+
+/* The battle's last call before it waits for the swirl into it to end
+ * (the battle module, BATTLE.X at 0x800A0000, the same in every region:
+ * jal 0x800B7FDC), where it says it waits, its files all in */
+static const patch_manager_write_t ff_bwait_writes[] = {
+   {0x800B3188u, JAL(FF_XRAM_BWAIT), 0x0C02DFF7u}
+};
+static const patch_manager_group_t ff_fio_groups[] = {
+   {ff_bwait_writes, COUNT(ff_bwait_writes), {0u, 0u}, NULL, 0, 0}
 };
 
 static const patch_manager_value_t scus94163_xram_values[] = {
@@ -912,7 +927,7 @@ static const patch_manager_value_t scus94163_xram_values[] = {
  * through, and the expansion RAM option is the list of what stays in the
  * memory past 2 MiB on top of it (PATCH_MANAGER_ON_WITH_RESIDENT puts
  * the words in for that list with Fast I/O's own setting off) */
-#define FF_FASTIO_PATCH(writes, code) \
+#define FF_FASTIO_PATCH(writes, code, groups) \
    { \
       BEETLE_OPT(patch_scus94163_fastio), \
       "Fast I/O", \
@@ -935,7 +950,7 @@ static const patch_manager_value_t scus94163_xram_values[] = {
       NULL, 0, \
       "enabled", \
       NULL, 0, \
-      NULL, 0 \
+      groups, COUNT(groups) \
    }
 
 #define FF_XRAM_PATCH \
@@ -1011,7 +1026,7 @@ static const patch_manager_patch_t scus94163_patches[] = {
       FF_GROUPS,
       FF_KERNEL_READY
    },
-   FF_FASTIO_PATCH(scus94163_xram_writes, ff_xram_code),
+   FF_FASTIO_PATCH(scus94163_xram_writes, ff_xram_code, ff_fio_groups),
    FF_XRAM_PATCH
 };
 
@@ -1041,7 +1056,7 @@ static const patch_manager_patch_t scus94163_pal_patches[] = {
       scus94163_pal_fps_groups, COUNT(scus94163_pal_fps_groups),
       {0x80051434u, 0xFFFFFFFFu}
    },
-   FF_FASTIO_PATCH(sces00867_xram_writes, ff_xram_pal_code),
+   FF_FASTIO_PATCH(sces00867_xram_writes, ff_xram_pal_code, ff_fio_groups),
    FF_XRAM_PATCH
 };
 

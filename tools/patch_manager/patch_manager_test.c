@@ -886,23 +886,46 @@ static void patch_memory_claims_test(const patch_manager_game_t *game,
  * goes in where it finds the game's own words and comes out by putting
  * them back: a word two patches replace is one that the second never
  * finds as the game's, and that the first puts back from under it. */
+/* Every word a patch replaces: its own and its groups' */
+static unsigned patch_sites(const patch_manager_patch_t *p, uint32_t *out,
+      unsigned max)
+{
+   unsigned n = 0, g, k;
+   for (k = 0; k < p->num_writes && n < max; k++)
+      if (p->writes[k].value != p->writes[k].original)
+         out[n++] = p->writes[k].address;
+   for (g = 0; g < p->num_groups; g++)
+      for (k = 0; k < p->groups[g].num_writes && n < max; k++)
+         if (p->groups[g].writes[k].value != p->groups[g].writes[k].original)
+            out[n++] = p->groups[g].writes[k].address;
+   return n;
+}
+
+/* No two patches of a game may replace the same word of it, in their own
+ * words or their groups'. A patch goes in where it finds the game's own
+ * words and comes out by putting them back: a word two patches replace
+ * is one that the second never finds as the game's, and that the first
+ * puts back from under it. A word a patch writes as it was (a guard that
+ * names the part of the game) replaces nothing. */
 static void patch_site_claims_test(const patch_manager_game_t *game,
       const char *serial)
 {
-   unsigned i, j, x, y;
+   static uint32_t a_at[4096], b_at[4096];
+   unsigned i, j, x, y, an, bn;
    for (i = 0; i < game->num_patches; i++)
    {
       const patch_manager_patch_t *a = &game->patches[i];
+      an = patch_sites(a, a_at, 4096);
       for (j = i + 1; j < game->num_patches; j++)
       {
          const patch_manager_patch_t *b = &game->patches[j];
-         for (x = 0; x < a->num_writes; x++)
-            for (y = 0; y < b->num_writes; y++)
-               if (a->writes[x].address == b->writes[y].address)
+         bn = patch_sites(b, b_at, 4096);
+         for (x = 0; x < an; x++)
+            for (y = 0; y < bn; y++)
+               if (a_at[x] == b_at[y])
                {
                   printf("FAIL: %s: %s and %s both replace 0x%08X\n",
-                        serial, a->label, b->label,
-                        (unsigned)a->writes[x].address);
+                        serial, a->label, b->label, (unsigned)a_at[x]);
                   check(0, "two patches replace the same word");
                }
       }

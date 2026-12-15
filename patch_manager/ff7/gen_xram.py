@@ -7,7 +7,9 @@ ENTRIES = ("ff_xram_entry_read", "ff_xram_entry_unpack")
 # the others, named to the core by their place
 NAMED = (("FF_XRAM_STREAM", "ff_xram_entry_stream"),
          ("FF_XRAM_DIRREAD", "ff_xram_entry_dirread"),
-         ("FF_XRAM_DIRSYNC", "ff_xram_entry_dirsync"))
+         ("FF_XRAM_DIRSYNC", "ff_xram_entry_dirsync"),
+         ("FF_XRAM_BWAIT", "ff_xram_entry_bwait"),
+         ("FF_XRAM_SWIRL", "ff_xram_entry_swirl"))
 
 code = open(sys.argv[1], "rb").read()
 syms = {}

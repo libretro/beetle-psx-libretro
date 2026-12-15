@@ -80,6 +80,26 @@ typedef unsigned char u8;
 #define FF_LD_DONE    0x11u
 #define FF_LD_CHUNK   9u
 
+/* The swirl into a battle: a picture of the field broken up over 79
+ * steps, one every two vertical blanks, run by the vertical blank's own
+ * callback while its mode word (FF_SW_MODE) is FF_SW_SWIRL, which it
+ * clears after the last step. From FF_SW_BLACK on, the screen is black:
+ * it is the time the drive takes to bring the battle in. The battle
+ * waits for the mode word once all its files are in, and says so here
+ * first (FF_SW_WAITING, set by ff_xram_stubs.S as it does). */
+#ifndef FF_SW_MODE
+#ifdef FF_XRAM_PAL
+#define FF_SW_MODE (*(volatile unsigned short *)0x80095CA8)
+#define FF_SW_STEP (*(volatile u32 *)0x8019DA9C)
+#else
+#define FF_SW_MODE (*(volatile unsigned short *)0x80095DD4)
+#define FF_SW_STEP (*(volatile u32 *)0x8019DA9C)
+#endif
+#endif
+#define FF_SW_SWIRL 3u
+#define FF_SW_BLACK 29u
+#define FF_SW_LAST  0x4Eu
+
 /* The patch's own sixteen words in patch memory (ff_xram.ld): the first
  * is its setting, which the core writes; the five from the fifth are a
  * request to the core for a stretch of the disc. They are in patch
@@ -99,6 +119,8 @@ extern volatile u32 ff_xram[16];
 #define FF_XR_REQ      (FF_XR_STATE + 4)
 /* a read of the disc's directory the core did, whose wait is answered */
 #define FF_XR_DIRSYNC  (FF_XR_STATE[12])
+/* the battle waits for the swirl into it to end, its files all in */
+#define FF_SW_WAITING  (FF_XR_STATE[13])
 
 /* what is kept outlives the patch going out and in, as the memory does:
  * head[0] says the memory holds this layout, head[1] is the next free
@@ -457,4 +479,21 @@ u32 ff_xram_dirsync(void)
       return 0;
    FF_XR_DIRSYNC = 0;
    return 1u;
+}
+
+/* In place of the vertical blank's call of a step of the swirl, before
+ * it: where the battle has said it waits for the swirl to end (all its
+ * files in, ff_xram_stubs.S), the core reads the image and the swirl's
+ * picture is black, its steps left are left out, and the one about to
+ * be taken is its last. Nothing once the swirl is over. */
+void ff_xram_swirl(void)
+{
+   if (FF_SW_MODE != FF_SW_SWIRL)
+   {
+      FF_SW_WAITING = 0;
+      return;
+   }
+   if (FF_SW_WAITING && FF_XR_PORT_READ()
+         && FF_SW_STEP >= FF_SW_BLACK && FF_SW_STEP < FF_SW_LAST)
+      FF_SW_STEP = FF_SW_LAST;
 }

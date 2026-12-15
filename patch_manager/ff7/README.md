@@ -756,6 +756,26 @@ Revolution's, and answers the CdReadSync once after a read the core did
 (libcd, never told of it, would find the read before it past its time and
 start that one again through the drive).
 
+The swirl into a battle. The picture of the field broken up into a
+battle is a step of the vertical blank's callback (0x8001155C, a switch
+on the mode word 0x80095DD4): mode 3 calls 0x800140A4, which takes a
+step (0x80013C9C) every second vertical blank, its count at 0x8019DA9C,
+and clears the mode after step 79. The picture is the field's for steps
+1 to 28 and black from step 29 on: 100 frames of black, which is the time
+the drive takes to bring the battle in. The battle (BATTLE.X) loads its
+files during the swirl and then waits for the mode word (0x800B3190) to
+clear. With Fast I/O its files are in by step 26, and those 100 frames
+are nothing. Fast I/O takes the battle's last call before that wait
+(0x800B3188, `jal 0x800B7FDC`, a group, as the battle comes and goes),
+where the battle says it waits, its files all in; and the vertical
+blank's call of the step (0x800115BC), where, once the battle waits, the
+core reads the image and the picture is black, the step about to be
+taken is made the last. The battle comes up six frames after the screen
+goes black instead of 100. The part of the swirl that is seen is the
+game's, step for step; with the core not reading, all of it is. On the
+European disc the mode word is 0x80095CA8, the callback's call
+0x800115BC (`jal 0x800140C0`), the count and the battle's words the same.
+
 What Fast I/O does **not** take from the drive:
 
 - The boot module's reads (FIELD/ENDING.X at 0x800A0000 reads
@@ -787,6 +807,8 @@ The words written (USA; the European disc's in the table after it):
 | 0x80033EB8 | `jal 0x80034D2C` | `jal FF_XRAM_STREAM` | the unpacker set going, then every nine sectors from the core through it |
 | 0x80040530, 0x800343AC, 0x80034F94 | `jal CdRead` (0x80041D28) | `jal FF_XRAM_DIRREAD` | the sectors from the core where it brings them, else libcd's own CdRead |
 | 0x8004053C, 0x800343B8, 0x80034FA0 | `jal CdReadSync` (0x80041E30) | `jal FF_XRAM_DIRSYNC` | none to come, once, after a read the core did; else libcd's own |
+| 0x800115BC | `jal 0x800140A4` (a step of the swirl) | `jal FF_XRAM_SWIRL` | the swirl's black steps left out once the battle waits with its files in |
+| 0x800B3188 (battle, a group) | `jal 0x800B7FDC` | `jal FF_XRAM_BWAIT` | says the battle waits, then the call as ever |
 
 Where code comes back to. The game's unpack, its unpacker, and a post
 waiting for the loader take frames and are called from this code, so a
@@ -894,8 +916,8 @@ load's first read to its last:
 | title | about 200 | 22 |
 | new game's first files | 175 | 9 |
 | first field | 439 | 56 |
-| into the first battle | about 395 | about 180, of which 100 are the game's own between its files |
-| back to the field | about 365 | about 145, as above |
+| into the first battle, the swirl's first step to the battle's first picture | 158 (the swirl's whole length; the drive's load fits inside it) | 62 |
+| back to the field, its files | about 365 | about 105, all but 25 of it the battle's results screen (mode 4, 0x80022B5C), which waits for the player while the field is loaded behind it |
 
 What is left is the game's own unpacking and its own waits. Every read
 of the loader's two commands and every read through libcd's directory

@@ -53,6 +53,7 @@ ff_xram_entry_unpack:
 #define STREAM_STEP 0x80034D38
 #define CDREAD      0x80041C1C
 #define CDREADSYNC  0x80041D24
+#define SWIRL_STEP  0x800140C0
 #else
 #define READ_NEXT   0x80033E38
 #define UNPACK_NEXT 0x80015CA4
@@ -60,7 +61,10 @@ ff_xram_entry_unpack:
 #define STREAM_STEP 0x80034D5C
 #define CDREAD      0x80041D28
 #define CDREADSYNC  0x80041E30
+#define SWIRL_STEP  0x800140A4
 #endif
+/* the battle's (BATTLE.X, the same in every region) */
+#define BATTLE_LAST 0x800B7FDC
 /* the words that were written over */
 #define READ_FRAME   -0x20
 #define UNPACK_FRAME -0x28
@@ -78,6 +82,18 @@ ff_xram_entry_dirread:
 	.globl ff_xram_entry_dirsync
 ff_xram_entry_dirsync:
 	j	xr_dirsync
+	nop
+	/* in place of the battle's last call before it waits for the
+	 * swirl into it to end (0x800B3188, jal 0x800B7FDC) */
+	.globl ff_xram_entry_bwait
+ff_xram_entry_bwait:
+	j	xr_bwait
+	nop
+	/* in place of the vertical blank's call of a step of the swirl
+	 * (0x800115BC) */
+	.globl ff_xram_entry_swirl
+ff_xram_entry_swirl:
+	j	xr_swirl
 	nop
 	.org	0x5C
 
@@ -226,3 +242,27 @@ xr_dirsync:
 	nop
 5:	jr	$ra
 	move	$v0, $zero
+
+/* the battle says it waits for the swirl (its files all in), and makes
+ * the call it was going to, which returns where this one would have */
+xr_bwait:
+	lui	$t0, %hi(ff_xram + 52)
+	li	$t1, 1
+	sw	$t1, %lo(ff_xram + 52)($t0)
+	lui	$t0, %hi(BATTLE_LAST)
+	addiu	$t0, $t0, %lo(BATTLE_LAST)
+	jr	$t0
+	nop
+
+/* the swirl's steps left out where they can be, then the step as ever,
+ * which returns where this call would have */
+xr_swirl:
+	addiu	$sp, $sp, -24
+	sw	$ra, 16($sp)
+	jal	ff_xram_swirl
+	nop
+	lw	$ra, 16($sp)
+	lui	$t0, %hi(SWIRL_STEP)
+	addiu	$t0, $t0, %lo(SWIRL_STEP)
+	jr	$t0
+	addiu	$sp, $sp, 24

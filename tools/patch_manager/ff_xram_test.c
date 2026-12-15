@@ -55,6 +55,11 @@ static u32 ff_test_ld_in, ff_test_topos;
 #define FF_LD_RING       0x3A000u
 #define FF_LD_IN         ff_test_ld_in
 #define FF_LD_TOPOS(l)   (ff_test_topos = (l))
+/* the swirl into a battle: its mode word and its step */
+static unsigned short ff_test_sw_mode;
+static u32 ff_test_sw_step;
+#define FF_SW_MODE       ff_test_sw_mode
+#define FF_SW_STEP       ff_test_sw_step
 #include "../../patch_manager/ff7/ff_xram.c"
 
 static int ff_failures;
@@ -505,6 +510,37 @@ int main(void)
             && ff_xram_dirsync() == 0,
             "with the core refusing libcd reads and waits as ever");
    }
+
+   /* The swirl into a battle: its black steps left out only where the
+    * battle waits with its files in and the core reads the image */
+   ff_reset();
+   ff_settings(0, 1);
+   ff_test_sw_mode = FF_SW_SWIRL; ff_test_sw_step = 40u;
+   ff_xram_swirl();
+   FF_CHECK(ff_test_sw_step == 40u, "not before the battle waits");
+   FF_SW_WAITING = 1;
+   ff_test_sw_step = FF_SW_BLACK - 1u;
+   ff_xram_swirl();
+   FF_CHECK(ff_test_sw_step == FF_SW_BLACK - 1u,
+         "not while the swirl's picture is still there");
+   ff_test_sw_step = FF_SW_BLACK;
+   ff_xram_swirl();
+   FF_CHECK(ff_test_sw_step == FF_SW_LAST,
+         "from the first black step the next is the last");
+   ff_test_sw_step = 0x4Fu;
+   ff_xram_swirl();
+   FF_CHECK(ff_test_sw_step == 0x4Fu, "the step past the last is left alone");
+   ff_test_sw_step = 40u; ff_test_port = 0;
+   ff_xram_swirl();
+   FF_CHECK(ff_test_sw_step == 40u,
+         "with the core refusing the swirl is the game's");
+   ff_test_port = 1; ff_test_sw_mode = 2;
+   ff_xram_swirl();
+   FF_CHECK(FF_SW_WAITING == 0 && ff_test_sw_step == 40u,
+         "the swirl over, the battle's word is cleared");
+   ff_test_sw_mode = FF_SW_SWIRL;
+   ff_xram_swirl();
+   FF_CHECK(ff_test_sw_step == 40u, "and the next swirl waits for it again");
 
    if (ff_failures)
       printf("ff_xram: %d FAILED\n", ff_failures);
