@@ -53,7 +53,7 @@ u32 br_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
    (br_call_fn = (fn), br_game_call((u32)(a0), (u32)(a1), (u32)(a2), \
       (u32)(a3)))
 
-#define BR_FPS_MAGIC 0x42524633u /* "BRF3" */
+#define BR_FPS_MAGIC 0x42524634u /* "BRF4" */
 #define BR_WAIT_LINES 507
 
 #include "camera.h"
@@ -70,7 +70,6 @@ struct br_fps
    u32 req[4];
    u32 cur;             /* the set of this tick (0 or 1) */
    u32 have_prev;       /* the other set is the tick before */
-   u32 last_tick;       /* the race's tick count the last set was kept at */
    u32 rate;            /* the presents and fields the period is for */
    s32 period_q8;       /* a tick, in 256ths of a present, as measured */
    u32 last_flip_q8;    /* the last coming flip, from present 0 */
@@ -101,6 +100,15 @@ typedef char br_state_fits[sizeof(struct br_fps) <= 0x1000 ? 1 : -1];
 /* What moves between two ticks: the view's place and angles, and every
  * model the tick draws, by its address */
 #define BR_MODELS 64
+/* The weather's flakes (snow, USA 0x800235ec): BR_FLAKE_COUNT records
+ * of BR_FLAKE_SIZE bytes at BR_FLAKES, each one's place three words in
+ * a box 512 a side that goes round at its sides and has the view at its
+ * middle. The routine that draws them moves them on as it does: down 8
+ * a tick, and back by the way the view went */
+#define BR_FLAKE_COUNT 130
+#define BR_FLAKE_SIZE  40
+#define BR_FLAKE_BOX   512
+#define BR_FLAKE(i, j) (*(volatile s32 *)(BR_FLAKES + (i) * BR_FLAKE_SIZE + 4 * (j)))
 struct br_model
 {
    u32 at;
@@ -119,6 +127,9 @@ struct br_set
    u32 count_stage;
    u32 count_count;
    s32 car_y[16][4];    /* each car's four points' heights (its shadow) */
+   /* the weather's flakes, each one's place in its 512 box */
+   s16 flake[BR_FLAKE_COUNT][3];
+   s16 flake_pad;
    /* the view without its steps: 0 where it is not made from its angles
     * about its car, 1 where it begins here, 2 where it goes on from the
     * tick before; its angles and its place from its car (in 256ths),
@@ -280,6 +291,17 @@ static void br_set_between(u32 f)
             MODEL_MAT(BR_VIEW, i) = (s16)br_lerp(a->view_mat[i], b->view_mat[i], f);
       }
    }
+   /* the flakes, each the short way round its box */
+   for (i = 0; i < BR_FLAKE_COUNT; i++)
+      for (j = 0; j < 3; j++)
+      {
+         s32 from = a->flake[i][j];
+         s32 went = ((b->flake[i][j] - from + BR_FLAKE_BOX / 2)
+               & (BR_FLAKE_BOX - 1)) - BR_FLAKE_BOX / 2;
+         if (went)
+            BR_FLAKE(i, j) = (from + ((went * (s32)f) >> 12))
+               & (BR_FLAKE_BOX - 1);
+      }
    for (i = 0; i < b->count; i++)
    {
       const struct br_model *eb = &b->m[i], *ea = 0;
@@ -346,6 +368,12 @@ static void br_keep_tick(void)
          set->car_y[i][j] = CAR_Y(c, j);
    }
    set->cars = i;
+   for (i = 0; i < BR_FLAKE_COUNT; i++)
+   {
+      u32 j;
+      for (j = 0; j < 3; j++)
+         set->flake[i][j] = (s16)BR_FLAKE(i, j);
+   }
    set->race_time   = V16(BR_RACE_TIME);
    set->count_on    = st.count_new;
    set->count_stage = st.count_stage;
@@ -751,11 +779,17 @@ void br_build(void)
    /* this tick's state, beside the tick before's when it was the tick
     * before */
    {
-      u32 tick = V32(BR_RACE_TICK);
+      /* The tick before is the one whose flip was a tick ago: fewer
+       * than two by the presents. Not by a count of the game's: the one
+       * that goes up each tick is the replay's place in its record,
+       * which goes up again for each button that changed in the tick
+       * (USA 0x80042c5c), and in a replay does not go up at all */
+      s32 gone    = (s32)(((p << 8) + (u32)flip_q8) - st.last_flip_q8);
+      s32 nominal = (BR_TICK_LINES * per_line_q16) >> 8;
       st.cur ^= 1;
       br_keep_tick();
-      st.have_prev = st.builds && tick == st.last_tick + 1;
-      st.last_tick = tick;
+      st.have_prev = st.builds && st.rate == rr >> 24
+         && gone > 0 && gone < 2 * nominal;
       br_keep_camera();
       br_keep_tilt();
    }

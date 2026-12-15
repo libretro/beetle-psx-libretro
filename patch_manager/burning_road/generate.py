@@ -121,8 +121,8 @@ VERSIONS = {
         'fps_gp_offsets': (572, 1324, 1332, 972),
         'fps': {
             'BR_VIEW': 0x800c54c0,
+            'BR_FLAKES': 0x800b5d6c,
             'BR_MODEL_MATRIX': 0x800180fc,
-            'BR_RACE_TICK': 0x8005a7cc,
             'BR_OBJECTS': 0x8005a988,
             'BR_IN_VIEW': 0x80017fec,
             'BR_TURN_MODEL': 0x80022560,
@@ -245,8 +245,8 @@ VERSIONS = {
         'fps_gp_offsets': (564, 1316, 1324, 964),
         'fps': {
             'BR_VIEW': 0x800c5280,
+            'BR_FLAKES': 0x800b5b2c,
             'BR_MODEL_MATRIX': 0x80018218,
-            'BR_RACE_TICK': 0x8005a58c,
             'BR_OBJECTS': 0x8005a748,
             'BR_IN_VIEW': 0x80018108,
             'BR_TURN_MODEL': 0x8002267c,
@@ -371,8 +371,8 @@ VERSIONS = {
         'fps_gp_offsets': (656, 1416, 1424, 1056),
         'fps': {
             'BR_VIEW': 0x800c6b30,
+            'BR_FLAKES': 0x800b73dc,
             'BR_MODEL_MATRIX': 0x800180f4,
-            'BR_RACE_TICK': 0x8005be34,
             'BR_OBJECTS': 0x8005bff4,
             'BR_IN_VIEW': 0x80017fe4,
             'BR_TURN_MODEL': 0x80022554,

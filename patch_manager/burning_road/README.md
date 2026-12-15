@@ -325,6 +325,24 @@ tick is a cut to another view), and redraws. Each car's shadow
 four points at record +92, +108, +124 and +140) has those heights set
 the same way.
 
+Which tick is "the tick before": the one whose flip was fewer than two
+ticks ago, by the presents. Not by a count of the game's. The count
+that looks like one (USA `0x8005a7cc`) is the replay's place in its
+record: while a race is recorded it goes up once a tick and once more
+for every button that changed in that tick (USA `0x80042c5c`), and
+while a replay plays it does not go up. Taken for a tick count, every
+press and every release of a button made a tick that did not follow
+the one before (its pictures between left out, the view's following
+begun again), and a replay had no pictures between at all.
+
+The weather's flakes (snow, drawn by USA `0x800235ec` over a stretch of
+a course) are 130 records of 40 bytes (USA `0x800b5d6c`, Europe
+`0x800b5b2c`, Japan `0x800b73dc`): a place in a box 512 a side that goes
+round at its sides and is drawn about the view. The routine that draws
+a flake moves it on: down 8, and back by the way the view went (about
+50 a tick at speed). The builder keeps each tick's places and sets
+them k of the way too, the short way round the box.
+
 When the presents are:
 
 - the coming flip is 507 less root counter 1's count, in the console's
