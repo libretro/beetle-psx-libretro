@@ -59,6 +59,12 @@ $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} -DHAVE_CHD \
    $UNPACK_OBJ/*.o
 ${RUN:-} tools/patch_manager/pm_unpack_test
 
+# The linked-list work PATCH_MANAGER_CHAIN_PORT does, on the host
+$CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} -Ilibretro-common/include \
+   -o tools/patch_manager/pm_chain_test tools/patch_manager/pm_chain_test.c \
+   patch_manager/patch_manager_chain.c
+${RUN:-} tools/patch_manager/pm_chain_test
+
 # Final Fantasy VII's modules kept in Expansion RAM and its Fast I/O, its
 # code on the host, the core's unpacking with it
 $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} -DHAVE_CHD \

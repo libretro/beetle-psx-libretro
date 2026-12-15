@@ -177,6 +177,61 @@ RETRO_BEGIN_DECLS
 #define PATCH_MANAGER_UNPACK_GZIP   2u
 #define PATCH_MANAGER_UNPACK_IMAGE  0x80000000u
 
+/* Work on the GPU's linked lists in one call, for a patch that walks or
+ * rebuilds a game's ordering tables, whose nodes are many and whose walk
+ * on the console's processor is slow. A node's first word has its length
+ * in words in the top byte and the next node's address below it,
+ * 0xFFFFFF ending the list. A patch's code writes here the address of a
+ * request, in the console's RAM or in patch memory: the op, its words,
+ * then the words the core writes back (word offsets below). Addresses
+ * are 24-bit; a range lo .. hi holds lo and stops short of hi; ranges
+ * are given as two arrays of n words, lo and hi, in address order and
+ * apart. The core does the op on the host before the write ends: no time
+ * passes. A read gives the ops there are, as 1 << op. On a console
+ * nothing answers and the write does nothing. Only with a disc that has
+ * patches.
+ *
+ *   EXITS: the nodes of lo .. hi, one after another in memory (each the
+ *   next by its length), and where they lead outside lo .. hi.
+ *     1 lo  2 hi  3 list  4 its room in words
+ *     -> 5 addresses listed, each once in the order first led to
+ *        6 1 where the nodes cover lo .. hi to its end and the list held
+ *          them all, else 0
+ *
+ *   MOVE: the nodes from h on that lie in lo .. hi, in the list's order,
+ *   each put into another list after cur and past what comes before it:
+ *   from cur, the walk stops at the end of that list, at a node in the
+ *   stop span, or at a node in the ordered range below the node's bound.
+ *   A node's bound is from a table of n starts, in address order, and
+ *   their bounds: that of the last start at or below the node (0 for
+ *   none), the start looked for no further back than for the node before.
+ *   A place kept from before is taken for the first node without a walk
+ *   where its bound is the kept one.
+ *     1 h  2 lo  3 hi  4 cur  5 stop start  6 stop bytes  7 ordered lo
+ *     8 ordered hi  9 starts  10 bounds  11 n  12 kept bound  13 kept
+ *     place  14 1 where a place is kept
+ *     -> 15 the first node's bound  16 its place  (where walked to)
+ *        17 nodes moved  18 1 where the first place was walked to
+ *
+ *   DROP: the list from head with every node in the ranges taken out.
+ *     1 head  2 n  3 lo  4 hi  5 changes (pairs: a link's address, its
+ *     new word)  6 their room in pairs  7 nodes walked at most (0: no
+ *     limit of its own)
+ *     -> 8 nodes walked  9 changes listed  10 changes not listed
+ *
+ *   MARK: the list from head's nodes that are in no range: those in lo ..
+ *   hi as bits of a map (bit b of word w the node at lo + 4 * (32w + b)),
+ *   the rest listed but for those in either of two spans.
+ *     1 head  2 lo  3 hi  4 map  5 its words (cleared first)  6 n  7 lo
+ *     8 hi  9 span start  10 span bytes  11 span start  12 span bytes
+ *     13 list  14 its room  15 nodes walked at most (0: no limit)
+ *     -> 16 nodes listed  17 nodes walked */
+#define PATCH_MANAGER_CHAIN_PORT  0x1F802084u
+#define PATCH_MANAGER_CHAIN_EXITS 1u
+#define PATCH_MANAGER_CHAIN_MOVE  2u
+#define PATCH_MANAGER_CHAIN_DROP  3u
+#define PATCH_MANAGER_CHAIN_MARK  4u
+
 /* Patch memory: 1 MiB the core maps at physical 0x00800000 (0x80800000
  * cached, 0xA0800000 uncached), just past the mirrors of the console's
  * 2 MiB, while a game with patches is loaded. The game's code does not

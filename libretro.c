@@ -49,6 +49,7 @@ retro_input_state_t dbg_input_state_cb = 0;
 #include <encodings/rzstd.h>
 #include "deps/openbios/openbios.bin.h"
 #include "patch_manager/patch_manager_unpack.h"
+#include "patch_manager/patch_manager_chain.h"
 
 #if defined(HAVE_ASHMEM) || defined(HAVE_SHM)
 #include <errno.h>
@@ -2199,6 +2200,46 @@ done:
    pm_arg_write32(address + 24, (uint32_t)used);
 }
 
+/* ---- PATCH_MANAGER_CHAIN_PORT: work on the GPU's linked lists on the
+ * host (patch_manager_chain.c). A node lies in the console's RAM or in
+ * patch memory; anywhere else it reads as the list's end and is not
+ * written */
+
+static uint32_t pm_chain_read32(void *user, uint32_t a)
+{
+   (void)user;
+   if (a < PSX_RAM_WINDOW_SIZE)
+      return MASMEM_ReadU32(MainRAM, a & PSX_RAMMask());
+   if (PATCH_MEM_HAS(a))
+      return MASMEM_ReadU32(PatchMem, PATCH_MEM_OFFSET(a));
+   return 0x00FFFFFFu;
+}
+
+static void pm_chain_write32(void *user, uint32_t a, uint32_t v)
+{
+   (void)user;
+   if (a < PSX_RAM_WINDOW_SIZE)
+   {
+      /* kept as a store of the processor's is, where a section puts
+       * the console's RAM back as it closes */
+      CPU_KeepRAMWrite(a & PSX_RAMMask());
+      MASMEM_WriteU32(MainRAM, a & PSX_RAMMask(), v);
+   }
+   else if (PATCH_MEM_HAS(a))
+      MASMEM_WriteU32(PatchMem, PATCH_MEM_OFFSET(a), v);
+}
+
+static void PatchManagerChain(uint32_t address)
+{
+   pm_chain_mem_t m;
+   if (!MainRAM)
+      return;
+   m.read32  = pm_chain_read32;
+   m.write32 = pm_chain_write32;
+   m.user    = NULL;
+   pm_chain_run(&m, address);
+}
+
 void MDFN_FASTCALL PSX_MemWrite32(int32_t timestamp, uint32_t A, uint32_t V)
 {
    if(A < PSX_RAM_WINDOW_SIZE)                       { MASMEM_WriteU32(MainRAM, A & PSX_RAMMask(), V); return; }
@@ -2210,6 +2251,14 @@ void MDFN_FASTCALL PSX_MemWrite32(int32_t timestamp, uint32_t A, uint32_t V)
       if(!CPU_InFree() && timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
          PSX_EventHandler(timestamp);
       MASMEM_WriteU32(PatchMem, PATCH_MEM_OFFSET(A), V);
+      return;
+   }
+   /* PATCH_MANAGER_CHAIN_PORT: memory work alone, which runs no events
+    * (as a store to patch memory runs none) */
+   if(A == PATCH_MANAGER_CHAIN_PORT)
+   {
+      if (patch_manager_game())
+         PatchManagerChain(V);
       return;
    }
    if(timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
@@ -2507,6 +2556,7 @@ uint32_t MDFN_FASTCALL PSX_MemRead32(int32_t *timestamp, uint32_t A)
       if((A == PATCH_MANAGER_READ_PORT || A == PATCH_MANAGER_SPU_PORT)
             && patch_manager_game()) return pm_read_disc() ? 1u : 0u;
       if(A == PATCH_MANAGER_UNPACK_PORT && patch_manager_game()) return pm_unpack_formats();
+      if(A == PATCH_MANAGER_CHAIN_PORT && patch_manager_game()) return pm_chain_ops();
       /* (the GPU brought to now first, so its scanline is this one) */
       if(A == PATCH_MANAGER_PICTURE_PHASE_PORT && patch_manager_game())
       {
