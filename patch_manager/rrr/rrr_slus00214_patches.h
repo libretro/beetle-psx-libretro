@@ -280,9 +280,40 @@ static const patch_manager_write_t slus00214_fio_writes[] = {
    {0x8003C7C4u, JAL(RRR_FIO_CODE), RRR_FIO_CDREAD_OLD},
    {0x8003C71Cu, JAL(RRR_FIO_CODE + 0x08), RRR_FIO_CDSYNC_OLD},
    {0x8003C7D0u, JAL(RRR_FIO_CODE + 0x08), RRR_FIO_CDSYNC_OLD},
+   /* libcd's own read of a sector of the disc's directory (0x80062064),
+    * the same two calls with its position at the same place on its
+    * stack: the first file looked for has the volume descriptor, the
+    * path table and the directory read */
+   {0x800620A0u, JAL(RRR_FIO_CODE), RRR_FIO_CDREAD_OLD},
+   {0x800620ACu, JAL(RRR_FIO_CODE + 0x08), RRR_FIO_CDSYNC_OLD},
    /* jal 0x8004deec: the drawing of the screen before a race, which
     * the race is loaded in place of */
    {0x8004DFDCu, JAL(RRR_FIO_CODE + 0x10), 0x0C0137BBu}
+};
+
+/* The boot file's load of the game's executable (0x80081304): its two
+ * calls of CdRead (jal 0x80086000), for the executable's first sector
+ * and for the rest of it, and the CdReadSync after each (jal
+ * 0x80085fe0), as the game's own above */
+#include "rrr_boot_code.h"
+static const patch_manager_write_t slus00214_boot_writes[] = {
+   {0x80081370u, JAL(RRR_BOOT_CODE), 0x0C021800u},
+   {0x8008143Cu, JAL(RRR_BOOT_CODE), 0x0C021800u},
+   {0x80081380u, JAL(RRR_BOOT_CODE + 0x08), 0x0C0217F8u},
+   {0x8008144Cu, JAL(RRR_BOOT_CODE + 0x08), 0x0C0217F8u},
+   /* its libcd's read of a sector of the directory (0x80088908) */
+   {0x80088944u, JAL(RRR_BOOT_CODE), 0x0C021800u},
+   {0x80088950u, JAL(RRR_BOOT_CODE + 0x08), 0x0C0217F8u}
+};
+
+/* Fast I/O is in two programs, the boot file and the game it loads,
+ * each in memory without the other: a group for each, with its code,
+ * and no words of the patch's own */
+static const patch_manager_group_t slus00214_fio_groups[] = {
+   {slus00214_fio_writes, COUNT(slus00214_fio_writes), {0u, 0u},
+      rrr_fio_code, RRR_FIO_CODE, COUNT(rrr_fio_code), 0},
+   {slus00214_boot_writes, COUNT(slus00214_boot_writes), {0u, 0u},
+      rrr_boot_code, RRR_BOOT_CODE, COUNT(rrr_boot_code), 0}
 };
 
 /* Skip Galaga '88 Minigame at Start: the game played while the disc
@@ -417,22 +448,23 @@ static const patch_manager_patch_t slus00214_patches[] = {
       "Fast I/O",
       PM_FASTIO_INFO,
       pm_on_values,
-      slus00214_fio_writes,
-      rrr_fio_code,
-      RRR_FIO_CODE,
+      NULL,
+      NULL,
+      0,
       RRR_FIO_STATE,
       RRR_FIO_STATE,
       NULL,
       0,
-      COUNT(rrr_fio_code),
-      RRR_FIO_STATE_WORDS,
+      0,
+      0,
       COUNT(pm_on_values),
-      COUNT(slus00214_fio_writes),
+      0,
       NULL, 0, 0,
       PATCH_MANAGER_IMAGE_READ,
       NULL, 0,
       "enabled",
-      NULL, 0
+      NULL, 0,
+      slus00214_fio_groups, COUNT(slus00214_fio_groups)
    },
    {
       BEETLE_OPT(patch_slus00214_skip),

@@ -820,13 +820,21 @@ static void pm_claim(uint32_t lo, uint32_t words, uint32_t *a_lo,
    (*n)++;
 }
 
+/* A patch's code, second code, state and setting, and its groups' code */
+#define PM_TEST_CLAIMS 16
+
 static void claims_of(const patch_manager_patch_t *p, uint32_t *lo,
       uint32_t *hi, unsigned *n)
 {
+   unsigned g;
+
    pm_claim(p->code_address, p->code_words, lo, hi, n);
    pm_claim(p->code2_address, p->code2_words, lo, hi, n);
    pm_claim(p->state_address, p->state_words, lo, hi, n);
    pm_claim(p->param_address, 1u, lo, hi, n);
+   for (g = 0; g < p->num_groups && *n < PM_TEST_CLAIMS; g++)
+      pm_claim(p->groups[g].code_address, p->groups[g].code_words, lo, hi,
+            n);
 }
 
 /* No two patches of a game may claim the same patch memory. Each patch
@@ -841,13 +849,13 @@ static void patch_memory_claims_test(const patch_manager_game_t *game,
    for (i = 0; i < game->num_patches; i++)
    {
       const patch_manager_patch_t *a = &game->patches[i];
-      uint32_t a_lo[4], a_hi[4];
+      uint32_t a_lo[PM_TEST_CLAIMS], a_hi[PM_TEST_CLAIMS];
       unsigned an = 0, bn, x, y;
       claims_of(a, a_lo, a_hi, &an);
       for (j = i + 1; j < game->num_patches; j++)
       {
          const patch_manager_patch_t *b = &game->patches[j];
-         uint32_t b_lo[4], b_hi[4];
+         uint32_t b_lo[PM_TEST_CLAIMS], b_hi[PM_TEST_CLAIMS];
          bn = 0;
          claims_of(b, b_lo, b_hi, &bn);
          for (x = 0; x < an; x++)

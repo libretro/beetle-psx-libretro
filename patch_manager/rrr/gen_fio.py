@@ -11,14 +11,19 @@ for line in open(sys.argv[2]):
         syms[parts[2]] = int(parts[0], 16)
 if len(code) % 4:
     sys.exit("code is not whole words")
-ENTRIES = ("rrr_fio_entry_read", "rrr_fio_entry_sync",
-           "rrr_fio_entry_screen")
+# A third argument, "boot", is the build for the boot file: its own
+# names and memory, and no screen.
+BOOT = len(sys.argv) > 3 and sys.argv[3] == "boot"
+ENTRIES = ("rrr_fio_entry_read", "rrr_fio_entry_sync") if BOOT else (
+    "rrr_fio_entry_read", "rrr_fio_entry_sync", "rrr_fio_entry_screen")
+LO, HI = (0x80868000, 0x80870000) if BOOT else (0x80860000, 0x80868000)
+NAME = "RRR_BOOT" if BOOT else "RRR_FIO"
 base = syms[ENTRIES[0]]
 for i, nm in enumerate(ENTRIES):
     if syms[nm] != base + 8 * i:
         sys.exit("%s is not where the core's writes expect it" % nm)
-if syms["rrr_fio"] < 0x80860000 or base + len(code) > 0x80870000:
-    sys.exit("the code is outside 0x80860000..0x80870000")
+if syms["rrr_fio"] < LO or base + len(code) > HI:
+    sys.exit("the code is outside 0x%08X..0x%08X" % (LO, HI))
 
 # The R3000's load delay: the instruction after a load sees its register
 # as it was before it (the recompiler may not, the interpreter does). No
@@ -52,10 +57,10 @@ for i in range(len(words) - 1):
                  % (base + 4 * i))
 
 print("/* Made by build.sh from rrr_fio.c and rrr_fio_stubs.S: do not edit. */")
-print("#define RRR_FIO_STATE 0x%08Xu" % syms["rrr_fio"])
-print("#define RRR_FIO_STATE_WORDS %uu" % ((base - syms["rrr_fio"]) // 4))
-print("#define RRR_FIO_CODE 0x%08Xu" % base)
-print("static const uint32_t rrr_fio_code[] = {")
+print("#define %s_STATE 0x%08Xu" % (NAME, syms["rrr_fio"]))
+print("#define %s_STATE_WORDS %uu" % (NAME, (base - syms["rrr_fio"]) // 4))
+print("#define %s_CODE 0x%08Xu" % (NAME, base))
+print("static const uint32_t %s_code[] = {" % NAME.lower())
 for i in range(0, len(words), 6):
     print("   " + " ".join("0x%08Xu," % w for w in words[i:i + 6]))
 print("};")

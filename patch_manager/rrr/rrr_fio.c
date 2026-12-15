@@ -118,6 +118,7 @@ u32 rrr_fio_sync(void)
    return 1u;
 }
 
+#ifndef RRR_FIO_BOOT
 /* The screen put up before a race, called where its handler would draw
  * it. The game shows it for two frames before it loads so that there is
  * something to look at while the drive works. Where the core brings the
@@ -132,3 +133,4 @@ u32 rrr_fio_screen(void)
    RRR_FIO_RACE_LOAD();
    return 1u;
 }
+#endif

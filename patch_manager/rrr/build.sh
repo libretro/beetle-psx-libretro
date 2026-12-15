@@ -70,6 +70,19 @@ build() {
       $NM "$T/rrr_fio.elf" > "$T/rrr_fio.sym"
       python3 gen_fio.py "$T/rrr_fio.bin" "$T/rrr_fio.sym" > ${OUT}fio_code.h
    fi
+   # the same for the boot file's load of the game's executable, for a
+   # version whose header has the boot file's two calls
+   if grep -q '^#define RRRA_BOOT_CDREAD ' $H; then
+      $CPP -DRRR_FIO_BOOT -include $H rrr_fio.ld > "$T/rrr_boot.ld"
+      $CC $F -DRRR_FIO_BOOT -c rrr_fio.c -o "$T/rrr_boot.o"
+      $CC $F -DRRR_FIO_BOOT -c rrr_fio_stubs.S -o "$T/rrr_boot_stubs.o"
+      $LD -EL -T "$T/rrr_boot.ld" "$T/rrr_boot_stubs.o" "$T/rrr_boot.o" \
+         -o "$T/rrr_boot.elf"
+      $OBJCOPY -O binary -j .text "$T/rrr_boot.elf" "$T/rrr_boot.bin"
+      $NM "$T/rrr_boot.elf" > "$T/rrr_boot.sym"
+      python3 gen_fio.py "$T/rrr_boot.bin" "$T/rrr_boot.sym" boot \
+         > ${OUT}boot_code.h
+   fi
    # the game played while it loads left out: a few words in patch memory
    # in place of its frames, for a version whose header has them
    if grep -q '^#define RRRA_GAL_FRAME ' $H; then

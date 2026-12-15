@@ -389,6 +389,32 @@ video memory. That frame, the game's stars, is up for seven frames; the
 title follows it. With Fast I/O off, or a real disc in a drive, every
 call is the game's own.
 
+### From the logos to the game
+
+The boot file (SLUS_002.14, at 0x80080000) plays the logos' film and
+then loads RIDGE.EXE with one routine (0x80081304): `CdSearchFile`, the
+executable's first sector (`CdRead` 0x80086000 at 0x80081370,
+`CdReadSync` 0x80085FE0 at 0x80081380), then the rest of it, 207
+sectors, to where its header says (0x8008143C, 0x8008144C), and `Exec`.
+Through the drive that is about 105 frames with the film's last picture
+still up. RIDGE.EXE then starts: `CdInit`, and `InitCARD`, `StartCARD`
+and `_bu_init` (0x8003D898), which is the BIOS reading the memory
+cards' directories for some 75 frames with the screen black; then the
+first file it looks for has libcd read the volume descriptor, the path
+table and the directory (0x80062064), 15 frames.
+
+Fast I/O is in both programs, each in memory without the other, so the
+patch is two groups with no words of its own: the game's (`rrr_fio.c`
+at 0x80860000) and the boot file's (the same source built with
+`RRR_FIO_BOOT`, at 0x80868000, `rrr_boot_code.h`), whose `CdlFILE` is at
+the same place on its routine's stack. Each group also has its libcd's
+read of a directory sector (0x80062064 in the game, 0x80088908 in the
+boot file: the same two calls, the position at 0x10 of the stack).
+
+From a press during the film to the game played while it loads: 240
+frames through the drive, 130 with Fast I/O, none of them the drive's;
+what is left is `CdInit` and the memory cards.
+
 ## Code Optimizations
 
 On by default. Lets the interpreter pass the turns of the library's

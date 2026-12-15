@@ -161,3 +161,10 @@
 #define RRRA_GAL_FRAME_END  0x80029f14
 #define RRRA_GAL_PAD        0x801dd1e6
 #define RRRA_GAL_OVER       5
+
+/* The boot file (SLUS_002.14, at 0x80080000): the CdRead and CdReadSync
+ * its one loading routine (0x80081304) calls, for the first sector of
+ * the game's executable and then for the rest of it (rrr_fio.c, built
+ * for the boot file) */
+#define RRRA_BOOT_CDREAD     0x80086000
+#define RRRA_BOOT_CDREADSYNC 0x80085fe0

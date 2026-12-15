@@ -8,6 +8,17 @@
  * position the drive was just given. Where the core will not bring the
  * sectors in, the game's own CdRead runs in its place, with the return
  * address untouched so it returns where it would have. */
+/* Built a second time for the boot file (RRR_FIO_BOOT), whose one
+ * routine loads the game's executable with the same two calls, its
+ * CdlFILE at the same place on its stack: that build has the boot
+ * file's CdRead and CdReadSync, and no screen. */
+#ifdef RRR_FIO_BOOT
+#define FIO_CDREAD     RRRA_BOOT_CDREAD
+#define FIO_CDREADSYNC RRRA_BOOT_CDREADSYNC
+#else
+#define FIO_CDREAD     RRRA_CDREAD
+#define FIO_CDREADSYNC RRRA_CDREADSYNC
+#endif
 	.set noreorder
 	.set noat
 	.section .text.entry,"ax",@progbits
@@ -21,11 +32,13 @@ rrr_fio_entry_read:
 rrr_fio_entry_sync:
 	j	sync
 	nop
+#ifndef RRR_FIO_BOOT
 	/* in place of the drawing of the screen before a race */
 	.globl rrr_fio_entry_screen
 rrr_fio_entry_screen:
 	j	screen
 	nop
+#endif
 
 	.text
 
@@ -45,8 +58,8 @@ read:
 	addiu	$sp, $sp, 32
 	/* the core would not: the game's own read, which returns where
 	 * this call would have */
-	lui	$t0, %hi(RRRA_CDREAD)
-	addiu	$t0, $t0, %lo(RRRA_CDREAD)
+	lui	$t0, %hi(FIO_CDREAD)
+	addiu	$t0, $t0, %lo(FIO_CDREAD)
 	jr	$t0
 	li	$a2, 0x80
 
@@ -68,14 +81,15 @@ sync:
 	lw	$a1, 24($sp)
 	bnez	$v0, synced
 	addiu	$sp, $sp, 32
-	lui	$t0, %hi(RRRA_CDREADSYNC)
-	addiu	$t0, $t0, %lo(RRRA_CDREADSYNC)
+	lui	$t0, %hi(FIO_CDREADSYNC)
+	addiu	$t0, $t0, %lo(FIO_CDREADSYNC)
 	jr	$t0
 	nop
 synced:
 	jr	$ra
 	move	$v0, $zero
 
+#ifndef RRR_FIO_BOOT
 	/* the race loaded at once where the core reads; else the game's
 	 * own drawing of the screen, which returns where this call would
 	 * have */
@@ -94,3 +108,4 @@ screen:
 loaded:
 	jr	$ra
 	nop
+#endif
