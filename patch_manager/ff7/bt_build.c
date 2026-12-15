@@ -39,6 +39,7 @@
  * with frame k-1's made at the same place (an effect's by the parts call
  * that made it, whose ends a hook on the parts draw's return gives) and
  * put j/N of the way between them. */
+#include "ff_addr.h"
 
 typedef unsigned int u32;
 typedef int s32;
@@ -55,19 +56,19 @@ typedef unsigned char u8;
 #define PICTURE_PORT (*(volatile u32 *)0x1f802064)
 #define PIC_SAVE     1u
 #define PIC_SHOW     2u
-#define VCOUNT       (*(volatile s32 *)0x80051568)
-#define GPU_QUEUE_IN  (*(volatile u32 *)0x80062d04)
-#define GPU_QUEUE_OUT (*(volatile u32 *)0x80062d08)
+#define VCOUNT       (*(volatile s32 *)FA_VCOUNT)
+#define GPU_QUEUE_IN  (*(volatile u32 *)FA_GPU_Q_IN)
+#define GPU_QUEUE_OUT (*(volatile u32 *)FA_GPU_Q_OUT)
 
 /* the battle (BATTLE.X) */
-#define B_PTR        (*(volatile u32 *)0x801517c0)  /* the struct built */
-#define B_IDX        (*(volatile u32 *)0x800f8368)
-#define B_COUNTER    (*(volatile u32 *)0x801516f4)  /* frames */
-#define B_LEN        (*(volatile u8 *)0x800f19a4)   /* VSync(L) */
-#define B_NOCLEAR    (*(volatile u8 *)0x801620a0)
-#define B_POOLP      (*(volatile u32 *)0x80163c74)
-#define B_CAM        ((volatile u32 *)0x800fa63c)
-#define B_S0         0x800faff4u
+#define B_PTR        (*(volatile u32 *)FA_B_PTR)  /* the struct built */
+#define B_IDX        (*(volatile u32 *)FA_B_IDX)
+#define B_COUNTER    (*(volatile u32 *)FA_B_COUNTER)  /* frames */
+#define B_LEN        (*(volatile u8 *)FA_B_LEN)   /* VSync(L) */
+#define B_NOCLEAR    (*(volatile u8 *)FA_B_NOCLEAR)
+#define B_POOLP      (*(volatile u32 *)FA_B_POOLP)
+#define B_CAM        ((volatile u32 *)FA_B_CAM)
+#define B_S0         FA_B_S0
 #define B_SSIZE      0x40f4u
 #define B_HEAD       0x40e0u
 #define B_DISP       0x5cu
@@ -79,7 +80,7 @@ typedef unsigned char u8;
 #define FN_ACTOR     0x800ba598u
 #define FN_SHADOW    0x800bb030u
 #define FN_LINKOT    0x800d8b60u
-#define BT_OT_END    0x00062cbcu   /* the library's terminating node */
+#define BT_OT_END    FA_OT_END    /* the library's terminating node */
 
 #define BT_DRAWS     160u
 #define BT_SNAP      12000u
@@ -1436,7 +1437,7 @@ static void bt_build_frame(void)
    /* the wait's VSync(L) returns at field max(last + L, now + 1); the
     * flip is seen at the field after it */
    {
-      s32 until = *(volatile s32 *)0x800504a8 + (s32)len;
+      s32 until = *(volatile s32 *)FA_VSYNC_LAST + (s32)len;
       if (until - v < 1)
          until = v + 1;
       flip = (bt.present_base + (u32)(until + 1) * np / nf) & 0xffffffu;

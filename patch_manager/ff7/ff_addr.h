@@ -58,4 +58,19 @@
 #define FA_BLINK        FF_PICK(0x801144d8, 0x801144f0)
 
 
+/* the battle's (bt_fps.S, bt_build.c): the battle module's code is at
+ * the same addresses in both, its data 0x14 higher on a PAL disc */
+#define FA_ROTMATRIX    FF_PICK(0x8003c21c, 0x8003c0e8)
+#define FA_B_PTR        FF_PICK(0x801517c0, 0x801517d4)
+#define FA_B_IDX        FF_PICK(0x800f8368, 0x800f837c)
+#define FA_B_COUNTER    FF_PICK(0x801516f4, 0x80151708)
+#define FA_B_LEN        FF_PICK(0x800f19a4, 0x800f19b8)
+#define FA_B_NOCLEAR    FF_PICK(0x801620a0, 0x801620b4)
+#define FA_B_POOLP      FF_PICK(0x80163c74, 0x80163c88)
+#define FA_B_CAM        FF_PICK(0x800fa63c, 0x800fa650)
+#define FA_B_S0         FF_PICK(0x800faff4, 0x800fb008)
+/* the library's small data ($gp) and its terminating OT node */
+#define FA_GP           FF_PICK(0x80062d44, 0x80062c10)
+#define FA_OT_END       FF_PICK(0x00062cbc, 0x00062b88)
+
 #endif

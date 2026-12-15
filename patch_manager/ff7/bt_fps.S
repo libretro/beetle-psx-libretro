@@ -8,6 +8,7 @@
  * The game's routines run on the game's own stack, this code's C on a
  * stack of patch memory; the word the game's routine keeps its return
  * address in below the game's stack is put back to the site's. */
+#include "ff_addr.h"
 	.set noreorder
 	.set noat
 
@@ -73,7 +74,7 @@ bt_entry_post_emit:
 	nop
 
 	.text
-#define VSYNC    0x8003cedc
+#define VSYNC    FA_VSYNC
 /* struct bt_state's first words (bt_build.c) */
 #define BT_BUILD 36
 #define BT_WSP   40
@@ -109,8 +110,8 @@ bt_entry_post_emit:
 
 /* The game's $gp: the library's small data, the same everywhere in the
  * battle; the hooks of the draws use it as their base and set it back */
-#define GP_HI 0x8006
-#define GP_LO 0x2d44
+#define GP_HI (FA_GP >> 16)
+#define GP_LO (FA_GP & 0xffff)
 
 #define KEEP_HILO ; mfhi $t0; sw $t0, 128($gp); mflo $t0; sw $t0, 132($gp)
 #define PUT_HILO lw $t0, 128($gp); nop; mthi $t0; lw $t0, 132($gp); nop; mtlo $t0;
@@ -176,8 +177,8 @@ PRE(3, 0x800bb030)
 PRE(4, 0x800bb030)
 POST(4)
 
-PRE(5, 0x8003c21c)
-PRE(6, 0x8003c21c)
+PRE(5, FA_ROTMATRIX)
+PRE(6, FA_ROTMATRIX)
 POST(0)
 POST(1)
 POST(2)

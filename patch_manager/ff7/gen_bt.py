@@ -23,10 +23,17 @@ for i, name in enumerate(ENTRIES):
 if len(code) % 4:
     sys.exit("code is not whole words")
 
-print("/* Made by build.sh from bt_fps.S and bt_build.c: do not edit. */")
-print("#define BT_FPS_CODE 0x%08Xu" % base)
-print("#define BT_FPS_STATE 0x%08Xu" % syms["bt"])
-print("static const uint32_t bt_fps_code[] = {")
+# A third argument, "pal": the build for a PAL disc (FF_PAL), a second
+# array after the first
+if len(sys.argv) > 3 and sys.argv[3] == "pal":
+    print("")
+    print("/* the same for a PAL disc (ff_addr.h) */")
+    print("static const uint32_t bt_fps_pal_code[] = {")
+else:
+    print("/* Made by build.sh from bt_fps.S and bt_build.c: do not edit. */")
+    print("#define BT_FPS_CODE 0x%08Xu" % base)
+    print("#define BT_FPS_STATE 0x%08Xu" % syms["bt"])
+    print("static const uint32_t bt_fps_code[] = {")
 w = struct.unpack("<%dI" % (len(code) // 4), code)
 for i in range(0, len(w), 6):
     print("   " + " ".join("0x%08Xu," % x for x in w[i:i + 6]))

@@ -40,12 +40,24 @@ rm -rf "$TMP"
 # group of the battle module's words
 TMP=${TMPDIR:-/tmp}/bt_fps.$$
 mkdir -p "$TMP"
-$CC $FLAGS -c bt_fps.S -o "$TMP/bt_fps.o"
-$CC $FLAGS -c bt_build.c -o "$TMP/bt_build.o"
-$LD -EL -T bt_fps.ld "$TMP/bt_fps.o" "$TMP/bt_build.o" -o "$TMP/bt_fps.elf"
-$OBJCOPY -O binary -j .text "$TMP/bt_fps.elf" "$TMP/bt_fps.bin"
-$NM "$TMP/bt_fps.elf" > "$TMP/bt_fps.sym"
-python3 gen_bt.py "$TMP/bt_fps.bin" "$TMP/bt_fps.sym" > bt_fps_code.h
+# once for an NTSC-U disc and once for a PAL one (FF_PAL, ff_addr.h)
+for V in ntsc pal; do
+   X=; [ $V = pal ] && X=-DFF_PAL
+   $CC $FLAGS $X -c bt_fps.S -o "$TMP/bt_fps.o"
+   $CC $FLAGS $X -c bt_build.c -o "$TMP/bt_build.o"
+   $LD -EL -T bt_fps.ld "$TMP/bt_fps.o" "$TMP/bt_build.o" -o "$TMP/bt_fps.elf"
+   $OBJCOPY -O binary -j .text "$TMP/bt_fps.elf" "$TMP/bt_fps.bin"
+   $NM "$TMP/bt_fps.elf" > "$TMP/bt_fps.sym"
+   if [ $V = pal ]; then
+      E=' (bt|bt_entry_[a-z0-9_]*)$'
+      [ "$(grep -E "$E" "$TMP/bt_fps.sym")" = "$(grep -E "$E" "$TMP/bt_fps_ntsc.sym")" ] \
+         || { echo "the PAL battle's entries are not where the NTSC build has them"; exit 1; }
+      python3 gen_bt.py "$TMP/bt_fps.bin" "$TMP/bt_fps.sym" pal >> bt_fps_code.h
+   else
+      python3 gen_bt.py "$TMP/bt_fps.bin" "$TMP/bt_fps.sym" > bt_fps_code.h
+      cp "$TMP/bt_fps.sym" "$TMP/bt_fps_ntsc.sym"
+   fi
+done
 rm -rf "$TMP"
 # Expansion RAM Enhancements (ff_xram.c, ff_xram_stubs.S) -> ff_xram_code.h,
 # once for an NTSC disc and once for a PAL one, whose kernel has the read

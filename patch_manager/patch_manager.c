@@ -858,6 +858,25 @@ static const patch_manager_write_t scus94163_pal_build_writes[] = {
    {0x800CDBD4u, FF_LOAD, 0x0C010FB3u}
 };
 
+/* The battle on a PAL disc: the battle module's code is at the same
+ * addresses, and these words the same but for the kernel's VSync (jal
+ * 0x8003CDA8) and RotMatrix (jal 0x8003C0E8); the code is
+ * bt_fps_pal_code (ff7/ff_addr.h) */
+static const patch_manager_write_t scus94163_pal_battle_writes[] = {
+   {0x800D8AA0u, BT_WAIT,     0x0C00F36Au},
+   {0x800B8440u, BT_STAGE,    0x0C02E55Au},
+   {0x800BA460u, BT_ACTOR_P,  0x0C02E966u}, {0x800BA530u, BT_ACTOR_E, 0x0C02E966u},
+   {0x800BA490u, BT_SHADOW_P, 0x0C02EC0Cu}, {0x800BA558u, BT_SHADOW_E, 0x0C02EC0Cu},
+   {0x800BA114u, BT_POST_STAGE,  0x03E00008u},
+   {0x800BACE4u, BT_POST_ACTOR,  0x03E00008u},
+   {0x800BB2A0u, BT_POST_SHADOW, 0x03E00008u},
+   {0x800BA758u, BT_ROT_ROOT, 0x0C00F03Au}, {0x800BA7E4u, BT_ROT_BONE, 0x0C00F03Au},
+   {0x800BABE0u, BT_ROT_BONE, 0x0C00F03Au}, {0x800BAC30u, BT_ROT_BONE, 0x0C00F03Au},
+   {0x800BB794u, BT_ROT_BONE, 0x0C00F03Au}, {0x800C1430u, BT_ROT_BONE, 0x0C00F03Au},
+   {0x800BB10Cu, BT_ROT_BONE, 0x0C00F03Au},
+   {0x800D32ACu, BT_POST_EMIT, 0x03E00008u},
+};
+
 static const patch_manager_group_t scus94163_pal_fps_groups[] = {
    {scus94163_pal_gbike_writes, COUNT(scus94163_pal_gbike_writes),
       {0u, 0u}, mg_code_pal, MG_CODE, COUNT(mg_code_pal)},
@@ -868,7 +887,9 @@ static const patch_manager_group_t scus94163_pal_fps_groups[] = {
    {scus94163_pal_condor_writes, COUNT(scus94163_pal_condor_writes),
       {0u, 0u}, mg_code_pal, MG_CODE, COUNT(mg_code_pal)},
    {scus94163_pal_build_writes, COUNT(scus94163_pal_build_writes), {0u, 0u},
-      NULL, 0, 0}
+      NULL, 0, 0},
+   {scus94163_pal_battle_writes, COUNT(scus94163_pal_battle_writes),
+      {0u, 0u}, bt_fps_pal_code, BT_FPS_CODE, COUNT(bt_fps_pal_code)}
 };
 
 
@@ -1047,8 +1068,8 @@ static const patch_manager_patch_t scus94163_patches[] = {
    FF_XRAM_PATCH
 };
 
-/* A PAL disc: the same option, for the modules done so far (the battle,
- * the world map and the other minigames keep the console's own time) */
+/* A PAL disc: the same option, for the modules done so far (the world map
+ * and the other minigames keep the console's own time) */
 static const patch_manager_patch_t scus94163_pal_patches[] = {
    {
       BEETLE_OPT(patch_scus94163_fps),

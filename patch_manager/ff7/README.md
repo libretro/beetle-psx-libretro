@@ -96,7 +96,7 @@ Addresses written 0x8xxxxxxx are KSEG0 virtual, 0x00xxxxxx physical.
 | Movies and movie-backed field scenes | nothing | | (4.4) |
 | Code Optimizations | not for this game | | candidates are in 11 |
 | Unlocked FPS Type | Real for the field at 60 (59.83, 60); every other group and rate is Interpolated | 3d1fb157, c9a4043f | `ff_real.c`; design in 13 |
-| PAL (SCES-00867, 10867, 20867) | FPS Unlock for the field and the four minigames; Fast I/O; Expansion RAM Enhancements | 7e903e98, 50c6b9ad, 8dbcd36e, 9112fc27 | no battle or world map group (12) |
+| PAL (SCES-00867, 10867, 20867) | FPS Unlock for the field, the battle and the four minigames; Fast I/O; Expansion RAM Enhancements | 7e903e98, 50c6b9ad, 8dbcd36e, 9112fc27 | no world map group (12) |
 | Japan, International | not in the tree | | not looked at (12) |
 | Fast I/O | on by default, USA and PAL | b647f741 | (4.12) |
 | Expansion RAM Enhancements | with 'Enable 8 MB RAM', USA and PAL | e788c51d, 9112fc27 | (4.12) |
@@ -1450,7 +1450,7 @@ the loader loops are not exact.
 | Region | Serials | Executable | State |
 |--------|---------|------------|-------|
 | USA | SCUS-94163, SCUS-94164, SCUS-94165 (discs 1 to 3) | SCUS_941.63 / .64 / .65 | in the tree; console 59.826 Hz |
-| PAL | SCES-00867, SCES-10867, SCES-20867 (discs 1 to 3) | kernel 0x134 lower than the USA one (12.1) | in the tree for the field, the four minigames, Fast I/O and Expansion RAM Enhancements; the battle and the world map have no PAL group |
+| PAL | SCES-00867, SCES-10867, SCES-20867 (discs 1 to 3) | kernel 0x134 lower than the USA one (12.1) | in the tree for the field, the battle, the four minigames, Fast I/O and Expansion RAM Enhancements; the world map has no PAL group |
 | Japan | none in the notes | | not looked at |
 | International | none in the notes | | not looked at |
 
@@ -1493,7 +1493,23 @@ disc.
   RAM at the end is word for word the same as off on the interpreter
   (lightrec leaves its known few words of the kernel's exception area,
   as on the NTSC-U disc).
-- Not done: battle, world map.
+- The battle (in the tree): BATTLE.X's code is at the same addresses on
+  both discs; its data is 0x14 higher, the kernel's RotMatrix is
+  0x8003C0E8 and VSync 0x8003CDA8, the library's small data ($gp, which
+  the battle's hooks set for the game's draws) is 0x80062C10 and its
+  terminating OT node 0x62B88 (0x134 lower; 84 links to it in a PAL
+  battle's RAM, none to the NTSC-U one). All in `ff7/ff_addr.h`;
+  `build.sh` builds the battle's code twice into `bt_fps_code` and
+  `bt_fps_pal_code`. The group's words are the NTSC-U ones but for the
+  kernel's VSync (`jal 0x8003CDA8`) and RotMatrix (`jal 0x8003C0E8`).
+- Checked on the PAL disc, the first battle on the interpreter: a new
+  picture 20.2 times a second off, 96.6 at 100 fps; with no input the
+  battle's frame counter is the same off and at 100 fps at every sample,
+  and so are the pictures but for in-betweens, as on the NTSC-U disc;
+  Attack, a target and the enemy's turn go through at 50 and 100 fps.
+  The NTSC-U $gp left in the PAL code made the hooked draws read the
+  wrong small data and the battle stopped after the target was chosen.
+- Not done: world map.
 - Unverified: no PAL state existed; the work is built and unit-tested only
   (unit SCES-00867/8/9; lane exit 0; not run on a PAL disc). The core test
   for SCES serials is not in the lane (it assumes NTSC rates).
