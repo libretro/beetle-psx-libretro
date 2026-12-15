@@ -1415,6 +1415,15 @@ static const patch_manager_patch_t scus94301_patches[] = {
 
 #define BURNING_ROAD_WIDE_STATE 0x80820000u
 
+/* Fast I/O's code of before, in a savestate made with it: the first
+ * versions' at 0x80827010, then 0x80827020 and 0x80827030, each over the
+ * last (patch code takes none of the console's time, so no state is
+ * made inside it); the words that lead into any of them are led into
+ * this one's */
+static const uint32_t burning_road_fastio_old_code[] = {
+   0x80827010u, 0x80827020u, 0x80827030u
+};
+
 static const uint32_t burning_road_widescreen_old_code[] = {
    BURNING_ROAD_WIDE_STATE + 0x20,
    BURNING_ROAD_WIDE_STATE + 0x1020,
@@ -1585,7 +1594,8 @@ static const patch_manager_patch_t burning_road_##v##_patches[] = { \
       BURNING_ROAD_FASTIO_CODE, \
       BURNING_ROAD_FASTIO_REQUEST, \
       BURNING_ROAD_FASTIO_REQUEST, \
-      NULL, 0, \
+      burning_road_fastio_old_code, \
+      COUNT(burning_road_fastio_old_code), \
       COUNT(burning_road_##v##_fastio_code), 9, \
       COUNT(pm_on_values), COUNT(burning_road_##v##_fastio_writes), \
       NULL, 0, 0, \

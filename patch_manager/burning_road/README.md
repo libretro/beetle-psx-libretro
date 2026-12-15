@@ -581,8 +581,18 @@ takes each sector as the drive has it ready, pauses the drive, and
 answers 1, or 0 where a sector did not come and its caller asks again.
 Nothing is called back and nothing else runs meanwhile: the game waits
 in it. That makes it the whole of Fast I/O for this game (`fastio.S`,
-in patch memory at `0x80827010`, its request's four words at
-`0x80827000`):
+in patch memory at `0x80828030`, its requests and the word that says
+`br_fastio_track`'s section is open at `0x80828000`):
+
+A savestate made with an earlier Fast I/O has that version's words and
+code in it: the first versions' code at `0x80827010`, then `0x80827020`
+and `0x80827030`, each moved over the last as a request word was added.
+They are the patch's old code addresses, so the words that lead into
+any of them are led into this version as the state loads and the rest
+of its words put in. Before this was listed a state of the first
+version stayed that version for good: none of the later parts went in
+(the sounds by DMA, the music's pause waited for, no free unscrambling).
+The code is clear of all three now, as every new version's must be.
 
 - the routine's first two words (`addiu sp, sp, -40`, `sw s0, 24(sp)`)
   become a jump to the code and a nop;

@@ -17,12 +17,12 @@ ROOT = Path(__file__).resolve().parent
 WIDESCREEN_CODE = 0x80824020
 SAVE_OVERWRITE_CODE = 0x80825020
 # Fast I/O: the request's four words, then its code
-FASTIO_REQUEST = 0x80827000
+FASTIO_REQUEST = 0x80828000
 # ... and the request to the SPU's port, after it
-FASTIO_SPU_REQUEST = 0x80827010
+FASTIO_SPU_REQUEST = 0x80828010
 # ... and the word that says br_fastio_track's free section is open
-FASTIO_FREE_ON = 0x80827020
-FASTIO_CODE = 0x80827030
+FASTIO_FREE_ON = 0x80828020
+FASTIO_CODE = 0x80828030
 # Geometry Correction: its param word, then its code
 GEOMETRY_PARAM = 0x80826000
 GEOMETRY_CODE = 0x80826010
