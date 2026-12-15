@@ -317,10 +317,10 @@ static u32 fb_flip_present(void)
    if (until - v < 1)
       until = v + 1;
    base = (p - FF_PRESENT_IN(v, np, nf)) & 0xffffffu;
-   if (!fb.have_prev || (s32)((base - fb.present_base) << 8) < 0
-         || !fb.base_known)
+   if (!fb.have_prev
+         || !FF_BASE_STANDS(fb.base_known, fb.present_base, base, np, nf))
       fb.present_base = base;
-   fb.base_known = 1;
+   fb.base_known = FF_RATE(np, nf);
    return (fb.present_base + FF_PRESENT_AT(until, np, nf)) & 0xffffffu;
 }
 

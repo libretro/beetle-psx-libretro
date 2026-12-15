@@ -347,6 +347,15 @@ left as it was.
   battle makes up to 16 slots' worth (BT_SLOTS 16; 16 slots instead of 8
   because with the build before the wait about 5 of the previous frame's
   7 pictures are still scheduled at 120).
+- **A builder's present base is the rate's it was found at.** The base is
+  the least (present - FF_PRESENT_IN(field)) seen, so it can only move
+  down; one found at 120 is less than the right one at 90 or 59.83. A
+  base is kept only at the rate it was found at (FF_RATE, FF_BASE_STANDS,
+  ff_between.h): with the setting changed from 120, or a state saved at
+  120 loaded at another, the battle's pictures were all for presents long
+  gone and none was shown (a battle state from 120: 0 pictures at 59.83
+  and 90, 102 and 170 after; verified, and modelled in
+  tools/patch_manager/ff_between_test.c).
 - A refused SAVE (a renderer with no slots) ends the tick's builds: no
   in-betweens, the game's own pictures stand.
 - Renderers: the software renderer keeps pictures in an overlay (the free

@@ -391,10 +391,10 @@ void mg_sb_build(void)
    if (nf && np)
    {
       base = (p - FF_PRESENT_IN(v, np, nf)) & 0xffffffu;
-      if (!sb.have_prev || !sb.base_known
-            || (s32)((base - sb.present_base) << 8) < 0)
+      if (!sb.have_prev
+            || !FF_BASE_STANDS(sb.base_known, sb.present_base, base, np, nf))
          sb.present_base = base;
-      sb.base_known = 1;
+      sb.base_known = FF_RATE(np, nf);
       sb.flip = (sb.present_base + FF_PRESENT_AT(until, np, nf)) & 0xffffffu;
       if (f > 0)
          pres = FF_PRESENTS_AFTER(until, f, np, nf);

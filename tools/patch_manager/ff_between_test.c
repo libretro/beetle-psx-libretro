@@ -11,7 +11,9 @@
  *  - the presents between two flips are slots 1 .. n-1 after the first,
  *    none of them one the game's own picture is shown at;
  *  - a slot is not taken again while the picture put in it is still to
- *    be scanned, the next tick's builder running as soon as it can.
+ *    be scanned, the next tick's builder running as soon as it can;
+ *  - a present base found at one rate is found again at another, the
+ *    setting changed with the game running.
  * And a word between two ticks' is the tick's where either is an address
  * of the console's RAM or scratchpad, so no step part of the way is an
  * address a word cannot be loaded from; other words still move.
@@ -155,6 +157,41 @@ static void slots(u32 np, u32 nf)
       }
 }
 
+/* A rate changed with the game running: presents counted at np0/nf0 up to
+ * field sw, at np1/nf1 after it. A builder each field keeps the least
+ * (present - FF_PRESENT_IN) as its base while FF_BASE_STANDS; from the
+ * first field after the change on, base + FF_PRESENT_AT is the present
+ * a flip is seen from */
+static void rates(u32 np0, u32 nf0, u32 np1, u32 nf1)
+{
+   u32 sw, v, kept = 0, known = 0;
+   for (sw = 20; sw <= 40; sw += 20)
+      for (v = 0; v < sw + 60; v++)
+      {
+         u32 p, base;
+         if (v <= sw)
+            p = model_in(v, np0, nf0);
+         else
+            p = model_in(sw, np0, nf0) + model_in(v - sw, np1, nf1);
+         if (v <= sw)
+         {
+            base = p - FF_PRESENT_IN(v, np0, nf0);
+            if (!FF_BASE_STANDS(known, kept, base, np0, nf0))
+               kept = base;
+            known = FF_RATE(np0, nf0);
+            continue;
+         }
+         base = p - FF_PRESENT_IN(v, np1, nf1);
+         if (!FF_BASE_STANDS(known, kept, base, np1, nf1))
+            kept = base;
+         known = FF_RATE(np1, nf1);
+         check(kept + FF_PRESENT_AT(v + 1, np1, nf1)
+               == model_in(sw, np0, nf0) + model_at(v + 1 - sw, np1, nf1),
+               "a flip after a change of rate is placed at the new one",
+               np1, nf1, v);
+      }
+}
+
 /* a halfword's step part of the way, as the area builders take it */
 static u32 move(u32 a, u32 b, u32 f)
 {
@@ -218,6 +255,14 @@ int main(void)
    slots(3, 2);
    slots(5, 2);
    slots(4, 1);
+   {
+      static const u32 r[5][2] = { {1, 1}, {2, 1}, {3, 2}, {5, 2}, {4, 1} };
+      unsigned i, j;
+      for (i = 0; i < 5; i++)
+         for (j = 0; j < 5; j++)
+            if (i != j)
+               rates(r[i][0], r[i][1], r[j][0], r[j][1]);
+   }
    pointers();
    if (failures)
    {

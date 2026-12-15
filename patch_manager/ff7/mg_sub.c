@@ -367,10 +367,10 @@ static u32 sm_flip_present(void)
    if (until - v < 1)
       until = v + 1;
    base = (p - FF_PRESENT_IN(v, np, nf)) & 0xffffffu;
-   if (!sm.have_prev || !sm.base_known
-         || (s32)((base - sm.present_base) << 8) < 0)
+   if (!sm.have_prev
+         || !FF_BASE_STANDS(sm.base_known, sm.present_base, base, np, nf))
       sm.present_base = base;
-   sm.base_known = 1;
+   sm.base_known = FF_RATE(np, nf);
    return (sm.present_base + FF_PRESENT_AT(until, np, nf)) & 0xffffffu;
 }
 

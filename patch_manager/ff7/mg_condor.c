@@ -297,10 +297,10 @@ void mg_cd_build(void)
    if (nf && np)
    {
       base = (p - FF_PRESENT_IN(v, np, nf)) & 0xffffffu;
-      if (!cd.have_prev || !cd.base_known
-            || (s32)((base - cd.present_base) << 8) < 0)
+      if (!cd.have_prev
+            || !FF_BASE_STANDS(cd.base_known, cd.present_base, base, np, nf))
          cd.present_base = base;
-      cd.base_known = 1;
+      cd.base_known = FF_RATE(np, nf);
       cd.flip = (cd.present_base + FF_PRESENT_AT(until, np, nf)) & 0xffffffu;
       if (f > 0)
          pres = FF_PRESENTS_AFTER(until, f, np, nf);

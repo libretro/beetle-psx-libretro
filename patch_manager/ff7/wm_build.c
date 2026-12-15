@@ -516,10 +516,10 @@ void wm_build(void)
    if (nf && np)
    {
       base = (p - FF_PRESENT_IN(v, np, nf)) & 0xffffffu;
-      if (!wm.have_prev || !wm.base_known
-            || (s32)((base - wm.present_base) << 8) < 0)
+      if (!wm.have_prev
+            || !FF_BASE_STANDS(wm.base_known, wm.present_base, base, np, nf))
          wm.present_base = base;
-      wm.base_known = 1;
+      wm.base_known = FF_RATE(np, nf);
       wm.flip = (wm.present_base + FF_PRESENT_AT(until, np, nf)) & 0xffffffu;
       if (f > 0)
          pres = FF_PRESENTS_AFTER(until, f, np, nf);

@@ -17,6 +17,12 @@
  *   next one coming as many fields later as this one did after the one
  *   before: the slots after the flip are 1 .. this less one
  *
+ * FF_RATE: the rate a present base was found at, never 0
+ * FF_BASE_STANDS: a present base kept stands against one found now: it
+ *   is the least (present - FF_PRESENT_IN) seen at this rate; one found
+ *   at another (a setting changed, a state saved at another) is found
+ *   again, as it can be greater
+ *
  * FF_SLOT: the picture slot (0..7) for the picture k presents after a
  *   flip: the present's own, so a slot comes round again eight presents
  *   later, after its picture has been scanned, however soon after the
@@ -37,6 +43,12 @@
 #define FF_PRESENTS_AFTER(field, fields, np, nf) \
    (FF_PRESENT_AT((u32)(field) + (u32)(fields), np, nf) \
     - FF_PRESENT_AT(field, np, nf))
+
+#define FF_RATE(np, nf) (0x100u | (u32)(np) | (u32)(nf) << 4)
+
+#define FF_BASE_STANDS(known, kept, base, np, nf) \
+   ((known) == FF_RATE(np, nf) \
+    && (s32)((((u32)(base)) - ((u32)(kept))) << 8) >= 0)
 
 #define FF_SLOT(flip, k) (((u32)(flip) + (u32)(k)) & 7u)
 

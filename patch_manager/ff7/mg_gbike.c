@@ -277,10 +277,10 @@ static u32 mg_flip_present(void)
    if (until - v < 1)
       until = v + 1;
    base = (p - FF_PRESENT_IN(v, np, nf)) & 0xffffffu;
-   if (!mg.have_prev || !mg.base_known
-         || (s32)((base - mg.present_base) << 8) < 0)
+   if (!mg.have_prev
+         || !FF_BASE_STANDS(mg.base_known, mg.present_base, base, np, nf))
       mg.present_base = base;
-   mg.base_known = 1;
+   mg.base_known = FF_RATE(np, nf);
    return (mg.present_base + FF_PRESENT_AT(until, np, nf)) & 0xffffffu;
 }
 

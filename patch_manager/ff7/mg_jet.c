@@ -447,10 +447,10 @@ void mg_jt_build(void)
    if (nf && np)
    {
       base = (p - FF_PRESENT_IN(v, np, nf)) & 0xffffffu;
-      if (!jt.have_prev || !jt.base_known
-            || (s32)((base - jt.present_base) << 8) < 0)
+      if (!jt.have_prev
+            || !FF_BASE_STANDS(jt.base_known, jt.present_base, base, np, nf))
          jt.present_base = base;
-      jt.base_known = 1;
+      jt.base_known = FF_RATE(np, nf);
       jt.flip = (jt.present_base + FF_PRESENT_AT(until, np, nf)) & 0xffffffu;
       if (f > 0)
          pres = FF_PRESENTS_AFTER(until, f, np, nf);

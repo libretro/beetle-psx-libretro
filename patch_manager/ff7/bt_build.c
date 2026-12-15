@@ -1441,10 +1441,10 @@ static void bt_build_frame(void)
    /* the present each field begins at: the least seen while frames
     * follow each other */
    base = (p - FF_PRESENT_IN(v, np, nf)) & 0xffffffu;
-   if (!bt.base_known || (s32)((base - bt.present_base) << 8) < 0
+   if (!FF_BASE_STANDS(bt.base_known, bt.present_base, base, np, nf)
          || (u32)(v - (s32)bt.last_vcount) > 16u)
       bt.present_base = base;
-   bt.base_known = 1;
+   bt.base_known = FF_RATE(np, nf);
    bt.last_vcount = (u32)v;
    /* the wait's VSync(L) returns at field max(last + L, now + 1); the
     * flip is seen at the field after it */
