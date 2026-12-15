@@ -1330,7 +1330,12 @@ static void * get_next_block_func(struct lightrec_state *state, u32 pc)
 			break;
 		}
 
+		/* The first interpreter pass can tag a block before it has
+		 * compiled code. Keep interpreting it until then. Waiting
+		 * for compilation here can spin forever when a pending flush
+		 * blocks new requests until the reaper runs. */
 		should_recompile = block_has_flag(block, BLOCK_SHOULD_RECOMPILE) &&
+			(!ENABLE_THREADED_COMPILER || block->function) &&
 			!block_has_flag(block, BLOCK_NEVER_COMPILE) &&
 			!block_has_flag(block, BLOCK_IS_DEAD);
 
