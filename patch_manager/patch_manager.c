@@ -843,6 +843,21 @@ static const patch_manager_group_t scus94163_fps_groups[] = {
 };
 #define FF_GROUPS scus94163_fps_groups, COUNT(scus94163_fps_groups)
 
+/* The field on a PAL disc: the field module's code is at the same
+ * addresses as the NTSC-U one's, and these words the same but for the
+ * kernel's LoadImage (jal 0x80043ecc), which is elsewhere; the code is
+ * ff_fps_pal_code, the field's built with a PAL disc's addresses
+ * (ff7/ff_addr.h) */
+static const patch_manager_write_t scus94163_pal_build_writes[] = {
+   {0x800A297Cu, FF_LOGIC, 0x0C02A0C1u},
+   {0x800AAFB8u, FF_MODEL, 0x0C02B88Fu}, {0x800AAFE8u, FF_MODEL, 0x0C02B88Fu},
+   {0x800B1D38u, FF_LOAD, 0x0C010FB3u}, {0x800B1D88u, FF_LOAD, 0x0C010FB3u},
+   {0x800B1E04u, FF_LOAD, 0x0C010FB3u},
+   {0x800AC8B8u, FF_LOAD, 0x0C010FB3u}, {0x800AD824u, FF_LOAD, 0x0C010FB3u},
+   {0x800ADA6Cu, FF_LOAD, 0x0C010FB3u}, {0x800CDACCu, FF_LOAD, 0x0C010FB3u},
+   {0x800CDBD4u, FF_LOAD, 0x0C010FB3u}
+};
+
 static const patch_manager_group_t scus94163_pal_fps_groups[] = {
    {scus94163_pal_gbike_writes, COUNT(scus94163_pal_gbike_writes),
       {0u, 0u}, mg_code_pal, MG_CODE, COUNT(mg_code_pal)},
@@ -851,7 +866,9 @@ static const patch_manager_group_t scus94163_pal_fps_groups[] = {
    {scus94163_pal_snowboard_writes, COUNT(scus94163_pal_snowboard_writes),
       {0u, 0u}, mg_code_pal, MG_CODE, COUNT(mg_code_pal)},
    {scus94163_pal_condor_writes, COUNT(scus94163_pal_condor_writes),
-      {0u, 0u}, mg_code_pal, MG_CODE, COUNT(mg_code_pal)}
+      {0u, 0u}, mg_code_pal, MG_CODE, COUNT(mg_code_pal)},
+   {scus94163_pal_build_writes, COUNT(scus94163_pal_build_writes), {0u, 0u},
+      NULL, 0, 0}
 };
 
 
@@ -1030,8 +1047,8 @@ static const patch_manager_patch_t scus94163_patches[] = {
    FF_XRAM_PATCH
 };
 
-/* A PAL disc: the same option, for the modules done so far (the field, the
- * battle and the other minigames keep the console's own time) */
+/* A PAL disc: the same option, for the modules done so far (the battle,
+ * the world map and the other minigames keep the console's own time) */
 static const patch_manager_patch_t scus94163_pal_patches[] = {
    {
       BEETLE_OPT(patch_scus94163_fps),
@@ -1039,13 +1056,13 @@ static const patch_manager_patch_t scus94163_pal_patches[] = {
       "Presents up to 100 fps with the game's own timing kept.",
       scus94163_fps_values_pal,
       NULL,
-      ff_fps_code,
+      ff_fps_pal_code,
       FF_FPS_CODE,
       FF_FPS_STATE,
       FF_FPS_STATE,
       NULL,
       0,
-      COUNT(ff_fps_code),
+      COUNT(ff_fps_pal_code),
       FF_FPS_STATE_WORDS,
       COUNT(scus94163_fps_values_pal),
       0,

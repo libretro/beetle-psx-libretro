@@ -1,0 +1,61 @@
+/* The addresses the field's code (ff_fps.S, ff_build.c, ff_real.c) names,
+ * for the NTSC-U disc and for the PAL one (FF_PAL set: build.sh builds
+ * the code once for each). The field module's code is at the same
+ * addresses in both; the kernel's routines and data, and the field
+ * module's data, are elsewhere, and not by one shift: each PAL address
+ * was read from the instruction of the PAL game that names it, where the
+ * NTSC-U game names the NTSC-U one (ff7/README.md 12.1). Included by C
+ * and by the assembler. */
+#ifndef FF_ADDR_H
+#define FF_ADDR_H
+
+#ifdef FF_PAL
+#define FF_PICK(ntsc, pal) pal
+#else
+#define FF_PICK(ntsc, pal) ntsc
+#endif
+
+/* kernel routines */
+#define FA_VSYNC        FF_PICK(0x8003cedc, 0x8003cda8)
+#define FA_DRAWSYNC     FF_PICK(0x80043dd8, 0x80043ca4)
+#define FA_CLEARIMAGE   FF_PICK(0x80043f6c, 0x80043e38)
+#define FA_LOADIMAGE    FF_PICK(0x80044000, 0x80043ecc)
+#define FA_DRAWOTAG     FF_PICK(0x8004433c, 0x80044208)
+#define FA_PUTDRAWENV   FF_PICK(0x800443b0, 0x8004427c)
+#define FA_WINDOWSDRAW  FF_PICK(0x800138ec, 0x80013908)
+
+/* kernel data */
+#define FA_VSYNC_LAST   FF_PICK(0x800504a8, 0x80050374)
+#define FA_VCOUNT       FF_PICK(0x80051568, 0x80051434)
+#define FA_GPU_Q_IN     FF_PICK(0x80062d04, 0x80062bd0)
+#define FA_GPU_Q_OUT    FF_PICK(0x80062d08, 0x80062bd4)
+#define FA_FIELD3_ARG   FF_PICK(0x800716c4, 0x800715a8)
+#define FA_SCROLL       FF_PICK(0x80071a48, 0x8007192c)
+#define FA_CAMERA       FF_PICK(0x80071e40, 0x80071d24)
+#define FA_ENT_BASE     FF_PICK(0x80074ea4, 0x80074d88)
+#define FA_ACTOR        FF_PICK(0x80074eb0, 0x80074d94)
+/* the second actor record's +0x56, which the field module reaches as
+ * a record of 0x84 bytes from FA_ACTOR */
+#define FA_FADE_B       FF_PICK(0x80074f8a, 0x80074e6e)
+#define FA_BUF_INDEX    FF_PICK(0x80075dec, 0x80075ccc)
+#define FA_MENU_OT      FF_PICK(0x8007e7a0, 0x8007e680)
+#define FA_DRAWENV      FF_PICK(0x8007eaac, 0x8007e98c)
+#define FA_DISPENV      FF_PICK(0x8007eb68, 0x8007ea48)
+#define FA_WINDOW       FF_PICK(0x800832a0, 0x80083174)
+#define FA_CBMODE       FF_PICK(0x80095dd4, 0x80095ca8)
+#define FA_MOVIE_BG     FF_PICK(0x8009a060, 0x80062ef0)
+#define FA_ACTORS       FF_PICK(0x8009ac1c, 0x8009aae8)
+#define FA_NO_SCENE     FF_PICK(0x8009ac2c, 0x8009aaf8)
+#define FA_MENU_ON      FF_PICK(0x8009ac40, 0x8009ab0c)
+#define FA_FADE_A       FF_PICK(0x8009ac42, 0x8009ab0e)
+#define FA_MODULE       FF_PICK(0x8009c560, 0x8009c42c)
+#define FA_HELD         FF_PICK(0x8009c6d8, 0x8009c5a4)
+
+/* the field module's data */
+#define FA_DROPS        FF_PICK(0x800e42d8, 0x800e42f0)
+#define FA_FRAME        FF_PICK(0x800e4df0, 0x800e4e08)
+#define FA_MOVIE        FF_PICK(0x80114488, 0x801144a0)
+#define FA_BLINK        FF_PICK(0x801144d8, 0x801144f0)
+
+
+#endif

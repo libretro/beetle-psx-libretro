@@ -6,6 +6,7 @@
  * the core's patch memory; see build.sh. The entries take the place of the
  * game's own jal at each site and use only $at and the temporaries, which
  * the code at each site does not keep across it. */
+#include "ff_addr.h"
 	.set noreorder
 	.set noat
 
@@ -33,7 +34,7 @@ ff_entry_model:
  * tick's own drawing uploads them) */
 	.globl ff_entry_load
 ff_entry_load:
-	j	0x80044000
+	j	FA_LOADIMAGE
 	nop
 
 /* the Real type (ff_real.c): the wait that ends a tick, the gates that
@@ -82,7 +83,7 @@ ff_entry_rl_pass:
 #define FB_MSP    32
 #define LOGIC_END 0x800a8304
 #define MODELDRAW 0x800ae23c
-#define LOADIMAGE 0x80044000
+#define LOADIMAGE FA_LOADIMAGE
 #define MOVIE_HI  0x8011
 #define MOVIE_LO  0x4488
 
@@ -345,5 +346,5 @@ ff_rl_wait:
 	lw	$sp, %lo(ff + RL_SP_AT)($t0)
 	lw	$ra, %lo(ff + RL_RA_AT)($t0)
 	move	$a0, $v0
-	j	0x8003cedc
+	j	FA_VSYNC
 	nop

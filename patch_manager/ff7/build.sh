@@ -12,14 +12,29 @@ NM=${MIPS_NM:-mipsel-linux-gnu-nm}
 TMP=${TMPDIR:-/tmp}/ff_fps.$$
 FLAGS="-EL -mips1 -msoft-float -mno-abicalls -fno-pic -G0 -mno-check-zero-division -ffreestanding -nostdlib -fno-builtin -fno-asynchronous-unwind-tables -O2 -ffunction-sections -fdata-sections -std=c89 -pedantic -Wall -Wextra -Werror"
 mkdir -p "$TMP"
-$CC $FLAGS $FF_BUILD_FLAGS -c ff_fps.S -o "$TMP/ff_fps.o"
-# FF_BUILD_FLAGS=-DFF_PIC_EMULATE: the builder's test bench (ff_build.c)
-$CC $FLAGS $FF_BUILD_FLAGS -c ff_build.c -o "$TMP/ff_build.o"
-$CC $FLAGS $FF_BUILD_FLAGS -c ff_real.c -o "$TMP/ff_real.o"
-$LD -EL -T ff_fps.ld "$TMP/ff_fps.o" "$TMP/ff_build.o" "$TMP/ff_real.o" -o "$TMP/ff_fps.elf"
-$OBJCOPY -O binary -j .text "$TMP/ff_fps.elf" "$TMP/ff_fps.bin"
-$NM "$TMP/ff_fps.elf" > "$TMP/ff_fps.sym"
-python3 gen.py "$TMP/ff_fps.bin" "$TMP/ff_fps.sym" > ff_fps_code.h
+# once for an NTSC-U disc and once for a PAL one (FF_PAL, ff_addr.h),
+# the same layout
+for V in ntsc pal; do
+   X=; [ $V = pal ] && X=-DFF_PAL
+   $CC $FLAGS $FF_BUILD_FLAGS $X -c ff_fps.S -o "$TMP/ff_fps.o"
+   # FF_BUILD_FLAGS=-DFF_PIC_EMULATE: the builder's test bench (ff_build.c)
+   $CC $FLAGS $FF_BUILD_FLAGS $X -c ff_build.c -o "$TMP/ff_build.o"
+   $CC $FLAGS $FF_BUILD_FLAGS $X -c ff_real.c -o "$TMP/ff_real.o"
+   $LD -EL -T ff_fps.ld "$TMP/ff_fps.o" "$TMP/ff_build.o" "$TMP/ff_real.o" -o "$TMP/ff_fps.elf"
+   $OBJCOPY -O binary -j .text "$TMP/ff_fps.elf" "$TMP/ff_fps.bin"
+   $NM "$TMP/ff_fps.elf" > "$TMP/ff_fps.sym"
+   if [ $V = pal ]; then
+      # the core names the code by its state and its entries, which the
+      # two builds must have in the same places
+      E=' (ff|ff_entry_[a-z0-9_]*)$'
+      [ "$(grep -E "$E" "$TMP/ff_fps.sym")" = "$(grep -E "$E" "$TMP/ff_fps_ntsc.sym")" ] \
+         || { echo "the PAL build's entries are not where the NTSC build has them"; exit 1; }
+      python3 gen.py "$TMP/ff_fps.bin" "$TMP/ff_fps.sym" pal >> ff_fps_code.h
+   else
+      python3 gen.py "$TMP/ff_fps.bin" "$TMP/ff_fps.sym" > ff_fps_code.h
+      cp "$TMP/ff_fps.sym" "$TMP/ff_fps_ntsc.sym"
+   fi
+done
 rm -rf "$TMP"
 # The battle's part (bt_fps.S, bt_build.c) -> bt_fps_code.h, the code of a
 # group of the battle module's words

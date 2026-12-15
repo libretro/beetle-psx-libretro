@@ -22,11 +22,20 @@ for i, name in enumerate(KERNEL):
 if len(kernel) % 4:
     sys.exit("code is not whole words")
 
-print("/* Made by build.sh from ff_fps.S: do not edit. */")
-print("#define FF_FPS_STATE 0x%08Xu" % syms["ff"])
-print("#define FF_FPS_STATE_WORDS %uu" % ((base - syms["ff"]) // 4))
-print("#define FF_FPS_CODE 0x%08Xu" % base)
-print("static const uint32_t ff_fps_code[] = {")
+# A third argument, "pal", is the build for a PAL disc (FF_PAL): the
+# same layout, its words a second array after the first
+pal = len(sys.argv) > 3 and sys.argv[3] == "pal"
+if pal:
+    print("")
+    print("/* the same for a PAL disc: its kernel's and its data's addresses "
+          "(ff_addr.h) */")
+    print("static const uint32_t ff_fps_pal_code[] = {")
+else:
+    print("/* Made by build.sh from ff_fps.S: do not edit. */")
+    print("#define FF_FPS_STATE 0x%08Xu" % syms["ff"])
+    print("#define FF_FPS_STATE_WORDS %uu" % ((base - syms["ff"]) // 4))
+    print("#define FF_FPS_CODE 0x%08Xu" % base)
+    print("static const uint32_t ff_fps_code[] = {")
 w = struct.unpack("<%dI" % (len(kernel) // 4), kernel)
 for i in range(0, len(w), 6):
     print("   " + " ".join("0x%08Xu," % x for x in w[i:i + 6]))

@@ -96,7 +96,7 @@ Addresses written 0x8xxxxxxx are KSEG0 virtual, 0x00xxxxxx physical.
 | Movies and movie-backed field scenes | nothing | | (4.4) |
 | Code Optimizations | not for this game | | candidates are in 11 |
 | Unlocked FPS Type | Real for the field at 60 (59.83, 60); every other group and rate is Interpolated | 3d1fb157, c9a4043f | `ff_real.c`; design in 13 |
-| PAL (SCES-00867, 10867, 20867) | FPS Unlock for the four minigames; Fast I/O; Expansion RAM Enhancements | 7e903e98, 50c6b9ad, 8dbcd36e, 9112fc27 | no field, battle or world map group (12) |
+| PAL (SCES-00867, 10867, 20867) | FPS Unlock for the field and the four minigames; Fast I/O; Expansion RAM Enhancements | 7e903e98, 50c6b9ad, 8dbcd36e, 9112fc27 | no battle or world map group (12) |
 | Japan, International | not in the tree | | not looked at (12) |
 | Fast I/O | on by default, USA and PAL | b647f741 | (4.12) |
 | Expansion RAM Enhancements | with 'Enable 8 MB RAM', USA and PAL | e788c51d, 9112fc27 | (4.12) |
@@ -1450,7 +1450,7 @@ the loader loops are not exact.
 | Region | Serials | Executable | State |
 |--------|---------|------------|-------|
 | USA | SCUS-94163, SCUS-94164, SCUS-94165 (discs 1 to 3) | SCUS_941.63 / .64 / .65 | in the tree; console 59.826 Hz |
-| PAL | SCES-00867, SCES-10867, SCES-20867 (discs 1 to 3) | kernel 0x134 lower than the USA one (12.1) | in the tree for the four minigames, Fast I/O and Expansion RAM Enhancements; the field, the battle and the world map have no PAL group |
+| PAL | SCES-00867, SCES-10867, SCES-20867 (discs 1 to 3) | kernel 0x134 lower than the USA one (12.1) | in the tree for the field, the four minigames, Fast I/O and Expansion RAM Enhancements; the battle and the world map have no PAL group |
 | Japan | none in the notes | | not looked at |
 | International | none in the notes | | not looked at |
 
@@ -1474,8 +1474,26 @@ disc.
   differ); tables for the PAL chocobo race (sites unchanged, the jal words
   0x0C00F36A and 0x0C02BC4C) and Fort Condor (0x0C02E59A and 0x0C00F36A);
   PAL values 49.76, 50, 99.52, 100; ready word 0x80051434.
-- Not done: G-bike (five sites at +0x14 and data at +0x14), snowboard (site
-  0x800A1718), field, battle, world map.
+- The field (in the tree): the field module's code is at the same
+  addresses on both discs, but what it names is not: the kernel's
+  routines are 0x134 lower, the kernel's data 0x11C to 0x134 lower by
+  region, the field module's own data 0x18 higher, and one word
+  (MOVIE_BG, 0x8009A060) is at 0x80062EF0, nowhere near. No shift is
+  assumed: `ff7/ff_addr.h` holds each address the field's code names for
+  both discs, every PAL one read from the instruction of the PAL game that
+  names it, where the NTSC-U game names the NTSC-U one (two RAM dumps of
+  the same field; every exact reference agreed). `build.sh` builds the
+  field's code twice (FF_PAL), with its entries in the same places, into
+  `ff_fps_code` and `ff_fps_pal_code`. The field group's words are the
+  NTSC-U ones but for the kernel's LoadImage (`jal 0x80043ECC`).
+- Checked on the PAL disc, from power-on (new game to the first reactor):
+  walking, a new picture 24.5 times a second off, 49.3 at 50 fps, 98.3 at
+  100 fps; at the same console time the picture is the same at 50 fps as
+  off; walking, a map change and a battle at 100 fps, and the console's
+  RAM at the end is word for word the same as off on the interpreter
+  (lightrec leaves its known few words of the kernel's exception area,
+  as on the NTSC-U disc).
+- Not done: battle, world map.
 - Unverified: no PAL state existed; the work is built and unit-tested only
   (unit SCES-00867/8/9; lane exit 0; not run on a PAL disc). The core test
   for SCES serials is not in the lane (it assumes NTSC rates).
@@ -1563,7 +1581,7 @@ Interpolated.
 | Battle host cost 3 to 6.6x stock | open |
 | Lightrec residue (kernel/exception area, sound driver blocks) in several lanes | known |
 | Coaster and submarine have no group | not done |
-| PAL for field, battle, world | not done (the four minigames are in) |
+| PAL for battle, world | not done (the field and the four minigames are in) |
 | Japan and International | not looked at |
 | GL and Vulkan picture paths run on lavapipe only, not on real GPUs | open |
 | 480i LineSkipTest reads the scan's field (inexact at 3/2, 2/1) | open |

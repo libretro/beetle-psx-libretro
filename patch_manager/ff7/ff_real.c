@@ -16,6 +16,7 @@
  * decided at the wait that ends the tick before it, never inside a tick;
  * the others are the game's own tick (the wait's VSync(2)), and ff[RL_FELL]
  * counts why. ff[] (ff_fps.ld) holds the state; ff_fps.S the entries. */
+#include "ff_addr.h"
 typedef unsigned int u32;
 typedef int s32;
 typedef unsigned short u16;
@@ -40,30 +41,30 @@ extern u32 ff[];
 #endif
 #define RL_TICKS FF_RL_TICKS   /* ticks of a group */
 
-#define MODULE   (*(volatile u8 *)0x8009c560)
-#define CBMODE   (*(volatile u8 *)0x80095dd4)
-#define MOVIE    (*(volatile u16 *)0x80114488)
-#define MENU     (*(volatile u16 *)0x8009ac40)
-#define ACTORS   (*(volatile s16 *)0x8009ac1c)
-#define FADE_A   (*(volatile s16 *)0x8009ac42)
-#define FADE_B   (*(volatile s16 *)0x80074f8a)
-#define WINDOW(i) (*(volatile u16 *)(0x800832a0u + (u32)(i) * 0x30u))
+#define MODULE   (*(volatile u8 *)FA_MODULE)
+#define CBMODE   (*(volatile u8 *)FA_CBMODE)
+#define MOVIE    (*(volatile u16 *)FA_MOVIE)
+#define MENU     (*(volatile u16 *)FA_MENU_ON)
+#define ACTORS   (*(volatile s16 *)FA_ACTORS)
+#define FADE_A   (*(volatile s16 *)FA_FADE_A)
+#define FADE_B   (*(volatile s16 *)FA_FADE_B)
+#define WINDOW(i) (*(volatile u16 *)(FA_WINDOW + (u32)(i) * 0x30u))
 #define RL_WINDOWS 8
-#define ENT_BASE 0x80074ea4u
+#define ENT_BASE FA_ENT_BASE
 #define ENT_SIZE 0x84u
 #define RL_MAX   32
 #define KEEP     ((volatile u32 *)0x80808000u)   /* the group's start */
 /* what the drawing steps besides the actors' records: the index of the
  * blink timers' table (0x801144d8) */
-#define BLINK    (*(volatile u32 *)0x801144d8u)
+#define BLINK    (*(volatile u32 *)FA_BLINK)
 #define KEEP_BLINK (*(volatile u32 *)0x80809100u)
 /* what the pad's reading steps once a tick: how long a direction has been
  * held (the walk's ramp to a run) */
-#define HELD     (*(volatile u32 *)0x8009c6d8u)
+#define HELD     (*(volatile u32 *)FA_HELD)
 #define KEEP_HELD (*(volatile u32 *)0x80809104u)
 #define RL_FRAME 0x62u       /* in an actor's record: its animation's frame */
 #define RL_FRAME_MAX 0x40    /* the most a tick steps it */
-#define RL_DROP0 0x800e42d8u   /* the rain's 64 drops, 0x18 each, +0x16 is 1 */
+#define RL_DROP0 FA_DROPS   /* the rain's 64 drops, 0x18 each, +0x16 is 1 */
 #define RL_DROPS 64u
 #define RL_DROP_SIZE 0x18u
 #define RL_DROP_ON 0x16u
@@ -121,7 +122,7 @@ static void rl_probe(void)
    u32 k = PROBE_AT++, pg, i;
    volatile u32 *to = PROBE_SLOT(k & 31);
    to[0] = k;
-   to[1] = (*(volatile u32 *)0x80051568u);
+   to[1] = (*(volatile u32 *)FA_VCOUNT);
    rl_copy(to + 4, (const volatile u32 *)ENT_BASE, 32 * ENT_SIZE / 4);
    /* and a hash of each 1 KiB of 0x80070000 .. 0x80116000 */
    for (pg = 0; pg < 680; pg++)

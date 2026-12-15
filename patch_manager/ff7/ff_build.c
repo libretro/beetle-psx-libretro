@@ -34,6 +34,7 @@
  * (tools/build/probe.py); FB_CHECK has the core's (e) compare VRAM before
  * and after every picture (fb.check); FB_EMPTY=4 is the section alone with one read of
  * root counter 1 (a core issue, ff7/FINDINGS.md). */
+#include "ff_addr.h"
 
 typedef unsigned int u32;
 typedef int s32;
@@ -51,10 +52,10 @@ extern struct ff_build fb;
 #define GPUREAD      (*(volatile u32 *)0x1f801810)
 #define GP1          (*(volatile u32 *)0x1f801814)
 #define GPUSTAT      (*(volatile u32 *)0x1f801814)
-#define VCOUNT       (*(volatile s32 *)0x80051568)
+#define VCOUNT       (*(volatile s32 *)FA_VCOUNT)
 /* the library's GPU queue: free work hides it (the section puts it back) */
-#define GPU_QUEUE_IN  (*(volatile u32 *)0x80062d04)
-#define GPU_QUEUE_OUT (*(volatile u32 *)0x80062d08)
+#define GPU_QUEUE_IN  (*(volatile u32 *)FA_GPU_Q_IN)
+#define GPU_QUEUE_OUT (*(volatile u32 *)FA_GPU_Q_OUT)
 
 /* The game's routines run on the game's own stack, as its loop calls
  * them (ff_fps.S, ff_game_call): what they leave below it and read again
@@ -62,36 +63,36 @@ extern struct ff_build fb;
 u32 ff_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
 #define GAME(fn, a0, a1, a2, a3) \
    (fb.call_fn = (fn), ff_game_call((u32)(a0), (u32)(a1), (u32)(a2), (u32)(a3)))
-#define DrawSync(a)          GAME(0x80043dd8u, a, 0, 0, 0)
-#define PutDrawEnv(a)        GAME(0x800443b0u, a, 0, 0, 0)
-#define DrawOTag(a)          GAME(0x8004433cu, a, 0, 0, 0)
-#define ClearImage(a, r, g, b) GAME(0x80043f6cu, a, r, g, b)
+#define DrawSync(a)          GAME(FA_DRAWSYNC, a, 0, 0, 0)
+#define PutDrawEnv(a)        GAME(FA_PUTDRAWENV, a, 0, 0, 0)
+#define DrawOTag(a)          GAME(FA_DRAWOTAG, a, 0, 0, 0)
+#define ClearImage(a, r, g, b) GAME(FA_CLEARIMAGE, a, r, g, b)
 #define BgDraw(f)            GAME(0x800a364cu, f, 0, 0, 0)
 #define ModelsDraw(f)        GAME(0x800aab24u, f, 0, 0, 0)
 #define FieldDraw1()         GAME(0x800ab728u, 0, 0, 0, 0)
 #define FieldDraw2(a, b, c, d) GAME(0x800ab5e8u, a, b, c, d)
 #define FieldDraw3(a, b, c)  GAME(0x800abfe8u, a, b, c, 0)
-#define WindowsDraw()        GAME(0x800138ecu, 0, 0, 0, 0)
+#define WindowsDraw()        GAME(FA_WINDOWSDRAW, 0, 0, 0, 0)
 
-#define BUF_INDEX    (*(volatile u16 *)0x80075dec)
-#define FRAME(i)     (0x800e4df0u + (u32)(i) * 0x1789cu)
-#define DRAWENV(i)   (0x8007eaacu + (u32)(i) * 0x5cu)
-#define DISPENV(i)   (0x8007eb68u + (u32)(i) * 0x14u)
-#define MOVIE        (*(volatile u16 *)0x80114488)
-#define MOVIE_BG     (*(volatile s32 *)0x8009a060)
-#define NO_SCENE     (*(volatile unsigned char *)0x8009ac2c)
-#define MENU_ON      (*(volatile u16 *)0x8009ac40)
-#define MENU_OT(i)   (0x8007e7a0u + (u32)(i) * 4u)
-#define CAMERA       (*(volatile u32 *)0x80071e40)
-#define FIELD3_ARG   (*(volatile u32 *)0x800716c4)
-#define ACTORS       (*(volatile short *)0x8009ac1c)
-#define ACTOR(i)     ((volatile s32 *)(0x80074eb0u + (u32)(i) * 0x84u))
-#define SCROLL(l)    (*(volatile u32 *)(0x80071a48u + (u32)(l) * 4u))
+#define BUF_INDEX    (*(volatile u16 *)FA_BUF_INDEX)
+#define FRAME(i)     (FA_FRAME + (u32)(i) * 0x1789cu)
+#define DRAWENV(i)   (FA_DRAWENV + (u32)(i) * 0x5cu)
+#define DISPENV(i)   (FA_DISPENV + (u32)(i) * 0x14u)
+#define MOVIE        (*(volatile u16 *)FA_MOVIE)
+#define MOVIE_BG     (*(volatile s32 *)FA_MOVIE_BG)
+#define NO_SCENE     (*(volatile unsigned char *)FA_NO_SCENE)
+#define MENU_ON      (*(volatile u16 *)FA_MENU_ON)
+#define MENU_OT(i)   (FA_MENU_OT + (u32)(i) * 4u)
+#define CAMERA       (*(volatile u32 *)FA_CAMERA)
+#define FIELD3_ARG   (*(volatile u32 *)FA_FIELD3_ARG)
+#define ACTORS       (*(volatile short *)FA_ACTORS)
+#define ACTOR(i)     ((volatile s32 *)(FA_ACTOR + (u32)(i) * 0x84u))
+#define SCROLL(l)    (*(volatile u32 *)(FA_SCROLL + (u32)(l) * 4u))
 #define FF_ENVS      6
 #define FF_ENV(f, j) ((volatile u32 *)((f) + 0x4198u + (u32)(j) * 0x40u))
 #define FF_AREA_DY   232   /* the second frame struct's offsets, lines down */
 #define FF_DROPS     64
-#define FF_DROP(i)   ((volatile short *)(0x800e42d8u + (u32)(i) * 0x18u))
+#define FF_DROP(i)   ((volatile short *)(FA_DROPS + (u32)(i) * 0x18u))
 
 #define FF_CUT_POS    (64 << 12)   /* an actor's place */
 #define FF_CUT_BONE   256          /* a bone's translation */
@@ -118,7 +119,7 @@ struct fb_model
  * two halfwords the drawing reads */
 #define FB_FADES 2
 static volatile short *const fb_fade_at[FB_FADES] = {
-   (volatile short *)0x8009ac42u, (volatile short *)0x80074f8au
+   (volatile short *)FA_FADE_A, (volatile short *)FA_FADE_B
 };
 #define FF_CUT_FADE 0x40
 
@@ -305,7 +306,7 @@ static u32 fb_flip_present(void)
 {
    u32 r = fb_port_read(), p = r & 0xffffffu, np = (r >> 24) & 15u,
        nf = r >> 28;
-   s32 v = VCOUNT, until = *(volatile s32 *)0x800504a8 + 2;
+   s32 v = VCOUNT, until = *(volatile s32 *)FA_VSYNC_LAST + 2;
    u32 base;
    fb.present_now = p;
    if (!nf || !np)
@@ -427,7 +428,7 @@ void ff_model(void);
 static void fb_hooks(int on)
 {
    ff_entry_model[0] = on ? FB_J(ff_model) : FB_J(0x800ae23cu);
-   ff_entry_load[0]  = on ? 0x03E00008u : FB_J(0x80044000u); /* jr $ra */
+   ff_entry_load[0]  = on ? 0x03E00008u : FB_J(FA_LOADIMAGE); /* jr $ra */
    ff_entry_load[1]  = on ? 0x00001021u : 0u;                /* move $v0, $zero */
 }
 
