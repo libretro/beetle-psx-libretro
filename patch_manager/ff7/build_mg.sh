@@ -1,5 +1,5 @@
 #!/bin/sh
-# Rebuilds mg_code.h, the words of mg_fps.S, mg_gbike.c, mg_choco.c, mg_snow.c and mg_condor.c the core writes
+# Rebuilds mg_code.h, the words of mg_fps.S, mg_gbike.c, mg_choco.c, mg_snow.c, mg_condor.c and mg_jet.c the core writes
 # into its patch memory for the minigames. Needs a mipsel-linux-gnu GCC and
 # binutils (Debian: gcc-mipsel-linux-gnu) and python3; run after build.sh
 # (the setting's word is the field part's, from ff_fps_code.h). The header
@@ -22,7 +22,8 @@ for V in ntsc pal; do
    $CC $FLAGS $X $MG_BUILD_FLAGS -c mg_choco.c -o "$TMP/mg_choco.o"
    $CC $FLAGS $X $MG_BUILD_FLAGS -c mg_snow.c -o "$TMP/mg_snow.o"
    $CC $FLAGS $X $MG_BUILD_FLAGS -c mg_condor.c -o "$TMP/mg_condor.o"
-   $LD -EL -T mg.ld "$TMP/mg_fps.o" "$TMP/mg_gbike.o" "$TMP/mg_choco.o" "$TMP/mg_snow.o" "$TMP/mg_condor.o" -o "$TMP/mg.elf"
+   $CC $FLAGS $X $MG_BUILD_FLAGS -c mg_jet.c -o "$TMP/mg_jet.o"
+   $LD -EL -T mg.ld "$TMP/mg_fps.o" "$TMP/mg_gbike.o" "$TMP/mg_choco.o" "$TMP/mg_snow.o" "$TMP/mg_condor.o" "$TMP/mg_jet.o" -o "$TMP/mg.elf"
    $OBJCOPY -O binary -j .text "$TMP/mg.elf" "$TMP/mg.bin"
    $NM "$TMP/mg.elf" > "$TMP/mg.sym"
    if [ $V = pal ]; then

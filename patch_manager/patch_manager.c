@@ -728,6 +728,10 @@ static const patch_manager_write_t scus94163_battle_writes[] = {
 #define MG_SB_VSYNC  JAL(MG_CODE + 0x60)
 #define MG_CD_EXEC   JAL(MG_CODE + 0x68)
 #define MG_CD_VSYNC  JAL(MG_CODE + 0x70)
+#define MG_JT_VSYNC  JAL(MG_CODE + 0x78)
+#define MG_JT_DRAW_A JAL(MG_CODE + 0x80)
+#define MG_JT_DRAW_B JAL(MG_CODE + 0x88)
+#define MG_JT_BEAMS  JAL(MG_CODE + 0x90)
 
 /* The motorcycle (MINI/HIGHWAY.BIN): its loop's last routine, before
  * which what the tick drew with is kept, and its VSync(2), after its
@@ -774,6 +778,17 @@ static const patch_manager_write_t scus94163_condor_writes[] = {
    {0x800B7978u, MG_CD_VSYNC, 0x0C00F3B7u}
 };
 
+/* The roller coaster (MINI/JET.BIN): its present's VSync(0), where the
+ * pictures between are built, and the draws its pictures are built
+ * again from: the things' two (0x800a0874, 0x800a0d78) and the beams'
+ * (0x800a3e58) */
+static const patch_manager_write_t scus94163_coaster_writes[] = {
+   {0x800A0770u, MG_JT_VSYNC,  0x0C00F3B7u},
+   {0x800A6A94u, MG_JT_DRAW_A, 0x0C02821Du},
+   {0x800A6AB4u, MG_JT_DRAW_B, 0x0C02835Eu},
+   {0x800A4728u, MG_JT_BEAMS,  0x0C028F96u}
+};
+
 /* The world map (WORLD.BIN): its tick's wait, where the pictures between
  * its ticks are built from the places, the camera and the bones the tick
  * left (ff7/wm_build.c), and its models' draw, whose bones are kept
@@ -818,6 +833,14 @@ static const patch_manager_write_t scus94163_pal_condor_writes[] = {
    {0x800B7978u, MG_CD_VSYNC, 0x0C00F36Au}
 };
 
+/* JET.BIN on a PAL disc: the same places, its data 24 bytes further on */
+static const patch_manager_write_t scus94163_pal_coaster_writes[] = {
+   {0x800A0770u, MG_JT_VSYNC,  0x0C00F36Au},
+   {0x800A6A94u, MG_JT_DRAW_A, 0x0C02821Du},
+   {0x800A6AB4u, MG_JT_DRAW_B, 0x0C02835Eu},
+   {0x800A4728u, MG_JT_BEAMS,  0x0C028F96u}
+};
+
 static const patch_manager_write_t scus94163_pal_snowboard_writes[] = {
    {0x800A04FCu, MG_SB_EXEC,  0x0C02995Eu},
    {0x800A1718u, MG_SB_VSYNC, 0x0C00F36Au}
@@ -835,6 +858,8 @@ static const patch_manager_group_t scus94163_fps_groups[] = {
    {scus94163_snowboard_writes, COUNT(scus94163_snowboard_writes), {0u, 0u},
       mg_code, MG_CODE, COUNT(mg_code)},
    {scus94163_condor_writes, COUNT(scus94163_condor_writes), {0u, 0u},
+      mg_code, MG_CODE, COUNT(mg_code)},
+   {scus94163_coaster_writes, COUNT(scus94163_coaster_writes), {0u, 0u},
       mg_code, MG_CODE, COUNT(mg_code)},
    {scus94163_world_writes, COUNT(scus94163_world_writes), {0u, 0u},
       wm_code, WM_CODE, COUNT(wm_code)},
@@ -895,6 +920,8 @@ static const patch_manager_group_t scus94163_pal_fps_groups[] = {
    {scus94163_pal_snowboard_writes, COUNT(scus94163_pal_snowboard_writes),
       {0u, 0u}, mg_code_pal, MG_CODE, COUNT(mg_code_pal)},
    {scus94163_pal_condor_writes, COUNT(scus94163_pal_condor_writes),
+      {0u, 0u}, mg_code_pal, MG_CODE, COUNT(mg_code_pal)},
+   {scus94163_pal_coaster_writes, COUNT(scus94163_pal_coaster_writes),
       {0u, 0u}, mg_code_pal, MG_CODE, COUNT(mg_code_pal)},
    {scus94163_pal_build_writes, COUNT(scus94163_pal_build_writes), {0u, 0u},
       NULL, 0, 0},

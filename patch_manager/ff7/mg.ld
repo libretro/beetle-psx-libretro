@@ -19,6 +19,7 @@ SECTIONS
    mg_ch      = 0x8086C000;   /* the race's, a module of its own */
    mg_sb      = 0x8086C000;   /* the snowboard's */
    mg_cd      = 0x8086C000;   /* Fort Condor's */
+   mg_jt      = 0x8086C000;   /* the roller coaster's */
    mg_stack   = 0x80880000;
    /DISCARD/ : { *(.reginfo) *(.MIPS.abiflags) *(.pdr) *(.comment) *(.gnu.attributes) *(.mdebug*) *(.note*) *(.eh_frame*) }
    .data : { *(.data*) }

@@ -98,6 +98,27 @@ mg_entry_cd_vsync:
 	j	mg_cd_vsync
 	lui	$ra, MG_HI
 
+/* the roller coaster (MINI/JET.BIN): its present's jal VSync(0) at
+ * 0x800A0770, the things' draws' jal 0x800a0874 at 0x800A6A94 and jal
+ * 0x800a0d78 at 0x800A6AB4, and the beams' jal 0x800a3e58 at 0x800A4728
+ * (the same places on a PAL disc) */
+	.globl mg_entry_jt_vsync
+mg_entry_jt_vsync:
+	j	mg_jt_vsync
+	lui	$ra, MG_HI
+	.globl mg_entry_jt_draw_a
+mg_entry_jt_draw_a:
+	j	mg_jt_draw_a
+	lui	$ra, MG_HI
+	.globl mg_entry_jt_draw_b
+mg_entry_jt_draw_b:
+	j	mg_jt_draw_b
+	lui	$ra, MG_HI
+	.globl mg_entry_jt_beams
+mg_entry_jt_beams:
+	j	mg_jt_beams
+	lui	$ra, MG_HI
+
 	.text
 #define CD_DRAW   0x800b9668
 #ifdef MG_PAL
@@ -419,6 +440,48 @@ mg_cd_vsync:
 	sw	$t1, 0x2068($t2)
 	lui	$sp, %hi(mg_stack)
 	jal	mg_cd_build
+	addiu	$sp, $sp, %lo(mg_stack)
+	lui	$t2, 0x1f80
+	sw	$zero, 0x2068($t2)
+	LOAD_ALL
+	LEAVE(GB_VSYNC)
+
+/* The coaster's draw of a thing or of the beams: what it draws from kept
+ * (free code), then the game's routine as called */
+mg_jt_draw_a:
+	ENTER(0x800a6a9c)
+	lui	$sp, %hi(mg_stack)
+	jal	mg_jt_keep_a
+	addiu	$sp, $sp, %lo(mg_stack)
+	LOAD_ALL
+	LEAVE(0x800a0874)
+
+mg_jt_draw_b:
+	ENTER(0x800a6abc)
+	lui	$sp, %hi(mg_stack)
+	jal	mg_jt_keep_b
+	addiu	$sp, $sp, %lo(mg_stack)
+	LOAD_ALL
+	LEAVE(0x800a0d78)
+
+mg_jt_beams:
+	ENTER(0x800a4730)
+	lui	$sp, %hi(mg_stack)
+	jal	mg_jt_keep_beams
+	addiu	$sp, $sp, %lo(mg_stack)
+	LOAD_ALL
+	LEAVE(0x800a3e58)
+
+/* The coaster's present, the GPU done with the tick before: the pictures
+ * between it and this tick (mg_jt_build, in a free section), then the
+ * game's VSync(0) */
+mg_jt_vsync:
+	ENTER(0x800a0778)
+	ori	$t1, $zero, 2
+	lui	$t2, 0x1f80
+	sw	$t1, 0x2068($t2)
+	lui	$sp, %hi(mg_stack)
+	jal	mg_jt_build
 	addiu	$sp, $sp, %lo(mg_stack)
 	lui	$t2, 0x1f80
 	sw	$zero, 0x2068($t2)
