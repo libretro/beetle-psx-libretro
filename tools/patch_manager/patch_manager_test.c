@@ -900,6 +900,22 @@ static void patch_site_claims_test(const patch_manager_game_t *game,
    }
 }
 
+/* An option shown only beside a patch that loads from the disc image
+ * needs such a patch in its game, or it is never shown */
+static void with_image_read_test(const patch_manager_game_t *game)
+{
+   unsigned i, with = 0, reads = 0;
+   for (i = 0; i < game->num_patches; i++)
+   {
+      if (game->patches[i].flags & PATCH_MANAGER_WITH_IMAGE_READ)
+         with++;
+      if (game->patches[i].flags & PATCH_MANAGER_IMAGE_READ)
+         reads++;
+   }
+   check(!with || reads,
+         "an option shown with image reads has a patch that reads");
+}
+
 static int unit_game(const patch_manager_game_t *game, const char *serial)
 {
    uint8_t *ram                     = (uint8_t *)calloc(1, RAM_SIZE);
@@ -915,6 +931,7 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
    patch_memory_claims_test(game, serial);
    pal_values_test(game);
    patch_site_claims_test(game, serial);
+   with_image_read_test(game);
    patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
    check(!patch_manager_find("XXXX-00000"), "an unknown serial has no patches");
    if (!strcmp(serial, "SLUS-00324") || !strcmp(serial, "SLES-00345")

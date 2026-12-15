@@ -383,10 +383,12 @@ default) leaves the game out while Fast I/O brings the files:
 load's six calls of the frame and six of the frame's end, and does
 nothing while the core reads; the load's first read of the pad says
 START is down, and its read of the state says 5. The frame the game's
-start draws (0x8002A27C) is left to it: it is the picture the screen is
-turned on with, and without it the screen shows what the logos left in
-video memory. That frame, the game's stars, is up for seven frames; the
-title follows it. With Fast I/O off, or a real disc in a drive, every
+start draws (0x8002A27C) is left to it, and the call that turns the
+screen on with that frame on it (`SetDispMask(1)` at 0x8002A284) is not
+made: the screen stays black until the title, which turns it on itself.
+Without the frame the screen would show what the logos left in video
+memory; with the screen turned on there, the game's stars were up for
+seven frames. With Fast I/O off, or a real disc in a drive, every
 call is the game's own.
 
 ### From the logos to the game

@@ -597,7 +597,7 @@ static const patch_manager_patch_t scus94300_patches[] = {
       COUNT(pm_on_values),
       COUNT(scus94300_skip_writes),
       NULL, 0, 0,
-      0,
+      PATCH_MANAGER_WITH_IMAGE_READ,
       NULL, 0,
       NULL,
       NULL, 0

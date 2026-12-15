@@ -176,3 +176,6 @@
  * rrr_fio.c keeps the first for the second */
 #define RRRA_BU_INIT        0x80057080
 #define RRRA_CARD_BEGIN     0x8003fa78
+/* SetDispMask, which the game played while the disc loads turns the
+ * screen on with as it starts (0x8002A284) */
+#define RRRA_SETDISPMASK    0x80057500

@@ -325,7 +325,8 @@ static const patch_manager_group_t slus00214_fio_groups[] = {
  * loads is left out while Fast I/O brings the files (rrr_skip.S). The
  * load's calls of that game's frame (jal 0x8002a014) and of its frame's
  * end (jal 0x80029f14), every one of them but the frame its start
- * draws, which is the picture the screen is turned on with; the two
+ * draws; the call that turns the screen on with that frame on it (jal
+ * SetDispMask at 0x8002A284), which the title does for itself; the two
  * words the load first reads the pad with once
  * the files are in (lui v0, 0x801e; lhu v0, -0x2e1a(v0)); and the two it
  * reads the game's state with as it waits for the end to be played out
@@ -349,7 +350,8 @@ static const patch_manager_write_t slus00214_skip_writes[] = {
    {0x8003C914u, JAL(RRR_SKIP_CODE + 0x10), 0x3C02801Eu},
    {0x8003C918u, 0x00000000u, 0x9442D1E6u},
    {0x8003C98Cu, JAL(RRR_SKIP_CODE + 0x18), 0x3C02801Eu},
-   {0x8003C990u, 0x00000000u, 0x8C42E314u}
+   {0x8003C990u, 0x00000000u, 0x8C42E314u},
+   {0x8002A284u, JAL(RRR_SKIP_CODE + 0x20), 0x0C015D40u}
 };
 
 static const patch_manager_patch_t slus00214_patches[] = {
@@ -491,7 +493,7 @@ static const patch_manager_patch_t slus00214_patches[] = {
       COUNT(pm_on_values),
       COUNT(slus00214_skip_writes),
       NULL, 0, 0,
-      0,
+      PATCH_MANAGER_WITH_IMAGE_READ,
       NULL, 0,
       NULL,
       NULL, 0

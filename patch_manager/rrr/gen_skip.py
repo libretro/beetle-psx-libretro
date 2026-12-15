@@ -12,7 +12,7 @@ for line in open(sys.argv[2]):
 if len(code) % 4:
     sys.exit("code is not whole words")
 base = syms["rrr_skip_entry_frame"]
-for n, name in enumerate(("frame", "end", "pad", "over")):
+for n, name in enumerate(("frame", "end", "pad", "over", "show")):
     if syms["rrr_skip_entry_" + name] != base + 8 * n:
         sys.exit("rrr_skip_entry_%s is not where the core's writes expect it"
                  % name)

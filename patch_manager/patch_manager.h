@@ -242,6 +242,9 @@ typedef struct patch_manager_value
 /* The patch loads from the disc image itself (PATCH_MANAGER_READ_PORT),
  * which the core answers only while such a patch is on */
 #define PATCH_MANAGER_IMAGE_READ 128u
+/* The patch does something only while one that loads from the disc image
+ * is on: its option is shown only then */
+#define PATCH_MANAGER_WITH_IMAGE_READ 1024u
 /* The patch's param word gets PATCH_MANAGER_PARAM_8MB set beside its
  * value's param on a console with 8 MiB, for code that does more there */
 #define PATCH_MANAGER_RAM_PARAM 4u

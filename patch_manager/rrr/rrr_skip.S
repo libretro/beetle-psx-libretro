@@ -7,7 +7,8 @@
  * core reads the image (PATCH_MANAGER_READ_PORT reads 1: a patch that
  * loads from it is on, and there is an image to read) the call does
  * nothing and takes no time, the load is told START is down when it
- * first asks, and that the game is over when it asks that. Where the
+ * first asks, and that the game is over when it asks that, and the
+ * screen is not turned on for the game's first frame. Where the
  * core does not read, each call is the game's own and the game is
  * played as ever.
  *
@@ -39,6 +40,13 @@ rrr_skip_entry_pad:
 	.globl rrr_skip_entry_over
 rrr_skip_entry_over:
 	j	over
+	nop
+
+	/* in place of the game's start turning the screen on, with its
+	 * first frame on it */
+	.globl rrr_skip_entry_show
+rrr_skip_entry_show:
+	j	show
 	nop
 
 	.text
@@ -85,4 +93,13 @@ over:
 	nop
 	li	$v0, RRRA_GAL_OVER
 1:	jr	$ra
+	nop
+
+show:
+	lui	$t0, 0x1f80
+	lw	$t0, 0x2078($t0)
+	lui	$t1, %hi(RRRA_SETDISPMASK)
+	bnez	$t0, none
+	addiu	$t1, $t1, %lo(RRRA_SETDISPMASK)
+	jr	$t1
 	nop

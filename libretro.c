@@ -5480,6 +5480,18 @@ static bool patch_manager_check_variables(void)
          var.value = NULL;
       patch_manager_select(i, var.value);
    }
+   /* the options that do something only beside a patch that loads from
+    * the disc image: shown while one is on */
+   for (i = 0; i < game->num_patches; i++)
+   {
+      struct retro_core_option_display option_display;
+
+      if (!(game->patches[i].flags & PATCH_MANAGER_WITH_IMAGE_READ))
+         continue;
+      option_display.key     = game->patches[i].key;
+      option_display.visible = patch_manager_image_read() != 0;
+      environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+   }
    {
       struct retro_variable var;
 
