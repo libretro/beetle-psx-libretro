@@ -161,3 +161,6 @@ br_gfx_h_set:
 	ctc2	$a0, $26
 	jr	$ra
 	nop
+
+/* The models' distance tests (generate.py's gfx_model_stubs) */
+#include "gfx_models.h"

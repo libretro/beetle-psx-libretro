@@ -750,8 +750,9 @@ less the copy's 40 frames, and with its loading screen.
 
 ## Graphics Enhancements
 
-ON draws the track twice as far, on every version. Nearer than the game's
-own distance nothing changes.
+ON draws the track twice as far, and the cars, the traffic and the
+other models twice as far, on every version. Nearer than the game's own
+distance nothing changes.
 
 How the game draws its track (USA addresses; `generate.py` has every
 version's under `gfx`):
@@ -815,11 +816,38 @@ It is made again when one of those words changes. In the copy:
   the far table's bucket;
 - each test of the bucket against 5,743 lets any bucket but 0 through.
 
+The models (the cars, the traffic and the race's other objects) are
+drawn out to a depth less their radius of 24,000, half the track's
+distance. Seven routines test that (`slti v0, v0, 24000`, USA
+`0x80018074`, `0x80018418`, `0x80018ee8`, `0x80019844`, `0x8001a60c`,
+`0x8001b3a4`, `0x8001c0e4`), each after a test of the model behind the
+camera and its `bnez` past the model. That `bnez` becomes a jal of a stub
+(`generate.py`'s `gfx_model_stubs`, built per version from the list
+under `gfx`, `models`), and its delay slot runs as before:
+
+- behind the camera: on to where the `bnez` led;
+- in front: the depth less the radius is halved for the game's test, so
+  a model is drawn to 48,000. A model drawer that draws a model the game
+  would not draw does the rest of its call in a free section: the
+  routine's saved `$ra` is pointed at a stub that closes it and goes on
+  to the caller (once in a call, for a routine that draws more than
+  one);
+- the scenery's test (`0x80017fec`, which returns 0 or 1 and draws
+  nothing; the routine it leads to is one of the seven) returns before
+  its `subu` with the depth moved so the `subu` gives the half.
+
+The models' faces go into the game's table at their depth, which it
+holds to its end (a depth of about 48,000); the GTE's depth holds
+48,000 at full scale. A race goes as
+it goes with the track alone: the pass counter and the cars are the
+same; the time a model drawer's call takes past such a model is not
+counted, so a tick can end sooner, never later.
+
 Guest memory: state at 0x80860000 (256 words, zeroed as the patch goes
 in, param at +4), the entries' kept registers at 0x80860400, the copy at
 0x80861000, the far tables (4 KiB each) at 0x80864000, the stack below
 0x80870000, the code at 0x80870000, the three areas (149 KiB each) from
-0x80880000.
+0x80880000. The model stubs keep each routine's `$ra` at 0x80860500.
 
 The far table and the far primitives are in patch memory, which the
 console's DMA now reads at no time (`dma.c`), as a patch's code runs at

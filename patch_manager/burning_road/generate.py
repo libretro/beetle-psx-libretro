@@ -64,6 +64,7 @@ GFX_LD = '''SECTIONS
   br_gfx = 0x%08x;
   br_gfx_cur_f = br_gfx + 8;
   br_gfx_keep = 0x%08x;
+  br_gfx_model_ra = br_gfx_keep + 0x100;
   br_gfx_stack_top = 0x%08x;
   ASSERT(. <= 0x%08x, "Graphics Enhancements' code runs into its ring")
   /DISCARD/ : { *(.reginfo) *(.MIPS.abiflags) *(.pdr) *(.comment) *(.gnu.attributes) }
@@ -128,6 +129,17 @@ VERSIONS = {
             'struct_b': 0x8005aa1c, 'cam_x': 0x800c54c8, 'cam_z': 0x800c54d0,
             'zmin': 0x8005aa24, 'zmax': 0x8005aa30, 'cell_z': 0x8005aa38,
             'grid_w': 0x8005a7f8, 'cell_lists': 0x8005aaac, 'lists': 0x8005a934,
+            # the models' distance tests (the cars, the traffic, the scenery's
+            # objects): (kind, the bnez of the test behind, x, y, its bound,
+            # where it leads, where the routine keeps $ra); gfx_model_stubs
+            # says what each is
+            'models': [('B', 0x80018068, 'a1', 'a0', 129, 0x80018078, 0),
+                       ('A', 0x80018410, 'v1', 'a1', 64, 0x80018e10, 52),
+                       ('A', 0x80018ee0, 'a0', 'v1', 129, 0x80019768, 48),
+                       ('A', 0x8001983c, 'a0', 'v1', 129, 0x8001a184, 52),
+                       ('A', 0x8001a604, 'v1', 'a1', 129, 0x8001b2b0, 108),
+                       ('A', 0x8001b39c, 'v1', 'a1', 129, 0x8001bf88, 92),
+                       ('A', 0x8001c0dc, 'a0', 'v1', 129, 0x8001cc6c, 88)],
         },
         'fastio_spu_write': 0x8004e214,
         'fastio_spu_mode': 0x80059c60,
@@ -281,6 +293,17 @@ VERSIONS = {
             'struct_b': 0x8005a7dc, 'cam_x': 0x800c5288, 'cam_z': 0x800c5290,
             'zmin': 0x8005a7e4, 'zmax': 0x8005a7f0, 'cell_z': 0x8005a7f8,
             'grid_w': 0x8005a5b8, 'cell_lists': 0x8005a86c, 'lists': 0x8005a6f4,
+            # the models' distance tests (the cars, the traffic, the scenery's
+            # objects): (kind, the bnez of the test behind, x, y, its bound,
+            # where it leads, where the routine keeps $ra); gfx_model_stubs
+            # says what each is
+            'models': [('B', 0x80018184, 'a1', 'a0', 129, 0x80018194, 0),
+                       ('A', 0x8001852c, 'v1', 'a1', 64, 0x80018f2c, 52),
+                       ('A', 0x80018ffc, 'a0', 'v1', 129, 0x80019884, 48),
+                       ('A', 0x80019958, 'a0', 'v1', 129, 0x8001a2a0, 52),
+                       ('A', 0x8001a720, 'v1', 'a1', 129, 0x8001b3cc, 108),
+                       ('A', 0x8001b4b8, 'v1', 'a1', 129, 0x8001c0a4, 92),
+                       ('A', 0x8001c1f8, 'a0', 'v1', 129, 0x8001cd88, 88)],
         },
         'fastio_spu_write': 0x8004dff8,
         'fastio_spu_mode': 0x80059a28,
@@ -434,6 +457,17 @@ VERSIONS = {
             'struct_b': 0x8005c08c, 'cam_x': 0x800c6b38, 'cam_z': 0x800c6b40,
             'zmin': 0x8005c094, 'zmax': 0x8005c0a0, 'cell_z': 0x8005c0a8,
             'grid_w': 0x8005be60, 'cell_lists': 0x8005c11c, 'lists': 0x8005bf9c,
+            # the models' distance tests (the cars, the traffic, the scenery's
+            # objects): (kind, the bnez of the test behind, x, y, its bound,
+            # where it leads, where the routine keeps $ra); gfx_model_stubs
+            # says what each is
+            'models': [('B', 0x80018060, 'a1', 'a0', 129, 0x80018070, 0),
+                       ('A', 0x80018408, 'v1', 'a1', 64, 0x80018e08, 52),
+                       ('A', 0x80018ed8, 'a0', 'v1', 129, 0x80019760, 48),
+                       ('A', 0x80019834, 'a0', 'v1', 129, 0x8001a17c, 52),
+                       ('A', 0x8001a5fc, 'v1', 'a1', 129, 0x8001b2a8, 108),
+                       ('A', 0x8001b394, 'v1', 'a1', 129, 0x8001bf80, 92),
+                       ('A', 0x8001c0d4, 'a0', 'v1', 129, 0x8001cc64, 88)],
         },
         'fastio_spu_write': 0x8004f864,
         'fastio_spu_mode': 0x8005b274,
@@ -750,9 +784,93 @@ def gfx_globals(word_at, v, draw2):
         assert word_at(dr + off) == 0x00021003 | shift << 6, hex(dr + off)
         assert word_at(dr + off + 4) == 0xafa20358, hex(dr + off + 4)
         assert word_at(dr + off + 12) == 0x2c42166f, hex(dr + off + 12)
+    for kind, pc, x, y, bound, past, ra in g['models']:
+        words = gfx_model_words(kind, x, y, bound)
+        start = pc - 8
+        for k, w in enumerate(words):
+            if w is not None:
+                assert word_at(start + 4 * k) == w, (hex(start + 4 * k), hex(word_at(start + 4 * k)))
+        if kind == 'A':
+            assert word_at(pc + 12) == 0x10400000 | ((past - pc - 16) >> 2 & 0xffff), hex(pc)
+        else:
+            assert past == pc + 16, hex(pc)
+        if ra:
+            # the routine's sw ra, ra(sp), after its only change of $sp
+            at = pc
+            while word_at(at) >> 16 != 0x27bd:
+                at -= 4
+            assert word_at(at) & 0x8000, hex(at)
+            assert any(word_at(a) == 0xafbf0000 | ra for a in range(at, pc, 4)), hex(pc)
     # the site: the jal of the routine after the track's drawing
     assert word_at(g['site'] - 8) == jal(draw2)
     assert word_at(g['site']) == jal(g['next'])
+
+
+REGS = ('zero', 'at', 'v0', 'v1', 'a0', 'a1', 'a2', 'a3', 't0', 't1', 't2', 't3', 't4', 't5',
+        't6', 't7', 's0', 's1', 's2', 's3', 's4', 's5', 's6', 's7', 't8', 't9', 'k0', 'k1',
+        'gp', 'sp', 'fp', 'ra')
+
+
+def gfx_model_words(kind, x, y, bound):
+    """A model's distance test as the game has it: the test behind the
+    camera, the branch past the model, then the depth less the radius
+    against 24,000 (slti v0, v0, 24000). Kind A: addu v0, x, y; slti v0,
+    v0, bound; bnez v0, past; subu v0, x, y; slti; beqz v0, past. Kind B
+    (the scenery's object test, which returns 0 or 1): addu v1, x, y;
+    slti v1, v1, bound; bnez v1, past (its return); move v0, zero; subu
+    v0, x, y; slti."""
+    X, Y = REGS.index(x), REGS.index(y)
+    if kind == 'A':
+        return [0x00000021 | X << 21 | Y << 16 | 2 << 11, 0x28420000 | bound,
+                None, 0x00000023 | X << 21 | Y << 16 | 2 << 11, 0x28425dc0]
+    return [0x00000021 | X << 21 | Y << 16 | 3 << 11, 0x28630000 | bound,
+            None, 0x00001021, 0x00000023 | X << 21 | Y << 16 | 2 << 11, 0x28425dc0]
+
+
+def gfx_model_stubs(v):
+    """gfx.S's stubs for the models' distance tests (gfx_models.h): the
+    bnez of the test behind becomes a jal of one, its delay slot's word
+    runs as before. Behind: on to where the bnez led, as it would have.
+    In front, the depth less the radius is halved for the game's test of
+    it against 24,000, so the models are drawn to 48,000.
+
+    Kind A (a model's drawer) halves $v0, which the delay slot has made
+    it. A model the game would not draw, and now does, is drawn in a
+    free section: the routine's saved $ra (at ra($sp)) is pointed at
+    br_gfx_model_back_<n>, which closes it and goes on to the routine's
+    caller. Kind B (the scenery's test, which returns 0 or 1 and draws
+    nothing) returns before the subu with x moved to y plus half of
+    x - y (x is not read after it); the drawer it leads to is kind A."""
+    rows = []
+    for n, (kind, _, x, y, bound, past, ra) in enumerate(v['gfx']['models']):
+        slot = f'br_gfx_model_ra + {4 * n}'
+        rows += [f'\t.globl br_gfx_model_{n}', f'br_gfx_model_{n}:',
+                 f'\taddu\t$at, ${x}, ${y}', f'\tslti\t$at, $at, {bound}',
+                 '\tbnez\t$at, 1f']
+        if kind == 'A':
+            rows += ['\tslti\t$at, $v0, 24000', '\tbnez\t$at, 2f', '\tsra\t$v0, $v0, 1',
+                     '\tslti\t$at, $v0, 24000', '\tbeqz\t$at, 2f', '\tnop',
+                     # once in a call: a routine that draws more than one
+                     # model is in its section already
+                     f'\tlw\t$at, {ra}($sp)',
+                     f'\tlui\t$v0, %hi(br_gfx_model_back_{n})',
+                     f'\taddiu\t$v0, $v0, %lo(br_gfx_model_back_{n})',
+                     '\tbeq\t$at, $v0, 3f', '\tnop',
+                     f'\tsw\t$v0, {ra}($sp)',
+                     f'\tlui\t$v0, %hi({slot})',
+                     f'\tsw\t$at, %lo({slot})($v0)',
+                     '\tlui\t$at, 0x1f80', '\tsw\t$at, 0x2068($at)',
+                     f'3:\tsubu\t$v0, ${x}, ${y}', '\tsra\t$v0, $v0, 1',
+                     '2:\tjr\t$ra', '\tnop']
+        else:
+            rows += [f'\tsubu\t$at, ${x}, ${y}', '\tsra\t$at, $at, 1', '\tjr\t$ra',
+                     f'\taddu\t${x}, ${y}, $at']
+        rows += [f'1:\tj\t0x{past:08x}', '\tnop']
+        if kind == 'A':
+            rows += [f'br_gfx_model_back_{n}:', '\tlui\t$at, 0x1f80',
+                     '\tsw\t$zero, 0x2068($at)', f'\tlui\t$at, %hi({slot})',
+                     f'\tlw\t$at, %lo({slot})($at)', '\tnop', '\tjr\t$at', '\tnop']
+    return rows
 
 
 def build_gfx(tool, tmp, v, draw2, watch):
@@ -784,6 +902,7 @@ def build_gfx(tool, tmp, v, draw2, watch):
             'static const u16 br_gfx_watch_at[%d] = {%s};'
             % (len(watch), ', '.join(str((pc - dr) // 4) for pc in watch))]
     sites.write_text('\n'.join(rows) + '\n')
+    (Path(tmp) / 'gfx_models.h').write_text('\n'.join(gfx_model_stubs(v)) + '\n')
     cflags = ['-Os', '-march=r3000', '-mabi=32', '-msoft-float', '-mno-abicalls', '-fno-pic',
               '-G0', '-ffreestanding', '-fno-builtin', '-fno-unwind-tables',
               '-fno-asynchronous-unwind-tables', '-fno-strict-aliasing', '-Wall', '-Wextra',
@@ -814,7 +933,11 @@ def build_gfx(tool, tmp, v, draw2, watch):
     data = binary.read_bytes()
     data = data[:max(end - GFX_CODE, len(data.rstrip(b'\0')) + 3 & ~3)]
     words = [w[0] for w in struct.iter_unpack('<I', data)]
-    return words, [(g['site'], jal(GFX_CODE), jal(g['next']))]
+    rows = [(g['site'], jal(GFX_CODE), jal(g['next']))]
+    for n, (kind, pc, _, _, _, past, _) in enumerate(g['models']):
+        bnez = 0x14000000 | (2 if kind == 'A' else 3) << 21 | ((past - pc - 4) >> 2 & 0xffff)
+        rows.append((pc, jal(symbols[f'br_gfx_model_{n}']), bnez))
+    return words, rows
 
 
 def build_geometry(tool, tmp):

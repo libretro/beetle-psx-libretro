@@ -1,5 +1,6 @@
 /* Burning Road, every version: Graphics Enhancements, the track drawn
- * twice as far.
+ * twice as far (the models' distance is gfx.S's stubs, which generate.py
+ * makes: see the README).
  *
  * The track is a set of blocks (each a record of faces, its place at
  * +12/+16 and its radius at +20). The ground is cut into cells of about
