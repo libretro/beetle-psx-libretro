@@ -54,6 +54,7 @@ ff_xram_entry_unpack:
 #define CDREAD      0x80041C1C
 #define CDREADSYNC  0x80041D24
 #define SWIRL_STEP  0x800140C0
+#define STREAM_SEEK 0x800347A8
 #else
 #define READ_NEXT   0x80033E38
 #define UNPACK_NEXT 0x80015CA4
@@ -62,6 +63,7 @@ ff_xram_entry_unpack:
 #define CDREAD      0x80041D28
 #define CDREADSYNC  0x80041E30
 #define SWIRL_STEP  0x800140A4
+#define STREAM_SEEK 0x800347B4
 #endif
 /* the battle's (BATTLE.X, the same in every region) */
 #define BATTLE_LAST 0x800B7FDC
@@ -266,3 +268,59 @@ xr_swirl:
 	addiu	$t0, $t0, %lo(SWIRL_STEP)
 	jr	$t0
 	addiu	$sp, $sp, 24
+
+/* The loader's step of a read that unpacks as it comes, before its first
+ * sectors (state 0xB, in place of its handler STREAM_SEEK in the loader's
+ * table): each nine sectors the core brings handed to the game's
+ * unpacker, until it wants no more. The read has been posted and the
+ * game has gone on to its next wait, as it does while the drive seeks:
+ * what the game does with a buffer the read will write over is done
+ * before the bytes come, as with the drive (ff_xram_seek: the step is
+ * left for a later wait until the drive would be there). Where the core
+ * will not
+ * bring them, the handler as ever, from where the read stands. The
+ * unpacker takes frames and comes back here, so this is the last code
+ * of the file: whatever is added goes after it */
+	.globl ff_xram_entry_step
+ff_xram_entry_step:
+	addiu	$sp, $sp, -24
+	sw	$ra, 16($sp)
+	sw	$s0, 20($sp)
+	jal	ff_xram_seek
+	li	$s0, 1
+	beqz	$v0, 7f
+	nop
+8:	jal	ff_xram_chunk
+	move	$a0, $s0
+	beqz	$v0, 9f
+	move	$s0, $zero
+	lui	$t0, %hi(STREAM_STEP)
+	addiu	$t0, $t0, %lo(STREAM_STEP)
+	jalr	$t0
+	nop
+	jal	ff_xram_stepped
+	move	$a0, $v0
+	bnez	$v0, 8b
+	nop
+7:	lw	$ra, 16($sp)
+	lw	$s0, 20($sp)
+	jr	$ra
+	addiu	$sp, $sp, 24
+9:	lw	$ra, 16($sp)
+	lw	$s0, 20($sp)
+	addiu	$sp, $sp, 24
+	lui	$t0, %hi(STREAM_SEEK)
+	addiu	$t0, $t0, %lo(STREAM_SEEK)
+	jr	$t0
+	nop
+
+/* In place of the call in the game's post of a read that unpacks as it
+ * comes (0x80033EB8), which a core before ff_xram_entry_step pointed at
+ * xr_stream: the game's own call, so that a state from such a core has
+ * its read posted as the game posts it */
+	.globl ff_xram_entry_post
+ff_xram_entry_post:
+	lui	$t0, %hi(STREAM_INIT)
+	addiu	$t0, $t0, %lo(STREAM_INIT)
+	jr	$t0
+	nop

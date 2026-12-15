@@ -972,10 +972,16 @@ static const patch_manager_group_t scus94163_pal_fps_groups[] = {
 static const patch_manager_write_t scus94163_xram_writes[] = {
    {0x80033E34u, J(FF_XRAM_CODE + 0x00), FF_XRAM_READ_OLD},
    {0x80015CA0u, J(FF_XRAM_CODE + 0x08), FF_XRAM_UNPACK_OLD},
-   /* jal 0x80034d2c: a read that unpacks as it comes, its unpacker set
-    * going; libcd's jal CdRead and jal CdReadSync in its read of a
+   /* a read that unpacks as it comes: its first step in the loader's
+    * table of steps by state (0xB, 0x800347B4), where its sectors come
+    * from the image once the game has gone on from posting it. The call
+    * in the post that sets its unpacker going (jal 0x80034d2c) goes to
+    * the game's own routine by way of the patch's code, so that a state
+    * from a core that took the read there has it posted as the game
+    * posts it. libcd's jal CdRead and jal CdReadSync in its read of a
     * directory sector */
-   {0x80033EB8u, JAL(FF_XRAM_STREAM), 0x0C00D34Bu},
+   {0x8004A660u, FF_XRAM_STEP, 0x800347B4u},
+   {0x80033EB8u, JAL(FF_XRAM_POST), 0x0C00D34Bu},
    {0x80040530u, JAL(FF_XRAM_DIRREAD), 0x0C01074Au},
    {0x8004053Cu, JAL(FF_XRAM_DIRSYNC), 0x0C01078Cu},
    /* the same two calls where the kernel reads the one sector of a file
@@ -997,7 +1003,8 @@ static const patch_manager_write_t scus94163_xram_writes[] = {
 static const patch_manager_write_t sces00867_xram_writes[] = {
    {0x80033E3Cu, J(FF_XRAM_CODE + 0x00), FF_XRAM_READ_OLD},
    {0x80015CBCu, J(FF_XRAM_CODE + 0x08), FF_XRAM_UNPACK_OLD},
-   {0x80033EBCu, JAL(FF_XRAM_STREAM), 0x0C00D342u},
+   {0x8004A52Cu, FF_XRAM_STEP, 0x800347A8u},
+   {0x80033EBCu, JAL(FF_XRAM_POST), 0x0C00D342u},
    {0x80040424u, JAL(FF_XRAM_DIRREAD), 0x0C010707u},
    {0x80040430u, JAL(FF_XRAM_DIRSYNC), 0x0C010749u},
    {0x800343B0u, JAL(FF_XRAM_DIRREAD), 0x0C010707u},

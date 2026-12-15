@@ -98,6 +98,18 @@ typedef unsigned char u8;
 #endif
 #define FF_SW_SWIRL 3u
 #define FF_SW_BLACK 29u
+
+/* The kernel's count of vertical blanks (libetc's), and the fields a read
+ * that unpacks as it comes is held from the core after the game posts it
+ * (ff_xram_seek) */
+#ifndef FF_LD_VCOUNT
+#ifdef FF_XRAM_PAL
+#define FF_LD_VCOUNT (*(volatile u32 *)0x80051434)
+#else
+#define FF_LD_VCOUNT (*(volatile u32 *)0x80051568)
+#endif
+#endif
+#define FF_LD_SEEK_FIELDS 4u
 #define FF_SW_LAST  0x4Eu
 
 /* The patch's own sixteen words in patch memory (ff_xram.ld): the first
@@ -121,6 +133,10 @@ extern volatile u32 ff_xram[16];
 #define FF_XR_DIRSYNC  (FF_XR_STATE[12])
 /* the battle waits for the swirl into it to end, its files all in */
 #define FF_SW_WAITING  (FF_XR_STATE[13])
+/* a read that unpacks as it comes, held after it was posted: the field
+ * it was first seen at and its place on the disc (0 for none) */
+#define FF_LD_SEEN_AT  (FF_XR_STATE[14])
+#define FF_LD_SEEN_LBA (FF_XR_STATE[15])
 
 /* what is kept outlives the patch going out and in, as the memory does:
  * head[0] says the memory holds this layout, head[1] is the next free
@@ -423,6 +439,7 @@ u32 ff_xram_chunk(u32 first)
    {
       if (!first)
          FF_LD_TOPOS(lba);
+      FF_LD_SEEN_LBA = 0;
       return 0;
    }
    FF_LD_IN      = FF_LD_RING;
@@ -438,7 +455,32 @@ u32 ff_xram_stepped(u32 more)
    if (more)
       return 1u;
    FF_LD_STATE = FF_LD_DONE;
+   FF_LD_SEEN_LBA = 0;
    return 0;
+}
+
+/* The loader's step of a read that unpacks as it comes, before its first
+ * sectors: 1 where they may come from the core now, 0 where the step is
+ * to be left for the game's next wait. The game goes on using a buffer
+ * the read will unpack into for as long as the drive takes to seek (the
+ * battle uploads the effects' textures from the buffer its next file
+ * unpacks into a frame after posting that read; the drive's first
+ * sectors come about ten later), so the core's are held FF_LD_SEEK_FIELDS
+ * fields from the step that first sees the read */
+u32 ff_xram_seek(void)
+{
+   u32 v = FF_LD_VCOUNT;
+   if (FF_LD_STATE != FF_LD_STREAM)
+      return 1u;
+   if (FF_LD_SEEN_LBA != FF_LD_LBA)
+   {
+      FF_LD_SEEN_LBA = FF_LD_LBA;
+      FF_LD_SEEN_AT  = v;
+      return 0;
+   }
+   if (v - FF_LD_SEEN_AT < FF_LD_SEEK_FIELDS)
+      return 0;
+   return 1u;
 }
 
 static u32 xr_bcd(u32 v)

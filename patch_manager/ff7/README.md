@@ -783,11 +783,24 @@ makes that call and goes idle. Two commands load files:
   whether it wants more; the place on the disc goes on at 0x800698E8 and
   the sectors still to come at 0x80071A6C. Every field's data and the
   battle's scene and models come this way, at about ten frames a nine
-  through the drive. Fast I/O takes the call that sets the unpacker
-  going (0x80033EB8): after it, each nine comes from the core into the
-  ring and is handed to the unpacker as the loader does, until it wants
-  no more, and the loader is set to 0x11. The unpacking is the game's
-  own and takes the console's time; only the drive's is gone.
+  through the drive. Fast I/O takes the loader's step for such a read
+  before its first sectors (state 0xB, its handler 0x800347B4 in the
+  table of steps at 0x8004A634; on the European disc 0x800347A8 at
+  0x8004A52C): there each nine comes from the core into the ring and is
+  handed to the unpacker as the loader does, until it wants no more, and
+  the loader is set to 0x11. The unpacking is the game's own and takes
+  the console's time; only the drive's is gone. The step is left to the
+  game's later waits for four fields after it first sees the read
+  (ff_xram_seek), as the drive's seek would leave it: the game goes on
+  using a buffer a read it has posted unpacks into. The battle posts the
+  next enemy file's read (CLOUD.LZS in the first fight) and uploads the
+  effects' textures from SEFFECT.LZS, unpacked into the same buffer, a
+  frame later; the drive's first sectors come about ten frames after.
+  Taken in the post itself, at once, the next file was unpacked over
+  them first, and the effects (the Machine Gun's flashes, every spell)
+  were drawn from CLOUD.LZS's bytes: noise (verified, VRAM 640,256
+  192x256: the bytes of CLOUD.LZS with it, of SEFFECT.LZS without; fixed
+  as above, the effects drawn as with the drive).
 
 libcd's own reads. Looking a file up (CdSearchFile) reads the volume
 descriptor, the path table and the directory through libcd's read of a

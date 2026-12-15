@@ -55,6 +55,9 @@ static u32 ff_test_ld_in, ff_test_topos;
 #define FF_LD_RING       0x3A000u
 #define FF_LD_IN         ff_test_ld_in
 #define FF_LD_TOPOS(l)   (ff_test_topos = (l))
+/* the kernel's count of vertical blanks */
+static u32 ff_test_vcount;
+#define FF_LD_VCOUNT     ff_test_vcount
 /* the swirl into a battle: its mode word and its step */
 static unsigned short ff_test_sw_mode;
 static u32 ff_test_sw_step;
@@ -459,6 +462,44 @@ int main(void)
       ff_test_topos = 0xFFFFFFFFu; ff_test_port = 0;
       FF_CHECK(!ff_xram_chunk(1u) && ff_test_topos == 0xFFFFFFFFu,
             "with the core refusing the drive reads it from its start");
+   }
+
+   /* A read that unpacks as it comes is held from the core for as long as
+    * the drive would take to seek: the game goes on using the buffer it
+    * unpacks into for a while after posting it */
+   {
+      u32 i, early = 0;
+      ff_reset();
+      ff_settings(0, 1);
+      ff_test_ld_state = FF_LD_STREAM; ff_test_ld_sectors = 20u;
+      ff_test_ld_lba = 1000u; ff_test_vcount = 0xFFFFFFFEu;
+      for (i = 0; i < FF_LD_SEEK_FIELDS; i++, ff_test_vcount++)
+         if (ff_xram_seek())
+            early++;
+      FF_CHECK(!early, "a read just posted is held a few fields");
+      FF_CHECK(ff_xram_seek(), "then its sectors may come");
+      FF_CHECK(ff_xram_seek(), "and go on coming");
+
+      /* done, then the same file again: held again */
+      ff_xram_stepped(0);
+      ff_test_ld_state = FF_LD_STREAM;
+      FF_CHECK(!ff_xram_seek(), "the same file read again is held again");
+
+      /* another file posted while one was held: its own hold */
+      ff_test_vcount += 10u;
+      ff_test_ld_lba = 2000u;
+      FF_CHECK(!ff_xram_seek(), "another file has a hold of its own");
+
+      /* the core refusing: the drive goes on, and a read after is held */
+      ff_test_vcount += FF_LD_SEEK_FIELDS;
+      ff_test_port = 0;
+      FF_CHECK(ff_xram_seek() && !ff_xram_chunk(1u),
+            "the core refusing leaves the read to the drive");
+      ff_test_port = 1;
+      FF_CHECK(!ff_xram_seek(), "and the next read of it is held again");
+
+      ff_test_ld_state = FF_LD_READ;
+      FF_CHECK(ff_xram_seek(), "only a read that unpacks as it comes");
    }
 
    /* A read with something to call: posted as ever, then done at once,

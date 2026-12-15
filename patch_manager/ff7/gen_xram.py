@@ -9,7 +9,9 @@ NAMED = (("FF_XRAM_STREAM", "ff_xram_entry_stream"),
          ("FF_XRAM_DIRREAD", "ff_xram_entry_dirread"),
          ("FF_XRAM_DIRSYNC", "ff_xram_entry_dirsync"),
          ("FF_XRAM_BWAIT", "ff_xram_entry_bwait"),
-         ("FF_XRAM_SWIRL", "ff_xram_entry_swirl"))
+         ("FF_XRAM_SWIRL", "ff_xram_entry_swirl"),
+         ("FF_XRAM_STEP", "ff_xram_entry_step"),
+         ("FF_XRAM_POST", "ff_xram_entry_post"))
 
 code = open(sys.argv[1], "rb").read()
 syms = {}
