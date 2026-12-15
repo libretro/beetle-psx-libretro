@@ -40,6 +40,12 @@ extern volatile u32 rrr_fio[12];
 /* CdSearchFile(file, name): the game's own, in code it keeps */
 #define RRR_FIO_SEARCH(file, name) \
    ((*(u32 (*)(u32, u32))RRRA_SEARCHFILE)((file), (name)))
+/* The game's own drawing, and its wait for the frame's end */
+#define RRR_FIO_FRAME() \
+   do { \
+      (*(void (*)(void))RRRA_LOAD_DRAW)(); \
+      (*(void (*)(void))RRRA_LOAD_WAIT)(); \
+   } while (0)
 #endif
 #ifndef RRR_FIO_AT
 #define RRR_FIO_AT(a) ((u8 *)(a))
@@ -77,7 +83,7 @@ static u32 rrr_fio_lba(const u8 *loc, u32 *out)
 u32 rrr_fio_load(u32 name, u32 dest)
 {
    const u8 *loc = (const u8 *)(const void *)RRR_FIO_FILE;
-   u32 size, lba, bytes;
+   u32 size, lba, bytes, n;
 
    if (!RRR_FIO_PORT_READ())
       return 0;
@@ -95,5 +101,14 @@ u32 rrr_fio_load(u32 name, u32 dest)
    RRR_FIO_REQ[2] = dest;
    RRR_FIO_REQ[3] = 0;
    RRR_FIO_PORT_WRITE((u32)(RRR_FIO_PTR)RRR_FIO_REQ);
-   return RRR_FIO_REQ[3] ? size : 0u;
+   if (!RRR_FIO_REQ[3])
+      return 0;
+   /* The file is in, and now the frames the game's own loading would
+    * have spent on it. What it loads behind moves on across them: the
+    * screen with the car on it takes its files one frame at a time and
+    * never leaves without them, and the game played while it loads is
+    * drawn and stepped by these two. */
+   for (n = 0; n < RRR_FIO_FRAMES; n++)
+      RRR_FIO_FRAME();
+   return size;
 }

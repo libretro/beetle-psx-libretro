@@ -19,6 +19,7 @@ static u32 rrr_test_port;
 static u32 rrr_test_reads, rrr_test_searches;
 static u32 rrr_test_lba, rrr_test_bytes, rrr_test_dest;
 static u32 rrr_test_found;
+static u32 rrr_test_frames;
 static u32 rrr_test_name;
 static void rrr_test_port_write(u32 address);
 static u32  rrr_test_search(u32 file, u32 name);
@@ -29,6 +30,8 @@ static u32  rrr_test_search(u32 file, u32 name);
 #define RRR_FIO_PORT_READ()   rrr_test_port
 #define RRR_FIO_PORT_WRITE(v) rrr_test_port_write(v)
 #define RRR_FIO_SEARCH(file, name) rrr_test_search((file), (name))
+#define RRR_FIO_FRAMES 4u
+#define RRR_FIO_FRAME() (rrr_test_frames++)
 #include "../../patch_manager/rrr/rrr_fio.c"
 
 static int rrr_failures;
@@ -89,6 +92,7 @@ static void rrr_reset(void)
    rrr_test_port     = 1;
    rrr_test_reads    = 0;
    rrr_test_searches = 0;
+   rrr_test_frames   = 0;
 }
 
 #define RRR_NAME 0x80010000u
@@ -108,6 +112,11 @@ int main(void)
    RRR_CHECK(rrr_test_dest == RRR_DEST, "to where the game wants it");
    RRR_CHECK(rrr_test_reads == 1, "in one call");
    RRR_CHECK(rrr_test_name == RRR_NAME, "the name the game gave is looked up");
+   /* the game's own loading draws and waits for the frame's end four
+    * times for every file, and what it loads behind only moves on
+    * across those frames */
+   RRR_CHECK(rrr_test_frames == RRR_FIO_FRAMES,
+         "a file brought in costs the game the frames its own loading would");
 
    /* a length that is not whole sectors: the game reads as many whole
     * sectors as it needs, and so does this */
@@ -144,6 +153,10 @@ int main(void)
    RRR_CHECK(rrr_fio_load(RRR_NAME, RRR_DEST) == 0,
          "a file of no length is not one");
    RRR_CHECK(rrr_test_reads == 0, "and the core is asked for none of them");
+   rrr_test_frames = 0;
+   rrr_file(0, 60, 0, 2048u);
+   (void)rrr_fio_load(RRR_NAME, RRR_DEST);
+   RRR_CHECK(rrr_test_frames == 0, "a file left to the game costs it no frame");
 
    /* a name the disc has not got: the game's own loading, which says so
     * as it always has */
@@ -161,11 +174,13 @@ int main(void)
    rrr_test_port     = 0;
    rrr_test_reads    = 0;
    rrr_test_searches = 0;
+   rrr_test_frames   = 0;
    rrr_file(0, 8, 28, 32768u);
    RRR_CHECK(rrr_fio_load(RRR_NAME, RRR_DEST) == 0,
          "with the core refusing the game loads it as ever");
    RRR_CHECK(rrr_test_reads == 0, "and the core is not asked");
    RRR_CHECK(rrr_test_searches == 0, "and nothing is looked up for it");
+   RRR_CHECK(rrr_test_frames == 0, "and it costs no frame either");
 
    if (rrr_failures)
       printf("rrr_fio: %d FAILED\n", rrr_failures);

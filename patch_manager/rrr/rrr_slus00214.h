@@ -134,3 +134,12 @@
 #define RRRA_LOADFILE2       0x8003c760
 #define RRRA_SEARCHFILE      0x800616fc
 #define RRR_LOADFILE_FRAME   -0x38
+
+/* What the game's own loading does between its reads: it draws and
+ * waits for the frame's end twice before it reads, once for every pass
+ * of its wait for the sectors, and once after, so four frames at least
+ * for every file. The screens it loads behind, the game played while it
+ * loads and the one with the car on it, move on across those frames */
+#define RRRA_LOAD_DRAW       0x8002a014
+#define RRRA_LOAD_WAIT       0x80029f14
+#define RRR_FIO_FRAMES       4u
