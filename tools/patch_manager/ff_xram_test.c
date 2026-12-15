@@ -58,12 +58,82 @@ static u32 ff_test_ld_in, ff_test_topos;
 /* the kernel's count of vertical blanks */
 static u32 ff_test_vcount;
 #define FF_LD_VCOUNT     ff_test_vcount
+/* where the game's unpacker writes, and its GPU's queue still running */
+static u32 ff_test_ld_out, ff_test_gpu_busy;
+#define FF_LD_OUT        ff_test_ld_out
+#define FF_LD_GPU_BUSY() ff_test_gpu_busy
+/* the console's RAM is the test's memory */
+#define FF_XR_RAM_BASE   0u
+#define FF_XR_RAM_END    FF_TEST_MEM
+/* the core at PATCH_MANAGER_UNPACK_PORT: the formats it has (0 for none)
+ * and its unpack, by the core's own code (ff_test_unpack_write) */
+static u32 ff_test_formats, ff_test_unpacks;
+static void ff_test_unpack_write(u32 address);
+#define FF_XR_UNPACK_READ()   ff_test_formats
+#define FF_XR_UNPACK_WRITE(v) ff_test_unpack_write(v)
 /* the swirl into a battle: its mode word and its step */
 static unsigned short ff_test_sw_mode;
 static u32 ff_test_sw_step;
 #define FF_SW_MODE       ff_test_sw_mode
 #define FF_SW_STEP       ff_test_sw_step
 #include "../../patch_manager/ff7/ff_xram.c"
+#include "../../patch_manager/patch_manager_unpack.h"
+
+/* A gzip member, behind a module's header in the tests of the core's
+ * unpack: 142 bytes, the first 102 "the unpack port: " over and over */
+static const uint8_t gz_member[] = {
+   0x1f, 0x8b, 0x08, 0x08, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0x76, 0x2e,
+   0x62, 0x69, 0x6e, 0x00, 0x2b, 0xc9, 0x48, 0x55, 0x28, 0xcd, 0x2b, 0x48,
+   0x4c, 0xce, 0x56, 0x28, 0xc8, 0x2f, 0x2a, 0xb1, 0x52, 0x28, 0xa1, 0x85,
+   0x00, 0x03, 0x23, 0x13, 0x33, 0x0b, 0x2b, 0x1b, 0x3b, 0x07, 0x27, 0x17,
+   0x37, 0x0f, 0x2f, 0x1f, 0xbf, 0x80, 0xa0, 0x90, 0xb0, 0x88, 0xa8, 0x98,
+   0xb8, 0x84, 0xa4, 0x94, 0xb4, 0x8c, 0xac, 0x9c, 0xbc, 0x82, 0xa2, 0x92,
+   0xb2, 0x8a, 0xaa, 0x9a, 0x3a, 0x00, 0x37, 0x9a, 0x67, 0xba, 0x8e, 0x00,
+   0x00, 0x00
+};
+
+/* A stream of LZSS on the disc, at FF_LZ_LBA: "abc", a reference that
+ * makes it "abcabcabc" */
+#define FF_LZ_LBA 3000u
+static const u8 ff_lz[] = { 6, 0, 0, 0, 0x07, 'a', 'b', 'c', 0xEE, 0xF3 };
+
+static void ff_test_unpack_write(u32 address)
+{
+   u32 *req = ff_test_state + 4;
+   u32 kind = req[0] & ~FF_XR_IMAGE, from = req[1], len = req[2];
+   u32 dest = req[3], room = req[4];
+   static u8 out[0x1000];
+   const u8 *src;
+   size_t used = 0, wrote = 0;
+   (void)address;
+   req[5] = req[6] = 0;
+   if (room > sizeof out)
+      room = sizeof out;
+   if (!(ff_test_formats & (1u << kind)) || dest > FF_TEST_MEM - room)
+      return;
+   if (req[0] & FF_XR_IMAGE)
+   {
+      if (from != FF_LZ_LBA || !ff_test_port)
+         return;
+      src = ff_lz;
+      len = sizeof ff_lz;
+   }
+   else
+   {
+      if (from > FF_TEST_MEM || len > FF_TEST_MEM - from)
+         return;
+      src = ff_test_mem + from;
+   }
+   wrote = kind == FF_XR_LZSS32
+      ? pm_unpack_lzss32(src, len, out, room, &used)
+      : pm_unpack_gzip(src, len, out, room, &used);
+   if (!wrote)
+      return;
+   memcpy(ff_test_mem + dest, out, wrote);
+   req[5] = (u32)wrote;
+   req[6] = (u32)used;
+   ff_test_unpacks++;
+}
 
 static int ff_failures;
 
@@ -205,6 +275,9 @@ static void ff_reset(void)
    ff_test_nfiles      = 0;
    ff_test_port        = 0;
    ff_test_image_reads = 0;
+   ff_test_formats     = 0;
+   ff_test_unpacks     = 0;
+   ff_test_gpu_busy    = 0;
 }
 
 /* The two settings the patch works under: what is loaded may be kept
@@ -500,6 +573,77 @@ int main(void)
 
       ff_test_ld_state = FF_LD_READ;
       FF_CHECK(ff_xram_seek(), "only a read that unpacks as it comes");
+   }
+
+   /* The core unpacking: a module's gzip member written where the game's
+    * unpack writes it and the span after it cleared; a stream of LZSS
+    * unpacked whole, the loader left as its nines would leave it. Without
+    * the format, or without Fast I/O, the game's own */
+   {
+      u8 *blob = ff_test_mem + FF_BLOB_A, *dest = ff_test_mem + FF_DEST;
+      u32 i, ok;
+      ff_reset();
+      ff_settings(0, 1);
+      blob[0] = 142; blob[1] = blob[2] = blob[3] = 0;
+      blob[4] = 16;  blob[5] = blob[6] = blob[7] = 0;
+      memcpy(blob + 8, gz_member, sizeof gz_member);
+      memset(dest, 0x5A, 0x200);
+      FF_CHECK(!ff_xram_serve(FF_BLOB_A, FF_DEST) && dest[0] == 0x5A,
+            "without the format the game unpacks a module");
+      ff_test_formats = (1u << FF_XR_GZIP) | (1u << FF_XR_LZSS32);
+      FF_CHECK(ff_xram_serve(FF_BLOB_A, FF_DEST) && ff_test_unpacks == 1u,
+            "the core unpacks a module");
+      for (ok = 1, i = 0; i < 102; i++)
+         if (dest[i] != (u8)"the unpack port: "[i % 17])
+            ok = 0;
+      FF_CHECK(ok && dest[102] == 0 && dest[139] == 37,
+            "its bytes where the game's go");
+      for (ok = 1, i = 140; i < 156; i++)
+         if (dest[i])
+            ok = 0;
+      FF_CHECK(ok && dest[156] == 0x5A,
+            "the span after it cleared from the word it rounds down to");
+      ff_settings(0, 0);
+      FF_CHECK(!ff_xram_serve(FF_BLOB_A, FF_DEST),
+            "without Fast I/O the game unpacks it");
+
+      /* a stream: held, then unpacked whole once the GPU is done */
+      ff_reset();
+      ff_settings(0, 1);
+      ff_test_formats = 1u << FF_XR_LZSS32;
+      ff_test_put_on_disc(FF_LZ_LBA, 1u * 2048u, 0, 0);
+      ff_test_ld_state = FF_LD_STREAM; ff_test_ld_sectors = 1u;
+      ff_test_ld_lba = FF_LZ_LBA; ff_test_ld_out = FF_DEST;
+      ff_test_ld_in = 0; ff_test_vcount = 100u;
+      memset(dest, 0x5A, 0x20);
+      FF_CHECK(!ff_xram_seek() && ff_test_ld_state == FF_LD_STREAM,
+            "a stream just posted is held");
+      ff_test_vcount += FF_LD_SEEK_FIELDS;
+      ff_test_gpu_busy = 1;
+      FF_CHECK(!ff_xram_seek() && ff_test_ld_state == FF_LD_STREAM
+            && dest[0] == 0x5A, "and held while the GPU has work queued");
+      ff_test_gpu_busy = 0;
+      FF_CHECK(!ff_xram_seek() && ff_test_ld_state == FF_LD_DONE,
+            "then unpacked whole, the loader on to its end");
+      FF_CHECK(!memcmp(dest, "abcabcabc", 9) && dest[9] == 0x5A,
+            "its bytes where the game's unpacker writes");
+      FF_CHECK(ff_test_ld_sectors == 1u - 9u
+            && ff_test_ld_lba == FF_LZ_LBA + 9u
+            && ff_test_ld_in == FF_LD_RING,
+            "the loader's count, place and input as its one nine leaves them");
+      FF_CHECK(ff_blob_is(FF_LZ_LBA, 2048u, 0, 0, FF_LD_RING),
+            "and that nine in the ring");
+
+      /* the core without the format: the nines as ever */
+      ff_reset();
+      ff_settings(0, 1);
+      ff_test_ld_state = FF_LD_STREAM; ff_test_ld_sectors = 1u;
+      ff_test_ld_lba = FF_LZ_LBA; ff_test_ld_out = FF_DEST;
+      ff_test_vcount = 100u;
+      ff_xram_seek();
+      ff_test_vcount += FF_LD_SEEK_FIELDS;
+      FF_CHECK(ff_xram_seek() && ff_test_ld_state == FF_LD_STREAM,
+            "without the format the nines come as ever");
    }
 
    /* A read with something to call: posted as ever, then done at once,

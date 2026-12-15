@@ -59,9 +59,12 @@ $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} -DHAVE_CHD \
    $UNPACK_OBJ/*.o
 ${RUN:-} tools/patch_manager/pm_unpack_test
 
-# Final Fantasy VII's modules kept in Expansion RAM, its code on the host
-$CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
-   -o tools/patch_manager/ff_xram_test tools/patch_manager/ff_xram_test.c
+# Final Fantasy VII's modules kept in Expansion RAM and its Fast I/O, its
+# code on the host, the core's unpacking with it
+$CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} -DHAVE_CHD \
+   -Ilibretro-common/include -o tools/patch_manager/ff_xram_test \
+   tools/patch_manager/ff_xram_test.c patch_manager/patch_manager_unpack.c \
+   $UNPACK_OBJ/*.o
 ${RUN:-} tools/patch_manager/ff_xram_test
 
 # Final Fantasy VII's pictures between the game's own: where they go among

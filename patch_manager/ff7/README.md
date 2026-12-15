@@ -297,6 +297,8 @@ the final ones; the notes' earlier trees used others (see 15).
 | 0x1F802068 | PATCH_MANAGER_FREE_PORT | free sections: 1 open, 0 close, 2 open and put back RAM, scratchpad and GTE at the close, 3 put them back now and leave the section open (2.7) |
 | 0x1F80206C | PATCH_MANAGER_GEOMETRY_PORT | not used |
 | 0x1F802070 | PATCH_MANAGER_GEOMETRY_SCALE_PORT | not used |
+| 0x1F802078 | PATCH_MANAGER_READ_PORT | Fast I/O's reads from the disc image (4.12) |
+| 0x1F802080 | PATCH_MANAGER_UNPACK_PORT | Fast I/O's unpacking on the host: the modules' gzip, the streamed files' LZSS (4.12) |
 
 Idle loops of the game's own are not part of this tree's FF7 patch (11).
 
@@ -771,7 +773,13 @@ makes that call and goes idle. Two commands load files:
 - **3, a read** (0x80033E34): the file's sectors into a buffer. Fast I/O
   takes it at the routine's first word: a module kept in the memory past
   2 MiB is served from there (Expansion RAM Enhancements), else the core
-  brings the bytes and the read is left undone. A read with something to
+  brings the bytes and the read is left undone. The module's unpack that
+  follows (0x80015CA0: an eight-byte header of the unpacked length and
+  the length cleared after it, then a gzip member) is the core's: it
+  inflates the member on the host into where the game's unpack writes,
+  and the span after it is cleared as the game clears it; where the core
+  will not, the game's own (`ff_xram_serve`). BATTLE.X's 130,322 bytes
+  into 342,188 took the game 35 frames. A read with something to
   call is posted as ever, by the routine itself, and then done at once
   (`ff_xram_done`): its bytes from the core and the loader set to 0x11,
   from which its own end makes the call at the game's next wait. Serving
@@ -786,13 +794,23 @@ makes that call and goes idle. Two commands load files:
   through the drive. Fast I/O takes the loader's step for such a read
   before its first sectors (state 0xB, its handler 0x800347B4 in the
   table of steps at 0x8004A634; on the European disc 0x800347A8 at
-  0x8004A52C): there each nine comes from the core into the ring and is
-  handed to the unpacker as the loader does, until it wants no more, and
-  the loader is set to 0x11. The unpacking is the game's own and takes
-  the console's time; only the drive's is gone. The step is left to the
-  game's later waits for four fields after it first sees the read
-  (ff_xram_seek), as the drive's seek would leave it: the game goes on
-  using a buffer a read it has posted unpacks into. The battle posts the
+  0x8004A52C): there the core unpacks the whole file on the host, from
+  the image straight into where the game's unpacker writes (the
+  unpacker's output word, 0x80034CF4; European 0x80034CD0), and the
+  loader is left as its own nines would leave it: the last of them in the
+  ring and the unpacker's input there, the sectors and the place gone on
+  by nine a nine, and the state 0x11 (`xr_native_stream`). The files are
+  LZSS behind a 32-bit count of their bytes, a 4 KiB window from 0xFEE, a
+  reference to before the first byte writing a zero for each byte before
+  it. Where the core will not, each nine comes from the core into the
+  ring and the game's unpacker takes it as the loader hands it, until it
+  wants no more. The step is left to the game's later waits for four
+  fields after it first sees the read and then for as long as the game's
+  GPU has work queued (libgpu's queue at 0x80062D04 and 0x80062D08 not
+  equal, or the GPU's DMA running) (`ff_xram_seek`), as the drive's first
+  sectors would leave it: the game goes on using a buffer a read it has
+  posted unpacks into, and LoadImage reads its pixels from RAM when the
+  GPU gets to it. The battle posts the
   next enemy file's read (CLOUD.LZS in the first fight) and uploads the
   effects' textures from SEFFECT.LZS, unpacked into the same buffer, a
   frame later; the drive's first sectors come about ten frames after.
@@ -800,7 +818,19 @@ makes that call and goes idle. Two commands load files:
   them first, and the effects (the Machine Gun's flashes, every spell)
   were drawn from CLOUD.LZS's bytes: noise (verified, VRAM 640,256
   192x256: the bytes of CLOUD.LZS with it, of SEFFECT.LZS without; fixed
-  as above, the effects drawn as with the drive).
+  as above, the effects drawn as with the drive). With the files unpacked
+  at once the four fields were not enough: the effects' LoadImage ran
+  five frames after SEFFECT.LZS was in, and CLOUD.LZS, unpacked in the
+  same frame just before it, was drawn again; with the GPU's queue looked
+  at it waits for it (verified, the same 640,256 192x256 as the drive's).
+- Every unpack the core made from power-on to the first battle was the
+  game's own to the byte, compared when the game's own unpacker ended
+  with the core's answer left unwritten (verified, 11 streamed files and
+  3 modules, with Expansion RAM Enhancements on and off; the one word
+  that differs in BATTLE.X is the patch's own at 0x800B3188, written
+  when the module comes in). The battle's files are all in 61 frames
+  sooner than with the game's unpacker after the core's reads (CLOUD.LZS,
+  the last, at frame 17,043 against 17,104, the same drive from power-on).
 
 libcd's own reads. Looking a file up (CdSearchFile) reads the volume
 descriptor, the path table and the directory through libcd's read of a
@@ -854,6 +884,22 @@ image straight into the console's RAM before the write ends. No time
 passes and nothing is in flight, so a savestate can never land in the
 middle of one. A read of the port gives 1 while the core would do it,
 which is how the patch's code knows whether to ask.
+
+PATCH_MANAGER_UNPACK_PORT is the unpacking's: the patch writes the
+address of seven words (Fast I/O's state from ff_xram[4], as the read's):
+the format (1 LZSS with its count, 2 gzip, with 0x80000000 for bytes on
+the disc image from a sector), where the packed bytes are, how many there
+are at most, where the unpacked ones go, how many may go there, and two
+words written back, the bytes written and the packed bytes taken. The
+core unpacks on the host (patch_manager/patch_manager_unpack.c; the
+inflater is libretro-common's rinflate) and writes RAM only once the
+whole file has unpacked into the room given: a refusal leaves RAM as it
+was and the game's own unpack goes ahead. A read of the port gives the
+formats as 1 << format. tools/patch_manager/pm_unpack_test.c has the
+formats on the host, ff_xram_test.c the patch's use of them.
+
+The code has 4 KiB (ff_xram.ld) and filled it with the unpacking at -O2:
+ff_xram.c is built with -Os (build.sh), 0xE70 of 0xFC0 bytes.
 
 The words written (USA; the European disc's in the table after it):
 

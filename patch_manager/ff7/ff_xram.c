@@ -63,6 +63,7 @@ typedef unsigned char u8;
 #define FF_LD_LBA     (*(volatile u32 *)0x80062DA0)
 #define FF_LD_RING    0x800697F4u
 #define FF_LD_IN      (*(volatile u32 *)0x80034CCC)
+#define FF_LD_OUT     (*(volatile u32 *)0x80034CD0)
 #define FF_LD_TOPOS(lba) \
    ((*(void (*)(u32, u32))0x8003E1C4)((lba), 0x8007194Cu))
 #else
@@ -71,6 +72,7 @@ typedef unsigned char u8;
 #define FF_LD_LBA     (*(volatile u32 *)0x800698E8)
 #define FF_LD_RING    0x800698F0u
 #define FF_LD_IN      (*(volatile u32 *)0x80034CF0)
+#define FF_LD_OUT     (*(volatile u32 *)0x80034CF4)
 #define FF_LD_TOPOS(lba) \
    ((*(void (*)(u32, u32))0x8003E2D0)((lba), 0x80071A68u))
 #endif
@@ -110,11 +112,27 @@ typedef unsigned char u8;
 #endif
 #endif
 #define FF_LD_SEEK_FIELDS 4u
+
+/* The game's GPU still has work that reads the console's RAM: libgpu's
+ * queue of commands (LoadImage among them, which reads its pixels from
+ * RAM when the GPU gets to it) not empty, or the GPU's DMA running */
+#ifndef FF_LD_GPU_BUSY
+#ifdef FF_XRAM_PAL
+#define FF_LD_GPU_QIN  (*(volatile u32 *)0x80062BD0)
+#define FF_LD_GPU_QOUT (*(volatile u32 *)0x80062BD4)
+#else
+#define FF_LD_GPU_QIN  (*(volatile u32 *)0x80062D04)
+#define FF_LD_GPU_QOUT (*(volatile u32 *)0x80062D08)
+#endif
+#define FF_LD_GPU_BUSY() (FF_LD_GPU_QIN != FF_LD_GPU_QOUT \
+      || (*(volatile u32 *)0x1F8010A8 & 0x01000000u))
+#endif
 #define FF_SW_LAST  0x4Eu
 
 /* The patch's own sixteen words in patch memory (ff_xram.ld): the first
- * is its setting, which the core writes; the five from the fifth are a
- * request to the core for a stretch of the disc. They are in patch
+ * is its setting, which the core writes; from the fifth, a request to
+ * the core: four words for a stretch of the disc, seven for an unpack
+ * (never both at once). They are in patch
  * memory and not in the memory past 2 MiB, which a console of 2 MiB does
  * not have */
 #ifndef FF_XR_STATE
@@ -124,6 +142,21 @@ extern volatile u32 ff_xram[16];
  * stretch of the disc, a write of a request's address does it */
 #define FF_XR_PORT_READ()   (*(volatile u32 *)0x1F802078)
 #define FF_XR_PORT_WRITE(v) (*(volatile u32 *)0x1F802078 = (v))
+#endif
+/* PATCH_MANAGER_UNPACK_PORT: a read gives the formats the core unpacks,
+ * a write of a request's address unpacks */
+#ifndef FF_XR_UNPACK_READ
+#define FF_XR_UNPACK_READ()   (*(volatile u32 *)0x1F802080)
+#define FF_XR_UNPACK_WRITE(v) (*(volatile u32 *)0x1F802080 = (v))
+#endif
+#define FF_XR_LZSS32 1u
+#define FF_XR_GZIP   2u
+#define FF_XR_IMAGE  0x80000000u
+/* the end of the console's own 2 MiB, past which nothing the game loads
+ * goes */
+#ifndef FF_XR_RAM_END
+#define FF_XR_RAM_BASE 0x80000000u
+#define FF_XR_RAM_END  0x80200000u
 #endif
 /* PATCH_MANAGER_PARAM_RESIDENT: the game's expansion RAM option is on
  * and the console has 8 MiB */
@@ -330,9 +363,50 @@ u32 ff_xram_read(u32 lba, u32 len, u32 dest, u32 done_fn)
    return xr_image(lba, len, dest);
 }
 
-/* The unpack (a0 the file, a1 where it goes): 1 where what it would
- * write is kept and was written from it, else 0 and the unpack as ever */
-u32 ff_xram_serve(u32 blob, u32 dest)
+void ff_xram_keep(u32 blob, u32 dest);
+
+/* A packed file unpacked by the core on the host: the bytes written, 0
+ * where it did not (no Fast I/O, a format it does not have, a stream not
+ * whole), and then nothing was written; in *used the packed bytes taken */
+static u32 xr_native(u32 format, u32 from, u32 len, u32 dest, u32 room,
+      u32 *used)
+{
+   *used = 0;
+   if (!FF_XR_PORT_READ()
+         || !(FF_XR_UNPACK_READ() & (1u << (format & ~FF_XR_IMAGE))))
+      return 0;
+   FF_XR_REQ[0] = format;
+   FF_XR_REQ[1] = from;
+   FF_XR_REQ[2] = len;
+   FF_XR_REQ[3] = dest;
+   FF_XR_REQ[4] = room;
+   FF_XR_REQ[5] = 0;
+   FF_XR_REQ[6] = 0;
+   FF_XR_UNPACK_WRITE((u32)(FF_XR_PTR)FF_XR_REQ);
+   *used = FF_XR_REQ[6];
+   return FF_XR_REQ[5];
+}
+
+/* A module the core unpacks, as the game's unpack would: its header's
+ * length written from the gzip member after it and the length after
+ * that cleared; 1 where it was */
+static u32 xr_native_module(u32 blob, u32 dest)
+{
+   const volatile u32 *h = (const volatile u32 *)FF_XR_AT(blob);
+   u32 usz = h[0], bss = h[1], len, used;
+   if (blob < FF_XR_RAM_BASE || blob + 8u >= FF_XR_RAM_END || !usz)
+      return 0;
+   len = FF_XR_RAM_END - (blob + 8u);
+   if (len > 0x80000u)
+      len = 0x80000u;
+   if (xr_native(FF_XR_GZIP, blob + 8u, len, dest, usz, &used) != usz)
+      return 0;
+   xr_clear((u32 *)FF_XR_AT(dest + (usz & ~3u)), bss >> 2);
+   return 1u;
+}
+
+/* The unpack from what is kept: 1 where it was */
+static u32 xr_serve_kept(u32 blob, u32 dest)
 {
    volatile u32 *s;
    u32 usz, bss, slot;
@@ -350,6 +424,20 @@ u32 ff_xram_serve(u32 blob, u32 dest)
    xr_copy(FF_XR_AT(dest), FF_XR_AT(s[FF_XR_UOFF]), usz);
    xr_clear((u32 *)FF_XR_AT(dest + (usz & ~3u)), bss >> 2);
    return 1;
+}
+
+/* The unpack (a0 the file, a1 where it goes): 1 where what it would
+ * write is kept and was written from it, or the core unpacked it (and
+ * then it is kept as the game's own unpack would have it kept), else 0
+ * and the unpack as ever */
+u32 ff_xram_serve(u32 blob, u32 dest)
+{
+   if (xr_serve_kept(blob, dest))
+      return 1u;
+   if (!xr_native_module(blob, dest))
+      return 0;
+   ff_xram_keep(blob, dest);
+   return 1u;
 }
 
 /* After an unpack of its own: the module kept, where there is room for
@@ -459,14 +547,48 @@ u32 ff_xram_stepped(u32 more)
    return 0;
 }
 
+/* A read that unpacks as it comes, unpacked by the core from the disc
+ * image at once into where the game's unpacker writes, and the loader
+ * left as its own nines would leave it: the last of them in the ring and
+ * the unpacker's input there, the count and the place gone on by nine a
+ * nine, and on to its own end. 1 where it was; 0 and nothing changed
+ * where the core would not, and the nines are handed over as ever */
+static u32 xr_native_stream(void)
+{
+   u32 rem = FF_LD_SECTORS, lba = FF_LD_LBA, dest = FF_LD_OUT, used, n,
+       last, k;
+   if (!rem || rem > 0x400u || dest < FF_XR_RAM_BASE
+         || dest >= FF_XR_RAM_END)
+      return 0;
+   if (!xr_native(FF_XR_LZSS32 | FF_XR_IMAGE, lba, rem * 2048u, dest,
+            FF_XR_RAM_END - dest, &used) || !used)
+      return 0;
+   n    = (used + FF_LD_CHUNK * 2048u - 1u) / (FF_LD_CHUNK * 2048u);
+   last = (n - 1u) * FF_LD_CHUNK;
+   k    = rem - last < FF_LD_CHUNK ? rem - last : FF_LD_CHUNK;
+   /* (it was read whole a moment ago: it reads now) */
+   if (!xr_image(lba + last, k * 2048u, FF_LD_RING))
+      return 0;
+   FF_LD_IN       = FF_LD_RING;
+   FF_LD_SECTORS  = rem - n * FF_LD_CHUNK;
+   FF_LD_LBA      = lba + n * FF_LD_CHUNK;
+   FF_LD_STATE    = FF_LD_DONE;
+   FF_LD_SEEN_LBA = 0;
+   return 1u;
+}
+
 /* The loader's step of a read that unpacks as it comes, before its first
- * sectors: 1 where they may come from the core now, 0 where the step is
- * to be left for the game's next wait. The game goes on using a buffer
- * the read will unpack into for as long as the drive takes to seek (the
- * battle uploads the effects' textures from the buffer its next file
- * unpacks into a frame after posting that read; the drive's first
- * sectors come about ten later), so the core's are held FF_LD_SEEK_FIELDS
- * fields from the step that first sees the read */
+ * sectors: 1 where they may come from the core now, nine at a time, 0
+ * where the step is to be left for the game's next wait, or where the
+ * core unpacked the whole file (xr_native_stream) and the loader is on
+ * to its end. The game goes on using a buffer the read unpacks into for
+ * as long as the drive takes to bring the first sectors: the battle
+ * queues the effects' textures (LoadImage, which reads them from RAM
+ * when the GPU gets to it) from the buffer its next file unpacks into,
+ * after posting that file's read, and the queue can run several frames
+ * later; the drive's first sectors come about ten frames after. So the
+ * read is held FF_LD_SEEK_FIELDS fields from the step that first sees
+ * it, and then for as long as the game's GPU has work queued */
 u32 ff_xram_seek(void)
 {
    u32 v = FF_LD_VCOUNT;
@@ -479,6 +601,15 @@ u32 ff_xram_seek(void)
       return 0;
    }
    if (v - FF_LD_SEEN_AT < FF_LD_SEEK_FIELDS)
+      return 0;
+   /* nor while what the game queued for the GPU may still read a buffer
+    * this read writes over (the battle queues the effects' textures from
+    * the buffer the next file unpacks into, and the queue runs as the GPU
+    * gets to it: as late as the frame the drive's seek leaves it) */
+   if (FF_LD_GPU_BUSY())
+      return 0;
+   /* unpacked by the core, the step has nothing left to do */
+   if (xr_native_stream())
       return 0;
    return 1u;
 }

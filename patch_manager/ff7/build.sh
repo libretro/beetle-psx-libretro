@@ -66,7 +66,8 @@ TMP=${TMPDIR:-/tmp}/ff_xram.$$
 mkdir -p "$TMP"
 for V in ntsc pal; do
    X=; [ $V = pal ] && X=-DFF_XRAM_PAL
-   $CC $FLAGS $X -c ff_xram.c -o "$TMP/ff_xram.o"
+   # for size: the code has 4 KiB (ff_xram.ld) and runs a few times a load
+   $CC $FLAGS -Os $X -c ff_xram.c -o "$TMP/ff_xram.o"
    $CC $FLAGS $X -c ff_xram_stubs.S -o "$TMP/ff_xram_stubs.o"
    $LD -EL -T ff_xram.ld "$TMP/ff_xram_stubs.o" "$TMP/ff_xram.o" \
       -o "$TMP/ff_xram.elf"
