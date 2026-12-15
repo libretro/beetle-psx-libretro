@@ -125,3 +125,60 @@
 	CULL 80055e70
 
 #endif
+
+/* (The addresses in the comments below are the USA disc's, as in
+ * rrr_slus00214.h: these are the same routines, found by the words
+ * around them.)
+ *
+ * The call the two routines fetch a file's sectors with, which is the
+ * one thing of theirs the core does instead (rrr_fio.c). Everything
+ * else they do they still do: what they draw, the frames they wait for,
+ * the position they set and the wait that follows. */
+#define RRRA_CDREAD          0x8005f8c4
+
+/* The routine the loading asks how many sectors are still to come with
+ * (CdReadSync). After a read the core did, it is answered for once by
+ * rrr_fio.c: libcd was never told of that read, so its own answer would
+ * be that the read before it has timed out, and it would start that one
+ * again through the drive */
+#define RRRA_CDREADSYNC       0x8005f8a4
+
+/* The screen put up before a race while the drive loads it ("NOW
+ * LOADING" over the car). Its handler (0x8004dfc4) draws it for two of
+ * its frames (RRRA_LOADING_DRAW, counted at RRRA_LOADING_COUNT), then
+ * loads the race's files (RRRA_LOADING_LOAD) and names the mode that
+ * follows (0x10 at RRRA_LOADING_MODE). rrr_fio.c is called in place of
+ * the drawing */
+#define RRRA_LOADING_DRAW    0x8004dd7c
+#define RRRA_LOADING_LOAD    0x8002dab4
+#define RRRA_LOADING_COUNT   0x801e63b0
+#define RRRA_LOADING_MODE    0x801dd018
+
+/* The game played while the disc loads: its frame and its wait for the
+ * frame's end, which every step of the load calls, the pad as the load
+ * reads it for START once the files are in, and the game's state, which
+ * the load waits to see at 5, the game having played its end out
+ * (rrr_skip.S) */
+#define RRRA_GAL_FRAME      0x80029fa8
+#define RRRA_GAL_FRAME_END  0x80029ea8
+#define RRRA_GAL_PAD        0x801dd142
+#define RRRA_GAL_OVER       5
+
+/* The boot file (SLPS_001.50, at 0x80080000, the same
+ * for both executables): the CdRead and CdReadSync
+ * its one loading routine (0x80081304) calls, for the first sector of
+ * the game's executable and then for the rest of it (rrr_fio.c, built
+ * for the boot file) */
+#define RRRA_BOOT_CDREAD     0x80086000
+#define RRRA_BOOT_CDREADSYNC 0x80085fe0
+
+/* The BIOS's reading of the memory cards' directories (_bu_init, as the
+ * game calls it), which the start-up calls (0x8003D8B0), and the first
+ * step of each of the game's two card routines (0x8003F9B0, which loads
+ * a card's directory, and 0x8003FA24, which asks what is in a slot):
+ * rrr_fio.c keeps the first for the second */
+#define RRRA_BU_INIT        0x80056fac
+#define RRRA_CARD_BEGIN     0x8003fa04
+/* SetDispMask, which the game played while the disc loads turns the
+ * screen on with as it starts (0x8002A284) */
+#define RRRA_SETDISPMASK    0x8005742c

@@ -10,10 +10,10 @@ where this file says "as Ridge Racer's" the details are there.
 
 | Serial | Disc | Boot file | Game | Patches |
 |---|---|---|---|---|
-| SLUS-00214 | Ridge Racer Revolution (USA) | SLUS_002.14 | RIDGE.EXE | FPS Unlock, Code Optimizations, Graphics Enhancements, Geometry Correction |
-| SCES-00242 | Ridge Racer Revolution (Europe) | SCES_002.42 | RIDGE.EXE | FPS Unlock, Code Optimizations, Graphics Enhancements, Geometry Correction |
-| SLPS-00150 | Ridge Racer Revolution (Japan) | SLPS_001.50 | RIDGE.EXE | FPS Unlock, Code Optimizations, Graphics Enhancements, Geometry Correction |
-| SLPS-00150 | Ridge Racer Revolution (Japan) (Rev 1) | SLPS_001.50 | RIDGE.EXE | FPS Unlock, Code Optimizations, Graphics Enhancements, Geometry Correction |
+| SLUS-00214 | Ridge Racer Revolution (USA) | SLUS_002.14 | RIDGE.EXE | FPS Unlock, Code Optimizations, Graphics Enhancements, Geometry Correction, Fast I/O, Skip Galaga '88 Minigame at Start |
+| SCES-00242 | Ridge Racer Revolution (Europe) | SCES_002.42 | RIDGE.EXE | FPS Unlock, Code Optimizations, Graphics Enhancements, Geometry Correction, Fast I/O, Skip Galaga '88 Minigame at Start |
+| SLPS-00150 | Ridge Racer Revolution (Japan) | SLPS_001.50 | RIDGE.EXE | FPS Unlock, Code Optimizations, Graphics Enhancements, Geometry Correction, Fast I/O, Skip Galaga '88 Minigame at Start |
+| SLPS-00150 | Ridge Racer Revolution (Japan) (Rev 1) | SLPS_001.50 | RIDGE.EXE | FPS Unlock, Code Optimizations, Graphics Enhancements, Geometry Correction, Fast I/O, Skip Galaga '88 Minigame at Start |
 
 - The boot file is a loader. It shows the logos and loads RIDGE.EXE,
   the game, at 0x80010000 (0x67800 bytes in every version). The boot
@@ -431,6 +431,57 @@ frames through the drive, 50 with Fast I/O, none of them the drive's.
 Checked: SAVE and then LOAD in the records' screen from a boot with the
 call kept, the card's directory the same as from a boot without, the
 file's bytes the same but for the time played.
+
+### Fast I/O on the European and Japanese discs
+
+The same sources, built per version: `build.sh` builds the game's group,
+the boot file's group and the skip for a version whose header
+(`rrr_<serial>.h`) defines `RRRA_CDREAD`, `RRRA_BOOT_CDREAD` and
+`RRRA_GAL_FRAME`, into `rrr_<serial>_fio_code.h`, `_boot_code.h` and
+`_skip_code.h` (`gen_fio.py` and `gen_skip.py` name what they print
+after `RRR_MACRO`). Patch memory is the USA disc's: 0x80860000,
+0x80868000 and 0x80870000. Every routine was found by matching the
+executables against the USA disc's routine by routine, each site a full
+match, and every word replaced was read from that version's executable.
+The options are `patch_sces00242_fastio` / `_skip` and
+`patch_slps00150_fastio` / `_skip` (both Japanese executables, whose
+lists stay in the same order with the same settings).
+
+| | SCES-00242 | SLPS-00150 | SLPS-00150 Rev 1 |
+|---|---|---|---|
+| CdRead / CdReadSync | 0x8005fbe0 / 0x8005fbc0 | 0x8005f900 / 0x8005f8e0 | 0x8005f8c4 / 0x8005f8a4 |
+| the loading game's load / draw | 0x8002dd24 / 0x8004e134 | 0x8002daf4 / 0x8004ddbc | 0x8002dab4 / 0x8004dd7c |
+| its count / mode | 0x801e66a0 / 0x801dd308 | 0x801e65cc / 0x801dd234 | 0x801e63b0 / 0x801dd018 |
+| Galaxian's frame / its end | 0x8002a0fc / 0x80029ffc | 0x80029fe8 / 0x80029ee8 | 0x80029fa8 / 0x80029ea8 |
+| the pad | 0x801dd432 | 0x801dd35e | 0x801dd142 |
+| `_bu_init` / the first card step | 0x800572c8 / 0x8003fcd4 | 0x80056fec / 0x8003fa44 | 0x80056fac / 0x8003fa04 |
+| `SetDispMask` | 0x80057748 | 0x8005746c | 0x8005742c |
+| boot file's CdRead / CdReadSync | 0x800862b4 / 0x80086294 | 0x80086000 / 0x80085fe0 | the same |
+
+The two Japanese boot files are byte for byte the same, and their code
+is at the USA boot file's addresses (they differ from it in the header
+only); the European boot file's is not.
+
+Checked on each of the three, from boot on the Vulkan renderer with the
+user's options (and Skip BIOS on the European disc):
+
+- Fast I/O on, skip on: the logos, then the title, the game never up.
+- Fast I/O on, skip off, no press: the game comes up and plays to its
+  own end, as on the USA disc; with START it leaves at once.
+- Fast I/O off, skip on: the game's own loading, the game up for its
+  whole length, as stock.
+- Fast I/O on into a Novice race, driven for most of a minute.
+- The drive: with Fast I/O on, the reads the game asks the core for
+  start where the drive's reads start without it, in the same order,
+  as on the USA disc; after the boot file's film no ReadN reaches the
+  drive.
+- OTHERS, RECORDS: SAVE, then LOAD. On SLPS-00150 the card made with
+  Fast I/O on and the one made stock have the same directory; the file
+  differs in the time played (two words, each in both of its copies)
+  and in seven bytes at 0x478 of its data, which look like a stack
+  frame left in the game's buffer (a return address beside them). A
+  USA disc's card differs from stock in the same bytes, and two stock
+  boots with the presses at other times make the same card.
 
 ## Code Optimizations
 

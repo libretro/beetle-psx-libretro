@@ -1,5 +1,9 @@
+import os
 import struct
 import sys
+
+# a version's names (build.sh), as gen_fio.py's
+MACRO = os.environ.get("RRR_MACRO", "RRR_")
 
 # The entry points the core's table of writes names: rrr_skip.S keeps
 # them at the start of the code, eight bytes each.
@@ -46,10 +50,10 @@ for i in range(len(words) - 1):
                  % (base + 4 * i))
 
 print("/* Made by build.sh from rrr_skip.S: do not edit. */")
-print("#define RRR_SKIP_STATE 0x%08Xu" % syms["rrr_skip"])
-print("#define RRR_SKIP_STATE_WORDS %uu" % ((base - syms["rrr_skip"]) // 4))
-print("#define RRR_SKIP_CODE 0x%08Xu" % base)
-print("static const uint32_t rrr_skip_code[] = {")
+print("#define %sSKIP_STATE 0x%08Xu" % (MACRO, syms["rrr_skip"]))
+print("#define %sSKIP_STATE_WORDS %uu" % (MACRO, (base - syms["rrr_skip"]) // 4))
+print("#define %sSKIP_CODE 0x%08Xu" % (MACRO, base))
+print("static const uint32_t %sskip_code[] = {" % MACRO.lower())
 for i in range(0, len(words), 6):
     print("   " + " ".join("0x%08Xu," % w for w in words[i:i + 6]))
 print("};")

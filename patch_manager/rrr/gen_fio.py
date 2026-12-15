@@ -1,5 +1,10 @@
+import os
 import struct
 import sys
+
+# a version's names (build.sh): RRR_ / rrr_ for SLUS-00214, RRR_PAL_ and
+# so on for the others
+MACRO = os.environ.get("RRR_MACRO", "RRR_")
 
 # The entry point the core's table of writes names: rr_fio_stubs.S keeps
 # it at the start of the code.
@@ -18,7 +23,7 @@ ENTRIES = ("rrr_fio_entry_read", "rrr_fio_entry_sync") if BOOT else (
     "rrr_fio_entry_read", "rrr_fio_entry_sync", "rrr_fio_entry_screen",
     "rrr_fio_entry_card_start", "rrr_fio_entry_card_use")
 LO, HI = (0x80868000, 0x80870000) if BOOT else (0x80860000, 0x80868000)
-NAME = "RRR_BOOT" if BOOT else "RRR_FIO"
+NAME = MACRO + ("BOOT" if BOOT else "FIO")
 base = syms[ENTRIES[0]]
 for i, nm in enumerate(ENTRIES):
     if syms[nm] != base + 8 * i:

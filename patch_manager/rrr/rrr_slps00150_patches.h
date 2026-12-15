@@ -243,6 +243,65 @@ static const patch_manager_group_t slps00150_fps_groups[] = {
       rrr_jp_real_code, RRR_JP_REAL_CODE, COUNT(rrr_jp_real_code), 1}
 };
 
+/* Fast I/O, as the USA disc's (rrr_slus00214_patches.h says what each
+ * word is): the same calls, found by the words around them */
+#include "rrr_slps00150_fio_code.h"
+#define RRR_JP_FIO_CDREAD_OLD 0x0C017E40u
+#define RRR_JP_FIO_CDSYNC_OLD 0x0C017E38u
+static const patch_manager_write_t slps00150_fio_writes[] = {
+   {0x8003C6CCu, JAL(RRR_JP_FIO_CODE), RRR_JP_FIO_CDREAD_OLD},
+   {0x8003C790u, JAL(RRR_JP_FIO_CODE), RRR_JP_FIO_CDREAD_OLD},
+   {0x8003C6E8u, JAL(RRR_JP_FIO_CODE + 0x08), RRR_JP_FIO_CDSYNC_OLD},
+   {0x8003C79Cu, JAL(RRR_JP_FIO_CODE + 0x08), RRR_JP_FIO_CDSYNC_OLD},
+   {0x80062164u, JAL(RRR_JP_FIO_CODE), RRR_JP_FIO_CDREAD_OLD},
+   {0x80062170u, JAL(RRR_JP_FIO_CODE + 0x08), RRR_JP_FIO_CDSYNC_OLD},
+   {0x8004DEACu, JAL(RRR_JP_FIO_CODE + 0x10), 0x0C01376Fu},
+   {0x8003D87Cu, JAL(RRR_JP_FIO_CODE + 0x18), 0x0C015BFBu},
+   {0x8003F988u, JAL(RRR_JP_FIO_CODE + 0x20), 0x0C00FE91u},
+   {0x8003F9FCu, JAL(RRR_JP_FIO_CODE + 0x20), 0x0C00FE91u}
+};
+
+#include "rrr_slps00150_boot_code.h"
+static const patch_manager_write_t slps00150_boot_writes[] = {
+   {0x80081370u, JAL(RRR_JP_BOOT_CODE), 0x0C021800u},
+   {0x8008143Cu, JAL(RRR_JP_BOOT_CODE), 0x0C021800u},
+   {0x80081380u, JAL(RRR_JP_BOOT_CODE + 0x08), 0x0C0217F8u},
+   {0x8008144Cu, JAL(RRR_JP_BOOT_CODE + 0x08), 0x0C0217F8u},
+   {0x80088944u, JAL(RRR_JP_BOOT_CODE), 0x0C021800u},
+   {0x80088950u, JAL(RRR_JP_BOOT_CODE + 0x08), 0x0C0217F8u}
+};
+
+static const patch_manager_group_t slps00150_fio_groups[] = {
+   {slps00150_fio_writes, COUNT(slps00150_fio_writes), {0u, 0u},
+      rrr_jp_fio_code, RRR_JP_FIO_CODE, COUNT(rrr_jp_fio_code), 0},
+   {slps00150_boot_writes, COUNT(slps00150_boot_writes), {0u, 0u},
+      rrr_jp_boot_code, RRR_JP_BOOT_CODE, COUNT(rrr_jp_boot_code), 0}
+};
+
+/* Skip Galaga '88 Minigame at Start, as the USA disc's */
+#include "rrr_slps00150_skip_code.h"
+#define RRR_JP_SKIP_FRAME_OLD 0x0C00A7FAu
+#define RRR_JP_SKIP_END_OLD   0x0C00A7BAu
+static const patch_manager_write_t slps00150_skip_writes[] = {
+   {0x8003C694u, JAL(RRR_JP_SKIP_CODE), RRR_JP_SKIP_FRAME_OLD},
+   {0x8003C6B4u, JAL(RRR_JP_SKIP_CODE), RRR_JP_SKIP_FRAME_OLD},
+   {0x8003C6D4u, JAL(RRR_JP_SKIP_CODE), RRR_JP_SKIP_FRAME_OLD},
+   {0x8003C700u, JAL(RRR_JP_SKIP_CODE), RRR_JP_SKIP_FRAME_OLD},
+   {0x8003C914u, JAL(RRR_JP_SKIP_CODE), RRR_JP_SKIP_FRAME_OLD},
+   {0x8003C948u, JAL(RRR_JP_SKIP_CODE), RRR_JP_SKIP_FRAME_OLD},
+   {0x8003C69Cu, JAL(RRR_JP_SKIP_CODE + 0x08), RRR_JP_SKIP_END_OLD},
+   {0x8003C6BCu, JAL(RRR_JP_SKIP_CODE + 0x08), RRR_JP_SKIP_END_OLD},
+   {0x8003C6DCu, JAL(RRR_JP_SKIP_CODE + 0x08), RRR_JP_SKIP_END_OLD},
+   {0x8003C708u, JAL(RRR_JP_SKIP_CODE + 0x08), RRR_JP_SKIP_END_OLD},
+   {0x8003C91Cu, JAL(RRR_JP_SKIP_CODE + 0x08), RRR_JP_SKIP_END_OLD},
+   {0x8003C950u, JAL(RRR_JP_SKIP_CODE + 0x08), RRR_JP_SKIP_END_OLD},
+   {0x8003C8E0u, JAL(RRR_JP_SKIP_CODE + 0x10), 0x3C02801Eu},
+   {0x8003C8E4u, 0x00000000u, 0x9442D35Eu},
+   {0x8003C958u, JAL(RRR_JP_SKIP_CODE + 0x18), 0x3C02801Eu},
+   {0x8003C95Cu, 0x00000000u, 0x8C42E48Cu},
+   {0x8002A258u, JAL(RRR_JP_SKIP_CODE + 0x20), 0x0C015D1Bu}
+};
+
 static const patch_manager_patch_t slps00150_patches[] = {
    {
       BEETLE_OPT(patch_slps00150_fps),
@@ -334,6 +393,54 @@ static const patch_manager_patch_t slps00150_patches[] = {
       COUNT(slps00150_geometry_writes),
       NULL, 0, 0,
       0, NULL, 0,
+      NULL,
+      NULL, 0
+   },
+   {
+      BEETLE_OPT(patch_slps00150_fastio),
+      "Fast I/O",
+      PM_FASTIO_INFO,
+      pm_on_values,
+      NULL,
+      NULL,
+      0,
+      RRR_JP_FIO_STATE,
+      RRR_JP_FIO_STATE,
+      NULL,
+      0,
+      0,
+      0,
+      COUNT(pm_on_values),
+      0,
+      NULL, 0, 0,
+      PATCH_MANAGER_IMAGE_READ,
+      NULL, 0,
+      "enabled",
+      NULL, 0,
+      slps00150_fio_groups, COUNT(slps00150_fio_groups)
+   },
+   {
+      BEETLE_OPT(patch_slps00150_skip),
+      "Skip Galaga '88 Minigame at Start",
+      "With Fast I/O on: goes from the logos straight to the title, "
+      "without the game that is played while the disc loads. Does "
+      "nothing while Fast I/O is off or the disc is a real one in a "
+      "drive.",
+      pm_on_values,
+      slps00150_skip_writes,
+      rrr_jp_skip_code,
+      RRR_JP_SKIP_CODE,
+      RRR_JP_SKIP_STATE,
+      RRR_JP_SKIP_STATE,
+      NULL,
+      0,
+      COUNT(rrr_jp_skip_code),
+      RRR_JP_SKIP_STATE_WORDS,
+      COUNT(pm_on_values),
+      COUNT(slps00150_skip_writes),
+      NULL, 0, 0,
+      PATCH_MANAGER_WITH_IMAGE_READ,
+      NULL, 0,
       NULL,
       NULL, 0
    }
