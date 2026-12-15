@@ -15,7 +15,8 @@ if len(code) % 4:
 # names and memory, and no screen.
 BOOT = len(sys.argv) > 3 and sys.argv[3] == "boot"
 ENTRIES = ("rrr_fio_entry_read", "rrr_fio_entry_sync") if BOOT else (
-    "rrr_fio_entry_read", "rrr_fio_entry_sync", "rrr_fio_entry_screen")
+    "rrr_fio_entry_read", "rrr_fio_entry_sync", "rrr_fio_entry_screen",
+    "rrr_fio_entry_card_start", "rrr_fio_entry_card_use")
 LO, HI = (0x80868000, 0x80870000) if BOOT else (0x80860000, 0x80868000)
 NAME = "RRR_BOOT" if BOOT else "RRR_FIO"
 base = syms[ENTRIES[0]]

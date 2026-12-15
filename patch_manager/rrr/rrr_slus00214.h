@@ -168,3 +168,11 @@
  * for the boot file) */
 #define RRRA_BOOT_CDREAD     0x80086000
 #define RRRA_BOOT_CDREADSYNC 0x80085fe0
+
+/* The BIOS's reading of the memory cards' directories (_bu_init, as the
+ * game calls it), which the start-up calls (0x8003D8B0), and the first
+ * step of each of the game's two card routines (0x8003F9B0, which loads
+ * a card's directory, and 0x8003FA24, which asks what is in a slot):
+ * rrr_fio.c keeps the first for the second */
+#define RRRA_BU_INIT        0x80057080
+#define RRRA_CARD_BEGIN     0x8003fa78

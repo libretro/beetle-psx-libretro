@@ -411,9 +411,24 @@ the same place on its routine's stack. Each group also has its libcd's
 read of a directory sector (0x80062064 in the game, 0x80088908 in the
 boot file: the same two calls, the position at 0x10 of the stack).
 
+The memory cards' directories are not read as the game starts either
+while the core reads the image: the start-up's `jal _bu_init`
+(0x8003D8B0) is kept (`rrr_fio_card_start`), and made at the first
+thing the game does with a card (`rrr_fio_card_use`), which is the
+first step (0x8003FA78) of one of its two card routines: 0x8003FA24,
+which asks what is in a slot, and 0x8003F9B0, which loads a card's
+directory. Nothing of the game's reaches either before the records'
+LOAD or SAVE screen (OTHERS, RECORDS), so the 75 frames are there, once.
+The game's own routines clear and load a card they find new, and a
+save made without `_bu_init` ever called was byte for byte the save
+made with it; the call is kept all the same, for what else of the
+BIOS's it sets up.
+
 From a press during the film to the game played while it loads: 240
-frames through the drive, 130 with Fast I/O, none of them the drive's;
-what is left is `CdInit` and the memory cards.
+frames through the drive, 50 with Fast I/O, none of them the drive's.
+Checked: SAVE and then LOAD in the records' screen from a boot with the
+call kept, the card's directory the same as from a boot without, the
+file's bytes the same but for the time played.
 
 ## Code Optimizations
 

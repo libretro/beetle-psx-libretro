@@ -288,7 +288,12 @@ static const patch_manager_write_t slus00214_fio_writes[] = {
    {0x800620ACu, JAL(RRR_FIO_CODE + 0x08), RRR_FIO_CDSYNC_OLD},
    /* jal 0x8004deec: the drawing of the screen before a race, which
     * the race is loaded in place of */
-   {0x8004DFDCu, JAL(RRR_FIO_CODE + 0x10), 0x0C0137BBu}
+   {0x8004DFDCu, JAL(RRR_FIO_CODE + 0x10), 0x0C0137BBu},
+   /* jal _bu_init as the game starts, kept for the first thing it does
+    * with a card: jal 0x8003fa78 in each of its two card routines */
+   {0x8003D8B0u, JAL(RRR_FIO_CODE + 0x18), 0x0C015C20u},
+   {0x8003F9BCu, JAL(RRR_FIO_CODE + 0x20), 0x0C00FE9Eu},
+   {0x8003FA30u, JAL(RRR_FIO_CODE + 0x20), 0x0C00FE9Eu}
 };
 
 /* The boot file's load of the game's executable (0x80081304): its two

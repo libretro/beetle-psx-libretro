@@ -154,6 +154,19 @@ int main(void)
    RRR_CHECK(rrr_fio_screen() == 0, "with the core refusing the screen is drawn as ever");
    RRR_CHECK(rrr_test_races == 1, "and nothing is loaded behind it");
 
+   /* the memory cards' directories: the start-up's read of them is
+    * kept where the core reads, and made once, at the first thing the
+    * game does with a card; with the core refusing it is the start-up's */
+   rrr_test_port = 1;
+   memset(rrr_test_state, 0, sizeof rrr_test_state);
+   RRR_CHECK(rrr_fio_card_use() == 0, "nothing kept, nothing to make up");
+   RRR_CHECK(rrr_fio_card_start() == 1u, "the start-up's read is kept");
+   RRR_CHECK(rrr_fio_card_use() == 1u, "and made at the first use of a card");
+   RRR_CHECK(rrr_fio_card_use() == 0, "once");
+   rrr_test_port = 0;
+   RRR_CHECK(rrr_fio_card_start() == 0, "with the core refusing the start-up reads them");
+   RRR_CHECK(rrr_fio_card_use() == 0, "and there is nothing to make up");
+
    if (rrr_failures)
       printf("rrr_fio: %d FAILED\n", rrr_failures);
    else

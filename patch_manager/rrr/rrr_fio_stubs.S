@@ -38,6 +38,16 @@ rrr_fio_entry_sync:
 rrr_fio_entry_screen:
 	j	screen
 	nop
+	/* in place of the start-up's call of _bu_init */
+	.globl rrr_fio_entry_card_start
+rrr_fio_entry_card_start:
+	j	card_start
+	nop
+	/* in place of a card routine's call of its first step */
+	.globl rrr_fio_entry_card_use
+rrr_fio_entry_card_use:
+	j	card_use
+	nop
 #endif
 
 	.text
@@ -108,4 +118,44 @@ screen:
 loaded:
 	jr	$ra
 	nop
+
+	/* kept for later where the core reads; else the BIOS's own, which
+	 * returns where this call would have */
+card_start:
+	addiu	$sp, $sp, -24
+	sw	$ra, 16($sp)
+	jal	rrr_fio_card_start
+	nop
+	lw	$ra, 16($sp)
+	bnez	$v0, kept
+	addiu	$sp, $sp, 24
+	lui	$t0, %hi(RRRA_BU_INIT)
+	addiu	$t0, $t0, %lo(RRRA_BU_INIT)
+	jr	$t0
+	nop
+kept:
+	jr	$ra
+	nop
+
+	/* the call kept above, made now, once; then the routine's own
+	 * first step, which returns where this call would have */
+card_use:
+	addiu	$sp, $sp, -32
+	sw	$ra, 16($sp)
+	sw	$a0, 20($sp)
+	jal	rrr_fio_card_use
+	sw	$a1, 24($sp)
+	beqz	$v0, 1f
+	nop
+	lui	$t0, %hi(RRRA_BU_INIT)
+	addiu	$t0, $t0, %lo(RRRA_BU_INIT)
+	jalr	$t0
+	nop
+1:	lw	$ra, 16($sp)
+	lw	$a0, 20($sp)
+	lw	$a1, 24($sp)
+	lui	$t0, %hi(RRRA_CARD_BEGIN)
+	addiu	$t0, $t0, %lo(RRRA_CARD_BEGIN)
+	jr	$t0
+	addiu	$sp, $sp, 32
 #endif

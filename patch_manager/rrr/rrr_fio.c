@@ -133,4 +133,29 @@ u32 rrr_fio_screen(void)
    RRR_FIO_RACE_LOAD();
    return 1u;
 }
+
+/* The memory cards' directories, which the game has the BIOS read as it
+ * starts (_bu_init) and which the BIOS takes some 75 frames over, the
+ * screen black: nothing of the game's asks for a card before its
+ * records are loaded or saved, and each of those begins in one routine
+ * (RRRA_CARD_BEGIN). So where the core reads the image the start-up's
+ * call is kept for later, 1 here and nothing done; 0 where the game's
+ * own call must run. */
+u32 rrr_fio_card_start(void)
+{
+   if (!RRR_FIO_PORT_READ())
+      return 0;
+   RRR_FIO_STATE[2] = 1;
+   return 1u;
+}
+
+/* The first thing the game does with a card: 1, once, where the call
+ * above was kept, and the BIOS reads the directories now */
+u32 rrr_fio_card_use(void)
+{
+   if (!RRR_FIO_STATE[2])
+      return 0;
+   RRR_FIO_STATE[2] = 0;
+   return 1u;
+}
 #endif
