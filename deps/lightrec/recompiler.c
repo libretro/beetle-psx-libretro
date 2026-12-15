@@ -109,6 +109,7 @@ struct recompiler {
 	retro_atomic_int_t stop;
 	retro_atomic_int_t pause;
 	retro_atomic_int_t must_flush;
+	retro_atomic_int_t starved;	/* a worker waits for a result back */
 	retro_atomic_ptr_t results;	/* struct lightrec_compiled stack */
 	bool joined;
 
@@ -474,6 +475,25 @@ static void rec_arenas_free(struct recompiler *rec)
 /* Results: worker -> emulation thread                                 */
 /* ------------------------------------------------------------------ */
 
+/* Worker: one of its results not lent to the emulation thread */
+static struct lightrec_compiled *rec_free_result(struct lightrec_cstate *cstate)
+{
+	if (!retro_atomic_load_seq_cst_int(&cstate->results[0].lent))
+		return &cstate->results[0];
+	if (!retro_atomic_load_seq_cst_int(&cstate->results[1].lent))
+		return &cstate->results[1];
+	return NULL;
+}
+
+/* Emulation thread: hand an installed result back to its worker */
+static void rec_give_back(struct recompiler *rec, struct lightrec_compiled *c)
+{
+	retro_atomic_exchange_int(&c->lent, 0);
+	if (retro_atomic_load_seq_cst_int(&rec->starved)
+	    && retro_atomic_exchange_int(&rec->starved, 0))
+		retro_eventcount_notify(&rec->work);
+}
+
 static void rec_push_result(struct recompiler *rec,
 			    struct lightrec_compiled *c)
 {
@@ -536,8 +556,7 @@ void lightrec_recompiler_install(struct recompiler *rec)
 			lightrec_install_block(rec->state, c->block, c);
 		}
 
-		lightrec_free(rec->state, MEM_FOR_LIGHTREC,
-			      sizeof(*c) + c->nb_targets * sizeof(c->targets[0]), c);
+		rec_give_back(rec, c);
 	}
 }
 
@@ -585,6 +604,7 @@ static void lightrec_recompiler_thd(void *d)
 	struct lightrec_compiled *c;
 	struct rec_slot *slot;
 	struct block *block;
+	bool publish;
 	int key, ret;
 
 	/* Heap 0 is the emulation thread's */
@@ -596,6 +616,17 @@ static void lightrec_recompiler_thd(void *d)
 		if (retro_atomic_load_acquire_int(&rec->stop)) {
 			retro_eventcount_cancel_wait(&rec->work);
 			break;
+		}
+
+		/* Both results lent: wait for one back before taking work */
+		c = rec_free_result(thd->cstate);
+		if (!c) {
+			retro_atomic_exchange_int(&rec->starved, 1);
+			c = rec_free_result(thd->cstate);
+			if (!c) {
+				retro_eventcount_commit_wait(&rec->work, key);
+				continue;
+			}
 		}
 
 		slot = NULL;
@@ -610,22 +641,20 @@ static void lightrec_recompiler_thd(void *d)
 		retro_eventcount_cancel_wait(&rec->work);
 
 		block = slot->block;
-		c = NULL;
+		publish = false;
 
 		if (likely(!block_has_flag(block, BLOCK_IS_DEAD))) {
-			ret = lightrec_compile_block_code(thd->cstate, block, &c);
-			if (ret == -ENOMEM) {
+			ret = lightrec_compile_block_code(thd->cstate, block, c);
+			if (!ret) {
+				publish = true;
+			} else if (ret == -ENOMEM) {
 				/* Code buffer is full. Ask the emulation thread
 				 * to flush it, once. */
 				if (!retro_atomic_exchange_int(&rec->must_flush, 1)) {
-					c = lightrec_malloc(rec->state, MEM_FOR_LIGHTREC,
-							    sizeof(*c));
-					if (c)
-						memset(c, 0, sizeof(*c));
-					else
-						retro_atomic_store_release_int(&rec->must_flush, 0);
+					c->block = NULL;
+					publish = true;
 				}
-			} else if (ret) {
+			} else {
 				pr_err("Unable to compile block at "PC_FMT": %d\n",
 				       block->pc, ret);
 			}
@@ -634,8 +663,10 @@ static void lightrec_recompiler_thd(void *d)
 		/* Publish before releasing the slot: a FREE slot promises the
 		 * emulation thread that any result for this block is already
 		 * on the stack. */
-		if (c)
+		if (publish) {
+			retro_atomic_store_relaxed_int(&c->lent, 1);
 			rec_push_result(rec, c);
+		}
 
 		retro_atomic_store_release_int(&slot->state, SLOT_FREE);
 	}
@@ -676,6 +707,7 @@ struct recompiler *lightrec_recompiler_init(struct lightrec_state *state,
 	retro_atomic_int_init(&rec->stop, 0);
 	retro_atomic_int_init(&rec->pause, 0);
 	retro_atomic_int_init(&rec->must_flush, 0);
+	retro_atomic_int_init(&rec->starved, 0);
 	retro_atomic_ptr_init(&rec->results, NULL);
 
 	for (i = 0; i < REC_SLOTS; i++) {
@@ -783,8 +815,7 @@ void lightrec_recompiler_stop(struct recompiler *rec)
 		next = c->next;
 		if (c->block)
 			lightrec_discard_compiled(rec->state, c->block, c);
-		lightrec_free(rec->state, MEM_FOR_LIGHTREC,
-			      sizeof(*c) + c->nb_targets * sizeof(c->targets[0]), c);
+		retro_atomic_store_release_int(&c->lent, 0);
 	}
 }
 
@@ -815,7 +846,7 @@ void lightrec_free_recompiler(struct recompiler *rec)
 static void rec_compile_inline(struct recompiler *rec, struct rec_slot *slot,
 			       struct block *block)
 {
-	struct lightrec_compiled *c;
+	struct lightrec_compiled *c = &rec->inline_cstate->results[0];
 	int ret;
 
 	if (retro_atomic_load_acquire_int(&rec->pause))
@@ -824,7 +855,7 @@ static void rec_compile_inline(struct recompiler *rec, struct rec_slot *slot,
 	if (!retro_atomic_cas_int(&slot->state, SLOT_PENDING, SLOT_FREE))
 		return;
 
-	ret = lightrec_compile_block_code(rec->inline_cstate, block, &c);
+	ret = lightrec_compile_block_code(rec->inline_cstate, block, c);
 	if (ret == -ENOMEM) {
 		/* Code buffer is full: same recovery as a worker's, run
 		 * directly since this is the thread that reaps. */
@@ -843,8 +874,6 @@ static void rec_compile_inline(struct recompiler *rec, struct rec_slot *slot,
 	}
 
 	lightrec_install_block(rec->state, block, c);
-	lightrec_free(rec->state, MEM_FOR_LIGHTREC,
-		      sizeof(*c) + c->nb_targets * sizeof(c->targets[0]), c);
 }
 
 int lightrec_recompiler_add(struct recompiler *rec, struct block *block)

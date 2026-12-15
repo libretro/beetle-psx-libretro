@@ -2256,11 +2256,10 @@ static void lightrec_reap_opcode_list(struct lightrec_state *state, void *data)
  * stays alive while the worker holds it (see lightrec_free_block). */
 int lightrec_compile_block_code(struct lightrec_cstate *cstate,
 				struct block *block,
-				struct lightrec_compiled **out)
+				struct lightrec_compiled *c)
 {
 	struct lightrec_state *state = cstate->state;
 	struct lightrec_branch_target *target;
-	struct lightrec_compiled *c;
 	bool fully_tagged = false;
 	struct opcode *elm;
 	jit_state_t *_jit, *oldjit;
@@ -2269,8 +2268,6 @@ int lightrec_compile_block_code(struct lightrec_cstate *cstate,
 	void *old_fn, *new_fn;
 	unsigned int old_code_size, new_code_size;
 	unsigned int i, j;
-
-	*out = NULL;
 
 	fully_tagged = lightrec_block_is_fully_tagged(block);
 	if (fully_tagged)
@@ -2370,17 +2367,6 @@ int lightrec_compile_block_code(struct lightrec_cstate *cstate,
 		return -ENOMEM;
 	}
 
-	c = lightrec_malloc(state, MEM_FOR_LIGHTREC,
-			    sizeof(*c) + cstate->nb_targets * sizeof(c->targets[0]));
-	if (!c) {
-		lightrec_free_code_own(state, cstate->arena, new_fn);
-		lightrec_unregister(MEM_FOR_CODE, new_code_size);
-		block->_jit = oldjit;
-		jit_clear_state();
-		_jit_destroy_state(_jit);
-		return -ENOMEM;
-	}
-
 	c->next = NULL;
 	c->block = block;
 	c->oldjit = oldjit;
@@ -2405,8 +2391,6 @@ int lightrec_compile_block_code(struct lightrec_cstate *cstate,
 	}
 
 	jit_clear_state();
-
-	*out = c;
 
 	return 0;
 }
@@ -2597,16 +2581,14 @@ void lightrec_install_block(struct lightrec_state *state, struct block *block,
 int lightrec_compile_block(struct lightrec_cstate *cstate,
 			   struct block *block)
 {
-	struct lightrec_compiled *c;
+	struct lightrec_compiled *c = &cstate->results[0];
 	int ret;
 
-	ret = lightrec_compile_block_code(cstate, block, &c);
+	ret = lightrec_compile_block_code(cstate, block, c);
 	if (ret)
 		return ret;
 
 	lightrec_install_block(cstate->state, block, c);
-	lightrec_free(cstate->state, MEM_FOR_LIGHTREC,
-		      sizeof(*c) + c->nb_targets * sizeof(c->targets[0]), c);
 
 	return 0;
 }
@@ -2769,6 +2751,8 @@ struct lightrec_cstate * lightrec_create_cstate(struct lightrec_state *state)
 	}
 
 	cstate->state = state;
+	retro_atomic_int_init(&cstate->results[0].lent, 0);
+	retro_atomic_int_init(&cstate->results[1].lent, 0);
 
 	return cstate;
 }

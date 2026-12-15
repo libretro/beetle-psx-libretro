@@ -28,6 +28,7 @@
 
 /* ARRAY_SIZE */
 #include <retro_miscellaneous.h>
+#include <retro_atomic.h>
 
 #define GENMASK(h, l) \
 	(((uintptr_t)-1 << (l)) & ((uintptr_t)-1 >> (__WORDSIZE - 1 - (h))))
@@ -184,11 +185,37 @@ enum c_wrappers {
 	C_WRAPPERS_COUNT,
 };
 
+#define LIGHTREC_MAX_TARGETS 512
+
+/* A finished compilation, written by the compiler into one of its
+ * state's own buffers and lent to the emulation thread, which installs
+ * it and gives it back. A NULL block is a request to flush the code
+ * buffer. */
+struct lightrec_compiled_target {
+	u32 offset;
+	void *address;
+};
+
+struct lightrec_compiled {
+	struct lightrec_compiled *next;
+	struct block *block;
+	jit_state_t *oldjit;
+	void *old_fn;
+	void *new_fn;
+	unsigned int old_code_size;
+	unsigned int new_code_size;
+	_Bool fully_tagged;
+	/* Lent to the emulation thread (threaded only) */
+	retro_atomic_int_t lent;
+	unsigned int nb_targets;
+	struct lightrec_compiled_target targets[LIGHTREC_MAX_TARGETS];
+};
+
 struct lightrec_cstate {
 	struct lightrec_state *state;
 
 	struct lightrec_branch local_branches[512];
-	struct lightrec_branch_target targets[512];
+	struct lightrec_branch_target targets[LIGHTREC_MAX_TARGETS];
 	u16 movi_temp[32];
 	unsigned int nb_local_branches;
 	unsigned int nb_targets;
@@ -204,28 +231,11 @@ struct lightrec_cstate {
 	/* The block being compiled is a free range's: it counts no cycles,
 	 * and is in free code for its C calls */
 	_Bool free_block;
+
+	/* Results: a worker has one in flight while it fills the other */
+	struct lightrec_compiled results[2];
 };
 
-/* A finished compilation, handed from the worker that emitted the code
- * to the emulation thread that installs it. A NULL block is a request to
- * flush the code buffer. */
-struct lightrec_compiled_target {
-	u32 offset;
-	void *address;
-};
-
-struct lightrec_compiled {
-	struct lightrec_compiled *next;
-	struct block *block;
-	jit_state_t *oldjit;
-	void *old_fn;
-	void *new_fn;
-	unsigned int old_code_size;
-	unsigned int new_code_size;
-	_Bool fully_tagged;
-	unsigned int nb_targets;
-	struct lightrec_compiled_target targets[];
-};
 
 #define CODE_PAGE_SHIFT	12
 
@@ -519,12 +529,12 @@ static inline bool lightrec_pgxp_cpu_tracked(union code c)
 void lightrec_pgxp_cpu_track(struct lightrec_state *state, union code c);
 
 int lightrec_compile_block(struct lightrec_cstate *cstate, struct block *block);
-/* Worker half: emit the code and describe the result. */
+/* Worker half: emit the code and describe it in c. */
 int lightrec_compile_block_code(struct lightrec_cstate *cstate,
 				struct block *block,
-				struct lightrec_compiled **out);
+				struct lightrec_compiled *c);
 /* Emulation-thread half: install the result, or drop it if the block
- * died meanwhile. Frees everything the result owns. */
+ * died meanwhile. Frees everything the result owns but c itself. */
 void lightrec_install_block(struct lightrec_state *state, struct block *block,
 			    struct lightrec_compiled *c);
 void lightrec_discard_compiled(struct lightrec_state *state,
