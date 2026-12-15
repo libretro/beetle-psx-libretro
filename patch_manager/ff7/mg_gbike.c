@@ -495,7 +495,7 @@ static u32 mg_between(u32 k, u32 f)
       GAME(MG_A(0x800aeb88u), buf, 0, 0, 0);
    /* the present */
    mg.pic_y = (u32)env[1] >= 240 ? 240 : 0;
-   if (!mg_req(PIC_SAVE, (k & 3) | (mg.builds & 1) << 2, 0, mg.pic_y,
+   if (!mg_req(PIC_SAVE, FF_SLOT(mg.flip, k), 0, mg.pic_y,
             MG_PIC_W, 240, 0))
    {
       mg.refused++;
@@ -507,7 +507,7 @@ static u32 mg_between(u32 k, u32 f)
    DrawOTag(buf + 0x4094);
    DrawOTag(buf + 0x94);
    DrawSync(0);
-   if (!mg_req(PIC_SHOW, (k & 3) | (mg.builds & 1) << 2, 0, mg.pic_y,
+   if (!mg_req(PIC_SHOW, FF_SLOT(mg.flip, k), 0, mg.pic_y,
             MG_PIC_W, 240, (mg.flip + k) & 0xffffffu))
       mg.show_failed++;
    mg.pictures++;

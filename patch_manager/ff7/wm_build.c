@@ -452,7 +452,7 @@ static u32 wm_between(u32 k, u32 f, u32 fields, u32 env)
          break;
       }
    }
-   slot = (k & 3) | (wm.builds & 1) << 2;
+   slot = FF_SLOT(wm.flip, k);
    if (!wm_req(PIC_SAVE, slot, x, y, w, h, 0))
    {
       wm.redraw = 0;

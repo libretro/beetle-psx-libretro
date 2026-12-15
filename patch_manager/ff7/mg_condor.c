@@ -251,7 +251,7 @@ static u32 cd_between(u32 k, u32 f)
    y = (u32)e[1] & 0xffffu;
    w = (u32)e[2] & 0xffffu;
    h = (u32)e[3] & 0xffffu;
-   slot = (k & 3) | (cd.builds & 1) << 2;
+   slot = FF_SLOT(cd.flip, k);
    if (!cd_req(PIC_SAVE, slot, x, y, w, h, 0))
    {
       cd.refused++;

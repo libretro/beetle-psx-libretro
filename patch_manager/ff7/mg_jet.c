@@ -379,7 +379,7 @@ static u32 jt_between(u32 k, u32 f)
          break;
       }
    }
-   slot = (k & 3) | (jt.builds & 1) << 2;
+   slot = FF_SLOT(jt.flip, k);
    if (!jt_req(PIC_SAVE, slot, x, y, w, h, 0))
    {
       jt.refused++;

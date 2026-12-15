@@ -324,12 +324,10 @@ static u32 fb_flip_present(void)
    return (fb.present_base + FF_PRESENT_AT(until, np, nf)) & 0xffffffu;
 }
 
-/* Picture k's slot: a tick's pictures are still waiting for their
- * presents when the next tick's are made, so ticks take turns with slots
- * 0..3 and 4..7 */
+/* Picture k's slot: the one of the present it is for (ff_between.h) */
 static u32 fb_slot(u32 k)
 {
-   return (k & 3) | (fb.builds & 1) << 2;
+   return FF_SLOT(fb.flip, k);
 }
 
 /* Picture k is drawn into the drawing area of env from here on; the

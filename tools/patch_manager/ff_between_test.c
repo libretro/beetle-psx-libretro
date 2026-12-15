@@ -9,7 +9,9 @@
  *  - a flip is seen from the present the builders place it at, and not
  *    from the one before;
  *  - the presents between two flips are slots 1 .. n-1 after the first,
- *    none of them one the game's own picture is shown at.
+ *    none of them one the game's own picture is shown at;
+ *  - a slot is not taken again while the picture put in it is still to
+ *    be scanned, the next tick's builder running as soon as it can.
  * And a word between two ticks' is the tick's where either is an address
  * of the console's RAM or scratchpad, so no step part of the way is an
  * address a word cannot be loaded from; other words still move.
@@ -119,6 +121,40 @@ static void presents(u32 np, u32 nf)
    }
 }
 
+/* Slots: tick t's builder runs at the start of the field before its flip
+ * at the soonest, and puts its pictures in the slots for the presents
+ * after the flip (no more than four presents to a tick, as the builders
+ * take them); no slot may be taken while a picture put in it before is
+ * still to be scanned to its end */
+static void slots(u32 np, u32 nf)
+{
+   u32 step, start;
+   for (step = 1; step <= 4; step++)
+      for (start = 1; start <= 2; start++)
+      {
+         u32 held[8];   /* the present each slot's picture is for, +1 */
+         int t;
+         for (t = 0; t < 8; t++)
+            held[t] = 0;
+         for (t = 1; t < 64; t++)
+         {
+            u32 u = start + (u32)t * step, at = FF_PRESENT_AT(u, np, nf);
+            u32 pres = FF_PRESENTS_AFTER(u, step, np, nf), k;
+            u32 now = (u - 1) * np;  /* the builder's time, in nf parts */
+            if (pres > 4)   /* the builders make none past 4 */
+               continue;
+            for (k = 1; k < pres; k++)
+            {
+               u32 sl = FF_SLOT(at, k);
+               /* the picture held ends at present held, in nf parts */
+               check(!held[sl] || held[sl] * nf <= now,
+                     "a slot is free when a builder takes it", np, nf, u);
+               held[sl] = at + k + 1;
+            }
+         }
+      }
+}
+
 /* a halfword's step part of the way, as the area builders take it */
 static u32 move(u32 a, u32 b, u32 f)
 {
@@ -177,6 +213,11 @@ int main(void)
    presents(3, 2);
    presents(5, 2);
    presents(4, 1);
+   slots(1, 1);
+   slots(2, 1);
+   slots(3, 2);
+   slots(5, 2);
+   slots(4, 1);
    pointers();
    if (failures)
    {

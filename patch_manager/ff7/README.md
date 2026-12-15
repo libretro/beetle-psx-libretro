@@ -149,7 +149,9 @@ values:
   cases at 90), and the builders place a flip at the first present that
   begins at or after its field and count the presents after it
   (ff_between.h; tools/patch_manager/ff_between_test.c). Verified, USA disc
-  on the interpreter, 240 console fields against Off: the game's own
+  on the interpreter and on lightrec, 240 console fields against Off (RAM
+  on lightrec compared at a run's end, which is not a fixed point of the
+  frame there either: 8 to 27 words of counters): the game's own
   pictures all shown and game RAM equal but for the patch's sites on the
   chocobo race, the world map, the submarine, Fort Condor and the coaster;
   new pictures 355/360 (chocobo), 357/360 (world map), 270/360 (submarine),
@@ -330,10 +332,18 @@ left as it was.
   range shows 350 VRAM pixels; a 320-wide slot is never used. All FF7
   builders save 368 x 240 (FB_PIC_W 368) at x 0, at y 0 or 232 (the display
   area holding the drawing area) (verified).
-- **A builder whose next tick's logic ends before its pictures are shown must
-  alternate slot banks.** The field uses slot (k & 3) | (builds & 1) << 2:
-  ticks take turns with slots 0..3 and 4..7. With one bank every picture was
-  rescheduled before its present and nothing was shown (verified). The
+- **A builder whose next tick's logic ends before its pictures are shown
+  must not take their slots.** Every builder but the battle's takes the
+  slot of the present a picture is for, (flip + k) & 7 (FF_SLOT,
+  ff_between.h): a slot comes round again eight presents later. With one
+  bank every picture was rescheduled before its present and nothing was
+  shown (verified). Two banks taken in turn by tick, (k & 3) | (builds &
+  1) << 2, were not enough at 90: with one-field ticks only every other
+  tick has a picture between, those all fell in one bank, and a picture
+  on show a third of a field into the next field lost its slot to the
+  next one when the game's logic ended early in that field (the coaster
+  on lightrec: 23 pictures between shown as the game's next; verified,
+  and modelled in tools/patch_manager/ff_between_test.c). The
   battle makes up to 16 slots' worth (BT_SLOTS 16; 16 slots instead of 8
   because with the build before the wait about 5 of the previous frame's
   7 pictures are still scheduled at 120).
@@ -996,8 +1006,8 @@ the entry words in patch memory are `j ModelDraw` and `j LoadImage` normally
 are `j ff_model` and `jr $ra; move $v0,$zero` (fb_hooks) so models are drawn
 with interpolated bones and uploads are skipped.
 
-Pictures are 368 x 240 (FB_PIC_W 368) at x 0, y 0 or 232, in the slot bank
-`(k & 3) | (builds & 1) << 2` (2.5).
+Pictures are 368 x 240 (FB_PIC_W 368) at x 0, y 0 or 232, in the slot of
+the present each is for, `(flip + k) & 7` (2.5).
 
 ### 5.2 Cut limits (ff_build.c)
 

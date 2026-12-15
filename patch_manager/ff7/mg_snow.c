@@ -345,7 +345,7 @@ static u32 sb_between(u32 k, u32 f)
    y = (u32)e[1] & 0xffffu;
    w = (u32)e[2] & 0xffffu;
    h = (u32)e[3] & 0xffffu;
-   slot = (k & 3) | (sb.builds & 1) << 2;
+   slot = FF_SLOT(sb.flip, k);
    if (!sb_req(PIC_SAVE, slot, 0, y, w, h, 0))
    {
       sb.refused++;

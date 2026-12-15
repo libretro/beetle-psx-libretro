@@ -17,6 +17,12 @@
  *   next one coming as many fields later as this one did after the one
  *   before: the slots after the flip are 1 .. this less one
  *
+ * FF_SLOT: the picture slot (0..7) for the picture k presents after a
+ *   flip: the present's own, so a slot comes round again eight presents
+ *   later, after its picture has been scanned, however soon after the
+ *   flip the next tick's builder runs (a picture between can be on show
+ *   into the next field, at three presents in two)
+ *
  * FF_POINTER: a word that addresses the console's RAM or scratchpad. A
  *   word of memory made part of the way between two ticks' is the tick's
  *   where either is one: part of the way between two addresses can be
@@ -31,6 +37,8 @@
 #define FF_PRESENTS_AFTER(field, fields, np, nf) \
    (FF_PRESENT_AT((u32)(field) + (u32)(fields), np, nf) \
     - FF_PRESENT_AT(field, np, nf))
+
+#define FF_SLOT(flip, k) (((u32)(flip) + (u32)(k)) & 7u)
 
 #define FF_POINTER(w) \
    ((((u32)(w)) & 0xdf800000u) == 0x80000000u \

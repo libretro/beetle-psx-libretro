@@ -369,7 +369,7 @@ static u32 ch_between(u32 k, u32 f)
    y = (u32)e[1] & 0xffffu;
    w = (u32)e[2] & 0xffffu;
    h = (u32)e[3] & 0xffffu;
-   slot = (k & 3) | (ch.builds & 1) << 2;
+   slot = FF_SLOT(ch.flip, k);
    if (!ch_req(PIC_SAVE, slot, 0, y, w, h, 0))
    {
       ch.refused++;

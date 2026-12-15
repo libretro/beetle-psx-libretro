@@ -321,7 +321,7 @@ static u32 sm_between(u32 k, u32 f)
          break;
       }
    }
-   slot = (k & 3) | (sm.builds & 1) << 2;
+   slot = FF_SLOT(sm.flip, k);
    if (!sm_req(PIC_SAVE, slot, x, y, w, h, 0))
    {
       sm.refused++;
