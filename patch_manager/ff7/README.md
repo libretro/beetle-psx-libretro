@@ -92,7 +92,7 @@ Addresses written 0x8xxxxxxx are KSEG0 virtual, 0x00xxxxxx physical.
 | Snowboard | FPS Unlock | 6c747c27 | |
 | Fort Condor | FPS Unlock | de9a61c5 | |
 | Roller coaster (MINI/JET.BIN) | FPS Unlock, USA and PAL | | (8.6) |
-| Submarine (MINI/SUBMAR.BIN) | nothing: no group | | not looked at beyond a scan for waits |
+| Submarine (MINI/SUBMAR.BIN) | FPS Unlock, USA and PAL | | (8.7) |
 | Swirl into battle | nothing | | the game's own steps, at stock cadence (4.3) |
 | Movies and movie-backed field scenes | nothing | | (4.4) |
 | Code Optimizations | not for this game | | candidates are in 11 |
@@ -126,26 +126,36 @@ values:
 | off | Off | | the console's own |
 | 59.83 | 59.83fps | 2 | `fields` and `millihertz` both 0: the console's own rate; one present a field |
 | 60 | 60fps | 2 | 60000 mHz |
+| 90 | 90fps (PAL: 75fps) | 3 | 90000 mHz (PAL: 75000); `presents` 3 in `present_fields` 2 |
 | 119.65 | 119.65fps | 4 | `fields` 120 (twice the console's own rate) |
 | 119.88 | 119.88fps | 4 | 119880 mHz |
 | 120 | 120fps | 4 | 120000 mHz |
 
 - The game's patch code reads its setting from the first word of its state
   (ff[0], at 0x80800000, written by the core): the presents in two fields of
-  the console, 2 or 4. Every group's code reads the same word.
-- `presents` and `present_fields` are left 0 in the table: the core takes
-  the nearest half of rate over console rate (2/2 at 59.83 and 60, 4/2 at
-  119.65, 119.88, 120).
+  the console, 2, 3 or 4. Every group's code reads the same word.
+- `presents` and `present_fields` are left 0 in the table but at 90: the
+  core takes the nearest half of rate over console rate (2/2 at 59.83 and
+  60, 4/2 at 119.65, 119.88, 120); 90 names its 3 in 2.
 - 59.83 and 60 run the field and the others at their stock rate too, but with
   one picture between two ticks of two fields: every picture is new. This
   was an explicit requirement: only Off is the game as the console draws it
   (verified, field: 237 of 240 frames new at 59.83 and at 60 in a scene with
   rain; the three misses are the first tick, which has no "before").
-- 90 is not offered. At three presents in two fields the game's flip falls
-  in the middle of a present, so the present shows the top rows of the
-  picture before (a tear at row ~124 in the rain scene). A fix (the flip's
-  picture kept whole) was written and did not work, and was deleted; the
-  follow-up named is a capture of the picture at the flip (open).
+- 90: at three presents in two fields a flip on an odd field falls in the
+  middle of a present. The core shows such a present whole with the
+  picture it began with (gpu_update.h: the display start latched at the
+  present's start holds to its end, the blank or not; stock lane, flip
+  cases at 90), and the builders place a flip at the first present that
+  begins at or after its field and count the presents after it
+  (ff_between.h; tools/patch_manager/ff_between_test.c). Verified, USA disc
+  on the interpreter, 240 console fields against Off: the game's own
+  pictures all shown and game RAM equal but for the patch's sites on the
+  chocobo race, the world map, the submarine, Fort Condor and the coaster;
+  new pictures 355/360 (chocobo), 357/360 (world map), 270/360 (submarine),
+  359/360 (Fort Condor, coaster). The field scene measured differs from
+  Off in the same 590 words and shows the same 100/126 of its pictures at
+  90 as at 120, so that is not 90's.
 - Settings are patched in with the game running: a reset, a savestate
   from another setting and a change while the game runs are the same case.
   Nothing of the patch is kept outside the emulated machine. No earlier
@@ -425,6 +435,7 @@ Hz). The game sees 59.826 vertical blanks a second whatever the setting.
 | bt_fps.S, bt_build.c, bt_fps.ld, bt_fps_code.h | the battle's stubs, builder, link script (code 0x80880000, limit 0x80887E00; state 0x80888000; stack top 0x808FF000) and generated block (BT_FPS_CODE, BT_FPS_STATE) |
 | mg_fps.S, mg_gbike.c, mg_choco.c, mg_snow.c, mg_condor.c, mg_jet.c, mg_sub.c, mg.ld, mg_code.h | the six minigames' stubs and builders, one shared link script (code 0x80860000, limit 0x80868000, state 0x8086C000 for each module) and generated block (MG_CODE, MG_GB_STATE, MG_CH_STATE, MG_SB_STATE, MG_CD_STATE, MG_JT_STATE, MG_SM_STATE) |
 | wm_fps.S, wm_build.c, wm.ld, wm_code.h | the world map's (code 0x80840000, limit 0x8084C000; state 0x80850000) |
+| ff_between.h | what every builder of pictures between shares: the present a flip is seen from, the presents after it, the words taken whole (tools/patch_manager/ff_between_test.c) |
 | build.sh | builds the field and the battle: ff_fps.S + ff_build.c to ff_fps_code.h (gen.py), bt_fps.S + bt_build.c to bt_fps_code.h (gen_bt.py) |
 | build_mg.sh | the minigames: needs build.sh run first (it reads FF_FPS_STATE from ff_fps_code.h); gen_mg.py |
 | build_wm.sh | the world map; gen_wm.py |
@@ -1223,8 +1234,10 @@ and the present VSync at 0x800A1710 (orig 0x0C00F3B7).
 and the present VSync(0) at 0x800B7978 (orig 0x0C00F3B7). Tick 0x800B7AEC,
 present 0x800B7874. 60 Hz module.
 - The game's state is kept as areas (CD_WORDS 0x1400): 0x80096600 + 0x1100,
-  0x800BE800 + 0x2400, 0x8010B800 + 0xC00, 0x8012C000 + 0x700. A word that
-  moves by 2..1024 between ticks is lerped; others are not.
+  0x800BE800 + 0x2400, 0x8010B800 + 0xC00, 0x8012C000 + 0x700. A halfword
+  that moves by 2..1024 between ticks is lerped; others are not, and a word
+  that is an address of RAM or the scratchpad in either tick is the tick's
+  whole (ff_between.h, as on the submarine, 8.7).
 - The notes' "VSync sites" at 0x800B2C64 and 0x800B2CB8 are CD loader polls,
   not waits.
 - The builder calls DrawSync(0) inside the section, on patch memory's stack,
@@ -1298,7 +1311,10 @@ A tick is two fields (30 pictures a second at the console's rate).
   camera), 0x800B08E0 + 0x420 (the vessels), 0x800C2FC0 + 0xC40,
   0x800F5F40 + 0x40 (the view's matrix). A picture between (mg_sub.c): every
   halfword that moves by 2..1024 between the two ticks set k/P of the way
-  (Fort Condor's rule), the index turned to the other buffer, its table
+  (Fort Condor's rule; a word that is an address of RAM or the scratchpad
+  in either tick is the tick's whole: a third of the way between two
+  vessel pointers was an odd address, the game's load from it an address
+  exception, and the game stopped in the BIOS at 90), the index turned to the other buffer, its table
   cleared, the drawing part run again as the loop runs it (its routines
   gated by the same flags, the GTE's matrix and projection distance as it
   sets them, the screen's shake into the drawing environment), and the four
@@ -1363,6 +1379,7 @@ every patch off the processor runs the plain paths).
 | Non-aligned picture rectangles | ov_fill_row | fixed in the overlay (024e77d9) | picture |
 | Free sections across the library's DrawSync(0) | idle-and-check never ended in the old free mode | free sections never wait for interrupts (2.7) | free |
 | A display moved in the console's vertical blank | at more pictures than fields the scan of a present has shown its first lines before the console's beam reaches them; a game that flips late in its blank (the coaster, the submarine at 120 on the NTSC-U disc) had those lines from the other buffer, and on a PAL console the end of the present before took the new display start | the lines of a present that began in the console's blank are scanned again from a display start set in it; a present that began before it keeps the display start the blank began with (gpu.c, gpu_update.h) | stock: tools/patch_manager/flip_test.S |
+| A present begun before the console's blank at 3 in 2 | at 90 a flip on an odd field falls in a present; its lines after the blank came from the new display start (a tear) | the display start latched at a present's start holds to its end, the blank or not; only the scan from VRAM takes it, picture slots keep their lines (gpu_update.h) | stock: flip cases at 90, NTSC and PAL |
 
 ### 9.4 Timing exactness at stock time
 
@@ -1695,7 +1712,7 @@ Interpolated.
 
 | Item | Status |
 |------|--------|
-| 90 not offered (3 presents in 2 fields tears at the game's flip) | open; capture at the flip |
+| A field scene (up held from a state saved at a transition) differs from Off in game RAM by 590 words after 240 fields at 90 and 120 (words from 0x800084e8 on) | open; the same on the core before 90 |
 | Movie-backed field scenes stay at the game's pictures | by design |
 | Field background flip-book animation stays at the game's rate | decision |
 | Whole-pixel limit of 2D tiles (scroll stepped mid-tick, clouds) | limit |
