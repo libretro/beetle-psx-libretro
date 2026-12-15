@@ -1,4 +1,4 @@
-/* Wipeout's Graphics Enhancements far scenery (patch_manager/scus94301/
+/* Wipeout's Graphics Enhancements far scenery (patch_manager/wipeout/
  * wo_gfx_scenery.h) on the host.
  *
  * The scenery pass draws every object of the track within reach and in
@@ -30,7 +30,7 @@
 typedef unsigned int u32;
 typedef int s32;
 
-#include "../../patch_manager/scus94301/wo_gfx_scenery.h"
+#include "../../patch_manager/wipeout/wo_gfx_scenery.h"
 
 static int wo_gfx_test_failures;
 

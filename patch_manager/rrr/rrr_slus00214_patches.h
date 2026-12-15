@@ -251,7 +251,7 @@ static const patch_manager_value_t slus00214_gfx_values[] = {
 
 /* Geometry Correction: what the game copies a polygon's corners with
  * keeps them known for the vertices they are, as Wipeout's and Ridge
- * Racer's: scus94301/gen_geom.py says how, and makes the code and the
+ * Racer's: wipeout/gen_geom.py says how, and makes the code and the
  * writes */
 #include "rrr_geom_code.h"
 

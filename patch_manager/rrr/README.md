@@ -76,7 +76,7 @@ What each part is, by SLUS-00214's addresses:
   Enhancements. What it keeps at 0x80880000, its code at 0x808a0000.
   Earlier code was at 0x80888000, 0x80890000 and 0x80898000.
 - `rrr_geom_code.h`: Geometry Correction, made by
-  `../scus94301/gen_geom.py slus00214` (Wipeout's generator), code at
+  `../wipeout/gen_geom.py slus00214` (Wipeout's generator), code at
   0x80830010.
 - `rrr_slus00214_patches.h`: the tables (writes, waits, settings, the
   patches), included by `../patch_manager.c`.
@@ -433,7 +433,7 @@ never taken. Ridge Racer has it the other way (map 0 at the start).
 As Wipeout's and Ridge Racer's: the routines the game copies a polygon's
 corners with (0x80052000 to 0x80057000, primitive kinds 6 and 7) keep
 them known for the vertices they are, so the core can place them exactly
-(Internal) or PGXP can (PGXP). `../scus94301/gen_geom.py` says how and
+(Internal) or PGXP can (PGXP). `../wipeout/gen_geom.py` says how and
 makes the code and the writes; the core's test
 `tools/patch_manager/geom_writes_test.c` checks them.
 

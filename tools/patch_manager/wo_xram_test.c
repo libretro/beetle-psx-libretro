@@ -1,4 +1,4 @@
-/* Wipeout's Expansion RAM Enhancements cache (patch_manager/scus94301/
+/* Wipeout's Expansion RAM Enhancements cache (patch_manager/wipeout/
  * wo_xram.c) on the host, in memory of its own: a read not all kept is a
  * miss and leaves the buffer alone; what was put is got back byte for
  * byte; a sector put again keeps its slot; with more sectors put than
@@ -52,7 +52,7 @@ static u8 xram_test_ram[0x40000];
 #define XRAM_SLOT_LBA xram_test_slot_lba
 #define XRAM_DATA     xram_test_data
 #define XRAM_SLOTS    XRAM_TEST_SLOTS
-#include "../../patch_manager/scus94301/wo_xram.c"
+#include "../../patch_manager/wipeout/wo_xram.c"
 
 static int xram_test_failures;
 

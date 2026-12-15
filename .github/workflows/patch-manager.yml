@@ -64,8 +64,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends gcc-mipsel-linux-gnu binutils-mipsel-linux-gnu
       - name: Wipeout's patch code as the tree has it
         run: |
-          sh patch_manager/scus94301/build.sh
-          git diff --exit-code -- patch_manager/scus94301/
+          sh patch_manager/wipeout/build.sh
+          git diff --exit-code -- patch_manager/wipeout/
       - name: Ridge Racer's patch code, every version, as the tree has it
         run: |
           sh patch_manager/rr/build.sh

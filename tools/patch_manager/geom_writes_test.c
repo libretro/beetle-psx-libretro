@@ -1,5 +1,5 @@
 /* Geometry Correction's writes for the games that copy a polygon's
- * corners through CPU registers (scus94301/gen_geom.py makes them):
+ * corners through CPU registers (wipeout/gen_geom.py makes them):
  * Wipeout's and Ridge Racer Revolution's tables, checked on the host
  * for what the core relies on when it puts them in a running game.
  *
@@ -31,7 +31,7 @@ typedef struct patch_manager_write
    uint32_t original;
 } patch_manager_write_t;
 
-#include "patch_manager/scus94301/wo_geom_code.h"
+#include "patch_manager/wipeout/wo_geom_code.h"
 #include "patch_manager/rrr/rrr_geom_code.h"
 
 #define COUNT(a) ((unsigned)(sizeof(a) / sizeof((a)[0])))

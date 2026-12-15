@@ -963,7 +963,7 @@ static const patch_manager_patch_t scus94163_pal_patches[] = {
  * The console's vertical blank at the rate, the game's own pace kept: its
  * wait for the frame's end is for two fields' worth of vertical blanks,
  * its other waits for a field's worth. */
-#include "scus94301/wo_fps_code.h"
+#include "wipeout/wo_fps_code.h"
 
 #define WO_VSYNC    JAL(WO_FPS_CODE + 0x00)
 /* the first version's entry (WO_FPS_CODE + 0x08) is wo_flipwait alone:
@@ -1078,12 +1078,12 @@ static const patch_manager_shared_t scus94301_waits = {
 
 /* Graphics Enhancements: the track, the scenery and the other ships
  * drawn twice as far, and the track's finer detail twice as far.
- * scus94301/wo_gfx.c is the code and says how. The writes: the end of the
+ * wipeout/wo_gfx.c is the code and says how. The writes: the end of the
  * scenery, the track routines' middle and far drawer calls, the ship
  * drawer's model call and its distances, and the first words of
  * SetRotMatrix and SetTransMatrix, which set the view at half scale for
  * the far scenery */
-#include "scus94301/wo_gfx_code.h"
+#include "wipeout/wo_gfx_code.h"
 
 #define WO_GFX_SCENE JAL(WO_GFX_CODE + 0x00)
 #define WO_GFX_MID   JAL(WO_GFX_CODE + 0x08)
@@ -1130,9 +1130,9 @@ static const patch_manager_write_t scus94301_gfx_writes[] = {
 /* Geometry Correction: the track is subdivided for its textures, a tile
  * a quad, not for perspective, so it is drawn as it is either way */
 /* And what the game copies a polygon's corners with keeps them known for
- * the vertices they are: scus94301/gen_geom.py says how, and makes the
+ * the vertices they are: wipeout/gen_geom.py says how, and makes the
  * code and the writes */
-#include "scus94301/wo_geom_code.h"
+#include "wipeout/wo_geom_code.h"
 
 static const patch_manager_value_t scus94301_geometry_values[] = {
    {"internal", "ON (Internal)", 0, 0, 0, 0, 0, 0, 0,
@@ -1151,12 +1151,12 @@ static const patch_manager_shared_t *const scus94301_shared[] = {
 /* Expansion RAM Enhancements: on a console with 8 MiB, the disc's
  * sectors the game reads are kept in the RAM past its 2 MiB, and a read
  * of sectors kept there is done from it at once, without the drive.
- * scus94301/wo_xram.c is the code and says how. The writes: the position
+ * wipeout/wo_xram.c is the code and says how. The writes: the position
  * of a read's first sector in the game's iso9660.c (a file's read, the
  * directory search's first and next), where a read found kept is done
  * and the game led on past its wait; and every wait for those reads,
  * where one the drive finished is kept */
-#include "scus94301/wo_xram_code.h"
+#include "wipeout/wo_xram_code.h"
 
 /* jal 0x80046e40 (the position), jal 0x80071d48 (the wait for a read) */
 #define WO_XRAM_POS_OLD  0x0C011B90u
