@@ -27,6 +27,10 @@
 # for the first time while the workers compile it: the wrapper tags it
 # only once no worker can be reading the block (TSan).
 #
+# gen_oneshot_exe.py revisit: 2048 functions, each called twice, whose
+# load the first pass tags; the second call must run while a code buffer
+# flush is pending. Same count and sum in the dynarec and the interpreter.
+#
 # gen_cop_exe.py: LWC2 and SWC2 with COP2 disabled raise Coprocessor
 # Unusable, in Beetle's interpreter (lightrec does not model it).
 #
@@ -191,11 +195,12 @@ lane_run_rgb24() {
 	timeout 600 "$HOST" ./mednafen_psx_libretro.so "$RGB24EXE" 60 disabled "" selfcheck
 }
 
-# 2048 new blocks, each loading 123 twice. A tagged block with no
+# 2048 functions, each loading 123 twice. A tagged block with no
 # compiled entry must still run while a code buffer flush is pending.
 lane_run_revisit() {
 	ASAN_OPTIONS=detect_leaks=1:fast_unwind_on_malloc=0 \
-	timeout 120 "$HOST" ./mednafen_psx_libretro.so "$REVISITEXE" 30 execute $REVISIT_ITER sum=503808
+	TSAN_OPTIONS=halt_on_error=1 \
+	timeout 300 "$HOST" ./mednafen_psx_libretro.so "$REVISITEXE" 30 "$1" $REVISIT_ITER sum=503808
 }
 
 lane_run_tag() {
@@ -225,6 +230,7 @@ lane_build DEBUG=1 SANITIZER=thread \
 lane_run execute "$([ "$FRAMES" = 300 ] && echo $EXE_ITER)"
 lane_run_store execute
 lane_run_tag execute
+lane_run_revisit execute
 
 echo "== lane 2: ASan+UBSan, 3 workers, 256 KiB code buffer"
 # lightning writes x86 immediates at whatever byte the code stream is at,
@@ -251,7 +257,8 @@ lane_run_store execute
 lane_run_store run_interpreter
 lane_run_tag execute
 lane_run_tag run_interpreter
-lane_run_revisit
+lane_run_revisit execute
+lane_run_revisit run_interpreter
 lane_run_cop
 lane_run_rgb24
 lane_run_keyoff execute
@@ -261,7 +268,7 @@ echo "== lane 2b: ASan+UBSan, single-core shape (no worker, inline compile)"
 lane_build DEBUG=1 SANITIZER=address,undefined \
 	EXTRA_FLAGS="-fno-sanitize=alignment -DLIGHTREC_TEST_WORKERS=0 -DLIGHTREC_CODEBUFFER_SIZE=262144"
 lane_run execute
-lane_run_revisit
+lane_run_revisit execute
 # more blocks queued once than the queue has slots, then a loop: it is
 # compiled and the run ends in time (blocks queued once used to hold every
 # slot, and the loop ran interpreted: past five minutes)
@@ -275,6 +282,7 @@ lane_run execute "$([ "$FRAMES" = 300 ] && echo $EXE_ITER)"
 lane_run_gpu execute "$([ "$FRAMES" = 300 ] && echo $GPU_ITER)"
 lane_run_store execute
 lane_run_tag execute
+lane_run_revisit execute
 
 rm -f "$HOST"
 make clean >/dev/null 2>&1 || true

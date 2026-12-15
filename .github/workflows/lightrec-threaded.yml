@@ -14,6 +14,8 @@ name: Lightrec threaded compiler
 # and hblank timers after every draw and must reproduce fixed sums, so
 # a schedule change that moves a single draw-budget refill fails here;
 # a fourth drives DMA channels 2 and 6 and the MDEC the same way.
+# A fifth calls 2048 functions twice each while the code buffer fills:
+# a tagged block with no code yet must keep running while a flush waits.
 
 on:
   push:
