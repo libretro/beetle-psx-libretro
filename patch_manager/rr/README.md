@@ -143,6 +143,32 @@ workspace does not boot):
   (0x801D6DE2 there) stays 0 while the load runs, so the game plays to
   the drive's ticks.
 
+### Fast I/O on the bonus disc's RR30
+
+RR30 has no game played while it loads: its loading routine (0x8002FFAC)
+sets the position, calls `CdRead` (0x800428B8, the call at 0x8002FFEC)
+and waits with `CdReadSync` (0x80042A54, the call at 0x8002FFF8), with no
+frames between, and the file is in s0 there rather than s1
+(`RRA_FIO_FILE`). Fast I/O writes those two calls, as on the other discs
+(`patch_slus90049_fastio`, `rr_slus90049_fio_code.h`, patch memory
+0x80840000); the entry the tick count would use answers 0, nothing
+calling it (`RRA_GAL` is none), and there is no skip. The routine's ten
+callers are the whole start-up load. Like every patch on this disc it
+goes in only while RR30's words are in memory: the menu (MAIN.EXE) and
+Turbo Mode (RR60, which has a game played while it loads of its own)
+are left alone.
+
+Checked on Vulkan with the user's options, from the disc's boot through
+its menu into Original Ridge Racer: with Fast I/O on the game asks the
+core for the sectors the drive reads without it, in the same order
+(37196, 36956, 37774, 37212, 37554, 37651, 37720, 36429, 36562, 36428),
+and the title is up some 600 frames sooner (from the menu's choice to
+the title, about 450 frames against 1050); a race with every patch on
+from there; Turbo Mode boots and plays its loading game as before. The
+menu's own load of RIDGE.EXE, and a read of sector 91529 after the
+title (in T3DEMO.BNS, made with and without Fast I/O alike), still go
+through the drive.
+
 ## The versions
 
 | Serial     | Disc                              | Executable        | Loads at   | Status |
@@ -150,7 +176,7 @@ workspace does not boot):
 | SCUS-94300 | Ridge Racer (USA)                 | SCUS-943.00       | 0x80010000 | all four patches, Fast I/O, Skip Galaxian; the reference |
 | SCES-00001 | Ridge Racer (Europe)              | SCES_000.01       | 0x80010000 | all four patches, Fast I/O, Skip Galaxian |
 | SLPS-00001 | Ridge Racer (Japan)               | PSX.EXE           | 0x80010000 | FPS Unlock, Graphics Enhancements, Geometry Correction, Fast I/O, Skip Galaxian |
-| SLUS-90049 | Ridge Racer Turbo Mode Bonus Disc | RR30/RIDGE.EXE    | 0x80018000 | FPS Unlock, Code Optimizations, Graphics Enhancements, Geometry Correction |
+| SLUS-90049 | Ridge Racer Turbo Mode Bonus Disc | RR30/RIDGE.EXE    | 0x80018000 | FPS Unlock, Code Optimizations, Graphics Enhancements, Geometry Correction, Fast I/O |
 
 - **SCUS-94300** is the one the patches were written for. Every address in
   the C and assembly is SCUS-94300's, so the code reads as the game does.

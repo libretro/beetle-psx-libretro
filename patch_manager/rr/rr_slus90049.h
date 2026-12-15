@@ -165,4 +165,13 @@
 	CULL_OTZ 8004c884, $v0, $v1, $v0, 0x2443ffff
 #endif
 
+/* Fast I/O (rr_fio.c): the calls RR30's loading routine (0x8002ffac)
+ * fetches a file's sectors and asks how many are still to come with
+ * (CdRead, CdReadSync), and the register its CdlFILE is in at the first:
+ * s0 (16), where the other discs' routine has it in s1. RR30 has no game
+ * played while it loads (RRA_GAL is none) */
+#define RRA_CDREAD           0x800428b8
+#define RRA_CDREADSYNC       0x80042a54
+#define RRA_FIO_FILE         16
+
 #endif

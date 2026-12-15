@@ -65,13 +65,15 @@ build() {
    $NM "$T/rr_fio.elf" > "$T/rr_fio.sym"
    python3 gen_fio.py "$T/rr_fio.bin" "$T/rr_fio.sym" > ${OUT}fio_code.h
    # the game played while it loads left out: a few words in patch memory
-   # in place of its frames
+   # in place of its frames, on a disc that has that game
+   if grep -q '^#define RRA_GAL_FRAME ' $H; then
    $CPP -include $H rr_skip.ld > "$T/rr_skip.ld"
    $CC $F -c rr_skip.S -o "$T/rr_skip.o"
    $LD -EL -T "$T/rr_skip.ld" "$T/rr_skip.o" -o "$T/rr_skip.elf"
    $OBJCOPY -O binary -j .text "$T/rr_skip.elf" "$T/rr_skip.bin"
    $NM "$T/rr_skip.elf" > "$T/rr_skip.sym"
    python3 gen_skip.py "$T/rr_skip.bin" "$T/rr_skip.sym" > ${OUT}skip_code.h
+   fi
    fi
    if has gfx; then
    # the course drawn twice as far: code of its own in patch memory
@@ -88,4 +90,4 @@ build() {
 build scus94300 "" "" "fps gal gfx fio"
 build sces00001 PAL_ sces00001_ "fps gal gfx fio"
 build slps00001 JP_ slps00001_ "fps gal gfx fio"
-build slus90049 BONUS_ slus90049_ "fps gfx"
+build slus90049 BONUS_ slus90049_ "fps gfx fio"

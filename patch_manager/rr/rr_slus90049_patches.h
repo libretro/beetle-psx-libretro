@@ -11,6 +11,7 @@
  * loads (a plain picture), so their words are not here. */
 #include "rr_slus90049_fps_code.h"
 #include "rr_slus90049_gfx_code.h"
+#include "rr_slus90049_fio_code.h"
 
 #define RR_BONUS_VSYNC      JAL(RR_BONUS_FPS_CODE + 0x00)
 #define RR_BONUS_WAIT       JAL(RR_BONUS_FPS_CODE + 0x08)
@@ -222,6 +223,14 @@ static const patch_manager_shared_t *const slus90049_shared[] = {
    &slus90049_waits
 };
 
+/* Fast I/O (rr_fio.c): RR30's loading routine (0x8002ffac) has no game
+ * played while it loads; its call of CdRead, with the file in s0, and of
+ * CdReadSync, answered once after a read the core did */
+static const patch_manager_write_t slus90049_fio_writes[] = {
+   {0x8002FFECu, JAL(RR_BONUS_FIO_CODE), 0x0C010A2Eu},
+   {0x8002FFF8u, JAL(RR_BONUS_FIO_CODE + 0x08), 0x0C010A95u}
+};
+
 static const patch_manager_patch_t slus90049_patches[] = {
    {
       BEETLE_OPT(patch_slus90049_fps),
@@ -294,5 +303,27 @@ static const patch_manager_patch_t slus90049_patches[] = {
       COUNT(slus90049_geometry_code), 2,
       COUNT(scus94300_geometry_values),
       COUNT(slus90049_geometry_writes)
+   },
+   {
+      BEETLE_OPT(patch_slus90049_fastio),
+      "Fast I/O",
+      PM_FASTIO_INFO,
+      pm_on_values,
+      slus90049_fio_writes,
+      rr_bonus_fio_code,
+      RR_BONUS_FIO_CODE,
+      RR_BONUS_FIO_STATE,
+      RR_BONUS_FIO_STATE,
+      NULL,
+      0,
+      COUNT(rr_bonus_fio_code),
+      RR_BONUS_FIO_STATE_WORDS,
+      COUNT(pm_on_values),
+      COUNT(slus90049_fio_writes),
+      NULL, 0, 0,
+      PATCH_MANAGER_IMAGE_READ,
+      NULL, 0,
+      "enabled",
+      NULL, 0
    }
 };

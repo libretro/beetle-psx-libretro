@@ -8,6 +8,14 @@
  * Where the core will not bring the sectors in, the game's own CdRead
  * runs in its place, with the return address untouched so it returns
  * where it would have. */
+/* The register the loading routine keeps its CdlFILE in at its call of
+ * CdRead: s1, but s0 on the bonus disc's RR30 (RRA_FIO_FILE) */
+#if defined(RRA_FIO_FILE) && RRA_FIO_FILE == 16
+#define RR_FIO_FILE $s0
+#else
+#define RR_FIO_FILE $s1
+#endif
+
 	.set noreorder
 	.set noat
 	.section .text.entry,"ax",@progbits
@@ -25,8 +33,14 @@ rr_fio_entry_sync:
 	 * while the disc loads has run */
 	.globl rr_fio_entry_gal
 rr_fio_entry_gal:
+#if RRA_GAL
 	j	rr_fio_gal
 	nop
+#else
+	/* a disc without the game played while it loads: nothing calls it */
+	jr	$ra
+	move	$v0, $zero
+#endif
 #ifdef RRA_GAL_WAIT_AFTER
 	/* in place of the call that follows the last file, on a disc whose
 	 * load has no last loop: that call, then rr_fio_wait, v0 the
@@ -45,7 +59,7 @@ read:
 	sw	$a0, 20($sp)
 	sw	$a1, 24($sp)
 	jal	rr_fio_read
-	move	$a2, $s1
+	move	$a2, RR_FIO_FILE
 	lw	$ra, 16($sp)
 	lw	$a0, 20($sp)
 	lw	$a1, 24($sp)

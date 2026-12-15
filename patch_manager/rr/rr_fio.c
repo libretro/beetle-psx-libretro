@@ -116,6 +116,11 @@ u32 rr_fio_sync(void)
  * there to be played for as long as a console gives it, and START ends
  * it, as the loop always let it. Where the core does not read, the
  * count is the game's own. */
+#if !defined(RR_FIO_HOST) && !RRA_GAL
+/* a disc without the game played while it loads (the bonus disc's RR30) */
+#define RR_FIO_NO_GAL
+#endif
+#ifndef RR_FIO_NO_GAL
 #ifndef RR_FIO_GAL_TICKS
 #define RR_FIO_GAL_TICKS() (*(volatile u32 *)(*(volatile u32 *)RRA_GAL))
 #define RR_FIO_GAL_DRIVE   RRA_GAL_DRIVE_TICKS
@@ -128,6 +133,7 @@ u32 rr_fio_gal(void)
       return 0;
    return ticks;
 }
+#endif
 
 /* The Japanese disc's load has no last loop: it returns as the last
  * file is in, and with the files in at once the game played while it
