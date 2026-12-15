@@ -212,3 +212,26 @@ br_fastio_fade:
 	li	$v0, 1
 1:	jr	$ra
 	nop
+
+/* The game stops its music with a CdlPause through CdControlB
+ * (BR_FASTIO_CD_CONTROL_B), which waits for the drive's second answer,
+ * the one that says the drive has stopped: before a race's load, 20 of
+ * the core's frames at 120 a second, nothing done meanwhile. Its call
+ * in the one routine that pauses the music becomes a call here: where
+ * the core brings the sectors itself (no read for the load goes to the
+ * drive), the pause goes through CdControl (BR_FASTIO_CD_CONTROL), which
+ * waits for the first answer only; where it does not (a real disc),
+ * through CdControlB as ever. The next command the game sends waits
+ * for the pause to end first: CdControl and CdControlB both begin with
+ * libcd's wait for the command before. Same arguments, same answer. */
+	.globl	br_fastio_pause
+br_fastio_pause:
+	lui	$t0, 0x1f80
+	lw	$t0, BR_FASTIO_PORT($t0)
+	nop
+	beqz	$t0, 1f
+	nop
+	j	BR_FASTIO_CD_CONTROL
+	nop
+1:	j	BR_FASTIO_CD_CONTROL_B
+	nop

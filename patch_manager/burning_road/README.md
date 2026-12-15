@@ -592,7 +592,7 @@ The drive is left as it was. The game sets the drive's mode itself
 before everything it asks of it, here and where it starts its music,
 and the music plays after a load made this way as after the drive's.
 
-Three more things take out what was left:
+Four more things take out what was left:
 
 - **Past the buffer.** Where the stream's reader (USA `0x800417e0`,
   Europe `0x800415ec`, Japan `0x80042658`) finds its buffer used up it
@@ -631,25 +631,36 @@ Three more things take out what was left:
   screen stays black for the half second the load now takes, and the
   picture is not seen. Reading it and drawing it once cost nothing
   that can be measured, so that is left to the game.
+- **The music's pause.** The game stops the menu's music with a
+  CdlPause through libcd's CdControlB, which waits for the drive's
+  second answer, the one that says it has stopped: 20 frames of the
+  core's 120 with nothing done meanwhile. Its one call of it (USA
+  `0x80013bc8`, Europe `0x80013cd8`, Japan `0x80013b14`, in the routine
+  every pause of the music goes through) becomes a call to
+  `br_fastio_pause`: where the core brings the sectors itself the pause
+  goes through CdControl (0x284 before CdControlB in each version),
+  which waits for the first answer only; on a real disc through
+  CdControlB as ever. The next command sent to the drive waits for the
+  pause to end first, as both begin with libcd's wait for the command
+  before; in a race's load that is the race's music, long after.
 
 Measured from the menu's last press of the pad (Championship, then a
 car) to the race's first tick, with "CD Loading Speed" at its native
 2x (the core at 120 frames a second for USA and Japan, 100 for
 Europe; a frame was looked at every ten):
 
-| Version | Drive | The read alone | Past the buffer, the copy | No loading screen |
-|---------|-------|----------------|---------------------------|-------------------|
-| USA | 1470 frames (12.3 s) | 180 (1.5 s) | 100 (0.8 s) | 70 (0.6 s) |
-| Europe | 1190 (11.9 s) | 140 (1.4 s) | 90 (0.9 s) | 76 (0.6 s) |
-| Japan | 1430 (11.9 s) | 170 (1.4 s) | 100 (0.8 s) | 70 (0.6 s) |
+| Version | Drive | The read alone | Past the buffer, the copy | No loading screen | The music's pause |
+|---------|-------|----------------|---------------------------|-------------------|-------------------|
+| USA | 1470 frames (12.3 s) | 180 (1.5 s) | 100 (0.8 s) | 70 (0.6 s) | 54 (0.45 s) |
+| Europe | 1190 (11.9 s) | 140 (1.4 s) | 90 (0.9 s) | 76 (0.76 s) | 72 (0.72 s) |
+| Japan | 1430 (11.9 s) | 170 (1.4 s) | 100 (0.8 s) | 70 (0.6 s) | 60 (0.5 s) |
 
 From power on, with a frame looked at every 400, the USA menu is there
 at frame 2000 where the drive's has it at 2800 (the read alone). What
-is left of the 70 frames, by where the CPU was (USA, the interpreter):
-about 20 waiting for the drive to answer the commands that stop the
-menu's music, about 30 waiting for the race's sounds to go to the SPU
-(`0x8002dfac`), and about 35 of the game's own work on what it loaded;
-the parts overlap a little.
+is left, by where the CPU was (USA, the interpreter): about 30 frames
+waiting for the race's sounds to go to the SPU (`0x8002dfac`, each
+bank by DMA and a wait for it to end) and about 35 of the game's own
+work on what it loaded.
 
 The loads bring what the drive brings:
 

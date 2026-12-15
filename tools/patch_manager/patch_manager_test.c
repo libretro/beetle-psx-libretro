@@ -661,7 +661,7 @@ static int unit_game(const patch_manager_game_t *game, const char *serial);
 static void burning_road_fastio_test(const patch_manager_game_t *game)
 {
    const patch_manager_patch_t *fastio = patch_named(game, "_fastio");
-   int ok = fastio && fastio->num_writes == 7
+   int ok = fastio && fastio->num_writes == 8
       && (fastio->flags & PATCH_MANAGER_IMAGE_READ)
       && fastio->default_value && !strcmp(fastio->default_value, "enabled");
    if (ok)
@@ -676,6 +676,10 @@ static void burning_road_fastio_test(const patch_manager_game_t *game)
          && w[4].value >> 26 == 2 && w[5].address == w[4].address + 4
          && w[5].value == 0 && w[4].address == w[0].address - 0x4C
          && w[6].value >> 26 == 3 && w[6].original == 0x340200FEu
+         /* the music's pause: a call of CdControlB becomes one of the
+          * code, which goes on to it or to CdControl, 0x284 before it */
+         && w[7].value >> 26 == 3 && w[7].original >> 26 == 3
+         && w[7].value != w[7].original
          && fastio->code_words >= 3;
       if (ok)
       {

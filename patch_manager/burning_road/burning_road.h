@@ -489,7 +489,9 @@ static const uint32_t burning_road_us_fastio_code[] = {
    0x24840004u, 0x2529ffffu, 0xacaa0000u, 0x1520fffbu, 0x24a50004u, 0x10c00007u,
    0x00000000u, 0x908a0000u, 0x24840001u, 0x24c6ffffu, 0xa0aa0000u, 0x14c0fffbu,
    0x24a50001u, 0x03e00008u, 0x00000000u, 0x3c081f80u, 0x8d082078u, 0x240200feu,
-   0x11000002u, 0x00000000u, 0x24020001u, 0x03e00008u,
+   0x11000002u, 0x00000000u, 0x24020001u, 0x03e00008u, 0x00000000u, 0x3c081f80u,
+   0x8d082078u, 0x00000000u, 0x11000003u, 0x00000000u, 0x08013b9eu, 0x00000000u,
+   0x08013c3fu,
 };
 
 static const patch_manager_write_t burning_road_us_fastio_writes[] = {
@@ -500,6 +502,7 @@ static const patch_manager_write_t burning_road_us_fastio_writes[] = {
    {0x80041500u, 0x08209c64u, 0x00c01021u},
    {0x80041504u, 0x00000000u, 0x10400008u},
    {0x800315b0u, 0x0c209c8bu, 0x340200feu},
+   {0x80013bc8u, 0x0c209c93u, 0x0c013c3fu},
 };
 
 static const patch_manager_write_t burning_road_us_geometry_writes[] = {
@@ -1195,7 +1198,9 @@ static const uint32_t burning_road_eu_fastio_code[] = {
    0x24840004u, 0x2529ffffu, 0xacaa0000u, 0x1520fffbu, 0x24a50004u, 0x10c00007u,
    0x00000000u, 0x908a0000u, 0x24840001u, 0x24c6ffffu, 0xa0aa0000u, 0x14c0fffbu,
    0x24a50001u, 0x03e00008u, 0x00000000u, 0x3c081f80u, 0x8d082078u, 0x240200feu,
-   0x11000002u, 0x00000000u, 0x24020001u, 0x03e00008u,
+   0x11000002u, 0x00000000u, 0x24020001u, 0x03e00008u, 0x00000000u, 0x3c081f80u,
+   0x8d082078u, 0x00000000u, 0x11000003u, 0x00000000u, 0x08013b17u, 0x00000000u,
+   0x08013bb8u,
 };
 
 static const patch_manager_write_t burning_road_eu_fastio_writes[] = {
@@ -1206,6 +1211,7 @@ static const patch_manager_write_t burning_road_eu_fastio_writes[] = {
    {0x8004130cu, 0x08209c64u, 0x00c01021u},
    {0x80041310u, 0x00000000u, 0x10400008u},
    {0x80031544u, 0x0c209c8bu, 0x340200feu},
+   {0x80013cd8u, 0x0c209c93u, 0x0c013bb8u},
 };
 
 static const patch_manager_write_t burning_road_eu_geometry_writes[] = {
@@ -1901,7 +1907,9 @@ static const uint32_t burning_road_jp_fastio_code[] = {
    0x24840004u, 0x2529ffffu, 0xacaa0000u, 0x1520fffbu, 0x24a50004u, 0x10c00007u,
    0x00000000u, 0x908a0000u, 0x24840001u, 0x24c6ffffu, 0xa0aa0000u, 0x14c0fffbu,
    0x24a50001u, 0x03e00008u, 0x00000000u, 0x3c081f80u, 0x8d082078u, 0x240200feu,
-   0x11000002u, 0x00000000u, 0x24020001u, 0x03e00008u,
+   0x11000002u, 0x00000000u, 0x24020001u, 0x03e00008u, 0x00000000u, 0x3c081f80u,
+   0x8d082078u, 0x00000000u, 0x11000003u, 0x00000000u, 0x08014132u, 0x00000000u,
+   0x080141d3u,
 };
 
 static const patch_manager_write_t burning_road_jp_fastio_writes[] = {
@@ -1912,6 +1920,7 @@ static const patch_manager_write_t burning_road_jp_fastio_writes[] = {
    {0x80042378u, 0x08209c64u, 0x00c01021u},
    {0x8004237cu, 0x00000000u, 0x10400008u},
    {0x800316a4u, 0x0c209c8bu, 0x340200feu},
+   {0x80013b14u, 0x0c209c93u, 0x0c0141d3u},
 };
 
 static const patch_manager_write_t burning_road_jp_geometry_writes[] = {

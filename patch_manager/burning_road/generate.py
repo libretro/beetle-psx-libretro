@@ -64,6 +64,10 @@ VERSIONS = {
         'fastio_place': 0x8005a940,
         # ... and where the loading screen sets how dark it begins
         'fastio_fade': 0x800315b0,
+        # ... and the music's pause (CdControlB(CdlPause)) and libcd's
+        # CdControl, which CdControlB is 0x284 past
+        'fastio_pause': 0x80013bc8,
+        'fastio_cd_control': 0x8004ee78,
         # Geometry Correction: the dividers' three leaves (the first of
         # each one's corner loads) and, for the track's five calls of a
         # divider, each corner's two halfword stores into the work area
@@ -188,6 +192,10 @@ VERSIONS = {
         'fastio_place': 0x8005a700,
         # ... and where the loading screen sets how dark it begins
         'fastio_fade': 0x80031544,
+        # ... and the music's pause (CdControlB(CdlPause)) and libcd's
+        # CdControl, which CdControlB is 0x284 past
+        'fastio_pause': 0x80013cd8,
+        'fastio_cd_control': 0x8004ec5c,
         # Geometry Correction: the dividers' three leaves (the first of
         # each one's corner loads) and, for the track's five calls of a
         # divider, each corner's two halfword stores into the work area
@@ -312,6 +320,10 @@ VERSIONS = {
         'fastio_place': 0x8005bfa8,
         # ... and where the loading screen sets how dark it begins
         'fastio_fade': 0x800316a4,
+        # ... and the music's pause (CdControlB(CdlPause)) and libcd's
+        # CdControl, which CdControlB is 0x284 past
+        'fastio_pause': 0x80013b14,
+        'fastio_cd_control': 0x800504c8,
         # Geometry Correction: the dividers' three leaves (the first of
         # each one's corner loads) and, for the track's five calls of a
         # divider, each corner's two halfword stores into the work area
@@ -626,6 +638,8 @@ def build_fastio(tool, tmp, v):
          f'-DBR_FASTIO_LEFT=0x{v["fastio_left"]:08x}',
          f'-DBR_FASTIO_LBA=0x{v["fastio_lba"]:08x}',
          f'-DBR_FASTIO_PLACE=0x{v["fastio_place"]:08x}',
+         f'-DBR_FASTIO_CD_CONTROL=0x{v["fastio_cd_control"]:08x}',
+         f'-DBR_FASTIO_CD_CONTROL_B=0x{v["fastio_cd_control"] + 0x284:08x}',
          '-c', ROOT / 'fastio.S', '-o', obj)
     tool('ld', '-Ttext', hex(FASTIO_CODE), '-e', 'br_fastio_read', obj, '-o', elf)
     tool('objcopy', '-O', 'binary', '-j', '.text', elf, binary)
@@ -648,7 +662,10 @@ def build_fastio(tool, tmp, v):
             # the loading screen comes up from 0xfe of darkness, 16 a
             # vertical blank, before the load begins (ori v0, zero,
             # 0xfe): the code says from where
-            (v['fastio_fade'], jal(symbols['br_fastio_fade']), 0x340200fe)]
+            (v['fastio_fade'], jal(symbols['br_fastio_fade']), 0x340200fe),
+            # the music's pause: jal CdControlB
+            (v['fastio_pause'], jal(symbols['br_fastio_pause']),
+             jal(v['fastio_cd_control'] + 0x284))]
     return words, rows
 
 
