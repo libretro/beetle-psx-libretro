@@ -83,6 +83,7 @@ void	PGXP_RTPS(uint32_t _n, uint32_t _v);
 
 int		PGXP_NCLIP_valid(uint32_t sxy0, uint32_t sxy1, uint32_t sxy2);
 int		PGXP_NCLIP_sign(void);
+int		PGXP_NCLIP_screen_sign(void);
 
 static inline int32_t PGXP_NCLIP_preserve_magnitude(int32_t native_value,
 		int precise_sign)

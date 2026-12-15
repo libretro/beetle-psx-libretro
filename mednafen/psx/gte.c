@@ -1076,11 +1076,10 @@ static INLINE void MultiplyMatrixByVector(uint32_t mx, uint32_t v, uint32_t cv, 
    MAC_to_IR(lm);
 }
 
-/* Retain the raw 44-bit Z for the PGXP shadow. The architectural
+/* Retain the three 44-bit accumulators for the PGXP shadow. The architectural
  * MAC, IR and SZ results retain their original rounding and saturation. */
-static INLINE void MultiplyMatrixByVector_PT(uint32_t mx, uint32_t v, uint32_t cv, uint32_t sf, int lm, int64_t *precise_z_acc)
+static INLINE void MultiplyMatrixByVector_PT(uint32_t mx, uint32_t v, uint32_t cv, uint32_t sf, int lm, int64_t tmp[3])
 {
-   int64_t tmp[3];
    unsigned i,m;
 
    for(i = 0; i < 3; i++)
@@ -1129,8 +1128,6 @@ static INLINE void MultiplyMatrixByVector_PT(uint32_t mx, uint32_t v, uint32_t c
    SET_Z_FIFO(1, Z_FIFO(2));
    SET_Z_FIFO(2, Z_FIFO(3));
    SET_Z_FIFO(3, Lm_D(tmp[2] >> 12, true));
-
-   *precise_z_acc = tmp[2];
 }
 
 #define DECODE_FIELDS							\
@@ -1278,8 +1275,9 @@ static INLINE float pgxp_screen_h_div_sz(int64_t acc, float precise_z)
    return pgxp_precise_h_div_sz(precise_z);
 }
 
-static INLINE void TransformXY(int64_t h_div_sz, int64_t z_acc)
+static INLINE void TransformXY(int64_t h_div_sz, const int64_t acc[3], unsigned sf)
 {
+   int64_t z_acc = acc[2];
 
    /* Widescreen-hack horizontal aspect scale, as Q16 fixed point
     * (round(ratio * 65536)).  Holding the multiplier in fixed point
@@ -1350,18 +1348,27 @@ static INLINE void TransformXY(int64_t h_div_sz, int64_t z_acc)
    if (PGXP_GetModes())
    {
       float precise_z  = pgxp_precise_z(z_acc);
-      float precise_h_div_sz = pgxp_screen_h_div_sz(z_acc, precise_z);
+      /* Normally screen placement uses the quantized IR and SZ values.
+       * A renderer tracking fractional positions can project all three
+       * accumulators together. Keep the original result on any axis
+       * that saturated and for commands without the 12-bit shift. */
+      bool precise = sf && (PGXP_GetModes() & PGXP_PRECISE_PROJECTION);
+      bool use_x = precise && (acc[0] >> 12) == IR1;
+      bool use_y = precise && (acc[1] >> 12) == IR2;
+      float ratio = precise ? pgxp_precise_h_div_sz(precise_z) : 0.f;
+      float screen = use_x && use_y ? ratio : pgxp_screen_h_div_sz(z_acc, precise_z);
       float fofx       = ((float)OFX / (float)(1 << 16));
       float fofy       = ((float)OFY / (float)(1 << 16));
       /* Same ratio as the integer path above, recovered from the Q16
        * constant (exact: aspect_q16 * 2^-16).  The PGXP shadow stays
-       * float because precise_h_div_sz is float; only the ratio source
+       * float because the divisor is float; only the ratio source
        * is shared so the two paths cannot drift apart. */
       float aspect     = widescreen ? (float)aspect_q16 / 65536.0f : 1.0f;
 
-      /* Increased precision calculation (sub-pixel precision) */
-      float precise_x  = fofx + ((float)IR1 * precise_h_div_sz) * aspect;
-      float precise_y  = fofy + ((float)IR2 * precise_h_div_sz);
+      float x = use_x ? (float)acc[0] * (1.f / 4096.f) * ratio : (float)IR1 * screen;
+      float y = use_y ? (float)acc[1] * (1.f / 4096.f) * ratio : (float)IR2 * screen;
+      float precise_x = fofx + x * aspect;
+      float precise_y = fofy + y;
 
       /* Pack the freshly-written XY_FIFO[3] into a u32 for PGXP. The
        * previous code did `*((uint32*)&XY_FIFO[3])` which is a strict
@@ -1411,13 +1418,13 @@ static INLINE void TransformDQ(int64_t h_div_sz)
 static int32_t RTPS(uint32_t instr)
 {
  int64_t h_div_sz;
- int64_t precise_z_acc;
+ int64_t acc[3];
  DECODE_FIELDS;
 
- MultiplyMatrixByVector_PT(Matrices_Rot, 0, CRVectors_T, sf, lm, &precise_z_acc);
+ MultiplyMatrixByVector_PT(Matrices_Rot, 0, CRVectors_T, sf, lm, acc);
  h_div_sz = Divide(H, Z_FIFO(3));
 
- TransformXY(h_div_sz, precise_z_acc);
+ TransformXY(h_div_sz, acc, sf);
  TransformDQ(h_div_sz);
 
  return(15);
@@ -1431,12 +1438,12 @@ static int32_t RTPT(uint32_t instr)
  for(i = 0; i < 3; i++)
  {
   int64_t h_div_sz;
-  int64_t precise_z_acc;
+  int64_t acc[3];
 
-  MultiplyMatrixByVector_PT(Matrices_Rot, i, CRVectors_T, sf, lm, &precise_z_acc);
+  MultiplyMatrixByVector_PT(Matrices_Rot, i, CRVectors_T, sf, lm, acc);
   h_div_sz = Divide(H, Z_FIFO(3));
 
-  TransformXY(h_div_sz, precise_z_acc);
+  TransformXY(h_div_sz, acc, sf);
 
   if(i == 2)
    TransformDQ(h_div_sz);

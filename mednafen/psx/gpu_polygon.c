@@ -1939,8 +1939,7 @@ static NO_INLINE void Command_DrawPolygon_NV##NV_LIT##_G##GOURAUD_LIT##_T##TEXTU
          memcpy(&vertices[0], &gpu->InQuad_F3Vertices[1], 2 * sizeof(tri_vertex)); \
          clut     = gpu->InQuad_clut; \
          invalidW = gpu->InQuad_invalidW || \
-            gpu->InQuad_normalized_depth != \
-            !!(PGXP_LIT && (PGXP_GetModes() & PGXP_DEPTH_NORMALIZATION)); \
+            gpu->InQuad_projection != (PGXP_LIT ? PGXP_ProjectionMode() : 0); \
          sv       = 2; \
       } \
    } \
@@ -2125,8 +2124,7 @@ static NO_INLINE void Command_DrawPolygon_NV##NV_LIT##_G##GOURAUD_LIT##_T##TEXTU
          memcpy(&gpu->InQuad_F3Vertices[0], &vertices[0], sizeof(tri_vertex)); \
          gpu->InQuad_clut = clut; \
          gpu->InQuad_invalidW = invalidW; \
-         gpu->InQuad_normalized_depth = \
-            !!(PGXP_LIT && (PGXP_GetModes() & PGXP_DEPTH_NORMALIZATION)); \
+         gpu->InQuad_projection = (PGXP_LIT ? PGXP_ProjectionMode() : 0); \
       } \
    } \
    if (abs(vertices[2].y - vertices[0].y) >= (512 * gpu->upscale_factor) || \

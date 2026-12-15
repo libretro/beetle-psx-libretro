@@ -44,6 +44,8 @@
 #define PGXP_DEPTH_BUFFER (1 << 7)
 #define PGXP_NORMALIZE_DEPTH (1 << 8)
 #define PGXP_NORMALIZE_STORED_DEPTH (1 << 9)
+/* Project X and Y from the same full matrix result as depth. */
+#define PGXP_PRECISE_PROJECTION (1 << 10)
 #define PGXP_DEPTH_NORMALIZATION (PGXP_NORMALIZE_DEPTH | PGXP_NORMALIZE_STORED_DEPTH)
 
 #ifdef __cplusplus
@@ -65,6 +67,15 @@ extern "C" {
 
 	void	PGXP_SetModes(uint32_t modes);
 	static inline uint32_t PGXP_GetModes(void) { return gMode; }
+
+	/* A quad can span a settings change or a state load. Keep the old
+	 * saved values for raw (0) and normalized (1) coordinates. */
+	static inline uint8_t PGXP_ProjectionMode(void)
+	{
+		return (gMode & PGXP_PRECISE_PROJECTION) ? 2 :
+			!!(gMode & PGXP_DEPTH_NORMALIZATION);
+	}
+
 	void	PGXP_EnableModes(uint32_t modes);
 	void	PGXP_DisableModes(uint32_t modes);
 

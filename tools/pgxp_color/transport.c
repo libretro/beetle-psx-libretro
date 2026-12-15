@@ -360,6 +360,47 @@ static void test_nclip_magnitude(void)
    PGXP_GTE_DataReg(14)->y = 0.101f;
    if (PGXP_NCLIP_sign() != 1)
       fail("NCLIP rejected stable positive orientation", 0, 1);
+
+   {
+      const uint32_t words[3] = {0x005dffd9u, 0x005fffffu, 0x0095ffe8u};
+      const float x[3] = {-38.56921f, -2047.646484375f, -23.03845f};
+      const float y[3] = {94.5938f, 96.65393f, 150.963f};
+      OGLVertex projected[3];
+      unsigned i;
+      for (i = 0; i < 3; i++)
+      {
+         PGXP_value *shadow = PGXP_GTE_DataReg(12 + i);
+         SetValue(shadow, words[i]);
+         shadow->flags |= VALID_2;
+         shadow->x = x[i];
+         shadow->y = y[i];
+         shadow->z = 1.f;
+         shadow->count = i + 1;
+         PGXP_WriteCB(shadow, i);
+         PGXP_GetVertex(i, &words[i], &projected[i], 0, 0);
+      }
+      if (projected[1].x != 0.353515625f || !projected[1].valid_w)
+         fail("GPU vertex lost its wrapped X fraction", 0, 1);
+      if (!PGXP_NCLIP_valid(words[0], words[1], words[2]) ||
+            PGXP_NCLIP_screen_sign() != 1)
+         fail("screen NCLIP disagreed with the GPU triangle", 0, 1);
+      if (PGXP_NCLIP_sign() != -1)
+         fail("ordinary NCLIP changed winding for the wrapped input", 0, 1);
+
+      PGXP_GTE_DataReg(13)->x = projected[1].x;
+      if (PGXP_NCLIP_sign() != 1 || PGXP_NCLIP_screen_sign() != 1)
+         fail("already wrapped input changed orientation", 0, 1);
+      PGXP_GTE_DataReg(14)->count = PGXP_GTE_DataReg(13)->count;
+      if (PGXP_NCLIP_screen_sign() || PGXP_NCLIP_sign() != 1)
+         fail("reused projection supplied a screen winding", 0, 1);
+      PGXP_GTE_DataReg(14)->count = 0;
+      if (PGXP_NCLIP_screen_sign())
+         fail("untracked projection supplied a screen winding", 0, 1);
+      PGXP_GTE_DataReg(14)->count = 3;
+      PGXP_GTE_DataReg(14)->z = 0.f;
+      if (PGXP_NCLIP_screen_sign())
+         fail("invalid depth supplied a screen winding", 0, 1);
+   }
 }
 
 static void test_architectural_zero_add_identity(void)

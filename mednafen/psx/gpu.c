@@ -1554,7 +1554,7 @@ void GPU_Power(void)
    /* Clear pending-quad state; GPU_SoftReset() clears UV corrections. */
    GPU.InQuad_clut = 0;
    GPU.InQuad_invalidW = false;
-   GPU.InQuad_normalized_depth = false;
+   GPU.InQuad_projection = 0;
    GPU.killQuadPart = 0;
    memset(GPU.InQuad_F3Vertices, 0, sizeof(GPU.InQuad_F3Vertices));
    memset(&GPU.InPLine_PrevPoint, 0, sizeof(GPU.InPLine_PrevPoint));
@@ -1846,6 +1846,7 @@ typedef struct gpu_lane
    int32_t    DrawTimeAvail;
    uint16_t   off_u, off_v, min_u, min_v, max_u, max_v;
    bool       InQuad_invalidW;
+   uint8_t    InQuad_projection;
    bool       may_be_2d;
    uint8_t    InCmd;
    uint8_t    InCmd_CC;
@@ -1893,6 +1894,7 @@ static void gpu_lane_take(const PS_GPU *g, gpu_lane_t *l)
    l->max_u             = g->max_u;
    l->max_v             = g->max_v;
    l->InQuad_invalidW   = g->InQuad_invalidW;
+   l->InQuad_projection = g->InQuad_projection;
    l->may_be_2d         = g->may_be_2d;
    l->InCmd             = g->InCmd;
    l->InCmd_CC          = g->InCmd_CC;
@@ -1922,6 +1924,7 @@ static void gpu_lane_give(PS_GPU *g, const gpu_lane_t *l)
    g->max_u             = l->max_u;
    g->max_v             = l->max_v;
    g->InQuad_invalidW   = l->InQuad_invalidW;
+   g->InQuad_projection = l->InQuad_projection;
    g->may_be_2d         = l->may_be_2d;
    g->InCmd             = l->InCmd;
    g->InCmd_CC          = l->InCmd_CC;
@@ -4480,7 +4483,7 @@ static int GPU_StateActionGame(StateMem *sm, int load, int data_only)
    bool may_be_2d = !load && GPU.InCmd == INCMD_QUAD && GPU.may_be_2d;
    /* Older states contain raw depth. Commit this optional metadata only
     * after a successful load, just like the retained UV corrections. */
-   bool normalized_depth = !load && GPU.InQuad_normalized_depth;
+   uint8_t projection = load ? 0 : GPU.InQuad_projection;
    /* Which of the FIFO's words came from patch memory (gpu_fifo_patch);
     * an older state has none, so its commands are charged as before */
    uint32_t fifo_patch = load ? 0 : gpu_fifo_patch;
@@ -4678,7 +4681,7 @@ static int GPU_StateActionGame(StateMem *sm, int load, int data_only)
       SFARRAY16N(&TexCache_Data[0][0], 256 * 4, "TexCache_Data"),
 
       /* Append to preserve the order of positional fast-state fields. */
-      SFVARN(normalized_depth, "InQuad_normalized_depth"),
+      SFVARN(projection, "InQuad_normalized_depth"),
       SFVARN(fifo_patch, "FIFO_patch"),
 
       SFEND
@@ -4701,7 +4704,7 @@ static int GPU_StateActionGame(StateMem *sm, int load, int data_only)
       GPU.off_u = off_u;
       GPU.off_v = off_v;
       GPU.may_be_2d = may_be_2d;
-      GPU.InQuad_normalized_depth = normalized_depth;
+      GPU.InQuad_projection = projection;
       gpu_fifo_patch = fifo_patch;
       gpu_fifo_patch_in = false;
    }

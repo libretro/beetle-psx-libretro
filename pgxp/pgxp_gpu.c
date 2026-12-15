@@ -1010,47 +1010,14 @@ int PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutp
 		}
 		else
 		{
-			/* no valid value can be found anywhere, use the native PSX
-			 * data.  The original `((psxData[0] + xOffs) << 5) >> 5`
-			 * was a clamp-to-11-bit-signed-and-sign-extend; the
-			 * left-shift was UB on signed when the value crossed the
-			 * sign bit (compiler with -fwrapv tolerates it, but the
-			 * left-shift exception isn't covered by that flag).
-			 * Replace with an explicit mask-and-sign-extend. */
-			int32_t sx = psxX + xOffs;
-			int32_t sy = psxY + yOffs;
-			sx &= 0x07FFFFFF; if (sx & 0x04000000) sx |= ~0x07FFFFFF;
-			sy &= 0x07FFFFFF; if (sy & 0x04000000) sy |= ~0x07FFFFFF;
-			pOutput->x = (float)sx;
-			pOutput->y = (float)sy;
+			pOutput->x = (float)psxX + xOffs;
+			pOutput->y = (float)psxY + yOffs;
 			pOutput->valid_w = 0;
 		}
 	}
 
-	/* clear upper 5 bits in x and y - same 27-bit signed clamp as
-	 * above, but applied in the 16.16 fixed-point domain (i.e. 11
-	 * integer bits with 16 fractional) so we keep sub-pixel
-	 * precision from the PGXP path.  Original code did
-	 * `(int)x << 5 >> 5` which is the same UB.  Mask-and-sign-
-	 * extend via unsigned avoids it.  The (int32_t)float cast can
-	 * still be UB if the float is out of int32 range; for our
-	 * normal inputs (vert->x + xOffs in -2048..2046 -> * 65536 is
-	 * < 2^28, well within int32) it's fine. */
-	{
-		double x = (double)pOutput->x * 65536.0;
-		double y = (double)pOutput->y * 65536.0;
-		int32_t ix, iy;
-		if (x < -2147483648.0 || x >= 2147483648.0)
-			x = fmod(x, 134217728.0);
-		if (y < -2147483648.0 || y >= 2147483648.0)
-			y = fmod(y, 134217728.0);
-		ix = (int32_t)x;
-		iy = (int32_t)y;
-		ix &= 0x07FFFFFF; if (ix & 0x04000000) ix |= ~0x07FFFFFF;
-		iy &= 0x07FFFFFF; if (iy & 0x04000000) iy |= ~0x07FFFFFF;
-		pOutput->x = (float)ix / (1 << 16);
-		pOutput->y = (float)iy / (1 << 16);
-	}
+	pOutput->x = PGXP_WrapScreenCoordinate(pOutput->x);
+	pOutput->y = PGXP_WrapScreenCoordinate(pOutput->y);
 
 	return 1;
 }
