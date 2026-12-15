@@ -619,8 +619,9 @@ Five more things take out what was left:
 - **The loading screen.** Before a load begins the game brings its
   "NOW LOADING" picture up out of black (USA `0x80031578`): 0xfe of
   darkness less 16 at each vertical blank, a picture drawn and waited
-  for each time: 30 frames of the core's 120 in USA and Japan, 14
-  in Europe (the first tick of the race, with the call and without). The instruction
+  for each time: 30 frames of the core's 120 in USA and Japan, 14 of
+  Europe's 49.76 (the first tick of the race, with the call and
+  without), a quarter of a second in each. The instruction
   that sets the 0xfe (`ori v0, zero, 0xfe` at USA `0x800315b0`, Europe
   `0x80031544`, Japan `0x800316a4`) becomes a call to `br_fastio_fade`:
   where the core brings the sectors itself the darkness begins at 1,
@@ -666,16 +667,25 @@ Five more things take out what was left:
   words libspu keeps of its last DMA (its source and blocks) are left
   as they were.
 
-Measured from the menu's last press of the pad (Championship, then a
-car) to the race's first tick, with "CD Loading Speed" at its native
-2x (the core at 120 frames a second for USA and Japan, 100 for
-Europe; a frame was looked at every ten):
+Measured from where the race's load begins (its call of the routine
+that pauses the menu's music, the first thing the load does) to the
+race's first tick, in the console's own time (its processor's cycles;
+the interpreter; "CD Loading Speed" at its native 2x):
 
-| Version | Drive | The read alone | Past the buffer, the copy | No loading screen | The music's pause | The sounds |
-|---------|-------|----------------|---------------------------|-------------------|-------------------|------------|
-| USA | 1470 frames (12.3 s) | 180 (1.5 s) | 100 (0.8 s) | 70 (0.6 s) | 54 (0.45 s) | 30 (0.25 s) |
-| Europe | 1190 (11.9 s) | 140 (1.4 s) | 90 (0.9 s) | 76 (0.76 s) | 72 (0.72 s) | 62 (0.62 s) |
-| Japan | 1430 (11.9 s) | 170 (1.4 s) | 100 (0.8 s) | 70 (0.6 s) | 60 (0.5 s) | 36 (0.3 s) |
+| Version | Drive | Now |
+|---------|-------|-----|
+| USA | 12.2 s | 0.34 s |
+| Europe | 12.0 s | 0.34 s |
+| Japan | 12.0 s | 0.33 s |
+
+What each part above took off is in its paragraph. A table here before
+measured from the menu's last press of the pad, in the core's frames:
+that is no measure to compare the versions by. Between the press and
+the load each version shows its own animation of the choice made
+(Europe's runs about a second longer), and Europe's frames were not
+the length the table took them to be: a Burning Road FPS Unlock of
+"120" is not one of the choices on a PAL console (49.76, 50, 75, 99.52
+and 100), and the core ran Europe at its own 49.76.
 
 From power on, with a frame looked at every 400, the USA menu is there
 at frame 2000 where the drive's has it at 2800 (the read alone). What
