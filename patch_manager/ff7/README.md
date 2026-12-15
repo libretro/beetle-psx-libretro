@@ -153,9 +153,13 @@ values:
   pictures all shown and game RAM equal but for the patch's sites on the
   chocobo race, the world map, the submarine, Fort Condor and the coaster;
   new pictures 355/360 (chocobo), 357/360 (world map), 270/360 (submarine),
-  359/360 (Fort Condor, coaster). The field scene measured differs from
-  Off in the same 590 words and shows the same 100/126 of its pictures at
-  90 as at 120, so that is not 90's.
+  359/360 (Fort Condor, coaster). The field (a walk into the swirl, up
+  held): the probe (10.3) is the same at 59.83, 90 and 120 at all 75 tick
+  logic ends, and 120 without the input differs at all 75. Its game RAM
+  taken at the end of a run differs from Off's (590 words): a run's end is
+  not a fixed point of the game's frame (2.6), so that comparison does not
+  hold for it. 26 of Off's 126 pictures do not recur at 90 and 120: the
+  swirl's (4.3).
 - Settings are patched in with the game running: a reset, a savestate
   from another setting and a change while the game runs are the same case.
   Nothing of the patch is kept outside the emulated machine. No earlier
@@ -532,6 +536,15 @@ screen grid 0x8019d8ac. The swirl feeds the picture back into VRAM, so a
 picture of the patch between its steps is not possible without a VRAM
 stash; with stock time the swirl runs at its own steps and the patch does
 nothing. The older designs kept a VRAM stash port for it (15, dropped).
+- The swirl draws into the buffer on show while it is scanned, so a
+  picture of it is the lines the beam caught at the moment it passed:
+  Off's pictures change every field, in a band of lines being drawn
+  (lines 35..80 in the scene measured). Above the console's rate a
+  present scans those lines at other moments and the band holds another
+  part of the step: 26 of Off's 126 pictures in a walk into the swirl
+  do not recur at 90 and 120 (3 at 59.83), the rest of each picture the
+  same (verified, a present at 120 against Off's: lines 35..80 only).
+  Not the patch's: it draws nothing in the swirl.
 
 ### 4.4 Field engine
 
@@ -1712,7 +1725,6 @@ Interpolated.
 
 | Item | Status |
 |------|--------|
-| A field scene (up held from a state saved at a transition) differs from Off in game RAM by 590 words after 240 fields at 90 and 120 (words from 0x800084e8 on) | open; the same on the core before 90 |
 | Movie-backed field scenes stay at the game's pictures | by design |
 | Field background flip-book animation stays at the game's rate | decision |
 | Whole-pixel limit of 2D tiles (scroll stepped mid-tick, clouds) | limit |
