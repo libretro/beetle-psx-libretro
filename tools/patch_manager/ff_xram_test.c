@@ -44,6 +44,17 @@ static void ff_test_port_write(u32 address);
 #define FF_XR_STATE ff_test_state
 #define FF_XR_PORT_READ()   ff_test_port
 #define FF_XR_PORT_WRITE(v) ff_test_port_write(v)
+/* the game's loader: its state, the sectors still to come and the next
+ * one of a read that unpacks as it comes, its ring and its unpacker's
+ * input, and the position the drive is to go on from */
+static u32 ff_test_ld_state, ff_test_ld_sectors, ff_test_ld_lba;
+static u32 ff_test_ld_in, ff_test_topos;
+#define FF_LD_STATE      ff_test_ld_state
+#define FF_LD_SECTORS    ff_test_ld_sectors
+#define FF_LD_LBA        ff_test_ld_lba
+#define FF_LD_RING       0x3A000u
+#define FF_LD_IN         ff_test_ld_in
+#define FF_LD_TOPOS(l)   (ff_test_topos = (l))
 #include "../../patch_manager/ff7/ff_xram.c"
 
 static int ff_failures;
@@ -346,11 +357,12 @@ int main(void)
    FF_CHECK(ff_arena_untouched(),
          "and nothing past the console's 2 MB is touched");
 
-   /* a read with something to call when it is there is the drive's: the
-    * game goes on while it runs and nothing here makes that call */
-   FF_CHECK(ff_xram_read(lba1, len1, FF_BLOB_A, 0xDEADu) == 0,
-         "a read with a call to make when it is there is let through");
-   FF_CHECK(ff_test_image_reads == 1, "and the core is not asked for it");
+   /* a read with something to call when it is there: the game goes on
+    * while it runs and is told by that call, which is the loader's to
+    * make, so it is posted as ever and done after (ff_xram_done) */
+   FF_CHECK(ff_xram_read(lba1, len1, FF_BLOB_A, 0xDEADu) == 2u,
+         "a read with a call to make when it is there is posted as ever");
+   FF_CHECK(ff_test_image_reads == 1, "and the core is not asked for it yet");
 
    /* neither: every read is the drive's as ever */
    ff_reset();
@@ -389,6 +401,110 @@ int main(void)
    FF_CHECK(ff_load(lba2, len2, usz2, bss2, FF_BLOB_B, FF_DEST) == 3,
          "and serves the next load without the core");
    FF_CHECK(ff_test_image_reads == 0, "which never asked it");
+
+   /* A read that unpacks as it comes: each nine sectors from the disc
+    * image into the ring, as the stub hands them to the unpacker, until
+    * it wants no more; the loader then on to its own end */
+   {
+      u32 got, more, n = 0;
+      ff_reset();
+      ff_settings(0, 1);
+      ff_test_put_on_disc(1000u, 9u * 2048u, 0, 0);
+      ff_test_put_on_disc(1009u, 9u * 2048u, 0, 0);
+      ff_test_put_on_disc(1018u, 2u * 2048u, 0, 0);
+      ff_test_ld_state = FF_LD_STREAM; ff_test_ld_sectors = 20u;
+      ff_test_ld_lba = 1000u; ff_test_topos = 0xFFFFFFFFu;
+      ff_test_image_reads = 0;
+      got = ff_xram_chunk(1u);
+      while (got)
+      {
+         n++;
+         FF_CHECK(ff_test_ld_in == FF_LD_RING,
+               "each nine is handed to the unpacker from the ring");
+         more = n < 3u;
+         if (!ff_xram_stepped(more))
+            break;
+         got = ff_xram_chunk(0);
+      }
+      FF_CHECK(n == 3u && ff_test_image_reads == 3u,
+            "twenty sectors are nine, nine and two from the core");
+      FF_CHECK(ff_test_ld_lba == 1027u && ff_test_ld_sectors == 20u - 27u,
+            "the loader's count and place as its own nines leave them");
+      FF_CHECK(ff_test_ld_state == FF_LD_DONE,
+            "and the loader on to its own end");
+      FF_CHECK(ff_test_topos == 0xFFFFFFFFu, "the drive told nothing");
+
+      ff_test_ld_state = FF_LD_READ;
+      FF_CHECK(!ff_xram_chunk(1u), "only a read that unpacks as it comes");
+
+      /* the core refusing the second nine: the drive goes on from it */
+      ff_reset();
+      ff_settings(0, 1);
+      ff_test_put_on_disc(1000u, 9u * 2048u, 0, 0);
+      ff_test_ld_state = FF_LD_STREAM; ff_test_ld_sectors = 20u;
+      ff_test_ld_lba = 1000u; ff_test_topos = 0xFFFFFFFFu;
+      FF_CHECK(ff_xram_chunk(1u) && ff_xram_stepped(1u),
+            "the first nine from the core");
+      FF_CHECK(!ff_xram_chunk(0), "the second refused");
+      FF_CHECK(ff_test_topos == 1009u && ff_test_ld_state == FF_LD_STREAM,
+            "the drive goes on from the second nine");
+
+      /* the core refusing the first: the read the game set is the drive's */
+      ff_test_ld_sectors = 20u; ff_test_ld_lba = 1000u;
+      ff_test_topos = 0xFFFFFFFFu; ff_test_port = 0;
+      FF_CHECK(!ff_xram_chunk(1u) && ff_test_topos == 0xFFFFFFFFu,
+            "with the core refusing the drive reads it from its start");
+   }
+
+   /* A read with something to call: posted as ever, then done at once,
+    * the call left to the loader's own end */
+   ff_reset();
+   ff_settings(0, 1);
+   ff_test_put_on_disc(lba1, len1, usz1, bss1);
+   FF_CHECK(ff_xram_read(lba1, len1, FF_BLOB_A, 0x80012345u) == 2u,
+         "a read with something to call is posted, then done");
+   ff_test_ld_state = FF_LD_READ;
+   ff_test_image_reads = 0;
+   ff_xram_done(lba1, len1, FF_BLOB_A);
+   FF_CHECK(ff_test_image_reads == 1u && ff_test_ld_state == FF_LD_DONE,
+         "its bytes from the core and the loader on to its end");
+   ff_test_ld_state = 0;
+   ff_xram_done(lba1, len1, FF_BLOB_A);
+   FF_CHECK(ff_test_ld_state == 0 && ff_test_image_reads == 1u,
+         "nothing where the loader is not on that read");
+   ff_test_port = 0;
+   FF_CHECK(ff_xram_read(lba1, len1, FF_BLOB_A, 0x80012345u) == 0,
+         "with the core refusing the read is the drive's");
+   ff_test_ld_state = FF_LD_READ;
+   ff_xram_done(lba1, len1, FF_BLOB_A);
+   FF_CHECK(ff_test_ld_state == FF_LD_READ, "and the loader's to finish");
+
+   /* libcd's read of a directory sector, and the wait after it */
+   {
+      u8 loc[4];
+      u32 pos = 126958u + 150u;
+      ff_reset();
+      ff_settings(0, 1);
+      ff_test_put_on_disc(126958u, 2048u, 0, 0);
+      loc[0] = (u8)(((pos / 4500u) / 10u) << 4 | (pos / 4500u) % 10u);
+      loc[1] = (u8)((((pos / 75u) % 60u) / 10u) << 4 | ((pos / 75u) % 60u) % 10u);
+      loc[2] = (u8)(((pos % 75u) / 10u) << 4 | (pos % 75u) % 10u);
+      loc[3] = 0;
+      FF_CHECK(ff_xram_dirsync() == 0, "no read done, libcd's wait answers");
+      FF_CHECK(ff_xram_dirread(1u, FF_BLOB_A, loc) == 1u,
+            "a directory sector from the core");
+      FF_CHECK(ff_xram_dirsync() == 1u, "its wait answered");
+      FF_CHECK(ff_xram_dirsync() == 0, "once");
+      FF_CHECK(ff_xram_dirread(0, FF_BLOB_A, loc) == 0, "no sectors is no read");
+      loc[1] = 0x60;
+      FF_CHECK(ff_xram_dirread(1u, FF_BLOB_A, loc) == 0,
+            "a second past sixty is not a place");
+      loc[1] = (u8)((((pos / 75u) % 60u) / 10u) << 4 | ((pos / 75u) % 60u) % 10u);
+      ff_test_port = 0;
+      FF_CHECK(ff_xram_dirread(1u, FF_BLOB_A, loc) == 0
+            && ff_xram_dirsync() == 0,
+            "with the core refusing libcd reads and waits as ever");
+   }
 
    if (ff_failures)
       printf("ff_xram: %d FAILED\n", ff_failures);

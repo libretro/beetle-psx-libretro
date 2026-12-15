@@ -873,14 +873,35 @@ static const patch_manager_group_t scus94163_pal_fps_groups[] = {
 
 static const patch_manager_write_t scus94163_xram_writes[] = {
    {0x80033E34u, J(FF_XRAM_CODE + 0x00), FF_XRAM_READ_OLD},
-   {0x80015CA0u, J(FF_XRAM_CODE + 0x08), FF_XRAM_UNPACK_OLD}
+   {0x80015CA0u, J(FF_XRAM_CODE + 0x08), FF_XRAM_UNPACK_OLD},
+   /* jal 0x80034d2c: a read that unpacks as it comes, its unpacker set
+    * going; libcd's jal CdRead and jal CdReadSync in its read of a
+    * directory sector */
+   {0x80033EB8u, JAL(FF_XRAM_STREAM), 0x0C00D34Bu},
+   {0x80040530u, JAL(FF_XRAM_DIRREAD), 0x0C01074Au},
+   {0x8004053Cu, JAL(FF_XRAM_DIRSYNC), 0x0C01078Cu},
+   /* the same two calls where the kernel reads the one sector of a file
+    * it has just looked up, with the file at 0x10 of its stack as libcd
+    * has it: at every field's start (0x80034350) and at boot
+    * (0x80034F5C) */
+   {0x800343ACu, JAL(FF_XRAM_DIRREAD), 0x0C01074Au},
+   {0x800343B8u, JAL(FF_XRAM_DIRSYNC), 0x0C01078Cu},
+   {0x80034F94u, JAL(FF_XRAM_DIRREAD), 0x0C01074Au},
+   {0x80034FA0u, JAL(FF_XRAM_DIRSYNC), 0x0C01078Cu}
 };
 
 /* a PAL disc's kernel has the two of them elsewhere, and its code has
  * the addresses they lead back to */
 static const patch_manager_write_t sces00867_xram_writes[] = {
    {0x80033E3Cu, J(FF_XRAM_CODE + 0x00), FF_XRAM_READ_OLD},
-   {0x80015CBCu, J(FF_XRAM_CODE + 0x08), FF_XRAM_UNPACK_OLD}
+   {0x80015CBCu, J(FF_XRAM_CODE + 0x08), FF_XRAM_UNPACK_OLD},
+   {0x80033EBCu, JAL(FF_XRAM_STREAM), 0x0C00D342u},
+   {0x80040424u, JAL(FF_XRAM_DIRREAD), 0x0C010707u},
+   {0x80040430u, JAL(FF_XRAM_DIRSYNC), 0x0C010749u},
+   {0x800343B0u, JAL(FF_XRAM_DIRREAD), 0x0C010707u},
+   {0x800343BCu, JAL(FF_XRAM_DIRSYNC), 0x0C010749u},
+   {0x80034F70u, JAL(FF_XRAM_DIRREAD), 0x0C010707u},
+   {0x80034F7Cu, JAL(FF_XRAM_DIRSYNC), 0x0C010749u}
 };
 
 static const patch_manager_value_t scus94163_xram_values[] = {

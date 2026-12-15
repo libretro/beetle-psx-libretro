@@ -716,13 +716,52 @@ memory at 0x808FF000 (2.3). The two words are both in the resident
 kernel, so the patch has no groups and no ready word: the words they go
 over name the kernel.
 
+The game's loader. Every load goes through one loader in the kernel,
+one command at a time: a post (0x80033CB8) waits for it to be idle and
+sets the command (state word 0x80071A60), the position, the sectors, where
+they go and what to call when they are there (0x80071A84); the loader's
+step (0x80034B44, a table of handlers at 0x8004A634 by state) is run by
+the game's own waits, never by an interrupt, and its end (state 0x10)
+makes that call and goes idle. Two commands load files:
+
+- **3, a read** (0x80033E34): the file's sectors into a buffer. Fast I/O
+  takes it at the routine's first word: a module kept in the memory past
+  2 MiB is served from there (Expansion RAM Enhancements), else the core
+  brings the bytes and the read is left undone. A read with something to
+  call is posted as ever, by the routine itself, and then done at once
+  (`ff_xram_done`): its bytes from the core and the loader set to 0x11,
+  from which its own end makes the call at the game's next wait. Serving
+  one of these without the call was what took the first battle to a
+  crash the first time this was tried; now the call is the loader's own.
+- **0xB, a read that unpacks as it comes** (0x80033E74): the loader reads
+  nine sectors at a time into a ring (0x800698F0) and hands each nine to
+  the game's unpacker (0x80034D5C, set going by 0x80034D2C), which says
+  whether it wants more; the place on the disc goes on at 0x800698E8 and
+  the sectors still to come at 0x80071A6C. Every field's data and the
+  battle's scene and models come this way, at about ten frames a nine
+  through the drive. Fast I/O takes the call that sets the unpacker
+  going (0x80033EB8): after it, each nine comes from the core into the
+  ring and is handed to the unpacker as the loader does, until it wants
+  no more, and the loader is set to 0x11. The unpacking is the game's
+  own and takes the console's time; only the drive's is gone.
+
+libcd's own reads. Looking a file up (CdSearchFile) reads the volume
+descriptor, the path table and the directory through libcd's read of a
+directory sector (0x800404F4), and the kernel reads the one sector of two
+small files it has just looked up the same way (0x80034350,
+MINT/DISKINFO.CNF at the start of every field; 0x80034F5C, MINT/MOVIE_ID.BIN
+at boot). Each is a CdRead and a CdReadSync with the file's position at
+0x10 of the routine's stack: Fast I/O takes the two calls, as Ridge Racer
+Revolution's, and answers the CdReadSync once after a read the core did
+(libcd, never told of it, would find the read before it past its time and
+start that one again through the drive).
+
 What Fast I/O does **not** take from the drive:
 
-- A read with something to call when it is there (its fourth argument):
-  the game goes on while such a read runs and that call is what tells it
-  the bytes have come, and nothing here makes it. The loads this is for
-  name nothing — the game waits for them. Serving one of these was what
-  took the first battle to a crash the first time this was tried.
+- The boot module's reads (FIELD/ENDING.X at 0x800A0000 reads
+  STARTUP/SCEAP.LZS on the USA disc, SCEEP2.LZS and WARNING.TIM on the
+  European one): the module runs its read in the frames it is loaded in,
+  before a group of words in it could be put in. Once, at boot.
 - A disc that is a drive rather than an image (the frontend's play from
   a real disc): there is nothing to read from and the drive's pace is
   what is being emulated. The core refuses every request there, and the
@@ -739,12 +778,26 @@ passes and nothing is in flight, so a savestate can never land in the
 middle of one. A read of the port gives 1 while the core would do it,
 which is how the patch's code knows whether to ask.
 
-The words written:
+The words written (USA; the European disc's in the table after it):
 
 | Site | Original | Replaced by | What the stub does |
 |------|----------|-------------|--------------------|
-| 0x80033E34 | `addiu $sp, $sp, -0x20` | `j ff_xram_entry_read` | a read of a file that is kept is served from the memory past 2 MiB and left undone; else the read as ever, by the word written over and the one after it |
+| 0x80033E34 | `addiu $sp, $sp, -0x20` | `j ff_xram_entry_read` | a read of a file that is kept is served from the memory past 2 MiB and left undone; one with something to call is posted as ever and done at once; else the core brings it, or the read as ever, by the word written over and the one after it |
 | 0x80015CA0 | `addiu $sp, $sp, -0x28` | `j ff_xram_entry_unpack` | an unpack whose module is kept is a copy of it with the same clearing after; else the unpack as ever, and the module it wrote is kept |
+| 0x80033EB8 | `jal 0x80034D2C` | `jal FF_XRAM_STREAM` | the unpacker set going, then every nine sectors from the core through it |
+| 0x80040530, 0x800343AC, 0x80034F94 | `jal CdRead` (0x80041D28) | `jal FF_XRAM_DIRREAD` | the sectors from the core where it brings them, else libcd's own CdRead |
+| 0x8004053C, 0x800343B8, 0x80034FA0 | `jal CdReadSync` (0x80041E30) | `jal FF_XRAM_DIRSYNC` | none to come, once, after a read the core did; else libcd's own |
+
+Where code comes back to. The game's unpack, its unpacker, and a post
+waiting for the loader take frames and are called from this code, so a
+savestate can hold a return into it. A state from an earlier core has
+that core's code under it and this one is written over it, so every
+place a call comes back to stays where it was: xr_unpack's at
+0x808FF0E0 since the first version (gen_xram.py refuses a build that
+moves it), and the stubs after it are only ever added to. The first two
+words of the code are the two first entries, as they always were; the
+others are named to the core by their place (FF_XRAM_STREAM,
+FF_XRAM_DIRREAD, FF_XRAM_DIRSYNC).
 
 Each region's kernel has the two of them in its own place. They were
 found by the words of the two routines, which are the same in every
@@ -758,6 +811,18 @@ and the call of inflate eight bytes on):
 | Europe | SCES_008.67 | 0x80033E3C | 0x80015CBC |
 | Japan | SLPS_007.00 | 0x80033C3C | 0x80015BF8 |
 | Japan, International | SLPS_010.57 | 0x80033DA8 | 0x80015C7C |
+
+The rest of the loader on the European disc, found by matching the USA
+routines (each matched once and only once): the post 0x80033CC0, the
+step 0x80034B20, the unpacker 0x80034D38 set going by 0x80034D08 (its
+call at 0x80033EBC), CdRead 0x80041C1C, CdReadSync 0x80041D24,
+CdIntToPos 0x8003E1C4; the state word 0x80071944, the sectors still to
+come 0x80071950, the position 0x8007194C, the ring 0x800697F4, the
+unpacker's input 0x80034CCC, and the place on the disc at 0x80062DA0,
+which that build reaches through `$gp` (0x80062C10 + 400); libcd's
+directory read 0x800403E8 (its calls at 0x80040424, 0x80040430) and the
+kernel's two at 0x800343B0, 0x800343BC and 0x80034F70, 0x80034F7C.
+ff_xram.c is built twice too (FF_XRAM_PAL).
 
 The first word is `addiu $sp, $sp, -0x20` and `addiu $sp, $sp, -0x28` in
 every one of them and the word after it `move $v0, $a0`, so only the two
@@ -818,6 +883,27 @@ for every region without a table per disc; the handover's per-game
 resident list is the direction once the core's own "load from image" hook
 exists, and this patch is the Expansion RAM half of it, which stands on
 its own.
+
+Measured, from power-on with the gate's driver (new game, mash confirm,
+walk to the first battle and back), USA disc, 60 fps, frames from a
+load's first read to its last:
+
+| Load | Through the drive | Fast I/O |
+|------|-------------------|----------|
+| the executable's start (lookups, MINT) | 103 | 1 |
+| title | about 200 | 22 |
+| new game's first files | 175 | 9 |
+| first field | 439 | 56 |
+| into the first battle | about 395 | about 180, of which 100 are the game's own between its files |
+| back to the field | about 365 | about 145, as above |
+
+What is left is the game's own unpacking and its own waits. Every read
+of the loader's two commands and every read through libcd's directory
+read came from the image; the drive read only the BIOS's sectors, the
+boot module's file, and the streamed sound. On the European disc, from
+power-on to a field, a map change and a battle: every nine the core
+brought into the ring is a nine the drive reads without Fast I/O, and
+the field, the map and the battle came up.
 
 Verified: the file's bytes and the unpacked bytes kept in the memory past
 2 MiB are byte-identical to the files on the disc and to a reference

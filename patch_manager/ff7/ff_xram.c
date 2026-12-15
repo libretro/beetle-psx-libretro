@@ -47,6 +47,39 @@ typedef unsigned char u8;
 #define FF_XR_AT(a) ((u8 *)(a))
 #endif
 
+/* The game's loader (ff7/README.md 4.12): one command at a time, its
+ * state at FF_LD_STATE, stepped by the game's own waits (0x80034B44 on
+ * an NTSC disc), never by an interrupt. A read that unpacks as it comes
+ * (command 0xB) reads nine sectors at a time into a ring and hands each
+ * nine to the game's unpacker, which says whether it wants more. The
+ * state after the last is FF_LD_DONE, from which the loader's own end
+ * follows: what the game asked to be called, then idle. A PAL disc's
+ * kernel has all of it elsewhere. tools/patch_manager/ff_xram_test.c
+ * puts these in memory of its own */
+#ifndef FF_LD_STATE
+#ifdef FF_XRAM_PAL
+#define FF_LD_STATE   (*(volatile u32 *)0x80071944)
+#define FF_LD_SECTORS (*(volatile u32 *)0x80071950)
+#define FF_LD_LBA     (*(volatile u32 *)0x80062DA0)
+#define FF_LD_RING    0x800697F4u
+#define FF_LD_IN      (*(volatile u32 *)0x80034CCC)
+#define FF_LD_TOPOS(lba) \
+   ((*(void (*)(u32, u32))0x8003E1C4)((lba), 0x8007194Cu))
+#else
+#define FF_LD_STATE   (*(volatile u32 *)0x80071A60)
+#define FF_LD_SECTORS (*(volatile u32 *)0x80071A6C)
+#define FF_LD_LBA     (*(volatile u32 *)0x800698E8)
+#define FF_LD_RING    0x800698F0u
+#define FF_LD_IN      (*(volatile u32 *)0x80034CF0)
+#define FF_LD_TOPOS(lba) \
+   ((*(void (*)(u32, u32))0x8003E2D0)((lba), 0x80071A68u))
+#endif
+#endif
+#define FF_LD_READ    3u
+#define FF_LD_STREAM  0xBu
+#define FF_LD_DONE    0x11u
+#define FF_LD_CHUNK   9u
+
 /* The patch's own sixteen words in patch memory (ff_xram.ld): the first
  * is its setting, which the core writes; the five from the fifth are a
  * request to the core for a stretch of the disc. They are in patch
@@ -64,6 +97,8 @@ extern volatile u32 ff_xram[16];
  * and the console has 8 MiB */
 #define FF_XR_RESIDENT 0x20000000u
 #define FF_XR_REQ      (FF_XR_STATE + 4)
+/* a read of the disc's directory the core did, whose wait is answered */
+#define FF_XR_DIRSYNC  (FF_XR_STATE[12])
 
 /* what is kept outlives the patch going out and in, as the memory does:
  * head[0] says the memory holds this layout, head[1] is the next free
@@ -224,8 +259,12 @@ u32 ff_xram_read(u32 lba, u32 len, u32 dest, u32 done_fn)
     * expansion RAM option is on and the console has it */
    int keep;
 
+   /* the game goes on while such a read runs, and is told by the call
+    * it named when the bytes are there: the read is posted as ever, so
+    * that the call is the loader's own to make, and done at once after
+    * (ff_xram_done) */
    if (done_fn)
-      return 0;
+      return FF_XR_PORT_READ() ? 2u : 0u;
    keep = xr_resident();
    if (keep && xr_ready())
    {
@@ -326,4 +365,96 @@ void ff_xram_keep(u32 blob, u32 dest)
       s[FF_XR_USED] = 1;
    }
    xr_lba = 0;
+}
+
+/* After a read with something to call was posted as ever: its bytes
+ * from the disc image, and the loader on to its own end, which makes
+ * the call at the game's next wait. Left to the drive where the core
+ * will not bring them. */
+void ff_xram_done(u32 lba, u32 len, u32 dest)
+{
+   if (FF_LD_STATE != FF_LD_READ)
+      return;
+   if (xr_image(lba, len, dest))
+      FF_LD_STATE = FF_LD_DONE;
+}
+
+/* A read that unpacks as it comes, just posted and its unpacker set
+ * going: each nine sectors of it from the disc image into the ring, as
+ * the loader puts each nine the drive brings, for the stub to hand to
+ * the game's own unpacker (ff_xram_stubs.S, which makes that call so
+ * that where it comes back to stays where it is). 1 where a nine is in
+ * the ring; 0 where there is nothing to do: not such a read, or the core
+ * will not bring the nine, and the drive goes on from it (first: the
+ * read has had none from here yet, and the drive's position is the one
+ * the game set) */
+u32 ff_xram_chunk(u32 first)
+{
+   u32 rem, lba, n;
+
+   if (FF_LD_STATE != FF_LD_STREAM)
+      return 0;
+   rem = FF_LD_SECTORS;
+   lba = FF_LD_LBA;
+   n   = rem < FF_LD_CHUNK ? rem : FF_LD_CHUNK;
+   if (!xr_image(lba, n * 2048u, FF_LD_RING))
+   {
+      if (!first)
+         FF_LD_TOPOS(lba);
+      return 0;
+   }
+   FF_LD_IN      = FF_LD_RING;
+   FF_LD_SECTORS = rem - FF_LD_CHUNK;
+   FF_LD_LBA     = lba + FF_LD_CHUNK;
+   return 1u;
+}
+
+/* What the unpacker said of a nine: wanting no more, the loader goes on
+ * to its own end; 1 where it wants more */
+u32 ff_xram_stepped(u32 more)
+{
+   if (more)
+      return 1u;
+   FF_LD_STATE = FF_LD_DONE;
+   return 0;
+}
+
+static u32 xr_bcd(u32 v)
+{
+   return ((v >> 4) & 15u) * 10u + (v & 15u);
+}
+
+/* libcd's read of a sector of the disc's directory, its position at loc
+ * (minute, second and sector in binary coded decimal, from two seconds
+ * in): 1 where the core brought the sectors, and the wait after it is
+ * answered once (ff_xram_dirsync); 0 where libcd's own read must run */
+u32 ff_xram_dirread(u32 sectors, u32 dest, const u8 *loc)
+{
+   u32 m, sec, f, pos;
+
+   if (!sectors || !FF_XR_PORT_READ())
+      return 0;
+   m   = xr_bcd(loc[0]);
+   sec = xr_bcd(loc[1]);
+   f   = xr_bcd(loc[2]);
+   if (sec >= 60u || f >= 75u)
+      return 0;
+   pos = (m * 60u + sec) * 75u + f;
+   if (pos < 150u)
+      return 0;
+   if (!xr_image(pos - 150u, sectors * 2048u, dest))
+      return 0;
+   FF_XR_DIRSYNC = 1;
+   return 1u;
+}
+
+/* The wait after such a read: 1, once, where the core did it. libcd
+ * knows nothing of a read the core did: asked, it would find the read
+ * before it past its time and start that one again through the drive */
+u32 ff_xram_dirsync(void)
+{
+   if (!FF_XR_DIRSYNC)
+      return 0;
+   FF_XR_DIRSYNC = 0;
+   return 1u;
 }

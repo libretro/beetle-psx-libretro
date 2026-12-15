@@ -39,7 +39,7 @@ TMP=${TMPDIR:-/tmp}/ff_xram.$$
 mkdir -p "$TMP"
 for V in ntsc pal; do
    X=; [ $V = pal ] && X=-DFF_XRAM_PAL
-   $CC $FLAGS -c ff_xram.c -o "$TMP/ff_xram.o"
+   $CC $FLAGS $X -c ff_xram.c -o "$TMP/ff_xram.o"
    $CC $FLAGS $X -c ff_xram_stubs.S -o "$TMP/ff_xram_stubs.o"
    $LD -EL -T ff_xram.ld "$TMP/ff_xram_stubs.o" "$TMP/ff_xram.o" \
       -o "$TMP/ff_xram.elf"
@@ -47,10 +47,11 @@ for V in ntsc pal; do
    $NM "$TMP/ff_xram.elf" > "$TMP/ff_xram.sym"
    if [ $V = pal ]; then
       python3 gen_xram.py "$TMP/ff_xram.bin" "$TMP/ff_xram.sym" pal \
-         >> ff_xram_code.h
+         "$TMP/ff_xram_ntsc.sym" >> ff_xram_code.h
    else
       python3 gen_xram.py "$TMP/ff_xram.bin" "$TMP/ff_xram.sym" \
          > ff_xram_code.h
+      cp "$TMP/ff_xram.sym" "$TMP/ff_xram_ntsc.sym"
    fi
 done
 rm -rf "$TMP"
