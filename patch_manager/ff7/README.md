@@ -95,11 +95,17 @@ Addresses written 0x8xxxxxxx are KSEG0 virtual, 0x00xxxxxx physical.
 | Swirl into battle | nothing | | the game's own steps, at stock cadence (4.3) |
 | Movies and movie-backed field scenes | nothing | | (4.4) |
 | Code Optimizations | not for this game | | candidates are in 11 |
-| Unlocked FPS Type | not in the tree | | one local commit exists; design in 13 |
-| PAL, Japan, International | not in the tree | | notes and one local branch only (12) |
+| Unlocked FPS Type | Real for the field at 60 (59.83, 60); every other group and rate is Interpolated | 3d1fb157, c9a4043f | `ff_real.c`; design in 13 |
+| PAL (SCES-00867, 10867, 20867) | FPS Unlock for the four minigames; Fast I/O; Expansion RAM Enhancements | 7e903e98, 50c6b9ad, 8dbcd36e, 9112fc27 | no field, battle or world map group (12) |
+| Japan, International | not in the tree | | not looked at (12) |
+| Fast I/O | on by default, USA and PAL | b647f741 | (4.12) |
+| Expansion RAM Enhancements | with 'Enable 8 MB RAM', USA and PAL | e788c51d, 9112fc27 | (4.12) |
 
-The patch has one option, "FPS Unlock", for the three USA discs
-(SCUS-94163, SCUS-94164, SCUS-94165). The related core changes the patch
+The game has three options, "FPS Unlock", "Fast I/O" and "Expansion RAM
+Enhancements", on the three USA discs (SCUS-94163, SCUS-94164,
+SCUS-94165) and the three PAL discs (SCES-00867, SCES-10867,
+SCES-20867), and the core's "Unlocked FPS Type" beside the USA discs'
+FPS Unlock. The related core changes the patch
 stands on, which are in the core and not in this directory, are listed in 9
 with their hashes.
 
@@ -1336,7 +1342,7 @@ the loader loops are not exact.
 | Region | Serials | Executable | State |
 |--------|---------|------------|-------|
 | USA | SCUS-94163, SCUS-94164, SCUS-94165 (discs 1 to 3) | SCUS_941.63 / .64 / .65 | in the tree; console 59.826 Hz |
-| PAL | SCES-00867, SCES-00868, SCES-00869 (the disc number by analogy) | the notes do not give it (unverified) | not in the tree |
+| PAL | SCES-00867, SCES-10867, SCES-20867 (discs 1 to 3) | kernel 0x134 lower than the USA one (12.1) | in the tree for the four minigames, Fast I/O and Expansion RAM Enhancements; the field, the battle and the world map have no PAL group |
 | Japan | none in the notes | | not looked at |
 | International | none in the notes | | not looked at |
 
@@ -1381,7 +1387,8 @@ disc.
 - Lane `stock` numbers: PAL progressive 886.23 samples, 314 hblanks a field at
   49.76, 50, 75, 99.52, 100 (50 gives 44311.8 Hz; 75 gives 1.500 pictures);
   PAL interlaced 882.00 samples, 312.5 hblanks.
-- `values_pal` of the FF7 patch is NULL in the tree.
+- The PAL discs' list has the NTSC list's value strings with the PAL
+  rates as labels: 49.76, 50, 99.52 and 100 fps.
 
 ## 13. Unlocked FPS Type
 
@@ -1394,7 +1401,7 @@ Decided 2026-12-14 (by the project owner; the decisions are not in the code):
   option exists on all discs. A group not verified for Real falls back to
   Interpolated.
 
-### 13.1 Code state (not in the tree)
+### 13.1 Code state (as first built; the flag, `group.real` and the field's Real at 60 are in the tree since 3d1fb157)
 
 A branch `fpstype` (on 05292235): the flag PATCH_MANAGER_FPS_TYPE,
 `group.real`, `patch_manager_set_fps_type` and `patch_manager_group_real`,
@@ -1448,12 +1455,12 @@ Interpolated.
 | Battle host cost 3 to 6.6x stock | open |
 | Lightrec residue (kernel/exception area, sound driver blocks) in several lanes | known |
 | Coaster and submarine have no group | not done |
-| PAL for G-bike, snowboard, field, battle, world | not done |
+| PAL for field, battle, world | not done (the four minigames are in) |
 | Japan and International | not looked at |
 | GL and Vulkan picture paths run on lavapipe only, not on real GPUs | open |
 | 480i LineSkipTest reads the scan's field (inexact at 3/2, 2/1) | open |
 | Ability sweep incomplete (283 abilities, 1000 formations) | open |
-| Real mode | design only |
+| Real mode | the field at 60 only; the rest design only |
 | Savestates with the GPU thread race | fixed by b7ff2f27; later gates owed |
 | Movie counter plus or minus 1 jitter | floor era; unverified now |
 | Code Optimizations for FF7 | not implemented |
