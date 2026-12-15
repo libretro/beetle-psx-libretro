@@ -126,20 +126,10 @@
 
 #endif
 
-/* The two routines the game loads a file with, each given the file's
- * name and where the file goes (rrr_fio.c). RRR_LOADFILE_FRAME is the
- * first word of each, which Fast I/O writes over, and RRRA_SEARCHFILE is
- * the CdSearchFile they look the name up with */
-#define RRRA_LOADFILE        0x8003c67c
-#define RRRA_LOADFILE2       0x8003c760
-#define RRRA_SEARCHFILE      0x800616fc
-#define RRR_LOADFILE_FRAME   -0x38
 
-/* What the game's own loading does between its reads: it draws and
- * waits for the frame's end twice before it reads, once for every pass
- * of its wait for the sectors, and once after, so four frames at least
- * for every file. The screens it loads behind, the game played while it
- * loads and the one with the car on it, move on across those frames */
-#define RRRA_LOAD_DRAW       0x8002a014
-#define RRRA_LOAD_WAIT       0x80029f14
-#define RRR_FIO_FRAMES       4u
+
+/* The call the two routines fetch a file's sectors with, which is the
+ * one thing of theirs the core does instead (rrr_fio.c). Everything
+ * else they do they still do: what they draw, the frames they wait for,
+ * the position they set and the wait that follows. */
+#define RRRA_CDREAD          0x8005f998

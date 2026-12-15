@@ -11,7 +11,7 @@ for line in open(sys.argv[2]):
         syms[parts[2]] = int(parts[0], 16)
 if len(code) % 4:
     sys.exit("code is not whole words")
-ENTRIES = ("rrr_fio_entry_one", "rrr_fio_entry_two")
+ENTRIES = ("rrr_fio_entry_read",)
 base = syms[ENTRIES[0]]
 for i, nm in enumerate(ENTRIES):
     if syms[nm] != base + 8 * i:

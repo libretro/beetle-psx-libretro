@@ -60,7 +60,7 @@ build() {
    # the game's files read from the disc image, in place of the first
    # word of each of the two routines it loads with: only for a version
    # whose header has their addresses
-   if grep -q '^#define RRRA_LOADFILE ' $H; then
+   if grep -q '^#define RRRA_CDREAD ' $H; then
       $CPP -include $H rrr_fio.ld > "$T/rrr_fio.ld"
       $CC $F -c rrr_fio.c -o "$T/rrr_fio.o"
       $CC $F -c rrr_fio_stubs.S -o "$T/rrr_fio_stubs.o"

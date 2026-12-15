@@ -266,12 +266,14 @@ static const patch_manager_group_t slus00214_fps_groups[] = {
       rrr_real_code, RRR_REAL_CODE, COUNT(rrr_real_code), 1}
 };
 
-/* addiu $sp, $sp, -0x38: the first word of each of the two routines */
-#define RRR_FIO_LOAD_OLD 0x27BDFFC8u
+/* jal CdRead: the one call of the two loading routines the core does
+ * instead, which the routines still make with their own stack in place
+ * and their CdlFILE on it */
+#define RRR_FIO_CDREAD_OLD 0x0C017E66u
 
 static const patch_manager_write_t slus00214_fio_writes[] = {
-   {0x8003C67Cu, J(RRR_FIO_CODE + 0x00), RRR_FIO_LOAD_OLD},
-   {0x8003C760u, J(RRR_FIO_CODE + 0x08), RRR_FIO_LOAD_OLD}
+   {0x8003C700u, JAL(RRR_FIO_CODE), RRR_FIO_CDREAD_OLD},
+   {0x8003C7C4u, JAL(RRR_FIO_CODE), RRR_FIO_CDREAD_OLD}
 };
 
 static const patch_manager_patch_t slus00214_patches[] = {

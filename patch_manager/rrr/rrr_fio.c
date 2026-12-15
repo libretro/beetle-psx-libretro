@@ -1,24 +1,28 @@
-/* Ridge Racer Revolution: its files read from the disc image in one call
- * instead of through the emulated drive.
+/* Ridge Racer Revolution: the sectors of a file read from the disc image
+ * in one call instead of through the emulated drive.
  *
- * The game loads a file with one of two routines of the same shape
- * (RRRA_LOADFILE and RRRA_LOADFILE2). Each is given the file's name and
- * where the file goes: it looks the name up on the disc (CdSearchFile,
- * RRRA_SEARCHFILE, which fills in the position on the disc as four bytes
- * of binary coded decimal and the length in bytes), works out how many
- * whole sectors the length needs, sets the position, reads them, waits
- * in a loop for them, and gives the length back. Nothing is called back
- * and nothing else runs meanwhile.
+ * The game loads a file with one of two routines of the same shape. Each
+ * looks the name up on the disc (CdSearchFile, which fills in a CdlFILE
+ * on its stack: the position as four bytes of binary coded decimal, then
+ * the length), works out how many whole sectors the length needs, sets
+ * the position, reads them, and waits for them. Between those steps it
+ * draws (RRRA_LOAD_DRAW) and waits for the frame's end (RRRA_LOAD_WAIT),
+ * twice before the read, once for every pass of the wait, and once
+ * after. What the game puts up while it loads moves on across those
+ * frames: the screen with the car on it takes its files one frame at a
+ * time and leaves for the race once it has them.
  *
- * Here the name is looked up the same way and the core brings those
- * sectors from the disc image before the write ends; the routine is not
- * run at all. Where the core will not (no disc of its own to read, a
- * drive rather than an image, or the game's Fast I/O setting off), or
- * where the name is not found, the routine runs as ever.
+ * So the routines are left to run exactly as they are, and only the one
+ * call that fetches the sectors is the core's: the game has already set
+ * the position, the CdlFILE is still on its stack, and the core brings
+ * those sectors in before the call returns. The wait that follows finds
+ * nothing outstanding and ends, and everything else the routine does it
+ * still does.
  *
- * The two routines are in code the game reads in once and keeps, and the
- * word each of them is entered by names it: the core writes nothing
- * while those words are not the ones it knows.
+ * Where the core will not (no disc image of its own, a drive rather than
+ * an image, the tray open, or the game's Fast I/O setting off), the
+ * game's own read runs in its place and the load takes the drive's time
+ * as it always has.
  *
  * Built for the R3000; see build.sh. */
 
@@ -27,34 +31,20 @@ typedef unsigned int u32;
 typedef unsigned char u8;
 #endif
 
-/* The patch's own twelve words in patch memory (rrr_fio.ld): the first is
- * its setting, which the core writes, the four from the fifth are a
- * request to the core for a stretch of the disc, and the three from the
- * ninth are where the name is looked up into */
+/* The patch's own words in patch memory (rrr_fio.ld): the first is its
+ * setting, which the core writes, and the four from the fifth are a
+ * request to the core for a stretch of the disc */
 #ifndef RRR_FIO_STATE
 extern volatile u32 rrr_fio[12];
 #define RRR_FIO_STATE rrr_fio
 /* PATCH_MANAGER_READ_PORT */
 #define RRR_FIO_PORT_READ()   (*(volatile u32 *)0x1F802078)
 #define RRR_FIO_PORT_WRITE(v) (*(volatile u32 *)0x1F802078 = (v))
-/* CdSearchFile(file, name): the game's own, in code it keeps */
-#define RRR_FIO_SEARCH(file, name) \
-   ((*(u32 (*)(u32, u32))RRRA_SEARCHFILE)((file), (name)))
-/* The game's own drawing, and its wait for the frame's end */
-#define RRR_FIO_FRAME() \
-   do { \
-      (*(void (*)(void))RRRA_LOAD_DRAW)(); \
-      (*(void (*)(void))RRRA_LOAD_WAIT)(); \
-   } while (0)
-#endif
-#ifndef RRR_FIO_AT
-#define RRR_FIO_AT(a) ((u8 *)(a))
 #endif
 #ifndef RRR_FIO_PTR
 #define RRR_FIO_PTR u32
 #endif
 #define RRR_FIO_REQ    (RRR_FIO_STATE + 4)
-#define RRR_FIO_FILE   (RRR_FIO_STATE + 8)
 #define RRR_FIO_SECTOR 2048u
 
 static u32 rrr_fio_bcd(u32 v)
@@ -62,9 +52,9 @@ static u32 rrr_fio_bcd(u32 v)
    return ((v >> 4) & 15u) * 10u + (v & 15u);
 }
 
-/* The file's first sector from the four bytes of its position, which are
- * the minute, the second and the sector on the disc, each in binary
- * coded decimal, as the drive counts them from two seconds in */
+/* The first sector from the four bytes of a position, which are the
+ * minute, the second and the sector on the disc, each in binary coded
+ * decimal, as the drive counts them from two seconds in */
 static u32 rrr_fio_lba(const u8 *loc, u32 *out)
 {
    u32 m = rrr_fio_bcd(loc[0]), s = rrr_fio_bcd(loc[1]), f = rrr_fio_bcd(loc[2]);
@@ -78,37 +68,22 @@ static u32 rrr_fio_lba(const u8 *loc, u32 *out)
    return 1;
 }
 
-/* The file brought in by the core: its length, and the game's own
- * loading is not run; 0 where that must run as ever */
-u32 rrr_fio_load(u32 name, u32 dest)
+/* The sectors the game asked its drive for, brought in by the core
+ * instead: 1 where they are in, 0 where the game's own read must run.
+ * loc is the CdlFILE the game left on its stack, whose position it has
+ * just given the drive. */
+u32 rrr_fio_read(u32 sectors, u32 dest, const u8 *loc)
 {
-   const u8 *loc = (const u8 *)(const void *)RRR_FIO_FILE;
-   u32 size, lba, bytes, n;
+   u32 lba;
 
    if (!RRR_FIO_PORT_READ())
       return 0;
-   if (!RRR_FIO_SEARCH((u32)(RRR_FIO_PTR)RRR_FIO_FILE, name))
+   if (!sectors || !rrr_fio_lba(loc, &lba))
       return 0;
-   if (!rrr_fio_lba(loc, &lba))
-      return 0;
-   size = RRR_FIO_FILE[1];
-   if (!size)
-      return 0;
-   /* the routines read whole sectors, as many as the length needs */
-   bytes = ((size + (RRR_FIO_SECTOR - 1u)) / RRR_FIO_SECTOR) * RRR_FIO_SECTOR;
    RRR_FIO_REQ[0] = lba;
-   RRR_FIO_REQ[1] = bytes;
+   RRR_FIO_REQ[1] = sectors * RRR_FIO_SECTOR;
    RRR_FIO_REQ[2] = dest;
    RRR_FIO_REQ[3] = 0;
    RRR_FIO_PORT_WRITE((u32)(RRR_FIO_PTR)RRR_FIO_REQ);
-   if (!RRR_FIO_REQ[3])
-      return 0;
-   /* The file is in, and now the frames the game's own loading would
-    * have spent on it. What it loads behind moves on across them: the
-    * screen with the car on it takes its files one frame at a time and
-    * never leaves without them, and the game played while it loads is
-    * drawn and stepped by these two. */
-   for (n = 0; n < RRR_FIO_FRAMES; n++)
-      RRR_FIO_FRAME();
-   return size;
+   return RRR_FIO_REQ[3] ? 1u : 0u;
 }
