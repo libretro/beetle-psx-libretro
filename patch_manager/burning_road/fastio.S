@@ -28,6 +28,7 @@
 	.set noat
 
 #define BR_FASTIO_PORT 0x2078	/* of 0x1F800000 */
+#define BR_FASTIO_SPU_PORT 0x207c	/* PATCH_MANAGER_SPU_PORT */
 
 /* $t1 from the BCD byte at offset($a0): tens times ten and units */
 #define BR_FASTIO_BCD(offset) \
@@ -234,4 +235,66 @@ br_fastio_pause:
 	j	BR_FASTIO_CD_CONTROL
 	nop
 1:	j	BR_FASTIO_CD_CONTROL_B
+	nop
+
+/* A race's sounds go to the SPU bank by bank (USA 0x8002dfac): each read
+ * from the disc (through br_fastio_read), its sounds put in the SPU's
+ * RAM one by one through libspu's SpuWrite (BR_FASTIO_SPU_WRITE), by DMA
+ * at 47 of the processor's cycles a word, and a wait for the transfer to
+ * end after each: 30 of the core's frames at 120 a second for a race.
+ * The call of SpuWrite becomes a call here, with SpuWrite's arguments
+ * (where the sound is, its bytes). Where the core brings the sectors
+ * itself, the same bytes go to the same place in the SPU's RAM through
+ * PATCH_MANAGER_SPU_PORT: from the transfer address libspu keeps
+ * (BR_FASTIO_SPU_ADDR, set by the SpuSetTransferStartAddr before) and,
+ * by libspu's transfer mode (BR_FASTIO_SPU_MODE, 0 for DMA), the word
+ * the sound starts in and whole blocks of 64 bytes as the DMA takes
+ * them, or the bytes asked for through the data port. Then SpuWrite's
+ * answer (the bytes, at most 0x7f000 as it makes them) and back past
+ * the wait for the transfer (BR_FASTIO_SPU_ON). Where it does not (a
+ * real disc), or the core refuses, SpuWrite as ever. */
+	.globl	br_fastio_spu
+br_fastio_spu:
+	lui	$t0, 0x1f80
+	lw	$t1, BR_FASTIO_PORT($t0)
+	nop
+	beqz	$t1, 9f
+	nop
+	lui	$t2, 0x7
+	ori	$t2, $t2, 0xf000
+	sltu	$t3, $t2, $a1
+	beqz	$t3, 1f
+	nop
+	move	$a1, $t2
+1:	move	$t4, $a0
+	move	$t5, $a1
+	lui	$t3, %hi(BR_FASTIO_SPU_MODE)
+	lw	$t3, %lo(BR_FASTIO_SPU_MODE)($t3)
+	nop
+	bnez	$t3, 2f
+	nop
+	li	$t6, -4
+	and	$t4, $t4, $t6
+	addiu	$t5, $t5, 63
+	li	$t6, -64
+	and	$t5, $t5, $t6
+2:	lui	$t6, %hi(BR_FASTIO_SPU_REQUEST)
+	addiu	$t6, $t6, %lo(BR_FASTIO_SPU_REQUEST)
+	lui	$t7, %hi(BR_FASTIO_SPU_ADDR)
+	lhu	$t7, %lo(BR_FASTIO_SPU_ADDR)($t7)
+	sw	$t4, 4($t6)
+	sw	$t7, 0($t6)
+	sw	$t5, 8($t6)
+	sw	$zero, 12($t6)
+	sw	$t6, BR_FASTIO_SPU_PORT($t0)
+	lw	$t7, 12($t6)
+	nop
+	beqz	$t7, 9f
+	nop
+	move	$v0, $a1
+	lui	$ra, %hi(BR_FASTIO_SPU_ON)
+	addiu	$ra, $ra, %lo(BR_FASTIO_SPU_ON)
+	jr	$ra
+	nop
+9:	j	BR_FASTIO_SPU_WRITE
 	nop

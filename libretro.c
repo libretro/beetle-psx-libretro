@@ -2095,6 +2095,39 @@ static void PatchManagerImageRead(uint32_t address)
    pm_arg_write32(address + 12, done);
 }
 
+/* ---- PATCH_MANAGER_SPU_PORT: samples into the SPU's RAM in one call,
+ * as the game's own upload leaves them, where the read port reads */
+static void PatchManagerSpuWrite(int32_t timestamp, uint32_t address)
+{
+   uint32_t reg   = pm_arg_read32(address);
+   uint32_t from  = pm_arg_read32(address + 4);
+   uint32_t bytes = pm_arg_read32(address + 8);
+   uint32_t done  = 0;
+
+   if (pm_read_disc() && MainRAM && bytes && bytes <= 0x80000u)
+   {
+      uint32_t offset    = from & PSX_RAMMask();
+      uint32_t halfwords = (bytes + 1u) >> 1;
+
+      if (!(offset & 1u) && halfwords * 2u <= MainRAM->size
+            && offset <= MainRAM->size - halfwords * 2u)
+      {
+         uint32_t i;
+         SPU_Write(timestamp, 0x1F801DA6, (uint16_t)reg);
+         for (i = 0; i + 1u < halfwords; i += 2u)
+            SPU_WriteDMA((uint32_t)MASMEM_ReadU16(MainRAM, offset + i * 2u)
+                  | ((uint32_t)MASMEM_ReadU16(MainRAM, offset + i * 2u + 2u)
+                     << 16));
+         /* an odd last halfword through the data port */
+         if (halfwords & 1u)
+            SPU_Write(timestamp, 0x1F801DA8,
+                  MASMEM_ReadU16(MainRAM, offset + i * 2u));
+         done = 1;
+      }
+   }
+   pm_arg_write32(address + 12, done);
+}
+
 void MDFN_FASTCALL PSX_MemWrite32(int32_t timestamp, uint32_t A, uint32_t V)
 {
    if(A < PSX_RAM_WINDOW_SIZE)                       { MASMEM_WriteU32(MainRAM, A & PSX_RAMMask(), V); return; }
@@ -2130,6 +2163,7 @@ void MDFN_FASTCALL PSX_MemWrite32(int32_t timestamp, uint32_t A, uint32_t V)
       if(A == PATCH_MANAGER_GEOMETRY_PORT){ if (patch_manager_game()) PGXP_PictureBegin(); return; }
       if(A == PATCH_MANAGER_GEOMETRY_SCALE_PORT){ if (patch_manager_game()) PGXP_PictureScale(V); return; }
       if(A == PATCH_MANAGER_READ_PORT){ if (patch_manager_game()) PatchManagerImageRead(V); return; }
+      if(A == PATCH_MANAGER_SPU_PORT){ if (patch_manager_game()) PatchManagerSpuWrite(timestamp, V); return; }
    }
    if(A >= 0x1F000000 && A <= 0x1F7FFFFF)   return;
    if(A == 0xFFFE0130)                      CPU_SetBIU(PSX_CPU, V);
@@ -2398,7 +2432,8 @@ uint32_t MDFN_FASTCALL PSX_MemRead32(int32_t *timestamp, uint32_t A)
       if(A >= 0x1F801100 && A <= 0x1F80113F){ (*timestamp)++;   return TIMER_Read(*timestamp, A); }
       /* (after every device, whose reads it then costs nothing) */
       if(A == PATCH_MANAGER_PICTURE_PORT && patch_manager_game()) return GPU_PictureRead();
-      if(A == PATCH_MANAGER_READ_PORT && patch_manager_game()) return pm_read_disc() ? 1u : 0u;
+      if((A == PATCH_MANAGER_READ_PORT || A == PATCH_MANAGER_SPU_PORT)
+            && patch_manager_game()) return pm_read_disc() ? 1u : 0u;
       /* (the GPU brought to now first, so its scanline is this one) */
       if(A == PATCH_MANAGER_PICTURE_PHASE_PORT && patch_manager_game())
       {

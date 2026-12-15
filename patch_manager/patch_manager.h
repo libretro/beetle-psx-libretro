@@ -129,6 +129,28 @@ RETRO_BEGIN_DECLS
  * Only with a disc that has patches. */
 #define PATCH_MANAGER_READ_PORT 0x1F802078u
 
+/* Sound samples from the console's RAM into the sound processor's in one
+ * call, for a patch that loads for the game: what the game's upload of
+ * them (libspu's SpuWrite, by DMA or through the data port) would leave
+ * in the SPU, without the transfer's time. A patch's code writes here
+ * the address of four words, in the console's RAM or in patch memory:
+ * the SPU's transfer address as the game sets it (the register at
+ * 0x1F801DA6, in eights of a byte), where the bytes are in the console's
+ * RAM, how many bytes (a halfword's worth more where odd), and a word
+ * written back, 1 where it was done and 0 where it was not. The core
+ * writes the transfer address through the register and the halfwords as
+ * the SPU's DMA writes them, its interrupt address looked at as it goes,
+ * before the write ends: no time passes and nothing is in flight.
+ *
+ * Refused (0) wherever PATCH_MANAGER_READ_PORT is (it is part of a load
+ * that the core makes from the image: on a real disc the game's own
+ * upload goes ahead), where the bytes do not all lie in the console's
+ * RAM, where they start at an odd address, and where they are more than
+ * the SPU's RAM. A read gives what PATCH_MANAGER_READ_PORT's read gives.
+ * On a console nothing answers and the write does nothing. Only with a
+ * disc that has patches. */
+#define PATCH_MANAGER_SPU_PORT 0x1F80207Cu
+
 /* Patch memory: 1 MiB the core maps at physical 0x00800000 (0x80800000
  * cached, 0xA0800000 uncached), just past the mirrors of the console's
  * 2 MiB, while a game with patches is loaded. The game's code does not

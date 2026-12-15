@@ -18,7 +18,9 @@ WIDESCREEN_CODE = 0x80824020
 SAVE_OVERWRITE_CODE = 0x80825020
 # Fast I/O: the request's four words, then its code
 FASTIO_REQUEST = 0x80827000
-FASTIO_CODE = 0x80827010
+# ... and the request to the SPU's port, after it
+FASTIO_SPU_REQUEST = 0x80827010
+FASTIO_CODE = 0x80827020
 # Geometry Correction: its param word, then its code
 GEOMETRY_PARAM = 0x80826000
 GEOMETRY_CODE = 0x80826010
@@ -67,6 +69,12 @@ VERSIONS = {
         # ... and the music's pause (CdControlB(CdlPause)) and libcd's
         # CdControl, which CdControlB is 0x284 past
         'fastio_pause': 0x80013bc8,
+        # ... and the call of SpuWrite where the race's sounds go to the
+        # SPU, SpuWrite, and libspu's transfer mode and address
+        'fastio_spu': 0x8002e0c0,
+        'fastio_spu_write': 0x8004e214,
+        'fastio_spu_mode': 0x80059c60,
+        'fastio_spu_addr': 0x80059c44,
         'fastio_cd_control': 0x8004ee78,
         # Geometry Correction: the dividers' three leaves (the first of
         # each one's corner loads) and, for the track's five calls of a
@@ -195,6 +203,12 @@ VERSIONS = {
         # ... and the music's pause (CdControlB(CdlPause)) and libcd's
         # CdControl, which CdControlB is 0x284 past
         'fastio_pause': 0x80013cd8,
+        # ... and the call of SpuWrite where the race's sounds go to the
+        # SPU, SpuWrite, and libspu's transfer mode and address
+        'fastio_spu': 0x8002e0a4,
+        'fastio_spu_write': 0x8004dff8,
+        'fastio_spu_mode': 0x80059a28,
+        'fastio_spu_addr': 0x80059a0c,
         'fastio_cd_control': 0x8004ec5c,
         # Geometry Correction: the dividers' three leaves (the first of
         # each one's corner loads) and, for the track's five calls of a
@@ -323,6 +337,12 @@ VERSIONS = {
         # ... and the music's pause (CdControlB(CdlPause)) and libcd's
         # CdControl, which CdControlB is 0x284 past
         'fastio_pause': 0x80013b14,
+        # ... and the call of SpuWrite where the race's sounds go to the
+        # SPU, SpuWrite, and libspu's transfer mode and address
+        'fastio_spu': 0x8002e1b4,
+        'fastio_spu_write': 0x8004f864,
+        'fastio_spu_mode': 0x8005b274,
+        'fastio_spu_addr': 0x8005b258,
         'fastio_cd_control': 0x800504c8,
         # Geometry Correction: the dividers' three leaves (the first of
         # each one's corner loads) and, for the track's five calls of a
@@ -631,6 +651,11 @@ def build_fastio(tool, tmp, v):
     w1 = 0x8e310000 | (size & 0xffff)
     tool('gcc', '-march=r3000', '-mabi=32', '-msoft-float', '-mno-abicalls', '-fno-pic', '-G0',
          f'-DBR_FASTIO_REQUEST=0x{FASTIO_REQUEST:08x}',
+         f'-DBR_FASTIO_SPU_REQUEST=0x{FASTIO_SPU_REQUEST:08x}',
+         f'-DBR_FASTIO_SPU_WRITE=0x{v["fastio_spu_write"]:08x}',
+         f'-DBR_FASTIO_SPU_MODE=0x{v["fastio_spu_mode"]:08x}',
+         f'-DBR_FASTIO_SPU_ADDR=0x{v["fastio_spu_addr"]:08x}',
+         f'-DBR_FASTIO_SPU_ON=0x{v["fastio_spu"] + 0x18:08x}',
          f'-DBR_FASTIO_BACK=0x{read + 8:08x}',
          f'-DBR_FASTIO_STREAM_W0=0x{w0:08x}', f'-DBR_FASTIO_STREAM_W1=0x{w1:08x}',
          f'-DBR_FASTIO_STREAM_BACK=0x{fill + 8:08x}',
@@ -665,7 +690,12 @@ def build_fastio(tool, tmp, v):
             (v['fastio_fade'], jal(symbols['br_fastio_fade']), 0x340200fe),
             # the music's pause: jal CdControlB
             (v['fastio_pause'], jal(symbols['br_fastio_pause']),
-             jal(v['fastio_cd_control'] + 0x284))]
+             jal(v['fastio_cd_control'] + 0x284)),
+            # the sounds to the SPU: jal SpuWrite, then the wait for the
+            # transfer (jal SpuIsTransferCompleted; move a0, zero; beqz
+            # v0, back to it; nop), past which the code goes
+            (v['fastio_spu'], jal(symbols['br_fastio_spu']),
+             jal(v['fastio_spu_write']))]
     return words, rows
 
 
@@ -767,6 +797,11 @@ def main():
             fastio_words, fastio = build_fastio(tool, tmp, v)
         for pc, _, old in fastio:
             check(version, pc, old)
+        # past the wait for the transfer after SpuWrite: a call and a
+        # beqz v0 back to it
+        if version in exes:
+            assert (word_at(version, v['fastio_spu'] + 8) >> 26 == 3
+                    and word_at(version, v['fastio_spu'] + 0x10) >> 16 == 0x1040), (version, 'spu wait')
         lines += array(prefix + '_fastio_code', fastio_words)
         lines += writes(prefix + '_fastio_writes', fastio)
         geometry = geometry_rows(v, gsyms)

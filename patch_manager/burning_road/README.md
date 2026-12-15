@@ -592,7 +592,7 @@ The drive is left as it was. The game sets the drive's mode itself
 before everything it asks of it, here and where it starts its music,
 and the music plays after a load made this way as after the drive's.
 
-Four more things take out what was left:
+Five more things take out what was left:
 
 - **Past the buffer.** Where the stream's reader (USA `0x800417e0`,
   Europe `0x800415ec`, Japan `0x80042658`) finds its buffer used up it
@@ -643,24 +643,44 @@ Four more things take out what was left:
   CdControlB as ever. The next command sent to the drive waits for the
   pause to end first, as both begin with libcd's wait for the command
   before; in a race's load that is the race's music, long after.
+- **The race's sounds.** Each bank of the race's sounds is read from
+  the disc (through `br_fastio_read`) and put in the SPU's RAM sound by
+  sound (USA `0x8002dfac`): libspu's SpuWrite by DMA, 47 of the
+  processor's cycles a word, and a wait for the transfer to end after
+  each, 30 frames of the core's 120 for a race. The call of SpuWrite
+  (USA `0x8002e0c0`, Europe `0x8002e0a4`, Japan `0x8002e1b4`) becomes a
+  call to `br_fastio_spu`: where the core brings the sectors itself the
+  same bytes go to the same place through the core's
+  `PATCH_MANAGER_SPU_PORT`, which writes the transfer address register
+  and the halfwords as the SPU's DMA does, in no time. The address is
+  the one libspu keeps from the SpuSetTransferStartAddr before (USA
+  `0x80059c44`, Europe `0x80059a0c`, Japan `0x8005b258`); by its transfer
+  mode (USA `0x80059c60`, Europe `0x80059a28`, Japan `0x8005b274`, 0 for
+  DMA) the bytes are those the DMA takes (from the word the sound
+  starts in, whole blocks of 64) or those asked for (the data port).
+  The code then answers as SpuWrite does and goes on past the wait. On
+  a real disc, or where the core refuses, SpuWrite as ever. The SPU's
+  RAM at the race is the same as with the DMA but for its first 2 KiB,
+  where the CD's sound and two voices are written as they play; the
+  eight cars are at the same places through 285 ticks compared. The two
+  words libspu keeps of its last DMA (its source and blocks) are left
+  as they were.
 
 Measured from the menu's last press of the pad (Championship, then a
 car) to the race's first tick, with "CD Loading Speed" at its native
 2x (the core at 120 frames a second for USA and Japan, 100 for
 Europe; a frame was looked at every ten):
 
-| Version | Drive | The read alone | Past the buffer, the copy | No loading screen | The music's pause |
-|---------|-------|----------------|---------------------------|-------------------|-------------------|
-| USA | 1470 frames (12.3 s) | 180 (1.5 s) | 100 (0.8 s) | 70 (0.6 s) | 54 (0.45 s) |
-| Europe | 1190 (11.9 s) | 140 (1.4 s) | 90 (0.9 s) | 76 (0.76 s) | 72 (0.72 s) |
-| Japan | 1430 (11.9 s) | 170 (1.4 s) | 100 (0.8 s) | 70 (0.6 s) | 60 (0.5 s) |
+| Version | Drive | The read alone | Past the buffer, the copy | No loading screen | The music's pause | The sounds |
+|---------|-------|----------------|---------------------------|-------------------|-------------------|------------|
+| USA | 1470 frames (12.3 s) | 180 (1.5 s) | 100 (0.8 s) | 70 (0.6 s) | 54 (0.45 s) | 30 (0.25 s) |
+| Europe | 1190 (11.9 s) | 140 (1.4 s) | 90 (0.9 s) | 76 (0.76 s) | 72 (0.72 s) | 62 (0.62 s) |
+| Japan | 1430 (11.9 s) | 170 (1.4 s) | 100 (0.8 s) | 70 (0.6 s) | 60 (0.5 s) | 36 (0.3 s) |
 
 From power on, with a frame looked at every 400, the USA menu is there
 at frame 2000 where the drive's has it at 2800 (the read alone). What
-is left, by where the CPU was (USA, the interpreter): about 30 frames
-waiting for the race's sounds to go to the SPU (`0x8002dfac`, each
-bank by DMA and a wait for it to end) and about 35 of the game's own
-work on what it loaded.
+is left in USA, by where the CPU was (the interpreter), is the game's
+own work on what it loaded and the race's setting up.
 
 The loads bring what the drive brings:
 
