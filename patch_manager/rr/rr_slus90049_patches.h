@@ -12,6 +12,7 @@
 #include "rr_slus90049_fps_code.h"
 #include "rr_slus90049_gfx_code.h"
 #include "rr_slus90049_fio_code.h"
+#include "rr_slus90049_rr60_fio_code.h"
 
 #define RR_BONUS_VSYNC      JAL(RR_BONUS_FPS_CODE + 0x00)
 #define RR_BONUS_WAIT       JAL(RR_BONUS_FPS_CODE + 0x08)
@@ -231,6 +232,42 @@ static const patch_manager_write_t slus90049_fio_writes[] = {
    {0x8002FFF8u, JAL(RR_BONUS_FIO_CODE + 0x08), 0x0C010A95u}
 };
 
+/* Turbo Mode (RR60): every call of CdRead, each to its own entry of
+ * rr_fio_sites.S (RRA_FIO_SITES), and every call of CdReadSync after one */
+static const patch_manager_write_t slus90049_rr60_fio_writes[] = {
+   {0x800400BCu, JAL(RR_BONUS60_FIO_CODE + 0x08), 0x0C015FBCu},
+   {0x800401DCu, JAL(RR_BONUS60_FIO_CODE + 0x10), 0x0C015FBCu},
+   {0x800402F8u, JAL(RR_BONUS60_FIO_CODE + 0x18), 0x0C015FBCu},
+   {0x80040414u, JAL(RR_BONUS60_FIO_CODE + 0x20), 0x0C015FBCu},
+   {0x80040558u, JAL(RR_BONUS60_FIO_CODE + 0x28), 0x0C015FBCu},
+   {0x8004068Cu, JAL(RR_BONUS60_FIO_CODE + 0x30), 0x0C015FBCu},
+   {0x800407A8u, JAL(RR_BONUS60_FIO_CODE + 0x38), 0x0C015FBCu},
+   {0x80040824u, JAL(RR_BONUS60_FIO_CODE + 0x40), 0x0C015FBCu},
+   {0x800409D8u, JAL(RR_BONUS60_FIO_CODE + 0x48), 0x0C015FBCu},
+   {0x80040AA4u, JAL(RR_BONUS60_FIO_CODE + 0x50), 0x0C015FBCu},
+   {0x80057738u, JAL(RR_BONUS60_FIO_CODE + 0x58), 0x0C015FBCu},
+   {0x800400C8u, JAL(RR_BONUS60_FIO_CODE), 0x0C016023u},
+   {0x800401F8u, JAL(RR_BONUS60_FIO_CODE), 0x0C016023u},
+   {0x80040314u, JAL(RR_BONUS60_FIO_CODE), 0x0C016023u},
+   {0x80040430u, JAL(RR_BONUS60_FIO_CODE), 0x0C016023u},
+   {0x80040574u, JAL(RR_BONUS60_FIO_CODE), 0x0C016023u},
+   {0x800406A8u, JAL(RR_BONUS60_FIO_CODE), 0x0C016023u},
+   {0x800407B4u, JAL(RR_BONUS60_FIO_CODE), 0x0C016023u},
+   {0x80040830u, JAL(RR_BONUS60_FIO_CODE), 0x0C016023u},
+   {0x800409F4u, JAL(RR_BONUS60_FIO_CODE), 0x0C016023u},
+   {0x80040AB0u, JAL(RR_BONUS60_FIO_CODE), 0x0C016023u},
+   {0x80057744u, JAL(RR_BONUS60_FIO_CODE), 0x0C016023u}
+};
+
+/* Fast I/O's two parts: RR30's and Turbo Mode's, each in while its own
+ * game is in memory (never both) */
+static const patch_manager_group_t slus90049_fio_groups[] = {
+   {slus90049_fio_writes, COUNT(slus90049_fio_writes), {0u, 0u},
+      rr_bonus_fio_code, RR_BONUS_FIO_CODE, COUNT(rr_bonus_fio_code), 0},
+   {slus90049_rr60_fio_writes, COUNT(slus90049_rr60_fio_writes), {0u, 0u},
+      rr_bonus60_fio_code, RR_BONUS60_FIO_CODE, COUNT(rr_bonus60_fio_code), 0}
+};
+
 static const patch_manager_patch_t slus90049_patches[] = {
    {
       BEETLE_OPT(patch_slus90049_fps),
@@ -309,21 +346,22 @@ static const patch_manager_patch_t slus90049_patches[] = {
       "Fast I/O",
       PM_FASTIO_INFO,
       pm_on_values,
-      slus90049_fio_writes,
-      rr_bonus_fio_code,
-      RR_BONUS_FIO_CODE,
+      NULL,
+      NULL,
+      0,
       RR_BONUS_FIO_STATE,
       RR_BONUS_FIO_STATE,
       NULL,
       0,
-      COUNT(rr_bonus_fio_code),
-      RR_BONUS_FIO_STATE_WORDS,
+      0,
+      0,
       COUNT(pm_on_values),
-      COUNT(slus90049_fio_writes),
+      0,
       NULL, 0, 0,
       PATCH_MANAGER_IMAGE_READ,
       NULL, 0,
       "enabled",
-      NULL, 0
+      NULL, 0,
+      slus90049_fio_groups, COUNT(slus90049_fio_groups)
    }
 };

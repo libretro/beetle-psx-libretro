@@ -35,6 +35,7 @@ build() {
    mkdir -p "$T"
    RR_FPS_STATE=$(sed -n 's/^#define RRA_FPS_STATE *//p' $H)
    export RR_FPS_STATE
+   if has fps; then
    for l in rr_fps rr_gal rr_gfx; do
       $CPP -include $H $l.ld > "$T/$l.ld"
    done
@@ -44,6 +45,7 @@ build() {
    $OBJCOPY -O binary -j .text "$T/rr_fps.elf" "$T/rr_fps.bin"
    $NM "$T/rr_fps.elf" > "$T/rr_fps.sym"
    python3 gen.py "$T/rr_fps.bin" "$T/rr_fps.sym" > ${OUT}fps_code.h
+   fi
    if has gal; then
    # the game played while it loads: code of its own in patch memory,
    # beside the code above, whose state it reads
@@ -75,6 +77,17 @@ build() {
    python3 gen_skip.py "$T/rr_skip.bin" "$T/rr_skip.sym" > ${OUT}skip_code.h
    fi
    fi
+   if has fiosites; then
+   # the game's files read from the disc image by a game that calls
+   # CdRead from many places (RR60): an entry of its own for each call
+   $CPP -include $H rr_fio.ld > "$T/rr_fio.ld"
+   $CC $F -c rr_fio.c -o "$T/rr_fio.o"
+   $CC $F -c rr_fio_sites.S -o "$T/rr_fio_sites.o"
+   $LD -EL -T "$T/rr_fio.ld" "$T/rr_fio_sites.o" "$T/rr_fio.o" -o "$T/rr_fio.elf"
+   $OBJCOPY -O binary -j .text "$T/rr_fio.elf" "$T/rr_fio.bin"
+   $NM "$T/rr_fio.elf" > "$T/rr_fio.sym"
+   python3 gen_fio.py "$T/rr_fio.bin" "$T/rr_fio.sym" > ${OUT}fio_code.h
+   fi
    if has gfx; then
    # the course drawn twice as far: code of its own in patch memory
    $CC $F -c rr_gfx.c -o "$T/rr_gfx.o"
@@ -91,3 +104,4 @@ build scus94300 "" "" "fps gal gfx fio"
 build sces00001 PAL_ sces00001_ "fps gal gfx fio"
 build slps00001 JP_ slps00001_ "fps gal gfx fio"
 build slus90049 BONUS_ slus90049_ "fps gfx fio"
+build slus90049_rr60 BONUS60_ slus90049_rr60_ "fiosites"

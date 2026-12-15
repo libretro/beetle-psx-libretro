@@ -15,13 +15,20 @@ for line in open(sys.argv[2]):
         syms[parts[2]] = int(parts[0], 16)
 if len(code) % 4:
     sys.exit("code is not whole words")
-base = syms["rr_fio_entry_read"]
-if syms["rr_fio_entry_sync"] != base + 8:
-    sys.exit("rr_fio_entry_sync is not where the core's writes expect it")
-if syms["rr_fio_entry_gal"] != base + 16:
-    sys.exit("rr_fio_entry_gal is not where the core's writes expect it")
-if "rr_fio_entry_wait" in syms and syms["rr_fio_entry_wait"] != base + 24:
-    sys.exit("rr_fio_entry_wait is not where the core's writes expect it")
+if "rr_fio_entry_sites" in syms:
+    # rr_fio_sites.S: the CdReadSync entry first, then one for each call
+    # of CdRead, eight bytes each
+    base = syms["rr_fio_entry_sync"]
+    if syms["rr_fio_entry_sites"] != base + 8:
+        sys.exit("rr_fio_entry_sites is not where the core's writes expect it")
+else:
+    base = syms["rr_fio_entry_read"]
+    if syms["rr_fio_entry_sync"] != base + 8:
+        sys.exit("rr_fio_entry_sync is not where the core's writes expect it")
+    if syms["rr_fio_entry_gal"] != base + 16:
+        sys.exit("rr_fio_entry_gal is not where the core's writes expect it")
+    if "rr_fio_entry_wait" in syms and syms["rr_fio_entry_wait"] != base + 24:
+        sys.exit("rr_fio_entry_wait is not where the core's writes expect it")
 if syms["rr_fio"] < 0x80840000 or base + len(code) > 0x80850000:
     sys.exit("the code is outside 0x80840000..0x80850000")
 
@@ -56,7 +63,8 @@ for i in range(len(words) - 1):
         sys.exit("0x%08X: the load's register is named in its delay slot"
                  % (base + 4 * i))
 
-print("/* Made by build.sh from rr_fio.c and rr_fio_stubs.S: do not edit. */")
+print("/* Made by build.sh from rr_fio.c and %s: do not edit. */"
+      % ("rr_fio_sites.S" if "rr_fio_entry_sites" in syms else "rr_fio_stubs.S"))
 print("#define %sFIO_STATE 0x%08Xu" % (MACRO, syms["rr_fio"]))
 print("#define %sFIO_STATE_WORDS %uu" % (MACRO, (base - syms["rr_fio"]) // 4))
 print("#define %sFIO_CODE 0x%08Xu" % (MACRO, base))

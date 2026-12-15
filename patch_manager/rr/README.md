@@ -143,31 +143,52 @@ workspace does not boot):
   (0x801D6DE2 there) stays 0 while the load runs, so the game plays to
   the drive's ticks.
 
-### Fast I/O on the bonus disc's RR30
+### Fast I/O on the bonus disc: RR30 and Turbo Mode
 
-RR30 has no game played while it loads: its loading routine (0x8002FFAC)
-sets the position, calls `CdRead` (0x800428B8, the call at 0x8002FFEC)
-and waits with `CdReadSync` (0x80042A54, the call at 0x8002FFF8), with no
-frames between, and the file is in s0 there rather than s1
-(`RRA_FIO_FILE`). Fast I/O writes those two calls, as on the other discs
-(`patch_slus90049_fastio`, `rr_slus90049_fio_code.h`, patch memory
-0x80840000); the entry the tick count would use answers 0, nothing
-calling it (`RRA_GAL` is none), and there is no skip. The routine's ten
-callers are the whole start-up load. Like every patch on this disc it
-goes in only while RR30's words are in memory: the menu (MAIN.EXE) and
-Turbo Mode (RR60, which has a game played while it loads of its own)
-are left alone.
+One option (`patch_slus90049_fastio`) of two groups, each in while its
+own game is in memory, which is never both: RR30's at 0x80840000 and
+Turbo Mode's (RR60) at 0x80848000.
+
+**RR30** has no game played while it loads: its loading routine
+(0x8002FFAC) sets the position, calls `CdRead` (0x800428B8, the call at
+0x8002FFEC) and waits with `CdReadSync` (0x80042A54, the call at
+0x8002FFF8), with no frames between, and the file is in s0 there rather
+than s1 (`RRA_FIO_FILE`). Its group writes those two calls
+(`rr_slus90049_fio_code.h`); the entry the tick count would use answers
+0, nothing calling it (`RRA_GAL` is none), and there is no skip. The
+routine's ten callers are the whole start-up load.
+
+**Turbo Mode** (RR60/RIDGE.EXE, `rr_slus90049_rr60.h`) reads from many
+places. Its start-up (0x8003FF14) loads one file with a wait, then five
+more a step a frame while its game played while it loads runs: each step
+of a little machine (sync, Setloc, sync, `CdRead`, `CdReadSync(1)` until
+none are left) between the game's frame and its end. Two more loads in
+0x8004073C, the loaders 0x80040920 and 0x80040A64, and libcd's read of a
+directory sector for `CdSearchFile` (0x800576FC) make eleven calls of
+`CdRead` (0x80057EF0) and eleven of `CdReadSync` (0x8005808C), each
+routine keeping the position it gave Setloc in a place of its own (an
+offset on its stack, or s0 or s2). `rr_fio_sites.S` has an entry for
+each call that gives rr_fio.c's read that position (`RRA_FIO_SITES`),
+and one entry for every `CdReadSync`, answered once after a read the
+core did. Turbo Mode's game played while it loads ends with a loop of
+its own to 901 ticks (0x80040B10), which the drive's loads finish inside
+(the last at 589), so the game keeps its length and there is nothing of
+Fast I/O's to answer there; no skip either.
 
 Checked on Vulkan with the user's options, from the disc's boot through
-its menu into Original Ridge Racer: with Fast I/O on the game asks the
-core for the sectors the drive reads without it, in the same order
-(37196, 36956, 37774, 37212, 37554, 37651, 37720, 36429, 36562, 36428),
-and the title is up some 600 frames sooner (from the menu's choice to
-the title, about 450 frames against 1050); a race with every patch on
-from there; Turbo Mode boots and plays its loading game as before. The
-menu's own load of RIDGE.EXE, and a read of sector 91529 after the
-title (in T3DEMO.BNS, made with and without Fast I/O alike), still go
-through the drive.
+its menu:
+
+- RR30: with Fast I/O on the game asks the core for the sectors the
+  drive reads without it, in the same order (37196, 36956, 37774, 37212,
+  37554, 37651, 37720, 36429, 36562, 36428), and the title is up some
+  600 frames sooner (from the menu's choice to the title, about 450
+  frames against 1050); a race with every patch on from there.
+- Turbo Mode: the same sectors in the same order as the drive (16, 18,
+  36427, 37196, 36956, 91529, 37782, 38789, 38390, 38679, 37786, 37965,
+  37783), its game played while it loads up some 230 frames sooner, its
+  901 ticks the same, the title after them; a race from there.
+- The menu's own loads of either RIDGE.EXE, and RR30's directory reads,
+  still go through the drive.
 
 ## The versions
 
