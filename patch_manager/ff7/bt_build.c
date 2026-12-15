@@ -40,6 +40,7 @@
  * that made it, whose ends a hook on the parts draw's return gives) and
  * put j/N of the way between them. */
 #include "ff_addr.h"
+#include "ff_between.h"
 
 typedef unsigned int u32;
 typedef int s32;
@@ -1439,7 +1440,7 @@ static void bt_build_frame(void)
       return;
    /* the present each field begins at: the least seen while frames
     * follow each other */
-   base = (p - (u32)v * np / nf) & 0xffffffu;
+   base = (p - FF_PRESENT_IN(v, np, nf)) & 0xffffffu;
    if (!bt.base_known || (s32)((base - bt.present_base) << 8) < 0
          || (u32)(v - (s32)bt.last_vcount) > 16u)
       bt.present_base = base;
@@ -1451,7 +1452,7 @@ static void bt_build_frame(void)
       s32 until = *(volatile s32 *)FA_VSYNC_LAST + (s32)len;
       if (until - v < 1)
          until = v + 1;
-      flip = (bt.present_base + (u32)(until + 1) * np / nf) & 0xffffffu;
+      flip = (bt.present_base + FF_PRESENT_AT(until + 1, np, nf)) & 0xffffffu;
    }
    bt.last_flip = flip;
    if (!rp)

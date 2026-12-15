@@ -27,6 +27,7 @@ typedef short s16;
 typedef unsigned char u8;
 
 #include "mg_addr.h"
+#include "ff_between.h"
 
 #ifndef FF_FPS_STATE
 #error "FF_FPS_STATE: the field part's state, whose first word is the setting"
@@ -230,12 +231,15 @@ static u32 cd_between(u32 k, u32 f)
    for (i = 0; i < CD_AREAS; i++)
    {
       volatile u16 *p = (volatile u16 *)cd_areas[i].at;
-      for (j = 0; j < cd_areas[i].bytes / 2; j++)
+      for (j = 0; j < cd_areas[i].bytes / 4; j++, n++)
       {
-         const u16 *a = (const u16 *)sa->w, *b = (const u16 *)sc->w;
-         p[j] = (u16)cd_move(a[n * 2 + (j & 1)], b[n * 2 + (j & 1)], f);
-         if (j & 1)
-            n++;
+         u32 wa = sa->w[n], wb = sc->w[n];
+         /* a pointer is the tick's: one part of the way can be an
+          * address the console cannot load from */
+         if (FF_POINTER(wa) || FF_POINTER(wb))
+            wa = wb;
+         p[j * 2]     = (u16)cd_move(wa & 0xffffu, wb & 0xffffu, f);
+         p[j * 2 + 1] = (u16)cd_move(wa >> 16, wb >> 16, f);
       }
    }
    ClearOTag(buf + 0x70u, 0x1000);
@@ -292,14 +296,14 @@ void mg_cd_build(void)
    cd.last_until = until;
    if (nf && np)
    {
-      base = (p - (u32)v * np / nf) & 0xffffffu;
+      base = (p - FF_PRESENT_IN(v, np, nf)) & 0xffffffu;
       if (!cd.have_prev || !cd.base_known
             || (s32)((base - cd.present_base) << 8) < 0)
          cd.present_base = base;
       cd.base_known = 1;
-      cd.flip = (cd.present_base + (u32)until * np / nf) & 0xffffffu;
+      cd.flip = (cd.present_base + FF_PRESENT_AT(until, np, nf)) & 0xffffffu;
       if (f > 0)
-         pres = (u32)f * np / nf;
+         pres = FF_PRESENTS_AFTER(until, f, np, nf);
    }
    if (cd.have_prev && cd.flip && pres >= 2 && pres <= 4
          && cd_words() == CD_WORDS)

@@ -31,6 +31,7 @@ typedef short s16;
 typedef unsigned char u8;
 
 #include "mg_addr.h"
+#include "ff_between.h"
 
 /* JET.BIN on a PAL disc: six words more at 0x800A7D1C, the code and
  * the data after them 24 bytes further on */
@@ -445,14 +446,14 @@ void mg_jt_build(void)
    jt.last_until = until;
    if (nf && np)
    {
-      base = (p - (u32)v * np / nf) & 0xffffffu;
+      base = (p - FF_PRESENT_IN(v, np, nf)) & 0xffffffu;
       if (!jt.have_prev || !jt.base_known
             || (s32)((base - jt.present_base) << 8) < 0)
          jt.present_base = base;
       jt.base_known = 1;
-      jt.flip = (jt.present_base + (u32)until * np / nf) & 0xffffffu;
+      jt.flip = (jt.present_base + FF_PRESENT_AT(until, np, nf)) & 0xffffffu;
       if (f > 0)
-         pres = (u32)f * np / nf;
+         pres = FF_PRESENTS_AFTER(until, f, np, nf);
    }
    if (jt.have_prev && jt.flip && pres >= 2 && pres <= 4)
    {

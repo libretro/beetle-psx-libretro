@@ -35,6 +35,7 @@
  * and after every picture (fb.check); FB_EMPTY=4 is the section alone with one read of
  * root counter 1 (a core issue, ff7/FINDINGS.md). */
 #include "ff_addr.h"
+#include "ff_between.h"
 
 typedef unsigned int u32;
 typedef int s32;
@@ -301,7 +302,9 @@ static u32 fb_req(u32 op, u32 slot, u32 x, u32 y, u32 w, u32 h, u32 present)
  * least) at the core's P presents in F fields. The read names the present
  * being made, somewhere in the current field: the present each field
  * begins at is the least of (present - field * P / F) seen, kept while
- * ticks follow each other */
+ * ticks follow each other. The flip is seen from the first present that
+ * begins at or after its field: one that begins before shows the picture
+ * before, whole */
 static u32 fb_flip_present(void)
 {
    u32 r = fb_port_read(), p = r & 0xffffffu, np = (r >> 24) & 15u,
@@ -313,12 +316,12 @@ static u32 fb_flip_present(void)
       return 0;
    if (until - v < 1)
       until = v + 1;
-   base = (p - (u32)v * np / nf) & 0xffffffu;
+   base = (p - FF_PRESENT_IN(v, np, nf)) & 0xffffffu;
    if (!fb.have_prev || (s32)((base - fb.present_base) << 8) < 0
          || !fb.base_known)
       fb.present_base = base;
    fb.base_known = 1;
-   return (fb.present_base + (u32)until * np / nf) & 0xffffffu;
+   return (fb.present_base + FF_PRESENT_AT(until, np, nf)) & 0xffffffu;
 }
 
 /* Picture k's slot: a tick's pictures are still waiting for their

@@ -29,6 +29,7 @@ typedef short s16;
 typedef unsigned char u8;
 
 #include "mg_addr.h"
+#include "ff_between.h"
 
 /* SUBMAR.BIN on a PAL disc: five words more before 0x800A18E8, the code
  * and the data after them 20 bytes further on */
@@ -330,12 +331,15 @@ static u32 sm_between(u32 k, u32 f)
    for (i = 0; i < SM_AREAS; i++)
    {
       volatile u16 *p = (volatile u16 *)sm_areas[i].at;
-      for (j = 0; j < sm_areas[i].bytes / 2; j++)
+      for (j = 0; j < sm_areas[i].bytes / 4; j++, n++)
       {
-         const u16 *a = (const u16 *)sa->w, *b = (const u16 *)sc->w;
-         p[j] = (u16)sm_move(a[n * 2 + (j & 1)], b[n * 2 + (j & 1)], f);
-         if (j & 1)
-            n++;
+         u32 wa = sa->w[n], wb = sc->w[n];
+         /* a pointer is the tick's: one part of the way can be an
+          * address the console cannot load from */
+         if (FF_POINTER(wa) || FF_POINTER(wb))
+            wa = wb;
+         p[j * 2]     = (u16)sm_move(wa & 0xffffu, wb & 0xffffu, f);
+         p[j * 2 + 1] = (u16)sm_move(wa >> 16, wb >> 16, f);
       }
    }
    SM_IDX = (s16)q;
@@ -362,12 +366,12 @@ static u32 sm_flip_present(void)
       return 0;
    if (until - v < 1)
       until = v + 1;
-   base = (p - (u32)v * np / nf) & 0xffffffu;
+   base = (p - FF_PRESENT_IN(v, np, nf)) & 0xffffffu;
    if (!sm.have_prev || !sm.base_known
          || (s32)((base - sm.present_base) << 8) < 0)
       sm.present_base = base;
    sm.base_known = 1;
-   return (sm.present_base + (u32)until * np / nf) & 0xffffffu;
+   return (sm.present_base + FF_PRESENT_AT(until, np, nf)) & 0xffffffu;
 }
 
 /* From mg_fps.S at the loop's VSync(2) (0x800A0B3C), after its

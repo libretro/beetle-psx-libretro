@@ -79,6 +79,8 @@ tools/patch_manager/wo_gfx_test
 tools/patch_manager/wo_gfx_test.exe
 tools/patch_manager/ff_xram_test
 tools/patch_manager/ff_xram_test.exe
+tools/patch_manager/ff_between_test
+tools/patch_manager/ff_between_test.exe
 tools/patch_manager/rr_fio_test
 tools/patch_manager/rr_fio_test.exe
 tools/patch_manager/rrr_fio_test

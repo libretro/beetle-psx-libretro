@@ -30,6 +30,7 @@ typedef short s16;
 typedef unsigned char u8;
 
 #include "mg_addr.h"
+#include "ff_between.h"
 
 #ifndef FF_FPS_STATE
 #error "FF_FPS_STATE: the field part's state, whose first word is the setting"
@@ -389,14 +390,14 @@ void mg_sb_build(void)
    sb.last_until = until;
    if (nf && np)
    {
-      base = (p - (u32)v * np / nf) & 0xffffffu;
+      base = (p - FF_PRESENT_IN(v, np, nf)) & 0xffffffu;
       if (!sb.have_prev || !sb.base_known
             || (s32)((base - sb.present_base) << 8) < 0)
          sb.present_base = base;
       sb.base_known = 1;
-      sb.flip = (sb.present_base + (u32)until * np / nf) & 0xffffffu;
+      sb.flip = (sb.present_base + FF_PRESENT_AT(until, np, nf)) & 0xffffffu;
       if (f > 0)
-         pres = (u32)f * np / nf;
+         pres = FF_PRESENTS_AFTER(until, f, np, nf);
    }
    if (sb.have_prev && sb.flip && pres >= 2 && pres <= 4)
    {

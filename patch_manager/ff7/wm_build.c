@@ -23,6 +23,7 @@
  * picture slot k, shown k presents after the flip. */
 
 #include "ff_addr.h"
+#include "ff_between.h"
 
 typedef unsigned int u32;
 typedef int s32;
@@ -514,14 +515,14 @@ void wm_build(void)
    wm.last_until = until;
    if (nf && np)
    {
-      base = (p - (u32)v * np / nf) & 0xffffffu;
+      base = (p - FF_PRESENT_IN(v, np, nf)) & 0xffffffu;
       if (!wm.have_prev || !wm.base_known
             || (s32)((base - wm.present_base) << 8) < 0)
          wm.present_base = base;
       wm.base_known = 1;
-      wm.flip = (wm.present_base + (u32)until * np / nf) & 0xffffffu;
+      wm.flip = (wm.present_base + FF_PRESENT_AT(until, np, nf)) & 0xffffffu;
       if (f > 0)
-         pres = (u32)f * np / nf;
+         pres = FF_PRESENTS_AFTER(until, f, np, nf);
    }
    if (wm.have_prev && ok && wm.set[wm.cur ^ 1].complete && wm.flip
          && pres >= 2 && pres <= 4)

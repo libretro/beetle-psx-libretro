@@ -48,6 +48,12 @@ $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
    -o tools/patch_manager/ff_xram_test tools/patch_manager/ff_xram_test.c
 ${RUN:-} tools/patch_manager/ff_xram_test
 
+# Final Fantasy VII's pictures between the game's own: where they go among
+# the core's presents, and which words they take whole
+$CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
+   -o tools/patch_manager/ff_between_test tools/patch_manager/ff_between_test.c
+${RUN:-} tools/patch_manager/ff_between_test
+
 # Ridge Racer's files read from the disc image, its code on the host
 $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
    -o tools/patch_manager/rr_fio_test tools/patch_manager/rr_fio_test.c

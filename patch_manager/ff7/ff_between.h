@@ -1,0 +1,39 @@
+/* What the builders of pictures between the game's own share. Every
+ * value is a u32 of the caller's.
+ *
+ * The core's presents against the console's fields, with Stock Time: P
+ * presents in F fields, present i (counted from the one field 0 begins
+ * at) beginning i * F / P fields in. A present that begins before a
+ * field shows the picture the display had when it began, whole, so a
+ * flip at a field is seen from the first present that begins at or after
+ * it.
+ *
+ * FF_PRESENT_IN: the present a field begins inside (the one being made
+ *   at its start), counted from field 0's; the present port's count less
+ *   this, the least seen, is the count of field 0's
+ * FF_PRESENT_AT: the first present that begins at or after a field: the
+ *   one a flip at that field is seen from
+ * FF_PRESENTS_AFTER: the presents a flip at a field is on show for, the
+ *   next one coming as many fields later as this one did after the one
+ *   before: the slots after the flip are 1 .. this less one
+ *
+ * FF_POINTER: a word that addresses the console's RAM or scratchpad. A
+ *   word of memory made part of the way between two ticks' is the tick's
+ *   where either is one: part of the way between two addresses can be
+ *   one the console cannot load a word from */
+#ifndef FF_BETWEEN_H
+#define FF_BETWEEN_H
+
+#define FF_PRESENT_IN(field, np, nf) ((u32)(field) * (np) / (nf))
+#define FF_PRESENT_AT(field, np, nf) \
+   (((u32)(field) * (np) + (nf) - 1) / (nf))
+
+#define FF_PRESENTS_AFTER(field, fields, np, nf) \
+   (FF_PRESENT_AT((u32)(field) + (u32)(fields), np, nf) \
+    - FF_PRESENT_AT(field, np, nf))
+
+#define FF_POINTER(w) \
+   ((((u32)(w)) & 0xdf800000u) == 0x80000000u \
+    || (((u32)(w)) & 0xfffffc00u) == 0x1f800000u)
+
+#endif

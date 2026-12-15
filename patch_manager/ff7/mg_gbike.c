@@ -42,6 +42,7 @@ typedef unsigned short u16;
 typedef unsigned char u8;
 
 #include "mg_addr.h"
+#include "ff_between.h"
 
 /* this module's addresses on a PAL disc: its code has 5 words
  * more before them */
@@ -263,7 +264,9 @@ static u32 mg_req(u32 op, u32 slot, u32 x, u32 y, u32 w, u32 h, u32 present)
 /* The present the flip after this wait shows at: the field VSync(2)
  * waits for (two from the last wait, one from now at the least) at the
  * core's P presents in F fields; the present a field begins at is the
- * least of (present - field * P / F) seen while ticks follow each other */
+ * least of (present - field * P / F) seen while ticks follow each other;
+ * the flip is seen from the first present that begins at or after its
+ * field (one that begins before shows the picture before, whole) */
 static u32 mg_flip_present(void)
 {
    u32 r = PICTURE_PORT, p = r & 0xffffffu, np = (r >> 24) & 15u,
@@ -273,12 +276,12 @@ static u32 mg_flip_present(void)
       return 0;
    if (until - v < 1)
       until = v + 1;
-   base = (p - (u32)v * np / nf) & 0xffffffu;
+   base = (p - FF_PRESENT_IN(v, np, nf)) & 0xffffffu;
    if (!mg.have_prev || !mg.base_known
          || (s32)((base - mg.present_base) << 8) < 0)
       mg.present_base = base;
    mg.base_known = 1;
-   return (mg.present_base + (u32)until * np / nf) & 0xffffffu;
+   return (mg.present_base + FF_PRESENT_AT(until, np, nf)) & 0xffffffu;
 }
 
 /* ---- the GPU's drawing settings, put back as they were -------------- */

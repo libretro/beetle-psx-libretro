@@ -1,0 +1,188 @@
+/* What the builders of pictures between a game's own share
+ * (patch_manager/ff7/ff_between.h), against a model of the core with
+ * Stock Time: P presents in F fields, present i beginning i * F / P
+ * fields in, and a present that begins before a field showing the
+ * picture the display had when it began. For every rate the core offers
+ * and flips at every field, even and odd:
+ *  - the present a field begins inside, and the first that begins at or
+ *    after it, are the model's;
+ *  - a flip is seen from the present the builders place it at, and not
+ *    from the one before;
+ *  - the presents between two flips are slots 1 .. n-1 after the first,
+ *    none of them one the game's own picture is shown at.
+ * And a word between two ticks' is the tick's where either is an address
+ * of the console's RAM or scratchpad, so no step part of the way is an
+ * address a word cannot be loaded from; other words still move.
+ *
+ *   cc -std=c89 -pedantic -Wall -o ff_between_test ff_between_test.c
+ *   ./ff_between_test */
+#include <stdio.h>
+
+typedef unsigned int u32;
+typedef int s32;
+
+#include "../../patch_manager/ff7/ff_between.h"
+
+static int failures;
+
+static void check(int ok, const char *what, u32 np, u32 nf, u32 field)
+{
+   if (!ok)
+   {
+      if (failures < 20)
+         printf("FAIL: %s (%u presents in %u fields, field %u)\n", what,
+               np, nf, field);
+      failures++;
+   }
+}
+
+static void check_word(int ok, const char *what, u32 word)
+{
+   if (!ok)
+   {
+      if (failures < 20)
+         printf("FAIL: %s (0x%08x)\n", what, word);
+      failures++;
+   }
+}
+
+/* the model: present i begins at i * nf / np fields, compared as
+ * i * nf against field * np */
+static u32 model_in(u32 field, u32 np, u32 nf)
+{
+   u32 i = 0;
+   while ((i + 1) * nf <= field * np)
+      i++;
+   return i;
+}
+
+static u32 model_at(u32 field, u32 np, u32 nf)
+{
+   u32 i = 0;
+   while (i * nf < field * np)
+      i++;
+   return i;
+}
+
+/* the last of the flips (at the fields given) that present i shows: the
+ * display it has at the time it begins */
+static int model_shows(u32 i, u32 np, u32 nf, const u32 *flips, int n)
+{
+   int k, shown = -1;
+   for (k = 0; k < n; k++)
+      if (flips[k] * np <= i * nf)
+         shown = k;
+   return shown;
+}
+
+static void presents(u32 np, u32 nf)
+{
+   u32 field, step;
+   for (field = 0; field < 600; field++)
+   {
+      check(FF_PRESENT_IN(field, np, nf) == model_in(field, np, nf),
+            "the present a field begins inside", np, nf, field);
+      check(FF_PRESENT_AT(field, np, nf) == model_at(field, np, nf),
+            "the first present at or after a field", np, nf, field);
+   }
+   /* the game flips every step fields, starting at an even field and at
+    * an odd one */
+   for (step = 1; step <= 4; step++)
+   {
+      u32 start;
+      for (start = 1; start <= 2; start++)
+      {
+         u32 flips[64];
+         int n = 0, t;
+         for (t = 0; t < 64; t++)
+            flips[n++] = start + (u32)t * step;
+         for (t = 0; t + 1 < n; t++)
+         {
+            u32 at = FF_PRESENT_AT(flips[t], np, nf), k;
+            u32 next = FF_PRESENT_AT(flips[t + 1], np, nf);
+            u32 pres = FF_PRESENTS_AFTER(flips[t], step, np, nf);
+            check(model_shows(at, np, nf, flips, n) == t,
+                  "a flip is seen from its present", np, nf, flips[t]);
+            check(!at || model_shows(at - 1, np, nf, flips, n) == t - 1,
+                  "the present before a flip shows the picture before",
+                  np, nf, flips[t]);
+            check(pres == next - at, "the presents between two flips",
+                  np, nf, flips[t]);
+            if (pres > next - at)
+               pres = next - at;
+            for (k = 1; k < pres; k++)
+               check(model_shows(at + k, np, nf, flips, n) == t,
+                     "a slot between two flips shows the first", np, nf,
+                     flips[t]);
+         }
+      }
+   }
+}
+
+/* a halfword's step part of the way, as the area builders take it */
+static u32 move(u32 a, u32 b, u32 f)
+{
+   s32 d = (s32)(short)(b - a);
+   if (d >= -1 && d <= 1)
+      return b;
+   if (d < -1024 || d > 1024)
+      return b;
+   return (a + (u32)((d * (s32)f) >> 12)) & 0xffffu;
+}
+
+static u32 word_between(u32 wa, u32 wb, u32 f)
+{
+   if (FF_POINTER(wa) || FF_POINTER(wb))
+      wa = wb;
+   return move(wa & 0xffffu, wb & 0xffffu, f)
+      | move(wa >> 16, wb >> 16, f) << 16;
+}
+
+static void pointers(void)
+{
+   static const u32 ptr[] = {
+      0x800b2a9cu, 0x800b2aa4u, 0x80000000u, 0x801ffffcu, 0x807ffff0u,
+      0xa000e290u, 0x1f800000u, 0x1f8003fcu
+   };
+   static const u32 not_ptr[] = {
+      0x000036b0u, 0x00000b66u, 0xffe3009du, 0x00020000u, 0xffb20094u,
+      0x80800000u, 0x1f801070u, 0x00000000u
+   };
+   static const u32 frac[] = { 1365, 2048, 2730, 1024, 3072 };
+   unsigned i, k;
+   for (i = 0; i < sizeof(ptr) / sizeof(ptr[0]); i++)
+   {
+      check_word(FF_POINTER(ptr[i]), "an address of RAM or scratchpad",
+            ptr[i]);
+      for (k = 0; k < sizeof(frac) / sizeof(frac[0]); k++)
+      {
+         u32 b = ptr[i] + 8u, w = word_between(ptr[i], b, frac[k]);
+         check_word(w == b, "a pointer between two ticks is the tick's",
+               ptr[i]);
+         check_word(!(w & 3u),
+               "a pointer between two ticks can be loaded from", ptr[i]);
+      }
+   }
+   for (i = 0; i < sizeof(not_ptr) / sizeof(not_ptr[0]); i++)
+      check_word(!FF_POINTER(not_ptr[i]), "not an address", not_ptr[i]);
+   /* other words still move part of the way */
+   check_word(word_between(0x00100010u, 0x00400040u, 2048) == 0x00280028u,
+         "a word that is no address moves", 0x00100010u);
+}
+
+int main(void)
+{
+   presents(1, 1);
+   presents(2, 1);
+   presents(3, 2);
+   presents(5, 2);
+   presents(4, 1);
+   pointers();
+   if (failures)
+   {
+      printf("ff_between: %d failed\n", failures);
+      return 1;
+   }
+   printf("ff_between: ok\n");
+   return 0;
+}
