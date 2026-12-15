@@ -429,8 +429,13 @@ static const patch_manager_value_t scus94300_geometry_values[] = {
  * still in s1 */
 #define RR_FIO_CDREAD_OLD 0x0C0129F2u
 
+/* jal CdReadSync: the routine's asking how many sectors are still to
+ * come, answered once after a read the core did */
+#define RR_FIO_CDSYNC_OLD 0x0C0129EAu
+
 static const patch_manager_write_t scus94300_fio_writes[] = {
-   {0x80032910u, JAL(RR_FIO_CODE), RR_FIO_CDREAD_OLD}
+   {0x80032910u, JAL(RR_FIO_CODE), RR_FIO_CDREAD_OLD},
+   {0x8003292Cu, JAL(RR_FIO_CODE + 0x08), RR_FIO_CDSYNC_OLD}
 };
 
 static const patch_manager_patch_t scus94300_patches[] = {

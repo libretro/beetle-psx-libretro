@@ -271,9 +271,18 @@ static const patch_manager_group_t slus00214_fps_groups[] = {
  * and their CdlFILE on it */
 #define RRR_FIO_CDREAD_OLD 0x0C017E66u
 
+/* jal CdReadSync: each routine's asking how many sectors are still to
+ * come, answered once after a read the core did */
+#define RRR_FIO_CDSYNC_OLD 0x0C017E5Eu
+
 static const patch_manager_write_t slus00214_fio_writes[] = {
    {0x8003C700u, JAL(RRR_FIO_CODE), RRR_FIO_CDREAD_OLD},
-   {0x8003C7C4u, JAL(RRR_FIO_CODE), RRR_FIO_CDREAD_OLD}
+   {0x8003C7C4u, JAL(RRR_FIO_CODE), RRR_FIO_CDREAD_OLD},
+   {0x8003C71Cu, JAL(RRR_FIO_CODE + 0x08), RRR_FIO_CDSYNC_OLD},
+   {0x8003C7D0u, JAL(RRR_FIO_CODE + 0x08), RRR_FIO_CDSYNC_OLD},
+   /* jal 0x8004deec: the drawing of the screen before a race, which
+    * the race is loaded in place of */
+   {0x8004DFDCu, JAL(RRR_FIO_CODE + 0x10), 0x0C0137BBu}
 };
 
 static const patch_manager_patch_t slus00214_patches[] = {

@@ -15,7 +15,7 @@ typedef unsigned char u8;
 
 static u32 rrr_test_state[12];
 static u32 rrr_test_port;
-static u32 rrr_test_reads, rrr_test_asks;
+static u32 rrr_test_reads, rrr_test_asks, rrr_test_races;
 static u32 rrr_test_lba, rrr_test_bytes, rrr_test_dest;
 static void rrr_test_port_write(u32 address);
 
@@ -24,6 +24,7 @@ static void rrr_test_port_write(u32 address);
 #define RRR_FIO_STATE rrr_test_state
 #define RRR_FIO_PORT_READ()   rrr_test_port
 #define RRR_FIO_PORT_WRITE(v) rrr_test_port_write(v)
+#define RRR_FIO_RACE_LOAD() (rrr_test_races++)
 #include "../../patch_manager/rrr/rrr_fio.c"
 
 static int rrr_failures;
@@ -127,6 +128,31 @@ int main(void)
          "with the core refusing the game reads as ever");
    RRR_CHECK(rrr_test_reads == 0, "and the core is not asked");
    RRR_CHECK(rrr_test_asks == 0, "and nothing is written to its port");
+
+   /* the game asking how many sectors are still to come: none, once,
+    * after a read the core did, and its own libcd's to answer after
+    * that and after every read the drive did */
+   rrr_reset();
+   rrr_loc(0, 8, 28);
+   RRR_CHECK(rrr_fio_sync() == 0, "with no read done the game's own wait answers");
+   RRR_CHECK(rrr_fio_read(16u, RRR_DEST, rrr_test_file) == 1u,
+         "a read the core does");
+   RRR_CHECK(rrr_fio_sync() == 1u, "is answered for: none to come");
+   RRR_CHECK(rrr_fio_sync() == 0, "once, and the game's own wait after it");
+   rrr_test_port = 0;
+   RRR_CHECK(rrr_fio_read(16u, RRR_DEST, rrr_test_file) == 0,
+         "a read left to the drive");
+   RRR_CHECK(rrr_fio_sync() == 0, "is the drive's to wait for");
+
+   /* the screen before a race: the race loaded in place of its drawing
+    * where the core reads, the game's own drawing where it does not */
+   rrr_reset();
+   rrr_test_races = 0;
+   RRR_CHECK(rrr_fio_screen() == 1u, "the race is loaded where the screen would be drawn");
+   RRR_CHECK(rrr_test_races == 1, "once");
+   rrr_test_port = 0;
+   RRR_CHECK(rrr_fio_screen() == 0, "with the core refusing the screen is drawn as ever");
+   RRR_CHECK(rrr_test_races == 1, "and nothing is loaded behind it");
 
    if (rrr_failures)
       printf("rrr_fio: %d FAILED\n", rrr_failures);

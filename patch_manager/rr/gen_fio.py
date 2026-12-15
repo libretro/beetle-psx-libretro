@@ -12,6 +12,8 @@ for line in open(sys.argv[2]):
 if len(code) % 4:
     sys.exit("code is not whole words")
 base = syms["rr_fio_entry_read"]
+if syms["rr_fio_entry_sync"] != base + 8:
+    sys.exit("rr_fio_entry_sync is not where the core's writes expect it")
 if syms["rr_fio"] < 0x80840000 or base + len(code) > 0x80850000:
     sys.exit("the code is outside 0x80840000..0x80850000")
 

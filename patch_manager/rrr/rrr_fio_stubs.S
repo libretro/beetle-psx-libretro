@@ -16,6 +16,16 @@
 rrr_fio_entry_read:
 	j	read
 	nop
+	/* in place of the routine's call of CdReadSync */
+	.globl rrr_fio_entry_sync
+rrr_fio_entry_sync:
+	j	sync
+	nop
+	/* in place of the drawing of the screen before a race */
+	.globl rrr_fio_entry_screen
+rrr_fio_entry_screen:
+	j	screen
+	nop
 
 	.text
 
@@ -44,3 +54,43 @@ read:
 done:
 	jr	$ra
 	li	$v0, 1
+
+	/* none to come after a read the core did; else the game's own
+	 * CdReadSync, which returns where this call would have */
+sync:
+	addiu	$sp, $sp, -32
+	sw	$ra, 16($sp)
+	sw	$a0, 20($sp)
+	jal	rrr_fio_sync
+	sw	$a1, 24($sp)
+	lw	$ra, 16($sp)
+	lw	$a0, 20($sp)
+	lw	$a1, 24($sp)
+	bnez	$v0, synced
+	addiu	$sp, $sp, 32
+	lui	$t0, %hi(RRRA_CDREADSYNC)
+	addiu	$t0, $t0, %lo(RRRA_CDREADSYNC)
+	jr	$t0
+	nop
+synced:
+	jr	$ra
+	move	$v0, $zero
+
+	/* the race loaded at once where the core reads; else the game's
+	 * own drawing of the screen, which returns where this call would
+	 * have */
+screen:
+	addiu	$sp, $sp, -24
+	sw	$ra, 16($sp)
+	jal	rrr_fio_screen
+	nop
+	lw	$ra, 16($sp)
+	bnez	$v0, loaded
+	addiu	$sp, $sp, 24
+	lui	$t0, %hi(RRRA_LOADING_DRAW)
+	addiu	$t0, $t0, %lo(RRRA_LOADING_DRAW)
+	jr	$t0
+	nop
+loaded:
+	jr	$ra
+	nop

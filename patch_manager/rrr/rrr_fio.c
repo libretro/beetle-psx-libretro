@@ -15,9 +15,11 @@
  * So the routines are left to run exactly as they are, and only the one
  * call that fetches the sectors is the core's: the game has already set
  * the position, the CdlFILE is still on its stack, and the core brings
- * those sectors in before the call returns. The wait that follows finds
- * nothing outstanding and ends, and everything else the routine does it
- * still does.
+ * those sectors in before the call returns. The routine's asking how
+ * many are still to come is answered too, once: libcd was never told of
+ * the read, and asked would find the read before it long past its time
+ * and start that one again through the drive, a sector to wait a second
+ * and more for. Everything else the routine does it still does.
  *
  * Where the core will not (no disc image of its own, a drive rather than
  * an image, the tray open, or the game's Fast I/O setting off), the
@@ -40,6 +42,16 @@ extern volatile u32 rrr_fio[12];
 /* PATCH_MANAGER_READ_PORT */
 #define RRR_FIO_PORT_READ()   (*(volatile u32 *)0x1F802078)
 #define RRR_FIO_PORT_WRITE(v) (*(volatile u32 *)0x1F802078 = (v))
+/* What the handler of the screen before a race does once it has shown
+ * that screen for two frames: the race's files, the mode that follows,
+ * and its count of frames left as that leaves it (one short here, the
+ * handler adding its one on the way out) */
+#define RRR_FIO_RACE_LOAD() \
+   do { \
+      (*(void (*)(void))RRRA_LOADING_LOAD)(); \
+      *(volatile unsigned short *)RRRA_LOADING_MODE  = 0x10; \
+      *(volatile unsigned short *)RRRA_LOADING_COUNT = 1; \
+   } while (0)
 #endif
 #ifndef RRR_FIO_PTR
 #define RRR_FIO_PTR u32
@@ -85,5 +97,38 @@ u32 rrr_fio_read(u32 sectors, u32 dest, const u8 *loc)
    RRR_FIO_REQ[2] = dest;
    RRR_FIO_REQ[3] = 0;
    RRR_FIO_PORT_WRITE((u32)(RRR_FIO_PTR)RRR_FIO_REQ);
-   return RRR_FIO_REQ[3] ? 1u : 0u;
+   if (!RRR_FIO_REQ[3])
+      return 0;
+   /* the wait that follows is answered here, once */
+   RRR_FIO_STATE[1] = 1;
+   return 1u;
+}
+
+/* The game asking how many sectors are still to come, after the call
+ * above: 1 where that read was the core's, and the answer is none; 0
+ * where the game's own CdReadSync must answer, as for every read the
+ * drive did. libcd knows nothing of a read the core did: asked, it
+ * would find the read before it long past its time and start that one
+ * again through the drive. */
+u32 rrr_fio_sync(void)
+{
+   if (!RRR_FIO_STATE[1])
+      return 0;
+   RRR_FIO_STATE[1] = 0;
+   return 1u;
+}
+
+/* The screen put up before a race, called where its handler would draw
+ * it. The game shows it for two frames before it loads so that there is
+ * something to look at while the drive works. Where the core brings the
+ * files in there is nothing to wait for: the race is loaded here, in
+ * the frame the screen would first have been drawn, and the screen
+ * never is. 1 where that was done; 0 where the game's own drawing must
+ * run, as on a real disc or with the tray open. */
+u32 rrr_fio_screen(void)
+{
+   if (!RRR_FIO_PORT_READ())
+      return 0;
+   RRR_FIO_RACE_LOAD();
+   return 1u;
 }

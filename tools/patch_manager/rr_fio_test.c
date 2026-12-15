@@ -128,6 +128,21 @@ int main(void)
    RR_CHECK(rr_test_reads == 0, "and the core is not asked");
    RR_CHECK(rr_test_asks == 0, "and nothing is written to its port");
 
+   /* the game asking how many sectors are still to come: none, once,
+    * after a read the core did, and its own libcd's to answer after
+    * that and after every read the drive did */
+   rr_reset();
+   rr_loc(0, 8, 28);
+   RR_CHECK(rr_fio_sync() == 0, "with no read done the game's own wait answers");
+   RR_CHECK(rr_fio_read(16u, RR_DEST, rr_test_file) == 1u,
+         "a read the core does");
+   RR_CHECK(rr_fio_sync() == 1u, "is answered for: none to come");
+   RR_CHECK(rr_fio_sync() == 0, "once, and the game's own wait after it");
+   rr_test_port = 0;
+   RR_CHECK(rr_fio_read(16u, RR_DEST, rr_test_file) == 0,
+         "a read left to the drive");
+   RR_CHECK(rr_fio_sync() == 0, "is the drive's to wait for");
+
    if (rr_failures)
       printf("rr_fio: %d FAILED\n", rr_failures);
    else

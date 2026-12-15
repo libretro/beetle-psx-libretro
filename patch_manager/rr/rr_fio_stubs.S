@@ -16,6 +16,11 @@
 rr_fio_entry_read:
 	j	read
 	nop
+	/* in place of the routine's call of CdReadSync */
+	.globl rr_fio_entry_sync
+rr_fio_entry_sync:
+	j	sync
+	nop
 
 	.text
 
@@ -42,3 +47,24 @@ read:
 done:
 	jr	$ra
 	li	$v0, 1
+
+	/* none to come after a read the core did; else the game's own
+	 * CdReadSync, which returns where this call would have */
+sync:
+	addiu	$sp, $sp, -32
+	sw	$ra, 16($sp)
+	sw	$a0, 20($sp)
+	jal	rr_fio_sync
+	sw	$a1, 24($sp)
+	lw	$ra, 16($sp)
+	lw	$a0, 20($sp)
+	lw	$a1, 24($sp)
+	bnez	$v0, synced
+	addiu	$sp, $sp, 32
+	lui	$t0, %hi(RRA_CDREADSYNC)
+	addiu	$t0, $t0, %lo(RRA_CDREADSYNC)
+	jr	$t0
+	nop
+synced:
+	jr	$ra
+	move	$v0, $zero

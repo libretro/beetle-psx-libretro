@@ -12,9 +12,11 @@
  * So the routine is left to run exactly as it is, and only the one call
  * that fetches the sectors is the core's: the game has already set the
  * position, the file is still pointed at by s1, and the core brings
- * those sectors in before the call returns. The wait that follows finds
- * nothing outstanding and ends, and everything else the routine does it
- * still does.
+ * those sectors in before the call returns. The routine's asking how
+ * many are still to come is answered too, once: libcd was never told of
+ * the read, and asked would find the read before it long past its time
+ * and start that one again through the drive. Everything else the
+ * routine does it still does.
  *
  * Where the core will not (no disc image of its own, a drive rather
  * than an image, the tray open, or the game's Fast I/O setting off),
@@ -83,5 +85,23 @@ u32 rr_fio_read(u32 sectors, u32 dest, const u8 *loc)
    RR_FIO_REQ[2] = dest;
    RR_FIO_REQ[3] = 0;
    RR_FIO_PORT_WRITE((u32)(RR_FIO_PTR)RR_FIO_REQ);
-   return RR_FIO_REQ[3] ? 1u : 0u;
+   if (!RR_FIO_REQ[3])
+      return 0;
+   /* the wait that follows is answered here, once */
+   RR_FIO_STATE[1] = 1;
+   return 1u;
+}
+
+/* The game asking how many sectors are still to come, after the call
+ * above: 1 where that read was the core's, and the answer is none; 0
+ * where the game's own CdReadSync must answer, as for every read the
+ * drive did. libcd knows nothing of a read the core did: asked, it
+ * would find the read before it long past its time and start that one
+ * again through the drive. */
+u32 rr_fio_sync(void)
+{
+   if (!RR_FIO_STATE[1])
+      return 0;
+   RR_FIO_STATE[1] = 0;
+   return 1u;
 }

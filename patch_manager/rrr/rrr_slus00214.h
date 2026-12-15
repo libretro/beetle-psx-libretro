@@ -133,3 +133,21 @@
  * else they do they still do: what they draw, the frames they wait for,
  * the position they set and the wait that follows. */
 #define RRRA_CDREAD          0x8005f998
+
+/* The routine the loading asks how many sectors are still to come with
+ * (CdReadSync). After a read the core did, it is answered for once by
+ * rrr_fio.c: libcd was never told of that read, so its own answer would
+ * be that the read before it has timed out, and it would start that one
+ * again through the drive */
+#define RRRA_CDREADSYNC       0x8005f978
+
+/* The screen put up before a race while the drive loads it ("NOW
+ * LOADING" over the car). Its handler (0x8004dfc4) draws it for two of
+ * its frames (RRRA_LOADING_DRAW, counted at RRRA_LOADING_COUNT), then
+ * loads the race's files (RRRA_LOADING_LOAD) and names the mode that
+ * follows (0x10 at RRRA_LOADING_MODE). rrr_fio.c is called in place of
+ * the drawing */
+#define RRRA_LOADING_DRAW    0x8004deec
+#define RRRA_LOADING_LOAD    0x8002db20
+#define RRRA_LOADING_COUNT   0x801e6454
+#define RRRA_LOADING_MODE    0x801dd0bc

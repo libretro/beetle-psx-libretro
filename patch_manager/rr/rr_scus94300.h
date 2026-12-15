@@ -180,3 +180,10 @@
  * else it does it still does: the game it plays while it loads, drawn
  * and stepped by it, the position it sets and the wait that follows */
 #define RRA_CDREAD           0x8004a7c8
+
+/* The routine the loading asks how many sectors are still to come with
+ * (CdReadSync). After a read the core did, it is answered for once by
+ * rr_fio.c: libcd was never told of that read, so its own answer would
+ * be that the read before it has timed out, and it would start that one
+ * again through the drive */
+#define RRA_CDREADSYNC       0x8004a7a8

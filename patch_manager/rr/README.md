@@ -36,8 +36,11 @@ and its position has just been given to the drive; the code turns it
 into the sector the drive counts (minute and second times seventy-five,
 plus the sector, less the hundred and fifty the drive counts from), asks
 the core for the sectors (PATCH_MANAGER_READ_PORT), and answers 1 as
-`CdRead` does. The wait that follows finds nothing outstanding and ends
-after one pass. Where the core will not read, the game's own `CdRead`
+`CdRead` does. The routine's next call, `CdReadSync` at 0x8003292C
+(`jal 0x8004a7a8`), is answered by the same code, once, with none to
+come: libcd was never told of the read, and asked would find the read
+before it past its deadline and start that one again through the
+drive. Where the core will not read, the game's own `CdRead`
 runs in its place and returns where the call would have.
 
 The whole routine must run: a version of this that went in at its first
