@@ -1461,6 +1461,20 @@ BURNING_ROAD_WAITS(us, US)
 BURNING_ROAD_WAITS(eu, EU)
 BURNING_ROAD_WAITS(jp, JP)
 
+#define BR_GFX_INFO \
+   "Draws the track twice as far, so less of it appears from nowhere " \
+   "ahead. What the game draws nearer is left as it is."
+
+/* The GPU draws the far track's faces in the game's own picture, in its
+ * drawing time (their list in patch memory takes no DMA time: dma.c). At
+ * the GPU's own clock that can make a tick late and the race goes
+ * otherwise; at 4x a race goes as it goes without them at 4x */
+#define BR_GFX_GPU_SHIFT 2
+
+static const patch_manager_value_t burning_road_gfx_values[] = {
+   {"enabled", "ON", 1, 0, 0, 0, BR_GFX_GPU_SHIFT, 0, 0}
+};
+
 #define BR_FPS_INFO \
    "Presents races at up to 120 fps with the game's own timing kept: " \
    "pictures between the game's ticks are drawn by its own routines."
@@ -1567,6 +1581,30 @@ static const patch_manager_patch_t burning_road_##v##_patches[] = { \
       NULL, 0, \
       NULL, 0, \
       /* the track's routines are loaded with the game executable */ \
+      {BURNING_ROAD_##V##_READY, 0x04000000u} \
+   }, \
+   { \
+      BEETLE_OPT(patch_burning_road_gfx), \
+      "Graphics Enhancements", \
+      BR_GFX_INFO, \
+      burning_road_gfx_values, \
+      burning_road_##v##_gfx_writes, \
+      burning_road_##v##_gfx_code, \
+      BURNING_ROAD_GFX_CODE, \
+      BURNING_ROAD_GFX_STATE, \
+      BURNING_ROAD_GFX_STATE + 4, \
+      NULL, 0, \
+      COUNT(burning_road_##v##_gfx_code), \
+      BURNING_ROAD_GFX_STATE_WORDS, \
+      COUNT(burning_road_gfx_values), \
+      COUNT(burning_road_##v##_gfx_writes), \
+      NULL, 0, 0, \
+      0, \
+      NULL, 0, \
+      NULL, \
+      NULL, 0, \
+      NULL, 0, \
+      /* the race's loop is in the game's executable */ \
       {BURNING_ROAD_##V##_READY, 0x04000000u} \
    }, \
    { \
@@ -1824,15 +1862,41 @@ static void pm_free_add(uint32_t lo, unsigned words)
    }
 }
 
+/* The CPU takes few ranges (CPU_FREE_RANGES): the code in patch memory,
+ * all of it a patch's, is one range from the first to the end of the
+ * last, which no game code is in; code elsewhere (code2 in the game's
+ * memory) a range each */
 unsigned patch_manager_free_ranges(uint32_t *lo, uint32_t *len, unsigned max)
 {
-   unsigned i;
-   for (i = 0; i < pm_free_n && i < max; i++)
+   unsigned i, n = 0;
+   uint32_t mem_lo = 0, mem_end = 0;
+   int mem = -1;
+   for (i = 0; i < pm_free_n; i++)
    {
-      lo[i]  = pm_free_lo[i];
-      len[i] = pm_free_len[i];
+      uint32_t at = pm_free_lo[i] & 0x1FFFFFFFu;
+      if (at >= PATCH_MANAGER_MEM_BASE
+            && at - PATCH_MANAGER_MEM_BASE < PATCH_MANAGER_MEM_SIZE)
+      {
+         if (mem < 0 || pm_free_lo[i] < mem_lo)
+            mem_lo = pm_free_lo[i];
+         if (mem < 0 || pm_free_lo[i] + pm_free_len[i] > mem_end)
+            mem_end = pm_free_lo[i] + pm_free_len[i];
+         if (mem < 0 && n < max)
+            mem = (int)n++;
+      }
+      else if (n < max)
+      {
+         lo[n]  = pm_free_lo[i];
+         len[n] = pm_free_len[i];
+         n++;
+      }
    }
-   return i;
+   if (mem >= 0)
+   {
+      lo[mem]  = mem_lo;
+      len[mem] = mem_end - mem_lo;
+   }
+   return n;
 }
 
 static int pm_word_of(const patch_manager_write_t *writes, unsigned n,

@@ -600,7 +600,11 @@ static INLINE void RunChannel(int32_t timestamp, int32_t clocks, int ch)
                DMACH[ch].WordCounter = header >> 24;
                DMACH[ch].BaseAddr = header & 0xFFFFFF;
 
-               if(DMACH[ch].WordCounter)
+               /* A patch's own list in patch memory takes none of the
+                * console's time (patch_manager.h): its headers cost nothing */
+               if(MDFN_UNLIKELY(PATCH_MEM_HAS(DMACH[ch].CurAddr - 4)))
+                  ;
+               else if(DMACH[ch].WordCounter)
                   DMACH[ch].ClockCounter -= 15;
                else
                   DMACH[ch].ClockCounter -= 10;
@@ -633,6 +637,9 @@ static INLINE void RunChannel(int32_t timestamp, int32_t clocks, int ch)
          {
             uint32_t vtmp;
             uint32_t voffs = 0;
+            /* nor do its words */
+            const int32_t patch_clock = (MDFN_UNLIKELY(DMACH[ch].CurAddr & 0x800000)
+                  && PATCH_MEM_HAS(DMACH[ch].CurAddr)) ? DMACH[ch].ClockCounter : INT32_MIN;
 
             if(MDFN_UNLIKELY(DMACH[ch].CurAddr & 0x800000)
                   && !PATCH_MEM_HAS(DMACH[ch].CurAddr))
@@ -689,6 +696,8 @@ static INLINE void RunChannel(int32_t timestamp, int32_t clocks, int ch)
 #endif
                inv_count++;
             }
+            if(patch_clock != INT32_MIN)
+               DMACH[ch].ClockCounter = patch_clock + 1;
          }
 
          if(CRModeCache & 0x2)

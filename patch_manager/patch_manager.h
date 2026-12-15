@@ -157,7 +157,8 @@ RETRO_BEGIN_DECLS
  * write there, so a patch's code and what it keeps are safe from it: the
  * code runs from it (jal from the game's own words reaches it), it is
  * read and written like RAM, and the GPU's and ordering-table DMA reach
- * it (a linked list may lie there). Savestates keep it. New patches put
+ * it (a linked list may lie there; the DMA takes no time for its words
+ * there, as it takes none for a patch's code). Savestates keep it. New patches put
  * their code and state here; the game's memory is only written at the
  * words in writes. */
 #define PATCH_MANAGER_MEM_BASE 0x00800000u

@@ -33,6 +33,42 @@ FPS_REGS = 0x80848000
 FPS_STATE = 0x80830000
 FPS_STACK_TOP = 0x80860000
 FPS_TICK_LINES = 525
+# Graphics Enhancements in patch memory: its state (zeroed when it is put
+# in; param at +4), the words its entries keep, the copy of the game's
+# block drawer, the far tables, the stack (its top), the code, the ring
+GFX_STATE = 0x80860000
+GFX_STATE_WORDS = 256
+GFX_KEEP = 0x80860400
+GFX_COPY = 0x80861000
+GFX_FAR = 0x80864000
+# buckets of a far table, which has its end's tag before them: 1024 words
+GFX_FAR_N = 1023
+GFX_STACK_TOP = 0x80870000
+GFX_CODE = 0x80870000
+GFX_RING = 0x80880000
+GFX_RING_BYTES = 0x70000
+GFX_BLOCK_MOST = 0x8000
+# the game's last bucket of its own (5743) less one: a face the game's
+# rounding puts in it is drawn twice rather than not at all
+GFX_NEAR = 5742
+# the drawer's six depth sites (sra v0, v0, 1 for a triangle's AVSZ3, 5
+# for a quad's sum of SZ) and, 12 bytes on, each test of the bucket
+# (sltiu v0, v0, 5743); the primitive cursor's lui; lw t3 and lui at;
+# sw t3; the same offsets in every version
+GFX_DEPTH = ((0x28c, 1), (0x420, 5), (0x914, 1), (0xd94, 1), (0x12a4, 5), (0x1828, 5))
+GFX_CURSOR = (0xe4, 0x20c0)
+GFX_LD = '''SECTIONS
+{
+  . = 0x%08x;
+  .text : { *(.text.entry) *(.text*) *(.rodata*) *(.data*) *(.sdata*) *(.bss*) *(.sbss*) }
+  br_gfx = 0x%08x;
+  br_gfx_cur_f = br_gfx + 8;
+  br_gfx_keep = 0x%08x;
+  br_gfx_stack_top = 0x%08x;
+  ASSERT(. <= 0x%08x, "Graphics Enhancements' code runs into its ring")
+  /DISCARD/ : { *(.reginfo) *(.MIPS.abiflags) *(.pdr) *(.comment) *(.gnu.attributes) }
+}
+''' % (GFX_CODE, GFX_STATE, GFX_KEEP, GFX_STACK_TOP, GFX_RING)
 FPS_LD = '''SECTIONS
 {
   . = 0x%08x;
@@ -80,6 +116,19 @@ VERSIONS = {
         'fastio_xor_call': 0x80012c7c,
         'fastio_track': 0x8001fae0,
         'fastio_track_calls': (0x8003b1e4, 0x8003bd64, 0x8003c658),
+        # Graphics Enhancements: the track's block drawer, the race's call after
+        # the track's drawing (its site and the routine), what the drawer and
+        # its tests read and write (gfx_globals checks each against the code)
+        'gfx': {
+            'drawer': 0x80020464, 'drawer_end': 0x80022560, 'site': 0x80041104,
+            'next': 0x8003f1bc, 'vec_ptr': 0x8005aa3c, 'xyz': 0x800c80e0,
+            'cursor': 0x8005a848, 'ot_ptr': 0x8005a96c, 'block_table': 0x8005aa44,
+            'block_base': 0x8005a85c, 'view_rot': 0x800c54e0, 'struct_a': 0x8005aab0,
+            'word_a': 0x8005ae7c, 'word_b': 0x8005ae80, 'yaw': 0x800b849c,
+            'struct_b': 0x8005aa1c, 'cam_x': 0x800c54c8, 'cam_z': 0x800c54d0,
+            'zmin': 0x8005aa24, 'zmax': 0x8005aa30, 'cell_z': 0x8005aa38,
+            'grid_w': 0x8005a7f8, 'cell_lists': 0x8005aaac, 'lists': 0x8005a934,
+        },
         'fastio_spu_write': 0x8004e214,
         'fastio_spu_mode': 0x80059c60,
         'fastio_spu_addr': 0x80059c44,
@@ -220,6 +269,19 @@ VERSIONS = {
         'fastio_xor_call': 0x80012c14,
         'fastio_track': 0x8001fbfc,
         'fastio_track_calls': (0x8003b064, 0x8003bbe4, 0x8003c4d8),
+        # Graphics Enhancements: the track's block drawer, the race's call after
+        # the track's drawing (its site and the routine), what the drawer and
+        # its tests read and write (gfx_globals checks each against the code)
+        'gfx': {
+            'drawer': 0x80020580, 'drawer_end': 0x8002267c, 'site': 0x80040f08,
+            'next': 0x8003efc0, 'vec_ptr': 0x8005a7fc, 'xyz': 0x800c7ea0,
+            'cursor': 0x8005a608, 'ot_ptr': 0x8005a72c, 'block_table': 0x8005a804,
+            'block_base': 0x8005a61c, 'view_rot': 0x800c52a0, 'struct_a': 0x8005a870,
+            'word_a': 0x8005ac3c, 'word_b': 0x8005ac40, 'yaw': 0x800b825c,
+            'struct_b': 0x8005a7dc, 'cam_x': 0x800c5288, 'cam_z': 0x800c5290,
+            'zmin': 0x8005a7e4, 'zmax': 0x8005a7f0, 'cell_z': 0x8005a7f8,
+            'grid_w': 0x8005a5b8, 'cell_lists': 0x8005a86c, 'lists': 0x8005a6f4,
+        },
         'fastio_spu_write': 0x8004dff8,
         'fastio_spu_mode': 0x80059a28,
         'fastio_spu_addr': 0x80059a0c,
@@ -360,6 +422,19 @@ VERSIONS = {
         'fastio_xor_call': 0x80012bb8,
         'fastio_track': 0x8001fad8,
         'fastio_track_calls': (0x8003bc30, 0x8003c7b0, 0x8003d0a4),
+        # Graphics Enhancements: the track's block drawer, the race's call after
+        # the track's drawing (its site and the routine), what the drawer and
+        # its tests read and write (gfx_globals checks each against the code)
+        'gfx': {
+            'drawer': 0x80020458, 'drawer_end': 0x80022554, 'site': 0x80041f78,
+            'next': 0x8003fc08, 'vec_ptr': 0x8005c0ac, 'xyz': 0x800c9750,
+            'cursor': 0x8005beb0, 'ot_ptr': 0x8005bfd4, 'block_table': 0x8005c0b4,
+            'block_base': 0x8005bec4, 'view_rot': 0x800c6b50, 'struct_a': 0x8005c120,
+            'word_a': 0x8005c4ec, 'word_b': 0x8005c4f0, 'yaw': 0x800b9b0c,
+            'struct_b': 0x8005c08c, 'cam_x': 0x800c6b38, 'cam_z': 0x800c6b40,
+            'zmin': 0x8005c094, 'zmax': 0x8005c0a0, 'cell_z': 0x8005c0a8,
+            'grid_w': 0x8005be60, 'cell_lists': 0x8005c11c, 'lists': 0x8005bf9c,
+        },
         'fastio_spu_write': 0x8004f864,
         'fastio_spu_mode': 0x8005b274,
         'fastio_spu_addr': 0x8005b258,
@@ -637,6 +712,111 @@ def build_fps(tool, defs, tmp):
     return [w[0] for w in struct.iter_unpack('<I', data)], symbols
 
 
+def gfx_globals(word_at, v, draw2):
+    """What Graphics Enhancements reads from each place in the game's
+    code (gfx.c's BR_GFX_*), found from the words that name it"""
+    def s16(x):
+        return x - 0x10000 if x & 0x8000 else x
+
+    def pair(pc):
+        hi, lo = word_at(pc), word_at(pc + 4)
+        assert hi >> 26 == 0x0f, hex(pc)
+        return ((hi & 0xffff) << 16) + s16(lo & 0xffff) & 0xffffffff
+
+    def target(pc):
+        w = word_at(pc)
+        assert w >> 26 == 3, hex(pc)
+        return 0x80000000 | (w & 0x03ffffff) << 2
+
+    g = v['gfx']
+    dr = g['drawer']
+    assert target(draw2 + 0x150) == dr
+    assert word_at(g['drawer_end'] - 8) == 0x03e00008
+    cull, frustum = target(dr + 0x58), target(dr + 0x94)
+    found = {'vec_ptr': pair(dr + 0x60), 'xyz': pair(dr + 0xac),
+             'cursor': pair(dr + GFX_CURSOR[0]), 'ot_ptr': pair(dr + 0xf0),
+             'block_table': pair(dr + 0x8), 'block_base': pair(dr + 0x44),
+             'view_rot': pair(dr + 0xdc), 'struct_a': pair(dr + 0x138),
+             'word_a': pair(dr + 0x198), 'word_b': pair(dr + 0x1a8),
+             'yaw': pair(cull + 0x2c), 'cam_x': pair(cull + 0xc), 'cam_z': pair(cull + 0x34),
+             'struct_b': pair(frustum + 0x4),
+             'zmin': pair(draw2 + 0x4c), 'zmax': pair(draw2 + 0x68),
+             'cell_z': pair(draw2 + 0xbc), 'grid_w': pair(draw2 + 0xf4),
+             'cell_lists': pair(draw2 + 0x104), 'lists': pair(draw2 + 0x158)}
+    assert pair(dr + GFX_CURSOR[1]) == found['cursor']
+    for name, address in found.items():
+        assert g[name] == address, (name, hex(g[name]), hex(address))
+    for off, shift in GFX_DEPTH:
+        assert word_at(dr + off) == 0x00021003 | shift << 6, hex(dr + off)
+        assert word_at(dr + off + 4) == 0xafa20358, hex(dr + off + 4)
+        assert word_at(dr + off + 12) == 0x2c42166f, hex(dr + off + 12)
+    # the site: the jal of the routine after the track's drawing
+    assert word_at(g['site'] - 8) == jal(draw2)
+    assert word_at(g['site']) == jal(g['next'])
+
+
+def build_gfx(tool, tmp, v, draw2, watch):
+    """gfx.S and gfx.c for one version: the code, and the site's write"""
+    g = v['gfx']
+    dr = g['drawer']
+    defs = {'BR_GFX_DRAWER': dr, 'BR_GFX_DRAWER_END': g['drawer_end'],
+            'BR_GFX_SITE': g['site'], 'BR_GFX_NEXT': g['next'],
+            'BR_GFX_NEAR': GFX_NEAR, 'BR_GFX_FAR_N': GFX_FAR_N, 'BR_GFX_FAR': GFX_FAR,
+            'BR_GFX_COPY': GFX_COPY, 'BR_GFX_RING': GFX_RING,
+            'BR_GFX_RING_BYTES': GFX_RING_BYTES, 'BR_GFX_BLOCK_MOST': GFX_BLOCK_MOST,
+            'BR_GFX_WATCH_N': len(watch), 'BR_GFX_OT_FIRST': v['defs']['BR_OT_FIRST'],
+            # the block's place and what 0x8001808c makes of it: the
+            # drawer's copy at xyz, the rotated place at xyz + 56
+            'BR_GFX_XYZ': g['xyz'] - 8, 'BR_GFX_XYZ_WORDS': 20}
+    for name in ('vec_ptr', 'ot_ptr', 'block_table', 'block_base', 'view_rot',
+                 'struct_a', 'struct_b', 'word_a', 'word_b', 'yaw', 'cam_x', 'cam_z',
+                 'zmin', 'zmax', 'cell_z', 'grid_w', 'cell_lists', 'lists'):
+        defs['BR_GFX_' + name.upper()] = g[name]
+    sites = Path(tmp) / 'gfx_sites.h'
+    rows = ['static const u16 br_gfx_cursor_at[2] = {%s};'
+            % ', '.join(str(off // 4) for off in GFX_CURSOR),
+            'static const u16 br_gfx_depth_at[6] = {%s};'
+            % ', '.join(str(off // 4) for off, _ in GFX_DEPTH),
+            'static const u16 br_gfx_depth_shift[6] = {%s};'
+            % ', '.join(str(shift) for _, shift in GFX_DEPTH),
+            'static const u16 br_gfx_test_at[6] = {%s};'
+            % ', '.join(str((off + 12) // 4) for off, _ in GFX_DEPTH),
+            'static const u16 br_gfx_watch_at[%d] = {%s};'
+            % (len(watch), ', '.join(str((pc - dr) // 4) for pc in watch))]
+    sites.write_text('\n'.join(rows) + '\n')
+    cflags = ['-Os', '-march=r3000', '-mabi=32', '-msoft-float', '-mno-abicalls', '-fno-pic',
+              '-G0', '-ffreestanding', '-fno-builtin', '-fno-unwind-tables',
+              '-fno-asynchronous-unwind-tables', '-fno-strict-aliasing', '-Wall', '-Wextra',
+              '-Werror', '-I', str(tmp)]
+    objs = []
+    for suffix in ('.S', '.c'):
+        obj = str(Path(tmp) / ('gfx' + suffix + '.o'))
+        u = 'u' if suffix == '.c' else ''
+        tool('gcc', *cflags, *[f'-D{k}=0x{a:08x}{u}' for k, a in sorted(defs.items())],
+             '-c', ROOT / ('gfx' + suffix), '-o', obj)
+        objs.append(obj)
+    ld = Path(tmp) / 'gfx.ld'
+    ld.write_text(GFX_LD)
+    elf = str(Path(tmp) / 'gfx.elf')
+    binary = Path(tmp) / 'gfx.bin'
+    tool('ld', '-T', str(ld), '-e', 'br_gfx_entry_race', *objs, '-o', elf)
+    tool('objcopy', '-O', 'binary', '-j', '.text', elf, binary)
+    syms = tool('nm', '-S', '--defined-only', elf, capture_output=True, text=True).stdout
+    symbols, end = {}, GFX_CODE
+    for row in syms.splitlines():
+        f = row.split()
+        if len(f) >= 3 and f[-2] in 'tT':
+            symbols[f[-1]] = int(f[0], 16)
+            if len(f) == 4:
+                end = max(end, int(f[0], 16) + int(f[1], 16))
+    assert symbols['br_gfx_entry_race'] == GFX_CODE
+    assert symbols['br_gfx_entry_fps'] == GFX_CODE + 8
+    data = binary.read_bytes()
+    data = data[:max(end - GFX_CODE, len(data.rstrip(b'\0')) + 3 & ~3)]
+    words = [w[0] for w in struct.iter_unpack('<I', data)]
+    return words, [(g['site'], jal(GFX_CODE), jal(g['next']))]
+
+
 def build_geometry(tool, tmp):
     """geometry.S, the same for every version."""
     obj = str(Path(tmp) / 'geometry.o')
@@ -770,13 +950,16 @@ def main():
             found = word_at(version, pc)
             assert found == word, (version, hex(pc), hex(found), hex(word))
 
-    lines = ['/* Generated by generate.py from widescreen.c, save_overwrite.c, fastio.S, geometry.S, fps.S and fps.c. */', '',
+    lines = ['/* Generated by generate.py from widescreen.c, save_overwrite.c, fastio.S, geometry.S, fps.S, fps.c, gfx.S and gfx.c. */', '',
              f'#define BURNING_ROAD_FPS_CODE 0x{FPS_CODE:08x}u',
              f'#define BURNING_ROAD_FPS_STATE 0x{FPS_STATE:08x}u', '']
     with TemporaryDirectory(prefix='burning-road-mips-') as tmp:
         gwords, gsyms = build_geometry(tool, tmp)
     lines += [f'#define BURNING_ROAD_FASTIO_REQUEST 0x{FASTIO_REQUEST:08x}u',
               f'#define BURNING_ROAD_FASTIO_CODE 0x{FASTIO_CODE:08x}u', '']
+    lines += [f'#define BURNING_ROAD_GFX_STATE 0x{GFX_STATE:08x}u',
+              f'#define BURNING_ROAD_GFX_STATE_WORDS {GFX_STATE_WORDS}u',
+              f'#define BURNING_ROAD_GFX_CODE 0x{GFX_CODE:08x}u', '']
     lines += [f'#define BURNING_ROAD_GEOMETRY_PARAM 0x{GEOMETRY_PARAM:08x}u',
               f'#define BURNING_ROAD_GEOMETRY_CODE 0x{GEOMETRY_CODE:08x}u', '']
     lines += array('burning_road_geometry_code', gwords)
@@ -805,7 +988,11 @@ def main():
                    'BR_SUBMIT_SITE': v['race'][2], 'BR_WIDE_STATE': 0x80820000,
                    'BR_RACE_BEGIN': v['defs']['BR_RACE_BEGIN'],
                    'BR_DRAW_OT': v['defs']['BR_DRAW_OT'],
-                   'BR_QUALIFY_TEXT': v['defs']['BR_QUALIFY_TEXT']})
+                   'BR_QUALIFY_TEXT': v['defs']['BR_QUALIFY_TEXT'],
+                   # Graphics Enhancements' site, its jal when the patch is
+                   # in, and its entry for the pictures between ticks
+                   'BR_GFX_SITE': v['gfx']['site'], 'BR_GFX_JAL': jal(GFX_CODE),
+                   'BR_GFX_FPS': GFX_CODE + 8})
         check(version, fd['BR_SYNC_SITE'], jal(fd['BR_DRAWSYNC']))
         check(version, fd['BR_COUNT_SITE'], jal(fd['BR_COUNT_DIGIT']))
         time_sites = (fd.pop('BR_TIME_SITE_TENS'), fd.pop('BR_TIME_SITE_ONES'))
@@ -842,6 +1029,19 @@ def main():
             check(version, pc, ROAD_OLD)
             road.append((pc, ROAD_NEW, ROAD_OLD))
         lines += writes(prefix + '_road_writes', road)
+        gfx = v['gfx']
+        if version in exes:
+            gfx_globals(lambda pc: word_at(version, pc), v, v['fps']['BR_TICK_DRAW2'])
+        # the drawer's words the other patches write: the copy is made again
+        # when one of them changes
+        watch = sorted(pc for pc, _, _ in geometry + road
+                       if gfx['drawer'] <= pc < gfx['drawer_end'])
+        with TemporaryDirectory(prefix='burning-road-mips-') as tmp:
+            gfx_words, gfx_rows = build_gfx(tool, tmp, v, v['fps']['BR_TICK_DRAW2'], watch)
+        for pc, _, old in gfx_rows:
+            check(version, pc, old)
+        lines += array(prefix + '_gfx_code', gfx_words)
+        lines += writes(prefix + '_gfx_writes', gfx_rows)
         for stem, address, entry, hooks in (
                 ('widescreen', WIDESCREEN_CODE, 'race_begin', widescreen_hooks(v)),
                 ('save_overwrite', SAVE_OVERWRITE_CODE, 'write_save_block', card_hooks(v))):

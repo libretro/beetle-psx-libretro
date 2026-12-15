@@ -518,6 +518,14 @@ static const patch_manager_patch_t *patch_named(
    return NULL;
 }
 
+/* A free range (patch_manager_free_ranges: the code in patch memory is one
+ * range) that holds a patch's code */
+static int covers(uint32_t lo, uint32_t len, const patch_manager_patch_t *p)
+{
+   return lo <= p->code_address
+         && p->code_address + 4 * p->code_words <= lo + len;
+}
+
 static void patch_memory_test(uint8_t *ram, const patch_manager_game_t *game)
 {
    const patch_manager_patch_t *road = patch_named(game, "_road");
@@ -550,7 +558,8 @@ static void patch_memory_test(uint8_t *ram, const patch_manager_game_t *game)
    check(patch_manager_widescreen_scale && frame(ram)
          && sites_are(ram, wide, 1) && sites_are(ram, save, 1)
          && code_is(ram, wide) && code_is(ram, save)
-         && patch_manager_free_ranges(lo, len, 2) == 2,
+         && patch_manager_free_ranges(lo, len, 2) == 1
+         && covers(lo[0], len[0], wide) && covers(lo[0], len[0], save),
          "mapping memory installs both patches at their requested settings");
    wr32(ram, wide->state_address, 1);
    check(patch_manager_widescreen_project(), "the race is drawing wide");

@@ -570,6 +570,9 @@ static void br_draw_tick(void)
    br_draw_cars();
    br_draw_objects();
    GAME(BR_TICK_DRAW2, 0, 0, 0, 0);
+   /* Graphics Enhancements' far track, where it is in */
+   if (V32(BR_GFX_SITE) == BR_GFX_JAL)
+      GAME(BR_GFX_FPS, 0, 0, 0, 0);
    GAME(BR_TICK_DRAW3, 0, 0, 0, 0);
    if (mode == 0)
       GAME(BR_VIEW0, 0, 0, 0, 0);

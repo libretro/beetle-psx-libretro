@@ -21,6 +21,8 @@ reworked (see below).
 - `fastio.S`: Fast I/O's guest code, built per version (see Fast I/O).
 - `geometry.S`: Geometry Correction's guest code, the same for every
   version (see Geometry Correction).
+- `gfx.S`, `gfx.c`: Graphics Enhancements' guest code, built per version
+  (see Graphics Enhancements).
 - `camera.h`: FPS Unlock's view between ticks, plain C that `fps.c`
   includes and `tools/patch_manager/br_camera_test.c` checks on the
   host (see "The view without its steps").
@@ -745,6 +747,110 @@ Europe, with the read alone, through its demo race and back. With the core made 
 every request (as it does for a real disc), the option on and its
 words in, the same race loads from the drive in the drive's own time,
 less the copy's 40 frames, and with its loading screen.
+
+## Graphics Enhancements
+
+ON draws the track twice as far, on every version. Nearer than the game's
+own distance nothing changes.
+
+How the game draws its track (USA addresses; `generate.py` has every
+version's under `gfx`):
+
+- The track is a set of blocks: a record of faces each, its place at +12
+  and +16 and its radius at +20, found through the block table
+  (`0x8005aa44`) and its base (`0x8005a85c`).
+- The ground is cut into cells (about 10,816 by 7,088 units). Each cell
+  lists the blocks seen from it (`0x8005aaac`, `0x8005a934`), out to about
+  48,000 units.
+- `0x800202d8` draws the camera's cell's list, a block at a time, with
+  `0x80020464`. That routine leaves out a block whose centre, less its
+  radius, is more than 48,000 units ahead (`0x80020170` takes the depth
+  with the level heading's matrix, `0x800b849c`). It also leaves out a
+  face past bucket 5,743 of the 0x1770-entry ordering table, an average
+  depth of about 46,000: the GTE's depth is 16 bits, and the table ends
+  there.
+
+What the patch does. The race's loop calls `0x8003f1bc` right after the
+track (USA `0x80041104`); that jal leads into the code. FPS Unlock's
+pictures between ticks call the same code after the track, while the
+site holds that jal. In a free section:
+
+- every block of the track is drawn again, by a copy of `0x80020464` in
+  patch memory. Of each face it keeps only what the game left out for
+  its depth, from bucket 5,742 (one bucket of overlap, so a face the two
+  round differently is drawn twice rather than not at all) out to twice
+  the game's distance. A block wholly nearer than 40,000 is passed over.
+  What the cells' lists leave out nearer, as hidden, stays out;
+- while the copy draws, the depth row of the view (`0x800c54e0`) and of
+  the level heading's matrix is halved, and so is the GTE's H. H over
+  depth is unchanged, so the projection and the depth cue (the far
+  colour) are the game's. The depth fits the GTE's 16 bits out to twice
+  the distance, and the copy's tests and buckets are at the game's
+  scale;
+- the faces go into a table of the code's own: 1,023 buckets, 8 of the
+  game's each, after the tag the table is linked out from. The table is
+  linked in first in the entry after the backdrop's (0x176e), so it is
+  drawn after the backdrop, whatever puts that in, and before every
+  other entry. Their primitives go into an area of the code's own. The
+  race's two ordering tables each have a table and an area of their own
+  (the game draws a tick's table at the next tick's flip, after FPS
+  Unlock's pictures and while the other is built), and FPS Unlock's
+  pictures between ticks have a third (each is drawn as it is made). FPS
+  Unlock puts the tick's RAM back for each of its pictures, the race's
+  link with it: that link is taken out before the picture's own goes in;
+- the console's RAM the copy and its calls write (the block's place and
+  its rotation, the cull vector, the two translations, two words of the
+  drawer's), the GTE's registers, the two matrices and H are put back as
+  the game left them. The only word of the game's that changes is the
+  link of entry 0x176e.
+
+The copy is made from the game's drawer as the other patches have it,
+since Geometry Correction and Road Texture Correction write words in it.
+It is made again when one of those words changes. In the copy:
+
+- the game's jumps within it lead within the copy;
+- its primitive cursor is the code's;
+- each of the six depth sites' `sra` (1 for a triangle's AVSZ3, 5 for a
+  quad's sum of SZ) is a jal of `br_gfx_map3`/`br_gfx_map4`, which give
+  the far table's bucket;
+- each test of the bucket against 5,743 lets any bucket but 0 through.
+
+Guest memory: state at 0x80860000 (256 words, zeroed as the patch goes
+in, param at +4), the entries' kept registers at 0x80860400, the copy at
+0x80861000, the far tables (4 KiB each) at 0x80864000, the stack below
+0x80870000, the code at 0x80870000, the three areas (149 KiB each) from
+0x80880000.
+
+The far table and the far primitives are in patch memory, which the
+console's DMA now reads at no time (`dma.c`), as a patch's code runs at
+no time. The GPU's own drawing time for them stays, in the game's
+picture: at the GPU's own clock that can make a tick late, and the race
+then goes otherwise from there on (a run from the menu with the throttle
+held parted from the same run without the patch within its first lap).
+So the value asks for a GPU clock of at least 4x (`gpu_shift` 2), as
+Wipeout's Graphics Enhancements does. At 4x a race goes as it goes
+without the patch at 4x; with the DMA's time charged, a run at 59.83
+parted from it even at 16x.
+
+The entries open the free section with their first word and close it
+with their last: free code outside a section still waits while the DMA
+has the bus (`cpu.h`).
+
+The CPU takes four free ranges. With FPS Unlock, Widescreen, Geometry
+Correction, Fast I/O and this patch, the patches' code in patch memory
+is five, so `patch_manager_free_ranges` gives it as one range.
+
+Checked (USA, from the menu: Championship, a car, a race):
+
+- the RAM every 400 frames over 6,000 at 59.83 and 12,000 at 120, from
+  the menu into a race with the throttle held, with the patch on and off
+  at 4x: the same but for the words that link to the far tables and the
+  race site's jal;
+- the far track's primitives: at most 3.3 KiB a block and 69 KiB a
+  picture on the first course;
+- pictures on Vulkan (lavapipe), all three versions: the road and the
+  hills go on past where the backdrop showed, in the race's pictures and
+  in those between ticks.
 
 ## Geometry Correction
 
