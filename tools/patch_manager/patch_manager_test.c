@@ -753,6 +753,68 @@ static int unit(const char *serial)
    return r | (failures != 0);
 }
 
+/* Where a patch keeps things in patch memory: its code, the words it
+ * keeps, and the word its setting is written to. Patch memory is the
+ * megabyte at PATCH_MEM_BASE; a patch keeping its state in the game's
+ * own RAM claims nothing here. */
+#define PM_TEST_MEM_BASE 0x80800000u
+#define PM_TEST_MEM_END  0x80900000u
+
+static void pm_claim(uint32_t lo, uint32_t words, uint32_t *a_lo,
+      uint32_t *a_hi, unsigned *n)
+{
+   if (!words || lo < PM_TEST_MEM_BASE || lo >= PM_TEST_MEM_END)
+      return;
+   a_lo[*n] = lo;
+   a_hi[*n] = lo + 4u * words;
+   (*n)++;
+}
+
+static void claims_of(const patch_manager_patch_t *p, uint32_t *lo,
+      uint32_t *hi, unsigned *n)
+{
+   pm_claim(p->code_address, p->code_words, lo, hi, n);
+   pm_claim(p->code2_address, p->code2_words, lo, hi, n);
+   pm_claim(p->state_address, p->state_words, lo, hi, n);
+   pm_claim(p->param_address, 1u, lo, hi, n);
+}
+
+/* No two patches of a game may claim the same patch memory. Each patch
+ * has its code there, the words it keeps, and the word its setting is
+ * written to; a patch whose memory another patch's falls inside is
+ * written over as that one is installed or its setting changes, and
+ * what the first one kept there is gone under it. */
+static void patch_memory_claims_test(const patch_manager_game_t *game,
+      const char *serial)
+{
+   unsigned i, j;
+   for (i = 0; i < game->num_patches; i++)
+   {
+      const patch_manager_patch_t *a = &game->patches[i];
+      uint32_t a_lo[4], a_hi[4];
+      unsigned an = 0, bn, x, y;
+      claims_of(a, a_lo, a_hi, &an);
+      for (j = i + 1; j < game->num_patches; j++)
+      {
+         const patch_manager_patch_t *b = &game->patches[j];
+         uint32_t b_lo[4], b_hi[4];
+         bn = 0;
+         claims_of(b, b_lo, b_hi, &bn);
+         for (x = 0; x < an; x++)
+            for (y = 0; y < bn; y++)
+               if (a_lo[x] < b_hi[y] && b_lo[y] < a_hi[x])
+               {
+                  printf("FAIL: %s: %s 0x%08X..0x%08X and %s "
+                        "0x%08X..0x%08X are the same memory\n",
+                        serial, a->label, (unsigned)a_lo[x],
+                        (unsigned)a_hi[x], b->label,
+                        (unsigned)b_lo[y], (unsigned)b_hi[y]);
+                  check(0, "two patches claim the same patch memory");
+               }
+      }
+   }
+}
+
 static int unit_game(const patch_manager_game_t *game, const char *serial)
 {
    uint8_t *ram                     = (uint8_t *)calloc(1, RAM_SIZE);
@@ -765,6 +827,7 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
       printf("FAIL: no patches for %s\n", serial);
       return 1;
    }
+   patch_memory_claims_test(game, serial);
    patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
    check(!patch_manager_find("XXXX-00000"), "an unknown serial has no patches");
    if (!strcmp(serial, "SLUS-00324") || !strcmp(serial, "SLES-00345")
