@@ -1047,7 +1047,15 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
   flip + j.
 - Effects (the parts draws) are paired between frames by creation order and
   signature per parts call, and lerped; a pair that moves more than 96 px
-  is a cut.
+  is a cut. The other packets of a frame (no recorded draw's: effects,
+  numbers, cursors) are found in its own tables at its build, once linked,
+  and kept in its record (`ol`, `oo`); the next frame pairs its own with
+  those. By the next build the game has cleared that frame's tables, so
+  walking them then found nothing and every such packet was new: a slash's
+  arc and its sparks stepped at 15 fps. Mid-slash in the first battle: 9
+  to 11 pairs a frame where there had been 1, and with the fraction held at
+  0 (BT_BUILD_FLAGS=-DBT_TEST_FRAC=0) 19 % fewer pixels of the slash's area
+  differ from the frame's own picture.
 - A draw whose inputs equal frame k-1's is skipped (`bt_same`; 12.5 % of
   draws skipped in one state).
 - A camera cut (a jump of the translation) means no pictures that frame
@@ -1085,7 +1093,9 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
   against 107.8 M at 120, 6.6x) (verified). Rule: guest instructions per
   vertical blank should be a fraction of a stock field's ~565k; the battle
   does not meet it yet (open).
-- Unpaired effects particles step at 15 fps; shadows and models are fine.
+- Effect packets new in a frame (a spark, a number as it appears) come in
+  at their own share of the frame and have nothing to move from; the
+  others move between frames (6.1).
 - The ability sweep (SWEEP.md): 30 of 283 abilities were run on an old
   core and the results are void; two failures were recorded then:
   magic_0b_Sleepel_one (a real failure) and Sleepel_all / Silence_one (a
@@ -1691,7 +1701,7 @@ Interpolated.
 | Whole-pixel limit of 2D tiles (scroll stepped mid-tick, clouds) | limit |
 | World map black sky of the old tree | gone on the NTSC-U disc: 6 pictures in a row at 120, the in-betweens with them, show the sky (the PAL check was at a place with no sky in view) |
 | World map encounter one field early (floor era) | unverified in the tree |
-| Battle: unpaired effect particles step at 15 fps; no Hermite for bones/places | open |
+| Battle: an effect's packets new in a frame have no earlier place to move from; no Hermite for bones/places | open |
 | Battle host cost 3 to 6.6x stock | open |
 | Lightrec residue (kernel/exception area, sound driver blocks) in several lanes | known |
 | PAL minigames run on a PAL disc | built and unit-tested only (12.1) |

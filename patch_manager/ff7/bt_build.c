@@ -89,6 +89,8 @@ typedef unsigned char u8;
 #define BT_PAIRS     4096u
 #define BT_EMITS     256u
 #define BT_OUT       1024u
+#define BT_OL        2048u   /* a frame's other packets kept for the next */
+#define BT_OO        256u
 #define BT_PMAP      (B_POOLSZ / 4 / 32)
 #define BT_ENTRIES   4129u   /* the entries of the frame's seven tables */
 #define BT_HMAP      4096u   /* (a cleared link is not mapped) */
@@ -127,6 +129,13 @@ struct bt_rec
    u32 snap[BT_SNAP];
    u32 nemit;
    u32 emit_end[BT_EMITS]; /* each parts call's packet end, in call order */
+   /* its other packets (no draw's), found in its own tables at its build
+    * while they are linked, in pool order, and outside the pools in the
+    * chain's order: the next frame pairs its own with these (by then the
+    * game has cleared these tables, the packets themselves stand) */
+   u32 nol, noo;
+   u32 ol[BT_OL];
+   u32 oo[BT_OO];
 };
 
 /* In patch memory at bt (bt_fps.ld); the first words are bt_fps.S's */
@@ -154,7 +163,7 @@ struct bt_state
    u32 rot_rp, rot_rk, rot_p, rot_d;  /* the actor draw being redrawn */
    u32 rot_i, rot_f;
    /* the frames' other packets, paired in the order they were made */
-   u32 npairs, unpaired_k, unpaired_p, pairs_full, sig_loose;
+   u32 npairs, unpaired_k, unpaired_p, pairs_full, sig_loose, nb_kept;
    u32 pair[BT_PAIRS][2];           /* frame k's packet, frame k-1's */
    u32 map[2][BT_PMAP];             /* chain members of each pool */
    u32 list[2][BT_PAIRS];
@@ -367,6 +376,8 @@ void bt_pre(u32 n)
       r->ndraws = 0;
       r->nsnap = 0;
       r->nemit = 0;
+      r->nol = 0;
+      r->noo = 0;
    }
    if (r->ndraws >= BT_DRAWS)
    {
@@ -1492,20 +1503,37 @@ static void bt_build_frame(void)
    bt_ranges(rk);
    bt_link();
    bt_unlink(b + B_HEAD);
+   /* frame k's other packets (no draw's), its tables linked, in pool
+    * order and, outside the pools, in the chain's: kept for the next
+    * frame, which pairs its own with them (by then the game has cleared
+    * these tables; the packets stand until this pool's next frame) */
+   {
+      struct bt_rec *w = &bt.rec[bt.cur];
+      u32 i, nb;
+      bt_ranges_of(rk, &bt.krm_n, bt.krm_lo, bt.krm_hi, 0);
+      bt_mark(b + B_HEAD, w->pool_lo, w->pool_end, bt.map[1], bt.krm_n,
+            bt.krm_lo, bt.krm_hi, bt.out[1], &bt.nout[1]);
+      nb = bt_order(bt.map[1], w->pool_lo, bt.list[1]);
+      w->nol = nb < BT_OL ? nb : BT_OL;
+      for (i = 0; i < w->nol; i++)
+         w->ol[i] = bt.list[1][i];
+      w->noo = bt.nout[1] < BT_OO ? bt.nout[1] : BT_OO;
+      for (i = 0; i < w->noo; i++)
+         w->oo[i] = bt.out[1][i];
+      bt.nb_kept = nb;
+   }
    bt.npairs = 0;
    bt.nnew = 0;
    bt.unpaired_k = bt.unpaired_p = 0;
    if (rp->pool_end > rp->pool_lo && rp->pool_lo != klo)
    {
-      u32 s = b == B_S0 ? B_S0 + B_SSIZE : B_S0, na, nb;
-      bt_ranges_of(rp, &bt.prm_n, bt.prm_lo, bt.prm_hi, 0);
-      bt_mark(s + B_HEAD, rp->pool_lo, rp->pool_end, bt.map[0],
-            bt.prm_n, bt.prm_lo, bt.prm_hi, bt.out[0], &bt.nout[0]);
-      bt_ranges_of(rk, &bt.krm_n, bt.krm_lo, bt.krm_hi, 0);
-      bt_mark(b + B_HEAD, klo, khi, bt.map[1], bt.krm_n, bt.krm_lo, bt.krm_hi,
-            bt.out[1], &bt.nout[1]);
-      na = bt_order(bt.map[0], rp->pool_lo, bt.list[0]);
-      nb = bt_order(bt.map[1], klo, bt.list[1]);
+      u32 na, nb = bt.nb_kept, i;
+      na = rp->nol;
+      for (i = 0; i < na; i++)
+         bt.list[0][i] = rp->ol[i];
+      bt.nout[0] = rp->noo;
+      for (i = 0; i < rp->noo; i++)
+         bt.out[0][i] = rp->oo[i];
       bt.npairs = 0;
       if (rk->nemit && rp->nemit)
          bt_pair_calls(rp, rk, &na, bt.list[0], &nb, bt.list[1]);
@@ -1533,6 +1561,10 @@ static void bt_build_frame(void)
          bt_relink();
       }
       f = (j << 12) / n;
+#ifdef BT_TEST_FRAC
+      /* the test bench: every picture at one place between the frames */
+      f = BT_TEST_FRAC;
+#endif
       if (!bt_between(rp, rk, f, (u32)slot, (flip + j) & 0xffffffu, klo, khi))
          break;
    }

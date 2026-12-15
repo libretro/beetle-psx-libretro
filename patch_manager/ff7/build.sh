@@ -44,7 +44,7 @@ mkdir -p "$TMP"
 for V in ntsc pal; do
    X=; [ $V = pal ] && X=-DFF_PAL
    $CC $FLAGS $X -c bt_fps.S -o "$TMP/bt_fps.o"
-   $CC $FLAGS $X -c bt_build.c -o "$TMP/bt_build.o"
+   $CC $FLAGS $X $BT_BUILD_FLAGS -c bt_build.c -o "$TMP/bt_build.o"
    $LD -EL -T bt_fps.ld "$TMP/bt_fps.o" "$TMP/bt_build.o" -o "$TMP/bt_fps.elf"
    $OBJCOPY -O binary -j .text "$TMP/bt_fps.elf" "$TMP/bt_fps.bin"
    $NM "$TMP/bt_fps.elf" > "$TMP/bt_fps.sym"
