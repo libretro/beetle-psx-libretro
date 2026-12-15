@@ -18,6 +18,13 @@
  * follows it is no later than the band is wide. br_camera_tilt_step
  * does the same for a car's own pitch and roll.
  *
+ * The band narrows as the number moves faster, to nothing at
+ * BR_CAMERA_FAST a tick: there a tick's step is many of the game's
+ * whole numbers, so there is no step of a whole number to take out, and
+ * what follows it is the game's own. Kept as wide in a turn, the view's
+ * yaw ran the whole band behind the game's while the car turned (25 of
+ * 4096 a tick) and the whole band past it when it stopped.
+ *
  * br_camera_matrix makes the view's matrix from angles in 256ths of the
  * game's, as the game's routine at USA 0x8001d590 makes it from whole
  * ones: about Z by the roll, times about X by the pitch, times about Y
@@ -32,6 +39,7 @@
 #define BR_CAMERA_WINDOW   4   /* ticks the speed is taken over */
 #define BR_CAMERA_BAND_ANG 4   /* of 4096 a turn */
 #define BR_CAMERA_BAND_POS 8   /* of the game's lengths */
+#define BR_CAMERA_FAST     16  /* a tick, where the band is gone */
 /* a turn in 256ths of the game's 4096 */
 #define BR_CAMERA_TURN_Q8  0x100000
 
@@ -59,18 +67,26 @@ static void br_camera_follow_step(struct br_camera_follow *f, int x,
       int band, int full)
 {
    unsigned k;
-   int now = x * 256;
-   int est = f->br_camera_est_q8;
+   int now  = x * 256;
+   int est  = f->br_camera_est_q8;
+   int wide = band * 256;
    /* its speed over the window, and an eighth of the way back to the
     * game's own, so that it does not rest to one side of it */
    if (full)
-      est += ((x - f->br_camera_past[BR_CAMERA_WINDOW - 1]) * 256)
-         / BR_CAMERA_WINDOW;
+   {
+      int moved = x - f->br_camera_past[BR_CAMERA_WINDOW - 1];
+      est += (moved * 256) / BR_CAMERA_WINDOW;
+      if (moved < 0)
+         moved = -moved;
+      wide -= (moved * 256 * band) / (BR_CAMERA_WINDOW * BR_CAMERA_FAST);
+      if (wide < 0)
+         wide = 0;
+   }
    est += (now - est) / 8;
-   if (est > now + band * 256)
-      est = now + band * 256;
-   if (est < now - band * 256)
-      est = now - band * 256;
+   if (est > now + wide)
+      est = now + wide;
+   if (est < now - wide)
+      est = now - wide;
    f->br_camera_est_q8 = est;
    for (k = BR_CAMERA_WINDOW - 1; k > 0; k--)
       f->br_camera_past[k] = f->br_camera_past[k - 1];

@@ -144,6 +144,36 @@ int main(void)
    }
 
    {
+      /* a turn: into it at 3 more a tick to 24 a tick, held, and out of
+       * it the same way. Where it is fast what follows it is the game's
+       * own, and it is never further from it than the band */
+      struct br_camera_track t;
+      int x[BR_CAMERA_SIGNALS], tick, speed = 0, yaw = 3000, within = 1, held = 1;
+      for (i = 0; i < BR_CAMERA_SIGNALS; i++)
+         x[i] = yaw;
+      br_camera_track_begin(&t, x);
+      for (tick = 0; tick < 60; tick++)
+      {
+         int e;
+         if (tick >= 4 && tick < 12)
+            speed += 3;
+         if (tick >= 36 && tick < 44)
+            speed -= 3;
+         yaw += speed;
+         for (i = 0; i < BR_CAMERA_SIGNALS; i++)
+            x[i] = yaw;
+         br_camera_track_step(&t, x);
+         e = t.br_camera_of[1].br_camera_est_q8 - yaw * 256;
+         if (e > BR_CAMERA_BAND_ANG * 256 || e < -BR_CAMERA_BAND_ANG * 256)
+            within = 0;
+         if (tick >= 16 && tick < 36 && e != 0)
+            held = 0;
+      }
+      br_camera_check(within, "a turn is never further from the game's than the band");
+      br_camera_check(held, "a fast turn is the game's own");
+   }
+
+   {
       /* a car's tilt: the same steps, followed evenly */
       struct br_camera_tilt tilt;
       int tick, last, least = 1 << 30, most = -(1 << 30);

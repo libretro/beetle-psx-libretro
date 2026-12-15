@@ -428,6 +428,16 @@ the ticks, and the matrix is made from those angles in 256ths
 (`br_camera_matrix`: about Z by the roll, times about X by the pitch,
 times about Y by the yaw, as `0x8001d590` makes it from whole ones).
 
+The band narrows as a number moves faster, to nothing at 16 a tick
+(the speed over the same four ticks): there a tick moves it by many
+whole numbers, there is no step to take out, and the pictures show the
+game's own. With the band as wide in a turn, the yaw ran 4 of 4096
+behind the game's while the car turned (about 25 a tick) and 4 past it
+when the turn ended. Steering for ten seconds, the ticks where the
+yaw moved 8 or more: on average 3.6 from the game's before, 0.4 now;
+the place 5 and 6 before, 1.3 and 0.6 now. Driving straight it is as
+before (the pitch's jerk from 2.39 to 0.68).
+
 It is used where the view is made that way: the model at +80 is one,
 and the game's matrix is `br_camera_matrix`'s for the game's angles to
 16 of 4096 (it is within 9 in a race; the game's sines differ a
