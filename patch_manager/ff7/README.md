@@ -1465,8 +1465,8 @@ disc.
 
 - Kernel addresses are 0x134 lower in the PAL executable: VSync 0x8003CEDC
   becomes 0x8003CDA8; the vertical blank count 0x80051568 becomes 0x80051434;
-  libgpu, the queue words and VSYNC_LAST were found by their neighbours
-  (VSYNC_LAST by neighbours only: unverified).
+  libgpu, the queue words and VSYNC_LAST were found by their neighbours;
+  each is now read from a PAL instruction that names it (`ff7/ff_addr.h`).
 - PAL display is 240 lines.
 - Work done on a local branch `pal-mg` (not in the repository): `mg_addr.h`
   with `MG_K()`; `build_mg.sh` builds the guest twice (MG_PAL); `mg_code.h`
@@ -1528,9 +1528,10 @@ disc.
 - The world map state was made from a field: the field's request struct
   (0x8009AAC0 on PAL, 0x8009ABF4 on NTSC-U) set to code 1, destination 1
   takes the game to the world map outside Midgar.
-- Unverified: no PAL state existed; the work is built and unit-tested only
-  (unit SCES-00867/8/9; lane exit 0; not run on a PAL disc). The core test
-  for SCES serials is not in the lane (it assumes NTSC rates).
+- The field, the battle and the world map were run on the PAL disc 1
+  (above); the minigames are built and unit-tested only (unit
+  SCES-00867/8/9). The core test for SCES serials is not in the lane (it
+  assumes NTSC rates).
 - Method for finding the shifts: extract the disc's files (an iso extractor),
   gunzip each module (gzip at offset 8), and search a masked window of each
   USA routine in the PAL module.
@@ -1610,12 +1611,13 @@ Interpolated.
 | Movie-backed field scenes stay at the game's pictures | by design |
 | Field background flip-book animation stays at the game's rate | decision |
 | Whole-pixel limit of 2D tiles (scroll stepped mid-tick, clouds) | limit |
-| World map black sky of the old tree; encounter one field early (floor era) | unverified in the tree |
+| World map black sky of the old tree | gone on the NTSC-U disc: 6 pictures in a row at 120, the in-betweens with them, show the sky (the PAL check was at a place with no sky in view) |
+| World map encounter one field early (floor era) | unverified in the tree |
 | Battle: unpaired effect particles step at 15 fps; no Hermite for bones/places | open |
 | Battle host cost 3 to 6.6x stock | open |
 | Lightrec residue (kernel/exception area, sound driver blocks) in several lanes | known |
 | Coaster and submarine have no group | not done |
-| PAL for battle, world | not done (the field and the four minigames are in) |
+| PAL minigames run on a PAL disc | built and unit-tested only (12.1) |
 | Japan and International | not looked at |
 | GL and Vulkan picture paths run on lavapipe only, not on real GPUs | open |
 | 480i LineSkipTest reads the scan's field (inexact at 3/2, 2/1) | open |
