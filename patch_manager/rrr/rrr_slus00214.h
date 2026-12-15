@@ -125,3 +125,12 @@
 	CULL 80055f44
 
 #endif
+
+/* The two routines the game loads a file with, each given the file's
+ * name and where the file goes (rrr_fio.c). RRR_LOADFILE_FRAME is the
+ * first word of each, which Fast I/O writes over, and RRRA_SEARCHFILE is
+ * the CdSearchFile they look the name up with */
+#define RRRA_LOADFILE        0x8003c67c
+#define RRRA_LOADFILE2       0x8003c760
+#define RRRA_SEARCHFILE      0x800616fc
+#define RRR_LOADFILE_FRAME   -0x38

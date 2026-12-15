@@ -17,6 +17,10 @@
  * player's car; and three rotations that go by the tick's count. */
 #include "rrr_fps_code.h"
 #include "rrr_gal_code.h"
+/* Fast I/O: the game's files brought in from the disc image in one call,
+ * in place of the first word of each of the two routines it loads a file
+ * with. rrr_fio.c is the code and says how */
+#include "rrr_fio_code.h"
 /* The Real FPS type (real/real_slus00214.py): the race's logic for a tick
  * a field, its phase in the FPS code's state */
 #include "rrr_slus00214_real_code.h"
@@ -262,6 +266,14 @@ static const patch_manager_group_t slus00214_fps_groups[] = {
       rrr_real_code, RRR_REAL_CODE, COUNT(rrr_real_code), 1}
 };
 
+/* addiu $sp, $sp, -0x38: the first word of each of the two routines */
+#define RRR_FIO_LOAD_OLD 0x27BDFFC8u
+
+static const patch_manager_write_t slus00214_fio_writes[] = {
+   {0x8003C67Cu, J(RRR_FIO_CODE + 0x00), RRR_FIO_LOAD_OLD},
+   {0x8003C760u, J(RRR_FIO_CODE + 0x08), RRR_FIO_LOAD_OLD}
+};
+
 static const patch_manager_patch_t slus00214_patches[] = {
    {
       BEETLE_OPT(patch_slus00214_fps),
@@ -356,6 +368,28 @@ static const patch_manager_patch_t slus00214_patches[] = {
       NULL, 0, 0,
       0, NULL, 0,
       NULL,
+      NULL, 0
+   },
+   {
+      BEETLE_OPT(patch_slus00214_fastio),
+      "Fast I/O",
+      PM_FASTIO_INFO,
+      pm_on_values,
+      slus00214_fio_writes,
+      rrr_fio_code,
+      RRR_FIO_CODE,
+      RRR_FIO_STATE,
+      RRR_FIO_STATE,
+      NULL,
+      0,
+      COUNT(rrr_fio_code),
+      RRR_FIO_STATE_WORDS,
+      COUNT(pm_on_values),
+      COUNT(slus00214_fio_writes),
+      NULL, 0, 0,
+      PATCH_MANAGER_IMAGE_READ,
+      NULL, 0,
+      "enabled",
       NULL, 0
    }
 };

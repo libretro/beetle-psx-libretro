@@ -57,6 +57,19 @@ build() {
    $OBJCOPY -O binary -j .text "$T/rrr_gfx.elf" "$T/rrr_gfx.bin"
    $NM "$T/rrr_gfx.elf" > "$T/rrr_gfx.sym"
    python3 gen_gfx.py "$T/rrr_gfx.bin" "$T/rrr_gfx.sym" > ${OUT}gfx_code.h
+   # the game's files read from the disc image, in place of the first
+   # word of each of the two routines it loads with: only for a version
+   # whose header has their addresses
+   if grep -q '^#define RRRA_LOADFILE ' $H; then
+      $CPP -include $H rrr_fio.ld > "$T/rrr_fio.ld"
+      $CC $F -c rrr_fio.c -o "$T/rrr_fio.o"
+      $CC $F -c rrr_fio_stubs.S -o "$T/rrr_fio_stubs.o"
+      $LD -EL -T "$T/rrr_fio.ld" "$T/rrr_fio_stubs.o" "$T/rrr_fio.o" \
+         -o "$T/rrr_fio.elf"
+      $OBJCOPY -O binary -j .text "$T/rrr_fio.elf" "$T/rrr_fio.bin"
+      $NM "$T/rrr_fio.elf" > "$T/rrr_fio.sym"
+      python3 gen_fio.py "$T/rrr_fio.bin" "$T/rrr_fio.sym" > ${OUT}fio_code.h
+   fi
 }
 
 build slus00214 "" ""
