@@ -658,6 +658,41 @@ static int unit_game(const patch_manager_game_t *game, const char *serial);
  * turned off. Four more words are two more jumps into the code, each
  * with a nop after it (the stream's fill and its copy), and the last is
  * a call for the darkness the loading screen begins at */
+/* A PAL list carries every value of the NTSC list (as the PAL rates),
+ * so one options file is the same setting on every disc of a game; and
+ * its strings are NTSC ones, the old PAL strings left to the select's
+ * counterparts */
+static void pal_values_test(const patch_manager_game_t *game)
+{
+   unsigned i, j, k;
+   int ok = 1;
+   for (i = 0; i < game->num_patches; i++)
+   {
+      const patch_manager_patch_t *p = &game->patches[i];
+      if (!p->values_pal)
+         continue;
+      for (j = 0; j < p->num_values; j++)
+      {
+         int found = 0;
+         for (k = 0; k < p->num_values_pal; k++)
+            if (!strcmp(p->values[j].value, p->values_pal[k].value))
+               found = 1;
+         if (!found)
+         {
+            printf("  %s: \"%s\" not in the PAL list\n", p->key,
+                  p->values[j].value);
+            ok = 0;
+         }
+      }
+      for (k = 0; k < p->num_values_pal; k++)
+         if (!strcmp(p->values_pal[k].value, "49.76")
+               || !strcmp(p->values_pal[k].value, "99.52")
+               || !strcmp(p->values_pal[k].value, "100"))
+            ok = 0;
+   }
+   check(ok, "a PAL list has every NTSC value, under the NTSC strings");
+}
+
 static void burning_road_fastio_test(const patch_manager_game_t *game)
 {
    const patch_manager_patch_t *fastio = patch_named(game, "_fastio");
@@ -843,6 +878,7 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
       return 1;
    }
    patch_memory_claims_test(game, serial);
+   pal_values_test(game);
    patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
    check(!patch_manager_find("XXXX-00000"), "an unknown serial has no patches");
    if (!strcmp(serial, "SLUS-00324") || !strcmp(serial, "SLES-00345")
@@ -4384,8 +4420,9 @@ static void stock_disc(struct core *c, const char *cue, int pal,
       {"59.83", 0.0, 1, 1}, {"60", 60.0, 1, 1}, {"90", 90.0, 3, 2},
       {"119.65", 0.0, 2, 1}, {"119.88", 119.88, 2, 1}, {"120", 120.0, 2, 1}
    }, palv[] = {
-      {"49.76", 0.0, 1, 1}, {"50", 50.0, 1, 1}, {"75", 75.0, 3, 2},
-      {"99.52", 0.0, 2, 1}, {"100", 100.0, 2, 1}
+      /* a PAL list's values are the NTSC strings, the PAL rates */
+      {"59.83", 0.0, 1, 1}, {"60", 50.0, 1, 1}, {"90", 75.0, 3, 2},
+      {"119.65", 0.0, 2, 1}, {"119.88", 100.0, 2, 1}, {"120", 100.0, 2, 1}
    };
    struct stock_seen off, on;
    unsigned i, n = pal ? sizeof(palv) / sizeof(palv[0])
@@ -4591,7 +4628,7 @@ static void stock_irq_disc(struct core *c, const char *cue, int pal,
       int exact)
 {
    static const char *const ntsc[] = { "90", "119.65", "120" };
-   static const char *const palv[] = { "75", "99.52", "100" };
+   static const char *const palv[] = { "90", "119.65", "120" };
    static uint8_t off[STOCK_IRQ_BYTES], own[STOCK_IRQ_BYTES];
    static uint8_t at[STOCK_IRQ_BYTES];
    unsigned i;
@@ -4599,8 +4636,8 @@ static void stock_irq_disc(struct core *c, const char *cue, int pal,
    check(stock_irq_run(c, cue, NULL, off),
          "the program runs its fields with the patch off");
    /* a picture a field: the setting whose scan is the console's */
-   check(stock_irq_run(c, cue, pal ? "50" : "60", own)
-         && (!stock_irq_differ(off, own, pal ? "50" : "60") || !exact),
+   check(stock_irq_run(c, cue, "60", own)
+         && (!stock_irq_differ(off, own, "60") || !exact),
          "a field's interrupts, counters and drawing time are the"
          " console's with the patch in");
    for (i = 0; i < 3; i++)
@@ -4776,10 +4813,10 @@ static int stock_mid_field(struct core *c, const char *cue,
  * the second run on each ends where the console's field does (settings
  * whose scan is the console's rate times its presents a field: one of a
  * rate of its own, as 60 Hz, has no such grid) */
-static void stock_reanchor(struct core *c, const char *cue, int pal)
+static void stock_reanchor(struct core *c, const char *cue)
 {
-   const char *more = pal ? "99.52" : "119.65";
-   const char *own  = pal ? "49.76" : "59.83";
+   const char *more = "119.65";
+   const char *own  = "59.83";
    size_t size;
    uint8_t *st = NULL;
    unsigned i;
@@ -4875,8 +4912,8 @@ static int stock_mode(const char *core_path, const char *dynarec)
     * time option off the console's own paths run and no free section is
     * open) */
    free_read_test(&c, "120");
-   stock_reanchor(&c, "pm_lane.cue", 0);
-   stock_reanchor(&c, "pm_lane_pal.cue", 1);
+   stock_reanchor(&c, "pm_lane.cue");
+   stock_reanchor(&c, "pm_lane_pal.cue");
    stock_irq_disc(&c, "pm_lane.cue", 0, !strcmp(dynarec, "disabled"));
    stock_irq_disc(&c, "pm_lane_pal.cue", 1, !strcmp(dynarec, "disabled"));
    /* and with the drawing sent as a linked list by DMA */

@@ -239,7 +239,14 @@ paced by the first console's data.
 
 Interpolated, for all three versions: NTSC 59.83, 60, 119.65, 119.88 and
 120; PAL 49.76, 50, 75, 99.52 and 100 (the stock-time list the lane
-tests). The patch has `PATCH_MANAGER_STOCK_TIME`: the game keeps the
+tests). A PAL list's values are the NTSC list's strings, its rates the
+labels ("59.83" is 49.76fps, "60" 50fps, "90" 75fps, "119.65" 99.52fps,
+"119.88" and "120" 100fps), as with every game's PAL list: one options
+file means the same on every disc (a frontend shows a value that is not
+in the list as the option's default and saves that back, so before
+this a "120" was OFF on the PAL disc and a "100" chosen there OFF on
+the NTSC ones). The PAL strings of before are taken as their
+counterparts. The patch has `PATCH_MANAGER_STOCK_TIME`: the game keeps the
 console's own time. It has no `PATCH_MANAGER_FPS_TYPE`, so the core
 shows no FPS Unlock Type option for this game: there is only
 Interpolated (see "Why no Real" below). Code in patch memory: `fps.S` (the
@@ -702,8 +709,9 @@ that is no measure to compare the versions by. Between the press and
 the load each version shows its own animation of the choice made
 (Europe's runs about a second longer), and Europe's frames were not
 the length the table took them to be: a Burning Road FPS Unlock of
-"120" is not one of the choices on a PAL console (49.76, 50, 75, 99.52
-and 100), and the core ran Europe at its own 49.76.
+"120" was not one of the choices on a PAL console then (its values were
+49.76, 50, 75, 99.52 and 100), and the core ran Europe at its own
+49.76.
 
 From power on, with a frame looked at every 400, the USA menu is there
 at frame 2000 where the drive's has it at 2800 (the read alone). What

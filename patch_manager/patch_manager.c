@@ -186,20 +186,22 @@ static const patch_manager_group_t scus94300_fps_groups[] = {
 
 /* On a PAL console: its own rate and twice it, and the round rates */
 static const patch_manager_value_t rr_fps_values_pal[] = {
-   {"49.76",  "49.76fps",  2, 0,   0,      230, 1},
-   {"50",     "50fps",     2, 0,   50000,  230, 1},
-   {"75",     "75fps",     3, 0,   75000,  340, 2},
-   {"99.52",  "99.52fps",  4, 120, 0,      450, 2},
-   {"100",    "100fps",    4, 0,   100000, 450, 2}
+   {"59.83",  "49.76fps",        2, 0,   0,      230, 1},
+   {"60",     "50fps",           2, 0,   50000,  230, 1},
+   {"90",     "75fps",           3, 0,   75000,  340, 2},
+   {"119.65", "99.52fps",        4, 120, 0,      450, 2},
+   {"119.88", "100fps (119.88)", 4, 0,   100000, 450, 2},
+   {"120",    "100fps",          4, 0,   100000, 450, 2}
 };
 
 /* The same with a Real at the console's rate and 50 (the European disc's) */
 static const patch_manager_value_t rr_real_fps_values_pal[] = {
-   {"49.76",  "49.76fps",  2, 0,   0,      230, 1, 0, 0, 0, 2, 270},
-   {"50",     "50fps",     2, 0,   50000,  230, 1, 0, 0, 0, 2, 270},
-   {"75",     "75fps",     3, 0,   75000,  340, 2},
-   {"99.52",  "99.52fps",  4, 120, 0,      450, 2},
-   {"100",    "100fps",    4, 0,   100000, 450, 2}
+   {"59.83",  "49.76fps",        2, 0,   0,      230, 1, 0, 0, 0, 2, 270},
+   {"60",     "50fps",           2, 0,   50000,  230, 1, 0, 0, 0, 2, 270},
+   {"90",     "75fps",           3, 0,   75000,  340, 2},
+   {"119.65", "99.52fps",        4, 120, 0,      450, 2},
+   {"119.88", "100fps (119.88)", 4, 0,   100000, 450, 2},
+   {"120",    "100fps",          4, 0,   100000, 450, 2}
 };
 
 /* The first version, races and the title screen's race; the second, with
@@ -893,10 +895,11 @@ static const patch_manager_value_t scus94163_fps_values[] = {
 /* A PAL console's: the rates are the 50 Hz ones (the game's own pace is
  * kept as on the NTSC one, at 25 ticks a second) */
 static const patch_manager_value_t scus94163_fps_values_pal[] = {
-   {"49.76",  "49.76fps",  2, 0,   0,      0, 0, 0, 0},
-   {"50",     "50fps",     2, 0,   50000,  0, 0, 0, 0},
-   {"99.52",  "99.52fps",  4, 120, 0,      0, 0, 0, 0},
-   {"100",    "100fps",    4, 0,   100000, 0, 0, 2, 1}
+   {"59.83",  "49.76fps",        2, 0,   0,      0, 0, 0, 0},
+   {"60",     "50fps",           2, 0,   50000,  0, 0, 0, 0},
+   {"119.65", "99.52fps",        4, 120, 0,      0, 0, 0, 0},
+   {"119.88", "100fps (119.88)", 4, 0,   100000, 0, 0, 2, 1},
+   {"120",    "100fps",          4, 0,   100000, 0, 0, 2, 1}
 };
 
 static const patch_manager_patch_t scus94163_patches[] = {
@@ -1394,11 +1397,12 @@ BURNING_ROAD_WAITS(jp, JP)
 /* On a PAL console: its own rate and the multiples the stock time is
  * tested at (the lane's PAL list) */
 static const patch_manager_value_t burning_road_fps_values_pal[] = {
-   {"49.76",  "49.76fps",  2, 0,   0,      0, 0, 0, 0},
-   {"50",     "50fps",     2, 0,   50000,  0, 0, 0, 0},
-   {"75",     "75fps",     3, 0,   75000,  0, 0, 3, 2},
-   {"99.52",  "99.52fps",  4, 120, 0,      0, 0, 0, 0},
-   {"100",    "100fps",    4, 0,   100000, 0, 0, 2, 1}
+   {"59.83",  "49.76fps",        2, 0,   0,      0, 0, 0, 0},
+   {"60",     "50fps",           2, 0,   50000,  0, 0, 0, 0},
+   {"90",     "75fps",           3, 0,   75000,  0, 0, 3, 2},
+   {"119.65", "99.52fps",        4, 120, 0,      0, 0, 0, 0},
+   {"119.88", "100fps (119.88)", 4, 0,   100000, 0, 0, 2, 1},
+   {"120",    "100fps",          4, 0,   100000, 0, 0, 2, 1}
 };
 
 static const patch_manager_value_t burning_road_fps_values[] = {
@@ -1576,11 +1580,12 @@ static const patch_manager_value_t lane_time_values[] = {
 };
 
 static const patch_manager_value_t lane_time_values_pal[] = {
-   {"49.76",  "49.76fps",  2, 0,   0,      0, 0, 0, 0},
-   {"50",     "50fps",     2, 0,   50000,  0, 0, 0, 0},
-   {"75",     "75fps",     3, 0,   75000,  0, 0, 3, 2},
-   {"99.52",  "99.52fps",  4, 120, 0,      0, 0, 0, 0},
-   {"100",    "100fps",    4, 0,   100000, 0, 0, 2, 1}
+   {"59.83",  "49.76fps",        2, 0,   0,      0, 0, 0, 0},
+   {"60",     "50fps",           2, 0,   50000,  0, 0, 0, 0},
+   {"90",     "75fps",           3, 0,   75000,  0, 0, 3, 2},
+   {"119.65", "99.52fps",        4, 120, 0,      0, 0, 0, 0},
+   {"119.88", "100fps (119.88)", 4, 0,   100000, 0, 0, 2, 1},
+   {"120",    "100fps",          4, 0,   100000, 0, 0, 2, 1}
 };
 
 
@@ -2021,6 +2026,13 @@ void patch_manager_set_memory(uint8_t *mem, uint32_t size)
    pm_lend_widescreen();
 }
 
+/* A PAL list's strings before they were the NTSC list's: each and its
+ * counterpart (patch_manager_select) */
+static const char *const pm_pal_old_values[][2] = {
+   {"49.76", "59.83"}, {"50", "60"}, {"75", "90"}, {"99.52", "119.65"},
+   {"100", "120"}
+};
+
 void patch_manager_select(unsigned patch, const char *value)
 {
    const patch_manager_patch_t *p;
@@ -2039,6 +2051,18 @@ void patch_manager_select(unsigned patch, const char *value)
       for (i = 0; i < n; i++)
          if (!strcmp(values[i].value, value))
             pm_selected[patch] = i + 1;
+      /* A PAL list's values are the NTSC list's strings with the PAL
+       * rates as their labels, so one options file means the same on
+       * every disc of a game; the strings PAL lists had before are taken
+       * as their counterparts (a frontend may pass a saved one on) */
+      for (i = 0; !pm_selected[patch] && i < COUNT(pm_pal_old_values); i++)
+         if (!strcmp(value, pm_pal_old_values[i][0]))
+         {
+            unsigned k;
+            for (k = 0; k < n; k++)
+               if (!strcmp(values[k].value, pm_pal_old_values[i][1]))
+                  pm_selected[patch] = k + 1;
+         }
    }
 
    /* The frontend aspect is selected before the game is ready to patch. */
