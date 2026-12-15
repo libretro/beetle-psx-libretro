@@ -101,6 +101,8 @@ STALLIRQ_SUM_INT=5305194
 STORE_ITER=161773
 # The tag program, 100 frames.
 TAG_ITER=12604
+# Revisit program, 30 frames, checked against the interpreter.
+REVISIT_ITER=2048574
 
 mkdir -p "$SYS"
 [ -f "$SYS/scph5501.bin" ] || head -c 524288 /dev/zero > "$SYS/scph5501.bin"
@@ -193,7 +195,7 @@ lane_run_rgb24() {
 # compiled entry must still run while a code buffer flush is pending.
 lane_run_revisit() {
 	ASAN_OPTIONS=detect_leaks=1:fast_unwind_on_malloc=0 \
-	timeout 120 "$HOST" ./mednafen_psx_libretro.so "$REVISITEXE" 30 execute "" sum=503808
+	timeout 120 "$HOST" ./mednafen_psx_libretro.so "$REVISITEXE" 30 execute $REVISIT_ITER sum=503808
 }
 
 lane_run_tag() {

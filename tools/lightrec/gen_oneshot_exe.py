@@ -24,6 +24,8 @@ def addu(rd, rs, rt):   return (rs << 21) | (rt << 16) | (rd << 11) | 0x21
 def jal(t):             return (3 << 26) | ((t >> 2) & 0x3ffffff)
 def jr(rs):             return (rs << 21) | 8
 def j(t):               return (2 << 26) | ((t >> 2) & 0x3ffffff)
+def lhu(rt, rs, off):   return (0x25 << 26) | (rs << 21) | (rt << 16) | (off & 0xffff)
+def sh(rt, rs, off):    return (0x29 << 26) | (rs << 21) | (rt << 16) | (off & 0xffff)
 def sw(rt, rs, off):    return (0x2B << 26) | (rs << 21) | (rt << 16) | (off & 0xffff)
 def lw(rt, rs, off):    return (0x23 << 26) | (rs << 21) | (rt << 16) | (off & 0xffff)
 NOP = 0
@@ -35,21 +37,23 @@ def here(): return BASE + 4 * len(code)
 
 emit(lui(S1, RESULT >> 16))
 emit(addiu(S0, ZERO, 0))
+emit(lui(S2, 0x1f80))
 if len(sys.argv) > 2 and sys.argv[2] == 'revisit':
+    # SPU main volume left reads back the value written. Hardware loads
+    # can be tagged even when the host cannot map the RAM mirrors.
     emit(addiu(T0, ZERO, 123))
-    emit(sw(T0, S1, 16))
+    emit(sh(T0, S2, 0x1d80))
     for b in range(2048):
-        # Two calls, then jump past the four-instruction function.
+        # Clear T0 on each call so a missed load cannot reuse the last value.
         func = here() + 24
-        emit(jal(func)); emit(NOP)
-        emit(jal(func)); emit(NOP)
+        emit(jal(func)); emit(addiu(T0, ZERO, 0))
+        emit(jal(func)); emit(addiu(T0, ZERO, 0))
         emit(j(func + 16)); emit(NOP)
-        emit(lw(T0, S1, 16)); emit(NOP)
+        emit(lhu(T0, S2, 0x1d80)); emit(NOP)
         emit(jr(RA)); emit(addu(S0, S0, T0))
     emit(sw(S0, S1, 0))
     emit(addiu(S0, ZERO, 0))
 else:
-    emit(lui(S2, 0x1f80))
     for b in range(ONESHOT):
         # a load of a hardware register, which the first pass tags (the block
         # is to be compiled again), and an indirect jump, which ends a block
