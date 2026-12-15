@@ -299,6 +299,7 @@ the final ones; the notes' earlier trees used others (see 15).
 | 0x1F802070 | PATCH_MANAGER_GEOMETRY_SCALE_PORT | not used |
 | 0x1F802078 | PATCH_MANAGER_READ_PORT | Fast I/O's reads from the disc image (4.12) |
 | 0x1F802080 | PATCH_MANAGER_UNPACK_PORT | Fast I/O's unpacking on the host: the modules' gzip, the streamed files' LZSS (4.12) |
+| 0x1F802084 | PATCH_MANAGER_CHAIN_PORT | the battle's walks of its ordering tables on the host: frame k's draws taken out, the other packets found, the pictures' packets spliced into frame k's entries (6.3) |
 
 Idle loops of the game's own are not part of this tree's FF7 patch (11).
 
@@ -1195,6 +1196,15 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
   against 107.8 M at 120, 6.6x) (verified). Rule: guest instructions per
   vertical blank should be a fraction of a stock field's ~565k; the battle
   does not meet it yet (open).
+- The walks of the ordering tables (taking frame k's draws out, finding
+  the other packets, splicing each picture's packets into frame k's
+  entries) are done on the host through PATCH_MANAGER_CHAIN_PORT. In the
+  user's Machine Gun state at 120, interpreter: the patch's own code went
+  from 380k to 155k guest instructions a field and the whole run from 974k
+  to 749k; 300 fields ran in 2.46 s against 2.79 s. Under lightrec the
+  patch's loops were already cheap: 0.5 % fewer host instructions
+  (callgrind). RAM and pictures are the same as the patch's own walks, field
+  by field, for 400 fields on both CPU cores (verified).
 - Effect packets new in a frame (a spark, a number as it appears) come in
   at their own share of the frame and have nothing to move from; the
   others move between frames (6.1).

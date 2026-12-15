@@ -186,6 +186,11 @@ struct bt_state
    u32 cuts, builds, pictures, refused, show_failed, no_room, no_slot, no_prev,
        mismatch, edits_full, nodes, last_n, last_flip;
    struct bt_rec rec[2];
+   /* PATCH_MANAGER_CHAIN_PORT's request, the draws' bounds bt_splice
+    * gives it, and where a picture's packets lead out of their run */
+   u32 creq[20];
+   u32 kb[BT_DRAWS];
+   u32 exits[BT_TOUCH];
 };
 
 extern struct bt_state bt;
@@ -547,27 +552,25 @@ static void bt_dma(u32 head)
 #define LINK(a)    (*(volatile u32 *)(0x80000000u | (a)))
 #define NEXT(a)    (LINK(a) & 0xffffffu)
 
+/* PATCH_MANAGER_CHAIN_PORT (patch_manager.h): the core walks and links
+ * the lists on the host. Its request is bt.creq; what it writes there and
+ * into the arrays named is read after the port's write */
+#define BT_CHAIN_EXITS 1u
+#define BT_CHAIN_MOVE  2u
+#define BT_CHAIN_DROP  3u
+#define BT_CHAIN_MARK  4u
+#define CREQ ((volatile u32 *)bt.creq)
+static void bt_chain(void)
+{
+   __asm__ volatile ("" : : : "memory");
+   *(volatile u32 *)0x1F802084u = (u32)bt.creq;
+   __asm__ volatile ("" : : : "memory");
+}
+
 /* The frame's draws' pool ranges, merged (bt.rm_*) */
 #define rm_n  bt.rm_n
 #define rm_lo bt.rm_lo
 #define rm_hi bt.rm_hi
-
-static u32 bt_in(u32 a, u32 n, const u32 *rl, const u32 *rh)
-{
-   u32 lo = 0, hi = n;
-   if (!n || a < rl[0] || a >= rh[n - 1])
-      return 0;
-   while (hi - lo > 1)
-   {
-      u32 m = (lo + hi) >> 1;
-      if (rl[m] <= a)
-         lo = m;
-      else
-         hi = m;
-   }
-   return a < rh[lo];
-}
-#define bt_removed(a) bt_in((a), rm_n, rm_lo, rm_hi)
 
 static void bt_ranges_of(const struct bt_rec *r, u32 *n, u32 *rl, u32 *rh,
       const u32 *skip)
@@ -618,33 +621,18 @@ static void bt_link(void)
  * changed kept (bt.edit) to be written again after a put-back */
 static void bt_unlink(u32 head)
 {
-   u32 q = head & 0xffffffu, n = 0;
-   bt.nedits = 0;
-   for (;;)
-   {
-      u32 w = LINK(q), m = w & 0xffffffu;
-      if (m == 0xffffffu || ++n > 0x40000u)
-         break;
-      if (bt_removed(m))
-      {
-         while (bt_removed(m))
-            m = NEXT(m);
-         w = (w & 0xff000000u) | m;
-         LINK(q) = w;
-         if (bt.nedits < BT_EDITS)
-         {
-            bt.edit[bt.nedits][0] = q;
-            bt.edit[bt.nedits][1] = w;
-            bt.nedits++;
-         }
-         else
-            bt.edits_full++;
-         if (m == 0xffffffu)
-            break;
-      }
-      q = m;
-   }
-   bt.nodes = n;
+   CREQ[0] = BT_CHAIN_DROP;
+   CREQ[1] = head & 0xffffffu;
+   CREQ[2] = rm_n;
+   CREQ[3] = (u32)rm_lo;
+   CREQ[4] = (u32)rm_hi;
+   CREQ[5] = (u32)bt.edit;
+   CREQ[6] = BT_EDITS;
+   CREQ[7] = 0x40000u;
+   bt_chain();
+   bt.nodes = CREQ[8];
+   bt.nedits = CREQ[9];
+   bt.edits_full += CREQ[10];
 }
 
 static void bt_relink(void)
@@ -785,96 +773,84 @@ static u32 bt_map_get(u32 s, u32 v)
 }
 
 /* The new packets of an entry of the scratch struct s put into the frame's
- * struct b at the place of the draw that made them */
+ * struct b at the place of the draw that made them: past the packets
+ * made later than the draw (the pool's beyond its own, and those outside
+ * the pool: effects' own buffers), up to the entry's end (a table of the
+ * struct). Frame k's chain is the same for every picture (put back
+ * between them): the first place in an entry is found once */
 static void bt_splice_entry(const struct bt_rec *rk, u32 g, u32 h, u32 cur,
       u32 tlo, u32 nlo, u32 nhi, u32 klo, u32 khi)
 {
-   u32 d = rk->ndraws, first = 1;
-   while (h - nlo < nhi - nlo)
+   CREQ[0] = BT_CHAIN_MOVE;
+   CREQ[1] = h;
+   CREQ[2] = nlo;
+   CREQ[3] = nhi;
+   CREQ[4] = cur;
+   CREQ[5] = tlo;
+   CREQ[6] = B_SSIZE;
+   CREQ[7] = klo;
+   CREQ[8] = khi;
+   CREQ[9] = (u32)bt.nl;
+   CREQ[10] = (u32)bt.kb;
+   CREQ[11] = rk->ndraws;
+   CREQ[12] = bt.sc_key[g];
+   CREQ[13] = bt.sc_cur[g];
+   CREQ[14] = bt.sc_build[g] == bt.builds;
+   bt_chain();
+   if (CREQ[18])
    {
-      u32 nxt = NEXT(h), key, c;
-      while (d && bt.nl[d - 1] > h)
-         d--;
-      key = d ? rk->d[d - 1].hi & 0xffffffu : 0;
-      /* past the packets made later than the draw: the pool's beyond its
-       * own, and those outside the pool (effects' own buffers), up to the
-       * entry's end (a table of the struct). Frame k's chain is the same
-       * for every picture (put back between them): the first place in an
-       * entry is found once */
-      if (first && bt.sc_build[g] == bt.builds && bt.sc_key[g] == key)
-      {
-         cur = bt.sc_cur[g];
-         c = NEXT(cur);
-      }
-      else
-      {
-         for (;;)
-         {
-            c = NEXT(cur);
-            if (c == 0xffffffu || c - tlo < B_SSIZE
-                  || (c - klo < khi - klo && c < key))
-               break;
-            cur = c;
-         }
-         if (first)
-         {
-            bt.sc_build[g] = bt.builds;
-            bt.sc_key[g] = key;
-            bt.sc_cur[g] = cur;
-         }
-      }
-      first = 0;
-      LINK(h) = (LINK(h) & 0xff000000u) | c;
-      LINK(cur) = (LINK(cur) & 0xff000000u) | h;
-      cur = h;
-      h = nxt;
+      bt.sc_build[g] = bt.builds;
+      bt.sc_key[g] = CREQ[15];
+      bt.sc_cur[g] = CREQ[16];
    }
 }
 
-/* The pictures' new packets, nlo..nhi of the pool, walked in the order
- * they were made: the entries they went into are those their last
- * packets lead out of, and each of those is spliced. 0 if the packets
- * are not one after another (then nothing is spliced) */
+/* The pictures' new packets, nlo..nhi of the pool, one after another:
+ * the entries they went into are those their last packets lead out of,
+ * and each of those is spliced. 0 if the packets are not one after
+ * another (then nothing is spliced) */
 static u32 bt_splice(const struct bt_rec *rk, u32 s, u32 b, u32 nlo, u32 nhi,
       u32 klo, u32 khi)
 {
-   u32 a = nlo, span = nhi - nlo, n = 0, i, amb = 0, tlo = b & 0xffffffu;
+   u32 span = nhi - nlo, n = 0, i, ne, amb = 0, tlo = b & 0xffffffu;
    bt.pic_no++;
    if (bt.map_full)
    {
       bt.walk_fail++;
       return 0;
    }
-   while (a - nlo < span)
+   CREQ[0] = BT_CHAIN_EXITS;
+   CREQ[1] = nlo;
+   CREQ[2] = nhi;
+   CREQ[3] = (u32)bt.exits;
+   CREQ[4] = BT_TOUCH;
+   bt_chain();
+   ne = CREQ[5];
+   if (!CREQ[6])
    {
-      u32 w = LINK(a), nx = w & 0xffffffu;
-      if (nx - nlo >= span)
+      bt.walk_fail++;
+      return 0;
+   }
+   for (i = 0; i < ne; i++)
+   {
+      u32 g = bt_map_get(s, bt.exits[i]);
+      if (g > BT_ENTRIES)
       {
-         u32 g = bt_map_get(s, nx);
-         if (g > BT_ENTRIES)
+         bt.walk_fail++;
+         return 0;
+      }
+      if (g == BT_ENTRIES)
+         amb = 1;
+      else if (bt.tstamp[g] != bt.pic_no)
+      {
+         if (n == BT_TOUCH)
          {
             bt.walk_fail++;
             return 0;
          }
-         if (g == BT_ENTRIES)
-            amb = 1;
-         else if (bt.tstamp[g] != bt.pic_no)
-         {
-            if (n == BT_TOUCH)
-            {
-               bt.walk_fail++;
-               return 0;
-            }
-            bt.tstamp[g] = bt.pic_no;
-            bt.touch[n++] = g;
-         }
+         bt.tstamp[g] = bt.pic_no;
+         bt.touch[n++] = g;
       }
-      a += 4 * ((w >> 24) + 1);
-   }
-   if (a != nhi)
-   {
-      bt.walk_fail++;
-      return 0;
    }
    if (amb)
       for (i = 0; i < bt.namb; i++)
@@ -887,6 +863,8 @@ static u32 bt_splice(const struct bt_rec *rk, u32 s, u32 b, u32 nlo, u32 nhi,
             bt.touch[n++] = g;
          }
       }
+   for (i = 0; i < rk->ndraws; i++)
+      bt.kb[i] = rk->d[i].hi & 0xffffffu;
    for (i = 0; i < n; i++)
    {
       u32 g = bt.touch[i], off,
@@ -951,26 +929,24 @@ static const struct bt_draw *bt_match(const struct bt_rec *rp,
 static void bt_mark(u32 head, u32 lo, u32 hi, u32 *map, u32 rn,
       const u32 *rl, const u32 *rh, u32 *out, u32 *nout)
 {
-   u32 q = head & 0xffffffu, n = 0, i;
-   *nout = 0;
-   for (i = 0; i < BT_PMAP; i++)
-      map[i] = 0;
-   for (;;)
-   {
-      u32 m = NEXT(q);
-      if (m == 0xffffffu || ++n > 0x40000u)
-         break;
-      if (m - lo < hi - lo && !bt_in(m, rn, rl, rh))
-      {
-         u32 w = (m - lo) >> 2;
-         map[w >> 5] |= 1u << (w & 31);
-      }
-      else if (m - (B_S0 & 0xffffffu) >= 2 * B_SSIZE
-            && m - (B_POOL0 & 0xffffffu) >= 2 * B_POOLSZ
-            && !bt_in(m, rn, rl, rh) && *nout < BT_OUT)
-         out[(*nout)++] = m;
-      q = m;
-   }
+   CREQ[0] = BT_CHAIN_MARK;
+   CREQ[1] = head & 0xffffffu;
+   CREQ[2] = lo;
+   CREQ[3] = hi;
+   CREQ[4] = (u32)map;
+   CREQ[5] = BT_PMAP;
+   CREQ[6] = rn;
+   CREQ[7] = (u32)rl;
+   CREQ[8] = (u32)rh;
+   CREQ[9] = B_S0 & 0xffffffu;
+   CREQ[10] = 2 * B_SSIZE;
+   CREQ[11] = B_POOL0 & 0xffffffu;
+   CREQ[12] = 2 * B_POOLSZ;
+   CREQ[13] = (u32)out;
+   CREQ[14] = BT_OUT;
+   CREQ[15] = 0x40000u;
+   bt_chain();
+   *nout = CREQ[16];
 }
 
 /* The marked packets, in pool order */
