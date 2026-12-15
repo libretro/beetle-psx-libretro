@@ -655,12 +655,13 @@ static int unit_game(const patch_manager_game_t *game, const char *serial);
 /* Burning Road's Fast I/O: the routine that reads sectors for every
  * load begins with a jump to the code and a nop, the patch asks the core
  * for the disc image (PATCH_MANAGER_IMAGE_READ), and it is on unless
- * turned off. Its other four words are two more jumps into the code,
- * each with a nop after it (the stream's fill and its copy) */
+ * turned off. Four more words are two more jumps into the code, each
+ * with a nop after it (the stream's fill and its copy), and the last is
+ * a call for the darkness the loading screen begins at */
 static void burning_road_fastio_test(const patch_manager_game_t *game)
 {
    const patch_manager_patch_t *fastio = patch_named(game, "_fastio");
-   int ok = fastio && fastio->num_writes == 6
+   int ok = fastio && fastio->num_writes == 7
       && (fastio->flags & PATCH_MANAGER_IMAGE_READ)
       && fastio->default_value && !strcmp(fastio->default_value, "enabled");
    if (ok)
@@ -674,6 +675,7 @@ static void burning_road_fastio_test(const patch_manager_game_t *game)
          && w[3].value == 0
          && w[4].value >> 26 == 2 && w[5].address == w[4].address + 4
          && w[5].value == 0 && w[4].address == w[0].address - 0x4C
+         && w[6].value >> 26 == 3 && w[6].original == 0x340200FEu
          && fastio->code_words >= 3;
       if (ok)
       {

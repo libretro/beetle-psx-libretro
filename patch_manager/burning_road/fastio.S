@@ -193,3 +193,22 @@ br_fastio_copy:
 	addiu	$a1, $a1, 1
 4:	jr	$ra
 	nop
+
+/* Before a load the game brings its loading screen up out of black:
+ * 0xfe of darkness, less 16 at each vertical blank, a picture drawn and
+ * waited for each time. The instruction that sets the 0xfe (ori $v0,
+ * $zero, 0xfe, the routine's $ra saved before it) becomes a call here:
+ * where the core brings the sectors itself the load is over before the
+ * picture would be up, and the darkness begins at 1, which is one
+ * picture and no wait; where it does not (a real disc), at 0xfe as
+ * ever. The lui $at after the call runs before this does: $at is kept. */
+	.globl	br_fastio_fade
+br_fastio_fade:
+	lui	$t0, 0x1f80
+	lw	$t0, BR_FASTIO_PORT($t0)
+	li	$v0, 0xfe
+	beqz	$t0, 1f
+	nop
+	li	$v0, 1
+1:	jr	$ra
+	nop

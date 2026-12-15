@@ -62,6 +62,8 @@ VERSIONS = {
         'fastio_left': 0x8005a7b0,
         'fastio_lba': 0x8005aa18,
         'fastio_place': 0x8005a940,
+        # ... and where the loading screen sets how dark it begins
+        'fastio_fade': 0x800315b0,
         # Geometry Correction: the dividers' three leaves (the first of
         # each one's corner loads) and, for the track's five calls of a
         # divider, each corner's two halfword stores into the work area
@@ -184,6 +186,8 @@ VERSIONS = {
         'fastio_left': 0x8005a570,
         'fastio_lba': 0x8005a7d8,
         'fastio_place': 0x8005a700,
+        # ... and where the loading screen sets how dark it begins
+        'fastio_fade': 0x80031544,
         # Geometry Correction: the dividers' three leaves (the first of
         # each one's corner loads) and, for the track's five calls of a
         # divider, each corner's two halfword stores into the work area
@@ -306,6 +310,8 @@ VERSIONS = {
         'fastio_left': 0x8005be18,
         'fastio_lba': 0x8005c088,
         'fastio_place': 0x8005bfa8,
+        # ... and where the loading screen sets how dark it begins
+        'fastio_fade': 0x800316a4,
         # Geometry Correction: the dividers' three leaves (the first of
         # each one's corner loads) and, for the track's five calls of a
         # divider, each corner's two halfword stores into the work area
@@ -638,7 +644,11 @@ def build_fastio(tool, tmp, v):
             # the copy out of the buffer, 0x4c before the read routine:
             # move v0, a2; beqz v0, its end
             (read - 0x4c, jump(symbols['br_fastio_copy']), 0x00c01021),
-            (read - 0x48, 0, 0x10400008)]
+            (read - 0x48, 0, 0x10400008),
+            # the loading screen comes up from 0xfe of darkness, 16 a
+            # vertical blank, before the load begins (ori v0, zero,
+            # 0xfe): the code says from where
+            (v['fastio_fade'], jal(symbols['br_fastio_fade']), 0x340200fe)]
     return words, rows
 
 

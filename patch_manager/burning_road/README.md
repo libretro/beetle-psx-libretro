@@ -537,8 +537,7 @@ The drive is left as it was. The game sets the drive's mode itself
 before everything it asks of it, here and where it starts its music,
 and the music plays after a load made this way as after the drive's.
 
-Two more places in the same code take what is left of the buffer out
-of the way:
+Three more things take out what was left:
 
 - **Past the buffer.** Where the stream's reader (USA `0x800417e0`,
   Europe `0x800415ec`, Japan `0x80042658`) finds its buffer used up it
@@ -562,21 +561,40 @@ of the way:
   addresses. It needs no disc image: with the core refusing every
   request the drive's own load is 40 frames shorter for it.
 
+- **The loading screen.** Before a load begins the game brings its
+  "NOW LOADING" picture up out of black (USA `0x80031578`): 0xfe of
+  darkness less 16 at each vertical blank, a picture drawn and waited
+  for each time: 30 frames of the core's 120 in USA and Japan, 14
+  in Europe (the first tick of the race, with the call and without). The instruction
+  that sets the 0xfe (`ori v0, zero, 0xfe` at USA `0x800315b0`, Europe
+  `0x80031544`, Japan `0x800316a4`) becomes a call to `br_fastio_fade`:
+  where the core brings the sectors itself the darkness begins at 1,
+  so the routine draws its picture once and the load begins; where it
+  does not (a real disc) at 0xfe, and the screen comes up and stays
+  for the drive's load as ever. That one picture goes to the buffer
+  that is not shown, and nothing draws again until the race does: the
+  screen stays black for the half second the load now takes, and the
+  picture is not seen. Reading it and drawing it once cost nothing
+  that can be measured, so that is left to the game.
+
 Measured from the menu's last press of the pad (Championship, then a
 car) to the race's first tick, with "CD Loading Speed" at its native
 2x (the core at 120 frames a second for USA and Japan, 100 for
 Europe; a frame was looked at every ten):
 
-| Version | Drive | The read alone | With the two above |
-|---------|-------|----------------|--------------------|
-| USA | 1470 frames (12.3 s) | 180 (1.5 s) | 100 (0.8 s) |
-| Europe | 1190 (11.9 s) | 140 (1.4 s) | 90 (0.9 s) |
-| Japan | 1430 (11.9 s) | 170 (1.4 s) | 100 (0.8 s) |
+| Version | Drive | The read alone | Past the buffer, the copy | No loading screen |
+|---------|-------|----------------|---------------------------|-------------------|
+| USA | 1470 frames (12.3 s) | 180 (1.5 s) | 100 (0.8 s) | 70 (0.6 s) |
+| Europe | 1190 (11.9 s) | 140 (1.4 s) | 90 (0.9 s) | 76 (0.6 s) |
+| Japan | 1430 (11.9 s) | 170 (1.4 s) | 100 (0.8 s) | 70 (0.6 s) |
 
 From power on, with a frame looked at every 400, the USA menu is there
 at frame 2000 where the drive's has it at 2800 (the read alone). What
-is left is the game's own work on what it loaded, its waits for the
-vertical blank and the drive's seek to the music.
+is left of the 70 frames, by where the CPU was (USA, the interpreter):
+about 20 waiting for the drive to answer the commands that stop the
+menu's music, about 30 waiting for the race's sounds to go to the SPU
+(`0x8002dfac`), and about 35 of the game's own work on what it loaded;
+the parts overlap a little.
 
 The loads bring what the drive brings:
 
@@ -594,7 +612,7 @@ All three were booted to the menu and into a race with all of it, and
 Europe, with the read alone, through its demo race and back. With the core made to refuse
 every request (as it does for a real disc), the option on and its
 words in, the same race loads from the drive in the drive's own time,
-less the copy's 40 frames.
+less the copy's 40 frames, and with its loading screen.
 
 ## Geometry Correction
 
