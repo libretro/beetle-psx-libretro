@@ -100,6 +100,24 @@ extern "C" {
         static const PGXP_value PGXP_value_invalid_address = { 0.f, 0.f, 0.f, {0}, 0, 0, INVALID_ADDRESS, 0, 0 };
         static const PGXP_value PGXP_value_zero = { 0.f, 0.f, 0.f, {VALID_01}, 0, 0, 0, 0, 0 };
 
+	/* The renderer interprets screen coordinates as signed 11-bit
+	 * values. Extend that wrapping to 16.16 so the fractional position
+	 * survives when a guest loads or computes a wrapped SXY word. */
+	static inline float PGXP_WrapScreenCoordinate(float coordinate)
+	{
+		double fixed = (double)coordinate * 65536.0;
+		uint32_t bits;
+
+		if (!(fixed >= -2147483648.0 && fixed < 2147483648.0))
+		{
+			if (!isfinite(fixed))
+				return NAN;
+			fixed = fmod(fixed, 134217728.0);
+		}
+		bits = (uint32_t)(int32_t)fixed & 0x07ffffffu;
+		return ((int32_t)(bits ^ 0x04000000u) - 0x04000000) / 65536.f;
+	}
+
 	void	SetValue(PGXP_value *pV, uint32_t psxV);
 	void	MakeValid(PGXP_value *pV, uint32_t psxV);
 

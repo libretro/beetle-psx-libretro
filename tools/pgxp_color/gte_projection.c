@@ -388,6 +388,59 @@ static int patch_stores(void)
    return failed;
 }
 
+/* Compare the same RTPS with and without fractional screen projection.
+ * The command word and the depth sent to the renderer stay the same. */
+static int precise_projection(void)
+{
+   OGLVertex v, scaled, ordinary;
+   uint32_t native, precise;
+   uint32_t mode = PGXP_MODE_MEMORY | PGXP_MODE_GTE | PGXP_TEXTURE_CORRECTION;
+
+   ordinary = project(0x01, 0, &native);
+   v = project(0x01, PGXP_PRECISE_PROJECTION, &precise);
+   if (precise != native || !v.valid_w || !ordinary.valid_w ||
+       v.x != 1.875f || v.y != -1.875f || v.w != 256.f ||
+       ordinary.x == v.x || ordinary.y == v.y || ordinary.w != v.w ||
+       PGXP_ProjectionMode() != 2)
+      return 1;
+   PGXP_SetModes(mode);
+   if (PGXP_ProjectionMode() || recover(14, native).valid_w)
+      return 1;
+   PGXP_SetModes(mode | PGXP_NORMALIZE_DEPTH);
+   if (PGXP_ProjectionMode() != 1)
+      return 1;
+   PGXP_SetModes(mode | PGXP_PRECISE_PROJECTION);
+   configure_fractional(320, 0);
+   set_input(0, 107, 105, 349);
+   set_input(1, 107, 105, 348);
+   set_input(2, 120, 106, 350);
+   GTE_Instruction((1u << 19) | 0x30);
+   v = recover(12, GTE_ReadDR(12));
+   scaled = recover(13, GTE_ReadDR(13));
+   if (!v.valid_w || !scaled.valid_w || v.x >= scaled.x ||
+       v.y >= scaled.y || v.w != 174.5f || scaled.w != 174.f)
+      return 1;
+
+   /* X saturates but Y still has its fraction. */
+   configure_fractional(256, 0);
+   GTE_WriteCR(5, 40000);
+   GTE_WriteCR(2, 2048);
+   set_input(0, 0, 3, 32767);
+   GTE_Instruction((1u << 19) | 0x01);
+   v = recover(14, GTE_ReadDR(14));
+   if (!v.valid_w || v.x != 32767.f * (256.f / 16383.f) ||
+       !patch_near(v.y * 1024.f, 1.5f * (256.f / 16383.5f) * 1024.f))
+      return 1;
+
+   /* With SF clear, the input registers have no fractional bits. */
+   configure_fractional(256, 0);
+   GTE_WriteCR(0, 1);
+   set_input(0, 5, 0, 512);
+   GTE_Instruction(0x01);
+   v = recover(14, GTE_ReadDR(14));
+   return !v.valid_w || v.x != 5.f || v.w != 256.f;
+}
+
 int main(void)
 {
    static const uint32_t operations[] = {0x01, 0x30};
@@ -410,6 +463,11 @@ int main(void)
                (unsigned)operations[i]);
          failed = 1;
       }
+   }
+   if (precise_projection())
+   {
+      fprintf(stderr, "precise projection failed\n");
+      failed = 1;
    }
    failed |= fractional_projection(0);
    failed |= fractional_projection(PGXP_MODE_CPU);
