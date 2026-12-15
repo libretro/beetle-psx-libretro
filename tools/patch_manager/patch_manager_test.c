@@ -661,7 +661,7 @@ static int unit_game(const patch_manager_game_t *game, const char *serial);
 static void burning_road_fastio_test(const patch_manager_game_t *game)
 {
    const patch_manager_patch_t *fastio = patch_named(game, "_fastio");
-   int ok = fastio && fastio->num_writes == 9
+   int ok = fastio && fastio->num_writes == 13
       && (fastio->flags & PATCH_MANAGER_IMAGE_READ)
       && fastio->default_value && !strcmp(fastio->default_value, "enabled");
    if (ok)
@@ -684,6 +684,13 @@ static void burning_road_fastio_test(const patch_manager_game_t *game)
           * the code */
          && w[8].value >> 26 == 3 && w[8].original >> 26 == 3
          && w[8].value != w[8].original
+         /* the texture pages' unscrambling and the track's three
+          * calls: calls of the game's become calls of the code */
+         && w[9].value >> 26 == 3 && w[9].original >> 26 == 3
+         && w[10].value >> 26 == 3 && w[10].original >> 26 == 3
+         && w[10].original == w[11].original
+         && w[11].original == w[12].original
+         && w[10].value == w[11].value && w[11].value == w[12].value
          && fastio->code_words >= 3;
       if (ok)
       {

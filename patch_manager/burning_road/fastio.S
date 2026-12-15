@@ -29,6 +29,7 @@
 
 #define BR_FASTIO_PORT 0x2078	/* of 0x1F800000 */
 #define BR_FASTIO_SPU_PORT 0x207c	/* PATCH_MANAGER_SPU_PORT */
+#define BR_FASTIO_FREE_PORT 0x2068	/* PATCH_MANAGER_FREE_PORT */
 
 /* $t1 from the BCD byte at offset($a0): tens times ten and units */
 #define BR_FASTIO_BCD(offset) \
@@ -81,8 +82,17 @@ br_fastio_read:
 	nop
 	jr	$ra
 	li	$v0, 1
-	/* the drive's own way: the two words written over, and on */
-9:	addiu	$sp, $sp, -40
+	/* the drive's own way: out of br_fastio_track's free section first
+	 * (the drive's read waits for interrupts, which a section takes only
+	 * at its close), the two words written over, and on */
+9:	lui	$t2, %hi(BR_FASTIO_FREE_ON)
+	lw	$t1, %lo(BR_FASTIO_FREE_ON)($t2)
+	nop
+	beqz	$t1, 7f
+	nop
+	sw	$zero, %lo(BR_FASTIO_FREE_ON)($t2)
+	sw	$zero, BR_FASTIO_FREE_PORT($t0)
+7:	addiu	$sp, $sp, -40
 	j	BR_FASTIO_BACK
 	sw	$s0, 24($sp)
 
@@ -297,4 +307,73 @@ br_fastio_spu:
 	jr	$ra
 	nop
 9:	j	BR_FASTIO_SPU_WRITE
+	nop
+
+/* Each 4-bit texture page of a race the game reads (32 KiB) and then
+ * undoes its scrambling, every word xor 0x12345678, in a loop of its
+ * own (BR_FASTIO_XOR, 8192 turns of eight instructions: a fifth of what
+ * was left of the load). Its call becomes a call here: where the core
+ * brings the sectors itself the same loop runs in the patch's code,
+ * which takes none of the console's time, and leaves what the game's
+ * leaves ($v0 0, $v1 8192, $a1 the key, $a0 past the page); where it
+ * does not, the game's loop as ever. */
+	.globl	br_fastio_xor
+br_fastio_xor:
+	lui	$t0, 0x1f80
+	lw	$t1, BR_FASTIO_PORT($t0)
+	nop
+	beqz	$t1, 9f
+	lui	$a1, 0x1234
+	ori	$a1, $a1, 0x5678
+	li	$t1, 8192
+1:	lw	$v0, 0($a0)
+	addiu	$t1, $t1, -1
+	xor	$v0, $v0, $a1
+	sw	$v0, 0($a0)
+	bnez	$t1, 1b
+	addiu	$a0, $a0, 4
+	li	$v1, 8192
+	jr	$ra
+	move	$v0, $zero
+9:	j	BR_FASTIO_XOR
+	nop
+
+/* A race's track is set up from FILE.DAT by one routine
+ * (BR_FASTIO_TRACK): it reads its parts through the stream and works
+ * out what the race needs from them with the GTE, a sixth of what was
+ * left of the load, nothing drawn, nothing sent to the SPU and nothing
+ * waited for while the core brings the sectors. Its three calls (one a
+ * course) become calls here: where the core brings the sectors itself
+ * it runs in a free section (PATCH_MANAGER_FREE_PORT), the console's
+ * clock standing still, and its answer is passed back; where it does
+ * not, as ever. Should a read in it go to the drive after all (the core
+ * refusing it), br_fastio_read closes the section before it does
+ * (BR_FASTIO_FREE_ON says it is open). */
+	.globl	br_fastio_track
+br_fastio_track:
+	lui	$t0, 0x1f80
+	lw	$t1, BR_FASTIO_PORT($t0)
+	nop
+	beqz	$t1, 9f
+	nop
+	addiu	$sp, $sp, -8
+	sw	$ra, 0($sp)
+	lui	$t2, %hi(BR_FASTIO_FREE_ON)
+	li	$t1, 1
+	sw	$t1, %lo(BR_FASTIO_FREE_ON)($t2)
+	jal	BR_FASTIO_TRACK
+	sw	$t1, BR_FASTIO_FREE_PORT($t0)
+	lui	$t0, 0x1f80
+	lui	$t2, %hi(BR_FASTIO_FREE_ON)
+	lw	$t1, %lo(BR_FASTIO_FREE_ON)($t2)
+	nop
+	beqz	$t1, 1f
+	nop
+	sw	$zero, %lo(BR_FASTIO_FREE_ON)($t2)
+	sw	$zero, BR_FASTIO_FREE_PORT($t0)
+1:	lw	$ra, 0($sp)
+	nop				/* the load's delay */
+	jr	$ra
+	addiu	$sp, $sp, 8
+9:	j	BR_FASTIO_TRACK
 	nop

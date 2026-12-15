@@ -592,7 +592,7 @@ The drive is left as it was. The game sets the drive's mode itself
 before everything it asks of it, here and where it starts its music,
 and the music plays after a load made this way as after the drive's.
 
-Five more things take out what was left:
+Six more things take out what was left:
 
 - **Past the buffer.** Where the stream's reader (USA `0x800417e0`,
   Europe `0x800415ec`, Japan `0x80042658`) finds its buffer used up it
@@ -666,6 +666,24 @@ Five more things take out what was left:
   eight cars are at the same places through 285 ticks compared. The two
   words libspu keeps of its last DMA (its source and blocks) are left
   as they were.
+- **The game's own work on what it loaded, made free.** Two parts of it
+  take none of the console's time where the core brings the sectors
+  itself; on a real disc both are the game's as ever. Each 4-bit
+  texture page (32 KiB) the game unscrambles, every word xor
+  0x12345678, in a loop of its own (USA `0x80012a58`, Europe
+  `0x800129f0`, Japan `0x80012994`, called at `0x80012c7c`,
+  `0x80012c14`, `0x80012bb8`): `br_fastio_xor` runs the same loop in
+  the patch's code, which is free. The track is set up by one routine
+  (USA `0x8001fae0`, Europe `0x8001fbfc`, Japan `0x8001fad8`, a call in
+  each course's set-up): it reads its parts through the stream and works
+  out what the race needs with the GTE, nothing drawn, sent to the SPU
+  or waited for. `br_fastio_track` runs it in a free section
+  (`PATCH_MANAGER_FREE_PORT`), the console's clock standing still;
+  should a read in it go to the drive after all, `br_fastio_read`
+  closes the section first (a word in patch memory says it is open).
+  The two were nearly half of what was left: the race's memory is the same
+  as without them, the eight cars at the same places through 295 ticks
+  compared.
 
 Measured from where the race's load begins (its call of the routine
 that pauses the menu's music, the first thing the load does) to the
@@ -674,9 +692,9 @@ the interpreter; "CD Loading Speed" at its native 2x):
 
 | Version | Drive | Now |
 |---------|-------|-----|
-| USA | 12.2 s | 0.34 s |
-| Europe | 12.0 s | 0.34 s |
-| Japan | 12.0 s | 0.33 s |
+| USA | 12.2 s | 0.19 s |
+| Europe | 12.0 s | 0.18 s |
+| Japan | 12.0 s | 0.18 s |
 
 What each part above took off is in its paragraph. A table here before
 measured from the menu's last press of the pad, in the core's frames:

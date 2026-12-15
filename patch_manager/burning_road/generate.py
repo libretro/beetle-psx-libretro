@@ -20,7 +20,9 @@ SAVE_OVERWRITE_CODE = 0x80825020
 FASTIO_REQUEST = 0x80827000
 # ... and the request to the SPU's port, after it
 FASTIO_SPU_REQUEST = 0x80827010
-FASTIO_CODE = 0x80827020
+# ... and the word that says br_fastio_track's free section is open
+FASTIO_FREE_ON = 0x80827020
+FASTIO_CODE = 0x80827030
 # Geometry Correction: its param word, then its code
 GEOMETRY_PARAM = 0x80826000
 GEOMETRY_CODE = 0x80826010
@@ -72,6 +74,12 @@ VERSIONS = {
         # ... and the call of SpuWrite where the race's sounds go to the
         # SPU, SpuWrite, and libspu's transfer mode and address
         'fastio_spu': 0x8002e0c0,
+        # ... and the texture pages' unscrambling, with its call, and the
+        # track's setting up, with its three calls
+        'fastio_xor': 0x80012a58,
+        'fastio_xor_call': 0x80012c7c,
+        'fastio_track': 0x8001fae0,
+        'fastio_track_calls': (0x8003b1e4, 0x8003bd64, 0x8003c658),
         'fastio_spu_write': 0x8004e214,
         'fastio_spu_mode': 0x80059c60,
         'fastio_spu_addr': 0x80059c44,
@@ -206,6 +214,12 @@ VERSIONS = {
         # ... and the call of SpuWrite where the race's sounds go to the
         # SPU, SpuWrite, and libspu's transfer mode and address
         'fastio_spu': 0x8002e0a4,
+        # ... and the texture pages' unscrambling, with its call, and the
+        # track's setting up, with its three calls
+        'fastio_xor': 0x800129f0,
+        'fastio_xor_call': 0x80012c14,
+        'fastio_track': 0x8001fbfc,
+        'fastio_track_calls': (0x8003b064, 0x8003bbe4, 0x8003c4d8),
         'fastio_spu_write': 0x8004dff8,
         'fastio_spu_mode': 0x80059a28,
         'fastio_spu_addr': 0x80059a0c,
@@ -340,6 +354,12 @@ VERSIONS = {
         # ... and the call of SpuWrite where the race's sounds go to the
         # SPU, SpuWrite, and libspu's transfer mode and address
         'fastio_spu': 0x8002e1b4,
+        # ... and the texture pages' unscrambling, with its call, and the
+        # track's setting up, with its three calls
+        'fastio_xor': 0x80012994,
+        'fastio_xor_call': 0x80012bb8,
+        'fastio_track': 0x8001fad8,
+        'fastio_track_calls': (0x8003bc30, 0x8003c7b0, 0x8003d0a4),
         'fastio_spu_write': 0x8004f864,
         'fastio_spu_mode': 0x8005b274,
         'fastio_spu_addr': 0x8005b258,
@@ -652,6 +672,9 @@ def build_fastio(tool, tmp, v):
     tool('gcc', '-march=r3000', '-mabi=32', '-msoft-float', '-mno-abicalls', '-fno-pic', '-G0',
          f'-DBR_FASTIO_REQUEST=0x{FASTIO_REQUEST:08x}',
          f'-DBR_FASTIO_SPU_REQUEST=0x{FASTIO_SPU_REQUEST:08x}',
+         f'-DBR_FASTIO_FREE_ON=0x{FASTIO_FREE_ON:08x}',
+         f'-DBR_FASTIO_XOR=0x{v["fastio_xor"]:08x}',
+         f'-DBR_FASTIO_TRACK=0x{v["fastio_track"]:08x}',
          f'-DBR_FASTIO_SPU_WRITE=0x{v["fastio_spu_write"]:08x}',
          f'-DBR_FASTIO_SPU_MODE=0x{v["fastio_spu_mode"]:08x}',
          f'-DBR_FASTIO_SPU_ADDR=0x{v["fastio_spu_addr"]:08x}',
@@ -695,7 +718,13 @@ def build_fastio(tool, tmp, v):
             # transfer (jal SpuIsTransferCompleted; move a0, zero; beqz
             # v0, back to it; nop), past which the code goes
             (v['fastio_spu'], jal(symbols['br_fastio_spu']),
-             jal(v['fastio_spu_write']))]
+             jal(v['fastio_spu_write'])),
+            # the texture pages' unscrambling: jal it
+            (v['fastio_xor_call'], jal(symbols['br_fastio_xor']),
+             jal(v['fastio_xor']))]
+    # the track's setting up: jal it, a call a course
+    rows += [(site, jal(symbols['br_fastio_track']), jal(v['fastio_track']))
+             for site in v['fastio_track_calls']]
     return words, rows
 
 

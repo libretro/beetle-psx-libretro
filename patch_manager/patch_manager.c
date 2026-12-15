@@ -1508,7 +1508,7 @@ static const patch_manager_patch_t burning_road_##v##_patches[] = { \
       BURNING_ROAD_FASTIO_REQUEST, \
       BURNING_ROAD_FASTIO_REQUEST, \
       NULL, 0, \
-      COUNT(burning_road_##v##_fastio_code), 8, \
+      COUNT(burning_road_##v##_fastio_code), 9, \
       COUNT(pm_on_values), COUNT(burning_road_##v##_fastio_writes), \
       NULL, 0, 0, \
       PATCH_MANAGER_IMAGE_READ, \
