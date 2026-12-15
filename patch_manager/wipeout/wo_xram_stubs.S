@@ -41,6 +41,29 @@ wo_xram_entry_fill_dir:
 wo_xram_entry_expand:
 	j	expand
 	nop
+	/* in place of the start-up's two positions */
+	.globl wo_xram_entry_hit_pvd
+wo_xram_entry_hit_pvd:
+	j	hit_pvd
+	nop
+	.globl wo_xram_entry_hit_ptab
+wo_xram_entry_hit_ptab:
+	j	hit_ptab
+	nop
+	/* in place of the drawing of "LOADING" */
+	.globl wo_xram_entry_text
+wo_xram_entry_text:
+	j	text
+	nop
+	/* in place of the putting up of the screen before a race */
+	.globl wo_xram_entry_venue
+wo_xram_entry_venue:
+	j	venue
+	nop
+	.globl wo_xram_entry_venue_file
+wo_xram_entry_venue_file:
+	j	venue_file
+	nop
 
 	.text
 
@@ -171,3 +194,109 @@ expand:
 	nop
 	jr	$ra
 	addiu	$sp, $sp, 0x2018
+
+/* ---- the CD start-up (0x80046f14) and the "LOADING" before it */
+#define DRAWTEXT   0x800375fc
+/* where the start-up keeps the path table it reads */
+#define PTABBUF    0x8007e67c
+
+/* the volume descriptor: one sector to 16 of the start-up's stack;
+ * after its wait, where the descriptor is looked at */
+hit_pvd:
+	addiu	$sp, $sp, -32
+	sw	$ra, 16($sp)
+	sw	$a0, 20($sp)
+	sw	$a1, 24($sp)
+	li	$a1, 1
+	jal	wo_xram_get
+	addiu	$a2, $sp, 48
+	lw	$a0, 20($sp)
+	lw	$a1, 24($sp)
+	beqz	$v0, 1f
+	nop
+	lui	$ra, %hi(0x80047084)
+	addiu	$ra, $ra, %lo(0x80047084)
+	jr	$ra
+	addiu	$sp, $sp, 32
+1:	lw	$ra, 16($sp)
+	j	CDINTTOPOS
+	addiu	$sp, $sp, 32
+/* the path table: s1 bytes of whole sectors to where the start-up keeps
+ * it; after its wait */
+hit_ptab:
+	addiu	$sp, $sp, -32
+	sw	$ra, 16($sp)
+	sw	$a0, 20($sp)
+	sw	$a1, 24($sp)
+	srl	$a1, $s1, 11
+	lui	$a2, %hi(PTABBUF)
+	lw	$a2, %lo(PTABBUF)($a2)
+	jal	wo_xram_get
+	nop
+	lw	$a0, 20($sp)
+	lw	$a1, 24($sp)
+	beqz	$v0, 1f
+	nop
+	lui	$ra, %hi(0x80047174)
+	addiu	$ra, $ra, %lo(0x80047174)
+	jr	$ra
+	addiu	$sp, $sp, 32
+1:	lw	$ra, 16($sp)
+	j	CDINTTOPOS
+	addiu	$sp, $sp, 32
+/* "LOADING": not drawn while the core reads the image, else the game's
+ * own drawing of it, a0 to a2 as given */
+text:
+	addiu	$sp, $sp, -32
+	sw	$ra, 16($sp)
+	sw	$a0, 20($sp)
+	sw	$a1, 24($sp)
+	jal	wo_xram_quiet
+	sw	$a2, 28($sp)
+	lw	$ra, 16($sp)
+	lw	$a0, 20($sp)
+	lw	$a1, 24($sp)
+	lw	$a2, 28($sp)
+	bnez	$v0, 9f
+	addiu	$sp, $sp, 32
+	j	DRAWTEXT
+	nop
+9:	jr	$ra
+	nop
+
+/* The screen before a race (0x8005c1e0, a0 its picture's name), which
+ * the game puts up for something to look at while the drive loads the
+ * track: not put up while the core reads the image, else as ever */
+#define VENUE      0x8005c1e0
+venue:
+	addiu	$sp, $sp, -32
+	sw	$ra, 16($sp)
+	sw	$a0, 20($sp)
+	jal	wo_xram_quiet
+	sw	$a1, 24($sp)
+	lw	$ra, 16($sp)
+	lw	$a0, 20($sp)
+	lw	$a1, 24($sp)
+	bnez	$v0, 9f
+	addiu	$sp, $sp, 32
+	j	VENUE
+	nop
+9:	jr	$ra
+	nop
+/* and the call before it (0x8004c318, a0 the picture's name, a1 1) */
+#define VENUEFILE  0x8004c318
+venue_file:
+	addiu	$sp, $sp, -32
+	sw	$ra, 16($sp)
+	sw	$a0, 20($sp)
+	jal	wo_xram_quiet
+	sw	$a1, 24($sp)
+	lw	$ra, 16($sp)
+	lw	$a0, 20($sp)
+	lw	$a1, 24($sp)
+	bnez	$v0, 9f
+	addiu	$sp, $sp, 32
+	j	VENUEFILE
+	nop
+9:	jr	$ra
+	nop

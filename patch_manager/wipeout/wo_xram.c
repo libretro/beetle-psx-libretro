@@ -235,3 +235,24 @@ void wo_xram_expand(const u8 *src, u8 *dst, u8 *win)
       } while (--len);
    }
 }
+
+/* ---- the game's CD start-up, which it runs again whenever it comes
+ * back from a race (0x80046f14, after shutting the CD down at
+ * 0x800471bc) and which is the whole of the "LOADING" it shows there.
+ * It asks the drive for the disc's table of contents (0x80074644, the
+ * SDK's CdGetToc, which the drive answers at once), then reads the
+ * volume descriptor (sector 16) and the path table through the drive
+ * with a seek before each, and keeps what it found. The first of those
+ * seeks is from the race's music, most of the disc away: a second and
+ * more.
+ *
+ * The two reads are done by wo_xram_get like every other read (the
+ * stubs' hit_pvd and hit_ptab), and the seeks are not made. */
+
+/* 1 while the core reads the disc image: the game's "LOADING", written
+ * over the picture before it loads so that there is something to read
+ * while the drive works, is left out */
+u32 wo_xram_quiet(void)
+{
+   return XRAM_PORT_READ() ? 1u : 0u;
+}

@@ -5,7 +5,10 @@ import sys
 # them in this order, eight bytes each, at the start of the code.
 ENTRIES = ("wo_xram_entry_hit_file", "wo_xram_entry_hit_dir",
            "wo_xram_entry_hit_dir_next", "wo_xram_entry_fill_file",
-           "wo_xram_entry_fill_dir", "wo_xram_entry_expand")
+           "wo_xram_entry_fill_dir", "wo_xram_entry_expand",
+           "wo_xram_entry_hit_pvd", "wo_xram_entry_hit_ptab",
+           "wo_xram_entry_text", "wo_xram_entry_venue",
+           "wo_xram_entry_venue_file")
 
 code = open(sys.argv[1], "rb").read()
 syms = {}

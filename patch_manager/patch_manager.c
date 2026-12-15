@@ -1175,7 +1175,19 @@ static const patch_manager_write_t scus94301_xram_writes[] = {
    {0x800476E4u, JAL(WO_XRAM_CODE + 0x20), WO_XRAM_SYNC_OLD},
    {0x80047714u, JAL(WO_XRAM_CODE + 0x20), WO_XRAM_SYNC_OLD},
    /* the call of the game's LZSS, in its file loader */
-   {0x8003D5F4u, JAL(WO_XRAM_CODE + 0x28), WO_XRAM_LZSS_OLD}
+   {0x8003D5F4u, JAL(WO_XRAM_CODE + 0x28), WO_XRAM_LZSS_OLD},
+   /* the CD start-up the game runs again after every race: the
+    * positions of its two reads, the volume descriptor and the path
+    * table */
+   {0x80047024u, JAL(WO_XRAM_CODE + 0x30), WO_XRAM_POS_OLD},
+   {0x80047100u, JAL(WO_XRAM_CODE + 0x38), WO_XRAM_POS_OLD},
+   /* "LOADING" written over the picture (jal 0x800375fc): leaving a
+    * race, and in the game's main loop */
+   {0x8003CAC0u, JAL(WO_XRAM_CODE + 0x40), 0x0C00DD7Fu},
+   {0x80019A7Cu, JAL(WO_XRAM_CODE + 0x40), 0x0C00DD7Fu},
+   /* the screen before a race (jal 0x8005c1e0) */
+   {0x80019CACu, JAL(WO_XRAM_CODE + 0x48), 0x0C017078u},
+   {0x80019CA4u, JAL(WO_XRAM_CODE + 0x50), 0x0C0130C6u}
 };
 
 static const patch_manager_value_t scus94301_xram_values[] = {

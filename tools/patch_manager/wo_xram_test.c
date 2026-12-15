@@ -385,6 +385,16 @@ int main(void)
          "with the core refusing the read is the drive's");
    XRAM_CHECK(buf[0] == 0xAA, "and the buffer is left alone");
 
+   /* what the game puts up for something to look at while the drive
+    * works ("LOADING", the screen before a race) is left out while the
+    * core reads the image, and is the game's own while it does not */
+   xram_test_port = 1;
+   XRAM_CHECK(wo_xram_quiet() == 1u,
+         "with the core reading there is nothing to put up");
+   xram_test_port = 0;
+   XRAM_CHECK(wo_xram_quiet() == 0,
+         "with the core refusing the game puts up its own");
+
    if (xram_test_failures)
    {
       printf("wo_xram: %d failed\n", xram_test_failures);
