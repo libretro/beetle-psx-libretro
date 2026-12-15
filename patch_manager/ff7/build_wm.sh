@@ -12,10 +12,23 @@ NM=${MIPS_NM:-mipsel-linux-gnu-nm}
 TMP=${TMPDIR:-/tmp}/wm_fps.$$
 FLAGS="-EL -mips1 -msoft-float -mno-abicalls -fno-pic -G0 -mno-check-zero-division -ffreestanding -nostdlib -fno-builtin -fno-asynchronous-unwind-tables -O2 -ffunction-sections -fdata-sections -std=c89 -pedantic -Wall -Wextra -Werror"
 mkdir -p "$TMP"
-$CC $FLAGS $WM_BUILD_FLAGS -c wm_fps.S -o "$TMP/wm_fps.o"
-$CC $FLAGS $WM_BUILD_FLAGS -c wm_build.c -o "$TMP/wm_build.o"
-$LD -EL -T wm.ld "$TMP/wm_fps.o" "$TMP/wm_build.o" -o "$TMP/wm.elf"
-$OBJCOPY -O binary -j .text "$TMP/wm.elf" "$TMP/wm.bin"
-$NM "$TMP/wm.elf" > "$TMP/wm.sym"
-python3 gen_wm.py "$TMP/wm.bin" "$TMP/wm.sym" > wm_code.h
+# once for an NTSC-U disc and once for a PAL one (FF_PAL, ff_addr.h),
+# the same layout
+for V in ntsc pal; do
+   X=; [ $V = pal ] && X=-DFF_PAL
+   $CC $FLAGS $WM_BUILD_FLAGS $X -c wm_fps.S -o "$TMP/wm_fps.o"
+   $CC $FLAGS $WM_BUILD_FLAGS $X -c wm_build.c -o "$TMP/wm_build.o"
+   $LD -EL -T wm.ld "$TMP/wm_fps.o" "$TMP/wm_build.o" -o "$TMP/wm.elf"
+   $OBJCOPY -O binary -j .text "$TMP/wm.elf" "$TMP/wm.bin"
+   $NM "$TMP/wm.elf" > "$TMP/wm.sym"
+   if [ $V = pal ]; then
+      E=' (wm_state|wm_entry_[a-z0-9_]*)$'
+      [ "$(grep -E "$E" "$TMP/wm.sym")" = "$(grep -E "$E" "$TMP/wm_ntsc.sym")" ] \
+         || { echo "the PAL world map's entries are not where the NTSC build has them"; exit 1; }
+      python3 gen_wm.py "$TMP/wm.bin" "$TMP/wm.sym" pal >> wm_code.h
+   else
+      python3 gen_wm.py "$TMP/wm.bin" "$TMP/wm.sym" > wm_code.h
+      cp "$TMP/wm.sym" "$TMP/wm_ntsc.sym"
+   fi
+done
 rm -rf "$TMP"

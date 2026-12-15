@@ -96,7 +96,7 @@ Addresses written 0x8xxxxxxx are KSEG0 virtual, 0x00xxxxxx physical.
 | Movies and movie-backed field scenes | nothing | | (4.4) |
 | Code Optimizations | not for this game | | candidates are in 11 |
 | Unlocked FPS Type | Real for the field at 60 (59.83, 60); every other group and rate is Interpolated | 3d1fb157, c9a4043f | `ff_real.c`; design in 13 |
-| PAL (SCES-00867, 10867, 20867) | FPS Unlock for the field, the battle and the four minigames; Fast I/O; Expansion RAM Enhancements | 7e903e98, 50c6b9ad, 8dbcd36e, 9112fc27 | no world map group (12) |
+| PAL (SCES-00867, 10867, 20867) | FPS Unlock for the field, the battle, the world map and the four minigames; Fast I/O; Expansion RAM Enhancements | 7e903e98, 50c6b9ad, 8dbcd36e, 9112fc27 | (12) |
 | Japan, International | not in the tree | | not looked at (12) |
 | Fast I/O | on by default, USA and PAL | b647f741 | (4.12) |
 | Expansion RAM Enhancements | with 'Enable 8 MB RAM', USA and PAL | e788c51d, 9112fc27 | (4.12) |
@@ -1450,7 +1450,7 @@ the loader loops are not exact.
 | Region | Serials | Executable | State |
 |--------|---------|------------|-------|
 | USA | SCUS-94163, SCUS-94164, SCUS-94165 (discs 1 to 3) | SCUS_941.63 / .64 / .65 | in the tree; console 59.826 Hz |
-| PAL | SCES-00867, SCES-10867, SCES-20867 (discs 1 to 3) | kernel 0x134 lower than the USA one (12.1) | in the tree for the field, the battle, the four minigames, Fast I/O and Expansion RAM Enhancements; the world map has no PAL group |
+| PAL | SCES-00867, SCES-10867, SCES-20867 (discs 1 to 3) | kernel 0x134 lower than the USA one (12.1) | in the tree for the field, the battle, the world map, the four minigames, Fast I/O and Expansion RAM Enhancements |
 | Japan | none in the notes | | not looked at |
 | International | none in the notes | | not looked at |
 
@@ -1509,7 +1509,25 @@ disc.
   Attack, a target and the enemy's turn go through at 50 and 100 fps.
   The NTSC-U $gp left in the PAL code made the hooked draws read the
   wrong small data and the battle stopped after the target was chosen.
-- Not done: world map.
+- The world map (in the tree): WORLD.BIN is 12 bytes shorter on the PAL
+  disc up to 0x800A80A8 and 60 bytes from there on, its code and its data
+  (every address the world's code names mapped by its instructions, in
+  `ff7/ff_addr.h`); the kernel's routines are 0x134 lower. `build_wm.sh`
+  builds the world's code twice into `wm_code` and `wm_pal_code`; the
+  group's sites are 0x800A1658, 0x800A1670, 0x800A1680 and 0x800B61DC with
+  the PAL jal words. A PAL world map shows 240 lines from 8 above the
+  drawing area (display 0 and 232; NTSC-U shows the drawing area itself),
+  so a picture's slot is the display area that holds the drawing area,
+  taken from the two frames' display environments on both discs.
+- Checked on the PAL disc, the world map outside Midgar on the
+  interpreter: a new picture 24.4 times a second off, 49.5 at 50 fps,
+  99.5 at 100 fps; walking at 50 fps the console's RAM at the end is
+  word for word the same as off but for the group's four site words, and
+  the picture after it is the same at 50 and 100 fps as off. The game's
+  own pictures and the pictures between are in the same place on screen.
+- The world map state was made from a field: the field's request struct
+  (0x8009AAC0 on PAL, 0x8009ABF4 on NTSC-U) set to code 1, destination 1
+  takes the game to the world map outside Midgar.
 - Unverified: no PAL state existed; the work is built and unit-tested only
   (unit SCES-00867/8/9; lane exit 0; not run on a PAL disc). The core test
   for SCES serials is not in the lane (it assumes NTSC rates).

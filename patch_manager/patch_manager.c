@@ -877,6 +877,16 @@ static const patch_manager_write_t scus94163_pal_battle_writes[] = {
    {0x800D32ACu, BT_POST_EMIT, 0x03E00008u},
 };
 
+/* The world map on a PAL disc: WORLD.BIN is 12 bytes shorter before its
+ * wait and 60 from its model draw on (ff7/ff_addr.h); the jal words are
+ * the PAL executable's and module's own */
+static const patch_manager_write_t scus94163_pal_world_writes[] = {
+   {0x800A1658u, WM_WAIT,    0x0C00F36Au},
+   {0x800A1670u, WM_PUTDRAW, 0x0C01109Fu},
+   {0x800A1680u, WM_PUTDISP, 0x0C0110DEu},
+   {0x800B61DCu, WM_MODEL,   0x0C03021Bu}
+};
+
 static const patch_manager_group_t scus94163_pal_fps_groups[] = {
    {scus94163_pal_gbike_writes, COUNT(scus94163_pal_gbike_writes),
       {0u, 0u}, mg_code_pal, MG_CODE, COUNT(mg_code_pal)},
@@ -889,7 +899,9 @@ static const patch_manager_group_t scus94163_pal_fps_groups[] = {
    {scus94163_pal_build_writes, COUNT(scus94163_pal_build_writes), {0u, 0u},
       NULL, 0, 0},
    {scus94163_pal_battle_writes, COUNT(scus94163_pal_battle_writes),
-      {0u, 0u}, bt_fps_pal_code, BT_FPS_CODE, COUNT(bt_fps_pal_code)}
+      {0u, 0u}, bt_fps_pal_code, BT_FPS_CODE, COUNT(bt_fps_pal_code)},
+   {scus94163_pal_world_writes, COUNT(scus94163_pal_world_writes), {0u, 0u},
+      wm_pal_code, WM_CODE, COUNT(wm_pal_code)}
 };
 
 
@@ -1068,8 +1080,8 @@ static const patch_manager_patch_t scus94163_patches[] = {
    FF_XRAM_PATCH
 };
 
-/* A PAL disc: the same option, for the modules done so far (the world map
- * and the other minigames keep the console's own time) */
+/* A PAL disc: the same option, for the modules done so far (the roller
+ * coaster and the submarine keep the console's own time, as on NTSC-U) */
 static const patch_manager_patch_t scus94163_pal_patches[] = {
    {
       BEETLE_OPT(patch_scus94163_fps),

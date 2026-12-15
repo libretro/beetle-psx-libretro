@@ -19,10 +19,17 @@ for i, name in enumerate(ENTRIES):
 if len(code) % 4:
     sys.exit("code is not whole words")
 
-print("/* Made by build_wm.sh from wm_fps.S and wm_build.c: do not edit. */")
-print("#define WM_CODE 0x%08Xu" % base)
-print("#define WM_STATE 0x%08Xu" % syms["wm_state"])
-print("static const uint32_t wm_code[] = {")
+# A third argument, "pal": the build for a PAL disc (FF_PAL), a second
+# array after the first
+if len(sys.argv) > 3 and sys.argv[3] == "pal":
+    print("")
+    print("/* the same for a PAL disc (ff_addr.h) */")
+    print("static const uint32_t wm_pal_code[] = {")
+else:
+    print("/* Made by build_wm.sh from wm_fps.S and wm_build.c: do not edit. */")
+    print("#define WM_CODE 0x%08Xu" % base)
+    print("#define WM_STATE 0x%08Xu" % syms["wm_state"])
+    print("static const uint32_t wm_code[] = {")
 w = struct.unpack("<%dI" % (len(code) // 4), code)
 for i in range(0, len(w), 6):
     print("   " + " ".join("0x%08X," % x for x in w[i:i + 6]).replace(",", "u,"))

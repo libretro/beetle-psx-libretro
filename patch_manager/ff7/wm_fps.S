@@ -6,6 +6,8 @@
  * the place of a jal of the game's: every register the game can see is as
  * the jal would have left it when the game's routine is entered and when
  * the game goes on. As in mg_fps.S. */
+#include "ff_addr.h"
+
 	.set noreorder
 	.set noat
 
@@ -39,10 +41,10 @@ wm_entry_model:
 	lui	$ra, WM_HI
 
 	.text
-#define VSYNC      0x8003cedc
-#define MODEL_DRAW 0x800c08a8
-#define PUTDRAW    0x800443b0
-#define PUTDISP    0x800444ac
+#define VSYNC      FA_VSYNC
+#define MODEL_DRAW FA_W_MODEL_DRAW
+#define PUTDRAW    FA_PUTDRAWENV
+#define PUTDISP    FA_PUTDISPENV
 
 #define R(n) %lo(wm_regs + 4 * (n))($at)
 #define R2(n) %lo(wm_regs2 + 4 * (n))($at)
@@ -101,7 +103,7 @@ wm_wait_pre:
 	nop
 	j	wm_wait
 	lui	$ra, WM_HI
-1:	j	0x800a166c
+1:	j	FA_W_WAIT_RET
 	move	$v0, $zero
 
 wm_putdraw:
@@ -125,7 +127,7 @@ wm_putdisp:
 	nop
 
 wm_wait:
-	ENTER(R, 0x800a166c)
+	ENTER(R, FA_W_WAIT_RET)
 	ori	$t1, $zero, 2
 	lui	$t2, 0x1f80
 	sw	$t1, 0x2068($t2)	/* free section: open, put back at close */
@@ -144,8 +146,8 @@ wm_wait:
  * reason; $at and $ra are kept with them */
 wm_model:
 	sw	$at, %lo(wm_regs2 + 4)($ra)
-	lui	$at, ((0x800b6220) >> 16) & 0xffff
-	ori	$at, $at, (0x800b6220) & 0xffff
+	lui	$at, ((FA_W_MODEL_RET) >> 16) & 0xffff
+	ori	$at, $at, (FA_W_MODEL_RET) & 0xffff
 	sw	$at, %lo(wm_regs2 + 4 * 31)($ra)
 	move	$at, $ra
 	SAVE_REST(R2)

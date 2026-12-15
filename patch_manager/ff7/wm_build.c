@@ -22,6 +22,8 @@
  * count k/P of the way, and the game's present without its flip into
  * picture slot k, shown k presents after the flip. */
 
+#include "ff_addr.h"
+
 typedef unsigned int u32;
 typedef int s32;
 typedef unsigned short u16;
@@ -37,10 +39,10 @@ typedef unsigned char u8;
 #define PICTURE_PORT (*(volatile u32 *)0x1f802064)
 #define PIC_SAVE  1u
 #define PIC_SHOW  2u
-#define VCOUNT       (*(volatile s32 *)0x80051568)
-#define VSYNC_LAST   (*(volatile s32 *)0x800504a8)
-#define GPU_QUEUE_IN  (*(volatile u32 *)0x80062d04)
-#define GPU_QUEUE_OUT (*(volatile u32 *)0x80062d08)
+#define VCOUNT       (*(volatile s32 *)FA_VCOUNT)
+#define VSYNC_LAST   (*(volatile s32 *)FA_VSYNC_LAST)
+#define GPU_QUEUE_IN  (*(volatile u32 *)FA_GPU_Q_IN)
+#define GPU_QUEUE_OUT (*(volatile u32 *)FA_GPU_Q_OUT)
 
 extern u32 wm_call_fn;
 /* wm.ld: the words wm_fps.S's hooks of the present look at while a picture
@@ -51,47 +53,48 @@ extern volatile u32 wm_env_word;
 u32 wm_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
 #define GAME(fn, a0, a1, a2, a3) \
    (wm_call_fn = (fn), wm_game_call((u32)(a0), (u32)(a1), (u32)(a2), (u32)(a3)))
-#define DrawSync(a)            GAME(0x80043dd8u, a, 0, 0, 0)
-#define PutDrawEnv(a)          GAME(0x800443b0u, a, 0, 0, 0)
-#define DrawOTag(a)            GAME(0x8004433cu, a, 0, 0, 0)
-#define LoadImage(a, b)        GAME(0x80044000u, a, b, 0, 0)
-#define SetGeom(a)             GAME(0x8003b6dcu, a, 0, 0, 0)
+#define DrawSync(a)            GAME(FA_DRAWSYNC, a, 0, 0, 0)
+#define PutDrawEnv(a)          GAME(FA_PUTDRAWENV, a, 0, 0, 0)
+#define DrawOTag(a)            GAME(FA_DRAWOTAG, a, 0, 0, 0)
+#define LoadImage(a, b)        GAME(FA_LOADIMAGE, a, b, 0, 0)
+#define SetGeom(a)             GAME(FA_SETGEOM, a, 0, 0, 0)
 
 /* the world's own, in the order its loop calls them */
-#define W_FrameStart 0x800a1370u
-#define W_Pos        0x800aa0e0u
-#define W_PrevPos    0x800aa170u
-#define W_Sky0       0x800af3a4u
-#define W_Terrain    0x800a71e8u
-#define W_Terrain2   0x800a7e9cu
-#define W_Sky1       0x800ae638u
-#define W_Sky2       0x800aea48u
-#define W_Models     0x800ab570u
-#define W_Present    0x800a141cu
+#define W_FrameStart FA_W_FRAMESTART
+#define W_Pos        FA_W_POS
+#define W_PrevPos    FA_W_PREVPOS
+#define W_Sky0       FA_W_SKY0
+#define W_Terrain    FA_W_TERRAIN
+#define W_Terrain2   FA_W_TERRAIN2
+#define W_Sky1       FA_W_SKY1
+#define W_Sky2       FA_W_SKY2
+#define W_Models     FA_W_MODELS
+#define W_Present    FA_W_PRESENT
 
 /* a frame: its drawing environment, its display environment, its ordering
  * table, and last its primitive buffer */
-#define W_FRAME(i)   (0x800c84f4u + (u32)(i) * 0x4074u)
+#define W_FRAME(i)   ((u32)FA_W_FRAME0 + (u32)(i) * 0x4074u)
 #define W_OT(i)      ((volatile u32 *)(W_FRAME(i) + 0x70u))
-#define W_INDEX      (*(volatile u32 *)0x800d05e8)
-#define W_ENV        (*(volatile u32 *)0x800d05e4)
-#define W_OTBASE     (*(volatile u32 *)0x800bd130)
-#define W_GEOM       (*(volatile u32 *)0x800c65ec)
-#define W_NO_MODELS  (*(volatile s32 *)0x800e566c)
-#define W_TERRAIN2   (*(volatile u32 *)0x800e5628)
+#define W_DISP       0x5cu   /* the frame's display environment */
+#define W_INDEX      (*(volatile u32 *)FA_W_INDEX)
+#define W_ENV        (*(volatile u32 *)FA_W_ENV)
+#define W_OTBASE     (*(volatile u32 *)FA_W_OTBASE)
+#define W_GEOM       (*(volatile u32 *)FA_W_GEOM)
+#define W_NO_MODELS  (*(volatile s32 *)FA_W_NO_MODELS)
+#define W_TERRAIN2   (*(volatile u32 *)FA_W_TERRAIN2_ON)
 /* the screen shaking: each frame's place is drawn at random */
-#define W_SHAKE      (*(volatile u32 *)0x800e5630)
+#define W_SHAKE      (*(volatile u32 *)FA_W_SHAKE)
 
 /* the animated textures: the table's count, then eight bytes each: where
  * its frames are from the count's address, a frame's bytes, the frames,
  * the fields a frame stays */
-#define W_WATER_N    (*(volatile u32 *)0x800d75ecu)
-#define W_WATER(i)   ((const u32 *)(0x800d75f0u + (u32)(i) * 8u))
+#define W_WATER_N    (*(volatile u32 *)FA_W_WATER_N)
+#define W_WATER(i)   ((const u32 *)((u32)FA_W_WATER + (u32)(i) * 8u))
 #define W_WATERS     48
 
 /* the entities: eleven of 0xe0 bytes */
 #define W_ENTITIES   11
-#define W_ENTITY(i)  ((s32 *)(0x80109d74u + (u32)(i) * 0xe0u))
+#define W_ENTITY(i)  ((s32 *)((u32)FA_W_ENTITY0 + (u32)(i) * 0xe0u))
 #define W_ENT_WORDS  7
 /* the camera: its rotation (five words of halves), the translation of its
  * second matrix, its pitch, its heading, the height it follows */
@@ -152,12 +155,12 @@ typedef char wm_state_fits[sizeof(struct wm_state) <= 0xc000 ? 1 : -1];
 #define wm wm_state
 
 static volatile s32 *const wm_cam[W_CAM_WORDS] = {
-   (volatile s32 *)0x800e5698u, (volatile s32 *)0x800e569cu,
-   (volatile s32 *)0x800e56a0u, (volatile s32 *)0x800e56a4u,
-   (volatile s32 *)0x800e56a8u, (volatile s32 *)0x800e56ccu,
-   (volatile s32 *)0x800e56d0u, (volatile s32 *)0x800e56d4u,
-   (volatile s32 *)0x800e56d8u, (volatile s32 *)0x800e560cu,
-   (volatile s32 *)0x80116508u
+   (volatile s32 *)(FA_W_CAM0 + 0x00), (volatile s32 *)(FA_W_CAM0 + 0x04),
+   (volatile s32 *)(FA_W_CAM0 + 0x08), (volatile s32 *)(FA_W_CAM0 + 0x0c),
+   (volatile s32 *)(FA_W_CAM0 + 0x10), (volatile s32 *)(FA_W_CAM5 + 0x00),
+   (volatile s32 *)(FA_W_CAM5 + 0x04), (volatile s32 *)(FA_W_CAM5 + 0x08),
+   (volatile s32 *)(FA_W_CAM5 + 0x0c), (volatile s32 *)FA_W_CAM9,
+   (volatile s32 *)FA_W_CAM10
 };
 
 static s32 wm_abs(s32 v)
@@ -327,7 +330,7 @@ static void wm_water(u32 count)
    {
       const u32 *e = W_WATER(i);
       u32 ph = wm_phase(e, count);
-      u32 p = (e[0] & ~3u) + (((e[1] & 0xffff) >> 2) * ph << 2) + 0x800d75ecu;
+      u32 p = (e[0] & ~3u) + (((e[1] & 0xffff) >> 2) * ph << 2) + (u32)FA_W_WATER_N;
       LoadImage(p + 4, p + 0xc);
    }
 }
@@ -425,11 +428,29 @@ static u32 wm_between(u32 k, u32 f, u32 fields, u32 env)
     * chain of its table's first entry */
    if (W_OT(other)[0] == empty)
       W_OT(other)[0] = W_OT(idx)[0];
+   /* the slot is the display area the drawing area lies in (the core
+    * shows a slot's first pixel at the display's first): of the two
+    * frames' display environments, the one whose lines hold the drawing
+    * area's first. On an NTSC-U disc that is the drawing area itself; a
+    * PAL disc shows 240 lines from 8 above it */
    e = (const volatile short *)env;
    x = (u32)e[0] & 0xffffu;
    y = (u32)e[1] & 0xffffu;
    w = (u32)e[2] & 0xffffu;
    h = (u32)e[3] & 0xffffu;
+   for (n = 0; n < 2; n++)
+   {
+      const volatile short *d = (const volatile short *)(W_FRAME(n) + W_DISP);
+      u32 dy = (u32)d[1] & 0xffffu, dh = (u32)d[3] & 0xffffu;
+      if (dy <= y && y < dy + dh)
+      {
+         x = (u32)d[0] & 0xffffu;
+         y = dy;
+         w = (u32)d[2] & 0xffffu;
+         h = dh;
+         break;
+      }
+   }
    slot = (k & 3) | (wm.builds & 1) << 2;
    if (!wm_req(PIC_SAVE, slot, x, y, w, h, 0))
    {
