@@ -1,9 +1,9 @@
-/* Ridge Racer's files read from the disc image (patch_manager/rr/
- * rr_fio.c) on the host, in memory of its own: a file's position in
- * binary coded decimal becomes the sector the drive would read, the
- * request covers it in whole sectors, a position or a length the game
- * could not have is left to the game's own loading, and so is every
- * file while the core will not bring one.
+/* Ridge Racer's sectors read from the disc image
+ * (patch_manager/rrr/rr_fio.c) on the host, in memory of its own: the
+ * position the game gave its drive becomes the sector the core reads,
+ * the request covers the sectors the game asked for, and a position or
+ * a count the game could not have, or a core that will not read, leaves
+ * the game's own read to run.
  *
  *   cc -std=c89 -pedantic -Wall -o rr_fio_test rr_fio_test.c
  *   ./rr_fio_test */
@@ -13,18 +13,15 @@
 typedef unsigned int u32;
 typedef unsigned char u8;
 
-#define RR_TEST_MEM 0x20000u
-static u8  rr_test_mem[RR_TEST_MEM];
-static u32 rr_test_state[8];
+static u32 rr_test_state[12];
 static u32 rr_test_port;
-static u32 rr_test_reads;
+static u32 rr_test_reads, rr_test_asks;
 static u32 rr_test_lba, rr_test_bytes, rr_test_dest;
 static void rr_test_port_write(u32 address);
 
 #define RR_FIO_HOST
 #define RR_FIO_PTR   size_t
 #define RR_FIO_STATE rr_test_state
-#define RR_FIO_AT(a) (rr_test_mem + (a))
 #define RR_FIO_PORT_READ()   rr_test_port
 #define RR_FIO_PORT_WRITE(v) rr_test_port_write(v)
 #include "../../patch_manager/rr/rr_fio.c"
@@ -45,6 +42,7 @@ static void rr_test_port_write(u32 address)
 {
    u32 *req = rr_test_state + 4;
    (void)address;
+   rr_test_asks++;
    req[3] = 0;
    if (!rr_test_port)
       return;
@@ -55,80 +53,80 @@ static void rr_test_port_write(u32 address)
    req[3] = 1;
 }
 
-/* A file the game would load: its position on the disc as the drive
- * counts it, written where the game keeps it, then its length */
-#define RR_FILE 0x100u
+/* The CdlFILE the game leaves on its stack: the position on the disc as
+ * four bytes of binary coded decimal, then the length */
+static u8 rr_test_file[8];
 
-static void rr_put_file(u32 m, u32 s, u32 f, u32 size)
+static void rr_loc(u32 m, u32 s, u32 f)
 {
-   u8 *p = rr_test_mem + RR_FILE;
-   p[0] = (u8)(((m / 10u) << 4) | (m % 10u));
-   p[1] = (u8)(((s / 10u) << 4) | (s % 10u));
-   p[2] = (u8)(((f / 10u) << 4) | (f % 10u));
-   p[3] = 0;
-   p[4] = (u8)size;        p[5] = (u8)(size >> 8);
-   p[6] = (u8)(size >> 16); p[7] = (u8)(size >> 24);
+   rr_test_file[0] = (u8)(((m / 10u) << 4) | (m % 10u));
+   rr_test_file[1] = (u8)(((s / 10u) << 4) | (s % 10u));
+   rr_test_file[2] = (u8)(((f / 10u) << 4) | (f % 10u));
+   rr_test_file[3] = 0;
 }
 
 static void rr_reset(void)
 {
-   memset(rr_test_mem, 0, sizeof rr_test_mem);
    memset(rr_test_state, 0, sizeof rr_test_state);
+   memset(rr_test_file, 0, sizeof rr_test_file);
    rr_test_port  = 1;
    rr_test_reads = 0;
+   rr_test_asks  = 0;
 }
+
+#define RR_DEST 0x80090000u
 
 int main(void)
 {
    rr_reset();
 
-   /* the position the game keeps is the drive's own count, two seconds
-    * in: 0:08:28 is sector 478, the first file this game loads */
-   rr_put_file(0, 8, 28, 32768u);
-   RR_CHECK(rr_fio_load(RR_FILE, 0x8000u) == 1, "the core brings the file in");
+   /* the position the game gave its drive is the drive's own count,
+    * two seconds in: 0:08:28 is sector 478 */
+   rr_loc(0, 8, 28);
+   RR_CHECK(rr_fio_read(16u, RR_DEST, rr_test_file) == 1u,
+         "the core brings the sectors in");
    RR_CHECK(rr_test_lba == 478u, "from the sector the drive would read");
-   RR_CHECK(rr_test_bytes == 32768u, "for the bytes the file has");
-   RR_CHECK(rr_test_dest == 0x8000u, "to where the game wants it");
+   RR_CHECK(rr_test_bytes == 16u * 2048u, "every sector the game asked for");
+   RR_CHECK(rr_test_dest == RR_DEST, "to where the game wants them");
    RR_CHECK(rr_test_reads == 1, "in one call");
 
-   /* a length that is not whole sectors: the game reads as many whole
-    * sectors as it needs, and so does this */
-   rr_put_file(0, 8, 28, 32769u);
-   RR_CHECK(rr_fio_load(RR_FILE, 0x8000u) == 1, "a part sector is brought in");
-   RR_CHECK(rr_test_bytes == 32768u + 2048u,
-         "as the whole sectors the length needs");
-   rr_put_file(0, 8, 28, 1u);
-   RR_CHECK(rr_fio_load(RR_FILE, 0x8000u) == 1, "a file of one byte too");
-   RR_CHECK(rr_test_bytes == 2048u, "as one whole sector");
-
    /* every minute and second counts as the drive counts them */
-   rr_put_file(1, 0, 0, 2048u);
-   RR_CHECK(rr_fio_load(RR_FILE, 0x8000u) == 1, "a file a minute in");
+   rr_loc(1, 0, 0);
+   RR_CHECK(rr_fio_read(1u, RR_DEST, rr_test_file) == 1u,
+         "a file a minute in");
    RR_CHECK(rr_test_lba == 60u * 75u - 150u, "is that many sectors in");
-   rr_put_file(12, 34, 56, 2048u);
-   RR_CHECK(rr_fio_load(RR_FILE, 0x8000u) == 1, "a file further in");
+   rr_loc(12, 34, 56);
+   RR_CHECK(rr_fio_read(1u, RR_DEST, rr_test_file) == 1u,
+         "a file further in");
    RR_CHECK(rr_test_lba == (12u * 60u + 34u) * 75u + 56u - 150u,
          "counts its minutes, seconds and sectors");
 
-   /* a position or a length the game could not have, left to it */
+   /* a position or a count the game could not have, left to its own
+    * read, which is the one that answers for them */
    rr_test_reads = 0;
-   rr_put_file(0, 60, 0, 2048u);
-   RR_CHECK(rr_fio_load(RR_FILE, 0x8000u) == 0, "a second past sixty is not one");
-   rr_put_file(0, 0, 75, 2048u);
-   RR_CHECK(rr_fio_load(RR_FILE, 0x8000u) == 0, "a sector past seventy-five is not one");
-   rr_put_file(0, 1, 0, 2048u);
-   RR_CHECK(rr_fio_load(RR_FILE, 0x8000u) == 0, "a position before the first sector is not one");
-   rr_put_file(0, 8, 28, 0u);
-   RR_CHECK(rr_fio_load(RR_FILE, 0x8000u) == 0, "a file of no length is not one");
+   rr_loc(0, 60, 0);
+   RR_CHECK(rr_fio_read(1u, RR_DEST, rr_test_file) == 0,
+         "a second past sixty is not one");
+   rr_loc(0, 0, 75);
+   RR_CHECK(rr_fio_read(1u, RR_DEST, rr_test_file) == 0,
+         "a sector past seventy-five is not one");
+   rr_loc(0, 1, 0);
+   RR_CHECK(rr_fio_read(1u, RR_DEST, rr_test_file) == 0,
+         "a position before the first sector is not one");
+   rr_loc(0, 8, 28);
+   RR_CHECK(rr_fio_read(0u, RR_DEST, rr_test_file) == 0,
+         "no sectors at all is not a read");
    RR_CHECK(rr_test_reads == 0, "and the core is asked for none of them");
 
-   /* the core refusing: the game's own loading, every time */
+   /* the core refusing: the game's own read, every time */
    rr_test_port  = 0;
    rr_test_reads = 0;
-   rr_put_file(0, 8, 28, 32768u);
-   RR_CHECK(rr_fio_load(RR_FILE, 0x8000u) == 0,
-         "with the core refusing the game loads it as ever");
+   rr_test_asks  = 0;
+   rr_loc(0, 8, 28);
+   RR_CHECK(rr_fio_read(16u, RR_DEST, rr_test_file) == 0,
+         "with the core refusing the game reads as ever");
    RR_CHECK(rr_test_reads == 0, "and the core is not asked");
+   RR_CHECK(rr_test_asks == 0, "and nothing is written to its port");
 
    if (rr_failures)
       printf("rr_fio: %d FAILED\n", rr_failures);

@@ -19,24 +19,37 @@ goes. It works out the sectors as `(length + 2047) >> 11`, calls
 `CdControl(CdlSetloc)` and then `CdRead(sectors, where, 0x80)`, waits,
 and gives the length back; it tries ten times over before giving up.
 
-Nothing in the tree had recorded it. It was found by logging the drive's
-read commands from the core and walking the console's stack at each one
-for return addresses in the game's own code: every read led through
-libcd and out to this routine. Its first word, `addiu $sp, $sp, -0x28`,
-is unique at that address in the executable.
+Between those steps the routine draws the game played while the disc
+loads (0x8002de6c) and waits for the frame's end (0x8002ddd4): twice
+before the read, once for every pass of its wait for the sectors, and
+once after. That game is stepped by those frames and by nothing else.
 
-Fast I/O (patch_scus94300_fastio, one value `enabled`, default on) writes
-that word to lead into rr/rr_fio.c in patch memory at 0x80820000. The
-code turns the position into the sector the drive counts — minute and
-second times seventy-five, plus the sector, less the hundred and fifty
-the drive counts from — asks the core for that many whole sectors
-(PATCH_MANAGER_READ_PORT), and gives back the length the routine gives
-back. Where the core will not do it, the routine runs as ever by the word
-that was written over and the one after it.
+The routine was found by logging the drive's read commands from the core
+and walking the console's stack at each one for return addresses in the
+game's own code: every read led through libcd and out to it.
+
+Fast I/O (patch_scus94300_fastio, one value `enabled`, default on)
+leaves the routine to run as it is and writes over one word of it, the
+call of `CdRead` at 0x80032910 (`jal 0x8004a7c8`), to call rr/rr_fio.c
+in patch memory at 0x80840000 instead. The file is still in `s1` there
+and its position has just been given to the drive; the code turns it
+into the sector the drive counts (minute and second times seventy-five,
+plus the sector, less the hundred and fifty the drive counts from), asks
+the core for the sectors (PATCH_MANAGER_READ_PORT), and answers 1 as
+`CdRead` does. The wait that follows finds nothing outstanding and ends
+after one pass. Where the core will not read, the game's own `CdRead`
+runs in its place and returns where the call would have.
+
+The whole routine must run: a version of this that went in at its first
+word and came back with the file left the game played while the disc
+loads without its frames, and the same shape in Ridge Racer Revolution
+left the screen before a race waiting for ever.
 
 Checked against the drive: with Fast I/O on the game asks for sectors
 478, 238, 494, 502, 844, 941, 1010 and 1064 in that order, which are the
-sectors and the order the drive reads without it.
+sectors and the order the drive reads without it; and the game played
+while the disc loads is on screen from frame 640 to 2240 of a boot at
+120 frames a second, the title after it.
 
 ## The versions
 

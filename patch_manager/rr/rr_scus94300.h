@@ -174,3 +174,9 @@
 #endif
 
 #endif
+
+/* The call the loading routine fetches a file's sectors with, which is
+ * the one thing of its the core does instead (rr_fio.c). Everything
+ * else it does it still does: the game it plays while it loads, drawn
+ * and stepped by it, the position it sets and the wait that follows */
+#define RRA_CDREAD           0x8004a7c8

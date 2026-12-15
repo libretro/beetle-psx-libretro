@@ -1,38 +1,44 @@
-/* The entry the game's loading routine is pointed at, in place of its
- * first word. Where the core brings the file in, the routine is not run
- * and its own answer, the file's length, goes back; else the routine as
- * ever, by the word that was written over and the one after it. */
+/* The entry the routine's read is pointed at, in place of its call of
+ * CdRead. The routine still runs in full: the game it plays while it
+ * loads is drawn and stepped by it, and only the sectors come from the
+ * core.
+ *
+ * CdRead(sectors, dest, mode) is called with the file the routine is
+ * loading still in s1, holding the position the drive was just given.
+ * Where the core will not bring the sectors in, the game's own CdRead
+ * runs in its place, with the return address untouched so it returns
+ * where it would have. */
 	.set noreorder
 	.set noat
 	.section .text.entry,"ax",@progbits
 
-	.globl rr_fio_entry
-rr_fio_entry:
-	j	load
+	.globl rr_fio_entry_read
+rr_fio_entry_read:
+	j	read
 	nop
 
 	.text
 
-load:
+read:
 	addiu	$sp, $sp, -32
 	sw	$ra, 16($sp)
 	sw	$a0, 20($sp)
-	jal	rr_fio_load
 	sw	$a1, 24($sp)
-	lw	$a0, 20($sp)
+	jal	rr_fio_read
+	move	$a2, $s1
 	lw	$ra, 16($sp)
-	bnez	$v0, 1f
-	nop
-	/* the game's own loading, by the word written over and the one
-	 * after it */
+	lw	$a0, 20($sp)
 	lw	$a1, 24($sp)
-	lui	$t0, %hi(RRA_LOADFILE + 4)
-	addiu	$t0, $t0, %lo(RRA_LOADFILE + 4)
+	bnez	$v0, done
 	addiu	$sp, $sp, 32
+	/* the core would not: the game's own read, which returns where
+	 * this call would have */
+	lui	$t0, %hi(RRA_CDREAD)
+	addiu	$t0, $t0, %lo(RRA_CDREAD)
 	jr	$t0
-	addiu	$sp, $sp, RR_LOADFILE_FRAME
-	/* brought in: the length the routine gives back */
-1:	lw	$v0, 4($a0)
-	addiu	$sp, $sp, 32
+	li	$a2, 0x80
+
+	/* in: CdRead's own answer for a read it started */
+done:
 	jr	$ra
-	nop
+	li	$v0, 1

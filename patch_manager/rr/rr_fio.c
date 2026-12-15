@@ -1,18 +1,25 @@
-/* Ridge Racer: its files read from the disc image in one call instead of
- * through the emulated drive.
+/* Ridge Racer: the sectors of a file read from the disc image in one
+ * call instead of through the emulated drive.
  *
- * The game loads a file with one routine (RRA_LOADFILE): it is given a
- * CdlFILE — the position on the disc as four BCD bytes, then the length
- * in bytes — and where the file goes. It sets the position, reads as
- * many whole sectors as the length needs, waits for them, and gives the
- * length back, trying ten times over before it gives up. Here the core
- * brings those sectors from the disc image before the write ends and the
- * routine is not run at all; where it will not (no disc of its own to
- * read, a drive rather than an image, or the game's Fast I/O setting
- * off) the routine runs as ever.
+ * The game loads a file with one routine (RRA_LOADFILE). It is given
+ * the file, works out how many whole sectors its length needs, sets the
+ * position, reads them, and waits for them, up to ten times over if the
+ * drive fails. Between those steps it draws the game it plays while it
+ * loads (RRA_LOAD_DRAW) and waits for the frame's end (RRA_LOAD_WAIT),
+ * twice before the read, once for every pass of the wait, and once
+ * after. That game is stepped by those frames and by nothing else.
  *
- * Nothing of the game's own is changed beyond the one word that leads
- * here, so its words put back at any time leave it as it always was.
+ * So the routine is left to run exactly as it is, and only the one call
+ * that fetches the sectors is the core's: the game has already set the
+ * position, the file is still pointed at by s1, and the core brings
+ * those sectors in before the call returns. The wait that follows finds
+ * nothing outstanding and ends, and everything else the routine does it
+ * still does.
+ *
+ * Where the core will not (no disc image of its own, a drive rather
+ * than an image, the tray open, or the game's Fast I/O setting off),
+ * the game's own read runs in its place and the load takes the drive's
+ * time as it always has.
  *
  * Built for the R3000; see build.sh. */
 
@@ -21,8 +28,8 @@ typedef unsigned int u32;
 typedef unsigned char u8;
 #endif
 
-/* The patch's own eight words in patch memory (rr_fio.ld): the first is
- * its setting, which the core writes, and the four from the fifth are a
+/* The patch's own words in patch memory (rr_fio.ld): the first is its
+ * setting, which the core writes, and the four from the fifth are a
  * request to the core for a stretch of the disc */
 #ifndef RR_FIO_STATE
 extern volatile u32 rr_fio[8];
@@ -32,15 +39,10 @@ extern volatile u32 rr_fio[8];
 #define RR_FIO_PORT_READ()   (*(volatile u32 *)0x1F802078)
 #define RR_FIO_PORT_WRITE(v) (*(volatile u32 *)0x1F802078 = (v))
 #endif
-/* a place in the console's memory, which the test bench puts in memory
- * of its own */
-#ifndef RR_FIO_AT
-#define RR_FIO_AT(a) ((u8 *)(a))
-#endif
 #ifndef RR_FIO_PTR
 #define RR_FIO_PTR u32
 #endif
-#define RR_FIO_REQ   (RR_FIO_STATE + 4)
+#define RR_FIO_REQ    (RR_FIO_STATE + 4)
 #define RR_FIO_SECTOR 2048u
 
 static u32 rr_fio_bcd(u32 v)
@@ -48,9 +50,9 @@ static u32 rr_fio_bcd(u32 v)
    return ((v >> 4) & 15u) * 10u + (v & 15u);
 }
 
-/* The file's first sector from the four bytes of its position, which are
- * the minute, the second and the sector on the disc, each in binary
- * coded decimal, as the drive counts them from two seconds in */
+/* The first sector from the four bytes of a position, which are the
+ * minute, the second and the sector on the disc, each in binary coded
+ * decimal, as the drive counts them from two seconds in */
 static u32 rr_fio_lba(const u8 *loc, u32 *out)
 {
    u32 m = rr_fio_bcd(loc[0]), s = rr_fio_bcd(loc[1]), f = rr_fio_bcd(loc[2]);
@@ -64,24 +66,20 @@ static u32 rr_fio_lba(const u8 *loc, u32 *out)
    return 1;
 }
 
-/* The file brought in by the core: 1 where it was, and the game's own
- * loading is not run; 0 where it must run as ever */
-u32 rr_fio_load(u32 file, u32 dest)
+/* The sectors the game asked its drive for, brought in by the core
+ * instead: 1 where they are in, 0 where the game's own read must run.
+ * loc is the file the game is loading, whose position it has just given
+ * the drive. */
+u32 rr_fio_read(u32 sectors, u32 dest, const u8 *loc)
 {
-   const u8 *loc = RR_FIO_AT(file);
-   u32 size, lba, bytes;
+   u32 lba;
 
    if (!RR_FIO_PORT_READ())
       return 0;
-   if (!rr_fio_lba(loc, &lba))
+   if (!sectors || !rr_fio_lba(loc, &lba))
       return 0;
-   size = *(const u32 *)(const void *)(loc + 4);
-   if (!size)
-      return 0;
-   /* the game reads whole sectors, as many as the length needs */
-   bytes = ((size + (RR_FIO_SECTOR - 1u)) / RR_FIO_SECTOR) * RR_FIO_SECTOR;
    RR_FIO_REQ[0] = lba;
-   RR_FIO_REQ[1] = bytes;
+   RR_FIO_REQ[1] = sectors * RR_FIO_SECTOR;
    RR_FIO_REQ[2] = dest;
    RR_FIO_REQ[3] = 0;
    RR_FIO_PORT_WRITE((u32)(RR_FIO_PTR)RR_FIO_REQ);

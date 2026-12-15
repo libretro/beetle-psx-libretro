@@ -424,11 +424,13 @@ static const patch_manager_value_t scus94300_geometry_values[] = {
  * which names it */
 #include "rr/rr_fio_code.h"
 
-/* addiu $sp, $sp, -0x28 */
-#define RR_FIO_LOAD_OLD 0x27BDFFD8u
+/* jal CdRead: the one call of the loading routine the core does
+ * instead, which the routine still makes with the file it is loading
+ * still in s1 */
+#define RR_FIO_CDREAD_OLD 0x0C0129F2u
 
 static const patch_manager_write_t scus94300_fio_writes[] = {
-   {0x800328A8u, J(RR_FIO_CODE), RR_FIO_LOAD_OLD}
+   {0x80032910u, JAL(RR_FIO_CODE), RR_FIO_CDREAD_OLD}
 };
 
 static const patch_manager_patch_t scus94300_patches[] = {
