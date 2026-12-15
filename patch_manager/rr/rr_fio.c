@@ -105,3 +105,26 @@ u32 rr_fio_sync(void)
    RR_FIO_STATE[1] = 0;
    return 1u;
 }
+
+/* The count of the ticks of the game played while the disc loads, as
+ * the load's last loop asks for it: the loop goes on, the game played,
+ * while that count is under 301 and START is not down, which on a
+ * console is never the wait, the drive having taken some 850 ticks by
+ * then. With the files in at once that would be the first 301 ticks and
+ * no more, too few to clear the screen in. So while the core reads the
+ * image the count is given as none until it is the drive's: the game is
+ * there to be played for as long as a console gives it, and START ends
+ * it, as the loop always let it. Where the core does not read, the
+ * count is the game's own. */
+#ifndef RR_FIO_GAL_TICKS
+#define RR_FIO_GAL_TICKS() (*(volatile u32 *)(*(volatile u32 *)RRA_GAL))
+#define RR_FIO_GAL_DRIVE   RRA_GAL_DRIVE_TICKS
+#endif
+u32 rr_fio_gal(void)
+{
+   u32 ticks = RR_FIO_GAL_TICKS();
+
+   if (RR_FIO_PORT_READ() && ticks < (u32)RR_FIO_GAL_DRIVE)
+      return 0;
+   return ticks;
+}

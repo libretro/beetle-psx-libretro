@@ -54,6 +54,34 @@ sectors and the order the drive reads without it; and the game played
 while the disc loads is on screen from frame 640 to 2240 of a boot at
 120 frames a second, the title after it.
 
+### The game played while the disc loads
+
+The start-up load (0x80032AC0..0x80032D54) loads its files with that
+routine and unpacks them (0x80037CF4, 0x80037DB8), which draw and wait
+for a frame of the game for every piece they do. It ends in a loop of
+that game's frames (0x80032CF0..0x80032D28) which goes on until the
+count of the game's ticks (`**0x80176920`, read by 0x8002CABC) is 301 or
+START is down (0x801D6DE2, bit 0x800). On a console the drive has taken
+849 ticks by then, so the loop does nothing there.
+
+With the files in at once the load is done at 466 ticks, which is the
+time its unpacking takes at a piece a frame, and the game was over with
+it. Fast I/O answers the loop's question too (`jal 0x8002cabc` at
+0x80032CF0, `rr_fio_gal`): while the core reads the image the count is
+given as none until it is 850, so the game is there to be played for as
+long as a console gives it, and START ends it at once, as the loop
+always let it.
+
+**Skip Galaxian Minigame at Start** (patch_scus94300_skip, off by
+default) leaves the game out while Fast I/O brings the files:
+`rr_skip.S`, at 0x80850000 in patch memory, is called in place of every
+call of the game's frame (`jal 0x8002de6c`, ten of them) and of its
+frame's end (`jal 0x8002ddd4`, ten) in the load, and does nothing while
+the core reads; the last loop's read of the pad says START is down. The
+title is up about 20 frames after the BIOS, where it was 880. The one
+frame the game's start draws (0x8002DF64) is left to it. With Fast I/O
+off, or a real disc in a drive, every call is the game's own.
+
 ## The versions
 
 | Serial     | Disc                              | Executable        | Loads at   | Status |

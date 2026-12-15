@@ -437,7 +437,44 @@ static const patch_manager_value_t scus94300_geometry_values[] = {
 
 static const patch_manager_write_t scus94300_fio_writes[] = {
    {0x80032910u, JAL(RR_FIO_CODE), RR_FIO_CDREAD_OLD},
-   {0x8003292Cu, JAL(RR_FIO_CODE + 0x08), RR_FIO_CDSYNC_OLD}
+   {0x8003292Cu, JAL(RR_FIO_CODE + 0x08), RR_FIO_CDSYNC_OLD},
+   /* the load's last loop asking how long the game played while the
+    * disc loads has run (jal 0x8002cabc): rr_fio_gal */
+   {0x80032CF0u, JAL(RR_FIO_CODE + 0x10), 0x0C00B2AFu}
+};
+
+/* Skip Galaxian Minigame at Start: the game played while the disc loads
+ * is left out while Fast I/O brings the files (rr/rr_skip.S). The
+ * load's calls of that game's frame (jal 0x8002de6c) and of its frame's
+ * end (jal 0x8002ddd4), every one of them but the frame its start draws
+ * to no screen, and the two words its last loop reads the pad with
+ * (lui v0, 0x801d; lhu v0, 0x6de2(v0)) */
+#include "rr/rr_skip_code.h"
+#define RR_SKIP_FRAME_OLD 0x0C00B79Bu
+#define RR_SKIP_END_OLD   0x0C00B775u
+static const patch_manager_write_t scus94300_skip_writes[] = {
+   {0x800328D8u, JAL(RR_SKIP_CODE), RR_SKIP_FRAME_OLD},
+   {0x800328F8u, JAL(RR_SKIP_CODE), RR_SKIP_FRAME_OLD},
+   {0x80032918u, JAL(RR_SKIP_CODE), RR_SKIP_FRAME_OLD},
+   {0x80032954u, JAL(RR_SKIP_CODE), RR_SKIP_FRAME_OLD},
+   {0x80032D04u, JAL(RR_SKIP_CODE), RR_SKIP_FRAME_OLD},
+   {0x80037D10u, JAL(RR_SKIP_CODE), RR_SKIP_FRAME_OLD},
+   {0x80037D54u, JAL(RR_SKIP_CODE), RR_SKIP_FRAME_OLD},
+   {0x80037DD0u, JAL(RR_SKIP_CODE), RR_SKIP_FRAME_OLD},
+   {0x80037DFCu, JAL(RR_SKIP_CODE), RR_SKIP_FRAME_OLD},
+   {0x80037F18u, JAL(RR_SKIP_CODE), RR_SKIP_FRAME_OLD},
+   {0x800328E0u, JAL(RR_SKIP_CODE + 0x08), RR_SKIP_END_OLD},
+   {0x80032900u, JAL(RR_SKIP_CODE + 0x08), RR_SKIP_END_OLD},
+   {0x80032920u, JAL(RR_SKIP_CODE + 0x08), RR_SKIP_END_OLD},
+   {0x8003295Cu, JAL(RR_SKIP_CODE + 0x08), RR_SKIP_END_OLD},
+   {0x80032D0Cu, JAL(RR_SKIP_CODE + 0x08), RR_SKIP_END_OLD},
+   {0x80037D4Cu, JAL(RR_SKIP_CODE + 0x08), RR_SKIP_END_OLD},
+   {0x80037D90u, JAL(RR_SKIP_CODE + 0x08), RR_SKIP_END_OLD},
+   {0x80037DF4u, JAL(RR_SKIP_CODE + 0x08), RR_SKIP_END_OLD},
+   {0x80037F10u, JAL(RR_SKIP_CODE + 0x08), RR_SKIP_END_OLD},
+   {0x80037FC8u, JAL(RR_SKIP_CODE + 0x08), RR_SKIP_END_OLD},
+   {0x80032D14u, JAL(RR_SKIP_CODE + 0x10), 0x3C02801Du},
+   {0x80032D18u, 0x00000000u, 0x94426DE2u}
 };
 
 static const patch_manager_patch_t scus94300_patches[] = {
@@ -538,6 +575,31 @@ static const patch_manager_patch_t scus94300_patches[] = {
       PATCH_MANAGER_IMAGE_READ,
       NULL, 0,
       "enabled",
+      NULL, 0
+   },
+   {
+      BEETLE_OPT(patch_scus94300_skip),
+      "Skip Galaxian Minigame at Start",
+      "With Fast I/O on: goes from the console's start-up straight to "
+      "the title, without the game that is played while the disc "
+      "loads. Does nothing while Fast I/O is off or the disc is a real "
+      "one in a drive.",
+      pm_on_values,
+      scus94300_skip_writes,
+      rr_skip_code,
+      RR_SKIP_CODE,
+      RR_SKIP_STATE,
+      RR_SKIP_STATE,
+      NULL,
+      0,
+      COUNT(rr_skip_code),
+      RR_SKIP_STATE_WORDS,
+      COUNT(pm_on_values),
+      COUNT(scus94300_skip_writes),
+      NULL, 0, 0,
+      0,
+      NULL, 0,
+      NULL,
       NULL, 0
    }
 };

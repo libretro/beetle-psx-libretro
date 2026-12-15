@@ -24,6 +24,9 @@ static void rr_test_port_write(u32 address);
 #define RR_FIO_STATE rr_test_state
 #define RR_FIO_PORT_READ()   rr_test_port
 #define RR_FIO_PORT_WRITE(v) rr_test_port_write(v)
+static u32 rr_test_ticks;
+#define RR_FIO_GAL_TICKS() rr_test_ticks
+#define RR_FIO_GAL_DRIVE   850
 #include "../../patch_manager/rr/rr_fio.c"
 
 static int rr_failures;
@@ -142,6 +145,25 @@ int main(void)
    RR_CHECK(rr_fio_read(16u, RR_DEST, rr_test_file) == 0,
          "a read left to the drive");
    RR_CHECK(rr_fio_sync() == 0, "is the drive's to wait for");
+
+   /* the game played while the disc loads: its last loop goes on while
+    * its count is under 301. With the core reading the count is given
+    * as none until it is the drive's 850; with the core refusing it is
+    * the game's own */
+   rr_test_port  = 1;
+   rr_test_ticks = 0;
+   RR_CHECK(rr_fio_gal() == 0, "at its start the game goes on");
+   rr_test_ticks = 301;
+   RR_CHECK(rr_fio_gal() < 301u, "past the 301 ticks a console never ends it at");
+   rr_test_ticks = 849;
+   RR_CHECK(rr_fio_gal() < 301u, "to the tick before the drive's last");
+   rr_test_ticks = 850;
+   RR_CHECK(rr_fio_gal() >= 301u, "and ends with the drive's");
+   rr_test_port  = 0;
+   rr_test_ticks = 300;
+   RR_CHECK(rr_fio_gal() == 300u, "with the core refusing the count is the game's");
+   rr_test_ticks = 301;
+   RR_CHECK(rr_fio_gal() == 301u, "and its own 301 ends it");
 
    if (rr_failures)
       printf("rr_fio: %d FAILED\n", rr_failures);

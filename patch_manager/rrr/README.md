@@ -365,6 +365,30 @@ star put back at the top stays where it was. `rrr_gal.c` is the wait's
 entry (0x80029fa8) of the code in `rrr_fps.c`; it reads that code's
 count of vertical blanks a tick.
 
+### Leaving it out
+
+The start-up load (0x8003C800..0x8003C9A0) loads its files with
+0x8003C67C, which draws a frame of the game (0x8002A014) and waits for
+its end (0x80029F14) at each step. With the files in it sets
+0x801DC934, at which the game's "NOW LOADING" becomes "PRESS START
+BUTTON", and goes on with the game's frames until START is down
+(0x801DD1E6, bit 0x800) or the game's state (0x801DE314) is 4, sets the
+state to 4, and goes on until the game has played its end out and the
+state is 5. So with Fast I/O the game is there to be played to its end
+from its first seconds, and START leaves it.
+
+**Skip Galaga '88 Minigame at Start** (patch_slus00214_skip, off by
+default) leaves the game out while Fast I/O brings the files:
+`rrr_skip.S`, at 0x80870000 in patch memory, is called in place of the
+load's six calls of the frame and six of the frame's end, and does
+nothing while the core reads; the load's first read of the pad says
+START is down, and its read of the state says 5. The frame the game's
+start draws (0x8002A27C) is left to it: it is the picture the screen is
+turned on with, and without it the screen shows what the logos left in
+video memory. That frame, the game's stars, is up for seven frames; the
+title follows it. With Fast I/O off, or a real disc in a drive, every
+call is the game's own.
+
 ## Code Optimizations
 
 On by default. Lets the interpreter pass the turns of the library's

@@ -21,6 +21,12 @@ rr_fio_entry_read:
 rr_fio_entry_sync:
 	j	sync
 	nop
+	/* in place of the last loop's asking how long the game played
+	 * while the disc loads has run */
+	.globl rr_fio_entry_gal
+rr_fio_entry_gal:
+	j	rr_fio_gal
+	nop
 
 	.text
 

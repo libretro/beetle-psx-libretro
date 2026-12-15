@@ -865,6 +865,33 @@ static void patch_memory_claims_test(const patch_manager_game_t *game,
    }
 }
 
+/* No two patches of a game may replace the same word of it. A patch
+ * goes in where it finds the game's own words and comes out by putting
+ * them back: a word two patches replace is one that the second never
+ * finds as the game's, and that the first puts back from under it. */
+static void patch_site_claims_test(const patch_manager_game_t *game,
+      const char *serial)
+{
+   unsigned i, j, x, y;
+   for (i = 0; i < game->num_patches; i++)
+   {
+      const patch_manager_patch_t *a = &game->patches[i];
+      for (j = i + 1; j < game->num_patches; j++)
+      {
+         const patch_manager_patch_t *b = &game->patches[j];
+         for (x = 0; x < a->num_writes; x++)
+            for (y = 0; y < b->num_writes; y++)
+               if (a->writes[x].address == b->writes[y].address)
+               {
+                  printf("FAIL: %s: %s and %s both replace 0x%08X\n",
+                        serial, a->label, b->label,
+                        (unsigned)a->writes[x].address);
+                  check(0, "two patches replace the same word");
+               }
+      }
+   }
+}
+
 static int unit_game(const patch_manager_game_t *game, const char *serial)
 {
    uint8_t *ram                     = (uint8_t *)calloc(1, RAM_SIZE);
@@ -879,6 +906,7 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
    }
    patch_memory_claims_test(game, serial);
    pal_values_test(game);
+   patch_site_claims_test(game, serial);
    patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
    check(!patch_manager_find("XXXX-00000"), "an unknown serial has no patches");
    if (!strcmp(serial, "SLUS-00324") || !strcmp(serial, "SLES-00345")

@@ -187,3 +187,15 @@
  * be that the read before it has timed out, and it would start that one
  * again through the drive */
 #define RRA_CDREADSYNC       0x8004a7a8
+
+/* The game played while the disc loads: its frame (drawn into the buffer
+ * not on the screen) and its wait for the frame's end, which every step
+ * of the load calls, the count of its ticks (the first word of what
+ * RRA_GAL points at), and the pad as the load's last loop reads it for
+ * START. rr_skip.S and rr_fio.c */
+#define RRA_GAL_FRAME        0x8002de6c
+#define RRA_GAL_FRAME_END    0x8002ddd4
+#define RRA_GAL_PAD          0x801d6de2
+/* The ticks that game is given by the drive on a console, from its
+ * first to the title: what Fast I/O gives it too */
+#define RRA_GAL_DRIVE_TICKS  850

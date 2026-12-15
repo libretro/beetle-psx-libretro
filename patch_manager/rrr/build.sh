@@ -70,6 +70,16 @@ build() {
       $NM "$T/rrr_fio.elf" > "$T/rrr_fio.sym"
       python3 gen_fio.py "$T/rrr_fio.bin" "$T/rrr_fio.sym" > ${OUT}fio_code.h
    fi
+   # the game played while it loads left out: a few words in patch memory
+   # in place of its frames, for a version whose header has them
+   if grep -q '^#define RRRA_GAL_FRAME ' $H; then
+      $CPP -include $H rrr_skip.ld > "$T/rrr_skip.ld"
+      $CC $F -c rrr_skip.S -o "$T/rrr_skip.o"
+      $LD -EL -T "$T/rrr_skip.ld" "$T/rrr_skip.o" -o "$T/rrr_skip.elf"
+      $OBJCOPY -O binary -j .text "$T/rrr_skip.elf" "$T/rrr_skip.bin"
+      $NM "$T/rrr_skip.elf" > "$T/rrr_skip.sym"
+      python3 gen_skip.py "$T/rrr_skip.bin" "$T/rrr_skip.sym" > ${OUT}skip_code.h
+   fi
 }
 
 build slus00214 "" ""

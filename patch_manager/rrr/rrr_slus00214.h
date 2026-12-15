@@ -151,3 +151,13 @@
 #define RRRA_LOADING_LOAD    0x8002db20
 #define RRRA_LOADING_COUNT   0x801e6454
 #define RRRA_LOADING_MODE    0x801dd0bc
+
+/* The game played while the disc loads: its frame and its wait for the
+ * frame's end, which every step of the load calls, the pad as the load
+ * reads it for START once the files are in, and the game's state, which
+ * the load waits to see at 5, the game having played its end out
+ * (rrr_skip.S) */
+#define RRRA_GAL_FRAME      0x8002a014
+#define RRRA_GAL_FRAME_END  0x80029f14
+#define RRRA_GAL_PAD        0x801dd1e6
+#define RRRA_GAL_OVER       5

@@ -64,6 +64,14 @@ build() {
    $OBJCOPY -O binary -j .text "$T/rr_fio.elf" "$T/rr_fio.bin"
    $NM "$T/rr_fio.elf" > "$T/rr_fio.sym"
    python3 gen_fio.py "$T/rr_fio.bin" "$T/rr_fio.sym" > ${OUT}fio_code.h
+   # the game played while it loads left out: a few words in patch memory
+   # in place of its frames
+   $CPP -include $H rr_skip.ld > "$T/rr_skip.ld"
+   $CC $F -c rr_skip.S -o "$T/rr_skip.o"
+   $LD -EL -T "$T/rr_skip.ld" "$T/rr_skip.o" -o "$T/rr_skip.elf"
+   $OBJCOPY -O binary -j .text "$T/rr_skip.elf" "$T/rr_skip.bin"
+   $NM "$T/rr_skip.elf" > "$T/rr_skip.sym"
+   python3 gen_skip.py "$T/rr_skip.bin" "$T/rr_skip.sym" > ${OUT}skip_code.h
    fi
    if has gfx; then
    # the course drawn twice as far: code of its own in patch memory

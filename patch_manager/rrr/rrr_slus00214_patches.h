@@ -285,6 +285,37 @@ static const patch_manager_write_t slus00214_fio_writes[] = {
    {0x8004DFDCu, JAL(RRR_FIO_CODE + 0x10), 0x0C0137BBu}
 };
 
+/* Skip Galaga '88 Minigame at Start: the game played while the disc
+ * loads is left out while Fast I/O brings the files (rrr_skip.S). The
+ * load's calls of that game's frame (jal 0x8002a014) and of its frame's
+ * end (jal 0x80029f14), every one of them but the frame its start
+ * draws, which is the picture the screen is turned on with; the two
+ * words the load first reads the pad with once
+ * the files are in (lui v0, 0x801e; lhu v0, -0x2e1a(v0)); and the two it
+ * reads the game's state with as it waits for the end to be played out
+ * (lui v0, 0x801e; lw v0, -0x1cec(v0)) */
+#include "rrr_skip_code.h"
+#define RRR_SKIP_FRAME_OLD 0x0C00A805u
+#define RRR_SKIP_END_OLD   0x0C00A7C5u
+static const patch_manager_write_t slus00214_skip_writes[] = {
+   {0x8003C6C8u, JAL(RRR_SKIP_CODE), RRR_SKIP_FRAME_OLD},
+   {0x8003C6E8u, JAL(RRR_SKIP_CODE), RRR_SKIP_FRAME_OLD},
+   {0x8003C708u, JAL(RRR_SKIP_CODE), RRR_SKIP_FRAME_OLD},
+   {0x8003C734u, JAL(RRR_SKIP_CODE), RRR_SKIP_FRAME_OLD},
+   {0x8003C948u, JAL(RRR_SKIP_CODE), RRR_SKIP_FRAME_OLD},
+   {0x8003C97Cu, JAL(RRR_SKIP_CODE), RRR_SKIP_FRAME_OLD},
+   {0x8003C6D0u, JAL(RRR_SKIP_CODE + 0x08), RRR_SKIP_END_OLD},
+   {0x8003C6F0u, JAL(RRR_SKIP_CODE + 0x08), RRR_SKIP_END_OLD},
+   {0x8003C710u, JAL(RRR_SKIP_CODE + 0x08), RRR_SKIP_END_OLD},
+   {0x8003C73Cu, JAL(RRR_SKIP_CODE + 0x08), RRR_SKIP_END_OLD},
+   {0x8003C950u, JAL(RRR_SKIP_CODE + 0x08), RRR_SKIP_END_OLD},
+   {0x8003C984u, JAL(RRR_SKIP_CODE + 0x08), RRR_SKIP_END_OLD},
+   {0x8003C914u, JAL(RRR_SKIP_CODE + 0x10), 0x3C02801Eu},
+   {0x8003C918u, 0x00000000u, 0x9442D1E6u},
+   {0x8003C98Cu, JAL(RRR_SKIP_CODE + 0x18), 0x3C02801Eu},
+   {0x8003C990u, 0x00000000u, 0x8C42E314u}
+};
+
 static const patch_manager_patch_t slus00214_patches[] = {
    {
       BEETLE_OPT(patch_slus00214_fps),
@@ -401,6 +432,31 @@ static const patch_manager_patch_t slus00214_patches[] = {
       PATCH_MANAGER_IMAGE_READ,
       NULL, 0,
       "enabled",
+      NULL, 0
+   },
+   {
+      BEETLE_OPT(patch_slus00214_skip),
+      "Skip Galaga '88 Minigame at Start",
+      "With Fast I/O on: goes from the logos straight to the title, "
+      "without the game that is played while the disc loads. Does "
+      "nothing while Fast I/O is off or the disc is a real one in a "
+      "drive.",
+      pm_on_values,
+      slus00214_skip_writes,
+      rrr_skip_code,
+      RRR_SKIP_CODE,
+      RRR_SKIP_STATE,
+      RRR_SKIP_STATE,
+      NULL,
+      0,
+      COUNT(rrr_skip_code),
+      RRR_SKIP_STATE_WORDS,
+      COUNT(pm_on_values),
+      COUNT(slus00214_skip_writes),
+      NULL, 0, 0,
+      0,
+      NULL, 0,
+      NULL,
       NULL, 0
    }
 };
