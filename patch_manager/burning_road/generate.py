@@ -56,6 +56,12 @@ VERSIONS = {
         'serial': 'SLUS-00324',
         # Fast I/O: the routine that reads sectors for every load
         'fastio_read': 0x8004154c,
+        # ... and the stream's reader, with its counts: the bytes left of
+        # the file, the sector it stands at and its place
+        'fastio_stream': 0x800417e0,
+        'fastio_left': 0x8005a7b0,
+        'fastio_lba': 0x8005aa18,
+        'fastio_place': 0x8005a940,
         # Geometry Correction: the dividers' three leaves (the first of
         # each one's corner loads) and, for the track's five calls of a
         # divider, each corner's two halfword stores into the work area
@@ -172,6 +178,12 @@ VERSIONS = {
         'serial': 'SLES-00345',
         # Fast I/O: the routine that reads sectors for every load
         'fastio_read': 0x80041358,
+        # ... and the stream's reader, with its counts: the bytes left of
+        # the file, the sector it stands at and its place
+        'fastio_stream': 0x800415ec,
+        'fastio_left': 0x8005a570,
+        'fastio_lba': 0x8005a7d8,
+        'fastio_place': 0x8005a700,
         # Geometry Correction: the dividers' three leaves (the first of
         # each one's corner loads) and, for the track's five calls of a
         # divider, each corner's two halfword stores into the work area
@@ -288,6 +300,12 @@ VERSIONS = {
         'serial': 'SLPS-00518',
         # Fast I/O: the routine that reads sectors for every load
         'fastio_read': 0x800423c4,
+        # ... and the stream's reader, with its counts: the bytes left of
+        # the file, the sector it stands at and its place
+        'fastio_stream': 0x80042658,
+        'fastio_left': 0x8005be18,
+        'fastio_lba': 0x8005c088,
+        'fastio_place': 0x8005bfa8,
         # Geometry Correction: the dividers' three leaves (the first of
         # each one's corner loads) and, for the track's five calls of a
         # divider, each corner's two halfword stores into the work area
@@ -403,6 +421,10 @@ VERSIONS = {
         )),
     },
 }
+
+
+def jump(address):
+    return 0x08000000 | ((address >> 2) & 0x3ffffff)
 
 
 def jal(address):
@@ -578,23 +600,45 @@ def build_geometry(tool, tmp):
 
 
 def build_fastio(tool, tmp, v):
-    """fastio.S for one version: its code, and the two words written."""
+    """fastio.S for one version: its code, and the words written."""
     obj = str(Path(tmp) / 'fastio.o')
     elf = str(Path(tmp) / 'fastio.elf')
     binary = Path(tmp) / 'fastio.bin'
     read = v['fastio_read']
+    # the stream reader's fill begins 0x64 into it with lui s1; lw s1,
+    # the buffer's size, and its loop ends 0x140 in
+    fill = v['fastio_stream'] + 0x64
+    size = v['fastio_left'] + 0x1a0
+    w0 = 0x3c110000 | ((size + 0x8000) >> 16)
+    w1 = 0x8e310000 | (size & 0xffff)
     tool('gcc', '-march=r3000', '-mabi=32', '-msoft-float', '-mno-abicalls', '-fno-pic', '-G0',
          f'-DBR_FASTIO_REQUEST=0x{FASTIO_REQUEST:08x}',
-         f'-DBR_FASTIO_BACK=0x{read + 8:08x}', '-c', ROOT / 'fastio.S', '-o', obj)
+         f'-DBR_FASTIO_BACK=0x{read + 8:08x}',
+         f'-DBR_FASTIO_STREAM_W0=0x{w0:08x}', f'-DBR_FASTIO_STREAM_W1=0x{w1:08x}',
+         f'-DBR_FASTIO_STREAM_BACK=0x{fill + 8:08x}',
+         f'-DBR_FASTIO_STREAM_ON=0x{v["fastio_stream"] + 0x140:08x}',
+         f'-DBR_FASTIO_LEFT=0x{v["fastio_left"]:08x}',
+         f'-DBR_FASTIO_LBA=0x{v["fastio_lba"]:08x}',
+         f'-DBR_FASTIO_PLACE=0x{v["fastio_place"]:08x}',
+         '-c', ROOT / 'fastio.S', '-o', obj)
     tool('ld', '-Ttext', hex(FASTIO_CODE), '-e', 'br_fastio_read', obj, '-o', elf)
     tool('objcopy', '-O', 'binary', '-j', '.text', elf, binary)
+    syms = tool('nm', '--defined-only', elf, capture_output=True, text=True).stdout
+    symbols = {f[2]: int(f[0], 16) for f in (row.split() for row in syms.splitlines())
+               if len(f) == 3 and f[1] in 'tT'}
     data = binary.read_bytes()
     words = [w[0] for w in struct.iter_unpack('<I', data[:len(data) & ~3])]
     while words and words[-1] == 0:
         words.pop()
     # addiu sp, sp, -40; sw s0, 24(sp): a jump to the code and a nop
-    rows = [(read, 0x08000000 | ((FASTIO_CODE >> 2) & 0x3ffffff), 0x27bdffd8),
-            (read + 4, 0, 0xafb00018)]
+    rows = [(read, jump(symbols['br_fastio_read']), 0x27bdffd8),
+            (read + 4, 0, 0xafb00018),
+            (fill, jump(symbols['br_fastio_stream']), w0),
+            (fill + 4, 0, w1),
+            # the copy out of the buffer, 0x4c before the read routine:
+            # move v0, a2; beqz v0, its end
+            (read - 0x4c, jump(symbols['br_fastio_copy']), 0x00c01021),
+            (read - 0x48, 0, 0x10400008)]
     return words, rows
 
 

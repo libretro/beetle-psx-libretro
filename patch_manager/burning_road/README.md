@@ -537,30 +537,64 @@ The drive is left as it was. The game sets the drive's mode itself
 before everything it asks of it, here and where it starts its music,
 and the music plays after a load made this way as after the drive's.
 
+Two more places in the same code take what is left of the buffer out
+of the way:
+
+- **Past the buffer.** Where the stream's reader (USA `0x800417e0`,
+  Europe `0x800415ec`, Japan `0x80042658`) finds its buffer used up it
+  stands at a whole sector, and begins a fill (0x64 into it: `lui s1`,
+  `lw s1` of the buffer's size). Those two words become a jump to
+  `br_fastio_stream`: with the bytes still wanted in `$s2` and where
+  they go in `$s3`, the whole sectors among them are brought straight
+  to where they go, and the reader's counts moved on as its own copy
+  moves them (the sector it stands at, the bytes left of the file, the
+  stream's place). The buffer stays used up, so the reader fills it
+  itself for what is left over, less than a sector. Where there is no
+  whole sector, where they go is not a whole word's address (the port
+  takes none), or the core would not, the two words are made in the
+  code and the fill goes on as ever.
+- **The copy.** What still comes through the buffer is copied out by
+  `copy(from, to, bytes)`, 0x4c before the read routine, a byte at a
+  time: a third of the instructions run from the press into the
+  race's first ticks, with the read alone. Its first two
+  words become a jump to `br_fastio_copy`, which moves the same bytes
+  upwards sixteen and four at a time where both ends are whole words'
+  addresses. It needs no disc image: with the core refusing every
+  request the drive's own load is 40 frames shorter for it.
+
 Measured from the menu's last press of the pad (Championship, then a
 car) to the race's first tick, with "CD Loading Speed" at its native
 2x (the core at 120 frames a second for USA and Japan, 100 for
 Europe; a frame was looked at every ten):
 
-| Version | Drive | Fast I/O |
-|---------|-------|----------|
-| USA | 1470 frames (12.3 s) | 180 (1.5 s) |
-| Europe | 1190 (11.9 s) | 140 (1.4 s) |
-| Japan | 1430 (11.9 s) | 170 (1.4 s) |
+| Version | Drive | The read alone | With the two above |
+|---------|-------|----------------|--------------------|
+| USA | 1470 frames (12.3 s) | 180 (1.5 s) | 100 (0.8 s) |
+| Europe | 1190 (11.9 s) | 140 (1.4 s) | 90 (0.9 s) |
+| Japan | 1430 (11.9 s) | 170 (1.4 s) | 100 (0.8 s) |
 
 From power on, with a frame looked at every 400, the USA menu is there
-at frame 2000 where the drive's has it at 2800. What is left is the
-game's own work on what it loaded.
+at frame 2000 where the drive's has it at 2800 (the read alone). What
+is left is the game's own work on what it loaded, its waits for the
+vertical blank and the drive's seek to the music.
 
-The loads bring what the drive brings: main RAM at the race's first
-tick is the same after either, all 2 MiB of it, but for 19 bytes (the
-two words written and a few of the CD library's own). Europe and Japan
-were booted to the menu and into a race with it, and Europe through
-its demo race and back.
+The loads bring what the drive brings:
 
-With the core made to refuse every request (as it does for a real
-disc), the option on and its words in, the same race loads from the
-drive in the drive's own time.
+- with the read alone, main RAM at the race's first tick is the same
+  after either, all 2 MiB of it, but for 19 bytes (the two words
+  written and a few of the CD library's own);
+- past the buffer, the buffer itself no longer holds what the drive's
+  load leaves in it, and neither do a few words the game never writes
+  in what it later puts where a buffer was (one in each of the seven
+  other cars' blocks). The race does not show it: left alone from the
+  menu, the eight cars are at the same places after either load in every one
+  of the 74 ticks compared, 480 to 555 ticks into the race.
+
+All three were booted to the menu and into a race with all of it, and
+Europe, with the read alone, through its demo race and back. With the core made to refuse
+every request (as it does for a real disc), the option on and its
+words in, the same race loads from the drive in the drive's own time,
+less the copy's 40 frames.
 
 ## Geometry Correction
 

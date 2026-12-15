@@ -655,11 +655,12 @@ static int unit_game(const patch_manager_game_t *game, const char *serial);
 /* Burning Road's Fast I/O: the routine that reads sectors for every
  * load begins with a jump to the code and a nop, the patch asks the core
  * for the disc image (PATCH_MANAGER_IMAGE_READ), and it is on unless
- * turned off */
+ * turned off. Its other four words are two more jumps into the code,
+ * each with a nop after it (the stream's fill and its copy) */
 static void burning_road_fastio_test(const patch_manager_game_t *game)
 {
    const patch_manager_patch_t *fastio = patch_named(game, "_fastio");
-   int ok = fastio && fastio->num_writes == 2
+   int ok = fastio && fastio->num_writes == 6
       && (fastio->flags & PATCH_MANAGER_IMAGE_READ)
       && fastio->default_value && !strcmp(fastio->default_value, "enabled");
    if (ok)
@@ -669,15 +670,34 @@ static void burning_road_fastio_test(const patch_manager_game_t *game)
          && w[0].original == 0x27BDFFD8u
          && w[1].address == w[0].address + 4
          && w[1].value == 0 && w[1].original == 0xAFB00018u
-         /* the code ends by making those two words and going on from
-          * the third: addiu sp, sp, -40; j; sw s0, 24(sp) */
-         && fastio->code_words >= 3
-         && fastio->code[fastio->code_words - 3] == 0x27BDFFD8u
-         && fastio->code[fastio->code_words - 2]
-            == (0x08000000u | (((w[0].address + 8) >> 2) & 0x3FFFFFFu))
-         && fastio->code[fastio->code_words - 1] == 0xAFB00018u;
+         && w[2].value >> 26 == 2 && w[3].address == w[2].address + 4
+         && w[3].value == 0
+         && w[4].value >> 26 == 2 && w[5].address == w[4].address + 4
+         && w[5].value == 0 && w[4].address == w[0].address - 0x4C
+         && fastio->code_words >= 3;
+      if (ok)
+      {
+         /* the code makes each pair of words it lies over before it
+          * goes on past them: addiu sp, sp, -40; j; sw s0, 24(sp) for
+          * the read, and the fill's two round its own j */
+         unsigned i, read = 0, fill = 0;
+         for (i = 0; i + 2 < fastio->code_words; i++)
+         {
+            if (fastio->code[i] == w[0].original
+                  && fastio->code[i + 1] == (0x08000000u
+                     | (((w[0].address + 8) >> 2) & 0x3FFFFFFu))
+                  && fastio->code[i + 2] == w[1].original)
+               read++;
+            if (fastio->code[i] == w[2].original
+                  && fastio->code[i + 1] == (0x08000000u
+                     | (((w[2].address + 8) >> 2) & 0x3FFFFFFu))
+                  && fastio->code[i + 2] == w[3].original)
+               fill++;
+         }
+         ok = read == 1 && fill == 1;
+      }
    }
-   check(ok, "Burning Road's Fast I/O takes the read routine's first two words");
+   check(ok, "Burning Road's Fast I/O words and the code that makes them");
 }
 
 static int unit(const char *serial)
