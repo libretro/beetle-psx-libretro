@@ -143,6 +143,7 @@ struct block {
 #else
 	u8 flags;
 #endif
+	u8 reap_queued;	/* emulation thread only */
 };
 
 struct lightrec_branch {

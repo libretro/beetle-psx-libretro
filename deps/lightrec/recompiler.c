@@ -66,6 +66,10 @@
 
 /* Freed code pointers travel to the owning arena this many at a time. */
 #define REC_FREE_BATCH	32
+/* Batches made with each arena; the heap is only used past them. */
+#ifndef REC_BATCHES_PER_ARENA
+#define REC_BATCHES_PER_ARENA	64
+#endif
 
 enum {
 	SLOT_FREE = 0,
@@ -128,6 +132,14 @@ struct recompiler {
 	unsigned int run_head[REC_CHUNKS];
 	unsigned int run_len[REC_CHUNKS];
 	unsigned int live[REC_CHUNKS];
+
+	/* Batch pool: drained batches come back on spare_batches (any
+	 * owner pushes, the emulation thread takes the whole stack), and
+	 * free_batches is the emulation thread's own list. */
+	struct rec_free_batch *batch_pool;
+	unsigned int nb_batches;
+	retro_atomic_ptr_t spare_batches;
+	struct rec_free_batch *free_batches;
 
 	/* nb_recs is 0 on a single-core host: there is nothing for a worker
 	 * to run on while the emulation thread runs, so the second request
@@ -226,6 +238,45 @@ void lightrec_rec_code_free_own(struct recompiler *rec, unsigned int idx,
 		rec_arena_free_now(rec, idx, ptr);
 }
 
+static bool rec_batch_pooled(const struct recompiler *rec,
+			     const struct rec_free_batch *batch)
+{
+	return batch >= rec->batch_pool && batch < rec->batch_pool + rec->nb_batches;
+}
+
+/* Any thread that drained the batch */
+static void rec_batch_release(struct recompiler *rec,
+			      struct rec_free_batch *batch)
+{
+	void *head;
+
+	if (!rec_batch_pooled(rec, batch)) {
+		lightrec_free(rec->state, MEM_FOR_LIGHTREC, sizeof(*batch), batch);
+		return;
+	}
+
+	do {
+		head = retro_atomic_load_acquire_ptr(&rec->spare_batches);
+		batch->next = (struct rec_free_batch *)head;
+	} while (!retro_atomic_cas_ptr(&rec->spare_batches, head, batch));
+}
+
+/* Emulation thread */
+static struct rec_free_batch *rec_batch_take(struct recompiler *rec)
+{
+	struct rec_free_batch *batch = rec->free_batches;
+
+	if (!batch && retro_atomic_load_acquire_ptr(&rec->spare_batches))
+		batch = (struct rec_free_batch *)
+			retro_atomic_exchange_ptr(&rec->spare_batches, NULL);
+	if (batch) {
+		rec->free_batches = batch->next;
+		return batch;
+	}
+
+	return lightrec_malloc(rec->state, MEM_FOR_LIGHTREC, sizeof(*batch));
+}
+
 static void rec_arena_drain(struct recompiler *rec, unsigned int idx)
 {
 	struct rec_arena *arena = &rec->arenas[idx];
@@ -240,7 +291,7 @@ static void rec_arena_drain(struct recompiler *rec, unsigned int idx)
 		for (i = 0; i < batch->n; i++)
 			rec_arena_free_now(rec, idx, batch->ptr[i]);
 
-		lightrec_free(rec->state, MEM_FOR_LIGHTREC, sizeof(*batch), batch);
+		rec_batch_release(rec, batch);
 	}
 }
 
@@ -364,7 +415,7 @@ void lightrec_rec_code_free(struct recompiler *rec, void *ptr)
 
 	batch = arena->pending;
 	if (!batch) {
-		batch = lightrec_malloc(rec->state, MEM_FOR_LIGHTREC, sizeof(*batch));
+		batch = rec_batch_take(rec);
 		if (!batch) {
 			/* Leak the code block rather than corrupt the arena;
 			 * the chunk is reclaimed once its other occupants go. */
@@ -419,6 +470,20 @@ static bool rec_arenas_init(struct recompiler *rec,
 	for (i = 0; i < REC_CHUNKS; i++)
 		retro_atomic_int_init(&rec->owner[i], 0);
 
+	retro_atomic_ptr_init(&rec->spare_batches, NULL);
+	rec->free_batches = NULL;
+	rec->nb_batches = rec->nb_arenas * REC_BATCHES_PER_ARENA;
+	rec->batch_pool = lightrec_malloc(rec->state, MEM_FOR_LIGHTREC,
+					  rec->nb_batches * sizeof(*rec->batch_pool));
+	if (!rec->batch_pool) {
+		rec->nb_batches = 0;
+		return false;
+	}
+	for (i = 0; i < rec->nb_batches; i++) {
+		rec->batch_pool[i].next = rec->free_batches;
+		rec->free_batches = &rec->batch_pool[i];
+	}
+
 	for (i = 0; i < rec->nb_arenas; i++) {
 		struct rec_arena *arena = &rec->arenas[i];
 
@@ -452,10 +517,12 @@ static void rec_arenas_free(struct recompiler *rec)
 		batch = (struct rec_free_batch *)retro_atomic_exchange_ptr(&arena->inbox, NULL);
 		for (; batch; batch = next) {
 			next = batch->next;
-			lightrec_free(rec->state, MEM_FOR_LIGHTREC, sizeof(*batch), batch);
+			if (!rec_batch_pooled(rec, batch))
+				lightrec_free(rec->state, MEM_FOR_LIGHTREC,
+					      sizeof(*batch), batch);
 		}
 
-		if (arena->pending)
+		if (arena->pending && !rec_batch_pooled(rec, arena->pending))
 			lightrec_free(rec->state, MEM_FOR_LIGHTREC,
 				      sizeof(*arena->pending), arena->pending);
 
@@ -465,6 +532,13 @@ static void rec_arenas_free(struct recompiler *rec)
 			lightrec_free(rec->state, MEM_FOR_LIGHTREC,
 				      tlsf_size(), arena->control);
 	}
+
+	if (rec->batch_pool)
+		lightrec_free(rec->state, MEM_FOR_LIGHTREC,
+			      rec->nb_batches * sizeof(*rec->batch_pool),
+			      rec->batch_pool);
+	rec->batch_pool = NULL;
+	rec->nb_batches = 0;
 
 	lightrec_free(rec->state, MEM_FOR_LIGHTREC,
 		      rec->nb_arenas * sizeof(*rec->arenas), rec->arenas);

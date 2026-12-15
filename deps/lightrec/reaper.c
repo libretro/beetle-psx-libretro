@@ -20,20 +20,30 @@
 #include <errno.h>
 #include <stdbool.h>
 
+/* Jobs come from a pool made with the reaper; the heap is only used
+ * past REAPER_POOL jobs in one pass. */
+#ifndef REAPER_POOL
+#define REAPER_POOL 512
+#endif
+
 struct reaper_elm {
 	reap_func_t func;
 	void *data;
+	struct block *block;	/* job on a block, see reap_queued */
 	struct slist_elm slist;
 };
 
 struct reaper {
 	struct lightrec_state *state;
 	struct slist_elm reap_list;
+	struct slist_elm free_list;
+	struct reaper_elm pool[REAPER_POOL];
 };
 
 struct reaper *lightrec_reaper_init(struct lightrec_state *state)
 {
 	struct reaper *reaper;
+	unsigned int i;
 
 	reaper = lightrec_malloc(state, MEM_FOR_LIGHTREC, sizeof(*reaper));
 	if (!reaper) {
@@ -43,6 +53,9 @@ struct reaper *lightrec_reaper_init(struct lightrec_state *state)
 
 	reaper->state = state;
 	slist_init(&reaper->reap_list);
+	slist_init(&reaper->free_list);
+	for (i = 0; i < REAPER_POOL; i++)
+		slist_append(&reaper->free_list, &reaper->pool[i].slist);
 
 	return reaper;
 }
@@ -57,29 +70,55 @@ void lightrec_reaper_destroy(struct reaper *reaper)
 	lightrec_free(reaper->state, MEM_FOR_LIGHTREC, sizeof(*reaper), reaper);
 }
 
-int lightrec_reaper_add(struct reaper *reaper, reap_func_t f, void *data)
+static bool reaper_elm_pooled(const struct reaper *reaper,
+			      const struct reaper_elm *elm)
+{
+	return elm >= reaper->pool && elm < reaper->pool + REAPER_POOL;
+}
+
+static int reaper_push(struct reaper *reaper, reap_func_t f, void *data,
+		       struct block *block)
 {
 	struct reaper_elm *reaper_elm;
-	struct slist_elm *elm;
+	struct slist_elm *elm = slist_first(&reaper->free_list);
 
-	for (elm = reaper->reap_list.next; elm; elm = elm->next) {
+	if (elm) {
+		slist_remove_next(&reaper->free_list);
 		reaper_elm = container_of(elm, struct reaper_elm, slist);
-
-		if (reaper_elm->data == data)
-			return 0;
-	}
-
-	reaper_elm = lightrec_malloc(reaper->state, MEM_FOR_LIGHTREC,
-				     sizeof(*reaper_elm));
-	if (!reaper_elm) {
-		pr_err("Cannot add reaper entry: Out of memory\n");
-		return -ENOMEM;
+	} else {
+		reaper_elm = lightrec_malloc(reaper->state, MEM_FOR_LIGHTREC,
+					     sizeof(*reaper_elm));
+		if (!reaper_elm) {
+			pr_err("Cannot add reaper entry: Out of memory\n");
+			return -ENOMEM;
+		}
 	}
 
 	reaper_elm->func = f;
 	reaper_elm->data = data;
+	reaper_elm->block = block;
 	slist_append(&reaper->reap_list, &reaper_elm->slist);
 
+	return 0;
+}
+
+/* Each job's data is unique by construction (an old jit state or
+ * function, an opcode list, the one LUT reset or flush): no lookup */
+int lightrec_reaper_add(struct reaper *reaper, reap_func_t f, void *data)
+{
+	return reaper_push(reaper, f, data, NULL);
+}
+
+int lightrec_reaper_add_block(struct reaper *reaper, reap_func_t f,
+			      struct block *block)
+{
+	if (block->reap_queued)
+		return 0;
+
+	if (reaper_push(reaper, f, block, block))
+		return -ENOMEM;
+
+	block->reap_queued = 1;
 	return 0;
 }
 
@@ -87,6 +126,8 @@ void lightrec_reaper_reap(struct reaper *reaper)
 {
 	struct reaper_elm *reaper_elm;
 	struct slist_elm *elm, pending;
+	reap_func_t func;
+	void *data;
 
 	/* This function runs on every exit from the execution loop, and
 	 * the list is empty the vast majority of the time. */
@@ -99,14 +140,22 @@ void lightrec_reaper_reap(struct reaper *reaper)
 	slist_init(&reaper->reap_list);
 
 	while (!!(elm = slist_first(&pending))) {
-		slist_remove(&pending, elm);
+		slist_remove_next(&pending);
 
 		reaper_elm = container_of(elm, struct reaper_elm, slist);
+		func = reaper_elm->func;
+		data = reaper_elm->data;
 
-		(*reaper_elm->func)(reaper->state, reaper_elm->data);
+		/* Free the entry first: the job may queue its block again */
+		if (reaper_elm->block)
+			reaper_elm->block->reap_queued = 0;
+		if (reaper_elm_pooled(reaper, reaper_elm))
+			slist_append(&reaper->free_list, &reaper_elm->slist);
+		else
+			lightrec_free(reaper->state, MEM_FOR_LIGHTREC,
+				      sizeof(*reaper_elm), reaper_elm);
 
-		lightrec_free(reaper->state, MEM_FOR_LIGHTREC,
-			      sizeof(*reaper_elm), reaper_elm);
+		(*func)(reaper->state, data);
 	}
 
 	/* Hand the code freed above to its owners without waiting for a

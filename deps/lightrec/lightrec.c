@@ -1275,7 +1275,7 @@ static struct block * lightrec_get_block(struct lightrec_state *state, u32 pc)
 			remove_from_code_lut(state->block_cache, block);
 
 			if (ENABLE_THREADED_COMPILER) {
-				lightrec_reaper_add(state->reaper,
+				lightrec_reaper_add_block(state->reaper,
 						    lightrec_reap_block, block);
 			} else {
 				lightrec_unregister_block(state->block_cache, block);
@@ -1641,6 +1641,7 @@ static struct block * generate_wrapper(struct lightrec_state *state, bool live_a
 	block->_jit = _jit;
 	block->opcode_list = NULL;
 	block->flags = BLOCK_NO_OPCODE_LIST;
+	block->reap_queued = 0;
 	block->nb_ops = 0;
 
 	block->function = lightrec_emit_code(state, block, _jit,
@@ -1970,6 +1971,7 @@ static struct block * generate_dispatcher(struct lightrec_state *state)
 	block->_jit = _jit;
 	block->opcode_list = NULL;
 	block->flags = BLOCK_NO_OPCODE_LIST;
+	block->reap_queued = 0;
 	block->nb_ops = 0;
 
 	block->function = lightrec_emit_code(state, block, _jit,
@@ -2139,6 +2141,7 @@ static struct block * lightrec_precompile_block(struct lightrec_state *state,
 	block->code = code;
 	block->next = NULL;
 	block->flags = 0;
+	block->reap_queued = 0;
 	block->code_size = 0;
 	block->precompile_date = state->current_cycle;
 	block->nb_ops = length / sizeof(u32);
@@ -2535,7 +2538,7 @@ void lightrec_install_block(struct lightrec_state *state, struct block *block,
 				lightrec_unregister_block(state->block_cache, block2);
 				lightrec_free_block(state, block2);
 			} else if (!(was_dead[i / 32] & BIT(i % 32))) {
-				lightrec_reaper_add(state->reaper,
+				lightrec_reaper_add_block(state->reaper,
 						    lightrec_reap_block,
 						    block2);
 			}
@@ -2712,7 +2715,7 @@ void lightrec_free_block(struct lightrec_state *state, struct block *block)
 		lightrec_recompiler_remove(state->rec, block);
 
 		if (lightrec_recompiler_block_busy(state->rec, block)) {
-			lightrec_reaper_add(state->reaper,
+			lightrec_reaper_add_block(state->reaper,
 					    lightrec_reap_free_block, block);
 			return;
 		}
