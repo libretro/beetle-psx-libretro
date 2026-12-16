@@ -1912,6 +1912,9 @@ static const char *lane_on;
 static uint32_t pic_colour;
 static unsigned long pic_pixels;
 static uint32_t pic_hash;
+/* and how many of its pixels are black (each channel below 0x10) */
+static unsigned long pic_black;
+static unsigned long pic_area;
 static int can_dupe;
 
 /* More options of the core's, for the picture test */
@@ -1945,6 +1948,7 @@ static const char *pm_test_ram_8mb;
 #define OPT_GPU_THREAD     "beetle_psx_hw_gpu_thread"
 #define OPT_FRAME_DUPING   "beetle_psx_hw_frame_duping"
 #define OPT_ENABLE_8MB_RAM "beetle_psx_hw_enable_8mb_ram"
+#define OPT_FF7_FPS        "beetle_psx_hw_patch_scus94163_fps"
 #else
 #define OPT_CPU_FREQ_SCALE "beetle_psx_cpu_freq_scale"
 #define OPT_CPU_DYNAREC    "beetle_psx_cpu_dynarec"
@@ -1955,6 +1959,7 @@ static const char *pm_test_ram_8mb;
 #define OPT_GPU_THREAD     "beetle_psx_gpu_thread"
 #define OPT_FRAME_DUPING   "beetle_psx_frame_duping"
 #define OPT_ENABLE_8MB_RAM "beetle_psx_enable_8mb_ram"
+#define OPT_FF7_FPS        "beetle_psx_patch_scus94163_fps"
 #endif
 /* every patch's option starts at the patch's default */
 static int defaults_ok;
@@ -2106,6 +2111,8 @@ static void RETRO_CALLCONV host_video(const void *d, unsigned w, unsigned h,
    pic_colour = PIC_NONE;
    pic_pixels = 0;
    pic_hash   = 0;
+   pic_black  = 0;
+   pic_area   = (unsigned long)w * h;
    if (d && w && h)
    {
       const uint8_t *row = (const uint8_t *)d;
@@ -2121,6 +2128,8 @@ static void RETRO_CALLCONV host_video(const void *d, unsigned w, unsigned h,
             px &= 0xFFFFFFu;
             if (px == pic_colour)
                pic_pixels++;
+            if (!(px & 0xF0F0F0u))
+               pic_black++;
             pic_hash = (pic_hash ^ px) * 16777619u;
          }
    }
@@ -2141,11 +2150,15 @@ static size_t RETRO_CALLCONV host_audio_batch(const int16_t *d, size_t n)
 
 static void RETRO_CALLCONV host_poll(void) { }
 
+/* the first pad's buttons, one bit per RETRO_DEVICE_ID_JOYPAD_* */
+static unsigned host_pad;
+
 static int16_t RETRO_CALLCONV host_input(unsigned a, unsigned b, unsigned c,
       unsigned d)
 {
-   (void)a; (void)b; (void)c; (void)d;
-   return 0;
+   (void)c;
+   return (int16_t)(a == 0 && b == RETRO_DEVICE_JOYPAD && d < 16
+         ? (host_pad >> d) & 1u : 0);
 }
 
 static int core_syms(core_handle_t h, struct core *c)
@@ -6324,6 +6337,150 @@ static int fps_type_mode(void)
    return failures != 0;
 }
 
+/* Final Fantasy VII's chocobo race at 120 (a disc and a console's BIOS
+ * of the user's, ff7choco <core> <cue>, the BIOS as scph5501.bin in the
+ * working directory): from power on through the opening to a field, the
+ * race asked for by the field's request (0x8009ABF4, 0x8009ACE6 = 1),
+ * started, and run on to a place where it draws its background (the
+ * reverse ordering table the race clears for it); then at 120 every picture between
+ * the race's ticks has the background the race draws, as its own
+ * pictures do: none is blacker than the pictures beside it by more than
+ * one pixel in 200 (without it, 1,236 of the 84,000) */
+#define FF7_UP    4u
+#define FF7_START 3u
+#define FF7_A     8u
+
+static void ff7_run(struct core *c, unsigned n)
+{
+   while (n--)
+      c->run();
+}
+
+static void ff7_tap(struct core *c, unsigned button, unsigned k)
+{
+   host_pad |= 1u << button;
+   ff7_run(c, k);
+   host_pad &= ~(1u << button);
+   ff7_run(c, 4);
+}
+
+/* the race draws its background (the NTSC-U module's words) */
+static int ff7_choco_bg(const uint8_t *ram)
+{
+   const uint32_t courses = rd32(ram, 0xB7500u) & 0x1FFFFFu;
+   const uint32_t leader  = rd32(ram, 0xB753Cu);
+   uint32_t place, at;
+   if (leader > 7 || !courses)
+      return 0;
+   place = (uint32_t)(int32_t)(int16_t)(rd32(ram, 0xB75CCu + leader * 0xA4u)
+         & 0xFFFFu);
+   at    = courses + (place & 0xFFFFu) * 24u + 0x17u;
+   return at < 0x200000u && (ram[at] & 1);
+}
+
+static int ff7_choco_mode(const char *core_path, const char *cue)
+{
+   enum { N = 96, NEAR = 4 };
+   core_handle_t h = CORE_OPEN(core_path);
+   struct core c;
+   unsigned long black[N], worst = 0, area = 0;
+   uint32_t hash[N];
+   unsigned i, j, changes = 0;
+   uint8_t *ram;
+
+   if (!h || !core_syms(h, &c))
+   {
+      printf("FAIL: cannot open %s\n", core_path);
+      return 1;
+   }
+   extra_key   = OPT_CPU_DYNAREC;
+   extra_value = "execute";
+   opt_key     = OPT_FF7_FPS;
+   opt_value   = NULL;
+   if (!load(&c, cue))
+      return 1;
+   ram = (uint8_t *)c.get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   if (!ram)
+   {
+      printf("FAIL: no RAM\n");
+      unload(&c);
+      return 1;
+   }
+   /* the opening, then a field */
+   ff7_run(&c, 2500);
+   ff7_tap(&c, FF7_UP, 3);
+   ff7_run(&c, 20);
+   ff7_tap(&c, FF7_A, 3);
+   ff7_run(&c, 60);
+   for (i = 0; i < 600 && rd32(ram, 0x9C560) != 1; i++)
+   {
+      ff7_tap(&c, FF7_UP, 3);
+      ff7_run(&c, 12);
+      ff7_tap(&c, FF7_A, 3);
+      ff7_run(&c, 20);
+   }
+   check(rd32(ram, 0x9C560) == 1, "the game reaches a field");
+   /* the race, by the field's request, asked again until the field
+    * takes it */
+   for (i = 0; i < 200 && rd32(ram, 0x9C560) != 7; i++)
+   {
+      if (rd32(ram, 0x9C560) == 1)
+      {
+         wr32(ram, 0x9ACE4, 0x00010000u);
+         wr32(ram, 0x9ABF4, (rd32(ram, 0x9ABF4) & 0xFFFF0000u) | 0x0C00u);
+      }
+      ff7_run(&c, 60);
+   }
+   ff7_run(&c, 300);
+   check(rd32(ram, 0x9C560) == 7, "the field's request starts the race");
+   for (i = 0; i < 3; i++)
+   {
+      ff7_tap(&c, FF7_START, 8);
+      ff7_run(&c, 120);
+   }
+   /* on to where the race draws a background (its course's flags, the
+    * byte at +0x17 of the course record of the leader's place) */
+   for (i = 0; i < 400 && !ff7_choco_bg(ram); i++)
+      ff7_run(&c, 30);
+   check(ff7_choco_bg(ram), "the race comes to a place with a background");
+   /* at 120 */
+   opt_value   = "120";
+   opt_updated = true;
+   ff7_run(&c, 240);
+   for (i = 0; i < N; i++)
+   {
+      c.run();
+      black[i] = pic_black;
+      hash[i]  = pic_hash;
+      if (pic_area > area)
+         area = pic_area;
+      if (i && hash[i] != hash[i - 1])
+         changes++;
+   }
+   for (i = 0; i < N; i++)
+   {
+      unsigned long least = black[i];
+      for (j = i > NEAR ? i - NEAR : 0; j < N && j <= i + NEAR; j++)
+         if (black[j] < least)
+            least = black[j];
+      if (black[i] - least > worst)
+         worst = black[i] - least;
+   }
+   if (getenv("PM_VERBOSE"))
+      printf("  race at 120: %u new pictures in %u, %lu pixels, the most"
+            " a picture is blacker than those beside it: %lu\n",
+            changes, (unsigned)N, area, worst);
+   check(rd32(ram, 0x9C560) == 7 && changes > N / 2 && ff7_choco_bg(ram),
+         "the race runs at 120 with pictures between its ticks");
+   check(area && worst <= area / 200,
+         "every picture between has the race's background");
+   unload(&c);
+   extra_key = extra_value = NULL;
+   opt_key   = NULL;
+   opt_value = NULL;
+   return failures != 0;
+}
+
 int main(int argc, char **argv)
 {
    int r;
@@ -6363,6 +6520,8 @@ int main(int argc, char **argv)
       r = unmapped_mode(argv[2], argv[3]);
    else if (argc == 4 && !strcmp(argv[1], "cheats"))
       r = cheat_mode(argv[2], argv[3]);
+   else if (argc == 4 && !strcmp(argv[1], "ff7choco"))
+      r = ff7_choco_mode(argv[2], argv[3]);
    else if (argc >= 3 && !strcmp(argv[1], "picture-files"))
       return picture_files(argc - 2, argv + 2);
    else
@@ -6375,7 +6534,7 @@ int main(int argc, char **argv)
             " | free <core> <serial> <dynarec> | stock <core> <dynarec>"
             " | picture <core> <dynarec> | hook <core> <dynarec>"
             " | dsstore <core> <dynarec> | unmapped <core> <dynarec>"
-            " | cheats <core> <dynarec> | fpstype"
+            " | cheats <core> <dynarec> | fpstype | ff7choco <core> <cue>"
             " | picture-files <blank:what:lead:picture>...\n",
             argv[0]);
       return 2;

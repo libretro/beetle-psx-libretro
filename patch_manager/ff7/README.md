@@ -99,7 +99,7 @@ Addresses written 0x8xxxxxxx are KSEG0 virtual, 0x00xxxxxx physical.
 | Unlocked FPS Type | Real for the field at 60 (59.83, 60); every other group and rate is Interpolated | 3d1fb157, c9a4043f | `ff_real.c`; design in 13 |
 | PAL (SCES-00867, 10867, 20867) | FPS Unlock for the field, the battle, the world map and the six minigames; Fast I/O; Expansion RAM Enhancements | 7e903e98, 50c6b9ad, 8dbcd36e, 9112fc27 | (12) |
 | Japan (SLPS-00700, 00701, 00702) | Fast I/O; Expansion RAM Enhancements | | (12.3) |
-| International (SLPS-01057, 01058, 01059) | FPS Unlock for the field, the battle and the world map (Interpolated); Fast I/O; Expansion RAM Enhancements | | (12.3, 12.4) |
+| International (SLPS-01057, 01058, 01059) | FPS Unlock for the field, the battle, the world map and the six minigames (Interpolated); Fast I/O; Expansion RAM Enhancements | | (12.3, 12.4) |
 | Fast I/O | on by default, USA, PAL and the two Japanese releases | b647f741 | (4.12) |
 | Expansion RAM Enhancements | with 'Enable 8 MB RAM', USA, PAL and the two Japanese releases | e788c51d, 9112fc27 | (4.12) |
 
@@ -1317,6 +1317,16 @@ evaluation `jal 0x800AF11C` at 0x800A07F0, 0x800A0824, 0x800A14A0 (orig
   0x800a8ae8; the models 0x800ae534.
 - In-betweens are drawn into the tick's own buffer; slot (k & 3) | (builds
   & 1) << 2.
+- The background's ordering table (buffer + 0x1C7E8, 4 entries) is the
+  race's reverse one: the race clears it with ClearOTagR (0x8004418C) and
+  draws it from its first entry. The builder cleared it with ClearOTag,
+  and every picture between had no background where the race draws one
+  (black where the sky is); it clears it as the race does. The lane
+  `ff7choco` (tools/patch_manager/run.sh, with FF7_USA_CUE and FF7_BIOS)
+  runs the race on the user's disc to a place with a background and holds
+  every picture between at 120 to the race's own: none blacker than those
+  beside it by more than one pixel in 200 (16 of 84,000 now; 1,236 with
+  ClearOTag).
 - 30 Hz module. Callgrind: Off 5.27 G, 59.83 9.46 G, 120 16.15 G.
 
 ### 8.4 Snowboard (MINI/SNOBO.BIN), commit 6c747c27
@@ -1659,7 +1669,7 @@ the loader loops are not exact.
 | USA | SCUS-94163, SCUS-94164, SCUS-94165 (discs 1 to 3) | SCUS_941.63 / .64 / .65 | in the tree; console 59.826 Hz |
 | PAL | SCES-00867, SCES-10867, SCES-20867 (discs 1 to 3) | kernel 0x134 lower than the USA one (12.1) | in the tree for the field, the battle, the world map, the six minigames, Fast I/O and Expansion RAM Enhancements |
 | Japan | SLPS-00700, 00701, 00702 (discs 1 to 3) | SLPS_007.00 (disc 1 read) | in the tree for Fast I/O and Expansion RAM Enhancements (12.3) |
-| International | SLPS-01057, 01058, 01059 (discs 1 to 3) | SLPS_010.57 (disc 1 read) | in the tree for the field, the battle and the world map, Fast I/O and Expansion RAM Enhancements (12.3, 12.4) |
+| International | SLPS-01057, 01058, 01059 (discs 1 to 3) | SLPS_010.57 (disc 1 read) | in the tree for the field, the battle, the world map, the six minigames, Fast I/O and Expansion RAM Enhancements (12.3, 12.4) |
 
 Discs 2 and 3 of each Japanese release are taken to have disc 1's
 executable, as the American and European ones do; their executables have
@@ -1800,9 +1810,27 @@ in at 70 frames against 210), and both go back to the field after it.
 The field, the battle and the world map, built from the same sources as
 the American and European code with `-DFF_INT` (`ff_addr.h` holds the
 International release's own table of every address the code names; the
-other two keep theirs). The minigames are not in it, and neither is the
-Unlocked FPS Type's Real: the patch has no FPS_TYPE flag, so the field is
-Interpolated at every rate.
+other two keep theirs), and the six minigames with `-DMG_INT`
+(`mg_code_int`). The Unlocked FPS Type's Real is not in it: the patch has
+no FPS_TYPE flag, so the field is Interpolated at every rate.
+
+The minigames (MINI/*.BIN on disc 1, unpacked over a field's RAM of each
+release and matched as in 12.3): HIGHWAY, SNOBO, CONDOR, JET and SUBMAR
+unpack to the American size and every address the code names is the
+American one; CHOCOBO is 2,396 bytes longer: its code 0x8C0 further on
+from before the course's draws (0x800A2984 at 0x800A3244), 0x9B8 from the
+bones' setter (0x800AF11C at 0x800AFAD4), its data 0x95C (mg_choco.c's
+MG_A). The kernel's code is 0x1C8 lower and its data 0x1B0 (mg_addr.h's
+MG_K); Fort Condor's first area, the executable's data, 0x9AC lower
+(0x80095C54). Each was entered from the station field by its request
+(0x8009A244 byte 1 = 0x0C, 0x8009A336 = 0 to 5; modules 6 to 11) and
+checked on the interpreter and on lightrec, 120 against Off: the RAM the
+same but for the site words (and the kernel's stack words on lightrec);
+the pictures new at 23 presents of 24 for the motorcycle, the chocobo
+race, the snowboard (holding up) and the coaster, 19 to 23 for the
+submarine (moving and turning), as the American disc's are in the same
+scenes; Fort Condor's unit placement shows 11 in 24, as the American one
+does there (nothing in it moves between its ticks).
 
 - Addresses as in 12.3: kernel code at the American address less 0x1C8,
   its data less 0x1B0; FIELD.BIN's routines each matched once in a dump

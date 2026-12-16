@@ -191,5 +191,16 @@ for serial in SCUS-94300 SCUS-94301 SLUS-00214 SCES-00242 SLPS-00150 SLUS-00324 
       (cd "$WORK" && ${RUN:-} "$HOST" wait "$CORE" "$serial" $dynarec) || fail=1
    done
 done
+# Final Fantasy VII's chocobo race at 120, on the user's own disc and BIOS
+# (FF7_USA_CUE: disc 1's cue; FF7_BIOS: an NTSC-U BIOS image); skipped
+# without them
+if [ -n "${FF7_USA_CUE:-}" ] && [ -n "${FF7_BIOS:-}" ]; then
+   FF7_WORK="$WORK/ff7"
+   mkdir -p "$FF7_WORK"
+   ln -sf "$FF7_BIOS" "$FF7_WORK/scph5501.bin"
+   (cd "$FF7_WORK" && ${RUN:-} "$HOST" ff7choco "$CORE" "$FF7_USA_CUE") || fail=1
+else
+   echo "ff7choco: skipped (FF7_USA_CUE and FF7_BIOS not set)"
+fi
 rm -f "$HOST"
 exit $fail

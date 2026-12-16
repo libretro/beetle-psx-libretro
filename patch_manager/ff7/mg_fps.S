@@ -144,15 +144,21 @@ mg_entry_sm_vsync:
 #define SB_EXEC   0x800aae98
 #define SBP       0
 #endif
+#ifdef MG_INT
+#define CH_BONES  0x800afad4
+#else
 #define CH_BONES  (0x800af11c + GBP)
+#endif
 #ifdef MG_PAL
 #define GBP 0x14
 #else
 #define GBP 0
 #endif
 #define GB_LAST   (0x800ab738 + GBP)
-#ifdef MG_PAL
+#if defined(MG_PAL)
 #define GB_VSYNC  (0x8003cedc - 0x134)
+#elif defined(MG_INT)
+#define GB_VSYNC  0x8003cd14
 #else
 #define GB_VSYNC  0x8003cedc
 #endif

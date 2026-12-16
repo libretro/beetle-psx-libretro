@@ -33,8 +33,13 @@ typedef unsigned char u8;
 
 /* this module's addresses on a PAL disc: its code has 5 words
  * more before them */
-#ifdef MG_PAL
+#if defined(MG_PAL)
 #define MG_A(a) ((a) < 0x800a19fcu ? (a) : (a) + 0x14u)
+#elif defined(MG_INT)
+/* and on the International one: 0x8C0 bytes more of code before the
+ * course's draws, 0x9B8 before the rest of it, its data 0x95C on */
+#define MG_A(a) ((a) < 0x800a1700u ? (a) : (a) < 0x800a3500u ? (a) + 0x8c0u \
+      : (a) < 0x800b2700u ? (a) + 0x9b8u : (a) + 0x95cu)
 #else
 #define MG_A(a) (a)
 #endif
@@ -69,6 +74,7 @@ void mg_gte_rt_put(const u32 *from);
 #define DrawOTag(a)            GAME(MG_K(0x8004433cu), a, 0, 0, 0)
 #define ClearImage(a, r, g, b) GAME(MG_K(0x80043f6cu), a, r, g, b)
 #define ClearOTag(a, n)        GAME(MG_K(0x80044244u), a, n, 0, 0)
+#define ClearOTagR(a, n)       GAME(MG_K(0x8004418cu), a, n, 0, 0)
 
 /* the race's */
 #define BG_DRAW      MG_A(0x800a2984u)   /* the background (scratchpad stack) */
@@ -343,7 +349,8 @@ static u32 ch_between(u32 k, u32 f)
    mg_gte_rt_put(cam);
    if (c[0x17] & 1)
    {
-      ClearOTag(buf + 0x1c7e8u, 4);
+      /* the background's table is a reverse one, as the race clears it */
+      ClearOTagR(buf + 0x1c7e8u, 4);
       mg_scratch_call(BG_DRAW);
    }
    if (c[0x17] & 2)

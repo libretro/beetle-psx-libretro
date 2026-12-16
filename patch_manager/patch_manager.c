@@ -990,7 +990,56 @@ static const patch_manager_write_t slps01057_world_writes[] = {
    {0x800A168Cu, WM_PUTDISP, 0x0C0110B9u},
    {0x800B61E8u, WM_MODEL,   0x0C03021Eu}
 };
+/* The minigames on the International release: the modules' code and
+ * data where the American ones have them but for the chocobo race's
+ * (0x9B8 more from its bones' setter on, ff7/mg_choco.c), the jal words
+ * the release's own; the code is mg_code_int (ff7/mg_addr.h) */
+static const patch_manager_write_t slps01057_gbike_writes[] = {
+   {0x800A0278u, MG_GB_LAST,  0x0C02ADCEu},
+   {0x800A0288u, MG_GB_VSYNC, 0x0C00F345u},
+   {0x800A97E8u, MG_GB_PART1, 0x0C028AB7u},
+   {0x800A9C34u, MG_GB_PART2, 0x0C028AB7u},
+   {0x800A9DC8u, MG_GB_PART3, 0x0C028AB7u},
+   {0x800B0594u, MG_GB_PART4, 0x0C028AB7u},
+   {0x800AFE4Cu, MG_GB_MODEL, 0x0C02C4ACu}
+};
+static const patch_manager_write_t slps01057_chocobo_writes[] = {
+   {0x800A0C80u, MG_CH_WAIT,   0x0C00F345u},
+   {0x800A07F0u, MG_CH_BONES1, 0x0C02BEB5u},
+   {0x800A0824u, MG_CH_BONES2, 0x0C02BEB5u},
+   {0x800A14A0u, MG_CH_BONES3, 0x0C02BEB5u}
+};
+static const patch_manager_write_t slps01057_snowboard_writes[] = {
+   {0x800A04FCu, MG_SB_EXEC,  0x0C02ABA6u},
+   {0x800A1710u, MG_SB_VSYNC, 0x0C00F345u}
+};
+static const patch_manager_write_t slps01057_condor_writes[] = {
+   {0x800B7EA0u, MG_CD_EXEC,  0x0C02E59Au},
+   {0x800B7978u, MG_CD_VSYNC, 0x0C00F345u}
+};
+static const patch_manager_write_t slps01057_coaster_writes[] = {
+   {0x800A0770u, MG_JT_VSYNC,  0x0C00F345u},
+   {0x800A6A94u, MG_JT_DRAW_A, 0x0C02821Du},
+   {0x800A6AB4u, MG_JT_DRAW_B, 0x0C02835Eu},
+   {0x800A4728u, MG_JT_BEAMS,  0x0C028F96u}
+};
+static const patch_manager_write_t slps01057_submarine_writes[] = {
+   {0x800A06C4u, MG_SM_KEEP,  0x0C0286FAu},
+   {0x800A0B3Cu, MG_SM_VSYNC, 0x0C00F345u}
+};
 static const patch_manager_group_t slps01057_fps_groups[] = {
+   {slps01057_gbike_writes, COUNT(slps01057_gbike_writes), {0u, 0u},
+      mg_code_int, MG_CODE, COUNT(mg_code_int)},
+   {slps01057_chocobo_writes, COUNT(slps01057_chocobo_writes), {0u, 0u},
+      mg_code_int, MG_CODE, COUNT(mg_code_int)},
+   {slps01057_snowboard_writes, COUNT(slps01057_snowboard_writes), {0u, 0u},
+      mg_code_int, MG_CODE, COUNT(mg_code_int)},
+   {slps01057_condor_writes, COUNT(slps01057_condor_writes), {0u, 0u},
+      mg_code_int, MG_CODE, COUNT(mg_code_int)},
+   {slps01057_coaster_writes, COUNT(slps01057_coaster_writes), {0u, 0u},
+      mg_code_int, MG_CODE, COUNT(mg_code_int)},
+   {slps01057_submarine_writes, COUNT(slps01057_submarine_writes), {0u, 0u},
+      mg_code_int, MG_CODE, COUNT(mg_code_int)},
    {slps01057_build_writes, COUNT(slps01057_build_writes), {0u, 0u},
       NULL, 0, 0},
    {slps01057_battle_writes, COUNT(slps01057_battle_writes),
@@ -1252,8 +1301,8 @@ static const patch_manager_patch_t scus94163_pal_patches[] = {
 };
 
 /* The Japanese releases: Fast I/O and Expansion RAM Enhancements; the
- * International one's FPS Unlock for the field, the battle and the world
- * map (the original's and the minigames' are not done) */
+ * International one's FPS Unlock for the field, the battle, the world
+ * map and the six minigames (the original's is not done) */
 static const patch_manager_patch_t slps00700_patches[] = {
    FF_FASTIO_PATCH(slps00700_xram_writes, ff_xram_jp_code, ff_fio_jp_groups),
    FF_XRAM_PATCH

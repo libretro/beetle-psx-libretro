@@ -80,7 +80,12 @@ struct cd_area
  * with one left out a picture of the tick's own words (k = P) is not the
  * tick's picture in some screen */
 static const struct cd_area cd_areas[] = {
+#ifdef MG_INT
+   /* (the executable's data, 0x9AC lower on the International release) */
+   {0x80095c54u, 0x1100u},
+#else
    {0x80096600u, 0x1100u},
+#endif
    {0x800be800u, 0x2400u},
    {0x8010b800u, 0x0c00u},
    {0x8012c000u, 0x0700u}

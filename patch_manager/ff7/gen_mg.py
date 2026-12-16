@@ -26,9 +26,12 @@ for i, name in enumerate(ENTRIES):
 if len(code) % 4:
     sys.exit("code is not whole words")
 
-pal = len(sys.argv) > 3
-if pal:
+variant = sys.argv[3] if len(sys.argv) > 3 else ""
+pal = variant != ""
+if variant == "pal":
     print("/* the same for a PAL disc (MG_PAL): kernel addresses 0x134 lower */")
+elif variant == "int":
+    print("/* the same for the International release (MG_INT, mg_addr.h) */")
 else:
     print("/* Made by build_mg.sh from mg_fps.S, mg_gbike.c, mg_choco.c, mg_snow.c, mg_condor.c, mg_jet.c and mg_sub.c: do not edit. */")
 if not pal:
@@ -45,7 +48,7 @@ if not pal:
     print("#define MG_JT_STATE 0x%08Xu" % syms["mg_jt"])
 if not pal:
     print("#define MG_SM_STATE 0x%08Xu" % syms["mg_sm"])
-print("static const uint32_t %s[] = {" % ("mg_code_pal" if pal else "mg_code"))
+print("static const uint32_t %s[] = {" % (("mg_code_" + variant) if pal else "mg_code"))
 w = struct.unpack("<%dI" % (len(code) // 4), code)
 for i in range(0, len(w), 6):
     print("   " + " ".join("0x%08X," % x for x in w[i:i + 6]).replace(",", "u,"))
