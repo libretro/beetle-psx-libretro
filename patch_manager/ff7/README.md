@@ -1251,8 +1251,12 @@ into the slots. Sky (W_Sky0..2) cloud accumulators advance by the fraction.
   0xc). The tree's commit a03ff85f is later; whether it fixed this is not
   verified here (unverified).
 - Under the old CPU floors an encounter on the world map started one field
-  earlier than stock, and the animated-texture swap came a tick late; under
-  stock time both should be gone (unverified).
+  earlier than stock, and the animated-texture swap came a tick late. In
+  the tree the encounter starts at the same field at 120 as at Off
+  (walking north from the world map state, interpreter and lightrec: the
+  battle's module word at field 844 in both, the RAM the same but for the
+  site words on every field before it); the texture swap is the game's
+  own upload, its RAM the same, not checked on screen.
 - Tick pictures against stock: 31 of 31 found in the floor era.
 - The world builder (0x800bc420..0x800bcf00) is 55 % of a draw frame's CPU
   in the game (11); the idle frame's VSync busy wait is 88 % of an idle frame.
@@ -1634,6 +1638,26 @@ copies and compares belong in the core; no O(n^2) in guest code.
 | Fort Condor (per retro_run) | 38.0 M | 52.2 M | 52.5 M |
 
 All callgrind instruction counts (verified, one run each).
+
+Host time (user time, lightrec, the pictures drawn in software, 600 runs
+of the frontend from a state:
+600 fields at Off, 300 at 120), measured in the tree with Code
+Optimizations on:
+
+| Scene | Off, a field | 120, a field | 120, a present |
+|-------|--------------|--------------|----------------|
+| field, rain | 3.1 ms | 9.7 ms (3.1x) | 4.9 ms (1.6x) |
+| battle, the first fight | 3.1 ms | 11.9 ms (3.8x) | 5.9 ms (1.9x) |
+| world map | 3.5 ms | 12.8 ms (3.6x) | 6.4 ms (1.8x) |
+
+Comparing the RAM at Off and 120 at a run's end: the run at 120 ends
+where the scan's frame does, so in a battle the fields where the 3D
+build is under way at that moment show the build's words apart; the
+next field's are the same again, and the instructions the interrupts
+come at are the same, one for one, at both settings (checked over the
+fields 1440 to 1452 after a world map encounter). A movie-backed field
+and the opening movie: the RAM the same at 120 as at Off but for the
+site words after 300 fields, on the interpreter and on lightrec.
 
 ## 11. Waste and Code Optimizations
 
@@ -2022,16 +2046,16 @@ Interpolated.
 | Field background flip-book animation stays at the game's rate | decision |
 | Whole-pixel limit of 2D tiles (scroll stepped mid-tick, clouds) | limit |
 | World map black sky of the old tree | gone on the NTSC-U disc: 6 pictures in a row at 120, the in-betweens with them, show the sky (the PAL check was at a place with no sky in view) |
-| World map encounter one field early (floor era) | unverified in the tree |
+| World map encounter one field early (floor era) | gone: the same field at 120 as at Off (7) |
 | Battle: an effect's packets new in a frame have no earlier place to move from; no Hermite for bones/places | open |
-| Battle host cost 3 to 6.6x stock | open |
+| Battle host cost 3 to 6.6x stock | 3.8x stock a field, 1.9x a present (10.9); open |
 | Lightrec residue (kernel/exception area, sound driver blocks) in several lanes | known |
 | GL and Vulkan picture paths run on lavapipe only, not on real GPUs | open |
 | 480i LineSkipTest reads the scan's field (inexact at 3/2, 2/1) | open |
 | Ability sweep incomplete (283 abilities, 1000 formations) | open |
 | Real mode | the field at 60 only; the rest design only |
 | Savestates with the GPU thread race | fixed by b7ff2f27; later gates owed |
-| Movie counter plus or minus 1 jitter | floor era; unverified now |
+| Movie counter plus or minus 1 jitter | gone: a movie-backed field and the opening movie run with the RAM the same at 120 as at Off for 300 fields (10.9) |
 | Code Optimizations for FF7 | the waits (11); B, C, E of 11 not done |
 
 ## 15. History: designs tried and left
