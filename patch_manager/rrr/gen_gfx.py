@@ -33,12 +33,24 @@ print("#define " + MACRO + "GFX_MORE 0x%08Xu" % print_more)
 # the stubs of rrr_gfx_cull.S, by the game's word each takes the place of
 for name in sorted(n for n in syms if n.startswith("rrr_gfx_cull_")):
     print("#define " + MACRO + "GFX_CULL_%s 0x%08Xu" % (name[13:].upper(), syms[name]))
+# the car models' stubs of the cull file, by the game's word each takes
+# the place of
+for name in sorted(n for n in syms
+                   if n.startswith(("rrr_gfx_lod_full_", "rrr_gfx_lod_simple_",
+                                    "rrr_gfx_lod_done_"))):
+    kind, site = name[len("rrr_gfx_lod_"):].split("_")
+    print("#define " + MACRO + "GFX_LOD_%s_%s 0x%08Xu" % (kind.upper(), site.upper(), syms[name]))
 # each stub of the cull file goes back to the word 8 bytes after the one
 # it takes the place of, and nowhere else
 words = struct.unpack("<%dI" % (len(code) // 4), code)
 stubs = sorted((syms[n], n) for n in syms if n.startswith("rrr_gfx_cull_"))
 for k, (start, name) in enumerate(stubs):
-    end = stubs[k + 1][0] if k + 1 < len(stubs) else start + 0x80
+    end = stubs[k + 1][0] if k + 1 < len(stubs) else min(
+        [start + 0x80] + [syms[n] for n in syms
+                          if n.startswith(("rrr_gfx_lod_full_",
+                                           "rrr_gfx_lod_simple_",
+                                           "rrr_gfx_lod_done_"))
+                          and syms[n] > start])
     site = int(name[len("rrr_gfx_cull_"):], 16)
     jumps = [w for w in words[(start - base) // 4:(end - base) // 4]
              if (w >> 26) == 2]

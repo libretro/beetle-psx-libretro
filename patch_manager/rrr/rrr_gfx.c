@@ -163,7 +163,8 @@ struct rrr_gfx
 extern struct rrr_gfx rrr_gfx;
 /* rrr_gfx.ld puts rrr_gfx_far 12 bytes in, and the code after 0x8000 */
 typedef char rrr_gfx_far_where[offsetof(struct rrr_gfx, far) == 12 ? 1 : -1];
-typedef char rrr_gfx_fits[sizeof(struct rrr_gfx) <= 0x8000 ? 1 : -1];
+/* and rrr_gfx_lod_open (rrr_gfx_cull.S) in its last word */
+typedef char rrr_gfx_fits[sizeof(struct rrr_gfx) <= 0x7ffc ? 1 : -1];
 
 static void rrr_gfx_make_fan(void)
 {
@@ -398,8 +399,12 @@ void rrr_gfx_cells(s32 near, s32 far)
 
 /* Room a cell's quads take at most */
 #define CELL_ROOM   0x2000u
-/* Room left for what is drawn after the course */
-#define AFTER_ROOM  0x8000u
+/* What the patch draws more goes in a buffer of its own for each of the
+ * game's two frames, in patch memory (rrr_gfx.ld): the DMA and the GPU
+ * take none of the console's time reading it, and the game's buffer is
+ * left as it is without the patch */
+#define RRR_GFX_BUF_SIZE 0x10000u
+extern u8 rrr_gfx_buf[];
 /* Room what stands by the course and the cars take at most in a block */
 #define FAR_ROOM    0x6000u
 
@@ -567,9 +572,12 @@ static void rrr_gfx_far_block(u32 end)
  * further out, then the far block */
 void rrr_gfx_more(void)
 {
-   u32 end = FRAME_BUF + FRAME_SIZE - AFTER_ROOM;
+   u32 game_next = PRIM_NEXT;
+   u32 buf = (u32)rrr_gfx_buf + (FRAME_BUF == FRAME0 ? 0 : RRR_GFX_BUF_SIZE);
+   u32 end = buf + RRR_GFX_BUF_SIZE;
    u32 i;
    FREE = 1;
+   PRIM_NEXT = buf;
    rrr_gfx_course(rrr_gfx.list, rrr_gfx.more, end);
    if (PRIM_NEXT < end && end - PRIM_NEXT >= FAR_ROOM)
    {
@@ -580,5 +588,6 @@ void rrr_gfx_more(void)
    rrr_gfx_far_block(end);
    for (i = 0; i < 32; i++)
       ROWS[i] = rrr_gfx.game_rows[i];
+   PRIM_NEXT = game_next;
    FREE = 0;
 }

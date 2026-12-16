@@ -104,6 +104,12 @@
 
 /* The depth culls Graphics Enhancements' far block leaves the game's own
  * drawing out at (rrr_gfx_cull.S; assembly only) */
+/* the branches after a car model's two distance tests and where the
+ * two models' code meets again, in the race's routine and the replays'
+ * (rrr_gfx_cull.S) */
+#define RRA_LOD_SITES \
+	LOD 8001b6a0, 8001bc74, 8001bd14, 22 ; \
+	LOD 8003b60c, 8003bea4, 8003c0a4, 23
 #define RRA_CULL_SITES \
 	CULL 800532ac ; \
 	CULL 80053504 ; \

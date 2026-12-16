@@ -193,6 +193,14 @@ static const patch_manager_write_t sces00242_gfx_writes[] = {
    {0x8001BC70u, 0x28624A00u, 0x28622500u},
    {0x8003B608u, 0x28621A00u, 0x28620D00u},
    {0x8003BEA0u, 0x28624A00u, 0x28622500u},
+   /* past the game's own distances, a car's model is drawn in a free
+    * section (rrr_gfx_cull.S) */
+   {0x8001B6A0u, J(RRR_PAL_GFX_LOD_FULL_8001B6A0), 0x10400173u},
+   {0x8001BC74u, J(RRR_PAL_GFX_LOD_SIMPLE_8001BC74), 0x10400027u},
+   {0x8001BD14u, J(RRR_PAL_GFX_LOD_DONE_8001BD14), 0x12C00003u},
+   {0x8003B60Cu, J(RRR_PAL_GFX_LOD_FULL_8003B60C), 0x10400224u},
+   {0x8003BEA4u, J(RRR_PAL_GFX_LOD_SIMPLE_8003BEA4), 0x1040007Fu},
+   {0x8003C0A4u, J(RRR_PAL_GFX_LOD_DONE_8003C0A4), 0x12E00003u},
    /* the place in the ordering table a depth gives, which in the far
     * block leaves out what the game draws itself
     * (rrr_gfx_cull.S) */
@@ -216,10 +224,19 @@ static const patch_manager_write_t sces00242_gfx_writes[] = {
    {0x8005618Cu, J(RRR_PAL_GFX_CULL_8005618C), 0x2443FFFFu}
 };
 
-/* The setting is the zones either way of the camera's that are drawn;
- * the GPU draws more in a picture */
+/* Where the earlier version of the code was kept, which put its
+ * primitives in the game's own buffer and drew the cars' farther models
+ * in the game's time */
+static const uint32_t sces00242_gfx_old_code[] = {
+   0x808A0000u
+};
+
+/* The setting is the zones either way of the camera's that are drawn.
+ * The GPU's own clock: what the patch draws more is read from patch
+ * memory (rrr_gfx.c's buffers), which takes none of the GPU's time, so a
+ * race waits for its pictures as it does without the patch */
 static const patch_manager_value_t sces00242_gfx_values[] = {
-   {"enabled", "ON", 4, 0, 0, 0, 1, 0, 0}
+   {"enabled", "ON", 4, 0, 0, 0, 0, 0, 0}
 };
 
 /* Geometry Correction: what the game copies a polygon's corners with
@@ -360,7 +377,8 @@ static const patch_manager_patch_t sces00242_patches[] = {
       RRR_PAL_GFX_CODE,
       RRR_PAL_GFX_STATE,
       RRR_PAL_GFX_STATE + 4,
-      NULL, 0,
+      sces00242_gfx_old_code,
+      COUNT(sces00242_gfx_old_code),
       COUNT(rrr_pal_gfx_code),
       RRR_PAL_GFX_STATE_WORDS,
       COUNT(sces00242_gfx_values),

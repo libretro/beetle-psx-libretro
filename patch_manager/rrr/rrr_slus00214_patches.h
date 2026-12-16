@@ -212,6 +212,14 @@ static const patch_manager_write_t slus00214_gfx_writes[] = {
    {0x8001BD4Cu, 0x28624A00u, 0x28622500u},
    {0x8003B3D8u, 0x28621A00u, 0x28620D00u},
    {0x8003BC70u, 0x28624A00u, 0x28622500u},
+   /* past the game's own distances, a car's model is drawn in a free
+    * section (rrr_gfx_cull.S) */
+   {0x8001B77Cu, J(RRR_GFX_LOD_FULL_8001B77C), 0x10400173u},
+   {0x8001BD50u, J(RRR_GFX_LOD_SIMPLE_8001BD50), 0x10400027u},
+   {0x8001BDF0u, J(RRR_GFX_LOD_DONE_8001BDF0), 0x12C00003u},
+   {0x8003B3DCu, J(RRR_GFX_LOD_FULL_8003B3DC), 0x10400224u},
+   {0x8003BC74u, J(RRR_GFX_LOD_SIMPLE_8003BC74), 0x1040007Fu},
+   {0x8003BE74u, J(RRR_GFX_LOD_DONE_8003BE74), 0x12E00003u},
    /* the place in the ordering table a depth gives, which in the far
     * block leaves out what the game draws itself
     * (rrr_gfx_cull.S) */
@@ -238,15 +246,19 @@ static const patch_manager_write_t slus00214_gfx_writes[] = {
 /* Where earlier versions of the code were kept: the first made the
  * cells' list anew each picture, the second did not tell the core its
  * far block's scale (PATCH_MANAGER_GEOMETRY_SCALE_PORT), the third drew
- * every cell again in its far block */
+ * every cell again in its far block, the fourth put its primitives in
+ * the game's own buffer and drew the cars' farther models in the game's
+ * time */
 static const uint32_t slus00214_gfx_old_code[] = {
-   0x80888000u, 0x80890000u, 0x80898000u
+   0x80888000u, 0x80890000u, 0x80898000u, 0x808A0000u
 };
 
-/* The setting is the zones either way of the camera's that are drawn;
- * the GPU draws more in a picture */
+/* The setting is the zones either way of the camera's that are drawn.
+ * The GPU's own clock: what the patch draws more is read from patch
+ * memory (rrr_gfx.c's buffers), which takes none of the GPU's time, so a
+ * race waits for its pictures as it does without the patch */
 static const patch_manager_value_t slus00214_gfx_values[] = {
-   {"enabled", "ON", 4, 0, 0, 0, 1, 0, 0}
+   {"enabled", "ON", 4, 0, 0, 0, 0, 0, 0}
 };
 
 /* Geometry Correction: what the game copies a polygon's corners with

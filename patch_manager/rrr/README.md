@@ -521,7 +521,41 @@ of the console's time):
   in the game's after the sky's place and before the course's;
 - the cars' models are shown twice as far: the whole one to 0x1a00
   (0xd00 stock), the simple one to 0x4a00 (0x2500), in the race's routine
-  and the replays'.
+  and the replays'. A model past the game's own distance is drawn in a
+  free section too: `rrr_gfx_cull.S`'s stubs take the place of the
+  branch after each distance test and of the branch where the two
+  models' code meets again, open the section for a model only the patch
+  draws and close it there (rrr_gfx_lod_open, the last word of struct
+  rrr_gfx's room, says the section is theirs).
+
+What the patch draws more goes into a buffer of its own for each of the
+game's two frames (rrr_gfx_buf, 0x10000 bytes each, at 0x80840000), not
+after the game's primitives in the game's buffer: the game's buffer is
+used as without the patch, and PRIM_NEXT is put back where the game left
+it. The core takes none of the console's time for a GPU command the DMA
+reads from patch memory, so the value asks for no GPU clock of 2x.
+
+Checked on the USA disc in a race with the bot, with vkhost on Vulkan
+and the user's options (the RAM of the player and the cars every
+frame):
+
+- FPS Unlock off, 14,000 frames: the game waits three fields for a
+  picture where the stock game does, and one place less (the build
+  before waited three at 20 places, and once one); the player's state
+  is the stock game's but for its drawing words (+0x1c to +0x1f) until
+  the stock game's extra wait.
+- At 59.83, 60, 90, 119.65, 119.88 and 120, 8,000 frames each: the
+  player's and the cars' state is the build before's, but for the cars'
+  drawing words (+0x2c) over 400 frames at 59.83 and 60.
+- The patch's buffer took at most 0x8fe8 bytes of its 0x10000 in 10,000
+  frames.
+- A state saved and loaded back before every frame, and Run-Ahead one
+  frame ahead, with FPS Unlock off and at 120: the plain run's state,
+  but for the three frames where the build before differs too, at the
+  bot's presses.
+
+The code is at 0x808A8000; 0x808A0000 joins the earlier versions'
+places, for every version of the game.
 
 What the walk finds depends only on the camera's cell, the sixteenth it
 faces and its zone: it is worked out again only when one of those

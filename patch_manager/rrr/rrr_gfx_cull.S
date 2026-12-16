@@ -36,3 +36,68 @@ rrr_gfx_cull_\site:
 .endm
 
 	RRA_CULL_SITES
+
+/* A car's model by its distance from the camera, in the race's routine
+ * and the replays': the game draws the whole one to 0xd00 and the simple
+ * one to 0x2500; the core's writes make that 0x1a00 and 0x4a00. What is
+ * drawn past the game's own distances is the patch's, so it is drawn in
+ * a free section (the core's FREE word): the game's time stays the
+ * game's, and a frame with many cars near takes no longer than it does
+ * without the patch. rrr_gfx_lod_open says the section is this code's,
+ * to close where the two models' code meets again.
+ *
+ * full and simple take the place of the branch after each distance test,
+ * after the word after it (the jump's delay slot, which the branch has as
+ * its own) has run: $v0 is 1 where that model is drawn, the distance is
+ * in $v1. done takes the place of the branch on register \reg (s6 or s7, by number: the header is C's too) where the two meet;
+ * the word after it is a nop. Nothing else is touched but $at. */
+#define RRR_GFX_FREE 0x2068
+
+.macro LOD full, simple, done, reg
+	.globl	rrr_gfx_lod_full_\full
+rrr_gfx_lod_full_\full:
+	beqz	$v0, 1f
+	slti	$at, $v1, 0xd00
+	bnez	$at, 2f
+	lui	$at, 0x1f80
+	sw	$v0, RRR_GFX_FREE($at)
+	lui	$at, %hi(rrr_gfx_lod_open)
+	sw	$v0, %lo(rrr_gfx_lod_open)($at)
+2:	j	0x\full + 8
+	nop
+1:	j	0x\simple - 4
+	nop
+
+	.globl	rrr_gfx_lod_simple_\simple
+rrr_gfx_lod_simple_\simple:
+	beqz	$v0, 1f
+	slti	$at, $v1, 0x2500
+	bnez	$at, 2f
+	lui	$at, 0x1f80
+	sw	$v0, RRR_GFX_FREE($at)
+	lui	$at, %hi(rrr_gfx_lod_open)
+	sw	$v0, %lo(rrr_gfx_lod_open)($at)
+2:	j	0x\simple + 8
+	nop
+1:	j	0x\done
+	nop
+
+	.globl	rrr_gfx_lod_done_\done
+rrr_gfx_lod_done_\done:
+	lui	$at, %hi(rrr_gfx_lod_open)
+	lw	$at, %lo(rrr_gfx_lod_open)($at)
+	nop
+	beqz	$at, 1f
+	lui	$at, %hi(rrr_gfx_lod_open)
+	sw	$zero, %lo(rrr_gfx_lod_open)($at)
+	lui	$at, 0x1f80
+	sw	$zero, RRR_GFX_FREE($at)
+1:	beqz	$\reg, 2f
+	nop
+	j	0x\done + 8
+	nop
+2:	j	0x\done + 16
+	nop
+.endm
+
+	RRA_LOD_SITES
