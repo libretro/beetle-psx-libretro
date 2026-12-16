@@ -1744,9 +1744,14 @@ one, so a disc whose words differ is left as it is.
   (0x8009AAC0 on PAL, 0x8009ABF4 on NTSC-U) set to code 1, destination 1
   takes the game to the world map outside Midgar.
 - The field, the battle and the world map were run on the PAL disc 1
-  (above); the minigames are built and unit-tested only (unit
-  SCES-00867/8/9). The core test for SCES serials is not in the lane (it
-  assumes NTSC rates).
+  (above). The six minigames too, each entered from a field by its
+  request (0x8009AAC0 byte 1 = 0x0C, the selector 0x8009ABB2 = 0 to 5)
+  and checked on the interpreter and on lightrec, 100 fps against Off:
+  the RAM the same but for the site words; new pictures at 23 presents
+  of 24 for the motorcycle, the chocobo race, the snowboard (holding
+  up), the coaster and the submarine (moving and turning), Fort
+  Condor's unit placement one a field, as on the other discs. The core
+  test for SCES serials is not in the lane (it assumes NTSC rates).
 - Method for finding the shifts: extract the disc's files (an iso extractor),
   gunzip each module (gzip at offset 8), and search a masked window of each
   USA routine in the PAL module.
@@ -2002,8 +2007,6 @@ Interpolated.
 | Battle: an effect's packets new in a frame have no earlier place to move from; no Hermite for bones/places | open |
 | Battle host cost 3 to 6.6x stock | open |
 | Lightrec residue (kernel/exception area, sound driver blocks) in several lanes | known |
-| PAL minigames run on a PAL disc | built and unit-tested only (12.1) |
-| Japan and International | Fast I/O and Expansion RAM Enhancements only; their FPS Unlock is not done |
 | GL and Vulkan picture paths run on lavapipe only, not on real GPUs | open |
 | 480i LineSkipTest reads the scan's field (inexact at 3/2, 2/1) | open |
 | Ability sweep incomplete (283 abilities, 1000 formations) | open |
