@@ -1021,7 +1021,12 @@ static int32_t DMA_UpdateInt(const int32_t timestamp, bool from_event)
 
    if(from_event)
    {
-      if(idle_write_seen)
+      if(psx_events_rephase)
+      {
+         idle_write_seen = false;
+         idle_streak = 0;
+      }
+      else if(idle_write_seen)
       {
          idle_write_seen = false;
          idle_streak = 0;

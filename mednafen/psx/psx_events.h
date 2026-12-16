@@ -29,6 +29,12 @@ enum
 
 #define PSX_EVENT_MAXTS             0x20000000
 
+/* Set around the ForceEventUpdates() at a run's end and after a state's
+ * load: the GPU's and DMA's idle schedules start again from nothing
+ * (their streaks are no part of a state), so both leave the devices
+ * alike and a loaded state goes on as the run it was taken from did */
+extern bool psx_events_rephase;
+
 void PSX_SetEventNT(const int type, const int32_t next_timestamp);
 
 /* Mark an event virtual (the CPU does not stop for it) or real. */

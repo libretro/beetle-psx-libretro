@@ -1695,6 +1695,8 @@ static void EventReset(void)
    }
 }
 
+bool psx_events_rephase;
+
 static void RebaseTS(const int32_t timestamp)
 {
    unsigned i;
@@ -4819,7 +4821,9 @@ int StateAction(StateMem *sm, int load, int data_only)
 
    if(load)
    {
+      psx_events_rephase = true;
       ForceEventUpdates(0); // FIXME to work with debugger step mode.
+      psx_events_rephase = false;
       if (ret)
          eject_state = CD_TrayOpen;
    }
@@ -8045,7 +8049,9 @@ void retro_run(void)
 
    assert(timestamp);
 
+   psx_events_rephase = true;
    ForceEventUpdates(timestamp);
+   psx_events_rephase = false;
    /* and its frame-end publish */
    sio_link_frame_end(timestamp);
 

@@ -689,7 +689,12 @@ TheEnd:
     * idles: the write that follows needs the regular cadence. */
    if (mode == GPU_UPD_EVENT)
    {
-      if (GPU.idle_write_seen)
+      if (psx_events_rephase)
+      {
+         GPU.idle_write_seen = false;
+         GPU.idle_streak = 0;
+      }
+      else if (GPU.idle_write_seen)
       {
          GPU.idle_write_seen = false;
          GPU.idle_streak = 0;
