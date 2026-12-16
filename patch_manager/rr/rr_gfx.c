@@ -130,6 +130,13 @@ typedef u32 (*rr_gfx_pass_t)(u32, u32, s32 *, s32);
  * the other scale, no crack shows between them */
 #define FAR_MIN     ((447 << 4) - 0x100)
 
+/* The patch's own primitives, one buffer for each of the game's two
+ * frames (rr_gfx.ld), in patch memory: the DMA and the GPU take none of
+ * the console's time for them, so a race keeps its time as without the
+ * patch */
+#define RR_GFX_BUF_SIZE 0x14000u
+extern u8 rr_gfx_buf[];
+
 struct rr_gfx
 {
    u32 made;
@@ -435,8 +442,6 @@ static rr_gfx_pass_t rr_gfx_called(u32 site)
 
 /* Room a cell's quads take at most, all passes */
 #define CELL_ROOM   0x2000u
-/* Room left for what is drawn after the course */
-#define AFTER_ROOM  0x8000u
 /* Room what stands by the course takes at most in the far block */
 #define FAR_ROOM    0x6000u
 
@@ -572,9 +577,16 @@ static void rr_gfx_far(u32 track, u32 track2, u32 end)
  * RRA_GFX_TRACK2_BACK bytes before it */
 void rr_gfx_more(u32 r, u32 g, u32 b, u32 ret)
 {
-   u32 end = FRAME_BUF + FRAME_SIZE - AFTER_ROOM;
+   u32 frame     = FRAME_BUF;
+   u32 game_next = PRIM_NEXT;
+   u32 buf       = (u32)rr_gfx_buf + (frame == FRAME0 ? 0 : RR_GFX_BUF_SIZE);
+   u32 end       = buf + RR_GFX_BUF_SIZE;
    u32 i;
    FREE = 1;
+   /* the patch's primitives go into its own buffer for the frame, the
+    * game's go on from where they were: its own buffer is used as
+    * without the patch */
+   PRIM_NEXT = buf;
    rr_gfx_passes(rr_gfx.list, rr_gfx.more, ret - RRA_GFX_TRACK1_BACK, ret - RRA_GFX_TRACK2_BACK, end);
    if (PRIM_NEXT < end && end - PRIM_NEXT >= FAR_ROOM)
    {
@@ -584,6 +596,7 @@ void rr_gfx_more(u32 r, u32 g, u32 b, u32 ret)
       SceneryDraw();
    }
    rr_gfx_far(ret - RRA_GFX_TRACK1_BACK, ret - RRA_GFX_TRACK2_BACK, end);
+   PRIM_NEXT = game_next;
    for (i = 0; i < 32; i++)
       ROWS[i] = rr_gfx.game_rows[i];
    FREE = 0;

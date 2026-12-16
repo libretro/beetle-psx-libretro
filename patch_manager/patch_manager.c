@@ -324,17 +324,20 @@ static const patch_manager_write_t scus94300_gfx_writes[] = {
 /* Where earlier versions of the code were kept: the first; the second,
  * which made the cells' list only when the camera's cell, its sixteenth
  * or its zone changed and left the far block out; the third, whose far
- * block went through every cell; and the fourth, which did not tell the
- * core of the far block's half scale */
+ * block went through every cell; the fourth, which did not tell the
+ * core of the far block's half scale; and the fifth, which put its
+ * primitives in the game's own buffer. The other versions of the game
+ * had only the fifth */
 static const uint32_t scus94300_gfx_old_code[] = {
-   0x80888000u, 0x80890000u, 0x80898000u, 0x808A0000u
+   0x80888000u, 0x80890000u, 0x80898000u, 0x808A0000u, 0x808A8000u
 };
 
 /* The setting is the zones either way of the camera's that are drawn.
- * The GPU draws more in a picture: at its own clock a race, which waits
- * two fields for a picture, would sometimes wait three */
+ * The GPU's own clock: what the patch draws more is read from patch
+ * memory (rr_gfx.c's buffers), which takes none of the GPU's time, so a
+ * race waits for its pictures as it does without the patch */
 static const patch_manager_value_t scus94300_gfx_values[] = {
-   {"enabled", "ON", 4, 0, 0, 0, 1, 0, 0}
+   {"enabled", "ON", 4, 0, 0, 0, 0, 0, 0}
 };
 
 /* Geometry Correction. The two routines that draw the course, and the
@@ -533,7 +536,7 @@ static const patch_manager_patch_t scus94300_patches[] = {
       rr_gfx_code,
       RR_GFX_CODE,
       RR_GFX_STATE,
-      RR_GFX_STATE + 4,
+      RR_GFX_PARAM,
       scus94300_gfx_old_code,
       COUNT(scus94300_gfx_old_code),
       COUNT(rr_gfx_code),

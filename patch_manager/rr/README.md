@@ -428,6 +428,43 @@ out again, and the tunnel past the start showed late.
 Checked from two savestates taken at the start, standing still: the far course is there
 from the countdown on, with no jump when the game's map changes.
 
+## Graphics Enhancements' primitives in patch memory, every version
+
+What the patch draws more (the extra cells' passes, what stands by
+them, and the far block) went into the game's own primitive buffer for
+the frame, after the game's, with room kept for what the game draws
+after the course. It now goes into a buffer of the patch's own for each
+of the game's two frames (rr_gfx_buf, 0x14000 bytes each, at 0x80858000
+before struct rr_gfx), and PRIM_NEXT is put back where the game left it:
+the game's buffer is used as without the patch.
+
+The core takes none of the console's time for a GPU command the DMA
+reads from patch memory (gpu.c, the FIFO's patch bits), so the value no
+longer asks for a GPU clock of 2x. Checked on the USA disc in a race
+with the bot, with vkhost on Vulkan and the user's options:
+
+- FPS Unlock off, 14,000 frames: the player's and the cars' state every
+  200 frames is the same with the clock at 1x and 2x, with the
+  primitives in the game's buffer or in the patch's. With Graphics
+  Enhancements on, the game waits three fields for one picture in that
+  run (at a lap's end), the clock and the buffer making no difference;
+  without them it never does. That one is the CPU's, not the GPU's.
+- At 59.83, 60, 90, 119.65, 119.88 and 120, 8,000 frames each: the
+  same state as before the change, but for one sample at 119.65 where
+  a car's drawing word (+0x2c) differs and the next agrees again. FPS
+  Unlock's own value asks for 2x or 4x at those rates anyway.
+- The pictures differ by a few dozen pixels in some frames, small
+  things the game draws or leaves out by the GPU's timing; the same
+  happens between 1x and 2x with the old code.
+- Run-Ahead (vkhost's model of RetroArch's, one and two frames ahead),
+  with the accelerator held from the race's start: every kept frame's
+  state is the plain run's, with FPS Unlock off and at 120. With FPS
+  Unlock off the state matches the build before the change, which asked
+  for 2x, frame for frame.
+
+The code is at 0x808B0000 (the sixth version); 0x808A8000 joins the
+earlier versions' places, for every version of the game.
+
 ## RR30's Graphics Enhancements and Geometry Correction
 
 RR30's routines are recompiled, so the words differ where the logic does

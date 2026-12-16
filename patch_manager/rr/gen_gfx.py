@@ -25,8 +25,11 @@ for i, name in enumerate(ENTRIES):
         sys.exit("%s is not where the core's writes expect it" % name)
 
 print("/* Made by build.sh from rr_gfx.c and rr_gfx_stubs.S: do not edit. */")
-print("#define " + MACRO + "GFX_STATE 0x%08Xu" % syms["rr_gfx"])
-print("#define " + MACRO + "GFX_STATE_WORDS %uu" % ((syms["rr_gfx_state_end"] - syms["rr_gfx"]) // 4))
+# what the code keeps, from its primitives' buffers on; its setting
+# word is struct rr_gfx's second
+print("#define " + MACRO + "GFX_STATE 0x%08Xu" % syms["rr_gfx_buf"])
+print("#define " + MACRO + "GFX_STATE_WORDS %uu" % ((syms["rr_gfx_state_end"] - syms["rr_gfx_buf"]) // 4))
+print("#define " + MACRO + "GFX_PARAM 0x%08Xu" % (syms["rr_gfx"] + 4))
 print("#define " + MACRO + "GFX_CODE 0x%08Xu" % base)
 # the stubs of rr_gfx_cull.S, by the game's word each takes the place of
 for name in sorted(n for n in syms if n.startswith("rr_gfx_cull_")):
