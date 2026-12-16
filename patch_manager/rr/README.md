@@ -490,6 +490,14 @@ and the user's options:
   without the farther models.
 - At 59.83, 60, 90, 119.65, 119.88 and 120, 8,000 frames each: the
   player's and the cars' state every 200 frames is the build before's.
+- Run-Ahead one and two frames ahead and a state saved and loaded back
+  before every frame, in the managed context RetroArch's Run-Ahead uses
+  (vkhost's VKHOST_LIFETIME), with FPS Unlock off: every kept frame's
+  state is the plain run's. In the ordinary context one frame differs
+  (a car's drawing word, a frame late): an ordinary load starts the
+  core's Geometry Correction afresh, and a picture the frame ended in
+  the middle of then culls one face by its precise corners the other
+  way (NCLIP 7, not -7).
 
 The code is at 0x808B8000 (the seventh version); 0x808B0000 joins the
 earlier versions' places, for every version of the game.

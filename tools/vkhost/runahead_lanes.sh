@@ -11,6 +11,9 @@
 #     reports video on throughout (VKHOST_AV_ALWAYS), which the core draws
 #     every frame for, pixel for pixel;
 #   - the validation layer reports nothing.
+# A lane with VKHOST_LIFETIME saves and loads Run-Ahead's state in the
+# managed context, as RetroArch does for a core that took lifetime
+# callbacks, and every one of its saves must be managed.
 # Each lane prints both runs' wall time.
 #
 # Usage (from the repository root, after a HAVE_HW=1 build):
@@ -60,11 +63,18 @@ same()
 }
 
 fail=0
-while IFS='|' read -r name ahead vars; do
+while IFS='|' read -r name ahead vars extra; do
    [ -n "$name" ] || continue
-   run "${name}_always" "VKHOST_RUNAHEAD=$ahead VKHOST_AV_ALWAYS=1" "$vars"
+   run "${name}_always" "VKHOST_RUNAHEAD=$ahead VKHOST_AV_ALWAYS=1 $extra" "$vars"
    always_ms=$ms; always_drawn=$drawn
-   run "${name}_hidden" "VKHOST_RUNAHEAD=$ahead" "$vars"
+   run "${name}_hidden" "VKHOST_RUNAHEAD=$ahead $extra" "$vars"
+   case "$extra" in *VKHOST_LIFETIME*)
+      saves=$(sed -n 's/.*lifetime: \([0-9]*\) managed saves.*/\1/p' "$OUT/${name}_hidden.log")
+      if [ "${saves:-0}" -lt $(( FRAMES - 1 )) ]; then
+         echo "$name: Run-Ahead's states were not managed (${saves:-0} managed saves)" >&2
+         fail=1
+      fi;;
+   esac
    if same "${name}_hidden" "${name}_always"; then m=identical; else m=DIFFERENT; fail=1; fi
    printf '%-10s shown frames %s; hidden frames drawn %s (video reported on: %s); %s ms (%s ms)\n' \
       "$name" "$m" "${drawn:-?}" "${always_drawn:-?}" "$ms" "$always_ms"
@@ -79,6 +89,7 @@ while IFS='|' read -r name ahead vars; do
 done <<LANES
 2x|1|${P}_internal_resolution=2x;${P}_renderer_software_fb=disabled
 2x_ahead3|3|${P}_internal_resolution=2x;${P}_renderer_software_fb=disabled
+2x_managed|1|${P}_internal_resolution=2x;${P}_renderer_software_fb=disabled|VKHOST_LIFETIME=1
 4x_ssaa|1|${P}_internal_resolution=4x;${P}_super_sampling=enabled;${P}_renderer_software_fb=disabled
 smoothing|1|${P}_internal_resolution=2x;${P}_adaptive_smoothing=enabled;${P}_renderer_software_fb=disabled
 hdr|1|${P}_internal_resolution=2x;${P}_color_format=30bit_hdr;${P}_renderer_software_fb=disabled

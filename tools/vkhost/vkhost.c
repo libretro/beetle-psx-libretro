@@ -21,8 +21,11 @@
  *     RetroArch does: the rollback's states are saved and loaded in the
  *     managed context, a buffer's state is released before another is saved
  *     into it, every one is released before context_destroy, and
- *     GET_EXECUTION_PHASE reports the replay as REPLAY. Ends with how many
- *     managed saves, releases and refused loads there were.
+ *     GET_EXECUTION_PHASE reports the replay as REPLAY. With
+ *     VKHOST_RUNAHEAD or VKHOST_RELOAD, their states are managed the same
+ *     way, as RetroArch's Run-Ahead manages them for a core that took
+ *     lifetime callbacks. Ends with how many managed saves, releases and
+ *     refused loads there were.
  *   VKHOST_RUNAHEAD=N: model RetroArch's Run-Ahead on one instance, N
  *     frames ahead: every frame load the state saved last, run the kept
  *     frame with video off, save, then run N frames speculatively, the
@@ -880,6 +883,20 @@ static void lt_release(int i)
    lt_owned[i] = 0;
 }
 
+/* The state Run-Ahead or VKHOST_RELOAD keeps in one buffer, managed
+ * with VKHOST_LIFETIME as RetroArch's Run-Ahead manages it: released
+ * before another is saved into the buffer and before the core's
+ * context goes */
+static void lt_release_buf(void *buf, size_t size, int *owned)
+{
+   if (*owned && lt_iface.release)
+   {
+      lt_iface.release(buf, size);
+      lt_releases++;
+   }
+   *owned = 0;
+}
+
 /* Before the core's context goes: nothing it held may outlive it */
 static void lt_release_all(void)
 {
@@ -1582,6 +1599,10 @@ run_frames_sw:
        * every frame. Nothing changes in between, so the output must be
        * exactly what a run without it produces. */
       int        reload  = getenv("VKHOST_RELOAD") != NULL;
+      /* Run-Ahead's and the reload's state in the managed context, with
+       * whether pbuf holds one */
+      int        managed = lt_on && lt_iface.release;
+      int        pown    = 0;
       void      *pbuf = NULL, *pbuf2 = NULL;
       size_t     pcap = 0;
       int        have_prev = 0;
@@ -1667,20 +1688,38 @@ run_frames_sw:
          }
          if (ra_frames > 0 && ser && unser && ssz)
          {
-            int k;
-            size_t need = ssz();
+            int k, ok;
+            size_t need;
+            lt_managed_ctx = managed;
+            need = ssz();
+            lt_managed_ctx = 0;
             if (need > pcap)
             {
+               lt_release_buf(pbuf, pcap, &pown);
                free(pbuf); free(pbuf2);
                pbuf = malloc(need); pbuf2 = malloc(need); pcap = need;
                have_prev = 0;
             }
-            if (have_prev && !unser(pbuf, pcap))
+            lt_managed_ctx = managed;
+            ok = !have_prev || unser(pbuf, pcap);
+            lt_managed_ctx = 0;
+            if (!ok)
+            {
+               if (managed)
+                  lt_refused++;
                fprintf(stderr, "[vkhost] run-ahead unser FAILED frame %d\n", i);
+            }
             ra_hidden = 1;
             lt_phase  = RETRO_EXECUTION_PHASE_RETAINED;
             retro_run_fn();   /* the kept frame */
-            if (!pbuf || !ser(pbuf, need))
+            lt_release_buf(pbuf, pcap, &pown);
+            lt_managed_ctx = managed;
+            ok = pbuf && ser(pbuf, need);
+            lt_managed_ctx = 0;
+            pown = managed && ok;
+            if (pown)
+               lt_saves++;
+            if (!ok)
                fprintf(stderr, "[vkhost] run-ahead ser FAILED frame %d\n", i);
             have_prev = 1;
             lt_phase  = RETRO_EXECUTION_PHASE_SPECULATIVE;
@@ -1690,13 +1729,26 @@ run_frames_sw:
          }
          if (reload && ser && unser && ssz)
          {
-            size_t need = ssz();
+            int ok;
+            size_t need;
+            lt_managed_ctx = managed;
+            need = ssz();
+            lt_managed_ctx = 0;
             if (need > pcap)
             {
+               lt_release_buf(pbuf, pcap, &pown);
                free(pbuf); free(pbuf2);
                pbuf = malloc(need); pbuf2 = malloc(need); pcap = need;
             }
-            if (!pbuf || !ser(pbuf, need) || !unser(pbuf, need))
+            lt_release_buf(pbuf, pcap, &pown);
+            lt_managed_ctx = managed;
+            ok = pbuf && ser(pbuf, need);
+            pown = managed && ok;
+            if (pown)
+               lt_saves++;
+            ok = ok && unser(pbuf, need);
+            lt_managed_ctx = 0;
+            if (!ok)
                fprintf(stderr, "[vkhost] reload FAILED frame %d\n", i);
          }
          if (bench && i == bench_skip)
@@ -1811,6 +1863,9 @@ run_frames_sw:
                frames - bench_skip, secs,
                secs > 0.0 ? (double)(frames - bench_skip) / secs : 0.0);
       }
+      lt_release_buf(pbuf, pcap, &pown);
+      free(pbuf);
+      free(pbuf2);
    }
 
    /* The core's teardown uses the queue as well, so it is counted before
