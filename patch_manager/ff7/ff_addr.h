@@ -5,8 +5,8 @@
  * module's data, are elsewhere, and not by one shift: each PAL address
  * was read from the instruction of the PAL game that names it, where the
  * NTSC-U game names the NTSC-U one (ff7/README.md 12.1). Included by C
- * and by the assembler. The International release's (FF_INT) are a
- * table of their own. */
+ * and by the assembler. The International release's (FF_INT) and the
+ * original Japanese one's (FF_JP) are tables of their own. */
 #ifndef FF_ADDR_H
 #define FF_ADDR_H
 
@@ -108,6 +108,109 @@
 #define FA_B_WAIT_RET    0x800d8aa0
 #define FA_B_POOL0       0x80168000
 #define FA_B_POOL1       0x80184000
+#elif defined(FF_JP)
+/* the original Japanese release (SLPS-00700): ff7/README.md 12.5 */
+#define FA_VSYNC         0x8003cc8c
+#define FA_DRAWSYNC      0x80043b78
+#define FA_CLEARIMAGE    0x80043d0c
+#define FA_LOADIMAGE     0x80043da0
+#define FA_DRAWOTAG      0x800440dc
+#define FA_PUTDRAWENV    0x80044150
+#define FA_WINDOWSDRAW   0x8001383c
+#define FA_VSYNC_LAST    0x80050270
+#define FA_VCOUNT        0x80051330
+#define FA_GPU_Q_IN      0x80062acc
+#define FA_GPU_Q_OUT     0x80062ad0
+#define FA_FIELD3_ARG    0x8007067c
+#define FA_SCROLL        0x80070a00
+#define FA_CAMERA        0x80070df8
+#define FA_ENT_BASE      0x80073e5c
+#define FA_ACTOR         0x80073e68
+#define FA_FADE_B        0x80073f42
+#define FA_BUF_INDEX     0x80074da4
+#define FA_MENU_OT       0x8007cf38
+#define FA_DRAWENV       0x8007d244
+#define FA_DISPENV       0x8007d300
+#define FA_WINDOW        0x80081a38
+#define FA_CBMODE        0x8009456c
+#define FA_MOVIE_BG      0x800987f8
+#define FA_ACTORS        0x800993b4
+#define FA_NO_SCENE      0x800993c4
+#define FA_MENU_ON       0x800993d8
+#define FA_FADE_A        0x800993da
+#define FA_MODULE        0x8009acf8
+#define FA_HELD          0x8009ae70
+#define FA_DROPS         0x800e3af8
+#define FA_FRAME         0x800e4608
+#define FA_MOVIE         0x80113984
+#define FA_BLINK         0x801139d4
+#define FA_ROTMATRIX     0x8003bfcc
+#define FA_B_PTR         0x80151844
+#define FA_B_IDX         0x800f8400
+#define FA_B_COUNTER     0x80151788
+#define FA_B_LEN         0x800f1ee4
+#define FA_B_NOCLEAR     0x8016211c
+#define FA_B_POOLP       0x80163cf0
+#define FA_B_CAM         0x800fa6d4
+#define FA_B_S0          0x800fb088
+#define FA_GP            0x80062b0c
+#define FA_OT_END        0x00062a84
+#define FA_SETGEOM       0x8003b48c
+#define FA_PUTDISPENV    0x8004424c
+#define FA_W_WAIT_RET    0x800a1668
+#define FA_W_MODEL_DRAW  0x800bfee8
+#define FA_W_MODEL_RET   0x800b60e4
+#define FA_W_FRAMESTART  0x800a136c
+#define FA_W_PRESENT     0x800a1418
+#define FA_W_TERRAIN     0x800a71dc
+#define FA_W_TERRAIN2    0x800a7e90
+#define FA_W_POS         0x800aa0d4
+#define FA_W_PREVPOS     0x800aa164
+#define FA_W_MODELS      0x800ab564
+#define FA_W_SKY1        0x800ae604
+#define FA_W_SKY2        0x800aea14
+#define FA_W_SKY0        0x800af370
+#define FA_W_OTBASE      0x800bcf70
+#define FA_W_GEOM        0x800c5c2c
+#define FA_W_FRAME0      0x800c7b34
+#define FA_W_ENV         0x800cfc24
+#define FA_W_INDEX       0x800cfc28
+#define FA_W_WATER_N     0x800d742c
+#define FA_W_WATER       0x800d7430
+#define FA_W_CAM9        0x800e544c
+#define FA_W_TERRAIN2_ON 0x800e5468
+#define FA_W_SHAKE       0x800e5470
+#define FA_W_NO_MODELS   0x800e54ac
+#define FA_W_CAM0        0x800e54d8
+#define FA_W_CAM5        0x800e550c
+#define FA_W_ENTITY0     0x80109bb4
+#define FA_W_CAM10       0x80116344
+#define FA_F_LOGIC_END   0x800a8268
+#define FA_F_MODELDRAW   0x800add50
+#define FA_F_BGDRAW      0x800a35c8
+#define FA_F_MODELSDRAW  0x800aaa88
+#define FA_F_DRAW1       0x800ab68c
+#define FA_F_DRAW2       0x800ab54c
+/* (the field draws nothing after FieldDraw2: no FieldDraw3) */
+#define FA_F_GAME_RET    0x800a291c
+#define FA_F_SCRIPT      0x800ba170
+#define FA_F_424C        0x800a41c8
+#define FA_F_4BEC        0x800a4b68
+#define FA_F_14D8        0x800a14a0
+#define FA_F_PAD         0x800a43ac
+#define FA_F_PASS        0x800a6508
+#define FA_B_FN_STAGE    0x800b9d08
+#define FA_B_FN_ACTOR    0x800bad38
+#define FA_B_FN_SHADOW   0x800bb7d0
+#define FA_B_FN_LINKOT   0x800d8f34
+#define FA_B_WAIT_RET    0x800d8e7c
+#define FA_B_POOL0       0x80168000
+#define FA_B_POOL1       0x80184000
+/* the field's frame struct: 0x18C bytes shorter, from its ordering
+ * tables' end (offset 0x4000) on */
+#define FA_FRAME_SIZE    0x17710
+#define FA_FRAME_HI      0x18c
+#define FA_NO_DRAW3      1
 #else
 
 #ifdef FF_PAL
@@ -230,6 +333,12 @@
 #define FA_B_WAIT_RET    FF_PICK(0x800d8aa8, 0x800d8aa8)
 #define FA_B_POOL0       FF_PICK(0x80168000, 0x80168000)
 #define FA_B_POOL1       FF_PICK(0x80184000, 0x80184000)
+#endif
+
+/* the field's frame struct (FF_JP has its own) */
+#ifndef FA_FRAME_SIZE
+#define FA_FRAME_SIZE    0x1789c
+#define FA_FRAME_HI      0
 #endif
 
 #endif

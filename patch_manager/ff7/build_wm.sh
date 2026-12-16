@@ -12,10 +12,11 @@ NM=${MIPS_NM:-mipsel-linux-gnu-nm}
 TMP=${TMPDIR:-/tmp}/wm_fps.$$
 FLAGS="-EL -mips1 -msoft-float -mno-abicalls -fno-pic -G0 -mno-check-zero-division -ffreestanding -nostdlib -fno-builtin -fno-asynchronous-unwind-tables -O2 -ffunction-sections -fdata-sections -std=c89 -pedantic -Wall -Wextra -Werror"
 mkdir -p "$TMP"
-# once for an NTSC-U disc, once for a PAL one (FF_PAL) and once for the
-# International release (FF_INT), ff_addr.h, the same layout
-for V in ntsc pal int; do
-   X=; [ $V = pal ] && X=-DFF_PAL; [ $V = int ] && X=-DFF_INT
+# once for an NTSC-U disc, once for a PAL one (FF_PAL), once for the
+# International release (FF_INT) and once for the original Japanese one
+# (FF_JP), ff_addr.h, the same layout
+for V in ntsc pal int jp; do
+   X=; [ $V = pal ] && X=-DFF_PAL; [ $V = int ] && X=-DFF_INT; [ $V = jp ] && X=-DFF_JP
    $CC $FLAGS $WM_BUILD_FLAGS $X -c wm_fps.S -o "$TMP/wm_fps.o"
    $CC $FLAGS $WM_BUILD_FLAGS $X -c wm_build.c -o "$TMP/wm_build.o"
    $LD -EL -T wm.ld "$TMP/wm_fps.o" "$TMP/wm_build.o" -o "$TMP/wm.elf"

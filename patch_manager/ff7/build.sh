@@ -12,10 +12,11 @@ NM=${MIPS_NM:-mipsel-linux-gnu-nm}
 TMP=${TMPDIR:-/tmp}/ff_fps.$$
 FLAGS="-EL -mips1 -msoft-float -mno-abicalls -fno-pic -G0 -mno-check-zero-division -ffreestanding -nostdlib -fno-builtin -fno-asynchronous-unwind-tables -O2 -ffunction-sections -fdata-sections -std=c89 -pedantic -Wall -Wextra -Werror"
 mkdir -p "$TMP"
-# once for an NTSC-U disc, once for a PAL one (FF_PAL) and once for the
-# International release (FF_INT), ff_addr.h, the same layout
-for V in ntsc pal int; do
-   X=; [ $V = pal ] && X=-DFF_PAL; [ $V = int ] && X=-DFF_INT
+# once for an NTSC-U disc, once for a PAL one (FF_PAL), once for the
+# International release (FF_INT) and once for the original Japanese one
+# (FF_JP), ff_addr.h, the same layout
+for V in ntsc pal int jp; do
+   X=; [ $V = pal ] && X=-DFF_PAL; [ $V = int ] && X=-DFF_INT; [ $V = jp ] && X=-DFF_JP
    $CC $FLAGS $FF_BUILD_FLAGS $X -c ff_fps.S -o "$TMP/ff_fps.o"
    # FF_BUILD_FLAGS=-DFF_PIC_EMULATE: the builder's test bench (ff_build.c)
    $CC $FLAGS $FF_BUILD_FLAGS $X -c ff_build.c -o "$TMP/ff_build.o"
@@ -42,8 +43,8 @@ TMP=${TMPDIR:-/tmp}/bt_fps.$$
 mkdir -p "$TMP"
 # once for an NTSC-U disc, once for a PAL one (FF_PAL) and once for the
 # International release (FF_INT), ff_addr.h
-for V in ntsc pal int; do
-   X=; [ $V = pal ] && X=-DFF_PAL; [ $V = int ] && X=-DFF_INT
+for V in ntsc pal int jp; do
+   X=; [ $V = pal ] && X=-DFF_PAL; [ $V = int ] && X=-DFF_INT; [ $V = jp ] && X=-DFF_JP
    $CC $FLAGS $X -c bt_fps.S -o "$TMP/bt_fps.o"
    $CC $FLAGS $X $BT_BUILD_FLAGS -c bt_build.c -o "$TMP/bt_build.o"
    $LD -EL -T bt_fps.ld "$TMP/bt_fps.o" "$TMP/bt_build.o" -o "$TMP/bt_fps.elf"

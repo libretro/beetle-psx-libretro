@@ -961,6 +961,49 @@ static const patch_manager_group_t scus94163_pal_fps_groups[] = {
  * code at the same addresses but for its end, its data 0x3FC higher, the
  * world map's 48 bytes lower from 0x800A8280; the jal words are the
  * release's own (ff7/README.md 12.3, ff7/ff_addr.h) */
+/* The original Japanese release (SLPS-00700): the field module's code
+ * 156 bytes lower around its loop and 1260 from its model draw on, the
+ * battle module's 3D build 1952 bytes further on and its wait 980, the
+ * world map's model draw 316 lower; the jal words the release's own
+ * (ff7/README.md 12.5, ff7/ff_addr.h) */
+static const patch_manager_write_t slps00700_build_writes[] = {
+   {0x800A2914u, FF_LOGIC, 0x0C02A09Au},
+   {0x800AAF1Cu, FF_MODEL, 0x0C02B754u}, {0x800AAF4Cu, FF_MODEL, 0x0C02B754u},
+   {0x800B184Cu, FF_LOAD, 0x0C010F68u}, {0x800B189Cu, FF_LOAD, 0x0C010F68u},
+   {0x800B1918u, FF_LOAD, 0x0C010F68u},
+   {0x800AC3CCu, FF_LOAD, 0x0C010F68u}, {0x800AD338u, FF_LOAD, 0x0C010F68u},
+   {0x800AD580u, FF_LOAD, 0x0C010F68u}, {0x800CD5E0u, FF_LOAD, 0x0C010F68u},
+   {0x800CD6E8u, FF_LOAD, 0x0C010F68u}
+};
+static const patch_manager_write_t slps00700_battle_writes[] = {
+   {0x800D8E74u, BT_WAIT,     0x0C00F323u},
+   {0x800B8BE0u, BT_STAGE,    0x0C02E742u},
+   {0x800BAC00u, BT_ACTOR_P,  0x0C02EB4Eu}, {0x800BACD0u, BT_ACTOR_E, 0x0C02EB4Eu},
+   {0x800BAC30u, BT_SHADOW_P, 0x0C02EDF4u}, {0x800BACF8u, BT_SHADOW_E, 0x0C02EDF4u},
+   {0x800BA8B4u, BT_POST_STAGE,  0x03E00008u},
+   {0x800BB484u, BT_POST_ACTOR,  0x03E00008u},
+   {0x800BBA40u, BT_POST_SHADOW, 0x03E00008u},
+   {0x800BAEF8u, BT_ROT_ROOT, 0x0C00EFF3u}, {0x800BAF84u, BT_ROT_BONE, 0x0C00EFF3u},
+   {0x800BB380u, BT_ROT_BONE, 0x0C00EFF3u}, {0x800BB3D0u, BT_ROT_BONE, 0x0C00EFF3u},
+   {0x800BBF34u, BT_ROT_BONE, 0x0C00EFF3u}, {0x800C1BC8u, BT_ROT_BONE, 0x0C00EFF3u},
+   {0x800BB8ACu, BT_ROT_BONE, 0x0C00EFF3u},
+   {0x800D3688u, BT_POST_EMIT, 0x03E00008u},
+};
+static const patch_manager_write_t slps00700_world_writes[] = {
+   {0x800A1660u, WM_WAIT,    0x0C00F323u},
+   {0x800A1678u, WM_PUTDRAW, 0x0C011054u},
+   {0x800A1688u, WM_PUTDISP, 0x0C011093u},
+   {0x800B60DCu, WM_MODEL,   0x0C02FFBAu}
+};
+static const patch_manager_group_t slps00700_fps_groups[] = {
+   {slps00700_build_writes, COUNT(slps00700_build_writes), {0u, 0u},
+      NULL, 0, 0},
+   {slps00700_battle_writes, COUNT(slps00700_battle_writes),
+      {0u, 0u}, bt_fps_jp_code, BT_FPS_CODE, COUNT(bt_fps_jp_code)},
+   {slps00700_world_writes, COUNT(slps00700_world_writes), {0u, 0u},
+      wm_jp_code, WM_CODE, COUNT(wm_jp_code)}
+};
+
 static const patch_manager_write_t slps01057_build_writes[] = {
    {0x800A1CD0u, FF_LOGIC, 0x0C029D96u},
    {0x800AA30Cu, FF_MODEL, 0x0C02B564u}, {0x800AA33Cu, FF_MODEL, 0x0C02B564u},
@@ -1300,10 +1343,34 @@ static const patch_manager_patch_t scus94163_pal_patches[] = {
    FF_XRAM_PATCH
 };
 
-/* The Japanese releases: Fast I/O and Expansion RAM Enhancements; the
- * International one's FPS Unlock for the field, the battle, the world
- * map and the six minigames (the original's is not done) */
+/* The Japanese releases: Fast I/O and Expansion RAM Enhancements; FPS
+ * Unlock for the field, the battle and the world map, and on the
+ * International one for the six minigames (the original's disc 1 has none
+ * of them; its discs 2 and 3 have not been read) */
 static const patch_manager_patch_t slps00700_patches[] = {
+   {
+      BEETLE_OPT(patch_scus94163_fps),
+      "FPS Unlock",
+      "Presents up to 120 fps with the game's own timing kept.",
+      scus94163_fps_values,
+      NULL,
+      ff_fps_jp_code,
+      FF_FPS_CODE,
+      FF_FPS_STATE,
+      FF_FPS_STATE,
+      NULL,
+      0,
+      COUNT(ff_fps_jp_code),
+      FF_FPS_STATE_WORDS,
+      COUNT(scus94163_fps_values),
+      0,
+      NULL, 0, 0,
+      PATCH_MANAGER_STOCK_TIME,
+      NULL, 0,
+      NULL, NULL, 0,
+      slps00700_fps_groups, COUNT(slps00700_fps_groups),
+      {0x80051330u, 0xFFFFFFFFu}
+   },
    FF_FASTIO_PATCH(slps00700_xram_writes, ff_xram_jp_code, ff_fio_jp_groups),
    FF_XRAM_PATCH
 };

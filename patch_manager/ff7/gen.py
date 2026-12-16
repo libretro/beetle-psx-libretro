@@ -31,7 +31,9 @@ if other:
     print({"pal": "/* the same for a PAL disc: its kernel's and its data's "
                   "addresses (ff_addr.h) */",
            "int": "/* the same for the International release: its kernel's "
-                  "and its modules' addresses (ff_addr.h) */"}[other])
+                  "and its modules' addresses (ff_addr.h) */",
+           "jp": "/* the same for the original Japanese release: its "
+                 "addresses and its field's frame struct (ff_addr.h) */"}[other])
     print("static const uint32_t ff_fps_%s_code[] = {" % other)
 else:
     print("/* Made by build.sh from ff_fps.S: do not edit. */")

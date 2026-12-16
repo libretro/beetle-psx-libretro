@@ -98,7 +98,7 @@ Addresses written 0x8xxxxxxx are KSEG0 virtual, 0x00xxxxxx physical.
 | Code Optimizations | not for this game | | candidates are in 11 |
 | Unlocked FPS Type | Real for the field at 60 (59.83, 60); every other group and rate is Interpolated | 3d1fb157, c9a4043f | `ff_real.c`; design in 13 |
 | PAL (SCES-00867, 10867, 20867) | FPS Unlock for the field, the battle, the world map and the six minigames; Fast I/O; Expansion RAM Enhancements | 7e903e98, 50c6b9ad, 8dbcd36e, 9112fc27 | (12) |
-| Japan (SLPS-00700, 00701, 00702) | Fast I/O; Expansion RAM Enhancements | | (12.3) |
+| Japan (SLPS-00700, 00701, 00702) | FPS Unlock for the field, the battle and the world map (Interpolated); Fast I/O; Expansion RAM Enhancements | | (12.3, 12.5) |
 | International (SLPS-01057, 01058, 01059) | FPS Unlock for the field, the battle, the world map and the six minigames (Interpolated); Fast I/O; Expansion RAM Enhancements | | (12.3, 12.4) |
 | Fast I/O | on by default, USA, PAL and the two Japanese releases | b647f741 | (4.12) |
 | Expansion RAM Enhancements | with 'Enable 8 MB RAM', USA, PAL and the two Japanese releases | e788c51d, 9112fc27 | (4.12) |
@@ -1668,7 +1668,7 @@ the loader loops are not exact.
 |--------|---------|------------|-------|
 | USA | SCUS-94163, SCUS-94164, SCUS-94165 (discs 1 to 3) | SCUS_941.63 / .64 / .65 | in the tree; console 59.826 Hz |
 | PAL | SCES-00867, SCES-10867, SCES-20867 (discs 1 to 3) | kernel 0x134 lower than the USA one (12.1) | in the tree for the field, the battle, the world map, the six minigames, Fast I/O and Expansion RAM Enhancements |
-| Japan | SLPS-00700, 00701, 00702 (discs 1 to 3) | SLPS_007.00 (disc 1 read) | in the tree for Fast I/O and Expansion RAM Enhancements (12.3) |
+| Japan | SLPS-00700, 00701, 00702 (discs 1 to 3) | SLPS_007.00 (disc 1 read) | in the tree for the field, the battle, the world map, Fast I/O and Expansion RAM Enhancements (12.3, 12.5) |
 | International | SLPS-01057, 01058, 01059 (discs 1 to 3) | SLPS_010.57 (disc 1 read) | in the tree for the field, the battle, the world map, the six minigames, Fast I/O and Expansion RAM Enhancements (12.3, 12.4) |
 
 Discs 2 and 3 of each Japanese release are taken to have disc 1's
@@ -1858,6 +1858,39 @@ Midgar (reached by setting the field's request to a world place, holding
 down), the console's RAM is the same but for the patch's words (and the
 kernel's stack words on lightrec), and every present at 120 is a picture
 of its own.
+
+### 12.5 Japanese FPS Unlock
+
+The field, the battle and the world map of the original release, built
+with `-DFF_JP` (`ff_fps_jp_code`, `bt_fps_jp_code`, `wm_jp_code`; the
+table in `ff_addr.h`). The minigames are not in it: disc 1 has no MINI
+directory and discs 2 and 3 have not been read. No FPS_TYPE flag: the
+field is Interpolated at every rate.
+
+- Addresses as in 12.3, each read from the instructions that name it in
+  dumps of the release's station field, first battle and world map
+  against the American ones. The kernel's code is 0x250 and 0x260 lower,
+  its data 0x238; the field module's code 0x68 to 0x9C lower around its
+  loop and 0x4EC from its model draw on, its data 0x1048 and 0x1868
+  lower; BATTLE.X's 3D build 0x7A0 further on and its wait 0x3D4, its
+  data 0x84 to 0x540 on; WORLD.BIN's wait 4 bytes lower, its model draw
+  0x13C (its routine 0x9C0), its data 0x1C0 and 0x9C0.
+- The field's frame struct is 0x17710 bytes, not 0x1789C: the same up to
+  its ordering table's end (offset 0x4000), every offset after it 0x18C
+  lower (the small tables 0x4000 and 0x4004, the environments 0x400C, the
+  last table 0x17300). The tick's drawing has no FieldDraw3: FieldDraw2 is
+  its last draw (`FA_FRAME_SIZE`, `FA_FRAME_HI`, `FA_NO_DRAW3`).
+- Entered for the checks by the field's request (0x8009938C: byte 1, 1
+  for a map, the halfword at +2 the map): the debug room (0x41), the
+  fields 0x74 and 0x75, a world place (1); the first battle from a state
+  of the drive.
+
+Checked on the interpreter and on lightrec, 120 against Off: the console's
+RAM the same but for the patch's words (and the kernel's stack words on
+lightrec) in the debug room walking, field 0x75 walking, the first battle
+(160 fields) and the world map walking; new pictures at 120 as on the
+American disc in the same places (the debug room 19 in 24 against 17,
+field 0x75 7 against 6, the battle and the world map 23 in 24).
 
 ## 13. Unlocked FPS Type
 

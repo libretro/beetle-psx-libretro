@@ -28,7 +28,8 @@ if len(code) % 4:
 if len(sys.argv) > 3:
     print("")
     print({"pal": "/* the same for a PAL disc (ff_addr.h) */",
-           "int": "/* the same for the International release (ff_addr.h) */"}
+           "int": "/* the same for the International release (ff_addr.h) */",
+           "jp": "/* the same for the original Japanese release (ff_addr.h) */"}
           [sys.argv[3]])
     print("static const uint32_t bt_fps_%s_code[] = {" % sys.argv[3])
 else:

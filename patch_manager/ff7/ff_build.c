@@ -72,11 +72,15 @@ u32 ff_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
 #define ModelsDraw(f)        GAME(FA_F_MODELSDRAW, f, 0, 0, 0)
 #define FieldDraw1()         GAME(FA_F_DRAW1, 0, 0, 0, 0)
 #define FieldDraw2(a, b, c, d) GAME(FA_F_DRAW2, a, b, c, d)
+#ifndef FA_NO_DRAW3
 #define FieldDraw3(a, b, c)  GAME(FA_F_DRAW3, a, b, c, 0)
+#endif
 #define WindowsDraw()        GAME(FA_WINDOWSDRAW, 0, 0, 0, 0)
 
 #define BUF_INDEX    (*(volatile u16 *)FA_BUF_INDEX)
-#define FRAME(i)     (FA_FRAME + (u32)(i) * 0x1789cu)
+#define FRAME(i)     (FA_FRAME + (u32)(i) * (u32)FA_FRAME_SIZE)
+/* an offset in the frame struct past its ordering table (ff_addr.h) */
+#define FO(o)        ((u32)(o) - (u32)FA_FRAME_HI)
 #define DRAWENV(i)   (FA_DRAWENV + (u32)(i) * 0x5cu)
 #define DISPENV(i)   (FA_DISPENV + (u32)(i) * 0x14u)
 #define MOVIE        (*(volatile u16 *)FA_MOVIE)
@@ -90,7 +94,7 @@ u32 ff_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
 #define ACTOR(i)     ((volatile s32 *)(FA_ACTOR + (u32)(i) * 0x84u))
 #define SCROLL(l)    (*(volatile u32 *)(FA_SCROLL + (u32)(l) * 4u))
 #define FF_ENVS      6
-#define FF_ENV(f, j) ((volatile u32 *)((f) + 0x4198u + (u32)(j) * 0x40u))
+#define FF_ENV(f, j) ((volatile u32 *)((f) + FO(0x4198u) + (u32)(j) * 0x40u))
 #define FF_AREA_DY   232   /* the second frame struct's offsets, lines down */
 #define FF_DROPS     64
 #define FF_DROP(i)   ((volatile short *)(FA_DROPS + (u32)(i) * 0x18u))
@@ -559,8 +563,10 @@ static void fb_draw(u32 f)
       fb_rain_keep(&fb.set[fb.cur]);
    else
       fb_rain_put(&fb.set[fb.cur ^ 1], &fb.set[fb.cur], fb.frac);
-   FieldDraw2(f, f + 0x1749c, CAMERA, f + 0x17490);
+   FieldDraw2(f, f + FO(0x1749c), CAMERA, f + FO(0x17490));
+#ifndef FA_NO_DRAW3
    FieldDraw3(f, CAMERA, FIELD3_ARG + 0x38);
+#endif
    WindowsDraw();
 }
 
@@ -580,13 +586,13 @@ static u32 fb_present(u32 i, u32 k)
    ClearImage(DRAWENV(i), 0, 0, 0);
    if (!NO_SCENE)
    {
-      DrawOTag(f + 0x4190);
+      DrawOTag(f + FO(0x4190));
       DrawOTag(f + 0x3ffc);
-      DrawOTag(f + 0x418c);
+      DrawOTag(f + FO(0x418c));
       if (MENU_ON)
          DrawOTag(MENU_OT(i));
    }
-   DrawOTag(f + 0x1748c);
+   DrawOTag(f + FO(0x1748c));
    DrawSync(0);
    ff_pic_end(k, DRAWENV(i));
    fb.pictures++;
