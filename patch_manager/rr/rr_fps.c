@@ -201,7 +201,13 @@ typedef char rr_fps_fits[sizeof(struct rr_fps) <= 0x1000 ? 1 : -1];
  * phase, 1 on the ticks the race's own counts move; the eight words
  * before them the birds' steps (rr_<serial>_real_code.h) */
 typedef char rr_fps_fits_real[sizeof(struct rr_fps)
-      <= (RRA_REAL_PHASE - RRA_FPS_STATE) - 0x24 ? 1 : -1];
+      <= (RRA_REAL_PHASE - RRA_FPS_STATE) - RRA_GFX_SKIP_BACK ? 1 : -1];
+/* The word before the birds' steps: the frame buffer's address with bit 0
+ * set while the handler's picture is one that is drawn again here, which
+ * Graphics Enhancements leaves its far drawing out of (rr_gfx.c); 0
+ * otherwise. Graphics Enhancements reads it whether or not FPS Unlock is
+ * in, so a stale word could only match the frame being drawn by chance */
+#define GFX_SKIP   (*(volatile u32 *)(RRA_REAL_PHASE - RRA_GFX_SKIP_BACK))
 #define REAL_ON    (*(volatile u32 *)(RRA_REAL_PHASE - 4))
 #define REAL_PHASE (*(volatile u32 *)RRA_REAL_PHASE)
 #define RAND_SEED  (*(volatile u32 *)RRA_RAND_SEED)
@@ -437,6 +443,7 @@ u32 rr_skip(void)
    if (!rr.handler || !rr_scene())
       return 0;
    rr.skipped = 1;
+   GFX_SKIP   = FRAME_BUF | 1u;
    return 1;
 }
 
@@ -1060,8 +1067,10 @@ void rr_dispatch(void (*handler)(void))
    rr.prev_window = rr.cur_window;
    rr.cur_window  = -1;
    rr.handler   = 1;
+   GFX_SKIP     = 0;
    handler();
    rr.handler   = 0;
+   GFX_SKIP     = 0;
    /* a picture left to be drawn here is what says the handler drew a
     * scene: a race's handler has other things it can do with a tick */
    scene        = rr.skipped ? rr_scene() : 0;

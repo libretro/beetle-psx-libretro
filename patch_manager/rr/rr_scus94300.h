@@ -80,6 +80,9 @@
 /* The Real type's tick phase (rr_scus94300_real_code.h): the last word of
  * the FPS code's state */
 #define RRA_REAL_PHASE       (RRA_FPS_STATE + 0xffc)
+/* FPS Unlock's word for Graphics Enhancements, this far before the phase:
+ * the picture being drawn is one FPS Unlock draws again (rr_fps.c) */
+#define RRA_GFX_SKIP_BACK    0x28
 /* The seed of the game's random numbers: the BIOS's rand, which the Real
  * type's words give a seed of their own, in patch memory */
 #define RRA_RAND_SEED        0x808cfff0

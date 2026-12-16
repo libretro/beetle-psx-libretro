@@ -92,6 +92,9 @@ typedef u32 (*rr_gfx_pass_t)(u32, u32, s32 *, s32);
  * which the game's routines called here take none of the console's time,
  * 0 closes it. FPS Unlock opens none in this game */
 #define FREE        (*(volatile u32 *)0x1f802068)
+/* FPS Unlock's word: the frame buffer's address with bit 0 set while the
+ * picture being drawn is one it draws again and throws this one away */
+#define GFX_SKIP    (*(volatile u32 *)(RRA_REAL_PHASE - RRA_GFX_SKIP_BACK))
 /* PATCH_MANAGER_GEOMETRY_SCALE_PORT of patch_manager.h: the factor the
  * depths projected from now on are to the game's view's, for the core's
  * Geometry Correction */
@@ -583,6 +586,14 @@ void rr_gfx_more(u32 r, u32 g, u32 b, u32 ret)
    u32 buf       = (u32)rr_gfx_buf + (frame == FRAME0 ? 0 : RR_GFX_BUF_SIZE);
    u32 end       = buf + RR_GFX_BUF_SIZE;
    u32 i;
+   /* What is not shown is not drawn: the handler's picture where FPS
+    * Unlock left its course out to draw the picture again (rr_fps.c),
+    * which it throws away */
+   if (GFX_SKIP == (frame | 1u))
+   {
+      SetFarColor(r, g, b);
+      return;
+   }
    FREE = 1;
    /* the patch's primitives go into its own buffer for the frame, the
     * game's go on from where they were: its own buffer is used as

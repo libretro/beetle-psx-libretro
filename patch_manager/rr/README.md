@@ -502,6 +502,39 @@ and the user's options:
 The code is at 0x808B8000 (the seventh version); 0x808B0000 joins the
 earlier versions' places, for every version of the game.
 
+## The far drawing left out of the pictures FPS Unlock throws away
+
+With FPS Unlock's Interpolated type (and with Real, on the title
+screen's race, replays and the credits), a scene's handler still runs
+its course routine each tick, the calls that make the course's
+primitives left out (rr_skip), and its picture is thrown away: the
+pictures shown are drawn again by FPS Unlock (rr_draw). Graphics
+Enhancements drew its extra cells and its far block into that picture
+all the same, in a free section.
+
+rr_skip now leaves FPS Unlock's word for Graphics Enhancements, the
+frame buffer's address with bit 0 set, 0x28 bytes before the Real type's
+phase word (RRA_GFX_SKIP_BACK); rr_dispatch clears it before and after
+the handler. rr_gfx_more finds it there for the frame being drawn and
+does only the game's call of SetFarColor. Graphics Enhancements reads the
+word whether FPS Unlock is in or not; with FPS Unlock out it is left as
+it was or never written, and only a word that happened to match the
+frame being drawn could leave the far block out.
+
+Checked on the USA disc, the title screen's race run by the game, with
+vkhost on Vulkan and the user's options, 6,000 frames, a picture every
+50: every picture is the build before's at 60 and 120 Interpolated, at
+120 Real and with FPS Unlock off. The player's and the cars' places are
+too. Two words of every car (+0x1c, +0x2c, 0x801ece34 on) that the
+build before set where the thrown-away picture had its far block now
+stay as the game without Graphics Enhancements leaves them. Run-Ahead
+one frame ahead and a state saved and loaded back before every frame,
+in the managed context, at 120 Interpolated: every kept frame's state is
+the plain run's.
+
+The code is at 0x808BA000 (the eighth version); 0x808B8000 joins the
+earlier versions' places, for every version of the game.
+
 ## RR30's Graphics Enhancements and Geometry Correction
 
 RR30's routines are recompiled, so the words differ where the logic does
