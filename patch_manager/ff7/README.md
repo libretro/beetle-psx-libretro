@@ -98,7 +98,8 @@ Addresses written 0x8xxxxxxx are KSEG0 virtual, 0x00xxxxxx physical.
 | Code Optimizations | not for this game | | candidates are in 11 |
 | Unlocked FPS Type | Real for the field at 60 (59.83, 60); every other group and rate is Interpolated | 3d1fb157, c9a4043f | `ff_real.c`; design in 13 |
 | PAL (SCES-00867, 10867, 20867) | FPS Unlock for the field, the battle, the world map and the six minigames; Fast I/O; Expansion RAM Enhancements | 7e903e98, 50c6b9ad, 8dbcd36e, 9112fc27 | (12) |
-| Japan (SLPS-00700, 00701, 00702), International (SLPS-01057, 01058, 01059) | Fast I/O; Expansion RAM Enhancements | | (12.3) |
+| Japan (SLPS-00700, 00701, 00702) | Fast I/O; Expansion RAM Enhancements | | (12.3) |
+| International (SLPS-01057, 01058, 01059) | FPS Unlock for the field, the battle and the world map (Interpolated); Fast I/O; Expansion RAM Enhancements | | (12.3, 12.4) |
 | Fast I/O | on by default, USA, PAL and the two Japanese releases | b647f741 | (4.12) |
 | Expansion RAM Enhancements | with 'Enable 8 MB RAM', USA, PAL and the two Japanese releases | e788c51d, 9112fc27 | (4.12) |
 
@@ -1658,7 +1659,7 @@ the loader loops are not exact.
 | USA | SCUS-94163, SCUS-94164, SCUS-94165 (discs 1 to 3) | SCUS_941.63 / .64 / .65 | in the tree; console 59.826 Hz |
 | PAL | SCES-00867, SCES-10867, SCES-20867 (discs 1 to 3) | kernel 0x134 lower than the USA one (12.1) | in the tree for the field, the battle, the world map, the six minigames, Fast I/O and Expansion RAM Enhancements |
 | Japan | SLPS-00700, 00701, 00702 (discs 1 to 3) | SLPS_007.00 (disc 1 read) | in the tree for Fast I/O and Expansion RAM Enhancements (12.3) |
-| International | SLPS-01057, 01058, 01059 (discs 1 to 3) | SLPS_010.57 (disc 1 read) | in the tree for Fast I/O and Expansion RAM Enhancements (12.3) |
+| International | SLPS-01057, 01058, 01059 (discs 1 to 3) | SLPS_010.57 (disc 1 read) | in the tree for the field, the battle and the world map, Fast I/O and Expansion RAM Enhancements (12.3, 12.4) |
 
 Discs 2 and 3 of each Japanese release are taken to have disc 1's
 executable, as the American and European ones do; their executables have
@@ -1793,6 +1794,42 @@ textures and effect textures (x >= 640) included, is word for word the
 same 1,500 to 2,500 frames into the battle with Fast I/O as without it
 (the Japanese from a field state just before the battle, with BATTLE.X
 in at 70 frames against 210), and both go back to the field after it.
+
+### 12.4 International FPS Unlock
+
+The field, the battle and the world map, built from the same sources as
+the American and European code with `-DFF_INT` (`ff_addr.h` holds the
+International release's own table of every address the code names; the
+other two keep theirs). The minigames are not in it, and neither is the
+Unlocked FPS Type's Real: the patch has no FPS_TYPE flag, so the field is
+Interpolated at every rate.
+
+- Addresses as in 12.3: kernel code at the American address less 0x1C8,
+  its data less 0x1B0; FIELD.BIN's routines each matched once in a dump
+  of the station field; BATTLE.X's 3D build is at the American addresses
+  (stage, actors, shadows, their returns, the parts draw's return), its
+  data 0x3FC on (the VSync argument 0x588 on), and its wait, `jal VSync`
+  at 0x800D8A98, 8 before the American one. WORLD.BIN's wait and its two
+  environment calls are at the American addresses, its model draw 0x30
+  before (0x800B61E8).
+- The battle's wait returned to a fixed 0x800D8AA8, the American
+  instruction after the wait: on this disc that skipped the load of the
+  build pointer, which then stayed on one buffer and the battle went its
+  own way from the next tick (another damage roll within a second). The
+  return is FA_B_WAIT_RET.
+- The library's terminating node of an ordering table is 0x80062B0C
+  ($gp less 0x88), 0x04FFFFFF in a battle dump.
+- Writing the table also showed the European field reading the American
+  movie word (0x80114488) for its check of a movie field; it reads its own
+  (0x801144A0) now.
+
+Checked on the interpreter and on lightrec, 120 against Off at the same
+console time: in the station field (holding left), in the first battle
+(160 fields from a state at its start) and on the world map outside
+Midgar (reached by setting the field's request to a world place, holding
+down), the console's RAM is the same but for the patch's words (and the
+kernel's stack words on lightrec), and every present at 120 is a picture
+of its own.
 
 ## 13. Unlocked FPS Type
 

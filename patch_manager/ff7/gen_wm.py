@@ -19,12 +19,14 @@ for i, name in enumerate(ENTRIES):
 if len(code) % 4:
     sys.exit("code is not whole words")
 
-# A third argument, "pal": the build for a PAL disc (FF_PAL), a second
-# array after the first
-if len(sys.argv) > 3 and sys.argv[3] == "pal":
+# A third argument, "pal" or "int": the build for a PAL disc (FF_PAL) or
+# the International release (FF_INT), an array after the first
+if len(sys.argv) > 3:
     print("")
-    print("/* the same for a PAL disc (ff_addr.h) */")
-    print("static const uint32_t wm_pal_code[] = {")
+    print({"pal": "/* the same for a PAL disc (ff_addr.h) */",
+           "int": "/* the same for the International release (ff_addr.h) */"}
+          [sys.argv[3]])
+    print("static const uint32_t wm_%s_code[] = {" % sys.argv[3])
 else:
     print("/* Made by build_wm.sh from wm_fps.S and wm_build.c: do not edit. */")
     print("#define WM_CODE 0x%08Xu" % base)

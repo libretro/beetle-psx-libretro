@@ -73,14 +73,14 @@ typedef unsigned char u8;
 #define B_SSIZE      0x40f4u
 #define B_HEAD       0x40e0u
 #define B_DISP       0x5cu
-#define B_POOL0      0x80168000u
-#define B_POOL1      0x80184000u
+#define B_POOL0      FA_B_POOL0
+#define B_POOL1      FA_B_POOL1
 #define B_POOLSZ     0x1c000u
 
-#define FN_STAGE     0x800b9568u
-#define FN_ACTOR     0x800ba598u
-#define FN_SHADOW    0x800bb030u
-#define FN_LINKOT    0x800d8b60u
+#define FN_STAGE     FA_B_FN_STAGE
+#define FN_ACTOR     FA_B_FN_ACTOR
+#define FN_SHADOW    FA_B_FN_SHADOW
+#define FN_LINKOT    FA_B_FN_LINKOT
 #define BT_OT_END    FA_OT_END    /* the library's terminating node */
 
 #define BT_DRAWS     160u

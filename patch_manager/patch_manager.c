@@ -956,6 +956,50 @@ static const patch_manager_group_t scus94163_pal_fps_groups[] = {
 };
 
 
+/* The International release (SLPS-01057): the field module's code and
+ * data are 3244 bytes lower than the American one's, the battle module's
+ * code at the same addresses but for its end, its data 0x3FC higher, the
+ * world map's 48 bytes lower from 0x800A8280; the jal words are the
+ * release's own (ff7/README.md 12.3, ff7/ff_addr.h) */
+static const patch_manager_write_t slps01057_build_writes[] = {
+   {0x800A1CD0u, FF_LOGIC, 0x0C029D96u},
+   {0x800AA30Cu, FF_MODEL, 0x0C02B564u}, {0x800AA33Cu, FF_MODEL, 0x0C02B564u},
+   {0x800B108Cu, FF_LOAD, 0x0C010F8Eu}, {0x800B10DCu, FF_LOAD, 0x0C010F8Eu},
+   {0x800B1158u, FF_LOAD, 0x0C010F8Eu},
+   {0x800ABC0Cu, FF_LOAD, 0x0C010F8Eu}, {0x800ACB78u, FF_LOAD, 0x0C010F8Eu},
+   {0x800ACDC0u, FF_LOAD, 0x0C010F8Eu}, {0x800C77B0u, FF_LOAD, 0x0C010F8Eu},
+   {0x800C7898u, FF_LOAD, 0x0C010F8Eu}
+};
+static const patch_manager_write_t slps01057_battle_writes[] = {
+   {0x800D8A98u, BT_WAIT,     0x0C00F345u},
+   {0x800B8440u, BT_STAGE,    0x0C02E55Au},
+   {0x800BA460u, BT_ACTOR_P,  0x0C02E966u}, {0x800BA530u, BT_ACTOR_E, 0x0C02E966u},
+   {0x800BA490u, BT_SHADOW_P, 0x0C02EC0Cu}, {0x800BA558u, BT_SHADOW_E, 0x0C02EC0Cu},
+   {0x800BA114u, BT_POST_STAGE,  0x03E00008u},
+   {0x800BACE4u, BT_POST_ACTOR,  0x03E00008u},
+   {0x800BB2A0u, BT_POST_SHADOW, 0x03E00008u},
+   {0x800BA758u, BT_ROT_ROOT, 0x0C00F015u}, {0x800BA7E4u, BT_ROT_BONE, 0x0C00F015u},
+   {0x800BABE0u, BT_ROT_BONE, 0x0C00F015u}, {0x800BAC30u, BT_ROT_BONE, 0x0C00F015u},
+   {0x800BB794u, BT_ROT_BONE, 0x0C00F015u}, {0x800C1430u, BT_ROT_BONE, 0x0C00F015u},
+   {0x800BB10Cu, BT_ROT_BONE, 0x0C00F015u},
+   {0x800D32ACu, BT_POST_EMIT, 0x03E00008u},
+};
+static const patch_manager_write_t slps01057_world_writes[] = {
+   {0x800A1664u, WM_WAIT,    0x0C00F345u},
+   {0x800A167Cu, WM_PUTDRAW, 0x0C01107Au},
+   {0x800A168Cu, WM_PUTDISP, 0x0C0110B9u},
+   {0x800B61E8u, WM_MODEL,   0x0C03021Eu}
+};
+static const patch_manager_group_t slps01057_fps_groups[] = {
+   {slps01057_build_writes, COUNT(slps01057_build_writes), {0u, 0u},
+      NULL, 0, 0},
+   {slps01057_battle_writes, COUNT(slps01057_battle_writes),
+      {0u, 0u}, bt_fps_int_code, BT_FPS_CODE, COUNT(bt_fps_int_code)},
+   {slps01057_world_writes, COUNT(slps01057_world_writes), {0u, 0u},
+      wm_int_code, WM_CODE, COUNT(wm_int_code)}
+};
+
+
 /* Expansion RAM Enhancements: on a console with 8 MiB, a module the game
  * swaps in is kept unpacked in the RAM past its 2 MiB, and the next swap
  * to it leaves the disc alone and copies what is kept instead of reading
@@ -1207,13 +1251,37 @@ static const patch_manager_patch_t scus94163_pal_patches[] = {
    FF_XRAM_PATCH
 };
 
-/* The Japanese releases: Fast I/O and Expansion RAM Enhancements (their
- * FPS Unlock is not done) */
+/* The Japanese releases: Fast I/O and Expansion RAM Enhancements; the
+ * International one's FPS Unlock for the field, the battle and the world
+ * map (the original's and the minigames' are not done) */
 static const patch_manager_patch_t slps00700_patches[] = {
    FF_FASTIO_PATCH(slps00700_xram_writes, ff_xram_jp_code, ff_fio_jp_groups),
    FF_XRAM_PATCH
 };
 static const patch_manager_patch_t slps01057_patches[] = {
+   {
+      BEETLE_OPT(patch_scus94163_fps),
+      "FPS Unlock",
+      "Presents up to 120 fps with the game's own timing kept.",
+      scus94163_fps_values,
+      NULL,
+      ff_fps_int_code,
+      FF_FPS_CODE,
+      FF_FPS_STATE,
+      FF_FPS_STATE,
+      NULL,
+      0,
+      COUNT(ff_fps_int_code),
+      FF_FPS_STATE_WORDS,
+      COUNT(scus94163_fps_values),
+      0,
+      NULL, 0, 0,
+      PATCH_MANAGER_STOCK_TIME,
+      NULL, 0,
+      NULL, NULL, 0,
+      slps01057_fps_groups, COUNT(slps01057_fps_groups),
+      {0x800513B8u, 0xFFFFFFFFu}
+   },
    FF_FASTIO_PATCH(slps01057_xram_writes, ff_xram_int_code, ff_fio_groups),
    FF_XRAM_PATCH
 };

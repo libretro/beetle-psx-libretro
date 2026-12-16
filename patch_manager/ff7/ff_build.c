@@ -68,11 +68,11 @@ u32 ff_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
 #define PutDrawEnv(a)        GAME(FA_PUTDRAWENV, a, 0, 0, 0)
 #define DrawOTag(a)          GAME(FA_DRAWOTAG, a, 0, 0, 0)
 #define ClearImage(a, r, g, b) GAME(FA_CLEARIMAGE, a, r, g, b)
-#define BgDraw(f)            GAME(0x800a364cu, f, 0, 0, 0)
-#define ModelsDraw(f)        GAME(0x800aab24u, f, 0, 0, 0)
-#define FieldDraw1()         GAME(0x800ab728u, 0, 0, 0, 0)
-#define FieldDraw2(a, b, c, d) GAME(0x800ab5e8u, a, b, c, d)
-#define FieldDraw3(a, b, c)  GAME(0x800abfe8u, a, b, c, 0)
+#define BgDraw(f)            GAME(FA_F_BGDRAW, f, 0, 0, 0)
+#define ModelsDraw(f)        GAME(FA_F_MODELSDRAW, f, 0, 0, 0)
+#define FieldDraw1()         GAME(FA_F_DRAW1, 0, 0, 0, 0)
+#define FieldDraw2(a, b, c, d) GAME(FA_F_DRAW2, a, b, c, d)
+#define FieldDraw3(a, b, c)  GAME(FA_F_DRAW3, a, b, c, 0)
 #define WindowsDraw()        GAME(FA_WINDOWSDRAW, 0, 0, 0, 0)
 
 #define BUF_INDEX    (*(volatile u16 *)FA_BUF_INDEX)
@@ -428,7 +428,7 @@ void ff_model(void);
 #define FB_J(a) (0x08000000u | (((u32)(a) & 0x0FFFFFFFu) >> 2))
 static void fb_hooks(int on)
 {
-   ff_entry_model[0] = on ? FB_J(ff_model) : FB_J(0x800ae23cu);
+   ff_entry_model[0] = on ? FB_J(ff_model) : FB_J(FA_F_MODELDRAW);
    ff_entry_load[0]  = on ? 0x03E00008u : FB_J(FA_LOADIMAGE); /* jr $ra */
    ff_entry_load[1]  = on ? 0x00001021u : 0u;                /* move $v0, $zero */
 }

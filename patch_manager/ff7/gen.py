@@ -22,14 +22,17 @@ for i, name in enumerate(KERNEL):
 if len(kernel) % 4:
     sys.exit("code is not whole words")
 
-# A third argument, "pal", is the build for a PAL disc (FF_PAL): the
-# same layout, its words a second array after the first
-pal = len(sys.argv) > 3 and sys.argv[3] == "pal"
-if pal:
+# A third argument, "pal" or "int", is the build for a PAL disc (FF_PAL)
+# or the International release (FF_INT): the same layout, its words an
+# array after the first
+other = sys.argv[3] if len(sys.argv) > 3 else None
+if other:
     print("")
-    print("/* the same for a PAL disc: its kernel's and its data's addresses "
-          "(ff_addr.h) */")
-    print("static const uint32_t ff_fps_pal_code[] = {")
+    print({"pal": "/* the same for a PAL disc: its kernel's and its data's "
+                  "addresses (ff_addr.h) */",
+           "int": "/* the same for the International release: its kernel's "
+                  "and its modules' addresses (ff_addr.h) */"}[other])
+    print("static const uint32_t ff_fps_%s_code[] = {" % other)
 else:
     print("/* Made by build.sh from ff_fps.S: do not edit. */")
     print("#define FF_FPS_STATE 0x%08Xu" % syms["ff"])

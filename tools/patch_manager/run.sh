@@ -73,6 +73,15 @@ $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} -DHAVE_CHD \
    $UNPACK_OBJ/*.o
 ${RUN:-} tools/patch_manager/ff_xram_test
 
+# Final Fantasy VII's patch code names the game's addresses only through
+# ff_addr.h, each release its own
+$CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
+   -o tools/patch_manager/ff_addr_test tools/patch_manager/ff_addr_test.c
+${RUN:-} tools/patch_manager/ff_addr_test patch_manager/ff7/ff_fps.S \
+   patch_manager/ff7/ff_build.c patch_manager/ff7/ff_real.c \
+   patch_manager/ff7/bt_fps.S patch_manager/ff7/bt_build.c \
+   patch_manager/ff7/wm_fps.S patch_manager/ff7/wm_build.c
+
 # Final Fantasy VII's pictures between the game's own: where they go among
 # the core's presents, and which words they take whole
 $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \

@@ -5,9 +5,110 @@
  * module's data, are elsewhere, and not by one shift: each PAL address
  * was read from the instruction of the PAL game that names it, where the
  * NTSC-U game names the NTSC-U one (ff7/README.md 12.1). Included by C
- * and by the assembler. */
+ * and by the assembler. The International release's (FF_INT) are a
+ * table of their own. */
 #ifndef FF_ADDR_H
 #define FF_ADDR_H
+
+#if defined(FF_INT)
+/* the International release (SLPS-01057): ff7/README.md 12.3 */
+#define FA_VSYNC         0x8003cd14
+#define FA_DRAWSYNC      0x80043c10
+#define FA_CLEARIMAGE    0x80043da4
+#define FA_LOADIMAGE     0x80043e38
+#define FA_DRAWOTAG      0x80044174
+#define FA_PUTDRAWENV    0x800441e8
+#define FA_WINDOWSDRAW   0x800138c8
+#define FA_VSYNC_LAST    0x800502f8
+#define FA_VCOUNT        0x800513b8
+#define FA_GPU_Q_IN      0x80062b54
+#define FA_GPU_Q_OUT     0x80062b58
+#define FA_FIELD3_ARG    0x8007152c
+#define FA_SCROLL        0x800718b0
+#define FA_CAMERA        0x80071ca8
+#define FA_ENT_BASE      0x80074d0c
+#define FA_ACTOR         0x80074d18
+#define FA_FADE_B        0x80074df2
+#define FA_BUF_INDEX     0x80075c50
+#define FA_MENU_OT       0x8007de04
+#define FA_DRAWENV       0x8007e110
+#define FA_DISPENV       0x8007e1cc
+#define FA_WINDOW        0x800828f8
+#define FA_CBMODE        0x8009542c
+#define FA_MOVIE_BG      0x80062e74
+#define FA_ACTORS        0x8009a26c
+#define FA_NO_SCENE      0x8009a27c
+#define FA_MENU_ON       0x8009a290
+#define FA_FADE_A        0x8009a292
+#define FA_MODULE        0x8009bbb0
+#define FA_HELD          0x8009bd28
+#define FA_DROPS         0x800d643c
+#define FA_FRAME         0x800d6f54
+#define FA_MOVIE         0x801065ec
+#define FA_BLINK         0x8010660c
+#define FA_ROTMATRIX     0x8003c054
+#define FA_B_PTR         0x80151bbc
+#define FA_B_IDX         0x800f8764
+#define FA_B_COUNTER     0x80151af0
+#define FA_B_LEN         0x800f1f2c
+#define FA_B_NOCLEAR     0x8016249c
+#define FA_B_POOLP       0x80164070
+#define FA_B_CAM         0x800faa38
+#define FA_B_S0          0x800fb3f0
+#define FA_GP            0x80062b94
+#define FA_OT_END        0x00062b0c
+#define FA_SETGEOM       0x8003b514
+#define FA_PUTDISPENV    0x800442e4
+#define FA_W_WAIT_RET    0x800a166c
+#define FA_W_MODEL_DRAW  0x800c0878
+#define FA_W_MODEL_RET   0x800b61f0
+#define FA_W_FRAMESTART  0x800a1370
+#define FA_W_PRESENT     0x800a141c
+#define FA_W_TERRAIN     0x800a71e8
+#define FA_W_TERRAIN2    0x800a7e9c
+#define FA_W_POS         0x800aa0b0
+#define FA_W_PREVPOS     0x800aa140
+#define FA_W_MODELS      0x800ab540
+#define FA_W_SKY1        0x800ae608
+#define FA_W_SKY2        0x800aea18
+#define FA_W_SKY0        0x800af374
+#define FA_W_OTBASE      0x800bd100
+#define FA_W_GEOM        0x800c65bc
+#define FA_W_FRAME0      0x800c84c4
+#define FA_W_ENV         0x800d05b4
+#define FA_W_INDEX       0x800d05b8
+#define FA_W_WATER_N     0x800d75bc
+#define FA_W_WATER       0x800d75c0
+#define FA_W_CAM9        0x800e55dc
+#define FA_W_TERRAIN2_ON 0x800e55f8
+#define FA_W_SHAKE       0x800e5600
+#define FA_W_NO_MODELS   0x800e563c
+#define FA_W_CAM0        0x800e5668
+#define FA_W_CAM5        0x800e569c
+#define FA_W_ENTITY0     0x80109d44
+#define FA_W_CAM10       0x801164d8
+#define FA_F_LOGIC_END   0x800a7658
+#define FA_F_MODELDRAW   0x800ad590
+#define FA_F_BGDRAW      0x800a29a0
+#define FA_F_MODELSDRAW  0x800a9e78
+#define FA_F_DRAW1       0x800aaa7c
+#define FA_F_DRAW2       0x800aa93c
+#define FA_F_DRAW3       0x800ab33c
+#define FA_F_GAME_RET    0x800a1cd8
+#define FA_F_SCRIPT      0x800b99b0
+#define FA_F_424C        0x800a35a0
+#define FA_F_4BEC        0x800a3f40
+#define FA_F_14D8        0x800a082c
+#define FA_F_PAD         0x800a3784
+#define FA_F_PASS        0x800a58f8
+#define FA_B_FN_STAGE    0x800b9568
+#define FA_B_FN_ACTOR    0x800ba598
+#define FA_B_FN_SHADOW   0x800bb030
+#define FA_B_FN_LINKOT   0x800d8b58
+#define FA_B_WAIT_RET    0x800d8aa0
+#define FA_B_POOL0       0x80168000
+#define FA_B_POOL1       0x80184000
+#else
 
 #ifdef FF_PAL
 #define FF_PICK(ntsc, pal) pal
@@ -105,5 +206,30 @@
 #define FA_W_CAM5       FF_PICK(0x800e56cc, 0x800e5690)
 #define FA_W_ENTITY0    FF_PICK(0x80109d74, 0x80109d38)
 #define FA_W_CAM10      FF_PICK(0x80116508, 0x801164cc)
+
+/* the field module's routines the field's code calls or goes back to,
+ * and the battle module's draws (the same addresses on both discs) */
+#define FA_F_LOGIC_END   FF_PICK(0x800a8304, 0x800a8304)
+#define FA_F_MODELDRAW   FF_PICK(0x800ae23c, 0x800ae23c)
+#define FA_F_BGDRAW      FF_PICK(0x800a364c, 0x800a364c)
+#define FA_F_MODELSDRAW  FF_PICK(0x800aab24, 0x800aab24)
+#define FA_F_DRAW1       FF_PICK(0x800ab728, 0x800ab728)
+#define FA_F_DRAW2       FF_PICK(0x800ab5e8, 0x800ab5e8)
+#define FA_F_DRAW3       FF_PICK(0x800abfe8, 0x800abfe8)
+#define FA_F_GAME_RET    FF_PICK(0x800a2984, 0x800a2984)
+#define FA_F_SCRIPT      FF_PICK(0x800ba65c, 0x800ba65c)
+#define FA_F_424C        FF_PICK(0x800a424c, 0x800a424c)
+#define FA_F_4BEC        FF_PICK(0x800a4bec, 0x800a4bec)
+#define FA_F_14D8        FF_PICK(0x800a14d8, 0x800a14d8)
+#define FA_F_PAD         FF_PICK(0x800a4430, 0x800a4430)
+#define FA_F_PASS        FF_PICK(0x800a65a4, 0x800a65a4)
+#define FA_B_FN_STAGE    FF_PICK(0x800b9568, 0x800b9568)
+#define FA_B_FN_ACTOR    FF_PICK(0x800ba598, 0x800ba598)
+#define FA_B_FN_SHADOW   FF_PICK(0x800bb030, 0x800bb030)
+#define FA_B_FN_LINKOT   FF_PICK(0x800d8b60, 0x800d8b60)
+#define FA_B_WAIT_RET    FF_PICK(0x800d8aa8, 0x800d8aa8)
+#define FA_B_POOL0       FF_PICK(0x80168000, 0x80168000)
+#define FA_B_POOL1       FF_PICK(0x80184000, 0x80184000)
+#endif
 
 #endif

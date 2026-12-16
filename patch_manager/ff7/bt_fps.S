@@ -14,7 +14,8 @@
 
 	.section .text.entry,"ax",@progbits
 
-/* the frame's wait: in place of jal VSync at 0x800D8AA0 */
+/* the frame's wait: in place of jal VSync at 0x800D8AA0 (International
+ * 0x800D8A98), back to the instruction after it (FA_B_WAIT_RET) */
 	.globl bt_entry_wait
 bt_entry_wait:
 	j	bt_wait
@@ -170,11 +171,11 @@ bt_post##k: \
 	jr	$ra; \
 	nop
 
-PRE(0, 0x800b9568)
-PRE(1, 0x800ba598)
-PRE(2, 0x800ba598)
-PRE(3, 0x800bb030)
-PRE(4, 0x800bb030)
+PRE(0, FA_B_FN_STAGE)
+PRE(1, FA_B_FN_ACTOR)
+PRE(2, FA_B_FN_ACTOR)
+PRE(3, FA_B_FN_SHADOW)
+PRE(4, FA_B_FN_SHADOW)
 POST(4)
 
 PRE(5, FA_ROTMATRIX)
@@ -204,8 +205,8 @@ bt_wait:
 	lui	$t2, 0x1f80
 	sw	$zero, 0x2068($t2)	/* close: the RAM as the wait found it */
 9:	PUT_ALL
-	lui	$ra, 0x800d
-	ori	$ra, $ra, 0x8aa8
+	lui	$ra, (FA_B_WAIT_RET >> 16)
+	ori	$ra, $ra, (FA_B_WAIT_RET & 0xffff)
 	j	VSYNC
 	lw	$at, 4($at)
 

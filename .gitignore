@@ -86,6 +86,8 @@ tools/patch_manager/pm_chain_test.exe
 tools/patch_manager/unpack_objs/
 tools/patch_manager/ff_between_test
 tools/patch_manager/ff_between_test.exe
+tools/patch_manager/ff_addr_test
+tools/patch_manager/ff_addr_test.exe
 tools/patch_manager/rr_fio_test
 tools/patch_manager/rr_fio_test.exe
 tools/patch_manager/rrr_fio_test

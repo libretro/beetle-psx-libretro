@@ -27,7 +27,7 @@ ff_entry_logic:
  * ff_build.c draws, ff_model (fb_hooks writes these words) */
 	.globl ff_entry_model
 ff_entry_model:
-	j	0x800ae23c
+	j	FA_F_MODELDRAW
 	nop
 /* in place of the scene's jal LoadImage: likewise the game's own; while
  * ff_build.c draws, nothing (VRAM is not put back by the section; the
@@ -81,11 +81,11 @@ ff_entry_rl_pass:
 #define FB_MRA    24
 #define FB_MA0    28
 #define FB_MSP    32
-#define LOGIC_END 0x800a8304
-#define MODELDRAW 0x800ae23c
+#define LOGIC_END FA_F_LOGIC_END
+#define MODELDRAW FA_F_MODELDRAW
 #define LOADIMAGE FA_LOADIMAGE
-#define MOVIE_HI  0x8011
-#define MOVIE_LO  0x4488
+#define MOVIE_HI  %hi(FA_MOVIE)
+#define MOVIE_LO  %lo(FA_MOVIE)
 
 /* The logic's last routine, called as the game calls it, then the tick's
  * pictures between, built in a section that puts the RAM, the scratchpad
@@ -96,8 +96,8 @@ ff_entry_rl_pass:
  * keeps them where an interrupt is taken): the routine's own frame keeps
  * the return address the game's call leaves there (0x800a2984, in the
  * word below the game's $sp) */
-#define GAME_RET_HI 0x800a
-#define GAME_RET_LO 0x2984
+#define GAME_RET_HI ((FA_F_GAME_RET >> 16) & 0xffff)
+#define GAME_RET_LO (FA_F_GAME_RET & 0xffff)
 #define FB_RHI 116
 #define FB_RLO 120
 ff_logic:
@@ -271,10 +271,10 @@ name: \
 1:	j	target; \
 	nop
 
-RL_GATE(ff_rl_script, 0x800ba65c)
-RL_GATE(ff_rl_424c, 0x800a424c)
-RL_GATE(ff_rl_4bec, 0x800a4bec)
-RL_GATE(ff_rl_14d8, 0x800a14d8)
+RL_GATE(ff_rl_script, FA_F_SCRIPT)
+RL_GATE(ff_rl_424c, FA_F_424C)
+RL_GATE(ff_rl_4bec, FA_F_4BEC)
+RL_GATE(ff_rl_14d8, FA_F_14D8)
 
 /* The pad's reading: on a tick that is not a group's first, the actors as
  * the first tick's pass found them first */
@@ -291,14 +291,14 @@ ff_rl_pad:
 	addiu	$sp, $sp, %lo(fb_stack)
 	lui	$t0, %hi(ff)
 	lw	$sp, %lo(ff + RL_SP_AT)($t0)
-	jal	0x800a4430
+	jal	FA_F_PAD
 	nop
 	lui	$t0, %hi(ff)
 	lw	$ra, %lo(ff + RL_RA_AT)($t0)
 	nop
 	jr	$ra
 	nop
-1:	j	0x800a4430
+1:	j	FA_F_PAD
 	nop
 
 /* The movement pass ($a0 the game's): the actors kept before it on a
@@ -309,7 +309,7 @@ ff_rl_pass:
 	nop
 	bnez	$t1, 1f
 	nop
-	j	0x800a65a4
+	j	FA_F_PASS
 	nop
 1:	sw	$ra, %lo(ff + RL_RA_AT)($t0)
 	sw	$sp, %lo(ff + RL_SP_AT)($t0)
@@ -320,7 +320,7 @@ ff_rl_pass:
 	lui	$t0, %hi(ff)
 	lw	$sp, %lo(ff + RL_SP_AT)($t0)
 	lw	$a0, %lo(ff + RL_A0_AT)($t0)
-	jal	0x800a65a4
+	jal	FA_F_PASS
 	nop
 	lui	$t0, %hi(ff)
 	lui	$sp, %hi(fb_stack)
