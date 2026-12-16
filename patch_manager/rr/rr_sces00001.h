@@ -133,6 +133,9 @@
 
 /* The game's depth shifts the far block of rr_gfx.c culls at (rr_gfx_cull.S) */
 #ifdef __ASSEMBLER__
+/* the branches after a car model's two distance tests and where the
+ * two models' code meets again (rr_gfx_cull.S) */
+#define RRA_LOD_SITES LOD 8002103c, 80021400, 800214ac
 #define RRA_CULL_SITES \
 	CULL_CTX 80034a38, $s2, $s2, $s0, 0x2642ffff ; \
 	CULL_CTX 80034e48, $s2, $s2, $s0, 0x2642ffff ; \

@@ -286,6 +286,11 @@ static const patch_manager_write_t scus94300_gfx_writes[] = {
     * past it. Twice as far */
    {0x80020C70u, 0x28621A00u, 0x28620D00u},
    {0x80021034u, 0x28624A00u, 0x28622500u},
+   /* past the game's own distances, a car's model is drawn in a free
+    * section (rr/rr_gfx_cull.S) */
+   {0x80020C74u, J(RR_GFX_LOD_FULL), 0x104000EFu},
+   {0x80021038u, J(RR_GFX_LOD_SIMPLE), 0x1040002Au},
+   {0x800210E4u, J(RR_GFX_LOD_DONE), 0x12C00003u},
    /* the shift of a depth to its place in the ordering table, which in
     * the far block leaves out what the game draws itself
     * (rr/rr_gfx_cull.S) */
@@ -326,10 +331,12 @@ static const patch_manager_write_t scus94300_gfx_writes[] = {
  * or its zone changed and left the far block out; the third, whose far
  * block went through every cell; the fourth, which did not tell the
  * core of the far block's half scale; and the fifth, which put its
- * primitives in the game's own buffer. The other versions of the game
- * had only the fifth */
+ * primitives in the game's own buffer; and the sixth, which
+ * drew the cars' farther models in the game's time. The other versions
+ * of the game had the fifth and the sixth */
 static const uint32_t scus94300_gfx_old_code[] = {
-   0x80888000u, 0x80890000u, 0x80898000u, 0x808A0000u, 0x808A8000u
+   0x80888000u, 0x80890000u, 0x80898000u, 0x808A0000u, 0x808A8000u,
+   0x808B0000u
 };
 
 /* The setting is the zones either way of the camera's that are drawn.

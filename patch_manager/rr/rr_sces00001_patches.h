@@ -110,6 +110,11 @@ static const patch_manager_write_t sces00001_gfx_writes[] = {
    {0x80012970u, RR_PAL_GFX_MORE, 0x0C011BBCu},
    {0x80021038u, 0x28621A00u, 0x28620D00u},
    {0x800213FCu, 0x28624A00u, 0x28622500u},
+   /* past the game's own distances, a car's model is drawn in a free
+    * section (rr/rr_gfx_cull.S) */
+   {0x8002103Cu, J(RR_PAL_GFX_LOD_FULL), 0x104000EFu},
+   {0x80021400u, J(RR_PAL_GFX_LOD_SIMPLE), 0x1040002Au},
+   {0x800214ACu, J(RR_PAL_GFX_LOD_DONE), 0x12C00003u},
    {0x80034A38u, J(RR_PAL_GFX_CULL_80034A38), 0x00529007u},
    {0x80034E48u, J(RR_PAL_GFX_CULL_80034E48), 0x00529007u},
    {0x80035008u, J(RR_PAL_GFX_CULL_80035008), 0x00621007u},

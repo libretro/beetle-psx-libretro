@@ -465,6 +465,35 @@ with the bot, with vkhost on Vulkan and the user's options:
 The code is at 0x808B0000 (the sixth version); 0x808A8000 joins the
 earlier versions' places, for every version of the game.
 
+## The cars' farther models in a free section, every version
+
+Graphics Enhancements draws a car's whole model to twice the game's
+distance (0x1a00, the game's 0xd00) and its simple model likewise
+(0x4a00, the game's 0x2500). Those models were drawn in the game's own
+time: with FPS Unlock off, a lap's end with cars near took the game
+three fields for one picture where it takes two without the patch (one
+frame in 14,000 on the USA disc, gone with either distance put back).
+
+What is drawn past the game's own distances is now drawn in a free
+section (the core's FREE word, as the patch's other drawing is):
+rr_gfx_cull.S's three stubs take the place of the branch after each
+distance test and of the branch where the two models' code meets again.
+A model the game draws itself is drawn as before, in its time; one only
+the patch draws opens the section, which closes where the two meet.
+rr_gfx_lod_open, the last word of struct rr_gfx's room, says the
+section is the stubs' own.
+
+Checked on the USA disc in a race with the bot, with vkhost on Vulkan
+and the user's options:
+
+- FPS Unlock off, 14,000 frames: every picture takes two fields, as
+  without the farther models.
+- At 59.83, 60, 90, 119.65, 119.88 and 120, 8,000 frames each: the
+  player's and the cars' state every 200 frames is the build before's.
+
+The code is at 0x808B8000 (the seventh version); 0x808B0000 joins the
+earlier versions' places, for every version of the game.
+
 ## RR30's Graphics Enhancements and Geometry Correction
 
 RR30's routines are recompiled, so the words differ where the logic does
@@ -801,10 +830,3 @@ none of RR30's words carry over; each edit was found again in its code:
 - **Real, what is left** (see "Real" above): the race's time
   0x8006f5aa moves at 30 Hz (what it drives is drawn half a tick on
   between).
-- **Turbo Mode Enhancements.** An option shown while Graphics
-  Enhancements is on: On/Off, default Off. Its content is the parts of
-  RR60's look that can be drawn by the original game's own renderer
-  from its own data, such as smooth shading and lighting on the original
-  car models, with normals worked out when a course loads. RR60's own
-  models and textures are on the bonus disc only, so they could serve
-  its RR30 alone.

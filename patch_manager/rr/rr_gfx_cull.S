@@ -74,3 +74,67 @@ rr_gfx_cull_\site:
 	/* the course's passes and the library's models (cars, what flies):
 	 * the game's own sites, in the version's header */
 	RRA_CULL_SITES
+
+/* A car's model by its distance from the camera: the game draws the whole
+ * one to 0xd00 and the simple one to 0x2500; the core's writes make that
+ * 0x1a00 and 0x4a00. What is drawn past the game's own distances is the
+ * patch's, so it is drawn in a free section (the core's FREE word): the
+ * game's time stays the game's, and a frame with many cars near takes no
+ * longer than it does without the patch. rr_gfx_lod_open says the section
+ * is this code's, to close where the two models' code meets again.
+ *
+ * full and simple take the place of the branch after each distance test,
+ * after the word after it (the jump's delay slot, which the branch has as
+ * its own) has run: $v0 is 1 where that model is drawn, the distance is
+ * in $v1. done takes the place of the branch where the two meet; the
+ * word after it is a nop. Nothing else is touched but $at. */
+#define RR_GFX_FREE 0x2068
+
+.macro LOD full, simple, done
+	.globl	rr_gfx_lod_full_\full
+rr_gfx_lod_full_\full:
+	beqz	$v0, 1f
+	slti	$at, $v1, 0xd00
+	bnez	$at, 2f
+	lui	$at, 0x1f80
+	sw	$v0, RR_GFX_FREE($at)
+	lui	$at, %hi(rr_gfx_lod_open)
+	sw	$v0, %lo(rr_gfx_lod_open)($at)
+2:	j	0x\full + 8
+	nop
+1:	j	0x\simple - 4
+	nop
+
+	.globl	rr_gfx_lod_simple_\simple
+rr_gfx_lod_simple_\simple:
+	beqz	$v0, 1f
+	slti	$at, $v1, 0x2500
+	bnez	$at, 2f
+	lui	$at, 0x1f80
+	sw	$v0, RR_GFX_FREE($at)
+	lui	$at, %hi(rr_gfx_lod_open)
+	sw	$v0, %lo(rr_gfx_lod_open)($at)
+2:	j	0x\simple + 8
+	nop
+1:	j	0x\done
+	nop
+
+	.globl	rr_gfx_lod_done_\done
+rr_gfx_lod_done_\done:
+	lui	$at, %hi(rr_gfx_lod_open)
+	lw	$at, %lo(rr_gfx_lod_open)($at)
+	nop
+	beqz	$at, 1f
+	lui	$at, %hi(rr_gfx_lod_open)
+	sw	$zero, %lo(rr_gfx_lod_open)($at)
+	lui	$at, 0x1f80
+	sw	$zero, RR_GFX_FREE($at)
+1:	beqz	$s6, 2f
+	nop
+	j	0x\done + 8
+	nop
+2:	j	0x\done + 16
+	nop
+.endm
+
+	RRA_LOD_SITES

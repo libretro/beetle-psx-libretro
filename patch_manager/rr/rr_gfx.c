@@ -194,7 +194,8 @@ struct rr_gfx
 extern struct rr_gfx rr_gfx;
 /* rr_gfx.ld puts rr_gfx_far 12 bytes in, and the code after 0x8000 */
 typedef char rr_gfx_far_where[offsetof(struct rr_gfx, far) == 12 ? 1 : -1];
-typedef char rr_gfx_fits[sizeof(struct rr_gfx) <= 0x8000 ? 1 : -1];
+/* and rr_gfx_lod_open (rr_gfx_cull.S) in its last word */
+typedef char rr_gfx_fits[sizeof(struct rr_gfx) <= 0x7ffc ? 1 : -1];
 
 static void rr_gfx_make_fan(void)
 {

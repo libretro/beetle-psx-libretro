@@ -98,6 +98,11 @@ static const patch_manager_write_t slps00001_gfx_writes[] = {
    {0x80012ED8u, RR_JP_GFX_MORE, 0x0C00FF02u},
    {0x8002134Cu, 0x28621A00u, 0x28620D00u},
    {0x8002170Cu, 0x28624A00u, 0x28622500u},
+   /* past the game's own distances, a car's model is drawn in a free
+    * section (rr/rr_gfx_cull.S) */
+   {0x80021350u, J(RR_JP_GFX_LOD_FULL), 0x104000EEu},
+   {0x80021710u, J(RR_JP_GFX_LOD_SIMPLE), 0x1040002Au},
+   {0x800217BCu, J(RR_JP_GFX_LOD_DONE), 0x12C00003u},
    {0x80034334u, J(RR_JP_GFX_CULL_80034334), 0x00529007u},
    {0x80034744u, J(RR_JP_GFX_CULL_80034744), 0x00529007u},
    {0x80034904u, J(RR_JP_GFX_CULL_80034904), 0x00621007u},
