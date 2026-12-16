@@ -248,18 +248,20 @@ static const patch_manager_write_t slus00214_gfx_writes[] = {
  * far block's scale (PATCH_MANAGER_GEOMETRY_SCALE_PORT), the third drew
  * every cell again in its far block, the fourth put its primitives in
  * the game's own buffer and drew the cars' farther models in the game's
- * time, the fifth reached 14 cells from the camera */
+ * time, the fifth reached 14 cells from the camera, the sixth every
+ * zone */
 static const uint32_t slus00214_gfx_old_code[] = {
-   0x80888000u, 0x80890000u, 0x80898000u, 0x808A0000u, 0x808A8000u
+   0x80888000u, 0x80890000u, 0x80898000u, 0x808A0000u, 0x808A8000u,
+   0x808B0000u
 };
 
-/* The setting is the zones either way of the camera's that are drawn:
- * 255, every zone of the course's, the furthest a cell's depth and the
- * fan let it be. The GPU's own clock: what the patch draws more is read from patch
+/* The setting is the zones either way of the camera's that are drawn
+ * (rrr_gfx.c's rrr_gfx_less has the places with fewer). The GPU's own
+ * clock: what the patch draws more is read from patch
  * memory (rrr_gfx.c's buffers), which takes none of the GPU's time, so a
  * race waits for its pictures as it does without the patch */
 static const patch_manager_value_t slus00214_gfx_values[] = {
-   {"enabled", "ON", 255, 0, 0, 0, 0, 0, 0}
+   {"enabled", "ON", 4, 0, 0, 0, 0, 0, 0}
 };
 
 /* Geometry Correction: what the game copies a polygon's corners with

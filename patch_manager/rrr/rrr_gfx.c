@@ -348,6 +348,31 @@ static void rrr_gfx_far_cell(s32 x, s32 y, s32 block, s32 *v)
    rrr_gfx.cells++;
 }
 
+/* Where the cells further out would show the course ahead with no ground
+ * under it, seen out of the side of a covered stretch: there the zones
+ * reach no further than the game's own, until the camera is in the zone
+ * after it. A course is known by its map's count of zones (Novice 19,
+ * Intermediate 24, Expert 25) */
+static const struct
+{
+   s16 zones;
+   s16 zone;
+   s16 reach;
+} rrr_gfx_less[] = {
+   /* Intermediate: the gallery before the tunnel (zone 'g'), whose open
+    * side looks out on the road after the tunnel, over nothing */
+   {24, 16, 0}
+};
+
+static s32 rrr_gfx_reach_at(s32 zones, s32 zone, s32 reach)
+{
+   u32 i;
+   for (i = 0; i < sizeof(rrr_gfx_less) / sizeof(rrr_gfx_less[0]); i++)
+      if (rrr_gfx_less[i].zones == zones && rrr_gfx_less[i].zone == zone)
+         return rrr_gfx_less[i].reach;
+   return reach;
+}
+
 /* In the place of the course routine's call of 0x80042f7c, which makes
  * the game's list and bits as ever (near and far are its depths, before
  * the camera); then the cells further out. Called on the game's stack
@@ -376,7 +401,7 @@ void rrr_gfx_cells(s32 near, s32 far)
    cy     = rrr_gfx_near(CAM_Z);
    zone   = CellZone(cx, cy);
    zones  = rrr_gfx_zones();
-   reach  = (s32)rrr_gfx.reach;
+   reach  = rrr_gfx_reach_at(zones, zone, (s32)rrr_gfx.reach);
    if (rrr_gfx.made != WIDE_MADE)
       rrr_gfx_make_fan();
    rrr_gfx.more  = 0;

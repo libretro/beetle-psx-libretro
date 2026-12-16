@@ -510,9 +510,9 @@ of the console's time):
 
 - the fan is walked again twice as deep and as wide (22 cells either
   way at most, as far as the game's fan reaches at twice its distance),
-  every zone of the course's passing (the setting, 255: zones either
-  way, every one where it is half their count or more; a cell of none,
-  'z' in the course's map, never passes, as with the game);
+  the zones reaching further (the setting: 4 zones either way, fewer
+  where rrr_gfx_less says; a cell of none, 'z' in the course's map,
+  never passes, as with the game);
 - the cells that pass and the game left out are drawn by the same
   routine, to twice the game's far depth, with what stands by them (bits
   of their own, the game's put back after);
@@ -570,31 +570,34 @@ The game's addresses it uses: CAM_X/Y/Z 0x801de360/4/8, CAM_YAW
 
 ### The second course's far trackside
 
-On the Intermediate course the cells further out stopped short in two
-ways. The zones: they are numbered along the course, so where the road
-winds through the hills past the hotel, the course a little way off is
-many zones on, past the 4 zones either way the setting had; and the
-fan, walked twice as deep, was cut at 14 cells either way (a word of
-bits a row) where the game's own fan at twice its distance reaches 22
-(its furthest cell is 10.6 out). Now every zone of the course's passes
-and the fan reaches 22 cells (two words of bits a row); a cell's depth
-(twice the game's far depth) is what bounds it. The fan, the cells
-taken from it and the lists of what is drawn are larger than struct
-rrr_gfx has room for: they are in struct rrr_gfx_wide at 0x80831000,
-after Geometry Correction's code, and struct rrr_gfx's own are left
-where they were for an earlier version's savestates. rrr_gfx.made is 2
-once the fan is made there.
+The fan, walked twice as deep and as wide, was cut at 14 cells either
+way (a word of bits a row) where the game's own fan at twice its
+distance reaches 22 (its furthest cell is 10.6 out): it reaches 22 now
+(two words a row). It and the lists of what is drawn no longer fit
+struct rrr_gfx: they are in struct rrr_gfx_wide at 0x80831000, after
+Geometry Correction's code, and struct rrr_gfx's own are left where they
+were for an earlier version's savestates (rrr_gfx.made is 2 once the fan
+is made there).
 
-Checked on the USA disc, a race on each course from a state at its
-start (Intermediate and Expert) or from boot (Novice), the bot driving,
-with vkhost on Vulkan and the user's options, a picture every 50
-frames: on Intermediate the hills and the road beyond the hotel and
-past the mountain bends show where they did not (up to 3,400 pixels a
-picture at 2x); Novice differs in one picture by 185 pixels and Expert
-in none. The patch's buffer took at most 0x9ee8 bytes of its 0x10000,
-the list at most 86 cells and the far block 102.
+For a version every zone of the course's passed. What that added on
+the Intermediate course was the course further on with nothing under
+it: the tops of the cliffs over the hotel, and, out of the open side of
+the gallery before the tunnel (zone 'g'), the road after the tunnel and
+its buildings hanging in the sky. The course has no ground but the
+cells the road runs through. The setting is 4 zones either way again,
+and rrr_gfx_less keeps the cells further out to the game's own zone
+where the open side looks out on the course ahead: the gallery, until
+the camera is in the tunnel's zone. A course is known there by its
+map's count of zones (Novice 19, Intermediate 24, Expert 25).
 
-The code is at 0x808B0000; 0x808A8000 joins the earlier versions'
+Checked on the USA disc, a lap of the Intermediate course with the bot
+(13,000 frames, a picture every 20) and the user's state 24 in the
+gallery: the road over nothing is gone from the gallery, and every
+other picture of the lap is the one before the fan reached 22 cells
+but in three, by at most 113 pixels (cells inside the 4 zones the
+wider fan finds). The Expert course's lap does not pass the gallery.
+
+The code is at 0x808B8000; 0x808B0000 joins the earlier versions'
 places, for every version of the game.
 
 ### The course's map

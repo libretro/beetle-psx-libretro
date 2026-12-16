@@ -221,18 +221,19 @@ static const patch_manager_write_t slps00150r1_gfx_writes[] = {
 
 /* Where earlier versions of the code were kept: the first put its
  * primitives in the game's own buffer and drew the cars' farther models
- * in the game's time, the second reached 14 cells from the camera */
+ * in the game's time, the second reached 14 cells from the camera, the
+ * third every zone */
 static const uint32_t slps00150r1_gfx_old_code[] = {
-   0x808A0000u, 0x808A8000u
+   0x808A0000u, 0x808A8000u, 0x808B0000u
 };
 
-/* The setting is the zones either way of the camera's that are drawn:
- * 255, every zone of the course's, the furthest a cell's depth and the
- * fan let it be. The GPU's own clock: what the patch draws more is read from patch
+/* The setting is the zones either way of the camera's that are drawn
+ * (rrr_gfx.c's rrr_gfx_less has the places with fewer). The GPU's own
+ * clock: what the patch draws more is read from patch
  * memory (rrr_gfx.c's buffers), which takes none of the GPU's time, so a
  * race waits for its pictures as it does without the patch */
 static const patch_manager_value_t slps00150r1_gfx_values[] = {
-   {"enabled", "ON", 255, 0, 0, 0, 0, 0, 0}
+   {"enabled", "ON", 4, 0, 0, 0, 0, 0, 0}
 };
 
 /* Geometry Correction: what the game copies a polygon's corners with
