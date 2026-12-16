@@ -257,6 +257,7 @@ holds a patch in patch memory to that. The core's side is in 9.1.
 | 0x80828000..0x8082FFFF | field | stack 1 (top 0x80830000) |
 | 0x80830000..0x80837FFF | field | stack 2 (top 0x80838000) |
 | 0x80838000.. | test builds only | FF_PIC_EMULATE pictures; stash at 0x808ce000: overlaps the battle's range, never in a shipped build |
+| 0x80820000..0x8083FFFF | battle, while it runs | the pictures' packets where the frame's pool has no room past its own (`BT_ALT`): the field's stacks and the test bench's range, none of them used in a battle |
 | 0x80840000..0x8084BFFF | world map | code (limit 0x8084C000) |
 | 0x8084E000..0x8084E2FF | world map | kept registers (wm_regs, wm_game_sp, wm_call_*, wm_redraw_flag, wm_env_word, wm_regs2 at 0x8084E200) |
 | 0x80850000.. | world map | state (wm_state); stack tops 0x8085E000 and 0x80860000 |
@@ -1160,6 +1161,23 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
   to 11 pairs a frame where there had been 1, and with the fraction held at
   0 (BT_BUILD_FLAGS=-DBT_TEST_FRAC=0) 19 % fewer pixels of the slash's area
   differ from the frame's own picture.
+- The scratch struct's seven tables are cleared before the pictures'
+  draws (`bt_clear`: every entry its cleared link, each table's end the
+  link its chain leaves by), as the game's frame routine clears its own:
+  the stage of some scenes (the cave with rain, formation 0x14) puts its
+  packets among those already in an entry, and with the frame before's
+  packets still there it linked into them, the splice found no entry for
+  that and the whole picture was dropped.
+- The pictures' packets go past frame k's in its pool where there is room
+  for the draws again (a quarter more and 1 KiB); where there is not (a
+  scene with three in the party and many packets: about 75 KiB used of
+  the pool's 112 KiB, 73 KiB of it the draws') they go to patch memory at
+  0x80820000 (`BT_ALT`, 128 KiB), which the GPU's DMA reads as it reads
+  RAM.
+- With both, the formations that had no picture between the 3D's frames
+  (64 of the first 85 the sweep ran) have one at nearly every present;
+  the lane `ff7battle` (run.sh) runs formation 0x14 with three in the
+  party at 120 (46 new pictures in 96 without them, 95 with them).
 - A draw whose inputs equal frame k-1's is skipped (`bt_same`; 12.5 % of
   draws skipped in one state).
 - A camera cut (a jump of the translation) means no pictures that frame

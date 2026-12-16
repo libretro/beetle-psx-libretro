@@ -76,12 +76,18 @@ typedef unsigned char u8;
 #define B_POOL0      FA_B_POOL0
 #define B_POOL1      FA_B_POOL1
 #define B_POOLSZ     0x1c000u
+/* Patch memory the field's builder takes for its stacks while the field
+ * runs (ff_fps.ld: past its state, below 0x80838000) and the test bench
+ * for its pictures; while a battle runs nothing else is there */
+#define BT_ALT       0x80820000u
+#define BT_ALT_END   0x80840000u
 
 #define FN_STAGE     FA_B_FN_STAGE
 #define FN_ACTOR     FA_B_FN_ACTOR
 #define FN_SHADOW    FA_B_FN_SHADOW
 #define FN_LINKOT    FA_B_FN_LINKOT
 #define BT_OT_END    FA_OT_END    /* the library's terminating node */
+#define BT_END_WALK  0x4000u      /* the nodes of a table's end entry */
 
 #define BT_DRAWS     160u
 #define BT_SNAP      12000u
@@ -183,8 +189,9 @@ struct bt_state
    u32 hkey[BT_HMAP], hval[BT_HMAP], namb, amb[BT_AMB], map_full;
    u32 pic_no, walk_fail, tstamp[BT_ENTRIES], touch[BT_TOUCH];
    /* counters, for tests */
+   u32 alt;            /* where the pictures' packets go: 0 past frame k's */
    u32 cuts, builds, pictures, refused, show_failed, no_room, no_slot, no_prev,
-       mismatch, edits_full, nodes, last_n, last_flip;
+       mismatch, edits_full, nodes, last_n, last_flip, alts;
    struct bt_rec rec[2];
    /* PATCH_MANAGER_CHAIN_PORT's request, the draws' bounds bt_splice
     * gives it, and where a picture's packets lead out of their run */
@@ -648,6 +655,46 @@ static const u32 bt_tables[7][3] = {
    {0x40a4u, 0x10u, 1}, {0x4070u, 2, 0}, {0x4078u, 2, 0},
    {0x70u, 0x1000u, 1}, {0x4080u, 9, 1}, {0x40e4u, 2, 0}, {0x40ecu, 2, 0}
 };
+
+/* A word of one of the scratch struct's tables */
+static u32 bt_table_word(u32 s, u32 a)
+{
+   u32 t;
+   for (t = 0; t < 7; t++)
+      if (a - ((s + bt_tables[t][0]) & 0xffffffu) < 4 * bt_tables[t][1])
+         return 1;
+   return 0;
+}
+
+/* The scratch struct's tables as the game's frame routine leaves them,
+ * before the pictures' draws: every entry its cleared link, the end of
+ * each table the link its chain leaves by (to the next table or the
+ * library's end). The draws link into them as the game's frame does into
+ * its own: a draw that places its packets among those already in an
+ * entry finds only the pictures' own there, never the frame before's */
+static void bt_clear(u32 s)
+{
+   u32 t, e;
+   for (t = 0; t < 7; t++)
+   {
+      const u32 lo = (s + bt_tables[t][0]) & 0xffffffu, n = bt_tables[t][1],
+            rev = bt_tables[t][2], end = rev ? lo : lo + 4 * (n - 1);
+      u32 w = LINK(end) & 0xffffffu, k;
+      for (k = 0; k < BT_END_WALK && w != (BT_OT_END & 0xffffffu)
+            && !bt_table_word(s, w); k++)
+         w = LINK(w) & 0xffffffu;
+      if (k == BT_END_WALK)
+         continue;
+      LINK(end) = (LINK(end) & 0xff000000u) | w;
+      for (e = 0; e < n; e++)
+      {
+         const u32 a = lo + 4 * e;
+         if (a == end)
+            continue;
+         LINK(a) = (LINK(a) & 0xff000000u) | (rev ? a - 4 : a + 4);
+      }
+   }
+}
 
 /* The scratch struct's table word of entry g (the seven tables in turn) */
 static u32 bt_entry_word(u32 s, u32 g, u32 *off)
@@ -1310,10 +1357,13 @@ static u32 bt_between(const struct bt_rec *rp, const struct bt_rec *rk,
       u32 f, u32 slot, u32 present, u32 klo, u32 khi)
 {
    u32 b = rk->ptr, s = b == B_S0 ? B_S0 + B_SSIZE : B_S0;
-   u32 nlo = B_POOLP, nhi, i, x, y, w, h;
+   u32 nlo, nhi, i, x, y, w, h;
    const volatile s16 *disp = (const volatile s16 *)(b + B_DISP);
    const volatile s16 *clip = (const volatile s16 *)s;
 
+   if (bt.alt)
+      B_POOLP = bt.alt;
+   nlo = B_POOLP;
    B_PTR = s;
    bt_gte_put(rk->gte);
    if (rp)
@@ -1441,10 +1491,19 @@ static void bt_build_frame(void)
       u32 need = 0, i;
       for (i = 0; i < rk->ndraws; i++)
          need += rk->d[i].hi - rk->d[i].lo;
+      bt.alt = 0;
       if (khi + need + need / 4 + 0x400u > klo + B_POOLSZ)
       {
-         bt.no_room++;
-         return;
+         /* past the frame's packets there is not room: the pictures'
+          * packets go to patch memory the field's stacks take while the
+          * field runs (BT_ALT), which no battle reads */
+         if (need + need / 4 + 0x400u > BT_ALT_END - BT_ALT)
+         {
+            bt.no_room++;
+            return;
+         }
+         bt.alt = BT_ALT;
+         bt.alts++;
       }
    }
    /* the game's lane still drawing (the vertical blank callback can start
@@ -1519,6 +1578,7 @@ static void bt_build_frame(void)
        * chain's order */
       bt_pair2(bt.nout[0], bt.out[0], bt.nout[1], bt.out[1]);
    }
+   bt_clear(b == B_S0 ? B_S0 + B_SSIZE : B_S0);
    bt_map(b == B_S0 ? B_S0 + B_SSIZE : B_S0);
    for (j = 1; j < n; j++)
    {
@@ -1536,6 +1596,7 @@ static void bt_build_frame(void)
          bt.gsp = bt.wsp;
          bt_link();
          bt_relink();
+         bt_clear(b == B_S0 ? B_S0 + B_SSIZE : B_S0);
       }
       f = (j << 12) / n;
 #ifdef BT_TEST_FRAC

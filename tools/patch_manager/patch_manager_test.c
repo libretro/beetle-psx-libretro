@@ -6366,6 +6366,25 @@ static void ff7_tap(struct core *c, unsigned button, unsigned k)
    ff7_run(c, 4);
 }
 
+/* the opening, then a field */
+static void ff7_to_field(struct core *c, const uint8_t *ram)
+{
+   unsigned i;
+   ff7_run(c, 2500);
+   ff7_tap(c, FF7_UP, 3);
+   ff7_run(c, 20);
+   ff7_tap(c, FF7_A, 3);
+   ff7_run(c, 60);
+   for (i = 0; i < 600 && rd32(ram, 0x9C560) != 1; i++)
+   {
+      ff7_tap(c, FF7_UP, 3);
+      ff7_run(c, 12);
+      ff7_tap(c, FF7_A, 3);
+      ff7_run(c, 20);
+   }
+   check(rd32(ram, 0x9C560) == 1, "the game reaches a field");
+}
+
 /* the race draws its background (the NTSC-U module's words) */
 static int ff7_choco_bg(const uint8_t *ram)
 {
@@ -6408,20 +6427,7 @@ static int ff7_choco_mode(const char *core_path, const char *cue)
       unload(&c);
       return 1;
    }
-   /* the opening, then a field */
-   ff7_run(&c, 2500);
-   ff7_tap(&c, FF7_UP, 3);
-   ff7_run(&c, 20);
-   ff7_tap(&c, FF7_A, 3);
-   ff7_run(&c, 60);
-   for (i = 0; i < 600 && rd32(ram, 0x9C560) != 1; i++)
-   {
-      ff7_tap(&c, FF7_UP, 3);
-      ff7_run(&c, 12);
-      ff7_tap(&c, FF7_A, 3);
-      ff7_run(&c, 20);
-   }
-   check(rd32(ram, 0x9C560) == 1, "the game reaches a field");
+   ff7_to_field(&c, ram);
    /* the race, by the field's request, asked again until the field
     * takes it */
    for (i = 0; i < 200 && rd32(ram, 0x9C560) != 7; i++)
@@ -6483,6 +6489,77 @@ static int ff7_choco_mode(const char *core_path, const char *cue)
    return failures != 0;
 }
 
+/* Final Fantasy VII's battle at 120 in a scene whose ordering tables
+ * and packets are many (formation 0x14: a cave with rain, the command
+ * menu up), ff7battle <core> <cue> as ff7choco: from power on to a field,
+ * the battle asked for by the field's request (0x8009ABF4: byte 1 = 2,
+ * the halfword at +2 the formation) and run on; then at 120 nearly
+ * every present is a picture of its own. The pictures between the 3D's
+ * frames go past the frame's packets in the pool only where there is
+ * room, and a draw there that puts its packets among an entry's others
+ * found the frame before's: without the room and those tables cleared,
+ * a new picture came only with the menu's (46 in 96) */
+static int ff7_battle_mode(const char *core_path, const char *cue)
+{
+   enum { N = 96 };
+   core_handle_t h = CORE_OPEN(core_path);
+   struct core c;
+   uint32_t last = 0;
+   unsigned i, changes = 0;
+   uint8_t *ram;
+
+   if (!h || !core_syms(h, &c))
+   {
+      printf("FAIL: cannot open %s\n", core_path);
+      return 1;
+   }
+   extra_key   = OPT_CPU_DYNAREC;
+   extra_value = "execute";
+   opt_key     = OPT_FF7_FPS;
+   opt_value   = NULL;
+   if (!load(&c, cue))
+      return 1;
+   ram = (uint8_t *)c.get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   if (!ram)
+   {
+      printf("FAIL: no RAM\n");
+      unload(&c);
+      return 1;
+   }
+   ff7_to_field(&c, ram);
+   /* three in the party (the savemap's party bytes): Cloud, Barret, Tifa */
+   wr32(ram, 0x9CBDC, (rd32(ram, 0x9CBDC) & 0xFF000000u) | 0x020100u);
+   for (i = 0; i < 200 && rd32(ram, 0x9C560) != 2; i++)
+   {
+      if (rd32(ram, 0x9C560) == 1)
+         wr32(ram, 0x9ABF4, (0x14u << 16) | 0x0200u
+               | (rd32(ram, 0x9ABF4) & 0xFFu));
+      ff7_run(&c, 60);
+   }
+   check(rd32(ram, 0x9C560) == 2, "the field's request starts the battle");
+   ff7_run(&c, 600);
+   opt_value   = "120";
+   opt_updated = true;
+   ff7_run(&c, 240);
+   for (i = 0; i < N; i++)
+   {
+      c.run();
+      if (i && pic_hash != last)
+         changes++;
+      last = pic_hash;
+   }
+   if (getenv("PM_VERBOSE"))
+      printf("  battle at 120: %u new pictures in %u\n", changes,
+            (unsigned)N);
+   check(rd32(ram, 0x9C560) == 2 && changes > 2 * N / 3,
+         "the battle runs at 120 with pictures between its 3D's frames");
+   unload(&c);
+   extra_key = extra_value = NULL;
+   opt_key   = NULL;
+   opt_value = NULL;
+   return failures != 0;
+}
+
 int main(int argc, char **argv)
 {
    int r;
@@ -6524,6 +6601,8 @@ int main(int argc, char **argv)
       r = cheat_mode(argv[2], argv[3]);
    else if (argc == 4 && !strcmp(argv[1], "ff7choco"))
       r = ff7_choco_mode(argv[2], argv[3]);
+   else if (argc == 4 && !strcmp(argv[1], "ff7battle"))
+      r = ff7_battle_mode(argv[2], argv[3]);
    else if (argc >= 3 && !strcmp(argv[1], "picture-files"))
       return picture_files(argc - 2, argv + 2);
    else
@@ -6537,6 +6616,7 @@ int main(int argc, char **argv)
             " | picture <core> <dynarec> | hook <core> <dynarec>"
             " | dsstore <core> <dynarec> | unmapped <core> <dynarec>"
             " | cheats <core> <dynarec> | fpstype | ff7choco <core> <cue>"
+            " | ff7battle <core> <cue>"
             " | picture-files <blank:what:lead:picture>...\n",
             argv[0]);
       return 2;
