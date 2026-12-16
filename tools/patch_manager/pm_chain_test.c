@@ -1,9 +1,6 @@
 /* The linked-list work PATCH_MANAGER_CHAIN_PORT does
  * (patch_manager/patch_manager_chain.c), on the host, on lists built in
  * a stand-in for the console's memory:
- *  - EXITS: where a run of nodes leads out of itself, each place once; a
- *    run whose lengths overshoot its end, and a list with no room, are
- *    not whole;
  *  - MOVE: a run's nodes put into another list in order, each past the
  *    nodes that come before it (a stop span, a bound in the ordered
  *    range), their length bytes kept; a kept place taken without a walk
@@ -12,6 +9,9 @@
  *    their length bytes, and counted when there is no room for them;
  *  - MARK: the nodes outside the ranges as bits of a map or listed, those
  *    in a span left out;
+ *  - HEADS: the words of tables that lead into a range, by their index
+ *    over the tables, whatever lies between the nodes there (a run with
+ *    words that are no node's); a list with no room is not whole;
  *  - an op there is not does nothing.
  *
  *   cc -std=c89 -Wall -o pm_chain_test pm_chain_test.c \
@@ -71,33 +71,32 @@ static void req(const uint32_t *w, unsigned n)
 
 #define R(i) W(REQ + 4u * (i))
 
-static void test_exits(void)
+static void test_heads(void)
 {
-   uint32_t w[5];
+   uint32_t w[7];
    memset(mem, 0, sizeof(mem));
-   node(0x1000, 1, 0x1008);   /* to the next: inside */
-   node(0x1008, 2, 0x5000);   /* out */
-   node(0x1014, 0, 0x5000);   /* out again, to the same place */
-   node(0x1018, 0, 0x6000);   /* out elsewhere */
-   w[0] = PATCH_MANAGER_CHAIN_EXITS; w[1] = 0x1000; w[2] = 0x101C;
-   w[3] = 0x20000; w[4] = 8;
-   req(w, 5);
-   check(pm_chain_run(&m, REQ) == PATCH_MANAGER_CHAIN_EXITS, "exits: run");
-   check(R(5) == 2 && W(0x20000) == 0x5000 && W(0x20004) == 0x6000,
-         "exits: each place once, in the order first led to");
-   check(R(6) == 1, "exits: whole");
+   /* two tables, 3 and 2 words: their links as cleared, but for words 1
+    * and 4 (the second table's last), which lead into the run */
+   W(0x3000) = 0x3004; W(0x3004) = 0x1008; W(0x3008) = 0x300C;
+   W(0x3100) = 0x3104; W(0x3104) = 0x1000;
+   /* the run: two nodes with three words between them that are no node's
+    * (they would read as lengths and links) */
+   node(0x1000, 1, 0x3104);
+   W(0x1008 - 4) = 0x00750033;
+   node(0x1008, 2, 0x3000);
+   W(0x20100) = 0x3000; W(0x20104) = 3;
+   W(0x20108) = 0x3100; W(0x2010C) = 2;
+   w[0] = PATCH_MANAGER_CHAIN_HEADS; w[1] = 0x1000; w[2] = 0x1020;
+   w[3] = 0x20100; w[4] = 2; w[5] = 0x20000; w[6] = 8;
+   req(w, 7);
+   check(pm_chain_run(&m, REQ) == PATCH_MANAGER_CHAIN_HEADS, "heads: run");
+   check(R(7) == 2 && W(0x20000) == 1 && W(0x20004) == 4 && R(8) == 1,
+         "heads: the words that lead into the run, by index over the tables");
 
-   /* the last node's length runs past the run's end */
-   node(0x1018, 3, 0x6000);
-   req(w, 5);
+   w[6] = 1;
+   req(w, 7);
    pm_chain_run(&m, REQ);
-   check(R(6) == 0, "exits: a length past the end is not whole");
-
-   node(0x1018, 0, 0x6000);
-   w[4] = 1;
-   req(w, 5);
-   pm_chain_run(&m, REQ);
-   check(R(6) == 0 && R(5) == 1, "exits: no room is not whole");
+   check(R(8) == 0 && R(7) == 1, "heads: no room is not whole");
 }
 
 static void test_move(void)
@@ -246,7 +245,7 @@ static void test_mark(void)
 int main(void)
 {
    uint32_t w[1];
-   test_exits();
+   test_heads();
    test_move();
    test_drop();
    test_mark();
@@ -255,7 +254,7 @@ int main(void)
    req(w, 1);
    check(pm_chain_run(&m, REQ) == 0 && R(5) == 0 && R(8) == 0,
          "an op there is not does nothing");
-   check(pm_chain_ops() == 0x1Eu, "the ops there are");
+   check(pm_chain_ops() == 0x3Cu, "the ops there are");
    if (failures)
    {
       printf("pm_chain: %d failures\n", failures);

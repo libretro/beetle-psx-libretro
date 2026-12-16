@@ -6489,17 +6489,18 @@ static int ff7_choco_mode(const char *core_path, const char *cue)
    return failures != 0;
 }
 
-/* Final Fantasy VII's battle at 120 in a scene whose ordering tables
- * and packets are many (formation 0x14: a cave with rain, the command
- * menu up), ff7battle <core> <cue> as ff7choco: from power on to a field,
- * the battle asked for by the field's request (0x8009ABF4: byte 1 = 2,
- * the halfword at +2 the formation) and run on; then at 120 nearly
- * every present is a picture of its own. The pictures between the 3D's
- * frames go past the frame's packets in the pool only where there is
- * room, and a draw there that puts its packets among an entry's others
- * found the frame before's: without the room and those tables cleared,
- * a new picture came only with the menu's (46 in 96) */
-static int ff7_battle_mode(const char *core_path, const char *cue)
+/* Final Fantasy VII's battle at 120 in a scene whose ordering tables and
+ * packets are many (formation 0x14: a cave with rain, the command menu
+ * up), ff7battle <core> <cue> as ff7choco: from power on to a field,
+ * three in the party, the battle asked for by the field's request
+ * (0x8009ABF4: byte 1 = 2, the halfword at +2 the formation) and run on;
+ * then at 120 nearly every present is a picture of its own. The pictures'
+ * packets go past the frame's in its pool only where there is room, and
+ * a draw there puts its packets among an entry's others: without room
+ * elsewhere and those tables cleared, a new picture came only with the
+ * menu's (46 in 96) */
+static int ff7_battle_one(const char *core_path, const char *cue,
+      uint32_t formation)
 {
    enum { N = 96 };
    core_handle_t h = CORE_OPEN(core_path);
@@ -6532,7 +6533,7 @@ static int ff7_battle_mode(const char *core_path, const char *cue)
    for (i = 0; i < 200 && rd32(ram, 0x9C560) != 2; i++)
    {
       if (rd32(ram, 0x9C560) == 1)
-         wr32(ram, 0x9ABF4, (0x14u << 16) | 0x0200u
+         wr32(ram, 0x9ABF4, (formation << 16) | 0x0200u
                | (rd32(ram, 0x9ABF4) & 0xFFu));
       ff7_run(&c, 60);
    }
@@ -6549,8 +6550,8 @@ static int ff7_battle_mode(const char *core_path, const char *cue)
       last = pic_hash;
    }
    if (getenv("PM_VERBOSE"))
-      printf("  battle at 120: %u new pictures in %u\n", changes,
-            (unsigned)N);
+      printf("  formation 0x%lx at 120: %u new pictures in %u\n",
+            (unsigned long)formation, changes, (unsigned)N);
    check(rd32(ram, 0x9C560) == 2 && changes > 2 * N / 3,
          "the battle runs at 120 with pictures between its 3D's frames");
    unload(&c);
@@ -6558,6 +6559,11 @@ static int ff7_battle_mode(const char *core_path, const char *cue)
    opt_key   = NULL;
    opt_value = NULL;
    return failures != 0;
+}
+
+static int ff7_battle_mode(const char *core_path, const char *cue)
+{
+   return ff7_battle_one(core_path, cue, 0x14u);
 }
 
 int main(int argc, char **argv)

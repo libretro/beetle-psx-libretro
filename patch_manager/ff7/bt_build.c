@@ -100,8 +100,6 @@ typedef unsigned char u8;
 #define BT_OO        256u
 #define BT_PMAP      (B_POOLSZ / 4 / 32)
 #define BT_ENTRIES   4129u   /* the entries of the frame's seven tables */
-#define BT_HMAP      4096u   /* (a cleared link is not mapped) */
-#define BT_AMB       16u
 #define BT_TOUCH     1024u   /* entries a picture's packets may go into */
 #define BT_CUT_XY    96
 #define BT_SLOTS     16u
@@ -184,20 +182,18 @@ struct bt_state
    /* bt_splice's place in each entry of frame k's tables, found once a
     * frame: the build it was found in, the draw's key, the node */
    u32 sc_build[BT_ENTRIES], sc_key[BT_ENTRIES], sc_cur[BT_ENTRIES];
-   /* bt_map: the scratch tables' words to their entries; bt_splice: the
-    * entries a picture's packets went into */
-   u32 hkey[BT_HMAP], hval[BT_HMAP], namb, amb[BT_AMB], map_full;
-   u32 pic_no, walk_fail, tstamp[BT_ENTRIES], touch[BT_TOUCH];
+   /* bt_splice: the scratch struct's tables for PATCH_MANAGER_CHAIN_PORT,
+    * and the entries a picture's packets went into */
+   u32 tabs[14], walk_fail, touch[BT_TOUCH];
    /* counters, for tests */
    u32 alt;            /* where the pictures' packets go: 0 past frame k's */
    u32 cuts, builds, pictures, refused, show_failed, no_room, no_slot, no_prev,
        mismatch, edits_full, nodes, last_n, last_flip, alts;
    struct bt_rec rec[2];
-   /* PATCH_MANAGER_CHAIN_PORT's request, the draws' bounds bt_splice
-    * gives it, and where a picture's packets lead out of their run */
+   /* PATCH_MANAGER_CHAIN_PORT's request and the draws' bounds bt_splice
+    * gives it */
    u32 creq[20];
    u32 kb[BT_DRAWS];
-   u32 exits[BT_TOUCH];
 };
 
 extern struct bt_state bt;
@@ -562,10 +558,10 @@ static void bt_dma(u32 head)
 /* PATCH_MANAGER_CHAIN_PORT (patch_manager.h): the core walks and links
  * the lists on the host. Its request is bt.creq; what it writes there and
  * into the arrays named is read after the port's write */
-#define BT_CHAIN_EXITS 1u
 #define BT_CHAIN_MOVE  2u
 #define BT_CHAIN_DROP  3u
 #define BT_CHAIN_MARK  4u
+#define BT_CHAIN_HEADS 5u
 #define CREQ ((volatile u32 *)bt.creq)
 static void bt_chain(void)
 {
@@ -671,7 +667,9 @@ static u32 bt_table_word(u32 s, u32 a)
  * each table the link its chain leaves by (to the next table or the
  * library's end). The draws link into them as the game's frame does into
  * its own: a draw that places its packets among those already in an
- * entry finds only the pictures' own there, never the frame before's */
+ * entry finds only the pictures' own there, never the frame before's,
+ * and the entries the pictures' packets went into are those whose head is
+ * one of them */
 static void bt_clear(u32 s)
 {
    u32 t, e;
@@ -704,119 +702,6 @@ static u32 bt_entry_word(u32 s, u32 g, u32 *off)
       g -= bt_tables[t][1];
    *off = bt_tables[t][0] + 4 * g;
    return s + *off;
-}
-
-/* Once a frame: each word of the scratch struct's tables as the section
- * keeps them (the struct's frame as drawn: the head of its packets, or
- * the link the table was cleared with), mapped to its entry. A packet of
- * the pictures' draws that leads to such a word is the last of its entry
- * (the tables are not cleared for them). Words found in more than one
- * entry (the tables' terminator) are listed, their entries looked at by
- * hand */
-static u32 bt_hash(u32 v)
-{
-   /* (a table's cleared links are words one after another: spread) */
-   return (v * 2654435761u) >> 20;
-}
-
-/* The entry whose cleared word is the table word at A of the scratch struct
- * s (each entry leads to the one before it, or after it in the forward
- * tables), as g; BT_ENTRIES + 1 for none */
-static u32 bt_owner(u32 s, u32 A)
-{
-   u32 t, g = 0;
-   for (t = 0; t < 7; t++)
-   {
-      u32 lo = (s + bt_tables[t][0]) & 0xffffffu, n = bt_tables[t][1],
-          i = (A - lo) >> 2;
-      if (A - lo < 4 * n && !(A & 3))
-      {
-         if (bt_tables[t][2])
-            return i + 1 < n ? g + i + 1 : BT_ENTRIES + 1;
-         return i ? g + i - 1 : BT_ENTRIES + 1;
-      }
-      g += n;
-   }
-   return BT_ENTRIES + 1;
-}
-
-static void bt_map_add(u32 v, u32 g, u32 stamp)
-{
-   u32 i = bt_hash(v), k = 0;
-   while ((bt.hval[i] & 0xffff0000u) == stamp && bt.hkey[i] != v)
-   {
-      i = (i + 1) & (BT_HMAP - 1);
-      if (++k >= BT_HMAP)
-      {
-         bt.map_full = 1;
-         return;
-      }
-   }
-   if ((bt.hval[i] & 0xffff0000u) == stamp)
-   {
-      /* a second entry with that word */
-      u32 o = bt.hval[i] & 0xffffu;
-      if (o != 0xffffu && bt.namb < BT_AMB)
-         bt.amb[bt.namb++] = o;
-      if (bt.namb < BT_AMB)
-         bt.amb[bt.namb++] = g;
-      else
-         bt.map_full = 1;
-      bt.hval[i] = stamp | 0xffffu;
-   }
-   else
-   {
-      bt.hkey[i] = v;
-      bt.hval[i] = stamp | g;
-   }
-}
-
-/* Once a frame: the words of the scratch struct's tables as the section
- * keeps them (the struct's frame as drawn: the head of its packets, or the
- * link the table was cleared with), to their entries. A packet of the
- * pictures' draws that leads to such a word is the last of its entry (the
- * tables are not cleared for them). A cleared link is its entry's by its
- * address; every other word is mapped, and one found in more than one
- * entry (the tables' terminator, a cleared link that another entry holds
- * too) is listed, those entries looked at by hand */
-static void bt_map(u32 s)
-{
-   u32 g = 0, t, e, stamp = (bt.builds & 0xffffu) << 16;
-   bt.namb = 0;
-   bt.map_full = 0;
-   for (t = 0; t < 7; t++)
-   {
-      u32 lo = (s + bt_tables[t][0]) & 0xffffffu, n = bt_tables[t][1];
-      for (e = 0; e < n; e++, g++)
-      {
-         u32 v = LINK(lo + 4 * e) & 0xffffffu, o;
-         if (v == (bt_tables[t][2] ? lo + 4 * e - 4 : lo + 4 * e + 4)
-               && v != BT_OT_END && (bt_tables[t][2] ? e : e + 1 < n))
-            continue;
-         bt_map_add(v, g, stamp);
-         o = bt_owner(s, v);
-         if (o < BT_ENTRIES)
-            /* its word is also another entry's cleared link */
-            bt_map_add(v, o, stamp);
-      }
-   }
-}
-
-/* The entry whose word is v: g, BT_ENTRIES for one of the listed, more
- * for none */
-static u32 bt_map_get(u32 s, u32 v)
-{
-   u32 i = bt_hash(v), stamp = (bt.builds & 0xffffu) << 16;
-   while ((bt.hval[i] & 0xffff0000u) == stamp)
-   {
-      if (bt.hkey[i] == v)
-      {
-         u32 g = bt.hval[i] & 0xffffu;
-         return g == 0xffffu ? BT_ENTRIES : g;
-      }
-      i = (i + 1) & (BT_HMAP - 1);
-   }
-   return bt_owner(s, v);
 }
 
 /* The new packets of an entry of the scratch struct s put into the frame's
@@ -852,64 +737,34 @@ static void bt_splice_entry(const struct bt_rec *rk, u32 g, u32 h, u32 cur,
    }
 }
 
-/* The pictures' new packets, nlo..nhi of the pool, one after another:
- * the entries they went into are those their last packets lead out of,
- * and each of those is spliced. 0 if the packets are not one after
- * another (then nothing is spliced) */
+/* The pictures' new packets, nlo..nhi: the entries of the scratch
+ * struct s they went into are those whose head is one of them (its
+ * tables were cleared for the draws), and each of those is spliced. 0 if
+ * there are more such entries than the list holds (then nothing is
+ * spliced) */
 static u32 bt_splice(const struct bt_rec *rk, u32 s, u32 b, u32 nlo, u32 nhi,
       u32 klo, u32 khi)
 {
-   u32 span = nhi - nlo, n = 0, i, ne, amb = 0, tlo = b & 0xffffffu;
-   bt.pic_no++;
-   if (bt.map_full)
+   u32 n, i, tlo = b & 0xffffffu;
+   for (i = 0; i < 7; i++)
    {
-      bt.walk_fail++;
-      return 0;
+      bt.tabs[2 * i]     = (s + bt_tables[i][0]) & 0xffffffu;
+      bt.tabs[2 * i + 1] = bt_tables[i][1];
    }
-   CREQ[0] = BT_CHAIN_EXITS;
+   CREQ[0] = BT_CHAIN_HEADS;
    CREQ[1] = nlo;
    CREQ[2] = nhi;
-   CREQ[3] = (u32)bt.exits;
-   CREQ[4] = BT_TOUCH;
+   CREQ[3] = (u32)bt.tabs;
+   CREQ[4] = 7;
+   CREQ[5] = (u32)bt.touch;
+   CREQ[6] = BT_TOUCH;
    bt_chain();
-   ne = CREQ[5];
-   if (!CREQ[6])
+   n = CREQ[7];
+   if (!CREQ[8])
    {
       bt.walk_fail++;
       return 0;
    }
-   for (i = 0; i < ne; i++)
-   {
-      u32 g = bt_map_get(s, bt.exits[i]);
-      if (g > BT_ENTRIES)
-      {
-         bt.walk_fail++;
-         return 0;
-      }
-      if (g == BT_ENTRIES)
-         amb = 1;
-      else if (bt.tstamp[g] != bt.pic_no)
-      {
-         if (n == BT_TOUCH)
-         {
-            bt.walk_fail++;
-            return 0;
-         }
-         bt.tstamp[g] = bt.pic_no;
-         bt.touch[n++] = g;
-      }
-   }
-   if (amb)
-      for (i = 0; i < bt.namb; i++)
-      {
-         u32 g = bt.amb[i], off;
-         if ((LINK(bt_entry_word(s, g, &off) & 0xffffffu) & 0xffffffu)
-               - nlo < span && bt.tstamp[g] != bt.pic_no && n < BT_TOUCH)
-         {
-            bt.tstamp[g] = bt.pic_no;
-            bt.touch[n++] = g;
-         }
-      }
    for (i = 0; i < rk->ndraws; i++)
       bt.kb[i] = rk->d[i].hi & 0xffffffu;
    for (i = 0; i < n; i++)
@@ -1579,7 +1434,6 @@ static void bt_build_frame(void)
       bt_pair2(bt.nout[0], bt.out[0], bt.nout[1], bt.out[1]);
    }
    bt_clear(b == B_S0 ? B_S0 + B_SSIZE : B_S0);
-   bt_map(b == B_S0 ? B_S0 + B_SSIZE : B_S0);
    for (j = 1; j < n; j++)
    {
       s32 slot = bt_slot(p);

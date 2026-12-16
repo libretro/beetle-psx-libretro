@@ -1174,7 +1174,15 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
   the pool's 112 KiB, 73 KiB of it the draws') they go to patch memory at
   0x80820000 (`BT_ALT`, 128 KiB), which the GPU's DMA reads as it reads
   RAM.
-- With both, the formations that had no picture between the 3D's frames
+- The entries a picture's packets went into are the scratch tables'
+  entries whose head is one of its packets (the op HEADS of
+  PATCH_MANAGER_CHAIN_PORT, the tables being cleared). They were found by
+  walking the new packets by their lengths to where they lead out; an
+  actor's packets in some scenes (formations 0x6D to 0x72, 0xB4 to 0xB9,
+  0xE7, 0x21F, 0x279) lie with words between them that are no packet's,
+  the walk read those as packets and about half the frames' pictures
+  were dropped.
+- With all of it, the formations that had no picture between the 3D's frames
   (64 of the first 85 the sweep ran) have one at nearly every present;
   the lane `ff7battle` (run.sh) runs formation 0x14 with three in the
   party at 120 (46 new pictures in 96 without them, 95 with them).
@@ -1227,15 +1235,26 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
 - Effect packets new in a frame (a spark, a number as it appears) come in
   at their own share of the frame and have nothing to move from; the
   others move between frames (6.1).
-- The ability sweep (SWEEP.md): 30 of 283 abilities were run on an old
-  core and the results are void; two failures were recorded then:
-  magic_0b_Sleepel_one (a real failure) and Sleepel_all / Silence_one (a
-  guest crash, address error at EPC 0x801f6108 in the old battle code in
-  game RAM; gone in the stock-time design: the "no hang" re-test of 600
-  fields at 59.83 and 1200 runs at 120 passed). A resumable second harness
-  had about 100 of 283 rows ok on 2026-12-08, with a probe core older than
-  0c313b5f. The sweep is incomplete (open): 283 abilities, 1000 formations,
-  layers pass 0 of 283.
+- The battle sweep (the notes' sweep tools: each case run in three
+  instances in step, stock, 59.83 and 120, the RAM compared at each
+  battle frame and the 3D's rows of each present), on the tree of
+  2026-12-16, the battle group's site words not compared:
+  - 283 abilities of the party (magic, summons, enemy skills, items,
+    commands, limits): the RAM the same and every tick's picture the
+    same at both rates in all of them. Escape and the Smoke Bomb end the
+    battle (the RAM the same; pictures apart only after it, on the
+    field). Aerith's fourth limit at 120: the effect's file area apart
+    at one battle frame's end while it is read from the disc, the same
+    from the next (a run at 120 ends where the scan's frame does, 10.9).
+    Sense: new pictures at 80 % of the frames that move.
+  - 1000 formations (240 battle frames each, the enemies acting): 992
+    with the RAM and every tick's picture the same at both rates and a
+    new picture at nearly every present (the last ten of them with the
+    entries found by their heads); 8 left out because the stock run
+    itself does not get there (0x10 to 0x13, 0x39D and 0x39F reach no
+    battle frame 0x60; 0x339 and 0x33A hang with no patch in).
+  - The notes' layers pass poked a word of the old battle code in game
+    RAM (0x801f3470) and is not for this design.
 
 ## 7. World map group
 
@@ -2070,7 +2089,7 @@ Interpolated.
 | Lightrec residue (kernel/exception area, sound driver blocks) in several lanes | known |
 | GL and Vulkan picture paths run on lavapipe only, not on real GPUs | open |
 | 480i LineSkipTest reads the scan's field (inexact at 3/2, 2/1) | open |
-| Ability sweep incomplete (283 abilities, 1000 formations) | open |
+| Ability sweep incomplete (283 abilities, 1000 formations) | done on 2026-12-16 (6.3) |
 | Real mode | the field at 60 only; the rest design only |
 | Savestates with the GPU thread race | fixed by b7ff2f27; later gates owed |
 | Movie counter plus or minus 1 jitter | gone: a movie-backed field and the opening movie run with the RAM the same at 120 as at Off for 300 fields (10.9) |

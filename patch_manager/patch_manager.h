@@ -191,13 +191,6 @@ RETRO_BEGIN_DECLS
  * nothing answers and the write does nothing. Only with a disc that has
  * patches.
  *
- *   EXITS: the nodes of lo .. hi, one after another in memory (each the
- *   next by its length), and where they lead outside lo .. hi.
- *     1 lo  2 hi  3 list  4 its room in words
- *     -> 5 addresses listed, each once in the order first led to
- *        6 1 where the nodes cover lo .. hi to its end and the list held
- *          them all, else 0
- *
  *   MOVE: the nodes from h on that lie in lo .. hi, in the list's order,
  *   each put into another list after cur and past what comes before it:
  *   from cur, the walk stops at the end of that list, at a node in the
@@ -225,12 +218,18 @@ RETRO_BEGIN_DECLS
  *     1 head  2 lo  3 hi  4 map  5 its words (cleared first)  6 n  7 lo
  *     8 hi  9 span start  10 span bytes  11 span start  12 span bytes
  *     13 list  14 its room  15 nodes walked at most (0: no limit)
- *     -> 16 nodes listed  17 nodes walked */
+ *     -> 16 nodes listed  17 nodes walked
+ *
+ *   HEADS: the words of n tables (pairs: a table's first word, its words)
+ *   whose link leads into lo .. hi, each listed as its index over all the
+ *   tables in turn.
+ *     1 lo  2 hi  3 tables  4 n  5 list  6 its room
+ *     -> 7 words listed  8 1 where the list held them all, else 0 */
 #define PATCH_MANAGER_CHAIN_PORT  0x1F802084u
-#define PATCH_MANAGER_CHAIN_EXITS 1u
 #define PATCH_MANAGER_CHAIN_MOVE  2u
 #define PATCH_MANAGER_CHAIN_DROP  3u
 #define PATCH_MANAGER_CHAIN_MARK  4u
+#define PATCH_MANAGER_CHAIN_HEADS 5u
 
 /* Patch memory: 1 MiB the core maps at physical 0x00800000 (0x80800000
  * cached, 0xA0800000 uncached), just past the mirrors of the console's

@@ -17,8 +17,8 @@
 
 uint32_t pm_chain_ops(void)
 {
-   return (1u << PATCH_MANAGER_CHAIN_EXITS) | (1u << PATCH_MANAGER_CHAIN_MOVE)
-      | (1u << PATCH_MANAGER_CHAIN_DROP) | (1u << PATCH_MANAGER_CHAIN_MARK);
+   return (1u << PATCH_MANAGER_CHAIN_MOVE) | (1u << PATCH_MANAGER_CHAIN_DROP)
+      | (1u << PATCH_MANAGER_CHAIN_MARK) | (1u << PATCH_MANAGER_CHAIN_HEADS);
 }
 
 /* a lies in one of the n ranges lo[i] .. hi[i], in address order and
@@ -40,35 +40,31 @@ static int ch_in(const pm_chain_mem_t *m, uint32_t a, uint32_t n,
    return a < RD(hi + 4u * l);
 }
 
-/* The nodes lo .. hi lying one after another in memory, walked by their
- * lengths: the addresses outside lo .. hi they lead to, each once, in
- * the order first led to */
-static void ch_exits(const pm_chain_mem_t *m, uint32_t req)
+/* The words of the tables whose link leads into lo .. hi: each listed
+ * as its index over all the tables in turn */
+static void ch_heads(const pm_chain_mem_t *m, uint32_t req)
 {
-   uint32_t lo = ARG(1) & CH_ADDR, hi = ARG(2) & CH_ADDR, list = ARG(3),
-            max = ARG(4), span = hi - lo, a = lo, n = 0, whole = 1, i;
-   while (a - lo < span)
+   uint32_t lo = ARG(1) & CH_ADDR, hi = ARG(2) & CH_ADDR, tabs = ARG(3),
+            nt = ARG(4), list = ARG(5), max = ARG(6), n = 0, g = 0,
+            whole = 1, t;
+   for (t = 0; t < nt && whole; t++)
    {
-      uint32_t w = RD(a), nx = w & CH_ADDR;
-      if (nx - lo >= span)
-      {
-         for (i = 0; i < n && RD(list + 4u * i) != nx; i++)
-            ;
-         if (i == n)
+      uint32_t at = RD(tabs + 8u * t) & CH_ADDR, words = RD(tabs + 8u * t + 4u),
+               i;
+      for (i = 0; i < words; i++, g++)
+         if (NEXT(at + 4u * i) - lo < hi - lo)
          {
             if (n == max)
             {
                whole = 0;
                break;
             }
-            WR(list + 4u * n, nx);
+            WR(list + 4u * n, g);
             n++;
          }
-      }
-      a += 4u * ((w >> 24) + 1u);
    }
-   OUT(5, n);
-   OUT(6, whole && a == hi);
+   OUT(7, n);
+   OUT(8, whole);
 }
 
 /* The nodes from h that lie in lo .. hi, in the list's order, each put
@@ -207,10 +203,10 @@ uint32_t pm_chain_run(const pm_chain_mem_t *m, uint32_t req)
    uint32_t op = ARG(0);
    switch (op)
    {
-      case PATCH_MANAGER_CHAIN_EXITS: ch_exits(m, req); break;
       case PATCH_MANAGER_CHAIN_MOVE:  ch_move(m, req);  break;
       case PATCH_MANAGER_CHAIN_DROP:  ch_drop(m, req);  break;
       case PATCH_MANAGER_CHAIN_MARK:  ch_mark(m, req);  break;
+      case PATCH_MANAGER_CHAIN_HEADS: ch_heads(m, req); break;
       default: return 0;
    }
    return op;
