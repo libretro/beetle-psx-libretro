@@ -40,6 +40,17 @@ typedef unsigned char u8;
  * course's draws, 0x9B8 before the rest of it, its data 0x95C on */
 #define MG_A(a) ((a) < 0x800a1700u ? (a) : (a) < 0x800a3500u ? (a) + 0x8c0u \
       : (a) < 0x800b2700u ? (a) + 0x9b8u : (a) + 0x95cu)
+#elif defined(MG_JP)
+/* and on the original Japanese one (disc 2's FIELD/CHOCOBO.BIN): a build
+ * with its routines a word or twenty either way, each found by the
+ * race's own calls of it, and its data 28 or 32 bytes lower */
+#define MG_A(a) ((a) == 0x800a2984u ? 0x800a2980u \
+      : (a) == 0x800a2afcu ? 0x800a2af8u \
+      : (a) == 0x800ae534u ? 0x800ae584u \
+      : (a) == 0x800a8ae8u ? 0x800a8abcu \
+      : (a) >= 0x800f5000u ? (a) - 32u \
+      : (a) == 0x800b75ccu ? (a) - 32u \
+      : (a) >= 0x800b7000u ? (a) - 28u : (a))
 #else
 #define MG_A(a) (a)
 #endif

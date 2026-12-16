@@ -32,6 +32,8 @@ if variant == "pal":
     print("/* the same for a PAL disc (MG_PAL): kernel addresses 0x134 lower */")
 elif variant == "int":
     print("/* the same for the International release (MG_INT, mg_addr.h) */")
+elif variant == "jp":
+    print("/* the same for the original Japanese release (MG_JP, mg_addr.h) */")
 else:
     print("/* Made by build_mg.sh from mg_fps.S, mg_gbike.c, mg_choco.c, mg_snow.c, mg_condor.c, mg_jet.c and mg_sub.c: do not edit. */")
 if not pal:

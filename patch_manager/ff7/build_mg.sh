@@ -14,10 +14,11 @@ TMP=${TMPDIR:-/tmp}/mg_fps.$$
 STATE=$(sed -n 's/^#define FF_FPS_STATE \(0x[0-9A-F]*\)u$/\1/p' ff_fps_code.h)
 FLAGS="-EL -mips1 -msoft-float -mno-abicalls -fno-pic -G0 -mno-check-zero-division -ffreestanding -nostdlib -fno-builtin -fno-asynchronous-unwind-tables -O2 -ffunction-sections -fdata-sections -std=c89 -pedantic -Wall -Wextra -Werror -DFF_FPS_STATE=$STATE"
 mkdir -p "$TMP"
-# once for the NTSC-U disc, once for the PAL one (MG_PAL) and once for
-# the International release (MG_INT)
-for V in ntsc pal int; do
-   X=; [ $V = pal ] && X=-DMG_PAL; [ $V = int ] && X=-DMG_INT
+# once for the NTSC-U disc, once for the PAL one (MG_PAL), once for the
+# International release (MG_INT) and once for the original Japanese one
+# (MG_JP)
+for V in ntsc pal int jp; do
+   X=; [ $V = pal ] && X=-DMG_PAL; [ $V = int ] && X=-DMG_INT; [ $V = jp ] && X=-DMG_JP
    $CC $FLAGS $X $MG_BUILD_FLAGS -c mg_fps.S -o "$TMP/mg_fps.o"
    $CC $FLAGS $X $MG_BUILD_FLAGS -c mg_gbike.c -o "$TMP/mg_gbike.o"
    $CC $FLAGS $X $MG_BUILD_FLAGS -c mg_choco.c -o "$TMP/mg_choco.o"

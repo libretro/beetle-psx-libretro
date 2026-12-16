@@ -131,23 +131,42 @@ mg_entry_sm_vsync:
 	lui	$ra, MG_HI
 
 	.text
+#ifdef MG_JP
+#define CD_DRAW   0x800b95b4
+#define CD_EXEC_RET  0x800b7df4
+#define CD_VSYNC_RET 0x800b78cc
+#else
 #define CD_DRAW   0x800b9668
+#define CD_EXEC_RET  0x800b7ea8
+#define CD_VSYNC_RET 0x800b7980
+#endif
 #ifdef MG_PAL
 #define SM_CAMERA 0x800a1bfc
 #else
 #define SM_CAMERA 0x800a1be8
 #endif
-#ifdef MG_PAL
+#if defined(MG_PAL)
 #define SB_EXEC   0x800a6578
 #define SBP       8
+#elif defined(MG_JP)
+#define SB_EXEC   0x800aae8c
+#define SBP       0
 #else
 #define SB_EXEC   0x800aae98
 #define SBP       0
 #endif
-#ifdef MG_INT
+#if defined(MG_JP)
+#define CH_BONES  0x800af16c
+#define CH_WAIT_RET  0x800a0c8c
+#define CH_BONES3_RET 0x800a14ac
+#elif defined(MG_INT)
 #define CH_BONES  0x800afad4
 #else
 #define CH_BONES  (0x800af11c + GBP)
+#endif
+#ifndef CH_WAIT_RET
+#define CH_WAIT_RET  0x800a0c88
+#define CH_BONES3_RET 0x800a14a8
 #endif
 #ifdef MG_PAL
 #define GBP 0x14
@@ -157,6 +176,8 @@ mg_entry_sm_vsync:
 #define GB_LAST   (0x800ab738 + GBP)
 #if defined(MG_PAL)
 #define GB_VSYNC  (0x8003cedc - 0x134)
+#elif defined(MG_JP)
+#define GB_VSYNC  0x8003cc8c
 #elif defined(MG_INT)
 #define GB_VSYNC  0x8003cd14
 #else
@@ -240,7 +261,7 @@ mg_gb_vsync:
  * before and this one (mg_ch_build, in a free section), then the game's
  * VSync(2) */
 mg_ch_wait:
-	ENTER(0x800a0c88)
+	ENTER(CH_WAIT_RET)
 	ori	$t1, $zero, 2
 	lui	$t2, 0x1f80
 	sw	$t1, 0x2068($t2)
@@ -289,7 +310,7 @@ mg_ch_bones2:
 	b	mg_ch_bones
 	nop
 mg_ch_bones3:
-	ENTER(0x800a14a8)
+	ENTER(CH_BONES3_RET)
 mg_ch_bones:
 	lui	$sp, %hi(mg_stack)
 	jal	mg_ch_keep_entry
@@ -445,7 +466,7 @@ mg_scratch_call4:
 /* Fort Condor's drawing about to be called: the words it draws from kept
  * (mg_cd_keep, free code), then the game's routine as called */
 mg_cd_exec:
-	ENTER(0x800b7ea8)
+	ENTER(CD_EXEC_RET)
 	lui	$sp, %hi(mg_stack)
 	jal	mg_cd_keep
 	addiu	$sp, $sp, %lo(mg_stack)
@@ -456,7 +477,7 @@ mg_cd_exec:
  * between it and this tick (mg_cd_build, in a free section), then the
  * game's VSync(0) */
 mg_cd_vsync:
-	ENTER(0x800b7980)
+	ENTER(CD_VSYNC_RET)
 	ori	$t1, $zero, 2
 	lui	$t2, 0x1f80
 	sw	$t1, 0x2068($t2)

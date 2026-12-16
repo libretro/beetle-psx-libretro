@@ -58,12 +58,19 @@ u32 mg_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
 
 /* the module's: two buffers (a drawing environment, a display one, the
  * table, the primitives), the one being built, the tick count, the mode */
-#define CD_BUF_A     0x8011cbbcu
-#define CD_BUF_B     0x80123578u
-#define CD_BUF_AT    (*(volatile u32 *)0x80129f34)
-#define CD_TICKS     (*(volatile u32 *)0x8012c3cc)
-#define CD_MODE      (*(volatile u32 *)0x8012c3ec)
-#define CD_DRAW      0x800b9668u
+/* CONDOR.BIN on the original Japanese release: 45 words fewer, its code
+ * and data 180 bytes lower, 188 from 0x8012B700 on */
+#ifdef MG_JP
+#define CD(a) ((a) < 0x8012b700u ? (a) - 180u : (a) - 188u)
+#else
+#define CD(a) (a)
+#endif
+#define CD_BUF_A     CD(0x8011cbbcu)
+#define CD_BUF_B     CD(0x80123578u)
+#define CD_BUF_AT    (*(volatile u32 *)CD(0x80129f34u))
+#define CD_TICKS     (*(volatile u32 *)CD(0x8012c3ccu))
+#define CD_MODE      (*(volatile u32 *)CD(0x8012c3ecu))
+#define CD_DRAW      CD(0x800b9668u)
 
 #define CD_MAGIC     0x4d474331u /* "MGC1" */
 #define CD_GAP       8
@@ -80,15 +87,18 @@ struct cd_area
  * with one left out a picture of the tick's own words (k = P) is not the
  * tick's picture in some screen */
 static const struct cd_area cd_areas[] = {
-#ifdef MG_INT
-   /* (the executable's data, 0x9AC lower on the International release) */
+#if defined(MG_INT)
+   /* (the executable's data, 0x9AC lower on the International release,
+    * 0x1868 on the original Japanese one) */
    {0x80095c54u, 0x1100u},
+#elif defined(MG_JP)
+   {0x80094d98u, 0x1100u},
 #else
    {0x80096600u, 0x1100u},
 #endif
-   {0x800be800u, 0x2400u},
-   {0x8010b800u, 0x0c00u},
-   {0x8012c000u, 0x0700u}
+   {CD(0x800be800u), 0x2400u},
+   {CD(0x8010b800u), 0x0c00u},
+   {CD(0x8012c000u), 0x0700u}
 };
 #define CD_AREAS (sizeof(cd_areas) / sizeof(cd_areas[0]))
 #define CD_WORDS 0x1400u

@@ -35,8 +35,13 @@ typedef unsigned char u8;
 
 /* JET.BIN on a PAL disc: six words more at 0x800A7D1C, the code and
  * the data after them 24 bytes further on */
-#ifdef MG_PAL
+#if defined(MG_PAL)
 #define JP(a) ((a) >= 0x800a7d1cu ? (a) + 24u : (a))
+#elif defined(MG_JP)
+/* and on the original Japanese one: the score's clamp (eight words at
+ * 0x800A7088) is not there, the code and the data after it 32 bytes
+ * lower */
+#define JP(a) ((a) >= 0x800a7088u ? (a) - 32u : (a))
 #else
 #define JP(a) (a)
 #endif

@@ -995,7 +995,53 @@ static const patch_manager_write_t slps00700_world_writes[] = {
    {0x800A1688u, WM_PUTDISP, 0x0C011093u},
    {0x800B60DCu, WM_MODEL,   0x0C02FFBAu}
 };
+/* Its minigames, on disc 2 (FIELD/*.BIN): the motorcycle where the
+ * American one is, the snowboard's code there but for words either way
+ * (its data 0x2BCC on), Fort Condor 180 bytes lower, the coaster where
+ * the American one is up to 0x800A7088 (ff7/mg_*.c); the jal words the
+ * release's own, the code mg_code_jp (ff7/mg_addr.h); the chocobo race's
+ * routines each where the race's own calls of it go. The submarine is not
+ * done */
+static const patch_manager_write_t slps00700_gbike_writes[] = {
+   {0x800A0278u, MG_GB_LAST,  0x0C02ADCEu},
+   {0x800A0288u, MG_GB_VSYNC, 0x0C00F323u},
+   {0x800A97E8u, MG_GB_PART1, 0x0C028AB7u},
+   {0x800A9C34u, MG_GB_PART2, 0x0C028AB7u},
+   {0x800A9DC8u, MG_GB_PART3, 0x0C028AB7u},
+   {0x800B0594u, MG_GB_PART4, 0x0C028AB7u},
+   {0x800AFE4Cu, MG_GB_MODEL, 0x0C02C4ACu}
+};
+static const patch_manager_write_t slps00700_chocobo_writes[] = {
+   {0x800A0C84u, MG_CH_WAIT,   0x0C00F323u},
+   {0x800A07F0u, MG_CH_BONES1, 0x0C02BC5Bu},
+   {0x800A0824u, MG_CH_BONES2, 0x0C02BC5Bu},
+   {0x800A14A4u, MG_CH_BONES3, 0x0C02BC5Bu}
+};
+static const patch_manager_write_t slps00700_snowboard_writes[] = {
+   {0x800A04FCu, MG_SB_EXEC,  0x0C02ABA3u},
+   {0x800A1710u, MG_SB_VSYNC, 0x0C00F323u}
+};
+static const patch_manager_write_t slps00700_condor_writes[] = {
+   {0x800B7DECu, MG_CD_EXEC,  0x0C02E56Du},
+   {0x800B78C4u, MG_CD_VSYNC, 0x0C00F323u}
+};
+static const patch_manager_write_t slps00700_coaster_writes[] = {
+   {0x800A0770u, MG_JT_VSYNC,  0x0C00F323u},
+   {0x800A6A94u, MG_JT_DRAW_A, 0x0C02821Du},
+   {0x800A6AB4u, MG_JT_DRAW_B, 0x0C02835Eu},
+   {0x800A4728u, MG_JT_BEAMS,  0x0C028F96u}
+};
 static const patch_manager_group_t slps00700_fps_groups[] = {
+   {slps00700_gbike_writes, COUNT(slps00700_gbike_writes), {0u, 0u},
+      mg_code_jp, MG_CODE, COUNT(mg_code_jp)},
+   {slps00700_chocobo_writes, COUNT(slps00700_chocobo_writes), {0u, 0u},
+      mg_code_jp, MG_CODE, COUNT(mg_code_jp)},
+   {slps00700_snowboard_writes, COUNT(slps00700_snowboard_writes), {0u, 0u},
+      mg_code_jp, MG_CODE, COUNT(mg_code_jp)},
+   {slps00700_condor_writes, COUNT(slps00700_condor_writes), {0u, 0u},
+      mg_code_jp, MG_CODE, COUNT(mg_code_jp)},
+   {slps00700_coaster_writes, COUNT(slps00700_coaster_writes), {0u, 0u},
+      mg_code_jp, MG_CODE, COUNT(mg_code_jp)},
    {slps00700_build_writes, COUNT(slps00700_build_writes), {0u, 0u},
       NULL, 0, 0},
    {slps00700_battle_writes, COUNT(slps00700_battle_writes),

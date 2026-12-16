@@ -98,7 +98,7 @@ Addresses written 0x8xxxxxxx are KSEG0 virtual, 0x00xxxxxx physical.
 | Code Optimizations | not for this game | | candidates are in 11 |
 | Unlocked FPS Type | Real for the field at 60 (59.83, 60); every other group and rate is Interpolated | 3d1fb157, c9a4043f | `ff_real.c`; design in 13 |
 | PAL (SCES-00867, 10867, 20867) | FPS Unlock for the field, the battle, the world map and the six minigames; Fast I/O; Expansion RAM Enhancements | 7e903e98, 50c6b9ad, 8dbcd36e, 9112fc27 | (12) |
-| Japan (SLPS-00700, 00701, 00702) | FPS Unlock for the field, the battle and the world map (Interpolated); Fast I/O; Expansion RAM Enhancements | | (12.3, 12.5) |
+| Japan (SLPS-00700, 00701, 00702) | FPS Unlock for the field, the battle, the world map and five minigames (Interpolated); Fast I/O; Expansion RAM Enhancements | | (12.3, 12.5) |
 | International (SLPS-01057, 01058, 01059) | FPS Unlock for the field, the battle, the world map and the six minigames (Interpolated); Fast I/O; Expansion RAM Enhancements | | (12.3, 12.4) |
 | Fast I/O | on by default, USA, PAL and the two Japanese releases | b647f741 | (4.12) |
 | Expansion RAM Enhancements | with 'Enable 8 MB RAM', USA, PAL and the two Japanese releases | e788c51d, 9112fc27 | (4.12) |
@@ -1863,9 +1863,39 @@ of its own.
 
 The field, the battle and the world map of the original release, built
 with `-DFF_JP` (`ff_fps_jp_code`, `bt_fps_jp_code`, `wm_jp_code`; the
-table in `ff_addr.h`). The minigames are not in it: disc 1 has no MINI
-directory and discs 2 and 3 have not been read. No FPS_TYPE flag: the
-field is Interpolated at every rate.
+table in `ff_addr.h`), and five of its minigames with `-DMG_JP`
+(`mg_code_jp`). No FPS_TYPE flag: the field is Interpolated at every
+rate.
+
+The minigames are on disc 2, in FIELD/ (disc 1 has no MINI directory),
+each unpacked over a field's RAM and matched against the American one:
+
+- HIGHWAY.BIN: the American layout.
+- CHOCOBO.BIN: a build of its own, each of its routines a word or twenty
+  either way; each one the code calls was taken where the race's own
+  call of it goes (background 0x800A2980, course 0x800A2AF8, models
+  0x800AE584, display 0x800A8ABC, bones 0x800AF16C), its data 28 bytes
+  lower (32 for the packet buffers and the birds); the wait at 0x800A0C84,
+  the third bones' site 0x800A14A4.
+- SNOBO.BIN: the American code but for a word or three either way, its
+  data 0x2BCC on (mg_snow.c's third column).
+- CONDOR.BIN: 180 bytes lower, 188 from 0x8012B700 on; its first area
+  (the executable's data) 0x1868 lower.
+- JET.BIN: the score's clamp (eight words at 0x800A7088) is not in it;
+  from there on 32 bytes lower.
+- SUBMAR.BIN: not done. Its drawing part is a different build (one call
+  fewer than the American one's, its data spread 0x8AC lower to 0x1C010
+  on), so its replay (mg_sub.c) needs its own.
+
+Each was entered from field 0x75 with disc 2 in (the request 0x8009938C =
+0x0C00, 0x8009947E = 0 to 5) and checked on the interpreter and on
+lightrec, 120 against Off: the RAM the same but for the site words (and
+the kernel's words on lightrec; the motorcycle on lightrec 60 fields in
+also has two of its own buffers' words otherwise, at 100, 200 and 300
+none); new pictures at 23 presents in 24 for the motorcycle, the chocobo
+race, the snowboard (holding up) and the coaster, Fort Condor's unit
+placement 11 in 24 as on the other discs. The chocobo race's pictures
+between have its background where it draws one.
 
 - Addresses as in 12.3, each read from the instructions that name it in
   dumps of the release's station field, first battle and world map
