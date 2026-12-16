@@ -4041,8 +4041,11 @@ void GPU_RestoreStateP1(bool load, bool sizing)
    {
       unsigned j;
       TexCache_Tag[i] = GPU.TexCache[i].Tag;
-      /* at 1x the cache's own tags are the timing tags */
-      TexCache_TimingTag[i] = GPU.upscale_factor > 1 ? GPU.TexCacheTimingTag[i] : GPU.TexCache[i].Tag;
+      /* where the drawing charges its time from the cache itself (1x,
+       * nothing drawn enhanced) its own tags are the timing tags; else
+       * the timing walk's (gpu_set_role), at 1x too when enhanced */
+      TexCache_TimingTag[i] = GPU.timing == GPU_TIMING_RASTER
+         ? GPU.TexCache[i].Tag : GPU.TexCacheTimingTag[i];
 
       for(j = 0; j < 4; j++)
          TexCache_Data[i][j] = GPU.TexCache[i].Data[j];
