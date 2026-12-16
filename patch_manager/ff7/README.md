@@ -92,13 +92,13 @@ Addresses written 0x8xxxxxxx are KSEG0 virtual, 0x00xxxxxx physical.
 | Snowboard | FPS Unlock | 6c747c27 | |
 | Fort Condor | FPS Unlock | de9a61c5 | |
 | Roller coaster (MINI/JET.BIN) | FPS Unlock, USA and PAL | | (8.6) |
-| Submarine (MINI/SUBMAR.BIN) | FPS Unlock, USA and PAL | | (8.7) |
+| Submarine (MINI/SUBMAR.BIN) | FPS Unlock, USA, PAL, International and Japan | | (8.7, 12.5) |
 | Swirl into battle | nothing | | the game's own steps, at stock cadence (4.3) |
 | Movies and movie-backed field scenes | nothing | | (4.4) |
 | Code Optimizations | not for this game | | candidates are in 11 |
 | Unlocked FPS Type | Real for the field at 60 (59.83, 60); every other group and rate is Interpolated | 3d1fb157, c9a4043f | `ff_real.c`; design in 13 |
 | PAL (SCES-00867, 10867, 20867) | FPS Unlock for the field, the battle, the world map and the six minigames; Fast I/O; Expansion RAM Enhancements | 7e903e98, 50c6b9ad, 8dbcd36e, 9112fc27 | (12) |
-| Japan (SLPS-00700, 00701, 00702) | FPS Unlock for the field, the battle, the world map and five minigames (Interpolated); Fast I/O; Expansion RAM Enhancements | | (12.3, 12.5) |
+| Japan (SLPS-00700, 00701, 00702) | FPS Unlock for the field, the battle, the world map and the six minigames (Interpolated); Fast I/O; Expansion RAM Enhancements | | (12.3, 12.5) |
 | International (SLPS-01057, 01058, 01059) | FPS Unlock for the field, the battle, the world map and the six minigames (Interpolated); Fast I/O; Expansion RAM Enhancements | | (12.3, 12.4) |
 | Fast I/O | on by default, USA, PAL and the two Japanese releases | b647f741 | (4.12) |
 | Expansion RAM Enhancements | with 'Enable 8 MB RAM', USA, PAL and the two Japanese releases | e788c51d, 9112fc27 | (4.12) |
@@ -1832,6 +1832,10 @@ submarine (moving and turning), as the American disc's are in the same
 scenes; Fort Condor's unit placement shows 11 in 24, as the American one
 does there (nothing in it moves between its ticks).
 
+Disc 2 (SLPS-01058) has the same executable and the same minigame files
+as disc 1, byte for byte: the motorcycle entered from a field of disc 2
+runs with the patch in, new pictures at 23 presents of 24 at 120.
+
 - Addresses as in 12.3: kernel code at the American address less 0x1C8,
   its data less 0x1B0; FIELD.BIN's routines each matched once in a dump
   of the station field; BATTLE.X's 3D build is at the American addresses
@@ -1863,7 +1867,7 @@ of its own.
 
 The field, the battle and the world map of the original release, built
 with `-DFF_JP` (`ff_fps_jp_code`, `bt_fps_jp_code`, `wm_jp_code`; the
-table in `ff_addr.h`), and five of its minigames with `-DMG_JP`
+table in `ff_addr.h`), and the six minigames with `-DMG_JP`
 (`mg_code_jp`). No FPS_TYPE flag: the field is Interpolated at every
 rate.
 
@@ -1883,9 +1887,20 @@ each unpacked over a field's RAM and matched against the American one:
   (the executable's data) 0x1868 lower.
 - JET.BIN: the score's clamp (eight words at 0x800A7088) is not in it;
   from there on 32 bytes lower.
-- SUBMAR.BIN: not done. Its drawing part is a different build (one call
-  fewer than the American one's, its data spread 0x8AC lower to 0x1C010
-  on), so its replay (mg_sub.c) needs its own.
+- SUBMAR.BIN: its drawing part a build of its own, the same steps but
+  one call fewer where the American one shades the sea (0x800A8094 for
+  0x800A832C and 0x800A8944), its routines 0x28 to 0x7D4 lower:
+  mg_sub.c's sm_draw_part for it. Its data moved by part (mg_sub.c's
+  SD): 0x8AC lower, 0x8BC from 0x800AD910, 0x8C4 from 0x800AE900, 0x8C0
+  from 0x800AEAC0, 0x8F0 from 0x800B0C00, 0x710 further on from
+  0x800B5E00 (the drawing environments, the vessels, the camera) and
+  0x1C010 from 0x801B0000 (the ordering tables). Its sites are the first
+  call of the drawing part (0x800A0684) and the loop's VSync(2)
+  (0x800A0AF4). Every address of the module mg_sub.c names goes through
+  SC, SD or SJ (tools/patch_manager/ff_addr_test -m, in run.sh); the six
+  copies before the terrain's draw had been written with the American
+  addresses on every disc, on a PAL disc 20 bytes off (inside the words
+  put back after each picture; the pictures the same with them right).
 
 Each was entered from field 0x75 with disc 2 in (the request 0x8009938C =
 0x0C00, 0x8009947E = 0 to 5) and checked on the interpreter and on
@@ -1893,7 +1908,8 @@ lightrec, 120 against Off: the RAM the same but for the site words (and
 the kernel's words on lightrec; the motorcycle on lightrec 60 fields in
 also has two of its own buffers' words otherwise, at 100, 200 and 300
 none); new pictures at 23 presents in 24 for the motorcycle, the chocobo
-race, the snowboard (holding up) and the coaster, Fort Condor's unit
+race, the snowboard (holding up), the coaster and the submarine (moving
+and turning: 11 in 24 at Off), Fort Condor's unit
 placement 11 in 24 as on the other discs. The chocobo race's pictures
 between have its background where it draws one.
 

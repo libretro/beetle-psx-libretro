@@ -1000,8 +1000,9 @@ static const patch_manager_write_t slps00700_world_writes[] = {
  * (its data 0x2BCC on), Fort Condor 180 bytes lower, the coaster where
  * the American one is up to 0x800A7088 (ff7/mg_*.c); the jal words the
  * release's own, the code mg_code_jp (ff7/mg_addr.h); the chocobo race's
- * routines each where the race's own calls of it go. The submarine is not
- * done */
+ * routines each where the race's own calls of it go; the submarine
+ * (FIELD/SUBMAR.BIN) its code laid out apart and its data moved by part
+ * (ff7/mg_sub.c) */
 static const patch_manager_write_t slps00700_gbike_writes[] = {
    {0x800A0278u, MG_GB_LAST,  0x0C02ADCEu},
    {0x800A0288u, MG_GB_VSYNC, 0x0C00F323u},
@@ -1031,6 +1032,10 @@ static const patch_manager_write_t slps00700_coaster_writes[] = {
    {0x800A6AB4u, MG_JT_DRAW_B, 0x0C02835Eu},
    {0x800A4728u, MG_JT_BEAMS,  0x0C028F96u}
 };
+static const patch_manager_write_t slps00700_submarine_writes[] = {
+   {0x800A0684u, MG_SM_KEEP,  0x0C0286F0u},
+   {0x800A0AF4u, MG_SM_VSYNC, 0x0C00F323u}
+};
 static const patch_manager_group_t slps00700_fps_groups[] = {
    {slps00700_gbike_writes, COUNT(slps00700_gbike_writes), {0u, 0u},
       mg_code_jp, MG_CODE, COUNT(mg_code_jp)},
@@ -1041,6 +1046,8 @@ static const patch_manager_group_t slps00700_fps_groups[] = {
    {slps00700_condor_writes, COUNT(slps00700_condor_writes), {0u, 0u},
       mg_code_jp, MG_CODE, COUNT(mg_code_jp)},
    {slps00700_coaster_writes, COUNT(slps00700_coaster_writes), {0u, 0u},
+      mg_code_jp, MG_CODE, COUNT(mg_code_jp)},
+   {slps00700_submarine_writes, COUNT(slps00700_submarine_writes), {0u, 0u},
       mg_code_jp, MG_CODE, COUNT(mg_code_jp)},
    {slps00700_build_writes, COUNT(slps00700_build_writes), {0u, 0u},
       NULL, 0, 0},

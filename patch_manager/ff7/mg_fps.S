@@ -120,7 +120,8 @@ mg_entry_jt_beams:
 	lui	$ra, MG_HI
 
 /* the submarine (MINI/SUBMAR.BIN): the jal 0x800a1be8 that starts its
- * drawing part at 0x800A06C4, and its loop's jal VSync(2) at 0x800A0B3C */
+ * drawing part at 0x800A06C4, and its loop's jal VSync(2) at 0x800A0B3C
+ * (on the original Japanese release 0x800A0684 and 0x800A0AF4) */
 	.globl mg_entry_sm_keep
 mg_entry_sm_keep:
 	j	mg_sm_keep_hook
@@ -140,10 +141,18 @@ mg_entry_sm_vsync:
 #define CD_EXEC_RET  0x800b7ea8
 #define CD_VSYNC_RET 0x800b7980
 #endif
-#ifdef MG_PAL
+#if defined(MG_PAL)
 #define SM_CAMERA 0x800a1bfc
+#elif defined(MG_JP)
+#define SM_CAMERA 0x800a1bc0
+#define SM_KEEP_RET  0x800a068c
+#define SM_VSYNC_RET 0x800a0afc
 #else
 #define SM_CAMERA 0x800a1be8
+#endif
+#ifndef SM_KEEP_RET
+#define SM_KEEP_RET  0x800a06cc
+#define SM_VSYNC_RET 0x800a0b44
 #endif
 #if defined(MG_PAL)
 #define SB_EXEC   0x800a6578
@@ -534,7 +543,7 @@ mg_jt_vsync:
 /* The submarine's drawing part about to start: the words it draws from
  * kept (mg_sm_keep, free code), then the game's routine as called */
 mg_sm_keep_hook:
-	ENTER(0x800a06cc)
+	ENTER(SM_KEEP_RET)
 	lui	$sp, %hi(mg_stack)
 	jal	mg_sm_keep
 	addiu	$sp, $sp, %lo(mg_stack)
@@ -545,7 +554,7 @@ mg_sm_keep_hook:
  * between it and this tick (mg_sm_build, in a free section), then the
  * game's VSync(2) */
 mg_sm_vsync:
-	ENTER(0x800a0b44)
+	ENTER(SM_VSYNC_RET)
 	ori	$t1, $zero, 2
 	lui	$t2, 0x1f80
 	sw	$t1, 0x2068($t2)

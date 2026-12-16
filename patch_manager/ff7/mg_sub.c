@@ -31,12 +31,26 @@ typedef unsigned char u8;
 #include "mg_addr.h"
 #include "ff_between.h"
 
-/* SUBMAR.BIN on a PAL disc: five words more before 0x800A18E8, the code
- * and the data after them 20 bytes further on */
-#ifdef MG_PAL
-#define SP(a) ((a) >= 0x800a18e8u ? (a) + 20u : (a))
+/* SUBMAR.BIN's code (SC) and data (SD) on each release, from the
+ * American disc's address: on a PAL disc five words more before
+ * 0x800A18E8, the code and the data after them 20 bytes further on; on
+ * the original Japanese release the data moved by part, and the code is
+ * laid out apart (sm_draw_part's own, SJ) */
+#if defined(MG_PAL)
+#define SC(a) ((a) >= 0x800a18e8u ? (a) + 20u : (a))
+#define SD(a) SC(a)
+#elif defined(MG_JP)
+#define SD(a) ((a) >= 0x801b0000u ? (a) + 0x1c010u \
+      : (a) >= 0x800b5e00u ? (a) + 0x710u \
+      : (a) >= 0x800b0c00u ? (a) - 0x8f0u \
+      : (a) >= 0x800aeac0u ? (a) - 0x8c0u \
+      : (a) >= 0x800ae900u ? (a) - 0x8c4u \
+      : (a) >= 0x800ad910u ? (a) - 0x8bcu : (a) - 0x8acu)
+/* an address of the Japanese module's own code */
+#define SJ(a) (a)
 #else
-#define SP(a) (a)
+#define SC(a) (a)
+#define SD(a) (a)
 #endif
 
 #ifndef FF_FPS_STATE
@@ -74,24 +88,24 @@ void mg_gte_h_put(u32 h);
 #define ClearOTagR(a, n)       GAME(MG_K(0x8004418cu), a, n, 0, 0)
 
 /* the submarine's */
-#define SM_IDX       (*(volatile s16 *)SP(0x800ad3b8u))   /* the buffer built */
-#define SM_OT_FIRST  (*(volatile s16 *)SP(0x800ad3bau))   /* its table's first entry drawn */
-#define SM_FLAGS     (*(volatile u32 *)SP(0x800ad388u))   /* parts of the screen left out */
-#define SM_OT(i)     (SP(0x801b730cu) + (u32)(i) * 0x1800u)
+#define SM_IDX       (*(volatile s16 *)SD(0x800ad3b8u))   /* the buffer built */
+#define SM_OT_FIRST  (*(volatile s16 *)SD(0x800ad3bau))   /* its table's first entry drawn */
+#define SM_FLAGS     (*(volatile u32 *)SD(0x800ad388u))   /* parts of the screen left out */
+#define SM_OT(i)     (SD(0x801b730cu) + (u32)(i) * 0x1800u)
 #define SM_OT_N      0x600u
-#define SM_TAB2(i)   (SP(0x801c5700u) + (u32)(i) * 0x240u)
-#define SM_TAB3      SP(0x801bcf58u)
-#define SM_TAB4      SP(0x801bcf08u)
-#define SM_DRAWENV(i) (SP(0x800b5e5cu) + (u32)(i) * 92u)
-#define SM_DISPENV(i) (SP(0x800b5f14u) + (u32)(i) * 20u)
-#define SM_CAM_RT    ((const u32 *)SP(0x800f5f4cu))        /* the GTE's rotation and translation */
-#define SM_H         (*(volatile u32 *)SP(0x800ad40cu))   /* the projection's distance */
-#define SM_TERRAIN_OT SP(0x801ba348u)                    /* + index * 5600 */
-#define SM_SHAKE_X   (*(volatile u16 *)SP(0x800ad978u))
-#define SM_SHAKE_Y   (*(volatile u16 *)SP(0x800ad97au))
-#define SM_SHAKE_AT  ((volatile u16 *)SP(0x800ad3c8u))
-#define SM_BASE_X(i) (*(volatile u16 *)(SP(0x800ad3c0u) + (u32)(i) * 2u))
-#define SM_BASE_Y(i) (*(volatile u16 *)(SP(0x800ad3c4u) + (u32)(i) * 2u))
+#define SM_TAB2(i)   (SD(0x801c5700u) + (u32)(i) * 0x240u)
+#define SM_TAB3      SD(0x801bcf58u)
+#define SM_TAB4      SD(0x801bcf08u)
+#define SM_DRAWENV(i) (SD(0x800b5e5cu) + (u32)(i) * 92u)
+#define SM_DISPENV(i) (SD(0x800b5f14u) + (u32)(i) * 20u)
+#define SM_CAM_RT    ((const u32 *)SD(0x800f5f4cu))        /* the GTE's rotation and translation */
+#define SM_H         (*(volatile u32 *)SD(0x800ad40cu))   /* the projection's distance */
+#define SM_TERRAIN_OT SD(0x801ba348u)                    /* + index * 5600 */
+#define SM_SHAKE_X   (*(volatile u16 *)SD(0x800ad978u))
+#define SM_SHAKE_Y   (*(volatile u16 *)SD(0x800ad97au))
+#define SM_SHAKE_AT  ((volatile u16 *)SD(0x800ad3c8u))
+#define SM_BASE_X(i) (*(volatile u16 *)(SD(0x800ad3c0u) + (u32)(i) * 2u))
+#define SM_BASE_Y(i) (*(volatile u16 *)(SD(0x800ad3c4u) + (u32)(i) * 2u))
 
 #define SM_MAGIC     0x4d475331u /* "MGS1" */
 #define SM_GAP       8
@@ -105,15 +119,20 @@ struct sm_area
 
 /* what the drawing part reads that a tick moves: the game's variables,
  * the camera, the vessels and the view's matrix */
+#define SM_AREA(a, b) {SD(a), SD(b) - SD(a)}
 static const struct sm_area sm_areas[] = {
-   {SP(0x800ad380u), 0x0c80u},
-   {SP(0x800ae880u), 0x0380u},
-   {SP(0x800b08e0u), 0x0420u},
-   {SP(0x800c2fc0u), 0x0c40u},
-   {SP(0x800f5f40u), 0x0040u}
+   SM_AREA(0x800ad380u, 0x800ae000u),
+   SM_AREA(0x800ae880u, 0x800aec00u),
+   SM_AREA(0x800b08e0u, 0x800b0d00u),
+   SM_AREA(0x800c2fc0u, 0x800c3c00u),
+   SM_AREA(0x800f5f40u, 0x800f5f80u)
 };
 #define SM_AREAS (sizeof(sm_areas) / sizeof(sm_areas[0]))
+#ifdef MG_JP
+#define SM_WORDS 0x817u
+#else
 #define SM_WORDS 0x828u
+#endif
 
 struct sm_set
 {
@@ -227,72 +246,135 @@ static u32 sm_move(u32 a, u32 b, u32 f)
    return (a + (u32)((d * (s32)f) >> 12)) & 0xffffu;
 }
 
-/* The drawing part as the loop runs it (0x800A06C4 .. 0x800A0A18), into
- * the buffer of the index */
+/* the screen's shake: the drawing area of buffer i moved by it */
+static void sm_shake(u32 i)
+{
+   u16 sx = SM_SHAKE_X, sy = SM_SHAKE_Y;
+   volatile u16 *env = (volatile u16 *)SM_DRAWENV(i);
+   SM_SHAKE_AT[0] = sx;
+   SM_SHAKE_AT[1] = sy;
+   env[4] = (u16)(SM_BASE_X(i) + sx);
+   env[5] = (u16)(SM_BASE_Y(i) + SM_SHAKE_AT[1]);
+}
+
+/* The drawing part as the loop runs it (0x800A06C4 .. 0x800A0A18 on the
+ * American disc), into the buffer of the index */
+#ifdef MG_JP
+/* the original Japanese release's (0x800A0684 .. 0x800A09D0): the same
+ * steps, the shading of the sea one routine where the American disc has
+ * two */
 static void sm_draw_part(void)
 {
    u32 i = (u32)SM_IDX & 1u, fl;
-   CALL(SP(0x800a1be8u));
+   CALL(SJ(0x800a1bc0u));
    mg_gte_h_put(SM_H);
-   CALL(SP(0x800a9130u));
-   *(volatile u16 *)0x800aea9au = *(volatile u16 *)0x800ae8e6u;
-   *(volatile u16 *)0x800aea9cu = *(volatile u16 *)0x800ae8e8u;
-   *(volatile u16 *)0x800aea90u = (u16)(*(volatile s32 *)0x800ae8d0u >> 12);
-   *(volatile u16 *)0x800aea92u = (u16)(*(volatile s32 *)0x800ae8d4u >> 12);
-   *(volatile u16 *)0x800aea94u = (u16)(*(volatile s32 *)0x800ae8d8u >> 12);
-   *(volatile u16 *)0x800aea98u = *(volatile u16 *)0x800ae8e4u;
-   GAME(SP(0x800abd4cu), SM_TERRAIN_OT + i * 5600u, *(volatile u32 *)SP(0x800ae980u),
-         *(volatile u16 *)0x800ae8e6u, *(volatile u16 *)0x800ae8e8u);
-   fl = SM_FLAGS;
-   if (!(fl & 3u))
-   {
-      CALL(SP(0x800a832cu));
-      CALL(SP(0x800a8944u));
-   }
+   CALL(SJ(0x800a8970u));
+   *(volatile u16 *)SD(0x800aea9au) = *(volatile u16 *)SD(0x800ae8e6u);
+   *(volatile u16 *)SD(0x800aea9cu) = *(volatile u16 *)SD(0x800ae8e8u);
+   *(volatile u16 *)SD(0x800aea90u) = (u16)(*(volatile s32 *)SD(0x800ae8d0u) >> 12);
+   *(volatile u16 *)SD(0x800aea92u) = (u16)(*(volatile s32 *)SD(0x800ae8d4u) >> 12);
+   *(volatile u16 *)SD(0x800aea94u) = (u16)(*(volatile s32 *)SD(0x800ae8d8u) >> 12);
+   *(volatile u16 *)SD(0x800aea98u) = *(volatile u16 *)SD(0x800ae8e4u);
+   GAME(SJ(0x800ab578u), SM_TERRAIN_OT + i * 5600u, *(volatile u32 *)SD(0x800ae980u),
+         *(volatile u16 *)SD(0x800ae8e6u), *(volatile u16 *)SD(0x800ae8e8u));
+   if (!(SM_FLAGS & 3u))
+      CALL(SJ(0x800a8094u));
    mg_gte_rt_put(SM_CAM_RT);
    if (!(SM_FLAGS & 1u))
-      CALL(SP(0x800a3188u));
-   CALL(SP(0x800a1f9cu));
-   CALL(SP(0x800ab518u));
-   CALL(SP(0x800a32c8u));
+      CALL(SJ(0x800a3160u));
+   CALL(SJ(0x800a1f74u));
+   CALL(SJ(0x800aad44u));
+   CALL(SJ(0x800a32a0u));
    mg_gte_rt_put(SM_CAM_RT);
    if (!(SM_FLAGS & 3u))
-      CALL(SP(0x800a36f4u));
-   CALL(SP(0x800a435cu));
-   CALL(SP(0x800a4624u));
-   CALL(SP(0x800a44a4u));
+      CALL(SJ(0x800a36ccu));
+   CALL(SJ(0x800a42b8u));
+   CALL(SJ(0x800a4580u));
+   CALL(SJ(0x800a4400u));
    *(volatile u32 *)SM_TAB2(i) = 0x00ffffffu;
    if (!(SM_FLAGS & 2u))
-      CALL(SP(0x800a4914u));
+      CALL(SJ(0x800a47e4u));
    if (!(SM_FLAGS & 3u))
-      CALL(SP(0x800aa1d0u));
-   CALL(SP(0x800aa714u));
-   CALL(SP(0x800ac2fcu));
-   CALL(SP(0x800a11c4u));
+      CALL(SJ(0x800a99fcu));
+   CALL(SJ(0x800a9f40u));
+   CALL(SJ(0x800abb28u));
+   CALL(SJ(0x800a119cu));
    if (!(SM_FLAGS & 1u))
-      CALL(SP(0x800a7060u));
-   {
-      u16 sx = SM_SHAKE_X, sy = SM_SHAKE_Y;
-      volatile u16 *env = (volatile u16 *)SM_DRAWENV(i);
-      SM_SHAKE_AT[0] = sx;
-      SM_SHAKE_AT[1] = sy;
-      env[4] = (u16)(SM_BASE_X(i) + sx);
-      env[5] = (u16)(SM_BASE_Y(i) + SM_SHAKE_AT[1]);
-   }
+      CALL(SJ(0x800a6e7cu));
+   sm_shake(i);
    fl = SM_FLAGS;
    if (!(fl & 1u))
    {
       if (!(fl & 2u))
       {
-         CALL(SP(0x800a71b4u));
-         CALL(SP(0x800a7468u));
+         CALL(SJ(0x800a6fd0u));
+         CALL(SJ(0x800a7288u));
       }
-      CALL(SP(0x800a6778u));
+      CALL(SJ(0x800a6594u));
    }
    ClearOTagR(SM_TAB3, 8);
    if (!(SM_FLAGS & 2u))
-      CALL(SP(0x800a65d0u));
+      CALL(SJ(0x800a63ecu));
 }
+#else
+static void sm_draw_part(void)
+{
+   u32 i = (u32)SM_IDX & 1u, fl;
+   CALL(SC(0x800a1be8u));
+   mg_gte_h_put(SM_H);
+   CALL(SC(0x800a9130u));
+   *(volatile u16 *)SD(0x800aea9au) = *(volatile u16 *)SD(0x800ae8e6u);
+   *(volatile u16 *)SD(0x800aea9cu) = *(volatile u16 *)SD(0x800ae8e8u);
+   *(volatile u16 *)SD(0x800aea90u) = (u16)(*(volatile s32 *)SD(0x800ae8d0u) >> 12);
+   *(volatile u16 *)SD(0x800aea92u) = (u16)(*(volatile s32 *)SD(0x800ae8d4u) >> 12);
+   *(volatile u16 *)SD(0x800aea94u) = (u16)(*(volatile s32 *)SD(0x800ae8d8u) >> 12);
+   *(volatile u16 *)SD(0x800aea98u) = *(volatile u16 *)SD(0x800ae8e4u);
+   GAME(SC(0x800abd4cu), SM_TERRAIN_OT + i * 5600u, *(volatile u32 *)SD(0x800ae980u),
+         *(volatile u16 *)SD(0x800ae8e6u), *(volatile u16 *)SD(0x800ae8e8u));
+   fl = SM_FLAGS;
+   if (!(fl & 3u))
+   {
+      CALL(SC(0x800a832cu));
+      CALL(SC(0x800a8944u));
+   }
+   mg_gte_rt_put(SM_CAM_RT);
+   if (!(SM_FLAGS & 1u))
+      CALL(SC(0x800a3188u));
+   CALL(SC(0x800a1f9cu));
+   CALL(SC(0x800ab518u));
+   CALL(SC(0x800a32c8u));
+   mg_gte_rt_put(SM_CAM_RT);
+   if (!(SM_FLAGS & 3u))
+      CALL(SC(0x800a36f4u));
+   CALL(SC(0x800a435cu));
+   CALL(SC(0x800a4624u));
+   CALL(SC(0x800a44a4u));
+   *(volatile u32 *)SM_TAB2(i) = 0x00ffffffu;
+   if (!(SM_FLAGS & 2u))
+      CALL(SC(0x800a4914u));
+   if (!(SM_FLAGS & 3u))
+      CALL(SC(0x800aa1d0u));
+   CALL(SC(0x800aa714u));
+   CALL(SC(0x800ac2fcu));
+   CALL(SC(0x800a11c4u));
+   if (!(SM_FLAGS & 1u))
+      CALL(SC(0x800a7060u));
+   sm_shake(i);
+   fl = SM_FLAGS;
+   if (!(fl & 1u))
+   {
+      if (!(fl & 2u))
+      {
+         CALL(SC(0x800a71b4u));
+         CALL(SC(0x800a7468u));
+      }
+      CALL(SC(0x800a6778u));
+   }
+   ClearOTagR(SM_TAB3, 8);
+   if (!(SM_FLAGS & 2u))
+      CALL(SC(0x800a65d0u));
+}
+#endif
 
 /* ---- a picture between ---------------------------------------------- */
 static u32 sm_between(u32 k, u32 f)

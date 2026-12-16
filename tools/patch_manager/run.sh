@@ -81,6 +81,9 @@ ${RUN:-} tools/patch_manager/ff_addr_test patch_manager/ff7/ff_fps.S \
    patch_manager/ff7/ff_build.c patch_manager/ff7/ff_real.c \
    patch_manager/ff7/bt_fps.S patch_manager/ff7/bt_build.c \
    patch_manager/ff7/wm_fps.S patch_manager/ff7/wm_build.c
+# a minigame's own module's addresses through the macros that map them
+${RUN:-} tools/patch_manager/ff_addr_test -m SC,SD,SJ,SM_AREA,MG_K \
+   patch_manager/ff7/mg_sub.c
 
 # Final Fantasy VII's pictures between the game's own: where they go among
 # the core's presents, and which words they take whole

@@ -5,7 +5,14 @@
  * RAM written as a literal (0x80010000 .. 0x801FFFFF), or in the assembly
  * the high half of one (0x8001 .. 0x801F, for lui), is reported.
  *
- * usage: ff_addr_test file...   (exit 1 on a literal, 2 on a read error) */
+ * A minigame's code names the addresses of its own module, which moves by
+ * release, through the macros that map them (-m, a list of names): there
+ * a word of RAM written as a literal is reported unless it is an
+ * argument of one of them, or in the #define of one.
+ *
+ * usage: ff_addr_test file...
+ *        ff_addr_test -m NAME[,NAME...] file...
+ *        (exit 1 on a literal, 2 on a read error) */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -70,6 +77,78 @@ static void strip_comments(char *s)
    }
 }
 
+/* -m: the mapping macros' names, comma separated */
+static const char *mapped;
+
+/* the name of n bytes at p is one of the list's */
+static int in_list(const char *list, const char *p, size_t n)
+{
+   while (*list)
+   {
+      const char *e = strchr(list, ',');
+      size_t k = e ? (size_t)(e - list) : strlen(list);
+      if (k == n && !strncmp(list, p, n))
+         return 1;
+      if (!e)
+         break;
+      list = e + 1;
+   }
+   return 0;
+}
+
+/* -m: the literal at p is an argument of NAME(...) or in NAME's #define */
+static int is_mapped(const char *s, const char *p)
+{
+   const char *q = p, *a, *line;
+   int depth = 0;
+   /* back to the parenthesis it is inside */
+   while (q > s)
+   {
+      char c = *--q;
+      if (c == ';' || c == '{' || c == '}' || c == '#')
+         break;
+      if (c == ')')
+         depth++;
+      else if (c == '(' && depth)
+         depth--;
+      else if (c == '(')
+      {
+         a = q;
+         while (a > s && (isalnum((unsigned char)a[-1]) || a[-1] == '_'))
+            a--;
+         if (a < q && in_list(mapped, a, (size_t)(q - a)))
+            return 1;
+         break;
+      }
+   }
+   /* the logical line p is in: back over continued lines */
+   line = p;
+   for (;;)
+   {
+      while (line > s && line[-1] != '\n')
+         line--;
+      if (line - s >= 2 && line[-2] == '\\')
+         line--;
+      else
+         break;
+   }
+   while (*line == ' ' || *line == '\t')
+      line++;
+   if (*line != '#')
+      return 0;
+   line++;
+   while (*line == ' ' || *line == '\t')
+      line++;
+   if (strncmp(line, "define", 6))
+      return 0;
+   line += 6;
+   while (*line == ' ' || *line == '\t')
+      line++;
+   for (a = line; isalnum((unsigned char)*a) || *a == '_'; a++)
+      ;
+   return in_list(mapped, line, (size_t)(a - line));
+}
+
 static int is_allowed(unsigned long v)
 {
    unsigned i;
@@ -123,9 +202,10 @@ static int scan(const char *path)
       v      = strtoul(p + 2, &end, 16);
       digits = (unsigned)(end - (p + 2));
       if (digits == 8 && v >= 0x80010000UL && v <= 0x801FFFFFUL
-            && !is_allowed(v))
+            && !is_allowed(v) && !(mapped && is_mapped(s, p)))
       {
-         report(path, s, p, "a game address");
+         report(path, s, p, mapped ? "a module address not mapped"
+               : "a game address");
          bad = 1;
       }
       else if (digits == 4 && v >= 0x8001UL && v <= 0x801FUL && asm)
@@ -142,14 +222,19 @@ static int scan(const char *path)
 
 int main(int argc, char **argv)
 {
-   int i, r = 0;
+   int i = 1, r = 0;
 
-   if (argc < 2)
+   if (argc > 2 && !strcmp(argv[1], "-m"))
    {
-      printf("usage: %s file...\n", argv[0]);
+      mapped = argv[2];
+      i = 3;
+   }
+   if (argc <= i)
+   {
+      printf("usage: %s [-m NAME[,NAME...]] file...\n", argv[0]);
       return 2;
    }
-   for (i = 1; i < argc; i++)
+   for (; i < argc; i++)
    {
       int k = scan(argv[i]);
       if (k > r)
