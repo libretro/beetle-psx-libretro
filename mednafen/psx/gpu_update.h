@@ -179,6 +179,7 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
                gpu_stock_nlines     = 0;
                gpu_stock_line_blank = gpu_stock.on && gpu_stock.in_vblank;
                gpu_stock_latched    = false;
+               gpu_stock_snap_rows  = 0;
             }
 
             if(GPU.scanline == 0)
@@ -426,6 +427,7 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
                    * present is one field's picture or the next's, whole) */
                   uint32_t vram_y   = y;
                   int32_t  vram_fbx = ufb_x;
+                  const uint16_t *snap_row = NULL;
                   if (     GPU_UPDATE_STOCK && gpu_stock_latched
                         && !gpu_stock_line_blank
                         && !(GPU.DisplayMode & DISP_RGB24))
@@ -435,6 +437,7 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
                      vram_fbx += ((int32_t)gpu_stock_latch_x
                            - (int32_t)GPU.DisplayFB_XStart) * 2
                         * (int32_t)GPU.upscale_factor;
+                     snap_row  = gpu_stock_snap_row(vram_y);
                   }
 
                   /* The loan is as wide as line 0 was last frame. */
@@ -570,6 +573,19 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
                       * out in order with its drawing. */
                      if (picture)
                         ;
+                     else if (GPU_UPDATE_STOCK && snap_row)
+                     {
+                        if (GPU.role == GPU_ROLE_FRONT)
+                           gpu_thread_picture(GPU.surface, dest_line, vram_y,
+                                 snap_row, 1024u * GPU.upscale_factor,
+                                 skip_margin, udx_start, udx_end, udmw,
+                                 vram_fbx);
+                        else
+                           gpu_scanout_picture(GPU.surface, dest_line,
+                                 snap_row, 1024u * GPU.upscale_factor,
+                                 skip_margin, udx_start, udx_end, udmw,
+                                 vram_fbx, GPU.upscale_factor);
+                     }
                      else if (GPU.role == GPU_ROLE_FRONT)
                         gpu_thread_scanout(GPU.surface, dest_line, vram_y,
                               (GPU.DisplayMode & DISP_RGB24) != 0,

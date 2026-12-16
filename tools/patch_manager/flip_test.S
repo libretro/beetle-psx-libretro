@@ -11,7 +11,10 @@
  * display range 16 to 256: still the vertical blank), counts the field at
  * 0x400, sets the display mode again (the core takes a mode for the
  * game's once it has been set a number of times; the word at 0x420 if
- * any, else NTSC 320x240) and moves the display to the other buffer. */
+ * any, else NTSC 320x240) and moves the display to the other buffer.
+ * With the word at 0x424 set it then draws into the buffer it has just
+ * stopped showing, as a game draws its next picture: fills it blue, and
+ * 120 lines on fills it with its own colour again. */
 	.set noreorder
 	.set noat
 	.text
@@ -74,5 +77,35 @@ mode:	sw	$v0, 0x1814($t0)
 	xori	$s0, $s0, 0xf0
 	sll	$v0, $s0, 10
 	or	$v0, $v0, $s2
-	b	loop
 	sw	$v0, 0x1814($t0)
+	lw	$v0, 0x424($t2)
+	nop
+	beqz	$v0, loop
+	nop
+	/* the buffer no longer shown: blue, then its colour again */
+	xori	$a1, $s0, 0xf0
+	sll	$v1, $a1, 16
+	lui	$a2, 0x00f0
+	ori	$a2, $a2, 0x0140
+	lui	$v0, 0x02ff
+	sw	$v0, 0x1810($t0)
+	sw	$v1, 0x1810($t0)
+	sw	$a2, 0x1810($t0)
+	lw	$a0, 0x1110($t0)
+	nop
+later:	lw	$v0, 0x1110($t0)
+	nop
+	subu	$v0, $v0, $a0
+	andi	$v0, $v0, 0xffff
+	sltiu	$v0, $v0, 120
+	bnez	$v0, later
+	nop
+	lui	$v0, 0x0200
+	bnez	$a1, own
+	ori	$v0, $v0, 0xff00
+	lui	$v0, 0x0200
+	ori	$v0, $v0, 0x00ff
+own:	sw	$v0, 0x1810($t0)
+	sw	$v1, 0x1810($t0)
+	b	loop
+	sw	$a2, 0x1810($t0)

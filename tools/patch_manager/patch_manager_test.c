@@ -4958,7 +4958,10 @@ static void stock_reanchor(struct core *c, const char *cue)
  * than fields the scan has shown the first lines of its picture by then,
  * which the console's beam has not, so they are the moved display's too:
  * every picture the frontend gets is one buffer's alone, red or green
- * whole, as with the patch off */
+ * whole, as with the patch off. Where the blank comes half way through a
+ * present, the rest of it is the field's picture as it was when the blank
+ * began: the program drawing into that buffer once the display has moved
+ * (blue) shows nowhere */
 static const uint32_t flip_program[] = {
    0x3C081F80u, 0x3C0A8000u, 0xAD001074u, 0x34020100u, 0xAD021114u, 0xAD001814u,
    0x3C020800u, 0x34420001u, 0xAD021814u, 0x3C020500u, 0xAD021814u, 0x3C0206C6u,
@@ -4970,8 +4973,12 @@ static const uint32_t flip_program[] = {
    0x2402FFFEu, 0xAD021070u, 0x8D041110u, 0x00000000u, 0x8D021110u, 0x00000000u,
    0x00441023u, 0x3042FFFFu, 0x2C420010u, 0x1440FFFAu, 0x00000000u, 0x26310001u,
    0xAD510400u, 0x8D420420u, 0x00000000u, 0x14400003u, 0x00000000u, 0x3C020800u,
-   0x34420001u, 0xAD021814u, 0x3A1000F0u, 0x00101280u, 0x00521025u, 0x1000FFE3u,
-   0xAD021814u, 0x00000000u,
+   0x34420001u, 0xAD021814u, 0x3A1000F0u, 0x00101280u, 0x00521025u, 0xAD021814u,
+   0x8D420424u, 0x00000000u, 0x1040FFE0u, 0x00000000u, 0x3A0500F0u, 0x00051C00u,
+   0x3C0600F0u, 0x34C60140u, 0x3C0202FFu, 0xAD021810u, 0xAD031810u, 0xAD061810u,
+   0x8D041110u, 0x00000000u, 0x8D021110u, 0x00000000u, 0x00441023u, 0x3042FFFFu,
+   0x2C420078u, 0x1440FFFAu, 0x00000000u, 0x3C020200u, 0x14A00003u, 0x3442FF00u,
+   0x3C020200u, 0x344200FFu, 0xAD021810u, 0xAD031810u, 0x1000FFC6u, 0xAD061810u,
 };
 
 /* a PAL console's display mode for the program, after its first run */
@@ -4984,10 +4991,11 @@ static void stock_flip_mode(struct core *c, int pal)
 }
 
 static void stock_flip_disc(struct core *c, const char *cue, int pal,
-      const char *value)
+      const char *value, int scribble)
 {
    unsigned long whole = 0;
-   unsigned i, shown = 0, torn = 0, red = 0, green = 0;
+   unsigned i, shown = 0, torn = 0, red = 0, green = 0, blue = 0;
+   uint8_t *wram;
 
    opt_value = value;
    if (!load(c, cue))
@@ -4996,11 +5004,16 @@ static void stock_flip_disc(struct core *c, const char *cue, int pal,
       return;
    }
    stock_flip_mode(c, pal);
+   wram = (uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   if (wram && scribble)
+      wr32(wram, 0x424, 1);
    for (i = 0; i < 40; i++)
       c->run();
    for (i = 0; i < 240; i++)
    {
       c->run();
+      if (pic_colour == 0x0000F8u)
+         blue++;
       if (pic_colour != 0xF80000u && pic_colour != 0x00F800u)
          continue;
       if (pic_colour == 0x00F800u)
@@ -5016,11 +5029,16 @@ static void stock_flip_disc(struct core *c, const char *cue, int pal,
    if (load(c, cue))
    {
       stock_flip_mode(c, pal);
+      wram = (uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+      if (wram && scribble)
+         wr32(wram, 0x424, 1);
       for (i = 0; i < 40; i++)
          c->run();
       for (i = 0; i < 240; i++)
       {
          c->run();
+         if (pic_colour == 0x0000F8u)
+            blue++;
          if (pic_colour != 0xF80000u && pic_colour != 0x00F800u)
             continue;
          if (pic_pixels != whole)
@@ -5029,12 +5047,14 @@ static void stock_flip_disc(struct core *c, const char *cue, int pal,
       unload(c);
    }
    if (getenv("PM_VERBOSE"))
-      printf("  flip %s: %u pictures (%u red, %u green), %u not whole,"
-            " %lu pixels, last %06x\n", value ? value : "off", shown, red,
-            green, torn, whole, (unsigned)pic_colour);
+      printf("  flip %s%s: %u pictures (%u red, %u green, %u blue),"
+            " %u not whole, %lu pixels, last %06x\n",
+            value ? value : "off", scribble ? " drawing" : "", shown, red,
+            green, blue, torn, whole, (unsigned)pic_colour);
    check(shown > 100 && red && green,
          "the display moved in the vertical blank: both buffers are shown");
    check(!torn, "each picture is one buffer's alone, its first lines too");
+   check(!blue, "drawing into the buffer no longer shown shows nowhere");
    opt_value = NULL;
 }
 
@@ -5075,14 +5095,22 @@ static int stock_mode(const char *core_path, const char *dynarec)
       printf("FAIL: cannot write the BIOS\n");
       return 1;
    }
-   stock_flip_disc(&c, "pm_lane.cue", 0, NULL);
-   stock_flip_disc(&c, "pm_lane.cue", 0, "90");
-   stock_flip_disc(&c, "pm_lane.cue", 0, "119.65");
-   stock_flip_disc(&c, "pm_lane.cue", 0, "120");
-   stock_flip_disc(&c, "pm_lane_pal.cue", 1, NULL);
-   stock_flip_disc(&c, "pm_lane_pal.cue", 1, "90");
-   stock_flip_disc(&c, "pm_lane_pal.cue", 1, "119.65");
-   stock_flip_disc(&c, "pm_lane_pal.cue", 1, "120");
+   stock_flip_disc(&c, "pm_lane.cue", 0, NULL, 0);
+   stock_flip_disc(&c, "pm_lane.cue", 0, "90", 0);
+   stock_flip_disc(&c, "pm_lane.cue", 0, "119.65", 0);
+   stock_flip_disc(&c, "pm_lane.cue", 0, "120", 0);
+   stock_flip_disc(&c, "pm_lane_pal.cue", 1, NULL, 0);
+   stock_flip_disc(&c, "pm_lane_pal.cue", 1, "90", 0);
+   stock_flip_disc(&c, "pm_lane_pal.cue", 1, "119.65", 0);
+   stock_flip_disc(&c, "pm_lane_pal.cue", 1, "120", 0);
+   /* and drawing into the buffer the display has left */
+   stock_flip_disc(&c, "pm_lane.cue", 0, NULL, 1);
+   stock_flip_disc(&c, "pm_lane.cue", 0, "60", 1);
+   stock_flip_disc(&c, "pm_lane.cue", 0, "90", 1);
+   stock_flip_disc(&c, "pm_lane.cue", 0, "120", 1);
+   stock_flip_disc(&c, "pm_lane_pal.cue", 1, NULL, 1);
+   stock_flip_disc(&c, "pm_lane_pal.cue", 1, "60", 1);
+   stock_flip_disc(&c, "pm_lane_pal.cue", 1, "90", 1);
    if (!write_bios(stock_irq_program,
             sizeof(stock_irq_program) / sizeof(stock_irq_program[0]))
          || !write_bios_as("scph5502.bin", stock_irq_program,

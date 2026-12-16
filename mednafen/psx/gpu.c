@@ -1024,7 +1024,18 @@ static bool             gpu_stock_line_blank; /* the present began in it */
 static bool             gpu_stock_latched;
 static uint32_t         gpu_stock_latch_x;
 static uint32_t         gpu_stock_latch_y;
+/* The rows that rest shows, as VRAM had them when the console's vertical
+ * blank began: the program draws its next picture into the buffer the
+ * field showed as soon as it has set the new display start, and the
+ * console's beam is past that buffer by then. Rows snap_y0 on, snap_rows
+ * of them, whole (1024 pixels at snap_up) */
+static uint16_t        *gpu_stock_snap;
+static size_t           gpu_stock_snap_cap;   /* in pixels */
+static uint32_t         gpu_stock_snap_y0;
+static uint32_t         gpu_stock_snap_rows;  /* 0: none taken */
+static uint8_t          gpu_stock_snap_up;
 static void gpu_stock_rescan(uint32_t was_x, uint32_t was_y);
+static void gpu_stock_snap_take(void);
 
 void GPU_SetStockTime(bool on)
 {
@@ -1216,6 +1227,7 @@ static void gpu_stock_line_end(const int32_t sys_timestamp)
          gpu_stock_latched   = true;
          gpu_stock_latch_x   = GPU.DisplayFB_XStart;
          gpu_stock_latch_y   = GPU.DisplayFB_YStart;
+         gpu_stock_snap_take();
          gpu_stock.readout   = (GPU.DisplayMode & 0x24) == 0x24
             ? !gpu_stock.field : 0;
       }
@@ -1315,6 +1327,10 @@ void GPU_Destroy(void)
    state_vram_1x = NULL;
    free(pm_pic.mem);
    pm_pic.mem = NULL;
+   free(gpu_stock_snap);
+   gpu_stock_snap      = NULL;
+   gpu_stock_snap_cap  = 0;
+   gpu_stock_snap_rows = 0;
 }
 
 /* Seed the new raster from native texels, optionally sampled from an old
@@ -2634,6 +2650,79 @@ static void gpu_scanout_line(const MDFN_Surface *surface, int32_t dest_line,
             rgb24, src, udx_start, udx_end, udmw, ufb_x, up,
             skip_margin);
    }
+}
+
+/* The console's vertical blank begins with lines of the present still to
+ * scan: the rows they show, from the display start latched, as VRAM has
+ * them now and in order with the drawing (a present is one field's
+ * picture, whole). The software renderer only: a hardware renderer shows
+ * the present's picture at its end */
+static void gpu_stock_snap_take(void)
+{
+   const unsigned up     = GPU.upscale_factor;
+   const size_t   pitch  = (size_t)1024 * up;
+   const bool     inter  = (GPU.DisplayMode & 0x24) == 0x24;
+   const uint32_t height = GPU.VertEnd > GPU.VertStart
+      ? GPU.VertEnd - GPU.VertStart : 0;
+   uint32_t first, last, rows, done;
+
+   gpu_stock_snap_rows = 0;
+   if (     GPU.InVBlank || gpu_stock_line_blank || !GPU.surface
+         || (GPU.DisplayMode & DISP_RGB24)
+         || rhi_intf_is_type() != RHI_SOFTWARE)
+      return;
+   first = inter ? (uint32_t)GPU.DisplayFB_CurYOffset << 1
+      : (uint32_t)GPU.DisplayFB_CurYOffset;
+   last  = inter ? (height << 1) + 1 : height;
+   if (last <= first)
+      return;
+   rows = last - first;
+   if (rows > 512)
+      rows = 512;
+   if ((size_t)rows * up * pitch > gpu_stock_snap_cap)
+   {
+      const size_t need = (size_t)512 * up * pitch;
+      uint16_t *n;
+      /* (the GPU thread may still scan from the rows before) */
+      gpu_thread_drain();
+      n = (uint16_t *)realloc(gpu_stock_snap, need * sizeof(uint16_t));
+      if (!n)
+         return;
+      gpu_stock_snap     = n;
+      gpu_stock_snap_cap = need;
+   }
+   gpu_stock_snap_y0 = (gpu_stock_latch_y + first) & 0x1FF;
+   gpu_stock_snap_up = (uint8_t)up;
+   /* in at most two runs, VRAM's rows wrapping at 512 */
+   for (done = 0; done < rows; )
+   {
+      const uint32_t y = (gpu_stock_snap_y0 + done) & 0x1FF;
+      uint32_t n = 512 - y;
+      if (n > rows - done)
+         n = rows - done;
+      if (GPU.role == GPU_ROLE_FRONT)
+         gpu_thread_rect(gpu_stock_snap + (size_t)done * up * pitch,
+               (unsigned)pitch, GPU.vram + (size_t)y * up * pitch,
+               (unsigned)pitch, (unsigned)pitch, n * up);
+      else
+         memcpy(gpu_stock_snap + (size_t)done * up * pitch,
+               GPU.vram + (size_t)y * up * pitch,
+               (size_t)n * up * pitch * sizeof(uint16_t));
+      done += n;
+   }
+   gpu_stock_snap_rows = rows;
+}
+
+/* Row y of VRAM as the latched present shows it: from the rows taken at
+ * the console's vertical blank, if they have it */
+static const uint16_t *gpu_stock_snap_row(uint32_t y)
+{
+   const uint32_t i = (y - gpu_stock_snap_y0) & 0x1FF;
+   if (     !gpu_stock_snap_rows || i >= gpu_stock_snap_rows
+         || gpu_stock_snap_up != GPU.upscale_factor)
+      return NULL;
+   return gpu_stock_snap + (size_t)i * GPU.upscale_factor
+      * GPU.upscale_factor * 1024u;
 }
 
 /* The display start set while the console's field is in its vertical
