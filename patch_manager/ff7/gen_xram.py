@@ -75,9 +75,10 @@ for i in range(len(words) - 1):
         sys.exit("0x%08X: the load's register is named in its delay slot"
                  % (base + 4 * i))
 
-pal = len(sys.argv) > 3
-# the PAL build's entries where the NTSC build's are: one set of names
-if pal:
+other = len(sys.argv) > 3
+# another region's build's entries where the NTSC build's are: one set of
+# names
+if other:
     want = {}
     for line in open(sys.argv[4]):
         p = line.split()
@@ -86,10 +87,13 @@ if pal:
     for macro, name in NAMED + tuple((n, n) for n in ENTRIES):
         if syms[name] != want[name]:
             sys.exit("%s is not where the NTSC build has it" % name)
-if pal:
+if other:
     print("")
-    print("/* the same for a PAL disc: its kernel has the read and the unpack "
-          "elsewhere */")
+    print({"pal": "/* the same for a PAL disc: its kernel has the read and the "
+                  "unpack elsewhere */",
+           "jp": "/* the same for the first Japanese release (SLPS-00700) */",
+           "int": "/* the same for the International release (SLPS-01057) */"}
+          [sys.argv[3]])
 else:
     print("/* Made by build.sh from ff_xram.c and ff_xram_stubs.S: do not edit. */")
     print("#define FF_XRAM_STATE 0x%08Xu" % syms["ff_xram"])
@@ -97,7 +101,8 @@ else:
     print("#define FF_XRAM_CODE 0x%08Xu" % base)
     for macro, name in NAMED:
         print("#define %s 0x%08Xu" % (macro, syms[name]))
-print("static const uint32_t %s[] = {" % ("ff_xram_pal_code" if pal else "ff_xram_code"))
+print("static const uint32_t %s[] = {" % (("ff_xram_%s_code" % sys.argv[3]) if other
+                                       else "ff_xram_code"))
 for i in range(0, len(words), 6):
     print("   " + " ".join("0x%08Xu," % w for w in words[i:i + 6]))
 print("};")

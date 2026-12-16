@@ -54,7 +54,8 @@ typedef unsigned char u8;
  * nine to the game's unpacker, which says whether it wants more. The
  * state after the last is FF_LD_DONE, from which the loader's own end
  * follows: what the game asked to be called, then idle. A PAL disc's
- * kernel has all of it elsewhere. tools/patch_manager/ff_xram_test.c
+ * kernel has all of it elsewhere, and so do the Japanese releases'.
+ * tools/patch_manager/ff_xram_test.c
  * puts these in memory of its own */
 #ifndef FF_LD_STATE
 #ifdef FF_XRAM_PAL
@@ -66,6 +67,25 @@ typedef unsigned char u8;
 #define FF_LD_OUT     (*(volatile u32 *)0x80034CD0)
 #define FF_LD_TOPOS(lba) \
    ((*(void (*)(u32, u32))0x8003E1C4)((lba), 0x8007194Cu))
+#elif defined(FF_XRAM_JP)
+#define FF_LD_STATE   (*(volatile u32 *)0x80070A18)
+#define FF_LD_SECTORS (*(volatile u32 *)0x80070A24)
+#define FF_LD_LBA     (*(volatile u32 *)0x800688A0)
+#define FF_LD_RING    0x800688A8u
+#define FF_LD_IN      (*(volatile u32 *)0x80034AF8)
+#define FF_LD_OUT     (*(volatile u32 *)0x80034AFC)
+#define FF_LD_TOPOS(lba) \
+   ((*(void (*)(u32, u32))0x8003E080)((lba), 0x80070A20u))
+#elif defined(FF_XRAM_INT)
+/* the drive's place is in the kernel's small data ($gp 0x80062B94) */
+#define FF_LD_STATE   (*(volatile u32 *)0x800718C8)
+#define FF_LD_SECTORS (*(volatile u32 *)0x800718D4)
+#define FF_LD_LBA     (*(volatile u32 *)0x80062D24)
+#define FF_LD_RING    0x80069778u
+#define FF_LD_IN      (*(volatile u32 *)0x80034C38)
+#define FF_LD_OUT     (*(volatile u32 *)0x80034C3C)
+#define FF_LD_TOPOS(lba) \
+   ((*(void (*)(u32, u32))0x8003E108)((lba), 0x800718D0u))
 #else
 #define FF_LD_STATE   (*(volatile u32 *)0x80071A60)
 #define FF_LD_SECTORS (*(volatile u32 *)0x80071A6C)
@@ -93,6 +113,12 @@ typedef unsigned char u8;
 #ifdef FF_XRAM_PAL
 #define FF_SW_MODE (*(volatile unsigned short *)0x80095CA8)
 #define FF_SW_STEP (*(volatile u32 *)0x8019DA9C)
+#elif defined(FF_XRAM_JP)
+#define FF_SW_MODE (*(volatile unsigned short *)0x8009456C)
+#define FF_SW_STEP (*(volatile u32 *)0x8019DA9C)
+#elif defined(FF_XRAM_INT)
+#define FF_SW_MODE (*(volatile unsigned short *)0x8009542C)
+#define FF_SW_STEP (*(volatile u32 *)0x8019DA9C)
 #else
 #define FF_SW_MODE (*(volatile unsigned short *)0x80095DD4)
 #define FF_SW_STEP (*(volatile u32 *)0x8019DA9C)
@@ -107,6 +133,10 @@ typedef unsigned char u8;
 #ifndef FF_LD_VCOUNT
 #ifdef FF_XRAM_PAL
 #define FF_LD_VCOUNT (*(volatile u32 *)0x80051434)
+#elif defined(FF_XRAM_JP)
+#define FF_LD_VCOUNT (*(volatile u32 *)0x80051330)
+#elif defined(FF_XRAM_INT)
+#define FF_LD_VCOUNT (*(volatile u32 *)0x800513B8)
 #else
 #define FF_LD_VCOUNT (*(volatile u32 *)0x80051568)
 #endif
@@ -120,6 +150,12 @@ typedef unsigned char u8;
 #ifdef FF_XRAM_PAL
 #define FF_LD_GPU_QIN  (*(volatile u32 *)0x80062BD0)
 #define FF_LD_GPU_QOUT (*(volatile u32 *)0x80062BD4)
+#elif defined(FF_XRAM_JP)
+#define FF_LD_GPU_QIN  (*(volatile u32 *)0x80062ACC)
+#define FF_LD_GPU_QOUT (*(volatile u32 *)0x80062AD0)
+#elif defined(FF_XRAM_INT)
+#define FF_LD_GPU_QIN  (*(volatile u32 *)0x80062B54)
+#define FF_LD_GPU_QOUT (*(volatile u32 *)0x80062B58)
 #else
 #define FF_LD_GPU_QIN  (*(volatile u32 *)0x80062D04)
 #define FF_LD_GPU_QOUT (*(volatile u32 *)0x80062D08)

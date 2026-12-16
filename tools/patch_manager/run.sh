@@ -126,6 +126,11 @@ done
 for serial in SCES-00867 SCES-10867 SCES-20867; do
    "$HOST" unit "$serial" || fail=1
 done
+# the Japanese releases' discs: Fast I/O and Expansion RAM Enhancements
+for serial in SLPS-00700 SLPS-00701 SLPS-00702 SLPS-01057 SLPS-01058 \
+      SLPS-01059; do
+   "$HOST" unit "$serial" || fail=1
+done
 # patch memory, which is the same for every game with patches
 for dynarec in disabled execute; do
    (cd "$WORK" && ${RUN:-} "$HOST" pmem "$CORE" SCUS-94300 $dynarec) || fail=1

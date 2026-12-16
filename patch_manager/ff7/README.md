@@ -98,9 +98,9 @@ Addresses written 0x8xxxxxxx are KSEG0 virtual, 0x00xxxxxx physical.
 | Code Optimizations | not for this game | | candidates are in 11 |
 | Unlocked FPS Type | Real for the field at 60 (59.83, 60); every other group and rate is Interpolated | 3d1fb157, c9a4043f | `ff_real.c`; design in 13 |
 | PAL (SCES-00867, 10867, 20867) | FPS Unlock for the field, the battle, the world map and the six minigames; Fast I/O; Expansion RAM Enhancements | 7e903e98, 50c6b9ad, 8dbcd36e, 9112fc27 | (12) |
-| Japan, International | not in the tree | | not looked at (12) |
-| Fast I/O | on by default, USA and PAL | b647f741 | (4.12) |
-| Expansion RAM Enhancements | with 'Enable 8 MB RAM', USA and PAL | e788c51d, 9112fc27 | (4.12) |
+| Japan (SLPS-00700, 00701, 00702), International (SLPS-01057, 01058, 01059) | Fast I/O; Expansion RAM Enhancements | | (12.3) |
+| Fast I/O | on by default, USA, PAL and the two Japanese releases | b647f741 | (4.12) |
+| Expansion RAM Enhancements | with 'Enable 8 MB RAM', USA, PAL and the two Japanese releases | e788c51d, 9112fc27 | (4.12) |
 
 The game has three options, "FPS Unlock", "Fast I/O" and "Expansion RAM
 Enhancements", on the three USA discs (SCUS-94163, SCUS-94164,
@@ -955,9 +955,9 @@ every one of them and the word after it `move $v0, $a0`, so only the two
 addresses the stub jumps back to differ: ff_xram_stubs.S is built twice
 (FF_XRAM_PAL) and the two codes differ in two words. Europe's discs 2 and
 3 take disc 1's addresses, as its FPS Unlock already does; their
-executables have not been read. The two Japanese releases are not in the
-game table at all yet, so their addresses are written down here and
-nothing is keyed to them.
+executables have not been read. The two Japanese releases have the rest
+of the loader elsewhere too (12.3); ff_xram.c and ff_xram_stubs.S are
+built once more for each (FF_XRAM_JP, FF_XRAM_INT).
 
 What is kept lives in 0x80200000 onwards, the 6 MiB the game never
 addresses (4.9): a head (its magic 0x46463758, the next free byte, and the
@@ -1657,15 +1657,13 @@ the loader loops are not exact.
 |--------|---------|------------|-------|
 | USA | SCUS-94163, SCUS-94164, SCUS-94165 (discs 1 to 3) | SCUS_941.63 / .64 / .65 | in the tree; console 59.826 Hz |
 | PAL | SCES-00867, SCES-10867, SCES-20867 (discs 1 to 3) | kernel 0x134 lower than the USA one (12.1) | in the tree for the field, the battle, the world map, the six minigames, Fast I/O and Expansion RAM Enhancements |
-| Japan | none in the notes | | not looked at |
-| International | none in the notes | | not looked at |
+| Japan | SLPS-00700, 00701, 00702 (discs 1 to 3) | SLPS_007.00 (disc 1 read) | in the tree for Fast I/O and Expansion RAM Enhancements (12.3) |
+| International | SLPS-01057, 01058, 01059 (discs 1 to 3) | SLPS_010.57 (disc 1 read) | in the tree for Fast I/O and Expansion RAM Enhancements (12.3) |
 
-For anyone starting those: the Japanese release and the International
-release (Japan-only, a different executable and disc layout) have
-their own serials; the notes hold no data for them, and from general
-knowledge (unverified) they are SLPS-00700, 00701, 00702 (Japan) and
-SLPS-01057, 01058, 01059 (International). Nothing here is checked against a
-disc.
+Discs 2 and 3 of each Japanese release are taken to have disc 1's
+executable, as the American and European ones do; their executables have
+not been read. The patch manager looks at every word before it writes
+one, so a disc whose words differ is left as it is.
 
 ### 12.1 PAL addresses and the PAL branch
 
@@ -1757,6 +1755,45 @@ disc.
 - The PAL discs' list has the NTSC list's value strings with the PAL
   rates as labels: 49.76, 50, 99.52 and 100 fps.
 
+### 12.3 The Japanese releases
+
+Disc 1 of each (images from the project owner, 2026-12-14). Every
+module differs from the American disc in size: BATTLE.X 129,481 bytes
+(Japan) and 130,438 (International) against 130,322, FIELD.BIN 84,441
+and 74,506 against 85,435, WORLD.BIN 66,180 and 66,430 against 66,715.
+The Japanese disc 1 has no MINI directory.
+
+- Addresses were found as the European ones were: the American kernel's
+  routines matched once and only once in a RAM dump of each release at
+  the same place (the station in the first reactor), and the data each
+  names read from its instructions there. Every pair was checked in the
+  code itself: the post, the stream's start and step, the table of the
+  loader's steps by state (entry 0xB: 0x800345BC Japan, 0x80034714
+  International), the three directory reads, the swirl's call.
+- The International kernel reaches the place on the disc through `$gp`
+  (0x80062B94 + 400 = 0x80062D24), as the European one does; the Japanese
+  one names it (0x800688A0, the ring 8 after). Taking the matched
+  neighbour (0x80069770) for the International one sent the game's
+  unpacker into a bad stream: the opening's field went black and the
+  CPU took a reserved instruction at a garbage address.
+- The swirl's step routine is a different one in the Japanese kernel,
+  but its count (0x8019DA9C, the same in every release), its 79 steps and
+  its clearing of the mode word (0x8009456C Japan, 0x8009542C
+  International) are the same.
+- BATTLE.X, unpacked from each disc at 0x800A0000: the International one
+  has the battle's last call before its wait at 0x800B3188 as the others
+  do; the Japanese one at 0x800B3974 (jal 0x800B877C).
+- The module word is 0x8009ACF8 (Japan) and 0x8009BBB0 (International).
+- The Japanese title's cursor started on Continue in the runs here.
+
+Checked from power-on to the first battle on lightrec with 8 MB on: the
+International release with Fast I/O reaches it at 22,931 frames against
+23,575 with the drive (the opening is a movie); both releases' VRAM,
+textures and effect textures (x >= 640) included, is word for word the
+same 1,500 to 2,500 frames into the battle with Fast I/O as without it
+(the Japanese from a field state just before the battle, with BATTLE.X
+in at 70 frames against 210), and both go back to the field after it.
+
 ## 13. Unlocked FPS Type
 
 Decided 2026-12-14 (by the project owner; the decisions are not in the code):
@@ -1822,7 +1859,7 @@ Interpolated.
 | Battle host cost 3 to 6.6x stock | open |
 | Lightrec residue (kernel/exception area, sound driver blocks) in several lanes | known |
 | PAL minigames run on a PAL disc | built and unit-tested only (12.1) |
-| Japan and International | not looked at |
+| Japan and International | Fast I/O and Expansion RAM Enhancements only; their FPS Unlock is not done |
 | GL and Vulkan picture paths run on lavapipe only, not on real GPUs | open |
 | 480i LineSkipTest reads the scan's field (inexact at 3/2, 2/1) | open |
 | Ability sweep incomplete (283 abilities, 1000 formations) | open |

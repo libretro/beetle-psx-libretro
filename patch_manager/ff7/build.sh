@@ -60,12 +60,17 @@ for V in ntsc pal; do
 done
 rm -rf "$TMP"
 # Expansion RAM Enhancements (ff_xram.c, ff_xram_stubs.S) -> ff_xram_code.h,
-# once for an NTSC disc and once for a PAL one, whose kernel has the read
-# and the unpack elsewhere
+# once for an NTSC-U disc, once for a PAL one and once for each Japanese
+# release, whose kernels have the read and the unpack elsewhere
 TMP=${TMPDIR:-/tmp}/ff_xram.$$
 mkdir -p "$TMP"
-for V in ntsc pal; do
-   X=; [ $V = pal ] && X=-DFF_XRAM_PAL
+for V in ntsc pal jp int; do
+   case $V in
+      pal) X=-DFF_XRAM_PAL ;;
+      jp)  X=-DFF_XRAM_JP ;;
+      int) X=-DFF_XRAM_INT ;;
+      *)   X= ;;
+   esac
    # for size: the code has 4 KiB (ff_xram.ld) and runs a few times a load
    $CC $FLAGS -Os $X -c ff_xram.c -o "$TMP/ff_xram.o"
    $CC $FLAGS $X -c ff_xram_stubs.S -o "$TMP/ff_xram_stubs.o"
@@ -73,13 +78,13 @@ for V in ntsc pal; do
       -o "$TMP/ff_xram.elf"
    $OBJCOPY -O binary -j .text "$TMP/ff_xram.elf" "$TMP/ff_xram.bin"
    $NM "$TMP/ff_xram.elf" > "$TMP/ff_xram.sym"
-   if [ $V = pal ]; then
-      python3 gen_xram.py "$TMP/ff_xram.bin" "$TMP/ff_xram.sym" pal \
-         "$TMP/ff_xram_ntsc.sym" >> ff_xram_code.h
-   else
+   if [ $V = ntsc ]; then
       python3 gen_xram.py "$TMP/ff_xram.bin" "$TMP/ff_xram.sym" \
          > ff_xram_code.h
       cp "$TMP/ff_xram.sym" "$TMP/ff_xram_ntsc.sym"
+   else
+      python3 gen_xram.py "$TMP/ff_xram.bin" "$TMP/ff_xram.sym" $V \
+         "$TMP/ff_xram_ntsc.sym" >> ff_xram_code.h
    fi
 done
 rm -rf "$TMP"

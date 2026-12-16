@@ -1014,6 +1014,36 @@ static const patch_manager_write_t sces00867_xram_writes[] = {
    {0x800115BCu, JAL(FF_XRAM_SWIRL), 0x0C005030u}
 };
 
+/* the first Japanese release (SLPS-00700, 00701, 00702) and the
+ * International one (SLPS-01057, 01058, 01059): the same words where
+ * each kernel has them (ff7/README.md 12.2) */
+static const patch_manager_write_t slps00700_xram_writes[] = {
+   {0x80033C3Cu, J(FF_XRAM_CODE + 0x00), FF_XRAM_READ_OLD},
+   {0x80015BF8u, J(FF_XRAM_CODE + 0x08), FF_XRAM_UNPACK_OLD},
+   {0x8004A428u, FF_XRAM_STEP, 0x800345BCu},
+   {0x80033CC0u, JAL(FF_XRAM_POST), 0x0C00D2CDu},
+   {0x800402E0u, JAL(FF_XRAM_DIRREAD), 0x0C0106B6u},
+   {0x800402ECu, JAL(FF_XRAM_DIRSYNC), 0x0C0106F8u},
+   {0x800341B4u, JAL(FF_XRAM_DIRREAD), 0x0C0106B6u},
+   {0x800341C0u, JAL(FF_XRAM_DIRSYNC), 0x0C0106F8u},
+   {0x80034D9Cu, JAL(FF_XRAM_DIRREAD), 0x0C0106B6u},
+   {0x80034DA8u, JAL(FF_XRAM_DIRSYNC), 0x0C0106F8u},
+   {0x800115BCu, JAL(FF_XRAM_SWIRL), 0x0C004FFDu}
+};
+static const patch_manager_write_t slps01057_xram_writes[] = {
+   {0x80033DA8u, J(FF_XRAM_CODE + 0x00), FF_XRAM_READ_OLD},
+   {0x80015C7Cu, J(FF_XRAM_CODE + 0x08), FF_XRAM_UNPACK_OLD},
+   {0x8004A4B0u, FF_XRAM_STEP, 0x80034714u},
+   {0x80033E28u, JAL(FF_XRAM_POST), 0x0C00D31Du},
+   {0x80040368u, JAL(FF_XRAM_DIRREAD), 0x0C0106D8u},
+   {0x80040374u, JAL(FF_XRAM_DIRSYNC), 0x0C01071Au},
+   {0x8003431Cu, JAL(FF_XRAM_DIRREAD), 0x0C0106D8u},
+   {0x80034328u, JAL(FF_XRAM_DIRSYNC), 0x0C01071Au},
+   {0x80034EDCu, JAL(FF_XRAM_DIRREAD), 0x0C0106D8u},
+   {0x80034EE8u, JAL(FF_XRAM_DIRSYNC), 0x0C01071Au},
+   {0x800115BCu, JAL(FF_XRAM_SWIRL), 0x0C005020u}
+};
+
 /* The battle's last call before it waits for the swirl into it to end
  * (the battle module, BATTLE.X at 0x800A0000, the same in every region:
  * jal 0x800B7FDC), where it says it waits, its files all in */
@@ -1022,6 +1052,13 @@ static const patch_manager_write_t ff_bwait_writes[] = {
 };
 static const patch_manager_group_t ff_fio_groups[] = {
    {ff_bwait_writes, COUNT(ff_bwait_writes), {0u, 0u}, NULL, 0, 0}
+};
+/* the first Japanese release's BATTLE.X is not the others' */
+static const patch_manager_write_t ff_bwait_jp_writes[] = {
+   {0x800B3974u, JAL(FF_XRAM_BWAIT), 0x0C02E1DFu}
+};
+static const patch_manager_group_t ff_fio_jp_groups[] = {
+   {ff_bwait_jp_writes, COUNT(ff_bwait_jp_writes), {0u, 0u}, NULL, 0, 0}
 };
 
 static const patch_manager_value_t scus94163_xram_values[] = {
@@ -1164,6 +1201,17 @@ static const patch_manager_patch_t scus94163_pal_patches[] = {
       {0x80051434u, 0xFFFFFFFFu}
    },
    FF_FASTIO_PATCH(sces00867_xram_writes, ff_xram_pal_code, ff_fio_groups),
+   FF_XRAM_PATCH
+};
+
+/* The Japanese releases: Fast I/O and Expansion RAM Enhancements (their
+ * FPS Unlock is not done) */
+static const patch_manager_patch_t slps00700_patches[] = {
+   FF_FASTIO_PATCH(slps00700_xram_writes, ff_xram_jp_code, ff_fio_jp_groups),
+   FF_XRAM_PATCH
+};
+static const patch_manager_patch_t slps01057_patches[] = {
+   FF_FASTIO_PATCH(slps01057_xram_writes, ff_xram_int_code, ff_fio_groups),
    FF_XRAM_PATCH
 };
 
@@ -1957,7 +2005,16 @@ static const patch_manager_game_t patch_manager_games[] = {
     * first's as the American discs' are */
    {"SCES-00867", scus94163_pal_patches, COUNT(scus94163_pal_patches)},
    {"SCES-10867", scus94163_pal_patches, COUNT(scus94163_pal_patches)},
-   {"SCES-20867", scus94163_pal_patches, COUNT(scus94163_pal_patches)}
+   {"SCES-20867", scus94163_pal_patches, COUNT(scus94163_pal_patches)},
+   /* the Japanese discs: disc 1 of each checked; discs 2 and 3 are
+    * assumed to have its executable, and their words are looked at before
+    * any is written */
+   {"SLPS-00700", slps00700_patches, COUNT(slps00700_patches)},
+   {"SLPS-00701", slps00700_patches, COUNT(slps00700_patches)},
+   {"SLPS-00702", slps00700_patches, COUNT(slps00700_patches)},
+   {"SLPS-01057", slps01057_patches, COUNT(slps01057_patches)},
+   {"SLPS-01058", slps01057_patches, COUNT(slps01057_patches)},
+   {"SLPS-01059", slps01057_patches, COUNT(slps01057_patches)}
 };
 
 #define PATCH_MANAGER_MAX_PATCHES 8

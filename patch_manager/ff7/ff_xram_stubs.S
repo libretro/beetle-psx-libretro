@@ -44,8 +44,8 @@ ff_xram_entry_unpack:
 	.text
 
 /* the word after the one written over, in each, and the game's routines
- * called from here. A PAL disc's kernel has them elsewhere (ff7/README.md
- * 4.12) */
+ * called from here. A PAL disc's kernel has them elsewhere, and so do the
+ * two Japanese releases' (ff7/README.md 4.12, 12.2) */
 #ifdef FF_XRAM_PAL
 #define READ_NEXT   0x80033E40
 #define UNPACK_NEXT 0x80015CC0
@@ -55,6 +55,24 @@ ff_xram_entry_unpack:
 #define CDREADSYNC  0x80041D24
 #define SWIRL_STEP  0x800140C0
 #define STREAM_SEEK 0x800347A8
+#elif defined(FF_XRAM_JP)
+#define READ_NEXT   0x80033C40
+#define UNPACK_NEXT 0x80015BFC
+#define STREAM_INIT 0x80034B34
+#define STREAM_STEP 0x80034B64
+#define CDREAD      0x80041AD8
+#define CDREADSYNC  0x80041BE0
+#define SWIRL_STEP  0x80013FF4
+#define STREAM_SEEK 0x800345BC
+#elif defined(FF_XRAM_INT)
+#define READ_NEXT   0x80033DAC
+#define UNPACK_NEXT 0x80015C80
+#define STREAM_INIT 0x80034C74
+#define STREAM_STEP 0x80034CA4
+#define CDREAD      0x80041B60
+#define CDREADSYNC  0x80041C68
+#define SWIRL_STEP  0x80014080
+#define STREAM_SEEK 0x80034714
 #else
 #define READ_NEXT   0x80033E38
 #define UNPACK_NEXT 0x80015CA4
@@ -65,8 +83,13 @@ ff_xram_entry_unpack:
 #define SWIRL_STEP  0x800140A4
 #define STREAM_SEEK 0x800347B4
 #endif
-/* the battle's (BATTLE.X, the same in every region) */
+/* the battle's (BATTLE.X, the same in every region but the first
+ * Japanese release) */
+#ifdef FF_XRAM_JP
+#define BATTLE_LAST 0x800B877C
+#else
 #define BATTLE_LAST 0x800B7FDC
+#endif
 /* the words that were written over */
 #define READ_FRAME   -0x20
 #define UNPACK_FRAME -0x28
