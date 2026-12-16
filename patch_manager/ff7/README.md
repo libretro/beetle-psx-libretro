@@ -95,7 +95,7 @@ Addresses written 0x8xxxxxxx are KSEG0 virtual, 0x00xxxxxx physical.
 | Submarine (MINI/SUBMAR.BIN) | FPS Unlock, USA, PAL, International and Japan | | (8.7, 12.5) |
 | Swirl into battle | nothing | | the game's own steps, at stock cadence (4.3) |
 | Movies and movie-backed field scenes | nothing | | (4.4) |
-| Code Optimizations | not for this game | | candidates are in 11 |
+| Code Optimizations | the game's waits passed by the interpreter, every release | | (11) |
 | Unlocked FPS Type | Real for the field at 60 (59.83, 60); every other group and rate is Interpolated | 3d1fb157, c9a4043f | `ff_real.c`; design in 13 |
 | PAL (SCES-00867, 10867, 20867) | FPS Unlock for the field, the battle, the world map and the six minigames; Fast I/O; Expansion RAM Enhancements | 7e903e98, 50c6b9ad, 8dbcd36e, 9112fc27 | (12) |
 | Japan (SLPS-00700, 00701, 00702) | FPS Unlock for the field, the battle, the world map and the six minigames (Interpolated); Fast I/O; Expansion RAM Enhancements | | (12.3, 12.5) |
@@ -1637,11 +1637,30 @@ All callgrind instruction counts (verified, one run each).
 
 ## 11. Waste and Code Optimizations
 
-The idea: the game spends most of its console time waiting; a Code
-Optimizations option could idle the CPU at a wait's back edge, which makes
-no difference to the game when the wait is exact. None of it is in the
-tree for FF7 (idle sites were taken out with the floors). The audit's
-numbers (estimates by profile, not applied):
+The option "Code Optimizations" (on by default, every release) lists
+the game's waits the interpreter passes the turns of (cpu.c, "Polling
+loops"; patch_manager_loop_t): libetc's VSync(), its wait for the count
+of vertical blanks (0x8003D04C on the American disc, 0x8003CF18 PAL,
+0x8003CE84 International, 0x8003CDFC Japan), and the battle's and the
+world map's two waits for a halfword an interrupt's callback changes
+(0x800B3190; 0x800A0EA0 and 0x800A0F90 on the American disc), each
+release's at its own address with its own words. FPS Unlock lists the
+same set, so with both on it is there once. The dynamic recompiler runs
+the loops as ever.
+
+Checked on the interpreter, on against off at the same console time
+(the field, the first battle, the world map on the American disc, at
+FPS Unlock off and 120; a battle on each other release): the RAM, the
+picture and the RAM hash of the twelve fields after the same. The polling-loop lane
+(tools/patch_manager/run.sh, `wait`) runs each release's VSync() loop
+against turns passed. Host time over 600 frames: about 14 % less in the
+field, 18 % in a battle, 15 % on the world map. A state taken with FPS
+Unlock on carries the DMA's clocks owed at the run's end; loaded with
+every patch off (no patch in) they are not paid, so such a state goes
+on otherwise than with any patch in: states need the same settings on
+both sides.
+
+The audit's numbers (estimates by profile, before the option):
 
 - the library VSync busy wait: 29.6 % of a field draw frame, 88 % of a
   world idle frame, 80 % of a battle menu-only frame;
@@ -2013,7 +2032,7 @@ Interpolated.
 | Real mode | the field at 60 only; the rest design only |
 | Savestates with the GPU thread race | fixed by b7ff2f27; later gates owed |
 | Movie counter plus or minus 1 jitter | floor era; unverified now |
-| Code Optimizations for FF7 | not implemented |
+| Code Optimizations for FF7 | the waits (11); B, C, E of 11 not done |
 
 ## 15. History: designs tried and left
 

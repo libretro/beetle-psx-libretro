@@ -23,6 +23,10 @@
    "while a race loads, where the game does not wait.")
 #define CO_INFO_BURNING_ROAD CO_INFO_WAITS( \
    "The saving is in the menus; races wait on a timer instead.")
+/* (its numbers the host's time over 600 frames of each scene) */
+#define CO_INFO_SCUS94163 CO_INFO_WAITS( \
+   "Emulation work saved: about 14% in the field, 18% in a battle, 15% " \
+   "on the world map.")
 #define CO_INFO_SLUS00214 CO_INFO_WAITS( \
    "Emulation work saved: about 9% in a race, 12% in the loading game, " \
    "20% on the title screen.")
@@ -1345,6 +1349,130 @@ static const patch_manager_value_t scus94163_fps_values_pal[] = {
    {"120",    "100fps",          4, 0,   100000, 0, 0, 2, 1}
 };
 
+/* Code Optimizations. The waits the interpreter passes the turns of
+ * (patch_manager_loop_t): libetc's VSync(), its wait for the count of
+ * vertical blanks, given up after its turns; and the battle's and the
+ * world map's waits for a halfword an interrupt's callback changes. Each
+ * release has them at its own addresses, with its own words */
+#define FF_VSYNC_LOOP(printf_, a1, a2, back, vcount) \
+   0x8FA20010u, 0x00000000u, 0x2442FFFFu, 0xAFA20010u, 0x8FA20010u, \
+   0x00000000u, 0x1443000Cu, 0x00000000u, 0x3C048001u, 0x248405A8u, \
+   printf_, 0x00000000u, a1, 0x00002021u, 0x34040003u, a2, 0x00002821u, \
+   back, 0x00000000u, 0x3C028005u, vcount, 0x00000000u, 0x0044102Au, \
+   0x1440FFE8u, 0x00000000u
+#define FF_FLAG_LOOP(flag, slot) \
+   0x3C028009u, flag, 0x00000000u, 0x1440FFFCu, slot
+
+static const uint32_t scus94163_loop_vsync[] = {
+   FF_VSYNC_LOOP(0x0C010B52u, 0x0C010AE8u, 0x0C010AECu, 0x0800F42Cu,
+         0x8C421568u)
+};
+static const uint32_t scus94163_loop_battle[] = {
+   FF_FLAG_LOOP(0x94425DD4u, 0x00000000u)
+};
+static const uint32_t scus94163_loop_world1[] = {
+   FF_FLAG_LOOP(0x94425DD4u, 0x3C108011u)
+};
+static const uint32_t scus94163_loop_world2[] = {
+   FF_FLAG_LOOP(0x94425DD4u, 0x3C128013u)
+};
+static const patch_manager_loop_t scus94163_loops[] = {
+   {0x8003D04Cu, scus94163_loop_vsync, COUNT(scus94163_loop_vsync)},
+   {0x800B3190u, scus94163_loop_battle, COUNT(scus94163_loop_battle)},
+   {0x800A0EA0u, scus94163_loop_world1, COUNT(scus94163_loop_world1)},
+   {0x800A0F90u, scus94163_loop_world2, COUNT(scus94163_loop_world2)}
+};
+
+static const uint32_t sces00867_loop_vsync[] = {
+   FF_VSYNC_LOOP(0x0C010B0Fu, 0x0C010AA5u, 0x0C010AA9u, 0x0800F3DFu,
+         0x8C421434u)
+};
+static const uint32_t sces00867_loop_battle[] = {
+   FF_FLAG_LOOP(0x94425CA8u, 0x00000000u)
+};
+static const uint32_t sces00867_loop_world2[] = {
+   FF_FLAG_LOOP(0x94425CA8u, 0x3C128013u)
+};
+static const patch_manager_loop_t sces00867_loops[] = {
+   {0x8003CF18u, sces00867_loop_vsync, COUNT(sces00867_loop_vsync)},
+   {0x800B3190u, sces00867_loop_battle, COUNT(sces00867_loop_battle)},
+   /* the first world wait's delay slot a nop: the battle's words */
+   {0x800A0E90u, sces00867_loop_battle, COUNT(sces00867_loop_battle)},
+   {0x800A0F84u, sces00867_loop_world2, COUNT(sces00867_loop_world2)}
+};
+
+static const uint32_t slps00700_loop_vsync[] = {
+   FF_VSYNC_LOOP(0x0C010ABAu, 0x0C010A50u, 0x0C010A54u, 0x0800F398u,
+         0x8C421330u)
+};
+static const uint32_t slps00700_loop_battle[] = {
+   FF_FLAG_LOOP(0x9442456Cu, 0x00000000u)
+};
+static const uint32_t slps00700_loop_world1[] = {
+   FF_FLAG_LOOP(0x9442456Cu, 0x3C108011u)
+};
+static const uint32_t slps00700_loop_world2[] = {
+   FF_FLAG_LOOP(0x9442456Cu, 0x3C128013u)
+};
+static const patch_manager_loop_t slps00700_loops[] = {
+   {0x8003CDFCu, slps00700_loop_vsync, COUNT(slps00700_loop_vsync)},
+   {0x800B397Cu, slps00700_loop_battle, COUNT(slps00700_loop_battle)},
+   {0x800A0E9Cu, slps00700_loop_world1, COUNT(slps00700_loop_world1)},
+   {0x800A0F8Cu, slps00700_loop_world2, COUNT(slps00700_loop_world2)}
+};
+
+static const uint32_t slps01057_loop_vsync[] = {
+   FF_VSYNC_LOOP(0x0C010AE0u, 0x0C010A76u, 0x0C010A7Au, 0x0800F3BAu,
+         0x8C4213B8u)
+};
+static const uint32_t slps01057_loop_battle[] = {
+   FF_FLAG_LOOP(0x9442542Cu, 0x00000000u)
+};
+static const uint32_t slps01057_loop_world1[] = {
+   FF_FLAG_LOOP(0x9442542Cu, 0x3C108011u)
+};
+static const uint32_t slps01057_loop_world2[] = {
+   FF_FLAG_LOOP(0x9442542Cu, 0x3C128013u)
+};
+static const patch_manager_loop_t slps01057_loops[] = {
+   {0x8003CE84u, slps01057_loop_vsync, COUNT(slps01057_loop_vsync)},
+   {0x800B3190u, slps01057_loop_battle, COUNT(slps01057_loop_battle)},
+   {0x800A0EA0u, slps01057_loop_world1, COUNT(slps01057_loop_world1)},
+   {0x800A0F90u, slps01057_loop_world2, COUNT(slps01057_loop_world2)}
+};
+
+#define FF_SHARED(name, loops) \
+   static const patch_manager_shared_t name##_waits = { \
+      loops, COUNT(loops) \
+   }; \
+   static const patch_manager_shared_t *const name##_shared[] = { \
+      &name##_waits \
+   };
+FF_SHARED(scus94163, scus94163_loops)
+FF_SHARED(sces00867, sces00867_loops)
+FF_SHARED(slps00700, slps00700_loops)
+FF_SHARED(slps01057, slps01057_loops)
+
+#define FF_OPT_PATCH(shared) \
+   { \
+      BEETLE_OPT(patch_scus94163_opt), \
+      "Code Optimizations", \
+      CO_INFO_SCUS94163, \
+      pm_on_values, \
+      NULL, \
+      NULL, \
+      0, 0, 0, \
+      NULL, 0, \
+      0, 0, \
+      COUNT(pm_on_values), \
+      0, \
+      NULL, 0, 0, \
+      0, NULL, 0, \
+      "enabled", \
+      shared, \
+      COUNT(shared) \
+   }
+
 static const patch_manager_patch_t scus94163_patches[] = {
    {
       BEETLE_OPT(patch_scus94163_fps),
@@ -1365,12 +1493,13 @@ static const patch_manager_patch_t scus94163_patches[] = {
       NULL, 0, 0,
       PATCH_MANAGER_STOCK_TIME | PATCH_MANAGER_FPS_TYPE,
       NULL, 0,
-      NULL, NULL, 0,
+      NULL, scus94163_shared, COUNT(scus94163_shared),
       FF_GROUPS,
       FF_KERNEL_READY
    },
    FF_FASTIO_PATCH(scus94163_xram_writes, ff_xram_code, ff_fio_groups),
-   FF_XRAM_PATCH
+   FF_XRAM_PATCH,
+   FF_OPT_PATCH(scus94163_shared)
 };
 
 /* A PAL disc: the same option, for the modules done so far (the roller
@@ -1395,12 +1524,13 @@ static const patch_manager_patch_t scus94163_pal_patches[] = {
       NULL, 0, 0,
       PATCH_MANAGER_STOCK_TIME,
       NULL, 0,
-      NULL, NULL, 0,
+      NULL, sces00867_shared, COUNT(sces00867_shared),
       scus94163_pal_fps_groups, COUNT(scus94163_pal_fps_groups),
       {0x80051434u, 0xFFFFFFFFu}
    },
    FF_FASTIO_PATCH(sces00867_xram_writes, ff_xram_pal_code, ff_fio_groups),
-   FF_XRAM_PATCH
+   FF_XRAM_PATCH,
+   FF_OPT_PATCH(sces00867_shared)
 };
 
 /* The Japanese releases: Fast I/O and Expansion RAM Enhancements; FPS
@@ -1427,12 +1557,13 @@ static const patch_manager_patch_t slps00700_patches[] = {
       NULL, 0, 0,
       PATCH_MANAGER_STOCK_TIME,
       NULL, 0,
-      NULL, NULL, 0,
+      NULL, slps00700_shared, COUNT(slps00700_shared),
       slps00700_fps_groups, COUNT(slps00700_fps_groups),
       {0x80051330u, 0xFFFFFFFFu}
    },
    FF_FASTIO_PATCH(slps00700_xram_writes, ff_xram_jp_code, ff_fio_jp_groups),
-   FF_XRAM_PATCH
+   FF_XRAM_PATCH,
+   FF_OPT_PATCH(slps00700_shared)
 };
 static const patch_manager_patch_t slps01057_patches[] = {
    {
@@ -1454,12 +1585,13 @@ static const patch_manager_patch_t slps01057_patches[] = {
       NULL, 0, 0,
       PATCH_MANAGER_STOCK_TIME,
       NULL, 0,
-      NULL, NULL, 0,
+      NULL, slps01057_shared, COUNT(slps01057_shared),
       slps01057_fps_groups, COUNT(slps01057_fps_groups),
       {0x800513B8u, 0xFFFFFFFFu}
    },
    FF_FASTIO_PATCH(slps01057_xram_writes, ff_xram_int_code, ff_fio_groups),
-   FF_XRAM_PATCH
+   FF_XRAM_PATCH,
+   FF_OPT_PATCH(slps01057_shared)
 };
 
 /* ---------------------------------------------------------------------- */

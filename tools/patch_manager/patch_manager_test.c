@@ -2998,10 +2998,12 @@ static int wait_test(const char *core_path, const char *serial,
       return 1;
    }
    /* The game's wait for a count of vertical blanks, in the set of a
-    * patch that writes nothing: it takes its turns left from 16(sp),
+    * patch that writes nothing and has no code (nor writes in the parts
+    * of the game that come and go): it takes its turns left from 16(sp),
     * counts them down there, and reads the count it waits for */
    for (n = 0; n < game->num_patches && !loop; n++)
-      for (j = 0; !game->patches[n].num_writes
+      for (j = 0; !game->patches[n].num_writes && !game->patches[n].code
+            && !game->patches[n].num_groups
             && j < game->patches[n].num_shared && !loop; j++)
          for (i = 0; i < game->patches[n].shared[j]->num_loops; i++)
          {
