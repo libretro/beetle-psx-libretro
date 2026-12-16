@@ -3476,6 +3476,84 @@ static void keep_test(struct core *c)
    write_bios(idle_loop, sizeof(idle_loop) / sizeof(idle_loop[0]));
 }
 
+/* Free work drawn while the game is half way through a quad
+ * (tools/patch_manager/lane_quad_test.S): the game's quad is finished
+ * from its own vertices, the free work's quad drawn too and nothing
+ * between them, inline and on the GPU thread alike */
+static const uint32_t lane_quad_program[] = {
+   0x3C081F80u, 0x3C0A8000u, 0xAD001074u, 0xAD001814u, 0x3C02E100u, 0x34420400u,
+   0xAD021810u, 0x3C02E300u, 0xAD021810u, 0x3C02E407u, 0x3442FFFFu, 0xAD021810u,
+   0x3C02E500u, 0xAD021810u, 0x3C02E600u, 0xAD021810u, 0x3C020200u, 0xAD021810u,
+   0xAD001810u, 0x3C020040u, 0x34420100u, 0xAD021810u, 0x8D420400u, 0x00000000u,
+   0x1040FFFDu, 0x00000000u, 0x3C033800u, 0x346300FFu, 0xAD031810u, 0xAD001810u,
+   0x340300FFu, 0xAD031810u, 0x34020020u, 0xAD021810u, 0xAD031810u, 0x3C020020u,
+   0xAD021810u, 0x34040FA0u, 0x1480FFFFu, 0x2484FFFFu, 0x34020001u, 0xAD022068u,
+   0x3C033800u, 0x3463FF00u, 0xAD031810u, 0x34020080u, 0xAD021810u, 0x3403FF00u,
+   0xAD031810u, 0x340200A0u, 0xAD021810u, 0xAD031810u, 0x3C020020u, 0x34420080u,
+   0xAD021810u, 0xAD031810u, 0x3C020020u, 0x344200A0u, 0xAD021810u, 0xAD002068u,
+   0x340300FFu, 0xAD031810u, 0x3C020020u, 0x34420020u, 0xAD021810u, 0x34040FA0u,
+   0x1480FFFFu, 0x2484FFFFu, 0x3C05001Cu, 0x0FF00054u, 0x34A5001Cu, 0xAD420500u,
+   0x3C050018u, 0x0FF00054u, 0x34A50064u, 0xAD420504u, 0x3C05000Au, 0x0FF00054u,
+   0x34A50096u, 0xAD420508u, 0x34020001u, 0xAD420418u, 0x1000FFFFu, 0x00000000u,
+   0x3C020100u, 0xAD021810u, 0x3C02C000u, 0xAD021810u, 0xAD051810u, 0x3C020001u,
+   0x34420002u, 0xAD021810u, 0x8D021810u, 0x03E00008u, 0x3042FFFFu, 0x00000000u,
+};
+
+static int lane_quad_run(struct core *c, const char *thread, uint32_t *res)
+{
+   const char *key = extra_key, *value = extra_value;
+   uint8_t *ram;
+   unsigned i;
+   int ok;
+
+   extra_key   = OPT_GPU_THREAD;
+   extra_value = thread;
+   opt_value   = lane_on;
+   ok          = load(c, "pm_patched.cue");
+   extra_key   = key;
+   extra_value = value;
+   if (!ok)
+      return 0;
+   ram = (uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   if (!ram)
+   {
+      unload(c);
+      return 0;
+   }
+   c->run();
+   wr32(ram, 0x400, 1);
+   for (i = 0; i < 10 && !rd32(ram, 0x418); i++)
+      c->run();
+   for (i = 0; i < 3; i++)
+      res[i] = rd32(ram, 0x500 + 4 * i);
+   ok = rd32(ram, 0x418) == 1;
+   unload(c);
+   return ok;
+}
+
+static void lane_quad_test(struct core *c)
+{
+   static const char *const threads[] = { "disabled", "2" };
+   uint32_t res[3];
+   unsigned i;
+
+   write_bios(lane_quad_program,
+         sizeof(lane_quad_program) / sizeof(lane_quad_program[0]));
+   for (i = 0; i < 2; i++)
+   {
+      int ok = lane_quad_run(c, threads[i], res);
+      if (getenv("PM_VERBOSE"))
+         printf("  quad, GPU thread %s: %04x %04x %04x\n", threads[i],
+               (unsigned)res[0], (unsigned)res[1], (unsigned)res[2]);
+      check(ok && res[0] == 0x001Fu,
+            "a quad half way through free work is finished from its own"
+            " vertices");
+      check(ok && res[1] == 0, "nothing is drawn between the two quads");
+      check(ok && res[2] == 0x03E0u, "the free work's quad is drawn");
+   }
+   write_bios(idle_loop, sizeof(idle_loop) / sizeof(idle_loop[0]));
+}
+
 /* Wait for the host to open the section, report that it is open, then
  * wait for permission to close it. Read the restored word as the guest. */
 static const uint32_t cheat_section_program[] = {
@@ -4276,6 +4354,7 @@ static int free_mode(const char *core_path, const char *serial,
    free_load_test(&c, game);
    gpu_free_test(&c, game);
    keep_test(&c);
+   lane_quad_test(&c);
    nest_test(&c);
    section_test(&c, dynarec);
    fault_test(&c, dynarec);

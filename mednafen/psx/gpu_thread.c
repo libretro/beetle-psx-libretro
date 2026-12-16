@@ -79,8 +79,12 @@ enum
    GPU_REC_CMDOV,    /* as GPU_REC_CMD, drawn into the picture overlay  */
    GPU_REC_FBWRITEOV,/* transfer words, into the picture overlay        */
    GPU_REC_OVBEGIN,  /* a picture starts: the overlay has no tile       */
-   GPU_REC_OVCAPTURE /* [dst] [dst pitch] [x | y << 16] [w | h << 16]:
+   GPU_REC_OVCAPTURE,/* [dst] [dst pitch] [x | y << 16] [w | h << 16]:
                       * the picture into its slot                        */
+   GPU_REC_LANE      /* [free | dropped << 1]: the emulation thread
+                      * changed lanes (gpu_lane_set): the drawing state
+                      * a lane's commands go on from, and the caches,
+                      * changed with it                                  */
 };
 #define GPU_REC(type, len) ((uint32_t)(type) | ((uint32_t)(len) << 8))
 
@@ -193,6 +197,57 @@ static void gpu_back_cmd(PS_GPU *g, uint32_t *p)
    gpu_run_command(g, cc, cont, p + 1);
 }
 
+/* Each lane's other lane: as gpu_lane_set keeps it aside on the
+ * emulation thread, so a quad or a line the game's commands are half way
+ * through goes on from its own vertices after the free work, and the
+ * game's caches are its own again */
+static struct
+{
+   gpu_lane_t l;
+   uint16_t   clut[256];
+   uint32_t   clut_vb;
+   uint32_t   tc_timing[256];
+   uint32_t   timing_line;
+   bool       tc_invalidated;
+   uint8_t    tc[sizeof(GPU.TexCache)];
+} gpu_back_lane[GPU_LANES_MAX];
+
+static void gpu_back_lane_set(PS_GPU *g, uint32_t v)
+{
+   const unsigned k = (unsigned)(g - GPU_L) < GPU_LANES_MAX
+      ? (unsigned)(g - GPU_L) : 0;
+   gpu_lane_t t;
+
+   if (v & 1)
+   {
+      memcpy(gpu_back_lane[k].clut, g->CLUT_Cache, sizeof(g->CLUT_Cache));
+      gpu_back_lane[k].clut_vb        = g->CLUT_Cache_VB;
+      memcpy(gpu_back_lane[k].tc, g->TexCache, sizeof(g->TexCache));
+      memcpy(gpu_back_lane[k].tc_timing, g->TexCacheTimingTag,
+            sizeof(g->TexCacheTimingTag));
+      gpu_back_lane[k].timing_line    = g->last_timing_line;
+      gpu_back_lane[k].tc_invalidated = g->tc_invalidated;
+   }
+   else if (v & 2)
+      /* the free lane's command left half way is dropped */
+      g->InCmd = INCMD_NONE;
+   gpu_lane_take(g, &t);
+   gpu_lane_give(g, &gpu_back_lane[k].l);
+   gpu_back_lane[k].l = t;
+   if (!(v & 1))
+   {
+      memcpy(g->CLUT_Cache, gpu_back_lane[k].clut, sizeof(g->CLUT_Cache));
+      g->CLUT_Cache_VB    = gpu_back_lane[k].clut_vb;
+      memcpy(g->TexCache, gpu_back_lane[k].tc, sizeof(g->TexCache));
+      memcpy(g->TexCacheTimingTag, gpu_back_lane[k].tc_timing,
+            sizeof(g->TexCacheTimingTag));
+      g->last_timing_line = gpu_back_lane[k].timing_line;
+      g->tc_invalidated   = gpu_back_lane[k].tc_invalidated;
+      g->last_tex_line    = ~0U;
+      g->last_tex_c       = NULL;
+   }
+}
+
 /* A Patch Manager picture's records, kept out of gpu_back_run: only a
  * disc with patches sends them. */
 #if defined(__GNUC__)
@@ -252,6 +307,8 @@ static void gpu_back_picture(PS_GPU *g, const uint32_t *rec)
          gpu_ov_capture(g, (uint16_t *)gpu_get_ptr(p), p[2], p[3] & 0xFFFF,
                p[3] >> 16, p[4] & 0xFFFF, p[4] >> 16);
    }
+   else if ((rec[0] & 0xFF) == GPU_REC_LANE)
+      gpu_back_lane_set(g, p[0]);
 }
 
 /* One record on lane g: every lane follows every record's state, and
@@ -938,6 +995,14 @@ static void gpu_thread_picture(const MDFN_Surface *surface,
    gpu_ring_commit(13);
 }
 
+static void gpu_thread_lane(bool free, bool dropped)
+{
+   uint32_t *rec = gpu_ring_reserve(2);
+   rec[0] = GPU_REC(GPU_REC_LANE, 1);
+   rec[1] = (free ? 1u : 0u) | (dropped ? 2u : 0u);
+   gpu_ring_commit(2);
+}
+
 /* A picture's records (gpu_back_picture) */
 static void gpu_thread_ov_begin(void)
 {
@@ -1014,6 +1079,15 @@ static void gpu_back_push(void)
       g->last_tex_line = ~0U;
       g->last_tex_c    = NULL;
       g->pgxp_side     = NULL;
+      /* the other lane as the emulation thread keeps it */
+      gpu_back_lane[k].l              = gpu_lane_kept;
+      memcpy(gpu_back_lane[k].clut, gpu_lane_clut, sizeof(gpu_lane_clut));
+      gpu_back_lane[k].clut_vb        = gpu_lane_clut_vb;
+      memcpy(gpu_back_lane[k].tc, gpu_lane_tc, sizeof(gpu_lane_tc));
+      memcpy(gpu_back_lane[k].tc_timing, gpu_lane_tc_timing,
+            sizeof(gpu_lane_tc_timing));
+      gpu_back_lane[k].timing_line    = gpu_lane_timing_line;
+      gpu_back_lane[k].tc_invalidated = gpu_lane_tc_invalidated;
    }
    /* The cache the lanes start from may hold lines VRAM no longer
     * matches: lane 0 draws alone until it is next invalidated, as after
@@ -1215,6 +1289,7 @@ static INLINE void gpu_thread_fbwrite_begin(uint32_t words) { }
 static INLINE const uint16_t *gpu_thread_fbwrite_lend(void) { return NULL; }
 static INLINE void gpu_thread_fbwrite_end(void) { }
 static INLINE void gpu_thread_gp1(uint32_t v) { }
+static INLINE void gpu_thread_lane(bool free, bool dropped) { }
 static INLINE void gpu_thread_scanout(const MDFN_Surface *surface,
       int32_t dest_line, uint32_t y, bool rgb24, bool skip_margin,
       int32_t udx_start, int32_t udx_end, uint32_t udmw, int32_t ufb_x) { }

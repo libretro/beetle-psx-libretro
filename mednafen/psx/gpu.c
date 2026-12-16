@@ -88,6 +88,7 @@ static void      gpu_thread_fbwrite_begin(uint32_t words);
 static const uint16_t *gpu_thread_fbwrite_lend(void);
 static void      gpu_thread_fbwrite_end(void);
 static void      gpu_thread_gp1(uint32_t v);
+static void      gpu_thread_lane(bool free, bool dropped);
 static void      gpu_thread_scanout(const MDFN_Surface *surface,
       int32_t dest_line, uint32_t y, bool rgb24, bool skip_margin,
       int32_t udx_start, int32_t udx_end, uint32_t udmw, int32_t ufb_x);
@@ -1838,73 +1839,74 @@ static uint32_t   gpu_lane_env[6];
 /* A free lane is never short of drawing time */
 #define GPU_FREE_TIME 0x40000000
 
-static void gpu_lane_take(gpu_lane_t *l)
+/* The lane's state in g (all but the FIFO, the emulation thread's) */
+static void gpu_lane_take(const PS_GPU *g, gpu_lane_t *l)
 {
-   l->fifo = GPU_BlitterFIFO;
-   l->fifo_patch = gpu_fifo_patch;
-   memcpy(l->InQuad_F3Vertices, GPU.InQuad_F3Vertices,
+   memcpy(l->InQuad_F3Vertices, g->InQuad_F3Vertices,
          sizeof(l->InQuad_F3Vertices));
-   l->InPLine_PrevPoint = GPU.InPLine_PrevPoint;
-   l->InQuad_clut       = GPU.InQuad_clut;
-   l->killQuadPart      = GPU.killQuadPart;
-   l->FBRW_X            = GPU.FBRW_X;
-   l->FBRW_Y            = GPU.FBRW_Y;
-   l->FBRW_W            = GPU.FBRW_W;
-   l->FBRW_H            = GPU.FBRW_H;
-   l->FBRW_CurY         = GPU.FBRW_CurY;
-   l->FBRW_CurX         = GPU.FBRW_CurX;
-   l->DMAControl        = GPU.DMAControl;
-   l->DataReadBuffer    = GPU.DataReadBuffer;
-   l->DataReadBufferEx  = GPU.DataReadBufferEx;
-   l->DrawTimeAvail     = GPU.DrawTimeAvail;
-   l->off_u             = GPU.off_u;
-   l->off_v             = GPU.off_v;
-   l->min_u             = GPU.min_u;
-   l->min_v             = GPU.min_v;
-   l->max_u             = GPU.max_u;
-   l->max_v             = GPU.max_v;
-   l->InQuad_invalidW   = GPU.InQuad_invalidW;
-   l->may_be_2d         = GPU.may_be_2d;
-   l->InCmd             = GPU.InCmd;
-   l->InCmd_CC          = GPU.InCmd_CC;
+   l->InPLine_PrevPoint = g->InPLine_PrevPoint;
+   l->InQuad_clut       = g->InQuad_clut;
+   l->killQuadPart      = g->killQuadPart;
+   l->FBRW_X            = g->FBRW_X;
+   l->FBRW_Y            = g->FBRW_Y;
+   l->FBRW_W            = g->FBRW_W;
+   l->FBRW_H            = g->FBRW_H;
+   l->FBRW_CurY         = g->FBRW_CurY;
+   l->FBRW_CurX         = g->FBRW_CurX;
+   l->DMAControl        = g->DMAControl;
+   l->DataReadBuffer    = g->DataReadBuffer;
+   l->DataReadBufferEx  = g->DataReadBufferEx;
+   l->DrawTimeAvail     = g->DrawTimeAvail;
+   l->off_u             = g->off_u;
+   l->off_v             = g->off_v;
+   l->min_u             = g->min_u;
+   l->min_v             = g->min_v;
+   l->max_u             = g->max_u;
+   l->max_v             = g->max_v;
+   l->InQuad_invalidW   = g->InQuad_invalidW;
+   l->may_be_2d         = g->may_be_2d;
+   l->InCmd             = g->InCmd;
+   l->InCmd_CC          = g->InCmd_CC;
 }
 
-static void gpu_lane_give(const gpu_lane_t *l)
+static void gpu_lane_give(PS_GPU *g, const gpu_lane_t *l)
 {
-   GPU_BlitterFIFO = l->fifo;
-   gpu_fifo_patch  = l->fifo_patch;
-   memcpy(GPU.InQuad_F3Vertices, l->InQuad_F3Vertices,
+   memcpy(g->InQuad_F3Vertices, l->InQuad_F3Vertices,
          sizeof(l->InQuad_F3Vertices));
-   GPU.InPLine_PrevPoint = l->InPLine_PrevPoint;
-   GPU.InQuad_clut       = l->InQuad_clut;
-   GPU.killQuadPart      = l->killQuadPart;
-   GPU.FBRW_X            = l->FBRW_X;
-   GPU.FBRW_Y            = l->FBRW_Y;
-   GPU.FBRW_W            = l->FBRW_W;
-   GPU.FBRW_H            = l->FBRW_H;
-   GPU.FBRW_CurY         = l->FBRW_CurY;
-   GPU.FBRW_CurX         = l->FBRW_CurX;
-   GPU.DMAControl        = l->DMAControl;
-   GPU.DataReadBuffer    = l->DataReadBuffer;
-   GPU.DataReadBufferEx  = l->DataReadBufferEx;
-   GPU.DrawTimeAvail     = l->DrawTimeAvail;
-   GPU.off_u             = l->off_u;
-   GPU.off_v             = l->off_v;
-   GPU.min_u             = l->min_u;
-   GPU.min_v             = l->min_v;
-   GPU.max_u             = l->max_u;
-   GPU.max_v             = l->max_v;
-   GPU.InQuad_invalidW   = l->InQuad_invalidW;
-   GPU.may_be_2d         = l->may_be_2d;
-   GPU.InCmd             = l->InCmd;
-   GPU.InCmd_CC          = l->InCmd_CC;
+   g->InPLine_PrevPoint = l->InPLine_PrevPoint;
+   g->InQuad_clut       = l->InQuad_clut;
+   g->killQuadPart      = l->killQuadPart;
+   g->FBRW_X            = l->FBRW_X;
+   g->FBRW_Y            = l->FBRW_Y;
+   g->FBRW_W            = l->FBRW_W;
+   g->FBRW_H            = l->FBRW_H;
+   g->FBRW_CurY         = l->FBRW_CurY;
+   g->FBRW_CurX         = l->FBRW_CurX;
+   g->DMAControl        = l->DMAControl;
+   g->DataReadBuffer    = l->DataReadBuffer;
+   g->DataReadBufferEx  = l->DataReadBufferEx;
+   g->DrawTimeAvail     = l->DrawTimeAvail;
+   g->off_u             = l->off_u;
+   g->off_v             = l->off_v;
+   g->min_u             = l->min_u;
+   g->min_v             = l->min_v;
+   g->max_u             = l->max_u;
+   g->max_v             = l->max_v;
+   g->InQuad_invalidW   = l->InQuad_invalidW;
+   g->may_be_2d         = l->may_be_2d;
+   g->InCmd             = l->InCmd;
+   g->InCmd_CC          = l->InCmd_CC;
 }
 
 static void gpu_lane_swap(void)
 {
    gpu_lane_t t;
-   gpu_lane_take(&t);
-   gpu_lane_give(&gpu_lane_kept);
+   gpu_lane_take(&GPU, &t);
+   t.fifo       = GPU_BlitterFIFO;
+   t.fifo_patch = gpu_fifo_patch;
+   gpu_lane_give(&GPU, &gpu_lane_kept);
+   GPU_BlitterFIFO = gpu_lane_kept.fifo;
+   gpu_fifo_patch  = gpu_lane_kept.fifo_patch;
    gpu_lane_kept = t;
    PGXP_SwapFIFO();
 }
@@ -1939,6 +1941,8 @@ static bool gpu_lane_game_busy(void)
 
 static void gpu_lane_set(bool free)
 {
+   bool dropped = false;
+
    if (MDFN_LIKELY(free == gpu_lane_free))
       return;
    if (free)
@@ -1955,6 +1959,8 @@ static void gpu_lane_set(bool free)
       gpu_lane_tc_invalidated = GPU.tc_invalidated;
       gpu_lane_env_get(gpu_lane_env);
       gpu_lane_swap();
+      if (GPU.role == GPU_ROLE_FRONT)
+         gpu_thread_lane(true, false);
       gpu_lane_free     = true;
       GPU.DrawTimeAvail = GPU_FREE_TIME;
       return;
@@ -1978,6 +1984,7 @@ static void gpu_lane_set(bool free)
       {
          FastFIFO_Flush(&GPU_BlitterFIFO);
          GPU.InCmd         = INCMD_NONE;
+         dropped           = true;
          GPU.DrawTimeAvail = GPU_FREE_TIME;
          for (i = 0; i < 6; i++)
          {
@@ -1987,6 +1994,8 @@ static void gpu_lane_set(bool free)
       }
    }
    gpu_lane_swap();
+   if (GPU.role == GPU_ROLE_FRONT)
+      gpu_thread_lane(false, dropped);
    gpu_lane_free = false;
    memcpy(GPU.CLUT_Cache, gpu_lane_clut, sizeof(gpu_lane_clut));
    GPU.CLUT_Cache_VB = gpu_lane_clut_vb;
