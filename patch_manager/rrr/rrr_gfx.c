@@ -96,6 +96,13 @@ typedef unsigned char u8;
 #define FAN_MAX     320
 #define MORE_MAX    256
 #define CELLS_MAX   (LIST_SIZE + MORE_MAX)
+/* The same, as struct rrr_gfx_wide has them: the game's fan at twice its
+ * distance reaches 22 cells (its furthest is 10.6 out, and the cells
+ * about it one more), which REACH cut short at 14 */
+#define WIDE_REACH  22
+#define WIDE_FAN    600
+#define WIDE_MORE   512
+#define WIDE_CELLS  (LIST_SIZE + WIDE_MORE)
 /* The blocks whose reach is kept, and the unit it is kept in */
 #define RAD_MAX     512
 #define RAD_UNIT    512
@@ -161,6 +168,25 @@ struct rrr_gfx
    u8 rad[RAD_MAX];
 };
 extern struct rrr_gfx rrr_gfx;
+/* The fan, the cells taken from it and the lists of what is drawn, as far
+ * as the game's fan reaches at twice its distance: in patch memory of
+ * their own (rrr_gfx.ld), there being no room for them in struct
+ * rrr_gfx, whose own (count, cell, cand, list, half, rel) are an earlier
+ * version's and kept where they are for its savestates */
+struct rrr_gfx_wide
+{
+   u32 count[16];
+   s8 cell[16][WIDE_FAN][2];
+   s16 cand[WIDE_FAN][2];
+   s32 list[WIDE_MORE * 4];
+   s32 half[WIDE_CELLS * 4];
+   s32 rel[WIDE_CELLS * 3];
+};
+extern struct rrr_gfx_wide rrr_gfx_wide;
+typedef char rrr_gfx_wide_fits[sizeof(struct rrr_gfx_wide) <= 0xf000 ? 1 : -1];
+/* rrr_gfx.made once the fan is made in rrr_gfx_wide; 1 was an earlier
+ * version's, made in struct rrr_gfx */
+#define WIDE_MADE   2
 /* rrr_gfx.ld puts rrr_gfx_far 12 bytes in, and the code after 0x8000 */
 typedef char rrr_gfx_far_where[offsetof(struct rrr_gfx, far) == 12 ? 1 : -1];
 /* and rrr_gfx_lod_open (rrr_gfx_cull.S) in its last word */
@@ -171,11 +197,12 @@ static void rrr_gfx_make_fan(void)
    u32 d, i, j;
    for (d = 0; d < 16; d++)
    {
-      /* the cells taken, a bit each (x and y offset by REACH) */
-      u32 taken[2 * REACH + 1];
+      /* the cells taken, a bit each (x and y offset by WIDE_REACH), two
+       * words a row */
+      u32 taken[2 * WIDE_REACH + 1][2];
       u32 n = 0;
-      for (i = 0; i < 2 * REACH + 1; i++)
-         taken[i] = 0;
+      for (i = 0; i < 2 * WIDE_REACH + 1; i++)
+         taken[i][0] = taken[i][1] = 0;
       for (i = 0; i < 64; i++)
       {
          s32 dx = FAN[d * 128 + i * 2];
@@ -184,13 +211,17 @@ static void rrr_gfx_make_fan(void)
          {
             s32 x = 2 * dx + (s32)(j % 3) - 1;
             s32 y = 2 * dy + (s32)(j / 3) - 1;
-            if (x < -REACH || x > REACH || y < -REACH || y > REACH)
+            u32 bx, *row;
+            if (x < -WIDE_REACH || x > WIDE_REACH || y < -WIDE_REACH
+                  || y > WIDE_REACH)
                continue;
-            if (!(taken[y + REACH] & (1u << (x + REACH))) && n < FAN_MAX)
+            bx  = (u32)(x + WIDE_REACH);
+            row = taken[y + WIDE_REACH];
+            if (!(row[bx >> 5] & (1u << (bx & 31))) && n < WIDE_FAN)
             {
-               taken[y + REACH] |= 1u << (x + REACH);
-               rrr_gfx.cell[d][n][0] = (s8)x;
-               rrr_gfx.cell[d][n][1] = (s8)y;
+               row[bx >> 5] |= 1u << (bx & 31);
+               rrr_gfx_wide.cell[d][n][0] = (s8)x;
+               rrr_gfx_wide.cell[d][n][1] = (s8)y;
                n++;
             }
          }
@@ -198,24 +229,26 @@ static void rrr_gfx_make_fan(void)
       /* nearest first */
       for (i = 1; i < n; i++)
       {
-         s8 cx = rrr_gfx.cell[d][i][0];
-         s8 cy = rrr_gfx.cell[d][i][1];
+         s8 cx = rrr_gfx_wide.cell[d][i][0];
+         s8 cy = rrr_gfx_wide.cell[d][i][1];
          s32 r = cx * cx + cy * cy;
          for (j = i; j > 0; j--)
          {
-            s32 px = rrr_gfx.cell[d][j - 1][0];
-            s32 py = rrr_gfx.cell[d][j - 1][1];
+            s32 px = rrr_gfx_wide.cell[d][j - 1][0];
+            s32 py = rrr_gfx_wide.cell[d][j - 1][1];
             if (px * px + py * py <= r)
                break;
-            rrr_gfx.cell[d][j][0] = (s8)px;
-            rrr_gfx.cell[d][j][1] = (s8)py;
+            rrr_gfx_wide.cell[d][j][0] = (s8)px;
+            rrr_gfx_wide.cell[d][j][1] = (s8)py;
          }
-         rrr_gfx.cell[d][j][0] = cx;
-         rrr_gfx.cell[d][j][1] = cy;
+         rrr_gfx_wide.cell[d][j][0] = cx;
+         rrr_gfx_wide.cell[d][j][1] = cy;
       }
-      rrr_gfx.count[d] = n;
+      rrr_gfx_wide.count[d] = n;
    }
-   rrr_gfx.made = 1;
+   rrr_gfx.made    = WIDE_MADE;
+   /* the cells taken from the fan come from this one now */
+   rrr_gfx.cand_ok = 0;
 }
 
 static s32 rrr_gfx_near(s32 v)
@@ -257,21 +290,27 @@ static void rrr_gfx_make_cand(const s16 *blocks, s32 cx, s32 cy, u32 d,
 {
    u32 i;
    rrr_gfx.cand_n = 0;
-   for (i = 0; i < rrr_gfx.count[d]; i++)
+   for (i = 0; i < rrr_gfx_wide.count[d]; i++)
    {
-      s32 x = cx + rrr_gfx.cell[d][i][0];
-      s32 y = cy + rrr_gfx.cell[d][i][1];
+      s32 x = cx + rrr_gfx_wide.cell[d][i][0];
+      s32 y = cy + rrr_gfx_wide.cell[d][i][1];
       s32 z, k, ok = CAND_OK;
       if ((u32)x >= 32u || (u32)y >= 32u)
          continue;
       z = rrr_gfx.zmap[y][x];
       if (z != zone)
       {
-         /* the game's test (0x8002de84), reaching further */
+         /* the game's test (0x8002de84), reaching further: as far as
+          * every zone of the course's where the reach is half their
+          * count or more. A zone past the count ('z' in the map, 35: a
+          * cell of none of the course's zones) never passes, as with
+          * the game */
          if (!rrr_gfx.zok[z])
          {
             rrr_gfx.zok[z] = 1;
-            if (zones > 0)
+            if (zones > 0 && z < zones && 2 * reach >= zones)
+               rrr_gfx.zok[z] = 2;
+            else if (zones > 0 && z < zones)
                for (k = 1; k <= reach; k++)
                   if ((z + k) % zones == zone || (zone + k) % zones == z)
                   {
@@ -281,8 +320,8 @@ static void rrr_gfx_make_cand(const s16 *blocks, s32 cx, s32 cy, u32 d,
          }
          ok = rrr_gfx.zok[z] == 2 ? CAND_OK : 0;
       }
-      rrr_gfx.cand[rrr_gfx.cand_n][0] = (s16)(x | (y << 5) | ok);
-      rrr_gfx.cand[rrr_gfx.cand_n][1] = blocks[y * 32 + 30 - x];
+      rrr_gfx_wide.cand[rrr_gfx.cand_n][0] = (s16)(x | (y << 5) | ok);
+      rrr_gfx_wide.cand[rrr_gfx.cand_n][1] = blocks[y * 32 + 30 - x];
       rrr_gfx.cand_n++;
    }
    rrr_gfx.cand_cx     = cx;
@@ -300,12 +339,12 @@ static void rrr_gfx_far_cell(s32 x, s32 y, s32 block, s32 *v)
    v[0] = ((x << 11) - CAM_X) << 2;
    v[1] = -CAM_Y << 2;
    v[2] = ((y << 11) - CAM_Z) << 2;
-   if (rrr_gfx.cells >= CELLS_MAX)
+   if (rrr_gfx.cells >= WIDE_CELLS)
       return;
-   rrr_gfx.rel[3 * rrr_gfx.cells + 0] = v[0];
-   rrr_gfx.rel[3 * rrr_gfx.cells + 1] = v[1];
-   rrr_gfx.rel[3 * rrr_gfx.cells + 2] = v[2];
-   rrr_gfx.half[4 * rrr_gfx.cells + 3] = block;
+   rrr_gfx_wide.rel[3 * rrr_gfx.cells + 0] = v[0];
+   rrr_gfx_wide.rel[3 * rrr_gfx.cells + 1] = v[1];
+   rrr_gfx_wide.rel[3 * rrr_gfx.cells + 2] = v[2];
+   rrr_gfx_wide.half[4 * rrr_gfx.cells + 3] = block;
    rrr_gfx.cells++;
 }
 
@@ -338,7 +377,7 @@ void rrr_gfx_cells(s32 near, s32 far)
    zone   = CellZone(cx, cy);
    zones  = rrr_gfx_zones();
    reach  = (s32)rrr_gfx.reach;
-   if (!rrr_gfx.made)
+   if (rrr_gfx.made != WIDE_MADE)
       rrr_gfx_make_fan();
    rrr_gfx.more  = 0;
    rrr_gfx.cells = 0;
@@ -367,9 +406,9 @@ void rrr_gfx_cells(s32 near, s32 far)
       rrr_gfx_make_cand(blocks, cx, cy, d, zone, zones, reach);
    for (i = 0; i < rrr_gfx.cand_n; i++)
    {
-      s32 c = rrr_gfx.cand[i][0];
+      s32 c = rrr_gfx_wide.cand[i][0];
       s32 x = CAND_X(c), y = CAND_Y(c);
-      s32 block = rrr_gfx.cand[i][1], *e;
+      s32 block = rrr_gfx_wide.cand[i][1], *e;
       if (rrr_gfx.game_rows[y] & (1u << x))
       {
          /* the game's: for the far block alone */
@@ -380,14 +419,14 @@ void rrr_gfx_cells(s32 near, s32 far)
       if (!(c & CAND_OK))
          continue;
       rrr_gfx.more_rows[y] |= 1u << x;
-      if (block < 0 || rrr_gfx.more >= MORE_MAX)
+      if (block < 0 || rrr_gfx.more >= WIDE_MORE)
          continue;
       rrr_gfx_far_cell(x, y, block, v);
       ApplyMatrixLV(VIEW, v, p);
       /* the game's depths, the far one twice as far */
       if (p[2] < near || p[2] > 2 * far)
          continue;
-      e    = &rrr_gfx.list[4 * rrr_gfx.more++];
+      e    = &rrr_gfx_wide.list[4 * rrr_gfx.more++];
       e[0] = p[0];
       e[1] = p[1];
       e[2] = p[2];
@@ -497,7 +536,7 @@ static void rrr_gfx_far_course(u32 end)
    }
    for (i = 0; i < rrr_gfx.cells; i++)
    {
-      s32 *h    = &rrr_gfx.half[4 * i];
+      s32 *h    = &rrr_gfx_wide.half[4 * i];
       s32 block = h[3];
       if (block >= 0 && block < RAD_MAX)
       {
@@ -536,7 +575,7 @@ static void rrr_gfx_far_block(u32 end)
    for (i = 0; i < 9; i++)
       VIEW[i] = (s16)((VIEW[i] + 1) >> 1);
    for (i = 0; i < rrr_gfx.cells; i++)
-      ApplyMatrixLV(VIEW, &rrr_gfx.rel[3 * i], &rrr_gfx.half[4 * i]);
+      ApplyMatrixLV(VIEW, &rrr_gfx_wide.rel[3 * i], &rrr_gfx_wide.half[4 * i]);
    /* cleared as the game clears its own: each place leads to the one
     * before it, the first ends the table */
    ot[0] = 0x00ffffffu;
@@ -578,7 +617,7 @@ void rrr_gfx_more(void)
    u32 i;
    FREE = 1;
    PRIM_NEXT = buf;
-   rrr_gfx_course(rrr_gfx.list, rrr_gfx.more, end);
+   rrr_gfx_course(rrr_gfx_wide.list, rrr_gfx.more, end);
    if (PRIM_NEXT < end && end - PRIM_NEXT >= FAR_ROOM)
    {
       for (i = 0; i < 32; i++)

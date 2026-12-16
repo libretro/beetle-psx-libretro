@@ -508,9 +508,11 @@ of what the GTE's depth holds.
 The game makes and draws its list as ever. Then, in a free section (none
 of the console's time):
 
-- the fan is walked again twice as deep and as wide (14 cells either
-  way at most), the zones reaching further (the setting: 4 zones either
-  way);
+- the fan is walked again twice as deep and as wide (22 cells either
+  way at most, as far as the game's fan reaches at twice its distance),
+  every zone of the course's passing (the setting, 255: zones either
+  way, every one where it is half their count or more; a cell of none,
+  'z' in the course's map, never passes, as with the game);
 - the cells that pass and the game left out are drawn by the same
   routine, to twice the game's far depth, with what stands by them (bits
   of their own, the game's put back after);
@@ -565,6 +567,35 @@ the rest turned before the camera.
 The game's addresses it uses: CAM_X/Y/Z 0x801de360/4/8, CAM_YAW
 0x801de374, the view 0x801f9a5c, the course table 0x801dd79c, BLOCKS
 0x801de23c, ROWS (pointer) 0x801de2c0, the list (pointer) 0x801dd870.
+
+### The second course's far trackside
+
+On the Intermediate course the cells further out stopped short in two
+ways. The zones: they are numbered along the course, so where the road
+winds through the hills past the hotel, the course a little way off is
+many zones on, past the 4 zones either way the setting had; and the
+fan, walked twice as deep, was cut at 14 cells either way (a word of
+bits a row) where the game's own fan at twice its distance reaches 22
+(its furthest cell is 10.6 out). Now every zone of the course's passes
+and the fan reaches 22 cells (two words of bits a row); a cell's depth
+(twice the game's far depth) is what bounds it. The fan, the cells
+taken from it and the lists of what is drawn are larger than struct
+rrr_gfx has room for: they are in struct rrr_gfx_wide at 0x80831000,
+after Geometry Correction's code, and struct rrr_gfx's own are left
+where they were for an earlier version's savestates. rrr_gfx.made is 2
+once the fan is made there.
+
+Checked on the USA disc, a race on each course from a state at its
+start (Intermediate and Expert) or from boot (Novice), the bot driving,
+with vkhost on Vulkan and the user's options, a picture every 50
+frames: on Intermediate the hills and the road beyond the hotel and
+past the mountain bends show where they did not (up to 3,400 pixels a
+picture at 2x); Novice differs in one picture by 185 pixels and Expert
+in none. The patch's buffer took at most 0x9ee8 bytes of its 0x10000,
+the list at most 86 cells and the far block 102.
+
+The code is at 0x808B0000; 0x808A8000 joins the earlier versions'
+places, for every version of the game.
 
 ### The course's map
 
