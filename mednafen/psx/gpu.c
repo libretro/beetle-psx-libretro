@@ -1803,6 +1803,7 @@ typedef struct gpu_lane
    bool       may_be_2d;
    uint8_t    InCmd;
    uint8_t    InCmd_CC;
+   uint32_t   fifo_patch;
 } gpu_lane_t;
 
 /* The lane not in the GPU now */
@@ -1824,6 +1825,7 @@ static uint32_t   gpu_lane_env[6];
 static void gpu_lane_take(gpu_lane_t *l)
 {
    l->fifo = GPU_BlitterFIFO;
+   l->fifo_patch = gpu_fifo_patch;
    memcpy(l->InQuad_F3Vertices, GPU.InQuad_F3Vertices,
          sizeof(l->InQuad_F3Vertices));
    l->InPLine_PrevPoint = GPU.InPLine_PrevPoint;
@@ -1854,6 +1856,7 @@ static void gpu_lane_take(gpu_lane_t *l)
 static void gpu_lane_give(const gpu_lane_t *l)
 {
    GPU_BlitterFIFO = l->fifo;
+   gpu_fifo_patch  = l->fifo_patch;
    memcpy(GPU.InQuad_F3Vertices, l->InQuad_F3Vertices,
          sizeof(l->InQuad_F3Vertices));
    GPU.InPLine_PrevPoint = l->InPLine_PrevPoint;
@@ -4273,6 +4276,9 @@ static int GPU_StateActionGame(StateMem *sm, int load, int data_only)
    /* Older states contain raw depth. Commit this optional metadata only
     * after a successful load, just like the retained UV corrections. */
    bool normalized_depth = !load && GPU.InQuad_normalized_depth;
+   /* Which of the FIFO's words came from patch memory (gpu_fifo_patch);
+    * an older state has none, so its commands are charged as before */
+   uint32_t fifo_patch = load ? 0 : gpu_fifo_patch;
    /* A load only has to hand the hardware renderer the VRAM it changed,
     * plus, without the software framebuffer, the blocks the coherence map
     * does not know to match GPU.vram. The context must be up. With
@@ -4468,6 +4474,7 @@ static int GPU_StateActionGame(StateMem *sm, int load, int data_only)
 
       /* Append to preserve the order of positional fast-state fields. */
       SFVARN(normalized_depth, "InQuad_normalized_depth"),
+      SFVARN(fifo_patch, "FIFO_patch"),
 
       SFEND
    };
@@ -4490,6 +4497,8 @@ static int GPU_StateActionGame(StateMem *sm, int load, int data_only)
       GPU.off_v = off_v;
       GPU.may_be_2d = may_be_2d;
       GPU.InQuad_normalized_depth = normalized_depth;
+      gpu_fifo_patch = fifo_patch;
+      gpu_fifo_patch_in = false;
    }
 
    /* The full software snapshot replaces the native-resolution upload. */
