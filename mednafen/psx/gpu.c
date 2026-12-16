@@ -4676,10 +4676,11 @@ static int GPU_StateActionLanes(StateMem *sm, int load, int data_only)
    ret = GPU_StateActionGame(sm, load, data_only);
    if (load)
    {
-      gpu_stock.on   = false;
-      gpu_stock.pend = 0;
-      gpu_stock.left = 0;
-      gpu_stock.zero = false;
+      gpu_stock.on        = false;
+      gpu_stock.pend      = 0;
+      gpu_stock.left      = 0;
+      gpu_stock.dma_carry = 0;
+      gpu_stock.zero      = false;
       GPU_StockFrameEnd = false;
       ret &= MDFNSS_StateActionOptional(sm, load, data_only, StockRegs,
             "GPUSTOCK");
@@ -4693,7 +4694,9 @@ static int GPU_StateActionLanes(StateMem *sm, int load, int data_only)
          GPU_StockReanchor();
       }
    }
-   else if (gpu_stock.on)
+   /* (and while the DMA is owed clocks from a run that ended with it kept:
+    * DMA_UpdateLanes pays them at its next update, kept or not) */
+   else if (gpu_stock.on || gpu_stock.dma_carry)
       ret &= MDFNSS_StateAction(sm, load, data_only, StockRegs, "GPUSTOCK");
    return ret;
 }
