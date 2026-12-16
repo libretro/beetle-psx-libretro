@@ -1007,14 +1007,14 @@ static const patch_manager_write_t slps00700_world_writes[] = {
    {0x800A1688u, WM_PUTDISP, 0x0C011093u},
    {0x800B60DCu, WM_MODEL,   0x0C02FFBAu}
 };
-/* Its minigames, on disc 2 (FIELD/*.BIN): the motorcycle where the
- * American one is, the snowboard's code there but for words either way
- * (its data 0x2BCC on), Fort Condor 180 bytes lower, the coaster where
- * the American one is up to 0x800A7088 (ff7/mg_*.c); the jal words the
- * release's own, the code mg_code_jp (ff7/mg_addr.h); the chocobo race's
- * routines each where the race's own calls of it go; the submarine
- * (FIELD/SUBMAR.BIN) its code laid out apart and its data moved by part
- * (ff7/mg_sub.c) */
+/* Its minigames, on disc 2 (the .BIN files in FIELD): the motorcycle
+ * where the American one is, the snowboard's code there but for words
+ * either way (its data 0x2BCC on), Fort Condor 180 bytes lower, the
+ * coaster where the American one is up to 0x800A7088 (ff7/mg_*.c); the
+ * jal words the release's own, the code mg_code_jp (ff7/mg_addr.h); the
+ * chocobo race's routines each where the race's own calls of it go; the
+ * submarine (FIELD/SUBMAR.BIN) its code laid out apart and its data
+ * moved by part (ff7/mg_sub.c) */
 static const patch_manager_write_t slps00700_gbike_writes[] = {
    {0x800A0278u, MG_GB_LAST,  0x0C02ADCEu},
    {0x800A0288u, MG_GB_VSYNC, 0x0C00F323u},
