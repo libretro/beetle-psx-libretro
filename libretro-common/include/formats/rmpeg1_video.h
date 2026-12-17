@@ -64,6 +64,12 @@ rmpeg1_video_t *rmpeg1_video_init(void);
 void            rmpeg1_video_free(rmpeg1_video_t *v);
 void            rmpeg1_video_reset(rmpeg1_video_t *v);
 
+/* How many pictures a caller may keep with rmpeg1_video_hold() at once, at
+ * most RMPEG1_VIDEO_MAX_HOLDS; the decoder keeps one picture's planes more
+ * for each. Before the first sequence header only, false after it. */
+#define RMPEG1_VIDEO_MAX_HOLDS 4
+bool rmpeg1_video_set_holds(rmpeg1_video_t *v, unsigned n);
+
 /* Append elementary stream bytes. Returns bytes consumed; short only when
  * the internal window is full, in which case drain with _decode() first. */
 size_t rmpeg1_video_write(rmpeg1_video_t *v, const uint8_t *data, size_t len);
@@ -74,10 +80,34 @@ size_t rmpeg1_video_write(rmpeg1_video_t *v, const uint8_t *data, size_t len);
  * stamps, say. A field pair takes its first field's. 0 until set;
  * rmpeg1_video_reset() forgets those pending. */
 void rmpeg1_video_set_tag(rmpeg1_video_t *v, uint64_t tag);
+/* Checked form for callers buffering pictures ahead of decoding. Equal
+ * adjacent tags coalesce; false retains every queued tag unchanged when
+ * the bounded tag table is full. Decode before retrying, then write the
+ * bytes to which this tag belongs. */
+bool rmpeg1_video_try_set_tag(rmpeg1_video_t *v, uint64_t tag);
 
 /* Decode one picture. Returns 1 and fills *out when a frame is ready, 0 when
  * more input is needed. The frame's planes stay valid until the next call. */
 int rmpeg1_video_decode(rmpeg1_video_t *v, rmpeg1_video_frame_t *out);
+
+/* Decode one picture from bytes lent where they lie rather than written
+ * in. What was written and not yet decoded comes first, completed from
+ * @data where it ends part way into a unit. *used is set to how many
+ * bytes of @data are done with; the caller keeps the rest and lends it
+ * again with what follows it appended, so nothing is copied. With @ends,
+ * nothing follows @data in its buffer: the unit it ends part way into is
+ * copied in, to be completed by what is lent or written next, and *used
+ * covers it. @data need stay valid only for the call. Returns as
+ * _decode(); tags count lent bytes as they are used. */
+int rmpeg1_video_decode_lent(rmpeg1_video_t *v, const uint8_t *data,
+      size_t len, bool ends, size_t *used, rmpeg1_video_frame_t *out);
+
+/* Keep the frame the last _decode() gave out: its planes stay as they are,
+ * and where they are, until rmpeg1_video_release(), through decoding,
+ * resets and changes of picture size alike. Returns a handle, or -1 when
+ * every hold set is in use. */
+int  rmpeg1_video_hold(rmpeg1_video_t *v, const rmpeg1_video_frame_t *f);
+void rmpeg1_video_release(rmpeg1_video_t *v, int handle);
 
 /* Signal that no more input is coming. A picture is normally known to be
  * complete only when the following start code arrives, so without this the
@@ -99,6 +129,19 @@ unsigned rmpeg1_video_aspect_code(const rmpeg1_video_t *v);
 uint32_t rmpeg1_video_skipped(const rmpeg1_video_t *v);
 /* Count of slices abandoned on a bitstream inconsistency. */
 uint32_t rmpeg1_video_errors(const rmpeg1_video_t *v);
+
+/* Fully coded contiguous I frame pictures completed at a real following
+ * start code. Missing/duplicate macroblocks and field-only pictures do not
+ * count. Unlike frame output this never treats concealment as proof. */
+uint32_t rmpeg1_video_complete_i(const rmpeg1_video_t *v);
+
+/* Optional provenance annotations in absolute elementary-stream byte
+ * offsets since reset. At most256 ordered, non-overlapping intervals.
+ * These do not change decoding. protected_i counts only complete frame I
+ * pictures with at least16 coded intra-block bytes in annotated intervals.
+ * Intended for bounded setup-only content validation; reset clears ranges. */
+bool rmpeg1_video_protect(rmpeg1_video_t *v, uint64_t first, uint64_t end);
+uint32_t rmpeg1_video_protected_i(const rmpeg1_video_t *v);
 
 RETRO_END_DECLS
 
