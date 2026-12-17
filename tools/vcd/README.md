@@ -99,6 +99,23 @@ tap, subheader filtering, packet routing to the two decoders, and the YCbCr
 to XRGB8888 conversion, both into the core's copy and straight into a
 framebuffer of the frontend's, with the audio taken where it lies in the ring.
 
+Every picture must be the stream's: the harness decodes the video on its
+own and converts it as `vcd.c` does, and the player must show the same
+pictures. Some are left pending while more sectors are decoded, as while
+the display is held, and the stream is played a second time with each
+sector's buffer overwritten as soon as `VCD_FeedSector` returns, as the
+drive reuses its buffer: the video is decoded where it lies in the sector
+and its pictures wait in the decoder's own planes. Give it a stream with
+B pictures, which the decoder would write over first:
+
+```sh
+ffmpeg -f lavfi -i testsrc2=size=352x240:rate=30000/1001:duration=20 \
+       -f lavfi -i sine=frequency=440:sample_rate=44100:duration=20 \
+       -ac 2 -target ntsc-vcd -bf 2 -g 18 vcd.mpg
+sh tools/vcd/build.sh vcd_pipeline -fsanitize=address,undefined
+/tmp/vcd_pipeline vcd.mpg
+```
+
 ## vcd_churn.c
 
 Counts the heap allocations inside each `VCD_StateAction` load (link with

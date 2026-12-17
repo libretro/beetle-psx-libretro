@@ -49,6 +49,11 @@
 /* Decoded audio staging ring, in stereo frames. */
 #define VCD_AUDIO_FRAMES  16384
 
+/* Pictures decoded as their sectors come in, held until a frame shows
+ * them. A Video CD has at most half as many pictures as frames, so two
+ * is room to spare. */
+#define VCD_QUEUE         2
+
 /* --------------------------------------------------------------------- */
 /* State                                                                 */
 /* --------------------------------------------------------------------- */
@@ -69,8 +74,14 @@ typedef struct
    bool            stream_used;  /* decoders touched since stream_reset */
 
    /* video out: the decoder's newest picture, until it is converted to
-    * XRGB8888 - into fb, or straight into a buffer of the frontend's */
+    * XRGB8888 - into fb, or straight into a buffer of the frontend's.
+    * The decoder holds it, and the pictures queued after it, in its own
+    * planes until then: pic_hold and qhold say by which hold, or -1. */
    rmpeg1_video_frame_t pic;
+   rmpeg1_video_frame_t q[VCD_QUEUE];
+   int           qhold[VCD_QUEUE];
+   unsigned      qn;
+   int           pic_hold;
    uint8_t      *fb;             /* VCD_MAX_W * VCD_MAX_H * 4 */
    unsigned      fb_w, fb_h;
    size_t        fb_pitch;
@@ -311,6 +322,25 @@ static void picture_to_fb(const rmpeg1_video_frame_t *fr)
    vcd.fb_valid = true;
 }
 
+/* The pending picture is converted or superseded: the decoder may use its
+ * planes again */
+static void release_pic(void)
+{
+   if (vcd.vid && vcd.pic_hold >= 0)
+      rmpeg1_video_release(vcd.vid, vcd.pic_hold);
+   vcd.pic_hold    = -1;
+   vcd.pic_pending = false;
+}
+
+/* A picture finished as its sectors came in waits, held, for the frame
+ * that shows it */
+static void queue_picture(const rmpeg1_video_frame_t *fr)
+{
+   vcd.q[vcd.qn]     = *fr;
+   vcd.qhold[vcd.qn] = rmpeg1_video_hold(vcd.vid, fr);
+   vcd.qn++;
+}
+
 /* --------------------------------------------------------------------- */
 /* Audio staging                                                         */
 /* --------------------------------------------------------------------- */
@@ -344,9 +374,15 @@ void VCD_ConsumeAudio(size_t frames)
 
 static void stream_reset(void)
 {
+   unsigned i;
+
    vcd.headers_ok  = false;
    vcd.fb_valid    = false;
-   vcd.pic_pending = false;
+   release_pic();
+   for (i = 0; i < vcd.qn; i++)
+      if (vcd.vid && vcd.qhold[i] >= 0)
+         rmpeg1_video_release(vcd.vid, vcd.qhold[i]);
+   vcd.qn  = 0;
    vcd.ard = vcd.awr = 0;
 
    /* Decoders nothing has touched since they were made are already in the
@@ -376,6 +412,8 @@ static void stream_reset(void)
    vcd.vid = rmpeg1_video_init();
    vcd.aud = rmp3_stream_new();
    vcd.stream_used = false;
+   if (vcd.vid)
+      rmpeg1_video_set_holds(vcd.vid, VCD_QUEUE + 1);
 }
 
 /* Hand one elementary stream packet to the decoder it belongs to. */
@@ -388,13 +426,33 @@ static void route_packet(const rmpeg1_ps_packet_t *pkt)
       if (!vcd.vid)
          return;
 
+      /* Decoded where it lies in the sector, which is gone once
+       * VCD_FeedSector returns: pictures it finishes wait in the queue,
+       * and the decoder keeps the unit the packet ends part way into.
+       * With the queue full the rest waits in the decoder's window. */
       while (off < pkt->size)
       {
-         size_t got = rmpeg1_video_write(vcd.vid, pkt->data + off,
-                                         pkt->size - off);
-         if (!got)
-            break;               /* window full; drained in VCD_RunFrame */
-         off += got;
+         rmpeg1_video_frame_t fr;
+         size_t               used = 0;
+         int                  got;
+
+         if (vcd.qn == VCD_QUEUE)
+         {
+            used = rmpeg1_video_write(vcd.vid, pkt->data + off,
+                                      pkt->size - off);
+            if (!used)
+               break;            /* window full; drained in VCD_RunFrame */
+            off += used;
+            continue;
+         }
+
+         got  = rmpeg1_video_decode_lent(vcd.vid, pkt->data + off,
+               pkt->size - off, true, &used, &fr);
+         off += used;
+         if (got)
+            queue_picture(&fr);
+         else if (!used)
+            break;
       }
       return;
    }
@@ -470,6 +528,7 @@ void VCD_FeedSector(const uint8_t *raw2352, uint32_t lba)
 bool VCD_RunFrame(void)
 {
    rmpeg1_video_frame_t fr;
+   int                  hold;
 
    if (!vcd.vid)
       return false;
@@ -486,7 +545,22 @@ bool VCD_RunFrame(void)
     * never called because the flag is not set. headers_ok is a report of
     * what has been seen, not a precondition. */
    vcd.stream_used = true;
-   if (!rmpeg1_video_decode(vcd.vid, &fr))
+   if (vcd.qn)
+   {
+      unsigned i;
+
+      fr   = vcd.q[0];
+      hold = vcd.qhold[0];
+      for (i = 1; i < vcd.qn; i++)
+      {
+         vcd.q[i - 1]     = vcd.q[i];
+         vcd.qhold[i - 1] = vcd.qhold[i];
+      }
+      vcd.qn--;
+   }
+   else if (rmpeg1_video_decode(vcd.vid, &fr))
+      hold = rmpeg1_video_hold(vcd.vid, &fr);
+   else
       return false;
 
    if (!vcd.headers_ok)
@@ -501,7 +575,9 @@ bool VCD_RunFrame(void)
          vcd.srate = 44100;
    }
 
+   release_pic();
    vcd.pic         = fr;
+   vcd.pic_hold    = hold;
    vcd.pic_pending = true;
    return true;
 }
@@ -519,7 +595,7 @@ void VCD_ConvertVideo(void *dst, size_t pitch)
    if (!vcd.pic_pending)
       return;
    convert_picture(&vcd.pic, (uint8_t *)dst, pitch);
-   vcd.pic_pending = false;
+   release_pic();
    /* fb holds an older picture now */
    vcd.fb_valid    = false;
 }
@@ -529,7 +605,7 @@ const void *VCD_GetVideo(unsigned *w, unsigned *h, size_t *pitch)
    if (vcd.pic_pending)
    {
       picture_to_fb(&vcd.pic);
-      vcd.pic_pending = false;
+      release_pic();
    }
    if (!vcd.fb_valid)
       return NULL;
@@ -578,15 +654,18 @@ static void flush_video(void)
    vcd.stream_used = true;
    rmpeg1_video_flush(vcd.vid);
 
-   /* Only the last picture is shown, and it has to be converted before
-    * the decoders it lives in are rebuilt */
+   /* Only the newest picture is shown - the decoder's last, else the
+    * last queued, else the pending one - and it has to be converted
+    * before the decoders it lives in are rebuilt */
    while (rmpeg1_video_decode(vcd.vid, &fr) && guard++ < 8)
       got = true;
    if (got)
       picture_to_fb(&fr);
+   else if (vcd.qn)
+      picture_to_fb(&vcd.q[vcd.qn - 1]);
    else if (vcd.pic_pending)
       picture_to_fb(&vcd.pic);
-   vcd.pic_pending = false;
+   release_pic();
 }
 
 
@@ -877,6 +956,7 @@ void VCD_Init(void)
 
    vcd.srate      = 44100;
    vcd.xport      = VCD_XPORT_STOP;
+   vcd.pic_hold   = -1;
 }
 
 void VCD_Reset(void)
@@ -903,6 +983,8 @@ void VCD_Kill(void)
    vcd.ps  = NULL;
    vcd.stream_used = false;
    vcd.pic_pending = false;
+   vcd.pic_hold    = -1;
+   vcd.qn          = 0;
 
    free(vcd.fb);
    free(vcd.abuf);
