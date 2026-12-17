@@ -100,7 +100,6 @@
 #include <rthreads/retro_eventcount.h>
 #include <retro_atomic.h>
 #include <retro_waitable_spsc.h>
-#include <features/features_cpu.h>
 #endif
 
 #include "../mednafen.h"
@@ -137,6 +136,8 @@ typedef struct CDIF_Message
  * ------------------------------------------------------------------ */
 
 #define CDIF_QUEUE_SIZE 16
+/* The wakes a bounded sector read sleeps through before it gives up */
+#define CDIF_READ_WAKES 4
 #define CDIF_MSG_BYTES  (sizeof(CDIF_Message))
 
 typedef retro_waitable_spsc_t CDIF_Queue;
@@ -157,9 +158,23 @@ static bool CDIF_Queue_Read(CDIF_Queue *q, CDIF_Message *out, bool blocking)
 {
    if (blocking)
    {
-      while (!retro_waitable_spsc_wait_readable(q, CDIF_MSG_BYTES, 1000000))
+      /* check, register, check again, sleep: a message or the cancel
+       * published after the second check wakes the sleep */
+      while (retro_spsc_read_avail(&q->queue) < CDIF_MSG_BYTES)
+      {
+         const int key = retro_eventcount_prepare_wait(&q->readable);
+         if (retro_spsc_read_avail(&q->queue) >= CDIF_MSG_BYTES)
+         {
+            retro_eventcount_cancel_wait(&q->readable);
+            break;
+         }
          if (retro_waitable_spsc_cancelled(q))
+         {
+            retro_eventcount_cancel_wait(&q->readable);
             return false;
+         }
+         retro_eventcount_commit_wait(&q->readable, key);
+      }
    }
    else if (retro_spsc_read_avail(&q->queue) < CDIF_MSG_BYTES)
       return false;
@@ -473,15 +488,14 @@ bool CDIF_ReadRawSector(CDIF *cdif, uint8_t *buf, uint32_t lba,
    {
       CDIF_Message msg;
       bool error_condition = false;
-      retro_time_t deadline = 0;
+      /* A bounded wait is bounded by its sleeps: each one by timeout_us,
+       * and as many as there are wakes before the sector lands */
+      unsigned wakes = CDIF_READ_WAKES;
 
       msg.message = CDIF_MSG_READ_SECTOR;
       msg.args[0] = lba;
       msg.args[1] = msg.args[2] = msg.args[3] = 0;
       CDIF_Queue_Write(&cdif->ReadThreadQueue, &msg);
-
-      if (timeout_us >= 0)
-         deadline = cpu_features_get_time_usec() + (retro_time_t)timeout_us;
 
       /* Fast path: the read-ahead has usually already landed the sector,
        * and the lookup is a scan of the tag array plus one memcpy - no
@@ -491,7 +505,6 @@ bool CDIF_ReadRawSector(CDIF *cdif, uint8_t *buf, uint32_t lba,
       for (;;)
       {
          int key;
-         int64_t remaining;
 
          if (CDIF_MT_FindSector(cdif, buf, lba, &error_condition))
             break;
@@ -509,15 +522,22 @@ bool CDIF_ReadRawSector(CDIF *cdif, uint8_t *buf, uint32_t lba,
             continue;
          }
 
-         remaining = (int64_t)(deadline - cpu_features_get_time_usec());
-         if (remaining <= 0)
-         {
+         if (!wakes)
             retro_eventcount_cancel_wait(&cdif->SBEvent);
+         else if (retro_eventcount_commit_wait_timeout(&cdif->SBEvent,
+                  key, timeout_us))
+         {
+            wakes--;
+            continue;
+         }
+
+         /* out of sleeps: the sector may have landed as the last ran out */
+         if (!CDIF_MT_FindSector(cdif, buf, lba, &error_condition))
+         {
             error_condition = true;
             memset(buf, 0, SECTOR_RAW_BYTES);
-            break;
          }
-         retro_eventcount_commit_wait_timeout(&cdif->SBEvent, key, remaining);
+         break;
       }
 
       return !error_condition;
