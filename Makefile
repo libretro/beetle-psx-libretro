@@ -574,6 +574,12 @@ endif
 
 LDFLAGS += $(fpic) $(SHARED)
 FLAGS   += $(fpic) $(NEW_GCC_FLAGS)
+# A shared core exports the libretro API (RETRO_API) and nothing else, so
+# its own globals and calls are reached directly rather than through the
+# GOT and PLT
+ifneq ($(fpic),)
+   FLAGS += -fvisibility=hidden
+endif
 FLAGS   += $(INCFLAGS)
 
 FLAGS += $(ENDIANNESS_DEFINES) \
