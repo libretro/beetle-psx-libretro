@@ -131,6 +131,8 @@ static INLINE void gpu_pgxp_vertex(PS_GPU *g, uint32_t idx,
 
 /* The picture overlay's access, out of the drawing's way (below) */
 static uint16_t ov_fetch(const PS_GPU *g, uint32_t x, uint32_t y);
+static void ov_fetch_line(const PS_GPU *g, uint32_t x, uint32_t y,
+      uint16_t *data);
 static uint16_t *ov_span_row(const PS_GPU *g, int32_t wy, int32_t x,
       int32_t w);
 static uint16_t *ov_native_row(const PS_GPU *g, int32_t y, int32_t x,
@@ -1111,6 +1113,22 @@ static NO_INLINE uint16_t ov_fetch(const PS_GPU *g, uint32_t x, uint32_t y)
       return g->vram[off];
    return gpu_ov.own[(y & 511) / GPU_OV_TILE_H][(x & 1023) / GPU_OV_TILE_W]
       ? gpu_ov.plane[off] : g->vram[off];
+}
+
+/* A texture cache line's four texels from x (a multiple of four, so in
+ * one tile) */
+static NO_INLINE void ov_fetch_line(const PS_GPU *g, uint32_t x, uint32_t y,
+      uint16_t *data)
+{
+   const unsigned up  = g->upscale_factor;
+   const size_t   off = (size_t)y * g->native_row_stride + (size_t)x * up;
+   const uint16_t *src = (g->role != GPU_ROLE_FRONT
+         && gpu_ov.own[(y & 511) / GPU_OV_TILE_H][(x & 1023) / GPU_OV_TILE_W])
+      ? gpu_ov.plane + off : g->vram + off;
+   data[0] = src[0];
+   data[1] = src[up];
+   data[2] = src[2 * up];
+   data[3] = src[3 * up];
 }
 
 static NO_INLINE uint16_t *ov_span_row(const PS_GPU *g, int32_t wy, int32_t x,

@@ -628,10 +628,15 @@ GPU_TEXEL_INLINE_##TRACK_LIT uint16_t GetTexel_##SUFFIX(PS_GPU *g, int32_t u_arg
          /* inline at 1x only: see GPU_RASTER_CHARGES */ \
          if (GPU_RASTER_CHARGES(g)) \
             g->DrawTimeAvail -= 4; \
-         c->Data[0] = texel_fetch(g, cache_x + 0, fbtex_y); \
-         c->Data[1] = texel_fetch(g, cache_x + 1, fbtex_y); \
-         c->Data[2] = texel_fetch(g, cache_x + 2, fbtex_y); \
-         c->Data[3] = texel_fetch(g, cache_x + 3, fbtex_y); \
+         if (MDFN_UNLIKELY(g->ov_view)) \
+            ov_fetch_line(g, cache_x, fbtex_y, c->Data); \
+         else \
+         { \
+            c->Data[0] = texel_fetch(g, cache_x + 0, fbtex_y); \
+            c->Data[1] = texel_fetch(g, cache_x + 1, fbtex_y); \
+            c->Data[2] = texel_fetch(g, cache_x + 2, fbtex_y); \
+            c->Data[3] = texel_fetch(g, cache_x + 3, fbtex_y); \
+         } \
          c->Tag     = gro_line; \
       } \
       g->last_tex_line = gro_line; \

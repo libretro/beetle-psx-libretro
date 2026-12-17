@@ -2308,9 +2308,11 @@ static NO_INLINE void Command_DrawPolygon_NV##NV_LIT##_G##GOURAUD_LIT##_T##TEXTU
          const bool sw = GPU_HAS_SW(gpu); \
          /* Timing from the native walk, drawing on whichever instance \
           * draws: see GPU_RASTER_CHARGES.  Without a software renderer \
-          * nothing draws, and the walk charges what drawing would. */ \
+          * nothing draws, and the walk charges what drawing would. \
+          * Free code's drawing takes no time (GPU_FREE_TIME): no walk. */ \
          if (!lineAdded \
-               && (gpu->role == GPU_ROLE_FRONT || GPU_RASTER_WALKS(gpu) || !sw)) \
+               && (gpu->role == GPU_ROLE_FRONT || GPU_RASTER_WALKS(gpu) || !sw) \
+               && !(gpu == &GPU && GPU_FreeLane())) \
             POLY_TIMING_WALK(gpu, walk, false, GOURAUD_LIT, TEXTURED_LIT, poly_bm, poly_mo, poly_me); \
          if (sw) \
          { \
