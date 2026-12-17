@@ -393,6 +393,27 @@ static struct
    bool            clip_open;  /* the drawing area, not kept yet */
 } pm_pic;
 
+/* The numbers of the pictures the states saved here without them had in
+ * their slots, newest last: a state of this run loaded back finds them by
+ * the slot's place in the run, and one from elsewhere finds none */
+#define PM_PIC_KEPT       2048
+#define PM_PIC_KEPT_SHOWN 0xFFu
+typedef struct pm_pic_kept
+{
+   uint64_t gen;
+   uint32_t counter;
+   uint32_t present;
+   uint32_t wh;
+   uint32_t slot;
+} pm_pic_kept_t;
+
+static struct
+{
+   pm_pic_kept_t rec[PM_PIC_KEPT];
+   unsigned      head;
+   unsigned      count;
+} pm_pic_kept;
+
 /* A picture is being drawn in the overlay (gpu_raster.h) */
 static bool gpu_ov_on;
 
@@ -3065,6 +3086,37 @@ static const pm_pic_entry_t *pm_pic_find(uint64_t gen)
    return NULL;
 }
 
+static void pm_pic_kept_add(uint32_t counter, uint32_t slot,
+      uint32_t present, uint32_t wh, uint64_t gen)
+{
+   pm_pic_kept_t *k = &pm_pic_kept.rec[pm_pic_kept.head];
+   k->gen     = gen;
+   k->counter = counter;
+   k->present = present;
+   k->wh      = wh;
+   k->slot    = slot;
+   pm_pic_kept.head = (pm_pic_kept.head + 1) % PM_PIC_KEPT;
+   if (pm_pic_kept.count < PM_PIC_KEPT)
+      pm_pic_kept.count++;
+}
+
+/* The newest number kept for a slot at that place, still in the pool */
+static uint64_t pm_pic_kept_find(uint32_t counter, uint32_t slot,
+      uint32_t present, uint32_t wh)
+{
+   unsigned n, at = pm_pic_kept.head;
+   for (n = 0; n < pm_pic_kept.count; n++)
+   {
+      const pm_pic_kept_t *k;
+      at = (at + PM_PIC_KEPT - 1) % PM_PIC_KEPT;
+      k  = &pm_pic_kept.rec[at];
+      if (     k->counter == counter && k->slot == slot
+            && k->present == present && k->wh == wh)
+         return pm_pic_find(k->gen) ? k->gen : 0;
+   }
+   return 0;
+}
+
 /* Room in the pool for a picture of w by h of the console's pixels, taken
  * from the pictures there longest; never from the one being scanned */
 static pm_pic_entry_t *pm_pic_alloc(unsigned w, unsigned h)
@@ -3300,6 +3352,8 @@ static void pm_pic_fit(bool on)
 void GPU_PictureReset(void)
 {
    pm_pic_clear();
+   pm_pic_kept.head  = 0;
+   pm_pic_kept.count = 0;
    pm_pic.counter = 0;
    pm_pic.used    = false;
    pm_pic.check   = false;
@@ -3484,8 +3538,12 @@ void GPU_Picture(uint32_t address)
  * own once the port has been used; with pixels, the pictures still to
  * come too, at the console's resolution, as far as PM_PIC_DATA_MAX
  * holds them. A state the frontend keeps for this run of the core needs
- * none: its pictures are in the pool under their numbers */
-int GPU_PictureStateAction(StateMem *sm, int load, int data_only, bool pixels)
+ * none: its pictures are in the pool under their numbers. Without
+ * numbers the section is the console's alone, the same bytes on every
+ * machine that ran the same, and a load in this run finds the pictures
+ * by their slots' places (pm_pic_kept) */
+int GPU_PictureStateAction(StateMem *sm, int load, int data_only, bool pixels,
+      bool numbers)
 {
    static uint32_t magic, counter, bytes, shown[2];
    static uint32_t size = PM_PIC_DATA_MAX;
@@ -3537,20 +3595,25 @@ int GPU_PictureStateAction(StateMem *sm, int load, int data_only, bool pixels)
       magic    = 1;
       counter  = pm_pic.counter;
       bytes    = 0;
-      shown[0] = (uint32_t)pm_pic.shown;
-      shown[1] = (uint32_t)(pm_pic.shown >> 32);
+      shown[0] = numbers ? (uint32_t)pm_pic.shown : 0;
+      shown[1] = numbers ? (uint32_t)(pm_pic.shown >> 32) : 0;
+      if (!sm->sizing && !numbers && pm_pic_find(pm_pic.shown))
+         pm_pic_kept_add(pm_pic.counter, PM_PIC_KEPT_SHOWN, 0, 0,
+               pm_pic.shown);
       for (i = 0; i < PM_PIC_SLOTS; i++)
       {
          const pm_pic_slot_t  *s = &pm_pic.slot[i];
          const pm_pic_entry_t *e = s->lost ? NULL : pm_pic_find(s->gen);
          const uint32_t        n = (uint32_t)s->w * s->h * 2;
 
-         gen_lo[i]  = (uint32_t)s->gen;
-         gen_hi[i]  = (uint32_t)(s->gen >> 32);
+         gen_lo[i]  = numbers ? (uint32_t)s->gen : 0;
+         gen_hi[i]  = numbers ? (uint32_t)(s->gen >> 32) : 0;
          present[i] = s->present;
          wh[i]      = s->w | ((uint32_t)s->h << 16);
-         flags[i]   = s->valid | (e ? 0u : 2u);
+         flags[i]   = s->valid | ((e || !numbers) ? 0u : 2u);
          at[i]      = ~0u;
+         if (!sm->sizing && !numbers && s->valid && e)
+            pm_pic_kept_add(pm_pic.counter, i, present[i], wh[i], s->gen);
          if (     sm->sizing || !pixels || !s->valid || !e || !pm_pic.stage
                || rhi_intf_is_type() != RHI_SOFTWARE
                || ((s->present - pm_pic.counter) & 0xFFFFFF) >= 0x800000
@@ -3603,6 +3666,9 @@ int GPU_PictureStateAction(StateMem *sm, int load, int data_only, bool pixels)
    pm_pic.used    = true;
    pm_pic.counter = counter & 0xFFFFFF;
    pm_pic.shown   = shown[0] | ((uint64_t)shown[1] << 32);
+   if (!pm_pic.shown)
+      pm_pic.shown = pm_pic_kept_find(pm_pic.counter, PM_PIC_KEPT_SHOWN,
+            0, 0);
    if (!pm_pic_find(pm_pic.shown))
       pm_pic.shown = 0;
    for (i = 0; i < PM_PIC_SLOTS; i++)
@@ -3611,6 +3677,8 @@ int GPU_PictureStateAction(StateMem *sm, int load, int data_only, bool pixels)
       const pm_pic_entry_t *e;
 
       s->gen     = gen_lo[i] | ((uint64_t)gen_hi[i] << 32);
+      if (!s->gen && (flags[i] & 1))
+         s->gen  = pm_pic_kept_find(pm_pic.counter, i, present[i], wh[i]);
       s->present = present[i] & 0xFFFFFF;
       s->w       = (uint16_t)wh[i];
       s->h       = (uint16_t)(wh[i] >> 16);

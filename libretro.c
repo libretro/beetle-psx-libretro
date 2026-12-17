@@ -4624,6 +4624,8 @@ static void CDSelect(void)
 }
 
 static bool state_managed(void);
+static bool state_same_instance(void);
+static bool state_netplay(void);
 
 static int patch_memory_extent(StateMem *sm, int load, int data_only,
       uint32_t *extent)
@@ -4751,9 +4753,10 @@ int StateAction(StateMem *sm, int load, int data_only)
       static uint32_t size = PSX_PATCH_MEM_SIZE;
       /* (and what the patches' code has open in the processor) */
       int free_ok = CPU_FreeStateAction(sm, load, data_only);
-      /* (and the pictures they have the core present) */
+      /* (and the pictures they have the core present: a netplay state's
+       * are the same on every peer, whatever its renderer) */
       int pic_ok = GPU_PictureStateAction(sm, load, data_only,
-            !state_managed());
+            !state_managed() && !state_netplay(), state_same_instance());
       SFORMAT PmemData[3];
 
       ret &= free_ok;
@@ -5247,6 +5250,14 @@ static bool state_same_instance(void)
    return environ_cb(RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT, &context)
       && (context == RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE
        || context == RETRO_SAVESTATE_CONTEXT_SAME_INSTANCE_MANAGED);
+}
+
+/* A netplay state: its checksum is checked against the other peers' */
+static bool state_netplay(void)
+{
+   int context = RETRO_SAVESTATE_CONTEXT_NORMAL;
+   return environ_cb(RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT, &context)
+      && context == RETRO_SAVESTATE_CONTEXT_ROLLBACK_NETPLAY;
 }
 
 /* Whether the frame being run is kept and run for the first time: a

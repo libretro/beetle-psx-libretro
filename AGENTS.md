@@ -201,7 +201,12 @@ options only while a disc that has patches is loaded.
   frontend that repeats frames. The slots are in savestates (`PMPIC`, and
   `PMPICD` with their pixels at the console's resolution where another
   run of the core may load the state); a picture a load cannot bring back
-  shows the one shown last. The copies are records of the GPU thread's
+  shows the one shown last. Only a state the frontend keeps for this
+  instance (run-ahead's, the managed ones) carries the pool's numbers,
+  which are this run's own; any other carries none, and a load in the
+  same run finds its pictures again by the slots' places (`pm_pic_kept`).
+  A netplay state carries no pixels either, so `PMPIC` is the console's
+  alone and the same bytes on every peer, whatever its renderer. The copies are records of the GPU thread's
   ring: the emulation thread waits for none. With the software renderer
   the picture is drawn in an overlay instead (gpu_raster.h, "The picture
   overlay": the same drawing with ov_view set, VRAM's tiles taken into the

@@ -1916,6 +1916,8 @@ static uint32_t pic_hash;
 static unsigned long pic_black;
 static unsigned long pic_area;
 static int can_dupe;
+/* what GET_SAVESTATE_CONTEXT answers; -1: not answered */
+static int state_context = -1;
 
 /* More options of the core's, for the picture test */
 #define PIC_OPTS 4
@@ -2095,6 +2097,11 @@ static bool RETRO_CALLCONV host_env(unsigned cmd, void *data)
          return true;
       case RETRO_ENVIRONMENT_GET_CAN_DUPE:
          *(bool *)data = can_dupe != 0;
+         return true;
+      case RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT:
+         if (state_context < 0)
+            return false;
+         *(int *)data = state_context;
          return true;
       case RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS:
          if (!variable_size)
@@ -6566,6 +6573,122 @@ static int ff7_battle_mode(const char *core_path, const char *cue)
    return ff7_battle_one(core_path, cue, 0x14u);
 }
 
+/* A netplay state with core-presented pictures queued, netstate <core>
+ * <cue> as ff7battle: a state saved in netplay's context, frames run on
+ * and a second saved; then the first loaded, the same frames run again
+ * and the second saved again. Netplay checks peers' states against each
+ * other, so the second must come out the same bytes both times (the
+ * pictures' numbers in the pool are this run's own, not saved in it).
+ * After a load back a few frames, as netplay's rollback does, the
+ * pictures are those the frames made the first time: the pool's, found
+ * again by their slots */
+static int netstate_back(struct core *c, unsigned k, size_t size,
+      uint8_t *s1, uint8_t *s2, uint8_t *s3, unsigned *changes)
+{
+   uint32_t first[24];
+   unsigned i, same = 0;
+
+   *changes = 0;
+   if (!c->serialize(s1, size))
+      return -1;
+   for (i = 0; i < k; i++)
+   {
+      c->run();
+      first[i] = pic_hash;
+      if (i && first[i] != first[i - 1])
+         (*changes)++;
+   }
+   if (!c->serialize(s2, size) || !c->unserialize(s1, size))
+      return -1;
+   for (i = 0; i < k; i++)
+   {
+      c->run();
+      if (pic_hash == first[i])
+         same++;
+   }
+   if (!c->serialize(s3, size))
+      return -1;
+   return (int)same;
+}
+
+static int netstate_mode(const char *core_path, const char *cue)
+{
+   core_handle_t h = CORE_OPEN(core_path);
+   struct core c;
+   unsigned i, changes = 0;
+   int r;
+   size_t size;
+   uint8_t *ram, *s1, *s2, *s3;
+
+   if (!h || !core_syms(h, &c))
+   {
+      printf("FAIL: cannot open %s\n", core_path);
+      return 1;
+   }
+   extra_key   = OPT_CPU_DYNAREC;
+   extra_value = "execute";
+   opt_key     = OPT_FF7_FPS;
+   opt_value   = NULL;
+   if (!load(&c, cue))
+      return 1;
+   ram = (uint8_t *)c.get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   if (!ram)
+   {
+      printf("FAIL: no RAM\n");
+      unload(&c);
+      return 1;
+   }
+   ff7_to_field(&c, ram);
+   wr32(ram, 0x9CBDC, (rd32(ram, 0x9CBDC) & 0xFF000000u) | 0x020100u);
+   for (i = 0; i < 200 && rd32(ram, 0x9C560) != 2; i++)
+   {
+      if (rd32(ram, 0x9C560) == 1)
+         wr32(ram, 0x9ABF4, (0x14u << 16) | 0x0200u
+               | (rd32(ram, 0x9ABF4) & 0xFFu));
+      ff7_run(&c, 60);
+   }
+   check(rd32(ram, 0x9C560) == 2, "the field's request starts the battle");
+   ff7_run(&c, 600);
+   opt_value   = "120";
+   opt_updated = true;
+   ff7_run(&c, 240);
+
+   state_context = RETRO_SAVESTATE_CONTEXT_ROLLBACK_NETPLAY;
+   size = c.serialize_size();
+   s1   = (uint8_t *)malloc(size ? size : 1);
+   s2   = (uint8_t *)malloc(size ? size : 1);
+   s3   = (uint8_t *)malloc(size ? size : 1);
+   if (!s1 || !s2 || !s3)
+   {
+      printf("FAIL: no memory\n");
+      unload(&c);
+      return 1;
+   }
+   /* a long way back: the same bytes */
+   r = netstate_back(&c, 24, size, s1, s2, s3, &changes);
+   check(r >= 0, "the netplay states are saved and loaded");
+   check(changes > 2 * 24 / 3,
+         "pictures are presented between the 3D's frames");
+   check(r >= 0 && !memcmp(s2, s3, size),
+         "the same frames save the same netplay state");
+   /* a short way back: the same pictures */
+   r = netstate_back(&c, 3, size, s1, s2, s3, &changes);
+   if (getenv("PM_VERBOSE"))
+      printf("  after a load 3 frames back, %d of 3 pictures the same\n", r);
+   check(r == 3, "the pictures after the load are the ones before it");
+   check(!memcmp(s2, s3, size),
+         "the same frames save the same netplay state again");
+   state_context = -1;
+   free(s1);
+   free(s2);
+   free(s3);
+   unload(&c);
+   extra_key = extra_value = NULL;
+   opt_key   = NULL;
+   opt_value = NULL;
+   return failures != 0;
+}
+
 int main(int argc, char **argv)
 {
    int r;
@@ -6609,6 +6732,8 @@ int main(int argc, char **argv)
       r = ff7_choco_mode(argv[2], argv[3]);
    else if (argc == 4 && !strcmp(argv[1], "ff7battle"))
       r = ff7_battle_mode(argv[2], argv[3]);
+   else if (argc == 4 && !strcmp(argv[1], "netstate"))
+      r = netstate_mode(argv[2], argv[3]);
    else if (argc >= 3 && !strcmp(argv[1], "picture-files"))
       return picture_files(argc - 2, argv + 2);
    else
@@ -6622,9 +6747,9 @@ int main(int argc, char **argv)
             " | picture <core> <dynarec> | hook <core> <dynarec>"
             " | dsstore <core> <dynarec> | unmapped <core> <dynarec>"
             " | cheats <core> <dynarec> | fpstype | ff7choco <core> <cue>"
-            " | ff7battle <core> <cue>"
-            " | picture-files <blank:what:lead:picture>...\n",
-            argv[0]);
+            " | ff7battle <core> <cue>", argv[0]);
+      printf(" | netstate <core> <cue>"
+            " | picture-files <blank:what:lead:picture>...\n");
       return 2;
    }
    if (argc == 5)

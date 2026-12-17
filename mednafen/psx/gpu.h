@@ -554,7 +554,7 @@ uint32_t GPU_PictureRead(void);
 uint32_t GPU_PicturePhase(void);
 void     GPU_PictureReset(void);
 int      GPU_PictureStateAction(StateMem *sm, int load, int data_only,
-      bool pixels);
+      bool pixels, bool numbers);
 
 /* The overlay a picture is drawn in (gpu_raster.h): a plane of VRAM's
  * shape at the internal resolution, and which of its tiles of 32x8 of the

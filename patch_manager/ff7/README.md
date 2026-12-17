@@ -367,8 +367,8 @@ left as it was.
   lane draws into overlay tiles; one copy per picture; VRAM never written);
   OpenGL shows a slot as wide as the display at least; Vulkan keeps one no
   smaller than the display and refuses SHOW otherwise and on a 24-bit
-  display. A savestate made with a hardware renderer has the slots without
-  their pixels. A slot a savestate could not bring back shows the picture
+  display. A savestate made with a hardware renderer, and every netplay
+  state, has the slots without their pixels. A slot a savestate could not bring back shows the picture
   shown last (a hold of at most n-1 presents, once after a load).
 - Cost (software renderer, measured on the overlay commit): at 8x, three
   pictures cost about 8.7 ms against 16.2 ms before the overlay; at 1x the
