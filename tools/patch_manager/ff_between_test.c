@@ -16,7 +16,11 @@
  *    setting changed with the game running.
  * And a word between two ticks' is the tick's where either is an address
  * of the console's RAM or scratchpad, so no step part of the way is an
- * address a word cannot be loaded from; other words still move.
+ * address a word cannot be loaded from; other words still move. And a
+ * value eased between two ticks' (FF_EASE) starts at the first and ends
+ * at the second, never goes past either end nor turns back, moves evenly
+ * at a steady speed, and changes its step at a tick by at most half what
+ * a lerp's jumps while the speed changes.
  *
  *   cc -std=c89 -pedantic -Wall -o ff_between_test ff_between_test.c
  *   ./ff_between_test */
@@ -243,6 +247,104 @@ static void pointers(void)
          "a word that is no address moves", 0x00100010u);
 }
 
+static void check_ease(int ok, const char *what, s32 d1, s32 d2, u32 f)
+{
+   if (!ok)
+   {
+      if (failures < 20)
+         printf("FAIL: %s (steps %d then %d, part %u)\n", what, (int)d1,
+               (int)d2, f);
+      failures++;
+   }
+}
+
+/* a path through ticks' places, n presents a tick: the changes of the
+ * step from one present to the next at the ticks, summed, and the largest
+ * within one; eased, or lerped as without FF_EASE */
+static void ease_path(const s32 *place, unsigned ticks, unsigned n,
+      int eased, s32 *at_tick, s32 *within)
+{
+   s32 last = place[1], step = 0;
+   unsigned t, j, first = 1;
+   *at_tick = *within = 0;
+   for (t = 1; t + 1 < ticks; t++)
+      for (j = 1; j <= n; j++)
+      {
+         const s32 d1 = place[t] - place[t - 1], d2 = place[t + 1] - place[t];
+         const s32 p = place[t] + (eased ? FF_EASE(d1, d2, 4096u * j / n)
+               : d2 * (s32)j / (s32)n);
+         const s32 st = p - last, ch = st > step ? st - step : step - st;
+         if (!first)
+         {
+            if (j == 1)
+               *at_tick += ch;
+            if (j != 1 && ch > *within)
+               *within = ch;
+         }
+         first = 0;
+         step = st;
+         last = p;
+      }
+}
+
+static void ease(void)
+{
+   static const s32 steps[] = { 0, 1, -1, 7, -7, 60, -60, 300, -300, 1024,
+      -1024, 4096, -4096, 32767, -32767 };
+   const unsigned n = sizeof(steps) / sizeof(steps[0]);
+   /* speeding up and slowing down: lerped, the step jumps at every tick
+    * and is steady within; eased, its changes at the ticks come to at
+    * most half the lerp's, at the 3D's four and eight presents a tick of a
+    * battle at 59.83 and 120 */
+   static const s32 path[] = { 0, 100, 300, 600, 1000, 1500, 1900, 2200,
+      2400, 2500 };
+   unsigned i, j;
+   s32 at_tick, within, lerp_tick, lerp_within;
+   for (i = 4; i <= 8; i *= 2)
+   {
+      ease_path(path, sizeof(path) / sizeof(path[0]), i, 1, &at_tick,
+            &within);
+      ease_path(path, sizeof(path) / sizeof(path[0]), i, 0, &lerp_tick,
+            &lerp_within);
+      check_ease(at_tick * 2 <= lerp_tick,
+            "the step changes at the ticks by at most half the lerp's",
+            at_tick, lerp_tick, i);
+   }
+   for (i = 0; i < n; i++)
+      for (j = 0; j < n; j++)
+      {
+         const s32 d1 = steps[i], d2 = steps[j];
+         const s32 lo = d2 < 0 ? d2 : 0, hi = d2 < 0 ? 0 : d2;
+         s32 prev = 0;
+         u32 f;
+         int mono = 1, inside = 1;
+         check_ease(FF_EASE(d1, d2, 0) == 0, "starts at the first", d1, d2, 0);
+         check_ease(FF_EASE(d1, d2, 4096) == d2, "ends at the second", d1, d2,
+               4096);
+         for (f = 0; f < 4096; f += 16)
+         {
+            const s32 e = FF_EASE(d1, d2, f);
+            if (e < lo || e > hi)
+               inside = 0;
+            if ((d2 > 0 && e < prev) || (d2 < 0 && e > prev))
+               mono = 0;
+            prev = e;
+         }
+         check_ease(inside, "never goes past either end", d1, d2, f);
+         check_ease(mono, "never turns back", d1, d2, f);
+         if (d1 == d2)
+         {
+            for (f = 0, mono = 1; f <= 4096; f += 16)
+            {
+               const s32 e = FF_EASE(d1, d2, f), l = (s32)(d2 * (s32)f) / 4096;
+               if (e - l > 1 || l - e > 1)
+                  mono = 0;
+            }
+            check_ease(mono, "a steady speed moves evenly", d1, d2, 0);
+         }
+      }
+}
+
 int main(void)
 {
    presents(1, 1);
@@ -264,6 +366,7 @@ int main(void)
                rates(r[i][0], r[i][1], r[j][0], r[j][1]);
    }
    pointers();
+   ease();
    if (failures)
    {
       printf("ff_between: %d failed\n", failures);

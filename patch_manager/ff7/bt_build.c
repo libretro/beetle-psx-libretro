@@ -104,7 +104,7 @@ typedef unsigned char u8;
 #define BT_CUT_XY    96
 #define BT_SLOTS     16u
 #define BT_PIC_W     368u
-#define BT_MAGIC     0x42544231u   /* "BTB1" */
+#define BT_MAGIC     0x42544232u   /* "BTB2" */
 #define BT_CUT_TR    1024          /* a place moved further: the new one */
 #define BT_CUT_CAM   4096          /* the camera moved further: a cut */
 #define BT_CUT_ROT   1024          /* a camera element turned further */
@@ -166,6 +166,7 @@ struct bt_state
    u32 krm_n, krm_lo[BT_DRAWS], krm_hi[BT_DRAWS];
    u32 gpu_busy, dma_stuck, in_build, pending, pending_kind;
    u32 rot_rp, rot_rk, rot_p, rot_d;  /* the actor draw being redrawn */
+   u32 rot_rpp, rot_pp;               /* and frame k-2's, or 0 */
    u32 rot_i, rot_f;
    /* the frames' other packets, paired in the order they were made */
    u32 npairs, unpaired_k, unpaired_p, pairs_full, sig_loose, nb_kept;
@@ -189,7 +190,7 @@ struct bt_state
    u32 alt;            /* where the pictures' packets go: 0 past frame k's */
    u32 cuts, builds, pictures, refused, show_failed, no_room, no_slot, no_prev,
        mismatch, edits_full, nodes, last_n, last_flip, alts;
-   struct bt_rec rec[2];
+   struct bt_rec rec[3];   /* frames k-2, k-1 and k (rec[cur]) */
    /* PATCH_MANAGER_CHAIN_PORT's request and the draws' bounds bt_splice
     * gives it */
    u32 creq[20];
@@ -280,27 +281,40 @@ static const u8 bt_kinds[7] = { 0, 1, 1, 2, 2, 3, 3 };
 /* bt_fps.S: the game's registers at a hook, by number (32 hi, 33 lo) */
 extern u32 bt_regs2[34];
 
-static s32 bt_turn(s32 a, s32 b, u32 f)
+/* An angle's step the short way round */
+static s32 bt_wrap(s32 d)
 {
-   s32 d = ((b - a + 2048) & 4095) - 2048;
-   return a + (s32)((d * (s32)f) >> 12);
+   return ((d + 2048) & 4095) - 2048;
 }
 
-static u32 bt_s16pair(u32 a, u32 b, u32 f, u32 angles)
+/* A value part f of the way from frame k-1's (a) to frame k's (b), eased
+ * (FF_EASE) with frame k-2's (z) where hz: angles the short way round,
+ * places not eased from a step past BT_CUT_TR */
+static s32 bt_s16one(s32 z, s32 a, s32 b, u32 f, u32 angles, u32 hz)
 {
-   s32 al = (s16)a, bl = (s16)b, ah = (s32)a >> 16, bh = (s32)b >> 16, l, h;
+   s32 d1, d2;
    if (angles)
    {
-      l = bt_turn(al, bl, f);
-      h = bt_turn(ah, bh, f);
+      d2 = bt_wrap(b - a);
+      d1 = hz ? bt_wrap(a - z) : 0;
    }
    else
    {
-      if (bt_abs(bl - al) > BT_CUT_TR || bt_abs(bh - ah) > BT_CUT_TR)
-         return b;
-      l = bt_lerp(al, bl, f);
-      h = bt_lerp(ah, bh, f);
+      d2 = b - a;
+      d1 = hz && bt_abs(a - z) <= BT_CUT_TR ? a - z : 0;
    }
+   return a + FF_EASE(d1, d2, f);
+}
+
+/* Two s16s of a word so: places that moved past BT_CUT_TR jump to b's */
+static u32 bt_s16pair(u32 z, u32 a, u32 b, u32 f, u32 angles, u32 hz)
+{
+   s32 al = (s16)a, bl = (s16)b, ah = (s32)a >> 16, bh = (s32)b >> 16, l, h;
+   if (!angles
+         && (bt_abs(bl - al) > BT_CUT_TR || bt_abs(bh - ah) > BT_CUT_TR))
+      return b;
+   l = bt_s16one((s16)z, al, bl, f, angles, hz);
+   h = bt_s16one((s32)z >> 16, ah, bh, f, angles, hz);
    return ((u32)h << 16) | ((u32)l & 0xffffu);
 }
 
@@ -334,10 +348,19 @@ static void bt_rot(void)
       {
          return;
       }
-      o[0] = bt_s16pair(a[1], b[1], bt.rot_f, 1);
-      o[1] = (b[2] & 0xffff0000u) | (bt_s16pair(a[2], b[2], bt.rot_f, 1) & 0xffffu);
-      o[2] = bt_s16pair(a[3], b[3], bt.rot_f, 0);
-      o[3] = (b[4] & 0xffff0000u) | (bt_s16pair(a[4], b[4], bt.rot_f, 0) & 0xffffu);
+      {
+         const struct bt_rec  *rz = (const struct bt_rec *)bt.rot_rpp;
+         const struct bt_draw *q  = (const struct bt_draw *)bt.rot_pp;
+         const u32 *z = (rz && q && i < q->nrot) ? &rz->snap[q->snap + 5 * i]
+            : a;
+         const u32 hz = z != a && z[0] == a[0];
+         if (!hz)
+            z = a;
+         o[0] = bt_s16pair(z[1], a[1], b[1], bt.rot_f, 1, hz);
+         o[1] = (b[2] & 0xffff0000u) | (bt_s16pair(z[2], a[2], b[2], bt.rot_f, 1, hz) & 0xffffu);
+         o[2] = bt_s16pair(z[3], a[3], b[3], bt.rot_f, 0, hz);
+         o[3] = (b[4] & 0xffff0000u) | (bt_s16pair(z[4], a[4], b[4], bt.rot_f, 0, hz) & 0xffffu);
+      }
       return;
    }
    if (bt.pending && (bt.pending_kind == 1 || bt.pending_kind == 2))
@@ -377,7 +400,7 @@ void bt_pre(u32 n)
    r = &bt.rec[bt.cur];
    if (!r->valid || r->counter != c)
    {
-      bt.cur ^= 1;
+      bt.cur = bt.cur == 2 ? 0 : bt.cur + 1;
       r = &bt.rec[bt.cur];
       r->valid = 1;
       r->counter = c;
@@ -798,14 +821,21 @@ static u32 bt_cut(const u32 *a, const u32 *b)
    return 0;
 }
 
-static void bt_camera(const u32 *a, const u32 *b, u32 f)
+/* The camera part f of the way from frame k-1's (a) to frame k's (b),
+ * eased with frame k-2's (z) where there is one and no cut from it */
+static void bt_camera(const u32 *z, const u32 *a, const u32 *b, u32 f)
 {
    u32 i;
+   const u32 hz = z && !bt_cut(z, a);
+   if (!hz)
+      z = a;
    for (i = 0; i < 5; i++)
-      B_CAM[i] = (b[i] & (i == 4 ? 0xffff0000u : 0)) | (bt_s16pair(a[i], b[i], f, 0)
+      B_CAM[i] = (b[i] & (i == 4 ? 0xffff0000u : 0))
+         | (bt_s16pair(z[i], a[i], b[i], f, 0, hz)
             & (i == 4 ? 0xffffu : 0xffffffffu));
    for (i = 5; i < 8; i++)
-      B_CAM[i] = (u32)bt_lerp((s32)a[i], (s32)b[i], f);
+      B_CAM[i] = (u32)((s32)a[i] + FF_EASE(hz ? (s32)a[i] - (s32)z[i] : 0,
+               (s32)b[i] - (s32)a[i], f));
 }
 
 /* frame k-1's draw that frame k's draw i matches: same kind and actor */
@@ -1208,8 +1238,8 @@ static u32 bt_same(const struct bt_rec *rp, const struct bt_rec *rk,
    return 1;
 }
 
-static u32 bt_between(const struct bt_rec *rp, const struct bt_rec *rk,
-      u32 f, u32 slot, u32 present, u32 klo, u32 khi)
+static u32 bt_between(const struct bt_rec *rpp, const struct bt_rec *rp,
+      const struct bt_rec *rk, u32 f, u32 slot, u32 present, u32 klo, u32 khi)
 {
    u32 b = rk->ptr, s = b == B_S0 ? B_S0 + B_SSIZE : B_S0;
    u32 nlo, nhi, i, x, y, w, h;
@@ -1222,7 +1252,7 @@ static u32 bt_between(const struct bt_rec *rp, const struct bt_rec *rk,
    B_PTR = s;
    bt_gte_put(rk->gte);
    if (rp)
-      bt_camera(rp->cam, rk->cam, f);
+      bt_camera(rpp ? rpp->cam : 0, rp->cam, rk->cam, f);
    for (i = 0; i < rk->ndraws; i++)
    {
       const struct bt_draw *d = &rk->d[i];
@@ -1237,6 +1267,8 @@ static u32 bt_between(const struct bt_rec *rp, const struct bt_rec *rk,
       }
       bt.rot_rp = (u32)rp;
       bt.rot_rk = (u32)rk;
+      bt.rot_rpp = (u32)rpp;
+      bt.rot_pp = rpp && p ? (u32)bt_match(rpp, rk, i) : 0;
       bt.rot_p = (u32)p;
       bt.rot_d = d->kind == 1 || d->kind == 2 ? (u32)d : 0;
       bt.rot_i = 0;
@@ -1291,12 +1323,13 @@ static u32 bt_between(const struct bt_rec *rp, const struct bt_rec *rk,
  * with 2, on patch memory's stack */
 static void bt_build_frame(void)
 {
-   const struct bt_rec *rk, *rp;
+   const struct bt_rec *rk, *rp, *rpp;
    u32 r, p, np, nf, n, flip, base, j, len, klo, khi, b;
    s32 v = VCOUNT;
 
    rk = &bt.rec[bt.cur];
-   rp = &bt.rec[bt.cur ^ 1];
+   rp = &bt.rec[bt.cur == 0 ? 2 : bt.cur - 1];
+   rpp = &bt.rec[bt.cur == 2 ? 0 : bt.cur + 1];
    b = B_PTR;
    if (!rk->valid || rk->counter != B_COUNTER || rk->ptr != b
          || !rk->ndraws)
@@ -1308,6 +1341,8 @@ static void bt_build_frame(void)
       bt.no_prev++;
       rp = 0;
    }
+   if (!rp || !rpp->valid || rpp->counter + 2 != rk->counter)
+      rpp = 0;
    r = PICTURE_PORT;
    p = r & 0xffffffu;
    np = (r >> 24) & 15u;
@@ -1457,7 +1492,8 @@ static void bt_build_frame(void)
       /* the test bench: every picture at one place between the frames */
       f = BT_TEST_FRAC;
 #endif
-      if (!bt_between(rp, rk, f, (u32)slot, (flip + j) & 0xffffffu, klo, khi))
+      if (!bt_between(rpp, rp, rk, f, (u32)slot, (flip + j) & 0xffffffu, klo,
+               khi))
          break;
    }
    bt_estate_put();

@@ -29,6 +29,17 @@
  *   flip the next tick's builder runs (a picture between can be on show
  *   into the next field, at three presents in two)
  *
+ * FF_EASE: a value part f (of 4096) of the way from a tick's p1 to the
+ *   next's p2, as an offset from p1, given d1 = p1 - p0 (the tick before's
+ *   step) and d2 = p2 - p1: on the parabola through the three ticks, so
+ *   a steady speed moves evenly, a steady speeding up or slowing down
+ *   carries from one tick's in-betweens to the next's with no jump, and
+ *   the speed changes at a tick only by how much the speeding up does. A
+ *   step in from the other way, or none, is taken as none, and one past
+ *   three times d2 as three times: the curve never goes past p2 nor back
+ *   past p1. At f 0 it is 0, at 4096 d2. |d1|, |d2| up to 32767 and f
+ *   up to 4096 keep every product in an s32
+ *
  * FF_POINTER: a word that addresses the console's RAM or scratchpad. A
  *   word of memory made part of the way between two ticks' is the tick's
  *   where either is one: part of the way between two addresses can be
@@ -51,6 +62,17 @@
     && (s32)((((u32)(base)) - ((u32)(kept))) << 8) >= 0)
 
 #define FF_SLOT(flip, k) (((u32)(flip) + (u32)(k)) & 7u)
+
+#define FF_T2(f) ((s32)(((u32)(f) * (u32)(f)) >> 12))
+#define FF_EASE_IN(d1, d2) \
+   ((((s32)(d1) > 0 && (s32)(d2) > 0) || ((s32)(d1) < 0 && (s32)(d2) < 0)) \
+    ? ((s32)(d2) > 0 \
+       ? ((s32)(d1) > 3 * (s32)(d2) ? 3 * (s32)(d2) : (s32)(d1)) \
+       : ((s32)(d1) < 3 * (s32)(d2) ? 3 * (s32)(d2) : (s32)(d1))) \
+    : 0)
+#define FF_EASE(d1, d2, f) \
+   (((s32)(f) * (FF_EASE_IN(d1, d2) + (s32)(d2)) \
+     + FF_T2(f) * ((s32)(d2) - FF_EASE_IN(d1, d2))) >> 13)
 
 #define FF_POINTER(w) \
    ((((u32)(w)) & 0xdf800000u) == 0x80000000u \

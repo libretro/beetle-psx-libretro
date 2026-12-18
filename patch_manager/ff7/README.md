@@ -1190,9 +1190,19 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
   draws skipped in one state).
 - A camera cut (a jump of the translation) means no pictures that frame
   (`bt_cut`).
-- The camera's in-betweens use a velocity-continuous Hermite (`bt_ease`);
-  the notes' last entry on it is a local commit not verified as delivered.
-  Bones and places are lerped, not eased (open).
+- The camera's and every bone's in-betweens (angles and places) are eased
+  (`FF_EASE`, ff_between.h): on the parabola through frames k-2, k-1 and
+  k, so a steady movement goes evenly, a steady speeding up or slowing
+  down carries from one frame's in-betweens to the next's with no jump,
+  and a step in from the other way or none starts from rest; a step in
+  past three times frame k's is taken as three times, so nothing goes
+  past frame k's or back past frame k-1's. Without frame k-2 (the first
+  frames, a cut from it, another actor or bone there) the in-betweens
+  start from rest. The battle keeps three frames' records (`rec[3]`) for
+  it. tools/patch_manager/ff_between_test.c checks the curve: the ends, no
+  overshoot or turning back, a steady speed moving evenly, and at the
+  3D's four and eight presents a frame the step's changes at the frames
+  at most half the lerp's.
 - The frame's build runs on patch memory's stack below the hooks'
   (`bt_build_stack`, bt_fps.ld): a redraw's hooks (bt_pre, the bones)
   start their own stack at `bt_stack` while the build's frames are live,
@@ -2089,7 +2099,7 @@ Interpolated.
 | Whole-pixel limit of 2D tiles (scroll stepped mid-tick, clouds) | limit |
 | World map black sky of the old tree | gone on the NTSC-U disc: 6 pictures in a row at 120, the in-betweens with them, show the sky (the PAL check was at a place with no sky in view) |
 | World map encounter one field early (floor era) | gone: the same field at 120 as at Off (7) |
-| Battle: an effect's packets new in a frame have no earlier place to move from; no Hermite for bones/places | open |
+| Battle: an effect's packets new in a frame have no earlier place to move from | open |
 | Battle host cost 3 to 6.6x stock | 3.8x stock a field, 1.9x a present (10.9); open |
 | Lightrec residue (kernel/exception area, sound driver blocks) in several lanes | known |
 | GL and Vulkan picture paths run on lavapipe only, not on real GPUs | open |
