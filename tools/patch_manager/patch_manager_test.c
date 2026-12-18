@@ -6665,7 +6665,9 @@ static int ff7_battle_mode(const char *core_path, const char *cue)
  * place the game's own tick crosses it at (the tick whose pass asks for
  * the scene is the game's own, whole). In the next scene, where a word
  * past the four windows' records is set and the second actor's animation
- * steps every tick, the places between are there too. */
+ * steps every tick, the places between are there too. At twice the
+ * console's rate the Real type's ticks are the console's fields, with a
+ * picture between each two. */
 #define FF7_DOWN  5u
 #define FF7_LEFT  6u
 enum { FF7_REAL_RUNS = 40 };
@@ -6728,8 +6730,40 @@ static void ff7_real_walk(struct core *c, uint8_t *ram, const void *state,
    pic_opt_key[0] = NULL;
 }
 
+/* The same at twice the console's rate: walked up the scene's walkway
+ * for 24 presents, the places and the pictures that are new */
+static void ff7_real_fast(struct core *c, uint8_t *ram, const void *state,
+      size_t size, const char *type, unsigned *places, unsigned *pictures)
+{
+   uint32_t at[24], d[24], last = 0;
+   unsigned i;
+
+   *places = *pictures = 0;
+   if (!c->unserialize(state, size))
+      return;
+   opt_value        = "120";
+   pic_opt_key[0]   = OPT_FPS_TYPE;
+   pic_opt_value[0] = type;
+   opt_updated      = true;
+   ff7_run(c, 240);
+   host_pad |= 1u << FF7_UP;
+   ff7_run(c, 16);
+   for (i = 0; i < 24; i++)
+   {
+      c->run();
+      at[i] = rd32(ram, 0x74EB4);
+      if (i && pic_hash != last)
+         (*pictures)++;
+      last = pic_hash;
+   }
+   host_pad &= ~(1u << FF7_UP);
+   *places = ff7_distinct(at, 24, d);
+   pic_opt_key[0] = NULL;
+}
+
 static int ff7_real_mode(const char *core_path, const char *cue)
 {
+   unsigned fast_places[2], fast_pictures[2];
    core_handle_t h = CORE_OPEN(core_path);
    struct core c;
    struct ff7_walk off, real;
@@ -6801,6 +6835,49 @@ static int ff7_real_mode(const char *core_path, const char *cue)
    check(off.next_distinct >= 8
          && real.next_distinct >= off.next_distinct + 6,
          "the next scene has places between too");
+   /* at twice the rate the logic ticks the console's fields and every
+    * present has a picture of its own */
+   ff7_real_fast(&c, ram, state, size, "interpolated", &fast_places[0],
+         &fast_pictures[0]);
+   ff7_real_fast(&c, ram, state, size, "real", &fast_places[1],
+         &fast_pictures[1]);
+   if (getenv("PM_VERBOSE"))
+      printf("  at twice the rate, 24 presents: %u places and %u new"
+            " pictures, with the Real type %u and %u\n", fast_places[0],
+            fast_pictures[0], fast_places[1], fast_pictures[1]);
+   check(fast_places[0] >= 5 && fast_places[1] >= 2 * fast_places[0] - 2,
+         "at twice the rate the Real type ticks the fields");
+   check(fast_pictures[1] >= 20,
+         "with a picture of its own at every present");
+   /* the type changed to Interpolated while the game runs: the pictures
+    * between two ticks are back */
+   if (c.unserialize(state, size))
+   {
+      uint32_t last = 0;
+      unsigned back = 0;
+      opt_value        = "60";
+      pic_opt_key[0]   = OPT_FPS_TYPE;
+      pic_opt_value[0] = "real";
+      opt_updated      = true;
+      host_pad |= 1u << FF7_UP;
+      ff7_run(&c, 30);
+      pic_opt_value[0] = "interpolated";
+      opt_updated      = true;
+      ff7_run(&c, 8);
+      for (i = 0; i < 24; i++)
+      {
+         c.run();
+         if (i && pic_hash != last)
+            back++;
+         last = pic_hash;
+      }
+      host_pad &= ~(1u << FF7_UP);
+      pic_opt_key[0] = NULL;
+      if (getenv("PM_VERBOSE"))
+         printf("  the type changed to Interpolated: %u new pictures in"
+               " 24\n", back);
+      check(back >= 16, "the type changed while the game runs");
+   }
    free(state);
    unload(&c);
    extra_key = extra_value = NULL;

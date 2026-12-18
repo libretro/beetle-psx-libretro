@@ -150,9 +150,20 @@ ff_logic:
 	lui	$t0, %hi(ff)
 	lw	$t1, %lo(ff + FF_N)($t0)
 	lui	$t2, MOVIE_HI
-	sltiu	$t1, $t1, 2
 	lw	$t3, %lo(ff + 16)($t0)
+	/* none with fewer than two presents in a tick: of two fields, or of
+	 * one for a tick of the Real type's group (a group there is only
+	 * while that type's wait is run: ff[10] is its last field) */
+	lw	$t4, %lo(ff + 40)($t0)
+	lui	$t5, %hi(FA_VCOUNT)
+	lw	$t5, %lo(FA_VCOUNT)($t5)
 	nop
+	subu	$t4, $t5, $t4
+	sltiu	$t4, $t4, 9
+	and	$t3, $t3, $t4
+	sltiu	$t4, $t1, 4
+	sltiu	$t1, $t1, 2
+	and	$t3, $t3, $t4
 	or	$t1, $t1, $t3
 #ifdef FB_OFF
 	ori	$t1, $zero, 1	/* test: the sites and the probe, no builder */

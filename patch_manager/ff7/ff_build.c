@@ -62,6 +62,8 @@ extern struct ff_build fb;
  * them (ff_fps.S, ff_game_call): what they leave below it and read again
  * is then the game's own every time, not this code's */
 u32 ff_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
+u32 rl_tick_mine(void);
+u32 rl_next_mine(void);
 #define GAME(fn, a0, a1, a2, a3) \
    (fb.call_fn = (fn), ff_game_call((u32)(a0), (u32)(a1), (u32)(a2), (u32)(a3)))
 #define DrawSync(a)          GAME(FA_DRAWSYNC, a, 0, 0, 0)
@@ -309,11 +311,11 @@ static u32 fb_req(u32 op, u32 slot, u32 x, u32 y, u32 w, u32 h, u32 present)
  * ticks follow each other. The flip is seen from the first present that
  * begins at or after its field: one that begins before shows the picture
  * before, whole */
-static u32 fb_flip_present(void)
+static u32 fb_flip_present(u32 fields)
 {
    u32 r = fb_port_read(), p = r & 0xffffffu, np = (r >> 24) & 15u,
        nf = r >> 28;
-   s32 v = VCOUNT, until = *(volatile s32 *)FA_VSYNC_LAST + 2;
+   s32 v = VCOUNT, until = *(volatile s32 *)FA_VSYNC_LAST + (s32)fields;
    u32 base;
    fb.present_now = p;
    if (!nf || !np)
@@ -721,7 +723,11 @@ void ff_build(void)
 #ifdef FF_PIC_EMULATE
    vram = fb_vram_hash();
 #endif
-   fb.flip = fb_flip_present();
+   /* the Real type's ticks (ff_real.c) are a field: this one's wait, and
+    * the next one's, which is how long this tick's pictures have */
+   fb.flip = fb_flip_present(rl_tick_mine() ? 1 : 2);
+   if (rl_next_mine())
+      n /= 2;
 #ifdef FB_CHECK
    /* test: the core compares all of VRAM before and after each picture */
    fb.check = fb_req(PIC_CHECK, 0, 1, 0, 0, 0, 0);

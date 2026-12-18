@@ -1,5 +1,7 @@
-/* Final Fantasy VII (SCUS-94163): the field's Real FPS type at 60 (the
- * console's own and 59.83), the logic ticking at the setting's rate.
+/* Final Fantasy VII (SCUS-94163): the field's Real FPS type, the logic
+ * ticking the console's fields: at 60 (the console's own and 59.83) the
+ * setting's rate, at twice that with a picture of ff_build.c's between
+ * each two ticks (the pad the game reads is a field's).
  *
  * The game's tick is two fields. A group of RL_DEN ticks of one field
  * each takes the place of one: the first runs as the game's tick does
@@ -30,6 +32,7 @@ extern u32 ff[];
 #define RL_SUB    3    /* 1: the next tick is not the first of its group */
 #define RL_ACTIVE 4    /* the next tick is one of a group */
 #define RL_NACT   5    /* the actors the group's start kept */
+#define RL_STAMP  10   /* the field of the last wait */
 #define RL_FADE0  11   /* the fade at the last wait */
 #define RL_CUT    12   /* the group was ended at its first tick */
 #define RL_GROUPS 13   /* groups made, and ticks the game's own */
@@ -141,9 +144,36 @@ static void rl_probe(void)
 }
 #endif
 
+/* For the pictures between (ff_build.c), at a tick's logic end. Whether
+ * the wait that ends this tick is a field: a tick of a group, and not one
+ * that ended it early */
+#define VCOUNT   (*(volatile s32 *)FA_VCOUNT)
+#define RL_FRESH 8
+static u32 rl_on(void)
+{
+   return (u32)(VCOUNT - (s32)ff[RL_STAMP]) <= RL_FRESH;
+}
+
+u32 rl_tick_mine(void)
+{
+   return rl_on() && ff[RL_ACTIVE] && !ff[RL_CUT];
+}
+
+/* Whether the tick after this one will be a group's, a field long: what
+ * the wait will find, as far as it can be told here */
+u32 rl_next_mine(void)
+{
+   if (!rl_on())
+      return 0;
+   if (ff[RL_ACTIVE] && !ff[RL_CUT] && ff[RL_PHASE] + 1 < ff[RL_DEN])
+      return 1;
+   return rl_why() == 0;
+}
+
 u32 rl_wait(u32 arg)
 {
    u32 mine = ff[RL_ACTIVE], why;
+   ff[RL_STAMP] = (u32)VCOUNT;
 #ifdef FF_RL_REF
    /* the test's reference: the game's own ticks, probed at each wait */
    rl_probe();

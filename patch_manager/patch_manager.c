@@ -667,7 +667,8 @@ static const patch_manager_write_t scus94163_build_writes[] = {
    {0x800CDBD4u, FF_LOAD, 0x0C011000u}
 };
 
-/* The Real type in the field at 60 (ff7/ff_real.c): the tick's wait
+/* The Real type in the field (ff7/ff_real.c; at the console's rate and
+ * at twice it, where the builder's pictures come between): the tick's wait
  * is a field, and a tick that is not the first of two of them leaves out the
  * scripts, the other logic and the actors' movement but for the pad's
  * reading and the pass; only with that type */
@@ -1334,9 +1335,9 @@ static const patch_manager_value_t scus94163_fps_values[] = {
    {"59.83",  "59.83fps",  2, 0,   0,      0, 0, 0, 0, 0, 2},
    {"60",     "60fps",     2, 0,   60000,  0, 0, 0, 0, 0, 2},
    {"90",     "90fps",     3, 0,   90000,  0, 0, 3, 2},
-   {"119.65", "119.65fps", 4, 120, 0,      0, 0, 0, 0},
-   {"119.88", "119.88fps", 4, 0,   119880, 0, 0, 0, 0},
-   {"120",    "120fps",    4, 0,   120000, 0, 0, 0, 0}
+   {"119.65", "119.65fps", 4, 120, 0,      0, 0, 0, 0, 0, 2},
+   {"119.88", "119.88fps", 4, 0,   119880, 0, 0, 0, 0, 0, 2},
+   {"120",    "120fps",    4, 0,   120000, 0, 0, 0, 0, 0, 2}
 };
 
 /* A PAL console's: the rates are the 50 Hz ones (the game's own pace is
