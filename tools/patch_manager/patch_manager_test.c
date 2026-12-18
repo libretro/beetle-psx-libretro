@@ -6667,7 +6667,8 @@ static int ff7_battle_mode(const char *core_path, const char *cue)
  * past the four windows' records is set and the second actor's animation
  * steps every tick, the places between are there too. At twice the
  * console's rate the Real type's ticks are the console's fields, with a
- * picture between each two. */
+ * picture between each two. On the world map, whose logic steps by the
+ * fields of a tick, the Real type's ticks are a field. */
 #define FF7_DOWN  5u
 #define FF7_LEFT  6u
 enum { FF7_REAL_RUNS = 40 };
@@ -6761,8 +6762,53 @@ static void ff7_real_fast(struct core *c, uint8_t *ram, const void *state,
    pic_opt_key[0] = NULL;
 }
 
+/* The world map, entered by the field's request too: walked down for 24
+ * presents, the places and the new pictures, and the fields of a tick the
+ * game is left stepping by */
+static void ff7_real_world(struct core *c, uint8_t *ram, const void *state,
+      size_t size, const char *fps, const char *type, const char *then,
+      unsigned *places, unsigned *pictures, uint32_t *fields)
+{
+   uint32_t at[24], d[24], last = 0;
+   unsigned i;
+
+   *places = *pictures = 0;
+   *fields = 0;
+   if (!c->unserialize(state, size))
+      return;
+   opt_value        = fps;
+   pic_opt_key[0]   = OPT_FPS_TYPE;
+   pic_opt_value[0] = type;
+   opt_updated      = true;
+   ff7_run(c, 40);
+   host_pad |= 1u << FF7_DOWN;
+   ff7_run(c, 16);
+   if (then)
+   {
+      /* the type changed while the game runs */
+      pic_opt_value[0] = then;
+      opt_updated      = true;
+      ff7_run(c, 16);
+   }
+   for (i = 0; i < 24; i++)
+   {
+      c->run();
+      at[i] = rd32(ram, 0x109D4C);
+      if (i && pic_hash != last)
+         (*pictures)++;
+      last = pic_hash;
+   }
+   host_pad &= ~(1u << FF7_DOWN);
+   *places = ff7_distinct(at, 24, d);
+   *fields = rd32(ram, 0x11650C);
+   pic_opt_key[0] = NULL;
+}
+
 static int ff7_real_mode(const char *core_path, const char *cue)
 {
+   unsigned wp[5], wn[5];
+   uint32_t wf[5];
+   void *world;
    unsigned fast_places[2], fast_pictures[2];
    core_handle_t h = CORE_OPEN(core_path);
    struct core c;
@@ -6878,6 +6924,64 @@ static int ff7_real_mode(const char *core_path, const char *cue)
                " 24\n", back);
       check(back >= 16, "the type changed while the game runs");
    }
+   /* the world map: its logic steps by the fields of a tick, which with
+    * the Real type are one */
+   world = NULL;
+   if (c.unserialize(state, size))
+   {
+      opt_value   = NULL;
+      opt_updated = true;
+      for (i = 0; i < 200 && ram[0x9C560] != 3; i++)
+      {
+         wr32(ram, 0x9ABF4, 0x00010100u);
+         wr32(ram, 0x9ABF8, 0u);
+         ff7_run(&c, 20);
+      }
+      check(ram[0x9C560] == 3, "the field's request leads to the world map");
+      ff7_run(&c, 600);
+      for (i = 0; i < 6; i++)
+      {
+         ff7_tap(&c, FF7_A, 4);
+         ff7_run(&c, 30);
+      }
+      ff7_run(&c, 60);
+      world = malloc(size ? size : 1);
+      if (world && !c.serialize(world, size))
+      {
+         free(world);
+         world = NULL;
+      }
+   }
+   if (world)
+   {
+      ff7_real_world(&c, ram, world, size, NULL, "interpolated", NULL,
+            &wp[0], &wn[0], &wf[0]);
+      ff7_real_world(&c, ram, world, size, "60", "real", NULL,
+            &wp[1], &wn[1], &wf[1]);
+      ff7_real_world(&c, ram, world, size, "120", "interpolated", NULL,
+            &wp[2], &wn[2], &wf[2]);
+      ff7_real_world(&c, ram, world, size, "120", "real", NULL,
+            &wp[3], &wn[3], &wf[3]);
+      ff7_real_world(&c, ram, world, size, "60", "real", "interpolated",
+            &wp[4], &wn[4], &wf[4]);
+      if (getenv("PM_VERBOSE"))
+         for (i = 0; i < 5; i++)
+            printf("  the world map %u: %u places, %u new pictures in 24"
+                  " presents, ticks of %u\n", i, wp[i], wn[i],
+                  (unsigned)wf[i]);
+      check(wp[0] >= 10 && wp[0] <= 13 && wf[0] == 2,
+            "the world map is walked a tick of two fields");
+      check(wp[1] >= 2 * wp[0] - 2 && wn[1] >= 20 && wf[1] == 1,
+            "with the Real type the world map ticks the fields");
+      check(wp[2] >= 5 && wp[3] >= 2 * wp[2] - 2 && wn[3] >= 20
+            && wf[3] == 1,
+            "and at twice the rate, a picture at every present");
+      check(wp[4] <= 13 && wf[4] == 2,
+            "the type changed back, the world map ticks two fields");
+      free(world);
+   }
+   else
+      check(0, "a state on the world map");
    free(state);
    unload(&c);
    extra_key = extra_value = NULL;

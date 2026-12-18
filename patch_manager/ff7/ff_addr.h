@@ -260,6 +260,12 @@
 #define FA_FRAME        FF_PICK(0x800e4df0, 0x800e4e08)
 #define FA_MOVIE        FF_PICK(0x80114488, 0x801144a0)
 #define FA_BLINK        FF_PICK(0x801144d8, 0x801144f0)
+#ifndef FF_PAL
+/* the world's fields of a tick, and where its entering stores them (the
+ * NTSC-U disc's only: the others' have not been looked for) */
+#define FA_W_DT         0x8011650c
+#define FA_W_DT_SITE    0x800a1180
+#endif
 
 
 /* the battle's (bt_fps.S, bt_build.c): the battle module's code is at

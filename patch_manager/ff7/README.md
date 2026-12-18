@@ -96,7 +96,7 @@ Addresses written 0x8xxxxxxx are KSEG0 virtual, 0x00xxxxxx physical.
 | Swirl into battle | nothing | | the game's own steps, at stock cadence (4.3) |
 | Movies and movie-backed field scenes | nothing | | (4.4) |
 | Code Optimizations | the game's waits passed by the interpreter, every release | | (11) |
-| Unlocked FPS Type | Real for the field: its logic at the console's fields (60) at 59.83, 60, 119.65, 119.88 and 120, with a picture between each two at the 120s; 90 and every other group are Interpolated | 3d1fb157, c9a4043f | `ff_real.c`; design in 13 |
+| Unlocked FPS Type | Real for the field and (NTSC-U disc) the world map: logic at the console's fields (60) at 59.83, 60, 119.65, 119.88 and 120, with a picture between each two at the 120s; 90 and every other group are Interpolated | 3d1fb157, c9a4043f | `ff_real.c`; design in 13 |
 | PAL (SCES-00867, 10867, 20867) | FPS Unlock for the field, the battle, the world map and the six minigames; Fast I/O; Expansion RAM Enhancements | 7e903e98, 50c6b9ad, 8dbcd36e, 9112fc27 | (12) |
 | Japan (SLPS-00700, 00701, 00702) | FPS Unlock for the field, the battle, the world map and the six minigames (Interpolated); Fast I/O; Expansion RAM Enhancements | | (12.3, 12.5) |
 | International (SLPS-01057, 01058, 01059) | FPS Unlock for the field, the battle, the world map and the six minigames (Interpolated); Fast I/O; Expansion RAM Enhancements | | (12.3, 12.4) |
@@ -2167,6 +2167,36 @@ Interpolated.
   only while the type's wait is run (`ff[10]`, its last field).
 - 90: three presents in two fields, one and a half to a field; not done.
 
+### 13.6 The world map (NTSC-U disc)
+
+- The world's logic steps by the fields of a tick: the word 0x8011650c,
+  set to 2 where the world is entered (0x800a1184, the only store) and
+  read at 27 places (speeds times it, animation frames plus it, paths of
+  their own for 1; the wait is VSync(0) for 1). With 1 there the game
+  itself ticks every field: walking, the same places as with 2 and one
+  between each two.
+- The Real type: three words at 0x800a1180 store 1 in place of 2 (the
+  group `scus94163_world_real_writes`), and the wait's hook (`wm_fps.S`,
+  outside its free section) sets the running game's word by them, 1 with
+  them in and 2 with them out, from the next tick: the type takes and
+  leaves at once, and a state made with either goes on as the core's
+  setting says. The world's builder takes the tick's length from the
+  wait's argument, so at the 120s it makes the picture between two
+  one-field ticks with nothing changed.
+- A tick does not fit a field at the console's CPU clock (355 new pictures
+  in 479 fields; 478 at one and a half times it): with the Real type the
+  clock is 150 % at the least (`real_cpu_percent`), for the whole game.
+- Measured (the lane `ff7real`, lightrec): 24 places and 23 new pictures
+  in 24 presents at 60 against 12 and 11 at Off; 12 places at 120 against
+  Interpolated's 6, 23 new pictures in both; the type changed back while
+  walking, ticks of two fields again.
+- Not looked at: encounters' and scripts' timing with ticks of a field
+  (the game's own code scales by the word; no battle was walked into),
+  vehicles, the other discs (the word and its store not looked for
+  there). FPS Unlock turned off on the world map with the type Real leaves
+  the game's word at 1 until the world is entered again: the game's own
+  60 a second, no code of the patch's running.
+
 ## 14. Known limitations and open items
 
 | Item | Status |
@@ -2182,7 +2212,7 @@ Interpolated.
 | GL and Vulkan picture paths run on lavapipe only, not on real GPUs | open |
 | 480i LineSkipTest reads the scan's field (inexact at 3/2, 2/1) | gone: drawing skips the rows of the console's own field (`GPU_DrawField`); the stock lane draws in 480i at every setting |
 | Ability sweep incomplete (283 abilities, 1000 formations) | done on 2026-12-16 (6.3) |
-| Real mode | the field: logic at 60 at every setting but 90, pictures between at the 120s (13.5); logic faster than the fields, 90 and the other groups design only |
+| Real mode | the field and the NTSC-U world map: logic at 60 at every setting but 90, pictures between at the 120s (13.5, 13.6); the other discs' world maps, the battle, the minigames, 90 and logic faster than the fields not done |
 | Savestates with the GPU thread race | fixed by b7ff2f27; later gates owed |
 | Movie counter plus or minus 1 jitter | gone: a movie-backed field and the opening movie run with the RAM the same at 120 as at Off for 300 fields (10.9) |
 | Code Optimizations for FF7 | the waits (11); B, C, E of 11 not done |

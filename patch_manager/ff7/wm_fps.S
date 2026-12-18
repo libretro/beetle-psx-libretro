@@ -128,6 +128,30 @@ wm_putdisp:
 
 wm_wait:
 	ENTER(R, FA_W_WAIT_RET)
+#ifdef FA_W_DT
+	/* The Real type. The world's logic steps by the fields of a tick, a
+	 * word the game sets to 2 when the world is entered and reads
+	 * everywhere (1 is a tick a field long, which its code has the
+	 * paths for). While the core has that type's word in (the 1 the
+	 * entering would store, patch_manager.c) the ticks from the next
+	 * one on are a field, and two fields again with it out */
+	lui	$t0, %hi(FA_W_DT_SITE)
+	lw	$t0, %lo(FA_W_DT_SITE)($t0)
+	lui	$t1, 0x3402
+	ori	$t1, $t1, 1
+	xor	$t0, $t0, $t1
+	sltu	$t0, $zero, $t0
+	addiu	$t0, $t0, 1
+	lui	$t2, %hi(FA_W_DT)
+	lw	$t3, %lo(FA_W_DT)($t2)
+	nop
+	addiu	$t4, $t3, -1
+	sltiu	$t4, $t4, 2
+	beqz	$t4, 1f
+	nop
+	sw	$t0, %lo(FA_W_DT)($t2)
+1:
+#endif
 	ori	$t1, $zero, 2
 	lui	$t2, 0x1f80
 	sw	$t1, 0x2068($t2)	/* free section: open, put back at close */

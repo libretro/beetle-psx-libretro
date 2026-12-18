@@ -833,6 +833,16 @@ static const patch_manager_write_t scus94163_world_writes[] = {
 
 };
 
+/* The Real type on the world map (ff7/wm_fps.S): the world's logic steps
+ * by the fields of a tick, 2, stored where the world is entered; with
+ * that type 1 is, a tick a field long, and the wait's code sets the
+ * running game's by these words */
+static const patch_manager_write_t scus94163_world_real_writes[] = {
+   {0x800A1180u, 0x34020001u, 0x3C018011u},
+   {0x800A1184u, 0x3C018011u, 0xAC22650Cu},
+   {0x800A1188u, 0xAC22650Cu, 0x34020001u}
+};
+
 /* The same on a PAL disc (SCES-00867, 10867, 20867) for the motorcycle, the chocobo
  * race and Fort Condor: the modules' code is the same (the first two have 5
  * words more from one place on, which the guest's addresses follow), the jal words the sites held
@@ -899,7 +909,9 @@ static const patch_manager_group_t scus94163_fps_groups[] = {
    {scus94163_world_writes, COUNT(scus94163_world_writes), {0u, 0u},
       wm_code, WM_CODE, COUNT(wm_code)},
    {scus94163_real_writes, COUNT(scus94163_real_writes), {0u, 0u},
-      NULL, 0, 0, 1}
+      NULL, 0, 0, 1},
+   {scus94163_world_real_writes, COUNT(scus94163_world_real_writes),
+      {0u, 0u}, NULL, 0, 0, 1}
 };
 #define FF_GROUPS scus94163_fps_groups, COUNT(scus94163_fps_groups)
 
@@ -1328,16 +1340,19 @@ static const patch_manager_value_t scus94163_xram_values[] = {
    "without it this does nothing."
 
 
-/* The code's setting is the presents in two fields. Not 90 yet: at three
+/* With the Real type the CPU's clock is half as much again at the least:
+ * a tick of the world map's does not fit a field at the console's (three
+ * fields in four had a new picture; every one at this clock).
+ * The code's setting is the presents in two fields. Not 90 yet: at three
  * presents in two fields the game's flip comes in the middle of a present
  * (ff7/FINDINGS.md) */
 static const patch_manager_value_t scus94163_fps_values[] = {
-   {"59.83",  "59.83fps",  2, 0,   0,      0, 0, 0, 0, 0, 2},
-   {"60",     "60fps",     2, 0,   60000,  0, 0, 0, 0, 0, 2},
+   {"59.83",  "59.83fps",  2, 0,   0,      0, 0, 0, 0, 0, 2, 150},
+   {"60",     "60fps",     2, 0,   60000,  0, 0, 0, 0, 0, 2, 150},
    {"90",     "90fps",     3, 0,   90000,  0, 0, 3, 2},
-   {"119.65", "119.65fps", 4, 120, 0,      0, 0, 0, 0, 0, 2},
-   {"119.88", "119.88fps", 4, 0,   119880, 0, 0, 0, 0, 0, 2},
-   {"120",    "120fps",    4, 0,   120000, 0, 0, 0, 0, 0, 2}
+   {"119.65", "119.65fps", 4, 120, 0,      0, 0, 0, 0, 0, 2, 150},
+   {"119.88", "119.88fps", 4, 0,   119880, 0, 0, 0, 0, 0, 2, 150},
+   {"120",    "120fps",    4, 0,   120000, 0, 0, 0, 0, 0, 2, 150}
 };
 
 /* A PAL console's: the rates are the 50 Hz ones (the game's own pace is
