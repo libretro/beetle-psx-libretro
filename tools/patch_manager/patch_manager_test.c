@@ -5159,6 +5159,86 @@ static void stock_flip_disc(struct core *c, const char *cue, int pal,
    opt_value = NULL;
 }
 
+/* Drawing in 480i with the console's time kept (the lane's own patch;
+ * tools/patch_manager/skip_test.S): without dfe a program's drawing
+ * skips the rows of the field the console shows, whatever field the
+ * setting's scan is in. Each of the first 64 fields' rectangles has one
+ * of its two rows drawn, the rows alternate, and at every setting they
+ * are the rows drawn with the patch off */
+static const uint32_t skip_program[] = {
+   0x3C081F80u, 0x3C0A8000u, 0xAD001074u, 0xAD001814u, 0x3C020200u, 0xAD021810u,
+   0xAD001810u, 0x3C020010u, 0x34420080u, 0xAD021810u, 0x3C020800u, 0x34420024u,
+   0xAD021814u, 0x3C020500u, 0xAD021814u, 0x3C020300u, 0xAD021814u, 0x3C02E100u,
+   0xAD021810u, 0x3C02E300u, 0xAD021810u, 0x3C02E407u, 0x3442FFFFu, 0xAD021810u,
+   0x3C02E500u, 0xAD021810u, 0x0000A025u, 0x8D021070u, 0x00000000u, 0x30420001u,
+   0x1040FFFCu, 0x00000000u, 0x2402FFFEu, 0xAD021070u, 0x2E820040u, 0x10400010u,
+   0x00000000u, 0x3C0260FFu, 0x3442FFFFu, 0xAD021810u, 0xAD141810u, 0x3C040002u,
+   0x34840001u, 0xAD041810u, 0x3C02C000u, 0xAD021810u, 0xAD141810u, 0xAD041810u,
+   0x8D031810u, 0x00141080u, 0x004A1021u, 0xAC430500u, 0x26940001u, 0x1000FFE5u,
+   0xAD540400u, 0x00000000u
+};
+
+static int skip_run(struct core *c, const char *value, uint32_t *rows)
+{
+   const uint8_t *ram;
+   unsigned i;
+
+   opt_value = value;
+   if (!load(c, "pm_lane.cue"))
+      return 0;
+   ram = (const uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   for (i = 0; ram && i < 400 && rd32(ram, 0x400) < 70; i++)
+      c->run();
+   if (!ram || rd32(ram, 0x400) < 70)
+   {
+      unload(c);
+      return 0;
+   }
+   for (i = 0; i < 64; i++)
+      rows[i] = rd32(ram, 0x500 + 4 * i);
+   unload(c);
+   return 1;
+}
+
+static void skip_test(struct core *c)
+{
+   static const char *const values[] = { "59.83", "60", "90", "119.65",
+      "119.88", "120" };
+   uint32_t off[64], on[64];
+   unsigned i, v, one = 0, alt = 0;
+
+   if (!write_bios(skip_program,
+            sizeof(skip_program) / sizeof(skip_program[0])))
+   {
+      printf("FAIL: cannot write the BIOS\n");
+      failures++;
+      return;
+   }
+   check(skip_run(c, NULL, off), "480i drawing runs with the patch off");
+   for (i = 0; i < 64; i++)
+   {
+      if (off[i] == 0x00007FFFu || off[i] == 0x7FFF0000u)
+         one++;
+      if (i && off[i] != off[i - 1])
+         alt++;
+   }
+   check(one == 64, "one row of the two is drawn in each field");
+   check(alt == 63, "the rows alternate with the fields");
+   for (v = 0; v < sizeof(values) / sizeof(values[0]); v++)
+   {
+      unsigned same = 0;
+      int ok = skip_run(c, values[v], on);
+      for (i = 0; ok && i < 64; i++)
+         if (on[i] == off[i])
+            same++;
+      if (getenv("PM_VERBOSE"))
+         printf("  %s: %u of 64 fields' rows the console's\n", values[v],
+               same);
+      check(ok && same == 64,
+            "the rows drawn at the setting are the console's field's");
+   }
+}
+
 static int stock_mode(const char *core_path, const char *dynarec)
 {
    core_handle_t h = CORE_OPEN(core_path);
@@ -5246,6 +5326,7 @@ static int stock_mode(const char *core_path, const char *dynarec)
    stock_irq_disc(&c, "pm_lane.cue", 0, !strcmp(dynarec, "disabled"));
    stock_irq_disc(&c, "pm_lane_pal.cue", 1, !strcmp(dynarec, "disabled"));
    stock_irq_what = 0;
+   skip_test(&c);
    extra_key = extra_value = NULL;
    opt_key   = NULL;
    write_bios(idle_loop, sizeof(idle_loop) / sizeof(idle_loop[0]));

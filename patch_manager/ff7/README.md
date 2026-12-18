@@ -2117,7 +2117,7 @@ Interpolated.
 | Battle host cost 3 to 6.6x stock | 3.2x stock a field (first battle at 120, lightrec: 52.9 M host instructions against 16.5 M); what is left is drawing the extra pictures (the span rasteriser, the GTE, the redraws' code) |
 | Lightrec residue (kernel/exception area, sound driver blocks) in several lanes | known |
 | GL and Vulkan picture paths run on lavapipe only, not on real GPUs | open |
-| 480i LineSkipTest reads the scan's field (inexact at 3/2, 2/1) | open |
+| 480i LineSkipTest reads the scan's field (inexact at 3/2, 2/1) | gone: drawing skips the rows of the console's own field (`GPU_DrawField`); the stock lane draws in 480i at every setting |
 | Ability sweep incomplete (283 abilities, 1000 formations) | done on 2026-12-16 (6.3) |
 | Real mode | the field at 60 only; the rest design only |
 | Savestates with the GPU thread race | fixed by b7ff2f27; later gates owed |

@@ -918,7 +918,7 @@ static INLINE bool DfeWouldSkip(PS_GPU *g, unsigned y)
       return false;
    if (g->dfe)
       return false;
-   return (y & 1) == ((g->DisplayFB_YStart + g->field_ram_readout) & 1);
+   return (y & 1) == ((g->DisplayFB_YStart + GPU_DrawField(g)) & 1);
 }
 
 static INLINE bool LineSkipTest(PS_GPU* g, unsigned y)
@@ -944,7 +944,7 @@ static INLINE bool LineSkipTest(PS_GPU* g, unsigned y)
          return false;
    }
 
-   if(!g->dfe && ((y & 1) == ((g->DisplayFB_YStart + g->field_ram_readout) & 1))/* && !DisplayOff*/) //&& (y >> 1) >= DisplayFB_YStart && (y >> 1) < (DisplayFB_YStart + (VertEnd - VertStart)))
+   if(!g->dfe && ((y & 1) == ((g->DisplayFB_YStart + GPU_DrawField(g)) & 1))/* && !DisplayOff*/) //&& (y >> 1) >= DisplayFB_YStart && (y >> 1) < (DisplayFB_YStart + (VertEnd - VertStart)))
       return true;
 
    return false;

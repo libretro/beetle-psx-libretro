@@ -1106,6 +1106,12 @@ bool GPU_StockTime(void)
    return gpu_stock.on;
 }
 
+unsigned GPU_DrawField(const PS_GPU *g)
+{
+   return (g == &GPU && gpu_stock.on) ? gpu_stock.readout
+      : g->field_ram_readout;
+}
+
 /* The scan and the console's own time are one at a console's frame end
  * (PSX_StockFrameEnd) where a state or another setting has left the
  * scan's frame ends off the console's present grid. On the grid the scan

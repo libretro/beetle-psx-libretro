@@ -706,20 +706,22 @@ static INLINE void gpu_ring_commit(uint32_t n)
       gpu_ring_publish_wake(false);
 }
 
-/* The display state line skipping reads, when it has changed. */
+/* The display state line skipping reads, when it has changed: the field
+ * is the console's own (GPU_DrawField). */
 static INLINE void gpu_thread_disp(void)
 {
    uint32_t *rec;
+   const uint32_t field = GPU_DrawField(&GPU);
    if (     gpu_disp_valid
          && gpu_disp_sent[0] == GPU.DisplayMode
          && gpu_disp_sent[1] == GPU.DisplayFB_YStart
-         && gpu_disp_sent[2] == (uint32_t)GPU.field_ram_readout)
+         && gpu_disp_sent[2] == field)
       return;
    rec    = gpu_ring_reserve(4);
    rec[0] = GPU_REC(GPU_REC_DISP, 3);
    rec[1] = gpu_disp_sent[0] = GPU.DisplayMode;
    rec[2] = gpu_disp_sent[1] = GPU.DisplayFB_YStart;
-   rec[3] = gpu_disp_sent[2] = GPU.field_ram_readout;
+   rec[3] = gpu_disp_sent[2] = field;
    gpu_disp_valid = true;
    gpu_ring_commit(4);
 }
