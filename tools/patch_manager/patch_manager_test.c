@@ -6767,12 +6767,13 @@ static void ff7_real_fast(struct core *c, uint8_t *ram, const void *state,
  * game is left stepping by */
 static void ff7_real_world(struct core *c, uint8_t *ram, const void *state,
       size_t size, const char *fps, const char *type, const char *then,
-      unsigned *places, unsigned *pictures, uint32_t *fields)
+      unsigned *places, unsigned *pictures, uint32_t *fields,
+      unsigned *walked)
 {
-   uint32_t at[24], d[24], last = 0;
+   uint32_t at[24], d[24], last = 0, count = 0;
    unsigned i;
 
-   *places = *pictures = 0;
+   *places = *pictures = *walked = 0;
    *fields = 0;
    if (!c->unserialize(state, size))
       return;
@@ -6790,6 +6791,7 @@ static void ff7_real_world(struct core *c, uint8_t *ram, const void *state,
       opt_updated      = true;
       ff7_run(c, 16);
    }
+   count = rd32(ram, 0x11627C);
    for (i = 0; i < 24; i++)
    {
       c->run();
@@ -6801,12 +6803,13 @@ static void ff7_real_world(struct core *c, uint8_t *ram, const void *state,
    host_pad &= ~(1u << FF7_DOWN);
    *places = ff7_distinct(at, 24, d);
    *fields = rd32(ram, 0x11650C);
+   *walked = (unsigned)(rd32(ram, 0x11627C) - count);
    pic_opt_key[0] = NULL;
 }
 
 static int ff7_real_mode(const char *core_path, const char *cue)
 {
-   unsigned wp[5], wn[5];
+   unsigned wp[5], wn[5], ww[5];
    uint32_t wf[5];
    void *world;
    unsigned fast_places[2], fast_pictures[2];
@@ -6945,6 +6948,9 @@ static int ff7_real_mode(const char *core_path, const char *cue)
          ff7_run(&c, 30);
       }
       ff7_run(&c, 60);
+      /* entered this way the world has its encounters off (a byte of
+       * the game's): on, so that the ticks walked are counted */
+      ram[0x9AC2F] = 0;
       world = malloc(size ? size : 1);
       if (world && !c.serialize(world, size))
       {
@@ -6955,20 +6961,20 @@ static int ff7_real_mode(const char *core_path, const char *cue)
    if (world)
    {
       ff7_real_world(&c, ram, world, size, NULL, "interpolated", NULL,
-            &wp[0], &wn[0], &wf[0]);
+            &wp[0], &wn[0], &wf[0], &ww[0]);
       ff7_real_world(&c, ram, world, size, "60", "real", NULL,
-            &wp[1], &wn[1], &wf[1]);
+            &wp[1], &wn[1], &wf[1], &ww[1]);
       ff7_real_world(&c, ram, world, size, "120", "interpolated", NULL,
-            &wp[2], &wn[2], &wf[2]);
+            &wp[2], &wn[2], &wf[2], &ww[2]);
       ff7_real_world(&c, ram, world, size, "120", "real", NULL,
-            &wp[3], &wn[3], &wf[3]);
+            &wp[3], &wn[3], &wf[3], &ww[3]);
       ff7_real_world(&c, ram, world, size, "60", "real", "interpolated",
-            &wp[4], &wn[4], &wf[4]);
+            &wp[4], &wn[4], &wf[4], &ww[4]);
       if (getenv("PM_VERBOSE"))
          for (i = 0; i < 5; i++)
             printf("  the world map %u: %u places, %u new pictures in 24"
-                  " presents, ticks of %u\n", i, wp[i], wn[i],
-                  (unsigned)wf[i]);
+                  " presents, ticks of %u, %u counted as walked\n", i,
+                  wp[i], wn[i], (unsigned)wf[i], ww[i]);
       check(wp[0] >= 10 && wp[0] <= 13 && wf[0] == 2,
             "the world map is walked a tick of two fields");
       check(wp[1] >= 2 * wp[0] - 2 && wn[1] >= 20 && wf[1] == 1,
@@ -6976,6 +6982,11 @@ static int ff7_real_mode(const char *core_path, const char *cue)
       check(wp[2] >= 5 && wp[3] >= 2 * wp[2] - 2 && wn[3] >= 20
             && wf[3] == 1,
             "and at twice the rate, a picture at every present");
+      /* the ticks walked, which the encounters' roll goes by, are
+       * counted as many to the field as the game counts */
+      check(ww[0] >= 11 && ww[0] <= 13 && ww[1] == ww[0]
+            && ww[2] >= 5 && ww[2] <= 7 && ww[3] == ww[2],
+            "the ticks walked are counted at the game's own rate");
       check(wp[4] <= 13 && wf[4] == 2,
             "the type changed back, the world map ticks two fields");
       free(world);

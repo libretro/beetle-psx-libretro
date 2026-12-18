@@ -265,6 +265,8 @@
  * NTSC-U disc's only: the others' have not been looked for) */
 #define FA_W_DT         0x8011650c
 #define FA_W_DT_SITE    0x800a1180
+/* its count of the ticks walked, with the encounters' roll */
+#define FA_W_STEPS      0x800b832c
 #endif
 
 

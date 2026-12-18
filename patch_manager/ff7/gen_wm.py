@@ -3,7 +3,8 @@ import sys
 
 # The entry points the core's table of writes names: wm_fps.S keeps them
 # in this order, eight bytes each, at the start of the code.
-ENTRIES = ("wm_entry_wait", "wm_entry_putdraw", "wm_entry_putdisp", "wm_entry_model")
+ENTRIES = ("wm_entry_wait", "wm_entry_putdraw", "wm_entry_putdisp", "wm_entry_model",
+           "wm_entry_steps")
 
 code = open(sys.argv[1], "rb").read()
 syms = {}

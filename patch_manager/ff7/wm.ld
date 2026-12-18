@@ -15,6 +15,7 @@ SECTIONS
    wm_call_ra = 0x8084E10C;
    wm_redraw_flag = 0x8084E110;
    wm_env_word    = 0x8084E114;
+   wm_step_odd    = 0x8084E118;   /* the Real type: every second tick */
    wm_regs2   = 0x8084E200;   /* the model hook's, in the builder's draw */
    wm_state   = 0x80850000;
    wm_stack   = 0x8085E000;

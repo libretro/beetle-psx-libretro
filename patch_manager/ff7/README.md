@@ -2190,10 +2190,24 @@ Interpolated.
   in 24 presents at 60 against 12 and 11 at Off; 12 places at 120 against
   Interpolated's 6, 23 new pictures in both; the type changed back while
   walking, ticks of two fields again.
-- Not looked at: encounters' and scripts' timing with ticks of a field
-  (the game's own code scales by the word; no battle was walked into),
-  vehicles, the other discs (the word and its store not looked for
-  there). FPS Unlock turned off on the world map with the type Real leaves
+- Encounters: not scaled by the word. The routine at 0x800b832c (called
+  at 0x800a4ca4) counts the ticks the actor moved in (0x8011627c), counts
+  steps at the eighth and the sixteenth (0x800262d8) and at the sixteenth
+  rolls for a battle (0x800b7c7c, then 0x800a3f4c), ticks whatever their
+  length: with ticks of a field the rolls came twice as often (the first
+  battle of a walk at field 610 against 1210). The Real type's group has
+  the call run every second tick of a field (`wm_steps`): the count goes
+  on at the game's rate, 12 in 24 fields. Which field a battle comes at
+  still differs from Off's, as the world's random numbers (a table of 521
+  bytes, its index 0x8010ae58) are also drawn by other things once a tick.
+- Walked 540 fields with the same pad at Off and with the type, the last
+  picture is the same and the saved game's words (0x8009c000 ..
+  0x8009dfff) are; of the world's own, the random table's index, a count
+  of terrain draws (0x800e5710) and the tick's length differ.
+- Entered by the field's request the world has its encounters off (the
+  byte 0x8009ac2f, nonzero); the lane sets it to 0.
+- Not looked at: scripts' own waits with ticks of a field, vehicles, the
+  other discs (the word and its store not looked for there). FPS Unlock turned off on the world map with the type Real leaves
   the game's word at 1 until the world is entered again: the game's own
   60 a second, no code of the patch's running.
 

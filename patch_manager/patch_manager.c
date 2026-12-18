@@ -840,7 +840,10 @@ static const patch_manager_write_t scus94163_world_writes[] = {
 static const patch_manager_write_t scus94163_world_real_writes[] = {
    {0x800A1180u, 0x34020001u, 0x3C018011u},
    {0x800A1184u, 0x3C018011u, 0xAC22650Cu},
-   {0x800A1188u, 0xAC22650Cu, 0x34020001u}
+   {0x800A1188u, 0xAC22650Cu, 0x34020001u},
+   /* the ticks walked are counted, and an encounter rolled for, every
+    * second tick of a field */
+   {0x800A4CA4u, JAL(WM_CODE + 0x20), 0x0C02E0CBu}
 };
 
 /* The same on a PAL disc (SCES-00867, 10867, 20867) for the motorcycle, the chocobo
@@ -911,7 +914,7 @@ static const patch_manager_group_t scus94163_fps_groups[] = {
    {scus94163_real_writes, COUNT(scus94163_real_writes), {0u, 0u},
       NULL, 0, 0, 1},
    {scus94163_world_real_writes, COUNT(scus94163_world_real_writes),
-      {0u, 0u}, NULL, 0, 0, 1}
+      {0u, 0u}, wm_code, WM_CODE, COUNT(wm_code), 1}
 };
 #define FF_GROUPS scus94163_fps_groups, COUNT(scus94163_fps_groups)
 

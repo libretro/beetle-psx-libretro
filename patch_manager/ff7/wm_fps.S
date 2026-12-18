@@ -39,6 +39,12 @@ wm_entry_putdisp:
 wm_entry_model:
 	j	wm_model
 	lui	$ra, WM_HI
+/* the Real type: the steps' count and the encounters' roll, the jal
+ * 0x800b832c at 0x800A4CA4, once a tick (NTSC-U disc) */
+	.globl wm_entry_steps
+wm_entry_steps:
+	j	wm_steps
+	nop
 
 	.text
 #define VSYNC      FA_VSYNC
@@ -105,6 +111,33 @@ wm_wait_pre:
 	lui	$ra, WM_HI
 1:	j	FA_W_WAIT_RET
 	move	$v0, $zero
+
+/* The game counts the ticks its actor moves, and at every sixteenth
+ * rolls for an encounter (and counts steps at the eighth and sixteenth):
+ * ticks, whatever their length. With ticks of a field the routine is run
+ * every second one, so that as many fields go by to a roll as the game
+ * has. $v0 and $v1 are the routine's to change */
+wm_steps:
+#ifdef FA_W_DT
+	lui	$v0, %hi(FA_W_DT)
+	lw	$v0, %lo(FA_W_DT)($v0)
+	lui	$v1, WM_HI
+	addiu	$v0, $v0, -1
+	bnez	$v0, 1f
+	lw	$v0, %lo(wm_step_odd)($v1)
+	nop
+	xori	$v0, $v0, 1
+	sw	$v0, %lo(wm_step_odd)($v1)
+	beqz	$v0, 1f
+	nop
+	jr	$ra
+	nop
+1:	j	FA_W_STEPS
+	nop
+#else
+	jr	$ra
+	nop
+#endif
 
 wm_putdraw:
 	lui	$v0, WM_HI
