@@ -13,6 +13,14 @@ SECTIONS
    bt_regs2 = 0x80887f00;
    bt = 0x80888000;
    bt_stack = 0x808ff000;
+   /* the frame's build runs below the hooks' stack: a redraw's hooks
+    * (bt_pre) start their own at bt_stack while the build's frames are
+    * live */
+   bt_build_stack = 0x808fd000;
+   ASSERT(bt_build_stack <= bt_stack - 0x1000,
+      "the build's stack must lie below the hooks'")
+   ASSERT(bt_build_stack - 0x4000 >= 0x808f8000,
+      "the build's stack must keep clear of the state")
    /DISCARD/ : { *(.reginfo) *(.MIPS.abiflags) *(.pdr) *(.comment) *(.gnu.attributes) *(.mdebug*) *(.note*) *(.eh_frame*) }
    .data : { *(.data*) }
    ASSERT(SIZEOF(.data) == 0, "the code keeps nothing outside its state")

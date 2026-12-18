@@ -186,14 +186,15 @@ POST(2)
 
 /* The frame's wait, after its DrawSync and before its VSync: the frame's
  * pictures between built in a section that puts the RAM, the scratchpad
- * and the GTE back at its close (bt_build, on patch memory's stack), then
+ * and the GTE back at its close (bt_build, on patch memory's stack below
+ * the hooks', which the redraws' hooks take while it runs), then
  * the game's VSync as the site called it */
 bt_wait:
 	KEEP_ALL
 	lui	$t0, %hi(bt)
 	sw	$sp, %lo(bt + BT_WSP)($t0)
-	lui	$sp, %hi(bt_stack)
-	addiu	$sp, $sp, %lo(bt_stack)
+	lui	$sp, %hi(bt_build_stack)
+	addiu	$sp, $sp, %lo(bt_build_stack)
 	lw	$t1, %lo(bt + BT_BUILD)($t0)
 	nop
 	beqz	$t1, 9f

@@ -1193,6 +1193,11 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
 - The camera's in-betweens use a velocity-continuous Hermite (`bt_ease`);
   the notes' last entry on it is a local commit not verified as delivered.
   Bones and places are lerped, not eased (open).
+- The frame's build runs on patch memory's stack below the hooks'
+  (`bt_build_stack`, bt_fps.ld): a redraw's hooks (bt_pre, the bones)
+  start their own stack at `bt_stack` while the build's frames are live,
+  and a build on the same stack had its frames overwritten by them; the
+  linker script refuses a build stack that is not below.
 - A pooled slot count of 16 (BT_SLOTS): with the build before the wait
   about 5 of the previous frame's 7 pictures are still scheduled at 120.
 
