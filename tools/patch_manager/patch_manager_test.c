@@ -1951,6 +1951,7 @@ static const char *pm_test_ram_8mb;
 #define OPT_FRAME_DUPING   "beetle_psx_hw_frame_duping"
 #define OPT_ENABLE_8MB_RAM "beetle_psx_hw_enable_8mb_ram"
 #define OPT_FF7_FPS        "beetle_psx_hw_patch_scus94163_fps"
+#define OPT_FPS_TYPE       "beetle_psx_hw_patch_fps_type"
 #else
 #define OPT_CPU_FREQ_SCALE "beetle_psx_cpu_freq_scale"
 #define OPT_CPU_DYNAREC    "beetle_psx_cpu_dynarec"
@@ -1962,6 +1963,7 @@ static const char *pm_test_ram_8mb;
 #define OPT_FRAME_DUPING   "beetle_psx_frame_duping"
 #define OPT_ENABLE_8MB_RAM "beetle_psx_enable_8mb_ram"
 #define OPT_FF7_FPS        "beetle_psx_patch_scus94163_fps"
+#define OPT_FPS_TYPE       "beetle_psx_patch_fps_type"
 #endif
 /* every patch's option starts at the patch's default */
 static int defaults_ok;
@@ -6654,6 +6656,159 @@ static int ff7_battle_mode(const char *core_path, const char *cue)
    return ff7_battle_one(core_path, cue, 0x14u);
 }
 
+/* The field's Real type at 60, ff7real <core> <cue> as ff7battle: from
+ * the opening's field the field's request takes the game to a scene of
+ * walkways (code 1, the scene and the place in the next word), and a
+ * state is kept there. Walked down to the line that leads to the next
+ * scene, with the type Real the actor's places are the game's own ticks'
+ * in order with places between them, and the line is crossed at the
+ * place the game's own tick crosses it at (the tick whose pass asks for
+ * the scene is the game's own, whole). In the next scene, where a word
+ * past the four windows' records is set and the second actor's animation
+ * steps every tick, the places between are there too. */
+#define FF7_DOWN  5u
+#define FF7_LEFT  6u
+enum { FF7_REAL_RUNS = 40 };
+
+struct ff7_walk
+{
+   uint32_t place[FF7_REAL_RUNS];   /* each run's, until the scene is asked */
+   unsigned n;
+   uint32_t asked_at;               /* the place when it was, 0 never */
+   unsigned next_distinct;          /* places in the next scene's walk */
+};
+
+static unsigned ff7_distinct(const uint32_t *v, unsigned n, uint32_t *out)
+{
+   unsigned i, k = 0;
+   for (i = 0; i < n; i++)
+      if (!k || out[k - 1] != v[i])
+         out[k++] = v[i];
+   return k;
+}
+
+static void ff7_real_walk(struct core *c, uint8_t *ram, const void *state,
+      size_t size, const char *fps, const char *type, struct ff7_walk *w)
+{
+   uint32_t next[24], d[24];
+   unsigned i;
+
+   memset(w, 0, sizeof(*w));
+   if (!c->unserialize(state, size))
+      return;
+   opt_value        = fps;
+   pic_opt_key[0]   = OPT_FPS_TYPE;
+   pic_opt_value[0] = type;
+   opt_updated      = true;
+   ff7_run(c, 90);
+   host_pad |= 1u << FF7_DOWN;
+   for (i = 0; i < FF7_REAL_RUNS; i++)
+   {
+      c->run();
+      if (ram[0x95DD4])
+      {
+         w->asked_at = rd32(ram, 0x74EB4);
+         break;
+      }
+      w->place[w->n++] = rd32(ram, 0x74EB4);
+   }
+   host_pad &= ~(1u << FF7_DOWN);
+   /* the next scene */
+   for (i = 0; i < 40 && (rd32(ram, 0x9A05C) & 0xFFFFu) != 0x7Cu; i++)
+      ff7_run(c, 20);
+   ff7_run(c, 200);
+   host_pad |= 1u << FF7_LEFT;
+   for (i = 0; i < 24; i++)
+   {
+      c->run();
+      next[i] = rd32(ram, 0x74EB0);
+   }
+   host_pad &= ~(1u << FF7_LEFT);
+   w->next_distinct = ff7_distinct(next, 24, d);
+   pic_opt_key[0] = NULL;
+}
+
+static int ff7_real_mode(const char *core_path, const char *cue)
+{
+   core_handle_t h = CORE_OPEN(core_path);
+   struct core c;
+   struct ff7_walk off, real;
+   uint32_t po[FF7_REAL_RUNS], pr[FF7_REAL_RUNS];
+   unsigned i, j, no, nr, found = 0;
+   size_t size;
+   uint8_t *ram;
+   void *state;
+
+   if (!h || !core_syms(h, &c))
+   {
+      printf("FAIL: cannot open %s\n", core_path);
+      return 1;
+   }
+   extra_key   = OPT_CPU_DYNAREC;
+   extra_value = "execute";
+   opt_key     = OPT_FF7_FPS;
+   opt_value   = NULL;
+   if (!load(&c, cue))
+      return 1;
+   ram = (uint8_t *)c.get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   if (!ram)
+   {
+      printf("FAIL: no RAM\n");
+      unload(&c);
+      return 1;
+   }
+   ff7_to_field(&c, ram);
+   for (i = 0; i < 60 && (rd32(ram, 0x9A05C) & 0xFFFFu) != 0x7Bu; i++)
+   {
+      wr32(ram, 0x9ABF4, 0x007B0100u);
+      wr32(ram, 0x9ABF8, 0x05060133u);
+      ff7_run(&c, 20);
+   }
+   check((rd32(ram, 0x9A05C) & 0xFFFFu) == 0x7Bu,
+         "the field's request leads to the scene");
+   ff7_run(&c, 300);
+   size  = c.serialize_size();
+   state = malloc(size ? size : 1);
+   if (!state || !c.serialize(state, size))
+   {
+      printf("FAIL: no state\n");
+      unload(&c);
+      return 1;
+   }
+   ff7_real_walk(&c, ram, state, size, NULL, "interpolated", &off);
+   ff7_real_walk(&c, ram, state, size, "60", "real", &real);
+   no = ff7_distinct(off.place, off.n, po);
+   nr = ff7_distinct(real.place, real.n, pr);
+   /* the game's own places once it moves, in order, among the Real
+    * type's (whose ticks may begin a tick earlier) */
+   for (i = 1, j = 0; i < no && j < nr; j++)
+      if (pr[j] == po[i])
+      {
+         i++;
+         found++;
+      }
+   if (getenv("PM_VERBOSE"))
+      printf("  off: %u places, asked at %08X; real: %u places, %u of the"
+            " game's own, asked at %08X; the next scene: %u and %u places"
+            " in 24 runs\n", no, (unsigned)off.asked_at, nr, found,
+            (unsigned)real.asked_at, off.next_distinct, real.next_distinct);
+   check(no >= 4 && off.asked_at, "the walk crosses the line to the next scene");
+   check(found + 1 == no,
+         "the Real type's ticks are the game's own, in order");
+   check(nr >= no + 3, "with places between them");
+   check(real.asked_at == off.asked_at,
+         "the line is crossed at the game's own tick's place");
+   check(off.next_distinct >= 8
+         && real.next_distinct >= off.next_distinct + 6,
+         "the next scene has places between too");
+   free(state);
+   unload(&c);
+   extra_key = extra_value = NULL;
+   opt_key   = NULL;
+   opt_value = NULL;
+   return failures != 0;
+}
+
 /* A netplay state with core-presented pictures queued, netstate <core>
  * <cue> as ff7battle: a state saved in netplay's context, frames run on
  * and a second saved; then the first loaded, the same frames run again
@@ -6815,6 +6970,8 @@ int main(int argc, char **argv)
       r = ff7_battle_mode(argv[2], argv[3]);
    else if (argc == 4 && !strcmp(argv[1], "netstate"))
       r = netstate_mode(argv[2], argv[3]);
+   else if (argc == 4 && !strcmp(argv[1], "ff7real"))
+      r = ff7_real_mode(argv[2], argv[3]);
    else if (argc >= 3 && !strcmp(argv[1], "picture-files"))
       return picture_files(argc - 2, argv + 2);
    else
@@ -6829,7 +6986,7 @@ int main(int argc, char **argv)
             " | dsstore <core> <dynarec> | unmapped <core> <dynarec>"
             " | cheats <core> <dynarec> | fpstype | ff7choco <core> <cue>"
             " | ff7battle <core> <cue>", argv[0]);
-      printf(" | netstate <core> <cue>"
+      printf(" | netstate <core> <cue> | ff7real <core> <cue>"
             " | picture-files <blank:what:lead:picture>...\n");
       return 2;
    }

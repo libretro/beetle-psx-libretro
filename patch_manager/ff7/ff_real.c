@@ -30,8 +30,8 @@ extern u32 ff[];
 #define RL_SUB    3    /* 1: the next tick is not the first of its group */
 #define RL_ACTIVE 4    /* the next tick is one of a group */
 #define RL_NACT   5    /* the actors the group's start kept */
-#define RL_FADE0  11   /* the fades at the last wait */
-#define RL_FADE1  12
+#define RL_FADE0  11   /* the fade at the last wait */
+#define RL_CUT    12   /* the group was ended at its first tick */
 #define RL_GROUPS 13   /* groups made, and ticks the game's own */
 #define RL_FELL   14
 #define RL_WHY    15   /* the last reason a group was not made */
@@ -47,9 +47,9 @@ extern u32 ff[];
 #define MENU     (*(volatile u16 *)FA_MENU_ON)
 #define ACTORS   (*(volatile s16 *)FA_ACTORS)
 #define FADE_A   (*(volatile s16 *)FA_FADE_A)
-#define FADE_B   (*(volatile s16 *)FA_FADE_B)
 #define WINDOW(i) (*(volatile u16 *)(FA_WINDOW + (u32)(i) * 0x30u))
-#define RL_WINDOWS 8
+/* the field's windows: four records, the state the first word */
+#define RL_WINDOWS 4
 #define ENT_BASE FA_ENT_BASE
 #define ENT_SIZE 0x84u
 #define RL_MAX   32
@@ -62,6 +62,11 @@ extern u32 ff[];
  * held (the walk's ramp to a run) */
 #define HELD     (*(volatile u32 *)FA_HELD)
 #define KEEP_HELD (*(volatile u32 *)0x80809104u)
+/* what the logic asks the main loop with, a battle or another scene (a
+ * line the pass has an actor cross writes it): two words before the
+ * actors' count, read by the next tick */
+#define ASK(k)   (((volatile u32 *)(FA_ACTORS - 0x28u))[k])
+#define KEEP_ASK ((volatile u32 *)0x80809108u)
 #define RL_FRAME 0x62u       /* in an actor's record: its animation's frame */
 #define RL_FRAME_MAX 0x40    /* the most a tick steps it */
 #define RL_DROP0 FA_DROPS   /* the rain's 64 drops, 0x18 each, +0x16 is 1 */
@@ -93,7 +98,7 @@ static u32 rl_why(void)
    for (i = 0; i < RL_WINDOWS; i++)
       if (WINDOW(i))
          return 5;
-   if ((u32)(u16)FADE_A != ff[RL_FADE0] || (u32)(u16)FADE_B != ff[RL_FADE1])
+   if ((u32)(u16)FADE_A != ff[RL_FADE0])
       return 6;
    if (ACTORS < 1 || ACTORS > RL_MAX)
       return 7;
@@ -156,9 +161,15 @@ u32 rl_wait(u32 arg)
       ff[RL_SUB] = 1;
       return 0;
    }
+   /* a group ended at its first tick was the game's own tick: its wait
+    * too */
+   if (ff[RL_CUT])
+   {
+      ff[RL_CUT] = 0;
+      mine       = 0;
+   }
    why = rl_why();
    ff[RL_FADE0] = (u32)(u16)FADE_A;
-   ff[RL_FADE1] = (u32)(u16)FADE_B;
    ff[RL_PHASE] = 0;
    ff[RL_SUB]   = 0;
    if (!why)
@@ -188,6 +199,8 @@ void rl_pre(void)
    rl_copy(KEEP, (const volatile u32 *)ENT_BASE, n * ENT_SIZE / 4);
    KEEP_BLINK = BLINK;
    KEEP_HELD = HELD;
+   KEEP_ASK[0] = ASK(0);
+   KEEP_ASK[1] = ASK(1);
 }
 
 /* Before the pad's reading of a tick that is not a group's first: the
@@ -205,6 +218,16 @@ void rl_post(void)
    u32 i, k, n = ff[RL_NACT], done = ff[RL_PHASE] + 1, den = ff[RL_DEN];
    if (done >= den)
       return;
+   /* the tick's logic or its pass has asked for a battle or another
+    * scene: the next tick answers it and does not move the actors again,
+    * so the pass's result stays whole and the group ends here, the
+    * game's own tick */
+   if (CBMODE || ASK(0) != KEEP_ASK[0] || ASK(1) != KEEP_ASK[1])
+   {
+      ff[RL_DEN] = done;
+      ff[RL_CUT] = 1;
+      return;
+   }
    for (i = 0; i < n; i++)
    {
       volatile s32 *at = (volatile s32 *)(ENT_BASE + i * ENT_SIZE + 12u);

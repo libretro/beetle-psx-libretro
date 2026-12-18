@@ -207,6 +207,7 @@ if [ -n "${FF7_USA_CUE:-}" ] && [ -n "${FF7_BIOS:-}" ]; then
    (cd "$FF7_WORK" && ${RUN:-} "$HOST" ff7choco "$CORE" "$FF7_USA_CUE") || fail=1
    (cd "$FF7_WORK" && ${RUN:-} "$HOST" ff7battle "$CORE" "$FF7_USA_CUE") || fail=1
    (cd "$FF7_WORK" && ${RUN:-} "$HOST" netstate "$CORE" "$FF7_USA_CUE") || fail=1
+   (cd "$FF7_WORK" && ${RUN:-} "$HOST" ff7real "$CORE" "$FF7_USA_CUE") || fail=1
 else
    echo "ff7choco: skipped (FF7_USA_CUE and FF7_BIOS not set)"
 fi

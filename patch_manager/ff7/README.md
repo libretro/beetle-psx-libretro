@@ -613,8 +613,20 @@ nothing. The older designs kept a VRAM stash port for it (15, dropped).
   0x20 bytes per bone (3x3 s16 matrix + translation). Skeleton evaluation
   0x800aee24; the sin/cos table at 0x800df120 (256 entries, 8-bit angles).
 - Rain: 64 drops at 0x800e42d8 (0x18 bytes each), stepped by 0x800ab728,
-  drawn by 0x800ab5e8. Fades: halfwords 0x8009ac42 and 0x80074f8a (16 a
-  tick).
+  drawn by 0x800ab5e8. Fade: halfword 0x8009ac42, stepped by the routine
+  at 0x800138ec (its state at 0x8009ac40; the name WindowsDraw the notes
+  and `ff_addr.h` give that routine is an old guess). 0x80074f8a, once
+  taken for a second fade, is the second actor's animation frame (actor
+  records from 0x80074ea4, 0x84 each, the frame at +0x62): the builder
+  still cuts on it (taking it out changes 3 in-between pictures at an
+  animation change, not gone into), the Real type no longer does.
+- Windows: four records of 0x30 from 0x80083274, a record's state the
+  word at +0x2c (0x800832a0 for the first); the words after the fourth
+  are not windows.
+- What the logic asks the main loop with: at 0x8009abf4 (0x28 before the
+  actors' count), byte +1 the kind (1 another scene, 2 a battle, 0x0C a
+  minigame), halfword +2 the scene or formation, the word at +4 the place
+  there. The scene now: u16 0x8009a05c.
 - Per-actor texture uploads (LoadImage at 0x800B1D38, 0x800B1D88,
   0x800B1E04) are skipped while the builder runs; so are the uploads at
   0x800AC8B8, 0x800AD824, 0x800ADA6C, 0x800CDACC, 0x800CDBD4 (the same call,
@@ -2103,6 +2115,32 @@ Interpolated.
   walking only, in one scene, about a week. The full field Real, with the
   about 40 time-bearing opcodes (4.5), movement, animation and streaming
   audit, is weeks with high risk. The VSync(3) movie scenes stay stock.
+
+### 13.4 The field at 60 as built (`ff_real.c`)
+
+- A group is made when nothing else is going on: no menu, no window among
+  the four (4.4), the fade standing still, a sane actor count. Eight
+  "windows" and a second "fade" were read before, which were a word that
+  is no window and the second actor's animation frame: in scenes where
+  either was set or stepping no group was ever made and Real was
+  Interpolated's pictures.
+- A tick whose logic or movement pass asks the main loop for a battle or
+  another scene (CBMODE, or the two words of 4.4 changed over the tick)
+  ends its group there and is the game's own tick, whole: the next tick
+  answers the request and does not move the actors, so a part of the step
+  would be all the step there was (the line to the next scene was crossed
+  one step short of the game's place).
+- Measured (the lane `ff7real`): walking, the ticks' places are the
+  game's own in order with a place between each; the line to the next
+  scene is crossed at the game's place; after a scene change and more
+  walking RAM differs from Off in 58 words (the patch's sites, the stack,
+  counters of the one-field phase) and the picture not at all.
+- Open: the walk starts a field sooner than at Off and the tick that asks
+  for the scene is shown a field sooner, so the request is made two fields
+  before Off's. The request's two words are at the actors' count - 0x28 on
+  the NTSC-U disc and, by the layout, on the others (PAL by its addresses;
+  the International and Japanese discs not run: were the words elsewhere
+  there, their scenes' lines would be crossed as before this).
 
 ## 14. Known limitations and open items
 
