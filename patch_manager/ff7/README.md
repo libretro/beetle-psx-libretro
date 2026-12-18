@@ -2206,8 +2206,22 @@ Interpolated.
   of terrain draws (0x800e5710) and the tick's length differ.
 - Entered by the field's request the world has its encounters off (the
   byte 0x8009ac2f, nonzero); the lane sets it to 0.
-- Not looked at: scripts' own waits with ticks of a field, vehicles, the
-  other discs (the word and its store not looked for there). FPS Unlock turned off on the world map with the type Real leaves
+- Scripts: not scaled by the word either. The scripts' entities are a
+  list from *0x8010ad38 (a record's first word the next); the opcode at
+  0x800ad53c moves one a step a tick for a count of ticks (the byte at
+  +86, set at 0x800ab8b8, 0x800ac5c0 and 0x800ad064), whatever the tick's
+  length, so a scripted move would be done in half the time. Walking
+  about, no entity has a count (the actor's script runs every tick and
+  its moves go through 0x800a9678, which the word scales). The hook
+  (`wm_real`, wm_build.c) makes the ticks a field only while the world's
+  state (0x800e566c) is 1 and no entity has a count; otherwise they are
+  the game's own two fields, with the pictures between. Read from the
+  code and tried with a count set by hand (the lane): no scripted event
+  of the game's was reached to time against Off (none is near where the
+  field's request enters the world), and other counts of ticks a script
+  may keep have not been looked for.
+- Not looked at: vehicles, the other discs (the word and its store not
+  looked for there). FPS Unlock turned off on the world map with the type Real leaves
   the game's word at 1 until the world is entered again: the game's own
   60 a second, no code of the patch's running.
 

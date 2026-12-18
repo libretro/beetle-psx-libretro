@@ -478,6 +478,53 @@ static u32 wm_between(u32 k, u32 f, u32 fields, u32 env)
    return 1;
 }
 
+#ifdef FA_W_DT
+/* The Real type. The world's logic steps by the fields of a tick, a word
+ * the game sets to 2 when the world is entered and reads everywhere (1 is
+ * a tick a field long, which its code has the paths for). While the core
+ * has that type's word in (the 1 the entering would store,
+ * patch_manager.c) the ticks from the next one on are a field, and two
+ * fields again with it out.
+ *
+ * The world's scripts are not scaled by the word: an entity a script is
+ * moving for a count of ticks (the byte at +86 of its record, a step each
+ * tick) would be done in half the time. While any entity has such a count,
+ * or the world is not in its walked-about state, the ticks are the game's
+ * own two fields. From wm_fps.S at the wait, before its free section. */
+#define W_DT        (*(volatile u32 *)FA_W_DT)
+#define W_DT_SITE   (*(const volatile u32 *)FA_W_DT_SITE)
+#define W_STATE     (*(const volatile s32 *)FA_W_STATE)
+#define W_LIST      (*(const volatile u32 *)FA_W_LIST)
+#define W_LIST_MAX  32
+#define W_E_COUNT   86
+static u32 wm_real_fits(void)
+{
+   u32 e = W_LIST, i;
+   if (W_STATE != 1)
+      return 0;
+   for (i = 0; e && i < W_LIST_MAX; i++)
+   {
+      if (e < 0x80010000u || e >= 0x80200000u || (e & 3u))
+         return 0;
+      if (((const volatile u8 *)e)[W_E_COUNT])
+         return 0;
+      e = *(const volatile u32 *)e;
+   }
+   return e == 0;
+}
+
+void wm_real(void)
+{
+   u32 now = W_DT, want = 2;
+   if (now - 1u > 1u)
+      return;
+   if (W_DT_SITE == 0x34020001u && wm_real_fits())
+      want = 1;
+   if (now != want)
+      W_DT = want;
+}
+#endif
+
 /* From wm_fps.S at the wait's VSync (0x800A1664), after the present's
  * DrawSync(0), in a free section opened with 2, on patch memory's stack:
  * $a0 (the wait's argument) and $s5 (the table's entry) as the game had

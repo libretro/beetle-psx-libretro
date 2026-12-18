@@ -267,6 +267,10 @@
 #define FA_W_DT_SITE    0x800a1180
 /* its count of the ticks walked, with the encounters' roll */
 #define FA_W_STEPS      0x800b832c
+/* its state (1 walked about), and the first of its scripts' entities
+ * (each one's first word the next) */
+#define FA_W_STATE      0x800e566c
+#define FA_W_LIST       0x8010ad38
 #endif
 
 

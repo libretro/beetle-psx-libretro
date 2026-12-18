@@ -6989,6 +6989,33 @@ static int ff7_real_mode(const char *core_path, const char *cue)
             "the ticks walked are counted at the game's own rate");
       check(wp[4] <= 13 && wf[4] == 2,
             "the type changed back, the world map ticks two fields");
+      /* an entity a script moves for a count of ticks (a byte of its
+       * record): ticks of the game's own two fields while it does */
+      if (c.unserialize(world, size))
+      {
+         uint32_t e, was, held, after;
+         opt_value        = "60";
+         pic_opt_key[0]   = OPT_FPS_TYPE;
+         pic_opt_value[0] = "real";
+         opt_updated      = true;
+         ff7_run(&c, 40);
+         was = rd32(ram, 0x11650C);
+         e   = rd32(ram, rd32(ram, 0x10AD38) & 0x1FFFFFu) & 0x1FFFFFu;
+         ram[e + 86] = 5;
+         ff7_run(&c, 6);
+         held = rd32(ram, 0x11650C);
+         check(ram[e + 86] == 5, "the entity's count is left as set");
+         ram[e + 86] = 0;
+         ff7_run(&c, 6);
+         after = rd32(ram, 0x11650C);
+         pic_opt_key[0] = NULL;
+         if (getenv("PM_VERBOSE"))
+            printf("  a script's count of ticks: ticks of %u, %u with it,"
+                  " %u after\n", (unsigned)was, (unsigned)held,
+                  (unsigned)after);
+         check(was == 1 && held == 2 && after == 1,
+               "a script's count of ticks has the game's own ticks");
+      }
       free(world);
    }
    else
