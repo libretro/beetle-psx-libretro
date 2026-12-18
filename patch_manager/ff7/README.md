@@ -1206,10 +1206,33 @@ what the display shows wherever no picture is scheduled.
   software renderer at 1x, walking: 40.9 M host instructions a run
   against 35.2 M at 60 (+16 %), 30.1 M against 27.2 M at 120 (+11 %).
   The game's own drawing of the tick, now seldom shown, is still done.
-- Not done: the world map's builder and the minigames' (their own code;
-  the world map's pipeline is the same). Not run: a hardware renderer on
-  a real GPU (lavapipe only, as all of the pictures), the three other
-  discs.
+- The world map (`wm_build.c`) the same way. Its hook is at the present's
+  wait, with the tick's table built and linked by the game: the tick's
+  own picture is that table drawn as it is (`wm_own`: PutDrawEnv and
+  DrawOTag from the table's entry 2500, the present's own second half;
+  the present itself cannot be called a second time, its first half
+  links the windows' chain into the table again and the list then leads
+  back into itself: nothing drawn), with the animated textures at the
+  field of the tick's flip, shown at the flip with a hold; the ones
+  between are for the presents of the tick's own fields before it, and
+  one whose present has gone by when the tick's work is done is left
+  out (`wm.late`; no picture was missing in the runs below). Measured: walking, standing,
+  the windows of the first entry, a walk into a place, an encounter with
+  the Real type, at 60, 90, 120 and with the Real type at 60 and 120:
+  the pictures are the tree before's, 2, 3 and 4 presents sooner (a
+  field with the Real type), but the first. Cost, interpreter, walking:
+  61.0 M host instructions a run against 54.4 M at 60 (+12 %), 50.4 M
+  against 47.1 M at 120 (+7 %); the scene drawn again from the tick's
+  state instead of the table as it is was +36 % and +21 %.
+- Not done: the minigames' builders and the battle's (their own code).
+  Not run: a hardware renderer on a real GPU (lavapipe only, as all of
+  the pictures), the three other discs.
+- Seen on the way, there before this: at the 120s, in the fade the world
+  map goes out with when a place is walked into, the pictures do not
+  darken in order: every fourth present is brighter than the one before
+  it (mean brightness 20.4, 9.4, 8.8, 2.8, 8.8, 2.8, 2.4, 0.7, 2.4, 0.7,
+  0.5, 0.2, 0.5 ...), the same with and without the early pictures. Not
+  gone into yet.
 
 ## 6. Battle group
 
@@ -2321,7 +2344,7 @@ Interpolated.
 | Item | Status |
 |------|--------|
 | Movie-backed field scenes stay at the game's pictures | by design |
-| Field pictures two fields late (the game's own pipeline) | gone on the field: early pictures (5.5); the world map and the minigames not done |
+| Field and world map pictures two fields late (the game's own pipeline) | gone: early pictures (5.5); the minigames and the battle not done |
 | Field background flip-book animation stays at the game's rate | decision |
 | Whole-pixel limit of 2D tiles (scroll stepped mid-tick, clouds) | limit |
 | World map black sky of the old tree | gone on the NTSC-U disc: 6 pictures in a row at 120, the in-betweens with them, show the sky (the PAL check was at a place with no sky in view) |

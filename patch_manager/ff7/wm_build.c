@@ -20,7 +20,10 @@
  * drawn again by the game's own routines into the tick before's frame, the
  * windows' chain put in front of it, the animated textures at the field
  * count k/P of the way, and the game's present without its flip into
- * picture slot k, shown k presents after the flip. */
+ * a picture slot. The pictures are early (README 5.5): the ones between
+ * are for the presents of the tick's own fields, before its flip, and the
+ * tick's own picture, the table its build made, is drawn into a slot for
+ * the flip itself, a tick sooner than the game shows it. */
 
 #include "ff_addr.h"
 #include "ff_between.h"
@@ -104,7 +107,7 @@ u32 wm_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
 #define W_CUT_ANGLE  0x200
 #define W_CUT_BONE   2048
 
-#define WM_MAGIC     0x4d574d31u /* "MWM1" */
+#define WM_MAGIC     0x4d574d32u /* "MWM2" */
 #define WM_GAP       8           /* fields between two waits that are still
                                   * neighbouring ticks */
 #define WM_MODELS    24
@@ -140,6 +143,7 @@ struct wm_state
    u32 pictures;
    u32 refused;
    u32 show_failed;
+   u32 late;        /* pictures between left out: their present gone by */
    u32 present_base;
    u32 base_known;
    u32 flip;
@@ -394,11 +398,77 @@ void wm_model_hook(u32 model)
 }
 
 /* ---- a picture between ---------------------------------------------- */
-/* fields: the present's argument */
-static u32 wm_between(u32 k, u32 f, u32 fields, u32 env)
+/* The slot's rectangle: the display area the drawing area lies in (the
+ * core shows a slot's first pixel at the display's first): of the two
+ * frames' display environments, the one whose lines hold the drawing
+ * area's first. On an NTSC-U disc that is the drawing area itself; a PAL
+ * disc shows 240 lines from 8 above it */
+static void wm_rect(u32 env, u32 *r)
 {
-   const volatile short *e;
-   u32 idx = W_INDEX & 1u, other = idx ^ 1u, empty, slot, x, y, w, h, n;
+   const volatile short *e = (const volatile short *)env;
+   u32 n;
+   r[0] = (u32)e[0] & 0xffffu;
+   r[1] = (u32)e[1] & 0xffffu;
+   r[2] = (u32)e[2] & 0xffffu;
+   r[3] = (u32)e[3] & 0xffffu;
+   for (n = 0; n < 2; n++)
+   {
+      const volatile short *d = (const volatile short *)(W_FRAME(n) + W_DISP);
+      u32 dy = (u32)d[1] & 0xffffu, dh = (u32)d[3] & 0xffffu;
+      if (dy <= r[1] && r[1] < dy + dh)
+      {
+         r[0] = (u32)d[0] & 0xffffu;
+         r[1] = dy;
+         r[2] = (u32)d[2] & 0xffffu;
+         r[3] = dh;
+         break;
+      }
+   }
+}
+
+/* The game's present of the frame into the slot, for the present at: its
+ * loop over the animated textures left out (they are put at the field
+ * count the picture is for), its wait returns at once, its draw goes to
+ * this tick's area and its display is left alone (wm_fps.S's hooks) */
+static u32 wm_picture(u32 at, u32 count, u32 fields, u32 env, u32 table)
+{
+   u32 r[4], n, slot = at & 7u;
+   wm_rect(env, r);
+   if (!wm_req(PIC_SAVE, slot, r[0], r[1], r[2], r[3], 0))
+   {
+      wm.redraw = 0;
+      wm_redraw_flag = 0;
+      wm.refused++;
+      return 0;
+   }
+   wm_water(count);
+   if (table)
+   {
+      /* a table the game's present has linked already: drawn as it is */
+      PutDrawEnv(env);
+      DrawOTag(table);
+   }
+   else
+   {
+      n = W_WATER_N;
+      W_WATER_N = 0;
+      wm_env_word = env;
+      GAME(W_Present, fields, 0, 0, 0);
+      W_WATER_N = n;
+   }
+   DrawSync(0);
+   wm.redraw = 0;
+   wm_redraw_flag = 0;
+   if (!wm_req(PIC_SHOW, slot, r[0], r[1], r[2], r[3], at))
+      wm.show_failed++;
+   wm.pictures++;
+   return 1;
+}
+
+/* fields: the present's argument */
+static u32 wm_between(u32 at, u32 f, u32 fields, u32 env)
+{
+   u32 idx = W_INDEX & 1u, other = idx ^ 1u, empty;
    const struct wm_set *sa = &wm.set[wm.cur ^ 1], *sb = &wm.set[wm.cur];
    s32 heading;
    u32 pos[4], pos2[4], last[4];
@@ -429,53 +499,23 @@ static u32 wm_between(u32 k, u32 f, u32 fields, u32 env)
     * chain of its table's first entry */
    if (W_OT(other)[0] == empty)
       W_OT(other)[0] = W_OT(idx)[0];
-   /* the slot is the display area the drawing area lies in (the core
-    * shows a slot's first pixel at the display's first): of the two
-    * frames' display environments, the one whose lines hold the drawing
-    * area's first. On an NTSC-U disc that is the drawing area itself; a
-    * PAL disc shows 240 lines from 8 above it */
-   e = (const volatile short *)env;
-   x = (u32)e[0] & 0xffffu;
-   y = (u32)e[1] & 0xffffu;
-   w = (u32)e[2] & 0xffffu;
-   h = (u32)e[3] & 0xffffu;
-   for (n = 0; n < 2; n++)
-   {
-      const volatile short *d = (const volatile short *)(W_FRAME(n) + W_DISP);
-      u32 dy = (u32)d[1] & 0xffffu, dh = (u32)d[3] & 0xffffu;
-      if (dy <= y && y < dy + dh)
-      {
-         x = (u32)d[0] & 0xffffu;
-         y = dy;
-         w = (u32)d[2] & 0xffffu;
-         h = dh;
-         break;
-      }
-   }
-   slot = FF_SLOT(wm.flip, k);
-   if (!wm_req(PIC_SAVE, slot, x, y, w, h, 0))
-   {
-      wm.redraw = 0;
-      wm_redraw_flag = 0;
-      wm.refused++;
+   return wm_picture(at, (u32)wm_lerp(sa->count, sb->count, f), fields,
+         env, 0);
+}
+
+/* The tick's own picture, a tick sooner than the game shows it: the table
+ * the tick's build made and the game's present linked (the hook is at the
+ * present's wait, past that), drawn into a slot for the tick's flip (at
+ * carries its hold): from its entry 2500, as the present draws it */
+static u32 wm_own(u32 at, u32 count, u32 env)
+{
+   u32 base = W_OTBASE;
+   if (base < 0x80010000u || base >= 0x80200000u || (base & 3u))
       return 0;
-   }
-   wm_water((u32)wm_lerp(sa->count, sb->count, f));
-   /* the game's present of the frame, its loop over the textures left
-    * out: its wait returns at once, its draw goes to this tick's area
-    * and its display is left alone (wm_fps.S's hooks) */
-   n = W_WATER_N;
-   W_WATER_N = 0;
-   wm_env_word = env;
-   GAME(W_Present, fields, 0, 0, 0);
-   W_WATER_N = n;
-   DrawSync(0);
-   wm.redraw = 0;
-   wm_redraw_flag = 0;
-   if (!wm_req(PIC_SHOW, slot, x, y, w, h, (wm.flip + k) & 0xffffffu))
-      wm.show_failed++;
-   wm.pictures++;
-   return 1;
+   GPU_QUEUE_OUT = GPU_QUEUE_IN;
+   wm.redraw = 1;
+   wm_redraw_flag = 1;
+   return wm_picture(at, count, 0, env, base + 2500u * 4u);
 }
 
 #ifdef FA_W_DT
@@ -550,11 +590,12 @@ void wm_build(void)
    /* the tick's places and camera; the models' bones were kept as the
     * build drew them */
    wm_keep_in(s);
-   s->count = v;
    ok = s->complete;
    until = VSYNC_LAST + (s32)(mode ? mode : 1);
    if (until - v < 1)
       until = v + 1;
+   /* the field the tick's own picture is shown at */
+   s->count = until;
    if (v - wm.last_vcount > WM_GAP || v - wm.last_vcount <= 0 || W_SHAKE)
       wm.have_prev = 0;
    wm.last_vcount = v;
@@ -568,19 +609,37 @@ void wm_build(void)
          wm.present_base = base;
       wm.base_known = FF_RATE(np, nf);
       wm.flip = (wm.present_base + FF_PRESENT_AT(until, np, nf)) & 0xffffffu;
+      /* the presents of the tick's own fields, the last its flip */
       if (f > 0)
-         pres = FF_PRESENTS_AFTER(until, f, np, nf);
+         pres = FF_PRESENTS_AFTER(until - f, f, np, nf);
    }
+   /* Early: the tick's own picture at its flip, where the game shows the
+    * tick before's, and the ones between in the presents before it (the
+    * ones gone by before the tick's work was done are left out). The
+    * tick's own is held to the next tick's first, should those come late */
    if (wm.have_prev && ok && wm.set[wm.cur ^ 1].complete && wm.flip
-         && pres >= 2 && pres <= 4)
+         && pres >= 1 && pres <= 4)
    {
       wm_estate_keep();
       for (k = 1; k < pres; k++)
       {
+         u32 at = (wm.flip + k - pres) & 0xffffffu;
+         if (((at - p) & 0xffffffu) >= 0x800000u)
+         {
+            wm.late++;
+            continue;
+         }
          WM_RESTORE();
-         if (!wm_between(k, wm.test_frac ? wm.test_frac : (k << 12) / pres,
+         if (!wm_between(at, wm.test_frac ? wm.test_frac : (k << 12) / pres,
                   fields, env))
             break;
+      }
+      if (k == pres)
+      {
+         u32 at = wm.flip | (pres - 1u) << 24;
+         WM_RESTORE();
+         if (!wm_own(at, (u32)until, env))
+            wm_between(at, 4096, fields, env);
       }
       WM_RESTORE();
       wm_estate_put();

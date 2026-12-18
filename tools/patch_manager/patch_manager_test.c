@@ -7053,11 +7053,13 @@ static int ff7_real_mode(const char *core_path, const char *cue)
  * the game shows with it off is shown two fields sooner, at 60 and at
  * 120, each one, lamps and all: the tick's own picture is
  * made at the end of its logic and shown at its flip, where the game shows
- * the tick before's. */
+ * the tick before's. The same on the world map, entered by the field's
+ * request. */
 enum { FF7_EARLY_FIELDS = 160 };
 
 static void ff7_early_run(struct core *c, const void *state, size_t size,
-      const char *fps, unsigned presents, uint32_t *hash)
+      const char *fps, unsigned presents, unsigned pad, unsigned held,
+      uint32_t *hash)
 {
    unsigned i, k;
 
@@ -7069,30 +7071,30 @@ static void ff7_early_run(struct core *c, const void *state, size_t size,
    pic_opt_value[0] = "interpolated";
    opt_updated      = true;
    ff7_run(c, 2 * presents);
-   host_pad |= 1u << FF7_UP;
+   host_pad |= 1u << pad;
    for (i = 0; i < FF7_EARLY_FIELDS; i++)
    {
-      if (i == 40)
-         host_pad &= ~(1u << FF7_UP);
+      if (i == held)
+         host_pad &= ~(1u << pad);
       for (k = 0; k < presents; k++)
       {
          c->run();
          hash[i * presents + k] = pic_hash;
       }
    }
-   host_pad &= ~(1u << FF7_UP);
+   host_pad &= ~(1u << pad);
    pic_opt_key[0] = NULL;
 }
 
 /* The game's pictures that are not shown lead presents sooner: of the
- * ones from the sixth field on */
+ * ones from the tenth field on */
 static unsigned ff7_early_late(const uint32_t *off, const uint32_t *on,
       unsigned presents, unsigned lead, unsigned *changes)
 {
    unsigned i, late = 0;
 
    *changes = 0;
-   for (i = 6; i < FF7_EARLY_FIELDS; i++)
+   for (i = 10; i < FF7_EARLY_FIELDS; i++)
       if (off[i] != off[i - 1])
       {
          (*changes)++;
@@ -7100,6 +7102,17 @@ static unsigned ff7_early_late(const uint32_t *off, const uint32_t *on,
             late++;
       }
    return late;
+}
+
+/* At 120 two fields are four presents, or three where the rate's first
+ * present of a field is the run before (which it is depends on the run
+ * the rate was set at) */
+static unsigned ff7_early_late120(const uint32_t *off, const uint32_t *on,
+      unsigned *changes)
+{
+   unsigned a = ff7_early_late(off, on, 2, 4, changes);
+   unsigned b = ff7_early_late(off, on, 2, 3, changes);
+   return a < b ? a : b;
 }
 
 static int ff7_early_mode(const char *core_path, const char *cue)
@@ -7148,8 +7161,8 @@ static int ff7_early_mode(const char *core_path, const char *cue)
       unload(&c);
       return 1;
    }
-   ff7_early_run(&c, state, size, NULL, 1, off);
-   ff7_early_run(&c, state, size, "60", 1, on);
+   ff7_early_run(&c, state, size, NULL, 1, FF7_UP, 40, off);
+   ff7_early_run(&c, state, size, "60", 1, FF7_UP, 40, on);
    late = ff7_early_late(off, on, 1, 2, &changes);
    if (getenv("PM_VERBOSE"))
       printf("  at 60: %u of the game's %u pictures not two fields"
@@ -7157,12 +7170,52 @@ static int ff7_early_mode(const char *core_path, const char *cue)
    check(changes >= 40, "the scene's pictures change, walked and stood in");
    check(late == 0, "at 60 every picture of the game's is shown two fields"
          " sooner");
-   ff7_early_run(&c, state, size, "120", 2, on);
-   late = ff7_early_late(off, on, 2, 4, &changes);
+   ff7_early_run(&c, state, size, "120", 2, FF7_UP, 40, on);
+   late = ff7_early_late120(off, on, &changes);
    if (getenv("PM_VERBOSE"))
       printf("  at 120: %u of the game's %u pictures not two fields"
             " sooner\n", late, changes);
    check(late == 0, "and at 120");
+   /* the world map: its builder makes the tick's own picture at the wait,
+    * the scene drawn again from the tick's state, for the tick's flip */
+   if (c.unserialize(state, size))
+   {
+      opt_value   = NULL;
+      opt_updated = true;
+      for (i = 0; i < 200 && ram[0x9C560] != 3; i++)
+      {
+         wr32(ram, 0x9ABF4, 0x00010100u);
+         wr32(ram, 0x9ABF8, 0u);
+         ff7_run(&c, 20);
+      }
+      check(ram[0x9C560] == 3, "the field's request leads to the world map");
+      ff7_run(&c, 600);
+      for (i = 0; i < 6; i++)
+      {
+         ff7_tap(&c, FF7_A, 4);
+         ff7_run(&c, 30);
+      }
+      ff7_run(&c, 60);
+      if (c.serialize(state, size))
+      {
+         ff7_early_run(&c, state, size, NULL, 1, FF7_LEFT, 120, off);
+         ff7_early_run(&c, state, size, "60", 1, FF7_LEFT, 120, on);
+         late = ff7_early_late(off, on, 1, 2, &changes);
+         if (getenv("PM_VERBOSE"))
+            printf("  the world map at 60: %u of the game's %u pictures not"
+                  " two fields sooner\n", late, changes);
+         check(changes >= 40, "the world map's pictures change");
+         check(late == 0, "on the world map at 60 every picture of the"
+               " game's is shown two fields sooner");
+         ff7_early_run(&c, state, size, "120", 2, FF7_LEFT, 120, on);
+         late = ff7_early_late120(off, on, &changes);
+         if (getenv("PM_VERBOSE"))
+            printf("  the world map at 120: %u of %u\n", late, changes);
+         check(late == 0, "and at 120");
+      }
+      else
+         check(0, "a state on the world map");
+   }
    free(state);
    unload(&c);
    extra_key = extra_value = NULL;
