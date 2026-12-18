@@ -136,6 +136,31 @@ struct beetle_options_tr
 #define OPTION_VAL_730_AR NULL
 #define OPTION_VAL_740_AR NULL
 #define OPTION_VAL_750_AR NULL
+#define OPTION_VAL_760_AR NULL
+#define OPTION_VAL_770_AR NULL
+#define OPTION_VAL_780_AR NULL
+#define OPTION_VAL_790_AR NULL
+#define OPTION_VAL_800_AR NULL
+#define OPTION_VAL_810_AR NULL
+#define OPTION_VAL_820_AR NULL
+#define OPTION_VAL_830_AR NULL
+#define OPTION_VAL_840_AR NULL
+#define OPTION_VAL_850_AR NULL
+#define OPTION_VAL_860_AR NULL
+#define OPTION_VAL_870_AR NULL
+#define OPTION_VAL_880_AR NULL
+#define OPTION_VAL_890_AR NULL
+#define OPTION_VAL_900_AR NULL
+#define OPTION_VAL_910_AR NULL
+#define OPTION_VAL_920_AR NULL
+#define OPTION_VAL_930_AR NULL
+#define OPTION_VAL_940_AR NULL
+#define OPTION_VAL_950_AR NULL
+#define OPTION_VAL_960_AR NULL
+#define OPTION_VAL_970_AR NULL
+#define OPTION_VAL_980_AR NULL
+#define OPTION_VAL_990_AR NULL
+#define OPTION_VAL_1000_AR NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_AR NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_AR NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_AR NULL
@@ -229,7 +254,7 @@ struct beetle_options_tr
 #define OPTION_VAL_DISPLAY_AR NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_AR NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_AR NULL
-#define OPTION_VAL_1000_AR NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_AR NULL
 #define OPTION_VAL_1500_AR NULL
 #define OPTION_VAL_2000_AR NULL
 #define OPTION_VAL_4000_AR NULL
@@ -437,6 +462,8 @@ struct beetle_options_tr
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_AR NULL
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_AR NULL
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_AR NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_AR NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_AR NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_AR NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_AR NULL
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_AR NULL
@@ -865,6 +892,31 @@ const struct beetle_options_tr options_ar = {
 #define OPTION_VAL_730_AST NULL
 #define OPTION_VAL_740_AST NULL
 #define OPTION_VAL_750_AST NULL
+#define OPTION_VAL_760_AST NULL
+#define OPTION_VAL_770_AST NULL
+#define OPTION_VAL_780_AST NULL
+#define OPTION_VAL_790_AST NULL
+#define OPTION_VAL_800_AST NULL
+#define OPTION_VAL_810_AST NULL
+#define OPTION_VAL_820_AST NULL
+#define OPTION_VAL_830_AST NULL
+#define OPTION_VAL_840_AST NULL
+#define OPTION_VAL_850_AST NULL
+#define OPTION_VAL_860_AST NULL
+#define OPTION_VAL_870_AST NULL
+#define OPTION_VAL_880_AST NULL
+#define OPTION_VAL_890_AST NULL
+#define OPTION_VAL_900_AST NULL
+#define OPTION_VAL_910_AST NULL
+#define OPTION_VAL_920_AST NULL
+#define OPTION_VAL_930_AST NULL
+#define OPTION_VAL_940_AST NULL
+#define OPTION_VAL_950_AST NULL
+#define OPTION_VAL_960_AST NULL
+#define OPTION_VAL_970_AST NULL
+#define OPTION_VAL_980_AST NULL
+#define OPTION_VAL_990_AST NULL
+#define OPTION_VAL_1000_AST NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_AST NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_AST NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_AST NULL
@@ -958,7 +1010,7 @@ const struct beetle_options_tr options_ar = {
 #define OPTION_VAL_DISPLAY_AST NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_AST NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_AST NULL
-#define OPTION_VAL_1000_AST NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_AST NULL
 #define OPTION_VAL_1500_AST NULL
 #define OPTION_VAL_2000_AST NULL
 #define OPTION_VAL_4000_AST NULL
@@ -1166,6 +1218,8 @@ const struct beetle_options_tr options_ar = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_AST NULL
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_AST NULL
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_AST NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_AST NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_AST NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_AST NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_AST NULL
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_AST NULL
@@ -1695,6 +1749,31 @@ const struct beetle_options_tr options_ast = {
 #define OPTION_VAL_730_BE "730 %"
 #define OPTION_VAL_740_BE "740 %"
 #define OPTION_VAL_750_BE "750 %"
+#define OPTION_VAL_760_BE "760 %"
+#define OPTION_VAL_770_BE "770 %"
+#define OPTION_VAL_780_BE "780 %"
+#define OPTION_VAL_790_BE "790 %"
+#define OPTION_VAL_800_BE "800 %"
+#define OPTION_VAL_810_BE NULL
+#define OPTION_VAL_820_BE NULL
+#define OPTION_VAL_830_BE NULL
+#define OPTION_VAL_840_BE NULL
+#define OPTION_VAL_850_BE NULL
+#define OPTION_VAL_860_BE NULL
+#define OPTION_VAL_870_BE NULL
+#define OPTION_VAL_880_BE NULL
+#define OPTION_VAL_890_BE NULL
+#define OPTION_VAL_900_BE NULL
+#define OPTION_VAL_910_BE NULL
+#define OPTION_VAL_920_BE NULL
+#define OPTION_VAL_930_BE NULL
+#define OPTION_VAL_940_BE NULL
+#define OPTION_VAL_950_BE NULL
+#define OPTION_VAL_960_BE NULL
+#define OPTION_VAL_970_BE NULL
+#define OPTION_VAL_980_BE NULL
+#define OPTION_VAL_990_BE NULL
+#define OPTION_VAL_1000_BE NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_BE NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_BE NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_BE "Разгон GPU-растэрызатара"
@@ -1788,7 +1867,7 @@ const struct beetle_options_tr options_ast = {
 #define OPTION_VAL_DISPLAY_BE NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_BE NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_BE NULL
-#define OPTION_VAL_1000_BE NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_BE NULL
 #define OPTION_VAL_1500_BE NULL
 #define OPTION_VAL_2000_BE NULL
 #define OPTION_VAL_4000_BE NULL
@@ -1996,6 +2075,8 @@ const struct beetle_options_tr options_ast = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_BE "Кэшаваць каардынаты вяршыняў, палепшаных з PGXP дзеля паўторнага выкарыстання пры адмалёўцы палігонаў. Паляпшае выраўноўванне аб'ектаў і памяншае бачнасць швоў пры рэндэрынгу тэкстур, але праз памылкі пры апытанні кэша можа выклікаць збоі графікі. Рэкамендуецца пакідаць выклычанай. Дадзеная опцыя прымяняецца толькі калі ўключаны 'Рэжым выканання PGXP'. Падтрымліваецца толькі апаратнымі рэндэрамі."
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_BE "Перспектыўна-карэктнае тэкстураванне PGXP"
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_BE NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_BE NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_BE NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_BE "Паказваць частату кадраў"
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_BE "Адлюстроўваць унутраную частату кадраў, з якой эмуляваная PlayStation ажыццяўляе рэндэрынг. Заўвага: патрабуецца ўключэнне апавяшчэнняў у наладах франтэнда."
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_BE "Адлюстраванне паведамленняў"
@@ -2335,7 +2416,12 @@ static const char *const option_defs_be[] = {
       "720%" "\0" OPTION_VAL_720_BE "\0"
       "730%" "\0" OPTION_VAL_730_BE "\0"
       "740%" "\0" OPTION_VAL_740_BE "\0"
-      "750%" "\0" OPTION_VAL_750_BE "\0",
+      "750%" "\0" OPTION_VAL_750_BE "\0"
+      "760%" "\0" OPTION_VAL_760_BE "\0"
+      "770%" "\0" OPTION_VAL_770_BE "\0"
+      "780%" "\0" OPTION_VAL_780_BE "\0"
+      "790%" "\0" OPTION_VAL_790_BE "\0"
+      "800%" "\0" OPTION_VAL_800_BE "\0",
    "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_BE "\0"
       "\1" "\0"
@@ -2888,6 +2974,31 @@ const struct beetle_options_tr options_be = {
 #define OPTION_VAL_730_BG NULL
 #define OPTION_VAL_740_BG NULL
 #define OPTION_VAL_750_BG NULL
+#define OPTION_VAL_760_BG NULL
+#define OPTION_VAL_770_BG NULL
+#define OPTION_VAL_780_BG NULL
+#define OPTION_VAL_790_BG NULL
+#define OPTION_VAL_800_BG NULL
+#define OPTION_VAL_810_BG NULL
+#define OPTION_VAL_820_BG NULL
+#define OPTION_VAL_830_BG NULL
+#define OPTION_VAL_840_BG NULL
+#define OPTION_VAL_850_BG NULL
+#define OPTION_VAL_860_BG NULL
+#define OPTION_VAL_870_BG NULL
+#define OPTION_VAL_880_BG NULL
+#define OPTION_VAL_890_BG NULL
+#define OPTION_VAL_900_BG NULL
+#define OPTION_VAL_910_BG NULL
+#define OPTION_VAL_920_BG NULL
+#define OPTION_VAL_930_BG NULL
+#define OPTION_VAL_940_BG NULL
+#define OPTION_VAL_950_BG NULL
+#define OPTION_VAL_960_BG NULL
+#define OPTION_VAL_970_BG NULL
+#define OPTION_VAL_980_BG NULL
+#define OPTION_VAL_990_BG NULL
+#define OPTION_VAL_1000_BG NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_BG NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_BG NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_BG NULL
@@ -2981,7 +3092,7 @@ const struct beetle_options_tr options_be = {
 #define OPTION_VAL_DISPLAY_BG NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_BG NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_BG NULL
-#define OPTION_VAL_1000_BG NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_BG NULL
 #define OPTION_VAL_1500_BG NULL
 #define OPTION_VAL_2000_BG NULL
 #define OPTION_VAL_4000_BG NULL
@@ -3189,6 +3300,8 @@ const struct beetle_options_tr options_be = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_BG NULL
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_BG NULL
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_BG NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_BG NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_BG NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_BG NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_BG NULL
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_BG NULL
@@ -3550,6 +3663,31 @@ const struct beetle_options_tr options_bg = {
 #define OPTION_VAL_730_CA NULL
 #define OPTION_VAL_740_CA NULL
 #define OPTION_VAL_750_CA NULL
+#define OPTION_VAL_760_CA NULL
+#define OPTION_VAL_770_CA NULL
+#define OPTION_VAL_780_CA NULL
+#define OPTION_VAL_790_CA NULL
+#define OPTION_VAL_800_CA NULL
+#define OPTION_VAL_810_CA NULL
+#define OPTION_VAL_820_CA NULL
+#define OPTION_VAL_830_CA NULL
+#define OPTION_VAL_840_CA NULL
+#define OPTION_VAL_850_CA NULL
+#define OPTION_VAL_860_CA NULL
+#define OPTION_VAL_870_CA NULL
+#define OPTION_VAL_880_CA NULL
+#define OPTION_VAL_890_CA NULL
+#define OPTION_VAL_900_CA NULL
+#define OPTION_VAL_910_CA NULL
+#define OPTION_VAL_920_CA NULL
+#define OPTION_VAL_930_CA NULL
+#define OPTION_VAL_940_CA NULL
+#define OPTION_VAL_950_CA NULL
+#define OPTION_VAL_960_CA NULL
+#define OPTION_VAL_970_CA NULL
+#define OPTION_VAL_980_CA NULL
+#define OPTION_VAL_990_CA NULL
+#define OPTION_VAL_1000_CA NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_CA NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_CA NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_CA "Augmentar velocitat del rasteritzador de la GPU"
@@ -3643,7 +3781,7 @@ const struct beetle_options_tr options_bg = {
 #define OPTION_VAL_DISPLAY_CA "Pantalla (pic declarat per la pantalla)"
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_CA NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_CA NULL
-#define OPTION_VAL_1000_CA NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_CA NULL
 #define OPTION_VAL_1500_CA NULL
 #define OPTION_VAL_2000_CA NULL
 #define OPTION_VAL_4000_CA NULL
@@ -3851,6 +3989,8 @@ const struct beetle_options_tr options_bg = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_CA "Escorcolla les posicions dels vèrtexs millorades pel PGXP perquè siguin escorcollades per dibuixar polígons. Pot millorar l'alineació dels objectes i reduir les vores, però pot produir defectes visuals. Ara mateix, es recomana desactivar aquesta opció. Només s'aplicarà si s'activa el mode d'operació del PGXP. Només funciona amb els renderitzadors per maquinari."
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_CA "Texturitzat fidel a la perspectiva del PGXP"
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_CA "Canvia el mapeig de textures natiu de PSX per un mapeig de textures amb la perspectiva correcta. Elimina les distorsions per posició i la deformació de textures, produïnt textures ben alineades. Només s'aplica quan s'activa el mode d'operació del PGXP. Funciona en els renderitzadors per maquinari o per programari."
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_CA NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_CA NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_CA "Mostrar FPS interns"
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_CA "Mostra la velocitat de fotogrames interna a la qual el sistema PlayStations emulat renderitza el contingut. Nota: És necessari activar les notificacions en pantalla."
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_CA "Mostrar missatges en pantalla"
@@ -4953,6 +5093,31 @@ const struct beetle_options_tr options_ca = {
 #define OPTION_VAL_730_CHS NULL
 #define OPTION_VAL_740_CHS NULL
 #define OPTION_VAL_750_CHS NULL
+#define OPTION_VAL_760_CHS NULL
+#define OPTION_VAL_770_CHS NULL
+#define OPTION_VAL_780_CHS NULL
+#define OPTION_VAL_790_CHS NULL
+#define OPTION_VAL_800_CHS NULL
+#define OPTION_VAL_810_CHS NULL
+#define OPTION_VAL_820_CHS NULL
+#define OPTION_VAL_830_CHS NULL
+#define OPTION_VAL_840_CHS NULL
+#define OPTION_VAL_850_CHS NULL
+#define OPTION_VAL_860_CHS NULL
+#define OPTION_VAL_870_CHS NULL
+#define OPTION_VAL_880_CHS NULL
+#define OPTION_VAL_890_CHS NULL
+#define OPTION_VAL_900_CHS NULL
+#define OPTION_VAL_910_CHS NULL
+#define OPTION_VAL_920_CHS NULL
+#define OPTION_VAL_930_CHS NULL
+#define OPTION_VAL_940_CHS NULL
+#define OPTION_VAL_950_CHS NULL
+#define OPTION_VAL_960_CHS NULL
+#define OPTION_VAL_970_CHS NULL
+#define OPTION_VAL_980_CHS NULL
+#define OPTION_VAL_990_CHS NULL
+#define OPTION_VAL_1000_CHS NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_CHS NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_CHS NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_CHS "GPU 光栅器超频"
@@ -5046,7 +5211,7 @@ const struct beetle_options_tr options_ca = {
 #define OPTION_VAL_DISPLAY_CHS "显示器 (面板报告的峰值)"
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_CHS NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_CHS NULL
-#define OPTION_VAL_1000_CHS NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_CHS NULL
 #define OPTION_VAL_1500_CHS NULL
 #define OPTION_VAL_2000_CHS NULL
 #define OPTION_VAL_4000_CHS NULL
@@ -5254,6 +5419,8 @@ const struct beetle_options_tr options_ca = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_CHS "缓存 PGXP 增强的顶点位置，以便在多边形绘制中重复使用。在渲染纹理时可能改善物体对齐并减少可见接缝，但在查询缓存时可能产生误报导致图形故障。目前建议保持此选项禁用。仅由硬件渲染器支持。"
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_CHS "PGXP 透视校正纹理映射"
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_CHS "将 PSX 原生的仿射纹理映射替换为透视修正纹理映射。消除随位置变化的纹理扭曲与变形，使纹理正确对齐。此选项仅在启用 PGXP 运行模式时生效。硬件渲染器和软件渲染器均支持。"
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_CHS NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_CHS NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_CHS "显示内部 FPS"
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_CHS "显示模拟的 PlayStation 系统渲染内容时的内部帧率。注意：需要在 libretro 前端中启用屏幕通知。"
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_CHS "显示 OSD 消息"
@@ -6374,6 +6541,31 @@ const struct beetle_options_tr options_chs = {
 #define OPTION_VAL_730_CHT NULL
 #define OPTION_VAL_740_CHT NULL
 #define OPTION_VAL_750_CHT NULL
+#define OPTION_VAL_760_CHT NULL
+#define OPTION_VAL_770_CHT NULL
+#define OPTION_VAL_780_CHT NULL
+#define OPTION_VAL_790_CHT NULL
+#define OPTION_VAL_800_CHT NULL
+#define OPTION_VAL_810_CHT NULL
+#define OPTION_VAL_820_CHT NULL
+#define OPTION_VAL_830_CHT NULL
+#define OPTION_VAL_840_CHT NULL
+#define OPTION_VAL_850_CHT NULL
+#define OPTION_VAL_860_CHT NULL
+#define OPTION_VAL_870_CHT NULL
+#define OPTION_VAL_880_CHT NULL
+#define OPTION_VAL_890_CHT NULL
+#define OPTION_VAL_900_CHT NULL
+#define OPTION_VAL_910_CHT NULL
+#define OPTION_VAL_920_CHT NULL
+#define OPTION_VAL_930_CHT NULL
+#define OPTION_VAL_940_CHT NULL
+#define OPTION_VAL_950_CHT NULL
+#define OPTION_VAL_960_CHT NULL
+#define OPTION_VAL_970_CHT NULL
+#define OPTION_VAL_980_CHT NULL
+#define OPTION_VAL_990_CHT NULL
+#define OPTION_VAL_1000_CHT NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_CHT NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_CHT NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_CHT NULL
@@ -6467,7 +6659,7 @@ const struct beetle_options_tr options_chs = {
 #define OPTION_VAL_DISPLAY_CHT NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_CHT NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_CHT NULL
-#define OPTION_VAL_1000_CHT NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_CHT NULL
 #define OPTION_VAL_1500_CHT NULL
 #define OPTION_VAL_2000_CHT NULL
 #define OPTION_VAL_4000_CHT NULL
@@ -6675,6 +6867,8 @@ const struct beetle_options_tr options_chs = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_CHT NULL
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_CHT NULL
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_CHT NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_CHT NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_CHT NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_CHT NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_CHT NULL
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_CHT NULL
@@ -7361,6 +7555,31 @@ const struct beetle_options_tr options_cht = {
 #define OPTION_VAL_730_CS NULL
 #define OPTION_VAL_740_CS NULL
 #define OPTION_VAL_750_CS NULL
+#define OPTION_VAL_760_CS NULL
+#define OPTION_VAL_770_CS NULL
+#define OPTION_VAL_780_CS NULL
+#define OPTION_VAL_790_CS NULL
+#define OPTION_VAL_800_CS NULL
+#define OPTION_VAL_810_CS NULL
+#define OPTION_VAL_820_CS NULL
+#define OPTION_VAL_830_CS NULL
+#define OPTION_VAL_840_CS NULL
+#define OPTION_VAL_850_CS NULL
+#define OPTION_VAL_860_CS NULL
+#define OPTION_VAL_870_CS NULL
+#define OPTION_VAL_880_CS NULL
+#define OPTION_VAL_890_CS NULL
+#define OPTION_VAL_900_CS NULL
+#define OPTION_VAL_910_CS NULL
+#define OPTION_VAL_920_CS NULL
+#define OPTION_VAL_930_CS NULL
+#define OPTION_VAL_940_CS NULL
+#define OPTION_VAL_950_CS NULL
+#define OPTION_VAL_960_CS NULL
+#define OPTION_VAL_970_CS NULL
+#define OPTION_VAL_980_CS NULL
+#define OPTION_VAL_990_CS NULL
+#define OPTION_VAL_1000_CS NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_CS NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_CS NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_CS "Přetaktování GPU Rasterizer"
@@ -7454,7 +7673,7 @@ const struct beetle_options_tr options_cht = {
 #define OPTION_VAL_DISPLAY_CS NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_CS NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_CS NULL
-#define OPTION_VAL_1000_CS NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_CS NULL
 #define OPTION_VAL_1500_CS NULL
 #define OPTION_VAL_2000_CS NULL
 #define OPTION_VAL_4000_CS NULL
@@ -7662,6 +7881,8 @@ const struct beetle_options_tr options_cht = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_CS "Ukládání pozic vrcholů s podporou PGXP do mezipaměti pro opakované použití při kreslení polygonů. Může potenciálně zlepšit zarovnání objektů a omezit viditelné švy při vykreslování textur, ale falešně pozitivní dotazy na mezipaměť mohou způsobit grafické závady. V současné době se doporučuje ponechat tuto možnost vypnutou. Tato volba se použije pouze tehdy, když je povolen operační režim PGXP. Podporováno pouze hardwarovými vykreslovači."
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_CS "PGXP Perspektivní Správné Texturování"
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_CS NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_CS NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_CS NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_CS "Interní Zobrazení FPS"
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_CS "Zobrazení interní snímkové frekvence, při které emulovaný systém PlayStation vykresluje obsah. Poznámka: Vyžaduje, aby byla ve frontendu libretro povolena oznámení na obrazovce."
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_CS "Zobrazení OSD zpráv"
@@ -8414,6 +8635,31 @@ const struct beetle_options_tr options_cs = {
 #define OPTION_VAL_730_CY NULL
 #define OPTION_VAL_740_CY NULL
 #define OPTION_VAL_750_CY NULL
+#define OPTION_VAL_760_CY NULL
+#define OPTION_VAL_770_CY NULL
+#define OPTION_VAL_780_CY NULL
+#define OPTION_VAL_790_CY NULL
+#define OPTION_VAL_800_CY NULL
+#define OPTION_VAL_810_CY NULL
+#define OPTION_VAL_820_CY NULL
+#define OPTION_VAL_830_CY NULL
+#define OPTION_VAL_840_CY NULL
+#define OPTION_VAL_850_CY NULL
+#define OPTION_VAL_860_CY NULL
+#define OPTION_VAL_870_CY NULL
+#define OPTION_VAL_880_CY NULL
+#define OPTION_VAL_890_CY NULL
+#define OPTION_VAL_900_CY NULL
+#define OPTION_VAL_910_CY NULL
+#define OPTION_VAL_920_CY NULL
+#define OPTION_VAL_930_CY NULL
+#define OPTION_VAL_940_CY NULL
+#define OPTION_VAL_950_CY NULL
+#define OPTION_VAL_960_CY NULL
+#define OPTION_VAL_970_CY NULL
+#define OPTION_VAL_980_CY NULL
+#define OPTION_VAL_990_CY NULL
+#define OPTION_VAL_1000_CY NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_CY NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_CY NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_CY NULL
@@ -8507,7 +8753,7 @@ const struct beetle_options_tr options_cs = {
 #define OPTION_VAL_DISPLAY_CY NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_CY NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_CY NULL
-#define OPTION_VAL_1000_CY NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_CY NULL
 #define OPTION_VAL_1500_CY NULL
 #define OPTION_VAL_2000_CY NULL
 #define OPTION_VAL_4000_CY NULL
@@ -8715,6 +8961,8 @@ const struct beetle_options_tr options_cs = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_CY NULL
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_CY NULL
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_CY NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_CY NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_CY NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_CY NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_CY NULL
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_CY NULL
@@ -9094,6 +9342,31 @@ const struct beetle_options_tr options_cy = {
 #define OPTION_VAL_730_DA NULL
 #define OPTION_VAL_740_DA NULL
 #define OPTION_VAL_750_DA NULL
+#define OPTION_VAL_760_DA NULL
+#define OPTION_VAL_770_DA NULL
+#define OPTION_VAL_780_DA NULL
+#define OPTION_VAL_790_DA NULL
+#define OPTION_VAL_800_DA NULL
+#define OPTION_VAL_810_DA NULL
+#define OPTION_VAL_820_DA NULL
+#define OPTION_VAL_830_DA NULL
+#define OPTION_VAL_840_DA NULL
+#define OPTION_VAL_850_DA NULL
+#define OPTION_VAL_860_DA NULL
+#define OPTION_VAL_870_DA NULL
+#define OPTION_VAL_880_DA NULL
+#define OPTION_VAL_890_DA NULL
+#define OPTION_VAL_900_DA NULL
+#define OPTION_VAL_910_DA NULL
+#define OPTION_VAL_920_DA NULL
+#define OPTION_VAL_930_DA NULL
+#define OPTION_VAL_940_DA NULL
+#define OPTION_VAL_950_DA NULL
+#define OPTION_VAL_960_DA NULL
+#define OPTION_VAL_970_DA NULL
+#define OPTION_VAL_980_DA NULL
+#define OPTION_VAL_990_DA NULL
+#define OPTION_VAL_1000_DA NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_DA NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_DA NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_DA NULL
@@ -9187,7 +9460,7 @@ const struct beetle_options_tr options_cy = {
 #define OPTION_VAL_DISPLAY_DA NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_DA NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_DA NULL
-#define OPTION_VAL_1000_DA NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_DA NULL
 #define OPTION_VAL_1500_DA NULL
 #define OPTION_VAL_2000_DA NULL
 #define OPTION_VAL_4000_DA NULL
@@ -9395,6 +9668,8 @@ const struct beetle_options_tr options_cy = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_DA NULL
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_DA NULL
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_DA NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_DA NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_DA NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_DA NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_DA NULL
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_DA NULL
@@ -9756,6 +10031,31 @@ const struct beetle_options_tr options_da = {
 #define OPTION_VAL_730_DE "730 %"
 #define OPTION_VAL_740_DE "740 %"
 #define OPTION_VAL_750_DE "750 %"
+#define OPTION_VAL_760_DE "760 %"
+#define OPTION_VAL_770_DE "770 %"
+#define OPTION_VAL_780_DE "780 %"
+#define OPTION_VAL_790_DE "790 %"
+#define OPTION_VAL_800_DE "800 %"
+#define OPTION_VAL_810_DE "810 %"
+#define OPTION_VAL_820_DE "820 %"
+#define OPTION_VAL_830_DE "830 %"
+#define OPTION_VAL_840_DE "840 %"
+#define OPTION_VAL_850_DE "850 %"
+#define OPTION_VAL_860_DE "860 %"
+#define OPTION_VAL_870_DE "870 %"
+#define OPTION_VAL_880_DE "880 %"
+#define OPTION_VAL_890_DE "890 %"
+#define OPTION_VAL_900_DE "900 %"
+#define OPTION_VAL_910_DE "910 %"
+#define OPTION_VAL_920_DE "920 %"
+#define OPTION_VAL_930_DE "930 %"
+#define OPTION_VAL_940_DE "940 %"
+#define OPTION_VAL_950_DE "950 %"
+#define OPTION_VAL_960_DE "960 %"
+#define OPTION_VAL_970_DE "970 %"
+#define OPTION_VAL_980_DE "980 %"
+#define OPTION_VAL_990_DE "990 %"
+#define OPTION_VAL_1000_DE "1000 %"
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_DE "8 MB RAM aktivieren (Neustart erforderlich)"
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_DE "Erweitert den Hauptspeicher für kompatible Software von 2 MB auf 8 MB. Lade den Inhalt neu, um diese Option anzuwenden."
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_DE "GPU-Rasterübertaktung"
@@ -9849,7 +10149,7 @@ const struct beetle_options_tr options_da = {
 #define OPTION_VAL_DISPLAY_DE "Display (gemeldete Spitzenleuchtdichte des Displays)"
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_DE NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_DE NULL
-#define OPTION_VAL_1000_DE NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_DE NULL
 #define OPTION_VAL_1500_DE NULL
 #define OPTION_VAL_2000_DE NULL
 #define OPTION_VAL_4000_DE NULL
@@ -10057,6 +10357,8 @@ const struct beetle_options_tr options_da = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_DE "Cache-PGXP-erweiterte Vertex-Positionen zur Wiederverwendung über Polygon-Zeichnungen hinweg. Kann möglicherweise die Objektorientierung verbessern und die sichtbaren Nähte beim Rendern von Texturen reduzieren, aber falsche Positiven, wenn der Cache abfragt wird, können zu grafischen Fehlern führen. Es wird derzeit empfohlen, diese Option deaktiviert zu lassen. Diese Option wird nur angewendet, wenn der PGXP-Operationsmodus aktiviert ist. Unterstützt nur von Hardware-Renderern."
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_DE "PGXP-Perspektivische Texturkorrektur"
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_DE "Ersetzt das native affine Textur-Mapping der PSX durch perspektivkorrektes Textur-Mapping. Beseitigt positionsabhängige Verzerrungen und Verformungen von Texturen, wodurch korrekt ausgerichtete Texturen entstehen. Diese Option wird nur angewendet, wenn der PGXP-Betriebsmodus aktiviert ist. Wird von den Hardware-Renderern und dem Software-Renderer unterstützt."
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_DE NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_DE NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_DE "Interne FPS anzeigen"
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_DE "Die interne Bildrate anzeigen, mit der das emulierte PlayStation-System Inhalte rendert. Hinweis: Benötigt, dass Bildschirm-Benachrichtigungen im Libretro-Frontend aktiviert sind."
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_DE "OSD-Meldungen anzeigen"
@@ -10397,7 +10699,32 @@ static const char *const option_defs_de[] = {
       "720%" "\0" OPTION_VAL_720_DE "\0"
       "730%" "\0" OPTION_VAL_730_DE "\0"
       "740%" "\0" OPTION_VAL_740_DE "\0"
-      "750%" "\0" OPTION_VAL_750_DE "\0",
+      "750%" "\0" OPTION_VAL_750_DE "\0"
+      "760%" "\0" OPTION_VAL_760_DE "\0"
+      "770%" "\0" OPTION_VAL_770_DE "\0"
+      "780%" "\0" OPTION_VAL_780_DE "\0"
+      "790%" "\0" OPTION_VAL_790_DE "\0"
+      "800%" "\0" OPTION_VAL_800_DE "\0"
+      "810%" "\0" OPTION_VAL_810_DE "\0"
+      "820%" "\0" OPTION_VAL_820_DE "\0"
+      "830%" "\0" OPTION_VAL_830_DE "\0"
+      "840%" "\0" OPTION_VAL_840_DE "\0"
+      "850%" "\0" OPTION_VAL_850_DE "\0"
+      "860%" "\0" OPTION_VAL_860_DE "\0"
+      "870%" "\0" OPTION_VAL_870_DE "\0"
+      "880%" "\0" OPTION_VAL_880_DE "\0"
+      "890%" "\0" OPTION_VAL_890_DE "\0"
+      "900%" "\0" OPTION_VAL_900_DE "\0"
+      "910%" "\0" OPTION_VAL_910_DE "\0"
+      "920%" "\0" OPTION_VAL_920_DE "\0"
+      "930%" "\0" OPTION_VAL_930_DE "\0"
+      "940%" "\0" OPTION_VAL_940_DE "\0"
+      "950%" "\0" OPTION_VAL_950_DE "\0"
+      "960%" "\0" OPTION_VAL_960_DE "\0"
+      "970%" "\0" OPTION_VAL_970_DE "\0"
+      "980%" "\0" OPTION_VAL_980_DE "\0"
+      "990%" "\0" OPTION_VAL_990_DE "\0"
+      "1000%" "\0" OPTION_VAL_1000_DE "\0",
    "enable_8mb_ram" "\0"
       BEETLE_OPT_ENABLE_8MB_RAM_LABEL_DE "\0"
       "\1" "\0"
@@ -11318,6 +11645,31 @@ const struct beetle_options_tr options_de = {
 #define OPTION_VAL_730_EL NULL
 #define OPTION_VAL_740_EL NULL
 #define OPTION_VAL_750_EL NULL
+#define OPTION_VAL_760_EL NULL
+#define OPTION_VAL_770_EL NULL
+#define OPTION_VAL_780_EL NULL
+#define OPTION_VAL_790_EL NULL
+#define OPTION_VAL_800_EL NULL
+#define OPTION_VAL_810_EL NULL
+#define OPTION_VAL_820_EL NULL
+#define OPTION_VAL_830_EL NULL
+#define OPTION_VAL_840_EL NULL
+#define OPTION_VAL_850_EL NULL
+#define OPTION_VAL_860_EL NULL
+#define OPTION_VAL_870_EL NULL
+#define OPTION_VAL_880_EL NULL
+#define OPTION_VAL_890_EL NULL
+#define OPTION_VAL_900_EL NULL
+#define OPTION_VAL_910_EL NULL
+#define OPTION_VAL_920_EL NULL
+#define OPTION_VAL_930_EL NULL
+#define OPTION_VAL_940_EL NULL
+#define OPTION_VAL_950_EL NULL
+#define OPTION_VAL_960_EL NULL
+#define OPTION_VAL_970_EL NULL
+#define OPTION_VAL_980_EL NULL
+#define OPTION_VAL_990_EL NULL
+#define OPTION_VAL_1000_EL NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_EL NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_EL NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_EL NULL
@@ -11411,7 +11763,7 @@ const struct beetle_options_tr options_de = {
 #define OPTION_VAL_DISPLAY_EL NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_EL NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_EL NULL
-#define OPTION_VAL_1000_EL NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_EL NULL
 #define OPTION_VAL_1500_EL NULL
 #define OPTION_VAL_2000_EL NULL
 #define OPTION_VAL_4000_EL NULL
@@ -11619,6 +11971,8 @@ const struct beetle_options_tr options_de = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_EL NULL
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_EL NULL
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_EL NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_EL NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_EL NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_EL NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_EL NULL
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_EL NULL
@@ -12052,6 +12406,31 @@ const struct beetle_options_tr options_el = {
 #define OPTION_VAL_730_EN NULL
 #define OPTION_VAL_740_EN NULL
 #define OPTION_VAL_750_EN NULL
+#define OPTION_VAL_760_EN NULL
+#define OPTION_VAL_770_EN NULL
+#define OPTION_VAL_780_EN NULL
+#define OPTION_VAL_790_EN NULL
+#define OPTION_VAL_800_EN NULL
+#define OPTION_VAL_810_EN NULL
+#define OPTION_VAL_820_EN NULL
+#define OPTION_VAL_830_EN NULL
+#define OPTION_VAL_840_EN NULL
+#define OPTION_VAL_850_EN NULL
+#define OPTION_VAL_860_EN NULL
+#define OPTION_VAL_870_EN NULL
+#define OPTION_VAL_880_EN NULL
+#define OPTION_VAL_890_EN NULL
+#define OPTION_VAL_900_EN NULL
+#define OPTION_VAL_910_EN NULL
+#define OPTION_VAL_920_EN NULL
+#define OPTION_VAL_930_EN NULL
+#define OPTION_VAL_940_EN NULL
+#define OPTION_VAL_950_EN NULL
+#define OPTION_VAL_960_EN NULL
+#define OPTION_VAL_970_EN NULL
+#define OPTION_VAL_980_EN NULL
+#define OPTION_VAL_990_EN NULL
+#define OPTION_VAL_1000_EN NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_EN NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_EN NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_EN "GPU Rasteriser Over-clock"
@@ -12145,7 +12524,7 @@ const struct beetle_options_tr options_el = {
 #define OPTION_VAL_DISPLAY_EN NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_EN NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_EN NULL
-#define OPTION_VAL_1000_EN NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_EN NULL
 #define OPTION_VAL_1500_EN NULL
 #define OPTION_VAL_2000_EN NULL
 #define OPTION_VAL_4000_EN NULL
@@ -12353,6 +12732,8 @@ const struct beetle_options_tr options_el = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_EN NULL
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_EN NULL
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_EN NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_EN NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_EN NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_EN NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_EN "Display the internal frame rate at which the emulated PlayStation system is rendering content. Note: Requires on-screen notifications to be enabled in the libretro front-end."
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_EN NULL
@@ -12806,6 +13187,31 @@ const struct beetle_options_tr options_en = {
 #define OPTION_VAL_730_EO NULL
 #define OPTION_VAL_740_EO NULL
 #define OPTION_VAL_750_EO NULL
+#define OPTION_VAL_760_EO NULL
+#define OPTION_VAL_770_EO NULL
+#define OPTION_VAL_780_EO NULL
+#define OPTION_VAL_790_EO NULL
+#define OPTION_VAL_800_EO NULL
+#define OPTION_VAL_810_EO NULL
+#define OPTION_VAL_820_EO NULL
+#define OPTION_VAL_830_EO NULL
+#define OPTION_VAL_840_EO NULL
+#define OPTION_VAL_850_EO NULL
+#define OPTION_VAL_860_EO NULL
+#define OPTION_VAL_870_EO NULL
+#define OPTION_VAL_880_EO NULL
+#define OPTION_VAL_890_EO NULL
+#define OPTION_VAL_900_EO NULL
+#define OPTION_VAL_910_EO NULL
+#define OPTION_VAL_920_EO NULL
+#define OPTION_VAL_930_EO NULL
+#define OPTION_VAL_940_EO NULL
+#define OPTION_VAL_950_EO NULL
+#define OPTION_VAL_960_EO NULL
+#define OPTION_VAL_970_EO NULL
+#define OPTION_VAL_980_EO NULL
+#define OPTION_VAL_990_EO NULL
+#define OPTION_VAL_1000_EO NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_EO NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_EO NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_EO "Trorapidigo de rastrumilo de grafika procesoro"
@@ -12899,7 +13305,7 @@ const struct beetle_options_tr options_en = {
 #define OPTION_VAL_DISPLAY_EO NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_EO NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_EO NULL
-#define OPTION_VAL_1000_EO NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_EO NULL
 #define OPTION_VAL_1500_EO NULL
 #define OPTION_VAL_2000_EO NULL
 #define OPTION_VAL_4000_EO NULL
@@ -13107,6 +13513,8 @@ const struct beetle_options_tr options_en = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_EO "Kaŝmemorigi verticajn poziciojn plibonigitajn per PGXP por reuzi ilin kiam desegnante plurlaterojn. Povas plibonigi objektan aranĝon kaj malpliigi videblajn kudrojn kiam bildigante teksturoj, sed malprave pozitivaj rezultoj kiam informpetante al la kaŝmemoro povas produkti grafikajn missignalojn. Kurante oni rekomendas lasi ĉi tiun opcion malebligita. Ĉi tiu opcio estas aplikata nur kiam Operacia reĝimo de PGXP estas ebligita. Nur subtenata de la aparataraj bildigiloj. "
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_EO "Teksturado fidela al perspektivoj de PGXP"
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_EO "Anstataŭigi indiĝenan afinan teksturan asignadon de PSX kun asignon de teksturado fidela al perspektivoj. Forigas la poziciajn distordojn kaj teksturajn malformigojn, rezultante en ĝuste aranĝitaj teksturoj. Ĉi tio nur aplikiĝas kiam Operacia reĝimo de PGXP estas ebligita. Subtenata de la aparataraj kaj programaraj bildigiloj."
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_EO NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_EO NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_EO "Montri internan FPS"
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_EO "Montri la internan filmeran oftecon, je kiu la imitita sistemo de PlayStation bildigas enhavon. Noto: ĝi bezonas, ke surekranaj sciigoj estu ebligitaj en la fasado de libretro."
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_EO "Montri surekranajn mesaĝojn"
@@ -14007,8 +14415,33 @@ const struct beetle_options_tr options_eo = {
 #define OPTION_VAL_730_ES "730 %"
 #define OPTION_VAL_740_ES "740 %"
 #define OPTION_VAL_750_ES "750 %"
-#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_ES NULL
-#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_ES NULL
+#define OPTION_VAL_760_ES "760 %"
+#define OPTION_VAL_770_ES "770 %"
+#define OPTION_VAL_780_ES "780 %"
+#define OPTION_VAL_790_ES "790 %"
+#define OPTION_VAL_800_ES "800 %"
+#define OPTION_VAL_810_ES "810 %"
+#define OPTION_VAL_820_ES "820 %"
+#define OPTION_VAL_830_ES "830 %"
+#define OPTION_VAL_840_ES "840 %"
+#define OPTION_VAL_850_ES "850 %"
+#define OPTION_VAL_860_ES "860 %"
+#define OPTION_VAL_870_ES "870 %"
+#define OPTION_VAL_880_ES "880 %"
+#define OPTION_VAL_890_ES "890 %"
+#define OPTION_VAL_900_ES "900 %"
+#define OPTION_VAL_910_ES "910 %"
+#define OPTION_VAL_920_ES "920 %"
+#define OPTION_VAL_930_ES "930 %"
+#define OPTION_VAL_940_ES "940 %"
+#define OPTION_VAL_950_ES "950 %"
+#define OPTION_VAL_960_ES "960 %"
+#define OPTION_VAL_970_ES "970 %"
+#define OPTION_VAL_980_ES "980 %"
+#define OPTION_VAL_990_ES "990 %"
+#define OPTION_VAL_1000_ES "1000 %"
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_ES "Activar 8 MB de RAM (es necesario reiniciar)"
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_ES "Expande la RAM principal de 2 a 8 MB para aquellas aplicaciones que sean compatibles. Debes volver a cargar el contenido para poder aplicar esta opción."
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_ES "Acelerar el rasterizador de la GPU"
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_ES "Aumenta la velocidad del rasterizador 2D incluido en la GPU emulada de PSX. No mejora el renderizado 3D y su efecto suele ser limitado."
 #define OPTION_VAL_1X_NATIVE_ES "× 1 (nativa)"
@@ -14054,14 +14487,14 @@ const struct beetle_options_tr options_eo = {
 #define OPTION_VAL_SOFTWARE_ES NULL
 #define BEETLE_OPT_RENDERER_SOFTWARE_FB_LABEL_ES "Búfer de fotogramas por software"
 #define BEETLE_OPT_RENDERER_SOFTWARE_FB_INFO_0_ES "Conserva una copia de la VRAM dibujada en su resolución nativa por el renderizador por software junto con el renderizador por hardware en el hilo de la GPU donde pueda ejecutarse. Las lecturas de la VRAM y los guardados rápidos del juego vendrán de dicha copia, tal y como la crearía el hardware original. Al desactivar esta opción se cotejarán con la GPU, que paralizará la emulación y, si se usa una resolución interna reescalada, hará que el juego tenga píxeles escalados que puedan muestrar errores gráficos. Desactivar esta opción solo ahorrará tiempo si el hilo de la GPU no se ejecuta: en un núcleo rápido, al conectar una lightgun, o si no se declaran los hilos de la CPU (a no ser que se indique un número de vías). En caso de duda, deja esta opción activada."
-#define BEETLE_OPT_GPU_THREAD_LABEL_ES "Hilo de la GPU"
-#define BEETLE_OPT_GPU_THREAD_INFO_0_ES NULL
-#define OPTION_VAL_1_ES NULL
-#define OPTION_VAL_2_ES NULL
-#define OPTION_VAL_3_ES NULL
-#define OPTION_VAL_4_ES NULL
-#define OPTION_VAL_6_ES NULL
-#define OPTION_VAL_8_ES NULL
+#define BEETLE_OPT_GPU_THREAD_LABEL_ES "Hilos de la GPU"
+#define BEETLE_OPT_GPU_THREAD_INFO_0_ES "Dibuja la imagen del renderizador por software y el búfer de fotogramas por software de los renderizadores por hardware en un hilo propio cuando la CPU tenga dos núcleos rápidos o más. Al activar esta opción, también se repartirán las imágenes reescaladas entre los núcleos rápidos que sobren como bandas horizontales; si seleccionas un número de pistas, fragmentarás la imagen a dicha cantidad de hilos. Si tienes una lightgun conectada o la CPU no ha declarado sus núcleos, al activar esta opción se seguirá dibujando en el hilo de emulación, cualquier número de pistas usará varios hilos. La imagen y la sincronización emulada se conservarán en cualquier caso."
+#define OPTION_VAL_1_ES "1 pista"
+#define OPTION_VAL_2_ES "2 pistas"
+#define OPTION_VAL_3_ES "3 pistas"
+#define OPTION_VAL_4_ES "4 pistas"
+#define OPTION_VAL_6_ES "6 pistas"
+#define OPTION_VAL_8_ES "8 pistas"
 #define BEETLE_OPT_COLOR_FORMAT_LABEL_ES "Formato de color"
 #define BEETLE_OPT_COLOR_FORMAT_INFO_0_ES "Selecciona la profundidad de colores de salida. 24 bits (estándar) es la señal histórica a 8 bits por canal. Color de 30 bits (HDR) renderiza una imagen de salida a 10 bits por canal, en formato Rec.2020 codificado con PQ (HDR10) para pantallas compatibles con HDR: el renderizador ya tiene una precisión interna superior a 8 bits, así que esta opción reducirá el efecto de bandas de color en los gradientes reescalados y permitirá que los contenidos irradiantes se muestren por encima de los blancos del SDR. Color de 64 bits (HDR, scRGB) emitirá una señal de coma flotante a 16 bits con el estándar Rec.709 (scRGB) lineal: la misma imagen que la del HDR a 30 bits sin la cuantización PQ a 10 bits con los colores superiores al estándar Rec.709 transmitidos como valores negativos en lugar de usar un contenedor Rec.2020; si el front-end no ofrece soporte de salida scRGB, se pasará a usar HDR de 30 bits. Solo funciona con los renderizadores de Vulkan y OpenGL y requiere soporte de HDR en el front-end, la imagen pasará a mostrarse a 24 bits si se utiliza el renderizador por software o cuando el front-end no sea compatible con HDR10. Es necesario reiniciar."
 #define OPTION_VAL_24BIT_ES "24 bits (estándar)"
@@ -14100,7 +14533,7 @@ const struct beetle_options_tr options_eo = {
 #define OPTION_VAL_DISPLAY_ES "Pantalla (tope declarado por la pantalla)"
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_ES "400 nits"
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_ES "600 nits"
-#define OPTION_VAL_1000_ES "1000 nits"
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_ES "1000 nits"
 #define OPTION_VAL_1500_ES "1500 nits"
 #define OPTION_VAL_2000_ES "2000 nits"
 #define OPTION_VAL_4000_ES "4000 nits"
@@ -14140,7 +14573,7 @@ const struct beetle_options_tr options_eo = {
 #define OPTION_VAL_0_50_ES "0,50"
 #define OPTION_VAL_0_70_ES "0,70 (curva final tardía)"
 #define BEETLE_OPT_HDR_FILMICLOG_CONTRAST_LABEL_ES "Fílmica: contraste"
-#define BEETLE_OPT_HDR_FILMICLOG_CONTRAST_INFO_0_ES "Establece cuál de las siete curvas de contraste fílmico de Troy Sobotka utilizará la transformación de imagen Fílmica (Sobotka), que aclararán o oscurecerán los tonos oscuros. Cada curva tiene una tabla propia. Solo afecta a la transformación de imagen Fílmica (Sobotka)."
+#define BEETLE_OPT_HDR_FILMICLOG_CONTRAST_INFO_0_ES "Establece cuál de las siete curvas de contraste fílmico de Troy Sobotka utilizará la transformación de imagen Fílmica (Sobotka), que aclararán u oscurecerán los tonos oscuros. Cada curva tiene una tabla propia. Solo afecta a la transformación de imagen Fílmica (Sobotka)."
 #define OPTION_VAL_VERYLOW_ES "Muy bajo (más detalles en sombras)"
 #define OPTION_VAL_LOW_ES "Baja"
 #define OPTION_VAL_MEDIUM_ES "Media"
@@ -14150,9 +14583,9 @@ const struct beetle_options_tr options_eo = {
 #define OPTION_VAL_VERYHIGH_ES "Muy alto (más pérdidas)"
 #define BEETLE_OPT_HDR_FILMICLOG_RANGE_LABEL_ES "Fílmica: rango de brillos"
 #define BEETLE_OPT_HDR_FILMICLOG_RANGE_INFO_0_ES "Indica la cantidad de paradas por encima del gris medio hará la codificación de la transformación de imagen Fílmica (Sobotka) antes de empezar a saturar. A mayor cantidad de paradas, mejor se separarán los contenidos más brillantes, pero la imagen será más plana. Solo afecta a la transformación de imagen Fílmica (Sobotka)."
-#define OPTION_VAL_4_BEETLE_OPT_HDR_FILMICLOG_RANGE_ES NULL
-#define OPTION_VAL_6_BEETLE_OPT_HDR_FILMICLOG_RANGE_ES NULL
-#define OPTION_VAL_8_BEETLE_OPT_HDR_FILMICLOG_RANGE_ES NULL
+#define OPTION_VAL_4_BEETLE_OPT_HDR_FILMICLOG_RANGE_ES "4 paradas (valor predet. de Blender)"
+#define OPTION_VAL_6_BEETLE_OPT_HDR_FILMICLOG_RANGE_ES "6 paradas (saturación en 64)"
+#define OPTION_VAL_8_BEETLE_OPT_HDR_FILMICLOG_RANGE_ES "8 paradas (saturación en 256)"
 #define OPTION_VAL_10_ES "10 paradas (saturación en 1024)"
 #define BEETLE_OPT_HDR_BLOOM_LABEL_ES "Bloom (resplandores) de HDR"
 #define BEETLE_OPT_HDR_BLOOM_INFO_0_ES "Bloom (resplandor) multibanda para las salidas de imagen HDR (renderizadores por hardware, formatos de color HDR de 30 bits o scRGB de 16 bits). Los contenidos más brillantes se extraerán como luz lineal, se difuminarán en dos escalas (un núcleo compacto y una neblina más amplia) y se sumarán antes de la transformación de imagen para que el resplandor supere debidamente el color blanco \"papel\" y alcance los márgenes HDR. Comprimido con Firefly durante la extración para que un solo texel brillante no haga que el halo parpadee. Desactiva esta opción (el valor predeterminado) para que la imagen se mantenga como estaba."
@@ -14308,6 +14741,8 @@ const struct beetle_options_tr options_eo = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_ES "Cachea las posiciones de vértices mejoradas por el PGXP sean cacheadas para reutilizarlas al dibujar polígonos. Puede mejorar la alineación de los objetos y reducir los bordes, pero los falsos positivos a la hora de recurrir a la caché pueden producir defectos visuales. Actualmente se recomienda desactivar esta opción. Solo se aplicará cuando se active el modo de operación del PGXP. Solo funciona con los renderizadores por hardware."
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_ES "Texturizado fiel a la perspectiva del PGXP"
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_ES "Sustituye el mapeado de texturas afín nativo de PSX con un mapeado de texturas fiel a la perspectiva. Elimina las distorsiones posicionales y la deformación de texturas, produciendo texturas correctamente alineadas. Solo se aplicará cuando se active el modo de operación del PGXP. Compatible con los renderizadores por hardware y software."
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_ES "Búfer de profundidad de la PGXP (es necesario reiniciar)"
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_ES "Conserva la precisión de transformaciones y compara las geometrías con texturas opacas en 3D con la profundidad de la PGXP en OpenGL y Vulkan. Puede reducir el número de polígonos que se solapan y las superficies que desaparezcan. Los elementos transparentes y en 2D conservarán su orden normal. Es necesario activar Texturizado fiel a la perspectiva del PGXP. Podría afectar a aquellos juegos que dependan del orden de dibujado de polígonos."
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_ES "Mostrar FPS internos"
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_ES "Muestra la velocidad de fotogramas interna con la que el sistema PlayStation emulado renderiza el contenido. Nota: Es necesario activar las notificaciones en pantalla en el front-end libretro."
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_ES "Mostrar mensajes en pantalla"
@@ -14648,7 +15083,37 @@ static const char *const option_defs_es[] = {
       "720%" "\0" OPTION_VAL_720_ES "\0"
       "730%" "\0" OPTION_VAL_730_ES "\0"
       "740%" "\0" OPTION_VAL_740_ES "\0"
-      "750%" "\0" OPTION_VAL_750_ES "\0",
+      "750%" "\0" OPTION_VAL_750_ES "\0"
+      "760%" "\0" OPTION_VAL_760_ES "\0"
+      "770%" "\0" OPTION_VAL_770_ES "\0"
+      "780%" "\0" OPTION_VAL_780_ES "\0"
+      "790%" "\0" OPTION_VAL_790_ES "\0"
+      "800%" "\0" OPTION_VAL_800_ES "\0"
+      "810%" "\0" OPTION_VAL_810_ES "\0"
+      "820%" "\0" OPTION_VAL_820_ES "\0"
+      "830%" "\0" OPTION_VAL_830_ES "\0"
+      "840%" "\0" OPTION_VAL_840_ES "\0"
+      "850%" "\0" OPTION_VAL_850_ES "\0"
+      "860%" "\0" OPTION_VAL_860_ES "\0"
+      "870%" "\0" OPTION_VAL_870_ES "\0"
+      "880%" "\0" OPTION_VAL_880_ES "\0"
+      "890%" "\0" OPTION_VAL_890_ES "\0"
+      "900%" "\0" OPTION_VAL_900_ES "\0"
+      "910%" "\0" OPTION_VAL_910_ES "\0"
+      "920%" "\0" OPTION_VAL_920_ES "\0"
+      "930%" "\0" OPTION_VAL_930_ES "\0"
+      "940%" "\0" OPTION_VAL_940_ES "\0"
+      "950%" "\0" OPTION_VAL_950_ES "\0"
+      "960%" "\0" OPTION_VAL_960_ES "\0"
+      "970%" "\0" OPTION_VAL_970_ES "\0"
+      "980%" "\0" OPTION_VAL_980_ES "\0"
+      "990%" "\0" OPTION_VAL_990_ES "\0"
+      "1000%" "\0" OPTION_VAL_1000_ES "\0",
+   "enable_8mb_ram" "\0"
+      BEETLE_OPT_ENABLE_8MB_RAM_LABEL_ES "\0"
+      "\1" "\0"
+      BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_ES "\0"
+      "\1" "\0",
    "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_ES "\0"
       "\1" "\0"
@@ -14730,8 +15195,14 @@ static const char *const option_defs_es[] = {
    "gpu_thread" "\0"
       BEETLE_OPT_GPU_THREAD_LABEL_ES "\0"
       "\1" "\0"
+      BEETLE_OPT_GPU_THREAD_INFO_0_ES "\0"
       "\1" "\0"
-      "\1" "\0",
+      "1" "\0" OPTION_VAL_1_ES "\0"
+      "2" "\0" OPTION_VAL_2_ES "\0"
+      "3" "\0" OPTION_VAL_3_ES "\0"
+      "4" "\0" OPTION_VAL_4_ES "\0"
+      "6" "\0" OPTION_VAL_6_ES "\0"
+      "8" "\0" OPTION_VAL_8_ES "\0",
    "color_format" "\0"
       BEETLE_OPT_COLOR_FORMAT_LABEL_ES "\0"
       "\1" "\0"
@@ -14773,7 +15244,7 @@ static const char *const option_defs_es[] = {
       "display" "\0" OPTION_VAL_DISPLAY_ES "\0"
       "400" "\0" OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_ES "\0"
       "600" "\0" OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_ES "\0"
-      "1000" "\0" OPTION_VAL_1000_ES "\0"
+      "1000" "\0" OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_ES "\0"
       "1500" "\0" OPTION_VAL_1500_ES "\0"
       "2000" "\0" OPTION_VAL_2000_ES "\0"
       "4000" "\0" OPTION_VAL_4000_ES "\0",
@@ -14851,6 +15322,9 @@ static const char *const option_defs_es[] = {
       "\1" "\0"
       BEETLE_OPT_HDR_FILMICLOG_RANGE_INFO_0_ES "\0"
       "\1" "\0"
+      "4" "\0" OPTION_VAL_4_BEETLE_OPT_HDR_FILMICLOG_RANGE_ES "\0"
+      "6" "\0" OPTION_VAL_6_BEETLE_OPT_HDR_FILMICLOG_RANGE_ES "\0"
+      "8" "\0" OPTION_VAL_8_BEETLE_OPT_HDR_FILMICLOG_RANGE_ES "\0"
       "10" "\0" OPTION_VAL_10_ES "\0",
    "hdr_bloom" "\0"
       BEETLE_OPT_HDR_BLOOM_LABEL_ES "\0"
@@ -15132,6 +15606,11 @@ static const char *const option_defs_es[] = {
       BEETLE_OPT_PGXP_TEXTURE_LABEL_ES "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_TEXTURE_INFO_0_ES "\0"
+      "\1" "\0",
+   "pgxp_depth_buffer" "\0"
+      BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_ES "\0"
+      "\1" "\0"
+      BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_ES "\0"
       "\1" "\0",
    "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_ES "\0"
@@ -15615,6 +16094,31 @@ const struct beetle_options_tr options_es = {
 #define OPTION_VAL_730_FA NULL
 #define OPTION_VAL_740_FA NULL
 #define OPTION_VAL_750_FA NULL
+#define OPTION_VAL_760_FA NULL
+#define OPTION_VAL_770_FA NULL
+#define OPTION_VAL_780_FA NULL
+#define OPTION_VAL_790_FA NULL
+#define OPTION_VAL_800_FA NULL
+#define OPTION_VAL_810_FA NULL
+#define OPTION_VAL_820_FA NULL
+#define OPTION_VAL_830_FA NULL
+#define OPTION_VAL_840_FA NULL
+#define OPTION_VAL_850_FA NULL
+#define OPTION_VAL_860_FA NULL
+#define OPTION_VAL_870_FA NULL
+#define OPTION_VAL_880_FA NULL
+#define OPTION_VAL_890_FA NULL
+#define OPTION_VAL_900_FA NULL
+#define OPTION_VAL_910_FA NULL
+#define OPTION_VAL_920_FA NULL
+#define OPTION_VAL_930_FA NULL
+#define OPTION_VAL_940_FA NULL
+#define OPTION_VAL_950_FA NULL
+#define OPTION_VAL_960_FA NULL
+#define OPTION_VAL_970_FA NULL
+#define OPTION_VAL_980_FA NULL
+#define OPTION_VAL_990_FA NULL
+#define OPTION_VAL_1000_FA NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_FA NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_FA NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_FA NULL
@@ -15708,7 +16212,7 @@ const struct beetle_options_tr options_es = {
 #define OPTION_VAL_DISPLAY_FA NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_FA NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_FA NULL
-#define OPTION_VAL_1000_FA NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_FA NULL
 #define OPTION_VAL_1500_FA NULL
 #define OPTION_VAL_2000_FA NULL
 #define OPTION_VAL_4000_FA NULL
@@ -15916,6 +16420,8 @@ const struct beetle_options_tr options_es = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_FA NULL
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_FA NULL
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_FA NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_FA NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_FA NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_FA NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_FA NULL
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_FA NULL
@@ -16301,6 +16807,31 @@ const struct beetle_options_tr options_fa = {
 #define OPTION_VAL_730_FI "730 %"
 #define OPTION_VAL_740_FI "740 %"
 #define OPTION_VAL_750_FI "750 %"
+#define OPTION_VAL_760_FI "760 %"
+#define OPTION_VAL_770_FI "770 %"
+#define OPTION_VAL_780_FI "780 %"
+#define OPTION_VAL_790_FI "790 %"
+#define OPTION_VAL_800_FI "800 %"
+#define OPTION_VAL_810_FI NULL
+#define OPTION_VAL_820_FI NULL
+#define OPTION_VAL_830_FI NULL
+#define OPTION_VAL_840_FI NULL
+#define OPTION_VAL_850_FI NULL
+#define OPTION_VAL_860_FI NULL
+#define OPTION_VAL_870_FI NULL
+#define OPTION_VAL_880_FI NULL
+#define OPTION_VAL_890_FI NULL
+#define OPTION_VAL_900_FI NULL
+#define OPTION_VAL_910_FI NULL
+#define OPTION_VAL_920_FI NULL
+#define OPTION_VAL_930_FI NULL
+#define OPTION_VAL_940_FI NULL
+#define OPTION_VAL_950_FI NULL
+#define OPTION_VAL_960_FI NULL
+#define OPTION_VAL_970_FI NULL
+#define OPTION_VAL_980_FI NULL
+#define OPTION_VAL_990_FI NULL
+#define OPTION_VAL_1000_FI NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_FI NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_FI NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_FI "Näytönohjaimen rasteroijan ylikelloitus"
@@ -16394,7 +16925,7 @@ const struct beetle_options_tr options_fa = {
 #define OPTION_VAL_DISPLAY_FI NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_FI NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_FI NULL
-#define OPTION_VAL_1000_FI NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_FI NULL
 #define OPTION_VAL_1500_FI NULL
 #define OPTION_VAL_2000_FI NULL
 #define OPTION_VAL_4000_FI NULL
@@ -16602,6 +17133,8 @@ const struct beetle_options_tr options_fa = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_FI NULL
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_FI NULL
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_FI NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_FI NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_FI NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_FI "Näytä sisäinen FPS"
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_FI NULL
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_FI NULL
@@ -16942,7 +17475,12 @@ static const char *const option_defs_fi[] = {
       "720%" "\0" OPTION_VAL_720_FI "\0"
       "730%" "\0" OPTION_VAL_730_FI "\0"
       "740%" "\0" OPTION_VAL_740_FI "\0"
-      "750%" "\0" OPTION_VAL_750_FI "\0",
+      "750%" "\0" OPTION_VAL_750_FI "\0"
+      "760%" "\0" OPTION_VAL_760_FI "\0"
+      "770%" "\0" OPTION_VAL_770_FI "\0"
+      "780%" "\0" OPTION_VAL_780_FI "\0"
+      "790%" "\0" OPTION_VAL_790_FI "\0"
+      "800%" "\0" OPTION_VAL_800_FI "\0",
    "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_FI "\0"
       "\1" "\0"
@@ -17401,6 +17939,31 @@ const struct beetle_options_tr options_fi = {
 #define OPTION_VAL_730_FR "730 %"
 #define OPTION_VAL_740_FR "740 %"
 #define OPTION_VAL_750_FR "750 %"
+#define OPTION_VAL_760_FR "760 %"
+#define OPTION_VAL_770_FR "770 %"
+#define OPTION_VAL_780_FR "780 %"
+#define OPTION_VAL_790_FR "790 %"
+#define OPTION_VAL_800_FR "800 %"
+#define OPTION_VAL_810_FR NULL
+#define OPTION_VAL_820_FR NULL
+#define OPTION_VAL_830_FR NULL
+#define OPTION_VAL_840_FR NULL
+#define OPTION_VAL_850_FR NULL
+#define OPTION_VAL_860_FR NULL
+#define OPTION_VAL_870_FR NULL
+#define OPTION_VAL_880_FR NULL
+#define OPTION_VAL_890_FR NULL
+#define OPTION_VAL_900_FR NULL
+#define OPTION_VAL_910_FR NULL
+#define OPTION_VAL_920_FR NULL
+#define OPTION_VAL_930_FR NULL
+#define OPTION_VAL_940_FR NULL
+#define OPTION_VAL_950_FR NULL
+#define OPTION_VAL_960_FR NULL
+#define OPTION_VAL_970_FR NULL
+#define OPTION_VAL_980_FR NULL
+#define OPTION_VAL_990_FR NULL
+#define OPTION_VAL_1000_FR NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_FR NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_FR NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_FR "Overclocking du rastériseur processeur graphique"
@@ -17494,7 +18057,7 @@ const struct beetle_options_tr options_fi = {
 #define OPTION_VAL_DISPLAY_FR NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_FR NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_FR NULL
-#define OPTION_VAL_1000_FR NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_FR NULL
 #define OPTION_VAL_1500_FR NULL
 #define OPTION_VAL_2000_FR NULL
 #define OPTION_VAL_4000_FR NULL
@@ -17702,6 +18265,8 @@ const struct beetle_options_tr options_fi = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_FR "Mettre en cache la position des sommets (vertex) améliorée par PGXP pour une réutilisation entre les rendus de polygones. Peut potentiellement améliorer l'alignement des objets et réduire les discontinuités visibles lors du rendu des textures, mais les faux positifs lors des requêtes du cache peuvent produire des bugs graphiques. Il est actuellement recommandé de laisser cette option désactivée. Cette option n'est appliquée que lorsque le Mode d'opération de PGXP est activé. Uniquement pris en charge par les moteurs de rendu matériels."
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_FR "Textures correctes en perspective de PGXP"
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_FR "Remplacer le mappage de textures affiné natif de la PSX par le mappage de texture correct pour la perspective. Élimine la distorsion et la déformation dépendant de la position des textures, ce qui entraîne un alignement correct des textures. Cette option n'est appliquée que lorsque le Mode d'opération de PGXP est activé. Pris en charge par les moteurs de rendu matériels et le moteur de rendu logiciel."
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_FR NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_FR NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_FR "Afficher les i/s internes"
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_FR "Affiche la fréquence d'images interne à laquelle le système PlayStation émulé rend du contenu. Remarque : Nécessite que les notifications à l'écran soient activées dans l'interface graphique de libretro."
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_FR "Afficher les messages à l'écran"
@@ -18042,7 +18607,12 @@ static const char *const option_defs_fr[] = {
       "720%" "\0" OPTION_VAL_720_FR "\0"
       "730%" "\0" OPTION_VAL_730_FR "\0"
       "740%" "\0" OPTION_VAL_740_FR "\0"
-      "750%" "\0" OPTION_VAL_750_FR "\0",
+      "750%" "\0" OPTION_VAL_750_FR "\0"
+      "760%" "\0" OPTION_VAL_760_FR "\0"
+      "770%" "\0" OPTION_VAL_770_FR "\0"
+      "780%" "\0" OPTION_VAL_780_FR "\0"
+      "790%" "\0" OPTION_VAL_790_FR "\0"
+      "800%" "\0" OPTION_VAL_800_FR "\0",
    "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_FR "\0"
       "\1" "\0"
@@ -18832,6 +19402,31 @@ const struct beetle_options_tr options_fr = {
 #define OPTION_VAL_730_GA NULL
 #define OPTION_VAL_740_GA NULL
 #define OPTION_VAL_750_GA NULL
+#define OPTION_VAL_760_GA NULL
+#define OPTION_VAL_770_GA NULL
+#define OPTION_VAL_780_GA NULL
+#define OPTION_VAL_790_GA NULL
+#define OPTION_VAL_800_GA NULL
+#define OPTION_VAL_810_GA NULL
+#define OPTION_VAL_820_GA NULL
+#define OPTION_VAL_830_GA NULL
+#define OPTION_VAL_840_GA NULL
+#define OPTION_VAL_850_GA NULL
+#define OPTION_VAL_860_GA NULL
+#define OPTION_VAL_870_GA NULL
+#define OPTION_VAL_880_GA NULL
+#define OPTION_VAL_890_GA NULL
+#define OPTION_VAL_900_GA NULL
+#define OPTION_VAL_910_GA NULL
+#define OPTION_VAL_920_GA NULL
+#define OPTION_VAL_930_GA NULL
+#define OPTION_VAL_940_GA NULL
+#define OPTION_VAL_950_GA NULL
+#define OPTION_VAL_960_GA NULL
+#define OPTION_VAL_970_GA NULL
+#define OPTION_VAL_980_GA NULL
+#define OPTION_VAL_990_GA NULL
+#define OPTION_VAL_1000_GA NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_GA "Cumasaigh 8 MB RAM (Teastaíonn atosú)"
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_GA "Méadaigh an phríomh-RAM ó 2 MB go 8 MB le haghaidh bogearraí comhoiriúnacha. Athlódáil an t-ábhar chun an rogha seo a chur i bhfeidhm."
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_GA "Róchlogáil Rasterizer GPU"
@@ -18925,7 +19520,7 @@ const struct beetle_options_tr options_fr = {
 #define OPTION_VAL_DISPLAY_GA "Taispeáint (an buaicluach a thuairiscíonn an painéal)"
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_GA "400 nit"
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_GA "600 nit"
-#define OPTION_VAL_1000_GA "1000 nit"
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_GA "1000 nit"
 #define OPTION_VAL_1500_GA "1500 nit"
 #define OPTION_VAL_2000_GA "2000 nit"
 #define OPTION_VAL_4000_GA "4000 nit"
@@ -19133,6 +19728,8 @@ const struct beetle_options_tr options_fr = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_GA "Cuir suíomhanna buaicphointí feabhsaithe PGXP i dtaisce lena n-athúsáid ar fud líníochtaí polagán. Is féidir ailíniú réad a fheabhsú agus fuálacha infheicthe a laghdú agus uigeachtaí á rindreáil, ach d'fhéadfadh dearfacha bréagacha agus fiosrúcháin á ndéanamh ar an taisce fabhtanna grafacha a chruthú. Moltar faoi láthair an rogha seo a fhágáil díchumasaithe. Ní chuirtear an rogha seo i bhfeidhm ach amháin nuair a bhíonn Mód Oibríochta PGXP cumasaithe. Ní thacaítear leis ach ag na rindreálaithe crua-earraí."
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_GA "Uigeacht Cheart Peirspictíochta PGXP"
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_GA "Cuir mapáil uigeachta atá ceart ó thaobh peirspictíochta in ionad mapáil uigeachta afíne dúchais PSX. Cuireann sé deireadh le saobhadh agus le lúbadh uigeachtaí atá ag brath ar shuíomh, rud a fhágann go mbíonn uigeachtaí ailínithe i gceart. Ní chuirtear an rogha seo i bhfeidhm ach amháin nuair a bhíonn Mód Oibríochta PGXP cumasaithe. Tacaítear leis ag na rindreálaithe crua-earraí agus an rindreálaí bogearraí."
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_GA "Maolán Doimhneachta PGXP (Atosaigh)"
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_GA "Coinnigh cruinneas claochlaithe meaitseála agus déan tástáil ar gheoiméadracht 3T uigeach teimhneach i gcoinne doimhneacht PGXP in OpenGL agus Vulkan. Is féidir polagáin fhorluiteacha agus dromchlaí atá ag imeacht a laghdú. Coinníonn líníocht thrédhearcach agus 2T a n-ord gnáth. Éilíonn PGXP Peirspictíocht Uigeacht Cheart. Féadfaidh sé difear a dhéanamh do chluichí a bhraitheann ar ord líníochta polagán."
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_GA "Taispeáin FPS Inmheánach"
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_GA "Taispeáin an ráta fráma inmheánach ag a bhfuil an córas PlayStation aithrisithe ag rindreáil ábhair. Nóta: Éilíonn sé seo go mbeidh fógraí ar an scáileán cumasaithe i dtosach libretro."
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_GA "Taispeáin Teachtaireachtaí OSD"
@@ -19526,7 +20123,7 @@ static const char *const option_defs_ga[] = {
       "display" "\0" OPTION_VAL_DISPLAY_GA "\0"
       "400" "\0" OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_GA "\0"
       "600" "\0" OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_GA "\0"
-      "1000" "\0" OPTION_VAL_1000_GA "\0"
+      "1000" "\0" OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_GA "\0"
       "1500" "\0" OPTION_VAL_1500_GA "\0"
       "2000" "\0" OPTION_VAL_2000_GA "\0"
       "4000" "\0" OPTION_VAL_4000_GA "\0",
@@ -19859,6 +20456,11 @@ static const char *const option_defs_ga[] = {
       BEETLE_OPT_PGXP_TEXTURE_LABEL_GA "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_TEXTURE_INFO_0_GA "\0"
+      "\1" "\0",
+   "pgxp_depth_buffer" "\0"
+      BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_GA "\0"
+      "\1" "\0"
+      BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_GA "\0"
       "\1" "\0",
    "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_GA "\0"
@@ -20253,6 +20855,31 @@ const struct beetle_options_tr options_ga = {
 #define OPTION_VAL_730_GL NULL
 #define OPTION_VAL_740_GL NULL
 #define OPTION_VAL_750_GL NULL
+#define OPTION_VAL_760_GL NULL
+#define OPTION_VAL_770_GL NULL
+#define OPTION_VAL_780_GL NULL
+#define OPTION_VAL_790_GL NULL
+#define OPTION_VAL_800_GL NULL
+#define OPTION_VAL_810_GL NULL
+#define OPTION_VAL_820_GL NULL
+#define OPTION_VAL_830_GL NULL
+#define OPTION_VAL_840_GL NULL
+#define OPTION_VAL_850_GL NULL
+#define OPTION_VAL_860_GL NULL
+#define OPTION_VAL_870_GL NULL
+#define OPTION_VAL_880_GL NULL
+#define OPTION_VAL_890_GL NULL
+#define OPTION_VAL_900_GL NULL
+#define OPTION_VAL_910_GL NULL
+#define OPTION_VAL_920_GL NULL
+#define OPTION_VAL_930_GL NULL
+#define OPTION_VAL_940_GL NULL
+#define OPTION_VAL_950_GL NULL
+#define OPTION_VAL_960_GL NULL
+#define OPTION_VAL_970_GL NULL
+#define OPTION_VAL_980_GL NULL
+#define OPTION_VAL_990_GL NULL
+#define OPTION_VAL_1000_GL NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_GL NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_GL NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_GL "Overclock de GPU Rasterizer"
@@ -20346,7 +20973,7 @@ const struct beetle_options_tr options_ga = {
 #define OPTION_VAL_DISPLAY_GL "Pantalla (brillo máximo indicado polo panel)"
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_GL NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_GL NULL
-#define OPTION_VAL_1000_GL NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_GL NULL
 #define OPTION_VAL_1500_GL NULL
 #define OPTION_VAL_2000_GL NULL
 #define OPTION_VAL_4000_GL NULL
@@ -20554,6 +21181,8 @@ const struct beetle_options_tr options_ga = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_GL "Almacene en caché as posicións dos vértices melloradas con PGXP para reutilizalas en debuxos de polígonos. Pode mellorar o aliñamento dos obxectos e reducir as costuras visibles ao renderizar texturas, pero os falsos positivos ao consultar a caché poden producir fallos gráficos. Actualmente recoméndase deixar esta opción desactivada. Esta opción só se aplica cando o Modo de operación PGXP está activado. Só admitido polos renderizadores de hardware."
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_GL "PGXP Perspectiva Texturización correcta"
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_GL "Substitúe o mapeado de texturas afín nativo de PSX por un mapeado de texturas con corrección de perspectiva. Elimina a distorsión e deformación dependente da posición, resultando en texturas correctamente aliñadas. Esta opción aplícase só cando o modo de operación PGXP está activado. Compatible cos renderizadores por soporte físico e co renderizador por soporte lóxico."
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_GL NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_GL NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_GL NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_GL "Mostra a velocidade de fotogramas interna á que o sistema PlayStation emulado está a renderizar contido. Nota: Require que as notificacións en pantalla estean activadas na interface de libretro."
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_GL "Amosar mensaxes OSD"
@@ -21577,6 +22206,31 @@ const struct beetle_options_tr options_gl = {
 #define OPTION_VAL_730_HE NULL
 #define OPTION_VAL_740_HE NULL
 #define OPTION_VAL_750_HE NULL
+#define OPTION_VAL_760_HE NULL
+#define OPTION_VAL_770_HE NULL
+#define OPTION_VAL_780_HE NULL
+#define OPTION_VAL_790_HE NULL
+#define OPTION_VAL_800_HE NULL
+#define OPTION_VAL_810_HE NULL
+#define OPTION_VAL_820_HE NULL
+#define OPTION_VAL_830_HE NULL
+#define OPTION_VAL_840_HE NULL
+#define OPTION_VAL_850_HE NULL
+#define OPTION_VAL_860_HE NULL
+#define OPTION_VAL_870_HE NULL
+#define OPTION_VAL_880_HE NULL
+#define OPTION_VAL_890_HE NULL
+#define OPTION_VAL_900_HE NULL
+#define OPTION_VAL_910_HE NULL
+#define OPTION_VAL_920_HE NULL
+#define OPTION_VAL_930_HE NULL
+#define OPTION_VAL_940_HE NULL
+#define OPTION_VAL_950_HE NULL
+#define OPTION_VAL_960_HE NULL
+#define OPTION_VAL_970_HE NULL
+#define OPTION_VAL_980_HE NULL
+#define OPTION_VAL_990_HE NULL
+#define OPTION_VAL_1000_HE NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_HE NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_HE NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_HE NULL
@@ -21670,7 +22324,7 @@ const struct beetle_options_tr options_gl = {
 #define OPTION_VAL_DISPLAY_HE NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_HE NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_HE NULL
-#define OPTION_VAL_1000_HE NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_HE NULL
 #define OPTION_VAL_1500_HE NULL
 #define OPTION_VAL_2000_HE NULL
 #define OPTION_VAL_4000_HE NULL
@@ -21878,6 +22532,8 @@ const struct beetle_options_tr options_gl = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_HE NULL
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_HE NULL
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_HE NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_HE NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_HE NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_HE NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_HE NULL
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_HE NULL
@@ -22294,6 +22950,31 @@ const struct beetle_options_tr options_he = {
 #define OPTION_VAL_730_HR NULL
 #define OPTION_VAL_740_HR NULL
 #define OPTION_VAL_750_HR NULL
+#define OPTION_VAL_760_HR NULL
+#define OPTION_VAL_770_HR NULL
+#define OPTION_VAL_780_HR NULL
+#define OPTION_VAL_790_HR NULL
+#define OPTION_VAL_800_HR NULL
+#define OPTION_VAL_810_HR NULL
+#define OPTION_VAL_820_HR NULL
+#define OPTION_VAL_830_HR NULL
+#define OPTION_VAL_840_HR NULL
+#define OPTION_VAL_850_HR NULL
+#define OPTION_VAL_860_HR NULL
+#define OPTION_VAL_870_HR NULL
+#define OPTION_VAL_880_HR NULL
+#define OPTION_VAL_890_HR NULL
+#define OPTION_VAL_900_HR NULL
+#define OPTION_VAL_910_HR NULL
+#define OPTION_VAL_920_HR NULL
+#define OPTION_VAL_930_HR NULL
+#define OPTION_VAL_940_HR NULL
+#define OPTION_VAL_950_HR NULL
+#define OPTION_VAL_960_HR NULL
+#define OPTION_VAL_970_HR NULL
+#define OPTION_VAL_980_HR NULL
+#define OPTION_VAL_990_HR NULL
+#define OPTION_VAL_1000_HR NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_HR NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_HR NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_HR NULL
@@ -22387,7 +23068,7 @@ const struct beetle_options_tr options_he = {
 #define OPTION_VAL_DISPLAY_HR NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_HR NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_HR NULL
-#define OPTION_VAL_1000_HR NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_HR NULL
 #define OPTION_VAL_1500_HR NULL
 #define OPTION_VAL_2000_HR NULL
 #define OPTION_VAL_4000_HR NULL
@@ -22595,6 +23276,8 @@ const struct beetle_options_tr options_he = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_HR NULL
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_HR NULL
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_HR NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_HR NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_HR NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_HR NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_HR NULL
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_HR NULL
@@ -22987,6 +23670,31 @@ const struct beetle_options_tr options_hr = {
 #define OPTION_VAL_730_HU NULL
 #define OPTION_VAL_740_HU NULL
 #define OPTION_VAL_750_HU NULL
+#define OPTION_VAL_760_HU NULL
+#define OPTION_VAL_770_HU NULL
+#define OPTION_VAL_780_HU NULL
+#define OPTION_VAL_790_HU NULL
+#define OPTION_VAL_800_HU NULL
+#define OPTION_VAL_810_HU NULL
+#define OPTION_VAL_820_HU NULL
+#define OPTION_VAL_830_HU NULL
+#define OPTION_VAL_840_HU NULL
+#define OPTION_VAL_850_HU NULL
+#define OPTION_VAL_860_HU NULL
+#define OPTION_VAL_870_HU NULL
+#define OPTION_VAL_880_HU NULL
+#define OPTION_VAL_890_HU NULL
+#define OPTION_VAL_900_HU NULL
+#define OPTION_VAL_910_HU NULL
+#define OPTION_VAL_920_HU NULL
+#define OPTION_VAL_930_HU NULL
+#define OPTION_VAL_940_HU NULL
+#define OPTION_VAL_950_HU NULL
+#define OPTION_VAL_960_HU NULL
+#define OPTION_VAL_970_HU NULL
+#define OPTION_VAL_980_HU NULL
+#define OPTION_VAL_990_HU NULL
+#define OPTION_VAL_1000_HU NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_HU NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_HU NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_HU "GPU rasterizer túlhajtás"
@@ -23080,7 +23788,7 @@ const struct beetle_options_tr options_hr = {
 #define OPTION_VAL_DISPLAY_HU NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_HU NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_HU NULL
-#define OPTION_VAL_1000_HU NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_HU NULL
 #define OPTION_VAL_1500_HU NULL
 #define OPTION_VAL_2000_HU NULL
 #define OPTION_VAL_4000_HU NULL
@@ -23288,6 +23996,8 @@ const struct beetle_options_tr options_hr = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_HU "A PXGP által javított vertex pozíciók eltárolása és újrahasználata újabb poligonoknál. Javíthatja az objektumok illeszkedését és csökkenti a textúrák illesztési hézagait, de a gyorsítótár fals pozitív találatai grafikai hibákat okozhatnak. Jelenleg ajánlott kikapcsolva hagyni. Csak PGXP műveleti módnál érvényes, és csak a hardveres megjelenítők támogatják."
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_HU NULL
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_HU NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_HU NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_HU NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_HU "Belső FPS megjelenítése"
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_HU "A belső képkockasebesség megjelenítése, amivel az emulált PlayStation rendszer előállítja a képet. Figyelem: a képernyőn megjelenő értesítések be kell legyenek kapcsolva a libretro frontenden."
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_HU "OSD üzenetek megjelenítése"
@@ -24059,6 +24769,31 @@ const struct beetle_options_tr options_hu = {
 #define OPTION_VAL_730_ID NULL
 #define OPTION_VAL_740_ID NULL
 #define OPTION_VAL_750_ID NULL
+#define OPTION_VAL_760_ID NULL
+#define OPTION_VAL_770_ID NULL
+#define OPTION_VAL_780_ID NULL
+#define OPTION_VAL_790_ID NULL
+#define OPTION_VAL_800_ID NULL
+#define OPTION_VAL_810_ID NULL
+#define OPTION_VAL_820_ID NULL
+#define OPTION_VAL_830_ID NULL
+#define OPTION_VAL_840_ID NULL
+#define OPTION_VAL_850_ID NULL
+#define OPTION_VAL_860_ID NULL
+#define OPTION_VAL_870_ID NULL
+#define OPTION_VAL_880_ID NULL
+#define OPTION_VAL_890_ID NULL
+#define OPTION_VAL_900_ID NULL
+#define OPTION_VAL_910_ID NULL
+#define OPTION_VAL_920_ID NULL
+#define OPTION_VAL_930_ID NULL
+#define OPTION_VAL_940_ID NULL
+#define OPTION_VAL_950_ID NULL
+#define OPTION_VAL_960_ID NULL
+#define OPTION_VAL_970_ID NULL
+#define OPTION_VAL_980_ID NULL
+#define OPTION_VAL_990_ID NULL
+#define OPTION_VAL_1000_ID NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_ID NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_ID NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_ID NULL
@@ -24152,7 +24887,7 @@ const struct beetle_options_tr options_hu = {
 #define OPTION_VAL_DISPLAY_ID NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_ID NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_ID NULL
-#define OPTION_VAL_1000_ID NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_ID NULL
 #define OPTION_VAL_1500_ID NULL
 #define OPTION_VAL_2000_ID NULL
 #define OPTION_VAL_4000_ID NULL
@@ -24360,6 +25095,8 @@ const struct beetle_options_tr options_hu = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_ID NULL
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_ID NULL
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_ID NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_ID NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_ID NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_ID "Tampilkan FPS Internal"
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_ID "Tampilkan kecepatan bingkai internal dimana sistem PlayStation yang diemulasi merender konten. Catatan: Membutuhkan pemberitahuan dalam layar untuk aktif di frontend libretro."
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_ID NULL
@@ -24935,6 +25672,31 @@ const struct beetle_options_tr options_id = {
 #define OPTION_VAL_730_IT NULL
 #define OPTION_VAL_740_IT NULL
 #define OPTION_VAL_750_IT NULL
+#define OPTION_VAL_760_IT NULL
+#define OPTION_VAL_770_IT NULL
+#define OPTION_VAL_780_IT NULL
+#define OPTION_VAL_790_IT NULL
+#define OPTION_VAL_800_IT NULL
+#define OPTION_VAL_810_IT NULL
+#define OPTION_VAL_820_IT NULL
+#define OPTION_VAL_830_IT NULL
+#define OPTION_VAL_840_IT NULL
+#define OPTION_VAL_850_IT NULL
+#define OPTION_VAL_860_IT NULL
+#define OPTION_VAL_870_IT NULL
+#define OPTION_VAL_880_IT NULL
+#define OPTION_VAL_890_IT NULL
+#define OPTION_VAL_900_IT NULL
+#define OPTION_VAL_910_IT NULL
+#define OPTION_VAL_920_IT NULL
+#define OPTION_VAL_930_IT NULL
+#define OPTION_VAL_940_IT NULL
+#define OPTION_VAL_950_IT NULL
+#define OPTION_VAL_960_IT NULL
+#define OPTION_VAL_970_IT NULL
+#define OPTION_VAL_980_IT NULL
+#define OPTION_VAL_990_IT NULL
+#define OPTION_VAL_1000_IT NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_IT NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_IT NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_IT "Overclock Rasterizzatore GPU"
@@ -25028,7 +25790,7 @@ const struct beetle_options_tr options_id = {
 #define OPTION_VAL_DISPLAY_IT NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_IT NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_IT NULL
-#define OPTION_VAL_1000_IT NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_IT NULL
 #define OPTION_VAL_1500_IT NULL
 #define OPTION_VAL_2000_IT NULL
 #define OPTION_VAL_4000_IT NULL
@@ -25236,6 +25998,8 @@ const struct beetle_options_tr options_id = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_IT "Posizioni verticali migliorate per Cache PGXP per il riutilizzo tra disegni poligonali. Può potenzialmente migliorare l'allineamento degli oggetti e ridurre le cuciture visibili durante il rendering delle texture, ma i falsi positivi quando si interroga la cache possono produrre glitch grafici. Al momento si raccomanda di lasciare disabilitata questa opzione. Questa opzione è applicata solo quando la Modalità Operazione PGXP è abilitata. Supporta solo i renderer hardware."
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_IT "Prospettiva Texturing Corretta PGXP"
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_IT NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_IT NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_IT NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_IT "Visualizza Contatore FPS Interno"
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_IT "Visualizza il contatore del frame rate interno a cui viene renderizzato il contenuto del sistema PlayStation emulato. Nota: Richiede di essere abilitato l'opzione delle notifiche su schermo in libretro."
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_IT "Visualizza Messaggi OSD"
@@ -26036,6 +26800,31 @@ const struct beetle_options_tr options_it = {
 #define OPTION_VAL_730_JA NULL
 #define OPTION_VAL_740_JA NULL
 #define OPTION_VAL_750_JA NULL
+#define OPTION_VAL_760_JA NULL
+#define OPTION_VAL_770_JA NULL
+#define OPTION_VAL_780_JA NULL
+#define OPTION_VAL_790_JA NULL
+#define OPTION_VAL_800_JA NULL
+#define OPTION_VAL_810_JA NULL
+#define OPTION_VAL_820_JA NULL
+#define OPTION_VAL_830_JA NULL
+#define OPTION_VAL_840_JA NULL
+#define OPTION_VAL_850_JA NULL
+#define OPTION_VAL_860_JA NULL
+#define OPTION_VAL_870_JA NULL
+#define OPTION_VAL_880_JA NULL
+#define OPTION_VAL_890_JA NULL
+#define OPTION_VAL_900_JA NULL
+#define OPTION_VAL_910_JA NULL
+#define OPTION_VAL_920_JA NULL
+#define OPTION_VAL_930_JA NULL
+#define OPTION_VAL_940_JA NULL
+#define OPTION_VAL_950_JA NULL
+#define OPTION_VAL_960_JA NULL
+#define OPTION_VAL_970_JA NULL
+#define OPTION_VAL_980_JA NULL
+#define OPTION_VAL_990_JA NULL
+#define OPTION_VAL_1000_JA NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_JA NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_JA NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_JA "GPU ラスタライザオーバークロック"
@@ -26129,7 +26918,7 @@ const struct beetle_options_tr options_it = {
 #define OPTION_VAL_DISPLAY_JA NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_JA NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_JA NULL
-#define OPTION_VAL_1000_JA NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_JA NULL
 #define OPTION_VAL_1500_JA NULL
 #define OPTION_VAL_2000_JA NULL
 #define OPTION_VAL_4000_JA NULL
@@ -26337,6 +27126,8 @@ const struct beetle_options_tr options_it = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_JA "ポリゴン描画全体で再利用するため、PGXP 拡張頂点位置をキャッシュします。テクスチャのレンダリング時にオブジェクトのアライメントを改善し、表示される継ぎ目を減らすことができますが、キャッシュの照会時に誤検知が発生すると描画バグが発生する可能性があります。無効にすることをおすすめします。ハードウェアレンダラーでのみサポートされています。"
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_JA "PGXP 視点修正テクスチャリング"
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_JA NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_JA NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_JA NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_JA "内部 FPS を表示"
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_JA "エミュレートされた PlayStation システムが描画しているコンテンツの内部フレームレートを表示します。注意: Libretro フロントエンドで OSD 通知を有効にする必要があります。"
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_JA NULL
@@ -27106,6 +27897,31 @@ const struct beetle_options_tr options_ja = {
 #define OPTION_VAL_730_KO NULL
 #define OPTION_VAL_740_KO NULL
 #define OPTION_VAL_750_KO NULL
+#define OPTION_VAL_760_KO NULL
+#define OPTION_VAL_770_KO NULL
+#define OPTION_VAL_780_KO NULL
+#define OPTION_VAL_790_KO NULL
+#define OPTION_VAL_800_KO NULL
+#define OPTION_VAL_810_KO NULL
+#define OPTION_VAL_820_KO NULL
+#define OPTION_VAL_830_KO NULL
+#define OPTION_VAL_840_KO NULL
+#define OPTION_VAL_850_KO NULL
+#define OPTION_VAL_860_KO NULL
+#define OPTION_VAL_870_KO NULL
+#define OPTION_VAL_880_KO NULL
+#define OPTION_VAL_890_KO NULL
+#define OPTION_VAL_900_KO NULL
+#define OPTION_VAL_910_KO NULL
+#define OPTION_VAL_920_KO NULL
+#define OPTION_VAL_930_KO NULL
+#define OPTION_VAL_940_KO NULL
+#define OPTION_VAL_950_KO NULL
+#define OPTION_VAL_960_KO NULL
+#define OPTION_VAL_970_KO NULL
+#define OPTION_VAL_980_KO NULL
+#define OPTION_VAL_990_KO NULL
+#define OPTION_VAL_1000_KO NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_KO NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_KO NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_KO "GPU 래스터라이저 오버클럭"
@@ -27199,7 +28015,7 @@ const struct beetle_options_tr options_ja = {
 #define OPTION_VAL_DISPLAY_KO NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_KO NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_KO NULL
-#define OPTION_VAL_1000_KO NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_KO NULL
 #define OPTION_VAL_1500_KO NULL
 #define OPTION_VAL_2000_KO NULL
 #define OPTION_VAL_4000_KO NULL
@@ -27407,6 +28223,8 @@ const struct beetle_options_tr options_ja = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_KO "PGXP 개선된 버텍스 위치를 캐싱하여 다양한 폴리곤 그리기에 재사용합니다. 텍스쳐를 렌더링할 때 개체 정렬을 개선하고 틈을 줄이는 등의 개선 효과를 볼 수 있지만, 캐시 쿼리 시 오탐으로 인해 그래픽 오류가 발생할 수 있습니다. 현재는 사용하지 않는 것이 권장됩니다. 이 설정은 PGXP 작동 모드가 활성화되어 있어야 적용됩니다. 하드웨어 렌더러에서만 지원됩니다."
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_KO "PGXP 원근 교정 텍스쳐링"
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_KO "네이티브 PSX 아핀 텍스쳐 매핑을 원근 교정 텍스쳐 매핑으로 대체합니다. 위치 기반 왜곡 및 뒤틀림을 제거하여 텍스쳐가 올바르게 표시되게 합니다. 이 설정은 PGXP 작동 모드가 활성화되어 있어야 적용됩니다. 하드웨어 렌더러와 소프트웨어 렌더러에서 지원됩니다."
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_KO NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_KO NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_KO "내부 FPS 표시"
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_KO "에뮬레이트된 PlayStation 시스템이 컨텐츠를 렌더링하는 내부 프레임 레이트를 표시합니다. 주의: libretro 프론트엔드에서 OSD 알림을 활성화해야 합니다."
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_KO "온스크린 알림으로 메시지 표시"
@@ -28315,6 +29133,31 @@ const struct beetle_options_tr options_ko = {
 #define OPTION_VAL_730_NL NULL
 #define OPTION_VAL_740_NL NULL
 #define OPTION_VAL_750_NL NULL
+#define OPTION_VAL_760_NL NULL
+#define OPTION_VAL_770_NL NULL
+#define OPTION_VAL_780_NL NULL
+#define OPTION_VAL_790_NL NULL
+#define OPTION_VAL_800_NL NULL
+#define OPTION_VAL_810_NL NULL
+#define OPTION_VAL_820_NL NULL
+#define OPTION_VAL_830_NL NULL
+#define OPTION_VAL_840_NL NULL
+#define OPTION_VAL_850_NL NULL
+#define OPTION_VAL_860_NL NULL
+#define OPTION_VAL_870_NL NULL
+#define OPTION_VAL_880_NL NULL
+#define OPTION_VAL_890_NL NULL
+#define OPTION_VAL_900_NL NULL
+#define OPTION_VAL_910_NL NULL
+#define OPTION_VAL_920_NL NULL
+#define OPTION_VAL_930_NL NULL
+#define OPTION_VAL_940_NL NULL
+#define OPTION_VAL_950_NL NULL
+#define OPTION_VAL_960_NL NULL
+#define OPTION_VAL_970_NL NULL
+#define OPTION_VAL_980_NL NULL
+#define OPTION_VAL_990_NL NULL
+#define OPTION_VAL_1000_NL NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_NL NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_NL NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_NL NULL
@@ -28408,7 +29251,7 @@ const struct beetle_options_tr options_ko = {
 #define OPTION_VAL_DISPLAY_NL NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_NL NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_NL NULL
-#define OPTION_VAL_1000_NL NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_NL NULL
 #define OPTION_VAL_1500_NL NULL
 #define OPTION_VAL_2000_NL NULL
 #define OPTION_VAL_4000_NL NULL
@@ -28616,6 +29459,8 @@ const struct beetle_options_tr options_ko = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_NL NULL
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_NL NULL
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_NL NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_NL NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_NL NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_NL NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_NL NULL
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_NL NULL
@@ -29037,6 +29882,31 @@ const struct beetle_options_tr options_nl = {
 #define OPTION_VAL_730_NO NULL
 #define OPTION_VAL_740_NO NULL
 #define OPTION_VAL_750_NO NULL
+#define OPTION_VAL_760_NO NULL
+#define OPTION_VAL_770_NO NULL
+#define OPTION_VAL_780_NO NULL
+#define OPTION_VAL_790_NO NULL
+#define OPTION_VAL_800_NO NULL
+#define OPTION_VAL_810_NO NULL
+#define OPTION_VAL_820_NO NULL
+#define OPTION_VAL_830_NO NULL
+#define OPTION_VAL_840_NO NULL
+#define OPTION_VAL_850_NO NULL
+#define OPTION_VAL_860_NO NULL
+#define OPTION_VAL_870_NO NULL
+#define OPTION_VAL_880_NO NULL
+#define OPTION_VAL_890_NO NULL
+#define OPTION_VAL_900_NO NULL
+#define OPTION_VAL_910_NO NULL
+#define OPTION_VAL_920_NO NULL
+#define OPTION_VAL_930_NO NULL
+#define OPTION_VAL_940_NO NULL
+#define OPTION_VAL_950_NO NULL
+#define OPTION_VAL_960_NO NULL
+#define OPTION_VAL_970_NO NULL
+#define OPTION_VAL_980_NO NULL
+#define OPTION_VAL_990_NO NULL
+#define OPTION_VAL_1000_NO NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_NO NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_NO NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_NO NULL
@@ -29130,7 +30000,7 @@ const struct beetle_options_tr options_nl = {
 #define OPTION_VAL_DISPLAY_NO NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_NO NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_NO NULL
-#define OPTION_VAL_1000_NO NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_NO NULL
 #define OPTION_VAL_1500_NO NULL
 #define OPTION_VAL_2000_NO NULL
 #define OPTION_VAL_4000_NO NULL
@@ -29338,6 +30208,8 @@ const struct beetle_options_tr options_nl = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_NO NULL
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_NO NULL
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_NO NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_NO NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_NO NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_NO NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_NO NULL
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_NO NULL
@@ -29741,6 +30613,31 @@ const struct beetle_options_tr options_no = {
 #define OPTION_VAL_730_OR NULL
 #define OPTION_VAL_740_OR NULL
 #define OPTION_VAL_750_OR NULL
+#define OPTION_VAL_760_OR NULL
+#define OPTION_VAL_770_OR NULL
+#define OPTION_VAL_780_OR NULL
+#define OPTION_VAL_790_OR NULL
+#define OPTION_VAL_800_OR NULL
+#define OPTION_VAL_810_OR NULL
+#define OPTION_VAL_820_OR NULL
+#define OPTION_VAL_830_OR NULL
+#define OPTION_VAL_840_OR NULL
+#define OPTION_VAL_850_OR NULL
+#define OPTION_VAL_860_OR NULL
+#define OPTION_VAL_870_OR NULL
+#define OPTION_VAL_880_OR NULL
+#define OPTION_VAL_890_OR NULL
+#define OPTION_VAL_900_OR NULL
+#define OPTION_VAL_910_OR NULL
+#define OPTION_VAL_920_OR NULL
+#define OPTION_VAL_930_OR NULL
+#define OPTION_VAL_940_OR NULL
+#define OPTION_VAL_950_OR NULL
+#define OPTION_VAL_960_OR NULL
+#define OPTION_VAL_970_OR NULL
+#define OPTION_VAL_980_OR NULL
+#define OPTION_VAL_990_OR NULL
+#define OPTION_VAL_1000_OR NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_OR NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_OR NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_OR NULL
@@ -29834,7 +30731,7 @@ const struct beetle_options_tr options_no = {
 #define OPTION_VAL_DISPLAY_OR NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_OR NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_OR NULL
-#define OPTION_VAL_1000_OR NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_OR NULL
 #define OPTION_VAL_1500_OR NULL
 #define OPTION_VAL_2000_OR NULL
 #define OPTION_VAL_4000_OR NULL
@@ -30042,6 +30939,8 @@ const struct beetle_options_tr options_no = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_OR NULL
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_OR NULL
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_OR NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_OR NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_OR NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_OR NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_OR NULL
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_OR NULL
@@ -30403,6 +31302,31 @@ const struct beetle_options_tr options_or = {
 #define OPTION_VAL_730_PL NULL
 #define OPTION_VAL_740_PL NULL
 #define OPTION_VAL_750_PL NULL
+#define OPTION_VAL_760_PL NULL
+#define OPTION_VAL_770_PL NULL
+#define OPTION_VAL_780_PL NULL
+#define OPTION_VAL_790_PL NULL
+#define OPTION_VAL_800_PL NULL
+#define OPTION_VAL_810_PL NULL
+#define OPTION_VAL_820_PL NULL
+#define OPTION_VAL_830_PL NULL
+#define OPTION_VAL_840_PL NULL
+#define OPTION_VAL_850_PL NULL
+#define OPTION_VAL_860_PL NULL
+#define OPTION_VAL_870_PL NULL
+#define OPTION_VAL_880_PL NULL
+#define OPTION_VAL_890_PL NULL
+#define OPTION_VAL_900_PL NULL
+#define OPTION_VAL_910_PL NULL
+#define OPTION_VAL_920_PL NULL
+#define OPTION_VAL_930_PL NULL
+#define OPTION_VAL_940_PL NULL
+#define OPTION_VAL_950_PL NULL
+#define OPTION_VAL_960_PL NULL
+#define OPTION_VAL_970_PL NULL
+#define OPTION_VAL_980_PL NULL
+#define OPTION_VAL_990_PL NULL
+#define OPTION_VAL_1000_PL NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_PL NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_PL NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_PL "Podkręcenie Rasterizera GPU"
@@ -30496,7 +31420,7 @@ const struct beetle_options_tr options_or = {
 #define OPTION_VAL_DISPLAY_PL NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_PL NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_PL NULL
-#define OPTION_VAL_1000_PL NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_PL NULL
 #define OPTION_VAL_1500_PL NULL
 #define OPTION_VAL_2000_PL NULL
 #define OPTION_VAL_4000_PL NULL
@@ -30704,6 +31628,8 @@ const struct beetle_options_tr options_or = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_PL "Trzymaj w pamięci podręcznej ulepszone przez PGXP pozycje wierzchołków do ponownego użycia przy ponownym rysowaniu wielokątów. Może potencjalnie poprawić ułożenie obiektów i zmniejszyć widoczne przerwy podczas renderowania tekstur, ale fałszywe alarmy podczas odczytywania pamięci podręcznej mogą powodować błędy graficzne. Aktualnie zaleca się zostawić tę opcję wyłączoną. Ta opcja jest stosowana tylko gdy Tryb działania PGXP jest włączony. Obsługiwane tylko przez sprzętowe renderery."
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_PL "Teksturowanie z poprawną perspektywą PGXP"
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_PL "Zastępuje natywne mapowanie tekstur PSX z takim które mapuje tekstury zgodnie z perspektywą. Eliminuje zależne od pozycji zniekształcenia i wyginanie tekstur, co skutkuje odpowiednio ułożonymi teksturami. Ta opcja jest zastosowywana tylko wtedy gdy Tryb Operacji PGXP jest włączony. Obsługiwane przez renderery sprzętowe i renderer programowy."
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_PL NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_PL NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_PL "Wyświetl wewnętrzne FPS"
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_PL "Wyświetlanie wewnętrznej szybkości klatek wyświetlania treści emulowanego systemu PlayStation. Uwaga: Wymagane jest włączanie powiadomień na ekranie w front-endzie libretro."
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_PL "Wyświetlaj wiadomości OSD"
@@ -31643,6 +32569,31 @@ const struct beetle_options_tr options_pl = {
 #define OPTION_VAL_730_PT_BR NULL
 #define OPTION_VAL_740_PT_BR NULL
 #define OPTION_VAL_750_PT_BR NULL
+#define OPTION_VAL_760_PT_BR NULL
+#define OPTION_VAL_770_PT_BR NULL
+#define OPTION_VAL_780_PT_BR NULL
+#define OPTION_VAL_790_PT_BR NULL
+#define OPTION_VAL_800_PT_BR NULL
+#define OPTION_VAL_810_PT_BR NULL
+#define OPTION_VAL_820_PT_BR NULL
+#define OPTION_VAL_830_PT_BR NULL
+#define OPTION_VAL_840_PT_BR NULL
+#define OPTION_VAL_850_PT_BR NULL
+#define OPTION_VAL_860_PT_BR NULL
+#define OPTION_VAL_870_PT_BR NULL
+#define OPTION_VAL_880_PT_BR NULL
+#define OPTION_VAL_890_PT_BR NULL
+#define OPTION_VAL_900_PT_BR NULL
+#define OPTION_VAL_910_PT_BR NULL
+#define OPTION_VAL_920_PT_BR NULL
+#define OPTION_VAL_930_PT_BR NULL
+#define OPTION_VAL_940_PT_BR NULL
+#define OPTION_VAL_950_PT_BR NULL
+#define OPTION_VAL_960_PT_BR NULL
+#define OPTION_VAL_970_PT_BR NULL
+#define OPTION_VAL_980_PT_BR NULL
+#define OPTION_VAL_990_PT_BR NULL
+#define OPTION_VAL_1000_PT_BR NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_PT_BR NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_PT_BR NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_PT_BR "Overclock do rasterizador da GPU"
@@ -31736,7 +32687,7 @@ const struct beetle_options_tr options_pl = {
 #define OPTION_VAL_DISPLAY_PT_BR NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_PT_BR NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_PT_BR NULL
-#define OPTION_VAL_1000_PT_BR NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_PT_BR NULL
 #define OPTION_VAL_1500_PT_BR NULL
 #define OPTION_VAL_2000_PT_BR NULL
 #define OPTION_VAL_4000_PT_BR NULL
@@ -31944,6 +32895,8 @@ const struct beetle_options_tr options_pl = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_PT_BR "Faz o cache das posições de vértices melhoradas pelo PGXP para reutilização ao desenhar polígonos. Pode melhorar o alinhamento dos objetos e reduzir bordas, mas os falsos positivos ao usar o cache podem produzir defeitos visuais. Atualmente é recomendado desativar esta opção. Só se aplicará quando o modo de operação PGXP estiver ativado. Funciona somente com renderizadores de hardware."
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_PT_BR "Textura fiel à perspectiva do PGXP"
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_PT_BR "Substitui o mapeamento de textura afim nativo do PSX por mapeamento de textura com correção de perspectiva. Elimina a distorção e a deformação de texturas dependentes da posição, resultando em texturas corretamente alinhadas. Esta opção só é aplicada quando o Modo de Operação PGXP estiver ativado. Compatível com os renderizadores por hardware e com o renderizador por software."
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_PT_BR NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_PT_BR NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_PT_BR "Mostrar QPS interno"
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_PT_BR "Exibir a taxa de quadros internos na qual o sistema PlayStation emulado está renderizando o conteúdo. Nota: Requer que as notificações na tela sejam habilitadas na interface libretro."
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_PT_BR "Mostrar mensagens na tela"
@@ -32925,6 +33878,31 @@ const struct beetle_options_tr options_pt_br = {
 #define OPTION_VAL_730_PT_PT NULL
 #define OPTION_VAL_740_PT_PT NULL
 #define OPTION_VAL_750_PT_PT NULL
+#define OPTION_VAL_760_PT_PT NULL
+#define OPTION_VAL_770_PT_PT NULL
+#define OPTION_VAL_780_PT_PT NULL
+#define OPTION_VAL_790_PT_PT NULL
+#define OPTION_VAL_800_PT_PT NULL
+#define OPTION_VAL_810_PT_PT NULL
+#define OPTION_VAL_820_PT_PT NULL
+#define OPTION_VAL_830_PT_PT NULL
+#define OPTION_VAL_840_PT_PT NULL
+#define OPTION_VAL_850_PT_PT NULL
+#define OPTION_VAL_860_PT_PT NULL
+#define OPTION_VAL_870_PT_PT NULL
+#define OPTION_VAL_880_PT_PT NULL
+#define OPTION_VAL_890_PT_PT NULL
+#define OPTION_VAL_900_PT_PT NULL
+#define OPTION_VAL_910_PT_PT NULL
+#define OPTION_VAL_920_PT_PT NULL
+#define OPTION_VAL_930_PT_PT NULL
+#define OPTION_VAL_940_PT_PT NULL
+#define OPTION_VAL_950_PT_PT NULL
+#define OPTION_VAL_960_PT_PT NULL
+#define OPTION_VAL_970_PT_PT NULL
+#define OPTION_VAL_980_PT_PT NULL
+#define OPTION_VAL_990_PT_PT NULL
+#define OPTION_VAL_1000_PT_PT NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_PT_PT NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_PT_PT NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_PT_PT NULL
@@ -33018,7 +33996,7 @@ const struct beetle_options_tr options_pt_br = {
 #define OPTION_VAL_DISPLAY_PT_PT NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_PT_PT NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_PT_PT NULL
-#define OPTION_VAL_1000_PT_PT NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_PT_PT NULL
 #define OPTION_VAL_1500_PT_PT NULL
 #define OPTION_VAL_2000_PT_PT NULL
 #define OPTION_VAL_4000_PT_PT NULL
@@ -33226,6 +34204,8 @@ const struct beetle_options_tr options_pt_br = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_PT_PT NULL
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_PT_PT NULL
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_PT_PT NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_PT_PT NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_PT_PT NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_PT_PT NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_PT_PT NULL
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_PT_PT NULL
@@ -33641,6 +34621,31 @@ const struct beetle_options_tr options_pt_pt = {
 #define OPTION_VAL_730_RU NULL
 #define OPTION_VAL_740_RU NULL
 #define OPTION_VAL_750_RU NULL
+#define OPTION_VAL_760_RU NULL
+#define OPTION_VAL_770_RU NULL
+#define OPTION_VAL_780_RU NULL
+#define OPTION_VAL_790_RU NULL
+#define OPTION_VAL_800_RU NULL
+#define OPTION_VAL_810_RU NULL
+#define OPTION_VAL_820_RU NULL
+#define OPTION_VAL_830_RU NULL
+#define OPTION_VAL_840_RU NULL
+#define OPTION_VAL_850_RU NULL
+#define OPTION_VAL_860_RU NULL
+#define OPTION_VAL_870_RU NULL
+#define OPTION_VAL_880_RU NULL
+#define OPTION_VAL_890_RU NULL
+#define OPTION_VAL_900_RU NULL
+#define OPTION_VAL_910_RU NULL
+#define OPTION_VAL_920_RU NULL
+#define OPTION_VAL_930_RU NULL
+#define OPTION_VAL_940_RU NULL
+#define OPTION_VAL_950_RU NULL
+#define OPTION_VAL_960_RU NULL
+#define OPTION_VAL_970_RU NULL
+#define OPTION_VAL_980_RU NULL
+#define OPTION_VAL_990_RU NULL
+#define OPTION_VAL_1000_RU NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_RU NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_RU NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_RU "Разгон GPU-растеризатора"
@@ -33734,7 +34739,7 @@ const struct beetle_options_tr options_pt_pt = {
 #define OPTION_VAL_DISPLAY_RU NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_RU NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_RU NULL
-#define OPTION_VAL_1000_RU NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_RU NULL
 #define OPTION_VAL_1500_RU NULL
 #define OPTION_VAL_2000_RU NULL
 #define OPTION_VAL_4000_RU NULL
@@ -33942,6 +34947,8 @@ const struct beetle_options_tr options_pt_pt = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_RU "Кэшировать координаты вершин, улучшенных с PGXP для повторного исп. при отрисовке полигонов. Улучшает выравнивание объектов и уменьшает видимость швов при рендеринге текстур, но из-за ошибок при опросе кэша может вызывать ошибки графики. Рекомендуется оставлять выкл. Применяется только если вкл. 'Режим выполнения PGXP'. Поддерживается только аппаратными рендерами."
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_RU "Перспективно-корректное текстурирование"
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_RU "Заменяет нативное аффинное преобразование текстур PSX на перспективно-корректное. Устраняет позиционно-зависимые искажения и деформацию текстур, обеспечивая их правильное выравнивание. Применяется только при включенной опции 'Режим выполнения PGXP'. Поддерживается для аппаратного и программного рендеринга."
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_RU NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_RU NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_RU "Показывать частоту кадров"
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_RU "Отображать внутреннюю частоту кадров, с которой эмулируемая PlayStation производит рендеринг. Примечание: требуется включение уведомлений в настройках фронтенда."
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_RU "Показывать уведомления"
@@ -34840,8 +35847,33 @@ const struct beetle_options_tr options_ru = {
 #define OPTION_VAL_730_SK NULL
 #define OPTION_VAL_740_SK NULL
 #define OPTION_VAL_750_SK NULL
-#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_SK NULL
-#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_SK NULL
+#define OPTION_VAL_760_SK NULL
+#define OPTION_VAL_770_SK NULL
+#define OPTION_VAL_780_SK NULL
+#define OPTION_VAL_790_SK NULL
+#define OPTION_VAL_800_SK NULL
+#define OPTION_VAL_810_SK NULL
+#define OPTION_VAL_820_SK NULL
+#define OPTION_VAL_830_SK NULL
+#define OPTION_VAL_840_SK NULL
+#define OPTION_VAL_850_SK NULL
+#define OPTION_VAL_860_SK NULL
+#define OPTION_VAL_870_SK NULL
+#define OPTION_VAL_880_SK NULL
+#define OPTION_VAL_890_SK NULL
+#define OPTION_VAL_900_SK NULL
+#define OPTION_VAL_910_SK NULL
+#define OPTION_VAL_920_SK NULL
+#define OPTION_VAL_930_SK NULL
+#define OPTION_VAL_940_SK NULL
+#define OPTION_VAL_950_SK NULL
+#define OPTION_VAL_960_SK NULL
+#define OPTION_VAL_970_SK NULL
+#define OPTION_VAL_980_SK NULL
+#define OPTION_VAL_990_SK NULL
+#define OPTION_VAL_1000_SK NULL
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_SK "Zapnúť 8 MB RAM (vyžaduje reštart)"
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_SK "Rozšíri hlavnú RAM z 2 MB na 8 MB pre kompatibilný softvér. Na použitie tejto voľby znovu načítajte obsah."
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_SK "Pretaktovanie GPU rasterizéra"
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_SK "Povolí pretaktovanie 2D rasterizéra v emulovanom GPU PSX. Nezlepšuje 3D vykresľovanie a vo všeobecnosti má malý vplyv."
 #define OPTION_VAL_1X_NATIVE_SK "1x (natívne)"
@@ -34933,7 +35965,7 @@ const struct beetle_options_tr options_ru = {
 #define OPTION_VAL_DISPLAY_SK "Displej (špička hlásená panelom)"
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_SK "400 nitov"
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_SK "600 nitov"
-#define OPTION_VAL_1000_SK "1000 nitov"
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_SK "1000 nitov"
 #define OPTION_VAL_1500_SK "1500 nitov"
 #define OPTION_VAL_2000_SK "2000 nitov"
 #define OPTION_VAL_4000_SK "4000 nitov"
@@ -35141,6 +36173,8 @@ const struct beetle_options_tr options_ru = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_SK "Ukladá pozície vrcholov vylepšených PGXP do cache pre opakované použitie naprieč vykresľovaním polygónov. Môže potenciálne zlepšiť zarovnanie objektov a redukovať viditeľné švy pri vykresľovaní textúr, no chybné zhody pri dotazovaní cache môžu spôsobiť grafické chyby. V súčasnosti sa odporúča nechať túto možnosť vypnutú. Možnosť sa aplikuje len ak je povolený PGXP režim. Podporované len hardvérovými rendermi."
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_SK "PGXP perspektívne korektné texturovanie"
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_SK "Nahradiť pôvodné afínne mapovanie textúr PSX mapovaním textúr s korekciou perspektívy. Eliminuje skreslenie a deformáciu textúr závislé od polohy, čím sa dosiahne správne zarovnanie textúr. Táto možnosť sa uplatňuje len v prípade, ak je zapnutý prevádzkový režim PGXP. Podporujú ju hardvérové aj softvérové renderery."
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_SK "PGXP hĺbková vyrovnávacia pamäť (reštart)"
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_SK "Zachová presnosť zodpovedajúcich transformácií a testuje nepriehľadnú texturovanú 3D geometriu voči PGXP hĺbke v OpenGL a Vulkane. Môže obmedziť prekrývajúce sa polygóny a miznúce povrchy. Priehľadné a 2D kreslenie si ponechá bežné poradie. Vyžaduje PGXP perspektívne korektné texturovanie. Môže ovplyvniť hry, ktoré sa spoliehajú na poradie kreslenia polygónov."
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_SK "Zobraziť vnútorné FPS"
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_SK "Zobrazí vnútornú frekvenciu snímok, ktorou emulovaný systém PlayStation vykresľuje obsah. Poznámka: vyžaduje povolené onscreen oznámenia v libretro frontende."
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_SK "Zobraziť OSD správy"
@@ -35412,6 +36446,11 @@ static const char *const option_defs_sk[] = {
       BEETLE_OPT_CPU_FREQ_SCALE_INFO_0_SK "\0"
       "\1" "\0"
       "100%" "\0" OPTION_VAL_100_SK "\0",
+   "enable_8mb_ram" "\0"
+      BEETLE_OPT_ENABLE_8MB_RAM_LABEL_SK "\0"
+      "\1" "\0"
+      BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_SK "\0"
+      "\1" "\0",
    "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_SK "\0"
       "\1" "\0"
@@ -35522,7 +36561,7 @@ static const char *const option_defs_sk[] = {
       "display" "\0" OPTION_VAL_DISPLAY_SK "\0"
       "400" "\0" OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_SK "\0"
       "600" "\0" OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_SK "\0"
-      "1000" "\0" OPTION_VAL_1000_SK "\0"
+      "1000" "\0" OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_SK "\0"
       "1500" "\0" OPTION_VAL_1500_SK "\0"
       "2000" "\0" OPTION_VAL_2000_SK "\0"
       "4000" "\0" OPTION_VAL_4000_SK "\0",
@@ -35855,6 +36894,11 @@ static const char *const option_defs_sk[] = {
       BEETLE_OPT_PGXP_TEXTURE_LABEL_SK "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_TEXTURE_INFO_0_SK "\0"
+      "\1" "\0",
+   "pgxp_depth_buffer" "\0"
+      BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_SK "\0"
+      "\1" "\0"
+      BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_SK "\0"
       "\1" "\0",
    "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_SK "\0"
@@ -36247,6 +37291,31 @@ const struct beetle_options_tr options_sk = {
 #define OPTION_VAL_730_SR NULL
 #define OPTION_VAL_740_SR NULL
 #define OPTION_VAL_750_SR NULL
+#define OPTION_VAL_760_SR NULL
+#define OPTION_VAL_770_SR NULL
+#define OPTION_VAL_780_SR NULL
+#define OPTION_VAL_790_SR NULL
+#define OPTION_VAL_800_SR NULL
+#define OPTION_VAL_810_SR NULL
+#define OPTION_VAL_820_SR NULL
+#define OPTION_VAL_830_SR NULL
+#define OPTION_VAL_840_SR NULL
+#define OPTION_VAL_850_SR NULL
+#define OPTION_VAL_860_SR NULL
+#define OPTION_VAL_870_SR NULL
+#define OPTION_VAL_880_SR NULL
+#define OPTION_VAL_890_SR NULL
+#define OPTION_VAL_900_SR NULL
+#define OPTION_VAL_910_SR NULL
+#define OPTION_VAL_920_SR NULL
+#define OPTION_VAL_930_SR NULL
+#define OPTION_VAL_940_SR NULL
+#define OPTION_VAL_950_SR NULL
+#define OPTION_VAL_960_SR NULL
+#define OPTION_VAL_970_SR NULL
+#define OPTION_VAL_980_SR NULL
+#define OPTION_VAL_990_SR NULL
+#define OPTION_VAL_1000_SR NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_SR NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_SR NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_SR NULL
@@ -36340,7 +37409,7 @@ const struct beetle_options_tr options_sk = {
 #define OPTION_VAL_DISPLAY_SR NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_SR NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_SR NULL
-#define OPTION_VAL_1000_SR NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_SR NULL
 #define OPTION_VAL_1500_SR NULL
 #define OPTION_VAL_2000_SR NULL
 #define OPTION_VAL_4000_SR NULL
@@ -36548,6 +37617,8 @@ const struct beetle_options_tr options_sk = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_SR NULL
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_SR NULL
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_SR NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_SR NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_SR NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_SR NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_SR NULL
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_SR NULL
@@ -36915,8 +37986,33 @@ const struct beetle_options_tr options_sr = {
 #define OPTION_VAL_730_SV NULL
 #define OPTION_VAL_740_SV NULL
 #define OPTION_VAL_750_SV NULL
-#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_SV NULL
-#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_SV NULL
+#define OPTION_VAL_760_SV "760 %"
+#define OPTION_VAL_770_SV "770 %"
+#define OPTION_VAL_780_SV "780 %"
+#define OPTION_VAL_790_SV "790 %"
+#define OPTION_VAL_800_SV "800 %"
+#define OPTION_VAL_810_SV "810 %"
+#define OPTION_VAL_820_SV "820 %"
+#define OPTION_VAL_830_SV "830 %"
+#define OPTION_VAL_840_SV "840 %"
+#define OPTION_VAL_850_SV "850 %"
+#define OPTION_VAL_860_SV "860 %"
+#define OPTION_VAL_870_SV "870 %"
+#define OPTION_VAL_880_SV "880 %"
+#define OPTION_VAL_890_SV "890 %"
+#define OPTION_VAL_900_SV "900 %"
+#define OPTION_VAL_910_SV "910 %"
+#define OPTION_VAL_920_SV "920 %"
+#define OPTION_VAL_930_SV "930 %"
+#define OPTION_VAL_940_SV "940 %"
+#define OPTION_VAL_950_SV "950 %"
+#define OPTION_VAL_960_SV "960 %"
+#define OPTION_VAL_970_SV "970 %"
+#define OPTION_VAL_980_SV "980 %"
+#define OPTION_VAL_990_SV "990 %"
+#define OPTION_VAL_1000_SV "1000 %"
+#define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_SV "Aktivera 8 MB RAM (omstart krävs)"
+#define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_SV "Utöka arbetsminnet från 2 MB till 8 MB för kompatibla program. Läs in innehållet igen för att tillämpa alternativet."
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_SV "Överklockning för GPU-rasterisering"
 #define BEETLE_OPT_GPU_OVERCLOCK_INFO_0_SV "Aktivera överklockning av den 2D-rasteriserare som finns i den emulerade PSX-enhetens GPU. Förbättrar inte 3D-renderingen och har i allmänhet liten effekt."
 #define OPTION_VAL_1X_NATIVE_SV "1× (ursprunglig)"
@@ -37008,7 +38104,7 @@ const struct beetle_options_tr options_sr = {
 #define OPTION_VAL_DISPLAY_SV "Skärm (panelens rapporterade toppvärde)"
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_SV "400 nit"
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_SV "600 nit"
-#define OPTION_VAL_1000_SV "1 000 nit"
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_SV "1000 nit"
 #define OPTION_VAL_1500_SV "1 500 nit"
 #define OPTION_VAL_2000_SV "2 000 nit"
 #define OPTION_VAL_4000_SV "4 000 nit"
@@ -37216,6 +38312,8 @@ const struct beetle_options_tr options_sr = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_SV "Cachelagra PGXP-förbättrade vertexpositioner för återanvändning vid polygonritning. Det kan förbättra objektens inriktning och minska synliga skarvar vid rendering av texturer, men falska träffar i cacheminnet kan orsaka grafikfel. För närvarande rekommenderas att alternativet lämnas inaktiverat. Det tillämpas endast när PGXP-driftläge är aktiverat. Stöds endast av maskinrenderarna."
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_SV "Korrekt texturering för PGXP-perspektiv"
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_SV "Ersätt PSX inbyggda affina texturmappning med perspektivkorrekt texturmappning. Det eliminerar positionsberoende förvrängning och skevning av texturer, vilket ger korrekt justerade texturer. Alternativet tillämpas endast när PGXP-driftläge är aktiverat. Stöds av maskinvaru- och programrenderarna."
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_SV "PGXP-djupbuffert (omstart krävs)"
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_SV "Bevara precisionen i matchande transformeringar och testa ogenomskinlig, texturerad 3D-geometri mot PGXP-djupbufferten i OpenGL och Vulkan. Det kan minska överlappande polygoner och ytor som försvinner. Genomskinlig och 2D-grafik behåller sin vanliga ritordning. Kräver PGXP-perspektivkorrigering av texturer. Kan påverka spel som är beroende av polygonernas ritordning."
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_SV "Visa intern FPS"
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_SV "Visa den interna bildrutefrekvensen (FPS) som det emulerade PlayStation-systemet använder för att rendera innehåll. Obs: Meddelanden på skärmen måste vara aktiverade i libretros klientdel."
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_SV "Visa OSD-meddelanden"
@@ -37486,7 +38584,37 @@ static const char *const option_defs_sv[] = {
       "\1" "\0"
       BEETLE_OPT_CPU_FREQ_SCALE_INFO_0_SV "\0"
       "\1" "\0"
-      "100%" "\0" OPTION_VAL_100_SV "\0",
+      "100%" "\0" OPTION_VAL_100_SV "\0"
+      "760%" "\0" OPTION_VAL_760_SV "\0"
+      "770%" "\0" OPTION_VAL_770_SV "\0"
+      "780%" "\0" OPTION_VAL_780_SV "\0"
+      "790%" "\0" OPTION_VAL_790_SV "\0"
+      "800%" "\0" OPTION_VAL_800_SV "\0"
+      "810%" "\0" OPTION_VAL_810_SV "\0"
+      "820%" "\0" OPTION_VAL_820_SV "\0"
+      "830%" "\0" OPTION_VAL_830_SV "\0"
+      "840%" "\0" OPTION_VAL_840_SV "\0"
+      "850%" "\0" OPTION_VAL_850_SV "\0"
+      "860%" "\0" OPTION_VAL_860_SV "\0"
+      "870%" "\0" OPTION_VAL_870_SV "\0"
+      "880%" "\0" OPTION_VAL_880_SV "\0"
+      "890%" "\0" OPTION_VAL_890_SV "\0"
+      "900%" "\0" OPTION_VAL_900_SV "\0"
+      "910%" "\0" OPTION_VAL_910_SV "\0"
+      "920%" "\0" OPTION_VAL_920_SV "\0"
+      "930%" "\0" OPTION_VAL_930_SV "\0"
+      "940%" "\0" OPTION_VAL_940_SV "\0"
+      "950%" "\0" OPTION_VAL_950_SV "\0"
+      "960%" "\0" OPTION_VAL_960_SV "\0"
+      "970%" "\0" OPTION_VAL_970_SV "\0"
+      "980%" "\0" OPTION_VAL_980_SV "\0"
+      "990%" "\0" OPTION_VAL_990_SV "\0"
+      "1000%" "\0" OPTION_VAL_1000_SV "\0",
+   "enable_8mb_ram" "\0"
+      BEETLE_OPT_ENABLE_8MB_RAM_LABEL_SV "\0"
+      "\1" "\0"
+      BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_SV "\0"
+      "\1" "\0",
    "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_SV "\0"
       "\1" "\0"
@@ -37597,7 +38725,7 @@ static const char *const option_defs_sv[] = {
       "display" "\0" OPTION_VAL_DISPLAY_SV "\0"
       "400" "\0" OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_SV "\0"
       "600" "\0" OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_SV "\0"
-      "1000" "\0" OPTION_VAL_1000_SV "\0"
+      "1000" "\0" OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_SV "\0"
       "1500" "\0" OPTION_VAL_1500_SV "\0"
       "2000" "\0" OPTION_VAL_2000_SV "\0"
       "4000" "\0" OPTION_VAL_4000_SV "\0",
@@ -37928,6 +39056,11 @@ static const char *const option_defs_sv[] = {
       BEETLE_OPT_PGXP_TEXTURE_LABEL_SV "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_TEXTURE_INFO_0_SV "\0"
+      "\1" "\0",
+   "pgxp_depth_buffer" "\0"
+      BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_SV "\0"
+      "\1" "\0"
+      BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_SV "\0"
       "\1" "\0",
    "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_SV "\0"
@@ -38349,6 +39482,31 @@ const struct beetle_options_tr options_sv = {
 #define OPTION_VAL_730_TH NULL
 #define OPTION_VAL_740_TH NULL
 #define OPTION_VAL_750_TH NULL
+#define OPTION_VAL_760_TH NULL
+#define OPTION_VAL_770_TH NULL
+#define OPTION_VAL_780_TH NULL
+#define OPTION_VAL_790_TH NULL
+#define OPTION_VAL_800_TH NULL
+#define OPTION_VAL_810_TH NULL
+#define OPTION_VAL_820_TH NULL
+#define OPTION_VAL_830_TH NULL
+#define OPTION_VAL_840_TH NULL
+#define OPTION_VAL_850_TH NULL
+#define OPTION_VAL_860_TH NULL
+#define OPTION_VAL_870_TH NULL
+#define OPTION_VAL_880_TH NULL
+#define OPTION_VAL_890_TH NULL
+#define OPTION_VAL_900_TH NULL
+#define OPTION_VAL_910_TH NULL
+#define OPTION_VAL_920_TH NULL
+#define OPTION_VAL_930_TH NULL
+#define OPTION_VAL_940_TH NULL
+#define OPTION_VAL_950_TH NULL
+#define OPTION_VAL_960_TH NULL
+#define OPTION_VAL_970_TH NULL
+#define OPTION_VAL_980_TH NULL
+#define OPTION_VAL_990_TH NULL
+#define OPTION_VAL_1000_TH NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_TH NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_TH NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_TH "โอเวอร์คล็อก GPU Rasterizer"
@@ -38442,7 +39600,7 @@ const struct beetle_options_tr options_sv = {
 #define OPTION_VAL_DISPLAY_TH NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_TH NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_TH NULL
-#define OPTION_VAL_1000_TH NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_TH NULL
 #define OPTION_VAL_1500_TH NULL
 #define OPTION_VAL_2000_TH NULL
 #define OPTION_VAL_4000_TH NULL
@@ -38650,6 +39808,8 @@ const struct beetle_options_tr options_sv = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_TH "แคชตำแหน่งจุดยอด (Vertex) ที่ปรับปรุงด้วย PGXP เพื่อนำกลับมาใช้ใหม่ในการวาดโพลีกอน; ช่วยปรับปรุงการจัดวางวัตถุและลดรอยต่อที่มองเห็นได้เมื่อเรนเดอร์พื้นผิว แต่หากมีการดึงข้อมูลจากแคชผิดพลาดอาจทำให้เกิดอาการภาพค้างหรือกราฟิกผิดเพี้ยนได้ ในขณะนี้แนะนำให้ปิดตัวเลือกนี้ไว้ โดยตัวเลือกนี้จะมีผลเมื่อเปิดใช้งานโหมดการทำงาน PGXP เท่านั้น และรองรับเฉพาะตัวเรนเดอร์ฮาร์ดแวร์"
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_TH "การปรับปรุงพื้นผิวให้ถูกต้องตามมิติภาพ"
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_TH NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_TH NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_TH NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_TH "แสดง FPS ภายใน"
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_TH "แสดงอัตราเฟรมเรตภายใน (FPS) ที่ระบบ PlayStation ที่จำลองอยู่กำลังประมวลผล หมายเหตุ: จำเป็นต้องเปิดใช้งานการแจ้งเตือนบนหน้าจอ ในส่วนหน้าของ libretro (Frontend) ก่อนจึงจะแสดงผลได้"
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_TH "แสดงข้อความแจ้งเตือนบนหน้าจอ"
@@ -39446,6 +40606,31 @@ const struct beetle_options_tr options_th = {
 #define OPTION_VAL_730_TR "%730"
 #define OPTION_VAL_740_TR "%740"
 #define OPTION_VAL_750_TR "%750"
+#define OPTION_VAL_760_TR "%760"
+#define OPTION_VAL_770_TR "%770"
+#define OPTION_VAL_780_TR "%780"
+#define OPTION_VAL_790_TR "%790"
+#define OPTION_VAL_800_TR "%800"
+#define OPTION_VAL_810_TR NULL
+#define OPTION_VAL_820_TR NULL
+#define OPTION_VAL_830_TR NULL
+#define OPTION_VAL_840_TR NULL
+#define OPTION_VAL_850_TR NULL
+#define OPTION_VAL_860_TR NULL
+#define OPTION_VAL_870_TR NULL
+#define OPTION_VAL_880_TR NULL
+#define OPTION_VAL_890_TR NULL
+#define OPTION_VAL_900_TR NULL
+#define OPTION_VAL_910_TR NULL
+#define OPTION_VAL_920_TR NULL
+#define OPTION_VAL_930_TR NULL
+#define OPTION_VAL_940_TR NULL
+#define OPTION_VAL_950_TR NULL
+#define OPTION_VAL_960_TR NULL
+#define OPTION_VAL_970_TR NULL
+#define OPTION_VAL_980_TR NULL
+#define OPTION_VAL_990_TR NULL
+#define OPTION_VAL_1000_TR NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_TR NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_TR NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_TR "GPU Rasterleştirici Hız Aşırtma"
@@ -39539,7 +40724,7 @@ const struct beetle_options_tr options_th = {
 #define OPTION_VAL_DISPLAY_TR NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_TR NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_TR NULL
-#define OPTION_VAL_1000_TR NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_TR NULL
 #define OPTION_VAL_1500_TR NULL
 #define OPTION_VAL_2000_TR NULL
 #define OPTION_VAL_4000_TR NULL
@@ -39747,6 +40932,8 @@ const struct beetle_options_tr options_th = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_TR "Çokgen çizimlerinde yeniden kullanım için PGXP ile geliştirilmiş köşe konumlarını önbelleğe alın. Dokuları işlerken potansiyel olarak nesne hizalamasını iyileştirebilir ve görünür tırtıkları azaltabilir, ancak önbelleği sorgularken yanlış pozitifler grafik arızalarına neden olabilir. Şu anda bu seçeneği devre dışı bırakmanız önerilir. Bu seçenek yalnızca PGXP Çalışma Kipi etkinleştirildiğinde uygulanır. Yalnızca donanım işleyiciler tarafından desteklenir."
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_TR "PGXP Perspektif Doğru Doku"
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_TR NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_TR NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_TR NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_TR "Dahili FPS'yi Görüntüle"
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_TR "Taklit edilmiş PlayStation sisteminin dahili kare hızını görüntüleyin. Not: Libretro ön ucunda etkinleştirilecek ekran bildirimlerini gerektirir."
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_TR "OSD Mesajlarını Görüntüle"
@@ -40087,7 +41274,12 @@ static const char *const option_defs_tr[] = {
       "720%" "\0" OPTION_VAL_720_TR "\0"
       "730%" "\0" OPTION_VAL_730_TR "\0"
       "740%" "\0" OPTION_VAL_740_TR "\0"
-      "750%" "\0" OPTION_VAL_750_TR "\0",
+      "750%" "\0" OPTION_VAL_750_TR "\0"
+      "760%" "\0" OPTION_VAL_760_TR "\0"
+      "770%" "\0" OPTION_VAL_770_TR "\0"
+      "780%" "\0" OPTION_VAL_780_TR "\0"
+      "790%" "\0" OPTION_VAL_790_TR "\0"
+      "800%" "\0" OPTION_VAL_800_TR "\0",
    "gpu_overclock" "\0"
       BEETLE_OPT_GPU_OVERCLOCK_LABEL_TR "\0"
       "\1" "\0"
@@ -40628,6 +41820,31 @@ const struct beetle_options_tr options_tr = {
 #define OPTION_VAL_730_TT NULL
 #define OPTION_VAL_740_TT NULL
 #define OPTION_VAL_750_TT NULL
+#define OPTION_VAL_760_TT NULL
+#define OPTION_VAL_770_TT NULL
+#define OPTION_VAL_780_TT NULL
+#define OPTION_VAL_790_TT NULL
+#define OPTION_VAL_800_TT NULL
+#define OPTION_VAL_810_TT NULL
+#define OPTION_VAL_820_TT NULL
+#define OPTION_VAL_830_TT NULL
+#define OPTION_VAL_840_TT NULL
+#define OPTION_VAL_850_TT NULL
+#define OPTION_VAL_860_TT NULL
+#define OPTION_VAL_870_TT NULL
+#define OPTION_VAL_880_TT NULL
+#define OPTION_VAL_890_TT NULL
+#define OPTION_VAL_900_TT NULL
+#define OPTION_VAL_910_TT NULL
+#define OPTION_VAL_920_TT NULL
+#define OPTION_VAL_930_TT NULL
+#define OPTION_VAL_940_TT NULL
+#define OPTION_VAL_950_TT NULL
+#define OPTION_VAL_960_TT NULL
+#define OPTION_VAL_970_TT NULL
+#define OPTION_VAL_980_TT NULL
+#define OPTION_VAL_990_TT NULL
+#define OPTION_VAL_1000_TT NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_TT NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_TT NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_TT NULL
@@ -40721,7 +41938,7 @@ const struct beetle_options_tr options_tr = {
 #define OPTION_VAL_DISPLAY_TT NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_TT NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_TT NULL
-#define OPTION_VAL_1000_TT NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_TT NULL
 #define OPTION_VAL_1500_TT NULL
 #define OPTION_VAL_2000_TT NULL
 #define OPTION_VAL_4000_TT NULL
@@ -40929,6 +42146,8 @@ const struct beetle_options_tr options_tr = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_TT NULL
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_TT NULL
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_TT NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_TT NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_TT NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_TT NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_TT NULL
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_TT NULL
@@ -41315,6 +42534,31 @@ const struct beetle_options_tr options_tt = {
 #define OPTION_VAL_730_UK NULL
 #define OPTION_VAL_740_UK NULL
 #define OPTION_VAL_750_UK NULL
+#define OPTION_VAL_760_UK NULL
+#define OPTION_VAL_770_UK NULL
+#define OPTION_VAL_780_UK NULL
+#define OPTION_VAL_790_UK NULL
+#define OPTION_VAL_800_UK NULL
+#define OPTION_VAL_810_UK NULL
+#define OPTION_VAL_820_UK NULL
+#define OPTION_VAL_830_UK NULL
+#define OPTION_VAL_840_UK NULL
+#define OPTION_VAL_850_UK NULL
+#define OPTION_VAL_860_UK NULL
+#define OPTION_VAL_870_UK NULL
+#define OPTION_VAL_880_UK NULL
+#define OPTION_VAL_890_UK NULL
+#define OPTION_VAL_900_UK NULL
+#define OPTION_VAL_910_UK NULL
+#define OPTION_VAL_920_UK NULL
+#define OPTION_VAL_930_UK NULL
+#define OPTION_VAL_940_UK NULL
+#define OPTION_VAL_950_UK NULL
+#define OPTION_VAL_960_UK NULL
+#define OPTION_VAL_970_UK NULL
+#define OPTION_VAL_980_UK NULL
+#define OPTION_VAL_990_UK NULL
+#define OPTION_VAL_1000_UK NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_UK NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_UK NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_UK "Перевизначення частоти GPU Rasterizer"
@@ -41408,7 +42652,7 @@ const struct beetle_options_tr options_tt = {
 #define OPTION_VAL_DISPLAY_UK NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_UK NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_UK NULL
-#define OPTION_VAL_1000_UK NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_UK NULL
 #define OPTION_VAL_1500_UK NULL
 #define OPTION_VAL_2000_UK NULL
 #define OPTION_VAL_4000_UK NULL
@@ -41616,6 +42860,8 @@ const struct beetle_options_tr options_tt = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_UK "Кешувати вершинні позиції PGXP-для повторного використання з допомогою багатокутника. потенційно може покращити вирівнювання об'єктів та зменшити видимі трави під час рендерингу текстур, але помилкові розміри при запиті кеш може призвести до графічних відблисків. Зараз рекомендуємо залишити цю опцію відключеною. Цей параметр застосовується тільки коли увімкнено режим PGXP операції. Підтримується тільки візуальні засоби."
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_UK "Виправлення текстури PGXP"
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_UK "Замінити рідне афінне відображення текстур PSX на коректне перспективне відображення текстур. Усуває спотворення, залежне від положення, та деформацію текстур, що призводить до правильно вирівняних текстур. Цей параметр застосовується лише тоді, коли ввімкнено режим роботи PGXP. Підтримується апаратними та програмними рендерерами."
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_UK NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_UK NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_UK "Показувати внутрішню FPS"
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_UK "Відображення інтенсивності кадрів за вказаним вмістом PlayStation системи. Примітка: Потрібні сповіщення для увімкненого в лібро-інтерфейсі."
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_UK "Відображати повідомлення OSD"
@@ -42593,6 +43839,31 @@ const struct beetle_options_tr options_uk = {
 #define OPTION_VAL_730_VAL NULL
 #define OPTION_VAL_740_VAL NULL
 #define OPTION_VAL_750_VAL NULL
+#define OPTION_VAL_760_VAL NULL
+#define OPTION_VAL_770_VAL NULL
+#define OPTION_VAL_780_VAL NULL
+#define OPTION_VAL_790_VAL NULL
+#define OPTION_VAL_800_VAL NULL
+#define OPTION_VAL_810_VAL NULL
+#define OPTION_VAL_820_VAL NULL
+#define OPTION_VAL_830_VAL NULL
+#define OPTION_VAL_840_VAL NULL
+#define OPTION_VAL_850_VAL NULL
+#define OPTION_VAL_860_VAL NULL
+#define OPTION_VAL_870_VAL NULL
+#define OPTION_VAL_880_VAL NULL
+#define OPTION_VAL_890_VAL NULL
+#define OPTION_VAL_900_VAL NULL
+#define OPTION_VAL_910_VAL NULL
+#define OPTION_VAL_920_VAL NULL
+#define OPTION_VAL_930_VAL NULL
+#define OPTION_VAL_940_VAL NULL
+#define OPTION_VAL_950_VAL NULL
+#define OPTION_VAL_960_VAL NULL
+#define OPTION_VAL_970_VAL NULL
+#define OPTION_VAL_980_VAL NULL
+#define OPTION_VAL_990_VAL NULL
+#define OPTION_VAL_1000_VAL NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_VAL NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_VAL NULL
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_VAL NULL
@@ -42686,7 +43957,7 @@ const struct beetle_options_tr options_uk = {
 #define OPTION_VAL_DISPLAY_VAL NULL
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_VAL NULL
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_VAL NULL
-#define OPTION_VAL_1000_VAL NULL
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_VAL NULL
 #define OPTION_VAL_1500_VAL NULL
 #define OPTION_VAL_2000_VAL NULL
 #define OPTION_VAL_4000_VAL NULL
@@ -42894,6 +44165,8 @@ const struct beetle_options_tr options_uk = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_VAL NULL
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_VAL NULL
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_VAL NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_VAL NULL
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_VAL NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_VAL NULL
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_VAL NULL
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_VAL NULL
@@ -43279,6 +44552,31 @@ const struct beetle_options_tr options_val = {
 #define OPTION_VAL_730_VN NULL
 #define OPTION_VAL_740_VN NULL
 #define OPTION_VAL_750_VN NULL
+#define OPTION_VAL_760_VN NULL
+#define OPTION_VAL_770_VN NULL
+#define OPTION_VAL_780_VN NULL
+#define OPTION_VAL_790_VN NULL
+#define OPTION_VAL_800_VN NULL
+#define OPTION_VAL_810_VN NULL
+#define OPTION_VAL_820_VN NULL
+#define OPTION_VAL_830_VN NULL
+#define OPTION_VAL_840_VN NULL
+#define OPTION_VAL_850_VN NULL
+#define OPTION_VAL_860_VN NULL
+#define OPTION_VAL_870_VN NULL
+#define OPTION_VAL_880_VN NULL
+#define OPTION_VAL_890_VN NULL
+#define OPTION_VAL_900_VN NULL
+#define OPTION_VAL_910_VN NULL
+#define OPTION_VAL_920_VN NULL
+#define OPTION_VAL_930_VN NULL
+#define OPTION_VAL_940_VN NULL
+#define OPTION_VAL_950_VN NULL
+#define OPTION_VAL_960_VN NULL
+#define OPTION_VAL_970_VN NULL
+#define OPTION_VAL_980_VN NULL
+#define OPTION_VAL_990_VN NULL
+#define OPTION_VAL_1000_VN NULL
 #define BEETLE_OPT_ENABLE_8MB_RAM_LABEL_VN "Bật RAM 8 MB (Cần khởi động lại)"
 #define BEETLE_OPT_ENABLE_8MB_RAM_INFO_0_VN "Tăng RAM chính từ 2 MB lên 8 MB để tương thích với các phần mềm hỗ trợ. Tải lại nội dung để áp dụng tùy chọn này."
 #define BEETLE_OPT_GPU_OVERCLOCK_LABEL_VN "Ép xung bộ xử lý đồ họa (GPU Rasterizer)"
@@ -43372,7 +44670,7 @@ const struct beetle_options_tr options_val = {
 #define OPTION_VAL_DISPLAY_VN "Màn hình (độ sáng cực đại do tấm nền báo cáo)"
 #define OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_VN "400 nit"
 #define OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_VN "600 nit"
-#define OPTION_VAL_1000_VN "1000 nit"
+#define OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_VN "1000 nit - đơn vị đo độ chói"
 #define OPTION_VAL_1500_VN "1500 nit"
 #define OPTION_VAL_2000_VN "2000 nit"
 #define OPTION_VAL_4000_VN "4000 nit"
@@ -43469,7 +44767,7 @@ const struct beetle_options_tr options_val = {
 #define OPTION_VAL_25_VN "25 độ"
 #define OPTION_VAL_45_VN "45 độ"
 #define BEETLE_OPT_VIDEO_CABLE_LABEL_VN "Cáp tín hiệu video analog"
-#define BEETLE_OPT_VIDEO_CABLE_INFO_0_VN "Mô phỏng cáp kết nối giữa máy chơi game và TV, bao gồm mã hóa màu và bộ giải mã của TV. 'Không mô phỏng' tắt hoàn toàn chuỗi mô phỏng và truyền framebuffer trực tiếp đến màn hình (mặc định). 'RGB (SCART)' là tín hiệu sắc nét nhất mà PSX có thể xuất: cổng multi-out truyền tín hiệu RGB analog, nên không có điều chế và không xảy ra các hiện tượng do mã hóa được mô tả bên dưới - tuy nhiên đây vẫn là kết nối analog, nên tín hiệu bị giới hạn băng thông bởi bộ khuếch đại video của máy chơi game và mạch Điều khiển của TV thay vì có độ sắc nét vô hạn. 'S-Video' giới hạn mạnh băng thông màu nhưng giữ tín hiệu độ sáng và màu trên hai dây riêng biệt, nên các chi tiết nhỏ vẫn rõ nét. 'Composite' gộp chúng vào cùng một dây, sau đó bộ giải mã phải tách chúng ra lại, làm mất chi tiết độ sáng và tạo hiện tượng nhòe màu cũng như viền màu cầu vồng trên các hoa văn nhỏ. 'RF' mô phỏng một bộ điều chế bên ngoài - bản thân máy chơi game không có bộ điều chế, chỉ có giắc DC để cấp nguồn cho bộ điều chế - làm giảm băng thông độ sáng hơn nữa và tạo ra dạng nhiễu do sóng mang âm thanh giao thoa với sóng mang màu, rõ nhất ở các màu có độ bão hòa cao. Hoạt động ở mọi độ phân giải nội bộ: các mẫu bổ sung được thu nhỏ trước khi tạo tín hiệu, vì vậy các thiết lập cao hơn hoạt động như lấy mẫu siêu cao vào cáp thay vì mở rộng băng thông tín hiệu, và đầu ra vẫn giữ lại các chi tiết dưới điểm ảnh do bộ giải mã tạo ra. Được hỗ trợ bởi bộ Dựng hình Vulkan và OpenGL, và bị bỏ qua khi sử dụng bộ Dựng hình Phần mềm. Trên OpenGL, bộ lọc loại bỏ 'điểm treo' - dạng chấm nhỏ dọc theo các cạnh màu nằm ngang - yêu cầu GL 4.3 hoặc GLES 3.1; trên trình điều khiển cũ hơn, mô phỏng vẫn hoạt động nhưng 'Composite' và 'RF' sẽ hiển thị các điểm này. Có hiệu lực ngay lập tức; không cần khởi động lại."
+#define BEETLE_OPT_VIDEO_CABLE_INFO_0_VN "Mô phỏng cáp kết nối giữa máy chơi game và TV, bao gồm mã hóa màu và bộ giải mã của TV. 'Không mô phỏng' tắt hoàn toàn chuỗi mô phỏng và truyền framebuffer trực tiếp đến màn hình (mặc định). 'RGB (SCART)' là tín hiệu sắc nét nhất mà PSX có thể xuất: cổng multi-out truyền tín hiệu RGB analog, nên không có điều chế và không xảy ra các hiện tượng do mã hóa được mô tả bên dưới - tuy nhiên đây vẫn là kết nối analog, nên tín hiệu bị giới hạn băng thông bởi bộ khuếch đại video của máy chơi game và mạch Điều khiển của TV thay vì có độ sắc nét vô hạn. 'S-Video' giới hạn mạnh băng thông màu nhưng giữ tín hiệu độ sáng và màu trên hai dây riêng biệt, nên các chi tiết nhỏ vẫn rõ nét. 'Composite' gộp chúng vào cùng một dây, sau đó bộ giải mã phải tách chúng ra lại, làm mất chi tiết độ sáng và tạo hiện tượng nhòe màu cũng như viền màu cầu vồng trên các hoa văn nhỏ. 'RF' mô phỏng một bộ điều chế bên ngoài - bản thân máy chơi game không có bộ điều chế, chỉ có giắc DC để cấp nguồn cho bộ điều chế - làm giảm băng thông độ sáng hơn nữa và tạo ra dạng nhiễu do sóng mang âm thanh giao thoa với sóng mang màu, rõ nhất ở các màu có độ bão hòa cao. Hoạt động ở mọi độ phân giải nội bộ: các mẫu bổ sung được thu nhỏ trước khi tạo tín hiệu, vì vậy các thiết lập cao hơn hoạt động như lấy mẫu siêu cao vào cáp thay vì mở rộng băng thông tín hiệu, và đầu ra vẫn giữ lại các chi tiết dưới điểm ảnh do bộ giải mã tạo ra. Được hỗ trợ bởi bộ Dựng hình Vulkan và OpenGL, và bị bỏ qua khi sử dụng bộ Dựng hình Phần mềm. Trên OpenGL, bộ lọc loại bỏ 'điểm treo' - dạng chấm nhỏ dọc theo các cạnh màu nằm ngang - yêu cầu GL 4.3 hoặc GLES 3.1; trên Driver cũ hơn, mô phỏng vẫn hoạt động nhưng 'Composite' và 'RF' sẽ hiển thị các điểm này. Có hiệu lực ngay lập tức; không cần khởi động lại."
 #define OPTION_VAL_OFF_BEETLE_OPT_VIDEO_CABLE_VN "Không mô phỏng"
 #define OPTION_VAL_RGB_VN NULL
 #define OPTION_VAL_SVIDEO_VN NULL
@@ -43580,6 +44878,8 @@ const struct beetle_options_tr options_val = {
 #define BEETLE_OPT_PGXP_VERTEX_INFO_0_VN "Lưu trữ tạm thời các vị trí đỉnh được nâng cấp bởi PGXP để tái sử dụng khi vẽ đa giác. Có thể cải thiện sự căn chỉnh đối tượng và giảm các đường nối hiển thị khi Dựng hình họa tiết, nhưng kết quả sai khi truy vấn bộ nhớ đệm có thể gây ra lỗi đồ họa. Hiện tại khuyến nghị giữ tùy chọn này tắt. Tùy chọn này chỉ áp dụng khi chế độ hoạt động PGXP được bật. Chỉ được hỗ trợ bởi các bộ Dựng hình phần cứng."
 #define BEETLE_OPT_PGXP_TEXTURE_LABEL_VN "Họa tiết theo phối cảnh PGXP"
 #define BEETLE_OPT_PGXP_TEXTURE_INFO_0_VN "Thay thế ánh xạ họa tiết affine nguyên bản của PSX bằng ánh xạ họa tiết hiệu chỉnh phối cảnh (perspective correct). Loại bỏ hiện tượng méo và biến dạng họa tiết phụ thuộc vào vị trí, giúp họa tiết được căn chỉnh chính xác hơn. Tùy chọn này chỉ được áp dụng khi bật chế độ PGXP Operation Mode. Được hỗ trợ bởi trình dựng phần cứng và cả trình dựng phần mềm."
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_VN "Bộ đệm độ sâu PGXP (cần khởi động lại)"
+#define BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_VN "Giữ nguyên độ chính xác của phép biến đổi tương ứng và kiểm tra độ sâu PGXP đối với các hình học 3D có kết cấu đục trong OpenGL và Vulkan. Có thể giảm hiện tượng đa giác chồng lấn lên nhau và bề mặt bị biến mất. Các đối tượng trong suốt và hình vẽ 2D vẫn giữ nguyên thứ tự hiển thị thông thường. Yêu cầu bật tính năng tạo kết cấu hiệu chỉnh phối cảnh PGXP. Có thể ảnh hưởng đến các trò chơi phụ thuộc vào thứ tự vẽ đa giác."
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_VN "Hiển thị FPS nội bộ"
 #define BEETLE_OPT_DISPLAY_INTERNAL_FPS_INFO_0_VN "Hiển thị tốc độ khung hình nội bộ mà hệ thống PlayStation giả lập đang dựng hình nội dung. Lưu ý: Cần bật thông báo trên màn hình trong frontend libretro."
 #define BEETLE_OPT_DISPLAY_OSD_LABEL_VN "Hiển thị thông báo OSD"
@@ -43673,18 +44973,18 @@ const struct beetle_options_tr options_val = {
 #define BEETLE_OPT_NEGCON_DEADZONE_INFO_0_VN "Vùng chết của Analog trái khi mô phỏng thao tác xoay của neGcon giả lập. Dùng để loại bỏ hiện tượng trôi cần.Lưu ý: Hầu hết các trò chơi hỗ trợ neGcon đều có tùy chọn trong game để đặt giá trị vùng chết cho thao tác xoay. Để tránh mất độ chính xác, vùng chết trong game luôn phải đặt về 0. Mọi điều chỉnh cần thiết chỉ nên thực hiện tại tùy chọn này của trình giả lập. Điều này đặc biệt quan trọng khi kiểu phản hồi neGcon được đặt là bậc hai hoặc bậc ba."
 #define OPTION_VAL_0_BEETLE_OPT_NEGCON_DEADZONE_VN NULL
 #define BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_LABEL_VN "Phương thức thẻ nhớ"
-#define BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_INFO_0_VN "Định dạng dữ liệu lưu dùng cho khe thẻ nhớ bên trái. Có thể dùng định dạng Mednafen để tương thích với phiên bản Mednafen độc lập. Khi sử dụng với Beetle PSX, dữ liệu lưu của Libretro và Mednafen có định dạng nội bộ giống hệt nhau và có thể chuyển đổi qua lại chỉ bằng cách đổi tên tệp. Cần khởi động lại."
+#define BEETLE_OPT_USE_MEDNAFEN_MEMCARD0_METHOD_INFO_0_VN "Định dạng dữ liệu lưu dùng cho Vị trí thẻ nhớ bên trái. Có thể dùng định dạng Mednafen để tương thích với phiên bản Mednafen độc lập. Khi sử dụng với Beetle PSX, dữ liệu lưu của Libretro và Mednafen có định dạng nội bộ giống hệt nhau và có thể chuyển đổi qua lại chỉ bằng cách đổi tên tệp. Cần khởi động lại."
 #define OPTION_VAL_LIBRETRO_VN NULL
 #define OPTION_VAL_MEDNAFEN_VN NULL
-#define BEETLE_OPT_ENABLE_MEMCARD1_LABEL_VN "Khe thẻ nhớ 2"
-#define BEETLE_OPT_ENABLE_MEMCARD1_INFO_0_VN "Giả lập thẻ nhớ thứ hai ở khe thẻ nhớ bên phải.Lưu ý: Một số trò chơi yêu cầu tắt tùy chọn này để hoạt động đúng (ví dụ: Codename Tenka).Lưu ý: Khe thẻ nhớ 2 sử dụng định dạng lưu của Mednafen. Cần khởi động lại."
+#define BEETLE_OPT_ENABLE_MEMCARD1_LABEL_VN "Vị trí thẻ nhớ 2"
+#define BEETLE_OPT_ENABLE_MEMCARD1_INFO_0_VN "Giả lập thẻ nhớ thứ hai ở Vị trí thẻ nhớ bên phải.Lưu ý: Một số trò chơi yêu cầu tắt tùy chọn này để hoạt động đúng (ví dụ: Codename Tenka).Lưu ý: Vị trí thẻ nhớ 2 sử dụng định dạng lưu của Mednafen. Cần khởi động lại."
 #define BEETLE_OPT_SHARED_MEMORY_CARDS_LABEL_VN "Thẻ nhớ dùng chung"
-#define BEETLE_OPT_SHARED_MEMORY_CARDS_INFO_0_VN "Sử dụng thẻ nhớ dùng chung thay vì mỗi trò chơi một thẻ riêng.Lưu ý: Nếu phương thức thẻ nhớ được đặt là Libretro, chỉ khe thẻ nhớ số 2 bị ảnh hưởng. Cần khởi động lại."
-#define BEETLE_OPT_MEMCARD_LEFT_INDEX_LABEL_VN "Chỉ số khe thẻ nhớ 1"
-#define BEETLE_OPT_MEMCARD_LEFT_INDEX_INFO_0_VN "Thẻ nhớ hiện đang được nạp ở khe bên trái. Tùy chọn này chỉ hoạt động khi Memory Card Method được đặt là Mednafen."
+#define BEETLE_OPT_SHARED_MEMORY_CARDS_INFO_0_VN "Sử dụng thẻ nhớ dùng chung thay vì mỗi trò chơi một thẻ riêng.Lưu ý: Nếu phương thức thẻ nhớ được đặt là Libretro, chỉ Vị trí thẻ nhớ số 2 bị ảnh hưởng. Cần khởi động lại."
+#define BEETLE_OPT_MEMCARD_LEFT_INDEX_LABEL_VN "Chỉ số Vị trí thẻ nhớ 1"
+#define BEETLE_OPT_MEMCARD_LEFT_INDEX_INFO_0_VN "Thẻ nhớ hiện đang được nạp ở Vị trí bên trái. Tùy chọn này chỉ hoạt động khi Memory Card Method được đặt là Mednafen."
 #define OPTION_VAL_0_BEETLE_OPT_MEMCARD_LEFT_INDEX_VN "0 (Mặc định)"
-#define BEETLE_OPT_MEMCARD_RIGHT_INDEX_LABEL_VN "Chỉ số Khe Thẻ Nhớ 2"
-#define BEETLE_OPT_MEMCARD_RIGHT_INDEX_INFO_0_VN "Thẻ nhớ hiện đang được nạp ở khe bên phải. Tùy chọn này chỉ hoạt động khi Memory Card Slot 2 được bật."
+#define BEETLE_OPT_MEMCARD_RIGHT_INDEX_LABEL_VN "Chỉ số Vị trí Thẻ Nhớ 2"
+#define BEETLE_OPT_MEMCARD_RIGHT_INDEX_INFO_0_VN "Thẻ nhớ hiện đang được nạp trong vị trí cắm bên phải. Tùy chọn này chỉ hoạt động khi vị trí cắm thẻ nhớ 2 được bật."
 #define OPTION_VAL_1_BEETLE_OPT_MEMCARD_RIGHT_INDEX_VN "1 (Mặc định)"
 #define BEETLE_OPT_LINE_RENDER_LABEL_VN "Mẹo chuyển dòng thành hình tứ giác"
 #define BEETLE_OPT_LINE_RENDER_INFO_0_VN "Một số game (ví dụ: Doom, Hexen, Soul Blade, v.v.) vẽ các đường ngang bằng cách kéo giãn các tam giác chỉ cao 1 pixel trên toàn màn hình, vốn trên phần cứng gốc sẽ được raster hóa thành một hàng pixel. Bản vá này phát hiện các tam giác nhỏ đó và chuyển chúng thành tứ giác (quad) khi cần, giúp hiển thị đúng trên các trình Dựng hình phần cứng và ở độ phân giải nội bộ được upscale.Mức “Aggressive” là cần thiết cho một số tựa game (ví dụ: Dark Forces, Duke Nukem) nhưng có thể gây lỗi đồ họa ở các game khác. Nếu không chắc, hãy để “Mặc định”."
@@ -43975,7 +45275,7 @@ static const char *const option_defs_vn[] = {
       "display" "\0" OPTION_VAL_DISPLAY_VN "\0"
       "400" "\0" OPTION_VAL_400_BEETLE_OPT_HDR_PEAK_VN "\0"
       "600" "\0" OPTION_VAL_600_BEETLE_OPT_HDR_PEAK_VN "\0"
-      "1000" "\0" OPTION_VAL_1000_VN "\0"
+      "1000" "\0" OPTION_VAL_1000_BEETLE_OPT_HDR_PEAK_VN "\0"
       "1500" "\0" OPTION_VAL_1500_VN "\0"
       "2000" "\0" OPTION_VAL_2000_VN "\0"
       "4000" "\0" OPTION_VAL_4000_VN "\0",
@@ -44307,6 +45607,11 @@ static const char *const option_defs_vn[] = {
       BEETLE_OPT_PGXP_TEXTURE_LABEL_VN "\0"
       "\1" "\0"
       BEETLE_OPT_PGXP_TEXTURE_INFO_0_VN "\0"
+      "\1" "\0",
+   "pgxp_depth_buffer" "\0"
+      BEETLE_OPT_PGXP_DEPTH_BUFFER_LABEL_VN "\0"
+      "\1" "\0"
+      BEETLE_OPT_PGXP_DEPTH_BUFFER_INFO_0_VN "\0"
       "\1" "\0",
    "display_internal_fps" "\0"
       BEETLE_OPT_DISPLAY_INTERNAL_FPS_LABEL_VN "\0"
