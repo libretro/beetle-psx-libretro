@@ -2135,9 +2135,14 @@ Interpolated.
   scene is crossed at the game's place; after a scene change and more
   walking RAM differs from Off in 58 words (the patch's sites, the stack,
   counters of the one-field phase) and the picture not at all.
-- Open: the walk starts a field sooner than at Off and the tick that asks
+- The walk starts a field sooner than at Off and the tick that asks
   for the scene is shown a field sooner, so the request is made two fields
-  before Off's. The request's two words are at the actors' count - 0x28 on
+  before Off's. The first is the design's: a group's last tick shows its
+  pass's result whole for the pad as it is then, so a direction first
+  held at that tick moves the actor a whole step in one field (half of
+  it would be a place between two results of the pass from the same
+  start, which for a turn can lie off the walkmesh; the whole result
+  never does). The request's two words are at the actors' count - 0x28 on
   the NTSC-U disc and, by the layout, on the others (PAL by its addresses;
   the International and Japanese discs not run: were the words elsewhere
   there, their scenes' lines would be crossed as before this).
@@ -2220,8 +2225,20 @@ Interpolated.
   of the game's was reached to time against Off (none is near where the
   field's request enters the world), and other counts of ticks a script
   may keep have not been looked for.
-- Not looked at: vehicles, the other discs (the word and its store not
-  looked for there). FPS Unlock turned off on the world map with the type Real leaves
+- Looked for and not found, a scripted event or a vehicle to time against
+  Off from the state the lane makes. The actor can be put anywhere
+  walkable by its record's words (the first entity of the list,
+  0x8010a554 there: place at +0x0c/+0x14, the tick before's at
+  +0x1c/+0x24; 0x80109d44 is a copy the drawing keeps); 81 places of the
+  eastern continent (x 0x2d524 .. 0x37000, z 0x1e1bd .. 0x28000) walked
+  30 ticks each brought no entity to the list and no count. The list
+  there is the actor and seven models of the scenery (types 25, 16, 14,
+  24, 12, 15, 7), no vehicle: the words at 0x8009d650 and 0x8009d658 of
+  the saved game set to a place before the world is entered made none
+  (where the world's scripts take the vehicles from was not found).
+  A state on the world map with a vehicle is what this needs.
+- Not looked at: the other discs (the word and its store not looked for
+  there). FPS Unlock turned off on the world map with the type Real leaves
   the game's word at 1 until the world is entered again: the game's own
   60 a second, no code of the patch's running.
 
