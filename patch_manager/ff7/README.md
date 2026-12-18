@@ -1251,11 +1251,19 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
   nothing to move from and are drawn as frame k's in every picture
   between, so they show up to one 3D frame early; the others move between
   frames (6.1). Holding them back until their own share of the frame
-  (the i-th of n at (i + 1) / (n + 1)) was tried and is not used: the
-  pairing takes some packets that are in both frames for new on some
-  frames (the yellow triangles behind the enemy at 120, in the base
-  state of the ability sweep), and those blinked out of the pictures
-  between (limit).
+  (the i-th of n at (i + 1) / (n + 1)) is not used (limit): many effects
+  make their packets anew every frame (a lightning spell at 120: 13,696
+  of 24,808 packets over 169 frames have nothing in the frame before),
+  and held back those would be in only part of each frame's pictures,
+  the effect thinner than stock's. The frame after a savestate is loaded
+  has no lists of the frame before either, so every packet counts as new
+  there.
+- The pairing of the other packets misses few: counted at 120 from the
+  ability sweep's base state, the packets left unpaired that had one of
+  the same signature unpaired in the frame before were 8 of 5,200 (a
+  fire spell on all), 7 of 161,318 (a summon), 11 of 5,694, 5 of 4,517,
+  and 322 of 24,808 in the lightning spell, whose bolts are new shapes
+  every frame. Those are drawn as frame k's.
 - The battle sweep (the notes' sweep tools: each case run in three
   instances in step, stock, 59.83 and 120, the RAM compared at each
   battle frame and the 3D's rows of each present), on the tree of
@@ -2105,8 +2113,8 @@ Interpolated.
 | Whole-pixel limit of 2D tiles (scroll stepped mid-tick, clouds) | limit |
 | World map black sky of the old tree | gone on the NTSC-U disc: 6 pictures in a row at 120, the in-betweens with them, show the sky (the PAL check was at a place with no sky in view) |
 | World map encounter one field early (floor era) | gone: the same field at 120 as at Off (7) |
-| Battle: an effect's packets new in a frame have no earlier place to move from | limit: drawn as frame k's in the pictures between, up to one 3D frame early; holding them back made packets the pairing misses blink (6.1) |
-| Battle host cost 3 to 6.6x stock | 3.8x stock a field, 1.9x a present (10.9); open |
+| Battle: an effect's packets new in a frame have no earlier place to move from | limit: drawn as frame k's in the pictures between, up to one 3D frame early; held back, effects made anew every frame would thin out (6.1) |
+| Battle host cost 3 to 6.6x stock | 3.2x stock a field (first battle at 120, lightrec: 52.9 M host instructions against 16.5 M); what is left is drawing the extra pictures (the span rasteriser, the GTE, the redraws' code) |
 | Lightrec residue (kernel/exception area, sound driver blocks) in several lanes | known |
 | GL and Vulkan picture paths run on lavapipe only, not on real GPUs | open |
 | 480i LineSkipTest reads the scan's field (inexact at 3/2, 2/1) | open |
