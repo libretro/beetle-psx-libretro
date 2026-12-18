@@ -1247,9 +1247,15 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
   patch's loops were already cheap: 0.5 % fewer host instructions
   (callgrind). RAM and pictures are the same as the patch's own walks, field
   by field, for 400 fields on both CPU cores (verified).
-- Effect packets new in a frame (a spark, a number as it appears) come in
-  at their own share of the frame and have nothing to move from; the
-  others move between frames (6.1).
+- Effect packets new in a frame (a spark, a number as it appears) have
+  nothing to move from and are drawn as frame k's in every picture
+  between, so they show up to one 3D frame early; the others move between
+  frames (6.1). Holding them back until their own share of the frame
+  (the i-th of n at (i + 1) / (n + 1)) was tried and is not used: the
+  pairing takes some packets that are in both frames for new on some
+  frames (the yellow triangles behind the enemy at 120, in the base
+  state of the ability sweep), and those blinked out of the pictures
+  between (limit).
 - The battle sweep (the notes' sweep tools: each case run in three
   instances in step, stock, 59.83 and 120, the RAM compared at each
   battle frame and the 3D's rows of each present), on the tree of
@@ -2099,7 +2105,7 @@ Interpolated.
 | Whole-pixel limit of 2D tiles (scroll stepped mid-tick, clouds) | limit |
 | World map black sky of the old tree | gone on the NTSC-U disc: 6 pictures in a row at 120, the in-betweens with them, show the sky (the PAL check was at a place with no sky in view) |
 | World map encounter one field early (floor era) | gone: the same field at 120 as at Off (7) |
-| Battle: an effect's packets new in a frame have no earlier place to move from | open |
+| Battle: an effect's packets new in a frame have no earlier place to move from | limit: drawn as frame k's in the pictures between, up to one 3D frame early; holding them back made packets the pairing misses blink (6.1) |
 | Battle host cost 3 to 6.6x stock | 3.8x stock a field, 1.9x a present (10.9); open |
 | Lightrec residue (kernel/exception area, sound driver blocks) in several lanes | known |
 | GL and Vulkan picture paths run on lavapipe only, not on real GPUs | open |

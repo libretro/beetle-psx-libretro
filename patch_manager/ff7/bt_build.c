@@ -1080,8 +1080,9 @@ static void bt_lerp_rest(u32 f)
    u32 i;
    for (i = 0; i < bt.npairs; i++)
       bt_lerp_packet(bt.pair[i][1], bt.pair[i][0], f);
-   /* a packet new in frame k comes in at its own share of the frame (the
-    * i-th of n at (i + 1) / (n + 1)): before, it is drawn as nothing */
+   /* a packet new in frame k (bt.newk) is drawn as frame k's in every
+    * picture: the pairing takes some packets that are in both frames for
+    * new on some frames, and those would blink if held back */
 }
 
 /* ---- packets of the effects' parts calls: grouped by call (the first
