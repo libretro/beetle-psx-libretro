@@ -58,7 +58,10 @@ RETRO_BEGIN_DECLS
  *         renderer's resolution, VRAM is put back, and the slot is
  *         scheduled for the present with that number (its low 24 bits).
  *         The present the frame being run shows may be named. A slot
- *         with a picture and none being drawn is scheduled again.
+ *         with a picture and none being drawn is scheduled again. Bits
+ *         24..27 are a hold: so many presents after its own show the
+ *         picture too, where no slot is scheduled for them (the newest
+ *         such slot's).
  *   DROP  forgets the slot, a picture being drawn in it too.
  *   CHECK (x: 1 on, 0 off) has every picture from here on compare all of
  *         VRAM after it with VRAM before it; written back are the

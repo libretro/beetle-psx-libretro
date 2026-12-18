@@ -5681,6 +5681,24 @@ static void picture_test(struct core *c, const char *scale,
    first = rd32(r.ram, 0x440) & 0xFFFFFFu;
    check(ok && pic_frames(&r, first, 3, full, 1),
          "a picture for the frame being scanned out is shown in it");
+   /* a hold: the presents after a slot's own that have none scheduled
+    * show the newest held slot's picture, so many of them and no more */
+   ok    = pic_do(&r, 0x01, 1u | (2u << 24), 0);
+   first = (rd32(r.ram, 0x440) + 1) & 0xFFFFFFu;
+   for (i = 0; i < 8; i++)
+   {
+      uint32_t p, want = PIC_RED;
+      pic_frame(&r);
+      p = (pic_present(&r) - first) & 0xFFFFFFu;
+      if (p < 3)
+         want = PIC_SLOT(p);
+      else if (p < 5)
+         want = PIC_SLOT(2);
+      if (pic_colour != want || pic_pixels != full)
+         ok = 0;
+   }
+   check(ok, "a held slot is shown at the presents after its own, and no"
+         " longer than its hold");
    /* a state with pictures scheduled */
    ok    = pic_do(&r, 0x01, 3, 0);
    first = (rd32(r.ram, 0x440) + 3) & 0xFFFFFFu;
@@ -7028,6 +7046,131 @@ static int ff7_real_mode(const char *core_path, const char *cue)
    return failures != 0;
 }
 
+/* The field's pictures a tick sooner, ff7early <core> <cue> as ff7real: a
+ * scene whose lamps the game steps by uploads (a new palette every few
+ * ticks, the uploads waiting in the library's queue behind the drawing of
+ * the picture before), walked and stood in. With FPS Unlock every picture
+ * the game shows with it off is shown two fields sooner, at 60 and at
+ * 120, each one, lamps and all: the tick's own picture is
+ * made at the end of its logic and shown at its flip, where the game shows
+ * the tick before's. */
+enum { FF7_EARLY_FIELDS = 160 };
+
+static void ff7_early_run(struct core *c, const void *state, size_t size,
+      const char *fps, unsigned presents, uint32_t *hash)
+{
+   unsigned i, k;
+
+   memset(hash, 0, FF7_EARLY_FIELDS * 2 * sizeof(*hash));
+   if (!c->unserialize(state, size))
+      return;
+   opt_value        = fps;
+   pic_opt_key[0]   = OPT_FPS_TYPE;
+   pic_opt_value[0] = "interpolated";
+   opt_updated      = true;
+   ff7_run(c, 2 * presents);
+   host_pad |= 1u << FF7_UP;
+   for (i = 0; i < FF7_EARLY_FIELDS; i++)
+   {
+      if (i == 40)
+         host_pad &= ~(1u << FF7_UP);
+      for (k = 0; k < presents; k++)
+      {
+         c->run();
+         hash[i * presents + k] = pic_hash;
+      }
+   }
+   host_pad &= ~(1u << FF7_UP);
+   pic_opt_key[0] = NULL;
+}
+
+/* The game's pictures that are not shown lead presents sooner: of the
+ * ones from the sixth field on */
+static unsigned ff7_early_late(const uint32_t *off, const uint32_t *on,
+      unsigned presents, unsigned lead, unsigned *changes)
+{
+   unsigned i, late = 0;
+
+   *changes = 0;
+   for (i = 6; i < FF7_EARLY_FIELDS; i++)
+      if (off[i] != off[i - 1])
+      {
+         (*changes)++;
+         if (on[i * presents - lead] != off[i])
+            late++;
+      }
+   return late;
+}
+
+static int ff7_early_mode(const char *core_path, const char *cue)
+{
+   static uint32_t off[FF7_EARLY_FIELDS * 2], on[FF7_EARLY_FIELDS * 2];
+   core_handle_t h = CORE_OPEN(core_path);
+   struct core c;
+   unsigned i, changes, late;
+   size_t size;
+   uint8_t *ram;
+   void *state;
+
+   if (!h || !core_syms(h, &c))
+   {
+      printf("FAIL: cannot open %s\n", core_path);
+      return 1;
+   }
+   extra_key   = OPT_CPU_DYNAREC;
+   extra_value = "execute";
+   opt_key     = OPT_FF7_FPS;
+   opt_value   = NULL;
+   if (!load(&c, cue))
+      return 1;
+   ram = (uint8_t *)c.get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   if (!ram)
+   {
+      printf("FAIL: no RAM\n");
+      unload(&c);
+      return 1;
+   }
+   ff7_to_field(&c, ram);
+   for (i = 0; i < 60 && (rd32(ram, 0x9A05C) & 0xFFFFu) != 0x75u; i++)
+   {
+      wr32(ram, 0x9ABF4, 0x00750100u);
+      wr32(ram, 0x9ABF8, 0u);
+      ff7_run(&c, 20);
+   }
+   check((rd32(ram, 0x9A05C) & 0xFFFFu) == 0x75u,
+         "the field's request leads to the scene");
+   ff7_run(&c, 300);
+   size  = c.serialize_size();
+   state = malloc(size ? size : 1);
+   if (!state || !c.serialize(state, size))
+   {
+      printf("FAIL: no state\n");
+      unload(&c);
+      return 1;
+   }
+   ff7_early_run(&c, state, size, NULL, 1, off);
+   ff7_early_run(&c, state, size, "60", 1, on);
+   late = ff7_early_late(off, on, 1, 2, &changes);
+   if (getenv("PM_VERBOSE"))
+      printf("  at 60: %u of the game's %u pictures not two fields"
+            " sooner\n", late, changes);
+   check(changes >= 40, "the scene's pictures change, walked and stood in");
+   check(late == 0, "at 60 every picture of the game's is shown two fields"
+         " sooner");
+   ff7_early_run(&c, state, size, "120", 2, on);
+   late = ff7_early_late(off, on, 2, 4, &changes);
+   if (getenv("PM_VERBOSE"))
+      printf("  at 120: %u of the game's %u pictures not two fields"
+            " sooner\n", late, changes);
+   check(late == 0, "and at 120");
+   free(state);
+   unload(&c);
+   extra_key = extra_value = NULL;
+   opt_key   = NULL;
+   opt_value = NULL;
+   return failures != 0;
+}
+
 /* A netplay state with core-presented pictures queued, netstate <core>
  * <cue> as ff7battle: a state saved in netplay's context, frames run on
  * and a second saved; then the first loaded, the same frames run again
@@ -7191,6 +7334,8 @@ int main(int argc, char **argv)
       r = netstate_mode(argv[2], argv[3]);
    else if (argc == 4 && !strcmp(argv[1], "ff7real"))
       r = ff7_real_mode(argv[2], argv[3]);
+   else if (argc == 4 && !strcmp(argv[1], "ff7early"))
+      r = ff7_early_mode(argv[2], argv[3]);
    else if (argc >= 3 && !strcmp(argv[1], "picture-files"))
       return picture_files(argc - 2, argv + 2);
    else
@@ -7206,6 +7351,7 @@ int main(int argc, char **argv)
             " | cheats <core> <dynarec> | fpstype | ff7choco <core> <cue>"
             " | ff7battle <core> <cue>", argv[0]);
       printf(" | netstate <core> <cue> | ff7real <core> <cue>"
+            " | ff7early <core> <cue>"
             " | picture-files <blank:what:lead:picture>...\n");
       return 2;
    }

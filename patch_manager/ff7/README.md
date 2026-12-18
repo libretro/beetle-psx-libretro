@@ -370,6 +370,10 @@ left as it was.
   display. A savestate made with a hardware renderer, and every netplay
   state, has the slots without their pixels. A slot a savestate could not bring back shows the picture
   shown last (a hold of at most n-1 presents, once after a load).
+- A SHOW can ask for a hold (bits 24..27 of its present's word): for so
+  many presents after its own the slot's picture is shown where none is
+  scheduled, the newest such slot's. Chosen where the present's picture
+  is (`pm_pic_select`), so for every renderer; saved with the slot.
 - Cost (software renderer, measured on the overlay commit): at 8x, three
   pictures cost about 8.7 ms against 16.2 ms before the overlay; at 1x the
   three cost about 1 ms (verified).
@@ -1079,9 +1083,12 @@ mode 2:
    present flip + k;
 3. it puts the registers back and returns to the game's return address
    0x800a2984 (set in the word below `$sp`).
-A tick's in-betweens add no latency to the game's own pictures: the game's
-own picture of the tick is shown at its own present, and the in-betweens
-come before it.
+The pictures are early (5.5): the tick's own picture is made here too,
+in step 1, and shown at the tick's flip, where the game shows the tick
+before's; the in-betweens are for the presents before that flip (flip - N
++ k), not after it. Without the library's queue found (5.5) the
+in-betweens are for flip + k and the tick's own picture is the game's, a
+tick later, as it was.
 
 While building, the ModelDraw hook and the LoadImage hook are rewritten:
 the entry words in patch memory are `j ModelDraw` and `j LoadImage` normally
@@ -1090,7 +1097,7 @@ are `j ff_model` and `jr $ra; move $v0,$zero` (fb_hooks) so models are drawn
 with interpolated bones and uploads are skipped.
 
 Pictures are 368 x 240 (FB_PIC_W 368) at x 0, y 0 or 232, in the slot of
-the present each is for, `(flip + k) & 7` (2.5).
+the present each is for, its low three bits (2.5).
 
 ### 5.2 Cut limits (ff_build.c)
 
@@ -1136,6 +1143,73 @@ value.
 - Savestates: save/load mid-run identical at 59.83 and 120 on both CPU
   cores (40 of 40 with the GPU thread off; with it on 28..35 of 40 until
   b7ff2f27, 9.3).
+
+### 5.5 Early pictures
+
+The game draws tick t's picture after flip t and shows it from flip t+1:
+two fields after the logic that made the state. The builder has the state
+at the end of tick t's logic, so it makes the tick's own picture there and
+has the core show it at flip t, and the in-betweens (t-1 to t) at the
+presents before it. Every picture is the same picture, two fields sooner
+at 59.83, 60, 90 and the 120s; with the Real type's one-field ticks one
+field sooner (its tick of a field at 60 gets its own picture early and no
+in-between). The game's own drawing of the tick still happens, and is
+what the display shows wherever no picture is scheduled.
+
+- The tick's own picture must be the game's to the pixel. Its drawing is
+  the game's own with its uploads let through (`fb.own`; the in-betweens
+  skip them, as before), begun after the picture's SAVE so that the core
+  puts VRAM back at its SHOW. And the uploads the logic asked for that the
+  library has not done yet are done first (`fb_queued_loads`): the
+  library queues an upload behind the drawing of the picture before,
+  which is still going at the logic's end (in scene 0x75 four entries
+  wait there at every tick), so VRAM does not have the tick's palettes
+  yet. Without them the lamps of scenes that step a palette showed the
+  step before (8 of 14 scenes had pictures that were not the game's).
+- The library's queue: 64 entries of 0x60 bytes (the routine, two
+  arguments, the first's copied words from +12), in at `FA_GPU_Q_IN`, out
+  at the next word. Its address and the address of the routines' table
+  (the upload's is the ninth) are read from the library's own code, by
+  where LoadImage is: `lui/lw` at LoadImage + 0x2c, `lui/addiu` at
+  LoadImage + 0x1c10 (NTSC-U: table pointer 0x80062bf8, queue
+  0x8009ad40). Other instructions there: no early pictures. Checked on
+  the NTSC-U disc only; the others have the same library by the notes'
+  other addresses, their queues not seen.
+- A tick with none before it (the first after a scene change, a menu, a
+  gap) makes no early picture: its flip is not known well enough, and a
+  picture a field early would be followed by the display's own, a tick
+  behind.
+- The tick's own picture is held (the SHOW's bits 24..27, 2.5) for the
+  presents of one tick less one: if the next tick's pictures come late
+  (the game longer at a tick) the display's own would be a tick behind
+  it. A stall longer than that shows the display's own, one tick back,
+  until the next tick's pictures.
+- Where the loop is left (scene change, battle, menu) the game presents
+  the last tick's picture at its flip itself; before this the picture
+  after it was an in-between from before it, a step back of one present
+  at every scene's exit at 60, which is gone. At a battle's start the
+  game's own swirl shows its two buffers, the newer first: that step
+  back is the game's and is there with FPS Unlock off.
+- Measured: 21 scenes (walked, stood in) at 60, 90 and 120 on lightrec:
+  the pictures are the tree before's, each 2, 3 and 4 presents sooner,
+  but the first two after the state's load; two movie-backed scenes,
+  where nothing is built, as before. A run with a scene's exit, the
+  menu opened and closed and a walk begun again, at 60, 90 and 120 and
+  with the Real type (lightrec): no picture of the game's shown after a
+  later one. The Real
+  type at 60 and 120: one field sooner, the same pictures. With PGXP
+  (memory only) and 2x on the software renderer the same. A state saved
+  mid-walk and loaded, in the run and in another: the same pictures.
+  First new picture after the pad at 120, walking: present 3 with the
+  type Interpolated (7 before), 1 with Real (3 before).
+- Cost: the tick's own picture is one more drawn each tick. Interpreter,
+  software renderer at 1x, walking: 40.9 M host instructions a run
+  against 35.2 M at 60 (+16 %), 30.1 M against 27.2 M at 120 (+11 %).
+  The game's own drawing of the tick, now seldom shown, is still done.
+- Not done: the world map's builder and the minigames' (their own code;
+  the world map's pipeline is the same). Not run: a hardware renderer on
+  a real GPU (lavapipe only, as all of the pictures), the three other
+  discs.
 
 ## 6. Battle group
 
@@ -2247,6 +2321,7 @@ Interpolated.
 | Item | Status |
 |------|--------|
 | Movie-backed field scenes stay at the game's pictures | by design |
+| Field pictures two fields late (the game's own pipeline) | gone on the field: early pictures (5.5); the world map and the minigames not done |
 | Field background flip-book animation stays at the game's rate | decision |
 | Whole-pixel limit of 2D tiles (scroll stepped mid-tick, clouds) | limit |
 | World map black sky of the old tree | gone on the NTSC-U disc: 6 pictures in a row at 120, the in-betweens with them, show the sky (the PAL check was at a place with no sky in view) |

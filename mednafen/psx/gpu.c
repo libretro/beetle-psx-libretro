@@ -347,6 +347,8 @@ typedef struct pm_pic_slot
    uint16_t w, h;
    uint8_t  valid;
    uint8_t  lost;
+   uint8_t  hold;       /* presents after its own it is shown at too, where
+                         * none is scheduled */
 } pm_pic_slot_t;
 
 /* A line scanned out in the frame so far */
@@ -3195,6 +3197,26 @@ static void pm_pic_select(void)
       }
       break;
    }
+   if (i == PM_PIC_SLOTS)
+   {
+      /* none scheduled: the newest of the slots held this long */
+      uint32_t best = 0;
+      const pm_pic_slot_t *held = NULL;
+      for (i = 0; i < PM_PIC_SLOTS; i++)
+      {
+         const pm_pic_slot_t *s = &pm_pic.slot[i];
+         const uint32_t gone    = (pm_pic.counter - s->present) & 0xFFFFFF;
+         if (!s->valid || s->lost || !gone || gone > s->hold)
+            continue;
+         if (!held || gone < best)
+         {
+            held = s;
+            best = gone;
+         }
+      }
+      if (held)
+         pm_pic.cur = pm_pic_find(held->gen);
+   }
    if (pm_pic.cur != was && pm_pic.open)
       pm_pic.late = true;
 }
@@ -3498,6 +3520,7 @@ void GPU_Picture(uint32_t address)
          if (pm_pic.slot[slot].valid)
          {
             pm_pic.slot[slot].present = w3 & 0xFFFFFF;
+            pm_pic.slot[slot].hold    = (w3 >> 24) & 15;
             /* a present gone by never comes */
             res = ((w3 - pm_pic.counter) & 0xFFFFFF) < 0x800000;
          }
@@ -3614,7 +3637,7 @@ int GPU_PictureStateAction(StateMem *sm, int load, int data_only, bool pixels,
 
          gen_lo[i]  = numbers ? (uint32_t)s->gen : 0;
          gen_hi[i]  = numbers ? (uint32_t)(s->gen >> 32) : 0;
-         present[i] = s->present;
+         present[i] = s->present | ((uint32_t)s->hold << 24);
          wh[i]      = s->w | ((uint32_t)s->h << 16);
          flags[i]   = s->valid | ((e || !numbers) ? 0u : 2u);
          at[i]      = ~0u;
@@ -3686,6 +3709,7 @@ int GPU_PictureStateAction(StateMem *sm, int load, int data_only, bool pixels,
       if (!s->gen && (flags[i] & 1))
          s->gen  = pm_pic_kept_find(pm_pic.counter, i, present[i], wh[i]);
       s->present = present[i] & 0xFFFFFF;
+      s->hold    = (present[i] >> 24) & 15;
       s->w       = (uint16_t)wh[i];
       s->h       = (uint16_t)(wh[i] >> 16);
       s->valid   = flags[i] & 1;

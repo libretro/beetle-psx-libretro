@@ -6,7 +6,9 @@
  * wait: state t's picture is drawn after flip t and shown from flip t+1,
  * so the presents between flip t and flip t+1 are the ones between state
  * t-1 and state t, and both are known at the end of tick t's logic, before
- * flip t. Nothing here adds latency to the game's own pictures.
+ * flip t. The tick's own picture is made here as well and shown at flip
+ * t, a tick sooner than the game's, with the ones between before it
+ * (README 5.5, "early"): the same pictures, two fields sooner.
  *
  * At the end of the logic (ff_fps.S, ff_logic: after the logic's last
  * routine, 0x800a8304, returns) the game's memory is the tick's state with
@@ -26,7 +28,9 @@
  * words below it they did not write, which must be the game's own each
  * time. The game's memory and the GPU's drawing settings are as they were
  * when this returns; VRAM is not written (the drawing's texture uploads,
- * which the game's own drawing makes after this, are skipped here).
+ * which the game's own drawing makes after this, are skipped for the
+ * pictures between and made inside the tick's own picture, whose end puts
+ * VRAM back).
  *
  * Test builds: FF_PIC_EMULATE answers the picture port in patch memory on
  * a core without it (FB_PICS: the pictures; fb.vram_changed: builds that
@@ -70,6 +74,7 @@ u32 rl_next_mine(void);
 #define PutDrawEnv(a)        GAME(FA_PUTDRAWENV, a, 0, 0, 0)
 #define DrawOTag(a)          GAME(FA_DRAWOTAG, a, 0, 0, 0)
 #define ClearImage(a, r, g, b) GAME(FA_CLEARIMAGE, a, r, g, b)
+#define LoadImage(a, b)        GAME(FA_LOADIMAGE, a, b, 0, 0)
 #define BgDraw(f)            GAME(FA_F_BGDRAW, f, 0, 0, 0)
 #define ModelsDraw(f)        GAME(FA_F_MODELSDRAW, f, 0, 0, 0)
 #define FieldDraw1()         GAME(FA_F_DRAW1, 0, 0, 0, 0)
@@ -177,6 +182,14 @@ struct ff_build
    u32 refused;      /* SAVEs the core refused (no slots: no in-betweens) */
    u32 show_failed;  /* SHOWs the core did not do */
    u32 shown[4];  /* the test bench: the present each picture is for */
+   u32 n_tick;    /* the presents of the tick being built */
+   u32 early;     /* its pictures are for the presents up to its flip */
+   u32 queue;     /* the library's queue, and where its routine for an
+                   * upload is kept; 0 not found */
+   u32 queue_fn;
+   u32 own;       /* the tick's own picture is being drawn */
+   u32 q_out, q_in; /* the library's queue as the logic left it */
+   u32 q_loads;     /* uploads of it done for a tick's own picture */
    u32 vram_changed; /* builds that left VRAM changed */
    u32 check;        /* FB_CHECK: the core's CHECK answer, the last build's:
                       * pictures that left VRAM changed | refused << 16 */
@@ -331,9 +344,14 @@ static u32 fb_flip_present(u32 fields)
 }
 
 /* Picture k's slot: the one of the present it is for (ff_between.h) */
+/* The present picture k of a tick of n is for. Early (fb.early): the
+ * tick's own picture, k = n, at the tick's flip and the ones between
+ * before it; otherwise the ones between after the flip, and the tick's
+ * own the game's, a tick later */
+#define FB_AT(k) ((fb.flip + (k) - (fb.early ? fb.n_tick : 0u)) & 0xffffffu)
 static u32 fb_slot(u32 k)
 {
-   return FF_SLOT(fb.flip, k);
+   return FB_AT(k) & 7u;
 }
 
 /* Picture k is drawn into the drawing area of env from here on; the
@@ -349,12 +367,15 @@ static u32 ff_pic_begin(u32 k, u32 env)
    return fb_req(PIC_SAVE, fb_slot(k), 0, y, FB_PIC_W, 240, 0);
 }
 
-/* Picture k is done: shown k presents after the game's flip */
+/* Picture k is done, for its present. The tick's own is held to the next
+ * tick's first, should that tick's pictures come late or not at all (a
+ * tick the game is longer at, the loop left): the display's own is a tick
+ * behind it until then */
 static void ff_pic_end(u32 k, u32 env)
 {
    (void)env;
    if (!fb_req(PIC_SHOW, fb_slot(k), 0, fb.pic_y, FB_PIC_W, 240,
-            (fb.flip + k) & 0xffffffu))
+            FB_AT(k) | (fb.own ? (fb.n_tick - 1u) << 24 : 0u)))
       fb.show_failed++;
 }
 
@@ -434,9 +455,10 @@ void ff_model(void);
 #define FB_J(a) (0x08000000u | (((u32)(a) & 0x0FFFFFFFu) >> 2))
 static void fb_hooks(int on)
 {
+   int loads = on && !fb.own;
    ff_entry_model[0] = on ? FB_J(ff_model) : FB_J(FA_F_MODELDRAW);
-   ff_entry_load[0]  = on ? 0x03E00008u : FB_J(FA_LOADIMAGE); /* jr $ra */
-   ff_entry_load[1]  = on ? 0x00001021u : 0u;                /* move $v0, $zero */
+   ff_entry_load[0]  = loads ? 0x03E00008u : FB_J(FA_LOADIMAGE); /* jr $ra */
+   ff_entry_load[1]  = loads ? 0x00001021u : 0u;             /* move $v0, $zero */
 }
 
 /* ---- ModelDraw's sites while a drawing here runs (ff_fps.S, ff_model):
@@ -579,7 +601,9 @@ static void fb_draw(u32 f)
 static u32 fb_present(u32 i, u32 k)
 {
    u32 f = FRAME(i);
-   if (!ff_pic_begin(k, DRAWENV(i)))
+   if (fb.own)
+      ;   /* begun before the drawing, for its uploads */
+   else if (!ff_pic_begin(k, DRAWENV(i)))
    {
       fb.refused++;
       return 0;
@@ -673,6 +697,50 @@ static void fb_queue_hide(void)
    GPU_QUEUE_OUT = GPU_QUEUE_IN;
 }
 
+/* The uploads the logic asked for that the library still has in its
+ * queue (behind the drawing of the picture before): done here, into the
+ * tick's own picture, as the game's lane will do them before it draws the
+ * tick. An entry is 0x60 bytes: the routine, its two arguments (the
+ * first the rectangle, copied into the entry), 64 of them */
+/* Where the library keeps them is read from its own code, the same
+ * library on every disc: LoadImage loads the address of its routines'
+ * table (lui, lw at +0x2c), and the routine that adds an entry forms the
+ * address of an entry's copied words (lui, addiu at LoadImage + 0x1c10,
+ * 12 into the first entry). Not found: no early pictures */
+static u32 fb_addr(u32 at, u32 op)
+{
+   const volatile u32 *w = (const volatile u32 *)at;
+   if ((w[0] >> 16) != (0x3c00u | (op & 0x1fu))
+         || (w[1] >> 16) != (op >> 5))
+      return 0;
+   return (w[0] << 16) + (u32)(s32)(short)w[1];
+}
+
+static u32 fb_queue_find(void)
+{
+   /* lui $v0 / lw $v0, n($v0); lui $v1 / addiu $v1, $v1, n */
+   fb.queue_fn = fb_addr(FA_LOADIMAGE + 0x2cu, 2u | 0x8c42u << 5);
+   fb.queue    = fb_addr(FA_LOADIMAGE + 0x1c10u, 3u | 0x2463u << 5);
+   if (!fb.queue_fn || !fb.queue)
+      return 0;
+   fb.queue -= 12u;
+   return 1;
+}
+
+static void fb_queued_loads(void)
+{
+   u32 e = fb.q_out & 63u, end = fb.q_in & 63u, k;
+   u32 fn = *(const volatile u32 *)(*(const volatile u32 *)fb.queue_fn + 32u);
+   for (k = 0; e != end && k < 64; k++, e = (e + 1) & 63u)
+   {
+      const volatile u32 *q = (const volatile u32 *)(fb.queue + e * 0x60u);
+      if (q[0] != fn)
+         continue;
+      LoadImage(q[1], q[2]);
+      fb.q_loads++;
+   }
+}
+
 #ifdef FB_PROBE
 /* From ff_fps.S at every logic end, before anything else (no section: it
  * only reads): the field count, the line count, a digest of the RAM */
@@ -700,7 +768,7 @@ void ff_probe(void)
  * 2, on patch memory's stack */
 void ff_build(void)
 {
-   u32 i = BUF_INDEX & 1, n = ff[0], k;
+   u32 i = BUF_INDEX & 1, n = ff[0], k, fields;
    s32 v = VCOUNT;
 #ifdef FF_PIC_EMULATE
    u32 vram;
@@ -723,19 +791,47 @@ void ff_build(void)
 #ifdef FF_PIC_EMULATE
    vram = fb_vram_hash();
 #endif
-   /* the Real type's ticks (ff_real.c) are a field: this one's wait, and
-    * the next one's, which is how long this tick's pictures have */
-   fb.flip = fb_flip_present(rl_tick_mine() ? 1 : 2);
-   if (rl_next_mine())
+   /* the Real type's ticks (ff_real.c) are a field. Early, a tick's
+    * pictures are for the presents of its own wait; otherwise for the
+    * next tick's, which is how long they have */
+   fields = rl_tick_mine() ? 1 : 2;
+   fb.flip = fb_flip_present(fields);
+   fb.early = fb_queue_find();
+   if (fb.early)
+      n = n * fields / 2;
+   else if (rl_next_mine())
       n /= 2;
 #ifdef FB_CHECK
    /* test: the core compares all of VRAM before and after each picture */
    fb.check = fb_req(PIC_CHECK, 0, 1, 0, 0, 0, 0);
 #endif
    fb_estate_keep();
+   fb.q_out = GPU_QUEUE_OUT;
+   fb.q_in  = GPU_QUEUE_IN;
    fb_queue_hide();
    fb.cur ^= 1;
+   fb.n_tick = n;
+   fb.own = 0;
+   /* the tick's own picture, for its flip: the drawing that keeps the
+    * tick's state is the game's own with its uploads (the ones the
+    * library has yet to do first), into the picture, which puts VRAM
+    * back. Not on a tick with none before it, whose flip is not known */
+   if (fb.early && fb.have_prev && fb.flip && n >= 1)
+   {
+      if (ff_pic_begin(n, DRAWENV(i)))
+      {
+         fb.own = 1;
+         fb_queued_loads();
+      }
+      else
+         fb.refused++;
+   }
    fb_keep(i);
+   if (fb.own)
+   {
+      fb_present(i, n);
+      fb.own = 0;
+   }
 #ifdef FF_PIC_EMULATE
    /* the test bench: the tick's own picture too, to compare with the
     * game's (the drawing done here must be the game's to the pixel) */
