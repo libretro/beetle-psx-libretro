@@ -1315,7 +1315,51 @@ what the display shows wherever no picture is scheduled.
   scene a field sooner. By the clock the run is +4 % at 60 and +50 % at
   120 on the tree before, which built nothing there (8.5's figures for
   the pictures between are what the drawing again costs).
-- Not done: the battle.
+- The battle (`bt_build.c`). The builder already runs at the start of
+  the frame's wait, with frame k and frame k-1 known, and the game shows
+  frame k-1 at the flip after that wait and frame k a frame later. Early:
+  frame k's own picture, its chain as built with the tables linked,
+  drawn as the callback will draw it, for the flip, held over the
+  frame's presents; the pictures between frame k-1 and frame k for the
+  presents from the flip before to this one (their number that
+  interval's). The own picture is made first: without it the game shows
+  frame k-1 at the flip, and no picture between may have gone before
+  that; a cut, a frame with none before it or no room for the draws
+  again has the own picture alone. The battle's frame is long in the
+  building, so the first present after the flip before has often gone
+  by when the wait begins: `less` is here a count, the presents all of a
+  frame's pictures are put later, the most a frame has needed since the
+  last frame with none before it. Measured in the formation the lanes
+  use, a command given and a target picked, 420 fields, the 3D's rows
+  hashed at every present: at 60 every 3D frame of the game's 3 fields
+  sooner on the interpreter (95 of 96) and 4 on lightrec; at 120 5
+  presents and 6, against the tree before; no frame after a newer one;
+  418 and 834 different pictures in 420 and 840 presents. By the clock
+  the run is the tree before's.
+- The hands over the battle's 3D. The hand that points at a target is
+  not the frame's: every field the callback draws it on the buffer on
+  show, from a list of its own (two tables of two entries at 0x800F508C,
+  the index at 0x800F1994 on the American disc), in three steps under
+  drawing environments of their own: what was under the last hand put
+  back from a place off screen, what is under this one kept there, the
+  hand. A picture covers the 3D's rows, so the tree before showed the
+  hand only at the presents that had no picture: one in four at 60, one
+  in eight at 120. Now every picture has the hands in it, drawn after
+  the chain from that list's packets: a sprite under an environment as
+  wide as the 3D (not a hand's rectangle, not the place off screen),
+  written to the GPU as words, not as the list (its last node is one the
+  3D's chain links elsewhere). The list's place is read from the
+  callback's code where it clears the table (`bt_hand_find`); where
+  that is not found the battle has the schedule from before early and
+  the game's own picture at the flip. Limit: the hand in a picture is
+  the one of the field the pictures were made in, once a frame, so after
+  the pad it moves 1 to 4 fields later than the game's own, which moves
+  the field after (pressed at four fields in turn: the game 51, 52, 53,
+  54, the pictures 52, 56, 56, 56 at 60). Chosen over showing the
+  game's own pictures while a hand is up (the 3D a frame back each time
+  one comes, 15 Hz while it stays) by the council, three to none. To
+  have it the field after, the hand would have to be drawn on the
+  pictures each field by the core.
   Not run: a hardware renderer on a real GPU (lavapipe only, as all of
   the pictures), the three other discs.
 - The world map's fade out (a place walked into) at the 120s on the
@@ -2447,7 +2491,7 @@ Interpolated.
 | Item | Status |
 |------|--------|
 | Movie-backed field scenes stay at the game's pictures | by design |
-| Field, world map, G-bike and submarine pictures two fields late, the coaster's one (the game's own pipeline) | gone: early pictures (5.5), the chocobo race, the snowboard and Fort Condor (a field there) too; the battle not done |
+| Field, world map, G-bike and submarine pictures two fields late, the coaster's one (the game's own pipeline) | gone: early pictures (5.5), the chocobo race, the snowboard and Fort Condor (a field there) and the battle (three fields or four of its five) too |
 | Field background flip-book animation stays at the game's rate | decision |
 | Whole-pixel limit of 2D tiles (scroll stepped mid-tick, clouds) | limit |
 | World map black sky of the old tree | gone on the NTSC-U disc: 6 pictures in a row at 120, the in-betweens with them, show the sky (the PAL check was at a place with no sky in view) |
@@ -2456,6 +2500,8 @@ Interpolated.
 | Battle host cost 3 to 6.6x stock | 3.2x stock a field (first battle at 120, lightrec: 52.9 M host instructions against 16.5 M); what is left is drawing the extra pictures (the span rasteriser, the GTE, the redraws' code) |
 | Lightrec residue (kernel/exception area, sound driver blocks) in several lanes | known |
 | GL and Vulkan picture paths run on lavapipe only, not on real GPUs | open |
+| Battle: the hand that points at a target seen at one present in four at 60 (the pictures covered it) | gone: in every picture (5.5) |
+| Battle: that hand follows the pad 1 to 4 fields later than the game's own | limit (5.5): it is the one of the field the frame's pictures were made in |
 | 480i LineSkipTest reads the scan's field (inexact at 3/2, 2/1) | gone: drawing skips the rows of the console's own field (`GPU_DrawField`); the stock lane draws in 480i at every setting |
 | Ability sweep incomplete (283 abilities, 1000 formations) | done on 2026-12-16 (6.3) |
 | Real mode | the field and the NTSC-U world map: logic at 60 at every setting but 90, pictures between at the 120s (13.5, 13.6); the other discs' world maps, the battle, the minigames, 90 and logic faster than the fields not done |

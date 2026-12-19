@@ -8,8 +8,12 @@
  * other struct and shows the area frame k-1 was drawn into. So frame k-1
  * is on show from the field after frame k's wait until the field after
  * frame k+1's, and the presents between are the ones between frame k-1
- * and frame k, both of which are known when frame k's wait ends. Nothing
- * here adds latency to the game's own pictures.
+ * and frame k, both of which are known when frame k's wait begins. The
+ * pictures are early (README 5.5): the ones between frame k-1 and frame k
+ * for the presents before frame k's flip, where the game has frame k-2 on
+ * show, and frame k's own picture, its chain as built, for the flip
+ * itself, where the game shows frame k-1: every 3D picture a frame of
+ * the battle's sooner.
  *
  * During the build the draws that are pure drawing are recorded as the
  * game makes them (bt_fps.S, bt_hook): the stage, every actor's skeleton
@@ -31,7 +35,7 @@
  *    pool is handed out in order, so they lie past the draw's), before the
  *    rest. The chain is the frame's own but for those draws;
  *  - the chain is drawn as the callback would draw it, into a picture slot,
- *    shown j presents after the flip. The rows below the 3D area are the
+ *    for its present. The rows below the 3D area are the
  *    menu's, which the callback draws on show every field: the slot does
  *    not cover them.
  * A draw whose inputs are those of frame k-1 is not run again: its own
@@ -104,7 +108,7 @@ typedef unsigned char u8;
 #define BT_CUT_XY    96
 #define BT_SLOTS     16u
 #define BT_PIC_W     368u
-#define BT_MAGIC     0x42544232u   /* "BTB2" */
+#define BT_MAGIC     0x42544233u   /* "BTB3" */
 #define BT_CUT_TR    1024          /* a place moved further: the new one */
 #define BT_CUT_CAM   4096          /* the camera moved further: a cut */
 #define BT_CUT_ROT   1024          /* a camera element turned further */
@@ -190,6 +194,13 @@ struct bt_state
    u32 alt;            /* where the pictures' packets go: 0 past frame k's */
    u32 cuts, builds, pictures, refused, show_failed, no_room, no_slot, no_prev,
        mismatch, edits_full, nodes, last_n, last_flip, alts;
+   u32 late;           /* pictures between left out: their present gone by */
+   u32 less;           /* the frame's pictures so many presents later
+                        * (README 5.5) */
+   u32 own_failed;
+   /* the callback's list of the hands over the 3D (bt_hand_find): the
+    * word of its index, its two tables; 0 not looked for, 1 not found */
+   u32 hand_idx, hand_tab, hands;
    struct bt_rec rec[3];   /* frames k-2, k-1 and k (rec[cur]) */
    /* PATCH_MANAGER_CHAIN_PORT's request and the draws' bounds bt_splice
     * gives it */
@@ -1239,6 +1250,8 @@ static u32 bt_same(const struct bt_rec *rp, const struct bt_rec *rk,
    return 1;
 }
 
+static void bt_hand(void);
+
 static u32 bt_between(const struct bt_rec *rpp, const struct bt_rec *rp,
       const struct bt_rec *rk, u32 f, u32 slot, u32 present, u32 klo, u32 khi)
 {
@@ -1309,6 +1322,7 @@ static u32 bt_between(const struct bt_rec *rpp, const struct bt_rec *rp,
       bt_fill(s);
    }
    bt_dma(b + B_HEAD);
+   bt_hand();
    if (!bt_req(PIC_SHOW, slot, x, y, w, h, present))
    {
       bt.show_failed++;
@@ -1320,12 +1334,109 @@ static u32 bt_between(const struct bt_rec *rpp, const struct bt_rec *rp,
    return 1;
 }
 
-/* ---- from bt_fps.S at the end of the frame's wait, in a section opened
+/* The hands that point at a target lie over the 3D, and are not the
+ * frame's: every field the callback draws them on the buffer on show
+ * from a list of its own (two tables of two entries, one a field), each
+ * hand as three steps under drawing environments of their own: what was
+ * under the last one put back, what is under this one kept, the hand. A
+ * picture covers the 3D's rows, so it has to have the hands in it: the
+ * last field's, drawn from that list's packets where the environment is
+ * the buffer's (as wide as the 3D, not a hand's rectangle). The list's
+ * place is read from the callback's code, where it clears the table:
+ * li a1, 2 / lui a0 / lw a0 (the index) / lui s1 / addiu s1 (the tables)
+ * / sll a0, a0, 4. Not found: no early pictures (bt_build_frame). */
+static void bt_hand_find(void)
+{
+   const volatile u32 *c = (const volatile u32 *)FA_B_WAIT_RET;
+   u32 i;
+   bt.hand_idx = 1;
+   for (i = 0; i < 0x200u; i++)
+      if (c[i] == 0x34050002u && (c[i + 1] >> 16) == 0x3c04u
+            && (c[i + 2] >> 16) == 0x8c84u && (c[i + 3] >> 16) == 0x3c11u
+            && (c[i + 4] >> 16) == 0x2631u && c[i + 5] == 0x00042100u)
+      {
+         bt.hand_idx = (c[i + 1] << 16) + (u32)(s32)(s16)c[i + 2];
+         bt.hand_tab = (c[i + 3] << 16) + (u32)(s32)(s16)c[i + 4];
+         return;
+      }
+}
+
+static void bt_hand(void)
+{
+   u32 a, k, j, wide = 0;
+   if (bt.hand_idx < 2)
+      return;
+   a = bt.hand_tab + (*(const volatile u32 *)bt.hand_idx & 1u) * 16u;
+   for (k = 0; k < 48; k++)
+   {
+      u32 v = *(const volatile u32 *)a, len = v >> 24;
+      const volatile u32 *w = (const volatile u32 *)(a + 4);
+      if (len >= 5 && len <= 6 && (w[0] >> 24) == 0xe3u)
+      {
+         /* a drawing environment: the buffer's if its clip is as wide as
+          * the 3D */
+         u32 x0 = w[0] & 0x3ffu, x1 = w[1] & 0x3ffu;
+         wide = (w[1] >> 24) == 0xe4u && x1 - x0 >= 255u;
+         for (j = 0; wide && j < len; j++)
+            if ((w[j] >> 24) >= 0xe1u && (w[j] >> 24) <= 0xe5u)
+               GP0 = w[j];
+      }
+      else if (wide && len >= 3 && len <= 4 && (w[0] >> 26) == 0x19u)
+      {
+         /* a sprite under it: a hand */
+         for (j = 0; j < len; j++)
+            GP0 = w[j];
+         bt.hands++;
+      }
+      a = 0x80000000u | (v & 0xffffffu);
+      /* the list's packets are the callback's own, beside its tables */
+      if (a < bt.hand_tab || a >= bt.hand_tab + 0x1000u)
+         break;
+   }
+}
+
+/* Frame k's own picture: its chain as built, the tables linked, drawn as
+ * the callback will draw it after the flip */
+static u32 bt_own(const struct bt_rec *rk, u32 slot, u32 present, u32 hold)
+{
+   u32 b = rk->ptr, s = b == B_S0 ? B_S0 + B_SSIZE : B_S0;
+   u32 x, y, w, h;
+   const volatile s16 *disp = (const volatile s16 *)(b + B_DISP);
+   const volatile s16 *clip = (const volatile s16 *)s;
+
+   x = (u32)disp[0];
+   y = (u32)disp[1];
+   w = (u32)disp[2] < BT_PIC_W ? BT_PIC_W : (u32)disp[2];
+   h = (u32)(clip[1] + clip[3] - disp[1]);
+   if (h > (u32)disp[3])
+      h = (u32)disp[3];
+   if (!bt_req(PIC_SAVE, slot, x, y, w, h, 0))
+   {
+      bt.refused++;
+      return 0;
+   }
+   bt_drawenv(s);
+   if (!B_NOCLEAR)
+      bt_fill(s);
+   bt_dma(b + B_HEAD);
+   bt_hand();
+   if (!bt_req(PIC_SHOW, slot, x, y, w, h, present | hold << 24))
+   {
+      bt.show_failed++;
+      return 0;
+   }
+   bt.slot_used |= 1u << slot;
+   bt.slot_present[slot] = (present + hold) & 0xffffffu;
+   bt.pictures++;
+   return 1;
+}
+
+/* ---- from bt_fps.S at the start of the frame's wait, in a section opened
  * with 2, on patch memory's stack */
 static void bt_build_frame(void)
 {
    const struct bt_rec *rk, *rp, *rpp;
-   u32 r, p, np, nf, n, flip, base, j, len, klo, khi, b;
+   u32 r, p, np, nf, n, flip, base, j, len, klo, khi, b, ni, shift, drawn = 0;
    s32 v = VCOUNT;
 
    rk = &bt.rec[bt.cur];
@@ -1371,9 +1482,70 @@ static void bt_build_frame(void)
          until = v + 1;
       flip = (bt.present_base + FF_PRESENT_AT(until + 1, np, nf)) & 0xffffffu;
    }
+   ni = (flip - bt.last_flip) & 0xffffffu;
    bt.last_flip = flip;
-   if (!rp)
+   /* the game's lane still drawing (the vertical blank callback can start
+    * its menu list after the wait's DrawSync): no pictures this frame,
+    * nothing of free work can wait for it */
+   if ((D2_CHCR & 0x01000000u) || !(GPUSTAT & 0x04000000u))
+   {
+      bt.gpu_busy++;
       return;
+   }
+   /* Early (README 5.5): frame k-1 is on show from the flip before (its
+    * own picture, or the game's at this flip), so the pictures between
+    * it and frame k are for the ni - 1 presents from the flip before to
+    * this one, and frame k's own for the flip, held over the presents of
+    * its fields. Where the frame is built too late for the first of
+    * them, all are as many presents later as that takes from then on,
+    * evenly (the battle's frame is long in the building: a field and
+    * more of its four) */
+   if (!bt.hand_idx)
+      bt_hand_find();
+   if (!rp)
+      bt.less = 0;
+   if (!rp || ni < 2 || ni > 15 || bt.hand_idx < 2)
+      ni = n;
+   {
+      u32 gone = (p - (flip + 1 - ni)) & 0xffffffu;
+      if (gone < 0x800000u && gone > bt.less)
+         bt.less = gone;
+      if (bt.less > ni - 1)
+         bt.less = ni - 1;
+   }
+   shift = ni - bt.less;
+   /* the hands' list not found (bt_hand_find): the pictures between
+    * after the flip, as before early, and the game's own at it */
+   if (bt.hand_idx < 2)
+      shift = 0;
+   bt.gsp = bt.wsp;
+   bt_estate_keep();
+   GPU_QUEUE_OUT = GPU_QUEUE_IN;
+   /* frame k's own picture first: without it the game shows frame k-1
+    * at the flip, and no picture between may have gone before that */
+   if (bt.hand_idx >= 2)
+   {
+      s32 slot = bt_slot(p);
+      u32 ok = 0;
+      if (slot >= 0)
+      {
+         bt_link();
+         ok = bt_own(rk, (u32)slot, (flip + ni - shift) & 0xffffffu,
+               n - 1 > 15 ? 15 : n - 1);
+      }
+      else
+         bt.no_slot++;
+      BT_RESTORE();
+      GPU_QUEUE_OUT = GPU_QUEUE_IN;
+      bt.gsp = bt.wsp;
+      if (!ok)
+      {
+         bt.own_failed++;
+         goto out;
+      }
+   }
+   if (!rp)
+      goto out;
 
    klo = (B_IDX ? B_POOL1 : B_POOL0) & 0xffffffu;
    khi = B_POOLP & 0xffffffu;
@@ -1391,31 +1563,20 @@ static void bt_build_frame(void)
          if (need + need / 4 + 0x400u > BT_ALT_END - BT_ALT)
          {
             bt.no_room++;
-            return;
+            goto out;
          }
          bt.alt = BT_ALT;
          bt.alts++;
       }
    }
-   /* the game's lane still drawing (the vertical blank callback can start
-    * its menu list after the wait's DrawSync): no pictures this frame,
-    * nothing of free work can wait for it */
-   if ((D2_CHCR & 0x01000000u) || !(GPUSTAT & 0x04000000u))
-   {
-      bt.gpu_busy++;
-      return;
-   }
-   /* a cut: the new view comes with frame k, as the game shows it; frame
-    * k-1 is on show until then */
+   /* a cut: the new view comes with frame k's own picture; frame k-1
+    * is on show until then */
    if (bt_cut(rp->cam, rk->cam))
    {
       bt.cuts++;
-      return;
+      goto out;
    }
    bt.builds++;
-   bt.gsp = bt.wsp;
-   bt_estate_keep();
-   GPU_QUEUE_OUT = GPU_QUEUE_IN;
    {
       u32 i;
       for (i = 0; i < rk->ndraws; i++)
@@ -1470,16 +1631,22 @@ static void bt_build_frame(void)
       bt_pair2(bt.nout[0], bt.out[0], bt.nout[1], bt.out[1]);
    }
    bt_clear(b == B_S0 ? B_S0 + B_SSIZE : B_S0);
-   for (j = 1; j < n; j++)
+   for (j = 1; j < ni; j++)
    {
-      s32 slot = bt_slot(p);
-      u32 f;
+      s32 slot;
+      u32 f, at = (flip + j - shift) & 0xffffffu;
+      if (((at - p) & 0xffffffu) >= 0x800000u)
+      {
+         bt.late++;
+         continue;
+      }
+      slot = bt_slot(p);
       if (slot < 0)
       {
          bt.no_slot++;
          break;
       }
-      if (j > 1)
+      if (drawn)
       {
          BT_RESTORE();
          GPU_QUEUE_OUT = GPU_QUEUE_IN;
@@ -1488,15 +1655,16 @@ static void bt_build_frame(void)
          bt_relink();
          bt_clear(b == B_S0 ? B_S0 + B_SSIZE : B_S0);
       }
-      f = (j << 12) / n;
+      drawn = 1;
+      f = (j << 12) / ni;
 #ifdef BT_TEST_FRAC
       /* the test bench: every picture at one place between the frames */
       f = BT_TEST_FRAC;
 #endif
-      if (!bt_between(rpp, rp, rk, f, (u32)slot, (flip + j) & 0xffffffu, klo,
-               khi))
+      if (!bt_between(rpp, rp, rk, f, (u32)slot, at, klo, khi))
          break;
    }
+out:
    bt_estate_put();
 }
 

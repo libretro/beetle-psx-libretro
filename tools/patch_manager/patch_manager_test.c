@@ -1965,6 +1965,11 @@ static const char *lane_on;
 static uint32_t pic_colour;
 static unsigned long pic_pixels;
 static uint32_t pic_hash;
+/* the rows from a fifth to three fifths of the picture's height (the
+ * battle's 3D, clear of its menu): their hash, and their pixels that
+ * are nearly white */
+static uint32_t pic_mid_hash;
+static unsigned pic_mid_white;
 /* and how many of its pixels are black (each channel below 0x10) */
 static unsigned long pic_black;
 static unsigned long pic_area;
@@ -2184,6 +2189,8 @@ static void RETRO_CALLCONV host_video(const void *d, unsigned w, unsigned h,
    pic_colour = PIC_NONE;
    pic_pixels = 0;
    pic_hash   = 0;
+   pic_mid_hash  = 0;
+   pic_mid_white = 0;
    pic_black  = 0;
    pic_area   = (unsigned long)w * h;
    if (d && w && h)
@@ -2204,6 +2211,12 @@ static void RETRO_CALLCONV host_video(const void *d, unsigned w, unsigned h,
             if (!(px & 0xF0F0F0u))
                pic_black++;
             pic_hash = (pic_hash ^ px) * 16777619u;
+            if (y >= h / 5 && y < h * 3 / 5)
+            {
+               pic_mid_hash = (pic_mid_hash ^ px) * 16777619u;
+               if ((px & 0xF0F0F0u) == 0xF0F0F0u)
+                  pic_mid_white++;
+            }
          }
    }
 }
@@ -7127,7 +7140,8 @@ static int ff7_real_mode(const char *core_path, const char *cue)
  * the submarine, entered by the field's request, in the chocobo race
  * (a bet placed and the race started), and on the roller
  * coaster, the snowboard and in Fort Condor (a unit set and the game
- * started), a field a tick, one field sooner. */
+ * started), a field a tick, one field sooner. In the battle the 3D's
+ * frames three fields sooner or four. */
 enum { FF7_EARLY_FIELDS = 160 };
 
 static void ff7_early_run(struct core *c, const void *state, size_t size,
@@ -7468,6 +7482,100 @@ static int ff7_early_mode(const char *core_path, const char *cue)
       }
       else
          check(0, "a state in the chocobo race");
+   }
+   /* the battle (the field's request, three in the party): a 3D frame
+    * is four fields, and the game shows one five fields after its wait
+    * ends. Its 3D rows (the menu's are drawn every field) are shown
+    * three or four fields sooner at 60, never an older frame after a
+    * newer; and the hand that points at a target, which the game draws
+    * over the 3D every field, is in every picture */
+   if (c.unserialize(first, size))
+   {
+      static uint32_t boff[FF7_EARLY_FIELDS], bon[FF7_EARLY_FIELDS];
+      static unsigned woff[FF7_EARLY_FIELDS], won[FF7_EARLY_FIELDS];
+      unsigned run, j, back = 0, base = 0, hand = ~0u, nohand = 0, last = 0;
+      opt_value   = NULL;
+      opt_updated = true;
+      wr32(ram, 0x9CBDC, (rd32(ram, 0x9CBDC) & 0xFF000000u) | 0x020100u);
+      for (i = 0; i < 200 && rd32(ram, 0x9C560) != 2; i++)
+      {
+         if (rd32(ram, 0x9C560) == 1)
+            wr32(ram, 0x9ABF4, (0x14u << 16) | 0x0200u
+                  | (rd32(ram, 0x9ABF4) & 0xFFu));
+         ff7_run(&c, 60);
+      }
+      check(rd32(ram, 0x9C560) == 2, "the field's request starts the battle");
+      ff7_run(&c, 700);
+      if (c.serialize(state, size))
+      {
+         for (run = 0; run < 2; run++)
+         {
+            if (!c.unserialize(state, size))
+               break;
+            opt_value        = run ? "60" : NULL;
+            pic_opt_key[0]   = OPT_FPS_TYPE;
+            pic_opt_value[0] = "interpolated";
+            opt_updated      = true;
+            ff7_run(&c, 2);
+            for (i = 0; i < FF7_EARLY_FIELDS; i++)
+            {
+               /* the command at the 60th field, the hand from then on */
+               if (i == 60)
+                  host_pad |= 1u << FF7_A;
+               if (i == 64)
+                  host_pad &= ~(1u << FF7_A);
+               c.run();
+               (run ? bon : boff)[i] = pic_mid_hash;
+               (run ? won : woff)[i] = pic_mid_white;
+            }
+            host_pad &= ~(1u << FF7_A);
+            pic_opt_key[0] = NULL;
+         }
+         late = changes = 0;
+         for (i = 12; i < 60; i++)
+            if (boff[i] != boff[i - 1])
+            {
+               changes++;
+               if (bon[i - 3] != boff[i] && bon[i - 4] != boff[i])
+                  late++;
+            }
+         /* the game's frames among the pictures shown, in the game's
+          * order */
+         for (i = 0; i < 60; i++)
+         {
+            for (j = 0; j < 60 && boff[j] != bon[i]; j++)
+               ;
+            if (j < 60)
+            {
+               if (j < last)
+                  back++;
+               last = j;
+            }
+         }
+         for (i = 0; i < 56; i++)
+            if (woff[i] > base)
+               base = woff[i];
+         for (i = 72; i < 100; i++)
+            if (woff[i] < hand)
+               hand = woff[i];
+         for (i = 76; i < 100; i++)
+            if (won[i] < (base + hand) / 2)
+               nohand++;
+         if (getenv("PM_VERBOSE"))
+            printf("  the battle at 60: %u of the game's %u 3D frames not"
+                  " three fields sooner, %u back; white %u without the"
+                  " hand, %u with; %u of 24 pictures without it\n",
+                  late, changes, back, base, hand, nohand);
+         check(changes >= 8, "the battle's 3D frames change");
+         check(late == 0, "in the battle at 60 every 3D frame of the"
+               " game's is shown three fields sooner or four");
+         check(back == 0, "and none after a newer one");
+         check(hand > base + 20, "the hand that points at a target is"
+               " seen in the game's pictures");
+         check(nohand == 0, "and in every picture at 60");
+      }
+      else
+         check(0, "a state in the battle");
    }
    /* the roller coaster (index 5), whose tick is a field: the game shows
     * a tick's picture at the flip after its own, so one field sooner */
