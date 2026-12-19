@@ -7125,7 +7125,7 @@ static int ff7_real_mode(const char *core_path, const char *cue)
  * the tick before's. The same on the world map, on the motorcycle and in
  * the submarine, entered by the field's request, in the chocobo race
  * (a bet placed and the race started), and on the roller
- * coaster, whose tick is one field, one field sooner. */
+ * coaster and the snowboard, a field a tick, one field sooner. */
 enum { FF7_EARLY_FIELDS = 160 };
 
 static void ff7_early_run(struct core *c, const void *state, size_t size,
@@ -7498,6 +7498,43 @@ static int ff7_early_mode(const char *core_path, const char *cue)
       }
       else
          check(0, "a state on the coaster");
+   }
+   /* the snowboard (index 2), ridden down with up held, a field a tick
+    * there: one field sooner, as the coaster */
+   if (c.unserialize(first, size))
+   {
+      opt_value   = NULL;
+      opt_updated = true;
+      for (i = 0; i < 100 && ram[0x9C560] != 8; i++)
+      {
+         if (ram[0x9C560] == 1)
+         {
+            wr32(ram, 0x9ACE4, 2u << 16);
+            wr32(ram, 0x9ABF4, (rd32(ram, 0x9ABF4) & 0xFFFF0000u) | 0x0C00u);
+         }
+         ff7_run(&c, 60);
+      }
+      check(ram[0x9C560] == 8, "the field's request leads to the snowboard");
+      ff7_run(&c, 600);
+      host_pad |= 1u << FF7_UP;
+      ff7_run(&c, 400);
+      host_pad &= ~(1u << FF7_UP);
+      if (c.serialize(state, size))
+      {
+         ff7_early_run(&c, state, size, NULL, 1, FF7_UP, FF7_EARLY_FIELDS,
+               off);
+         ff7_early_run(&c, state, size, "60", 1, FF7_UP, FF7_EARLY_FIELDS,
+               on);
+         late = ff7_early_late(off, on, 1, 1, &changes);
+         if (getenv("PM_VERBOSE"))
+            printf("  the snowboard at 60: %u of the game's %u pictures"
+                  " not a field sooner\n", late, changes);
+         check(changes >= 100, "the snowboard's pictures change");
+         check(late == 0, "on the snowboard at 60 every picture of the"
+               " game's is shown a field sooner");
+      }
+      else
+         check(0, "a state on the snowboard");
    }
    free(first);
    free(state);

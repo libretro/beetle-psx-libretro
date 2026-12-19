@@ -20,8 +20,10 @@
  * presents in the tick's fields): the view and every queued matrix k/P of
  * the way from the tick before's to this tick's, the buffer's table
  * cleared, the same drawing into it by the game's routines (terrain, sky,
- * display, queue) and the game's present without its flip into picture
- * slot k, shown k presents after the flip. */
+ * display, queue) and the game's present without its flip into a
+ * picture slot. The pictures are early (README 5.5): the ones between for
+ * the presents before the tick's flip, and the tick's own picture, its
+ * buffer as built, for the flip itself. */
 
 typedef unsigned int u32;
 typedef int s32;
@@ -97,7 +99,7 @@ u32 mg_scratch_call4(u32 fn, u32 a0, u32 a1, u32 a2);
 #define SB_OT_AT(i)   (SBD(0x800f7750u, 0x800f77f0u, 0x800fa31cu) + (i) * 0x4000u)
 #define SB_PRIMS_AT(i) (SBD(0x800dd750u, 0x800dd7f0u, 0x800e031cu) + (i) * 0xd000u)
 
-#define SB_MAGIC     0x4d475331u /* "MGS1" */
+#define SB_MAGIC     0x4d474e32u /* "MGN2" */
 #define SB_GAP       8
 #define SB_ENTRIES   64
 #define SB_WORDS     11
@@ -126,6 +128,9 @@ struct sb_state
    u32 pictures;
    u32 refused;
    u32 show_failed;
+   u32 late;        /* pictures between left out: their present gone by */
+   u32 less;        /* the tick's pictures a present later (README 5.5) */
+   u32 last_flip;   /* the flip before's present */
    u32 present_base;
    u32 base_known;
    u32 flip;
@@ -283,7 +288,9 @@ void mg_sb_keep(void)
 }
 
 /* ---- a picture between ---------------------------------------------- */
-static u32 sb_between(u32 k, u32 f)
+/* own: the tick's own picture, the buffer its loop built, drawn as the
+ * present draws it after the wait */
+static u32 sb_between(u32 at, u32 f, u32 own)
 {
    const struct sb_set *sa = &sb.set[sb.cur ^ 1], *sb_ = &sb.set[sb.cur];
    u32 idx = SB_BUFFER & 1u, env = SB_DRAWENV(idx), i, j, slot, y, w, h;
@@ -292,66 +299,69 @@ static u32 sb_between(u32 k, u32 f)
    u32 a2;
 
    GPU_QUEUE_OUT = GPU_QUEUE_IN;
-   /* the view */
-   sb_copy(cam, sb_->cam, 8);
-   if (sa->segment == sb_->segment && sa->origin[0] == sb_->origin[0]
-         && sa->origin[1] == sb_->origin[1]
-         && sa->origin[2] == sb_->origin[2])
-      sb_mat_lerp(cam, sa->cam, sb_->cam, f, 1);
-   sb_copy(SB_CAMERA, cam, 8);
-   /* the queue: the same object in the tick before, the same place in
-    * the order as a rule */
-   for (i = 0; i < (u32)sb_->count; i++)
+   if (!own)
    {
-      const u32 *eb = sb_->e[i], *ea = 0;
-      u32 out[SB_WORDS];
-      for (j = 0; j < SB_WORDS; j++)
-         out[j] = eb[j];
-      if ((s32)i < sa->count && sa->e[i][8] == eb[8] && sa->e[i][9] == eb[9]
-            && sa->e[i][10] == eb[10])
-         ea = sa->e[i];
-      else
-         for (j = 0; (s32)j < sa->count; j++)
-            if (sa->e[j][8] == eb[8] && sa->e[j][9] == eb[9]
-                  && sa->e[j][10] == eb[10])
-            {
-               ea = sa->e[j];
-               break;
-            }
-      if (ea && sa->segment == sb_->segment)
+      /* the view */
+      sb_copy(cam, sb_->cam, 8);
+      if (sa->segment == sb_->segment && sa->origin[0] == sb_->origin[0]
+            && sa->origin[1] == sb_->origin[1]
+            && sa->origin[2] == sb_->origin[2])
+         sb_mat_lerp(cam, sa->cam, sb_->cam, f, 1);
+      sb_copy(SB_CAMERA, cam, 8);
+      /* the queue: the same object in the tick before, the same place in
+       * the order as a rule */
+      for (i = 0; i < (u32)sb_->count; i++)
       {
-         u32 type = eb[8] & 0xffffu;
-         if (type == 0)
-            sb_mat_lerp(out, ea, eb, f, 1);
-         else if (type == 1)
-            sb_mat_lerp(out, ea, eb, f, 0);
+         const u32 *eb = sb_->e[i], *ea = 0;
+         u32 out[SB_WORDS];
+         for (j = 0; j < SB_WORDS; j++)
+            out[j] = eb[j];
+         if ((s32)i < sa->count && sa->e[i][8] == eb[8] && sa->e[i][9] == eb[9]
+               && sa->e[i][10] == eb[10])
+            ea = sa->e[i];
+         else
+            for (j = 0; (s32)j < sa->count; j++)
+               if (sa->e[j][8] == eb[8] && sa->e[j][9] == eb[9]
+                     && sa->e[j][10] == eb[10])
+               {
+                  ea = sa->e[j];
+                  break;
+               }
+         if (ea && sa->segment == sb_->segment)
+         {
+            u32 type = eb[8] & 0xffffu;
+            if (type == 0)
+               sb_mat_lerp(out, ea, eb, f, 1);
+            else if (type == 1)
+               sb_mat_lerp(out, ea, eb, f, 0);
+         }
+         sb_copy(&SB_QUEUE[i * SB_WORDS], out, SB_WORDS);
       }
-      sb_copy(&SB_QUEUE[i * SB_WORDS], out, SB_WORDS);
+      SB_COUNT = (s16)sb_->count;
+      /* the buffer cleared as the tick's start clears it */
+      SB_OT = SB_OT_AT(idx);
+      SB_PRIMS = SB_PRIMS_AT(idx);
+      ClearOTag(SB_OT_AT(idx), 0x1000);
+      /* the tick's drawing: the terrain, the sky, the display, the queue */
+      course = *(volatile u8 *)(*(volatile u32 *)(SB_COURSE + 0x10)
+            + (u32)(s32)SB_SEGMENT);
+      a2 = course + 1;
+      GAME(SBC(0x800a212cu, 0x800a2130u, 0x800a212cu), 0, 1, a2, 0);
+      if (SB_SKY)
+         GAME(SBC(0x800a18c4u, 0x800a18ccu, 0x800a18c4u), 0, 0, 0, 0);
+      if (SB_SKY)
+         GAME(SBC(0x800aab88u, 0x800bfb7cu, 0x800aab7cu), SB_VIEWER, SB_CAMERA_AT, SB_SCRATCH, (u32)(s32)SB_SKY);
+      GAME(SBC(0x800a5e80u, 0x800a5e84u, 0x800a5e84u), 0, 0, 0, 0);
+      GAME(SBC(0x800a1978u, 0x800a1980u, 0x800a1978u), 0, 0, 0, 0);
+      GAME(SBC(0x800a633cu, 0x800a63b8u, 0x800a6340u), 0, 0, 0, 0);
+      GAME(SBC(0x800a1a68u, 0x800a1a6cu, 0x800a1a68u), 0, 0, 0, 0);
+      SB_PRIMS = mg_scratch_call4(SBC(0x800aae98u, 0x800a6578u, 0x800aae8cu), 0x80180000u, SB_OT, SB_PRIMS);
    }
-   SB_COUNT = (s16)sb_->count;
-   /* the buffer cleared as the tick's start clears it */
-   SB_OT = SB_OT_AT(idx);
-   SB_PRIMS = SB_PRIMS_AT(idx);
-   ClearOTag(SB_OT_AT(idx), 0x1000);
-   /* the tick's drawing: the terrain, the sky, the display, the queue */
-   course = *(volatile u8 *)(*(volatile u32 *)(SB_COURSE + 0x10)
-         + (u32)(s32)SB_SEGMENT);
-   a2 = course + 1;
-   GAME(SBC(0x800a212cu, 0x800a2130u, 0x800a212cu), 0, 1, a2, 0);
-   if (SB_SKY)
-      GAME(SBC(0x800a18c4u, 0x800a18ccu, 0x800a18c4u), 0, 0, 0, 0);
-   if (SB_SKY)
-      GAME(SBC(0x800aab88u, 0x800bfb7cu, 0x800aab7cu), SB_VIEWER, SB_CAMERA_AT, SB_SCRATCH, (u32)(s32)SB_SKY);
-   GAME(SBC(0x800a5e80u, 0x800a5e84u, 0x800a5e84u), 0, 0, 0, 0);
-   GAME(SBC(0x800a1978u, 0x800a1980u, 0x800a1978u), 0, 0, 0, 0);
-   GAME(SBC(0x800a633cu, 0x800a63b8u, 0x800a6340u), 0, 0, 0, 0);
-   GAME(SBC(0x800a1a68u, 0x800a1a6cu, 0x800a1a68u), 0, 0, 0, 0);
-   SB_PRIMS = mg_scratch_call4(SBC(0x800aae98u, 0x800a6578u, 0x800aae8cu), 0x80180000u, SB_OT, SB_PRIMS);
    /* the present */
    y = (u32)e[1] & 0xffffu;
    w = (u32)e[2] & 0xffffu;
    h = (u32)e[3] & 0xffffu;
-   slot = FF_SLOT(sb.flip, k);
+   slot = at & 7u;
    if (!sb_req(PIC_SAVE, slot, 0, y, w, h, 0))
    {
       sb.refused++;
@@ -360,7 +370,7 @@ static u32 sb_between(u32 k, u32 f)
    PutDrawEnv(env);
    DrawOTag(SB_OT_AT(idx) + 0x3ffcu);
    DrawSync(0);
-   if (!sb_req(PIC_SHOW, slot, 0, y, w, h, (sb.flip + k) & 0xffffffu))
+   if (!sb_req(PIC_SHOW, slot, 0, y, w, h, at))
       sb.show_failed++;
    sb.pictures++;
    return 1;
@@ -373,7 +383,7 @@ void mg_sb_build(void)
 {
    const volatile u32 *r = (const volatile u32 *)0x80868000u;  /* mg_regs */
    u32 mode = r[4], np, nf, rr = PICTURE_PORT, p = rr & 0xffffffu, base, k;
-   u32 pres = 0;
+   u32 pres = 0, n;
    s32 v = VCOUNT, until, f;
    np = (rr >> 24) & 15u;
    nf = rr >> 28;
@@ -405,18 +415,48 @@ void mg_sb_build(void)
       if (f > 0)
          pres = FF_PRESENTS_AFTER(until, f, np, nf);
    }
-   if (sb.have_prev && sb.flip && pres >= 2 && pres <= 4)
+   if (!sb.have_prev)
+      sb.less = 0;
+   /* Early (README 5.5): the tick before is on show from the flip before,
+    * so the pictures between it and this tick are for the n - 1 presents
+    * from there to this tick's flip, and the tick's own picture for the
+    * flip, held over the presents of its fields. Where the tick's work is
+    * done too late for the first of them, all are a present later from
+    * then on, evenly */
+   n = (sb.flip - sb.last_flip) & 0xffffffu;
+   if (sb.have_prev && sb.flip && pres >= 1 && pres <= 4 && n >= 1 && n <= 4)
    {
+      u32 shift = n;
+      if (sb.less || (n > 1
+               && (((sb.flip + 1 - n) - p) & 0xffffffu) >= 0x800000u))
+      {
+         sb.less = 1;
+         shift   = n - 1;
+      }
       sb_estate_keep();
-      for (k = 1; k < pres; k++)
+      for (k = 1; k < n; k++)
+      {
+         u32 at = (sb.flip + k - shift) & 0xffffffu;
+         if (((at - p) & 0xffffffu) >= 0x800000u)
+         {
+            sb.late++;
+            continue;
+         }
+         SB_RESTORE();
+         if (!sb_between(at, sb.test_frac ? sb.test_frac : (k << 12) / n, 0))
+            break;
+      }
+      /* the tick's own picture, its buffer as built */
+      if (k == n)
       {
          SB_RESTORE();
-         if (!sb_between(k, sb.test_frac ? sb.test_frac : (k << 12) / pres))
-            break;
+         sb_between(((sb.flip + n - shift) & 0xffffffu) | (pres - 1u) << 24,
+               4096, 1);
       }
       SB_RESTORE();
       sb_estate_put();
    }
+   sb.last_flip = sb.flip;
    sb.have_prev = 1;
    sb.builds++;
    sb.cur = (sb.cur & 1) ^ 1;

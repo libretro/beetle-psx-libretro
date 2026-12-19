@@ -1282,12 +1282,19 @@ what the display shows wherever no picture is scheduled.
   sooner, at 120 three (the `less` rule, from the first tick on); none
   late after that, none refused. The run's time +5 % at 60 and +2 % at
   120 by the clock.
-- Tried and taken out again, the snowboard and Fort Condor with the
-  tick's own picture drawn again from the tick's state: the states the
-  field's request gives have the game not in play or no builder's
-  pictures at all, so nothing was told there. Each needs a state in play
-  and its own look.
-- Not done: those two and the battle.
+- The snowboard (`mg_snow.c`) as the coaster: the buffer is whole at the
+  wait, the tick's own picture is it drawn as the present draws it, and
+  the pictures between are counted from the flip before (a tick is one
+  field or two there). Measured riding down (up held from the start
+  line), steering, interpreter, a field a tick throughout: at 60 every
+  picture of the game's a field sooner (159 of 159), at 120 the tree
+  before's pictures two presents sooner (298 of 300), a picture for
+  every present at 90 (160 of 160); none late, none refused. A stretch
+  of two fields a tick was not met in the run. The state's magic word is
+  its own now ("MGN2"): it was the submarine's.
+- Not done: Fort Condor (the field's request gives its unit placing,
+  where the builder makes no pictures; it needs a battle under way) and
+  the battle.
   Not run: a hardware renderer on a real GPU (lavapipe only, as all of
   the pictures), the three other discs.
 - The world map's fade out (a place walked into) at the 120s on the
@@ -2419,7 +2426,7 @@ Interpolated.
 | Item | Status |
 |------|--------|
 | Movie-backed field scenes stay at the game's pictures | by design |
-| Field, world map, G-bike and submarine pictures two fields late, the coaster's one (the game's own pipeline) | gone: early pictures (5.5), the chocobo race too; the snowboard, Fort Condor and the battle not done |
+| Field, world map, G-bike and submarine pictures two fields late, the coaster's one (the game's own pipeline) | gone: early pictures (5.5), the chocobo race and the snowboard (a field there) too; Fort Condor and the battle not done |
 | Field background flip-book animation stays at the game's rate | decision |
 | Whole-pixel limit of 2D tiles (scroll stepped mid-tick, clouds) | limit |
 | World map black sky of the old tree | gone on the NTSC-U disc: 6 pictures in a row at 120, the in-betweens with them, show the sky (the PAL check was at a place with no sky in view) |
