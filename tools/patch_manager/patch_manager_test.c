@@ -7212,6 +7212,52 @@ static int ff7_early_mode(const char *core_path, const char *cue)
          if (getenv("PM_VERBOSE"))
             printf("  the world map at 120: %u of %u\n", late, changes);
          check(late == 0, "and at 120");
+         /* walked into a place the world map goes out by a fade the game
+          * draws a field at a time, each level into both of its buffers
+          * with the display flipped every field. At 120 a present that
+          * begins as the console's vertical blank does is the field's
+          * picture that just ended, whole (the software renderer scans a
+          * present line by line): the pictures darken in order, never one
+          * darker than the one after it */
+         if (c.unserialize(state, size))
+         {
+            unsigned long black[64], top = 0;
+            unsigned n = 0, back = 0, j;
+            opt_value        = "120";
+            pic_opt_key[0]   = OPT_FPS_TYPE;
+            pic_opt_value[0] = "interpolated";
+            opt_updated      = true;
+            ff7_run(&c, 4);
+            host_pad |= 1u << FF7_LEFT;
+            ff7_run(&c, 60);
+            host_pad &= ~(1u << FF7_LEFT);
+            host_pad |= 1u << FF7_UP;
+            /* the last 64 presents up to the first that is all black */
+            for (i = 0; i < 900; i++)
+            {
+               c.run();
+               black[n++ & 63] = pic_black;
+               if (pic_area && pic_black >= pic_area - pic_area / 50)
+                  break;
+            }
+            host_pad &= ~(1u << FF7_UP);
+            pic_opt_key[0] = NULL;
+            for (j = n > 64 ? n - 64 : 0; j < n; j++)
+            {
+               if (black[j & 63] + pic_area / 100 < top)
+                  back++;
+               if (black[j & 63] > top)
+                  top = black[j & 63];
+            }
+            if (n > 64)
+               n = 64;
+            if (getenv("PM_VERBOSE"))
+               printf("  the world map's fade out at 120: %u presents, %u"
+                     " brighter than one before\n", n, back);
+            check(n == 64 && i < 900,
+                  "the world map fades out when a place is walked into");
+            check(back == 0, "its pictures darken in order");
+         }
       }
       else
          check(0, "a state on the world map");

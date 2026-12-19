@@ -2705,11 +2705,17 @@ static void gpu_stock_snap_take(void)
    uint32_t first, last, rows, done;
 
    gpu_stock_snap_rows = 0;
-   if (     GPU.InVBlank || gpu_stock_line_blank || !GPU.surface
+   if (     gpu_stock_line_blank || !GPU.surface
          || (GPU.DisplayMode & DISP_RGB24)
          || rhi_intf_is_type() != RHI_SOFTWARE)
       return;
-   first = inter ? (uint32_t)GPU.DisplayFB_CurYOffset << 1
+   /* the scan in its own vertical blank: past its last line there is
+    * nothing left to show; before its first, every line is (a present
+    * that began a few lines before the console's blank did) */
+   if (GPU.InVBlank && GPU.scanline >= GPU.VertEnd)
+      return;
+   first = GPU.InVBlank ? 0
+      : inter ? (uint32_t)GPU.DisplayFB_CurYOffset << 1
       : (uint32_t)GPU.DisplayFB_CurYOffset;
    last  = inter ? (height << 1) + 1 : height;
    if (last <= first)

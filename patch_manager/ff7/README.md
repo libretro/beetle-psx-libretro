@@ -1227,12 +1227,22 @@ what the display shows wherever no picture is scheduled.
 - Not done: the minigames' builders and the battle's (their own code).
   Not run: a hardware renderer on a real GPU (lavapipe only, as all of
   the pictures), the three other discs.
-- Seen on the way, there before this: at the 120s, in the fade the world
-  map goes out with when a place is walked into, the pictures do not
-  darken in order: every fourth present is brighter than the one before
-  it (mean brightness 20.4, 9.4, 8.8, 2.8, 8.8, 2.8, 2.4, 0.7, 2.4, 0.7,
-  0.5, 0.2, 0.5 ...), the same with and without the early pictures. Not
-  gone into yet.
+- The world map's fade out (a place walked into) at the 120s on the
+  software renderer did not darken in order: every second present was a
+  picture half drawn, darker than the one after it (mean brightness 20.4,
+  9.4, 8.8, 2.8, 8.8, 2.8, 2.4 ...; 20.4, 8.8 x4, 2.4 x4, 0.5 x4 now, the
+  game's own levels). The game draws each level of that fade a field at
+  a time into both of its buffers, flipping the display every field, so
+  the buffer a field showed is drawn into in the next. A present of the
+  unlocked scan that begins a few lines before the console's vertical
+  blank is the picture of the field that ended, and is scanned from the
+  rows the core takes at that blank (gpu.c, `gpu_stock_snap_take`); none
+  were taken while the scan was in its own blank, before its first line,
+  so the whole present was scanned from the buffer as the game drew the
+  next level into it. They are taken there now. Not the builders'
+  pictures and not the early ones: the same with neither. A hardware
+  renderer shows a present's picture at its end, the display then on the
+  buffer the game finished: by the code it does not have this (not run).
 
 ## 6. Battle group
 
