@@ -2133,8 +2133,6 @@ static const patch_manager_patch_t scus94301_patches[] = {
  * behind the road. */
 #include "burning_road/burning_road.h"
 
-#define BURNING_ROAD_WIDE_STATE 0x80820000u
-
 /* Fast I/O's code of before, in a savestate made with it: the first
  * versions' at 0x80827010, then 0x80827020 and 0x80827030, each over the
  * last (patch code takes none of the console's time, so no state is
@@ -2144,11 +2142,16 @@ static const uint32_t burning_road_fastio_old_code[] = {
    0x80827010u, 0x80827020u, 0x80827030u
 };
 
+/* Widescreen's code of before, widescreen.c's of its own: at 0x80820020
+ * + n * 0x1000 (n = 0..3), then 0x80824020. A state from an earlier core
+ * has the game's words lead into it; those this version writes are led
+ * into this one, the others put back (its gone writes) */
 static const uint32_t burning_road_widescreen_old_code[] = {
-   BURNING_ROAD_WIDE_STATE + 0x20,
-   BURNING_ROAD_WIDE_STATE + 0x1020,
-   BURNING_ROAD_WIDE_STATE + 0x2020,
-   BURNING_ROAD_WIDE_STATE + 0x3020
+   0x80820020u,
+   0x80821020u,
+   0x80822020u,
+   0x80823020u,
+   BURNING_ROAD_WS_OLD_CODE
 };
 
 #define BR_GEOMETRY_INFO \
@@ -2255,28 +2258,34 @@ static const patch_manager_patch_t burning_road_##v##_patches[] = { \
    }, \
    { \
       BEETLE_OPT(patch_burning_road_widescreen), \
-      "Widescreen", \
-      "Widens the race, car preview, menus and HUD to the selected " \
-      "aspect ratio. Auto follows Widescreen (Hint).", \
+      "Widescreen (Restart)", \
+      "Widens the race, its replay and its HUD to the selected aspect " \
+      "ratio, the HUD kept to the screen's sides and middle; the menus " \
+      "and the other screens are shown at 4:3 in the middle. Auto " \
+      "follows Widescreen (Hint).", \
       pm_widescreen_values, \
       burning_road_##v##_widescreen_writes, \
       burning_road_##v##_widescreen_code, \
-      BURNING_ROAD_WIDE_STATE + 0x4020, \
-      BURNING_ROAD_WIDE_STATE, \
-      BURNING_ROAD_WIDE_STATE + 0x10, \
+      BURNING_ROAD_WS_CODE, \
+      BURNING_ROAD_WS_STATE, \
+      BURNING_ROAD_WS_STATE + 0x10, \
       burning_road_widescreen_old_code, \
       COUNT(burning_road_widescreen_old_code), \
-      COUNT(burning_road_##v##_widescreen_code), 7, \
+      COUNT(burning_road_##v##_widescreen_code), \
+      BURNING_ROAD_WS_STATE_WORDS, \
       COUNT(pm_widescreen_values), \
       COUNT(burning_road_##v##_widescreen_writes), \
       NULL, 0, 0, \
+      /* its copies of the game's 2D are linked into the game's lists */ \
       PATCH_MANAGER_WIDESCREEN | PATCH_MANAGER_STATE_KEPT, \
       NULL, 0, \
       PM_WIDESCREEN_AUTO, \
       NULL, 0, \
       NULL, 0, \
       /* the SetGeomOffset call is loaded with the game executable */ \
-      {BURNING_ROAD_##V##_READY, 0x04000000u} \
+      {BURNING_ROAD_##V##_READY, 0x04000000u}, \
+      burning_road_##v##_widescreen_gone, \
+      COUNT(burning_road_##v##_widescreen_gone) \
    }, \
    { \
       BEETLE_OPT(patch_burning_road_geometry), \

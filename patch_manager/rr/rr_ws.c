@@ -35,9 +35,10 @@
  * the last draw-mode word before it set. A full screen's width in a race
  * (a fade) is left as it is, to cover the wider screen.
  *
- * One source for both games: each version's header (rr_<serial>.h,
- * rrr_<serial>.h) gives the addresses and RRA_WS_*. Built for the R3000
- * and kept in patch memory; see build.sh. */
+ * One source for both games, and for Wipeout's and Burning Road's: each
+ * version's header (rr_<serial>.h, rrr_<serial>.h, ../wipeout/wo_ws.h,
+ * the one ../burning_road/generate.py writes) gives the addresses and
+ * RRA_WS_*. Built for the R3000 and kept in patch memory; see build.sh. */
 
 typedef unsigned int u32;
 typedef int s32;
@@ -68,8 +69,12 @@ typedef short s16;
 /* the buffers of copies: one for each of the game's two frames' HUD,
  * shared by its places, and two that the whole lists of the other
  * pictures take in turn (rr_ws.ld) */
+#ifndef RR_WS_HUD_BYTES
 #define RR_WS_HUD_BYTES  0x3000u
+#endif
+#ifndef RR_WS_LIST_BYTES
 #define RR_WS_LIST_BYTES 0x9000u
+#endif
 
 /* A race's list: where DrawOTag is given it from the frame, where its
  * table starts from the frame and its places, and the places of the
@@ -97,7 +102,7 @@ struct rr_ws
 {
    u32 wide;    /* the word the GTE reads: a race's picture */
    u32 list;    /* the whole list's buffer last taken */
-   u32 spare[2];
+   u32 spare[2]; /* Burning Road: the page DrawPrim's draw modes set, +1 */
    u32 scale;   /* the setting: 4:3 over the aspect, Q16 */
    /* Wipeout: the section whose far list is the wider view's while its
     * track is drawn, which list, and what it was */
@@ -114,6 +119,8 @@ extern struct rr_ws rr_ws;
 /* rr_ws_stubs.S reads half at 36 */
 typedef char rr_ws_half_at_36[(__builtin_offsetof(struct rr_ws, half)
       == 36) ? 1 : -1];
+
+#define RR_WS_PRIM_PAGE rr_ws.spare[0]
 
 static void rr_ws_unswap(void);
 extern u32 rr_ws_hud_buf[];
@@ -362,7 +369,23 @@ static void rr_ws_shape_of(struct rr_ws_shape *s, const u32 *w, u32 words)
    }
 }
 
-#ifdef RRA_WS_HUD_WIPEOUT
+#if defined(RRA_WS_HUD_BURNING)
+/* Burning Road's HUD: the lap and the times at the left, the place, the
+ * traffic's panel and the tachometer at the right, the count and the
+ * rest about the middle, as is a piece as wide as half the screen (a
+ * strip, its lettering in the middle) */
+static s32 rr_ws_hud_anchor(s32 left, s32 right, s32 top)
+{
+   (void)top;
+   if (right - left >= 144)
+      return 160;
+   if (left < 96)
+      return 0;
+   if (left >= 200)
+      return 320;
+   return 160;
+}
+#elif defined(RRA_WS_HUD_WIPEOUT)
 /* Wipeout's HUD: the lap, the lap record and the time at the left, the
  * position and the speed's bar at the right, in rows along the top
  * (above y 75) and the bottom (from 185); what is between them (the
@@ -401,6 +424,24 @@ static s32 rr_ws_hud_anchor(s32 left, s32 right, s32 top)
       return 0;
    return 160;
 }
+#endif
+
+/* A letter of a line that comes in letter by letter, a whole line about
+ * the left: Ridge Racer's along the bottom (the car's name, the music's,
+ * from the right), 8 by 8, and Burning Road's championship message and
+ * the time to qualify, 9 by 17, along the bottom */
+#ifndef RRA_WS_HUD_LETTER
+#define RRA_WS_HUD_LETTER(width, height, y) \
+   ((width) == 8u && (height) == 8u && (s16)(y) >= 200)
+#endif
+
+/* The anchor a piece is narrowed about: by the HUD's rule, or, for a
+ * primitive the game draws by itself (RRA_WS_PRIM, hud 2), about the
+ * middle */
+#ifdef RRA_WS_PRIM
+#define RR_WS_ANCHOR(rule) (hud == 2u ? 160 : (rule))
+#else
+#define RR_WS_ANCHOR(rule) (rule)
 #endif
 
 /* A drawing area's corner (E3, E4): narrowed about the middle; one at the
@@ -452,9 +493,10 @@ static u32 rr_ws_copy(u32 *out, u32 room, const u32 *node, u32 words,
             /* a letter of the line along the bottom (the car's name, the
              * music's, which comes in letter by letter from the right):
              * the whole line about the left */
-            : size == 0 && width == 8u && height == 8u && (s16)y >= 200 ? 0
+            : size == 0 && RRA_WS_HUD_LETTER(width, height, y)
+               ? RR_WS_ANCHOR(0)
 #endif
-            : rr_ws_hud_anchor(x, x + (s32)width, (s16)y);
+            : RR_WS_ANCHOR(rr_ws_hud_anchor(x, x + (s32)width, (s16)y));
          if (hud && width >= 300u)
             goto plain;
          l = rr_ws_scale_x(x, anchor);
@@ -484,6 +526,55 @@ static u32 rr_ws_copy(u32 *out, u32 room, const u32 *node, u32 words,
                ur = 255u;
             if (vb == 256u)
                vb = 255u;
+#ifdef RRA_WS_HUD_EDGES
+            /* a piece of a strip as wide as half the screen or more: its
+             * lettering narrowed with it, and what it leaves of the
+             * strip's own reach filled from the piece's outer edge, drawn
+             * as it was (the left of a piece left of the middle, the right
+             * of one right of it), before the quad sets its page */
+            if (hud == 1u && width >= 144u && size == 0 && room >= 14u)
+            {
+               u32 fill = 0, margin = 0;
+               if (x < 160 && l > x)
+               {
+                  margin = (u32)(l - x);
+                  out[1] = w[0];
+                  out[2] = (w[1] & 0xffff0000u) | (u16)x;
+                  out[3] = clut | (v << 8) | u;
+                  fill = 1;
+               }
+               else if (x + (s32)width > 160 && x + (s32)width > r)
+               {
+                  margin = (u32)(x + (s32)width - r);
+                  out[1] = w[0];
+                  out[2] = (w[1] & 0xffff0000u) | (u16)r;
+                  out[3] = clut | (v << 8) | (u + width - margin);
+                  fill = 1;
+               }
+               if (fill && margin <= width)
+               {
+                  out[4] = (height << 16) | margin;
+                  out += 4;
+                  out[-4] = 13u << 24;
+               }
+               else
+                  fill = 0;
+               if (fill)
+               {
+                  /* out[0] is the fill's size */
+                  out[1] = (w[0] & 0x03ffffffu) | 0x2c000000u;
+                  out[2] = top | (u16)l;
+                  out[3] = clut | (v << 8) | u;
+                  out[4] = top | (u16)r;
+                  out[5] = ((u32)*page << 16) | (v << 8) | ur;
+                  out[6] = bottom | (u16)l;
+                  out[7] = (vb << 8) | u;
+                  out[8] = bottom | (u16)r;
+                  out[9] = (vb << 8) | ur;
+                  return 14;
+               }
+            }
+#endif
             /* the textured quad, with the sprite's colour, raw and
              * semi-transparency bits */
             out[0] = 9u << 24;
@@ -515,7 +606,8 @@ plain:
       rr_ws_shape_of(&s, w, words);
       if (s.vertices && !(hud && s.right - s.left >= 300))
       {
-         anchor = hud ? rr_ws_hud_anchor(s.left, s.right, s.top) : middle;
+         anchor = hud ? RR_WS_ANCHOR(rr_ws_hud_anchor(s.left, s.right,
+                  s.top)) : middle;
          for (i = 0; i < words; i++)
             if ((s.vertices >> i) & 1u)
                out[1 + i] = rr_ws_scale_xy(w[i], anchor);
@@ -616,11 +708,41 @@ static void rr_ws_race(u32 table, u32 frame, u32 index)
    }
 }
 
+#ifdef RRA_WS_PRIM
+/* A primitive the game draws by itself (DrawPrim: Burning Road's pause
+ * over the race's picture, its panel and its text), narrowed about the
+ * middle into a buffer of the patch's and drawn from there; a whole
+ * screen's width (a fade) is left as it is. A sprite becomes a quad of
+ * the page the last draw mode drawn this way set, since the last list */
+#define RR_WS_PRIM_WORDS 32u
+extern u32 rr_ws_prim_buf[];
+void rr_ws_prim(u32 packet)
+{
+   const u32 *node = (const u32 *)packet;
+   u32 words = node[0] >> 24;
+   s32 page = (s32)RR_WS_PRIM_PAGE - 1;
+   if (rr_ws.scale && words && words < RR_WS_PRIM_WORDS
+         && rr_ws_copy(rr_ws_prim_buf, RR_WS_PRIM_WORDS, node, words,
+            &page, 2u, 160))
+   {
+      RR_WS_PRIM_PAGE = (u32)(page + 1);
+      ((void (*)(u32))RRA_WS_PRIM)((u32)rr_ws_prim_buf);
+      return;
+   }
+   ((void (*)(u32))RRA_WS_PRIM)(packet);
+}
+#endif
+
 /* The list DrawOTag is sending (ot, its first node): what goes in its
  * place */
 u32 rr_ws_list(u32 ot)
 {
    u32 table = ot & RR_WS_ADDRESS;
+#ifdef RRA_WS_PRIM
+   /* a list sets the draw mode's page as it goes: the primitives drawn
+    * by themselves after it know none */
+   RR_WS_PRIM_PAGE = 0;
+#endif
    if (!rr_ws.scale)
       return ot;
    if (rr_ws.wide)

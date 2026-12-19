@@ -15,9 +15,13 @@ reworked (see below).
 
 ## Files
 
-- `widescreen.c`, `save_overwrite.c`: the guest code, C for the R3000,
-  kept in Patch Manager memory. Every game address in them is a `BR_*`
-  macro that `generate.py` passes per version.
+- `save_overwrite.c`: the guest code, C for the R3000, kept in Patch
+  Manager memory. Every game address in it is a `BR_*` macro that
+  `generate.py` passes per version.
+- `../rr/rr_ws.c`, `../rr/rr_ws_stubs.S`: Widescreen's guest code, Ridge
+  Racer's, Ridge Racer Revolution's and Wipeout's, built per version with
+  the addresses `generate.py` writes into a header for it (see
+  Widescreen).
 - `fastio.S`: Fast I/O's guest code, built per version (see Fast I/O).
 - `geometry.S`: Geometry Correction's guest code, the same for every
   version (see Geometry Correction).
@@ -29,8 +33,8 @@ reworked (see below).
 - `generate.py`: the per-version address table, and the build. It
   compiles each guest file once per version and writes `burning_road.h`.
 - `burning_road.h`: generated, never edited by hand. Per version
-  (`us`, `eu`, `jp`): the road writes, the widescreen code and hooks, the
-  save code and hooks, and `BURNING_ROAD_<V>_READY`.
+  (`us`, `eu`, `jp`): the road writes, the widescreen code, hooks and
+  gone sites, the save code and hooks, and `BURNING_ROAD_<V>_READY`.
 - `../patch_manager.c`: `BURNING_ROAD_PATCHES(v, V)` makes each version's
   patch list from those arrays; the serials map to them in
   `patch_manager_games`.
@@ -106,49 +110,68 @@ gaps behind the road.
 
 ## Widescreen
 
-Values 16:10, 16:9, 21:9 and 32:9, the core's Widescreen Hack aspects
-(the core's 21:9 is 64:27). Each value's `param` is the horizontal
-scale, 4:3 over the aspect, in Q16: 54613 (5/6), 49152 (3/4), 36864
-(9/16), 24576 (3/8). The core writes it to the patch's param word
-(`0x80820010`, `WIDE_SCALE` in the guest code).
+Patch Manager -> Widescreen (Restart): OFF, Auto, 16:9, 16:10, 32:9,
+21:9, Auto by default, which takes the aspect of Widescreen (Hint). Each
+value's `param` is the horizontal scale, 4:3 over the aspect, in Q16:
+49152 (3/4), 54613 (5/6), 24576 (3/8), 36864 (9/16); the core writes it
+to the code's setting word (`rr_ws.scale`) and shows the picture at the
+aspect.
 
-What it does:
+It is Ridge Racer's code (`../rr/rr_ws.c`, as Ridge Racer Revolution's and
+Wipeout's), built for each version with the addresses `generate.py`
+writes for it (`build_ws`):
 
-- the frontend aspect follows the selection
-  (`patch_manager_widescreen_aspect`, exact for the four values), from
-  before the game is ready, so the picture does not change shape mid-boot;
-- the GTE scales screen X by the selected scale only while the patch
-  marks a draw as the wide scene: `DRAW_WIDE` (`0x80820000`), set from the
-  start of a race to the race's submit, and around the car preview in
-  the menus. The core lends the GTE that word straight out of patch
-  memory (`patch_manager_widescreen_word`, NULL while the patch is not in
-  and ready), one load per vertex and no call. Menus and 2D keep the
-  game's projection;
-- the guest code narrows the 2D the game draws at 4:3 by the same scale
-  about an anchor: race HUD sprites by where they sit (left 0, centre
-  160, right 320; the scrolling championship text keeps one anchor),
-  the traffic markers and the tachometer needle about 320, menu sprites
-  and tiles about 160, the pause panel and its text about 160. Sprites
-  become textured quads so they can be narrowed (only single-page,
-  unwrapped ones). The leader strip's two sprites carry lettering and
-  the full strip; their outer margins are filled from the unlettered
-  edge of the texture;
-- `scale_x(x, a) = a + round((x - a) * scale)`, rounding shared by both
-  ends of adjoining pieces. At 16:9 it is identical to the original
-  `(3x + a + 2) >> 2` for every x.
+- The race loop's `ClearOTagR` (the call after `race_begin`'s) sets the
+  word the GTE reads first (`rr_ws.wide`, `patch_manager_widescreen_word`):
+  the race's 3D is the wider view while it is set: the race, the
+  qualifying lap's start, the race's end and its replay. The game's
+  other fifteen calls of it (menus, the results, the screens between)
+  clear it. FPS Unlock's pictures between ticks clear their tables
+  themselves and keep the race's word.
+- `DrawOTag`'s call of the GPU's driver (`jalr v0`, 0x58 into it) hands
+  the list to the code. In a race picture the HUD is the table's first
+  place (the front, drawn last): its nodes are copied into patch memory,
+  narrowed about an anchor by where each sits, and the place is linked to
+  the copy; the game's nodes are never written. The anchors: a piece as
+  wide as half the screen or more about the middle, else left of x 96 the
+  left (the lap, the times), from x 200 the right (the place, the
+  traffic's panel and its markers, the tachometer and its needle), the
+  rest (the count) about the middle; the scrolling championship message
+  and the time to qualify (9 by 17 letters along the bottom) about the
+  left, so its letters keep together as they cross the anchors. A piece
+  of a strip as wide as half the screen keeps the strip's reach: what
+  narrowing leaves of it at its outer side is filled from the piece's own
+  outer edge, its lettering narrowed. A whole screen's width (a fade) is
+  left as it is.
+- Every other picture (the title, the menus and the car you choose, the
+  results, the screens between) is copied whole, narrowed about the
+  middle, and sent with two black tiles over the sides: 4:3 in the
+  middle of the wider screen.
+- The pause draws over the race's picture with `DrawPrim` (its panel and
+  its text, and the game's other calls of it): each primitive is copied
+  narrowed about the middle and drawn from there.
+- Sprites cannot be narrowed: each becomes a textured quad, of the page
+  the last draw mode before it set.
 
-Hooks (each the JAL of the original): the car preview draw (2), the
-leader piece (4), race begin, qualify text, race submit, race exit,
-race pause, the pause panel (2), the pause text, and the 7 menu submits.
-The ready word is the game's `SetGeomOffset` call
-(USA 0x80013874, Europe 0x80013948, Japan 0x800137b0, mask 0x04000000):
-it is there once the executable is loaded. Europe's call passes a PAL Y
-centre; the projection only changes X.
+Driven at 32:9 and 21:9 from the menu into a race: the track, the walls
+and the scenery reach the screen's sides with nothing missing (the
+game's tests against the screen are of what the GTE has projected, which
+it narrows), so its culling is left as it is.
 
-Guest memory: code at 0x80824020, state at 0x80820000
-(`DRAW_WIDE` [0], `PAUSE_WIDE` [3], the scale [4], the qualify text's
-first and end primitive [5], [6]). Earlier builds of the code sat at
-0x80820020 + n * 0x1000 (n = 0..3); they are its old code.
+Guest memory (patch memory): what the code keeps at 0x80800000 (its
+first word the GTE's, the setting at +16), the buffer DrawPrim's copies
+go in, the HUD's buffer for each of the two tables (0x2000 bytes each)
+and the whole lists' two (0xC800 bytes each: the race's end, a whole
+list, is about 45 KB), to 0x8081D180; the code at 0x8081D200.
+
+The Widescreen of before was code of its own (`widescreen.c`, at
+0x80824020, and earlier at 0x80820020 + n * 0x1000, n = 0..3), which
+narrowed the game's own primitives in place from hooks on the race's
+begin, submit, exit and pause, the leader strip, the car preview and the
+seven menus' submits, and widened the menus. A state from an earlier
+core has the game's words lead into it: the sites this version writes
+lead into its code instead, the others go back to the game's own (its
+gone writes, `burning_road_<v>_widescreen_gone`).
 
 ## Memory Card Save Overwrite
 
@@ -277,7 +300,8 @@ Each pass is one tick:
 4. `DrawSync(0)` (jal at 0x8004121c), then the wait: `GetRCnt(1)` until
    507 lines (0x80041258).
 5. `PutDispEnv` (the flip), the qualifying text, the pause,
-   `PutDrawEnv`, `DrawOTag` (through Widescreen's code when it is in),
+   `PutDrawEnv`, `DrawOTag` (whose list Widescreen's code looks at when it
+   is in),
    and 0x80030f38, which resets root counter 1.
 
 A tick's picture is drawn after its wait and shown from the next tick's

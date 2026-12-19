@@ -54,6 +54,14 @@ rr_ws_entry_sprite:
 rr_ws_entry_picture:
 	j	rr_ws_picture
 	nop
+#ifdef RRA_WS_PRIM
+/* Burning Road: DrawPrim's calls, the primitive in $a0 (rr_ws_prim,
+ * which calls it) */
+	.globl rr_ws_entry_prim
+rr_ws_entry_prim:
+	j	rr_ws_prim
+	nop
+#endif
 
 	.text
 rr_ws_sprite:

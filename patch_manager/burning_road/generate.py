@@ -14,6 +14,44 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parent
+# Widescreen: Ridge Racer's code (../rr/rr_ws.c), each version's addresses.
+# What it keeps, its buffers of the game's 2D narrowed, then its code; the
+# code before it (widescreen.c's, the code at 0x80824020 and, before that,
+# 0x80820020 + n * 0x1000) is old code, the game's words that led into it
+# put back (its gone sites)
+WS_STATE = 0x80800000
+WS_HUD_BYTES = 0x2000
+WS_LIST_BYTES = 0xc800
+WS_CODE = 0x8081d200
+WS_END = 0x80820000
+WS_STATE_WORDS = (0x100 + 0x80 + 2 * WS_HUD_BYTES + 2 * WS_LIST_BYTES) // 4
+WS_LD = '''OUTPUT_FORMAT("elf32-tradlittlemips")
+SECTIONS
+{
+   . = 0x%08x;
+   .state : { rr_ws = .; . += 0x100; rr_ws_prim_buf = .; . += 0x80;
+              rr_ws_hud_buf = .; . += 2 * 0x%x; rr_ws_list_buf = .; . += 2 * 0x%x;
+              rr_ws_end = .; }
+   ASSERT(. <= 0x%08x, "Widescreen's buffers run into its code")
+   . = 0x%08x;
+   .text : { *(.text.entry) *(.text*) *(.rodata*) *(.data*) }
+   ASSERT(. <= 0x%08x, "Widescreen's code runs into what comes after it")
+   /DISCARD/ : { *(.reginfo) *(.MIPS.abiflags) *(.pdr) *(.comment) *(.gnu.attributes) *(.mdebug*) *(.note*) *(.eh_frame*) }
+   .bss : { *(.bss*) *(COMMON) }
+   ASSERT(SIZEOF(.bss) == 0, "state goes in rr_ws, not in .bss")
+}
+''' % (WS_STATE, WS_HUD_BYTES, WS_LIST_BYTES, WS_CODE, WS_CODE, WS_END)
+# the entry points rr_ws_stubs.S gives, 8 bytes each: the race loop's
+# ClearOTagR, DrawOTag's call of the GPU's driver, any other ClearOTagR,
+# then (unused here) Wipeout's four, then DrawPrim's calls
+WS_ENTRY_CLEAR, WS_ENTRY_OTAG, WS_ENTRY_GALCLEAR, WS_ENTRY_PRIM = 0x00, 0x08, 0x10, 0x38
+WS_ENTRIES = ('rr_ws_entry_clear', 'rr_ws_entry_otag', 'rr_ws_entry_galclear',
+              'rr_ws_entry_facing', 'rr_ws_entry_cull', 'rr_ws_entry_sprite',
+              'rr_ws_entry_picture', 'rr_ws_entry_prim')
+# DrawOTag's call of the GPU's driver (jalr v0), 0x58 into it
+WS_OTAG_AT = 0x58
+WS_OTAG_OLD = 0x0040f809
+# the old Widescreen's code, whose sites are put back
 WIDESCREEN_CODE = 0x80824020
 SAVE_OVERWRITE_CODE = 0x80825020
 # Fast I/O: the request's four words, then its code
@@ -203,6 +241,14 @@ VERSIONS = {
         'pause': (0x80040848, 0x8004088c, 0x80015ee4),
         'menus': (0x800314c4, 0x80031648, 0x80031810, 0x80031cb8,
                   0x80031d70, 0x80031e20, 0x80039ac0),
+        # Widescreen: libgpu's ClearOTagR's calls (the race loop's is the
+        # one after race_begin's), and DrawPrim's
+        'ws_clears': (0x80031468, 0x800315ec, 0x800317b4, 0x80031ba4,
+                      0x80031c4c, 0x800327f4, 0x80032f80, 0x80033528,
+                      0x80033b04, 0x80034820, 0x80034e00, 0x80035c5c,
+                      0x800365f8, 0x80036b3c, 0x80039488, 0x80041098),
+        'ws_prims': (0x80015e7c, 0x80015ee4, 0x80040740, 0x80040790,
+                      0x80040848, 0x8004088c, 0x80040c1c, 0x80040c5c),
         'card': (0x8004419c, 0x800441d8),
         # FPS Unlock: the race's DrawSync site, the routines and globals it uses
         'fps_gp_offsets': (572, 1324, 1332, 972),
@@ -367,6 +413,14 @@ VERSIONS = {
         'pause': (0x8004064c, 0x80040690, 0x80016000),
         'menus': (0x80031458, 0x800315dc, 0x800317a4, 0x80031c4c,
                   0x80031d04, 0x80031db4, 0x80039940),
+        # Widescreen: libgpu's ClearOTagR's calls (the race loop's is the
+        # one after race_begin's), and DrawPrim's
+        'ws_clears': (0x800313fc, 0x80031580, 0x80031748, 0x80031b38,
+                      0x80031be0, 0x80032788, 0x80032f08, 0x800333b0,
+                      0x8003398c, 0x800346a8, 0x80034c88, 0x80035ae4,
+                      0x80036480, 0x800369bc, 0x80039308, 0x80040e9c),
+        'ws_prims': (0x80015f98, 0x80016000, 0x80040544, 0x80040594,
+                      0x8004064c, 0x80040690, 0x80040a20, 0x80040a60),
         'card': (0x80043f94, 0x80043fd0),
         # FPS Unlock: the race's DrawSync site, the routines and globals it uses
         'fps_gp_offsets': (564, 1316, 1324, 964),
@@ -531,6 +585,15 @@ VERSIONS = {
         'pause': (0x800413bc, 0x80041400, 0x80015edc),
         'menus': (0x800315b8, 0x8003173c, 0x80031904, 0x80032090,
                   0x80032148, 0x800321f8, 0x8003a414),
+        # Widescreen: libgpu's ClearOTagR's calls (the race loop's is the
+        # one after race_begin's), and DrawPrim's
+        'ws_clears': (0x8003155c, 0x800316e0, 0x800318a8, 0x80031edc,
+                      0x80032024, 0x80032e6c, 0x800336fc, 0x80033ca4,
+                      0x800342c4, 0x80034ff0, 0x80035610, 0x8003646c,
+                      0x80036e08, 0x8003734c, 0x80039ddc, 0x80041f0c),
+        'ws_prims': (0x80015e74, 0x80015edc, 0x80031d88, 0x8004127c,
+                      0x800412cc, 0x800413bc, 0x80041400, 0x80041788,
+                      0x8004195c, 0x8004199c),
         # Its save routine already skips the create-and-reopen when the
         # save exists; only the failed write leaves a descriptor open.
         'card': (None, 0x80045784),
@@ -670,22 +733,82 @@ def geometry_rows(v, symbols):
     return rows
 
 
-def widescreen_hooks(v):
+def widescreen_gone(v):
+    """The sites the old Widescreen (widescreen.c) led into its code and
+    this one leaves alone: put back to the game's own where a state from
+    an earlier core has them (its pause's DrawPrim calls are this one's
+    too)."""
     d = v['defs']
     race = v['race']
-    hooks = [(pc, 'car_preview_draw', d['BR_CAR_PREVIEW']) for pc in v['car_preview']]
-    hooks += [(pc, 'race_leader_piece', d['BR_LEADER_PIECE']) for pc in v['leader']]
-    hooks += [(race[0], 'race_begin', d['BR_RACE_BEGIN']),
-              (race[1], 'qualify_text', d['BR_QUALIFY_TEXT']),
-              (race[2], 'race_submit', d['BR_DRAW_OT']),
-              (race[3], 'race_exit', d['BR_RACE_EXIT']),
-              (race[4], 'race_pause', d['BR_RACE_PAUSE'])]
-    hooks += [(v['pause'][0], 'pause_panel', d['BR_DRAW_PRIM']),
-              (v['pause'][1], 'pause_panel', d['BR_DRAW_PRIM']),
-              (v['pause'][2], 'pause_text', d['BR_DRAW_PRIM'])]
-    hooks += [(pc, 'menu_submit', d['BR_DRAW_OT']) for pc in v['menus']]
+    rows = [(pc, d['BR_CAR_PREVIEW']) for pc in v['car_preview']]
+    rows += [(pc, d['BR_LEADER_PIECE']) for pc in v['leader']]
+    rows += [(race[0], d['BR_RACE_BEGIN']), (race[1], d['BR_QUALIFY_TEXT']),
+             (race[2], d['BR_DRAW_OT']), (race[3], d['BR_RACE_EXIT']),
+             (race[4], d['BR_RACE_PAUSE'])]
+    rows += [(pc, d['BR_DRAW_OT']) for pc in v['menus']]
     assert len(v['menus']) == MENU_SUBMITS
-    return hooks
+    return [(pc, 0, jal(original)) for pc, original in rows]
+
+
+def build_ws(tool, tmp, v):
+    """Ridge Racer's ../rr/rr_ws.c for one version: its code, and the
+    words written."""
+    d = v['defs']
+    ot = d['BR_OT_FIRST']
+    header = Path(tmp) / 'br_ws.h'
+    header.write_text(f'''/* Burning Road's addresses for ../rr/rr_ws.c (generate.py) */
+/* libgpu's ClearOTagR: the race loop's call of it is the code's clear
+ * entry, every other call of it its other clear's */
+#define RRA_CLEAROTAG        0x{v['fps']['BR_CLEAROTAGR']:08x}u
+/* the frames: the ordering tables of the two buffers */
+#define RRA_WS_FRAME_AT(i)   (0x{ot:08x}u + (i) * 0x{4 * 0x1770:x}u)
+#define RRA_WS_FRAME         RRA_WS_FRAME_AT(0)
+#define RRA_WS_WIDTH         320
+#define RRA_WS_HEIGHT        240
+/* the race's list: sent from the table's last place, 0x1770 places, the
+ * HUD in the first (the front), drawn last */
+#define RRA_WS_LISTS         {{0x{4 * 0x176f:x}u, 0u, 0x1770u, 1u, {{0u, 0u, 0u}}}}
+#define RRA_WS_HUD_BURNING   1
+#define RRA_WS_HUD_EDGES     1
+#define RRA_WS_HUD_LETTER(width, height, y) \\
+   ((width) == 9u && (height) == 17u && (s16)(y) >= 185)
+/* DrawPrim, for its pause's panel and text */
+#define RRA_WS_PRIM          0x{d['BR_DRAW_PRIM']:08x}u
+#define RR_WS_HUD_BYTES      0x{WS_HUD_BYTES:x}u
+#define RR_WS_LIST_BYTES     0x{WS_LIST_BYTES:x}u
+''', encoding='ascii')
+    ld = Path(tmp) / 'br_ws.ld'
+    ld.write_text(WS_LD, encoding='ascii')
+    flags = ['-EL', '-mips1', '-msoft-float', '-mno-abicalls', '-fno-pic', '-G0',
+             '-mno-check-zero-division', '-ffreestanding', '-nostdlib', '-fno-builtin',
+             '-fno-asynchronous-unwind-tables', '-O2', '-std=c89', '-pedantic',
+             '-Wall', '-Wextra', '-Werror', '-include', str(header)]
+    obj = str(Path(tmp) / 'rr_ws.o')
+    stubs = str(Path(tmp) / 'rr_ws_stubs.o')
+    elf = str(Path(tmp) / 'rr_ws.elf')
+    binary = Path(tmp) / 'rr_ws.bin'
+    tool('gcc', *flags, '-c', ROOT.parent / 'rr' / 'rr_ws.c', '-o', obj)
+    tool('gcc', *flags, '-c', ROOT.parent / 'rr' / 'rr_ws_stubs.S', '-o', stubs)
+    tool('ld', '-EL', '-T', str(ld), stubs, obj, '-o', elf)
+    tool('objcopy', '-O', 'binary', '-j', '.text', elf, binary)
+    syms = {}
+    for row in tool('nm', elf, capture_output=True, text=True).stdout.splitlines():
+        f = row.split()
+        if len(f) == 3:
+            syms[f[2]] = int(f[0], 16)
+    for k, name in enumerate(WS_ENTRIES):
+        assert syms[name] == WS_CODE + 8 * k, (name, hex(syms[name]))
+    assert syms['rr_ws'] == WS_STATE
+    code = binary.read_bytes()
+    words = list(struct.unpack('<%dI' % (len(code) // 4), code))
+    clear = v['race'][0] + 0x10
+    assert clear in v['ws_clears']
+    rows = [(pc, jal(WS_CODE + (WS_ENTRY_CLEAR if pc == clear else WS_ENTRY_GALCLEAR)),
+             jal(v['fps']['BR_CLEAROTAGR'])) for pc in v['ws_clears']]
+    rows.append((d['BR_DRAW_OT'] + WS_OTAG_AT, jal(WS_CODE + WS_ENTRY_OTAG), WS_OTAG_OLD))
+    rows += [(pc, jal(WS_CODE + WS_ENTRY_PRIM), jal(d['BR_DRAW_PRIM'])) for pc in v['ws_prims']]
+    assert (syms['rr_ws_end'] - syms['rr_ws']) // 4 == WS_STATE_WORDS
+    return words, rows
 
 
 def card_hooks(v):
@@ -1080,7 +1203,11 @@ def main():
             found = word_at(version, pc)
             assert found == word, (version, hex(pc), hex(found), hex(word))
 
-    lines = ['/* Generated by generate.py from widescreen.c, save_overwrite.c, fastio.S, geometry.S, fps.S, fps.c, gfx.S and gfx.c. */', '',
+    lines = ['/* Generated by generate.py from ../rr/rr_ws.c, save_overwrite.c, fastio.S, geometry.S, fps.S, fps.c, gfx.S and gfx.c. */', '',
+             f'#define BURNING_ROAD_WS_STATE 0x{WS_STATE:08x}u',
+             f'#define BURNING_ROAD_WS_STATE_WORDS {WS_STATE_WORDS}u',
+             f'#define BURNING_ROAD_WS_CODE 0x{WS_CODE:08x}u',
+             f'#define BURNING_ROAD_WS_OLD_CODE 0x{WIDESCREEN_CODE:08x}u',
              f'#define BURNING_ROAD_FPS_CODE 0x{FPS_CODE:08x}u',
              f'#define BURNING_ROAD_FPS_STATE 0x{FPS_STATE:08x}u', '']
     with TemporaryDirectory(prefix='burning-road-mips-') as tmp:
@@ -1173,9 +1300,18 @@ def main():
             check(version, pc, old)
         lines += array(prefix + '_gfx_code', gfx_words)
         lines += writes(prefix + '_gfx_writes', gfx_rows)
+        with TemporaryDirectory(prefix='burning-road-mips-') as tmp:
+            ws_words, ws_rows = build_ws(tool, tmp, v)
+        for pc, _, old in ws_rows:
+            check(version, pc, old)
+        gone = widescreen_gone(v)
+        for pc, _, old in gone:
+            check(version, pc, old)
+        lines += array(f'{prefix}_widescreen_code', ws_words)
+        lines += writes(f'{prefix}_widescreen_writes', ws_rows)
+        lines += writes(f'{prefix}_widescreen_gone', gone)
         for stem, address, entry, hooks in (
-                ('widescreen', WIDESCREEN_CODE, 'race_begin', widescreen_hooks(v)),
-                ('save_overwrite', SAVE_OVERWRITE_CODE, 'write_save_block', card_hooks(v))):
+                ('save_overwrite', SAVE_OVERWRITE_CODE, 'write_save_block', card_hooks(v)),):
             with TemporaryDirectory(prefix='burning-road-mips-') as tmp:
                 words, symbols = build(tool, stem, address, entry, v['defs'], tmp)
             rows = []
