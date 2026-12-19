@@ -44,6 +44,7 @@ static const patch_manager_group_t slps00001_fps_groups[] = {
 #define RR_JP_NAMEVIEW   JAL(RR_JP_FPS_CODE + 0x98)
 #define RR_JP_NAMEWAVE   JAL(RR_JP_FPS_CODE + 0xA0)
 #define RR_JP_NAMETILT   JAL(RR_JP_FPS_CODE + 0xA8)
+#define RR_JP_ROLL       JAL(RR_JP_FPS_CODE + 0xB0)
 #define RR_JP_GALAXIAN   JAL(RR_JP_GAL_WAIT)
 #define RR_JP_GFX_CELLS  JAL(RR_JP_GFX_CODE + 0x00)
 #define RR_JP_GFX_MORE   JAL(RR_JP_GFX_CODE + 0x08)
@@ -67,6 +68,7 @@ static const patch_manager_write_t slps00001_fps_writes[] = {
    {0x800132BCu, RR_JP_SCENERY2, 0x0C00584Fu},
    {0x80016990u, RR_JP_SPIN, 0x0C00617Cu},
    {0x80017040u, RR_JP_SWING, 0x0C011343u},
+   {0x80015EB8u, RR_JP_ROLL, 0x0C006197u},
    {0x80015A54u, RR_JP_WINDOW, 0x0C00A65Eu},
    {0x8002E4B4u, RR_JP_GALAXIAN, 0x0C012358u},
    {0x8002DCB8u, RR_JP_GALRAND, 0x0C0125F2u},

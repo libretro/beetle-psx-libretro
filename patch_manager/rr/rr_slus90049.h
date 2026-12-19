@@ -22,6 +22,7 @@
 #define RRA_CARDRAW          0x8002492c
 #define RRA_ROTATEX          0x8001ef5c
 #define RRA_ROTATEY          0x8001efc8
+#define RRA_ROTATEZ          0x8001f034
 #define RRA_RACEHUD          0x80021478
 #define RRA_TRACKDRAW        0x80019e10
 #define RRA_ROADSIDEDRAW     0x8001d0b0

@@ -50,6 +50,7 @@ typedef short s16;
 #define FacesBack    ((u32 (*)(u32))RRA_FACESBACK)
 #define BackSign     ((void (*)(s32))RRA_BACKSIGN)
 #define RotateX     ((void (*)(u32, s32))RRA_ROTATEX)
+#define RotateZ     ((void (*)(u32, s32))RRA_ROTATEZ)
 #define Stream      ((void (*)(void))RRA_STREAM)
 #define NameRing    ((void (*)(void))RRA_NAMERING)
 #define NameBack    ((void (*)(void))RRA_NAMEBACK)
@@ -713,6 +714,14 @@ void rr_spin(u32 matrix, s32 angle)
 s32 rr_swing(s32 angle)
 {
    return Sine(angle - 4 * rr.back);
+}
+
+/* And what rolls by it: the part of a thing beside the course that the
+ * course's drawing turns about its depth by sixteen a tick (0x800167EC,
+ * the one call of 0x800154B8, which turns it at 0x80015664) */
+void rr_roll(u32 matrix, s32 angle)
+{
+   RotateZ(matrix, angle - rr.back);
 }
 
 /* Thing i's place, and what says it is the same thing as before */

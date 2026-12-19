@@ -109,6 +109,7 @@ typedef char rr_real_phase_fits[
 #define RR_NAMEVIEW JAL(RR_FPS_CODE + 0x98)
 #define RR_NAMEWAVE JAL(RR_FPS_CODE + 0xA0)
 #define RR_NAMETILT JAL(RR_FPS_CODE + 0xA8)
+#define RR_ROLL     JAL(RR_FPS_CODE + 0xB0)
 /* jal VSync */
 #define RR_OLD      0x0C013A09u
 
@@ -133,6 +134,7 @@ static const patch_manager_write_t scus94300_fps_writes[] = {
    /* what turns and swings beside the course by the tick's count */
    {0x800161A8u, RR_SPIN,     0x0C005FABu},
    {0x800168D0u, RR_SWING,    0x0C012395u},
+   {0x80015664u, RR_ROLL,     0x0C005FC6u},
    /* the window the race's handler draws its picture in */
    {0x800151FCu, RR_WINDOW,   0x0C00A4BAu},
    /* the game played while it loads: the wait for its frame's end, with

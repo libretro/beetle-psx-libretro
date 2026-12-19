@@ -97,6 +97,10 @@ rr_entry_name_wave:
 rr_entry_name_tilt:
 	j	rr_name_tilt
 	nop
+	.globl rr_entry_roll
+rr_entry_roll:
+	j	rr_roll
+	nop
 
 	.text
 /* $t8: the low half of the routine's address, in 0x8003xxxx or, for the

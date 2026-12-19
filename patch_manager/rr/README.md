@@ -705,9 +705,18 @@ What was ported (RR30 addresses):
   from, so its draws are the stock tick's. Checked: a minute's race,
   the player standing still from the same state, the game drew 1882
   numbers in both, each on the same field as stock or one later.
-- The race's time 0x8006f5aa (what turns the rotor, the signs and the
-  flags) moves on phase-1 ticks: on the others the picture is drawn half
-  a tick past it (rr.back), so these turn every field too.
+- The race's time 0x8006f5aa moves on phase-1 ticks, keeping its 30 Hz
+  units. What turns by it (the rotor, the signs, the flags, and the part
+  of a thing beside the course that rolls by sixteen a tick, `rr_roll`)
+  is drawn half a tick past it on the others (rr.back), so it turns every
+  field. What steps by it (a picture changed every four ticks, a light
+  that blinks) keeps the stock game's pace. Its readers in a race, counted
+  over a whole race on the USA disc: those three turning ones, the roll
+  (the USA disc's 0x800167EC, the time there at 0x8007F11C, turned at
+  0x80015664, which had been left out: it stepped
+  16 a stock tick, now 8 a field in Real and 4 a picture at 120 in
+  Interpolated) and four that step (0x800162A4, 0x80016400, 0x80016750,
+  0x80016E48).
 - The CPU cars (0x800283e8, twelve of 0x114 bytes at 0x800b9918, their
   routines taking the car's +0x58 as s0) tick every field. At first
   they ran on phase-1 ticks only (a council's 2-1 first step); their
@@ -939,6 +948,4 @@ its aspect is the wider one only while it is in
 
 ## Still to do
 
-- **Real, what is left** (see "Real" above): the race's time
-  0x8006f5aa moves at 30 Hz (what it drives is drawn half a tick on
-  between).
+- Nothing known.
