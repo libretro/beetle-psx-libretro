@@ -7123,7 +7123,8 @@ static int ff7_real_mode(const char *core_path, const char *cue)
  * 120, each one, lamps and all: the tick's own picture is
  * made at the end of its logic and shown at its flip, where the game shows
  * the tick before's. The same on the world map, on the motorcycle and in
- * the submarine, entered by the field's request, and on the roller
+ * the submarine, entered by the field's request, in the chocobo race
+ * (a bet placed and the race started), and on the roller
  * coaster, whose tick is one field, one field sooner. */
 enum { FF7_EARLY_FIELDS = 160 };
 
@@ -7418,6 +7419,53 @@ static int ff7_early_mode(const char *core_path, const char *cue)
       }
       else
          check(0, "a state on the submarine");
+   }
+   /* the chocobo race (index 1), a bet placed and the race started: the
+    * tick's own picture is its buffer as built with the head-up display
+    * drawn into it */
+   if (c.unserialize(first, size))
+   {
+      opt_value   = NULL;
+      opt_updated = true;
+      for (i = 0; i < 100 && ram[0x9C560] != 7; i++)
+      {
+         if (ram[0x9C560] == 1)
+         {
+            wr32(ram, 0x9ACE4, 1u << 16);
+            wr32(ram, 0x9ABF4, (rd32(ram, 0x9ABF4) & 0xFFFF0000u) | 0x0C00u);
+         }
+         ff7_run(&c, 60);
+      }
+      check(ram[0x9C560] == 7, "the field's request leads to the chocobo"
+            " race");
+      ff7_run(&c, 660);
+      host_pad |= 1u << FF7_A;
+      ff7_run(&c, 4);
+      host_pad &= ~(1u << FF7_A);
+      ff7_run(&c, 60);
+      host_pad |= 1u << FF7_START;
+      ff7_run(&c, 4);
+      host_pad &= ~(1u << FF7_START);
+      ff7_run(&c, 260);
+      if (c.serialize(state, size))
+      {
+         ff7_early_run(&c, state, size, NULL, 1, FF7_LEFT, 40, off);
+         ff7_early_run(&c, state, size, "60", 1, FF7_LEFT, 40, on);
+         late = ff7_early_late(off, on, 1, 2, &changes);
+         if (getenv("PM_VERBOSE"))
+            printf("  the chocobo race at 60: %u of the game's %u pictures"
+                  " not two fields sooner\n", late, changes);
+         check(changes >= 60, "the race's pictures change");
+         check(late == 0, "in the chocobo race at 60 every picture of the"
+               " game's is shown two fields sooner");
+         ff7_early_run(&c, state, size, "120", 2, FF7_LEFT, 40, on);
+         late = ff7_early_late120(off, on, &changes);
+         if (getenv("PM_VERBOSE"))
+            printf("  the chocobo race at 120: %u of %u\n", late, changes);
+         check(late == 0, "and at 120, two fields or a present less");
+      }
+      else
+         check(0, "a state in the chocobo race");
    }
    /* the roller coaster (index 5), whose tick is a field: the game shows
     * a tick's picture at the flip after its own, so one field sooner */

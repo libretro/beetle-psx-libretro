@@ -19,7 +19,10 @@
  * buffer cleared as the race clears it, the course, the models and the
  * head-up display (with the count one on, as the race draws it after the
  * wait) drawn into it by the race's own routines, and the race's present
- * without its flip into picture slot k, shown k presents after the flip.
+ * without its flip into a picture slot. The pictures are early (README
+ * 5.5): the ones between for the presents before the tick's flip, and the
+ * tick's own picture, its buffer as built with the head-up display drawn
+ * into it, for the flip itself.
  * mg_fps.S keeps each entry the tick passed to 0x800AF11C. */
 
 typedef unsigned int u32;
@@ -102,7 +105,7 @@ void mg_gte_rt_put(const u32 *from);
 #define BIRD(i)      (MG_A(0x800b75ccu) + (u32)(i) * 0xa4u)
 #define DRAWENV(b)   ((b) + 0x1ea70u)
 
-#define CH_MAGIC     0x4d474331u /* "MGC1" */
+#define CH_MAGIC     0x4d474332u /* "MGC2" */
 #define CH_GAP       8           /* fields between two waits that are still
                                   * neighbouring ticks */
 #define CH_ENTRIES   16
@@ -140,6 +143,8 @@ struct ch_state
    u32 pictures;
    u32 refused;
    u32 show_failed;
+   u32 late;        /* pictures between left out: their present gone by */
+   u32 less;        /* the tick's pictures a present later (README 5.5) */
    u32 present_base;
    u32 base_known;
    u32 flip;
@@ -342,7 +347,9 @@ static void ch_bones_between(const struct ch_set *a, const struct ch_set *b,
  * models and the head-up display drawn from the state as it now is (the
  * camera and the bones between), then the race's present without its flip
  * into picture k. The section puts the buffer back */
-static u32 ch_between(u32 k, u32 f)
+/* own: the tick's own picture, the buffer as the tick built it, the
+ * head-up display drawn into it as the race does after the wait */
+static u32 ch_between(u32 at, u32 f, u32 own)
 {
    const struct ch_set *sa = &ch.set[ch.cur ^ 1], *sb = &ch.set[ch.cur];
    u32 buf = BUF, env = DRAWENV(buf), i, cam[8], slot, y, w, h;
@@ -352,34 +359,37 @@ static u32 ch_between(u32 k, u32 f)
 
    GPU_QUEUE_OUT = GPU_QUEUE_IN;
    c = (volatile u8 *)(COURSES + (u32)*(volatile s16 *)BIRD(LEADER) * 24u);
-   ch_copy(cam, sb->cam, 8);
-   ch_mat_lerp(cam, sa->cam, sb->cam, f);
-   ch_copy(CAMERA, cam, 8);
-   ch_bones_between(sa, sb, f);
-   ClearOTag(buf, 0x1000);
-   mg_gte_rt_put(cam);
-   if (c[0x17] & 1)
+   if (!own)
    {
-      /* the background's table is a reverse one, as the race clears it */
-      ClearOTagR(buf + 0x1c7e8u, 4);
-      mg_scratch_call(BG_DRAW);
+      ch_copy(cam, sb->cam, 8);
+      ch_mat_lerp(cam, sa->cam, sb->cam, f);
+      ch_copy(CAMERA, cam, 8);
+      ch_bones_between(sa, sb, f);
+      ClearOTag(buf, 0x1000);
+      mg_gte_rt_put(cam);
+      if (c[0x17] & 1)
+      {
+         /* the background's table is a reverse one, as the race clears it */
+         ClearOTagR(buf + 0x1c7e8u, 4);
+         mg_scratch_call(BG_DRAW);
+      }
+      if (c[0x17] & 2)
+      {
+         volatile u32 *pr = (volatile u32 *)(buf + 0x1e350u);
+         volatile u32 *o  = (volatile u32 *)(buf + 0x28u);
+         volatile u8 *rgb = (volatile u8 *)(buf + 0x1e354u);
+         rgb[0] = c[0x14];
+         rgb[1] = c[0x15];
+         rgb[2] = c[0x16];
+         *pr = (*pr & 0xff000000u) | (*o & 0x00ffffffu);
+         *o  = (*o & 0xff000000u) | ((u32)pr & 0x00ffffffu);
+      }
+      mg_gte_rt_put(cam);
+      mg_scratch_call(COURSE_DRAW);
+      n = QUEUED;
+      for (i = 0; (s32)i < n && i < 32; i++)
+         GAME(MODEL_DRAW, QUEUE(i), 0, 0, 0);
    }
-   if (c[0x17] & 2)
-   {
-      volatile u32 *pr = (volatile u32 *)(buf + 0x1e350u);
-      volatile u32 *o  = (volatile u32 *)(buf + 0x28u);
-      volatile u8 *rgb = (volatile u8 *)(buf + 0x1e354u);
-      rgb[0] = c[0x14];
-      rgb[1] = c[0x15];
-      rgb[2] = c[0x16];
-      *pr = (*pr & 0xff000000u) | (*o & 0x00ffffffu);
-      *o  = (*o & 0xff000000u) | ((u32)pr & 0x00ffffffu);
-   }
-   mg_gte_rt_put(cam);
-   mg_scratch_call(COURSE_DRAW);
-   n = QUEUED;
-   for (i = 0; (s32)i < n && i < 32; i++)
-      GAME(MODEL_DRAW, QUEUE(i), 0, 0, 0);
    /* the display, as the race draws it after the wait: the count one on */
    TICKS = TICKS + 1;
    mg_scratch_call(HUD_DRAW);
@@ -387,7 +397,7 @@ static u32 ch_between(u32 k, u32 f)
    y = (u32)e[1] & 0xffffu;
    w = (u32)e[2] & 0xffffu;
    h = (u32)e[3] & 0xffffu;
-   slot = FF_SLOT(ch.flip, k);
+   slot = at & 7u;
    if (!ch_req(PIC_SAVE, slot, 0, y, w, h, 0))
    {
       ch.refused++;
@@ -399,7 +409,7 @@ static u32 ch_between(u32 k, u32 f)
       DrawOTag(buf + 0x1c7e8u);
    DrawOTag(buf + 0x3ffcu);
    DrawSync(0);
-   if (!ch_req(PIC_SHOW, slot, 0, y, w, h, (ch.flip + k) & 0xffffffu))
+   if (!ch_req(PIC_SHOW, slot, 0, y, w, h, at))
       ch.show_failed++;
    ch.pictures++;
    return 1;
@@ -409,7 +419,7 @@ static u32 ch_between(u32 k, u32 f)
  * opened with 2, on patch memory's stack, every register kept */
 void mg_ch_build(void)
 {
-   u32 n, k;
+   u32 n, k, p = PICTURE_PORT & 0xffffffu;
    s32 v = VCOUNT;
    struct ch_set *s;
    if (ch.magic != CH_MAGIC)
@@ -437,15 +447,41 @@ void mg_ch_build(void)
    s = &ch.set[ch.cur & 1];
    ch_keep(s);
    ch.flip = ch_flip_present();
-   if (ch.have_prev && ch.flip && n >= 2)
+   if (!ch.have_prev)
+      ch.less = 0;
+   if (ch.have_prev && ch.flip && n >= 2 && n <= 4)
    {
+      /* Early (README 5.5): the pictures between are for the presents
+       * before the tick's flip and the tick's own picture for the flip,
+       * held to the next tick's first. Where the tick's work is done too
+       * late for the first of them, all are a present later from then
+       * on, evenly */
+      u32 shift = n;
+      if (ch.less || (((ch.flip + 1 - n) - p) & 0xffffffu) >= 0x800000u)
+      {
+         ch.less = 1;
+         shift   = n - 1;
+      }
       DrawSync(0);
       ch_estate_keep();
       for (k = 1; k < n; k++)
       {
+         u32 at = (ch.flip + k - shift) & 0xffffffu;
+         if (((at - p) & 0xffffffu) >= 0x800000u)
+         {
+            ch.late++;
+            continue;
+         }
          CH_RESTORE();
-         if (!ch_between(k, ch.test_frac ? ch.test_frac : (k << 12) / n))
+         if (!ch_between(at, ch.test_frac ? ch.test_frac : (k << 12) / n, 0))
             break;
+      }
+      /* the tick's own picture, its buffer as built */
+      if (k == n)
+      {
+         CH_RESTORE();
+         ch_between(((ch.flip + n - shift) & 0xffffffu) | (n - 1u) << 24,
+               4096, 1);
       }
       CH_RESTORE();
       ch_estate_put();
