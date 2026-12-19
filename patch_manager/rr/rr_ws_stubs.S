@@ -48,6 +48,12 @@ rr_ws_entry_cull:
 rr_ws_entry_sprite:
 	j	rr_ws_sprite
 	nop
+/* Wipeout: LoadImage of a whole-screen picture (rr_ws_picture, which
+ * calls it) */
+	.globl rr_ws_entry_picture
+rr_ws_entry_picture:
+	j	rr_ws_picture
+	nop
 
 	.text
 rr_ws_sprite:

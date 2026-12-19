@@ -23,4 +23,7 @@
  * sections seen from +36, their counts from +96 */
 #define RRA_WS_FACING        0x800202a0
 
+/* LoadImage, for the whole-screen pictures loaded straight into VRAM
+ * (the venue's while a race loads) */
+#define RRA_WS_PICTURE       0x80067e78
 #endif

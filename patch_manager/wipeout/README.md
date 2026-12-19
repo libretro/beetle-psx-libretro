@@ -196,6 +196,7 @@ OFF, Auto, 16:9, 16:10, 32:9, 21:9, Auto by default, as Ridge Racer's
 | 0x8001F7B0 | the track's `jal 0x800202A0`, the quarter the view faces | while the track is drawn, the quarter's far list is the section's list of all four quarters |
 | 0x8002056C, 0x80020570 | the scenery's `addiu $v1,$s0,160; negu` | the screen's half width the wider view's |
 | 0x80013084, 0x800132D8, 0x80013E54, 0x800140A8 (and the `nop` after each) | the object drawer's `lw $v0,0($t0)` | the sprite's offsets across narrowed, the load in the call's delay slot |
+| 0x8004C4A0, 0x8005C374 | the first of two `jal LoadImage` (0x80067E78) of a whole-screen picture | a 320 by 240 picture narrowed to 4:3 in the middle first |
 
 - The HUD is entirely in the table's front place (place 0, the table
   sent from +0x7FFC), drawn from the pool at 0x800DE95C. The list sent
@@ -222,8 +223,12 @@ OFF, Auto, 16:9, 16:10, 32:9, 21:9, Auto by default, as Ridge Racer's
   over the depth; the GTE narrows the middle, not the offsets, so they
   are narrowed by the scale too.
 - The venue's picture before a race (see "The screens the game puts up
-  while it loads") is put straight into VRAM, not through a table: it
-  is shown stretched. Fast I/O leaves it out.
+  while it loads") is put straight into VRAM, not through a table, by
+  0x8004C318 and then 0x8005C1E0, each loading it into both buffers.
+  Before the first of each pair of loads, each row of a 320 by 240
+  picture is narrowed about the middle in place (each pixel the average
+  of those it covers), black at the sides; the second load takes the
+  same data.
 
 ## Checked, and not
 

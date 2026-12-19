@@ -11,7 +11,7 @@ ARRAY = os.environ.get("RR_ARRAY", "rr_")
 # in this order at the start of the code.
 ENTRIES = ("rr_ws_entry_clear", "rr_ws_entry_otag", "rr_ws_entry_galclear",
            "rr_ws_entry_facing", "rr_ws_entry_cull",
-           "rr_ws_entry_sprite")
+           "rr_ws_entry_sprite", "rr_ws_entry_picture")
 
 code = open(sys.argv[1], "rb").read()
 syms = {}

@@ -211,6 +211,76 @@ u32 rr_ws_facing(u32 view)
 }
 #endif
 
+#ifdef RRA_WS_PICTURE
+/* Wipeout: a whole-screen picture (320 by 240, 16 bits) put straight
+ * into VRAM with LoadImage, the venue's while a race loads: no table
+ * draws it, so it would be shown stretched to the wider screen. Each row
+ * is narrowed about the middle to 4:3 in place, each pixel the average
+ * of the ones it covers, black at the sides, before its first load (the
+ * game loads the same data again into its other buffer) */
+#define RR_WS_PICTURE_W 320
+#define RR_WS_PICTURE_H 240
+static void rr_ws_narrow_picture(u16 *p)
+{
+   static const u16 recip[8] = {0, 65535u, 32768u, 21846u, 16384u,
+      13108u, 10923u, 9363u};
+   u16 row[RR_WS_PICTURE_W];
+   u32 hw = (160u * rr_ws.scale) >> 16, x, y;
+   u32 left = 160u - hw, n = hw * 2u, step;
+   if (n < 2u || n > RR_WS_PICTURE_W)
+      return;
+   step = ((u32)RR_WS_PICTURE_W << 16) / n;
+   for (y = 0; y < RR_WS_PICTURE_H; y++, p += RR_WS_PICTURE_W)
+   {
+      for (x = 0; x < RR_WS_PICTURE_W; x++)
+         row[x] = p[x];
+      for (x = 0; x < left; x++)
+         p[x] = 0;
+      for (x = 0; x < n; x++)
+      {
+         u32 a = (x * step) >> 16, b = ((x + 1u) * step) >> 16;
+         u32 r = 0, g = 0, bl = 0, c, k;
+         if (b > RR_WS_PICTURE_W)
+            b = RR_WS_PICTURE_W;
+         if (b <= a)
+            b = a + 1u;
+         if (b - a > 7u)
+            b = a + 7u;
+         c = b - a;
+         for (k = a; k < b; k++)
+         {
+            u32 v = row[k];
+            r  += v & 0x1fu;
+            g  += (v >> 5) & 0x1fu;
+            bl += (v >> 10) & 0x1fu;
+         }
+         p[left + x] = (u16)(((r * recip[c]) >> 16)
+               | (((g * recip[c]) >> 16) << 5)
+               | (((bl * recip[c]) >> 16) << 10)
+               | (row[a] & 0x8000u));
+      }
+      for (x = left + n; x < RR_WS_PICTURE_W; x++)
+         p[x] = 0;
+   }
+}
+
+u32 rr_ws_picture(u32 rect, u32 data)
+{
+   const s16 *r = (const s16 *)rect;
+   if (rr_ws.scale && data && r[2] == RR_WS_PICTURE_W
+         && r[3] == RR_WS_PICTURE_H)
+      rr_ws_narrow_picture((u16 *)data);
+   return ((u32 (*)(u32, u32))RRA_WS_PICTURE)(rect, data);
+}
+#else
+u32 rr_ws_picture(u32 rect, u32 data)
+{
+   (void)rect;
+   (void)data;
+   return 0;
+}
+#endif
+
 /* The game played while it loads clears its frame's table */
 u32 rr_ws_galclear(u32 ot, u32 n)
 {

@@ -520,6 +520,7 @@ static const patch_manager_write_t scus94300_skip_writes[] = {
 #define RR_WS_FACING(code)   JAL((code) + 0x18u)
 #define RR_WS_CULL(code)     JAL((code) + 0x20u)
 #define RR_WS_SPRITE(code)   JAL((code) + 0x28u)
+#define RR_WS_PICTURE(code)  JAL((code) + 0x30u)
 /* jalr $v0: DrawOTag's call of the GPU's driver */
 #define RR_WS_OTAG_OLD 0x0040F809u
 
@@ -1947,7 +1948,11 @@ static const patch_manager_write_t scus94301_ws_writes[] = {
    {0x80013E54u, RR_WS_SPRITE(WO_WS_CODE),   0x8D020000u},
    {0x80013E58u, 0x8D020000u,                0x00000000u},
    {0x800140A8u, RR_WS_SPRITE(WO_WS_CODE),   0x8D020000u},
-   {0x800140ACu, 0x8D020000u,                0x00000000u}
+   {0x800140ACu, 0x8D020000u,                0x00000000u},
+   /* the whole-screen pictures loaded straight into VRAM (the venue's):
+    * the first of each pair of loads, the picture narrowed first */
+   {0x8004C4A0u, RR_WS_PICTURE(WO_WS_CODE),  JAL(0x80067E78u)},
+   {0x8005C374u, RR_WS_PICTURE(WO_WS_CODE),  JAL(0x80067E78u)}
 };
 
 static const patch_manager_patch_t scus94301_patches[] = {
