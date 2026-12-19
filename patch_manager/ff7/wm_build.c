@@ -107,7 +107,7 @@ u32 wm_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
 #define W_CUT_ANGLE  0x200
 #define W_CUT_BONE   2048
 
-#define WM_MAGIC     0x4d574d32u /* "MWM2" */
+#define WM_MAGIC     0x4d574d33u /* "MWM3" */
 #define WM_GAP       8           /* fields between two waits that are still
                                   * neighbouring ticks */
 #define WM_MODELS    24
@@ -144,6 +144,7 @@ struct wm_state
    u32 refused;
    u32 show_failed;
    u32 late;        /* pictures between left out: their present gone by */
+   u32 less;        /* the tick's pictures a present later (see wm_build) */
    u32 present_base;
    u32 base_known;
    u32 flip;
@@ -617,13 +618,26 @@ void wm_build(void)
     * tick before's, and the ones between in the presents before it (the
     * ones gone by before the tick's work was done are left out). The
     * tick's own is held to the next tick's first, should those come late */
+   if (!wm.have_prev)
+      wm.less = 0;
    if (wm.have_prev && ok && wm.set[wm.cur ^ 1].complete && wm.flip
          && pres >= 1 && pres <= 4)
    {
+      /* where the tick's work is done too late for the first of them (a
+       * rate with two presents to the field), all of the tick's pictures
+       * are a present later from then on, evenly, and no picture is
+       * dropped every tick */
+      u32 shift = pres;
+      if (pres >= 2 && (wm.less
+               || (((wm.flip + 1 - pres) - p) & 0xffffffu) >= 0x800000u))
+      {
+         wm.less = 1;
+         shift   = pres - 1;
+      }
       wm_estate_keep();
       for (k = 1; k < pres; k++)
       {
-         u32 at = (wm.flip + k - pres) & 0xffffffu;
+         u32 at = (wm.flip + k - shift) & 0xffffffu;
          if (((at - p) & 0xffffffu) >= 0x800000u)
          {
             wm.late++;
@@ -636,7 +650,8 @@ void wm_build(void)
       }
       if (k == pres)
       {
-         u32 at = wm.flip | (pres - 1u) << 24;
+         u32 at = ((wm.flip + pres - shift) & 0xffffffu)
+            | (pres - 1u) << 24;
          WM_RESTORE();
          if (!wm_own(at, (u32)until, env))
             wm_between(at, 4096, fields, env);

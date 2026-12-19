@@ -33,8 +33,9 @@
  * bones and the objects' matrices k/N of the way from tick t-1's to tick
  * t's, the tick's own buffer cleared as the game clears it, the same
  * drawing into it (the kept calls again, each with its GTE) and the game's
- * present without its flip into picture slot k, shown k presents after the
- * flip. */
+ * present without its flip into a picture slot. The pictures are early
+ * (README 5.5): the ones between for the presents before the tick's flip,
+ * and the tick's own picture, its buffer as built, for the flip itself. */
 
 typedef unsigned int u32;
 typedef int s32;
@@ -94,7 +95,7 @@ void mg_gte_put(const u32 *from);
 #define GB_OBJECT    MG_A(0x800a2adcu)
 #define GB_MODEL_DRAW MG_A(0x800b12b0u)
 
-#define MG_MAGIC     0x4d474231u /* "MGB1" */
+#define MG_MAGIC     0x4d474232u /* "MGB2" */
 #define MG_GAP       8           /* fields between two waits that are still
                                   * neighbouring ticks */
 #define MG_MODELS    24
@@ -166,6 +167,8 @@ struct mg_state
    u32 present_base;
    u32 base_known;
    u32 flip;
+   u32 late;        /* pictures between left out: their present gone by */
+   u32 less;        /* the tick's pictures a present later (see mg_gb_build) */
    u32 pic_y;
    u32 parts_lost;
    u32 estate[6];
@@ -461,16 +464,39 @@ static void mg_between_parts(u32 buf, u32 f, u32 effect)
    }
 }
 
+/* The game's present of the tick's buffer, without its flip, into the
+ * slot of the present at (which carries a hold, if any) */
+static u32 mg_picture(u32 at)
+{
+   u32 buf = GB_BUF, slot = at & 7u;
+   const short *env = (const short *)buf;
+   mg.pic_y = (u32)env[1] >= 240 ? 240 : 0;
+   if (!mg_req(PIC_SAVE, slot, 0, mg.pic_y, MG_PIC_W, 240, 0))
+   {
+      mg.refused++;
+      return 0;
+   }
+   PutDrawEnv(buf);
+   ClearImage(buf, 0, 0, 0);
+   DrawOTag(buf + 0x5084);
+   DrawOTag(buf + 0x4094);
+   DrawOTag(buf + 0x94);
+   DrawSync(0);
+   if (!mg_req(PIC_SHOW, slot, 0, mg.pic_y, MG_PIC_W, 240, at))
+      mg.show_failed++;
+   mg.pictures++;
+   return 1;
+}
+
 /* The tick's own buffer cleared as the loop clears it, the tick's drawing
  * into it from the state as it now is (the view and bones between), then
  * the game's present without its flip into picture k. Not the other
  * buffer: the GPU may still be drawing it, from the game's own drawing
  * after the last flip. The section puts this one back */
-static u32 mg_between(u32 k, u32 f)
+static u32 mg_between(u32 at, u32 f)
 {
    const struct mg_set *sb = &mg.set[mg.cur];
    u32 buf = GB_BUF, i;
-   const short *env = (const short *)buf;
    GPU_QUEUE_OUT = GPU_QUEUE_IN;
    mg_between_state(f);
    ClearOTag(buf + 0x98, 0x1000);
@@ -493,25 +519,7 @@ static u32 mg_between(u32 k, u32 f)
       GAME(MG_A(0x800a34a4u), buf, 0, 0, 0);
    else
       GAME(MG_A(0x800aeb88u), buf, 0, 0, 0);
-   /* the present */
-   mg.pic_y = (u32)env[1] >= 240 ? 240 : 0;
-   if (!mg_req(PIC_SAVE, FF_SLOT(mg.flip, k), 0, mg.pic_y,
-            MG_PIC_W, 240, 0))
-   {
-      mg.refused++;
-      return 0;
-   }
-   PutDrawEnv(buf);
-   ClearImage(buf, 0, 0, 0);
-   DrawOTag(buf + 0x5084);
-   DrawOTag(buf + 0x4094);
-   DrawOTag(buf + 0x94);
-   DrawSync(0);
-   if (!mg_req(PIC_SHOW, FF_SLOT(mg.flip, k), 0, mg.pic_y,
-            MG_PIC_W, 240, (mg.flip + k) & 0xffffffu))
-      mg.show_failed++;
-   mg.pictures++;
-   return 1;
+   return mg_picture(at);
 }
 
 
@@ -563,21 +571,51 @@ static void mg_last_put(void)
  * in a free section opened with 2, on patch memory's stack */
 void mg_gb_build(void)
 {
-   u32 n = MG_N, k;
+   u32 n = MG_N, k, p = PICTURE_PORT & 0xffffffu;
    if (mg.magic != MG_MAGIC || !mg.kept)
       return;
    mg.kept = 0;
    mg.flip = mg_flip_present();
+   /* Early (README 5.5): the tick's own picture, the buffer its build
+    * made, at the tick's flip, where the game shows the tick before's;
+    * the ones between in the presents before it (one whose present has
+    * gone by is left out). The tick's own is held to the next tick's
+    * first, should those come late */
+   if (!mg.have_prev)
+      mg.less = 0;
    if (mg.have_prev && mg.flip && n >= 2)
    {
+      /* where the tick's work is done too late for the first of them (a
+       * rate with two presents to the field), all of the tick's pictures
+       * are a present later from then on, evenly, and no picture is
+       * dropped every tick */
+      u32 shift = n;
+      if (mg.less || (((mg.flip + 1 - n) - p) & 0xffffffu) >= 0x800000u)
+      {
+         mg.less = 1;
+         shift   = n - 1;
+      }
       mg_estate_keep();
       for (k = 1; k < n; k++)
       {
+         u32 at = (mg.flip + k - shift) & 0xffffffu;
+         if (((at - p) & 0xffffffu) >= 0x800000u)
+         {
+            mg.late++;
+            continue;
+         }
          MG_RESTORE();
          mg_last_put();
-         if (!mg_between(k, mg.test_frac ? mg.test_frac : (k << 12) / n))
+         if (!mg_between(at, mg.test_frac ? mg.test_frac : (k << 12) / n))
             break;
       }
+      if (k == n)
+      {
+         MG_RESTORE();
+         GPU_QUEUE_OUT = GPU_QUEUE_IN;
+         mg_picture(((mg.flip + n - shift) & 0xffffffu) | (n - 1u) << 24);
+      }
+      MG_RESTORE();
       mg_estate_put();
    }
    mg.have_prev = 1;

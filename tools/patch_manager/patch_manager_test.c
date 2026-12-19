@@ -7106,8 +7106,8 @@ static int ff7_real_mode(const char *core_path, const char *cue)
  * the game shows with it off is shown two fields sooner, at 60 and at
  * 120, each one, lamps and all: the tick's own picture is
  * made at the end of its logic and shown at its flip, where the game shows
- * the tick before's. The same on the world map, entered by the field's
- * request. */
+ * the tick before's. The same on the world map and on the motorcycle,
+ * entered by the field's request. */
 enum { FF7_EARLY_FIELDS = 160 };
 
 static void ff7_early_run(struct core *c, const void *state, size_t size,
@@ -7157,15 +7157,24 @@ static unsigned ff7_early_late(const uint32_t *off, const uint32_t *on,
    return late;
 }
 
-/* At 120 two fields are four presents, or three where the rate's first
+/* At 120 two fields are four presents; three where the rate's first
  * present of a field is the run before (which it is depends on the run
- * the rate was set at) */
+ * the rate was set at), and where a tick's work was done too late for its
+ * first picture, from which tick on all are a present later */
 static unsigned ff7_early_late120(const uint32_t *off, const uint32_t *on,
       unsigned *changes)
 {
-   unsigned a = ff7_early_late(off, on, 2, 4, changes);
-   unsigned b = ff7_early_late(off, on, 2, 3, changes);
-   return a < b ? a : b;
+   unsigned i, late = 0;
+
+   *changes = 0;
+   for (i = 10; i < FF7_EARLY_FIELDS; i++)
+      if (off[i] != off[i - 1])
+      {
+         (*changes)++;
+         if (on[i * 2 - 4] != off[i] && on[i * 2 - 3] != off[i])
+            late++;
+      }
+   return late;
 }
 
 static int ff7_early_mode(const char *core_path, const char *cue)
@@ -7176,7 +7185,7 @@ static int ff7_early_mode(const char *core_path, const char *cue)
    unsigned i, changes, late;
    size_t size;
    uint8_t *ram;
-   void *state;
+   void *state, *first;
 
    if (!h || !core_syms(h, &c))
    {
@@ -7214,6 +7223,14 @@ static int ff7_early_mode(const char *core_path, const char *cue)
       unload(&c);
       return 1;
    }
+   first = malloc(size ? size : 1);
+   if (!first)
+   {
+      printf("FAIL: no memory\n");
+      unload(&c);
+      return 1;
+   }
+   memcpy(first, state, size);
    ff7_early_run(&c, state, size, NULL, 1, FF7_UP, 40, off);
    ff7_early_run(&c, state, size, "60", 1, FF7_UP, 40, on);
    late = ff7_early_late(off, on, 1, 2, &changes);
@@ -7315,6 +7332,45 @@ static int ff7_early_mode(const char *core_path, const char *cue)
       else
          check(0, "a state on the world map");
    }
+   /* the motorcycle, a minigame the field's request enters too (0x0C00,
+    * the game's index 0): the tick's own picture is the buffer its build
+    * made, drawn at the tick's wait */
+   if (c.unserialize(first, size))
+   {
+      opt_value   = NULL;
+      opt_updated = true;
+      for (i = 0; i < 100 && ram[0x9C560] != 6; i++)
+      {
+         if (ram[0x9C560] == 1)
+         {
+            wr32(ram, 0x9ACE4, 0u);
+            wr32(ram, 0x9ABF4, (rd32(ram, 0x9ABF4) & 0xFFFF0000u) | 0x0C00u);
+         }
+         ff7_run(&c, 60);
+      }
+      check(ram[0x9C560] == 6, "the field's request leads to the motorcycle");
+      ff7_run(&c, 600);
+      if (c.serialize(state, size))
+      {
+         ff7_early_run(&c, state, size, NULL, 1, FF7_LEFT, 40, off);
+         ff7_early_run(&c, state, size, "60", 1, FF7_LEFT, 40, on);
+         late = ff7_early_late(off, on, 1, 2, &changes);
+         if (getenv("PM_VERBOSE"))
+            printf("  the motorcycle at 60: %u of the game's %u pictures"
+                  " not two fields sooner\n", late, changes);
+         check(changes >= 40, "the motorcycle's pictures change");
+         check(late == 0, "on the motorcycle at 60 every picture of the"
+               " game's is shown two fields sooner");
+         ff7_early_run(&c, state, size, "120", 2, FF7_LEFT, 40, on);
+         late = ff7_early_late120(off, on, &changes);
+         if (getenv("PM_VERBOSE"))
+            printf("  the motorcycle at 120: %u of %u\n", late, changes);
+         check(late == 0, "and at 120, two fields or a present less");
+      }
+      else
+         check(0, "a state on the motorcycle");
+   }
+   free(first);
    free(state);
    unload(&c);
    extra_key = extra_value = NULL;

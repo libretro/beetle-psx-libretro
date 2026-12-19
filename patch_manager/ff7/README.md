@@ -1224,7 +1224,24 @@ what the display shows wherever no picture is scheduled.
   61.0 M host instructions a run against 54.4 M at 60 (+12 %), 50.4 M
   against 47.1 M at 120 (+7 %); the scene drawn again from the tick's
   state instead of the table as it is was +36 % and +21 %.
-- Not done: the minigames' builders and the battle's (their own code).
+- The G-bike (`mg_gbike.c`) the same way as the world map: its hook is
+  at the tick's VSync(2) with the tick's buffer built, and the tick's own
+  picture is that buffer presented as the game presents it (`mg_picture`).
+  Measured, riding and steering: at 60 and 90 the tree before's pictures
+  2 and 3 presents sooner; cost 68.0 M host instructions a run against
+  59.7 M at 60 (+14 %), 54.5 M against 50.3 M at 120 (+8 %).
+- A present less at the 120s, where the tick's work ends too late. Early,
+  a tick's first picture between is for the second present of the tick's
+  first field. On the G-bike the tick's work is often not done by then,
+  and that picture was left out every tick (three new pictures in four
+  presents). From the first tick that happens at, all of the tick's
+  pictures are a present later, evenly (`less`: the ones between at flip
+  - N + 1 + k, the tick's own at flip + 1), until a tick with none before
+  it: 3 presents sooner than the tree before in place of 4, every
+  picture shown. The same rule in the field's and the world map's
+  builders, where it was not met in the runs above.
+- Not done: the other minigames' builders and the battle's (their own
+  code).
   Not run: a hardware renderer on a real GPU (lavapipe only, as all of
   the pictures), the three other discs.
 - The world map's fade out (a place walked into) at the 120s on the
@@ -2354,7 +2371,7 @@ Interpolated.
 | Item | Status |
 |------|--------|
 | Movie-backed field scenes stay at the game's pictures | by design |
-| Field and world map pictures two fields late (the game's own pipeline) | gone: early pictures (5.5); the minigames and the battle not done |
+| Field, world map and G-bike pictures two fields late (the game's own pipeline) | gone: early pictures (5.5); the other minigames and the battle not done |
 | Field background flip-book animation stays at the game's rate | decision |
 | Whole-pixel limit of 2D tiles (scroll stepped mid-tick, clouds) | limit |
 | World map black sky of the old tree | gone on the NTSC-U disc: 6 pictures in a row at 120, the in-betweens with them, show the sky (the PAL check was at a place with no sky in view) |

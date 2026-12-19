@@ -183,6 +183,8 @@ struct ff_build
    u32 show_failed;  /* SHOWs the core did not do */
    u32 shown[4];  /* the test bench: the present each picture is for */
    u32 n_tick;    /* the presents of the tick being built */
+   u32 shift;     /* how many presents before flip + k picture k is for */
+   u32 less;      /* early, and a present less so (see ff_build) */
    u32 early;     /* its pictures are for the presents up to its flip */
    u32 queue;     /* the library's queue, and where its routine for an
                    * upload is kept; 0 not found */
@@ -348,7 +350,7 @@ static u32 fb_flip_present(u32 fields)
  * tick's own picture, k = n, at the tick's flip and the ones between
  * before it; otherwise the ones between after the flip, and the tick's
  * own the game's, a tick later */
-#define FB_AT(k) ((fb.flip + (k) - (fb.early ? fb.n_tick : 0u)) & 0xffffffu)
+#define FB_AT(k) ((fb.flip + (k) - fb.shift) & 0xffffffu)
 static u32 fb_slot(u32 k)
 {
    return FB_AT(k) & 7u;
@@ -811,6 +813,24 @@ void ff_build(void)
    fb_queue_hide();
    fb.cur ^= 1;
    fb.n_tick = n;
+   /* Early, the tick's first picture is for the present after the one the
+    * tick began in. Where the logic is done too late for that (a rate
+    * with two presents to the field, a heavy scene), all of the tick's
+    * pictures are a present later from then on, evenly, and no picture is
+    * dropped every tick */
+   if (!fb.have_prev)
+      fb.less = 0;
+   fb.shift = 0;
+   if (fb.early)
+   {
+      fb.shift = n;
+      if (n >= 2 && (fb.less || (((fb.flip + 1 - n) - fb.present_now)
+                  & 0xffffffu) >= 0x800000u))
+      {
+         fb.less  = 1;
+         fb.shift = n - 1;
+      }
+   }
    fb.own = 0;
    /* the tick's own picture, for its flip: the drawing that keeps the
     * tick's state is the game's own with its uploads (the ones the
