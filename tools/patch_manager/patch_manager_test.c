@@ -1993,6 +1993,9 @@ static unsigned long audio_frames;
 static const char *cpu_scale;
 /* The 8 MiB RAM option's value, NULL for the console's 2 MiB */
 static const char *pm_test_ram_8mb;
+/* Widescreen (Hint)'s value, NULL for off: a widescreen patch set to
+ * Auto is in only with it */
+static const char *pm_test_ws_hint;
 #ifdef HAVE_HW
 #define OPT_CPU_FREQ_SCALE "beetle_psx_hw_cpu_freq_scale"
 #define OPT_CPU_DYNAREC    "beetle_psx_hw_cpu_dynarec"
@@ -2003,6 +2006,7 @@ static const char *pm_test_ram_8mb;
 #define OPT_GPU_THREAD     "beetle_psx_hw_gpu_thread"
 #define OPT_FRAME_DUPING   "beetle_psx_hw_frame_duping"
 #define OPT_ENABLE_8MB_RAM "beetle_psx_hw_enable_8mb_ram"
+#define OPT_WS_HINT        "beetle_psx_hw_widescreen_hint"
 #define OPT_FF7_FPS        "beetle_psx_hw_patch_scus94163_fps"
 #define OPT_FPS_TYPE       "beetle_psx_hw_patch_fps_type"
 #else
@@ -2015,6 +2019,7 @@ static const char *pm_test_ram_8mb;
 #define OPT_GPU_THREAD     "beetle_psx_gpu_thread"
 #define OPT_FRAME_DUPING   "beetle_psx_frame_duping"
 #define OPT_ENABLE_8MB_RAM "beetle_psx_enable_8mb_ram"
+#define OPT_WS_HINT        "beetle_psx_widescreen_hint"
 #define OPT_FF7_FPS        "beetle_psx_patch_scus94163_fps"
 #define OPT_FPS_TYPE       "beetle_psx_patch_fps_type"
 #endif
@@ -2129,6 +2134,12 @@ static bool RETRO_CALLCONV host_env(unsigned cmd, void *data)
                && !strcmp(var->key, OPT_ENABLE_8MB_RAM))
          {
             var->value = pm_test_ram_8mb;
+            return true;
+         }
+         if (var->key && pm_test_ws_hint
+               && !strcmp(var->key, OPT_WS_HINT))
+         {
+            var->value = pm_test_ws_hint;
             return true;
          }
          if (var->key && cpu_scale
@@ -2564,6 +2575,10 @@ static int core_test(const char *core_path, const char *serial)
           * console with 8 MiB (on 2 MiB it stays out: unit) */
          pm_test_ram_8mb = (p->flags & PATCH_MANAGER_EXPANSION_RAM)
             ? "enabled" : NULL;
+         /* a widescreen patch's Auto takes Widescreen (Hint)'s aspect,
+          * and is not in without one */
+         pm_test_ws_hint = (p->flags & PATCH_MANAGER_WIDESCREEN)
+               && !val->param ? "enabled (16:9)" : NULL;
          if (!load(&c, "pm_patched.cue"))
             return 1;
          check(saw_category && saw_option,
@@ -2632,6 +2647,7 @@ static int core_test(const char *core_path, const char *serial)
          check(about(fps_now, want_fps), "the frame rate is the setting's again");
          unload(&c);
          pm_test_ram_8mb = NULL;
+         pm_test_ws_hint = NULL;
       }
    }
 
