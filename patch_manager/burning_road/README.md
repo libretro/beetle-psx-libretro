@@ -138,10 +138,12 @@ writes for it (`build_ws`):
   traffic's panel and its markers, the tachometer and its needle), the
   rest (the count) about the middle; the scrolling championship message
   and the time to qualify (9 by 17 letters along the bottom) about the
-  left, so its letters keep together as they cross the anchors. A piece
-  of a strip as wide as half the screen keeps the strip's reach: what
-  narrowing leaves of it at its outer side is filled from the piece's own
-  outer edge, its lettering narrowed. A whole screen's width (a fade) is
+  left, so its letters keep together as they cross the anchors. The
+  strip across the top while the car leads ("RACE LEADER", two pieces of
+  161 by 39) keeps the screen's width: each piece is narrowed about the
+  middle, lettering and all, and what that leaves of it at its outer side
+  is a quad of a column of texels near its outer edge stretched (the
+  very edge column can be clear). A whole screen's width (a fade) is
   left as it is.
 - Every other picture (the title, the menus and the car you choose, the
   results, the screens between) is copied whole, narrowed about the

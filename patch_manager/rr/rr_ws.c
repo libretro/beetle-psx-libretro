@@ -529,39 +529,41 @@ static u32 rr_ws_copy(u32 *out, u32 room, const u32 *node, u32 words,
 #ifdef RRA_WS_HUD_EDGES
             /* a piece of a strip as wide as half the screen or more: its
              * lettering narrowed with it, and what it leaves of the
-             * strip's own reach filled from the piece's outer edge, drawn
-             * as it was (the left of a piece left of the middle, the right
-             * of one right of it), before the quad sets its page */
-            if (hud == 1u && width >= 144u && size == 0 && room >= 14u)
+             * strip's own reach filled with a column of texels near its
+             * outer edge stretched (the left of a piece left of the
+             * middle, the right of one right of it: the very edge can be
+             * clear), a quad of the same page */
+            if (hud == 1u && width >= 144u && size == 0 && room >= 19u)
             {
-               u32 fill = 0, margin = 0;
-               if (x < 160 && l > x)
+               s32 fl, fr;
+               u32 fu;
+               if (x + (s32)(width >> 1) < 160)
                {
-                  margin = (u32)(l - x);
-                  out[1] = w[0];
-                  out[2] = (w[1] & 0xffff0000u) | (u16)x;
-                  out[3] = clut | (v << 8) | u;
-                  fill = 1;
-               }
-               else if (x + (s32)width > 160 && x + (s32)width > r)
-               {
-                  margin = (u32)(x + (s32)width - r);
-                  out[1] = w[0];
-                  out[2] = (w[1] & 0xffff0000u) | (u16)r;
-                  out[3] = clut | (v << 8) | (u + width - margin);
-                  fill = 1;
-               }
-               if (fill && margin <= width)
-               {
-                  out[4] = (height << 16) | margin;
-                  out += 4;
-                  out[-4] = 13u << 24;
+                  fl = x;
+                  fr = l;
+                  fu = (u + 2u) & 0xffu;
                }
                else
-                  fill = 0;
-               if (fill)
                {
-                  /* out[0] is the fill's size */
+                  fl = r;
+                  fr = x + (s32)width;
+                  fu = (u + width - 3u) & 0xffu;
+               }
+               if (fr > fl)
+               {
+                  out[0] = 18u << 24;
+                  out[1] = (w[0] & 0x03ffffffu) | 0x2c000000u;
+                  out[2] = top | (u16)fl;
+                  out[3] = clut | (v << 8) | fu;
+                  out[4] = top | (u16)fr;
+                  out[5] = ((u32)*page << 16) | (v << 8) | fu;
+                  out[6] = bottom | (u16)fl;
+                  out[7] = (vb << 8) | fu;
+                  out[8] = bottom | (u16)fr;
+                  out[9] = (vb << 8) | fu;
+                  /* the narrowed piece after it: out[0] is now the
+                   * fill's last word */
+                  out += 9;
                   out[1] = (w[0] & 0x03ffffffu) | 0x2c000000u;
                   out[2] = top | (u16)l;
                   out[3] = clut | (v << 8) | u;
@@ -571,7 +573,7 @@ static u32 rr_ws_copy(u32 *out, u32 room, const u32 *node, u32 words,
                   out[7] = (vb << 8) | u;
                   out[8] = bottom | (u16)r;
                   out[9] = (vb << 8) | ur;
-                  return 14;
+                  return 19;
                }
             }
 #endif
