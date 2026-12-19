@@ -1242,7 +1242,7 @@ def main():
             fd[name] = fd['BR_GP'] + off
         fd.update({'BR_SYNC_RET': fd['BR_SYNC_SITE'] + 8, 'BR_TICK_LINES': FPS_TICK_LINES,
                    'BR_CAR_MODEL': v['defs']['BR_CAR_PREVIEW'], 'BR_CAR_SIZE': 0x114,
-                   'BR_SUBMIT_SITE': v['race'][2], 'BR_WIDE_STATE': 0x80820000,
+                   'BR_SUBMIT_SITE': v['race'][2],
                    'BR_RACE_BEGIN': v['defs']['BR_RACE_BEGIN'],
                    'BR_DRAW_OT': v['defs']['BR_DRAW_OT'],
                    'BR_QUALIFY_TEXT': v['defs']['BR_QUALIFY_TEXT'],

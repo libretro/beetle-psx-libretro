@@ -625,14 +625,12 @@ static u32 br_between(u32 slot, u32 present, u32 env, u32 y, u32 f)
    GAME(BR_PUTDRAWENV, env, 0, 0, 0);
    /* drawn as the race draws its table: through what its call there
     * leads to (DrawOTag, whose list Widescreen's code fits to the wider
-    * screen when it is in; the code of before was led into from this
-    * call and its word at BR_WIDE_STATE is kept as it was) */
+    * screen when it is in) */
    {
-      u32 site = V32(BR_SUBMIT_SITE), to = BR_DRAW_OT, wide = V32(BR_WIDE_STATE);
+      u32 site = V32(BR_SUBMIT_SITE), to = BR_DRAW_OT;
       if ((site >> 26) == 3)
          to = 0x80000000u | ((site & 0x03ffffffu) << 2);
       GAME(to, ot + 4 * (OT_LEN - 1), 0, 0, 0);
-      V32(BR_WIDE_STATE) = wide;
    }
    GAME(BR_DRAWSYNC, 0, 0, 0, 0);
    if (!br_req(PIC_SHOW, slot, 0, y, 320, 240, present & 0xffffffu))
