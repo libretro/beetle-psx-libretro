@@ -22,7 +22,10 @@
  * routines, the crosshair and the beams between the two ticks' places,
  * each thing again from its matrix between the two ticks' (a thing in
  * both by its record and matrix), drawn with this tick's second table
- * into picture slot k, shown k presents after the flip. */
+ * into a picture slot. The pictures are early (README 5.5): the ones
+ * between for the presents before the flip, and the tick's own picture,
+ * its buffer's tables as built, for the flip itself, where the game shows
+ * the tick before's. */
 
 typedef unsigned int u32;
 typedef int s32;
@@ -107,7 +110,7 @@ u32 mg_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
 #define JT_CUT_M     2048
 #define JT_CUT_XY    64
 #define JT_GAP       8
-#define JT_MAGIC     0x4d474a31u  /* "MGJ1" */
+#define JT_MAGIC     0x4d474a32u  /* "MGJ2" */
 
 struct jt_draw
 {
@@ -149,6 +152,9 @@ struct jt_state
    u32 pictures;
    u32 refused;
    u32 show_failed;
+   u32 late;        /* pictures between left out: their present gone by */
+   u32 less;        /* the tick's pictures a present later (README 5.5) */
+   u32 last_flip;   /* the flip before's present */
    u32 present_base;
    u32 base_known;
    u32 flip;
@@ -354,10 +360,12 @@ static void jt_things(u32 q, u32 f)
    }
 }
 
-static u32 jt_between(u32 k, u32 f)
+/* own: the tick's own picture, the buffer its loop built, drawn as the
+ * loop draws it after the wait */
+static u32 jt_between(u32 at, u32 f, u32 own)
 {
    const struct jt_set *sa = &jt.set[jt.cur ^ 1], *sb = &jt.set[jt.cur];
-   u32 cur = JT_BUF_AT, q = cur == JT_BUF_A ? JT_BUF_B : JT_BUF_A;
+   u32 cur = JT_BUF_AT, q = own ? cur : cur == JT_BUF_A ? JT_BUF_B : JT_BUF_A;
    u32 rot[5], pos[3], slot, x, y, w, h, n;
    const volatile short *e;
 
@@ -384,32 +392,35 @@ static u32 jt_between(u32 k, u32 f)
          break;
       }
    }
-   slot = FF_SLOT(jt.flip, k);
+   slot = at & 7u;
    if (!jt_req(PIC_SAVE, slot, x, y, w, h, 0))
    {
       jt.refused++;
       return 0;
    }
    GPU_QUEUE_OUT = GPU_QUEUE_IN;
-   jt_copy(rot, sb->rot, 5);
-   jt_copy(pos, sb->pos, 3);
-   if (jt_halves(rot, sa->rot, sb->rot, 0, 9, f))
-      jt_copy(JT_CAM_ROT, rot, 5);
-   if (jt_words(pos, sa->pos, sb->pos, 0, 3, f))
-      jt_copy(JT_CAM_POS, pos, 3);
-   JT_BUF_AT = q;
-   ClearOTag(q + 0x70u, 0x1000);
-   ClearOTag(q + 0x4098u, 0xb4);
-   GAME(JT_POOLS, q + 0x4368u, 0, 0, 0);
-   GAME(JT_CAMERA, 0, 0, 0, 0);
-   GAME(JT_RIDE_A, 0, 0, 0, 0);
-   GAME(JT_RIDE_B, 0, 0, 0, 0);
-   ARG5 = 0;
-   GAME(JT_CART, q, (s32)JT_CART_ARG, 5, 0x28);
-   jt_sight(q, f);
-   jt_things(q, f);
-   GAME(JT_SIGHTS, 0, 0, 0, 0);
-   JT_BUF_AT = cur;
+   if (!own)
+   {
+      jt_copy(rot, sb->rot, 5);
+      jt_copy(pos, sb->pos, 3);
+      if (jt_halves(rot, sa->rot, sb->rot, 0, 9, f))
+         jt_copy(JT_CAM_ROT, rot, 5);
+      if (jt_words(pos, sa->pos, sb->pos, 0, 3, f))
+         jt_copy(JT_CAM_POS, pos, 3);
+      JT_BUF_AT = q;
+      ClearOTag(q + 0x70u, 0x1000);
+      ClearOTag(q + 0x4098u, 0xb4);
+      GAME(JT_POOLS, q + 0x4368u, 0, 0, 0);
+      GAME(JT_CAMERA, 0, 0, 0, 0);
+      GAME(JT_RIDE_A, 0, 0, 0, 0);
+      GAME(JT_RIDE_B, 0, 0, 0, 0);
+      ARG5 = 0;
+      GAME(JT_CART, q, (s32)JT_CART_ARG, 5, 0x28);
+      jt_sight(q, f);
+      jt_things(q, f);
+      GAME(JT_SIGHTS, 0, 0, 0, 0);
+      JT_BUF_AT = cur;
+   }
    PutDrawEnv(q);
    ClearImage(q);
    if (JT_DRAWS)
@@ -418,7 +429,7 @@ static u32 jt_between(u32 k, u32 f)
       DrawOTag(cur + JT_OT2);
    }
    DrawSync(0);
-   if (!jt_req(PIC_SHOW, slot, x, y, w, h, (jt.flip + k) & 0xffffffu))
+   if (!jt_req(PIC_SHOW, slot, x, y, w, h, at))
       jt.show_failed++;
    jt.pictures++;
    return 1;
@@ -428,7 +439,7 @@ static u32 jt_between(u32 k, u32 f)
  * DrawSync(0), in a free section opened with 2, on patch memory's stack */
 void mg_jt_build(void)
 {
-   u32 np, nf, rr = PICTURE_PORT, p = rr & 0xffffffu, base, k, pres = 0;
+   u32 np, nf, rr = PICTURE_PORT, p = rr & 0xffffffu, base, k, n, pres = 0;
    u32 cur = JT_BUF_AT, tick = JT_TICKS;
    struct jt_set *s;
    s32 v = VCOUNT, until, f;
@@ -460,18 +471,48 @@ void mg_jt_build(void)
       if (f > 0)
          pres = FF_PRESENTS_AFTER(until, f, np, nf);
    }
-   if (jt.have_prev && jt.flip && pres >= 2 && pres <= 4)
+   if (!jt.have_prev)
+      jt.less = 0;
+   /* Early (README 5.5): the tick before is on show from the flip before,
+    * so the pictures between it and this tick are for the n - 1 presents
+    * from there to this tick's flip, and the tick's own picture for the
+    * flip, held over the presents of its field. Where the tick's work is
+    * done too late for the first of them, all are a present later from
+    * then on, evenly */
+   n = (jt.flip - jt.last_flip) & 0xffffffu;
+   if (jt.have_prev && jt.flip && pres >= 1 && pres <= 4 && n >= 1 && n <= 4)
    {
+      u32 shift = n;
+      if (jt.less || (n > 1
+               && (((jt.flip + 1 - n) - p) & 0xffffffu) >= 0x800000u))
+      {
+         jt.less = 1;
+         shift   = n - 1;
+      }
       jt_estate_keep();
-      for (k = 1; k < pres; k++)
+      for (k = 1; k < n; k++)
+      {
+         u32 at = (jt.flip + k - shift) & 0xffffffu;
+         if (((at - p) & 0xffffffu) >= 0x800000u)
+         {
+            jt.late++;
+            continue;
+         }
+         JT_RESTORE();
+         if (!jt_between(at, jt.test_frac ? jt.test_frac : (k << 12) / n, 0))
+            break;
+      }
+      /* the tick's own picture, its buffer as built */
+      if (k == n)
       {
          JT_RESTORE();
-         if (!jt_between(k, jt.test_frac ? jt.test_frac : (k << 12) / pres))
-            break;
+         jt_between(((jt.flip + n - shift) & 0xffffffu) | (pres - 1u) << 24,
+               4096, 1);
       }
       JT_RESTORE();
       jt_estate_put();
    }
+   jt.last_flip = jt.flip;
    jt.have_prev = 1;
    jt.builds++;
    jt.cur = (jt.cur & 1) ^ 1;

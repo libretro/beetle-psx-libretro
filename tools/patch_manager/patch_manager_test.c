@@ -7123,7 +7123,8 @@ static int ff7_real_mode(const char *core_path, const char *cue)
  * 120, each one, lamps and all: the tick's own picture is
  * made at the end of its logic and shown at its flip, where the game shows
  * the tick before's. The same on the world map, on the motorcycle and in
- * the submarine, entered by the field's request. */
+ * the submarine, entered by the field's request, and on the roller
+ * coaster, whose tick is one field, one field sooner. */
 enum { FF7_EARLY_FIELDS = 160 };
 
 static void ff7_early_run(struct core *c, const void *state, size_t size,
@@ -7386,8 +7387,8 @@ static int ff7_early_mode(const char *core_path, const char *cue)
       else
          check(0, "a state on the motorcycle");
    }
-   /* the submarine (the game's index 4): the tick's own picture is the
-    * scene drawn again from the tick's state */
+   /* the submarine (the game's index 4): the tick's own picture is its
+    * buffer as built */
    if (c.unserialize(first, size))
    {
       opt_value   = NULL;
@@ -7417,6 +7418,38 @@ static int ff7_early_mode(const char *core_path, const char *cue)
       }
       else
          check(0, "a state on the submarine");
+   }
+   /* the roller coaster (index 5), whose tick is a field: the game shows
+    * a tick's picture at the flip after its own, so one field sooner */
+   if (c.unserialize(first, size))
+   {
+      opt_value   = NULL;
+      opt_updated = true;
+      for (i = 0; i < 100 && ram[0x9C560] != 11; i++)
+      {
+         if (ram[0x9C560] == 1)
+         {
+            wr32(ram, 0x9ACE4, 5u << 16);
+            wr32(ram, 0x9ABF4, (rd32(ram, 0x9ABF4) & 0xFFFF0000u) | 0x0C00u);
+         }
+         ff7_run(&c, 60);
+      }
+      check(ram[0x9C560] == 11, "the field's request leads to the coaster");
+      ff7_run(&c, 600);
+      if (c.serialize(state, size))
+      {
+         ff7_early_run(&c, state, size, NULL, 1, FF7_LEFT, 40, off);
+         ff7_early_run(&c, state, size, "60", 1, FF7_LEFT, 40, on);
+         late = ff7_early_late(off, on, 1, 1, &changes);
+         if (getenv("PM_VERBOSE"))
+            printf("  the coaster at 60: %u of the game's %u pictures"
+                  " not a field sooner\n", late, changes);
+         check(changes >= 100, "the coaster's pictures change");
+         check(late == 0, "on the coaster at 60 every picture of the"
+               " game's is shown a field sooner");
+      }
+      else
+         check(0, "a state on the coaster");
    }
    free(first);
    free(state);

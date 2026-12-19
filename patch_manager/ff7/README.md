@@ -1250,14 +1250,32 @@ what the display shows wherever no picture is scheduled.
   host instructions a run against 70.2 M at 60 (+5 %), 77.6 M against
   74.8 M at 120 (+4 %); the scene drawn again from the tick's state was
   +42 % and +23 %.
-- Tried and taken out again, the chocobo race, the snowboard, Fort
-  Condor and the coaster with the tick's own picture drawn again from
-  the tick's state: on the coaster the pictures were not the tree
-  before's at 90 and 120 (119 of 182 and 43 of 397 not at their place),
-  and the states the field's request gives for the other three have the
-  game not racing or no builder's pictures at all, so nothing was told
-  there. Each needs a state in play and its own look.
-- Not done: those four and the battle.
+- The coaster (`mg_jet.c`), whose tick is one field: the game shows a
+  tick's picture at the flip after its own, so early is one field
+  sooner, not two. The tick's own picture is its buffer's two tables as
+  built, drawn as the loop draws them after the wait, for the flip; at
+  60 that is the only picture a tick makes. The pictures between are
+  for the presents from the flip before to this one, so their number is
+  that interval's (`last_flip`), not the count of presents after the
+  flip: at 90 a field has two presents and the next one, and with the
+  count after the flip every other tick's picture between was for a
+  present gone by (108 different pictures in 160 presents; the tree
+  before showed 134, now 160). The tick's own is held over the presents
+  of its field. Measured, aiming, interpreter: at 60 every picture of
+  the game's a field sooner (159 of 159), at 120 the tree before's
+  pictures two presents sooner (298 of 300), no picture late and none
+  refused at 59.83, 60, 90, 119.88 and 120, on lightrec too; the RAM
+  after 300 fields the same as off but for the four site words at 60
+  and 120. At 90 the pictures are not the tree before's (the ones
+  between are other fractions) and were looked at as images only: no
+  picture twice, none nearer the one two before than the one before.
+  The run's time was within its noise of the tree before's.
+- Tried and taken out again, the chocobo race, the snowboard and Fort
+  Condor with the tick's own picture drawn again from the tick's state:
+  the states the field's request gives have the game not racing or no
+  builder's pictures at all, so nothing was told there. Each needs a
+  state in play and its own look.
+- Not done: those three and the battle.
   Not run: a hardware renderer on a real GPU (lavapipe only, as all of
   the pictures), the three other discs.
 - The world map's fade out (a place walked into) at the 120s on the
@@ -1608,6 +1626,8 @@ at 0x800A4728 (orig 0x0C028F96). 60 Hz module: a tick is a field.
   at 2048, place words at 0x4000), the sights (0x800A1A64); drawn with this
   tick's second table into the display area that holds that buffer's area.
   0x800A372C is not called: it advances the track's lists.
+- The pictures are early (5.5): the ones between for the presents before
+  the tick's flip, the tick's own (its buffer as built) for the flip.
 - PAL (SCES-00867): JET.BIN has six words more at 0x800A7D1C; the code and
   the data after them are 24 bytes further on (mg_jet.c's JP()), every
   address checked by the instructions that name it. Entered from a field for
@@ -2387,7 +2407,7 @@ Interpolated.
 | Item | Status |
 |------|--------|
 | Movie-backed field scenes stay at the game's pictures | by design |
-| Field, world map, G-bike and submarine pictures two fields late (the game's own pipeline) | gone: early pictures (5.5); the chocobo race, snowboard, Fort Condor, coaster and the battle not done |
+| Field, world map, G-bike and submarine pictures two fields late, the coaster's one (the game's own pipeline) | gone: early pictures (5.5); the chocobo race, snowboard, Fort Condor and the battle not done |
 | Field background flip-book animation stays at the game's rate | decision |
 | Whole-pixel limit of 2D tiles (scroll stepped mid-tick, clouds) | limit |
 | World map black sky of the old tree | gone on the NTSC-U disc: 6 pictures in a row at 120, the in-betweens with them, show the sky (the PAL check was at a place with no sky in view) |
