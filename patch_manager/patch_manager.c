@@ -232,12 +232,16 @@ static const patch_manager_value_t pm_on_values[] = {
 
 
 /* PATCH_MANAGER_WIDESCREEN: the core's widescreen aspects (its 21:9 is
- * 64:27), as 4:3 over the aspect in Q16 */
+ * 64:27), as 4:3 over the aspect in Q16. Auto is the aspect of the
+ * core's Widescreen (Hint) where its Widescreen Mode Type is Auto, off
+ * otherwise (patch_manager_set_widescreen_hint): its param is no scale */
+#define PM_WIDESCREEN_AUTO "auto"
 static const patch_manager_value_t pm_widescreen_values[] = {
-   {"16:10", "16:10", 54613u, 0, 0, 0, 0},
+   {PM_WIDESCREEN_AUTO, "Auto", 0, 0, 0, 0, 0},
    {"16:9",  "16:9",  49152u, 0, 0, 0, 0},
-   {"21:9",  "21:9",  36864u, 0, 0, 0, 0},
-   {"32:9",  "32:9",  24576u, 0, 0, 0, 0}
+   {"16:10", "16:10", 54613u, 0, 0, 0, 0},
+   {"32:9",  "32:9",  24576u, 0, 0, 0, 0},
+   {"21:9",  "21:9",  36864u, 0, 0, 0, 0}
 };
 
 /* The waits the interpreter passes the turns of */
@@ -2129,7 +2133,7 @@ static const patch_manager_patch_t burning_road_##v##_patches[] = { \
       BEETLE_OPT(patch_burning_road_widescreen), \
       "Widescreen", \
       "Widens the race, car preview, menus and HUD to the selected " \
-      "aspect ratio.", \
+      "aspect ratio. Auto follows Widescreen (Hint).", \
       pm_widescreen_values, \
       burning_road_##v##_widescreen_writes, \
       burning_road_##v##_widescreen_code, \
@@ -2144,7 +2148,7 @@ static const patch_manager_patch_t burning_road_##v##_patches[] = { \
       NULL, 0, 0, \
       PATCH_MANAGER_WIDESCREEN | PATCH_MANAGER_STATE_KEPT, \
       NULL, 0, \
-      NULL, \
+      PM_WIDESCREEN_AUTO, \
       NULL, 0, \
       NULL, 0, \
       /* the SetGeomOffset call is loaded with the game executable */ \
@@ -2436,6 +2440,8 @@ static unsigned pm_needs_mem;
 static int pm_pal;
 /* For each patch of the game 1 + the value it is set to, 0 for off */
 static unsigned pm_selected[PATCH_MANAGER_MAX_PATCHES];
+/* The scale (Q16) a widescreen patch set to Auto takes, 0 for none */
+static uint32_t pm_widescreen_hint;
 /* Whether the patch is in the game's memory, as the last frame found it:
  * what it asks of the console counts only then. Until the game's code is
  * there the console runs as its own, the BIOS's start included */
@@ -2729,6 +2735,9 @@ static void pm_update_widescreen(void)
       if (!v || !(pm_game->patches[i].flags & PATCH_MANAGER_WIDESCREEN)
             || !v->param)
          continue;
+      if ((pm_game->patches[i].flags & PATCH_MANAGER_WIDESCREEN_IN)
+            && pm_game->patches[i].state_address != pm_widescreen_state)
+         continue;
       patch_manager_widescreen_scale = v->param;
       /* the aspect exactly where it is one of the core's */
       switch (v->param)
@@ -2779,6 +2788,16 @@ void patch_manager_select(unsigned patch, const char *value)
       return;
    p                 = &pm_game->patches[patch];
    pm_selected[patch] = 0;
+   if (value && (p->flags & PATCH_MANAGER_WIDESCREEN)
+         && !strcmp(value, PM_WIDESCREEN_AUTO))
+   {
+      /* Auto: the value of the hint's scale, off without one */
+      values = patch_manager_values(p, &n);
+      for (i = 0; i < n && pm_widescreen_hint; i++)
+         if (values[i].param == pm_widescreen_hint)
+            pm_selected[patch] = i + 1;
+      value = NULL;
+   }
    if (value && (!(p->flags & PATCH_MANAGER_EXPANSION_RAM)
          || pm_ram_size >= 0x800000u))
    {
@@ -2803,6 +2822,22 @@ void patch_manager_select(unsigned patch, const char *value)
    /* The frontend aspect is selected before the game is ready to patch. */
    if (p->flags & PATCH_MANAGER_WIDESCREEN)
       pm_update_widescreen();
+}
+
+void patch_manager_set_widescreen_hint(uint32_t scale)
+{
+   pm_widescreen_hint = scale;
+}
+
+int patch_manager_has_widescreen(void)
+{
+   unsigned i;
+   if (!pm_game)
+      return 0;
+   for (i = 0; i < pm_game->num_patches; i++)
+      if (pm_game->patches[i].flags & PATCH_MANAGER_WIDESCREEN)
+         return 1;
+   return 0;
 }
 
 /* The setting of a patch that is in */
@@ -3466,6 +3501,8 @@ int patch_manager_frame(uint8_t *ram,
    {
       pm_widescreen_state = widescreen_state;
       pm_lend_widescreen();
+      /* a patch whose aspect is only while it is in */
+      pm_update_widescreen();
       changed = 1;
    }
    return changed;

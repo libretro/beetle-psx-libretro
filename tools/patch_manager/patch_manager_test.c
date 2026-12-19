@@ -499,6 +499,9 @@ static uint32_t unit_param(const patch_manager_patch_t *p,
 {
    if ((p->flags & PATCH_MANAGER_RAM_PARAM) && unit_ram_size >= 0x800000u)
       return v->param | PATCH_MANAGER_PARAM_8MB;
+   /* a widescreen patch's Auto: the hint's aspect (main's 16:9) */
+   if ((p->flags & PATCH_MANAGER_WIDESCREEN) && !v->param)
+      return 49152u;
    return v->param;
 }
 
@@ -1045,41 +1048,91 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
             "a patch has values and a behavior");
       if (p->flags & PATCH_MANAGER_WIDESCREEN)
       {
+         /* the first value that is an aspect (Auto, a value of no scale
+          * of its own, comes first) */
+         const patch_manager_value_t *wide = p->values;
+         while (!wide->param && wide < p->values + p->num_values - 1)
+            wide++;
          patch_manager_set_game(game);
          plant(ram, p);
          wr32(ram, p->ready.address, 0);
-         patch_manager_select(n, p->values[0].value);
-         check(patch_manager_widescreen_scale, "selection sets frontend aspect before boot");
-         patch_manager_frame(ram, note_written);
-         wr32(ram, p->state_address, 1);
-         check(!patch_manager_widescreen_project(), "projection waits for the game");
-         wr32(ram, p->ready.address, p->ready.mask);
-         check(patch_manager_frame(ram, note_written)
-               && patch_manager_widescreen_scale, "widescreen follows readiness");
-         check(!patch_manager_widescreen_project(), "menu draws use the game's projection");
-         wr32(ram, p->state_address, 1);
-         check(patch_manager_widescreen_project() && patch_manager_widescreen_scale,
-               "the race draw gets wider projection at the selected aspect");
-         wr32(ram, p->state_address, 0);
-         wr32(ram, p->state_address + 8, 1);
-         check(!patch_manager_widescreen_project() && patch_manager_widescreen_scale,
-               "legacy buffer tags no longer select the frontend aspect");
-         patch_manager_select(n, NULL);
-         check(!patch_manager_widescreen_scale && patch_manager_frame(ram, note_written)
-               && sites_are(ram, p, 0), "widescreen and its hooks clear on disable");
-         patch_manager_select(n, p->values[0].value);
-         patch_manager_frame(ram, note_written);
-         wr32(ram, p->ready.address, 0);
-         wr32(ram, p->state_address, 1);
-         check(patch_manager_frame(ram, note_written)
-               && !patch_manager_widescreen_project() && patch_manager_widescreen_scale,
-               "reset clears projection and preserves the selected aspect");
+         patch_manager_select(n, wide->value);
+         check(patch_manager_widescreen_scale
+               || (p->flags & PATCH_MANAGER_WIDESCREEN_IN),
+               "selection sets frontend aspect before boot");
+         if (p->ready.address)
+         {
+            patch_manager_frame(ram, note_written);
+            wr32(ram, p->state_address, 1);
+            check(!patch_manager_widescreen_project(), "projection waits for the game");
+            wr32(ram, p->ready.address, p->ready.mask);
+            check(patch_manager_frame(ram, note_written)
+                  && patch_manager_widescreen_scale, "widescreen follows readiness");
+            check(!patch_manager_widescreen_project(), "menu draws use the game's projection");
+            wr32(ram, p->state_address, 1);
+            check(patch_manager_widescreen_project() && patch_manager_widescreen_scale,
+                  "the race draw gets wider projection at the selected aspect");
+            wr32(ram, p->state_address, 0);
+            wr32(ram, p->state_address + 8, 1);
+            check(!patch_manager_widescreen_project() && patch_manager_widescreen_scale,
+                  "legacy buffer tags no longer select the frontend aspect");
+            patch_manager_select(n, NULL);
+            check(!patch_manager_widescreen_scale && patch_manager_frame(ram, note_written)
+                  && sites_are(ram, p, 0), "widescreen and its hooks clear on disable");
+            patch_manager_select(n, wide->value);
+            patch_manager_frame(ram, note_written);
+            wr32(ram, p->ready.address, 0);
+            wr32(ram, p->state_address, 1);
+            check(patch_manager_frame(ram, note_written)
+                  && !patch_manager_widescreen_project() && patch_manager_widescreen_scale,
+                  "reset clears projection and preserves the selected aspect");
+         }
+         else
+         {
+            /* no word to wait for: in at once, the GTE's word the
+             * code's */
+            check(patch_manager_frame(ram, note_written)
+                  && patch_manager_widescreen_scale && sites_are(ram, p, 1),
+                  "widescreen goes in with its setting");
+            wr32(ram, p->state_address, 0);
+            check(!patch_manager_widescreen_project(),
+                  "a picture that is no race's keeps the game's projection");
+            wr32(ram, p->state_address, 1);
+            check(patch_manager_widescreen_project(),
+                  "the race draw gets wider projection at the selected aspect");
+            patch_manager_select(n, NULL);
+            check(!patch_manager_widescreen_scale
+                  && patch_manager_frame(ram, note_written)
+                  && sites_are(ram, p, 0),
+                  "widescreen and its hooks clear on disable");
+            check(!patch_manager_widescreen_project(),
+                  "off is the game's projection");
+            patch_manager_select(n, wide->value);
+            patch_manager_frame(ram, note_written);
+         }
          /* every aspect: its scale to the GTE and the patch's code, and
           * the frontend aspect that scale makes of 4:3 */
          wr32(ram, p->ready.address, p->ready.mask);
          for (i = 0; i < p->num_values; i++)
          {
-            const double want = 4.0 * 65536.0 / (3.0 * p->values[i].param);
+            const double want = p->values[i].param
+               ? 4.0 * 65536.0 / (3.0 * p->values[i].param) : 0.0;
+            if (!p->values[i].param)
+            {
+               /* Auto: the hint's aspect, none without one */
+               patch_manager_set_widescreen_hint(wide->param);
+               patch_manager_select(n, p->values[i].value);
+               patch_manager_frame(ram, note_written);
+               check(patch_manager_widescreen_scale == wide->param,
+                     "Auto takes the hint's aspect");
+               patch_manager_set_widescreen_hint(0);
+               patch_manager_select(n, p->values[i].value);
+               patch_manager_frame(ram, note_written);
+               check(!patch_manager_widescreen_scale,
+                     "Auto without a hint is off");
+               patch_manager_set_widescreen_hint(49152u);
+               continue;
+            }
             patch_manager_select(n, p->values[i].value);
             patch_manager_frame(ram, note_written);
             check(p->values[i].param && p->values[i].param < 65536u
@@ -7391,7 +7444,12 @@ int main(int argc, char **argv)
    int r;
 
    if (argc == 3 && !strcmp(argv[1], "unit"))
+   {
+      /* Widescreen (Hint) at 16:9, as the core gives it: a widescreen
+       * patch's first value, Auto, is then an aspect as the others are */
+      patch_manager_set_widescreen_hint(49152u);
       r = unit(argv[2]);
+   }
    else if (argc == 4 && !strcmp(argv[1], "core"))
       r = core_test(argv[2], argv[3]);
    else if (argc == 5 && (!strcmp(argv[1], "pmem")

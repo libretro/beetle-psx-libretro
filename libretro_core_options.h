@@ -1767,37 +1767,35 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "default"
    },
    {
-      BEETLE_OPT(widescreen_hack),
-      "Widescreen Mode Hack",
+      BEETLE_OPT(widescreen_hint),
+      "Widescreen (Hint)",
       NULL,
-      "Render 3D content anamorphically and output the emulated framebuffer at a widescreen aspect ratio. Produces best results with fully 3D games. 2D elements will be horizontally stretched and may be misaligned.",
+      "Shows games wider at the chosen aspect ratio. A game with a widescreen patch of its own in the Patch Manager uses it where that patch's Widescreen is set to Auto; any other game is widened by the Widescreen Mode Hack, which renders 3D content anamorphically and stretches 2D elements horizontally. See Widescreen Mode Type.",
       NULL,
       "hacks",
       {
-         { "disabled", NULL },
-         { "enabled",  NULL },
+         { "disabled",        "OFF" },
+         { "enabled (16:9)",  NULL },
+         { "enabled (16:10)", NULL },
+         { "enabled (21:9)",  NULL },
+         { "enabled (32:9)",  NULL },
          { NULL, NULL },
       },
       "disabled"
    },
    {
-      BEETLE_OPT(widescreen_hack_aspect_ratio),
-      "Widescreen Mode Hack Aspect Ratio",
+      BEETLE_OPT(widescreen_mode_type),
+      "Widescreen Mode Type",
       NULL,
-      "Aspect ratio to be used by the Widescreen Mode Hack.",
+      "How Widescreen (Hint) widens a game. Auto uses the game's own widescreen patch where the Patch Manager has one, and the Widescreen Mode Hack for any other game. Hack uses the Widescreen Mode Hack for every game, but for one whose widescreen patch is set to an aspect ratio of its own.",
       NULL,
       "hacks",
       {
-         { "16:9",  NULL },
-         { "16:10", NULL },
-         { "18:9",  NULL },
-         { "19:9",  NULL },
-         { "20:9",  NULL },
-         { "21:9",  NULL }, // 64:27
-         { "32:9",  NULL },
-         { NULL,    NULL },
+         { "auto", "Auto" },
+         { "hack", "Hack" },
+         { NULL, NULL },
       },
-      "16:9"
+      "auto"
    },
    {
       BEETLE_OPT(spu_silent_voice),

@@ -343,6 +343,10 @@ typedef struct patch_manager_value
  * scale while the installed patch is drawing the wider scene: the
  * value's param is that scale, 4:3 over the aspect, in Q16 */
 #define PATCH_MANAGER_WIDESCREEN 16u
+/* With PATCH_MANAGER_WIDESCREEN: the wider aspect and the GTE's scale only
+ * while the patch is in, for a disc of more than one game where only one
+ * of them has the patch (the others and the disc's menu keep 4:3) */
+#define PATCH_MANAGER_WIDESCREEN_IN 2048u
 /* The patch is an FPS unlock: the Unlocked FPS Type option applies to it
  * (patch_manager_set_fps_type) */
 #define PATCH_MANAGER_FPS_TYPE 32u
@@ -573,6 +577,12 @@ extern float patch_manager_widescreen_aspect;
  * ready, NULL otherwise: not zero while it draws the wider scene */
 extern const uint32_t *patch_manager_widescreen_word;
 int patch_manager_widescreen_project(void);
+/* The scale (Q16, 4:3 over the aspect) a widescreen patch set to Auto
+ * takes, 0 for none: the core's Widescreen (Hint) where its Widescreen
+ * Mode Type is Auto. Set before the patches' options are selected */
+void patch_manager_set_widescreen_hint(uint32_t scale);
+/* The loaded game has a widescreen patch (PATCH_MANAGER_WIDESCREEN) */
+int patch_manager_has_widescreen(void);
 
 /* Vertical blanks a second the patches turned on and in the game's memory
  * run the console at, where its own rate is console */

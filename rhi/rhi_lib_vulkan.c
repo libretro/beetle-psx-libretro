@@ -24465,33 +24465,8 @@ void rhi_vulkan_refresh_variables(void)
       }
    }
 
-   var.key = BEETLE_OPT(widescreen_hack);
-   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-   {
-      if (!strcmp(var.value, "enabled"))
-         widescreen_hack = true;
-      else
-         widescreen_hack = false;
-   }
-
-   var.key = BEETLE_OPT(widescreen_hack_aspect_ratio);
-   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-   {
-      if (!strcmp(var.value, "16:10"))
-         widescreen_hack_aspect_ratio_setting = 0;
-      else if (!strcmp(var.value, "16:9"))
-         widescreen_hack_aspect_ratio_setting = 1;
-      else if (!strcmp(var.value, "18:9"))
-         widescreen_hack_aspect_ratio_setting = 2;
-      else if (!strcmp(var.value, "19:9"))
-         widescreen_hack_aspect_ratio_setting = 3;
-      else if (!strcmp(var.value, "20:9"))
-         widescreen_hack_aspect_ratio_setting = 4;
-      else if (!strcmp(var.value, "21:9"))
-         widescreen_hack_aspect_ratio_setting = 5;
-      else if (!strcmp(var.value, "32:9"))
-         widescreen_hack_aspect_ratio_setting = 6;
-   }
+   /* widescreen_hack and its aspect: libretro.c resolves them from
+    * Widescreen (Hint) and its Mode Type */
 
    var.key = BEETLE_OPT(track_textures);
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)

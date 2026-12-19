@@ -8166,8 +8166,6 @@ static struct retro_system_av_info get_av_info(gl_video_clock std)
    unsigned int max_width                   = 0;
    unsigned int max_height                  = 0;
    uint8_t upscaling                        = 1;
-   bool widescreen_hack                     = false;
-   int widescreen_hack_aspect_ratio_setting = 1;
    bool display_vram                        = false;
    int crop_overscan                        = 0;
    int initial_scanline_ntsc                = 0;
@@ -8183,31 +8181,8 @@ static struct retro_system_av_info get_av_info(gl_video_clock std)
    if (static_renderer.state == GL_STATE_VALID && static_renderer.state_data)
       upscaling = (uint8_t)static_renderer.state_data->internal_upscaling;
 
-   var.key = BEETLE_OPT(widescreen_hack);
-   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-   {
-      if (!strcmp(var.value, "enabled"))
-         widescreen_hack = true;
-   }
-
-   var.key = BEETLE_OPT(widescreen_hack_aspect_ratio);
-   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-   {
-      if (!strcmp(var.value, "16:10"))
-         widescreen_hack_aspect_ratio_setting = 0;
-      else if (!strcmp(var.value, "16:9"))
-         widescreen_hack_aspect_ratio_setting = 1;
-      else if (!strcmp(var.value, "18:9"))
-         widescreen_hack_aspect_ratio_setting = 2;
-      else if (!strcmp(var.value, "19:9"))
-         widescreen_hack_aspect_ratio_setting = 3;
-      else if (!strcmp(var.value, "20:9"))
-         widescreen_hack_aspect_ratio_setting = 4;
-      else if (!strcmp(var.value, "21:9"))
-         widescreen_hack_aspect_ratio_setting = 5;
-      else if (!strcmp(var.value, "32:9"))
-         widescreen_hack_aspect_ratio_setting = 6;
-   }
+   /* widescreen_hack and its aspect: libretro.c resolves them from
+    * Widescreen (Hint) and its Mode Type (beetle_psx_globals.h) */
 
    var.key = BEETLE_OPT(crop_overscan);
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)

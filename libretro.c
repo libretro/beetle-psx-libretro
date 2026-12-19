@@ -5427,6 +5427,72 @@ static bool boot = true;
 static bool shared_memorycards = false;
 
 static bool has_new_geometry = false;
+
+/* Widescreen (Hint): the aspect's index in the widescreen tables (gte.c's
+ * scales, rhi_intf.c's aspects: 0 16:10, 1 16:9, 5 21:9 (64:27), 6 32:9),
+ * WIDESCREEN_HINT_OFF for off. Widescreen Mode Type: Hack widens every
+ * game by the Widescreen Mode Hack, Auto a game with a widescreen patch by
+ * its patch (where that is set to Auto) and any other by the hack */
+#define WIDESCREEN_HINT_OFF 0xffu
+static uint8_t widescreen_hint = WIDESCREEN_HINT_OFF;
+static bool widescreen_mode_hack;
+
+/* 4:3 over the aspect, Q16, as the Patch Manager's widescreen values */
+static uint32_t widescreen_hint_scale(uint8_t hint)
+{
+   switch (hint)
+   {
+      case 0: return 54613u; /* 16:10 */
+      case 1: return 49152u; /* 16:9 */
+      case 5: return 36864u; /* 21:9, 64:27 */
+      case 6: return 24576u; /* 32:9 */
+   }
+   return 0;
+}
+
+static void widescreen_read_hint(void)
+{
+   struct retro_variable var = {0};
+
+   widescreen_hint = WIDESCREEN_HINT_OFF;
+   var.key = BEETLE_OPT(widescreen_hint);
+   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+   {
+      if (!strcmp(var.value, "enabled (16:9)"))
+         widescreen_hint = 1;
+      else if (!strcmp(var.value, "enabled (16:10)"))
+         widescreen_hint = 0;
+      else if (!strcmp(var.value, "enabled (21:9)"))
+         widescreen_hint = 5;
+      else if (!strcmp(var.value, "enabled (32:9)"))
+         widescreen_hint = 6;
+   }
+   var.key   = BEETLE_OPT(widescreen_mode_type);
+   var.value = NULL;
+   widescreen_mode_hack = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var)
+      && var.value && !strcmp(var.value, "hack");
+   patch_manager_set_widescreen_hint(widescreen_mode_hack ? 0
+         : widescreen_hint_scale(widescreen_hint));
+}
+
+/* The Widescreen Mode Hack is on for the hint where the game is not
+ * widened by a patch of its own: with the Hack type, or a game with no
+ * widescreen patch, unless a widescreen patch is set to an aspect of its
+ * own. A game with one, its patch set to OFF, is not widened at all with
+ * the Auto type */
+static void widescreen_resolve(void)
+{
+   bool    hack   = widescreen_hint != WIDESCREEN_HINT_OFF
+      && !patch_manager_widescreen_scale
+      && (widescreen_mode_hack || !patch_manager_has_widescreen());
+   uint8_t aspect = hack ? widescreen_hint : 1;
+
+   if (hack != (bool)widescreen_hack
+         || (hack && aspect != widescreen_hack_aspect_ratio_setting))
+      has_new_geometry = true;
+   widescreen_hack                      = hack;
+   widescreen_hack_aspect_ratio_setting = aspect;
+}
 static bool has_new_timing = false;
 
 uint8_t analog_combo[2] = {0};
@@ -5765,6 +5831,10 @@ static void check_variables(bool startup)
    /* Options change what the GPU thread's drawing reads */
    GPU_ThreadSettle();
 
+   /* Widescreen (Hint) and its Mode Type, before the Patch Manager's
+    * options: a widescreen patch set to Auto takes the hint's aspect */
+   widescreen_read_hint();
+
    /* The Patch Manager's options, before the clocks they bear on */
    if (patch_manager_check_variables() && !startup)
       patch_manager_timing_dirty = true;
@@ -5958,81 +6028,7 @@ static void check_variables(bool startup)
       }
    }
 
-   var.key = BEETLE_OPT(widescreen_hack);
-   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-   {
-      if (strcmp(var.value, "enabled") == 0)
-      {
-         if (widescreen_hack == false)
-            has_new_geometry = true;
-         widescreen_hack = true;
-      }
-      else if (strcmp(var.value, "disabled") == 0)
-      {
-         if (widescreen_hack == true)
-            has_new_geometry = true;
-         widescreen_hack = false;
-      }
-   }
-   else
-   {
-      if (widescreen_hack == true)
-         has_new_geometry = true;
-      widescreen_hack = false;
-   }
-
-   var.key = BEETLE_OPT(widescreen_hack_aspect_ratio);
-   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-   {
-      if (!strcmp(var.value, "16:10"))
-      {
-         if (!startup && widescreen_hack_aspect_ratio_setting != 0)
-            has_new_geometry = true;
-         widescreen_hack_aspect_ratio_setting = 0;
-      }
-      else if (!strcmp(var.value, "16:9"))
-      {
-         if (!startup && widescreen_hack_aspect_ratio_setting != 1)
-            has_new_geometry = true;
-         widescreen_hack_aspect_ratio_setting = 1;
-      }
-      else if (!strcmp(var.value, "18:9"))
-      {
-         if (!startup && widescreen_hack_aspect_ratio_setting != 2)
-            has_new_geometry = true;
-         widescreen_hack_aspect_ratio_setting = 2;
-      }
-      else if (!strcmp(var.value, "19:9"))
-      {
-         if (!startup && widescreen_hack_aspect_ratio_setting != 3)
-            has_new_geometry = true;
-         widescreen_hack_aspect_ratio_setting = 3;
-      }
-      else if (!strcmp(var.value, "20:9"))
-      {
-         if (!startup && widescreen_hack_aspect_ratio_setting != 4)
-            has_new_geometry = true;
-         widescreen_hack_aspect_ratio_setting = 4;
-      }
-      else if (!strcmp(var.value, "21:9")) // 64:27
-      {
-         if (!startup && widescreen_hack_aspect_ratio_setting != 5)
-            has_new_geometry = true;
-         widescreen_hack_aspect_ratio_setting = 5;
-      }
-      else if (!strcmp(var.value, "32:9"))
-      {
-         if (!startup && widescreen_hack_aspect_ratio_setting != 6)
-            has_new_geometry = true;
-         widescreen_hack_aspect_ratio_setting = 6;
-      }
-   }
-   else
-   {
-      if (!startup && widescreen_hack_aspect_ratio_setting != 1)
-         has_new_geometry = true;
-      widescreen_hack_aspect_ratio_setting = 1;
-   }
+   widescreen_resolve();
 
    var.key = BEETLE_OPT(pal_video_timing_override);
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
@@ -7435,6 +7431,7 @@ bool retro_load_game(const struct retro_game_info *info)
       patch_memory_map(true);
       patch_manager_set_options();
       patch_manager_check_variables();
+      widescreen_resolve();
       check_cpu_freq_scale();
       check_gpu_overclock();
    }

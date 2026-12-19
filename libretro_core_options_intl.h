@@ -2781,16 +2781,6 @@ static const char *const option_defs_be[] = {
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_BE "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_BE "\0",
-   "widescreen_hack" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_LABEL_BE "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_INFO_0_BE "\0"
-      "\1" "\0",
-   "widescreen_hack_aspect_ratio" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_BE "\0"
-      "\1" "\0"
-      "\1" "\0"
-      "\1" "\0",
    "cpu_dynarec" "\0"
       BEETLE_OPT_CPU_DYNAREC_LABEL_BE "\0"
       "\1" "\0"
@@ -4851,16 +4841,6 @@ static const char *const option_defs_ca[] = {
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_CA "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_CA "\0",
-   "widescreen_hack" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_LABEL_CA "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_INFO_0_CA "\0"
-      "\1" "\0",
-   "widescreen_hack_aspect_ratio" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_CA "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_CA "\0"
-      "\1" "\0",
    "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_CA "\0"
       "\1" "\0"
@@ -6297,16 +6277,6 @@ static const char *const option_defs_chs[] = {
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_CHS "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_CHS "\0",
-   "widescreen_hack" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_LABEL_CHS "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_INFO_0_CHS "\0"
-      "\1" "\0",
-   "widescreen_hack_aspect_ratio" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_CHS "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_CHS "\0"
-      "\1" "\0",
    "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_CHS "\0"
       "\1" "\0"
@@ -7381,16 +7351,6 @@ static const char *const option_defs_cht[] = {
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_CHT "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_CHT "\0",
-   "widescreen_hack" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_LABEL_CHT "\0"
-      "\1" "\0"
-      "\1" "\0"
-      "\1" "\0",
-   "widescreen_hack_aspect_ratio" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_CHT "\0"
-      "\1" "\0"
-      "\1" "\0"
-      "\1" "\0",
    "cpu_dynarec" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -8442,16 +8402,6 @@ static const char *const option_defs_cs[] = {
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_CS "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_CS "\0",
-   "widescreen_hack" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_LABEL_CS "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_INFO_0_CS "\0"
-      "\1" "\0",
-   "widescreen_hack_aspect_ratio" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_CS "\0"
-      "\1" "\0"
-      "\1" "\0"
-      "\1" "\0",
    "cpu_dynarec" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -11360,16 +11310,6 @@ static const char *const option_defs_de[] = {
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_DE "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_DE "\0",
-   "widescreen_hack" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_LABEL_DE "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_INFO_0_DE "\0"
-      "\1" "\0",
-   "widescreen_hack_aspect_ratio" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_DE "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_DE "\0"
-      "\1" "\0",
    "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_DE "\0"
       "\1" "\0"
@@ -13074,11 +13014,6 @@ static const char *const option_defs_en[] = {
       "\1" "\0"
       "\1" "\0"
       "\1" "\0",
-   "widescreen_hack" "\0"
-      "\1" "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_INFO_0_EN "\0"
-      "\1" "\0",
    "cpu_dynarec" "\0"
       BEETLE_OPT_CPU_DYNAREC_LABEL_EN "\0"
       "\1" "\0"
@@ -14186,16 +14121,6 @@ static const char *const option_defs_eo[] = {
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_EO "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_EO "\0",
-   "widescreen_hack" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_LABEL_EO "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_INFO_0_EO "\0"
-      "\1" "\0",
-   "widescreen_hack_aspect_ratio" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_EO "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_EO "\0"
-      "\1" "\0",
    "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_EO "\0"
       "\1" "\0"
@@ -15808,16 +15733,6 @@ static const char *const option_defs_es[] = {
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_ES "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_ES "\0",
-   "widescreen_hack" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_LABEL_ES "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_INFO_0_ES "\0"
-      "\1" "\0",
-   "widescreen_hack_aspect_ratio" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_ES "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_ES "\0"
-      "\1" "\0",
    "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_ES "\0"
       "\1" "\0"
@@ -19145,16 +19060,6 @@ static const char *const option_defs_fr[] = {
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_FR "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_FR "\0",
-   "widescreen_hack" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_LABEL_FR "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_INFO_0_FR "\0"
-      "\1" "\0",
-   "widescreen_hack_aspect_ratio" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_FR "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_FR "\0"
-      "\1" "\0",
    "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_FR "\0"
       "\1" "\0"
@@ -20611,16 +20516,6 @@ static const char *const option_defs_ga[] = {
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_GA "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_GA "\0",
-   "widescreen_hack" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_LABEL_GA "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_INFO_0_GA "\0"
-      "\1" "\0",
-   "widescreen_hack_aspect_ratio" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_GA "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_GA "\0"
-      "\1" "\0",
    "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_GA "\0"
       "\1" "\0"
@@ -21945,16 +21840,6 @@ static const char *const option_defs_gl[] = {
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_GL "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_GL "\0",
-   "widescreen_hack" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_LABEL_GL "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_INFO_0_GL "\0"
-      "\1" "\0",
-   "widescreen_hack_aspect_ratio" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_GL "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_GL "\0"
-      "\1" "\0",
    "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_GL "\0"
       "\1" "\0"
@@ -24569,16 +24454,6 @@ static const char *const option_defs_hu[] = {
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_HU "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_HU "\0",
-   "widescreen_hack" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_LABEL_HU "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_INFO_0_HU "\0"
-      "\1" "\0",
-   "widescreen_hack_aspect_ratio" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_HU "\0"
-      "\1" "\0"
-      "\1" "\0"
-      "\1" "\0",
    "cpu_dynarec" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -26600,16 +26475,6 @@ static const char *const option_defs_it[] = {
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_IT "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_IT "\0",
-   "widescreen_hack" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_LABEL_IT "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_INFO_0_IT "\0"
-      "\1" "\0",
-   "widescreen_hack_aspect_ratio" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_IT "\0"
-      "\1" "\0"
-      "\1" "\0"
-      "\1" "\0",
    "cpu_dynarec" "\0"
       BEETLE_OPT_CPU_DYNAREC_LABEL_IT "\0"
       "\1" "\0"
@@ -27698,16 +27563,6 @@ static const char *const option_defs_ja[] = {
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_JA "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_JA "\0",
-   "widescreen_hack" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_LABEL_JA "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_INFO_0_JA "\0"
-      "\1" "\0",
-   "widescreen_hack_aspect_ratio" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_JA "\0"
-      "\1" "\0"
-      "\1" "\0"
-      "\1" "\0",
    "cpu_dynarec" "\0"
       BEETLE_OPT_CPU_DYNAREC_LABEL_JA "\0"
       "\1" "\0"
@@ -28904,16 +28759,6 @@ static const char *const option_defs_ko[] = {
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_KO "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_KO "\0",
-   "widescreen_hack" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_LABEL_KO "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_INFO_0_KO "\0"
-      "\1" "\0",
-   "widescreen_hack_aspect_ratio" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_KO "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_KO "\0"
-      "\1" "\0",
    "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_KO "\0"
       "\1" "\0"
@@ -32334,16 +32179,6 @@ static const char *const option_defs_pl[] = {
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_PL "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_PL "\0",
-   "widescreen_hack" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_LABEL_PL "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_INFO_0_PL "\0"
-      "\1" "\0",
-   "widescreen_hack_aspect_ratio" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_PL "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_PL "\0"
-      "\1" "\0",
    "spu_silent_voice" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -33626,16 +33461,6 @@ static const char *const option_defs_pt_br[] = {
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_PT_BR "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_PT_BR "\0",
-   "widescreen_hack" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_LABEL_PT_BR "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_INFO_0_PT_BR "\0"
-      "\1" "\0",
-   "widescreen_hack_aspect_ratio" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_PT_BR "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_PT_BR "\0"
-      "\1" "\0",
    "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_PT_BR "\0"
       "\1" "\0"
@@ -35598,16 +35423,6 @@ static const char *const option_defs_ru[] = {
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_RU "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_RU "\0",
-   "widescreen_hack" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_LABEL_RU "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_INFO_0_RU "\0"
-      "\1" "\0",
-   "widescreen_hack_aspect_ratio" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_RU "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_RU "\0"
-      "\1" "\0",
    "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_RU "\0"
       "\1" "\0"
@@ -37049,16 +36864,6 @@ static const char *const option_defs_sk[] = {
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_SK "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_SK "\0",
-   "widescreen_hack" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_LABEL_SK "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_INFO_0_SK "\0"
-      "\1" "\0",
-   "widescreen_hack_aspect_ratio" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_SK "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_SK "\0"
-      "\1" "\0",
    "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_SK "\0"
       "\1" "\0"
@@ -39216,16 +39021,6 @@ static const char *const option_defs_sv[] = {
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_SV "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_SV "\0",
-   "widescreen_hack" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_LABEL_SV "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_INFO_0_SV "\0"
-      "\1" "\0",
-   "widescreen_hack_aspect_ratio" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_SV "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_SV "\0"
-      "\1" "\0",
    "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_SV "\0"
       "\1" "\0"
@@ -40395,16 +40190,6 @@ static const char *const option_defs_th[] = {
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_TH "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_TH "\0",
-   "widescreen_hack" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_LABEL_TH "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_INFO_0_TH "\0"
-      "\1" "\0",
-   "widescreen_hack_aspect_ratio" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_TH "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_TH "\0"
-      "\1" "\0",
    "cpu_dynarec" "\0"
       "\1" "\0"
       "\1" "\0"
@@ -41622,16 +41407,6 @@ static const char *const option_defs_tr[] = {
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_TR "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_TR "\0",
-   "widescreen_hack" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_LABEL_TR "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_INFO_0_TR "\0"
-      "\1" "\0",
-   "widescreen_hack_aspect_ratio" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_TR "\0"
-      "\1" "\0"
-      "\1" "\0"
-      "\1" "\0",
    "cpu_dynarec" "\0"
       BEETLE_OPT_CPU_DYNAREC_LABEL_TR "\0"
       "\1" "\0"
@@ -43598,16 +43373,6 @@ static const char *const option_defs_uk[] = {
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_UK "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_UK "\0",
-   "widescreen_hack" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_LABEL_UK "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_INFO_0_UK "\0"
-      "\1" "\0",
-   "widescreen_hack_aspect_ratio" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_UK "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_UK "\0"
-      "\1" "\0",
    "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_UK "\0"
       "\1" "\0"
@@ -45762,16 +45527,6 @@ static const char *const option_defs_vn[] = {
       "\1" "\0"
       "default" "\0" OPTION_VAL_DEFAULT_BEETLE_OPT_LINE_RENDER_VN "\0"
       "aggressive" "\0" OPTION_VAL_AGGRESSIVE_VN "\0",
-   "widescreen_hack" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_LABEL_VN "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_INFO_0_VN "\0"
-      "\1" "\0",
-   "widescreen_hack_aspect_ratio" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_LABEL_VN "\0"
-      "\1" "\0"
-      BEETLE_OPT_WIDESCREEN_HACK_ASPECT_RATIO_INFO_0_VN "\0"
-      "\1" "\0",
    "spu_silent_voice" "\0"
       BEETLE_OPT_SPU_SILENT_VOICE_LABEL_VN "\0"
       "\1" "\0"

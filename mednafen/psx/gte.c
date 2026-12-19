@@ -1288,16 +1288,18 @@ static INLINE void TransformXY(int64_t h_div_sz, int64_t z_acc)
     * it is bit-identical across every build, arch and FPU mode
     * (no x87-vs-SSE precision split, no FMA-contraction divergence).
     * Index by widescreen_hack_aspect_ratio_setting; out-of-range
-    * falls through to the 16:9 default, matching the old switch. */
+    * falls through to the 16:9 default, matching the old switch. Each
+    * is exactly 4:3 over the aspect the frontend is given (rhi_intf.c),
+    * as the Patch Manager's widescreen scales are. */
    static const int32_t ws_aspect_q16[7] =
    {
-      52429, /* 0: 16:10  (0.80) */
-      49152, /* 1: 16:9   (0.75, default) */
-      43254, /* 2: 18:9   (0.66) */
-      41288, /* 3: 19:9   (0.63) */
-      39322, /* 4: 20:9   (0.60) */
-      36045, /* 5: 21:9   (0.55) */
-      24249  /* 6: 32:9   (0.37) */
+      54613, /* 0: 16:10  (4:3 over it, 5/6) */
+      49152, /* 1: 16:9   (3/4, default) */
+      43691, /* 2: 18:9   (2/3) */
+      41391, /* 3: 19:9   (12/19) */
+      39322, /* 4: 20:9   (3/5) */
+      36864, /* 5: 21:9   (64:27, 9/16) */
+      24576  /* 6: 32:9   (3/8) */
    };
    /* A Patch Manager widescreen setting brings its own scale, and the
     * patch says which draws take it */
