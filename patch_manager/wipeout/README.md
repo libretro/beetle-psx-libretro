@@ -13,6 +13,7 @@ game's main executable, which stays where it is for the whole session
 | `wo_fps.c`, `wo_stubs.S`, `wo_fps.ld`, `gen.py` | FPS Unlock |
 | `wo_gfx.c`, `wo_gfx_stubs.S`, `wo_gfx_scenery.h`, `wo_gfx.ld`, `gen_gfx.py` | Graphics Enhancements |
 | `gen_geom.py` | Geometry Correction's writes (also Ridge Racer Revolution's) |
+| `wo_ws.h` | Widescreen (Restart): Wipeout's addresses for Ridge Racer's `../rr/rr_ws.c` |
 | `wo_xram.c`, `wo_xram_stubs.S`, `wo_xram.ld`, `gen_xram.py` | Fast I/O and Expansion RAM Enhancements |
 | `*_code.h` | made by `build.sh`: do not edit |
 
@@ -29,6 +30,7 @@ they come out as they are in the tree.
 | `patch_scus94301_gfx` | Graphics Enhancements | the track, the scenery and the other ships three times as far |
 | `patch_scus94301_fastio` | Fast I/O | the game's reads from the disc image at once, and no loading screens |
 | `patch_scus94301_xram` | Expansion RAM Enhancements | with 8 MiB, what was read is kept past the console's 2 MiB |
+| `patch_scus94301_widescreen` | Widescreen (Restart) | the race and its demo at the aspect chosen, the HUD kept to the sides and the middle |
 
 ## Memory
 
@@ -39,6 +41,7 @@ they come out as they are in the tree.
 | 0x80840000, 0x80000 bytes | Graphics Enhancements' state |
 | 0x80200000..0x80600000 | Expansion RAM Enhancements' cache of sectors (with 8 MiB) |
 | 0x80600000..0x80800000 | Graphics Enhancements' pools (with 8 MiB) |
+| 0x808E0000..0x808F8100, code from 0x808F9000 | Widescreen (Restart)'s state, buffers and code |
 
 `tools/patch_manager/patch_manager_test.c` checks that no two patches of
 a game are given the same patch memory.
@@ -178,6 +181,49 @@ slot, the slots filled in turn, the oldest given up first), and a read
 of sectors kept there is copied from it. The game's LZSS is done by
 `wo_xram_expand`, which writes what the game's routine writes, the
 window included, in patch memory's free time.
+
+## Widescreen (Restart)
+
+OFF, Auto, 16:9, 16:10, 32:9, 21:9, Auto by default, as Ridge Racer's
+(see `../rr/README.md`, "Widescreen"): the same `rr_ws.c`, built with
+`wo_ws.h`. Its writes:
+
+| Where | Was | Now |
+|---|---|---|
+| 0x8003A6F0 | the race loop's `jal ClearOTag` (0x80068090) | the word the GTE reads set: the race's picture is the wider view |
+| the other twelve `jal ClearOTag` (0x80019578 .. 0x8005C3E8) | the same | the word cleared: menus and other screens 4:3 in the middle |
+| 0x800681C4 | DrawOTag's `jalr $v0` | the list handed to the code: the HUD narrowed about its side, every other picture whole about the middle with black sides |
+| 0x8001F7B0 | the track's `jal 0x800202A0`, the quarter the view faces | while the track is drawn, the quarter's far list is the section's list of all four quarters |
+| 0x8002056C, 0x80020570 | the scenery's `addiu $v1,$s0,160; negu` | the screen's half width the wider view's |
+| 0x80013084, 0x800132D8, 0x80013E54, 0x800140A8 (and the `nop` after each) | the object drawer's `lw $v0,0($t0)` | the sprite's offsets across narrowed, the load in the call's delay slot |
+
+- The HUD is entirely in the table's front place (place 0, the table
+  sent from +0x7FFC), drawn from the pool at 0x800DE95C. The list sent
+  is not always the table 0x8007E624 names, so both tables
+  (0x8007E4DC) are tried. Narrowed about 0: the lap, "1 of 3", the lap
+  record and the time; about 320: the position and the speed's bar;
+  about 160: what lies between y 75 and 185 (the count before the
+  start, messages), and what the top line has between x 70 and 225 (the
+  weapon, the demo's line).
+- The culling a wider view needs: the track from inside the ship draws,
+  for its far band, only the sections its section lists for the quarter
+  the view faces (four quarters of 90 degrees); the list of all four
+  (the one the view from behind uses, +92 / count +124) is taken
+  instead, and the quarter's two words put back before anything else
+  runs (at the next call or ClearOTag). The scenery's objects are kept
+  only within 160 of the middle at a depth of 160, which the wider view
+  is not: its half width is 160 over the scale. Graphics Enhancements'
+  own tests of what the view holds (`wo_gfx_seen`, `wo_gfx_object`) read
+  the same state (0x808E0000, the scale at +0x10) and widen too. The
+  game's tests on the GTE's flags (a face left out where a corner's
+  screen X is past 1023) see the narrowed X and need nothing.
+- A sprite (the trees, the flares) is drawn by the object drawer about
+  its projected middle with offsets the CPU works out from its size
+  over the depth; the GTE narrows the middle, not the offsets, so they
+  are narrowed by the scale too.
+- The venue's picture before a race (see "The screens the game puts up
+  while it loads") is put straight into VRAM, not through a table: it
+  is shown stretched. Fast I/O leaves it out.
 
 ## Checked, and not
 

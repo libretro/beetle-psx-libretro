@@ -198,6 +198,9 @@ struct wo_gfx
     * the scenery's test (wo_gfx_object) */
    s16 view_rot[10];
    u32 view_tr[3];
+   /* how much wider than 4:3 the view is, Q8 (256 at 4:3): Widescreen
+    * (Restart)'s, for the tests of what the view can hold */
+   s32 ws_xk;
    u32 rad[WO_GFX_SECS];
    /* a table for each pass through the scenery's end, taken in turn */
    u32 far_k;
@@ -672,8 +675,22 @@ static void wo_gfx_radii(struct wo_gfx *g, u32 t, u32 first, u32 count)
 /* Whether any of what has its middle at and reaches r around it can be in
  * the view (rot the view's rotation as the GTE has it, tr its place),
  * within a wider angle than the screen's */
+/* Widescreen (Restart)'s state (wipeout/wo_ws.h, rr/rr_ws.ld): its first
+ * word set while a race's picture is widened, its scale (4:3 over the
+ * aspect, Q16) at 0x10; both 0 while it is off */
+#define WO_GFX_WS_WIDE  (*(volatile u32 *)0x808e0000)
+#define WO_GFX_WS_SCALE (*(volatile u32 *)0x808e0010)
+
+static s32 wo_gfx_ws_xk(void)
+{
+   u32 scale = WO_GFX_WS_SCALE;
+   if (!WO_GFX_WS_WIDE || scale < 0x4000u || scale >= 0x10000u)
+      return 256;
+   return (s32)((256u << 16) / scale);
+}
+
 static u32 wo_gfx_seen(const s32 *at, s32 r, u32 cam, const s16 *rot,
-      const u32 *tr)
+      const u32 *tr, s32 xk)
 {
    s32 x = (at[0] + *(s32 *)(cam + 0x14)) >> 4;
    s32 y = (at[1] + *(s32 *)(cam + 0x18)) >> 4;
@@ -681,18 +698,21 @@ static u32 wo_gfx_seen(const s32 *at, s32 r, u32 cam, const s16 *rot,
    s32 vx = ((rot[0] * x + rot[1] * y + rot[2] * z) >> 8) + (s32)tr[0];
    s32 vy = ((rot[3] * x + rot[4] * y + rot[5] * z) >> 8) + (s32)tr[1];
    s32 vz = ((rot[6] * x + rot[7] * y + rot[8] * z) >> 8) + (s32)tr[2];
-   s32 edge;
+   s32 edge, edge_x;
    if (vz + r <= 0)
       return 0;
    edge = vz + r + ((vz + r) >> 1) + r;
-   return (vx < 0 ? -vx : vx) <= edge && (vy < 0 ? -vy : vy) <= edge;
+   /* a wider view's sides further out */
+   edge_x = xk == 256 ? edge
+         : (((vz + r + ((vz + r) >> 1)) >> 4) * xk >> 4) + r;
+   return (vx < 0 ? -vx : vx) <= edge_x && (vy < 0 ? -vy : vy) <= edge;
 }
 
 static u32 wo_gfx_in_view(const struct wo_gfx *g, u32 i, u32 sec, u32 cam,
       const s16 *rot, const u32 *tr)
 {
    return wo_gfx_seen((const s32 *)(sec + 0x0c), (s32)g->rad[i], cam, rot,
-         tr);
+         tr, g->ws_xk);
 }
 
 /* The track past the game's far band, and the faces of that band the game
@@ -914,7 +934,7 @@ static void wo_gfx_object(struct wo_gfx *g, u32 obj, u32 cam, u32 a2,
    /* nowhere near the view: not worth its matrix (the node's place, +0x14,
     * is the object's in the world) */
    if (!wo_gfx_seen((const s32 *)(node + 0x14), r, cam, g->view_rot,
-         g->view_tr))
+         g->view_tr, g->ws_xk))
       return;
    /* the node's matrix made for this picture, as the scenery's loop has
     * it (0x8002041c) */
@@ -928,7 +948,8 @@ static void wo_gfx_object(struct wo_gfx *g, u32 obj, u32 cam, u32 a2,
     * radius further, within the screen's half (160 by 120 at a depth of
     * 160) and the radius */
    z += r;
-   if (z <= 0 || (x < 0 ? -x : x) > z + r
+   if (z <= 0 || (x < 0 ? -x : x) > (g->ws_xk == 256 ? z
+            : ((z >> 4) * g->ws_xk >> 4)) + r
          || (y < 0 ? -y : y) > r + z - (z >> 2))
       return;
    wo_gfx_obj_draw(g, obj, cam, a2, buf, m);
@@ -1130,6 +1151,7 @@ void wo_gfx_scene(u32 player, u32 view)
    g->far_k = (g->far_k + 1) % WO_GFX_FAR_OTS;
    far = g->far_ot[g->far_k];
    wo_gfx_clear(far, WO_GFX_FAR_N);
+   g->ws_xk = wo_gfx_ws_xk();
    wo_gfx_track(g, player, view, ot, far);
    g->mid_n = 0;
    wo_gfx_scenery(g, player, view, ot, far, buf);

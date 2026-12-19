@@ -198,10 +198,10 @@
 
 /* Widescreen (rr_ws.c): the modes whose pictures are a race's (the race,
  * its demo and its replay), and the race's list: DrawOTag's start and
- * the table's from the frame (704 places from its +0x70), and the HUD's
- * places, the last two (the game's own pictures put it in the one but
- * last, FPS Unlock's pictures between ticks in both) */
+ * the table's from the frame, the table's places (704 from its +0x70),
+ * and the HUD's places, the last two (the game's own pictures put it in
+ * the one but last, FPS Unlock's pictures between ticks in both) */
 #define RRA_WS_RACE_MODES    1, 9, 29
-#define RRA_WS_LISTS         {0x70u, 0x70u, 2u, {0x2beu, 0x2bfu, 0u}}
+#define RRA_WS_LISTS         {0x70u, 0x70u, 0x2c0u, 2u, {0x2beu, 0x2bfu, 0u}}
 
 #endif

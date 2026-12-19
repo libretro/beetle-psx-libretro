@@ -46,16 +46,24 @@ typedef short s16;
 
 #define RR_WS_ClearOTag ((u32 (*)(u32, u32))RRA_CLEAROTAG)
 
+#ifdef RRA_GAME_MODE
 #define RR_WS_GAME_MODE (*(volatile u16 *)RRA_GAME_MODE)
-#define RR_WS_FRAME_BUF (*(volatile u32 *)RRA_FRAME_BUF)
+#endif
 
-/* an ordering table's places */
-#define RR_WS_OT_PLACES 0x2c0u
+/* the frame being drawn: Ridge Racer's and Revolution's buffer (its
+ * drawing environment first), or what a version's header gives
+ * (RRA_WS_FRAME, Wipeout's ordering table); which of its two it is */
+#ifndef RRA_WS_FRAME
+#define RRA_WS_FRAME (*(volatile u32 *)RRA_FRAME_BUF)
+#define RRA_WS_FRAME_INDEX(frame) \
+   ((frame) == (RRA_FRAME0 & RR_WS_ADDRESS) ? 0u : 1u)
+#define RRA_WS_FRAME_CLIP 1
+#endif
 
 #define RR_WS_ADDRESS   0x00ffffffu
 #define RR_WS_END       0x00ffffffu
-/* nodes walked at most in one list */
-#define RR_WS_MAX_NODES 8192u
+/* nodes walked at most in one list: Wipeout's table alone is 8,192 */
+#define RR_WS_MAX_NODES 0x10000u
 
 /* the buffers of copies: one for each of the game's two frames' HUD,
  * shared by its places, and two that the whole lists of the other
@@ -64,13 +72,14 @@ typedef short s16;
 #define RR_WS_LIST_BYTES 0x9000u
 
 /* A race's list: where DrawOTag is given it from the frame, where its
- * table starts from the frame, and the places of the table that hold
- * the HUD */
+ * table starts from the frame and its places, and the places of the
+ * table that hold the HUD */
 #define RR_WS_MAX_PLACES 3
 struct rr_ws_list_shape
 {
    u32 start;
    u32 table;
+   u32 size;
    u32 places;
    u32 place[RR_WS_MAX_PLACES];
 };
@@ -78,7 +87,9 @@ struct rr_ws_list_shape
 static const struct rr_ws_list_shape rr_ws_lists[] = { RRA_WS_LISTS };
 #define RR_WS_LISTS (sizeof(rr_ws_lists) / sizeof(rr_ws_lists[0]))
 
+#ifdef RR_WS_GAME_MODE
 static const u16 rr_ws_race_modes[] = { RRA_WS_RACE_MODES };
+#endif
 #define RR_WS_RACE_MODE_COUNT \
    (sizeof(rr_ws_race_modes) / sizeof(rr_ws_race_modes[0]))
 
@@ -88,21 +99,41 @@ struct rr_ws
    u32 list;    /* the whole list's buffer last taken */
    u32 spare[2];
    u32 scale;   /* the setting: 4:3 over the aspect, Q16 */
+   /* Wipeout: the section whose far list is the wider view's while its
+    * track is drawn, which list, and what it was */
+   u32 swap_section;
+   u32 swap_list;
+   u32 swap_runs;
+   u32 swap_count;
+   /* Wipeout: half the width the scenery is kept in, in the game's
+    * units before the GTE narrows them (160 at 4:3) */
+   u32 half;
 };
 
 extern struct rr_ws rr_ws;
+/* rr_ws_stubs.S reads half at 36 */
+typedef char rr_ws_half_at_36[(__builtin_offsetof(struct rr_ws, half)
+      == 36) ? 1 : -1];
+
+static void rr_ws_unswap(void);
 extern u32 rr_ws_hud_buf[];
 extern u32 rr_ws_list_buf[];
 
-/* the race's modes: the race, its demo and its replay */
+/* the race's modes: the race, its demo and its replay. A game whose
+ * race has a loop of its own (Wipeout) says so by the call: every
+ * picture its race loop begins is a race's */
 static u32 rr_ws_race_mode(void)
 {
+#ifdef RR_WS_GAME_MODE
    u32 mode = RR_WS_GAME_MODE;
    u32 i;
    for (i = 0; i < RR_WS_RACE_MODE_COUNT; i++)
       if (rr_ws_race_modes[i] == mode)
          return 1;
    return 0;
+#else
+   return 1;
+#endif
 }
 
 /* The game's loop clears the frame's ordering table: a picture begins,
@@ -110,14 +141,81 @@ static u32 rr_ws_race_mode(void)
 u32 rr_ws_clear(u32 ot, u32 n)
 {
    u32 ret = RR_WS_ClearOTag(ot, n);
+   rr_ws_unswap();
    rr_ws.wide = rr_ws.scale && rr_ws_race_mode();
+   rr_ws.half = rr_ws.wide ? (160u << 16) / rr_ws.scale : 160u;
    return ret;
 }
+
+#ifdef RRA_WS_FACING
+/* Wipeout's track from inside the ship draws the sections its section
+ * lists for the quarter the view faces (0x800202A0 says which: 1 ahead,
+ * 2 behind, 4 and 8 the sides), each list in three bands. The near and
+ * middle bands are the same for every quarter; the far band of the
+ * quarter is too narrow for a wider view, whose sides reach into the
+ * quarters beside it. The section's fifth list, the view from behind the
+ * ship's, is all four quarters' far bands: while the track is drawn the
+ * quarter's far list is the fifth's, and is put back after. Only the
+ * game's two words are written, and put back before anything else */
+#define RR_WS_SECTION_FAR_ALL 92u
+static void rr_ws_unswap(void)
+{
+   if (rr_ws.swap_section)
+   {
+      u32 sec = rr_ws.swap_section;
+      *(u32 *)(sec + rr_ws.swap_list) = rr_ws.swap_runs;
+      *(s16 *)(sec + 100u + (rr_ws.swap_list - 44u) / 2u) =
+         (s16)rr_ws.swap_count;
+      rr_ws.swap_section = 0;
+   }
+}
+
+u32 rr_ws_facing(u32 view)
+{
+   u32 facing = ((u32 (*)(u32))RRA_WS_FACING)(view);
+   u32 sec, list;
+   rr_ws_unswap();
+   if (!rr_ws.wide)
+      return facing;
+   /* the far list of the quarter (its count at +100 on, a half-word
+    * each, as the lists from +44 are words) */
+   switch (facing & 0xffu)
+   {
+      case 1: list = 44u; break;
+      case 2: list = 56u; break;
+      case 4: list = 80u; break;
+      case 8: list = 68u; break;
+      default: return facing;
+   }
+   sec = *(u32 *)(view + 4u);
+   if ((sec >> 24) != 0x80u)
+      return facing;
+   rr_ws.swap_list = list;
+   rr_ws.swap_runs = *(u32 *)(sec + list);
+   rr_ws.swap_count = (u32)(u16)*(s16 *)(sec + 100u + (list - 44u) / 2u);
+   rr_ws.swap_section = sec;
+   *(u32 *)(sec + list) = *(u32 *)(sec + RR_WS_SECTION_FAR_ALL);
+   *(s16 *)(sec + 100u + (list - 44u) / 2u) =
+      *(s16 *)(sec + 100u + (RR_WS_SECTION_FAR_ALL - 44u) / 2u);
+   return facing;
+}
+#else
+static void rr_ws_unswap(void)
+{
+}
+
+u32 rr_ws_facing(u32 view)
+{
+   (void)view;
+   return 0;
+}
+#endif
 
 /* The game played while it loads clears its frame's table */
 u32 rr_ws_galclear(u32 ot, u32 n)
 {
    u32 ret = RR_WS_ClearOTag(ot, n);
+   rr_ws_unswap();
    rr_ws.wide = 0;
    return ret;
 }
@@ -194,6 +292,27 @@ static void rr_ws_shape_of(struct rr_ws_shape *s, const u32 *w, u32 words)
    }
 }
 
+#ifdef RRA_WS_HUD_WIPEOUT
+/* Wipeout's HUD: the lap, the lap record and the time at the left, the
+ * position and the speed's bar at the right, in rows along the top
+ * (above y 75) and the bottom (from 185); what is between them (the
+ * count before the start, a message, the weapon) about the middle, and
+ * so is what the top line has between the lap (to x 60) and the position
+ * (from 230): the weapon, and the demo's line, whose letters reach to
+ * either side of the middle */
+static s32 rr_ws_hud_anchor(s32 left, s32 right, s32 top)
+{
+   if (top >= 75 && top < 185)
+      return 160;
+   if (top < 45 && left >= 70 && left < 225)
+      return 160;
+   if (left >= 175)
+      return 320;
+   if (right <= 140)
+      return 0;
+   return 160;
+}
+#else
 /* The anchor a race's HUD piece is narrowed about, by where it sits: the
  * tachometer, the speed, the gear and the lap time at the right; the
  * course's map, the times, the ranks and the car's name at the left;
@@ -212,6 +331,7 @@ static s32 rr_ws_hud_anchor(s32 left, s32 right, s32 top)
       return 0;
    return 160;
 }
+#endif
 
 /* A drawing area's corner (E3, E4): narrowed about the middle; one at the
  * screen's edge is left for the whole screen */
@@ -258,10 +378,12 @@ static u32 rr_ws_copy(u32 *out, u32 room, const u32 *node, u32 words,
          else
             width = height = size == 1 ? 1u : size == 2 ? 8u : 16u;
          anchor = !hud ? middle
+#ifndef RRA_WS_HUD_WIPEOUT
             /* a letter of the line along the bottom (the car's name, the
              * music's, which comes in letter by letter from the right):
              * the whole line about the left */
             : size == 0 && width == 8u && height == 8u && (s16)y >= 200 ? 0
+#endif
             : rr_ws_hud_anchor(x, x + (s32)width, (s16)y);
          if (hud && width >= 300u)
             goto plain;
@@ -389,6 +511,41 @@ static u32 rr_ws_copy_list(u32 *buf, u32 room, u32 first, u32 lo, u32 hi,
    return head;
 }
 
+/* A race's picture: the HUD's places of the frame's tables, the list
+ * DrawOTag sends being one of them */
+static void rr_ws_race(u32 table, u32 frame, u32 index)
+{
+   u32 *buf = rr_ws_hud_buf + index * (RR_WS_HUD_BYTES / 4u);
+   u32 l, k;
+   for (l = 0; l < RR_WS_LISTS; l++)
+   {
+      const struct rr_ws_list_shape *ls = &rr_ws_lists[l];
+      u32 lo = frame + ls->table;
+      u32 hi = lo + 4u * ls->size;
+      /* each list its share of the frame's buffer, its places one
+       * after the other in it */
+      u32 room = RR_WS_HUD_BYTES / 4u / RR_WS_LISTS;
+      u32 *to = buf + l * room;
+      if (table != frame + ls->start)
+         continue;
+      for (k = 0; k < ls->places; k++)
+      {
+         u32 *place = (u32 *)(0x80000000u | (lo + 4u * ls->place[k]));
+         u32 link = *place & RR_WS_ADDRESS;
+         u32 taken = 0;
+         /* a place linked into patch memory is the copy already: a
+          * list sent again as it was */
+         if (link >= 0x00800000u && link != RR_WS_END)
+            continue;
+         *place = (*place & 0xff000000u)
+            | rr_ws_copy_list(to, room, link, lo, hi, 1, 160, &taken,
+                  RR_WS_END);
+         to += taken;
+         room -= taken;
+      }
+   }
+}
+
 /* The list DrawOTag is sending (ot, its first node): what goes in its
  * place */
 u32 rr_ws_list(u32 ot)
@@ -398,38 +555,15 @@ u32 rr_ws_list(u32 ot)
       return ot;
    if (rr_ws.wide)
    {
-      /* a race's picture: the HUD's places of the frame's tables */
-      u32 frame = RR_WS_FRAME_BUF & RR_WS_ADDRESS;
-      u32 *buf = rr_ws_hud_buf
-         + (frame == (RRA_FRAME0 & RR_WS_ADDRESS) ? 0u : RR_WS_HUD_BYTES / 4u);
-      u32 l, k;
-      for (l = 0; l < RR_WS_LISTS; l++)
-      {
-         const struct rr_ws_list_shape *ls = &rr_ws_lists[l];
-         u32 lo = frame + ls->table;
-         u32 hi = lo + 4u * RR_WS_OT_PLACES;
-         /* each list its share of the frame's buffer, its places one
-          * after the other in it */
-         u32 room = RR_WS_HUD_BYTES / 4u / RR_WS_LISTS;
-         u32 *to = buf + l * room;
-         if (table != frame + ls->start)
-            continue;
-         for (k = 0; k < ls->places; k++)
-         {
-            u32 *place = (u32 *)(0x80000000u | (lo + 4u * ls->place[k]));
-            u32 link = *place & RR_WS_ADDRESS;
-            u32 taken = 0;
-            /* a place linked into patch memory is the copy already: a
-             * list sent again as it was */
-            if (link >= 0x00800000u && link != RR_WS_END)
-               continue;
-            *place = (*place & 0xff000000u)
-               | rr_ws_copy_list(to, room, link, lo, hi, 1, 160, &taken,
-                     RR_WS_END);
-            to += taken;
-            room -= taken;
-         }
-      }
+#ifdef RRA_WS_FRAME_AT
+      /* either of the game's two frames: the one drawn is not always the
+       * one the game's index says */
+      rr_ws_race(table, RRA_WS_FRAME_AT(0) & RR_WS_ADDRESS, 0);
+      rr_ws_race(table, RRA_WS_FRAME_AT(1) & RR_WS_ADDRESS, 1);
+#else
+      u32 frame = RRA_WS_FRAME & RR_WS_ADDRESS;
+      rr_ws_race(table, frame, RRA_WS_FRAME_INDEX(frame));
+#endif
       return ot;
    }
    /* any other: the whole list, about the middle, then two black tiles
@@ -438,12 +572,17 @@ u32 rr_ws_list(u32 ot)
     * the picture) */
    {
       u32 *buf = rr_ws_list_buf + (rr_ws.list ^= 1u) * (RR_WS_LIST_BYTES / 4u);
+      u32 *tiles = buf + RR_WS_LIST_BYTES / 4u - 8u;
+#ifdef RRA_WS_FRAME_CLIP
       /* the frame's drawing environment, PutDrawEnv's: its area first */
       const s16 *clip = (const s16 *)(0x80000000u
-            | (RR_WS_FRAME_BUF & RR_WS_ADDRESS));
-      u32 *tiles = buf + RR_WS_LIST_BYTES / 4u - 8u;
+            | (RRA_WS_FRAME & RR_WS_ADDRESS));
       s32 width = clip[2];
       s32 height = clip[3];
+#else
+      s32 width = RRA_WS_WIDTH;
+      s32 height = RRA_WS_HEIGHT;
+#endif
       s32 left, right;
       u32 taken;
       if (width < 256 || width > 640 || height <= 0 || height > 512)

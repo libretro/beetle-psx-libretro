@@ -876,7 +876,8 @@ param is the horizontal scale, 4:3 over the aspect, in Q16, the word
 after the code's state (`PATCH_MANAGER_WIDESCREEN`, as Burning Road's).
 
 `rr_ws.c` and `rr_ws_stubs.S` are one source for Ridge Racer's four
-executables and Ridge Racer Revolution's four: each version's header
+executables and Ridge Racer Revolution's four, and Wipeout's (see
+`../wipeout/README.md`, with its culling): each version's header
 gives the addresses and `RRA_WS_RACE_MODES` / `RRA_WS_LISTS`. What the
 code keeps is at 0x808E0000 (the word the GTE reads, then the scale at
 +0x10), its buffers after it to 0x808F8100, the code at 0x808F9000.

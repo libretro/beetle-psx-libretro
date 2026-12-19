@@ -1,9 +1,10 @@
 #!/bin/sh
-# Rebuilds wo_fps_code.h and wo_xram_code.h, the words of wo_fps.c with
-# wo_stubs.S and of wo_xram.c with wo_xram_stubs.S the core writes into
-# the game's memory. Needs a mipsel-linux-gnu GCC and binutils
-# (Debian: gcc-mipsel-linux-gnu) and python3. The header is kept in the
-# tree: the core's own build needs none of this.
+# Rebuilds the *_code.h headers, the words the core writes into the
+# game's memory: wo_fps.c with wo_stubs.S, wo_xram.c with
+# wo_xram_stubs.S, wo_gfx.c with wo_gfx_stubs.S, and Ridge Racer's
+# ../rr/rr_ws.c with wo_ws.h (Widescreen). Needs a mipsel-linux-gnu GCC
+# and binutils (Debian: gcc-mipsel-linux-gnu) and python3. The headers
+# are kept in the tree: the core's own build needs none of this.
 set -e
 cd "$(dirname "$0")"
 CC=${MIPS_CC:-mipsel-linux-gnu-gcc}
@@ -37,4 +38,15 @@ $LD -EL -T wo_gfx.ld "$TMP/wo_gfx_stubs.o" "$TMP/wo_gfx.o" -o "$TMP/wo_gfx.elf"
 $OBJCOPY -O binary -j .text "$TMP/wo_gfx.elf" "$TMP/wo_gfx.bin"
 $NM "$TMP/wo_gfx.elf" > "$TMP/wo_gfx.sym"
 python3 gen_gfx.py "$TMP/wo_gfx.bin" "$TMP/wo_gfx.sym" > wo_gfx_code.h
+rm -rf "$TMP"
+# Widescreen: Ridge Racer's code (../rr/rr_ws.c), Wipeout's addresses
+TMP=${TMPDIR:-/tmp}/wo_ws.$$
+FLAGS="-EL -mips1 -msoft-float -mno-abicalls -fno-pic -G0 -mno-check-zero-division -ffreestanding -nostdlib -fno-builtin -fno-asynchronous-unwind-tables -O2 -std=c89 -pedantic -Wall -Wextra -Werror -include wo_ws.h"
+mkdir -p "$TMP"
+$CC $FLAGS -c ../rr/rr_ws.c -o "$TMP/rr_ws.o"
+$CC $FLAGS -c ../rr/rr_ws_stubs.S -o "$TMP/rr_ws_stubs.o"
+$LD -EL -T ../rr/rr_ws.ld "$TMP/rr_ws_stubs.o" "$TMP/rr_ws.o" -o "$TMP/rr_ws.elf"
+$OBJCOPY -O binary -j .text "$TMP/rr_ws.elf" "$TMP/rr_ws.bin"
+$NM "$TMP/rr_ws.elf" > "$TMP/rr_ws.sym"
+RR_MACRO=WO_ RR_ARRAY=wo_ python3 ../rr/gen_ws.py "$TMP/rr_ws.bin" "$TMP/rr_ws.sym" > wo_ws_code.h
 rm -rf "$TMP"

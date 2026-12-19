@@ -9,7 +9,9 @@ ARRAY = os.environ.get("RR_ARRAY", "rr_")
 # rr_ws.c's words for patch memory: where they go, what the code keeps,
 # and the entry points the core's table of writes names, eight bytes each
 # in this order at the start of the code.
-ENTRIES = ("rr_ws_entry_clear", "rr_ws_entry_otag", "rr_ws_entry_galclear")
+ENTRIES = ("rr_ws_entry_clear", "rr_ws_entry_otag", "rr_ws_entry_galclear",
+           "rr_ws_entry_facing", "rr_ws_entry_cull",
+           "rr_ws_entry_sprite")
 
 code = open(sys.argv[1], "rb").read()
 syms = {}

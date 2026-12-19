@@ -24,8 +24,60 @@ rr_ws_entry_otag:
 rr_ws_entry_galclear:
 	j	rr_ws_galclear
 	nop
+/* Wipeout: the track drawn from inside the ship asks which quarter the
+ * view faces (rr_ws_facing; a no-op elsewhere) */
+	.globl rr_ws_entry_facing
+rr_ws_entry_facing:
+	j	rr_ws_facing
+	nop
+/* Wipeout: the scenery's test of an object against the screen's sides,
+ * in place of its 160 (addiu $v1,$s0,160; negu $v0,$v1): the half width
+ * of a wider view, the object's radius in $s0. Only $v0 and $v1 are
+ * written, as the game's two words would */
+	.globl rr_ws_entry_cull
+rr_ws_entry_cull:
+	j	rr_ws_cull
+	nop
+/* Wipeout: a sprite's corners, as the object drawer works them out from
+ * its size at the depth (the size times 160 over it) and its turn: the
+ * offsets across ($t7 for the width's, $t5 for the height's) narrowed as
+ * the GTE narrows the middle they are put about. The drawer's load in
+ * the call's delay slot; only $v1, $a0, $t5, $t7 and HI/LO written, all
+ * of them written by the drawer again before it reads them */
+	.globl rr_ws_entry_sprite
+rr_ws_entry_sprite:
+	j	rr_ws_sprite
+	nop
 
 	.text
+rr_ws_sprite:
+	lui	$v1, %hi(rr_ws)
+	lw	$v1, %lo(rr_ws)($v1)
+	lui	$a0, %hi(rr_ws+16)
+	beqz	$v1, 1f
+	lw	$a0, %lo(rr_ws+16)($a0)
+	nop
+	mult	$t7, $a0
+	mflo	$v1
+	sra	$t7, $v1, 16
+	nop
+	mult	$t5, $a0
+	mflo	$v1
+	sra	$t5, $v1, 16
+1:	jr	$ra
+	nop
+
+rr_ws_cull:
+	lui	$v1, %hi(rr_ws+36)
+	lw	$v1, %lo(rr_ws+36)($v1)
+	nop
+	bnez	$v1, 1f
+	nop
+	li	$v1, 160
+1:	addu	$v1, $v1, $s0
+	jr	$ra
+	subu	$v0, $zero, $v1
+
 rr_ws_otag:
 	addiu	$sp, $sp, -40
 	sw	$ra, 16($sp)

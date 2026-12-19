@@ -517,6 +517,9 @@ static const patch_manager_write_t scus94300_skip_writes[] = {
 #define RR_WS_CLEAR(code)    JAL((code) + 0x00u)
 #define RR_WS_OTAG(code)     JAL((code) + 0x08u)
 #define RR_WS_GALCLEAR(code) JAL((code) + 0x10u)
+#define RR_WS_FACING(code)   JAL((code) + 0x18u)
+#define RR_WS_CULL(code)     JAL((code) + 0x20u)
+#define RR_WS_SPRITE(code)   JAL((code) + 0x28u)
 /* jalr $v0: DrawOTag's call of the GPU's driver */
 #define RR_WS_OTAG_OLD 0x0040F809u
 
@@ -1907,6 +1910,46 @@ static const patch_manager_value_t scus94301_xram_values[] = {
    {"auto", "Auto", 0, 0, 0, 0, 0}
 };
 
+/* Widescreen: Ridge Racer's code (rr/rr_ws.c), Wipeout's addresses in
+ * wipeout/wo_ws.h. The race loop's ClearOTag sets the GTE's word for
+ * its picture, every other ClearOTag of the game's clears it, and
+ * DrawOTag's call of the GPU's driver hands the code the list */
+#include "wipeout/wo_ws_code.h"
+
+#define WO_WS_CLEAROTAG JAL(0x80068090u)
+
+static const patch_manager_write_t scus94301_ws_writes[] = {
+   {0x8003A6F0u, RR_WS_CLEAR(WO_WS_CODE),    WO_WS_CLEAROTAG},
+   {0x80019578u, RR_WS_GALCLEAR(WO_WS_CODE), WO_WS_CLEAROTAG},
+   {0x8001983Cu, RR_WS_GALCLEAR(WO_WS_CODE), WO_WS_CLEAROTAG},
+   {0x80019A24u, RR_WS_GALCLEAR(WO_WS_CODE), WO_WS_CLEAROTAG},
+   {0x8003CA78u, RR_WS_GALCLEAR(WO_WS_CODE), WO_WS_CLEAROTAG},
+   {0x80042E2Cu, RR_WS_GALCLEAR(WO_WS_CODE), WO_WS_CLEAROTAG},
+   {0x80042EF8u, RR_WS_GALCLEAR(WO_WS_CODE), WO_WS_CLEAROTAG},
+   {0x800480F0u, RR_WS_GALCLEAR(WO_WS_CODE), WO_WS_CLEAROTAG},
+   {0x8004830Cu, RR_WS_GALCLEAR(WO_WS_CODE), WO_WS_CLEAROTAG},
+   {0x80055B74u, RR_WS_GALCLEAR(WO_WS_CODE), WO_WS_CLEAROTAG},
+   {0x8005C004u, RR_WS_GALCLEAR(WO_WS_CODE), WO_WS_CLEAROTAG},
+   {0x8005C3D8u, RR_WS_GALCLEAR(WO_WS_CODE), WO_WS_CLEAROTAG},
+   {0x8005C3E8u, RR_WS_GALCLEAR(WO_WS_CODE), WO_WS_CLEAROTAG},
+   {0x800681C4u, RR_WS_OTAG(WO_WS_CODE),     RR_WS_OTAG_OLD},
+   /* the track from inside the ship: the quarter the view faces */
+   {0x8001F7B0u, RR_WS_FACING(WO_WS_CODE),   JAL(0x800202A0u)},
+   /* the scenery's objects kept to the wider screen's sides */
+   {0x8002056Cu, RR_WS_CULL(WO_WS_CODE),     0x260300A0u},
+   {0x80020570u, 0x00000000u,                0x00031023u},
+   /* the object drawer's sprites as narrow as the middles they are put
+    * about: its load moved into the call's delay slot, four times */
+   {0x80013084u, RR_WS_SPRITE(WO_WS_CODE),   0x8D020000u},
+   {0x80013088u, 0x8D020000u,                0x00000000u},
+   {0x800132D8u, RR_WS_SPRITE(WO_WS_CODE),   0x8D020000u},
+   {0x800132DCu, 0x8D020000u,                0x00000000u},
+   {0x80013E54u, RR_WS_SPRITE(WO_WS_CODE),   0x8D020000u},
+   {0x80013E58u, 0x8D020000u,                0x00000000u},
+   {0x800140A8u, RR_WS_SPRITE(WO_WS_CODE),   0x8D020000u},
+   {0x800140ACu, 0x8D020000u,                0x00000000u}
+};
+
 static const patch_manager_patch_t scus94301_patches[] = {
    {
       BEETLE_OPT(patch_scus94301_fps),
@@ -2040,6 +2083,30 @@ static const patch_manager_patch_t scus94301_patches[] = {
       NULL, 0,
       "auto",
       NULL, 0
+   },
+   {
+      BEETLE_OPT(patch_scus94301_widescreen),
+      "Widescreen (Restart)",
+      "Widens the race and its demo to the selected aspect ratio, with "
+      "the HUD kept to the screen's sides and middle; the menus and the "
+      "other screens are shown at 4:3 in the middle. Auto follows "
+      "Widescreen (Hint).",
+      pm_widescreen_values,
+      scus94301_ws_writes,
+      wo_ws_code,
+      WO_WS_CODE,
+      WO_WS_STATE,
+      WO_WS_PARAM,
+      NULL, 0,
+      COUNT(wo_ws_code),
+      WO_WS_STATE_WORDS,
+      COUNT(pm_widescreen_values),
+      COUNT(scus94301_ws_writes),
+      NULL, 0, 0,
+      /* its copies of the game's 2D are linked into the game's lists */
+      PATCH_MANAGER_WIDESCREEN | PATCH_MANAGER_STATE_KEPT,
+      NULL, 0,
+      PM_WIDESCREEN_AUTO
    }
 };
 
