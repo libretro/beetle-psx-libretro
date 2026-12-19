@@ -940,7 +940,22 @@ Three words of the game's go to it, each a call:
 Culling: driven at 16:9, 21:9 and 32:9 in both games, with Graphics
 Enhancements and FPS Unlock on, nothing at the screen's edges was seen
 missing (the course, what stands by it, the cars, the rear-view mirror's
-picture), so the game's culling is left as it is.
+picture), so the game's culling is left as it is. The code agrees, read
+for what Wipeout needed (see `../wipeout/README.md`: a test of a thing
+against the screen's sides made on the CPU, lists of what is seen by the
+way the view faces, sprites sized on the CPU):
+
+- Nothing is put on the screen by the CPU. Every division the game ran
+  through a race (traced, the USA discs of both games) is a place along
+  the course modulo its length, an angle, or a time shown; none is a
+  depth (the projection's distance is 320, `SetGeomScreen`, and no
+  product of it is divided by one).
+- Ridge Racer's course and scenery (0x800340CC, 0x80036778 on the USA
+  disc) leave out a quad whose four corners are all past x 320 or all
+  past y 240 where the GTE put them: the narrowed X, so a wider view
+  keeps what it shows.
+- Ridge Racer Revolution's cells (`RRA_CELLSMAKE`) are kept by their
+  depth alone, between the near and the far edge, not by their side.
 
 On the bonus disc the patch goes in only with RR30, as its others do, and
 its aspect is the wider one only while it is in
