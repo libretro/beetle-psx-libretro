@@ -19,8 +19,10 @@
  * tick's (a halfword that moves by a step the drawing can show, not a
  * flag, an index or a jump), the index turned to the other buffer, its
  * table cleared, the drawing part run again as the loop runs it, and the
- * buffer's tables drawn as the loop draws them into picture slot k, shown
- * k presents after the flip. */
+ * buffer's tables drawn as the loop draws them into a picture slot. The
+ * pictures are early (README 5.5): the ones between for the presents
+ * before the tick's flip, and the tick's own picture, its buffer as
+ * built, for the flip itself. */
 
 typedef unsigned int u32;
 typedef int s32;
@@ -107,7 +109,7 @@ void mg_gte_h_put(u32 h);
 #define SM_BASE_X(i) (*(volatile u16 *)(SD(0x800ad3c0u) + (u32)(i) * 2u))
 #define SM_BASE_Y(i) (*(volatile u16 *)(SD(0x800ad3c4u) + (u32)(i) * 2u))
 
-#define SM_MAGIC     0x4d475331u /* "MGS1" */
+#define SM_MAGIC     0x4d475332u /* "MGS2" */
 #define SM_GAP       8
 #define SM_STEP_MAX  1024
 
@@ -150,6 +152,8 @@ struct sm_state
    u32 pictures;
    u32 refused;
    u32 show_failed;
+   u32 late;        /* pictures between left out: their present gone by */
+   u32 less;        /* the tick's pictures a present later (README 5.5) */
    u32 present_base;
    u32 base_known;
    u32 flip;
@@ -377,10 +381,13 @@ static void sm_draw_part(void)
 #endif
 
 /* ---- a picture between ---------------------------------------------- */
-static u32 sm_between(u32 k, u32 f)
+/* own: the tick's own picture, the buffer its drawing part built, drawn
+ * as the loop draws it after the wait */
+static u32 sm_between(u32 at, u32 f, u32 own)
 {
    const struct sm_set *sa = &sm.set[sm.cur ^ 1], *sc = &sm.set[sm.cur];
-   u32 cur = (u32)SM_IDX & 1u, q = cur ^ 1u, i, j, n = 0, slot, x, y, w, h;
+   u32 cur = (u32)SM_IDX & 1u, q = own ? cur : cur ^ 1u, i, j, n = 0, slot,
+       x, y, w, h;
    const volatile short *e;
 
    /* the slot is the display area q's drawing area lies in: of the two
@@ -403,14 +410,14 @@ static u32 sm_between(u32 k, u32 f)
          break;
       }
    }
-   slot = FF_SLOT(sm.flip, k);
+   slot = at & 7u;
    if (!sm_req(PIC_SAVE, slot, x, y, w, h, 0))
    {
       sm.refused++;
       return 0;
    }
    GPU_QUEUE_OUT = GPU_QUEUE_IN;
-   for (i = 0; i < SM_AREAS; i++)
+   for (i = 0; !own && i < SM_AREAS; i++)
    {
       volatile u16 *p = (volatile u16 *)sm_areas[i].at;
       for (j = 0; j < sm_areas[i].bytes / 4; j++, n++)
@@ -424,16 +431,19 @@ static u32 sm_between(u32 k, u32 f)
          p[j * 2 + 1] = (u16)sm_move(wa >> 16, wb >> 16, f);
       }
    }
-   SM_IDX = (s16)q;
-   ClearOTag(SM_OT(q), SM_OT_N);
-   sm_draw_part();
+   if (!own)
+   {
+      SM_IDX = (s16)q;
+      ClearOTag(SM_OT(q), SM_OT_N);
+      sm_draw_part();
+   }
    PutDrawEnv(SM_DRAWENV(q));
    DrawOTag(SM_OT(q) + (u32)(s32)SM_OT_FIRST * 4u);
    DrawOTag(SM_TAB2(q));
    DrawOTag(SM_TAB3);
    DrawOTag(SM_TAB4);
    DrawSync(0);
-   if (!sm_req(PIC_SHOW, slot, x, y, w, h, (sm.flip + k) & 0xffffffu))
+   if (!sm_req(PIC_SHOW, slot, x, y, w, h, at))
       sm.show_failed++;
    sm.pictures++;
    return 1;
@@ -460,22 +470,48 @@ static u32 sm_flip_present(void)
  * DrawSync(0), in a free section opened with 2, on patch memory's stack */
 void mg_sm_build(void)
 {
-   u32 n = SM_N, k;
+   u32 n = SM_N, k, p = PICTURE_PORT & 0xffffffu;
    s32 v = VCOUNT;
    sm_start();
    if (v - sm.last_vcount > SM_GAP || v - sm.last_vcount <= 0 || !sm.kept)
       sm.have_prev = 0;
    sm.last_vcount = v;
    sm.flip = sm_flip_present();
+   if (!sm.have_prev)
+      sm.less = 0;
    if (sm.have_prev && sm.flip && n >= 2 && n <= 4
          && sm_words() == SM_WORDS)
    {
+      /* Early (README 5.5): the pictures between are for the presents
+       * before the tick's flip and the tick's own picture for the flip,
+       * held to the next tick's first. Where the tick's work is done too
+       * late for the first of them, all are a present later from then
+       * on, evenly */
+      u32 shift = n;
+      if (sm.less || (((sm.flip + 1 - n) - p) & 0xffffffu) >= 0x800000u)
+      {
+         sm.less = 1;
+         shift   = n - 1;
+      }
       sm_estate_keep();
       for (k = 1; k < n; k++)
       {
+         u32 at = (sm.flip + k - shift) & 0xffffffu;
+         if (((at - p) & 0xffffffu) >= 0x800000u)
+         {
+            sm.late++;
+            continue;
+         }
          SM_RESTORE();
-         if (!sm_between(k, sm.test_frac ? sm.test_frac : (k << 12) / n))
+         if (!sm_between(at, sm.test_frac ? sm.test_frac : (k << 12) / n, 0))
             break;
+      }
+      /* the tick's own picture, its buffer as built */
+      if (k == n)
+      {
+         SM_RESTORE();
+         sm_between(((sm.flip + n - shift) & 0xffffffu)
+               | (n - 1u) << 24, 4096, 1);
       }
       SM_RESTORE();
       sm_estate_put();

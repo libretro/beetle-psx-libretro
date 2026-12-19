@@ -1240,8 +1240,24 @@ what the display shows wherever no picture is scheduled.
   it: 3 presents sooner than the tree before in place of 4, every
   picture shown. The same rule in the field's and the world map's
   builders, where it was not met in the runs above.
-- Not done: the other minigames' builders and the battle's (their own
-  code).
+- The submarine (`mg_sub.c`) the same way: the tick's own picture is the
+  buffer its drawing part built, drawn as the loop draws it after the
+  wait. Measured, steering: at 60 every picture of the game's two fields
+  sooner. Where the game takes three fields to a tick there, the tree
+  before showed the tick's picture, a picture between and the tick's
+  picture again (a step back of one present, 6 in the run); now the
+  tick's own, held, the one between, the next tick's own. Cost 74.0 M
+  host instructions a run against 70.2 M at 60 (+5 %), 77.6 M against
+  74.8 M at 120 (+4 %); the scene drawn again from the tick's state was
+  +42 % and +23 %.
+- Tried and taken out again, the chocobo race, the snowboard, Fort
+  Condor and the coaster with the tick's own picture drawn again from
+  the tick's state: on the coaster the pictures were not the tree
+  before's at 90 and 120 (119 of 182 and 43 of 397 not at their place),
+  and the states the field's request gives for the other three have the
+  game not racing or no builder's pictures at all, so nothing was told
+  there. Each needs a state in play and its own look.
+- Not done: those four and the battle.
   Not run: a hardware renderer on a real GPU (lavapipe only, as all of
   the pictures), the three other discs.
 - The world map's fade out (a place walked into) at the 120s on the
@@ -2371,7 +2387,7 @@ Interpolated.
 | Item | Status |
 |------|--------|
 | Movie-backed field scenes stay at the game's pictures | by design |
-| Field, world map and G-bike pictures two fields late (the game's own pipeline) | gone: early pictures (5.5); the other minigames and the battle not done |
+| Field, world map, G-bike and submarine pictures two fields late (the game's own pipeline) | gone: early pictures (5.5); the chocobo race, snowboard, Fort Condor, coaster and the battle not done |
 | Field background flip-book animation stays at the game's rate | decision |
 | Whole-pixel limit of 2D tiles (scroll stepped mid-tick, clouds) | limit |
 | World map black sky of the old tree | gone on the NTSC-U disc: 6 pictures in a row at 120, the in-betweens with them, show the sky (the PAL check was at a place with no sky in view) |

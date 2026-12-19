@@ -7106,8 +7106,8 @@ static int ff7_real_mode(const char *core_path, const char *cue)
  * the game shows with it off is shown two fields sooner, at 60 and at
  * 120, each one, lamps and all: the tick's own picture is
  * made at the end of its logic and shown at its flip, where the game shows
- * the tick before's. The same on the world map and on the motorcycle,
- * entered by the field's request. */
+ * the tick before's. The same on the world map, on the motorcycle and in
+ * the submarine, entered by the field's request. */
 enum { FF7_EARLY_FIELDS = 160 };
 
 static void ff7_early_run(struct core *c, const void *state, size_t size,
@@ -7369,6 +7369,38 @@ static int ff7_early_mode(const char *core_path, const char *cue)
       }
       else
          check(0, "a state on the motorcycle");
+   }
+   /* the submarine (the game's index 4): the tick's own picture is the
+    * scene drawn again from the tick's state */
+   if (c.unserialize(first, size))
+   {
+      opt_value   = NULL;
+      opt_updated = true;
+      for (i = 0; i < 100 && ram[0x9C560] != 10; i++)
+      {
+         if (ram[0x9C560] == 1)
+         {
+            wr32(ram, 0x9ACE4, 4u << 16);
+            wr32(ram, 0x9ABF4, (rd32(ram, 0x9ABF4) & 0xFFFF0000u) | 0x0C00u);
+         }
+         ff7_run(&c, 60);
+      }
+      check(ram[0x9C560] == 10, "the field's request leads to the submarine");
+      ff7_run(&c, 600);
+      if (c.serialize(state, size))
+      {
+         ff7_early_run(&c, state, size, NULL, 1, FF7_LEFT, 40, off);
+         ff7_early_run(&c, state, size, "60", 1, FF7_LEFT, 40, on);
+         late = ff7_early_late(off, on, 1, 2, &changes);
+         if (getenv("PM_VERBOSE"))
+            printf("  the submarine at 60: %u of the game's %u pictures"
+                  " not two fields sooner\n", late, changes);
+         check(changes >= 40, "the submarine's pictures change");
+         check(late == 0, "on the submarine at 60 every picture of the"
+               " game's is shown two fields sooner");
+      }
+      else
+         check(0, "a state on the submarine");
    }
    free(first);
    free(state);
