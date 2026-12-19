@@ -369,6 +369,17 @@ static const patch_manager_write_t slus00214_skip_writes[] = {
    {0x8002A284u, JAL(RRR_SKIP_CODE + 0x20), 0x0C015D40u}
 };
 
+/* Widescreen: Ridge Racer's code (rr/rr_ws.c) for this version: the
+ * game's loop's first ClearOTag, that of the game played while it loads,
+ * and DrawOTag's call of the GPU's driver */
+#include "rrr_ws_code.h"
+
+static const patch_manager_write_t slus00214_ws_writes[] = {
+   {0x80019C4Cu, RR_WS_CLEAR(RRR_WS_CODE),    JAL(0x800579A8u)},
+   {0x8002A094u, RR_WS_GALCLEAR(RRR_WS_CODE), JAL(0x800579A8u)},
+   {0x80057ADCu, RR_WS_OTAG(RRR_WS_CODE),     RR_WS_OTAG_OLD}
+};
+
 static const patch_manager_patch_t slus00214_patches[] = {
    {
       BEETLE_OPT(patch_slus00214_fps),
@@ -512,5 +523,9 @@ static const patch_manager_patch_t slus00214_patches[] = {
       NULL, 0,
       NULL,
       NULL, 0
-   }
+   },
+   RR_WS_PATCH(BEETLE_OPT(patch_slus00214_widescreen), slus00214_ws_writes,
+         rrr_ws_code, RRR_WS_CODE,
+         RRR_WS_STATE, RRR_WS_PARAM,
+         RRR_WS_STATE_WORDS, 0)
 };

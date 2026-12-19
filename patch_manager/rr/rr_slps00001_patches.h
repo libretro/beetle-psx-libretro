@@ -9,6 +9,7 @@
 #include "rr_slps00001_gal_code.h"
 #include "rr_slps00001_gfx_code.h"
 #include "rr_slps00001_fio_code.h"
+#include "rr_slps00001_ws_code.h"
 #include "rr_slps00001_skip_code.h"
 /* The Real FPS type (real/real_slps00001.py): the race's logic for a tick
  * a field, its phase in the FPS code's state before the patch's own count
@@ -203,6 +204,12 @@ static const patch_manager_write_t slps00001_skip_writes[] = {
    {0x80037F40u, JAL(RR_JP_SKIP_CODE + 0x08), 0x0C00B924u}
 };
 
+static const patch_manager_write_t slps00001_ws_writes[] = {
+   {0x80012450u, RR_WS_CLEAR(RR_JP_WS_CODE),    JAL(0x80045AECu)},
+   {0x8002E5A0u, RR_WS_GALCLEAR(RR_JP_WS_CODE), JAL(0x80045AECu)},
+   {0x80045C2Cu, RR_WS_OTAG(RR_JP_WS_CODE),     RR_WS_OTAG_OLD}
+};
+
 static const patch_manager_patch_t slps00001_patches[] = {
    {
       BEETLE_OPT(patch_slps00001_fps),
@@ -303,5 +310,9 @@ static const patch_manager_patch_t slps00001_patches[] = {
       NULL, 0,
       NULL,
       NULL, 0
-   }
+   },
+   RR_WS_PATCH(BEETLE_OPT(patch_slps00001_widescreen), slps00001_ws_writes,
+         rr_jp_ws_code, RR_JP_WS_CODE,
+         RR_JP_WS_STATE, RR_JP_WS_PARAM,
+         RR_JP_WS_STATE_WORDS, 0)
 };

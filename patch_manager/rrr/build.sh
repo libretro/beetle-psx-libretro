@@ -1,10 +1,11 @@
 #!/bin/sh
 # Rebuilds each version's headers of words the core writes into Ridge
 # Racer Revolution's memory: rrr_fps.c and rrr_stubs.S (FPS Unlock),
-# rrr_gal.c (the game played while it loads) and rrr_gfx.c with its stubs
-# (Graphics Enhancements). One source for every version: rrr_<serial>.h
-# has the version's addresses, included first by the C, the assembly and
-# the linker scripts. Needs a mipsel-linux-gnu GCC and binutils (Debian:
+# rrr_gal.c (the game played while it loads), rrr_gfx.c with its stubs
+# (Graphics Enhancements) and Ridge Racer's ../rr/rr_ws.c (Widescreen).
+# One source for every version: rrr_<serial>.h has the version's
+# addresses, included first by the C, the assembly and the linker
+# scripts. Needs a mipsel-linux-gnu GCC and binutils (Debian:
 # gcc-mipsel-linux-gnu) and python3. The headers are kept in the tree:
 # the core's own build needs none of this.
 set -e
@@ -93,6 +94,15 @@ build() {
       $NM "$T/rrr_skip.elf" > "$T/rrr_skip.sym"
       python3 gen_skip.py "$T/rrr_skip.bin" "$T/rrr_skip.sym" > ${OUT}skip_code.h
    fi
+   # Widescreen: Ridge Racer's code (../rr/rr_ws.c), built for this
+   # version's addresses and its RRA_WS_*
+   $CC $F -c ../rr/rr_ws.c -o "$T/rr_ws.o"
+   $CC $F -c ../rr/rr_ws_stubs.S -o "$T/rr_ws_stubs.o"
+   $LD -EL -T ../rr/rr_ws.ld "$T/rr_ws_stubs.o" "$T/rr_ws.o" -o "$T/rr_ws.elf"
+   $OBJCOPY -O binary -j .text "$T/rr_ws.elf" "$T/rr_ws.bin"
+   $NM "$T/rr_ws.elf" > "$T/rr_ws.sym"
+   RR_MACRO=$RRR_MACRO RR_ARRAY=$RRR_ARRAY python3 ../rr/gen_ws.py \
+      "$T/rr_ws.bin" "$T/rr_ws.sym" > ${OUT}ws_code.h
 }
 
 build slus00214 "" ""

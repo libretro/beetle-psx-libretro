@@ -623,6 +623,13 @@ them known for the vertices they are, so the core can place them exactly
 makes the code and the writes; the core's test
 `tools/patch_manager/geom_writes_test.c` checks them.
 
+## Widescreen
+
+Ridge Racer's code, `../rr/rr_ws.c`, built for each version with its
+`RRA_WS_*` (this game's race modes and its two race lists, the race's
+and the mirror's); `../rr/README.md` says how it works and lists the
+words it takes.
+
 ## Testing
 
 - `tools/patch_manager/run.sh`: the Patch Manager tests, among them the

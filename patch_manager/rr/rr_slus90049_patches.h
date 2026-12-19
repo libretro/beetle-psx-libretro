@@ -12,6 +12,7 @@
 #include "rr_slus90049_fps_code.h"
 #include "rr_slus90049_gfx_code.h"
 #include "rr_slus90049_fio_code.h"
+#include "rr_slus90049_ws_code.h"
 #include "rr_slus90049_rr60_fio_code.h"
 
 #define RR_BONUS_VSYNC      JAL(RR_BONUS_FPS_CODE + 0x00)
@@ -273,6 +274,11 @@ static const patch_manager_group_t slus90049_fio_groups[] = {
       rr_bonus60_fio_code, RR_BONUS60_FIO_CODE, COUNT(rr_bonus60_fio_code), 0}
 };
 
+static const patch_manager_write_t slus90049_ws_writes[] = {
+   {0x8001967Cu, RR_WS_CLEAR(RR_BONUS_WS_CODE),    JAL(0x8003B3B8u)},
+   {0x8003B5E0u, RR_WS_OTAG(RR_BONUS_WS_CODE),     RR_WS_OTAG_OLD}
+};
+
 static const patch_manager_patch_t slus90049_patches[] = {
    {
       BEETLE_OPT(patch_slus90049_fps),
@@ -369,5 +375,9 @@ static const patch_manager_patch_t slus90049_patches[] = {
       "enabled",
       NULL, 0,
       slus90049_fio_groups, COUNT(slus90049_fio_groups)
-   }
+   },
+   RR_WS_PATCH(BEETLE_OPT(patch_slus90049_widescreen), slus90049_ws_writes,
+         rr_bonus_ws_code, RR_BONUS_WS_CODE,
+         RR_BONUS_WS_STATE, RR_BONUS_WS_PARAM,
+         RR_BONUS_WS_STATE_WORDS, PATCH_MANAGER_WIDESCREEN_IN)
 };

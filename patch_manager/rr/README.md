@@ -866,6 +866,76 @@ none of RR30's words carry over; each edit was found again in its code:
   the three discs' Real runs agree to the unit. From boot into a race at
   every rate on Vulkan.
 
+## Widescreen, every version, and Ridge Racer Revolution's
+
+`patch_<serial>_widescreen`, "Widescreen (Restart)": OFF, Auto, 16:9,
+16:10, 32:9, 21:9 (the core's 64:27), Auto by default. Auto takes the
+aspect of the core's Widescreen (Hint) where that is enabled and the
+Widescreen Mode Type is Auto, and is off where the hint is. Each value's
+param is the horizontal scale, 4:3 over the aspect, in Q16, the word
+after the code's state (`PATCH_MANAGER_WIDESCREEN`, as Burning Road's).
+
+`rr_ws.c` and `rr_ws_stubs.S` are one source for Ridge Racer's four
+executables and Ridge Racer Revolution's four: each version's header
+gives the addresses and `RRA_WS_RACE_MODES` / `RRA_WS_LISTS`. What the
+code keeps is at 0x808E0000 (the word the GTE reads, then the scale at
++0x10), its buffers after it to 0x808F8100, the code at 0x808F9000.
+Three words of the game's go to it, each a call:
+
+| | the loop's ClearOTag | the loading game's ClearOTag | DrawOTag's `jalr $v0` |
+|---|---|---|---|
+| SCUS-94300 | 0x80011C00 | 0x8002DEE4 | 0x80041A9C |
+| SCES-00001 | 0x80011EFC | 0x8002E274 | 0x8004234C |
+| SLPS-00001 | 0x80012450 | 0x8002E5A0 | 0x80045C2C |
+| SLUS-90049 (RR30) | 0x8001967C | none | 0x8003B5E0 |
+| SLUS-00214 | 0x80019C4C | 0x8002A094 | 0x80057ADC |
+| SCES-00242 | 0x80019B70 | 0x8002A17C | 0x80057D24 |
+| SLPS-00150 | 0x80019C38 | 0x8002A068 | 0x80057A48 |
+| SLPS-00150 (Rev 1) | 0x80019BF8 | 0x8002A028 | 0x80057A08 |
+
+- The loop's clearing of the frame's table sets the GTE's word for the
+  mode it then runs: a race (1 here, 17 in Revolution), its demo (9, 19)
+  and its replay (29, 32), read from each executable's table of mode
+  handlers. The core then scales the screen X of every vertex the GTE
+  projects, so the 3D is the wider view. The loading game's clearing
+  clears it.
+- DrawOTag's call of the GPU's driver hands the code the list. In a race
+  the HUD is in the places of the frame's tables nearest the front:
+  Ridge Racer's 704-place table (frame +0x70, sent from its start) has it
+  in its last two places (the game's own pictures in the one but last,
+  FPS Unlock's pictures between ticks in both); Revolution's race table (frame +0xCC, sent
+  from +0xBC8) in its first three (texts, the mirror's frame, the
+  course's map), and its mirror's table (frame +0xBCC, sent from +0x16C8)
+  sets the mirror's drawing area in its last place and puts it back and
+  draws the mirror's name in its second. Each place's nodes are copied
+  into the frame's buffer, narrowed, and the place linked to the copy;
+  the game's own nodes, a part of them data it links in every picture
+  (Ridge Racer's labels and tachometer at 0x80153C84), are never written,
+  and a list sent again (a pause) is not copied twice.
+- What each piece of the HUD is narrowed about is where it sits: 320 for
+  what lies from x 232 on, or from 200 on below y 140 (the tachometer,
+  the speed, the gear, the lap time, the position in Revolution); 0 for
+  the left column and the line of letters along the bottom (the course's
+  map, the times, the ranks, the car's or the music's name, which comes
+  in letter by letter); 160 for the rest (the time and position in Ridge
+  Racer, the mirror, a message, the pause). A drawing area is narrowed
+  about 160 unless it is the whole screen; a fade the screen's width is
+  left as it is.
+- Every other picture (the title, the menus, the game played while the
+  disc loads, the record's name, the rankings, the credits) is copied
+  whole, narrowed about the middle, and sent with two black tiles over
+  the sides after it: 4:3 in the middle.
+- Sprites become textured quads of the page the last draw mode set.
+
+Culling: driven at 16:9, 21:9 and 32:9 in both games, with Graphics
+Enhancements and FPS Unlock on, nothing at the screen's edges was seen
+missing (the course, what stands by it, the cars, the rear-view mirror's
+picture), so the game's culling is left as it is.
+
+On the bonus disc the patch goes in only with RR30, as its others do, and
+its aspect is the wider one only while it is in
+(`PATCH_MANAGER_WIDESCREEN_IN`): the disc's menu and Turbo Mode stay 4:3.
+
 ## Still to do
 
 - **Real, what is left** (see "Real" above): the race's time

@@ -130,6 +130,18 @@
 	CULL 80055c94 ; \
 	CULL 80055f44
 
+/* Widescreen (../rr/rr_ws.c): the modes whose pictures are a race's (the
+ * race, its demo and its replay), and the race's two lists, each drawn
+ * by a DrawOTag of its own: DrawOTag's start and the table's from the
+ * frame, and the HUD's places. The race's table's first three (nearest
+ * the front: the gauges, the mirror's frame, the course's map), and the
+ * mirror's table's first two and last, which set its drawing area, and
+ * put it back and draw its name over it */
+#define RRA_WS_RACE_MODES    17, 19, 32
+#define RRA_WS_LISTS \
+   {0xbc8u, 0xccu, 3u, {0u, 1u, 2u}}, \
+   {0x16c8u, 0xbccu, 3u, {0u, 1u, 0x2bfu}}
+
 #endif
 
 

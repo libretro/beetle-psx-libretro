@@ -501,6 +501,55 @@ static const patch_manager_write_t scus94300_skip_writes[] = {
    {0x80032D18u, 0x00000000u, 0x94426DE2u}
 };
 
+/* Widescreen: rr/rr_ws.c is the code and says how. The game's loop's
+ * call of ClearOTag sets the GTE's word for a race's picture, the game
+ * played while it loads clears it, and DrawOTag's call of the GPU's
+ * driver hands the list to the code, which narrows its 2D */
+#include "rr/rr_ws_code.h"
+
+#define RR_WS_INFO \
+   "Widens the race, its demo and its replay to the selected aspect " \
+   "ratio, with the HUD kept to the screen's sides and middle; the " \
+   "title, the menus and the other screens are shown at 4:3 in the " \
+   "middle. Auto follows Widescreen (Hint)."
+
+/* the writes' words: the code's entries, each 8 bytes */
+#define RR_WS_CLEAR(code)    JAL((code) + 0x00u)
+#define RR_WS_OTAG(code)     JAL((code) + 0x08u)
+#define RR_WS_GALCLEAR(code) JAL((code) + 0x10u)
+/* jalr $v0: DrawOTag's call of the GPU's driver */
+#define RR_WS_OTAG_OLD 0x0040F809u
+
+static const patch_manager_write_t scus94300_ws_writes[] = {
+   {0x80011C00u, RR_WS_CLEAR(RR_WS_CODE),    JAL(0x800418BCu)},
+   {0x8002DEE4u, RR_WS_GALCLEAR(RR_WS_CODE), JAL(0x800418BCu)},
+   {0x80041A9Cu, RR_WS_OTAG(RR_WS_CODE),     RR_WS_OTAG_OLD}
+};
+
+#define RR_WS_PATCH(key, writes, code, code_address, state, param, words, \
+      flags) \
+   { \
+      key, \
+      "Widescreen (Restart)", \
+      RR_WS_INFO, \
+      pm_widescreen_values, \
+      writes, \
+      code, \
+      code_address, \
+      state, \
+      param, \
+      NULL, 0, \
+      COUNT(code), \
+      words, \
+      COUNT(pm_widescreen_values), \
+      COUNT(writes), \
+      NULL, 0, 0, \
+      /* its copies of the game's 2D are linked into the game's lists */ \
+      PATCH_MANAGER_WIDESCREEN | PATCH_MANAGER_STATE_KEPT | (flags), \
+      NULL, 0, \
+      PM_WIDESCREEN_AUTO \
+   }
+
 static const patch_manager_patch_t scus94300_patches[] = {
    {
       BEETLE_OPT(patch_scus94300_fps),
@@ -622,7 +671,10 @@ static const patch_manager_patch_t scus94300_patches[] = {
       NULL, 0,
       NULL,
       NULL, 0
-   }
+   },
+   RR_WS_PATCH(BEETLE_OPT(patch_scus94300_widescreen), scus94300_ws_writes,
+         rr_ws_code, RR_WS_CODE, RR_WS_STATE, RR_WS_PARAM,
+         RR_WS_STATE_WORDS, 0)
 };
 
 /* The other versions of Ridge Racer: the same patches */

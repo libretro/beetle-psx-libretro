@@ -9,6 +9,7 @@
 #include "rr_sces00001_gal_code.h"
 #include "rr_sces00001_gfx_code.h"
 #include "rr_sces00001_fio_code.h"
+#include "rr_sces00001_ws_code.h"
 #include "rr_sces00001_skip_code.h"
 /* The Real FPS type (real/real_sces00001.py): the race's logic for a tick
  * a field, its phase in the FPS code's state */
@@ -240,6 +241,12 @@ static const patch_manager_write_t sces00001_skip_writes[] = {
    {0x800330A8u, 0x00000000u, 0x9442CAFEu}
 };
 
+static const patch_manager_write_t sces00001_ws_writes[] = {
+   {0x80011EFCu, RR_WS_CLEAR(RR_PAL_WS_CODE),    JAL(0x8004216Cu)},
+   {0x8002E274u, RR_WS_GALCLEAR(RR_PAL_WS_CODE), JAL(0x8004216Cu)},
+   {0x8004234Cu, RR_WS_OTAG(RR_PAL_WS_CODE),     RR_WS_OTAG_OLD}
+};
+
 static const patch_manager_patch_t sces00001_patches[] = {
    {
       BEETLE_OPT(patch_sces00001_fps),
@@ -359,5 +366,9 @@ static const patch_manager_patch_t sces00001_patches[] = {
       NULL, 0,
       NULL,
       NULL, 0
-   }
+   },
+   RR_WS_PATCH(BEETLE_OPT(patch_sces00001_widescreen), sces00001_ws_writes,
+         rr_pal_ws_code, RR_PAL_WS_CODE,
+         RR_PAL_WS_STATE, RR_PAL_WS_PARAM,
+         RR_PAL_WS_STATE_WORDS, 0)
 };

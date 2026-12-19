@@ -1,12 +1,13 @@
 #!/bin/sh
 # Rebuilds the headers of words the core writes into Ridge Racer's memory,
 # for each version: rr_fps.c and rr_stubs.S (FPS Unlock), rr_gal.c (the
-# game played while it loads) and rr_gfx.c with its stubs (Graphics
-# Enhancements). One source for every version: rr_<serial>.h has the
-# game's addresses of each, included first by the C, the assembly and the
-# linker scripts. Needs a mipsel-linux-gnu GCC and binutils (Debian:
-# gcc-mipsel-linux-gnu) and python3. The headers are kept in the tree: the
-# core's own build needs none of this.
+# game played while it loads), rr_gfx.c with its stubs (Graphics
+# Enhancements) and rr_ws.c with its stubs (Widescreen). One source for
+# every version: rr_<serial>.h has the game's addresses of each, included
+# first by the C, the assembly and the linker scripts. Needs a
+# mipsel-linux-gnu GCC and binutils (Debian: gcc-mipsel-linux-gnu) and
+# python3. The headers are kept in the tree: the core's own build needs
+# none of this.
 set -e
 cd "$(dirname "$0")"
 CC=${MIPS_CC:-mipsel-linux-gnu-gcc}
@@ -98,10 +99,20 @@ build() {
    $NM "$T/rr_gfx.elf" > "$T/rr_gfx.sym"
    python3 gen_gfx.py "$T/rr_gfx.bin" "$T/rr_gfx.sym" > ${OUT}gfx_code.h
    fi
+   if has ws; then
+   # Widescreen: code of its own in patch memory, at DrawOTag's call of
+   # the GPU's driver and the game's clearing of a frame's table
+   $CC $F -c rr_ws.c -o "$T/rr_ws.o"
+   $CC $F -c rr_ws_stubs.S -o "$T/rr_ws_stubs.o"
+   $LD -EL -T rr_ws.ld "$T/rr_ws_stubs.o" "$T/rr_ws.o" -o "$T/rr_ws.elf"
+   $OBJCOPY -O binary -j .text "$T/rr_ws.elf" "$T/rr_ws.bin"
+   $NM "$T/rr_ws.elf" > "$T/rr_ws.sym"
+   python3 gen_ws.py "$T/rr_ws.bin" "$T/rr_ws.sym" > ${OUT}ws_code.h
+   fi
 }
 
-build scus94300 "" "" "fps gal gfx fio"
-build sces00001 PAL_ sces00001_ "fps gal gfx fio"
-build slps00001 JP_ slps00001_ "fps gal gfx fio"
-build slus90049 BONUS_ slus90049_ "fps gfx fio"
+build scus94300 "" "" "fps gal gfx fio ws"
+build sces00001 PAL_ sces00001_ "fps gal gfx fio ws"
+build slps00001 JP_ slps00001_ "fps gal gfx fio ws"
+build slus90049 BONUS_ slus90049_ "fps gfx fio ws"
 build slus90049_rr60 BONUS60_ slus90049_rr60_ "fiosites"
