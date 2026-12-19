@@ -23697,6 +23697,8 @@ static unsigned attempted_scaling, attempted_msaa;
 /* The effective configuration queued for pipeline warm-up. */
 static unsigned staged_scaling, staged_msaa;
 static unsigned vk_resolution_limit;
+/* The maximum frame size the frontend has been told */
+static unsigned av_max_width, av_max_height;
 static VkSampleCountFlags vk_sample_counts;
 static unsigned live_msaa = 1;
 
@@ -24199,6 +24201,8 @@ bool rhi_vulkan_open(bool is_pal)
    content_is_pal = is_pal;
    psx_gpu_vulkan_scale = 1;
    vk_resolution_limit = 0;
+   av_max_width        = 0;
+   av_max_height       = 0;
    scaling = psx_requested_resolution(environ_cb);
    context_vram_lost = false;
    upscaler_on = false;
@@ -24267,16 +24271,54 @@ void rhi_vulkan_set_video_refresh(retro_video_refresh_t cb)
    video_refresh_cb = cb;
 }
 
-/* Keep the envelope stable across scaler and supersampling changes so
- * updating the hardware image size can keep the frontend's device. */
-static void rhi_vulkan_fill_av_info(struct retro_system_av_info *info)
+/* The scale of the frames this renderer hands the frontend, or of the
+ * options' before there is one. The temporal upscaler's frames are bound
+ * by its own request, and the maximum size stays the options'. */
+static unsigned rhi_vulkan_frame_scale(const Renderer *active)
 {
+   if (super_sampling)
+      return 1;
+   if (active && !upscaler_renderer_active(active))
+      return active->scaling;
+   return vk_resolution_limit ? min_(scaling, vk_resolution_limit) : scaling;
+}
+
+static void rhi_vulkan_frame_bound(unsigned scale, unsigned *width, unsigned *height)
+{
+   *width  = (show_vram ? FB_WIDTH  : MEDNAFEN_CORE_GEOMETRY_MAX_W) * scale;
+   *height = (show_vram ? FB_HEIGHT : MEDNAFEN_CORE_GEOMETRY_MAX_H) * scale;
+}
+
+/* True when a frame at this scale is larger than the maximum size the
+ * frontend has. */
+static bool rhi_vulkan_frame_outgrows(unsigned scale)
+{
+   unsigned width, height;
+   rhi_vulkan_frame_bound(scale, &width, &height);
+   return width > av_max_width || height > av_max_height;
+}
+
+/* The maximum size is the largest frame of the session so far. A frontend
+ * sizes its shader passes after it, so it is no more than was drawn; and
+ * it reinitialises its video (this device and every pipeline with it)
+ * when the maximum changes, so it never comes down: only a frame larger
+ * than any before raises it. */
+static void rhi_vulkan_fill_av_info(struct retro_system_av_info *info, unsigned scale)
+{
+   unsigned width, height;
+
    memset(info, 0, sizeof(*info));
+
+   rhi_vulkan_frame_bound(scale, &width, &height);
+   if (av_max_width < width)
+      av_max_width = width;
+   if (av_max_height < height)
+      av_max_height = height;
 
    info->geometry.base_width   = MEDNAFEN_CORE_GEOMETRY_BASE_W;
    info->geometry.base_height  = MEDNAFEN_CORE_GEOMETRY_BASE_H;
-   info->geometry.max_width    = (show_vram ? FB_WIDTH : MEDNAFEN_CORE_GEOMETRY_MAX_W) * PSX_MAX_RESOLUTION_SCALE;
-   info->geometry.max_height   = (show_vram ? FB_HEIGHT : MEDNAFEN_CORE_GEOMETRY_MAX_H) * PSX_MAX_RESOLUTION_SCALE;
+   info->geometry.max_width    = av_max_width;
+   info->geometry.max_height   = av_max_height;
    info->geometry.aspect_ratio = rhi_common_get_aspect_ratio(content_is_pal, vulkan_crop_overscan,
                                        content_is_pal ? initial_scanline_pal : initial_scanline,
                                        content_is_pal ? last_scanline_pal : last_scanline,
@@ -24289,7 +24331,7 @@ static void rhi_vulkan_fill_av_info(struct retro_system_av_info *info)
 void rhi_vulkan_get_system_av_info(struct retro_system_av_info *info)
 {
    rhi_vulkan_refresh_variables();
-   rhi_vulkan_fill_av_info(info);
+   rhi_vulkan_fill_av_info(info, rhi_vulkan_frame_scale(renderer));
 }
 
 static void rhi_vulkan_apply_software_fb(void)
@@ -24984,13 +25026,19 @@ void rhi_vulkan_apply_pending_geometry(void)
          }
       }
    }
+   /* A frame larger than the maximum the frontend has is announced
+    * before it is drawn. */
+   if (rhi_vulkan_context_ready()
+         && rhi_vulkan_frame_outgrows(rhi_vulkan_frame_scale(candidate ? candidate : renderer)))
+      geometry_change_pending = true;
    if (geometry_change_pending && rhi_vulkan_context_ready())
    {
       struct retro_system_av_info info;
       const Renderer *active = candidate ? candidate : renderer;
+      const unsigned told_width = av_max_width, told_height = av_max_height;
       bool accepted;
       geometry_change_pending = false;
-      rhi_vulkan_fill_av_info(&info);
+      rhi_vulkan_fill_av_info(&info, rhi_vulkan_frame_scale(active));
       geometry_target_scale = active->scaling;
       geometry_target_msaa = active->msaa;
       geometry_candidate = candidate;
@@ -25011,6 +25059,8 @@ void rhi_vulkan_apply_pending_geometry(void)
        * device and use its settings to rebuild from the retained VRAM. */
       if (!accepted)
       {
+         av_max_width  = told_width;
+         av_max_height = told_height;
          discard_geometry_candidate();
          LOGE("[Vulkan]: Frontend declined the new output geometry.\n");
       }

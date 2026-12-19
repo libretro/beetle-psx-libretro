@@ -1142,6 +1142,10 @@ static void video_cb(const void *data, unsigned width, unsigned height, size_t p
    if (last_w != width || last_h != height)
       fprintf(stderr, "[vkhost] geometry %ux%u\n", width, height);
    last_w = width; last_h = height;
+   /* (the upscaler's frames are bound by its request) */
+   if (!up_on && (width > av_max_width || height > av_max_height))
+      fprintf(stderr, "[vkhost] frame %ux%u above the maximum size %ux%u\n",
+            width, height, av_max_width, av_max_height);
    if (up_on) up_log_frame(frame_valid, width, height); } }
 static void input_poll_cb(void) {}
 static int cur_frame;
@@ -1512,6 +1516,7 @@ session:
          retro_get_system_av_info_fn(&av);
          av_max_width  = av.geometry.max_width;
          av_max_height = av.geometry.max_height;
+         fprintf(stderr, "[vkhost] maximum size %ux%u\n", av_max_width, av_max_height);
       }
    }
 

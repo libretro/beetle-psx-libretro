@@ -126,18 +126,21 @@ if ! grep -q "drawing at 4x, 1280x960" "$OUT/rate.log" || grep -q "context reset
    fail=1
 fi
 
-# Internal GPU Resolution changed while running: the maximum size the
-# frontend has stays, so its video is not reinitialised (that makes the
-# device and every pipeline again), and the new configuration's programs
+# Internal GPU Resolution changed while running, below the largest frame
+# the frontend has been told of: the maximum size stays, so its video is
+# not reinitialised (that makes the device and every pipeline again), and
+# the new configuration's programs
 # are made first, the renderer rebuilt once the warm-up thread has their
 # pipelines: the frames go on meanwhile, none waiting for a build (no long
 # frame spends more than half a second outside pipelines built on the
-# frame's own thread and waits for the GPU), and the new scales are drawn
+# frame's own thread and waits for the GPU), and the new scales are drawn.
+# The maximum size is that of the resolution the game starts at, not of
+# the highest there is: a frontend allocates its shader passes after it.
 rm -rf "$OUT/resolution" "$OUT/resolution_save"
 mkdir -p "$OUT/resolution" "$OUT/resolution_save"
 VKHOST_SAVE_DIR="$OUT/resolution_save" VKHOST_DUMP_INTERVAL=10 \
-   VKHOST_VARS="${P}_renderer=hardware_vk;${P}_internal_resolution=1x" \
-   VKHOST_VARS_AT="20:${P}_internal_resolution=4x;35:${P}_super_sampling=enabled;50:${P}_super_sampling=disabled;120:${P}_internal_resolution=2x" \
+   VKHOST_VARS="${P}_renderer=hardware_vk;${P}_internal_resolution=4x" \
+   VKHOST_VARS_AT="20:${P}_internal_resolution=2x;35:${P}_super_sampling=enabled;50:${P}_super_sampling=disabled;120:${P}_internal_resolution=4x" \
    tools/vkhost/vkhost "$CORE" "$OUT/motion.exe" - 220 "$OUT/resolution" > "$OUT/resolution.log" 2>&1 || { cat "$OUT/resolution.log"; exit 1; }
 # (each long frame's time less its pipeline builds, CD and AV info change,
 # and the time it waited for the GPU to finish an earlier frame, which
@@ -150,12 +153,36 @@ stall=$(sed -n -e 's/^Frame took \([0-9]*\) ms: \([0-9]*\) ms building .* \([0-9
       $1 == "T" { done(); o = $2 - $3 - $4 - $5; have = 1; next }
       $1 == "G" { if (have) o -= $2; done() }
       END { done(); print m + 0 }')
-if grep -q "context reset" "$OUT/resolution.log" \
-   || ! grep -q "frame_01[01][0-9].ppm (1280x960" "$OUT/resolution.log" \
-   || ! grep -q "frame_0220.ppm (640x480" "$OUT/resolution.log" \
+if grep -q "context reset\|above the maximum size" "$OUT/resolution.log" \
+   || ! grep -q "maximum size 2800x2304" "$OUT/resolution.log" \
+   || ! grep -q "frame_01[01][0-9].ppm (640x480" "$OUT/resolution.log" \
+   || ! grep -q "frame_0220.ppm (1280x960" "$OUT/resolution.log" \
    || [ "$stall" -gt 500 ]; then
-   echo "resolution: a resolution change reinitialised the frontend's video, waited ${stall} ms in a frame, or was not drawn" >&2
-   grep "context reset\|Frame took\|(1280x960\|frame_0220" "$OUT/resolution.log" >&2 || true
+   echo "resolution: the maximum size is not the starting resolution's, a resolution change within it reinitialised the frontend's video, waited ${stall} ms in a frame, or was not drawn" >&2
+   grep "maximum size\|context reset\|Frame took\|(640x480\|frame_0220" "$OUT/resolution.log" >&2 || true
+   fail=1
+fi
+
+# A frame larger than any before: the frontend is told the new maximum
+# size before the frame (its video reinitialised once, there), and no
+# frame is ever above the maximum it has. Supersampling's frames are 1x
+# whatever the resolution, so 8x under it raises nothing until it is off.
+rm -rf "$OUT/raise" "$OUT/raise_save"
+mkdir -p "$OUT/raise" "$OUT/raise_save"
+VKHOST_SAVE_DIR="$OUT/raise_save" VKHOST_DUMP_INTERVAL=10 \
+   VKHOST_VARS="${P}_renderer=hardware_vk;${P}_internal_resolution=1x" \
+   VKHOST_VARS_AT="20:${P}_internal_resolution=4x;60:${P}_super_sampling=enabled;80:${P}_internal_resolution=8x;110:${P}_super_sampling=disabled" \
+   tools/vkhost/vkhost "$CORE" "$OUT/motion.exe" - 160 "$OUT/raise" > "$OUT/raise.log" 2>&1 || { cat "$OUT/raise.log"; exit 1; }
+if ! grep -q "maximum size 700x576" "$OUT/raise.log" \
+   || [ "$(grep -c "context reset" "$OUT/raise.log")" != 2 ] \
+   || ! grep -q "(max 2800x2304): context reset" "$OUT/raise.log" \
+   || ! grep -q "(max 5600x4608): context reset" "$OUT/raise.log" \
+   || grep -q "above the maximum size" "$OUT/raise.log" \
+   || ! grep -q "frame_0050.ppm (1280x960" "$OUT/raise.log" \
+   || ! grep -q "frame_0100.ppm (320x240" "$OUT/raise.log" \
+   || ! grep -q "frame_0160.ppm (2560x1920" "$OUT/raise.log"; then
+   echo "raise: the maximum size did not start at 1x, was not raised once for each larger frame, or a frame was above it" >&2
+   grep "maximum size\|context reset\|frame_0050\|frame_0100\|frame_0160" "$OUT/raise.log" >&2 || true
    fail=1
 fi
 
