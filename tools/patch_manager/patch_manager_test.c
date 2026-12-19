@@ -6528,6 +6528,7 @@ static int fps_type_mode(void)
 #define FF7_UP    4u
 #define FF7_START 3u
 #define FF7_A     8u
+#define FF7_B     0u
 
 static void ff7_run(struct core *c, unsigned n)
 {
@@ -7125,7 +7126,8 @@ static int ff7_real_mode(const char *core_path, const char *cue)
  * the tick before's. The same on the world map, on the motorcycle and in
  * the submarine, entered by the field's request, in the chocobo race
  * (a bet placed and the race started), and on the roller
- * coaster and the snowboard, a field a tick, one field sooner. */
+ * coaster, the snowboard and in Fort Condor (a unit set and the game
+ * started), a field a tick, one field sooner. */
 enum { FF7_EARLY_FIELDS = 160 };
 
 static void ff7_early_run(struct core *c, const void *state, size_t size,
@@ -7535,6 +7537,72 @@ static int ff7_early_mode(const char *core_path, const char *cue)
       }
       else
          check(0, "a state on the snowboard");
+   }
+   /* Fort Condor (index 3), a unit bought and set and the game started,
+    * a field a tick: one field sooner; and its pictures between are made
+    * at all (they were not: the builder's count of its areas' words was
+    * not the areas') */
+   if (c.unserialize(first, size))
+   {
+      static const struct { unsigned pad, held, after; } keys[] = {
+         {FF7_DOWN, 50, 30}, {FF7_A, 4, 60}, {FF7_A, 4, 60},
+         {FF7_B, 4, 60}, {FF7_UP, 4, 30}, {FF7_A, 4, 400}
+      };
+      unsigned made = 0, j, k;
+      opt_value   = NULL;
+      opt_updated = true;
+      for (i = 0; i < 100 && ram[0x9C560] != 9; i++)
+      {
+         if (ram[0x9C560] == 1)
+         {
+            wr32(ram, 0x9D260, 50000);
+            wr32(ram, 0x9ACE4, 3u << 16);
+            wr32(ram, 0x9ABF4, (rd32(ram, 0x9ABF4) & 0xFFFF0000u) | 0x0C00u);
+         }
+         ff7_run(&c, 60);
+      }
+      check(ram[0x9C560] == 9, "the field's request leads to Fort Condor");
+      ff7_run(&c, 600);
+      for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
+      {
+         host_pad |= 1u << keys[i].pad;
+         ff7_run(&c, keys[i].held);
+         host_pad &= ~(1u << keys[i].pad);
+         ff7_run(&c, keys[i].after);
+      }
+      if (c.serialize(state, size))
+      {
+         ff7_early_run(&c, state, size, NULL, 1, FF7_LEFT, 20, off);
+         ff7_early_run(&c, state, size, "60", 1, FF7_LEFT, 20, on);
+         late = ff7_early_late(off, on, 1, 1, &changes);
+         if (getenv("PM_VERBOSE"))
+            printf("  Fort Condor at 60: %u of the game's %u pictures"
+                  " not a field sooner\n", late, changes);
+         check(changes >= 100, "Fort Condor's pictures change");
+         /* (the hand and the gauge are moved in the wait itself, after
+          * the early picture is made: a picture in which one of them
+          * moves is the game's but for that) */
+         check(late <= 3, "in Fort Condor at 60 the game's pictures are"
+               " shown a field sooner");
+         ff7_early_run(&c, state, size, "120", 2, FF7_LEFT, 20, on);
+         for (i = 20; i < FF7_EARLY_FIELDS * 2; i++)
+         {
+            for (j = 0; j < FF7_EARLY_FIELDS && off[j] != on[i]; j++)
+               ;
+            for (k = 20; j == FF7_EARLY_FIELDS && k < i && on[k] != on[i];
+                  k++)
+               ;
+            if (j == FF7_EARLY_FIELDS && k == i)
+               made++;
+         }
+         if (getenv("PM_VERBOSE"))
+            printf("  Fort Condor at 120: %u pictures not the game's\n",
+                  made);
+         check(made >= 8, "at 120 Fort Condor shows pictures between the"
+               " game's");
+      }
+      else
+         check(0, "a state in Fort Condor");
    }
    free(first);
    free(state);

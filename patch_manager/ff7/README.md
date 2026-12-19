@@ -1292,9 +1292,30 @@ what the display shows wherever no picture is scheduled.
   every present at 90 (160 of 160); none late, none refused. A stretch
   of two fields a tick was not met in the run. The state's magic word is
   its own now ("MGN2"): it was the submarine's.
-- Not done: Fort Condor (the field's request gives its unit placing,
-  where the builder makes no pictures; it needs a battle under way) and
-  the battle.
+- Fort Condor (`mg_condor.c`). Its builder made no picture at all, in
+  any screen, since it was written: it counts its areas' words before it
+  builds, and the count it compared with (CD_WORDS, 0x1400) was not the
+  areas' (0x1200), so at 120 each of the game's pictures was shown twice
+  (321 builds, 0 pictures). With the count right the pictures between
+  are made (320 in 321 ticks at 120), and the RAM after 200 fields is
+  off's but for the two site words at 60, 90 and 120. Early as the
+  coaster: at the wait the table the tick before built is whole, its
+  picture is that table drawn as the present draws it, for the flip,
+  and the pictures between are counted from the flip before. Measured
+  with a unit set and the game started (gil given before the field's
+  request, a fighter bought and set, Start the game), interpreter: at 60
+  the game's pictures a field sooner (158 of 159 with the view moved
+  each way), at 120 the pictures two presents sooner than with the count
+  alone right; none late, none refused at 60, 90 and 120. The hand and
+  the gauge at the left are moved in the wait itself (the picture the
+  game draws after it has them a tick newer than its scene), so an early
+  picture in which one of them moves has it where it was: a 4 by 2 pixel
+  piece of the gauge once in 159 pictures, the hand a pixel off while it
+  moves at the map's edge. They are shown no later than before, the
+  scene a field sooner. By the clock the run is +4 % at 60 and +50 % at
+  120 on the tree before, which built nothing there (8.5's figures for
+  the pictures between are what the drawing again costs).
+- Not done: the battle.
   Not run: a hardware renderer on a real GPU (lavapipe only, as all of
   the pictures), the three other discs.
 - The world map's fade out (a place walked into) at the 120s on the
@@ -1604,7 +1625,7 @@ and the present VSync at 0x800A1710 (orig 0x0C00F3B7).
 2 sites: `jal 0x800B9668` at 0x800B7EA0 (orig 0x0C02E59A, keeps the areas)
 and the present VSync(0) at 0x800B7978 (orig 0x0C00F3B7). Tick 0x800B7AEC,
 present 0x800B7874. 60 Hz module.
-- The game's state is kept as areas (CD_WORDS 0x1400): 0x80096600 + 0x1100,
+- The game's state is kept as areas (CD_WORDS 0x1200): 0x80096600 + 0x1100,
   0x800BE800 + 0x2400, 0x8010B800 + 0xC00, 0x8012C000 + 0x700. A halfword
   that moves by 2..1024 between ticks is lerped; others are not, and a word
   that is an address of RAM or the scratchpad in either tick is the tick's
@@ -2426,7 +2447,7 @@ Interpolated.
 | Item | Status |
 |------|--------|
 | Movie-backed field scenes stay at the game's pictures | by design |
-| Field, world map, G-bike and submarine pictures two fields late, the coaster's one (the game's own pipeline) | gone: early pictures (5.5), the chocobo race and the snowboard (a field there) too; Fort Condor and the battle not done |
+| Field, world map, G-bike and submarine pictures two fields late, the coaster's one (the game's own pipeline) | gone: early pictures (5.5), the chocobo race, the snowboard and Fort Condor (a field there) too; the battle not done |
 | Field background flip-book animation stays at the game's rate | decision |
 | Whole-pixel limit of 2D tiles (scroll stepped mid-tick, clouds) | limit |
 | World map black sky of the old tree | gone on the NTSC-U disc: 6 pictures in a row at 120, the in-betweens with them, show the sky (the PAL check was at a place with no sky in view) |

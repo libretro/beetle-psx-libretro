@@ -18,7 +18,10 @@
  * the kept ones of the tick after (a word that moves by a step the
  * drawing can show, not a flag, an index or a jump), the buffer's table
  * cleared, the game's drawing into it, and its present without the flip
- * into picture slot k, shown k presents after the flip. */
+ * into a picture slot. The pictures are early (README 5.5): the ones
+ * between for the presents before the flip, and the tick before's own
+ * picture, its table as built, for the flip itself, where the game shows
+ * the one before that. */
 
 typedef unsigned int u32;
 typedef int s32;
@@ -72,7 +75,7 @@ u32 mg_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
 #define CD_MODE      (*(volatile u32 *)CD(0x8012c3ecu))
 #define CD_DRAW      CD(0x800b9668u)
 
-#define CD_MAGIC     0x4d474331u /* "MGC1" */
+#define CD_MAGIC     0x4d474632u /* "MGF2" */
 #define CD_GAP       8
 #define CD_STEP_MAX  1024
 
@@ -101,7 +104,7 @@ static const struct cd_area cd_areas[] = {
    {CD(0x8012c000u), 0x0700u}
 };
 #define CD_AREAS (sizeof(cd_areas) / sizeof(cd_areas[0]))
-#define CD_WORDS 0x1400u
+#define CD_WORDS 0x1200u
 
 struct cd_set
 {
@@ -121,6 +124,9 @@ struct cd_state
    u32 pictures;
    u32 refused;
    u32 show_failed;
+   u32 late;        /* pictures between left out: their present gone by */
+   u32 less;        /* the tick's pictures a present later (README 5.5) */
+   u32 last_flip;   /* the flip before's present */
    u32 present_base;
    u32 base_known;
    u32 flip;
@@ -235,7 +241,9 @@ static u32 cd_move(u32 a, u32 b, u32 f)
 }
 
 /* ---- a picture between ---------------------------------------------- */
-static u32 cd_between(u32 k, u32 f)
+/* own: the picture of the table as the tick before built it, drawn as
+ * the present draws it after the wait */
+static u32 cd_between(u32 at, u32 f, u32 own)
 {
    const struct cd_set *sa = &cd.set[cd.cur ^ 1], *sc = &cd.set[cd.cur];
    u32 buf = CD_BUF_AT, env, i, j, n = 0, slot, x, y, w, h;
@@ -243,22 +251,25 @@ static u32 cd_between(u32 k, u32 f)
 
    env = (CD_TICKS & 1u) ? CD_BUF_A : CD_BUF_B;
    GPU_QUEUE_OUT = GPU_QUEUE_IN;
-   for (i = 0; i < CD_AREAS; i++)
+   if (!own)
    {
-      volatile u16 *p = (volatile u16 *)cd_areas[i].at;
-      for (j = 0; j < cd_areas[i].bytes / 4; j++, n++)
+      for (i = 0; i < CD_AREAS; i++)
       {
-         u32 wa = sa->w[n], wb = sc->w[n];
-         /* a pointer is the tick's: one part of the way can be an
-          * address the console cannot load from */
-         if (FF_POINTER(wa) || FF_POINTER(wb))
-            wa = wb;
-         p[j * 2]     = (u16)cd_move(wa & 0xffffu, wb & 0xffffu, f);
-         p[j * 2 + 1] = (u16)cd_move(wa >> 16, wb >> 16, f);
+         volatile u16 *p = (volatile u16 *)cd_areas[i].at;
+         for (j = 0; j < cd_areas[i].bytes / 4; j++, n++)
+         {
+            u32 wa = sa->w[n], wb = sc->w[n];
+            /* a pointer is the tick's: one part of the way can be an
+             * address the console cannot load from */
+            if (FF_POINTER(wa) || FF_POINTER(wb))
+               wa = wb;
+            p[j * 2]     = (u16)cd_move(wa & 0xffffu, wb & 0xffffu, f);
+            p[j * 2 + 1] = (u16)cd_move(wa >> 16, wb >> 16, f);
+         }
       }
+      ClearOTag(buf + 0x70u, 0x1000);
+      GAME(CD_DRAW, 0, 0, 0, 0);
    }
-   ClearOTag(buf + 0x70u, 0x1000);
-   GAME(CD_DRAW, 0, 0, 0, 0);
    /* the area the environment draws into: what the other one's display
     * environment shows */
    e = (const short *)((env == CD_BUF_A ? CD_BUF_B : CD_BUF_A) + 0x5cu);
@@ -266,7 +277,7 @@ static u32 cd_between(u32 k, u32 f)
    y = (u32)e[1] & 0xffffu;
    w = (u32)e[2] & 0xffffu;
    h = (u32)e[3] & 0xffffu;
-   slot = FF_SLOT(cd.flip, k);
+   slot = at & 7u;
    if (!cd_req(PIC_SAVE, slot, x, y, w, h, 0))
    {
       cd.refused++;
@@ -275,7 +286,7 @@ static u32 cd_between(u32 k, u32 f)
    PutDrawEnv(env);
    DrawOTag(buf + 0x406cu);
    DrawSync(0);
-   if (!cd_req(PIC_SHOW, slot, x, y, w, h, (cd.flip + k) & 0xffffffu))
+   if (!cd_req(PIC_SHOW, slot, x, y, w, h, at))
       cd.show_failed++;
    cd.pictures++;
    return 1;
@@ -288,7 +299,7 @@ void mg_cd_build(void)
 {
    const volatile u32 *r = (const volatile u32 *)0x80868000u;  /* mg_regs */
    u32 mode = r[4], np, nf, rr = PICTURE_PORT, p = rr & 0xffffffu, base, k;
-   u32 pres = 0;
+   u32 pres = 0, n;
    s32 v = VCOUNT, until, f;
    np = (rr >> 24) & 15u;
    nf = rr >> 28;
@@ -320,19 +331,49 @@ void mg_cd_build(void)
       if (f > 0)
          pres = FF_PRESENTS_AFTER(until, f, np, nf);
    }
-   if (cd.have_prev && cd.flip && pres >= 2 && pres <= 4
+   if (!cd.have_prev)
+      cd.less = 0;
+   /* Early (README 5.5): the picture before is on show from the flip
+    * before, so the pictures between it and the table's are for the
+    * n - 1 presents from there to this flip, and the table's own picture
+    * for the flip, held over the presents of its field. Where the work is
+    * done too late for the first of them, all are a present later from
+    * then on, evenly */
+   n = (cd.flip - cd.last_flip) & 0xffffffu;
+   if (cd.have_prev && cd.flip && pres >= 1 && pres <= 4 && n >= 1 && n <= 4
          && cd_words() == CD_WORDS)
    {
+      u32 shift = n;
+      if (cd.less || (n > 1
+               && (((cd.flip + 1 - n) - p) & 0xffffffu) >= 0x800000u))
+      {
+         cd.less = 1;
+         shift   = n - 1;
+      }
       cd_estate_keep();
-      for (k = 1; k < pres; k++)
+      for (k = 1; k < n; k++)
+      {
+         u32 at = (cd.flip + k - shift) & 0xffffffu;
+         if (((at - p) & 0xffffffu) >= 0x800000u)
+         {
+            cd.late++;
+            continue;
+         }
+         CD_RESTORE();
+         if (!cd_between(at, cd.test_frac ? cd.test_frac : (k << 12) / n, 0))
+            break;
+      }
+      /* the table's own picture, as built */
+      if (k == n)
       {
          CD_RESTORE();
-         if (!cd_between(k, cd.test_frac ? cd.test_frac : (k << 12) / pres))
-            break;
+         cd_between(((cd.flip + n - shift) & 0xffffffu) | (pres - 1u) << 24,
+               4096, 1);
       }
       CD_RESTORE();
       cd_estate_put();
    }
+   cd.last_flip = cd.flip;
    cd.have_prev = 1;
    cd.builds++;
    cd.cur = (cd.cur & 1) ^ 1;
