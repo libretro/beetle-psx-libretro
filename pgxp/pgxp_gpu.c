@@ -837,6 +837,7 @@ static int pgxp_picture_projected(uint32_t offset, const uint32_t *addr)
 		const PGXP_value *v = PGXP_ReadCB(1 + j * stride);
 		if (v && (v->flags & VALID_01) == VALID_01
 				&& v->value == base[1 + j * stride]
+				&& !(v->flags & PGXP_HALF_DEPTH)
 				&& PGXP_PictureFresh(v->count))
 			continue;
 		if (!pgxp_picture_get(&pgxp_pictures, base[1 + j * stride], c))
@@ -965,8 +966,9 @@ int PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutp
 	 * ordinary PGXP, limit unprojected CPU coordinates to nearby values. */
 	if (vert && ((vert->flags & VALID_01) == VALID_01) && (vert->value == psxWord) &&
 		isfinite(vert->x) && isfinite(vert->y) &&
-		((PGXP_GetModes() & PGXP_MODE_PATCH) ? PGXP_PictureFresh(vert->count) :
-		 ((vert->flags & VALID_2) || vert->count ||
+		((PGXP_GetModes() & PGXP_MODE_PATCH) ?
+		 (!(vert->flags & PGXP_HALF_DEPTH) && PGXP_PictureFresh(vert->count)) :
+		 ((vert->flags & VALID_2) || (vert->count && !(vert->flags & PGXP_HALF_DEPTH)) ||
 		  (fabsf(vert->x - psxX) <= 8.f && fabsf(vert->y - psxY) <= 8.f))))
 	{
 		/* There is a value here with valid X and Y coordinates */

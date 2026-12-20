@@ -95,6 +95,82 @@ static void check_stored_vertex(uint32_t addr, float w, const char *name)
          vertex.valid_w && vertex.w == w, name);
 }
 
+static void test_halfword_depth(void)
+{
+   const uint32_t addr = 0x10000, word = 0x0022000cu;
+   OGLVertex vertex;
+   unsigned i;
+
+   PGXP_SetModes(PGXP_MODE_MEMORY | PGXP_MODE_CPU | PGXP_TEXTURE_CORRECTION);
+   for (i = 0; i < 2; i++)
+   {
+      uint32_t first = addr + 2 * i;
+      uint32_t last = first ^ 2;
+      uint16_t a = i ? 34 : 12, b = i ? 12 : 34;
+
+      /* A flat panel reuses a projected packet. Even identical native
+       * bits do not make the old depth part of the new coordinates. */
+      seed(1, word, 12.25f, 34.75f, 800.f);
+      CPU_reg[1].count = 42;
+      WriteMem(&CPU_reg[1], addr);
+      SetValue(&CPU_reg[2], a);
+      PGXP_CPU_SH(itype(0, 2, 0), a, first);
+      SetValue(&CPU_reg[2], b);
+      PGXP_CPU_SH(itype(0, 2, 0), b, last);
+      PGXP_WriteCB(ReadMem(addr), 0);
+      PGXP_GetVertex(0, &word, &vertex, 0, 0);
+      check(vertex.x == 12.f && vertex.y == 34.f && !vertex.valid_w &&
+            vertex.w == 1.f && !ReadMem(addr)->count,
+            "two scalar stores cannot inherit the previous vertex's depth");
+
+      /* A single projected half is not a complete projection. */
+      seed(2, a, i ? 34.75f : 12.25f, 0.f, 256.f);
+      CPU_reg[2].count = 72;
+      PGXP_CPU_SH(itype(0, 2, 0), a, first);
+      PGXP_WriteCB(ReadMem(addr), 0);
+      PGXP_GetVertex(0, &word, &vertex, 0, 0);
+      check(!vertex.valid_w && !(ReadMem(addr)->flags & VALID_2),
+            "a projected half cannot supply depth to a scalar half");
+      seed(2, b, i ? 12.25f : 34.75f, 0.f, 256.f);
+      CPU_reg[2].count = 73;
+      PGXP_CPU_SH(itype(0, 2, 0), b, last);
+      PGXP_GetVertex(0, &word, &vertex, 0, 0);
+      check(!vertex.valid_w && !(ReadMem(addr)->flags & VALID_2),
+            "matching depths from different projections stay separate");
+      seed(2, a, i ? 34.75f : 12.25f, 0.f, 512.f);
+      CPU_reg[2].count = 73;
+      PGXP_CPU_SH(itype(0, 2, 0), a, first);
+      PGXP_GetVertex(0, &word, &vertex, 0, 0);
+      check(!vertex.valid_w && !(ReadMem(addr)->flags & VALID_2),
+            "different depths cannot share a projection ID");
+      {
+         PGXP_value half;
+         ValidateAndCopyMem16(&half, last, b, 0);
+         check(!(half.flags & VALID_2) && !half.count,
+               "the other half cannot borrow a pending depth");
+         ValidateAndCopyMem16(&half, first, a, 0);
+         check((half.flags & VALID_2) && half.count == 73 && half.z == 512.f,
+               "the stored half still carries its own projection");
+      }
+      SetValue(&CPU_reg[2], b);
+      PGXP_CPU_SH(itype(0, 2, 0), b, last);
+      check(!(ReadMem(addr)->flags & VALID_2) && !ReadMem(addr)->count,
+            "a scalar store retires the pending projection");
+
+      seed(2, a, i ? 34.75f : 12.25f, 0.f, 512.f);
+      CPU_reg[2].count = 73;
+      PGXP_CPU_SH(itype(0, 2, 0), a, first);
+      seed(2, b, i ? 12.25f : 34.75f, 0.f, 512.f);
+      CPU_reg[2].count = 73;
+      PGXP_CPU_SH(itype(0, 2, 0), b, last);
+      check_stored_vertex(addr, 512.f, "projected halves recover depth in either order");
+      check(ReadMem(addr)->count == 73, "the projection identity follows its depth");
+      PGXP_CPU_SH(itype(0, 2, 0), b + 1, last);
+      check(!(ReadMem(addr)->flags & VALID_2) && !ReadMem(addr)->count,
+            "a mismatched source half cannot supply depth");
+   }
+}
+
 static void test_stored_depth(void)
 {
    const uint32_t modes = PGXP_MODE_MEMORY | PGXP_MODE_CPU |
@@ -1372,6 +1448,7 @@ int main(void)
    PGXP_Init();
    PGXP_SetModes(PGXP_MODE_MEMORY | PGXP_MODE_CPU);
    RUN_TEST(test_vertex_fallback);
+   RUN_TEST(test_halfword_depth);
    RUN_TEST(test_stored_depth);
    RUN_TEST(test_comparisons);
    RUN_TEST(test_hilo_moves);

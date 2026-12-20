@@ -206,6 +206,32 @@ int main(void)
       PGXP_StateRelease(a_slot, a_gen);
    }
 
+   /* The page is already present. Only a halfword store distinguishes
+    * the two versions, and the native bits are identical. */
+   {
+      const uint32_t addr = 0x80003000, word = 0x0022000c;
+      uint32_t other, other_gen;
+      PGXP_value half = PGXP_value_zero;
+      OGLVertex v;
+      PGXP_pushSXYZ2f(12.5f, 34.25f, 512.f, word);
+      PGXP_GTE_SWC2(14u << 16, word, addr);
+      check("save before SH", PGXP_StateSave(&slot, &gen));
+      SetValue(&half, 12);
+      WriteMem16(&half, addr);
+      check("save after SH", PGXP_StateSave(&other, &other_gen));
+      PGXP_StateLoad(slot, gen);
+      PGXP_WriteCB(ReadMem(addr), 0);
+      PGXP_GetVertex(0, &word, &v, 0, 0);
+      check("old half restored", v.x == 12.5f && v.y == 34.25f &&
+            v.valid_w && v.w == 512.f);
+      PGXP_StateLoad(other, other_gen);
+      PGXP_WriteCB(ReadMem(addr), 0);
+      PGXP_GetVertex(0, &word, &v, 0, 0);
+      check("new half restored", v.x == 12.f && v.y == 34.25f && !v.valid_w);
+      PGXP_StateRelease(slot, gen);
+      PGXP_StateRelease(other, other_gen);
+   }
+
    /* Saving, loading and releasing allocate nothing. */
    before = allocations;
    for (i = 0; i < 1000; i++)
