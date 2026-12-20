@@ -2404,6 +2404,7 @@ BURNING_ROAD_PATCHES(jp, JP)
 #include "scus94228/regions.h"
 #include "scus94228/geometry_code.h"
 #include "scus94228/widescreen_code.h"
+#include "scus94228/fps_code.h"
 
 typedef struct
 {
@@ -2429,8 +2430,32 @@ static const patch_manager_write_t scus94228_old_camera[] = {
    {0x80033C90u, 0xA7BB0010u, 0xA7B10010u}
 };
 
+static const uint32_t scus94228_old_fps[] = {
+   0x80815000u, 0x80816000u, 0x80817000u
+};
+
 static const patch_manager_value_t spyro_geometry_values[] = {
    {"enabled", "ON", 0, 0, 0, 0, 0, 0, 0, PATCH_MANAGER_GEOMETRY_TRACKED}
+};
+
+/* The stock draw can take a third field at 150% in Gnasty's Loot
+ * at 32:9. At 170% Twilight Harbor can still repeat a picture at 120. */
+static const patch_manager_value_t spyro_fps_values[] = {
+   {"59.83",  "59.83fps",  2, 0,   0,      180, 0, 0, 0},
+   {"60",     "60fps",     2, 0,   60000,  180, 0, 0, 0},
+   {"119.65", "119.65fps", 4, 120, 0,      180, 0, 0, 0},
+   {"119.88", "119.88fps", 4, 0,   119880, 180, 0, 0, 0},
+   {"120",    "120fps",    4, 0,   120000, 180, 0, 0, 0}
+};
+
+/* Keep the same option keys on PAL. The game still advances every
+ * other field, so redraw once or three times between updates. */
+static const patch_manager_value_t spyro_fps_values_pal[] = {
+   {"59.83",  "49.76fps",        2, 0,   0,      180, 0, 0, 0},
+   {"60",     "50fps",           2, 0,   50000,  180, 0, 0, 0},
+   {"119.65", "99.52fps",        4, 120, 0,      180, 0, 0, 0},
+   {"119.88", "100fps (119.88)", 4, 0,   100000, 180, 0, 0, 2, 1},
+   {"120",    "100fps",          4, 0,   100000, 180, 0, 0, 2, 1}
 };
 
 #define REGION(us, eu, jp) us
@@ -3712,7 +3737,25 @@ int patch_manager_frame(uint8_t *ram,
           * or an earlier one. The patch's code stays, for the processor
           * may be in it; nothing calls it again */
          if (pm_writes_are(ram, p, PM_ANY))
-            pm_write_all(ram, p, 0, code_written);
+         {
+            /* Spyro must return through spyro_sync while an extra
+             * draw is inside the game's draw routine. Stop new draws
+             * now and remove that last call once the draw is out. */
+            if (pm_spyro && i == 2 &&
+                  pm_read(ram, SPYRO_FPS_STATE + 4) == 1)
+            {
+               unsigned j;
+               for (j = 0; j < p->num_writes; j++)
+               {
+                  const patch_manager_write_t *w = &p->writes[j];
+                  if (w->value != JAL(SPYRO_SYNC) &&
+                        pm_read(ram, w->address) != w->original)
+                     pm_write_words(ram, w, 1, 0, code_written);
+               }
+            }
+            else
+               pm_write_all(ram, p, 0, code_written);
+         }
          pm_groups(ram, p, 0, code_written);
       }
       else if (!pm_ready(ram, &p->ready))
