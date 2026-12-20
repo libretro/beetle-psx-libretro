@@ -1,0 +1,142 @@
+/* Included once per executable. Keep the shared frame hook outside
+ * the two independent lists of writes. The native packet allocation
+ * used by the ending differs on all three programs. */
+static const spyro_layout_t SPYRO(layout) = {
+   {SPYRO_FRAME, JAL(SPYRO_GEOMETRY_CODE), JAL(SPYRO_CAMERA_FN)},
+   {NULL, 0, {0, 0}, SPYRO(geometry_code), SPYRO_GEOMETRY_CODE,
+      (SPYRO_QUAD - SPYRO_GEOMETRY_CODE) / 4u, 0},
+   SPYRO_LIMIT, SPYRO_CURSOR, SPYRO_SPRITES, SPYRO_OVERFLOW,
+   SPYRO_MODE, SPYRO_CUTSCENE, SPYRO_FIRST_ENV, SPYRO_ENDING_BYTES,
+   /* PAL programs an offset 256-line window. Follow it directly.
+    * NTSC scans 240 lines and draws between lines 8 and 231. */
+   {REGION(0, 1, 0), REGION(1, 2, 1), REGION(8, 0, 8), REGION(231, 287, 231)}
+};
+
+#define SPYRO_NCLIP(address, emitter) \
+   {address, PATCH_MANAGER_NCLIP_WORD | ((emitter) << 8), 0x4b400006u}
+
+static const patch_manager_write_t SPYRO(geometry_writes)[] = {
+   /* The untextured terrain and the nearer textured terrain are
+    * different meshes. Their face centres can straddle the switch
+    * without their edges meeting. Start the far mesh two more bands
+    * early, in both the sector test (depth / 16) and the face test
+    * (depth / 128). Keep the far draw limit and its ordering bias:
+    * the textured ground still draws over the overlap. */
+   {SPYRO_TERRAIN(0x80025B68u), 0x20210300u, 0x20210100u},
+   {SPYRO_TERRAIN(0x80026224u), 0x2273FFA0u, 0x2273FFE0u},
+   /* Optional terrain splits for affine textures. The near-plane
+    * checks before these branches still send faces for clipping. */
+   {SPYRO_TERRAIN(0x80026D34u), J(SPYRO_QUAD), 0x1D600020u},
+   {SPYRO_TERRAIN(0x80027284u), J(SPYRO_TRIANGLE), 0x1D600022u},
+   /* Leave the projected centres in the two subdivision passes. */
+   {SPYRO_TERRAIN(0x80027B3Cu), J(SPYRO_CENTRE), 0x18200024u},
+   {SPYRO_TERRAIN(0x80028D34u), J(SPYRO_CENTRES), 0x18200044u},
+   /* Here the game projects the same point again in sixteenth units,
+    * keeping its first SZ but taking the new SXY. */
+   {SPYRO_TERRAIN(0x80026A84u), PATCH_MANAGER_RTPS_X16, 0x4A180001u},
+   /* Each close pass has a prologue and a loop for scaled vertices. */
+#define SPYRO_PACK(site, target) {site, J(target), J((site) + 0x14u)}
+   SPYRO_PACK(SPYRO_TERRAIN(0x80027A38u), SPYRO_PACK_0),
+   SPYRO_PACK(SPYRO_TERRAIN(0x80027AB8u), SPYRO_PACK_1),
+   SPYRO_PACK(SPYRO_TERRAIN(0x80028154u), SPYRO_PACK_2),
+   SPYRO_PACK(SPYRO_TERRAIN(0x800281D4u), SPYRO_PACK_3),
+   SPYRO_PACK(SPYRO_TERRAIN(0x80028C28u), SPYRO_PACK_4),
+   SPYRO_PACK(SPYRO_TERRAIN(0x80028CA8u), SPYRO_PACK_5),
+   SPYRO_PACK(SPYRO_TERRAIN(0x80029984u), SPYRO_PACK_6),
+   SPYRO_PACK(SPYRO_TERRAIN(0x80029A04u), SPYRO_PACK_7),
+#undef SPYRO_PACK
+   /* Solid background and the clipper shared with the detailed sky. */
+   {SPYRO_SKY_PC(0x8004FE4Cu), J(SPYRO_INTERSECT), 0x000319C0u},
+   {SPYRO_SKY_PC(0x8004FE50u), 0, 0x20630040u},
+   {SPYRO_SKY_PC(0x8004FF2Cu), J(SPYRO_PORTAL), 0x02649820u},
+   /* One depth bucket for the solid portal and the detailed sky. */
+   {SPYRO_SKY_PC(0x80051634u), J(SPYRO_PORTAL_DEPTH), 0x28620100u},
+   /* Horizontal expansion of the detailed portal sky. */
+   {SPYRO_SKY_PC(0x80051934u), J(SPYRO_PORTAL_SIDE), 0x8CA30000u},
+   /* Actors and secondary actors. */
+   SPYRO_NCLIP(REGION(0x8002008C, 0x800250C4, 0x8001EE18), 0),
+   SPYRO_NCLIP(REGION(0x800200E0, 0x80025118, 0x8001EE6C), 0),
+   SPYRO_NCLIP(REGION(0x80020384, 0x800253BC, 0x8001F110), 0),
+   SPYRO_NCLIP(REGION(0x80021858, 0x80026890, 0x800205E4), 1),
+   SPYRO_NCLIP(REGION(0x800218A0, 0x800268D8, 0x8002062C), 1),
+   SPYRO_NCLIP(REGION(0x80021B60, 0x80026B98, 0x800208EC), 1),
+   /* Sprite primitive queue and Spyro's model. */
+   SPYRO_NCLIP(REGION(0x80023328, 0x80028360, 0x800220BC), 2),
+   SPYRO_NCLIP(REGION(0x80023354, 0x8002838C, 0x800220E8), 2),
+   SPYRO_NCLIP(REGION(0x80023560, 0x80028598, 0x800222F4), 2),
+   SPYRO_NCLIP(REGION(0x80023760, 0x80028798, 0x800224F4), 2),
+   SPYRO_NCLIP(REGION(0x80024CEC, 0x80029D24, 0x80023D64), 3),
+   SPYRO_NCLIP(REGION(0x80024D1C, 0x80029D54, 0x80023D94), 3),
+   SPYRO_NCLIP(REGION(0x80024EF0, 0x80029F28, 0x80023F68), 3),
+   SPYRO_NCLIP(REGION(0x800251A8, 0x8002A1E0, 0x80024220), 3),
+   /* World chunk polygons and their subdivision paths. */
+   SPYRO_NCLIP(SPYRO_TERRAIN(0x80026418u), 4),
+   SPYRO_NCLIP(SPYRO_TERRAIN(0x80026448u), 4),
+   SPYRO_NCLIP(SPYRO_TERRAIN(0x80026618u), 4),
+   SPYRO_NCLIP(SPYRO_TERRAIN(0x80026c44u), 4),
+   SPYRO_NCLIP(SPYRO_TERRAIN(0x80026c88u), 4),
+   SPYRO_NCLIP(SPYRO_TERRAIN(0x800271ecu), 4),
+   SPYRO_NCLIP(SPYRO_TERRAIN(0x80027e08u), 4),
+   SPYRO_NCLIP(SPYRO_TERRAIN(0x80027e40u), 4),
+   SPYRO_NCLIP(SPYRO_TERRAIN(0x800284ecu), 4),
+   SPYRO_NCLIP(SPYRO_TERRAIN(0x80029308u), 4),
+   SPYRO_NCLIP(SPYRO_TERRAIN(0x80029340u), 4),
+   SPYRO_NCLIP(REGION(0x80029F40, 0x8002EF78, 0x80028FB8), 4),
+   /* Flame trail and actor drop shadows. Portal sky uses NCLIP to
+    * classify vertices for clipping, and keeps the integer result. */
+   SPYRO_NCLIP(REGION(0x80059090, 0x8005E730, 0x8005D6F8), 5),
+   SPYRO_NCLIP(REGION(0x800590F4, 0x8005E794, 0x8005D75C), 5),
+   SPYRO_NCLIP(REGION(0x80059158, 0x8005E7F8, 0x8005D7C0), 5),
+   SPYRO_NCLIP(REGION(0x800591BC, 0x8005E85C, 0x8005D824), 5),
+   SPYRO_NCLIP(REGION(0x8005A2E0, 0x8005F980, 0x8005EB7C), 5)
+};
+
+#undef SPYRO_NCLIP
+
+static const patch_manager_write_t SPYRO(widescreen_writes)[] = {
+   /* Reserve both full packet buffers for the wider ending. */
+   {REGION(0x80033274, 0x8003842C, 0x800336E0), 0x24040000u, 0x24040001u},
+   {REGION(0x80033C8C, 0x80038ED8, 0x80034478), JAL(SPYRO_WIDESCREEN_CODE), JAL(SPYRO_COSINE)},
+   {SPYRO_JOIN, J(SPYRO_OVERLAY), REGION(0x3C028007u, 0x3C028008u, 0x3C028008u)},
+   /* The sky has its own visibility test before projection. */
+   {SPYRO_SKY_PC(0x8004ECB8u), J(SPYRO_SKY),        0x4802D800u},
+   {SPYRO_SKY_PC(0x8004F0D4u), J(SPYRO_SKY_FADE),   0x4802D800u},
+   {SPYRO_SKY_PC(0x8004F57Cu), J(SPYRO_SKY_PORTAL), 0x4802D800u}
+};
+
+static const patch_manager_patch_t SPYRO(patches)[] = {
+   {
+      BEETLE_OPT(patch_scus94228_geometry),
+      "Geometry Correction",
+      "Corrects geometry gaps and texture warping. Automatically applies "
+      "the required PGXP settings while enabled.",
+      spyro_geometry_values,
+      SPYRO(geometry_writes),
+      SPYRO(geometry_code), SPYRO_GEOMETRY_CODE,
+      SPYRO_WINDING_BUDGET, SPYRO_GEOMETRY_PARAM,
+      REGION(scus94228_old_code, NULL, NULL),
+      REGION(COUNT(scus94228_old_code), 0, 0),
+      COUNT(SPYRO(geometry_code)), 1,
+      COUNT(spyro_geometry_values), COUNT(SPYRO(geometry_writes)),
+      NULL, 0, 0,
+      PATCH_MANAGER_STATE_KEPT | PATCH_MANAGER_PERSPECTIVE_PARAM |
+      PATCH_MANAGER_EXACT_WORDS,
+      NULL, 0, NULL, NULL, 0, NULL, 0, {0, 0},
+      REGION(scus94228_gone, NULL, NULL),
+      REGION(COUNT(scus94228_gone), 0, 0)
+   },
+   {
+      BEETLE_OPT(patch_scus94228_widescreen),
+      "Widescreen (Restart)",
+      "Expands the field of view and removes black borders while "
+      "preserving menu and HUD proportions. Cutscenes remain 4:3. "
+      "Set RetroArch's aspect ratio to Core Provided.",
+      pm_widescreen_values, SPYRO(widescreen_writes),
+      SPYRO(widescreen_code), SPYRO_WIDESCREEN_CODE, 0, SPYRO_WS_PARAM,
+      NULL, 0, COUNT(SPYRO(widescreen_code)), 0,
+      COUNT(pm_widescreen_values), COUNT(SPYRO(widescreen_writes)),
+      NULL, 0, 0, PATCH_MANAGER_WIDESCREEN | PATCH_MANAGER_EXACT_WORDS |
+      PATCH_MANAGER_WIDESCREEN_IN,
+      NULL, 0, PM_WIDESCREEN_AUTO
+   }
+};

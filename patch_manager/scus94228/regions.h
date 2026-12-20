@@ -1,0 +1,31 @@
+/* Game addresses shared by the host tables and the R3000 patch.
+ * REGION selects the US, European or Japanese executable, in that order.
+ * SCPS-10083 and SCPS-10085 have identical programs. */
+
+#define SPYRO_FRAME              REGION(0x8001EDD8, 0x80023E10, 0x8001DB4C)
+#define SPYRO_CAMERA_FN          REGION(0x80033C50, 0x80038E9C, 0x8003443C)
+#define SPYRO_COSINE             REGION(0x80016CB0, 0x8001A9BC, 0x80016294)
+#define SPYRO_JOIN               REGION(0x80016784, 0x8001A490, 0x80015D68)
+
+#define SPYRO_CUTSCENE           REGION(0x8007566C, 0x8007BF34, 0x8007F1C4)
+#define SPYRO_FLIGHT             REGION(0x80075690, 0x8007BF58, 0x8007F1E8)
+#define SPYRO_TOP                REGION(0x800756FC, 0x8007BFC4, 0x8007F264)
+#define SPYRO_SPRITES            REGION(0x80075710, 0x8007BFD8, 0x8007F27C)
+#define SPYRO_LIMIT              REGION(0x80075780, 0x8007C04C, 0x8007F2F8)
+#define SPYRO_CURSOR             REGION(0x800757B0, 0x8007C07C, 0x8007F328)
+#define SPYRO_MODE               REGION(0x800757D8, 0x8007C0A4, 0x8007F35C)
+#define SPYRO_FOREGROUND         REGION(0x8007581C, 0x8007C0F0, 0x8007F3AC)
+#define SPYRO_BUCKETS            REGION(0x80075820, 0x8007C0F4, 0x8007F3B0)
+#define SPYRO_OVERFLOW           REGION(0x800758B0, 0x8007C184, 0x8007F444)
+#define SPYRO_FIRST_ENV          REGION(0x80076EE0, 0x8007D870, 0x80080AA0)
+#define SPYRO_CORNERS            REGION(0x80078DD8, 0x8007F768, 0x80082D48)
+
+#define SPYRO_HEIGHT             REGION(240, 256, 240)
+#define SPYRO_MENU_TOP           REGION(8, 0, 8)
+#define SPYRO_MENU_BOTTOM        REGION(231, 255, 232)
+#define SPYRO_PACKET_BYTES       REGION(0x1c000, 0x1c000, 0x1b800)
+#define SPYRO_ENDING_BYTES       REGION(0x13000, 0x14000, 0x12000)
+
+/* These blocks have matching instruction layouts across releases. */
+#define SPYRO_TERRAIN(pc) ((pc) + REGION(0, 0x5038, -0x0f88))
+#define SPYRO_SKY_PC(pc)  ((pc) + REGION(0, 0x566c, 0x44f4))

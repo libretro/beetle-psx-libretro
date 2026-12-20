@@ -114,6 +114,7 @@ bool psx_gpu_bob_scanout = false;
 int line_render_mode;
 int filter_mode;
 int crop_overscan = 0;
+static int configured_crop_overscan;
 
 enum core_timing_fps_modes core_timing_fps_mode = AUTO_TOGGLE_TIMING;
 bool currently_interlaced = true;
@@ -360,11 +361,19 @@ static bool state_lifetime;
 
 static void apply_pgxp_settings(void)
 {
+   unsigned geometry = patch_manager_geometry();
+
+   /* Packed corners need CPU tracking and both sources of depth scale.
+    * Only the drawing instructions marked by the patch use precise
+    * winding. Leave the game's other NCLIP decisions alone. */
+   if (geometry == PATCH_MANAGER_GEOMETRY_TRACKED)
+      PGXP_SetModes(PGXP_MODE_MEMORY | PGXP_MODE_CPU | PGXP_MODE_GTE
+            | PGXP_TEXTURE_CORRECTION | PGXP_PRECISE_PROJECTION
+            | PGXP_DEPTH_NORMALIZATION);
    /* Geometry Correction (Internal): PGXP's own options set aside. Its
     * NCLIP goes with it: the GTE's own precise screen positions decide
     * which way a small polygon faces, as PGXP's does */
-   if (patch_manager_game()
-         && patch_manager_geometry() == PATCH_MANAGER_GEOMETRY_INTERNAL)
+   else if (geometry == PATCH_MANAGER_GEOMETRY_INTERNAL)
       PGXP_SetModes(PGXP_MODE_PATCH | PGXP_TEXTURE_CORRECTION
             | PGXP_NCLIP_IMPL);
    else
@@ -488,6 +497,20 @@ static Deinterlacer deint;
 
 static MDFN_Surface *surf = NULL;
 
+/* A patch's framing replaces the scanline options while it is on.
+ * Keep the configured lines intact for a switch back to ordinary play. */
+static void apply_visible_scanlines(void)
+{
+   const patch_manager_crop_t *crop = patch_manager_widescreen_crop();
+   crop_overscan = crop ? crop->overscan : configured_crop_overscan;
+   if (crop)
+      GPU_set_visible_scanlines(crop->first, crop->last);
+   else
+      GPU_set_visible_scanlines(
+            MDFN_GetSettingI(content_is_pal ? "psx.slstartp" : "psx.slstart"),
+            MDFN_GetSettingI(content_is_pal ? "psx.slendp" : "psx.slend"));
+}
+
 /* Left edge of the picture in a line of *width dots, and *width cut
  * down to the picture, when overscan is cropped.  The line starts at GPU
  * clock 488 and spans 2800 clocks; what is kept is the window the GPU
@@ -520,6 +543,11 @@ static unsigned crop_line(unsigned *width)
    if (w > *width - start)
       w = *width - start;
 
+   if (patch_manager_widescreen_crop())
+   {
+      *width = w;
+      return start;
+   }
    *width = w - image_crop;
    return start - image_offset + (image_crop / 2);
 }
@@ -5762,6 +5790,7 @@ static void check_gpu_overclock(void)
 static void patch_manager_sync(void)
 {
    uint32_t lo[CPU_FREE_RANGES], len[CPU_FREE_RANGES];
+   const patch_manager_crop_t *crop;
    int changed;
 
    if (!patch_manager_game())
@@ -5770,7 +5799,18 @@ static void patch_manager_sync(void)
     * projected vertices' depths; the software renderer has none */
    patch_manager_set_perspective(rhi_intf_is_type() != RHI_SOFTWARE
          && (PGXP_GetModes() & PGXP_TEXTURE_CORRECTION));
+   crop = patch_manager_widescreen_crop();
    changed = patch_manager_frame(MainRAM->data8, CPU_CodeWritten);
+   if (crop != patch_manager_widescreen_crop())
+   {
+      /* A camera may become available during boot or disappear on
+       * restore without a frontend option change. */
+      GPU_ThreadSettle();
+      widescreen_resolve();
+      apply_visible_scanlines();
+      if (rhi_intf_is_type() != RHI_SOFTWARE)
+         rhi_intf_refresh_variables();
+   }
    /* the paths that know free code while a patch is in (from before its
     * time is chosen, which they keep) */
    if (patch_manager_any_in())
@@ -6693,12 +6733,14 @@ static void check_variables(bool startup)
    {
       int old_crop_overscan = crop_overscan;
       if (strcmp(var.value, "disabled") == 0)
-         crop_overscan = 0;
+         configured_crop_overscan = 0;
       else if (strcmp(var.value, "static") == 0)
-         crop_overscan = 1;
+         configured_crop_overscan = 1;
       else if (strcmp(var.value, "smart") == 0)
-         crop_overscan = 2;
+         configured_crop_overscan = 2;
 
+      if (!patch_manager_widescreen_crop())
+         crop_overscan = configured_crop_overscan;
       if (crop_overscan != old_crop_overscan)
          has_new_geometry = true;
    }
@@ -7432,6 +7474,7 @@ bool retro_load_game(const struct retro_game_info *info)
       patch_manager_set_options();
       patch_manager_check_variables();
       widescreen_resolve();
+      apply_visible_scanlines();
       check_cpu_freq_scale();
       check_gpu_overclock();
    }
@@ -7695,6 +7738,7 @@ void retro_unload_game(void)
          log_cb(RETRO_LOG_INFO, "Patch Manager: %lu turns of waiting loops"
                " passed in %lu steps\n", turns, passes);
       patch_manager_set_game(NULL);
+      crop_overscan = configured_crop_overscan;
       CPU_SetFreeRanges(NULL, NULL, 0);
       CPU_SetGameWord(NULL);
       patch_manager_free_options();
@@ -7865,8 +7909,7 @@ void retro_run(void)
             break;
       }
 
-      GPU_set_visible_scanlines(MDFN_GetSettingI(content_is_pal ? "psx.slstartp" : "psx.slstart"),
-                                MDFN_GetSettingI(content_is_pal ? "psx.slendp" : "psx.slend"));
+      apply_visible_scanlines();
 
       apply_pgxp_settings();
 

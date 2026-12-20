@@ -49,7 +49,7 @@ jobs:
              -Ilibretro-common/include -o pmt \
              tools/patch_manager/patch_manager_test.c \
              patch_manager/patch_manager.c -ldl
-          for serial in SCUS-94300 SCES-00001 SLPS-00001 SLUS-90049 SCUS-94301 SLUS-00214 SCES-00242 SLPS-00150 SCUS-94163 SLUS-00324 SLES-00345 SLPS-00518; do
+          for serial in SCUS-94228 SCES-01438 SCPS-10083 SCPS-10085 SCUS-94300 SCES-00001 SLPS-00001 SLUS-90049 SCUS-94301 SLUS-00214 SCES-00242 SLPS-00150 SCUS-94163 SLUS-00324 SLES-00345 SLPS-00518; do
              ./pmt unit "$serial"
           done
       - name: Wipeout's Expansion RAM cache (C89, ASan/UBSan)
@@ -62,6 +62,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-mipsel-linux-gnu binutils-mipsel-linux-gnu
+      - name: Spyro's patch code as the tree has it
+        run: |
+          python3 patch_manager/scus94228/build.py /usr/bin --prefix mipsel-linux-gnu-
+          git diff --exit-code -- patch_manager/scus94228/
       - name: Wipeout's patch code as the tree has it
         run: |
           sh patch_manager/wipeout/build.sh
