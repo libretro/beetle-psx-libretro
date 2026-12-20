@@ -383,7 +383,8 @@ typedef struct patch_manager_value
  * console's state, is as without it. A loop the interpreter cannot
  * foretell - one that reads a device's register, multiplies, or takes
  * another way or another time from turn to turn - is left to run as ever:
- * listing it does no harm and gains nothing */
+ * listing it does no harm and gains nothing. Lightrec only batches the
+ * exact library VSync countdown between scheduled events. */
 typedef struct patch_manager_loop
 {
    uint32_t head;
