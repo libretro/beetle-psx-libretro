@@ -107,6 +107,7 @@ typedef unsigned char u8;
 #define BT_TOUCH     1024u   /* entries a picture's packets may go into */
 #define BT_CUT_XY    96
 #define BT_SLOTS     16u
+#define BT_FIT       8u
 #define BT_PIC_W     368u
 #define BT_MAGIC     0x42544233u   /* "BTB3" */
 #define BT_CUT_TR    1024          /* a place moved further: the new one */
@@ -198,6 +199,8 @@ struct bt_state
    u32 less;           /* the frame's pictures so many presents later
                         * (README 5.5) */
    u32 own_failed;
+   u32 fit;            /* frames in a row that needed less than less */
+   u32 sooner;         /* times less went down */
    /* the callback's list of the hands over the 3D (bt_hand_find): the
     * word of its index, its two tables; 0 not looked for, 1 not found */
    u32 hand_idx, hand_tab, hands;
@@ -1437,6 +1440,7 @@ static void bt_build_frame(void)
 {
    const struct bt_rec *rk, *rp, *rpp;
    u32 r, p, np, nf, n, flip, base, j, len, klo, khi, b, ni, shift, drawn = 0;
+   u32 first = 1;
    s32 v = VCOUNT;
 
    rk = &bt.rec[bt.cur];
@@ -1503,15 +1507,31 @@ static void bt_build_frame(void)
    if (!bt.hand_idx)
       bt_hand_find();
    if (!rp)
-      bt.less = 0;
+      bt.less = bt.fit = 0;
    if (!rp || ni < 2 || ni > 15 || bt.hand_idx < 2)
       ni = n;
    {
       u32 gone = (p - (flip + 1 - ni)) & 0xffffffu;
-      if (gone < 0x800000u && gone > bt.less)
+      if (gone >= 0x800000u)
+         gone = 0;
+      if (gone > bt.less)
          bt.less = gone;
       if (bt.less > ni - 1)
          bt.less = ni - 1;
+      /* and a present sooner again after BT_FIT frames in a row that
+       * needed less than that: this frame's first picture between,
+       * whose present the frame before's own picture has, is left out */
+      if (gone < bt.less)
+         bt.fit++;
+      else
+         bt.fit = 0;
+      if (bt.fit >= BT_FIT)
+      {
+         bt.less--;
+         bt.fit = 0;
+         first  = 2;
+         bt.sooner++;
+      }
    }
    shift = ni - bt.less;
    /* the hands' list not found (bt_hand_find): the pictures between
@@ -1631,7 +1651,7 @@ static void bt_build_frame(void)
       bt_pair2(bt.nout[0], bt.out[0], bt.nout[1], bt.out[1]);
    }
    bt_clear(b == B_S0 ? B_S0 + B_SSIZE : B_S0);
-   for (j = 1; j < ni; j++)
+   for (j = first; j < ni; j++)
    {
       s32 slot;
       u32 f, at = (flip + j - shift) & 0xffffffu;

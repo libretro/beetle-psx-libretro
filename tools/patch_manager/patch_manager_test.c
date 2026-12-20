@@ -7715,6 +7715,72 @@ static int ff7_early_mode(const char *core_path, const char *cue)
    free(first);
    free(state);
    unload(&c);
+   /* the battle on the interpreter, where a frame is now and then built
+    * too late for its first picture and all are put a present later:
+    * after frames in a row that are not late they are a present sooner
+    * again, so the last of 300 fields' frames are four fields sooner */
+   extra_value = "disabled";
+   opt_value   = NULL;
+   if (load(&c, cue)
+         && (ram = (uint8_t *)c.get_memory_data(RETRO_MEMORY_SYSTEM_RAM)))
+   {
+      enum { BF = 300 };
+      static uint32_t boff[BF], bon[BF];
+      unsigned run, three = 0, four = 0;
+      ff7_to_field(&c, ram);
+      wr32(ram, 0x9CBDC, (rd32(ram, 0x9CBDC) & 0xFF000000u) | 0x020100u);
+      for (i = 0; i < 200 && rd32(ram, 0x9C560) != 2; i++)
+      {
+         if (rd32(ram, 0x9C560) == 1)
+            wr32(ram, 0x9ABF4, (0x14u << 16) | 0x0200u
+                  | (rd32(ram, 0x9ABF4) & 0xFFu));
+         ff7_run(&c, 60);
+      }
+      check(rd32(ram, 0x9C560) == 2, "the field's request starts the battle"
+            " on the interpreter");
+      ff7_run(&c, 700);
+      size  = c.serialize_size();
+      state = malloc(size ? size : 1);
+      if (state && c.serialize(state, size))
+      {
+         for (run = 0; run < 2; run++)
+         {
+            if (!c.unserialize(state, size))
+               break;
+            opt_value        = run ? "60" : NULL;
+            pic_opt_key[0]   = OPT_FPS_TYPE;
+            pic_opt_value[0] = "interpolated";
+            opt_updated      = true;
+            ff7_run(&c, 2);
+            for (i = 0; i < BF; i++)
+            {
+               c.run();
+               (run ? bon : boff)[i] = pic_mid_hash;
+            }
+            pic_opt_key[0] = NULL;
+         }
+         for (i = 200; i < BF; i++)
+            if (boff[i] != boff[i - 1])
+            {
+               if (bon[i - 4] == boff[i])
+                  four++;
+               else
+                  three++;
+            }
+         if (getenv("PM_VERBOSE"))
+            printf("  the battle on the interpreter at 60, fields 200 to"
+                  " 300: %u 3D frames four fields sooner, %u not\n",
+                  four, three);
+         check(four >= 15 && three == 0, "the battle's 3D frames are four"
+               " fields sooner again after a frame that was built late");
+      }
+      else
+         check(0, "a state in the battle on the interpreter");
+      free(state);
+      unload(&c);
+   }
+   else
+      check(0, "the core loads with the interpreter");
    extra_key = extra_value = NULL;
    opt_key   = NULL;
    opt_value = NULL;

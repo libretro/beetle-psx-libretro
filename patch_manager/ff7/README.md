@@ -1336,6 +1336,15 @@ what the display shows wherever no picture is scheduled.
   presents and 6, against the tree before; no frame after a newer one;
   418 and 834 different pictures in 420 and 840 presents. By the clock
   the run is the tree before's.
+  `less` goes down again: after eight frames in a row that needed less
+  than it holds (BT_FIT) the pictures are a present sooner from then
+  on, and that frame's first picture between, whose present the frame
+  before's own picture has, is left out. Idle on the interpreter at 60,
+  300 fields: the 24 first frames 4 fields sooner, one built late, 8 at
+  3, the rest at 4 again (the tree before: 3 to the end); with the
+  command and the target, 70 of 96 frames at 4 where 1 was, none after
+  a newer one. On lightrec, which needed none, the pictures are the
+  same present for present.
 - The hands over the battle's 3D. The hand that points at a target is
   not the frame's: every field the callback draws it on the buffer on
   show, from a list of its own (two tables of two entries at 0x800F508C,
