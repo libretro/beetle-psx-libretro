@@ -4,11 +4,11 @@ The four discs share the same Patch Manager settings. The two Japanese
 editions contain the same executable. Addresses below refer to SCUS-94228.
 The regional addresses and buffer layouts are in `regions.h`.
 
-| Disc | Serial | Active picture |
-| --- | --- | --- |
-| USA | SCUS-94228 | 512 × 224 |
-| Europe | SCES-01438 | 512 × 256 |
-| Japan | SCPS-10083, SCPS-10085 | 512 × 224 |
+| Disc | Serial | Active picture | FPS Unlock |
+| --- | --- | --- | --- |
+| USA | SCUS-94228 | 512 × 224 | 59.83, 60, 119.65, 119.88, 120 |
+| Europe | SCES-01438 | 512 × 256 | 49.76, 50, 99.52, 100 |
+| Japan | SCPS-10083, SCPS-10085 | 512 × 224 | 59.83, 60, 119.65, 119.88, 120 |
 
 **Patch Manager → Geometry Correction** is off by default. Turn it on to
 keep the distant ground behind the detailed terrain and to stabilize
@@ -68,6 +68,65 @@ The in-engine movies stage actors just outside a 4:3 frame. In movie
 mode only, the last foreground packet covers the sides with black
 rectangles. Their width follows the active aspect ratio. The display
 size stays fixed as the game returns to a wide view.
+
+## FPS Unlock
+
+**Patch Manager → FPS Unlock** is off by default. Select one or two
+pictures per field. The fractional console rates follow the original
+field timing (59.83 or 119.65 on NTSC, 49.76 or 99.52 on PAL). Fixed
+60 and 120 settings map to 50 and 100 on PAL. The NTSC 119.88 setting
+also maps to 100 on PAL so a saved option works across regions.
+Japan starts the second buffer at line 232, the US at 240 and Europe
+at 256. The extra draws follow those offsets. The patch sets a minimum emulated
+CPU speed of 180% for all rates. At 32:9, Gnasty's Loot can take a
+third field to draw at 150%. Twilight Harbor can still repeat a picture
+at 170% with the 120 FPS setting. Higher user settings are preserved.
+Turning FPS Unlock off restores the user's clock. The patch works with
+2 MiB of RAM and the native GPU clock.
+
+At the higher clock, the game's VSync timeout can expire before one
+field has elapsed. Retrying across a vertical blank skips that field
+and repeats a picture. FPS Unlock raises the single-field timeout from
+32,768 to 524,288 turns. Even at 1000% CPU speed, one field takes about
+5.7 million cycles and each turn costs at least 14. The wait still ends
+on the next vertical blank and still times out if interrupts stop.
+Code Optimizations alone leaves the timeout unchanged.
+
+This is an interpolated unlock. Input, physics, collisions and timers
+run at the game's pace. Extra pictures cost host processing time and
+do not increase the input sampling rate. Menus and movies keep their
+original updates. A cut, a missed update or an unavailable picture
+slot can repeat a frame.
+
+The patch uses Patch Manager's stock time and picture slots. Before the
+ordinary draw it interpolates the camera, Spyro and matching objects,
+including compatible animation frames. It calls the game's own draw
+routines on the next buffer and exits before the normal synchronization
+wait. On entry to a menu, discard unscheduled pictures but keep the
+displayed batch until the next flip. A restored extra draw retains its
+return hook until it finishes, even when FPS Unlock is switched off.
+Each pass restores RAM, scratchpad, geometry registers and VRAM.
+The patch saves game state only when it has an extra picture to draw.
+At 120 FPS it restores the same starting pose between draws. Closing
+the section handles the final restore, including after a failed capture.
+The live drawing buffer stays available to DMA. The actual display flip
+schedules the saved pictures between the game's own frames. Waiting
+for the flip avoids stepping backwards when a tick takes a third field.
+
+Spyro blends two animation frames in sixteenths. Level objects use
+sixty-fourths. Each keeps its own scale, including across a shared
+keyframe at the end of a loop. Objects with unchanged position, rotation
+and animation need no writes during the extra draw.
+
+## Code Optimizations
+
+This option is on by default. FPS Unlock also enables the same
+optimization. The interpreter recognizes the 25 instructions of the
+game's VSync wait at 0x8005dd34. When successive turns match, it
+advances the countdown up to the next event using Patch Manager's
+polling loop support. Lightrec in Max Performance mode can also pass
+complete turns of this library wait between events. The last turn and
+either exit still run normally.
 
 ## What Geometry Correction changes
 
@@ -164,6 +223,6 @@ The assembly and linker script own the buffer layout and entry points.
 Run `python build.py <tool-directory>` with GNU MIPS GCC and binutils.
 The tool prefix defaults to `mipsel-none-elf-` and can be set with
 `--prefix`. The core builds from the checked-in
-geometry_code.h and widescreen_code.h.
+geometry_code.h, widescreen_code.h and fps_code.h.
 The Patch Manager tests cover the switch, restored mappings, perspective
 flag and packet limits. The PGXP tests cover projection and winding.

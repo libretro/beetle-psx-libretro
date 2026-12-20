@@ -104,6 +104,40 @@ static const patch_manager_write_t SPYRO(widescreen_writes)[] = {
    {SPYRO_SKY_PC(0x8004F57Cu), J(SPYRO_SKY_PORTAL), 0x4802D800u}
 };
 
+static const patch_manager_write_t SPYRO(fps_writes)[] = {
+   {SPYRO_DRAW_CALL, JAL(SPYRO_FPS_CODE), JAL(SPYRO_DRAW)},
+   {SPYRO_SYNC_CALL, JAL(SPYRO_SYNC), JAL(SPYRO_DRAW_SYNC)},
+   {SPYRO_FLIP_CALL, JAL(SPYRO_FLIP), JAL(SPYRO_PUT_DISP)},
+   /* At 180% the library can exhaust 32768 turns before the next
+    * VBlank and wait for the following field instead. Allow 16 times
+    * as many turns even at 1000%. Only a1 (timeout) changes. The
+    * delay slot still sets a0 (target) to the current count plus one. */
+   {REGION(0x8005DC74, 0x800630A4, 0x80062AD0), 0x24050010u, 0x24050001u}
+};
+
+/* Match the whole library loop, including its timeout path. */
+static const uint32_t SPYRO(loop_vsync)[] = {
+   0x8FA20010u, 0x00000000u, 0x2442FFFFu, 0xAFA20010u, 0x8FA20010u,
+   0x00000000u, 0x1443000Cu, 0x00000000u, 0x3C048001u,
+   REGION(0x248415FCu, 0x248451C4u, 0x248408E8u),
+   REGION(0x0C018E27u, 0x0C01A344u, 0x0C01A1D7u), 0x00000000u,
+   REGION(0x0C01776Au, 0x0C018C76u, 0x0C018B01u), 0x00002021u, 0x24040003u,
+   REGION(0x0C01776Eu, 0x0C018C7Au, 0x0C018B05u), 0x00002821u,
+   REGION(0x08017766u, 0x08018C72u, 0x08018AFDu), 0x00000000u,
+   REGION(0x3C028007u, 0x3C028008u, 0x3C028008u),
+   REGION(0x8C4249E0u, 0x8C42AEC8u, 0x8C42E7F4u), 0x00000000u, 0x0044102Au,
+   0x1440FFE8u, 0x00000000u
+};
+static const patch_manager_loop_t SPYRO(loops)[] = {
+   {REGION(0x8005DD34, 0x80063164, 0x80062B90), SPYRO(loop_vsync), COUNT(SPYRO(loop_vsync))}
+};
+static const patch_manager_shared_t SPYRO(waits) = {
+   SPYRO(loops), COUNT(SPYRO(loops))
+};
+static const patch_manager_shared_t *const SPYRO(shared)[] = {
+   &SPYRO(waits)
+};
+
 static const patch_manager_patch_t SPYRO(patches)[] = {
    {
       BEETLE_OPT(patch_scus94228_geometry),
@@ -138,5 +172,32 @@ static const patch_manager_patch_t SPYRO(patches)[] = {
       NULL, 0, 0, PATCH_MANAGER_WIDESCREEN | PATCH_MANAGER_EXACT_WORDS |
       PATCH_MANAGER_WIDESCREEN_IN,
       NULL, 0, PM_WIDESCREEN_AUTO
+   },
+   {
+      BEETLE_OPT(patch_scus94228_fps),
+      "FPS Unlock",
+      "Smooths gameplay through frame interpolation without changing "
+      "game speed or input timing. Automatically raises emulated CPU "
+      "speed to at least 180%.",
+      spyro_fps_values, SPYRO(fps_writes),
+      SPYRO(fps_code), SPYRO_FPS_CODE, SPYRO_FPS_STATE, SPYRO_FPS_STATE,
+      REGION(scus94228_old_fps, NULL, NULL),
+      REGION(COUNT(scus94228_old_fps), 0, 0), COUNT(SPYRO(fps_code)), 10,
+      COUNT(spyro_fps_values), COUNT(SPYRO(fps_writes)),
+      NULL, 0, 0, PATCH_MANAGER_STOCK_TIME | PATCH_MANAGER_EXACT_WORDS |
+      PATCH_MANAGER_STATE_KEPT,
+      spyro_fps_values_pal, COUNT(spyro_fps_values_pal),
+      NULL, SPYRO(shared), COUNT(SPYRO(shared))
+   },
+   {
+      BEETLE_OPT(patch_scus94228_opt),
+      "Code Optimizations",
+      "Reduces CPU usage while waiting for the next frame. "
+      "Automatically enabled by FPS Unlock.",
+      pm_on_values, NULL, NULL,
+      0, 0, 0, NULL, 0, 0, 0,
+      COUNT(pm_on_values), 0,
+      NULL, 0, 0, 0, NULL, 0,
+      "enabled", SPYRO(shared), COUNT(SPYRO(shared))
    }
 };

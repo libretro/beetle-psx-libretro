@@ -41,8 +41,21 @@ def build(region):
         for section in (".text", ".widescreen"):
             run("objcopy", "-O", "binary", "-j", section, elf, binary)
             sections[section] = binary.read_bytes()
+        entry = obj.with_name("entry.o")
+        fps = obj.with_name("fps.o")
+        program = obj.with_name("fps.elf")
+        assemble("fps.S", entry, "-msoft-float")
+        # Some assemblers pad .text to 16 bytes, moving spyro_fps_end.
+        run("gcc", define, "-EL", "-march=r3000", "-mabi=32", "-msoft-float", "-G0",
+            "-ffreestanding", "-fno-pic", "-mno-abicalls", "-Wa,-no-pad-sections",
+            "-Os", "-Wall", "-Wextra", "-c", "fps.c", "-o", fps)
+        script = obj.with_suffix(".ld")
+        run("gcc", "-E", "-P", "-x", "c", define, "fps.ld", "-o", script)
+        run("ld", "-EL", "-T", script, "-e", "spyro_fps", entry, fps, "-o", program)
+        run("objcopy", "-O", "binary", "-j", ".fps", program, binary)
+        sections[".fps"] = binary.read_bytes()
         symbols = {}
-        for line in run("nm", elf).decode("ascii").splitlines():
+        for line in run("nm", elf, program).decode("ascii").splitlines():
             if not line or line.endswith(":"):
                 continue
             address, _, name = line.split()
@@ -63,7 +76,7 @@ def write_header(name, section, start, end, entries):
     # The entry points and patch RAM layout are common to all discs.
     symbols = builds[0][1]
     entries = tuple(entries)
-    inputs = f"{name}.S"
+    inputs = "fps.S and fps.c" if name == "fps" else f"{name}.S"
     lines = [f"/* Made by build.py from {inputs}: do not edit. */",
              f"#define SPYRO_{name.upper()}_CODE 0x{symbols[start]:08X}u"]
     for entry in entries:
@@ -94,3 +107,5 @@ write_header("geometry", ".text", "spyro_frame", "spyro_frame_end",
 write_header("widescreen", ".widescreen", "spyro_camera", "spyro_ws_end",
              ("spyro_ws_param", "spyro_overlay", "spyro_sky",
               "spyro_sky_fade", "spyro_sky_portal"))
+write_header("fps", ".fps", "spyro_fps", "spyro_fps_end",
+             ("spyro_fps_state", "spyro_sync", "spyro_flip"))
