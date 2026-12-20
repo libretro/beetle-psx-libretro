@@ -29,6 +29,7 @@
 #include "../pgxp/pgxp_main.h"
 #include "../pgxp/pgxp_gpu.h"
 #include "gte.h"
+#include "psx_mem.h"
 #include "../../patch_manager/patch_manager.h"
 
 extern bool psx_gte_overclock;
@@ -1275,7 +1276,7 @@ static INLINE float pgxp_screen_h_div_sz(int64_t acc, float precise_z)
    return pgxp_precise_h_div_sz(precise_z);
 }
 
-static INLINE void TransformXY(int64_t h_div_sz, const int64_t acc[3], unsigned sf)
+static INLINE void TransformXY(int64_t h_div_sz, const int64_t acc[3], uint32_t instr)
 {
    int64_t z_acc = acc[2];
 
@@ -1352,7 +1353,7 @@ static INLINE void TransformXY(int64_t h_div_sz, const int64_t acc[3], unsigned 
        * A renderer tracking fractional positions can project all three
        * accumulators together. Keep the original result on any axis
        * that saturated and for commands without the 12-bit shift. */
-      bool precise = sf && (PGXP_GetModes() & PGXP_PRECISE_PROJECTION);
+      bool precise = (instr & (1u << 19)) && (PGXP_GetModes() & PGXP_PRECISE_PROJECTION);
       bool use_x = precise && (acc[0] >> 12) == IR1;
       bool use_y = precise && (acc[1] >> 12) == IR2;
       float ratio = precise ? pgxp_precise_h_div_sz(precise_z) : 0.f;
@@ -1376,6 +1377,11 @@ static INLINE void TransformXY(int64_t h_div_sz, const int64_t acc[3], unsigned 
        * fold it into a single mov. */
       uint32_t value;
       memcpy(&value, &XY_FIFO(3), sizeof(value));
+
+      /* A marked repeat supplies a new screen position in sixteenth
+       * units. Return its depth to the units of the first projection. */
+      if (precise && instr == PATCH_MANAGER_RTPS_X16)
+         precise_z *= 1.f / 16.f;
 
       /* Clamp precision values to valid range */
       precise_x = float_max(-0x400, float_min(precise_x, 0x3ff));
@@ -1424,7 +1430,7 @@ static int32_t RTPS(uint32_t instr)
  MultiplyMatrixByVector_PT(Matrices_Rot, 0, CRVectors_T, sf, lm, acc);
  h_div_sz = Divide(H, Z_FIFO(3));
 
- TransformXY(h_div_sz, acc, sf);
+ TransformXY(h_div_sz, acc, instr);
  TransformDQ(h_div_sz);
 
  return(15);
@@ -1443,7 +1449,7 @@ static int32_t RTPT(uint32_t instr)
   MultiplyMatrixByVector_PT(Matrices_Rot, i, CRVectors_T, sf, lm, acc);
   h_div_sz = Divide(H, Z_FIFO(3));
 
-  TransformXY(h_div_sz, acc, sf);
+  TransformXY(h_div_sz, acc, instr);
 
   if(i == 2)
    TransformDQ(h_div_sz);
@@ -1820,18 +1826,32 @@ static int32_t NCLIP(uint32_t instr)
                         (int64_t)x1 * (y2 - y0) +
                         (int64_t)x2 * (y0 - y1);
    int32_t sum = F(native_sum);
+   uint32_t modes = PGXP_GetModes();
+   int marked = (modes & PGXP_PRECISE_PROJECTION) &&
+         (instr & ~PATCH_MANAGER_NCLIP_EMITTER_MASK) == PATCH_MANAGER_NCLIP_WORD;
 
    /* PGXP_NCLIP wants the three XY_FIFO entries packed as u32. The
     * previous code did `*((uint32*)&XY_FIFO[N])` which is a strict
     * aliasing violation; memcpy is well-defined and modern compilers
     * fold it into a single mov per call. */
-   if (PGXP_GetModes() & PGXP_NCLIP_IMPL) {
+   if ((modes & PGXP_NCLIP_IMPL) || marked)
+   {
       uint32_t v0, v1, v2;
       memcpy(&v0, &XY_FIFO(0), sizeof(v0));
       memcpy(&v1, &XY_FIFO(1), sizeof(v1));
       memcpy(&v2, &XY_FIFO(2), sizeof(v2));
       if (PGXP_NCLIP_valid(v0, v1, v2))
-         sum = PGXP_NCLIP_preserve_magnitude(sum, PGXP_NCLIP_sign());
+      {
+         if (modes & PGXP_NCLIP_IMPL)
+            sum = PGXP_NCLIP_preserve_magnitude(sum, PGXP_NCLIP_sign());
+         else
+         {
+            int32_t corrected = PGXP_NCLIP_preserve_magnitude(sum,
+                  PGXP_NCLIP_screen_sign());
+            if (corrected != sum && MainRAM && patch_manager_take_winding(MainRAM->data8))
+               sum = corrected;
+         }
+      }
    }
 
    SET_MAC(0, sum);

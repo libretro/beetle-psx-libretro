@@ -4857,6 +4857,10 @@ static bool gl_renderer_new(gl_renderer *renderer, gl_draw_config config)
       last_scanline_pal = atoi(var.value);
    }
 
+   rhi_common_patch_crop(&crop_overscan, &image_offset_cycles, &image_crop,
+         &initial_scanline, &last_scanline,
+         &initial_scanline_pal, &last_scanline_pal);
+
    var.key = BEETLE_OPT(filter);
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
@@ -6896,6 +6900,10 @@ static bool retro_refresh_variables(gl_renderer *renderer)
    {
       last_scanline_pal = atoi(var.value);
    }
+
+   rhi_common_patch_crop(&crop_overscan, &image_offset_cycles, &image_crop,
+         &initial_scanline, &last_scanline,
+         &initial_scanline_pal, &last_scanline_pal);
 
    var.key = BEETLE_OPT(filter);
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)

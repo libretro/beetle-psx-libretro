@@ -2399,6 +2399,58 @@ BURNING_ROAD_PATCHES(jp, JP)
 
 /* ---------------------------------------------------------------------- */
 
+/* Spyro the Dragon. The US, PAL and Japanese discs share the patch
+ * options and guest code sources. Only the US disc has preview saves. */
+#include "scus94228/regions.h"
+#include "scus94228/geometry_code.h"
+#include "scus94228/widescreen_code.h"
+
+typedef struct
+{
+   patch_manager_write_t frame;
+   patch_manager_group_t frame_code;
+   uint32_t limit, cursor, sprites, overflow;
+   uint32_t mode, cutscene, first_env, ending_bytes;
+   patch_manager_crop_t crop;
+} spyro_layout_t;
+
+static const uint32_t scus94228_old_code[] = {
+   0x80810000u, 0x80811000u, 0x80812000u, 0x80812100u, 0x80812200u,
+   0x80812400u, 0x80812800u, 0x80813400u
+};
+
+static const patch_manager_write_t scus94228_gone[] = {
+   /* The stepping-stone preview branched here into its own code. */
+   {0x800200f4u, 0, 0x05c0000eu}
+};
+
+static const patch_manager_write_t scus94228_old_camera[] = {
+   {0x8001EDDCu, 0x241B0C00u, 0x00000000u},
+   {0x80033C90u, 0xA7BB0010u, 0xA7B10010u}
+};
+
+static const patch_manager_value_t spyro_geometry_values[] = {
+   {"enabled", "ON", 0, 0, 0, 0, 0, 0, 0, PATCH_MANAGER_GEOMETRY_TRACKED}
+};
+
+#define REGION(us, eu, jp) us
+#define SPYRO(name) spyro_us_##name
+#include "scus94228/patches.h"
+#undef SPYRO
+#undef REGION
+
+#define REGION(us, eu, jp) eu
+#define SPYRO(name) spyro_eu_##name
+#include "scus94228/patches.h"
+#undef SPYRO
+#undef REGION
+
+#define REGION(us, eu, jp) jp
+#define SPYRO(name) spyro_jp_##name
+#include "scus94228/patches.h"
+#undef SPYRO
+#undef REGION
+
 /* The test lane's (tools/patch_manager): a patch of no game, with which
  * the lane's own programs see the console keep its time at every setting
  * (PATCH_MANAGER_STOCK_TIME) on an NTSC and on a PAL console. Its serials
@@ -2516,6 +2568,10 @@ static const patch_manager_patch_t lane_patches[] = {
 };
 
 static const patch_manager_game_t patch_manager_games[] = {
+   {"SCUS-94228", spyro_us_patches, COUNT(spyro_us_patches)},
+   {"SCES-01438", spyro_eu_patches, COUNT(spyro_eu_patches)},
+   {"SCPS-10083", spyro_jp_patches, COUNT(spyro_jp_patches)},
+   {"SCPS-10085", spyro_jp_patches, COUNT(spyro_jp_patches)},
    {"SCUS-94300", scus94300_patches, COUNT(scus94300_patches)},
    {"SCES-00001", sces00001_patches, COUNT(sces00001_patches)},
    {"SLPS-00001", slps00001_patches, COUNT(slps00001_patches)},
@@ -2572,6 +2628,7 @@ static uint32_t pm_widescreen_state;
 static unsigned pm_needs_mem;
 /* The game's console is a PAL one */
 static int pm_pal;
+static const spyro_layout_t *pm_spyro;
 /* For each patch of the game 1 + the value it is set to, 0 for off */
 static unsigned pm_selected[PATCH_MANAGER_MAX_PATCHES];
 /* The scale (Q16) a widescreen patch set to Auto takes, 0 for none */
@@ -2713,6 +2770,10 @@ void patch_manager_set_game(const patch_manager_game_t *game)
 
    pm_game = game;
    pm_base = game;
+   pm_spyro = !game ? NULL
+      : game->patches == spyro_us_patches ? &spyro_us_layout
+      : game->patches == spyro_eu_patches ? &spyro_eu_layout
+      : game->patches == spyro_jp_patches ? &spyro_jp_layout : NULL;
    memset(pm_group_marked, 0, sizeof(pm_group_marked));
    patch_manager_widescreen_scale = 0;
    patch_manager_widescreen_aspect = 0.0f;
@@ -2870,7 +2931,9 @@ static void pm_update_widescreen(void)
             || !v->param)
          continue;
       if ((pm_game->patches[i].flags & PATCH_MANAGER_WIDESCREEN_IN)
-            && pm_game->patches[i].state_address != pm_widescreen_state)
+            && (pm_game->patches[i].state_address
+               ? pm_game->patches[i].state_address != pm_widescreen_state
+               : !pm_in[i]))
          continue;
       patch_manager_widescreen_scale = v->param;
       /* the aspect exactly where it is one of the core's */
@@ -2935,6 +2998,10 @@ void patch_manager_select(unsigned patch, const char *value)
    if (value && (!(p->flags & PATCH_MANAGER_EXPANSION_RAM)
          || pm_ram_size >= 0x800000u))
    {
+      /* Accept either preview setting when supplied by the frontend. */
+      if (pm_spyro == &spyro_us_layout && p->values == spyro_geometry_values &&
+            (!strcmp(value, "internal") || !strcmp(value, "pgxp")))
+         value = "enabled";
       values = patch_manager_values(p, &n);
       for (i = 0; i < n; i++)
          if (!strcmp(values[i].value, value))
@@ -3172,6 +3239,11 @@ static uint32_t pm_read(const uint8_t *ram, uint32_t address)
       | ((uint32_t)p[3] << 24);
 }
 
+const patch_manager_crop_t *patch_manager_widescreen_crop(void)
+{
+   return patch_manager_widescreen_scale && pm_spyro ? &pm_spyro->crop : NULL;
+}
+
 int patch_manager_widescreen_project(void)
 {
    return patch_manager_widescreen_word && *patch_manager_widescreen_word;
@@ -3192,6 +3264,32 @@ static void pm_write(uint8_t *ram, uint32_t address, uint32_t value)
    p[1]       = (uint8_t)(value >> 8);
    p[2]       = (uint8_t)(value >> 16);
    p[3]       = (uint8_t)(value >> 24);
+}
+
+/* Spyro emits packets upwards and sprites downwards in each frame's
+ * arena. Charge only an actual winding change, once there is room for
+ * it. The budget belongs to the frame and survives a state load. */
+int patch_manager_take_winding(uint8_t *ram)
+{
+   uint32_t limit, cursor, sprites, budget;
+
+   if (!pm_spyro || !pm_value_in(0))
+      return 0;
+   limit = pm_read(ram, pm_spyro->limit);
+   if (limit != SPYRO_ARENA_FIRST + SPYRO_ARENA_SIZE &&
+         limit != SPYRO_ARENA_SECOND + SPYRO_ARENA_SIZE)
+      return 0;
+   cursor = pm_read(ram, pm_spyro->cursor);
+   sprites = pm_read(ram, pm_spyro->sprites);
+   if (cursor < limit - SPYRO_ARENA_SIZE || sprites > limit ||
+         sprites <= cursor || sprites - cursor < 0x4000u ||
+         pm_read(ram, pm_spyro->overflow))
+      return 0;
+   budget = pm_read(ram, SPYRO_WINDING_BUDGET);
+   if (!budget || budget > SPYRO_WINDING_MAX)
+      return 0;
+   pm_write(ram, SPYRO_WINDING_BUDGET, budget - 1);
+   return 1;
 }
 
 /* Is from in this version's code, its first stretch or its second */
@@ -3291,7 +3389,7 @@ static int pm_words_are(const uint8_t *ram, const patch_manager_patch_t *p,
        * version had no word of its own */
       else if (pm_is_old_value(p, writes[i].value, word))
          patched = 1;
-      else if (word != writes[i].original
+      else if (word != writes[i].original && !(p->flags & PATCH_MANAGER_EXACT_WORDS)
             && pm_is_old_constant(writes[i].value, writes[i].original,
                word))
          patched = 1;
@@ -3513,12 +3611,43 @@ static void pm_gone(uint8_t *ram, const patch_manager_patch_t *p,
    }
 }
 
+/* Check the shared entry before installing either dependent patch.
+ * An unrelated call cannot provide space for the additional packets. */
+static int pm_spyro_frame_ready(const uint8_t *ram)
+{
+   const patch_manager_write_t *call = &pm_spyro->frame;
+   uint32_t word = pm_read(ram, call->address);
+   return word == call->original || word == call->value
+      || pm_is_old_value(pm_game->patches, call->value, word);
+}
+
+/* One owner for the shared call, after both patches have settled.
+ * The hook selects storage for the next frame only. Existing packets
+ * and code can still be in use when the last option goes off. */
+static void pm_spyro_frame(uint8_t *ram,
+      void (*code_written)(uint32_t address, uint32_t words))
+{
+   const patch_manager_write_t *call = &pm_spyro->frame;
+   uint32_t word = pm_read(ram, call->address);
+   int on = pm_in[0] || pm_in[1];
+
+   if (on && !pm_in[0])
+   {
+      const patch_manager_group_t *frame = &pm_spyro->frame_code;
+      pm_group_code(ram, frame, code_written);
+      pm_free_add(frame->code_address, frame->code_words);
+   }
+   if (word != (on ? call->value : call->original))
+      pm_write_words(ram, call, 1, on, code_written);
+}
+
 int patch_manager_frame(uint8_t *ram,
       void (*code_written)(uint32_t address, uint32_t words))
 {
 
    unsigned i;
    int changed = 0;
+   int frame_ready, small_buffers = 0;
    uint32_t widescreen_state = 0;
 
    pm_free_n = 0;
@@ -3534,10 +3663,47 @@ int patch_manager_frame(uint8_t *ram,
             break;
       pm_game = g ? g : pm_base;
    }
+   frame_ready = !pm_spyro || pm_spyro_frame_ready(ram);
    for (i = 0; i < pm_game->num_patches && i < PATCH_MANAGER_MAX_PATCHES; i++)
    {
       const patch_manager_patch_t *p = &pm_game->patches[i];
       const patch_manager_value_t *v = pm_value(i);
+
+      if (!frame_ready && i < 2)
+         v = NULL;
+      if (pm_spyro && i == 1)
+      {
+         const patch_manager_write_t *alloc = &p->writes[0];
+         uint32_t word = pm_read(ram, alloc->address);
+         /* A replaced allocator can leave a previously installed
+          * camera behind. Release only the known camera hooks. */
+         if (word != alloc->original && word != alloc->value &&
+               pm_words_are(ram, p, p->writes + 1, p->num_writes - 1, PM_ANY))
+            pm_write_words(ram, p->writes + 1, p->num_writes - 1, 0, code_written);
+
+         /* Both the original cheat and the later preview passed the
+          * scale through k1. Recognize the pair with either allocation
+          * and leave any unrelated version of the game alone. */
+         if (pm_spyro == &spyro_us_layout &&
+               pm_words_are(ram, p, scus94228_old_camera,
+                  COUNT(scus94228_old_camera), PM_CURRENT)
+               && (pm_writes_are(ram, p, PM_ORIGINAL)
+                  || pm_writes_are(ram, p, PM_ANY)))
+            pm_write_words(ram, scus94228_old_camera,
+                  COUNT(scus94228_old_camera), 0, code_written);
+
+         /* A loaded 120% ending may still use the smaller buffers.
+          * Changing the allocation cannot resize them. Keep the native
+          * camera and aspect until the game replaces the buffers. */
+         if (v && pm_read(ram, pm_spyro->mode) == 14u
+               && pm_read(ram, pm_spyro->cutscene) == 3u
+               && pm_read(ram, pm_spyro->first_env + 0xf4) -
+               pm_read(ram, pm_spyro->first_env + 0x70) == pm_spyro->ending_bytes)
+         {
+            small_buffers = 1;
+            v = NULL;
+         }
+      }
 
       pm_gone(ram, p, code_written);
       if (!v)
@@ -3630,6 +3796,20 @@ int patch_manager_frame(uint8_t *ram,
             changed  = 1;
          }
       }
+   }
+   if (pm_spyro)
+   {
+      if (frame_ready)
+         pm_spyro_frame(ram, code_written);
+      /* Spyro has no GTE scale word. Its installed camera owns the
+       * frontend aspect, except for the small-buffer ending. */
+      if (small_buffers)
+      {
+         patch_manager_widescreen_scale  = 65536u;
+         patch_manager_widescreen_aspect = 4.0f / 3.0f;
+      }
+      else if (changed || (!pm_in[1] && patch_manager_widescreen_scale))
+         pm_update_widescreen();
    }
    if (widescreen_state != pm_widescreen_state)
    {

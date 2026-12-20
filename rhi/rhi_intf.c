@@ -1379,6 +1379,30 @@ uint32_t rhi_common_crop_window(int crop_overscan, int32_t x1, int32_t x2)
    return (uint32_t)start | ((uint32_t)width << 16);
 }
 
+/* The camera patch targets the active picture. Apply its framing to
+ * the renderer's working values, leaving the frontend options intact. */
+void rhi_common_patch_crop(int *overscan, int *offset, unsigned *crop,
+      int *first, int *last, int *first_pal, int *last_pal)
+{
+   const patch_manager_crop_t *frame = patch_manager_widescreen_crop();
+   if (frame)
+   {
+      *overscan = frame->overscan;
+      *offset   = 0;
+      *crop     = 0;
+      if (frame->pal)
+      {
+         *first_pal = frame->first;
+         *last_pal  = frame->last;
+      }
+      else
+      {
+         *first = frame->first;
+         *last  = frame->last;
+      }
+   }
+}
+
 float rhi_common_get_aspect_ratio(bool pal_content, int crop_overscan,
                                   int first_visible_scanline, int last_visible_scanline,
                                   int aspect_ratio_setting, bool vram_override, bool widescreen_override,

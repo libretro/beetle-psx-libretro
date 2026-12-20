@@ -1,6 +1,7 @@
 /* The harnesses link PGXP without libretro.c, which owns patch memory:
  * none here unless a check maps it (transport.c). */
 #include <boolean.h>
+#include "../../patch_manager/patch_manager.h"
 #include "../../mednafen/psx/psx_mem.h"
 
 uint32_t patch_manager_widescreen_scale;
@@ -11,3 +12,11 @@ MultiAccessSizeMem *PatchMem = NULL;
 
 /* Standalone GTE tests use the default non-HDR fog setting. */
 int psx_pgxp_fog;
+
+MultiAccessSizeMem *MainRAM = NULL;
+
+int patch_manager_take_winding(uint8_t *ram)
+{
+   (void)ram;
+   return 0;
+}

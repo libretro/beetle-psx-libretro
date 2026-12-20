@@ -225,6 +225,8 @@ double rhi_common_get_sample_rate(void);
 #define RHI_CROP_WIN_START(w) ((int32_t)((w) & 0xFFFFu))
 #define RHI_CROP_WIN_WIDTH(w) ((int32_t)((w) >> 16))
 uint32_t rhi_common_crop_window(int crop_overscan, int32_t x1, int32_t x2);
+void rhi_common_patch_crop(int *overscan, int *offset, unsigned *crop,
+      int *first, int *last, int *first_pal, int *last_pal);
 
 float rhi_common_get_aspect_ratio(bool pal_content, int crop_overscan,
                                   int first_visible_scanline, int last_visible_scanline,

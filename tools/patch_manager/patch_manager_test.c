@@ -178,9 +178,38 @@ static int was_written(uint32_t address)
    return (written[w >> 3] >> (w & 7)) & 1;
 }
 
+/* Geometry and widescreen share a call outside their private sites. */
+struct spyro_disc
+{
+   const char *serial;
+   uint32_t call, original, mode, movie, env, small;
+   int pal;
+};
+
+static const struct spyro_disc *spyro_frame_user(const patch_manager_patch_t *p)
+{
+   static const struct spyro_disc discs[] = {
+      {"SCUS-94228", 0x8001edd8u, 0x0c00cf14u, 0x757d8, 0x7566c, 0x76ee0, 0x13000, 0},
+      {"SCES-01438", 0x80023e10u, 0x0c00e3a7u, 0x7c0a4, 0x7bf34, 0x7d870, 0x14000, 1},
+      {"SCPS-10083", 0x8001db4cu, 0x0c00d10fu, 0x7f35c, 0x7f1c4, 0x80aa0, 0x12000, 0},
+      {"SCPS-10085", 0x8001db4cu, 0x0c00d10fu, 0x7f35c, 0x7f1c4, 0x80aa0, 0x12000, 0}
+   };
+   unsigned i;
+   for (i = 0; i < sizeof(discs) / sizeof(discs[0]); i++)
+   {
+      const patch_manager_game_t *game = patch_manager_find(discs[i].serial);
+      if (game && (p == &game->patches[0] || p == &game->patches[1]))
+         return &discs[i];
+   }
+   return NULL;
+}
+
 static void plant(uint8_t *ram, const patch_manager_patch_t *p)
 {
    unsigned i;
+   const struct spyro_disc *disc = spyro_frame_user(p);
+   if (disc)
+      wr32(ram, disc->call, disc->original);
    for (i = 0; i < p->num_writes; i++)
       wr32(ram, p->writes[i].address, p->writes[i].original);
 }
@@ -655,7 +684,373 @@ static void geometry_perspective_test(uint8_t *ram,
    frame(ram);
    off_again = !rd32(ram, geometry->param_address);
    check(off && on && off_again,
-         "Burning Road's whole faces follow the core's perspective");
+         "whole faces follow the core's perspective");
+   patch_manager_set_game(NULL);
+}
+
+static void spyro_region_test(uint8_t *ram, const patch_manager_game_t *game)
+{
+   const struct spyro_disc *d = spyro_frame_user(game->patches);
+   const patch_manager_patch_t *wide = &game->patches[1];
+   const patch_manager_crop_t *crop;
+
+   patch_manager_set_game(game);
+   patch_manager_set_pal(d->pal);
+   patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
+   memset(ram, 0, RAM_SIZE);
+   plant(ram, wide);
+   patch_manager_select(1, "16:9");
+   wr32(ram, d->call, 0);
+   frame(ram);
+   check(!patch_manager_widescreen_crop() && sites_are(ram, wide, 0),
+         "the crop waits for this disc's frame call");
+   wr32(ram, d->call, d->original);
+   frame(ram);
+   crop = patch_manager_widescreen_crop();
+   check(sites_are(ram, wide, 1) && crop && crop->pal == d->pal
+         && crop->overscan == (d->pal ? 2 : 1)
+         && crop->first == (d->pal ? 0 : 8) && crop->last == (d->pal ? 287 : 231),
+         "use the PAL display window or the NTSC active lines");
+
+   wr32(ram, d->mode, 14);
+   wr32(ram, d->movie, 3);
+   wr32(ram, d->env + 0x70, 0x801d0000u);
+   wr32(ram, d->env + 0xf4, 0x801d0000u + d->small);
+   frame(ram);
+   check(sites_are(ram, wide, 0) && patch_manager_widescreen_scale == 65536u,
+         "the ending's small buffers require the original camera");
+   wr32(ram, d->env + 0xf4, 0x801ec000u);
+   frame(ram);
+   check(sites_are(ram, wide, 1) && patch_manager_widescreen_scale == 49152u,
+         "the wide camera resumes with full buffers");
+   patch_manager_select(1, NULL);
+   frame(ram);
+   check(!patch_manager_widescreen_crop() && rd32(ram, d->call) == d->original,
+         "disabling widescreen restores the stock framing and frame call");
+   patch_manager_set_game(NULL);
+   patch_manager_set_pal(0);
+}
+
+static void spyro_widescreen_test(uint8_t *ram, const patch_manager_game_t *game)
+{
+   const patch_manager_patch_t *geo = &game->patches[0];
+   const patch_manager_patch_t *wide = &game->patches[1];
+
+   static const struct
+   {
+      const char *value;
+      uint32_t scale;
+      float aspect;
+   } cases[] = {
+      {"16:10", 54613u, 16.0f / 10.0f},
+      {"16:9",  49152u, 16.0f / 9.0f},
+      {"21:9",  36864u, 64.0f / 27.0f},
+      {"32:9",  24576u, 32.0f / 9.0f}
+   };
+   unsigned i;
+
+   check(wide->default_value && !strcmp(wide->default_value, "auto")
+         && !strcmp(wide->label, "Widescreen (Restart)")
+         && wide->num_values == 5,
+         "Spyro follows the widescreen hint by default");
+   patch_manager_set_game(game);
+   patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
+   memset(ram, 0, RAM_SIZE);
+   plant(ram, geo);
+   plant(ram, wide);
+   wr32(ram, 0x8001edd8u, 0x0c00cf14u);
+   patch_manager_select(1, "16:9");
+   check(!patch_manager_widescreen_scale && !patch_manager_widescreen_crop(),
+         "framing waits for the camera");
+   wr32(ram, 0x80033274u, 0x24040002u);
+   frame(ram);
+   check(!written_calls && !patch_manager_widescreen_scale
+         && !patch_manager_widescreen_aspect && !patch_manager_widescreen_crop(),
+         "an unknown allocation leaves the camera and framing alone");
+   plant(ram, wide);
+   frame(ram);
+   check(patch_manager_widescreen_scale == 49152u
+         && patch_manager_widescreen_aspect == 16.0f / 9.0f
+         && patch_manager_widescreen_crop()
+         && patch_manager_widescreen_crop()->first == 8,
+         "the installed camera fits the 224 active lines to 16:9");
+   check(rd32(ram, 0x80033274u) == 0x24040000u
+         && sites_are(ram, wide, 1) && sites_are(ram, geo, 0),
+         "widescreen alone reserves full ending buffers");
+   check(rd32(ram, 0x8001edd8u) == 0x0c205100u
+         && rd32(ram, geo->code_address) == geo->code[0]
+         && !patch_manager_geometry() && !patch_manager_take_winding(ram),
+         "widescreen alone uses larger buffers without changing PGXP");
+   wr32(ram, geo->code_address, 0);
+   frame(ram);
+   check(rd32(ram, geo->code_address) == geo->code[0],
+         "restore a cleared frame hook when only widescreen is on");
+   frame(ram);
+   check(!written_calls, "the shared hook stays in without rewrites");
+   wr32(ram, 0x8001edd8u, 0x0c204840u);
+   wr32(ram, 0x800757b0u, 0x801ab154u);
+   wr32(ram, 0x80075780u, 0x801bfbb0u);
+   frame(ram);
+   check(rd32(ram, 0x8001edd8u) == 0x0c205100u
+         && rd32(ram, 0x800757b0u) == 0x801ab154u
+         && rd32(ram, 0x80075780u) == 0x801bfbb0u,
+         "a preview state keeps its pending draw until the next frame");
+   wr32(ram, 0x8001edd8u, 0x0c012345u);
+   frame(ram);
+   check(rd32(ram, 0x8001edd8u) == 0x0c012345u && sites_are(ram, wide, 0)
+         && !patch_manager_widescreen_scale && !patch_manager_widescreen_crop()
+         && rd32(ram, 0x800757b0u) == 0x801ab154u
+         && rd32(ram, 0x80075780u) == 0x801bfbb0u,
+         "losing the shared call suspends the camera without moving live packets");
+   patch_manager_select(0, "enabled");
+   frame(ram);
+   check(!written_calls && sites_are(ram, wide, 0) && sites_are(ram, geo, 0),
+         "neither patch can expand a draw without the frame hook");
+   wr32(ram, 0x8001edd8u, 0x0c00cf14u);
+   frame(ram);
+   check(sites_are(ram, wide, 1) && sites_are(ram, geo, 1)
+         && patch_manager_widescreen_scale == 49152u,
+         "both patches resume with the shared call");
+   wr32(ram, 0x80033274u, 0x24040002u);
+   frame(ram);
+   check(rd32(ram, 0x80033274u) == 0x24040002u
+         && rd32(ram, 0x80033c8cu) == 0x0c005b2cu
+         && !patch_manager_widescreen_scale && !patch_manager_widescreen_crop()
+         && sites_are(ram, geo, 1),
+         "a replaced allocator releases only the camera and its framing");
+   patch_manager_select(0, NULL);
+   wr32(ram, 0x80033274u, 0x24040001u);
+   wr32(ram, 0x8001edd8u, 0x0c00cf14u);
+   frame(ram);
+   check(rd32(ram, 0x8001edd8u) == 0x0c205100u,
+         "a restored original call regains the shared hook");
+
+   /* A previous widescreen state has no sky visibility hooks. */
+   wr32(ram, 0x8004ecb8u, 0x4802d800u);
+   wr32(ram, 0x8004f0d4u, 0x4802d800u);
+   wr32(ram, 0x8004f57cu, 0x4802d800u);
+   frame(ram);
+   check(sites_are(ram, wide, 1) && sites_are(ram, geo, 0)
+         && (rd32(ram, 0x8004ecb8u) >> 26) == 2
+         && (rd32(ram, 0x8004f0d4u) >> 26) == 2
+         && (rd32(ram, 0x8004f57cu) >> 26) == 2,
+         "the wider sky follows the camera without geometry correction");
+
+   /* A restored camera-only version has no overlay entry or code. */
+   wr32(ram, 0x80016784u, 0x3c028007u);
+   wr32(ram, wide->code_address + 24u, 0);
+   frame(ram);
+   check(sites_are(ram, wide, 1) && code_is(ram, wide),
+         "the camera-only version gains the overlay hook and its code");
+   for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+   {
+      patch_manager_set_widescreen_hint(cases[i].scale);
+      patch_manager_select(1, "auto");
+      frame(ram);
+      check(rd32(ram, wide->param_address) == cases[i].scale
+            && patch_manager_widescreen_aspect == cases[i].aspect
+            && !patch_manager_widescreen_word,
+            "Auto scales the camera and leaves the GTE alone");
+      patch_manager_set_widescreen_hint(0);
+      patch_manager_select(1, "auto");
+      frame(ram);
+      check(!patch_manager_widescreen_scale && sites_are(ram, wide, 0)
+            && !patch_manager_widescreen_crop(),
+            "Auto restores the original picture without a hint");
+      patch_manager_select(1, cases[i].value);
+      frame(ram);
+      check(rd32(ram, wide->param_address) == cases[i].scale
+            && patch_manager_widescreen_aspect == cases[i].aspect
+            && patch_manager_widescreen_crop()
+            && patch_manager_widescreen_crop()->first == 8,
+            "an explicit camera scale works without a hint");
+   }
+   patch_manager_set_widescreen_hint(49152u);
+   patch_manager_select(1, "disabled");
+   frame(ram);
+   check(!patch_manager_widescreen_scale && sites_are(ram, wide, 0)
+         && rd32(ram, 0x8001edd8u) == 0x0c00cf14u,
+         "OFF wins over the hint and releases the frame hook");
+   wr32(ram, 0x8001eddcu, 0x241b0c00u);
+   wr32(ram, 0x80033c90u, 0xa7bb0010u);
+   frame(ram);
+   check(!rd32(ram, 0x8001eddcu) && rd32(ram, 0x80033c90u) == 0xa7b10010u
+         && sites_are(ram, wide, 0),
+         "OFF restores the earlier camera without the ending fix");
+   wr32(ram, 0x8001eddcu, 0x241b0c00u);
+   wr32(ram, 0x80033c90u, 0xa7bb0010u);
+   wr32(ram, 0x80033274u, 0x24040002u);
+   frame(ram);
+   check(!written_calls && rd32(ram, 0x80033c90u) == 0xa7bb0010u,
+         "an unknown allocator prevents camera migration");
+   wr32(ram, 0x80033274u, 0x24040000u);
+   patch_manager_select(1, "21:9");
+   frame(ram);
+   check(!rd32(ram, 0x8001eddcu) && rd32(ram, 0x80033c90u) == 0xa7b10010u
+         && sites_are(ram, wide, 1) && rd32(ram, wide->param_address) == 36864u,
+         "a 16:9 preview state uses the selected camera");
+   patch_manager_select(0, "enabled");
+   frame(ram);
+   check(sites_are(ram, wide, 1) && sites_are(ram, geo, 1),
+         "the camera works with the geometry hook");
+   patch_manager_select(0, NULL);
+   frame(ram);
+   check(rd32(ram, 0x8001edd8u) == 0x0c205100u
+         && !patch_manager_geometry() && sites_are(ram, geo, 0),
+         "turning geometry off preserves the widescreen buffers");
+   patch_manager_select(0, "enabled");
+   frame(ram);
+   patch_manager_select(1, NULL);
+   frame(ram);
+   check(!patch_manager_widescreen_crop() && !patch_manager_widescreen_scale
+         && sites_are(ram, wide, 0) && sites_are(ram, geo, 1),
+         "turning widescreen off preserves Geometry Correction");
+   patch_manager_select(0, NULL);
+   patch_manager_select(1, "16:9");
+   wr32(ram, 0x800757d8u, 14);
+   wr32(ram, 0x8007566cu, 3);
+   wr32(ram, 0x80076f50u, 0x801d37f8u);
+   wr32(ram, 0x80076fd4u, 0x801e67f8u);
+   frame(ram);
+   check(sites_are(ram, wide, 0) && patch_manager_widescreen_scale == 65536u
+         && patch_manager_widescreen_aspect == 4.0f / 3.0f
+         && rd32(ram, 0x8001edd8u) == 0x0c00cf14u,
+         "a loaded small buffer keeps the original camera and aspect");
+   wr32(ram, 0x80076fd4u, 0x801ef7f8u);
+   frame(ram);
+   check(sites_are(ram, wide, 1) && patch_manager_widescreen_scale == 49152u
+         && patch_manager_widescreen_aspect == 16.0f / 9.0f
+         && rd32(ram, 0x8001edd8u) == 0x0c205100u,
+         "wide again with full buffers");
+   patch_manager_set_game(NULL);
+   check(!patch_manager_widescreen_crop(), "unload clears the border");
+}
+
+/* Geometry Correction shares the frame hook with Widescreen. Only
+ * Geometry Correction changes terrain and spends the winding budget. */
+static void spyro_geometry_test(uint8_t *ram, const patch_manager_game_t *game)
+{
+   const patch_manager_patch_t *p = &game->patches[0];
+   uint32_t start = 0x80820000u;
+   uint32_t limit = start + 0x60000u;
+
+   check(game->num_patches == 2 && !strcmp(p->label, "Geometry Correction")
+         && !p->default_value && p->num_values == 1
+         && !strcmp(p->values[0].value, "enabled")
+         && !strcmp(p->values[0].label, "ON"),
+         "Spyro offers one Geometry Correction switch, off by default");
+   patch_manager_set_game(game);
+   patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
+   patch_manager_set_ram_size(0x200000u);
+   memset(ram, 0, RAM_SIZE);
+   memset(unit_pmem, 0, PATCH_MANAGER_MEM_SIZE);
+   plant(ram, p);
+   wr32(ram, 0x8001edd8u, 0x0c00cf14u);
+   wr32(ram, 0x800269ccu, 0x4a180001u);
+   wr32(ram, 0x80025b68u, 0x20210310u);
+   frame(ram);
+   check(!written_calls && rd32(ram, 0x80025b68u) == 0x20210310u,
+         "off leaves an unrelated terrain immediate alone");
+   patch_manager_select(0, "enabled");
+   frame(ram);
+   check(!written_calls && rd32(ram, 0x80025b68u) == 0x20210310u,
+         "geometry waits for the exact terrain instructions");
+   wr32(ram, 0x80025b68u, 0x20210100u);
+   patch_manager_select(0, "internal");
+   check(patch_manager_geometry() == PATCH_MANAGER_GEOMETRY_TRACKED,
+         "the Internal preview selects the complete patch");
+   patch_manager_select(0, "pgxp");
+   check(patch_manager_geometry() == PATCH_MANAGER_GEOMETRY_TRACKED,
+         "the PGXP preview selects the complete patch");
+   patch_manager_select(0, "unknown");
+   check(!patch_manager_geometry(), "an unknown value is off");
+   patch_manager_select(0, "enabled");
+   patch_manager_set_memory(NULL, 0);
+   frame(ram);
+   check(!patch_manager_geometry() && sites_are(ram, p, 0),
+         "no geometry option takes effect without patch memory");
+   patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
+   frame(ram);
+   check(patch_manager_geometry() == PATCH_MANAGER_GEOMETRY_TRACKED &&
+         sites_are(ram, p, 1) && rd32(ram, 0x8001edd8u) == 0x0c205100u,
+         "restoring patch memory activates the selection");
+   check(rd32(ram, 0x80025b68u) == 0x20210300u &&
+         rd32(ram, 0x80026224u) == 0x2273ffa0u,
+         "both terrain tests use the wider overlap");
+   check(rd32(ram, 0x80026a84u) == PATCH_MANAGER_RTPS_X16 &&
+         rd32(ram, 0x800269ccu) == 0x4a180001u &&
+         rd32(ram, 0x80028d34u) != 0x18200044u,
+         "only the repeated projection gets the depth tag");
+
+   /* A state with the sky clipper can still use the original draw order. */
+   wr32(ram, 0x80051634u, 0x28620100u);
+   frame(ram);
+   check(sites_are(ram, p, 1) && (rd32(ram, 0x80051634u) >> 26) == 2,
+         "restore portal ordering alongside the sky clipper");
+
+   /* A save can be executing the previous frame or split hook. */
+   wr32(ram, 0x80812400u, 0x3c088006u);
+   wr32(ram, 0x8001edd8u, 0x0c204900u);
+   wr32(ram, 0x80026d34u, 0x08204915u);
+   wr32(ram, 0x8004ff2cu, 0x02649820u);
+   frame(ram);
+   check(sites_are(ram, p, 1) && rd32(ram, 0x8001edd8u) == 0x0c205100u
+         && rd32(ram, 0x80812400u) == 0x3c088006u
+         && (rd32(ram, 0x8004ff2cu) >> 26) == 2,
+         "update the portal and old hooks without overwriting a saved frame");
+
+   wr32(ram, 0x80812800u, 0x3c088007u);
+   wr32(ram, 0x8001edd8u, 0x0c204a00u);
+   wr32(ram, 0x8004ff2cu, 0x08204ae8u);
+   wr32(ram, 0x8004fe4cu, 0x000319c0u);
+   wr32(ram, 0x8004fe50u, 0x20630040u);
+   frame(ram);
+   check(sites_are(ram, p, 1) && rd32(ram, 0x8001edd8u) == 0x0c205100u
+         && rd32(ram, 0x80812800u) == 0x3c088007u,
+         "restore the solid-only portal version without losing an active draw");
+
+   wr32(ram, p->state_address, 2);
+   wr32(ram, 0x800757b0u, start);
+   wr32(ram, 0x80075710u, limit);
+   wr32(ram, 0x80075780u, 0x801a3bb0u);
+   check(!patch_manager_take_winding(ram), "wait for the relocated frame");
+   wr32(ram, 0x80075780u, limit);
+   check(patch_manager_take_winding(ram) && rd32(ram, p->state_address) == 1,
+         "one correction spends one decision");
+   patch_manager_set_ram_size(0x800000u);
+   wr32(ram, 0x800757b0u, 0x80400000u);
+   wr32(ram, 0x80075710u, 0x80460000u);
+   wr32(ram, 0x80075780u, 0x80460000u);
+   check(!patch_manager_take_winding(ram),
+         "wait for an old expanded RAM draw to finish");
+   wr32(ram, 0x800757b0u, start);
+   wr32(ram, 0x80075710u, limit);
+   wr32(ram, 0x80075780u, limit);
+   wr32(ram, 0x800758b0u, 1);
+   check(!patch_manager_take_winding(ram), "stop after an arena overflow");
+   wr32(ram, 0x800758b0u, 0);
+   wr32(ram, 0x80075710u, start + 0x3fffu);
+   check(!patch_manager_take_winding(ram) && rd32(ram, p->state_address) == 1,
+         "leave sprite records their space without spending the budget");
+   wr32(ram, 0x80075710u, start + 0x4000u);
+   check(patch_manager_take_winding(ram) && !patch_manager_take_winding(ram),
+         "use the last decision at the exact margin, then stop");
+   wr32(ram, p->state_address, 1);
+   patch_manager_set_memory(NULL, 0);
+   check(!patch_manager_geometry() && !patch_manager_take_winding(ram),
+         "losing patch memory suspends winding immediately");
+   patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
+   frame(ram);
+   check(patch_manager_take_winding(ram), "the restored frame keeps its budget");
+
+   wr32(ram, p->state_address, 1);
+   patch_manager_select(0, "disabled");
+   frame(ram);
+   check(!patch_manager_geometry() && !patch_manager_take_winding(ram) &&
+         sites_are(ram, p, 0) && rd32(ram, 0x800757b0u) == start &&
+         rd32(ram, 0x8004ff2cu) == 0x02649820u,
+         "off restores all instructions and leaves the current arena alone");
+   patch_manager_set_ram_size(0x200000u);
    patch_manager_set_game(NULL);
 }
 
@@ -969,6 +1364,14 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
    with_image_read_test(game);
    patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
    check(!patch_manager_find("XXXX-00000"), "an unknown serial has no patches");
+   if (spyro_frame_user(game->patches))
+      spyro_region_test(ram, game);
+   if (!strcmp(serial, "SCUS-94228"))
+   {
+      spyro_geometry_test(ram, game);
+      spyro_widescreen_test(ram, game);
+      geometry_perspective_test(ram, game);
+   }
    if (!strcmp(serial, "SLUS-00324") || !strcmp(serial, "SLES-00345")
          || !strcmp(serial, "SLPS-00518"))
    {
@@ -1046,7 +1449,7 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
             && (p->num_writes || p->num_shared || p->num_groups
                || p->values[0].geometry || acted_on),
             "a patch has values and a behavior");
-      if (p->flags & PATCH_MANAGER_WIDESCREEN)
+      if ((p->flags & PATCH_MANAGER_WIDESCREEN) && p->state_address)
       {
          /* the first value that is an aspect (Auto, a value of no scale
           * of its own, comes first) */
@@ -1148,6 +1551,7 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
       /* Geometry Correction: the setting is the game's, and off is none */
       if (p->values[0].geometry)
       {
+         patch_manager_set_game(game);
          for (i = 0; i < p->num_values; i++)
          {
             patch_manager_select(n, p->values[i].value);
@@ -1222,7 +1626,7 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
                "a write is a word of the console's memory");
          check(p->writes[i].value != p->writes[i].original,
                "a write changes its word");
-         check(a < p->state_address
+         check(a < (p->state_address ? p->state_address : p->param_address)
                || a >= p->code_address + 4 * p->code_words,
                "a write is outside the patch's own code");
          check(a < p->code2_address
@@ -1239,7 +1643,8 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
          check(in_memory(p->code_address, 4 * p->code_words),
                "the code is in the console's memory or patch memory");
          check(!in_pmem(p->code_address, 4)
-               || in_pmem(p->state_address, 4 * p->state_words),
+               || (in_pmem(p->param_address, 4) && (!p->state_address
+                  ? !p->state_words : in_pmem(p->state_address, 4 * p->state_words))),
                "code in patch memory keeps its state there too");
          check(p->param_address >= p->state_address
                && p->param_address < p->code_address,
@@ -1329,7 +1734,9 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
                   for (i = 0; i < p->num_writes; i++)
                      if ((p->writes[i].address & (RAM_SIZE - 4)) == a)
                         break;
-                  check(i < p->num_writes,
+                  check(i < p->num_writes || (spyro_frame_user(p)
+                           && a == (spyro_frame_user(p)->call & (RAM_SIZE - 4))
+                           && rd32(ram, a) == 0x0c205100u),
                         "a patch in patch memory writes the game's memory"
                         " at its words alone");
                }
@@ -1360,7 +1767,8 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
 
 
          /* again: nothing more */
-         wr32(ram, p->state_address + 4 * (p->state_words - 1), 0x55u);
+         if (p->state_words)
+            wr32(ram, p->state_address + 4 * (p->state_words - 1), 0x55u);
          frame(ram);
          check(!written_calls, "a patch that is in is not written again");
          check(!p->state_words || rd32(ram, p->state_address
@@ -1463,7 +1871,7 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
                   == (p->writes[i].original & 0xFFFF0000u)
                   && p->writes[i].value != p->writes[i].original)
                break;
-         if (i < p->num_writes)
+         if (i < p->num_writes && !(p->flags & PATCH_MANAGER_EXACT_WORDS))
          {
             const uint32_t old = (p->writes[i].value & 0xFFFF0000u)
                | ((p->writes[i].value + 0x10u) & 0xFFFFu);
@@ -1992,6 +2400,8 @@ static bool opt_updated;
 static int saw_category;
 static int saw_option;
 static double fps_now;
+static float aspect_now;
+static unsigned video_height;
 static double sample_rate_now;
 static unsigned long audio_frames;
 /* The CPU clock option's value, NULL for none */
@@ -2060,7 +2470,26 @@ static void scan_options(const struct retro_core_options_v2 *o)
    for (d = o->definitions; d && d->key; d++)
       if (opt_key && !strcmp(d->key, opt_key) && d->category_key
             && !strcmp(d->category_key, "patch_manager"))
+      {
          saw_option = 1;
+         if (opt_game && spyro_frame_user(opt_game->patches))
+         {
+            const patch_manager_patch_t *p = patch_named(opt_game, d->key);
+            unsigned j;
+            check(p != NULL, "the Spyro option belongs to this game");
+            if (!p)
+               continue;
+            check(d->values[0].value && !strcmp(d->values[0].value, "disabled")
+                  && d->values[0].label && !strcmp(d->values[0].label, "OFF"),
+                  "Spyro offers OFF first");
+            for (j = 0; j < p->num_values; j++)
+               check(d->values[j + 1].value && d->values[j + 1].label
+                     && !strcmp(d->values[j + 1].value, p->values[j].value)
+                     && !strcmp(d->values[j + 1].label, p->values[j].label),
+                     "the frontend offers each Spyro setting");
+            check(!d->values[j + 1].value, "no extra Spyro settings");
+         }
+      }
 }
 
 /* the turns the core says it passed, as a game is unloaded */
@@ -2160,11 +2589,13 @@ static bool RETRO_CALLCONV host_env(unsigned cmd, void *data)
          opt_updated   = false;
          return true;
       case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO:
+         aspect_now = ((const struct retro_system_av_info *)data)->geometry.aspect_ratio;
          fps_now = ((const struct retro_system_av_info *)data)->timing.fps;
          sample_rate_now =
             ((const struct retro_system_av_info *)data)->timing.sample_rate;
          return true;
       case RETRO_ENVIRONMENT_SET_GEOMETRY:
+         aspect_now = ((const struct retro_game_geometry *)data)->aspect_ratio;
          return true;
       case RETRO_ENVIRONMENT_GET_CAN_DUPE:
          *(bool *)data = can_dupe != 0;
@@ -2186,6 +2617,7 @@ static bool RETRO_CALLCONV host_env(unsigned cmd, void *data)
 static void RETRO_CALLCONV host_video(const void *d, unsigned w, unsigned h,
       size_t p)
 {
+   video_height = h;
    pic_colour = PIC_NONE;
    pic_pixels = 0;
    pic_hash   = 0;
@@ -2298,6 +2730,7 @@ static int load(struct core *c, const char *cue)
       return 0;
    }
    c->get_system_av_info(&av);
+   aspect_now      = av.geometry.aspect_ratio;
    fps_now         = av.timing.fps;
    sample_rate_now = av.timing.sample_rate;
    return 1;
@@ -2583,6 +3016,9 @@ static int core_test(const char *core_path, const char *serial)
          uint8_t *ram;
          unsigned i;
 
+         int spyro_wide = spyro_frame_user(p)
+            && (p->flags & PATCH_MANAGER_WIDESCREEN);
+
          opt_value = val->value;
          /* a patch that keeps what it needs past 2 MiB goes in only on a
           * console with 8 MiB (on 2 MiB it stays out: unit) */
@@ -2612,8 +3048,7 @@ static int core_test(const char *core_path, const char *serial)
             printf("FAIL: the core gives no memory\n");
             return 1;
          }
-         for (i = 0; i < p->num_writes; i++)
-            wr32(ram, p->writes[i].address, p->writes[i].original);
+         plant(ram, p);
          /* the program started */
          set_ready(ram, &p->ready, 1);
          c.run();
@@ -2637,6 +3072,12 @@ static int core_test(const char *core_path, const char *serial)
          c.run();
          check(about(fps_now, want_fps),
                "the frame rate is the setting's once the patch is in");
+         /* The idle ROM never programs GP1 display ranges. The PAL
+          * patch therefore sees the reset window, not Spyro's 256 lines. */
+         if (spyro_wide)
+            check(about(aspect_now, 4.0 * 65536.0 / (3.0 * unit_param(p, val)))
+                  && video_height == (spyro_frame_user(p)->pal ? 288 : 224),
+                  "Spyro presents the active picture at the selected aspect");
          check(about(sound_rate(&c, 120), 44100.0),
                "a frame's sound is a frame's at that rate");
 
@@ -2648,6 +3089,9 @@ static int core_test(const char *core_path, const char *serial)
          check(sites_are(ram, p, 0),
                "the game's words are back within a frame of off");
          check(about(fps_now, base_fps), "the frame rate is the console's again");
+         if (spyro_wide)
+            check(aspect_now != 16.0f / 9.0f && video_height == 240,
+                  "Spyro restores the original picture on disable");
          check(about(sound_rate(&c, 120), 44100.0),
                "a frame's sound is a frame's at the console's rate");
 

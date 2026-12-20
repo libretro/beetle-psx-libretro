@@ -234,6 +234,18 @@ RETRO_BEGIN_DECLS
 #define PATCH_MANAGER_CHAIN_MARK  4u
 #define PATCH_MANAGER_CHAIN_HEADS 5u
 
+/* NCLIP's unused bits let an opted-in game patch name the original
+ * rendering instructions that may recover winding from PGXP. Bits 8..10
+ * identify the emitter; the hardware function and timing remain NCLIP's. */
+#define PATCH_MANAGER_NCLIP_WORD 0x4b400046u
+#define PATCH_MANAGER_NCLIP_EMITTER_MASK 0x700u
+
+/* RTPS with unused bit 6 set. The input is in sixteenth units. */
+#define PATCH_MANAGER_RTPS_X16 0x4a180041u
+
+/* Reserve a winding correction only if the active patch has space. */
+int patch_manager_take_winding(uint8_t *ram);
+
 /* Patch memory: 1 MiB the core maps at physical 0x00800000 (0x80800000
  * cached, 0xA0800000 uncached), just past the mirrors of the console's
  * 2 MiB, while a game with patches is loaded. The game's code does not
@@ -310,6 +322,9 @@ typedef struct patch_manager_value
  * GPU's picture by picture (PGXP_MODE_PATCH) */
 #define PATCH_MANAGER_GEOMETRY_PGXP     1u
 #define PATCH_MANAGER_GEOMETRY_INTERNAL 2u
+/* Track packed corners through CPU copies and correct winding only at
+ * the game's marked drawing instructions. */
+#define PATCH_MANAGER_GEOMETRY_TRACKED  3u
 
 /* patch_manager_patch_t.flags */
 /* The game keeps the console's own time at every setting: its vertical
@@ -347,6 +362,9 @@ typedef struct patch_manager_value
  * while the patch is in, for a disc of more than one game where only one
  * of them has the patch (the others and the disc's menu keep 4:3) */
 #define PATCH_MANAGER_WIDESCREEN_IN 2048u
+/* Accept only the listed instructions. Other immediates at these sites
+ * are not earlier settings of the patch. */
+#define PATCH_MANAGER_EXACT_WORDS 4096u
 /* The patch is an FPS unlock: the Unlocked FPS Type option applies to it
  * (patch_manager_set_fps_type) */
 #define PATCH_MANAGER_FPS_TYPE 32u
@@ -584,6 +602,14 @@ int patch_manager_widescreen_project(void);
 void patch_manager_set_widescreen_hint(uint32_t scale);
 /* The loaded game has a widescreen patch (PATCH_MANAGER_WIDESCREEN) */
 int patch_manager_has_widescreen(void);
+/* The active camera's scanout. NULL restores the frontend settings.
+ * Smart overscan follows the programmed window, static uses scanlines
+ * relative to the full output of the console. */
+typedef struct patch_manager_crop
+{
+   int pal, overscan, first, last;
+} patch_manager_crop_t;
+const patch_manager_crop_t *patch_manager_widescreen_crop(void);
 
 /* Vertical blanks a second the patches turned on and in the game's memory
  * run the console at, where its own rate is console */

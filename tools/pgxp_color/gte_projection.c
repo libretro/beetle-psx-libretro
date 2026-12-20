@@ -7,6 +7,7 @@
 
 #include <libretro.h>
 #include "../../mednafen/psx/gte.h"
+#include "../../patch_manager/patch_manager.h"
 #include "../../pgxp/pgxp_gpu.h"
 #include "../../pgxp/pgxp_gte.h"
 #include "../../pgxp/pgxp_main.h"
@@ -441,6 +442,21 @@ static int precise_projection(void)
    return !v.valid_w || v.x != 5.f || v.w != 256.f;
 }
 
+/* The tag affects the depth of a repeated projection only while the
+ * patch is supplying precise coordinates. */
+static int repeated_projection(void)
+{
+   uint32_t plain, tagged;
+   OGLVertex a = project(0x01, PGXP_PRECISE_PROJECTION, &plain);
+   OGLVertex b = project(PATCH_MANAGER_RTPS_X16, PGXP_PRECISE_PROJECTION, &tagged);
+   if (plain != tagged || !a.valid_w || !b.valid_w ||
+       a.x != b.x || a.y != b.y || a.w != b.w * 16.f)
+      return 1;
+   a = project(0x01, 0, &plain);
+   b = project(PATCH_MANAGER_RTPS_X16, 0, &tagged);
+   return plain != tagged || a.x != b.x || a.y != b.y || a.w != b.w;
+}
+
 int main(void)
 {
    static const uint32_t operations[] = {0x01, 0x30};
@@ -463,6 +479,11 @@ int main(void)
                (unsigned)operations[i]);
          failed = 1;
       }
+   }
+   if (repeated_projection())
+   {
+      fprintf(stderr, "repeated projection failed\n");
+      failed = 1;
    }
    if (precise_projection())
    {
