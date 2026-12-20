@@ -740,7 +740,18 @@ void ValidateAndCopyMem16(PGXP_value* dest, uint32_t addr, uint32_t value, int s
 		}
 		*dest = *pMem;
 
-		/* if high word then shift */
+		/* A load of the stored half recovers its own depth. A load of
+		 * the opposite half must not inherit that projection. */
+		if (dest->flags & PGXP_HALF_DEPTH)
+		{
+			if (dest->flags & ((addr & 2) ? PGXP_HALF_Y : PGXP_HALF_X))
+				dest->flags |= VALID_2;
+			else
+			{
+				dest->count = 0;
+				dest->z = 0.f;
+			}
+		}
 		dest->flags &= ~PGXP_VALUE_TAGS;
 		if ((addr % 4) == 2)
 		{
@@ -773,14 +784,7 @@ void WriteMem(PGXP_value* value, uint32_t addr)
 
 void WriteMem16(PGXP_value* src, uint32_t addr)
 {
-	PGXP_value* dest = NULL;
-	uint32_t paddr = pgxp_mem_convert_address(addr);
-
-	if (paddr < InvalidAddress)
-	{
-		/* Materialize both halves before preserving the untouched half. */
-		dest = PtrFromPacked(paddr);
-	}
+	PGXP_value* dest = PGXP_GetMemForWrite(addr);
 
 	if (dest)
 	{
@@ -792,6 +796,8 @@ void WriteMem16(PGXP_value* src, uint32_t addr)
 		 * defined behaviour, and the compiler optimises it identically
 		 * on every backend we ship. */
 		psx_value pVal;
+		uint32_t other = (addr & 2) ? PGXP_HALF_X : PGXP_HALF_Y;
+		uint32_t previous = dest->flags;
 		pVal.d = dest->value;
 
 		/* determine if high or low word */
@@ -811,17 +817,28 @@ void WriteMem16(PGXP_value* src, uint32_t addr)
 		}
 
 		dest->value = pVal.d;
-		dest->flags &= ~PGXP_VALUE_TAGS;
 
-		/* overwrite z/w if valid */
-		if (src->compFlags[2] == VALID)
+		/* Keep a candidate in the word itself so interleaved stores
+		 * and saved memory carry it with the coordinate. Publish the
+		 * depth only when both halves came from the same projection. */
+		dest->flags &= VALID_01;
+		dest->gFlags = 0;
+		if ((src->flags & (VALID_0 | VALID_2 | PGXP_COLOR | PGXP_DEPTH_TAGS))
+				== (VALID_0 | VALID_2) && src->count)
 		{
+			if ((previous & (VALID_2 | other)) && !(previous & PGXP_COLOR) &&
+			    (dest->flags & VALID_01) == VALID_01 &&
+			    dest->count == src->count && dest->z == src->z)
+				dest->flags |= VALID_2;
+			else
+				dest->flags |= (addr & 2) ? PGXP_HALF_Y : PGXP_HALF_X;
 			dest->z = src->z;
-			dest->compFlags[2] = src->compFlags[2];
+			dest->count = src->count;
 		}
-
-
-		/*dest->valid = dest->valid && src->valid; */
-		dest->gFlags |= src->gFlags;				/* inherit flags from both values (?) */
+		else
+		{
+			dest->z = 0.f;
+			dest->count = 0;
+		}
 	}
 }
