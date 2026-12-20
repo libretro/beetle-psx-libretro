@@ -355,6 +355,10 @@ static int32_t LR_NAME(lightrec_plugin_execute)(PS_CPU *self, int32_t timestamp)
           )
          PC = CPU_Exception(EXCEPTION_INT, PC, PC, 0);
 
+#if LR_FREE
+      if (MDFN_UNLIKELY(PC - cpu_poll.first < cpu_poll.span) && !Halted)
+         timestamp = lightrec_poll_vsync(PC, timestamp);
+#endif
       lightrec_reset_cycle_count(lightrec_state, timestamp);
 
       if (Halted)

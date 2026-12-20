@@ -11,24 +11,23 @@
 #define CO_INFO_WAITS(numbers) \
    "Skips the game's busy wait for the next picture: after drawing, the " \
    "game's library spins in a loop that only reads a counter until the " \
-   "vertical blank changes it. The interpreter passes those turns at " \
-   "once instead of running each one. Pictures, sound, timing and " \
-   "savestates are exactly as without it. " numbers " Interpreter only: " \
-   "the dynamic recompiler runs the loop as ever."
+   "vertical blank changes it. The interpreter and the dynamic " \
+   "recompiler can both skip repeated turns of the VSync loop. " \
+   numbers
 #define RR_CO_INFO CO_INFO_WAITS( \
-   "Emulation work saved: about 10% in a race, 12% in the loading game, " \
+   "Interpreter work saved: about 10% in a race, 12% in the loading game, " \
    "27% in the menus.")
 #define CO_INFO_SCUS94301 CO_INFO_WAITS( \
-   "Emulation work saved: about 27% in a race, 46% in the menus; none " \
+   "Interpreter work saved: about 27% in a race, 46% in the menus; none " \
    "while a race loads, where the game does not wait.")
 #define CO_INFO_BURNING_ROAD CO_INFO_WAITS( \
    "The saving is in the menus; races wait on a timer instead.")
 /* (its numbers the host's time over 600 frames of each scene) */
 #define CO_INFO_SCUS94163 CO_INFO_WAITS( \
-   "Emulation work saved: about 14% in the field, 18% in a battle, 15% " \
+   "Interpreter work saved: about 14% in the field, 18% in a battle, 15% " \
    "on the world map.")
 #define CO_INFO_SLUS00214 CO_INFO_WAITS( \
-   "Emulation work saved: about 9% in a race, 12% in the loading game, " \
+   "Interpreter work saved: about 9% in a race, 12% in the loading game, " \
    "20% on the title screen.")
 
 /* jal to an address in the game's segment */

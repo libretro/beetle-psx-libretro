@@ -179,7 +179,7 @@ static CPU_CP0          *cpu_CP0p = &cpu_CP0;
  * saves.
  *
  * None of this is state: it is dropped at the end of each run and found
- * again, and the dynarec has no part in it. */
+ * again. Lightrec checks the library VSync loop separately. */
 
 #define POLL_TRACE_MAX 96
 #define POLL_MEM_MAX   12
@@ -1726,11 +1726,33 @@ static void NO_INLINE poll_fail(void)
    }
 }
 
+/* A game may have replaced a listed routine with another overlay. */
+static bool poll_words_match(const patch_manager_loop_t *loop)
+{
+   uint32_t offset = loop->head - 0x80000000u;
+   const uint8_t *p;
+#ifdef MSB_FIRST
+   unsigned i;
+#endif
+   if ((offset & 3) || offset >= 0x200000u ||
+         loop->num_words > (0x200000u - offset) / 4)
+      return false;
+   p = MainRAM->data8 + offset;
+#ifdef MSB_FIRST
+   for (i = 0; i < loop->num_words; i++)
+      if (poll_rd32(p + 4 * i) != loop->words[i])
+         return false;
+   return true;
+#else
+   return !memcmp(p, loop->words, loop->num_words * 4);
+#endif
+}
+
 /* Called as each slice of the interpreter begins: is the processor in a
  * listed loop, with the loop's words there? */
 static void POLL_COLD CPU_PollArm(uint32_t pc)
 {
-   unsigned i, j;
+   unsigned i;
 
    /* not in a patch's own code or a free section, which take no time */
    if (cpu_free_on || cpu_free_section)
@@ -1743,18 +1765,7 @@ static void POLL_COLD CPU_PollArm(uint32_t pc)
    for (i = 0; i < cpu_poll.num; i++)
    {
       const patch_manager_loop_t *l = &cpu_poll.loops[i];
-      const uint8_t *p;
-
-      if (pc - l->head >= 4 * l->num_words)
-         continue;
-      if ((l->head >> 29) != 4 || (l->head & 0x1FFFFFFF) + 4 * l->num_words
-            > 0x00200000)
-         continue;
-      p = MainRAM->data8 + (l->head & 0x1FFFFC);
-      for (j = 0; j < l->num_words; j++)
-         if (poll_rd32(p + 4 * j) != l->words[j])
-            break;
-      if (j < l->num_words)
+      if (pc - l->head >= 4 * l->num_words || !poll_words_match(l))
          continue;
       if (cpu_poll.cur != l || cpu_poll.phase != 4)
          cpu_poll.phase = 0;
@@ -2954,6 +2965,66 @@ static struct lightrec_mem_map_ops pgxp_nonhw_regs_ops = {
 	.lwu = pgxp_nonhw_read_word_unsigned,
 	.swu = pgxp_nonhw_write_word_unsigned,
 };
+
+/* libetc VSync: a countdown in the stack frame, then a signed test of
+ * the vertical blank counter. Only these two branches can repeat. The
+ * interpreter can discover other loops one instruction at a time. Here
+ * we must know the entire path before skipping a compiled turn. */
+static int32_t lightrec_poll_vsync(uint32_t pc, int32_t timestamp)
+{
+   const uint32_t *regs = lightrec_regs->gpr;
+   const patch_manager_loop_t *loop;
+   const uint32_t *w;
+   uint32_t count, slot, left, turns, cycles;
+   uint8_t *ram = MainRAM->data8;
+   unsigned i;
+
+   /* At either branch target, a turn takes four memory accesses and
+    * ten other instructions. Leave a full turn to Lightrec for the
+    * register writes and the store before the next event. */
+   cycles = psx_dynarec_op_cycles == 1 ? 18 : 28;
+   if (next_event_ts <= timestamp ||
+         (uint32_t)next_event_ts - (uint32_t)timestamp < 2 * cycles)
+      return timestamp;
+   for (i = 0; i < cpu_poll.num; i++)
+      if (pc == cpu_poll.loops[i].head || pc == cpu_poll.loops[i].head + 19 * 4)
+         break;
+   if (i == cpu_poll.num || cpu_free_section || cpu_keep || cpu_is_free(pc)
+         || (CP0.SR & 0x10000) || next_interpreter > 0
+         || psx_dynarec != DYNAREC_EXECUTE || regs[3] != 0xFFFFFFFFu)
+      return timestamp;
+
+   loop = &cpu_poll.loops[i];
+   w = loop->words;
+   if (loop->num_words != 25 || !poll_words_match(loop)
+         || w[0] != 0x8FA20010u || w[1] || w[2] != 0x2442FFFFu
+         || w[3] != 0xAFA20010u || w[4] != w[0] || w[5]
+         || w[6] != 0x1443000Cu || w[7] || w[19] >> 16 != 0x3C02u
+         || w[20] >> 16 != 0x8C42u || w[21] || w[22] != 0x0044102Au
+         || w[23] != 0x1440FFE8u || w[24])
+      return timestamp;
+
+   count = (w[19] << 16) + (int16_t)w[20];
+   slot = regs[29] + 16;
+   if (slot - 0x80000000u >= 0x200000u || count - 0x80000000u >= 0x200000u
+         || ((slot | count) & 3) || count == slot
+         || slot - loop->head < 4 * loop->num_words
+         || lightrec_store_hits_code(lightrec_state, slot)
+         || (int32_t)poll_rd32(ram + (count & 0x1FFFFFu)) >= (int32_t)regs[4])
+      return timestamp;
+
+   /* The normal code must also see the first decrement to -1. */
+   turns = ((uint32_t)next_event_ts - (uint32_t)timestamp) / cycles - 1;
+   left = poll_rd32(ram + (slot & 0x1FFFFFu));
+   if (turns > left)
+      turns = left;
+   if (!turns)
+      return timestamp;
+   poll_wr32(ram + (slot & 0x1FFFFFu), left - turns);
+   cpu_poll.turns_passed += turns;
+   cpu_poll.passes++;
+   return timestamp + (int32_t)(turns * cycles);
+}
 
 /* The console's own: the time is the dynarec's count */
 #define LR_NAME(n) n

@@ -52,11 +52,11 @@
  *      the count and waits that end by the give-up, some within a few
  *      turns, with a timer's interrupt coming in between. The same run is
  *      made with the patch that lists the loop off, where every turn is
- *      run, and on, where the interpreter passes turns: what the program
+ *      run, and on, where the CPU passes turns: what the program
  *      leaves as each wait ends (the three root counters, the turns left,
  *      the count, the interrupts taken), the console's memory and the
  *      savestate at the end are the same byte for byte, and turns were
- *      passed. With lightrec, which runs the loop as ever, none are.
+ *      passed on the interpreter and with compiled Lightrec blocks.
  *
  * Runs in the current directory: it writes the disc images and that BIOS
  * image there. */
@@ -3193,11 +3193,10 @@ static int wait_test(const char *core_path, const char *serial,
          && !memcmp(off.state, on.state, on.state_size),
          "and so is all of its state: the savestate, byte for byte");
    check(!off.passed, "no turn is passed with the patch off");
-   if (!strcmp(dynarec, "disabled"))
-      check(on.passed > 1000,
-            "the interpreter passes turns with the patch on");
+   if (!strcmp(dynarec, "run_interpreter"))
+      check(!on.passed, "the Lightrec interpreter runs every turn");
    else
-      check(!on.passed, "the dynarec runs every turn");
+      check(on.passed > 1000, "the CPU passes VSync turns with the patch on");
    printf("wait %s %s: %u waits ended by the count, %u given up, %lu turns"
          " passed\n", serial, dynarec, ends, giveups, on.passed);
    free(off.ram);
