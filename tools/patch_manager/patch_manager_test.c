@@ -3590,7 +3590,7 @@ static int wait_test(const char *core_path, const char *serial,
    struct core c;
    char boot[64];
    uint32_t count_at = 0, gives_up = 0;
-   unsigned n, j, i, ends = 0, giveups = 0;
+   unsigned n, j, i, ends = 0, giveups = 0, ram8;
 
    if (!game)
    {
@@ -3667,56 +3667,78 @@ static int wait_test(const char *core_path, const char *serial,
    extra_value = dynarec;
    opt_key     = patch->key;
 
-   if (!wait_run(&c, NULL, &off) || !wait_run(&c, patch->values[0].value, &on))
-      return 1;
-   check(off.done && on.done, "the program makes every wait");
-   for (i = 0; i < WAIT_COUNT; i++)
+   /* Twice: with the console's 2 MiB and the stack where the program
+    * puts it, then with 8 MiB and the stack moved past the first 2 MiB
+    * (as the BIOS puts a game's with 8 MiB): the turns' countdown is
+    * then in RAM that a 2 MiB mask would fold onto other words */
+   for (ram8 = 0; ram8 < 2; ram8++)
    {
-      const uint32_t *w = wait_waits[i];
-      uint32_t a        = WAIT_LOG + 32 * i;
-
-      if (rd32(off.ram, a) == 1)
+      ends = giveups = 0;
+      if (ram8)
       {
-         giveups++;
-         check(rd32(off.ram, a + 16) == 0xFFFFFFFFu,
-               "a wait given up has used its turns");
-      }
-      else
-      {
-         ends++;
-         check(rd32(off.ram, a + 16) < w[0],
-               "a wait ended by the count has turns left");
-      }
-      for (j = 0; j < 32; j += 4)
-         if (rd32(off.ram, a + j) != rd32(on.ram, a + j))
+         for (i = 0; i < sizeof(image) / sizeof(image[0]); i++)
+            if (image[i] == 0x3C1D801Fu)       /* lui $sp, 0x801f */
+               image[i] = 0x3C1D807Fu;      /* lui $sp, 0x807f */
+         if (!write_bios(image, sizeof(image) / sizeof(image[0])))
          {
-            printf("wait %u (%lu turns, interrupts %lx), word %u: %08lx"
-                  " with every turn run, %08lx with turns passed\n", i,
-                  (unsigned long)w[0], (unsigned long)w[1], j / 4,
-                  (unsigned long)rd32(off.ram, a + j),
-                  (unsigned long)rd32(on.ram, a + j));
-            check(0, "a wait ends at the same time, with the same turns"
-                  " left, count and interrupts, with turns passed");
+            printf("FAIL: cannot write the BIOS image\n");
+            return 1;
          }
+         pm_test_ram_8mb = "enabled";
+      }
+      if (!wait_run(&c, NULL, &off) || !wait_run(&c, patch->values[0].value, &on))
+         return 1;
+      check(off.done && on.done, "the program makes every wait");
+      for (i = 0; i < WAIT_COUNT; i++)
+      {
+         const uint32_t *w = wait_waits[i];
+         uint32_t a        = WAIT_LOG + 32 * i;
+
+         if (rd32(off.ram, a) == 1)
+         {
+            giveups++;
+            check(rd32(off.ram, a + 16) == 0xFFFFFFFFu,
+                  "a wait given up has used its turns");
+         }
+         else
+         {
+            ends++;
+            check(rd32(off.ram, a + 16) < w[0],
+                  "a wait ended by the count has turns left");
+         }
+         for (j = 0; j < 32; j += 4)
+            if (rd32(off.ram, a + j) != rd32(on.ram, a + j))
+            {
+               printf("wait %u (%lu turns, interrupts %lx), word %u: %08lx"
+                     " with every turn run, %08lx with turns passed\n", i,
+                     (unsigned long)w[0], (unsigned long)w[1], j / 4,
+                     (unsigned long)rd32(off.ram, a + j),
+                     (unsigned long)rd32(on.ram, a + j));
+               check(0, "a wait ends at the same time, with the same turns"
+                     " left, count and interrupts, with turns passed");
+            }
+      }
+      check(ends >= 4 && giveups >= 4,
+            "waits end both ways: by the count and by the give-up");
+      check(!memcmp(off.ram, on.ram, RAM_SIZE),
+            "the console's memory is the same with turns passed");
+      check(off.state_size == on.state_size
+            && !memcmp(off.state, on.state, on.state_size),
+            "and so is all of its state: the savestate, byte for byte");
+      check(!off.passed, "no turn is passed with the patch off");
+      if (!strcmp(dynarec, "run_interpreter"))
+         check(!on.passed, "the Lightrec interpreter runs every turn");
+      else
+         check(on.passed > 1000, "the CPU passes VSync turns with the patch on");
+      printf("wait %s %s %s: %u waits ended by the count, %u given up,"
+            " %lu turns passed\n", serial, dynarec,
+            ram8 ? "8 MiB" : "2 MiB", ends, giveups, on.passed);
+      free(off.ram);
+      free(off.state);
+      free(on.ram);
+      free(on.state);
+      pm_test_ram_8mb = NULL;
    }
-   check(ends >= 4 && giveups >= 4,
-         "waits end both ways: by the count and by the give-up");
-   check(!memcmp(off.ram, on.ram, RAM_SIZE),
-         "the console's memory is the same with turns passed");
-   check(off.state_size == on.state_size
-         && !memcmp(off.state, on.state, on.state_size),
-         "and so is all of its state: the savestate, byte for byte");
-   check(!off.passed, "no turn is passed with the patch off");
-   if (!strcmp(dynarec, "run_interpreter"))
-      check(!on.passed, "the Lightrec interpreter runs every turn");
-   else
-      check(on.passed > 1000, "the CPU passes VSync turns with the patch on");
-   printf("wait %s %s: %u waits ended by the count, %u given up, %lu turns"
-         " passed\n", serial, dynarec, ends, giveups, on.passed);
-   free(off.ram);
-   free(off.state);
-   free(on.ram);
-   free(on.state);
    return failures != 0;
 }
 

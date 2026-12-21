@@ -1897,10 +1897,12 @@ static int NO_INLINE poll_mem(uint32_t address, unsigned kind, bool add)
    uint8_t *host;
    unsigned i;
 
+   /* RAM as the bus maps it: 2 MiB mirrored over the 8 MiB window, or
+    * all 8 MiB of it (the stack, with 8 MiB, is past the first 2) */
    if (a >= 0x1F800000 && a <= 0x1F8003FF)
       host = ScratchRAM->data8 + (a & 0x3FC);
-   else if (a < 0x00800000)
-      host = MainRAM->data8 + (a & 0x1FFFFC);
+   else if (a < PSX_RAM_WINDOW_SIZE)
+      host = MainRAM->data8 + (a & PSX_RAMMask() & ~3U);
    else
       return -1;
    a &= ~3U;
@@ -3010,7 +3012,7 @@ static int32_t lightrec_poll_vsync(uint32_t pc, int32_t timestamp)
 {
    const uint32_t *regs = lightrec_regs->gpr;
    const patch_manager_loop_t *loop = cpu_poll.vsync;
-   uint32_t count, slot, left, turns, cycles;
+   uint32_t count, slot, left, turns, cycles, mask;
    uint8_t *ram = MainRAM->data8;
 
    /* At either branch target, a turn takes four memory accesses and
@@ -3026,23 +3028,27 @@ static int32_t lightrec_poll_vsync(uint32_t pc, int32_t timestamp)
          || !poll_words_match(loop))
       return timestamp;
 
+   /* RAM as the bus maps it (poll_mem): with 8 MiB the stack, and so
+    * the countdown, is past the first 2 MiB */
+   mask  = PSX_RAMMask();
    count = cpu_poll.vsync_count;
    slot = regs[29] + 16;
-   if (slot - 0x80000000u >= 0x200000u || count - 0x80000000u >= 0x200000u
-         || ((slot | count) & 3) || count == slot
-         || slot - loop->head < 4 * loop->num_words
+   if (slot - 0x80000000u >= PSX_RAM_WINDOW_SIZE
+         || count - 0x80000000u >= PSX_RAM_WINDOW_SIZE
+         || ((slot | count) & 3) || !((slot ^ count) & mask)
+         || ((slot - loop->head) & mask) < 4 * loop->num_words
          || lightrec_store_hits_code(lightrec_state, slot)
-         || (int32_t)poll_rd32(ram + (count & 0x1FFFFFu)) >= (int32_t)regs[4])
+         || (int32_t)poll_rd32(ram + (count & mask)) >= (int32_t)regs[4])
       return timestamp;
 
    /* The normal code must also see the first decrement to -1. */
    turns = ((uint32_t)next_event_ts - (uint32_t)timestamp) / cycles - 1;
-   left = poll_rd32(ram + (slot & 0x1FFFFFu));
+   left = poll_rd32(ram + (slot & mask));
    if (turns > left)
       turns = left;
    if (!turns)
       return timestamp;
-   poll_wr32(ram + (slot & 0x1FFFFFu), left - turns);
+   poll_wr32(ram + (slot & mask), left - turns);
    cpu_poll.turns_passed += turns;
    cpu_poll.passes++;
    return timestamp + (int32_t)(turns * cycles);
