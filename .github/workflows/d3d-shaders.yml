@@ -5,7 +5,8 @@ name: D3D shaders
 # tools/spirv_d3d/spirv_dxbc, DXIL by Mesa's spirv2dxil. A shader changed
 # without rebuilding them fails here; every DXBC must parse (vkd3d, which
 # checks the container checksum), and every shader must be accepted by
-# D3D11 (DXVK) and D3D12 (vkd3d-proton) under wine.
+# D3D11 (DXVK) and D3D12 (vkd3d-proton) under wine. The core itself, built
+# for Windows, must draw on D3D12 what it draws on Vulkan.
 
 on:
   push:
@@ -17,6 +18,8 @@ on:
       - 'tools/spirv_d3d/**'
       - 'tools/d3dhost/**'
       - 'rhi/rhi_lib_d3d12.c'
+      - 'rhi/rhi_intf.c'
+      - 'tools/vkhost/**'
       - '.github/workflows/d3d-shaders.yml'
   pull_request:
     paths:
@@ -27,6 +30,8 @@ on:
       - 'tools/spirv_d3d/**'
       - 'tools/d3dhost/**'
       - 'rhi/rhi_lib_d3d12.c'
+      - 'rhi/rhi_intf.c'
+      - 'tools/vkhost/**'
       - '.github/workflows/d3d-shaders.yml'
   workflow_dispatch:
 
@@ -55,15 +60,38 @@ jobs:
 
   create:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Tools
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq mingw-w64 wine64 xvfb zstd \
-            mesa-vulkan-drivers libvulkan1 spirv-tools glslang-tools
+            mesa-vulkan-drivers libvulkan1 spirv-tools glslang-tools \
+            ninja-build bison flex python3-mako python3-yaml libdrm-dev zlib1g-dev
+          pip install --break-system-packages 'meson>=1.7'
       - name: Shaders are accepted by D3D11 and D3D12; the D3D12 device layer draws (wine)
         run: sh tools/d3dhost/run.sh
-      - name: Translated DXBC computes what the SPIR-V computes
+      - name: Mesa's spirv2dxil (cached)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/beetle-psx-mesa
+          key: mesa-spirv2dxil-${{ hashFiles('tools/spirv_d3d/build_mesa.sh', 'tools/spirv_d3d/mesa_spirv2dxil.patch') }}
+      - name: Translated DXBC and DXIL compute what the SPIR-V computes
         run: sh tools/d3dhost/ops.sh
+
+  core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mingw-w64 wine64 xvfb zstd \
+            mesa-vulkan-drivers libvulkan1 libvulkan-dev vulkan-validationlayers \
+            spirv-tools glslang-tools libgl-dev libegl-dev
+      - name: The core for Linux (the Vulkan side of the comparison)
+        run: make HAVE_HW=1 -j"$(nproc)"
+      - name: The core's D3D12 renderer draws what its Vulkan renderer draws (wine)
+        run: sh tools/d3dhost/core.sh

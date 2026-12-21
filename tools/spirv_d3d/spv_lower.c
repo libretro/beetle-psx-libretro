@@ -14,6 +14,11 @@
  * --inline-entry-points-exhaustive --eliminate-dead-functions), so that
  * every use is in that one function.
  *
+ * D3D has no input attachments either. A subpass input becomes a plain
+ * texture and its subpassLoad a texel fetch at the fragment's position:
+ * the renderer binds there a texture holding what the attachment held
+ * before the draw.
+ *
  *   spv_lower <in.spv|in.inc> <out.spv> <out.spec>
  *   spv_lower --binary <in.inc> <out.spv>      only convert
  *
@@ -22,7 +27,15 @@
 
 #include "spv_io.h"
 
+#define OP_NAME 5
 #define OP_EXT_INST_IMPORT 11
+#define OP_CAPABILITY 17
+#define OP_TYPE_VOID 19
+#define OP_TYPE_IMAGE 25
+#define OP_IMAGE_FETCH 95
+#define OP_IMAGE_READ 98
+#define OP_CONVERT_F_TO_S 110
+#define OP_IADD 128
 #define OP_ENTRY_POINT 15
 #define OP_TYPE_BOOL 20
 #define OP_TYPE_INT 21
@@ -60,6 +73,11 @@
 #define DEC_DESCRIPTOR_SET 34
 #define DEC_OFFSET 35
 #define BUILTIN_NUM_WORKGROUPS 24
+#define BUILTIN_FRAG_COORD 15
+#define DEC_INPUT_ATTACHMENT_INDEX 43
+#define CAP_INPUT_ATTACHMENT 40
+#define DIM_2D 1
+#define DIM_SUBPASS_DATA 6
 
 #define SC_UNIFORM 2
 #define SC_INPUT 1
@@ -111,6 +129,195 @@ static size_t find_def(u32 id)
    return 0;
 }
 
+/* A type of the module, or a new one in @add. */
+static u32 need_type(spv_buf *add, u32 opcode, const u32 *ops, unsigned nops)
+{
+   u32 id = find_type(opcode, ops, nops);
+   if (!id)
+   {
+      id = new_id();
+      spv_push(add, ((2 + nops) << 16) | opcode);
+      spv_push(add, id);
+      spv_push_n(add, ops, nops);
+   }
+   return id;
+}
+
+/* Subpass inputs into textures read at the fragment's position. */
+static void lower_subpass(void)
+{
+   static unsigned char is_sp[65536];   /* loaded subpass image: 1, 2 multisampled */
+   u32 sp_ty[4], sp_to[4], sp_ms[4];
+   unsigned nsp = 0, k;
+   u32 frag_coord = 0, new_frag_coord = 0;
+   u32 t_float, t_v4, t_v2, t_int, t_iv2, p_in_v4, c_zero = 0;
+   u32 ops[7];
+   spv_buf out, add;
+   size_t i;
+   int globals_done = 0, decos_done = 0;
+
+   for (i = 5; i < NW; i += wc_of(i))
+   {
+      if (!wc_of(i))
+         return;
+      if (op_of(i) == OP_TYPE_IMAGE && W[i + 3] == DIM_SUBPASS_DATA && nsp < 4)
+      {
+         sp_ty[nsp] = W[i + 1];
+         sp_ms[nsp] = W[i + 6];
+         nsp++;
+      }
+      if (op_of(i) == OP_DECORATE && W[i + 2] == DEC_BUILTIN && W[i + 3] == BUILTIN_FRAG_COORD)
+         frag_coord = W[i + 1];
+   }
+   if (!nsp)
+      return;
+   memset(is_sp, 0, sizeof(is_sp));
+   memset(&out, 0, sizeof(out));
+   memset(&add, 0, sizeof(add));
+
+   /* The texture type each becomes: one the module has, or itself. */
+   for (k = 0; k < nsp; k++)
+   {
+      size_t d = find_def(sp_ty[k]);
+      ops[0] = W[d + 2]; ops[1] = DIM_2D; ops[2] = W[d + 4]; ops[3] = 0;
+      ops[4] = W[d + 6]; ops[5] = 1; ops[6] = 0;
+      sp_to[k] = find_type(OP_TYPE_IMAGE, ops, 7);
+      if (!sp_to[k])
+         sp_to[k] = sp_ty[k];
+   }
+   ops[0] = 32;
+   t_float = need_type(&add, OP_TYPE_FLOAT, ops, 1);
+   ops[0] = t_float; ops[1] = 4;
+   t_v4 = need_type(&add, OP_TYPE_VECTOR, ops, 2);
+   ops[1] = 2;
+   t_v2 = need_type(&add, OP_TYPE_VECTOR, ops, 2);
+   ops[0] = 32; ops[1] = 1;
+   t_int = need_type(&add, OP_TYPE_INT, ops, 2);
+   ops[0] = t_int; ops[1] = 2;
+   t_iv2 = need_type(&add, OP_TYPE_VECTOR, ops, 2);
+   ops[0] = SC_INPUT; ops[1] = t_v4;
+   p_in_v4 = need_type(&add, OP_TYPE_POINTER, ops, 2);
+   for (i = 5; i < NW && op_of(i) != OP_FUNCTION; i += wc_of(i))
+      if (op_of(i) == OP_CONSTANT && wc_of(i) == 4 && W[i + 1] == t_int && !W[i + 3])
+         c_zero = W[i + 2];
+   if (!c_zero)
+   {
+      c_zero = new_id();
+      spv_push(&add, (4u << 16) | OP_CONSTANT);
+      spv_push(&add, t_int);
+      spv_push(&add, c_zero);
+      spv_push(&add, 0);
+   }
+   if (!frag_coord)
+   {
+      frag_coord = new_frag_coord = new_id();
+      spv_push(&add, (4u << 16) | OP_VARIABLE);
+      spv_push(&add, p_in_v4);
+      spv_push(&add, frag_coord);
+      spv_push(&add, SC_INPUT);
+   }
+
+   spv_push_n(&out, W, 5);
+   for (i = 5; i < NW; i += wc_of(i))
+   {
+      u32 op = op_of(i), wc = wc_of(i);
+      if (op == OP_CAPABILITY && W[i + 1] == CAP_INPUT_ATTACHMENT)
+         continue;
+      if (op == OP_DECORATE && W[i + 2] == DEC_INPUT_ATTACHMENT_INDEX)
+         continue;
+      if (op == OP_ENTRY_POINT && new_frag_coord)
+      {
+         spv_push(&out, ((wc + 1) << 16) | op);
+         spv_push_n(&out, &W[i + 1], wc - 1);
+         spv_push(&out, new_frag_coord);
+         continue;
+      }
+      /* (annotations end where the types begin) */
+      if (!decos_done && op >= OP_TYPE_VOID && op != OP_DECORATE && op != OP_MEMBER_DECORATE &&
+            op != 73 && op != 74 && op != 75)
+      {
+         decos_done = 1;
+         if (new_frag_coord)
+         {
+            spv_push(&out, (4u << 16) | OP_DECORATE);
+            spv_push(&out, new_frag_coord);
+            spv_push(&out, DEC_BUILTIN);
+            spv_push(&out, BUILTIN_FRAG_COORD);
+         }
+      }
+      if (op == OP_FUNCTION && !globals_done)
+      {
+         globals_done = 1;
+         spv_push_n(&out, add.w, add.n);
+      }
+      for (k = 0; k < nsp; k++)
+      {
+         if (op == OP_NAME && W[i + 1] == sp_ty[k] && sp_to[k] != sp_ty[k])
+            break;
+         if (op == OP_TYPE_IMAGE && W[i + 1] == sp_ty[k])
+         {
+            if (sp_to[k] == sp_ty[k])
+            {
+               spv_push(&out, W[i]);
+               spv_push(&out, W[i + 1]);
+               spv_push(&out, W[i + 2]);
+               spv_push(&out, DIM_2D);
+               spv_push(&out, W[i + 4]);
+               spv_push(&out, 0);
+               spv_push(&out, W[i + 6]);
+               spv_push(&out, 1);
+               spv_push(&out, 0);
+            }
+            break;
+         }
+         if (op == OP_TYPE_POINTER && W[i + 3] == sp_ty[k])
+         {
+            spv_push(&out, W[i]);
+            spv_push(&out, W[i + 1]);
+            spv_push(&out, W[i + 2]);
+            spv_push(&out, sp_to[k]);
+            break;
+         }
+         if (op == OP_LOAD && W[i + 1] == sp_ty[k])
+         {
+            is_sp[W[i + 2]] = (unsigned char)(sp_ms[k] ? 2 : 1);
+            spv_push(&out, W[i]);
+            spv_push(&out, sp_to[k]);
+            spv_push_n(&out, &W[i + 2], wc - 2);
+            break;
+         }
+      }
+      if (k < nsp)
+         continue;
+      if (op == OP_IMAGE_READ && is_sp[W[i + 3]])
+      {
+         u32 pos = new_id(), xy = new_id(), ixy = new_id(), at = new_id();
+         int ms = is_sp[W[i + 3]] == 2;
+         if (ms && (wc != 7 || W[i + 5] != 0x40u))
+            spv_die("multisampled subpass read without a sample", NULL);
+         spv_push(&out, (4u << 16) | OP_LOAD);
+         spv_push(&out, t_v4); spv_push(&out, pos); spv_push(&out, frag_coord);
+         spv_push(&out, (7u << 16) | OP_VECTOR_SHUFFLE);
+         spv_push(&out, t_v2); spv_push(&out, xy); spv_push(&out, pos); spv_push(&out, pos);
+         spv_push(&out, 0); spv_push(&out, 1);
+         spv_push(&out, (4u << 16) | OP_CONVERT_F_TO_S);
+         spv_push(&out, t_iv2); spv_push(&out, ixy); spv_push(&out, xy);
+         spv_push(&out, (5u << 16) | OP_IADD);
+         spv_push(&out, t_iv2); spv_push(&out, at); spv_push(&out, ixy); spv_push(&out, W[i + 4]);
+         spv_push(&out, (7u << 16) | OP_IMAGE_FETCH);
+         spv_push(&out, W[i + 1]); spv_push(&out, W[i + 2]); spv_push(&out, W[i + 3]);
+         spv_push(&out, at);
+         spv_push(&out, ms ? 0x40u : 0x2u);
+         spv_push(&out, ms ? W[i + 6] : c_zero);
+         continue;
+      }
+      spv_push_n(&out, &W[i], wc);
+   }
+   out.w[3] = bound;
+   W = out.w;
+   NW = out.n;
+}
+
 int main(int argc, char **argv)
 {
    spv_buf in, out, decos, globals, entry;
@@ -137,8 +344,9 @@ int main(int argc, char **argv)
    W = in.w;
    NW = in.n;
    bound = W[3];
-   if (bound > 65536)
+   if (bound > 65536 - 64)
       spv_die("id bound too large", argv[1]);
+   lower_subpass();
    memset(is_spec, 0, sizeof(is_spec));
    memset(spec_ids, 0xff, sizeof(spec_ids));
    memset(&out, 0, sizeof(out));

@@ -50,3 +50,14 @@ if grep -q "used but never defined\|rhi_lib_d3d12.c:.*warning" "$T/log12"; then
    exit 1
 fi
 echo "rhi_seam: device layer API, $(wc -l < tools/rhi_seam/device_api.txt) functions"
+# With its glue it exports the entry points rhi_intf.c reaches through
+# rhi/rhi_intf_d3d12.h, and nothing else.
+python3 tools/rhi_seam/dispatch.py --check
+want=$(grep -v '^ *//' rhi/rhi_lib_d3d12.h | sed -n 's/^.*[( ]rhi_d3d12_\([a-z0-9_]*\)(.*$/rhi_d3d12_\1/p' | sort -u)
+have=$(x86_64-w64-mingw32-nm "$T/d3d12.o" | awk '$2 ~ /^[TDBRS]$/ && $3 !~ /^\.refptr\./ { print $3 }' | sort -u)
+if [ "$want" != "$have" ]; then
+   echo "$want" > "$T/want"; echo "$have" > "$T/have"
+   diff "$T/want" "$T/have" | head -20
+   echo "rhi_seam: rhi/rhi_lib_d3d12.c does not export exactly rhi/rhi_lib_d3d12.h"
+   exit 1
+fi

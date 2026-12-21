@@ -496,6 +496,16 @@ else
       GL_LIB := -lopengl32
    endif
 
+   # The hardware renderer on D3D12 comes with the Vulkan one (it is the
+   # same renderer). The frontend makes the device; only the interface
+   # GUIDs are linked.
+   ifeq ($(HAVE_VULKAN),1)
+      HAVE_D3D12 ?= 1
+   endif
+   ifeq ($(HAVE_D3D12),1)
+      LDFLAGS += -ldxguid
+   endif
+
    ifeq ($(HAVE_LIGHTREC), 1)
       FLAGS += -DHAVE_WIN_SHM
       #For lightrec to get number of cpus, mingw should provide pthread_num_processors_np like pthread-win32

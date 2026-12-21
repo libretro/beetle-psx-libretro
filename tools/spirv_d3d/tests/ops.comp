@@ -91,6 +91,16 @@ void main()
       case 33u: { uint acc = 0u; for (uint i = 0u; i < 5u; i++) { for (uint j = 0u; j < 3u; j++) { if (j == (ua & 3u)) continue; acc += i * 7u + j; } if (acc > (ub & 63u)) break; } r = acc; break; }
       case 34u: { ivec3 iv = ivec3(ia, ib, 5); iv.xy = iv.yx + iv.zz; r = uint(iv.x ^ iv.y ^ iv.z); break; }
       case 35u: { bvec2 bb = bvec2(ua > ub, (ua & 4u) != 0u); r = (bb.x && bb.y ? 1u : 0u) | (bb.x || bb.y ? 2u : 0u) | (bb.x != bb.y ? 4u : 0u) | (!bb.x ? 8u : 0u); uvec2 sel = mix(uvec2(10u, 20u), uvec2(30u, 40u), bb); r |= (sel.x + sel.y) << 8; break; }
+      /* The primitive shaders' packed lanes: sign extension by shifts,
+       * 20-bit and 8-bit fields, and flags tested in a mediump int. */
+      case 36u: { ivec2 xy = ivec2(int(ua << 16u) >> 16, int(ua) >> 16); r = uint(xy.x * 3 + xy.y); break; }
+      case 37u: r = (ua & 0xfffffu) + ((ua >> 20u) | ((ub & 0xffu) << 12u)) * 3u + ((ub >> 8u) & 0xfffffu) * 5u; break;
+      case 38u: { uvec4 c = (uvec4(ua) >> uvec4(0u, 8u, 16u, 24u)) & 255u; r = c.x + c.y * 3u + c.z * 5u + c.w * 7u; break; }
+      case 39u: { mediump int m = int(ua & 0xffffu) - 32768; r = ((uint(m) & 0x0008u) != 0u ? 1u : 0u) | ((uint(m) & 0x0010u) != 0u ? 2u : 0u) | ((uint(m) & 0x8000u) != 0u ? 4u : 0u) | (m < 0 ? 8u : 0u); break; }
+      case 40u: { mediump ivec2 b = ivec2(int(ua & 1023u), int(ub & 511u)); ivec2 t = (b + ivec2(int(ua >> 24u), 300)) & ivec2(1023, 511); r = uint(t.x) + uint(t.y) * 1024u; break; }
+      case 41u: { int sx = int(ua << 12u) >> 12; r = uint((sx * int(p.x) + (int(ub) >> 12)) >> 12) & 0xffu; break; }
+      case 42u: { uvec3 low = uvec3(ua, ub, ua ^ ub), high = uvec3(ub, ua, ~ua); uvec3 dx = (low >> 20u) | ((high & 0xffu) << 12u); uvec3 dy = (high >> 8u) & 0xfffffu; r = dx.x ^ (dx.y << 3u) ^ (dx.z << 6u) ^ (dy.x << 9u) ^ dy.y ^ (dy.z >> 2u); break; }
+      case 43u: r = (ua << (p.x & 31u)) ^ (ub >> (p.x & 31u)) ^ uint(ia >> int(p.x & 31u)); break;
       case 48u: r = fb(sqrt(fbv)) ; break;
       case 49u: r = fb(inversesqrt(fbv)); break;
       case 50u: r = fb(pow(fbv, 1.7)); break;

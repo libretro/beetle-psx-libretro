@@ -105,7 +105,9 @@ typedef struct rhi_d3d12_heap
 
 typedef struct rhi_d3d12_frame
 {
-   ID3D12CommandAllocator *d3d_allocator;
+   /* One per command list: an allocator records for one list at a time,
+    * and the renderer holds several lists open at once. */
+   ID3D12CommandAllocator *d3d_allocators[RHI_D3D12_LISTS];
    ID3D12Resource *d3d_upload;
    uint8_t *d3d_upload_map;
    D3D12_GPU_VIRTUAL_ADDRESS d3d_upload_va;
@@ -959,7 +961,7 @@ static CommandBufferHandle device_request_command_buffer(Device *self, CommandBu
       return h;
    }
    if (FAILED(ID3D12GraphicsCommandList_Reset(rhi_d3d12.d3d_lists[i],
-               rhi_d3d12_cur()->d3d_allocator, NULL)))
+               rhi_d3d12_cur()->d3d_allocators[i], NULL)))
    {
       self->submission_failed = true;
       return h;
@@ -995,6 +997,15 @@ static void commandbuffer_release_reference(struct CommandBuffer *self)
    }
 }
 
+/* The frame's image, from when the glue names it until it is handed to
+ * the frontend, and the state the frontend wants it in. The commands
+ * that draw it are still being recorded when it is named: the next
+ * submit ends with its move to that state, so the hand-over costs no
+ * command list of its own. */
+static rhi_d3d12_image *rhi_d3d12_frame_image;
+static D3D12_RESOURCE_STATES rhi_d3d12_frame_state;
+static int rhi_d3d12_frame_moved;
+
 static void device_submit(Device *self, CommandBufferHandle *cmd, Fence *fence,
       unsigned semaphore_count, Semaphore *semaphores)
 {
@@ -1006,6 +1017,12 @@ static void device_submit(Device *self, CommandBufferHandle *cmd, Fence *fence,
       return;
    i = (unsigned)(cb - rhi_d3d12.d3d_cmds);
    list = (ID3D12CommandList *)RHI_D3D12_LIST(cb);
+   if (rhi_d3d12_frame_image && !rhi_d3d12_frame_moved)
+   {
+      rhi_d3d12_transition(RHI_D3D12_LIST(cb), rhi_d3d12_frame_image->d3d_resource,
+            &rhi_d3d12_frame_image->d3d_state, rhi_d3d12_frame_state);
+      rhi_d3d12_frame_moved = 1;
+   }
    if (FAILED(ID3D12GraphicsCommandList_Close(RHI_D3D12_LIST(cb))))
       self->submission_failed = true;
    else
@@ -1072,7 +1089,8 @@ static void rhi_d3d12_next_frame(void)
    f->d3d_num_garbage = 0;
    f->d3d_upload_used = 0;
    f->d3d_views_used = 0;
-   ID3D12CommandAllocator_Reset(f->d3d_allocator);
+   for (i = 0; i < RHI_D3D12_LISTS; i++)
+      ID3D12CommandAllocator_Reset(f->d3d_allocators[i]);
    if (rhi_d3d12.d3d_owner)
       rhi_d3d12.d3d_owner->frame_context_index = rhi_d3d12.d3d_frame;
 }
@@ -1348,8 +1366,9 @@ static D3D12_BLEND_OP rhi_d3d12_blend_op(unsigned op)
 {
    switch (op)
    {
-      case VK_BLEND_OP_SUBTRACT:         return D3D12_BLEND_OP_REV_SUBTRACT; /* src - dst */
-      case VK_BLEND_OP_REVERSE_SUBTRACT: return D3D12_BLEND_OP_SUBTRACT;     /* dst - src */
+      /* (as Vulkan's: SUBTRACT is source minus destination in both) */
+      case VK_BLEND_OP_SUBTRACT:         return D3D12_BLEND_OP_SUBTRACT;
+      case VK_BLEND_OP_REVERSE_SUBTRACT: return D3D12_BLEND_OP_REV_SUBTRACT;
       case VK_BLEND_OP_MIN:              return D3D12_BLEND_OP_MIN;
       case VK_BLEND_OP_MAX:              return D3D12_BLEND_OP_MAX;
       default: break;
@@ -1667,7 +1686,9 @@ static void rhi_d3d12_bind(CommandBuffer *cb, int compute, const uint32_t *group
          if (b->kind == RHI_D3D_BIND_TEX || b->kind == RHI_D3D_BIND_SUBPASS ||
                b->kind == RHI_D3D_BIND_UAV || b->kind == RHI_D3D_BIND_CB)
             need = 1;
-         if (b->kind == RHI_D3D_BIND_SUBPASS)
+         /* (an input attachment is a texture to the shader: spv_lower) */
+         if (b->kind == RHI_D3D_BIND_TEX && !compute && b->set == 0 &&
+               RHI_D3D12_CS(cb)->d3d_slot_kind[0][b->binding] == 5)
             subpass = 1;
       }
    }
@@ -1734,7 +1755,7 @@ static void rhi_d3d12_bind(CommandBuffer *cb, int compute, const uint32_t *group
                const ImageView *view = (const ImageView *)(uintptr_t)rb->image.fp.imageView;
                if (!view)
                   continue;
-               if (b->kind == RHI_D3D_BIND_SUBPASS)
+               if (kind == 5)
                   src = rhi_d3d12_shadow(cb, view);
                else
                {
@@ -1815,6 +1836,10 @@ static bool rhi_d3d12_flush_graphics(CommandBuffer *cb)
    {
       ID3D12GraphicsCommandList_SetPipelineState(list, pso);
       RHI_D3D12_CS(cb)->d3d_bound_pso = pso;
+      /* The vertex buffers again with a new pipeline. D3D12 keeps them
+       * bound; vkd3d-proton on lavapipe (what tools/d3dhost runs on) gives
+       * zeros to the inputs the new pipeline reads and the old did not. */
+      cb->dirty_vbos = ~0u;
    }
    switch (st->topology)
    {
@@ -1915,6 +1940,8 @@ static void commandbuffer_begin_render_pass(struct CommandBuffer *self,
 {
    ID3D12GraphicsCommandList *list = RHI_D3D12_LIST(self);
    D3D12_CPU_DESCRIPTOR_HANDLE rtv[VULKAN_NUM_ATTACHMENTS], dsv;
+   D3D12_RECT clear;
+   VkRect2D area;
    unsigned i, w = 0, h = 0;
    (void)contents;
    RHI_D3D12_CS(self)->d3d_num_color = info->num_color_attachments;
@@ -1945,27 +1972,35 @@ static void commandbuffer_begin_render_pass(struct CommandBuffer *self,
    }
    ID3D12GraphicsCommandList_OMSetRenderTargets(list, info->num_color_attachments, rtv, FALSE,
          info->depth_stencil ? &dsv : NULL);
-   for (i = 0; i < info->num_color_attachments; i++)
-      if (info->clear_attachments & (1u << i))
-         ID3D12GraphicsCommandList_ClearRenderTargetView(list, rtv[i],
-               info->clear_color[i].float32, 0, NULL);
-   if (info->depth_stencil && (info->op_flags & RENDER_PASS_OP_CLEAR_DEPTH_STENCIL_BIT))
-      ID3D12GraphicsCommandList_ClearDepthStencilView(list, dsv, D3D12_CLEAR_FLAG_DEPTH,
-            info->clear_depth_stencil.depth, 0, 0, NULL);
-   if (info->render_area.extent.width && info->render_area.extent.width < w)
-      w = info->render_area.extent.width;
-   if (info->render_area.extent.height && info->render_area.extent.height < h)
-      h = info->render_area.extent.height;
+   /* As Vulkan's render area: the pass clears and draws inside it only,
+    * with the viewport the whole attachment (the shaders take the
+    * fragment position as VRAM coordinates). */
+   area = info->render_area;
+   if ((uint32_t)area.offset.x > w) area.offset.x = (int32_t)w;
+   if ((uint32_t)area.offset.y > h) area.offset.y = (int32_t)h;
+   if (w - (uint32_t)area.offset.x < area.extent.width)  area.extent.width  = w - (uint32_t)area.offset.x;
+   if (h - (uint32_t)area.offset.y < area.extent.height) area.extent.height = h - (uint32_t)area.offset.y;
+   clear.left   = area.offset.x;
+   clear.top    = area.offset.y;
+   clear.right  = area.offset.x + (LONG)area.extent.width;
+   clear.bottom = area.offset.y + (LONG)area.extent.height;
+   if (area.extent.width && area.extent.height)
+   {
+      for (i = 0; i < info->num_color_attachments; i++)
+         if (info->clear_attachments & (1u << i))
+            ID3D12GraphicsCommandList_ClearRenderTargetView(list, rtv[i],
+                  info->clear_color[i].float32, 1, &clear);
+      if (info->depth_stencil && (info->op_flags & RENDER_PASS_OP_CLEAR_DEPTH_STENCIL_BIT))
+         ID3D12GraphicsCommandList_ClearDepthStencilView(list, dsv, D3D12_CLEAR_FLAG_DEPTH,
+               info->clear_depth_stencil.depth, 0, 1, &clear);
+   }
    self->viewport.x = 0.0f;
    self->viewport.y = 0.0f;
    self->viewport.width = (float)w;
    self->viewport.height = (float)h;
    self->viewport.minDepth = 0.0f;
    self->viewport.maxDepth = 1.0f;
-   self->scissor.offset.x = 0;
-   self->scissor.offset.y = 0;
-   self->scissor.extent.width = w;
-   self->scissor.extent.height = h;
+   self->scissor = area;
    self->current_subpass = 0;
    RHI_D3D12_CS(self)->d3d_in_pass = 1;
    /* The shared code asks "is there a framebuffer" of these. */
@@ -2423,12 +2458,12 @@ static bool rhi_d3d12_make_root(void)
    return ok;
 }
 
-static void rhi_d3d12_close(Device *self);
+static void rhi_d3d12_device_close(Device *self);
 
 /* Everything the layer keeps is made here, on the frontend's device and
  * queue; nothing is allocated after it but the objects the renderer
  * asks for. */
-static bool rhi_d3d12_open(Device *self, ID3D12Device *device, ID3D12CommandQueue *queue)
+static bool rhi_d3d12_device_open(Device *self, ID3D12Device *device, ID3D12CommandQueue *queue)
 {
    D3D12_HEAP_PROPERTIES heap;
    D3D12_RESOURCE_DESC desc;
@@ -2439,6 +2474,8 @@ static bool rhi_d3d12_open(Device *self, ID3D12Device *device, ID3D12CommandQueu
    rhi_d3d12.d3d_device = device;
    rhi_d3d12.d3d_queue = queue;
    rhi_d3d12.d3d_owner = self;
+   rhi_d3d12_frame_image = NULL;
+   rhi_d3d12_frame_moved = 0;
    vk_spirv_words = rhi_d3d12_spirv_base;
    object_pool_raw_init(&self->handle_pool.buffers, sizeof(Buffer));
    object_pool_raw_init(&self->handle_pool.images, sizeof(Image));
@@ -2446,6 +2483,19 @@ static bool rhi_d3d12_open(Device *self, ID3D12Device *device, ID3D12CommandQueu
    object_pool_raw_init(&self->handle_pool.buffer_views, sizeof(BufferView));
    object_pool_raw_init(&self->handle_pool.fences, sizeof(FenceHolder));
    self->transient_allocator.device = self;
+
+   /* What the shared renderer sizes itself by. One sample per pixel: the
+    * shaders that resolve multisampled VRAM have no D3D form yet. */
+   self->gpu_props.limits.maxFramebufferWidth          = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
+   self->gpu_props.limits.maxFramebufferHeight         = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
+   self->gpu_props.limits.maxViewportDimensions[0]     = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
+   self->gpu_props.limits.maxViewportDimensions[1]     = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
+   self->gpu_props.limits.maxImageDimension2D          = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
+   self->gpu_props.limits.maxTexelBufferElements       = 1u << 27;
+   self->gpu_props.limits.framebufferColorSampleCounts = VK_SAMPLE_COUNT_1_BIT;
+   self->gpu_props.limits.framebufferDepthSampleCounts = VK_SAMPLE_COUNT_1_BIT;
+   self->ext.enabled_features.independentBlend         = VK_TRUE;
+   self->ext.enabled_features.fragmentStoresAndAtomics = VK_TRUE;
 
    rhi_d3d12.d3d_dxil = (uint8_t *)malloc(RHI_D3D_DXIL_PACK_BYTES);
    if (!rhi_d3d12.d3d_dxil || rzstd_decode(rhi_d3d12.d3d_dxil, RHI_D3D_DXIL_PACK_BYTES,
@@ -2477,11 +2527,14 @@ static bool rhi_d3d12_open(Device *self, ID3D12Device *device, ID3D12CommandQueu
    {
       rhi_d3d12_frame *f = &rhi_d3d12.d3d_frames[i];
       void *map = NULL;
+      unsigned j;
       heap.Type = D3D12_HEAP_TYPE_UPLOAD;
       desc.Width = RHI_D3D12_UPLOAD_BYTES;
-      if (FAILED(ID3D12Device_CreateCommandAllocator(device, D3D12_COMMAND_LIST_TYPE_DIRECT,
-                  &IID_ID3D12CommandAllocator, (void **)&f->d3d_allocator)) ||
-          FAILED(ID3D12Device_CreateCommittedResource(device, &heap, D3D12_HEAP_FLAG_NONE, &desc,
+      for (j = 0; j < RHI_D3D12_LISTS; j++)
+         if (FAILED(ID3D12Device_CreateCommandAllocator(device, D3D12_COMMAND_LIST_TYPE_DIRECT,
+                     &IID_ID3D12CommandAllocator, (void **)&f->d3d_allocators[j])))
+            goto fail;
+      if (FAILED(ID3D12Device_CreateCommittedResource(device, &heap, D3D12_HEAP_FLAG_NONE, &desc,
                   D3D12_RESOURCE_STATE_GENERIC_READ, NULL, &IID_ID3D12Resource,
                   (void **)&f->d3d_upload)) ||
           FAILED(ID3D12Resource_Map(f->d3d_upload, 0, NULL, &map)))
@@ -2499,7 +2552,7 @@ static bool rhi_d3d12_open(Device *self, ID3D12Device *device, ID3D12CommandQueu
    for (i = 0; i < RHI_D3D12_LISTS; i++)
    {
       if (FAILED(ID3D12Device_CreateCommandList(device, 0, D3D12_COMMAND_LIST_TYPE_DIRECT,
-                  rhi_d3d12.d3d_frames[0].d3d_allocator, NULL,
+                  rhi_d3d12.d3d_frames[0].d3d_allocators[i], NULL,
                   &IID_ID3D12GraphicsCommandList, (void **)&rhi_d3d12.d3d_lists[i])))
          goto fail;
       ID3D12GraphicsCommandList_Close(rhi_d3d12.d3d_lists[i]);
@@ -2507,11 +2560,11 @@ static bool rhi_d3d12_open(Device *self, ID3D12Device *device, ID3D12CommandQueu
    return true;
 fail:
    LOGE("[D3D12] device layer failed to start\n");
-   rhi_d3d12_close(self);
+   rhi_d3d12_device_close(self);
    return false;
 }
 
-static void rhi_d3d12_close(Device *self)
+static void rhi_d3d12_device_close(Device *self)
 {
    unsigned i, j;
    (void)self;
@@ -2531,7 +2584,9 @@ static void rhi_d3d12_close(Device *self)
       for (j = 0; j < f->d3d_num_garbage; j++)
          IUnknown_Release(f->d3d_garbage[j]);
       if (f->d3d_upload) ID3D12Resource_Release(f->d3d_upload);
-      if (f->d3d_allocator) ID3D12CommandAllocator_Release(f->d3d_allocator);
+      { unsigned j;
+        for (j = 0; j < RHI_D3D12_LISTS; j++)
+           if (f->d3d_allocators[j]) ID3D12CommandAllocator_Release(f->d3d_allocators[j]); }
    }
    if (rhi_d3d12.d3d_scratch) ID3D12Resource_Release(rhi_d3d12.d3d_scratch);
    if (rhi_d3d12.d3d_rtv.d3d_heap) ID3D12DescriptorHeap_Release(rhi_d3d12.d3d_rtv.d3d_heap);
@@ -2548,5 +2603,163 @@ static void rhi_d3d12_close(Device *self)
    free(rhi_d3d12.d3d_dxil);
    memset(&rhi_d3d12, 0, sizeof(rhi_d3d12));
 }
+
+/* ------------------------------------------------------------------ */
+/* The libretro glue                                                  */
+
+/* (tools/d3dhost/dev_test.c takes the device layer alone) */
+#ifndef RHI_D3D12_DEVICE_ONLY
+
+/* The glue of rhi_lib_vulkan.c talks to the frontend through Vulkan's
+ * hw render interface: the sync index, the wait for it, the frame's
+ * image. D3D12's interface (version 2) has the same three, so the glue
+ * is given them under the names it uses. */
+#include <libretro_d3d12.h>
+
+static const struct retro_hw_render_interface_d3d12 *rhi_d3d12_frontend;
+static struct retro_hw_render_interface_vulkan rhi_d3d12_shim;
+
+static void rhi_d3d12_shim_nop(void *handle) { (void)handle; }
+
+/* The frame. The glue names it before it submits the commands that draw
+ * it (Vulkan's set_image only names an image): device_submit moves it to
+ * the frontend's state at the end of those commands, and
+ * rhi_external_frame_submitted(), called once they are in the queue,
+ * hands it over with the fence of that submit. */
+static void rhi_d3d12_shim_set_image(void *handle, const struct retro_vulkan_image *image,
+      uint32_t num_semaphores, const VkSemaphore *semaphores, uint32_t src_queue_family)
+{
+   (void)handle; (void)num_semaphores; (void)semaphores; (void)src_queue_family;
+   rhi_d3d12_frame_image = (rhi_d3d12_image *)(uintptr_t)image->create_info.image;
+   rhi_d3d12_frame_state = rhi_d3d12_frontend->required_state;
+   rhi_d3d12_frame_moved = 0;
+}
+
+static void rhi_external_frame_submitted(void)
+{
+   rhi_d3d12_image *img = rhi_d3d12_frame_image;
+   if (!img)
+      return;
+   if (!rhi_d3d12_frame_moved && img->d3d_state != rhi_d3d12_frame_state)
+   {
+      /* (nothing was submitted since: a frame drawn by earlier commands) */
+      CommandBufferHandle cmd = device_request_command_buffer(rhi_d3d12.d3d_owner, Type_Generic);
+      if (cbh_get(&cmd))
+         device_submit(rhi_d3d12.d3d_owner, &cmd, NULL, 0, NULL);
+   }
+   rhi_d3d12_frame_image = NULL;
+   rhi_d3d12_frontend->set_texture_fenced(rhi_d3d12_frontend->handle, img->d3d_resource,
+         img->d3d_format, rhi_d3d12.d3d_fence, rhi_d3d12.d3d_fence_value);
+}
+
+/* The frontend's interface, as the glue's `vulkan`. Version 2 of the
+ * D3D12 interface is required: version 1 has no frame ownership. */
+static bool rhi_d3d12_get_interface(retro_environment_t cb,
+      const struct retro_hw_render_interface_vulkan **out)
+{
+   const struct retro_hw_render_interface_d3d12 *d3d = NULL;
+   *out = NULL;
+   if (!cb(RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE, (void **)&d3d) || !d3d)
+      return false;
+   if (d3d->interface_type != RETRO_HW_RENDER_INTERFACE_D3D12 ||
+         d3d->interface_version < RETRO_HW_RENDER_INTERFACE_D3D12_VERSION_2)
+   {
+      LOGE("[D3D12] the frontend's D3D12 interface is too old (version 2 is needed)\n");
+      return false;
+   }
+   rhi_d3d12_frontend = d3d;
+   memset(&rhi_d3d12_shim, 0, sizeof(rhi_d3d12_shim));
+   rhi_d3d12_shim.interface_type = RETRO_HW_RENDER_INTERFACE_VULKAN;
+   rhi_d3d12_shim.interface_version = RETRO_HW_RENDER_INTERFACE_VULKAN_VERSION;
+   rhi_d3d12_shim.handle = d3d->handle;
+   rhi_d3d12_shim.lock_queue = rhi_d3d12_shim_nop;
+   rhi_d3d12_shim.unlock_queue = rhi_d3d12_shim_nop;
+   rhi_d3d12_shim.get_sync_index = d3d->get_sync_index;
+   rhi_d3d12_shim.get_sync_index_mask = d3d->get_sync_index_mask;
+   rhi_d3d12_shim.wait_sync_index = d3d->wait_sync_index;
+   rhi_d3d12_shim.set_image = rhi_d3d12_shim_set_image;
+   *out = &rhi_d3d12_shim;
+   return true;
+}
+
+/* The context this backend asks the frontend for: D3D12, feature level
+ * 11_0 (the shaders need nothing past it). The frontend makes the device. */
+static bool rhi_external_set_hw_render(retro_environment_t cb,
+      struct retro_hw_render_callback *hw)
+{
+   /* (the shader pack is unpacked when the device opens) */
+   hw->context_type  = RETRO_HW_CONTEXT_D3D12;
+   hw->version_major = 11;
+   hw->version_minor = 0;
+   return cb(RETRO_ENVIRONMENT_SET_HW_RENDER, hw);
+}
+#define rhi_external_get_interface rhi_d3d12_get_interface
+
+/* The device, by the names the glue starts and stops it with. */
+static void device_init(Device *self) { memset(self, 0, sizeof(*self)); }
+
+static void device_set_frontend_queue(Device *self, VkQueue queue, void (*lock)(void *),
+      void (*unlock)(void *), void *handle)
+{
+   (void)self; (void)queue; (void)lock; (void)unlock; (void)handle;
+}
+
+static void device_set_context(Device *self, const Context *context)
+{
+   (void)context;
+   if (rhi_d3d12_frontend && !rhi_d3d12_device_open(self, rhi_d3d12_frontend->device,
+            rhi_d3d12_frontend->queue))
+      self->submission_failed = true;
+}
+
+static void device_deinit(Device *self) { rhi_d3d12_device_close(self); }
+static void device_next_frame_context(Device *self) { (void)self; rhi_d3d12_next_frame(); }
+static void device_warm_settle(Device *self) { (void)self; }
+static bool device_warm_idle(Device *self) { (void)self; return true; }
+static void context_deinit(Context *self) { (void)self; }
+
+/* The glue's entry points, under this backend's names. */
+#define rhi_vulkan_apply_pending_geometry rhi_d3d12_apply_pending_geometry
+#define rhi_vulkan_begin_pgxp_depth_group rhi_d3d12_begin_pgxp_depth_group
+#define rhi_vulkan_context_ready rhi_d3d12_context_ready
+#define rhi_vulkan_copy_rect rhi_d3d12_copy_rect
+#define rhi_vulkan_fill_rect rhi_d3d12_fill_rect
+#define rhi_vulkan_finalize_frame rhi_d3d12_finalize_frame
+#define rhi_vulkan_get_system_av_info rhi_d3d12_get_system_av_info
+#define rhi_vulkan_has_software_renderer rhi_d3d12_has_software_renderer
+#define rhi_vulkan_invalidate_clut_cache rhi_d3d12_invalidate_clut_cache
+#define rhi_vulkan_load_image rhi_d3d12_load_image
+#define rhi_vulkan_open rhi_d3d12_open
+#define rhi_vulkan_prepare_frame rhi_d3d12_prepare_frame
+#define rhi_vulkan_push_line rhi_d3d12_push_line
+#define rhi_vulkan_push_quad rhi_d3d12_push_quad
+#define rhi_vulkan_push_triangle rhi_d3d12_push_triangle
+#define rhi_vulkan_read_vram_rects rhi_d3d12_read_vram_rects
+#define rhi_vulkan_refresh_variables rhi_d3d12_refresh_variables
+#define rhi_vulkan_set_blend_mode rhi_d3d12_set_blend_mode
+#define rhi_vulkan_set_display_mode rhi_d3d12_set_display_mode
+#define rhi_vulkan_set_draw_area rhi_d3d12_set_draw_area
+#define rhi_vulkan_set_environment rhi_d3d12_set_environment
+#define rhi_vulkan_set_horizontal_display_range rhi_d3d12_set_horizontal_display_range
+#define rhi_vulkan_set_tex_window rhi_d3d12_set_tex_window
+#define rhi_vulkan_set_vertical_display_range rhi_d3d12_set_vertical_display_range
+#define rhi_vulkan_set_video_refresh rhi_d3d12_set_video_refresh
+#define rhi_vulkan_set_vram_framebuffer_coords rhi_d3d12_set_vram_framebuffer_coords
+#define rhi_vulkan_slot_begin rhi_d3d12_slot_begin
+#define rhi_vulkan_slot_capture rhi_d3d12_slot_capture
+#define rhi_vulkan_slot_end rhi_d3d12_slot_end
+#define rhi_vulkan_slot_show rhi_d3d12_slot_show
+#define rhi_vulkan_slot_stash rhi_d3d12_slot_stash
+#define rhi_vulkan_snapshot_release rhi_d3d12_snapshot_release
+#define rhi_vulkan_snapshot_restore rhi_d3d12_snapshot_restore
+#define rhi_vulkan_snapshot_save rhi_d3d12_snapshot_save
+#define rhi_vulkan_snapshot_valid rhi_d3d12_snapshot_valid
+#define rhi_vulkan_toggle_display rhi_d3d12_toggle_display
+
+#include "rhi_lib_d3d12.h"
+
+#define RHI_GLUE_PASS
+#include "rhi_lib_vulkan.c"
+#endif /* RHI_D3D12_DEVICE_ONLY */
 
 #endif /* _WIN32 */

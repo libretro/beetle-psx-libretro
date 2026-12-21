@@ -1,0 +1,101 @@
+#!/bin/sh
+# The core's D3D12 renderer draws what its Vulkan renderer draws.
+#
+# The core is built for Windows (mingw-w64) and run under wine on
+# vkd3d-proton by tools/d3dhost/d3d12host.c, a headless D3D12 libretro
+# frontend; the same content with the same options runs on the Vulkan
+# renderer through tools/vkhost, and the last frame of each lane must be
+# the same picture, byte for byte. Both run on lavapipe here, so this says
+# the two device layers do the same thing with the shared renderer, not
+# that a Windows driver agrees.
+#
+# d3d12host also fails a lane when the core breaks the hardware render
+# interface's contract (a frame without a texture, no wait_sync_index
+# before a hand-over, a fence that never arrives), and one lane runs with
+# the Vulkan validation layer under vkd3d-proton: a D3D12 resource used in
+# a state it is not in shows up there as an image in the wrong layout.
+#
+#   sh tools/d3dhost/core.sh [core.so]
+# core.so: the Linux core built with HAVE_HW=1 (default
+# ./mednafen_psx_hw_libretro.so). D3DHOST_WINBUILD=<dir> keeps the Windows
+# build tree there between runs. Needs run.sh's tools, make, python3 and
+# the Vulkan validation layer.
+set -e
+cd "$(dirname "$0")/../.."
+CACHE="${D3DHOST_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/beetle-psx-d3dhost}"
+[ -x "$CACHE/wine.sh" ] || sh tools/d3dhost/run.sh
+CORE="${1:-./mednafen_psx_hw_libretro.so}"
+case "$CORE" in /*) ;; *) CORE="$PWD/$CORE" ;; esac
+[ -f "$CORE" ] || { echo "no Linux core at $CORE (make HAVE_HW=1)"; exit 1; }
+P=beetle_psx_hw
+FRAMES=20
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
+
+# The Windows core, out of tree: its objects have the Linux build's names.
+W="${D3DHOST_WINBUILD:-$T/win}"
+mkdir -p "$W"
+git ls-files -co --exclude-standard -z | xargs -0 cp -u --parents -t "$W"
+make -s -C "$W" platform=win CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ \
+   HAVE_HW=1 -j"$(nproc)" > "$T/build.log" 2>&1 ||
+   { grep -n "error" "$T/build.log" | head -20; echo "the Windows core did not build"; exit 1; }
+cp "$W/mednafen_psx_hw_libretro.dll" "$T/"
+x86_64-w64-mingw32-gcc -O1 -Wall -Ilibretro-common/include tools/d3dhost/d3d12host.c \
+   -o "$T/d3d12host.exe" -ld3d12 -ldxguid
+make -s -C tools/vkhost vkhost
+
+# No BIOS file in either system directory: both boot the built-in OpenBIOS.
+mkdir -p "$T/sys" "$T/save"
+python3 tools/rhi_coherence/gen_frame_exe.py "$T/frame.exe" drawarea feedback
+python3 tools/vkhost/gen_semi_exe.py "$T/semi.exe"
+
+BASE="${P}_pgxp_mode=disabled;${P}_color_format=24bit;${P}_internal_resolution=1x(native);${P}_filter=nearest"
+last="$(printf 'frame_%04d.ppm' "$FRAMES")"
+fail=0
+while IFS='|' read -r name content layers vars; do
+   [ -n "$name" ] || continue
+   VKHOST_SYSTEM_DIR="$T/sys" VKHOST_SAVE_DIR="$T/save" \
+      VKHOST_VARS="${P}_renderer=hardware_vk;$BASE;$vars" \
+      tools/vkhost/vkhost "$CORE" "$T/$content.exe" - "$FRAMES" "$T/vk_$name" \
+      > "$T/vk_$name.log" 2>&1 || { tail -5 "$T/vk_$name.log"; echo "$name: vkhost failed"; exit 1; }
+   if ! (cd "$T" && D3D12HOST_VARS="$BASE;$vars" D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save \
+         VK_INSTANCE_LAYERS="$layers" xvfb-run -a "$CACHE/wine.sh" ./d3d12host.exe \
+         mednafen_psx_hw_libretro.dll "$content.exe" "$FRAMES" "d3d_$name" > "d3d_$name.log" 2>&1); then
+      grep "d3d12host\|D3D12\]" "$T/d3d_$name.log" | tail -5
+      echo "$name: the core did not run on D3D12, or broke the interface's contract"
+      fail=1
+      continue
+   fi
+   if grep -q "\[D3D12\]" "$T/d3d_$name.log"; then
+      grep "\[D3D12\]" "$T/d3d_$name.log" | sort | uniq -c | head -5
+      echo "$name: the D3D12 device layer reported errors"
+      fail=1
+   fi
+   if [ -n "$layers" ]; then
+      n=$(grep -c "Validation Error" "$T/d3d_$name.log" || true)
+      if [ "$n" != 0 ]; then
+         grep -m3 "Validation Error" "$T/d3d_$name.log" | cut -c1-400
+         echo "$name: $n Vulkan validation errors under vkd3d-proton"
+         fail=1
+      fi
+   fi
+   if cmp -s "$T/vk_$name/$last" "$T/d3d_$name/$last"; then
+      echo "$name: same picture"
+   else
+      echo "$name: D3D12 and Vulkan draw different pictures"
+      fail=1
+   fi
+done <<LANES
+plain|frame||
+2x|frame||${P}_internal_resolution=2x
+4x|frame||${P}_internal_resolution=4x
+semi|semi||
+semi2x|semi|VK_LAYER_KHRONOS_validation|${P}_internal_resolution=2x
+bilinear|frame||${P}_filter=bilinear
+smoothing|frame||${P}_internal_resolution=2x;${P}_adaptive_smoothing=enabled
+composite|frame||${P}_video_cable=composite
+pgxp|frame||${P}_internal_resolution=2x;${P}_pgxp_mode=memory only
+vram|frame|VK_LAYER_KHRONOS_validation|${P}_display_vram=enabled
+LANES
+[ "$fail" = 0 ] || exit 1
+echo "d3d12host: the D3D12 renderer matches the Vulkan renderer"

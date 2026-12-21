@@ -30,3 +30,13 @@ spirv-opt -O "$T/ops.low.spv" -o "$T/ops.opt.spv"
 (cd "$T" && xvfb-run -a "$CACHE/wine.sh" ./ops_d3d11.exe ops.dxbc d3d.raw 2>/dev/null) ||
    { echo "ops_d3d11 failed"; exit 1; }
 "$T/ops_cmp" "$T/ref.raw" "$T/d3d.raw"
+
+# The same rows through Mesa's spirv2dxil, on D3D12: the arithmetic of the
+# DXIL the D3D12 renderer runs.
+S2D="${SPIRV2DXIL:-$(sh tools/spirv_d3d/build_mesa.sh)}"
+x86_64-w64-mingw32-gcc -O2 -Wall tools/d3dhost/ops_d3d12.c -o "$T/ops_d3d12.exe" -ld3d12 -ldxguid
+"$S2D" -s compute -o "$T/ops.dxil" "$T/ops.opt.spv" >/dev/null
+(cd "$T" && xvfb-run -a "$CACHE/wine.sh" ./ops_d3d12.exe ops.dxil d3d12.raw 2>/dev/null) ||
+   { echo "ops_d3d12 failed"; exit 1; }
+echo "DXIL on D3D12:"
+"$T/ops_cmp" "$T/ref.raw" "$T/d3d12.raw"

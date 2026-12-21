@@ -23,6 +23,7 @@ enum force_renderer_type
    AUTO = 0,
    FORCE_OPENGL,
    FORCE_VULKAN,
+   FORCE_D3D12,
    FORCE_SOFTWARE
 };
 

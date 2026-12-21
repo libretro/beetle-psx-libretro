@@ -33,6 +33,13 @@
 #include "rhi_lib_vulkan.h"
 #endif
 
+/* The Vulkan renderer on D3D12 (Windows). It is the same renderer, so
+ * rhi_type stays RHI_VULKAN for it; only the entry points differ. */
+#if defined(HAVE_D3D12)
+#include "rhi_intf_d3d12.h"
+bool rhi_on_d3d12 = false;
+#endif
+
 extern retro_log_printf_t log_cb;
 extern bool fast_pal;
 extern unsigned int image_height;
@@ -191,6 +198,10 @@ enum force_renderer_type rhi_intf_get_renderer_request(void)
          return FORCE_OPENGL;
       if (!strcmp(var.value, "hardware_vk"))
          return FORCE_VULKAN;
+#if defined(HAVE_D3D12)
+      if (!strcmp(var.value, "hardware_d3d12"))
+         return FORCE_D3D12;
+#endif
       if (strcmp(var.value, "software"))
          return AUTO;
    }
@@ -203,6 +214,9 @@ bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
    unsigned preferred = RETRO_HW_CONTEXT_DUMMY;
    vk_initialized     = false;
    gl_initialized     = false;
+#if defined(HAVE_D3D12)
+   rhi_on_d3d12       = false;
+#endif
 
    tt_coh_reset();
 
@@ -231,6 +245,24 @@ bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
 #endif
          goto soft;
       }
+#if defined(HAVE_D3D12)
+      else if (force_type == FORCE_D3D12)
+      {
+         if (rhi_d3d12_open(is_pal))
+         {
+            rhi_on_d3d12   = true;
+            rhi_type       = RHI_VULKAN;
+            vk_initialized = true;
+            rhi_intf_dump_init();
+            rhi_intf_push_cbs();
+            return true;
+         }
+         osd_message(3, RETRO_LOG_ERROR,
+               RETRO_MESSAGE_TARGET_ALL, RETRO_MESSAGE_TYPE_NOTIFICATION,
+               "Could not force Direct3D 12 renderer. Falling back to software renderer.");
+         goto soft;
+      }
+#endif
       else if (force_type == FORCE_OPENGL)
       {
 #if defined (HAVE_OPENGL) || defined(HAVE_OPENGLES)

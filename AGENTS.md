@@ -82,6 +82,19 @@ a fix or a feature lands in every one of them at once.
   `tools/rhi_seam/device_api.txt` lists what one must define;
   `sh tools/rhi_seam/api.sh` compiles the file the way another backend
   includes it (`RHI_DEVICE_LAYER_EXTERNAL`) and fails when the list moved.
+- **The glue is shared too.** The libretro glue at the end of that file
+  (options, geometry, frames) is compiled again by `rhi/rhi_lib_d3d12.c`
+  (`RHI_GLUE_PASS`) with its entry points renamed. A place in it that is
+  Vulkan's own gets a guard and a hook the other backend defines
+  (`rhi_external_*`), not a second copy of the glue. A new
+  `rhi_vulkan_*` entry point: `python3 tools/rhi_seam/dispatch.py`
+  regenerates `rhi/rhi_intf_d3d12.h`, and `rhi/rhi_lib_d3d12.h` follows
+  `rhi_lib_vulkan.h` (`api.sh` checks both).
+- **A renderer change is run on both.** `sh tools/d3dhost/core.sh` builds
+  the Windows core and compares its D3D12 frames with the Vulkan
+  renderer's under wine; a new option or path the renderer gains gets a
+  lane there. Wine on lavapipe is not Windows: nothing about D3D12 is
+  called working until it has run on Windows hardware.
 
 ## D3D shaders: no HLSL
 

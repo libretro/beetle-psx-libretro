@@ -7,6 +7,7 @@
  * Exit 0 when the texels are the expected ones. Windows (mingw-w64);
  * tools/d3dhost/run.sh runs it under wine. C89. */
 #define INITGUID
+#define RHI_D3D12_DEVICE_ONLY
 #include "../../rhi/rhi_lib_d3d12.c"
 #include <stdio.h>
 
@@ -211,7 +212,7 @@ int main(void)
    memset(&qd, 0, sizeof(qd));
    qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
    if (FAILED(ID3D12Device_CreateCommandQueue(device, &qd, &IID_ID3D12CommandQueue, (void **)&queue)) ||
-         !rhi_d3d12_open(&test_device, device, queue))
+         !rhi_d3d12_device_open(&test_device, device, queue))
    {
       printf("device layer did not open\n");
       return 1;
@@ -220,7 +221,7 @@ int main(void)
    rhi_d3d12_next_frame();
    test_draw();
    rhi_d3d12_next_frame();
-   rhi_d3d12_close(&test_device);
+   rhi_d3d12_device_close(&test_device);
    printf("dev_test: %u failed\n", test_fails);
    return test_fails ? 1 : 0;
 }

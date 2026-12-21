@@ -8,6 +8,7 @@
  * directly below the libretro plumbing's preamble. parallel-psx's
  * licence notice is kept in rhi/COPYING.parallel-psx. */
 
+#ifndef RHI_GLUE_PASS /* all but the libretro glue */
 #include "rhi_lib_vulkan.h"
 #include "mednafen/mednafen.h"
 #include "mednafen/psx/gpu.h"
@@ -23717,7 +23718,13 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
 #include "beetle_psx_globals.h"
 
 
-#ifndef RHI_DEVICE_LAYER_EXTERNAL /* this backend's libretro glue */
+#endif /* RHI_GLUE_PASS */
+
+/* The libretro glue: options, geometry, frames, the hand-over to the
+ * frontend. Another backend takes it in a second inclusion, after its
+ * device layer (RHI_GLUE_PASS), with the frontend's interface behind the
+ * same names (see rhi_lib_d3d12.c). */
+#if !defined(RHI_DEVICE_LAYER_EXTERNAL) || defined(RHI_GLUE_PASS)
 static Context *context = NULL;
 static Device *device = NULL;
 static Renderer *renderer = NULL;
@@ -23910,6 +23917,7 @@ static bool show_vram = false;
 
 static retro_video_refresh_t video_refresh_cb;
 
+#ifndef RHI_DEVICE_LAYER_EXTERNAL
 static const VkApplicationInfo *get_application_info(void)
 {
    static const VkApplicationInfo info = {
@@ -23923,6 +23931,7 @@ static const VkApplicationInfo *get_application_info(void)
    };
    return &info;
 }
+#endif
 
 /*
  * Dispatcher for the deferred-op queue. Called once per queued op
@@ -24015,6 +24024,14 @@ static void vk_context_reset(void)
    /* Uploads deferred until now read VRAM */
    GPU_ThreadSettle();
 
+#ifdef RHI_DEVICE_LAYER_EXTERNAL
+   /* (the other backend's interface, behind this one's names; it has no
+    * context of its own to bring) */
+   if (!rhi_external_get_interface(environ_cb, &vulkan))
+      return;
+   if (!context)
+      context = (Context *)calloc(1, sizeof(*context));
+#else
    if (!environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE, (void**)&vulkan) || !vulkan)
       return;
 
@@ -24023,6 +24040,7 @@ static void vk_context_reset(void)
       vulkan = NULL;
       return;
    }
+#endif
 
    /* context is created by libretro_create_device during HW-render
     * negotiation, which the frontend runs before context_reset. Guard against
@@ -24173,6 +24191,7 @@ static void vk_context_destroy(void)
    rhi_defer_clear(&defer);
 }
 
+#ifndef RHI_DEVICE_LAYER_EXTERNAL
 static bool create_device_common(
       struct retro_vulkan_context *libretro_context,
       VkInstance instance,
@@ -24260,12 +24279,15 @@ static bool libretro_create_device2(
    context_device_wrapper_opaque = NULL;
    return ret;
 }
+#endif /* RHI_DEVICE_LAYER_EXTERNAL */
 
 bool rhi_vulkan_open(bool is_pal)
 {
+#ifndef RHI_DEVICE_LAYER_EXTERNAL
    /* (the shader modules, before anything can build a pipeline) */
    if (!vk_spirv_unpack())
       return false;
+#endif
    libretro_log   = log_cb;
    content_is_pal = is_pal;
    psx_gpu_vulkan_scale = 1;
@@ -24283,12 +24305,16 @@ bool rhi_vulkan_open(bool is_pal)
     * teardown kept for a renderer rebuild. */
    savestate_destroy(&save_state);
 
-   hw_render.context_type    = RETRO_HW_CONTEXT_VULKAN;
-   hw_render.version_major   = VK_MAKE_VERSION(1, 0, 32);
-   hw_render.version_minor   = 0;
    hw_render.context_reset   = vk_context_reset;
    hw_render.context_destroy = vk_context_destroy;
    hw_render.cache_context   = false;
+#ifdef RHI_DEVICE_LAYER_EXTERNAL
+   /* (the other backend asks for its own context) */
+   return rhi_external_set_hw_render(environ_cb, &hw_render);
+#else
+   hw_render.context_type    = RETRO_HW_CONTEXT_VULKAN;
+   hw_render.version_major   = VK_MAKE_VERSION(1, 0, 32);
+   hw_render.version_minor   = 0;
    if (!environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &hw_render))
       return false;
 
@@ -24328,6 +24354,7 @@ bool rhi_vulkan_open(bool is_pal)
 
    return true;
    }
+#endif /* RHI_DEVICE_LAYER_EXTERNAL */
 }
 
 void rhi_vulkan_set_environment(retro_environment_t cb)
@@ -24839,6 +24866,9 @@ static void upscaler_get_interface(void)
    if (!environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_UPSCALER_INTERFACE, &iface) || !iface
          || iface->interface_version != RETRO_HW_RENDER_UPSCALER_INTERFACE_VERSION)
       iface = NULL;
+#ifdef RHI_DEVICE_LAYER_EXTERNAL
+   iface = NULL;   /* (the upscaler is handed Vulkan images) */
+#endif
    upscaler_iface         = iface;
    upscaler_reset_pending = true;
 }
@@ -25482,6 +25512,11 @@ void rhi_vulkan_finalize_frame(const void *fb, unsigned width,
    }
 
    ih_assign(&scanout_handles.items[index], &scanout);
+#ifdef RHI_DEVICE_LAYER_EXTERNAL
+   /* (the frame's commands are in the queue: the other backend hands the
+    * frame over behind them) */
+   rhi_external_frame_submitted();
+#endif
    video_refresh_cb(RETRO_HW_FRAME_BUFFER_VALID, image_get_width(ih_get(&scanout), 0), image_get_height(ih_get(&scanout), 0), 0);
    inside_frame = false;
    vk_dupe_ready = true;

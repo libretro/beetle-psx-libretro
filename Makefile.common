@@ -278,6 +278,14 @@ endif
       ifneq ($(VULKAN_DEBUG),)
          FLAGS += -DVULKAN_DEBUG
       endif
+
+      # The same renderer on D3D12 (Windows): its device layer, which takes
+      # the shared renderer and the glue from rhi_lib_vulkan.c.
+      ifeq ($(HAVE_D3D12), 1)
+         SOURCES_C += $(CORE_DIR)/rhi/rhi_lib_d3d12.c
+         FLAGS     += -DHAVE_D3D12
+         $(CORE_DIR)/rhi/rhi_lib_d3d12.o: CFLAGS += -Werror=declaration-after-statement
+      endif
    endif
 
    ifneq ($(STATIC_LINKING), 1)

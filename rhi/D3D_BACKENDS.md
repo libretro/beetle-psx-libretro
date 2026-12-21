@@ -1,21 +1,39 @@
 # D3D12 and D3D11 backends: plan and what is known
 
-Status: the shaders and the seam are in, and so is a first D3D12 device
-layer, `rhi/rhi_lib_d3d12.c`: it defines the whole device API and is
-tested on its own (`tools/d3dhost/dev_test.c`: a VRAM upload by compute
-and a draw, with the renderer's shaders, read back) under wine. It is
-not built into the core yet: the libretro glue is the next piece.
+Status: the core runs on D3D12. `rhi/rhi_lib_d3d12.c` is the D3D12
+device layer plus the Vulkan renderer's own glue, included a second time
+with the frontend's D3D12 interface behind it; the mingw Windows build
+has it (`HAVE_D3D12`), and the Renderer option offers "Hardware
+(Direct3D 12)". It is chosen only by that option: "Hardware (Auto)" does
+not pick it, until it has run on Windows.
 
-Known gaps of that layer, to close before it ships:
+What has been checked, all under wine on vkd3d-proton over lavapipe
+(`tools/d3dhost/core.sh`): test content at 1x, 2x and 4x, every
+semi-transparency mode with every mask setting, bilinear filtering,
+adaptive smoothing, the composite cable, PGXP and the VRAM view draw the
+picture the Vulkan renderer draws, byte for byte; a disc booted on the
+built-in OpenBIOS did too, into gameplay. Nothing has run on Windows or
+on a GPU.
+
+Known gaps, to close before it is a default:
 - pipelines are built at a draw's first use (AGENTS.md wants them built
   ahead; a pipeline library file is the plan);
 - per-frame upload memory and descriptor space are fixed sizes that log
   and wrap when exhausted, and objects are malloc'ed as the renderer asks
-  for them (check with `tools/allocwatch` once the glue runs);
-- a feedback draw copies the whole attachment before it reads it;
-- `commandbuffer_blit_image` is not implemented; no MSAA storage;
+  for them (check with `tools/allocwatch`);
+- a feedback draw copies the whole attachment before it reads it, once
+  per draw: the cost of programmable blending without input attachments.
+  Copying only the draw's rectangle is the first step;
+- resource states are tracked as the commands are recorded: right while
+  the renderer records one list at a time in submit order, which is what
+  it does today;
+- `commandbuffer_blit_image` is not implemented; no MSAA (the D3D12
+  renderer reports one sample per pixel);
+- the temporal upscaler interface is off (it hands over Vulkan images),
+  and HDR output is untested;
 - the front-face winding with culling on is untested (the renderer
-  draws with culling off).
+  draws with culling off);
+- MSVC builds do not set `HAVE_D3D12` yet.
 
 ## What is in the tree
 
@@ -129,14 +147,33 @@ the D3D renderers offer no MSAA.
 
 ### Glue
 
-The Vulkan glue (`rhi_vulkan_*` and what serves it, 2,300 lines) is options, geometry
-and frame pacing with the frontend in about 40 places: the hw render
-interface (`vulkan->...`: handle, queue, lock/unlock, sync index,
-set_image), the context negotiation and device creation, and the
-upscaler's Vulkan handles. Share it the same way (guards at those
-places, entry points renamed per backend) rather than write it twice.
-`rhi_intf.c` picks the backend from `RETRO_HW_CONTEXT_D3D12` /
-`_D3D11`; the Makefile builds the D3D files on Windows only.
+The Vulkan glue (`rhi_vulkan_*` and what serves it, 2,300 lines) is
+options, geometry and frame pacing; it is not written twice.
+`rhi_lib_vulkan.c` compiles in two passes for another backend: first
+everything but the glue (`RHI_DEVICE_LAYER_EXTERNAL`), then, after that
+backend's device layer, the glue alone (`RHI_GLUE_PASS`), with its
+`rhi_vulkan_*` entry points renamed (`rhi/rhi_lib_d3d12.h`). The few
+places where the glue is Vulkan's own are guarded there:
+- the frontend's interface: the other backend gives the glue an object
+  of the Vulkan interface's shape (`rhi_external_get_interface`): D3D12's
+  version 2 interface has the same sync index, wait and frame hand-over;
+- the context request (`rhi_external_set_hw_render`) in place of
+  Vulkan's negotiation and device creation;
+- the hand-over: the glue names the frame before it submits the commands
+  that draw it; `rhi_external_frame_submitted()` is called once they are
+  in the queue. The D3D12 layer ends that last submit with the texture's
+  move to the frontend's `required_state` and passes the fence value of
+  it to `set_texture_fenced`.
+
+`rhi_intf.c` keeps `RHI_VULKAN` as the renderer's type for D3D12 (it is
+the same renderer to the rest of the core) and reaches the open layer's
+entry points through `rhi/rhi_intf_d3d12.h`, generated from
+`rhi_lib_vulkan.h` by `tools/rhi_seam/dispatch.py`.
+
+Input attachments: D3D has none. `tools/spirv_d3d/spv_lower` turns a
+subpass input into a texture fetched at the fragment's position, and the
+device layer binds a copy of the attachment there
+(`commandbuffer_set_input_attachments`).
 
 ## D3D11
 
@@ -148,14 +185,23 @@ After D3D12 runs.
 
 ## Testing
 
-- `tools/d3dhost/` grows a host like `tools/vkhost/vkhost.c`: a Windows
-  program that loads the core, implements the D3D12 (then D3D11) hw
-  render interface, runs content and writes frames; under wine with
-  vkd3d-proton / DXVK on lavapipe. The same content through vkhost on
-  Vulkan gives the frames to compare with, starting with
-  `tools/rhi_coherence/gen_frame_exe.py`'s content, then a disc on the
-  built-in OpenBIOS.
+- `tools/d3dhost/core.sh`: the Windows core under wine through
+  `tools/d3dhost/d3d12host.c` (a headless D3D12 libretro frontend that
+  also counts breaches of the interface's contract) against the Vulkan
+  renderer through `tools/vkhost`, picture for picture; two lanes with the
+  Vulkan validation layer under vkd3d-proton, which shows a D3D12
+  resource used in the wrong state as an image in the wrong layout.
+- `tools/d3dhost/ops.sh`: shader arithmetic, as DXBC on D3D11 and as DXIL
+  on D3D12, against the SPIR-V on Vulkan.
+- `tools/d3dhost/run.sh`: every shader is accepted by both APIs; the
+  device layer alone uploads and draws (`dev_test.c`).
 - Wine proves little about Windows: Microsoft's runtime validates the
   DXIL container hash (computed in `tools/spirv_d3d/dxbc_hash.h`, so far
   accepted only by vkd3d's parser for DXBC) and the debug layer checks
   resource states. The first run on real Windows is the real test.
+- Seen on the way, for whoever debugs this next: vkd3d-proton on lavapipe
+  gives zeros to the vertex inputs a newly bound pipeline reads and the
+  previous one did not, unless the vertex buffers are set again (the
+  layer does that on a pipeline change); and Mesa's standalone spirv2dxil
+  at the pinned commit leaves subpass loads unlowered (why `spv_lower`
+  does it).
