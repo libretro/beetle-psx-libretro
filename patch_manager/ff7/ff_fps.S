@@ -68,6 +68,10 @@ ff_entry_rl_14d8:
 ff_entry_rl_pass:
 	j	ff_rl_pass
 	nop
+	.globl ff_entry_rl_496c
+ff_entry_rl_496c:
+	j	ff_rl_496c
+	nop
 
 	.text
 	.text
@@ -272,11 +276,11 @@ name: \
 
 RL_GATE(ff_rl_script, FA_F_SCRIPT)
 RL_GATE(ff_rl_424c, FA_F_424C)
-RL_GATE(ff_rl_4bec, FA_F_4BEC)
+RL_GATE(ff_rl_496c, FA_F_496C)
 RL_GATE(ff_rl_14d8, FA_F_14D8)
 
-/* The pad's reading: on a tick that is not a group's first, the actors as
- * the first tick's pass found them first */
+/* The pad's reading: on a tick that is not a group's first, what it steps
+ * as the first tick's pass found it first */
 ff_rl_pad:
 	lui	$t0, %hi(ff)
 	lw	$t1, %lo(ff + RL_SUB_AT)($t0)
@@ -298,6 +302,38 @@ ff_rl_pad:
 	jr	$ra
 	nop
 1:	j	FA_F_PAD
+	nop
+
+/* The camera ($a0 the frame's): on every tick of a group, from the actors
+ * as the tick before left them; what it steps itself in proportion */
+ff_rl_4bec:
+	lui	$t0, %hi(ff)
+	lw	$t1, %lo(ff + RL_ACTIVE_AT)($t0)
+	nop
+	bnez	$t1, 1f
+	nop
+	j	FA_F_4BEC
+	nop
+1:	sw	$ra, %lo(ff + RL_RA_AT)($t0)
+	sw	$sp, %lo(ff + RL_SP_AT)($t0)
+	sw	$a0, %lo(ff + RL_A0_AT)($t0)
+	lui	$sp, %hi(fb_stack)
+	jal	rl_cam_pre
+	addiu	$sp, $sp, %lo(fb_stack)
+	lui	$t0, %hi(ff)
+	lw	$sp, %lo(ff + RL_SP_AT)($t0)
+	lw	$a0, %lo(ff + RL_A0_AT)($t0)
+	jal	FA_F_4BEC
+	nop
+	lui	$t0, %hi(ff)
+	lui	$sp, %hi(fb_stack)
+	jal	rl_cam_post
+	addiu	$sp, $sp, %lo(fb_stack)
+	lui	$t0, %hi(ff)
+	lw	$sp, %lo(ff + RL_SP_AT)($t0)
+	lw	$ra, %lo(ff + RL_RA_AT)($t0)
+	nop
+	jr	$ra
 	nop
 
 /* The movement pass ($a0 the game's): the actors kept before it on a

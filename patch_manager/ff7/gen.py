@@ -6,7 +6,7 @@ import sys
 KERNEL = ("ff_entry_logic", "ff_entry_model", "ff_entry_load",
           "ff_entry_rl_wait", "ff_entry_rl_script", "ff_entry_rl_pad",
           "ff_entry_rl_424c", "ff_entry_rl_4bec", "ff_entry_rl_14d8",
-          "ff_entry_rl_pass")
+          "ff_entry_rl_pass", "ff_entry_rl_496c")
 
 kernel = open(sys.argv[1], "rb").read()
 syms = {}

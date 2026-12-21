@@ -7256,16 +7256,19 @@ struct ff7_words
    uint32_t w_walked;  /* the ticks walked */
    uint32_t w_fields;  /* the fields of a tick */
    uint32_t w_list;    /* the first of the scripts' entities */
+   uint32_t env[2];    /* the layers' drawing offset in each of the
+                        * field's two frames, the scroll in it */
+   uint32_t effects;   /* the effects on models, 0x400 bytes */
 };
 static const struct ff7_words ff7_releases[] = {
    {"us",  0x9C560, 0x9A05C, 0x9ABF4, 0x95DD4, 0x74EB0, 0x9AC2F,
-      0x109D4C, 0x11627C, 0x11650C, 0x10AD38},
+      0x109D4C, 0x11627C, 0x11650C, 0x10AD38, {0xE8FD0, 0x10086C}, 0xDFDFC},
    {"pal", 0x9C42C, 0x99F2C, 0x9AAC0, 0x95CA8, 0x74D94, 0x9AAFB,
-      0x109D10, 0x116240, 0x1164D0, 0x10ACFC},
+      0x109D10, 0x116240, 0x1164D0, 0x10ACFC, {0xE8FE8, 0x100884}, 0xDFE14},
    {"int", 0x9BBB0, 0x996B0, 0x9A244, 0x9542C, 0x74D18, 0x9A27F,
-      0x109D1C, 0x11624C, 0x1164DC, 0x10AD08},
+      0x109D1C, 0x11624C, 0x1164DC, 0x10AD08, {0xDB134, 0xF29D0}, 0xD5A9C},
    {"jp",  0x9ACF8, 0x987F4, 0x9938C, 0x9456C, 0x73E68, 0x993C7,
-      0x109B8C, 0x1160B8, 0x116348, 0x10AB78}
+      0x109B8C, 0x1160B8, 0x116348, 0x10AB78, {0xE865C, 0xFFD6C}, 0xDF51C}
 };
 static const struct ff7_words *ff7_at = &ff7_releases[0];
 
@@ -7485,7 +7488,9 @@ static int ff7_battle_mode(const char *core_path, const char *cue)
  * place the game's own tick crosses it at (the tick whose pass asks for
  * the scene is the game's own, whole). In the next scene, where a word
  * past the four windows' records is set and the second actor's animation
- * steps every tick, the places between are there too. At twice the
+ * steps every tick, the places between are there too. Where the layers
+ * scroll with the actor both of the game's frames have their own tick's
+ * scroll, and a script's pan takes its own time. At twice the
  * console's rate the Real type's ticks are the console's fields, with a
  * picture between each two. On the world map, whose logic steps by the
  * fields of a tick, the Real type's ticks are a field. */
@@ -7551,10 +7556,106 @@ static void ff7_real_walk(struct core *c, uint8_t *ram, const void *state,
    pic_opt_key[0] = NULL;
 }
 
-/* The same at twice the console's rate: walked up the scene's walkway
+/* A scene whose layers scroll with the actor, walked across. The game
+ * draws two frames in turn, each with the scroll in its own drawing
+ * offset: the most the two were apart (pixels, either way), and how far
+ * the scroll went. The two are a tick apart */
+static unsigned ff7_real_scroll(struct core *c, uint8_t *ram,
+      const void *state, size_t size, const char *type, unsigned *went)
+{
+   unsigned i, k, apart = 0;
+   int first = 0, last = 0;
+
+   *went = 0;
+   if (!c->unserialize(state, size))
+      return ~0u;
+   opt_value        = "60";
+   pic_opt_key[0]   = OPT_FPS_TYPE;
+   pic_opt_value[0] = type;
+   opt_updated      = true;
+   ff7_run(c, 40);
+   host_pad |= 1u << FF7_LEFT;
+   for (i = 0; i < 60; i++)
+   {
+      int x[2], d;
+      c->run();
+      for (k = 0; k < 2; k++)
+         x[k] = (int)(rd32(ram, ff7_at->env[k]) & 0x7FFu);
+      d = x[0] > x[1] ? x[0] - x[1] : x[1] - x[0];
+      if (d > (int)apart)
+         apart = (unsigned)d;
+      last = x[0];
+      if (!i)
+         first = last;
+   }
+   host_pad &= ~(1u << FF7_LEFT);
+   pic_opt_key[0] = NULL;
+   *went = (unsigned)(last > first ? last - first : first - last);
+   return apart;
+}
+
+/* The effects on models (a blink, a glow), stepped as they are drawn: the
+ * fields of 300 their state changed in */
+static unsigned ff7_real_effects(struct core *c, uint8_t *ram,
+      const void *state, size_t size, const char *type)
+{
+   static uint8_t was[0x400];
+   unsigned i, n = 0;
+
+   if (!c->unserialize(state, size))
+      return 0;
+   opt_value        = type ? "60" : NULL;
+   pic_opt_key[0]   = OPT_FPS_TYPE;
+   pic_opt_value[0] = type ? type : "interpolated";
+   opt_updated      = true;
+   ff7_run(c, 40);
+   memcpy(was, ram + ff7_at->effects, sizeof(was));
+   for (i = 0; i < 300; i++)
+   {
+      c->run();
+      if (memcmp(was, ram + ff7_at->effects, sizeof(was)))
+         n++;
+      memcpy(was, ram + ff7_at->effects, sizeof(was));
+   }
+   pic_opt_key[0] = NULL;
+   return n;
+}
+
+/* A pan of the camera as a scene's script asks for one, over 20 of the
+ * game's ticks: the fields it takes, 0 for one that never ends */
+static unsigned ff7_real_pan(struct core *c, uint8_t *ram,
+      const void *state, size_t size, const char *type)
+{
+   uint32_t at = ff7_at->request + 0x28u;   /* the actors' count */
+   unsigned i;
+
+   if (!c->unserialize(state, size))
+      return 0;
+   opt_value        = type ? "60" : NULL;
+   pic_opt_key[0]   = OPT_FPS_TYPE;
+   pic_opt_value[0] = type ? type : "interpolated";
+   opt_updated      = true;
+   ff7_run(c, 41);
+   wr32(ram, at - 0x1Cu, rd32(ram, at - 0x1Cu) & 0xFFFF0000u);
+   wr32(ram, at - 0x20u, rd32(ram, at - 0x20u) & 0x0000FFFFu);
+   wr32(ram, at - 8u, (rd32(ram, at - 8u) & 0xFFFF0000u) | 20u);
+   ram[at - 0xBu] = 5;   /* from here to a place, evenly */
+   ram[at - 9u]   = 0;   /* asked for */
+   for (i = 1; i < 200; i++)
+   {
+      c->run();
+      if (ram[at - 9u] == 2)
+         break;
+   }
+   pic_opt_key[0] = NULL;
+   return i < 200 ? i : 0;
+}
+
+/* The same at twice the console's rate, or at `fps`: walked up the scene's walkway
  * for 24 presents, the places and the pictures that are new */
 static void ff7_real_fast(struct core *c, uint8_t *ram, const void *state,
-      size_t size, const char *type, unsigned *places, unsigned *pictures)
+      size_t size, const char *fps, const char *type, unsigned *places,
+      unsigned *pictures)
 {
    uint32_t at[24], d[24], last = 0;
    unsigned i;
@@ -7562,7 +7663,7 @@ static void ff7_real_fast(struct core *c, uint8_t *ram, const void *state,
    *places = *pictures = 0;
    if (!c->unserialize(state, size))
       return;
-   opt_value        = "120";
+   opt_value        = fps;
    pic_opt_key[0]   = OPT_FPS_TYPE;
    pic_opt_value[0] = type;
    opt_updated      = true;
@@ -7630,10 +7731,12 @@ static void ff7_real_world(struct core *c, uint8_t *ram, const void *state,
 static int ff7_real_mode(const char *core_path, const char *cue,
       const char *release)
 {
-   unsigned wp[5], wn[5], ww[5];
-   uint32_t wf[5];
+   unsigned wp[6], wn[6], ww[6];
+   uint32_t wf[6];
    void *world;
-   unsigned fast_places[2], fast_pictures[2];
+   unsigned fast_places[3], fast_pictures[3];
+   unsigned went[2], apart[2], pan[2], steps[2];
+   void *scrolls;
    core_handle_t h = CORE_OPEN(core_path);
    struct core c;
    struct ff7_walk off, real;
@@ -7716,18 +7819,77 @@ static int ff7_real_mode(const char *core_path, const char *cue,
          "the next scene has places between too");
    /* at twice the rate the logic ticks the console's fields and every
     * present has a picture of its own */
-   ff7_real_fast(&c, ram, state, size, "interpolated", &fast_places[0],
+   ff7_real_fast(&c, ram, state, size, "120", "interpolated", &fast_places[0],
          &fast_pictures[0]);
-   ff7_real_fast(&c, ram, state, size, "real", &fast_places[1],
+   ff7_real_fast(&c, ram, state, size, "120", "real", &fast_places[1],
          &fast_pictures[1]);
+   ff7_real_fast(&c, ram, state, size, "90", "real", &fast_places[2],
+         &fast_pictures[2]);
    if (getenv("PM_VERBOSE"))
       printf("  at twice the rate, 24 presents: %u places and %u new"
             " pictures, with the Real type %u and %u\n", fast_places[0],
             fast_pictures[0], fast_places[1], fast_pictures[1]);
+   if (getenv("PM_VERBOSE"))
+      printf("  at 90: %u places and %u new pictures\n", fast_places[2],
+            fast_pictures[2]);
+   check(fast_places[2] >= 14 && fast_pictures[2] >= 22,
+         "at three presents in two fields too");
    check(fast_places[0] >= 5 && fast_places[1] >= 2 * fast_places[0] - 2,
          "at twice the rate the Real type ticks the fields");
    check(fast_pictures[1] >= 20,
          "with a picture of its own at every present");
+   steps[0] = ff7_real_effects(&c, ram, state, size, NULL);
+   steps[1] = ff7_real_effects(&c, ram, state, size, "real");
+   if (getenv("PM_VERBOSE"))
+      printf("  the effects on models stepped %u and %u times in 300"
+            " fields\n", steps[0], steps[1]);
+   check(steps[0] >= 10, "the scene has an effect on a model");
+   check(steps[1] <= steps[0] + 4 + steps[0] / 8,
+         "effects on models step at the game's own rate");
+   /* a scene that scrolls: both of the game's frames have the scroll of
+    * their own tick */
+   scrolls = NULL;
+   if (c.unserialize(state, size))
+   {
+      opt_value   = NULL;
+      opt_updated = true;
+      for (i = 0; i < 60 && (rd32(ram, ff7_at->map) & 0xFFFFu) != 0x41u; i++)
+      {
+         wr32(ram, ff7_at->request, 0x00410100u);
+         wr32(ram, ff7_at->request + 4, 0u);
+         ff7_run(&c, 20);
+      }
+      check((rd32(ram, ff7_at->map) & 0xFFFFu) == 0x41u,
+            "the field's request leads to a scene that scrolls");
+      ff7_run(&c, 300);
+      scrolls = malloc(size ? size : 1);
+      if (scrolls && !c.serialize(scrolls, size))
+      {
+         free(scrolls);
+         scrolls = NULL;
+      }
+   }
+   if (scrolls)
+   {
+      apart[0] = ff7_real_scroll(&c, ram, scrolls, size, "interpolated",
+            &went[0]);
+      apart[1] = ff7_real_scroll(&c, ram, scrolls, size, "real", &went[1]);
+      pan[0]   = ff7_real_pan(&c, ram, scrolls, size, NULL);
+      pan[1]   = ff7_real_pan(&c, ram, scrolls, size, "real");
+      if (getenv("PM_VERBOSE"))
+         printf("  scrolled %u and %u pixels, the two frames %u and %u"
+               " apart; a pan in %u and %u fields\n", went[0], went[1],
+               apart[0], apart[1], pan[0], pan[1]);
+      check(went[0] >= 12 && went[1] + 3 >= went[0] && went[1] <= went[0] + 3,
+            "the scene scrolls as far with the Real type");
+      check(apart[1] <= apart[0],
+            "both frames have the scroll of their own tick");
+      check(pan[0] >= 38 && pan[1] + 2 >= pan[0] && pan[1] <= pan[0] + 2,
+            "a script's pan takes the time the game gives it");
+      free(scrolls);
+   }
+   else
+      check(0, "a state in the scene that scrolls");
    /* the type changed to Interpolated while the game runs: the pictures
     * between two ticks are back */
    if (c.unserialize(state, size))
@@ -7800,8 +7962,10 @@ static int ff7_real_mode(const char *core_path, const char *cue,
             &wp[3], &wn[3], &wf[3], &ww[3]);
       ff7_real_world(&c, ram, world, size, "60", "real", "interpolated",
             &wp[4], &wn[4], &wf[4], &ww[4]);
+      ff7_real_world(&c, ram, world, size, "90", "real", NULL,
+            &wp[5], &wn[5], &wf[5], &ww[5]);
       if (getenv("PM_VERBOSE"))
-         for (i = 0; i < 5; i++)
+         for (i = 0; i < 6; i++)
             printf("  the world map %u: %u places, %u new pictures in 24"
                   " presents, ticks of %u, %u counted as walked\n", i,
                   wp[i], wn[i], (unsigned)wf[i], ww[i]);
@@ -7812,6 +7976,8 @@ static int ff7_real_mode(const char *core_path, const char *cue,
       check(wp[2] >= 5 && wp[3] >= 2 * wp[2] - 2 && wn[3] >= 20
             && wf[3] == 1,
             "and at twice the rate, a picture at every present");
+      check(wp[5] >= 14 && wp[5] <= 17 && wn[5] >= 22 && wf[5] == 1,
+            "and at three presents in two fields");
       /* the ticks walked, which the encounters' roll goes by, are
        * counted as many to the field as the game counts */
       check(ww[0] >= 11 && ww[0] <= 13 && ww[1] == ww[0]

@@ -17,6 +17,15 @@
  *   next one coming as many fields later as this one did after the one
  *   before: the slots after the flip are 1 .. this less one
  *
+ * FF_UNEVEN: whether ticks of a field have one present and two in turn
+ *   (three presents in two fields)
+ * FF_UNEVEN_PART: how far (of 4096) from the tick before to its own the
+ *   picture k of such a tick's n is. The ticks as they are at the
+ *   presents their flips are seen from would be half a tick, a half and a
+ *   whole one apart; a third of a field behind them each picture is two
+ *   thirds of a tick after the one before: a third of the way and the
+ *   tick itself, then two thirds of the way
+ *
  * FF_RATE: the rate a present base was found at, never 0
  * FF_BASE_STANDS: a present base kept stands against one found now: it
  *   is the least (present - FF_PRESENT_IN) seen at this rate; one found
@@ -54,6 +63,9 @@
 #define FF_PRESENTS_AFTER(field, fields, np, nf) \
    (FF_PRESENT_AT((u32)(field) + (u32)(fields), np, nf) \
     - FF_PRESENT_AT(field, np, nf))
+
+#define FF_UNEVEN(np, nf) ((np) == 3u && (nf) == 2u)
+#define FF_UNEVEN_PART(k, n) ((n) < 2u ? 2731u : (k) < 2u ? 1365u : 4096u)
 
 #define FF_RATE(np, nf) (0x100u | (u32)(np) | (u32)(nf) << 4)
 

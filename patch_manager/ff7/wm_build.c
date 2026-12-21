@@ -572,7 +572,8 @@ void wm_build(void)
 {
    const volatile u32 *r = (const volatile u32 *)0x8084e000u;  /* wm_regs */
    u32 mode = r[4], fields = r[20], np, nf, rr = PICTURE_PORT;
-   u32 p = rr & 0xffffffu, base, k, pres = 0, env = W_ENV, ok;
+   u32 p = rr & 0xffffffu, base, k, pres = 0, env = W_ENV, ok,
+       uneven = 0;
    struct wm_set *s;
    s32 v = VCOUNT, until, f;
    np = (rr >> 24) & 15u;
@@ -611,6 +612,7 @@ void wm_build(void)
       /* the presents of the tick's own fields, the last its flip */
       if (f > 0)
          pres = FF_PRESENTS_AFTER(until - f, f, np, nf);
+      uneven = f == 1 && FF_UNEVEN(np, nf);
    }
    /* Early: the tick's own picture at its flip, where the game shows the
     * tick before's, and the ones between in the presents before it (the
@@ -626,6 +628,9 @@ void wm_build(void)
        * are a present later from then on, evenly, and no picture is
        * dropped every tick */
       u32 shift = pres;
+      /* (a tick of one present among ticks of two goes with them) */
+      if (uneven && pres == 1 && wm.less)
+         shift = 0;
       if (pres >= 2 && (wm.less
                || (((wm.flip + 1 - pres) - p) & 0xffffffu) >= 0x800000u))
       {
@@ -642,7 +647,8 @@ void wm_build(void)
             continue;
          }
          WM_RESTORE();
-         if (!wm_between(at, wm.test_frac ? wm.test_frac : (k << 12) / pres,
+         if (!wm_between(at, wm.test_frac ? wm.test_frac : uneven
+                  ? FF_UNEVEN_PART(k, pres) : (k << 12) / pres,
                   fields, env))
             break;
       }
@@ -651,7 +657,9 @@ void wm_build(void)
          u32 at = ((wm.flip + pres - shift) & 0xffffffu)
             | (pres - 1u) << 24;
          WM_RESTORE();
-         if (!wm_own(at, (u32)until, env))
+         if (uneven && pres == 1)
+            wm_between(at, FF_UNEVEN_PART(1u, 1u), fields, env);
+         else if (!wm_own(at, (u32)until, env))
             wm_between(at, 4096, fields, env);
       }
       WM_RESTORE();

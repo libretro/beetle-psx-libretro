@@ -96,7 +96,7 @@ Addresses written 0x8xxxxxxx are KSEG0 virtual, 0x00xxxxxx physical.
 | Swirl into battle | nothing | | the game's own steps, at stock cadence (4.3) |
 | Movies and movie-backed field scenes | nothing | | (4.4) |
 | Code Optimizations | the game's waits passed by the interpreter, every release | | (11) |
-| Unlocked FPS Type | Real for the field and the world map, every release: logic at the console's fields (60; 50 on a PAL disc) at 59.83, 60, 119.65, 119.88 and 120, with a picture between each two at the 120s; 90 and every other group are Interpolated | 3d1fb157, c9a4043f | `ff_real.c`; design in 13 |
+| Unlocked FPS Type | Real for the field and the world map, every release: logic at the console's fields (60; 50 on a PAL disc) at every setting, with a picture between each two at the 120s and one every two thirds of a tick at 90; every other group is Interpolated | 3d1fb157, c9a4043f | `ff_real.c`; design in 13 |
 | PAL (SCES-00867, 10867, 20867) | FPS Unlock for the field, the battle, the world map and the six minigames; Fast I/O; Expansion RAM Enhancements | 7e903e98, 50c6b9ad, 8dbcd36e, 9112fc27 | (12) |
 | Japan (SLPS-00700, 00701, 00702) | FPS Unlock for the field, the battle, the world map and the six minigames (Interpolated); Fast I/O; Expansion RAM Enhancements | | (12.3, 12.5) |
 | International (SLPS-01057, 01058, 01059) | FPS Unlock for the field, the battle, the world map and the six minigames (Interpolated); Fast I/O; Expansion RAM Enhancements | | (12.3, 12.4) |
@@ -2429,7 +2429,35 @@ Interpolated.
   every release (each module's own code names them there; the line is
   crossed at the game's place on all four, 13.7).
 
-### 13.5 The field at the 120s (119.65, 119.88, 120)
+- The camera (0x800a4bec) runs on both ticks of a group. It writes the
+  layers' scroll to the drawing environments of the frame the tick draws,
+  and the game's two frames take turns, so a group's second tick always
+  has the same one: skipped there, that frame kept the scroll of before
+  the first group, and in a scene that scrolls the picture shook by as
+  far as it had scrolled. On the second tick it follows the actors where
+  the first showed them (they are put back for the pass after it). What it
+  steps itself: the layers' own speeds (four halfwords, the actors' count
+  + 0x7e) go in two parts that make up the game's step; the height's
+  easing only on the first tick.
+- A script's pan (0x800a496c, state 1 at the actors' count - 9) steps on a
+  group's first tick only, and no group is made while a pan or an easing
+  is under way: those ticks are the game's own, with the pictures between.
+  Stepped on both, a pan took half its time.
+- The effects scripts put on models (a blink, a glow) are stepped as the
+  model is drawn: 0x400 bytes at 0x800dfdfc (a mode for each of 16 models,
+  the light, 0x3c bytes for each), kept as a group's first drawing finds
+  them and put back for the second. Drawn twice they ran at twice the
+  speed.
+- The three were found by the picture's own motion (each picture matched
+  with the one before) and by all of RAM after 300 fields with either
+  type, in 27 scenes: no scene moves back and forth, and what differs is
+  the patch's sites, stacks, and the drawing lists of a half tick. A count
+  of new pictures shows none of it: a picture that shakes is new.
+- A model's animation steps by whole keys, so at 60 a model that stands
+  has a new pose every second field, where Interpolated's pictures have
+  one between: open.
+
+### 13.5 The field at the 120s (119.65, 119.88, 120) and at 90
 
 - The game keeps the console's time there, so its vertical blank, and
   with it the pad the game reads, come 60 times a second: logic ticking
@@ -2452,7 +2480,14 @@ Interpolated.
 - The type changed from Real to Interpolated while the game runs left the
   builder off at 60 (the group's flag stayed set): a group now counts
   only while the type's wait is run (`ff[10]`, its last field).
-- 90: three presents in two fields, one and a half to a field; not done.
+- 90: three presents in two fields, so a tick of a field has one present
+  or two in turn. Shown at their flips the ticks would be half a tick, a
+  half and a whole one apart. Each picture is taken a third of a field
+  behind instead, two thirds of a tick after the one before: a third of
+  the way and the tick itself, then two thirds of the way
+  (`FF_UNEVEN_PART`, ff_between.h; modelled in ff_between_test.c), on the
+  world map too. Measured (the lane `ff7real`): 16 places in 24 presents
+  in the field and 17 on the world map, 23 new pictures in both.
 
 ### 13.6 The world map (the American disc; the others in 13.7)
 
@@ -2473,7 +2508,10 @@ Interpolated.
 - A tick does not fit a field at the console's CPU clock (355 new pictures
   in 479 fields; 478 at one and a half times it): the clock is 150 % at
   the least while the Real words of the field or of the world map are in
-  (`cpu_percent` of the two groups), and the console's, or the
+  (`cpu_percent` of the two groups; 125 % on a PAL disc, as many cycles to
+  its longer field: the library's VSync gives up after 0x8000 turns of its
+  loop a field, and at 150 % a PAL field is longer than that, so the
+  game's own ticks of two fields came every one and a half), and the console's, or the
   option's, in the rest of the game. The field needs it where there is
   much to draw: scene 0x9C has 51 new pictures in 100 fields without it
   and 100 with it; three others tried are the same at both.
@@ -2545,7 +2583,7 @@ Interpolated.
   | the scripts' entities | 8010AD38 | 8010ACFC | 8010AD08 | 8010AB78 |
 
 - A PAL disc's Real ticks its fields, 50 a second, with a picture between
-  each two at 99.52 and 100; 75 is Interpolated, as 90 is.
+  each two at 99.52 and 100, and at 75 as at 90.
 - Measured, the lane `ff7real` with the release named (us, pal, int, jp),
   on lightrec and on the interpreter: the same on all four but for the
   phase of the walk. 24 places and 23 new pictures in 24 presents on the
@@ -2606,7 +2644,7 @@ Interpolated.
 | Battle: that hand follows the pad 1 to 4 fields later than the game's own | limit (5.5): it is the one of the field the frame's pictures were made in |
 | 480i LineSkipTest reads the scan's field (inexact at 3/2, 2/1) | gone: drawing skips the rows of the console's own field (`GPU_DrawField`); the stock lane draws in 480i at every setting |
 | Ability sweep incomplete (283 abilities, 1000 formations) | done on 2026-12-16 (6.3) |
-| Real mode | the field and the world map on every release: logic at the console's fields at every setting but 90, pictures between at the 120s (13.5 to 13.7); not done: 90 and logic faster than the fields; the battle and the minigames are closed (13.7) |
+| Real mode | the field and the world map on every release: logic at the console's fields at every setting, pictures between at the 120s and 90 (13.5 to 13.7); not done: a standing model's poses at 60 (13.4), and logic faster than the fields; the battle and the minigames are closed (13.7) |
 | Savestates with the GPU thread race | fixed by b7ff2f27; later gates owed |
 | Movie counter plus or minus 1 jitter | gone: a movie-backed field and the opening movie run with the RAM the same at 120 as at Off for 300 fields (10.9) |
 | Code Optimizations for FF7 | done: the waits (11); B, C, E of 11 closed, under 1 % and not exact in time |

@@ -46,6 +46,7 @@
 #define FA_FRAME         0x800d6f54
 #define FA_MOVIE         0x801065ec
 #define FA_BLINK         0x8010660c
+#define FA_EFFECTS       0x800d5a9c
 #define FA_ROTMATRIX     0x8003c054
 #define FA_B_PTR         0x80151bbc
 #define FA_B_IDX         0x800f8764
@@ -102,6 +103,7 @@
 #define FA_F_GAME_RET    0x800a1cd8
 #define FA_F_SCRIPT      0x800b99b0
 #define FA_F_424C        0x800a35a0
+#define FA_F_496C        0x800a3cc0
 #define FA_F_4BEC        0x800a3f40
 #define FA_F_14D8        0x800a082c
 #define FA_F_PAD         0x800a3784
@@ -149,6 +151,7 @@
 #define FA_FRAME         0x800e4608
 #define FA_MOVIE         0x80113984
 #define FA_BLINK         0x801139d4
+#define FA_EFFECTS       0x800df51c
 #define FA_ROTMATRIX     0x8003bfcc
 #define FA_B_PTR         0x80151844
 #define FA_B_IDX         0x800f8400
@@ -205,6 +208,7 @@
 #define FA_F_GAME_RET    0x800a291c
 #define FA_F_SCRIPT      0x800ba170
 #define FA_F_424C        0x800a41c8
+#define FA_F_496C        0x800a48e8
 #define FA_F_4BEC        0x800a4b68
 #define FA_F_14D8        0x800a14a0
 #define FA_F_PAD         0x800a43ac
@@ -270,6 +274,7 @@
 #define FA_FRAME        FF_PICK(0x800e4df0, 0x800e4e08)
 #define FA_MOVIE        FF_PICK(0x80114488, 0x801144a0)
 #define FA_BLINK        FF_PICK(0x801144d8, 0x801144f0)
+#define FA_EFFECTS      FF_PICK(0x800dfdfc, 0x800dfe14)
 /* the world's fields of a tick, and where its entering stores them */
 #define FA_W_DT         FF_PICK(0x8011650c, 0x801164d0)
 #define FA_W_DT_SITE    FF_PICK(0x800a1180, 0x800a1174)
@@ -341,6 +346,7 @@
 #define FA_F_GAME_RET    FF_PICK(0x800a2984, 0x800a2984)
 #define FA_F_SCRIPT      FF_PICK(0x800ba65c, 0x800ba65c)
 #define FA_F_424C        FF_PICK(0x800a424c, 0x800a424c)
+#define FA_F_496C        FF_PICK(0x800a496c, 0x800a496c)
 #define FA_F_4BEC        FF_PICK(0x800a4bec, 0x800a4bec)
 #define FA_F_14D8        FF_PICK(0x800a14d8, 0x800a14d8)
 #define FA_F_PAD         FF_PICK(0x800a4430, 0x800a4430)

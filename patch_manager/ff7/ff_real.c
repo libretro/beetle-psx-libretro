@@ -1,14 +1,16 @@
 /* Final Fantasy VII (SCUS-94163): the field's Real FPS type, the logic
  * ticking the console's fields: at 60 (the console's own and 59.83) the
  * setting's rate, at twice that with a picture of ff_build.c's between
- * each two ticks (the pad the game reads is a field's).
+ * each two ticks, and at half as much again with one every two thirds of
+ * a tick (the pad the game reads is a field's).
  *
  * The game's tick is two fields. A group of RL_DEN ticks of one field
  * each takes the place of one: the first runs as the game's tick does
  * (scripts, the actors' movement and animation, everything); the others
  * run the pad's reading and the movement pass again from the actors as the
  * first left them for the pass, and skip the rest (ff_fps.S gates the
- * calls). What a Real tick shows of an actor's place is that of the group's
+ * calls). The camera runs on each, a tick behind the actors as in the
+ * game. What a Real tick shows of an actor's place is that of the group's
  * start and the pass's result for the pad as it is at that tick, in
  * proportion to the ticks done: the last of the group shows the result
  * whole, which with the pad held is the game's own tick, word for word.
@@ -61,6 +63,15 @@ extern u32 ff[];
  * blink timers' table (0x801144d8) */
 #define BLINK    (*(volatile u32 *)FA_BLINK)
 #define KEEP_BLINK (*(volatile u32 *)0x80809100u)
+/* and the effects the scripts put on models (a blink, a glow, a fade): a
+ * mode for each of 16 models, the light, then 0x3c bytes for each, all
+ * stepped as the model is drawn */
+#define EFFECTS  ((volatile u32 *)FA_EFFECTS)
+#define EFFECT_WORDS (0x400u / 4u)
+#define KEEP_EFFECTS ((volatile u32 *)0x80809200u)
+/* the group they were kept in, never 0: a state saved by a core that did
+ * not keep them has none to put back */
+#define KEEP_MARK (*(volatile u32 *)0x80809600u)
 /* what the pad's reading steps once a tick: how long a direction has been
  * held (the walk's ramp to a run) */
 #define HELD     (*(volatile u32 *)FA_HELD)
@@ -70,6 +81,18 @@ extern u32 ff[];
  * actors' count, read by the next tick */
 #define ASK(k)   (((volatile u32 *)(FA_ACTORS - 0x28u))[k])
 #define KEEP_ASK ((volatile u32 *)0x80809108u)
+/* the camera: the scripts' pan (1 while it goes, a step a tick), the
+ * camera's height easing (1 or 2 while it does, a step a tick), and the
+ * speeds the layers go by on their own, added to four counts of the
+ * scene's record (its address at FA_SCROLL - 0x384), all at the same
+ * distances on every release */
+#define PAN      (*(volatile u8 *)(FA_ACTORS - 9u))
+#define EASE     (*(volatile u8 *)(FA_ACTORS - 0x14u))
+#define DRIFT(k) (((volatile s16 *)(FA_ACTORS + 0x7eu))[k])
+#define SCENE    (*(volatile u32 *)(FA_SCROLL - 0x384u))
+#define DRIFTED(k) (((volatile u16 *)(SCENE + 0x20u))[k])
+#define KEEP_DRIFT ((volatile s16 *)0x80809110u)
+#define KEEP_EASE (*(volatile u32 *)0x80809118u)
 #define RL_FRAME 0x62u       /* in an actor's record: its animation's frame */
 #define RL_FRAME_MAX 0x40    /* the most a tick steps it */
 #define RL_DROP0 FA_DROPS   /* the rain's 64 drops, 0x18 each, +0x16 is 1 */
@@ -111,6 +134,10 @@ static u32 rl_why(void)
    for (i = 0; i < RL_DROPS; i++)
       if (*(volatile u16 *)(RL_DROP0 + i * RL_DROP_SIZE + RL_DROP_ON) == 1)
          return 8;
+   /* the camera panned or eased by a script: a step a tick, with the
+    * pictures between */
+   if (PAN == 1 || EASE == 1 || EASE == 2)
+      return 9;
    return 0;
 }
 
@@ -233,13 +260,49 @@ void rl_pre(void)
    KEEP_ASK[1] = ASK(1);
 }
 
-/* Before the pad's reading of a tick that is not a group's first: the
- * actors as the first tick's pass found them */
+/* Before the pad's reading of a tick that is not a group's first: what it
+ * steps as the first tick's pass found it. The actors stay where they are
+ * shown for the camera, next */
 void rl_restore(void)
 {
-   rl_copy((volatile u32 *)ENT_BASE, KEEP, ff[RL_NACT] * ENT_SIZE / 4);
    BLINK = KEEP_BLINK;
    HELD = KEEP_HELD;
+}
+
+/* Tick `phase`'s part of a layer's own speed: half and what is left */
+static s32 rl_part(s32 speed, u32 phase)
+{
+   return phase ? speed - (speed >> 1) : speed >> 1;
+}
+
+/* Before the camera of a group's tick. It writes the layers' scroll to the
+ * frame the tick draws, one of two in turn, so it runs on each: the
+ * layers' own speeds in parts that make up the game's step, the easing
+ * only on the first */
+void rl_cam_pre(void)
+{
+   u32 k;
+   for (k = 0; k < 4; k++)
+   {
+      KEEP_DRIFT[k] = DRIFT(k);
+      DRIFT(k)      = (s16)rl_part(KEEP_DRIFT[k], ff[RL_PHASE]);
+   }
+   KEEP_EASE = EASE;
+   if (ff[RL_PHASE])
+      EASE = 0;
+}
+
+/* After it: and on a tick that is not the first the actors as the first
+ * tick's pass found them, for this one's */
+void rl_cam_post(void)
+{
+   u32 k;
+   for (k = 0; k < 4; k++)
+      DRIFT(k) = KEEP_DRIFT[k];
+   if (!ff[RL_PHASE])
+      return;
+   EASE = (u8)KEEP_EASE;
+   rl_copy((volatile u32 *)ENT_BASE, KEEP, ff[RL_NACT] * ENT_SIZE / 4);
 }
 
 /* After the pass: the actors' places in proportion to the ticks done */
@@ -247,7 +310,14 @@ void rl_post(void)
 {
    u32 i, k, n = ff[RL_NACT], done = ff[RL_PHASE] + 1, den = ff[RL_DEN];
    if (done >= den)
+   {
+      /* the drawing of this tick steps the effects from where the first
+       * tick's did, which with the actors' own marks (their records) is
+       * the game's one step a group */
+      if (KEEP_MARK == ff[RL_GROUPS] + 1u)
+         rl_copy(EFFECTS, KEEP_EFFECTS, EFFECT_WORDS);
       return;
+   }
    /* the tick's logic or its pass has asked for a battle or another
     * scene: the next tick answers it and does not move the actors again,
     * so the pass's result stays whole and the group ends here, the
@@ -256,8 +326,14 @@ void rl_post(void)
    {
       ff[RL_DEN] = done;
       ff[RL_CUT] = 1;
+      /* what is left of the layers' step (the next one brings the count
+       * back into its range) */
+      for (k = 0; k < 4; k++)
+         DRIFTED(k) = (u16)(DRIFTED(k) + rl_part(DRIFT(k), 1u));
       return;
    }
+   rl_copy(KEEP_EFFECTS, EFFECTS, EFFECT_WORDS);
+   KEEP_MARK = ff[RL_GROUPS] + 1u;
    for (i = 0; i < n; i++)
    {
       volatile s32 *at = (volatile s32 *)(ENT_BASE + i * ENT_SIZE + 12u);

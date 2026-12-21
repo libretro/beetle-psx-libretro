@@ -342,6 +342,8 @@ static u32 fb_flip_present(u32 fields)
          || !FF_BASE_STANDS(fb.base_known, fb.present_base, base, np, nf))
       fb.present_base = base;
    fb.base_known = FF_RATE(np, nf);
+   /* the presents a tick of this length has, up to its flip */
+   fb.n_tick = FF_PRESENTS_AFTER(until - (s32)fields, fields, np, nf);
    return (fb.present_base + FF_PRESENT_AT(until, np, nf)) & 0xffffffu;
 }
 
@@ -770,7 +772,7 @@ void ff_probe(void)
  * 2, on patch memory's stack */
 void ff_build(void)
 {
-   u32 i = BUF_INDEX & 1, n = ff[0], k, fields;
+   u32 i = BUF_INDEX & 1, n = ff[0], k, fields, uneven = 0;
    s32 v = VCOUNT;
 #ifdef FF_PIC_EMULATE
    u32 vram;
@@ -799,8 +801,13 @@ void ff_build(void)
    fields = rl_tick_mine() ? 1 : 2;
    fb.flip = fb_flip_present(fields);
    fb.early = fb_queue_find();
-   if (fb.early)
-      n = n * fields / 2;
+   if (fb.early && fields == 1)
+   {
+      n      = fb.flip ? fb.n_tick : n / 2;
+      uneven = fb.flip && fb.base_known == FF_RATE(3u, 2u);
+   }
+   else if (fb.early)
+      ;
    else if (rl_next_mine())
       n /= 2;
 #ifdef FB_CHECK
@@ -824,6 +831,9 @@ void ff_build(void)
    if (fb.early)
    {
       fb.shift = n;
+      /* (a tick of one present among ticks of two goes with them) */
+      if (uneven && n == 1 && fb.less)
+         fb.shift = 0;
       if (n >= 2 && (fb.less || (((fb.flip + 1 - n) - fb.present_now)
                   & 0xffffffu) >= 0x800000u))
       {
@@ -836,7 +846,7 @@ void ff_build(void)
     * tick's state is the game's own with its uploads (the ones the
     * library has yet to do first), into the picture, which puts VRAM
     * back. Not on a tick with none before it, whose flip is not known */
-   if (fb.early && fb.have_prev && fb.flip && n >= 1)
+   if (fb.early && fb.have_prev && fb.flip && n >= 1 && !(uneven && n < 2))
    {
       if (ff_pic_begin(n, DRAWENV(i)))
       {
@@ -858,11 +868,12 @@ void ff_build(void)
    fb_present(i, 0);
 #endif
    if (fb.have_prev && fb.flip)
-      for (k = 1; k < n; k++)
+      for (k = 1; k < n || (uneven && k == n && n == 1); k++)
       {
          FB_RESTORE();
          fb_queue_hide();
-         if (!fb_between(i, (k << 12) / n, k))
+         if (!fb_between(i, uneven ? FF_UNEVEN_PART(k, n) : (k << 12) / n,
+                  k))
             break;
       }
    fb_estate_put();

@@ -712,6 +712,7 @@ static const patch_manager_patch_t scus94300_patches[] = {
 #define FF_RL_4BEC   JAL(FF_FPS_CODE + 0x38)
 #define FF_RL_14D8   JAL(FF_FPS_CODE + 0x40)
 #define FF_RL_PASS   JAL(FF_FPS_CODE + 0x48)
+#define FF_RL_496C   JAL(FF_FPS_CODE + 0x50)
 
 /* The field's pictures between ticks: the logic's last call, ModelsDraw's
  * two ModelDraw calls, the scene's three LoadImage calls. The field draws
@@ -734,9 +735,13 @@ static const patch_manager_write_t scus94163_build_writes[] = {
  * (three fields in four had a new picture), nor one of a field with much
  * to draw (one in two); every one has at this */
 #define FF_REAL_CPU 150u
+/* and on a PAL disc, whose fields are a fifth longer: as many cycles to a
+ * field. With more the library's VSync, which gives up after so many turns
+ * of its loop, can end a wait before the field does */
+#define FF_REAL_CPU_PAL 125u
 
-/* The Real type in the field (ff7/ff_real.c; at the console's rate and
- * at twice it, where the builder's pictures come between): the tick's wait
+/* The Real type in the field (ff7/ff_real.c; above the console's rate the
+ * builder's pictures come between): the tick's wait
  * is a field, and a tick that is not the first of two of them leaves out the
  * scripts, the other logic and the actors' movement but for the pad's
  * reading and the pass; only with that type */
@@ -744,6 +749,7 @@ static const patch_manager_write_t scus94163_real_writes[] = {
    {0x800A2A68u, FF_RL_WAIT,   0x0C00F3B7u},
    {0x800A26B4u, FF_RL_SCRIPT, 0x0C02E997u},
    {0x800A26CCu, FF_RL_PAD,    0x0C02910Cu},
+   {0x800A26D4u, FF_RL_496C,   0x0C02925Bu},
    {0x800A26DCu, FF_RL_424C,   0x0C029093u},
    {0x800A26E4u, FF_RL_424C,   0x0C029093u},
    {0x800A26ECu, FF_RL_4BEC,   0x0C0292FBu},
@@ -1035,6 +1041,7 @@ static const patch_manager_write_t scus94163_pal_real_writes[] = {
    {0x800A2A68u, FF_RL_WAIT,   0x0C00F36Au},
    {0x800A26B4u, FF_RL_SCRIPT, 0x0C02E997u},
    {0x800A26CCu, FF_RL_PAD,    0x0C02910Cu},
+   {0x800A26D4u, FF_RL_496C,   0x0C02925Bu},
    {0x800A26DCu, FF_RL_424C,   0x0C029093u},
    {0x800A26E4u, FF_RL_424C,   0x0C029093u},
    {0x800A26ECu, FF_RL_4BEC,   0x0C0292FBu},
@@ -1068,9 +1075,9 @@ static const patch_manager_group_t scus94163_pal_fps_groups[] = {
    {scus94163_pal_world_writes, COUNT(scus94163_pal_world_writes), {0u, 0u},
       wm_pal_code, WM_CODE, COUNT(wm_pal_code)},
    {scus94163_pal_real_writes, COUNT(scus94163_pal_real_writes), {0u, 0u},
-      NULL, 0, 0, 1, FF_REAL_CPU},
+      NULL, 0, 0, 1, FF_REAL_CPU_PAL},
    {scus94163_pal_world_real_writes, COUNT(scus94163_pal_world_real_writes),
-      {0u, 0u}, wm_pal_code, WM_CODE, COUNT(wm_pal_code), 1, FF_REAL_CPU}
+      {0u, 0u}, wm_pal_code, WM_CODE, COUNT(wm_pal_code), 1, FF_REAL_CPU_PAL}
 };
 
 
@@ -1159,6 +1166,7 @@ static const patch_manager_write_t slps00700_real_writes[] = {
    {0x800A29E4u, FF_RL_WAIT,   0x0C00F323u},
    {0x800A264Cu, FF_RL_SCRIPT, 0x0C02E85Cu},
    {0x800A2664u, FF_RL_PAD,    0x0C0290EBu},
+   {0x800A266Cu, FF_RL_496C,   0x0C02923Au},
    {0x800A2674u, FF_RL_424C,   0x0C029072u},
    {0x800A267Cu, FF_RL_424C,   0x0C029072u},
    {0x800A2684u, FF_RL_4BEC,   0x0C0292DAu},
@@ -1268,6 +1276,7 @@ static const patch_manager_write_t slps01057_real_writes[] = {
    {0x800A1DBCu, FF_RL_WAIT,   0x0C00F345u},
    {0x800A1A08u, FF_RL_SCRIPT, 0x0C02E66Cu},
    {0x800A1A20u, FF_RL_PAD,    0x0C028DE1u},
+   {0x800A1A28u, FF_RL_496C,   0x0C028F30u},
    {0x800A1A30u, FF_RL_424C,   0x0C028D68u},
    {0x800A1A38u, FF_RL_424C,   0x0C028D68u},
    {0x800A1A40u, FF_RL_4BEC,   0x0C028FD0u},
@@ -1483,7 +1492,7 @@ static const patch_manager_value_t scus94163_xram_values[] = {
 static const patch_manager_value_t scus94163_fps_values[] = {
    {"59.83",  "59.83fps",  2, 0,   0,      0, 0, 0, 0, 0, 2},
    {"60",     "60fps",     2, 0,   60000,  0, 0, 0, 0, 0, 2},
-   {"90",     "90fps",     3, 0,   90000,  0, 0, 3, 2},
+   {"90",     "90fps",     3, 0,   90000,  0, 0, 3, 2, 0, 2},
    {"119.65", "119.65fps", 4, 120, 0,      0, 0, 0, 0, 0, 2},
    {"119.88", "119.88fps", 4, 0,   119880, 0, 0, 0, 0, 0, 2},
    {"120",    "120fps",    4, 0,   120000, 0, 0, 0, 0, 0, 2}
@@ -1494,7 +1503,7 @@ static const patch_manager_value_t scus94163_fps_values[] = {
 static const patch_manager_value_t scus94163_fps_values_pal[] = {
    {"59.83",  "49.76fps",        2, 0,   0,      0, 0, 0, 0, 0, 2},
    {"60",     "50fps",           2, 0,   50000,  0, 0, 0, 0, 0, 2},
-   {"90",     "75fps",           3, 0,   75000,  0, 0, 3, 2},
+   {"90",     "75fps",           3, 0,   75000,  0, 0, 3, 2, 0, 2},
    {"119.65", "99.52fps",        4, 120, 0,      0, 0, 0, 0, 0, 2},
    {"119.88", "100fps (119.88)", 4, 0,   100000, 0, 0, 2, 1, 0, 2},
    {"120",    "100fps",          4, 0,   100000, 0, 0, 2, 1, 0, 2}

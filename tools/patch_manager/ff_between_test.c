@@ -345,8 +345,32 @@ static void ease(void)
       }
 }
 
+/* Ticks of a field at three presents in two: each picture two thirds of
+ * a tick after the one before */
+static void uneven(void)
+{
+   u32 field, k, last = 0;
+   check(FF_UNEVEN(3u, 2u) && !FF_UNEVEN(1u, 1u) && !FF_UNEVEN(2u, 1u)
+         && !FF_UNEVEN(4u, 1u), "only three in two is uneven", 3, 2, 0);
+   for (field = 1; field < 200; field++)
+   {
+      /* the tick from field - 1 to field, its flip at `field` */
+      u32 n = FF_PRESENTS_AFTER(field - 1u, 1u, 3u, 2u);
+      check(n == 1 || n == 2, "one present or two", 3, 2, field);
+      for (k = 1; k <= n; k++)
+      {
+         u32 at = (field - 1u) * 4096u + FF_UNEVEN_PART(k, n);
+         if (last)
+            check(at - last >= 2730u && at - last <= 2731u,
+                  "pictures two thirds of a tick apart", 3, 2, field);
+         last = at;
+      }
+   }
+}
+
 int main(void)
 {
+   uneven();
    presents(1, 1);
    presents(2, 1);
    presents(3, 2);
