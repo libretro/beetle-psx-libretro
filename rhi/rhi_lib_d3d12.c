@@ -150,6 +150,8 @@ static struct
       unsigned d3d_num_color;
       unsigned d3d_samples;
       int d3d_in_pass;
+      /* What the next feedback draw can cover (width 0: not told). */
+      VkRect2D d3d_feedback_rect;
       int d3d_tables_dirty;
       ID3D12PipelineState *d3d_bound_pso;
       D3D12_GPU_VIRTUAL_ADDRESS d3d_index_va;
@@ -1234,6 +1236,15 @@ static void commandbuffer_set_input_attachments(struct CommandBuffer *self, unsi
    b->image.fp.sampler = VK_NULL_HANDLE;
    RHI_D3D12_CS(self)->d3d_slot_kind[set][start_binding] = 5;
    RHI_D3D12_CS(self)->d3d_tables_dirty = 1;
+   RHI_D3D12_CS(self)->d3d_feedback_rect.extent.width = 0;
+}
+
+static bool device_input_attachment_is_copy(void) { return true; }
+
+static void commandbuffer_set_input_attachment_rect(struct CommandBuffer *self,
+      const VkRect2D *rect)
+{
+   RHI_D3D12_CS(self)->d3d_feedback_rect = *rect;
 }
 
 static void *commandbuffer_allocate_constant_data(struct CommandBuffer *self, unsigned set,
@@ -1622,6 +1633,7 @@ static D3D12_CPU_DESCRIPTOR_HANDLE rhi_d3d12_shadow(CommandBuffer *cb, const Ima
       memset(&heap, 0, sizeof(heap));
       heap.Type = D3D12_HEAP_TYPE_DEFAULT;
       ((rhi_d3d12_get_desc_t)(void *)img->d3d_resource->lpVtbl->GetDesc)(img->d3d_resource, &desc);
+      desc.MipLevels = 1;   /* (the level drawn to is the one read) */
       img->d3d_shadow_state = D3D12_RESOURCE_STATE_COPY_DEST;
       ID3D12Device_CreateCommittedResource(rhi_d3d12.d3d_device, &heap, D3D12_HEAP_FLAG_NONE,
             &desc, img->d3d_shadow_state, NULL, &IID_ID3D12Resource, (void **)&img->d3d_shadow);
@@ -1642,9 +1654,42 @@ static D3D12_CPU_DESCRIPTOR_HANDLE rhi_d3d12_shadow(CommandBuffer *cb, const Ima
    }
    else if (!(v->d3d_kinds & 16))
       return v->d3d_srv;
-   rhi_d3d12_transition(list, img->d3d_resource, &img->d3d_state, D3D12_RESOURCE_STATE_COPY_SOURCE);
-   rhi_d3d12_transition(list, img->d3d_shadow, &img->d3d_shadow_state, D3D12_RESOURCE_STATE_COPY_DEST);
-   ID3D12GraphicsCommandList_CopyResource(list, img->d3d_shadow, img->d3d_resource);
+   {
+      /* Only what the draw can cover, inside the scissor: the shader reads
+       * the texel under its own fragment. All of it when not told, or
+       * multisampled (D3D12 copies those whole). */
+      const VkRect2D *fr = &RHI_D3D12_CS(cb)->d3d_feedback_rect;
+      D3D12_TEXTURE_COPY_LOCATION from, to;
+      D3D12_BOX box;
+      int whole = !fr->extent.width || !fr->extent.height || (unsigned)view->info.image->create_info.samples > 1;
+      LONG l = cb->scissor.offset.x, t = cb->scissor.offset.y;
+      LONG r = l + (LONG)cb->scissor.extent.width, b = t + (LONG)cb->scissor.extent.height;
+      if (!whole)
+      {
+         if (fr->offset.x > l) l = fr->offset.x;
+         if (fr->offset.y > t) t = fr->offset.y;
+         if (fr->offset.x + (LONG)fr->extent.width < r) r = fr->offset.x + (LONG)fr->extent.width;
+         if (fr->offset.y + (LONG)fr->extent.height < b) b = fr->offset.y + (LONG)fr->extent.height;
+         if (l < 0) l = 0;
+         if (t < 0) t = 0;
+         if (r > (LONG)view->info.image->create_info.width) r = (LONG)view->info.image->create_info.width;
+         if (b > (LONG)view->info.image->create_info.height) b = (LONG)view->info.image->create_info.height;
+         if (r <= l || b <= t)
+            return v->d3d_shadow_srv;   /* (nothing can be drawn) */
+      }
+      memset(&from, 0, sizeof(from));
+      memset(&to, 0, sizeof(to));
+      from.pResource = img->d3d_resource;
+      from.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+      to.pResource = img->d3d_shadow;
+      to.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+      box.left = (UINT)l; box.top = (UINT)t; box.right = (UINT)r; box.bottom = (UINT)b;
+      box.front = 0; box.back = 1;
+      rhi_d3d12_transition(list, img->d3d_resource, &img->d3d_state, D3D12_RESOURCE_STATE_COPY_SOURCE);
+      rhi_d3d12_transition(list, img->d3d_shadow, &img->d3d_shadow_state, D3D12_RESOURCE_STATE_COPY_DEST);
+      ID3D12GraphicsCommandList_CopyTextureRegion(list, &to, whole ? 0 : box.left, whole ? 0 : box.top, 0,
+            &from, whole ? NULL : &box);
+   }
    rhi_d3d12_transition(list, img->d3d_shadow, &img->d3d_shadow_state, RHI_D3D12_SHADER_READ);
    rhi_d3d12_transition(list, img->d3d_resource, &img->d3d_state, D3D12_RESOURCE_STATE_RENDER_TARGET);
    return v->d3d_shadow_srv;

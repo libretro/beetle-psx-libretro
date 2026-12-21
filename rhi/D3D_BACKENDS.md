@@ -21,9 +21,10 @@ Known gaps, to close before it is a default:
 - per-frame upload memory and descriptor space are fixed sizes that log
   and wrap when exhausted, and objects are malloc'ed as the renderer asks
   for them (check with `tools/allocwatch`);
-- a feedback draw copies the whole attachment before it reads it, once
-  per draw: the cost of programmable blending without input attachments.
-  Copying only the draw's rectangle is the first step;
+- a feedback draw reads a copy of the attachment: programmable blending
+  without input attachments. The renderer tells the layer what the draw
+  can cover (`commandbuffer_set_input_attachment_rect`) and only that is
+  copied, but it is still a copy and two state changes per such draw;
 - resource states are tracked as the commands are recorded: right while
   the renderer records one list at a time in submit order, which is what
   it does today;

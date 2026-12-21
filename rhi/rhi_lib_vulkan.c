@@ -4662,6 +4662,12 @@ static void commandbuffer_copy_buffer_whole(struct CommandBuffer *self,
    static void commandbuffer_clear_depth_rects(struct CommandBuffer *self,
          VkFormat format, float depth, unsigned count, const VkRect2D *rects);
    static bool device_can_clear_depth_rects(void);
+   /* A device layer without input attachments reads a copy of the
+    * attachment made before the draw: it is told what the draw can cover,
+    * so that it copies no more than that. */
+   static bool device_input_attachment_is_copy(void);
+   static void commandbuffer_set_input_attachment_rect(struct CommandBuffer *self,
+         const VkRect2D *rect);
    static bool fence_wait(Fence *fence);
    static bool device_host_buffer_is_cached(Device *self, const Buffer *buffer);
    static void commandbuffer_pixel_barrier(struct CommandBuffer *self);
@@ -12539,6 +12545,57 @@ static void renderer_emit_sub_ceiling(Renderer *self, const SemiTransparentState
    commandbuffer_set_specialization_constant_mask(cbh_get(&self->cmd), -1);
 }
 
+/* What @count queued triangles from @first can cover of the scaled
+ * framebuffer, a pixel wider on every side: for a device layer that
+ * copies what a feedback draw reads. */
+static void renderer_feedback_rect(Renderer *self, const SemiTransparentStateVec *states,
+      unsigned first, unsigned count, bool textured)
+{
+   const BufferVertex *verts = BufferVertexVec_data(&self->queue.vertices);
+   const unsigned avail = (unsigned)BufferVertexVec_size(&self->queue.vertices) / 3;
+   float x0 = (float)FB_WIDTH, y0 = (float)FB_HEIGHT, x1 = 0.0f, y1 = 0.0f;
+   VkRect2D rect;
+   unsigned i, k;
+   for (i = first; i < first + count; i++)
+   {
+      const unsigned t = SemiTransparentStateVec_at((SemiTransparentStateVec *)states, i)->triangle_index;
+      if (t >= avail)
+         continue;
+      for (k = 0; k < 3; k++)
+      {
+         const BufferVertex *v = &verts[3 * t + k];
+         float x = v->x, y = v->y;
+         /* (primitive.vert: native textured positions are packed) */
+         if (textured && (v->params & 0x0008))
+         {
+            uint32_t xy;
+            memcpy(&xy, &v->x, sizeof(xy));
+            x = (float)(int16_t)(xy & 0xffffu);
+            y = (float)(int16_t)(xy >> 16);
+         }
+         /* (a position that is no number covers nothing) */
+         if (!(x == x) || !(y == y))
+            continue;
+         if (x < x0) x0 = x;
+         if (y < y0) y0 = y;
+         if (x > x1) x1 = x;
+         if (y > y1) y1 = y;
+      }
+   }
+   x0 -= 1.0f; y0 -= 1.0f; x1 += 2.0f; y1 += 2.0f;
+   if (x0 < 0.0f) x0 = 0.0f;
+   if (y0 < 0.0f) y0 = 0.0f;
+   if (x1 > (float)FB_WIDTH) x1 = (float)FB_WIDTH;
+   if (y1 > (float)FB_HEIGHT) y1 = (float)FB_HEIGHT;
+   if (x1 < x0) x1 = x0;
+   if (y1 < y0) y1 = y0;
+   rect.offset.x      = (int32_t)x0 * (int32_t)self->scaling;
+   rect.offset.y      = (int32_t)y0 * (int32_t)self->scaling;
+   rect.extent.width  = ((uint32_t)x1 - (uint32_t)x0) * self->scaling;
+   rect.extent.height = ((uint32_t)y1 - (uint32_t)y0) * self->scaling;
+   commandbuffer_set_input_attachment_rect(cbh_get(&self->cmd), &rect);
+}
+
 static void renderer_render_semi_transparent_primitives(Renderer *self, SemiTransparentStateVec *states){
    SemiTransparentState last_state;
    unsigned to_draw;
@@ -12592,6 +12649,8 @@ static void renderer_render_semi_transparent_primitives(Renderer *self, SemiTran
 
          if (renderer_semi_trans_batch_wants_sub_floor(self, &last_state))
             renderer_emit_sub_ceiling(self, &last_state, last_draw_offset, to_draw);
+         if (device_input_attachment_is_copy() && renderer_semi_trans_needs_feedback(self, &last_state))
+            renderer_feedback_rect(self, states, last_draw_offset, to_draw, last_state.textured);
          commandbuffer_draw_indexed(cbh_get(&self->cmd), to_draw * 3, last_draw_offset * 3);
          if (self->msaa > 1)
             commandbuffer_set_multisample_state(cbh_get(&self->cmd), false, false, false);
@@ -12608,6 +12667,8 @@ static void renderer_render_semi_transparent_primitives(Renderer *self, SemiTran
    commandbuffer_set_specialization_constant_mask(cbh_get(&self->cmd), -1);
    if (renderer_semi_trans_batch_wants_sub_floor(self, &last_state))
       renderer_emit_sub_ceiling(self, &last_state, last_draw_offset, to_draw);
+   if (device_input_attachment_is_copy() && renderer_semi_trans_needs_feedback(self, &last_state))
+      renderer_feedback_rect(self, states, last_draw_offset, to_draw, last_state.textured);
    commandbuffer_draw_indexed(cbh_get(&self->cmd), to_draw * 3, last_draw_offset * 3);
    if (self->msaa > 1)
       commandbuffer_set_multisample_state(cbh_get(&self->cmd), false, false, false);
@@ -16810,6 +16871,14 @@ static bool fence_wait(Fence *fence)
    static bool device_can_clear_depth_rects(void)
    {
       return vkCmdClearAttachments != NULL;
+   }
+
+   /* (Vulkan reads the attachment itself) */
+   static bool device_input_attachment_is_copy(void) { return false; }
+   static void commandbuffer_set_input_attachment_rect(struct CommandBuffer *self,
+         const VkRect2D *rect)
+   {
+      (void)self; (void)rect;
    }
 
    static bool device_host_buffer_is_cached(Device *self, const Buffer *buffer)
