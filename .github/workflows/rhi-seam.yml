@@ -1,0 +1,30 @@
+name: RHI shared renderer
+
+# The renderer between RHI-SHARED-BEGIN and RHI-SHARED-END in
+# rhi/rhi_lib_vulkan.c is the one every backend of that API runs: it may
+# not call Vulkan itself nor reach into the device layer's objects.
+
+on:
+  push:
+    paths:
+      - 'rhi/rhi_lib_vulkan.c'
+      - 'tools/rhi_seam/**'
+      - '.github/workflows/rhi-seam.yml'
+  pull_request:
+    paths:
+      - 'rhi/rhi_lib_vulkan.c'
+      - 'tools/rhi_seam/**'
+      - '.github/workflows/rhi-seam.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+      - name: The shared renderer calls only the device layer
+        run: sh tools/rhi_seam/check.sh

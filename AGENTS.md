@@ -65,6 +65,21 @@ ever edited in this core.
   core has no implicit-declaration warning: GCC 14 makes it an error, and
   older compilers cut the returned pointer to an int.
 
+## One renderer, several device layers
+
+`rhi/rhi_lib_vulkan.c` is two things: a device layer (images, buffers,
+command buffers, pipelines) and, between `RHI-SHARED-BEGIN` and
+`RHI-SHARED-END`, the renderer drawn through it. The D3D12 and D3D11
+backends run that same renderer over device layers of their own, so that
+a fix or a feature lands in every one of them at once.
+
+- **The shared renderer calls the device layer only.** No `vkXxx()` call
+  and no reach into a device object's fields there: what it needs is
+  asked of the device layer by a function (`sh tools/rhi_seam/check.sh`).
+  Vulkan's enums and plain structs (`VkFormat`, `VkRect2D`, layouts,
+  stages) are its vocabulary and stay; each device layer maps them.
+- **A new device-layer function is added to every device layer.**
+
 ## D3D shaders: no HLSL
 
 The D3D11 and D3D12 renderers run the Vulkan renderer's shaders. There is

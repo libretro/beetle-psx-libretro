@@ -4638,6 +4638,19 @@ static void commandbuffer_copy_buffer_whole(struct CommandBuffer *self,
          unsigned slice_height,
          const VkImageSubresourceLayers *subresrouce);
    static void commandbuffer_full_barrier(struct CommandBuffer *self);
+   /* What the renderer needs of the API beyond the calls above, so that
+    * it makes no call of the API's own (tools/rhi_seam/check.sh): a
+    * memory barrier with the stages as given, a depth clear of rectangles
+    * inside a render pass (and whether there is one), a wait for a fence,
+    * and whether a host buffer's memory is cached. */
+   static void commandbuffer_memory_barrier(struct CommandBuffer *self,
+         VkPipelineStageFlags src_stage, VkAccessFlags src_access,
+         VkPipelineStageFlags dst_stage, VkAccessFlags dst_access);
+   static void commandbuffer_clear_depth_rects(struct CommandBuffer *self,
+         VkFormat format, float depth, unsigned count, const VkRect2D *rects);
+   static bool device_can_clear_depth_rects(void);
+   static bool fence_wait(Fence *fence);
+   static bool device_host_buffer_is_cached(Device *self, const Buffer *buffer);
    static void commandbuffer_pixel_barrier(struct CommandBuffer *self);
    static void commandbuffer_next_subpass(struct CommandBuffer *self);
    static void commandbuffer_barrier_simple(struct CommandBuffer *self,
@@ -5303,6 +5316,11 @@ static const DeviceFeatures *device_get_device_features(Device *self) { return &
    typedef enum StatusFlag StatusFlag;
    typedef uint16_t StatusFlags;
 
+/* RHI-SHARED-BEGIN: from here to RHI-SHARED-END is the renderer every
+ * backend of this API runs (Vulkan here; D3D12 and D3D11 are to include
+ * it over device layers of their own). It calls the device layer's
+ * functions and uses the API's enums as plain values, and makes no call
+ * of the API itself: sh tools/rhi_seam/check.sh. */
 #define FBATLAS_BLOCK_WORDS ((NUM_BLOCKS_X * NUM_BLOCKS_Y) / 32)
 
    struct Renderer;
@@ -6567,13 +6585,9 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
           * the tail of this command buffer so the reads retire first. This runs
           * only at the handful of per-frame flush points (VRAM upload, readback,
           * frame end), not per draw. */
-         { VkMemoryBarrier _b = { VK_STRUCTURE_TYPE_MEMORY_BARRIER };
-         _b.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
-         _b.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-         vkCmdPipelineBarrier(commandbuffer_get_command_buffer(cbh_get(&self->cmd)),
-               VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-               VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-               0, 1, &_b, 0, NULL, 0, NULL); }
+         commandbuffer_memory_barrier(cbh_get(&self->cmd),
+               VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT,
+               VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT);
          device_submit(self->device, &self->cmd, NULL, 0, NULL);
       }
       cbh_reset(&self->cmd);
@@ -7321,7 +7335,7 @@ static void renderer_init(Renderer *self,
     * stored where a depth group carries over a feedback split; without
     * it, it stays transient. Its group table is made here, never in play. */
    self->depth_storable = false;
-   if (psx_pgxp_depth_buffer && vkCmdClearAttachments &&
+   if (psx_pgxp_depth_buffer && device_can_clear_depth_rects() &&
        PGXPDepthGroupVec_reserve(&self->queue.depth_groups, RHI_PGXP_DEPTH_GROUPS_MAX))
    {
       info = image_create_info_render_target(FB_WIDTH * self->scaling,
@@ -7401,10 +7415,7 @@ static void renderer_init(Renderer *self,
 
 static bool renderer_wait_readback(Fence *fence)
 {
-   FenceHolder *holder = fence_get(fence);
-   return holder && holder->fence != VK_NULL_HANDLE &&
-      vkWaitForFences(device_get_device(holder->device), 1, &holder->fence,
-            VK_TRUE, UINT64_MAX) == VK_SUCCESS;
+   return fence_wait(fence);
 }
 
 /* Resolution/context changes keep the renderer's native image separately
@@ -11419,7 +11430,7 @@ static bool renderer_upscaler_pass(Renderer *self, const psx_upscaler_geometry_t
 static RHI_NOINLINE void renderer_split_pgxp_depth(Renderer *self, unsigned count)
 {
    PGXPDepthGroupVec *groups = &self->queue.depth_groups;
-   if (count >= 3 && vkCmdClearAttachments &&
+   if (count >= 3 && device_can_clear_depth_rects() &&
        self->atlas.renderpass.inside &&
        ClearCandidateVec_empty(&self->queue.clear_candidates) &&
        !BufferVertexVec_empty(&self->queue.vertices) &&
@@ -11893,18 +11904,11 @@ static RHI_NOINLINE void renderer_render_depth_groups(Renderer *self, bool needs
       {
          if (drawn)
          {
-            VkClearAttachment attachment = {0};
-            VkClearRect rect;
-            attachment.aspectMask = format_to_aspect_mask(
-                  device_get_default_depth_format(self->device));
-            attachment.clearValue.depthStencil.depth = 1.f;
-            rect.rect = self->queue.default_scissor;
-            rect.baseArrayLayer = 0;
-            rect.layerCount = 1;
-            /* Core Vulkan clears execute in rasterization order and ignore
-             * the current pipeline's scissor and depth write mask. */
-            vkCmdClearAttachments(commandbuffer_get_command_buffer(cbh_get(&self->cmd)),
-                  1, &attachment, 1, &rect);
+            /* The clear executes in rasterization order and ignores the
+             * current pipeline's scissor and depth write mask. */
+            commandbuffer_clear_depth_rects(cbh_get(&self->cmd),
+                  device_get_default_depth_format(self->device), 1.f, 1,
+                  &self->queue.default_scissor);
          }
          renderer_render_opaque_primitives(self, &opaque);
          renderer_render_opaque_texture_primitives(self, &textured, group->active);
@@ -11946,8 +11950,7 @@ static void renderer_clear_new_depth(Renderer *self, const TTRect *area,
    const TTRect overlap = rect_scissor(area, valid);
    TTRect strips[4];
    unsigned i, count = 0;
-   VkClearRect rects[4];
-   VkClearAttachment attachment = {0};
+   VkRect2D rects[4];
 
    if (!overlap.width || !overlap.height)
       strips[count++] = *area;
@@ -11982,15 +11985,9 @@ static void renderer_clear_new_depth(Renderer *self, const TTRect *area,
    if (!count)
       return;
    for (i = 0; i < count; i++)
-   {
-      rects[i].rect = renderer_scaled_rect(self, &strips[i]);
-      rects[i].baseArrayLayer = 0;
-      rects[i].layerCount = 1;
-   }
-   attachment.aspectMask = format_to_aspect_mask(device_get_default_depth_format(self->device));
-   attachment.clearValue.depthStencil.depth = 1.f;
-   vkCmdClearAttachments(commandbuffer_get_command_buffer(cbh_get(&self->cmd)),
-         1, &attachment, count, rects);
+      rects[i] = renderer_scaled_rect(self, &strips[i]);
+   commandbuffer_clear_depth_rects(cbh_get(&self->cmd),
+         device_get_default_depth_format(self->device), 1.f, count, rects);
 }
 
 static void renderer_sync_saved_depth(Renderer *self)
@@ -12884,8 +12881,7 @@ static TTStaging *vk_tt_staging_alloc(void *ctx, int width, int height,
    buffer = device_create_buffer(device, &info, NULL);
    if (!bh_get(&buffer))
       return NULL;
-   if (!(device->mem_props.memoryTypes[bh_get(&buffer)->alloc.memory_type].propertyFlags
-            & VK_MEMORY_PROPERTY_HOST_CACHED_BIT)) {
+   if (!device_host_buffer_is_cached(device, bh_get(&buffer))) {
       self->hd_staging_uncached = true;
       bh_reset(&buffer);
       return NULL;
@@ -13589,6 +13585,8 @@ static void renderer_semi_transparent_set_state(Renderer *self,
    }
    }
 }
+
+/* RHI-SHARED-END */
 
 /* ============================================================
  *
@@ -16749,6 +16747,58 @@ static VkOffset3D cb_add_offset(const VkOffset3D *a, const VkOffset3D *b)
                &value->depthStencil, 1, &range);
       }
       }
+   }
+
+   static void commandbuffer_memory_barrier(struct CommandBuffer *self,
+         VkPipelineStageFlags src_stage, VkAccessFlags src_access,
+         VkPipelineStageFlags dst_stage, VkAccessFlags dst_access)
+   {
+      VkMemoryBarrier barrier = { VK_STRUCTURE_TYPE_MEMORY_BARRIER };
+      barrier.srcAccessMask = src_access;
+      barrier.dstAccessMask = dst_access;
+      vkCmdPipelineBarrier(self->cmd, src_stage, dst_stage, 0, 1, &barrier,
+            0, NULL, 0, NULL);
+   }
+
+   #define RHI_CLEAR_DEPTH_RECTS_MAX 8
+   /* Core Vulkan clears execute in rasterization order and ignore the
+    * current pipeline's scissor and depth write mask. */
+   static void commandbuffer_clear_depth_rects(struct CommandBuffer *self,
+         VkFormat format, float depth, unsigned count, const VkRect2D *rects)
+   {
+      VkClearAttachment attachment = {0};
+      VkClearRect clear_rects[RHI_CLEAR_DEPTH_RECTS_MAX];
+      unsigned i;
+      if (count > RHI_CLEAR_DEPTH_RECTS_MAX)
+         count = RHI_CLEAR_DEPTH_RECTS_MAX;
+      attachment.aspectMask = format_to_aspect_mask(format);
+      attachment.clearValue.depthStencil.depth = depth;
+      for (i = 0; i < count; i++)
+      {
+         clear_rects[i].rect = rects[i];
+         clear_rects[i].baseArrayLayer = 0;
+         clear_rects[i].layerCount = 1;
+      }
+      vkCmdClearAttachments(self->cmd, 1, &attachment, count, clear_rects);
+   }
+
+static bool fence_wait(Fence *fence)
+{
+   FenceHolder *holder = fence_get(fence);
+   return holder && holder->fence != VK_NULL_HANDLE &&
+      vkWaitForFences(device_get_device(holder->device), 1, &holder->fence,
+            VK_TRUE, UINT64_MAX) == VK_SUCCESS;
+}
+
+   static bool device_can_clear_depth_rects(void)
+   {
+      return vkCmdClearAttachments != NULL;
+   }
+
+   static bool device_host_buffer_is_cached(Device *self, const Buffer *buffer)
+   {
+      return (self->mem_props.memoryTypes[buffer->alloc.memory_type].propertyFlags
+            & VK_MEMORY_PROPERTY_HOST_CACHED_BIT) != 0;
    }
 
    static void commandbuffer_full_barrier(struct CommandBuffer *self)
