@@ -255,6 +255,9 @@ static struct
    unsigned      num;
    uint32_t      first;       /* the stretch of memory the loops lie in */
    uint32_t      span;
+   /* The libetc VSync loop Lightrec may batch, found once per list */
+   const patch_manager_loop_t *vsync;
+   uint32_t      vsync_count; /* the vertical blank counter's address */
    unsigned      phase;       /* 0 none, 1..3 turns watched, 4 known */
    unsigned      n;           /* instructions in the turn so far */
    unsigned      n_ref;
@@ -1631,6 +1634,20 @@ static uint32_t NO_INLINE CPU_Exception(uint32_t code, uint32_t PC, const uint32
    return handler;
 }
 
+/* libetc VSync: a countdown in the stack frame, then a signed test of
+ * the vertical blank counter. The listed words are constant, so their
+ * shape is checked once here rather than on every dynarec return. */
+static bool poll_is_vsync(const patch_manager_loop_t *loop)
+{
+   const uint32_t *w = loop->words;
+   return loop->num_words == 25
+      && w[0] == 0x8FA20010u && !w[1] && w[2] == 0x2442FFFFu
+      && w[3] == 0xAFA20010u && w[4] == w[0] && !w[5]
+      && w[6] == 0x1443000Cu && !w[7] && w[19] >> 16 == 0x3C02u
+      && w[20] >> 16 == 0x8C42u && !w[21] && w[22] == 0x0044102Au
+      && w[23] == 0x1440FFE8u && !w[24];
+}
+
 void CPU_SetPollLoops(const patch_manager_loop_t *loops, unsigned num)
 {
    if (cpu_poll.loops == loops && cpu_poll.num == num)
@@ -1639,12 +1656,20 @@ void CPU_SetPollLoops(const patch_manager_loop_t *loops, unsigned num)
    cpu_poll.num   = loops ? num : 0;
    cpu_poll.first = 0;
    cpu_poll.span  = 0;
+   cpu_poll.vsync = NULL;
+   cpu_poll.vsync_count = 0;
    {
       uint32_t last = 0;
       unsigned i;
 
       for (i = 0; i < cpu_poll.num; i++)
       {
+         if (!cpu_poll.vsync && poll_is_vsync(&loops[i]))
+         {
+            cpu_poll.vsync       = &loops[i];
+            cpu_poll.vsync_count = (loops[i].words[19] << 16)
+               + (uint32_t)(int32_t)(int16_t)loops[i].words[20];
+         }
          if (!i || loops[i].head < cpu_poll.first)
             cpu_poll.first = loops[i].head;
          if (loops[i].head + 4 * loops[i].num_words > last)
@@ -2966,18 +2991,15 @@ static struct lightrec_mem_map_ops pgxp_nonhw_regs_ops = {
 	.swu = pgxp_nonhw_write_word_unsigned,
 };
 
-/* libetc VSync: a countdown in the stack frame, then a signed test of
- * the vertical blank counter. Only these two branches can repeat. The
- * interpreter can discover other loops one instruction at a time. Here
- * we must know the entire path before skipping a compiled turn. */
+/* Lightrec batches only the listed libetc VSync loop (poll_is_vsync).
+ * The interpreter can discover other loops one instruction at a time.
+ * Here we must know the entire path before skipping a compiled turn. */
 static int32_t lightrec_poll_vsync(uint32_t pc, int32_t timestamp)
 {
    const uint32_t *regs = lightrec_regs->gpr;
-   const patch_manager_loop_t *loop;
-   const uint32_t *w;
+   const patch_manager_loop_t *loop = cpu_poll.vsync;
    uint32_t count, slot, left, turns, cycles;
    uint8_t *ram = MainRAM->data8;
-   unsigned i;
 
    /* At either branch target, a turn takes four memory accesses and
     * ten other instructions. Leave a full turn to Lightrec for the
@@ -2986,25 +3008,13 @@ static int32_t lightrec_poll_vsync(uint32_t pc, int32_t timestamp)
    if (next_event_ts <= timestamp ||
          (uint32_t)next_event_ts - (uint32_t)timestamp < 2 * cycles)
       return timestamp;
-   for (i = 0; i < cpu_poll.num; i++)
-      if (pc == cpu_poll.loops[i].head || pc == cpu_poll.loops[i].head + 19 * 4)
-         break;
-   if (i == cpu_poll.num || cpu_free_section || cpu_keep || cpu_is_free(pc)
+   if (cpu_free_section || cpu_keep || cpu_is_free(pc)
          || (CP0.SR & 0x10000) || next_interpreter > 0
-         || psx_dynarec != DYNAREC_EXECUTE || regs[3] != 0xFFFFFFFFu)
+         || psx_dynarec != DYNAREC_EXECUTE || regs[3] != 0xFFFFFFFFu
+         || !poll_words_match(loop))
       return timestamp;
 
-   loop = &cpu_poll.loops[i];
-   w = loop->words;
-   if (loop->num_words != 25 || !poll_words_match(loop)
-         || w[0] != 0x8FA20010u || w[1] || w[2] != 0x2442FFFFu
-         || w[3] != 0xAFA20010u || w[4] != w[0] || w[5]
-         || w[6] != 0x1443000Cu || w[7] || w[19] >> 16 != 0x3C02u
-         || w[20] >> 16 != 0x8C42u || w[21] || w[22] != 0x0044102Au
-         || w[23] != 0x1440FFE8u || w[24])
-      return timestamp;
-
-   count = (w[19] << 16) + (int16_t)w[20];
+   count = cpu_poll.vsync_count;
    slot = regs[29] + 16;
    if (slot - 0x80000000u >= 0x200000u || count - 0x80000000u >= 0x200000u
          || ((slot | count) & 3) || count == slot
