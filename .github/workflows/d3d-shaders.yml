@@ -60,6 +60,8 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq mingw-w64 wine64 xvfb zstd \
-            mesa-vulkan-drivers
+            mesa-vulkan-drivers libvulkan1 spirv-tools glslang-tools
       - name: Every shader is accepted by D3D11 and D3D12 (wine)
         run: sh tools/d3dhost/run.sh
+      - name: Translated DXBC computes what the SPIR-V computes
+        run: sh tools/d3dhost/ops.sh

@@ -516,17 +516,41 @@ static opnd_t src_of(const view_t *v)
    return o;
 }
 
+/* Negated source. A modifier does nothing on an immediate: the constant
+ * itself is negated, as a float (src_neg) or an integer (src_ineg). */
 static opnd_t src_neg(const view_t *v)
 {
    opnd_t o = src_of(v);
-   o.mod = 1;
+   unsigned i;
+   if (o.type == OT_IMM32)
+      for (i = 0; i < 4; i++)
+         o.imm[i] ^= 0x80000000u;
+   else
+      o.mod = 1;
+   return o;
+}
+
+static opnd_t src_ineg(const view_t *v)
+{
+   opnd_t o = src_of(v);
+   unsigned i;
+   if (o.type == OT_IMM32)
+      for (i = 0; i < 4; i++)
+         o.imm[i] = 0u - o.imm[i];
+   else
+      o.mod = 1;
    return o;
 }
 
 static opnd_t src_abs(const view_t *v)
 {
    opnd_t o = src_of(v);
-   o.mod = 2;
+   unsigned i;
+   if (o.type == OT_IMM32)
+      for (i = 0; i < 4; i++)
+         o.imm[i] &= 0x7fffffffu;
+   else
+      o.mod = 2;
    return o;
 }
 
@@ -1029,16 +1053,7 @@ static void setup_variable(u32 id)
          v->kind = VAR_REGS;
          v->base = NVREG;
          NVREG += n ? n : 1;
-         /* An initialiser. */
-         if (WC(at) > 4)
-         {
-            u32 init = W[at + 4], j;
-            if (!HAS_VAL[init])
-               make_constant(init);
-            for (j = 0; j < VN[init]; j++)
-               put_lanes(v->base + j, 0, &value_of(init)[j]);
-         }
-         break;
+         break;   /* an initialiser is stored by init_variables() */
       case SC_INPUT:
       {
          u32 bi = D[id].builtin;
@@ -1878,7 +1893,8 @@ static view_t f_mad(unsigned n, const view_t *a, const view_t *b, const view_t *
    return alu3(OPC_MAD, n, src_of(a), src_of(b), src_of(c));
 }
 
-/* atan2(y, x), as fxc does it: a minimax polynomial on [0, 1]. */
+/* atan2(y, x): Mesa's polynomial on [0, 1] (what its Vulkan drivers
+ * compute), then the octant put back. */
 static view_t f_atan2(unsigned n, const view_t *y, const view_t *x)
 {
    view_t ax, ay, mn, mx, t, t2, p, c0, c1, c2, c3, c4, swap, pi2, pi, zero, r, ltx, lty;
@@ -1888,17 +1904,17 @@ static view_t f_atan2(unsigned n, const view_t *y, const view_t *x)
    mx = alu2(OPC_MAX, n, src_of(&ax), src_of(&ay));
    t = alu2(OPC_DIV, n, src_of(&mn), src_of(&mx));
    t2 = alu2(OPC_MUL, n, src_of(&t), src_of(&t));
-   c0 = fconst(-0.0134804700f, n);
-   c1 = fconst(0.0574773140f, n);
-   c2 = fconst(-0.1212390710f, n);
-   c3 = fconst(0.1956359250f, n);
-   c4 = fconst(-0.3329945970f, n);
+   c0 = fconst(-0.0121323213f, n);
+   c1 = fconst(0.0536813784f, n);
+   c2 = fconst(-0.1173503195f, n);
+   c3 = fconst(0.1938924977f, n);
+   c4 = fconst(-0.3326756418f, n);
    p = f_mad(n, &t2, &c0, &c1);
    p = f_mad(n, &p, &t2, &c2);
    p = f_mad(n, &p, &t2, &c3);
    p = f_mad(n, &p, &t2, &c4);
    {
-      view_t one = fconst(0.9999993329f, n);
+      view_t one = fconst(0.9999793128f, n);
       p = f_mad(n, &p, &t2, &one);
    }
    r = alu2(OPC_MUL, n, src_of(&p), src_of(&t));
@@ -2031,7 +2047,7 @@ static void ext_inst(size_t at)
       case G_CEIL: r = alu1(OPC_ROUND_PI, n, src_of(&x)); break;
       case G_FRACT: r = alu1(OPC_FRC, n, src_of(&x)); break;
       case G_FABS: r = alu1(OPC_MOV, n, src_abs(&x)); break;
-      case G_SABS: r = alu2(OPC_IMAX, n, src_of(&x), src_neg(&x)); break;
+      case G_SABS: r = alu2(OPC_IMAX, n, src_of(&x), src_ineg(&x)); break;
       case G_FSIGN:
       {
          view_t zero = fconst(0.0f, n), pos, neg, one = fconst(1.0f, n),
@@ -2166,8 +2182,8 @@ static void ext_inst(size_t at)
 /* Signed division: |a| / |b| with the sign of a ^ b. */
 static view_t sdiv(unsigned n, const view_t *a, const view_t *b)
 {
-   view_t aa = alu2(OPC_IMAX, n, src_of(a), src_neg(a));
-   view_t ab = alu2(OPC_IMAX, n, src_of(b), src_neg(b));
+   view_t aa = alu2(OPC_IMAX, n, src_of(a), src_ineg(a));
+   view_t ab = alu2(OPC_IMAX, n, src_of(b), src_ineg(b));
    view_t q, s, zero = uconst(0, n), nq;
    u32 r = new_vreg();
    inst_t *in = emit(OPC_UDIV, 2);
@@ -2621,7 +2637,7 @@ static void translate(size_t at)
       case SOP_ISUB:
       {
          view_t a = V(W[at + 3]), b = V(W[at + 4]);
-         r = alu2(OPC_IADD, NCt(type), src_of(&a), src_neg(&b));
+         r = alu2(OPC_IADD, NCt(type), src_of(&a), src_ineg(&b));
          break;
       }
       case SOP_IMUL:
@@ -2926,6 +2942,20 @@ static void translate(size_t at)
          return;
    }
    set_value1(id, r);
+}
+
+/* Initialisers, once every variable has its final form. */
+static void init_variables(void)
+{
+   size_t i;
+   for (i = 5; i < NW; i += WC(i))
+      if (OPC(i) == SOP_VARIABLE && WC(i) > 4 &&
+            (W[i + 3] == SC_FUNCTION || W[i + 3] == SC_PRIVATE))
+      {
+         ptr_t p = ptr_of(W[i + 2]);
+         view_t *v = value_of(W[i + 4]);
+         store_ptr(&p, v, VN[W[i + 4]]);
+      }
 }
 
 /* ---------------------------------------------------------------- */
@@ -3567,6 +3597,12 @@ static void enc_inst(spv_buf *b, const inst_t *in)
 {
    size_t start = b->n;
    u32 i, tok;
+   for (i = 0; i < in->ndst; i++)
+      if (in->o[i].type == OT_TEMP && in->o[i].mode == 0 && !in->o[i].mask)
+      {
+         fprintf(stderr, "opcode %u\n", in->opc);
+         die("instruction writes no component");
+      }
    spv_push(b, 0);
    if (in->has_ext)
       spv_push(b, in->ext);
@@ -4128,6 +4164,16 @@ int main(int argc, char **argv)
          write_info(argv[3]);
       return 0;
    }
+   /* Every constant, before anything asks for one's size. */
+   for (i = 5; i < NW && OPC(i) != SOP_FUNCTION; i += WC(i))
+   {
+      u32 op = OPC(i);
+      if ((op >= SOP_CONSTANT_TRUE && op <= SOP_CONSTANT_NULL && op != 45) ||
+            op == SOP_UNDEF)
+         if (!HAS_VAL[W[i + 2]])
+            make_constant(W[i + 2]);
+   }
+   init_variables();
    emit_region((u32)entry_label, 0);
    if (!NIR || IR[NIR - 1].opc != OPC_RET)
    {

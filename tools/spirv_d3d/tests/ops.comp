@@ -1,0 +1,112 @@
+#version 450
+/* Translator test: one row of the 64x64 output per operation, a column
+ * per input. tools/d3dhost/ops.sh runs this as SPIR-V on Vulkan and as
+ * spirv_dxbc's DXBC on D3D11 and compares the images: rows below
+ * 45 bit for bit; rows from 45 on as floats within a part in 100000: sums
+ * whose order SPIR-V leaves open (dot, matrix products, mix) and
+ * transcendentals. */
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0, r32ui) uniform writeonly uimage2D uOut;
+layout(push_constant, std430) uniform Push { uint seed; float scale; ivec2 offs; uint table[4]; } push;
+layout(constant_id = 3) const int SPEC_ADD = 7;
+layout(constant_id = 5) const bool SPEC_ON = true;
+shared uint tile[64];
+
+uint hash(uint x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16; return x; }
+uint fb(float f) { return floatBitsToUint(f); }
+
+uint loop_swap(uint n)
+{
+   uint a = 1u, b = 2u;
+   for (uint i = 0u; i < (n & 15u); i++)
+   {
+      uint t = a; a = b; b = t + b;
+      if ((b & 7u) == 3u) continue;
+      if (b > 100000u) break;
+      a += i;
+   }
+   return a ^ (b << 8);
+}
+
+uint early(uint v)
+{
+   if ((v & 1u) != 0u) return v * 3u;
+   for (int i = 0; i < 4; i++)
+   {
+      if (((v >> uint(i)) & 2u) != 0u) return uint(i) + 100u;
+   }
+   return 7u;
+}
+
+void main()
+{
+   uvec2 p = gl_GlobalInvocationID.xy;
+   uint ua = hash(p.x + push.seed), ub = hash(p.x * 31u + 5u) | 1u;
+   int ia = int(ua), ib = int(ub >> 20) - 2000;
+   if (ib == 0) ib = 3;
+   float fa = (float(int(p.x)) - 31.5) * push.scale, fbv = float(p.x & 7u) + 0.75;
+   vec4 v = vec4(fa, fbv, fa * 0.5, 2.0);
+   mat3 m = mat3(vec3(1.0, 2.0, fa), vec3(0.5, fbv, 3.0), vec3(4.0, 1.0, 0.25));
+   uint lut[8] = uint[8](3u, 1u, 4u, 1u, 5u, 9u, 2u, 6u);
+   uint r = 0u;
+
+   tile[gl_LocalInvocationIndex] = ua ^ gl_LocalInvocationIndex;
+   barrier();
+
+   switch (p.y)
+   {
+      case 0u: r = ua + ub; break;
+      case 1u: r = ua - ub; break;
+      case 2u: r = ua * ub; break;
+      case 3u: r = ua / ub; break;
+      case 4u: r = ua % ub; break;
+      case 5u: r = uint(ia / ib); break;
+      case 6u: r = uint(ia >> 5) ^ (ua >> 7) ^ (ua << 3); break;
+      case 7u: r = (ua & ub) | (~ua ^ ub); break;
+      case 8u: r = uint(min(ia, ib)) + uint(max(ia, ib)) * 3u + uint(abs(ia)); break;
+      case 9u: r = uint(clamp(ia, -1000, 1000)) + min(ua, ub) + uint(sign(ib)); break;
+      case 10u: r = (ia < ib ? 1u : 0u) | (ua >= ub ? 2u : 0u) | (ia == ib ? 4u : 0u) | (ua < ub ? 8u : 0u) | (ia >= ib ? 16u : 0u); break;
+      case 11u: r = fb(fa + fbv); break;
+      case 12u: r = fb(fa - fbv); break;
+      case 13u: r = fb(fa * fbv); break;
+      case 14u: r = fb(fa / fbv); break;
+      case 15u: r = fb(floor(fa)) ^ (fb(ceil(fa)) << 1) ^ (fb(fract(fa)) >> 1); break;
+      case 16u: r = fb(abs(fa)) + fb(-fa) + fb(sign(fa)); break;
+      case 17u: r = fb(min(fa, fbv)) + fb(max(fa, fbv)) + fb(clamp(fa, -2.0, 2.0)); break;
+      case 18u: r = uint(int(fa * 100.0)) + uint(fbv * 100.0); break;
+      case 19u: r = fb(float(ia >> 8)) ^ fb(float(ua >> 8)); break;
+      case 20u: r = (fa < fbv ? 1u : 0u) | (fa >= 0.0 ? 2u : 0u) | (fa == fbv ? 4u : 0u) | (fa != 0.5 ? 8u : 0u) | (isnan(fa) ? 16u : 0u); break;
+      case 45u: r = fb(dot(abs(v), abs(v.yxwz)) + dot(abs(v.xy), v.ww)); break;
+      case 46u: { vec3 t = m * abs(v.xyz); r = fb(t.x + t.y); break; }
+      case 23u: { vec4 t = v.wzyx * 2.0 + v.xxyy; t.y = fa; r = fb(t.x) + fb(t.y) + fb(t.z) + fb(t.w); break; }
+      case 47u: r = fb(mix(abs(fa), fbv, 0.25) + mod(abs(fa), 1.5)); break;
+      case 25u: r = any(lessThan(v, vec4(0.0))) ? 1u : 0u; r |= all(greaterThan(v.yw, vec2(0.5))) ? 2u : 0u; break;
+      case 26u: r = loop_swap(ua); break;
+      case 27u: r = early(ua); break;
+      case 28u: r = lut[ua & 7u] * 16u + lut[(ua >> 3) & 7u]; break;
+      case 29u: r = push.table[p.x & 3u] + uint(push.offs.x) * 3u + uint(push.offs.y); break;
+      case 30u: r = uint(SPEC_ADD) + (SPEC_ON ? 1000u : 0u) + ua; break;
+      case 31u: r = tile[gl_LocalInvocationIndex ^ 63u]; break;
+      case 32u: r = gl_WorkGroupID.x + gl_WorkGroupID.y * 16u + gl_LocalInvocationID.x * 256u + gl_NumWorkGroups.x * 65536u; break;
+      case 33u: { uint acc = 0u; for (uint i = 0u; i < 5u; i++) { for (uint j = 0u; j < 3u; j++) { if (j == (ua & 3u)) continue; acc += i * 7u + j; } if (acc > (ub & 63u)) break; } r = acc; break; }
+      case 34u: { ivec3 iv = ivec3(ia, ib, 5); iv.xy = iv.yx + iv.zz; r = uint(iv.x ^ iv.y ^ iv.z); break; }
+      case 35u: { bvec2 bb = bvec2(ua > ub, (ua & 4u) != 0u); r = (bb.x && bb.y ? 1u : 0u) | (bb.x || bb.y ? 2u : 0u) | (bb.x != bb.y ? 4u : 0u) | (!bb.x ? 8u : 0u); uvec2 sel = mix(uvec2(10u, 20u), uvec2(30u, 40u), bb); r |= (sel.x + sel.y) << 8; break; }
+      case 48u: r = fb(sqrt(fbv)) ; break;
+      case 49u: r = fb(inversesqrt(fbv)); break;
+      case 50u: r = fb(pow(fbv, 1.7)); break;
+      case 51u: r = fb(exp(fa * 0.25)); break;
+      case 52u: r = fb(log(fbv)); break;
+      case 53u: r = fb(exp2(fa * 0.25)); break;
+      case 54u: r = fb(log2(fbv)); break;
+      case 55u: r = fb(sin(fa)); break;
+      case 56u: r = fb(cos(fa)); break;
+      case 57u: r = fb(length(v.xyz)); break;
+      case 58u: r = fb(normalize(v.xyz).y); break;
+      case 59u: r = fb(smoothstep(-3.0, 3.0, fa)); break;
+      case 60u: r = fb(atan(fbv, fa)); break;
+      case 61u: r = fb(round(fa * 3.0)); break;
+      case 62u: { mat3 im = inverse(m); r = fb(im[1].x + im[0].z + im[2].y); break; }
+      default: r = 0xdeadu; break;
+   }
+   imageStore(uOut, ivec2(p), uvec4(r));
+}

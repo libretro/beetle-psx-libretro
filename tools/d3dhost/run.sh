@@ -8,7 +8,8 @@
 # more (it validates the DXIL signature hash, for one).
 #
 #   sh tools/d3dhost/run.sh
-# Needs x86_64-w64-mingw32-gcc, wine (64-bit), xvfb-run, curl, tar, zstd
+# Needs x86_64-w64-mingw32-gcc, wine (64-bit), xvfb-run, curl, tar, zstd,
+# spirv-val
 # and a Vulkan driver. D3DHOST_CACHE=<dir> keeps the downloads and prefix.
 set -e
 cd "$(dirname "$0")/../.."
@@ -31,7 +32,9 @@ cat > "$CACHE/wine.sh" <<WEOF
 exec env -i HOME="$HOME" PATH=/usr/bin:/bin DISPLAY="\$DISPLAY" \\
    XAUTHORITY="\$XAUTHORITY" WINEPREFIX="$CACHE/prefix" \\
    WINEDLLOVERRIDES="d3d11,dxgi,d3d12,d3d12core=n;mscoree,mshtml=" \\
-   \${VK_ICD_FILENAMES:+VK_ICD_FILENAMES="\$VK_ICD_FILENAMES"} "$WINE" "\$@"
+   \${VK_ICD_FILENAMES:+VK_ICD_FILENAMES="\$VK_ICD_FILENAMES"} \\
+   \${DXVK_SHADER_DUMP_PATH:+DXVK_SHADER_DUMP_PATH="\$DXVK_SHADER_DUMP_PATH"} \\
+   "$WINE" "\$@"
 WEOF
 chmod +x "$CACHE/wine.sh"
 if [ ! -d "$CACHE/prefix/drive_c/windows/system32" ]; then
@@ -47,8 +50,20 @@ x86_64-w64-mingw32-gcc -O2 -Wall -Ilibretro-common/include \
    tools/d3dhost/shader_create.c libretro-common/encodings/encoding_rzstd.c \
    libretro-common/encodings/encoding_xxh64.c -o "$T/shader_create.exe" \
    -ld3d11 -ld3d12 -ldxgi
-(cd "$T" && xvfb-run -a "$CACHE/wine.sh" ./shader_create.exe 2>"$T/log") || {
+# DXVK accepts a shader at creation whatever it makes of it: it is also
+# told to write the SPIR-V it translated each DXBC shader to, and every
+# one must validate.
+mkdir -p "$T/dump"
+(cd "$T" && DXVK_SHADER_DUMP_PATH="Z:$(echo "$T/dump" | tr / '\\')" \
+   xvfb-run -a "$CACHE/wine.sh" ./shader_create.exe 2>"$T/log") || {
    grep -v fixme "$T/log" | tail -40
    echo "shader_create failed"
    exit 1
 }
+n=0
+for f in "$T"/dump/*.spv; do
+   [ -f "$f" ] || { echo "DXVK wrote no SPIR-V"; exit 1; }
+   spirv-val "$f" || { echo "DXVK's SPIR-V of a DXBC shader is invalid: $(basename "$f")"; exit 1; }
+   n=$((n + 1))
+done
+echo "$n DXBC shaders valid as DXVK translates them"
