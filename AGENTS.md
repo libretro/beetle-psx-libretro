@@ -65,6 +65,31 @@ ever edited in this core.
   core has no implicit-declaration warning: GCC 14 makes it an error, and
   older compilers cut the returned pointer to an int.
 
+## D3D shaders: no HLSL
+
+The D3D11 and D3D12 renderers run the Vulkan renderer's shaders. There is
+no HLSL in this tree and no shader compiler in the core.
+
+- **One source.** A shader is GLSL under `rhi/shaders_vulkan/`, prebuilt
+  to SPIR-V. `sh rhi/shaders_d3d/rebuild_shaders_d3d.sh` makes the D3D
+  ones from that SPIR-V: DXBC Shader Model 5.0 for D3D11
+  (`tools/spirv_d3d/spirv_dxbc`, this tree's own translator) and DXIL for
+  D3D12 (Mesa's `spirv2dxil`, a build tool only), packed into
+  `rhi/shaders_d3d/prebuilt/`. Rebuild them whenever a Vulkan shader, or
+  a program's vertex/fragment pairing in the renderer, changes;
+  `sh tools/spirv_d3d/check.sh` fails on a stale pack.
+- **No specialization.** D3D has none: `spv_lower` turns every
+  specialization constant, and NumWorkgroups, into a read of a constant
+  buffer the renderer fills (`rhi/rhi_d3d_shaders.h`). A specialization
+  constant may not size an array or a workgroup.
+- **What D3D11 cannot say.** A shader that writes a multisampled storage
+  image has no DXBC (the pack lists none for it); D3D12 has it only where
+  the device supports writable MSAA textures. The renderers draw those
+  passes another way.
+- **A translator bug is fixed in the translator**, with the shader that
+  showed it kept passing `sh tools/d3dhost/run.sh`; a shader is not
+  rewritten around it.
+
 ## Patch Manager
 
 `patch_manager/` holds built-in enhancement patches for single games.

@@ -1,0 +1,107 @@
+diff --git a/meson.build b/meson.build
+index b786bb1..dda3c50 100644
+--- a/meson.build
++++ b/meson.build
+@@ -1111,6 +1111,7 @@ endif
+ 
+ with_gfx_compute = [
+   with_any_opengl,
++  with_spirv_to_dxil,
+   with_any_vk,
+   with_clc,
+   with_gallium_va and with_video_encode,
+diff --git a/src/microsoft/compiler/nir_to_dxil.c b/src/microsoft/compiler/nir_to_dxil.c
+index 0c7d474..0e9ddeb 100644
+--- a/src/microsoft/compiler/nir_to_dxil.c
++++ b/src/microsoft/compiler/nir_to_dxil.c
+@@ -4402,6 +4402,25 @@ emit_image_size(struct ntd_context *ctx, nir_intrinsic_instr *intr)
+    return true;
+ }
+ 
++/* imageSamples() of a multisampled storage image: GetDimensions' w. */
++static bool
++emit_image_samples(struct ntd_context *ctx, nir_intrinsic_instr *intr)
++{
++   const struct dxil_value *handle =
++      get_resource_handle(ctx, &intr->src[0], DXIL_RESOURCE_CLASS_UAV, DXIL_RESOURCE_KIND_TEXTURE2DMS);
++   if (!handle)
++      return false;
++   struct texop_parameters params = {
++      .tex = handle,
++      .lod_or_sample = dxil_module_get_undef(&ctx->mod, dxil_module_get_int_type(&ctx->mod, 32)),
++   };
++   const struct dxil_value *dimensions = emit_texture_size(ctx, &params);
++   if (!dimensions)
++      return false;
++   store_def(ctx, &intr->def, 0, dxil_emit_extractval(&ctx->mod, dimensions, 3));
++   return true;
++}
++
+ static bool
+ emit_get_ssbo_size(struct ntd_context *ctx, nir_intrinsic_instr *intr)
+ {
+@@ -4923,6 +4942,9 @@ emit_intrinsic(struct ntd_context *ctx, nir_intrinsic_instr *intr)
+    case nir_intrinsic_image_deref_load:
+    case nir_intrinsic_bindless_image_load:
+       return emit_image_load(ctx, intr);
++   case nir_intrinsic_image_samples:
++   case nir_intrinsic_image_deref_samples:
++      return emit_image_samples(ctx, intr);
+    case nir_intrinsic_image_size:
+    case nir_intrinsic_image_deref_size:
+    case nir_intrinsic_bindless_image_size:
+diff --git a/src/microsoft/spirv_to_dxil/spirv2dxil.c b/src/microsoft/spirv_to_dxil/spirv2dxil.c
+index e75afac..29a2af5 100644
+--- a/src/microsoft/spirv_to_dxil/spirv2dxil.c
++++ b/src/microsoft/spirv_to_dxil/spirv2dxil.c
+@@ -91,6 +91,8 @@ init_nir_options(const struct dxil_spirv_runtime_conf *conf)
+       conf->first_vertex_and_base_instance_mode != DXIL_SPIRV_SYSVAL_TYPE_ZERO;
+ }
+ 
++static bool yflip;
++
+ static bool
+ compile_shader(const char *filename, mesa_shader_stage shader_stage, struct shader *shader,
+                struct dxil_spirv_runtime_conf *conf)
+@@ -129,7 +131,14 @@ compile_shader(const char *filename, mesa_shader_stage shader_stage, struct shad
+    dxil_spirv_nir_prep(shader->nir);
+ 
+    struct dxil_spirv_metadata metadata = { 0 };
++   enum dxil_spirv_yz_flip_mode flip = conf->yz_flip.mode;
++   if (yflip && shader_stage == MESA_SHADER_VERTEX) {
++      conf->yz_flip.mode = DXIL_SPIRV_Y_FLIP_UNCONDITIONAL;
++      conf->yz_flip.y_mask = 1;
++   }
+    dxil_spirv_nir_passes(shader->nir, conf, &metadata);
++   conf->yz_flip.mode = flip;
++   conf->yz_flip.y_mask = 0;
+ 
+    if (debug)
+       nir_print_shader(shader->nir, stderr);
+@@ -179,6 +188,7 @@ main(int argc, char **argv)
+       {"debug", no_argument, 0, 'd'},
+       {"shadermodel", required_argument, 0, 'm'},
+       {"validatorver", required_argument, 0, 'x'},
++      {"yflip", no_argument, 0, 'y'},
+       {0, 0, 0, 0}};
+ 
+    struct shader shaders[MESA_SHADER_COMPUTE + 1];
+@@ -201,7 +211,7 @@ main(int argc, char **argv)
+    init_nir_options(&conf);
+ 
+    bool any_shaders = false;
+-   while ((ch = getopt_long(argc, argv, "-s:e:o:m:x:vd", long_options, NULL)) !=
++   while ((ch = getopt_long(argc, argv, "-s:e:o:m:x:vdy", long_options, NULL)) !=
+             -1) {
+       switch (ch)
+       {
+@@ -221,6 +231,9 @@ main(int argc, char **argv)
+       case 'v':
+          validate = true;
+          break;
++      case 'y':
++         yflip = true;
++         break;
+       case 'd':
+          debug = true;
+          break;

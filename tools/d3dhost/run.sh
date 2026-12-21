@@ -1,0 +1,54 @@
+#!/bin/sh
+# Runs the D3D checks without Windows: wine, with DXVK (D3D11) and
+# vkd3d-proton (D3D12) on a Vulkan driver (lavapipe works).
+#   shader_create: every prebuilt DXBC shader is created on a D3D11
+#   device, every DXIL compute shader and linked vertex/pixel pair
+#   becomes a D3D12 pipeline state.
+# Passing here is no proof for Windows' own D3D runtime, which checks
+# more (it validates the DXIL signature hash, for one).
+#
+#   sh tools/d3dhost/run.sh
+# Needs x86_64-w64-mingw32-gcc, wine (64-bit), xvfb-run, curl, tar, zstd
+# and a Vulkan driver. D3DHOST_CACHE=<dir> keeps the downloads and prefix.
+set -e
+cd "$(dirname "$0")/../.."
+CACHE="${D3DHOST_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/beetle-psx-d3dhost}"
+DXVK=2.7.1
+VKD3D=2.14.1
+mkdir -p "$CACHE"
+if [ ! -f "$CACHE/dxvk-$DXVK/x64/d3d11.dll" ]; then
+   curl -sSLf "https://github.com/doitsujin/dxvk/releases/download/v$DXVK/dxvk-$DXVK.tar.gz" |
+      tar xz -C "$CACHE"
+fi
+if [ ! -f "$CACHE/vkd3d-proton-$VKD3D/x64/d3d12.dll" ]; then
+   curl -sSLf "https://github.com/HansKristian-Work/vkd3d-proton/releases/download/v$VKD3D/vkd3d-proton-$VKD3D.tar.zst" |
+      tar --zstd -x -C "$CACHE"
+fi
+WINE="$(command -v wine64 || command -v wine || echo /usr/lib/wine/wine64)"
+# A clean environment: wine 9.0 aborts on some inherited variables.
+cat > "$CACHE/wine.sh" <<WEOF
+#!/bin/sh
+exec env -i HOME="$HOME" PATH=/usr/bin:/bin DISPLAY="\$DISPLAY" \\
+   XAUTHORITY="\$XAUTHORITY" WINEPREFIX="$CACHE/prefix" \\
+   WINEDLLOVERRIDES="d3d11,dxgi,d3d12,d3d12core=n;mscoree,mshtml=" \\
+   \${VK_ICD_FILENAMES:+VK_ICD_FILENAMES="\$VK_ICD_FILENAMES"} "$WINE" "\$@"
+WEOF
+chmod +x "$CACHE/wine.sh"
+if [ ! -d "$CACHE/prefix/drive_c/windows/system32" ]; then
+   xvfb-run -a "$CACHE/wine.sh" wineboot -i >/dev/null 2>&1 || true
+fi
+S="$CACHE/prefix/drive_c/windows/system32"
+cp "$CACHE/dxvk-$DXVK/x64/d3d11.dll" "$CACHE/dxvk-$DXVK/x64/dxgi.dll" \
+   "$CACHE/vkd3d-proton-$VKD3D/x64/d3d12.dll" \
+   "$CACHE/vkd3d-proton-$VKD3D/x64/d3d12core.dll" "$S/"
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
+x86_64-w64-mingw32-gcc -O2 -Wall -Ilibretro-common/include \
+   tools/d3dhost/shader_create.c libretro-common/encodings/encoding_rzstd.c \
+   libretro-common/encodings/encoding_xxh64.c -o "$T/shader_create.exe" \
+   -ld3d11 -ld3d12 -ldxgi
+(cd "$T" && xvfb-run -a "$CACHE/wine.sh" ./shader_create.exe 2>"$T/log") || {
+   grep -v fixme "$T/log" | tail -40
+   echo "shader_create failed"
+   exit 1
+}
