@@ -2000,8 +2000,12 @@ of vertical blanks (0x8003D04C on the American disc, 0x8003CF18 PAL,
 world map's two waits for a halfword an interrupt's callback changes
 (0x800B3190; 0x800A0EA0 and 0x800A0F90 on the American disc), each
 release's at its own address with its own words. FPS Unlock lists the
-same set, so with both on it is there once. The dynamic recompiler runs
-the loops as ever.
+same set, so with both on it is there once. Lightrec passes the turns
+of libetc's VSync() wait too (b546e42b, 322f9638: the loop is found by
+its shape in the game's list, and each release's is found: the `wait`
+lane passes about 101,800 turns with Lightrec and 121,100 with the
+interpreter on every one of the four). The battle's and the world map's
+waits for the halfword it runs as ever.
 
 Checked on the interpreter, on against off at the same console time
 (the field, the first battle, the world map on the American disc, at
@@ -2014,6 +2018,18 @@ Unlock on carries the DMA's clocks owed at the run's end; loaded with
 every patch off (no patch in) they are not paid, so such a state goes
 on otherwise than with any patch in: states need the same settings on
 both sides.
+
+With 8 MiB of RAM (verified, 4544f971, the American disc from boot,
+interpreter, "Enable 8 MB RAM" on with Expansion RAM Enhancements and
+Fast I/O, 82,000 words in use past 2 MiB): the whole 8 MiB the same
+with the option on as off, in the field 300 fields in, the first battle
+and the world map, at FPS Unlock off and 120. The fault 73a2e2cf mended
+(the VSync countdown at 16(sp) taken 6 MiB lower when the stack is past
+2 MiB) did not reach this game on that disc: its program header sets
+the stack at 0x801FFFF0 and it stays there with 8 MiB (nothing in use
+in the top 64 KiB), and the tree before that commit gives the same RAM
+on as off in the field and the battle. The other releases' headers
+were not read (unverified: no disc here).
 
 The audit's numbers (estimates by profile, before the option):
 
