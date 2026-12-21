@@ -118,7 +118,6 @@ wm_wait_pre:
  * every second one, so that as many fields go by to a roll as the game
  * has. $v0 and $v1 are the routine's to change */
 wm_steps:
-#ifdef FA_W_DT
 	lui	$v0, %hi(FA_W_DT)
 	lw	$v0, %lo(FA_W_DT)($v0)
 	lui	$v1, WM_HI
@@ -134,10 +133,6 @@ wm_steps:
 	nop
 1:	j	FA_W_STEPS
 	nop
-#else
-	jr	$ra
-	nop
-#endif
 
 wm_putdraw:
 	lui	$v0, WM_HI
@@ -161,13 +156,11 @@ wm_putdisp:
 
 wm_wait:
 	ENTER(R, FA_W_WAIT_RET)
-#ifdef FA_W_DT
 	/* The Real type (wm_real, wm_build.c): the fields of the ticks from
 	 * the next one on, set outside the free section */
 	lui	$sp, %hi(wm_stack)
 	jal	wm_real
 	addiu	$sp, $sp, %lo(wm_stack)
-#endif
 	ori	$t1, $zero, 2
 	lui	$t2, 0x1f80
 	sw	$t1, 0x2068($t2)	/* free section: open, put back at close */

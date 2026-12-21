@@ -96,7 +96,7 @@ Addresses written 0x8xxxxxxx are KSEG0 virtual, 0x00xxxxxx physical.
 | Swirl into battle | nothing | | the game's own steps, at stock cadence (4.3) |
 | Movies and movie-backed field scenes | nothing | | (4.4) |
 | Code Optimizations | the game's waits passed by the interpreter, every release | | (11) |
-| Unlocked FPS Type | Real for the field and (NTSC-U disc) the world map: logic at the console's fields (60) at 59.83, 60, 119.65, 119.88 and 120, with a picture between each two at the 120s; 90 and every other group are Interpolated | 3d1fb157, c9a4043f | `ff_real.c`; design in 13 |
+| Unlocked FPS Type | Real for the field and the world map, every release: logic at the console's fields (60; 50 on a PAL disc) at 59.83, 60, 119.65, 119.88 and 120, with a picture between each two at the 120s; 90 and every other group are Interpolated | 3d1fb157, c9a4043f | `ff_real.c`; design in 13 |
 | PAL (SCES-00867, 10867, 20867) | FPS Unlock for the field, the battle, the world map and the six minigames; Fast I/O; Expansion RAM Enhancements | 7e903e98, 50c6b9ad, 8dbcd36e, 9112fc27 | (12) |
 | Japan (SLPS-00700, 00701, 00702) | FPS Unlock for the field, the battle, the world map and the six minigames (Interpolated); Fast I/O; Expansion RAM Enhancements | | (12.3, 12.5) |
 | International (SLPS-01057, 01058, 01059) | FPS Unlock for the field, the battle, the world map and the six minigames (Interpolated); Fast I/O; Expansion RAM Enhancements | | (12.3, 12.4) |
@@ -2034,7 +2034,7 @@ and the world map, at FPS Unlock off and 120. The fault 73a2e2cf mended
 the stack at 0x801FFFF0 and it stays there with 8 MiB (nothing in use
 in the top 64 KiB), and the tree before that commit gives the same RAM
 on as off in the field and the battle. The other releases' headers
-were not read (unverified: no disc here).
+set the same (read from each disc).
 
 The audit's numbers (estimates by profile, before the option):
 
@@ -2220,8 +2220,8 @@ The field, the battle and the world map, built from the same sources as
 the American and European code with `-DFF_INT` (`ff_addr.h` holds the
 International release's own table of every address the code names; the
 other two keep theirs), and the six minigames with `-DMG_INT`
-(`mg_code_int`). The Unlocked FPS Type's Real is not in it: the patch has
-no FPS_TYPE flag, so the field is Interpolated at every rate.
+(`mg_code_int`). The Unlocked FPS Type's Real is in it for
+the field and the world map (13.7).
 
 The minigames (MINI/*.BIN on disc 1, unpacked over a field's RAM of each
 release and matched as in 12.3): HIGHWAY, SNOBO, CONDOR, JET and SUBMAR
@@ -2277,8 +2277,8 @@ of its own.
 The field, the battle and the world map of the original release, built
 with `-DFF_JP` (`ff_fps_jp_code`, `bt_fps_jp_code`, `wm_jp_code`; the
 table in `ff_addr.h`), and the six minigames with `-DMG_JP`
-(`mg_code_jp`). No FPS_TYPE flag: the field is Interpolated at every
-rate.
+(`mg_code_jp`). The Unlocked FPS Type's Real is in it for the field and
+the world map (13.7).
 
 The minigames are on disc 2, in FIELD/ (disc 1 has no MINI directory),
 each unpacked over a field's RAM and matched against the American one:
@@ -2426,9 +2426,8 @@ Interpolated.
   it would be a place between two results of the pass from the same
   start, which for a turn can lie off the walkmesh; the whole result
   never does). The request's two words are at the actors' count - 0x28 on
-  the NTSC-U disc and, by the layout, on the others (PAL by its addresses;
-  the International and Japanese discs not run: were the words elsewhere
-  there, their scenes' lines would be crossed as before this).
+  every release (each module's own code names them there; the line is
+  crossed at the game's place on all four, 13.7).
 
 ### 13.5 The field at the 120s (119.65, 119.88, 120)
 
@@ -2455,7 +2454,7 @@ Interpolated.
   only while the type's wait is run (`ff[10]`, its last field).
 - 90: three presents in two fields, one and a half to a field; not done.
 
-### 13.6 The world map (NTSC-U disc)
+### 13.6 The world map (the American disc; the others in 13.7)
 
 - The world's logic steps by the fields of a tick: the word 0x8011650c,
   set to 2 where the world is entered (0x800a1184, the only store) and
@@ -2520,10 +2519,55 @@ Interpolated.
   the saved game set to a place before the world is entered made none
   (where the world's scripts take the vehicles from was not found).
   A state on the world map with a vehicle is what this needs.
-- Not looked at: the other discs (the word and its store not looked for
-  there). FPS Unlock turned off on the world map with the type Real leaves
+- FPS Unlock turned off on the world map with the type Real leaves
   the game's word at 1 until the world is entered again: the game's own
   60 a second, no code of the patch's running.
+
+### 13.7 The other releases, and the groups with no Real
+
+- The field and the world map have Real on the PAL, International and
+  Japanese releases too. Each site and each word was found by its code in
+  the release's own FIELD.BIN and WORLD.BIN, unpacked from disc 1, matched
+  against the American one's with addresses left out: every site once,
+  every reference to a word at the same new address.
+
+  | | American | PAL | International | Japanese |
+  |---|---|---|---|---|
+  | the field's wait | 800A2A68 | 800A2A68 | 800A1DBC | 800A29E4 |
+  | the world's fields of a tick | 8011650C | 801164D0 | 801164DC | 80116348 |
+  | its store on entering | 800A1180 | 800A1174 | 800A1180 | 800A117C |
+  | the walked ticks' routine | 800B832C | 800B82F0 | 800B82FC | 800B8164 |
+  | its call | 800A4CA4 | 800A4C98 | 800A4CA4 | 800A4C98 |
+  | the scripts' entities | 8010AD38 | 8010ACFC | 8010AD08 | 8010AB78 |
+
+- A PAL disc's Real ticks its fields, 50 a second, with a picture between
+  each two at 99.52 and 100; 75 is Interpolated, as 90 is.
+- Measured, the lane `ff7real` with the release named (us, pal, int, jp),
+  on lightrec and on the interpreter: the same on all four but for the
+  phase of the walk. 24 places and 23 new pictures in 24 presents on the
+  world map (12 or 13 at Off), 12 ticks counted as walked in both, the
+  line to the next scene at the game's place (004EE234).
+- BATTLE.X and WORLD.BIN are the same, byte for byte, on the American
+  discs 1, 2 and 3, on the Japanese discs 1 and 2 and on the
+  International discs 1 and 2. (PAL discs 2 and 3 are not here as images.)
+- The hands over the battle's 3D (5.5): the callback's list is found on
+  every release, 244 words from the wait (index and tables: PAL 800F19A8,
+  800F50A0; International 800F1F1C, 800F5488; Japanese 800F1ED4,
+  800F5358), and the hand is in 24 pictures of 24 at 60 on each.
+- Every release's program header sets the stack at 0x801FFFF0 (11).
+- The battle has no Real, and needs none for its rules. What the player
+  times himself by already steps every field, whatever the 3D's frame is:
+  with the frame's wait (0x800F19A4) held at 2 for 4, the battle's clocks
+  (0x800F49A0 on, 91 and 182 a field) and its menus keep their pace and
+  only the animations' and effects' counters (0x80151236 on, one a frame
+  an actor) speed up. A Real there would tick the animations, which is
+  what the pictures between show, and each effect (code of its own for
+  every spell and summon, loaded at 0x801B0000) would have to be
+  rescaled. A frame also takes 2.6 fields of the console's CPU to build
+  (271 frames in 700 fields with the wait at 1).
+- The coaster, the snowboard and Fort Condor tick every field themselves.
+  The motorcycle, the chocobo race and the submarine tick every second
+  one: not looked at for Real.
 
 ## 14. Known limitations and open items
 
@@ -2543,7 +2587,7 @@ Interpolated.
 | Battle: that hand follows the pad 1 to 4 fields later than the game's own | limit (5.5): it is the one of the field the frame's pictures were made in |
 | 480i LineSkipTest reads the scan's field (inexact at 3/2, 2/1) | gone: drawing skips the rows of the console's own field (`GPU_DrawField`); the stock lane draws in 480i at every setting |
 | Ability sweep incomplete (283 abilities, 1000 formations) | done on 2026-12-16 (6.3) |
-| Real mode | the field and the NTSC-U world map: logic at 60 at every setting but 90, pictures between at the 120s (13.5, 13.6); the other discs' world maps, the battle, the minigames, 90 and logic faster than the fields not done |
+| Real mode | the field and the world map on every release: logic at the console's fields at every setting but 90, pictures between at the 120s (13.5 to 13.7); not done: the motorcycle, the chocobo race, the submarine, 90 and logic faster than the fields; the battle is closed (13.7) |
 | Savestates with the GPU thread race | fixed by b7ff2f27; later gates owed |
 | Movie counter plus or minus 1 jitter | gone: a movie-backed field and the opening movie run with the RAM the same at 120 as at Off for 300 fields (10.9) |
 | Code Optimizations for FF7 | done: the waits (11); B, C, E of 11 closed, under 1 % and not exact in time |

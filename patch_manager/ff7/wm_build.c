@@ -519,7 +519,6 @@ static u32 wm_own(u32 at, u32 count, u32 env)
    return wm_picture(at, count, 0, env, base + 2500u * 4u);
 }
 
-#ifdef FA_W_DT
 /* The Real type. The world's logic steps by the fields of a tick, a word
  * the game sets to 2 when the world is entered and reads everywhere (1 is
  * a tick a field long, which its code has the paths for). While the core
@@ -564,7 +563,6 @@ void wm_real(void)
    if (now != want)
       W_DT = want;
 }
-#endif
 
 /* From wm_fps.S at the wait's VSync (0x800A1664), after the present's
  * DrawSync(0), in a free section opened with 2, on patch memory's stack:

@@ -212,5 +212,20 @@ if [ -n "${FF7_USA_CUE:-}" ] && [ -n "${FF7_BIOS:-}" ]; then
 else
    echo "ff7choco: skipped (FF7_USA_CUE and FF7_BIOS not set)"
 fi
+# the Real type on the other releases, each with its disc 1's cue and a
+# BIOS image of its region: FF7_PAL_CUE, FF7_INT_CUE, FF7_JP_CUE and
+# FF7_PAL_BIOS (scph5502), FF7_JP_BIOS (scph5500, both Japanese ones)
+ff7_real() {
+   if [ -z "$2" ] || [ -z "$3" ]; then
+      echo "ff7real $1: skipped (its cue and BIOS not set)"
+      return
+   fi
+   mkdir -p "$WORK/ff7$1"
+   ln -sf "$3" "$WORK/ff7$1/$4"
+   (cd "$WORK/ff7$1" && ${RUN:-} "$HOST" ff7real "$CORE" "$2" "$1") || fail=1
+}
+ff7_real pal "${FF7_PAL_CUE:-}" "${FF7_PAL_BIOS:-}" scph5502.bin
+ff7_real int "${FF7_INT_CUE:-}" "${FF7_JP_BIOS:-}" scph5500.bin
+ff7_real jp "${FF7_JP_CUE:-}" "${FF7_JP_BIOS:-}" scph5500.bin
 rm -f "$HOST"
 exit $fail

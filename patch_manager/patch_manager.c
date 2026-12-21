@@ -1023,6 +1023,24 @@ static const patch_manager_write_t scus94163_pal_world_writes[] = {
    {0x800B61DCu, WM_MODEL,   0x0C03021Bu}
 };
 
+/* The Real type of this release: the same calls, the same store */
+static const patch_manager_write_t scus94163_pal_real_writes[] = {
+   {0x800A2A68u, FF_RL_WAIT,   0x0C00F36Au},
+   {0x800A26B4u, FF_RL_SCRIPT, 0x0C02E997u},
+   {0x800A26CCu, FF_RL_PAD,    0x0C02910Cu},
+   {0x800A26DCu, FF_RL_424C,   0x0C029093u},
+   {0x800A26E4u, FF_RL_424C,   0x0C029093u},
+   {0x800A26ECu, FF_RL_4BEC,   0x0C0292FBu},
+   {0x800A271Cu, FF_RL_14D8,   0x0C028536u},
+   {0x800A2948u, FF_RL_PASS,   0x0C029969u}
+};
+static const patch_manager_write_t scus94163_pal_world_real_writes[] = {
+   {0x800A1174u, 0x34020001u, 0x3C018011u},
+   {0x800A1178u, 0x3C018011u, 0xAC2264D0u},
+   {0x800A117Cu, 0xAC2264D0u, 0x34020001u},
+   {0x800A4C98u, JAL(WM_CODE + 0x20), 0x0C02E0BCu}
+};
+
 static const patch_manager_group_t scus94163_pal_fps_groups[] = {
    {scus94163_pal_gbike_writes, COUNT(scus94163_pal_gbike_writes),
       {0u, 0u}, mg_code_pal, MG_CODE, COUNT(mg_code_pal)},
@@ -1041,7 +1059,11 @@ static const patch_manager_group_t scus94163_pal_fps_groups[] = {
    {scus94163_pal_battle_writes, COUNT(scus94163_pal_battle_writes),
       {0u, 0u}, bt_fps_pal_code, BT_FPS_CODE, COUNT(bt_fps_pal_code)},
    {scus94163_pal_world_writes, COUNT(scus94163_pal_world_writes), {0u, 0u},
-      wm_pal_code, WM_CODE, COUNT(wm_pal_code)}
+      wm_pal_code, WM_CODE, COUNT(wm_pal_code)},
+   {scus94163_pal_real_writes, COUNT(scus94163_pal_real_writes), {0u, 0u},
+      NULL, 0, 0, 1},
+   {scus94163_pal_world_real_writes, COUNT(scus94163_pal_world_real_writes),
+      {0u, 0u}, wm_pal_code, WM_CODE, COUNT(wm_pal_code), 1}
 };
 
 
@@ -1125,6 +1147,24 @@ static const patch_manager_write_t slps00700_submarine_writes[] = {
    {0x800A0684u, MG_SM_KEEP,  0x0C0286F0u},
    {0x800A0AF4u, MG_SM_VSYNC, 0x0C00F323u}
 };
+/* The Real type of this release: the same calls, the same store */
+static const patch_manager_write_t slps00700_real_writes[] = {
+   {0x800A29E4u, FF_RL_WAIT,   0x0C00F323u},
+   {0x800A264Cu, FF_RL_SCRIPT, 0x0C02E85Cu},
+   {0x800A2664u, FF_RL_PAD,    0x0C0290EBu},
+   {0x800A2674u, FF_RL_424C,   0x0C029072u},
+   {0x800A267Cu, FF_RL_424C,   0x0C029072u},
+   {0x800A2684u, FF_RL_4BEC,   0x0C0292DAu},
+   {0x800A26B4u, FF_RL_14D8,   0x0C028528u},
+   {0x800A28E0u, FF_RL_PASS,   0x0C029942u}
+};
+static const patch_manager_write_t slps00700_world_real_writes[] = {
+   {0x800A117Cu, 0x34020001u, 0x3C018011u},
+   {0x800A1180u, 0x3C018011u, 0xAC226348u},
+   {0x800A1184u, 0xAC226348u, 0x34020001u},
+   {0x800A4C98u, JAL(WM_CODE + 0x20), 0x0C02E059u}
+};
+
 static const patch_manager_group_t slps00700_fps_groups[] = {
    {slps00700_gbike_writes, COUNT(slps00700_gbike_writes), {0u, 0u},
       mg_code_jp, MG_CODE, COUNT(mg_code_jp)},
@@ -1143,7 +1183,11 @@ static const patch_manager_group_t slps00700_fps_groups[] = {
    {slps00700_battle_writes, COUNT(slps00700_battle_writes),
       {0u, 0u}, bt_fps_jp_code, BT_FPS_CODE, COUNT(bt_fps_jp_code)},
    {slps00700_world_writes, COUNT(slps00700_world_writes), {0u, 0u},
-      wm_jp_code, WM_CODE, COUNT(wm_jp_code)}
+      wm_jp_code, WM_CODE, COUNT(wm_jp_code)},
+   {slps00700_real_writes, COUNT(slps00700_real_writes), {0u, 0u},
+      NULL, 0, 0, 1},
+   {slps00700_world_real_writes, COUNT(slps00700_world_real_writes),
+      {0u, 0u}, wm_jp_code, WM_CODE, COUNT(wm_jp_code), 1}
 };
 
 static const patch_manager_write_t slps01057_build_writes[] = {
@@ -1212,6 +1256,24 @@ static const patch_manager_write_t slps01057_submarine_writes[] = {
    {0x800A06C4u, MG_SM_KEEP,  0x0C0286FAu},
    {0x800A0B3Cu, MG_SM_VSYNC, 0x0C00F345u}
 };
+/* The Real type of this release: the same calls, the same store */
+static const patch_manager_write_t slps01057_real_writes[] = {
+   {0x800A1DBCu, FF_RL_WAIT,   0x0C00F345u},
+   {0x800A1A08u, FF_RL_SCRIPT, 0x0C02E66Cu},
+   {0x800A1A20u, FF_RL_PAD,    0x0C028DE1u},
+   {0x800A1A30u, FF_RL_424C,   0x0C028D68u},
+   {0x800A1A38u, FF_RL_424C,   0x0C028D68u},
+   {0x800A1A40u, FF_RL_4BEC,   0x0C028FD0u},
+   {0x800A1A70u, FF_RL_14D8,   0x0C02820Bu},
+   {0x800A1C9Cu, FF_RL_PASS,   0x0C02963Eu}
+};
+static const patch_manager_write_t slps01057_world_real_writes[] = {
+   {0x800A1180u, 0x34020001u, 0x3C018011u},
+   {0x800A1184u, 0x3C018011u, 0xAC2264DCu},
+   {0x800A1188u, 0xAC2264DCu, 0x34020001u},
+   {0x800A4CA4u, JAL(WM_CODE + 0x20), 0x0C02E0BFu}
+};
+
 static const patch_manager_group_t slps01057_fps_groups[] = {
    {slps01057_gbike_writes, COUNT(slps01057_gbike_writes), {0u, 0u},
       mg_code_int, MG_CODE, COUNT(mg_code_int)},
@@ -1230,7 +1292,11 @@ static const patch_manager_group_t slps01057_fps_groups[] = {
    {slps01057_battle_writes, COUNT(slps01057_battle_writes),
       {0u, 0u}, bt_fps_int_code, BT_FPS_CODE, COUNT(bt_fps_int_code)},
    {slps01057_world_writes, COUNT(slps01057_world_writes), {0u, 0u},
-      wm_int_code, WM_CODE, COUNT(wm_int_code)}
+      wm_int_code, WM_CODE, COUNT(wm_int_code)},
+   {slps01057_real_writes, COUNT(slps01057_real_writes), {0u, 0u},
+      NULL, 0, 0, 1},
+   {slps01057_world_real_writes, COUNT(slps01057_world_real_writes),
+      {0u, 0u}, wm_int_code, WM_CODE, COUNT(wm_int_code), 1}
 };
 
 
@@ -1422,12 +1488,12 @@ static const patch_manager_value_t scus94163_fps_values[] = {
 /* A PAL console's: the rates are the 50 Hz ones (the game's own pace is
  * kept as on the NTSC one, at 25 ticks a second) */
 static const patch_manager_value_t scus94163_fps_values_pal[] = {
-   {"59.83",  "49.76fps",        2, 0,   0,      0, 0, 0, 0},
-   {"60",     "50fps",           2, 0,   50000,  0, 0, 0, 0},
+   {"59.83",  "49.76fps",        2, 0,   0,      0, 0, 0, 0, 0, 2, 150},
+   {"60",     "50fps",           2, 0,   50000,  0, 0, 0, 0, 0, 2, 150},
    {"90",     "75fps",           3, 0,   75000,  0, 0, 3, 2},
-   {"119.65", "99.52fps",        4, 120, 0,      0, 0, 0, 0},
-   {"119.88", "100fps (119.88)", 4, 0,   100000, 0, 0, 2, 1},
-   {"120",    "100fps",          4, 0,   100000, 0, 0, 2, 1}
+   {"119.65", "99.52fps",        4, 120, 0,      0, 0, 0, 0, 0, 2, 150},
+   {"119.88", "100fps (119.88)", 4, 0,   100000, 0, 0, 2, 1, 0, 2, 150},
+   {"120",    "100fps",          4, 0,   100000, 0, 0, 2, 1, 0, 2, 150}
 };
 
 /* Code Optimizations. The waits the interpreter passes the turns of
@@ -1603,7 +1669,7 @@ static const patch_manager_patch_t scus94163_pal_patches[] = {
       COUNT(scus94163_fps_values_pal),
       0,
       NULL, 0, 0,
-      PATCH_MANAGER_STOCK_TIME,
+      PATCH_MANAGER_STOCK_TIME | PATCH_MANAGER_FPS_TYPE,
       NULL, 0,
       NULL, sces00867_shared, COUNT(sces00867_shared),
       scus94163_pal_fps_groups, COUNT(scus94163_pal_fps_groups),
@@ -1636,7 +1702,7 @@ static const patch_manager_patch_t slps00700_patches[] = {
       COUNT(scus94163_fps_values),
       0,
       NULL, 0, 0,
-      PATCH_MANAGER_STOCK_TIME,
+      PATCH_MANAGER_STOCK_TIME | PATCH_MANAGER_FPS_TYPE,
       NULL, 0,
       NULL, slps00700_shared, COUNT(slps00700_shared),
       slps00700_fps_groups, COUNT(slps00700_fps_groups),
@@ -1664,7 +1730,7 @@ static const patch_manager_patch_t slps01057_patches[] = {
       COUNT(scus94163_fps_values),
       0,
       NULL, 0, 0,
-      PATCH_MANAGER_STOCK_TIME,
+      PATCH_MANAGER_STOCK_TIME | PATCH_MANAGER_FPS_TYPE,
       NULL, 0,
       NULL, slps01057_shared, COUNT(slps01057_shared),
       slps01057_fps_groups, COUNT(slps01057_fps_groups),

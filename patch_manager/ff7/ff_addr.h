@@ -87,6 +87,11 @@
 #define FA_W_CAM5        0x800e569c
 #define FA_W_ENTITY0     0x80109d44
 #define FA_W_CAM10       0x801164d8
+#define FA_W_DT          0x801164dc
+#define FA_W_DT_SITE     0x800a1180
+#define FA_W_STEPS       0x800b82fc
+#define FA_W_STATE       0x800e563c
+#define FA_W_LIST        0x8010ad08
 #define FA_F_LOGIC_END   0x800a7658
 #define FA_F_MODELDRAW   0x800ad590
 #define FA_F_BGDRAW      0x800a29a0
@@ -185,6 +190,11 @@
 #define FA_W_CAM5        0x800e550c
 #define FA_W_ENTITY0     0x80109bb4
 #define FA_W_CAM10       0x80116344
+#define FA_W_DT          0x80116348
+#define FA_W_DT_SITE     0x800a117c
+#define FA_W_STEPS       0x800b8164
+#define FA_W_STATE       0x800e54ac
+#define FA_W_LIST        0x8010ab78
 #define FA_F_LOGIC_END   0x800a8268
 #define FA_F_MODELDRAW   0x800add50
 #define FA_F_BGDRAW      0x800a35c8
@@ -260,18 +270,15 @@
 #define FA_FRAME        FF_PICK(0x800e4df0, 0x800e4e08)
 #define FA_MOVIE        FF_PICK(0x80114488, 0x801144a0)
 #define FA_BLINK        FF_PICK(0x801144d8, 0x801144f0)
-#ifndef FF_PAL
-/* the world's fields of a tick, and where its entering stores them (the
- * NTSC-U disc's only: the others' have not been looked for) */
-#define FA_W_DT         0x8011650c
-#define FA_W_DT_SITE    0x800a1180
+/* the world's fields of a tick, and where its entering stores them */
+#define FA_W_DT         FF_PICK(0x8011650c, 0x801164d0)
+#define FA_W_DT_SITE    FF_PICK(0x800a1180, 0x800a1174)
 /* its count of the ticks walked, with the encounters' roll */
-#define FA_W_STEPS      0x800b832c
+#define FA_W_STEPS      FF_PICK(0x800b832c, 0x800b82f0)
 /* its state (1 walked about), and the first of its scripts' entities
  * (each one's first word the next) */
-#define FA_W_STATE      0x800e566c
-#define FA_W_LIST       0x8010ad38
-#endif
+#define FA_W_STATE      FF_PICK(0x800e566c, 0x800e5630)
+#define FA_W_LIST       FF_PICK(0x8010ad38, 0x8010acfc)
 
 
 /* the battle's (bt_fps.S, bt_build.c): the battle module's code is at

@@ -7176,6 +7176,33 @@ static void ff7_tap(struct core *c, unsigned button, unsigned k)
    ff7_run(c, 4);
 }
 
+/* Where each release has the words the ff7real lane reads and sets */
+struct ff7_words
+{
+   const char *name;
+   uint32_t module;    /* what runs: 1 a field, 3 the world map */
+   uint32_t map;       /* the field's number */
+   uint32_t request;   /* the field's request, two words */
+   uint32_t callback;  /* the vertical blank callback's mode */
+   uint32_t actor;     /* the first actor's place, x then y */
+   uint32_t no_fights; /* the world's encounters off, a byte */
+   uint32_t w_place;   /* on the world map: the actor's place */
+   uint32_t w_walked;  /* the ticks walked */
+   uint32_t w_fields;  /* the fields of a tick */
+   uint32_t w_list;    /* the first of the scripts' entities */
+};
+static const struct ff7_words ff7_releases[] = {
+   {"us",  0x9C560, 0x9A05C, 0x9ABF4, 0x95DD4, 0x74EB0, 0x9AC2F,
+      0x109D4C, 0x11627C, 0x11650C, 0x10AD38},
+   {"pal", 0x9C42C, 0x99F2C, 0x9AAC0, 0x95CA8, 0x74D94, 0x9AAFB,
+      0x109D10, 0x116240, 0x1164D0, 0x10ACFC},
+   {"int", 0x9BBB0, 0x996B0, 0x9A244, 0x9542C, 0x74D18, 0x9A27F,
+      0x109D1C, 0x11624C, 0x1164DC, 0x10AD08},
+   {"jp",  0x9ACF8, 0x987F4, 0x9938C, 0x9456C, 0x73E68, 0x993C7,
+      0x109B8C, 0x1160B8, 0x116348, 0x10AB78}
+};
+static const struct ff7_words *ff7_at = &ff7_releases[0];
+
 /* the opening, then a field */
 static void ff7_to_field(struct core *c, const uint8_t *ram)
 {
@@ -7185,14 +7212,21 @@ static void ff7_to_field(struct core *c, const uint8_t *ram)
    ff7_run(c, 20);
    ff7_tap(c, FF7_A, 3);
    ff7_run(c, 60);
-   for (i = 0; i < 600 && rd32(ram, 0x9C560) != 1; i++)
+   for (i = 0; i < 600 && rd32(ram, ff7_at->module) != 1; i++)
    {
+      /* (from about when the title comes: out of the load screen, where
+       * a press took "Continue") */
+      if (i >= 10)
+      {
+         ff7_tap(c, FF7_B, 3);
+         ff7_run(c, 60);
+      }
       ff7_tap(c, FF7_UP, 3);
       ff7_run(c, 12);
       ff7_tap(c, FF7_A, 3);
       ff7_run(c, 20);
    }
-   check(rd32(ram, 0x9C560) == 1, "the game reaches a field");
+   check(rd32(ram, ff7_at->module) == 1, "the game reaches a field");
 }
 
 /* the race draws its background (the NTSC-U module's words) */
@@ -7376,7 +7410,7 @@ static int ff7_battle_mode(const char *core_path, const char *cue)
    return ff7_battle_one(core_path, cue, 0x14u);
 }
 
-/* The field's Real type at 60, ff7real <core> <cue> as ff7battle: from
+/* The field's Real type at 60, ff7real <core> <cue> [release] as ff7battle: from
  * the opening's field the field's request takes the game to a scene of
  * walkways (code 1, the scene and the place in the next word), and a
  * state is kept there. Walked down to the line that leads to the next
@@ -7428,23 +7462,23 @@ static void ff7_real_walk(struct core *c, uint8_t *ram, const void *state,
    for (i = 0; i < FF7_REAL_RUNS; i++)
    {
       c->run();
-      if (ram[0x95DD4])
+      if (ram[ff7_at->callback])
       {
-         w->asked_at = rd32(ram, 0x74EB4);
+         w->asked_at = rd32(ram, ff7_at->actor + 4);
          break;
       }
-      w->place[w->n++] = rd32(ram, 0x74EB4);
+      w->place[w->n++] = rd32(ram, ff7_at->actor + 4);
    }
    host_pad &= ~(1u << FF7_DOWN);
    /* the next scene */
-   for (i = 0; i < 40 && (rd32(ram, 0x9A05C) & 0xFFFFu) != 0x7Cu; i++)
+   for (i = 0; i < 40 && (rd32(ram, ff7_at->map) & 0xFFFFu) != 0x7Cu; i++)
       ff7_run(c, 20);
    ff7_run(c, 200);
    host_pad |= 1u << FF7_LEFT;
    for (i = 0; i < 24; i++)
    {
       c->run();
-      next[i] = rd32(ram, 0x74EB0);
+      next[i] = rd32(ram, ff7_at->actor);
    }
    host_pad &= ~(1u << FF7_LEFT);
    w->next_distinct = ff7_distinct(next, 24, d);
@@ -7472,7 +7506,7 @@ static void ff7_real_fast(struct core *c, uint8_t *ram, const void *state,
    for (i = 0; i < 24; i++)
    {
       c->run();
-      at[i] = rd32(ram, 0x74EB4);
+      at[i] = rd32(ram, ff7_at->actor + 4);
       if (i && pic_hash != last)
          (*pictures)++;
       last = pic_hash;
@@ -7511,23 +7545,24 @@ static void ff7_real_world(struct core *c, uint8_t *ram, const void *state,
       opt_updated      = true;
       ff7_run(c, 16);
    }
-   count = rd32(ram, 0x11627C);
+   count = rd32(ram, ff7_at->w_walked);
    for (i = 0; i < 24; i++)
    {
       c->run();
-      at[i] = rd32(ram, 0x109D4C);
+      at[i] = rd32(ram, ff7_at->w_place);
       if (i && pic_hash != last)
          (*pictures)++;
       last = pic_hash;
    }
    host_pad &= ~(1u << FF7_DOWN);
    *places = ff7_distinct(at, 24, d);
-   *fields = rd32(ram, 0x11650C);
-   *walked = (unsigned)(rd32(ram, 0x11627C) - count);
+   *fields = rd32(ram, ff7_at->w_fields);
+   *walked = (unsigned)(rd32(ram, ff7_at->w_walked) - count);
    pic_opt_key[0] = NULL;
 }
 
-static int ff7_real_mode(const char *core_path, const char *cue)
+static int ff7_real_mode(const char *core_path, const char *cue,
+      const char *release)
 {
    unsigned wp[5], wn[5], ww[5];
    uint32_t wf[5];
@@ -7542,6 +7577,15 @@ static int ff7_real_mode(const char *core_path, const char *cue)
    uint8_t *ram;
    void *state;
 
+   for (i = 0; i < sizeof(ff7_releases) / sizeof(ff7_releases[0]); i++)
+      if (!strcmp(ff7_releases[i].name, release))
+         break;
+   if (i == sizeof(ff7_releases) / sizeof(ff7_releases[0]))
+   {
+      printf("FAIL: no release %s (us, pal, int, jp)\n", release);
+      return 1;
+   }
+   ff7_at = &ff7_releases[i];
    if (!h || !core_syms(h, &c))
    {
       printf("FAIL: cannot open %s\n", core_path);
@@ -7561,13 +7605,13 @@ static int ff7_real_mode(const char *core_path, const char *cue)
       return 1;
    }
    ff7_to_field(&c, ram);
-   for (i = 0; i < 60 && (rd32(ram, 0x9A05C) & 0xFFFFu) != 0x7Bu; i++)
+   for (i = 0; i < 60 && (rd32(ram, ff7_at->map) & 0xFFFFu) != 0x7Bu; i++)
    {
-      wr32(ram, 0x9ABF4, 0x007B0100u);
-      wr32(ram, 0x9ABF8, 0x05060133u);
+      wr32(ram, ff7_at->request, 0x007B0100u);
+      wr32(ram, ff7_at->request + 4, 0x05060133u);
       ff7_run(&c, 20);
    }
-   check((rd32(ram, 0x9A05C) & 0xFFFFu) == 0x7Bu,
+   check((rd32(ram, ff7_at->map) & 0xFFFFu) == 0x7Bu,
          "the field's request leads to the scene");
    ff7_run(&c, 300);
    size  = c.serialize_size();
@@ -7654,13 +7698,13 @@ static int ff7_real_mode(const char *core_path, const char *cue)
    {
       opt_value   = NULL;
       opt_updated = true;
-      for (i = 0; i < 200 && ram[0x9C560] != 3; i++)
+      for (i = 0; i < 200 && ram[ff7_at->module] != 3; i++)
       {
-         wr32(ram, 0x9ABF4, 0x00010100u);
-         wr32(ram, 0x9ABF8, 0u);
+         wr32(ram, ff7_at->request, 0x00010100u);
+         wr32(ram, ff7_at->request + 4, 0u);
          ff7_run(&c, 20);
       }
-      check(ram[0x9C560] == 3, "the field's request leads to the world map");
+      check(ram[ff7_at->module] == 3, "the field's request leads to the world map");
       ff7_run(&c, 600);
       for (i = 0; i < 6; i++)
       {
@@ -7670,7 +7714,7 @@ static int ff7_real_mode(const char *core_path, const char *cue)
       ff7_run(&c, 60);
       /* entered this way the world has its encounters off (a byte of
        * the game's): on, so that the ticks walked are counted */
-      ram[0x9AC2F] = 0;
+      ram[ff7_at->no_fights] = 0;
       world = malloc(size ? size : 1);
       if (world && !c.serialize(world, size))
       {
@@ -7719,15 +7763,15 @@ static int ff7_real_mode(const char *core_path, const char *cue)
          pic_opt_value[0] = "real";
          opt_updated      = true;
          ff7_run(&c, 40);
-         was = rd32(ram, 0x11650C);
-         e   = rd32(ram, rd32(ram, 0x10AD38) & 0x1FFFFFu) & 0x1FFFFFu;
+         was = rd32(ram, ff7_at->w_fields);
+         e   = rd32(ram, rd32(ram, ff7_at->w_list) & 0x1FFFFFu) & 0x1FFFFFu;
          ram[e + 86] = 5;
          ff7_run(&c, 6);
-         held = rd32(ram, 0x11650C);
+         held = rd32(ram, ff7_at->w_fields);
          check(ram[e + 86] == 5, "the entity's count is left as set");
          ram[e + 86] = 0;
          ff7_run(&c, 6);
-         after = rd32(ram, 0x11650C);
+         after = rd32(ram, ff7_at->w_fields);
          pic_opt_key[0] = NULL;
          if (getenv("PM_VERBOSE"))
             printf("  a script's count of ticks: ticks of %u, %u with it,"
@@ -8572,8 +8616,8 @@ int main(int argc, char **argv)
       r = ff7_battle_mode(argv[2], argv[3]);
    else if (argc == 4 && !strcmp(argv[1], "netstate"))
       r = netstate_mode(argv[2], argv[3]);
-   else if (argc == 4 && !strcmp(argv[1], "ff7real"))
-      r = ff7_real_mode(argv[2], argv[3]);
+   else if ((argc == 4 || argc == 5) && !strcmp(argv[1], "ff7real"))
+      r = ff7_real_mode(argv[2], argv[3], argc == 5 ? argv[4] : "us");
    else if (argc == 4 && !strcmp(argv[1], "ff7early"))
       r = ff7_early_mode(argv[2], argv[3]);
    else if (argc >= 3 && !strcmp(argv[1], "picture-files"))
@@ -8591,6 +8635,7 @@ int main(int argc, char **argv)
             " | cheats <core> <dynarec> | fpstype | ff7choco <core> <cue>"
             " | ff7battle <core> <cue>", argv[0]);
       printf(" | netstate <core> <cue> | ff7real <core> <cue>"
+            " [us|pal|int|jp]"
             " | ff7early <core> <cue>"
             " | picture-files <blank:what:lead:picture>...\n");
       return 2;
