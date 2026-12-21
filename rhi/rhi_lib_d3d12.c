@@ -1,0 +1,2552 @@
+/* The D3D12 renderer: the shared renderer of rhi_lib_vulkan.c over a
+ * device layer on Direct3D 12 (rhi/D3D_BACKENDS.md). Shaders are the
+ * prebuilt DXIL of rhi/shaders_d3d (no HLSL).
+ *
+ * The shared declarations keep their Vulkan handle fields; this layer
+ * stores a pointer to its own object in each: Image.image a
+ * rhi_d3d12_image, ImageView.view a rhi_d3d12_view, Buffer.buffer a
+ * rhi_d3d12_buffer, BufferView.view a rhi_d3d12_view, CommandBuffer.cmd
+ * the command list, FenceHolder.fence the fence value.
+ *
+ * State of the work: resources, command buffers, render targets,
+ * programs and pipelines, bindings, draws, dispatches, copies and
+ * readback are here and tested through tools/d3dhost/dev_test.c. Not yet:
+ * the libretro glue, pipelines built ahead of use, blits, multisampled
+ * storage. Windows only. C89. */
+
+#ifdef _WIN32
+
+#define RHI_DEVICE_LAYER_EXTERNAL
+#define COBJMACROS
+#include <windows.h>
+#include <d3d12.h>
+#include <dxgi1_4.h>
+
+#include "rhi_lib_vulkan.c"
+
+#include "rhi_d3d_shaders.h"
+#include "shaders_d3d/prebuilt/d3d_shaders.h"
+#include "shaders_d3d/prebuilt/dxil_pack.inc"
+
+#define RHI_D3D12_FRAMES          4
+#define RHI_D3D12_RTV_COUNT       2048
+#define RHI_D3D12_DSV_COUNT       128
+#define RHI_D3D12_VIEW_COUNT      8192
+#define RHI_D3D12_GPU_VIEWS       65536    /* per frame context */
+#define RHI_D3D12_SAMPLER_TABLES  120
+#define RHI_D3D12_UPLOAD_BYTES    (32u << 20)
+#define RHI_D3D12_GARBAGE         4096
+#define RHI_D3D12_LISTS           8
+#define RHI_D3D12_PSO_SLOTS       1024
+#define RHI_D3D12_SCRATCH_BYTES   (64u << 20)
+
+/* Root parameters, the same for graphics and compute. */
+enum
+{
+   RHI_D3D12_ROOT_SRV = 0,     /* space 0 t0..t15 */
+   RHI_D3D12_ROOT_UAV,         /* space 0 u0..u15 */
+   RHI_D3D12_ROOT_CBV,         /* space 0 b0..b15 */
+   RHI_D3D12_ROOT_SAMPLER,     /* space 0 s0..s15 */
+   RHI_D3D12_ROOT_CBV1,        /* space 1 b0..b1 */
+   RHI_D3D12_ROOT_SPEC,        /* space 2 b0 */
+   RHI_D3D12_ROOT_PUSH,        /* space 30 b0, root constants */
+   RHI_D3D12_ROOT_COUNT
+};
+
+typedef struct rhi_d3d12_image
+{
+   ID3D12Resource *d3d_resource;
+   ID3D12Resource *d3d_shadow;      /* copy read as an input attachment */
+   D3D12_RESOURCE_STATES d3d_state;
+   D3D12_RESOURCE_STATES d3d_shadow_state;
+   DXGI_FORMAT d3d_format;
+} rhi_d3d12_image;
+
+typedef struct rhi_d3d12_view
+{
+   rhi_d3d12_image *d3d_image;      /* NULL: a buffer view */
+   D3D12_CPU_DESCRIPTOR_HANDLE d3d_srv, d3d_uav, d3d_rtv, d3d_dsv, d3d_shadow_srv;
+   unsigned d3d_srv_index, d3d_uav_index, d3d_rtv_index, d3d_dsv_index, d3d_shadow_index;
+   unsigned d3d_kinds;              /* 1 srv, 2 uav, 4 rtv, 8 dsv */
+} rhi_d3d12_view;
+
+typedef struct rhi_d3d12_buffer
+{
+   ID3D12Resource *d3d_resource;
+   D3D12_RESOURCE_STATES d3d_state;
+   D3D12_GPU_VIRTUAL_ADDRESS d3d_va;
+   int d3d_fixed_state;             /* upload / readback heaps */
+} rhi_d3d12_buffer;
+
+typedef struct rhi_d3d12_program
+{
+   Program base;
+   int d3d_vs, d3d_ps, d3d_cs;      /* rhi_d3d_shader_id, -1: none */
+   const uint8_t *d3d_code[2];
+   size_t d3d_code_size[2];
+   ID3D12PipelineState *d3d_compute_pso;
+} rhi_d3d12_program;
+
+typedef struct rhi_d3d12_pso
+{
+   uint64_t d3d_key;
+   ID3D12PipelineState *d3d_state;
+} rhi_d3d12_pso;
+
+typedef struct rhi_d3d12_heap
+{
+   ID3D12DescriptorHeap *d3d_heap;
+   D3D12_CPU_DESCRIPTOR_HANDLE d3d_cpu;
+   D3D12_GPU_DESCRIPTOR_HANDLE d3d_gpu;
+   unsigned d3d_stride, d3d_count, d3d_next;
+   unsigned *d3d_free;
+   unsigned d3d_num_free;
+} rhi_d3d12_heap;
+
+typedef struct rhi_d3d12_frame
+{
+   ID3D12CommandAllocator *d3d_allocator;
+   ID3D12Resource *d3d_upload;
+   uint8_t *d3d_upload_map;
+   D3D12_GPU_VIRTUAL_ADDRESS d3d_upload_va;
+   unsigned d3d_upload_used;
+   unsigned d3d_views_used;
+   UINT64 d3d_fence_value;          /* last submit of the frame */
+   IUnknown *d3d_garbage[RHI_D3D12_GARBAGE];
+   unsigned d3d_num_garbage;
+} rhi_d3d12_frame;
+
+static struct
+{
+   ID3D12Device *d3d_device;
+   ID3D12CommandQueue *d3d_queue;
+   ID3D12Fence *d3d_fence;
+   HANDLE d3d_event;
+   UINT64 d3d_fence_value;
+   ID3D12RootSignature *d3d_root;
+   rhi_d3d12_heap d3d_rtv, d3d_dsv, d3d_views, d3d_gpu_views, d3d_samplers;
+   rhi_d3d12_frame d3d_frames[RHI_D3D12_FRAMES];
+   unsigned d3d_frame;
+   ID3D12GraphicsCommandList *d3d_lists[RHI_D3D12_LISTS];
+   CommandBuffer d3d_cmds[RHI_D3D12_LISTS];
+   uint8_t d3d_list_busy[RHI_D3D12_LISTS];
+   rhi_d3d12_pso d3d_psos[RHI_D3D12_PSO_SLOTS];
+   uint64_t d3d_sampler_keys[RHI_D3D12_SAMPLER_TABLES];
+   unsigned d3d_num_sampler_tables;
+   uint8_t *d3d_dxil;
+   int d3d_module_of_offset_ready;
+   ID3D12Resource *d3d_scratch;      /* row re-pitching for copies */
+   D3D12_RESOURCE_STATES d3d_scratch_state;
+   Device *d3d_owner;
+   /* Per command list: what the draw needs beyond the shared state. */
+   struct
+   {
+      D3D12_GPU_VIRTUAL_ADDRESS d3d_cb_va[VULKAN_NUM_DESCRIPTOR_SETS][VULKAN_NUM_BINDINGS];
+      unsigned d3d_cb_size[VULKAN_NUM_DESCRIPTOR_SETS][VULKAN_NUM_BINDINGS];
+      const ImageView *d3d_color[VULKAN_NUM_ATTACHMENTS];
+      const ImageView *d3d_depth;
+      unsigned d3d_num_color;
+      unsigned d3d_samples;
+      int d3d_in_pass;
+      int d3d_tables_dirty;
+      ID3D12PipelineState *d3d_bound_pso;
+      D3D12_GPU_VIRTUAL_ADDRESS d3d_index_va;
+      unsigned d3d_index_bytes;
+      D3D12_VERTEX_BUFFER_VIEW d3d_vbv[VULKAN_NUM_VERTEX_BUFFERS];
+      uint8_t d3d_slot_kind[VULKAN_NUM_DESCRIPTOR_SETS][VULKAN_NUM_BINDINGS];
+   } d3d_cs[RHI_D3D12_LISTS];
+   struct
+   {
+      unsigned d3d_w, d3d_h, d3d_index, d3d_samples;
+      VkFormat d3d_vkformat;
+      ImageHandle d3d_handle;
+   } d3d_transient[8];
+} rhi_d3d12;
+
+#define RHI_D3D12_LIST(cb) ((ID3D12GraphicsCommandList *)(cb)->cmd)
+#define RHI_D3D12_CS(cb)   (&rhi_d3d12.d3d_cs[(cb) - rhi_d3d12.d3d_cmds])
+#define RHI_D3D12_IMAGE(i) ((rhi_d3d12_image *)(uintptr_t)(i)->image)
+#define RHI_D3D12_VIEW(v)  ((rhi_d3d12_view *)(uintptr_t)(v)->view)
+#define RHI_D3D12_BUFFER(b) ((rhi_d3d12_buffer *)(uintptr_t)(b)->buffer)
+
+/* ------------------------------------------------------------------ */
+/* Formats                                                            */
+
+static DXGI_FORMAT rhi_d3d12_format(VkFormat format)
+{
+   switch (format)
+   {
+      case VK_FORMAT_R8_UNORM:                 return DXGI_FORMAT_R8_UNORM;
+      case VK_FORMAT_R8G8_UNORM:               return DXGI_FORMAT_R8G8_UNORM;
+      case VK_FORMAT_R8G8B8A8_UNORM:           return DXGI_FORMAT_R8G8B8A8_UNORM;
+      case VK_FORMAT_R8G8B8A8_SRGB:            return DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+      case VK_FORMAT_B8G8R8A8_UNORM:           return DXGI_FORMAT_B8G8R8A8_UNORM;
+      case VK_FORMAT_R8G8B8A8_UINT:            return DXGI_FORMAT_R8G8B8A8_UINT;
+      case VK_FORMAT_R16_UINT:                 return DXGI_FORMAT_R16_UINT;
+      case VK_FORMAT_R16_UNORM:                return DXGI_FORMAT_R16_UNORM;
+      case VK_FORMAT_R16_SFLOAT:               return DXGI_FORMAT_R16_FLOAT;
+      case VK_FORMAT_R16G16_SFLOAT:            return DXGI_FORMAT_R16G16_FLOAT;
+      case VK_FORMAT_R16G16B16A16_SFLOAT:      return DXGI_FORMAT_R16G16B16A16_FLOAT;
+      case VK_FORMAT_R16G16B16A16_UINT:        return DXGI_FORMAT_R16G16B16A16_UINT;
+      case VK_FORMAT_R16G16B16A16_SINT:        return DXGI_FORMAT_R16G16B16A16_SINT;
+      case VK_FORMAT_R16G16B16A16_UNORM:       return DXGI_FORMAT_R16G16B16A16_UNORM;
+      case VK_FORMAT_R32_UINT:                 return DXGI_FORMAT_R32_UINT;
+      case VK_FORMAT_R32_SINT:                 return DXGI_FORMAT_R32_SINT;
+      case VK_FORMAT_R32_SFLOAT:               return DXGI_FORMAT_R32_FLOAT;
+      case VK_FORMAT_R32G32_SFLOAT:            return DXGI_FORMAT_R32G32_FLOAT;
+      case VK_FORMAT_R32G32_UINT:              return DXGI_FORMAT_R32G32_UINT;
+      case VK_FORMAT_R32G32B32_SFLOAT:         return DXGI_FORMAT_R32G32B32_FLOAT;
+      case VK_FORMAT_R32G32B32_UINT:           return DXGI_FORMAT_R32G32B32_UINT;
+      case VK_FORMAT_R32G32B32_SINT:           return DXGI_FORMAT_R32G32B32_SINT;
+      case VK_FORMAT_R32G32B32A32_SFLOAT:      return DXGI_FORMAT_R32G32B32A32_FLOAT;
+      case VK_FORMAT_R32G32B32A32_UINT:        return DXGI_FORMAT_R32G32B32A32_UINT;
+      case VK_FORMAT_R32G32B32A32_SINT:        return DXGI_FORMAT_R32G32B32A32_SINT;
+      case VK_FORMAT_A2B10G10R10_UNORM_PACK32: return DXGI_FORMAT_R10G10B10A2_UNORM;
+      case VK_FORMAT_B10G11R11_UFLOAT_PACK32:  return DXGI_FORMAT_R11G11B10_FLOAT;
+      case VK_FORMAT_D32_SFLOAT:               return DXGI_FORMAT_D32_FLOAT;
+      case VK_FORMAT_D16_UNORM:                return DXGI_FORMAT_D16_UNORM;
+      case VK_FORMAT_BC1_RGBA_UNORM_BLOCK:     return DXGI_FORMAT_BC1_UNORM;
+      case VK_FORMAT_BC2_UNORM_BLOCK:          return DXGI_FORMAT_BC2_UNORM;
+      case VK_FORMAT_BC3_UNORM_BLOCK:          return DXGI_FORMAT_BC3_UNORM;
+      case VK_FORMAT_BC7_UNORM_BLOCK:          return DXGI_FORMAT_BC7_UNORM;
+      default: break;
+   }
+   return DXGI_FORMAT_UNKNOWN;
+}
+
+static int rhi_d3d12_is_depth(VkFormat format)
+{
+   return format == VK_FORMAT_D32_SFLOAT || format == VK_FORMAT_D16_UNORM;
+}
+
+/* ------------------------------------------------------------------ */
+/* Descriptor heaps                                                   */
+
+/* These three methods return a struct, which the COM ABI does through a
+ * hidden pointer argument; the C headers of MSVC and of mingw-w64
+ * disagree on how to spell the call, so it is made by that ABI here. */
+typedef void (STDMETHODCALLTYPE *rhi_d3d12_cpu_start_t)(ID3D12DescriptorHeap *,
+      D3D12_CPU_DESCRIPTOR_HANDLE *);
+typedef void (STDMETHODCALLTYPE *rhi_d3d12_gpu_start_t)(ID3D12DescriptorHeap *,
+      D3D12_GPU_DESCRIPTOR_HANDLE *);
+typedef void (STDMETHODCALLTYPE *rhi_d3d12_get_desc_t)(ID3D12Resource *,
+      D3D12_RESOURCE_DESC *);
+
+static bool rhi_d3d12_heap_init(rhi_d3d12_heap *h, D3D12_DESCRIPTOR_HEAP_TYPE type,
+      unsigned count, int shader_visible, int with_free_list)
+{
+   D3D12_DESCRIPTOR_HEAP_DESC desc;
+   memset(&desc, 0, sizeof(desc));
+   desc.Type = type;
+   desc.NumDescriptors = count;
+   desc.Flags = shader_visible ? D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE
+      : D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
+   memset(h, 0, sizeof(*h));
+   if (FAILED(ID3D12Device_CreateDescriptorHeap(rhi_d3d12.d3d_device, &desc,
+               &IID_ID3D12DescriptorHeap, (void **)&h->d3d_heap)))
+      return false;
+   ((rhi_d3d12_cpu_start_t)(void *)h->d3d_heap->lpVtbl->GetCPUDescriptorHandleForHeapStart)(
+         h->d3d_heap, &h->d3d_cpu);
+   if (shader_visible)
+      ((rhi_d3d12_gpu_start_t)(void *)h->d3d_heap->lpVtbl->GetGPUDescriptorHandleForHeapStart)(
+            h->d3d_heap, &h->d3d_gpu);
+   h->d3d_stride = ID3D12Device_GetDescriptorHandleIncrementSize(rhi_d3d12.d3d_device, type);
+   h->d3d_count = count;
+   if (with_free_list)
+      h->d3d_free = (unsigned *)malloc(count * sizeof(unsigned));
+   return !with_free_list || h->d3d_free != NULL;
+}
+
+static unsigned rhi_d3d12_heap_take(rhi_d3d12_heap *h, D3D12_CPU_DESCRIPTOR_HANDLE *out)
+{
+   unsigned i;
+   if (h->d3d_num_free)
+      i = h->d3d_free[--h->d3d_num_free];
+   else if (h->d3d_next < h->d3d_count)
+      i = h->d3d_next++;
+   else
+   {
+      LOGE("[D3D12] out of descriptors\n");
+      i = 0;
+   }
+   out->ptr = h->d3d_cpu.ptr + (SIZE_T)i * h->d3d_stride;
+   return i;
+}
+
+static void rhi_d3d12_heap_give(rhi_d3d12_heap *h, unsigned i)
+{
+   h->d3d_free[h->d3d_num_free++] = i;
+}
+
+/* ------------------------------------------------------------------ */
+/* Frames, garbage, upload memory                                     */
+
+static rhi_d3d12_frame *rhi_d3d12_cur(void)
+{
+   return &rhi_d3d12.d3d_frames[rhi_d3d12.d3d_frame];
+}
+
+/* Released when the frame context that last could have used it comes
+ * round again. */
+static void rhi_d3d12_defer_release(IUnknown *obj)
+{
+   rhi_d3d12_frame *f = rhi_d3d12_cur();
+   if (!obj)
+      return;
+   if (f->d3d_num_garbage < RHI_D3D12_GARBAGE)
+      f->d3d_garbage[f->d3d_num_garbage++] = obj;
+   else
+      LOGE("[D3D12] deferred release list full\n");
+}
+
+static void rhi_d3d12_wait(UINT64 value)
+{
+   if (ID3D12Fence_GetCompletedValue(rhi_d3d12.d3d_fence) >= value)
+      return;
+   ID3D12Fence_SetEventOnCompletion(rhi_d3d12.d3d_fence, value, rhi_d3d12.d3d_event);
+   WaitForSingleObject(rhi_d3d12.d3d_event, INFINITE);
+}
+
+static void *rhi_d3d12_upload(unsigned size, unsigned align, D3D12_GPU_VIRTUAL_ADDRESS *va)
+{
+   rhi_d3d12_frame *f = rhi_d3d12_cur();
+   unsigned at = (f->d3d_upload_used + align - 1) & ~(align - 1);
+   if (at + size > RHI_D3D12_UPLOAD_BYTES)
+   {
+      LOGE("[D3D12] frame upload memory exhausted\n");
+      at = 0;
+   }
+   f->d3d_upload_used = at + size;
+   *va = f->d3d_upload_va + at;
+   return f->d3d_upload_map + at;
+}
+
+static void rhi_d3d12_transition(ID3D12GraphicsCommandList *list, ID3D12Resource *res,
+      D3D12_RESOURCE_STATES *state, D3D12_RESOURCE_STATES to)
+{
+   D3D12_RESOURCE_BARRIER b;
+   if (*state == to)
+   {
+      if (to == D3D12_RESOURCE_STATE_UNORDERED_ACCESS)
+      {
+         memset(&b, 0, sizeof(b));
+         b.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+         b.UAV.pResource = res;
+         ID3D12GraphicsCommandList_ResourceBarrier(list, 1, &b);
+      }
+      return;
+   }
+   memset(&b, 0, sizeof(b));
+   b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+   b.Transition.pResource = res;
+   b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+   b.Transition.StateBefore = *state;
+   b.Transition.StateAfter = to;
+   ID3D12GraphicsCommandList_ResourceBarrier(list, 1, &b);
+   *state = to;
+}
+
+static void rhi_d3d12_image_state(CommandBuffer *cb, const Image *image, D3D12_RESOURCE_STATES to)
+{
+   rhi_d3d12_image *img = RHI_D3D12_IMAGE(image);
+   rhi_d3d12_transition(RHI_D3D12_LIST(cb), img->d3d_resource, &img->d3d_state, to);
+}
+
+static void rhi_d3d12_buffer_state(CommandBuffer *cb, const Buffer *buffer, D3D12_RESOURCE_STATES to)
+{
+   rhi_d3d12_buffer *buf = RHI_D3D12_BUFFER(buffer);
+   if (!buf->d3d_fixed_state)
+      rhi_d3d12_transition(RHI_D3D12_LIST(cb), buf->d3d_resource, &buf->d3d_state, to);
+}
+
+#define RHI_D3D12_SHADER_READ (D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | \
+      D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)
+
+/* ------------------------------------------------------------------ */
+/* The shared objects, filled as the Vulkan layer fills them           */
+
+static void buffer_init(struct Buffer *self, Device *device, VkBuffer buffer,
+      const DeviceAllocation *alloc, const BufferCreateInfo *info)
+{
+   self->device = device;
+   self->buffer = buffer;
+   self->alloc = *alloc;
+   self->info = *info;
+   counter_init(&self->reference_count);
+   cookie_init(&self->cookie_base, device);
+}
+
+static void bufferview_init(struct BufferView *self, Device *device, VkBufferView view,
+      const BufferViewCreateInfo *create_info)
+{
+   self->device = device;
+   self->view = view;
+   self->info = *create_info;
+   counter_init(&self->reference_count);
+   cookie_init(&self->cookie_base, device);
+}
+
+static void imageview_init(struct ImageView *self, Device *device, VkImageView view,
+      const ImageViewCreateInfo *info)
+{
+   memset(self, 0, sizeof(*self));
+   self->device = device;
+   self->view = view;
+   self->info = *info;
+   counter_init(&self->reference_count);
+   cookie_init(&self->cookie_base, device);
+}
+
+static void image_init(struct Image *self, Device *device, VkImage image,
+      VkImageView default_view, const DeviceAllocation *alloc, const ImageCreateInfo *create_info)
+{
+   (void)default_view;
+   self->device = device;
+   self->image = image;
+   self->alloc = *alloc;
+   self->create_info = *create_info;
+   self->layout_type = Layout_Optimal;
+   self->stage_flags = 0;
+   self->access_flags = 0;
+   counter_init(&self->reference_count);
+   cookie_init(&self->cookie_base, device);
+   self->view.data = NULL;
+}
+
+/* ------------------------------------------------------------------ */
+/* Buffers                                                            */
+
+static BufferHandle device_create_buffer(Device *self, const BufferCreateInfo *create_info,
+      const void *initial)
+{
+   D3D12_HEAP_PROPERTIES heap;
+   D3D12_RESOURCE_DESC desc;
+   DeviceAllocation alloc;
+   rhi_d3d12_buffer *buf = (rhi_d3d12_buffer *)calloc(1, sizeof(*buf));
+   Buffer *b;
+   void *map = NULL;
+   int host = create_info->domain != BufferDomain_Device;
+   if (!buf)
+      return bh_make(NULL);
+   memset(&heap, 0, sizeof(heap));
+   memset(&desc, 0, sizeof(desc));
+   memset(&alloc, 0, sizeof(alloc));
+   if (host)
+   {
+      /* CPU memory the GPU copies from and to, cached for reading. */
+      heap.Type = D3D12_HEAP_TYPE_CUSTOM;
+      heap.CPUPageProperty = D3D12_CPU_PAGE_PROPERTY_WRITE_BACK;
+      heap.MemoryPoolPreference = D3D12_MEMORY_POOL_L0;
+   }
+   else
+      heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+   desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+   desc.Width = (create_info->size + 255) & ~(VkDeviceSize)255;
+   desc.Height = 1;
+   desc.DepthOrArraySize = 1;
+   desc.MipLevels = 1;
+   desc.SampleDesc.Count = 1;
+   desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+   if (!host && (create_info->usage & VK_BUFFER_USAGE_STORAGE_BUFFER_BIT))
+      desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+   buf->d3d_state = D3D12_RESOURCE_STATE_COMMON;
+   if (FAILED(ID3D12Device_CreateCommittedResource(rhi_d3d12.d3d_device, &heap,
+               D3D12_HEAP_FLAG_NONE, &desc, buf->d3d_state, NULL,
+               &IID_ID3D12Resource, (void **)&buf->d3d_resource)))
+   {
+      free(buf);
+      return bh_make(NULL);
+   }
+   buf->d3d_va = ID3D12Resource_GetGPUVirtualAddress(buf->d3d_resource);
+   if (host)
+   {
+      ID3D12Resource_Map(buf->d3d_resource, 0, NULL, &map);
+      alloc.host_base = (uint8_t *)map;
+      if (initial && map)
+         memcpy(map, initial, (size_t)create_info->size);
+   }
+   alloc.size = (uint32_t)create_info->size;
+   b = (Buffer *)object_pool_raw_allocate(&self->handle_pool.buffers);
+   buffer_init(b, self, (VkBuffer)(uintptr_t)buf, &alloc, create_info);
+   if (!host && initial)
+   {
+      /* Through this frame's upload memory. */
+      CommandBufferHandle cmd = device_request_command_buffer(self, Type_Generic);
+      D3D12_GPU_VIRTUAL_ADDRESS va;
+      void *src = rhi_d3d12_upload((unsigned)create_info->size, 16, &va);
+      rhi_d3d12_frame *f = rhi_d3d12_cur();
+      memcpy(src, initial, (size_t)create_info->size);
+      rhi_d3d12_buffer_state(cbh_get(&cmd), b, D3D12_RESOURCE_STATE_COPY_DEST);
+      ID3D12GraphicsCommandList_CopyBufferRegion(RHI_D3D12_LIST(cbh_get(&cmd)),
+            buf->d3d_resource, 0, f->d3d_upload, va - f->d3d_upload_va, create_info->size);
+      device_submit(self, &cmd, NULL, 0, NULL);
+   }
+   return bh_make(b);
+}
+
+static void rhi_d3d12_buffer_fini(Buffer *buffer)
+{
+   rhi_d3d12_buffer *buf = RHI_D3D12_BUFFER(buffer);
+   if (buf)
+   {
+      rhi_d3d12_defer_release((IUnknown *)buf->d3d_resource);
+      free(buf);
+   }
+}
+
+static void buffer_release_reference(struct Buffer *self)
+{
+   if (counter_release(&self->reference_count))
+   {
+      struct ObjectPoolRaw *pool = &self->device->handle_pool.buffers;
+      rhi_d3d12_buffer_fini(self);
+      object_pool_raw_free(pool, self);
+   }
+}
+
+static bool device_host_buffer_is_cached(Device *self, const Buffer *buffer)
+{
+   (void)self;
+   return buffer->alloc.host_base != NULL;
+}
+
+static void *deviceallocator_map_memory(struct DeviceAllocator *self,
+      const struct DeviceAllocation *alloc, MemoryAccessFlags flags)
+{
+   (void)self; (void)flags;
+   return alloc->host_base;
+}
+
+static void deviceallocator_unmap_memory(struct DeviceAllocator *self,
+      const struct DeviceAllocation *alloc, MemoryAccessFlags flags)
+{
+   (void)self; (void)alloc; (void)flags;
+}
+
+static void deviceallocator_flush(struct DeviceAllocator *self,
+      const struct DeviceAllocation *alloc, VkDeviceSize start, VkDeviceSize bytes)
+{
+   (void)self; (void)alloc; (void)start; (void)bytes;
+}
+
+static bool deviceallocator_invalidate(struct DeviceAllocator *self,
+      const struct DeviceAllocation *alloc, VkDeviceSize start, VkDeviceSize bytes)
+{
+   (void)self; (void)alloc; (void)start; (void)bytes;
+   return true;
+}
+
+/* A texel buffer read by a shader (samplerBuffer). */
+static BufferViewHandle device_create_buffer_view(Device *self, const BufferViewCreateInfo *view_info)
+{
+   D3D12_SHADER_RESOURCE_VIEW_DESC srv;
+   rhi_d3d12_view *v = (rhi_d3d12_view *)calloc(1, sizeof(*v));
+   BufferView *bv;
+   BufferViewHandle h;
+   unsigned texel = tfl_format_block_size(view_info->format);
+   h.data = NULL;
+   if (!v || !texel)
+      return h;
+   memset(&srv, 0, sizeof(srv));
+   srv.Format = rhi_d3d12_format(view_info->format);
+   srv.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
+   srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+   srv.Buffer.FirstElement = view_info->offset / texel;
+   srv.Buffer.NumElements = (UINT)(view_info->range / texel);
+   v->d3d_srv_index = rhi_d3d12_heap_take(&rhi_d3d12.d3d_views, &v->d3d_srv);
+   v->d3d_kinds = 1;
+   ID3D12Device_CreateShaderResourceView(rhi_d3d12.d3d_device,
+         RHI_D3D12_BUFFER(view_info->buffer)->d3d_resource, &srv, v->d3d_srv);
+   bv = (BufferView *)object_pool_raw_allocate(&self->handle_pool.buffer_views);
+   bufferview_init(bv, self, (VkBufferView)(uintptr_t)v, view_info);
+   h.data = bv;
+   return h;
+}
+
+static void rhi_d3d12_view_free(rhi_d3d12_view *v)
+{
+   if (!v)
+      return;
+   if (v->d3d_kinds & 1) rhi_d3d12_heap_give(&rhi_d3d12.d3d_views, v->d3d_srv_index);
+   if (v->d3d_kinds & 2) rhi_d3d12_heap_give(&rhi_d3d12.d3d_views, v->d3d_uav_index);
+   if (v->d3d_kinds & 4) rhi_d3d12_heap_give(&rhi_d3d12.d3d_rtv, v->d3d_rtv_index);
+   if (v->d3d_kinds & 8) rhi_d3d12_heap_give(&rhi_d3d12.d3d_dsv, v->d3d_dsv_index);
+   if (v->d3d_kinds & 16) rhi_d3d12_heap_give(&rhi_d3d12.d3d_views, v->d3d_shadow_index);
+   free(v);
+}
+
+static void bufferview_release_reference(struct BufferView *self)
+{
+   if (counter_release(&self->reference_count))
+   {
+      struct ObjectPoolRaw *pool = &self->device->handle_pool.buffer_views;
+      rhi_d3d12_view_free((rhi_d3d12_view *)(uintptr_t)self->view);
+      object_pool_raw_free(pool, self);
+   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Images                                                             */
+
+static rhi_d3d12_view *rhi_d3d12_view_make(const Image *image, VkFormat format,
+      unsigned base_level, unsigned levels)
+{
+   rhi_d3d12_image *img = RHI_D3D12_IMAGE(image);
+   const ImageCreateInfo *ci = &image->create_info;
+   rhi_d3d12_view *v = (rhi_d3d12_view *)calloc(1, sizeof(*v));
+   DXGI_FORMAT fmt = rhi_d3d12_format(format);
+   int depth = rhi_d3d12_is_depth(ci->format);
+   int ms = ci->samples > 1;
+   int vol = ci->type == VK_IMAGE_TYPE_3D;
+   if (!v)
+      return NULL;
+   v->d3d_image = img;
+   if (ci->usage & (VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
+            VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_STORAGE_BIT))
+   {
+      D3D12_SHADER_RESOURCE_VIEW_DESC srv;
+      memset(&srv, 0, sizeof(srv));
+      srv.Format = depth ? DXGI_FORMAT_R32_FLOAT : fmt;
+      srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+      if (ms)
+         srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DMS;
+      else if (vol)
+      {
+         srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE3D;
+         srv.Texture3D.MostDetailedMip = base_level;
+         srv.Texture3D.MipLevels = levels;
+      }
+      else
+      {
+         srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+         srv.Texture2D.MostDetailedMip = base_level;
+         srv.Texture2D.MipLevels = levels;
+      }
+      if (!depth || ci->format == VK_FORMAT_D32_SFLOAT)
+      {
+         v->d3d_srv_index = rhi_d3d12_heap_take(&rhi_d3d12.d3d_views, &v->d3d_srv);
+         v->d3d_kinds |= 1;
+         ID3D12Device_CreateShaderResourceView(rhi_d3d12.d3d_device, img->d3d_resource,
+               &srv, v->d3d_srv);
+      }
+   }
+   if ((ci->usage & VK_IMAGE_USAGE_STORAGE_BIT) && !ms)
+   {
+      D3D12_UNORDERED_ACCESS_VIEW_DESC uav;
+      memset(&uav, 0, sizeof(uav));
+      uav.Format = fmt;
+      uav.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
+      uav.Texture2D.MipSlice = base_level;
+      v->d3d_uav_index = rhi_d3d12_heap_take(&rhi_d3d12.d3d_views, &v->d3d_uav);
+      v->d3d_kinds |= 2;
+      ID3D12Device_CreateUnorderedAccessView(rhi_d3d12.d3d_device, img->d3d_resource,
+            NULL, &uav, v->d3d_uav);
+   }
+   if (ci->usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
+   {
+      D3D12_RENDER_TARGET_VIEW_DESC rtv;
+      memset(&rtv, 0, sizeof(rtv));
+      rtv.Format = fmt;
+      rtv.ViewDimension = ms ? D3D12_RTV_DIMENSION_TEXTURE2DMS : D3D12_RTV_DIMENSION_TEXTURE2D;
+      if (!ms)
+         rtv.Texture2D.MipSlice = base_level;
+      v->d3d_rtv_index = rhi_d3d12_heap_take(&rhi_d3d12.d3d_rtv, &v->d3d_rtv);
+      v->d3d_kinds |= 4;
+      ID3D12Device_CreateRenderTargetView(rhi_d3d12.d3d_device, img->d3d_resource,
+            &rtv, v->d3d_rtv);
+   }
+   if (ci->usage & VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)
+   {
+      D3D12_DEPTH_STENCIL_VIEW_DESC dsv;
+      memset(&dsv, 0, sizeof(dsv));
+      dsv.Format = fmt;
+      dsv.ViewDimension = ms ? D3D12_DSV_DIMENSION_TEXTURE2DMS : D3D12_DSV_DIMENSION_TEXTURE2D;
+      v->d3d_dsv_index = rhi_d3d12_heap_take(&rhi_d3d12.d3d_dsv, &v->d3d_dsv);
+      v->d3d_kinds |= 8;
+      ID3D12Device_CreateDepthStencilView(rhi_d3d12.d3d_device, img->d3d_resource,
+            &dsv, v->d3d_dsv);
+   }
+   return v;
+}
+
+static Image *rhi_d3d12_image_make(Device *self, const ImageCreateInfo *ci)
+{
+   D3D12_HEAP_PROPERTIES heap;
+   D3D12_RESOURCE_DESC desc;
+   D3D12_CLEAR_VALUE clear, *pclear = NULL;
+   DeviceAllocation alloc;
+   rhi_d3d12_image *img = (rhi_d3d12_image *)calloc(1, sizeof(*img));
+   rhi_d3d12_view *view;
+   Image *image;
+   int depth = rhi_d3d12_is_depth(ci->format);
+   if (!img)
+      return NULL;
+   memset(&heap, 0, sizeof(heap));
+   memset(&desc, 0, sizeof(desc));
+   memset(&alloc, 0, sizeof(alloc));
+   memset(&clear, 0, sizeof(clear));
+   heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+   img->d3d_format = rhi_d3d12_format(ci->format);
+   desc.Dimension = ci->type == VK_IMAGE_TYPE_3D ? D3D12_RESOURCE_DIMENSION_TEXTURE3D
+      : D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+   desc.Width = ci->width;
+   desc.Height = ci->height;
+   desc.DepthOrArraySize = (UINT16)(ci->type == VK_IMAGE_TYPE_3D ? ci->depth : ci->layers);
+   desc.MipLevels = (UINT16)ci->levels;
+   /* A depth image that is also sampled is typeless underneath. */
+   desc.Format = (depth && ci->format == VK_FORMAT_D32_SFLOAT) ? DXGI_FORMAT_R32_TYPELESS
+      : img->d3d_format;
+   desc.SampleDesc.Count = ci->samples ? (UINT)ci->samples : 1;
+   if (ci->usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
+      desc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+   if (ci->usage & VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)
+      desc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+   if ((ci->usage & VK_IMAGE_USAGE_STORAGE_BIT) && desc.SampleDesc.Count == 1)
+      desc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+   if (depth)
+   {
+      clear.Format = img->d3d_format;
+      clear.DepthStencil.Depth = 1.0f;
+      pclear = &clear;
+   }
+   img->d3d_state = D3D12_RESOURCE_STATE_COMMON;
+   if (img->d3d_format == DXGI_FORMAT_UNKNOWN ||
+         FAILED(ID3D12Device_CreateCommittedResource(rhi_d3d12.d3d_device, &heap,
+               D3D12_HEAP_FLAG_NONE, &desc, img->d3d_state, pclear,
+               &IID_ID3D12Resource, (void **)&img->d3d_resource)))
+   {
+      LOGE("[D3D12] image %ux%u format %d failed\n", ci->width, ci->height, (int)ci->format);
+      free(img);
+      return NULL;
+   }
+   image = (Image *)object_pool_raw_allocate(&self->handle_pool.images);
+   image_init(image, self, (VkImage)(uintptr_t)img, VK_NULL_HANDLE, &alloc, ci);
+   view = rhi_d3d12_view_make(image, ci->format, 0, ci->levels);
+   if (view)
+   {
+      ImageViewCreateInfo info;
+      ImageView *iv = (ImageView *)object_pool_raw_allocate(&self->handle_pool.image_views);
+      image_view_create_info_defaults(&info);
+      info.image = image;
+      info.format = ci->format;
+      info.base_level = 0;
+      info.levels = ci->levels;
+      info.base_layer = 0;
+      info.layers = ci->layers;
+      imageview_init(iv, self, (VkImageView)(uintptr_t)view, &info);
+      image->view = iv_make(iv);
+   }
+   return image;
+}
+
+/* Rows of texels into a subresource, through this frame's upload memory
+ * at the row pitch D3D12 wants. */
+static void rhi_d3d12_upload_level(CommandBuffer *cb, const Image *image, unsigned level,
+      const uint8_t *src, unsigned src_pitch, unsigned x, unsigned y,
+      unsigned width, unsigned height)
+{
+   rhi_d3d12_image *img = RHI_D3D12_IMAGE(image);
+   rhi_d3d12_frame *f = rhi_d3d12_cur();
+   unsigned texel = tfl_format_block_size(image->create_info.format);
+   unsigned bytes = width * texel, pitch = (bytes + 255) & ~255u, row;
+   D3D12_GPU_VIRTUAL_ADDRESS va;
+   uint8_t *dst = (uint8_t *)rhi_d3d12_upload(pitch * height, 512, &va);
+   D3D12_TEXTURE_COPY_LOCATION to, from;
+   for (row = 0; row < height; row++)
+      memcpy(dst + row * pitch, src + row * src_pitch, bytes);
+   memset(&to, 0, sizeof(to));
+   memset(&from, 0, sizeof(from));
+   to.pResource = img->d3d_resource;
+   to.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+   to.SubresourceIndex = level;
+   from.pResource = f->d3d_upload;
+   from.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+   from.PlacedFootprint.Offset = va - f->d3d_upload_va;
+   from.PlacedFootprint.Footprint.Format = img->d3d_format;
+   from.PlacedFootprint.Footprint.Width = width;
+   from.PlacedFootprint.Footprint.Height = height;
+   from.PlacedFootprint.Footprint.Depth = 1;
+   from.PlacedFootprint.Footprint.RowPitch = pitch;
+   rhi_d3d12_image_state(cb, image, D3D12_RESOURCE_STATE_COPY_DEST);
+   ID3D12GraphicsCommandList_CopyTextureRegion(RHI_D3D12_LIST(cb), &to, x, y, 0, &from, NULL);
+}
+
+static ImageHandle device_create_image(Device *self, const ImageCreateInfo *create_info,
+      const ImageInitialData *initial)
+{
+   Image *image = rhi_d3d12_image_make(self, create_info);
+   if (image && initial && initial[0].data)
+   {
+      CommandBufferHandle cmd = device_request_command_buffer(self, Type_Generic);
+      unsigned texel = tfl_format_block_size(create_info->format), level;
+      for (level = 0; level < create_info->levels && initial[level].data; level++)
+      {
+         unsigned w = create_info->width >> level, h = create_info->height >> level;
+         unsigned rl = initial[level].row_length;
+         if (!w) w = 1;
+         if (!h) h = 1;
+         rhi_d3d12_upload_level(cbh_get(&cmd), image, level,
+               (const uint8_t *)initial[level].data, (rl ? rl : w) * texel, 0, 0, w, h);
+      }
+      device_submit(self, &cmd, NULL, 0, NULL);
+   }
+   return ih_make(image);
+}
+
+static ImageHandle device_create_image_from_staging_buffer(Device *self,
+      const ImageCreateInfo *create_info, const InitialImageBuffer *buffer)
+{
+   Image *image = rhi_d3d12_image_make(self, create_info);
+   const Buffer *src = bh_get(&buffer->buffer);
+   if (image && src && src->alloc.host_base)
+   {
+      CommandBufferHandle cmd = device_request_command_buffer(self, Type_Generic);
+      unsigned texel = tfl_format_block_size(create_info->format), i;
+      for (i = 0; i < buffer->num_blits; i++)
+      {
+         const VkBufferImageCopy *c = &buffer->blits[i];
+         unsigned rl = c->bufferRowLength ? c->bufferRowLength : c->imageExtent.width;
+         rhi_d3d12_upload_level(cbh_get(&cmd), image, c->imageSubresource.mipLevel,
+               src->alloc.host_base + c->bufferOffset, rl * texel,
+               (unsigned)c->imageOffset.x, (unsigned)c->imageOffset.y,
+               c->imageExtent.width, c->imageExtent.height);
+      }
+      device_submit(self, &cmd, NULL, 0, NULL);
+   }
+   return ih_make(image);
+}
+
+static ImageViewHandle device_create_image_view(Device *self, const ImageViewCreateInfo *create_info)
+{
+   ImageViewHandle h;
+   rhi_d3d12_view *view = rhi_d3d12_view_make(create_info->image, create_info->format,
+         create_info->base_level, create_info->levels);
+   h.data = NULL;
+   if (view)
+   {
+      ImageView *iv = (ImageView *)object_pool_raw_allocate(&self->handle_pool.image_views);
+      imageview_init(iv, self, (VkImageView)(uintptr_t)view, create_info);
+      h.data = iv;
+   }
+   return h;
+}
+
+static void imageview_release_reference(struct ImageView *self)
+{
+   if (counter_release(&self->reference_count))
+   {
+      struct ObjectPoolRaw *pool = &self->device->handle_pool.image_views;
+      rhi_d3d12_view_free(RHI_D3D12_VIEW(self));
+      object_pool_raw_free(pool, self);
+   }
+}
+
+static void image_release_reference(struct Image *self)
+{
+   if (counter_release(&self->reference_count))
+   {
+      struct ObjectPoolRaw *pool = &self->device->handle_pool.images;
+      rhi_d3d12_image *img = RHI_D3D12_IMAGE(self);
+      if (self->view.data)
+         imageview_release_reference(self->view.data);
+      if (img)
+      {
+         rhi_d3d12_defer_release((IUnknown *)img->d3d_resource);
+         rhi_d3d12_defer_release((IUnknown *)img->d3d_shadow);
+         free(img);
+      }
+      object_pool_raw_free(pool, self);
+   }
+}
+
+static VkFormat device_get_default_depth_format(Device *self)
+{
+   (void)self;
+   return VK_FORMAT_D32_SFLOAT;
+}
+
+static bool device_image_format_is_supported(Device *self, VkFormat format,
+      VkFormatFeatureFlags required, VkImageTiling tiling)
+{
+   D3D12_FEATURE_DATA_FORMAT_SUPPORT fs;
+   (void)self; (void)tiling;
+   memset(&fs, 0, sizeof(fs));
+   fs.Format = rhi_d3d12_format(format);
+   if (fs.Format == DXGI_FORMAT_UNKNOWN ||
+         FAILED(ID3D12Device_CheckFeatureSupport(rhi_d3d12.d3d_device,
+               D3D12_FEATURE_FORMAT_SUPPORT, &fs, sizeof(fs))))
+      return false;
+   if ((required & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) &&
+         !(fs.Support1 & D3D12_FORMAT_SUPPORT1_SHADER_LOAD))
+      return false;
+   if ((required & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) &&
+         !(fs.Support1 & D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE))
+      return false;
+   if ((required & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) &&
+         !(fs.Support1 & D3D12_FORMAT_SUPPORT1_RENDER_TARGET))
+      return false;
+   if ((required & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT) &&
+         !(fs.Support1 & D3D12_FORMAT_SUPPORT1_BLENDABLE))
+      return false;
+   if ((required & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) &&
+         !(fs.Support1 & D3D12_FORMAT_SUPPORT1_DEPTH_STENCIL))
+      return false;
+   if ((required & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) &&
+         !(fs.Support1 & D3D12_FORMAT_SUPPORT1_TYPED_UNORDERED_ACCESS_VIEW))
+      return false;
+   return true;
+}
+
+static bool device_get_image_format_properties(Device *self, VkFormat format,
+      VkImageType type, VkImageTiling tiling, VkImageUsageFlags usage,
+      VkImageCreateFlags flags, VkImageFormatProperties *properties)
+{
+   D3D12_FEATURE_DATA_MULTISAMPLE_QUALITY_LEVELS ms;
+   unsigned s;
+   (void)type; (void)usage; (void)flags;
+   if (!device_image_format_is_supported(self, format, 0, tiling))
+      return false;
+   memset(properties, 0, sizeof(*properties));
+   properties->maxExtent.width = properties->maxExtent.height = 16384;
+   properties->maxExtent.depth = 2048;
+   properties->maxMipLevels = 15;
+   properties->maxArrayLayers = 2048;
+   properties->sampleCounts = VK_SAMPLE_COUNT_1_BIT;
+   for (s = 2; s <= 16; s *= 2)
+   {
+      memset(&ms, 0, sizeof(ms));
+      ms.Format = rhi_d3d12_format(format);
+      ms.SampleCount = s;
+      if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(rhi_d3d12.d3d_device,
+                  D3D12_FEATURE_MULTISAMPLE_QUALITY_LEVELS, &ms, sizeof(ms))) &&
+            ms.NumQualityLevels)
+         properties->sampleCounts |= s;
+   }
+   return true;
+}
+
+/* ------------------------------------------------------------------ */
+/* Command buffers, submission, fences                                */
+
+static void commandbuffer_begin_context(struct CommandBuffer *self)
+{
+   self->dirty = ~0u;
+   self->dirty_sets = ~0u;
+   self->dirty_vbos = ~0u;
+   self->current_pipeline = VK_NULL_HANDLE;
+   self->current_pipeline_layout = VK_NULL_HANDLE;
+   self->current_layout = NULL;
+   self->current_program = NULL;
+   memset(self->bindings.cookies, 0, sizeof(self->bindings.cookies));
+   memset(self->bindings.secondary_cookies, 0, sizeof(self->bindings.secondary_cookies));
+   memset(self->vbo.buffers, 0, sizeof(self->vbo.buffers));
+   RHI_D3D12_CS(self)->d3d_bound_pso = NULL;
+   RHI_D3D12_CS(self)->d3d_tables_dirty = 1;
+}
+
+static CommandBufferHandle device_request_command_buffer(Device *self, CommandBufferType type)
+{
+   CommandBufferHandle h;
+   ID3D12DescriptorHeap *heaps[2];
+   unsigned i;
+   h.data = NULL;
+   for (i = 0; i < RHI_D3D12_LISTS; i++)
+      if (!rhi_d3d12.d3d_list_busy[i])
+         break;
+   if (i == RHI_D3D12_LISTS)
+   {
+      LOGE("[D3D12] out of command lists\n");
+      return h;
+   }
+   if (FAILED(ID3D12GraphicsCommandList_Reset(rhi_d3d12.d3d_lists[i],
+               rhi_d3d12_cur()->d3d_allocator, NULL)))
+   {
+      self->submission_failed = true;
+      return h;
+   }
+   rhi_d3d12.d3d_list_busy[i] = 1;
+   h.data = &rhi_d3d12.d3d_cmds[i];
+   memset(h.data, 0, sizeof(*h.data));
+   memset(&rhi_d3d12.d3d_cs[i], 0, sizeof(rhi_d3d12.d3d_cs[i]));
+   h.data->device = self;
+   h.data->cmd = (VkCommandBuffer)rhi_d3d12.d3d_lists[i];
+   h.data->type = type;
+   counter_init(&h.data->reference_count);
+   heaps[0] = rhi_d3d12.d3d_gpu_views.d3d_heap;
+   heaps[1] = rhi_d3d12.d3d_samplers.d3d_heap;
+   ID3D12GraphicsCommandList_SetDescriptorHeaps(rhi_d3d12.d3d_lists[i], 2, heaps);
+   ID3D12GraphicsCommandList_SetGraphicsRootSignature(rhi_d3d12.d3d_lists[i], rhi_d3d12.d3d_root);
+   ID3D12GraphicsCommandList_SetComputeRootSignature(rhi_d3d12.d3d_lists[i], rhi_d3d12.d3d_root);
+   commandbuffer_begin_context(h.data);
+   return h;
+}
+
+static void commandbuffer_release_reference(struct CommandBuffer *self)
+{
+   if (counter_release(&self->reference_count))
+   {
+      /* Dropped without a submit: close it so that it can be reset. */
+      unsigned i = (unsigned)(self - rhi_d3d12.d3d_cmds);
+      if (rhi_d3d12.d3d_list_busy[i])
+      {
+         ID3D12GraphicsCommandList_Close(RHI_D3D12_LIST(self));
+         rhi_d3d12.d3d_list_busy[i] = 0;
+      }
+   }
+}
+
+static void device_submit(Device *self, CommandBufferHandle *cmd, Fence *fence,
+      unsigned semaphore_count, Semaphore *semaphores)
+{
+   CommandBuffer *cb = cbh_get(cmd);
+   ID3D12CommandList *list;
+   unsigned i;
+   (void)semaphore_count; (void)semaphores;
+   if (!cb)
+      return;
+   i = (unsigned)(cb - rhi_d3d12.d3d_cmds);
+   list = (ID3D12CommandList *)RHI_D3D12_LIST(cb);
+   if (FAILED(ID3D12GraphicsCommandList_Close(RHI_D3D12_LIST(cb))))
+      self->submission_failed = true;
+   else
+   {
+      ID3D12CommandQueue_ExecuteCommandLists(rhi_d3d12.d3d_queue, 1, &list);
+      rhi_d3d12.d3d_fence_value++;
+      ID3D12CommandQueue_Signal(rhi_d3d12.d3d_queue, rhi_d3d12.d3d_fence,
+            rhi_d3d12.d3d_fence_value);
+      rhi_d3d12_cur()->d3d_fence_value = rhi_d3d12.d3d_fence_value;
+   }
+   rhi_d3d12.d3d_list_busy[i] = 0;
+   cmd->data = NULL;
+   if (fence)
+   {
+      FenceHolder *holder = (FenceHolder *)object_pool_raw_allocate(&self->handle_pool.fences);
+      holder->device = self;
+      holder->fence = (VkFence)(uintptr_t)rhi_d3d12.d3d_fence_value;
+      counter_init(&holder->reference_count);
+      fence->data = holder;
+   }
+}
+
+static void device_submit_queue(Device *self, CommandBufferType type, VkFence *fence,
+      unsigned semaphore_count, Semaphore *semaphores)
+{
+   (void)self; (void)type; (void)fence; (void)semaphore_count; (void)semaphores;
+}
+
+static void device_flush_frame_nolock(Device *self) { (void)self; }
+static void device_sync_buffer_blocks(Device *self) { (void)self; }
+
+static void device_wait_idle_nolock(Device *self)
+{
+   (void)self;
+   rhi_d3d12_wait(rhi_d3d12.d3d_fence_value);
+}
+
+/* The readback's wait: the one place the CPU waits for the GPU. */
+static bool fence_wait(Fence *fence)
+{
+   FenceHolder *holder = fence_get(fence);
+   if (!holder)
+      return false;
+   rhi_d3d12_wait((UINT64)(uintptr_t)holder->fence);
+   return true;
+}
+
+static void fenceholder_release_reference(struct FenceHolder *self)
+{
+   if (counter_release(&self->reference_count))
+      object_pool_raw_free(&self->device->handle_pool.fences, self);
+}
+
+/* The next frame context: wait for its last use, release what it held. */
+static void rhi_d3d12_next_frame(void)
+{
+   rhi_d3d12_frame *f;
+   unsigned i;
+   rhi_d3d12.d3d_frame = (rhi_d3d12.d3d_frame + 1) % RHI_D3D12_FRAMES;
+   f = rhi_d3d12_cur();
+   rhi_d3d12_wait(f->d3d_fence_value);
+   for (i = 0; i < f->d3d_num_garbage; i++)
+      IUnknown_Release(f->d3d_garbage[i]);
+   f->d3d_num_garbage = 0;
+   f->d3d_upload_used = 0;
+   f->d3d_views_used = 0;
+   ID3D12CommandAllocator_Reset(f->d3d_allocator);
+   if (rhi_d3d12.d3d_owner)
+      rhi_d3d12.d3d_owner->frame_context_index = rhi_d3d12.d3d_frame;
+}
+
+/* ------------------------------------------------------------------ */
+/* Programs                                                           */
+
+/* The shared renderer names a module by its SPIR-V (VK_SPIRV(name), an
+ * offset into the unpacked pack); the D3D shader of that name is found
+ * through the file modules.h gives for it. */
+static int rhi_d3d12_module(const uint32_t *code)
+{
+   static const struct { unsigned d3d_off; const char *d3d_file; } mods[] = {
+#define VK_SPIRV_MODULE(name, file) { VK_SPIRV_OFF_##name, file },
+#include "shaders_vulkan/prebuilt/modules.h"
+#undef VK_SPIRV_MODULE
+      { 0, NULL }
+   };
+   unsigned off = (unsigned)(code - vk_spirv_words), i, j;
+   for (i = 0; mods[i].d3d_file; i++)
+      if (mods[i].d3d_off == off)
+      {
+         size_t n = strlen(mods[i].d3d_file) - 4;   /* less ".inc" */
+         for (j = 0; j < RHI_D3D_NUM_SHADERS; j++)
+            if (strlen(rhi_d3d_shader_names[j]) == n &&
+                  !memcmp(rhi_d3d_shader_names[j], mods[i].d3d_file, n))
+               return (int)j;
+      }
+   return -1;
+}
+
+static Program *device_request_program_graphics_code(Device *self,
+      const uint32_t *vertex_data, size_t vertex_size, const ShaderModuleInfo *vertex_info,
+      const uint32_t *fragment_data, size_t fragment_size, const ShaderModuleInfo *fragment_info)
+{
+   rhi_d3d12_program *p = (rhi_d3d12_program *)calloc(1, sizeof(*p));
+   unsigned i;
+   (void)vertex_size; (void)vertex_info; (void)fragment_size; (void)fragment_info;
+   if (!p)
+      return NULL;
+   p->base.device = self;
+   p->d3d_cs = -1;
+   p->d3d_vs = rhi_d3d12_module(vertex_data);
+   p->d3d_ps = rhi_d3d12_module(fragment_data);
+   for (i = 0; i < RHI_D3D_NUM_PAIRS; i++)
+      if ((int)rhi_d3d_dxil_pairs[i][0] == p->d3d_vs && (int)rhi_d3d_dxil_pairs[i][1] == p->d3d_ps)
+      {
+         p->d3d_code[0] = rhi_d3d12.d3d_dxil + rhi_d3d_dxil_pairs[i][2];
+         p->d3d_code_size[0] = rhi_d3d_dxil_pairs[i][3];
+         p->d3d_code[1] = rhi_d3d12.d3d_dxil + rhi_d3d_dxil_pairs[i][4];
+         p->d3d_code_size[1] = rhi_d3d_dxil_pairs[i][5];
+         return &p->base;
+      }
+   LOGE("[D3D12] no DXIL for the program of modules %d and %d\n", p->d3d_vs, p->d3d_ps);
+   free(p);
+   return NULL;
+}
+
+static Program *device_request_program_compute_code(Device *self,
+      const uint32_t *compute_data, size_t compute_size, const ShaderModuleInfo *compute_info)
+{
+   rhi_d3d12_program *p = (rhi_d3d12_program *)calloc(1, sizeof(*p));
+   (void)compute_size; (void)compute_info;
+   if (!p)
+      return NULL;
+   p->base.device = self;
+   p->d3d_vs = p->d3d_ps = -1;
+   p->d3d_cs = rhi_d3d12_module(compute_data);
+   if (p->d3d_cs < 0 || !rhi_d3d_dxil_blobs[p->d3d_cs][1])
+   {
+      LOGE("[D3D12] no DXIL for compute module %d\n", p->d3d_cs);
+      free(p);
+      return NULL;
+   }
+   p->d3d_code[0] = rhi_d3d12.d3d_dxil + rhi_d3d_dxil_blobs[p->d3d_cs][0];
+   p->d3d_code_size[0] = rhi_d3d_dxil_blobs[p->d3d_cs][1];
+   return &p->base;
+}
+
+static void commandbuffer_set_program(struct CommandBuffer *self, Program *program)
+{
+   if (self->current_program == program)
+      return;
+   self->current_program = program;
+   commandbuffer_set_dirty(self, COMMAND_BUFFER_DIRTY_PIPELINE_BIT |
+         COMMAND_BUFFER_DIRTY_PUSH_CONSTANTS_BIT | COMMAND_BUFFER_DYNAMIC_BITS);
+   self->dirty_sets = ~0u;
+   RHI_D3D12_CS(self)->d3d_tables_dirty = 1;
+}
+
+/* ------------------------------------------------------------------ */
+/* Bindings                                                           */
+
+static void commandbuffer_set_texture_view_stock(struct CommandBuffer *self, unsigned set,
+      unsigned binding, const ImageView *view, StockSampler stock)
+{
+   ResourceBinding *b = &self->bindings.bindings[set][binding];
+   b->image.fp.imageView = (VkImageView)(uintptr_t)view;
+   b->image.fp.sampler = (VkSampler)(uintptr_t)((unsigned)stock + 1);
+   b->image.integer = b->image.fp;
+   RHI_D3D12_CS(self)->d3d_slot_kind[set][binding] = 1;
+   RHI_D3D12_CS(self)->d3d_tables_dirty = 1;
+}
+
+static void commandbuffer_set_storage_texture(struct CommandBuffer *self, unsigned set,
+      unsigned binding, const ImageView *view)
+{
+   ResourceBinding *b = &self->bindings.bindings[set][binding];
+   b->image.fp.imageView = (VkImageView)(uintptr_t)view;
+   b->image.fp.sampler = VK_NULL_HANDLE;
+   RHI_D3D12_CS(self)->d3d_slot_kind[set][binding] = 3;
+   RHI_D3D12_CS(self)->d3d_tables_dirty = 1;
+}
+
+static void commandbuffer_set_buffer_view(struct CommandBuffer *self, unsigned set,
+      unsigned binding, const BufferView *view)
+{
+   self->bindings.bindings[set][binding].buffer_view = (VkBufferView)(uintptr_t)view;
+   RHI_D3D12_CS(self)->d3d_slot_kind[set][binding] = 2;
+   RHI_D3D12_CS(self)->d3d_tables_dirty = 1;
+}
+
+static void commandbuffer_set_storage_buffer(struct CommandBuffer *self, unsigned set,
+      unsigned binding, const Buffer *buffer, VkDeviceSize offset, VkDeviceSize range)
+{
+   ResourceBinding *b = &self->bindings.bindings[set][binding];
+   b->buffer.buffer = (VkBuffer)(uintptr_t)buffer;
+   b->buffer.offset = offset;
+   b->buffer.range = range;
+   RHI_D3D12_CS(self)->d3d_slot_kind[set][binding] = 4;
+   RHI_D3D12_CS(self)->d3d_tables_dirty = 1;
+}
+
+/* Input attachments are read from a copy of the attachment made before
+ * the draw (a render target cannot be read while it is drawn to). */
+static void commandbuffer_set_input_attachments(struct CommandBuffer *self, unsigned set,
+      unsigned start_binding)
+{
+   ResourceBinding *b = &self->bindings.bindings[set][start_binding];
+   b->image.fp.imageView = (VkImageView)(uintptr_t)RHI_D3D12_CS(self)->d3d_color[0];
+   b->image.fp.sampler = VK_NULL_HANDLE;
+   RHI_D3D12_CS(self)->d3d_slot_kind[set][start_binding] = 5;
+   RHI_D3D12_CS(self)->d3d_tables_dirty = 1;
+}
+
+static void *commandbuffer_allocate_constant_data(struct CommandBuffer *self, unsigned set,
+      unsigned binding, VkDeviceSize size)
+{
+   unsigned bytes = ((unsigned)size + 255) & ~255u;
+   D3D12_GPU_VIRTUAL_ADDRESS va;
+   void *p = rhi_d3d12_upload(bytes, 256, &va);
+   RHI_D3D12_CS(self)->d3d_cb_va[set][binding] = va;
+   RHI_D3D12_CS(self)->d3d_cb_size[set][binding] = bytes;
+   RHI_D3D12_CS(self)->d3d_tables_dirty = 1;
+   return p;
+}
+
+static void *commandbuffer_allocate_vertex_data(struct CommandBuffer *self, unsigned binding,
+      VkDeviceSize size, VkDeviceSize stride, VkVertexInputRate step_rate)
+{
+   D3D12_GPU_VIRTUAL_ADDRESS va;
+   void *p = rhi_d3d12_upload((unsigned)size, 16, &va);
+   D3D12_VERTEX_BUFFER_VIEW *v = &RHI_D3D12_CS(self)->d3d_vbv[binding];
+   v->BufferLocation = va;
+   v->SizeInBytes = (UINT)size;
+   v->StrideInBytes = (UINT)stride;
+   if (self->vbo.strides[binding] != stride || self->vbo.input_rates[binding] != step_rate)
+      commandbuffer_set_dirty(self, COMMAND_BUFFER_DIRTY_STATIC_VERTEX_BIT);
+   self->vbo.strides[binding] = stride;
+   self->vbo.input_rates[binding] = step_rate;
+   self->dirty_vbos |= 1u << binding;
+   return p;
+}
+
+static uint32_t *commandbuffer_allocate_index_data(struct CommandBuffer *self, uint32_t count)
+{
+   D3D12_GPU_VIRTUAL_ADDRESS va;
+   void *p = rhi_d3d12_upload(count * 4, 16, &va);
+   RHI_D3D12_CS(self)->d3d_index_va = va;
+   RHI_D3D12_CS(self)->d3d_index_bytes = count * 4;
+   return (uint32_t *)p;
+}
+
+static void commandbuffer_set_vertex_attrib(struct CommandBuffer *self, uint32_t attrib,
+      uint32_t binding, VkFormat format, VkDeviceSize offset)
+{
+   VertexAttribState *attr = &self->attribs[attrib];
+   if (attr->binding != binding || attr->format != format || attr->offset != offset)
+      commandbuffer_set_dirty(self, COMMAND_BUFFER_DIRTY_STATIC_VERTEX_BIT);
+   attr->binding = binding;
+   attr->format = format;
+   attr->offset = (uint32_t)offset;
+}
+
+static void commandbuffer_set_vertex_binding(struct CommandBuffer *self, uint32_t binding,
+      const Buffer *buffer, VkDeviceSize offset, VkDeviceSize stride, VkVertexInputRate step_rate)
+{
+   D3D12_VERTEX_BUFFER_VIEW *v = &RHI_D3D12_CS(self)->d3d_vbv[binding];
+   v->BufferLocation = RHI_D3D12_BUFFER(buffer)->d3d_va + offset;
+   v->SizeInBytes = (UINT)(buffer->info.size - offset);
+   v->StrideInBytes = (UINT)stride;
+   if (self->vbo.strides[binding] != stride || self->vbo.input_rates[binding] != step_rate)
+      commandbuffer_set_dirty(self, COMMAND_BUFFER_DIRTY_STATIC_VERTEX_BIT);
+   self->vbo.strides[binding] = stride;
+   self->vbo.input_rates[binding] = step_rate;
+   self->dirty_vbos |= 1u << binding;
+}
+
+static void commandbuffer_set_opaque_state(struct CommandBuffer *self)
+{
+   State *state = &self->static_state.state;
+   memset(state, 0, sizeof(*state));
+   state->cull_mode = VK_CULL_MODE_BACK_BIT;
+   state->depth_test = true;
+   state->depth_compare = VK_COMPARE_OP_LESS_OR_EQUAL;
+   state->depth_write = true;
+   state->topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+   commandbuffer_set_dirty(self, COMMAND_BUFFER_DIRTY_STATIC_STATE_BIT);
+}
+
+static void commandbuffer_set_quad_state(struct CommandBuffer *self)
+{
+   State *state = &self->static_state.state;
+   memset(state, 0, sizeof(*state));
+   state->cull_mode = VK_CULL_MODE_NONE;
+   state->topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
+   commandbuffer_set_dirty(self, COMMAND_BUFFER_DIRTY_STATIC_STATE_BIT);
+}
+
+static void commandbuffer_set_scissor(struct CommandBuffer *self, const VkRect2D *rect)
+{
+   self->scissor = *rect;
+   commandbuffer_set_dirty(self, COMMAND_BUFFER_DIRTY_SCISSOR_BIT);
+}
+
+static void commandbuffer_push_constants(struct CommandBuffer *self, const void *data,
+      VkDeviceSize offset, VkDeviceSize range)
+{
+   memcpy(self->bindings.push_constant_data + offset, data, (size_t)range);
+   commandbuffer_set_dirty(self, COMMAND_BUFFER_DIRTY_PUSH_CONSTANTS_BIT);
+}
+
+/* ------------------------------------------------------------------ */
+/* Pipelines                                                          */
+
+static D3D12_BLEND rhi_d3d12_blend(unsigned f, int alpha)
+{
+   switch (f)
+   {
+      case VK_BLEND_FACTOR_ZERO:                     return D3D12_BLEND_ZERO;
+      case VK_BLEND_FACTOR_ONE:                      return D3D12_BLEND_ONE;
+      case VK_BLEND_FACTOR_SRC_COLOR:                return alpha ? D3D12_BLEND_SRC_ALPHA : D3D12_BLEND_SRC_COLOR;
+      case VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR:      return alpha ? D3D12_BLEND_INV_SRC_ALPHA : D3D12_BLEND_INV_SRC_COLOR;
+      case VK_BLEND_FACTOR_DST_COLOR:                return alpha ? D3D12_BLEND_DEST_ALPHA : D3D12_BLEND_DEST_COLOR;
+      case VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR:      return alpha ? D3D12_BLEND_INV_DEST_ALPHA : D3D12_BLEND_INV_DEST_COLOR;
+      case VK_BLEND_FACTOR_SRC_ALPHA:                return D3D12_BLEND_SRC_ALPHA;
+      case VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA:      return D3D12_BLEND_INV_SRC_ALPHA;
+      case VK_BLEND_FACTOR_DST_ALPHA:                return D3D12_BLEND_DEST_ALPHA;
+      case VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA:      return D3D12_BLEND_INV_DEST_ALPHA;
+      /* The blend factor's RGB is set to the constant alpha at the draw
+       * when a colour factor asks for it (rhi_d3d12_flush_graphics). */
+      case VK_BLEND_FACTOR_CONSTANT_COLOR:
+      case VK_BLEND_FACTOR_CONSTANT_ALPHA:           return D3D12_BLEND_BLEND_FACTOR;
+      case VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR:
+      case VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA: return D3D12_BLEND_INV_BLEND_FACTOR;
+      case VK_BLEND_FACTOR_SRC_ALPHA_SATURATE:       return D3D12_BLEND_SRC_ALPHA_SAT;
+      default: break;
+   }
+   return D3D12_BLEND_ONE;
+}
+
+static D3D12_BLEND_OP rhi_d3d12_blend_op(unsigned op)
+{
+   switch (op)
+   {
+      case VK_BLEND_OP_SUBTRACT:         return D3D12_BLEND_OP_REV_SUBTRACT; /* src - dst */
+      case VK_BLEND_OP_REVERSE_SUBTRACT: return D3D12_BLEND_OP_SUBTRACT;     /* dst - src */
+      case VK_BLEND_OP_MIN:              return D3D12_BLEND_OP_MIN;
+      case VK_BLEND_OP_MAX:              return D3D12_BLEND_OP_MAX;
+      default: break;
+   }
+   return D3D12_BLEND_OP_ADD;
+}
+
+static uint64_t rhi_d3d12_hash(uint64_t h, const void *data, size_t n)
+{
+   const uint8_t *p = (const uint8_t *)data;
+   size_t i;
+   for (i = 0; i < n; i++)
+      h = (h ^ p[i]) * 0x100000001b3ull;
+   return h;
+}
+
+static ID3D12PipelineState *rhi_d3d12_graphics_pso(CommandBuffer *cb)
+{
+   rhi_d3d12_program *p = (rhi_d3d12_program *)cb->current_program;
+   const struct rhi_d3d_shader_info *vi = &rhi_d3d_shader_infos[p->d3d_vs];
+   const State *st = &cb->static_state.state;
+   D3D12_GRAPHICS_PIPELINE_STATE_DESC d;
+   D3D12_INPUT_ELEMENT_DESC el[VULKAN_NUM_VERTEX_ATTRIBS];
+   DXGI_FORMAT formats[VULKAN_NUM_ATTACHMENTS + 1];
+   uint64_t key = 0xcbf29ce484222325ull;
+   unsigned i, n = 0, slot, topo;
+   rhi_d3d12_pso *e;
+
+   memset(formats, 0, sizeof(formats));
+   for (i = 0; i < RHI_D3D12_CS(cb)->d3d_num_color; i++)
+      formats[i] = rhi_d3d12_format(RHI_D3D12_CS(cb)->d3d_color[i]->info.format);
+   if (RHI_D3D12_CS(cb)->d3d_depth)
+      formats[VULKAN_NUM_ATTACHMENTS] = rhi_d3d12_format(RHI_D3D12_CS(cb)->d3d_depth->info.format);
+   key = rhi_d3d12_hash(key, &p, sizeof(p));
+   key = rhi_d3d12_hash(key, cb->static_state.words, sizeof(cb->static_state.words));
+   key = rhi_d3d12_hash(key, formats, sizeof(formats));
+   key = rhi_d3d12_hash(key, &RHI_D3D12_CS(cb)->d3d_samples, sizeof(unsigned));
+   for (i = 0; i < VULKAN_NUM_VERTEX_ATTRIBS; i++)
+      if (vi->input_mask & (1u << i))
+      {
+         key = rhi_d3d12_hash(key, &cb->attribs[i], sizeof(cb->attribs[i]));
+         key = rhi_d3d12_hash(key, &cb->vbo.input_rates[cb->attribs[i].binding], sizeof(VkVertexInputRate));
+      }
+   if (!key)
+      key = 1;
+   slot = (unsigned)(key % RHI_D3D12_PSO_SLOTS);
+   for (i = 0; i < RHI_D3D12_PSO_SLOTS; i++)
+   {
+      e = &rhi_d3d12.d3d_psos[(slot + i) % RHI_D3D12_PSO_SLOTS];
+      if (e->d3d_key == key)
+         return e->d3d_state;
+      if (!e->d3d_key)
+         break;
+   }
+   if (i == RHI_D3D12_PSO_SLOTS)
+      return NULL;
+
+   memset(&d, 0, sizeof(d));
+   memset(el, 0, sizeof(el));
+   for (i = 0; i < VULKAN_NUM_VERTEX_ATTRIBS; i++)
+      if (vi->input_mask & (1u << i))
+      {
+         el[n].SemanticName = "TEXCOORD";
+         el[n].SemanticIndex = i;
+         el[n].Format = rhi_d3d12_format(cb->attribs[i].format);
+         el[n].InputSlot = cb->attribs[i].binding;
+         el[n].AlignedByteOffset = cb->attribs[i].offset;
+         if (cb->vbo.input_rates[cb->attribs[i].binding] == VK_VERTEX_INPUT_RATE_INSTANCE)
+         {
+            el[n].InputSlotClass = D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA;
+            el[n].InstanceDataStepRate = 1;
+         }
+         n++;
+      }
+   d.pRootSignature = rhi_d3d12.d3d_root;
+   d.VS.pShaderBytecode = p->d3d_code[0];
+   d.VS.BytecodeLength = p->d3d_code_size[0];
+   d.PS.pShaderBytecode = p->d3d_code[1];
+   d.PS.BytecodeLength = p->d3d_code_size[1];
+   d.InputLayout.pInputElementDescs = el;
+   d.InputLayout.NumElements = n;
+   d.SampleMask = 0xffffffffu;
+   d.BlendState.AlphaToCoverageEnable = st->alpha_to_coverage;
+   for (i = 0; i < VULKAN_NUM_ATTACHMENTS; i++)
+   {
+      D3D12_RENDER_TARGET_BLEND_DESC *b = &d.BlendState.RenderTarget[i];
+      b->BlendEnable = st->blend_enable;
+      b->SrcBlend = rhi_d3d12_blend(st->src_color_blend, 0);
+      b->DestBlend = rhi_d3d12_blend(st->dst_color_blend, 0);
+      b->BlendOp = rhi_d3d12_blend_op(st->color_blend_op);
+      b->SrcBlendAlpha = rhi_d3d12_blend(st->src_alpha_blend, 1);
+      b->DestBlendAlpha = rhi_d3d12_blend(st->dst_alpha_blend, 1);
+      b->BlendOpAlpha = rhi_d3d12_blend_op(st->alpha_blend_op);
+      b->RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+   }
+   d.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+   d.RasterizerState.CullMode = st->cull_mode == VK_CULL_MODE_BACK_BIT ? D3D12_CULL_MODE_BACK
+      : st->cull_mode == VK_CULL_MODE_FRONT_BIT ? D3D12_CULL_MODE_FRONT : D3D12_CULL_MODE_NONE;
+   d.RasterizerState.FrontCounterClockwise = TRUE;
+   d.RasterizerState.DepthClipEnable = TRUE;
+   d.RasterizerState.MultisampleEnable = RHI_D3D12_CS(cb)->d3d_samples > 1;
+   if (RHI_D3D12_CS(cb)->d3d_depth)
+   {
+      d.DepthStencilState.DepthEnable = st->depth_test || st->depth_write;
+      d.DepthStencilState.DepthWriteMask = st->depth_write ? D3D12_DEPTH_WRITE_MASK_ALL
+         : D3D12_DEPTH_WRITE_MASK_ZERO;
+      d.DepthStencilState.DepthFunc = st->depth_test
+         ? (D3D12_COMPARISON_FUNC)(st->depth_compare + 1) : D3D12_COMPARISON_FUNC_ALWAYS;
+      d.DSVFormat = formats[VULKAN_NUM_ATTACHMENTS];
+   }
+   topo = st->topology;
+   d.PrimitiveTopologyType = topo == VK_PRIMITIVE_TOPOLOGY_POINT_LIST
+      ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT
+      : (topo == VK_PRIMITIVE_TOPOLOGY_LINE_LIST || topo == VK_PRIMITIVE_TOPOLOGY_LINE_STRIP)
+      ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+   d.NumRenderTargets = RHI_D3D12_CS(cb)->d3d_num_color;
+   for (i = 0; i < d.NumRenderTargets; i++)
+      d.RTVFormats[i] = formats[i];
+   d.SampleDesc.Count = RHI_D3D12_CS(cb)->d3d_samples ? RHI_D3D12_CS(cb)->d3d_samples : 1;
+   e->d3d_key = key;
+   if (FAILED(ID3D12Device_CreateGraphicsPipelineState(rhi_d3d12.d3d_device, &d,
+               &IID_ID3D12PipelineState, (void **)&e->d3d_state)))
+   {
+      LOGE("[D3D12] graphics pipeline failed (modules %d, %d)\n", p->d3d_vs, p->d3d_ps);
+      e->d3d_state = NULL;
+   }
+   return e->d3d_state;
+}
+
+static ID3D12PipelineState *rhi_d3d12_compute_pso(CommandBuffer *cb)
+{
+   rhi_d3d12_program *p = (rhi_d3d12_program *)cb->current_program;
+   ID3D12PipelineState **slot = &p->d3d_compute_pso;
+   if (!*slot)
+   {
+      D3D12_COMPUTE_PIPELINE_STATE_DESC d;
+      memset(&d, 0, sizeof(d));
+      d.pRootSignature = rhi_d3d12.d3d_root;
+      d.CS.pShaderBytecode = p->d3d_code[0];
+      d.CS.BytecodeLength = p->d3d_code_size[0];
+      if (FAILED(ID3D12Device_CreateComputePipelineState(rhi_d3d12.d3d_device, &d,
+                  &IID_ID3D12PipelineState, (void **)slot)))
+      {
+         LOGE("[D3D12] compute pipeline failed (module %d)\n", p->d3d_cs);
+         *slot = NULL;
+      }
+   }
+   return *slot;
+}
+
+/* ------------------------------------------------------------------ */
+/* Draw-time binding                                                  */
+
+static D3D12_GPU_DESCRIPTOR_HANDLE rhi_d3d12_gpu_views(unsigned count,
+      D3D12_CPU_DESCRIPTOR_HANDLE *cpu)
+{
+   rhi_d3d12_frame *f = rhi_d3d12_cur();
+   rhi_d3d12_heap *h = &rhi_d3d12.d3d_gpu_views;
+   D3D12_GPU_DESCRIPTOR_HANDLE gpu;
+   unsigned at;
+   if (f->d3d_views_used + count > RHI_D3D12_GPU_VIEWS)
+   {
+      LOGE("[D3D12] frame descriptor space exhausted\n");
+      f->d3d_views_used = 0;
+   }
+   at = rhi_d3d12.d3d_frame * RHI_D3D12_GPU_VIEWS + f->d3d_views_used;
+   f->d3d_views_used += count;
+   cpu->ptr = h->d3d_cpu.ptr + (SIZE_T)at * h->d3d_stride;
+   gpu.ptr = h->d3d_gpu.ptr + (UINT64)at * h->d3d_stride;
+   return gpu;
+}
+
+static void rhi_d3d12_sampler_desc(unsigned stock, D3D12_SAMPLER_DESC *s)
+{
+   int wrap = stock == StockSampler_NearestWrap || stock == StockSampler_LinearWrap ||
+      stock == StockSampler_TrilinearWrap;
+   memset(s, 0, sizeof(*s));
+   s->AddressU = s->AddressV = s->AddressW = wrap ? D3D12_TEXTURE_ADDRESS_MODE_WRAP
+      : D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+   s->MaxLOD = D3D12_FLOAT32_MAX;
+   s->MaxAnisotropy = 1;
+   s->ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
+   switch (stock)
+   {
+      case StockSampler_LinearClamp: case StockSampler_LinearWrap:
+         s->Filter = D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT; break;
+      case StockSampler_TrilinearClamp: case StockSampler_TrilinearWrap:
+         s->Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR; break;
+      case StockSampler_NearestShadow:
+         s->Filter = D3D12_FILTER_COMPARISON_MIN_MAG_MIP_POINT;
+         s->ComparisonFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL; break;
+      case StockSampler_LinearShadow:
+         s->Filter = D3D12_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;
+         s->ComparisonFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL; break;
+      default:
+         s->Filter = D3D12_FILTER_MIN_MAG_MIP_POINT; break;
+   }
+}
+
+/* A table of 16 samplers for the stock samplers bound to set 0. */
+static D3D12_GPU_DESCRIPTOR_HANDLE rhi_d3d12_sampler_table(const CommandBuffer *cb)
+{
+   rhi_d3d12_heap *h = &rhi_d3d12.d3d_samplers;
+   D3D12_GPU_DESCRIPTOR_HANDLE gpu;
+   uint64_t key = 0;
+   unsigned i, t;
+   for (i = 0; i < VULKAN_NUM_BINDINGS; i++)
+   {
+      unsigned s = (unsigned)(uintptr_t)cb->bindings.bindings[0][i].image.fp.sampler;
+      if (RHI_D3D12_CS(cb)->d3d_slot_kind[0][i] != 1 || !s || s > StockSampler_Count)
+         s = 1;
+      key |= (uint64_t)(s & 15) << (4 * i);
+   }
+   for (t = 0; t < rhi_d3d12.d3d_num_sampler_tables; t++)
+      if (rhi_d3d12.d3d_sampler_keys[t] == key)
+         break;
+   if (t == rhi_d3d12.d3d_num_sampler_tables)
+   {
+      if (t == RHI_D3D12_SAMPLER_TABLES)
+      {
+         LOGE("[D3D12] sampler tables exhausted\n");
+         t = 0;
+      }
+      else
+         rhi_d3d12.d3d_num_sampler_tables++;
+      rhi_d3d12.d3d_sampler_keys[t] = key;
+      for (i = 0; i < VULKAN_NUM_BINDINGS; i++)
+      {
+         D3D12_SAMPLER_DESC s;
+         D3D12_CPU_DESCRIPTOR_HANDLE cpu;
+         rhi_d3d12_sampler_desc((unsigned)((key >> (4 * i)) & 15) - 1, &s);
+         cpu.ptr = h->d3d_cpu.ptr + (SIZE_T)(t * VULKAN_NUM_BINDINGS + i) * h->d3d_stride;
+         ID3D12Device_CreateSampler(rhi_d3d12.d3d_device, &s, cpu);
+      }
+   }
+   gpu.ptr = h->d3d_gpu.ptr + (UINT64)(t * VULKAN_NUM_BINDINGS) * h->d3d_stride;
+   return gpu;
+}
+
+/* The copy of an attachment that a feedback draw reads. */
+static D3D12_CPU_DESCRIPTOR_HANDLE rhi_d3d12_shadow(CommandBuffer *cb, const ImageView *view)
+{
+   rhi_d3d12_view *v = RHI_D3D12_VIEW(view);
+   rhi_d3d12_image *img = v->d3d_image;
+   ID3D12GraphicsCommandList *list = RHI_D3D12_LIST(cb);
+   if (!img->d3d_shadow)
+   {
+      D3D12_HEAP_PROPERTIES heap;
+      D3D12_RESOURCE_DESC desc;
+      D3D12_SHADER_RESOURCE_VIEW_DESC srv;
+      memset(&heap, 0, sizeof(heap));
+      heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+      ((rhi_d3d12_get_desc_t)(void *)img->d3d_resource->lpVtbl->GetDesc)(img->d3d_resource, &desc);
+      img->d3d_shadow_state = D3D12_RESOURCE_STATE_COPY_DEST;
+      ID3D12Device_CreateCommittedResource(rhi_d3d12.d3d_device, &heap, D3D12_HEAP_FLAG_NONE,
+            &desc, img->d3d_shadow_state, NULL, &IID_ID3D12Resource, (void **)&img->d3d_shadow);
+      memset(&srv, 0, sizeof(srv));
+      srv.Format = img->d3d_format;
+      srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+      if (desc.SampleDesc.Count > 1)
+         srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DMS;
+      else
+      {
+         srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+         srv.Texture2D.MipLevels = 1;
+      }
+      v->d3d_shadow_index = rhi_d3d12_heap_take(&rhi_d3d12.d3d_views, &v->d3d_shadow_srv);
+      v->d3d_kinds |= 16;
+      ID3D12Device_CreateShaderResourceView(rhi_d3d12.d3d_device, img->d3d_shadow, &srv,
+            v->d3d_shadow_srv);
+   }
+   else if (!(v->d3d_kinds & 16))
+      return v->d3d_srv;
+   rhi_d3d12_transition(list, img->d3d_resource, &img->d3d_state, D3D12_RESOURCE_STATE_COPY_SOURCE);
+   rhi_d3d12_transition(list, img->d3d_shadow, &img->d3d_shadow_state, D3D12_RESOURCE_STATE_COPY_DEST);
+   ID3D12GraphicsCommandList_CopyResource(list, img->d3d_shadow, img->d3d_resource);
+   rhi_d3d12_transition(list, img->d3d_shadow, &img->d3d_shadow_state, RHI_D3D12_SHADER_READ);
+   rhi_d3d12_transition(list, img->d3d_resource, &img->d3d_state, D3D12_RESOURCE_STATE_RENDER_TARGET);
+   return v->d3d_shadow_srv;
+}
+
+/* Tables and root arguments for the shaders of the current program. */
+static void rhi_d3d12_bind(CommandBuffer *cb, int compute, const uint32_t *groups)
+{
+   rhi_d3d12_program *p = (rhi_d3d12_program *)cb->current_program;
+   ID3D12GraphicsCommandList *list = RHI_D3D12_LIST(cb);
+   ID3D12Device *dev = rhi_d3d12.d3d_device;
+   const struct rhi_d3d_shader_info *infos[2];
+   int ids[2];
+   unsigned n = 0, s, i, need = 0;
+   uint32_t spec[RHI_D3D_SPEC_CB_BYTES / 4];
+   D3D12_GPU_VIRTUAL_ADDRESS va;
+   D3D12_CPU_DESCRIPTOR_HANDLE cpu;
+   D3D12_GPU_DESCRIPTOR_HANDLE gpu;
+   unsigned stride = rhi_d3d12.d3d_gpu_views.d3d_stride;
+   int subpass = 0;
+
+   if (compute)
+      ids[n++] = p->d3d_cs;
+   else
+   {
+      ids[n++] = p->d3d_vs;
+      ids[n++] = p->d3d_ps;
+   }
+   memset(spec, 0, sizeof(spec));
+   for (s = 0; s < n; s++)
+   {
+      const struct rhi_d3d_shader_specs *sp = &rhi_d3d_shader_specs[ids[s]];
+      infos[s] = &rhi_d3d_shader_infos[ids[s]];
+      for (i = 0; i < sp->num; i++)
+         spec[sp->defaults[i].id] = sp->defaults[i].value;
+      for (i = 0; i < infos[s]->num_bindings; i++)
+      {
+         const struct rhi_d3d_binding *b = &infos[s]->bindings[i];
+         if (b->kind == RHI_D3D_BIND_TEX || b->kind == RHI_D3D_BIND_SUBPASS ||
+               b->kind == RHI_D3D_BIND_UAV || b->kind == RHI_D3D_BIND_CB)
+            need = 1;
+         if (b->kind == RHI_D3D_BIND_SUBPASS)
+            subpass = 1;
+      }
+   }
+   for (i = 0; i < VULKAN_NUM_SPEC_CONSTANTS; i++)
+      if (cb->static_state.state.spec_constant_mask & (1u << i))
+         spec[i] = cb->potential_static_state.spec_constants[i];
+   if (groups)
+   {
+      spec[32] = groups[0];
+      spec[33] = groups[1];
+      spec[34] = groups[2];
+   }
+   memcpy(rhi_d3d12_upload(256, 256, &va), spec, sizeof(spec));
+   if (compute)
+   {
+      ID3D12GraphicsCommandList_SetComputeRootConstantBufferView(list, RHI_D3D12_ROOT_SPEC, va);
+      ID3D12GraphicsCommandList_SetComputeRoot32BitConstants(list, RHI_D3D12_ROOT_PUSH,
+            VULKAN_PUSH_CONSTANT_SIZE / 4, cb->bindings.push_constant_data, 0);
+   }
+   else
+   {
+      ID3D12GraphicsCommandList_SetGraphicsRootConstantBufferView(list, RHI_D3D12_ROOT_SPEC, va);
+      ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(list, RHI_D3D12_ROOT_PUSH,
+            VULKAN_PUSH_CONSTANT_SIZE / 4, cb->bindings.push_constant_data, 0);
+   }
+   if (!need || (!RHI_D3D12_CS(cb)->d3d_tables_dirty && !subpass))
+      return;
+   RHI_D3D12_CS(cb)->d3d_tables_dirty = 0;
+
+   /* SRV 16, UAV 16, CBV 16, CBV of set 1: 2. */
+   gpu = rhi_d3d12_gpu_views(50, &cpu);
+   for (s = 0; s < n; s++)
+      for (i = 0; i < infos[s]->num_bindings; i++)
+      {
+         const struct rhi_d3d_binding *b = &infos[s]->bindings[i];
+         const ResourceBinding *rb;
+         D3D12_CPU_DESCRIPTOR_HANDLE dst;
+         unsigned kind;
+         if (b->set == 255 || b->set > 1)
+            continue;
+         rb = &cb->bindings.bindings[b->set][b->binding];
+         kind = RHI_D3D12_CS(cb)->d3d_slot_kind[b->set][b->binding];
+         if (b->kind == RHI_D3D_BIND_CB)
+         {
+            D3D12_CONSTANT_BUFFER_VIEW_DESC cbv;
+            cbv.BufferLocation = RHI_D3D12_CS(cb)->d3d_cb_va[b->set][b->binding];
+            cbv.SizeInBytes = RHI_D3D12_CS(cb)->d3d_cb_size[b->set][b->binding];
+            if (!cbv.SizeInBytes)
+               continue;
+            dst.ptr = cpu.ptr + (SIZE_T)((b->set ? 48 : 32) + b->binding) * stride;
+            ID3D12Device_CreateConstantBufferView(dev, &cbv, dst);
+            continue;
+         }
+         if (b->set)
+            continue;
+         if (b->kind == RHI_D3D_BIND_TEX || b->kind == RHI_D3D_BIND_SUBPASS)
+         {
+            D3D12_CPU_DESCRIPTOR_HANDLE src;
+            dst.ptr = cpu.ptr + (SIZE_T)b->binding * stride;
+            if (kind == 2)
+               src = ((rhi_d3d12_view *)(uintptr_t)((const BufferView *)(uintptr_t)rb->buffer_view)->view)->d3d_srv;
+            else if (kind == 1 || kind == 3 || kind == 5)
+            {
+               const ImageView *view = (const ImageView *)(uintptr_t)rb->image.fp.imageView;
+               if (!view)
+                  continue;
+               if (b->kind == RHI_D3D_BIND_SUBPASS)
+                  src = rhi_d3d12_shadow(cb, view);
+               else
+               {
+                  rhi_d3d12_image_state(cb, view->info.image, RHI_D3D12_SHADER_READ);
+                  src = RHI_D3D12_VIEW(view)->d3d_srv;
+               }
+            }
+            else
+               continue;
+            ID3D12Device_CopyDescriptorsSimple(dev, 1, dst, src, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+         }
+         else if (b->kind == RHI_D3D_BIND_UAV)
+         {
+            dst.ptr = cpu.ptr + (SIZE_T)(16 + b->binding) * stride;
+            if (kind == 4)
+            {
+               const Buffer *buffer = (const Buffer *)(uintptr_t)rb->buffer.buffer;
+               D3D12_UNORDERED_ACCESS_VIEW_DESC uav;
+               memset(&uav, 0, sizeof(uav));
+               uav.Format = DXGI_FORMAT_R32_TYPELESS;
+               uav.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
+               uav.Buffer.FirstElement = rb->buffer.offset / 4;
+               uav.Buffer.NumElements = (UINT)(rb->buffer.range / 4);
+               uav.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_RAW;
+               rhi_d3d12_buffer_state(cb, buffer, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+               ID3D12Device_CreateUnorderedAccessView(dev, RHI_D3D12_BUFFER(buffer)->d3d_resource,
+                     NULL, &uav, dst);
+            }
+            else if (kind == 3 || kind == 1)
+            {
+               const ImageView *view = (const ImageView *)(uintptr_t)rb->image.fp.imageView;
+               if (!view || !(RHI_D3D12_VIEW(view)->d3d_kinds & 2))
+                  continue;
+               rhi_d3d12_image_state(cb, view->info.image, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+               ID3D12Device_CopyDescriptorsSimple(dev, 1, dst, RHI_D3D12_VIEW(view)->d3d_uav,
+                     D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+            }
+         }
+      }
+   {
+      D3D12_GPU_DESCRIPTOR_HANDLE t[4];
+      D3D12_GPU_DESCRIPTOR_HANDLE samp = rhi_d3d12_sampler_table(cb);
+      t[0] = gpu;
+      t[1].ptr = gpu.ptr + 16u * stride;
+      t[2].ptr = gpu.ptr + 32u * stride;
+      t[3].ptr = gpu.ptr + 48u * stride;
+      if (compute)
+      {
+         ID3D12GraphicsCommandList_SetComputeRootDescriptorTable(list, RHI_D3D12_ROOT_SRV, t[0]);
+         ID3D12GraphicsCommandList_SetComputeRootDescriptorTable(list, RHI_D3D12_ROOT_UAV, t[1]);
+         ID3D12GraphicsCommandList_SetComputeRootDescriptorTable(list, RHI_D3D12_ROOT_CBV, t[2]);
+         ID3D12GraphicsCommandList_SetComputeRootDescriptorTable(list, RHI_D3D12_ROOT_CBV1, t[3]);
+         ID3D12GraphicsCommandList_SetComputeRootDescriptorTable(list, RHI_D3D12_ROOT_SAMPLER, samp);
+      }
+      else
+      {
+         ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(list, RHI_D3D12_ROOT_SRV, t[0]);
+         ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(list, RHI_D3D12_ROOT_UAV, t[1]);
+         ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(list, RHI_D3D12_ROOT_CBV, t[2]);
+         ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(list, RHI_D3D12_ROOT_CBV1, t[3]);
+         ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(list, RHI_D3D12_ROOT_SAMPLER, samp);
+      }
+   }
+}
+
+static bool rhi_d3d12_flush_graphics(CommandBuffer *cb)
+{
+   ID3D12GraphicsCommandList *list = RHI_D3D12_LIST(cb);
+   ID3D12PipelineState *pso;
+   const State *st = &cb->static_state.state;
+   unsigned i;
+   if (!cb->current_program)
+      return false;
+   pso = rhi_d3d12_graphics_pso(cb);
+   if (!pso)
+      return false;
+   if (pso != RHI_D3D12_CS(cb)->d3d_bound_pso)
+   {
+      ID3D12GraphicsCommandList_SetPipelineState(list, pso);
+      RHI_D3D12_CS(cb)->d3d_bound_pso = pso;
+   }
+   switch (st->topology)
+   {
+      case VK_PRIMITIVE_TOPOLOGY_POINT_LIST:
+         ID3D12GraphicsCommandList_IASetPrimitiveTopology(list, D3D_PRIMITIVE_TOPOLOGY_POINTLIST); break;
+      case VK_PRIMITIVE_TOPOLOGY_LINE_LIST:
+         ID3D12GraphicsCommandList_IASetPrimitiveTopology(list, D3D_PRIMITIVE_TOPOLOGY_LINELIST); break;
+      case VK_PRIMITIVE_TOPOLOGY_LINE_STRIP:
+         ID3D12GraphicsCommandList_IASetPrimitiveTopology(list, D3D_PRIMITIVE_TOPOLOGY_LINESTRIP); break;
+      case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP:
+         ID3D12GraphicsCommandList_IASetPrimitiveTopology(list, D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP); break;
+      default:
+         ID3D12GraphicsCommandList_IASetPrimitiveTopology(list, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST); break;
+   }
+   {
+      /* A colour factor of the constant alpha: D3D12's blend factor has
+       * no such thing, so its RGB carries the alpha then. */
+      float f[4];
+      int ca = st->src_color_blend == VK_BLEND_FACTOR_CONSTANT_ALPHA ||
+         st->src_color_blend == VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA ||
+         st->dst_color_blend == VK_BLEND_FACTOR_CONSTANT_ALPHA ||
+         st->dst_color_blend == VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA;
+      memcpy(f, cb->potential_static_state.blend_constants, sizeof(f));
+      if (ca)
+         f[0] = f[1] = f[2] = f[3];
+      ID3D12GraphicsCommandList_OMSetBlendFactor(list, f);
+   }
+   {
+      D3D12_VIEWPORT vp;
+      D3D12_RECT sc;
+      vp.TopLeftX = cb->viewport.x;
+      vp.TopLeftY = cb->viewport.y;
+      vp.Width = cb->viewport.width;
+      vp.Height = cb->viewport.height;
+      vp.MinDepth = cb->viewport.minDepth;
+      vp.MaxDepth = cb->viewport.maxDepth;
+      sc.left = cb->scissor.offset.x;
+      sc.top = cb->scissor.offset.y;
+      sc.right = sc.left + (LONG)cb->scissor.extent.width;
+      sc.bottom = sc.top + (LONG)cb->scissor.extent.height;
+      ID3D12GraphicsCommandList_RSSetViewports(list, 1, &vp);
+      ID3D12GraphicsCommandList_RSSetScissorRects(list, 1, &sc);
+   }
+   for (i = 0; i < VULKAN_NUM_VERTEX_BUFFERS; i++)
+      if ((cb->dirty_vbos & (1u << i)) && RHI_D3D12_CS(cb)->d3d_vbv[i].BufferLocation)
+         ID3D12GraphicsCommandList_IASetVertexBuffers(list, i, 1, &RHI_D3D12_CS(cb)->d3d_vbv[i]);
+   cb->dirty_vbos = 0;
+   rhi_d3d12_bind(cb, 0, NULL);
+   cb->dirty = 0;
+   return true;
+}
+
+static void commandbuffer_draw(struct CommandBuffer *self, uint32_t vertex_count,
+      uint32_t instance_count, uint32_t first_vertex, uint32_t first_instance)
+{
+   if (rhi_d3d12_flush_graphics(self))
+      ID3D12GraphicsCommandList_DrawInstanced(RHI_D3D12_LIST(self), vertex_count,
+            instance_count, first_vertex, first_instance);
+}
+
+static void commandbuffer_draw_indexed(struct CommandBuffer *self, uint32_t index_count,
+      uint32_t first_index)
+{
+   D3D12_INDEX_BUFFER_VIEW ibv;
+   if (!rhi_d3d12_flush_graphics(self))
+      return;
+   ibv.BufferLocation = RHI_D3D12_CS(self)->d3d_index_va;
+   ibv.SizeInBytes = RHI_D3D12_CS(self)->d3d_index_bytes;
+   ibv.Format = DXGI_FORMAT_R32_UINT;
+   ID3D12GraphicsCommandList_IASetIndexBuffer(RHI_D3D12_LIST(self), &ibv);
+   ID3D12GraphicsCommandList_DrawIndexedInstanced(RHI_D3D12_LIST(self), index_count, 1,
+         first_index, 0, 0);
+}
+
+static void commandbuffer_dispatch(struct CommandBuffer *self, uint32_t groups_x,
+      uint32_t groups_y, uint32_t groups_z)
+{
+   ID3D12PipelineState *pso;
+   uint32_t groups[3];
+   if (!self->current_program)
+      return;
+   pso = rhi_d3d12_compute_pso(self);
+   if (!pso)
+      return;
+   groups[0] = groups_x; groups[1] = groups_y; groups[2] = groups_z;
+   ID3D12GraphicsCommandList_SetPipelineState(RHI_D3D12_LIST(self), pso);
+   RHI_D3D12_CS(self)->d3d_bound_pso = pso;
+   RHI_D3D12_CS(self)->d3d_tables_dirty = 1;
+   rhi_d3d12_bind(self, 1, groups);
+   ID3D12GraphicsCommandList_Dispatch(RHI_D3D12_LIST(self), groups_x, groups_y, groups_z);
+}
+
+/* ------------------------------------------------------------------ */
+/* Render targets                                                     */
+
+static void commandbuffer_begin_render_pass(struct CommandBuffer *self,
+      const RenderPassInfo *info, VkSubpassContents contents)
+{
+   ID3D12GraphicsCommandList *list = RHI_D3D12_LIST(self);
+   D3D12_CPU_DESCRIPTOR_HANDLE rtv[VULKAN_NUM_ATTACHMENTS], dsv;
+   unsigned i, w = 0, h = 0;
+   (void)contents;
+   RHI_D3D12_CS(self)->d3d_num_color = info->num_color_attachments;
+   RHI_D3D12_CS(self)->d3d_depth = info->depth_stencil;
+   RHI_D3D12_CS(self)->d3d_samples = 1;
+   for (i = 0; i < info->num_color_attachments; i++)
+   {
+      const ImageView *v = info->color_attachments[i];
+      const ImageCreateInfo *ci = &v->info.image->create_info;
+      RHI_D3D12_CS(self)->d3d_color[i] = v;
+      rhi_d3d12_image_state(self, v->info.image, D3D12_RESOURCE_STATE_RENDER_TARGET);
+      rtv[i] = RHI_D3D12_VIEW(v)->d3d_rtv;
+      w = ci->width >> v->info.base_level;
+      h = ci->height >> v->info.base_level;
+      RHI_D3D12_CS(self)->d3d_samples = ci->samples ? (unsigned)ci->samples : 1;
+   }
+   if (info->depth_stencil)
+   {
+      const ImageCreateInfo *ci = &info->depth_stencil->info.image->create_info;
+      rhi_d3d12_image_state(self, info->depth_stencil->info.image, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+      dsv = RHI_D3D12_VIEW(info->depth_stencil)->d3d_dsv;
+      if (!w)
+      {
+         w = ci->width;
+         h = ci->height;
+         RHI_D3D12_CS(self)->d3d_samples = ci->samples ? (unsigned)ci->samples : 1;
+      }
+   }
+   ID3D12GraphicsCommandList_OMSetRenderTargets(list, info->num_color_attachments, rtv, FALSE,
+         info->depth_stencil ? &dsv : NULL);
+   for (i = 0; i < info->num_color_attachments; i++)
+      if (info->clear_attachments & (1u << i))
+         ID3D12GraphicsCommandList_ClearRenderTargetView(list, rtv[i],
+               info->clear_color[i].float32, 0, NULL);
+   if (info->depth_stencil && (info->op_flags & RENDER_PASS_OP_CLEAR_DEPTH_STENCIL_BIT))
+      ID3D12GraphicsCommandList_ClearDepthStencilView(list, dsv, D3D12_CLEAR_FLAG_DEPTH,
+            info->clear_depth_stencil.depth, 0, 0, NULL);
+   if (info->render_area.extent.width && info->render_area.extent.width < w)
+      w = info->render_area.extent.width;
+   if (info->render_area.extent.height && info->render_area.extent.height < h)
+      h = info->render_area.extent.height;
+   self->viewport.x = 0.0f;
+   self->viewport.y = 0.0f;
+   self->viewport.width = (float)w;
+   self->viewport.height = (float)h;
+   self->viewport.minDepth = 0.0f;
+   self->viewport.maxDepth = 1.0f;
+   self->scissor.offset.x = 0;
+   self->scissor.offset.y = 0;
+   self->scissor.extent.width = w;
+   self->scissor.extent.height = h;
+   self->current_subpass = 0;
+   RHI_D3D12_CS(self)->d3d_in_pass = 1;
+   /* The shared code asks "is there a framebuffer" of these. */
+   self->framebuffer = (const Framebuffer *)(uintptr_t)1;
+   self->actual_render_pass = (const RenderPass *)(uintptr_t)1;
+   commandbuffer_begin_graphics(self);
+}
+
+static void commandbuffer_next_subpass(struct CommandBuffer *self)
+{
+   self->current_subpass++;
+   self->dirty = ~0u;
+   self->dirty_sets = ~0u;
+   RHI_D3D12_CS(self)->d3d_tables_dirty = 1;
+}
+
+static void commandbuffer_end_render_pass(struct CommandBuffer *self)
+{
+   RHI_D3D12_CS(self)->d3d_in_pass = 0;
+   RHI_D3D12_CS(self)->d3d_num_color = 0;
+   RHI_D3D12_CS(self)->d3d_depth = NULL;
+   self->framebuffer = NULL;
+   self->actual_render_pass = NULL;
+   commandbuffer_begin_compute(self);
+}
+
+static bool device_can_clear_depth_rects(void) { return true; }
+
+static void commandbuffer_clear_depth_rects(struct CommandBuffer *self, VkFormat format,
+      float depth, unsigned count, const VkRect2D *rects)
+{
+   D3D12_RECT r[8];
+   unsigned i;
+   (void)format;
+   if (!RHI_D3D12_CS(self)->d3d_depth)
+      return;
+   if (count > 8)
+      count = 8;
+   for (i = 0; i < count; i++)
+   {
+      r[i].left = rects[i].offset.x;
+      r[i].top = rects[i].offset.y;
+      r[i].right = r[i].left + (LONG)rects[i].extent.width;
+      r[i].bottom = r[i].top + (LONG)rects[i].extent.height;
+   }
+   ID3D12GraphicsCommandList_ClearDepthStencilView(RHI_D3D12_LIST(self),
+         RHI_D3D12_VIEW(RHI_D3D12_CS(self)->d3d_depth)->d3d_dsv, D3D12_CLEAR_FLAG_DEPTH,
+         depth, 0, count, r);
+}
+
+/* ------------------------------------------------------------------ */
+/* Barriers: resource states are tracked per object and moved where an
+ * object is used, so Vulkan's layouts and barriers need nothing here. */
+
+static void commandbuffer_image_barrier(struct CommandBuffer *self, const Image *image,
+      VkImageLayout old_layout, VkImageLayout new_layout, VkPipelineStageFlags src_stage,
+      VkAccessFlags src_access, VkPipelineStageFlags dst_stage, VkAccessFlags dst_access)
+{
+   (void)self; (void)image; (void)old_layout; (void)new_layout; (void)src_stage;
+   (void)src_access; (void)dst_stage; (void)dst_access;
+}
+
+static void commandbuffer_barrier_simple(struct CommandBuffer *self,
+      VkPipelineStageFlags src_stage, VkAccessFlags src_access,
+      VkPipelineStageFlags dst_stage, VkAccessFlags dst_access)
+{
+   (void)self; (void)src_stage; (void)src_access; (void)dst_stage; (void)dst_access;
+}
+
+static void commandbuffer_memory_barrier(struct CommandBuffer *self,
+      VkPipelineStageFlags src_stage, VkAccessFlags src_access,
+      VkPipelineStageFlags dst_stage, VkAccessFlags dst_access)
+{
+   (void)self; (void)src_stage; (void)src_access; (void)dst_stage; (void)dst_access;
+}
+
+static void commandbuffer_full_barrier(struct CommandBuffer *self) { (void)self; }
+static void commandbuffer_pixel_barrier(struct CommandBuffer *self) { (void)self; }
+
+/* ------------------------------------------------------------------ */
+/* Copies and clears                                                  */
+
+static void commandbuffer_copy_buffer(struct CommandBuffer *self, const Buffer *dst,
+      VkDeviceSize dst_offset, const Buffer *src, VkDeviceSize src_offset, VkDeviceSize size)
+{
+   rhi_d3d12_buffer_state(self, src, D3D12_RESOURCE_STATE_COPY_SOURCE);
+   rhi_d3d12_buffer_state(self, dst, D3D12_RESOURCE_STATE_COPY_DEST);
+   ID3D12GraphicsCommandList_CopyBufferRegion(RHI_D3D12_LIST(self),
+         RHI_D3D12_BUFFER(dst)->d3d_resource, dst_offset,
+         RHI_D3D12_BUFFER(src)->d3d_resource, src_offset, size);
+}
+
+static void commandbuffer_copy_image(struct CommandBuffer *self, const Image *dst,
+      const Image *src, const VkOffset3D *dst_offset, const VkOffset3D *src_offset,
+      const VkExtent3D *extent)
+{
+   D3D12_TEXTURE_COPY_LOCATION to, from;
+   D3D12_BOX box;
+   memset(&to, 0, sizeof(to));
+   memset(&from, 0, sizeof(from));
+   to.pResource = RHI_D3D12_IMAGE(dst)->d3d_resource;
+   from.pResource = RHI_D3D12_IMAGE(src)->d3d_resource;
+   box.left = (UINT)src_offset->x;
+   box.top = (UINT)src_offset->y;
+   box.front = (UINT)src_offset->z;
+   box.right = box.left + extent->width;
+   box.bottom = box.top + extent->height;
+   box.back = box.front + extent->depth;
+   rhi_d3d12_image_state(self, src, D3D12_RESOURCE_STATE_COPY_SOURCE);
+   rhi_d3d12_image_state(self, dst, D3D12_RESOURCE_STATE_COPY_DEST);
+   ID3D12GraphicsCommandList_CopyTextureRegion(RHI_D3D12_LIST(self), &to,
+         (UINT)dst_offset->x, (UINT)dst_offset->y, (UINT)dst_offset->z, &from, &box);
+}
+
+/* Vulkan packs the rows; D3D12 wants each on a 256 byte pitch and the
+ * first at a multiple of 512. Where the packed layout is not that, the
+ * texels go through a scratch buffer and are packed row by row on the
+ * GPU. */
+static void commandbuffer_copy_image_to_buffer(struct CommandBuffer *self, const Buffer *dst,
+      const Image *src, VkDeviceSize buffer_offset, const VkOffset3D *offset,
+      const VkExtent3D *extent, unsigned row_length, unsigned slice_height,
+      const VkImageSubresourceLayers *subresource)
+{
+   ID3D12GraphicsCommandList *list = RHI_D3D12_LIST(self);
+   rhi_d3d12_image *img = RHI_D3D12_IMAGE(src);
+   unsigned texel = tfl_format_block_size(src->create_info.format);
+   unsigned packed = (row_length ? row_length : extent->width) * texel;
+   unsigned bytes = extent->width * texel;
+   unsigned pitch = (bytes + 255) & ~255u, row;
+   int direct = packed == pitch && !(buffer_offset & 511);
+   D3D12_TEXTURE_COPY_LOCATION to, from;
+   D3D12_BOX box;
+   (void)slice_height;
+   memset(&to, 0, sizeof(to));
+   memset(&from, 0, sizeof(from));
+   from.pResource = img->d3d_resource;
+   from.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+   from.SubresourceIndex = subresource ? subresource->mipLevel : 0;
+   to.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+   to.PlacedFootprint.Footprint.Format = img->d3d_format;
+   to.PlacedFootprint.Footprint.Width = extent->width;
+   to.PlacedFootprint.Footprint.Height = extent->height;
+   to.PlacedFootprint.Footprint.Depth = 1;
+   to.PlacedFootprint.Footprint.RowPitch = pitch;
+   box.left = (UINT)offset->x;
+   box.top = (UINT)offset->y;
+   box.front = 0;
+   box.right = box.left + extent->width;
+   box.bottom = box.top + extent->height;
+   box.back = 1;
+   rhi_d3d12_image_state(self, src, D3D12_RESOURCE_STATE_COPY_SOURCE);
+   if (direct)
+   {
+      to.pResource = RHI_D3D12_BUFFER(dst)->d3d_resource;
+      to.PlacedFootprint.Offset = buffer_offset;
+      rhi_d3d12_buffer_state(self, dst, D3D12_RESOURCE_STATE_COPY_DEST);
+      ID3D12GraphicsCommandList_CopyTextureRegion(list, &to, 0, 0, 0, &from, &box);
+      return;
+   }
+   if ((UINT64)pitch * extent->height > RHI_D3D12_SCRATCH_BYTES)
+   {
+      LOGE("[D3D12] readback larger than the scratch buffer\n");
+      return;
+   }
+   to.pResource = rhi_d3d12.d3d_scratch;
+   rhi_d3d12_transition(list, rhi_d3d12.d3d_scratch, &rhi_d3d12.d3d_scratch_state,
+         D3D12_RESOURCE_STATE_COPY_DEST);
+   ID3D12GraphicsCommandList_CopyTextureRegion(list, &to, 0, 0, 0, &from, &box);
+   rhi_d3d12_transition(list, rhi_d3d12.d3d_scratch, &rhi_d3d12.d3d_scratch_state,
+         D3D12_RESOURCE_STATE_COPY_SOURCE);
+   rhi_d3d12_buffer_state(self, dst, D3D12_RESOURCE_STATE_COPY_DEST);
+   for (row = 0; row < extent->height; row++)
+      ID3D12GraphicsCommandList_CopyBufferRegion(list, RHI_D3D12_BUFFER(dst)->d3d_resource,
+            buffer_offset + (UINT64)row * packed, rhi_d3d12.d3d_scratch, (UINT64)row * pitch, bytes);
+}
+
+static void commandbuffer_clear_image(struct CommandBuffer *self, const Image *image,
+      const VkClearValue *value)
+{
+   ID3D12GraphicsCommandList *list = RHI_D3D12_LIST(self);
+   rhi_d3d12_view *v = RHI_D3D12_VIEW(image->view.data);
+   if (v->d3d_kinds & 4)
+   {
+      rhi_d3d12_image_state(self, image, D3D12_RESOURCE_STATE_RENDER_TARGET);
+      ID3D12GraphicsCommandList_ClearRenderTargetView(list, v->d3d_rtv, value->color.float32, 0, NULL);
+   }
+   else if (v->d3d_kinds & 8)
+   {
+      rhi_d3d12_image_state(self, image, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+      ID3D12GraphicsCommandList_ClearDepthStencilView(list, v->d3d_dsv, D3D12_CLEAR_FLAG_DEPTH,
+            value->depthStencil.depth, 0, 0, NULL);
+   }
+   else if (v->d3d_kinds & 2)
+   {
+      D3D12_CPU_DESCRIPTOR_HANDLE cpu;
+      D3D12_GPU_DESCRIPTOR_HANDLE gpu = rhi_d3d12_gpu_views(1, &cpu);
+      DXGI_FORMAT f = RHI_D3D12_IMAGE(image)->d3d_format;
+      ID3D12Device_CopyDescriptorsSimple(rhi_d3d12.d3d_device, 1, cpu, v->d3d_uav,
+            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+      rhi_d3d12_image_state(self, image, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+      if (f == DXGI_FORMAT_R32_UINT || f == DXGI_FORMAT_R16_UINT || f == DXGI_FORMAT_R8G8B8A8_UINT ||
+            f == DXGI_FORMAT_R16G16B16A16_UINT || f == DXGI_FORMAT_R32G32B32A32_UINT)
+         ID3D12GraphicsCommandList_ClearUnorderedAccessViewUint(list, gpu, v->d3d_uav,
+               RHI_D3D12_IMAGE(image)->d3d_resource, value->color.uint32, 0, NULL);
+      else
+         ID3D12GraphicsCommandList_ClearUnorderedAccessViewFloat(list, gpu, v->d3d_uav,
+               RHI_D3D12_IMAGE(image)->d3d_resource, value->color.float32, 0, NULL);
+   }
+}
+
+static void commandbuffer_resolve_image(struct CommandBuffer *self, const Image *dst,
+      const Image *src, const VkOffset3D *dst_offset, const VkOffset3D *src_offset,
+      const VkExtent3D *extent)
+{
+   (void)dst_offset; (void)src_offset; (void)extent;
+   rhi_d3d12_image_state(self, src, D3D12_RESOURCE_STATE_RESOLVE_SOURCE);
+   rhi_d3d12_image_state(self, dst, D3D12_RESOURCE_STATE_RESOLVE_DEST);
+   ID3D12GraphicsCommandList_ResolveSubresource(RHI_D3D12_LIST(self),
+         RHI_D3D12_IMAGE(dst)->d3d_resource, 0, RHI_D3D12_IMAGE(src)->d3d_resource, 0,
+         RHI_D3D12_IMAGE(dst)->d3d_format);
+}
+
+/* Not yet: a scaled blit needs a draw (rhi/D3D_BACKENDS.md). */
+static void commandbuffer_blit_image(struct CommandBuffer *self, const Image *dst,
+      const Image *src, const VkOffset3D *dst_offset0, const VkOffset3D *dst_extent,
+      const VkOffset3D *src_offset0, const VkOffset3D *src_extent, unsigned dst_level,
+      unsigned src_level, unsigned dst_base_layer, uint32_t src_base_layer,
+      unsigned num_layers, VkFilter filter)
+{
+   static int rhi_d3d12_blit_warned;
+   (void)self; (void)dst; (void)src; (void)dst_offset0; (void)dst_extent; (void)src_offset0;
+   (void)src_extent; (void)dst_level; (void)src_level; (void)dst_base_layer;
+   (void)src_base_layer; (void)num_layers; (void)filter;
+   if (!rhi_d3d12_blit_warned)
+      LOGE("[D3D12] scaled image blit is not implemented\n");
+   rhi_d3d12_blit_warned = 1;
+}
+
+/* ------------------------------------------------------------------ */
+/* What the shared declarations name of Vulkan's own plumbing (memory
+ * allocator, descriptor set allocators, pipeline layouts, render pass
+ * and framebuffer objects, semaphores): nothing stands behind these on
+ * D3D12. */
+
+static bool alloc_allocate(struct Allocator *self, uint32_t size, uint32_t alignment, AllocationTiling tiling, struct DeviceAllocation *alloc)
+{
+   (void)self; (void)size; (void)alignment; (void)tiling; (void)alloc;
+   return false;
+}
+
+static void alloc_fini(struct Allocator *self)
+{
+   (void)self;
+}
+
+static void da_heap_garbage_collect(struct DeviceAllocatorHeap *self, VkDevice device)
+{
+   (void)self; (void)device;
+}
+
+static void descriptor_set_allocator_fini(struct DescriptorSetAllocator *self)
+{
+   (void)self;
+}
+
+static void descriptor_set_allocator_init(struct DescriptorSetAllocator *self, Hash hash, Device *device, const DescriptorSetLayout *layout, const uint32_t *stages_for_bindings)
+{
+   (void)self; (void)hash; (void)device; (void)layout; (void)stages_for_bindings;
+}
+
+static void device_request_uniform_block_nolock(Device *self, BufferBlock *block, VkDeviceSize size)
+{
+   (void)self; (void)block; (void)size;
+}
+
+static void device_request_vertex_block_nolock(Device *self, BufferBlock *block, VkDeviceSize size)
+{
+   (void)self; (void)block; (void)size;
+}
+
+static void deviceallocation_free_immediate(struct DeviceAllocation *self)
+{
+   (void)self;
+}
+
+static struct Framebuffer *framebuffer_allocator_request_framebuffer(struct FramebufferAllocator *self, const RenderPassInfo *info)
+{
+   (void)self; (void)info;
+   return NULL;
+}
+
+static void framebuffer_fini(struct Framebuffer *self)
+{
+   (void)self;
+}
+
+static void framebuffer_init(struct Framebuffer *self, Device *device, const RenderPass *rp, const RenderPassInfo *info)
+{
+   (void)self; (void)device; (void)rp; (void)info;
+}
+
+static void per_frame_fini(struct PerFrame *self)
+{
+   (void)self;
+}
+
+static void pipeline_layout_fini(struct PipelineLayout *self)
+{
+   (void)self;
+}
+
+static void pipeline_layout_init(struct PipelineLayout *self, Hash hash, Device *device, const CombinedResourceLayout *layout)
+{
+   (void)self; (void)hash; (void)device; (void)layout;
+}
+
+static void program_fini(struct Program *self)
+{
+   (void)self;
+}
+
+static void program_init_compute(struct Program *self, Device *device, Shader *compute)
+{
+   (void)self; (void)device; (void)compute;
+}
+
+static void program_init_graphics(struct Program *self, Device *device, Shader *vertex, Shader *fragment)
+{
+   (void)self; (void)device; (void)vertex; (void)fragment;
+}
+
+static void render_pass_fini(struct RenderPass *self)
+{
+   (void)self;
+}
+
+static void render_pass_init(struct RenderPass *self, Hash hash, Device *device, const RenderPassInfo *info)
+{
+   (void)self; (void)hash; (void)device; (void)info;
+}
+
+static void sampler_release_reference(struct Sampler *self)
+{
+   (void)self;
+}
+
+static void semaphoreholder_release_reference(struct SemaphoreHolder *self)
+{
+   (void)self;
+}
+
+static void semaphoremanager_recycle(struct SemaphoreManager *self, VkSemaphore semaphore)
+{
+   (void)self; (void)semaphore;
+}
+
+static void shader_fini(struct Shader *self)
+{
+   (void)self;
+}
+
+static void shader_init(struct Shader *self, Hash hash, Device *device, const uint32_t *data, size_t size, const ResourceLayout *layout)
+{
+   (void)self; (void)hash; (void)device; (void)data; (void)size; (void)layout;
+}
+
+/* Transient attachments (multisampled colour, resolved at the pass's
+ * end): a few images kept by size, format and index. */
+static ImageView *attachment_allocator_request_attachment(struct AttachmentAllocator *self,
+      unsigned width, unsigned height, VkFormat format, unsigned index, unsigned samples,
+      unsigned layers)
+{
+   unsigned i, slot = 8;
+   ImageCreateInfo info;
+   (void)layers;
+   for (i = 0; i < 8; i++)
+   {
+      if (ih_get(&rhi_d3d12.d3d_transient[i].d3d_handle) &&
+            rhi_d3d12.d3d_transient[i].d3d_w == width &&
+            rhi_d3d12.d3d_transient[i].d3d_h == height &&
+            rhi_d3d12.d3d_transient[i].d3d_vkformat == format &&
+            rhi_d3d12.d3d_transient[i].d3d_index == index &&
+            rhi_d3d12.d3d_transient[i].d3d_samples == samples)
+         return image_get_view(ih_get(&rhi_d3d12.d3d_transient[i].d3d_handle));
+      if (slot == 8 && !ih_get(&rhi_d3d12.d3d_transient[i].d3d_handle))
+         slot = i;
+   }
+   if (slot == 8)
+   {
+      slot = index & 7;
+      ih_reset(&rhi_d3d12.d3d_transient[slot].d3d_handle);
+   }
+   info = image_create_info_render_target(width, height, format);
+   info.domain = ImageDomain_Transient;
+   info.samples = (VkSampleCountFlagBits)samples;
+   rhi_d3d12.d3d_transient[slot].d3d_handle = device_create_image(self->device, &info, NULL);
+   rhi_d3d12.d3d_transient[slot].d3d_w = width;
+   rhi_d3d12.d3d_transient[slot].d3d_h = height;
+   rhi_d3d12.d3d_transient[slot].d3d_vkformat = format;
+   rhi_d3d12.d3d_transient[slot].d3d_index = index;
+   rhi_d3d12.d3d_transient[slot].d3d_samples = samples;
+   if (!ih_get(&rhi_d3d12.d3d_transient[slot].d3d_handle))
+      return NULL;
+   return image_get_view(ih_get(&rhi_d3d12.d3d_transient[slot].d3d_handle));
+}
+
+/* ------------------------------------------------------------------ */
+/* The device                                                         */
+
+typedef HRESULT (WINAPI *rhi_d3d12_serialize_t)(const D3D12_ROOT_SIGNATURE_DESC *,
+      D3D_ROOT_SIGNATURE_VERSION, ID3DBlob **, ID3DBlob **);
+
+static bool rhi_d3d12_make_root(void)
+{
+   D3D12_DESCRIPTOR_RANGE ranges[5];
+   D3D12_ROOT_PARAMETER params[RHI_D3D12_ROOT_COUNT];
+   D3D12_ROOT_SIGNATURE_DESC desc;
+   ID3DBlob *blob = NULL, *err = NULL;
+   rhi_d3d12_serialize_t serialize = (rhi_d3d12_serialize_t)(void *)GetProcAddress(
+         GetModuleHandleA("d3d12.dll"), "D3D12SerializeRootSignature");
+   static const D3D12_DESCRIPTOR_RANGE_TYPE types[5] = {
+      D3D12_DESCRIPTOR_RANGE_TYPE_SRV, D3D12_DESCRIPTOR_RANGE_TYPE_UAV,
+      D3D12_DESCRIPTOR_RANGE_TYPE_CBV, D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER,
+      D3D12_DESCRIPTOR_RANGE_TYPE_CBV };
+   unsigned i;
+   bool ok;
+   if (!serialize)
+      return false;
+   memset(ranges, 0, sizeof(ranges));
+   memset(params, 0, sizeof(params));
+   for (i = 0; i < 5; i++)
+   {
+      ranges[i].RangeType = types[i];
+      ranges[i].NumDescriptors = i == 4 ? 2 : VULKAN_NUM_BINDINGS;
+      ranges[i].RegisterSpace = i == 4 ? 1 : 0;
+      params[i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+      params[i].DescriptorTable.NumDescriptorRanges = 1;
+      params[i].DescriptorTable.pDescriptorRanges = &ranges[i];
+   }
+   params[RHI_D3D12_ROOT_SPEC].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+   params[RHI_D3D12_ROOT_SPEC].Descriptor.RegisterSpace = 2;
+   params[RHI_D3D12_ROOT_PUSH].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+   params[RHI_D3D12_ROOT_PUSH].Constants.RegisterSpace = 30;
+   params[RHI_D3D12_ROOT_PUSH].Constants.Num32BitValues = VULKAN_PUSH_CONSTANT_SIZE / 4;
+   memset(&desc, 0, sizeof(desc));
+   desc.NumParameters = RHI_D3D12_ROOT_COUNT;
+   desc.pParameters = params;
+   desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+   if (FAILED(serialize(&desc, D3D_ROOT_SIGNATURE_VERSION_1_0, &blob, &err)))
+      return false;
+   ok = SUCCEEDED(ID3D12Device_CreateRootSignature(rhi_d3d12.d3d_device, 0,
+            ID3D10Blob_GetBufferPointer(blob), ID3D10Blob_GetBufferSize(blob),
+            &IID_ID3D12RootSignature, (void **)&rhi_d3d12.d3d_root));
+   ID3D10Blob_Release(blob);
+   return ok;
+}
+
+static void rhi_d3d12_close(Device *self);
+
+/* Everything the layer keeps is made here, on the frontend's device and
+ * queue; nothing is allocated after it but the objects the renderer
+ * asks for. */
+static bool rhi_d3d12_open(Device *self, ID3D12Device *device, ID3D12CommandQueue *queue)
+{
+   D3D12_HEAP_PROPERTIES heap;
+   D3D12_RESOURCE_DESC desc;
+   static uint32_t rhi_d3d12_spirv_base[1];
+   unsigned i;
+   memset(&rhi_d3d12, 0, sizeof(rhi_d3d12));
+   memset(self, 0, sizeof(*self));
+   rhi_d3d12.d3d_device = device;
+   rhi_d3d12.d3d_queue = queue;
+   rhi_d3d12.d3d_owner = self;
+   vk_spirv_words = rhi_d3d12_spirv_base;
+   object_pool_raw_init(&self->handle_pool.buffers, sizeof(Buffer));
+   object_pool_raw_init(&self->handle_pool.images, sizeof(Image));
+   object_pool_raw_init(&self->handle_pool.image_views, sizeof(ImageView));
+   object_pool_raw_init(&self->handle_pool.buffer_views, sizeof(BufferView));
+   object_pool_raw_init(&self->handle_pool.fences, sizeof(FenceHolder));
+   self->transient_allocator.device = self;
+
+   rhi_d3d12.d3d_dxil = (uint8_t *)malloc(RHI_D3D_DXIL_PACK_BYTES);
+   if (!rhi_d3d12.d3d_dxil || rzstd_decode(rhi_d3d12.d3d_dxil, RHI_D3D_DXIL_PACK_BYTES,
+            rhi_d3d_dxil_pack, sizeof(rhi_d3d_dxil_pack), NULL) != (int)RZSTD_PROCESS_END)
+      goto fail;
+   if (FAILED(ID3D12Device_CreateFence(device, 0, D3D12_FENCE_FLAG_NONE, &IID_ID3D12Fence,
+               (void **)&rhi_d3d12.d3d_fence)))
+      goto fail;
+   rhi_d3d12.d3d_event = CreateEventA(NULL, FALSE, FALSE, NULL);
+   if (!rhi_d3d12.d3d_event || !rhi_d3d12_make_root())
+      goto fail;
+   if (!rhi_d3d12_heap_init(&rhi_d3d12.d3d_rtv, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, RHI_D3D12_RTV_COUNT, 0, 1) ||
+       !rhi_d3d12_heap_init(&rhi_d3d12.d3d_dsv, D3D12_DESCRIPTOR_HEAP_TYPE_DSV, RHI_D3D12_DSV_COUNT, 0, 1) ||
+       !rhi_d3d12_heap_init(&rhi_d3d12.d3d_views, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, RHI_D3D12_VIEW_COUNT, 0, 1) ||
+       !rhi_d3d12_heap_init(&rhi_d3d12.d3d_gpu_views, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+          RHI_D3D12_GPU_VIEWS * RHI_D3D12_FRAMES, 1, 0) ||
+       !rhi_d3d12_heap_init(&rhi_d3d12.d3d_samplers, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER,
+          RHI_D3D12_SAMPLER_TABLES * VULKAN_NUM_BINDINGS, 1, 0))
+      goto fail;
+   memset(&heap, 0, sizeof(heap));
+   memset(&desc, 0, sizeof(desc));
+   desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+   desc.Height = 1;
+   desc.DepthOrArraySize = 1;
+   desc.MipLevels = 1;
+   desc.SampleDesc.Count = 1;
+   desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+   for (i = 0; i < RHI_D3D12_FRAMES; i++)
+   {
+      rhi_d3d12_frame *f = &rhi_d3d12.d3d_frames[i];
+      void *map = NULL;
+      heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+      desc.Width = RHI_D3D12_UPLOAD_BYTES;
+      if (FAILED(ID3D12Device_CreateCommandAllocator(device, D3D12_COMMAND_LIST_TYPE_DIRECT,
+                  &IID_ID3D12CommandAllocator, (void **)&f->d3d_allocator)) ||
+          FAILED(ID3D12Device_CreateCommittedResource(device, &heap, D3D12_HEAP_FLAG_NONE, &desc,
+                  D3D12_RESOURCE_STATE_GENERIC_READ, NULL, &IID_ID3D12Resource,
+                  (void **)&f->d3d_upload)) ||
+          FAILED(ID3D12Resource_Map(f->d3d_upload, 0, NULL, &map)))
+         goto fail;
+      f->d3d_upload_map = (uint8_t *)map;
+      f->d3d_upload_va = ID3D12Resource_GetGPUVirtualAddress(f->d3d_upload);
+   }
+   heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+   desc.Width = RHI_D3D12_SCRATCH_BYTES;
+   rhi_d3d12.d3d_scratch_state = D3D12_RESOURCE_STATE_COPY_DEST;
+   if (FAILED(ID3D12Device_CreateCommittedResource(device, &heap, D3D12_HEAP_FLAG_NONE, &desc,
+               rhi_d3d12.d3d_scratch_state, NULL, &IID_ID3D12Resource,
+               (void **)&rhi_d3d12.d3d_scratch)))
+      goto fail;
+   for (i = 0; i < RHI_D3D12_LISTS; i++)
+   {
+      if (FAILED(ID3D12Device_CreateCommandList(device, 0, D3D12_COMMAND_LIST_TYPE_DIRECT,
+                  rhi_d3d12.d3d_frames[0].d3d_allocator, NULL,
+                  &IID_ID3D12GraphicsCommandList, (void **)&rhi_d3d12.d3d_lists[i])))
+         goto fail;
+      ID3D12GraphicsCommandList_Close(rhi_d3d12.d3d_lists[i]);
+   }
+   return true;
+fail:
+   LOGE("[D3D12] device layer failed to start\n");
+   rhi_d3d12_close(self);
+   return false;
+}
+
+static void rhi_d3d12_close(Device *self)
+{
+   unsigned i, j;
+   (void)self;
+   if (rhi_d3d12.d3d_fence && rhi_d3d12.d3d_event)
+      rhi_d3d12_wait(rhi_d3d12.d3d_fence_value);
+   for (i = 0; i < 8; i++)
+      ih_reset(&rhi_d3d12.d3d_transient[i].d3d_handle);
+   for (i = 0; i < RHI_D3D12_PSO_SLOTS; i++)
+      if (rhi_d3d12.d3d_psos[i].d3d_state)
+         ID3D12PipelineState_Release(rhi_d3d12.d3d_psos[i].d3d_state);
+   for (i = 0; i < RHI_D3D12_LISTS; i++)
+      if (rhi_d3d12.d3d_lists[i])
+         ID3D12GraphicsCommandList_Release(rhi_d3d12.d3d_lists[i]);
+   for (i = 0; i < RHI_D3D12_FRAMES; i++)
+   {
+      rhi_d3d12_frame *f = &rhi_d3d12.d3d_frames[i];
+      for (j = 0; j < f->d3d_num_garbage; j++)
+         IUnknown_Release(f->d3d_garbage[j]);
+      if (f->d3d_upload) ID3D12Resource_Release(f->d3d_upload);
+      if (f->d3d_allocator) ID3D12CommandAllocator_Release(f->d3d_allocator);
+   }
+   if (rhi_d3d12.d3d_scratch) ID3D12Resource_Release(rhi_d3d12.d3d_scratch);
+   if (rhi_d3d12.d3d_rtv.d3d_heap) ID3D12DescriptorHeap_Release(rhi_d3d12.d3d_rtv.d3d_heap);
+   if (rhi_d3d12.d3d_dsv.d3d_heap) ID3D12DescriptorHeap_Release(rhi_d3d12.d3d_dsv.d3d_heap);
+   if (rhi_d3d12.d3d_views.d3d_heap) ID3D12DescriptorHeap_Release(rhi_d3d12.d3d_views.d3d_heap);
+   if (rhi_d3d12.d3d_gpu_views.d3d_heap) ID3D12DescriptorHeap_Release(rhi_d3d12.d3d_gpu_views.d3d_heap);
+   if (rhi_d3d12.d3d_samplers.d3d_heap) ID3D12DescriptorHeap_Release(rhi_d3d12.d3d_samplers.d3d_heap);
+   free(rhi_d3d12.d3d_rtv.d3d_free);
+   free(rhi_d3d12.d3d_dsv.d3d_free);
+   free(rhi_d3d12.d3d_views.d3d_free);
+   if (rhi_d3d12.d3d_root) ID3D12RootSignature_Release(rhi_d3d12.d3d_root);
+   if (rhi_d3d12.d3d_fence) ID3D12Fence_Release(rhi_d3d12.d3d_fence);
+   if (rhi_d3d12.d3d_event) CloseHandle(rhi_d3d12.d3d_event);
+   free(rhi_d3d12.d3d_dxil);
+   memset(&rhi_d3d12, 0, sizeof(rhi_d3d12));
+}
+
+#endif /* _WIN32 */

@@ -1,7 +1,21 @@
 # D3D12 and D3D11 backends: plan and what is known
 
-Status: the shaders and the seam are in; no D3D device layer is written
-yet. This file is what the next piece of work starts from.
+Status: the shaders and the seam are in, and so is a first D3D12 device
+layer, `rhi/rhi_lib_d3d12.c`: it defines the whole device API and is
+tested on its own (`tools/d3dhost/dev_test.c`: a VRAM upload by compute
+and a draw, with the renderer's shaders, read back) under wine. It is
+not built into the core yet: the libretro glue is the next piece.
+
+Known gaps of that layer, to close before it ships:
+- pipelines are built at a draw's first use (AGENTS.md wants them built
+  ahead; a pipeline library file is the plan);
+- per-frame upload memory and descriptor space are fixed sizes that log
+  and wrap when exhausted, and objects are malloc'ed as the renderer asks
+  for them (check with `tools/allocwatch` once the glue runs);
+- a feedback draw copies the whole attachment before it reads it;
+- `commandbuffer_blit_image` is not implemented; no MSAA storage;
+- the front-face winding with culling on is untested (the renderer
+  draws with culling off).
 
 ## What is in the tree
 
@@ -21,7 +35,7 @@ yet. This file is what the next piece of work starts from.
   set_texture_fenced: one present texture per sync index, no copy, as the
   Vulkan path does with set_image.
 
-## The D3D12 backend: `rhi/rhi_lib_d3d12.c` (to write)
+## The D3D12 backend: `rhi/rhi_lib_d3d12.c`
 
     #define RHI_DEVICE_LAYER_EXTERNAL
     #include "rhi_lib_vulkan.c"

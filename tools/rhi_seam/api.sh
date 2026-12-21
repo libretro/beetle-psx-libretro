@@ -36,4 +36,17 @@ elif ! cmp -s "$T/api.txt" tools/rhi_seam/device_api.txt; then
    echo "change, then sh tools/rhi_seam/api.sh --write"
    exit 1
 fi
+# The D3D12 device layer defines every one of them.
+if ! $CC -c -O0 -Wall -Wno-unused -Werror=implicit-function-declaration \
+      -Wdeclaration-after-statement -fmax-errors=20 $FL rhi/rhi_lib_d3d12.c \
+      -o "$T/d3d12.o" 2> "$T/log12"; then
+   grep "error" "$T/log12" | head -20
+   echo "rhi_seam: rhi/rhi_lib_d3d12.c does not compile"
+   exit 1
+fi
+if grep -q "used but never defined\|rhi_lib_d3d12.c:.*warning" "$T/log12"; then
+   grep "used but never defined\|rhi_lib_d3d12.c:.*warning" "$T/log12" | head -20
+   echo "rhi_seam: the D3D12 device layer misses part of the device API, or warns"
+   exit 1
+fi
 echo "rhi_seam: device layer API, $(wc -l < tools/rhi_seam/device_api.txt) functions"

@@ -1,6 +1,8 @@
 #!/bin/sh
 # Runs the D3D checks without Windows: wine, with DXVK (D3D11) and
 # vkd3d-proton (D3D12) on a Vulkan driver (lavapipe works).
+#   dev_test: the D3D12 device layer (rhi/rhi_lib_d3d12.c) uploads to and
+#   draws into images with the renderer's shaders and reads them back.
 #   shader_create: every prebuilt DXBC shader is created on a D3D11
 #   device, every DXIL compute shader and linked vertex/pixel pair
 #   becomes a D3D12 pipeline state.
@@ -67,3 +69,17 @@ for f in "$T"/dump/*.spv; do
    n=$((n + 1))
 done
 echo "$n DXBC shaders valid as DXVK translates them"
+
+# The D3D12 device layer, through the calls the shared renderer makes.
+FL="-DHAVE_VULKAN -DHAVE_HW -DHAVE_THREADS -DWANT_THREADING -DHAVE_RZSTD
+ -DTEXTURE_DUMPING_ENABLED -I. -Imednafen -Imednafen/include
+ -Ilibretro-common/include -Iinclude -include include/debug.h
+ -DMEDNAFEN_VERSION_NUMERIC=9386 -D__LIBRETRO__"
+x86_64-w64-mingw32-gcc -O1 -w $FL tools/d3dhost/dev_test.c \
+   libretro-common/encodings/encoding_rzstd.c \
+   libretro-common/encodings/encoding_xxh64.c -o "$T/dev_test.exe" -ld3d12 -ldxgi
+(cd "$T" && xvfb-run -a "$CACHE/wine.sh" ./dev_test.exe 2>"$T/log2") || {
+   grep -v fixme "$T/log2" | tail -20
+   echo "dev_test failed"
+   exit 1
+}

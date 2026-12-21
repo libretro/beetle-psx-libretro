@@ -8,11 +8,13 @@ on:
   push:
     paths:
       - 'rhi/rhi_lib_vulkan.c'
+      - 'rhi/rhi_lib_d3d12.c'
       - 'tools/rhi_seam/**'
       - '.github/workflows/rhi-seam.yml'
   pull_request:
     paths:
       - 'rhi/rhi_lib_vulkan.c'
+      - 'rhi/rhi_lib_d3d12.c'
       - 'tools/rhi_seam/**'
       - '.github/workflows/rhi-seam.yml'
   workflow_dispatch:

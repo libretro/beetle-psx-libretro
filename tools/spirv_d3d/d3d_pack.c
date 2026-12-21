@@ -249,6 +249,10 @@ int main(int argc, char **argv)
       ident(id, names[i]);
       fprintf(h, "   RHI_D3D_SHADER_%s = %u%s\n", id, i, i + 1 < n ? "," : "");
    }
+   fprintf(h, "};\n\n/* The module each is made from (rhi/shaders_vulkan/prebuilt/<name>.inc). */\n"
+         "static const char *const rhi_d3d_shader_names[%u] = {\n", n);
+   for (i = 0; i < n; i++)
+      fprintf(h, "   \"%s\"%s\n", names[i], i + 1 < n ? "," : "");
    fprintf(h, "};\n\nstatic const struct rhi_d3d_shader_info rhi_d3d_shader_infos[%u] = {\n", n);
    for (i = 0; i < n; i++)
    {
