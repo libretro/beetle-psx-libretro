@@ -61,8 +61,17 @@ typedef char rhi_blocks_grid_matches[(RHI_BLOCKS_X == (unsigned)NUM_BLOCKS_X &&
 #define VK_NO_PROTOTYPES
 #endif
 
+/* RHI_DEVICE_LAYER_EXTERNAL: another backend (D3D12, D3D11) includes this
+ * file for the declarations, the format and atlas code and the shared
+ * renderer (RHI-SHARED-BEGIN), and brings the device layer and the
+ * libretro glue itself. Vulkan's enums and plain structs stay the
+ * vocabulary; nothing of Vulkan is called or linked. */
+#ifdef RHI_DEVICE_LAYER_EXTERNAL
+#include <vulkan/vulkan_core.h>
+#else
 #ifndef VULKAN_H_
 #include <vulkan/vulkan.h>
+#endif
 #endif
 
 /* HDR output state, owned by libretro.c (see beetle_psx_globals.h). When
@@ -126,6 +135,7 @@ extern int   psx_hdr_multipass;
  * under it because it is the one directory the core already writes to. */
 extern char  retro_save_directory[4096];
 
+#ifndef RHI_DEVICE_LAYER_EXTERNAL /* Vulkan's entry points */
 /* VOLK_GENERATE_PROTOTYPES_H */
 #if defined(VK_VERSION_1_0)
 extern PFN_vkAllocateCommandBuffers vkAllocateCommandBuffers;
@@ -505,6 +515,8 @@ PFN_vkGetPhysicalDeviceSurfaceSupportKHR vkGetPhysicalDeviceSurfaceSupportKHR;
 #endif /* defined(VK_KHR_surface) */
 /* VOLK_GENERATE_PROTOTYPES_C */
 
+#endif /* RHI_DEVICE_LAYER_EXTERNAL */
+
 #include <assert.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -555,7 +567,7 @@ PFN_vkGetPhysicalDeviceSurfaceSupportKHR vkGetPhysicalDeviceSurfaceSupportKHR;
  * folded into this single translation unit alongside the libretro
  * RHI Vulkan backend that was always its only consumer. */
 
-retro_log_printf_t libretro_log;
+static retro_log_printf_t libretro_log;
 
 /* ============================================================
  * util.hpp
@@ -5256,6 +5268,11 @@ static const DeviceFeatures *device_get_device_features(Device *self) { return &
    }
 
 
+/* RHI-SHARED-BEGIN: from here to RHI-SHARED-END is the renderer every
+ * backend of this API runs (Vulkan here; D3D12 and D3D11 are to include
+ * it over device layers of their own). It calls the device layer's
+ * functions and uses the API's enums as plain values, and makes no call
+ * of the API itself: sh tools/rhi_seam/check.sh. */
 /* ============================================================
  * atlas.hpp
  * ============================================================ */
@@ -5316,11 +5333,6 @@ static const DeviceFeatures *device_get_device_features(Device *self) { return &
    typedef enum StatusFlag StatusFlag;
    typedef uint16_t StatusFlags;
 
-/* RHI-SHARED-BEGIN: from here to RHI-SHARED-END is the renderer every
- * backend of this API runs (Vulkan here; D3D12 and D3D11 are to include
- * it over device layers of their own). It calls the device layer's
- * functions and uses the API's enums as plain values, and makes no call
- * of the API itself: sh tools/rhi_seam/check.sh. */
 #define FBATLAS_BLOCK_WORDS ((NUM_BLOCKS_X * NUM_BLOCKS_Y) / 32)
 
    struct Renderer;
@@ -14009,6 +14021,10 @@ static void tfl_build_buffer_image_copies(const struct TextureFormatLayout *self
    }
 }
 
+/* From here to the atlas: the Vulkan device layer. A backend that brings
+ * its own (RHI_DEVICE_LAYER_EXTERNAL, see the top of the file) defines
+ * these functions itself: tools/rhi_seam/device_api.txt lists them. */
+#ifndef RHI_DEVICE_LAYER_EXTERNAL
 static void sampler_init(struct Sampler *self,
       Device *device,
       VkSampler sampler)
@@ -22871,6 +22887,8 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
       }
    }
 
+#endif /* RHI_DEVICE_LAYER_EXTERNAL */
+
    static void fbatlas_load_image(FBAtlas *self, const TTRect *rect)
    {
       unsigned xend;
@@ -23699,6 +23717,7 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
 #include "beetle_psx_globals.h"
 
 
+#ifndef RHI_DEVICE_LAYER_EXTERNAL /* this backend's libretro glue */
 static Context *context = NULL;
 static Device *device = NULL;
 static Renderer *renderer = NULL;
@@ -25971,3 +25990,5 @@ void rhi_vulkan_slot_show(int slot)
       renderer->slot_shown =
          (slot >= 0 && slot < RHI_SLOT_PICTURES) ? (unsigned)slot + 1 : 0;
 }
+
+#endif /* RHI_DEVICE_LAYER_EXTERNAL */

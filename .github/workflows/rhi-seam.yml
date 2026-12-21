@@ -23,8 +23,13 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - name: The shared renderer calls only the device layer
         run: sh tools/rhi_seam/check.sh
+      - name: The file compiles as another backend includes it; the device API is as listed
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-mingw-w64-x86-64
+          sh tools/rhi_seam/api.sh

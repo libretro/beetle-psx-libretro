@@ -79,6 +79,9 @@ a fix or a feature lands in every one of them at once.
   Vulkan's enums and plain structs (`VkFormat`, `VkRect2D`, layouts,
   stages) are its vocabulary and stay; each device layer maps them.
 - **A new device-layer function is added to every device layer.**
+  `tools/rhi_seam/device_api.txt` lists what one must define;
+  `sh tools/rhi_seam/api.sh` compiles the file the way another backend
+  includes it (`RHI_DEVICE_LAYER_EXTERNAL`) and fails when the list moved.
 
 ## D3D shaders: no HLSL
 
