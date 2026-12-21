@@ -2005,7 +2005,12 @@ of libetc's VSync() wait too (b546e42b, 322f9638: the loop is found by
 its shape in the game's list, and each release's is found: the `wait`
 lane passes about 101,800 turns with Lightrec and 121,100 with the
 interpreter on every one of the four). The battle's and the world map's
-waits for the halfword it runs as ever.
+waits for the halfword it runs as ever: passing their turns there was
+tried and taken out. It was exact (the `wait` lane's comparison, all
+four releases), but in 1200 fields each of a battle, the world map and
+the field, at Off and at 120, the game was never found waiting in one,
+so no turn was passed, and the look for them was up to 3.4 million
+calls.
 
 Checked on the interpreter, on against off at the same console time
 (the field, the first battle, the world map on the American disc, at
@@ -2051,6 +2056,15 @@ GPU queue 0x80045df4, CD command wait 0x8003f2d8, CD DMA wait 0x8003f974,
 CdReadSync 0x80041ec8; world 0x800a0eac, 0x800a0f9c, 0x800a3948,
 0x800a4d7c; battle 0x800b3190..0x800b31a0 (exact), 0x800b7f80 (not proven);
 the loader loops are not exact.
+
+B (the world's water uploads), C (the field's texture uploads) and E
+(the world's zero-area polygons) are closed, not to be done (measured
+on lightrec, the world map, host instructions of 300 fields once warm,
+21.9 million a field): everything the DMA writes to the GPU, of which
+the uploads are a part, is 2.0 % and starting the uploads 0.08 %; the
+23 polygons of some 570 are 0.3 % (estimate: their share of the
+polygons' cost without the spans, which they have none of). All three
+are exact in pixels only: the tick's timing would change.
 
 ## 12. Regions
 
@@ -2532,7 +2546,7 @@ Interpolated.
 | Real mode | the field and the NTSC-U world map: logic at 60 at every setting but 90, pictures between at the 120s (13.5, 13.6); the other discs' world maps, the battle, the minigames, 90 and logic faster than the fields not done |
 | Savestates with the GPU thread race | fixed by b7ff2f27; later gates owed |
 | Movie counter plus or minus 1 jitter | gone: a movie-backed field and the opening movie run with the RAM the same at 120 as at Off for 300 fields (10.9) |
-| Code Optimizations for FF7 | the waits (11); B, C, E of 11 not done |
+| Code Optimizations for FF7 | done: the waits (11); B, C, E of 11 closed, under 1 % and not exact in time |
 
 ## 15. History: designs tried and left
 

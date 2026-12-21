@@ -3578,9 +3578,88 @@ static int wait_run(struct core *c, const char *value,
    return 1;
 }
 
+/* The waits for a halfword the vertical blank's callback clears (five
+ * words, no give-up), of the list wait_test took its loop from: the same
+ * program, which sets the word to -1 before each and whose interrupt
+ * handler adds one to it. The loop's delay slot may set $s0, so the
+ * loop's head is loaded again for each wait. */
+static void wait_flags(struct core *c, const char *serial,
+      const char *dynarec, const patch_manager_shared_t *set,
+      const char *value, uint32_t *image, unsigned image_words)
+{
+   static const uint32_t enter[2][4] = {
+      /* sw t0, 16(sp); lw a0, 0(s7); li v1, -1; jr s0 */
+      {0xAFA80010u, 0x8EE40000u, 0x2403FFFFu, 0x02000008u},
+      /* lw s0, 0x800(s4); li v1, -1; sw v1, 0(s7); jr s0 */
+      {0x8E900800u, 0x2403FFFFu, 0xAEE30000u, 0x02000008u}
+   };
+   struct wait_result on, off;
+   unsigned i, j, l, at = 0, waits = 10;
+
+   for (i = 0; i + 4 <= WAIT_TABLE / 4 && !at; i++)
+      if (!memcmp(&image[i], enter[0], sizeof(enter[0])))
+         at = i;
+   check(at != 0, "the program enters a wait where the test looks");
+   if (!at)
+      return;
+   memcpy(&image[at], enter[1], sizeof(enter[1]));
+   for (i = 0; i < WAIT_COUNT; i++)
+   {
+      image[WAIT_WAITS / 4 + 2 * i]     = i < waits;
+      image[WAIT_WAITS / 4 + 2 * i + 1] = i % 3 ? 0x41 : 0x01;
+   }
+   for (l = 0; l < set->num_loops; l++)
+   {
+      const patch_manager_loop_t *loop = &set->loops[l];
+      if (loop->num_words != 5 || (loop->words[1] >> 16) != 0x9442u)
+         continue;
+      image[WAIT_TABLE / 4 + 0] = loop->head;
+      image[WAIT_TABLE / 4 + 1] = loop->num_words;
+      image[WAIT_TABLE / 4 + 2] = (loop->words[0] << 16)
+         + (uint32_t)(int32_t)(int16_t)(loop->words[1] & 0xFFFFu);
+      image[WAIT_TABLE / 4 + 3] = 0x80030000u;
+      for (i = 0; i < loop->num_words; i++)
+         image[WAIT_TABLE / 4 + 4 + i] = loop->words[i];
+      if (!write_bios(image, image_words)
+            || !wait_run(c, NULL, &off) || !wait_run(c, value, &on))
+      {
+         check(0, "the waits for a halfword run");
+         return;
+      }
+      check(off.done && on.done, "the program makes every wait for a"
+            " halfword");
+      for (i = 0; i < waits; i++)
+         for (j = 0; j < 32; j += 4)
+            if (rd32(off.ram, WAIT_LOG + 32 * i + j)
+                  != rd32(on.ram, WAIT_LOG + 32 * i + j))
+            {
+               printf("halfword wait %u, word %u: %08lx with every turn"
+                     " run, %08lx with turns passed\n", i, j / 4,
+                     (unsigned long)rd32(off.ram, WAIT_LOG + 32 * i + j),
+                     (unsigned long)rd32(on.ram, WAIT_LOG + 32 * i + j));
+               check(0, "a wait for a halfword ends at the same time with"
+                     " turns passed");
+            }
+      check(!memcmp(off.ram, on.ram, RAM_SIZE)
+            && off.state_size == on.state_size
+            && !memcmp(off.state, on.state, on.state_size),
+            "memory and savestate are the same after waits for a halfword");
+      check(!off.passed, "no turn is passed with the patch off");
+      check(on.passed > 1000, "the interpreter passes the turns of a wait"
+            " for a halfword with the patch on");
+      printf("wait %s %s, the halfword's at %08lx: %lu turns passed\n",
+            serial, dynarec, (unsigned long)loop->head, on.passed);
+      free(off.ram);
+      free(off.state);
+      free(on.ram);
+      free(on.state);
+   }
+}
+
 static int wait_test(const char *core_path, const char *serial,
       const char *dynarec)
 {
+   const patch_manager_shared_t *set  = NULL;
    const patch_manager_game_t *game = patch_manager_find(serial);
    const patch_manager_loop_t *loop = NULL;
    const patch_manager_patch_t *patch = NULL;
@@ -3617,6 +3696,7 @@ static int wait_test(const char *core_path, const char *serial,
                   && l->words[2] == 0x2442FFFFu && l->words[3] == 0xAFA20010u)
             {
                loop  = l;
+               set   = game->patches[n].shared[j];
                patch = &game->patches[n];
                break;
             }
@@ -3739,6 +3819,10 @@ static int wait_test(const char *core_path, const char *serial,
       free(on.state);
       pm_test_ram_8mb = NULL;
    }
+   /* (Lightrec runs these as ever) */
+   if (!strcmp(dynarec, "disabled"))
+      wait_flags(&c, serial, dynarec, set, patch->values[0].value, image,
+            sizeof(image) / sizeof(image[0]));
    return failures != 0;
 }
 
