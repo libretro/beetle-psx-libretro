@@ -148,16 +148,13 @@ static const patch_manager_patch_t SPYRO(patches)[] = {
       SPYRO(geometry_writes),
       SPYRO(geometry_code), SPYRO_GEOMETRY_CODE,
       SPYRO_WINDING_BUDGET, SPYRO_GEOMETRY_PARAM,
-      REGION(scus94228_old_code, NULL, NULL),
-      REGION(COUNT(scus94228_old_code), 0, 0),
+      NULL, 0,
       COUNT(SPYRO(geometry_code)), 1,
       COUNT(spyro_geometry_values), COUNT(SPYRO(geometry_writes)),
       NULL, 0, 0,
       PATCH_MANAGER_STATE_KEPT | PATCH_MANAGER_PERSPECTIVE_PARAM |
       PATCH_MANAGER_EXACT_WORDS,
-      NULL, 0, NULL, NULL, 0, NULL, 0, {0, 0},
-      REGION(scus94228_gone, NULL, NULL),
-      REGION(COUNT(scus94228_gone), 0, 0)
+      NULL, 0, NULL, NULL, 0, NULL, 0, {0, 0}
    },
    {
       BEETLE_OPT(patch_scus94228_widescreen),
@@ -181,8 +178,7 @@ static const patch_manager_patch_t SPYRO(patches)[] = {
       "speed to at least 180%.",
       spyro_fps_values, SPYRO(fps_writes),
       SPYRO(fps_code), SPYRO_FPS_CODE, SPYRO_FPS_STATE, SPYRO_FPS_STATE,
-      REGION(scus94228_old_fps, NULL, NULL),
-      REGION(COUNT(scus94228_old_fps), 0, 0), COUNT(SPYRO(fps_code)), 10,
+      NULL, 0, COUNT(SPYRO(fps_code)), 10,
       COUNT(spyro_fps_values), COUNT(SPYRO(fps_writes)),
       NULL, 0, 0, PATCH_MANAGER_STOCK_TIME | PATCH_MANAGER_EXACT_WORDS |
       PATCH_MANAGER_STATE_KEPT,

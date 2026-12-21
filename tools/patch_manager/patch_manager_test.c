@@ -796,14 +796,8 @@ static void spyro_widescreen_test(uint8_t *ram, const patch_manager_game_t *game
          "restore a cleared frame hook when only widescreen is on");
    frame(ram);
    check(!written_calls, "the shared hook stays in without rewrites");
-   wr32(ram, 0x8001edd8u, 0x0c204840u);
    wr32(ram, 0x800757b0u, 0x801ab154u);
    wr32(ram, 0x80075780u, 0x801bfbb0u);
-   frame(ram);
-   check(rd32(ram, 0x8001edd8u) == 0x0c205100u
-         && rd32(ram, 0x800757b0u) == 0x801ab154u
-         && rd32(ram, 0x80075780u) == 0x801bfbb0u,
-         "a preview state keeps its pending draw until the next frame");
    wr32(ram, 0x8001edd8u, 0x0c012345u);
    frame(ram);
    check(rd32(ram, 0x8001edd8u) == 0x0c012345u && sites_are(ram, wide, 0)
@@ -985,42 +979,12 @@ static void spyro_fps_test(uint8_t *ram, const patch_manager_game_t *game)
          loops[0].head == 0x8005dd34u && loops[0].num_words == 25,
          "the interpreter recognizes the complete Spyro VSync wait");
 
-   /* A state from the first interpolated version can still be running
-    * in its old patch memory when the three calls are redirected. */
-   wr32(ram, 0x80815000u, 0x3c088007u);
-   wr32(ram, 0x8001227cu, 0x0c205400u);
-   wr32(ram, 0x8001f084u, 0x0c205419u);
-   wr32(ram, 0x8001f11cu, 0x0c205422u);
-   frame(ram);
-   check(sites_are(ram, fps, 1) && fps->code_address >= 0x80816000u &&
-         rd32(ram, 0x80815000u) == 0x3c088007u,
-         "old calls move without overwriting a saved redraw");
-
-   /* A saved redraw can still return to the previous entry stub.
-    * Keep its stack pointer and pending picture until the game flips. */
-   wr32(ram, fps->code_address, 0);
-   wr32(ram, 0x80816000u, 0x3c088007u);
-   wr32(ram, 0x8001227cu, 0x0c205800u);
-   wr32(ram, 0x8001f084u, 0x0c205819u);
-   wr32(ram, 0x8001f11cu, 0x0c205822u);
-   wr32(ram, fps->state_address + 8, 0x801fff00u);
-   wr32(ram, fps->state_address + 28, 1);
-   frame(ram);
-   check(sites_are(ram, fps, 1) && fps->code_address >= 0x80817000u &&
-         rd32(ram, 0x80816000u) == 0x3c088007u &&
-         rd32(ram, fps->code_address) == fps->code[0] &&
-         rd32(ram, fps->state_address + 8) == 0x801fff00u &&
-         rd32(ram, fps->state_address + 28) == 1,
-         "upgrading Spyro preserves the old code and pending picture");
-   /* The previous release has all three current hooks, but the
-    * original timeout. Upgrading must not clear a pending picture. */
    wr32(ram, 0x8005dc74u, 0x24050001u);
    patch_manager_select(3, "enabled");
    patch_manager_select(2, "120");
    frame(ram);
-   check(rd32(ram, 0x8005dc74u) == 0x24050010u &&
-         rd32(ram, fps->state_address + 28) == 1,
-         "the new VSync timeout preserves a previous release's picture");
+   check(rd32(ram, 0x8005dc74u) == 0x24050010u,
+         "120 lengthens the VSync timeout");
    check(rd32(ram, fps->param_address) == 4
          && patch_manager_stock_time(59.826, &presents, &fields)
          && presents == 2 && fields == 1 && patch_manager_cpu_percent() == 180,
@@ -1032,6 +996,7 @@ static void spyro_fps_test(uint8_t *ram, const patch_manager_game_t *game)
    /* A restored extra draw has yet to return through the sync call.
     * Disabling the next draw cannot change the current return path. */
    wr32(ram, fps->state_address + 4, 1);
+   wr32(ram, fps->state_address + 8, 0x801fff00u);
    frame(ram);
    check(rd32(ram, 0x8001f084u) == fps->writes[1].value &&
          rd32(ram, 0x8001227cu) == fps->writes[0].original &&
@@ -1087,12 +1052,6 @@ static void spyro_geometry_test(uint8_t *ram, const patch_manager_game_t *game)
    check(!written_calls && rd32(ram, 0x80025b68u) == 0x20210310u,
          "geometry waits for the exact terrain instructions");
    wr32(ram, 0x80025b68u, 0x20210100u);
-   patch_manager_select(0, "internal");
-   check(patch_manager_geometry() == PATCH_MANAGER_GEOMETRY_TRACKED,
-         "the Internal preview selects the complete patch");
-   patch_manager_select(0, "pgxp");
-   check(patch_manager_geometry() == PATCH_MANAGER_GEOMETRY_TRACKED,
-         "the PGXP preview selects the complete patch");
    patch_manager_select(0, "unknown");
    check(!patch_manager_geometry(), "an unknown value is off");
    patch_manager_select(0, "enabled");
@@ -1118,27 +1077,6 @@ static void spyro_geometry_test(uint8_t *ram, const patch_manager_game_t *game)
    frame(ram);
    check(sites_are(ram, p, 1) && (rd32(ram, 0x80051634u) >> 26) == 2,
          "restore portal ordering alongside the sky clipper");
-
-   /* A save can be executing the previous frame or split hook. */
-   wr32(ram, 0x80812400u, 0x3c088006u);
-   wr32(ram, 0x8001edd8u, 0x0c204900u);
-   wr32(ram, 0x80026d34u, 0x08204915u);
-   wr32(ram, 0x8004ff2cu, 0x02649820u);
-   frame(ram);
-   check(sites_are(ram, p, 1) && rd32(ram, 0x8001edd8u) == 0x0c205100u
-         && rd32(ram, 0x80812400u) == 0x3c088006u
-         && (rd32(ram, 0x8004ff2cu) >> 26) == 2,
-         "update the portal and old hooks without overwriting a saved frame");
-
-   wr32(ram, 0x80812800u, 0x3c088007u);
-   wr32(ram, 0x8001edd8u, 0x0c204a00u);
-   wr32(ram, 0x8004ff2cu, 0x08204ae8u);
-   wr32(ram, 0x8004fe4cu, 0x000319c0u);
-   wr32(ram, 0x8004fe50u, 0x20630040u);
-   frame(ram);
-   check(sites_are(ram, p, 1) && rd32(ram, 0x8001edd8u) == 0x0c205100u
-         && rd32(ram, 0x80812800u) == 0x3c088007u,
-         "restore the solid-only portal version without losing an active draw");
 
    wr32(ram, p->state_address, 2);
    wr32(ram, 0x800757b0u, start);

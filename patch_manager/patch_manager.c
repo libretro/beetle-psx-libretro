@@ -2400,7 +2400,7 @@ BURNING_ROAD_PATCHES(jp, JP)
 /* ---------------------------------------------------------------------- */
 
 /* Spyro the Dragon. The US, PAL and Japanese discs share the patch
- * options and guest code sources. Only the US disc has preview saves. */
+ * options and guest code sources. */
 #include "scus94228/regions.h"
 #include "scus94228/geometry_code.h"
 #include "scus94228/widescreen_code.h"
@@ -2415,23 +2415,9 @@ typedef struct
    patch_manager_crop_t crop;
 } spyro_layout_t;
 
-static const uint32_t scus94228_old_code[] = {
-   0x80810000u, 0x80811000u, 0x80812000u, 0x80812100u, 0x80812200u,
-   0x80812400u, 0x80812800u, 0x80813400u
-};
-
-static const patch_manager_write_t scus94228_gone[] = {
-   /* The stepping-stone preview branched here into its own code. */
-   {0x800200f4u, 0, 0x05c0000eu}
-};
-
 static const patch_manager_write_t scus94228_old_camera[] = {
    {0x8001EDDCu, 0x241B0C00u, 0x00000000u},
    {0x80033C90u, 0xA7BB0010u, 0xA7B10010u}
-};
-
-static const uint32_t scus94228_old_fps[] = {
-   0x80815000u, 0x80816000u, 0x80817000u
 };
 
 static const patch_manager_value_t spyro_geometry_values[] = {
@@ -3023,10 +3009,6 @@ void patch_manager_select(unsigned patch, const char *value)
    if (value && (!(p->flags & PATCH_MANAGER_EXPANSION_RAM)
          || pm_ram_size >= 0x800000u))
    {
-      /* Accept either preview setting when supplied by the frontend. */
-      if (pm_spyro == &spyro_us_layout && p->values == spyro_geometry_values &&
-            (!strcmp(value, "internal") || !strcmp(value, "pgxp")))
-         value = "enabled";
       values = patch_manager_values(p, &n);
       for (i = 0; i < n; i++)
          if (!strcmp(values[i].value, value))
