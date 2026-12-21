@@ -301,6 +301,7 @@ mednafen/psx/gpu.c: FBRW_H
 mednafen/psx/gpu.c: FBRW_W
 mednafen/psx/gpu.c: FBRW_X
 mednafen/psx/gpu.c: FBRW_Y
+mednafen/psx/gpu.c: FIFO_patch
 mednafen/psx/gpu.c: GPUClockCounter
 mednafen/psx/gpu.c: HorizEnd
 mednafen/psx/gpu.c: HorizStart
