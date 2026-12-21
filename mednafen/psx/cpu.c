@@ -258,6 +258,7 @@ static struct
    /* The libetc VSync loop Lightrec may batch, found once per list */
    const patch_manager_loop_t *vsync;
    uint32_t      vsync_count; /* the vertical blank counter's address */
+   uint32_t      vsync_test;  /* where its test of the counter begins */
    unsigned      phase;       /* 0 none, 1..3 turns watched, 4 known */
    unsigned      n;           /* instructions in the turn so far */
    unsigned      n_ref;
@@ -1636,16 +1637,24 @@ static uint32_t NO_INLINE CPU_Exception(uint32_t code, uint32_t PC, const uint32
 
 /* libetc VSync: a countdown in the stack frame, then a signed test of
  * the vertical blank counter. The listed words are constant, so their
- * shape is checked once here rather than on every dynarec return. */
-static bool poll_is_vsync(const patch_manager_loop_t *loop)
+ * shape is checked once here rather than on every dynarec return. The
+ * test is the 20th word in most libraries; one earlier (RR30's) loads
+ * printf's string in its jal's delay slot, and the test is the 19th.
+ * Returns the test's word, or 0 for no such loop. */
+static unsigned poll_vsync_test(const patch_manager_loop_t *loop)
 {
    const uint32_t *w = loop->words;
-   return loop->num_words == 25
-      && w[0] == 0x8FA20010u && !w[1] && w[2] == 0x2442FFFFu
+   unsigned k;
+   if (loop->num_words < 24 || loop->num_words > 25)
+      return 0;
+   k = loop->num_words - 6;
+   return w[0] == 0x8FA20010u && !w[1] && w[2] == 0x2442FFFFu
       && w[3] == 0xAFA20010u && w[4] == w[0] && !w[5]
-      && w[6] == 0x1443000Cu && !w[7] && w[19] >> 16 == 0x3C02u
-      && w[20] >> 16 == 0x8C42u && !w[21] && w[22] == 0x0044102Au
-      && w[23] == 0x1440FFE8u && !w[24];
+      && w[6] == (0x14430000u | (k - 7)) && !w[7]
+      && w[k] >> 16 == 0x3C02u && w[k + 1] >> 16 == 0x8C42u
+      && !w[k + 2] && w[k + 3] == 0x0044102Au
+      && w[k + 4] == (0x14400000u | ((0x10000u - (k + 5)) & 0xFFFFu))
+      && !w[k + 5] ? k : 0;
 }
 
 void CPU_SetPollLoops(const patch_manager_loop_t *loops, unsigned num)
@@ -1658,17 +1667,20 @@ void CPU_SetPollLoops(const patch_manager_loop_t *loops, unsigned num)
    cpu_poll.span  = 0;
    cpu_poll.vsync = NULL;
    cpu_poll.vsync_count = 0;
+   cpu_poll.vsync_test  = 0;
    {
       uint32_t last = 0;
       unsigned i;
 
       for (i = 0; i < cpu_poll.num; i++)
       {
-         if (!cpu_poll.vsync && poll_is_vsync(&loops[i]))
+         unsigned k = cpu_poll.vsync ? 0 : poll_vsync_test(&loops[i]);
+         if (k)
          {
             cpu_poll.vsync       = &loops[i];
-            cpu_poll.vsync_count = (loops[i].words[19] << 16)
-               + (uint32_t)(int32_t)(int16_t)loops[i].words[20];
+            cpu_poll.vsync_test  = loops[i].head + 4 * k;
+            cpu_poll.vsync_count = (loops[i].words[k] << 16)
+               + (uint32_t)(int32_t)(int16_t)loops[i].words[k + 1];
          }
          if (!i || loops[i].head < cpu_poll.first)
             cpu_poll.first = loops[i].head;
@@ -2991,7 +3003,7 @@ static struct lightrec_mem_map_ops pgxp_nonhw_regs_ops = {
 	.swu = pgxp_nonhw_write_word_unsigned,
 };
 
-/* Lightrec batches only the listed libetc VSync loop (poll_is_vsync).
+/* Lightrec batches only the listed libetc VSync loop (poll_vsync_test).
  * The interpreter can discover other loops one instruction at a time.
  * Here we must know the entire path before skipping a compiled turn. */
 static int32_t lightrec_poll_vsync(uint32_t pc, int32_t timestamp)

@@ -357,7 +357,7 @@ static int32_t LR_NAME(lightrec_plugin_execute)(PS_CPU *self, int32_t timestamp)
 
 #if LR_FREE
       if (MDFN_UNLIKELY(cpu_poll.vsync != NULL)
-            && (PC == cpu_poll.vsync->head || PC == cpu_poll.vsync->head + 19 * 4)
+            && (PC == cpu_poll.vsync->head || PC == cpu_poll.vsync_test)
             && !Halted)
          timestamp = lightrec_poll_vsync(PC, timestamp);
 #endif
