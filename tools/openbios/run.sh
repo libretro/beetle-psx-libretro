@@ -34,6 +34,15 @@ sum="$(sha256sum deps/openbios/openbios.bin | cut -d' ' -f1)"
 grep -q "$sum" deps/openbios/README.md \
    || { echo "FAIL README.md does not give openbios.bin's SHA-256 ($sum)"; exit 1; }
 echo "ok   openbios image: header and README match ($sum)"
+
+# Undoing drain_dma.s's patch gives the upstream image back
+cp deps/openbios/openbios.bin "$WORK/upstream.bin"
+dd if=/dev/zero of="$WORK/upstream.bin" bs=1 seek=393216 count=48 conv=notrunc 2>/dev/null
+printf '\132\014\360\017' | dd of="$WORK/upstream.bin" bs=1 seek=32516 conv=notrunc 2>/dev/null
+up="$(sha256sum "$WORK/upstream.bin" | cut -d' ' -f1)"
+grep -q "Upstream \`openbios.bin\` SHA-256: \`$up\`" deps/openbios/README.md \
+   || { echo "FAIL openbios image: undoing the drain_dma.s patch gives $up, not the upstream image"; exit 1; }
+echo "ok   openbios image: the drain_dma.s patch is the only change from upstream"
 rm -f "$WORK"/*
 
 [ -f "$CORE" ] || { echo "no core at $CORE - build it first (make)"; exit 2; }

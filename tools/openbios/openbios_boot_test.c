@@ -141,8 +141,14 @@ static void dir_record(uint8_t *d, const char *name, unsigned name_len,
 }
 
 
-/* The probe: magic at 0x80100000, then count at 0x80100004 forever */
+/* The probe: GPU_cw(0) first, as a game's graphics setup does, then
+ * magic at 0x80100000 and a count at 0x80100004 forever. GPU_cw waits
+ * for the GPU DMA channel: a transfer the boot left pending stops it. */
 static const uint32_t probe_code[] = {
+   0x00002025u,   /* move  a0,zero */
+   0x240A00A0u,   /* li    t2,0xA0 */
+   0x0140F809u,   /* jalr  t2 */
+   0x24090049u,   /* li    t1,0x49 (GPU_cw) */
    0x3C088010u,   /* lui   t0,0x8010 */
    0x3C090B10u,   /* lui   t1,0x0B10 */
    0x35295C00u,   /* ori   t1,t1,0x5C00 */

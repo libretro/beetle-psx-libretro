@@ -1,6 +1,6 @@
 # OpenBIOS
 
-`openbios.bin` is the unchanged standard BIOS image shipped in PCSX-Redux
+`openbios.bin` is the standard BIOS image shipped in PCSX-Redux
 Windows x64 development build **30495.20261107.24**, published on 2026-11-07.
 The package and source revisions are recorded below.
 
@@ -8,7 +8,18 @@ The package and source revisions are recorded below.
 - [Exact package](https://distrib.app/storage/assets/d72/365/553/34322f517473127d239bc174f5b3ebe45049773e10471a36c77b457/pcsx-redux-nightly-30495.20261107.24-x64.zip)
 - PCSX-Redux source: `bb359c5149280bce32b2aa379bb0204a1d5e676a`
 - OpenBIOS/Nugget source pinned by that build: `8a116567ad5202c53161266eaa2b9cc80460c689`
-- `openbios.bin` SHA-256: `3b8bbf9bc67dfcb503116df0e56be977b8ae3d1ab2dc9dc31dcf59c175436a71`
+- Upstream `openbios.bin` SHA-256: `3b8bbf9bc67dfcb503116df0e56be977b8ae3d1ab2dc9dc31dcf59c175436a71`
+
+`openbios.bin` here is that image with one patch, `drain_dma.s`: the
+boot sequence waits for the shell's last GPU DMA transfer before
+`initCDRom` disables the GPU channel in DPCR. Without it the transfer
+stays pending and a game's first `GPU_cw` waits until it times out (a
+black screen with Skip BIOS off, e.g. Spyro the Dragon). The patch is
+48 bytes of the image's zero padding at `0x60000` and the call at
+`0x7f04` (`jal 0xbfc03168` becomes `jal 0xbfc60000`); undoing those two
+gives the upstream image back (`tools/openbios/run.sh` checks this).
+
+- Patched `openbios.bin` SHA-256: `2898807d94c40386625943ac5d125b33c1420f9248cb232479cd3418c6dd8833`
 
 `openbios.bin.h` is the image as one zstd frame (`tools/openbios/pack.c`),
 which the core decodes straight into the BIOS ROM. Regenerate it after
