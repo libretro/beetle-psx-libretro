@@ -97,5 +97,30 @@ composite|frame||${P}_video_cable=composite
 pgxp|frame||${P}_internal_resolution=2x;${P}_pgxp_mode=memory only
 vram|frame|VK_LAYER_KHRONOS_validation|${P}_display_vram=enabled
 LANES
+# Pipelines: a session lists the pipelines it drew with and stores them
+# compiled (rhi_d3d12_cache_*); the next one makes them before its first
+# frame. So a second session of the same content adds none - it rewrites
+# the file only when one was added - and draws the same picture.
+mkdir -p "$T/save_p"
+for run in 1 2; do
+   (cd "$T" && D3D12HOST_VARS="$BASE;${P}_internal_resolution=2x" D3D12HOST_SYSTEM_DIR=sys \
+      D3D12HOST_SAVE_DIR=save_p xvfb-run -a "$CACHE/wine.sh" ./d3d12host.exe \
+      mednafen_psx_hw_libretro.dll semi.exe "$FRAMES" "d3d_pipelines$run" > "d3d_pipelines$run.log" 2>&1) ||
+      { echo "pipelines: session $run failed"; fail=1; }
+done
+f="$T/save_p/Beetle PSX HW/d3d12_pipelines.bin"
+if ! grep -q "\[D3D12 pipelines\]" "$T/d3d_pipelines1.log" || [ ! -s "$f" ]; then
+   echo "pipelines: the first session wrote no pipelines file"
+   fail=1
+elif grep -q "\[D3D12 pipelines\]" "$T/d3d_pipelines2.log"; then
+   echo "pipelines: the second session made pipelines the first had not listed"
+   fail=1
+elif ! cmp -s "$T/d3d_pipelines1/$last" "$T/d3d_pipelines2/$last" ||
+      ! cmp -s "$T/d3d_pipelines2/$last" "$T/d3d_semi2x/$last"; then
+   echo "pipelines: a session drawing from listed pipelines draws another picture"
+   fail=1
+else
+   echo "pipelines: $(grep -o "[0-9]* listed, [0-9]* bytes" "$T/d3d_pipelines1.log" | tail -1) compiled; the second session added none"
+fi
 [ "$fail" = 0 ] || exit 1
 echo "d3d12host: the D3D12 renderer matches the Vulkan renderer"

@@ -16,8 +16,14 @@ built-in OpenBIOS did too, into gameplay. Nothing has run on Windows or
 on a GPU.
 
 Known gaps, to close before it is a default:
-- pipelines are built at a draw's first use (AGENTS.md wants them built
-  ahead; a pipeline library file is the plan);
+- pipelines: a session lists the graphics pipelines it drew with and
+  stores them, and the compute ones, compiled in the driver's pipeline
+  library; both are in one file, `<save>/Beetle PSX HW/
+  d3d12_pipelines.bin`, and the next session makes them all before its
+  first frame (`rhi_d3d12_cache_*`). Still open: a pipeline no session
+  has drawn with yet is compiled at its first draw, and the listed ones
+  are made on the render thread while the content loads, where the
+  Vulkan layer has a worker build them;
 - per-frame upload memory and descriptor space are fixed sizes that log
   and wrap when exhausted, and objects are malloc'ed as the renderer asks
   for them (check with `tools/allocwatch`);

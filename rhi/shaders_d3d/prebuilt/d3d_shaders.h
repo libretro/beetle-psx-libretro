@@ -5,6 +5,7 @@
 #define RHI_D3D_NUM_SHADERS 92
 #define RHI_D3D_DXBC_PACK_BYTES 4075512u
 #define RHI_D3D_DXIL_PACK_BYTES 2425916u
+#define RHI_D3D_DXIL_PACK_HASH 0xb482b165e91b5884ull
 
 enum rhi_d3d_shader_id
 {

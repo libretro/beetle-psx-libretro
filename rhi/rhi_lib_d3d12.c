@@ -82,16 +82,64 @@ typedef struct rhi_d3d12_program
 {
    Program base;
    int d3d_vs, d3d_ps, d3d_cs;      /* rhi_d3d_shader_id, -1: none */
+   uint32_t d3d_pair;               /* rhi_d3d_dxil_pairs row (graphics) */
+   struct rhi_d3d12_program *d3d_next_program;   /* all of them, for the close */
    const uint8_t *d3d_code[2];
    size_t d3d_code_size[2];
    ID3D12PipelineState *d3d_compute_pso;
 } rhi_d3d12_program;
+
+/* ID3D12PipelineLibrary, declared here: toolchain headers older than
+ * the interface (mingw-w64's, for one) do not have it. The methods in
+ * the interface's order, after those of IUnknown, ID3D12Object and
+ * ID3D12DeviceChild. */
+typedef struct rhi_d3d12_library rhi_d3d12_library;
+typedef struct rhi_d3d12_library_vtbl
+{
+   HRESULT (STDMETHODCALLTYPE *QueryInterface)(rhi_d3d12_library *, REFIID, void **);
+   ULONG (STDMETHODCALLTYPE *AddRef)(rhi_d3d12_library *);
+   ULONG (STDMETHODCALLTYPE *Release)(rhi_d3d12_library *);
+   HRESULT (STDMETHODCALLTYPE *GetPrivateData)(rhi_d3d12_library *, REFGUID, UINT *, void *);
+   HRESULT (STDMETHODCALLTYPE *SetPrivateData)(rhi_d3d12_library *, REFGUID, UINT, const void *);
+   HRESULT (STDMETHODCALLTYPE *SetPrivateDataInterface)(rhi_d3d12_library *, REFGUID, const IUnknown *);
+   HRESULT (STDMETHODCALLTYPE *SetName)(rhi_d3d12_library *, LPCWSTR);
+   HRESULT (STDMETHODCALLTYPE *GetDevice)(rhi_d3d12_library *, REFIID, void **);
+   HRESULT (STDMETHODCALLTYPE *StorePipeline)(rhi_d3d12_library *, LPCWSTR, ID3D12PipelineState *);
+   HRESULT (STDMETHODCALLTYPE *LoadGraphicsPipeline)(rhi_d3d12_library *, LPCWSTR,
+         const D3D12_GRAPHICS_PIPELINE_STATE_DESC *, REFIID, void **);
+   HRESULT (STDMETHODCALLTYPE *LoadComputePipeline)(rhi_d3d12_library *, LPCWSTR,
+         const D3D12_COMPUTE_PIPELINE_STATE_DESC *, REFIID, void **);
+   SIZE_T (STDMETHODCALLTYPE *GetSerializedSize)(rhi_d3d12_library *);
+   HRESULT (STDMETHODCALLTYPE *Serialize)(rhi_d3d12_library *, void *, SIZE_T);
+} rhi_d3d12_library_vtbl;
+struct rhi_d3d12_library { const rhi_d3d12_library_vtbl *lpVtbl; };
+
+static const GUID rhi_d3d12_iid_library =
+   { 0xc64226a8, 0x9201, 0x46af, { 0xb4, 0xcc, 0x53, 0xfb, 0x9f, 0xf7, 0x41, 0x4f } };
+static const GUID rhi_d3d12_iid_device1 =
+   { 0x77acce80, 0x638e, 0x4e65, { 0x88, 0x95, 0xc1, 0xf2, 0x33, 0x86, 0x86, 0x3e } };
 
 typedef struct rhi_d3d12_pso
 {
    uint64_t d3d_key;
    ID3D12PipelineState *d3d_state;
 } rhi_d3d12_pso;
+
+/* What a graphics pipeline is made from, and nothing of the driver: the
+ * records of the pipelines a session drew with are kept on disk and the
+ * pipelines made again from them before the next session's first frame
+ * (rhi_d3d12_cache_*). Words only, so that the file is the array. */
+typedef struct rhi_d3d12_recipe
+{
+   uint32_t d3d_key[2];                               /* its hash, low word first */
+   uint32_t d3d_pair;                                 /* rhi_d3d_dxil_pairs row */
+   uint32_t d3d_words[4];                             /* PipelineState */
+   uint32_t d3d_formats[VULKAN_NUM_ATTACHMENTS + 1];  /* DXGI; the last is depth */
+   uint32_t d3d_num_color;
+   uint32_t d3d_samples;
+   uint32_t d3d_instanced;                            /* a bit per attribute */
+   uint32_t d3d_attr[VULKAN_NUM_VERTEX_ATTRIBS][3];   /* binding, VkFormat, offset */
+} rhi_d3d12_recipe;
 
 typedef struct rhi_d3d12_heap
 {
@@ -133,6 +181,16 @@ static struct
    CommandBuffer d3d_cmds[RHI_D3D12_LISTS];
    uint8_t d3d_list_busy[RHI_D3D12_LISTS];
    rhi_d3d12_pso d3d_psos[RHI_D3D12_PSO_SLOTS];
+   rhi_d3d12_recipe d3d_recipes[RHI_D3D12_PSO_SLOTS];   /* of the same slot */
+   /* The pipelines' file: the records read from it that are still to be
+    * built, the driver's library of compiled pipelines, and the bytes the
+    * library was made from (which it reads for as long as it lives). */
+   rhi_d3d12_library *d3d_library;
+   void *d3d_cache_file;
+   const rhi_d3d12_recipe *d3d_cache_recipes;
+   unsigned d3d_cache_count;
+   int d3d_cache_dirty;
+   struct rhi_d3d12_program *d3d_programs;
    uint64_t d3d_sampler_keys[RHI_D3D12_SAMPLER_TABLES];
    unsigned d3d_num_sampler_tables;
    uint8_t *d3d_dxil;
@@ -1124,6 +1182,8 @@ static int rhi_d3d12_module(const uint32_t *code)
    return -1;
 }
 
+static void rhi_d3d12_build_compute_pso(rhi_d3d12_program *p);
+
 static Program *device_request_program_graphics_code(Device *self,
       const uint32_t *vertex_data, size_t vertex_size, const ShaderModuleInfo *vertex_info,
       const uint32_t *fragment_data, size_t fragment_size, const ShaderModuleInfo *fragment_info)
@@ -1140,10 +1200,13 @@ static Program *device_request_program_graphics_code(Device *self,
    for (i = 0; i < RHI_D3D_NUM_PAIRS; i++)
       if ((int)rhi_d3d_dxil_pairs[i][0] == p->d3d_vs && (int)rhi_d3d_dxil_pairs[i][1] == p->d3d_ps)
       {
+         p->d3d_pair = i;
          p->d3d_code[0] = rhi_d3d12.d3d_dxil + rhi_d3d_dxil_pairs[i][2];
          p->d3d_code_size[0] = rhi_d3d_dxil_pairs[i][3];
          p->d3d_code[1] = rhi_d3d12.d3d_dxil + rhi_d3d_dxil_pairs[i][4];
          p->d3d_code_size[1] = rhi_d3d_dxil_pairs[i][5];
+         p->d3d_next_program = rhi_d3d12.d3d_programs;
+         rhi_d3d12.d3d_programs = p;
          return &p->base;
       }
    LOGE("[D3D12] no DXIL for the program of modules %d and %d\n", p->d3d_vs, p->d3d_ps);
@@ -1169,6 +1232,9 @@ static Program *device_request_program_compute_code(Device *self,
    }
    p->d3d_code[0] = rhi_d3d12.d3d_dxil + rhi_d3d_dxil_blobs[p->d3d_cs][0];
    p->d3d_code_size[0] = rhi_d3d_dxil_blobs[p->d3d_cs][1];
+   rhi_d3d12_build_compute_pso(p);
+   p->d3d_next_program = rhi_d3d12.d3d_programs;
+   rhi_d3d12.d3d_programs = p;
    return &p->base;
 }
 
@@ -1396,47 +1462,34 @@ static uint64_t rhi_d3d12_hash(uint64_t h, const void *data, size_t n)
    return h;
 }
 
-static ID3D12PipelineState *rhi_d3d12_graphics_pso(CommandBuffer *cb)
+/* A pipeline's name in the driver's library: its key in hex, or 'c' and
+ * the module for a compute one. */
+static void rhi_d3d12_pso_name(WCHAR *name, WCHAR lead, uint64_t key)
 {
-   rhi_d3d12_program *p = (rhi_d3d12_program *)cb->current_program;
-   const struct rhi_d3d_shader_info *vi = &rhi_d3d_shader_infos[p->d3d_vs];
-   const State *st = &cb->static_state.state;
+   static const char hex[] = "0123456789abcdef";
+   unsigned i;
+   name[0] = lead;
+   for (i = 0; i < 16; i++)
+      name[1 + i] = (WCHAR)hex[(unsigned)(key >> (60 - 4 * i)) & 15];
+   name[17] = 0;
+}
+
+/* The pipeline of a record: out of the library when the driver has it
+ * compiled there, compiled and put there otherwise. */
+static ID3D12PipelineState *rhi_d3d12_build_pso(const rhi_d3d12_recipe *r)
+{
+   const uint32_t *pair = rhi_d3d_dxil_pairs[r->d3d_pair];
+   const struct rhi_d3d_shader_info *vi = &rhi_d3d_shader_infos[pair[0]];
    D3D12_GRAPHICS_PIPELINE_STATE_DESC d;
    D3D12_INPUT_ELEMENT_DESC el[VULKAN_NUM_VERTEX_ATTRIBS];
-   DXGI_FORMAT formats[VULKAN_NUM_ATTACHMENTS + 1];
-   uint64_t key = 0xcbf29ce484222325ull;
-   unsigned i, n = 0, slot, topo;
-   rhi_d3d12_pso *e;
+   ID3D12PipelineState *pso = NULL;
+   PipelineState ps;
+   const State *st = &ps.state;
+   WCHAR name[18];
+   unsigned i, n = 0, topo;
 
-   memset(formats, 0, sizeof(formats));
-   for (i = 0; i < RHI_D3D12_CS(cb)->d3d_num_color; i++)
-      formats[i] = rhi_d3d12_format(RHI_D3D12_CS(cb)->d3d_color[i]->info.format);
-   if (RHI_D3D12_CS(cb)->d3d_depth)
-      formats[VULKAN_NUM_ATTACHMENTS] = rhi_d3d12_format(RHI_D3D12_CS(cb)->d3d_depth->info.format);
-   key = rhi_d3d12_hash(key, &p, sizeof(p));
-   key = rhi_d3d12_hash(key, cb->static_state.words, sizeof(cb->static_state.words));
-   key = rhi_d3d12_hash(key, formats, sizeof(formats));
-   key = rhi_d3d12_hash(key, &RHI_D3D12_CS(cb)->d3d_samples, sizeof(unsigned));
-   for (i = 0; i < VULKAN_NUM_VERTEX_ATTRIBS; i++)
-      if (vi->input_mask & (1u << i))
-      {
-         key = rhi_d3d12_hash(key, &cb->attribs[i], sizeof(cb->attribs[i]));
-         key = rhi_d3d12_hash(key, &cb->vbo.input_rates[cb->attribs[i].binding], sizeof(VkVertexInputRate));
-      }
-   if (!key)
-      key = 1;
-   slot = (unsigned)(key % RHI_D3D12_PSO_SLOTS);
-   for (i = 0; i < RHI_D3D12_PSO_SLOTS; i++)
-   {
-      e = &rhi_d3d12.d3d_psos[(slot + i) % RHI_D3D12_PSO_SLOTS];
-      if (e->d3d_key == key)
-         return e->d3d_state;
-      if (!e->d3d_key)
-         break;
-   }
-   if (i == RHI_D3D12_PSO_SLOTS)
-      return NULL;
-
+   memset(&ps, 0, sizeof(ps));
+   memcpy(ps.words, r->d3d_words, sizeof(r->d3d_words));
    memset(&d, 0, sizeof(d));
    memset(el, 0, sizeof(el));
    for (i = 0; i < VULKAN_NUM_VERTEX_ATTRIBS; i++)
@@ -1444,10 +1497,10 @@ static ID3D12PipelineState *rhi_d3d12_graphics_pso(CommandBuffer *cb)
       {
          el[n].SemanticName = "TEXCOORD";
          el[n].SemanticIndex = i;
-         el[n].Format = rhi_d3d12_format(cb->attribs[i].format);
-         el[n].InputSlot = cb->attribs[i].binding;
-         el[n].AlignedByteOffset = cb->attribs[i].offset;
-         if (cb->vbo.input_rates[cb->attribs[i].binding] == VK_VERTEX_INPUT_RATE_INSTANCE)
+         el[n].Format = rhi_d3d12_format((VkFormat)r->d3d_attr[i][1]);
+         el[n].InputSlot = r->d3d_attr[i][0];
+         el[n].AlignedByteOffset = r->d3d_attr[i][2];
+         if (r->d3d_instanced & (1u << i))
          {
             el[n].InputSlotClass = D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA;
             el[n].InstanceDataStepRate = 1;
@@ -1455,10 +1508,10 @@ static ID3D12PipelineState *rhi_d3d12_graphics_pso(CommandBuffer *cb)
          n++;
       }
    d.pRootSignature = rhi_d3d12.d3d_root;
-   d.VS.pShaderBytecode = p->d3d_code[0];
-   d.VS.BytecodeLength = p->d3d_code_size[0];
-   d.PS.pShaderBytecode = p->d3d_code[1];
-   d.PS.BytecodeLength = p->d3d_code_size[1];
+   d.VS.pShaderBytecode = rhi_d3d12.d3d_dxil + pair[2];
+   d.VS.BytecodeLength = pair[3];
+   d.PS.pShaderBytecode = rhi_d3d12.d3d_dxil + pair[4];
+   d.PS.BytecodeLength = pair[5];
    d.InputLayout.pInputElementDescs = el;
    d.InputLayout.NumElements = n;
    d.SampleMask = 0xffffffffu;
@@ -1480,54 +1533,321 @@ static ID3D12PipelineState *rhi_d3d12_graphics_pso(CommandBuffer *cb)
       : st->cull_mode == VK_CULL_MODE_FRONT_BIT ? D3D12_CULL_MODE_FRONT : D3D12_CULL_MODE_NONE;
    d.RasterizerState.FrontCounterClockwise = TRUE;
    d.RasterizerState.DepthClipEnable = TRUE;
-   d.RasterizerState.MultisampleEnable = RHI_D3D12_CS(cb)->d3d_samples > 1;
-   if (RHI_D3D12_CS(cb)->d3d_depth)
+   d.RasterizerState.MultisampleEnable = r->d3d_samples > 1;
+   if (r->d3d_formats[VULKAN_NUM_ATTACHMENTS])
    {
       d.DepthStencilState.DepthEnable = st->depth_test || st->depth_write;
       d.DepthStencilState.DepthWriteMask = st->depth_write ? D3D12_DEPTH_WRITE_MASK_ALL
          : D3D12_DEPTH_WRITE_MASK_ZERO;
       d.DepthStencilState.DepthFunc = st->depth_test
          ? (D3D12_COMPARISON_FUNC)(st->depth_compare + 1) : D3D12_COMPARISON_FUNC_ALWAYS;
-      d.DSVFormat = formats[VULKAN_NUM_ATTACHMENTS];
+      d.DSVFormat = (DXGI_FORMAT)r->d3d_formats[VULKAN_NUM_ATTACHMENTS];
    }
    topo = st->topology;
    d.PrimitiveTopologyType = topo == VK_PRIMITIVE_TOPOLOGY_POINT_LIST
       ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT
       : (topo == VK_PRIMITIVE_TOPOLOGY_LINE_LIST || topo == VK_PRIMITIVE_TOPOLOGY_LINE_STRIP)
       ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-   d.NumRenderTargets = RHI_D3D12_CS(cb)->d3d_num_color;
+   d.NumRenderTargets = r->d3d_num_color;
    for (i = 0; i < d.NumRenderTargets; i++)
-      d.RTVFormats[i] = formats[i];
-   d.SampleDesc.Count = RHI_D3D12_CS(cb)->d3d_samples ? RHI_D3D12_CS(cb)->d3d_samples : 1;
-   e->d3d_key = key;
+      d.RTVFormats[i] = (DXGI_FORMAT)r->d3d_formats[i];
+   d.SampleDesc.Count = r->d3d_samples ? r->d3d_samples : 1;
+
+   rhi_d3d12_pso_name(name, 'g', ((uint64_t)r->d3d_key[1] << 32) | r->d3d_key[0]);
+   if (rhi_d3d12.d3d_library && SUCCEEDED(rhi_d3d12.d3d_library->lpVtbl->LoadGraphicsPipeline(
+               rhi_d3d12.d3d_library, name, &d, &IID_ID3D12PipelineState, (void **)&pso)) && pso)
+      return pso;
+   pso = NULL;
    if (FAILED(ID3D12Device_CreateGraphicsPipelineState(rhi_d3d12.d3d_device, &d,
-               &IID_ID3D12PipelineState, (void **)&e->d3d_state)))
+               &IID_ID3D12PipelineState, (void **)&pso)) || !pso)
    {
-      LOGE("[D3D12] graphics pipeline failed (modules %d, %d)\n", p->d3d_vs, p->d3d_ps);
-      e->d3d_state = NULL;
+      LOGE("[D3D12] graphics pipeline failed (modules %u, %u)\n", (unsigned)pair[0], (unsigned)pair[1]);
+      return NULL;
    }
+   if (rhi_d3d12.d3d_library && SUCCEEDED(rhi_d3d12.d3d_library->lpVtbl->StorePipeline(
+               rhi_d3d12.d3d_library, name, pso)))
+      rhi_d3d12.d3d_cache_dirty = 1;
+   return pso;
+}
+
+/* The table's slot for a key: the one that has it, or the free one it
+ * goes in; NULL when the table is full. */
+static rhi_d3d12_pso *rhi_d3d12_pso_slot(uint64_t key)
+{
+   unsigned slot = (unsigned)(key % RHI_D3D12_PSO_SLOTS), i;
+   for (i = 0; i < RHI_D3D12_PSO_SLOTS; i++)
+   {
+      rhi_d3d12_pso *e = &rhi_d3d12.d3d_psos[(slot + i) % RHI_D3D12_PSO_SLOTS];
+      if (e->d3d_key == key || !e->d3d_key)
+         return e;
+   }
+   return NULL;
+}
+
+static ID3D12PipelineState *rhi_d3d12_graphics_pso(CommandBuffer *cb)
+{
+   rhi_d3d12_program *p = (rhi_d3d12_program *)cb->current_program;
+   const struct rhi_d3d_shader_info *vi = &rhi_d3d_shader_infos[p->d3d_vs];
+   DXGI_FORMAT formats[VULKAN_NUM_ATTACHMENTS + 1];
+   uint64_t key = 0xcbf29ce484222325ull;
+   rhi_d3d12_recipe *r;
+   rhi_d3d12_pso *e;
+   unsigned i;
+
+   memset(formats, 0, sizeof(formats));
+   for (i = 0; i < RHI_D3D12_CS(cb)->d3d_num_color; i++)
+      formats[i] = rhi_d3d12_format(RHI_D3D12_CS(cb)->d3d_color[i]->info.format);
+   if (RHI_D3D12_CS(cb)->d3d_depth)
+      formats[VULKAN_NUM_ATTACHMENTS] = rhi_d3d12_format(RHI_D3D12_CS(cb)->d3d_depth->info.format);
+   /* (of what a record holds, so that a key means the same next session) */
+   key = rhi_d3d12_hash(key, &p->d3d_pair, sizeof(p->d3d_pair));
+   key = rhi_d3d12_hash(key, cb->static_state.words, sizeof(cb->static_state.words));
+   key = rhi_d3d12_hash(key, formats, sizeof(formats));
+   key = rhi_d3d12_hash(key, &RHI_D3D12_CS(cb)->d3d_samples, sizeof(unsigned));
+   for (i = 0; i < VULKAN_NUM_VERTEX_ATTRIBS; i++)
+      if (vi->input_mask & (1u << i))
+      {
+         key = rhi_d3d12_hash(key, &cb->attribs[i], sizeof(cb->attribs[i]));
+         key = rhi_d3d12_hash(key, &cb->vbo.input_rates[cb->attribs[i].binding], sizeof(VkVertexInputRate));
+      }
+   if (!key)
+      key = 1;
+   e = rhi_d3d12_pso_slot(key);
+   if (!e)
+      return NULL;
+   if (e->d3d_key == key)
+      return e->d3d_state;
+
+   /* New this session and not in the file: its record, and the pipeline
+    * made here, at the draw that needs it. */
+   r = &rhi_d3d12.d3d_recipes[e - rhi_d3d12.d3d_psos];
+   memset(r, 0, sizeof(*r));
+   r->d3d_key[0] = (uint32_t)key;
+   r->d3d_key[1] = (uint32_t)(key >> 32);
+   r->d3d_pair = p->d3d_pair;
+   memcpy(r->d3d_words, cb->static_state.words, sizeof(r->d3d_words));
+   for (i = 0; i <= VULKAN_NUM_ATTACHMENTS; i++)
+      r->d3d_formats[i] = (uint32_t)formats[i];
+   r->d3d_num_color = RHI_D3D12_CS(cb)->d3d_num_color;
+   r->d3d_samples = RHI_D3D12_CS(cb)->d3d_samples;
+   for (i = 0; i < VULKAN_NUM_VERTEX_ATTRIBS; i++)
+      if (vi->input_mask & (1u << i))
+      {
+         r->d3d_attr[i][0] = cb->attribs[i].binding;
+         r->d3d_attr[i][1] = (uint32_t)cb->attribs[i].format;
+         r->d3d_attr[i][2] = cb->attribs[i].offset;
+         if (cb->vbo.input_rates[cb->attribs[i].binding] == VK_VERTEX_INPUT_RATE_INSTANCE)
+            r->d3d_instanced |= 1u << i;
+      }
+   e->d3d_key = key;
+   e->d3d_state = rhi_d3d12_build_pso(r);
+   rhi_d3d12.d3d_cache_dirty = 1;
    return e->d3d_state;
 }
 
-static ID3D12PipelineState *rhi_d3d12_compute_pso(CommandBuffer *cb)
+/* A compute program has one pipeline, made with the program: before any
+ * frame, since the renderer asks for its programs as it starts. */
+static void rhi_d3d12_build_compute_pso(rhi_d3d12_program *p)
 {
-   rhi_d3d12_program *p = (rhi_d3d12_program *)cb->current_program;
-   ID3D12PipelineState **slot = &p->d3d_compute_pso;
-   if (!*slot)
+   D3D12_COMPUTE_PIPELINE_STATE_DESC d;
+   WCHAR name[18];
+   memset(&d, 0, sizeof(d));
+   d.pRootSignature = rhi_d3d12.d3d_root;
+   d.CS.pShaderBytecode = p->d3d_code[0];
+   d.CS.BytecodeLength = p->d3d_code_size[0];
+   rhi_d3d12_pso_name(name, 'c', (uint64_t)(unsigned)p->d3d_cs);
+   if (rhi_d3d12.d3d_library && SUCCEEDED(rhi_d3d12.d3d_library->lpVtbl->LoadComputePipeline(
+               rhi_d3d12.d3d_library, name, &d, &IID_ID3D12PipelineState,
+               (void **)&p->d3d_compute_pso)) && p->d3d_compute_pso)
+      return;
+   p->d3d_compute_pso = NULL;
+   if (FAILED(ID3D12Device_CreateComputePipelineState(rhi_d3d12.d3d_device, &d,
+               &IID_ID3D12PipelineState, (void **)&p->d3d_compute_pso)))
    {
-      D3D12_COMPUTE_PIPELINE_STATE_DESC d;
-      memset(&d, 0, sizeof(d));
-      d.pRootSignature = rhi_d3d12.d3d_root;
-      d.CS.pShaderBytecode = p->d3d_code[0];
-      d.CS.BytecodeLength = p->d3d_code_size[0];
-      if (FAILED(ID3D12Device_CreateComputePipelineState(rhi_d3d12.d3d_device, &d,
-                  &IID_ID3D12PipelineState, (void **)slot)))
+      LOGE("[D3D12] compute pipeline failed (module %d)\n", p->d3d_cs);
+      p->d3d_compute_pso = NULL;
+      return;
+   }
+   if (rhi_d3d12.d3d_library && SUCCEEDED(rhi_d3d12.d3d_library->lpVtbl->StorePipeline(
+               rhi_d3d12.d3d_library, name, p->d3d_compute_pso)))
+      rhi_d3d12.d3d_cache_dirty = 1;
+}
+
+/* ------------------------------------------------------------------ */
+/* The pipelines' file: <save>/Beetle PSX HW/d3d12_pipelines.bin, one
+ * file. A header, the records of every graphics pipeline drawn with, and
+ * the driver's serialized library of them and of the compute ones. The
+ * records say nothing of the driver, so a driver update costs the
+ * compiles again but not the list; a change of the shaders (the pack's
+ * hash) drops both. It is read when the device opens and written when it
+ * closes, if a pipeline was added. */
+#define RHI_D3D12_CACHE_MAGIC   "BPSXD3P1"
+#define RHI_D3D12_CACHE_HEADER  40u
+
+#ifndef RHI_D3D12_DEVICE_ONLY
+static char *rhi_d3d12_cache_path(bool create)
+{
+   char *dir, *path;
+   if (retro_save_directory[0] == '\0')
+      return NULL;
+   dir = (char *)malloc(2 * PATH_MAX_LENGTH);
+   if (!dir)
+      return NULL;
+   path = dir + PATH_MAX_LENGTH;
+   fill_pathname_join_special(dir, retro_save_directory, "Beetle PSX HW", PATH_MAX_LENGTH);
+   if (create && !path_mkdir(dir))
+   {
+      free(dir);
+      return NULL;
+   }
+   fill_pathname_join_special(path, dir, "d3d12_pipelines.bin", PATH_MAX_LENGTH);
+   memmove(dir, path, strlen(path) + 1);
+   return dir;
+}
+
+static uint32_t rhi_d3d12_rd32(const uint8_t *p)
+{
+   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static void rhi_d3d12_wr32(uint8_t *p, uint32_t v)
+{
+   p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24);
+}
+
+/* The library, from the file's blob when the driver takes it (it refuses
+ * one from another driver or adapter), empty otherwise; none when the
+ * system has no pipeline libraries, and pipelines are then compiled each
+ * session, from the list all the same. */
+static void rhi_d3d12_cache_load(void)
+{
+   ID3D12Device1 *dev1 = NULL;
+   char *path = rhi_d3d12_cache_path(false);
+   void *buf = NULL;
+   int64_t len = 0;
+   const uint8_t *blob = NULL;
+   size_t blob_size = 0;
+
+   if (path && filestream_read_file(path, &buf, &len) && buf && len >= (int64_t)RHI_D3D12_CACHE_HEADER)
+   {
+      const uint8_t *h = (const uint8_t *)buf;
+      uint32_t count = rhi_d3d12_rd32(h + 24), lib = rhi_d3d12_rd32(h + 32);
+      if (!memcmp(h, RHI_D3D12_CACHE_MAGIC, 8) &&
+            rhi_d3d12_rd32(h + 8) == (uint32_t)sizeof(rhi_d3d12_recipe) &&
+            rhi_d3d12_rd32(h + 12) == (uint32_t)RHI_D3D_NUM_PAIRS &&
+            rhi_d3d12_rd32(h + 16) == (uint32_t)(RHI_D3D_DXIL_PACK_HASH) &&
+            rhi_d3d12_rd32(h + 20) == (uint32_t)(RHI_D3D_DXIL_PACK_HASH >> 32) &&
+            count <= RHI_D3D12_PSO_SLOTS / 2 &&
+            (uint64_t)len == (uint64_t)RHI_D3D12_CACHE_HEADER +
+               (uint64_t)count * sizeof(rhi_d3d12_recipe) + lib)
       {
-         LOGE("[D3D12] compute pipeline failed (module %d)\n", p->d3d_cs);
-         *slot = NULL;
+         rhi_d3d12.d3d_cache_file    = buf;
+         rhi_d3d12.d3d_cache_recipes = (const rhi_d3d12_recipe *)(h + RHI_D3D12_CACHE_HEADER);
+         rhi_d3d12.d3d_cache_count   = count;
+         blob      = h + RHI_D3D12_CACHE_HEADER + (size_t)count * sizeof(rhi_d3d12_recipe);
+         blob_size = lib;
+         buf       = NULL;
       }
    }
-   return *slot;
+   free(buf);
+   free(path);
+
+   if (FAILED(ID3D12Device_QueryInterface(rhi_d3d12.d3d_device, &rhi_d3d12_iid_device1, (void **)&dev1)) || !dev1)
+      return;
+   if (!blob_size || FAILED(ID3D12Device1_CreatePipelineLibrary(dev1, blob, blob_size,
+               &rhi_d3d12_iid_library, (void **)&rhi_d3d12.d3d_library)))
+   {
+      rhi_d3d12.d3d_library = NULL;
+      if (FAILED(ID3D12Device1_CreatePipelineLibrary(dev1, NULL, 0,
+                  &rhi_d3d12_iid_library, (void **)&rhi_d3d12.d3d_library)))
+         rhi_d3d12.d3d_library = NULL;
+      /* (the compiles are to be stored again) */
+      if (rhi_d3d12.d3d_cache_count)
+         rhi_d3d12.d3d_cache_dirty = 1;
+   }
+   ID3D12Device1_Release(dev1);
+}
+
+/* The listed pipelines, before the first frame: each is out of the
+ * library, or compiled here, where a wait is a longer load and not a
+ * stutter in play. */
+static void rhi_d3d12_cache_build(void)
+{
+   unsigned i;
+   for (i = 0; i < rhi_d3d12.d3d_cache_count; i++)
+   {
+      const rhi_d3d12_recipe *r = &rhi_d3d12.d3d_cache_recipes[i];
+      uint64_t key = ((uint64_t)r->d3d_key[1] << 32) | r->d3d_key[0];
+      rhi_d3d12_pso *e;
+      if (!key || r->d3d_pair >= RHI_D3D_NUM_PAIRS || r->d3d_num_color > VULKAN_NUM_ATTACHMENTS)
+         continue;
+      e = rhi_d3d12_pso_slot(key);
+      if (!e || e->d3d_key == key)
+         continue;
+      rhi_d3d12.d3d_recipes[e - rhi_d3d12.d3d_psos] = *r;
+      e->d3d_key   = key;
+      e->d3d_state = rhi_d3d12_build_pso(r);
+   }
+   rhi_d3d12.d3d_cache_count = 0;
+}
+
+static void rhi_d3d12_cache_save(void)
+{
+   SIZE_T lib = rhi_d3d12.d3d_library
+      ? rhi_d3d12.d3d_library->lpVtbl->GetSerializedSize(rhi_d3d12.d3d_library) : 0;
+   unsigned i, count = 0;
+   uint8_t *buf, *w;
+   char *path;
+   if (!rhi_d3d12.d3d_cache_dirty)
+      return;
+   for (i = 0; i < RHI_D3D12_PSO_SLOTS; i++)
+      if (rhi_d3d12.d3d_psos[i].d3d_state)
+         count++;
+   if (count > RHI_D3D12_PSO_SLOTS / 2)
+      return;
+   buf = (uint8_t *)malloc(RHI_D3D12_CACHE_HEADER + (size_t)count * sizeof(rhi_d3d12_recipe) + lib);
+   if (!buf)
+      return;
+   w = buf + RHI_D3D12_CACHE_HEADER;
+   for (i = 0; i < RHI_D3D12_PSO_SLOTS; i++)
+      if (rhi_d3d12.d3d_psos[i].d3d_state)
+      {
+         memcpy(w, &rhi_d3d12.d3d_recipes[i], sizeof(rhi_d3d12_recipe));
+         w += sizeof(rhi_d3d12_recipe);
+      }
+   if (lib && FAILED(rhi_d3d12.d3d_library->lpVtbl->Serialize(rhi_d3d12.d3d_library, w, lib)))
+      lib = 0;
+   memset(buf, 0, RHI_D3D12_CACHE_HEADER);
+   memcpy(buf, RHI_D3D12_CACHE_MAGIC, 8);
+   rhi_d3d12_wr32(buf + 8, (uint32_t)sizeof(rhi_d3d12_recipe));
+   rhi_d3d12_wr32(buf + 12, (uint32_t)RHI_D3D_NUM_PAIRS);
+   rhi_d3d12_wr32(buf + 16, (uint32_t)(RHI_D3D_DXIL_PACK_HASH));
+   rhi_d3d12_wr32(buf + 20, (uint32_t)(RHI_D3D_DXIL_PACK_HASH >> 32));
+   rhi_d3d12_wr32(buf + 24, count);
+   rhi_d3d12_wr32(buf + 32, (uint32_t)lib);
+   path = rhi_d3d12_cache_path(true);
+   if (path)
+   {
+      if (filestream_write_file_atomic(path, buf,
+               (int64_t)(RHI_D3D12_CACHE_HEADER + (size_t)count * sizeof(rhi_d3d12_recipe) + lib)))
+         LOGI("[D3D12 pipelines] %u listed, %u bytes of them compiled, in %s\n",
+               count, (unsigned)lib, path);
+      else
+         LOGE("[D3D12] could not write %s\n", path);
+      free(path);
+   }
+   free(buf);
+   rhi_d3d12.d3d_cache_dirty = 0;
+}
+#else
+static void rhi_d3d12_cache_load(void) { }
+static void rhi_d3d12_cache_build(void) { }
+static void rhi_d3d12_cache_save(void) { }
+#endif
+
+static ID3D12PipelineState *rhi_d3d12_compute_pso(CommandBuffer *cb)
+{
+   return ((rhi_d3d12_program *)cb->current_program)->d3d_compute_pso;
 }
 
 /* ------------------------------------------------------------------ */
@@ -2602,6 +2922,7 @@ static bool rhi_d3d12_device_open(Device *self, ID3D12Device *device, ID3D12Comm
          goto fail;
       ID3D12GraphicsCommandList_Close(rhi_d3d12.d3d_lists[i]);
    }
+   rhi_d3d12_cache_load();
    return true;
 fail:
    LOGE("[D3D12] device layer failed to start\n");
@@ -2617,9 +2938,23 @@ static void rhi_d3d12_device_close(Device *self)
       rhi_d3d12_wait(rhi_d3d12.d3d_fence_value);
    for (i = 0; i < 8; i++)
       ih_reset(&rhi_d3d12.d3d_transient[i].d3d_handle);
+   rhi_d3d12_cache_save();
    for (i = 0; i < RHI_D3D12_PSO_SLOTS; i++)
       if (rhi_d3d12.d3d_psos[i].d3d_state)
          ID3D12PipelineState_Release(rhi_d3d12.d3d_psos[i].d3d_state);
+   while (rhi_d3d12.d3d_programs)
+   {
+      rhi_d3d12_program *p = rhi_d3d12.d3d_programs;
+      rhi_d3d12.d3d_programs = p->d3d_next_program;
+      if (p->d3d_compute_pso)
+         ID3D12PipelineState_Release(p->d3d_compute_pso);
+      free(p);
+   }
+   if (rhi_d3d12.d3d_library)
+      rhi_d3d12.d3d_library->lpVtbl->Release(rhi_d3d12.d3d_library);
+   free(rhi_d3d12.d3d_cache_file);
+   rhi_d3d12.d3d_library = NULL;
+   rhi_d3d12.d3d_cache_file = NULL;
    for (i = 0; i < RHI_D3D12_LISTS; i++)
       if (rhi_d3d12.d3d_lists[i])
          ID3D12GraphicsCommandList_Release(rhi_d3d12.d3d_lists[i]);
@@ -2759,7 +3094,7 @@ static void device_set_context(Device *self, const Context *context)
 
 static void device_deinit(Device *self) { rhi_d3d12_device_close(self); }
 static void device_next_frame_context(Device *self) { (void)self; rhi_d3d12_next_frame(); }
-static void device_warm_settle(Device *self) { (void)self; }
+static void device_warm_settle(Device *self) { (void)self; rhi_d3d12_cache_build(); }
 static bool device_warm_idle(Device *self) { (void)self; return true; }
 static void context_deinit(Context *self) { (void)self; }
 

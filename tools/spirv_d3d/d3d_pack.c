@@ -242,7 +242,26 @@ int main(int argc, char **argv)
          " * D3D renderers' shaders (rhi/rhi_d3d_shaders.h). */\n\n");
    fprintf(h, "#define RHI_D3D_NUM_SHADERS %u\n", n);
    fprintf(h, "#define RHI_D3D_DXBC_PACK_BYTES %luu\n", (unsigned long)dxbc.n);
-   fprintf(h, "#define RHI_D3D_DXIL_PACK_BYTES %luu\n\n", (unsigned long)dxil.n);
+   fprintf(h, "#define RHI_D3D_DXIL_PACK_BYTES %luu\n", (unsigned long)dxil.n);
+   {
+      /* (FNV-1a of the DXIL, in two words: what was compiled from an
+       * earlier pack is not this one's) */
+      unsigned long lo = 0x84222325ul, hi = 0xcbf29ce4ul;
+      size_t k;
+      for (k = 0; k < dxil.n; k++)
+      {
+         /* h = (h ^ byte) * 0x100000001b3, on 32-bit halves */
+         unsigned long a, b0, b1, c0;
+         lo = (lo ^ dxil.d[k]) & 0xfffffffful;
+         a  = lo & 0xfffful;
+         b0 = (lo >> 16) & 0xfffful;
+         c0 = a * 0x1b3ul;
+         b1 = b0 * 0x1b3ul + (c0 >> 16);
+         hi = (hi * 0x1b3ul + (lo << 8) + (b1 >> 16)) & 0xfffffffful;
+         lo = ((b1 & 0xfffful) << 16) | (c0 & 0xfffful);
+      }
+      fprintf(h, "#define RHI_D3D_DXIL_PACK_HASH 0x%08lx%08lxull\n\n", hi, lo);
+   }
    fprintf(h, "enum rhi_d3d_shader_id\n{\n");
    for (i = 0; i < n; i++)
    {
