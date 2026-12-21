@@ -310,9 +310,10 @@ typedef struct patch_manager_value
     * to each tick of the game's own (2 for the field at 60); 0 where the
     * setting has no Real, which is Interpolated */
    unsigned real_den;
-   /* With the Real type: the least CPU clock, percent, where it needs more
-    * than cpu_percent (a whole tick of the game's in each vertical
-    * blank); 0 for cpu_percent. Last, so 0 is left out */
+   /* With the Real type: the least CPU clock, percent, where the whole
+    * game needs more than cpu_percent (a tick in each vertical blank); 0
+    * for cpu_percent. A game of parts has its parts' own
+    * (patch_manager_group_t.cpu_percent). Last, so 0 is left out */
    unsigned real_cpu_percent;
 } patch_manager_value_t;
 
@@ -448,8 +449,12 @@ typedef struct patch_manager_group
    /* A group of the Real FPS type: its words are in only with that type
     * and a setting that has a Real (real_den), and out otherwise, so a
     * part of a game it does not cover keeps Interpolated whatever the
-    * type is. Last, so 0 is left out */
+    * type is */
    unsigned real;
+   /* The least CPU clock, percent, while the group's words are in (a whole
+    * tick of the part's in each vertical blank); the rest of the game
+    * keeps the clock it has. 0 for any. Last, so 0 is left out */
+   unsigned cpu_percent;
 } patch_manager_group_t;
 
 typedef struct patch_manager_patch

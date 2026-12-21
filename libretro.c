@@ -5792,6 +5792,7 @@ static void patch_manager_sync(void)
    uint32_t lo[CPU_FREE_RANGES], len[CPU_FREE_RANGES];
    const patch_manager_crop_t *crop;
    int changed;
+   unsigned cpu_percent;
 
    if (!patch_manager_game())
       return;
@@ -5800,6 +5801,7 @@ static void patch_manager_sync(void)
    patch_manager_set_perspective(rhi_intf_is_type() != RHI_SOFTWARE
          && (PGXP_GetModes() & PGXP_TEXTURE_CORRECTION));
    crop = patch_manager_widescreen_crop();
+   cpu_percent = patch_manager_cpu_percent();
    changed = patch_manager_frame(MainRAM->data8, CPU_CodeWritten);
    if (crop != patch_manager_widescreen_crop())
    {
@@ -5858,6 +5860,9 @@ static void patch_manager_sync(void)
       check_gpu_overclock();
       patch_manager_timing_dirty = true;
    }
+   /* a part of the game that needs a faster CPU came in or went */
+   else if (cpu_percent != patch_manager_cpu_percent())
+      check_cpu_freq_scale();
    /* the patches' code takes none of the console's time */
    CPU_SetFreeRanges(lo, len,
          patch_manager_free_ranges(lo, len, CPU_FREE_RANGES));

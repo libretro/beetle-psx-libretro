@@ -728,6 +728,13 @@ static const patch_manager_write_t scus94163_build_writes[] = {
    {0x800CDBD4u, FF_LOAD, 0x0C011000u}
 };
 
+/* The CPU's clock with the Real type, in the field and on the world map
+ * alone (the rest of the game keeps the clock it has, and its pace with
+ * it): a tick of the world map's does not fit a field at the console's
+ * (three fields in four had a new picture), nor one of a field with much
+ * to draw (one in two); every one has at this */
+#define FF_REAL_CPU 150u
+
 /* The Real type in the field (ff7/ff_real.c; at the console's rate and
  * at twice it, where the builder's pictures come between): the tick's wait
  * is a field, and a tick that is not the first of two of them leaves out the
@@ -973,9 +980,9 @@ static const patch_manager_group_t scus94163_fps_groups[] = {
    {scus94163_world_writes, COUNT(scus94163_world_writes), {0u, 0u},
       wm_code, WM_CODE, COUNT(wm_code)},
    {scus94163_real_writes, COUNT(scus94163_real_writes), {0u, 0u},
-      NULL, 0, 0, 1},
+      NULL, 0, 0, 1, FF_REAL_CPU},
    {scus94163_world_real_writes, COUNT(scus94163_world_real_writes),
-      {0u, 0u}, wm_code, WM_CODE, COUNT(wm_code), 1}
+      {0u, 0u}, wm_code, WM_CODE, COUNT(wm_code), 1, FF_REAL_CPU}
 };
 #define FF_GROUPS scus94163_fps_groups, COUNT(scus94163_fps_groups)
 
@@ -1061,9 +1068,9 @@ static const patch_manager_group_t scus94163_pal_fps_groups[] = {
    {scus94163_pal_world_writes, COUNT(scus94163_pal_world_writes), {0u, 0u},
       wm_pal_code, WM_CODE, COUNT(wm_pal_code)},
    {scus94163_pal_real_writes, COUNT(scus94163_pal_real_writes), {0u, 0u},
-      NULL, 0, 0, 1},
+      NULL, 0, 0, 1, FF_REAL_CPU},
    {scus94163_pal_world_real_writes, COUNT(scus94163_pal_world_real_writes),
-      {0u, 0u}, wm_pal_code, WM_CODE, COUNT(wm_pal_code), 1}
+      {0u, 0u}, wm_pal_code, WM_CODE, COUNT(wm_pal_code), 1, FF_REAL_CPU}
 };
 
 
@@ -1185,9 +1192,9 @@ static const patch_manager_group_t slps00700_fps_groups[] = {
    {slps00700_world_writes, COUNT(slps00700_world_writes), {0u, 0u},
       wm_jp_code, WM_CODE, COUNT(wm_jp_code)},
    {slps00700_real_writes, COUNT(slps00700_real_writes), {0u, 0u},
-      NULL, 0, 0, 1},
+      NULL, 0, 0, 1, FF_REAL_CPU},
    {slps00700_world_real_writes, COUNT(slps00700_world_real_writes),
-      {0u, 0u}, wm_jp_code, WM_CODE, COUNT(wm_jp_code), 1}
+      {0u, 0u}, wm_jp_code, WM_CODE, COUNT(wm_jp_code), 1, FF_REAL_CPU}
 };
 
 static const patch_manager_write_t slps01057_build_writes[] = {
@@ -1294,9 +1301,9 @@ static const patch_manager_group_t slps01057_fps_groups[] = {
    {slps01057_world_writes, COUNT(slps01057_world_writes), {0u, 0u},
       wm_int_code, WM_CODE, COUNT(wm_int_code)},
    {slps01057_real_writes, COUNT(slps01057_real_writes), {0u, 0u},
-      NULL, 0, 0, 1},
+      NULL, 0, 0, 1, FF_REAL_CPU},
    {slps01057_world_real_writes, COUNT(slps01057_world_real_writes),
-      {0u, 0u}, wm_int_code, WM_CODE, COUNT(wm_int_code), 1}
+      {0u, 0u}, wm_int_code, WM_CODE, COUNT(wm_int_code), 1, FF_REAL_CPU}
 };
 
 
@@ -1470,30 +1477,27 @@ static const patch_manager_value_t scus94163_xram_values[] = {
    "without it this does nothing."
 
 
-/* With the Real type the CPU's clock is half as much again at the least:
- * a tick of the world map's does not fit a field at the console's (three
- * fields in four had a new picture; every one at this clock).
- * The code's setting is the presents in two fields. Not 90 yet: at three
+/* The code's setting is the presents in two fields. Not 90 yet: at three
  * presents in two fields the game's flip comes in the middle of a present
  * (ff7/FINDINGS.md) */
 static const patch_manager_value_t scus94163_fps_values[] = {
-   {"59.83",  "59.83fps",  2, 0,   0,      0, 0, 0, 0, 0, 2, 150},
-   {"60",     "60fps",     2, 0,   60000,  0, 0, 0, 0, 0, 2, 150},
+   {"59.83",  "59.83fps",  2, 0,   0,      0, 0, 0, 0, 0, 2},
+   {"60",     "60fps",     2, 0,   60000,  0, 0, 0, 0, 0, 2},
    {"90",     "90fps",     3, 0,   90000,  0, 0, 3, 2},
-   {"119.65", "119.65fps", 4, 120, 0,      0, 0, 0, 0, 0, 2, 150},
-   {"119.88", "119.88fps", 4, 0,   119880, 0, 0, 0, 0, 0, 2, 150},
-   {"120",    "120fps",    4, 0,   120000, 0, 0, 0, 0, 0, 2, 150}
+   {"119.65", "119.65fps", 4, 120, 0,      0, 0, 0, 0, 0, 2},
+   {"119.88", "119.88fps", 4, 0,   119880, 0, 0, 0, 0, 0, 2},
+   {"120",    "120fps",    4, 0,   120000, 0, 0, 0, 0, 0, 2}
 };
 
 /* A PAL console's: the rates are the 50 Hz ones (the game's own pace is
  * kept as on the NTSC one, at 25 ticks a second) */
 static const patch_manager_value_t scus94163_fps_values_pal[] = {
-   {"59.83",  "49.76fps",        2, 0,   0,      0, 0, 0, 0, 0, 2, 150},
-   {"60",     "50fps",           2, 0,   50000,  0, 0, 0, 0, 0, 2, 150},
+   {"59.83",  "49.76fps",        2, 0,   0,      0, 0, 0, 0, 0, 2},
+   {"60",     "50fps",           2, 0,   50000,  0, 0, 0, 0, 0, 2},
    {"90",     "75fps",           3, 0,   75000,  0, 0, 3, 2},
-   {"119.65", "99.52fps",        4, 120, 0,      0, 0, 0, 0, 0, 2, 150},
-   {"119.88", "100fps (119.88)", 4, 0,   100000, 0, 0, 2, 1, 0, 2, 150},
-   {"120",    "100fps",          4, 0,   100000, 0, 0, 2, 1, 0, 2, 150}
+   {"119.65", "99.52fps",        4, 120, 0,      0, 0, 0, 0, 0, 2},
+   {"119.88", "100fps (119.88)", 4, 0,   100000, 0, 0, 2, 1, 0, 2},
+   {"120",    "100fps",          4, 0,   100000, 0, 0, 2, 1, 0, 2}
 };
 
 /* Code Optimizations. The waits the interpreter passes the turns of
@@ -2879,6 +2883,8 @@ void patch_manager_set_pal(int pal)
 /* Unlocked FPS Type: 0 Interpolated (the game's own pace, pictures in
  * between), 1 Real (the game's logic ticks at the rate) */
 static int pm_fps_real;
+/* The most a group whose words are in needs (its cpu_percent) */
+static unsigned pm_group_cpu;
 
 void patch_manager_set_fps_type(int real)
 {
@@ -3241,6 +3247,9 @@ unsigned patch_manager_cpu_percent(void)
             && v->real_cpu_percent > percent)
          percent = v->real_cpu_percent;
    }
+   /* what a part of the game that is in memory needs */
+   if (pm_group_cpu > percent)
+      percent = pm_group_cpu;
    return percent;
 }
 
@@ -3723,7 +3732,8 @@ int patch_manager_frame(uint8_t *ram,
    int frame_ready, small_buffers = 0;
    uint32_t widescreen_state = 0;
 
-   pm_free_n = 0;
+   pm_free_n   = 0;
+   pm_group_cpu = 0;
    if (!pm_game)
       return 0;
    if (pm_base->other)
@@ -3872,11 +3882,17 @@ int patch_manager_frame(uint8_t *ram,
             pm_free_add(p->code_address, p->code_words);
             pm_free_add(p->code2_address, p->code2_words);
             for (g = 0; g < p->num_groups; g++)
-               if (p->groups[g].code_words
-                     && pm_words_are(ram, p, p->groups[g].writes,
-                        p->groups[g].num_writes, PM_CURRENT))
-                  pm_free_add(p->groups[g].code_address,
-                        p->groups[g].code_words);
+            {
+               const patch_manager_group_t *grp = &p->groups[g];
+               if ((!grp->code_words && !grp->cpu_percent)
+                     || !pm_words_are(ram, p, grp->writes,
+                        grp->num_writes, PM_CURRENT))
+                  continue;
+               if (grp->code_words)
+                  pm_free_add(grp->code_address, grp->code_words);
+               if (grp->cpu_percent > pm_group_cpu)
+                  pm_group_cpu = grp->cpu_percent;
+            }
          }
          if (in && (p->flags & PATCH_MANAGER_WIDESCREEN)
                && pm_ready(ram, &p->ready))

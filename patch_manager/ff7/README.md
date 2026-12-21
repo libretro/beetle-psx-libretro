@@ -2471,8 +2471,12 @@ Interpolated.
   wait's argument, so at the 120s it makes the picture between two
   one-field ticks with nothing changed.
 - A tick does not fit a field at the console's CPU clock (355 new pictures
-  in 479 fields; 478 at one and a half times it): with the Real type the
-  clock is 150 % at the least (`real_cpu_percent`), for the whole game.
+  in 479 fields; 478 at one and a half times it): the clock is 150 % at
+  the least while the Real words of the field or of the world map are in
+  (`cpu_percent` of the two groups), and the console's, or the
+  option's, in the rest of the game. The field needs it where there is
+  much to draw: scene 0x9C has 51 new pictures in 100 fields without it
+  and 100 with it; three others tried are the same at both.
 - Measured (the lane `ff7real`, lightrec): 24 places and 23 new pictures
   in 24 presents at 60 against 12 and 11 at Off; 12 places at 120 against
   Interpolated's 6, 23 new pictures in both; the type changed back while
@@ -2567,7 +2571,22 @@ Interpolated.
   (271 frames in 700 fields with the wait at 1).
 - The coaster, the snowboard and Fort Condor tick every field themselves.
   The motorcycle, the chocobo race and the submarine tick every second
-  one: not looked at for Real.
+  one, and are closed too (by the council, three to none): each moves by
+  a fixed step a tick, whatever its length (the wait held at 1 on the
+  motorcycle and the submarine gives as much more distance as ticks,
+  1.41 and 1.71 times both), so there is no word to set as on the world
+  map; the step would have to be run twice, once to guess the picture
+  half way and undone, and what it asks of the sound driver and draws
+  from the random numbers undone with it. What there is to gain: from the
+  pad to the first changed picture is 4 or 5 fields at Off and 1 or 2 with
+  FPS Unlock (by the field the press falls in; the motorcycle and the
+  submarine, 60, lightrec), and would be 1; the chocobo race does not
+  answer the pad while it rides by itself.
+- With the type Real a part with no Real is Interpolated's to the word:
+  the six minigames and a battle, 100 and 150 fields at 60 and 120, have
+  the same pictures and the same RAM with either type. While the clock
+  above was the whole game's they had not: the submarine, whose ticks
+  overrun at the console's clock (39 in 100 fields), made 49.
 
 ## 14. Known limitations and open items
 
@@ -2587,7 +2606,7 @@ Interpolated.
 | Battle: that hand follows the pad 1 to 4 fields later than the game's own | limit (5.5): it is the one of the field the frame's pictures were made in |
 | 480i LineSkipTest reads the scan's field (inexact at 3/2, 2/1) | gone: drawing skips the rows of the console's own field (`GPU_DrawField`); the stock lane draws in 480i at every setting |
 | Ability sweep incomplete (283 abilities, 1000 formations) | done on 2026-12-16 (6.3) |
-| Real mode | the field and the world map on every release: logic at the console's fields at every setting but 90, pictures between at the 120s (13.5 to 13.7); not done: the motorcycle, the chocobo race, the submarine, 90 and logic faster than the fields; the battle is closed (13.7) |
+| Real mode | the field and the world map on every release: logic at the console's fields at every setting but 90, pictures between at the 120s (13.5 to 13.7); not done: 90 and logic faster than the fields; the battle and the minigames are closed (13.7) |
 | Savestates with the GPU thread race | fixed by b7ff2f27; later gates owed |
 | Movie counter plus or minus 1 jitter | gone: a movie-backed field and the opening movie run with the RAM the same at 120 as at Off for 300 fields (10.9) |
 | Code Optimizations for FF7 | done: the waits (11); B, C, E of 11 closed, under 1 % and not exact in time |

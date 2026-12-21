@@ -7052,6 +7052,68 @@ static int picture_files(int n, char **spec)
 
 /* The Unlocked FPS Type option: which games have it, the PAL list, and that
  * Real is only where a group is checked for it */
+/* A part of a game that needs a faster CPU with the Real type has it
+ * while its words are in; with another part loaded there, or with
+ * Interpolated, the clock is the setting's own, and the game's pace with
+ * it */
+static void fps_type_clock(const char *serial)
+{
+   const patch_manager_game_t *game = patch_manager_find(serial);
+   const patch_manager_patch_t *p;
+   uint8_t *ram  = (uint8_t *)calloc(1, RAM_SIZE);
+   uint8_t *pmem = (uint8_t *)calloc(1, PATCH_MANAGER_MEM_SIZE);
+   unsigned g, i, with = 0;
+
+   check(game && ram && pmem, "a game of parts and its memory");
+   if (!game || !ram || !pmem)
+   {
+      free(ram);
+      free(pmem);
+      return;
+   }
+   p = &game->patches[0];
+   patch_manager_set_memory(pmem, PATCH_MANAGER_MEM_SIZE);
+   patch_manager_set_game(game);
+   patch_manager_select(0, "60");
+   patch_manager_set_fps_type(1);
+   wr32(ram, p->ready.address, 1);
+   for (g = 0; g < p->num_groups; g++)
+   {
+      const patch_manager_group_t *grp = &p->groups[g];
+      if (grp->cpu_percent)
+         with++;
+      group_put(ram, grp, GROUP_OWN);
+      for (i = 0; i < 3; i++)
+         frame(ram);
+      check(group_is(ram, grp, GROUP_PATCHED), "the part's words are in");
+      check(patch_manager_cpu_percent() == grp->cpu_percent,
+            "the CPU has the clock the part needs");
+      if (grp->real)
+      {
+         patch_manager_set_fps_type(0);
+         frame(ram);
+         check(!patch_manager_cpu_percent(),
+               "with Interpolated the clock is the game's own");
+         patch_manager_set_fps_type(1);
+         for (i = 0; i < 3; i++)
+            frame(ram);
+         check(patch_manager_cpu_percent() == grp->cpu_percent,
+               "and the part's again with Real");
+      }
+      group_put(ram, grp, GROUP_OTHER);
+      frame(ram);
+      check(!patch_manager_cpu_percent(),
+            "with another part there the clock is the game's own");
+   }
+   check(with == 2, "the field and the world map need a faster CPU");
+   patch_manager_set_fps_type(0);
+   patch_manager_select(0, NULL);
+   patch_manager_set_game(NULL);
+   patch_manager_set_memory(NULL, 0);
+   free(ram);
+   free(pmem);
+}
+
 static int fps_type_mode(void)
 {
    static const char *const serials[] = {
@@ -7114,6 +7176,10 @@ static int fps_type_mode(void)
       check(g && !patch_manager_has_fps_type(g),
             "Burning Road has no FPS Unlock Type option");
    }
+   fps_type_clock("SCUS-94163");
+   fps_type_clock("SCES-00867");
+   fps_type_clock("SLPS-00700");
+   fps_type_clock("SLPS-01057");
    check(lane != NULL, "the lane has patches");
    for (i = 0; lane && i < lane->num_patches; i++)
       if (lane->patches[i].flags & PATCH_MANAGER_FPS_TYPE)
