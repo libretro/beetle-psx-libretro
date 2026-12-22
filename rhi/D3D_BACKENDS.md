@@ -51,7 +51,9 @@ Known gaps, to close before it is a default:
 - resource states are tracked as the commands are recorded: right while
   the renderer records one list at a time in submit order, which is what
   it does today;
-- `commandbuffer_blit_image` is not implemented;
+- `commandbuffer_blit_image` is not implemented. The texture
+  replacement pages are filled with it (`vk_tt_page_blit`), so HD
+  texture packs do not work on the D3D renderers yet;
 - MSAA: both layers offer the sample counts the device takes for the
   framebuffer's formats. D3D copies a multisampled texture only whole,
   so the copy a feedback draw reads is drawn there: the copy becomes the
@@ -60,11 +62,16 @@ Known gaps, to close before it is a default:
   cover (`device_set_feedback_copy_program`,
   `rhi_d3d1x_feedback_draw_copy`). That is a change of target and back
   per feedback draw;
-- the temporal upscaler interface is off (it hands over Vulkan images),
-  and HDR output is untested;
+- the temporal upscaler interface is off (it hands over Vulkan images);
+- HDR: the 10-bit frame both layers hand over is Vulkan's to within one
+  step of 1023 on a few texels (`tools/d3dhost/core.sh`, the `hdr*`
+  lanes, `tools/d3dhost/raw10_near.c`). Whether a D3D frontend shows it
+  as HDR is the frontend's side and untested;
 - the front-face winding with culling on is untested (the renderer
   draws with culling off);
-- MSVC builds do not set `HAVE_D3D12` yet.
+- MSVC builds do not set `HAVE_D3D12` yet (CI builds Windows with
+  mingw-w64, x64 and i686; the layers compile for both, and only x64 has
+  been run).
 
 ## What is in the tree
 

@@ -51,6 +51,7 @@ x86_64-w64-mingw32-gcc -O1 -Wall -Ilibretro-common/include tools/d3dhost/d3d11ho
    -o "$T/d3d11host.exe" -ld3d11 -ldxguid
 make -s -C tools/vkhost vkhost
 "${CC:-cc}" -std=c89 -pedantic -Wall -Wextra -O2 -o "$T/ppm_near" tools/d3dhost/ppm_near.c
+"${CC:-cc}" -std=c89 -pedantic -Wall -Wextra -O2 -o "$T/raw10_near" tools/d3dhost/raw10_near.c
 
 # No BIOS file in either system directory: both boot the built-in OpenBIOS.
 mkdir -p "$T/sys" "$T/save"
@@ -199,6 +200,45 @@ for host in d3d12 d3d11; do
       fail=1
    fi
 done
+# HDR: the frame handed over is 10 bits a channel, HDR10. Its texels are
+# compared as they are, not cut to 8 bits. The encode is a chain of
+# powers and products whose rounding a driver may take either way, as in
+# the filter lanes: up to 512 texels of a frame may differ, by one step
+# of 1023.
+while IFS='|' read -r name content vars; do
+   [ -n "$name" ] || continue
+   HV="${P}_pgxp_mode=disabled;${P}_internal_resolution=2x;${P}_filter=nearest;${P}_color_format=30bit_hdr;$vars"
+   VKHOST_DUMP_RAW=1 VKHOST_SYSTEM_DIR="$T/sys" VKHOST_SAVE_DIR="$T/save" \
+      VKHOST_VARS="${P}_renderer=hardware_vk;$HV" \
+      tools/vkhost/vkhost "$CORE" "$T/$content.exe" - "$FRAMES" "$T/vk_$name" \
+      > "$T/vk_$name.log" 2>&1 || { tail -5 "$T/vk_$name.log"; echo "$name: vkhost failed"; exit 1; }
+   if ! grep -q "dumped .* fmt 64)" "$T/vk_$name.log"; then
+      echo "$name: the Vulkan frame is not 10 bits a channel"
+      fail=1
+      continue
+   fi
+   for host in d3d12 d3d11; do
+      if ! (cd "$T" && D3D12HOST_VARS="$HV" D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save \
+            xvfb-run -a timeout 600 "$CACHE/wine.sh" "./${host}host.exe" \
+            mednafen_psx_hw_libretro.dll "$content.exe" "$FRAMES" "${host}_$name" > "${host}_$name.log" 2>&1); then
+         grep "host\]" "$T/${host}_$name.log" | tail -3
+         echo "$name: the content did not run on $host in HDR"
+         fail=1
+      elif ! grep -q "texture, format 24," "$T/${host}_$name.log"; then
+         echo "$name: the $host frame is not 10 bits a channel"
+         fail=1
+      elif near=$("$T/raw10_near" "$T/vk_$name/$last.raw" "$T/${host}_$name/${last%.ppm}.raw" 512 1); then
+         echo "$name: $host within its bound of Vulkan ($near)"
+      else
+         echo "$name: $host and Vulkan hand over different HDR frames ($near)"
+         fail=1
+      fi
+   done
+done <<LANES
+hdr|semi|
+hdrframe|frame|
+hdrmsaa|semi|${P}_msaa=4x
+LANES
 # The D3D11 interface's version 1: no turn-taking, one frame, handed over
 # as the view at pixel shader register 0.
 D3D11HOST_VERSION=1 lane11 v1 frame "" plain
