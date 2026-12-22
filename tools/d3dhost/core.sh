@@ -25,6 +25,14 @@
 # ./mednafen_psx_hw_libretro.so). D3DHOST_WINBUILD=<dir> keeps the Windows
 # build tree there between runs. Needs run.sh's tools, make, python3 and
 # the Vulkan validation layer.
+# One display for all of it: the programs that run side by side share a
+# wine session, whose desktop is on the display of whichever was first, and
+# with a display each the other one could lose it.
+if [ -z "${D3DHOST_DISPLAY:-}" ]; then
+   D3DHOST_DISPLAY=1
+   export D3DHOST_DISPLAY
+   exec xvfb-run -a sh "$0" "$@"
+fi
 set -e
 cd "$(dirname "$0")/../.."
 CACHE="${D3DHOST_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/beetle-psx-d3dhost}"
@@ -115,7 +123,7 @@ d3d_pair() {
          [ "$pair_host" = d3d11 ] && pair_save=save11
          mkdir -p "$pair_save"
          if D3D12HOST_VARS="$2" D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR="$pair_save" \
-               xvfb-run -a timeout 600 "$CACHE/wine.sh" "./${pair_host}host.exe" \
+               timeout 600 "$CACHE/wine.sh" "./${pair_host}host.exe" \
                mednafen_psx_hw_libretro.dll "$3" "$4" "${pair_host}_$1" > "${pair_host}_$1.log" 2>&1 < /dev/null; then
             echo 0 > "${pair_host}_$1.status"
          else
@@ -134,7 +142,7 @@ lane11_run() {
    d="${5:-$T}"
    mkdir -p "$d/save11"
    if (cd "$d" && D3D12HOST_VARS="$BASE;$3" D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save11 \
-         xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d11host.exe \
+         timeout 600 "$CACHE/wine.sh" ./d3d11host.exe \
          mednafen_psx_hw_libretro.dll "$2.exe" "$FRAMES" "d3d11_$1" > "d3d11_$1.log" 2>&1); then
       echo 0 > "$d/d3d11_$1.status"
    else
@@ -192,7 +200,7 @@ while IFS='|' read -r name content layers vars; do
    lane11_run "$name" "$content" "$vars" "$name" < /dev/null &
    lane11_pid=$!
    if ! (cd "$T" && D3D12HOST_VARS="$BASE;$vars" D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save \
-         VK_INSTANCE_LAYERS="$layers" xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d12host.exe \
+         VK_INSTANCE_LAYERS="$layers" timeout 600 "$CACHE/wine.sh" ./d3d12host.exe \
          mednafen_psx_hw_libretro.dll "$content.exe" "$FRAMES" "d3d_$name" > "d3d_$name.log" 2>&1 < /dev/null); then
       grep "d3d12host\|D3D12\]" "$T/d3d_$name.log" | tail -5
       echo "$name: the core did not run on D3D12, or broke the interface's contract"
@@ -384,7 +392,7 @@ fi
 mkdir -p "$T/save_p"
 for run in 1 2; do
    (cd "$T" && D3D12HOST_VARS="$BASE;${P}_internal_resolution=2x" D3D12HOST_SYSTEM_DIR=sys \
-      D3D12HOST_SAVE_DIR=save_p xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d12host.exe \
+      D3D12HOST_SAVE_DIR=save_p timeout 600 "$CACHE/wine.sh" ./d3d12host.exe \
       mednafen_psx_hw_libretro.dll semi.exe "$FRAMES" "d3d_pipelines$run" > "d3d_pipelines$run.log" 2>&1) ||
       { echo "pipelines: session $run failed"; fail=1; }
 done
@@ -415,7 +423,7 @@ fi
 mkdir -p "$T/save_s"
 for run in 1 2; do
    (cd "$T" && D3D12HOST_VARS="$BASE;${P}_internal_resolution=2x" D3D12HOST_SYSTEM_DIR=sys \
-      D3D12HOST_SAVE_DIR=save_s xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d11host.exe \
+      D3D12HOST_SAVE_DIR=save_s timeout 600 "$CACHE/wine.sh" ./d3d11host.exe \
       mednafen_psx_hw_libretro.dll semi.exe "$FRAMES" "d3d11_states$run" > "d3d11_states$run.log" 2>&1) ||
       { echo "states: session $run failed"; fail=1; }
 done
@@ -449,7 +457,7 @@ if make -s -C "$W" platform=win CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32
    cp "$T/d3d12host.exe" "$T/d3d11host.exe" "$T/frame.exe" "$T/small/"
    mkdir -p "$T/small/sys" "$T/small/save"
    if (cd "$T/small" && D3D12HOST_VARS="$BASE" D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save \
-         xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d12host.exe mednafen_psx_hw_libretro.dll frame.exe \
+         timeout 600 "$CACHE/wine.sh" ./d3d12host.exe mednafen_psx_hw_libretro.dll frame.exe \
          "$FRAMES" out > out.log 2>&1) && ! grep -q "\[D3D12\]" "$T/small/out.log" &&
          cmp -s "$T/small/out/$last" "$T/vk_plain/$last"; then
       echo "upload blocks: same picture with frames larger than a block"
@@ -541,10 +549,10 @@ lane9()
    mkdir -p "$T/save9_$name9"
    (cd "$T" && env "$@" D3D12HOST_VARS="${P}_renderer=hardware_d3d9;${P}_internal_resolution=${scale9}x;${OPTIONS9:-}" \
       D3D12HOST_DUMP_EVERY=5 D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR="save9_$name9" \
-      xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
+      timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
       "$content9.exe" 40 "d3d9_$name9" > "d3d9_$name9.log" 2>&1) ||
    {
-      grep "d3d9host\]\|D3D9\]" "$T/d3d9_$name9.log" | tail -4
+      grep -v "not in the menu" "$T/d3d9_$name9.log" | tail -4
       echo "$name9: the Direct3D 9 host failed"; fail=1; return
    }
    if ! grep -q "Direct3D 9 context" "$T/d3d9_$name9.log"; then
@@ -557,7 +565,7 @@ lane9()
    if [ ! -d "$T/$ref9" ]; then
       (cd "$T" && env ${ahead9:+D3D9HOST_RUNAHEAD="$ahead9"} D3D12HOST_VARS="${P}_renderer=software;${OPTIONS9:-}" D3D12HOST_DUMP_EVERY=5 \
          D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR="save9_$name9" \
-         xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
+         timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
          "$content9.exe" 40 "ref9_$name9" > "ref9_$name9.log" 2>&1) ||
          { echo "$name9: the software renderer's run failed"; fail=1; return; }
       # (under its name once it is whole: the lane beside this one may be
@@ -660,7 +668,7 @@ lane9filter()
    mkdir -p "$T/save9_$1"
    (cd "$T" && D3D12HOST_VARS="${P}_renderer=hardware_d3d9;${P}_internal_resolution=${2}x;$4" \
       D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR="save9_$1" \
-      xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
+      timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
       magnified.exe 40 "d3d9_$1" > "d3d9_$1.log" 2>&1) ||
       { echo "$1: the Direct3D 9 host failed"; fail=1; return; }
    if out9="$(python3 tools/rhi_coherence/filter_model.py "$T/d3d9_$1/frame_0040.ppm" "$2" "$3")"; then
@@ -694,7 +702,7 @@ lane9gl()
    mkdir -p "$T/save9_$1"
    (cd "$T" && D3D12HOST_VARS="${P}_renderer=hardware_d3d9;$2" \
       D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR="save9_$1" \
-      xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
+      timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
       "$content9.exe" 40 "d3d9_$1" > "d3d9_$1.log" 2>&1) ||
       { echo "$1: the Direct3D 9 host failed"; fail=1; return; }
    GLHOST_SYSTEM_DIR="$T/sys" GLHOST_VARS="${P}_renderer=hardware_gl;$2" \
