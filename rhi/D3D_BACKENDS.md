@@ -376,16 +376,40 @@ The order of work:
    value of the Renderer option without being listed among them.
 2. **The shader table** (done): the assembler, the first shaders, the
    checks.
-3. Opaque draws at native resolution, VRAM uploads, copies and fills.
-4. Semi-transparency, the mask bit, dithering, the texture window.
-5. Internal resolution, readbacks, drawing to what is sampled.
-6. Bilinear and 3-point filtering, PGXP.
-7. Savestates, run-ahead, the device reset with VRAM on the GPU.
+3. **VRAM on the device and the frame made from it** (done): the software
+   rasterizer still draws every primitive, at native resolution whatever
+   the Internal GPU Resolution option says, and its VRAM is the truth.
+   The device has that VRAM twice: as a 1024x512 texture of the words
+   themselves (A1R5G5B5, which is the word with red and blue changed
+   round), and as the picture, a render target as many times larger as
+   the internal resolution. The emulated GPU notes which rows a command
+   wrote (`GPU_WatchRows`, `GPU_TakeWrittenRows` in `mednafen/psx/gpu.c`;
+   a CPU-to-VRAM transfer's rows stay noted until it has ended), and
+   before a frame only those rows are brought over, by `UpdateTexture`,
+   and drawn into the picture. The frame is the display's part of the
+   picture, laid out as the OpenGL renderer lays it out
+   (`rhi/rhi_display_rect.h` is the arithmetic of both); a 24 bit display
+   is read by a shader out of the words. The software renderer no longer
+   makes a frame of its own here.
+4. Opaque draws by the device into the picture: flat, shaded, textured.
+5. Uploads, copies and fills by the device; semi-transparency, the mask
+   bit, dithering, the texture window.
+6. Readbacks, drawing to what is sampled; with that the software
+   rasterizer is out of the way and the internal resolution shows more
+   than larger pixels.
+7. Bilinear and 3-point filtering, PGXP.
+8. Savestates, run-ahead, the device reset with VRAM on the GPU.
 
-From step 3 on the reference picture is the OpenGL renderer's
-(`tools/glhost`, which runs headless), byte for byte where the float
-arithmetic allows and within a bound where it does not, and the software
-rasterizer's VRAM at native resolution.
+The reference picture is the software renderer's while it is the
+software rasterizer that draws - the same pixels, each as many times
+larger as the internal resolution, five bits spread over the eight - and
+the OpenGL renderer's (`tools/glhost`, which runs headless) for where the
+display lies in the frame and, from step 4 on, for what is drawn: byte
+for byte where the float arithmetic allows and within a bound where it
+does not. A frame the software renderer builds line by line as the beam
+passes and one made at the end of the frame differ when VRAM is written
+in mid-frame, so the contents that are compared write it right after the
+vertical blank.
 
 The rules of `libretro_d3d9.h` the glue keeps, which
 `tools/d3dhost/d3d9host.c` counts breaches of:
@@ -412,7 +436,10 @@ frame larger than any before.
   Vulkan validation layer under vkd3d-proton, which shows a D3D12
   resource used in the wrong state as an image in the wrong layout.
 - the same script runs `tools/d3dhost/d3d9host.c` on DXVK's Direct3D 9:
-  the core with the device and without one, the same frames;
+  the core with the device against the software renderer (the same
+  pixels at 1x, 2x and 4x, with the device reset and the resolution
+  changed in mid-run, a 24 bit display) and against the OpenGL renderer
+  (the same frame under the crop options);
 - `tools/d3dhost/ops.sh`: shader arithmetic, as DXBC on D3D11 and as DXIL
   on D3D12, against the SPIR-V on Vulkan.
 - `tools/d3dhost/run.sh`: every shader is accepted by both APIs; each

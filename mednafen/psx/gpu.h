@@ -421,6 +421,10 @@ void GPU_Unlazy(void);
 /* Used by rhi_lib_gl.c to access the VRAM contents and
  * to drive state restore points. */
 uint16_t *GPU_get_vram(void);
+/* Which rows of VRAM were written, for a renderer that keeps a copy of
+ * it: see gpu.c. */
+void GPU_WatchRows(bool on);
+bool GPU_TakeWrittenRows(uint8_t rows[512]);
 bool GPU_vram_upload_pending(void);
 void     GPU_RestoreStateP1(bool load, bool sizing);
 void     GPU_RestoreStateP2(bool load);

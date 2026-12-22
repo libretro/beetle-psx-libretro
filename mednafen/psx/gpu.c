@@ -650,8 +650,34 @@ static void sw_vram_mismatch(const char *what, size_t page)
             what, (unsigned)page);
 }
 
+/* A renderer that keeps a copy of this VRAM (the Direct3D 9 one, which
+ * samples and shows what the software rasterizer drew) asks which rows
+ * were written since it last asked: GPU_WatchRows, GPU_TakeWrittenRows.
+ * The rows are noted where the snapshots' are, as each command is decoded
+ * on the emulation thread. */
+static bool    gpu_rows_watched;
+static uint8_t gpu_rows_written[512];
+static bool    gpu_rows_any;
+/* A CPU to VRAM transfer whose words are still coming in, or came in
+ * since the rows were last taken: its rows count as written until a take
+ * finds it over. */
+static bool     gpu_rows_transfer;
+static unsigned gpu_rows_transfer_y, gpu_rows_transfer_h;
+
 static void sw_vram_mark(unsigned y, unsigned h)
 {
+   if (gpu_rows_watched)
+   {
+      gpu_rows_any = true;
+      if (h >= 512)
+         memset(gpu_rows_written, 1, sizeof(gpu_rows_written));
+      else
+      {
+         unsigned yy = y, hh = h;
+         while (hh--)
+            gpu_rows_written[yy++ & 511] = 1;
+      }
+   }
    if (h >= 512)
    {
       memset(sw_vram_rows, 1, sizeof(sw_vram_rows));
@@ -693,6 +719,9 @@ static void sw_vram_note(const PS_GPU *g, uint32_t cc, bool cont,
    {
       h = (cb[2] >> 16) & 0x1FF;
       sw_vram_mark((cb[1] >> 16) & 511, h ? h : 512);
+      gpu_rows_transfer   = gpu_rows_watched;
+      gpu_rows_transfer_y = (cb[1] >> 16) & 511;
+      gpu_rows_transfer_h = h ? h : 512;
    }
    else if (cc == 0xE3 || cc == 0xE4)
       sw_vram_mark_draw(g);
@@ -1645,7 +1674,7 @@ void GPU_ResetTS(void)
 static INLINE void gpu_run_command(PS_GPU *g, uint32_t cc, bool cont,
       const uint32_t *CB)
 {
-   if (sw_vram_tables && GPU_ON_EMU_THREAD(g))
+   if ((sw_vram_tables || gpu_rows_watched) && GPU_ON_EMU_THREAD(g))
       sw_vram_note(g, cc, cont, CB);
    gpu_dispatch_command(g, cc, cont, CB);
 }
@@ -4463,6 +4492,12 @@ static void gpu_restore_state_p3(bool upload_all, bool restore_vram)
    rhi_intf_set_draw_area( GPU.ClipX0, GPU.ClipY0,
                            GPU.ClipX1, GPU.ClipY1);
 
+   if (restore_vram && gpu_rows_watched)
+   {
+      /* (a loaded state's VRAM is all new to a renderer that copies it) */
+      memset(gpu_rows_written, 1, sizeof(gpu_rows_written));
+      gpu_rows_any = true;
+   }
    if (restore_vram)
    {
       if (gpu_snapshot_restoring)
@@ -4952,6 +4987,34 @@ void GPU_SetFreeCapable(bool capable)
 bool GPU_vram_upload_pending(void)
 {
    return GPU.InCmd == INCMD_FBWRITE;
+}
+
+void GPU_WatchRows(bool on)
+{
+   gpu_rows_watched = on;
+   /* (nothing is known of what was written before) */
+   memset(gpu_rows_written, on ? 1 : 0, sizeof(gpu_rows_written));
+   gpu_rows_any = on;
+}
+
+/* rows[y] is set for every row written since the last call; false when
+ * none was. The rows of the drawing area count as written once anything
+ * was drawn. */
+bool GPU_TakeWrittenRows(uint8_t rows[512])
+{
+   /* (the snapshots' rows are marked by the same call) */
+   sw_vram_mark_draw(&GPU);
+   if (gpu_rows_transfer)
+   {
+      sw_vram_mark(gpu_rows_transfer_y, gpu_rows_transfer_h);
+      gpu_rows_transfer = GPU.InCmd == INCMD_FBWRITE;
+   }
+   if (!gpu_rows_any)
+      return false;
+   memcpy(rows, gpu_rows_written, sizeof(gpu_rows_written));
+   memset(gpu_rows_written, 0, sizeof(gpu_rows_written));
+   gpu_rows_any = false;
+   return true;
 }
 
 uint16_t *GPU_get_vram(void)

@@ -27,8 +27,9 @@
  * in the table below, with _sat and _pp on the mnemonic, a write mask on
  * the destination, and on a source a swizzle, a leading - and _abs.
  * No relative addressing, loops or subroutines. The words come in the
- * order of the lines; D3DAssemble puts every dcl before every def, so the
- * sources are written that way round and the two agree word for word.
+ * order of the lines; wine's D3DAssemble puts the inputs' and outputs'
+ * dcl first, then every def, then the samplers' dcl, so the sources are
+ * written in that order and the two agree word for word.
  * C89. */
 #include <stdio.h>
 #include <stdlib.h>

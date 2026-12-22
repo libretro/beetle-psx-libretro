@@ -138,6 +138,13 @@ void rhi_intf_get_system_av_info(struct retro_system_av_info *info)
    switch (rhi_type)
    {
       case RHI_SOFTWARE:
+#if defined(HAVE_D3D9)
+         if (rhi_on_d3d9)
+         {
+            rhi_d3d9_get_system_av_info(info);
+            return;
+         }
+#endif
       {
          int first_visible_scanline = MDFN_GetSettingI(content_is_pal ? "psx.slstartp" : "psx.slstart");
          int last_visible_scanline  = MDFN_GetSettingI(content_is_pal ? "psx.slendp" : "psx.slend");
@@ -442,6 +449,13 @@ void rhi_intf_refresh_variables(void)
    switch (rhi_type)
    {
       case RHI_SOFTWARE:
+#if defined(HAVE_D3D9)
+         if (rhi_on_d3d9)
+         {
+            rhi_d3d9_refresh_variables();
+            break;
+         }
+#endif
          break;
       case RHI_OPENGL:
 #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
@@ -632,6 +646,13 @@ void rhi_intf_set_vram_framebuffer_coords(uint32_t xstart, uint32_t ystart)
    switch (rhi_type)
    {
       case RHI_SOFTWARE:
+#if defined(HAVE_D3D9)
+         if (rhi_on_d3d9)
+         {
+            rhi_d3d9_set_vram_framebuffer_coords(xstart, ystart);
+            break;
+         }
+#endif
          break;
       case RHI_OPENGL:
 #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
@@ -667,6 +688,13 @@ void rhi_intf_set_horizontal_display_range(uint16_t x1, uint16_t x2)
    switch (rhi_type)
    {
       case RHI_SOFTWARE:
+#if defined(HAVE_D3D9)
+         if (rhi_on_d3d9)
+         {
+            rhi_d3d9_set_horizontal_display_range(x1, x2);
+            break;
+         }
+#endif
          break;
       case RHI_OPENGL:
 #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
@@ -690,6 +718,13 @@ void rhi_intf_set_vertical_display_range(uint16_t y1, uint16_t y2)
    switch (rhi_type)
    {
       case RHI_SOFTWARE:
+#if defined(HAVE_D3D9)
+         if (rhi_on_d3d9)
+         {
+            rhi_d3d9_set_vertical_display_range(y1, y2);
+            break;
+         }
+#endif
          break;
       case RHI_OPENGL:
 #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
@@ -757,6 +792,13 @@ void rhi_intf_set_display_mode(bool depth_24bpp,
    switch (rhi_type)
    {
       case RHI_SOFTWARE:
+#if defined(HAVE_D3D9)
+         if (rhi_on_d3d9)
+         {
+            rhi_d3d9_set_display_mode(depth_24bpp, is_pal, is_480i, (int)width_mode);
+            break;
+         }
+#endif
          break;
       case RHI_OPENGL:
 #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
@@ -1398,6 +1440,13 @@ void rhi_intf_toggle_display(bool status)
     switch (rhi_type)
     {
     case RHI_SOFTWARE:
+#if defined(HAVE_D3D9)
+         if (rhi_on_d3d9)
+         {
+            rhi_d3d9_toggle_display(status);
+            break;
+         }
+#endif
         break;
     case RHI_OPENGL:
 #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)

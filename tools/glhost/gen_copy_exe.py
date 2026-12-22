@@ -12,15 +12,18 @@ chunks, source and destination wrapping in x and in y, the mask test, the
 forced mask bit, both together, and an overlapping masked copy. Then it
 loops copying all of VRAM to RAM at 0x100000 through GP0(C0h), so the
 host's RAM dump shows VRAM as the content reads it.
-usage: gen_copy_exe.py out.exe [gp1loop] [smallread]
+usage: gen_copy_exe.py out.exe [gp1loop] [smallread] [rgb24]
   gp1loop    the loop also sends the display start and mode again, unchanged,
              as many games do every frame: the screen stays static
   smallread  each pass of the loop draws a 16x16 quad at (100,100) and
              uploads an 8x8 block at (140,104), both stepping with the
              pass, then reads back only the 63x32 rect at (97,96) around
              them to RAM at 0x100000; after pass 250 it stops, so the dump
-             holds pass 250 exactly. No quads or copies before the loop."""
+             holds pass 250 exactly. No quads or copies before the loop.
+  rgb24      the display is in 24 bits a pixel: the same VRAM, shown as
+             bytes"""
 import struct, sys
+MODE24 = 0x10 if 'rgb24' in sys.argv[2:] else 0
 BASE = 0xA0010000
 DEST = 0xA0100000
 GP0 = 0x1F801810
@@ -65,7 +68,7 @@ def pattern(dst, i):
 li32(S1, GP0)
 gp1(0x00000000)                        # reset
 gp1(0x03000000)                        # display enable
-gp1(0x08000001)                        # 320x240 NTSC
+gp1(0x08000001 | MODE24)               # 320x240 NTSC
 gp0(0xE3000000)                        # draw area top-left
 gp0(0xE4000000 | (511 << 10) | 1023)   # draw area bottom-right
 gp0(0xE5000000)                        # draw offset
@@ -137,7 +140,7 @@ if 'smallread' in sys.argv[2:]:
 loop = here()
 if 'gp1loop' in sys.argv[2:]:
     gp1(0x05000000)                    # display start (0,0), unchanged
-    gp1(0x08000001)                    # 320x240 NTSC, unchanged
+    gp1(0x08000001 | MODE24)           # 320x240 NTSC, unchanged
 RX, RY, RW, RH = (97, 96, 63, 32) if small else (0, 0, 1024, 512)
 PASSES = 250
 if small:

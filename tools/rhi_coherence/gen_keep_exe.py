@@ -21,17 +21,20 @@ the output path:
           (0,240)-(319,479), where a triangle is drawn too; a fill at (320,240); a copy to (336,240); an
           upload to (352,240). The display area's neighbours on both sides
           are written every frame and the picture stands
+  plain   a flat quad at (40,40) inside the display area, with the
+          drawing area all of VRAM as it was set before the first pass:
+          nothing but the quad says VRAM was written
   touch   a fill of (0,0)-(15,15) in the colour it has: nothing to see,
           and a write inside the display area every frame
 
-usage: gen_keep_exe.py out.exe [draw] [tri] [fill] [copy] [upload] [beside] [touch]"""
+usage: gen_keep_exe.py out.exe [draw] [tri] [fill] [copy] [upload] [beside] [plain] [touch]"""
 import struct, sys
 BASE = 0xA0010000
 GP0 = 0x1F801810
 I_STAT = 0x1F801070
 MODES = sys.argv[2:]
 for m in MODES:
-    if m not in ('draw', 'tri', 'fill', 'copy', 'upload', 'beside', 'touch'):
+    if m not in ('draw', 'tri', 'fill', 'copy', 'upload', 'beside', 'plain', 'touch'):
         sys.exit('gen_keep_exe.py: unknown way "%s"' % m)
 def addiu(rt, rs, imm): return (9 << 26) | (rs << 21) | (rt << 16) | (imm & 0xffff)
 def lui(rt, imm):       return (0xF << 26) | (rt << 16) | (imm & 0xffff)
@@ -131,6 +134,8 @@ emit(sll(T6, T4, 8)); emit(or_(T4, T4, T6))
 if 'touch' in MODES:
     wait_bit(26)
     gp0(0x02404040); gp0(xy(0, 0)); gp0(xy(16, 16))
+if 'plain' in MODES:
+    quad(40, 40, 32, 32)
 if 'draw' in MODES:
     area(319, 239, 639, 479)
     quad(310, 230, 20, 20)

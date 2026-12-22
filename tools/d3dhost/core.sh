@@ -464,49 +464,100 @@ else
 fi
 rm -f "$W/rhi/rhi_lib_d3d12.o" "$W/rhi/rhi_lib_d3d11.o"
 
-# Direct3D 9 (rhi/rhi_lib_d3d9.c), so far the frame's way to the frontend:
-# the software rasterizer's picture in a texture of the device's, by the
-# rules of libretro_d3d9.h. tools/d3dhost/d3d9host.c runs the core with
-# the device and without one, and every fifth frame must be the same
-# picture, byte for byte; it fails a run that hands a frame over without
-# the device held or without wait_sync_index first, that holds the device
-# where the frontend needs it, or that leaves something on the device at
-# context_destroy, so that it cannot be reset. The lanes: two sync
-# indices, one, and three with gaps between them; the device lost and
-# reset in the middle of the run; a frame larger than the textures made at
-# the start.
+# Direct3D 9 (rhi/rhi_lib_d3d9.c): VRAM on the device, following the
+# software rasterizer's, and the frame made by the device from it.
+# tools/d3dhost/d3d9host.c runs the core on DXVK's Direct3D 9, and fails a
+# run that hands a frame over without the device held or without
+# wait_sync_index first, that holds the device where the frontend needs
+# it, or that leaves something on the device at context_destroy, so that
+# it cannot be reset.
+#
+# Against the software renderer, run by the same host with no context:
+# every fifth frame must be its frame, each pixel as many times larger as
+# the internal resolution, a 15 bit pixel's five bits spread over the
+# byte (tools/d3dhost/ppm_scaled.c). The content writes VRAM every frame
+# by every way there is, right after the vertical blank, so that a frame
+# shown line by line and one shown at its end are the same. The lanes: two
+# sync indices, one, three with gaps; the device lost and reset in
+# mid-run; 2x; 4x with a reset; the internal resolution changed in
+# mid-run; a quad a frame and nothing else to say VRAM was written; a 24
+# bit display at 1x and 2x, once its picture has arrived.
 lane9()
 {
-   # $1 name, $2 options, $3... environment for the host
-   name9="$1"; vars9="$2"; shift 2
-   for mode9 in hardware_d3d9 software; do
-      (cd "$T" && env "$@" D3D12HOST_VARS="${P}_renderer=$mode9;$vars9" D3D12HOST_DUMP_EVERY=5 \
-         D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save9 \
-         xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
-         frame.exe "$FRAMES" "d3d9_${name9}_$mode9" > "d3d9_${name9}_$mode9.log" 2>&1) ||
-      {
-         grep "d3d9host\]\|D3D9\]" "$T/d3d9_${name9}_$mode9.log" | tail -4
-         echo "$name9: the Direct3D 9 host failed ($mode9)"; fail=1; return
-      }
-   done
-   if ! grep -q "Direct3D 9 context" "$T/d3d9_${name9}_hardware_d3d9.log"; then
+   # $1 name, $2 content, $3 scale, $4 first frame compared, $5 "expand"
+   # or "exact", $6... environment for the Direct3D 9 run
+   name9="$1"; content9="$2"; scale9="$3"; from9="$4"; mode9="$5"; shift 5
+   (cd "$T" && env "$@" D3D12HOST_VARS="${P}_renderer=hardware_d3d9;${P}_internal_resolution=${scale9}x" \
+      D3D12HOST_DUMP_EVERY=5 D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save9 \
+      xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
+      "$content9.exe" 40 "d3d9_$name9" > "d3d9_$name9.log" 2>&1) ||
+   {
+      grep "d3d9host\]\|D3D9\]" "$T/d3d9_$name9.log" | tail -4
+      echo "$name9: the Direct3D 9 host failed"; fail=1; return
+   }
+   if ! grep -q "Direct3D 9 context" "$T/d3d9_$name9.log"; then
       echo "$name9: the core asked for no Direct3D 9 context"; fail=1; return
    fi
+   if [ ! -d "$T/sw9_$content9" ]; then
+      (cd "$T" && D3D12HOST_VARS="${P}_renderer=software" D3D12HOST_DUMP_EVERY=5 \
+         D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save9 \
+         xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
+         "$content9.exe" 40 "sw9_$content9" > "sw9_$content9.log" 2>&1) ||
+         { echo "$name9: the software renderer's run failed"; fail=1; return; }
+   fi
    n9=0
-   for f9 in "$T/d3d9_${name9}_software"/*.ppm; do
+   for frame9 in 5 10 15 20 25 30 35 40; do
+      [ "$frame9" -ge "$from9" ] || continue
+      f9="$(printf 'frame_%04d.ppm' "$frame9")"
       n9=$((n9 + 1))
-      cmp -s "$f9" "$T/d3d9_${name9}_hardware_d3d9/$(basename "$f9")" ||
-         { echo "$name9: $(basename "$f9") is another picture on Direct3D 9"; fail=1; return; }
+      out9="$("$T/ppm_scaled" "$T/sw9_$content9/$f9" "$T/d3d9_$name9/$f9" "$scale9" "$mode9")" ||
+         { echo "$out9" | tail -2; echo "$name9: $f9 is not the software renderer's frame at ${scale9}x"; fail=1; return; }
    done
-   [ "$n9" -gt 0 ] || { echo "$name9: no frames"; fail=1; return; }
-   echo "$name9: same picture on Direct3D 9, $n9 frames ($(grep -o "device resets [0-9]*" "$T/d3d9_${name9}_hardware_d3d9.log"))"
+   echo "$name9: same picture as the software renderer's at ${scale9}x, $n9 frames ($(grep -o "device resets [0-9]*" "$T/d3d9_$name9.log"))"
 }
+"${CC:-cc}" -std=c89 -pedantic -Wall -Wextra -O2 -o "$T/ppm_scaled" tools/d3dhost/ppm_scaled.c
+python3 tools/glhost/gen_copy_exe.py "$T/still24.exe" rgb24
+python3 tools/rhi_coherence/gen_keep_exe.py "$T/plain.exe" plain
 mkdir -p "$T/save9"
-lane9 "d3d9" ""
-lane9 "d3d9-one-index" "" D3D9HOST_SYNC_MASK=1
-lane9 "d3d9-three-indices" "" D3D9HOST_SYNC_MASK=0x15
-lane9 "d3d9-reset" "" D3D9HOST_RESET_AT=12
-lane9 "d3d9-larger-frame" "${P}_internal_resolution=4x" D3D9HOST_RESET_AT=7
+lane9 d3d9 shown 1 5 expand
+lane9 d3d9-one-index shown 1 5 expand D3D9HOST_SYNC_MASK=1
+lane9 d3d9-three-indices shown 1 5 expand D3D9HOST_SYNC_MASK=0x15
+lane9 d3d9-reset shown 1 5 expand D3D9HOST_RESET_AT=12
+lane9 d3d9-2x shown 2 5 expand
+lane9 d3d9-drawn-only plain 2 5 expand
+lane9 d3d9-4x-reset shown 4 5 expand D3D9HOST_RESET_AT=17
+lane9 d3d9-resolution-changed shown 2 20 expand "D3D12HOST_VARS=${P}_renderer=hardware_d3d9" "D3D9HOST_VAR_AT=18:${P}_internal_resolution=2x"
+lane9 d3d9-24bit still24 1 25 exact
+lane9 d3d9-24bit-2x still24 2 25 exact
+
+# Against the OpenGL renderer (tools/glhost): the frame is laid out as
+# that renderer lays it out - its size, and where in it the display lies -
+# whatever the crop options (rhi/rhi_display_rect.h is both renderers').
+# The last frame must be the same picture, byte for byte.
+lane9gl()
+{
+   # $1 name, $2 options
+   (cd "$T" && D3D12HOST_VARS="${P}_renderer=hardware_d3d9;$2" \
+      D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save9 \
+      xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
+      shown.exe 40 "d3d9_$1" > "d3d9_$1.log" 2>&1) ||
+      { echo "$1: the Direct3D 9 host failed"; fail=1; return; }
+   GLHOST_SYSTEM_DIR="$T/sys" GLHOST_VARS="${P}_renderer=hardware_gl;$2" \
+      tools/glhost/glhost "$CORE" "$T/shown.exe" - 40 "$T/gl9_$1" > "$T/gl9_$1.log" 2>&1 ||
+      { tail -3 "$T/gl9_$1.log"; echo "$1: glhost failed"; fail=1; return; }
+   if cmp -s "$T/gl9_$1/frame_0040.ppm" "$T/d3d9_$1/frame_0040.ppm"; then
+      echo "$1: same picture as the OpenGL renderer's ($(sed -n 2p "$T/gl9_$1/frame_0040.ppm" | tr ' ' x))"
+   else
+      "$T/ppm_scaled" "$T/gl9_$1/frame_0040.ppm" "$T/d3d9_$1/frame_0040.ppm" 1 | tail -2
+      echo "$1: another picture than the OpenGL renderer's"; fail=1
+   fi
+}
+make -s -C tools/glhost glhost
+lane9gl d3d9-layout ""
+lane9gl d3d9-layout-uncropped "${P}_crop_overscan=disabled"
+lane9gl d3d9-layout-smart "${P}_crop_overscan=smart;${P}_image_crop=4;${P}_image_offset_cycles=8"
+lane9gl d3d9-layout-lines "${P}_crop_overscan=smart;${P}_initial_scanline=8;${P}_last_scanline=231"
+lane9gl d3d9-layout-static "${P}_crop_overscan=static;${P}_initial_scanline=4"
 
 [ "$fail" = 0 ] || exit 1
 echo "d3dhost: the D3D12 and D3D11 renderers match the Vulkan renderer (D3D11 within a bound on: $D3D11_NEAR)"

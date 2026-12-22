@@ -19,6 +19,7 @@
 
 #include "rhi_intf.h" /* enums */
 #include "rhi_resolution.h"
+#include "rhi_display_rect.h"
 #include "rhi_interpolation.h"
 #include "rhi_pgxp_depth.h"
 #include "rhi_tt.h"  /* shared HD texture replacement/tracking engine */
@@ -6619,123 +6620,38 @@ static INLINE void apply_scissor(gl_renderer *renderer)
    glScissor(x, y, w, h);
 }
 
+/* The renderer's display state as the shared layout arithmetic takes it
+ * (rhi_display_rect.h). */
+static void gl_display_layout(const gl_renderer *renderer, struct rhi_display_layout *l)
+{
+   l->layout_crop_overscan        = renderer->crop_overscan;
+   l->layout_image_offset_cycles  = renderer->image_offset_cycles;
+   l->layout_image_crop           = renderer->image_crop;
+   l->layout_initial_scanline     = renderer->initial_scanline;
+   l->layout_last_scanline        = renderer->last_scanline;
+   l->layout_initial_scanline_pal = renderer->initial_scanline_pal;
+   l->layout_last_scanline_pal    = renderer->last_scanline_pal;
+   l->layout_hrange[0]            = renderer->config.display_area_hrange[0];
+   l->layout_hrange[1]            = renderer->config.display_area_hrange[1];
+   l->layout_vrange[0]            = renderer->config.display_area_vrange[0];
+   l->layout_vrange[1]            = renderer->config.display_area_vrange[1];
+   l->layout_width_mode           = (int)renderer->curr_width_mode;
+   l->layout_is_pal               = renderer->config.is_pal;
+   l->layout_is_480i              = renderer->config.is_480i;
+}
+
 static gl_display_rect compute_gl_display_rect(gl_renderer *renderer)
 {
-   /* Current function logic mostly backported from Vulkan renderer */
-
-   int32_t clock_div;
-   uint32_t width;
-   int32_t x;
-   uint32_t height;
-   int32_t y;
-
-   switch (renderer->curr_width_mode)
-   {
-      case WIDTH_MODE_256:
-         clock_div = 10;
-         break;
-
-      case WIDTH_MODE_320:
-         clock_div = 8;
-         break;
-
-      case WIDTH_MODE_512:
-         clock_div = 5;
-         break;
-
-      case WIDTH_MODE_640:
-         clock_div = 4;
-         break;
-
-      /* The unusual case: 368px mode. Width is 364 px for
-       * typical 368 mode games but often times something
-       * different, which necessitates checking width mode 
-       * rather than calculated pixel width */
-      case WIDTH_MODE_368:
-         clock_div = 7;
-         break;
-
-      default: /* out-of-range width mode: use the 320 divider so clock_div is
-                  never left uninitialised (the divisions below would otherwise
-                  be undefined / a divide-by-zero) */
-         clock_div = 8;
-         break;
-   }
-
-   if (renderer->crop_overscan)
-   {
-      int32_t offset_cycles = renderer->image_offset_cycles;
-      int32_t h_start = (int32_t) renderer->config.display_area_hrange[0];
-      uint32_t win    = rhi_common_crop_window(renderer->crop_overscan, h_start,
-            (int32_t) renderer->config.display_area_hrange[1]);
-      width = (uint32_t) ((RHI_CROP_WIN_WIDTH(win)/clock_div) - renderer->image_crop);
-      /* Restore old center behaviour is render_state.horiz_start is intentionally very high.
-       * 938 fixes Gunbird (1008) and Mobile Light Force (EU release of Gunbird),
-       * but this value should be lowerer in the future if necessary. */
-      if ((renderer->config.display_area_hrange[0] < 938) && (renderer->crop_overscan == 2))
-          x = floor((offset_cycles / (double) clock_div) - (renderer->image_crop / 2));
-      else
-          x = floor(((h_start - RHI_CROP_WIN_START(win) + offset_cycles) / (double) clock_div) - (renderer->image_crop / 2));
-   }
-   else
-   {
-      int32_t offset_cycles = renderer->image_offset_cycles;
-      int32_t h_start = (int32_t) renderer->config.display_area_hrange[0];
-      width = (uint32_t) (2800/clock_div);
-      x = floor((h_start - 488 + offset_cycles) / (double) clock_div);
-   }
-
-   if (renderer->crop_overscan == 2)
-   {
-        if (renderer->config.is_pal)
-        {
-            int h = (renderer->config.display_area_vrange[1] - renderer->config.display_area_vrange[0]) - (287 - renderer->last_scanline_pal) - renderer->initial_scanline_pal;
-            height = (h < 0 ? 0 : (uint32_t) h);
-            y = renderer->last_scanline_pal - 287;
-        }
-        else
-        {
-            int h = (renderer->config.display_area_vrange[1] - renderer->config.display_area_vrange[0]) - (239 - renderer->last_scanline) - renderer->initial_scanline;
-            height = (h < 0 ? 0 : (uint32_t) h);
-            y = renderer->last_scanline - 239;
-        }
-   }
-   if (renderer->crop_overscan != 2 || height > (renderer->config.is_pal? 288 : 240))
-   {
-        if (renderer->config.is_pal)
-        {
-            int h = renderer->last_scanline_pal - renderer->initial_scanline_pal + 1;
-            height = (h < 0 ? 0 : (uint32_t) h);
-            y = (308 - renderer->config.display_area_vrange[1]) + (renderer->last_scanline_pal - 287);
-        }
-        else
-        {
-            int h = renderer->last_scanline - renderer->initial_scanline + 1;
-            height = (h < 0 ? 0 : (uint32_t) h);
-            y = (256 - renderer->config.display_area_vrange[1]) + (renderer->last_scanline - 239);
-        }
-   }
-   /* Startup-logo shift, keyed on the programmed window rather than the
-    * cropped height (see the Vulkan renderer). The viewport origin is
-    * lower-left, so the bottom edge moves down by the same six lines the
-    * height loses and the top line stays where software and Vulkan put it. */
-   if (renderer->crop_overscan == 2 && renderer->config.is_480i &&
-       renderer->config.display_area_vrange[1] - renderer->config.display_area_vrange[0] == 239)
-   {
-      height = 236;
-      y -= 3;
-   }
-   height *= (renderer->config.is_480i ? 2 : 1);
-   y *= (renderer->config.is_480i ? 2 : 1);
-
-   {
-      gl_display_rect r;
-      r.x      = x;
-      r.y      = y;
-      r.width  = width;
-      r.height = height;
-      return r;
-   }
+   struct rhi_display_layout l;
+   struct rhi_display_rect   c;
+   gl_display_rect           r;
+   gl_display_layout(renderer, &l);
+   c        = rhi_display_rect_compute(&l);
+   r.x      = c.rect_x;
+   r.y      = c.rect_y;
+   r.width  = c.rect_width;
+   r.height = c.rect_height;
+   return r;
 }
 
 static void bind_libretro_framebuffer(gl_renderer *renderer)
@@ -8512,51 +8428,14 @@ static void compute_vram_framebuffer_dimensions(gl_renderer *renderer)
 {
    /* Compute native PSX framebuffer dimensions for current frame
       and store results in renderer->config.display_resolution */
-
-   uint16_t clock_div;
-   uint16_t fb_width;
-   uint16_t fb_height;
+   struct rhi_display_layout l;
 
    if (!renderer)
       return;
 
-   switch (renderer->curr_width_mode)
-   {
-      case WIDTH_MODE_256:
-         clock_div = 10;
-         break;
-
-      case WIDTH_MODE_320:
-         clock_div = 8;
-         break;
-
-      case WIDTH_MODE_512:
-         clock_div = 5;
-         break;
-
-      case WIDTH_MODE_640:
-         clock_div = 4;
-         break;
-
-      case WIDTH_MODE_368:
-         clock_div = 7;
-         break;
-
-      default: /* out-of-range width mode: use the 320 divider so clock_div is
-                  never left uninitialised (the divisions below would otherwise
-                  be undefined / a divide-by-zero) */
-         clock_div = 8;
-         break;
-   } /* First we get the horizontal range in number of pixel clock period */
-   fb_width = (renderer->config.display_area_hrange[1] - renderer->config.display_area_hrange[0]); /* Then we apply the divider */
-   fb_width /= clock_div; /* Then the rounding formula straight outta No$ */
-   fb_width = (fb_width + 2) & ~3;
-
-   fb_height = (renderer->config.display_area_vrange[1] - renderer->config.display_area_vrange[0]);
-   fb_height *= renderer->config.is_480i ? 2 : 1;
-
-   renderer->config.display_resolution[0] = fb_width;
-   renderer->config.display_resolution[1] = fb_height;
+   gl_display_layout(renderer, &l);
+   rhi_display_resolution(&l, &renderer->config.display_resolution[0],
+         &renderer->config.display_resolution[1]);
 }
 
 #define gl_packed_frontend_resolution(r) \

@@ -27,6 +27,9 @@
  *   D3D9HOST_RESET_AT: before that frame the device is reset, as when it
  *   is lost: context_destroy, IDirect3DDevice9::Reset, context_reset.
  *   D3D9HOST_SYNC_MASK: the sync index mask (default 3: two indices).
+ *   D3D9HOST_VAR_AT: frame:key=value - before that frame the option
+ *   changes, as when the user edits it, and the core is told options
+ *   have changed.
  */
 #define COBJMACROS
 #include <windows.h>
@@ -61,6 +64,7 @@ static int frame_new;
 static unsigned sync_index, sync_mask = 3;
 static int waited_this_frame;
 static int lock_depth, device_used = 1;
+static int vars_updated;
 static long n_frames, n_dupes, n_no_texture, n_no_wait, n_no_lock, n_lock_held, n_resets, n_reset_failed;
 
 static void host_log(enum retro_log_level level, const char *fmt, ...)
@@ -264,7 +268,8 @@ static bool RETRO_CALLCONV env_cb(unsigned cmd, void *data)
          return var->value != NULL;
       }
       case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
-         *(bool *)data = false;
+         *(bool *)data = vars_updated != 0;
+         vars_updated  = 0;
          return true;
       case RETRO_ENVIRONMENT_SET_HW_RENDER:
       {
@@ -432,7 +437,8 @@ int main(int argc, char **argv)
    struct retro_game_info info;
    struct retro_system_av_info av;
    const char *outdir;
-   long frames, i, dump_every = 0, dumped = 0, n_left_locked = 0, reset_at = 0;
+   long frames, i, dump_every = 0, dumped = 0, n_left_locked = 0, reset_at = 0, var_at = 0;
+   char var_key[128] = "", var_value[128] = "";
    const char *e;
 
    if (argc < 5)
@@ -450,6 +456,8 @@ int main(int argc, char **argv)
       snprintf(savedir, sizeof(savedir), "%s", e);
    if ((e = getenv("D3D9HOST_RESET_AT")))
       reset_at = atol(e);
+   if ((e = getenv("D3D9HOST_VAR_AT")) && sscanf(e, "%ld:%127[^=]=%127s", &var_at, var_key, var_value) != 3)
+      var_at = 0;
    if ((e = getenv("D3D9HOST_SYNC_MASK")))
       sync_mask = (unsigned)strtoul(e, NULL, 0);
    if (!sync_mask)
@@ -535,6 +543,11 @@ int main(int argc, char **argv)
          frame_new         = 0;
          if (have_hw && reset_at && i + 1 == reset_at)
             host_reset_device();
+         if (var_at && i + 1 == var_at)
+         {
+            add_var(var_key, var_value);
+            vars_updated = 1;
+         }
          retro_run();
          if (lock_depth)
          {
