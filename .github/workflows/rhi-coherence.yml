@@ -17,6 +17,10 @@ name: VRAM readback coherence
 # area; it is kept while VRAM is written elsewhere and made again when
 # the display area is, by a draw, a fill, a copy or an upload
 # (tools/rhi_coherence/keep_lanes.sh).
+# texture edge: the VRAM words a textured draw is taken to sample are the
+# ones it samples, so a 4 or 8 bpp texture that ends in a word's last
+# texel does not count as reading the next block
+# (tools/rhi_coherence/texel_edge_lanes.sh).
 # msaa draws: where a device cannot store to a multisampled image, the
 # renderer draws the fills and copies of the multisampled framebuffer;
 # Vulkan made to do so must show what Vulkan dispatching them shows
@@ -122,6 +126,8 @@ jobs:
         run: sh tools/rhi_coherence/snapshot_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
       - name: Kept scanout lanes
         run: sh tools/rhi_coherence/keep_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
+      - name: Texture edge lanes
+        run: sh tools/rhi_coherence/texel_edge_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
       - name: MSAA draw lanes
         run: sh tools/rhi_coherence/msaa_draw_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
       - name: GPU thread band lanes' cache merge

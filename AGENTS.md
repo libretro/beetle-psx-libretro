@@ -358,6 +358,10 @@ options only while a disc that has patches is loaded.
   is kept while VRAM is written outside the display area and made again
   when it is written inside, by each way of writing it, on Vulkan. Needs
   a built core.
+- `sh tools/rhi_coherence/texel_edge_lanes.sh` - the VRAM words a draw
+  is taken to sample are the ones it samples: a texture ending in VRAM's
+  last column does not end the pass drawing column 0, and a column drawn
+  to and sampled in one frame does. Needs a built core.
 - `sh tools/rhi_coherence/msaa_draw_lanes.sh` - the multisampled
   framebuffer's fills and copies drawn (`BEETLE_RHI_NO_MSAA_STORE`)
   against dispatched, on Vulkan. Needs a built core.

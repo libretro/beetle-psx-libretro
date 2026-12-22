@@ -74,6 +74,12 @@ python3 tools/rhi_coherence/gen_frame_exe.py "$T/selfread.exe" drawarea static s
 # from is written; tools/rhi_coherence/keep_lanes.sh)
 python3 tools/rhi_coherence/gen_keep_exe.py "$T/shown.exe" draw tri fill copy upload
 python3 tools/rhi_coherence/gen_keep_exe.py "$T/beside.exe" beside
+# (a 4 bpp texture ending in VRAM's last column, sampled while the
+# framebuffer in column 0 is drawn, and a column drawn to and sampled in
+# one frame: the words a draw is taken to sample are the ones it does;
+# tools/rhi_coherence/texel_edge_lanes.sh)
+python3 tools/rhi_coherence/gen_edge_exe.py "$T/texedge.exe" pass
+python3 tools/rhi_coherence/gen_edge_exe.py "$T/texread.exe" read
 
 BASE="${P}_pgxp_mode=disabled;${P}_color_format=24bit;${P}_internal_resolution=1x(native);${P}_filter=nearest"
 last="$(printf 'frame_%04d.ppm' "$FRAMES")"
@@ -230,6 +236,8 @@ kept|sparse||${P}_internal_resolution=2x
 selfread|selfread||
 shown|shown||
 beside|beside||${P}_internal_resolution=2x
+texedge|texedge||${P}_internal_resolution=2x
+texread|texread||
 msaa|semi|VK_LAYER_KHRONOS_validation|${P}_internal_resolution=2x;${P}_msaa=4x
 msaa4x|semi||${P}_internal_resolution=4x;${P}_msaa=4x
 msaabatches|batches||${P}_internal_resolution=2x;${P}_msaa=4x

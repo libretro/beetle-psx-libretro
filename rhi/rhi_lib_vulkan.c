@@ -10848,13 +10848,23 @@ static void renderer_build_attribs(Renderer *self, BufferVertex *output, const V
          }
          else
          {
+            /* The atlas is told the words that are sampled, texel max_u's
+             * being the last: (max_u >> shift). Rounding that up instead
+             * named a column more for a 4 or 8 bpp texture that ends inside
+             * a word, as one drawn to its last texel does. Where that
+             * column was in another block - past the right edge of VRAM
+             * it is column 0, where games keep their framebuffers - the
+             * draw was taken to sample what the pass was rendering, and
+             * ended the pass. (The HD texture span below keeps the
+             * rounding it was written around.) */
+            {
+               TTRect _r = { min_u >> shift, min_v,
+                  (max_u >> shift) - (min_u >> shift) + 1, height };
+               fbatlas_set_texture_window(&self->atlas, &_r);
+            }
             min_u >>= shift;
             max_u = (max_u + (1 << shift) - 1) >> shift;
             width = max_u - min_u + 1;
-            {
-               TTRect _r = { min_u, min_v, width, height };
-               fbatlas_set_texture_window(&self->atlas, &_r);
-            }
 
             hd_texture_vram.x = self->render_state.texture_offset_x + min_u;
             hd_texture_vram.y = self->render_state.texture_offset_y + min_v;
