@@ -37,7 +37,7 @@ set -e
 cd "$(dirname "$0")/../.."
 CACHE="${D3DHOST_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/beetle-psx-d3dhost}"
 # (a wrapper from before Direct3D 9 was run does not load DXVK's)
-{ [ -x "$CACHE/wine.sh" ] && grep -q "d3d9," "$CACHE/wine.sh"; } || sh tools/d3dhost/run.sh
+{ [ -x "$CACHE/wine.sh" ] && grep -q D3D9HOST_PLAIN_STATES "$CACHE/wine.sh"; } || sh tools/d3dhost/run.sh
 CORE="${1:-./mednafen_psx_hw_libretro.so}"
 case "$CORE" in /*) ;; *) CORE="$PWD/$CORE" ;; esac
 [ -f "$CORE" ] || { echo "no Linux core at $CORE (make HAVE_HW=1)"; exit 1; }
@@ -665,10 +665,46 @@ lane9drawn()
 }
 python3 tools/rhi_coherence/gen_keep_exe.py "$T/redrawn.exe" redrawn
 two lane9 d3d9-redrawn redrawn 1 10 "expand 9 50"
+two lane9 d3d9-redrawn-runahead redrawn 1 10 "expand 9 50" D3D9HOST_RUNAHEAD=40
 two lane9drawn d3d9-redrawn-2x 2 "" ""
-two lane9drawn d3d9-redrawn-4x 4 "" ""
+two lane9drawn d3d9-redrawn-4x-runahead 4 "" D3D9HOST_RUNAHEAD=8
 two lane9drawn d3d9-redrawn-2x-bilinear 2 "${P}_filter=bilinear" ""
 two lane9drawn d3d9-redrawn-2x-3point 2 "${P}_filter=3-point" ""
+
+# Run-ahead shows the frame that would be next: it is that one of a run
+# without, to the pixel, above 1x too. Once with states whose picture is
+# kept on the device, as RetroArch has them, and with plain ones, where
+# what a load leaves of VRAM stays as it was drawn and the rest is VRAM's.
+lane9ahead()
+{
+   # $1 name, $2 content, $3 scale, $4... environment for the second
+   name9="$1"; content9="$2"; scale9="$3"; shift 3
+   for run9 in next ahead; do
+      frames9=31
+      [ "$run9" = next ] || { frames9=30; set -- "$@" D3D9HOST_RUNAHEAD=30; }
+      mkdir -p "$T/save9_$name9"
+      (cd "$T" && if [ "$run9" = next ]; then set --; fi && env "$@" D3D12HOST_DUMP_EVERY=1 \
+         D3D12HOST_VARS="${P}_renderer=hardware_d3d9;${P}_internal_resolution=${scale9}x" \
+         D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR="save9_$name9" \
+         timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
+         "$content9.exe" "$frames9" "${run9}9_$name9" > "${run9}9_$name9.log" 2>&1) ||
+         { grep -v "not in the menu" "$T/${run9}9_$name9.log" | tail -4; echo "$name9: the Direct3D 9 host failed"; fail=1; return; }
+   done
+   for frame9 in 5 6 7 8 9 10 15 20 21 22 23 24 25 26 27 28 29; do
+      cmp -s "$T/ahead9_$name9/$(printf 'frame_%04d.ppm' "$frame9")" "$T/next9_$name9/$(printf 'frame_%04d.ppm' $((frame9 + 1)))" ||
+         { echo "$name9: frame $frame9 with run-ahead is not the next one without"; fail=1; return; }
+   done
+   echo "$name9: run-ahead's frames are the next ones without it, at ${scale9}x"
+}
+python3 tools/rhi_coherence/gen_keep_exe.py "$T/apart.exe" apart
+two lane9ahead d3d9-ahead-redrawn redrawn 2
+two lane9ahead d3d9-ahead-blended blended 2
+two lane9ahead d3d9-ahead-halves halves 2
+two lane9ahead d3d9-ahead-still still 2
+two lane9ahead d3d9-ahead-apart apart 2
+two lane9ahead d3d9-ahead-shown shown 4
+two lane9ahead d3d9-ahead-redrawn-plain redrawn 2 D3D9HOST_PLAIN_STATES=1
+two lane9ahead d3d9-ahead-apart-plain apart 1 D3D9HOST_PLAIN_STATES=1
 
 # What the renderer goes by is in the menu, which the software renderer
 # beneath it hides, and what it does not is not.

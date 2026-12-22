@@ -31,6 +31,8 @@
  *   D3D9HOST_RUNAHEAD: one frame of run-ahead: each frame is run and
  *   saved, the one after it is run and shown, and the save is loaded; up
  *   to the frame given.
+ *   D3D9HOST_PLAIN_STATES: that frontend knows of no managed states
+ *     (RETRO_ENVIRONMENT_SET_SAVESTATE_LIFETIME), as older ones.
  *   D3D9HOST_VAR_AT: frame:key=value - before that frame the option
  *   changes, as when the user edits it, and the core is told options
  *   have changed.
@@ -129,6 +131,20 @@ static void set_display(const struct retro_core_option_display *display)
    display_hidden[i] = !display->visible;
 }
 
+/* States the core is told of the release of, and frames not shown, as
+ * RetroArch's Run-Ahead has them */
+static retro_savestate_release_t state_release_cb;
+static int states_plain, state_context, video_hidden;
+static void  *held_state;                  /* saved and not yet released */
+static size_t held_size;
+
+static void host_release_state(void)
+{
+   if (held_state && state_release_cb)
+      state_release_cb(held_state, held_size);
+   held_state = NULL;
+}
+
 /* ---- the interface ---- */
 
 static bool if_lock_context(void *handle)
@@ -217,6 +233,7 @@ static void host_use_device(void)
  * for the reset to go through. */
 static void host_reset_device(void)
 {
+   host_release_state();
    hw_render.context_destroy();
    context_live = 0;
    if (frame_texture)
@@ -271,6 +288,17 @@ static bool RETRO_CALLCONV env_cb(unsigned cmd, void *data)
                add_var(d->key, d->default_value);
          return true;
       }
+      case RETRO_ENVIRONMENT_SET_SAVESTATE_LIFETIME:
+         if (states_plain)
+            return false;
+         state_release_cb = ((const struct retro_savestate_lifetime *)data)->release;
+         return true;
+      case RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT:
+         *(int *)data = state_context;
+         return true;
+      case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE:
+         *(int *)data = (video_hidden ? 0 : RETRO_AV_ENABLE_VIDEO) | RETRO_AV_ENABLE_AUDIO;
+         return true;
       case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
          set_display((const struct retro_core_option_display *)data);
          return true;
@@ -484,6 +512,7 @@ int main(int argc, char **argv)
       snprintf(sysdir, sizeof(sysdir), "%s", e);
    if ((e = getenv("D3D12HOST_SAVE_DIR")))
       snprintf(savedir, sizeof(savedir), "%s", e);
+   states_plain = getenv("D3D9HOST_PLAIN_STATES") != NULL;
    if ((e = getenv("D3D9HOST_RESET_AT")))
       reset_at = atol(e);
    if ((e = getenv("D3D9HOST_VAR_AT")) && sscanf(e, "%ld:%127[^=]=%127s", &var_at, var_key, var_value) != 3)
@@ -584,6 +613,7 @@ int main(int argc, char **argv)
             fprintf(stderr, "[d3d9host] the state %s was not loaded\n", e);
             return 3;
          }
+         host_release_state();
          free(state);
          state = NULL;
       }
@@ -602,9 +632,15 @@ int main(int argc, char **argv)
             add_var(var_key, var_value);
             vars_updated = 1;
          }
+         /* (the frame that is kept is not shown, the one after it is) */
+         video_hidden = i < runahead;
          retro_run();
+         video_hidden = 0;
          if (i < runahead)
          {
+            state_context = state_release_cb ? RETRO_SAVESTATE_CONTEXT_SAME_INSTANCE_MANAGED
+               : RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE;
+            host_release_state();
             if (!state)
             {
                state_size = retro_serialize_size();
@@ -612,14 +648,23 @@ int main(int argc, char **argv)
             }
             if (!state || !retro_serialize(state, state_size))
                n_state_failed++;
+            else
+            {
+               held_state = state;
+               held_size  = state_size;
+            }
+            state_context = RETRO_SAVESTATE_CONTEXT_NORMAL;
             do
                sync_index = (sync_index + 1) & 31;
             while (!(sync_mask & (1u << sync_index)));
             waited_this_frame = 0;
             frame_new         = 0;
             retro_run();
+            state_context = state_release_cb ? RETRO_SAVESTATE_CONTEXT_SAME_INSTANCE_MANAGED
+               : RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE;
             if (!retro_unserialize(state, state_size))
                n_state_failed++;
+            state_context = RETRO_SAVESTATE_CONTEXT_NORMAL;
          }
          if (lock_depth)
          {

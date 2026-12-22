@@ -485,9 +485,16 @@ The order of work:
    OpenGL and Vulkan shaders go from the nearest texel, never take their
    second triangle, and jump half way between texels. SABR, xBR and JINC2
    are drawn unfiltered.
-11. **Savestates, run-ahead and the device reset** (done with the steps
-   above): VRAM is the software rasterizer's, and all of it is brought
-   over after a state is loaded or the device is made again.
+11. **Savestates, run-ahead and the device reset** (done). VRAM is the
+   software rasterizer's, and all of it is brought over when the device is
+   made again. After a load the picture stays wherever the load left VRAM
+   as it was (`GPU_LoadedVRAM`), and the rest is at 1x until it is drawn
+   again. For a state the frontend manages (RetroArch's Run-Ahead and
+   Preemptive Frames: `RETRO_ENVIRONMENT_SET_SAVESTATE_LIFETIME`) the
+   picture is also kept on the device, and the frame shown is to the pixel
+   the one that would be next without run-ahead. Only blocks drawn on
+   since are copied. The first one of these states makes its texture; at
+   most eight are kept, and past the first no more than fit in 256 MB.
 
 The reference picture is the software renderer's while it is the
 software rasterizer that draws - the same pixels, each as many times

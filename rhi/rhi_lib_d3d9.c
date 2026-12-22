@@ -54,6 +54,7 @@
 #include "libretro_options.h"
 #include "beetle_psx_globals.h"
 #include "mednafen/mednafen.h"
+#include "mednafen/state.h"
 #include "mednafen/psx/gpu.h"
 #include "rhi_intf.h"
 #include "pgxp/pgxp_main.h"
@@ -136,6 +137,22 @@ static uint16_t                    rhi_d3d9_upload_words[RHI_D3D9_VRAM_W * RHI_D
  * With more of them than this the last one takes in the rest. */
 struct rhi_d3d9_reuse { struct rhi_d3d9_area reuse_of, reuse_made; };
 #define RHI_D3D9_MAX_REUSES   64
+/* The pictures put aside for states (rhi_d3d9_snapshot_save): at most
+ * this many, and one more only while they take up no more than this */
+#define RHI_D3D9_KEPT         8
+#define RHI_D3D9_KEPT_BYTES   (256ul << 20)
+struct rhi_d3d9_kept
+{
+   IDirect3DTexture9 *kept_picture;
+   uint32_t           kept_generation;    /* 0: of no state */
+   /* The blocks that are not as in the picture */
+   uint32_t           kept_changed[RHI_D3D9_BLOCK_ROWS];
+   uint32_t           kept_drawn[RHI_D3D9_BLOCK_ROWS];
+   /* A quad or a line the state is half way through (d3d9_quad_vertex) */
+   struct rhi_d3d9_draw_vertex kept_quad_vertex[2];
+   unsigned           kept_quad_draw, kept_quad_blend;
+   bool               kept_quad_taken;
+};
 
 static struct
 {
@@ -218,6 +235,14 @@ static struct
     * end */
    uint32_t d3d9_uploaded[RHI_D3D9_BLOCK_ROWS];
    bool     d3d9_any_uploaded, d3d9_upload_overdrawn;
+   /* The pictures of states, and how many entries the list had from the
+    * end of a frame on: with more the picture is not VRAM as it is */
+   struct rhi_d3d9_kept d3d9_kept[RHI_D3D9_KEPT];
+   unsigned d3d9_ops_at_frame;
+   /* Where the last upload was to go, past the last column and row on from
+    * the first, and whether its words may have come since the last frame */
+   int      d3d9_transfer_x, d3d9_transfer_y, d3d9_transfer_width, d3d9_transfer_height;
+   bool     d3d9_transfer_coming;
    /* The last upload: whether all its words are kept from the first, and
     * whether they may still be coming */
    struct rhi_d3d9_area d3d9_upload_area;
@@ -399,6 +424,20 @@ static void rhi_d3d9_mark_all(void)
    memset(rhi_d3d9.d3d9_drawn, 0, sizeof(rhi_d3d9.d3d9_drawn));
    rhi_d3d9.d3d9_snapshot          = 0;
    rhi_d3d9.d3d9_quad_taken        = false;
+   rhi_d3d9_forget_uploads();
+   rhi_d3d9_forget_sampled();
+}
+
+/* The list is as if nothing had been drawn since the last frame. */
+static void rhi_d3d9_forget_list(void)
+{
+   rhi_d3d9.d3d9_op_count          = 0;
+   rhi_d3d9.d3d9_draw_vertex_count = 0;
+   rhi_d3d9.d3d9_snapshot          = 0;
+   rhi_d3d9.d3d9_quad_taken        = false;
+   memset(rhi_d3d9.d3d9_brought, 0, sizeof(rhi_d3d9.d3d9_brought));
+   memset(rhi_d3d9.d3d9_rows_listed, 0, sizeof(rhi_d3d9.d3d9_rows_listed));
+   rhi_d3d9.d3d9_listed_clip_y0 = rhi_d3d9.d3d9_listed_clip_y1 = 0;
    rhi_d3d9_forget_uploads();
    rhi_d3d9_forget_sampled();
 }
@@ -1555,8 +1594,26 @@ static void rhi_d3d9_end_upload(void)
    }
 }
 
+/* Where an upload goes: no size is the largest. */
+static void rhi_d3d9_transfer_to(uint32_t place, uint32_t size)
+{
+   const int width = (int)(size & 0x3ff), height = (int)((size >> 16) & 0x1ff);
+   rhi_d3d9.d3d9_transfer_x      = (int)(place & 0x3ff);
+   rhi_d3d9.d3d9_transfer_y      = (int)((place >> 16) & 0x1ff);
+   rhi_d3d9.d3d9_transfer_width  = width ? width : RHI_D3D9_VRAM_W;
+   rhi_d3d9.d3d9_transfer_height = height ? height : RHI_D3D9_VRAM_H;
+   rhi_d3d9.d3d9_transfer_coming = true;
+}
+
+static void rhi_d3d9_left_upload(void)
+{
+   rhi_d3d9_left(rhi_d3d9.d3d9_transfer_x, rhi_d3d9.d3d9_transfer_y,
+         rhi_d3d9.d3d9_transfer_width, rhi_d3d9.d3d9_transfer_height);
+}
+
 static void rhi_d3d9_upload(const PS_GPU *g, const uint32_t *cb)
 {
+   rhi_d3d9_transfer_to(cb[1], cb[2]);
    rhi_d3d9.d3d9_upload_known    = rhi_d3d9_transfer_area(cb[1], cb[2], &rhi_d3d9.d3d9_upload_area);
    rhi_d3d9.d3d9_upload_tested   = g->MaskEvalAND != 0;
    rhi_d3d9.d3d9_upload_mask_bit = g->MaskSetOR != 0;
@@ -1614,6 +1671,89 @@ static void rhi_d3d9_copy(const PS_GPU *g, const uint32_t *cb)
       rhi_d3d9_left_transfer(cb[2], cb[3]);
 }
 
+/* Rows @y0 to @y1 of VRAM, between the blocks' columns @first and @last,
+ * are not as they were when the picture was made. */
+static void rhi_d3d9_rows_changed(int y0, int y1, int first, int last)
+{
+   struct rhi_d3d9_area a;
+   int row;
+   a.area_x0 = first * 32;
+   a.area_y0 = y0;
+   a.area_x1 = last * 32 + 32;
+   a.area_y1 = y1;
+   for (row = y0 >> 4; row <= (y1 - 1) >> 4; row++)
+      rhi_d3d9.d3d9_marked[row] |= rhi_d3d9_block_columns(a.area_x0, a.area_x1);
+   rhi_d3d9.d3d9_any_marked = true;
+   rhi_d3d9_list_area(&a);
+}
+
+/* A state was loaded. The picture stays where VRAM is what it was at the
+ * last frame, at the internal resolution; what is not comes from VRAM. */
+static void rhi_d3d9_loaded(const PS_GPU *g)
+{
+   const uint16_t *changed = GPU_LoadedVRAM();
+   uint8_t  rows[RHI_D3D9_VRAM_H];
+   int      y, y0 = 0, first = 32, last = -1;
+   bool     coming = rhi_d3d9.d3d9_transfer_coming;
+
+   /* (of an upload it is half way through the first words are not kept) */
+   rhi_d3d9.d3d9_upload_known = false;
+   rhi_d3d9.d3d9_upload_open  = false;
+   if (!changed || rhi_d3d9.d3d9_picture_whole || !rhi_d3d9.d3d9_scale)
+   {
+      rhi_d3d9_mark_all();
+      coming = false;
+   }
+   else
+   {
+      rhi_d3d9_forget_list();
+      if (!GPU_TakeWrittenRows(rows))
+         memset(rows, 0, sizeof(rows));
+      /* The columns of the changed rows of 16 at a time, and one area as
+       * long as they stay the same */
+      for (y = 0; y < RHI_D3D9_VRAM_H; y += 16)
+      {
+         int in_first = 32, in_last = -1, i;
+         for (i = y; i < y + 16; i++)
+         {
+            const int from = rows[i] ? 0 : MDFNSS_DIFF_FIRST(changed[i]), to = rows[i] ? 31 : MDFNSS_DIFF_LAST(changed[i]);
+            if (!rows[i] && !(changed[i] & MDFNSS_DIFF_CHANGED))
+               continue;
+            if (from < in_first) in_first = from;
+            if (to > in_last)    in_last  = to;
+         }
+         if (in_first == first && in_last == last)
+            continue;
+         if (last >= 0)
+            rhi_d3d9_rows_changed(y0, y, first, last);
+         y0    = y;
+         first = in_first;
+         last  = in_last;
+      }
+      if (last >= 0)
+         rhi_d3d9_rows_changed(y0, RHI_D3D9_VRAM_H, first, last);
+   }
+   if (coming)
+   {
+      /* (what has come of the upload before the load, if it stays) */
+      int block;
+      for (block = 0; block < RHI_D3D9_BLOCK_ROWS; block++)
+         if (((block * 16 - rhi_d3d9.d3d9_transfer_y) & (RHI_D3D9_VRAM_H - 1)) < rhi_d3d9.d3d9_transfer_height
+               || ((rhi_d3d9.d3d9_transfer_y - block * 16) & (RHI_D3D9_VRAM_H - 1)) < 16)
+            rhi_d3d9.d3d9_marked[block] = 0xfffffffful;
+      rhi_d3d9.d3d9_any_marked = true;
+      rhi_d3d9_left_upload();
+   }
+   rhi_d3d9.d3d9_transfer_coming = false;
+   if (g->InCmd == INCMD_FBWRITE)
+   {
+      rhi_d3d9_transfer_to((g->FBRW_X & 0x3ff) | ((uint32_t)(g->FBRW_Y & 0x1ff) << 16),
+            (g->FBRW_W & 0x3ff) | ((uint32_t)(g->FBRW_H & 0x1ff) << 16));
+      rhi_d3d9_left_upload();
+   }
+   rhi_d3d9.d3d9_ops_at_frame = rhi_d3d9.d3d9_op_count;
+}
+
 /* Every command that writes VRAM, before the software rasterizer runs it
  * (GPU_WatchCommands). The rasterizer runs them all; here goes into the
  * list what the picture is to have of each. */
@@ -1621,12 +1761,7 @@ static void rhi_d3d9_command(const PS_GPU *g, uint32_t cc, bool cont, const uint
 {
    rhi_d3d9_end_upload();
    if (!cb)
-   {
-      /* (a loaded state's VRAM: nothing listed before it counts, and of an
-       * upload it is half way through the first words are not kept) */
-      rhi_d3d9_mark_all();
-      rhi_d3d9.d3d9_upload_known = false;
-   }
+      rhi_d3d9_loaded(g);
    else if (cont || (cc >= 0x20 && cc <= 0x7f))
    {
       rhi_d3d9_clip_listed(g);
@@ -1699,6 +1834,11 @@ static void rhi_d3d9_release_all(void)
    unsigned i;
    for (i = 0; i < RHI_D3D9_SYNC_INDICES; i++)
       RHI_D3D9_RELEASE(rhi_d3d9.d3d9_frame[i]);
+   for (i = 0; i < RHI_D3D9_KEPT; i++)
+   {
+      RHI_D3D9_RELEASE(rhi_d3d9.d3d9_kept[i].kept_picture);
+      rhi_d3d9.d3d9_kept[i].kept_generation = 0;
+   }
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_vram_staged);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_vram);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_picture);
@@ -1977,8 +2117,13 @@ static void rhi_d3d9_set_mask_bit(bool mask_bit)
 static void rhi_d3d9_bring_vram_over(const uint16_t *vram, bool into_picture)
 {
    const float scale = (float)rhi_d3d9.d3d9_scale;
-   unsigned row;
+   unsigned row, i;
    bool begun = false;
+
+   if (into_picture)
+      for (i = 0; i < RHI_D3D9_KEPT * RHI_D3D9_BLOCK_ROWS; i++)
+         rhi_d3d9.d3d9_kept[i / RHI_D3D9_BLOCK_ROWS].kept_changed[i % RHI_D3D9_BLOCK_ROWS]
+            |= rhi_d3d9.d3d9_marked[i % RHI_D3D9_BLOCK_ROWS];
 
    for (row = 0; row < RHI_D3D9_BLOCK_ROWS; row++)
    {
@@ -2270,9 +2415,11 @@ static void rhi_d3d9_run_list(void)
    const unsigned width  = RHI_D3D9_VRAM_W * scale;
    const unsigned height = RHI_D3D9_VRAM_H * scale;
    IDirect3DTexture9 *texture = NULL;
+   uint32_t written[RHI_D3D9_BLOCK_ROWS];
    unsigned i, areas = 0;
    bool     drawing = false;
 
+   memset(written, 0, sizeof(written));
    rhi_d3d9_drop_covered();
    rhi_d3d9_bring_uploads_over();
    for (i = 0; i < rhi_d3d9.d3d9_op_count; i++)
@@ -2280,6 +2427,13 @@ static void rhi_d3d9_run_list(void)
       const struct rhi_d3d9_op *op = &rhi_d3d9_ops[i];
       if (op->op_kind == RHI_D3D9_OP_NONE)
          continue;
+      if (op->op_kind != RHI_D3D9_OP_SNAPSHOT)
+      {
+         const uint32_t columns = rhi_d3d9_block_columns(op->op_x0, op->op_x1);
+         unsigned row;
+         for (row = op->op_y0 >> 4; row <= (unsigned)(op->op_y1 - 1) >> 4; row++)
+            written[row] |= columns;
+      }
       if (op->op_kind == RHI_D3D9_OP_AREA)
       {
          static const uint8_t corner[6] = { 0, 1, 2, 1, 3, 2 };
@@ -2385,6 +2539,9 @@ static void rhi_d3d9_run_list(void)
       }
    }
    rhi_d3d9_draw_areas(areas);
+   for (i = 0; i < RHI_D3D9_KEPT * RHI_D3D9_BLOCK_ROWS; i++)
+      rhi_d3d9.d3d9_kept[i / RHI_D3D9_BLOCK_ROWS].kept_changed[i % RHI_D3D9_BLOCK_ROWS]
+         |= written[i % RHI_D3D9_BLOCK_ROWS];
    rhi_d3d9.d3d9_op_count          = 0;
    rhi_d3d9.d3d9_draw_vertex_count = 0;
    rhi_d3d9.d3d9_snapshot          = 0;
@@ -2480,6 +2637,7 @@ void rhi_d3d9_finalize_frame(const void *fb, unsigned width,
    const uint16_t    *vram;
    unsigned           index, frame_width = 0, frame_height = 0;
    unsigned           transfer_y, transfer_height;
+   const bool         hidden = psx_frame_hidden;
    bool               shown = false;
 
    (void)width; (void)height; (void)pitch;
@@ -2521,7 +2679,8 @@ void rhi_d3d9_finalize_frame(const void *fb, unsigned width,
    vram  = rhi_d3d9.d3d9_any_marked ? GPU_get_vram() : NULL;
    index = iface->get_sync_index(iface->handle);
    /* (before the device is taken: the frontend needs it to finish) */
-   iface->wait_sync_index(iface->handle);
+   if (!hidden)
+      iface->wait_sync_index(iface->handle);
    iface->lock_context(iface->handle);
    frame = index < RHI_D3D9_SYNC_INDICES ? rhi_d3d9.d3d9_frame[index] : NULL;
    if (frame && SUCCEEDED(IDirect3DDevice9_BeginScene(rhi_d3d9.d3d9_device)))
@@ -2532,14 +2691,18 @@ void rhi_d3d9_finalize_frame(const void *fb, unsigned width,
       rhi_d3d9_run_list();
       /* A transfer that goes on writes its rows before anything the next
        * list will have. */
-      if (GPU_TransferRows(&transfer_y, &transfer_height))
+      rhi_d3d9.d3d9_transfer_coming = GPU_TransferRows(&transfer_y, &transfer_height);
+      if (rhi_d3d9.d3d9_transfer_coming)
       {
          if (rhi_d3d9.d3d9_upload_known)
             rhi_d3d9_list_upload();
          else
-            rhi_d3d9_list_rows(transfer_y, transfer_height);
+            rhi_d3d9_left_upload();
       }
-      rhi_d3d9_draw_frame(frame, &frame_width, &frame_height);
+      rhi_d3d9.d3d9_ops_at_frame = rhi_d3d9.d3d9_op_count;
+      /* (Run-Ahead does not show it) */
+      if (!hidden)
+         rhi_d3d9_draw_frame(frame, &frame_width, &frame_height);
       IDirect3DDevice9_EndScene(rhi_d3d9.d3d9_device);
       IDirect3DDevice9_SetTexture(rhi_d3d9.d3d9_device, 0, NULL);
       if (frame_width && frame_height)
@@ -2559,6 +2722,130 @@ void rhi_d3d9_finalize_frame(const void *fb, unsigned width,
    }
    else
       video_cb(NULL, rhi_d3d9.d3d9_shown_width, rhi_d3d9.d3d9_shown_height, 0);
+}
+
+/* ---- states kept by the frontend ---- */
+
+/* With the device held: the blocks of @blocks from one texture of the
+ * picture's size to another, in as few rectangles as their rows make. */
+static void rhi_d3d9_copy_blocks(IDirect3DTexture9 *from, IDirect3DTexture9 *to, const uint32_t *blocks)
+{
+   const LONG width = (LONG)(32 * rhi_d3d9.d3d9_scale), height = (LONG)(16 * rhi_d3d9.d3d9_scale);
+   IDirect3DSurface9 *source = NULL, *target = NULL;
+   unsigned row, last;
+   if (     SUCCEEDED(IDirect3DTexture9_GetSurfaceLevel(from, 0, &source))
+         && SUCCEEDED(IDirect3DTexture9_GetSurfaceLevel(to, 0, &target)))
+      for (row = 0; row < RHI_D3D9_BLOCK_ROWS; row = last)
+      {
+         uint32_t columns = blocks[row];
+         LONG x = 0;
+         for (last = row + 1; last < RHI_D3D9_BLOCK_ROWS && blocks[last] == columns; last++)
+            ;
+         while (columns)
+         {
+            RECT rect;
+            for (; !(columns & 1); columns >>= 1)
+               x++;
+            rect.left   = x * width;
+            rect.top    = (LONG)row * height;
+            rect.bottom = (LONG)last * height;
+            for (; columns & 1; columns >>= 1)
+               x++;
+            rect.right  = x * width;
+            IDirect3DDevice9_StretchRect(rhi_d3d9.d3d9_device, source, &rect, target, &rect, D3DTEXF_NONE);
+         }
+      }
+   if (source)
+      IDirect3DSurface9_Release(source);
+   if (target)
+      IDirect3DSurface9_Release(target);
+}
+
+/* The picture as it is after a frame, for a state. A texture is made for
+ * it the first time; after that only the blocks drawn on since are copied. */
+bool rhi_d3d9_snapshot_save(uint32_t *slot, uint32_t *gen)
+{
+   static uint32_t generation;
+   const struct retro_hw_render_interface_d3d9 *iface = rhi_d3d9.d3d9_iface;
+   const unsigned scale = rhi_d3d9.d3d9_scale;
+   struct rhi_d3d9_kept *kept = rhi_d3d9.d3d9_kept;
+   unsigned i;
+
+   if (!iface || !scale || rhi_d3d9.d3d9_picture_whole || rhi_d3d9.d3d9_op_count != rhi_d3d9.d3d9_ops_at_frame)
+      return false;
+   for (i = 0; i < RHI_D3D9_KEPT && kept->kept_generation; i++)
+      kept++;
+   if (i == RHI_D3D9_KEPT)
+      return false;
+   if (!kept->kept_picture && i && (i + 1) * scale * scale > RHI_D3D9_KEPT_BYTES / (RHI_D3D9_VRAM_W * RHI_D3D9_VRAM_H * 4))
+      return false;
+   iface->lock_context(iface->handle);
+   if (!kept->kept_picture)
+   {
+      if (FAILED(IDirect3DDevice9_CreateTexture(rhi_d3d9.d3d9_device, RHI_D3D9_VRAM_W * scale, RHI_D3D9_VRAM_H * scale, 1,
+                  D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &kept->kept_picture, NULL)))
+         kept->kept_picture = NULL;
+      memset(kept->kept_changed, 0xff, sizeof(kept->kept_changed));
+   }
+   if (kept->kept_picture)
+      rhi_d3d9_copy_blocks(rhi_d3d9.d3d9_picture, kept->kept_picture, kept->kept_changed);
+   iface->unlock_context(iface->handle);
+   if (!kept->kept_picture)
+      return false;
+   memset(kept->kept_changed, 0, sizeof(kept->kept_changed));
+   memcpy(kept->kept_drawn, rhi_d3d9.d3d9_drawn, sizeof(kept->kept_drawn));
+   memcpy(kept->kept_quad_vertex, rhi_d3d9.d3d9_quad_vertex, sizeof(kept->kept_quad_vertex));
+   kept->kept_quad_draw  = rhi_d3d9.d3d9_quad_draw;
+   kept->kept_quad_blend = rhi_d3d9.d3d9_quad_blend;
+   kept->kept_quad_taken = rhi_d3d9.d3d9_quad_taken;
+   if (!++generation)
+      generation++;
+   kept->kept_generation = generation;
+   *slot = i;
+   *gen  = generation;
+   return true;
+}
+
+bool rhi_d3d9_snapshot_valid(uint32_t slot, uint32_t gen)
+{
+   return slot < RHI_D3D9_KEPT && gen && rhi_d3d9.d3d9_kept[slot].kept_generation == gen
+         && rhi_d3d9.d3d9_iface && rhi_d3d9.d3d9_scale && !rhi_d3d9.d3d9_picture_whole;
+}
+
+/* The picture as it was when the state was saved. The load has just been
+ * told of (rhi_d3d9_loaded), so what the VRAM texture is to have is noted,
+ * and what it listed for the picture is not needed. */
+bool rhi_d3d9_snapshot_restore(uint32_t slot, uint32_t gen)
+{
+   const struct retro_hw_render_interface_d3d9 *iface = rhi_d3d9.d3d9_iface;
+   struct rhi_d3d9_kept *kept = &rhi_d3d9.d3d9_kept[slot];
+   unsigned i;
+   if (!rhi_d3d9_snapshot_valid(slot, gen))
+      return false;
+   iface->lock_context(iface->handle);
+   rhi_d3d9_copy_blocks(kept->kept_picture, rhi_d3d9.d3d9_picture, kept->kept_changed);
+   iface->unlock_context(iface->handle);
+   for (i = 0; i < RHI_D3D9_KEPT * RHI_D3D9_BLOCK_ROWS; i++)
+      if (i / RHI_D3D9_BLOCK_ROWS != slot)
+         rhi_d3d9.d3d9_kept[i / RHI_D3D9_BLOCK_ROWS].kept_changed[i % RHI_D3D9_BLOCK_ROWS]
+            |= kept->kept_changed[i % RHI_D3D9_BLOCK_ROWS];
+   memset(kept->kept_changed, 0, sizeof(kept->kept_changed));
+   rhi_d3d9_forget_list();
+   memcpy(rhi_d3d9.d3d9_drawn, kept->kept_drawn, sizeof(kept->kept_drawn));
+   memcpy(rhi_d3d9.d3d9_quad_vertex, kept->kept_quad_vertex, sizeof(kept->kept_quad_vertex));
+   rhi_d3d9.d3d9_quad_draw  = kept->kept_quad_draw;
+   rhi_d3d9.d3d9_quad_blend = kept->kept_quad_blend;
+   rhi_d3d9.d3d9_quad_taken = kept->kept_quad_taken;
+   if (rhi_d3d9.d3d9_transfer_coming)
+      rhi_d3d9_left_upload();
+   rhi_d3d9.d3d9_ops_at_frame = rhi_d3d9.d3d9_op_count;
+   return true;
+}
+
+void rhi_d3d9_snapshot_release(uint32_t slot, uint32_t gen)
+{
+   if (slot < RHI_D3D9_KEPT && rhi_d3d9.d3d9_kept[slot].kept_generation == gen)
+      rhi_d3d9.d3d9_kept[slot].kept_generation = 0;
 }
 
 #endif /* HAVE_D3D9 */

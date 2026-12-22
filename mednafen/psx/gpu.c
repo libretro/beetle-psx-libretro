@@ -146,6 +146,7 @@ static void state_vram_1x_fit(void)
 }
 /* Rows of VRAM a savestate load changed (MDFNSS_SetDiffMap entries). */
 static uint16_t  state_vram_rows[512];
+static bool      state_vram_diffed;    /* it is of the load being done */
 
 /*
  * Deferred SW-renderer scanout records.
@@ -4523,15 +4524,20 @@ static void gpu_restore_state_p3(bool upload_all, bool restore_vram)
 
    if (restore_vram && gpu_rows_watched)
    {
-      /* (a loaded state's VRAM is all new to a renderer that copies it) */
-      memset(gpu_rows_written, 1, sizeof(gpu_rows_written));
-      gpu_rows_any = true;
+      /* (a loaded state's VRAM is all new to a renderer that copies it,
+       * unless it can go by what the load changed) */
+      if (!gpu_command_watch || !state_vram_diffed)
+      {
+         memset(gpu_rows_written, 1, sizeof(gpu_rows_written));
+         gpu_rows_any = true;
+      }
+      gpu_rows_transfer = false;
+      if (gpu_command_watch)
+         gpu_command_watch(&GPU, 0, false, NULL);
       /* (and one made half way through a transfer goes on with it) */
       gpu_rows_transfer   = GPU.InCmd == INCMD_FBWRITE;
       gpu_rows_transfer_y = GPU.FBRW_Y & 511;
       gpu_rows_transfer_h = GPU.FBRW_H ? GPU.FBRW_H : 512;
-      if (gpu_command_watch)
-         gpu_command_watch(&GPU, 0, false, NULL);
    }
    if (restore_vram)
    {
@@ -4795,10 +4801,12 @@ static int GPU_StateActionGame(StateMem *sm, int load, int data_only)
 
    if(load)
    {
+      state_vram_diffed = ret && GPU.upscale_factor == 1;
       if (snapshot && ret)
          gpu_restore_state_snapshot();
       else
          gpu_restore_state_p3(!(diff_load && ret), true);
+      state_vram_diffed = false;
       if (fbw && ret)
       {
          if (fbw_rows)
@@ -5032,6 +5040,11 @@ void GPU_WatchCommands(gpu_command_watch_t watch)
 void GPU_KeepUploads(uint16_t *words)
 {
    gpu_uploads_kept = words;
+}
+
+const uint16_t *GPU_LoadedVRAM(void)
+{
+   return state_vram_diffed ? state_vram_rows : NULL;
 }
 
 unsigned GPU_UploadMissing(void)

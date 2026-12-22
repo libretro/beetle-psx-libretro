@@ -57,6 +57,8 @@ the output path:
           of the picture that is shown, flipped, of a copy, onto
           themselves, blended, masked, in a window, enlarged, and with
           uploads (same_tiles.py says which of them are the same)
+  apart   a slanting flat quad averaged with what is there, whose last corner comes after a VBlank, so
+          that a frame ends between its two triangles
   slope   a slanting flat quad and nothing else, with the drawing area all
           of VRAM
   blended  on a background of the page's noise, the GPU's four ways of
@@ -87,14 +89,14 @@ usage: gen_keep_exe.py out.exe [draw] [tri] [fill] [copy] [upload] [beside] [pla
        [slanted] [retexture] [slope]
        [blended] [reblend] [lines]
        [thin] [transfer] [break]
-       [magnified] [redrawn] [touch]"""
+       [magnified] [redrawn] [apart] [touch]"""
 import struct, sys
 BASE = 0xA0010000
 GP0 = 0x1F801810
 I_STAT = 0x1F801070
 MODES = sys.argv[2:]
 for m in MODES:
-    if m not in ('draw', 'tri', 'fill', 'copy', 'upload', 'beside', 'plain', 'shapes', 'masked', 'dither', 'halves', 'reset', 'wrap', 'textures', 'slanted', 'retexture', 'slope', 'blended', 'reblend', 'lines', 'thin', 'transfer', 'break', 'magnified', 'redrawn', 'touch'):
+    if m not in ('draw', 'tri', 'fill', 'copy', 'upload', 'beside', 'plain', 'shapes', 'masked', 'dither', 'halves', 'reset', 'wrap', 'textures', 'slanted', 'retexture', 'slope', 'blended', 'reblend', 'lines', 'thin', 'transfer', 'break', 'magnified', 'redrawn', 'apart', 'touch'):
         sys.exit('gen_keep_exe.py: unknown way "%s"' % m)
 def addiu(rt, rs, imm): return (9 << 26) | (rs << 21) | (rt << 16) | (imm & 0xffff)
 def lui(rt, imm):       return (0xF << 26) | (rt << 16) | (imm & 0xffff)
@@ -504,6 +506,11 @@ if 'lines' in MODES:
     colored(0x48000000)
     for p in ((140, 130), (200, 135), (190, 200), (150, 190), (141, 131)): gp0(xy(*p))
     gp0(0x55555555)
+if 'apart' in MODES:
+    wait_bit(26)
+    colored(0x2A000000); gp0(xy(40, 40)); gp0(xy(150, 61)); gp0(xy(33, 120))
+    wait_vblank()
+    gp0(xy(130, 133))
 if 'slope' in MODES:
     wait_bit(26)
     colored(0x28000000); gp0(xy(40, 40)); gp0(xy(150, 61)); gp0(xy(33, 120)); gp0(xy(130, 133))

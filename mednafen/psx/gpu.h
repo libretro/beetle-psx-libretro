@@ -430,9 +430,14 @@ bool GPU_TransferRows(unsigned *y, unsigned *height);
  * runs, on the emulation thread: @cc the command, @cb its words; @cont
  * for a quad's second triangle or a further vertex of a polyline, whose
  * words have no command word before them. @cc 0, with no words, says a
- * state was loaded and VRAM is all another. A NULL watch ends it. */
+ * state was loaded: VRAM is another where GPU_LoadedVRAM says, and where
+ * it was written since the rows were last taken. A NULL watch ends it. */
 typedef void (*gpu_command_watch_t)(const PS_GPU *g, uint32_t cc, bool cont, const uint32_t *cb);
 void GPU_WatchCommands(gpu_command_watch_t watch);
+/* While a watch is told of a load: for each row whether the load changed
+ * it and between which 32 pixel columns (MDFNSS_DIFF_CHANGED, _FIRST and
+ * _LAST), or NULL when all of it may have. */
+const uint16_t *GPU_LoadedVRAM(void);
 /* With PGXP on, a polygon's three vertices follow the command that was
  * shown, before anything is drawn: the ones the software rasterizer is
  * given, with PGXP's places in precise[] and the depth in precise[2],
