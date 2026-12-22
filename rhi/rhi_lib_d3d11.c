@@ -110,6 +110,25 @@ typedef struct rhi_d3d11_layout
    ID3D11InputLayout *d3d_layout;
 } rhi_d3d11_layout;
 
+/* What those objects are made from, and nothing of the driver: the
+ * records of the ones a session drew with are kept on disk and the
+ * objects made again from them as the next session's device opens
+ * (rhi_d3d11_cache_*). Words only, so that the file is the arrays. An
+ * object's key is the hash of its record. */
+typedef struct rhi_d3d11_state_recipe
+{
+   uint32_t d3d_words[4];      /* PipelineState */
+   uint32_t d3d_has_depth;
+   uint32_t d3d_samples;
+} rhi_d3d11_state_recipe;
+
+typedef struct rhi_d3d11_layout_recipe
+{
+   uint32_t d3d_vs;                                   /* rhi_d3d_shader_infos row */
+   uint32_t d3d_instanced;                            /* a bit per attribute */
+   uint32_t d3d_attr[VULKAN_NUM_VERTEX_ATTRIBS][3];   /* binding, VkFormat, offset */
+} rhi_d3d11_layout_recipe;
+
 /* A texture the CPU can map, for a readback's texels. */
 typedef struct rhi_d3d11_staging
 {
@@ -149,6 +168,9 @@ static struct
    ID3D11SamplerState *d3d_samplers[StockSampler_Count];
    rhi_d3d11_state d3d_states[RHI_D3D11_STATE_SLOTS];
    rhi_d3d11_layout d3d_layouts[RHI_D3D11_LAYOUT_SLOTS];
+   rhi_d3d11_state_recipe d3d_state_recipes[RHI_D3D11_STATE_SLOTS];
+   rhi_d3d11_layout_recipe d3d_layout_recipes[RHI_D3D11_LAYOUT_SLOTS];
+   int d3d_cache_dirty;        /* an object was made that the file does not list */
    struct rhi_d3d11_program *d3d_programs;
    rhi_d3d11_staging d3d_staging[RHI_D3D11_STAGING];
    rhi_d3d11_readback d3d_readbacks[RHI_D3D11_READBACKS];
@@ -199,6 +221,10 @@ static struct
       const rhi_d3d11_program *d3d_bound_program;
       const rhi_d3d11_state *d3d_bound_state;
       ID3D11InputLayout *d3d_bound_layout;
+      /* The objects of the state as last looked up: kept until the
+       * state, the attributes or the program change. */
+      const rhi_d3d11_state *d3d_cur_state;
+      ID3D11InputLayout *d3d_cur_layout;
       ID3D11BlendState *d3d_bound_blend;
       float d3d_bound_factor[4];
       unsigned d3d_bound_topology;
@@ -960,6 +986,8 @@ static void commandbuffer_begin_context(struct CommandBuffer *self)
    memset(self->bindings.secondary_cookies, 0, sizeof(self->bindings.secondary_cookies));
    memset(self->vbo.buffers, 0, sizeof(self->vbo.buffers));
    RHI_D3D11_CS(self)->d3d_tables_dirty = 1;
+   RHI_D3D11_CS(self)->d3d_cur_state = NULL;
+   RHI_D3D11_CS(self)->d3d_cur_layout = NULL;
 }
 
 static CommandBufferHandle device_request_command_buffer(Device *self, CommandBufferType type)
@@ -1707,37 +1735,47 @@ static uint64_t rhi_d3d11_hash(uint64_t h, const void *data, size_t n)
    return h;
 }
 
-/* The blend, rasterizer and depth objects of the draw's state: out of
- * the table, or made at the first draw with that state (D3D11 compiles
- * nothing for them). */
-static const rhi_d3d11_state *rhi_d3d11_state_of(CommandBuffer *cb)
+static rhi_d3d11_state *rhi_d3d11_state_slot(uint64_t key)
 {
-   const State *st = &cb->static_state.state;
+   unsigned slot = (unsigned)(key % RHI_D3D11_STATE_SLOTS), i;
+   for (i = 0; i < RHI_D3D11_STATE_SLOTS; i++)
+   {
+      rhi_d3d11_state *e = &rhi_d3d11.d3d_states[(slot + i) % RHI_D3D11_STATE_SLOTS];
+      if (e->d3d_key == key || !e->d3d_key)
+         return e;
+   }
+   return NULL;
+}
+
+static rhi_d3d11_layout *rhi_d3d11_layout_slot(uint64_t key)
+{
+   unsigned slot = (unsigned)(key % RHI_D3D11_LAYOUT_SLOTS), i;
+   for (i = 0; i < RHI_D3D11_LAYOUT_SLOTS; i++)
+   {
+      rhi_d3d11_layout *e = &rhi_d3d11.d3d_layouts[(slot + i) % RHI_D3D11_LAYOUT_SLOTS];
+      if (e->d3d_key == key || !e->d3d_key)
+         return e;
+   }
+   return NULL;
+}
+
+static uint64_t rhi_d3d11_recipe_key(const void *recipe, size_t n)
+{
+   uint64_t key = rhi_d3d11_hash(0xcbf29ce484222325ull, recipe, n);
+   return key ? key : 1;
+}
+
+/* The blend, rasterizer and depth objects of a record, into an empty
+ * slot (D3D11 compiles nothing for them). */
+static bool rhi_d3d11_state_build(const rhi_d3d11_state_recipe *r, rhi_d3d11_state *e, uint64_t key)
+{
    ID3D11Device *dev = rhi_d3d11.d3d_device;
+   union PipelineState ps;
+   const State *st = &ps.state;
    D3D11_BLEND_DESC bd;
    D3D11_RASTERIZER_DESC rd;
    D3D11_DEPTH_STENCIL_DESC dd;
-   uint64_t key = 0xcbf29ce484222325ull;
-   uint32_t extra[2];
-   rhi_d3d11_state *e = NULL;
-   unsigned slot, i;
-   extra[0] = RHI_D3D11_CS(cb)->d3d_depth ? 1u : 0u;
-   extra[1] = RHI_D3D11_CS(cb)->d3d_samples;
-   key = rhi_d3d11_hash(key, cb->static_state.words, sizeof(cb->static_state.words));
-   key = rhi_d3d11_hash(key, extra, sizeof(extra));
-   if (!key)
-      key = 1;
-   slot = (unsigned)(key % RHI_D3D11_STATE_SLOTS);
-   for (i = 0; i < RHI_D3D11_STATE_SLOTS; i++)
-   {
-      e = &rhi_d3d11.d3d_states[(slot + i) % RHI_D3D11_STATE_SLOTS];
-      if (e->d3d_key == key)
-         return e;
-      if (!e->d3d_key)
-         break;
-   }
-   if (i == RHI_D3D11_STATE_SLOTS)
-      return NULL;
+   memcpy(ps.words, r->d3d_words, sizeof(ps.words));
    memset(&bd, 0, sizeof(bd));
    memset(&rd, 0, sizeof(rd));
    memset(&dd, 0, sizeof(dd));
@@ -1756,8 +1794,8 @@ static const rhi_d3d11_state *rhi_d3d11_state_of(CommandBuffer *cb)
    rd.FrontCounterClockwise = TRUE;
    rd.DepthClipEnable = TRUE;
    rd.ScissorEnable = TRUE;
-   rd.MultisampleEnable = extra[1] > 1;
-   if (extra[0])
+   rd.MultisampleEnable = r->d3d_samples > 1;
+   if (r->d3d_has_depth)
    {
       dd.DepthEnable = st->depth_test || st->depth_write;
       dd.DepthWriteMask = st->depth_write ? D3D11_DEPTH_WRITE_MASK_ALL : D3D11_DEPTH_WRITE_MASK_ZERO;
@@ -1776,53 +1814,58 @@ static const rhi_d3d11_state *rhi_d3d11_state_of(CommandBuffer *cb)
       e->d3d_raster = NULL;
       e->d3d_depth = NULL;
       LOGE("[D3D11] a draw's state objects failed\n");
-      return NULL;
+      return false;
    }
+   rhi_d3d11.d3d_state_recipes[e - rhi_d3d11.d3d_states] = *r;
    e->d3d_key = key;
+   return true;
+}
+
+/* The draw's state objects: out of the table, where the last session's
+ * were put as the device opened, or made at the first draw with a state
+ * no session has drawn with. */
+static const rhi_d3d11_state *rhi_d3d11_state_of(CommandBuffer *cb)
+{
+   rhi_d3d11_state_recipe r;
+   rhi_d3d11_state *e;
+   uint64_t key;
+   memcpy(r.d3d_words, cb->static_state.words, sizeof(r.d3d_words));
+   r.d3d_has_depth = RHI_D3D11_CS(cb)->d3d_depth ? 1u : 0u;
+   r.d3d_samples   = RHI_D3D11_CS(cb)->d3d_samples;
+   key = rhi_d3d11_recipe_key(&r, sizeof(r));
+   e = rhi_d3d11_state_slot(key);
+   if (!e)
+      return NULL;
+   if (e->d3d_key == key)
+      return e;
+   if (!rhi_d3d11_state_build(&r, e, key))
+      return NULL;
+   rhi_d3d11.d3d_cache_dirty = 1;
    return e;
 }
 
-static ID3D11InputLayout *rhi_d3d11_layout_of(CommandBuffer *cb)
+/* A record's input layout, into an empty slot; none for a shader with
+ * no inputs, which draws without one. */
+static void rhi_d3d11_layout_build(const rhi_d3d11_layout_recipe *r, rhi_d3d11_layout *e, uint64_t key)
 {
-   const rhi_d3d11_program *p = (const rhi_d3d11_program *)cb->current_program;
-   const struct rhi_d3d_shader_info *vi = &rhi_d3d_shader_infos[p->d3d_vs];
+   const struct rhi_d3d_shader_info *vi = &rhi_d3d_shader_infos[r->d3d_vs];
    D3D11_INPUT_ELEMENT_DESC el[VULKAN_NUM_VERTEX_ATTRIBS];
-   uint64_t key = 0xcbf29ce484222325ull;
-   rhi_d3d11_layout *e = NULL;
-   unsigned slot, i, n = 0;
-   key = rhi_d3d11_hash(key, &p->d3d_vs, sizeof(p->d3d_vs));
-   for (i = 0; i < VULKAN_NUM_VERTEX_ATTRIBS; i++)
-      if (vi->input_mask & (1u << i))
-      {
-         key = rhi_d3d11_hash(key, &cb->attribs[i], sizeof(cb->attribs[i]));
-         key = rhi_d3d11_hash(key, &cb->vbo.input_rates[cb->attribs[i].binding], sizeof(VkVertexInputRate));
-      }
-   if (!key)
-      key = 1;
-   slot = (unsigned)(key % RHI_D3D11_LAYOUT_SLOTS);
-   for (i = 0; i < RHI_D3D11_LAYOUT_SLOTS; i++)
-   {
-      e = &rhi_d3d11.d3d_layouts[(slot + i) % RHI_D3D11_LAYOUT_SLOTS];
-      if (e->d3d_key == key)
-         return e->d3d_layout;
-      if (!e->d3d_key)
-         break;
-   }
-   if (i == RHI_D3D11_LAYOUT_SLOTS)
-      return NULL;
+   unsigned i, n = 0;
+   rhi_d3d11.d3d_layout_recipes[e - rhi_d3d11.d3d_layouts] = *r;
    e->d3d_key = key;
+   e->d3d_layout = NULL;
    if (!vi->input_mask)
-      return NULL;   /* (a shader with no inputs draws without a layout) */
+      return;
    memset(el, 0, sizeof(el));
    for (i = 0; i < VULKAN_NUM_VERTEX_ATTRIBS; i++)
       if (vi->input_mask & (1u << i))
       {
          el[n].SemanticName = "TEXCOORD";
          el[n].SemanticIndex = i;
-         el[n].Format = rhi_d3d11_format(cb->attribs[i].format);
-         el[n].InputSlot = cb->attribs[i].binding;
-         el[n].AlignedByteOffset = cb->attribs[i].offset;
-         if (cb->vbo.input_rates[cb->attribs[i].binding] == VK_VERTEX_INPUT_RATE_INSTANCE)
+         el[n].Format = rhi_d3d11_format((VkFormat)r->d3d_attr[i][1]);
+         el[n].InputSlot = r->d3d_attr[i][0];
+         el[n].AlignedByteOffset = r->d3d_attr[i][2];
+         if (r->d3d_instanced & (1u << i))
          {
             el[n].InputSlotClass = D3D11_INPUT_PER_INSTANCE_DATA;
             el[n].InstanceDataStepRate = 1;
@@ -1830,14 +1873,193 @@ static ID3D11InputLayout *rhi_d3d11_layout_of(CommandBuffer *cb)
          n++;
       }
    if (FAILED(ID3D11Device_CreateInputLayout(rhi_d3d11.d3d_device, el, n,
-               rhi_d3d11.d3d_dxbc + rhi_d3d_dxbc_blobs[p->d3d_vs][0],
-               rhi_d3d_dxbc_blobs[p->d3d_vs][1], &e->d3d_layout)))
+               rhi_d3d11.d3d_dxbc + rhi_d3d_dxbc_blobs[r->d3d_vs][0],
+               rhi_d3d_dxbc_blobs[r->d3d_vs][1], &e->d3d_layout)))
    {
-      LOGE("[D3D11] input layout failed (module %d)\n", p->d3d_vs);
+      LOGE("[D3D11] input layout failed (module %u)\n", (unsigned)r->d3d_vs);
       e->d3d_layout = NULL;
+   }
+}
+
+static ID3D11InputLayout *rhi_d3d11_layout_of(CommandBuffer *cb)
+{
+   const rhi_d3d11_program *p = (const rhi_d3d11_program *)cb->current_program;
+   const struct rhi_d3d_shader_info *vi = &rhi_d3d_shader_infos[p->d3d_vs];
+   rhi_d3d11_layout_recipe r;
+   rhi_d3d11_layout *e;
+   uint64_t key;
+   unsigned i;
+   memset(&r, 0, sizeof(r));
+   r.d3d_vs = (uint32_t)p->d3d_vs;
+   for (i = 0; i < VULKAN_NUM_VERTEX_ATTRIBS; i++)
+      if (vi->input_mask & (1u << i))
+      {
+         r.d3d_attr[i][0] = cb->attribs[i].binding;
+         r.d3d_attr[i][1] = (uint32_t)cb->attribs[i].format;
+         r.d3d_attr[i][2] = cb->attribs[i].offset;
+         if (cb->vbo.input_rates[cb->attribs[i].binding] == VK_VERTEX_INPUT_RATE_INSTANCE)
+            r.d3d_instanced |= 1u << i;
+      }
+   key = rhi_d3d11_recipe_key(&r, sizeof(r));
+   e = rhi_d3d11_layout_slot(key);
+   if (!e)
+      return NULL;
+   if (e->d3d_key != key)
+   {
+      rhi_d3d11_layout_build(&r, e, key);
+      rhi_d3d11.d3d_cache_dirty = 1;
    }
    return e->d3d_layout;
 }
+
+/* The objects' file: <save>/Beetle PSX HW/d3d11_states.bin, one file. A
+ * header and the records of every state and input layout drawn with. It
+ * is read as the device opens, and the objects made there, where it is
+ * a longer load and not work in a frame; it is written as the device
+ * closes, if an object was made that it does not list. A change of the
+ * shaders drops it. */
+#define RHI_D3D11_CACHE_MAGIC   "BPSXD3S1"
+#define RHI_D3D11_CACHE_HEADER  32u
+
+#ifndef RHI_D3D11_DEVICE_ONLY
+static char *rhi_d3d11_cache_path(bool create)
+{
+   char *dir, *path;
+   if (retro_save_directory[0] == '\0')
+      return NULL;
+   dir = (char *)malloc(2 * PATH_MAX_LENGTH);
+   if (!dir)
+      return NULL;
+   path = dir + PATH_MAX_LENGTH;
+   fill_pathname_join_special(dir, retro_save_directory, "Beetle PSX HW", PATH_MAX_LENGTH);
+   if (create && !path_mkdir(dir))
+   {
+      free(dir);
+      return NULL;
+   }
+   fill_pathname_join_special(path, dir, "d3d11_states.bin", PATH_MAX_LENGTH);
+   memmove(dir, path, strlen(path) + 1);
+   return dir;
+}
+
+static uint32_t rhi_d3d11_rd32(const uint8_t *p)
+{
+   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static void rhi_d3d11_wr32(uint8_t *p, uint32_t v)
+{
+   p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24);
+}
+
+static void rhi_d3d11_cache_load(void)
+{
+   char *path = rhi_d3d11_cache_path(false);
+   void *buf = NULL;
+   int64_t len = 0;
+   if (path && filestream_read_file(path, &buf, &len) && buf && len >= (int64_t)RHI_D3D11_CACHE_HEADER)
+   {
+      const uint8_t *h = (const uint8_t *)buf;
+      uint32_t states = rhi_d3d11_rd32(h + 24), layouts = rhi_d3d11_rd32(h + 28), i;
+      if (!memcmp(h, RHI_D3D11_CACHE_MAGIC, 8) &&
+            rhi_d3d11_rd32(h + 8) == (uint32_t)sizeof(rhi_d3d11_state_recipe) &&
+            rhi_d3d11_rd32(h + 12) == (uint32_t)sizeof(rhi_d3d11_layout_recipe) &&
+            rhi_d3d11_rd32(h + 16) == (uint32_t)RHI_D3D_NUM_SHADERS &&
+            rhi_d3d11_rd32(h + 20) == (uint32_t)RHI_D3D_DXBC_PACK_BYTES &&
+            states <= RHI_D3D11_STATE_SLOTS / 2 && layouts <= RHI_D3D11_LAYOUT_SLOTS / 2 &&
+            (uint64_t)len == (uint64_t)RHI_D3D11_CACHE_HEADER +
+               (uint64_t)states * sizeof(rhi_d3d11_state_recipe) +
+               (uint64_t)layouts * sizeof(rhi_d3d11_layout_recipe))
+      {
+         const uint8_t *at = h + RHI_D3D11_CACHE_HEADER;
+         for (i = 0; i < states; i++, at += sizeof(rhi_d3d11_state_recipe))
+         {
+            rhi_d3d11_state_recipe r;
+            rhi_d3d11_state *e;
+            uint64_t key;
+            memcpy(&r, at, sizeof(r));
+            key = rhi_d3d11_recipe_key(&r, sizeof(r));
+            e = rhi_d3d11_state_slot(key);
+            if (e && e->d3d_key != key)
+               rhi_d3d11_state_build(&r, e, key);
+         }
+         for (i = 0; i < layouts; i++, at += sizeof(rhi_d3d11_layout_recipe))
+         {
+            rhi_d3d11_layout_recipe r;
+            rhi_d3d11_layout *e;
+            uint64_t key;
+            memcpy(&r, at, sizeof(r));
+            if (r.d3d_vs >= (uint32_t)RHI_D3D_NUM_SHADERS)
+               continue;
+            key = rhi_d3d11_recipe_key(&r, sizeof(r));
+            e = rhi_d3d11_layout_slot(key);
+            if (e && e->d3d_key != key)
+               rhi_d3d11_layout_build(&r, e, key);
+         }
+      }
+   }
+   free(buf);
+   free(path);
+}
+
+static void rhi_d3d11_cache_save(void)
+{
+   unsigned i, states = 0, layouts = 0;
+   size_t bytes;
+   uint8_t *buf, *w;
+   char *path;
+   if (!rhi_d3d11.d3d_cache_dirty)
+      return;
+   for (i = 0; i < RHI_D3D11_STATE_SLOTS; i++)
+      if (rhi_d3d11.d3d_states[i].d3d_key)
+         states++;
+   for (i = 0; i < RHI_D3D11_LAYOUT_SLOTS; i++)
+      if (rhi_d3d11.d3d_layouts[i].d3d_key)
+         layouts++;
+   if (states > RHI_D3D11_STATE_SLOTS / 2 || layouts > RHI_D3D11_LAYOUT_SLOTS / 2)
+      return;
+   bytes = RHI_D3D11_CACHE_HEADER + states * sizeof(rhi_d3d11_state_recipe) +
+      layouts * sizeof(rhi_d3d11_layout_recipe);
+   buf = (uint8_t *)malloc(bytes);
+   if (!buf)
+      return;
+   w = buf + RHI_D3D11_CACHE_HEADER;
+   for (i = 0; i < RHI_D3D11_STATE_SLOTS; i++)
+      if (rhi_d3d11.d3d_states[i].d3d_key)
+      {
+         memcpy(w, &rhi_d3d11.d3d_state_recipes[i], sizeof(rhi_d3d11_state_recipe));
+         w += sizeof(rhi_d3d11_state_recipe);
+      }
+   for (i = 0; i < RHI_D3D11_LAYOUT_SLOTS; i++)
+      if (rhi_d3d11.d3d_layouts[i].d3d_key)
+      {
+         memcpy(w, &rhi_d3d11.d3d_layout_recipes[i], sizeof(rhi_d3d11_layout_recipe));
+         w += sizeof(rhi_d3d11_layout_recipe);
+      }
+   memset(buf, 0, RHI_D3D11_CACHE_HEADER);
+   memcpy(buf, RHI_D3D11_CACHE_MAGIC, 8);
+   rhi_d3d11_wr32(buf + 8, (uint32_t)sizeof(rhi_d3d11_state_recipe));
+   rhi_d3d11_wr32(buf + 12, (uint32_t)sizeof(rhi_d3d11_layout_recipe));
+   rhi_d3d11_wr32(buf + 16, (uint32_t)RHI_D3D_NUM_SHADERS);
+   rhi_d3d11_wr32(buf + 20, (uint32_t)RHI_D3D_DXBC_PACK_BYTES);
+   rhi_d3d11_wr32(buf + 24, states);
+   rhi_d3d11_wr32(buf + 28, layouts);
+   path = rhi_d3d11_cache_path(true);
+   if (path)
+   {
+      if (filestream_write_file_atomic(path, buf, (int64_t)bytes))
+         LOGI("[D3D11 states] %u states and %u input layouts listed in %s\n", states, layouts, path);
+      else
+         LOGE("[D3D11] could not write %s\n", path);
+      free(path);
+   }
+   free(buf);
+   rhi_d3d11.d3d_cache_dirty = 0;
+}
+#else
+static void rhi_d3d11_cache_load(void) { }
+static void rhi_d3d11_cache_save(void) { }
+#endif
 
 /* ------------------------------------------------------------------ */
 /* Draw-time binding                                                  */
@@ -2240,16 +2462,27 @@ static bool rhi_d3d11_flush_graphics(CommandBuffer *cb)
    if (!p || p->d3d_vs < 0)
       return false;
    rhi_d3d11_cut(cb);
-   state = rhi_d3d11_state_of(cb);
-   if (!state)
-      return false;
+   /* (the tables are asked only when what they are keyed by changed) */
+   state = RHI_D3D11_CS(cb)->d3d_cur_state;
+   if (!state || (cb->dirty & COMMAND_BUFFER_DIRTY_STATIC_STATE_BIT))
+   {
+      state = rhi_d3d11_state_of(cb);
+      RHI_D3D11_CS(cb)->d3d_cur_state = state;
+      if (!state)
+         return false;
+   }
    if (p != RHI_D3D11_CS(cb)->d3d_bound_program)
    {
       ID3D11DeviceContext_VSSetShader(ctx, (ID3D11VertexShader *)rhi_d3d11.d3d_shaders[p->d3d_vs], NULL, 0);
       ID3D11DeviceContext_PSSetShader(ctx, (ID3D11PixelShader *)rhi_d3d11.d3d_shaders[p->d3d_ps], NULL, 0);
       RHI_D3D11_CS(cb)->d3d_bound_program = p;
    }
-   layout = rhi_d3d11_layout_of(cb);
+   layout = RHI_D3D11_CS(cb)->d3d_cur_layout;
+   if (cb->dirty & (COMMAND_BUFFER_DIRTY_STATIC_VERTEX_BIT | COMMAND_BUFFER_DIRTY_PIPELINE_BIT))
+   {
+      layout = rhi_d3d11_layout_of(cb);
+      RHI_D3D11_CS(cb)->d3d_cur_layout = layout;
+   }
    if (layout != RHI_D3D11_CS(cb)->d3d_bound_layout)
    {
       ID3D11DeviceContext_IASetInputLayout(ctx, layout);
@@ -2403,6 +2636,7 @@ static void commandbuffer_begin_render_pass(struct CommandBuffer *self,
    RHI_D3D11_CS(self)->d3d_num_color = info->num_color_attachments;
    RHI_D3D11_CS(self)->d3d_depth = info->depth_stencil;
    RHI_D3D11_CS(self)->d3d_samples = 1;
+   RHI_D3D11_CS(self)->d3d_cur_state = NULL;   /* (keyed by these two as well) */
    for (i = 0; i < info->num_color_attachments; i++)
    {
       const ImageView *v = info->color_attachments[i];
@@ -2944,6 +3178,7 @@ static bool rhi_d3d11_device_open(Device *self, ID3D11Device *device, ID3D11Devi
       if (!rhi_d3d11.d3d_slots[i].d3d_vb || !rhi_d3d11.d3d_slots[i].d3d_ib)
          goto fail;
    }
+   rhi_d3d11_cache_load();
    return true;
 fail:
    LOGE("[D3D11] device layer failed to start\n");
@@ -2973,6 +3208,8 @@ static void rhi_d3d11_device_close(Device *self)
    for (i = 0; i < RHI_D3D_NUM_SHADERS; i++)
       if (rhi_d3d11.d3d_shaders[i])
          IUnknown_Release(rhi_d3d11.d3d_shaders[i]);
+   if (rhi_d3d11.d3d_device)
+      rhi_d3d11_cache_save();
    for (i = 0; i < RHI_D3D11_STATE_SLOTS; i++)
       if (rhi_d3d11.d3d_states[i].d3d_key)
       {

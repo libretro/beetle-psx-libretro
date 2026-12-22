@@ -262,8 +262,13 @@ API does:
   at once.
 - **No pipeline objects.** Shader objects are made as the renderer asks
   for its programs, at start. Blend, rasterizer, depth and input layout
-  objects are made at the first draw with a state and kept in tables;
-  D3D11 compiles nothing for those.
+  objects are kept in tables; D3D11 compiles nothing for those. A session
+  lists the ones it drew with in `<save>/Beetle PSX HW/d3d11_states.bin`
+  (`rhi_d3d11_cache_*`) and the next makes them as its device opens, so
+  only a state no session has drawn with is made at a draw. A draw asks
+  the tables only when the state, the attributes, the program or the
+  pass changed since the last one; the D3D12 layer does the same with
+  its pipeline table.
 - **Registers.** Each binding's register is in `rhi_d3d_shader_infos`.
   The constant buffers a list has are made when the device opens, each as
   large as the largest block any shader declares at its register.

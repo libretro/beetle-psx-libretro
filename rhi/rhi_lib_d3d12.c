@@ -241,6 +241,9 @@ static struct
       const ImageView *d3d_feedback_view;   /* the attachment a feedback draw reads */
       unsigned d3d_feedback_slot;           /* its set 0 binding, plus one */
       ID3D12PipelineState *d3d_bound_pso;
+      /* The graphics pipeline as last looked up: kept until the state,
+       * the attributes, the program or the pass change. */
+      ID3D12PipelineState *d3d_cur_pso;
       unsigned d3d_bound_topology;
       float d3d_bound_factor[4];
       VkViewport d3d_bound_viewport;
@@ -1106,6 +1109,7 @@ static void commandbuffer_begin_context(struct CommandBuffer *self)
    memset(self->bindings.secondary_cookies, 0, sizeof(self->bindings.secondary_cookies));
    memset(self->vbo.buffers, 0, sizeof(self->vbo.buffers));
    RHI_D3D12_CS(self)->d3d_bound_pso = NULL;
+   RHI_D3D12_CS(self)->d3d_cur_pso = NULL;
    RHI_D3D12_CS(self)->d3d_tables_dirty = 1;
 }
 
@@ -2494,9 +2498,16 @@ static bool rhi_d3d12_flush_graphics(CommandBuffer *cb)
    unsigned i;
    if (!cb->current_program)
       return false;
-   pso = rhi_d3d12_graphics_pso(cb);
-   if (!pso)
-      return false;
+   /* (the table is asked only when what it is keyed by changed) */
+   pso = RHI_D3D12_CS(cb)->d3d_cur_pso;
+   if (!pso || (cb->dirty & (COMMAND_BUFFER_DIRTY_STATIC_STATE_BIT |
+               COMMAND_BUFFER_DIRTY_STATIC_VERTEX_BIT | COMMAND_BUFFER_DIRTY_PIPELINE_BIT)))
+   {
+      pso = rhi_d3d12_graphics_pso(cb);
+      RHI_D3D12_CS(cb)->d3d_cur_pso = pso;
+      if (!pso)
+         return false;
+   }
    if (pso != RHI_D3D12_CS(cb)->d3d_bound_pso)
    {
       ID3D12GraphicsCommandList_SetPipelineState(list, pso);
@@ -2629,6 +2640,7 @@ static void commandbuffer_begin_render_pass(struct CommandBuffer *self,
    RHI_D3D12_CS(self)->d3d_num_color = info->num_color_attachments;
    RHI_D3D12_CS(self)->d3d_depth = info->depth_stencil;
    RHI_D3D12_CS(self)->d3d_samples = 1;
+   RHI_D3D12_CS(self)->d3d_cur_pso = NULL;   /* (keyed by the pass's formats as well) */
    for (i = 0; i < info->num_color_attachments; i++)
    {
       const ImageView *v = info->color_attachments[i];

@@ -195,6 +195,33 @@ elif ! cmp -s "$T/d3d_pipelines1/$last" "$T/d3d_pipelines2/$last" ||
 else
    echo "pipelines: $(grep -o "[0-9]* listed, [0-9]* bytes" "$T/d3d_pipelines1.log" | tail -1) compiled; the second session added none"
 fi
+# D3D11 has no pipelines, but blend, rasterizer, depth and input layout
+# objects: a session lists the ones it drew with in
+# <save>/Beetle PSX HW/d3d11_states.bin and the next makes them as its
+# device opens. A second session that had to make one at a draw would
+# write the file again, and say so; it must not, and draws the same
+# picture.
+mkdir -p "$T/save_s"
+for run in 1 2; do
+   (cd "$T" && D3D12HOST_VARS="$BASE;${P}_internal_resolution=2x" D3D12HOST_SYSTEM_DIR=sys \
+      D3D12HOST_SAVE_DIR=save_s xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d11host.exe \
+      mednafen_psx_hw_libretro.dll semi.exe "$FRAMES" "d3d11_states$run" > "d3d11_states$run.log" 2>&1) ||
+      { echo "states: session $run failed"; fail=1; }
+done
+f="$T/save_s/Beetle PSX HW/d3d11_states.bin"
+if ! grep -q "\[D3D11 states\]" "$T/d3d11_states1.log" || [ ! -s "$f" ]; then
+   echo "states: the first D3D11 session wrote no states file"
+   fail=1
+elif grep -q "\[D3D11 states\]" "$T/d3d11_states2.log"; then
+   echo "states: the second D3D11 session made objects the first had not listed"
+   fail=1
+elif ! cmp -s "$T/d3d11_states1/$last" "$T/d3d11_states2/$last" ||
+      ! cmp -s "$T/d3d11_states2/$last" "$T/d3d11_semi2x/$last"; then
+   echo "states: a D3D11 session drawing with listed objects draws another picture"
+   fail=1
+else
+   echo "states: $(grep -o "[0-9]* states and [0-9]* input layouts" "$T/d3d11_states1.log" | tail -1) listed on D3D11; the second session added none"
+fi
 # A frame that needs more upload memory than a frame context starts with:
 # the device layer built with 64 KB per block. The content's frames stage
 # about 360 KB, most of it in single pieces larger than a block, so every
