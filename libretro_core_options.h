@@ -368,6 +368,9 @@ struct retro_core_option_v2_definition option_defs_us[] = {
 #if defined(HAVE_D3D11)
          { "hardware_d3d11", "Hardware (Direct3D 11)" },
 #endif
+#if defined(HAVE_D3D9)
+         { "hardware_d3d9", "Hardware (Direct3D 9)" },
+#endif
          { "software",    "Software" },
          { NULL, NULL },
       },

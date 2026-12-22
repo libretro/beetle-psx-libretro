@@ -636,6 +636,20 @@ two lane9 d3d9-rows-wrap wrap 2 5 expand
 two lane9 d3d9-runahead shown 2 5 expand D3D9HOST_RUNAHEAD=40
 two lane9 d3d9-state-in-upload still 2 25 expand D3D9HOST_RUNAHEAD=8
 
+# What the renderer goes by is in the menu, which the software renderer
+# beneath it hides, and what it does not is not.
+two_end
+menu9() { tr -d '\r' < "$T/$1.log" | grep "not in the menu: ${P}_$2\$" > /dev/null; }
+menu9_ok=1
+for option9 in filter filter_exclude_sprite filter_exclude_2d_polygon image_offset_cycles pgxp_vertex; do
+   menu9 d3d9_d3d9-shapes "$option9" && { echo "d3d9-menu: $option9 is not in the menu"; menu9_ok=0; }
+   menu9 ref9_d3d9-shapes "$option9" || { echo "d3d9-menu: $option9 is in the software renderer's menu"; menu9_ok=0; }
+done
+for option9 in image_offset msaa depth replace_textures; do
+   menu9 d3d9_d3d9-shapes "$option9" || { echo "d3d9-menu: $option9 is in the menu"; menu9_ok=0; }
+done
+if [ "$menu9_ok" = 1 ]; then echo "d3d9-menu: the options it goes by are in the menu"; else fail=1; fi
+
 # The texture filters, against a model of them worked out from the noise
 # the content uploads (tools/rhi_coherence/filter_model.py): the other
 # renderers take a texture's coordinates elsewhere in a pixel. With what

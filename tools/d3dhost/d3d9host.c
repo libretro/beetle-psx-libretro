@@ -107,6 +107,28 @@ static void add_var(const char *key, const char *val)
    }
 }
 
+/* Whether each option is in the menu, as the core last said (all are
+ * until it does) */
+static char *display_keys[MAX_VARS];
+static int   display_hidden[MAX_VARS], n_displays;
+
+static void set_display(const struct retro_core_option_display *display)
+{
+   int i;
+   if (!display || !display->key)
+      return;
+   for (i = 0; i < n_displays; i++)
+      if (!strcmp(display_keys[i], display->key))
+         break;
+   if (i == n_displays)
+   {
+      if (n_displays == MAX_VARS)
+         return;
+      display_keys[n_displays++] = _strdup(display->key);
+   }
+   display_hidden[i] = !display->visible;
+}
+
 /* ---- the interface ---- */
 
 static bool if_lock_context(void *handle)
@@ -249,6 +271,9 @@ static bool RETRO_CALLCONV env_cb(unsigned cmd, void *data)
                add_var(d->key, d->default_value);
          return true;
       }
+      case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
+         set_display((const struct retro_core_option_display *)data);
+         return true;
       case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION:
          *(unsigned *)data = 2;
          return true;
@@ -629,6 +654,12 @@ int main(int argc, char **argv)
          have_hw ? "Direct3D 9 context" : "no hardware context", n_frames, n_dupes, dumped, n_resets);
    fprintf(stderr, "[d3d9host] contract: no texture %ld, no wait before hand-over %ld, device used without the lock %ld, lock held where it must not be %ld, device not reset %ld\n",
          n_no_texture, n_no_wait, n_no_lock, n_lock_held + n_left_locked, n_reset_failed);
+   {
+      int i;
+      for (i = 0; i < n_displays; i++)
+         if (display_hidden[i])
+            fprintf(stderr, "[d3d9host] not in the menu: %s\n", display_keys[i]);
+   }
    if (n_state_failed)
       fprintf(stderr, "[d3d9host] states not saved or not loaded: %ld\n", n_state_failed);
    return (n_state_failed || n_no_texture || n_no_wait || n_no_lock || n_lock_held || n_left_locked || n_reset_failed || !dumped) ? 1 : 0;

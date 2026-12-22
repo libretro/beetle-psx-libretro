@@ -372,8 +372,9 @@ The order of work:
 1. **The frame's way out** (done): the context, a frame texture for each
    sync index, the device taken and given back around every use, the
    device lost and reset. The software rasterizer still draws, so
-   `rhi_type` stays `RHI_SOFTWARE` and `hardware_d3d9` is taken as a
-   value of the Renderer option without being listed among them.
+   `rhi_type` stays `RHI_SOFTWARE`. `hardware_d3d9` is one of the
+   Renderer option's values since step 10; "Hardware (Auto)" does not take
+   it. It needs RetroArch's `d3d9_hlsl` video driver.
 2. **The shader table** (done): the assembler, the first shaders, the
    checks.
 3. **VRAM on the device and the frame made from it** (done): the software
@@ -457,9 +458,10 @@ The order of work:
    something that is brought over, and transfers past the last column or
    row. The sampled textures are still VRAM's own pixels: a picture the
    game draws and then uses as a texture is at 1x there.
-8. Readbacks, drawing to what is sampled; with that the software
-   rasterizer is out of the way and the internal resolution shows more
-   than larger pixels.
+8. Sampling what was drawn at the internal resolution. The software
+   rasterizer stays: the game's reads of VRAM and the textures are its
+   VRAM, so that a picture the game draws and then uses as a texture is at
+   1x there.
 9. **PGXP** (done): a polygon's vertices as the software rasterizer is
    given them (`gpu_polygon_watch`), between pixels above 1x and cut to
    whole ones at 1x as the rasterizer cuts them. With perspective correct
@@ -476,7 +478,9 @@ The order of work:
    OpenGL and Vulkan shaders go from the nearest texel, never take their
    second triangle, and jump half way between texels. SABR, xBR and JINC2
    are drawn unfiltered.
-11. Savestates, run-ahead, the device reset with VRAM on the GPU.
+11. **Savestates, run-ahead and the device reset** (done with the steps
+   above): VRAM is the software rasterizer's, and all of it is brought
+   over after a state is loaded or the device is made again.
 
 The reference picture is the software renderer's while it is the
 software rasterizer that draws - the same pixels, each as many times

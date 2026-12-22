@@ -5810,7 +5810,7 @@ static void patch_manager_sync(void)
       GPU_ThreadSettle();
       widescreen_resolve();
       apply_visible_scanlines();
-      if (rhi_intf_is_type() != RHI_SOFTWARE)
+      if (rhi_intf_is_type() != RHI_SOFTWARE || rhi_intf_on_d3d9())
          rhi_intf_refresh_variables();
    }
    /* the paths that know free code while a patch is in (from before its
@@ -7529,10 +7529,6 @@ bool retro_load_game(const struct retro_game_info *info)
          environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
          option_display.key = BEETLE_OPT(scaled_uv_offset);
          environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
-         option_display.key = BEETLE_OPT(filter_exclude_sprite);
-         environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
-         option_display.key = BEETLE_OPT(filter_exclude_2d_polygon);
-         environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
          option_display.key = BEETLE_OPT(adaptive_smoothing);
          environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
          option_display.key = BEETLE_OPT(super_sampling);
@@ -7551,15 +7547,27 @@ bool retro_load_game(const struct retro_game_info *info)
          environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
          option_display.key = BEETLE_OPT(display_vram);
          environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
-         option_display.key = BEETLE_OPT(filter);
-         environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
-         option_display.key = BEETLE_OPT(pgxp_vertex);
-         environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
          /* pgxp_texture is no longer hidden in SW mode: the SW
           * rasteriser implements perspective-correct texturing
           * via the precise[2] (w) PGXP carries on every vertex.
-          * pgxp_vertex above stays hidden - it's still HW-only. */
+          * pgxp_vertex below stays hidden - it's still HW-only. */
 
+         /* The Direct3D 9 renderer has the rasterizer beneath it, and
+          * filters, takes PGXP's positions and lays out its frame itself. */
+         if (rhi_intf_on_d3d9())
+         {
+            option_display.key = BEETLE_OPT(image_offset);
+            environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+            break;
+         }
+         option_display.key = BEETLE_OPT(pgxp_vertex);
+         environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+         option_display.key = BEETLE_OPT(filter);
+         environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+         option_display.key = BEETLE_OPT(filter_exclude_sprite);
+         environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+         option_display.key = BEETLE_OPT(filter_exclude_2d_polygon);
+         environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
          option_display.key = BEETLE_OPT(image_offset_cycles);
          environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
@@ -8048,7 +8056,7 @@ void retro_run(void)
    rects[0] = ~0;
 
    spec.surface      = surf;
-   if (rhi_intf_is_type() == RHI_SOFTWARE)
+   if (rhi_intf_is_type() == RHI_SOFTWARE && !rhi_intf_on_d3d9())
       acquire_lent_surface(&spec);
    spec.LineWidths   = rects;
    spec.SoundBufSize = 0;
@@ -8318,7 +8326,8 @@ void retro_run(void)
        * frontend dupes, a new picture is converted straight into its own
        * framebuffer and the frames between are dupes; otherwise each is
        * shown from the core's copy. */
-      if (fresh && psx_frame_duping && rhi_intf_is_type() == RHI_SOFTWARE)
+      if (fresh && psx_frame_duping
+            && rhi_intf_is_type() == RHI_SOFTWARE && !rhi_intf_on_d3d9())
          vcd_fb = lend_vcd_picture(vcd_w, vcd_h, &vcd_pitch);
       if (!vcd_fb && (fresh || !psx_frame_duping))
          vcd_fb = VCD_GetVideo(&vcd_w, &vcd_h, &vcd_pitch);
@@ -8496,7 +8505,8 @@ unsigned retro_api_version(void)
 static void update_resolution_visibility(bool content_loaded)
 {
    struct retro_core_option_display display = { BEETLE_OPT(internal_resolution), true };
-   display.visible = !content_loaded || software_render_requested || rhi_intf_is_type() != RHI_SOFTWARE;
+   display.visible = !content_loaded || software_render_requested
+      || rhi_intf_is_type() != RHI_SOFTWARE || rhi_intf_on_d3d9();
    environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &display);
 }
 

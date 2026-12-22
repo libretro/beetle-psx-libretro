@@ -187,6 +187,15 @@ enum rhi_renderer_type rhi_intf_is_type(void)
    return rhi_type;
 }
 
+bool rhi_intf_on_d3d9(void)
+{
+#if defined(HAVE_D3D9)
+   return rhi_on_d3d9;
+#else
+   return false;
+#endif
+}
+
 /* `static inline` (rather than the original plain `inline`) so that
  * unoptimised builds link. With -O3 (release) every call site got
  * inlined and no out-of-line definition was needed; under DEBUG=1
@@ -216,7 +225,6 @@ enum force_renderer_type rhi_intf_get_renderer_request(void)
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
 #if defined(HAVE_D3D9)
-      /* (not among the option's values until it draws: rhi/D3D_BACKENDS.md) */
       if (!strcmp(var.value, "hardware_d3d9"))
          return FORCE_D3D9;
 #endif

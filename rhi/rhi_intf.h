@@ -185,6 +185,9 @@ void rhi_intf_copy_rect(uint16_t src_x, uint16_t src_y,
                         bool mask_test, bool set_mask);
 
 enum rhi_renderer_type rhi_intf_is_type(void);
+/* The Direct3D 9 renderer: rhi_intf_is_type() is RHI_SOFTWARE with it,
+ * the software rasterizer being beneath it. */
+bool rhi_intf_on_d3d9(void);
 
 void rhi_intf_toggle_display(bool status);
 
