@@ -40,17 +40,32 @@ the output path:
           registers, and the display set up again
   wrap    a flat quad at (40,552) with the drawing area down to row 1023:
           the GPU draws it at (40,40)
+  textures  before the first pass, noise in the texture page at (640,0) and
+          a CLUT of 16 and one of 256 colours, the first of each nothing;
+          then every pass, on grey, polygons and sprites textured from
+          it: at 4, 8 and 15 bits a texel, texels and pixels one to one,
+          raw and in a colour, the sprites also flipped, across the
+          page's edge and in a texture window, one that sets the mask bit
+  slanted  the same page on slanting quads and a triangle, shrunk and
+          enlarged, in the pass's colour (with dither: dithered)
+  retexture  a sprite of the page's words 640-655, then those words
+          filled with another colour, then a sprite of them again, then
+          they are filled as they were; and a quad textured from the
+          part of the display area it is drawn over
+  slope   a slanting flat quad and nothing else, with the drawing area all
+          of VRAM
   touch   a fill of (0,0)-(15,15) in the colour it has: nothing to see,
           and a write inside the display area every frame
 
-usage: gen_keep_exe.py out.exe [draw] [tri] [fill] [copy] [upload] [beside] [plain] [shapes] [masked] [dither] [halves] [reset] [wrap] [touch]"""
+usage: gen_keep_exe.py out.exe [draw] [tri] [fill] [copy] [upload] [beside] [plain] [shapes] [masked] [dither] [halves] [reset] [wrap] [textures]
+       [slanted] [retexture] [slope] [touch]"""
 import struct, sys
 BASE = 0xA0010000
 GP0 = 0x1F801810
 I_STAT = 0x1F801070
 MODES = sys.argv[2:]
 for m in MODES:
-    if m not in ('draw', 'tri', 'fill', 'copy', 'upload', 'beside', 'plain', 'shapes', 'masked', 'dither', 'halves', 'reset', 'wrap', 'touch'):
+    if m not in ('draw', 'tri', 'fill', 'copy', 'upload', 'beside', 'plain', 'shapes', 'masked', 'dither', 'halves', 'reset', 'wrap', 'textures', 'slanted', 'retexture', 'slope', 'touch'):
         sys.exit('gen_keep_exe.py: unknown way "%s"' % m)
 def addiu(rt, rs, imm): return (9 << 26) | (rs << 21) | (rt << 16) | (imm & 0xffff)
 def lui(rt, imm):       return (0xF << 26) | (rt << 16) | (imm & 0xffff)
@@ -151,7 +166,50 @@ gp0(0x02404040); gp0(xy(0, 0)); gp0(xy(320, 240))        # the still picture
 wait_bit(26)
 gp0(0x020000FF); gp0(xy(96, 32)); gp0(xy(128, 48))       # with a red box in it
 
-emit(addiu(S0, ZERO, 0))                                 # pass
+def xor(rd, rs, rt): return (rs << 21) | (rt << 16) | (rd << 11) | 0x26
+def noise(x, y, w, h, seed):
+    """w by h pixels of noise (xorshift)."""
+    wait_bit(26)
+    gp0(0xA0000000); gp0(xy(x, y)); gp0(xy(w, h))
+    li32(T2, w * h // 2); li32(T4, seed)
+    loop = here()
+    emit(sll(T0, T4, 13)); emit(xor(T4, T4, T0))
+    emit(srl(T0, T4, 17)); emit(xor(T4, T4, T0))
+    emit(sll(T0, T4, 5));  emit(xor(T4, T4, T0))
+    wait_bit(28)
+    emit(sw(T4, S1, 0))
+    emit(addiu(T2, T2, -1))
+    emit(bne(T2, ZERO, (loop - here() - 4) >> 2)); emit(NOP)
+CLUT4, CLUT8 = (480 << 6) | (512 >> 4), (481 << 6) | (512 >> 4)
+def drawmode(depth, flip=0):
+    wait_bit(26)
+    gp0(0xE1000000 | (1 << 10) | (depth << 7) | 10 | (flip << 12) | ((1 << 9) if 'dither' in MODES else 0))
+def sprite(x, y, u, v, w, h, clut, color=None):
+    """Raw, or in a colour; None for the pass's."""
+    wait_bit(26)
+    gp0(0x65000000 if color == 'raw' else 0x64000000 | color)
+    gp0(xy(x, y)); gp0((clut << 16) | (v << 8) | u); gp0(xy(w, h))
+def textured(depth, clut, *corners, raw=False, page=10):
+    """Three or four corners (x, y, u, v)."""
+    wait_bit(26)
+    cmd = (0x2C000000 if len(corners) == 4 else 0x24000000) | (0x01000000 if raw else 0)
+    if raw: gp0(cmd)
+    else:   colored(cmd)
+    for i, (x, y, u, v) in enumerate(corners):
+        gp0(xy(x, y)); gp0(((clut if i == 0 else (depth << 7) | page if i == 1 else 0) << 16) | (v << 8) | u)
+def square(x, y, u, v, w, h):
+    return (x, y, u, v), (x + w, y, u + w, v), (x, y + h, u, v + h), (x + w, y + h, u + w, v + h)
+if any(m in MODES for m in ('textures', 'slanted', 'retexture')):
+    noise(640, 0, 256, 256, 0x12345678)
+    noise(512, 480, 16, 1, 0x3456789A)
+    noise(512, 481, 256, 1, 0x56789ABC)
+    # (a CLUT's first colour: a word of nought. Eight bits a texel: 16)
+    wait_bit(26)
+    gp0(0x02000000); gp0(xy(512, 481)); gp0(xy(16, 1))
+    wait_bit(26)
+    gp0(0xA0000000); gp0(xy(512, 480)); gp0(xy(2, 1)); gp0(0x7FFF0000)
+# pass: the noise takes many frames to send, and its colours want light
+emit(addiu(S0, ZERO, 12 if any(m in MODES for m in ('textures', 'slanted')) else 0))
 loop = here()
 # One pass a frame: acknowledge VBlank, then wait for the next one.
 wait_vblank()
@@ -208,6 +266,52 @@ if 'reset' in MODES:
 if 'wrap' in MODES:
     area(0, 0, 639, 1023)
     quad(40, 552, 32, 32)
+GREY = lambda: (wait_bit(26), gp0(0x02303030), gp0(xy(0, 0)), gp0(xy(320, 240)))
+if 'textures' in MODES:
+    GREY()
+    textured(0, CLUT4, *square(8, 8, 16, 32, 48, 48), raw=True)
+    textured(1, CLUT8, *square(64, 8, 16, 32, 48, 48), raw=True)
+    textured(2, 0, *square(120, 8, 16, 32, 48, 48), raw=True)
+    textured(0, CLUT4, *square(176, 8, 100, 90, 48, 48))
+    textured(1, CLUT8, (290, 56, 60, 200), (242, 56, 12, 200), (290, 8, 60, 152), (242, 8, 12, 152), raw=True)
+    drawmode(0); sprite(8, 64, 3, 5, 40, 40, CLUT4, 'raw'); sprite(56, 64, 3, 5, 40, 40, CLUT4, 0x4060A0)
+    drawmode(1); sprite(104, 64, 3, 5, 40, 40, CLUT8, 'raw'); sprite(152, 64, 3, 5, 40, 40, CLUT8, 0xFF40A0)
+    drawmode(2); sprite(200, 64, 3, 5, 40, 40, 0, 'raw'); sprite(248, 64, 3, 5, 40, 40, 0, 0x808080)
+    drawmode(0, 1); sprite(8, 112, 70, 5, 40, 40, CLUT4, 'raw')
+    drawmode(1, 2); sprite(56, 112, 70, 80, 40, 40, CLUT8, 'raw')
+    drawmode(1, 3); sprite(104, 112, 71, 80, 40, 40, CLUT8, 'raw')
+    drawmode(0); sprite(152, 112, 230, 240, 60, 40, CLUT4, 'raw')     # past the page's edge
+    wait_bit(26)
+    gp0(0xE2000000 | 0x1C | (0x1E << 5) | (0x08 << 10) | (0x04 << 15))    # 32 by 16 texels at (64,32)
+    drawmode(0); sprite(220, 112, 0, 0, 80, 40, CLUT4, 'raw')
+    textured(1, CLUT8, *square(8, 160, 10, 20, 100, 50), raw=True)
+    wait_bit(26)
+    gp0(0xE2000000)
+    gp0(0xE6000001)
+    textured(2, 0, *square(120, 160, 30, 60, 60, 50), raw=True)
+    wait_bit(26)
+    gp0(0xE6000000)
+if 'slanted' in MODES:
+    GREY()
+    textured(0, CLUT4, (10, 10, 0, 0), (140, 25, 60, 0), (5, 100, 0, 50), (150, 110, 60, 50))
+    textured(1, CLUT8, (170, 10, 0, 0), (230, 20, 200, 10), (165, 60, 10, 180), (240, 70, 210, 190))
+    textured(2, 0, (20, 130, 0, 0), (150, 150, 100, 20), (60, 230, 30, 120))
+    textured(0, CLUT4, (180, 120, 0, 0), (300, 120, 60, 0), (180, 220, 0, 50), (300, 220, 60, 50))
+if 'retexture' in MODES:
+    GREY()
+    # (from 4 bits to 15 the GPU's texture cache is emptied)
+    drawmode(0); drawmode(2); sprite(20, 20, 0, 0, 16, 16, 0, 'raw')
+    wait_bit(26)
+    colored(0x02000000); gp0(xy(640, 0)); gp0(xy(16, 16))
+    drawmode(0); drawmode(2); sprite(60, 20, 0, 0, 16, 16, 0, 'raw')
+    wait_bit(26)
+    gp0(0x02F08020); gp0(xy(640, 0)); gp0(xy(16, 16))
+    drawmode(0)
+    textured(2, 0, *square(30, 28, 20, 20, 48, 48), raw=True, page=0)
+    drawmode(0); drawmode(2); sprite(200, 20, 50, 90, 64, 64, 0, 'raw')
+if 'slope' in MODES:
+    wait_bit(26)
+    colored(0x28000000); gp0(xy(40, 40)); gp0(xy(150, 61)); gp0(xy(33, 120)); gp0(xy(130, 133))
 if 'draw' in MODES:
     area(319, 239, 639, 479)
     quad(310, 230, 20, 20)

@@ -485,14 +485,15 @@ rm -f "$W/rhi/rhi_lib_d3d12.o" "$W/rhi/rhi_lib_d3d11.o"
 # bit display at 1x and 2x, once its picture has arrived; an upload whose
 # words come in over several frames.
 #
-# What the device draws itself (flat and shaded polygons, fills) at 1x is
-# the software rasterizer's pixel for pixel where the colour is flat, and
-# within one step of a channel's five bits where it is shaded, the
-# rasterizer stepping its colours in fixed point: slanted and shaded
-# shapes, one starting left of VRAM, one too wide for the GPU to draw.
-# What it leaves to the software rasterizer comes out exactly, brought
-# over what it drew before: a polygon tested against the mask bit over one that set
-# it, and dithered shading.
+# What the device draws itself (polygons and sprites, textured or not,
+# dithered or not, and fills) at 1x is the software rasterizer's pixel for
+# pixel where texels and pixels are one to one, and so at 2x and 4x, made
+# larger; the textures are noise, so that a texel off is another colour.
+# Shading and slanted textures the rasterizer steps in fixed point and the
+# device does not: a number of pixels may be another step of a colour, or
+# another texel. A texture written after it is drawn from, and one drawn
+# from the area it is drawn on, are left to the rasterizer, as is a
+# polygon tested against the mask bit.
 #
 # And what the device is told of VRAM: an upload that goes on into the
 # next frame and is drawn beside on the same rows, the GPU's registers
@@ -502,7 +503,8 @@ rm -f "$W/rhi/rhi_lib_d3d12.o" "$W/rhi/rhi_lib_d3d11.o"
 lane9()
 {
    # $1 name, $2 content, $3 scale, $4 first frame compared, $5 "expand"
-   # or "exact", and after a space how far off a channel may be, $6...
+   # or "exact", and after a space how far off a channel may be and how
+   # many pixels may be further off, $6...
    # environment for the Direct3D 9 run
    name9="$1"; content9="$2"; scale9="$3"; from9="$4"; mode9="$5"; shift 5
    (cd "$T" && env "$@" D3D12HOST_VARS="${P}_renderer=hardware_d3d9;${P}_internal_resolution=${scale9}x" \
@@ -544,7 +546,8 @@ python3 tools/rhi_coherence/gen_keep_exe.py "$T/shapes.exe" shapes
 python3 tools/rhi_coherence/gen_keep_exe.py "$T/masked.exe" shapes masked
 python3 tools/rhi_coherence/gen_keep_exe.py "$T/dithered.exe" shapes dither
 python3 tools/glhost/gen_copy_exe.py "$T/still.exe"
-for way9 in halves reset wrap; do
+python3 tools/rhi_coherence/gen_keep_exe.py "$T/slanted-dithered.exe" slanted dither
+for way9 in halves reset wrap textures slanted retexture slope; do
    python3 tools/rhi_coherence/gen_keep_exe.py "$T/$way9.exe" "$way9"
 done
 mkdir -p "$T/save9"
@@ -559,10 +562,16 @@ lane9 d3d9-resolution-changed shown 2 20 expand "D3D12HOST_VARS=${P}_renderer=ha
 lane9 d3d9-24bit still24 1 25 exact
 lane9 d3d9-24bit-2x still24 2 25 exact
 lane9 d3d9-upload-over-frames still 2 25 expand
-lane9 d3d9-shapes shapes 1 5 "expand 9"
-lane9 d3d9-masked masked 1 5 "expand 9"
-lane9 d3d9-masked-2x masked 2 5 "expand 9"
-lane9 d3d9-dithered dithered 1 5 expand
+lane9 d3d9-shapes shapes 1 5 "expand 0 200"
+lane9 d3d9-masked masked 1 5 "expand 0 200"
+lane9 d3d9-dithered dithered 1 5 "expand 0 200"
+lane9 d3d9-textures textures 1 5 expand
+lane9 d3d9-textures-2x textures 2 5 expand
+lane9 d3d9-textures-4x textures 4 5 expand
+lane9 d3d9-slanted slanted 1 5 "expand 9 600"
+lane9 d3d9-slanted-dithered slanted-dithered 1 5 "expand 9 600"
+lane9 d3d9-retexture retexture 1 5 expand
+lane9 d3d9-retexture-2x retexture 2 5 expand
 lane9 d3d9-upload-in-halves halves 2 5 expand
 lane9 d3d9-gpu-reset reset 2 5 expand
 lane9 d3d9-rows-wrap wrap 2 5 expand
@@ -612,9 +621,15 @@ lane9gl d3d9-layout-static "${P}_crop_overscan=static;${P}_initial_scanline=4"
 lane9gl d3d9-shapes-as-opengl "" shapes 16
 lane9gl d3d9-shapes-as-opengl-2x "${P}_internal_resolution=2x" shapes 16
 lane9gl d3d9-shapes-as-opengl-4x "${P}_internal_resolution=4x" shapes 16
+# A slanting quad alone in the largest drawing area keeps its edges, and
+# a texture whose words were drawn in the same pass is what was drawn (the
+# software renderer has the console's texture cache there).
+lane9gl d3d9-slope-as-opengl-2x "${P}_internal_resolution=2x" slope 16
+lane9gl d3d9-texture-drawn-to "" texread 0
+lane9gl d3d9-texture-drawn-to-2x "${P}_internal_resolution=2x" texread 0
 # (and at 2x they are not the software rasterizer's pixels made larger,
 # which they would be had the device not drawn them)
-if "$T/ppm_scaled" "$T/sw9_shapes/frame_0040.ppm" "$T/d3d9_d3d9-shapes-as-opengl-2x/frame_0040.ppm" 2 expand 9 > /dev/null; then
+if "$T/ppm_scaled" "$T/sw9_shapes/frame_0040.ppm" "$T/d3d9_d3d9-shapes-as-opengl-2x/frame_0040.ppm" 2 expand 9 200 > /dev/null; then
    echo "d3d9-shapes-as-opengl-2x: the shapes are the software rasterizer's, made larger"; fail=1
 fi
 

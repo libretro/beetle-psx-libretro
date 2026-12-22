@@ -5,7 +5,9 @@
  *
  *  - every shader's words are the words wine's D3DAssemble makes of the
  *    same text (TEXTDIR/NAME.asm, written by d3d9_asm -E), so the tree's
- *    assembler and another agree on the encoding;
+ *    assembler and another agree on the encoding. (Wine's does not know
+ *    "dcl vPos.xy": it is given the text without that line, and the three
+ *    words of it are held against what Direct3D 9 documents instead);
  *  - the device makes a shader of every one;
  *  - vs_color with ps_color: a triangle given in pixels covers the pixels
  *    whose centres it holds, in the colour of its vertices, and no others
@@ -148,7 +150,11 @@ int main(int argc, char **argv)
    }
    for (i = 0; i < N_SHADERS; i++)
    {
-      static char text[65536];
+      static char  text[65536];
+      static DWORD ours[8192];
+      static const DWORD position[3] = { 0x0200001f, 0x80000000, 0x90031000 };
+      char  *line;
+      unsigned ours_words = rhi_d3d9_shaders[i].words, w;
       char path[600];
       ID3DBlobLike *code = NULL, *errors = NULL;
       size_t n;
@@ -160,8 +166,30 @@ int main(int argc, char **argv)
          fprintf(stderr, "shader9_test: no %s\n", path);
          return 2;
       }
-      n = fread(text, 1, sizeof(text), f);
+      n = fread(text, 1, sizeof(text) - 1, f);
       fclose(f);
+      text[n] = 0;
+      if (ours_words > sizeof(ours) / sizeof(ours[0]))
+      {
+         fprintf(stderr, "shader9_test: %s is too long\n", rhi_d3d9_shaders[i].name);
+         return 2;
+      }
+      memcpy(ours, rhi_d3d9_shaders[i].code, ours_words * 4);
+      if ((line = strstr(text, "dcl vPos.xy")))
+      {
+         memset(line, ' ', strlen("dcl vPos.xy"));
+         for (w = 1; w + 3 <= ours_words; w++)
+            if (!memcmp(&ours[w], position, sizeof(position)))
+               break;
+         if (w + 3 > ours_words)
+         {
+            fprintf(stderr, "shader9_test: %s: no dcl vPos.xy as documented\n", rhi_d3d9_shaders[i].name);
+            failures++;
+            continue;
+         }
+         memmove(&ours[w], &ours[w + 3], (ours_words - w - 3) * 4);
+         ours_words -= 3;
+      }
       if (FAILED(assemble(text, n, rhi_d3d9_shaders[i].name, NULL, NULL, 0, &code, &errors)) || !code)
       {
          fprintf(stderr, "shader9_test: D3DAssemble refused %s: %s\n", rhi_d3d9_shaders[i].name,
@@ -169,21 +197,21 @@ int main(int argc, char **argv)
          failures++;
          continue;
       }
-      if (     code->lpVtbl->GetBufferSize(code) == rhi_d3d9_shaders[i].words * 4
-            && !memcmp(code->lpVtbl->GetBufferPointer(code), rhi_d3d9_shaders[i].code,
-               rhi_d3d9_shaders[i].words * 4))
+      if (     code->lpVtbl->GetBufferSize(code) == ours_words * 4
+            && !memcmp(code->lpVtbl->GetBufferPointer(code), ours,
+               ours_words * 4))
          same++;
       else
       {
          const DWORD *other = (const DWORD *)code->lpVtbl->GetBufferPointer(code);
          unsigned k, words = (unsigned)(code->lpVtbl->GetBufferSize(code) / 4);
          fprintf(stderr, "shader9_test: %s: %u words here, %u from D3DAssemble\n",
-               rhi_d3d9_shaders[i].name, rhi_d3d9_shaders[i].words, words);
-         for (k = 0; k < words && k < rhi_d3d9_shaders[i].words; k++)
-            if (other[k] != rhi_d3d9_shaders[i].code[k])
+               rhi_d3d9_shaders[i].name, ours_words, words);
+         for (k = 0; k < words && k < ours_words; k++)
+            if (other[k] != ours[k])
             {
                fprintf(stderr, "   word %u: %08lx here, %08lx there\n", k,
-                     (unsigned long)rhi_d3d9_shaders[i].code[k], (unsigned long)other[k]);
+                     (unsigned long)ours[k], (unsigned long)other[k]);
                break;
             }
          failures++;

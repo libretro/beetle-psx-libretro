@@ -398,20 +398,31 @@ The order of work:
    the device draws, at the internal resolution, or rows brought over from
    the software rasterizer's VRAM. The rasterizer still runs every
    command, so its VRAM stays the truth and any command can be left to it:
-   for now the textured, blended, dithered and mask-tested ones, sprites,
-   lines, copies, uploads, and drawing in 480i. The list is gone through
-   before a frame; a full one is dropped and all of VRAM brought over.
-   What is left to it is brought over with its whole drawing area, over
-   anything the device drew there before in the frame, so the device's
-   edges show only where nothing left to the rasterizer comes after them:
-   most games show little of them until textured polygons are the
-   device's too. Entries a later one covers are not made at all.
-   Rows are brought over as they are at the frame's end, so above 1x a
-   row a later polygon is drawn into has that polygon's 1x edge beneath
-   its own.
-5. Opaque textured polygons and sprites by the device.
-6. Uploads and copies by the device; semi-transparency, the mask
-   bit, dithering, the texture window.
+   for now the blended and mask-tested ones, lines, copies, uploads, and
+   drawing in 480i. The list is gone through before a frame; a full one is
+   dropped and all of VRAM brought over.
+   What is left is brought over as the rectangle the command writes in,
+   as it is at the frame's end: a block of 1x pixels, over what the device
+   drew there before. With PGXP, which moves the rasterizer's vertices and
+   not yet the device's, it is all of the drawing area.
+   Rectangles a later one covers are not brought over at all.
+5. **Opaque textured polygons and sprites by the device** (done), and
+   dithering and the texture window: 4, 8 and 15 bits a texel out of the
+   VRAM texture (`draw.ps.asm`), raw and modulated. A window whose mask is
+   not a power of two's is left to the rasterizer.
+   The VRAM texture is as VRAM is at the frame's end. The blocks a texture
+   and its CLUT are in are noted when it is drawn from; if a later command
+   writes in one, what was drawn from textures so far is brought over from
+   the rasterizer's VRAM, as is a primitive drawn on its own texture. Two
+   hundred frames of Spyro the Dragon had no such write.
+   The GPU takes a pixel's texture coordinate at its top left corner and
+   rounds it. Above 1x it is taken half a native pixel up and to the left
+   of the middle of a picture's pixel, so that a native pixel's worth
+   shares the texel the GPU gives it when texels and pixels are one to
+   one, flipped or not. (The OpenGL renderer takes it in the middle and
+   does not round, and does not flip sprites.)
+6. Semi-transparency, the mask bit, lines; uploads and copies by the
+   device.
 7. Readbacks, drawing to what is sampled; with that the software
    rasterizer is out of the way and the internal resolution shows more
    than larger pixels.

@@ -1,6 +1,6 @@
 /* ppm_scaled: is one picture another shown larger?
  *
- *   ppm_scaled ref.ppm test.ppm scale [expand|exact [bound]]
+ *   ppm_scaled ref.ppm test.ppm scale [expand|exact [bound [pixels]]]
  *
  * test must be ref with every pixel repeated scale times each way. With
  * "expand", ref's channels are five bits in the top of a byte (c << 3, as
@@ -8,6 +8,7 @@
  * five bits spread over the byte (c << 3 | c >> 2, as a GPU reads them).
  * With a bound, a channel may be that far off (of 255): a pixel further
  * off than that differs.
+ * With a number of pixels, that many may differ.
  * Prints how many pixels differ and exits 1 if any does. C89. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,10 +40,11 @@ int main(int argc, char **argv)
    unsigned long differ = 0;
    unsigned char *ref, *test;
    unsigned long inexact = 0;
+   unsigned long allowed;
    int expand, bound, furthest = 0;
    if (argc < 4)
    {
-      fprintf(stderr, "usage: %s ref.ppm test.ppm scale [expand|exact [bound]]\n", argv[0]);
+      fprintf(stderr, "usage: %s ref.ppm test.ppm scale [expand|exact [bound [pixels]]]\n", argv[0]);
       return 2;
    }
    ref    = read_ppm(argv[1], &rw, &rh);
@@ -50,6 +52,7 @@ int main(int argc, char **argv)
    scale  = (unsigned)atoi(argv[3]);
    expand = argc > 4 && !strcmp(argv[4], "expand");
    bound  = argc > 5 ? atoi(argv[5]) : 0;
+   allowed = argc > 6 ? strtoul(argv[6], NULL, 10) : 0;
    if (!scale || tw != rw * scale || th != rh * scale)
    {
       printf("%ux%u is not %ux%u at %ux\n", tw, th, rw, rh, scale);
@@ -93,5 +96,5 @@ int main(int argc, char **argv)
       printf("%lu pixels differ, within (%u,%u)-(%u,%u)\n", differ, x0, y0, x1, y1);
    else if (bound)
       printf("%lu pixels off by at most %d of 255\n", inexact, furthest);
-   return differ ? 1 : 0;
+   return differ > allowed ? 1 : 0;
 }
