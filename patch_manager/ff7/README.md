@@ -1325,7 +1325,8 @@ what the display shows wherever no picture is scheduled.
   interval's). The own picture is made first: without it the game shows
   frame k-1 at the flip, and no picture between may have gone before
   that; a cut, a frame with none before it or no room for the draws
-  again has the own picture alone. The battle's frame is long in the
+  again has the own picture alone, at a cut from the first of those
+  presents. The battle's frame is long in the
   building, so the first present after the flip before has often gone
   by when the wait begins: `less` is here a count, the presents all of a
   frame's pictures are put later, the most a frame has needed since the
@@ -1451,8 +1452,8 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
   party at 120 (46 new pictures in 96 without them, 95 with them).
 - A draw whose inputs equal frame k-1's is skipped (`bt_same`; 12.5 % of
   draws skipped in one state).
-- A camera cut (a jump of the translation) means no pictures that frame
-  (`bt_cut`).
+- A camera cut (a jump of the translation) means no pictures between that
+  frame (`bt_cut`); its own is on show for those presents too.
 - The camera's and every bone's in-betweens (angles and places) are eased
   (`FF_EASE`, ff_between.h): on the parabola through frames k-2, k-1 and
   k, so a steady movement goes evenly, a steady speeding up or slowing
@@ -1497,8 +1498,23 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
 - A solid's faces (the ice of a spell) are made in another order from frame
   to frame. Paired by that order a face was put between two others and
   stretched across the thing, in light streaks. Pairs that change their shape
-  change partners among themselves until the corners have the least way to go
-  (bt_pair_faces); a face still far from any is new.
+  change partners among themselves, and with what the frame before has left
+  over, until the corners have the least way to go (bt_pair_faces); a face
+  still far from any is new. Smoke is the same: its puffs stand still and
+  change their picture, and as one goes the others move up in the order. One
+  that keeps its shape changes only for a partner that stands where it does,
+  and where half of a kind stand still one that jumps is new.
+- A stage's draw steps the stage: ten parts of 0x34 bytes (FA_B_PARTS: angles
+  and place; the rings of the last fight, the walls that pass the lift at
+  1000 a frame, the train's), the counts of a shaking one (FA_B_SHAKES). Its
+  light (FA_B_LIGHT) is stepped after it. They are kept as the draw is called
+  and put between the two frames' for the draws again: from what stood at the
+  wait the parts were a step ahead in the pictures between, and went back
+  with each frame's own. Of the 90 stages 1, 18, 57, 68, 69 and 78 are not of
+  the plain kind (the first byte of the stage's first section).
+- At a cut there is nothing between, and the new view is on show for those
+  presents too: held back to its flip, the old view had 15 presents and the
+  new one 1, and a flash of one frame was hardly seen.
 - The game's count of frames (B_COUNTER) goes from 255 to 0: frames follow
   each other modulo 256, or every 17 seconds one has no pictures between.
 - Open: where the marker over the one whose turn it is comes on, the
@@ -1967,7 +1983,8 @@ with the patch off. To the pixel but for the last step of a gauge's glow on
 the motorcycle and the edge of a figure's shadow on the world map (some 10
 pixels, one step of colour). Fort Condor by hand, in a battle on all four
 releases, to the pixel. The lane `ff7cast` does it for a battle: the first
-fight, a spell cast in it and an enemy beaten, on all four releases. It looks
+fight, a spell cast in it and an enemy beaten, and four with a stage or
+effects of their own, on all four releases. It looks
 too for light in a picture between that neither frame beside it has, and for
 pictures between where the count of frames begins again. And no part of the picture may go back:
 blocks of 16 by 16 nearer the picture two before than the one between are

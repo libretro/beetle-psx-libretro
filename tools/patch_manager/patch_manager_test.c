@@ -7827,6 +7827,95 @@ static int ff7_redraw_mode(const char *core_path, const char *cue,
    return failures != 0;
 }
 
+/* Presents one picture (its rows looked at, pic_back_rows) is held at the
+ * most over n of them */
+static unsigned ff7_held(struct core *c, unsigned n)
+{
+   unsigned i, last = 0, held = 0, most = 0;
+   pic_back_on  = 1;
+   pic_back_n   = 0;
+   pic_back_new = 0;
+   for (i = 0; i < n; i++)
+   {
+      c->run();
+      held = pic_back_new == last ? held + 1 : 0;
+      last = pic_back_new;
+      if (held > most)
+         most = held;
+   }
+   pic_back_on = 0;
+   return most + 1;
+}
+
+/* Fights whose stage or effects ask for more, each from a state in the
+ * field: a lift whose walls pass, the last ones (rings that turn; a flash
+ * of one frame and cuts), and one with smoke, whose pieces change places
+ * in the order they are made */
+static void ff7_fights(struct core *c, uint8_t *ram, const uint8_t *field,
+      uint8_t *at, size_t size)
+{
+   static const unsigned fights[4] = {460, 924, 925, 622};
+   const uint32_t m = ff7_at->module;
+   unsigned g, i, held, made;
+   for (g = 0; g < 4; g++)
+   {
+      host_pad    = 0;
+      opt_value   = NULL;
+      opt_updated = true;
+      if (!c->unserialize(field, size))
+         break;
+      wr32(ram, m + 0x67Cu, 0xFFFFFF00u);
+      for (i = 0; i < 200 && rd32(ram, m) != 2; i++)
+      {
+         if (rd32(ram, m) == 1)
+            wr32(ram, ff7_at->request, ((uint32_t)fights[g] << 16) | 0x0200u);
+         ff7_run(c, 60);
+      }
+      ff7_run(c, fights[g] == 622 ? 800 : 700);
+      if (fights[g] == 622)
+      {
+         ff7_tap(c, FF7_A, 6);
+         ff7_run(c, 30);
+         ff7_tap(c, FF7_A, 6);
+      }
+      opt_value   = "120";
+      opt_updated = true;
+      ff7_run(c, 40);
+      if (rd32(ram, m) != 2 || !c->serialize(at, size))
+      {
+         check(0, "the field's request starts each fight");
+         continue;
+      }
+      pic_glare_on   = 1;
+      pic_glare_n    = 0;
+      pic_glare_most = pic_glare_seen = 0;
+      ff7_run(c, 700);
+      pic_glare_on   = 0;
+      if (!ff7_put_fraction(at, size, 0x42544235u, 5)
+            || !c->unserialize(at, size))
+      {
+         check(0, "the builder's state is in the savestate");
+         continue;
+      }
+      ff7_run(c, 16);
+      pic_back_same = 24;
+      pic_back_rows = PIC_GLARE_H;
+      held          = ff7_held(c, 240);
+      made          = pic_back_new;
+      pic_back_same = 0;
+      pic_back_rows = PIC_BACK_H;
+      if (getenv("PM_VERBOSE"))
+         printf("  fight %u: %u pictures in 30 frames, one held %u presents,"
+               " %u pixels brighter\n", fights[g], made, held,
+               pic_glare_most);
+      check(made >= 25 && made <= 32,
+            "a stage's parts and light between are the frame's");
+      check(held <= 12, "the view after a cut is on show for its time");
+      if (fights[g] == 622)
+         check(pic_glare_most < 2700, "smoke is not stretched");
+   }
+}
+
 /* Final Fantasy VII's first fight, ff7cast <core> <cue> [release] as
  * ff7redraw: asked for by the field's request (formation 300, one in the
  * party), and a spell of ice cast that beats one of the two enemies. Its
@@ -7842,10 +7931,10 @@ static int ff7_cast_mode(const char *core_path, const char *cue,
    static const unsigned keys[4] = {5, FF7_A, FF7_A, FF7_A};
    core_handle_t h = CORE_OPEN(core_path);
    struct core c;
-   uint8_t *ram, *at;
+   uint8_t *ram, *at, *field;
    size_t size;
    uint32_t m;
-   unsigned i, last = 0, held = 0, most = 0;
+   unsigned i, most = 0;
 
    for (i = 0; i < sizeof(ff7_releases) / sizeof(ff7_releases[0]); i++)
       if (!strcmp(ff7_releases[i].name, release))
@@ -7870,6 +7959,9 @@ static int ff7_cast_mode(const char *core_path, const char *cue,
    }
    m = ff7_at->module;
    ff7_to_field(&c, ram);
+   size  = c.serialize_size();
+   field = (uint8_t *)malloc(size ? size : 1);
+   check(field && c.serialize(field, size), "a state in the field");
    wr32(ram, m + 0x67Cu, 0xFFFFFF00u);
    for (i = 0; i < 200 && rd32(ram, m) != 2; i++)
    {
@@ -7888,8 +7980,7 @@ static int ff7_cast_mode(const char *core_path, const char *cue,
    opt_value   = "120";
    opt_updated = true;
    ff7_run(&c, 60);
-   size = c.serialize_size();
-   at   = (uint8_t *)malloc(size ? size : 1);
+   at = (uint8_t *)malloc(size ? size : 1);
    check(at && c.serialize(at, size), "a state in the fight");
    if (at)
    {
@@ -7905,27 +7996,16 @@ static int ff7_cast_mode(const char *core_path, const char *cue,
             "a picture between has no light neither frame has");
       /* the fight goes on, the enemies' turns with it */
       pic_back_rows = PIC_GLARE_H;
-      pic_back_on   = 1;
-      pic_back_n    = 0;
-      pic_back_new  = 0;
-      for (i = 0; i < 2300; i++)
-      {
-         c.run();
-         held = pic_back_new == last ? held + 1 : 0;
-         last = pic_back_new;
-         if (held > most)
-            most = held;
-      }
-      pic_back_on   = 0;
+      most          = ff7_held(&c, 2300);
       pic_back_rows = PIC_BACK_H;
       if (getenv("PM_VERBOSE"))
          printf("  the longest one picture is held in 287 frames: %u"
-               " presents\n", most + 1);
-      check(rd32(ram, m) == 2 && most < 4,
+               " presents\n", most);
+      check(rd32(ram, m) == 2 && most < 5,
             "there are pictures between where the count of frames begins"
             " again");
    }
-   if (at && ff7_put_fraction(at, size, 0x42544234u, 5)
+   if (at && ff7_put_fraction(at, size, 0x42544235u, 5)
          && c.unserialize(at, size))
    {
       ff7_run(&c, 16);
@@ -7946,6 +8026,9 @@ static int ff7_cast_mode(const char *core_path, const char *cue,
    }
    else
       check(0, "the builder's state is in the savestate");
+   if (field && at)
+      ff7_fights(&c, ram, field, at, size);
+   free(field);
    free(at);
    unload(&c);
    extra_key = extra_value = NULL;

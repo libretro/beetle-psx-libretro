@@ -111,6 +111,9 @@
 #define FA_B_FN_STAGE    0x800b9568
 #define FA_B_FN_ACTOR    0x800ba598
 #define FA_B_LOOK        0x80151ce0
+#define FA_B_PARTS       0x800f8574
+#define FA_B_SHAKES      0x80163f40
+#define FA_B_LIGHT       0x800f5f6c
 #define FA_B_STATE       0x801515fc
 #define FA_B_FN_SHADOW   0x800bb030
 #define FA_B_FN_LINKOT   0x800d8b58
@@ -218,6 +221,9 @@
 #define FA_B_FN_STAGE    0x800b9d08
 #define FA_B_FN_ACTOR    0x800bad38
 #define FA_B_LOOK        0x80151964
+#define FA_B_PARTS       0x800f8210
+#define FA_B_SHAKES      0x80163bc0
+#define FA_B_LIGHT       0x800f5e3c
 #define FA_B_STATE       0x80151294
 #define FA_B_FN_SHADOW   0x800bb7d0
 #define FA_B_FN_LINKOT   0x800d8f34
@@ -358,6 +364,9 @@
 #define FA_B_FN_STAGE    FF_PICK(0x800b9568, 0x800b9568)
 #define FA_B_FN_ACTOR    FF_PICK(0x800ba598, 0x800ba598)
 #define FA_B_LOOK        FF_PICK(0x801518e4, 0x801518f8)
+#define FA_B_PARTS       FF_PICK(0x800f8178, 0x800f818c)
+#define FA_B_SHAKES      FF_PICK(0x80163b44, 0x80163b58)
+#define FA_B_LIGHT       FF_PICK(0x800f5b70, 0x800f5b84)
 #define FA_B_STATE       FF_PICK(0x80151200, 0x80151214)
 #define FA_B_FN_SHADOW   FF_PICK(0x800bb030, 0x800bb030)
 #define FA_B_FN_LINKOT   FF_PICK(0x800d8b60, 0x800d8b60)

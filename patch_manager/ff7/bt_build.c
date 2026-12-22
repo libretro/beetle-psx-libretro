@@ -105,6 +105,12 @@ typedef unsigned char u8;
 #define BT_PRE_W     (66u + BT_LOOK_W + BT_STATE_W)   /* a draw's words
                             * before its RotMatrix records */
 #define BT_ACTORS    10u
+#define BT_PARTS     10u   /* a stage's parts: in the place of a look */
+#define BT_PARTS_W   (BT_PARTS * 4u)
+#define BT_LIGHT_W   2u    /* a stage's light: its colour, then how much */
+#define BT_SHAKES_W  2u
+#define BT_CUT_TURN  512   /* a part turned further, or moved further: the */
+#define BT_CUT_PASS  2048  /* new place (it went back to its start) */
 #define BT_EDITS     6144u
 #define BT_PAIRS     4096u
 #define BT_EMITS     256u
@@ -115,13 +121,17 @@ typedef unsigned char u8;
 #define BT_ENTRIES   4129u   /* the entries of the frame's seven tables */
 #define BT_TOUCH     1024u   /* entries a picture's packets may go into */
 #define BT_CUT_XY    96
-#define BT_FACES     128u    /* pairs bt_pair_faces looks at */
+#define BT_FACES     256u    /* pairs bt_pair_faces looks at */
+#define BT_STILL     8u      /* corners moved so far in all: it stands */
+#define BT_NONE      0xffffffffu
+#define BT_F_BENT    1u
+#define BT_F_CHANGED 2u
 #define BT_BENT      16u     /* a corner's move otherwise than the first's */
 #define BT_CUT_FACE  96u     /* a face's corners moved further in all */
 #define BT_SLOTS     16u
 #define BT_FIT       8u
 #define BT_PIC_W     368u
-#define BT_MAGIC     0x42544234u   /* "BTB4" */
+#define BT_MAGIC     0x42544235u   /* "BTB5" */
 #define BT_CUT_TR    1024          /* a place moved further: the new one */
 #define BT_CUT_CAM   4096          /* the camera moved further: a cut */
 #define BT_CUT_ROT   1024          /* a camera element turned further */
@@ -429,6 +439,55 @@ static void bt_look(u32 *k, u32 n, u32 put)
          k[BT_LOOK_W + i] = s[i];
 }
 
+/* The stage's parts (a wheel's turn, the walls that pass a lift, a train's
+ * shaking) are a step on each time it is drawn, and its light is stepped
+ * after: their angles and places, the light and the shaking's counts, as
+ * its draw is called, into k */
+#define B_PART(n) ((volatile u32 *)(FA_B_PARTS + (n) * 0x34u))
+#define B_SHAKES  ((volatile u32 *)FA_B_SHAKES)
+#define B_LIGHT   ((volatile u32 *)FA_B_LIGHT)
+
+static u32 bt_rgb(u32 a, u32 b, u32 f);
+
+static void bt_parts_keep(u32 *k)
+{
+   u32 n, i;
+   for (n = 0; n < BT_PARTS; n++)
+      for (i = 0; i < 4; i++)
+         *k++ = B_PART(n)[i];
+   for (i = 0; i < BT_LIGHT_W; i++)
+      *k++ = B_LIGHT[i];
+   for (i = 0; i < BT_SHAKES_W; i++)
+      *k++ = B_SHAKES[i];
+}
+
+/* And there for a picture f of the way from frame k-1's (a, or 0) to frame
+ * k's (b): the draw takes them its step on, as it did in both */
+static void bt_parts_put(const u32 *a, const u32 *b, u32 f)
+{
+   u32 n, i;
+   for (n = 0; n < BT_PARTS; n++)
+      for (i = 0; i < 8; i++)
+      {
+         const s16 *hb = (const s16 *)&b[n * 4];
+         s32 v = hb[i], d;
+         if (a)
+         {
+            d = v - ((const s16 *)&a[n * 4])[i];
+            if (i < 4)
+               d = bt_wrap(d);
+            if (bt_abs(d) <= (i < 4 ? BT_CUT_TURN : BT_CUT_PASS))
+               v = v - d + bt_lerp(0, d, f);
+         }
+         ((volatile s16 *)B_PART(n))[i] = (s16)v;
+      }
+   b += BT_PARTS_W;
+   B_LIGHT[0] = a ? bt_rgb(a[BT_PARTS_W], b[0], f) : b[0];
+   B_LIGHT[1] = b[1];
+   for (i = 0; i < BT_SHAKES_W; i++)
+      B_SHAKES[i] = b[BT_LIGHT_W + i];
+}
+
 void bt_pre(u32 n)
 {
    struct bt_rec *r;
@@ -492,6 +551,8 @@ void bt_pre(u32 n)
       bt_gted_keep(k + 34);
       if (kind)
          bt_look(k + 66, a0, 0);
+      else
+         bt_parts_keep(k + 66);
       r->nsnap += BT_PRE_W;
    }
    d->snap = r->nsnap;
@@ -1272,7 +1333,7 @@ static u32 bt_corners(u32 at, u32 *v)
       return 0;
    nv   = c & 8 ? 4 : 3;
    step = 1 + ((c & 4) != 0) + ((c & 0x10) != 0);
-   if (1 + nv * step - ((c & 0x10) != 0) + ((c & 0x10) == 0) > len)
+   if (2 + (nv - 1) * step + ((c & 4) != 0) > len)
       return 0;
    v[3] = 0;
    for (i = 0; i < nv; i++)
@@ -1305,61 +1366,148 @@ static u32 bt_bent(const u32 *a, const u32 *b, u32 nv)
    return m;
 }
 
-/* The pairs that change their shape more than BT_BENT: two of a kind
- * change partners where that brings the corners nearer in all, until none
- * does. One that has changed and is still as far as another face is new
- * this frame. bt.ca and bt.cb are done with: the corners */
-static void bt_pair_faces(void)
+/* How far the middle moves */
+static u32 bt_moved(const u32 *a, const u32 *b, u32 nv)
+{
+   s32 x = 0, y = 0;
+   u32 i;
+   for (i = 0; i < nv; i++)
+   {
+      x += (s16)b[i] - (s16)a[i];
+      y += ((s32)b[i] >> 16) - ((s32)a[i] >> 16);
+   }
+   return (u32)(bt_abs(x) + bt_abs(y)) / nv;
+}
+
+/* One to look at: its corners in frame k-1 and frame k, its pair (none:
+ * frame k-1's that nothing of frame k's took) and k-1's packet */
+static u32 bt_face(u32 n, u32 pair, u32 pp, u32 pk)
+{
+   u32 *a = &bt.ca[n * 4], *b = &bt.cb[n * 4], nv = bt_corners(pp, a), bent;
+   if (!nv)
+      return n;
+   bt.ua2[n] = 0;
+   bt.ub2[n] = 0;
+   if (pk)
+   {
+      if (bt_corners(pk, b) != nv)
+         return n;
+      bent = bt_bent(a, b, nv) > BT_BENT;
+      bt.ua2[n] = bt_apart(a, b, 0x7fffffffu);
+      if (!bent && bt.ua2[n] <= BT_STILL)
+         return n;
+      bt.ub2[n] = bent ? BT_F_BENT : 0;
+   }
+   bt.ua[n] = pair;
+   bt.ub[n] = bt_sig(pp);
+   bt.fa[n] = pp;
+   return n + 1;
+}
+
+/* Whether half the pairs of a kind or more stand where they did (smoke,
+ * whose pieces change their picture and not their place) */
+static u32 bt_kind_stands(u32 sig)
+{
+   u32 i, still = 0, n = 0;
+   for (i = 0; i < bt.npairs && i < 512; i++)
+   {
+      const volatile u32 *a = (const volatile u32 *)(0x80000000u | bt.pair[i][1]);
+      const volatile u32 *b = (const volatile u32 *)(0x80000000u | bt.pair[i][0]);
+      if (bt_sig(bt.pair[i][1]) != sig)
+         continue;
+      n++;
+      if (a[2] == b[2])
+         still++;
+   }
+   return still * 2 >= n;
+}
+
+/* The pairs that change their shape more than BT_BENT, those that move at
+ * all, and what frame k-1 has left over: two of a kind change partners
+ * where that brings the corners nearer in all, until none does; one that
+ * keeps its shape only for a partner that stands where it does (a row of
+ * a kind moves on by its own order). One still bent far from its place, or
+ * far from it where its kind stands still, is new this frame. bt.ca, bt.cb
+ * and bt.fa are done with: the corners, the packets */
+static void bt_pair_faces(const struct bt_rec *rp)
 {
    u32 i, j, n = 0, more, pass;
    for (i = 0; i < bt.npairs && n < BT_FACES; i++)
+      n = bt_face(n, i, bt.pair[i][1], bt.pair[i][0]);
+   if (!n)
+      return;
+   /* the ones left over */
+   bt_zero(bt.map[0], BT_PMAP);
+   for (i = 0; i < bt.npairs; i++)
    {
-      u32 *a = &bt.ca[n * 4], *b = &bt.cb[n * 4], nv;
-      nv = bt_corners(bt.pair[i][0], b);
-      if (!nv || bt_corners(bt.pair[i][1], a) != nv
-            || bt_bent(a, b, nv) <= BT_BENT)
-         continue;
-      bt.ua[n]  = i;
-      bt.ub[n]  = bt_sig(bt.pair[i][1]);
-      bt.ua2[n] = bt_apart(a, b, 0x7fffffffu);
-      bt.ub2[n] = 0;
-      n++;
+      u32 o = (bt.pair[i][1] - rp->pool_lo) >> 2;
+      if (o < BT_PMAP * 32)
+         bt.map[0][o >> 5] |= 1u << (o & 31);
    }
-   for (pass = 0, more = n > 1; more && pass < 4; pass++)
+   for (i = 0; i < rp->nol && n < BT_FACES; i++)
+   {
+      u32 o = (rp->ol[i] - rp->pool_lo) >> 2;
+      if (o < BT_PMAP * 32 && !(bt.map[0][o >> 5] >> (o & 31) & 1u))
+         n = bt_face(n, BT_NONE, rp->ol[i], 0);
+   }
+   for (pass = 0, more = n > 1; more && pass < 32; pass++)
    {
       more = 0;
       for (i = 0; i + 1 < n; i++)
+      {
+         if (bt.ua[i] == BT_NONE)
+            break;                  /* (they are the last) */
          for (j = i + 1; j < n; j++)
          {
-            u32 now = bt.ua2[i] + bt.ua2[j], d, e, k, t;
+            u32 now, d, e = 0, k, t;
             if (bt.ub[i] != bt.ub[j])
                continue;
+            now = bt.ua2[i] + bt.ua2[j];
+            if (!now)
+               continue;
             d = bt_apart(&bt.ca[j * 4], &bt.cb[i * 4], now);
-            if (d >= now)
+            if (d >= now || (d > BT_STILL && !(bt.ub2[i] & BT_F_BENT)))
                continue;
-            e = bt_apart(&bt.ca[i * 4], &bt.cb[j * 4], now - d);
-            if (d + e >= now)
-               continue;
-            bt.ua2[i] = d;
-            bt.ua2[j] = e;
-            bt.ub2[i] = bt.ub2[j] = 1;
+            if (bt.ua[j] != BT_NONE)
+            {
+               e = bt_apart(&bt.ca[i * 4], &bt.cb[j * 4], now - d);
+               if (d + e >= now
+                     || (e > BT_STILL && !(bt.ub2[j] & BT_F_BENT)))
+                  continue;
+            }
+            bt.ua2[i]  = d;
+            bt.ua2[j]  = e;
+            bt.ub2[i] |= BT_F_CHANGED;
+            bt.ub2[j] |= BT_F_CHANGED;
             for (k = 0; k < 4; k++)
             {
                t = bt.ca[i * 4 + k];
                bt.ca[i * 4 + k] = bt.ca[j * 4 + k];
                bt.ca[j * 4 + k] = t;
             }
-            t = bt.pair[bt.ua[i]][1];
-            bt.pair[bt.ua[i]][1] = bt.pair[bt.ua[j]][1];
-            bt.pair[bt.ua[j]][1] = t;
+            t        = bt.fa[i];
+            bt.fa[i] = bt.fa[j];
+            bt.fa[j] = t;
             bt.faces++;
             more = 1;
          }
+      }
    }
-   for (i = 0; i < n; i++)
-      if (bt.ub2[i] && bt.ua2[i] > BT_CUT_FACE
-            && bt_bent(&bt.ca[i * 4], &bt.cb[i * 4], 3) > BT_BENT)
-         bt.pair[bt.ua[i]][1] = bt.pair[bt.ua[i]][0];
+   for (i = 0; i < n && bt.ua[i] != BT_NONE; i++)
+   {
+      u32 *p = bt.pair[bt.ua[i]];
+      const u32 *a = &bt.ca[i * 4], *b = &bt.cb[i * 4];
+      u32 nv = bt_corners(p[0], &bt.fb[0]), off = bt_bent(a, b, nv);
+      p[1] = bt.fa[i];
+      if (bt.ua2[i] > BT_CUT_FACE)
+      {
+         u32 moved = bt_moved(a, b, nv);
+         if ((off > BT_BENT && ((bt.ub2[i] & BT_F_CHANGED)
+                     || (moved > 24 && off * 2 > moved)))
+               || (nv == 4 && moved > 12 && bt_kind_stands(bt.ub[i])))
+            p[1] = p[0];
+      }
+   }
 }
 
 /* ---- a picture between ---------------------------------------------- */
@@ -1384,6 +1532,10 @@ static u32 bt_same(const struct bt_rec *rp, const struct bt_rec *rk,
    for (i = 0; i < 32; i++)
       if (a[i] != b[i])
          return 0;
+   if (!d->kind)
+      for (i = 64; i < 64 + BT_PARTS_W + BT_LIGHT_W; i++)
+         if (a[i] != b[i])
+            return 0;
    a = &rp->snap[p->snap];
    b = &rk->snap[d->snap];
    for (i = 0; i < 5 * d->nrot; i++)
@@ -1434,6 +1586,9 @@ static u32 bt_between(const struct bt_rec *rpp, const struct bt_rec *rp,
       {
          if (d->kind)
             bt_look((u32 *)&rk->snap[d->snap - BT_PRE_W + 66], d->arg, 1);
+         else
+            bt_parts_put(p ? &rp->snap[p->snap - BT_PRE_W + 66] : 0,
+                  &rk->snap[d->snap - BT_PRE_W + 66], f);
          bt_gted_put(&rk->snap[d->snap - BT_PRE_W + 34]);
          bt_gte_put(&rk->snap[d->snap - BT_PRE_W + 2]);
          GAME(bt_fns[d->kind], d->arg, 0, 0, 0);
@@ -1581,7 +1736,7 @@ static void bt_build_frame(void)
 {
    const struct bt_rec *rk, *rp, *rpp;
    u32 r, p, np, nf, n, flip, base, j, len, klo, khi, b, ni, shift, drawn = 0;
-   u32 first = 1;
+   u32 first = 1, cut;
    s32 v = VCOUNT;
 
    rk = &bt.rec[bt.cur];
@@ -1684,15 +1839,25 @@ static void bt_build_frame(void)
    GPU_QUEUE_OUT = GPU_QUEUE_IN;
    /* frame k's own picture first: without it the game shows frame k-1
     * at the flip, and no picture between may have gone before that */
+   cut = rp && bt_cut(rp->cam, rk->cam);
    if (bt.hand_idx >= 2)
    {
       s32 slot = bt_slot(p);
       u32 ok = 0;
+      j = ni;
+      /* a cut has nothing between: the new view is on show for the
+       * presents of the pictures between too, as long as the game has it
+       * (a flash of one frame) */
+      if (cut)
+         for (j = first; j < ni && ((flip + j - shift - p) & 0xffffffu)
+               >= 0x800000u; j++)
+            ;
       if (slot >= 0)
       {
+         u32 hold = n - 1 + ni - j;
          bt_link();
-         ok = bt_own(rk, (u32)slot, (flip + ni - shift) & 0xffffffu,
-               n - 1 > 15 ? 15 : n - 1);
+         ok = bt_own(rk, (u32)slot, (flip + j - shift) & 0xffffffu,
+               hold > 15 ? 15 : hold);
       }
       else
          bt.no_slot++;
@@ -1730,9 +1895,7 @@ static void bt_build_frame(void)
          bt.alts++;
       }
    }
-   /* a cut: the new view comes with frame k's own picture; frame k-1
-    * is on show until then */
-   if (bt_cut(rp->cam, rk->cam))
+   if (cut)
    {
       bt.cuts++;
       goto out;
@@ -1790,7 +1953,7 @@ static void bt_build_frame(void)
       /* and those outside the pools (effects' own buffers), in the
        * chain's order */
       bt_pair2(bt.nout[0], bt.out[0], bt.nout[1], bt.out[1]);
-      bt_pair_faces();
+      bt_pair_faces(rp);
    }
    bt_clear(b == B_S0 ? B_S0 + B_SSIZE : B_S0);
    for (j = first; j < ni; j++)
