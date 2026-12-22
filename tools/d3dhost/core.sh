@@ -492,8 +492,11 @@ rm -f "$W/rhi/rhi_lib_d3d12.o" "$W/rhi/rhi_lib_d3d11.o"
 # Shading and slanted textures the rasterizer steps in fixed point and the
 # device does not: a number of pixels may be another step of a colour, or
 # another texel. A texture written after it is drawn from, and one drawn
-# from the area it is drawn on, are left to the rasterizer, as is a
-# polygon tested against the mask bit.
+# from the area it is drawn on, are left to the rasterizer.
+# Blending, in the GPU's four ways, over noise, with the mask bit set and
+# tested, comes out as the rasterizer's to the last bit, and so does what
+# is blended on something the rasterizer made in the same frame. Triangles
+# the line hack makes lines of are left to it.
 #
 # And what the device is told of VRAM: an upload that goes on into the
 # next frame and is drawn beside on the same rows, the GPU's registers
@@ -505,9 +508,10 @@ lane9()
    # $1 name, $2 content, $3 scale, $4 first frame compared, $5 "expand"
    # or "exact", and after a space how far off a channel may be and how
    # many pixels may be further off, $6...
-   # environment for the Direct3D 9 run
+   # environment for the Direct3D 9 run; OPTIONS9: more core options for
+   # both, by which the reference is told from others of the content
    name9="$1"; content9="$2"; scale9="$3"; from9="$4"; mode9="$5"; shift 5
-   (cd "$T" && env "$@" D3D12HOST_VARS="${P}_renderer=hardware_d3d9;${P}_internal_resolution=${scale9}x" \
+   (cd "$T" && env "$@" D3D12HOST_VARS="${P}_renderer=hardware_d3d9;${P}_internal_resolution=${scale9}x;${OPTIONS9:-}" \
       D3D12HOST_DUMP_EVERY=5 D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save9 \
       xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
       "$content9.exe" 40 "d3d9_$name9" > "d3d9_$name9.log" 2>&1) ||
@@ -521,8 +525,9 @@ lane9()
    # (run-ahead shows the frame after: the reference has it too)
    ahead9=""; ref9="sw9_$content9"
    case "$*" in *D3D9HOST_RUNAHEAD=*) ahead9="${*##*D3D9HOST_RUNAHEAD=}"; ref9="sw9_${content9}_ahead$ahead9" ;; esac
+   [ -z "${OPTIONS9:-}" ] || ref9="${ref9}_${OPTIONS9##*=}"
    if [ ! -d "$T/$ref9" ]; then
-      (cd "$T" && env ${ahead9:+D3D9HOST_RUNAHEAD="$ahead9"} D3D12HOST_VARS="${P}_renderer=software" D3D12HOST_DUMP_EVERY=5 \
+      (cd "$T" && env ${ahead9:+D3D9HOST_RUNAHEAD="$ahead9"} D3D12HOST_VARS="${P}_renderer=software;${OPTIONS9:-}" D3D12HOST_DUMP_EVERY=5 \
          D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save9 \
          xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
          "$content9.exe" 40 "$ref9" > "$ref9.log" 2>&1) ||
@@ -547,7 +552,7 @@ python3 tools/rhi_coherence/gen_keep_exe.py "$T/masked.exe" shapes masked
 python3 tools/rhi_coherence/gen_keep_exe.py "$T/dithered.exe" shapes dither
 python3 tools/glhost/gen_copy_exe.py "$T/still.exe"
 python3 tools/rhi_coherence/gen_keep_exe.py "$T/slanted-dithered.exe" slanted dither
-for way9 in halves reset wrap textures slanted retexture slope; do
+for way9 in halves reset wrap textures slanted retexture slope blended reblend lines thin; do
    python3 tools/rhi_coherence/gen_keep_exe.py "$T/$way9.exe" "$way9"
 done
 mkdir -p "$T/save9"
@@ -572,6 +577,18 @@ lane9 d3d9-slanted slanted 1 5 "expand 9 600"
 lane9 d3d9-slanted-dithered slanted-dithered 1 5 "expand 9 600"
 lane9 d3d9-retexture retexture 1 5 expand
 lane9 d3d9-retexture-2x retexture 2 5 expand
+lane9 d3d9-blended blended 1 10 expand
+lane9 d3d9-blended-2x blended 2 10 expand
+lane9 d3d9-blended-4x-reset blended 4 10 expand D3D9HOST_RESET_AT=20
+lane9 d3d9-blended-runahead blended 2 10 expand D3D9HOST_RUNAHEAD=40
+lane9 d3d9-reblend reblend 1 10 expand
+lane9 d3d9-reblend-2x reblend 2 10 expand
+lane9 d3d9-lines lines 1 5 expand
+OPTIONS9="${P}_line_render=default"
+lane9 d3d9-thin thin 1 5 "expand 0 6"
+OPTIONS9="${P}_line_render=aggressive"
+lane9 d3d9-thin-aggressive thin 1 5 "expand 0 6"
+OPTIONS9=""
 lane9 d3d9-upload-in-halves halves 2 5 expand
 lane9 d3d9-gpu-reset reset 2 5 expand
 lane9 d3d9-rows-wrap wrap 2 5 expand

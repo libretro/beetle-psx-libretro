@@ -54,18 +54,32 @@ the output path:
           part of the display area it is drawn over
   slope   a slanting flat quad and nothing else, with the drawing area all
           of VRAM
+  blended  on a background of the page's noise, the GPU's four ways of
+          blending: flat quads and textured sprites, raw and in a colour,
+          texels with the mask bit and without, lying on each other; five
+          averaged on top of each other; with the mask bit set by what is
+          drawn, and tested
+          Drawn once, like the next, and held
+  reblend  a quad added to an upload, a copy and a fill of the same pass,
+          and to what is drawn from a texture that is then written
+  lines   lines in every direction, one of no length, shaded, blended and
+          of several points
+  thin    textured triangles one pixel high or wide: ones the line hack
+          draws as lines, ones it does not
   touch   a fill of (0,0)-(15,15) in the colour it has: nothing to see,
           and a write inside the display area every frame
 
 usage: gen_keep_exe.py out.exe [draw] [tri] [fill] [copy] [upload] [beside] [plain] [shapes] [masked] [dither] [halves] [reset] [wrap] [textures]
-       [slanted] [retexture] [slope] [touch]"""
+       [slanted] [retexture] [slope]
+       [blended] [reblend] [lines]
+       [thin] [touch]"""
 import struct, sys
 BASE = 0xA0010000
 GP0 = 0x1F801810
 I_STAT = 0x1F801070
 MODES = sys.argv[2:]
 for m in MODES:
-    if m not in ('draw', 'tri', 'fill', 'copy', 'upload', 'beside', 'plain', 'shapes', 'masked', 'dither', 'halves', 'reset', 'wrap', 'textures', 'slanted', 'retexture', 'slope', 'touch'):
+    if m not in ('draw', 'tri', 'fill', 'copy', 'upload', 'beside', 'plain', 'shapes', 'masked', 'dither', 'halves', 'reset', 'wrap', 'textures', 'slanted', 'retexture', 'slope', 'blended', 'reblend', 'lines', 'thin', 'touch'):
         sys.exit('gen_keep_exe.py: unknown way "%s"' % m)
 def addiu(rt, rs, imm): return (9 << 26) | (rs << 21) | (rt << 16) | (imm & 0xffff)
 def lui(rt, imm):       return (0xF << 26) | (rt << 16) | (imm & 0xffff)
@@ -181,13 +195,13 @@ def noise(x, y, w, h, seed):
     emit(addiu(T2, T2, -1))
     emit(bne(T2, ZERO, (loop - here() - 4) >> 2)); emit(NOP)
 CLUT4, CLUT8 = (480 << 6) | (512 >> 4), (481 << 6) | (512 >> 4)
-def drawmode(depth, flip=0):
+def drawmode(depth, flip=0, blend=0):
     wait_bit(26)
-    gp0(0xE1000000 | (1 << 10) | (depth << 7) | 10 | (flip << 12) | ((1 << 9) if 'dither' in MODES else 0))
-def sprite(x, y, u, v, w, h, clut, color=None):
-    """Raw, or in a colour; None for the pass's."""
+    gp0(0xE1000000 | (blend << 5) | (1 << 10) | (depth << 7) | 10 | (flip << 12) | ((1 << 9) if 'dither' in MODES else 0))
+def sprite(x, y, u, v, w, h, clut, color, blend=False):
+    """Raw, or in a colour."""
     wait_bit(26)
-    gp0(0x65000000 if color == 'raw' else 0x64000000 | color)
+    gp0((0x65000000 if color == 'raw' else 0x64000000 | color) | (0x02000000 if blend else 0))
     gp0(xy(x, y)); gp0((clut << 16) | (v << 8) | u); gp0(xy(w, h))
 def textured(depth, clut, *corners, raw=False, page=10):
     """Three or four corners (x, y, u, v)."""
@@ -199,7 +213,7 @@ def textured(depth, clut, *corners, raw=False, page=10):
         gp0(xy(x, y)); gp0(((clut if i == 0 else (depth << 7) | page if i == 1 else 0) << 16) | (v << 8) | u)
 def square(x, y, u, v, w, h):
     return (x, y, u, v), (x + w, y, u + w, v), (x, y + h, u, v + h), (x + w, y + h, u + w, v + h)
-if any(m in MODES for m in ('textures', 'slanted', 'retexture')):
+if any(m in MODES for m in ('textures', 'slanted', 'retexture', 'blended', 'reblend', 'thin')):
     noise(640, 0, 256, 256, 0x12345678)
     noise(512, 480, 16, 1, 0x3456789A)
     noise(512, 481, 256, 1, 0x56789ABC)
@@ -209,7 +223,7 @@ if any(m in MODES for m in ('textures', 'slanted', 'retexture')):
     wait_bit(26)
     gp0(0xA0000000); gp0(xy(512, 480)); gp0(xy(2, 1)); gp0(0x7FFF0000)
 # pass: the noise takes many frames to send, and its colours want light
-emit(addiu(S0, ZERO, 12 if any(m in MODES for m in ('textures', 'slanted')) else 0))
+emit(addiu(S0, ZERO, 12 if any(m in MODES for m in ('textures', 'slanted', 'blended', 'reblend')) else 0))
 loop = here()
 # One pass a frame: acknowledge VBlank, then wait for the next one.
 wait_vblank()
@@ -309,6 +323,73 @@ if 'retexture' in MODES:
     drawmode(0)
     textured(2, 0, *square(30, 28, 20, 20, 48, 48), raw=True, page=0)
     drawmode(0); drawmode(2); sprite(200, 20, 50, 90, 64, 64, 0, 'raw')
+def block(x, y, w, h, color, blend=True):
+    """A flat rectangle, blended the way of the last drawmode."""
+    wait_bit(26)
+    gp0((0x62000000 if blend else 0x60000000) | color); gp0(xy(x, y)); gp0(xy(w, h))
+def masking(put, test):
+    wait_bit(26)
+    gp0(0xE6000000 | (1 if put else 0) | (2 if test else 0))
+def background():
+    drawmode(2); sprite(0, 0, 0, 0, 256, 240, 0, 'raw'); sprite(256, 0, 0, 0, 64, 240, 0, 'raw')
+if 'blended' in MODES:
+    background()
+    for k in range(4):
+        x = 8 + 76 * k
+        drawmode(0, 0, k)
+        block(x, 8, 40, 24, 0xC86428); block(x + 20, 16, 40, 24, 0x3296FA)
+        sprite(x, 48, 3, 5, 40, 24, CLUT4, 'raw', True); sprite(x + 20, 56, 3, 60, 40, 24, CLUT4, 0x50A0C0, True)
+        masking(True, False)
+        block(x, 88, 30, 20, 0x646464); sprite(x + 20, 92, 3, 5, 40, 20, CLUT4, 'raw', True)
+        masking(False, True)
+        block(x + 10, 84, 40, 20, 0x2850FF); sprite(x, 100, 9, 90, 60, 20, CLUT4, 'raw', True)
+        masking(True, True)
+        block(x + 30, 80, 20, 60, 0x506050); block(x + 36, 80, 20, 60, 0x506050)
+        block(x, 126, 60, 10, 0x4040F0, False); sprite(x, 130, 9, 90, 60, 10, CLUT4, 'raw')
+        masking(False, False)
+    drawmode(0, 0, 0)
+    for k in range(5):
+        block(8 + 4 * k, 150 + 4 * k, 80, 40, 0x1F3F5F * (k & 1) + 0x204060)
+    drawmode(0, 0, 1)
+    for k in range(3):
+        block(108 + 4 * k, 150 + 4 * k, 60, 40, 0xA0A0A0)
+    drawmode(0, 0, 0); block(112, 156, 60, 50, 0x101010)
+    drawmode(0, 0, 2); block(116, 160, 60, 50, 0x181818)
+if 'reblend' in MODES:
+    background()
+    drawmode(0, 0, 1)
+    upload(40, 40);           block(36, 36, 24, 24, 0x404020)
+    copy(100, 100, 90, 40);   block(86, 36, 24, 24, 0x404020)
+    wait_bit(26)
+    colored(0x02000000); gp0(xy(128, 32)); gp0(xy(64, 32))
+    block(130, 36, 24, 24, 0x404020)
+    drawmode(0); drawmode(2, 0, 1)
+    sprite(40, 120, 0, 0, 16, 16, 0, 'raw')
+    wait_bit(26)
+    colored(0x02000000); gp0(xy(640, 0)); gp0(xy(16, 16))
+    block(36, 116, 24, 24, 0x404020)
+    noise(640, 0, 16, 16, 0x12345678)
+if 'thin' in MODES:
+    GREY()
+    textured(0, CLUT4, (20, 21, 5, 9), (20, 20, 5, 9), (90, 21, 75, 9), raw=True)
+    textured(0, CLUT4, (121, 20, 5, 9), (120, 20, 5, 9), (121, 90, 5, 79), raw=True)
+    textured(0, CLUT4, (20, 41, 5, 9), (20, 40, 5, 19), (90, 41, 75, 9), raw=True)
+    textured(0, CLUT4, (20, 60, 5, 9), (50, 61, 5, 9), (90, 60, 75, 9), raw=True)
+if 'lines' in MODES:
+    wait_bit(26)
+    gp0(0x02303030); gp0(xy(0, 0)); gp0(xy(320, 240))
+    ends = ((100, 20), (97, 60), (80, 90), (50, 100), (20, 97), (5, 70), (0, 40), (13, 9), (60, 60))
+    for x, y in ends:
+        wait_bit(26)
+        colored(0x40000000); gp0(xy(60, 60)); gp0(xy(x, y))
+        wait_bit(26)
+        gp0(0x500000FF); gp0(xy(180, 60)); gp0(0x0000FF80); gp0(xy(120 + x, y))
+        wait_bit(26)
+        gp0(0x42405030); gp0(xy(60, 170)); gp0(xy(x, 110 + y))
+    wait_bit(26)
+    colored(0x48000000)
+    for p in ((140, 130), (200, 135), (190, 200), (150, 190), (141, 131)): gp0(xy(*p))
+    gp0(0x55555555)
 if 'slope' in MODES:
     wait_bit(26)
     colored(0x28000000); gp0(xy(40, 40)); gp0(xy(150, 61)); gp0(xy(33, 120)); gp0(xy(130, 133))
@@ -336,6 +417,10 @@ if 'beside' in MODES:
     fill(320, 240)
     copy(330, 10, 336, 240)
     upload(352, 240)
+if 'blended' in MODES or 'reblend' in MODES:
+    # (once: a pass is longer than the beam takes to the top of the picture)
+    hold = here()
+    emit(j(hold)); emit(NOP)
 emit(j(loop)); emit(NOP)
 
 text = b''.join(struct.pack('<I', w) for w in code)

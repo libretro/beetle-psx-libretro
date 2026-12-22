@@ -398,8 +398,7 @@ The order of work:
    the device draws, at the internal resolution, or rows brought over from
    the software rasterizer's VRAM. The rasterizer still runs every
    command, so its VRAM stays the truth and any command can be left to it:
-   for now the blended and mask-tested ones, lines, copies, uploads, and
-   drawing in 480i. The list is gone through before a frame; a full one is
+   copies, uploads, drawing in 480i, and what the points below say. The list is gone through before a frame; a full one is
    dropped and all of VRAM brought over.
    What is left is brought over as the rectangle the command writes in,
    as it is at the frame's end: a block of 1x pixels, over what the device
@@ -421,13 +420,34 @@ The order of work:
    shares the texel the GPU gives it when texels and pixels are one to
    one, flipped or not. (The OpenGL renderer takes it in the middle and
    does not round, and does not flip sprites.)
-6. Semi-transparency, the mask bit, lines; uploads and copies by the
-   device.
-7. Readbacks, drawing to what is sampled; with that the software
+6. **Semi-transparency, the mask bit, lines** (done), with the device's
+   blending and no copy of what is there. The picture keeps a channel's
+   five bits in the top of a byte (`show.ps.asm` widens them for the
+   frame). Added and subtracted that is exact; an average is what is there
+   times 127/255 and half of what is drawn, which leaves something below
+   the five bits and, for every value there can be, the GPU's five bits
+   above it. A quarter is cut to five bits in the shader first.
+   Alpha is the mask bit, blended apart from the colour. A pixel that has
+   it stays, in a draw that tests it, by factors of the destination's
+   alpha: no stencil buffer. An average that is tested has no factors for
+   it and is left to the rasterizer.
+   Of a texture only the texels with the mask bit are blended. Added ones
+   take one pass, the others two, and then primitives that lie on each
+   other are not in one draw.
+   What is brought over from the rasterizer's VRAM has on it already all
+   that the frame still draws there, so nothing is blended on it or tested
+   against it by the device: the blocks brought over are noted, and what
+   depends on them is brought over in turn. A fill makes them the device's
+   again.
+   A line above 1x is a strip one native pixel thick; at 1x it is left to
+   the rasterizer. So are the thin triangles the line hack
+   (`gpu_polygon_sub.c`) makes lines of.
+7. Uploads and copies by the device.
+8. Readbacks, drawing to what is sampled; with that the software
    rasterizer is out of the way and the internal resolution shows more
    than larger pixels.
-8. Bilinear and 3-point filtering, PGXP.
-9. Savestates, run-ahead, the device reset with VRAM on the GPU.
+9. Bilinear and 3-point filtering, PGXP.
+10. Savestates, run-ahead, the device reset with VRAM on the GPU.
 
 The reference picture is the software renderer's while it is the
 software rasterizer that draws - the same pixels, each as many times

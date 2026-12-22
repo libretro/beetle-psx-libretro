@@ -8,6 +8,7 @@ ps_color=color.ps.asm
 ps_fill=fill.ps.asm
 ps_vram=vram.ps.asm
 ps_scan24=scan24.ps.asm
+ps_show=show.ps.asm
 ps_draw=draw.ps.asm
 vs_texture=texture.vs.asm
 ps_draw4=draw.ps.asm:TEXTURED,BPP4,CLUT

@@ -96,10 +96,15 @@ struct rhi_d3d9_area { int area_x0, area_y0, area_x1, area_y1; };
 enum { RHI_D3D9_OP_AREA, RHI_D3D9_OP_TRIANGLES, RHI_D3D9_OP_NONE };
 /* The pixel shader triangles are drawn with: a texture's bits a texel */
 enum { RHI_D3D9_DRAW_PLAIN, RHI_D3D9_DRAW_4BPP, RHI_D3D9_DRAW_8BPP, RHI_D3D9_DRAW_15BPP, RHI_D3D9_DRAWS };
+/* How a triangle's pixels go on what is there: over it, or one of the
+ * GPU's four ways of blending, its number and 1 */
+enum { RHI_D3D9_OVER, RHI_D3D9_AVERAGE, RHI_D3D9_ADD, RHI_D3D9_SUBTRACT, RHI_D3D9_ADD_QUARTER };
 struct rhi_d3d9_op
 {
    uint8_t  op_kind;
    uint8_t  op_draw;
+   uint8_t  op_blend;
+   uint8_t  op_tested;                /* pixels with the mask bit stay */
    uint8_t  op_mask_bit;              /* the mask bit triangles set */
    /* The area brought over, or a part of VRAM the triangles are all in */
    uint16_t op_x0, op_y0, op_x1, op_y1;
@@ -132,7 +137,7 @@ static struct
 
    IDirect3DVertexDeclaration9 *d3d9_rect_decl, *d3d9_draw_decl;
    IDirect3DVertexShader9      *d3d9_vs_rect, *d3d9_vs_color, *d3d9_vs_texture;
-   IDirect3DPixelShader9       *d3d9_ps_copy, *d3d9_ps_vram, *d3d9_ps_scan24;
+   IDirect3DPixelShader9       *d3d9_ps_show, *d3d9_ps_vram, *d3d9_ps_scan24;
    IDirect3DPixelShader9       *d3d9_ps_draw[RHI_D3D9_DRAWS];
 
    /* The internal resolution the textures are made for, and the one the
@@ -155,7 +160,7 @@ static struct
    /* A quad's second and third vertex, the first two of its second
     * triangle, with what the command said of its texture; a line's last */
    struct rhi_d3d9_draw_vertex d3d9_quad_vertex[2];
-   unsigned d3d9_quad_draw;
+   unsigned d3d9_quad_draw, d3d9_quad_blend;
    bool     d3d9_quad_taken;
    /* What the textures drawn from since the list began, or since that was
     * last seen to, are made of, in the blocks d3d9_marked is of, and where
@@ -163,6 +168,12 @@ static struct
    uint32_t d3d9_sampled[RHI_D3D9_BLOCK_ROWS];
    bool     d3d9_any_sampled;
    struct rhi_d3d9_area d3d9_textured;
+   /* The blocks something of is brought over in the list. What is brought
+    * over is as it is at the frame's end, with all that is still to be
+    * drawn on it: nothing that depends on what is there is drawn on it. */
+   uint32_t d3d9_brought[RHI_D3D9_BLOCK_ROWS];
+   /* The device blends the mask bit apart from the colour */
+   bool     d3d9_blends;
 
    /* The display */
    struct rhi_display_layout d3d9_layout;
@@ -302,6 +313,7 @@ static void rhi_d3d9_mark_all(void)
    rhi_d3d9.d3d9_picture_whole     = true;
    rhi_d3d9.d3d9_op_count          = 0;
    rhi_d3d9.d3d9_draw_vertex_count = 0;
+   memset(rhi_d3d9.d3d9_brought, 0, sizeof(rhi_d3d9.d3d9_brought));
    rhi_d3d9.d3d9_quad_taken        = false;
    rhi_d3d9_forget_sampled();
 }
@@ -331,7 +343,11 @@ static uint32_t rhi_d3d9_block_columns(int x0, int x1)
 /* An area inside VRAM the picture takes from the software rasterizer's */
 static void rhi_d3d9_list_area(const struct rhi_d3d9_area *a)
 {
+   const uint32_t columns = rhi_d3d9_block_columns(a->area_x0, a->area_x1);
    struct rhi_d3d9_op *op;
+   int row;
+   for (row = a->area_y0 >> 4; row <= (a->area_y1 - 1) >> 4; row++)
+      rhi_d3d9.d3d9_brought[row] |= columns;
    if (rhi_d3d9.d3d9_op_count)
    {
       op = &rhi_d3d9_ops[rhi_d3d9.d3d9_op_count - 1];
@@ -347,6 +363,29 @@ static void rhi_d3d9_list_area(const struct rhi_d3d9_area *a)
    op->op_y0   = (uint16_t)a->area_y0;
    op->op_x1   = (uint16_t)a->area_x1;
    op->op_y1   = (uint16_t)a->area_y1;
+}
+
+static bool rhi_d3d9_is_brought(const struct rhi_d3d9_area *a)
+{
+   const uint32_t columns = rhi_d3d9_block_columns(a->area_x0, a->area_x1);
+   int row;
+   for (row = a->area_y0 >> 4; row <= (a->area_y1 - 1) >> 4; row++)
+      if (rhi_d3d9.d3d9_brought[row] & columns)
+         return true;
+   return false;
+}
+
+/* All of the area is filled: whole blocks of it are the device's again. */
+static void rhi_d3d9_filled(const struct rhi_d3d9_area *a)
+{
+   const int first = (a->area_x0 + 31) >> 5, last = a->area_x1 >> 5;
+   uint32_t  columns;
+   int row;
+   if (last <= first)
+      return;
+   columns = rhi_d3d9_block_columns(first * 32, last * 32);
+   for (row = (a->area_y0 + 15) >> 4; row < a->area_y1 >> 4; row++)
+      rhi_d3d9.d3d9_brought[row] &= ~columns;
 }
 
 /* A command is to write in the area, inside VRAM. The device samples a
@@ -517,22 +556,43 @@ static bool rhi_d3d9_texture_in(const struct rhi_d3d9_draw_vertex *v, unsigned d
    return shift && rhi_d3d9_sampling(v->dv_page[2], v->dv_page[3], shift == 2 ? 16 : 256, 1, a, mark);
 }
 
+/* Whether a textured draw takes two passes: the texels with the mask bit
+ * are blended and the others are not. Added ones are drawn in one, what is
+ * there multiplied by the alpha written, unless that is the mask bit the
+ * GPU sets on all of them. */
+static bool rhi_d3d9_two_passes(unsigned draw, unsigned blend, bool tested, bool mask_bit)
+{
+   if (draw == RHI_D3D9_DRAW_PLAIN || blend == RHI_D3D9_OVER)
+      return false;
+   return tested || mask_bit || (blend != RHI_D3D9_ADD && blend != RHI_D3D9_ADD_QUARTER);
+}
+
 /* Triangles the device draws, all within @bounds, which is inside the
  * drawing area @clip: @count vertices, or false when they are to be left. */
 static bool rhi_d3d9_list_triangles(const struct rhi_d3d9_draw_vertex *vertices, unsigned count,
-      unsigned draw, const struct rhi_d3d9_area *bounds, const struct rhi_d3d9_area *clip, bool mask_bit)
+      unsigned draw, unsigned blend, bool tested, const struct rhi_d3d9_area *bounds,
+      const struct rhi_d3d9_area *clip, bool mask_bit)
 {
    struct rhi_d3d9_op *op = NULL;
    /* (it draws on its own texture) */
    if (draw != RHI_D3D9_DRAW_PLAIN && rhi_d3d9_texture_in(vertices, draw, bounds, false))
       return false;
    rhi_d3d9_before_write(bounds);
+   /* (which may have brought something over just now) */
+   if ((blend != RHI_D3D9_OVER || tested) && rhi_d3d9_is_brought(bounds))
+      return false;
    if (rhi_d3d9.d3d9_op_count)
    {
       op = &rhi_d3d9_ops[rhi_d3d9.d3d9_op_count - 1];
       if (     op->op_kind != RHI_D3D9_OP_TRIANGLES
             || op->op_draw != draw
             || op->op_mask_bit != (uint8_t)mask_bit
+            || op->op_blend != blend || op->op_tested != (uint8_t)tested
+            /* (two passes over primitives that lie on each other would
+             * not be one primitive after the other) */
+            || (rhi_d3d9_two_passes(draw, blend, tested, mask_bit)
+               && bounds->area_x0 < op->op_x1 && bounds->area_x1 > op->op_x0
+               && bounds->area_y0 < op->op_y1 && bounds->area_y1 > op->op_y0)
             || op->op_clip_x0 != clip->area_x0 || op->op_clip_y0 != clip->area_y0
             || op->op_clip_x1 != clip->area_x1 || op->op_clip_y1 != clip->area_y1
             || rhi_d3d9.d3d9_draw_vertex_count + count > RHI_D3D9_MAX_VERTICES)
@@ -553,6 +613,8 @@ static bool rhi_d3d9_list_triangles(const struct rhi_d3d9_draw_vertex *vertices,
       op->op_kind         = RHI_D3D9_OP_TRIANGLES;
       op->op_draw         = (uint8_t)draw;
       op->op_mask_bit     = (uint8_t)mask_bit;
+      op->op_blend        = (uint8_t)blend;
+      op->op_tested       = (uint8_t)tested;
       op->op_x0           = (uint16_t)bounds->area_x0;
       op->op_y0           = (uint16_t)bounds->area_y0;
       op->op_x1           = (uint16_t)bounds->area_x1;
@@ -666,15 +728,16 @@ static void rhi_d3d9_limits(struct rhi_d3d9_draw_vertex *v, unsigned count, int 
    }
 }
 
-/* What the device draws nothing of: what is blended with what is there or
- * tested against the mask bit, a field's lines only, and a drawing area
- * past the last row, which is the first one again to the GPU. */
-static bool rhi_d3d9_drawing_taken(const PS_GPU *g, uint32_t cc)
+/* What the device draws nothing of: a field's lines only, a drawing area
+ * past the last row, which is the first one again to the GPU, and what is
+ * averaged with what is there and tested against the mask bit, for which
+ * no blending does. @blend is how the command's pixels go on what is there. */
+static bool rhi_d3d9_drawing_taken(const PS_GPU *g, unsigned blend)
 {
-   return   !(cc & 0x02)
-         && !g->MaskEvalAND
-         && (g->DisplayMode & 0x24) != 0x24
-         && g->ClipY1 < RHI_D3D9_VRAM_H;
+   if (blend != RHI_D3D9_OVER || g->MaskEvalAND)
+      if (!rhi_d3d9.d3d9_blends || (blend == RHI_D3D9_AVERAGE && g->MaskEvalAND))
+         return false;
+   return (g->DisplayMode & 0x24) != 0x24 && g->ClipY1 < RHI_D3D9_VRAM_H;
 }
 
 static struct rhi_d3d9_area rhi_d3d9_drawing_area(const PS_GPU *g)
@@ -687,6 +750,29 @@ static struct rhi_d3d9_area rhi_d3d9_drawing_area(const PS_GPU *g)
    return a;
 }
 
+/* Whether the line hack (gpu_polygon_sub.c) makes a second triangle of
+ * this one, to draw the line it stands for: it is half of a rectangle one
+ * pixel wide or high, and has the same texel at two corners unless every
+ * such triangle is to be taken for a line. */
+static bool rhi_d3d9_may_be_line(const struct rhi_d3d9_draw_vertex *v, const struct rhi_d3d9_area *bounds)
+{
+   unsigned i;
+   if (bounds->area_x1 - bounds->area_x0 != 1 && bounds->area_y1 - bounds->area_y0 != 1)
+      return false;
+   for (i = 0; i < 3; i++)
+   {
+      const int x = (int)v[i].dv_x, y = (int)v[i].dv_y;
+      if ((x != bounds->area_x0 && x != bounds->area_x1) || (y != bounds->area_y0 && y != bounds->area_y1))
+         return false;
+   }
+   if (line_render_mode == 2)
+      return true;
+   for (i = 0; i < 3; i++)
+      if (v[i].dv_u == v[(i + 1) % 3].dv_u && v[i].dv_v == v[(i + 1) % 3].dv_v)
+         return true;
+   return false;
+}
+
 /* A polygon's triangle: the command's own, or with @cont a quad's second */
 static void rhi_d3d9_polygon(const PS_GPU *g, uint32_t cc, bool cont, const uint32_t *cb)
 {
@@ -694,13 +780,16 @@ static void rhi_d3d9_polygon(const PS_GPU *g, uint32_t cc, bool cont, const uint
    struct rhi_d3d9_area bounds, clip;
    const bool shaded = (cc & 0x10) != 0, textured = (cc & 0x04) != 0, raw = textured && (cc & 0x01);
    const bool dithered = g->dtd && psx_gpu_dither_mode != DITHER_OFF && (textured ? !raw : shaded);
-   unsigned draw = RHI_D3D9_DRAW_PLAIN, i = 0, a, b;
+   unsigned draw = RHI_D3D9_DRAW_PLAIN, blend = RHI_D3D9_OVER, i = 0, a, b;
    uint32_t clut = 0;
    bool     taken;
 
    memset(v, 0, sizeof(v));
+   if (cc & 0x02)
+      blend = RHI_D3D9_AVERAGE + (g->abr & 3);
    if (cont)
    {
+      blend = rhi_d3d9.d3d9_quad_blend;
       v[0] = rhi_d3d9.d3d9_quad_vertex[0];
       v[1] = rhi_d3d9.d3d9_quad_vertex[1];
       v[2] = v[1];
@@ -726,6 +815,8 @@ static void rhi_d3d9_polygon(const PS_GPU *g, uint32_t cc, bool cont, const uint
          {
             /* (the second vertex brings the page) */
             const uint32_t page = *cb >> 16;
+            if (cc & 0x02)
+               blend = RHI_D3D9_AVERAGE + ((page >> 5) & 3);
             draw = rhi_d3d9_texture(g, clut, (page & 0xf) * 64, (page & 0x10) * 16, (page >> 7) & 3, &v[1]);
          }
          cb++;
@@ -738,13 +829,14 @@ static void rhi_d3d9_polygon(const PS_GPU *g, uint32_t cc, bool cont, const uint
          memcpy(v[i].dv_page, v[1].dv_page, sizeof(v[i].dv_page));
          memcpy(v[i].dv_window, v[1].dv_window, sizeof(v[i].dv_window));
       }
-      rhi_d3d9.d3d9_quad_taken = rhi_d3d9_drawing_taken(g, cc) && draw != RHI_D3D9_DRAWS;
+      rhi_d3d9.d3d9_quad_taken = rhi_d3d9_drawing_taken(g, blend) && draw != RHI_D3D9_DRAWS;
    }
    taken = rhi_d3d9.d3d9_quad_taken;
    /* (a quad is two triangles, each drawn or not by itself) */
    rhi_d3d9.d3d9_quad_vertex[0] = v[1];
    rhi_d3d9.d3d9_quad_vertex[1] = v[2];
    rhi_d3d9.d3d9_quad_draw      = draw;
+   rhi_d3d9.d3d9_quad_blend     = blend;
 
    /* The GPU draws no triangle 1024 or more wide or 512 or more high. */
    for (a = 0; a < 3; a++)
@@ -755,9 +847,7 @@ static void rhi_d3d9_polygon(const PS_GPU *g, uint32_t cc, bool cont, const uint
             return;
       }
    bounds = rhi_d3d9_bounds(v, 3);
-   /* (thin ones may be what the line hack makes a second triangle of) */
-   if (textured && line_render_mode && !(cc & 0x08)
-         && (bounds.area_x1 - bounds.area_x0 <= 1 || bounds.area_y1 - bounds.area_y0 <= 1))
+   if (textured && line_render_mode && !(cc & 0x08) && rhi_d3d9_may_be_line(v, &bounds))
       taken = false;
    if (taken)
    {
@@ -778,7 +868,7 @@ static void rhi_d3d9_polygon(const PS_GPU *g, uint32_t cc, bool cont, const uint
          rhi_d3d9_limits(v, 3, (int)least_u, (int)least_v, (int)greatest_u, (int)greatest_v);
          rhi_d3d9_texture_place(v, 3);
       }
-      if (rhi_d3d9_list_triangles(v, 3, draw, &drawn, &clip, g->MaskSetOR != 0))
+      if (rhi_d3d9_list_triangles(v, 3, draw, blend, g->MaskEvalAND != 0, &drawn, &clip, g->MaskSetOR != 0))
          return;
    }
    rhi_d3d9_left_drawing(g, &bounds);
@@ -807,6 +897,7 @@ static void rhi_d3d9_sprite(const PS_GPU *g, uint32_t cc, const uint32_t *cb)
    const int y = rhi_d3d9_signed11((uint32_t)(rhi_d3d9_signed11(cb[1] >> 16) + g->OffsY));
    int      width, height;
    uint32_t texel = 0;
+   const unsigned blend = (cc & 0x02) ? RHI_D3D9_AVERAGE + (g->abr & 3) : RHI_D3D9_OVER;
    unsigned draw  = RHI_D3D9_DRAW_PLAIN, i;
 
    if (textured)
@@ -830,7 +921,7 @@ static void rhi_d3d9_sprite(const PS_GPU *g, uint32_t cc, const uint32_t *cb)
    memset(v, 0, sizeof(v));
    if (textured)
       draw = rhi_d3d9_texture(g, texel >> 16, g->TexPageX, g->TexPageY, g->TexMode, &v[0]);
-   if (rhi_d3d9_drawing_taken(g, cc) && draw != RHI_D3D9_DRAWS)
+   if (rhi_d3d9_drawing_taken(g, blend) && draw != RHI_D3D9_DRAWS)
    {
       struct rhi_d3d9_area drawn = bounds;
       clip = rhi_d3d9_drawing_area(g);
@@ -855,31 +946,79 @@ static void rhi_d3d9_sprite(const PS_GPU *g, uint32_t cc, const uint32_t *cb)
          rhi_d3d9_limits(v, 6, left < 0 ? u1 : u0, up < 0 ? v1 : v0, left < 0 ? u0 : u1, up < 0 ? v0 : v1);
          rhi_d3d9_texture_place(v, 6);
       }
-      if (rhi_d3d9_list_triangles(v, 6, draw, &drawn, &clip, g->MaskSetOR != 0))
+      if (rhi_d3d9_list_triangles(v, 6, draw, blend, g->MaskEvalAND != 0, &drawn, &clip, g->MaskSetOR != 0))
          return;
    }
    rhi_d3d9_left_drawing(g, &bounds);
 }
 
-/* A line, or with @cont a further vertex of one: the rasterizer's */
+/* A line, or with @cont a further vertex of one. The GPU draws a pixel in
+ * every column of a line that is wider than it is high, or in every row of
+ * one that is not. Above 1x that is a slanting strip one native pixel
+ * thick, through the middles of the pixels at its ends and to their far
+ * sides. At 1x lines are left to the rasterizer, whose pixels a strip has
+ * all but the odd one of. */
 static void rhi_d3d9_line(const PS_GPU *g, uint32_t cc, bool cont, const uint32_t *cb)
 {
-   struct rhi_d3d9_draw_vertex v[2];
-   struct rhi_d3d9_area bounds;
+   static const uint8_t corner[6] = { 0, 1, 2, 1, 3, 2 };
+   struct rhi_d3d9_draw_vertex v[6], end[2];
+   struct rhi_d3d9_area bounds, drawn, clip;
+   const bool dithered  = g->dtd && psx_gpu_dither_mode != DITHER_OFF;
+   const unsigned blend = (cc & 0x02) ? RHI_D3D9_AVERAGE + (g->abr & 3) : RHI_D3D9_OVER;
+   unsigned i;
+
+   memset(end, 0, sizeof(end));
    if (cont)
-      v[0] = rhi_d3d9.d3d9_quad_vertex[0];
+      end[0] = rhi_d3d9.d3d9_quad_vertex[0];
    else
    {
-      rhi_d3d9_vertex_place(g, cb[1], &v[0]);
+      end[0].dv_color = rhi_d3d9_color(cb[0]);
+      rhi_d3d9_vertex_place(g, cb[1], &end[0]);
       cb += 2;
    }
-   if (cc & 0x10)
-      cb++;
-   rhi_d3d9_vertex_place(g, *cb, &v[1]);
-   rhi_d3d9.d3d9_quad_vertex[0] = v[1];
-   bounds = rhi_d3d9_bounds(v, 2);
-   if (bounds.area_x1 - bounds.area_x0 < 1024 && bounds.area_y1 - bounds.area_y0 < 512)
-      rhi_d3d9_left_drawing(g, &bounds);
+   end[1].dv_color = (cc & 0x10) ? rhi_d3d9_color(*cb++) : end[0].dv_color;
+   rhi_d3d9_vertex_place(g, *cb, &end[1]);
+   for (i = 0; i < 2; i++)
+      end[i].dv_color = (end[i].dv_color & 0xfffffful) | (dithered ? 0xff000000ul : 0);
+   rhi_d3d9.d3d9_quad_vertex[0] = end[1];
+   bounds = rhi_d3d9_bounds(end, 2);
+   if (bounds.area_x1 - bounds.area_x0 >= 1024 || bounds.area_y1 - bounds.area_y0 >= 512)
+      return;
+   if (rhi_d3d9.d3d9_scale > 1 && rhi_d3d9_drawing_taken(g, blend))
+   {
+      const bool wide = bounds.area_x1 - bounds.area_x0 > bounds.area_y1 - bounds.area_y0;
+      float length, slant;
+      if (wide ? end[0].dv_x > end[1].dv_x : end[0].dv_y > end[1].dv_y)
+      {
+         const struct rhi_d3d9_draw_vertex first = end[0];
+         end[0] = end[1];
+         end[1] = first;
+      }
+      length = wide ? end[1].dv_x - end[0].dv_x : end[1].dv_y - end[0].dv_y;
+      /* (how far it goes aside in half a pixel of its length) */
+      slant  = length > 0.0f ? 0.5f * (wide ? end[1].dv_y - end[0].dv_y : end[1].dv_x - end[0].dv_x) / length : 0.0f;
+      for (i = 0; i < 6; i++)
+      {
+         const unsigned last = corner[i] & 1;
+         const float on    = last ? 1.0f : 0.0f;
+         const float aside = (corner[i] & 2 ? 1.0f : 0.0f) + (last ? slant : -slant);
+         v[i] = end[last];
+         v[i].dv_x += wide ? on : aside;
+         v[i].dv_y += wide ? aside : on;
+      }
+      drawn = bounds;
+      drawn.area_x0 -= 1;
+      drawn.area_y0 -= 1;
+      drawn.area_x1 += 2;
+      drawn.area_y1 += 2;
+      clip = rhi_d3d9_drawing_area(g);
+      if (!rhi_d3d9_clip(g, &drawn))
+         return;
+      if (rhi_d3d9_list_triangles(v, 6, RHI_D3D9_DRAW_PLAIN, blend, g->MaskEvalAND != 0,
+               &drawn, &clip, g->MaskSetOR != 0))
+         return;
+   }
+   rhi_d3d9_left_drawing(g, &bounds);
 }
 
 /* A fill: 16 pixel columns, no clipping, no mask bit. */
@@ -907,7 +1046,8 @@ static void rhi_d3d9_fill(const PS_GPU *g, const uint32_t *cb)
          v[i].dv_color = rhi_d3d9_color(cb[0]);
       for (i = y; i < y + height; i++)
          rhi_d3d9.d3d9_rows_listed[i] = 1;
-      rhi_d3d9_list_triangles(v, 6, RHI_D3D9_DRAW_PLAIN, &bounds, &all, false);
+      rhi_d3d9_list_triangles(v, 6, RHI_D3D9_DRAW_PLAIN, RHI_D3D9_OVER, false, &bounds, &all, false);
+      rhi_d3d9_filled(&bounds);
       return;
    }
    rhi_d3d9_left(x, y, width, height);
@@ -991,7 +1131,7 @@ static void rhi_d3d9_release_all(void)
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_picture);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_rect_decl);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_vs_rect);
-   RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_copy);
+   RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_show);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_vram);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_scan24);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_draw_decl);
@@ -1038,6 +1178,10 @@ static bool rhi_d3d9_make_all(void)
          log_cb(RETRO_LOG_ERROR, "[D3D9] shader model 3 is needed\n");
       return false;
    }
+   rhi_d3d9.d3d9_blends = (caps.PrimitiveMiscCaps & D3DPMISCCAPS_SEPARATEALPHABLEND)
+         && (caps.PrimitiveMiscCaps & D3DPMISCCAPS_BLENDOP)
+         && (caps.SrcBlendCaps & D3DPBLENDCAPS_INVDESTALPHA)
+         && (caps.DestBlendCaps & D3DPBLENDCAPS_BLENDFACTOR);
    while (scale > 1 && (RHI_D3D9_VRAM_W * scale > caps.MaxTextureWidth
             || RHI_D3D9_VRAM_H * scale > caps.MaxTextureHeight))
       scale /= 2;
@@ -1055,7 +1199,7 @@ static bool rhi_d3d9_make_all(void)
                D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &rhi_d3d9.d3d9_picture, NULL))
          || FAILED(IDirect3DDevice9_CreateVertexDeclaration(device, rect_elements, &rhi_d3d9.d3d9_rect_decl))
          || FAILED(IDirect3DDevice9_CreateVertexShader(device, rhi_d3d9_code_vs_rect, &rhi_d3d9.d3d9_vs_rect))
-         || FAILED(IDirect3DDevice9_CreatePixelShader(device, rhi_d3d9_code_ps_copy, &rhi_d3d9.d3d9_ps_copy))
+         || FAILED(IDirect3DDevice9_CreatePixelShader(device, rhi_d3d9_code_ps_show, &rhi_d3d9.d3d9_ps_show))
          || FAILED(IDirect3DDevice9_CreatePixelShader(device, rhi_d3d9_code_ps_vram, &rhi_d3d9.d3d9_ps_vram))
          || FAILED(IDirect3DDevice9_CreatePixelShader(device, rhi_d3d9_code_ps_scan24, &rhi_d3d9.d3d9_ps_scan24))
          || FAILED(IDirect3DDevice9_CreateVertexDeclaration(device, draw_elements, &rhi_d3d9.d3d9_draw_decl))
@@ -1345,6 +1489,50 @@ static void rhi_d3d9_draw_areas(unsigned areas)
          rhi_d3d9_area_vertices, sizeof(rhi_d3d9_area_vertices[0]));
 }
 
+/* With the device held: the triangles, once. */
+static void rhi_d3d9_draw_pass(const struct rhi_d3d9_op *op, const float *constants, float scale)
+{
+   float picture[4];
+   picture[0] = scale;
+   picture[1] = picture[2] = picture[3] = 0.0f;
+   IDirect3DDevice9_SetPixelShaderConstantF(rhi_d3d9.d3d9_device, 0, constants, 1);
+   IDirect3DDevice9_SetPixelShaderConstantF(rhi_d3d9.d3d9_device, 7, picture, 1);
+   IDirect3DDevice9_DrawPrimitiveUP(rhi_d3d9.d3d9_device, D3DPT_TRIANGLELIST, op->op_vertices / 3,
+         &rhi_d3d9_draw_vertices[op->op_first_vertex], sizeof(rhi_d3d9_draw_vertices[0]));
+}
+
+/* With the device held: how what is drawn goes on what is there. With
+ * @texels_choose the texels without the mask bit, whose alpha is nought,
+ * go over it. The mask bit is what is written, or on a pixel that has it
+ * and is tested, which stays, what is there. */
+static void rhi_d3d9_set_blend(const struct rhi_d3d9_op *op, unsigned blend, bool texels_choose)
+{
+   IDirect3DDevice9 *device = rhi_d3d9.d3d9_device;
+   const DWORD source = op->op_tested ? D3DBLEND_INVDESTALPHA : D3DBLEND_ONE;
+   DWORD there = D3DBLEND_ONE;
+   if (blend == RHI_D3D9_OVER && !op->op_tested)
+   {
+      IDirect3DDevice9_SetRenderState(device, D3DRS_ALPHABLENDENABLE, FALSE);
+      return;
+   }
+   if (blend == RHI_D3D9_OVER)
+      there = D3DBLEND_DESTALPHA;
+   else if (blend == RHI_D3D9_AVERAGE)
+      there = D3DBLEND_BLENDFACTOR;
+   else if (texels_choose)
+      there = D3DBLEND_SRCALPHA;
+   IDirect3DDevice9_SetRenderState(device, D3DRS_ALPHABLENDENABLE, TRUE);
+   IDirect3DDevice9_SetRenderState(device, D3DRS_BLENDOP,
+         blend == RHI_D3D9_SUBTRACT ? D3DBLENDOP_REVSUBTRACT : D3DBLENDOP_ADD);
+   IDirect3DDevice9_SetRenderState(device, D3DRS_SRCBLEND, source);
+   IDirect3DDevice9_SetRenderState(device, D3DRS_DESTBLEND, there);
+   IDirect3DDevice9_SetRenderState(device, D3DRS_BLENDFACTOR, 0x7f7f7f7ful);
+   IDirect3DDevice9_SetRenderState(device, D3DRS_SEPARATEALPHABLENDENABLE, TRUE);
+   IDirect3DDevice9_SetRenderState(device, D3DRS_BLENDOPALPHA, D3DBLENDOP_ADD);
+   IDirect3DDevice9_SetRenderState(device, D3DRS_SRCBLENDALPHA, source);
+   IDirect3DDevice9_SetRenderState(device, D3DRS_DESTBLENDALPHA, op->op_tested ? D3DBLEND_ONE : D3DBLEND_ZERO);
+}
+
 /* With the device held and the VRAM texture brought up to date: the list
  * is gone through, and emptied. */
 static void rhi_d3d9_run_list(void)
@@ -1419,16 +1607,33 @@ static void rhi_d3d9_run_list(void)
          IDirect3DDevice9_SetScissorRect(device, &clip);
          /* (draw.ps.asm) */
          constants[0] = psx_gpu_dither_mode == DITHER_UPSCALED ? 1.0f : 1.0f / (float)scale;
-         constants[1] = constants[2] = 0.0f;
+         constants[1] = 0.0f;
+         constants[2] = 0.0f;
          constants[3] = op->op_mask_bit ? 1.0f : 0.0f;
-         IDirect3DDevice9_SetPixelShaderConstantF(device, 0, constants, 1);
-         IDirect3DDevice9_DrawPrimitiveUP(device, D3DPT_TRIANGLELIST, op->op_vertices / 3,
-               &rhi_d3d9_draw_vertices[op->op_first_vertex], sizeof(rhi_d3d9_draw_vertices[0]));
+         if (rhi_d3d9_two_passes(op->op_draw, op->op_blend, op->op_tested != 0, op->op_mask_bit != 0))
+         {
+            constants[2] = -1.0f;
+            rhi_d3d9_set_blend(op, RHI_D3D9_OVER, false);
+            rhi_d3d9_draw_pass(op, constants, 8.0f / 255.0f);
+            constants[2] = 1.0f;
+         }
+         if (op->op_blend == RHI_D3D9_ADD_QUARTER)
+            constants[1] = -0.75f;
+         rhi_d3d9_set_blend(op, op->op_blend, op->op_draw != RHI_D3D9_DRAW_PLAIN && constants[2] == 0.0f);
+         /* The half of what is there is made with 127 of 255, a little less
+          * than a half, so that with whatever blending has left below the
+          * five bits of a channel they come out as the GPU's, rounded down.
+          * The half of what is drawn is a whole number of 255ths. */
+         if (op->op_blend == RHI_D3D9_AVERAGE)
+            rhi_d3d9_draw_pass(op, constants, 4.0f / 255.0f);
+         else
+            rhi_d3d9_draw_pass(op, constants, 8.0f / 255.0f);
       }
    }
    rhi_d3d9_draw_areas(areas);
    rhi_d3d9.d3d9_op_count          = 0;
    rhi_d3d9.d3d9_draw_vertex_count = 0;
+   memset(rhi_d3d9.d3d9_brought, 0, sizeof(rhi_d3d9.d3d9_brought));
    rhi_d3d9_forget_sampled();
 }
 
@@ -1471,7 +1676,7 @@ static void rhi_d3d9_draw_frame(IDirect3DTexture9 *frame, unsigned *width, unsig
       IDirect3DDevice9_SetPixelShaderConstantF(device, 0, where, 1);
    }
    else
-      rhi_d3d9_begin(frame, frame_width, frame_height, rhi_d3d9.d3d9_ps_copy, rhi_d3d9.d3d9_picture,
+      rhi_d3d9_begin(frame, frame_width, frame_height, rhi_d3d9.d3d9_ps_show, rhi_d3d9.d3d9_picture,
             1.0f / (float)(RHI_D3D9_VRAM_W * scale), 1.0f / (float)(RHI_D3D9_VRAM_H * scale));
    /* (what the display does not cover is black) */
    IDirect3DDevice9_Clear(device, 0, NULL, D3DCLEAR_TARGET, 0xff000000ul, 1.0f, 0);

@@ -1,7 +1,13 @@
 ; A pixel a primitive draws.
 ;   v0:   the colour; alpha 1 when the pixel is dithered
 ;   c0.x: one over the size of a dither pattern's cell, in pixels
+;   c0.y: what is blended is this much and once less, its five bits cut
+;         again: 0, or -0.75 for a quarter
+;   c0.z: 1 draws only the texels that are blended, those with the mask
+;         bit, -1 only the others, 0 all
 ;   c0.w: the mask bit the GPU sets on what it draws
+;   c7.x: what the five bits are multiplied by for the picture, which keeps
+;         them in the top of a byte: 8 / 255, or half of it
 ; Textured, by TEXTURED and one of BPP4, BPP8 or neither (15 bits):
 ;   v1.xy: the texture coordinates; v2: the least and the greatest of them
 ;   v3:    the page's place in VRAM, and the CLUT's
@@ -20,7 +26,7 @@ dcl_texcoord3 v4
 .endif
 dcl vPos.xy
 def c1, 255, 0.5, 0.25, 31
-def c2, 0.00392156863, 8, 0.125, 0.015625
+def c2, 0, 8, 0.125, 0.015625
 def c3, 2, 4, -4, 1
 def c6, 32, 128, 0, 0.75
 .if TEXTURED
@@ -119,7 +125,11 @@ sub r3, r3, r4
 ; a word of nought is not drawn
 dp3 r4.x, r3, c3.w
 add r4.x, r4.x, r3.w
-sub r4, r4.x, c1.y
+sub r4.x, r4.x, c1.y
+; nor one that is not this pass's
+sub r4.y, r3.w, c1.y
+mul r4.y, r4.y, c0.z
+min r4, r4.x, r4.y
 texkill r4
 ; a texel's channel times the colour's over 16, whole
 mul r7.xyz, r7, r3.zyxw
@@ -147,18 +157,22 @@ mad r0.x, r0.y, c3.x, r0.x
 add r0.x, r0.x, r1_abs.y
 add r0.x, r0.x, c3.z
 mul r0.x, r0.x, v0.w
-; five bits a channel, and widened to eight as vram.ps.asm widens them
+; five bits a channel
 add r7.xyz, r7, r0.x
 mad r1.xyz, r7, c2.z, c2.w
 frc r2.xyz, r1
 sub r1.xyz, r1, r2
 max r1.xyz, r1, c6.z
 min r1.xyz, r1, c1.w
-mul r2.xyz, r1, c1.z
-frc r4.xyz, r2
-sub r2.xyz, r2, r4
-mad r1.xyz, r1, c2.y, r2
-mul r1.xyz, r1, c2.x
+.if TEXTURED
+mad r2.x, r3.w, c0.y, c3.w
+.else
+add r2.x, c0.y, c3.w
+.endif
+mad r1.xyz, r1, r2.x, c2.w
+frc r2.xyz, r1
+sub r1.xyz, r1, r2
+mul r1.xyz, r1, c7.x
 .if TEXTURED
 max r1.w, r3.w, c0.w
 .else
