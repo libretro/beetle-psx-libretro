@@ -82,6 +82,9 @@ a fix or a feature lands in every one of them at once.
   `tools/rhi_seam/device_api.txt` lists what one must define;
   `sh tools/rhi_seam/api.sh` compiles the file the way another backend
   includes it (`RHI_DEVICE_LAYER_EXTERNAL`) and fails when the list moved.
+  There are three: Vulkan's in that file, `rhi/rhi_lib_d3d12.c` and
+  `rhi/rhi_lib_d3d11.c` (a device layer only so far, not in the core's
+  build; `sh tools/d3dhost/run.sh` runs it through `dev_test11.c`).
 - **The glue is shared too.** The libretro glue at the end of that file
   (options, geometry, frames) is compiled again by `rhi/rhi_lib_d3d12.c`
   (`RHI_GLUE_PASS`) with its entry points renamed. A place in it that is

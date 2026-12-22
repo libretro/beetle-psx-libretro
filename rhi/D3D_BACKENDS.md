@@ -186,13 +186,57 @@ subpass input into a texture fetched at the fragment's position, and the
 device layer binds a copy of the attachment there
 (`commandbuffer_set_input_attachments`).
 
-## D3D11
+## D3D11: `rhi/rhi_lib_d3d11.c`
 
-Same shared renderer, a second device layer: immediate context, no
-barriers (but a texture cannot be bound as input and output at once:
-unbind on the transitions the Vulkan barriers mark), slots instead of
-spaces (the slot of every binding is in `rhi_d3d_shader_info`), DXBC.
-After D3D12 runs.
+State: the device layer is written and passes on its own
+(`tools/d3dhost/dev_test11.c`, under wine on DXVK). It is not in the
+core's build: the glue (the frontend's `libretro_d3d11.h` interface, the
+Renderer option) is the next step. The DXBC shaders are in the pack.
+
+Same shared renderer, a device layer that differs from D3D12's where the
+API does:
+
+- **A command buffer is a deferred context.** The renderer records
+  commands that read memory it fills in afterwards (a VRAM upload is
+  recorded, then its pixels are written), which the immediate context
+  would run too early. The immediate context is used only at a submit
+  (ExecuteCommandList) and to read back, which is also what version 2 of
+  the frontend interface wants: it is the frontend's context too, taken
+  with `lock_context` for as long as that takes.
+- **No memory stays mapped.** Vertices, indices and constant blocks are
+  written into dynamic buffers mapped on the deferred context, with no
+  copy of ours (a list's first map renames the buffer, the next ones go
+  on behind). A host buffer is plain memory. What a list reads of one (a
+  texel buffer) is copied to a GPU buffer as the list is submitted; a
+  texture made from one is given the memory at creation; what the GPU
+  writes for the CPU goes through a staging buffer or texture and is
+  copied out when the renderer waits for it. Those copies are D3D11's.
+- **Readbacks are taken on the immediate context**, after the commands
+  recorded before them have run; if the recording goes on after a
+  readback it is cut in two there (`rhi_d3d11_cut`). A staging texture
+  written from inside a command list is not waited for by DXVK 2.7.1 when
+  the list is short (its chunk numbering is off by one for a list's first
+  chunk), which reads back zeros.
+- **No resource states**, but a texture cannot be an input and an output
+  at once: render targets come off at the end of a pass, a dispatch's
+  outputs and inputs after it.
+- **No pipeline objects.** Shader objects are made as the renderer asks
+  for its programs, at start. Blend, rasterizer, depth and input layout
+  objects are made at the first draw with a state and kept in tables;
+  D3D11 compiles nothing for those.
+- **Registers.** Each binding's register is in `rhi_d3d_shader_infos`.
+  The constant buffers a list has are made when the device opens, each as
+  large as the largest block any shader declares at its register.
+
+Open, beyond the glue:
+- a list's reads of a texel buffer are copied whole view by whole view:
+  the renderer's upload ring is one 4 MiB view, so every upload copies
+  4 MiB until the renderer says which part it wrote;
+- clearing part of an image is ClearView (D3D11.1); without it the
+  whole image is cleared and that is logged;
+- one compute shader reads a storage image that is not R32: Direct3D 11.0
+  hardware loads only R32 typed UAVs. To be checked on Windows;
+- no blit, no MSAA, as on D3D12.
 
 ## Testing
 
@@ -204,8 +248,9 @@ After D3D12 runs.
   resource used in the wrong state as an image in the wrong layout.
 - `tools/d3dhost/ops.sh`: shader arithmetic, as DXBC on D3D11 and as DXIL
   on D3D12, against the SPIR-V on Vulkan.
-- `tools/d3dhost/run.sh`: every shader is accepted by both APIs; the
-  device layer alone uploads and draws (`dev_test.c`).
+- `tools/d3dhost/run.sh`: every shader is accepted by both APIs; each
+  device layer alone uploads, draws and reads back (`dev_test.c` for
+  D3D12, `dev_test11.c` for D3D11).
 - Wine proves little about Windows: Microsoft's runtime validates the
   DXIL container hash (computed in `tools/spirv_d3d/dxbc_hash.h`, so far
   accepted only by vkd3d's parser for DXBC) and the debug layer checks

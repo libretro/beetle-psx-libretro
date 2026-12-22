@@ -3,6 +3,11 @@
 # vkd3d-proton (D3D12) on a Vulkan driver (lavapipe works).
 #   dev_test: the D3D12 device layer (rhi/rhi_lib_d3d12.c) uploads to and
 #   draws into images with the renderer's shaders and reads them back.
+#   dev_test11: the same of the D3D11 device layer (rhi/rhi_lib_d3d11.c),
+#   and what that layer does its own way: memory filled in after the
+#   command that reads it, commands after a readback, a readback through
+#   a storage buffer; once more with a vertex buffer too small for the
+#   draw.
 #   shader_create: every prebuilt DXBC shader is created on a D3D11
 #   device, every DXIL compute shader and linked vertex/pixel pair
 #   becomes a D3D12 pipeline state.
@@ -88,3 +93,17 @@ x86_64-w64-mingw32-gcc -O1 -w $FL tools/d3dhost/dev_test.c \
    echo "dev_test failed"
    exit 1
 }
+
+# The D3D11 device layer: as it is built, and with a vertex buffer that
+# the test's draw outgrows.
+for small in "" "-DRHI_D3D11_VERTEX_BYTES=64"; do
+   x86_64-w64-mingw32-gcc -O1 -w $FL $small tools/d3dhost/dev_test11.c \
+      libretro-common/encodings/encoding_rzstd.c \
+      libretro-common/encodings/encoding_xxh64.c -o "$T/dev_test11.exe" \
+      -ld3d11 -ldxgi -ldxguid
+   (cd "$T" && xvfb-run -a "$CACHE/wine.sh" ./dev_test11.exe 2>"$T/log3") || {
+      grep -v fixme "$T/log3" | tail -20
+      echo "dev_test11 failed${small:+ ($small)}"
+      exit 1
+   }
+done
