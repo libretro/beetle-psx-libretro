@@ -13,7 +13,7 @@
 #
 # d3d12host also fails a lane when the core breaks the hardware render
 # interface's contract (a frame without a texture, no wait_sync_index
-# before a hand-over, a fence that never arrives), and one lane runs with
+# before a hand-over, a fence that never arrives), and three lanes run with
 # the Vulkan validation layer under vkd3d-proton: a D3D12 resource used in
 # a state it is not in shows up there as an image in the wrong layout.
 # d3d11host offers version 2 of the D3D11 interface (the context shared
@@ -138,7 +138,7 @@ while IFS='|' read -r name content layers vars; do
    lane11 "$name" "$content" "$vars" "$name"
 done <<LANES
 plain|frame||
-2x|frame||${P}_internal_resolution=2x
+2x|frame|VK_LAYER_KHRONOS_validation|${P}_internal_resolution=2x
 4x|frame||${P}_internal_resolution=4x
 semi|semi||
 semi2x|semi|VK_LAYER_KHRONOS_validation|${P}_internal_resolution=2x

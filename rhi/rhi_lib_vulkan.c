@@ -4681,6 +4681,12 @@ static void commandbuffer_copy_buffer_whole(struct CommandBuffer *self,
     * until the storage image is set again. */
    static void commandbuffer_set_self_read_rect(struct CommandBuffer *self,
          const VkRect2D *rect);
+   /* Of this host buffer, bound through a view of more of it, the
+    * commands being recorded read only these bytes (each call adds a
+    * piece). Nothing to a layer whose host buffers the GPU reads in
+    * place; one that copies them to the GPU (D3D11) copies only this. */
+   static void commandbuffer_host_buffer_reads(struct CommandBuffer *self,
+         const Buffer *buffer, VkDeviceSize offset, VkDeviceSize size);
    static void commandbuffer_set_input_attachment_rect(struct CommandBuffer *self,
          const VkRect2D *rect);
    static bool fence_wait(Fence *fence);
@@ -13290,6 +13296,9 @@ static uint16_t *renderer_copy_cpu_to_vram(Renderer *self, const TTRect *rect,
       push.offset  = elem;
       push.mask_or = self->render_state.force_mask_bit ? 0x8000u : 0u;
       commandbuffer_set_buffer_view(cbh_get(&self->cmd), 0, 1, bvh_get(&ring->view));
+      /* (the view is the whole ring: this upload is this much of it) */
+      commandbuffer_host_buffer_reads(cbh_get(&self->cmd), bh_get(&ring->buf),
+            (VkDeviceSize)elem * sizeof(uint16_t), size);
       commandbuffer_push_constants(cbh_get(&self->cmd), &push, 0, sizeof(push));
       commandbuffer_dispatch(cbh_get(&self->cmd), (rect->width + 7) >> 3, (rect->height + 7) >> 3, 1);
       *mapped = bh_get(&ring->buf);
@@ -16937,6 +16946,11 @@ static bool fence_wait(Fence *fence)
          const VkRect2D *rect)
    {
       (void)self; (void)rect;
+   }
+   static void commandbuffer_host_buffer_reads(struct CommandBuffer *self,
+         const Buffer *buffer, VkDeviceSize offset, VkDeviceSize size)
+   {
+      (void)self; (void)buffer; (void)offset; (void)size;
    }
    static void device_prepare_input_attachment(Device *self, const Image *image)
    {

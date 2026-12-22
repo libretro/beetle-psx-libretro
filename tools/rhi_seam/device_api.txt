@@ -20,6 +20,7 @@ commandbuffer_draw
 commandbuffer_draw_indexed
 commandbuffer_end_render_pass
 commandbuffer_full_barrier
+commandbuffer_host_buffer_reads
 commandbuffer_image_barrier
 commandbuffer_memory_barrier
 commandbuffer_next_subpass

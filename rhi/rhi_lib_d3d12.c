@@ -228,6 +228,10 @@ static struct
       int d3d_in_pass;
       /* What the next feedback draw can cover (width 0: not told). */
       VkRect2D d3d_feedback_rect;
+      /* A dispatch that reads the image it writes reads a copy: the view
+       * read, and what of it is read (width 0: not told). */
+      const ImageView *d3d_self_view;
+      VkRect2D d3d_self_rect;
       int d3d_tables_dirty;
       /* What the root arguments hold, graphics [0] and compute [1]: set
        * again only when different. */
@@ -237,6 +241,11 @@ static struct
       const ImageView *d3d_feedback_view;   /* the attachment a feedback draw reads */
       unsigned d3d_feedback_slot;           /* its set 0 binding, plus one */
       ID3D12PipelineState *d3d_bound_pso;
+      unsigned d3d_bound_topology;
+      float d3d_bound_factor[4];
+      VkViewport d3d_bound_viewport;
+      VkRect2D d3d_bound_scissor;
+      uint8_t d3d_factor_set, d3d_scissor_set;
       D3D12_GPU_VIRTUAL_ADDRESS d3d_index_va;
       unsigned d3d_index_bytes;
       D3D12_VERTEX_BUFFER_VIEW d3d_vbv[VULKAN_NUM_VERTEX_BUFFERS];
@@ -1416,6 +1425,7 @@ static void commandbuffer_set_storage_texture(struct CommandBuffer *self, unsign
    b->image.fp.sampler = VK_NULL_HANDLE;
    RHI_D3D12_CS(self)->d3d_slot_kind[set][binding] = 3;
    RHI_D3D12_CS(self)->d3d_tables_dirty = 1;
+   RHI_D3D12_CS(self)->d3d_self_rect.extent.width = 0;
 }
 
 static void commandbuffer_set_buffer_view(struct CommandBuffer *self, unsigned set,
@@ -1456,11 +1466,16 @@ static bool device_input_attachment_is_copy(void) { return true; }
 /* A render target is not an input on D3D12: the renderer's draws that
  * texture from what was drawn read its copy of those texels. */
 static bool device_can_sample_render_target(void) { return false; }
-/* (not used yet: a blit's image is read here while in the state it is
- * written in, which is still to be put right) */
 static void commandbuffer_set_self_read_rect(struct CommandBuffer *self, const VkRect2D *rect)
 {
-   (void)self; (void)rect;
+   RHI_D3D12_CS(self)->d3d_self_rect = *rect;
+}
+
+/* (host buffers are memory the GPU reads where it is) */
+static void commandbuffer_host_buffer_reads(struct CommandBuffer *self,
+      const Buffer *buffer, VkDeviceSize offset, VkDeviceSize size)
+{
+   (void)self; (void)buffer; (void)offset; (void)size;
 }
 
 static void rhi_d3d12_shadow_make(rhi_d3d12_image *img);
@@ -2199,6 +2214,47 @@ static void rhi_d3d12_shadow_copy(CommandBuffer *cb, const ImageView *view)
    rhi_d3d12_transition(list, img->d3d_resource, &img->d3d_state, D3D12_RESOURCE_STATE_RENDER_TARGET);
 }
 
+/* An image a dispatch both writes and reads (a VRAM to VRAM blit): a
+ * resource is not in a state to be read and one to be written at once,
+ * so the shader is given the image's copy to read, and what it reads
+ * is copied there first. All of the level when the renderer did not
+ * say what is read. The image is left in the state the dispatch writes
+ * it in. */
+static void rhi_d3d12_self_copy(CommandBuffer *cb, const ImageView *view)
+{
+   rhi_d3d12_view *v = RHI_D3D12_VIEW(view);
+   rhi_d3d12_image *img = v->d3d_image;
+   ID3D12GraphicsCommandList *list = RHI_D3D12_LIST(cb);
+   const VkRect2D *sr = &RHI_D3D12_CS(cb)->d3d_self_rect;
+   const ImageCreateInfo *ci = &view->info.image->create_info;
+   D3D12_TEXTURE_COPY_LOCATION from, to;
+   D3D12_BOX box;
+   int whole;
+   if (!img->d3d_shadow || !(v->d3d_kinds & 16))
+      return;
+   box.left = (UINT)sr->offset.x;
+   box.top = (UINT)sr->offset.y;
+   box.right = box.left + sr->extent.width;
+   box.bottom = box.top + sr->extent.height;
+   box.front = 0;
+   box.back = 1;
+   whole = !sr->extent.width || !sr->extent.height || sr->offset.x < 0 || sr->offset.y < 0 ||
+      box.right > ci->width || box.bottom > ci->height || (unsigned)ci->samples > 1;
+   memset(&from, 0, sizeof(from));
+   memset(&to, 0, sizeof(to));
+   from.pResource = img->d3d_resource;
+   from.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+   from.SubresourceIndex = view->info.base_level;
+   to.pResource = img->d3d_shadow;
+   to.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+   rhi_d3d12_transition(list, img->d3d_resource, &img->d3d_state, D3D12_RESOURCE_STATE_COPY_SOURCE);
+   rhi_d3d12_transition(list, img->d3d_shadow, &img->d3d_shadow_state, D3D12_RESOURCE_STATE_COPY_DEST);
+   ID3D12GraphicsCommandList_CopyTextureRegion(list, &to, whole ? 0 : box.left, whole ? 0 : box.top, 0,
+         &from, whole ? NULL : &box);
+   rhi_d3d12_transition(list, img->d3d_shadow, &img->d3d_shadow_state, RHI_D3D12_SHADER_READ);
+   rhi_d3d12_transition(list, img->d3d_resource, &img->d3d_state, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+}
+
 /* The descriptor tables of the current program's shaders. */
 static void rhi_d3d12_bind_tables(CommandBuffer *cb, int compute)
 {
@@ -2211,10 +2267,27 @@ static void rhi_d3d12_bind_tables(CommandBuffer *cb, int compute)
    D3D12_GPU_DESCRIPTOR_HANDLE gpu;
    unsigned stride = rhi_d3d12.d3d_gpu_views.d3d_stride;
    unsigned at_uav, at_cbv, at_cbv1, total;
+   const rhi_d3d12_image *written[VULKAN_NUM_BINDINGS];
+   unsigned num_written = 0;
 
    total = (unsigned)p->d3d_srv_n + p->d3d_uav_n + p->d3d_cbv_n + p->d3d_cbv1_n;
+   RHI_D3D12_CS(cb)->d3d_self_view = NULL;
    if (compute)
    {
+      /* The images this dispatch writes: one it also reads is read from
+       * its copy. */
+      const struct rhi_d3d_shader_info *info = &rhi_d3d_shader_infos[p->d3d_cs];
+      for (i = 0; i < info->num_bindings; i++)
+      {
+         const struct rhi_d3d_binding *b = &info->bindings[i];
+         const unsigned kind = b->set ? 0 : RHI_D3D12_CS(cb)->d3d_slot_kind[0][b->binding];
+         const ImageView *view;
+         if (b->kind != RHI_D3D_BIND_UAV || (kind != 3 && kind != 1))
+            continue;
+         view = (const ImageView *)(uintptr_t)cb->bindings.bindings[0][b->binding].image.fp.imageView;
+         if (view)
+            written[num_written++] = RHI_D3D12_VIEW(view)->d3d_image;
+      }
       infos[n++] = &rhi_d3d_shader_infos[p->d3d_cs];
    }
    else
@@ -2265,10 +2338,19 @@ static void rhi_d3d12_bind_tables(CommandBuffer *cb, int compute)
             else if (kind == 1 || kind == 3 || kind == 5)
             {
                const ImageView *view = (const ImageView *)(uintptr_t)rb->image.fp.imageView;
+               unsigned w, self = 0;
                if (!view)
                   continue;
+               for (w = 0; kind != 5 && w < num_written; w++)
+                  if (written[w] == RHI_D3D12_VIEW(view)->d3d_image)
+                     self = 1;
                if (kind == 5)
                   src = rhi_d3d12_shadow(view);
+               else if (self)
+               {
+                  src = rhi_d3d12_shadow(view);
+                  RHI_D3D12_CS(cb)->d3d_self_view = view;
+               }
                else
                {
                   rhi_d3d12_image_state(cb, view->info.image, RHI_D3D12_SHADER_READ);
@@ -2400,6 +2482,8 @@ static void rhi_d3d12_bind(CommandBuffer *cb, int compute, const uint32_t *group
     * copy is made again each time, its descriptor stays the one it was. */
    if (subpass)
       rhi_d3d12_shadow_copy(cb, RHI_D3D12_CS(cb)->d3d_feedback_view);
+   if (compute && RHI_D3D12_CS(cb)->d3d_self_view)
+      rhi_d3d12_self_copy(cb, RHI_D3D12_CS(cb)->d3d_self_view);
 }
 
 static bool rhi_d3d12_flush_graphics(CommandBuffer *cb)
@@ -2422,47 +2506,64 @@ static bool rhi_d3d12_flush_graphics(CommandBuffer *cb)
        * zeros to the inputs the new pipeline reads and the old did not. */
       cb->dirty_vbos = ~0u;
    }
-   switch (st->topology)
    {
-      case VK_PRIMITIVE_TOPOLOGY_POINT_LIST:
-         ID3D12GraphicsCommandList_IASetPrimitiveTopology(list, D3D_PRIMITIVE_TOPOLOGY_POINTLIST); break;
-      case VK_PRIMITIVE_TOPOLOGY_LINE_LIST:
-         ID3D12GraphicsCommandList_IASetPrimitiveTopology(list, D3D_PRIMITIVE_TOPOLOGY_LINELIST); break;
-      case VK_PRIMITIVE_TOPOLOGY_LINE_STRIP:
-         ID3D12GraphicsCommandList_IASetPrimitiveTopology(list, D3D_PRIMITIVE_TOPOLOGY_LINESTRIP); break;
-      case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP:
-         ID3D12GraphicsCommandList_IASetPrimitiveTopology(list, D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP); break;
-      default:
-         ID3D12GraphicsCommandList_IASetPrimitiveTopology(list, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST); break;
-   }
-   {
+      /* Topology, blend factor, viewport and scissor: set when they
+       * change. Most of a frame's draws come one after another with the
+       * same ones. */
+      D3D_PRIMITIVE_TOPOLOGY topo;
+      float f[4];
       /* A colour factor of the constant alpha: D3D12's blend factor has
        * no such thing, so its RGB carries the alpha then. */
-      float f[4];
       int ca = st->src_color_blend == VK_BLEND_FACTOR_CONSTANT_ALPHA ||
          st->src_color_blend == VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA ||
          st->dst_color_blend == VK_BLEND_FACTOR_CONSTANT_ALPHA ||
          st->dst_color_blend == VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA;
+      switch (st->topology)
+      {
+         case VK_PRIMITIVE_TOPOLOGY_POINT_LIST:     topo = D3D_PRIMITIVE_TOPOLOGY_POINTLIST; break;
+         case VK_PRIMITIVE_TOPOLOGY_LINE_LIST:      topo = D3D_PRIMITIVE_TOPOLOGY_LINELIST; break;
+         case VK_PRIMITIVE_TOPOLOGY_LINE_STRIP:     topo = D3D_PRIMITIVE_TOPOLOGY_LINESTRIP; break;
+         case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP: topo = D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP; break;
+         default:                                   topo = D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST; break;
+      }
+      if ((unsigned)topo != RHI_D3D12_CS(cb)->d3d_bound_topology)
+      {
+         ID3D12GraphicsCommandList_IASetPrimitiveTopology(list, topo);
+         RHI_D3D12_CS(cb)->d3d_bound_topology = (unsigned)topo;
+      }
       memcpy(f, cb->potential_static_state.blend_constants, sizeof(f));
       if (ca)
          f[0] = f[1] = f[2] = f[3];
-      ID3D12GraphicsCommandList_OMSetBlendFactor(list, f);
-   }
-   {
-      D3D12_VIEWPORT vp;
-      D3D12_RECT sc;
-      vp.TopLeftX = cb->viewport.x;
-      vp.TopLeftY = cb->viewport.y;
-      vp.Width = cb->viewport.width;
-      vp.Height = cb->viewport.height;
-      vp.MinDepth = cb->viewport.minDepth;
-      vp.MaxDepth = cb->viewport.maxDepth;
-      sc.left = cb->scissor.offset.x;
-      sc.top = cb->scissor.offset.y;
-      sc.right = sc.left + (LONG)cb->scissor.extent.width;
-      sc.bottom = sc.top + (LONG)cb->scissor.extent.height;
-      ID3D12GraphicsCommandList_RSSetViewports(list, 1, &vp);
-      ID3D12GraphicsCommandList_RSSetScissorRects(list, 1, &sc);
+      if (!RHI_D3D12_CS(cb)->d3d_factor_set || memcmp(f, RHI_D3D12_CS(cb)->d3d_bound_factor, sizeof(f)))
+      {
+         ID3D12GraphicsCommandList_OMSetBlendFactor(list, f);
+         memcpy(RHI_D3D12_CS(cb)->d3d_bound_factor, f, sizeof(f));
+         RHI_D3D12_CS(cb)->d3d_factor_set = 1;
+      }
+      if (memcmp(&cb->viewport, &RHI_D3D12_CS(cb)->d3d_bound_viewport, sizeof(cb->viewport)))
+      {
+         D3D12_VIEWPORT vp;
+         vp.TopLeftX = cb->viewport.x;
+         vp.TopLeftY = cb->viewport.y;
+         vp.Width = cb->viewport.width;
+         vp.Height = cb->viewport.height;
+         vp.MinDepth = cb->viewport.minDepth;
+         vp.MaxDepth = cb->viewport.maxDepth;
+         ID3D12GraphicsCommandList_RSSetViewports(list, 1, &vp);
+         RHI_D3D12_CS(cb)->d3d_bound_viewport = cb->viewport;
+      }
+      if (!RHI_D3D12_CS(cb)->d3d_scissor_set ||
+            memcmp(&cb->scissor, &RHI_D3D12_CS(cb)->d3d_bound_scissor, sizeof(cb->scissor)))
+      {
+         D3D12_RECT sc;
+         sc.left = cb->scissor.offset.x;
+         sc.top = cb->scissor.offset.y;
+         sc.right = sc.left + (LONG)cb->scissor.extent.width;
+         sc.bottom = sc.top + (LONG)cb->scissor.extent.height;
+         ID3D12GraphicsCommandList_RSSetScissorRects(list, 1, &sc);
+         RHI_D3D12_CS(cb)->d3d_bound_scissor = cb->scissor;
+         RHI_D3D12_CS(cb)->d3d_scissor_set = 1;
+      }
    }
    for (i = 0; i < VULKAN_NUM_VERTEX_BUFFERS; i++)
       if ((cb->dirty_vbos & (1u << i)) && RHI_D3D12_CS(cb)->d3d_vbv[i].BufferLocation)

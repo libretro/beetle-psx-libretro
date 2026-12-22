@@ -55,7 +55,6 @@
 #define RHI_D3D11_STATE_SLOTS     256
 #define RHI_D3D11_LAYOUT_SLOTS    64
 #define RHI_D3D11_READS           16
-#define RHI_D3D11_WRITES          4
 #define RHI_D3D11_RETIRED         8
 #define RHI_D3D11_STAGING         16
 #define RHI_D3D11_READBACKS       32
@@ -200,6 +199,11 @@ static struct
       const rhi_d3d11_program *d3d_bound_program;
       const rhi_d3d11_state *d3d_bound_state;
       ID3D11InputLayout *d3d_bound_layout;
+      ID3D11BlendState *d3d_bound_blend;
+      float d3d_bound_factor[4];
+      unsigned d3d_bound_topology;
+      VkViewport d3d_bound_viewport;
+      VkRect2D d3d_bound_scissor;
       uint8_t d3d_slot_kind[VULKAN_NUM_DESCRIPTOR_SETS][VULKAN_NUM_BINDINGS];
       /* Inputs and outputs left bound, a bit per register, to unbind. */
       uint32_t d3d_srvs[3];              /* by rhi_d3d_stage */
@@ -212,8 +216,7 @@ static struct
          unsigned d3d_lo, d3d_hi;
       } d3d_reads[RHI_D3D11_READS];
       unsigned d3d_num_reads;
-      Buffer *d3d_writes[RHI_D3D11_WRITES];
-      unsigned d3d_num_writes;
+      const Buffer *d3d_told_buffer;     /* its reads are told piece by piece */
       /* The recording so far, cut where commands follow a readback
        * (rhi_d3d11_cut), and whether the part being recorded has one. */
       ID3D11CommandList *d3d_parts[RHI_D3D11_PARTS];
@@ -511,13 +514,15 @@ static void deviceallocator_flush(struct DeviceAllocator *self,
 }
 
 /* What the GPU wrote into a storage buffer, into the host's memory: the
- * bytes asked for, out of the staging copy made at the submit. The map
- * waits for the GPU: this is the readback's wait. */
+ * bytes asked for and no others go to the staging buffer and out of it
+ * (the renderer's readback buffer is over a megabyte; a read is a few
+ * tiles of it). The map waits for the GPU: this is the readback's wait. */
 static bool deviceallocator_invalidate(struct DeviceAllocator *self,
       const struct DeviceAllocation *alloc, VkDeviceSize start, VkDeviceSize bytes)
 {
    rhi_d3d11_buffer *buf = (rhi_d3d11_buffer *)(uintptr_t)alloc->base;
    D3D11_MAPPED_SUBRESOURCE map;
+   D3D11_BOX box;
    bool ok = true;
    (void)self;
    if (!buf || !buf->d3d_staging || !buf->d3d_host)
@@ -526,7 +531,14 @@ static bool deviceallocator_invalidate(struct DeviceAllocator *self,
       return true;
    if (bytes > buf->d3d_bytes - start)
       bytes = buf->d3d_bytes - start;
+   box.left = (UINT)start;
+   box.right = (UINT)(start + bytes);
+   box.top = box.front = 0;
+   box.bottom = box.back = 1;
    rhi_d3d11_take();
+   ID3D11DeviceContext_CopySubresourceRegion(rhi_d3d11.d3d_immediate,
+         (ID3D11Resource *)buf->d3d_staging, 0, box.left, 0, 0,
+         (ID3D11Resource *)buf->d3d_buffer, 0, &box);
    if (SUCCEEDED(ID3D11DeviceContext_Map(rhi_d3d11.d3d_immediate,
                (ID3D11Resource *)buf->d3d_staging, 0, D3D11_MAP_READ, 0, &map)))
    {
@@ -1026,14 +1038,11 @@ static void rhi_d3d11_list_done(CommandBuffer *cb)
       ID3D11Buffer_Release(RHI_D3D11_CS(cb)->d3d_retired[i]);
    for (i = 0; i < RHI_D3D11_CS(cb)->d3d_num_reads; i++)
       buffer_release_reference(RHI_D3D11_CS(cb)->d3d_reads[i].d3d_read);
-   for (i = 0; i < RHI_D3D11_CS(cb)->d3d_num_writes; i++)
-      buffer_release_reference(RHI_D3D11_CS(cb)->d3d_writes[i]);
    for (i = 0; i < RHI_D3D11_CS(cb)->d3d_num_parts; i++)
       ID3D11CommandList_Release(RHI_D3D11_CS(cb)->d3d_parts[i]);
    RHI_D3D11_CS(cb)->d3d_num_parts = 0;
    RHI_D3D11_CS(cb)->d3d_num_retired = 0;
    RHI_D3D11_CS(cb)->d3d_num_reads = 0;
-   RHI_D3D11_CS(cb)->d3d_num_writes = 0;
    rhi_d3d11.d3d_list_busy[RHI_D3D11_INDEX(cb)] = 0;
 }
 
@@ -1064,8 +1073,7 @@ static void commandbuffer_release_reference(struct CommandBuffer *self)
 
 /* The list goes to the immediate context. Before it runs, the host
  * memory it reads is copied to the GPU (the renderer has filled it in
- * by now); after it, what it wrote for the CPU is copied to where the
- * CPU can map it. */
+ * by now), and a readback recorded in it is taken once it has run. */
 static void device_submit(Device *self, CommandBufferHandle *cmd, Fence *fence,
       unsigned semaphore_count, Semaphore *semaphores)
 {
@@ -1112,12 +1120,6 @@ static void device_submit(Device *self, CommandBufferHandle *cmd, Fence *fence,
             rb->d3d_source = NULL;
             rb->d3d_stage = 2;
          }
-      }
-      for (r = 0; r < RHI_D3D11_CS(cb)->d3d_num_writes; r++)
-      {
-         rhi_d3d11_buffer *buf = RHI_D3D11_BUFFER(RHI_D3D11_CS(cb)->d3d_writes[r]);
-         ID3D11DeviceContext_CopyResource(imm, (ID3D11Resource *)buf->d3d_staging,
-               (ID3D11Resource *)buf->d3d_buffer);
       }
       rhi_d3d11_give();
       ID3D11CommandList_Release(list);
@@ -1421,6 +1423,17 @@ static bool device_can_sample_render_target(void) { return false; }
 static void commandbuffer_set_self_read_rect(struct CommandBuffer *self, const VkRect2D *rect)
 {
    RHI_D3D11_CS(self)->d3d_self_rect = *rect;
+}
+
+static void rhi_d3d11_reads(CommandBuffer *cb, const Buffer *buffer, unsigned lo, unsigned hi);
+
+/* The renderer says which bytes of a host buffer the list reads: those
+ * are copied at the submit, and not the whole of the view bound. */
+static void commandbuffer_host_buffer_reads(struct CommandBuffer *self,
+      const Buffer *buffer, VkDeviceSize offset, VkDeviceSize size)
+{
+   RHI_D3D11_CS(self)->d3d_told_buffer = buffer;
+   rhi_d3d11_reads(self, buffer, (unsigned)offset, (unsigned)(offset + size));
 }
 
 static void rhi_d3d11_shadow_make(rhi_d3d11_image *img);
@@ -2016,22 +2029,6 @@ static void rhi_d3d11_reads(CommandBuffer *cb, const Buffer *buffer, unsigned lo
    RHI_D3D11_CS(cb)->d3d_num_reads = n + 1;
 }
 
-/* A storage buffer this list writes, for the CPU to read afterwards. */
-static void rhi_d3d11_writes(CommandBuffer *cb, const Buffer *buffer)
-{
-   unsigned i, n = RHI_D3D11_CS(cb)->d3d_num_writes;
-   if (!RHI_D3D11_BUFFER(buffer)->d3d_staging)
-      return;
-   for (i = 0; i < n; i++)
-      if (RHI_D3D11_CS(cb)->d3d_writes[i] == buffer)
-         return;
-   if (n == RHI_D3D11_WRITES)
-      return;
-   buffer_add_reference((Buffer *)buffer);
-   RHI_D3D11_CS(cb)->d3d_writes[n] = (Buffer *)buffer;
-   RHI_D3D11_CS(cb)->d3d_num_writes = n + 1;
-}
-
 /* What the shaders of the current program read, by the register each
  * binding has in rhi_d3d_shader_infos. */
 static void rhi_d3d11_bind_tables(CommandBuffer *cb, int compute)
@@ -2101,8 +2098,9 @@ static void rhi_d3d11_bind_tables(CommandBuffer *cb, int compute)
                if (bv)
                {
                   srv = ((rhi_d3d11_view *)(uintptr_t)bv->view)->d3d_srv;
-                  rhi_d3d11_reads(cb, bv->info.buffer, (unsigned)bv->info.offset,
-                        (unsigned)(bv->info.offset + bv->info.range));
+                  if (bv->info.buffer != RHI_D3D11_CS(cb)->d3d_told_buffer)
+                     rhi_d3d11_reads(cb, bv->info.buffer, (unsigned)bv->info.offset,
+                           (unsigned)(bv->info.offset + bv->info.range));
                }
             }
             else if (kind == 1 || kind == 3 || kind == 5)
@@ -2130,7 +2128,6 @@ static void rhi_d3d11_bind_tables(CommandBuffer *cb, int compute)
                if (buffer)
                {
                   uav = RHI_D3D11_BUFFER(buffer)->d3d_uav;
-                  rhi_d3d11_writes(cb, buffer);
                }
             }
             else if (kind == 3 || kind == 1)
@@ -2269,7 +2266,13 @@ static bool rhi_d3d11_flush_graphics(CommandBuffer *cb)
       memcpy(f, cb->potential_static_state.blend_constants, sizeof(f));
       if (ca)
          f[0] = f[1] = f[2] = f[3];
-      ID3D11DeviceContext_OMSetBlendState(ctx, state->d3d_blend, f, 0xffffffffu);
+      if (state->d3d_blend != RHI_D3D11_CS(cb)->d3d_bound_blend ||
+            memcmp(f, RHI_D3D11_CS(cb)->d3d_bound_factor, sizeof(f)))
+      {
+         ID3D11DeviceContext_OMSetBlendState(ctx, state->d3d_blend, f, 0xffffffffu);
+         RHI_D3D11_CS(cb)->d3d_bound_blend = state->d3d_blend;
+         memcpy(RHI_D3D11_CS(cb)->d3d_bound_factor, f, sizeof(f));
+      }
    }
    if (state != RHI_D3D11_CS(cb)->d3d_bound_state)
    {
@@ -2277,34 +2280,45 @@ static bool rhi_d3d11_flush_graphics(CommandBuffer *cb)
       ID3D11DeviceContext_OMSetDepthStencilState(ctx, state->d3d_depth, 0);
       RHI_D3D11_CS(cb)->d3d_bound_state = state;
    }
-   switch (st->topology)
    {
-      case VK_PRIMITIVE_TOPOLOGY_POINT_LIST:
-         ID3D11DeviceContext_IASetPrimitiveTopology(ctx, D3D11_PRIMITIVE_TOPOLOGY_POINTLIST); break;
-      case VK_PRIMITIVE_TOPOLOGY_LINE_LIST:
-         ID3D11DeviceContext_IASetPrimitiveTopology(ctx, D3D11_PRIMITIVE_TOPOLOGY_LINELIST); break;
-      case VK_PRIMITIVE_TOPOLOGY_LINE_STRIP:
-         ID3D11DeviceContext_IASetPrimitiveTopology(ctx, D3D11_PRIMITIVE_TOPOLOGY_LINESTRIP); break;
-      case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP:
-         ID3D11DeviceContext_IASetPrimitiveTopology(ctx, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP); break;
-      default:
-         ID3D11DeviceContext_IASetPrimitiveTopology(ctx, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); break;
-   }
-   {
-      D3D11_VIEWPORT vp;
-      D3D11_RECT sc;
-      vp.TopLeftX = cb->viewport.x;
-      vp.TopLeftY = cb->viewport.y;
-      vp.Width = cb->viewport.width;
-      vp.Height = cb->viewport.height;
-      vp.MinDepth = cb->viewport.minDepth;
-      vp.MaxDepth = cb->viewport.maxDepth;
-      sc.left = cb->scissor.offset.x;
-      sc.top = cb->scissor.offset.y;
-      sc.right = sc.left + (LONG)cb->scissor.extent.width;
-      sc.bottom = sc.top + (LONG)cb->scissor.extent.height;
-      ID3D11DeviceContext_RSSetViewports(ctx, 1, &vp);
-      ID3D11DeviceContext_RSSetScissorRects(ctx, 1, &sc);
+      /* Topology, viewport and scissor: set when they change. Most of a
+       * frame's draws come one after another with the same ones. */
+      D3D11_PRIMITIVE_TOPOLOGY topo;
+      switch (st->topology)
+      {
+         case VK_PRIMITIVE_TOPOLOGY_POINT_LIST:     topo = D3D11_PRIMITIVE_TOPOLOGY_POINTLIST; break;
+         case VK_PRIMITIVE_TOPOLOGY_LINE_LIST:      topo = D3D11_PRIMITIVE_TOPOLOGY_LINELIST; break;
+         case VK_PRIMITIVE_TOPOLOGY_LINE_STRIP:     topo = D3D11_PRIMITIVE_TOPOLOGY_LINESTRIP; break;
+         case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP: topo = D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP; break;
+         default:                                   topo = D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST; break;
+      }
+      if ((unsigned)topo != RHI_D3D11_CS(cb)->d3d_bound_topology)
+      {
+         ID3D11DeviceContext_IASetPrimitiveTopology(ctx, topo);
+         RHI_D3D11_CS(cb)->d3d_bound_topology = (unsigned)topo;
+      }
+      if (memcmp(&cb->viewport, &RHI_D3D11_CS(cb)->d3d_bound_viewport, sizeof(cb->viewport)))
+      {
+         D3D11_VIEWPORT vp;
+         vp.TopLeftX = cb->viewport.x;
+         vp.TopLeftY = cb->viewport.y;
+         vp.Width = cb->viewport.width;
+         vp.Height = cb->viewport.height;
+         vp.MinDepth = cb->viewport.minDepth;
+         vp.MaxDepth = cb->viewport.maxDepth;
+         ID3D11DeviceContext_RSSetViewports(ctx, 1, &vp);
+         RHI_D3D11_CS(cb)->d3d_bound_viewport = cb->viewport;
+      }
+      if (memcmp(&cb->scissor, &RHI_D3D11_CS(cb)->d3d_bound_scissor, sizeof(cb->scissor)))
+      {
+         D3D11_RECT sc;
+         sc.left = cb->scissor.offset.x;
+         sc.top = cb->scissor.offset.y;
+         sc.right = sc.left + (LONG)cb->scissor.extent.width;
+         sc.bottom = sc.top + (LONG)cb->scissor.extent.height;
+         ID3D11DeviceContext_RSSetScissorRects(ctx, 1, &sc);
+         RHI_D3D11_CS(cb)->d3d_bound_scissor = cb->scissor;
+      }
    }
    /* (unmaps the vertex data: before the buffers are named) */
    rhi_d3d11_bind(cb, 0, NULL);

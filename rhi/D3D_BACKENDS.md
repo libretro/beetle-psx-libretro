@@ -250,9 +250,9 @@ API does:
   outputs and inputs after it. A VRAM to VRAM blit reads and writes one
   image in one dispatch: it reads the image's copy, into which the
   rectangle the renderer says the blits read is copied first
-  (`commandbuffer_set_self_read_rect`). The D3D12 layer still reads the
-  image itself there, in the state it is written in: to be put right
-  the same way.
+  (`commandbuffer_set_self_read_rect`). The D3D12 layer does the same:
+  there the image cannot be in a state to be read and one to be written
+  at once.
 - **No pipeline objects.** Shader objects are made as the renderer asks
   for its programs, at start. Blend, rasterizer, depth and input layout
   objects are made at the first draw with a state and kept in tables;
@@ -262,9 +262,11 @@ API does:
   large as the largest block any shader declares at its register.
 
 Open:
-- a list's reads of a texel buffer are copied whole view by whole view:
-  the renderer's upload ring is one 4 MiB view, so every upload copies
-  4 MiB until the renderer says which part it wrote;
+- what a list reads of a texel buffer is copied to the GPU at its
+  submit: the bytes the renderer names (`commandbuffer_host_buffer_reads`,
+  for its upload ring, one 4 MiB view of which an upload is a small
+  part), the whole view otherwise. A readback through the storage buffer
+  copies out only the bytes the renderer then asks for;
 - clearing part of an image is ClearView (D3D11.1); without it the
   whole image is cleared and that is logged;
 - one compute shader reads a storage image that is not R32: Direct3D 11.0
