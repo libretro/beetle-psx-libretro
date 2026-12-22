@@ -7236,8 +7236,12 @@ static unsigned renderer_resolution_limit(Device *device, VkSampleCountFlags *sa
 
    *samples = color.sampleCounts & depth.sampleCounts &
          limits->framebufferColorSampleCounts & limits->framebufferDepthSampleCounts;
+   /* (per-sample shading, and a way to fill and copy the multisampled
+    * framebuffer: stores from compute shaders, or draws where the layer
+    * has none) */
    if (!device_get_device_features(device)->enabled_features.sampleRateShading ||
-       !device_get_device_features(device)->enabled_features.shaderStorageImageMultisample)
+       (!device_get_device_features(device)->enabled_features.shaderStorageImageMultisample &&
+        device_can_store_multisampled()))
       *samples &= VK_SAMPLE_COUNT_1_BIT;
    return (*samples & VK_SAMPLE_COUNT_1_BIT) ? scale : 0;
 }

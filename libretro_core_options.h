@@ -941,7 +941,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       BEETLE_OPT(adaptive_smoothing),
       "Adaptive Smoothing",
       NULL,
-      "Smooth out 2D artwork and UI elements without blurring 3D rendered objects. Only supported by the Vulkan renderer.",
+      "Smooth out 2D artwork and UI elements without blurring 3D rendered objects. Supported by the Vulkan and Direct3D renderers.",
       NULL,
       "video",
       {
@@ -955,7 +955,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       BEETLE_OPT(super_sampling),
       "Supersampling (Downsample to Native Resolution)",
       NULL,
-      "Downsample rendered content from upscaled internal resolution down to native resolution. Combining this with higher internal resolution multipliers allows for games to be displayed with anti-aliased 3D objects at native low resolution. Produces best results when applied to titles that mix 2D and 3D elements (e.g. 3D characters on pre-rendered backgrounds), and works well in conjunction with CRT shaders. Only supported by the Vulkan renderer. Note: 'Dithering Pattern' is recommended to be disabled when enabling this option.",
+      "Downsample rendered content from upscaled internal resolution down to native resolution. Combining this with higher internal resolution multipliers allows for games to be displayed with anti-aliased 3D objects at native low resolution. Produces best results when applied to titles that mix 2D and 3D elements (e.g. 3D characters on pre-rendered backgrounds), and works well in conjunction with CRT shaders. Supported by the Vulkan and Direct3D renderers. Note: 'Dithering Pattern' is recommended to be disabled when enabling this option.",
       NULL,
       "video",
       {
@@ -969,7 +969,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       BEETLE_OPT(msaa),
       "Multi-Sampled Anti Aliasing",
       NULL,
-      "MSAA improves the appearance of 3D objects. Only supported by the Vulkan renderer.",
+      "MSAA improves the appearance of 3D objects. Supported by the Vulkan and Direct3D renderers.",
       NULL,
       "video",
       {
@@ -986,7 +986,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       BEETLE_OPT(mdec_yuv),
       "MDEC YUV Chroma Filter",
       NULL,
-      "Improve the quality of FMV playback by reducing 'macroblocking' artifacts (squares/jagged edges). Only supported by the Vulkan renderer.",
+      "Improve the quality of FMV playback by reducing 'macroblocking' artifacts (squares/jagged edges). Supported by the Vulkan and Direct3D renderers.",
       NULL,
       "video",
       {

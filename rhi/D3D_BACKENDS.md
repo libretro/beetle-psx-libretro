@@ -51,8 +51,12 @@ Known gaps, to close before it is a default:
 - resource states are tracked as the commands are recorded: right while
   the renderer records one list at a time in submit order, which is what
   it does today;
-- `commandbuffer_blit_image` is not implemented; no MSAA (the D3D12
-  renderer reports one sample per pixel);
+- `commandbuffer_blit_image` is not implemented;
+- MSAA: both layers offer the sample counts the device takes for the
+  framebuffer's formats. A feedback draw then reads a copy of the whole
+  multisampled attachment (D3D copies multisampled textures whole),
+  where a single-sampled one copies only what the draw covers: to be
+  drawn as rectangles, as the copies are;
 - the temporal upscaler interface is off (it hands over Vulkan images),
   and HDR output is untested;
 - the front-face winding with culling on is untested (the renderer
@@ -183,9 +187,9 @@ modules store, as rectangles over the multisampled framebuffer
 `BEETLE_RHI_NO_MSAA_STORE` makes the Vulkan layer answer as the D3D
 layers do: `tools/rhi_coherence/msaa_draw_lanes.sh`,
 `tools/glhost/copy_lanes.sh` and `tools/vkhost/sync_lanes.sh` run the
-draws there. The D3D layers themselves still offer no MSAA: their
-multisampled images, resolves and the copy a feedback draw reads are to
-do.
+draws there. The D3D layers take that path: with MSAA on they draw the
+same pictures as Vulkan and leave the same VRAM
+(`tools/d3dhost/core.sh`, the `msaa*` lanes and `copies`).
 
 ### Glue
 
@@ -302,7 +306,7 @@ Open:
   whole image is cleared and that is logged;
 - one compute shader reads a storage image that is not R32: Direct3D 11.0
   hardware loads only R32 typed UAVs. To be checked on Windows;
-- no blit, no MSAA, as on D3D12.
+- no blit, as on D3D12.
 
 ## Testing
 

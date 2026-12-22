@@ -162,7 +162,43 @@ pgxp|frame||${P}_internal_resolution=2x;${P}_pgxp_mode=memory only
 vram|frame|VK_LAYER_KHRONOS_validation|${P}_display_vram=enabled
 kept|sparse||${P}_internal_resolution=2x
 selfread|selfread||
+msaa|semi|VK_LAYER_KHRONOS_validation|${P}_internal_resolution=2x;${P}_msaa=4x
+msaa4x|semi||${P}_internal_resolution=4x;${P}_msaa=4x
+msaabatches|batches||${P}_internal_resolution=2x;${P}_msaa=4x
+msaaframe|frame|VK_LAYER_KHRONOS_validation|${P}_internal_resolution=2x;${P}_msaa=4x
+msaaself|selfread||${P}_internal_resolution=2x;${P}_msaa=4x
+msaadepth|semi||${P}_internal_resolution=2x;${P}_msaa=4x;${P}_pgxp_mode=memory only;${P}_pgxp_texture=enabled;${P}_pgxp_depth_buffer=enabled
 LANES
+# Multisampling, on VRAM itself: tools/glhost/gen_copy_exe.py makes
+# overlapping, wrapping and masked VRAM to VRAM copies over uploaded and
+# rendered pixels and reads all of VRAM back into RAM. With 4x MSAA the D3D
+# layers draw those copies (they cannot store to a multisampled image) and
+# read VRAM back through a resolve; what lands in RAM must be what the
+# Vulkan renderer leaves there, which tools/glhost/copy_lanes.sh holds to
+# a model of the hardware.
+python3 tools/glhost/gen_copy_exe.py "$T/copy.exe"
+CV="$BASE;${P}_renderer_software_fb=disabled;${P}_internal_resolution=2x;${P}_msaa=4x"
+VKHOST_NEGOTIATION=1 VKHOST_SYSTEM_DIR="$T/sys" VKHOST_SAVE_DIR="$T/save" \
+   VKHOST_VARS="${P}_renderer=hardware_vk;$CV" VKHOST_RAM_OUT="$T/copy_vk.bin:100000:100000" \
+   tools/vkhost/vkhost "$CORE" "$T/copy.exe" - 120 "$T/vk_copy" > "$T/vk_copy.log" 2>&1 ||
+   { tail -5 "$T/vk_copy.log"; echo "copies: vkhost failed"; exit 1; }
+for host in d3d12 d3d11; do
+   if ! (cd "$T" && D3D12HOST_VARS="$CV" D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save \
+         D3D12HOST_RAM_OUT="copy_$host.bin:100000:100000" xvfb-run -a timeout 600 "$CACHE/wine.sh" \
+         "./${host}host.exe" mednafen_psx_hw_libretro.dll copy.exe 120 "${host}_copy" > "${host}_copy.log" 2>&1); then
+      grep "host\]" "$T/${host}_copy.log" | tail -3
+      echo "copies: the content did not run on $host with MSAA"
+      fail=1
+   elif [ ! -s "$T/copy_$host.bin" ]; then
+      echo "copies: no RAM written on $host (a wine.sh from before D3D12HOST_RAM_OUT? run tools/d3dhost/run.sh)"
+      fail=1
+   elif cmp -s "$T/copy_vk.bin" "$T/copy_$host.bin"; then
+      echo "copies: VRAM as Vulkan leaves it on $host with 4x MSAA"
+   else
+      echo "copies: VRAM differs from Vulkan's on $host with 4x MSAA"
+      fail=1
+   fi
+done
 # The D3D11 interface's version 1: no turn-taking, one frame, handed over
 # as the view at pixel shader register 0.
 D3D11HOST_VERSION=1 lane11 v1 frame "" plain

@@ -3345,8 +3345,12 @@ static bool rhi_d3d12_device_open(Device *self, ID3D12Device *device, ID3D12Comm
    self->gpu_props.limits.maxViewportDimensions[1]     = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
    self->gpu_props.limits.maxImageDimension2D          = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
    self->gpu_props.limits.maxTexelBufferElements       = 1u << 27;
-   self->gpu_props.limits.framebufferColorSampleCounts = VK_SAMPLE_COUNT_1_BIT;
-   self->gpu_props.limits.framebufferDepthSampleCounts = VK_SAMPLE_COUNT_1_BIT;
+   /* (what a format takes is asked per format: device_get_image_format_properties) */
+   self->gpu_props.limits.framebufferColorSampleCounts = VK_SAMPLE_COUNT_1_BIT |
+      VK_SAMPLE_COUNT_2_BIT | VK_SAMPLE_COUNT_4_BIT | VK_SAMPLE_COUNT_8_BIT;
+   self->gpu_props.limits.framebufferDepthSampleCounts = VK_SAMPLE_COUNT_1_BIT |
+      VK_SAMPLE_COUNT_2_BIT | VK_SAMPLE_COUNT_4_BIT | VK_SAMPLE_COUNT_8_BIT;
+   self->ext.enabled_features.sampleRateShading        = VK_TRUE;
    self->ext.enabled_features.independentBlend         = VK_TRUE;
    self->ext.enabled_features.fragmentStoresAndAtomics = VK_TRUE;
 

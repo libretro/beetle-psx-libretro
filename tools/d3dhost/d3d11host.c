@@ -26,6 +26,9 @@
  *   D3D12HOST_VARS: semicolon list of key=value core option overrides
  *   (the names d3d12host takes, so that one script runs both).
  *   D3D12HOST_DUMP_EVERY: dump every Nth frame (default: the last only).
+ *   D3D12HOST_RAM_OUT: path:offset:length (hex) - after the last frame,
+ *   write that window of system RAM to path (content can copy VRAM there
+ *   through GP0), as tools/vkhost's VKHOST_RAM_OUT does.
  *   D3D12HOST_SYSTEM_DIR / D3D12HOST_SAVE_DIR.
  */
 #define COBJMACROS
@@ -409,6 +412,7 @@ int main(int argc, char **argv)
    const char *outdir;
    long frames, i, dump_every = 0, dumped = 0, n_left_locked = 0;
    const char *e;
+   int failed_ram = 0;
 
    if (argc < 5)
    {
@@ -471,6 +475,8 @@ int main(int argc, char **argv)
       SYM(void, retro_get_system_av_info, (struct retro_system_av_info *));
       SYM(void, retro_run, (void));
       SYM(void, retro_unload_game, (void));
+      SYM(void *, retro_get_memory_data, (unsigned));
+      SYM(size_t, retro_get_memory_size, (unsigned));
       SYM(void, retro_deinit, (void));
 
       retro_set_environment(env_cb);
@@ -519,6 +525,30 @@ int main(int argc, char **argv)
 
       hw_render.context_destroy();
       context_live = 0;
+      if ((e = getenv("D3D12HOST_RAM_OUT")))
+      {
+         char ram_path[1024];
+         unsigned long ram_off = 0, ram_len = 0;
+         const char *colon = strchr(e, ':');
+         const unsigned char *ram = (const unsigned char *)retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+         size_t ram_size = retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM);
+         FILE *ram_file = NULL;
+         if (colon && (size_t)(colon - e) < sizeof(ram_path) &&
+               sscanf(colon + 1, "%lx:%lx", &ram_off, &ram_len) == 2 && ram &&
+               ram_off + ram_len <= ram_size)
+         {
+            memcpy(ram_path, e, (size_t)(colon - e));
+            ram_path[colon - e] = 0;
+            ram_file = fopen(ram_path, "wb");
+         }
+         if (!ram_file || fwrite(ram + ram_off, 1, ram_len, ram_file) != ram_len)
+         {
+            fprintf(stderr, "[d3dhost] D3D12HOST_RAM_OUT invalid or not written\n");
+            failed_ram = 1;
+         }
+         if (ram_file)
+            fclose(ram_file);
+      }
       retro_unload_game();
       retro_deinit();
    }
@@ -527,5 +557,5 @@ int main(int argc, char **argv)
          (unsigned)iface.interface_version, n_frames, n_dupes, dumped, n_resets);
    fprintf(stderr, "[d3d11host] contract: no texture %ld, no wait before hand-over %ld, context used without the lock %ld, lock held where it must not be %ld\n",
          n_no_texture, n_no_wait, n_no_lock, n_lock_held + n_left_locked);
-   return (n_no_texture || n_no_wait || n_no_lock || n_lock_held || n_left_locked || !dumped) ? 1 : 0;
+   return (n_no_texture || n_no_wait || n_no_lock || n_lock_held || n_left_locked || !dumped || failed_ram) ? 1 : 0;
 }
