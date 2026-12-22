@@ -59,7 +59,7 @@ while IFS='|' read -r name content layers vars; do
       tools/vkhost/vkhost "$CORE" "$T/$content.exe" - "$FRAMES" "$T/vk_$name" \
       > "$T/vk_$name.log" 2>&1 || { tail -5 "$T/vk_$name.log"; echo "$name: vkhost failed"; exit 1; }
    if ! (cd "$T" && D3D12HOST_VARS="$BASE;$vars" D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save \
-         VK_INSTANCE_LAYERS="$layers" xvfb-run -a "$CACHE/wine.sh" ./d3d12host.exe \
+         VK_INSTANCE_LAYERS="$layers" xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d12host.exe \
          mednafen_psx_hw_libretro.dll "$content.exe" "$FRAMES" "d3d_$name" > "d3d_$name.log" 2>&1); then
       grep "d3d12host\|D3D12\]" "$T/d3d_$name.log" | tail -5
       echo "$name: the core did not run on D3D12, or broke the interface's contract"
@@ -104,7 +104,7 @@ LANES
 mkdir -p "$T/save_p"
 for run in 1 2; do
    (cd "$T" && D3D12HOST_VARS="$BASE;${P}_internal_resolution=2x" D3D12HOST_SYSTEM_DIR=sys \
-      D3D12HOST_SAVE_DIR=save_p xvfb-run -a "$CACHE/wine.sh" ./d3d12host.exe \
+      D3D12HOST_SAVE_DIR=save_p xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d12host.exe \
       mednafen_psx_hw_libretro.dll semi.exe "$FRAMES" "d3d_pipelines$run" > "d3d_pipelines$run.log" 2>&1) ||
       { echo "pipelines: session $run failed"; fail=1; }
 done
@@ -122,5 +122,32 @@ elif ! cmp -s "$T/d3d_pipelines1/$last" "$T/d3d_pipelines2/$last" ||
 else
    echo "pipelines: $(grep -o "[0-9]* listed, [0-9]* bytes" "$T/d3d_pipelines1.log" | tail -1) compiled; the second session added none"
 fi
+# A frame that needs more upload memory than a frame context starts with:
+# the device layer built with 64 KB per block. The content's frames stage
+# about 360 KB, most of it in single pieces larger than a block, so every
+# frame runs into further blocks and into ones made for a piece. Same
+# picture.
+rm -f "$W/rhi/rhi_lib_d3d12.o"
+if make -s -C "$W" platform=win CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ \
+      HAVE_HW=1 EXTRA_FLAGS=-DRHI_D3D12_UPLOAD_BYTES=65536 -j"$(nproc)" > "$T/build2.log" 2>&1; then
+   mkdir -p "$T/small"
+   cp "$W/mednafen_psx_hw_libretro.dll" "$T/small/"
+   cp "$T/d3d12host.exe" "$T/frame.exe" "$T/small/"
+   mkdir -p "$T/small/sys" "$T/small/save"
+   if (cd "$T/small" && D3D12HOST_VARS="$BASE" D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save \
+         xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d12host.exe mednafen_psx_hw_libretro.dll frame.exe \
+         "$FRAMES" out > out.log 2>&1) && ! grep -q "\[D3D12\]" "$T/small/out.log" &&
+         cmp -s "$T/small/out/$last" "$T/vk_plain/$last"; then
+      echo "upload blocks: same picture with frames larger than a block"
+   else
+      grep "\[D3D12\]" "$T/small/out.log" | sort | uniq -c | head -3
+      echo "upload blocks: a frame larger than a block draws another picture"
+      fail=1
+   fi
+else
+   grep -n "error" "$T/build2.log" | head; echo "upload blocks: build failed"; fail=1
+fi
+rm -f "$W/rhi/rhi_lib_d3d12.o"
+
 [ "$fail" = 0 ] || exit 1
 echo "d3d12host: the D3D12 renderer matches the Vulkan renderer"

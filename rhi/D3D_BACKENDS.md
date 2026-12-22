@@ -24,9 +24,14 @@ Known gaps, to close before it is a default:
   has drawn with yet is compiled at its first draw, and the listed ones
   are made on the render thread while the content loads, where the
   Vulkan layer has a worker build them;
-- per-frame upload memory and descriptor space are fixed sizes that log
-  and wrap when exhausted, and objects are malloc'ed as the renderer asks
-  for them (check with `tools/allocwatch`);
+- per-frame memory: a frame context starts with 32 MiB of upload memory
+  and gets further blocks, kept, when a frame needs more (or a block
+  made for one piece larger than that). Descriptor space is still a
+  fixed 65536 per frame context that logs and wraps; a program's tables
+  now take only what it reads (about a tenth of before on the test
+  content), so that is far off. Objects are still malloc'ed as the
+  renderer asks for them, and an attachment's feedback copy is made at
+  the first draw that reads it (check with `tools/allocwatch`);
 - a feedback draw reads a copy of the attachment: programmable blending
   without input attachments. The renderer tells the layer what the draw
   can cover (`commandbuffer_set_input_attachment_rect`) and only that is

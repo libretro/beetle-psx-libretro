@@ -34,11 +34,18 @@
 #define RHI_D3D12_VIEW_COUNT      8192
 #define RHI_D3D12_GPU_VIEWS       65536    /* per frame context */
 #define RHI_D3D12_SAMPLER_TABLES  120
+/* A frame context's upload memory: this much is made when the device
+ * opens. A frame that needs more gets further blocks of the same size,
+ * made then and kept, so that it happens once and not every frame.
+ * (tools/d3dhost/core.sh builds with a small block to run that path.) */
+#ifndef RHI_D3D12_UPLOAD_BYTES
 #define RHI_D3D12_UPLOAD_BYTES    (32u << 20)
+#endif
+#define RHI_D3D12_UPLOAD_BLOCKS   8
 #define RHI_D3D12_GARBAGE         4096
 #define RHI_D3D12_LISTS           8
 #define RHI_D3D12_PSO_SLOTS       1024
-#define RHI_D3D12_SCRATCH_BYTES   (64u << 20)
+#define RHI_D3D12_SCRATCH_BYTES   (4u << 20)     /* to start with */
 
 /* Root parameters, the same for graphics and compute. */
 enum
@@ -84,6 +91,14 @@ typedef struct rhi_d3d12_program
    int d3d_vs, d3d_ps, d3d_cs;      /* rhi_d3d_shader_id, -1: none */
    uint32_t d3d_pair;               /* rhi_d3d_dxil_pairs row (graphics) */
    struct rhi_d3d12_program *d3d_next_program;   /* all of them, for the close */
+   /* What its shaders bind, worked out once: descriptors per table (the
+    * highest binding read, plus one), whether they read the
+    * specialization buffer and push constants, and that buffer's
+    * defaults. */
+   uint8_t d3d_srv_n, d3d_uav_n, d3d_cbv_n, d3d_cbv1_n;
+   uint8_t d3d_reads_spec, d3d_reads_push;
+   uint16_t d3d_srv_mask;           /* set 0 bindings read as textures */
+   uint32_t d3d_spec_defaults[RHI_D3D_SPEC_CB_BYTES / 4];
    const uint8_t *d3d_code[2];
    size_t d3d_code_size[2];
    ID3D12PipelineState *d3d_compute_pso;
@@ -156,10 +171,12 @@ typedef struct rhi_d3d12_frame
    /* One per command list: an allocator records for one list at a time,
     * and the renderer holds several lists open at once. */
    ID3D12CommandAllocator *d3d_allocators[RHI_D3D12_LISTS];
-   ID3D12Resource *d3d_upload;
-   uint8_t *d3d_upload_map;
-   D3D12_GPU_VIRTUAL_ADDRESS d3d_upload_va;
-   unsigned d3d_upload_used;
+   ID3D12Resource *d3d_upload[RHI_D3D12_UPLOAD_BLOCKS];
+   uint8_t *d3d_upload_map[RHI_D3D12_UPLOAD_BLOCKS];
+   D3D12_GPU_VIRTUAL_ADDRESS d3d_upload_va[RHI_D3D12_UPLOAD_BLOCKS];
+   unsigned d3d_upload_size[RHI_D3D12_UPLOAD_BLOCKS];
+   unsigned d3d_upload_block;       /* the one being filled */
+   unsigned d3d_upload_used;        /* of that block */
    unsigned d3d_views_used;
    UINT64 d3d_fence_value;          /* last submit of the frame */
    IUnknown *d3d_garbage[RHI_D3D12_GARBAGE];
@@ -196,6 +213,7 @@ static struct
    uint8_t *d3d_dxil;
    int d3d_module_of_offset_ready;
    ID3D12Resource *d3d_scratch;      /* row re-pitching for copies */
+   UINT64 d3d_scratch_bytes;
    D3D12_RESOURCE_STATES d3d_scratch_state;
    Device *d3d_owner;
    /* Per command list: what the draw needs beyond the shared state. */
@@ -211,6 +229,13 @@ static struct
       /* What the next feedback draw can cover (width 0: not told). */
       VkRect2D d3d_feedback_rect;
       int d3d_tables_dirty;
+      /* What the root arguments hold, graphics [0] and compute [1]: set
+       * again only when different. */
+      uint8_t d3d_spec_set[2], d3d_push_set[2];
+      uint32_t d3d_spec_last[2][RHI_D3D_SPEC_CB_BYTES / 4];
+      uint8_t d3d_push_last[2][VULKAN_PUSH_CONSTANT_SIZE];
+      const ImageView *d3d_feedback_view;   /* the attachment a feedback draw reads */
+      unsigned d3d_feedback_slot;           /* its set 0 binding, plus one */
       ID3D12PipelineState *d3d_bound_pso;
       D3D12_GPU_VIRTUAL_ADDRESS d3d_index_va;
       unsigned d3d_index_bytes;
@@ -369,18 +394,84 @@ static void rhi_d3d12_wait(UINT64 value)
    WaitForSingleObject(rhi_d3d12.d3d_event, INFINITE);
 }
 
-static void *rhi_d3d12_upload(unsigned size, unsigned align, D3D12_GPU_VIRTUAL_ADDRESS *va)
+static void rhi_d3d12_defer_release(IUnknown *obj);
+
+/* Block @block of a frame context's upload memory, at least @bytes
+ * large: the one it has, or a new one (a block too small for a single
+ * piece is replaced by one that holds it, and released once the GPU is
+ * past what it held). */
+static bool rhi_d3d12_upload_block(rhi_d3d12_frame *f, unsigned block, unsigned bytes)
+{
+   D3D12_HEAP_PROPERTIES heap;
+   D3D12_RESOURCE_DESC desc;
+   void *map = NULL;
+   if (f->d3d_upload[block] && f->d3d_upload_size[block] >= bytes)
+      return true;
+   if (bytes < RHI_D3D12_UPLOAD_BYTES)
+      bytes = RHI_D3D12_UPLOAD_BYTES;
+   bytes = (bytes + 0xffffu) & ~0xffffu;
+   rhi_d3d12_defer_release((IUnknown *)f->d3d_upload[block]);
+   f->d3d_upload[block] = NULL;
+   f->d3d_upload_size[block] = 0;
+   memset(&heap, 0, sizeof(heap));
+   memset(&desc, 0, sizeof(desc));
+   heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+   desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+   desc.Width = bytes;
+   desc.Height = 1;
+   desc.DepthOrArraySize = 1;
+   desc.MipLevels = 1;
+   desc.SampleDesc.Count = 1;
+   desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+   if (FAILED(ID3D12Device_CreateCommittedResource(rhi_d3d12.d3d_device, &heap, D3D12_HEAP_FLAG_NONE,
+               &desc, D3D12_RESOURCE_STATE_GENERIC_READ, NULL, &IID_ID3D12Resource,
+               (void **)&f->d3d_upload[block])) ||
+         FAILED(ID3D12Resource_Map(f->d3d_upload[block], 0, NULL, &map)) || !map)
+   {
+      if (f->d3d_upload[block])
+         ID3D12Resource_Release(f->d3d_upload[block]);
+      f->d3d_upload[block] = NULL;
+      return false;
+   }
+   f->d3d_upload_map[block] = (uint8_t *)map;
+   f->d3d_upload_va[block]  = ID3D12Resource_GetGPUVirtualAddress(f->d3d_upload[block]);
+   f->d3d_upload_size[block] = bytes;
+   return true;
+}
+
+/* Memory of this frame context for the GPU to read: where it is mapped,
+ * its address, and the buffer and offset for a copy out of it. What was
+ * handed out earlier in the frame is never handed out again: a full
+ * block is followed by another, large enough for the piece. Only when
+ * that cannot be had (out of memory, or all the blocks used) is the
+ * block reused, and the frame then draws from overwritten data. */
+static void *rhi_d3d12_upload_at(unsigned size, unsigned align, D3D12_GPU_VIRTUAL_ADDRESS *va,
+      ID3D12Resource **resource, UINT64 *offset)
 {
    rhi_d3d12_frame *f = rhi_d3d12_cur();
    unsigned at = (f->d3d_upload_used + align - 1) & ~(align - 1);
-   if (at + size > RHI_D3D12_UPLOAD_BYTES)
+   unsigned block = f->d3d_upload_block;
+   if (at + size > f->d3d_upload_size[block])
    {
-      LOGE("[D3D12] frame upload memory exhausted\n");
       at = 0;
+      if (block + 1 < RHI_D3D12_UPLOAD_BLOCKS && rhi_d3d12_upload_block(f, block + 1, size))
+         f->d3d_upload_block = ++block;
+      else
+         LOGE("[D3D12] frame upload memory exhausted (%u bytes asked for)\n", size);
    }
    f->d3d_upload_used = at + size;
-   *va = f->d3d_upload_va + at;
-   return f->d3d_upload_map + at;
+   *va = f->d3d_upload_va[block] + at;
+   if (resource)
+   {
+      *resource = f->d3d_upload[block];
+      *offset   = at;
+   }
+   return f->d3d_upload_map[block] + at;
+}
+
+static void *rhi_d3d12_upload(unsigned size, unsigned align, D3D12_GPU_VIRTUAL_ADDRESS *va)
+{
+   return rhi_d3d12_upload_at(size, align, va, NULL, NULL);
 }
 
 static void rhi_d3d12_transition(ID3D12GraphicsCommandList *list, ID3D12Resource *res,
@@ -535,12 +626,13 @@ static BufferHandle device_create_buffer(Device *self, const BufferCreateInfo *c
       /* Through this frame's upload memory. */
       CommandBufferHandle cmd = device_request_command_buffer(self, Type_Generic);
       D3D12_GPU_VIRTUAL_ADDRESS va;
-      void *src = rhi_d3d12_upload((unsigned)create_info->size, 16, &va);
-      rhi_d3d12_frame *f = rhi_d3d12_cur();
+      ID3D12Resource *up_res = NULL;
+      UINT64 up_at = 0;
+      void *src = rhi_d3d12_upload_at((unsigned)create_info->size, 16, &va, &up_res, &up_at);
       memcpy(src, initial, (size_t)create_info->size);
       rhi_d3d12_buffer_state(cbh_get(&cmd), b, D3D12_RESOURCE_STATE_COPY_DEST);
       ID3D12GraphicsCommandList_CopyBufferRegion(RHI_D3D12_LIST(cbh_get(&cmd)),
-            buf->d3d_resource, 0, f->d3d_upload, va - f->d3d_upload_va, create_info->size);
+            buf->d3d_resource, 0, up_res, up_at, create_info->size);
       device_submit(self, &cmd, NULL, 0, NULL);
    }
    return bh_make(b);
@@ -808,11 +900,12 @@ static void rhi_d3d12_upload_level(CommandBuffer *cb, const Image *image, unsign
       unsigned width, unsigned height)
 {
    rhi_d3d12_image *img = RHI_D3D12_IMAGE(image);
-   rhi_d3d12_frame *f = rhi_d3d12_cur();
    unsigned texel = tfl_format_block_size(image->create_info.format);
    unsigned bytes = width * texel, pitch = (bytes + 255) & ~255u, row;
    D3D12_GPU_VIRTUAL_ADDRESS va;
-   uint8_t *dst = (uint8_t *)rhi_d3d12_upload(pitch * height, 512, &va);
+   ID3D12Resource *up_res = NULL;
+   UINT64 up_at = 0;
+   uint8_t *dst = (uint8_t *)rhi_d3d12_upload_at(pitch * height, 512, &va, &up_res, &up_at);
    D3D12_TEXTURE_COPY_LOCATION to, from;
    for (row = 0; row < height; row++)
       memcpy(dst + row * pitch, src + row * src_pitch, bytes);
@@ -821,9 +914,9 @@ static void rhi_d3d12_upload_level(CommandBuffer *cb, const Image *image, unsign
    to.pResource = img->d3d_resource;
    to.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
    to.SubresourceIndex = level;
-   from.pResource = f->d3d_upload;
+   from.pResource = up_res;
    from.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-   from.PlacedFootprint.Offset = va - f->d3d_upload_va;
+   from.PlacedFootprint.Offset = up_at;
    from.PlacedFootprint.Footprint.Format = img->d3d_format;
    from.PlacedFootprint.Footprint.Width = width;
    from.PlacedFootprint.Footprint.Height = height;
@@ -1148,6 +1241,7 @@ static void rhi_d3d12_next_frame(void)
       IUnknown_Release(f->d3d_garbage[i]);
    f->d3d_num_garbage = 0;
    f->d3d_upload_used = 0;
+   f->d3d_upload_block = 0;
    f->d3d_views_used = 0;
    for (i = 0; i < RHI_D3D12_LISTS; i++)
       ID3D12CommandAllocator_Reset(f->d3d_allocators[i]);
@@ -1184,6 +1278,54 @@ static int rhi_d3d12_module(const uint32_t *code)
 
 static void rhi_d3d12_build_compute_pso(rhi_d3d12_program *p);
 
+static void rhi_d3d12_program_layout(rhi_d3d12_program *p)
+{
+   int ids[2];
+   unsigned n = 0, s, i;
+   if (p->d3d_cs >= 0)
+      ids[n++] = p->d3d_cs;
+   else
+   {
+      ids[n++] = p->d3d_vs;
+      ids[n++] = p->d3d_ps;
+   }
+   for (s = 0; s < n; s++)
+   {
+      const struct rhi_d3d_shader_specs *sp = &rhi_d3d_shader_specs[ids[s]];
+      const struct rhi_d3d_shader_info *info = &rhi_d3d_shader_infos[ids[s]];
+      for (i = 0; i < sp->num; i++)
+         p->d3d_spec_defaults[sp->defaults[i].id] = sp->defaults[i].value;
+      for (i = 0; i < info->num_bindings; i++)
+      {
+         const struct rhi_d3d_binding *b = &info->bindings[i];
+         uint8_t top = (uint8_t)(b->binding + 1);
+         if (b->kind == RHI_D3D_BIND_SPEC)
+            p->d3d_reads_spec = 1;
+         else if (b->kind == RHI_D3D_BIND_PUSH)
+            p->d3d_reads_push = 1;
+         else if (b->set == 1 && b->kind == RHI_D3D_BIND_CB)
+         {
+            if (top > p->d3d_cbv1_n) p->d3d_cbv1_n = top;
+         }
+         else if (b->set != 0)
+            continue;
+         else if (b->kind == RHI_D3D_BIND_TEX || b->kind == RHI_D3D_BIND_SUBPASS)
+         {
+            if (top > p->d3d_srv_n) p->d3d_srv_n = top;
+            p->d3d_srv_mask |= (uint16_t)(1u << b->binding);
+         }
+         else if (b->kind == RHI_D3D_BIND_UAV)
+         {
+            if (top > p->d3d_uav_n) p->d3d_uav_n = top;
+         }
+         else if (b->kind == RHI_D3D_BIND_CB)
+         {
+            if (top > p->d3d_cbv_n) p->d3d_cbv_n = top;
+         }
+      }
+   }
+}
+
 static Program *device_request_program_graphics_code(Device *self,
       const uint32_t *vertex_data, size_t vertex_size, const ShaderModuleInfo *vertex_info,
       const uint32_t *fragment_data, size_t fragment_size, const ShaderModuleInfo *fragment_info)
@@ -1205,6 +1347,7 @@ static Program *device_request_program_graphics_code(Device *self,
          p->d3d_code_size[0] = rhi_d3d_dxil_pairs[i][3];
          p->d3d_code[1] = rhi_d3d12.d3d_dxil + rhi_d3d_dxil_pairs[i][4];
          p->d3d_code_size[1] = rhi_d3d_dxil_pairs[i][5];
+         rhi_d3d12_program_layout(p);
          p->d3d_next_program = rhi_d3d12.d3d_programs;
          rhi_d3d12.d3d_programs = p;
          return &p->base;
@@ -1233,6 +1376,7 @@ static Program *device_request_program_compute_code(Device *self,
    p->d3d_code[0] = rhi_d3d12.d3d_dxil + rhi_d3d_dxil_blobs[p->d3d_cs][0];
    p->d3d_code_size[0] = rhi_d3d_dxil_blobs[p->d3d_cs][1];
    rhi_d3d12_build_compute_pso(p);
+   rhi_d3d12_program_layout(p);
    p->d3d_next_program = rhi_d3d12.d3d_programs;
    rhi_d3d12.d3d_programs = p;
    return &p->base;
@@ -1303,6 +1447,8 @@ static void commandbuffer_set_input_attachments(struct CommandBuffer *self, unsi
    RHI_D3D12_CS(self)->d3d_slot_kind[set][start_binding] = 5;
    RHI_D3D12_CS(self)->d3d_tables_dirty = 1;
    RHI_D3D12_CS(self)->d3d_feedback_rect.extent.width = 0;
+   RHI_D3D12_CS(self)->d3d_feedback_view = RHI_D3D12_CS(self)->d3d_color[0];
+   RHI_D3D12_CS(self)->d3d_feedback_slot = set == 0 ? start_binding + 1 : 0;
 }
 
 static bool device_input_attachment_is_copy(void) { return true; }
@@ -1939,12 +2085,11 @@ static D3D12_GPU_DESCRIPTOR_HANDLE rhi_d3d12_sampler_table(const CommandBuffer *
    return gpu;
 }
 
-/* The copy of an attachment that a feedback draw reads. */
-static D3D12_CPU_DESCRIPTOR_HANDLE rhi_d3d12_shadow(CommandBuffer *cb, const ImageView *view)
+/* The copy of an attachment that a feedback draw reads: its view. */
+static D3D12_CPU_DESCRIPTOR_HANDLE rhi_d3d12_shadow(const ImageView *view)
 {
    rhi_d3d12_view *v = RHI_D3D12_VIEW(view);
    rhi_d3d12_image *img = v->d3d_image;
-   ID3D12GraphicsCommandList *list = RHI_D3D12_LIST(cb);
    if (!img->d3d_shadow)
    {
       D3D12_HEAP_PROPERTIES heap;
@@ -1974,6 +2119,17 @@ static D3D12_CPU_DESCRIPTOR_HANDLE rhi_d3d12_shadow(CommandBuffer *cb, const Ima
    }
    else if (!(v->d3d_kinds & 16))
       return v->d3d_srv;
+   return v->d3d_shadow_srv;
+}
+
+/* The attachment's texels, as they are now, into its copy. */
+static void rhi_d3d12_shadow_copy(CommandBuffer *cb, const ImageView *view)
+{
+   rhi_d3d12_view *v = RHI_D3D12_VIEW(view);
+   rhi_d3d12_image *img = v->d3d_image;
+   ID3D12GraphicsCommandList *list = RHI_D3D12_LIST(cb);
+   if (!img->d3d_shadow || !(v->d3d_kinds & 16))
+      return;
    {
       /* Only what the draw can cover, inside the scissor: the shader reads
        * the texel under its own fragment. All of it when not told, or
@@ -1995,7 +2151,7 @@ static D3D12_CPU_DESCRIPTOR_HANDLE rhi_d3d12_shadow(CommandBuffer *cb, const Ima
          if (r > (LONG)view->info.image->create_info.width) r = (LONG)view->info.image->create_info.width;
          if (b > (LONG)view->info.image->create_info.height) b = (LONG)view->info.image->create_info.height;
          if (r <= l || b <= t)
-            return v->d3d_shadow_srv;   /* (nothing can be drawn) */
+            return;   /* (nothing can be drawn) */
       }
       memset(&from, 0, sizeof(from));
       memset(&to, 0, sizeof(to));
@@ -2012,79 +2168,41 @@ static D3D12_CPU_DESCRIPTOR_HANDLE rhi_d3d12_shadow(CommandBuffer *cb, const Ima
    }
    rhi_d3d12_transition(list, img->d3d_shadow, &img->d3d_shadow_state, RHI_D3D12_SHADER_READ);
    rhi_d3d12_transition(list, img->d3d_resource, &img->d3d_state, D3D12_RESOURCE_STATE_RENDER_TARGET);
-   return v->d3d_shadow_srv;
 }
 
-/* Tables and root arguments for the shaders of the current program. */
-static void rhi_d3d12_bind(CommandBuffer *cb, int compute, const uint32_t *groups)
+/* The descriptor tables of the current program's shaders. */
+static void rhi_d3d12_bind_tables(CommandBuffer *cb, int compute)
 {
    rhi_d3d12_program *p = (rhi_d3d12_program *)cb->current_program;
    ID3D12GraphicsCommandList *list = RHI_D3D12_LIST(cb);
    ID3D12Device *dev = rhi_d3d12.d3d_device;
    const struct rhi_d3d_shader_info *infos[2];
-   int ids[2];
-   unsigned n = 0, s, i, need = 0;
-   uint32_t spec[RHI_D3D_SPEC_CB_BYTES / 4];
-   D3D12_GPU_VIRTUAL_ADDRESS va;
+   unsigned n = 0, s, i;
    D3D12_CPU_DESCRIPTOR_HANDLE cpu;
    D3D12_GPU_DESCRIPTOR_HANDLE gpu;
    unsigned stride = rhi_d3d12.d3d_gpu_views.d3d_stride;
-   int subpass = 0;
+   unsigned at_uav, at_cbv, at_cbv1, total;
 
-   if (compute)
-      ids[n++] = p->d3d_cs;
-   else
-   {
-      ids[n++] = p->d3d_vs;
-      ids[n++] = p->d3d_ps;
-   }
-   memset(spec, 0, sizeof(spec));
-   for (s = 0; s < n; s++)
-   {
-      const struct rhi_d3d_shader_specs *sp = &rhi_d3d_shader_specs[ids[s]];
-      infos[s] = &rhi_d3d_shader_infos[ids[s]];
-      for (i = 0; i < sp->num; i++)
-         spec[sp->defaults[i].id] = sp->defaults[i].value;
-      for (i = 0; i < infos[s]->num_bindings; i++)
-      {
-         const struct rhi_d3d_binding *b = &infos[s]->bindings[i];
-         if (b->kind == RHI_D3D_BIND_TEX || b->kind == RHI_D3D_BIND_SUBPASS ||
-               b->kind == RHI_D3D_BIND_UAV || b->kind == RHI_D3D_BIND_CB)
-            need = 1;
-         /* (an input attachment is a texture to the shader: spv_lower) */
-         if (b->kind == RHI_D3D_BIND_TEX && !compute && b->set == 0 &&
-               RHI_D3D12_CS(cb)->d3d_slot_kind[0][b->binding] == 5)
-            subpass = 1;
-      }
-   }
-   for (i = 0; i < VULKAN_NUM_SPEC_CONSTANTS; i++)
-      if (cb->static_state.state.spec_constant_mask & (1u << i))
-         spec[i] = cb->potential_static_state.spec_constants[i];
-   if (groups)
-   {
-      spec[32] = groups[0];
-      spec[33] = groups[1];
-      spec[34] = groups[2];
-   }
-   memcpy(rhi_d3d12_upload(256, 256, &va), spec, sizeof(spec));
+   total = (unsigned)p->d3d_srv_n + p->d3d_uav_n + p->d3d_cbv_n + p->d3d_cbv1_n;
    if (compute)
    {
-      ID3D12GraphicsCommandList_SetComputeRootConstantBufferView(list, RHI_D3D12_ROOT_SPEC, va);
-      ID3D12GraphicsCommandList_SetComputeRoot32BitConstants(list, RHI_D3D12_ROOT_PUSH,
-            VULKAN_PUSH_CONSTANT_SIZE / 4, cb->bindings.push_constant_data, 0);
+      infos[n++] = &rhi_d3d_shader_infos[p->d3d_cs];
    }
    else
    {
-      ID3D12GraphicsCommandList_SetGraphicsRootConstantBufferView(list, RHI_D3D12_ROOT_SPEC, va);
-      ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(list, RHI_D3D12_ROOT_PUSH,
-            VULKAN_PUSH_CONSTANT_SIZE / 4, cb->bindings.push_constant_data, 0);
+      infos[n++] = &rhi_d3d_shader_infos[p->d3d_vs];
+      infos[n++] = &rhi_d3d_shader_infos[p->d3d_ps];
    }
-   if (!need || (!RHI_D3D12_CS(cb)->d3d_tables_dirty && !subpass))
-      return;
-   RHI_D3D12_CS(cb)->d3d_tables_dirty = 0;
 
-   /* SRV 16, UAV 16, CBV 16, CBV of set 1: 2. */
-   gpu = rhi_d3d12_gpu_views(50, &cpu);
+   /* One run of descriptors: the SRVs, then the UAVs, the CBVs and those
+    * of set 1, each table as long as the program reads into it. */
+   at_uav  = p->d3d_srv_n;
+   at_cbv  = at_uav + p->d3d_uav_n;
+   at_cbv1 = at_cbv + p->d3d_cbv_n;
+   cpu.ptr = 0;
+   gpu.ptr = 0;
+   if (total)
+      gpu = rhi_d3d12_gpu_views(total, &cpu);
    for (s = 0; s < n; s++)
       for (i = 0; i < infos[s]->num_bindings; i++)
       {
@@ -2103,7 +2221,7 @@ static void rhi_d3d12_bind(CommandBuffer *cb, int compute, const uint32_t *group
             cbv.SizeInBytes = RHI_D3D12_CS(cb)->d3d_cb_size[b->set][b->binding];
             if (!cbv.SizeInBytes)
                continue;
-            dst.ptr = cpu.ptr + (SIZE_T)((b->set ? 48 : 32) + b->binding) * stride;
+            dst.ptr = cpu.ptr + (SIZE_T)((b->set ? at_cbv1 : at_cbv) + b->binding) * stride;
             ID3D12Device_CreateConstantBufferView(dev, &cbv, dst);
             continue;
          }
@@ -2121,7 +2239,7 @@ static void rhi_d3d12_bind(CommandBuffer *cb, int compute, const uint32_t *group
                if (!view)
                   continue;
                if (kind == 5)
-                  src = rhi_d3d12_shadow(cb, view);
+                  src = rhi_d3d12_shadow(view);
                else
                {
                   rhi_d3d12_image_state(cb, view->info.image, RHI_D3D12_SHADER_READ);
@@ -2134,7 +2252,7 @@ static void rhi_d3d12_bind(CommandBuffer *cb, int compute, const uint32_t *group
          }
          else if (b->kind == RHI_D3D_BIND_UAV)
          {
-            dst.ptr = cpu.ptr + (SIZE_T)(16 + b->binding) * stride;
+            dst.ptr = cpu.ptr + (SIZE_T)(at_uav + b->binding) * stride;
             if (kind == 4)
             {
                const Buffer *buffer = (const Buffer *)(uintptr_t)rb->buffer.buffer;
@@ -2161,29 +2279,98 @@ static void rhi_d3d12_bind(CommandBuffer *cb, int compute, const uint32_t *group
          }
       }
    {
-      D3D12_GPU_DESCRIPTOR_HANDLE t[4];
-      D3D12_GPU_DESCRIPTOR_HANDLE samp = rhi_d3d12_sampler_table(cb);
-      t[0] = gpu;
-      t[1].ptr = gpu.ptr + 16u * stride;
-      t[2].ptr = gpu.ptr + 32u * stride;
-      t[3].ptr = gpu.ptr + 48u * stride;
-      if (compute)
+      static const unsigned roots[4] = { RHI_D3D12_ROOT_SRV, RHI_D3D12_ROOT_UAV,
+         RHI_D3D12_ROOT_CBV, RHI_D3D12_ROOT_CBV1 };
+      unsigned at[4], len[4];
+      at[0] = 0;       len[0] = p->d3d_srv_n;
+      at[1] = at_uav;  len[1] = p->d3d_uav_n;
+      at[2] = at_cbv;  len[2] = p->d3d_cbv_n;
+      at[3] = at_cbv1; len[3] = p->d3d_cbv1_n;
+      for (i = 0; i < 4; i++)
       {
-         ID3D12GraphicsCommandList_SetComputeRootDescriptorTable(list, RHI_D3D12_ROOT_SRV, t[0]);
-         ID3D12GraphicsCommandList_SetComputeRootDescriptorTable(list, RHI_D3D12_ROOT_UAV, t[1]);
-         ID3D12GraphicsCommandList_SetComputeRootDescriptorTable(list, RHI_D3D12_ROOT_CBV, t[2]);
-         ID3D12GraphicsCommandList_SetComputeRootDescriptorTable(list, RHI_D3D12_ROOT_CBV1, t[3]);
-         ID3D12GraphicsCommandList_SetComputeRootDescriptorTable(list, RHI_D3D12_ROOT_SAMPLER, samp);
+         D3D12_GPU_DESCRIPTOR_HANDLE t;
+         if (!len[i])
+            continue;
+         t.ptr = gpu.ptr + (UINT64)at[i] * stride;
+         if (compute)
+            ID3D12GraphicsCommandList_SetComputeRootDescriptorTable(list, roots[i], t);
+         else
+            ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(list, roots[i], t);
       }
-      else
+      if (p->d3d_srv_n)
       {
-         ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(list, RHI_D3D12_ROOT_SRV, t[0]);
-         ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(list, RHI_D3D12_ROOT_UAV, t[1]);
-         ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(list, RHI_D3D12_ROOT_CBV, t[2]);
-         ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(list, RHI_D3D12_ROOT_CBV1, t[3]);
-         ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(list, RHI_D3D12_ROOT_SAMPLER, samp);
+         D3D12_GPU_DESCRIPTOR_HANDLE samp = rhi_d3d12_sampler_table(cb);
+         if (compute)
+            ID3D12GraphicsCommandList_SetComputeRootDescriptorTable(list, RHI_D3D12_ROOT_SAMPLER, samp);
+         else
+            ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(list, RHI_D3D12_ROOT_SAMPLER, samp);
       }
    }
+}
+
+/* Root arguments and tables for the shaders of the current program. */
+static void rhi_d3d12_bind(CommandBuffer *cb, int compute, const uint32_t *groups)
+{
+   rhi_d3d12_program *p = (rhi_d3d12_program *)cb->current_program;
+   ID3D12GraphicsCommandList *list = RHI_D3D12_LIST(cb);
+   unsigned i;
+   const int which = compute ? 1 : 0;
+   const unsigned fslot = RHI_D3D12_CS(cb)->d3d_feedback_slot;
+   const int subpass = !compute && fslot && RHI_D3D12_CS(cb)->d3d_feedback_view &&
+      RHI_D3D12_CS(cb)->d3d_slot_kind[0][fslot - 1] == 5 &&
+      ((p->d3d_srv_mask >> (fslot - 1)) & 1);
+
+   if (p->d3d_reads_spec)
+   {
+      uint32_t spec[RHI_D3D_SPEC_CB_BYTES / 4];
+      const uint32_t mask = cb->static_state.state.spec_constant_mask;
+      memcpy(spec, p->d3d_spec_defaults, sizeof(spec));
+      for (i = 0; i < VULKAN_NUM_SPEC_CONSTANTS; i++)
+         if (mask & (1u << i))
+            spec[i] = cb->potential_static_state.spec_constants[i];
+      if (groups)
+      {
+         spec[32] = groups[0];
+         spec[33] = groups[1];
+         spec[34] = groups[2];
+      }
+      /* (a buffer per distinct set of values, not per draw) */
+      if (!RHI_D3D12_CS(cb)->d3d_spec_set[which] ||
+            memcmp(spec, RHI_D3D12_CS(cb)->d3d_spec_last[which], sizeof(spec)))
+      {
+         D3D12_GPU_VIRTUAL_ADDRESS va;
+         memcpy(rhi_d3d12_upload(256, 256, &va), spec, sizeof(spec));
+         memcpy(RHI_D3D12_CS(cb)->d3d_spec_last[which], spec, sizeof(spec));
+         RHI_D3D12_CS(cb)->d3d_spec_set[which] = 1;
+         if (compute)
+            ID3D12GraphicsCommandList_SetComputeRootConstantBufferView(list, RHI_D3D12_ROOT_SPEC, va);
+         else
+            ID3D12GraphicsCommandList_SetGraphicsRootConstantBufferView(list, RHI_D3D12_ROOT_SPEC, va);
+      }
+   }
+   if (p->d3d_reads_push && (!RHI_D3D12_CS(cb)->d3d_push_set[which] ||
+            memcmp(cb->bindings.push_constant_data, RHI_D3D12_CS(cb)->d3d_push_last[which],
+               VULKAN_PUSH_CONSTANT_SIZE)))
+   {
+      memcpy(RHI_D3D12_CS(cb)->d3d_push_last[which], cb->bindings.push_constant_data,
+            VULKAN_PUSH_CONSTANT_SIZE);
+      RHI_D3D12_CS(cb)->d3d_push_set[which] = 1;
+      if (compute)
+         ID3D12GraphicsCommandList_SetComputeRoot32BitConstants(list, RHI_D3D12_ROOT_PUSH,
+               VULKAN_PUSH_CONSTANT_SIZE / 4, cb->bindings.push_constant_data, 0);
+      else
+         ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(list, RHI_D3D12_ROOT_PUSH,
+               VULKAN_PUSH_CONSTANT_SIZE / 4, cb->bindings.push_constant_data, 0);
+   }
+   if (RHI_D3D12_CS(cb)->d3d_tables_dirty)
+   {
+      RHI_D3D12_CS(cb)->d3d_tables_dirty = 0;
+      rhi_d3d12_bind_tables(cb, compute);
+   }
+   /* A feedback draw reads the attachment as it is before that draw: the
+    * copy is made again each time, its descriptor stays the one it was. */
+   if (subpass)
+      rhi_d3d12_shadow_copy(cb, RHI_D3D12_CS(cb)->d3d_feedback_view);
 }
 
 static bool rhi_d3d12_flush_graphics(CommandBuffer *cb)
@@ -2480,6 +2667,38 @@ static void commandbuffer_copy_image(struct CommandBuffer *self, const Image *ds
          (UINT)dst_offset->x, (UINT)dst_offset->y, (UINT)dst_offset->z, &from, &box);
 }
 
+/* The scratch buffer, at least @bytes large. It starts small: only a
+ * readback whose rows D3D12 cannot lay out as Vulkan packs them goes
+ * through it, and one larger than it has seen makes a larger one (the
+ * old one is released once the GPU is past it). */
+static bool rhi_d3d12_scratch(UINT64 bytes)
+{
+   D3D12_HEAP_PROPERTIES heap;
+   D3D12_RESOURCE_DESC desc;
+   ID3D12Resource *res = NULL;
+   if (rhi_d3d12.d3d_scratch && rhi_d3d12.d3d_scratch_bytes >= bytes)
+      return true;
+   bytes = (bytes + 0xfffffu) & ~(UINT64)0xfffffu;
+   memset(&heap, 0, sizeof(heap));
+   memset(&desc, 0, sizeof(desc));
+   heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+   desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+   desc.Width = bytes;
+   desc.Height = 1;
+   desc.DepthOrArraySize = 1;
+   desc.MipLevels = 1;
+   desc.SampleDesc.Count = 1;
+   desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+   if (FAILED(ID3D12Device_CreateCommittedResource(rhi_d3d12.d3d_device, &heap, D3D12_HEAP_FLAG_NONE,
+               &desc, D3D12_RESOURCE_STATE_COPY_DEST, NULL, &IID_ID3D12Resource, (void **)&res)) || !res)
+      return false;
+   rhi_d3d12_defer_release((IUnknown *)rhi_d3d12.d3d_scratch);
+   rhi_d3d12.d3d_scratch       = res;
+   rhi_d3d12.d3d_scratch_bytes = bytes;
+   rhi_d3d12.d3d_scratch_state = D3D12_RESOURCE_STATE_COPY_DEST;
+   return true;
+}
+
 /* Vulkan packs the rows; D3D12 wants each on a 256 byte pitch and the
  * first at a multiple of 512. Where the packed layout is not that, the
  * texels go through a scratch buffer and are packed row by row on the
@@ -2525,9 +2744,9 @@ static void commandbuffer_copy_image_to_buffer(struct CommandBuffer *self, const
       ID3D12GraphicsCommandList_CopyTextureRegion(list, &to, 0, 0, 0, &from, &box);
       return;
    }
-   if ((UINT64)pitch * extent->height > RHI_D3D12_SCRATCH_BYTES)
+   if (!rhi_d3d12_scratch((UINT64)pitch * extent->height))
    {
-      LOGE("[D3D12] readback larger than the scratch buffer\n");
+      LOGE("[D3D12] no memory for a readback's scratch buffer\n");
       return;
    }
    to.pResource = rhi_d3d12.d3d_scratch;
@@ -2891,28 +3110,15 @@ static bool rhi_d3d12_device_open(Device *self, ID3D12Device *device, ID3D12Comm
    for (i = 0; i < RHI_D3D12_FRAMES; i++)
    {
       rhi_d3d12_frame *f = &rhi_d3d12.d3d_frames[i];
-      void *map = NULL;
       unsigned j;
-      heap.Type = D3D12_HEAP_TYPE_UPLOAD;
-      desc.Width = RHI_D3D12_UPLOAD_BYTES;
       for (j = 0; j < RHI_D3D12_LISTS; j++)
          if (FAILED(ID3D12Device_CreateCommandAllocator(device, D3D12_COMMAND_LIST_TYPE_DIRECT,
                      &IID_ID3D12CommandAllocator, (void **)&f->d3d_allocators[j])))
             goto fail;
-      if (FAILED(ID3D12Device_CreateCommittedResource(device, &heap, D3D12_HEAP_FLAG_NONE, &desc,
-                  D3D12_RESOURCE_STATE_GENERIC_READ, NULL, &IID_ID3D12Resource,
-                  (void **)&f->d3d_upload)) ||
-          FAILED(ID3D12Resource_Map(f->d3d_upload, 0, NULL, &map)))
+      if (!rhi_d3d12_upload_block(f, 0, RHI_D3D12_UPLOAD_BYTES))
          goto fail;
-      f->d3d_upload_map = (uint8_t *)map;
-      f->d3d_upload_va = ID3D12Resource_GetGPUVirtualAddress(f->d3d_upload);
    }
-   heap.Type = D3D12_HEAP_TYPE_DEFAULT;
-   desc.Width = RHI_D3D12_SCRATCH_BYTES;
-   rhi_d3d12.d3d_scratch_state = D3D12_RESOURCE_STATE_COPY_DEST;
-   if (FAILED(ID3D12Device_CreateCommittedResource(device, &heap, D3D12_HEAP_FLAG_NONE, &desc,
-               rhi_d3d12.d3d_scratch_state, NULL, &IID_ID3D12Resource,
-               (void **)&rhi_d3d12.d3d_scratch)))
+   if (!rhi_d3d12_scratch(RHI_D3D12_SCRATCH_BYTES))
       goto fail;
    for (i = 0; i < RHI_D3D12_LISTS; i++)
    {
@@ -2963,7 +3169,9 @@ static void rhi_d3d12_device_close(Device *self)
       rhi_d3d12_frame *f = &rhi_d3d12.d3d_frames[i];
       for (j = 0; j < f->d3d_num_garbage; j++)
          IUnknown_Release(f->d3d_garbage[j]);
-      if (f->d3d_upload) ID3D12Resource_Release(f->d3d_upload);
+      { unsigned k;
+        for (k = 0; k < RHI_D3D12_UPLOAD_BLOCKS; k++)
+           if (f->d3d_upload[k]) ID3D12Resource_Release(f->d3d_upload[k]); }
       { unsigned j;
         for (j = 0; j < RHI_D3D12_LISTS; j++)
            if (f->d3d_allocators[j]) ID3D12CommandAllocator_Release(f->d3d_allocators[j]); }
