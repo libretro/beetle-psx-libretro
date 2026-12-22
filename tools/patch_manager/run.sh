@@ -210,6 +210,7 @@ if [ -n "${FF7_USA_CUE:-}" ] && [ -n "${FF7_BIOS:-}" ]; then
    (cd "$FF7_WORK" && ${RUN:-} "$HOST" ff7real "$CORE" "$FF7_USA_CUE") || fail=1
    (cd "$FF7_WORK" && ${RUN:-} "$HOST" ff7early "$CORE" "$FF7_USA_CUE") || fail=1
    (cd "$FF7_WORK" && ${RUN:-} "$HOST" ff7back "$CORE" "$FF7_USA_CUE") || fail=1
+   (cd "$FF7_WORK" && ${RUN:-} "$HOST" ff7redraw "$CORE" "$FF7_USA_CUE") || fail=1
 else
    echo "ff7choco: skipped (FF7_USA_CUE and FF7_BIOS not set)"
 fi
@@ -224,6 +225,7 @@ ff7_real() {
    mkdir -p "$WORK/ff7$1"
    ln -sf "$3" "$WORK/ff7$1/$4"
    (cd "$WORK/ff7$1" && ${RUN:-} "$HOST" ff7real "$CORE" "$2" "$1") || fail=1
+   (cd "$WORK/ff7$1" && ${RUN:-} "$HOST" ff7redraw "$CORE" "$2" "$1") || fail=1
 }
 ff7_real pal "${FF7_PAL_CUE:-}" "${FF7_PAL_BIOS:-}" scph5502.bin
 ff7_real int "${FF7_INT_CUE:-}" "${FF7_JP_BIOS:-}" scph5500.bin

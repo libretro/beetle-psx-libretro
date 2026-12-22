@@ -100,6 +100,14 @@ u32 wm_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
 #define W_ENTITIES   11
 #define W_ENTITY(i)  ((s32 *)((u32)FA_W_ENTITY0 + (u32)(i) * 0xe0u))
 #define W_ENT_WORDS  7
+/* the entity the picture is drawn about, and the place it was drawn at: the
+ * frame's start copies it from the entity, which the tick can still move
+ * after (off a slope it was walked against); while the word is set it is
+ * brought there by steps instead (the entity changed). At the same
+ * distances on every release */
+#define W_FOLLOWED   (*(volatile u32 *)(FA_W_LIST + 8u))
+#define W_DRAWN(k)   (((volatile s32 *)(FA_W_ENTITY0 - 0x30u))[k])
+#define W_DRAWN_EASED (*(volatile u32 *)(FA_W_SHAKE + 0xc8u))
 /* the camera: its rotation (five words of halves), the translation of its
  * second matrix, its pitch, its heading, the height it follows */
 #define W_CAM_WORDS  11
@@ -269,6 +277,12 @@ static void wm_keep_in(struct wm_set *s)
       k[0] = e[3];
       k[1] = e[4];
       k[2] = e[5];
+      if ((u32)e == W_FOLLOWED && !W_DRAWN_EASED)
+      {
+         k[0] = W_DRAWN(0);
+         k[1] = W_DRAWN(1);
+         k[2] = W_DRAWN(2);
+      }
       k[3] = e[0x3c / 4];
       k[4] = e[0x40 / 4];
       k[5] = e[0x48 / 4];

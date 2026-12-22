@@ -32,6 +32,8 @@ typedef short s16;
 typedef unsigned char u8;
 
 #include "mg_addr.h"
+
+extern const volatile u32 mg_regs[];   /* the registers a hook kept (mg.ld) */
 #include "ff_between.h"
 
 /* this module's addresses on a PAL disc: its code has 5 words
@@ -283,7 +285,7 @@ static void ch_estate_put(void)
  * kept: the entry the tick sets the bones of */
 void mg_ch_keep_entry(void)
 {
-   const volatile u32 *r = (const volatile u32 *)0x80868000u;  /* mg_regs */
+   const volatile u32 *r = mg_regs;
    struct ch_set *s = &ch.set[ch.cur & 1];
    if (ch.magic != CH_MAGIC || s->nrec >= CH_ENTRIES)
       return;

@@ -2688,11 +2688,12 @@ static bool RETRO_CALLCONV host_env(unsigned cmd, void *data)
  * 16 by 16 of the newest are nearer the picture two before it than either
  * is to the one between them. A thing that moves on does not come back; a
  * picture out of its order, or drawn in part, is nearly all blocks that
- * do */
+ * do. A picture that differs from the one before in pic_back_same pixels
+ * or fewer is not new */
 #define PIC_BACK_W 384u
 #define PIC_BACK_H 240u
 static int pic_back_on;
-static unsigned pic_back_n, pic_back_new, pic_back_blocks;
+static unsigned pic_back_n, pic_back_new, pic_back_blocks, pic_back_same;
 static uint8_t pic_back[3][PIC_BACK_H][PIC_BACK_W][3];
 
 static unsigned pic_block(uint8_t (*a)[PIC_BACK_W][3],
@@ -2710,13 +2711,17 @@ static unsigned pic_block(uint8_t (*a)[PIC_BACK_W][3],
 static void pic_back_add(const uint8_t *d, unsigned w, unsigned h, size_t p)
 {
    static uint8_t now[PIC_BACK_H][PIC_BACK_W][3];
-   unsigned x, y;
+   unsigned x, y, n = 0;
 
    memset(now, 0, sizeof(now));
    for (y = 0; y < h && y < PIC_BACK_H; y++)
       for (x = 0; x < w && x < PIC_BACK_W; x++)
          memcpy(now[y][x], d + y * p + x * 4, 3);
-   if (pic_back_n && !memcmp(now, pic_back[0], sizeof(now)))
+   for (y = 0; y < PIC_BACK_H; y++)
+      for (x = 0; x < PIC_BACK_W; x++)
+         if (memcmp(now[y][x], pic_back[0][y][x], 3))
+            n++;
+   if (pic_back_n && n <= pic_back_same)
       return;
    memmove(pic_back[1], pic_back[0], 2 * sizeof(pic_back[0]));
    memcpy(pic_back[0], now, sizeof(now));
@@ -7590,6 +7595,176 @@ static int ff7_back_mode(const char *core_path, const char *cue)
    return failures != 0;
 }
 
+/* Final Fantasy VII's pictures between ticks drawn again exactly, ff7redraw
+ * <core> <cue> [release] as ff7real: the minigames and the world map, each
+ * entered by the field's request and played. A builder's state in patch
+ * memory has a word for tests, the fraction every picture between is at:
+ * put in a savestate as 4096, each is the tick's own state, so whatever the
+ * builder draws twice, leaves out or reads after the tick stepped it is a
+ * picture of its own. There must be no more pictures than the game makes
+ * with the patch off. */
+struct ff7_redraw_at
+{
+   const char *name;
+   unsigned module;
+   unsigned request;   /* the minigame's number; 6 the world map */
+   uint32_t magic;     /* the builder's state in patch memory */
+   unsigned word;      /* its fraction for tests */
+   unsigned pad;       /* held */
+};
+
+/* the fraction in the state's bytes; 0 where the builder has no state */
+static int ff7_put_fraction(uint8_t *state, size_t size, uint32_t magic,
+      unsigned word)
+{
+   size_t i;
+   for (i = 0; i + 4 * (word + 1) <= size; i++)
+      if (     state[i]     == (magic & 0xFF)
+            && state[i + 1] == ((magic >> 8) & 0xFF)
+            && state[i + 2] == ((magic >> 16) & 0xFF)
+            && state[i + 3] == (magic >> 24))
+      {
+         state[i + word * 4]     = 0x00;
+         state[i + word * 4 + 1] = 0x10;
+         state[i + word * 4 + 2] = 0x00;
+         state[i + word * 4 + 3] = 0x00;
+         return 1;
+      }
+   return 0;
+}
+
+static int ff7_redraw_mode(const char *core_path, const char *cue,
+      const char *release)
+{
+   static const struct ff7_redraw_at games[] = {
+      {"motorcycle", 6,  0, 0x4D474232u, 26, FF7_UP},
+      {"chocobo",    7,  1, 0x4D474332u, 23, FF7_UP},
+      {"snowboard",  8,  2, 0x4D474E32u, 26, FF7_UP},
+      {"submarine",  10, 4, 0x4D475332u, 24, FF7_UP},
+      {"coaster",    11, 5, 0x4D474A32u, 26, FF7_UP},
+      {"world map",  3,  6, 0x4D574D33u, 26, 5}
+   };
+   core_handle_t h = CORE_OPEN(core_path);
+   struct core c;
+   uint8_t *ram, *field, *at;
+   size_t size;
+   uint32_t m, q;
+   unsigned g, i, n[2];
+
+   for (i = 0; i < sizeof(ff7_releases) / sizeof(ff7_releases[0]); i++)
+      if (!strcmp(ff7_releases[i].name, release))
+         ff7_at = &ff7_releases[i];
+   if (!h || !core_syms(h, &c))
+   {
+      printf("FAIL: cannot open %s\n", core_path);
+      return 1;
+   }
+   extra_key   = OPT_CPU_DYNAREC;
+   extra_value = "execute";
+   opt_key     = OPT_FF7_FPS;
+   opt_value   = NULL;
+   if (!load(&c, cue))
+      return 1;
+   ram = (uint8_t *)c.get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   if (!ram)
+   {
+      printf("FAIL: no RAM\n");
+      unload(&c);
+      return 1;
+   }
+   m = ff7_at->module;
+   q = ff7_at->request;
+   ff7_to_field(&c, ram);
+   size  = c.serialize_size();
+   field = (uint8_t *)malloc(size ? size : 1);
+   at    = (uint8_t *)malloc(size ? size : 1);
+   check(field && at && c.serialize(field, size), "a state in the field");
+   for (g = 0; field && at && g < sizeof(games) / sizeof(games[0]); g++)
+   {
+      const struct ff7_redraw_at *s = &games[g];
+      host_pad    = 0;
+      opt_value   = NULL;
+      opt_updated = true;
+      if (!c.unserialize(field, size))
+         break;
+      for (i = 0; i < 200 && rd32(ram, m) != s->module; i++)
+      {
+         if (rd32(ram, m) == 1 && s->request < 6)
+         {
+            wr32(ram, q + 0xF0u, (uint32_t)s->request << 16);
+            wr32(ram, q, (rd32(ram, q) & 0xFFFF0000u) | 0x0C00u);
+         }
+         else if (rd32(ram, m) == 1)
+         {
+            wr32(ram, q, 0x00010100u);
+            wr32(ram, q + 4u, 0u);
+         }
+         ff7_run(&c, 60);
+      }
+      ff7_run(&c, 600);
+      /* past what comes before the play */
+      for (i = 0; i < (s->module == 7 ? 12u : 8u); i++)
+      {
+         ff7_tap(&c, FF7_A, 8);
+         ff7_run(&c, 60);
+         ff7_tap(&c, FF7_B, 8);
+         ff7_run(&c, 60);
+         if (s->module == 7)
+         {
+            ff7_tap(&c, FF7_START, 8);
+            ff7_run(&c, 60);
+         }
+      }
+      host_pad |= 1u << s->pad;
+      opt_value   = "120";
+      opt_updated = true;
+      ff7_run(&c, 300);
+      if (rd32(ram, m) != s->module || !c.serialize(at, size))
+      {
+         check(0, "the field's request starts each");
+         continue;
+      }
+      for (i = 0; i < 2; i++)
+      {
+         if (i && !ff7_put_fraction(at, size, s->magic, s->word))
+         {
+            check(0, "the builder's state is in the savestate");
+            break;
+         }
+         opt_value   = i ? "120" : NULL;
+         opt_updated = true;
+         if (!c.unserialize(at, size))
+            break;
+         ff7_run(&c, i ? 60 : 30);
+         /* (the edge of a figure's shadow on the world map) */
+         pic_back_same = 24;
+         pic_back_on   = 1;
+         pic_back_n    = 0;
+         pic_back_new  = 0;
+         ff7_run(&c, i ? 480 : 240);
+         pic_back_on   = 0;
+         pic_back_same = 0;
+         n[i]          = pic_back_new;
+      }
+      if (i < 2)
+         continue;
+      if (getenv("PM_VERBOSE"))
+         printf("  %s: %u pictures in 240 fields, %u at 120 with every one"
+               " between the tick's own\n", s->name, n[0], n[1]);
+      check(n[0] > 40, "it is played");
+      check(n[1] >= n[0] / 2 && n[1] <= n[0] + n[0] / 12 + 2,
+            "a picture between at the tick's place is the tick's picture");
+   }
+   host_pad = 0;
+   free(field);
+   free(at);
+   unload(&c);
+   extra_key = extra_value = NULL;
+   opt_key   = NULL;
+   opt_value = NULL;
+   return failures != 0;
+}
+
 /* Final Fantasy VII's battle at 120 in a scene whose ordering tables and
  * packets are many (formation 0x14: a cave with rain, the command menu
  * up), ff7battle <core> <cue> as ff7choco: from power on to a field,
@@ -9104,6 +9279,8 @@ int main(int argc, char **argv)
       r = ff7_real_mode(argv[2], argv[3], argc == 5 ? argv[4] : "us");
    else if (argc == 4 && !strcmp(argv[1], "ff7back"))
       r = ff7_back_mode(argv[2], argv[3]);
+   else if ((argc == 4 || argc == 5) && !strcmp(argv[1], "ff7redraw"))
+      r = ff7_redraw_mode(argv[2], argv[3], argc == 5 ? argv[4] : "us");
    else if (argc == 4 && !strcmp(argv[1], "ff7early"))
       r = ff7_early_mode(argv[2], argv[3]);
    else if (argc >= 3 && !strcmp(argv[1], "picture-files"))
@@ -9123,6 +9300,7 @@ int main(int argc, char **argv)
       printf(" | netstate <core> <cue> | ff7real <core> <cue>"
             " [us|pal|int|jp]"
             " | ff7early <core> <cue> | ff7back <core> <cue>"
+            " | ff7redraw <core> <cue> [us|pal|int|jp]"
             " | picture-files <blank:what:lead:picture>...\n");
       return 2;
    }

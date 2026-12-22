@@ -34,6 +34,8 @@ typedef short s16;
 typedef unsigned char u8;
 
 #include "mg_addr.h"
+
+extern const volatile u32 mg_regs[];   /* the registers a hook kept (mg.ld) */
 #include "ff_between.h"
 
 /* JET.BIN on a PAL disc: six words more at 0x800A7D1C, the code and
@@ -92,6 +94,8 @@ u32 mg_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
 #define JT_CART      0x800a1b64u
 #define JT_CART_ARG  (*(volatile s16 *)JP(0x800b8a88u))
 #define JT_SIGHTS    0x800a1a64u
+#define JT_BLEND     0x800a2058u  /* how the lights blend: two quads without
+                                   * a size, for their texture page */
 #define JT_CROSSHAIR 0x800a3d50u
 #define JT_BEAMS     0x800a3e58u
 #define JT_SIGHT_X   (*(volatile s16 *)JP(0x800e25ecu))
@@ -261,7 +265,7 @@ static void jt_estate_put(void)
 /* a draw of a thing: its arguments (the record the fifth) and its matrix */
 static void jt_keep(u32 fn)
 {
-   const volatile u32 *r = (const volatile u32 *)0x80868000u;  /* mg_regs */
+   const volatile u32 *r = mg_regs;
    struct jt_set *s;
    u32 mat = r[5];
    jt_start();
@@ -419,6 +423,7 @@ static u32 jt_between(u32 at, u32 f, u32 own)
       jt_sight(q, f);
       jt_things(q, f);
       GAME(JT_SIGHTS, 0, 0, 0, 0);
+      GAME(JT_BLEND, 0, 0, 0, 0);
       JT_BUF_AT = cur;
    }
    PutDrawEnv(q);

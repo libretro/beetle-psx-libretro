@@ -43,6 +43,8 @@ typedef unsigned short u16;
 typedef unsigned char u8;
 
 #include "mg_addr.h"
+
+extern const volatile u32 mg_regs[];   /* the registers a hook kept (mg.ld) */
 #include "ff_between.h"
 
 /* this module's addresses on a PAL disc: its code has 5 words
@@ -91,6 +93,10 @@ void mg_gte_put(const u32 *from);
 #define GB_VIEW_MAT  (*(volatile u32 *)MG_A(0x801163e8))
 #define GB_HUD_MODE  (*(volatile u8 *)MG_A(0x800bc4d4))
 #define GB_MESSAGE   (*(volatile u8 *)MG_A(0x800bc4dc))
+/* the riders' gauges, five of ten bytes: how much one still glows after a
+ * hit, 8 less with each time it is drawn, and its rider's blink */
+#define GB_GAUGES    ((volatile u8 *)MG_A(0x8011004c))
+#define GB_GAUGE_DRAW MG_A(0x800aece4u)
 #define GB_NO_PARENT MG_A(0x8010eb90u)
 #define GB_OBJECT    MG_A(0x800a2adcu)
 #define GB_MODEL_DRAW MG_A(0x800b12b0u)
@@ -350,7 +356,7 @@ static void mg_keep(struct mg_set *s)
 /* From mg_fps.S at a body's drawing, free code: the call and the GTE */
 void mg_gb_keep_model(void)
 {
-   const volatile u32 *r = (const volatile u32 *)0x80868000u;  /* mg_regs */
+   const volatile u32 *r = mg_regs;
    struct mg_set *s = &mg.set[mg.rec & 1];
    struct mg_model *m;
    if (mg.magic != MG_MAGIC || s->models >= MG_MODELS)
@@ -365,7 +371,7 @@ void mg_gb_keep_model(void)
  * kept: the call and the object's matrices as the tick draws them */
 void mg_gb_keep_part(void)
 {
-   const volatile u32 *r = (const volatile u32 *)0x80868000u;  /* mg_regs */
+   const volatile u32 *r = mg_regs;
    struct mg_set *s = &mg.set[mg.rec & 1];
    struct mg_part *p;
    u32 obj = r[5], parent;
@@ -518,7 +524,14 @@ static u32 mg_between(u32 at, u32 f)
    if (GB_HUD_MODE == 1)
       GAME(MG_A(0x800a34a4u), buf, 0, 0, 0);
    else
-      GAME(MG_A(0x800aeb88u), buf, 0, 0, 0);
+      /* what 0x800AEB88 draws, without its step: the glow as the tick's own
+       * picture has it */
+      for (i = 0; i < 5; i++)
+      {
+         u32 glow = GB_GAUGES[i * 10];
+         GAME(GB_GAUGE_DRAW, buf, i, glow ? glow + 8 : 0,
+               GB_GAUGES[i * 10 + 1]);
+      }
    return mg_picture(at);
 }
 

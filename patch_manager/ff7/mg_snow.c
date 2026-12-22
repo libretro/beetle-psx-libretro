@@ -32,6 +32,8 @@ typedef short s16;
 typedef unsigned char u8;
 
 #include "mg_addr.h"
+
+extern const volatile u32 mg_regs[];   /* the registers a hook kept (mg.ld) */
 #include "ff_between.h"
 
 #ifndef FF_FPS_STATE
@@ -140,8 +142,6 @@ struct sb_state
    u32 req[4];
    u32 test_frac;
    struct sb_set set[2];
-   u32 haze;        /* the GTE's IR0 before the queue is drawn: an object's
-                     * drawing takes what is there for its depth's */
 #ifdef MG_PROBE
    u32 probe_at;
    u32 probe[256][2];
@@ -270,7 +270,6 @@ void mg_sb_keep(void)
    }
 #endif
    sb.kept = 0;
-   __asm__ volatile ("mfc2 %0, $8\n\tnop" : "=r"(sb.haze));
    if (SB_MODE_FN != SB_RACING)
    {
       sb.have_prev = 0;
@@ -313,8 +312,34 @@ static u32 sb_between(u32 at, u32 f, u32 own)
             && sa->origin[2] == sb_->origin[2])
          sb_mat_lerp(cam, sa->cam, sb_->cam, f, 1);
       sb_copy(SB_CAMERA, cam, 8);
-      /* the queue: the same object in the tick before, the same place in
-       * the order as a rule */
+      /* the buffer cleared as the tick's start clears it */
+      SB_OT = SB_OT_AT(idx);
+      SB_PRIMS = SB_PRIMS_AT(idx);
+      ClearOTag(SB_OT_AT(idx), 0x1000);
+      /* the tick's drawing: the terrain, the sky, the display, the queue */
+      course = *(volatile u8 *)(*(volatile u32 *)(SB_COURSE + 0x10)
+            + (u32)(s32)SB_SEGMENT);
+      a2 = course + 1;
+      GAME(SBC(0x800a212cu, 0x800a2130u, 0x800a212cu), 0, 1, a2, 0);
+      if (SB_SKY)
+         GAME(SBC(0x800a18c4u, 0x800a18ccu, 0x800a18c4u), 0, 0, 0, 0);
+      /* the snow behind the board: its picture is of a count this drawing
+       * adds one to, and has once for the tick */
+      SB_SPRAY--;
+      if (SB_SKY)
+         GAME(SBC(0x800aab88u, 0x800bfb7cu, 0x800aab7cu), SB_VIEWER, SB_CAMERA_AT, SB_SCRATCH, (u32)(s32)SB_SKY);
+      GAME(SBC(0x800a5e80u, 0x800a5e84u, 0x800a5e84u), 0, 0, 0, 0);
+      /* the display's clock is read anew each time it is drawn, while this
+       * is set: the tick's own time, not that of this drawing, which can be
+       * a field on (the next picture's would be before it) */
+      SB_CLOCK_ON = 0;
+      GAME(SBC(0x800a1978u, 0x800a1980u, 0x800a1978u), 0, 0, 0, 0);
+      GAME(SBC(0x800a633cu, 0x800a63b8u, 0x800a6340u), 0, 0, 0, 0);
+      GAME(SBC(0x800a1a68u, 0x800a1a6cu, 0x800a1a68u), 0, 0, 0, 0);
+      /* the queue, after the terrain: its drawing adds the course's own
+       * objects (the balloons), which the tick's queue as kept has. The
+       * same object in the tick before, the same place in the order as a
+       * rule */
       for (i = 0; i < (u32)sb_->count; i++)
       {
          const u32 *eb = sb_->e[i], *ea = 0;
@@ -343,31 +368,6 @@ static u32 sb_between(u32 at, u32 f, u32 own)
          sb_copy(&SB_QUEUE[i * SB_WORDS], out, SB_WORDS);
       }
       SB_COUNT = (s16)sb_->count;
-      /* the buffer cleared as the tick's start clears it */
-      SB_OT = SB_OT_AT(idx);
-      SB_PRIMS = SB_PRIMS_AT(idx);
-      ClearOTag(SB_OT_AT(idx), 0x1000);
-      /* the tick's drawing: the terrain, the sky, the display, the queue */
-      course = *(volatile u8 *)(*(volatile u32 *)(SB_COURSE + 0x10)
-            + (u32)(s32)SB_SEGMENT);
-      a2 = course + 1;
-      GAME(SBC(0x800a212cu, 0x800a2130u, 0x800a212cu), 0, 1, a2, 0);
-      if (SB_SKY)
-         GAME(SBC(0x800a18c4u, 0x800a18ccu, 0x800a18c4u), 0, 0, 0, 0);
-      /* the snow behind the board: its picture is of a count this drawing
-       * adds one to, and has once for the tick */
-      SB_SPRAY--;
-      if (SB_SKY)
-         GAME(SBC(0x800aab88u, 0x800bfb7cu, 0x800aab7cu), SB_VIEWER, SB_CAMERA_AT, SB_SCRATCH, (u32)(s32)SB_SKY);
-      GAME(SBC(0x800a5e80u, 0x800a5e84u, 0x800a5e84u), 0, 0, 0, 0);
-      /* the display's clock is read anew each time it is drawn, while this
-       * is set: the tick's own time, not that of this drawing, which can be
-       * a field on (the next picture's would be before it) */
-      SB_CLOCK_ON = 0;
-      GAME(SBC(0x800a1978u, 0x800a1980u, 0x800a1978u), 0, 0, 0, 0);
-      GAME(SBC(0x800a633cu, 0x800a63b8u, 0x800a6340u), 0, 0, 0, 0);
-      GAME(SBC(0x800a1a68u, 0x800a1a6cu, 0x800a1a68u), 0, 0, 0, 0);
-      __asm__ volatile ("mtc2 %0, $8\n\tnop\n\tnop" : : "r"(sb.haze));
       SB_PRIMS = mg_scratch_call4(SBC(0x800aae98u, 0x800a6578u, 0x800aae8cu), 0x80180000u, SB_OT, SB_PRIMS);
    }
    /* the present */
@@ -394,7 +394,7 @@ static u32 sb_between(u32 at, u32 f, u32 own)
  * the wait's argument */
 void mg_sb_build(void)
 {
-   const volatile u32 *r = (const volatile u32 *)0x80868000u;  /* mg_regs */
+   const volatile u32 *r = mg_regs;
    u32 mode = r[4], np, nf, rr = PICTURE_PORT, p = rr & 0xffffffu, base, k;
    u32 pres = 0, n;
    s32 v = VCOUNT, until, f;

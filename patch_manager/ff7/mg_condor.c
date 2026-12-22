@@ -30,6 +30,8 @@ typedef short s16;
 typedef unsigned char u8;
 
 #include "mg_addr.h"
+
+extern const volatile u32 mg_regs[];   /* the registers a hook kept (mg.ld) */
 #include "ff_between.h"
 
 #ifndef FF_FPS_STATE
@@ -297,7 +299,7 @@ static u32 cd_between(u32 at, u32 f, u32 own)
  * $a0 (mode) is the wait's argument */
 void mg_cd_build(void)
 {
-   const volatile u32 *r = (const volatile u32 *)0x80868000u;  /* mg_regs */
+   const volatile u32 *r = mg_regs;
    u32 mode = r[4], np, nf, rr = PICTURE_PORT, p = rr & 0xffffffu, base, k;
    u32 pres = 0, n;
    s32 v = VCOUNT, until, f;

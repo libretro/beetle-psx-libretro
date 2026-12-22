@@ -261,8 +261,8 @@ holds a patch in patch memory to that. The core's side is in 9.1.
 | 0x80840000..0x8084BFFF | world map | code (limit 0x8084C000) |
 | 0x8084E000..0x8084E2FF | world map | kept registers (wm_regs, wm_game_sp, wm_call_*, wm_redraw_flag, wm_env_word, wm_regs2 at 0x8084E200) |
 | 0x80850000.. | world map | state (wm_state); stack tops 0x8085E000 and 0x80860000 |
-| 0x80860000..0x80867FFF | minigames | mg_code (limit 0x80868000) |
-| 0x80868000..0x808680FF | minigames | mg_regs; mg_game_sp 0x80868100, mg_call_fn/sp/ra 0x80868104/08/0C |
+| 0x80860000..0x8086BDFF | minigames | mg_code (limit 0x8086BE00) |
+| 0x8086BE00..0x8086BEFF | minigames | mg_regs; mg_game_sp 0x8086BF00, mg_call_fn/sp/ra 0x8086BF04/08/0C |
 | 0x8086C000.. | minigames | the running module's state: mg_gb, mg_ch, mg_sb, mg_cd all at 0x8086C000 (a module at a time; each has its own magic word); limit 0x8087E000 for the G-bike's |
 | 0x80880000.. | battle | code (limit 0x80887E00); bt_regs 0x80887E00, bt_regs2 0x80887F00 (34 words each); state bt at 0x80888000; stack top 0x808FF000 |
 | 0x808FF000..0x808FFFFF | loading | state `ff_xram` (16 words; ff_xram[0] is the patch's own setting, written by the core every picture, and the four from ff_xram[4] are a request to the core for a stretch of the disc) then code (limit 0x80900000, asserted by the linker script) |
@@ -1586,6 +1586,13 @@ into the slots. Sky (W_Sky0..2) cloud accumulators advance by the fraction.
   battle's module word at field 844 in both, the RAM the same but for the
   site words on every field before it); the texture swap is the game's
   own upload, its RAM the same, not checked on screen.
+- The place the picture is drawn about (0x80109D44, three words) is copied
+  from the followed entity (the word at FA_W_LIST + 8) at the frame's start.
+  The tick can still move the entity after that, off a slope it was walked
+  against, so the kept place is the copy: from the entity's own, the
+  pictures between were a step away from the tick's. While the word at
+  FA_W_SHAKE + 0xc8 is set the copy is brought to the entity by steps, and
+  the entity's own place is kept.
 - Tick pictures against stock: 31 of 31 found in the floor era.
 - The world builder (0x800bc420..0x800bcf00) is 55 % of a draw frame's CPU
   in the game (11); the idle frame's VSync busy wait is 88 % of an idle frame.
@@ -1596,7 +1603,7 @@ into the slots. Sky (W_Sky0..2) cloud accumulators advance by the fraction.
 
 ### 8.1 Shared code block
 
-One block `mg_code` at 0x80860000 (limit 0x80868000) holds the four
+One block `mg_code` at 0x80860000 (limit 0x8086BE00) holds the four
 builders; entries (8 bytes each, in this order, each a `j` or a hook):
 
 | Entry (MG_CODE +) | Role |
@@ -1614,8 +1621,8 @@ builders; entries (8 bytes each, in this order, each a `j` or a hook):
 
 The state of the running module is at 0x8086C000 in all four (mg_gb, mg_ch,
 mg_sb, mg_cd are exclusive; each carries its own magic so a stale state of
-another module is told from its own). Registers at 0x80868000, the game's `sp`
-and the call slots at 0x80868100..0x8086810C, the stack top 0x80880000.
+another module is told from its own). Registers at 0x8086BE00, the game's `sp`
+and the call slots at 0x8086BF00..0x8086BF0C, the stack top 0x80880000.
 
 ### 8.2 G-bike (MINI/HIGHWAY.BIN), commit ac04ae67
 
@@ -1637,6 +1644,10 @@ Loop 0x800a0184..0x800a038c. 6 sites:
   pictures on lightrec only (verified, the repro is recorded in the notes;
   the interpreter did not show it). The GTE (64 registers) is recorded with
   each replayed call.
+- The riders' gauges (0x800AEB88) are stepped as they are drawn: the glow
+  after a hit (0x8011004C, five of ten bytes) goes down by 8, and the
+  portraits blink by chance (the byte after it). The redraw calls the draw of
+  one gauge (0x800AECE4) for each with what the tick's own had.
 - Callgrind: Off 4.90 G, 59.83 8.37 G, 120 13.92 G (verified).
 
 ### 8.3 Chocobo race (MINI/CHOCOBO.BIN), commit 420371ec
@@ -1681,8 +1692,9 @@ and the present VSync at 0x800A1710 (orig 0x0C00F3B7).
   the tick stored. The snow behind the board is one of four pictures by a
   count its drawing adds to (0x800DBA84; PAL 0x800DD7C8, Japan
   0x800DE650): the redraw takes one off first.
-- Open: a balloon far down the course (6 to 11 pixels) is drawn without its
-  haze in the pictures between, at 90 and 120.
+- The terrain's drawing adds the course's own objects (the balloons) to the
+  queue, and the queue as kept has them already: the redraw puts the kept
+  queue back after the terrain, or each balloon is drawn twice.
 
 ### 8.5 Fort Condor (MINI/CONDOR.BIN), commit de9a61c5
 
@@ -1729,7 +1741,10 @@ at 0x800A4728 (orig 0x0C028F96). 60 Hz module: a tick is a field.
   two ticks' (matched by function, matrix and record; rotation halfwords cut
   at 2048, place words at 0x4000), the sights (0x800A1A64); drawn with this
   tick's second table into the display area that holds that buffer's area.
-  0x800A372C is not called: it advances the track's lists.
+  0x800A372C is not called: it advances the track's lists. 0x800A2058 is,
+  last: it puts two quads without a size into the table for their texture
+  page, which says how the lights over the track blend; without them the
+  lights were half as bright in the pictures between.
 - The pictures are early (5.5): the ones between for the presents before
   the tick's flip, the tick's own (its buffer as built) for the flip.
 - PAL (SCES-00867): JET.BIN has six words more at 0x800A7D1C; the code and
@@ -1927,9 +1942,14 @@ evenness (world map), per-object steps (minigames).
 A picture between made with every part put all of the way (the build
 switches `MG_TEST_FRAC`, `WM_TEST_FRAC` and `BT_TEST_FRAC`, 4096) must be the
 tick's own picture: whatever differs is something the drawing steps or reads
-anew. At 120, to the pixel: the motorcycle, the chocobo race, Fort Condor,
-the submarine, the coaster, the world map (both types) and the battle; the
-snowboard but for its balloon (8.4). And no part of the picture may go back:
+anew. The lane `ff7redraw` does this with the core as built, for the
+motorcycle, the chocobo race, the snowboard, the submarine, the coaster and
+the world map on all four releases: it puts the fraction into the builder's
+state (the word test_frac) in a savestate, and counts no more pictures than
+with the patch off. To the pixel but for the last step of a gauge's glow on
+the motorcycle and the edge of a figure's shadow on the world map (some 10
+pixels, one step of colour). Fort Condor by hand, in a battle on all four
+releases, to the pixel. And no part of the picture may go back:
 blocks of 16 by 16 nearer the picture two before than the one between are
 counted against the game's own (the lane `ff7back`). A pattern that moves
 half its spacing a picture counts too: the motorcycle's road at 60.
