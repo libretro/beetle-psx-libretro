@@ -2,6 +2,7 @@
  * calls the shared renderer makes, with the renderer's own shaders:
  *   - a VRAM upload: copy_vram.comp from a texel buffer into an R32_UINT
  *     storage image, read back packed;
+ *   - a readback through a storage buffer: readback_pack.comp;
  *   - a draw: flat.vert/flat.frag, a triangle given in VRAM coordinates,
  *     into a cleared render target, read back.
  * Exit 0 when the texels are the expected ones. Windows (mingw-w64);
@@ -116,6 +117,69 @@ static void test_upload(void)
    ih_reset(&vram);
 }
 
+/* Texels out through a storage buffer the shader packs them into, two
+ * 16-bit words to a uint, as the renderer reads VRAM back. */
+static void test_pack(void)
+{
+   Device *dev = &test_device;
+   ImageCreateInfo info = image_create_info_render_target(1024, 512, VK_FORMAT_R32_UINT);
+   ImageHandle vram;
+   BufferCreateInfo bi;
+   BufferHandle packed;
+   CommandBufferHandle cmd;
+   Program *prog;
+   Fence fence;
+   VkClearValue clear;
+   const uint32_t *out;
+   struct { uint32_t offset[2], extent[2], word_offset, row_words; } push;
+   unsigned i;
+
+   info.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+   vram = device_create_image(dev, &info, NULL);
+   memset(&bi, 0, sizeof(bi));
+   bi.domain = BufferDomain_CachedHost;
+   bi.size = 4096;
+   bi.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+   packed = device_create_buffer(dev, &bi, NULL);
+   prog = device_request_program_compute_code(dev, VK_SPIRV(readback_pack_comp),
+         VK_SPIRV_SIZE(readback_pack_comp), NULL);
+   if (!ih_get(&vram) || !bh_get(&packed) || !prog)
+   {
+      printf("FAIL pack: objects\n");
+      test_fails++;
+      return;
+   }
+   cmd = device_request_command_buffer(dev, Type_Generic);
+   memset(&clear, 0, sizeof(clear));
+   clear.color.uint32[0] = 0x1234;
+   commandbuffer_clear_image(cbh_get(&cmd), ih_get(&vram), &clear);
+   commandbuffer_set_program(cbh_get(&cmd), prog);
+   commandbuffer_set_storage_texture(cbh_get(&cmd), 0, 0, image_get_view(ih_get(&vram)));
+   commandbuffer_set_storage_buffer(cbh_get(&cmd), 0, 1, bh_get(&packed), 0, 4096);
+   push.offset[0] = 16; push.offset[1] = 32;
+   push.extent[0] = 16; push.extent[1] = 8;
+   push.word_offset = 4;
+   push.row_words = 8;
+   commandbuffer_push_constants(cbh_get(&cmd), &push, 0, sizeof(push));
+   commandbuffer_dispatch(cbh_get(&cmd), 1, 1, 1);
+   memset(&fence, 0, sizeof(fence));
+   device_submit(dev, &cmd, &fence, 0, NULL);
+   fence_wait(&fence);
+   fence_reset(&fence);
+   out = (const uint32_t *)device_map_host_buffer(dev, bh_get(&packed), 0);
+   if (!out || !device_invalidate_host_buffer(dev, bh_get(&packed), 0, (4 + 8 * 8) * 4))
+      expect(0, "pack map", 0, 1);
+   else
+      for (i = 0; i < 8 * 8; i++)
+         if (out[4 + i] != 0x12341234u)
+         {
+            expect(0, "packed word", out[4 + i], 0x12341234u);
+            break;
+         }
+   bh_reset(&packed);
+   ih_reset(&vram);
+}
+
 static void test_draw(void)
 {
    Device *dev = &test_device;
@@ -218,6 +282,8 @@ int main(void)
       return 1;
    }
    test_upload();
+   rhi_d3d12_next_frame();
+   test_pack();
    rhi_d3d12_next_frame();
    test_draw();
    rhi_d3d12_next_frame();

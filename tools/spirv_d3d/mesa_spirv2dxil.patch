@@ -51,7 +51,7 @@ index 0c7d474..0e9ddeb 100644
     case nir_intrinsic_image_deref_size:
     case nir_intrinsic_bindless_image_size:
 diff --git a/src/microsoft/spirv_to_dxil/spirv2dxil.c b/src/microsoft/spirv_to_dxil/spirv2dxil.c
-index e75afac..29a2af5 100644
+index e75afac..c8ec8f0 100644
 --- a/src/microsoft/spirv_to_dxil/spirv2dxil.c
 +++ b/src/microsoft/spirv_to_dxil/spirv2dxil.c
 @@ -91,6 +91,8 @@ init_nir_options(const struct dxil_spirv_runtime_conf *conf)
@@ -86,7 +86,16 @@ index e75afac..29a2af5 100644
        {0, 0, 0, 0}};
  
     struct shader shaders[MESA_SHADER_COMPUTE + 1];
-@@ -201,7 +211,7 @@ main(int argc, char **argv)
+@@ -196,12 +206,15 @@ main(int argc, char **argv)
+    conf.push_constant_cbv.base_shader_register = 0;
+    conf.push_constant_cbv.register_space = 30;
+    conf.first_vertex_and_base_instance_mode = DXIL_SPIRV_SYSVAL_TYPE_ZERO;
+-   conf.declared_read_only_images_as_srvs = true;
++   /* beetle-psx: a storage image declared readonly stays a UAV (u
++    * register), as spirv_dxbc has it: the renderers bind the DXIL and the
++    * DXBC of a module by one table. */
++   conf.declared_read_only_images_as_srvs = false;
+    conf.shader_model_max = SHADER_MODEL_6_2;
     init_nir_options(&conf);
  
     bool any_shaders = false;
@@ -95,7 +104,7 @@ index e75afac..29a2af5 100644
              -1) {
        switch (ch)
        {
-@@ -221,6 +231,9 @@ main(int argc, char **argv)
+@@ -221,6 +234,9 @@ main(int argc, char **argv)
        case 'v':
           validate = true;
           break;

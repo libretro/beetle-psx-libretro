@@ -112,6 +112,10 @@ no HLSL in this tree and no shader compiler in the core.
   `rhi/shaders_d3d/prebuilt/`. Rebuild them whenever a Vulkan shader, or
   a program's vertex/fragment pairing in the renderer, changes;
   `sh tools/spirv_d3d/check.sh` fails on a stale pack.
+- **One register table.** A module's DXBC and DXIL bind by the same
+  table (`rhi_d3d_shader_infos`): a storage image is a UAV in both, also
+  one declared `readonly` (Mesa would make that a texture; its patch
+  turns that off).
 - **No specialization.** D3D has none: `spv_lower` turns every
   specialization constant, and NumWorkgroups, into a read of a constant
   buffer the renderer fills (`rhi/rhi_d3d_shaders.h`). A specialization

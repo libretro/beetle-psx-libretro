@@ -600,7 +600,8 @@ static BufferHandle device_create_buffer(Device *self, const BufferCreateInfo *c
    desc.MipLevels = 1;
    desc.SampleDesc.Count = 1;
    desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-   if (!host && (create_info->usage & VK_BUFFER_USAGE_STORAGE_BUFFER_BIT))
+   /* (also of a host buffer: the readback a shader packs is one) */
+   if (create_info->usage & VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)
       desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
    buf->d3d_state = D3D12_RESOURCE_STATE_COMMON;
    if (FAILED(ID3D12Device_CreateCommittedResource(rhi_d3d12.d3d_device, &heap,
