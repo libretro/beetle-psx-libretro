@@ -94,10 +94,12 @@ struct rhi_d3d9_area { int area_x0, area_y0, area_x1, area_y1; };
 /* What the device is to do to the picture before the next frame, in the
  * order the GPU's commands came: an area to bring over from the software
  * rasterizer's VRAM, triangles to draw, an upload's words as they came,
- * or a copy of a part of the picture. */
-enum { RHI_D3D9_OP_AREA, RHI_D3D9_OP_TRIANGLES, RHI_D3D9_OP_UPLOAD, RHI_D3D9_OP_COPY, RHI_D3D9_OP_NONE };
-/* The pixel shader triangles are drawn with: a texture's bits a texel */
-enum { RHI_D3D9_DRAW_PLAIN, RHI_D3D9_DRAW_4BPP, RHI_D3D9_DRAW_8BPP, RHI_D3D9_DRAW_15BPP, RHI_D3D9_DRAWS };
+ * a copy of a part of the picture, or a part of it put aside to be a
+ * texture of what follows. */
+enum { RHI_D3D9_OP_AREA, RHI_D3D9_OP_TRIANGLES, RHI_D3D9_OP_UPLOAD, RHI_D3D9_OP_COPY, RHI_D3D9_OP_SNAPSHOT, RHI_D3D9_OP_NONE };
+/* The pixel shader triangles are drawn with: a texture's bits a texel, or
+ * a 15 bit one taken from the picture as it is there (OP_SNAPSHOT) */
+enum { RHI_D3D9_DRAW_PLAIN, RHI_D3D9_DRAW_4BPP, RHI_D3D9_DRAW_8BPP, RHI_D3D9_DRAW_15BPP, RHI_D3D9_DRAW_PICTURE, RHI_D3D9_DRAWS };
 /* How its texels are filtered: the shaders of one texture depth */
 enum { RHI_D3D9_NEAREST, RHI_D3D9_BILINEAR, RHI_D3D9_3POINT, RHI_D3D9_FILTERS };
 /* How a triangle's pixels go on what is there: over it, or one of the
@@ -113,7 +115,7 @@ struct rhi_d3d9_op
    uint8_t  op_mask_bit;              /* the mask bit all pixels get */
    /* The area brought over, or a part of VRAM the triangles are all in */
    uint16_t op_x0, op_y0, op_x1, op_y1;
-   /* Where a copy is from */
+   /* Where a copy is from, or the page a snapshot is of */
    uint16_t op_from_x, op_from_y;
    /* What triangles are clipped to */
    uint16_t op_clip_x0, op_clip_y0, op_clip_x1, op_clip_y1;
@@ -127,8 +129,13 @@ static struct rhi_d3d9_draw_vertex rhi_d3d9_draw_vertices[RHI_D3D9_MAX_VERTICES]
 static struct rhi_d3d9_vertex      rhi_d3d9_area_vertices[RHI_D3D9_MAX_AREAS * 6];
 /* The words of uploads (GPU_KeepUploads), each where it goes in VRAM */
 static uint16_t                    rhi_d3d9_upload_words[RHI_D3D9_VRAM_W * RHI_D3D9_VRAM_H];
-/* A copy is made by way of a texture this many native pixels wide and high */
+/* A copy is made by way of a texture this many native pixels wide and
+ * high, which is a page's size: it is also where a snapshot is */
 #define RHI_D3D9_COPY_SIZE    256
+/* A part of the picture with an upload in it, and what was made of it.
+ * With more of them than this the last one takes in the rest. */
+struct rhi_d3d9_reuse { struct rhi_d3d9_area reuse_of, reuse_made; };
+#define RHI_D3D9_MAX_REUSES   64
 
 static struct
 {
@@ -191,10 +198,21 @@ static struct
    uint32_t d3d9_sampled[RHI_D3D9_BLOCK_ROWS];
    bool     d3d9_any_sampled;
    struct rhi_d3d9_area d3d9_textured;
+   /* The same of uploads in the picture that were copied or drawn from:
+    * another upload there has them made with its own words */
+   struct rhi_d3d9_reuse d3d9_reuses[RHI_D3D9_MAX_REUSES];
+   unsigned d3d9_reuse_count;
    /* The blocks something of is brought over in the list. What is brought
     * over is as it is at the frame's end, with all that is still to be
     * drawn on it: nothing that depends on what is there is drawn on it. */
    uint32_t d3d9_brought[RHI_D3D9_BLOCK_ROWS];
+   /* The blocks the picture has something in that the device drew, which
+    * is more than VRAM has above 1x. From frame to frame. */
+   uint32_t d3d9_drawn[RHI_D3D9_BLOCK_ROWS];
+   /* The last snapshot in the list, its number + 1, or 0 when what it is
+    * of has been written since; whether the rest of its page has not */
+   unsigned d3d9_snapshot;
+   bool     d3d9_snapshot_grows;
    /* The blocks uploads in the list are in, and whether one is written
     * in after it: none is, and what they wrote is VRAM at the frame's
     * end */
@@ -364,6 +382,7 @@ static void rhi_d3d9_forget_sampled(void)
 static void rhi_d3d9_forget_uploads(void)
 {
    memset(rhi_d3d9.d3d9_uploaded, 0, sizeof(rhi_d3d9.d3d9_uploaded));
+   rhi_d3d9.d3d9_reuse_count      = 0;
    rhi_d3d9.d3d9_any_uploaded     = false;
    rhi_d3d9.d3d9_upload_overdrawn = false;
 }
@@ -377,6 +396,8 @@ static void rhi_d3d9_mark_all(void)
    rhi_d3d9.d3d9_op_count          = 0;
    rhi_d3d9.d3d9_draw_vertex_count = 0;
    memset(rhi_d3d9.d3d9_brought, 0, sizeof(rhi_d3d9.d3d9_brought));
+   memset(rhi_d3d9.d3d9_drawn, 0, sizeof(rhi_d3d9.d3d9_drawn));
+   rhi_d3d9.d3d9_snapshot          = 0;
    rhi_d3d9.d3d9_quad_taken        = false;
    rhi_d3d9_forget_uploads();
    rhi_d3d9_forget_sampled();
@@ -404,12 +425,82 @@ static uint32_t rhi_d3d9_block_columns(int x0, int x1)
    return (0xfffffffful >> (31 - last)) & (0xfffffffful << first);
 }
 
+/* The blocks that are wholly in the area, out of @blocks */
+static void rhi_d3d9_clear_blocks(uint32_t *blocks, const struct rhi_d3d9_area *a)
+{
+   const int first = (a->area_x0 + 31) >> 5, last = a->area_x1 >> 5;
+   uint32_t  columns;
+   int row;
+   if (last <= first)
+      return;
+   columns = rhi_d3d9_block_columns(first * 32, last * 32);
+   for (row = (a->area_y0 + 15) >> 4; row < a->area_y1 >> 4; row++)
+      blocks[row] &= ~columns;
+}
+
+/* Whether any of @blocks has something of the area in it */
+static bool rhi_d3d9_in_blocks(const uint32_t *blocks, const struct rhi_d3d9_area *a)
+{
+   const uint32_t columns = rhi_d3d9_block_columns(a->area_x0, a->area_x1);
+   int row;
+   for (row = a->area_y0 >> 4; row <= (a->area_y1 - 1) >> 4; row++)
+      if (blocks[row] & columns)
+         return true;
+   return false;
+}
+
+static void rhi_d3d9_mark_drawn(const struct rhi_d3d9_area *a)
+{
+   const uint32_t columns = rhi_d3d9_block_columns(a->area_x0, a->area_x1);
+   int row;
+   for (row = a->area_y0 >> 4; row <= (a->area_y1 - 1) >> 4; row++)
+      rhi_d3d9.d3d9_drawn[row] |= columns;
+}
+
+static bool rhi_d3d9_overlap(const struct rhi_d3d9_area *a, const struct rhi_d3d9_area *b)
+{
+   return a->area_x0 < b->area_x1 && b->area_x0 < a->area_x1
+       && a->area_y0 < b->area_y1 && b->area_y0 < a->area_y1;
+}
+
+static struct rhi_d3d9_area rhi_d3d9_op_area(const struct rhi_d3d9_op *op)
+{
+   struct rhi_d3d9_area a;
+   a.area_x0 = op->op_x0;
+   a.area_y0 = op->op_y0;
+   a.area_x1 = op->op_x1;
+   a.area_y1 = op->op_y1;
+   return a;
+}
+
+/* The area is written: the last snapshot is not of what is there if it
+ * is in it, nor can it take in more of its page. */
+static void rhi_d3d9_snapshot_written(const struct rhi_d3d9_area *a)
+{
+   const struct rhi_d3d9_op *op;
+   struct rhi_d3d9_area of;
+   if (!rhi_d3d9.d3d9_snapshot)
+      return;
+   op = &rhi_d3d9_ops[rhi_d3d9.d3d9_snapshot - 1];
+   of = rhi_d3d9_op_area(op);
+   if (rhi_d3d9_overlap(a, &of))
+      rhi_d3d9.d3d9_snapshot = 0;
+   of.area_x0 = op->op_from_x;
+   of.area_y0 = op->op_from_y;
+   of.area_x1 = of.area_x0 + RHI_D3D9_COPY_SIZE;
+   of.area_y1 = of.area_y0 + RHI_D3D9_COPY_SIZE;
+   if (rhi_d3d9_overlap(a, &of))
+      rhi_d3d9.d3d9_snapshot_grows = false;
+}
+
 /* An area inside VRAM the picture takes from the software rasterizer's */
 static void rhi_d3d9_list_area(const struct rhi_d3d9_area *a)
 {
    const uint32_t columns = rhi_d3d9_block_columns(a->area_x0, a->area_x1);
    struct rhi_d3d9_op *op;
    int row;
+   rhi_d3d9_snapshot_written(a);
+   rhi_d3d9_clear_blocks(rhi_d3d9.d3d9_drawn, a);
    for (row = a->area_y0 >> 4; row <= (a->area_y1 - 1) >> 4; row++)
       rhi_d3d9.d3d9_brought[row] |= columns;
    if (rhi_d3d9.d3d9_op_count)
@@ -431,25 +522,15 @@ static void rhi_d3d9_list_area(const struct rhi_d3d9_area *a)
 
 static bool rhi_d3d9_is_brought(const struct rhi_d3d9_area *a)
 {
-   const uint32_t columns = rhi_d3d9_block_columns(a->area_x0, a->area_x1);
-   int row;
-   for (row = a->area_y0 >> 4; row <= (a->area_y1 - 1) >> 4; row++)
-      if (rhi_d3d9.d3d9_brought[row] & columns)
-         return true;
-   return false;
+   return rhi_d3d9_in_blocks(rhi_d3d9.d3d9_brought, a);
 }
 
-/* All of the area is filled: whole blocks of it are the device's again. */
+/* All of the area is filled: whole blocks of it are the device's again,
+ * with nothing in them that VRAM has not. */
 static void rhi_d3d9_filled(const struct rhi_d3d9_area *a)
 {
-   const int first = (a->area_x0 + 31) >> 5, last = a->area_x1 >> 5;
-   uint32_t  columns;
-   int row;
-   if (last <= first)
-      return;
-   columns = rhi_d3d9_block_columns(first * 32, last * 32);
-   for (row = (a->area_y0 + 15) >> 4; row < a->area_y1 >> 4; row++)
-      rhi_d3d9.d3d9_brought[row] &= ~columns;
+   rhi_d3d9_clear_blocks(rhi_d3d9.d3d9_brought, a);
+   rhi_d3d9_clear_blocks(rhi_d3d9.d3d9_drawn, a);
 }
 
 /* A command is to write in the area, inside VRAM. The device samples a
@@ -459,6 +540,7 @@ static void rhi_d3d9_before_write(const struct rhi_d3d9_area *a)
 {
    const uint32_t columns = rhi_d3d9_block_columns(a->area_x0, a->area_x1);
    int            row;
+   rhi_d3d9_snapshot_written(a);
    if (rhi_d3d9.d3d9_any_uploaded && !rhi_d3d9.d3d9_upload_overdrawn)
       for (row = a->area_y0 >> 4; row <= (a->area_y1 - 1) >> 4; row++)
          if (rhi_d3d9.d3d9_uploaded[row] & columns)
@@ -605,12 +687,11 @@ static bool rhi_d3d9_sampling(int x, int y, int width, int height,
    return false;
 }
 
-/* The same of what the vertices' texture and CLUT are made of. */
-static bool rhi_d3d9_texture_in(const struct rhi_d3d9_draw_vertex *v, unsigned draw,
-      const struct rhi_d3d9_area *a, bool mark)
+/* The first and the last texels of the page the vertices' texture has:
+ * false when they are the window's and not the vertices' own. */
+static bool rhi_d3d9_texels(const struct rhi_d3d9_draw_vertex *v, int *least, int *greatest)
 {
-   const int shift = draw == RHI_D3D9_DRAW_4BPP ? 2 : draw == RHI_D3D9_DRAW_8BPP ? 1 : 0;
-   int least[2], greatest[2];
+   bool     own = true;
    unsigned i;
    for (i = 0; i < 2; i++)
    {
@@ -620,25 +701,71 @@ static bool rhi_d3d9_texture_in(const struct rhi_d3d9_draw_vertex *v, unsigned d
       {
          least[i]    = v->dv_window[i + 2];
          greatest[i] = least[i] + v->dv_window[i] - 1;
+         own         = false;
       }
    }
+   return own;
+}
+
+/* The same of what the vertices' texture and CLUT are made of. */
+static bool rhi_d3d9_texture_in(const struct rhi_d3d9_draw_vertex *v, unsigned draw,
+      const struct rhi_d3d9_area *a, bool mark)
+{
+   const int shift = draw == RHI_D3D9_DRAW_4BPP ? 2 : draw == RHI_D3D9_DRAW_8BPP ? 1 : 0;
+   int least[2], greatest[2];
+   rhi_d3d9_texels(v, least, greatest);
    if (rhi_d3d9_sampling(v->dv_page[0] + (least[0] >> shift), v->dv_page[1] + least[1],
             (greatest[0] >> shift) - (least[0] >> shift) + 1, greatest[1] - least[1] + 1, a, mark))
       return true;
    return shift && rhi_d3d9_sampling(v->dv_page[2], v->dv_page[3], shift == 2 ? 16 : 256, 1, a, mark);
 }
 
-/* @a was made from what is noted as sampled. */
-static void rhi_d3d9_made_from_sampled(const struct rhi_d3d9_area *a)
+/* @t is to have @a in it too, or with @first nothing else. */
+static void rhi_d3d9_take_in(struct rhi_d3d9_area *t, const struct rhi_d3d9_area *a, bool first)
 {
-   struct rhi_d3d9_area *t = &rhi_d3d9.d3d9_textured;
-   if (!rhi_d3d9.d3d9_any_sampled)
+   if (first)
       *t = *a;
    if (a->area_x0 < t->area_x0) t->area_x0 = a->area_x0;
    if (a->area_y0 < t->area_y0) t->area_y0 = a->area_y0;
    if (a->area_x1 > t->area_x1) t->area_x1 = a->area_x1;
    if (a->area_y1 > t->area_y1) t->area_y1 = a->area_y1;
+}
+
+/* @a was made from what is noted as sampled. */
+static void rhi_d3d9_made_from_sampled(const struct rhi_d3d9_area *a)
+{
+   rhi_d3d9_take_in(&rhi_d3d9.d3d9_textured, a, !rhi_d3d9.d3d9_any_sampled);
    rhi_d3d9.d3d9_any_sampled = true;
+}
+
+/* @to was made from @from, which has something of an upload in it. */
+static void rhi_d3d9_list_reuse(const struct rhi_d3d9_area *from, const struct rhi_d3d9_area *to)
+{
+   struct rhi_d3d9_reuse *reuse;
+   const bool first = rhi_d3d9.d3d9_reuse_count < RHI_D3D9_MAX_REUSES;
+   if (first)
+      rhi_d3d9.d3d9_reuse_count++;
+   reuse = &rhi_d3d9.d3d9_reuses[rhi_d3d9.d3d9_reuse_count - 1];
+   rhi_d3d9_take_in(&reuse->reuse_of, from, first);
+   rhi_d3d9_take_in(&reuse->reuse_made, to, first);
+}
+
+/* @to was made from @from, in the picture: from an upload, maybe, or from
+ * what was made from one. */
+static void rhi_d3d9_made_from_picture(const struct rhi_d3d9_area *from, const struct rhi_d3d9_area *to)
+{
+   const unsigned count = rhi_d3d9.d3d9_reuse_count;
+   unsigned i;
+   if (!rhi_d3d9.d3d9_any_uploaded)
+      return;
+   for (i = 0; i < count; i++)
+      if (rhi_d3d9_overlap(&rhi_d3d9.d3d9_reuses[i].reuse_made, from))
+      {
+         const struct rhi_d3d9_area of = rhi_d3d9.d3d9_reuses[i].reuse_of;
+         rhi_d3d9_list_reuse(&of, to);
+      }
+   if (rhi_d3d9_in_blocks(rhi_d3d9.d3d9_uploaded, from))
+      rhi_d3d9_list_reuse(from, to);
 }
 
 /* Whether a textured draw takes two passes: the texels with the mask bit
@@ -652,20 +779,136 @@ static bool rhi_d3d9_two_passes(unsigned draw, unsigned blend, bool tested, bool
    return tested || mask_bit || (blend != RHI_D3D9_ADD && blend != RHI_D3D9_ADD_QUARTER);
 }
 
+/* Whether what the vertices draw within @bounds is the same made from a
+ * snapshot of @texels, their 15 bit texture's place in VRAM: they do not
+ * draw on it, or read each texel before they write there. The rasterizer
+ * goes through a sprite, texels and pixels one to one, row by row from the
+ * top and in each from the left; of a triangle no more is gone by than
+ * that a pixel made of itself is. */
+static bool rhi_d3d9_reads_first(const struct rhi_d3d9_draw_vertex *v, unsigned count, bool own,
+      const struct rhi_d3d9_area *texels, const struct rhi_d3d9_area *bounds)
+{
+   /* (rhi_d3d9_texture_place) */
+   const float half = rhi_d3d9.d3d9_scale > 1 ? 0.5f : 0.0f;
+   const float right = (float)v->dv_page[0] + v->dv_u + half - v->dv_x;
+   const float down  = (float)v->dv_page[1] + v->dv_v + half - v->dv_y;
+   unsigned i;
+   if (!rhi_d3d9_overlap(texels, bounds))
+      return true;
+   if (!own)
+      return false;
+   for (i = 0; i < count; i++)
+      if (     v[i].dv_q != 1.0f
+            || fabs((float)v[i].dv_page[0] + v[i].dv_u + half - v[i].dv_x - right) > 0.015625
+            || fabs((float)v[i].dv_page[1] + v[i].dv_v + half - v[i].dv_y - down) > 0.015625)
+         return false;
+   if (fabs(right) < 0.015625 && fabs(down) < 0.015625)
+      return true;
+   if (count != 6 || fabs(right - floor(right + 0.5f)) > 0.015625 || fabs(down - floor(down + 0.5f)) > 0.015625)
+      return false;
+   return down > 0.5f || (down > -0.5f && right > 0.5f);
+}
+
+/* Whether the vertices' 15 bit texture, whose place in VRAM goes into
+ * @texels, is to be taken from the picture: something in it was drawn by
+ * the device, or it is so near to where they draw that the VRAM texture
+ * will not do; and the picture has it as it is now. */
+static bool rhi_d3d9_from_picture(const struct rhi_d3d9_draw_vertex *v, unsigned count,
+      const struct rhi_d3d9_area *bounds, struct rhi_d3d9_area *texels)
+{
+   int  least[2], greatest[2];
+   const bool own = rhi_d3d9_texels(v, least, greatest);
+   texels->area_x0 = v->dv_page[0] + least[0];
+   texels->area_y0 = v->dv_page[1] + least[1];
+   texels->area_x1 = v->dv_page[0] + greatest[0] + 1;
+   texels->area_y1 = v->dv_page[1] + greatest[1] + 1;
+   return texels->area_x1 <= RHI_D3D9_VRAM_W && texels->area_y1 <= RHI_D3D9_VRAM_H
+         && !rhi_d3d9_is_brought(texels)
+         && (rhi_d3d9_in_blocks(rhi_d3d9.d3d9_drawn, texels)
+            || rhi_d3d9_texture_in(v, RHI_D3D9_DRAW_15BPP, bounds, false))
+         && rhi_d3d9_reads_first(v, count, own, texels, bounds);
+}
+
+/* A snapshot with @texels, which are in the page at (@page_x, @page_y):
+ * the last one, if they are still what it is of, or a new entry; false
+ * when the list is full. */
+static bool rhi_d3d9_list_snapshot(int page_x, int page_y, const struct rhi_d3d9_area *texels)
+{
+   struct rhi_d3d9_op *op;
+   if (rhi_d3d9.d3d9_snapshot)
+   {
+      op = &rhi_d3d9_ops[rhi_d3d9.d3d9_snapshot - 1];
+      if (op->op_from_x == page_x && op->op_from_y == page_y)
+      {
+         if (     texels->area_x0 >= op->op_x0 && texels->area_x1 <= op->op_x1
+               && texels->area_y0 >= op->op_y0 && texels->area_y1 <= op->op_y1)
+            return true;
+         if (rhi_d3d9.d3d9_snapshot_grows)
+         {
+            if (texels->area_x0 < op->op_x0) op->op_x0 = (uint16_t)texels->area_x0;
+            if (texels->area_y0 < op->op_y0) op->op_y0 = (uint16_t)texels->area_y0;
+            if (texels->area_x1 > op->op_x1) op->op_x1 = (uint16_t)texels->area_x1;
+            if (texels->area_y1 > op->op_y1) op->op_y1 = (uint16_t)texels->area_y1;
+            return true;
+         }
+      }
+   }
+   if (!(op = rhi_d3d9_new_op(0)))
+      return false;
+   op->op_kind   = RHI_D3D9_OP_SNAPSHOT;
+   op->op_from_x = (uint16_t)page_x;
+   op->op_from_y = (uint16_t)page_y;
+   op->op_x0     = (uint16_t)texels->area_x0;
+   op->op_y0     = (uint16_t)texels->area_y0;
+   op->op_x1     = (uint16_t)texels->area_x1;
+   op->op_y1     = (uint16_t)texels->area_y1;
+   rhi_d3d9.d3d9_snapshot       = rhi_d3d9.d3d9_op_count;
+   rhi_d3d9.d3d9_snapshot_grows = true;
+   return true;
+}
+
+/* What the vertices say of a 15 bit texture, in the picture's pixels:
+ * the native place half a pixel up and to the left of the middle of one
+ * (rhi_d3d9_texture_place) is that pixel. */
+static void rhi_d3d9_texture_onto_picture(struct rhi_d3d9_draw_vertex *v, unsigned count)
+{
+   const int   scale = (int)rhi_d3d9.d3d9_scale;
+   const float half  = 0.5f * (float)(scale - 1);
+   unsigned k;
+   for (; count--; v++)
+   {
+      v->dv_u = v->dv_u * (float)scale + half * v->dv_q;
+      v->dv_v = v->dv_v * (float)scale + half * v->dv_q;
+      for (k = 0; k < 4; k++)
+      {
+         v->dv_limits[k] = (int16_t)(v->dv_limits[k] * scale + (k > 1 ? scale - 1 : 0));
+         v->dv_window[k] = (int16_t)(v->dv_window[k] * scale);
+      }
+   }
+}
+
 /* Triangles the device draws, all within @bounds, which is inside the
  * drawing area @clip: @count vertices, or false when they are to be left. */
 static bool rhi_d3d9_list_triangles(const struct rhi_d3d9_draw_vertex *vertices, unsigned count,
       unsigned draw, unsigned filter, unsigned blend, bool tested, const struct rhi_d3d9_area *bounds,
       const struct rhi_d3d9_area *clip, bool mask_bit)
 {
-   struct rhi_d3d9_op *op = NULL;
+   struct rhi_d3d9_op  *op = NULL;
+   struct rhi_d3d9_area texels;
+   if (draw == RHI_D3D9_DRAW_15BPP && rhi_d3d9_from_picture(vertices, count, bounds, &texels))
+      draw = RHI_D3D9_DRAW_PICTURE;
    /* (it draws on its own texture) */
-   if (draw != RHI_D3D9_DRAW_PLAIN && rhi_d3d9_texture_in(vertices, draw, bounds, false))
+   else if (draw != RHI_D3D9_DRAW_PLAIN && rhi_d3d9_texture_in(vertices, draw, bounds, false))
       return false;
    rhi_d3d9_before_write(bounds);
+   /* (it was as it is now when this was asked, and may not be any more) */
+   if (draw == RHI_D3D9_DRAW_PICTURE && rhi_d3d9_is_brought(&texels))
+      return false;
    /* (which may have brought something over just now) */
    if ((blend != RHI_D3D9_OVER || tested) && rhi_d3d9_is_brought(bounds))
       return false;
+   if (draw == RHI_D3D9_DRAW_PICTURE && !rhi_d3d9_list_snapshot(vertices->dv_page[0], vertices->dv_page[1], &texels))
+      return true;
    if (rhi_d3d9.d3d9_op_count)
    {
       op = &rhi_d3d9_ops[rhi_d3d9.d3d9_op_count - 1];
@@ -713,9 +956,16 @@ static bool rhi_d3d9_list_triangles(const struct rhi_d3d9_draw_vertex *vertices,
       op->op_vertices     = 0;
    }
    memcpy(&rhi_d3d9_draw_vertices[rhi_d3d9.d3d9_draw_vertex_count], vertices, count * sizeof(*vertices));
+   if (draw == RHI_D3D9_DRAW_PICTURE)
+      rhi_d3d9_texture_onto_picture(&rhi_d3d9_draw_vertices[rhi_d3d9.d3d9_draw_vertex_count], count);
    op->op_vertices                 += count;
    rhi_d3d9.d3d9_draw_vertex_count += count;
-   if (draw != RHI_D3D9_DRAW_PLAIN)
+   /* (what it is made of may be under it) */
+   rhi_d3d9_snapshot_written(bounds);
+   rhi_d3d9_mark_drawn(bounds);
+   if (draw == RHI_D3D9_DRAW_PICTURE)
+      rhi_d3d9_made_from_picture(&texels, bounds);
+   else if (draw != RHI_D3D9_DRAW_PLAIN)
    {
       rhi_d3d9_texture_in(vertices, draw, bounds, true);
       rhi_d3d9_made_from_sampled(bounds);
@@ -1260,11 +1510,20 @@ static void rhi_d3d9_list_upload(void)
    const struct rhi_d3d9_area *a = &rhi_d3d9.d3d9_upload_area;
    const uint32_t columns = rhi_d3d9_block_columns(a->area_x0, a->area_x1);
    bool listed = false, over_upload = false;
+   unsigned i;
    int  row;
    /* (Of two uploads to one place only the last one's words are kept. That
     * does when it covers the other, and not when it leaves pixels of it.) */
    for (row = a->area_y0 >> 4; row <= (a->area_y1 - 1) >> 4; row++)
       over_upload = over_upload || (rhi_d3d9.d3d9_uploaded[row] & columns);
+   for (i = 0; i < rhi_d3d9.d3d9_reuse_count; i++)
+      if (rhi_d3d9_overlap(&rhi_d3d9.d3d9_reuses[i].reuse_of, a))
+      {
+         const struct rhi_d3d9_area made = rhi_d3d9.d3d9_reuses[i].reuse_made;
+         rhi_d3d9.d3d9_reuses[i--] = rhi_d3d9.d3d9_reuses[--rhi_d3d9.d3d9_reuse_count];
+         rhi_d3d9_before_write(&made);
+         rhi_d3d9_list_area(&made);
+      }
    if (!(over_upload && rhi_d3d9.d3d9_upload_tested)
          && rhi_d3d9_list_transfer(RHI_D3D9_OP_UPLOAD, a, rhi_d3d9.d3d9_upload_tested,
             rhi_d3d9.d3d9_upload_mask_bit, &listed))
@@ -1327,13 +1586,12 @@ static void rhi_d3d9_copy(const PS_GPU *g, const uint32_t *cb)
 {
    struct rhi_d3d9_area from, to;
    struct rhi_d3d9_op *op;
-   const uint32_t *uploaded = rhi_d3d9.d3d9_uploaded;
-   bool listed = false, of_upload = false;
-   int  row;
+   bool listed = false, of_drawn;
    if (     rhi_d3d9_transfer_area(cb[1], cb[3], &from) && rhi_d3d9_transfer_area(cb[2], cb[3], &to)
          && rhi_d3d9_copy_in_parts(&from, &to)
          && !rhi_d3d9_is_brought(&from))
    {
+      of_drawn = rhi_d3d9_in_blocks(rhi_d3d9.d3d9_drawn, &from);
       op = rhi_d3d9_list_transfer(RHI_D3D9_OP_COPY, &to, g->MaskEvalAND != 0, g->MaskSetOR != 0, &listed);
       /* (listing it may have brought over what it is of) */
       if (op && rhi_d3d9_is_brought(&from))
@@ -1343,19 +1601,13 @@ static void rhi_d3d9_copy(const PS_GPU *g, const uint32_t *cb)
       }
       else if (op)
       {
-         const uint32_t columns = rhi_d3d9_block_columns(from.area_x0, from.area_x1);
+         /* (it goes by way of the texture a snapshot is in) */
+         rhi_d3d9.d3d9_snapshot = 0;
+         if (of_drawn)
+            rhi_d3d9_mark_drawn(&to);
          op->op_from_x = (uint16_t)from.area_x0;
          op->op_from_y = (uint16_t)from.area_y0;
-         /* Another upload to where an upload was copied from: both are
-          * drawn with the words of the last. */
-         for (row = from.area_y0 >> 4; row <= (from.area_y1 - 1) >> 4; row++)
-            of_upload = of_upload || (uploaded[row] & columns);
-         if (of_upload)
-         {
-            rhi_d3d9_sampling(from.area_x0, from.area_y0, from.area_x1 - from.area_x0,
-                  from.area_y1 - from.area_y0, &to, true);
-            rhi_d3d9_made_from_sampled(&to);
-         }
+         rhi_d3d9_made_from_picture(&from, &to);
       }
    }
    if (!listed)
@@ -1541,9 +1793,12 @@ static bool rhi_d3d9_make_all(void)
    for (i = 0; i < RHI_D3D9_FILTERS * RHI_D3D9_DRAWS; i++)
    {
       static const DWORD *const code[RHI_D3D9_FILTERS][RHI_D3D9_DRAWS] = {
-         { rhi_d3d9_code_ps_draw, rhi_d3d9_code_ps_draw4, rhi_d3d9_code_ps_draw8, rhi_d3d9_code_ps_draw15 },
-         { NULL, rhi_d3d9_code_ps_draw4_linear, rhi_d3d9_code_ps_draw8_linear, rhi_d3d9_code_ps_draw15_linear },
-         { NULL, rhi_d3d9_code_ps_draw4_3point, rhi_d3d9_code_ps_draw8_3point, rhi_d3d9_code_ps_draw15_3point }
+         { rhi_d3d9_code_ps_draw, rhi_d3d9_code_ps_draw4, rhi_d3d9_code_ps_draw8, rhi_d3d9_code_ps_draw15,
+           rhi_d3d9_code_ps_drawn },
+         { NULL, rhi_d3d9_code_ps_draw4_linear, rhi_d3d9_code_ps_draw8_linear, rhi_d3d9_code_ps_draw15_linear,
+           rhi_d3d9_code_ps_drawn_linear },
+         { NULL, rhi_d3d9_code_ps_draw4_3point, rhi_d3d9_code_ps_draw8_3point, rhi_d3d9_code_ps_draw15_3point,
+           rhi_d3d9_code_ps_drawn_3point }
       };
       const unsigned filter = i / RHI_D3D9_DRAWS, draw = i % RHI_D3D9_DRAWS;
       if (code[filter][draw] && FAILED(IDirect3DDevice9_CreatePixelShader(device, code[filter][draw],
@@ -1810,7 +2065,10 @@ static void rhi_d3d9_drop_covered(void)
    while (i--)
    {
       struct rhi_d3d9_op *op = &rhi_d3d9_ops[i];
-      if (op->op_x0 >= x0 && op->op_x1 <= x1 && op->op_y0 >= y0 && op->op_y1 <= y1)
+      /* (what a snapshot is of is wanted before it is covered) */
+      if (op->op_kind == RHI_D3D9_OP_SNAPSHOT)
+         x0 = y0 = x1 = y1 = 0;
+      else if (op->op_x0 >= x0 && op->op_x1 <= x1 && op->op_y0 >= y0 && op->op_y1 <= y1)
          op->op_kind = RHI_D3D9_OP_NONE;
       /* (what a copy is of is wanted before it is covered) */
       else if (op->op_kind == RHI_D3D9_OP_COPY)
@@ -1849,7 +2107,8 @@ static void rhi_d3d9_draw_pass(const struct rhi_d3d9_op *op, const float *consta
 {
    float picture[4];
    picture[0] = scale;
-   picture[1] = picture[2] = picture[3] = 0.0f;
+   picture[1] = 1.0f / (float)(RHI_D3D9_COPY_SIZE * rhi_d3d9.d3d9_scale);
+   picture[2] = picture[3] = 0.0f;
    IDirect3DDevice9_SetPixelShaderConstantF(rhi_d3d9.d3d9_device, 0, constants, 1);
    IDirect3DDevice9_SetPixelShaderConstantF(rhi_d3d9.d3d9_device, 7, picture, 1);
    IDirect3DDevice9_DrawPrimitiveUP(rhi_d3d9.d3d9_device, D3DPT_TRIANGLELIST, op->op_vertices / 3,
@@ -1976,6 +2235,32 @@ static void rhi_d3d9_draw_copy(const struct rhi_d3d9_op *op)
       IDirect3DSurface9_Release(copied);
 }
 
+/* With the device held: a part of a page put aside, where it is in the
+ * page, to be the texture of what is drawn next */
+static void rhi_d3d9_take_snapshot(const struct rhi_d3d9_op *op)
+{
+   const unsigned scale = rhi_d3d9.d3d9_scale;
+   IDirect3DSurface9 *picture = NULL, *copied = NULL;
+   if (     SUCCEEDED(IDirect3DTexture9_GetSurfaceLevel(rhi_d3d9.d3d9_picture, 0, &picture))
+         && SUCCEEDED(IDirect3DTexture9_GetSurfaceLevel(rhi_d3d9.d3d9_copied, 0, &copied)))
+   {
+      RECT from, to;
+      from.left   = (LONG)(op->op_x0 * scale);
+      from.top    = (LONG)(op->op_y0 * scale);
+      from.right  = (LONG)(op->op_x1 * scale);
+      from.bottom = (LONG)(op->op_y1 * scale);
+      to.left     = from.left   - (LONG)(op->op_from_x * scale);
+      to.top      = from.top    - (LONG)(op->op_from_y * scale);
+      to.right    = from.right  - (LONG)(op->op_from_x * scale);
+      to.bottom   = from.bottom - (LONG)(op->op_from_y * scale);
+      IDirect3DDevice9_StretchRect(rhi_d3d9.d3d9_device, picture, &from, copied, &to, D3DTEXF_POINT);
+   }
+   if (picture)
+      IDirect3DSurface9_Release(picture);
+   if (copied)
+      IDirect3DSurface9_Release(copied);
+}
+
 /* With the device held and the VRAM texture brought up to date: the list
  * is gone through, and emptied. */
 static void rhi_d3d9_run_list(void)
@@ -1984,6 +2269,7 @@ static void rhi_d3d9_run_list(void)
    const unsigned scale  = rhi_d3d9.d3d9_scale;
    const unsigned width  = RHI_D3D9_VRAM_W * scale;
    const unsigned height = RHI_D3D9_VRAM_H * scale;
+   IDirect3DTexture9 *texture = NULL;
    unsigned i, areas = 0;
    bool     drawing = false;
 
@@ -2023,6 +2309,12 @@ static void rhi_d3d9_run_list(void)
          drawing = false;
          if (op->op_kind == RHI_D3D9_OP_COPY)
             rhi_d3d9_draw_copy(op);
+         else if (op->op_kind == RHI_D3D9_OP_SNAPSHOT)
+         {
+            /* (it is not a texture while it is copied to) */
+            IDirect3DDevice9_SetTexture(device, 0, NULL);
+            rhi_d3d9_take_snapshot(op);
+         }
          else
             rhi_d3d9_transfer_rect(op, rhi_d3d9.d3d9_ps_vram, rhi_d3d9.d3d9_upload, RHI_D3D9_VRAM_W, RHI_D3D9_VRAM_H,
                   1, op->op_x0, op->op_y0, op->op_x1, op->op_y1, op->op_x0, op->op_y0);
@@ -2051,6 +2343,13 @@ static void rhi_d3d9_run_list(void)
             constants[3] = 1.0f + (scale > 1 ? 1.0f / (float)height : 0.0f);
             IDirect3DDevice9_SetVertexShaderConstantF(device, 0, constants, 1);
             drawing = true;
+            texture = rhi_d3d9.d3d9_vram;
+         }
+         if (op->op_draw != RHI_D3D9_DRAW_PLAIN
+               && texture != (op->op_draw == RHI_D3D9_DRAW_PICTURE ? rhi_d3d9.d3d9_copied : rhi_d3d9.d3d9_vram))
+         {
+            texture = op->op_draw == RHI_D3D9_DRAW_PICTURE ? rhi_d3d9.d3d9_copied : rhi_d3d9.d3d9_vram;
+            IDirect3DDevice9_SetTexture(device, 0, (IDirect3DBaseTexture9 *)texture);
          }
          IDirect3DDevice9_SetVertexShader(device, op->op_draw == RHI_D3D9_DRAW_PLAIN
                ? rhi_d3d9.d3d9_vs_color : rhi_d3d9.d3d9_vs_texture);
@@ -2088,6 +2387,7 @@ static void rhi_d3d9_run_list(void)
    rhi_d3d9_draw_areas(areas);
    rhi_d3d9.d3d9_op_count          = 0;
    rhi_d3d9.d3d9_draw_vertex_count = 0;
+   rhi_d3d9.d3d9_snapshot          = 0;
    memset(rhi_d3d9.d3d9_brought, 0, sizeof(rhi_d3d9.d3d9_brought));
    rhi_d3d9_forget_uploads();
    rhi_d3d9_forget_sampled();

@@ -21,3 +21,6 @@ ps_draw15_linear=draw.ps.asm:TEXTURED,FILTERED,BILINEAR
 ps_draw4_3point=draw.ps.asm:TEXTURED,BPP4,CLUT,FILTERED
 ps_draw8_3point=draw.ps.asm:TEXTURED,BPP8,CLUT,FILTERED
 ps_draw15_3point=draw.ps.asm:TEXTURED,FILTERED
+ps_drawn=draw.ps.asm:TEXTURED,PICTURE
+ps_drawn_linear=draw.ps.asm:TEXTURED,PICTURE,FILTERED,BILINEAR
+ps_drawn_3point=draw.ps.asm:TEXTURED,PICTURE,FILTERED

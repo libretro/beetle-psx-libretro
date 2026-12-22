@@ -16,6 +16,11 @@
 ;   v3:    the page's place in VRAM, and the CLUT's
 ;   v4:    the texture window's size and its place in the page
 ;   s0:    the VRAM texture (A1R5G5B5 as the word lies; point, wrap)
+; With PICTURE the texture is of the picture instead, a part of a page as
+; it was drawn: the coordinates, their limits and the window are in the
+; picture's pixels, which are what is said of texels below, and s0 has the
+; page from its first pixel on.
+;   c7.y:  one over the size of s0
 ; Filtered, by FILTERED, and BILINEAR or else 3-point.
 ; Everything is a whole number, or one in 256ths at most, below 2^16,
 ; which a float holds exactly; a quarter is added before a frc or a floor
@@ -36,6 +41,10 @@ def c6, 32, 128, 0, 0.75
 .if TEXTURED
 def c4, 0.0009765625, 0.001953125, 0.0625, 16
 def c5, 31, 31, 31, 1
+.endif
+.if PICTURE
+def c8, 31.875, 31.875, 31.875, 1
+def c9, 0.0625, 0.0625, 0.0625, 0.5
 .endif
 .if TEXTURED
 dcl_2d s0
@@ -60,12 +69,22 @@ mul r0.x, r0.x, c1.z
 .if BPP8
 mul r0.x, r0.x, c1.y
 .endif
+.if PICTURE
+mul r1.xy, r0, c7.y
+mov r1.zw, c6.z
+texldl r3, r1, s0
+; (red is the low five bits; a channel's are the top of its byte, and
+; blending may have left something below them)
+mov r3, r3.zyxw
+mad r3, r3, c8, c9
+.else
 frc r2.w, r0.x
 add r1.xy, r0, v3
 mul r1.x, r1.x, c4.x
 mul r1.y, r1.y, c4.y
 mov r1.zw, c6.z
 texldl r3, r1, s0
+.endif
 .if BPP4
 ; r3: the word's fields, whole: x the high five bits, y the middle, z the
 ; low, w the top bit
@@ -119,7 +138,10 @@ mul r1.y, r1.y, c4.y
 mov r1.zw, c6.z
 texldl r3, r1, s0
 .endif
+.if PICTURE
+.else
 mad r3, r3, c5, c1.y
+.endif
 frc r4, r3
 sub r3, r3, r4
 .endmacro

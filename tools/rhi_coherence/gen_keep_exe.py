@@ -52,6 +52,11 @@ the output path:
           filled with another colour, then a sprite of them again, then
           they are filled as they were; and a quad textured from the
           part of the display area it is drawn over
+  redrawn  slanting shapes, and the same by way of a 15 bit texture they
+          were drawn in: as sprites and a polygon, of a page elsewhere and
+          of the picture that is shown, flipped, of a copy, onto
+          themselves, blended, masked, in a window, enlarged, and with
+          uploads (same_tiles.py says which of them are the same)
   slope   a slanting flat quad and nothing else, with the drawing area all
           of VRAM
   blended  on a background of the page's noise, the GPU's four ways of
@@ -82,14 +87,14 @@ usage: gen_keep_exe.py out.exe [draw] [tri] [fill] [copy] [upload] [beside] [pla
        [slanted] [retexture] [slope]
        [blended] [reblend] [lines]
        [thin] [transfer] [break]
-       [magnified] [touch]"""
+       [magnified] [redrawn] [touch]"""
 import struct, sys
 BASE = 0xA0010000
 GP0 = 0x1F801810
 I_STAT = 0x1F801070
 MODES = sys.argv[2:]
 for m in MODES:
-    if m not in ('draw', 'tri', 'fill', 'copy', 'upload', 'beside', 'plain', 'shapes', 'masked', 'dither', 'halves', 'reset', 'wrap', 'textures', 'slanted', 'retexture', 'slope', 'blended', 'reblend', 'lines', 'thin', 'transfer', 'break', 'magnified', 'touch'):
+    if m not in ('draw', 'tri', 'fill', 'copy', 'upload', 'beside', 'plain', 'shapes', 'masked', 'dither', 'halves', 'reset', 'wrap', 'textures', 'slanted', 'retexture', 'slope', 'blended', 'reblend', 'lines', 'thin', 'transfer', 'break', 'magnified', 'redrawn', 'touch'):
         sys.exit('gen_keep_exe.py: unknown way "%s"' % m)
 def addiu(rt, rs, imm): return (9 << 26) | (rs << 21) | (rt << 16) | (imm & 0xffff)
 def lui(rt, imm):       return (0xF << 26) | (rt << 16) | (imm & 0xffff)
@@ -223,7 +228,7 @@ def textured(depth, clut, *corners, raw=False, page=10):
         gp0(xy(x, y)); gp0(((clut if i == 0 else (depth << 7) | page if i == 1 else 0) << 16) | (v << 8) | u)
 def square(x, y, u, v, w, h):
     return (x, y, u, v), (x + w, y, u + w, v), (x, y + h, u, v + h), (x + w, y + h, u + w, v + h)
-if any(m in MODES for m in ('textures', 'slanted', 'retexture', 'blended', 'reblend', 'thin', 'transfer', 'break', 'magnified')):
+if any(m in MODES for m in ('textures', 'slanted', 'retexture', 'blended', 'reblend', 'thin', 'transfer', 'break', 'magnified', 'redrawn')):
     noise(640, 0, 256, 256, 0x12345678)
     noise(512, 480, 16, 1, 0x3456789A)
     noise(512, 481, 256, 1, 0x56789ABC)
@@ -233,7 +238,7 @@ if any(m in MODES for m in ('textures', 'slanted', 'retexture', 'blended', 'rebl
     wait_bit(26)
     gp0(0xA0000000); gp0(xy(512, 480)); gp0(xy(2, 1)); gp0(0x7FFF0000)
 # pass: the noise takes many frames to send, and its colours want light
-emit(addiu(S0, ZERO, 12 if any(m in MODES for m in ('textures', 'slanted', 'blended', 'reblend', 'transfer', 'break')) else 0))
+emit(addiu(S0, ZERO, 12 if any(m in MODES for m in ('textures', 'slanted', 'blended', 'reblend', 'transfer', 'break', 'redrawn')) else 0))
 loop = here()
 # One pass a frame: acknowledge VBlank, then wait for the next one.
 wait_vblank()
@@ -403,13 +408,66 @@ if 'transfer' in MODES:
     slants(420, 380); copy(420, 380, 240, 196, 48, 40); noise(416, 376, 64, 64, 0x13579BDF)   # then covered
     # uploads, each drawn on
     noise(8, 124, 48, 32, 0x9ABCDEF0);   block(20, 132, 24, 40, 0x404020); slants(12, 118)
-    noise(72, 124, 48, 32, 0xABCDEF01);  copy(72, 124, 136, 124, 48, 32)
+    noise(72, 124, 48, 32, 0xABCDEF01);  copy(72, 124, 136, 124, 48, 32); copy(136, 124, 264, 124, 48, 32)
     noise(72, 124, 48, 32, 0xBCDEF012);  block(80, 130, 80, 10, 0x202040)
     masking(True, False);  noise(200, 124, 48, 32, 0xCDEF0123)
     masking(False, True);  noise(210, 134, 48, 32, 0xDEF01234); block(196, 150, 60, 16, 0x2040F0)
     masking(False, False)
     noise(1000, 180, 64, 32, 0xEF012345); block(0, 184, 50, 12, 0x404020); copy(1000, 180, 60, 180, 24, 32)
     noise(100, 180, 31, 33, 0xF0123456);  block(110, 190, 30, 12, 0x404020)
+if 'redrawn' in MODES:
+    AWAY = 6 | 16                                           # the page at (384,256)
+    def ground(x, y, w, h):
+        wait_bit(26)
+        gp0(0x02303030); gp0(xy(x, y)); gp0(xy(w, h))
+    def page(number, flip=0, blend=0):
+        wait_bit(26)
+        gp0(0xE1000000 | (blend << 5) | (1 << 10) | (2 << 7) | number | (flip << 12))
+    def window(mask, place):
+        wait_bit(26)
+        gp0(0xE2000000 | (place << 15) | (place << 10) | (mask << 5) | mask)
+    ground(0, 0, 320, 240)
+    ground(384, 256, 256, 256)
+    # The first row: the shapes themselves, and by way of the page
+    slants(8, 8)
+    slants(384 + 24, 256 + 30)
+    page(AWAY); sprite(72, 8, 24, 30, 48, 40, 0, 'raw')     # a sprite
+    textured(2, 0, *square(136, 8, 24, 30, 48, 40), raw=True, page=AWAY)
+    page(0); sprite(200, 8, 72, 8, 48, 40, 0, 'raw')        # of the picture that is shown
+    page(AWAY, 1); sprite(264, 8, 71, 30, 48, 40, 0, 'raw') # from right to left
+    # The second: what is put aside is added to, is uploaded over after
+    # that, and is drawn on again between two sprites of it
+    page(AWAY); block(384 + 100, 256 + 60, 48, 40, 0x2020C0, False); sprite(8, 64, 100, 60, 48, 40, 0, 'raw')
+    block(384 + 100, 256 + 60, 48, 40, 0x303030, False); slants(384 + 100, 256 + 60)
+    gp0(0x01000000)                                         # (the texture cache still has the block)
+    sprite(8, 64, 100, 60, 48, 20, 0, 'raw'); sprite(8, 84, 100, 80, 48, 20, 0, 'raw')
+    noise(384 + 96, 256 + 56, 64, 48, 0x13579BDF)
+    block(384 + 100, 256 + 60, 48, 40, 0x2020C0, False); sprite(72, 64, 100, 60, 48, 40, 0, 'raw')
+    block(384 + 100, 256 + 60, 48, 40, 0x303030, False); slants(384 + 100, 256 + 60)
+    gp0(0x01000000)
+    sprite(72, 64, 100, 60, 48, 40, 0, 'raw')
+    slants(136 + 3, 64 + 4); page(0); sprite(136, 64, 136 + 3, 64 + 4, 48, 40, 0, 'raw')  # onto itself, up
+    slants(205, 64); sprite(200, 64, 205, 64, 48, 40, 0, 'raw')                           # and to the left
+    copy(384 + 100, 256 + 60, 384 + 10, 256 + 120, 48, 40)
+    page(AWAY); sprite(264, 64, 10, 120, 48, 40, 0, 'raw')                                # of a copy
+    # The third: blended, masked, in a window, enlarged, through itself
+    page(AWAY, 0, 1); block(8, 120, 48, 40, 0x402010, False)
+    masking(True, False); slants(384 + 160, 256 + 10); masking(False, False)
+    sprite(8, 120, 160, 10, 48, 40, 0, 'raw', True)
+    sprite(72, 120, 160, 10, 48, 40, 0, 0x4060A0)
+    slants(384 + 128, 256 + 128)
+    window(0x18, 0x10); sprite(136, 120, 5, 9, 48, 40, 0, 'raw'); window(0, 0)
+    textured(2, 0, (200, 118, 100, 60), (250, 124, 148, 60), (196, 160, 100, 100), (240, 166, 148, 100), raw=True, page=AWAY)
+    slants(260, 120); page(3, 0, 1); sprite(264, 120, 72, 120, 40, 32, 0, 0x404040)
+    page(0, 0, 1); slants(200, 176); sprite(200, 176, 200, 176, 40, 40, 0, 0x404040)      # itself, darker
+    # The fourth: down on itself; with uploads; and of the pass before
+    slants(8, 176); sprite(16, 180, 8, 176, 40, 36, 0, 'raw')
+    noise(384 + 200, 256 + 100, 32, 24, 0x2468ACE1); block(384 + 208, 256 + 90, 16, 30, 0x404020)
+    page(AWAY); sprite(72, 176, 196, 88, 48, 40, 0, 'raw')
+    noise(384 + 200, 256 + 100, 32, 24, 0x3579BDF1); block(384 + 204, 256 + 90, 8, 30, 0x404020)
+    sprite(136, 176, 196, 88, 48, 40, 0, 'raw')
+    wait_vblank(); wait_vblank()
+    page(AWAY); sprite(264, 176, 10, 120, 48, 40, 0, 'raw')
 if 'magnified' in MODES:
     GREY()
     def stretched(x, y, u, v): return (x, y, u, v), (x + 64, y, u + 16, v), (x, y + 64, u, v + 16), (x + 64, y + 64, u + 16, v + 16)
@@ -473,7 +531,7 @@ if 'beside' in MODES:
     fill(320, 240)
     copy(330, 10, 336, 240)
     upload(352, 240)
-if any(m in MODES for m in ('blended', 'reblend', 'transfer', 'break')):
+if any(m in MODES for m in ('blended', 'reblend', 'transfer', 'break', 'redrawn')):
     # (once: a pass is longer than the beam takes to the top of the picture)
     hold = here()
     emit(j(hold)); emit(NOP)

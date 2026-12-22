@@ -456,12 +456,19 @@ The order of work:
    itself where all is read before it is written on: up and to the left.
    Left to the rasterizer are the other ones onto themselves, those of
    something that is brought over, and transfers past the last column or
-   row. The sampled textures are still VRAM's own pixels: a picture the
-   game draws and then uses as a texture is at 1x there.
-8. Sampling what was drawn at the internal resolution. The software
-   rasterizer stays: the game's reads of VRAM and the textures are its
-   VRAM, so that a picture the game draws and then uses as a texture is at
-   1x there.
+   row. What was made from an upload is brought over when another upload
+   goes to the same place in the frame, each such thing by itself.
+8. **Sampling what was drawn, at the internal resolution** (done), for 15
+   bit textures. If the device drew something in a texture, the part of
+   the page that is sampled is put aside (`OP_SNAPSHOT`) in the texture
+   copies go by, and `draw.ps.asm` with PICTURE samples that. One snapshot
+   does for all that is drawn from it until something is written there.
+   A primitive on its own texture is drawn so when it reads each texel
+   before it writes there: a sprite moved up or to the left, or anything
+   drawn onto itself in place. Left at 1x are 4 and 8 bit textures made of
+   what was drawn, a texture past the last column, and one with something
+   brought over in it. The software rasterizer stays: the game's reads of
+   VRAM and all other textures are its VRAM.
 9. **PGXP** (done): a polygon's vertices as the software rasterizer is
    given them (`gpu_polygon_watch`), between pixels above 1x and cut to
    whole ones at 1x as the rasterizer cuts them. With perspective correct

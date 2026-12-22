@@ -644,6 +644,32 @@ two lane9 d3d9-rows-wrap wrap 2 5 expand
 two lane9 d3d9-runahead shown 2 5 expand D3D9HOST_RUNAHEAD=40
 two lane9 d3d9-state-in-upload still 2 25 expand D3D9HOST_RUNAHEAD=8
 
+# Shapes by way of a 15 bit texture they were drawn in, against the same
+# drawn at once (tools/rhi_coherence/same_tiles.py): what was drawn is
+# sampled at the internal resolution. At 1x also against the software
+# renderer.
+lane9drawn()
+{
+   # $1 name, $2 scale, $3 options, $4 environment
+   mkdir -p "$T/save9_$1"
+   (cd "$T" && env ${4:+"$4"} D3D12HOST_VARS="${P}_renderer=hardware_d3d9;${P}_internal_resolution=${2}x;$3" \
+      D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR="save9_$1" \
+      timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
+      redrawn.exe 40 "d3d9_$1" > "d3d9_$1.log" 2>&1) ||
+      { echo "$1: the Direct3D 9 host failed"; fail=1; return; }
+   if out9="$(python3 tools/rhi_coherence/same_tiles.py "$T/d3d9_$1/frame_0040.ppm" "$2")"; then
+      echo "$1: $out9"
+   else
+      echo "$out9"; echo "$1: what was drawn is not sampled as it was drawn"; fail=1
+   fi
+}
+python3 tools/rhi_coherence/gen_keep_exe.py "$T/redrawn.exe" redrawn
+two lane9 d3d9-redrawn redrawn 1 10 "expand 9 50"
+two lane9drawn d3d9-redrawn-2x 2 "" ""
+two lane9drawn d3d9-redrawn-4x 4 "" ""
+two lane9drawn d3d9-redrawn-2x-bilinear 2 "${P}_filter=bilinear" ""
+two lane9drawn d3d9-redrawn-2x-3point 2 "${P}_filter=3-point" ""
+
 # What the renderer goes by is in the menu, which the software renderer
 # beneath it hides, and what it does not is not.
 two_end
