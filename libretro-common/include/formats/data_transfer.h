@@ -153,6 +153,9 @@ typedef int64_t (*data_transfer_source_read_t)(void *ud, uint8_t *dst,
       size_t n);
 data_transfer_t *data_transfer_open_source(size_t len,
       data_transfer_source_read_t read_cb, void *ud);
+/* Adopt a complete malloc-allocated buffer. Ownership passes on success. */
+data_transfer_t *data_transfer_from_owned_buffer(uint8_t *data, size_t len);
+
 /* Detach the filled buffer from a source-mode transfer: returns the
  * exact-size malloc'd data (caller frees) and frees the transfer.
  * NULL unless the transfer completed successfully. */
@@ -169,10 +172,25 @@ typedef int64_t (*data_transfer_read_at_t)(void *ud, uint64_t offset,
 data_transfer_t *data_transfer_open_window_reader(size_t length, size_t keep,
       data_transfer_read_at_t read_at, void *ud);
 
-/* What frees a reader's ud when the transfer is freed */
+/* Release the reader or producer user data when the transfer is freed. */
 typedef void (*data_transfer_release_t)(void *ud);
 void data_transfer_set_release(data_transfer_t *dt,
       data_transfer_release_t release);
+
+/* A complete read-only view. On success the transfer takes the owner
+ * and calls release(owner) once at teardown. The bytes cannot detach. */
+data_transfer_t *data_transfer_from_view(const uint8_t *data, size_t len,
+      void *owner, data_transfer_release_t release);
+
+/* The same read-only view as a fully resident window. All positions
+ * remain readable, including after advance, rewind and rebase. */
+data_transfer_t *data_transfer_window_from_view(const uint8_t *data, size_t len,
+      void *owner, data_transfer_release_t release);
+
+/* Fill a resident window in one synchronous callback. The callback
+ * must supply exactly len bytes. No reference to ud is retained. */
+data_transfer_t *data_transfer_read_window(size_t len,
+      data_transfer_source_read_t read_cb, void *ud);
 
 const uint8_t *data_transfer_window_base(data_transfer_t *dt, size_t *len);
 /* True when the transfer is genuinely windowed - address space was

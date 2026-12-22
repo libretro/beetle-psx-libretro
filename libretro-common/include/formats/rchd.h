@@ -182,11 +182,19 @@ typedef struct rchd_info
    uint32_t unit_bytes;
    uint32_t hunk_count;
    uint32_t compressors[4]; /* RCHD_CODEC_*; V5 only, else derived  */
+   uint32_t flags;          /* RCHD_FLAG_*; V5 stores none, so only
+                               RCHD_FLAG_HAS_PARENT is set there     */
    uint8_t  sha1[20];       /* raw+meta; zeroed before V3           */
    uint8_t  raw_sha1[20];   /* raw only; zeroed before V4           */
    uint8_t  parent_sha1[20];
+   uint8_t  md5[16];        /* V1 to V3; zeroed from V4             */
+   uint8_t  parent_md5[16]; /* V1 to V3; zeroed from V4             */
    int      has_parent;
 } rchd_info_t;
+
+/* Header flags of a version 1 to 4 image. */
+#define RCHD_FLAG_HAS_PARENT    0x00000001U
+#define RCHD_FLAG_WRITEABLE     0x00000002U
 
 /**
  * rchd_metadata_t:
@@ -298,6 +306,18 @@ int rchd_register_codec(rchd_t *chd, uint32_t tag,
 int rchd_open_step(rchd_t *chd, rchd_request_t *req);
 
 /**
+ * rchd_feed_buffer:
+ * For a pending open or read, lend the unfilled part of the decoder's
+ * input buffer. Returns NULL and sets *available to zero if idle or
+ * if input storage could not be allocated.
+ * Write at most *available bytes and pass the returned pointer and the
+ * actual count to rchd_feed() or rchd_feed_at() to commit without a copy.
+ * The view expires on the next decoder operation. Obtain a fresh view
+ * after a short feed. The decoder owns the storage.
+ */
+uint8_t *rchd_feed_buffer(rchd_t *chd, size_t *available);
+
+/**
  * rchd_feed:
  * @chd        : decoder
  * @data       : bytes read for the outstanding request
@@ -312,7 +332,7 @@ int rchd_open_step(rchd_t *chd, rchd_request_t *req);
  * instead, since order of arrival no longer identifies the request.
  *
  * Returns: RCHD_OK, or RCHD_ERROR_STATE if no request is outstanding,
- * or if more than one is.
+ * or RCHD_ERROR_MEM if staging the input failed.
  */
 int rchd_feed(rchd_t *chd, const void *data, size_t len);
 
@@ -564,7 +584,7 @@ uint32_t rchd_read_pending(rchd_t *chd, rchd_request_t *out, uint32_t max);
  * @data is copied into the staging ring and need not outlive the call.
  *
  * Returns: RCHD_OK, or RCHD_ERROR_STATE if no outstanding request
- * covers @offset in @source.
+ * covers @offset in @source, or RCHD_ERROR_MEM if staging failed.
  */
 int rchd_feed_at(rchd_t *chd, uint64_t offset, int source,
       const void *data, size_t len);
@@ -585,7 +605,7 @@ int rchd_feed_at(rchd_t *chd, uint64_t offset, int source,
  * memcpy the caller has already paid for once.
  *
  * @data must stay valid and unmoved until the decoder is done with
- * it: until a later rchd_read_step() either finishes the read (returns
+ * it: until rchd_open_step() or rchd_read_step() finishes (returns
  * something other than RCHD_PENDING) or asks for a different range. A
  * caller may therefore lend one staging buffer per request and refill
  * it for the next one. Lent bytes are used once; asking for the same
@@ -599,7 +619,7 @@ int rchd_feed_at(rchd_t *chd, uint64_t offset, int source,
  * applies. Mixing the two across different requests is fine.
  *
  * Returns: RCHD_OK, or RCHD_ERROR_STATE if no outstanding request
- * covers @offset in @source.
+ * covers @offset in @source, or RCHD_ERROR_MEM if staging failed.
  */
 int rchd_feed_borrow(rchd_t *chd, uint64_t offset, int source,
       const uint8_t *data, size_t len);
@@ -621,6 +641,20 @@ int rchd_feed_borrow(rchd_t *chd, uint64_t offset, int source,
  */
 int rchd_hunk_location(const rchd_t *chd, uint32_t hunk,
       rchd_request_t *req);
+
+/**
+ * rchd_hunk_crc32:
+ * @chd        : opened decoder
+ * @hunk       : hunk index, below rchd_info()->hunk_count
+ * @crc        : receives the CRC-32 the map records for the decoded
+ *               hunk, or 0 where it records none
+ *
+ * Versions 3 and 4 keep a CRC-32 of every hunk in the map; an image
+ * that differences against one copies them into its own map.
+ *
+ * Returns: RCHD_OK, or RCHD_ERROR_PARAM.
+ */
+int rchd_hunk_crc32(const rchd_t *chd, uint32_t hunk, uint32_t *crc);
 
 /**
  * rchd_hunk_for_offset:
@@ -694,10 +728,12 @@ int rchd_av_parse(const uint8_t *data, size_t len, rchd_av_frame_t *out);
  * caller writing to a stream that cannot seek should buffer the first
  * rchd_write_prefix_size(w) bytes and fill them in at the end.
  *
- * What this does NOT do is compress. The four compressor slots are
- * written as zero, which is what the format calls an uncompressed file,
- * so the codec paths (LZMA, zlib, FLAC, Huffman) are not exercised by
- * anything it produces. It is a fixture generator, not an archiver.
+ * What this does NOT do is compress. A writer from rchd_write_new
+ * leaves the four compressor slots zero, which is what the format calls
+ * an uncompressed file. One from rchd_write_new_coded names compressors
+ * and takes hunks the caller has already coded, so the codec paths can
+ * be exercised by images built in a test. It is a fixture generator,
+ * not an archiver.
  *
  * Usage:
  *
@@ -744,6 +780,91 @@ rchd_writer_t *rchd_write_new(uint64_t logical_bytes, uint32_t hunk_bytes,
       uint32_t unit_bytes, rchd_write_fn sink, void *ctx);
 
 /**
+ * rchd_write_new_coded:
+ * @compressors  : the image's four compressor slots, RCHD_CODEC_*; the
+ *                 first must name one.
+ *
+ * As rchd_write_new, for an image with a compressed map. Hunks are laid
+ * end to end after the header in the order written and the map follows
+ * them, so the prefix is the header alone. rchd_write_hunk stores a
+ * hunk uncompressed, and an all-zero hunk is stored like any other.
+ *
+ * Returns: a writer, or NULL on bad arguments or allocation failure.
+ */
+rchd_writer_t *rchd_write_new_coded(uint64_t logical_bytes,
+      uint32_t hunk_bytes, uint32_t unit_bytes,
+      const uint32_t compressors[4], rchd_write_fn sink, void *ctx);
+
+/* ---------------------------------------------------------------------
+ * Writable images
+ *
+ * MAME keeps the changes a running machine makes to a disk in a diff:
+ * a version 4 image that names the original as its parent, refers each
+ * hunk to it, and stores a hunk of its own once that hunk is written.
+ * These two make and update one, byte for byte as MAME 0.139 does, and
+ * like the rest of this file they write through rchd_write_fn and do
+ * no I/O of their own.
+ * --------------------------------------------------------------------- */
+
+/**
+ * rchd_write_diff:
+ * @parent : opened decoder for the image the diff differences against
+ * @sha1   : 20 bytes for the header's combined SHA-1, or NULL for zero.
+ *           MAME stores there the SHA-1 of the raw data's SHA-1 (zero,
+ *           for a diff) and the sorted SHA-1s of the metadata entries
+ *           flagged for checksumming; a caller wanting the file MAME
+ *           would write computes it.
+ * @sink   : positioned-write callback
+ * @ctx    : passed to @sink untouched
+ *
+ * Writes a new diff: the header, flagged writeable and as having a
+ * parent, a map referring every hunk to the parent, the end-of-list
+ * cookie and a copy of the parent's metadata chain. The diff then opens
+ * like any other image, and rchd_update_hunk() writes into it.
+ *
+ * Returns: RCHD_OK, RCHD_ERROR_PARAM if @parent is not open,
+ * RCHD_ERROR_MEM, or RCHD_ERROR_STATE if @sink failed.
+ */
+int rchd_write_diff(const rchd_t *parent, const uint8_t *sha1,
+      rchd_write_fn sink, void *ctx);
+
+/**
+ * rchd_update_hunk:
+ * @chd      : opened decoder for a writeable version 3 or 4 image
+ * @hunk     : hunk index, below rchd_info()->hunk_count
+ * @data     : hunk_bytes of new contents
+ * @file_end : in, the size of the image file; out, its size after the
+ *             write
+ * @sink     : positioned-write callback for the image file
+ * @ctx      : passed to @sink untouched
+ *
+ * Stores @data uncompressed as hunk @hunk: over the hunk's own data
+ * when it already holds a whole uncompressed hunk, else appended at
+ * @file_end. The map entry is rewritten in the file and in @chd, so a
+ * later read sees the new contents. Not while a read is armed.
+ *
+ * Returns: RCHD_OK, RCHD_ERROR_PARAM, RCHD_ERROR_UNSUPPORTED for an
+ * image of another version or not flagged writeable, RCHD_ERROR_STATE
+ * while a read is armed or if @sink failed.
+ */
+int rchd_update_hunk(rchd_t *chd, uint32_t hunk, const uint8_t *data,
+      uint64_t *file_end, rchd_write_fn sink, void *ctx);
+
+/**
+ * rchd_write_hunk_coded:
+ * @w          : a writer from rchd_write_new_coded.
+ * @compressor : which of the four slots coded @blob, 0 to 3.
+ * @blob       : the hunk as that codec stores it.
+ * @len        : its length, under 16 MiB.
+ * @crc        : CRC-16-CCITT (initial 0xffff) of the decoded hunk.
+ *
+ * Returns: RCHD_OK, or an error if the slot names no compressor, every
+ * hunk is already written, or @sink failed.
+ */
+int rchd_write_hunk_coded(rchd_writer_t *w, uint32_t compressor,
+      const uint8_t *blob, uint32_t len, uint16_t crc);
+
+/**
  * rchd_write_prefix_size:
  * @w: writer.
  *
@@ -769,9 +890,11 @@ int rchd_write_hunk(rchd_writer_t *w, const uint8_t *data, uint32_t len);
  * rchd_write_finish:
  * @w: writer.
  *
- * Emits the header and the hunk map at offset zero. Returns: RCHD_OK,
- * RCHD_ERROR_DATA if fewer hunks were written than the logical size
- * needs, or RCHD_ERROR_STATE if the sink reported failure.
+ * Writes the file header at offset zero and the map at its recorded
+ * offset. Map payload writes reuse the hunk padding buffer. Returns
+ * RCHD_OK on success, RCHD_ERROR_DATA for an incomplete image or a
+ * coded map too large for its length field, or RCHD_ERROR_STATE if
+ * the sink reported failure.
  */
 int rchd_write_finish(rchd_writer_t *w);
 

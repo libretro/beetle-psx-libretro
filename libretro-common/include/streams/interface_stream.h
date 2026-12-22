@@ -66,6 +66,8 @@ typedef struct intfstream_info
 
 void *intfstream_init(intfstream_info_t *info);
 
+/* Points an open memory stream at @info's buffer, from its start, as
+ * if it had been opened on it; false for any other kind of stream. */
 bool intfstream_resize(intfstream_internal_t *intf,
       intfstream_info_t *info);
 
@@ -87,6 +89,20 @@ int64_t intfstream_read(intfstream_internal_t *intf,
  * only by the thread that owns the stream.
  */
 int64_t intfstream_read_at(intfstream_internal_t *intf,
+      void *s, uint64_t len, int64_t offset);
+
+/**
+ * intfstream_read_at_direct:
+ *
+ * As intfstream_read_at(), but only where the read costs no seek: a
+ * file read at its offset (pread, an overlapped ReadFile, a mapping)
+ * or a memory stream. Returns -1, having touched nothing, for every
+ * other stream and for a file on a platform or VFS without positional
+ * reads, where intfstream_read_at() would seek there and back. A
+ * reader that jumps about tries this first and, on -1, seeks and reads
+ * itself, at the cost of one seek per jump rather than two.
+ */
+int64_t intfstream_read_at_direct(intfstream_internal_t *intf,
       void *s, uint64_t len, int64_t offset);
 
 int64_t intfstream_write(intfstream_internal_t *intf,

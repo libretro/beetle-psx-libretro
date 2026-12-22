@@ -27,7 +27,8 @@
  * mirroring the rwebp_anim_stream / video-stream contract so the shared
  * image_transfer animation surface can drive it.  Memory use is
  * independent of the frame count: a single persistent canvas is kept
- * and each frame is blended onto it.
+ * and each frame is blended onto it. Restore-to-previous frames keep
+ * one packed backup sized to the largest such rectangle encountered.
  *
  * Each APNG frame is decoded by synthesising a minimal standalone PNG -
  * the file's own IHDR (with the frame's fcTL sub-dimensions), PLTE and
@@ -43,6 +44,13 @@
  * is present.
  */
 
+/*
+ * What it implements: APNG frame streaming and canvas composition using
+ * PNG frame decoding, blend and disposal operations.
+ *
+ * What it does not implement: APNG encoding or MNG/JNG playback.
+ */
+
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -51,6 +59,7 @@
 #include <boolean.h>
 #include <formats/image.h>
 #include <formats/rpng.h>
+#include <formats/image_cms.h>
 
 #include "rpng_internal.h"
 
@@ -106,6 +115,9 @@ struct rpng_apng_stream
     * palette images; store their full-chunk byte ranges. */
    size_t         plte_off, plte_len;   /* 0 len => absent */
    size_t         trns_off, trns_len;
+   /* The file's colour space to sRGB, made once from its own chunks
+    * and lent to every frame's decode; NULL: nothing to change */
+   image_cms_t   *cms;
 
    struct apng_frame *frames;
    int       num_frames;
@@ -116,17 +128,15 @@ struct rpng_apng_stream
    int       emitted;        /* frames emitted since open/rewind   */
 
    uint32_t *canvas;         /* persistent RGBA canvas             */
+   uint32_t *out;            /* caller-owned independent frame     */
+   size_t    out_stride;     /* caller's row stride, in pixels     */
    /* Lazy disposal: remember the previous frame's rectangle and its
     * dispose op so the region can be cleared/restored when the next
     * frame is prepared, without a second full canvas except when
     * DISPOSE_PREVIOUS demands it. */
+   size_t    prev_capacity;  /* pixels in prev_save                */
    uint32_t *prev_save;      /* saved region for DISPOSE_PREVIOUS  */
-   /* Reusable scratch for the per-frame synthesised PNG.  Frames are
-    * decoded one at a time and the buffer is only ever handed to the
-    * throwaway rpng decode below, so a single grown-as-needed buffer
-    * replaces a malloc/free pair per frame - meaningful on the
-    * memory-constrained handhelds this path targets, where a long
-    * animation would otherwise churn the heap every loop. */
+   /* Cache global chunks once. Only frame dimensions change. */
    uint8_t  *synth;
    size_t    synth_cap;
    /* The decoder's buffers - inflate ring, scanlines, Adam7 pass, the
@@ -138,22 +148,26 @@ struct rpng_apng_stream
    /* Progressive indexing over a still-arriving buffer.  avail is the
     * resident byte count (== len once the read completes); scan_pos is
     * where the chunk walk stopped, so raising avail resumes from there
-    * instead of re-walking.  indexed is how many frames are fully
-    * described so far - next() will not run past it, and returns NULL
-    * (end of pass) rather than decoding a frame whose fdAT has not
-    * arrived. */
+    * instead of re-walking. Data headers can describe spans extending
+    * beyond avail. Only the resident part is fed to the inflater. */
    size_t    avail;
    size_t    scan_pos;
-   int       indexed;      /* frames fully described so far          */
+   int       indexed;      /* frames with data headers               */
    int       scan_frame;   /* fcTL index the walk is currently on;
                               persisted because the walk can stop
                               between a frame's fcTL and its data     */
    int       index_done;
+   bool      failed, waiting;
+   rpng_t   *pending;
+   void     *pixels;
+   int       part, pending_argb;
+   size_t    pos, consumed;
    int       prev_x, prev_y, prev_w, prev_h;
    uint8_t   prev_dispose;
    int       have_prev;
 
    int       emit_argb;      /* 0 = R,G,B,A memory order; 1 = ARGB */
+   int       independent;    /* 0 unknown, 1 independent, -1 dependent */
 };
 
 static INLINE uint32_t apng_be32(const uint8_t *p)
@@ -171,11 +185,27 @@ static INLINE void apng_wr32(uint8_t *p, uint32_t v)
    p[2] = (uint8_t)(v >> 8);  p[3] = (uint8_t)v;
 }
 
+static uint8_t *apng_build_frame_png(rpng_apng_stream_t *s,
+      const struct apng_frame *f);
+
+static void apng_cancel(rpng_apng_stream_t *s)
+{
+   if (s->pending)
+      rpng_free(s->pending);
+   free(s->pixels);
+   s->pending = NULL;
+   s->pixels  = NULL;
+   s->waiting = false;
+   s->part    = 0;
+   s->pos     = 0;
+}
+
 void rpng_apng_stream_close(rpng_apng_stream_t *s)
 {
    int i;
    if (!s)
       return;
+   apng_cancel(s);
    if (s->frames)
    {
       for (i = 0; i < s->num_frames; i++)
@@ -185,6 +215,7 @@ void rpng_apng_stream_close(rpng_apng_stream_t *s)
    free(s->canvas);
    free(s->prev_save);
    free(s->synth);
+   image_cms_free(s->cms);
    rpng_pool_release(&s->pool);
    free(s);
 }
@@ -246,6 +277,15 @@ bool rpng_is_apng(const uint8_t *buf, size_t len)
    return rpng_is_apng_ex(buf, len, NULL);
 }
 
+/* acTL and fcTL are ignored by the still decoder but have payloads
+ * the animation index needs. fdAT and IDAT are indexed by offset. */
+static bool apng_header_only(const uint8_t *chunk)
+{
+   const uint8_t *type = chunk + 4;
+   return !memcmp(type, "IDAT", 4) || (rpng_chunk_ignored(chunk)
+         && memcmp(type, "acTL", 4) && memcmp(type, "fcTL", 4));
+}
+
 /* Index the file: capture IHDR, optional PLTE/tRNS, acTL, and every
  * fcTL and its following IDAT/fdAT run.  Returns false on malformed or
  * non-APNG input. */
@@ -264,10 +304,10 @@ static bool apng_index(rpng_apng_stream_t *s)
 
    if (s->index_done)
       return true;
-   if (s->len < 8 || memcmp(s->buf, png_magic, 8) != 0)
+   if (s->len < 8 || (!s->scan_pos && memcmp(s->buf, png_magic, 8)))
       return false;
 
-   while (p + 12 <= s->avail)
+   while (p <= s->avail && s->avail - p >= 12)
    {
       uint32_t clen = apng_be32(s->buf + p);
       const uint8_t *typ = s->buf + p + 4;
@@ -279,7 +319,7 @@ static bool apng_index(rpng_apng_stream_t *s)
       if (clen > s->len - p - 12)
          return false;
       chunk_total = (size_t)clen + 12;
-      if (p + chunk_total > s->avail)
+      if (p + chunk_total > s->avail && !apng_header_only(s->buf + p))
          break;
 
       if (!memcmp(typ, "IHDR", 4))
@@ -420,6 +460,23 @@ static bool apng_index(rpng_apng_stream_t *s)
       return false;
    if (s->index_done && s->indexed != s->num_frames)
       return false;   /* file ended with fewer frames than acTL declared */
+   if (s->index_done && !s->independent)
+   {
+      int i;
+      s->independent = 1;
+      for (i = 0; i < s->num_frames; i++)
+      {
+         const struct apng_frame *f = &s->frames[i];
+         if (f->x_off || f->y_off || f->width != (unsigned)s->canvas_w
+               || f->height != (unsigned)s->canvas_h
+               || f->blend != APNG_BLEND_SOURCE
+               || f->dispose == APNG_DISPOSE_PREVIOUS)
+         {
+            s->independent = -1;
+            break;
+         }
+      }
+   }
    return true;
 }
 
@@ -440,9 +497,9 @@ rpng_apng_stream_t *rpng_apng_stream_open(const uint8_t *buf, size_t len)
       rpng_apng_stream_close(s);
       return NULL;
    }
-   s->canvas = (uint32_t*)calloc(
-         (size_t)s->canvas_w * (size_t)s->canvas_h, sizeof(uint32_t));
-   if (!s->canvas)
+   s->cms = rpng_cms_from_png(buf, len);
+   /* Cache borrowed header and palette bytes before prefix retirement. */
+   if (!apng_build_frame_png(s, s->frames))
    {
       rpng_apng_stream_close(s);
       return NULL;
@@ -497,14 +554,52 @@ rpng_apng_stream_t *rpng_apng_stream_open_avail(const uint8_t *buf,
          *need_more = 1;
       return NULL;
    }
-   s->canvas = (uint32_t*)calloc(
-         (size_t)s->canvas_w * (size_t)s->canvas_h, sizeof(uint32_t));
-   if (!s->canvas)
+   /* Its colour chunks precede the first frame's data, here by now */
+   s->cms = rpng_cms_from_png(buf, avail);
+   /* Cache borrowed header and palette bytes before prefix retirement. */
+   if (!apng_build_frame_png(s, s->frames))
    {
       rpng_apng_stream_close(s);
       return NULL;
    }
    return s;
+}
+
+/* Keep the headers available for the ordinary index and CMS walks.
+ * Stop at the first animated data header so no unread image payload
+ * is ever advertised as resident. */
+rpng_apng_stream_t *rpng_apng_stream_open_window(const uint8_t *buf,
+      size_t len, size_t prefix, rpng_apng_ensure_t ensure, void *user)
+{
+   size_t p = 8;
+   bool animated = false, frame = false;
+   if (!buf || !ensure || prefix < 8 || prefix > len || memcmp(buf, png_magic, 8))
+      return NULL;
+   while (len - p >= 12)
+   {
+      const uint8_t *type = buf + p + 4;
+      size_t end;
+      uint32_t size;
+      if (p + 12 > prefix && !ensure(user, p, p + 12))
+         return NULL;
+      size = apng_be32(buf + p);
+      if (size > len - p - 12) return NULL;
+      end = p + 12 + size;
+      if (!memcmp(type, "acTL", 4)) animated = true;
+      if (!memcmp(type, "fcTL", 4)) frame = true;
+      if (!memcmp(type, "IEND", 4)) return NULL;
+      if (!memcmp(type, "IDAT", 4) || !memcmp(type, "fdAT", 4))
+      {
+         if (!animated) return NULL;
+         if (frame)
+            return rpng_apng_stream_open_avail(buf, len, p + 12, NULL);
+      }
+      if (end > prefix && !apng_header_only(buf + p)
+            && !ensure(user, p, end))
+         return NULL;
+      p = end;
+   }
+   return NULL;
 }
 
 /* Declare how many leading bytes are readable.  An exact store, not a
@@ -523,8 +618,8 @@ void rpng_apng_stream_set_avail(rpng_apng_stream_t *s, size_t avail)
       avail = s->len;
    was      = s->avail;
    s->avail = avail;
-   if (avail > was)
-      apng_index(s);   /* extends s->indexed; malformed input just stops it */
+   if (avail > was && !s->failed && !apng_index(s))
+      s->failed = true;
 }
 
 size_t rpng_apng_stream_media_floor(const rpng_apng_stream_t *s)
@@ -538,9 +633,31 @@ size_t rpng_apng_stream_consumed(const rpng_apng_stream_t *s)
 {
    if (!s)
       return 0;
+   if (s->pending)
+      return s->consumed;
    if (s->cursor < s->indexed)
       return s->frames[s->cursor].data_start;
-   return s->index_done ? s->len : s->scan_pos;
+   if (s->index_done)
+      return s->len;
+   return s->scan_pos < s->avail ? s->scan_pos : s->avail;
+}
+
+/* The index can jump past an ignored body. Keep consumed bounded by
+ * the readable prefix for sequential readers, but let a seekable feeder
+ * go straight to the next required header or compressed slice. */
+size_t rpng_apng_stream_feed_frontier(const rpng_apng_stream_t *s)
+{
+   if (s && !s->index_done && s->cursor >= s->indexed)
+      return s->scan_pos;
+   if (s && s->pending)
+   {
+      const struct apng_frame *f = &s->frames[s->cursor];
+      if (s->part < f->num_parts)
+         return f->parts[s->part].off + s->pos;
+      if (!s->index_done && s->scan_frame == s->cursor)
+         return s->scan_pos;
+   }
+   return rpng_apng_stream_consumed(s);
 }
 
 void rpng_apng_stream_next_span(const rpng_apng_stream_t *s,
@@ -553,7 +670,7 @@ void rpng_apng_stream_next_span(const rpng_apng_stream_t *s,
    if (!s || s->cursor >= s->indexed)
       return;
    if (lo)
-      *lo = s->frames[s->cursor].data_start;
+      *lo = rpng_apng_stream_consumed(s);
    if (hi)
       *hi = s->frames[s->cursor].data_end;
 }
@@ -575,13 +692,19 @@ void rpng_apng_stream_get_info(const rpng_apng_stream_t *s,
  * payloads - is handed to rpng where it lies in the file
  * (rpng_add_idat_spans), so it is never copied: this used to append
  * every frame's compressed bytes here as one IDAT.  Built in the
- * stream's reusable scratch; returns it with its length, or NULL. */
+ * stream's reusable scratch; returns it, or NULL. */
 static uint8_t *apng_build_frame_png(rpng_apng_stream_t *s,
-      const struct apng_frame *f, size_t *out_len)
+      const struct apng_frame *f)
 {
    size_t total, pos;
    uint8_t *o;
 
+   if (s->synth)
+   {
+      apng_wr32(s->synth + 16, f->width);
+      apng_wr32(s->synth + 20, f->height);
+      return s->synth;
+   }
    total  = 8;                             /* signature            */
    total += s->ihdr_total - 8;             /* IHDR chunk           */
    if (s->plte_len) total += s->plte_len;
@@ -637,31 +760,94 @@ static uint8_t *apng_build_frame_png(rpng_apng_stream_t *s,
    apng_wr32(o + pos + 8, 0);
    pos += 12;
 
-   *out_len = total;
    return o;
 }
 
-/* Decode one frame to an RGBA sub-image via the ordinary rpng path. */
-static uint32_t *apng_decode_frame(rpng_apng_stream_t *s,
-      const struct apng_frame *f, unsigned *fw, unsigned *fh)
+static rpng_t *apng_begin(rpng_apng_stream_t *s, const struct apng_frame *f)
 {
-   size_t   png_len = 0;
-   uint8_t *png     = apng_build_frame_png(s, f, &png_len);
-   rpng_t  *r;
-   uint32_t *data   = NULL;
-   int ret;
-
+   uint8_t *png = apng_build_frame_png(s, f);
+   rpng_t *r;
    if (!png)
       return NULL;
    r = rpng_alloc();
    rpng_set_pool(r, &s->pool);
-   if (!r || !rpng_set_buf_ptr(r, png, png_len) || !rpng_start(r))
+   if (!r || !rpng_set_buf_ptr(r, png, s->synth_cap) || !rpng_start(r))
    {
       if (r) rpng_free(r);
       return NULL;   /* png is the stream's reusable scratch: not freed */
    }
    while (rpng_iterate_image(r)) ;
+   rpng_lend_cms(r, s->cms);
+   return r;
+}
+
+/* Keep the displayed canvas intact across waits, including disposal. */
+static int apng_resume(rpng_apng_stream_t *s, const struct apng_frame *f,
+      bool complete)
+{
+   if (!s->pending)
+   {
+      if (!(s->pending = apng_begin(s, f)))
+         return IMAGE_PROCESS_ERROR;
+      s->pending_argb = s->emit_argb;
+      s->consumed = f->data_start;
+   }
+   while (s->part < f->num_parts)
+   {
+      const struct rpng_ext_span *span = &f->parts[s->part];
+      size_t off = span->off + s->pos;
+      size_t n = span->len - s->pos;
+      if (n)
+      {
+         int ret;
+         if (off >= s->avail)
+            break;
+         if (n > s->avail - off)
+            n = s->avail - off;
+         ret = rpng_process_slice(s->pending, s->buf, off, (uint32_t)n,
+               false, &s->pixels, !s->pending_argb);
+         if (ret != IMAGE_PROCESS_WAIT && ret != IMAGE_PROCESS_END)
+            return IMAGE_PROCESS_ERROR;
+         s->consumed = off + n;
+         s->pos += n;
+      }
+      if (s->pos < span->len)
+         break;
+      s->part++;
+      s->pos = 0;
+   }
+   /* A complete pixel stream can be published at the current chunk
+    * boundary without waiting for the following fcTL or IEND. */
+   if (!complete && s->avail >= f->data_end && s->pixels)
+      return rpng_process_slice(s->pending, s->buf, 0, 0, false,
+            &s->pixels, !s->pending_argb);
+   if (!complete)
+      return s->avail < s->len ? IMAGE_PROCESS_WAIT : IMAGE_PROCESS_ERROR;
+   return rpng_process_slice(s->pending, s->buf, 0, 0, true,
+         &s->pixels, !s->pending_argb);
+}
+
+/* SOURCE frames decode into their canvas rectangle; OVER needs a separate
+ * sub-image because its destination pixels are inputs to compositing. */
+static uint32_t *apng_decode_frame(rpng_apng_stream_t *s,
+      const struct apng_frame *f, unsigned *fw, unsigned *fh)
+{
+   rpng_t *r = apng_begin(s, f);
+   size_t png_len = s->synth_cap;
+   uint32_t *data = NULL;
+   int ret;
+   bool direct = f->blend == APNG_BLEND_SOURCE;
+   if (!r)
+      return NULL;
    if (!rpng_add_idat_spans(r, s->buf, f->parts, f->num_parts))
+   {
+      rpng_free(r);
+      return NULL;
+   }
+   if (direct && !rpng_set_output(r,
+            s->out ? s->out
+               : s->canvas + (size_t)f->y_off * s->canvas_w + f->x_off,
+            s->out ? s->out_stride : (size_t)s->canvas_w))
    {
       rpng_free(r);
       return NULL;
@@ -676,34 +862,65 @@ static uint32_t *apng_decode_frame(rpng_apng_stream_t *s,
    rpng_free(r);
    if (ret != IMAGE_PROCESS_END)
    {
-      rpng_pool_give(&s->pool, RPNG_POOL_OUT, data,
-            (size_t)f->width * f->height * sizeof(uint32_t));
+      if (!direct)
+         rpng_pool_give(&s->pool, RPNG_POOL_OUT, data,
+               (size_t)f->width * f->height * sizeof(uint32_t));
       return NULL;
    }
    return data;
 }
 
-/* Apply the previous frame's disposal before compositing the next. */
-static void apng_apply_prev_dispose(rpng_apng_stream_t *s)
+/* Restore/clear a horizontal part of one previous-frame row. The saved
+ * rectangle is tightly packed even when its canvas destination is not. */
+static void apng_dispose_span(rpng_apng_stream_t *s, int row, int x, int width)
 {
-   int y;
-   if (!s->have_prev)
+   uint32_t *dst;
+   if (width <= 0)
       return;
+   dst = s->canvas + (size_t)(s->prev_y + row) * s->canvas_w
+      + s->prev_x + x;
    if (s->prev_dispose == APNG_DISPOSE_BACKGROUND)
+      memset(dst, 0, (size_t)width * sizeof(uint32_t));
+   else if (s->prev_save)
+      memcpy(dst, s->prev_save + (size_t)row * s->prev_w + x,
+            (size_t)width * sizeof(uint32_t));
+}
+
+/* Apply disposal only where the next frame still needs the pixels.
+ * NULL asks for the complete disposal (also used by the test reference). */
+static void apng_apply_prev_dispose(rpng_apng_stream_t *s,
+      const struct apng_frame *next)
+{
+   int y, left = 0, right = 0;
+   if (!s->have_prev || (s->prev_dispose != APNG_DISPOSE_BACKGROUND
+         && s->prev_dispose != APNG_DISPOSE_PREVIOUS))
+      return;
+   /* PREVIOUS needs the disposed pixels for its saved baseline; OVER
+    * reads the destination. Only SOURCE can discard overwritten bytes. */
+   if (next && next->blend == APNG_BLEND_SOURCE
+         && next->dispose != APNG_DISPOSE_PREVIOUS)
    {
-      for (y = 0; y < s->prev_h; y++)
-         memset(s->canvas + (size_t)(s->prev_y + y) * s->canvas_w
-               + s->prev_x, 0, (size_t)s->prev_w * sizeof(uint32_t));
+      left = (int)next->x_off - s->prev_x;
+      right = left + (int)next->width;
+      if (left < 0) left = 0;
+      if (right > s->prev_w) right = s->prev_w;
+      if (left == 0 && right == s->prev_w
+            && next->y_off <= (unsigned)s->prev_y
+            && next->y_off + next->height >= (unsigned)(s->prev_y + s->prev_h))
+         return;
    }
-   else if (s->prev_dispose == APNG_DISPOSE_PREVIOUS && s->prev_save)
+   for (y = 0; y < s->prev_h; y++)
    {
-      for (y = 0; y < s->prev_h; y++)
-         memcpy(s->canvas + (size_t)(s->prev_y + y) * s->canvas_w
-               + s->prev_x,
-               s->prev_save + (size_t)y * s->prev_w,
-               (size_t)s->prev_w * sizeof(uint32_t));
+      if (right > left && next
+            && (unsigned)(s->prev_y + y) >= next->y_off
+            && (unsigned)(s->prev_y + y) < next->y_off + next->height)
+      {
+         apng_dispose_span(s, y, 0, left);
+         apng_dispose_span(s, y, right, s->prev_w - right);
+      }
+      else
+         apng_dispose_span(s, y, 0, s->prev_w);
    }
-   /* DISPOSE_NONE: leave as-is. */
 }
 
 /* Composite a decoded frame sub-image onto the canvas at its offset. */
@@ -752,6 +969,8 @@ static void apng_composite(rpng_apng_stream_t *s,
    }
 }
 
+static void apng_swap_rb(uint32_t *px, size_t n);
+
 const uint32_t *rpng_apng_stream_next(rpng_apng_stream_t *s,
       int *duration_ms)
 {
@@ -759,57 +978,119 @@ const uint32_t *rpng_apng_stream_next(rpng_apng_stream_t *s,
    uint32_t *frame;
    unsigned fw = 0, fh = 0;
 
+   bool complete, replace;
    if (!s)
       return NULL;
-   if (s->cursor >= s->num_frames)
-      return NULL;   /* end of one pass; caller rewinds to loop */
-   /* Frame not indexed yet: the read has not delivered its fcTL/fdAT.
-    * Report end-of-pass rather than decode from bytes that have not
-    * arrived - the caller loops what it has, and the frame becomes
-    * available once rpng_apng_stream_set_avail admits it. */
-   if (s->cursor >= s->indexed)
+   s->waiting = false;
+   if (s->failed || s->cursor >= s->num_frames)
       return NULL;
+   if (s->cursor >= s->indexed)
+   {
+      s->waiting = !s->index_done && s->avail < s->len;
+      return NULL;
+   }
 
    f = &s->frames[s->cursor];
-   /* Indexed, but the data chunks must also lie below the readable
-    * bound right now: a windowing feeder lowers it when it takes pages
-    * back.  Nothing consumed; the caller retries once fed. */
-   if (f->data_end > s->avail)
-      return NULL;
-
-   /* Apply the previous frame's disposal to the canvas. */
-   apng_apply_prev_dispose(s);
-
-   /* For DISPOSE_PREVIOUS, save this frame's target region before it is
-    * overwritten so it can be restored after. */
-   if (f->dispose == APNG_DISPOSE_PREVIOUS)
+   complete = f->data_end <= s->avail &&
+         (s->index_done || s->scan_frame > s->cursor || s->avail == s->len);
+   if (s->pending || !complete)
    {
-      int y;
-      /* Sized once, to the canvas, which every frame fits (checked when
-       * the frames are indexed): not reallocated frame by frame. */
-      if (!s->prev_save)
-         s->prev_save = (uint32_t*)malloc(
-               (size_t)s->canvas_w * s->canvas_h * sizeof(uint32_t));
-      if (s->prev_save)
+      int ret = apng_resume(s, f, complete);
+      if (ret != IMAGE_PROCESS_END)
       {
-         for (y = 0; y < (int)f->height; y++)
-            memcpy(s->prev_save + (size_t)y * f->width,
-                  s->canvas + (size_t)(f->y_off + y) * s->canvas_w
-                  + f->x_off, (size_t)f->width * sizeof(uint32_t));
+         s->waiting = ret == IMAGE_PROCESS_WAIT;
+         s->failed = !s->waiting;
+         return NULL;
       }
    }
 
-   frame = apng_decode_frame(s, f, &fw, &fh);
-   if (!frame || fw != f->width || fh != f->height)
+   replace = s->pending && !s->out && f->blend == APNG_BLEND_SOURCE
+         && f->width == (unsigned)s->canvas_w
+         && f->height == (unsigned)s->canvas_h;
+   if (!s->out && !(replace && f->dispose != APNG_DISPOSE_PREVIOUS))
    {
-      rpng_pool_give(&s->pool, RPNG_POOL_OUT, frame,
-            (size_t)fw * fh * sizeof(uint32_t));
-      return NULL;
+      if (!s->canvas)
+         s->canvas = (uint32_t*)calloc(
+               (size_t)s->canvas_w * s->canvas_h, sizeof(uint32_t));
+      if (!s->canvas)
+         return NULL;
+      if (f->dispose == APNG_DISPOSE_PREVIOUS)
+      {
+         size_t pixels = (size_t)f->width * f->height;
+         int reuse = s->have_prev && s->prev_dispose == APNG_DISPOSE_PREVIOUS
+               && s->prev_x == (int)f->x_off && s->prev_y == (int)f->y_off
+               && s->prev_w == (int)f->width && s->prev_h == (int)f->height;
+         /* Preserve the preceding snapshot until disposal has run.
+          * Frame dimensions were checked against the canvas at index time. */
+         if (pixels > s->prev_capacity)
+         {
+            uint32_t *saved = (uint32_t*)realloc(s->prev_save,
+                  pixels * sizeof(uint32_t));
+            if (!saved)
+               return NULL;
+            s->prev_save = saved;
+            s->prev_capacity = pixels;
+         }
+         /* Matching PREVIOUS frames share the same baseline. SOURCE
+          * overwrites every target pixel; OVER still needs it restored. */
+         if (!reuse || f->blend != APNG_BLEND_SOURCE)
+            apng_apply_prev_dispose(s, f);
+         if (!reuse)
+         {
+            unsigned y;
+            for (y = 0; y < f->height; y++)
+               memcpy(s->prev_save + (size_t)y * f->width,
+                     s->canvas + (size_t)(f->y_off + y) * s->canvas_w
+                     + f->x_off, (size_t)f->width * sizeof(uint32_t));
+         }
+      }
+      else
+         apng_apply_prev_dispose(s, f);
    }
 
-   apng_composite(s, f, frame);
-   rpng_pool_give(&s->pool, RPNG_POOL_OUT, frame,
-         (size_t)fw * fh * sizeof(uint32_t));
+   if (s->pending)
+   {
+      size_t count = (size_t)f->width * f->height;
+      frame = (uint32_t*)s->pixels;
+      if (s->pending_argb != s->emit_argb)
+         apng_swap_rb(frame, count);
+      s->pixels = NULL;
+      apng_cancel(s);
+      if (s->out)
+      {
+         unsigned y;
+         for (y = 0; y < f->height; y++)
+            memcpy(s->out + (size_t)y * s->out_stride,
+                  frame + (size_t)y * f->width, f->width * sizeof(*frame));
+      }
+      else if (replace)
+      {
+         uint32_t *old = s->canvas;
+         s->canvas = frame;
+         frame = old;
+      }
+      else
+         apng_composite(s, f, frame);
+      rpng_pool_give(&s->pool, RPNG_POOL_OUT, frame, count * sizeof(*frame));
+   }
+   else
+   {
+      frame = apng_decode_frame(s, f, &fw, &fh);
+      if (!frame || fw != f->width || fh != f->height)
+      {
+         if (f->blend != APNG_BLEND_SOURCE)
+            rpng_pool_give(&s->pool, RPNG_POOL_OUT, frame,
+                  (size_t)fw * fh * sizeof(uint32_t));
+         return NULL;
+      }
+
+      if (f->blend != APNG_BLEND_SOURCE)
+      {
+         apng_composite(s, f, frame);
+         rpng_pool_give(&s->pool, RPNG_POOL_OUT, frame,
+               (size_t)fw * fh * sizeof(uint32_t));
+      }
+   }
 
    /* Record disposal state for the next call. */
    s->prev_x       = (int)f->x_off;
@@ -827,7 +1108,7 @@ const uint32_t *rpng_apng_stream_next(rpng_apng_stream_t *s,
 
    s->cursor++;
    s->emitted++;
-   return s->canvas;
+   return s->out ? s->out : s->canvas;
 }
 
 static void apng_swap_rb(uint32_t *px, size_t n)
@@ -872,12 +1153,30 @@ bool rpng_apng_stream_set_argb(rpng_apng_stream_t *s, int argb)
    return true;
 }
 
+bool rpng_apng_stream_set_output_stride(rpng_apng_stream_t *s,
+      uint32_t *out, unsigned stride)
+{
+   if (!s || (out && (s->independent != 1
+            || (stride && stride < (unsigned)s->canvas_w))))
+      return false;
+   s->out = out;
+   s->out_stride = stride ? stride : (unsigned)s->canvas_w;
+   return true;
+}
+
 void rpng_apng_stream_rewind(rpng_apng_stream_t *s)
 {
    if (!s)
       return;
+   apng_cancel(s);
    s->cursor   = 0;
    s->have_prev = 0;
-   memset(s->canvas, 0,
-         (size_t)s->canvas_w * (size_t)s->canvas_h * sizeof(uint32_t));
+   if (s->canvas)
+      memset(s->canvas, 0,
+            (size_t)s->canvas_w * (size_t)s->canvas_h * sizeof(uint32_t));
+}
+
+bool rpng_apng_stream_waiting(const rpng_apng_stream_t *s)
+{
+   return s && s->waiting;
 }

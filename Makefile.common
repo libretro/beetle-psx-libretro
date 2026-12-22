@@ -34,6 +34,7 @@ CHD_SOURCES_C = \
 IMAGE_FORMAT_SOURCES_C = \
 		 $(LIBRETRO_COMM_DIR)/formats/image_texture.c $(LIBRETRO_COMM_DIR)/streams/image_texture_file.c \
 		 $(LIBRETRO_COMM_DIR)/formats/image_transfer.c \
+		 $(LIBRETRO_COMM_DIR)/formats/image/image_cms.c \
 		 $(LIBRETRO_COMM_DIR)/formats/png/rpng.c \
 		 $(LIBRETRO_COMM_DIR)/formats/png/rpng_encode.c \
 		 $(LIBRETRO_COMM_DIR)/file/rpng_file.c \

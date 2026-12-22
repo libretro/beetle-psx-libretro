@@ -20,7 +20,13 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
+#include <retro_posix_source.h>
+#include <retro_inline.h>
+
 #include <string.h>
+#ifdef _MSC_VER
+#include <compat/msvc.h>
+#endif
 #include <file/file_path.h>
 
 #include <streams/file_stream.h>
@@ -65,6 +71,8 @@
 /* Header sizes (in bytes) */
 #define RZIP_HEADER_SIZE 20
 #define RZIP_CHUNK_HEADER_SIZE 4
+/* Preserve codec output alignment while reserving space for the length. */
+#define RZIP_OUTPUT_PREFIX 16
 
 /* The codec every writer opened from here uses. Zstandard where the
  * codec is compiled in - several times deflate's speed at the same
@@ -191,9 +199,27 @@ struct rzipstream
 #endif
    bool is_compressed;
    bool is_writing;
+   bool write_failed;
+   bool read_failed;
 };
 
 /* Header Functions */
+
+/* Fill a fixed-size field, preserving the short raw-file probe at EOF. */
+static int64_t rzipstream_read_bytes(RFILE *file, uint8_t *dst, size_t len)
+{
+   size_t done = 0;
+   while (done < len)
+   {
+      int64_t n = filestream_read(file, dst + done, len - done);
+      if (n < 0 || (uint64_t)n > len - done)
+         return -1;
+      if (!n)
+         break;
+      done += (size_t)n;
+   }
+   return (int64_t)done;
+}
 
 /* Reads header information from RZIP file
  * > Detects whether file is compressed or
@@ -202,18 +228,14 @@ struct rzipstream
  *   file/chunk sizes */
 static bool rzipstream_read_file_header(rzipstream_t *stream)
 {
-   unsigned i;
    int64_t length;
    uint8_t header_bytes[RZIP_HEADER_SIZE];
 
    if (!stream)
       return false;
 
-   for (i = 0; i < RZIP_HEADER_SIZE; i++)
-      header_bytes[i] = 0;
-
    /* Attempt to read header bytes */
-   if ((length = filestream_read(stream->file,
+   if ((length = rzipstream_read_bytes(stream->file,
         header_bytes, sizeof(header_bytes))) <= 0)
       return false;
 
@@ -238,7 +260,8 @@ static bool rzipstream_read_file_header(rzipstream_t *stream)
        || (header_bytes[7] !=           35)) /* # */
    {
       /* Reset file to start */
-      filestream_seek(stream->file, 0, SEEK_SET);
+      if (filestream_seek(stream->file, 0, SEEK_SET) < 0)
+         return false;
       /* Get 'raw' file size */
       stream->size          = filestream_get_size(stream->file);
       stream->is_compressed = false;
@@ -255,10 +278,8 @@ static bool rzipstream_read_file_header(rzipstream_t *stream)
                          |  (uint32_t)header_bytes[8]) == 0)
       return false;
 
-   /* Sanity-cap the declared chunk size.  Without this, a malformed
-    * RZIP can request a multi-gigabyte allocation on every chunk
-    * read -- and with the derived in_buf_size/out_buf_size multipliers
-    * that compounds to several times more. */
+   /* Bound decoded scratch and the compressed input limit derived
+    * from the declared chunk size. */
    if (stream->chunk_size > RZIP_MAX_CHUNK_SIZE)
       return false;
 
@@ -274,8 +295,27 @@ static bool rzipstream_read_file_header(rzipstream_t *stream)
                    |  (uint64_t)header_bytes[12]) == 0)
       return false;
 
+   /* Partial reads and views need at most one decoded chunk, or
+    * the entire file if smaller. Whole chunks can still inflate
+    * directly into the caller's destination without this scratch. */
+   stream->out_buf_size = stream->size < stream->chunk_size
+         ? (uint32_t)stream->size : stream->chunk_size;
    stream->is_compressed = true;
    return true;
+}
+
+static bool rzipstream_write_all(RFILE *file, const uint8_t *p, size_t len)
+{
+   for (;;)
+   {
+      int64_t n = filestream_write(file, p, len);
+      if (n == (int64_t)len)
+         return true;
+      if (n <= 0 || (uint64_t)n > len)
+         return false;
+      p += n;
+      len -= (size_t)n;
+   }
 }
 
 /* Writes header information to RZIP file
@@ -320,11 +360,8 @@ static bool rzipstream_write_file_header(rzipstream_t *stream)
    header_bytes[12]   =  stream->size        & 0xFF;
 
    /* Reset file to start */
-   filestream_seek(stream->file, 0, SEEK_SET);
-
-   /* Write header bytes */
-   return (filestream_write(stream->file,
-         header_bytes, sizeof(header_bytes)) == RZIP_HEADER_SIZE);
+   return filestream_seek(stream->file, 0, SEEK_SET) >= 0
+         && rzipstream_write_all(stream->file, header_bytes, sizeof(header_bytes));
 }
 
 /* Stream Initialisation/De-initialisation */
@@ -361,6 +398,8 @@ static bool rzipstream_init_stream(
 
    /* Check whether this is a read or write stream */
    stream->is_writing = is_writing;
+   stream->write_failed = false;
+   stream->read_failed = false;
    if (stream->is_writing)
    {
       /* Written files are always compressed */
@@ -408,8 +447,6 @@ static bool rzipstream_init_stream(
          if (!stream->deflate_backend->define(
                stream->deflate_stream, "level", RZIP_ZSTD_LEVEL))
             return false;
-         stream->in_buf_size  = stream->chunk_size;
-         stream->out_buf_size = (uint32_t)rzstd_compress_bound(stream->chunk_size);
       }
       else
 #endif
@@ -424,24 +461,7 @@ static bool rzipstream_init_stream(
          if (!stream->deflate_backend->define(
                stream->deflate_stream, "level", RZIP_COMPRESSION_LEVEL))
             return false;
-
-         /* Buffers
-          * > Input: uncompressed
-          * > Output: compressed */
-         stream->in_buf_size  = stream->chunk_size;
-         stream->out_buf_size = stream->chunk_size * 2;
-         /* > Account for minimum zlib overhead
-          *   of 11 bytes... */
-         stream->out_buf_size =
-               (stream->out_buf_size < (stream->in_buf_size + 11)) ?
-                     stream->out_buf_size + 11 :
-                     stream->out_buf_size;
       }
-
-      /* Redundant safety check */
-      if (   (stream->in_buf_size  == 0)
-          || (stream->out_buf_size == 0))
-         return false;
    }
    /* When reading, don't need an inflate transform
     * stream (or buffers) if source file is uncompressed */
@@ -461,39 +481,10 @@ static bool rzipstream_init_stream(
 
       if (!(stream->inflate_stream = stream->inflate_backend->stream_new()))
          return false;
-
-      /* Buffers
-       * > Input: compressed
-       * > Output: uncompressed
-       * Note 1: Actual compressed chunk sizes are read
-       *         from the file - just allocate a sensible
-       *         default to minimise memory reallocations
-       * Note 2: If file header is valid, output buffer
-       *         should have a size of exactly stream->chunk_size.
-       *         Allocate some additional space, just for
-       *         redundant safety... */
-      stream->in_buf_size  = stream->chunk_size * 2;
-      stream->out_buf_size = stream->chunk_size + (stream->chunk_size >> 2);
-
-      /* Redundant safety check */
-      if (   (stream->in_buf_size  == 0)
-          || (stream->out_buf_size == 0))
-         return false;
    }
 
-   /* Allocate buffers */
-   if (stream->in_buf_size > 0)
-   {
-      if (!(stream->in_buf = (uint8_t *)calloc(stream->in_buf_size, 1)))
-         return false;
-   }
-
-   if (stream->out_buf_size > 0)
-   {
-      if (!(stream->out_buf = (uint8_t *)calloc(stream->out_buf_size, 1)))
-         return false;
-   }
-
+   /* Writers allocate input scratch only for partial chunks, and
+    * serial output scratch only when not using a worker slot. */
    return true;
 }
 
@@ -620,7 +611,8 @@ rzipstream_t* rzipstream_open(const char *path, unsigned mode)
 static bool rzipstream_inflate_chunk(rzipstream_t *stream,
       uint8_t *dst, uint32_t dst_size, uint32_t *written)
 {
-   unsigned i;
+   const uint8_t *src = NULL;
+   int64_t got;
    uint8_t chunk_header_bytes[RZIP_CHUNK_HEADER_SIZE];
    uint32_t compressed_chunk_size;
    uint32_t inflate_read;
@@ -630,13 +622,8 @@ static bool rzipstream_inflate_chunk(rzipstream_t *stream,
    if (!stream || !stream->inflate_backend || !stream->inflate_stream)
       return false;
 
-   for (i = 0; i < RZIP_CHUNK_HEADER_SIZE; i++)
-      chunk_header_bytes[i] = 0;
-
-   /* Attempt to read chunk header bytes */
-   if (filestream_read(
-         stream->file, chunk_header_bytes, sizeof(chunk_header_bytes)) !=
-         RZIP_CHUNK_HEADER_SIZE)
+   if (rzipstream_read_bytes(stream->file, chunk_header_bytes,
+            sizeof(chunk_header_bytes)) != RZIP_CHUNK_HEADER_SIZE)
       return false;
 
    /* Get size of next compressed chunk */
@@ -651,38 +638,42 @@ static bool rzipstream_inflate_chunk(rzipstream_t *stream,
     * counterpart by more than zlib's small worst-case overhead.  Cap
     * at twice the declared chunk_size (which is itself already
     * sanity-capped on header read) to reject malformed inputs that
-    * would otherwise provoke multi-gigabyte calloc() calls on each
+    * would otherwise provoke multi-gigabyte allocations on each
     * chunk read. */
    if (compressed_chunk_size > stream->chunk_size * 2)
       return false;
 
-   /* Resize input buffer, if required */
-   if (compressed_chunk_size > stream->in_buf_size)
-   {
-      free(stream->in_buf);
-      stream->in_buf      = NULL;
-
-      stream->in_buf_size = compressed_chunk_size;
-      stream->in_buf      = (uint8_t *)calloc(stream->in_buf_size, 1);
-      if (!stream->in_buf)
-         return false;
-
-      /* Note: Uncompressed data size is fixed, and read
-       * from the file header - we therefore don't attempt
-       * to resize the output buffer (if it's too small, then
-       * that's an error condition) */
-   }
-
-   /* Read compressed chunk from file */
-   if (filestream_read(
-         stream->file, stream->in_buf, compressed_chunk_size) !=
-         compressed_chunk_size)
+   /* The decoder consumes the entire span synchronously, before
+    * the next file operation can invalidate it. */
+   got = filestream_view(stream->file, compressed_chunk_size, &src);
+   if (!got || got > compressed_chunk_size || (got > 0 && !src))
       return false;
-
-   /* Decompress chunk data */
-   stream->inflate_backend->set_in(
-         stream->inflate_stream,
-         stream->in_buf, compressed_chunk_size);
+   if (got != compressed_chunk_size)
+   {
+      size_t used = got > 0 ? (size_t)got : 0;
+      size_t left = compressed_chunk_size - used;
+      if (compressed_chunk_size > stream->in_buf_size)
+      {
+         uint32_t cap = 4096;
+         while (cap < compressed_chunk_size)
+            cap <<= 1;
+         /* The previous chunk is consumed. Growing scratch need
+          * not preserve its bytes or keep both allocations live. */
+         free(stream->in_buf);
+         stream->in_buf_size = 0;
+         if (!(stream->in_buf = (uint8_t*)malloc(cap)))
+            return false;
+         stream->in_buf_size = cap;
+      }
+      if (used)
+         memcpy(stream->in_buf, src, used);
+      if (rzipstream_read_bytes(stream->file, stream->in_buf + used,
+               left) != (int64_t)left)
+         return false;
+      src = stream->in_buf;
+   }
+   stream->inflate_backend->set_in(stream->inflate_stream,
+         src, compressed_chunk_size);
 
    stream->inflate_backend->set_out(
          stream->inflate_stream, dst, dst_size);
@@ -723,9 +714,17 @@ static bool rzipstream_inflate_chunk(rzipstream_t *stream,
 static bool rzipstream_read_chunk(rzipstream_t *stream)
 {
    uint32_t written = 0;
+   if (!stream->out_buf &&
+         !(stream->out_buf = (uint8_t*)malloc(stream->out_buf_size)))
+      return false;
    if (!rzipstream_inflate_chunk(stream,
             stream->out_buf, stream->out_buf_size, &written))
+   {
+      /* A failed refill may have overwritten the previous chunk and
+       * consumed input. Only a successful rewind can restore it. */
+      stream->read_failed = true;
       return false;
+   }
    /* Record current output buffer occupancy
     * and reset pointer */
    stream->out_buf_occupancy = written;
@@ -733,16 +732,47 @@ static bool rzipstream_read_chunk(rzipstream_t *stream)
    return true;
 }
 
+int64_t rzipstream_view(rzipstream_t *stream, uint64_t len, const uint8_t **ptr)
+{
+   uint64_t avail;
+   if (!stream || !ptr || stream->is_writing || stream->read_failed)
+      return -1;
+   if (!len)
+      return 0;
+   if (!stream->is_compressed)
+      return filestream_view(stream->file,
+            len > INT64_MAX ? INT64_MAX : (int64_t)len, ptr);
+   if (stream->virtual_ptr >= stream->size)
+      return 0;
+   if (stream->out_buf_ptr >= stream->out_buf_occupancy
+         && !rzipstream_read_chunk(stream))
+      return -1;
+
+   avail = stream->out_buf_occupancy - stream->out_buf_ptr;
+   if (avail > stream->size - stream->virtual_ptr)
+   {
+      stream->read_failed = true;
+      return -1;
+   }
+   if (len > avail)
+      len = avail;
+   *ptr = stream->out_buf + stream->out_buf_ptr;
+   stream->out_buf_ptr += (uint32_t)len;
+   stream->virtual_ptr += len;
+   return (int64_t)len;
+}
+
 /* Reads (a maximum of) 'len' bytes from an RZIP file.
  * Returns actual number of bytes read, or -1 in
  * the event of an error */
 int64_t rzipstream_read(rzipstream_t *stream, void *data, int64_t len)
 {
-   int64_t _len      = len;
+   int64_t left;
+   uint64_t remaining;
+   bool through_eof;
    uint8_t *data_ptr = (uint8_t *)data;
-   int64_t data_read = 0;
 
-   if (!stream || stream->is_writing || !data)
+   if (!stream || stream->is_writing || stream->read_failed || !data)
       return -1;
 
    /* If we are reading uncompressed data, simply
@@ -750,49 +780,46 @@ int64_t rzipstream_read(rzipstream_t *stream, void *data, int64_t len)
    if (!stream->is_compressed)
       return filestream_read(stream->file, data, len);
 
-   /* Process input data */
-   while (_len > 0)
+   if (len <= 0 || stream->virtual_ptr >= stream->size)
+      return 0;
+   remaining = stream->size - stream->virtual_ptr;
+   through_eof = (uint64_t)len >= remaining;
+   if (through_eof)
+      len = (int64_t)remaining;
+   left = len;
+
+   while (left > 0)
    {
-      int64_t read_size = 0;
-
-      /* Check whether we have reached the end
-       * of the file */
-      if (stream->virtual_ptr >= stream->size)
-         return data_read;
-
-      /* Fast path, the read-side mirror of the write's: nothing left
-       * in the output buffer and a whole chunk still wanted - the
-       * chunk is inflated straight into the caller's buffer instead of
-       * into the output buffer and copied out of it. A written chunk
-       * is never longer than chunk_size; one that would be is corrupt
-       * and fails here as it would below. */
-      if (   (stream->out_buf_ptr >= stream->out_buf_occupancy)
-          && (_len >= (int64_t)stream->chunk_size))
-      {
-         uint32_t written = 0;
-         if (!rzipstream_inflate_chunk(stream, data_ptr,
-                  stream->chunk_size, &written))
-            return -1;
-         data_ptr            += written;
-         _len                -= written;
-         stream->virtual_ptr += written;
-         data_read           += written;
-         continue;
-      }
-
-      /* If everything in the output buffer has already
-       * been read, grab and extract the next chunk
-       * from disk */
+      int64_t read_size;
       if (stream->out_buf_ptr >= stream->out_buf_occupancy)
+      {
+         /* A read through EOF has room for every remaining chunk,
+          * including a short final one. */
+         if (through_eof || left >= stream->chunk_size)
+         {
+            uint32_t written = 0;
+            uint32_t want = left < stream->chunk_size
+                  ? (uint32_t)left : stream->chunk_size;
+            if (!rzipstream_inflate_chunk(stream, data_ptr, want, &written))
+            {
+               stream->read_failed = true;
+               return -1;
+            }
+            data_ptr            += written;
+            left                -= written;
+            stream->virtual_ptr += written;
+            continue;
+         }
          if (!rzipstream_read_chunk(stream))
             return -1;
+      }
 
       /* Get amount of data to 'read out' this loop
        * > i.e. minimum of remaining output buffer
        *   occupancy and remaining 'read data' size */
       if ((read_size = stream->out_buf_occupancy - stream->out_buf_ptr) >
-            _len)
-         read_size = _len;
+            left)
+         read_size = left;
 
       /* Copy as much cached data as possible into
        * the read buffer */
@@ -801,14 +828,12 @@ int64_t rzipstream_read(rzipstream_t *stream, void *data, int64_t len)
       /* Increment pointers and remaining length */
       stream->out_buf_ptr += read_size;
       data_ptr            += read_size;
-      _len                -= read_size;
+      left                -= read_size;
 
       stream->virtual_ptr += read_size;
-
-      data_read           += read_size;
    }
 
-   return data_read;
+   return len;
 }
 
 /* Reads next character from an RZIP file.
@@ -818,16 +843,17 @@ int64_t rzipstream_read(rzipstream_t *stream, void *data, int64_t len)
  * for writing. */
 int rzipstream_getc(rzipstream_t *stream)
 {
-   char c = 0;
-
-   if (!stream || stream->is_writing)
+   if (!stream || stream->is_writing || stream->read_failed)
       return EOF;
-
-   /* Attempt to read a single character */
-   if (rzipstream_read(stream, &c, 1) == 1)
-      return (int)(unsigned char)c;
-
-   return EOF;
+   if (!stream->is_compressed)
+      return filestream_getc(stream->file);
+   if (stream->virtual_ptr >= stream->size)
+      return EOF;
+   if (stream->out_buf_ptr >= stream->out_buf_occupancy
+         && !rzipstream_read_chunk(stream))
+      return EOF;
+   stream->virtual_ptr++;
+   return stream->out_buf[stream->out_buf_ptr++];
 }
 
 /* Reads one line from an RZIP file and stores it
@@ -840,41 +866,72 @@ int rzipstream_getc(rzipstream_t *stream)
  * have been read, returns NULL. */
 char* rzipstream_gets(rzipstream_t *stream, char *s, size_t len)
 {
-   size_t str_len;
-   int c         = 0;
-   char *str_ptr = s;
-
-   if (!stream || stream->is_writing || (len == 0))
+   size_t done = 0;
+   if (!stream || stream->is_writing || stream->read_failed || !s || !len)
       return NULL;
+   if (!stream->is_compressed)
+      return filestream_gets(stream->file, s, len);
 
-   /* Read bytes until newline or EOF is reached,
-    * or string buffer is full */
-   for (str_len = (len - 1); str_len > 0; str_len--)
+   /* Search the resident chunk before inflating another. Never
+    * consume bytes beyond the line or the caller's capacity. */
+   while (done < len - 1 && stream->virtual_ptr < stream->size)
    {
-      /* Get next character */
-      c = rzipstream_getc(stream);
+      const uint8_t *src, *nl;
+      size_t take;
+      if (stream->out_buf_ptr >= stream->out_buf_occupancy
+            && !rzipstream_read_chunk(stream))
+      {
+         s[done] = '\0';
+         return NULL;
+      }
 
-      /* Check for newline and EOF */
-      if (c == EOF)
+      src = stream->out_buf + stream->out_buf_ptr;
+      take = stream->out_buf_occupancy - stream->out_buf_ptr;
+      if (take > len - 1 - done)
+         take = len - 1 - done;
+      if (take > stream->size - stream->virtual_ptr)
+         take = (size_t)(stream->size - stream->virtual_ptr);
+      if (*src == '\n' || take == 1)
+      {
+         s[done] = (char)*src;
+         nl = *src == '\n' ? src : NULL;
+         take = 1;
+      }
+      else
+      {
+         nl = (const uint8_t*)memchr(src, '\n', take);
+         if (nl)
+            take = (size_t)(nl - src) + 1;
+         memcpy(s + done, src, take);
+      }
+      stream->out_buf_ptr += (uint32_t)take;
+      stream->virtual_ptr += take;
+      done += take;
+      if (nl)
          break;
-
-      /* Copy character to string buffer */
-      *str_ptr++ = c;
-
-      /* Check for newline and EOF */
-      if (c == '\n')
-          break;
    }
+   s[done] = '\0';
+   return done || len == 1 ? s : NULL;
+}
 
-   /* Add NUL termination */
-   *str_ptr = '\0';
-
-   /* Check whether EOF has been reached without
-    * reading any characters */
-   if ((str_ptr == s) && (c == EOF))
-      return NULL;
-
-   return (s);
+/* Keep the stack window off the compressed and fully lent paths.
+ * Once the raw file stops lending, finish with ordinary reads. */
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+static bool rzipstream_compare_raw(RFILE *file, const uint8_t *mem, size_t len)
+{
+   uint8_t chunk[RZIPSTREAM_MATCHES_BUF_CHUNK];
+   while (len)
+   {
+      size_t want = len < sizeof(chunk) ? len : sizeof(chunk);
+      int64_t got = filestream_read(file, chunk, (int64_t)want);
+      if (got <= 0 || (uint64_t)got > want || memcmp(chunk, mem, (size_t)got))
+         return false;
+      mem += (size_t)got;
+      len -= (size_t)got;
+   }
+   return true;
 }
 
 /* Does the file at 'path' hold exactly 'len' bytes equal to 'data'?
@@ -884,12 +941,6 @@ char* rzipstream_gets(rzipstream_t *stream, char *s, size_t len)
  * it the same way: the uncompressed size settles a mismatch before
  * anything is decompressed, and the comparison stops at the first
  * differing byte.
- *
- * There is no mapped fast path here and there cannot be - the bytes
- * being compared do not exist on disk in that form - so this always
- * decompresses into a window.  What it avoids is the whole-file
- * allocation: callers asked this question by decompressing the
- * entire file into a fresh buffer, comparing it, and freeing it.
  *
  * False for a missing file, a size mismatch, a short or failed read,
  * or the first difference - all of which mean "write it". */
@@ -908,42 +959,25 @@ bool rzipstream_matches_buf(const char *path, const void *data, size_t len)
    if (rzipstream_get_size(stream) != (int64_t)len)
       goto done;
 
+   while (len)
    {
-      /* RZIPSTREAM_MATCHES_BUF_CHUNK, sized by the stack rather than
-       * by the decompressor: this is libretro-common API, so a caller
-       * can be on a spawned thread, and GEKKO threads get 8 KiB
-       * (the GEKKO STACKSIZE in rthreads.c).  See the same
-       * ceiling and its measured cost in filestream_matches_buf(). */
-      uint8_t chunk[RZIPSTREAM_MATCHES_BUF_CHUNK];
-      size_t  off = 0;
-
-      match = true;
-      while (off < len)
+      const uint8_t *span = NULL;
+      int64_t got = rzipstream_view(stream, len, &span);
+      if (got < 0 && !stream->is_compressed)
       {
-         int64_t got;
-         size_t  want = len - off;
-
-         if (want > sizeof(chunk))
-            want = sizeof(chunk);
-
-         if ((got = rzipstream_read(stream, chunk, (int64_t)want))
-               != (int64_t)want)
-         {
-            match = false;
-            break;
-         }
-         if (memcmp(chunk, mem + off, (size_t)got) != 0)
-         {
-            match = false;
-            break;
-         }
-         off += (size_t)got;
+         match = rzipstream_compare_raw(stream->file, mem, len);
+         goto done;
       }
+      if (got <= 0 || (uint64_t)got > len || !span
+            || memcmp(span, mem, (size_t)got))
+         goto done;
+      mem += (size_t)got;
+      len -= (size_t)got;
    }
+   match = true;
 
 done:
-   rzipstream_close(stream);
-   return match;
+   return rzipstream_close(stream) == 0 && match;
 }
 
 /* Reads all data from file specified by 'path' and
@@ -972,21 +1006,25 @@ bool rzipstream_read_file(const char *path, void **s, int64_t *len)
    if ((content_buf_size = rzipstream_get_size(stream)) < 0)
       goto error;
 
-   if ((int64_t)(uint64_t)(content_buf_size + 1) != (content_buf_size + 1))
+   if ((uint64_t)content_buf_size >= SIZE_MAX)
       goto error;
 
    /* Allocate buffer */
-   if (!(content_buf = malloc((size_t)(content_buf_size + 1))))
+   if (!(content_buf = malloc((size_t)content_buf_size + 1)))
       goto error;
 
-   /* Read file contents */
-   if ((bytes_read = rzipstream_read(stream, content_buf, content_buf_size)) <
-         0)
+   bytes_read = stream->is_compressed
+      ? rzipstream_read(stream, content_buf, content_buf_size)
+      : rzipstream_read_bytes(stream->file, (uint8_t*)content_buf,
+            (size_t)content_buf_size);
+   if (bytes_read != content_buf_size)
       goto error;
 
-   /* Close file */
-   rzipstream_close(stream);
-   stream = NULL;
+   if (rzipstream_close(stream) != 0)
+   {
+      stream = NULL;
+      goto error;
+   }
 
    /* Add NUL termination for easy/safe handling of strings.
     * Will only work with sane character formatting (Unix). */
@@ -1020,65 +1058,72 @@ error:
 
 /* File Write */
 
+/* Writers submit at most one default chunk per compression call. */
+static uint32_t rzipstream_output_bound(const rzipstream_t *stream,
+      uint32_t len)
+{
+#ifdef HAVE_RZSTD
+   if (stream->version == RZIP_VERSION_ZSTD)
+      return (uint32_t)rzstd_compress_bound(len);
+#else
+   (void)stream;
+#endif
+   /* Keep the twofold deflate allowance, with room for the zlib
+    * wrapper and block overhead even on very short inputs. */
+   return len < 32 ? 64 : len * 2;
+}
+
+static bool rzipstream_emit_chunk(RFILE *file, uint8_t *buf, uint32_t size)
+{
+   /* Compress directly after the little-endian length field. */
+   buf += RZIP_OUTPUT_PREFIX - RZIP_CHUNK_HEADER_SIZE;
+   buf[0] = (uint8_t)size;
+   buf[1] = (uint8_t)(size >> 8);
+   buf[2] = (uint8_t)(size >> 16);
+   buf[3] = (uint8_t)(size >> 24);
+   return rzipstream_write_all(file, buf, RZIP_CHUNK_HEADER_SIZE + size);
+}
+
+/* Each chunk must finish an independent stream. Consuming all input
+ * alone does not guarantee that the codec wrote the final bytes. */
+static uint32_t rzipstream_compress_chunk(
+      const struct trans_stream_backend *backend, void *codec,
+      const uint8_t *data, uint32_t len, uint8_t *out, uint32_t capacity)
+{
+   uint32_t consumed, written;
+   enum trans_stream_error err = TRANS_STREAM_ERROR_NONE;
+   backend->set_in(codec, data, len);
+   backend->set_out(codec, out + RZIP_OUTPUT_PREFIX, capacity);
+   if (!backend->trans(codec, true, &consumed, &written, &err)
+         || err != TRANS_STREAM_ERROR_NONE || consumed != len
+         || written > capacity)
+      return 0;
+   return written;
+}
+
 /* Compresses 'len' bytes of 'data' and writes the
  * result as the next RZIP file chunk */
 static bool rzipstream_write_chunk_data(rzipstream_t *stream,
       const uint8_t *data, uint32_t len)
 {
-   unsigned i;
-   uint8_t chunk_header_bytes[RZIP_CHUNK_HEADER_SIZE];
-   uint32_t deflate_read;
-   uint32_t deflate_written;
+   uint32_t written;
 
    if (!stream || !stream->deflate_backend || !stream->deflate_stream)
       return false;
 
-   for (i = 0; i < RZIP_CHUNK_HEADER_SIZE; i++)
-      chunk_header_bytes[i] = 0;
+   /* Only the final chunk can be short. A previous full chunk
+    * already reserved enough space for every subsequent write. */
+   if (!stream->out_buf)
+   {
+      stream->out_buf_size = rzipstream_output_bound(stream, len);
+      if (!(stream->out_buf = (uint8_t*)malloc(
+                  RZIP_OUTPUT_PREFIX + stream->out_buf_size)))
+         return false;
+   }
 
-   /* Compress input data */
-   stream->deflate_backend->set_in(
-         stream->deflate_stream,
-         data, len);
-
-   stream->deflate_backend->set_out(
-         stream->deflate_stream,
-         stream->out_buf, stream->out_buf_size);
-
-   /* Note: We have to set 'flush == true' here, otherwise we
-    * can't guarantee that the entire chunk will be written
-    * to the output buffer - this is inefficient, but not
-    * much we can do... */
-   if (!stream->deflate_backend->trans(
-         stream->deflate_stream, true,
-         &deflate_read, &deflate_written, NULL))
-      return false;
-
-   /* Error checking */
-   if (deflate_read != len)
-      return false;
-
-   if (   (deflate_written == 0)
-       || (deflate_written > stream->out_buf_size))
-      return false;
-
-   /* Write compressed chunk size to file */
-   chunk_header_bytes[3] = (deflate_written >> 24) & 0xFF;
-   chunk_header_bytes[2] = (deflate_written >> 16) & 0xFF;
-   chunk_header_bytes[1] = (deflate_written >>  8) & 0xFF;
-   chunk_header_bytes[0] =  deflate_written        & 0xFF;
-
-   if (filestream_write(
-         stream->file, chunk_header_bytes, sizeof(chunk_header_bytes)) !=
-         RZIP_CHUNK_HEADER_SIZE)
-      return false;
-
-   /* Write compressed data to file */
-   if (filestream_write(
-         stream->file, stream->out_buf, deflate_written) != deflate_written)
-      return false;
-
-   return true;
+   written = rzipstream_compress_chunk(stream->deflate_backend,
+         stream->deflate_stream, data, len, stream->out_buf, stream->out_buf_size);
+   return written && rzipstream_emit_chunk(stream->file, stream->out_buf, written);
 }
 
 #ifdef HAVE_THREADS
@@ -1092,10 +1137,6 @@ static void rzipstream_par_worker(void *data)
 
    for (;;)
    {
-      uint32_t deflate_read    = 0;
-      uint32_t deflate_written = 0;
-      bool ok                  = false;
-
       /* Park until the writer publishes READY or
        * shutdown. The re-check between prepare and
        * commit is what makes the sleep safe against
@@ -1121,30 +1162,10 @@ static void rzipstream_par_worker(void *data)
          retro_eventcount_commit_wait(&slot->wake, key);
       }
 
-      /* Compress assigned chunk with this worker's
-       * private deflate state. Each chunk is an
-       * independent zlib stream (flush == true), so
-       * output is identical to serial compression */
-      worker->backend->set_in(
-            worker->stream, slot->in, slot->in_size);
-      worker->backend->set_out(
-            worker->stream, slot->out, par->out_buf_size);
-
-      ok = worker->backend->trans(
-            worker->stream, true,
-            &deflate_read, &deflate_written, NULL);
-
-      if (ok)
-      {
-         if (   (deflate_read != slot->in_size)
-             || (deflate_written == 0)
-             || (deflate_written > par->out_buf_size))
-            ok = false;
-      }
-
-      slot->out_size = deflate_written;
+      slot->out_size = rzipstream_compress_chunk(worker->backend,
+            worker->stream, slot->in, slot->in_size, slot->out, par->out_buf_size);
       retro_atomic_store_release_int(&slot->status,
-            ok ? RZIP_SLOT_DONE : RZIP_SLOT_ERROR);
+            slot->out_size ? RZIP_SLOT_DONE : RZIP_SLOT_ERROR);
       retro_eventcount_notify(&par->drain);
    }
 }
@@ -1210,7 +1231,7 @@ static bool rzipstream_par_init(rzipstream_t *stream)
    if (!(par = (rzip_par_t*)calloc(1, sizeof(*par))))
       return false;
 
-   par->out_buf_size = stream->out_buf_size;
+   par->out_buf_size = rzipstream_output_bound(stream, stream->chunk_size);
    retro_atomic_int_init(&par->shutdown, 0);
 
    if (!retro_eventcount_init(&par->drain))
@@ -1236,7 +1257,8 @@ static bool rzipstream_par_init(rzipstream_t *stream)
             RZIP_COMPRESSION_LEVEL))
          goto error;
 
-      if (!(par->slots[i].out = (uint8_t*)malloc(par->out_buf_size)))
+      if (!(par->slots[i].out = (uint8_t*)malloc(
+                  RZIP_OUTPUT_PREFIX + par->out_buf_size)))
          goto error;
 
       retro_atomic_int_init(&par->slots[i].status, RZIP_SLOT_EMPTY);
@@ -1267,9 +1289,8 @@ error:
 static bool rzipstream_write_chunks_parallel(rzipstream_t *stream,
       const uint8_t *data, uint32_t num_chunks)
 {
-   uint8_t chunk_header_bytes[RZIP_CHUNK_HEADER_SIZE];
    rzip_par_t *par      = stream->par;
-   uint32_t chunk_size  = stream->in_buf_size;
+   uint32_t chunk_size  = stream->chunk_size;
    uint32_t num_slots   = par->num_threads;
    uint32_t dispatched  = 0;
    uint32_t drained     = 0;
@@ -1324,27 +1345,9 @@ static bool rzipstream_write_chunks_parallel(rzipstream_t *stream,
 
       if (st == RZIP_SLOT_ERROR)
          failed = true;
+      if (!failed && !rzipstream_emit_chunk(stream->file, slot->out, slot->out_size))
+         failed = true;
       retro_atomic_store_relaxed_int(&slot->status, RZIP_SLOT_EMPTY);
-
-      if (!failed)
-      {
-         /* Write compressed chunk size to file */
-         chunk_header_bytes[3] = (slot->out_size >> 24) & 0xFF;
-         chunk_header_bytes[2] = (slot->out_size >> 16) & 0xFF;
-         chunk_header_bytes[1] = (slot->out_size >>  8) & 0xFF;
-         chunk_header_bytes[0] =  slot->out_size        & 0xFF;
-
-         if (filestream_write(
-               stream->file, chunk_header_bytes,
-               sizeof(chunk_header_bytes)) != RZIP_CHUNK_HEADER_SIZE)
-            failed = true;
-         /* Write compressed data to file */
-         else if (filestream_write(
-               stream->file, slot->out, slot->out_size) !=
-                     slot->out_size)
-            failed = true;
-      }
-
       drained++;
    }
 
@@ -1366,16 +1369,33 @@ static bool rzipstream_write_chunk(rzipstream_t *stream)
    return true;
 }
 
-/* Writes 'len' bytes to an RZIP file.
- * Returns actual number of bytes written, or -1
- * in the event of an error */
-int64_t rzipstream_write(rzipstream_t *stream, const void *data, int64_t len)
+/* Small incremental writes can finish well below a full chunk.
+ * Grow at most once and keep a spare byte for formatted output. */
+static bool rzipstream_grow_input(rzipstream_t *stream, uint32_t need)
+{
+   uint8_t *buf;
+   uint32_t cap = stream->chunk_size;
+   if (need <= 8192 && cap > 8192)
+      cap = 8192;
+   buf = stream->in_buf
+         ? (uint8_t*)realloc(stream->in_buf, (size_t)cap + 1)
+         : (uint8_t*)malloc((size_t)cap + 1);
+   if (!buf)
+      return false;
+   stream->in_buf = buf;
+   stream->in_buf_size = cap;
+   return true;
+}
+
+/* Keep chunk processing and worker setup off the cached write path. */
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+static int64_t rzipstream_write_slow(rzipstream_t *stream,
+      const void *data, int64_t len)
 {
    int64_t _len = len;
    const uint8_t *data_ptr = (const uint8_t *)data;
-
-   if (!stream || !stream->is_writing || !data)
-      return -1;
 
    /* Process input data */
    while (_len > 0)
@@ -1383,20 +1403,20 @@ int64_t rzipstream_write(rzipstream_t *stream, const void *data, int64_t len)
       int64_t cache_size = 0;
 
       /* If input buffer is full, compress and write to disk */
-      if (stream->in_buf_ptr >= stream->in_buf_size)
+      if (stream->in_buf_ptr >= stream->chunk_size)
          if (!rzipstream_write_chunk(stream))
-            return -1;
+            goto error;
 
       /* Fast path: if no data is currently cached and
        * at least one whole chunk remains in the caller's
        * buffer, compress directly from the caller's buffer
        * (avoids a redundant memcpy through in_buf) */
       if (   (stream->in_buf_ptr == 0)
-          && (_len >= (int64_t)stream->in_buf_size))
+          && (_len >= (int64_t)stream->chunk_size))
       {
 #ifdef HAVE_THREADS
          uint32_t num_chunks =
-               (uint32_t)(_len / (int64_t)stream->in_buf_size);
+               (uint32_t)(_len / (int64_t)stream->chunk_size);
 
          /* Multiple whole chunks pending: compress them
           * concurrently across the worker pool. Chunks
@@ -1406,11 +1426,11 @@ int64_t rzipstream_write(rzipstream_t *stream, const void *data, int64_t len)
              && rzipstream_par_init(stream))
          {
             int64_t processed =
-                  (int64_t)num_chunks * (int64_t)stream->in_buf_size;
+                  (int64_t)num_chunks * (int64_t)stream->chunk_size;
 
             if (!rzipstream_write_chunks_parallel(stream,
                   data_ptr, num_chunks))
-               return -1;
+               goto error;
 
             data_ptr            += processed;
             _len                -= processed;
@@ -1421,25 +1441,29 @@ int64_t rzipstream_write(rzipstream_t *stream, const void *data, int64_t len)
          }
 #endif
          if (!rzipstream_write_chunk_data(stream,
-               data_ptr, stream->in_buf_size))
-            return -1;
+               data_ptr, stream->chunk_size))
+            goto error;
 
-         data_ptr            += stream->in_buf_size;
-         _len                -= stream->in_buf_size;
+         data_ptr            += stream->chunk_size;
+         _len                -= stream->chunk_size;
 
-         stream->size        += stream->in_buf_size;
-         stream->virtual_ptr += stream->in_buf_size;
+         stream->size        += stream->chunk_size;
+         stream->virtual_ptr += stream->chunk_size;
          continue;
       }
 
       /* Get amount of data to cache during this loop
        * > i.e. minimum of space remaining in input buffer
        *   and remaining 'write data' size */
-      if ((cache_size = stream->in_buf_size - stream->in_buf_ptr) > _len)
+      if ((cache_size = stream->chunk_size - stream->in_buf_ptr) > _len)
          cache_size = _len;
 
       /* Copy as much data as possible into
        * the input buffer */
+      if (cache_size > stream->in_buf_size - stream->in_buf_ptr
+            && !rzipstream_grow_input(stream,
+               stream->in_buf_ptr + (uint32_t)cache_size))
+         goto error;
       memcpy(stream->in_buf + stream->in_buf_ptr, data_ptr, (size_t)cache_size);
 
       /* Increment pointers and remaining length */
@@ -1455,6 +1479,40 @@ int64_t rzipstream_write(rzipstream_t *stream, const void *data, int64_t len)
     * (unless rzipstream_write_chunk() fails, in
     * which we register a complete failure...) */
    return len;
+
+error:
+   /* Never replay a partial chunk or finalize a failed save. */
+   stream->write_failed = true;
+   return -1;
+}
+
+static INLINE int64_t rzipstream_write_validated(rzipstream_t *stream,
+      const void *data, int64_t len)
+{
+   if (!len)
+      return 0;
+   if (len <= stream->in_buf_size - stream->in_buf_ptr
+         && len < stream->chunk_size)
+   {
+      memcpy(stream->in_buf + stream->in_buf_ptr, data, (size_t)len);
+      stream->in_buf_ptr  += (uint32_t)len;
+      stream->size        += len;
+      stream->virtual_ptr += len;
+      return len;
+   }
+   return rzipstream_write_slow(stream, data, len);
+}
+
+/* Writes 'len' bytes to an RZIP file.
+ * Returns actual number of bytes written, or -1
+ * in the event of an error */
+int64_t rzipstream_write(rzipstream_t *stream, const void *data, int64_t len)
+{
+   if (!stream || !stream->is_writing || stream->write_failed
+         || !data || len < 0 || (uint64_t)len > SIZE_MAX)
+      return -1;
+
+   return rzipstream_write_validated(stream, data, len);
 }
 
 /* Writes a single character to an RZIP file.
@@ -1463,27 +1521,125 @@ int64_t rzipstream_write(rzipstream_t *stream, const void *data, int64_t len)
 int rzipstream_putc(rzipstream_t *stream, int c)
 {
    char c_char = (char)c;
-   if (   stream && stream->is_writing
-         && (rzipstream_write(stream, &c_char, 1) == 1))
+   if (stream && stream->is_writing && !stream->write_failed
+         && rzipstream_write_validated(stream, &c_char, 1) == 1)
       return (int)(unsigned char)c;
    return EOF;
 }
 
-/* Writes a variable argument list to an RZIP file.
- * Ugly 'internal' function, required to enable
- * 'printf' support in the higher level 'interface_stream'.
- * Returns actual number of bytes written, or -1
- * in the event of an error */
+/* A line exceeding the available space needs a second pass. The first pass did
+ * not advance the cursor, so the writer can reuse its space. */
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+static bool rzipstream_printf_spill(rzipstream_t *stream, const char *format,
+      va_list args, int len)
+{
+   size_t cap = (size_t)len + 1;
+   char *line;
+   bool ok;
+
+   /* A small binary prefix may have reserved only part of a chunk.
+    * Retry directly in the enlarged buffer if the line fits the chunk. */
+   if ((uint32_t)len <= stream->chunk_size - stream->in_buf_ptr)
+   {
+      if (!rzipstream_grow_input(stream, stream->chunk_size)
+            || vsnprintf((char*)stream->in_buf + stream->in_buf_ptr,
+                  cap, format, args) != len)
+         return false;
+      stream->in_buf_ptr += len;
+      stream->size += len;
+      stream->virtual_ptr += len;
+      return true;
+   }
+
+   line = (char*)malloc(cap);
+   if (!line)
+      return false;
+   ok = vsnprintf(line, cap, format, args) == len
+         && rzipstream_write(stream, line, len) == len;
+   free(line);
+   return ok;
+}
+
+/* A truncated vsnprintf still processes the entire line. Try
+ * growing a nearly full small buffer before formatting. If growth
+ * fails, the line may still fit in the remaining space. */
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+static bool rzipstream_printf_prepare(rzipstream_t *stream)
+{
+   if (stream->in_buf_size < stream->chunk_size)
+      return rzipstream_grow_input(stream, stream->chunk_size)
+            || stream->in_buf_ptr < stream->in_buf_size;
+   return stream->in_buf_ptr < stream->chunk_size
+         || rzipstream_write_chunk(stream);
+}
+
+/* Format directly into uncommitted space in the current chunk. */
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+static int rzipstream_format_line(rzipstream_t *stream, const char* format, va_list args)
+{
+   va_list copy;
+   size_t avail;
+   int len;
+   if (stream->in_buf_size - stream->in_buf_ptr < 64
+         && !rzipstream_printf_prepare(stream))
+      goto error;
+
+   avail = stream->in_buf_size - stream->in_buf_ptr;
+#ifdef __va_copy
+   __va_copy(copy, args);
+#else
+   va_copy(copy, args);
+#endif
+   len = vsnprintf((char*)stream->in_buf + stream->in_buf_ptr,
+         avail + 1, format, args);
+   if (len > 0)
+   {
+      if ((size_t)len <= avail)
+      {
+         stream->in_buf_ptr += len;
+         stream->size += len;
+         stream->virtual_ptr += len;
+      }
+      else if (!rzipstream_printf_spill(stream, format, copy, len))
+         len = -1;
+   }
+   va_end(copy);
+   if (len >= 0)
+      return len;
+
+error:
+   stream->write_failed = true;
+   return -1;
+}
+
 int rzipstream_vprintf(rzipstream_t *stream, const char* format, va_list args)
 {
-   static char buffer[8 * 1024] = {0};
-   int _len = vsnprintf(buffer,
-         sizeof(buffer), format, args);
-   if (_len < 0)
+   int c;
+   if (!stream || !stream->is_writing || stream->write_failed || !format)
       return -1;
-   else if (_len == 0)
+
+   /* Single bytes need neither formatting nor speculative growth.
+    * Leave widths, modifiers and compound formats to vsnprintf. */
+   if (!*format)
       return 0;
-   return (int)rzipstream_write(stream, buffer, _len);
+   if (*format == '%')
+   {
+      if ((format[1] != 'c' && format[1] != '%') || format[2])
+         return rzipstream_format_line(stream, format, args);
+      c = format[1] == 'c' ? va_arg(args, int) : '%';
+   }
+   else if (format[1])
+      return rzipstream_format_line(stream, format, args);
+   else
+      c = *format;
+
+   return rzipstream_putc(stream, c) == EOF ? -1 : 1;
 }
 
 /* Writes formatted output to an RZIP file.
@@ -1511,106 +1667,82 @@ int rzipstream_printf(rzipstream_t *stream, const char* format, ...)
  * Returns false in the event of an error */
 bool rzipstream_write_file(const char *path, const void *data, int64_t len)
 {
-   int64_t bytes_written = 0;
-   rzipstream_t *stream  = NULL;
+   int64_t done = 0;
+   rzipstream_t *stream;
 
-   if (!data)
+   if (!data || len < 0 || (uint64_t)len > SIZE_MAX)
       return false;
-
-   /* Attempt to open file */
    if (!(stream = rzipstream_open(path, RETRO_VFS_FILE_ACCESS_WRITE)))
       return false;
 
-   /* Write contents of data buffer to file */
-   bytes_written = rzipstream_write(stream, data, len);
+   /* Keep complete chunks on the normal parallel-capable path. Since
+    * no more writes follow, compress the tail directly from the caller
+    * instead of allocating and filling an input buffer just for close. */
+   if (len >= RZIP_DEFAULT_CHUNK_SIZE)
+      done = rzipstream_write(stream, data,
+            len - len % RZIP_DEFAULT_CHUNK_SIZE);
+   if (done < 0 || (done < len && !rzipstream_write_chunk_data(stream,
+               (const uint8_t*)data + (size_t)done, (uint32_t)(len - done))))
+      stream->write_failed = true;
+   else
+      stream->size = (uint64_t)len;
 
-   /* Close file */
-   if (rzipstream_close(stream) == -1)
-      return false;
-
-   /* Check that the correct number of bytes
-    * were written */
-   return (bytes_written == len);
+   return rzipstream_close(stream) == 0;
 }
 
 /* File Control */
 
-/* Sets file position to the beginning of the
- * specified RZIP file.
- * Note: It is not recommended to rewind a file
- * that is open for writing, since the caller
- * may end up with a file containing junk data
- * at the end (harmless, but a waste of space). */
+/* Keep file I/O off the cached first-chunk path. */
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+static void rzipstream_reposition(rzipstream_t *stream)
+{
+   if (filestream_seek(stream->file, RZIP_HEADER_SIZE, SEEK_SET) < 0)
+   {
+      if (stream->is_writing)
+         stream->write_failed = true;
+      else
+         stream->read_failed = true;
+      return;
+   }
+
+   stream->virtual_ptr = 0;
+   if (stream->is_writing)
+   {
+      stream->in_buf_ptr = 0;
+      stream->size       = 0;
+   }
+   else
+   {
+      /* The next caller chooses a loan, buffered read or direct decode. */
+      stream->read_failed       = false;
+      stream->out_buf_ptr       = 0;
+      stream->out_buf_occupancy = 0;
+   }
+}
+
+/* Rewinding a writer does not truncate any previous trailing chunks. */
 void rzipstream_rewind(rzipstream_t *stream)
 {
    if (!stream)
       return;
-
-   /* Note: rzipstream_rewind() has no way of
-    * reporting errors (higher level interface
-    * requires a void return type) - so if anything
-    * goes wrong, all we can do is print to stderr
-    * and bail out... */
-
-   /* If we are handling uncompressed data, simply
-    * 'pass on' the direct file access request */
    if (!stream->is_compressed)
-   {
       filestream_rewind(stream->file);
-      return;
-   }
-
-   /* If no file access has yet occurred, file is
-    * already at the beginning -> do nothing */
-   if (stream->virtual_ptr == 0)
-      return;
-
-   /* Check whether we are reading or writing */
-   if (stream->is_writing)
+   else if (stream->is_writing)
    {
-      /* Reset file position to first chunk location */
-      filestream_seek(stream->file, RZIP_HEADER_SIZE, SEEK_SET);
-      if (filestream_error(stream->file))
-         return;
-
-      /* Reset pointers */
+      if (stream->virtual_ptr)
+         rzipstream_reposition(stream);
+   }
+   else if (!stream->read_failed && stream->virtual_ptr == stream->out_buf_ptr)
+   {
+      /* Equal logical and buffer offsets identify the first chunk,
+       * even when its last byte has just been consumed. */
       stream->virtual_ptr = 0;
-      stream->in_buf_ptr  = 0;
-
-      /* Reset file size */
-      stream->size        = 0;
+      stream->out_buf_ptr = 0;
    }
    else
-   {
-      /* Check whether first file chunk is currently
-       * buffered in memory */
-      if ((stream->virtual_ptr < stream->chunk_size) &&
-          (stream->out_buf_ptr < stream->out_buf_occupancy))
-      {
-         /* It is: No file access is therefore required
-          * > Just reset pointers */
-         stream->virtual_ptr = 0;
-         stream->out_buf_ptr = 0;
-      }
-      else
-      {
-         /* It isn't: Have to re-read the first chunk
-          * from disk... */
-
-         /* Reset file position to first chunk location */
-         filestream_seek(stream->file, RZIP_HEADER_SIZE, SEEK_SET);
-         if (filestream_error(stream->file))
-            return;
-
-         /* Read chunk */
-         if (!rzipstream_read_chunk(stream))
-            return;
-
-         /* Reset pointers */
-         stream->virtual_ptr = 0;
-         stream->out_buf_ptr = 0;
-      }
-   }
+      rzipstream_reposition(stream);
 }
 
 /* File Status */
@@ -1678,7 +1810,8 @@ int rzipstream_close(rzipstream_t *stream)
     * disk and update file header */
    if (stream->is_writing)
    {
-      if (    ((stream->in_buf_ptr > 0)
+      if (    stream->write_failed
+            || ((stream->in_buf_ptr > 0)
             && !rzipstream_write_chunk(stream))
             || !rzipstream_write_file_header(stream))
       {

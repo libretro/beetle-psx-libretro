@@ -78,6 +78,10 @@ extern "C" {
 #  else
 #      if defined(__GNUC__) && __GNUC__ >= 4
 #        define RETRO_API RETRO_CALLCONV __attribute__((__visibility__("default")))
+#      elif defined(__GNUC__) && __GNUC__ == 2 && __GNUC_MINOR__ < 8 && defined(__i386__)
+         /* GCC 2.7 cannot parse a leading attribute before the return
+          * type. The default i386 calling convention is already cdecl. */
+#        define RETRO_API
 #      else
 #        define RETRO_API RETRO_CALLCONV
 #      endif
@@ -2947,11 +2951,27 @@ enum retro_vr_reference_space {
  * views lays them out, shades and composes them itself. Any other frontend
  * shows the packed frame as it is, so the core needs no second code path.
  *
- * Rules:
+ * Rules. The frontend refuses a map that breaks one, except those marked
+ * "Left out": a screen that breaks only those is left out and the rest of
+ * the map is accepted.
  *  - Call from \c retro_load_game() or \c retro_run(). The map applies from
  *    the next \c retro_video_refresh_t call and the frontend copies it.
  *    Cores should send it every \c retro_run(): an unchanged map costs a
- *    comparison, and resending covers state loads and run-ahead.
+ *    comparison, and resending covers state loads and run-ahead. A map
+ *    sent from \c retro_load_game() is checked against the status at that
+ *    time, which may read 0 there, so the core sends it again from
+ *    \c retro_run().
+ *  - \c RETRO_ENVIRONMENT_SET_ROTATION applies at once. A core that
+ *    changes rotation while a map is in effect calls it and sends the
+ *    matching map in the same \c retro_run(), before the frame it
+ *    describes. Where the frontend draws on a thread of its own, one frame
+ *    already queued may be drawn at the new rotation with the old
+ *    rectangles; only a core that changes rotation while it uses UPRIGHT
+ *    screens or rectangles that depend on rotation meets this.
+ *  - Everything the map points at (views, screens, names, image structs,
+ *    and pixels that are not a lent buffer) is read during the call and
+ *    may be freed or changed once it returns. A name may change between
+ *    maps, and a frontend may shorten a long one.
  *  - Rectangles are pixels in the frame of each refresh call (for a
  *    hardware frame, the \c width and \c height passed to the refresh
  *    call), measured from the top-left of the image as displayed. A GL core
@@ -2959,30 +2979,200 @@ enum retro_vr_reference_space {
  *    are non-zero. Rectangles may overlap. A frame that some rectangle does
  *    not fit inside is shown as the packed frame; the map applies again to
  *    the next frame they all fit.
+ *  - A refresh call with NULL data repeats the last frame, and its views
+ *    keep the rectangles that frame was shown with. Everything else in a
+ *    newer map applies from that call: names, \c show, \c state, flags
+ *    and images. A core that changes rectangles sends a frame with data.
+ *    A screen with views not drawn in the last frame is drawn black until
+ *    the next frame with data.
  *  - \c num_views is 1 to \c RETRO_VIDEO_VIEWS_MAX, or 0 to clear the map,
  *    in which case \c views may be NULL.
  *    Screens number from 0 with no gaps; screen 0 is the primary. Each
  *    screen has one \c RETRO_VIDEO_VIEW_EYE_NONE view, or one
  *    \c RETRO_VIDEO_VIEW_EYE_LEFT and one \c RETRO_VIDEO_VIEW_EYE_RIGHT view
  *    of equal width and height.
- *  - \c aspect_ratio is the view's display aspect ratio. At or below zero
- *    means \c width / \c height. Above zero it must be from 0.01 to 100,
- *    or the map is invalid.
+ *  - \c aspect_ratio is the view's display aspect ratio in the frame's
+ *    orientation, before \c RETRO_ENVIRONMENT_SET_ROTATION: for a view the
+ *    rotation turns, the aspect of its pixels as drawn, which the frontend
+ *    inverts for an odd rotation. At or below zero means \c width /
+ *    \c height. Above zero it must be from 0.01 to 100, or the map is
+ *    invalid. An image's \c aspect_ratio reads the same way; an image
+ *    screen that is not a LAYER is never turned, so its aspect is as
+ *    displayed.
  *  - \c retro_game_geometry keeps describing the whole packed frame.
- *    \c RETRO_ENVIRONMENT_SET_ROTATION rotates each view on its own.
+ *    \c RETRO_ENVIRONMENT_SET_ROTATION rotates each view on its own,
+ *    except on a \c RETRO_VIDEO_SCREEN_FLAG_UPRIGHT screen.
  *  - Touch and light gun coordinates stay in packed-frame terms. A touch
  *    on any copy of a screen is reported inside that screen's
  *    \c RETRO_VIDEO_VIEW_EYE_NONE or \c RETRO_VIDEO_VIEW_EYE_LEFT view, at
  *    the same fraction of its width and height as the touch is across the
  *    screen as displayed. Rotation is not undone: x follows the display's
  *    horizontal axis, as it does for a frame without views, so a core that
- *    sets a rotation turns the point itself.
+ *    sets a rotation turns the point itself on a screen the rotation turns.
+ *  - Without \c RETRO_VIDEO_VIEWS_FLAG_SCREENS, or with \c num_screens 0,
+ *    the map has no screen information: \c screens may be NULL and the
+ *    rules above apply unchanged.
+ *  - With \c num_screens from 1 to \c RETRO_VIDEO_SCREENS_MAX, it is the
+ *    screen count and \c screens[n] describes screen n. Every view's
+ *    \c screen is below it. The rule above on each screen's views holds
+ *    only for screens with views: an ABSENT screen may have none.
+ *  - A screen number names the same display for as long as content is
+ *    loaded, and the same display each time the core runs wherever it
+ *    can (a VMU in port A is screen 1 whether or not one is plugged in),
+ *    because a frontend remembers the user's choices by screen number. A
+ *    core never renumbers screens to move them; it uses \c order,
+ *    \c swap_with and \c RETRO_VIDEO_SCREEN_STATE_ABSENT. \c num_screens
+ *    may change between maps; a display that can return stays in the
+ *    count as ABSENT.
+ *  - A screen with an \c image has no views and is
+ *    \c RETRO_VIDEO_VIEW_EYE_NONE and \c RETRO_VIDEO_SCREEN_FLAG_NO_INPUT
+ *    in effect (its pixels are not in the frame input is measured in).
+ *    Left out: an image screen while \c RETRO_VIDEO_VIEWS_STATUS_IMAGES
+ *    is not set.
+ *  - A screen without an image that is ACTIVE or BLANK has views, by the
+ *    rule above. A BLANK screen's rectangle gives its size; its pixels are
+ *    not read. An ABSENT screen may have no views and no image.
+ *  - \c show and \c state hold one of their \c RETRO_VIDEO_SCREEN_SHOW_
+ *    and \c RETRO_VIDEO_SCREEN_STATE_ values. Any other value makes the
+ *    map invalid, as an unknown eye does.
+ *  - \c state is the core's and the user cannot override it; \c show is
+ *    a default the user can. An ABSENT screen is not drawn whatever the
+ *    user chose, and a HIDDEN screen stays hidden while ACTIVE.
+ *  - A frontend ignores bits of \c retro_video_views::flags and of
+ *    \c retro_video_screen::flags that it does not know.
+ *  - \c base is below \c num_screens. With \c RETRO_VIDEO_SCREEN_SHOW_OVER,
+ *    \c base is not the screen itself and names a screen whose own show is
+ *    not OVER.
+ *  - \c anchor is 0 to 8. \c size is finite and not negative, and at most
+ *    1 with \c RETRO_VIDEO_SCREEN_SHOW_OVER; it is ignored when \c base is
+ *    the screen itself. \c opacity is from 0 to 1.
+ *  - \c RETRO_VIDEO_SCREEN_FLAG_PRIVATE needs a non-zero \c owners.
+ *  - \c swap_with is 0, or from 1 to \c num_screens and not the screen
+ *    itself. A screen belongs to at most one pair; one side declaring the
+ *    pair is enough, and two sides that disagree make the map invalid.
+ *  - \c order is 0 on every screen or non-zero on every screen, counting
+ *    only screens whose \c show is not LAYER. Equal values are placed in
+ *    screen-number order.
+ *  - \c RETRO_ENVIRONMENT_SET_ROTATION does not turn a screen with
+ *    \c RETRO_VIDEO_SCREEN_FLAG_UPRIGHT, nor an image screen that is not
+ *    a LAYER. \c anchor and \c size are measured on the display, after
+ *    rotation.
+ *  - Left out: a screen with \c RETRO_VIDEO_SCREEN_FLAG_UPRIGHT that the
+ *    frontend cannot draw upright, while the core's rotation (set with
+ *    \c RETRO_ENVIRONMENT_SET_ROTATION, not the user's setting) is not 0.
+ *    The screen is left out on every frame the core is turned; its bit
+ *    follows the rotation set when the map arrives, so a core calls
+ *    \c RETRO_ENVIRONMENT_SET_ROTATION first. An image screen that is not
+ *    a LAYER is never turned and is not affected.
+ *  - An image's \c width and \c height are non-zero and \c pitch is at
+ *    least \c width times the pixel size. When \c data is a lent buffer,
+ *    it is the one lent for that screen, \c width, \c height and
+ *    \c format equal those passed to
+ *    \c RETRO_ENVIRONMENT_GET_VIDEO_SCREEN_BUFFER and \c pitch is the one
+ *    it returned; \c data points nowhere else into a buffer of the
+ *    frontend's. Left out: a \c format the frontend does not take (it
+ *    takes \c RETRO_PIXEL_FORMAT_XRGB8888 and
+ *    \c RETRO_PIXEL_FORMAT_RGB565; formats are an open list, as blends
+ *    are), an image larger than it supports, and pixels it cannot take
+ *    for want of memory.
+ *  - The frontend keeps a screen's last image until an accepted map that
+ *    does not leave the screen out has no image for it (a map with
+ *    \c num_views 0 has none), or content unloads. Nothing else drops
+ *    it: not BLANK, not ABSENT with the image still set, not a refused
+ *    map, not a map that leaves the screen out, not a restart of the
+ *    video driver.
+ *  - NULL \c data needs the image the frontend holds. Left out: NULL
+ *    \c data for a screen whose image it does not hold, or with a
+ *    \c serial other than the last one it took. With an unchanged
+ *    \c serial, \c data is not read. A change of size or format comes
+ *    with a new \c serial.
+ *  - \c serial is the core's own counter, not emulated state: it is not
+ *    saved in a savestate. After a state load the core changes it if the
+ *    pixels differ from the ones it last sent. Changing it on every load
+ *    is correct too, at an upload per frame under run-ahead and rewind.
+ *  - \c show may be \c RETRO_VIDEO_SCREEN_SHOW_LAYER. A LAYER's \c base
+ *    is not the screen itself and names a screen whose own show is SHOWN
+ *    or HIDDEN: the stack's root. The root and every LAYER whose \c base
+ *    it is form one stack. There are no stacks within stacks.
+ *  - A stack starts as opaque black. The root is drawn first, as
+ *    \c RETRO_VIDEO_SCREEN_BLEND_NONE, then each drawn layer in \c z
+ *    order, equal values in screen-number order.
+ *  - Left out: a LAYER whose \c blend the frontend does not draw,
+ *    including a value it does not know. \c blend and an image's
+ *    \c format are the screen fields where an unknown value does not
+ *    refuse the map, which keeps their lists open.
+ *  - On a LAYER, \c x, \c y, \c width and \c height are finite and from
+ *    -64 to 64. \c width and \c height are both 0 (the rectangle is
+ *    \c base's extent, and \c x and \c y are ignored) or both above 0,
+ *    except on a LAYER with an image, where one may be 0 and the other
+ *    above 0.
+ *  - That zero side is derived from the image's aspect (its
+ *    \c aspect_ratio above 0, else the image's \c width / \c height)
+ *    and the root's aspect, both in the rectangle's frame, so the image
+ *    keeps its shape whatever the root's aspect. The coordinate on that
+ *    axis, \c x for a derived width and \c y for a derived height, is
+ *    then the rectangle's centre, not its edge. A derived side is held
+ *    at 64.
+ *  - On a LAYER, \c swap_with and \c group are 0, and \c opacity 0 is
+ *    full. \c size, \c anchor, \c order, EMPHASIS, GROUP_VERTICAL and
+ *    INTEGER are ignored; UPRIGHT is honoured. LAYER_OFF is ignored on a
+ *    screen that is not a LAYER.
+ *  - A core sends LAYER screens only while some
+ *    \c RETRO_VIDEO_VIEWS_STATUS_BLEND_ flag is set. A frontend that knows
+ *    LAYER accepts them at any time and leaves out those it does not draw.
+ *  - A layer the core cannot draw (no art file for this game, a lamp it
+ *    does not emulate) keeps its screen number as an ABSENT LAYER with no
+ *    image and a zero rectangle. An ABSENT layer keeps its place in the
+ *    stack's bounds, and a zero rectangle is the root's own extent, so
+ *    the placeholder adds nothing to them.
+ *  - \c RETRO_VIDEO_SCREEN_FORMAT_ARGB8888 is taken only on a LAYER's
+ *    image, and only while the status flag of that layer's own \c blend
+ *    is set; under ADD and MULTIPLY the alpha weights the colour. Left
+ *    out: a screen with it elsewhere, as an image screen is while
+ *    \c RETRO_VIDEO_VIEWS_STATUS_IMAGES is not set.
+ *  - A stack turns as one, except its UPRIGHT layers.
+ *    \c RETRO_ENVIRONMENT_SET_ROTATION turns the root and every layer
+ *    without UPRIGHT together, about the stack, image layers included;
+ *    their rectangles are in the root's frame before rotation. It does
+ *    not turn a layer with UPRIGHT, whose rectangle is in the root's
+ *    displayed frame, after rotation. Each layer has its own flags.
+ *  - Under an UPRIGHT root, or an image root, nothing in the stack turns.
+ *    The root's frame is then also its displayed frame, so UPRIGHT on its
+ *    layers changes nothing.
+ *  - The user's rotation setting turns the whole stack, UPRIGHT layers
+ *    included.
+ *  - Art at another orientation (a quarter turn off both frames, or
+ *    mirrored) has no flag; the core turns it into one of the two frames
+ *    itself.
+ *  - \c x, \c y, \c width, \c height, \c blend, \c z and UPRIGHT may
+ *    change between maps. A rectangle change moves the stack's bounds and
+ *    re-flows its place; it is not for animation. A core that changes
+ *    rotation sends its UPRIGHT layers' rectangles again, for the new
+ *    displayed frame, in the same \c retro_run(), by the
+ *    \c RETRO_ENVIRONMENT_SET_ROTATION rule above. A stack without
+ *    UPRIGHT layers does not depend on rotation.
+ *  - A screen that is left out is not drawn and, if it is a LAYER, is not
+ *    in its stack's bounds; its number and the user's settings for it
+ *    stay. Nothing is taken from it: not its pixels, not its \c serial,
+ *    not a lent buffer handed in on it, whose lend stays open. An image
+ *    the frontend holds for it is kept, so NULL \c data with the held
+ *    \c serial draws it again once the screen is no longer left out.
+ *    When \c screens_left_out is not NULL, the frontend sets that
+ *    unsigned, on accepting the map, to the screens it left out, bit n
+ *    for screen n; a refused map leaves it as it was. It names only
+ *    screens this map's rules left out at the call: not the user's
+ *    choices, not \c state, not an output that cannot draw a screen, not
+ *    a status or rotation change after the call. A screen drawn OVER a
+ *    left-out screen, and the layers of a left-out root, are not drawn
+ *    either and have no bit of their own.
  *  - The frontend clears the map when content unloads.
  *
  * @param[in] data <tt>const struct retro_video_views *</tt>.
- * @return \c true if the map was accepted. \c false for an invalid map,
- * which leaves the previous map in effect, or from a frontend that does
- * not know this call. Either way the core keeps sending the packed frame.
+ * @return \c true if the map was accepted. A screen the frontend cannot
+ * take is left out, not refused, and \c screens_left_out names it.
+ * \c false for an invalid map, which leaves the previous map in effect,
+ * or from a frontend that does not know this call. Either way the core
+ * keeps sending the packed frame.
  * @see retro_video_views
  * @see RETRO_ENVIRONMENT_GET_VIDEO_VIEWS_STATUS
  */
@@ -2993,6 +3183,11 @@ enum retro_vr_reference_space {
  *
  * The answer can change at any time (the user's stereo mode, HDR output,
  * the video driver), so a core asks every \c retro_run(), before it draws.
+ * It is reliable from the first \c retro_run(): during
+ * \c retro_load_game() it may read 0 where views are presented later, and
+ * \c RETRO_ENVIRONMENT_GET_VIDEO_SCREEN_BUFFER may return false there, so
+ * a core asks for its lends from \c retro_run() and sends its map there
+ * again.
  *  - With \c RETRO_VIDEO_VIEWS_STATUS_PRESENTS, the core may pack its frame
  *    for views and send the map with \c RETRO_ENVIRONMENT_SET_VIDEO_VIEWS
  *    before the \c retro_video_refresh_t call of the frame it describes.
@@ -3005,6 +3200,21 @@ enum retro_vr_reference_space {
  *    screen and can skip rendering the second eye. A left/right pair sent
  *    anyway is shown as its left eye where views are presented, and within
  *    the packed frame elsewhere.
+ *  - With \c RETRO_VIDEO_VIEWS_STATUS_SCREENS, the frontend honours each
+ *    screen's name, show, state, \c RETRO_VIDEO_SCREEN_FLAG_NO_INPUT and
+ *    \c RETRO_VIDEO_SCREEN_FLAG_UPRIGHT (a screen it cannot draw upright
+ *    is left out while the core's rotation is not 0); the other fields of
+ *    \c retro_video_screen are hints. A core that relies on HIDDEN or
+ *    OVER sends its side screens only while this flag is set, and keeps
+ *    its own overlay otherwise. A core that only adds names may send them
+ *    always.
+ *  - With \c RETRO_VIDEO_VIEWS_STATUS_IMAGES, the frontend draws image
+ *    screens and lends buffers for them. Without it, image screens are
+ *    left out of a map, not refused.
+ *  - Neither SCREENS nor IMAGES depends on the core's rotation.
+ *  - With a \c RETRO_VIDEO_VIEWS_STATUS_BLEND_ flag, the frontend draws
+ *    LAYER screens with that blend. A core sends LAYER screens only while
+ *    one is set.
  *
  * @param[out] data <tt>unsigned *</tt>. Set to a combination of the
  * \c RETRO_VIDEO_VIEWS_STATUS_ flags.
@@ -3026,6 +3236,24 @@ enum retro_vr_reference_space {
  * headset from this bit only: SET_VIDEO_VIEWS returning true means the
  * map was accepted, headset or not. */
 #define RETRO_VIDEO_VIEWS_STATUS_HMD      (1 << 2)
+/* The frontend honours retro_video_views::screens: names, show, state,
+ * RETRO_VIDEO_SCREEN_FLAG_NO_INPUT and RETRO_VIDEO_SCREEN_FLAG_UPRIGHT
+ * (a screen it cannot draw upright is left out while the core's
+ * rotation is not 0). Only set together with PRESENTS. */
+#define RETRO_VIDEO_VIEWS_STATUS_SCREENS  (1 << 3)
+/* The frontend draws image screens and lends buffers for them. Only set
+ * together with SCREENS. An image screen is SDR sRGB whatever the frame's
+ * pixel format: beside an HDR10_2101010 or SCRGB_RGBA16F frame the
+ * frontend shows it at its SDR white (GET_HDR_METADATA's
+ * paper_white_nits), or does not set this flag. */
+#define RETRO_VIDEO_VIEWS_STATUS_IMAGES   (1 << 4)
+/* The frontend draws LAYER screens with this blend in its main window.
+ * Only set together with SCREENS. A layer whose blend has no flag set
+ * is left out. A core sends LAYER screens only while one is set. */
+#define RETRO_VIDEO_VIEWS_STATUS_BLEND_ALPHA    (1 << 5)
+#define RETRO_VIDEO_VIEWS_STATUS_BLEND_ADD      (1 << 6)
+#define RETRO_VIDEO_VIEWS_STATUS_BLEND_MULTIPLY (1 << 7)
+#define RETRO_VIDEO_VIEWS_STATUS_BLEND_NONE     (1 << 8)
 
 /* The eye a view shows; see RETRO_ENVIRONMENT_SET_VIDEO_VIEWS. */
 #define RETRO_VIDEO_VIEW_EYE_NONE  0
@@ -3034,6 +3262,8 @@ enum retro_vr_reference_space {
 
 /* The most views one map may hold. */
 #define RETRO_VIDEO_VIEWS_MAX      8
+/* The most screens one map may describe. */
+#define RETRO_VIDEO_SCREENS_MAX    8
 /** The map's one LEFT and one RIGHT view were drawn from this frame's
  * RETRO_ENVIRONMENT_GET_VR_FRAME_STATE eye poses and fields of view.
  * While RETRO_VIDEO_VIEWS_STATUS_HMD is set, the frontend shows those two
@@ -3042,6 +3272,9 @@ enum retro_vr_reference_space {
  * flag and any views must hold exactly one LEFT and one RIGHT view, or it
  * is refused; an empty map clears the views whatever its flags. */
 #define RETRO_VIDEO_VIEWS_FLAG_TRACKED (1 << 0)
+/* screens, num_screens and screens_left_out are filled in. Without this
+ * flag the frontend reads nothing past recommended_view_height. */
+#define RETRO_VIDEO_VIEWS_FLAG_SCREENS (1 << 1)
 
 /**
  * One view of the frame.
@@ -3060,6 +3293,128 @@ struct retro_video_view
    unsigned eye;
    /** Display aspect ratio; at or below zero means \c width / \c height. */
    float aspect_ratio;
+};
+
+/* retro_video_screen::show, a default the user's choice overrides. HIDDEN:
+ * drawn nowhere. OVER: drawn over screen base, at anchor, only where and
+ * while base is drawn; an output that cannot draw one screen over another
+ * treats it as HIDDEN. LAYER: drawn in screen base's stack, at x, y, width
+ * and height in base's extent, with blend, in z order. */
+#define RETRO_VIDEO_SCREEN_SHOW_SHOWN  0
+#define RETRO_VIDEO_SCREEN_SHOW_HIDDEN 1
+#define RETRO_VIDEO_SCREEN_SHOW_OVER   2
+#define RETRO_VIDEO_SCREEN_SHOW_LAYER  3
+
+/* retro_video_screen::state, live. BLANK keeps the screen's place and draws
+ * it black; ABSENT takes it out of the layout. */
+#define RETRO_VIDEO_SCREEN_STATE_ACTIVE 0
+#define RETRO_VIDEO_SCREEN_STATE_BLANK  1
+#define RETRO_VIDEO_SCREEN_STATE_ABSENT 2
+
+/* retro_video_screen::anchor: where an OVER screen sits on screen base. */
+#define RETRO_VIDEO_SCREEN_ANCHOR_DEFAULT      0
+#define RETRO_VIDEO_SCREEN_ANCHOR_TOP_LEFT     1
+#define RETRO_VIDEO_SCREEN_ANCHOR_TOP          2
+#define RETRO_VIDEO_SCREEN_ANCHOR_TOP_RIGHT    3
+#define RETRO_VIDEO_SCREEN_ANCHOR_LEFT         4
+#define RETRO_VIDEO_SCREEN_ANCHOR_RIGHT        5
+#define RETRO_VIDEO_SCREEN_ANCHOR_BOTTOM_LEFT  6
+#define RETRO_VIDEO_SCREEN_ANCHOR_BOTTOM       7
+#define RETRO_VIDEO_SCREEN_ANCHOR_BOTTOM_RIGHT 8
+
+/* retro_video_screen::flags. NO_INPUT: pointer, touch and light gun input
+ * pass through it; for a screen drawn over or beside the one that takes
+ * the input. EMPHASIS: the lowest-numbered emphasised screen gets a
+ * layout's large slot under Auto. PRIVATE: in netplay, shown only where an
+ * owner plays locally. SHARP, INTEGER: nearest filtering and integer scale
+ * by default. GROUP_VERTICAL: on a group's lowest-numbered screen, the
+ * group stacks top to bottom. UPRIGHT: RETRO_ENVIRONMENT_SET_ROTATION does
+ * not turn the screen; a frontend that cannot draw it upright leaves it
+ * out while the core's rotation is not 0. LAYER_OFF: on a LAYER, off until
+ * the user turns it on; ignored on other screens. NO_SHADER: drawn without
+ * the frontend's shader for the game until the user picks one for the
+ * screen. */
+#define RETRO_VIDEO_SCREEN_FLAG_NO_INPUT       (1 << 0)
+#define RETRO_VIDEO_SCREEN_FLAG_EMPHASIS       (1 << 1)
+#define RETRO_VIDEO_SCREEN_FLAG_PRIVATE        (1 << 2)
+#define RETRO_VIDEO_SCREEN_FLAG_SHARP          (1 << 3)
+#define RETRO_VIDEO_SCREEN_FLAG_INTEGER        (1 << 4)
+#define RETRO_VIDEO_SCREEN_FLAG_GROUP_VERTICAL (1 << 5)
+#define RETRO_VIDEO_SCREEN_FLAG_UPRIGHT        (1 << 6)
+#define RETRO_VIDEO_SCREEN_FLAG_LAYER_OFF      (1 << 7)
+#define RETRO_VIDEO_SCREEN_FLAG_NO_SHADER      (1 << 8)
+
+/* retro_video_screen::blend, read on a LAYER screen. An open list: a
+ * frontend leaves out a layer whose blend it does not draw and says
+ * which it draws with the RETRO_VIDEO_VIEWS_STATUS_BLEND_ flags.
+ * Each channel is a stored 8-bit value read as 0 to 1 (v / 255), not
+ * linear light. s is the layer's colour after the frontend's shading, d
+ * the stack's colour under it. a is the pixel's alpha times the layer's
+ * opacity (1 when opacity is 0); the pixel's alpha is 1 for a layer from
+ * the frame and for XRGB8888 and RGB565 images.
+ *   ALPHA:    d' = s * a + d * (1 - a)
+ *   ADD:      d' = min(1, d + s * a)
+ *   MULTIPLY: d' = d * (1 - a + s * a)
+ *   NONE:     d' = s; alpha and opacity are not read. */
+#define RETRO_VIDEO_SCREEN_BLEND_ALPHA    0
+#define RETRO_VIDEO_SCREEN_BLEND_ADD      1
+#define RETRO_VIDEO_SCREEN_BLEND_MULTIPLY 2
+#define RETRO_VIDEO_SCREEN_BLEND_NONE     3
+
+/* For image screens only: 32 bits per pixel in native byte order,
+ * alpha in the top 8 bits and red, green, blue below, as in
+ * RETRO_PIXEL_FORMAT_XRGB8888. Straight alpha, not premultiplied.
+ * Outside enum retro_pixel_format's values. */
+#define RETRO_VIDEO_SCREEN_FORMAT_ARGB8888 0x100
+
+/**
+ * The pixels of a screen that is not in the frame, as the player sees
+ * the screen: the first row is its top. RGB565 is in native byte order,
+ * as for retro_video_refresh_t.
+ * @see RETRO_ENVIRONMENT_GET_VIDEO_SCREEN_BUFFER
+ */
+struct retro_video_screen_image
+{
+   const void *data;      /* NULL allowed when serial is unchanged */
+   unsigned width;
+   unsigned height;
+   size_t pitch;          /* bytes per row */
+   unsigned format;       /* RETRO_PIXEL_FORMAT_XRGB8888 or _RGB565;
+                             RETRO_VIDEO_SCREEN_FORMAT_ARGB8888 on a LAYER */
+   float aspect_ratio;    /* as retro_video_view::aspect_ratio */
+   unsigned serial;       /* changes exactly when the pixels change */
+};
+
+/**
+ * One screen of a map. A field left zero keeps the frontend's usual
+ * behaviour.
+ * @see RETRO_VIDEO_VIEWS_FLAG_SCREENS
+ */
+struct retro_video_screen
+{
+   const char *name;      /* UTF-8; NULL: the frontend names it */
+   unsigned flags;        /* RETRO_VIDEO_SCREEN_FLAG_ */
+   unsigned state;        /* RETRO_VIDEO_SCREEN_STATE_, live */
+   unsigned show;         /* RETRO_VIDEO_SCREEN_SHOW_, a default */
+   unsigned base;         /* screen it is sized against; OVER: drawn over;
+                             LAYER: the stack's root */
+   float size;            /* share of base's shown height; 0 = default */
+   unsigned anchor;       /* SHOW_OVER: RETRO_VIDEO_SCREEN_ANCHOR_ */
+   float opacity;         /* SHOW_OVER: 0 = the frontend's default;
+                             LAYER: 0 = full */
+   unsigned order;        /* layout position, 1 and up; 0 on every screen =
+                             screen number */
+   unsigned owners;       /* bit n: on input port n (a VMU: its
+                             controller's port); 0 = none */
+   unsigned swap_with;    /* screen + 1; 0 = none */
+   unsigned group;        /* panorama group, 1 and up; 0 = none */
+   const struct retro_video_screen_image *image; /* NULL: from views */
+   unsigned blend;        /* LAYER: RETRO_VIDEO_SCREEN_BLEND_ */
+   unsigned z;            /* LAYER: order in base's stack, lowest first */
+   float x;               /* LAYER: rectangle in base's extent, where */
+   float y;               /*   base spans 0 to 1 both ways; width and */
+   float width;           /*   height 0: base's extent; one of them 0 */
+   float height;          /*   on an image: from the image's aspect */
 };
 
 /**
@@ -3088,6 +3443,64 @@ struct retro_video_views
     */
    unsigned recommended_view_width;
    unsigned recommended_view_height;
+
+   /** Read only with RETRO_VIDEO_VIEWS_FLAG_SCREENS. */
+   unsigned num_screens;
+   const struct retro_video_screen *screens;
+   unsigned *screens_left_out; /* NULL, or set when the map is accepted:
+                                  bit n: screen n was left out */
+};
+
+/**
+ * Lends a buffer for an image screen's pixels, which the core then hands
+ * to the frontend without a copy.
+ *
+ *  - The buffer has the asked size and format and undefined contents, so
+ *    the core writes every pixel. \c RETRO_VIDEO_SCREEN_FORMAT_ARGB8888
+ *    is lent while any \c RETRO_VIDEO_VIEWS_STATUS_BLEND_ flag is set,
+ *    since this call does not know the screen's blend.
+ *  - \c screen is below \c RETRO_VIDEO_SCREENS_MAX and need not be in a
+ *    map yet. The buffer is handed in on that screen only.
+ *  - The lend stays open until a \c RETRO_ENVIRONMENT_SET_VIDEO_VIEWS
+ *    call takes the buffer on that screen (it returns true, the image's
+ *    \c data points at the buffer with a new \c serial, and the screen is
+ *    not left out), until a second call for the same screen takes it
+ *    back, or until content unloads. After that the core must not touch
+ *    it.
+ *  - Nothing else ends the lend: not the return of the \c retro_run() or
+ *    \c retro_load_game() call it was lent in, not a refused map or a map
+ *    that leaves the screen out, not a restart or switch of the video
+ *    driver, not the status losing \c RETRO_VIDEO_VIEWS_STATUS_IMAGES.
+ *  - The core may write the buffer from a thread of its own. It still
+ *    makes this call and \c RETRO_ENVIRONMENT_SET_VIDEO_VIEWS from
+ *    \c retro_load_game() or \c retro_run(), and finishes writing before
+ *    it hands the buffer in, asks again for that screen, or returns from
+ *    \c retro_unload_game().
+ *  - At most one lend is open per screen, for each instance of the core.
+ *    A frontend lends only memory it keeps valid that long.
+ *  - The frontend never waits for a buffer: when none is free it returns
+ *    false. All buffers are freed when content unloads.
+ *
+ * @param[in,out] data <tt>struct retro_video_screen_buffer *</tt>.
+ * @return \c true with \c data and \c pitch set. \c false when the
+ * frontend cannot lend one now (during \c retro_load_game() it may not),
+ * or does not know this call; the core then passes its own pixels, which
+ * the frontend copies.
+ * @see retro_video_screen_image
+ */
+#define RETRO_ENVIRONMENT_GET_VIDEO_SCREEN_BUFFER (108 | RETRO_ENVIRONMENT_EXPERIMENTAL)
+
+/**
+ * The argument of \c RETRO_ENVIRONMENT_GET_VIDEO_SCREEN_BUFFER.
+ */
+struct retro_video_screen_buffer
+{
+   unsigned screen;                /* in */
+   unsigned width;                 /* in */
+   unsigned height;                /* in */
+   unsigned format;                /* in, as retro_video_screen_image's */
+   void *data;                     /* out */
+   size_t pitch;                   /* out */
 };
 
 /* RETRO_VR_FRAME_RECENTERED: the user or the runtime recentered, the
@@ -3498,6 +3911,11 @@ struct retro_vr_controller_poses
  * frontend has no upscaler for this context type or video driver; the
  * core then renders as it always has. A core that never calls this is
  * unaffected: the frontend shows its frames as they are.
+ *
+ * View rectangles (RETRO_ENVIRONMENT_SET_VIDEO_VIEWS) stay in the
+ * coordinates of the frame the core hands over, at its render size; the
+ * frontend scales them to the upscaler's output. Image screens do not go
+ * through the upscaler.
  *
  * @see retro_hw_render_upscaler_interface
  */
@@ -4021,11 +4439,12 @@ struct retro_memory_status
  *   frame edge or, if its core set #RETRO_LINK_SAVE_IN_ADVANCE, inside an
  *   advance. Beside the cores' states it saves the contents of the bus, which
  *   are the messages in flight, each port's published ticks, the span each
- *   port showed (see \c retro_link_advance_t) and the reports pending for each
- *   port, and, for a console inside an advance, that advance and the start of
- *   its frame. It restores them together, matching ports to the restored bus
- *   by console and port number. A \c retro_run that finishes a frame saved
- *   inside an advance gets that frame's input.
+ *   port showed (see \c retro_link_advance_t), the reports pending for each
+ *   port and the messages each port that sets #RETRO_LINK_PORT_REPLY_ONLY has
+ *   not answered, and, for a console inside an advance, that advance and the
+ *   start of its frame. It restores them together, matching ports to the
+ *   restored bus by console and port number. A \c retro_run that finishes a
+ *   frame saved inside an advance gets that frame's input.
  * - It loads the state of a session only when every console in it is at a
  *   frame edge. To get there it may abandon the frames in progress: it
  *   releases the session (below), each core finishes its frame, and the
@@ -4107,6 +4526,26 @@ struct retro_memory_status
  * @see retro_link_interface
  */
 #define RETRO_ENVIRONMENT_GET_LINK_INTERFACE (109 | RETRO_ENVIRONMENT_EXPERIMENTAL)
+
+/**
+ * Gets version 2 of the camera interface: everything
+ * #RETRO_ENVIRONMENT_GET_CAMERA_INTERFACE gives, and the camera's status
+ * (why it gives no frames, when it does not) and each frame's time and
+ * sequence number.
+ *
+ * A frontend that does not know this call returns \c false; the core can
+ * then ask for #RETRO_ENVIRONMENT_GET_CAMERA_INTERFACE as before. The two
+ * are alternatives: a core uses one of them.
+ *
+ * @param[in,out] data <tt>struct retro_camera_callback_v2 *</tt>.
+ * The core sets \c interface_version and the fields it owns, as in
+ * \c retro_camera_callback; the frontend fills in the rest.
+ * Behavior is undefined if \c NULL.
+ * @returns \c true if the frontend provides this interface, even if no
+ * camera is available or allowed: \c get_status says which.
+ * @see retro_camera_callback_v2
+ */
+#define RETRO_ENVIRONMENT_GET_CAMERA_INTERFACE_V2 (110 | RETRO_ENVIRONMENT_EXPERIMENTAL)
 
 /**
  * The version of the link interface that this header describes. A core sets
@@ -4208,6 +4647,43 @@ struct retro_memory_status
  * switched off detaches its port (see \c retro_link_detach_t).
  */
 #define RETRO_LINK_PORT_SHARED_MEDIUM (1u << 0)
+
+/**
+ * Flag of \c retro_link_port_info for a port that sends only to answer.
+ * Each message it sends answers one message the port received, and goes to
+ * that message's sender alone: \c to names the sender, or is
+ * #RETRO_LINK_BROADCAST on a bus where the sender is the only other port.
+ * It answers the earliest message from that sender the port has received
+ * and not answered, and its stamp, after any raise to the promise, is at or
+ * after that message's landing tick. A message is answered once at most,
+ * and may be left unanswered. The port keeps its promise as any port does.
+ *
+ * Such a port holds a peer back only while it has a message from that peer
+ * it has not answered, and then to the later of the bound any port sets (see
+ * \c retro_link_advance_t) and the instant the earliest such message was
+ * stamped at. A message the port leaves unanswered keeps holding that peer
+ * back, as a port without the flag would, until the peer leaves the port's
+ * bus. The frontend refuses a send from the port that would reach a port
+ * other than the sender, or that answers no message the core has been
+ * handed (see \c retro_link_recv_t and \c retro_link_peek_t):
+ * \c retro_link_send_t returns \c false. The messages a port has not
+ * answered are part of the bus contents a session state holds. A port
+ * forgets those from a peer when it sees that peer leave its bus, including
+ * one that left and joined again since the port's last frame edge (it
+ * forgets those sent before the peer left), and all of them when it leaves;
+ * a send that would answer only forgotten messages is refused as one that
+ * answers none.
+ *
+ * A frontend may decline the flag for a port, but only as it attaches the
+ * port: it then holds peers back by the port's promise and refuses none of
+ * its sends, as for a port without the flag. Once it honours the flag for a
+ * port it does so until the port is detached, however many messages the
+ * port leaves unanswered, and a session state holds whether it does. The
+ * flag changes when consoles run, never what they compute, so ports that set
+ * it and ports that do not join under the same protocol id. A frontend that
+ * does not know the flag holds peers back by the port's promise.
+ */
+#define RETRO_LINK_PORT_REPLY_ONLY (1u << 1)
 
 /**
  * Flag of the \c flags member of \c retro_link_interface, set by a core whose
@@ -4361,9 +4837,10 @@ typedef int (RETRO_CALLCONV *retro_link_peers_t)(retro_link_port_t *handle, unsi
  * the port's cabling; otherwise \c true on a port that is cabled to nothing or
  * has been released, whatever index \c to names, and the message is dropped, as
  * on a cable with nothing at its other end; otherwise \c false if \c to is an
- * index that names no other port on the bus. The call may also return \c false
- * when the frontend is out of memory. Nothing is queued when the call returns
- * \c false.
+ * index that names no other port on the bus, or if the port sets
+ * #RETRO_LINK_PORT_REPLY_ONLY and the message answers none as that flag says.
+ * The call may also return \c false when the frontend is out of memory. Nothing
+ * is queued when the call returns \c false.
  */
 typedef bool (RETRO_CALLCONV *retro_link_send_t)(retro_link_port_t *handle, uint64_t tick,
       unsigned to, const void *buf, size_t len);
@@ -4482,24 +4959,27 @@ typedef bool (RETRO_CALLCONV *retro_link_recv_t)(retro_link_port_t *handle, uint
  * #RETRO_LINK_SAVE_IN_ADVANCE, on the thread that runs its entry points while
  * the advance waits; those make no link call.
  *
- * The grant depends only on the ticks the running consoles have published and
- * on which consoles are held, with no wall-clock input and no timeout.
- * Consoles that are running are always in step: whether or not the bus is idle
- * (see \c idle_ticks of \c retro_link_port_info), a port's grant never passes
- * the promise of a peer whose console is running, except a peer whose core has
- * detached it. A held console counts as silent, so a running console's advance
- * waits only for the other running consoles (see \c retro_link_detach_t for a
- * port whose peers are all silent). Ticks of different clock rates compare as
- * instants on the session's timeline (see
+ * The grant depends only on the ticks the running consoles have published, on
+ * which consoles are held and on the messages that ports setting
+ * #RETRO_LINK_PORT_REPLY_ONLY have not answered, with no wall-clock input and
+ * no timeout. Consoles that are running are always in step: whether or not the
+ * bus is idle (see \c idle_ticks of \c retro_link_port_info), a port's grant
+ * never passes the promise of a peer whose console is running, except a peer
+ * whose core has detached it or that sets #RETRO_LINK_PORT_REPLY_ONLY, which
+ * holds it back only as that flag says. A held console counts as silent, so a
+ * running console's advance waits only for the other running consoles (see
+ * \c retro_link_detach_t for a port whose peers are all silent). Ticks of
+ * different clock rates compare as instants on the session's timeline (see
  * #RETRO_ENVIRONMENT_GET_LINK_INTERFACE); a bound taken onto another clock
  * rounds down, so no grant passes it, and a landing tick rounds up, so no
  * message lands before its instant. A port whose tick at its console's current
  * frame edge the frontend does not know (in the first \c retro_run after an
  * attach, after \c retro_unserialize, \c retro_reset or a hold, or after a
  * \c retro_run with no frame-end publish) bounds every peer's grant at that
- * edge's instant until its frame-start advance gives the tick. The tick is
- * known in a \c retro_run that finishes a frame saved inside an advance: the
- * session state holds it.
+ * edge's instant until its frame-start advance gives the tick; one that sets
+ * #RETRO_LINK_PORT_REPLY_ONLY does so only as that flag says. The tick is known
+ * in a \c retro_run that finishes a frame saved inside an advance: the session
+ * state holds it.
  *
  * @param handle The handle returned by \c retro_link_attach_t.
  * @param local_tick Where the core is now on this port's clock, counted as
@@ -7720,6 +8200,140 @@ struct retro_camera_callback
    retro_camera_frame_planar_t frame_planar;
 };
 
+/**
+ * The state of a capture device, a camera or a microphone, and so why it
+ * delivers nothing when it does not.
+ */
+enum retro_capture_status
+{
+   /** The frontend cannot tell. */
+   RETRO_CAPTURE_STATUS_UNKNOWN = 0,
+
+   /** Capturing: frames or samples are coming. */
+   RETRO_CAPTURE_STATUS_ACTIVE,
+
+   /** Available, and not capturing: not started yet, stopped, or paused. */
+   RETRO_CAPTURE_STATUS_STOPPED,
+
+   /**
+    * The user has not allowed it: a setting of the frontend's, or the
+    * system's permission for the device. Worth telling the player.
+    */
+   RETRO_CAPTURE_STATUS_DENIED,
+
+   /** There is no such device, or no driver for one. */
+   RETRO_CAPTURE_STATUS_NO_DEVICE,
+
+   /** The device is there, and could not be opened or started. */
+   RETRO_CAPTURE_STATUS_FAILED,
+
+   /** @private Defined to ensure <tt>sizeof(enum retro_capture_status) == sizeof(int)</tt>. Do not use. */
+   RETRO_CAPTURE_STATUS_DUMMY = INT_MAX
+};
+
+/** The version of \c retro_camera_callback_v2 this header describes. */
+#define RETRO_CAMERA_INTERFACE_VERSION 2
+
+/**
+ * The frame being delivered.
+ * @see retro_camera_callback_v2::get_frame_info
+ */
+struct retro_camera_frame_info
+{
+   /**
+    * When the frame was captured, in microseconds, on the clock of
+    * \c retro_perf_callback::get_time_usec. Where the driver cannot tell
+    * capture time, when the frontend received the frame. 0 if unknown.
+    */
+   int64_t timestamp_usec;
+
+   /**
+    * Increases by at least one with every frame. A step of more than one
+    * means frames were dropped between the two, where the driver can tell.
+    */
+   uint64_t sequence;
+};
+
+/**
+ * The camera's state.
+ * @return Its \c retro_capture_status.
+ * @see retro_camera_callback_v2
+ */
+typedef enum retro_capture_status (RETRO_CALLCONV *retro_camera_get_status_t)(void);
+
+/**
+ * Describes the frame being delivered. Valid only inside one of the
+ * frame callbacks, about that frame.
+ * @param[out] info Filled in. Behavior is undefined if \c NULL.
+ * @return \c true if \c info was filled in; \c false outside a frame
+ * callback.
+ * @see retro_camera_callback_v2
+ */
+typedef bool (RETRO_CALLCONV *retro_camera_get_frame_info_t)(struct retro_camera_frame_info *info);
+
+/**
+ * Version 2 of the camera interface: \c retro_camera_callback's members,
+ * the same in meaning, and the status and per-frame information.
+ *
+ * @see RETRO_ENVIRONMENT_GET_CAMERA_INTERFACE_V2
+ */
+struct retro_camera_callback_v2
+{
+   /**
+    * Set by the core to #RETRO_CAMERA_INTERFACE_VERSION, the version it
+    * was built for; set by the frontend to the version it filled in, which
+    * is never more than the core's. A frontend fills in no field a version
+    * above the one it returns adds. Fields marked with a version need at
+    * least that.
+    */
+   unsigned interface_version;
+
+   /** @copydoc retro_camera_callback::caps */
+   uint64_t caps;
+
+   /** @copydoc retro_camera_callback::width */
+   unsigned width;
+
+   /** @copydoc retro_camera_callback::height */
+   unsigned height;
+
+   /** @copydoc retro_camera_callback::frame_raw_framebuffer */
+   retro_camera_frame_raw_framebuffer_t frame_raw_framebuffer;
+
+   /** @copydoc retro_camera_callback::frame_opengl_texture */
+   retro_camera_frame_opengl_texture_t frame_opengl_texture;
+
+   /**
+    * @copydoc retro_camera_callback::frame_planar
+    * Read whatever \c caps says.
+    */
+   retro_camera_frame_planar_t frame_planar;
+
+   /** @copydoc retro_camera_callback::initialized */
+   retro_camera_lifetime_status_t initialized;
+
+   /** @copydoc retro_camera_callback::deinitialized */
+   retro_camera_lifetime_status_t deinitialized;
+
+   /** @copydoc retro_camera_callback::start */
+   retro_camera_start_t start;
+
+   /** @copydoc retro_camera_callback::stop */
+   retro_camera_stop_t stop;
+
+   /**
+    * Version 2. Set by the frontend.
+    * @copydoc retro_camera_get_status_t
+    */
+   retro_camera_get_status_t get_status;
+
+   /**
+    * Version 2. Set by the frontend.
+    * @copydoc retro_camera_get_frame_info_t
+    */
+   retro_camera_get_frame_info_t get_frame_info;
+};
+
 /** @} */
 
 /** @defgroup GET_LOCATION_INTERFACE Location Interface
@@ -10267,6 +10881,11 @@ typedef bool (RETRO_CALLCONV *retro_get_mic_state_t)(const retro_microphone_t *m
 typedef int (RETRO_CALLCONV *retro_read_mic_t)(retro_microphone_t *microphone, int16_t* samples, size_t num_samples);
 
 /**
+ * @copydoc retro_microphone_interface::get_mic_status
+ */
+typedef enum retro_capture_status (RETRO_CALLCONV *retro_get_mic_status_t)(const retro_microphone_t *microphone);
+
+/**
  * The current version of the microphone interface.
  * Will be incremented whenever \c retro_microphone_interface or \c retro_microphone_params_t
  * receive new fields.
@@ -10275,6 +10894,21 @@ typedef int (RETRO_CALLCONV *retro_read_mic_t)(retro_microphone_t *microphone, i
  * should not access fields introduced in newer versions.
  */
 #define RETRO_MICROPHONE_INTERFACE_VERSION 1
+
+/**
+ * Version 2 of the microphone interface: \c get_mic_status, and the
+ * interface given even when the frontend will not capture, so the core can
+ * learn why.
+ *
+ * A core asks for it by setting \c interface_version to this. A frontend
+ * that only knows version 1 refuses that request; the core can ask again
+ * with #RETRO_MICROPHONE_INTERFACE_VERSION. A frontend answering a
+ * version 1 request writes no field past \c read_mic, so a core built
+ * against an older header, whose struct ends there, is never written past.
+ * \c RETRO_MICROPHONE_INTERFACE_VERSION stays 1, so that a core rebuilt
+ * against this header keeps asking for what it asked for before.
+ */
+#define RETRO_MICROPHONE_INTERFACE_VERSION_2 2
 
 /**
  * An interface for querying the microphone and accessing data read from it.
@@ -10411,6 +11045,26 @@ struct retro_microphone_interface
     * or there was an error.
     */
    retro_read_mic_t read_mic;
+
+   /**
+    * Version 2 and later: the state of a microphone, or with \c NULL of
+    * microphone support itself, so a core can tell the player why it
+    * hears nothing.
+    *
+    * Answering a version 2 request, the frontend fills this in even when
+    * it will not capture (support turned off, no driver); the functions
+    * above are then \c NULL, and this says why.
+    *
+    * @param microphone An open microphone, or \c NULL.
+    * @return \c RETRO_CAPTURE_STATUS_ACTIVE for a microphone that is
+    * capturing, \c RETRO_CAPTURE_STATUS_STOPPED for one that is open and
+    * off or waiting for the driver (or, with \c NULL, support that is
+    * there), \c RETRO_CAPTURE_STATUS_DENIED when the user has turned it off,
+    * \c RETRO_CAPTURE_STATUS_NO_DEVICE without a driver or device,
+    * \c RETRO_CAPTURE_STATUS_FAILED for one that could not be opened.
+    * @see retro_capture_status
+    */
+   retro_get_mic_status_t get_mic_status;
 };
 
 /** @} */

@@ -708,7 +708,7 @@ enum
 
 static bool search_firmware(char *obtained_sha1, const char *bios_sha1)
 {
-   struct string_list *dir_list;
+   struct dir_listing *dir_list;
    int i, r;
    RFILE *BIOSFile;
 
@@ -718,14 +718,14 @@ static bool search_firmware(char *obtained_sha1, const char *bios_sha1)
    log_cb(RETRO_LOG_INFO, "Searching for firmware checksum: %s\n", bios_sha1);
 
    /* Consider setting recursive flag */
-   dir_list = dir_list_new(retro_base_directory, NULL, false, false, false, false);
+   dir_list = dir_paths_new(retro_base_directory, NULL, false, false, false, false);
 
    if (dir_list == NULL)
       return false;
 
    for (i = 0; i < (int)dir_list->size; i++)
    {
-      r = snprintf(bios_path, sizeof(bios_path), "%s", dir_list->elems[i].data);
+      r = snprintf(bios_path, sizeof(bios_path), "%s", dir_list->entries[i].name);
       if (r >= 4096)
       {
          bios_path[4095] = '\0';
@@ -751,14 +751,14 @@ static bool search_firmware(char *obtained_sha1, const char *bios_sha1)
 
             if (strcmp(obtained_sha1, bios_sha1) == 0)
             {
-               string_list_free(dir_list);
+               dir_listing_free(dir_list);
                return true;
             }
          }
       }
    }
 
-   string_list_free(dir_list);
+   dir_listing_free(dir_list);
    return false;
 }
 

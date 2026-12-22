@@ -47,17 +47,86 @@
  * (MIT / The Unlicense). See https://github.com/iOrange/bcdec .
  *
  * Uncompressed images are accepted when mask-described (DDPF_RGB or
- * DDPF_LUMINANCE) at 24 or 32 bits per pixel with arbitrary channel
- * masks.
+ * DDPF_LUMINANCE) at 8, 16, 24 or 32 bits per pixel with arbitrary channel
+ * masks, including packed 16-bit RGB and luminance/alpha layouts.
+ * Legacy DDPF_ALPHA A8 textures decode to black RGB with stored alpha.
+ * Rows may be tightly packed or use a declared DDSD_PITCH byte stride.
+ * DX10 2D UNORM textures also accept RGBA8, BGRA8/BGRX8 (including sRGB
+ * variants), RGB10A2, R8/RG8/R16/RG16, A8, B5G6R5, B5G5R5A1 and
+ * B4G4R4A4/A4B4G4R4, with unknown, straight, premultiplied or opaque
+ * alpha modes.
+ * R/RG keep absent colour channels zero; 16-bit channels use their high
+ * byte. Premultiplied channels are restored to straight alpha; sRGB
+ * samples retain their encoding.
+ * R8/RG8/R16/RG16 SNORM use the BC4S/BC5S display bias: zero becomes
+ * 128 and absent channels stay neutral. The 8/16-bit minima clamp to
+ * -127/-32767; 16-bit samples round to [-127,127] before the 128 bias.
+ * DX10 RGBA8/RGBA16 SNORM bias RGB the same way and clip signed alpha
+ * to [0,1], or force opaque alpha. Premultiplied RGB is restored before
+ * biasing; nonpositive alpha produces neutral RGB in that mode.
+ * Legacy Q8W8V8U8 and numeric FOURCC 110 (Q16W16V16U16) use the
+ * same signed RGBA preview, with signed Q clipped for alpha.
+ * Legacy DDPF_BUMPDUDV V8U8/V16U16 use the same signed RG preview;
+ * only their standard two-channel masks and flags are accepted.
+ * Legacy L6V5U5/X8L8V8U8 bump-luminance uses signed U/V as biased R/G
+ * and unsigned luminance as B, with opaque alpha and unused X ignored.
+ * Standard masks/flags are required; 5-bit U/V round to [-127,127].
+ * Legacy A2W10V10U10 uses its standard W/V/U masks as R/G/B, rounding
+ * signed 10-bit channels to [-127,127] before the 128 preview bias and
+ * retaining the unsigned 2-bit alpha. Other masks/flags are rejected.
+ * XR-biased RGB10A2 removes its bias/scale and clips to the 8-bit preview
+ * range, restoring premultiplied colours before clipping.
+ * DX10 R8G8_B8G8/G8R8_G8B8 UNORM share red/blue between two pixels,
+ * preserve each green value and produce opaque alpha; width must be even.
+ * Legacy RGBG/GRGB FourCCs accept the same layouts.
+ * Legacy YUY2/UYVY and DX10 YUY2 decode packed 4:2:2 to opaque RGB.
+ * With no DDS colour-matrix metadata, previews assume BT.601 limited
+ * range using integer coefficients (298,409,-100,-208,516)/256, rounded
+ * and clipped to [0,255]. Each pair shares chroma without interpolation;
+ * width must be even. Other matrices and full-range YUV are not selected.
+ * DX10 Y210/Y216 use the same preview with little-endian 16-bit Y/U/Y/V
+ * words. Y210 ignores each word's low six bits; Y216 uses all bits.
+ * Colour conversion retains that precision until final RGB rounding.
+ * Legacy Y210/Y216 FourCCs select the same layouts and opaque output.
+ * DX10 AYUV/Y410/Y416 decode packed 4:4:4 with stored or opaque alpha.
+ * Premultiplied RGB is restored after YUV conversion, before rounding
+ * and clipping; zero alpha produces black RGB in that mode.
+ * DX10 NV12/P010/P016 decode 4:2:0 Y followed by interleaved U/V, with
+ * even width/height, equal plane strides and opaque alpha. A 2x2 pixel
+ * group shares chroma without interpolation. P010 ignores low six bits.
+ * All six formats use the same BT.601 preview and accept legacy FourCCs.
+ * The Y plane includes its final row padding; only final UV row padding
+ * may be omitted. Other colour matrices/full-range selection are absent.
+ * DX10 R1_UNORM reads MSB-first red bits with zero G/B and opaque alpha;
+ * partial final bytes and padded rows are supported.
+ * DX10 RGBA16 UNORM and legacy FourCC 36 use each channel's high byte;
+ * premultiplied colours are restored at 16-bit precision before output.
+ * DX10 R16/RG16 FLOAT and legacy FourCCs 111/112 decode half floats.
+ * Negative values and NaNs become zero; positive infinity becomes 65504.
+ * Values above 1 use the BC6H image-peak tone map; absent channels stay
+ * zero and alpha stays opaque. Both passes are sliced by pixel row.
+ * DX10 RGBA16 FLOAT and legacy FourCC 113 retain alpha clipped to [0,1]
+ * or force opaque alpha. Premultiplied colours are restored and clamped
+ * to 65504 before peak scanning, using stored alpha before its output
+ * clipping. Alpha is excluded from that peak.
+ * DX10 32-bit FLOAT R/RG/RGB/RGBA and legacy FourCCs 114/115/116 use
+ * the same 8-bit HDR preview. Negative values and NaNs become zero;
+ * positive infinity becomes max-finite. Premultiplied colour uses unclipped input
+ * and alpha before the restored colour is capped at 65504 for tone mapping.
+ * DX10 R11G11B10_FLOAT and R9G9B9E5_SHAREDEXP use the same tone-mapped
+ * RGB preview with opaque alpha. R11 NaNs become zero and positive
+ * infinity becomes 65504; RGB9E5 has no NaN/infinity encodings.
+ * GPU-native BC1/2/3/4/5/7 uploads can expose the stored mip chain.
  *
- * What it does not implement: mip levels beyond 0, cubemap and volume
- * surfaces, texture arrays, 16-bit-packed and palettised uncompressed
- * formats, YUV/float non-BC formats, and encoding.
+ * What it does not implement: CPU decoding of mip levels beyond 0,
+ * cubemap and volume surfaces, texture arrays, palettised uncompressed
+ * formats, other uncompressed DXGI formats (including UINT/SINT,
+ * typeless, depth/stencil and other video layouts), other legacy
+ * bump-map layouts, DX10 uncompressed custom alpha modes, and encoding.
  *
- * NOTE (endianness): all on-disk block and header fields are read
- * through explicit little-endian accessors, so decoding is byte-for-byte
- * identical on little- and big-endian hosts (verified on ppc/Wii-class
- * big-endian via cross-run). No native-endian typed loads remain. */
+ * NOTE (endianness): on-disk block and header fields use explicit
+ * little-endian accessors. Public block decoders write channel bytes;
+ * image decoders write packed uint32_t pixels on either byte order. */
 
 #include <stdint.h>
 #include <stddef.h>
@@ -102,9 +171,9 @@
 #define RDDS_FORCE_INLINE static INLINE
 #endif
 
-/* bgra: B,G,R,A in memory instead of R,G,B,A (red and blue swapped in
- * the reference colours) */
-RDDS_FORCE_INLINE void rdds_bcdec__color_block_order(const void* compressedBlock, void* decompressedBlock, int destinationPitch, int onlyOpaqueMode, int bgra) {
+/* bgra swaps red/blue in the reference colours. packed selects native
+ * uint32_t pixel stores instead of explicit channel-byte stores. */
+RDDS_FORCE_INLINE void rdds_bcdec__color_block_order(const void* compressedBlock, void* decompressedBlock, int destinationPitch, int onlyOpaqueMode, int bgra, int packed) {
     unsigned short c0, c1;
     unsigned int refColors[4]; /* 0xAABBGGRR */
     unsigned char* dstColors;
@@ -171,10 +240,14 @@ RDDS_FORCE_INLINE void rdds_bcdec__color_block_order(const void* compressedBlock
     for (i = 0; i < 4; ++i) {
         for (j = 0; j < 4; ++j) {
             idx = colorIndices & 0x03;
-            dstColors[j * 4 + 0] = (unsigned char)( refColors[idx]        & 0xFF);
-            dstColors[j * 4 + 1] = (unsigned char)((refColors[idx] >>  8) & 0xFF);
-            dstColors[j * 4 + 2] = (unsigned char)((refColors[idx] >> 16) & 0xFF);
-            dstColors[j * 4 + 3] = (unsigned char)((refColors[idx] >> 24) & 0xFF);
+            if (packed)
+                ((uint32_t*)dstColors)[j] = refColors[idx];
+            else {
+                dstColors[j * 4 + 0] = (unsigned char)( refColors[idx]        & 0xFF);
+                dstColors[j * 4 + 1] = (unsigned char)((refColors[idx] >>  8) & 0xFF);
+                dstColors[j * 4 + 2] = (unsigned char)((refColors[idx] >> 16) & 0xFF);
+                dstColors[j * 4 + 3] = (unsigned char)((refColors[idx] >> 24) & 0xFF);
+            }
             colorIndices >>= 2;
         }
 
@@ -183,11 +256,11 @@ RDDS_FORCE_INLINE void rdds_bcdec__color_block_order(const void* compressedBlock
 }
 
 static void rdds_bcdec__color_block(const void* compressedBlock, void* decompressedBlock, int destinationPitch, int onlyOpaqueMode) {
-    rdds_bcdec__color_block_order(compressedBlock, decompressedBlock, destinationPitch, onlyOpaqueMode, 0);
+    rdds_bcdec__color_block_order(compressedBlock, decompressedBlock, destinationPitch, onlyOpaqueMode, 0, 0);
 }
 
 static void rdds_bcdec__color_block_bgra(const void* compressedBlock, void* decompressedBlock, int destinationPitch, int onlyOpaqueMode) {
-    rdds_bcdec__color_block_order(compressedBlock, decompressedBlock, destinationPitch, onlyOpaqueMode, 1);
+    rdds_bcdec__color_block_order(compressedBlock, decompressedBlock, destinationPitch, onlyOpaqueMode, 1, 0);
 }
 
 static void rdds_bcdec__sharp_alpha_block(const void* compressedBlock, void* decompressedBlock, int destinationPitch) {
@@ -433,26 +506,6 @@ static void rdds_bcdec_bc3_bgra(const void* compressedBlock, void* decompressedB
     rdds_bcdec__smooth_alpha_block(compressedBlock, ((char*)decompressedBlock) + 3, destinationPitch, 4);
 }
 
-#ifndef BCDEC_BC4BC5_PRECISE
-static void rdds_bcdec_bc4(const void* compressedBlock, void* decompressedBlock, int destinationPitch) {
-    rdds_bcdec__smooth_alpha_block(compressedBlock, decompressedBlock, destinationPitch, 1);
-#else
-static void rdds_bcdec_bc4(const void* compressedBlock, void* decompressedBlock, int destinationPitch, int isSigned) {
-    rdds_bcdec__bc4_block(compressedBlock, decompressedBlock, destinationPitch, 1, isSigned);
-#endif
-}
-
-#ifndef BCDEC_BC4BC5_PRECISE
-static void rdds_bcdec_bc5(const void* compressedBlock, void* decompressedBlock, int destinationPitch) {
-    rdds_bcdec__smooth_alpha_block(compressedBlock, decompressedBlock, destinationPitch, 2);
-    rdds_bcdec__smooth_alpha_block(((char*)compressedBlock) + 8, ((char*)decompressedBlock) + 1, destinationPitch, 2);
-#else
-static void rdds_bcdec_bc5(const void* compressedBlock, void* decompressedBlock, int destinationPitch, int isSigned) {
-    rdds_bcdec__bc4_block(compressedBlock, decompressedBlock, destinationPitch, 2, isSigned);
-    rdds_bcdec__bc4_block(((char*)compressedBlock) + 8, ((char*)decompressedBlock) + 1, destinationPitch, 2, isSigned);
-#endif
-}
-
 #ifdef BCDEC_BC4BC5_PRECISE
 static void rdds_bcdec_bc4_float(const void* compressedBlock, void* decompressedBlock, int destinationPitch, int isSigned) {
     rdds_bcdec__bc4_block_float(compressedBlock, decompressedBlock, destinationPitch, 1, isSigned);
@@ -579,7 +632,19 @@ static float rdds_bcdec__half_to_float_quick(unsigned short half) {
     return o.f;
 }
 
-static void rdds_bcdec_bc6h_half(const void* compressedBlock, void* decompressedBlock, int destinationPitch, int isSigned) {
+/* The BC6H block decoder.  With 'peak' NULL it writes the 16 texels as
+   halves.  With 'peak' set it writes nothing and raises *peak to the
+   largest float channel value of the texels inside cols x rows (the
+   part of an edge block within the image): every texel of a subset lies
+   on its endpoints' line, and interpolate, finish_unquantize and the
+   half-to-float conversion are all monotonic in the weight, so a
+   subset's largest value is at the smallest or the largest index its
+   texels use.  Two candidates per subset instead of 16 decoded texels,
+   and the same answer.  Inlined into both wrappers, so the decode path
+   keeps no test of 'peak'. */
+static INLINE void rdds_bcdec__bc6h_block(const void* compressedBlock,
+      void* decompressedBlock, int destinationPitch, int isSigned,
+      float* peak, int cols, int rows) {
     static char actual_bits_count[4][14] = {
         { 10, 7, 11, 11, 11, 9, 8, 8, 8, 6, 10, 11, 12, 16 },   /*  W */
         {  5, 6,  5,  4,  4, 5, 6, 5, 5, 6, 10,  9,  8,  4 },   /* dR */
@@ -1015,6 +1080,8 @@ static void rdds_bcdec_bc6h_half(const void* compressedBlock, void* decompressed
                Do not use these in your encoder. If the hardware is passed blocks
                with one of these modes specified, the resulting decompressed block
                must contain all zeroes in all channels except for the alpha channel. */
+            if (peak)
+                return;     /* zeroes never raise a peak that starts at 0 */
             for (i = 0; i < 4; ++i) {
                 for (j = 0; j < 4; ++j) {
                     decompressed[j * 3 + 0] = 0;
@@ -1062,6 +1129,46 @@ static void rdds_bcdec_bc6h_half(const void* compressedBlock, void* decompressed
     }
 
     weights = (mode >= 10) ? aWeight4 : aWeight3;
+    if (peak) {
+        int lo[2] = { 16, 16 }, hi[2] = { -1, -1 }, s, k;
+        float best = *peak;
+        for (i = 0; i < 4; ++i) {
+            for (j = 0; j < 4; ++j) {
+                partitionSet = (mode >= 10) ? ((i|j) ? 0 : 128) : partition_sets[partition][i][j];
+                indexBits = (mode >= 10) ? 4 : 3;
+                if (partitionSet & 0x80) {
+                    indexBits--;
+                }
+                partitionSet &= 0x01;
+                /* every index is read, in or out of the image, to keep
+                   the bitstream in step */
+                index = rdds_bcdec__bitstream_read_bits(&bstream, indexBits);
+                if (i < rows && j < cols) {
+                    if (index < lo[partitionSet]) lo[partitionSet] = index;
+                    if (index > hi[partitionSet]) hi[partitionSet] = index;
+                }
+            }
+        }
+        for (s = 0; s <= numPartitions; ++s) {
+            if (hi[s] < 0)
+                continue;
+            ep_i = s * 2;
+            for (k = 0; k < 2; ++k) {
+                int   w  = k ? hi[s] : lo[s];
+                float cr = rdds_bcdec__half_to_float_quick(rdds_bcdec__finish_unquantize(
+                              rdds_bcdec__interpolate(r[ep_i], r[ep_i+1], weights, w), isSigned));
+                float cg = rdds_bcdec__half_to_float_quick(rdds_bcdec__finish_unquantize(
+                              rdds_bcdec__interpolate(g[ep_i], g[ep_i+1], weights, w), isSigned));
+                float cb = rdds_bcdec__half_to_float_quick(rdds_bcdec__finish_unquantize(
+                              rdds_bcdec__interpolate(b[ep_i], b[ep_i+1], weights, w), isSigned));
+                if (cr > best) best = cr;
+                if (cg > best) best = cg;
+                if (cb > best) best = cb;
+            }
+        }
+        *peak = best;
+        return;
+    }
     for (i = 0; i < 4; ++i) {
         for (j = 0; j < 4; ++j) {
             partitionSet = (mode >= 10) ? ((i|j) ? 0 : 128) : partition_sets[partition][i][j];
@@ -1087,6 +1194,15 @@ static void rdds_bcdec_bc6h_half(const void* compressedBlock, void* decompressed
 
         decompressed += destinationPitch;
     }
+}
+
+static void rdds_bcdec_bc6h_half(const void* compressedBlock, void* decompressedBlock, int destinationPitch, int isSigned) {
+    rdds_bcdec__bc6h_block(compressedBlock, decompressedBlock, destinationPitch, isSigned, NULL, 4, 4);
+}
+
+static void rdds_bcdec_bc6h_peak(const void* compressedBlock, int isSigned,
+      int cols, int rows, float* peak) {
+    rdds_bcdec__bc6h_block(compressedBlock, NULL, 0, isSigned, peak, cols, rows);
 }
 
 static void rdds_bcdec_bc6h_float(const void* compressedBlock, void* decompressedBlock, int destinationPitch, int isSigned) {
@@ -1482,10 +1598,14 @@ static void rdds_bcdec_bc7(const void* compressedBlock, void* decompressedBlock,
 
 /* DDS magic and DDS_PIXELFORMAT flags */
 #define RDDS_MAGIC          0x20534444u /* "DDS " little-endian */
-#define RDDS_DDPF_ALPHA     0x00000001u
+#define RDDS_DDSD_PITCH     0x00000008u
+#define RDDS_DDPF_ALPHAPIXELS 0x00000001u
+#define RDDS_DDPF_ALPHA     0x00000002u
 #define RDDS_DDPF_FOURCC    0x00000004u
 #define RDDS_DDPF_RGB       0x00000040u
 #define RDDS_DDPF_LUMINANCE 0x00020000u
+#define RDDS_DDPF_BUMPDUDV  0x00080000u
+#define RDDS_DDPF_BUMPLUMINANCE 0x00040000u
 
 #define RDDS_FOURCC(a,b,c,d) \
    (  (uint32_t)(uint8_t)(a)        | ((uint32_t)(uint8_t)(b) << 8) \
@@ -1501,10 +1621,12 @@ enum rdds_fmt
    RDDS_FMT_BC3_PM,     /* DXT4 (premultiplied alpha)    */
    RDDS_FMT_BC4,        /* ATI1 / BC4U (single channel)  */
    RDDS_FMT_BC5,        /* ATI2 / BC5U (two channel)     */
+   RDDS_FMT_BC4S,       /* BC4S / BC4_SNORM (signed)     */
+   RDDS_FMT_BC5S,       /* BC5S / BC5_SNORM (signed)     */
    RDDS_FMT_BC6H_UF16,  /* DX10 unsigned HDR             */
    RDDS_FMT_BC6H_SF16,  /* DX10 signed HDR               */
    RDDS_FMT_BC7,        /* DX10 LDR RGBA                 */
-   RDDS_FMT_RGBA        /* uncompressed, mask-described  */
+   RDDS_FMT_RGBA        /* uncompressed                  */
 };
 
 /* Channel decomposition for the uncompressed path, derived from the
@@ -1514,11 +1636,15 @@ enum rdds_fmt
  * fixup branches. */
 typedef struct
 {
-   unsigned bpp;             /* 1..4 bytes per texel                    */
+   unsigned bpp;             /* whole bytes per texel, 0 for R1        */
    unsigned rs, gs, bs, as;  /* channel shift                           */
    unsigned rb, gb, bb, ab;  /* channel bit width                       */
    unsigned rmax, gmax, bmax, amax; /* (1<<bits)-1, precomputed         */
    int      lum;             /* replicate R -> G,B (DDPF_LUMINANCE)     */
+   int      premul;
+   int      snorm;         /* 1: signed R/RG; 2: signed RG, unsigned B;
+                            * 3: signed RGB, unsigned A; 4: signed RGBA */
+   int      xrbias;
    /* Fast byte-shuffle path for 8-bit byte-aligned channels: sh_[rgba]
     * name the source byte index inside a little-endian texel that feeds
     * each output channel (0xFF = "fill with 255", used for absent alpha).
@@ -1533,13 +1659,25 @@ typedef struct
    unsigned width;
    unsigned height;
    size_t   data_offset;   /* byte offset of mip 0 pixel data */
+   size_t   row_pitch;     /* uncompressed bytes between row starts */
    unsigned rgb_bits;      /* uncompressed only            */
    int      luminance;     /* DDPF_LUMINANCE set           */
+   int      rgb_pair;      /* 1: RGBG, 2: GRGB byte order  */
+   int      yuv_alpha;     /* DXGI 100/101/102 packed 4:4:4 */
+   int      yuv_planar;    /* DXGI 103/104/105 semiplanar 4:2:0 */
+   int      yuv_pair;      /* 1: YUY2, 2: UYVY, 3: Y210, 4: Y216 */
+   int      opaque;
+   int      float_bits;    /* 0, otherwise floating-point word width */
+   int      packed_float;  /* DXGI 26 (11/11/10) or 67 (RGB9E5) */
+   int      premul;
+   int      snorm;         /* 1: signed R/RG; 2: signed RG, unsigned B;
+                            * 3: signed RGB, unsigned A; 4: signed RGBA */
+   int      xrbias;
    uint32_t rmask, gmask, bmask, amask; /* uncompressed only */
 } rdds_info_t;
 
 #define RDDS_PHASE_IDLE 0
-#define RDDS_PHASE_SCAN 1   /* BC6H pass 1: peak channel search */
+#define RDDS_PHASE_SCAN 1   /* float pass 1: peak channel search */
 #define RDDS_PHASE_ROWS 2   /* pack rows into the output surface */
 
 /* Output texels produced per sliced call.  Sized from the slowest
@@ -1562,7 +1700,7 @@ struct rdds
    unsigned    rows_total; /* blocks_y, or height when RGBA */
    unsigned    rows_step;  /* rows per call, from the budget above */
    rdds_rgba_masks_t m;    /* uncompressed only, derived at begin */
-   float       maxc;       /* BC6H pass 1 accumulator */
+   float       maxc;       /* floating-point peak accumulator */
    float       inv_white2;
    int         hdr;
    int         phase;
@@ -1596,12 +1734,14 @@ static enum rdds_fmt rdds_from_dxgi(uint32_t dxgi)
          return RDDS_FMT_BC3;
       case 79: /* BC4_TYPELESS   */
       case 80: /* BC4_UNORM      */
-      case 81: /* BC4_SNORM      */
          return RDDS_FMT_BC4;
+      case 81: /* BC4_SNORM      */
+         return RDDS_FMT_BC4S;
       case 82: /* BC5_TYPELESS   */
       case 83: /* BC5_UNORM      */
-      case 84: /* BC5_SNORM      */
          return RDDS_FMT_BC5;
+      case 84: /* BC5_SNORM      */
+         return RDDS_FMT_BC5S;
       case 94: /* BC6H_TYPELESS  */
       case 95: /* BC6H_UF16      */
          return RDDS_FMT_BC6H_UF16;
@@ -1617,8 +1757,161 @@ static enum rdds_fmt rdds_from_dxgi(uint32_t dxgi)
    return RDDS_FMT_UNKNOWN;
 }
 
-/* Parse the 128-byte (or 148-byte with DX10) header.  Returns true
- * and fills *out on success. */
+static bool rdds_dxgi_masks(uint32_t dxgi, rdds_info_t *out)
+{
+   out->rgb_bits = 32;
+   switch (dxgi)
+   {
+      case 31: /* R8G8B8A8_SNORM */
+         out->rmask = 0xFF; out->gmask = 0xFF00;
+         out->bmask = 0xFF0000; out->amask = 0xFF000000u;
+         out->snorm = 4;
+         break;
+      case 13: /* R16G16B16A16_SNORM */
+         out->rgb_bits = 64;
+         out->snorm = 4;
+         break;
+      case 26: /* R11G11B10_FLOAT */
+      case 67: /* R9G9B9E5_SHAREDEXP */
+         out->float_bits = 32;
+         out->packed_float = (int)dxgi;
+         break;
+      case 41: /* R32_FLOAT */
+      case 16: /* R32G32_FLOAT */
+      case 6:  /* R32G32B32_FLOAT */
+      case 2:  /* R32G32B32A32_FLOAT */
+         out->rgb_bits = dxgi == 41 ? 32 : (dxgi == 16 ? 64
+               : (dxgi == 6 ? 96 : 128));
+         out->float_bits = 32;
+         break;
+      case 10: /* R16G16B16A16_FLOAT */
+      case 54: /* R16_FLOAT */
+      case 34: /* R16G16_FLOAT */
+         out->rgb_bits = dxgi == 10 ? 64 : (dxgi == 54 ? 16 : 32);
+         out->float_bits = 16;
+         break;
+      case 11: /* R16G16B16A16_UNORM */
+         out->rgb_bits = 64;
+         break;
+      case 66: /* R1_UNORM */
+         out->rgb_bits = 1;
+         out->rmask = 1;
+         break;
+      case 100: /* AYUV */
+      case 101: /* Y410 */
+      case 102: /* Y416 */
+         out->yuv_alpha = (int)dxgi;
+         out->rgb_bits = dxgi == 102 ? 64 : 32;
+         out->amask = dxgi == 102 ? 0 : (dxgi == 101 ? 0xC0000000u : 0xFF000000u);
+         break;
+      case 103: /* NV12 */
+      case 104: /* P010 */
+      case 105: /* P016 */
+         out->yuv_planar = (int)dxgi;
+         out->rgb_bits = dxgi == 103 ? 8 : 16;
+         break;
+      case 108: /* Y210 */
+      case 109: /* Y216 */
+         out->yuv_pair = dxgi == 108 ? 3 : 4;
+         break;
+      case 107: /* YUY2 */
+         out->rgb_bits = 16;
+         out->yuv_pair = 1;
+         break;
+      case 68: /* R8G8_B8G8_UNORM */
+      case 69: /* G8R8_G8B8_UNORM */
+         out->rgb_bits = 16;
+         out->rgb_pair = (dxgi == 68) ? 1 : 2;
+         break;
+      case 58: /* R16_SNORM */
+         out->rgb_bits = 16;
+         out->rmask = 0xFFFF; out->snorm = 1;
+         break;
+      case 37: /* R16G16_SNORM */
+         out->rmask = 0xFFFF; out->gmask = 0xFFFF0000u; out->snorm = 1;
+         break;
+      case 63: /* R8_SNORM */
+         out->rgb_bits = 8;
+         out->rmask = 0xFF; out->snorm = 1;
+         break;
+      case 51: /* R8G8_SNORM */
+         out->rgb_bits = 16;
+         out->rmask = 0xFF; out->gmask = 0xFF00; out->snorm = 1;
+         break;
+      case 61: /* R8_UNORM */
+         out->rgb_bits = 8;
+         out->rmask = 0xFF;
+         break;
+      case 49: /* R8G8_UNORM */
+         out->rgb_bits = 16;
+         out->rmask = 0xFF; out->gmask = 0xFF00;
+         break;
+      case 56: /* R16_UNORM */
+         out->rgb_bits = 16;
+         out->rmask = 0xFFFF;
+         break;
+      case 35: /* R16G16_UNORM */
+         out->rmask = 0xFFFF; out->gmask = 0xFFFF0000u;
+         break;
+      case 65: /* A8_UNORM */
+         out->rgb_bits = 8;
+         out->amask = 0xFF;
+         break;
+      case 28: /* R8G8B8A8_UNORM */
+      case 29: /* R8G8B8A8_UNORM_SRGB */
+         out->rmask = 0xFF; out->gmask = 0xFF00;
+         out->bmask = 0xFF0000; out->amask = 0xFF000000u;
+         break;
+      case 87: /* B8G8R8A8_UNORM */
+      case 91: /* B8G8R8A8_UNORM_SRGB */
+      case 88: /* B8G8R8X8_UNORM */
+      case 93: /* B8G8R8X8_UNORM_SRGB */
+         out->rmask = 0xFF0000; out->gmask = 0xFF00;
+         out->bmask = 0xFF;
+         out->amask = (dxgi == 88 || dxgi == 93) ? 0 : 0xFF000000u;
+         break;
+      case 89: /* R10G10B10_XR_BIAS_A2_UNORM */
+         out->xrbias = 1;
+         /* fallthrough */
+      case 24: /* R10G10B10A2_UNORM */
+         out->rmask = 0x3FF; out->gmask = 0xFFC00;
+         out->bmask = 0x3FF00000; out->amask = 0xC0000000u;
+         break;
+      case 85: /* B5G6R5_UNORM */
+         out->rgb_bits = 16;
+         out->rmask = 0xF800; out->gmask = 0x7E0;
+         out->bmask = 0x1F;
+         break;
+      case 86: /* B5G5R5A1_UNORM */
+         out->rgb_bits = 16;
+         out->rmask = 0x7C00; out->gmask = 0x3E0;
+         out->bmask = 0x1F; out->amask = 0x8000;
+         break;
+      case 191: /* A4B4G4R4_UNORM: alpha occupies the low nibble. */
+         out->rgb_bits = 16;
+         out->rmask = 0xF000; out->gmask = 0xF00;
+         out->bmask = 0xF0; out->amask = 0xF;
+         break;
+      case 115: /* B4G4R4A4_UNORM */
+         out->rgb_bits = 16;
+         out->rmask = 0xF00; out->gmask = 0xF0;
+         out->bmask = 0xF; out->amask = 0xF000;
+         break;
+      default:
+         return false;
+   }
+   out->fmt = RDDS_FMT_RGBA;
+   return true;
+}
+
+static size_t rdds_row_bytes(const rdds_info_t *info)
+{
+   if (info->rgb_bits == 1)
+      return ((size_t)info->width + 7u) >> 3;
+   return (size_t)info->width * (info->rgb_bits >> 3);
+}
+
+/* Parse the 128-byte (or 148-byte with DX10) header. */
 static bool rdds_parse_header(const uint8_t *data, size_t len,
       rdds_info_t *out)
 {
@@ -1636,6 +1929,18 @@ static bool rdds_parse_header(const uint8_t *data, size_t len,
    out->height      = rdds_rd32(data + 12);
    out->width       = rdds_rd32(data + 16);
    out->rgb_bits    = 0;
+   out->row_pitch   = 0;
+   out->luminance   = 0;
+   out->rgb_pair    = 0;
+   out->yuv_pair    = 0;
+   out->yuv_alpha   = 0;
+   out->yuv_planar  = 0;
+   out->opaque      = 0;
+   out->float_bits  = 0;
+   out->packed_float = 0;
+   out->premul      = 0;
+   out->snorm       = 0;
+   out->xrbias      = 0;
    out->rmask = out->gmask = out->bmask = out->amask = 0;
 
    pf_flags         = rdds_rd32(data + 80);
@@ -1685,13 +1990,49 @@ static bool rdds_parse_header(const uint8_t *data, size_t len,
       else if (fourcc == RDDS_FOURCC('D','X','T','5'))
          out->fmt = RDDS_FMT_BC3;
       else if (   fourcc == RDDS_FOURCC('A','T','I','1')
-               || fourcc == RDDS_FOURCC('B','C','4','U')
-               || fourcc == RDDS_FOURCC('B','C','4','S'))
+               || fourcc == RDDS_FOURCC('B','C','4','U'))
          out->fmt = RDDS_FMT_BC4;
+      else if (fourcc == RDDS_FOURCC('B','C','4','S'))
+         out->fmt = RDDS_FMT_BC4S;
       else if (   fourcc == RDDS_FOURCC('A','T','I','2')
-               || fourcc == RDDS_FOURCC('B','C','5','U')
-               || fourcc == RDDS_FOURCC('B','C','5','S'))
+               || fourcc == RDDS_FOURCC('B','C','5','U'))
          out->fmt = RDDS_FMT_BC5;
+      else if (fourcc == RDDS_FOURCC('B','C','5','S'))
+         out->fmt = RDDS_FMT_BC5S;
+      else if (fourcc >= 114 && fourcc <= 116) /* float R/RG/RGBA */
+         rdds_dxgi_masks(fourcc == 114 ? 41 : (fourcc == 115 ? 16 : 2), out);
+      else if (fourcc >= 111 && fourcc <= 113) /* half-float R/RG/RGBA */
+         rdds_dxgi_masks(fourcc == 111 ? 54 : (fourcc == 112 ? 34 : 10), out);
+      else if (fourcc == 110) /* D3DFMT_Q16W16V16U16 */
+         rdds_dxgi_masks(13, out);
+      else if (fourcc == 36) /* D3DFMT_A16B16G16R16 */
+         rdds_dxgi_masks(11, out);
+      else if (fourcc == RDDS_FOURCC('A','Y','U','V'))
+         rdds_dxgi_masks(100, out);
+      else if (fourcc == RDDS_FOURCC('Y','4','1','0'))
+         rdds_dxgi_masks(101, out);
+      else if (fourcc == RDDS_FOURCC('Y','4','1','6'))
+         rdds_dxgi_masks(102, out);
+      else if (fourcc == RDDS_FOURCC('N','V','1','2'))
+         rdds_dxgi_masks(103, out);
+      else if (fourcc == RDDS_FOURCC('P','0','1','0'))
+         rdds_dxgi_masks(104, out);
+      else if (fourcc == RDDS_FOURCC('P','0','1','6'))
+         rdds_dxgi_masks(105, out);
+      else if (fourcc == RDDS_FOURCC('Y','2','1','0')
+            || fourcc == RDDS_FOURCC('Y','2','1','6'))
+         rdds_dxgi_masks(fourcc == RDDS_FOURCC('Y','2','1','0')
+               ? 108 : 109, out);
+      else if (fourcc == RDDS_FOURCC('Y','U','Y','2')
+            || fourcc == RDDS_FOURCC('U','Y','V','Y'))
+      {
+         rdds_dxgi_masks(107, out);
+         if (fourcc == RDDS_FOURCC('U','Y','V','Y')) out->yuv_pair = 2;
+      }
+      else if (fourcc == RDDS_FOURCC('R','G','B','G')
+            || fourcc == RDDS_FOURCC('G','R','G','B'))
+         rdds_dxgi_masks(fourcc == RDDS_FOURCC('R','G','B','G')
+               ? 68 : 69, out);
       else if (fourcc == RDDS_FOURCC('D','X','1','0'))
       {
          uint32_t dxgi;
@@ -1700,7 +2041,77 @@ static bool rdds_parse_header(const uint8_t *data, size_t len,
          dxgi     = rdds_rd32(data + 128); /* dxgiFormat */
          out->fmt = rdds_from_dxgi(dxgi);
          off      = 148;                   /* skip DX10 header */
+         if (out->fmt == RDDS_FMT_UNKNOWN)
+         {
+            uint32_t alpha = rdds_rd32(data + 144) & 7u;
+            if (!rdds_dxgi_masks(dxgi, out))
+               return false;
+            if (rdds_rd32(data + 132) != 3 /* TEXTURE2D */
+                  || (rdds_rd32(data + 136) & 4u) /* TEXTURECUBE */
+                  || rdds_rd32(data + 140) != 1
+                  || alpha > 3)
+               return false;
+            out->premul = (alpha == 2
+                  && (out->amask != 0 || (out->float_bits
+                        ? out->rgb_bits / out->float_bits == 4
+                        : out->rgb_bits == 64)));
+            out->opaque = (alpha == 3);
+            if (alpha == 3) /* OPAQUE */
+               out->amask = 0;
+         }
       }
+   }
+   else if (pf_flags & RDDS_DDPF_BUMPLUMINANCE)
+   {
+      uint32_t bits = rdds_rd32(data + 88);
+      uint32_t rmask = rdds_rd32(data + 92), gmask = rdds_rd32(data + 96);
+      uint32_t bmask = rdds_rd32(data + 100);
+      if (pf_flags != RDDS_DDPF_BUMPLUMINANCE || rdds_rd32(data + 104))
+         return false;
+      if (!((bits == 16 && rmask == 0x1F && gmask == 0x3E0 && bmask == 0xFC00)
+            || (bits == 32 && rmask == 0xFF && gmask == 0xFF00 && bmask == 0xFF0000)))
+         return false;
+      out->fmt = RDDS_FMT_RGBA;
+      out->rgb_bits = bits;
+      out->rmask = rmask; out->gmask = gmask; out->bmask = bmask;
+      out->snorm = 2;
+   }
+   else if (pf_flags & RDDS_DDPF_BUMPDUDV)
+   {
+      uint32_t bits = rdds_rd32(data + 88);
+      uint32_t rmask = rdds_rd32(data + 92);
+      uint32_t gmask = rdds_rd32(data + 96);
+      uint32_t bmask = rdds_rd32(data + 100), amask = rdds_rd32(data + 104);
+      if (pf_flags == (RDDS_DDPF_BUMPDUDV | RDDS_DDPF_ALPHAPIXELS)
+            && bits == 32 && rmask == 0x3FF00000 && gmask == 0xFFC00
+            && bmask == 0x3FF && amask == 0xC0000000u)
+      {
+         out->fmt = RDDS_FMT_RGBA;
+         out->rgb_bits = bits;
+         out->rmask = rmask; out->gmask = gmask;
+         out->bmask = bmask; out->amask = amask;
+         out->snorm = 3;
+      }
+      else if (pf_flags == RDDS_DDPF_BUMPDUDV && bits == 32
+            && rmask == 0xFF && gmask == 0xFF00
+            && bmask == 0xFF0000 && amask == 0xFF000000u)
+         rdds_dxgi_masks(31, out); /* Q8W8V8U8 -> R8G8B8A8_SNORM */
+      else if (pf_flags != RDDS_DDPF_BUMPDUDV || bmask || amask)
+         return false;
+      else if (bits == 16 && rmask == 0xFF && gmask == 0xFF00)
+         rdds_dxgi_masks(51, out); /* V8U8 -> R8G8_SNORM */
+      else if (bits == 32 && rmask == 0xFFFF && gmask == 0xFFFF0000u)
+         rdds_dxgi_masks(37, out); /* V16U16 -> R16G16_SNORM */
+      else
+         return false;
+   }
+   else if (pf_flags & RDDS_DDPF_ALPHA)
+   {
+      if (rdds_rd32(data + 88) != 8 || rdds_rd32(data + 104) != 0xFF)
+         return false;
+      out->fmt = RDDS_FMT_RGBA;
+      out->rgb_bits = 8;
+      out->amask = 0xFF;
    }
    else if (pf_flags & (RDDS_DDPF_RGB | RDDS_DDPF_LUMINANCE))
    {
@@ -1717,6 +2128,33 @@ static bool rdds_parse_header(const uint8_t *data, size_t len,
        * their byte-shuffle fast path.  Odd depths are refused. */
       if (   out->rgb_bits != 8  && out->rgb_bits != 16
           && out->rgb_bits != 24 && out->rgb_bits != 32)
+         return false;
+   }
+   if (out->fmt == RDDS_FMT_RGBA)
+   {
+      unsigned bytes = out->rgb_bits >> 3;
+      size_t packed, rows = out->height;
+      if (bytes && (size_t)out->width > (size_t)-1 / bytes)
+         return false;
+      packed = rdds_row_bytes(out);
+      if ((out->rgb_pair || out->yuv_pair) && (out->width & 1u))
+         return false;
+      if (out->yuv_planar)
+      {
+         if ((out->width | out->height) & 1u)
+            return false;
+         if ((size_t)(out->height / 2u) > (size_t)-1 - rows)
+            return false;
+         rows += out->height / 2u;
+      }
+      out->row_pitch = (rdds_rd32(data + 8) & RDDS_DDSD_PITCH)
+            ? (size_t)rdds_rd32(data + 20) : packed;
+      if (out->row_pitch < packed)
+         return false;
+      /* Only bytes through the last texel are read; trailing row
+       * padding need not be resident. Planar rows include the full Y
+       * plane and the UV plane. Guard their combined strided span. */
+      if (rows - 1u > ((size_t)-1 - packed) / out->row_pitch)
          return false;
    }
 
@@ -1746,6 +2184,32 @@ static INLINE unsigned rdds_unpremul(unsigned c, unsigned a)
    return (v > 255u) ? 255u : v;
 }
 
+static INLINE uint32_t rdds_pack_uncompressed(unsigned r, unsigned g,
+      unsigned b, unsigned a, bool supports_rgba, int premul)
+{
+   if (premul)
+   {
+      r = rdds_unpremul(r, a);
+      g = rdds_unpremul(g, a);
+      b = rdds_unpremul(b, a);
+   }
+   return rdds_pack(r, g, b, a, supports_rgba);
+}
+
+/* Accepted DX10 masks have at most ten colour and eight alpha bits. */
+static INLINE unsigned rdds_unpremul_mask(unsigned v, unsigned maxval,
+      unsigned a, unsigned amax)
+{
+   unsigned numerator, denominator;
+   if (!a || !maxval)
+      return 0;
+   numerator = v * amax * 255u;
+   denominator = maxval * a;
+   if (numerator >= denominator * 255u)
+      return 255u;
+   return (numerator + denominator / 2u) / denominator;
+}
+
 static INLINE uint8_t rdds_float_to_u8(float f)
 {
    int v;
@@ -1759,7 +2223,7 @@ static INLINE uint8_t rdds_float_to_u8(float f)
    return (uint8_t)v;
 }
 
-/* Sanitize a decoded BC6H channel: drop NaN, clamp to [0, max-half]. */
+/* Sanitize floating-point colour: drop NaN, clamp to [0, max-half]. */
 static INLINE float rdds_sanitize(float c)
 {
    if (c != c)
@@ -1771,15 +2235,161 @@ static INLINE float rdds_sanitize(float c)
    return c;
 }
 
-/* Extended Reinhard tone-map for BC6H HDR, white-pointed at the image's
- * own peak channel value (passed as inv_white2 = 1/white^2).  With
+/* Extended Reinhard tone-map, white-pointed at the image's peak channel
+ * value (passed as inv_white2 = 1/white^2). With
  * white >= 1 the operator never brightens a value, maps the peak to 1.0,
  * and rolls highlights above 1.0 into range instead of clipping them to
  * white.  Only invoked when the image actually exceeds 1.0, so SDR-range
- * BC6H is quantized unchanged.  c is assumed clamped to [0, 65504]. */
+ * colour is quantized unchanged. c is assumed clamped to [0, 65504]. */
 static INLINE float rdds_tonemap(float c, float inv_white2)
 {
    return c * (1.0f + c * inv_white2) / (1.0f + c);
+}
+
+static INLINE float rdds_half_sample(const uint8_t *p)
+{
+   unsigned code = RDDS_RL16(p);
+   /* Classify bits before float conversion, including with finite-math. */
+   if ((code & 0x8000u) || code > 0x7C00u)
+      return 0.0f;
+   if (code == 0x7C00u) code = 0x7BFFu;
+   return rdds_bcdec__half_to_float_quick((unsigned short)code);
+}
+
+static INLINE float rdds_float_sample(const uint8_t *p, unsigned bits)
+{
+   union { uint32_t u; float f; } value;
+   uint32_t code;
+   if (bits == 16) return rdds_half_sample(p);
+   code = rdds_rd32(p);
+   if ((code & 0x80000000u) || code > 0x7F800000u)
+      return 0.0f;
+   value.u = code == 0x7F800000u ? 0x7F7FFFFFu : code;
+   return value.f;
+}
+
+static INLINE float rdds_float_color(const uint8_t *p, unsigned bits)
+{
+   float value = rdds_float_sample(p, bits);
+   return value > 65504.0f ? 65504.0f : value;
+}
+
+static INLINE void rdds_float_rgba(const rdds_info_t *info,
+      const uint8_t *p, float rgba[4])
+{
+   unsigned c, step = info->float_bits >> 3;
+   float a = info->opaque ? 1.0f : rdds_float_sample(p + 3 * step,
+         info->float_bits);
+   for (c = 0; c < 3; c++)
+   {
+      float value = rdds_float_sample(p + c * step, info->float_bits);
+      if (info->premul)
+      {
+         if (a <= 0.0f) value = 0.0f;
+         /* Bound division before tiny alpha can overflow. */
+         else if (a < 1.0f && value > 65504.0f * a) value = 65504.0f;
+         else value /= a;
+      }
+      rgba[c] = value > 65504.0f ? 65504.0f : value;
+   }
+   rgba[3] = a > 1.0f ? 1.0f : a;
+}
+
+static INLINE float rdds_packed_ufloat(unsigned code, unsigned shift)
+{
+   unsigned half = code << shift;
+   if (half > 0x7C00u) return 0.0f;
+   if (half == 0x7C00u) half = 0x7BFFu;
+   return rdds_bcdec__half_to_float_quick((unsigned short)half);
+}
+
+static INLINE void rdds_packed_float_rgb(const rdds_info_t *info,
+      const uint8_t *p, float rgba[4])
+{
+   uint32_t word = rdds_rd32(p);
+   if (info->packed_float == 26)
+   {
+      rgba[0] = rdds_packed_ufloat(word & 0x7FFu, 4);
+      rgba[1] = rdds_packed_ufloat((word >> 11) & 0x7FFu, 4);
+      rgba[2] = rdds_packed_ufloat(word >> 22, 5);
+   }
+   else
+   {
+      union { uint32_t u; float f; } scale;
+      /* RGB9E5 stores mantissa * 2^(shared exponent - 24). */
+      scale.u = ((word >> 27) + 103u) << 23;
+      rgba[0] = (float)(word & 511u) * scale.f;
+      rgba[1] = (float)((word >> 9) & 511u) * scale.f;
+      rgba[2] = (float)((word >> 18) & 511u) * scale.f;
+   }
+   rgba[3] = 1.0f;
+}
+
+static void rdds_rows_float_scan(const rdds_info_t *info, const uint8_t *data,
+      unsigned y0, unsigned y1, float *maxc)
+{
+   unsigned w = info->width, channels = info->rgb_bits / info->float_bits;
+   unsigned step = info->float_bits >> 3;
+   unsigned x, y, c;
+   float peak = *maxc;
+   for (y = y0; y < y1; y++)
+   {
+      const uint8_t *p = data + info->data_offset + (size_t)y * info->row_pitch;
+      for (x = 0; x < w; x++, p += channels * step)
+      {
+         if (info->packed_float || channels == 4)
+         {
+            float rgba[4];
+            if (info->packed_float) rdds_packed_float_rgb(info, p, rgba);
+            else rdds_float_rgba(info, p, rgba);
+            for (c = 0; c < 3; c++)
+               if (rgba[c] > peak) peak = rgba[c];
+         }
+         else
+            for (c = 0; c < channels; c++)
+            {
+               float value = rdds_float_color(p + c * step, info->float_bits);
+               if (value > peak) peak = value;
+            }
+      }
+   }
+   *maxc = peak;
+}
+
+static void rdds_rows_float_pack(const rdds_info_t *info, const uint8_t *data,
+      uint32_t *out, unsigned y0, unsigned y1, int hdr, float inv_white2,
+      bool supports_rgba)
+{
+   unsigned w = info->width, bytes = info->rgb_bits >> 3;
+   unsigned step = info->float_bits >> 3, channels = info->rgb_bits / info->float_bits;
+   unsigned x, y;
+   for (y = y0; y < y1; y++)
+   {
+      const uint8_t *p = data + info->data_offset + (size_t)y * info->row_pitch;
+      uint32_t *o = out + (size_t)y * w;
+      for (x = 0; x < w; x++, p += bytes)
+      {
+         float rgba[4];
+         unsigned c;
+         if (info->packed_float)
+            rdds_packed_float_rgb(info, p, rgba);
+         else if (channels == 4)
+            rdds_float_rgba(info, p, rgba);
+         else
+         {
+            rgba[0] = rdds_float_color(p, info->float_bits);
+            rgba[1] = channels >= 2 ? rdds_float_color(p + step, info->float_bits) : 0.0f;
+            rgba[2] = channels == 3 ? rdds_float_color(p + 2 * step, info->float_bits) : 0.0f;
+            rgba[3] = 1.0f;
+         }
+         if (hdr)
+            for (c = 0; c < 3; c++)
+               rgba[c] = rdds_tonemap(rgba[c], inv_white2);
+         o[x] = rdds_pack(rdds_float_to_u8(rgba[0]),
+               rdds_float_to_u8(rgba[1]), rdds_float_to_u8(rgba[2]),
+               rdds_float_to_u8(rgba[3]), supports_rgba);
+      }
+   }
 }
 
 /* mask -> shift/scale helper for the uncompressed path */
@@ -1815,11 +2425,7 @@ static INLINE unsigned rdds_scale_to_8(unsigned v, unsigned bits)
       return 0;
    if (bits >= 8)
       return (v >> (bits - 8)) & 0xffu;
-   /* Exact linear expansion to 0..255: maps 0->0 and max->255 with
-    * correct rounding.  For 4/5/6-bit channels this equals the usual
-    * bit-replication (so R5G6B5/A4R4G4B4 stay byte-identical to other
-    * decoders), and for 1/2/3-bit channels it is properly saturated
-    * where plain replication leaves a gap. */
+   /* Linear expansion to 0..255 with nearest-integer rounding. */
    max = (1u << bits) - 1u;
    return (v * 255u + (max >> 1)) / max;
 }
@@ -1829,7 +2435,6 @@ static INLINE unsigned rdds_scale_to_8(unsigned v, unsigned bits)
 static void rdds_decode_block(enum rdds_fmt fmt, const uint8_t *src,
       uint8_t *rgba)
 {
-   int t;
    switch (fmt)
    {
       case RDDS_FMT_BC1:
@@ -1843,32 +2448,6 @@ static void rdds_decode_block(enum rdds_fmt fmt, const uint8_t *src,
       case RDDS_FMT_BC3_PM:
          rdds_bcdec_bc3(src, rgba, 16);
          break;
-      case RDDS_FMT_BC4:
-      {
-         uint8_t r[16];
-         rdds_bcdec_bc4(src, r, 4);
-         for (t = 0; t < 16; t++)
-         {
-            rgba[t * 4 + 0] = r[t];
-            rgba[t * 4 + 1] = 0;
-            rgba[t * 4 + 2] = 0;
-            rgba[t * 4 + 3] = 255;
-         }
-         break;
-      }
-      case RDDS_FMT_BC5:
-      {
-         uint8_t rg[32];
-         rdds_bcdec_bc5(src, rg, 8);
-         for (t = 0; t < 16; t++)
-         {
-            rgba[t * 4 + 0] = rg[t * 2 + 0];
-            rgba[t * 4 + 1] = rg[t * 2 + 1];
-            rgba[t * 4 + 2] = 0;
-            rgba[t * 4 + 3] = 255;
-         }
-         break;
-      }
       case RDDS_FMT_BC7:
          rdds_bcdec_bc7(src, rgba, 16);
          break;
@@ -1927,12 +2506,9 @@ static const unsigned char rdds_d6[190] = {
   237,239,240,242,243,244,246,247,248,250,251,252,254,255
 };
 
-/* Build the four reference colours (byte order R,G,B,A in memory) for a
- * BC2/BC3 colour block, which always uses the 4-colour opaque mode.  All
- * four carry 0xFF alpha; the caller overwrites byte 3 with the format's
- * real alpha.  (BC1 keeps the stock decoder, whose contiguous byte
- * stores the compiler already coalesces, so it needs no fused variant
- * and no punch-through handling here.) */
+/* Build packed RGBA/BGRA reference colours for BC2/BC3's opaque mode.
+ * The caller replaces the alpha bits. BC1 shares its colour and
+ * punch-through logic with the byte-output decoder. */
 static INLINE void rdds_bc_refcolors(const unsigned char *cp,
       unsigned int ref[4], int bgra)
 {
@@ -2038,6 +2614,10 @@ RDDS_FORCE_INLINE void rdds_bcdec_bc3_fused(const void *compressedBlock,
    }
 }
 
+static void rdds_bcdec_bc1_direct(const void *b, void *o, int pitch)
+{ rdds_bcdec__color_block_order(b, o, pitch, 0, 0, 1); }
+static void rdds_bcdec_bc1_direct_bgra(const void *b, void *o, int pitch)
+{ rdds_bcdec__color_block_order(b, o, pitch, 0, 1, 1); }
 static void rdds_bcdec_bc2_direct(const void *b, void *o, int pitch)
 { rdds_bcdec_bc2_fused(b, o, pitch, 0); }
 static void rdds_bcdec_bc3_direct(const void *b, void *o, int pitch)
@@ -2080,6 +2660,21 @@ static INLINE void rdds_emit_edge(const uint8_t *rgba, uint32_t *out,
    }
 }
 
+/* Packed edge blocks need clipping, but no channel-byte conversion. */
+static INLINE void rdds_emit_edge_packed(const uint32_t *pixels, uint32_t *out,
+      unsigned w, unsigned h, unsigned px0, unsigned py0)
+{
+   unsigned rows = h - py0, cols = w - px0, y, x;
+   if (rows > 4) rows = 4;
+   if (cols > 4) cols = 4;
+   for (y = 0; y < rows; y++)
+   {
+      uint32_t *o = out + (size_t)(py0 + y) * w + px0;
+      for (x = 0; x < cols; x++)
+         o[x] = pixels[y * 4 + x];
+   }
+}
+
 /* Generate a specialized RGBA-output decoder per small BC format.  The
  * DECODE call is direct (not through a function pointer), so the block
  * decoder inlines into the loop and the interior case writes straight
@@ -2095,7 +2690,7 @@ static void NAME(const rdds_info_t *info, const uint8_t *data,            \
    unsigned  blocks_x = (w + 3u) >> 2;                                    \
    int       pitch    = (int)(w * 4u);                                    \
    unsigned  bx, by;                                                      \
-   uint32_t  scratch[16];  /* 4x4 RGBA, 32-bit aligned for edge stores */ \
+   uint32_t  scratch[16];  /* 4x4 packed pixels for clipped edge stores */ \
    for (by = by0; by < by1; by++)                                         \
    {                                                                      \
       unsigned py0     = by * 4u;                                         \
@@ -2111,27 +2706,155 @@ static void NAME(const rdds_info_t *info, const uint8_t *data,            \
          else                                                             \
          {                                                                \
             DECODE(src, scratch, 16);                                     \
-            rdds_emit_edge((const uint8_t*)scratch, out, w, h,            \
-                  px0, py0, 0, true);                                     \
+            rdds_emit_edge_packed(scratch, out, w, h, px0, py0);          \
          }                                                                \
       }                                                                   \
    }                                                                      \
 }
 
-RDDS_GEN_ROWS_DIRECT(rdds_rows_bc1_rgba, rdds_bcdec_bc1,        8u)
+RDDS_GEN_ROWS_DIRECT(rdds_rows_bc1_rgba, rdds_bcdec_bc1_direct,  8u)
 RDDS_GEN_ROWS_DIRECT(rdds_rows_bc2_rgba, rdds_bcdec_bc2_direct, 16u)
 RDDS_GEN_ROWS_DIRECT(rdds_rows_bc3_rgba, rdds_bcdec_bc3_direct, 16u)
 
-#ifndef MSB_FIRST
-/* The same for a BGRA video driver, little-endian only: there the
- * A<<24|R<<16|G<<8|B pixel is the bytes B,G,R,A, which the BGRA block
- * decoders write, so the edge scratch passes through rdds_emit_edge's
- * byte order unchanged (as with RGBA).  Big-endian keeps the scratch
- * path below. */
-RDDS_GEN_ROWS_DIRECT(rdds_rows_bc1_bgra, rdds_bcdec_bc1_bgra,        8u)
+/* BGRA uses the same native packed-pixel contract on either byte order. */
+RDDS_GEN_ROWS_DIRECT(rdds_rows_bc1_bgra, rdds_bcdec_bc1_direct_bgra,  8u)
 RDDS_GEN_ROWS_DIRECT(rdds_rows_bc2_bgra, rdds_bcdec_bc2_direct_bgra, 16u)
 RDDS_GEN_ROWS_DIRECT(rdds_rows_bc3_bgra, rdds_bcdec_bc3_direct_bgra, 16u)
-#endif
+
+/* BC4/BC5 (and BC4S/BC5S): one 8-texel ramp per channel per block,
+ * turned into ready-made output pixels, so every texel is a table load
+ * (an OR of two for BC5) stored straight into the surface - no block
+ * scratch, no RGBA8 expansion and no repack, for interior and edge
+ * blocks alike.  The pixels are rdds_pack values, so this serves RGBA
+ * and BGRA drivers on either endianness.
+ *
+ * Signed endpoints are two's complement.  XOR 0x80 turns them into
+ * value + 128, which keeps their order (the block's mode) and the ramp
+ * (128 is a whole multiple of the 5 and 7 divisors), and -128 is -1.0
+ * like -127 (D3D), so with lo = 1 it clamps to 1 before the compare.
+ * The 4-value mode's -1.0/+1.0 entries are then lo and 255.  Shown as
+ * value + 128: -1.0 -> 1, 0.0 -> 128, +1.0 -> 255; a channel the
+ * format does not store is 0.0, so 128. */
+static INLINE void rdds_bc45_ramp(unsigned long long blk, unsigned sflip,
+      unsigned lo, uint32_t *al)
+{
+   uint32_t a0 = ((uint32_t)blk        & 0xFFu) ^ sflip;
+   uint32_t a1 = ((uint32_t)(blk >> 8) & 0xFFu) ^ sflip;
+   if (a0 < lo)
+      a0 = lo;
+   if (a1 < lo)
+      a1 = lo;
+   al[0] = a0;
+   al[1] = a1;
+   if (a0 > a1)
+   {
+      al[2] = (6 * a0 +     a1 + 3) / 7;
+      al[3] = (5 * a0 + 2 * a1 + 3) / 7;
+      al[4] = (4 * a0 + 3 * a1 + 3) / 7;
+      al[5] = (3 * a0 + 4 * a1 + 3) / 7;
+      al[6] = (2 * a0 + 5 * a1 + 3) / 7;
+      al[7] = (    a0 + 6 * a1 + 3) / 7;
+   }
+   else
+   {
+      al[2] = (4 * a0 +     a1 + 2) / 5;
+      al[3] = (3 * a0 + 2 * a1 + 2) / 5;
+      al[4] = (2 * a0 + 3 * a1 + 2) / 5;
+      al[5] = (    a0 + 4 * a1 + 2) / 5;
+      al[6] = lo;
+      al[7] = 0xFFu;
+   }
+}
+
+/* two is a constant at each call site, so BC4 carries no green work */
+static INLINE void rdds_rows_bc45(const rdds_info_t *info,
+      const uint8_t *data, uint32_t *out, unsigned by0, unsigned by1,
+      bool supports_rgba, int two)
+{
+   unsigned  w        = info->width;
+   unsigned  h        = info->height;
+   unsigned  blocks_x = (w + 3u) >> 2;
+   size_t    bsize    = two ? 16u : 8u;
+   int       snorm    = (info->fmt == RDDS_FMT_BC4S
+                      || info->fmt == RDDS_FMT_BC5S);
+   unsigned  sflip    = snorm ? 0x80u : 0u;
+   unsigned  lo       = snorm ? 1u    : 0u;
+   uint32_t  fill     = snorm ? 128u  : 0u;
+   unsigned  rsh      = supports_rgba ? 0u  : 16u;
+   unsigned  bsh      = supports_rgba ? 16u : 0u;
+   uint32_t  base_px  = 0xFF000000u | (fill << bsh)
+                      | (two ? 0u : (fill << 8));
+   unsigned  bx, by, ty, tx, k;
+
+   for (by = by0; by < by1; by++)
+   {
+      unsigned       py0    = by * 4u;
+      unsigned       rows   = (py0 + 4u <= h) ? 4u : h - py0;
+      const uint8_t *rowsrc = data + info->data_offset
+                            + (size_t)by * blocks_x * bsize;
+      for (bx = 0; bx < blocks_x; bx++)
+      {
+         const uint8_t     *src  = rowsrc + (size_t)bx * bsize;
+         unsigned           px0  = bx * 4u;
+         unsigned           cols = (px0 + 4u <= w) ? 4u : w - px0;
+         unsigned long long rb   = RDDS_RL64(src);
+         unsigned long long ri   = rb >> 16;
+         unsigned long long gi   = 0;
+         uint32_t           ramp[8], pr[8], pg[8];
+         uint32_t          *o    = out + (size_t)py0 * w + px0;
+
+         rdds_bc45_ramp(rb, sflip, lo, ramp);
+         for (k = 0; k < 8; k++)
+            pr[k] = base_px | (ramp[k] << rsh);
+         if (two)
+         {
+            unsigned long long gb = RDDS_RL64(src + 8);
+            gi = gb >> 16;
+            rdds_bc45_ramp(gb, sflip, lo, ramp);
+            for (k = 0; k < 8; k++)
+               pg[k] = ramp[k] << 8;
+         }
+
+         if (rows == 4u && cols == 4u)
+         {
+            for (ty = 0; ty < 4; ty++, o += w)
+               for (tx = 0; tx < 4; tx++)
+               {
+                  uint32_t px = pr[ri & 7u];
+                  ri >>= 3;
+                  if (two)
+                  {
+                     px |= pg[gi & 7u];
+                     gi >>= 3;
+                  }
+                  o[tx] = px;
+               }
+         }
+         else
+         {
+            for (ty = 0; ty < rows; ty++, o += w)
+            {
+               for (tx = 0; tx < cols; tx++)
+               {
+                  uint32_t px = pr[(ri >> (3u * tx)) & 7u];
+                  if (two)
+                     px |= pg[(gi >> (3u * tx)) & 7u];
+                  o[tx] = px;
+               }
+               ri >>= 12;
+               gi >>= 12;
+            }
+         }
+      }
+   }
+}
+
+static void rdds_rows_bc4(const rdds_info_t *info, const uint8_t *data,
+      uint32_t *out, unsigned by0, unsigned by1, bool supports_rgba)
+{ rdds_rows_bc45(info, data, out, by0, by1, supports_rgba, 0); }
+static void rdds_rows_bc5(const rdds_info_t *info, const uint8_t *data,
+      uint32_t *out, unsigned by0, unsigned by1, bool supports_rgba)
+{ rdds_rows_bc45(info, data, out, by0, by1, supports_rgba, 1); }
 
 /* Decode block rows [by0, by1) of a BCn surface into 'out'.  The caller
  * has already validated that the payload holds every block. */
@@ -2145,10 +2868,23 @@ static void rdds_rows_compressed(const rdds_info_t *info,
    size_t    base       = info->data_offset;
    unsigned  blocks_x   = (w + 3u) >> 2;
    unsigned  block_size = (info->fmt == RDDS_FMT_BC1
-                        || info->fmt == RDDS_FMT_BC4) ? 8u : 16u;
+                        || info->fmt == RDDS_FMT_BC4
+                        || info->fmt == RDDS_FMT_BC4S) ? 8u : 16u;
    unsigned  bx, by, ty, tx;
    int       premul     = (info->fmt == RDDS_FMT_BC2_PM
                         || info->fmt == RDDS_FMT_BC3_PM) ? 1 : 0;
+
+   switch (info->fmt)
+   {
+      case RDDS_FMT_BC4:
+      case RDDS_FMT_BC4S:
+         rdds_rows_bc4(info, data, out, by0, by1, supports_rgba); return;
+      case RDDS_FMT_BC5:
+      case RDDS_FMT_BC5S:
+         rdds_rows_bc5(info, data, out, by0, by1, supports_rgba); return;
+      default:
+         break;
+   }
 
    /* Fast, specialized RGBA paths for the small block formats: the block
     * decoder inlines and interior blocks skip the scratch entirely. */
@@ -2163,10 +2899,9 @@ static void rdds_rows_compressed(const rdds_info_t *info,
          case RDDS_FMT_BC3:
             rdds_rows_bc3_rgba(info, data, out, by0, by1); return;
          default:
-            break; /* BC4/BC5/BC7 fall through to the scratch loop */
+            break; /* BC7 falls through to the scratch loop */
       }
    }
-#ifndef MSB_FIRST
    else if (!premul)
    {
       switch (info->fmt)
@@ -2181,12 +2916,9 @@ static void rdds_rows_compressed(const rdds_info_t *info,
             break;
       }
    }
-#endif
 
-   /* Generic scratch path: BGRA output order, premultiplied alpha,
-    * BC4/BC5 channel expansion, and BC7 (whose decode dominates, so the
-    * scratch copy is negligible).  Interior blocks still skip per-texel
-    * bounds tests. */
+   /* Byte-output scratch path for premultiplied formats and BC7.
+    * Interior blocks skip per-texel bounds tests. */
    for (by = by0; by < by1; by++)
    {
       unsigned py0     = by * 4u;
@@ -2235,7 +2967,7 @@ static void rdds_rows_compressed(const rdds_info_t *info,
 static void rdds_masks_init(const rdds_info_t *info,
       rdds_rgba_masks_t *m)
 {
-   m->bpp = info->rgb_bits >> 3; /* 1..4 */
+   m->bpp = info->rgb_bits >> 3; /* 0 for R1 */
    m->rs  = rdds_mask_shift(info->rmask);
    m->gs  = rdds_mask_shift(info->gmask);
    m->bs  = rdds_mask_shift(info->bmask);
@@ -2245,12 +2977,15 @@ static void rdds_masks_init(const rdds_info_t *info,
    m->bb  = rdds_mask_bits(info->bmask, m->bs);
    m->ab  = rdds_mask_bits(info->amask, m->as);
    m->lum = 0;
+   m->premul = info->premul;
+   m->snorm = info->snorm;
+   m->xrbias = info->xrbias;
 
    /* Only the 24/32bpp RGB path has a sensible zero-mask default (BGR
     * 8-8-8); 8/16bpp files that omit masks are malformed and left as
     * decoded (channels stay zero).  Luminance never defaults here - it
     * carries an explicit R (luminance) mask. */
-   if (!info->luminance && m->bpp >= 3
+   if (!info->luminance && (m->bpp == 3 || m->bpp == 4)
          && !info->rmask && !info->gmask && !info->bmask)
    {
       m->bs = 0;  m->gs = 8;  m->rs = 16; m->as = 24;
@@ -2284,7 +3019,7 @@ static void rdds_masks_init(const rdds_info_t *info,
           && (m->ab == 0 || (m->ab == 8 && (m->as & 7) == 0))
           &&  m->rs < (m->bpp * 8) && m->gs < (m->bpp * 8)
           &&  m->bs < (m->bpp * 8)
-          && !m->lum)
+          && !m->lum && !m->snorm)
    {
       m->shuffle = 1;
       m->sh_r    = (unsigned char)(m->rs >> 3);
@@ -2295,13 +3030,124 @@ static void rdds_masks_init(const rdds_info_t *info,
    }
 }
 
+/* Signed preview channels use [-127,127] biased by 128, as BC4S/BC5S. */
+static INLINE unsigned rdds_snorm_to_8(unsigned raw, unsigned bits)
+{
+   int32_t value;
+   if (!bits) return 128;
+   if (bits == 5)
+   {
+      value = raw >= 16 ? (int32_t)raw - 32 : (int32_t)raw;
+      if (value < -15) value = -15;
+      if (value < 0) return 128u - (unsigned)((-value * 127 + 7) / 15);
+      return 128u + (unsigned)((value * 127 + 7) / 15);
+   }
+   if (bits == 10)
+   {
+      value = raw >= 512 ? (int32_t)raw - 1024 : (int32_t)raw;
+      if (value < -511) value = -511;
+      if (value < 0) return 128u - (unsigned)((-value * 127 + 255) / 511);
+      return 128u + (unsigned)((value * 127 + 255) / 511);
+   }
+   if (bits == 8) return raw == 128 ? 1 : raw ^ 128;
+   value = raw >= 32768 ? (int32_t)raw - 65536 : (int32_t)raw;
+   if (value < -32767) value = -32767;
+   if (value < 0)
+      return 128u - (unsigned)((-value * 127 + 16383) / 32767);
+   return 128u + (unsigned)((value * 127 + 16383) / 32767);
+}
+
+static INLINE unsigned rdds_snorm_restore(unsigned raw, unsigned bits,
+      unsigned alpha)
+{
+   unsigned sign = 1u << (bits - 1), magnitude, amount;
+   int32_t value = raw >= sign ? (int32_t)raw - (int32_t)(sign << 1)
+         : (int32_t)raw;
+   if (!alpha) return 128;
+   if (value < -(int32_t)(sign - 1)) value = -(int32_t)(sign - 1);
+   magnitude = value < 0 ? (unsigned)-value : (unsigned)value;
+   amount = magnitude >= alpha ? 127u : (magnitude * 127u + alpha / 2u) / alpha;
+   return value < 0 ? 128u - amount : 128u + amount;
+}
+
+static INLINE uint32_t rdds_snorm_rgba(unsigned r, unsigned g, unsigned b,
+      unsigned a, unsigned bits, int premul, int opaque, bool supports_rgba)
+{
+   unsigned limit = (1u << (bits - 1)) - 1u;
+   if (opaque) a = limit;
+   else if (a > limit) a = 0;
+   if (premul)
+   {
+      r = rdds_snorm_restore(r, bits, a);
+      g = rdds_snorm_restore(g, bits, a);
+      b = rdds_snorm_restore(b, bits, a);
+   }
+   else
+   {
+      r = rdds_snorm_to_8(r, bits);
+      g = rdds_snorm_to_8(g, bits);
+      b = rdds_snorm_to_8(b, bits);
+   }
+   a = (a * 255u + limit / 2u) / limit;
+   return rdds_pack(r, g, b, a, supports_rgba);
+}
+
+/* XR colour is (code - 384) / 510; divisor is the 2-bit alpha or 3. */
+static INLINE unsigned rdds_xr_to_8(unsigned code, unsigned divisor)
+{
+   unsigned numerator, denominator;
+   if (code <= 384 || !divisor) return 0;
+   numerator = (code - 384) * 765u;
+   denominator = 510u * divisor;
+   if (numerator >= denominator * 255u) return 255;
+   return (numerator + denominator / 2u) / denominator;
+}
+
 /* Decode a single packed texel value through the mask description.  Used
  * to build the 8/16bpp lookup table and by the generic scalar path. */
 static INLINE uint32_t rdds_decode_one(uint32_t px,
       const rdds_rgba_masks_t *m, bool supports_rgba)
 {
-   unsigned r = rdds_scale_to_8((px >> m->rs) & m->rmax, m->rb);
-   unsigned g, b, a;
+   unsigned r, g, b, a;
+   if (m->snorm == 4)
+      return rdds_snorm_rgba((px >> m->rs) & m->rmax,
+            (px >> m->gs) & m->gmax, (px >> m->bs) & m->bmax,
+            (px >> m->as) & m->amax, 8, m->premul, !m->ab, supports_rgba);
+   if (m->snorm)
+   {
+      r = rdds_snorm_to_8((px >> m->rs) & m->rmax, m->rb);
+      g = rdds_snorm_to_8((px >> m->gs) & m->gmax, m->gb);
+      if (m->snorm == 3)
+      {
+         b = rdds_snorm_to_8((px >> m->bs) & m->bmax, m->bb);
+         a = rdds_scale_to_8((px >> m->as) & m->amax, m->ab);
+         return rdds_pack(r, g, b, a, supports_rgba);
+      }
+      b = m->snorm == 2 ? rdds_scale_to_8((px >> m->bs) & m->bmax, m->bb) : 128;
+      return rdds_pack(r, g, b, 255, supports_rgba);
+   }
+   if (m->xrbias)
+   {
+      unsigned raw_alpha = m->ab ? (px >> m->as) & m->amax : 3;
+      unsigned divisor = m->premul ? raw_alpha : 3;
+      r = rdds_xr_to_8((px >> m->rs) & m->rmax, divisor);
+      g = rdds_xr_to_8((px >> m->gs) & m->gmax, divisor);
+      b = rdds_xr_to_8((px >> m->bs) & m->bmax, divisor);
+      return rdds_pack(r, g, b, raw_alpha * 85, supports_rgba);
+   }
+   r = rdds_scale_to_8((px >> m->rs) & m->rmax, m->rb);
+   if (m->premul)
+   {
+      unsigned raw_alpha = (px >> m->as) & m->amax;
+      r = rdds_unpremul_mask((px >> m->rs) & m->rmax, m->rmax,
+            raw_alpha, m->amax);
+      g = rdds_unpremul_mask((px >> m->gs) & m->gmax, m->gmax,
+            raw_alpha, m->amax);
+      b = rdds_unpremul_mask((px >> m->bs) & m->bmax, m->bmax,
+            raw_alpha, m->amax);
+      a = rdds_scale_to_8(raw_alpha, m->ab);
+      return rdds_pack(r, g, b, a, supports_rgba);
+   }
    if (m->lum)
       g = b = r;
    else
@@ -2329,6 +3175,130 @@ static uint32_t *rdds_build_lut(const rdds_rgba_masks_t *m,
    return lut;
 }
 
+/* Clamp before division so negative signed shifts are never needed. */
+static INLINE unsigned rdds_yuv_clip(int value, unsigned shift)
+{
+   if (value <= 0) return 0;
+   if ((unsigned)value >= (255u << shift)) return 255;
+   return (unsigned)value >> shift;
+}
+
+static INLINE uint32_t rdds_yuv_pack(unsigned luma, int red, int green,
+      int blue, bool supports_rgba)
+{
+   int scaled = 298 * ((int)luma - 16) + 128;
+   return rdds_pack(rdds_yuv_clip(scaled + red, 8),
+         rdds_yuv_clip(scaled + green, 8), rdds_yuv_clip(scaled + blue, 8),
+         255, supports_rgba);
+}
+
+static INLINE uint32_t rdds_yuv16_pack(unsigned luma, int red, int green,
+      int blue, bool supports_rgba)
+{
+   int scaled = 298 * ((int)luma - 4096) + 32768;
+   return rdds_pack(rdds_yuv_clip(scaled + red, 16),
+         rdds_yuv_clip(scaled + green, 16), rdds_yuv_clip(scaled + blue, 16),
+         255, supports_rgba);
+}
+
+/* Keep fractional converted RGB until alpha restoration and final rounding. */
+static INLINE unsigned rdds_yuv_alpha_channel(int value, unsigned a,
+      unsigned amax, int premul)
+{
+   uint64_t numerator, denominator, result;
+   if (!premul) return rdds_yuv_clip(value + 32768, 16);
+   if (value <= 0 || !a) return 0;
+   numerator = (uint64_t)(unsigned)value * amax;
+   denominator = (uint64_t)a << 16;
+   result = (numerator + denominator / 2u) / denominator;
+   return result > 255u ? 255u : (unsigned)result;
+}
+
+static INLINE uint32_t rdds_yuv_alpha_pack(unsigned y, unsigned u,
+      unsigned v, unsigned a, unsigned amax, int premul, int opaque,
+      bool supports_rgba)
+{
+   int luma = 298 * ((int)y - 4096);
+   int cb = (int)u - 32768, cr = (int)v - 32768;
+   unsigned r, g, b;
+   if (opaque) a = amax;
+   r = rdds_yuv_alpha_channel(luma + 409 * cr, a, amax, premul);
+   g = rdds_yuv_alpha_channel(luma - 100 * cb - 208 * cr, a, amax, premul);
+   b = rdds_yuv_alpha_channel(luma + 516 * cb, a, amax, premul);
+   return rdds_pack(r, g, b, (a * 255u + amax / 2u) / amax, supports_rgba);
+}
+
+static void rdds_rows_yuv_alpha(const rdds_info_t *info, const uint8_t *data,
+      uint32_t *out, unsigned y0, unsigned y1, bool supports_rgba)
+{
+   unsigned x, y, w = info->width, bytes = info->rgb_bits / 8u;
+   int format = info->yuv_alpha, premul = info->premul, opaque = info->opaque;
+   size_t pitch = info->row_pitch, off = info->data_offset;
+   for (y = y0; y < y1; y++)
+   {
+      const uint8_t *p = data + off + (size_t)y * pitch;
+      uint32_t *o = out + (size_t)y * w;
+      for (x = 0; x < w; x++, p += bytes)
+      {
+         uint32_t word = rdds_rd32(p);
+         unsigned yy, u, v, a, amax;
+         if (format == 100)
+         {
+            v = (word & 255u) << 8; u = ((word >> 8) & 255u) << 8;
+            yy = ((word >> 16) & 255u) << 8; a = word >> 24; amax = 255;
+         }
+         else if (format == 101)
+         {
+            u = (word & 1023u) << 6; yy = ((word >> 10) & 1023u) << 6;
+            v = ((word >> 20) & 1023u) << 6; a = word >> 30; amax = 3;
+         }
+         else
+         {
+            uint32_t va = rdds_rd32(p + 4);
+            u = word & 65535u; yy = word >> 16;
+            v = va & 65535u; a = va >> 16; amax = 65535;
+         }
+         o[x] = rdds_yuv_alpha_pack(yy, u, v, a, amax, premul, opaque, supports_rgba);
+      }
+   }
+}
+
+static void rdds_rows_yuv_planar(const rdds_info_t *info, const uint8_t *data,
+      uint32_t *out, unsigned y0, unsigned y1, bool supports_rgba)
+{
+   unsigned x, y, w = info->width;
+   int format = info->yuv_planar;
+   size_t pitch = info->row_pitch;
+   const uint8_t *base = data + info->data_offset;
+   const uint8_t *uv = base + (size_t)info->height * pitch;
+   for (y = y0; y < y1; y++)
+   {
+      const uint8_t *p = base + (size_t)y * pitch;
+      const uint8_t *q = uv + (size_t)(y / 2u) * pitch;
+      uint32_t *o = out + (size_t)y * w;
+      if (format == 103)
+         for (x = 0; x < w; x += 2, q += 2)
+         {
+            int u = (int)q[0] - 128, v = (int)q[1] - 128;
+            int red = 409 * v, green = -100 * u - 208 * v, blue = 516 * u;
+            o[x] = rdds_yuv_pack(p[x], red, green, blue, supports_rgba);
+            o[x + 1] = rdds_yuv_pack(p[x + 1], red, green, blue, supports_rgba);
+         }
+      else
+      {
+         uint32_t mask = format == 104 ? 0xFFC0FFC0u : 0xFFFFFFFFu;
+         for (x = 0; x < w; x += 2, p += 4, q += 4)
+         {
+            uint32_t yy = rdds_rd32(p) & mask, chroma = rdds_rd32(q) & mask;
+            int u = (int)(chroma & 65535u) - 32768, v = (int)(chroma >> 16) - 32768;
+            int red = 409 * v, green = -100 * u - 208 * v, blue = 516 * u;
+            o[x] = rdds_yuv16_pack(yy & 65535u, red, green, blue, supports_rgba);
+            o[x + 1] = rdds_yuv16_pack(yy >> 16, red, green, blue, supports_rgba);
+         }
+      }
+   }
+}
+
 /* Decode pixel rows [y0, y1) of an uncompressed surface into 'out'. */
 static void rdds_rows_uncompressed(const rdds_info_t *info,
       const rdds_rgba_masks_t *m, const uint8_t *data, uint32_t *out,
@@ -2336,6 +3306,7 @@ static void rdds_rows_uncompressed(const rdds_info_t *info,
       const uint32_t *lut)
 {
    unsigned  bpp = m->bpp;
+   int       premul = m->premul;
    unsigned  rs  = m->rs, gs = m->gs, bs = m->bs, as = m->as;
    unsigned  rb  = m->rb, gb = m->gb, bb = m->bb, ab = m->ab;
    unsigned  rmax = m->rmax, gmax = m->gmax, bmax = m->bmax, amax = m->amax;
@@ -2345,7 +3316,125 @@ static void rdds_rows_uncompressed(const rdds_info_t *info,
     * cost about 20% of the uncompressed path when measured. */
    unsigned  w   = info->width;
    size_t    off = info->data_offset;
+   size_t    pitch = info->row_pitch;
    unsigned  x, y;
+
+   if (info->yuv_alpha)
+   {
+      rdds_rows_yuv_alpha(info, data, out, y0, y1, supports_rgba);
+      return;
+   }
+   if (info->yuv_planar)
+   {
+      rdds_rows_yuv_planar(info, data, out, y0, y1, supports_rgba);
+      return;
+   }
+
+   if (info->rgb_bits == 64)
+   {
+      int opaque = info->opaque;
+      int signed_rgba = (info->snorm == 4);
+      for (y = y0; y < y1; y++)
+      {
+         const uint8_t *p = data + off + (size_t)y * pitch;
+         uint32_t *o = out + (size_t)y * w;
+         for (x = 0; x < w; x++, p += 8)
+         {
+            uint32_t rg = rdds_rd32(p), ba = rdds_rd32(p + 4);
+            unsigned r = rg & 0xFFFF, g = rg >> 16, b = ba & 0xFFFF;
+            unsigned a = opaque ? 65535u : ba >> 16;
+            if (signed_rgba)
+            {
+               o[x] = rdds_snorm_rgba(r, g, b, ba >> 16, 16, premul,
+                     opaque, supports_rgba);
+               continue;
+            }
+            if (premul)
+            {
+               r = rdds_unpremul(r, a);
+               g = rdds_unpremul(g, a);
+               b = rdds_unpremul(b, a);
+            }
+            else
+            {
+               r >>= 8; g >>= 8; b >>= 8;
+            }
+            o[x] = rdds_pack(r, g, b, a >> 8, supports_rgba);
+         }
+      }
+      return;
+   }
+
+   if (info->rgb_bits == 1)
+   {
+      for (y = y0; y < y1; y++)
+      {
+         const uint8_t *p = data + off + (size_t)y * pitch;
+         uint32_t *o = out + (size_t)y * w;
+         for (x = 0; x < w; x++)
+         {
+            unsigned red = (p[x >> 3] >> (7u - (x & 7u))) & 1u;
+            o[x] = rdds_pack(red * 255u, 0, 0, 255, supports_rgba);
+         }
+      }
+      return;
+   }
+
+   if (info->yuv_pair >= 3)
+   {
+      uint32_t mask = info->yuv_pair == 3 ? 0xFFC0FFC0u : 0xFFFFFFFFu;
+      for (y = y0; y < y1; y++)
+      {
+         const uint8_t *p = data + off + (size_t)y * pitch;
+         uint32_t *o = out + (size_t)y * w;
+         for (x = 0; x < w; x += 2, p += 8)
+         {
+            uint32_t yu = rdds_rd32(p) & mask, yv = rdds_rd32(p + 4) & mask;
+            int u = (int)(yu >> 16) - 32768, v = (int)(yv >> 16) - 32768;
+            int red = 409 * v, green = -100 * u - 208 * v, blue = 516 * u;
+            o[x] = rdds_yuv16_pack(yu & 0xFFFF, red, green, blue, supports_rgba);
+            o[x + 1] = rdds_yuv16_pack(yv & 0xFFFF, red, green, blue, supports_rgba);
+         }
+      }
+      return;
+   }
+
+   if (info->yuv_pair)
+   {
+      unsigned luma = info->yuv_pair == 1 ? 0 : 1;
+      unsigned chroma = luma ^ 1u;
+      for (y = y0; y < y1; y++)
+      {
+         const uint8_t *p = data + off + (size_t)y * pitch;
+         uint32_t *o = out + (size_t)y * w;
+         for (x = 0; x < w; x += 2, p += 4)
+         {
+            int u = (int)p[chroma] - 128, v = (int)p[chroma + 2] - 128;
+            int red = 409 * v, green = -100 * u - 208 * v, blue = 516 * u;
+            o[x] = rdds_yuv_pack(p[luma], red, green, blue, supports_rgba);
+            o[x + 1] = rdds_yuv_pack(p[luma + 2], red, green, blue, supports_rgba);
+         }
+      }
+      return;
+   }
+
+   if (info->rgb_pair)
+   {
+      unsigned red = (info->rgb_pair == 1) ? 0 : 1;
+      unsigned blue = red + 2, green = red ^ 1u;
+      for (y = y0; y < y1; y++)
+      {
+         const uint8_t *p = data + off + (size_t)y * pitch;
+         uint32_t *o = out + (size_t)y * w;
+         for (x = 0; x < w; x += 2, p += 4)
+         {
+            o[x] = rdds_pack(p[red], p[green], p[blue], 255, supports_rgba);
+            o[x + 1] = rdds_pack(p[red], p[green + 2], p[blue], 255,
+                  supports_rgba);
+         }
+      }
+      return;
+   }
 
    /* Fastest path: 8/16bpp with a prebuilt packed-value table.  The row
     * loop is a single indexed load per texel - no shifts, scales or
@@ -2358,7 +3447,7 @@ static void rdds_rows_uncompressed(const rdds_info_t *info,
       {
          for (y = y0; y < y1; y++)
          {
-            const uint8_t *p = data + off + (size_t)y * w * 2u;
+            const uint8_t *p = data + off + (size_t)y * pitch;
             uint32_t      *o = out + (size_t)y * w;
             for (x = 0; x < w; x++, p += 2)
                o[x] = lut[(unsigned)p[0] | ((unsigned)p[1] << 8)];
@@ -2368,7 +3457,7 @@ static void rdds_rows_uncompressed(const rdds_info_t *info,
       {
          for (y = y0; y < y1; y++)
          {
-            const uint8_t *p = data + off + (size_t)y * w;
+            const uint8_t *p = data + off + (size_t)y * pitch;
             uint32_t      *o = out + (size_t)y * w;
             for (x = 0; x < w; x++)
                o[x] = lut[p[x]];
@@ -2389,13 +3478,13 @@ static void rdds_rows_uncompressed(const rdds_info_t *info,
 
       for (y = y0; y < y1; y++)
       {
-         const uint8_t *p  = data + off + (size_t)y * w * bpp;
+         const uint8_t *p  = data + off + (size_t)y * pitch;
          uint32_t      *o  = out + (size_t)y * w;
          for (x = 0; x < w; x++, p += bpp)
          {
             unsigned r = p[sr], g = p[sg], b = p[sb];
             unsigned a = have_a ? p[sa] : 255u;
-            o[x] = rdds_pack(r, g, b, a, supports_rgba);
+            o[x] = rdds_pack_uncompressed(r, g, b, a, supports_rgba, premul);
          }
       }
       return;
@@ -2403,7 +3492,7 @@ static void rdds_rows_uncompressed(const rdds_info_t *info,
 
    for (y = y0; y < y1; y++)
    {
-      const uint8_t *rowp = data + off + (size_t)y * w * bpp;
+      const uint8_t *rowp = data + off + (size_t)y * pitch;
       uint32_t      *o    = out + (size_t)y * w;
       for (x = 0; x < w; x++)
       {
@@ -2417,6 +3506,11 @@ static void rdds_rows_uncompressed(const rdds_info_t *info,
                                          | ((uint32_t)p[2] << 16); break;
             case 2:  px = (uint32_t)p[0] | ((uint32_t)p[1] << 8); break;
             default: px = (uint32_t)p[0]; break;
+         }
+         if (premul || m->snorm || m->xrbias)
+         {
+            o[x] = rdds_decode_one(px, m, supports_rgba);
+            continue;
          }
          r = rdds_scale_to_8((px >> rs) & rmax, rb);
          if (m->lum)
@@ -2437,46 +3531,37 @@ static void rdds_rows_uncompressed(const rdds_info_t *info,
  * if the image exceeds 1.0) and packs to the 8bpp surface.  Both are
  * sliced by block row, so the peak has to be accumulated across calls
  * in the handle rather than held in a local - pass 2 cannot start until
- * pass 1 has seen every block. */
+ * pass 1 has seen every block.
+ *
+ * Pass 1 decodes no texel: rdds_bcdec_bc6h_peak reads a block's indices
+ * and evaluates its endpoint line only at each subset's smallest and
+ * largest index in use, which gives the same peak.  Every decoded
+ * channel is a finite half (at most 65504), so the clamp the texel
+ * decode needs (rdds_sanitize) cannot change a peak that starts at 0. */
 static void rdds_rows_bc6h_scan(const rdds_info_t *info,
       const uint8_t *data, unsigned by0, unsigned by1, float *maxc)
 {
-   float     f[48];
    unsigned  blocks_x  = (info->width + 3u) >> 2;
    int       is_signed = (info->fmt == RDDS_FMT_BC6H_SF16) ? 1 : 0;
-   unsigned  bx, by, ty, tx;
+   unsigned  bx, by;
    /* Accumulate in a local and store once: 'data' is a uint8_t pointer
-    * and may alias *maxc as far as the compiler knows, so updating
-    * through the pointer reloads it across the whole inner loop.  That
-    * measured ~7% of the BC6H path. */
+    * and may alias *maxc as far as the compiler knows. */
    float     peak      = *maxc;
 
    for (by = by0; by < by1; by++)
    {
+      unsigned       py0  = by * 4u;
+      int            rows = (py0 + 4u <= info->height)
+                          ? 4 : (int)(info->height - py0);
+      const uint8_t *row  = data + info->data_offset
+                          + (size_t)by * blocks_x * 16u;
       for (bx = 0; bx < blocks_x; bx++)
       {
-         const uint8_t *src = data + info->data_offset
-                            + ((size_t)by * blocks_x + bx) * 16u;
-         rdds_bcdec_bc6h_float(src, f, 12, is_signed);
-         for (ty = 0; ty < 4; ty++)
-         {
-            unsigned py = by * 4u + ty;
-            if (py >= info->height)
-               break;
-            for (tx = 0; tx < 4; tx++)
-            {
-               unsigned px = bx * 4u + tx;
-               int      k;
-               if (px >= info->width)
-                  continue;
-               for (k = 0; k < 3; k++)
-               {
-                  float c = rdds_sanitize(f[(ty * 4 + tx) * 3 + k]);
-                  if (c > peak)
-                     peak = c;
-               }
-            }
-         }
+         unsigned px0  = bx * 4u;
+         int      cols = (px0 + 4u <= info->width)
+                       ? 4 : (int)(info->width - px0);
+         rdds_bcdec_bc6h_peak(row + (size_t)bx * 16u, is_signed,
+               cols, rows, &peak);
       }
    }
 
@@ -2538,13 +3623,17 @@ static size_t rdds_payload_needed(const rdds_info_t *info)
    unsigned blocks_x, blocks_y, block_size;
 
    if (info->fmt == RDDS_FMT_RGBA)
-      return (size_t)info->width * (size_t)info->height
-           * (size_t)(info->rgb_bits >> 3);
+   {
+      size_t rows = info->height;
+      if (info->yuv_planar) rows += info->height / 2u;
+      return (rows - 1u) * info->row_pitch + rdds_row_bytes(info);
+   }
 
    blocks_x   = (info->width  + 3u) >> 2;
    blocks_y   = (info->height + 3u) >> 2;
    block_size = (info->fmt == RDDS_FMT_BC1
-              || info->fmt == RDDS_FMT_BC4) ? 8u : 16u;
+              || info->fmt == RDDS_FMT_BC4
+              || info->fmt == RDDS_FMT_BC4S) ? 8u : 16u;
    return (size_t)blocks_x * (size_t)blocks_y * (size_t)block_size;
 }
 
@@ -2597,11 +3686,13 @@ static bool rdds_begin(rdds_t *rdds, size_t size, bool supports_rgba)
       rdds_masks_init(info, &rdds->m);
       rdds->rows_total = info->height;
       texels_per_row   = (size_t)info->width;
-      /* 8/16bpp: a build-once packed-value table turns the row loop into
-       * a single load per texel.  Skip it for the 24/32bpp shuffle path
+      /* Mask-described 8/16bpp: a packed-value table turns the row loop into
+       * a single load per texel. Skip R1, floats, pairs and wider pixels
        * (a 32-bit table would be 16 GiB) and tolerate OOM by falling
        * back to the scalar decode. */
-      if (rdds->m.bpp <= 2)
+      if (rdds->m.bpp && rdds->m.bpp <= 2 && !info->rgb_pair
+            && !info->yuv_pair && !info->yuv_planar
+            && !info->float_bits)
          rdds->lut = rdds_build_lut(&rdds->m, supports_rgba);
    }
    else
@@ -2623,7 +3714,7 @@ static bool rdds_begin(rdds_t *rdds, size_t size, bool supports_rgba)
    rdds->maxc       = 0.0f;
    rdds->inv_white2 = 0.0f;
    rdds->hdr        = 0;
-   rdds->phase      = is_bc6h ? RDDS_PHASE_SCAN : RDDS_PHASE_ROWS;
+   rdds->phase      = (is_bc6h || info->float_bits) ? RDDS_PHASE_SCAN : RDDS_PHASE_ROWS;
    return true;
 }
 
@@ -2662,8 +3753,12 @@ int rdds_process_image(rdds_t *rdds, void **buf_data,
 
    if (rdds->phase == RDDS_PHASE_SCAN)
    {
-      rdds_rows_bc6h_scan(&rdds->info, rdds->buff_data,
-            rdds->cursor, end, &rdds->maxc);
+      if (rdds->info.float_bits)
+         rdds_rows_float_scan(&rdds->info, rdds->buff_data,
+               rdds->cursor, end, &rdds->maxc);
+      else
+         rdds_rows_bc6h_scan(&rdds->info, rdds->buff_data,
+               rdds->cursor, end, &rdds->maxc);
       rdds->cursor = end;
       if (rdds->cursor >= rdds->rows_total)
       {
@@ -2679,9 +3774,14 @@ int rdds_process_image(rdds_t *rdds, void **buf_data,
    switch (rdds->info.fmt)
    {
       case RDDS_FMT_RGBA:
-         rdds_rows_uncompressed(&rdds->info, &rdds->m, rdds->buff_data,
-               rdds->output_image, rdds->cursor, end,
-               rdds->swap_rb ? true : false, rdds->lut);
+         if (rdds->info.float_bits)
+            rdds_rows_float_pack(&rdds->info, rdds->buff_data,
+                  rdds->output_image, rdds->cursor, end, rdds->hdr,
+                  rdds->inv_white2, rdds->swap_rb ? true : false);
+         else
+            rdds_rows_uncompressed(&rdds->info, &rdds->m, rdds->buff_data,
+                  rdds->output_image, rdds->cursor, end,
+                  rdds->swap_rb ? true : false, rdds->lut);
          break;
       case RDDS_FMT_BC6H_UF16:
       case RDDS_FMT_BC6H_SF16:
@@ -2711,10 +3811,9 @@ int rdds_process_image(rdds_t *rdds, void **buf_data,
 }
 
 /* Report the BCn mip layout for direct GPU upload without decoding.
- * Only BC1/BC2/BC3/BC7 (which the GPU samples the same way the CPU path
- * produces them) are offered; DXT2/DXT4 (premultiplied), BC4/BC5 (channel
- * swizzle), BC6H (HDR tone-map) and uncompressed DDS return false and go
- * through the normal decode-to-RGBA8 path. */
+ * BC1/BC2/BC3/BC4/BC5/BC7 match the CPU path. DXT2/DXT4 (premultiplied),
+ * BC4S/BC5S (signed channels), BC6H (HDR tone-map) and uncompressed DDS
+ * use the normal decode-to-RGBA8 path. */
 bool rdds_get_gpu_layout(rdds_t *rdds, size_t len, struct image_gpu_layout *out)
 {
    rdds_info_t info;
@@ -2734,6 +3833,11 @@ bool rdds_get_gpu_layout(rdds_t *rdds, size_t len, struct image_gpu_layout *out)
       case RDDS_FMT_BC1: gfmt = TEXTURE_GPU_FORMAT_BC1; block_size = 8;  break;
       case RDDS_FMT_BC2: gfmt = TEXTURE_GPU_FORMAT_BC2; block_size = 16; break;
       case RDDS_FMT_BC3: gfmt = TEXTURE_GPU_FORMAT_BC3; block_size = 16; break;
+      /* Sampled as (R,0,0,1) / (R,G,0,1), which is what the CPU decode
+       * shows.  BC4S/BC5S stay on the CPU: a SNORM texture samples
+       * -1..1, not the value + 128 the decoder shows. */
+      case RDDS_FMT_BC4: gfmt = TEXTURE_GPU_FORMAT_BC4; block_size = 8;  break;
+      case RDDS_FMT_BC5: gfmt = TEXTURE_GPU_FORMAT_BC5; block_size = 16; break;
       case RDDS_FMT_BC7: gfmt = TEXTURE_GPU_FORMAT_BC7; block_size = 16; break;
       default:
          return false;

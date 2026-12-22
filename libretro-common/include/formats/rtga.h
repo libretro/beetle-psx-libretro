@@ -54,6 +54,9 @@ void rtga_set_avail(rtga_t *rtga, size_t avail);
 
 /** True when the last rtga_process_image() stopped at the frontier
  * set by rtga_set_avail() rather than finishing. */
+/* Discard bytes before the result except the borrowed palette [lo, hi). */
+size_t rtga_consumed(const rtga_t *tga, size_t *lo, size_t *hi);
+
 bool rtga_need_more(rtga_t *rtga);
 
 int rtga_process_image(rtga_t *rtga, void **buf,
@@ -70,11 +73,15 @@ bool rtga_set_buf_ptr(rtga_t *rtga, void *data);
  *   row   where row y's width * 4 bytes are to be written: 4-byte
  *         aligned memory of the caller's, or NULL for rtga's own row
  *         (NULL: always rtga's)
- *   done  row y is written, at px - where row() said, or rtga's own
- *         row, valid until the next row is begun (NULL: not told)
+ *   done  row y is written, at px - where row() said, or else rtga's
+ *         own row or, when the file already holds the row as asked
+ *         for, the file's bytes; valid until the next row is begun
+ *         (NULL: not told)
  *
  * Each row is asked for once and told done once, in the file's order:
- * bottom to top for a TGA stored bottom-up.  y counts from the top.
+ * bottom to top for a TGA stored bottom-up, by passes for legacy
+ * interleaved images. y counts from the top.
+ * Pixels within each output row always run from left to right.
  * Pixels are BGRA, or RGBA with @rgba, in byte order.  A file that
  * ends early is finished as rtga_process_image() finishes it. */
 struct rtga_rows
@@ -100,6 +107,19 @@ struct rtga_rows
 bool rtga_decode_rows(rtga_t *rtga, const uint8_t *data, size_t len,
       bool rgba, const struct rtga_rows *rows,
       unsigned *width, unsigned *height);
+
+/**
+ * rtga_set_rows:
+ * @rows : where the rows go, or NULL
+ *
+ * Before the first rtga_process_image() of an image: the decode, in
+ * its slices and against rtga_set_avail()'s frontier as ever, hands
+ * its rows to @rows as rtga_decode_rows() does, and the
+ * IMAGE_PROCESS_END that finishes it gives no image (*buf NULL).
+ * Should @rows->size decline the image, the image is made as without
+ * this call.  For that one image; @rows stays the caller's until then.
+ */
+void rtga_set_rows(rtga_t *rtga, const struct rtga_rows *rows);
 
 void rtga_free(rtga_t *rtga);
 

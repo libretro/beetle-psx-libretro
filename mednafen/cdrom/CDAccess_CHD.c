@@ -398,13 +398,17 @@ static bool CDAccess_CHD_ReadHunk(struct CDAccess_CHD *self,
    {
       uint32_t lvl;
 
-      for (lvl = 0; lvl < self->chain_len; lvl++)
-         if (rchd_read_pending(self->chain[lvl].chd, &rq, 1))
+      /* Deepest first: an image waiting on its parent now reports the
+       * parent's request as its own (source RCHD_SOURCE_PARENT) and a
+       * request is reported once, so the image asked first has to be the
+       * one whose file is read. */
+      for (lvl = self->chain_len; lvl > 0; lvl--)
+         if (rchd_read_pending(self->chain[lvl - 1].chd, &rq, 1))
             break;
 
-      if (lvl == self->chain_len)
+      if (lvl == 0)
          err = RCHD_ERROR_STATE;
-      else if (!chd_src_supply(&self->chain[lvl], &rq, self->io_buf, true))
+      else if (!chd_src_supply(&self->chain[lvl - 1], &rq, self->io_buf, true))
          err = RCHD_ERROR_DATA;
       else
          err = RCHD_OK;

@@ -277,13 +277,14 @@ static uint8_t *data_transfer_pool_take(size_t pg, size_t *slot_len)
 }
 
 /* Re-arm and keep, or decline and let the caller release. */
-static bool data_transfer_pool_give(uint8_t *m, size_t slot)
+static bool data_transfer_pool_give(uint8_t *m, size_t slot, size_t committed)
 {
    if (dt_pool_n >= DT_POOL_SLOTS)
       return false;
    if (dt_pool_n > 0 && dt_pool_slot != slot)
       return false;                /* different page size: not ours */
-   if (!memrearm(m, slot))
+   /* The untouched suffix is still inaccessible from checkout. */
+   if (committed && !memrearm(m, committed))
       return false;
    dt_pool_slot          = slot;
    dt_pool[dt_pool_n++]  = m;
@@ -326,11 +327,13 @@ struct data_transfer
    /* window mode (open_window): cyclic streaming state */
    uint8_t pooled;   /* map came from the slot pool                  */
    uint8_t window;   /* this dt is a cyclic window                   */
+   uint8_t window_punched; /* a punch may leave holes inside the frontier */
+   size_t  readable_head; /* contiguous head before the first punched page */
    size_t  keep;     /* head bytes always resident                   */
    size_t  wlo, whi; /* the moving window [wlo, whi)                 */
    size_t  wtell;    /* last consumer position seen by feed()        */
    data_transfer_source_read_t src_cb; /* producer-backed transfer   */
-   void   *src_ud;
+   const uint8_t *borrowed; /* read-only view, inline or owned by read_ud */
    size_t  pin_lo, pin_hi; /* one borrowed coded packet, page aligned */
    size_t  wfreed;   /* page-aligned decommit frontier: everything in
                         [keep-page-ceil, wfreed) is released.  Kept
@@ -511,7 +514,7 @@ data_transfer_t *data_transfer_open_source(size_t len,
       return NULL;
    dt->len       = len;
    dt->src_cb    = read_cb;
-   dt->src_ud    = ud;
+   dt->read_ud   = ud;
    dt->committed = len;   /* the exact buffer exists in full: the
                            * fill's commit step must be a no-op */
    /* exact plain buffer: no reservation, adoptable via free() */
@@ -520,6 +523,70 @@ data_transfer_t *data_transfer_open_source(size_t len,
       free(dt);
       return NULL;
    }
+   return dt;
+}
+
+data_transfer_t *data_transfer_from_owned_buffer(uint8_t *data, size_t len)
+{
+   data_transfer_t *dt;
+   if (!data || !len || !(dt = (data_transfer_t*)calloc(1, sizeof(*dt))))
+      return NULL;
+   dt->map = data;
+   dt->len = dt->committed = dt->avail = len;
+   dt->done = 1;
+   return dt;
+}
+
+data_transfer_t *data_transfer_from_view(const uint8_t *data, size_t len,
+      void *owner, data_transfer_release_t release)
+{
+   data_transfer_t *dt;
+   if (!data || !len || !release
+         || !(dt = (data_transfer_t*)calloc(1, sizeof(*dt))))
+      return NULL;
+   dt->borrowed = data;
+   dt->read_ud  = owner;
+   dt->release  = release;
+   dt->len = dt->avail = len;
+   dt->done = 1;
+   return dt;
+}
+
+data_transfer_t *data_transfer_window_from_view(const uint8_t *data, size_t len,
+      void *owner, data_transfer_release_t release)
+{
+   data_transfer_t *dt = data_transfer_from_view(data, len, owner, release);
+   if (dt)
+   {
+      /* As for a window without a reservation, nothing needs filling
+       * or decommitting. Keep map NULL: only the owner frees the bytes. */
+      dt->window = 1;
+      dt->readable_head = dt->keep = dt->whi = len;
+   }
+   return dt;
+}
+
+data_transfer_t *data_transfer_read_window(size_t len,
+      data_transfer_source_read_t read_cb, void *ud)
+{
+   data_transfer_t *dt;
+   uint8_t *bytes;
+   if (!len || !read_cb || len > SIZE_MAX - sizeof(*dt)
+         || (uint64_t)len > INT64_MAX
+         || !(dt = (data_transfer_t*)malloc(sizeof(*dt) + len)))
+      return NULL;
+   bytes = (uint8_t*)(dt + 1);
+   if (read_cb(ud, bytes, len) != (int64_t)len)
+   {
+      free(dt);
+      return NULL;
+   }
+   /* A complete read-only view into our own allocation. Nothing to
+    * detach, decommit or release separately. */
+   memset(dt, 0, sizeof(*dt));
+   dt->borrowed = bytes;
+   dt->len = dt->avail = dt->readable_head = dt->keep = dt->whi = len;
+   dt->done = dt->window = 1;
    return dt;
 }
 
@@ -541,19 +608,23 @@ static data_transfer_t *data_transfer_start_window(data_transfer_t *dt, size_t k
    if (!dt)
       return NULL;
    dt->window = 1;
-   if (keep > dt->len)
-      keep = dt->len;
-   dt->keep   = keep;
-   dt->wlo    = keep;
-   dt->whi    = keep;
-   dt->wfreed = dt->page
-         ? ((keep + dt->page - 1) & ~(dt->page - 1)) : keep;
-   /* the head is resident from the start */
-   if (!data_transfer_wcommit(dt, 0, keep)
-         || !data_transfer_read_at(dt, 0, dt->map, keep))
+   if (keep)
    {
-      data_transfer_free(dt);
-      return NULL;
+      if (keep > dt->len)
+         keep = dt->len;
+      dt->readable_head = keep;
+      dt->keep   = keep;
+      dt->wlo    = keep;
+      dt->whi    = keep;
+      dt->wfreed = dt->page
+            ? ((keep + dt->page - 1) & ~(dt->page - 1)) : keep;
+      /* the head is resident from the start */
+      if (!data_transfer_wcommit(dt, 0, keep)
+            || !data_transfer_read_at(dt, 0, dt->map, keep))
+      {
+         data_transfer_free(dt);
+         return NULL;
+      }
    }
    if (!dt->map_len)
    {
@@ -562,6 +633,8 @@ static data_transfer_t *data_transfer_start_window(data_transfer_t *dt, size_t k
        * calls become no-ops and the file is simply resident.  The
        * fill is invoked directly because dt->window is already set
        * and the public iterate() declines windows. */
+      /* The initial read already filled [0, keep). Resume there. */
+      dt->avail = keep;
       data_transfer_prefix_iterate(dt, 0, NULL, NULL);
       if (!data_transfer_complete(dt))
       {
@@ -666,7 +739,7 @@ const uint8_t *data_transfer_window_base(data_transfer_t *dt, size_t *len)
    }
    if (len)
       *len = dt->len;
-   return dt->map;
+   return dt->borrowed ? dt->borrowed : dt->map;
 }
 
 bool data_transfer_window_extend(data_transfer_t *dt, size_t hi)
@@ -705,6 +778,13 @@ bool data_transfer_window_ensure(data_transfer_t *dt, size_t lo,
       return false;
    if (hi > dt->len)
       hi = dt->len;
+   /* The permanent head stays readable up to its first punched page. */
+   if (lo < dt->readable_head)
+      lo = dt->readable_head;
+   /* The sequential reader already filled this prefix. A punch can
+    * leave holes inside the window, so only reuse an intact frontier. */
+   if (!dt->window_punched && lo >= dt->wlo && lo < dt->whi)
+      lo = dt->whi;
    if (lo >= hi)
       return true;
    if (!dt->map_len)
@@ -732,6 +812,7 @@ void data_transfer_window_rebase(data_transfer_t *dt, size_t pos)
    p = (pos / dt->page) * dt->page;
    if (p <= dt->whi)
       return;                    /* frontier already covers it */
+   dt->window_punched = 0;
    dt->wlo    = p;
    dt->whi    = p;
    dt->wfreed = p;
@@ -745,6 +826,7 @@ void data_transfer_window_skip(data_transfer_t *dt, size_t pos)
    if (pos > dt->len) pos = dt->len;
    if (pos <= dt->whi) return;
    data_transfer_wdecommit_to(dt, pos);
+   dt->window_punched = 0;
    dt->wlo = dt->whi = pos;
 }
 
@@ -757,6 +839,8 @@ void data_transfer_window_advance(data_transfer_t *dt, size_t lo)
    if (lo <= dt->wlo)
       return;
    data_transfer_wdecommit_to(dt, lo);
+   if (lo == dt->whi)
+      dt->window_punched = 0;
    dt->wlo = lo;
 }
 
@@ -769,6 +853,8 @@ void data_transfer_window_rewind(data_transfer_t *dt)
     * frontier at the head boundary for the next lap */
    data_transfer_wdecommit_to(dt,
          (dt->whi + dt->page - 1) & ~(dt->page - 1));
+   /* The new window starts empty. Extending it refills any old holes. */
+   dt->window_punched = 0;
    dt->wtell  = 0;
    dt->wlo    = dt->keep;
    dt->whi    = dt->keep;
@@ -785,20 +871,21 @@ bool data_transfer_window_grow_keep(data_transfer_t *dt, size_t keep)
       return true;
    if (dt->map_len)
    {
-      /* commit and read the extension; pages already inside the
-       * window are re-read harmlessly */
-      if (!data_transfer_wcommit(dt, dt->keep, keep))
-      {
-         data_transfer_wfail(dt);
-         return false;
-      }
-      if (!data_transfer_read_at(dt, dt->keep, dt->map + dt->keep,
-            keep - dt->keep))
+      size_t start = dt->keep;
+      /* An adjacent, uninterrupted window is already filled. After
+       * a punch the frontier alone cannot distinguish holes. */
+      if (!dt->window_punched && dt->wlo == start && dt->whi > start)
+         start = dt->whi < keep ? dt->whi : keep;
+      if (start < keep && (!data_transfer_wcommit(dt, start, keep)
+               || !data_transfer_read_at(dt, start, dt->map + start,
+                  keep - start)))
       {
          data_transfer_wfail(dt);
          return false;
       }
    }
+   if (dt->readable_head == dt->keep)
+      dt->readable_head = keep;
    dt->keep = keep;
    if (dt->pin_lo < dt->pin_hi)
    {
@@ -808,8 +895,11 @@ bool data_transfer_window_grow_keep(data_transfer_t *dt, size_t keep)
    }
    if (dt->wlo < keep)
       dt->wlo = keep;
-   if (dt->whi < keep)
+   if (dt->whi <= keep)
+   {
       dt->whi = keep;
+      dt->window_punched = 0;
+   }
    if (dt->wfreed < ((keep + dt->page - 1) & ~(dt->page - 1)))
       dt->wfreed = (keep + dt->page - 1) & ~(dt->page - 1);
    return true;
@@ -818,16 +908,34 @@ bool data_transfer_window_grow_keep(data_transfer_t *dt, size_t keep)
 bool data_transfer_window_peek(data_transfer_t *dt, size_t off,
       void *dst, size_t n)
 {
+   size_t readable;
    /* off + n is computed as a subtraction: the sum can wrap, and a
     * wrapped sum reads as comfortably in range. */
    if (!dt || !dt->window || dt->failed
          || off > dt->len || n > dt->len - off)
       return false;
-   if (!dt->map_len)
-   {
-      /* fallback: whole file resident - copy out */
-      memcpy(dst, dt->map + off, n);
+   if (!n)
       return true;
+   if (!dst)
+      return false;
+   /* A complete file or the unpunched head is always readable. Extend
+    * that span only when the request starts in the filled window or
+    * the window meets the head without a gap. */
+   readable = dt->map_len ? dt->readable_head : dt->len;
+   if (off + n > readable && !dt->window_punched && dt->whi > readable
+         && (off >= dt->wlo || readable >= dt->wlo))
+      readable = dt->whi;
+   if (off < readable)
+   {
+      size_t prefix = readable - off;
+      if (prefix > n)
+         prefix = n;
+      memcpy(dst, (dt->borrowed ? dt->borrowed : dt->map) + off, prefix);
+      if (prefix == n)
+         return true;
+      dst = (uint8_t*)dst + prefix;
+      off += prefix;
+      n -= prefix;
    }
    return data_transfer_read_at(dt, off, (uint8_t*)dst, n) != 0;
 }
@@ -853,6 +961,12 @@ void data_transfer_window_punch(data_transfer_t *dt, size_t from,
    t = (to / dt->page) * dt->page;
    if (t <= f)
       return;
+   /* Only a hole in the filled window can invalidate bytes used
+    * for head growth. Future extensions fill from whi onwards. */
+   if (t > dt->wlo && f < dt->whi)
+      dt->window_punched = 1;
+   if (f < dt->readable_head)
+      dt->readable_head = f;
 #ifdef DT_STRICT
    memdecommit(dt->map + f, t - f, true);
 #else
@@ -1126,6 +1240,25 @@ static size_t data_transfer_prefix_iterate(data_transfer_t *dt,
       /* A caller out of time must not seek across an inert range
        * either. With no inert ranges this is the ordinary read hook. */
       if (cb && !cb(ud, dt->avail, dt->len)) break;
+      /* A source owns its entire destination. It needs no commit
+       * checks or inert range lookup. A chunked decoder can exceed
+       * the hint, but must fit in the remaining room. */
+      if (dt->src_cb)
+      {
+         size_t room = dt->len - dt->avail;
+         int64_t r   = dt->src_cb(dt->read_ud, dt->map + dt->avail,
+               room < chunk ? room : chunk);
+         if (r <= 0 || (uint64_t)r > room)
+         {
+            dt->done = dt->failed = 1;
+            break;
+         }
+         dt->avail += (size_t)r;
+         spent     += (size_t)r;
+         if (max_bytes && spent >= max_bytes)
+            break;
+         continue;
+      }
       if (dt->inert_count)
       {
          size_t lo = 0, hi = dt->inert_count;
@@ -1166,41 +1299,6 @@ static size_t data_transfer_prefix_iterate(data_transfer_t *dt,
       {
          dt->capped = 1;   /* commit refused: treat as the ceiling */
          break;
-      }
-      if (dt->src_cb)
-      {
-         /* producer: n is a pacing hint; production up to the room
-          * remaining is legitimate (chunk-granular decoders) */
-         int64_t r = dt->src_cb(dt->src_ud, dt->map + dt->avail,
-               chunk);
-         if (r < 0)
-         {
-            dt->done   = 1;
-            dt->failed = 1;
-            break;
-         }
-         got = (size_t)r;
-         if (got > dt->len - dt->avail)
-         {
-            /* produced past the declared end: broken producer */
-            dt->done   = 1;
-            dt->failed = 1;
-            break;
-         }
-         dt->avail += got;
-         spent += got;
-         if (got == 0)
-         {
-            if (dt->avail < dt->len)
-            {
-               dt->done   = 1;
-               dt->failed = 1;   /* ended short: frozen honestly */
-            }
-            break;
-         }
-         if (max_bytes && spent >= max_bytes)
-            break;
-         continue;
       }
       {
          int64_t r = dt->read_at(dt->read_ud, dt->avail,
@@ -1303,10 +1401,10 @@ void data_transfer_discard(data_transfer_t *dt, size_t up_to)
 bool data_transfer_refill(data_transfer_t *dt, size_t from)
 {
    size_t lo, end, at, i;
-   if (!dt)
+   if (!dt || dt->failed)
       return false;
    if (!dt->read_at || !dt->map_len || dt->window || from >= dt->low)
-      return !dt->failed;         /* nothing was released there */
+      return true;                /* nothing was released there */
    lo  = (from / dt->page) * dt->page;
    end = dt->low;
    if (end > dt->avail)
@@ -1383,7 +1481,7 @@ const uint8_t *data_transfer_ptr(data_transfer_t *dt, size_t *len)
    }
    if (len)
       *len = dt->len;
-   return dt->map;
+   return dt->borrowed ? dt->borrowed : dt->map;
 }
 
 size_t data_transfer_avail(data_transfer_t *dt)
@@ -1419,7 +1517,12 @@ void data_transfer_free(data_transfer_t *dt)
       {
 #if !defined(DT_NO_POOL)
          if (!dt->pooled
-               || !data_transfer_pool_give(dt->map, dt->map_len))
+#ifdef _WIN32
+               /* VirtualProtect cannot rearm a range containing pages
+                * released with MEM_DECOMMIT. Release this slot directly. */
+               || dt->low
+#endif
+               || !data_transfer_pool_give(dt->map, dt->map_len, dt->committed))
 #endif
             memrelease(dt->map, dt->map_len);
       }

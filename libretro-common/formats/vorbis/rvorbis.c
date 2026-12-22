@@ -1,8 +1,9 @@
 /* rvorbis - Ogg Vorbis decoder (stb_vorbis-derived), memory-resident.
  *
- * Two interfaces in <formats/rvorbis.h> share the decode core.  The
- * pull interface opens a whole file from memory, queries the stream
- * info, pulls interleaved frames and seeks by sample.  The stream
+ * Whole-file, streaming and packet interfaces in <formats/rvorbis.h>
+ * share the decode core. The pull interface opens a whole file from
+ * memory, queries its info, pulls interleaved frames and seeks by sample.
+ * The stream
  * interface (rvorbis_stream_*) decodes from a sliding window instead:
  * the caller presents what bytes it has, rvorbis_stream_process
  * consumes from the front and reports how much, and NEED_IN asks for
@@ -28,7 +29,7 @@
  *                 overlap-add in vorbis_finish_frame.
  *
  * What it implements: Ogg-encapsulated Vorbis I, all residue types and
- * floor type 1, sample-accurate seeking, and interleaved f32 output.
+ * floor type 1, sample-accurate seeking, and interleaved s16/f32 output.
  *
  * Chained Ogg streams - several complete logical bitstreams one after
  * another - play through, link after link, on the streaming interface
@@ -46,16 +47,17 @@
  * such streams are refused with a dedicated error), chained streams on
  * the whole-file interface (rvorbis_open_memory decodes the first link,
  * and its length and seeks answer for that link alone), multiplexed Ogg
- * streams (the first logical stream is decoded), raw unencapsulated
- * Vorbis packets, file/callback I/O (memory only), and encoding.
+ * streams (the first logical stream is decoded), file/callback I/O
+ * (memory only), and encoding. Raw container-delimited packets decode
+ * through rvorbis_open_packets and the packet API.
  */
 /* Two complete pipelines, selected at runtime by which read the mixer
  * calls: rvorbis_get_samples_float_interleaved drives the float
  * pipeline (float MDCT and windowing, SIMD where available, native
  * float out), and rvorbis_get_samples_s16_interleaved drives the s16
  * pipeline (Q28 fixed-point inverse MDCT and windowing straight to the
- * s16 quantisation at the interleave copy).  Uniform Q28 samples with
- * Q27 coefficients: measured maxima across the corpus (including
+ * s16 quantisation at the interleave copy). Uniform Q28 samples with
+ * Q31 coefficients: measured maxima across the corpus (including
  * full-scale square waves) stay below 1.7 at every point of the MDCT,
  * so the +-8 range of Q28 leaves ample headroom with no inter-stage
  * rescaling. */
@@ -180,9 +182,12 @@ enum RVorbisError
 
 #include <retro_inline.h>
 
-#if defined(__clang__) || (defined(__GNUC__) && __GNUC__ >= 5)
+#if defined(__has_attribute)
+#if __has_attribute(no_sanitize)
 #define RVQ_WRAPS __attribute__((no_sanitize("signed-integer-overflow")))
-#else
+#endif
+#endif
+#ifndef RVQ_WRAPS
 #define RVQ_WRAPS
 #endif
 
@@ -291,8 +296,8 @@ typedef struct
    uint16_t coupling_steps;
    MappingChannel *chan;
    uint8_t  submaps;
-   uint8_t  submap_floor[15];   /* varies */
-   uint8_t  submap_residue[15]; /* varies */
+   uint8_t  submap_floor[16];   /* varies */
+   uint8_t  submap_residue[16]; /* varies */
 } Mapping;
 
 typedef struct
@@ -375,6 +380,9 @@ struct rvorbis
    float *channel_buffers[RVORBIS_MAX_CHANNELS];
    float *outputs        [RVORBIS_MAX_CHANNELS];
 
+   /* Two blocks per channel: a packet decodes into the half the last
+    * one's saved tail is not in, so that tail is overlapped in place. */
+   float *channel_store  [RVORBIS_MAX_CHANNELS];
    float *previous_window[RVORBIS_MAX_CHANNELS];
    int previous_length;
 
@@ -471,9 +479,17 @@ static void *make_block_array(void *mem, int count, int size)
    return p;
 }
 
+/* Blocks carved from a caller's buffer hold pointers and 64-bit
+ * fields, so each starts on an 8-byte boundary (the buffer itself is
+ * taken to be malloc-aligned).  Its length rounds down, never up:
+ * temp memory is carved from the end, and rounding up would put the
+ * first temp block past what the caller gave. */
+#define RVORBIS_ALIGN(n)      (((n) + 7) & ~7)
+#define RVORBIS_ALIGN_DOWN(n) ((n) & ~7)
+
 static void *setup_malloc(vorb *f, int sz)
 {
-   sz = (sz+3) & ~3;
+   sz = RVORBIS_ALIGN(sz);
    f->setup_memory_required += sz;
    if (f->alloc.alloc_buffer)
    {
@@ -493,7 +509,7 @@ static void setup_free(vorb *f, void *p)
 
 static void *setup_temp_malloc(vorb *f, int sz)
 {
-   sz = (sz+3) & ~3;
+   sz = RVORBIS_ALIGN(sz);
    if (f->alloc.alloc_buffer)
    {
       if (f->temp_offset - sz < f->setup_offset)
@@ -508,7 +524,7 @@ static void setup_temp_free(vorb *f, void *p, int sz)
 {
    if (f->alloc.alloc_buffer)
    {
-      f->temp_offset += (sz+3)&~3;
+      f->temp_offset += RVORBIS_ALIGN(sz);
       return;
    }
    free(p);
@@ -4056,6 +4072,13 @@ static int vorbis_decode_packet_rest(vorb *f, int *len, Mode *m, int left_start,
    int *zero_channel        = f->zero_channel;
    int *really_zero_channel = f->really_zero_channel;
 
+   for (i=0; i < f->channels; ++i)
+   {
+      float *half = f->channel_store[i] + f->blocksize_1;
+      f->channel_buffers[i] = (f->previous_window[i] < half)
+         ? half : f->channel_store[i];
+   }
+
 /* WINDOWING */
 
    n = f->blocksize[m->blockflag];
@@ -4452,22 +4475,10 @@ static int vorbis_finish_frame(rvorbis *f, int len, int left, int right)
    /* last half of this data becomes previous window */
    f->previous_length = len - right;
 
-   /* @OPTIMIZE: could avoid this copy by double-buffering the
-    * output (flipping previous_window with channel_buffers), but
-    * then previous_window would have to be 2x as large, and
-    * channel_buffers couldn't be temp mem (although they're NOT
-    * currently temp mem, they could be (unless we want to level
-    * performance by spreading out the computation)) */
-   /* channel_buffers and previous_window are distinct allocations, so
-    * the save is a straight copy.  A truncated short frame can have
-    * len < right (the scalar loop simply ran zero times); guard so the
-    * size below cannot go negative. */
-   if (len > right)
-   {
-      for (i=0; i < f->channels; ++i)
-         memcpy(f->previous_window[i], f->channel_buffers[i] + right,
-               (size_t)(len - right) * sizeof(float));
-   }
+   /* The tail stays where it was decoded; the next packet decodes
+    * into the other half of the channel's store. */
+   for (i=0; i < f->channels; ++i)
+      f->previous_window[i] = f->channel_buffers[i] + right;
 
    /* There was no previous packet, so this data isn't valid...
     * this isn't entirely true, only the would-have-overlapped data
@@ -5018,6 +5029,8 @@ skip:;
          return error(f, RVORBIS_invalid_setup);
       r->classifications = get_bits(f,6)+1;
       r->classbook = get_bits(f,8);
+      if (r->classbook >= f->codebook_count)
+         return error(f, RVORBIS_invalid_setup);
       for (j=0; j < r->classifications; ++j) {
          uint8_t high_bits=0;
          uint8_t low_bits=get_bits(f,3);
@@ -5123,8 +5136,11 @@ skip:;
    f->previous_length = 0;
 
    for (i=0; i < f->channels; ++i) {
-      f->channel_buffers[i] = (float *) setup_malloc(f, sizeof(float) * f->blocksize_1);
-      f->previous_window[i] = (float *) setup_malloc(f, sizeof(float) * f->blocksize_1/2);
+      f->channel_store[i]   = (float *) setup_malloc(f, sizeof(float) * f->blocksize_1 * 2);
+      if (!f->channel_store[i])
+         return error(f, RVORBIS_outofmem);
+      f->channel_buffers[i] = f->channel_store[i];
+      f->previous_window[i] = f->channel_store[i] + f->blocksize_1;
       f->finalY[i]          = (int16_t *) setup_malloc(f, sizeof(int16_t) * longest_floorlist);
    }
 
@@ -5159,7 +5175,7 @@ skip:;
    if (f->alloc.alloc_buffer) {
       assert(f->temp_offset == f->alloc.alloc_buffer_length_in_bytes);
       /* check if there's enough temp memory so we don't error later */
-      if (f->setup_offset + sizeof(*f) + f->temp_memory_required > (unsigned) f->temp_offset)
+      if (f->setup_offset + f->temp_memory_required > (unsigned) f->temp_offset)
          return error(f, RVORBIS_outofmem);
    }
 
@@ -5208,8 +5224,7 @@ static void vorbis_deinit(rvorbis *p)
       if (nch > RVORBIS_MAX_CHANNELS)
          nch = RVORBIS_MAX_CHANNELS;   /* channels may exceed the array */
       for (i=0; i < nch; ++i) {         /* bound on a rejected header    */
-         setup_free(p, p->channel_buffers[i]);
-         setup_free(p, p->previous_window[i]);
+         setup_free(p, p->channel_store[i]);
          setup_free(p, p->finalY[i]);
       }
    }
@@ -5241,7 +5256,7 @@ static void vorbis_init(rvorbis *p, rvorbis_alloc *z)
    if (z)
    {
       p->alloc = *z;
-      p->alloc.alloc_buffer_length_in_bytes = (p->alloc.alloc_buffer_length_in_bytes+3) & ~3;
+      p->alloc.alloc_buffer_length_in_bytes = RVORBIS_ALIGN_DOWN(p->alloc.alloc_buffer_length_in_bytes);
       p->temp_offset = p->alloc.alloc_buffer_length_in_bytes;
    }
    p->eof            = 0;
@@ -5269,10 +5284,27 @@ int rvorbis_get_error(rvorbis *f)
    return e;
 }
 
-static rvorbis * vorbis_alloc(rvorbis *f)
+/* The decoder is set up where it will live, never as a stack
+ * temporary: the struct is over 2 KiB, and an 8 KiB PSP or GX thread
+ * stack cannot spare that.  With a caller's buffer it takes the
+ * buffer's first bytes, as setup memory is carved from the front. */
+static rvorbis *vorbis_new(rvorbis_alloc *z)
 {
-   rvorbis *p = (rvorbis *)setup_malloc(f, sizeof(*p));
-   return p;
+   rvorbis *f;
+   int      sz = RVORBIS_ALIGN((int)sizeof(*f));
+   if (z && z->alloc_buffer)
+   {
+      if (sz > RVORBIS_ALIGN_DOWN(z->alloc_buffer_length_in_bytes))
+         return NULL;
+      f = (rvorbis *)z->alloc_buffer;
+   }
+   else if (!(f = (rvorbis *)malloc(sizeof(*f))))
+      return NULL;
+   vorbis_init(f, z);
+   f->setup_memory_required = sz;
+   if (f->alloc.alloc_buffer)
+      f->setup_offset       = sz;
+   return f;
 }
 
 /* DATA-PULLING API */
@@ -5836,34 +5868,33 @@ void rvorbis_seek_start(rvorbis *f)
 
 rvorbis * rvorbis_open_memory(const unsigned char *data, int len, int *error, rvorbis_alloc *alloc)
 {
-   rvorbis *f, p;
+   rvorbis *f;
    if (!data)
       return NULL;
-   vorbis_init(&p, alloc);
-   p.stream       = (uint8_t *) data;
-   p.stream_end   = (uint8_t *) data + len;
-   p.stream_start = (uint8_t *) p.stream;
-   p.stream_len   = len;
-   p.push_mode    = 0;
-   if (start_decoder(&p))
+   if (!(f = vorbis_new(alloc)))
    {
-      f = vorbis_alloc(&p);
-      if (f)
-      {
-         *f = p;
-         /* Defer the first-frame pump until the caller has chosen an
-          * output mode (float or s16): pumping here would decode
-          * frame 0 through the float pipeline even for s16-only
-          * consumers, leaving float-provenance data in the overlap
-          * history.  Materialized lazily by the getters (after their
-          * mode select) and by seek (which needs the p_first capture
-          * the pump performs). */
-         f->first_frame_pending = 1;
-         return f;
-      }
+      if (error) *error = RVORBIS_outofmem;
+      return NULL;
    }
-   if (error) *error = p.error;
-   vorbis_deinit(&p);
+   f->stream       = (uint8_t *) data;
+   f->stream_end   = (uint8_t *) data + len;
+   f->stream_start = (uint8_t *) f->stream;
+   f->stream_len   = len;
+   f->push_mode    = 0;
+   if (start_decoder(f))
+   {
+      /* Defer the first-frame pump until the caller has chosen an
+       * output mode (float or s16): pumping here would decode
+       * frame 0 through the float pipeline even for s16-only
+       * consumers, leaving float-provenance data in the overlap
+       * history.  Materialized lazily by the getters (after their
+       * mode select) and by seek (which needs the p_first capture
+       * the pump performs). */
+      f->first_frame_pending = 1;
+      return f;
+   }
+   if (error) *error = f->error;
+   rvorbis_close(f);
    return NULL;
 }
 
@@ -6031,7 +6062,7 @@ rvorbis * rvorbis_open_packets(const unsigned char *id_header, int id_len,
       const unsigned char *setup_header, int setup_len,
       int *error, rvorbis_alloc *alloc)
 {
-   rvorbis *f, p;
+   rvorbis *f;
    if (   !id_header    || id_len != 30
        || !setup_header || setup_len <= 0)
    {
@@ -6039,34 +6070,39 @@ rvorbis * rvorbis_open_packets(const unsigned char *id_header, int id_len,
          *error = RVORBIS_invalid_first_page;
       return NULL;
    }
-   vorbis_init(&p, alloc);
-   p.packet_mode  = 1;
+   if (!(f = vorbis_new(alloc)))
+   {
+      if (error)
+         *error = RVORBIS_outofmem;
+      return NULL;
+   }
+   f->packet_mode  = 1;
    /* The identification header is a flat 30 bytes; read it where it
     * lies, exactly as the Ogg opener reads it out of its one-segment
     * first page. */
-   p.stream       = (uint8_t *)id_header;
-   p.stream_start = (uint8_t *)id_header;
-   p.stream_end   = (uint8_t *)id_header + id_len;
-   p.stream_len   = (uint32_t)id_len;
-   if (parse_id_header(&p))
+   f->stream       = (uint8_t *)id_header;
+   f->stream_start = (uint8_t *)id_header;
+   f->stream_end   = (uint8_t *)id_header + id_len;
+   f->stream_len   = (uint32_t)id_len;
+   if (parse_id_header(f))
    {
-      rvorbis_feed_packet(&p, setup_header, (uint32_t)setup_len);
-      if (start_decoder_setup(&p))
+      rvorbis_feed_packet(f, setup_header, (uint32_t)setup_len);
+      if (start_decoder_setup(f))
       {
-         f = vorbis_alloc(&p);
-         if (f)
-         {
-            *f = p;
-            /* Nothing to pump: there is no stream to read the first
-             * frame out of ahead of the caller feeding it. */
-            f->first_frame_pending = 0;
-            return f;
-         }
+         /* Nothing to pump: there is no stream to read the first
+          * frame out of ahead of the caller feeding it. */
+         f->first_frame_pending = 0;
+         /* Detach the parsed setup before its owner releases it. Keep
+          * an empty, valid cursor until the first audio packet arrives. */
+         f->stream = f->stream_start = f->stream_end = f->segments;
+         f->stream_len = f->packet_left = 0;
+         f->packet_ready = 0;
+         return f;
       }
    }
    if (error)
-      *error = p.error;
-   vorbis_deinit(&p);
+      *error = f->error;
+   rvorbis_close(f);
    return NULL;
 }
 
@@ -6129,6 +6165,20 @@ int rvorbis_packet_read_float(rvorbis *f, int channels, float *buffer,
       return 0;
    rvorbis_set_output_mode(f, 0);
    return rvorbis_drain_float(f, channels, &buffer, num_floats / channels);
+}
+
+int rvorbis_packet_skip(rvorbis *f, int frames)
+{
+   int k;
+   if (!f || frames <= 0)
+      return 0;
+   k = f->channel_buffer_end - f->channel_buffer_start;
+   if (k > frames)
+      k = frames;
+   if (k <= 0)
+      return 0;
+   f->channel_buffer_start += k;
+   return k;
 }
 
 int rvorbis_packet_read_s16(rvorbis *f, int channels, int16_t *buffer,
@@ -6228,6 +6278,7 @@ int rvorbis_packet_frames(rvorbis *f, const void *packet, size_t len)
  */
 
 #define RVS_MAX_PACKET  (1u << 20)  /* far above any real setup header */
+#define RVS_ID_LEN      30
 
 enum
 {
@@ -6250,6 +6301,7 @@ struct rvorbis_stream
    size_t         out_frames;
    size_t         out_pos;
    int            s16;
+   int            out_skip;  /* frames are dropped, not written         */
 
    uint8_t        hdr[27 + 255];
    unsigned       hdr_have;
@@ -6262,6 +6314,7 @@ struct rvorbis_stream
    uint8_t       *pkt;
    size_t         pkt_len;
    size_t         pkt_cap;
+   int            discard;   /* the packet under way is not wanted      */
 
    uint32_t       serial;
    uint32_t       cur_serial;
@@ -6289,10 +6342,8 @@ struct rvorbis_stream
    int            state;
 
    int            hdr_count;
-   uint8_t       *id;
-   size_t         id_len;
-   uint8_t       *setup;
-   size_t         setup_len;
+   uint8_t        id[RVS_ID_LEN];
+   int            have_id;
    int            opened;
 
    int            channels;
@@ -6308,7 +6359,7 @@ static int rvs_pkt_reserve(rvorbis_stream_t *s, size_t need)
       return 1;
    if (need > RVS_MAX_PACKET)
       return 0;
-   cap = s->pkt_cap ? s->pkt_cap : 4096;
+   cap = s->pkt_cap ? s->pkt_cap : 512;
    while (cap < need)
       cap <<= 1;
    if (cap > RVS_MAX_PACKET)
@@ -6347,8 +6398,6 @@ void rvorbis_stream_free(rvorbis_stream_t *s)
    if (s->dec)
       rvorbis_close(s->dec);
    free(s->pkt);
-   free(s->id);
-   free(s->setup);
    free(s);
 }
 
@@ -6370,6 +6419,7 @@ void rvorbis_stream_set_out_s16(rvorbis_stream_t *s, int16_t *out,
    s->outf       = NULL;
    s->out_frames = out ? out_frames : 0;
    s->out_pos    = 0;
+   s->out_skip   = 0;
    s->s16        = 1;
 }
 
@@ -6382,7 +6432,19 @@ void rvorbis_stream_set_out_f32(rvorbis_stream_t *s, float *out,
    s->out16      = NULL;
    s->out_frames = out ? out_frames : 0;
    s->out_pos    = 0;
+   s->out_skip   = 0;
    s->s16        = 0;
+}
+
+void rvorbis_stream_set_out_skip(rvorbis_stream_t *s, size_t out_frames)
+{
+   if (!s)
+      return;
+   s->out16      = NULL;
+   s->outf       = NULL;
+   s->out_frames = out_frames;
+   s->out_pos    = 0;
+   s->out_skip   = 1;
 }
 
 int rvorbis_stream_info(const rvorbis_stream_t *s, rvorbis_info *out)
@@ -6449,6 +6511,7 @@ void rvorbis_stream_reset(rvorbis_stream_t *s)
    s->seg_left = 0;
    s->pkt_ends = 0;
    s->pkt_len  = 0;
+   s->discard  = 0;
    s->in       = NULL;
    s->in_size  = 0;
    s->in_pos   = 0;
@@ -6484,6 +6547,7 @@ static void rvs_link_end(rvorbis_stream_t *s)
     * cleared here: the accounting is banked when the next link opens. */
    s->link_end  = 1;
    s->pkt_len   = 0;
+   s->discard   = 0;
    s->page_done = 0;
    s->hdr_have  = 0;
    s->state     = RVS_HDR;
@@ -6509,12 +6573,7 @@ static void rvs_link_begin(rvorbis_stream_t *s, uint32_t serial)
       rvorbis_close(s->dec);
    s->dec       = NULL;
    s->opened    = 0;
-   free(s->id);
-   s->id        = NULL;
-   s->id_len    = 0;
-   free(s->setup);
-   s->setup     = NULL;
-   s->setup_len = 0;
+   s->have_id   = 0;
 
    s->serial      = serial;
    s->have_serial = 0;   /* adopted again when the id header arrives */
@@ -6526,11 +6585,34 @@ static void rvs_link_begin(rvorbis_stream_t *s, uint32_t serial)
    s->link_end    = 0;
 }
 
-/* One assembled packet.  Returns 0 on a hard failure. */
-static int rvs_packet(rvorbis_stream_t *s)
+/* Whether the packet starting with @first is one the stream decodes or
+ * opens from.  The rest - a tail joined mid-packet, the comment header
+ * (cover art can run to megabytes), header packets re-presented by a
+ * rewind - is passed over rather than gathered. */
+static int rvs_wanted(const rvorbis_stream_t *s, uint8_t first)
 {
-   const uint8_t *p   = s->pkt;
-   size_t         n   = s->pkt_len;
+   if (s->drop_pkt)
+      return 0;
+   if (!s->opened)
+      return s->have_id ? first == 0x05 : first == 0x01;
+   return !(first & 1);
+}
+
+/* Packet mode computes laces in next_segment(), leaving the decoder's
+ * page table available for split input. A packet shorter than 255 bytes
+ * cannot span pages, so its final size is known on the first fragment.
+ * Longer packets stay in heap storage across continuation pages. */
+static uint8_t *rvs_inline_packet(rvorbis_stream_t *s, size_t size)
+{
+   if (s->opened)
+      return size < sizeof(s->dec->segments) ? s->dec->segments : NULL;
+   return !s->have_id && size == RVS_ID_LEN ? s->id : NULL;
+}
+
+/* One packet, read where it lies: the input window when the whole of it
+ * is there, else what was gathered.  Returns 0 on a hard failure. */
+static int rvs_packet(rvorbis_stream_t *s, const uint8_t *p, size_t n)
+{
    int            got;
 
    if (s->drop_pkt)
@@ -6542,32 +6624,32 @@ static int rvs_packet(rvorbis_stream_t *s)
 
    if (!s->opened)
    {
-      if (!s->id && rvs_is_id(p, n))
+      if (!s->have_id && rvs_is_id(p, n))
       {
-         if (!(s->id = (uint8_t *)malloc(n)))
-            return 0;
-         memcpy(s->id, p, n);
-         s->id_len      = n;
+         if (p != s->id)
+            memcpy(s->id, p, RVS_ID_LEN);
+         s->have_id     = 1;
          s->serial      = s->cur_serial;
          s->have_serial = 1;
          return 1;
       }
-      if (!s->id)
+      if (!s->have_id)
          return 1;              /* not our bitstream's first packet   */
       if (rvs_is_setup(p, n))
       {
          int err = 0;
-         if (!(s->setup = (uint8_t *)malloc(n)))
-            return 0;
-         memcpy(s->setup, p, n);
-         s->setup_len = n;
-         s->dec       = rvorbis_open_packets(s->id, (int)s->id_len,
-               s->setup, (int)s->setup_len, &err, NULL);
+         /* The setup is parsed by the open; nothing keeps it after. */
+         s->dec       = rvorbis_open_packets(s->id, RVS_ID_LEN,
+               p, (int)n, &err, NULL);
          if (!s->dec)
          {
             s->error = RVORBIS_STREAM_ERROR;
             return 0;
          }
+         /* Setup can dwarf every subsequent audio packet. */
+         free(s->pkt);
+         s->pkt = NULL;
+         s->pkt_cap = 0;
          s->opened   = 1;
          s->channels = rvorbis_get_info(s->dec).channels;
 
@@ -6629,7 +6711,10 @@ int rvorbis_stream_process(rvorbis_stream_t *s, size_t *read, size_t *wrote)
       {
          size_t want = s->out_frames - s->out_pos;
          int    got;
-         if (s->s16)
+         if (s->out_skip)
+            got = rvorbis_packet_skip(s->dec,
+                  want > 0x7FFFFFFF ? 0x7FFFFFFF : (int)want);
+         else if (s->s16)
             got = rvorbis_packet_read_s16(s->dec, s->channels,
                   s->out16 + s->out_pos * (size_t)s->channels,
                   (int)(want * (size_t)s->channels));
@@ -6782,10 +6867,13 @@ int rvorbis_stream_process(rvorbis_stream_t *s, size_t *read, size_t *wrote)
                   }
                   /* A continued flag with nothing carried over means we
                    * joined mid-packet: its leading fragment is a tail. */
-                  if ((s->hdr[5] & 0x01) && !s->pkt_len)
+                  if ((s->hdr[5] & 0x01) && !s->pkt_len && !s->discard)
                      s->drop_pkt = 1;
                   else if (!(s->hdr[5] & 0x01))
+                  {
                      s->pkt_len = 0;
+                     s->discard = 0;
+                  }
                }
             }
             s->seg_idx  = 0;
@@ -6800,11 +6888,31 @@ int rvorbis_stream_process(rvorbis_stream_t *s, size_t *read, size_t *wrote)
             {
                if (!s->seg_left && !s->pkt_ends)
                {
-                  unsigned lace;
+                  unsigned lace, run = 0;
                   if (s->seg_idx >= s->nsegs)
                      break;
-                  lace        = s->hdr[27 + s->seg_idx++];
-                  s->seg_left = lace;
+                  /* Consecutive laces of one packet share a contiguous
+                   * page body. Consume the run once, even across calls. */
+                  do
+                  {
+                     lace = s->hdr[27 + s->seg_idx++];
+                     run += lace;
+                  } while (lace == 255 && s->seg_idx < s->nsegs);
+                  if (!s->pkt_len && !s->discard && !s->skip_page
+                        && lace < 255 && run <= s->in_size - s->in_pos)
+                  {
+                     const uint8_t *p = s->in + s->in_pos;
+                     s->in_pos += run;
+                     if (!rvs_packet(s, p, run))
+                     {
+                        ret = RVORBIS_STREAM_ERROR;
+                        goto out;
+                     }
+                     if (s->state == RVS_DONE || s->pending > 0)
+                        break;
+                     continue;
+                  }
+                  s->seg_left = run;
                   s->pkt_ends = (lace < 255);
                }
                if (s->seg_left)
@@ -6816,17 +6924,23 @@ int rvorbis_stream_process(rvorbis_stream_t *s, size_t *read, size_t *wrote)
                      ret = RVORBIS_STREAM_NEED_IN;
                      goto out;
                   }
-                  if (s->skip_page)
+                  if (!s->pkt_len && !s->discard && !s->skip_page
+                        && !rvs_wanted(s, s->in[s->in_pos]))
+                     s->discard = 1;
+                  if (s->skip_page || s->discard)
                      s->in_pos += take;
                   else
                   {
-                     if (!rvs_pkt_reserve(s, s->pkt_len + take))
+                     size_t need = s->pkt_len + s->seg_left;
+                     uint8_t *slot = rvs_inline_packet(s, need);
+                     if (!slot && !rvs_pkt_reserve(s, need))
                      {
                         s->error = RVORBIS_STREAM_ERROR;
                         ret      = RVORBIS_STREAM_ERROR;
                         goto out;
                      }
-                     memcpy(s->pkt + s->pkt_len, s->in + s->in_pos, take);
+                     memcpy((slot ? slot : s->pkt) + s->pkt_len,
+                           s->in + s->in_pos, take);
                      s->pkt_len += take;
                      s->in_pos  += take;
                   }
@@ -6840,9 +6954,15 @@ int rvorbis_stream_process(rvorbis_stream_t *s, size_t *read, size_t *wrote)
                if (s->pkt_ends)
                {
                   s->pkt_ends = 0;
-                  if (!s->skip_page)
+                  if (s->discard)
                   {
-                     if (!rvs_packet(s))
+                     s->discard  = 0;
+                     s->drop_pkt = 0;
+                  }
+                  else if (!s->skip_page)
+                  {
+                     const uint8_t *slot = rvs_inline_packet(s, s->pkt_len);
+                     if (!rvs_packet(s, slot ? slot : s->pkt, s->pkt_len))
                      {
                         ret = RVORBIS_STREAM_ERROR;
                         goto out;

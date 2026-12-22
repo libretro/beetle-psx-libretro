@@ -32,6 +32,7 @@
 #include <string.h>
 
 #include <retro_inline.h>
+#include <retro_atomic.h>
 #include <formats/rvp8.h>
 
 /* Private scalar abs; the WebP file has its own rvp8_abs, and keeping a
@@ -1117,7 +1118,7 @@ static int rvp8_mb_filter_level(int n, int lf_level,
    return lvl;
 }
 
-static void vp8_loop_filter_simple(uint8_t *y, int ys,
+static void vp8_loop_filter_simple(uint8_t *y, int ys, int win_my,
    int mbw, int lf_my0, int lf_my1, int lf_level, int sharpness,
    int seg_enabled, int seg_abs, const int *seg_lf,
    int lf_delta_enabled, const int *ref_lf_delta, const int *mode_lf_delta,
@@ -1131,7 +1132,7 @@ static void vp8_loop_filter_simple(uint8_t *y, int ys,
       {
          int mb_lf;
          int lim, blim, mblim, skip_lf;
-         uint8_t *my0 = y + my * 16 * ys + mx * 16;
+         uint8_t *my0 = y + (my - win_my) * 16 * ys + mx * 16;
          mb_lf = rvp8_mb_filter_level(my * mbw + mx, lf_level,
                seg_enabled, seg_abs, seg_lf,
                lf_delta_enabled, ref_lf_delta, mode_lf_delta,
@@ -1719,7 +1720,7 @@ static void vp8_nlf_edge(uint8_t *s, int tp, int sp, int n,
 }
 
 static void vp8_loop_filter_normal(uint8_t *y, int ys,
-   uint8_t *u, uint8_t *v_plane, int uvs,
+   uint8_t *u, uint8_t *v_plane, int uvs, int win_my,
    int mbw, int lf_my0, int lf_my1, int lf_level, int sharpness,
    int seg_enabled, int seg_abs, const int *seg_lf,
    int lf_delta_enabled, const int *ref_lf_delta, const int *mode_lf_delta,
@@ -1737,9 +1738,9 @@ static void vp8_loop_filter_normal(uint8_t *y, int ys,
          int n = my * mbw + mx;
          int lvl;
          int lim, blim, mblim, thr, skip_lf;
-         uint8_t *my0 = y + my * 16 * ys + mx * 16;
-         uint8_t *mu0 = u + my * 8 * uvs + mx * 8;
-         uint8_t *mv0 = v_plane + my * 8 * uvs + mx * 8;
+         uint8_t *my0 = y + (my - win_my) * 16 * ys + mx * 16;
+         uint8_t *mu0 = u + (my - win_my) * 8 * uvs + mx * 8;
+         uint8_t *mv0 = v_plane + (my - win_my) * 8 * uvs + mx * 8;
 
          lvl = rvp8_mb_filter_level(n, lf_level,
                seg_enabled, seg_abs, seg_lf,
@@ -1842,9 +1843,40 @@ static void vp8_pred8(uint8_t *d, int s, int m, const uint8_t *a, const uint8_t 
  * a suspended decode must not share mutable state with a concurrent
  * one). */
 
+/* Plane leases own the arena independently of decoder reference slots.
+ * A cache line before its existing layout holds the atomic owner count. */
+#define RVP8_PICTURE_HEADER 64
+
+static retro_atomic_int_t *rvp8_picture_refs(const void *owner)
+{
+   return (retro_atomic_int_t*)((uint8_t*)owner - RVP8_PICTURE_HEADER);
+}
+
+void rvp8_video_release_planes(void *owner)
+{
+   if (owner && retro_atomic_fetch_sub_int(rvp8_picture_refs(owner), 1) == 1)
+      free((void*)rvp8_picture_refs(owner));
+}
+
+static uint8_t *rvp8_picture_alloc(size_t len)
+{
+   uint8_t *block;
+   if (len > (size_t)-1 - RVP8_PICTURE_HEADER
+         || !(block = (uint8_t*)malloc(len + RVP8_PICTURE_HEADER)))
+      return NULL;
+   retro_atomic_store_relaxed_int((retro_atomic_int_t*)block, 1);
+   return block + RVP8_PICTURE_HEADER;
+}
+
+static int rvp8_picture_unheld(const void *owner)
+{
+   return !owner || retro_atomic_load_acquire_int(
+         rvp8_picture_refs(owner)) == 1;
+}
+
 void rvp8_abort(rvp8_dec *s)
 {
-   free(s->arena);
+   rvp8_video_release_planes(s->arena);
    memset(s, 0, sizeof(*s));
 }
 
@@ -1883,6 +1915,8 @@ static size_t rvp8_arena_carve(rvp8_dec *s, uint8_t *base,
    RVP8_CARVE(above_bmodes, mbw * 4);
    *zero_len = cur;
    RVP8_CARVE(fancy_uv,     (size_t)w * 2);
+   if (s->win_rows > 0 && s->win_rows < mbh)
+      mbh = s->win_rows;   /* rvp8_begin_window: the window's rows only */
    RVP8_CARVE(yb,           (size_t)s->ys  * mbh * 16);
    RVP8_CARVE(ub,           (size_t)s->uvs * mbh * 8);
    RVP8_CARVE(vb,           (size_t)s->uvs * mbh * 8);
@@ -1977,6 +2011,18 @@ static RVP8_NOINLINE void rvp8_reset(rvp8_dec *s)
  * failure the state needs no cleanup. */
 int rvp8_begin(const uint8_t *data, size_t len, rvp8_dec *s)
 {
+   return rvp8_begin_prefix(data, len, len, s, 0);
+}
+
+int rvp8_begin_window(const uint8_t *data, size_t len, rvp8_dec *s,
+      int win_rows)
+{
+   return rvp8_begin_prefix(data, len, len, s, win_rows > 0 ? win_rows : 1);
+}
+
+int rvp8_begin_prefix(const uint8_t *data, size_t len, size_t resident,
+      rvp8_dec *s, int win_rows)
+{
    uint32_t ft;
    int kf, w, h, mbw, mbh, i;
    uint32_t p0s;
@@ -1995,6 +2041,12 @@ int rvp8_begin(const uint8_t *data, size_t len, rvp8_dec *s)
    rvp8_reset(s);
 
    if (len < 3) return -1;
+   if (resident < len)
+   {
+      if (resident < 10) return 1;
+      if (data[0] & 1) return -1;
+      s->frontier = data + resident;
+   }
    ft = (uint32_t)data[0] | ((uint32_t)data[1]<<8) | ((uint32_t)data[2]<<16);
    kf = !(ft & 1);
    /* Version (RFC 6386 s9.1) selects the reconstruction filters:
@@ -2032,7 +2084,9 @@ int rvp8_begin(const uint8_t *data, size_t len, rvp8_dec *s)
    }
    mbw = (w+15) >> 4; mbh = (h+15) >> 4;
    if ((size_t)(p0 - data) + p0s > len) return -1;
-   vp8b_init(&br, p0, (size_t)(data + len - p0));
+   if (s->frontier && (size_t)(s->frontier - p0) < p0s)
+      return 1;
+   vp8b_init(&br, p0, (size_t)((s->frontier ? s->frontier : data + len) - p0));
 
    if (kf)
       { vp8b_bit(&br); vp8b_bit(&br); } /* color_space, clamping */
@@ -2201,6 +2255,9 @@ int rvp8_begin(const uint8_t *data, size_t len, rvp8_dec *s)
       /* The (num_parts - 1) 3-byte size entries must fit before the data. */
       if (tp_base < data || tp_base > end) goto pfail_tp;
       hdr_bytes = (size_t)(num_parts - 1) * 3;
+      if (s->frontier && ((size_t)(s->frontier - tp_base) < hdr_bytes
+               || br.buf == s->frontier))
+         return 1;
       if ((size_t)(end - tp_base) < hdr_bytes) goto pfail_tp;
       tp_data = tp_base + hdr_bytes;
 
@@ -2228,7 +2285,15 @@ int rvp8_begin(const uint8_t *data, size_t len, rvp8_dec *s)
 
       for (np = 0; np < num_parts; np++)
       {
-         vp8b_init(&tbr[np], tp_data, part_sizes[np]);
+         /* Later partitions may not even have their first byte yet.
+          * Defer the initial fill until the first row that uses one. */
+         if (s->frontier && tp_data + part_sizes[np] > s->frontier)
+         {
+            vp8b_init(&tbr[np], tp_data, 0);
+            tbr[np].end = tp_data + part_sizes[np];
+         }
+         else
+            vp8b_init(&tbr[np], tp_data, part_sizes[np]);
          tp_data += part_sizes[np];
       }
    }
@@ -2248,6 +2313,10 @@ tp_ok:
 
    s->w = w; s->h = h; s->mbw = mbw; s->mbh = mbh;
    s->ys = mbw * 16; s->uvs = mbw * 8;
+   /* A window only on a key frame: inter prediction writes the whole
+    * frame's planes */
+   s->win_rows = (win_rows > 0 && !s->is_inter) ? win_rows : 0;
+   s->win_my = s->fmy = s->uj = s->u0 = 0;
    s->base_qp = base_qp;
    s->y1dc_dq = y1dc_dq; s->y2dc_dq = y2dc_dq; s->y2ac_dq = y2ac_dq;
    s->uvdc_dq = uvdc_dq; s->uvac_dq = uvac_dq;
@@ -2265,8 +2334,9 @@ tp_ok:
    s->seg_enabled = seg_enabled; s->seg_abs = seg_abs;
    for (i = 0; i < 3; i++)
       s->seg_prob[i] = seg_prob[i];
+   br.end = data + len;
    s->br = br;
-   for (i = 0; i < 8; i++)
+   for (i = 0; i < num_parts; i++)
       s->tbr[i] = tbr[i];
    s->my = 0;
 
@@ -2277,9 +2347,9 @@ tp_ok:
    arena_len = rvp8_arena_carve(s, NULL, &zero_len);
    if (arena_len > s->arena_len)
    {
-      free(s->arena);
+      rvp8_video_release_planes(s->arena);
       s->arena_len = 0;
-      if (!(s->arena = (uint8_t*)malloc(arena_len)))
+      if (!(s->arena = rvp8_picture_alloc(arena_len)))
       {
          rvp8_abort(s);
          return -1;
@@ -3235,6 +3305,22 @@ static void rvp8_inter_predict_split(rvp8_dec *s, int r, int mx, int my,
    }
 }
 
+void rvp8_extend(rvp8_dec *s, const uint8_t *end)
+{
+   if (s->frontier && end > s->frontier)
+      s->frontier = end < s->br.end ? end : NULL;
+}
+
+/* At most 25 blocks of 16 coefficients. Even charging 22 boolean
+ * decisions per coefficient at seven normalization bits each, 8 KiB
+ * covers a macroblock including the reader's eight-byte lookahead.
+ * Key-frame modes need fewer than 200 decisions. A complete partition
+ * retains the usual end padding. */
+static INLINE int rvp8_short(const rvp8_bool *b, const uint8_t *end, int bytes)
+{
+   return b->end > end && (b->buf >= end || end - b->buf < bytes);
+}
+
 int rvp8_rows(rvp8_dec *s, int nrows)
 {
    const int w = s->w, h = s->h, mbw = s->mbw, mbh = s->mbh;
@@ -3255,7 +3341,7 @@ int rvp8_rows(rvp8_dec *s, int nrows)
    uint8_t *above_nz_v = s->above_nz_v, *above_nz_dc = s->above_nz_dc;
    uint8_t *above_bmodes = s->above_bmodes;
    int y1_dc_q, y1_ac_q, y2_dc_q, y2_ac_q, uv_dc_q, uv_ac_q;
-   int mx, my, i, j;
+   int mx, my, ry, i, j;
    int my_end = s->my + nrows;
    uint8_t left_nz_y[4], left_nz_u[2], left_nz_v[2];
    uint8_t left_bmodes[4];
@@ -3268,13 +3354,27 @@ int rvp8_rows(rvp8_dec *s, int nrows)
    for (my = s->my; my < my_end; my++)
    {
       rvp8_bool *tp = &s->tbr[my % num_parts]; /* token partition for this row */
-      /* Reset left context at start of each row */
-      memset(left_nz_y, 0, sizeof(left_nz_y));
-      memset(left_nz_u, 0, sizeof(left_nz_u));
-      memset(left_nz_v, 0, sizeof(left_nz_v));
-      memset(left_bmodes, 0, sizeof(left_bmodes));
-      left_nz_dc = 0;
-      for (mx = 0; mx < mbw; mx++)
+      /* The planes' row for this MB row: the same, or (rvp8_begin_window)
+       * its row in the window; my itself stays the frame's, for every
+       * edge test, map and motion vector */
+      ry = my - s->win_my;
+      if (s->mx)
+      {
+         memcpy(left_nz_y, s->left_y, sizeof(left_nz_y));
+         memcpy(left_nz_u, s->left_u, sizeof(left_nz_u));
+         memcpy(left_nz_v, s->left_v, sizeof(left_nz_v));
+         memcpy(left_bmodes, s->left_modes, sizeof(left_bmodes));
+         left_nz_dc = s->left_dc;
+      }
+      else
+      {
+         memset(left_nz_y, 0, sizeof(left_nz_y));
+         memset(left_nz_u, 0, sizeof(left_nz_u));
+         memset(left_nz_v, 0, sizeof(left_nz_v));
+         memset(left_bmodes, 0, sizeof(left_bmodes));
+         left_nz_dc = 0;
+      }
+      for (mx = s->mx; mx < mbw; mx++)
       {
          int ym, uvm, is_skip = 0, seg_id = 0, mb_has_coeffs = 0, has_y2 = 0;
          uint8_t ay[16], ly[16], au[8], lu[8], av[8], lv[8];
@@ -3283,6 +3383,24 @@ int rvp8_rows(rvp8_dec *s, int nrows)
          uint8_t bmodes[16]; /* B_PRED sub-block modes */
          int bx, by;
          int mb_qp;
+
+         /* Hold the last macroblock until the declared payload is
+          * resident, even if the remaining tokens are all skipped. */
+         if (s->frontier && ((my == mbh - 1 && mx == mbw - 1)
+                  || rvp8_short(tp, s->frontier, 8192)
+                  || rvp8_short(&s->br, s->frontier, 256)))
+         {
+            s->my = my;
+            s->mx = mx;
+            memcpy(s->left_y, left_nz_y, sizeof(left_nz_y));
+            memcpy(s->left_u, left_nz_u, sizeof(left_nz_u));
+            memcpy(s->left_v, left_nz_v, sizeof(left_nz_v));
+            memcpy(s->left_modes, left_bmodes, sizeof(left_bmodes));
+            s->left_dc = left_nz_dc;
+            return RVP8_WAIT;
+         }
+         if (!mx && tp->count == -8 && tp->buf < tp->end)
+            vp8b_fill(tp);
 
          /* Read segment ID if segmentation is enabled */
          if (seg_enabled)
@@ -3449,12 +3567,12 @@ int rvp8_rows(rvp8_dec *s, int nrows)
             for (i = 0; i < 4; i++) left_bmodes[i] = 0;
             if (mi->is_split)
                rvp8_inter_predict_split(s, r, mx, my, mi->bmv,
-                     yb + my*16*ys + mx*16, ys,
-                     ub + my*8*uvs + mx*8, vb + my*8*uvs + mx*8, uvs);
+                     yb + ry*16*ys + mx*16, ys,
+                     ub + ry*8*uvs + mx*8, vb + ry*8*uvs + mx*8, uvs);
             else
                rvp8_inter_predict(s, r, mx, my, &mi->mv,
-                     yb + my*16*ys + mx*16, ys,
-                     ub + my*8*uvs + mx*8, vb + my*8*uvs + mx*8, uvs);
+                     yb + ry*16*ys + mx*16, ys,
+                     ub + ry*8*uvs + mx*8, vb + ry*8*uvs + mx*8, uvs);
             goto residual;  /* skip intra context + prediction below */
          }
 
@@ -3462,27 +3580,27 @@ int rvp8_rows(rvp8_dec *s, int nrows)
           * vp8_setup_intra_recon: row above frame = 127 (including the
           * top-left corner), column left of frame = 129. */
          if (my > 0) {
-            memcpy(ay, yb+(my*16-1)*ys+mx*16, 16);
-            memcpy(au, ub+(my*8-1)*uvs+mx*8, 8);
-            memcpy(av, vb+(my*8-1)*uvs+mx*8, 8);
-            if (mx > 0) { tly=yb[(my*16-1)*ys+mx*16-1]; tlu=ub[(my*8-1)*uvs+mx*8-1]; tlv=vb[(my*8-1)*uvs+mx*8-1]; }
+            memcpy(ay, yb+(ry*16-1)*ys+mx*16, 16);
+            memcpy(au, ub+(ry*8-1)*uvs+mx*8, 8);
+            memcpy(av, vb+(ry*8-1)*uvs+mx*8, 8);
+            if (mx > 0) { tly=yb[(ry*16-1)*ys+mx*16-1]; tlu=ub[(ry*8-1)*uvs+mx*8-1]; tlv=vb[(ry*8-1)*uvs+mx*8-1]; }
             else        { tly=129; tlu=129; tlv=129; }
          } else {
             memset(ay,127,16); memset(au,127,8); memset(av,127,8);
             tly=127; tlu=127; tlv=127;
          }
          if (mx > 0) {
-            for(j=0;j<16;j++) ly[j]=yb[(my*16+j)*ys+mx*16-1];
-            for(j=0;j<8;j++) lu[j]=ub[(my*8+j)*uvs+mx*8-1];
-            for(j=0;j<8;j++) lv[j]=vb[(my*8+j)*uvs+mx*8-1];
+            for(j=0;j<16;j++) ly[j]=yb[(ry*16+j)*ys+mx*16-1];
+            for(j=0;j<8;j++) lu[j]=ub[(ry*8+j)*uvs+mx*8-1];
+            for(j=0;j<8;j++) lv[j]=vb[(ry*8+j)*uvs+mx*8-1];
          } else { memset(ly,129,16); memset(lu,129,8); memset(lv,129,8); }
 
          /* Predict */
          if (ym != 4)
-            vp8_pred16(yb+my*16*ys+mx*16, ys, ym, ay, ly, tly, my > 0, mx > 0);
+            vp8_pred16(yb+ry*16*ys+mx*16, ys, ym, ay, ly, tly, my > 0, mx > 0);
          /* B_PRED Y prediction is done per sub-block below */
-         vp8_pred8(ub+my*8*uvs+mx*8, uvs, uvm, au, lu, tlu, my > 0, mx > 0);
-         vp8_pred8(vb+my*8*uvs+mx*8, uvs, uvm, av, lv, tlv, my > 0, mx > 0);
+         vp8_pred8(ub+ry*8*uvs+mx*8, uvs, uvm, au, lu, tlu, my > 0, mx > 0);
+         vp8_pred8(vb+ry*8*uvs+mx*8, uvs, uvm, av, lv, tlv, my > 0, mx > 0);
 
          /* Decode and add residual */
         residual:
@@ -3524,7 +3642,7 @@ int rvp8_rows(rvp8_dec *s, int nrows)
                   int sb_left  = (mx > 0 || bx > 0) ? left_nz_y[by] : 0;
                   int sb_ctx   = (sb_above + sb_left > 1) ? 2 : (sb_above + sb_left);
                   int start, nz_cnt;
-                  uint8_t *sb_dst = yb + (my*16 + by*4) * ys + mx*16 + bx*4;
+                  uint8_t *sb_dst = yb + (ry*16 + by*4) * ys + mx*16 + bx*4;
 
                   if (ym == 4) /* B_PRED: per-sub-block prediction */
                   {
@@ -3532,7 +3650,7 @@ int rvp8_rows(rvp8_dec *s, int nrows)
                      int sb_idx = by * 4 + bx;
                      /* Gather 4x4 context from already-reconstructed neighbors */
                      if (by > 0) { for(i=0;i<4;i++) sa[i]=sb_dst[-ys+i]; }
-                     else if (my > 0) { for(i=0;i<4;i++) sa[i]=yb[(my*16-1)*ys+mx*16+bx*4+i]; }
+                     else if (my > 0) { for(i=0;i<4;i++) sa[i]=yb[(ry*16-1)*ys+mx*16+bx*4+i]; }
                      else { memset(sa,127,4); }
                      /* Above-right: next 4 pixels. For bx==3 libvpx
                       * (intra_prediction_down_copy) replicates the above
@@ -3541,27 +3659,27 @@ int rvp8_rows(rvp8_dec *s, int nrows)
                       * MB's bottom-left 4 pixels (127 border if my==0 or
                       * at the last MB column). */
                      if (bx < 3 && by > 0) { for(i=0;i<4;i++) sa[4+i]=sb_dst[-ys+4+i]; }
-                     else if (bx < 3 && my > 0) { for(i=0;i<4;i++) sa[4+i]=yb[(my*16-1)*ys+mx*16+bx*4+4+i]; }
+                     else if (bx < 3 && my > 0) { for(i=0;i<4;i++) sa[4+i]=yb[(ry*16-1)*ys+mx*16+bx*4+4+i]; }
                      else if (bx < 3) { for(i=0;i<4;i++) sa[4+i]=127; }
-                     else if (my > 0 && mx < mbw-1) { for(i=0;i<4;i++) sa[4+i]=yb[(my*16-1)*ys+mx*16+16+i]; }
+                     else if (my > 0 && mx < mbw-1) { for(i=0;i<4;i++) sa[4+i]=yb[(ry*16-1)*ys+mx*16+16+i]; }
                      else if (my > 0)
                      {
                         /* Last MB column: libvpx's border extension
                          * (vp8_extend_mb_row) replicates the last real
                          * pixel of the row above across the right border,
                          * so above-right = 4 copies of that pixel. */
-                        uint8_t rep = yb[(my*16-1)*ys + mbw*16 - 1];
+                        uint8_t rep = yb[(ry*16-1)*ys + mbw*16 - 1];
                         for(i=0;i<4;i++) sa[4+i]=rep;
                      }
                      else { for(i=0;i<4;i++) sa[4+i]=127; }
                      if (bx > 0) { for(i=0;i<4;i++) sl[i]=sb_dst[i*ys-1]; }
-                     else if (mx > 0) { for(i=0;i<4;i++) sl[i]=yb[(my*16+by*4+i)*ys+mx*16-1]; }
+                     else if (mx > 0) { for(i=0;i<4;i++) sl[i]=yb[(ry*16+by*4+i)*ys+mx*16-1]; }
                      else { memset(sl,129,4); }
                      if (by > 0) {
                         if (bx > 0 || mx > 0) stl = sb_dst[-ys-1];
                         else stl = 129; /* mx==0: left frame border */
                      } else if (my > 0) {
-                        if (bx > 0 || mx > 0) stl = yb[(my*16-1)*ys+mx*16+bx*4-1];
+                        if (bx > 0 || mx > 0) stl = yb[(ry*16-1)*ys+mx*16+bx*4-1];
                         else stl = 129; /* mx==0: left frame border */
                      } else
                         stl = 127; /* my==0: above frame border (covers corner) */
@@ -3621,7 +3739,7 @@ int rvp8_rows(rvp8_dec *s, int nrows)
                   for (i = 1; i < 16; i++)
                      coeffs[i] = (int16_t)(coeffs[i] * uv_ac_q);
                   vp8_idct4x4_add(coeffs,
-                        ub + (my*8 + by*4) * uvs + mx*8 + bx*4, uvs);
+                        ub + (ry*8 + by*4) * uvs + mx*8 + bx*4, uvs);
                   above_nz_u[mx*2+bx] = (nz_cnt > 0) ? 1 : 0;
                   left_nz_u[by] = (nz_cnt > 0) ? 1 : 0;
                   if (nz_cnt > 0) mb_has_coeffs = 1;
@@ -3648,7 +3766,7 @@ int rvp8_rows(rvp8_dec *s, int nrows)
                   for (i = 1; i < 16; i++)
                      coeffs[i] = (int16_t)(coeffs[i] * uv_ac_q);
                   vp8_idct4x4_add(coeffs,
-                        vb + (my*8 + by*4) * uvs + mx*8 + bx*4, uvs);
+                        vb + (ry*8 + by*4) * uvs + mx*8 + bx*4, uvs);
                   above_nz_v[mx*2+bx] = (nz_cnt > 0) ? 1 : 0;
                   left_nz_v[by] = (nz_cnt > 0) ? 1 : 0;
                   if (nz_cnt > 0) mb_has_coeffs = 1;
@@ -3676,8 +3794,8 @@ int rvp8_rows(rvp8_dec *s, int nrows)
             bpred_buf[my * mbw + mx] = (uint8_t)(ym == 4 ? 1 : 0);
 
       }
+      s->mx = 0;
    }
-
 
    s->my = my_end;
    return (my_end < mbh) ? 1 : 0;
@@ -3686,7 +3804,8 @@ int rvp8_rows(rvp8_dec *s, int nrows)
 /* Post-decode stages, resumable by row range:
  * rvp8_filter_rows applies the loop filter over MB rows [my0, my1);
  * rvp8_upsample_rows converts luma row pairs into the output buffer.
- * rvp8_output allocates the destination (call once, before either). */
+ * rvp8_output allocates a packed destination; the strided store also
+ * accepts caller-owned output rows. */
 uint32_t *rvp8_output(rvp8_dec *s)
 {
    return (uint32_t*)malloc((size_t)s->w * s->h * sizeof(uint32_t));
@@ -3699,13 +3818,13 @@ void rvp8_filter_rows(rvp8_dec *s, int my0, int my1)
    if (my1 > s->mbh) my1 = s->mbh;
    if (my0 >= my1)   return;
    if (s->filter_type == 1)
-      vp8_loop_filter_simple(s->yb, s->ys, s->mbw, my0, my1,
+      vp8_loop_filter_simple(s->yb, s->ys, s->win_my, s->mbw, my0, my1,
             s->lf_level, s->sharpness, s->seg_enabled, s->seg_abs,
             s->seg_lf, s->lf_delta_enabled, s->ref_lf_delta,
             s->mode_lf_delta, s->seg_map_buf, s->skip_lf_buf,
             s->bpred_buf, s->is_inter ? s->mb_info : NULL);
    else
-      vp8_loop_filter_normal(s->yb, s->ys, s->ub, s->vb, s->uvs,
+      vp8_loop_filter_normal(s->yb, s->ys, s->ub, s->vb, s->uvs, s->win_my,
             s->mbw, my0, my1, s->lf_level, s->sharpness,
             s->seg_enabled, s->seg_abs, s->seg_lf,
             s->lf_delta_enabled, s->ref_lf_delta, s->mode_lf_delta,
@@ -3720,12 +3839,14 @@ void rvp8_filter_rows(rvp8_dec *s, int my0, int my1)
  * interpolate chroma rows (j/2, j/2+1). The loop itself defines the
  * resumption point: the returned value is the next pair cursor, or h
  * when the image is complete (the caller passes it back unchanged). */
-int rvp8_upsample_rows(rvp8_dec *s, uint32_t *pix, int j0, int max_rows)
+int rvp8_upsample_rows_stride(rvp8_dec *s, uint32_t *pix,
+      unsigned stride, int j0, int max_rows)
 {
    const int w = s->w, h = s->h, ys = s->ys, uvs = s->uvs;
    uint8_t *yb = s->yb, *ub = s->ub, *vb = s->vb;
    int j     = j0;
    int limit = j0 + max_rows;
+   if (stride < (unsigned)w) return -1;
    if (j0 == 0)
       vp8_fancy_pair(yb, NULL, ub, vb, ub, vb, pix, NULL, w,
             s->fancy_uv, s->swap_rb);
@@ -3734,7 +3855,7 @@ int rvp8_upsample_rows(rvp8_dec *s, uint32_t *pix, int j0, int max_rows)
       const uint8_t *tu = ub + (j >> 1) * uvs, *tv = vb + (j >> 1) * uvs;
       vp8_fancy_pair(yb + (j+1)*ys, yb + (j+2)*ys,
             tu, tv, tu + uvs, tv + uvs,
-            pix + (size_t)(j+1)*w, pix + (size_t)(j+2)*w, w,
+            pix + (size_t)(j+1)*stride, pix + (size_t)(j+2)*stride, w,
             s->fancy_uv, s->swap_rb);
    }
    if (j + 2 >= h)
@@ -3744,12 +3865,138 @@ int rvp8_upsample_rows(rvp8_dec *s, uint32_t *pix, int j0, int max_rows)
          const uint8_t *lu = ub + ((h-1) >> 1) * uvs;
          const uint8_t *lv = vb + ((h-1) >> 1) * uvs;
          vp8_fancy_pair(yb + (size_t)(h-1)*ys, NULL, lu, lv, lu, lv,
-               pix + (size_t)(h-1)*w, NULL, w, s->fancy_uv,
+               pix + (size_t)(h-1)*stride, NULL, w, s->fancy_uv,
                s->swap_rb);
       }
       return h;
    }
    return j;
+}
+
+/* The pairs rvp8_upsample_rows_stride makes, in its order, each made in
+ * @rows2 and handed to @done before the next: row 0 when *@row0 is not
+ * yet set, then pairs (j+1, j+2) while j + 2 is below @stop (the luma
+ * rows final so far) and @max more, then the last row once @stop is h.
+ * Rows are the frame's; the planes hold them from MB row win_my. */
+static int rvp8_ups_cb(rvp8_dec *s, uint32_t *rows2, int j, int stop,
+      int max, int *row0,
+      void (*done)(void *user, unsigned y, uint32_t *row), void *user)
+{
+   const int w = s->w, h = s->h, ys = s->ys, uvs = s->uvs;
+   const int yo = s->win_my * 16, co = s->win_my * 8;
+   uint8_t *yb = s->yb, *ub = s->ub, *vb = s->vb;
+   uint32_t *r0 = rows2, *r1 = rows2 + w;
+   int limit = j + max;
+   if (stop <= 0)
+      return j;
+   if (!*row0)
+   {
+      vp8_fancy_pair(yb + (size_t)(0 - yo) * ys, NULL,
+            ub + (size_t)(0 - co) * uvs, vb + (size_t)(0 - co) * uvs,
+            ub + (size_t)(0 - co) * uvs, vb + (size_t)(0 - co) * uvs,
+            r0, NULL, w, s->fancy_uv, s->swap_rb);
+      done(user, 0, r0);
+      *row0 = 1;
+   }
+   for (; j + 2 < h && j + 2 < stop && j < limit; j += 2)
+   {
+      const uint8_t *tu = ub + ((j >> 1) - co) * uvs;
+      const uint8_t *tv = vb + ((j >> 1) - co) * uvs;
+      vp8_fancy_pair(yb + (j + 1 - yo) * ys, yb + (j + 2 - yo) * ys,
+            tu, tv, tu + uvs, tv + uvs, r0, r1, w,
+            s->fancy_uv, s->swap_rb);
+      done(user, (unsigned)(j + 1), r0);
+      done(user, (unsigned)(j + 2), r1);
+   }
+   if (j + 2 >= h && stop >= h)
+   {
+      if (!(h & 1) && h >= 2)
+      {
+         const uint8_t *lu = ub + (((h-1) >> 1) - co) * uvs;
+         const uint8_t *lv = vb + (((h-1) >> 1) - co) * uvs;
+         vp8_fancy_pair(yb + (size_t)(h - 1 - yo) * ys, NULL, lu, lv, lu, lv,
+               r0, NULL, w, s->fancy_uv, s->swap_rb);
+         done(user, (unsigned)(h - 1), r0);
+      }
+      return h;
+   }
+   return j;
+}
+
+int rvp8_upsample_rows_cb(rvp8_dec *s, uint32_t *rows2, int j0,
+      int max_rows, void (*done)(void *user, unsigned y, uint32_t *row),
+      void *user)
+{
+   /* The same pairs, in the same order, as rvp8_upsample_rows_stride */
+   int row0 = j0 != 0;
+   return rvp8_ups_cb(s, rows2, j0, s->h, max_rows, &row0, done, user);
+}
+
+int rvp8_rows_fused(rvp8_dec *s, uint32_t *rows2, int nrows,
+      void (*done)(void *user, unsigned y, uint32_t *row), void *user)
+{
+   int k;
+   if (!s->win_rows)
+      return -1;
+   for (k = 0; k < nrows; k++)
+   {
+      int target, final;
+      if (s->my < s->mbh)
+      {
+         /* The oldest MB row still read: the one above the row to
+          * decode (unfiltered), the one the next filtered row's top
+          * edge reaches into, and the one the next luma pair's chroma
+          * lies in.  Older rows leave the window. */
+         int oldest = s->my - 1;
+         if (s->fmy - 1 < oldest)
+            oldest = s->fmy - 1;
+         if (s->uj / 16 < oldest)
+            oldest = s->uj / 16;
+         if (s->my - s->win_my >= s->win_rows)
+         {
+            /* Full: every row still read moves to the top at once, so a
+             * window a few rows taller than what is live moves each row
+             * once in a while rather than every live row every time */
+            int by   = oldest - s->win_my;
+            int keep = s->win_rows - by;
+            if (by <= 0)
+               return -1;   /* a window too small for the frame */
+            memmove(s->yb, s->yb + (size_t)by * 16 * s->ys,
+                  (size_t)keep * 16 * s->ys);
+            memmove(s->ub, s->ub + (size_t)by * 8 * s->uvs,
+                  (size_t)keep * 8 * s->uvs);
+            memmove(s->vb, s->vb + (size_t)by * 8 * s->uvs,
+                  (size_t)keep * 8 * s->uvs);
+            s->win_my = oldest;
+         }
+         if (rvp8_rows(s, 1) == RVP8_WAIT)
+            return RVP8_WAIT;
+      }
+      /* Each row filtered once the row below it is decoded - which
+       * reads it unfiltered, as the whole-frame decode does - and in
+       * order, as rvp8_filter_rows does */
+      target = (s->my >= s->mbh) ? s->mbh : s->my - 1;
+      if (s->fmy < target)
+      {
+         rvp8_filter_rows(s, s->fmy, target);
+         s->fmy = target;
+      }
+      /* A row is final once the row below it is filtered (its top edge
+       * reaches 3 rows up) */
+      final = (s->fmy >= s->mbh) ? s->h
+            : (s->fmy >= 1 ? (s->fmy - 1) * 16 : 0);
+      if (final > s->h)
+         final = s->h;
+      s->uj = rvp8_ups_cb(s, rows2, s->uj, final, s->h, &s->u0, done, user);
+      if (s->uj >= s->h)
+         return 0;
+   }
+   return 1;
+}
+
+int rvp8_upsample_rows(rvp8_dec *s, uint32_t *pix, int j0, int max_rows)
+{
+   return rvp8_upsample_rows_stride(s, pix, (unsigned)s->w, j0, max_rows);
 }
 
 /* One-shot wrapper preserving the original entry point: used by the
@@ -3818,7 +4065,7 @@ void rvp8_video_close(rvp8_video *v)
    unsigned i;
    if (!v) return;
    for (i = 0; i < 4; i++)
-      free(v->arena[i]);
+      rvp8_video_release_planes(v->arena[i]);
    if (v->s.mb_info != v->mbi)
       free(v->s.mb_info);
    free(v->mbi);
@@ -3840,11 +4087,24 @@ int rvp8_video_decode(rvp8_video *v, const uint8_t *data, size_t len)
    kf = !((uint32_t)data[0] & 1);
    if (!kf && !v->have_refs)
       return -1;
-   for (work = 0; work < 4; work++)
-      if (!v->have_refs || (work != v->refs[0]
-               && work != v->refs[1] && work != v->refs[2]))
-         break;
+   work = 4;
+   for (i = 0; i < 4; i++)
+      if (!v->have_refs || (i != v->refs[0]
+               && i != v->refs[1] && i != v->refs[2]))
+      {
+         if (work == 4) work = i;
+         if (rvp8_picture_unheld(v->arena[i])) { work = i; break; }
+      }
    if (work == 4) return -1;
+   if (!rvp8_picture_unheld(v->arena[work]))
+   {
+      /* Codec references no longer need this slot, but an upload still owns
+       * its pixels. Decode into new storage without copying or waiting. */
+      rvp8_video_release_planes(v->arena[work]);
+      v->arena[work] = NULL;
+      v->arena_len[work] = 0;
+      v->ry[work] = v->ru[work] = v->rv[work] = NULL;
+   }
 
    if (kf)
    {
@@ -3941,7 +4201,7 @@ int rvp8_video_decode(rvp8_video *v, const uint8_t *data, size_t len)
          for (i = 0; i < 4; i++)
             if (i != work)
             {
-               free(v->arena[i]);
+               rvp8_video_release_planes(v->arena[i]);
                v->arena[i] = NULL;
                v->arena_len[i] = 0;
                v->ry[i] = v->ru[i] = v->rv[i] = NULL;
@@ -3967,6 +4227,14 @@ int rvp8_video_decode(rvp8_video *v, const uint8_t *data, size_t len)
    if (v->s.refresh_altref) v->refs[2] = work;
    if (v->s.refresh_last) v->refs[0] = work;
    return 0;
+}
+
+void *rvp8_video_retain_planes(const rvp8_video *v)
+{
+   if (!v || !v->have_refs || !v->s.arena || !v->s.yb)
+      return NULL;
+   retro_atomic_fetch_add_int(rvp8_picture_refs(v->s.arena), 1);
+   return v->s.arena;
 }
 
 /* Access the just-decoded YUV planes. */

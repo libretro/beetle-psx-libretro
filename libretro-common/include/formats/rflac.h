@@ -33,6 +33,9 @@
  *   - a stream with no header at all, whose geometry is recorded
  *     elsewhere -- what a CHD's 'flac' and 'cdfl' hunks are.
  *
+ * Ogg and Matroska framing is handled by audio_transfer in
+ * <formats/audio.h>; this decoder receives native FLAC spans.
+ *
  * The first two used to reach the decoder through read callbacks, which
  * meant a container arm had to lay its packets end to end into one
  * contiguous buffer first and keep that copy for the life of the
@@ -154,6 +157,19 @@ void rflac_set_in(rflac_t *f, const uint8_t *in, size_t in_size);
 void rflac_set_out_s16(rflac_t *f, int16_t *out, size_t out_frames);
 
 /**
+ * rflac_set_out_s16_order:
+ * @f          : decoder
+ * @out        : interleaved output, channels * @out_frames samples
+ * @out_frames : capacity in PCM frames
+ * @big_endian : store each sample most significant byte first
+ *
+ * As rflac_set_out_s16, with the samples stored in the stated byte
+ * order whatever the host's, for a destination whose format fixes it.
+ */
+void rflac_set_out_s16_order(rflac_t *f, int16_t *out, size_t out_frames,
+      int big_endian);
+
+/**
  * rflac_set_out_f32:
  *
  * As above, for float output normalised to [-1, 1).
@@ -235,6 +251,10 @@ void rflac_set_eof(rflac_t *f);
  * available immediately for a decoder made by rflac_new_raw().
  */
 const rflac_format_t *rflac_format(const rflac_t *f);
+
+/* PCM frames in one CRC-checked packet header, without decoding samples.
+ * Returns -1 for an invalid or incomplete header. */
+int rflac_packet_frames(const uint8_t *packet, size_t size);
 
 /**
  * rflac_total_frames:

@@ -24,6 +24,7 @@
 #include <string.h>
 
 #include <vfs/vfs_implementation.h>
+#include <vfs/vfs_implementation_file.h>
 #include <vfs/vfs_implementation_cdrom.h>
 #include <file/file_path.h>
 #include <compat/fopen_utf8.h>
@@ -31,6 +32,11 @@
 
 #if defined(_WIN32) && !defined(_XBOX)
 #include <windows.h>
+/* IOCTL_DVD_END_SESSION, CTL_CODE(FILE_DEVICE_DVD, 0x0403, METHOD_BUFFERED,
+ * FILE_READ_ACCESS). Not from ntddcdvd.h or another winioctl.h: in a unity
+ * build that set INITGUID (griffin) each would define the storage GUIDs
+ * again. */
+#define VFS_CDROM_IOCTL_DVD_END_SESSION 0x0033500CUL
 #endif
 
 #if defined(__APPLE__)
@@ -213,7 +219,7 @@ void retro_vfs_file_open_cdrom(libretro_vfs_implementation_file *stream,
    {
       char device[] = "\\\\.\\D:";
       device[4] = stream->cdrom->drive;
-      stream->fh = CreateFile(device, GENERIC_READ | GENERIC_WRITE,
+      stream->fh = CreateFileA(device, GENERIC_READ | GENERIC_WRITE,
             FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
             FILE_ATTRIBUTE_NORMAL, NULL);
       if (stream->fh == INVALID_HANDLE_VALUE)
@@ -270,6 +276,23 @@ int retro_vfs_file_close_cdrom(libretro_vfs_implementation_file *stream)
 {
    int rv = 0;
 #if defined(_WIN32) && !defined(_XBOX)
+   if (stream->fh && stream->fh != INVALID_HANDLE_VALUE
+         && (!stream->cdrom || !stream->cdrom->media_changed))
+   {
+      unsigned agid;
+      /* Release only native sessions established on this control handle.
+       * This also retries cleanup when a preceding CSS release failed. */
+      for (agid = 0; agid < 4; agid++)
+         if (stream->dvd_native_agids & (1U << agid))
+         {
+            ULONG session = agid;
+            DWORD actual = 0;
+            if (!DeviceIoControl(stream->fh, VFS_CDROM_IOCTL_DVD_END_SESSION,
+                     &session, sizeof(session), NULL, 0, &actual, NULL))
+               rv = -1;
+         }
+      stream->dvd_native_agids = 0;
+   }
    if (!stream->fh || stream->fh == INVALID_HANDLE_VALUE || !CloseHandle(stream->fh))
       rv = -1;
    stream->fh = NULL;

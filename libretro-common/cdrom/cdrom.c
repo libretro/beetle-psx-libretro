@@ -37,8 +37,8 @@
 #include <retro_endianness.h>
 #include <retro_miscellaneous.h>
 #include <vfs/vfs_implementation.h>
-#include <lists/string_list.h>
-#include <lists/dir_list.h>
+#include <vfs/vfs_implementation_file.h>
+#include <retro_dirent.h>
 #include <string/stdstring.h>
 #include <memalign.h>
 
@@ -52,12 +52,42 @@
 #if defined(__linux__) && !defined(ANDROID)
 #include <sys/ioctl.h>
 #include <scsi/sg.h>
+#include <fcntl.h>
+#include <linux/limits.h>
 #endif
 
 #if defined(_WIN32) && !defined(_XBOX)
 #include <windows.h>
 #include <winioctl.h>
 #include <ntddscsi.h>
+#include <stddef.h>
+
+/* ntddcdvd.h's key pieces, under this file's names: that header brings
+ * ntddstor.h, whose storage GUIDs winioctl.h defines again, and in a
+ * unity build that set INITGUID (griffin) both copies are definitions. */
+#define CDROM_IOCTL_DVD(fn, access) \
+   CTL_CODE(0x00000033 /* FILE_DEVICE_DVD */, fn, METHOD_BUFFERED, access)
+#define CDROM_IOCTL_DVD_START_SESSION CDROM_IOCTL_DVD(0x0400, FILE_READ_ACCESS)
+#define CDROM_IOCTL_DVD_READ_KEY      CDROM_IOCTL_DVD(0x0401, FILE_READ_ACCESS)
+#define CDROM_IOCTL_DVD_SEND_KEY      CDROM_IOCTL_DVD(0x0402, FILE_READ_ACCESS)
+#define CDROM_IOCTL_DVD_END_SESSION   CDROM_IOCTL_DVD(0x0403, FILE_READ_ACCESS)
+#define CDROM_DVD_DISK_KEY            0x80
+
+/* DVD_COPY_PROTECT_KEY: its KeyData[0] is where the key lengths start */
+typedef struct
+{
+   ULONG KeyLength;
+   ULONG SessionId;
+   ULONG KeyType;
+   ULONG KeyFlags;
+   union
+   {
+      HANDLE FileHandle;
+      LARGE_INTEGER TitleOffset;
+   } Parameters;
+   UCHAR KeyData[8];
+} cdrom_dvd_key_t;
+#define CDROM_DVD_KEY_HEAD offsetof(cdrom_dvd_key_t, KeyData)
 #endif
 
 #if defined(__APPLE__)
@@ -355,7 +385,8 @@ static int cdrom_send_command_win32(const libretro_vfs_implementation_file *stre
    if (!ioctl_rv || sptd.s.ScsiStatus != 0
          || (sptd.s.DataTransferLength != len
             && (cmd[0] == 0x28 || cmd[0] == 0xB9 || cmd[0] == 0xBE
-               || cmd[0] == 0x25 || (cmd[0] == 0x46 && len == 8))))
+               || cmd[0] == 0x25 || cmd[0] == 0xa3 || cmd[0] == 0xa4 || cmd[0] == 0xad
+               || (cmd[0] == 0x46 && len == 8))))
       return 1;
 
    return 0;
@@ -363,7 +394,7 @@ static int cdrom_send_command_win32(const libretro_vfs_implementation_file *stre
 #endif
 
 #if defined(__linux__) && !defined(ANDROID)
-static int cdrom_send_command_linux(const libretro_vfs_implementation_file *stream, CDROM_CMD_Direction dir, void *buf, size_t len, unsigned char *cmd, size_t cmd_len, unsigned char *sense, size_t sense_len)
+static int cdrom_send_command_linux(int fd, CDROM_CMD_Direction dir, void *buf, size_t len, unsigned char *cmd, size_t cmd_len, unsigned char *sense, size_t sense_len)
 {
    int rv;
    sg_io_hdr_t sgio = {0};
@@ -391,11 +422,12 @@ static int cdrom_send_command_linux(const libretro_vfs_implementation_file *stre
    sgio.mx_sb_len    = sense_len;
    sgio.timeout      = 5000;
 
-   rv = ioctl(fileno(stream->fp), SG_IO, &sgio);
+   rv = ioctl(fd, SG_IO, &sgio);
 
    if (rv == -1 || (sgio.info & SG_INFO_CHECK) || (sgio.resid != 0
             && (cmd[0] == 0x28 || cmd[0] == 0xB9 || cmd[0] == 0xBE
-               || cmd[0] == 0x25 || (cmd[0] == 0x46 && len == 8)))
+               || cmd[0] == 0x25 || cmd[0] == 0xa3 || cmd[0] == 0xa4 || cmd[0] == 0xad
+               || (cmd[0] == 0x46 && len == 8)))
          || sgio.status || sgio.host_status || sgio.driver_status)
       return 1;
 
@@ -628,7 +660,7 @@ static bool cdrom_macos_find_bsd(io_service_t parent,
 }
 
 /* Return the io_service_t for the index-th optical drive in a stable
- * ordering (same ordering cdrom_get_available_drives uses).  Caller
+ * ordering (same ordering cdrom_visit_available_drives uses).  Caller
  * releases the returned service. */
 static io_service_t cdrom_macos_service_at(int index,
       char *bsd, size_t bsd_len)
@@ -929,7 +961,7 @@ static int cdrom_send_command(libretro_vfs_implementation_file *stream, CDROM_CM
 
 retry:
 #if defined(__linux__) && !defined(ANDROID)
-      if (!cdrom_send_command_linux(stream, dir, xfer_buf_pos, request_len, cmd, cmd_len, sense, sizeof(sense)))
+      if (!cdrom_send_command_linux(fileno(stream->fp), dir, xfer_buf_pos, request_len, cmd, cmd_len, sense, sizeof(sense)))
 #elif defined(_WIN32) && !defined(_XBOX)
       if (!cdrom_send_command_win32(stream, dir, xfer_buf_pos, request_len, cmd, cmd_len, sense, sizeof(sense)))
 #elif defined(__APPLE__)
@@ -949,7 +981,7 @@ retry:
             copied_bytes += copy_len;
 
             /* The sector cache only exists on cdrom:// handles. The
-             * raw device scan (cdrom_get_available_drives and
+             * raw device scan (cdrom_visit_available_drives and
              * friends) sends INQUIRY through a plain filestream open
              * of /dev/sg* or \\.\X:, where stream->cdrom is NULL. */
             if (stream->cdrom)
@@ -1654,17 +1686,8 @@ error:
 }
 
 /* needs 32 bytes for full vendor, product and version */
-int cdrom_get_inquiry(libretro_vfs_implementation_file *stream, char *s, size_t len, bool *is_cdrom)
+static void cdrom_inquiry_model(const unsigned char *buf, char *s, size_t len)
 {
-   /* MMC Command: INQUIRY */
-   unsigned char cdb[CDROM_MIN_BUFSIZE] = {0x12, 0, 0, 0, 0xff, 0};
-   unsigned char buf[256] = {0};
-   int rv = cdrom_send_command(stream, DIRECTION_IN, buf, sizeof(buf), cdb, sizeof(cdb), 0);
-   bool cdrom = false;
-
-   if (rv)
-      return 1;
-
    if (s && len >= 32)
    {
       memset(s, 0, len);
@@ -1677,7 +1700,20 @@ int cdrom_get_inquiry(libretro_vfs_implementation_file *stream, char *s, size_t 
       /* version */
       memcpy(s + 26, buf + 32, 4);
    }
+}
 
+int cdrom_get_inquiry(libretro_vfs_implementation_file *stream, char *s, size_t len, bool *is_cdrom)
+{
+   /* MMC Command: INQUIRY */
+   unsigned char cdb[CDROM_MIN_BUFSIZE] = {0x12, 0, 0, 0, 0xff, 0};
+   unsigned char buf[256] = {0};
+   int rv = cdrom_send_command(stream, DIRECTION_IN, buf, sizeof(buf), cdb, sizeof(cdb), 0);
+   bool cdrom = false;
+
+   if (rv)
+      return 1;
+
+   cdrom_inquiry_model(buf, s, len);
    cdrom = (buf[0] == 5);
 
    if (is_cdrom && cdrom)
@@ -1703,7 +1739,7 @@ static int cdrom_transfer_blocks(libretro_vfs_implementation_file *stream,
 #if defined(__linux__) && !defined(ANDROID)
    if (!stream->fp)
       return 1;
-   rv = cdrom_send_command_linux(stream, DIRECTION_IN,
+   rv = cdrom_send_command_linux(fileno(stream->fp), DIRECTION_IN,
          s, len, cdb, cdb_len, sense, sizeof(sense));
 #elif defined(_WIN32) && !defined(_XBOX)
    if (!stream->fh || stream->fh == INVALID_HANDLE_VALUE)
@@ -1719,6 +1755,244 @@ static int cdrom_transfer_blocks(libretro_vfs_implementation_file *stream,
 #endif
    if (rv)
       cdrom_observe_media_change(stream, sense);
+   return rv;
+}
+
+#if defined(_WIN32) && !defined(_XBOX)
+/* Windows' optical class driver tracks DVD sessions separately from SPTI.
+ * Use its documented key IOCTLs for configured RPC-II drives. READ_KEY may
+ * initialize a factory-unset region, so a raw, read-only REPORT_RPC guard
+ * is mandatory before START_SESSION. Never use GET_REGION or SET_RPC. */
+static int cdrom_dvd_command_native_win32(
+      libretro_vfs_implementation_file *stream, const uint8_t cdb[12],
+      void *data, size_t bytes)
+{
+   unsigned format = cdb[10] & 63, agid = cdb[10] >> 6;
+   DWORD actual = 0, ioctl_code = CDROM_IOCTL_DVD_READ_KEY;
+   ULONG session;
+   cdrom_dvd_key_t *key;
+   union
+   {
+      cdrom_dvd_key_t alignment;
+      uint8_t bytes[64];
+   } small_key;
+   uint8_t *storage = small_key.bytes;
+   uint8_t *wire = (uint8_t *)data;
+   size_t length = 0, payload = 0;
+   bool success;
+   if (cdb[0] == 0xa4 && format == 0)
+   {
+      uint8_t rpc_cdb[12] = {0xa4, 0, 0, 0, 0, 0, 0, 0, 0, 8, 8, 0};
+      uint8_t sense[CDROM_MAX_SENSE_BYTES] = {0};
+      uint8_t *rpc;
+      int rv;
+      if (bytes != 8)
+         return 1;
+      rpc = (uint8_t *)memalign_alloc(4096, 8);
+      if (!rpc)
+         return 1;
+      memset(rpc, 0, 8);
+      rv = cdrom_send_command_win32(stream, DIRECTION_IN, rpc, 8,
+            rpc_cdb, sizeof(rpc_cdb), sense, sizeof(sense));
+      /* Unknown, RPC-I and factory-unset drives retain the raw path.
+       * This also prevents Windows' implicit first-region initialization. */
+      success = !rv && !rpc[0] && rpc[1] == 6
+            && (rpc[4] >> 6) != 0 && rpc[6] == 1;
+#ifdef RDVD_CSS_DISC_TEST_TRACE
+      fprintf(stderr, "Native DVD RPC guard result %d length %u type %u scheme %u\n",
+            rv, rpc[1], rpc[4] >> 6, rpc[6]);
+#endif
+      memalign_free(rpc);
+      if (!success)
+         return -1;
+      session = 0;
+      if (!DeviceIoControl(stream->fh, CDROM_IOCTL_DVD_START_SESSION, NULL, 0,
+               &session, sizeof(session), &actual, NULL))
+      {
+#ifdef RDVD_CSS_DISC_TEST_TRACE
+         fprintf(stderr, "Native DVD START failed %lu\n", (unsigned long)GetLastError());
+#endif
+         return -1;
+      }
+#ifdef RDVD_CSS_DISC_TEST_TRACE
+      fprintf(stderr, "Native DVD START session %lu bytes %lu\n",
+            (unsigned long)session, (unsigned long)actual);
+#endif
+      if (actual != sizeof(session) || session > 3)
+         return 1;
+      if (stream->dvd_native_agids & (1U << session))
+         return 1;
+      stream->dvd_native_agids |= (uint8_t)(1U << session);
+      memset(data, 0, bytes);
+      wire[1] = 6;
+      wire[7] = (uint8_t)(session << 6);
+      return 0;
+   }
+   if (!(stream->dvd_native_agids & (1U << agid))
+         || (cdb[0] == 0xa4 && format == 8)
+         || (cdb[0] == 0xad && cdb[7] != 2))
+      return -1;
+   if (cdb[0] == 0xa4 && format == 63)
+   {
+      session = agid;
+      if (!DeviceIoControl(stream->fh, CDROM_IOCTL_DVD_END_SESSION, &session,
+               sizeof(session), NULL, 0, &actual, NULL))
+         return 1;
+      stream->dvd_native_agids &= (uint8_t)~(1U << agid);
+      return 0;
+   }
+   if (cdb[0] == 0xad && cdb[7] == 2 && bytes == 2052)
+   {
+      payload = 2048;
+      length = CDROM_DVD_KEY_HEAD + 2048;
+   }
+   else if (format == 1 && bytes == 16)
+   {
+      payload = 10;
+      length = CDROM_DVD_KEY_HEAD + 12;
+   }
+   else if ((format == 2 || format == 3 || format == 4) && bytes == 12)
+   {
+      payload = 5;
+      length = CDROM_DVD_KEY_HEAD + 8;
+   }
+   else if (format == 5 && bytes == 8 && cdb[0] == 0xa4)
+   {
+      payload = 4;   /* DVD_ASF */
+      length = CDROM_DVD_KEY_HEAD + 4;
+   }
+   else
+      return 1;
+   if (length > sizeof(small_key.bytes))
+   {
+      storage = (uint8_t *)malloc(length);
+      if (!storage)
+         return 1;
+   }
+   memset(storage, 0, length);
+   key = (cdrom_dvd_key_t *)storage;
+   key->KeyLength = (ULONG)length;
+   key->SessionId = agid;
+   key->KeyType = cdb[0] == 0xad ? CDROM_DVD_DISK_KEY : (ULONG)format;
+   if (cdb[0] == 0xa3)
+   {
+      ioctl_code = CDROM_IOCTL_DVD_SEND_KEY;
+      memcpy(key->KeyData, wire + 4, payload);
+   }
+   else if (format == 4 && cdb[0] == 0xa4)
+   {
+      uint32_t lba = ((uint32_t)cdb[2] << 24) | ((uint32_t)cdb[3] << 16)
+            | ((uint32_t)cdb[4] << 8) | cdb[5];
+      /* The class driver accepts a byte offset and converts to DVD LBA. */
+      key->Parameters.TitleOffset.QuadPart = (LONGLONG)lba * 2048;
+   }
+   success = DeviceIoControl(stream->fh, ioctl_code, key, (DWORD)length,
+         key, (DWORD)length, &actual, NULL) != 0;
+#ifdef RDVD_CSS_DISC_TEST_TRACE
+   fprintf(stderr, "Native DVD KEY ioctl %lx type %u success %u error %lu bytes %lu\n",
+         (unsigned long)ioctl_code, (unsigned)key->KeyType, success ? 1U : 0U,
+         success ? 0UL : (unsigned long)GetLastError(), (unsigned long)actual);
+#endif
+   if (success && cdb[0] != 0xa3)
+   {
+      success = actual >= CDROM_DVD_KEY_HEAD + payload;
+      if (success)
+      {
+         memset(wire, 0, bytes);
+         wire[0] = (uint8_t)((bytes - 2) >> 8);
+         wire[1] = (uint8_t)(bytes - 2);
+         if (cdb[0] == 0xa4 && format == 4)
+         {
+            /* Windows' copyright/sector/CGMS flags occupy bits 6..3;
+             * MMC reports the same fields in bits 7..4. */
+            wire[4] = (uint8_t)((key->KeyFlags & 0x78) << 1);
+            memcpy(wire + 5, key->KeyData, payload);
+         }
+         else if (cdb[0] == 0xa4 && format == 5)
+            wire[7] = key->KeyData[3] & 1;   /* DVD_ASF's SuccessFlag */
+         else
+            memcpy(wire + 4, key->KeyData, payload);
+      }
+   }
+   memset(storage, 0, length);
+   if (storage != small_key.bytes)
+      free(storage);
+   return success ? 0 : 1;
+}
+#endif
+
+int cdrom_dvd_command(libretro_vfs_implementation_file *stream,
+      const uint8_t command[12], enum cdrom_dvd_direction direction,
+      void *data, size_t bytes, size_t *transferred)
+{
+   unsigned char cdb[12], sense[CDROM_MAX_SENSE_BYTES] = {0};
+   void *aligned = data;
+   CDROM_CMD_Direction dir;
+   unsigned format;
+   int rv = 1;
+   if (!transferred) return 1;
+   *transferred = 0;
+   if (!stream || !command || (bytes && !data) || bytes > 2052
+         || bytes != (((size_t)command[8] << 8) | command[9])) return 1;
+   if (stream->cdrom && stream->cdrom->media_changed) return 1;
+   format = command[10] & 0x3f;
+   if (command[0] == 0xa3)
+   {
+      if (direction != CDROM_DVD_WRITE || (format != 1 && format != 3)) return 1;
+   }
+   else if (command[0] == 0xa4)
+   {
+      if (format == 0x3f)
+      {
+         if (bytes || direction != CDROM_DVD_NONE) return 1;
+      }
+      else if (direction != CDROM_DVD_READ || (format != 0 && format != 1
+               && format != 2 && format != 4 && format != 5 && format != 8)) return 1;
+   }
+   else if (command[0] == 0xad)
+   {
+      if (direction != CDROM_DVD_READ || (command[7] != 1 && command[7] != 2)) return 1;
+   }
+   else return 1;
+#if defined(_WIN32) && !defined(_XBOX)
+   if (stream->fh && stream->fh != INVALID_HANDLE_VALUE)
+   {
+      rv = cdrom_dvd_command_native_win32(stream, command, data, bytes);
+      if (rv >= 0)
+      {
+         if (!rv)
+            *transferred = bytes;
+         return rv;
+      }
+   }
+#endif
+   dir = direction == CDROM_DVD_READ ? DIRECTION_IN
+      : direction == CDROM_DVD_WRITE ? DIRECTION_OUT : DIRECTION_NONE;
+   if (bytes && ((uintptr_t)data & 4095))
+   {
+      /* SCSI pass-through can require adapter alignment. Only this bounded
+       * unaligned fallback copies; aligned caller buffers transfer directly. */
+      aligned = memalign_alloc(4096, bytes);
+      if (!aligned) return 1;
+      if (direction == CDROM_DVD_WRITE) memcpy(aligned, data, bytes);
+   }
+   memcpy(cdb, command, sizeof(cdb));
+#if defined(__linux__) && !defined(ANDROID)
+   if (stream->fp)
+      rv = cdrom_send_command_linux(fileno(stream->fp), dir, aligned, bytes, cdb, sizeof(cdb), sense, sizeof(sense));
+#elif defined(_WIN32) && !defined(_XBOX)
+   if (stream->fh && stream->fh != INVALID_HANDLE_VALUE)
+      rv = cdrom_send_command_win32(stream, dir, aligned, bytes, cdb, sizeof(cdb), sense, sizeof(sense));
+#else
+   (void)dir;
+#endif
+   if (rv) cdrom_observe_media_change(stream, sense);
+   else
+   {
+      if (aligned != data && direction == CDROM_DVD_READ) memcpy(data, aligned, bytes);
+      *transferred = bytes;
+   }
+   if (aligned != data) memalign_free(aligned);
    return rv;
 }
 
@@ -1967,122 +2241,105 @@ int cdrom_close_tray(libretro_vfs_implementation_file *stream)
    return 0;
 }
 
-struct string_list* cdrom_get_available_drives(void)
+#if (defined(__linux__) && !defined(ANDROID)) || (defined(_WIN32) && !defined(_XBOX))
+static bool cdrom_drive_model(const char *path, char *model, size_t size)
 {
-   struct string_list *list = string_list_new();
-#if defined(__linux__) && !defined(ANDROID)
-   struct string_list *dir_list = dir_list_new("/dev", NULL, false, false, false, false);
-   int i;
+   bool is_cdrom = false;
+   RFILE *file;
+#if defined(__linux__) && !defined(ANDROID) && !defined(CDROM_DEBUG)
+   /* A raw probe has no sector cache or retries. Buffered SG_IO
+    * accepts the response directly without a page-aligned bounce. */
+   if (filestream_uses_builtin_open())
+   {
+      unsigned char cdb[CDROM_MIN_BUFSIZE] = {0x12, 0, 0, 0, 0xff, 0};
+      unsigned char sense[CDROM_MAX_SENSE_BYTES] = {0};
+      unsigned char buf[256] = {0};
+      int fd = open(path, O_RDONLY);
+      int rv;
+      if (fd < 0)
+         return false;
+      rv = cdrom_send_command_linux(fd, DIRECTION_IN, buf, sizeof(buf),
+            cdb, sizeof(cdb), sense, sizeof(sense));
+      close(fd);
+      if (rv || buf[0] != 5)
+         return false;
+      cdrom_inquiry_model(buf, model, size);
+      return true;
+   }
+#endif
+   file = filestream_open(path, RETRO_VFS_FILE_ACCESS_READ, 0);
+   if (!file)
+   {
+#ifdef CDROM_DEBUG
+      printf("[CDROM] Could not open %s, please check permissions.\n", path);
+      fflush(stdout);
+#endif
+      return false;
+   }
+   cdrom_get_inquiry(filestream_get_vfs_handle(file), model, size, &is_cdrom);
+   filestream_close(file);
+   return is_cdrom;
+}
+#endif
+
+bool cdrom_visit_available_drives(cdrom_drive_visit_t visit, void *ctx)
+{
    bool found = false;
-
-   if (!dir_list)
-      return list;
-
-   for (i = 0; i < (int)dir_list->size; i++)
-   {
-      if (string_starts_with_size(dir_list->elems[i].data, "/dev/sg",
-               STRLEN_CONST("/dev/sg")))
-      {
-         char drive_string[33];
-         libretro_vfs_implementation_file *stream;
-         char drive_model[32]             = {0};
-         union string_list_elem_attr attr = {0};
-         int dev_index                    = 0;
-         RFILE *file                      = filestream_open(
-               dir_list->elems[i].data, RETRO_VFS_FILE_ACCESS_READ, 0);
-         bool is_cdrom                    = false;
-
-         found = true;
-
-         if (!file)
-         {
+#if defined(__linux__) && !defined(ANDROID)
+   struct RDIR *dir = retro_opendir_include_hidden("/dev", false);
+   char path[sizeof("/dev/") + NAME_MAX] = "/dev/";
+   char model[32];
 #ifdef CDROM_DEBUG
-            printf("[CDROM] Could not open %s, please check permissions.\n", dir_list->elems[i].data);
-            fflush(stdout);
+   bool saw_sg = false;
 #endif
-            continue;
-         }
-
-         stream = filestream_get_vfs_handle(file);
-         cdrom_get_inquiry(stream, drive_model, sizeof(drive_model), &is_cdrom);
-         filestream_close(file);
-
-         if (!is_cdrom)
-            continue;
-
-         dev_index = (int)strtol(
-               dir_list->elems[i].data + STRLEN_CONST("/dev/sg"),
-               NULL, 10);
-
-         dev_index = '0' + dev_index;
-         attr.i    = dev_index;
-
-         if (*drive_model)
-            strlcpy(drive_string, drive_model, sizeof(drive_string));
-         else
-            strlcpy_lit(drive_string, "Unknown Drive", sizeof(drive_string));
-
-         string_list_append(list, drive_string, attr);
-      }
-   }
-
-   if (!found)
+   if (!dir)
+      return false;
+   if (retro_dirent_error(dir))
    {
-      char *buf   = NULL;
+      retro_closedir(dir);
+      return false;
+   }
+   while (retro_readdir(dir))
+   {
+      const char *name = retro_dirent_get_name(dir);
+      if (!name || !string_starts_with_size(name, "sg", STRLEN_CONST("sg"))
+            || retro_dirent_is_dir(dir, NULL))
+         continue;
+      if (strlcpy(path + STRLEN_CONST("/dev/"), name, sizeof(path) - STRLEN_CONST("/dev/"))
+            >= sizeof(path) - STRLEN_CONST("/dev/"))
+         continue;
+#ifdef CDROM_DEBUG
+      saw_sg = true;
+#endif
+      if (!cdrom_drive_model(path, model, sizeof(model)))
+         continue;
+      found = true;
+      if (!visit)
+         break;
+      visit(ctx, '0' + (int)strtol(name + 2, NULL, 10), *model ? model : "Unknown Drive");
+   }
+   retro_closedir(dir);
+#ifdef CDROM_DEBUG
+   if (!saw_sg)
+   {
+      char *modules = NULL;
       int64_t len = 0;
-
-      if (filestream_read_file("/proc/modules", (void**)&buf, &len))
+      if (filestream_read_file("/proc/modules", (void**)&modules, &len))
       {
-#ifdef CDROM_DEBUG
-         bool found              = false;
-#endif
-         struct string_list mods = {0};
-
-         string_list_initialize(&mods);
-
-         if (string_split_noalloc(&mods, buf, "\n"))
-         {
-            for (i = 0; i < (int)mods.size; i++)
-            {
-               if (compat_strcasestr(mods.elems[i].data, "sg "))
-               {
-#ifdef CDROM_DEBUG
-                  found = true;
-#endif
-                  break;
-               }
-            }
-         }
-         string_list_deinitialize(&mods);
-         free(buf);
-
-#ifdef CDROM_DEBUG
-         if (found)
-         {
-            printf("[CDROM] No sg devices found but kernel module is loaded.\n");
-            fflush(stdout);
-         }
-         else
-         {
-            printf("[CDROM] No sg devices found and sg kernel module is not loaded.\n");
-            fflush(stdout);
-         }
-#endif
+         printf("[CDROM] No sg devices found and sg kernel module is %sloaded.\n",
+               compat_strcasestr(modules, "sg ") ? "" : "not ");
+         free(modules);
       }
-#ifdef CDROM_DEBUG
       else
-      {
          printf("[CDROM] No sg devices found, could not check if sg kernel module is loaded.\n");
-         fflush(stdout);
-      }
-#endif
+      fflush(stdout);
    }
-
-   string_list_free(dir_list);
+#endif
 #endif
 #if defined(_WIN32) && !defined(_XBOX)
    DWORD drive_mask = GetLogicalDrives();
    int i;
+   char model[32];
 
    for (i = 0; i < (int)(sizeof(DWORD) * 8); i++)
    {
@@ -2092,10 +2349,10 @@ struct string_list* cdrom_get_available_drives(void)
       path[0]          += i;
 
       /* this drive letter doesn't exist */
-      if (!(drive_mask & (1 << i)))
+      if (!(drive_mask & ((DWORD)1 << i)))
          continue;
 
-      if (GetDriveType(path) != DRIVE_CDROM)
+      if (GetDriveTypeA(path) != DRIVE_CDROM)
          continue;
 
       /* INQUIRY needs only the device handle; a track or cue path
@@ -2104,31 +2361,12 @@ struct string_list* cdrom_get_available_drives(void)
                (char)('A' + i)))
          continue;
 
+      if (cdrom_drive_model(cdrom_path, model, sizeof(model)))
       {
-         char drive_string[33];
-         libretro_vfs_implementation_file *stream;
-         bool is_cdrom                    = false;
-         char drive_model[32]             = {0};
-         union string_list_elem_attr attr = {0};
-         RFILE *file = filestream_open(cdrom_path, RETRO_VFS_FILE_ACCESS_READ, 0);
-         if (!file)
-            continue;
-
-         stream = filestream_get_vfs_handle(file);
-         cdrom_get_inquiry(stream, drive_model, sizeof(drive_model), &is_cdrom);
-         filestream_close(file);
-
-         if (!is_cdrom)
-            continue;
-
-         attr.i = path[0];
-
-         if (*drive_model)
-            strlcpy(drive_string, drive_model, sizeof(drive_string));
-         else
-            strlcpy_lit(drive_string, "Unknown Drive", sizeof(drive_string));
-
-         string_list_append(list, drive_string, attr);
+         found = true;
+         if (!visit)
+            break;
+         visit(ctx, path[0], *model ? model : "Unknown Drive");
       }
    }
 #endif
@@ -2143,8 +2381,6 @@ struct string_list* cdrom_get_available_drives(void)
          void                            *mmc        = NULL;
          bool                             is_cdrom   = false;
          char                             drive_model[32] = {0};
-         char                             drive_string[33];
-         union string_list_elem_attr      attr       = {0};
 
          /* MMC only (no /dev/rdiskN): INQUIRY works without media and
           * without the raw device, so enumeration never needs the fd. */
@@ -2162,18 +2398,14 @@ struct string_list* cdrom_get_available_drives(void)
          if (!is_cdrom)
             continue;
 
-         attr.i = '0' + idx;
-
-         if (*drive_model)
-            strlcpy(drive_string, drive_model, sizeof(drive_string));
-         else
-            strlcpy_lit(drive_string, "Unknown Drive", sizeof(drive_string));
-
-         string_list_append(list, drive_string, attr);
+         found = true;
+         if (!visit)
+            break;
+         visit(ctx, '0' + idx, *drive_model ? drive_model : "Unknown Drive");
       }
    }
 #endif
-   return list;
+   return found;
 }
 
 bool cdrom_is_media_inserted(libretro_vfs_implementation_file *stream)
@@ -2401,6 +2633,28 @@ size_t cdrom_device_fillimagepath(char *s, size_t len, char drive)
    (void)drive;
 #endif
    return 0;
+}
+
+size_t cdrom_device_fillcontentpath(char *s, size_t len, char drive)
+{
+   char device[64];
+   uint16_t profile = 0;
+   libretro_vfs_implementation_file *stream;
+   if (!s || !len)
+      return 0;
+   s[0] = '\0';
+   if (!cdrom_device_filldevicepath(device, sizeof(device), drive))
+      return 0;
+   stream = retro_vfs_file_open_impl(device, RETRO_VFS_FILE_ACCESS_READ, 0);
+   if (!stream)
+      return 0;
+   cdrom_get_media_profile(stream, &profile);
+   retro_vfs_file_close_impl(stream);
+   if ((profile >= 0x10 && profile <= 0x17)
+         || profile == 0x1a || profile == 0x1b
+         || profile == 0x2a || profile == 0x2b)
+      return cdrom_device_fillimagepath(s, len, drive);
+   return cdrom_device_fillpath(s, len, drive, 0, true);
 }
 
 size_t cdrom_device_fillpath(char *s, size_t len, char drive,

@@ -43,7 +43,10 @@
 #define SPSC_MIRROR_WIN32
 #elif defined(RETRO_SPSC_MIRROR_SHM)
 #define SPSC_MIRROR_SHM
-#elif defined(__linux__) && !defined(__EMSCRIPTEN__)
+#elif defined(__linux__) && !defined(__EMSCRIPTEN__) && !defined(__SWITCH2__) && !defined(HAVE_LIBNX) \
+      && !defined(SWITCH)
+/* (Horizon -- libnx, libounce -- may be built by toolchains that define
+ * __linux__, but has no memfd and no <sys/mman.h>: the plain ring) */
 #include <sys/syscall.h>
 #ifdef __NR_memfd_create
 #define SPSC_MIRROR_MEMFD
@@ -176,14 +179,15 @@ static uint8_t *spsc_mirror_alloc(size_t size)
    if (fd >= 0)
       base = spsc_mirror_map(fd, size);
 #else
-   static unsigned serial;
+   /* O_EXCL arbitrates concurrent initializers. Once unlinked, the
+    * same name can safely identify a new, independent mapping. */
    unsigned tries;
    for (tries = 0; tries < 8 && !base; tries++)
    {
       char name[48];
       int  fd, length;
       length = snprintf(name, sizeof(name), "/retro_spsc.%lu.%u",
-            (unsigned long)getpid(), serial++);
+            (unsigned long)getpid(), tries);
       if (length < 0 || (size_t)length >= sizeof(name))
          continue;
       if ((fd = shm_open(name, O_RDWR | O_CREAT | O_EXCL, 0600)) < 0)
@@ -251,7 +255,7 @@ bool retro_spsc_init(retro_spsc_t *q, size_t min_capacity)
    return true;
 }
 
-bool retro_spsc_init_mirrored(retro_spsc_t *q, size_t min_capacity)
+bool retro_spsc_try_init_mirrored(retro_spsc_t *q, size_t min_capacity)
 {
 #ifdef SPSC_MIRROR
    size_t   cap, size, granule;
@@ -278,8 +282,17 @@ bool retro_spsc_init_mirrored(retro_spsc_t *q, size_t min_capacity)
       retro_atomic_size_init(&q->tail, 0);
       return true;
    }
+#else
+   (void)q;
+   (void)min_capacity;
 #endif
-   return retro_spsc_init(q, min_capacity);
+   return false;
+}
+
+bool retro_spsc_init_mirrored(retro_spsc_t *q, size_t min_capacity)
+{
+   return retro_spsc_try_init_mirrored(q, min_capacity)
+       || retro_spsc_init(q, min_capacity);
 }
 
 void retro_spsc_free(retro_spsc_t *q)
@@ -414,10 +427,83 @@ size_t retro_spsc_read_avail(const retro_spsc_t *q)
    return head - tail;
 }
 
+/* A wrap can leave only a few bytes on either side of the split. Keep
+ * both loads inside that fragment even if the stores overlap. */
+#if defined(__GNUC__)
+__attribute__((always_inline))
+#endif
+static INLINE void spsc_copy_fragment(uint8_t *dst, const void *data, size_t bytes)
+{
+   const uint8_t *src = (const uint8_t*)data;
+   if (bytes > 64)
+      memcpy(dst, src, bytes);
+   else if (bytes >= 32)
+   {
+      memcpy(dst, src, 32);
+      memcpy(dst + bytes - 32, src + bytes - 32, 32);
+   }
+   else if (bytes >= 16)
+   {
+      memcpy(dst, src, 16);
+      memcpy(dst + bytes - 16, src + bytes - 16, 16);
+   }
+   else if (bytes >= 8)
+   {
+      memcpy(dst, src, 8);
+      memcpy(dst + bytes - 8, src + bytes - 8, 8);
+   }
+   else if (bytes >= 4)
+   {
+      memcpy(dst, src, 4);
+      memcpy(dst + bytes - 4, src + bytes - 4, 4);
+   }
+   else
+   {
+      dst[0] = src[0];
+      dst[bytes >> 1] = src[bytes >> 1];
+      dst[bytes - 1] = src[bytes - 1];
+   }
+}
+
+/* Keep the bulk wrap copy out of the common path. Both spans are
+ * private until publication, so copying the suffix first lets the
+ * compiler tail-call memcpy for the large prefix. */
+static void spsc_write_split(uint8_t *buffer, size_t index,
+      const uint8_t *src, size_t first, size_t bytes)
+{
+   spsc_copy_fragment(buffer, src + first, bytes - first);
+   memcpy(buffer + index, src, first);
+}
+
+/* Copy a nonempty span at a producer-private cursor; publish only after
+ * every span in the record has been copied. */
+#if defined(__GNUC__) && !defined(__OPTIMIZE_SIZE__)
+__attribute__((always_inline))
+#endif
+static INLINE void spsc_copy_span(retro_spsc_t *q, size_t head,
+      const void *data, size_t bytes)
+{
+   size_t index = head & q->mask;
+   /* Only a span crossing the physical end needs the mirror check.
+    * The mapping can be larger than the logical queue capacity. */
+   size_t first = q->mask - index + 1;
+   if (bytes > first && !q->mirror)
+   {
+      if (first > 64)
+      {
+         spsc_write_split(q->buffer, index, (const uint8_t *)data, first, bytes);
+         return;
+      }
+      spsc_copy_fragment(q->buffer + index, data, first);
+      data = (const uint8_t *)data + first;
+      bytes -= first;
+      index = 0;
+   }
+   spsc_copy_fragment(q->buffer + index, data, bytes);
+}
+
 size_t retro_spsc_write(retro_spsc_t *q, const void *data, size_t bytes)
 {
-   size_t head_idx, first;
-   const uint8_t *src = (const uint8_t*)data;
    /* head is ours (relaxed).  Room is first computed from our private
     * copy of tail, which is never ahead of the real one; only when it
     * says there is not enough do we acquire-load the consumer's tail
@@ -435,34 +521,12 @@ size_t retro_spsc_write(retro_spsc_t *q, const void *data, size_t bytes)
    if (bytes == 0)
       return 0;
 
-   head_idx = head & q->mask;
-
-   /* first = bytes from head_idx to end-of-buffer */
-   first = spsc_contig(q, head_idx);
-   if (first > bytes)
-      first = bytes;
-
-   memcpy(q->buffer + head_idx, src, first);
-   memcpy(q->buffer, src + first, bytes - first);
+   spsc_copy_span(q, head, data, bytes);
 
    /* Publish: release-store ensures the memcpys above are globally
     * visible before the consumer observes the new head. */
    retro_atomic_store_release_size(&q->head, head + bytes);
    return bytes;
-}
-
-/* Copy a nonempty span at a producer-private cursor; publish only after
- * every span in the record has been copied. */
-static INLINE void spsc_copy_span(retro_spsc_t *q, size_t head,
-      const void *data, size_t bytes)
-{
-   size_t index = head & q->mask;
-   size_t first = spsc_contig(q, index);
-   if (first > bytes)
-      first = bytes;
-   memcpy(q->buffer + index, data, first);
-   if (bytes > first)
-      memcpy(q->buffer, (const uint8_t *)data + first, bytes - first);
 }
 
 size_t retro_spsc_write_pair(retro_spsc_t *q, const void *first,
@@ -496,32 +560,34 @@ size_t retro_spsc_write_pair(retro_spsc_t *q, const void *first,
 size_t retro_spsc_write_frames(retro_spsc_t *q, const void *data,
       size_t frames, size_t frame_bytes)
 {
-   size_t head, avail, bytes, index, first;
-   const uint8_t *src = (const uint8_t*)data;
+   size_t head, avail, bytes, end;
    if (!frames || !frame_bytes) return 0;
    head = retro_atomic_load_relaxed_size(&q->head);
-   avail = (q->capacity - (head - q->cached_tail)) / frame_bytes;
-   if (avail < frames)
+   /* Compare in bytes so a complete write needs no frame division.
+    * An overflowing request can never fit, but its prefix still can. */
+   bytes = frames > SIZE_MAX / frame_bytes ? SIZE_MAX : frames * frame_bytes;
+   avail = q->capacity - (head - q->cached_tail);
+   if (avail < bytes)
    {
       q->cached_tail = retro_atomic_load_acquire_size(&q->tail);
-      avail = (q->capacity - (head - q->cached_tail)) / frame_bytes;
+      avail = q->capacity - (head - q->cached_tail);
+      if (avail < bytes)
+      {
+         if (avail < frame_bytes) return 0;
+         frames = avail / frame_bytes;
+         bytes = frames * frame_bytes;
+      }
    }
-   if (frames > avail) frames = avail;
-   if (!frames) return 0;
-   /* Multiplication is bounded by capacity, even for an oversized request. */
-   bytes = frames * frame_bytes;
-   index = head & q->mask;
-   first = spsc_contig(q, index);
-   if (first > bytes) first = bytes;
-   memcpy(q->buffer + index, src, first);
-   memcpy(q->buffer, src + first, bytes - first);
-   retro_atomic_store_release_size(&q->head, head + bytes);
+   end = head + bytes;
+   spsc_copy_span(q, head, data, bytes);
+   retro_atomic_store_release_size(&q->head, end);
    return frames;
 }
 
-size_t retro_spsc_read(retro_spsc_t *q, void *data, size_t bytes)
+static INLINE size_t spsc_copy_out(retro_spsc_t *q, void *data,
+      size_t bytes, bool consume)
 {
-   size_t tail_idx, first;
+   size_t tail_idx, first, remaining;
    uint8_t *dst = (uint8_t*)data;
    /* acquire on head pairs with producer's release-store; this is
     * what makes the subsequent memcpys safe to read. */
@@ -541,49 +607,33 @@ size_t retro_spsc_read(retro_spsc_t *q, void *data, size_t bytes)
    if (bytes == 0)
       return 0;
 
+   remaining = bytes;
    tail_idx = tail & q->mask;
 
    first = spsc_contig(q, tail_idx);
-   if (first > bytes)
-      first = bytes;
+   if (bytes > first)
+   {
+      spsc_copy_fragment(dst, q->buffer + tail_idx, first);
+      dst += first;
+      tail_idx = 0;
+      remaining -= first;
+   }
+   spsc_copy_fragment(dst, q->buffer + tail_idx, remaining);
 
-   memcpy(dst, q->buffer + tail_idx, first);
-   memcpy(dst + first, q->buffer, bytes - first);
-
-   /* Publish: release-store so the producer can re-use this space. */
-   retro_atomic_store_release_size(&q->tail, tail + bytes);
+   /* A peek refreshes the cached head but keeps the bytes reserved. */
+   if (consume)
+      retro_atomic_store_release_size(&q->tail, tail + bytes);
    return bytes;
+}
+
+size_t retro_spsc_read(retro_spsc_t *q, void *data, size_t bytes)
+{
+   return spsc_copy_out(q, data, bytes, true);
 }
 
 size_t retro_spsc_peek(const retro_spsc_t *q, void *data, size_t bytes)
 {
-   size_t tail_idx, first;
-   uint8_t *dst = (uint8_t*)data;
-   /* Consumer side, same scheme as retro_spsc_read; the cast is only
-    * because peek takes a const queue and the cached copy is state. */
-   retro_spsc_t *w  = (retro_spsc_t*)q;
-   size_t tail  = retro_atomic_load_relaxed_size(&w->tail);
-   size_t avail = w->cached_head - tail;
-   if (avail < bytes)
-   {
-      w->cached_head = retro_atomic_load_acquire_size(&w->head);
-      avail          = w->cached_head - tail;
-   }
-   if (bytes > avail)
-      bytes = avail;
-   if (bytes == 0)
-      return 0;
-
-   tail_idx = tail & q->mask;
-
-   first    = spsc_contig(q, tail_idx);
-   if (first > bytes)
-      first = bytes;
-
-   memcpy(dst, q->buffer + tail_idx, first);
-   memcpy(dst + first, q->buffer, bytes - first);
-   /* No tail update: peek does not consume. */
-   return bytes;
+   return spsc_copy_out((retro_spsc_t*)q, data, bytes, false);
 }
 
 bool retro_spsc_write_reserve(retro_spsc_t *q, void **ptr, size_t bytes)
@@ -607,6 +657,29 @@ bool retro_spsc_write_reserve(retro_spsc_t *q, void **ptr, size_t bytes)
       return false;
    *ptr = q->buffer + index;
    return true;
+}
+
+size_t retro_spsc_write_reserve_pair(retro_spsc_t *q, void **first,
+      void **second, size_t bytes)
+{
+   size_t head, index, span;
+   *first = *second = NULL;
+   if (!bytes || bytes > q->capacity)
+      return 0;
+   head = retro_atomic_load_relaxed_size(&q->head);
+   if (q->capacity - (head - q->cached_tail) < bytes)
+   {
+      q->cached_tail = retro_atomic_load_acquire_size(&q->tail);
+      if (q->capacity - (head - q->cached_tail) < bytes)
+         return 0;
+   }
+   index = head & q->mask;
+   span  = spsc_contig(q, index);
+   *first = q->buffer + index;
+   if (span >= bytes)
+      return bytes;
+   *second = q->buffer;
+   return span;
 }
 
 size_t retro_spsc_write_begin(retro_spsc_t *q, void **ptr)
@@ -678,7 +751,20 @@ size_t retro_spsc_read_begin_pair(retro_spsc_t *q, const void **first,
    return bytes;
 }
 
-size_t retro_spsc_read_begin(retro_spsc_t *q, const void **ptr)
+size_t retro_spsc_peek_available(retro_spsc_t *q, const void **ptr, size_t *span)
+{
+   size_t tail  = retro_atomic_load_relaxed_size(&q->tail);
+   size_t head  = retro_atomic_load_acquire_size(&q->head);
+   size_t avail = head - tail;
+   size_t index = tail & q->mask;
+   size_t first = spsc_contig(q, index);
+   q->cached_head = head;
+   *ptr  = q->buffer + index;
+   *span = avail < first ? avail : first;
+   return avail;
+}
+
+size_t retro_spsc_peek_span(retro_spsc_t *q, const void **ptr)
 {
    size_t tail_idx, span;
    /* tail is ours (relaxed).  Available from the private copy of
@@ -698,6 +784,11 @@ size_t retro_spsc_read_begin(retro_spsc_t *q, const void **ptr)
       span = avail;
    *ptr = q->buffer + tail_idx;
    return span;
+}
+
+size_t retro_spsc_read_begin(retro_spsc_t *q, const void **ptr)
+{
+   return retro_spsc_peek_span(q, ptr);
 }
 
 void retro_spsc_read_end(retro_spsc_t *q, size_t bytes)

@@ -75,6 +75,11 @@ uint8_t *rbmp_save_image_string(
  * is only consulted for BGR24 payload bounding. */
 size_t rbmp_row_size(unsigned width, enum rbmp_source_type type);
 
+/* True when each row can be written directly, even if the rows
+ * themselves are separated by a gap or walked in reverse. */
+bool rbmp_can_borrow_row(unsigned width, unsigned pitch,
+      enum rbmp_source_type type);
+
 const uint8_t *rbmp_encode_row(uint8_t *line, const void *row,
       unsigned width, unsigned pitch, enum rbmp_source_type type);
 
@@ -121,6 +126,9 @@ void rbmp_set_avail(rbmp_t *rbmp, size_t avail);
 
 /** True when the last rbmp_process_image() stopped at the frontier
  * set by rbmp_set_avail() rather than finishing. */
+/* Bytes no longer needed until restart. */
+size_t rbmp_consumed(const rbmp_t *bmp);
+
 bool rbmp_need_more(rbmp_t *rbmp);
 
 int rbmp_process_image(rbmp_t *rbmp, void **buf,
@@ -132,6 +140,32 @@ void form_bmp_header(uint8_t *header,
       bool is32bpp);
 
 bool rbmp_set_buf_ptr(rbmp_t *rbmp, void *data);
+
+/* Where a decode's rows go instead of an image (rbmp_set_rows):
+ *   size  the image's size, before any row; false: the image is made
+ *         as without rbmp_set_rows (NULL: any size)
+ *   done  row y, width 32-bit pixels in the format rbmp_process_image
+ *         is asked for, in byte order (as an image's words lie on a
+ *         little-endian host), each row once, in the file's order -
+ *         bottom to top for a BMP stored bottom-up; valid until the
+ *         call returns */
+struct rbmp_rows
+{
+   bool (*size)(void *user, unsigned width, unsigned height);
+   void (*done)(void *user, unsigned y, const uint8_t *px);
+   void  *user;
+};
+
+/* Before the first rbmp_process_image: the decode, in its slices and
+ * against rbmp_set_avail's frontier as ever, hands its rows to @rows,
+ * and the IMAGE_PROCESS_END that finishes it gives no image (*buf
+ * NULL).  An image whose size @rows declines is made as without the
+ * call.  Whether a 32-bit image with an alpha channel is forced opaque
+ * (every alpha 0) takes the whole file: over a prefix such an image
+ * waits (IMAGE_PROCESS_WAIT) until all of it is here, and its alpha is
+ * read before the first row.  For that one image; @rows stays the caller's until then.
+ * Returns false once a decode has begun. */
+bool rbmp_set_rows(rbmp_t *rbmp, const struct rbmp_rows *rows);
 
 void rbmp_free(rbmp_t *rbmp);
 

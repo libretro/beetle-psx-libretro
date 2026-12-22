@@ -20,56 +20,66 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
+/*
+ * What it implements: texture image loading and lifetime management
+ * through compiled image backends, including JPEG/WebP EXIF orientation.
+ * Orientation follows row-based thumbnail reduction and yields between
+ * bounded in-place permutation batches; no second pixel surface is made.
+ *
+ * What it does not implement: decoding formats whose backend is absent
+ * from the build.
+ */
+
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <formats/image_narrow.h>
 #include <stddef.h>
 
 #include <boolean.h>
 #include <formats/image.h>
+#include <formats/image_orientation.h>
 #include <formats/data_transfer.h>
-#ifdef HAVE_RPNG
-#include <formats/rpng.h>
-#endif
-#ifdef HAVE_RJPEG
-#include <formats/rjpeg.h>
-#endif
-#ifdef HAVE_RTGA
-#include <formats/rtga.h>
-#endif
-#ifdef HAVE_RBMP
-#include <formats/rbmp.h>
-#endif
-#ifdef HAVE_RWEBP
-#include <formats/rwebp.h>
+#include "image_transfer_rows.h"
+#ifdef HAVE_RGIF
+#include <formats/rgif.h>
 #endif
 
 enum image_type_enum image_texture_get_type(const char *path)
 {
-   /* We are comparing against a fixed list of file
-    * extensions, the longest (jpeg) being 4 characters
-    * in length. We therefore only need to extract the first
-    * 5 characters from the extension of the input path
-    * to correctly validate a match */
-   size_t len;
-   const char *ext = NULL;
-   if (!path || *path == '\0')
-      return IMAGE_TYPE_NONE;
+   const char *dot = path ? strrchr(path, '.') : NULL;
+   return dot ? image_texture_get_type_ext(dot + 1) : IMAGE_TYPE_NONE;
+}
 
-   ext = strrchr(path, '.');
-   if (!ext || (*(++ext) == '\0'))
-      return IMAGE_TYPE_NONE;
+enum image_type_enum image_texture_get_type_len(const char *path, size_t len)
+{
+   /* Only the last two possible dot positions can match a supported
+    * extension. Check the shorter suffix first for adjacent dots. */
+   if (path && len >= 4)
+   {
+      if (path[len - 4] == '.')
+         return image_texture_get_type_ext(path + len - 3);
+      if (len >= 5 && path[len - 5] == '.')
+         return image_texture_get_type_ext(path + len - 4);
+   }
+   return IMAGE_TYPE_NONE;
+}
 
-   len = strlen(ext);
-
-   /* All supported extensions are 3 or 4 characters */
-   if (len < 3 || len > 4)
+enum image_type_enum image_texture_get_type_ext(const char *ext)
+{
+   /* Only three- and four-byte extensions are supported. */
+   if (!ext || !ext[0] || !ext[1] || !ext[2] || (ext[3] && ext[4]))
       return IMAGE_TYPE_NONE;
 
    /* Compare with inline lowering — avoids copy + tolower pass */
-   switch (len)
+   switch (ext[3] ? 4 : 3)
    {
       case 3:
+#if defined(HAVE_MENU) && (!defined(HAVE_RPDF) || HAVE_RPDF)
+         if ((ext[0] | 0x20) == 'p' && (ext[1] | 0x20) == 'd' &&
+             (ext[2] | 0x20) == 'f')
+            return IMAGE_TYPE_PDF;
+#endif
 #ifdef HAVE_RWEBM
          if ((ext[0] | 0x20) == 'm' &&
              (ext[1] | 0x20) == 'k' &&
@@ -106,6 +116,12 @@ enum image_type_enum image_texture_get_type(const char *path)
              (ext[2] | 0x20) == 'f')
             return IMAGE_TYPE_GIF;
 #endif
+#ifdef HAVE_RAVI
+         if ((ext[0] | 0x20) == 'a' &&
+             (ext[1] | 0x20) == 'v' &&
+             (ext[2] | 0x20) == 'i')
+            return IMAGE_TYPE_AVI;
+#endif
 #ifdef HAVE_RDDS
          if ((ext[0] | 0x20) == 'd' &&
              (ext[1] | 0x20) == 'd' &&
@@ -113,6 +129,12 @@ enum image_type_enum image_texture_get_type(const char *path)
             return IMAGE_TYPE_DDS;
 #endif
 #ifdef HAVE_RMP4
+#ifdef HAVE_RMPEG4
+         if ((ext[0] | 0x20) == 'f' &&
+             (ext[1] | 0x20) == 'l' &&
+             (ext[2] | 0x20) == 'v')
+            return IMAGE_TYPE_MP4;
+#endif
          if ((ext[0] | 0x20) == 'm' &&
              (ext[1] | 0x20) == 'o' &&
              (ext[2] | 0x20) == 'v')
@@ -166,35 +188,105 @@ struct image_loader
    void *abort_ud;
    size_t len;
    size_t avail;
+#ifdef IMAGE_LOADER_HAS_WINDOW
+   data_transfer_t *window;
+   size_t window_header;
+#endif
+#ifdef HAVE_RPNG
+   bool png_stream;
+#endif
+#ifdef HAVE_RJPEG
+   size_t jpeg_pin_lo, jpeg_pin_hi;
+   bool jpeg_previews;
+   unsigned jpeg_shown;
+#endif
+   size_t orientation_at;
+   unsigned orientation;
+   bool orientation_ready;
+   struct image_orientation_pixels orientation_pixels;
    unsigned width;
    unsigned height;
    enum image_type_enum type;
    enum image_loader_state state;
    void *keep_source;     /* the data_transfer holding buf, or NULL */
    bool  source_kept;     /* the image took it */
+   /* image_loader_set_row_sink: the sink, its cap and, once the
+    * decoder has told it the size and it took the image, its state;
+    * rows_hook is what the decoder reads the hooks through */
+   const struct image_row_sink *sink;
+   void *sink_state;
+   union image_transfer_rows rows_hook;
+   unsigned sink_cap;
    uint8_t phase;  /* 0: the transfer, 1: the pixels */
    bool pix10;
    bool fp16;
    image_texture_request_t req;
 };
 
+static bool image_loader_rows_size(void *user, unsigned w, unsigned h)
+{
+   image_loader_t *l = (image_loader_t*)user;
+   if (l->sink->begin)
+      l->sink_state = l->sink->begin(w, h, l->sink_cap);
+   else
+   {
+      const struct image_row_sink_context *ctx =
+         (const struct image_row_sink_context*)l->sink;
+      l->sink_state = ctx->begin_context(ctx->user, w, h);
+   }
+   return l->sink_state != NULL;
+}
+
+static void image_loader_rows_done(void *user, unsigned y,
+      const uint8_t *px)
+{
+   image_loader_t *l = (image_loader_t*)user;
+   l->sink->put(l->sink_state, y, px);
+}
+
+static void image_loader_rows_end(image_loader_t *l)
+{
+   if (l->sink_state)
+      l->sink->release(l->sink_state);
+   l->sink_state = NULL;
+}
+
+/* Some downloads retain a PNG extension after JPEG conversion.
+ * Use the same decoder for header polling and transfer creation. */
+static enum image_type_enum image_loader_source_type(enum image_type_enum type,
+      const void *buf, size_t avail)
+{
+#ifdef HAVE_RJPEG
+   if (type == IMAGE_TYPE_PNG && avail >= 3 && !memcmp(buf, "\xff\xd8\xff", 3))
+      return IMAGE_TYPE_JPEG;
+#else
+   (void)buf;
+   (void)avail;
+#endif
+   return type;
+}
+
 bool image_loader_ready(enum image_type_enum type,
       const void *buf, size_t avail)
 {
    if (!buf || !avail)
       return false;
-   switch (type)
+   switch (image_loader_source_type(type, buf, avail))
    {
       /* The video stills decode against a growing buffer from the
        * first byte; the picture decoders paint from a prefix once
-       * their header is resident. WEBP has no wall to stall at, so
-       * it starts only once the still's chunk is whole. */
+       * their header is resident. */
+#ifdef HAVE_RGIF
+      case IMAGE_TYPE_GIF:
+         return rgif_header_ready((const uint8_t*)buf, avail);
+#endif
       case IMAGE_TYPE_WEBM:
       case IMAGE_TYPE_MP4:
          return true;
 #ifdef HAVE_RWEBP
       case IMAGE_TYPE_WEBP:
-         return rwebp_still_ready(buf, avail);
+         return avail >= 12 && !memcmp(buf, "RIFF", 4)
+               && !memcmp((const uint8_t*)buf + 8, "WEBP", 4);
 #endif
 #ifdef HAVE_RPNG
       case IMAGE_TYPE_PNG:
@@ -218,6 +310,16 @@ bool image_loader_ready(enum image_type_enum type,
    return false;
 }
 
+/* Callers provide zeroed storage. */
+static void image_loader_init(image_loader_t *l, enum image_type_enum type,
+      const image_texture_request_t *req)
+{
+   l->type  = type;
+   l->state = IMAGE_LOADER_RUNNING;
+   if (req)
+      l->req = *req;
+}
+
 image_loader_t *image_loader_new(enum image_type_enum type,
       const image_texture_request_t *req)
 {
@@ -226,35 +328,21 @@ image_loader_t *image_loader_new(enum image_type_enum type,
       return NULL;
    if (!(l = (image_loader_t*)calloc(1, sizeof(*l))))
       return NULL;
-   l->type  = type;
-   l->state = IMAGE_LOADER_RUNNING;
-   if (req)
-      l->req = *req;
+   image_loader_init(l, type, req);
    return l;
 }
 
-bool image_loader_start(image_loader_t *l, const void *buf, size_t len,
-      size_t avail)
+/* The transfer over l->buf, made and started; with the row sink
+ * when @rows (the sink rides the decode, which still runs in its
+ * steps against the frontier). */
+static bool image_loader_open(image_loader_t *l, bool rows)
 {
-   if (!l || l->xfer || !buf || !len)
-      return false;
    if (!(l->xfer = image_transfer_new(l->type)))
       return false;
-   l->buf   = (const uint8_t*)buf;
-   l->len   = len;
-   l->avail = avail < len ? avail : len;
-   /* WEBP has no avail wall: it sees the bytes read so far and no
-    * more, and its start gate above admits it only once the still's
-    * chunk lies within them. The others wall at the frontier. */
-   if (l->type == IMAGE_TYPE_WEBP)
-      image_transfer_set_buffer_ptr(l->xfer, l->type,
-            (uint8_t*)buf, l->avail);
-   else
-   {
-      image_transfer_set_buffer_ptr(l->xfer, l->type, (uint8_t*)buf, len);
-      if (l->avail < len)
-         image_transfer_set_avail(l->xfer, l->type, l->avail);
-   }
+   image_transfer_set_buffer_ptr(l->xfer, l->type,
+         (uint8_t*)l->buf, l->len);
+   if (l->avail < l->len)
+      image_transfer_set_avail(l->xfer, l->type, l->avail);
    if (l->req.want_10bit)
       image_transfer_set_want_10bit(l->xfer, l->type, 1);
    if (l->req.want_fp16)
@@ -262,10 +350,48 @@ bool image_loader_start(image_loader_t *l, const void *buf, size_t len,
    /* The channel order now: the JPEG decoder emits final pixels
     * during the transfer, before the process call could name it. */
    image_transfer_set_rgba(l->xfer, l->type, l->req.rgba);
+   /* An image headed for a cap goes there a row at a time where the
+    * decoder can, never made at full size (8-bit only: the sink sums
+    * 8-bit lanes) */
+   if (rows && l->sink)
+   {
+#ifdef HAVE_RJPEG
+      /* JPEG always emits 8-bit channels, including on HDR displays. */
+      if (l->type == IMAGE_TYPE_JPEG && l->req.jpeg_thumbnail)
+         rjpeg_set_thumbnail_cap((rjpeg_t*)l->xfer, l->sink_cap);
+      else
+#endif
+      if (l->req.want_10bit || l->req.want_fp16)
+         rows = false;
+   }
+   if (rows && l->sink)
+      image_transfer_bind_rows(&l->rows_hook, l->xfer, l->type,
+            image_loader_rows_size, image_loader_rows_done, l);
+#ifdef HAVE_RPNG
+   l->png_stream = l->type == IMAGE_TYPE_PNG && (l->window || l->avail < l->len);
+   if (l->png_stream) l->phase = 1;
+#endif
    if (!image_transfer_start(l->xfer, l->type))
    {
       image_transfer_free(l->xfer, l->type);
-      l->xfer  = NULL;
+      l->xfer = NULL;
+      image_loader_rows_end(l);
+      return false;
+   }
+   return true;
+}
+
+bool image_loader_start(image_loader_t *l, const void *buf, size_t len,
+      size_t avail)
+{
+   if (!l || l->xfer || !buf || !len)
+      return false;
+   l->buf   = (const uint8_t*)buf;
+   l->len   = len;
+   l->avail = avail < len ? avail : len;
+   l->type  = image_loader_source_type(l->type, buf, l->avail);
+   if (!image_loader_open(l, true))
+   {
       l->state = IMAGE_LOADER_ERROR;
       return false;
    }
@@ -278,6 +404,53 @@ void image_loader_set_avail(image_loader_t *l, size_t avail)
       return;
    l->avail = avail < l->len ? avail : l->len;
    image_transfer_set_avail(l->xfer, l->type, avail);
+}
+
+void image_loader_set_row_sink(image_loader_t *l, unsigned cap,
+      const struct image_row_sink *sink)
+{
+   if (l && !l->xfer)
+   {
+      l->sink     = cap ? sink : NULL;
+      l->sink_cap = cap;
+   }
+}
+
+/* The decode finished with its rows in the sink: the image is the
+ * sink's.  Should the sink not make it (its last stage refused), the
+ * whole decode runs again without it, as when there was no sink, so
+ * the caller gets what it always did. */
+static enum image_loader_state image_loader_rows_finish(image_loader_t *l)
+{
+   bool ok = l->sink->finish(l->sink_state, &l->pixels, &l->width,
+         &l->height);
+   image_loader_rows_end(l);
+   if (ok)
+   {
+      l->pix10 = false;
+      l->fp16  = false;
+      return IMAGE_LOADER_DONE;
+   }
+   image_transfer_free(l->xfer, l->type);
+   l->xfer  = NULL;
+   l->phase = 0;
+#ifdef IMAGE_LOADER_HAS_WINDOW
+   if (l->window)
+   {
+      /* Sink declined the result. Restore the header before replay. */
+      data_transfer_window_pin(l->window, 0, 0);
+#ifdef HAVE_RJPEG
+      l->jpeg_pin_lo = l->jpeg_pin_hi = 0;
+#endif
+      data_transfer_window_rewind(l->window);
+      if (!data_transfer_window_extend(l->window, l->window_header))
+         return IMAGE_LOADER_ERROR;
+      l->avail = l->window_header;
+   }
+#endif
+   if (!image_loader_open(l, false))
+      return IMAGE_LOADER_ERROR;
+   return IMAGE_LOADER_RUNNING;
 }
 
 void image_loader_set_abort(image_loader_t *l,
@@ -304,9 +477,14 @@ static void texture_compressed_free(struct texture_compressed *tc)
 {
    if (tc->source)
       data_transfer_free((data_transfer_t*)tc->source);
-   else
-      free(tc->storage);
-   free(tc->mips);
+   /* Loader payloads have the mip table immediately after the header.
+    * Keep accepting separately allocated tables and storage. */
+   if (tc->mips != (struct texture_mip*)(tc + 1))
+   {
+      if (!tc->source)
+         free(tc->storage);
+      free(tc->mips);
+   }
    free(tc);
 }
 
@@ -321,51 +499,63 @@ static enum image_loader_state image_loader_transferred(image_loader_t *l)
    if (     l->req.want_compressed
          && image_transfer_get_gpu_layout(l->xfer, l->type, l->len, &lay))
    {
-      /* The source kept or copied, so the mip pointers outlive the
-       * caller's buffer; the CPU decode is deferred to
-       * image_texture_realize_rgba */
-      struct texture_compressed *tc = (struct texture_compressed*)
-         calloc(1, sizeof(*tc));
-      if (tc)
+      /* The header, mip table and optional source copy share a lifetime.
+       * A retained transfer already owns the bytes for CPU fallback. */
+      size_t header = sizeof(struct texture_compressed)
+                    + (size_t)lay.num_mips * sizeof(struct texture_mip);
+      size_t copy = l->keep_source ? 0 : l->len;
+      struct texture_compressed *tc;
+      if (copy <= (size_t)-1 - header &&
+            (tc = (struct texture_compressed*)malloc(header + copy)))
       {
-         tc->mips    = (struct texture_mip*)
-            malloc((size_t)lay.num_mips * sizeof(*tc->mips));
-         tc->storage = l->keep_source ? (void*)l->buf : malloc(l->len);
-         if (tc->mips && tc->storage)
+         unsigned i;
+         tc->mips   = (struct texture_mip*)(tc + 1);
+         tc->source = l->keep_source;
+         if (l->keep_source)
          {
-            unsigned i;
-            if (l->keep_source)
-            {
-               tc->source     = l->keep_source;
-               l->source_kept = true;
-            }
-            else
-               memcpy(tc->storage, l->buf, l->len);
-            tc->storage_len = l->len;
-            tc->num_mips    = lay.num_mips;
-            tc->format      = lay.format;
-            tc->type        = l->type;
-            for (i = 0; i < lay.num_mips; i++)
-            {
-               tc->mips[i].data   = (const unsigned char*)tc->storage
-                                  + lay.offset[i];
-               tc->mips[i].width  = lay.width[i];
-               tc->mips[i].height = lay.height[i];
-               tc->mips[i].size   = lay.size[i];
-            }
-            l->compressed = tc;
-            l->width      = lay.width[0];
-            l->height     = lay.height[0];
-            return IMAGE_LOADER_DONE;
+            tc->storage    = (void*)l->buf;
+            l->source_kept = true;
          }
-         if (!l->keep_source)
-            free(tc->storage);
-         free(tc->mips);
-         free(tc);
-         /* Out of memory for the copy: the CPU decode below instead */
+         else
+         {
+            tc->storage = tc->mips + lay.num_mips;
+            memcpy(tc->storage, l->buf, copy);
+         }
+         tc->storage_len = l->len;
+         tc->num_mips    = lay.num_mips;
+         tc->format      = lay.format;
+         tc->type        = l->type;
+         for (i = 0; i < lay.num_mips; i++)
+         {
+            tc->mips[i].data   = (const unsigned char*)tc->storage
+                               + lay.offset[i];
+            tc->mips[i].width  = lay.width[i];
+            tc->mips[i].height = lay.height[i];
+            tc->mips[i].size   = lay.size[i];
+         }
+         l->compressed = tc;
+         l->width      = lay.width[0];
+         l->height     = lay.height[0];
+         return IMAGE_LOADER_DONE;
       }
+      /* Fall back to CPU decoding if allocation failed. */
    }
    return IMAGE_LOADER_RUNNING;
+}
+
+static enum image_loader_state image_loader_orient(image_loader_t *l,
+      int64_t (*now)(void), int64_t deadline)
+{
+   int status;
+   l->phase = 2;
+   do
+   {
+      status = image_orientation_pixels_step(&l->orientation_pixels, l->pixels,
+            &l->width, &l->height, l->orientation);
+      if (status) return (l->state = status > 0 ? IMAGE_LOADER_DONE : IMAGE_LOADER_ERROR);
+      if (l->should_abort && l->should_abort(l->abort_ud)) return (l->state = IMAGE_LOADER_ERROR);
+   } while (!now || now() < deadline);
+   return (l->state = IMAGE_LOADER_RUNNING);
 }
 
 enum image_loader_state image_loader_step(image_loader_t *l,
@@ -377,10 +567,21 @@ enum image_loader_state image_loader_step(image_loader_t *l,
       return l->state;
    l->state = IMAGE_LOADER_RUNNING;
 
-   /* Each loop runs its first iteration whatever the budget, so a
-    * caller whose window is spent still progresses; a timed step ends
-    * at a phase change rather than beginning the next phase's first
-    * pass on top of the time it already took. */
+   if (l->phase == 2) return image_loader_orient(l, now, deadline);
+   if (!l->orientation_ready)
+   {
+      int status = 1;
+      if (l->type == IMAGE_TYPE_JPEG || l->type == IMAGE_TYPE_WEBP)
+         do
+         {
+            status = image_orientation_scan(l->buf, l->len, l->avail,
+                  l->type == IMAGE_TYPE_JPEG, &l->orientation_at, &l->orientation);
+            if (l->should_abort && l->should_abort(l->abort_ud)) return (l->state = IMAGE_LOADER_ERROR);
+         } while (!status && !now);
+      if (status < 0) return (l->state = IMAGE_LOADER_WAIT);
+      if (!status) return IMAGE_LOADER_RUNNING;
+      l->orientation_ready = true;
+   }
    if (l->phase == 0)
    {
       do
@@ -399,6 +600,11 @@ enum image_loader_state image_loader_step(image_loader_t *l,
          }
          if (l->should_abort && l->should_abort(l->abort_ud))
             return (l->state = IMAGE_LOADER_ERROR);
+#ifdef HAVE_RJPEG
+         if (now && l->jpeg_previews
+               && rjpeg_preview_stage((const rjpeg_t*)l->xfer) > l->jpeg_shown)
+            return IMAGE_LOADER_RUNNING;
+#endif
       } while (!now || now() < deadline);
       if (l->phase == 0)
          return IMAGE_LOADER_RUNNING;
@@ -406,8 +612,27 @@ enum image_loader_state image_loader_step(image_loader_t *l,
 
    do
    {
-      int ret = image_transfer_process(l->xfer, l->type,
+      int ret;
+#ifdef HAVE_RPNG
+      if (l->png_stream)
+         ret = rpng_stream_step((rpng_t*)l->xfer, (void**)&l->pixels,
+               &l->width, &l->height, l->req.rgba);
+      else
+#endif
+         ret = image_transfer_process(l->xfer, l->type,
             &l->pixels, l->len, &l->width, &l->height, l->req.rgba);
+#ifdef HAVE_RWEBP
+      /* Also reclaim between slices in the blocking file loader. */
+      if (l->window && l->type == IMAGE_TYPE_WEBP
+            && (ret == IMAGE_PROCESS_NEXT || ret == IMAGE_PROCESS_WAIT))
+      {
+         size_t lo, hi;
+         size_t at = rwebp_still_consumed_pinned((const rwebp_t*)l->xfer, &lo, &hi);
+         if (!data_transfer_window_pin(l->window, lo, hi))
+            return (l->state = IMAGE_LOADER_ERROR);
+         data_transfer_window_advance(l->window, at);
+      }
+#endif
       switch (ret)
       {
          case IMAGE_PROCESS_NEXT:
@@ -416,18 +641,182 @@ enum image_loader_state image_loader_step(image_loader_t *l,
                return (l->state = IMAGE_LOADER_ERROR);
             break;
          case IMAGE_PROCESS_WAIT:
-            /* A video still at the frontier: nothing was consumed */
+            /* The decoder needs another input span. */
             return (l->state = IMAGE_LOADER_WAIT);
          case IMAGE_PROCESS_END:
+            if (l->sink_state)
+            {
+               if ((l->state = image_loader_rows_finish(l)) != IMAGE_LOADER_RUNNING)
+                  return l->state == IMAGE_LOADER_DONE ? image_loader_orient(l, now, deadline) : l->state;
+               /* Decoding again, whole: back to the transfer */
+               return image_loader_step(l, now, deadline);
+            }
             l->pix10 = image_transfer_is_10bit(l->xfer, l->type);
             l->fp16  = image_transfer_is_fp16(l->xfer, l->type);
-            return (l->state = IMAGE_LOADER_DONE);
+            return image_loader_orient(l, now, deadline);
          default:
             return (l->state = IMAGE_LOADER_ERROR);
       }
    } while (!now || now() < deadline);
    return IMAGE_LOADER_RUNNING;
 }
+
+#ifdef IMAGE_LOADER_HAS_WINDOW
+bool image_loader_window_supported(enum image_type_enum type)
+{
+   switch (type)
+   {
+#ifdef HAVE_RJPEG
+      case IMAGE_TYPE_JPEG: return true;
+#endif
+#ifdef HAVE_RGIF
+      case IMAGE_TYPE_GIF: return true;
+#endif
+#ifdef HAVE_RPNG
+      case IMAGE_TYPE_PNG: return true;
+#endif
+#ifdef HAVE_RWEBP
+      case IMAGE_TYPE_WEBP: return true;
+#endif
+#ifdef HAVE_RBMP
+      case IMAGE_TYPE_BMP: return true;
+#endif
+#ifdef HAVE_RTGA
+      case IMAGE_TYPE_TGA: return true;
+#endif
+      default: return false;
+   }
+}
+
+enum image_loader_state image_loader_step_window(image_loader_t *l,
+      data_transfer_t *dt, int64_t (*now)(void), int64_t deadline)
+{
+   enum image_loader_state st;
+   if (!l || !dt || !image_loader_window_supported(l->type)
+         || ((l->xfer || l->window) && dt != l->window))
+      return IMAGE_LOADER_ERROR;
+   if (l->state == IMAGE_LOADER_DONE || l->state == IMAGE_LOADER_ERROR)
+      return l->state;
+   l->window = dt;
+   if (!l->xfer || l->state == IMAGE_LOADER_WAIT)
+   {
+      size_t len, end;
+      const uint8_t *base = data_transfer_window_base(dt, &len);
+      if (!base || l->avail >= len || (l->should_abort && l->should_abort(l->abort_ud)))
+         return (l->state = IMAGE_LOADER_ERROR);
+      end = len - l->avail > 65536 ? l->avail + 65536 : len;
+      if (!data_transfer_window_extend(dt, end))
+         return (l->state = IMAGE_LOADER_ERROR);
+      if (!l->xfer)
+      {
+         if (end < len && !image_loader_ready(l->type, base, end))
+         {
+            l->avail = end;
+            return IMAGE_LOADER_RUNNING;
+         }
+         if (!image_loader_start(l, base, len, end))
+            return (l->state = IMAGE_LOADER_ERROR);
+         l->window_header = end;
+      }
+      else
+         image_loader_set_avail(l, end);
+   }
+   st = image_loader_step(l, now, deadline);
+   if (st == IMAGE_LOADER_WAIT && l->avail == l->len)
+      return (l->state = IMAGE_LOADER_ERROR);
+#ifdef HAVE_RGIF
+   if (l->type == IMAGE_TYPE_GIF && st == IMAGE_LOADER_WAIT)
+      data_transfer_window_advance(dt, rgif_consumed((const rgif_t*)l->xfer));
+#endif
+#ifdef HAVE_RBMP
+   if (l->type == IMAGE_TYPE_BMP && (st == IMAGE_LOADER_WAIT || st == IMAGE_LOADER_RUNNING))
+      data_transfer_window_advance(dt, rbmp_consumed((const rbmp_t*)l->xfer));
+#endif
+#ifdef HAVE_RTGA
+   if (l->type == IMAGE_TYPE_TGA && (st == IMAGE_LOADER_WAIT || st == IMAGE_LOADER_RUNNING))
+   {
+      size_t lo, hi;
+      size_t at = rtga_consumed((const rtga_t*)l->xfer, &lo, &hi);
+      if (!data_transfer_window_pin(dt, lo, hi))
+         return (l->state = IMAGE_LOADER_ERROR);
+      data_transfer_window_advance(dt, at);
+   }
+#endif
+#ifdef HAVE_RPNG
+   if (l->png_stream && (st == IMAGE_LOADER_WAIT || st == IMAGE_LOADER_RUNNING))
+      data_transfer_window_advance(dt, rpng_stream_consumed((const rpng_t*)l->xfer));
+#endif
+#ifdef HAVE_RJPEG
+   if (l->type == IMAGE_TYPE_JPEG && (st == IMAGE_LOADER_WAIT || st == IMAGE_LOADER_RUNNING)
+         && l->orientation_ready && !l->phase)
+   {
+      size_t at = rjpeg_consumed_pinned((const rjpeg_t*)l->xfer,
+            &l->jpeg_pin_lo, &l->jpeg_pin_hi);
+      if (!data_transfer_window_pin(dt, l->jpeg_pin_lo, l->jpeg_pin_hi))
+         return (l->state = IMAGE_LOADER_ERROR);
+      data_transfer_window_advance(dt, at);
+   }
+   else if (l->jpeg_pin_hi)
+   {
+      data_transfer_window_pin(dt, 0, 0);
+      l->jpeg_pin_lo = l->jpeg_pin_hi = 0;
+   }
+#endif
+   return st == IMAGE_LOADER_WAIT ? IMAGE_LOADER_RUNNING : st;
+}
+#endif
+
+#ifdef HAVE_RJPEG
+enum image_loader_state image_loader_step_jpeg_window(image_loader_t *l,
+      data_transfer_t *dt, int64_t (*now)(void), int64_t deadline)
+{
+   if (!l || l->type != IMAGE_TYPE_JPEG) return IMAGE_LOADER_ERROR;
+   return image_loader_step_window(l, dt, now, deadline);
+}
+
+void image_loader_enable_jpeg_previews(image_loader_t *l)
+{
+   if (l && l->type == IMAGE_TYPE_JPEG)
+      l->jpeg_previews = true;
+}
+
+bool image_loader_jpeg_preview(image_loader_t *l, struct texture_image *img)
+{
+   struct image_orientation_pixels orient;
+   unsigned w, h, stage;
+   uint32_t *pixels;
+   int status;
+   if (!l || !img || l->type != IMAGE_TYPE_JPEG || !l->orientation_ready)
+      return false;
+   stage = rjpeg_preview_stage((const rjpeg_t*)l->xfer);
+   if (stage <= l->jpeg_shown || !rjpeg_preview((const rjpeg_t*)l->xfer, NULL, &w, &h))
+      return false;
+   /* Do not keep yielding at the same stage on allocation failure. */
+   l->jpeg_shown = stage;
+   pixels = (uint32_t*)malloc(w * h * sizeof(*pixels));
+   if (!pixels || !rjpeg_preview((const rjpeg_t*)l->xfer, pixels, &w, &h))
+   {
+      free(pixels);
+      return false;
+   }
+   memset(&orient, 0, sizeof(orient));
+   do
+      status = image_orientation_pixels_step(&orient, pixels, &w, &h, l->orientation);
+   while (!status);
+   free(orient.seen);
+   if (status < 0)
+   {
+      free(pixels);
+      return false;
+   }
+   memset(img, 0, sizeof(*img));
+   img->pixels = pixels;
+   img->width = w;
+   img->height = h;
+   img->supports_rgba = l->req.rgba;
+   return true;
+}
+#endif
 
 bool image_loader_finish(image_loader_t *l, struct texture_image *img)
 {
@@ -454,6 +843,8 @@ int image_loader_png_probe(const image_loader_t *l)
     * can only say "not yet", which would read as "still" */
    if (!l || l->type != IMAGE_TYPE_PNG || !l->buf || l->avail < l->len)
       return -1;
+   if (l->png_stream)
+      return rpng_stream_apng((const rpng_t*)l->xfer);
    if (rpng_is_apng_ex(l->buf, l->len, &more))
       return 1;
    return 0;
@@ -470,15 +861,27 @@ void *image_loader_detach_anim_stream(image_loader_t *l)
    return image_transfer_detach_anim_stream(l->xfer, l->type);
 }
 
+static void image_loader_release(image_loader_t *l)
+{
+#ifdef IMAGE_LOADER_HAS_WINDOW
+   if (l->window)
+      data_transfer_window_pin(l->window, 0, 0);
+#endif
+   if (l->xfer)
+      image_transfer_free(l->xfer, l->type);
+   /* After the transfer: the decoder reads the hooks until it goes */
+   image_loader_rows_end(l);
+   if (l->compressed)
+      texture_compressed_free(l->compressed);
+   free(l->orientation_pixels.seen);
+   free(l->pixels);
+}
+
 void image_loader_free(image_loader_t *l)
 {
    if (!l)
       return;
-   if (l->xfer)
-      image_transfer_free(l->xfer, l->type);
-   if (l->compressed)
-      texture_compressed_free(l->compressed);
-   free(l->pixels);
+   image_loader_release(l);
    free(l);
 }
 
@@ -494,29 +897,60 @@ static void image_texture_clear(struct texture_image *img)
    img->fp16          = false;
 }
 
-bool image_texture_load_buffer_probe(data_transfer_t *keep,
+#ifdef IMAGE_LOADER_HAS_WINDOW
+bool image_texture_load_window_sink_probe(struct data_transfer *window,
+      struct texture_image *out_img, enum image_type_enum type,
+      const image_texture_request_t *req,
+      bool (*should_abort)(void *ud), void *ud, int *png_probe,
+      unsigned cap, const struct image_row_sink *sink)
+{
+   image_loader_t loader;
+   enum image_loader_state st;
+   bool loaded;
+
+   memset(&loader, 0, sizeof(loader));
+   image_loader_init(&loader, type, req);
+   image_loader_set_abort(&loader, should_abort, ud);
+   image_loader_set_row_sink(&loader, cap, sink);
+   do
+      st = image_loader_step_window(&loader, window, NULL, 0);
+   while (st == IMAGE_LOADER_RUNNING);
+   loaded = st == IMAGE_LOADER_DONE && image_loader_finish(&loader, out_img);
+   if (loaded && png_probe)
+      *png_probe = image_loader_png_probe(&loader);
+   image_loader_release(&loader);
+   return loaded;
+}
+#endif
+
+bool image_texture_load_buffer_sink_probe(data_transfer_t *keep,
       bool *kept, struct texture_image *out_img,
       enum image_type_enum type, const void *ptr, size_t len,
       const image_texture_request_t *req,
-      bool (*should_abort)(void *ud), void *abort_ud, int *png_probe)
+      bool (*should_abort)(void *ud), void *abort_ud, int *png_probe,
+      unsigned cap, const struct image_row_sink *sink)
 {
-   image_loader_t *l;
+   image_loader_t loader;
+   image_loader_t *l = &loader;
    enum image_loader_state st;
 
    if (!out_img)
       return false;
    out_img->compressed = NULL;
    out_img->planar     = NULL;
-   if (!ptr || !len || !(l = image_loader_new(type, req)))
+   if (!ptr || !len || type == IMAGE_TYPE_NONE)
    {
       image_texture_clear(out_img);
       return false;
    }
+   memset(l, 0, sizeof(*l));
+   image_loader_init(l, type, req);
    image_loader_set_abort(l, should_abort, abort_ud);
+   image_loader_set_row_sink(l, cap, sink);
    image_loader_keep_source(l, keep);
    if (!image_loader_start(l, ptr, len, len))
    {
-      image_loader_free(l);
+      image_loader_release(l);
       return false;
    }
    st = image_loader_step(l, NULL, 0);
@@ -526,12 +960,43 @@ bool image_texture_load_buffer_probe(data_transfer_t *keep,
    {
       if (png_probe)
          *png_probe = image_loader_png_probe(l);
-      image_loader_free(l);
+      image_loader_release(l);
       return true;
    }
-   image_loader_free(l);
+   image_loader_release(l);
    image_texture_clear(out_img);
    return false;
+}
+
+bool image_texture_load_buffer_probe(data_transfer_t *keep,
+      bool *kept, struct texture_image *out_img,
+      enum image_type_enum type, const void *ptr, size_t len,
+      const image_texture_request_t *req,
+      bool (*should_abort)(void *ud), void *abort_ud, int *png_probe)
+{
+   return image_texture_load_buffer_sink_probe(keep, kept, out_img, type, ptr, len,
+         req, should_abort, abort_ud, png_probe, 0, NULL);
+}
+
+bool image_texture_load_buffer_sink(data_transfer_t *keep,
+      bool *kept, struct texture_image *out_img,
+      enum image_type_enum type, const void *ptr, size_t len,
+      const image_texture_request_t *req, unsigned cap,
+      const struct image_row_sink *sink)
+{
+   return image_texture_load_buffer_sink_probe(keep, kept, out_img, type, ptr, len,
+         req, NULL, NULL, NULL, cap, sink);
+}
+
+bool image_texture_load_buffer_sink_ex(data_transfer_t *keep,
+      bool *kept, struct texture_image *out_img,
+      enum image_type_enum type, const void *ptr, size_t len,
+      const image_texture_request_t *req,
+      bool (*should_abort)(void *ud), void *abort_ud,
+      unsigned cap, const struct image_row_sink *sink)
+{
+   return image_texture_load_buffer_sink_probe(keep, kept, out_img, type, ptr, len,
+         req, should_abort, abort_ud, NULL, cap, sink);
 }
 
 bool image_texture_load_buffer_request(struct texture_image *out_img,
@@ -552,6 +1017,7 @@ static void image_texture_request_of(const struct texture_image *img,
    req->want_10bit      = img->pix10;
    req->want_fp16       = false;
    req->want_compressed = true;
+   req->jpeg_thumbnail  = false;
 }
 
 
@@ -626,92 +1092,92 @@ bool image_texture_realize_rgba(struct texture_image *img)
 
 void image_texture_narrow_10bit(struct texture_image *img)
 {
-   size_t n, i;
-   uint32_t *px;
    if (!img || !img->pix10 || !img->pixels)
       return;
-   px = img->pixels;
-   n  = (size_t)img->width * img->height;
-   /* Narrow packed XRGB2101010 (R[29:20] G[19:10] B[9:0]) to opaque 8-bit
-    * in place, in the order supports_rgba names - so the descriptor is
-    * right as it stands and no caller swizzles after. Matches the >> 2
-    * narrowing used elsewhere. */
-   if (img->supports_rgba)
-   {
-      uint8_t *d = (uint8_t*)px;
-      for (i = 0; i < n; i++, d += 4)
-      {
-         uint32_t p = px[i];
-         d[0] = (uint8_t)(p >> 22);
-         d[1] = (uint8_t)(p >> 12);
-         d[2] = (uint8_t)(p >>  2);
-         d[3] = 0xff;
-      }
-   }
-   else
-      for (i = 0; i < n; i++)
-      {
-         uint32_t p = px[i];
-         px[i] = 0xff000000u
-               | ((p >>  6) & 0xff0000u)
-               | ((p >>  4) & 0x00ff00u)
-               | ((p >>  2) & 0x0000ffu);
-      }
+   image_texture_narrow_10bit_row(img->pixels, img->pixels,
+         (size_t)img->width * img->height, img->supports_rgba);
    img->pix10 = false;
 }
 
-/* See image.h. The scratch is four source rows, not the image: the rows a tile
- * band overwrites are copied out before it is written, which is what
- * makes it safe to source from the destination. The source pitch is
- * taken from the unmasked width and the tile width from the masked
- * one, so where the width is not a multiple of four the writes trail
- * the reads rather than running ahead of them. False, with @img
- * untouched, when the scratch cannot be had. */
+static void image_texture_gx_row(uint16_t *d, const uint16_t *s, unsigned tiles)
+{
+   unsigned x;
+   for (x = 0; x < tiles; x++, s += 8)
+   {
+      uint16_t *out = d + (size_t)32 * x;
+      /* The last tile can overlap its own input. Load it first. */
+      uint16_t ar0 = s[0], gb0 = s[1], ar1 = s[2], gb1 = s[3];
+      uint16_t ar2 = s[4], gb2 = s[5], ar3 = s[6], gb3 = s[7];
+      out[ 0] = ar0;
+      out[16] = gb0;
+      out[ 1] = ar1;
+      out[17] = gb1;
+      out[ 2] = ar2;
+      out[18] = gb2;
+      out[ 3] = ar3;
+      out[19] = gb3;
+   }
+}
+
 bool image_texture_tile_gx(struct texture_image *img)
 {
-   unsigned src_pitch, width2, i;
-   size_t   bandsz;
-   uint16_t *band;
-   uint16_t *dst;
+   unsigned tiles, i, direct[4];
+   size_t pitch, saved;
+   uint16_t *band, *dst;
 
    if (!img || !img->pixels || !img->width || !img->height)
       return false;
 
-   src_pitch = (unsigned)(((size_t)img->width * sizeof(uint32_t)) >> 1);
-   bandsz    = (size_t)src_pitch * 4 * sizeof(uint16_t);
-   if (!(band = (uint16_t*)malloc(bandsz)))
+   pitch = (size_t)img->width * 2;
+   tiles = img->width / 4;
+   if (!tiles || img->height < 4)
+   {
+      img->width  &= ~3u;
+      img->height &= ~3u;
+      return true;
+   }
+
+   /* In units of four pixels, k tiles write up to 4*k while the next
+    * input in row r starts at or beyond r*tiles + k. Process these
+    * safe prefixes in row order: each ends before the next row starts.
+    * Rounding the output width down only increases the separation. */
+   direct[0] = 0;
+   direct[1] = tiles / 3;
+   direct[2] = 2 * tiles / 3;
+   direct[3] = tiles;
+   saved     = (size_t)8 * (3 * tiles - direct[1] - direct[2]);
+   if (!(band = (uint16_t*)malloc(saved * sizeof(*band))))
       return false;
 
    img->width  &= ~3u;
    img->height &= ~3u;
-   width2       = img->width << 1;
    dst          = (uint16_t*)img->pixels;
 
-   for (i = 0; i < img->height; i += 4, dst += 4 * width2)
+   for (i = 0; i < img->height; i += 4, dst += (size_t)32 * tiles)
    {
-      const uint16_t *src = band;
+      const uint16_t *src = (const uint16_t*)img->pixels + i * pitch;
+      uint16_t *tail = band;
       unsigned row;
 
-      memcpy(band, (const uint16_t*)img->pixels + (size_t)i * src_pitch,
-            bandsz);
-
-      for (row = 0; row < 4; row++, src += src_pitch)
+      /* Save each suffix before writing its row's prefix. */
+      for (row = 0; row < 4; row++, src += pitch)
       {
-         unsigned x;
-         unsigned off           = row * 4;
-         const uint16_t *s      = src;
-         uint16_t       *d      = dst;
-         for (x = 0; x < width2 >> 3; x++, s += 8, d += 32)
+         size_t n = (size_t)8 * (tiles - direct[row]);
+         if (n)
          {
-            d[ 0 + off] = s[0];
-            d[16 + off] = s[1];
-            d[ 1 + off] = s[2];
-            d[17 + off] = s[3];
-            d[ 2 + off] = s[4];
-            d[18 + off] = s[5];
-            d[ 3 + off] = s[6];
-            d[19 + off] = s[7];
+            memcpy(tail, src + (size_t)8 * direct[row], n * sizeof(*tail));
+            tail += n;
          }
+         if (direct[row])
+            image_texture_gx_row(dst + row * 4, src, direct[row]);
+      }
+      tail = band;
+      for (row = 0; row < 3; row++)
+      {
+         unsigned n = tiles - direct[row];
+         image_texture_gx_row(dst + (size_t)32 * direct[row] + row * 4,
+               tail, n);
+         tail += (size_t)8 * n;
       }
    }
 

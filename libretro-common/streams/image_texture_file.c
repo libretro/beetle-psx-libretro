@@ -32,6 +32,20 @@
 #include <streams/data_transfer_file.h>
 #include <streams/image_texture_file.h>
 
+struct image_file_abort
+{
+   bool (*should_abort)(void *ud);
+   void *ud;
+};
+
+static bool image_file_continue(void *userdata, size_t avail, size_t len)
+{
+   struct image_file_abort *abort = (struct image_file_abort*)userdata;
+   (void)avail;
+   (void)len;
+   return !abort->should_abort(abort->ud);
+}
+
 bool image_texture_load_request(struct texture_image *out_img,
       const char *path, const image_texture_request_t *req,
       bool (*should_abort)(void *ud), void *ud)
@@ -40,15 +54,37 @@ bool image_texture_load_request(struct texture_image *out_img,
          should_abort, ud, NULL);
 }
 
-bool image_texture_load_request_ex(struct texture_image *out_img,
+bool image_texture_load_request_sink_probe(struct texture_image *out_img,
       const char *path, const image_texture_request_t *req,
-      bool (*should_abort)(void *ud), void *ud, int *png_probe)
+      bool (*should_abort)(void *ud), void *ud, int *png_probe,
+      unsigned cap, const struct image_row_sink *sink)
 {
    enum image_type_enum type = image_texture_get_type(path);
 
    if (png_probe)
       *png_probe = -1;
+   if (should_abort && should_abort(ud))
+      goto failed;
 
+#ifdef IMAGE_LOADER_HAS_WINDOW
+   if (out_img && image_loader_window_supported(type)
+         && data_transfer_reserve_supported())
+   {
+      /* The first step requests 64 KiB. Read a trailing 4 KiB or less
+       * with it to avoid reserving a window for a nearly complete file.
+       * Keep cancellable loads lazy until the initial abort check. */
+      data_transfer_t *window = data_transfer_open_window_ex(path, 0,
+            should_abort ? 0 : (64 + 4) * 1024);
+      if (window)
+      {
+         bool loaded = image_texture_load_window_sink_probe(window, out_img,
+               type, req, should_abort, ud, png_probe, cap, sink);
+         data_transfer_free(window);
+         if (loaded) return true;
+         type = IMAGE_TYPE_NONE;
+      }
+   }
+#endif
    if (type != IMAGE_TYPE_NONE)
    {
       /* A zero budget fills to completion in one blocking call, which
@@ -61,17 +97,26 @@ bool image_texture_load_request_ex(struct texture_image *out_img,
          bool kept          = false;
          bool loaded;
 
-         data_transfer_iterate(dt, 0);
+         if (should_abort)
+         {
+            struct image_file_abort abort;
+            abort.should_abort = should_abort;
+            abort.ud = ud;
+            data_transfer_iterate_while(dt, 0, image_file_continue, &abort);
+         }
+         else
+            data_transfer_iterate(dt, 0);
          ptr = data_transfer_ptr(dt, &file_len);
          loaded = data_transfer_complete(dt) && ptr && file_len
-            && image_texture_load_buffer_probe(dt, &kept, out_img, type,
-                  ptr, file_len, req, should_abort, ud, png_probe);
+            && image_texture_load_buffer_sink_probe(dt, &kept, out_img, type,
+                  ptr, file_len, req, should_abort, ud, png_probe, cap, sink);
          if (!kept)
             data_transfer_free(dt);
          if (loaded)
             return true;
       }
    }
+failed:
    /* nothing to decode leaves the image empty */
    if (out_img)
       image_texture_load_buffer_probe(NULL, NULL, out_img, type, NULL, 0,
@@ -79,6 +124,31 @@ bool image_texture_load_request_ex(struct texture_image *out_img,
    return false;
 }
 
+
+bool image_texture_load_request_ex(struct texture_image *out_img,
+      const char *path, const image_texture_request_t *req,
+      bool (*should_abort)(void *ud), void *ud, int *png_probe)
+{
+   return image_texture_load_request_sink_probe(out_img, path, req, should_abort,
+         ud, png_probe, 0, NULL);
+}
+
+bool image_texture_load_request_sink(struct texture_image *out_img,
+      const char *path, const image_texture_request_t *req,
+      unsigned cap, const struct image_row_sink *sink)
+{
+   return image_texture_load_request_sink_probe(out_img, path, req, NULL, NULL,
+         NULL, cap, sink);
+}
+
+bool image_texture_load_request_sink_ex(struct texture_image *out_img,
+      const char *path, const image_texture_request_t *req,
+      bool (*should_abort)(void *ud), void *ud,
+      unsigned cap, const struct image_row_sink *sink)
+{
+   return image_texture_load_request_sink_probe(out_img, path, req, should_abort,
+         ud, NULL, cap, sink);
+}
 
 bool image_texture_load_ex(struct texture_image *out_img,
       const char *path, bool (*should_abort)(void *ud), void *ud)
@@ -88,6 +158,7 @@ bool image_texture_load_ex(struct texture_image *out_img,
    req.want_10bit      = out_img->pix10;
    req.want_fp16       = false;
    req.want_compressed = true;
+   req.jpeg_thumbnail  = false;
    return image_texture_load_request(out_img, path, &req,
          should_abort, ud);
 }
