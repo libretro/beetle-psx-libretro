@@ -60,6 +60,8 @@ enum
    RHI_D3D12_ROOT_COUNT
 };
 
+#define RHI_D3D12_BLIT_LEVELS 16
+
 typedef struct rhi_d3d12_image
 {
    ID3D12Resource *d3d_resource;
@@ -70,6 +72,10 @@ typedef struct rhi_d3d12_image
    D3D12_CPU_DESCRIPTOR_HANDLE d3d_shadow_rtv;
    unsigned d3d_shadow_rtv_index;
    int d3d_shadow_has_rtv;
+   /* (a level each of an image that is blitted into: rhi_d3d12_level_rtv) */
+   D3D12_CPU_DESCRIPTOR_HANDLE d3d_level_rtv[RHI_D3D12_BLIT_LEVELS];
+   unsigned d3d_level_rtv_index[RHI_D3D12_BLIT_LEVELS];
+   unsigned d3d_level_rtv_made;     /* a bit per level */
    DXGI_FORMAT d3d_format;
 } rhi_d3d12_image;
 
@@ -231,6 +237,10 @@ static struct
    Program *d3d_copy_program;
    BufferHandle d3d_copy_vb;
    int d3d_in_copy;
+   /* An image blit is drawn too, with this program and that triangle
+    * (device_set_blit_program, commandbuffer_blit_image). */
+   Program *d3d_blit_program;
+   int d3d_blit_warned;
    unsigned d3d_warm_threads;
    ID3D12PipelineState **d3d_warm_built;   /* per record */
    uint8_t *d3d_warm_skip;                 /* per record: not to be made */
@@ -1043,6 +1053,12 @@ static void image_release_reference(struct Image *self)
    {
       struct ObjectPoolRaw *pool = &self->device->handle_pool.images;
       rhi_d3d12_image *img = RHI_D3D12_IMAGE(self);
+      {
+         unsigned level;
+         for (level = 0; level < RHI_D3D12_BLIT_LEVELS; level++)
+            if (img->d3d_level_rtv_made & (1u << level))
+               rhi_d3d12_heap_give(&rhi_d3d12.d3d_rtv, img->d3d_level_rtv_index[level]);
+      }
       if (self->view.data)
          imageview_release_reference(self->view.data);
       if (img)
@@ -1503,13 +1519,14 @@ static bool device_input_attachment_is_copy(void) { return true; }
  * texture from what was drawn read its copy of those texels. */
 static bool device_can_sample_render_target(void) { return false; }
 static bool device_can_store_multisampled(void) { return false; }
-static void device_set_feedback_copy_program(Device *self, Program *program)
+/* One triangle over a viewport, for the draws the layer makes itself:
+ * corners (0,0), (2,0), (0,2), each followed by three zeros (msaa_rect.vert
+ * reads five floats a vertex, blit.vert the first two). */
+static void rhi_d3d12_layer_triangle(Device *self)
 {
-   /* (pixels; msaa_rect.vert is given a size of one for it) */
    static const float triangle[15] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
       2.0f, 0.0f, 0.0f, 0.0f, 0.0f,   0.0f, 2.0f, 0.0f, 0.0f, 0.0f };
-   rhi_d3d12.d3d_copy_program = program;
-   if (program && !bh_is_valid(&rhi_d3d12.d3d_copy_vb))
+   if (!bh_is_valid(&rhi_d3d12.d3d_copy_vb))
    {
       BufferCreateInfo info;
       info.domain = BufferDomain_Device;
@@ -1517,6 +1534,21 @@ static void device_set_feedback_copy_program(Device *self, Program *program)
       info.usage  = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
       rhi_d3d12.d3d_copy_vb = device_create_buffer(self, &info, triangle);
    }
+}
+
+static void device_set_feedback_copy_program(Device *self, Program *program)
+{
+   rhi_d3d12.d3d_copy_program = program;
+   if (program)
+      rhi_d3d12_layer_triangle(self);
+}
+
+static bool device_can_blit_images(void) { return false; }
+static void device_set_blit_program(Device *self, Program *program)
+{
+   rhi_d3d12.d3d_blit_program = program;
+   if (program)
+      rhi_d3d12_layer_triangle(self);
 }
 static void commandbuffer_set_self_read_rect(struct CommandBuffer *self, const VkRect2D *rect)
 {
@@ -3193,6 +3225,31 @@ static void commandbuffer_copy_image_to_buffer(struct CommandBuffer *self, const
             buffer_offset + (UINT64)row * packed, rhi_d3d12.d3d_scratch, (UINT64)row * pitch, bytes);
 }
 
+/* A render target view of one level of a single-sampled colour
+ * attachment image, made at its first use and kept with the image. */
+static bool rhi_d3d12_level_rtv(const Image *image, unsigned level, D3D12_CPU_DESCRIPTOR_HANDLE *out)
+{
+   rhi_d3d12_image *img = RHI_D3D12_IMAGE(image);
+   const ImageCreateInfo *ci = &image->create_info;
+   if (level >= RHI_D3D12_BLIT_LEVELS || level >= ci->levels || (unsigned)ci->samples > 1 ||
+         !(ci->usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) || ci->type == VK_IMAGE_TYPE_3D)
+      return false;
+   if (!(img->d3d_level_rtv_made & (1u << level)))
+   {
+      D3D12_RENDER_TARGET_VIEW_DESC desc;
+      memset(&desc, 0, sizeof(desc));
+      desc.Format = img->d3d_format;
+      desc.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
+      desc.Texture2D.MipSlice = level;
+      img->d3d_level_rtv_index[level] = rhi_d3d12_heap_take(&rhi_d3d12.d3d_rtv, &img->d3d_level_rtv[level]);
+      img->d3d_level_rtv_made |= 1u << level;
+      ID3D12Device_CreateRenderTargetView(rhi_d3d12.d3d_device, img->d3d_resource, &desc,
+            img->d3d_level_rtv[level]);
+   }
+   *out = img->d3d_level_rtv[level];
+   return true;
+}
+
 static void commandbuffer_clear_image(struct CommandBuffer *self, const Image *image,
       const VkClearValue *value)
 {
@@ -3200,8 +3257,17 @@ static void commandbuffer_clear_image(struct CommandBuffer *self, const Image *i
    rhi_d3d12_view *v = RHI_D3D12_VIEW(image->view.data);
    if (v->d3d_kinds & 4)
    {
+      const unsigned levels = image->create_info.levels;
+      unsigned level;
       rhi_d3d12_image_state(self, image, D3D12_RESOURCE_STATE_RENDER_TARGET);
       ID3D12GraphicsCommandList_ClearRenderTargetView(list, v->d3d_rtv, value->color.float32, 0, NULL);
+      /* (every level, as Vulkan's clear) */
+      for (level = 1; level < levels && level < RHI_D3D12_BLIT_LEVELS; level++)
+      {
+         D3D12_CPU_DESCRIPTOR_HANDLE rtv;
+         if (rhi_d3d12_level_rtv(image, level, &rtv))
+            ID3D12GraphicsCommandList_ClearRenderTargetView(list, rtv, value->color.float32, 0, NULL);
+      }
    }
    else if (v->d3d_kinds & 8)
    {
@@ -3239,20 +3305,106 @@ static void commandbuffer_resolve_image(struct CommandBuffer *self, const Image 
          RHI_D3D12_IMAGE(dst)->d3d_format);
 }
 
-/* Not yet: a scaled blit needs a draw (rhi/D3D_BACKENDS.md). */
+/* D3D12 has no scaled copy between textures: one triangle is drawn over
+ * the destination rectangle of the destination level, sampling the source
+ * level with the filter asked for (blit.vert, blit.frag, from the
+ * renderer). The destination must have been made a colour attachment and
+ * no pass may be open. As with the copy a multisampled feedback draw
+ * reads, the draw goes through the layer's own entry points and the
+ * renderer's state is put back and marked to be looked at again. */
 static void commandbuffer_blit_image(struct CommandBuffer *self, const Image *dst,
       const Image *src, const VkOffset3D *dst_offset0, const VkOffset3D *dst_extent,
       const VkOffset3D *src_offset0, const VkOffset3D *src_extent, unsigned dst_level,
       unsigned src_level, unsigned dst_base_layer, uint32_t src_base_layer,
       unsigned num_layers, VkFilter filter)
 {
-   static int rhi_d3d12_blit_warned;
-   (void)self; (void)dst; (void)src; (void)dst_offset0; (void)dst_extent; (void)src_offset0;
-   (void)src_extent; (void)dst_level; (void)src_level; (void)dst_base_layer;
-   (void)src_base_layer; (void)num_layers; (void)filter;
-   if (!rhi_d3d12_blit_warned)
-      LOGE("[D3D12] scaled image blit is not implemented\n");
-   rhi_d3d12_blit_warned = 1;
+   ID3D12GraphicsCommandList *list = RHI_D3D12_LIST(self);
+   const ImageCreateInfo *sci = &src->create_info;
+   const float src_w = (float)(sci->width >> src_level ? sci->width >> src_level : 1);
+   const float src_h = (float)(sci->height >> src_level ? sci->height >> src_level : 1);
+   const ImageView *color0 = RHI_D3D12_CS(self)->d3d_color[0];
+   const ImageView *depth = RHI_D3D12_CS(self)->d3d_depth;
+   const unsigned num_color = RHI_D3D12_CS(self)->d3d_num_color;
+   const unsigned samples = RHI_D3D12_CS(self)->d3d_samples;
+   const D3D12_VERTEX_BUFFER_VIEW vb_view = RHI_D3D12_CS(self)->d3d_vbv[0];
+   uint8_t kinds[sizeof(RHI_D3D12_CS(self)->d3d_slot_kind)];
+   D3D12_CPU_DESCRIPTOR_HANDLE rtv;
+   CommandBuffer saved;
+   struct
+   {
+      float offset[2];
+      float extent[2];
+      float lod;
+   } push;
+   VkViewport vp;
+   VkRect2D sc;
+   (void)dst_base_layer; (void)src_base_layer; (void)num_layers;
+
+   if (!rhi_d3d12.d3d_blit_program || !bh_get(&rhi_d3d12.d3d_copy_vb) ||
+         RHI_D3D12_CS(self)->d3d_in_pass || !dst->view.data ||
+         !rhi_d3d12_level_rtv(dst, dst_level, &rtv))
+   {
+      if (!rhi_d3d12.d3d_blit_warned)
+         LOGE("[D3D12] an image blit could not be drawn\n");
+      rhi_d3d12.d3d_blit_warned = 1;
+      return;
+   }
+   if (dst_extent->x <= 0 || dst_extent->y <= 0)
+      return;
+
+   saved = *self;
+   memcpy(kinds, RHI_D3D12_CS(self)->d3d_slot_kind, sizeof(kinds));
+   rhi_d3d12.d3d_in_copy = 1;
+   rhi_d3d12_image_state(self, dst, D3D12_RESOURCE_STATE_RENDER_TARGET);
+   ID3D12GraphicsCommandList_OMSetRenderTargets(list, 1, &rtv, FALSE, NULL);
+   RHI_D3D12_CS(self)->d3d_color[0]  = dst->view.data;
+   RHI_D3D12_CS(self)->d3d_num_color = 1;
+   RHI_D3D12_CS(self)->d3d_depth     = NULL;
+   RHI_D3D12_CS(self)->d3d_samples   = 1;
+   RHI_D3D12_CS(self)->d3d_cur_pso   = NULL;
+
+   commandbuffer_set_program(self, rhi_d3d12.d3d_blit_program);
+   commandbuffer_set_quad_state(self);
+   commandbuffer_set_primitive_topology(self, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
+   /* (binding it puts the source in a state to be read) */
+   commandbuffer_set_texture_view_stock(self, 0, 0, src->view.data,
+         filter == VK_FILTER_LINEAR ? StockSampler_LinearClamp : StockSampler_NearestClamp);
+   push.offset[0] = (float)src_offset0->x / src_w;
+   push.offset[1] = (float)src_offset0->y / src_h;
+   push.extent[0] = (float)src_extent->x / src_w;
+   push.extent[1] = (float)src_extent->y / src_h;
+   push.lod       = (float)src_level;
+   commandbuffer_push_constants(self, &push, 0, sizeof(push));
+   commandbuffer_set_vertex_attrib(self, 0, 0, VK_FORMAT_R32G32_SFLOAT, 0);
+   commandbuffer_set_vertex_binding(self, 0, bh_get(&rhi_d3d12.d3d_copy_vb), 0, 20,
+         VK_VERTEX_INPUT_RATE_VERTEX);
+   vp.x = (float)dst_offset0->x;
+   vp.y = (float)dst_offset0->y;
+   vp.width = (float)dst_extent->x;
+   vp.height = (float)dst_extent->y;
+   vp.minDepth = 0.0f;
+   vp.maxDepth = 1.0f;
+   commandbuffer_set_viewport(self, &vp);
+   sc.offset.x = dst_offset0->x;
+   sc.offset.y = dst_offset0->y;
+   sc.extent.width = (uint32_t)dst_extent->x;
+   sc.extent.height = (uint32_t)dst_extent->y;
+   commandbuffer_set_scissor(self, &sc);
+   commandbuffer_draw(self, 3, 1, 0, 0);
+
+   *self = saved;
+   RHI_D3D12_CS(self)->d3d_vbv[0] = vb_view;
+   memcpy(RHI_D3D12_CS(self)->d3d_slot_kind, kinds, sizeof(kinds));
+   RHI_D3D12_CS(self)->d3d_color[0]  = color0;
+   RHI_D3D12_CS(self)->d3d_num_color = num_color;
+   RHI_D3D12_CS(self)->d3d_depth     = depth;
+   RHI_D3D12_CS(self)->d3d_samples   = samples;
+   RHI_D3D12_CS(self)->d3d_cur_pso   = NULL;
+   RHI_D3D12_CS(self)->d3d_tables_dirty = 1;
+   self->dirty = ~0u;
+   self->dirty_sets = ~0u;
+   self->dirty_vbos = ~0u;
+   rhi_d3d12.d3d_in_copy = 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -3582,6 +3734,7 @@ static void rhi_d3d12_device_close(Device *self)
       ih_reset(&rhi_d3d12.d3d_transient[i].d3d_handle);
    bh_reset(&rhi_d3d12.d3d_copy_vb);
    rhi_d3d12.d3d_copy_program = NULL;
+   rhi_d3d12.d3d_blit_program = NULL;
    /* (threads still making pipelines end first; what they made is listed) */
    if (rhi_d3d12.d3d_cache_count)
       rhi_d3d12_cache_build();

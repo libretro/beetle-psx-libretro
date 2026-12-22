@@ -239,6 +239,62 @@ hdr|semi|
 hdrframe|frame|
 hdrmsaa|semi|${P}_msaa=4x
 LANES
+# HD texture replacement, with small synthetic packs made as
+# tools/tt_replace/hd_upload.sh and fused_page_sync.sh make them (what the
+# content uploads is dumped, then scaled 4x with a per-texel pattern, so
+# every mip level of a replacement differs from the native texture):
+#   - hd: one replaced texture, sampled as it was uploaded;
+#   - hdfused: a 4 bpp page uploaded as two halves, both replaced, so
+#     draws across it sample a fused page, which is cleared and then
+#     filled, every mip level, with image blits. The D3D layers draw
+#     those (commandbuffer_blit_image).
+# At 2x and 4x the pack must be used on Vulkan, D3D12 must draw Vulkan's
+# picture, and D3D11 must be within 64 pixels by 2 of 255 of it (its
+# texture filter's arithmetic rounds as in the filter lanes).
+for hd in hd hdfused; do
+   mkdir -p "$T/$hd"
+   if [ "$hd" = hd ]; then
+      python3 tools/rhi_coherence/gen_frame_exe.py "$T/$hd/hd.exe" static
+   else
+      python3 tools/tt_replace/gen_clut_exe.py "$T/$hd/hd.exe" static
+   fi
+   HD="$BASE;${P}_track_textures=enabled;${P}_hd_caching_method=lazy_sync"
+   VKHOST_SYSTEM_DIR="$T/sys" VKHOST_SAVE_DIR="$T/save" \
+      VKHOST_VARS="${P}_renderer=hardware_vk;$HD;${P}_dump_textures=enabled;${P}_replace_textures=disabled;${P}_internal_resolution=2x" \
+      tools/vkhost/vkhost "$CORE" "$T/$hd/hd.exe" - "$FRAMES" "$T/vk_${hd}off" > "$T/vk_${hd}off.log" 2>&1 ||
+      { tail -5 "$T/vk_${hd}off.log"; echo "$hd: vkhost failed"; exit 1; }
+   python3 tools/tt_replace/make_pack.py "$T/$hd/hd-texture-dump" "$T/$hd/hd-texture-replacements" > /dev/null
+   for res in 2x 4x; do
+      HV="$HD;${P}_dump_textures=disabled;${P}_replace_textures=enabled;${P}_internal_resolution=$res"
+      VKHOST_SYSTEM_DIR="$T/sys" VKHOST_SAVE_DIR="$T/save" VKHOST_VARS="${P}_renderer=hardware_vk;$HV" \
+         tools/vkhost/vkhost "$CORE" "$T/$hd/hd.exe" - "$FRAMES" "$T/vk_$hd$res" > "$T/vk_$hd$res.log" 2>&1 ||
+         { tail -5 "$T/vk_$hd$res.log"; echo "$hd $res: vkhost failed"; exit 1; }
+      for host in d3d12 d3d11; do
+         if ! (cd "$T" && D3D12HOST_VARS="$HV" D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save \
+               xvfb-run -a timeout 600 "$CACHE/wine.sh" "./${host}host.exe" \
+               mednafen_psx_hw_libretro.dll "$hd/hd.exe" "$FRAMES" "${host}_$hd$res" > "${host}_$hd$res.log" 2>&1); then
+            grep "host\]" "$T/${host}_$hd$res.log" | tail -3
+            echo "$hd $res: the content did not run on $host"
+            fail=1
+         elif grep -q "blit could not be drawn" "$T/${host}_$hd$res.log"; then
+            echo "$hd $res: $host could not draw an image blit"
+            fail=1
+         elif cmp -s "$T/vk_$hd$res/$last" "$T/${host}_$hd$res/$last"; then
+            echo "$hd $res: same picture on $host"
+         elif [ "$host" = d3d11 ] && near=$("$T/ppm_near" "$T/vk_$hd$res/$last" "$T/${host}_$hd$res/$last" 64 2); then
+            echo "$hd $res: $host within its bound of Vulkan ($near)"
+         else
+            echo "$hd $res: $host and Vulkan draw different pictures"
+            fail=1
+         fi
+      done
+   done
+   # (with the pack off the picture must be another, or nothing was shown)
+   if cmp -s "$T/vk_${hd}2x/$last" "$T/vk_${hd}off/$last"; then
+      echo "$hd: the replacement pack was not used"
+      fail=1
+   fi
+done
 # The D3D11 interface's version 1: no turn-taking, one frame, handed over
 # as the view at pixel shader register 0.
 D3D11HOST_VERSION=1 lane11 v1 frame "" plain

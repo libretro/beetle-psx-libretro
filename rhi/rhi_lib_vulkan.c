@@ -4684,6 +4684,11 @@ static void commandbuffer_copy_buffer_whole(struct CommandBuffer *self,
     * with msaa_blit.frag), so that the layer can draw the part a feedback
     * draw covers where it could only copy the whole image. */
    static void device_set_feedback_copy_program(Device *self, Program *program);
+   /* Whether commandbuffer_blit_image is the device's own. Where not, the
+    * layer draws it with the program the renderer hands it (blit.vert
+    * with blit.frag), into a destination made as a colour attachment. */
+   static bool device_can_blit_images(void);
+   static void device_set_blit_program(Device *self, Program *program);
    /* The next dispatches read, of the image they also write, only texels
     * inside this rectangle (a VRAM to VRAM blit). Vulkan reads the image
     * itself and needs nothing; a layer that has to read a copy (D3D11: an
@@ -7011,6 +7016,12 @@ static bool vk_spirv_unpack(void)
    static const ShaderModuleInfo blit_vram_msaa_scaled_masked_comp_hdr16_info =
 #include "shaders_vulkan/prebuilt/blit_vram.hdr16.msaa.masked.scaled.comp.info.inc"
       ;
+   static const ShaderModuleInfo blit_vert_info =
+#include "shaders_vulkan/prebuilt/blit.vert.info.inc"
+   ;
+   static const ShaderModuleInfo blit_frag_info =
+#include "shaders_vulkan/prebuilt/blit.frag.info.inc"
+   ;
    static const ShaderModuleInfo msaa_rect_vert_info =
 #include "shaders_vulkan/prebuilt/msaa_rect.vert.info.inc"
    ;
@@ -7943,6 +7954,9 @@ static void renderer_init_pipelines(Renderer *self)
 #define SSP_FB16 (self->scaled_fb_format == VK_FORMAT_R16G16B16A16_SFLOAT)
 #define SSP(a) device_request_program_compute_code(self->device, SSP_FB16 ? VK_SPIRV(a##_hdr16) : VK_SPIRV(a), SSP_FB16 ? VK_SPIRV_SIZE(a##_hdr16) : VK_SPIRV_SIZE(a), SSP_FB16 ? &a##_hdr16##_info : &a##_info)
 
+   if (!device_can_blit_images())
+      device_set_blit_program(self->device,
+            device_request_program_graphics_code(self->device, VK_SPIRV(blit_vert), VK_SPIRV_SIZE(blit_vert), &blit_vert_info, VK_SPIRV(blit_frag), VK_SPIRV_SIZE(blit_frag), &blit_frag_info));
    if (self->msaa > 1 && !device_can_store_multisampled())
    {
       /* Drawn, not dispatched: no compute shader stores to the
@@ -13542,6 +13556,9 @@ static ImageHandle renderer_create_texture(Renderer *self,
    ImageCreateInfo info = image_create_info_immutable_2d_image(width, height, VK_FORMAT_R8G8B8A8_UNORM, false);
    info.levels = levels;
    info.usage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+   /* (a layer that draws its image blits draws into these pages) */
+   if (!device_can_blit_images())
+      info.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
    info.initial_layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
    image = device_create_image(self->device, &info, NULL);
    return image;
@@ -17534,6 +17551,12 @@ static bool fence_wait(Fence *fence)
     * renderer's drawn copies and fills of the multisampled framebuffer
     * run on Vulkan. tools/rhi_coherence/msaa_draw_lanes.sh runs with it. */
    static void device_set_feedback_copy_program(Device *self, Program *program)
+   {
+      (void)self;
+      (void)program;
+   }
+   static bool device_can_blit_images(void) { return true; }
+   static void device_set_blit_program(Device *self, Program *program)
    {
       (void)self;
       (void)program;

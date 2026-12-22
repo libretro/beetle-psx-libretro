@@ -51,9 +51,13 @@ Known gaps, to close before it is a default:
 - resource states are tracked as the commands are recorded: right while
   the renderer records one list at a time in submit order, which is what
   it does today;
-- `commandbuffer_blit_image` is not implemented. The texture
-  replacement pages are filled with it (`vk_tt_page_blit`), so HD
-  texture packs do not work on the D3D renderers yet;
+- `commandbuffer_blit_image` is a draw on both layers: D3D has no scaled
+  copy between textures, so one triangle over the destination rectangle
+  samples the source level with the filter asked for (`blit.vert`,
+  `blit.frag`; the renderer hands the layer the program,
+  `device_set_blit_program`, and makes what it blits into a colour
+  attachment where `device_can_blit_images` is false). The texture
+  replacement pages are filled with it (`vk_tt_page_blit`);
 - MSAA: both layers offer the sample counts the device takes for the
   framebuffer's formats. D3D copies a multisampled texture only whole,
   so the copy a feedback draw reads is drawn there: the copy becomes the

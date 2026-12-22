@@ -98,6 +98,10 @@ mkdir -p prebuilt
 "$GLSLC" -o prebuilt/msaa_blit.frag.inc -mfmt=c msaa_blit.frag
 "$GLSLC" -o prebuilt/msaa_blit.masked.frag.inc -mfmt=c -DMASKED msaa_blit.frag
 "$GLSLC" -o prebuilt/msaa_fill.frag.inc -mfmt=c msaa_fill.frag
+# A scaled image copy as a draw, for a device layer with no image blit
+# (device_can_blit_images)
+"$GLSLC" -o prebuilt/blit.vert.inc -mfmt=c blit.vert
+"$GLSLC" -o prebuilt/blit.frag.inc -mfmt=c blit.frag
 "$GLSLC" -o prebuilt/blit_vram.hdr16.scaled.comp.inc -mfmt=c -DSCALED -DHDR16 blit_vram.comp
 "$GLSLC" -o prebuilt/blit_vram.hdr16.masked.scaled.comp.inc -mfmt=c -DSCALED -DMASKED -DHDR16 blit_vram.comp
 "$GLSLC" -o prebuilt/blit_vram.hdr16.msaa.scaled.comp.inc -mfmt=c -DMSAA -DSCALED -DHDR16 blit_vram.comp
