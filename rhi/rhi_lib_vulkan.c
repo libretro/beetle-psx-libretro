@@ -6367,6 +6367,9 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
 
 
          ImageHandle last_scanout;
+         /* The part of VRAM last_scanout was made from: what is written
+          * elsewhere leaves it current. See renderer_scanout_written. */
+         TTRect scanout_read;
          /* What last_scanout was encoded with besides VRAM; see
           * renderer_output_key. */
          struct RendererOutputKey
@@ -8088,6 +8091,25 @@ static void renderer_set_draw_rect(Renderer *self, const TTRect *rect)
 static void vram_prov_op(Renderer *self, int x, int y, int w, int h, int set);
 static bool vram_prov_any(Renderer *self, int x, int y, int w, int h);
 
+/* VRAM in rect is about to be written. The picture last presented stays
+ * good unless it was made from some of it: a game that draws its next
+ * frame into the other buffer over several display frames has the one
+ * on screen scanned out once, not once for every frame it draws in.
+ * (A drawing command says where it may write by the drawing area, which
+ * clips it. The temporal upscaler takes what each frame drew with the
+ * picture, so with it every write still makes a new one.) */
+static void renderer_scanout_written(Renderer *self, const TTRect *rect)
+{
+   if (!ih_is_valid(&self->last_scanout))
+      return;
+   if (     psx_upscaler_is_active(self->upscaler)
+         || rect->x + rect->width  > FB_WIDTH
+         || rect->y + rect->height > FB_HEIGHT
+         || rect_intersects(rect, &self->scanout_read))
+      ih_reset(&self->last_scanout);
+}
+
+
 static void renderer_clear_rect(Renderer *self,
       const TTRect *rect,
       uint32_t fb_color)
@@ -8106,7 +8128,7 @@ static void renderer_clear_rect(Renderer *self,
     * Later feedback modulation must retain the word's RGB5 truncation. */
    vram_prov_op(self, (int)rect->x, (int)rect->y,
          (int)rect->width, (int)rect->height, 1);
-   ih_reset(&self->last_scanout);
+   renderer_scanout_written(self, rect);
    fbatlas_clear_rect(&self->atlas, rect, fb_color);
 
    VK_ASSERT(rect->x + rect->width <= FB_WIDTH);
@@ -9930,7 +9952,9 @@ static ImageHandle renderer_scanout_to_texture(Renderer *self)
 
    if (rect->width == 0 || rect->height == 0 || !self->render_state.display_on)
    {
-      /* Black screen, just flush out everything. */
+      /* Black screen, just flush out everything. (None of VRAM is in
+       * this picture.) */
+      self->scanout_read = make_rect(0, 0, 0, 0);
       {
          TTRect _r = { 0, 0, FB_WIDTH, FB_HEIGHT };
          fbatlas_read_fragment(&self->atlas, Domain_Scaled, &_r);
@@ -9980,6 +10004,7 @@ static ImageHandle renderer_scanout_to_texture(Renderer *self)
       read_rect.y = 0;
       read_rect.height = FB_HEIGHT;
    }
+   self->scanout_read = read_rect;
    if (bpp24)
    {
       TTRect tmp = read_rect;
@@ -9989,6 +10014,7 @@ static ImageHandle renderer_scanout_to_texture(Renderer *self)
          tmp.width = min_(tmp.width, FB_WIDTH - tmp.x);
       }
       fbatlas_read_fragment(&self->atlas, Domain_Unscaled, &tmp);
+      self->scanout_read = tmp;
    }
    else if (ssaa)
       fbatlas_read_compute(&self->atlas, Domain_Scaled, &read_rect);
@@ -11634,7 +11660,7 @@ static void renderer_draw_triangle(Renderer *self, const Vertex *vertices)
    if (!self->render_state.draw_rect.width || !self->render_state.draw_rect.height)
       return;
 
-   ih_reset(&self->last_scanout);
+   renderer_scanout_written(self, &self->render_state.draw_rect);
    renderer_prepare_pgxp_depth(self, vertices, 3);
    renderer_upscaler_keep(self, vertices, 3);
 
@@ -11685,7 +11711,7 @@ static void renderer_draw_quad(Renderer *self, const Vertex *vertices, bool poly
    if (!self->render_state.draw_rect.width || !self->render_state.draw_rect.height)
       return;
 
-   ih_reset(&self->last_scanout);
+   renderer_scanout_written(self, &self->render_state.draw_rect);
    renderer_prepare_pgxp_depth(self, vertices, polygon ? 4 : 0);
    if (!line_vertices)
       renderer_upscaler_keep(self, vertices, 4);
@@ -11769,7 +11795,7 @@ static void renderer_clear_quad(Renderer *self,
 {
    float z;
    TextureMode old;
-   ih_reset(&self->last_scanout);
+   renderer_scanout_written(self, rect);
    old = fbatlas_set_texture_mode(&self->atlas, TextureMode_None);
    z   = renderer_allocate_depth(self, Domain_Unscaled, rect);
    fbatlas_set_texture_mode(&self->atlas, old);
@@ -13394,7 +13420,7 @@ static void renderer_blit_vram(Renderer *self,
       "renderer_blit_vram(self, dst={%i, %i, %i x %i}, src={%i, %i, %i x %i}).\n", dst->x, dst->y, dst->width, dst->height, src->x, src->y, src->width, src->height
    );
 #endif
-   ih_reset(&self->last_scanout);
+   renderer_scanout_written(self, dst);
    domain = fbatlas_blit_vram(&self->atlas, dst, src);
 
    if (self->texture_tracking_enabled) {
@@ -13872,7 +13898,7 @@ static uint16_t *renderer_copy_cpu_to_vram(Renderer *self, const TTRect *rect,
       uint32_t mask_or;
    };
 
-   ih_reset(&self->last_scanout);
+   renderer_scanout_written(self, rect);
    fbatlas_load_image(&self->atlas, rect);
    /* CPU-uploaded pixels replace any GPU-written provenance. */
    vram_prov_op(self, (int)rect->x, (int)rect->y,

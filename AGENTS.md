@@ -354,6 +354,10 @@ options only while a disc that has patches is loaded.
   samples rendered textures from, on Vulkan made to use it
   (`BEETLE_RHI_NO_TARGET_SAMPLE`) against Vulkan sampling the framebuffer.
   Needs a built core.
+- `sh tools/rhi_coherence/keep_lanes.sh` - the picture a frame presents
+  is kept while VRAM is written outside the display area and made again
+  when it is written inside, by each way of writing it, on Vulkan. Needs
+  a built core.
 - `sh tools/rhi_coherence/msaa_draw_lanes.sh` - the multisampled
   framebuffer's fills and copies drawn (`BEETLE_RHI_NO_MSAA_STORE`)
   against dispatched, on Vulkan. Needs a built core.

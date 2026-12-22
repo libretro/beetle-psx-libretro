@@ -369,6 +369,15 @@ static VKAPI_ATTR void VKAPI_CALL core_vkCmdDispatch(VkCommandBuffer cb,
       uint32_t x, uint32_t y, uint32_t z)
 { dispatch_groups += (unsigned long long)x * y * z; real_cmd_dispatch(cb, x, y, z); }
 
+/* Render passes the core begins: what a frame costs a GPU that keeps
+ * its targets in tiles, and how a lane sees a scanout that was not made
+ * again. */
+static unsigned long long render_passes, render_passes_half;
+static PFN_vkCmdBeginRenderPass real_cmd_begin_render_pass;
+static VKAPI_ATTR void VKAPI_CALL core_vkCmdBeginRenderPass(VkCommandBuffer cb,
+      const VkRenderPassBeginInfo *info, VkSubpassContents contents)
+{ render_passes++; real_cmd_begin_render_pass(cb, info, contents); }
+
 /* Image-to-image copies the core records, and their texels. */
 static unsigned long long image_copies, image_copy_texels;
 static PFN_vkCmdCopyImage real_cmd_copy_image;
@@ -496,6 +505,8 @@ static PFN_vkVoidFunction core_queue_entry(const char *name, PFN_vkVoidFunction 
    { real_create_compute_pipelines = (PFN_vkCreateComputePipelines)real; return (PFN_vkVoidFunction)core_vkCreateComputePipelines; }
    if (!strcmp(name, "vkCmdDispatch"))
    { real_cmd_dispatch = (PFN_vkCmdDispatch)real; return (PFN_vkVoidFunction)core_vkCmdDispatch; }
+   if (!strcmp(name, "vkCmdBeginRenderPass"))
+   { real_cmd_begin_render_pass = (PFN_vkCmdBeginRenderPass)real; return (PFN_vkVoidFunction)core_vkCmdBeginRenderPass; }
    if (!strcmp(name, "vkCmdCopyImage"))
    { real_cmd_copy_image = (PFN_vkCmdCopyImage)real; return (PFN_vkVoidFunction)core_vkCmdCopyImage; }
    if (!strcmp(name, "vkCreateImage"))
@@ -1783,6 +1794,7 @@ run_frames_sw:
          {
             object_creates_half  = object_creates;
             dispatch_groups_half = dispatch_groups;
+            render_passes_half   = render_passes;
             queue_submits_half   = __atomic_load_n(&queue_submits, __ATOMIC_SEQ_CST);
          }
          {
@@ -1889,6 +1901,8 @@ run_frames_sw:
          object_creates - object_creates_half);
    fprintf(stderr, "[vkhost] steady state: %llu compute workgroups dispatched in the second half of the run\n",
          dispatch_groups - dispatch_groups_half);
+   fprintf(stderr, "[vkhost] steady state: %llu render passes begun in the second half of the run\n",
+         render_passes - render_passes_half);
    fprintf(stderr, "[vkhost] steady state: %lu queue submits in the second half of the run (%d frames, with teardown)\n",
          __atomic_load_n(&queue_submits, __ATOMIC_SEQ_CST) - queue_submits_half, frames - frames / 2);
    fprintf(stderr, "[vkhost] image copies: %llu (%llu texels)\n",

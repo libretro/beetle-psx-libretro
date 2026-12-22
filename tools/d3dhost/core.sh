@@ -68,6 +68,12 @@ python3 tools/vkhost/gen_semi_exe.py "$T/batches.exe" batches
 # made again when something did; tools/rhi_coherence/snapshot_lanes.sh)
 python3 tools/rhi_coherence/gen_frame_exe.py "$T/sparse.exe" drawarea feedback static sparse light
 python3 tools/rhi_coherence/gen_frame_exe.py "$T/selfread.exe" drawarea static selfread
+# (a still picture with VRAM written every frame in a colour of that
+# frame: inside the display area, by each way there is, and on its edges
+# alone. The picture a frame presents is kept while nothing it was made
+# from is written; tools/rhi_coherence/keep_lanes.sh)
+python3 tools/rhi_coherence/gen_keep_exe.py "$T/shown.exe" draw tri fill copy upload
+python3 tools/rhi_coherence/gen_keep_exe.py "$T/beside.exe" beside
 
 BASE="${P}_pgxp_mode=disabled;${P}_color_format=24bit;${P}_internal_resolution=1x(native);${P}_filter=nearest"
 last="$(printf 'frame_%04d.ppm' "$FRAMES")"
@@ -222,6 +228,8 @@ pgxp|frame||${P}_internal_resolution=2x;${P}_pgxp_mode=memory only
 vram|frame|VK_LAYER_KHRONOS_validation|${P}_display_vram=enabled
 kept|sparse||${P}_internal_resolution=2x
 selfread|selfread||
+shown|shown||
+beside|beside||${P}_internal_resolution=2x
 msaa|semi|VK_LAYER_KHRONOS_validation|${P}_internal_resolution=2x;${P}_msaa=4x
 msaa4x|semi||${P}_internal_resolution=4x;${P}_msaa=4x
 msaabatches|batches||${P}_internal_resolution=2x;${P}_msaa=4x
