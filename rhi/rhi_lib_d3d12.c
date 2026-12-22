@@ -1487,6 +1487,7 @@ static bool device_input_attachment_is_copy(void) { return true; }
 /* A render target is not an input on D3D12: the renderer's draws that
  * texture from what was drawn read its copy of those texels. */
 static bool device_can_sample_render_target(void) { return false; }
+static bool device_can_store_multisampled(void) { return false; }
 static void commandbuffer_set_self_read_rect(struct CommandBuffer *self, const VkRect2D *rect)
 {
    RHI_D3D12_CS(self)->d3d_self_rect = *rect;

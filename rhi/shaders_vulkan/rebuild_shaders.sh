@@ -92,6 +92,12 @@ mkdir -p prebuilt
 "$GLSLC" -o prebuilt/resolve.hdr16.msaa.scaled.comp.inc -mfmt=c -DSCALED -DMSAA -DHDR16 resolve.comp
 "$GLSLC" -o prebuilt/msaa_resolve_weighted.comp.inc -mfmt=c -DHDR16 msaa_resolve_weighted.comp
 "$GLSLC" -o prebuilt/msaa_resolve_weighted.sdr.comp.inc -mfmt=c msaa_resolve_weighted.comp
+# The multisampled framebuffer's copies and fill as draws, for a device
+# that cannot store to a multisampled image (device_can_store_multisampled)
+"$GLSLC" -o prebuilt/msaa_rect.vert.inc -mfmt=c msaa_rect.vert
+"$GLSLC" -o prebuilt/msaa_blit.frag.inc -mfmt=c msaa_blit.frag
+"$GLSLC" -o prebuilt/msaa_blit.masked.frag.inc -mfmt=c -DMASKED msaa_blit.frag
+"$GLSLC" -o prebuilt/msaa_fill.frag.inc -mfmt=c msaa_fill.frag
 "$GLSLC" -o prebuilt/blit_vram.hdr16.scaled.comp.inc -mfmt=c -DSCALED -DHDR16 blit_vram.comp
 "$GLSLC" -o prebuilt/blit_vram.hdr16.masked.scaled.comp.inc -mfmt=c -DSCALED -DMASKED -DHDR16 blit_vram.comp
 "$GLSLC" -o prebuilt/blit_vram.hdr16.msaa.scaled.comp.inc -mfmt=c -DMSAA -DSCALED -DHDR16 blit_vram.comp
@@ -167,7 +173,7 @@ CC="${CC:-cc}"
 SPIRV_LAYOUT="$(mktemp -d)/spirv_layout"
 "$CC" -O2 -o "$SPIRV_LAYOUT" ../../tools/spirv_layout/spirv_layout.c || exit 1
 for inc in prebuilt/*.inc; do
-	case "$inc" in *.info.inc) continue ;; esac
+	case "$inc" in *.info.inc|*/spirv_pack.inc) continue ;; esac
 	"$SPIRV_LAYOUT" --strip "$inc" || exit 1
 	"$SPIRV_LAYOUT" "$inc" "${inc%.inc}.info.inc" || exit 1
 done

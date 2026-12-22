@@ -4674,6 +4674,10 @@ static void commandbuffer_copy_buffer_whole(struct CommandBuffer *self,
     * layout). D3D: no, a render target is not an input; the renderer then
     * always reads its copy of those texels. */
    static bool device_can_sample_render_target(void);
+   /* Whether a compute shader can store to a multisampled image. Where
+    * not, the renderer draws what its compute shaders would store there
+    * (renderer_msaa_*). */
+   static bool device_can_store_multisampled(void);
    /* The next dispatches read, of the image they also write, only texels
     * inside this rectangle (a VRAM to VRAM blit). Vulkan reads the image
     * itself and needs nothing; a layer that has to read a copy (D3D11: an
@@ -6220,6 +6224,10 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
          FilterExclude polygon_2d_filter_exclude;
          ImageHandle scaled_framebuffer;
          ImageHandle scaled_framebuffer_msaa;
+         /* What a drawn copy inside the multisampled framebuffer reads:
+          * made only where the device cannot store to a multisampled
+          * image (renderer_msaa_blit_batch). */
+         ImageHandle scaled_msaa_blit_source;
          ImageHandle depth_attachment;
          ImageHandle scaled_read_snapshot;
          bool scaled_read_snapshot_failed;
@@ -6271,6 +6279,9 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
 
             Program *blit_vram_cached_scaled;
             Program *blit_vram_cached_scaled_masked;
+            Program *msaa_fill;
+            Program *msaa_blit;
+            Program *msaa_blit_masked;
             Program *blit_vram_msaa_cached_scaled;
             Program *blit_vram_msaa_cached_scaled_masked;
 
@@ -6524,6 +6535,7 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
    static void renderer_hd_texture_uniforms(Renderer *self,
          HdTextureHandle hd_texture_index);
    static void renderer_flush_resolves(Renderer *self);
+   static void renderer_msaa_fill(Renderer *self);
    static void renderer_flush_blit(Renderer *self,
          const BlitInfoVec *infos,
          Program *program,
@@ -6993,6 +7005,18 @@ static bool vk_spirv_unpack(void)
    static const ShaderModuleInfo blit_vram_msaa_scaled_masked_comp_hdr16_info =
 #include "shaders_vulkan/prebuilt/blit_vram.hdr16.msaa.masked.scaled.comp.info.inc"
       ;
+   static const ShaderModuleInfo msaa_rect_vert_info =
+#include "shaders_vulkan/prebuilt/msaa_rect.vert.info.inc"
+   ;
+   static const ShaderModuleInfo msaa_blit_frag_info =
+#include "shaders_vulkan/prebuilt/msaa_blit.frag.info.inc"
+   ;
+   static const ShaderModuleInfo msaa_blit_masked_frag_info =
+#include "shaders_vulkan/prebuilt/msaa_blit.masked.frag.info.inc"
+   ;
+   static const ShaderModuleInfo msaa_fill_frag_info =
+#include "shaders_vulkan/prebuilt/msaa_fill.frag.info.inc"
+   ;
    static const ShaderModuleInfo blit_vram_msaa_cached_scaled_comp_info =
 #include "shaders_vulkan/prebuilt/blit_vram.msaa.cached.scaled.comp.info.inc"
       ;
@@ -7397,6 +7421,13 @@ static void renderer_init(Renderer *self,
       if (!ih_is_valid(&self->scaled_framebuffer_msaa))
          return;
       image_set_layout(ih_get(&self->scaled_framebuffer_msaa), Layout_General);
+      if (!device_can_store_multisampled())
+      {
+         ih_move(&self->scaled_msaa_blit_source, device_create_image(self->device, &info, NULL));
+         if (!ih_is_valid(&self->scaled_msaa_blit_source))
+            return;
+         image_set_layout(ih_get(&self->scaled_msaa_blit_source), Layout_General);
+      }
       /* General layout for MSAA is going to be brutal bandwidth-wise, but we
        * have no real choice. The expectation is that self will be used with a
        * lower self->scaling factor to compensate. */
@@ -7902,7 +7933,18 @@ static void renderer_init_pipelines(Renderer *self)
 #define SSP_FB16 (self->scaled_fb_format == VK_FORMAT_R16G16B16A16_SFLOAT)
 #define SSP(a) device_request_program_compute_code(self->device, SSP_FB16 ? VK_SPIRV(a##_hdr16) : VK_SPIRV(a), SSP_FB16 ? VK_SPIRV_SIZE(a##_hdr16) : VK_SPIRV_SIZE(a), SSP_FB16 ? &a##_hdr16##_info : &a##_info)
 
-   if (self->msaa > 1)
+   if (self->msaa > 1 && !device_can_store_multisampled())
+   {
+      /* Drawn, not dispatched: no compute shader stores to the
+       * multisampled framebuffer here. */
+      self->pipelines.msaa_fill =
+         device_request_program_graphics_code(self->device, VK_SPIRV(msaa_rect_vert), VK_SPIRV_SIZE(msaa_rect_vert), &msaa_rect_vert_info, VK_SPIRV(msaa_fill_frag), VK_SPIRV_SIZE(msaa_fill_frag), &msaa_fill_frag_info);
+      self->pipelines.msaa_blit =
+         device_request_program_graphics_code(self->device, VK_SPIRV(msaa_rect_vert), VK_SPIRV_SIZE(msaa_rect_vert), &msaa_rect_vert_info, VK_SPIRV(msaa_blit_frag), VK_SPIRV_SIZE(msaa_blit_frag), &msaa_blit_frag_info);
+      self->pipelines.msaa_blit_masked =
+         device_request_program_graphics_code(self->device, VK_SPIRV(msaa_rect_vert), VK_SPIRV_SIZE(msaa_rect_vert), &msaa_rect_vert_info, VK_SPIRV(msaa_blit_masked_frag), VK_SPIRV_SIZE(msaa_blit_masked_frag), &msaa_blit_masked_frag_info);
+   }
+   else if (self->msaa > 1)
    {
       self->pipelines.resolve_to_scaled =
          SSP(resolve_to_msaa_scaled);
@@ -10470,7 +10512,10 @@ static void renderer_flush_resolves(Renderer *self)
       uint32_t scale;
    };
 
-   if (!Rect2DVec_empty(&self->queue.scaled_resolves))
+   if (!Rect2DVec_empty(&self->queue.scaled_resolves) && self->msaa > 1 &&
+         !device_can_store_multisampled())
+      renderer_msaa_fill(self);
+   else if (!Rect2DVec_empty(&self->queue.scaled_resolves))
    {
       unsigned size;
       renderer_ensure_command_buffer(self);
@@ -12951,6 +12996,282 @@ static void renderer_render_semi_transparent_primitives(Renderer *self, SemiTran
    }
 }
 
+/* ------------------------------------------------------------------
+ * The multisampled scaled framebuffer's fill and copies, drawn.
+ *
+ * Three compute passes store to it: the fill from native VRAM
+ * (resolve.comp), the VRAM to VRAM copy (blit_vram.comp) and the copy
+ * whose source and destination overlap (blit_vram_cached.comp). A device
+ * that cannot store to a multisampled image
+ * (!device_can_store_multisampled) draws the same texels instead, as
+ * rectangles: msaa_rect.vert with msaa_fill.frag or msaa_blit.frag.
+ * ------------------------------------------------------------------ */
+typedef struct RendererMsaaVertex
+{
+   float mv_x, mv_y;       /* a corner, in the framebuffer's pixels */
+   float mv_dx, mv_dy;     /* source less destination, in pixels */
+   float mv_force;         /* 1: set the mask bit */
+} RendererMsaaVertex;
+
+#define RENDERER_MSAA_RECT_VERTICES 24u   /* a rectangle split at both edges */
+
+/* The vertices of [x, x + w) x [y, y + h) in the framebuffer's pixels,
+ * split where it runs past an edge and comes back at the other (x and y
+ * are taken modulo the size; w and h are at most the size). */
+static unsigned renderer_msaa_rect(const Renderer *self, RendererMsaaVertex *v,
+      unsigned x, unsigned y, unsigned w, unsigned h, int dx, int dy, bool force)
+{
+   const unsigned fw = FB_WIDTH * self->scaling, fh = FB_HEIGHT * self->scaling;
+   unsigned n = 0, px, py, k;
+   x %= fw;
+   y %= fh;
+   for (py = 0; py < 2; py++)
+   {
+      const unsigned y0 = py ? 0 : y;
+      const unsigned y1 = py ? (y + h > fh ? y + h - fh : 0) : min_(y + h, fh);
+      if (y1 <= y0)
+         continue;
+      for (px = 0; px < 2; px++)
+      {
+         const unsigned x0 = px ? 0 : x;
+         const unsigned x1 = px ? (x + w > fw ? x + w - fw : 0) : min_(x + w, fw);
+         static const uint8_t corner[6][2] = { {0,0}, {1,0}, {0,1}, {0,1}, {1,0}, {1,1} };
+         if (x1 <= x0)
+            continue;
+         for (k = 0; k < 6; k++, n++)
+         {
+            v[n].mv_x     = (float)(corner[k][0] ? x1 : x0);
+            v[n].mv_y     = (float)(corner[k][1] ? y1 : y0);
+            v[n].mv_dx    = (float)dx;
+            v[n].mv_dy    = (float)dy;
+            v[n].mv_force = force ? 1.0f : 0.0f;
+         }
+      }
+   }
+   return n;
+}
+
+/* Begins a pass over all of @target that keeps what it holds, with
+ * @program reading @source, and room for @max_vertices: NULL (and no
+ * pass) when there is no room to stage them. */
+static RendererMsaaVertex *renderer_msaa_pass_begin(Renderer *self, Image *target,
+      Program *program, const ImageView *source, unsigned max_vertices)
+{
+   const VkPipelineStageFlags stages = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+      VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+   const VkAccessFlags access = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT |
+      VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT |
+      VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+   struct
+   {
+      float inv_size[2];
+      int32_t size[2];
+   } push;
+   RendererMsaaVertex *v;
+   RenderPassInfo rp;
+
+   if (!target || !program || !source)
+      return NULL;
+   renderer_ensure_command_buffer(self);
+   /* (the atlas orders these passes as the compute passes they stand for) */
+   commandbuffer_barrier_simple(cbh_get(&self->cmd), stages, access, stages, access);
+   render_pass_info_defaults(&rp);
+   rp.color_attachments[0]      = image_get_view(target);
+   rp.num_color_attachments     = 1;
+   rp.load_attachments          = 1;
+   rp.store_attachments         = 1;
+   rp.render_area.offset.x      = 0;
+   rp.render_area.offset.y      = 0;
+   rp.render_area.extent.width  = FB_WIDTH * self->scaling;
+   rp.render_area.extent.height = FB_HEIGHT * self->scaling;
+   commandbuffer_begin_render_pass(cbh_get(&self->cmd), &rp, VK_SUBPASS_CONTENTS_INLINE);
+   commandbuffer_set_program(cbh_get(&self->cmd), program);
+   commandbuffer_set_quad_state(cbh_get(&self->cmd));
+   commandbuffer_set_primitive_topology(cbh_get(&self->cmd), VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
+   commandbuffer_set_texture_view_stock(cbh_get(&self->cmd), 0, 1, source, StockSampler_NearestClamp);
+   push.inv_size[0] = 1.0f / (float)(FB_WIDTH * self->scaling);
+   push.inv_size[1] = 1.0f / (float)(FB_HEIGHT * self->scaling);
+   push.size[0]     = (int32_t)(FB_WIDTH * self->scaling);
+   push.size[1]     = (int32_t)(FB_HEIGHT * self->scaling);
+   commandbuffer_push_constants(cbh_get(&self->cmd), &push, 0, sizeof(push));
+   commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 0, 0, VK_FORMAT_R32G32B32A32_SFLOAT,
+         offsetof(RendererMsaaVertex, mv_x));
+   commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 1, 0, VK_FORMAT_R32_SFLOAT,
+         offsetof(RendererMsaaVertex, mv_force));
+   v = (RendererMsaaVertex *)commandbuffer_allocate_vertex_data(cbh_get(&self->cmd), 0,
+         (VkDeviceSize)max_vertices * sizeof(RendererMsaaVertex), sizeof(RendererMsaaVertex),
+         VK_VERTEX_INPUT_RATE_VERTEX);
+   if (!v)
+      commandbuffer_end_render_pass(cbh_get(&self->cmd));
+   return v;
+}
+
+static void renderer_msaa_pass_end(Renderer *self, unsigned vertices)
+{
+   const VkPipelineStageFlags stages = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+      VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+   const VkAccessFlags access = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT |
+      VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT |
+      VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+   if (vertices)
+      commandbuffer_draw(cbh_get(&self->cmd), vertices, 1, 0, 0);
+   commandbuffer_end_render_pass(cbh_get(&self->cmd));
+   commandbuffer_barrier_simple(cbh_get(&self->cmd), stages, access, stages, access);
+}
+
+/* The queued fills from native VRAM: resolve.comp's blocks, as quads. */
+static void renderer_msaa_fill(Renderer *self)
+{
+   const unsigned size = Rect2DVec_size(&self->queue.scaled_resolves);
+   const unsigned side = BLOCK_WIDTH * self->scaling;
+   unsigned i, k;
+   for (i = 0; i < size; i += 1024)
+   {
+      const unsigned to_run = min_(size - i, 1024u);
+      const VkRect2D *rects = Rect2DVec_data(&self->queue.scaled_resolves) + i;
+      unsigned n = 0;
+      RendererMsaaVertex *v = renderer_msaa_pass_begin(self, ih_get(&self->scaled_framebuffer_msaa),
+            self->pipelines.msaa_fill, image_get_view(ih_get(&self->framebuffer)),
+            to_run * RENDERER_MSAA_RECT_VERTICES);
+      if (!v)
+         return;
+      commandbuffer_set_specialization_constant(cbh_get(&self->cmd),
+            SpecConstIndex_ExpandedColor, !psx_hdr_active &&
+            self->render_state.color_mode == PSX_INTERNAL_COLOR_32BPP);
+      commandbuffer_set_specialization_constant_mask(cbh_get(&self->cmd), -1);
+      for (k = 0; k < to_run; k++)
+         n += renderer_msaa_rect(self, v + n, (unsigned)rects[k].offset.x * self->scaling,
+               (unsigned)rects[k].offset.y * self->scaling, side, side, 0, 0, false);
+      renderer_msaa_pass_end(self, n);
+   }
+}
+
+/* Copies inside the multisampled framebuffer, none of which reads what
+ * another writes: blit_vram.comp's, as quads (@blits are in scaled
+ * pixels, as the queue has them; one record per sample there, of which
+ * the first is taken - a quad covers every sample). First what they read
+ * goes into the second image, sample for sample; then each destination
+ * is drawn from it. */
+static void renderer_msaa_blit_batch(Renderer *self, const BlitInfo *blits, unsigned count, bool masked)
+{
+   const unsigned fw = FB_WIDTH * self->scaling, fh = FB_HEIGHT * self->scaling;
+   Image *fb = ih_get(&self->scaled_framebuffer_msaa);
+   Image *copy = ih_get(&self->scaled_msaa_blit_source);
+   RendererMsaaVertex *v;
+   unsigned k, n = 0;
+
+   if (!fb || !copy)
+      return;
+   v = renderer_msaa_pass_begin(self, copy, self->pipelines.msaa_blit, image_get_view(fb),
+         count * RENDERER_MSAA_RECT_VERTICES * (masked ? 2u : 1u));
+   if (!v)
+      return;
+   for (k = 0; k < count; k++)
+   {
+      if (blits[k].sample)
+         continue;
+      n += renderer_msaa_rect(self, v + n, blits[k].src_offset[0], blits[k].src_offset[1],
+            blits[k].extent[0], blits[k].extent[1], 0, 0, false);
+      if (masked)
+         n += renderer_msaa_rect(self, v + n, blits[k].dst_offset[0], blits[k].dst_offset[1],
+               blits[k].extent[0], blits[k].extent[1], 0, 0, false);
+   }
+   renderer_msaa_pass_end(self, n);
+
+   v = renderer_msaa_pass_begin(self, fb, masked ? self->pipelines.msaa_blit_masked :
+         self->pipelines.msaa_blit, image_get_view(copy), count * RENDERER_MSAA_RECT_VERTICES);
+   if (!v)
+      return;
+   for (n = 0, k = 0; k < count; k++)
+   {
+      if (blits[k].sample)
+         continue;
+      n += renderer_msaa_rect(self, v + n, blits[k].dst_offset[0], blits[k].dst_offset[1],
+            blits[k].extent[0], blits[k].extent[1],
+            (int)(blits[k].src_offset[0] % fw) - (int)(blits[k].dst_offset[0] % fw),
+            (int)(blits[k].src_offset[1] % fh) - (int)(blits[k].dst_offset[1] % fh),
+            blits[k].mask != 0);
+   }
+   renderer_msaa_pass_end(self, n);
+}
+
+/* Whether [a, a + an) and [b, b + bn) meet, modulo @size (a power of two). */
+static bool renderer_msaa_spans_meet(unsigned a, unsigned an, unsigned b, unsigned bn, unsigned size)
+{
+   return ((b - a) & (size - 1)) < an || ((a - b) & (size - 1)) < bn;
+}
+
+/* A copy whose source and destination overlap, as blit_vram_cached.comp
+ * makes it: row by row, 128 pixels of a row at a time, each piece read
+ * whole and then written, so that a piece reads what earlier pieces
+ * wrote. Pieces that read nothing an earlier piece of the same batch
+ * wrote are drawn together:
+ *   - destination d rows below the source (d < height): row y reads the
+ *     row that row y - d wrote, so d rows at a time;
+ *   - the same rows: a piece can read what a piece to its left wrote, the
+ *     same in every row, so runs of pieces that do not, over all rows;
+ *   - otherwise nothing is read after it was written: all at once.
+ * (@src and @dst in native pixels.) */
+static void renderer_msaa_blit_ordered(Renderer *self, const TTRect *dst, const TTRect *src,
+      bool masked, bool force)
+{
+   const unsigned w = dst->width, h = dst->height, s = self->scaling;
+   const unsigned down = (dst->y - src->y) & (FB_HEIGHT - 1);
+   BlitInfo part;
+   unsigned x = 0, y = 0, pw = w, ph = h;
+   unsigned c0 = 0, c = 0;
+   const unsigned pieces = (w + 127) / 128;
+
+   part.mask   = force ? 0x8000u : 0u;
+   part.sample = 0;
+   for (;;)
+   {
+      if (down == 0)
+      {
+         /* The run of pieces from c0 that read nothing one of them wrote. */
+         unsigned k;
+         bool meets = false;
+         for (c = c0 + 1; c < pieces && !meets; c++)
+         {
+            for (k = c0; k < c && !meets; k++)
+               meets = renderer_msaa_spans_meet((src->x + 128 * c) & (FB_WIDTH - 1), min_(128u, w - 128 * c),
+                     (dst->x + 128 * k) & (FB_WIDTH - 1), min_(128u, w - 128 * k), FB_WIDTH);
+            if (meets)
+               break;
+         }
+         x  = 128 * c0;
+         pw = min_(w, 128 * c) - x;
+      }
+      else if (down < h)
+         ph = min_(down, h - y);
+
+      part.src_offset[0] = ((src->x + x) & (FB_WIDTH - 1)) * s;
+      part.src_offset[1] = ((src->y + y) & (FB_HEIGHT - 1)) * s;
+      part.dst_offset[0] = ((dst->x + x) & (FB_WIDTH - 1)) * s;
+      part.dst_offset[1] = ((dst->y + y) & (FB_HEIGHT - 1)) * s;
+      part.extent[0]     = pw * s;
+      part.extent[1]     = ph * s;
+      renderer_msaa_blit_batch(self, &part, 1, masked);
+
+      if (down == 0)
+      {
+         c0 = c;
+         if (c0 >= pieces)
+            break;
+      }
+      else if (down < h)
+      {
+         y += ph;
+         if (y >= h)
+            break;
+      }
+      else
+         break;
+   }
+}
+
 static void renderer_flush_blit(Renderer *self,
       const BlitInfoVec *infos,
       Program *program,
@@ -12960,6 +13281,16 @@ static void renderer_flush_blit(Renderer *self,
    unsigned size;
    if (BlitInfoVec_empty(infos))
       return;
+
+   if (scaled && self->msaa > 1 && !device_can_store_multisampled())
+   {
+      const BlitInfo *all = BlitInfoVec_data((struct BlitInfoVec *)infos);
+      unsigned at;
+      size = BlitInfoVec_size(infos);
+      for (at = 0; at < size; at += 2048)
+         renderer_msaa_blit_batch(self, all + at, min_(size - at, 2048u), masked);
+      return;
+   }
 
    commandbuffer_set_program(cbh_get(&self->cmd), program);
 
@@ -13075,7 +13406,10 @@ static void renderer_blit_vram(Renderer *self,
 
       if (domain == Domain_Scaled)
       {
-         if (self->msaa > 1)
+         if (self->msaa > 1 && !device_can_store_multisampled())
+            renderer_msaa_blit_ordered(self, dst, src, self->render_state.mask_test,
+                  self->render_state.force_mask_bit);
+         else if (self->msaa > 1)
          {
             commandbuffer_set_storage_texture(cbh_get(&self->cmd), 0, 0, image_get_view(ih_get(&self->scaled_framebuffer_msaa)));
             commandbuffer_set_program(cbh_get(&self->cmd), self->render_state.mask_test ?
@@ -13604,6 +13938,7 @@ static void renderer_fini(Renderer *self)
     * teardown, which a plain struct no longer provides). */
    ih_reset(&self->scaled_framebuffer);
    ih_reset(&self->scaled_framebuffer_msaa);
+   ih_reset(&self->scaled_msaa_blit_source);
    ih_reset(&self->depth_attachment);
    ih_reset(&self->scaled_read_snapshot);
    ih_reset(&self->bias_framebuffer);
@@ -17182,6 +17517,16 @@ static bool fence_wait(Fence *fence)
       if (rhi_vk_target_sample < 0)
          rhi_vk_target_sample = getenv("BEETLE_RHI_NO_TARGET_SAMPLE") ? 0 : 1;
       return rhi_vk_target_sample != 0;
+   }
+   /* BEETLE_RHI_NO_MSAA_STORE=1: answer as the D3D layers do, so the
+    * renderer's drawn copies and fills of the multisampled framebuffer
+    * run on Vulkan. tools/rhi_coherence/msaa_draw_lanes.sh runs with it. */
+   static int rhi_vk_msaa_store = -1;
+   static bool device_can_store_multisampled(void)
+   {
+      if (rhi_vk_msaa_store < 0)
+         rhi_vk_msaa_store = getenv("BEETLE_RHI_NO_MSAA_STORE") ? 0 : 1;
+      return rhi_vk_msaa_store != 0;
    }
    static void commandbuffer_set_self_read_rect(struct CommandBuffer *self,
          const VkRect2D *rect)

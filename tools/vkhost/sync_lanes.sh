@@ -68,6 +68,12 @@ lane batches_4x    batches 8 "$R4"
 lane batches_4x_msaa batches 8 "$R4;${P}_msaa=4x"
 lane frame_2x      frame 12 "${P}_internal_resolution=2x"
 lane frame_4x_msaa frame 12 "$R4;${P}_msaa=4x"
+# (the multisampled framebuffer's fills and copies drawn, as on a device
+# that cannot store to a multisampled image)
+export BEETLE_RHI_NO_MSAA_STORE=1
+lane frame_4x_msaa_draw frame 12 "$R4;${P}_msaa=4x"
+lane semi_4x_msaa_draw  semi  8 "$R4;${P}_msaa=4x"
+unset BEETLE_RHI_NO_MSAA_STORE
 
 [ "$fail" -eq 0 ] || { echo "sync_lanes: FAIL" >&2; exit 1; }
 echo "sync_lanes: ok"

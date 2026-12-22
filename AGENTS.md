@@ -354,6 +354,9 @@ options only while a disc that has patches is loaded.
   samples rendered textures from, on Vulkan made to use it
   (`BEETLE_RHI_NO_TARGET_SAMPLE`) against Vulkan sampling the framebuffer.
   Needs a built core.
+- `sh tools/rhi_coherence/msaa_draw_lanes.sh` - the multisampled
+  framebuffer's fills and copies drawn (`BEETLE_RHI_NO_MSAA_STORE`)
+  against dispatched, on Vulkan. Needs a built core.
 - `sh tools/pgxp_color/run.sh` - PGXP colour transport, GTE projection
   and FIFO order, managed savestates, and the game database checks.
 - `sh tools/glhost/lifetime_lanes.sh` and

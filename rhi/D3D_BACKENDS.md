@@ -163,10 +163,29 @@ Vulkan pipeline list (`pipeline_warm`) has its D3D12 twin in
 
 Ten compute modules write multisampled storage images. D3D11 cannot
 (no DXBC exists for them); D3D12 can only where the device reports
-writable MSAA textures. Plan: with MSAA on, the passes those modules do
-(VRAM blit and resolve into the MSAA framebuffer) are drawn instead of
-dispatched, per sample (SV_SampleIndex), on both APIs. Until that exists
-the D3D renderers offer no MSAA.
+writable MSAA textures. So the renderer asks the layer
+(`device_can_store_multisampled`) and, where it cannot, draws what those
+modules store, as rectangles over the multisampled framebuffer
+(`renderer_msaa_*`, `msaa_rect.vert`):
+- the fill from native VRAM (`msaa_fill.frag`): one invocation a pixel
+  writes all its samples;
+- the VRAM to VRAM copy (`msaa_blit.frag`, per sample): a pass cannot
+  sample its own target, so what the copies read is first drawn, sample
+  for sample, into a second multisampled image the renderer keeps, and
+  the destinations are drawn from that. No whole-image copy is made;
+- the overlapping copy, which the compute shader makes row by row, 128
+  pixels at a time, each piece reading what earlier ones wrote: the
+  pieces that read nothing an earlier piece of the batch wrote are drawn
+  together (d rows at a time when the destination is d rows below the
+  source; runs of pieces when it is in the same rows; all at once
+  otherwise), so the result is the compute shader's. A copy one row down
+  costs two passes a row.
+`BEETLE_RHI_NO_MSAA_STORE` makes the Vulkan layer answer as the D3D
+layers do: `tools/rhi_coherence/msaa_draw_lanes.sh`,
+`tools/glhost/copy_lanes.sh` and `tools/vkhost/sync_lanes.sh` run the
+draws there. The D3D layers themselves still offer no MSAA: their
+multisampled images, resolves and the copy a feedback draw reads are to
+do.
 
 ### Glue
 

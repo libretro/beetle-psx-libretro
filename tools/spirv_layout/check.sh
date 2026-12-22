@@ -11,7 +11,7 @@ TOOL="$(mktemp -d)/spirv_layout"
 
 n=0
 for inc in rhi/shaders_vulkan/prebuilt/*.inc; do
-   case "$inc" in *.info.inc) continue ;; esac
+   case "$inc" in *.info.inc|*/spirv_pack.inc) continue ;; esac
    "$TOOL" --check "$inc" "${inc%.inc}.info.inc"
    n=$((n + 1))
 done
