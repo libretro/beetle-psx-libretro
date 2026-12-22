@@ -75,11 +75,64 @@ fail=0
 
 # lane11 <name> <content> <vars> <vulkan lane> [directory]: the content on
 # D3D11, its last frame against that Vulkan lane's.
-lane11() {
+# The Vulkan reference runs each get an empty save directory. With one
+# shared, the renderer's pipeline list grew lane by lane and every later
+# run built all of it before its first frame: seven seconds a run where
+# two do. (The warm-up has its own lanes, tools/vkhost/pipeline_warm.sh;
+# the D3D hosts do share theirs, so that their lists are read here.)
+vk_save() {
+   rm -rf "$T/save_vk"
+   mkdir -p "$T/save_vk"
+   echo "$T/save_vk"
+}
+# d3d_pair <tag> <options> <content> <frames> [ram tag]: both D3D hosts
+# on a content, side by side; each leaves <host>_<tag>.log and its exit
+# status in <host>_<tag>.status. With a ram tag, VRAM as the content
+# copied it into RAM goes to <ram tag>_<host>.bin.
+d3d_pair() {
+   pair_pids=
+   for pair_host in d3d12 d3d11; do
+      (
+         cd "$T" || exit 1
+         [ -n "$5" ] && export D3D12HOST_RAM_OUT="${5}_$pair_host.bin:100000:100000"
+         # (a save directory each: they run at once, and write memory cards)
+         pair_save=save
+         [ "$pair_host" = d3d11 ] && pair_save=save11
+         mkdir -p "$pair_save"
+         if D3D12HOST_VARS="$2" D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR="$pair_save" \
+               xvfb-run -a timeout 600 "$CACHE/wine.sh" "./${pair_host}host.exe" \
+               mednafen_psx_hw_libretro.dll "$3" "$4" "${pair_host}_$1" > "${pair_host}_$1.log" 2>&1 < /dev/null; then
+            echo 0 > "${pair_host}_$1.status"
+         else
+            echo 1 > "${pair_host}_$1.status"
+         fi
+      ) &
+      pair_pids="$pair_pids $!"
+   done
+   for pair_pid in $pair_pids; do
+      wait "$pair_pid" || true
+   done
+}
+# (in two halves, so that the picture lanes can run it beside the D3D12
+# host: lane11_run only runs the host and leaves its exit status in a file)
+lane11_run() {
    d="${5:-$T}"
-   if ! (cd "$d" && D3D12HOST_VARS="$BASE;$3" D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save \
+   mkdir -p "$d/save11"
+   if (cd "$d" && D3D12HOST_VARS="$BASE;$3" D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save11 \
          xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d11host.exe \
          mednafen_psx_hw_libretro.dll "$2.exe" "$FRAMES" "d3d11_$1" > "d3d11_$1.log" 2>&1); then
+      echo 0 > "$d/d3d11_$1.status"
+   else
+      echo 1 > "$d/d3d11_$1.status"
+   fi
+}
+lane11() {
+   lane11_run "$@"
+   lane11_check "$@"
+}
+lane11_check() {
+   d="${5:-$T}"
+   if [ "$(cat "$d/d3d11_$1.status" 2>/dev/null)" != 0 ]; then
       grep "d3d11host\|D3D11\]" "$d/d3d11_$1.log" | tail -5
       echo "$1: the core did not run on D3D11, or broke the interface's contract"
       fail=1
@@ -116,16 +169,21 @@ lane11() {
 D3D11_NEAR="bilinear:16:2 composite:4:1"
 while IFS='|' read -r name content layers vars; do
    [ -n "$name" ] || continue
-   VKHOST_SYSTEM_DIR="$T/sys" VKHOST_SAVE_DIR="$T/save" \
+   VKHOST_SYSTEM_DIR="$T/sys" VKHOST_SAVE_DIR="$(vk_save)" \
       VKHOST_VARS="${P}_renderer=hardware_vk;$BASE;$vars" \
       tools/vkhost/vkhost "$CORE" "$T/$content.exe" - "$FRAMES" "$T/vk_$name" \
       > "$T/vk_$name.log" 2>&1 || { tail -5 "$T/vk_$name.log"; echo "$name: vkhost failed"; exit 1; }
+   # The two D3D hosts side by side: they share nothing but the prefix.
+   lane11_run "$name" "$content" "$vars" "$name" < /dev/null &
+   lane11_pid=$!
    if ! (cd "$T" && D3D12HOST_VARS="$BASE;$vars" D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save \
          VK_INSTANCE_LAYERS="$layers" xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d12host.exe \
-         mednafen_psx_hw_libretro.dll "$content.exe" "$FRAMES" "d3d_$name" > "d3d_$name.log" 2>&1); then
+         mednafen_psx_hw_libretro.dll "$content.exe" "$FRAMES" "d3d_$name" > "d3d_$name.log" 2>&1 < /dev/null); then
       grep "d3d12host\|D3D12\]" "$T/d3d_$name.log" | tail -5
       echo "$name: the core did not run on D3D12, or broke the interface's contract"
       fail=1
+      wait "$lane11_pid" || true
+      lane11_check "$name" "$content" "$vars" "$name"
       continue
    fi
    if grep -q "\[D3D12\]" "$T/d3d_$name.log"; then
@@ -147,7 +205,8 @@ while IFS='|' read -r name content layers vars; do
       echo "$name: D3D12 and Vulkan draw different pictures"
       fail=1
    fi
-   lane11 "$name" "$content" "$vars" "$name"
+   wait "$lane11_pid" || true
+   lane11_check "$name" "$content" "$vars" "$name"
 done <<LANES
 plain|frame||
 2x|frame|VK_LAYER_KHRONOS_validation|${P}_internal_resolution=2x
@@ -179,14 +238,13 @@ LANES
 # a model of the hardware.
 python3 tools/glhost/gen_copy_exe.py "$T/copy.exe"
 CV="$BASE;${P}_renderer_software_fb=disabled;${P}_internal_resolution=2x;${P}_msaa=4x"
-VKHOST_NEGOTIATION=1 VKHOST_SYSTEM_DIR="$T/sys" VKHOST_SAVE_DIR="$T/save" \
+VKHOST_NEGOTIATION=1 VKHOST_SYSTEM_DIR="$T/sys" VKHOST_SAVE_DIR="$(vk_save)" \
    VKHOST_VARS="${P}_renderer=hardware_vk;$CV" VKHOST_RAM_OUT="$T/copy_vk.bin:100000:100000" \
    tools/vkhost/vkhost "$CORE" "$T/copy.exe" - 120 "$T/vk_copy" > "$T/vk_copy.log" 2>&1 ||
    { tail -5 "$T/vk_copy.log"; echo "copies: vkhost failed"; exit 1; }
+d3d_pair copy "$CV" copy.exe 120 copy
 for host in d3d12 d3d11; do
-   if ! (cd "$T" && D3D12HOST_VARS="$CV" D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save \
-         D3D12HOST_RAM_OUT="copy_$host.bin:100000:100000" xvfb-run -a timeout 600 "$CACHE/wine.sh" \
-         "./${host}host.exe" mednafen_psx_hw_libretro.dll copy.exe 120 "${host}_copy" > "${host}_copy.log" 2>&1); then
+   if [ "$(cat "$T/${host}_copy.status" 2>/dev/null)" != 0 ]; then
       grep "host\]" "$T/${host}_copy.log" | tail -3
       echo "copies: the content did not run on $host with MSAA"
       fail=1
@@ -208,7 +266,7 @@ done
 while IFS='|' read -r name content vars; do
    [ -n "$name" ] || continue
    HV="${P}_pgxp_mode=disabled;${P}_internal_resolution=2x;${P}_filter=nearest;${P}_color_format=30bit_hdr;$vars"
-   VKHOST_DUMP_RAW=1 VKHOST_SYSTEM_DIR="$T/sys" VKHOST_SAVE_DIR="$T/save" \
+   VKHOST_DUMP_RAW=1 VKHOST_SYSTEM_DIR="$T/sys" VKHOST_SAVE_DIR="$(vk_save)" \
       VKHOST_VARS="${P}_renderer=hardware_vk;$HV" \
       tools/vkhost/vkhost "$CORE" "$T/$content.exe" - "$FRAMES" "$T/vk_$name" \
       > "$T/vk_$name.log" 2>&1 || { tail -5 "$T/vk_$name.log"; echo "$name: vkhost failed"; exit 1; }
@@ -217,10 +275,9 @@ while IFS='|' read -r name content vars; do
       fail=1
       continue
    fi
+   d3d_pair "$name" "$HV" "$content.exe" "$FRAMES"
    for host in d3d12 d3d11; do
-      if ! (cd "$T" && D3D12HOST_VARS="$HV" D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save \
-            xvfb-run -a timeout 600 "$CACHE/wine.sh" "./${host}host.exe" \
-            mednafen_psx_hw_libretro.dll "$content.exe" "$FRAMES" "${host}_$name" > "${host}_$name.log" 2>&1); then
+      if [ "$(cat "$T/${host}_$name.status" 2>/dev/null)" != 0 ]; then
          grep "host\]" "$T/${host}_$name.log" | tail -3
          echo "$name: the content did not run on $host in HDR"
          fail=1
@@ -259,20 +316,19 @@ for hd in hd hdfused; do
       python3 tools/tt_replace/gen_clut_exe.py "$T/$hd/hd.exe" static
    fi
    HD="$BASE;${P}_track_textures=enabled;${P}_hd_caching_method=lazy_sync"
-   VKHOST_SYSTEM_DIR="$T/sys" VKHOST_SAVE_DIR="$T/save" \
+   VKHOST_SYSTEM_DIR="$T/sys" VKHOST_SAVE_DIR="$(vk_save)" \
       VKHOST_VARS="${P}_renderer=hardware_vk;$HD;${P}_dump_textures=enabled;${P}_replace_textures=disabled;${P}_internal_resolution=2x" \
       tools/vkhost/vkhost "$CORE" "$T/$hd/hd.exe" - "$FRAMES" "$T/vk_${hd}off" > "$T/vk_${hd}off.log" 2>&1 ||
       { tail -5 "$T/vk_${hd}off.log"; echo "$hd: vkhost failed"; exit 1; }
    python3 tools/tt_replace/make_pack.py "$T/$hd/hd-texture-dump" "$T/$hd/hd-texture-replacements" > /dev/null
    for res in 2x 4x; do
       HV="$HD;${P}_dump_textures=disabled;${P}_replace_textures=enabled;${P}_internal_resolution=$res"
-      VKHOST_SYSTEM_DIR="$T/sys" VKHOST_SAVE_DIR="$T/save" VKHOST_VARS="${P}_renderer=hardware_vk;$HV" \
+      VKHOST_SYSTEM_DIR="$T/sys" VKHOST_SAVE_DIR="$(vk_save)" VKHOST_VARS="${P}_renderer=hardware_vk;$HV" \
          tools/vkhost/vkhost "$CORE" "$T/$hd/hd.exe" - "$FRAMES" "$T/vk_$hd$res" > "$T/vk_$hd$res.log" 2>&1 ||
          { tail -5 "$T/vk_$hd$res.log"; echo "$hd $res: vkhost failed"; exit 1; }
+      d3d_pair "$hd$res" "$HV" "$hd/hd.exe" "$FRAMES"
       for host in d3d12 d3d11; do
-         if ! (cd "$T" && D3D12HOST_VARS="$HV" D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save \
-               xvfb-run -a timeout 600 "$CACHE/wine.sh" "./${host}host.exe" \
-               mednafen_psx_hw_libretro.dll "$hd/hd.exe" "$FRAMES" "${host}_$hd$res" > "${host}_$hd$res.log" 2>&1); then
+         if [ "$(cat "$T/${host}_$hd$res.status" 2>/dev/null)" != 0 ]; then
             grep "host\]" "$T/${host}_$hd$res.log" | tail -3
             echo "$hd $res: the content did not run on $host"
             fail=1
