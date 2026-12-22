@@ -56,6 +56,11 @@ make -s -C tools/vkhost vkhost
 mkdir -p "$T/sys" "$T/save"
 python3 tools/rhi_coherence/gen_frame_exe.py "$T/frame.exe" drawarea feedback
 python3 tools/vkhost/gen_semi_exe.py "$T/semi.exe"
+# (runs of feedback triangles: the renderer puts those that cannot cover
+# the same pixel in one draw, which here reads one copy of the target. A
+# triangle joined to one it overlaps reads the copy from before that one
+# drew, and the picture differs from Vulkan's)
+python3 tools/vkhost/gen_semi_exe.py "$T/batches.exe" batches
 # (a page the GPU rendered, sampled for frames on end and written again
 # every fourth, and a sprite drawn over what it samples: the copy the D3D
 # layers read rendered textures from is kept while nothing changed, and
@@ -148,6 +153,8 @@ plain|frame||
 4x|frame||${P}_internal_resolution=4x
 semi|semi||
 semi2x|semi|VK_LAYER_KHRONOS_validation|${P}_internal_resolution=2x
+batches|batches||
+batches2x|batches|VK_LAYER_KHRONOS_validation|${P}_internal_resolution=2x
 bilinear|frame||${P}_filter=bilinear
 smoothing|frame||${P}_internal_resolution=2x;${P}_adaptive_smoothing=enabled
 composite|frame||${P}_video_cable=composite

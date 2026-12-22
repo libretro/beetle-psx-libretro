@@ -34,7 +34,11 @@ Known gaps, to close before it is a default:
 - a feedback draw reads a copy of the attachment: programmable blending
   without input attachments. The renderer tells the layer what the draw
   can cover (`commandbuffer_set_input_attachment_rect`) and only that is
-  copied, but it is still a copy and two state changes per such draw;
+  copied, but it is still a copy and two state changes per such draw.
+  The renderer puts feedback triangles in one draw while none can cover
+  a pixel another does (the halves of a quad, or triangles whose boxes
+  are apart, up to a box no more than twice what they cover): one copy
+  for a quad where there were two;
 - a draw that textures from what was drawn (the scaled framebuffer it
   is drawing to) reads the renderer's copy of those rectangles, at every
   scale: a render target is not an input on D3D

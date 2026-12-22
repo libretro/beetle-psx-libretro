@@ -7,8 +7,16 @@ stripe drawn with the mask bit set crosses the rows. Each of the 16 cells
 (mode across, GP0(E6h) mask setting down) holds three overlapping flat
 triangles, a Gouraud triangle and two textured quads (modulated and raw),
 so one pass mixes fixed-function blends and feedback reads.
-usage: gen_semi_exe.py out.exe"""
+
+  batches  each cell also holds a run of flat primitives in one state:
+           three triangles apart from each other, one over two of them,
+           two with an edge in common that lie on the same side of it,
+           and a quad. A renderer that draws feedback triangles together
+           when they cannot cover the same pixel may join the first
+           three and the quad's halves, and nothing else
+usage: gen_semi_exe.py out.exe [batches]"""
 import struct, sys
+BATCHES = 'batches' in sys.argv[2:]
 BASE = 0xA0010000
 GP0, I_STAT = 0x1F801810, 0x1F801070
 def addiu(rt, rs, imm): return (9 << 26) | (rs << 21) | (rt << 16) | (imm & 0xffff)
@@ -80,6 +88,17 @@ for mode in range(4):
             gp0(xy(x0 + 32, y0)); gp0((page << 16) | 15)
             gp0(xy(x0, y0 + 32)); gp0(15 << 8)
             gp0(xy(x0 + 32, y0 + 32)); gp0((15 << 8) | 15)
+        if BATCHES:
+            bx, by = ox, oy + 42
+            def tri(c, a, b, d):
+                cmd(0x22000000 | c); gp0(xy(*a)); gp0(xy(*b)); gp0(xy(*d))
+            for k in range(3):
+                tri(0x306090, (bx + 12 * k, by), (bx + 12 * k + 9, by), (bx + 12 * k, by + 9))
+            tri(0x903060, (bx + 4, by + 2), (bx + 20, by + 2), (bx + 12, by + 10))
+            tri(0x609030, (bx + 40, by), (bx + 56, by), (bx + 48, by + 12))
+            tri(0x609030, (bx + 40, by), (bx + 56, by), (bx + 48, by + 6))
+            cmd(0x2A804020); gp0(xy(bx + 60, by)); gp0(xy(bx + 74, by + 1))
+            gp0(xy(bx + 61, by + 12)); gp0(xy(bx + 75, by + 13))
 li32(T4, I_STAT); emit(sw(ZERO, T4, 0))
 vb = here()
 emit(lw(T0, T4, 0)); emit(0); emit(andi(T0, T0, 1))

@@ -12589,15 +12589,6 @@ static bool renderer_semi_trans_needs_feedback(const Renderer *self,
  * reads always need a draw boundary per primitive. Native-colour draws on
  * the fixed path only need one on Adreno (see ImplementationWorkarounds);
  * everywhere else they batch exactly as standard-colour draws do. */
-static bool renderer_semi_trans_needs_separate_draw(const Renderer *self,
-      const SemiTransparentState *state)
-{
-   return (state->native_color &&
-         state->semi_transparent != SemiTransparentMode_None &&
-         device_get_workarounds(self->device)->split_native_semi_trans_draws) ||
-      renderer_semi_trans_needs_feedback(self, state);
-}
-
 /* With multipass off, the same prims stay on fixed-function
  * REVERSE_SUBTRACT and each batch is followed by a MAX-blend zero-floor
  * pass instead (see floor.frag for why that is exact, not approximate). */
@@ -12703,8 +12694,173 @@ static void renderer_feedback_rect(Renderer *self, const SemiTransparentStateVec
    commandbuffer_set_input_attachment_rect(cbh_get(&self->cmd), &rect);
 }
 
+/* Feedback draws read the pixel they write, so two triangles that can
+ * cover the same pixel go in separate draws: the second must read what
+ * the first wrote. Triangles that cannot, go in one. A batch is what a
+ * run of such triangles has covered so far: its last triangle, and a box
+ * round all the ones before it. */
+typedef struct RendererFeedbackBatch
+{
+   float fb_last_xy[6];     /* the last triangle's corners */
+   uint32_t fb_last_key[9]; /* and their position attributes, as bits */
+   float fb_last_box[4];    /* x0 y0 x1 y1, a pixel wider on every side */
+   float fb_rest_box[4];    /* round the triangles before it; x1 < x0: none */
+   float fb_all_box[4];     /* round all of them */
+   float fb_area;           /* the boxes' areas, added up */
+   bool fb_known;           /* the last triangle's corners could be read */
+} RendererFeedbackBatch;
+
+/* A queued triangle's corners in framebuffer pixels, the bits its
+ * position is made from, and a box round it. False when it is a line,
+ * is not in the vertices, or has a corner that is no number. */
+static bool renderer_feedback_triangle(const Renderer *self, unsigned t,
+      float *xy, uint32_t *key, float *box)
+{
+   const BufferVertex *verts = BufferVertexVec_data((BufferVertexVec *)&self->queue.vertices);
+   const unsigned avail = (unsigned)BufferVertexVec_size((BufferVertexVec *)&self->queue.vertices) / 3;
+   unsigned k;
+   if (t >= avail)
+      return false;
+   box[0] = box[1] = 1.0e9f;
+   box[2] = box[3] = -1.0e9f;
+   for (k = 0; k < 3; k++)
+   {
+      const BufferVertex *v = &verts[3 * t + k];
+      float x = v->x, y = v->y;
+      if (v->params & 0x0010)
+         return false;
+      memcpy(&key[3 * k], &v->x, sizeof(uint32_t));
+      if (v->params & 0x0008)
+      {
+         /* (packed: the position is all of X) */
+         x = (float)(int16_t)(key[3 * k] & 0xffffu);
+         y = (float)(int16_t)(key[3 * k] >> 16);
+         key[3 * k + 1] = 0x7fc00001u;
+         key[3 * k + 2] = 0x7fc00001u;
+      }
+      else
+      {
+         memcpy(&key[3 * k + 1], &v->y, sizeof(uint32_t));
+         memcpy(&key[3 * k + 2], &v->w, sizeof(uint32_t));
+      }
+      if (!(x == x) || !(y == y) || x < -65536.0f || x > 65536.0f || y < -65536.0f || y > 65536.0f)
+         return false;
+      xy[2 * k]     = x;
+      xy[2 * k + 1] = y;
+      if (x < box[0]) box[0] = x;
+      if (y < box[1]) box[1] = y;
+      if (x > box[2]) box[2] = x;
+      if (y > box[3]) box[3] = y;
+   }
+   box[0] -= 1.0f; box[1] -= 1.0f; box[2] += 2.0f; box[3] += 2.0f;
+   return true;
+}
+
+static bool renderer_feedback_boxes_apart(const float *a, const float *b)
+{
+   return a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1];
+}
+
+/* Two triangles with an edge in common, corner for corner the same
+ * position attributes, and their third corners on opposite sides of it:
+ * the two halves of a quad. The rasteriser gives every pixel along the
+ * edge to exactly one of them. */
+static bool renderer_feedback_halves(const float *a_xy, const uint32_t *a_key,
+      const float *b_xy, const uint32_t *b_key)
+{
+   int a_of[2], b_of[2];
+   unsigned n = 0, i, k;
+   int a_third, b_third;
+   double ex, ey, ca, cb;
+   for (i = 0; i < 3; i++)
+      for (k = 0; k < 3; k++)
+         if (a_key[3 * i] == b_key[3 * k] && a_key[3 * i + 1] == b_key[3 * k + 1] &&
+               a_key[3 * i + 2] == b_key[3 * k + 2])
+         {
+            if (n == 2)
+               return false;   /* (the same triangle, or a folded one) */
+            a_of[n] = (int)i;
+            b_of[n] = (int)k;
+            n++;
+         }
+   if (n != 2 || a_of[0] == a_of[1] || b_of[0] == b_of[1])
+      return false;
+   a_third = 3 - a_of[0] - a_of[1];
+   b_third = 3 - b_of[0] - b_of[1];
+   ex = (double)a_xy[2 * a_of[1]] - (double)a_xy[2 * a_of[0]];
+   ey = (double)a_xy[2 * a_of[1] + 1] - (double)a_xy[2 * a_of[0] + 1];
+   ca = ex * ((double)a_xy[2 * a_third + 1] - (double)a_xy[2 * a_of[0] + 1]) -
+        ey * ((double)a_xy[2 * a_third] - (double)a_xy[2 * a_of[0]]);
+   cb = ex * ((double)b_xy[2 * b_third + 1] - (double)a_xy[2 * a_of[0] + 1]) -
+        ey * ((double)b_xy[2 * b_third] - (double)a_xy[2 * a_of[0]]);
+   /* (a side too close to call is not called) */
+   return (ca > 1.0e-3 && cb < -1.0e-3) || (ca < -1.0e-3 && cb > 1.0e-3);
+}
+
+static void renderer_feedback_batch_start(const Renderer *self,
+      RendererFeedbackBatch *batch, unsigned t)
+{
+   batch->fb_known = renderer_feedback_triangle(self, t, batch->fb_last_xy,
+         batch->fb_last_key, batch->fb_last_box);
+   batch->fb_rest_box[0] = batch->fb_rest_box[1] = 1.0f;
+   batch->fb_rest_box[2] = batch->fb_rest_box[3] = 0.0f;
+   if (batch->fb_known)
+   {
+      memcpy(batch->fb_all_box, batch->fb_last_box, sizeof(batch->fb_all_box));
+      batch->fb_area = (batch->fb_last_box[2] - batch->fb_last_box[0]) *
+         (batch->fb_last_box[3] - batch->fb_last_box[1]);
+   }
+}
+
+/* Whether triangle @t can go in the batch's draw, and if so, in it. */
+static bool renderer_feedback_batch_take(const Renderer *self,
+      RendererFeedbackBatch *batch, unsigned t)
+{
+   float xy[6], box[4], all[4], area;
+   uint32_t key[9];
+   if (!batch->fb_known || !renderer_feedback_triangle(self, t, xy, key, box))
+      return false;
+   if (batch->fb_rest_box[2] >= batch->fb_rest_box[0] &&
+         !renderer_feedback_boxes_apart(box, batch->fb_rest_box))
+      return false;
+   /* (with several samples to a pixel, the halves of a quad each cover
+    * some of the pixels along their edge) */
+   if (!renderer_feedback_boxes_apart(box, batch->fb_last_box) &&
+         (self->msaa > 1 ||
+          !renderer_feedback_halves(batch->fb_last_xy, batch->fb_last_key, xy, key)))
+      return false;
+   all[0] = min_(batch->fb_all_box[0], box[0]);
+   all[1] = min_(batch->fb_all_box[1], box[1]);
+   all[2] = max_(batch->fb_all_box[2], box[2]);
+   all[3] = max_(batch->fb_all_box[3], box[3]);
+   area = batch->fb_area + (box[2] - box[0]) * (box[3] - box[1]);
+   /* Where the draw reads a copy, the copy is of one box round the
+    * batch: not a batch whose box is mostly what no triangle covers. */
+   if (device_input_attachment_is_copy() &&
+         (all[2] - all[0]) * (all[3] - all[1]) > 2.0f * area)
+      return false;
+   memcpy(batch->fb_rest_box, batch->fb_all_box, sizeof(batch->fb_rest_box));
+   memcpy(batch->fb_all_box, all, sizeof(all));
+   memcpy(batch->fb_last_box, box, sizeof(box));
+   memcpy(batch->fb_last_xy, xy, sizeof(xy));
+   memcpy(batch->fb_last_key, key, sizeof(key));
+   batch->fb_area = area;
+   return true;
+}
+
+/* Whether a batch in this state is cut after every triangle whatever
+ * the triangles cover. */
+static bool renderer_semi_trans_always_separate(const Renderer *self,
+      const SemiTransparentState *state)
+{
+   return state->native_color &&
+      state->semi_transparent != SemiTransparentMode_None &&
+      device_get_workarounds(self->device)->split_native_semi_trans_draws;
+}
+
 static void renderer_render_semi_transparent_primitives(Renderer *self, SemiTransparentStateVec *states){
    SemiTransparentState last_state;
+   RendererFeedbackBatch feedback_batch;
    unsigned to_draw;
    unsigned prims = SemiTransparentStateVec_size(states);
    if (!prims)
@@ -12742,14 +12898,21 @@ static void renderer_render_semi_transparent_primitives(Renderer *self, SemiTran
    last_state = *SemiTransparentStateVec_at(states, 0);
 
    renderer_semi_transparent_set_state(self, &last_state);
+   feedback_batch.fb_known = false;
+   if (renderer_semi_trans_needs_feedback(self, &last_state))
+      renderer_feedback_batch_start(self, &feedback_batch, last_state.triangle_index);
 
    /* These pixels are blended, so we have to render them in-order.
     * Batch up as long as we can. */
    { for (i = 1; i < prims; i++) {
-      /* Preserve per-primitive boundaries for feedback reads and native-
-       * colour draws; later primitives may overlap earlier ones. */
-      if (renderer_semi_trans_needs_separate_draw(self, &last_state) ||
-          !semi_transparent_state_eq(&last_state, SemiTransparentStateVec_at(states, i)))
+      /* Preserve per-primitive boundaries for native-colour draws where
+       * the driver needs them, and for feedback reads where a later
+       * primitive may overlap an earlier one of the draw. */
+      if (!semi_transparent_state_eq(&last_state, SemiTransparentStateVec_at(states, i)) ||
+          renderer_semi_trans_always_separate(self, &last_state) ||
+          (renderer_semi_trans_needs_feedback(self, &last_state) &&
+           !renderer_feedback_batch_take(self, &feedback_batch,
+              SemiTransparentStateVec_at(states, i)->triangle_index)))
       {
          unsigned to_draw = i - last_draw_offset;
          commandbuffer_set_specialization_constant_mask(cbh_get(&self->cmd), -1);
@@ -12767,6 +12930,9 @@ static void renderer_render_semi_transparent_primitives(Renderer *self, SemiTran
 
          last_state = *SemiTransparentStateVec_at(states, i);
          renderer_semi_transparent_set_state(self, &last_state);
+         feedback_batch.fb_known = false;
+         if (renderer_semi_trans_needs_feedback(self, &last_state))
+            renderer_feedback_batch_start(self, &feedback_batch, last_state.triangle_index);
       }
    } }
 

@@ -30,6 +30,8 @@ rm -rf "$OUT"
 mkdir -p "$OUT" "$SYS"
 [ -f "$SYS/scph5501.bin" ] || head -c 524288 /dev/zero > "$SYS/scph5501.bin"
 python3 tools/vkhost/gen_semi_exe.py "$OUT/semi.exe"
+# (runs of feedback triangles, some of which the renderer draws together)
+python3 tools/vkhost/gen_semi_exe.py "$OUT/batches.exe" batches
 python3 tools/rhi_coherence/gen_frame_exe.py "$OUT/frame.exe" additive drawarea feedback
 
 fail=0
@@ -61,6 +63,9 @@ HDR="${P}_color_format=30bit_hdr"
 lane semi_2x_hdr   semi  8 "${P}_internal_resolution=2x;$HDR" "64|97"
 lane semi_4x_both_hdr semi 8 "$R4;${P}_msaa=4x;${P}_super_sampling=enabled;$HDR" "64|97"
 lane semi_2x_depth semi  8 "${P}_internal_resolution=2x;${P}_pgxp_mode=memory only;${P}_pgxp_texture=enabled;${P}_pgxp_depth_buffer=enabled"
+lane batches_1x    batches 8 "${P}_internal_resolution=1x"
+lane batches_4x    batches 8 "$R4"
+lane batches_4x_msaa batches 8 "$R4;${P}_msaa=4x"
 lane frame_2x      frame 12 "${P}_internal_resolution=2x"
 lane frame_4x_msaa frame 12 "$R4;${P}_msaa=4x"
 
