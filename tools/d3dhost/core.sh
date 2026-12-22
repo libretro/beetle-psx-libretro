@@ -188,12 +188,16 @@ if ! grep -q "\[D3D12 pipelines\]" "$T/d3d_pipelines1.log" || [ ! -s "$f" ]; the
 elif grep -q "\[D3D12 pipelines\]" "$T/d3d_pipelines2.log"; then
    echo "pipelines: the second session made pipelines the first had not listed"
    fail=1
+elif ! grep -q "\[D3D12 warm\] [1-9][0-9]* listed pipelines made on [1-9] threads, 0 refused" "$T/d3d_pipelines2.log"; then
+   echo "pipelines: the second session did not make the listed pipelines on its threads"
+   grep "\[D3D12 warm\]" "$T/d3d_pipelines2.log"
+   fail=1
 elif ! cmp -s "$T/d3d_pipelines1/$last" "$T/d3d_pipelines2/$last" ||
       ! cmp -s "$T/d3d_pipelines2/$last" "$T/d3d_semi2x/$last"; then
    echo "pipelines: a session drawing from listed pipelines draws another picture"
    fail=1
 else
-   echo "pipelines: $(grep -o "[0-9]* listed, [0-9]* bytes" "$T/d3d_pipelines1.log" | tail -1) compiled; the second session added none"
+   echo "pipelines: $(grep -o "[0-9]* listed, [0-9]* bytes" "$T/d3d_pipelines1.log" | tail -1) compiled; the second session added none ($(grep -o "[0-9]* listed pipelines made on [0-9]* threads" "$T/d3d_pipelines2.log" | tail -1))"
 fi
 # D3D11 has no pipelines, but blend, rasterizer, depth and input layout
 # objects: a session lists the ones it drew with in

@@ -20,10 +20,11 @@ Known gaps, to close before it is a default:
   stores them, and the compute ones, compiled in the driver's pipeline
   library; both are in one file, `<save>/Beetle PSX HW/
   d3d12_pipelines.bin`, and the next session makes them all before its
-  first frame (`rhi_d3d12_cache_*`). Still open: a pipeline no session
-  has drawn with yet is compiled at its first draw, and the listed ones
-  are made on the render thread while the content loads, where the
-  Vulkan layer has a worker build them;
+  first frame (`rhi_d3d12_cache_*`), on up to four threads of their own
+  started as the device opens, while the renderer goes on starting and
+  the content loads; the first frame, or a draw that comes sooner, waits
+  for them. Still open: a pipeline no session has drawn with yet is
+  compiled at its first draw, as on Vulkan;
 - per-frame memory: a frame context starts with 32 MiB of upload memory
   and gets further blocks, kept, when a frame needs more (or a block
   made for one piece larger than that). Descriptor space is still a
@@ -155,9 +156,8 @@ off a frame: check it with the first draw.
 
 Specialization constants no longer make pipeline variants: the pipeline
 key is the state alone, and the constants go in the buffer per draw. The
-Vulkan pipeline list (`pipeline_warm`) has no D3D twin yet; AGENTS.md's
-"no pipeline built in a frame" needs one (ID3D12PipelineLibrary, one
-file).
+Vulkan pipeline list (`pipeline_warm`) has its D3D12 twin in
+`rhi_d3d12_cache_*` (ID3D12PipelineLibrary, one file).
 
 ### Multisampling
 

@@ -156,6 +156,8 @@ typedef struct rhi_d3d12_recipe
    uint32_t d3d_attr[VULKAN_NUM_VERTEX_ATTRIBS][3];   /* binding, VkFormat, offset */
 } rhi_d3d12_recipe;
 
+#define RHI_D3D12_WARM_THREADS 4
+
 typedef struct rhi_d3d12_heap
 {
    ID3D12DescriptorHeap *d3d_heap;
@@ -207,6 +209,21 @@ static struct
    const rhi_d3d12_recipe *d3d_cache_recipes;
    unsigned d3d_cache_count;
    int d3d_cache_dirty;
+   /* The listed pipelines are made on threads of their own from the
+    * moment the file is read (rhi_d3d12_cache_load) and taken into the
+    * table before the first frame, or the first draw if that is sooner
+    * (rhi_d3d12_cache_build). Thread k makes records k, k + n, k + 2n...
+    * and writes only its own entries of d3d_warm_built; the render
+    * thread reads them once the thread has been joined. */
+   struct
+   {
+      sthread_t *d3d_warm_thread;
+      unsigned d3d_warm_first, d3d_warm_step;
+      int d3d_warm_stored;      /* it put a compile in the library */
+   } d3d_warm[RHI_D3D12_WARM_THREADS];
+   unsigned d3d_warm_threads;
+   ID3D12PipelineState **d3d_warm_built;   /* per record */
+   uint8_t *d3d_warm_skip;                 /* per record: not to be made */
    struct rhi_d3d12_program *d3d_programs;
    uint64_t d3d_sampler_keys[RHI_D3D12_SAMPLER_TABLES];
    unsigned d3d_num_sampler_tables;
@@ -1657,9 +1674,14 @@ static void rhi_d3d12_pso_name(WCHAR *name, WCHAR lead, uint64_t key)
    name[17] = 0;
 }
 
+static void rhi_d3d12_cache_build(void);
+
 /* The pipeline of a record: out of the library when the driver has it
- * compiled there, compiled and put there otherwise. */
-static ID3D12PipelineState *rhi_d3d12_build_pso(const rhi_d3d12_recipe *r)
+ * compiled there, compiled and put there otherwise (@stored is then
+ * set). NULL when the driver refuses it. Touches nothing of the layer's
+ * that changes after the device has opened: any thread may call it, for
+ * different records. */
+static ID3D12PipelineState *rhi_d3d12_build_pso(const rhi_d3d12_recipe *r, int *stored)
 {
    const uint32_t *pair = rhi_d3d_dxil_pairs[r->d3d_pair];
    const struct rhi_d3d_shader_info *vi = &rhi_d3d_shader_infos[pair[0]];
@@ -1743,13 +1765,10 @@ static ID3D12PipelineState *rhi_d3d12_build_pso(const rhi_d3d12_recipe *r)
    pso = NULL;
    if (FAILED(ID3D12Device_CreateGraphicsPipelineState(rhi_d3d12.d3d_device, &d,
                &IID_ID3D12PipelineState, (void **)&pso)) || !pso)
-   {
-      LOGE("[D3D12] graphics pipeline failed (modules %u, %u)\n", (unsigned)pair[0], (unsigned)pair[1]);
       return NULL;
-   }
    if (rhi_d3d12.d3d_library && SUCCEEDED(rhi_d3d12.d3d_library->lpVtbl->StorePipeline(
                rhi_d3d12.d3d_library, name, pso)))
-      rhi_d3d12.d3d_cache_dirty = 1;
+      *stored = 1;
    return pso;
 }
 
@@ -1776,7 +1795,11 @@ static ID3D12PipelineState *rhi_d3d12_graphics_pso(CommandBuffer *cb)
    rhi_d3d12_recipe *r;
    rhi_d3d12_pso *e;
    unsigned i;
+   int stored = 0;
 
+   /* (a draw before the listed pipelines were taken into the table) */
+   if (rhi_d3d12.d3d_cache_count)
+      rhi_d3d12_cache_build();
    memset(formats, 0, sizeof(formats));
    for (i = 0; i < RHI_D3D12_CS(cb)->d3d_num_color; i++)
       formats[i] = rhi_d3d12_format(RHI_D3D12_CS(cb)->d3d_color[i]->info.format);
@@ -1823,7 +1846,9 @@ static ID3D12PipelineState *rhi_d3d12_graphics_pso(CommandBuffer *cb)
             r->d3d_instanced |= 1u << i;
       }
    e->d3d_key = key;
-   e->d3d_state = rhi_d3d12_build_pso(r);
+   e->d3d_state = rhi_d3d12_build_pso(r, &stored);
+   if (!e->d3d_state)
+      LOGE("[D3D12] graphics pipeline failed (pair %u)\n", (unsigned)r->d3d_pair);
    rhi_d3d12.d3d_cache_dirty = 1;
    return e->d3d_state;
 }
@@ -1898,6 +1923,77 @@ static void rhi_d3d12_wr32(uint8_t *p, uint32_t v)
    p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24);
 }
 
+static void rhi_d3d12_warm_thread(void *data)
+{
+   const unsigned k = (unsigned)((uint8_t *)data - (uint8_t *)rhi_d3d12.d3d_warm) /
+      (unsigned)sizeof(rhi_d3d12.d3d_warm[0]);
+   unsigned i;
+   for (i = rhi_d3d12.d3d_warm[k].d3d_warm_first; i < rhi_d3d12.d3d_cache_count;
+         i += rhi_d3d12.d3d_warm[k].d3d_warm_step)
+      if (!rhi_d3d12.d3d_warm_skip[i])
+         rhi_d3d12.d3d_warm_built[i] = rhi_d3d12_build_pso(&rhi_d3d12.d3d_cache_recipes[i],
+               &rhi_d3d12.d3d_warm[k].d3d_warm_stored);
+}
+
+/* Starts the listed pipelines being made, a thread per core up to
+ * RHI_D3D12_WARM_THREADS, while the renderer goes on starting and the
+ * content loads. A record that cannot be a pipeline, or names one an
+ * earlier record names (no two threads may ask the library for one
+ * pipeline), is left out. With no thread to be had they are made by
+ * rhi_d3d12_cache_build, as they were. */
+static void rhi_d3d12_warm_start(void)
+{
+   const unsigned count = rhi_d3d12.d3d_cache_count;
+   unsigned i, k, want = cpu_features_get_core_amount();
+   if (!count)
+      return;
+   rhi_d3d12.d3d_warm_built = (ID3D12PipelineState **)calloc(count, sizeof(ID3D12PipelineState *));
+   rhi_d3d12.d3d_warm_skip  = (uint8_t *)calloc(count, 1);
+   if (!rhi_d3d12.d3d_warm_built || !rhi_d3d12.d3d_warm_skip)
+   {
+      free(rhi_d3d12.d3d_warm_built);
+      free(rhi_d3d12.d3d_warm_skip);
+      rhi_d3d12.d3d_warm_built = NULL;
+      rhi_d3d12.d3d_warm_skip  = NULL;
+      return;
+   }
+   for (i = 0; i < count; i++)
+   {
+      const rhi_d3d12_recipe *r = &rhi_d3d12.d3d_cache_recipes[i];
+      if ((!r->d3d_key[0] && !r->d3d_key[1]) || r->d3d_pair >= RHI_D3D_NUM_PAIRS ||
+            r->d3d_num_color > VULKAN_NUM_ATTACHMENTS)
+         rhi_d3d12.d3d_warm_skip[i] = 1;
+      else
+         for (k = 0; k < i; k++)
+            if (rhi_d3d12.d3d_cache_recipes[k].d3d_key[0] == r->d3d_key[0] &&
+                  rhi_d3d12.d3d_cache_recipes[k].d3d_key[1] == r->d3d_key[1])
+            {
+               rhi_d3d12.d3d_warm_skip[i] = 1;
+               break;
+            }
+   }
+   if (want > RHI_D3D12_WARM_THREADS)
+      want = RHI_D3D12_WARM_THREADS;
+   if (want > count)
+      want = count;
+   if (want < 1)
+      want = 1;
+   for (k = 0; k < want; k++)
+   {
+      rhi_d3d12.d3d_warm[k].d3d_warm_first  = k;
+      rhi_d3d12.d3d_warm[k].d3d_warm_step   = want;
+      rhi_d3d12.d3d_warm[k].d3d_warm_stored = 0;
+   }
+   for (k = 0; k < want; k++)
+   {
+      rhi_d3d12.d3d_warm[k].d3d_warm_thread = sthread_create(rhi_d3d12_warm_thread, &rhi_d3d12.d3d_warm[k]);
+      if (rhi_d3d12.d3d_warm[k].d3d_warm_thread)
+         rhi_d3d12.d3d_warm_threads++;
+      else   /* (no thread: its share here) */
+         rhi_d3d12_warm_thread(&rhi_d3d12.d3d_warm[k]);
+   }
+}
+
 /* The library, from the file's blob when the driver takes it (it refuses
  * one from another driver or adapter), empty otherwise; none when the
  * system has no pipeline libraries, and pipelines are then compiled each
@@ -1949,28 +2045,58 @@ static void rhi_d3d12_cache_load(void)
          rhi_d3d12.d3d_cache_dirty = 1;
    }
    ID3D12Device1_Release(dev1);
+   rhi_d3d12_warm_start();
 }
 
-/* The listed pipelines, before the first frame: each is out of the
- * library, or compiled here, where a wait is a longer load and not a
- * stutter in play. */
+/* The listed pipelines, into the table: before the first frame, or at a
+ * draw that comes sooner. Waits for the threads making them to end,
+ * where a wait is a longer load and not a stutter in play; one no thread
+ * made (none could be started) is made here. */
 static void rhi_d3d12_cache_build(void)
 {
-   unsigned i;
+   const unsigned threads = rhi_d3d12.d3d_warm_threads;
+   unsigned i, made = 0, refused = 0;
+   int stored = 0;
+   for (i = 0; i < RHI_D3D12_WARM_THREADS; i++)
+   {
+      if (rhi_d3d12.d3d_warm[i].d3d_warm_thread)
+         sthread_join(rhi_d3d12.d3d_warm[i].d3d_warm_thread);
+      rhi_d3d12.d3d_warm[i].d3d_warm_thread = NULL;
+      stored |= rhi_d3d12.d3d_warm[i].d3d_warm_stored;
+      rhi_d3d12.d3d_warm[i].d3d_warm_stored = 0;
+   }
+   rhi_d3d12.d3d_warm_threads = 0;
    for (i = 0; i < rhi_d3d12.d3d_cache_count; i++)
    {
       const rhi_d3d12_recipe *r = &rhi_d3d12.d3d_cache_recipes[i];
       uint64_t key = ((uint64_t)r->d3d_key[1] << 32) | r->d3d_key[0];
+      ID3D12PipelineState *pso = rhi_d3d12.d3d_warm_built ? rhi_d3d12.d3d_warm_built[i] : NULL;
       rhi_d3d12_pso *e;
-      if (!key || r->d3d_pair >= RHI_D3D_NUM_PAIRS || r->d3d_num_color > VULKAN_NUM_ATTACHMENTS)
+      if (!key || r->d3d_pair >= RHI_D3D_NUM_PAIRS || r->d3d_num_color > VULKAN_NUM_ATTACHMENTS ||
+            !(e = rhi_d3d12_pso_slot(key)) || e->d3d_key == key)
+      {
+         if (pso)
+            ID3D12PipelineState_Release(pso);
          continue;
-      e = rhi_d3d12_pso_slot(key);
-      if (!e || e->d3d_key == key)
-         continue;
+      }
+      if (!pso && !rhi_d3d12.d3d_warm_built)
+         pso = rhi_d3d12_build_pso(r, &stored);
       rhi_d3d12.d3d_recipes[e - rhi_d3d12.d3d_psos] = *r;
       e->d3d_key   = key;
-      e->d3d_state = rhi_d3d12_build_pso(r);
+      e->d3d_state = pso;
+      if (pso)
+         made++;
+      else
+         refused++;
    }
+   if (stored)
+      rhi_d3d12.d3d_cache_dirty = 1;
+   if (rhi_d3d12.d3d_cache_count)
+      LOGI("[D3D12 warm] %u listed pipelines made on %u threads, %u refused\n", made, threads, refused);
+   free(rhi_d3d12.d3d_warm_built);
+   free(rhi_d3d12.d3d_warm_skip);
+   rhi_d3d12.d3d_warm_built  = NULL;
+   rhi_d3d12.d3d_warm_skip   = NULL;
    rhi_d3d12.d3d_cache_count = 0;
 }
 
@@ -3286,6 +3412,9 @@ static void rhi_d3d12_device_close(Device *self)
       rhi_d3d12_wait(rhi_d3d12.d3d_fence_value);
    for (i = 0; i < 8; i++)
       ih_reset(&rhi_d3d12.d3d_transient[i].d3d_handle);
+   /* (threads still making pipelines end first; what they made is listed) */
+   if (rhi_d3d12.d3d_cache_count)
+      rhi_d3d12_cache_build();
    rhi_d3d12_cache_save();
    for (i = 0; i < RHI_D3D12_PSO_SLOTS; i++)
       if (rhi_d3d12.d3d_psos[i].d3d_state)
