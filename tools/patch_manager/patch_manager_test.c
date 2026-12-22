@@ -2694,6 +2694,7 @@ static bool RETRO_CALLCONV host_env(unsigned cmd, void *data)
 #define PIC_BACK_H 240u
 static int pic_back_on;
 static unsigned pic_back_n, pic_back_new, pic_back_blocks, pic_back_same;
+static unsigned pic_back_rows = PIC_BACK_H;   /* looked at */
 static uint8_t pic_back[3][PIC_BACK_H][PIC_BACK_W][3];
 
 static unsigned pic_block(uint8_t (*a)[PIC_BACK_W][3],
@@ -2714,7 +2715,7 @@ static void pic_back_add(const uint8_t *d, unsigned w, unsigned h, size_t p)
    unsigned x, y, n = 0;
 
    memset(now, 0, sizeof(now));
-   for (y = 0; y < h && y < PIC_BACK_H; y++)
+   for (y = 0; y < h && y < pic_back_rows; y++)
       for (x = 0; x < w && x < PIC_BACK_W; x++)
          memcpy(now[y][x], d + y * p + x * 4, 3);
    for (y = 0; y < PIC_BACK_H; y++)
@@ -2741,9 +2742,61 @@ static void pic_back_add(const uint8_t *d, unsigned w, unsigned h, size_t p)
       }
 }
 
+/* The last PIC_NEAR * 2 + 1 pictures' upper part (the battle's 3D), while
+ * pic_glare_on: of the middle one, how many pixels are brighter than in
+ * the picture PIC_NEAR before and in the one PIC_NEAR after it, where most
+ * of the picture stands still between those two. At 120 they are the
+ * battle's frames, or as far between them: a thing between two frames is
+ * not brighter than in both, but one stretched across others is */
+#define PIC_NEAR    8u
+#define PIC_GLARE_H 155u
+static int pic_glare_on;
+static unsigned pic_glare_n, pic_glare_most, pic_glare_seen;
+
+static void pic_glare_add(const uint8_t *d, unsigned w, unsigned h, size_t p)
+{
+   static uint16_t ring[PIC_NEAR * 2 + 1][PIC_GLARE_H][PIC_BACK_W];
+   static uint32_t whole[PIC_NEAR * 2 + 1][PIC_GLARE_H][PIC_BACK_W];
+   const unsigned size = PIC_NEAR * 2 + 1, at = pic_glare_n % size;
+   unsigned x, y, moved = 0, n = 0, a, m;
+   for (y = 0; y < PIC_GLARE_H; y++)
+      for (x = 0; x < PIC_BACK_W; x++)
+      {
+         uint32_t v = 0;
+         if (y < h && x < w)
+            memcpy(&v, d + y * p + x * 4, 4);
+         v &= 0xFFFFFFu;
+         whole[at][y][x] = v;
+         ring[at][y][x]  = (uint16_t)((v & 0xFF) + ((v >> 8) & 0xFF)
+               + (v >> 16));
+      }
+   pic_glare_n++;
+   if (pic_glare_n < size)
+      return;
+   a = pic_glare_n % size;            /* the oldest; the newest is at */
+   m = (a + PIC_NEAR) % size;
+   for (y = 0; y < PIC_GLARE_H; y++)
+      for (x = 0; x < PIC_BACK_W; x++)
+      {
+         unsigned most = ring[a][y][x] > ring[at][y][x] ? ring[a][y][x]
+            : ring[at][y][x];
+         if (whole[a][y][x] != whole[at][y][x])
+            moved++;
+         if (ring[m][y][x] > most + 60u)
+            n++;
+      }
+   if (moved > PIC_GLARE_H * PIC_BACK_W / 2)
+      return;
+   pic_glare_seen++;
+   if (n > pic_glare_most)
+      pic_glare_most = n;
+}
+
 static void RETRO_CALLCONV host_video(const void *d, unsigned w, unsigned h,
       size_t p)
 {
+   if (pic_glare_on && d && w && h)
+      pic_glare_add((const uint8_t *)d, w, h, p);
    if (pic_back_on && d && w && h)
       pic_back_add((const uint8_t *)d, w, h, p);
    video_height = h;
@@ -7607,7 +7660,8 @@ struct ff7_redraw_at
 {
    const char *name;
    unsigned module;
-   unsigned request;   /* the minigame's number; 6 the world map */
+   unsigned request;   /* the minigame's number; 6 the world map, 7 a
+                        * scene of the field's */
    uint32_t magic;     /* the builder's state in patch memory */
    unsigned word;      /* its fraction for tests */
    unsigned pad;       /* held */
@@ -7642,7 +7696,8 @@ static int ff7_redraw_mode(const char *core_path, const char *cue,
       {"snowboard",  8,  2, 0x4D474E32u, 26, FF7_UP},
       {"submarine",  10, 4, 0x4D475332u, 24, FF7_UP},
       {"coaster",    11, 5, 0x4D474A32u, 26, FF7_UP},
-      {"world map",  3,  6, 0x4D574D33u, 26, 5}
+      {"world map",  3,  6, 0x4D574D33u, 26, 5},
+      {"field",      1,  7, 0x46464232u, 5,  FF7_UP}
    };
    core_handle_t h = CORE_OPEN(core_path);
    struct core c;
@@ -7687,6 +7742,13 @@ static int ff7_redraw_mode(const char *core_path, const char *cue,
       opt_updated = true;
       if (!c.unserialize(field, size))
          break;
+      for (i = 0; i < 60 && s->request == 7
+            && (rd32(ram, ff7_at->map) & 0xFFFFu) != 0xD8u; i++)
+      {
+         wr32(ram, q, 0x00D80100u);
+         wr32(ram, q + 4u, 0u);
+         ff7_run(&c, 20);
+      }
       for (i = 0; i < 200 && rd32(ram, m) != s->module; i++)
       {
          if (rd32(ram, m) == 1 && s->request < 6)
@@ -7757,6 +7819,133 @@ static int ff7_redraw_mode(const char *core_path, const char *cue,
    }
    host_pad = 0;
    free(field);
+   free(at);
+   unload(&c);
+   extra_key = extra_value = NULL;
+   opt_key   = NULL;
+   opt_value = NULL;
+   return failures != 0;
+}
+
+/* Final Fantasy VII's first fight, ff7cast <core> <cue> [release] as
+ * ff7redraw: asked for by the field's request (formation 300, one in the
+ * party), and a spell of ice cast that beats one of the two enemies. Its
+ * faces are made in another order every frame, and the one beaten is
+ * tinted once he is drawn. With every picture between the frame's own
+ * (ff7_put_fraction) there are no more pictures than frames; and as they
+ * are played none has a brightness that neither frame beside it has. Then
+ * on for more than 256 frames, where the game's count of them begins
+ * again: there are pictures between all along */
+static int ff7_cast_mode(const char *core_path, const char *cue,
+      const char *release)
+{
+   static const unsigned keys[4] = {5, FF7_A, FF7_A, FF7_A};
+   core_handle_t h = CORE_OPEN(core_path);
+   struct core c;
+   uint8_t *ram, *at;
+   size_t size;
+   uint32_t m;
+   unsigned i, last = 0, held = 0, most = 0;
+
+   for (i = 0; i < sizeof(ff7_releases) / sizeof(ff7_releases[0]); i++)
+      if (!strcmp(ff7_releases[i].name, release))
+         ff7_at = &ff7_releases[i];
+   if (!h || !core_syms(h, &c))
+   {
+      printf("FAIL: cannot open %s\n", core_path);
+      return 1;
+   }
+   extra_key   = OPT_CPU_DYNAREC;
+   extra_value = "execute";
+   opt_key     = OPT_FF7_FPS;
+   opt_value   = NULL;
+   if (!load(&c, cue))
+      return 1;
+   ram = (uint8_t *)c.get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   if (!ram)
+   {
+      printf("FAIL: no RAM\n");
+      unload(&c);
+      return 1;
+   }
+   m = ff7_at->module;
+   ff7_to_field(&c, ram);
+   wr32(ram, m + 0x67Cu, 0xFFFFFF00u);
+   for (i = 0; i < 200 && rd32(ram, m) != 2; i++)
+   {
+      if (rd32(ram, m) == 1)
+         wr32(ram, ff7_at->request, 0x012C0200u);
+      ff7_run(&c, 60);
+   }
+   check(rd32(ram, m) == 2, "the field's request starts the fight");
+   ff7_run(&c, 900);
+   /* down to the magic, the first of it, at the first enemy */
+   for (i = 0; i < 4; i++)
+   {
+      ff7_tap(&c, keys[i], 6);
+      ff7_run(&c, 40);
+   }
+   opt_value   = "120";
+   opt_updated = true;
+   ff7_run(&c, 60);
+   size = c.serialize_size();
+   at   = (uint8_t *)malloc(size ? size : 1);
+   check(at && c.serialize(at, size), "a state in the fight");
+   if (at)
+   {
+      pic_glare_on   = 1;
+      pic_glare_n    = 0;
+      pic_glare_most = pic_glare_seen = 0;
+      ff7_run(&c, 640);
+      pic_glare_on   = 0;
+      if (getenv("PM_VERBOSE"))
+         printf("  %u pictures, the most brighter than the frames beside"
+               " it: %u pixels\n", pic_glare_seen, pic_glare_most);
+      check(pic_glare_seen > 60 && pic_glare_most < 2700,
+            "a picture between has no light neither frame has");
+      /* the fight goes on, the enemies' turns with it */
+      pic_back_rows = PIC_GLARE_H;
+      pic_back_on   = 1;
+      pic_back_n    = 0;
+      pic_back_new  = 0;
+      for (i = 0; i < 2300; i++)
+      {
+         c.run();
+         held = pic_back_new == last ? held + 1 : 0;
+         last = pic_back_new;
+         if (held > most)
+            most = held;
+      }
+      pic_back_on   = 0;
+      pic_back_rows = PIC_BACK_H;
+      if (getenv("PM_VERBOSE"))
+         printf("  the longest one picture is held in 287 frames: %u"
+               " presents\n", most + 1);
+      check(rd32(ram, m) == 2 && most < 4,
+            "there are pictures between where the count of frames begins"
+            " again");
+   }
+   if (at && ff7_put_fraction(at, size, 0x42544234u, 5)
+         && c.unserialize(at, size))
+   {
+      ff7_run(&c, 16);
+      pic_back_same = 24;
+      pic_back_rows = PIC_GLARE_H;
+      pic_back_on   = 1;
+      pic_back_n    = 0;
+      pic_back_new  = 0;
+      ff7_run(&c, 640);
+      pic_back_on   = 0;
+      pic_back_same = 0;
+      pic_back_rows = PIC_BACK_H;
+      if (getenv("PM_VERBOSE"))
+         printf("  %u pictures in 80 frames with every one between the"
+               " frame's own\n", pic_back_new);
+      check(pic_back_new >= 60 && pic_back_new <= 84,
+            "a picture between at the frame's place is the frame's");
+   }
+   else
+      check(0, "the builder's state is in the savestate");
    free(at);
    unload(&c);
    extra_key = extra_value = NULL;
@@ -9281,6 +9470,8 @@ int main(int argc, char **argv)
       r = ff7_back_mode(argv[2], argv[3]);
    else if ((argc == 4 || argc == 5) && !strcmp(argv[1], "ff7redraw"))
       r = ff7_redraw_mode(argv[2], argv[3], argc == 5 ? argv[4] : "us");
+   else if ((argc == 4 || argc == 5) && !strcmp(argv[1], "ff7cast"))
+      r = ff7_cast_mode(argv[2], argv[3], argc == 5 ? argv[4] : "us");
    else if (argc == 4 && !strcmp(argv[1], "ff7early"))
       r = ff7_early_mode(argv[2], argv[3]);
    else if (argc >= 3 && !strcmp(argv[1], "picture-files"))
@@ -9301,6 +9492,7 @@ int main(int argc, char **argv)
             " [us|pal|int|jp]"
             " | ff7early <core> <cue> | ff7back <core> <cue>"
             " | ff7redraw <core> <cue> [us|pal|int|jp]"
+            " | ff7cast <core> <cue> [us|pal|int|jp]"
             " | picture-files <blank:what:lead:picture>...\n");
       return 2;
    }

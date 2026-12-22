@@ -495,7 +495,7 @@ headers in the tree are built with none of them. The generated word counts
 for the battle, 4.8k for the minigames and 1.5k for the world map (estimate).
 
 Constants that matter in ff_build.c: FB_ACTORS 32, FB_MODELS 16, FB_MAGIC
-"FFB1", FB_GAP 8, FB_PIC_W 368, and the cut limits in 5.5.
+"FFB2", FB_GAP 8, FB_PIC_W 368, and the cut limits in 5.5.
 
 ## 4. The game
 
@@ -1422,7 +1422,7 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
   walking them then found nothing and every such packet was new: a slash's
   arc and its sparks stepped at 15 fps. Mid-slash in the first battle: 9
   to 11 pairs a frame where there had been 1, and with the fraction held at
-  0 (BT_BUILD_FLAGS=-DBT_TEST_FRAC=0) 19 % fewer pixels of the slash's area
+  0 (BT_TEST_FRAC, now test_frac in the builder's state) 19 % fewer pixels of the slash's area
   differ from the frame's own picture.
 - The scratch struct's seven tables are cleared before the pictures'
   draws (`bt_clear`: every entry its cleared link, each table's end the
@@ -1488,6 +1488,22 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
 - The camera is computed last (0x800bb75c): the in-betweens cannot use the
   tick's camera before the stage's draw; the build records at the draw and
   replays after.
+
+- An actor's draw reads more than its bones: the model's look (FA_B_LOOK +
+  n * 0xb9c: size, tint, flags, parts) and its state (FA_B_STATE + n * 0x74).
+  The game steps them once the actor is drawn (one that is beaten turns red
+  and fades), so they are kept as the draw is called and put back for the
+  draws again; from what stood at the wait the tint was a frame early.
+- A solid's faces (the ice of a spell) are made in another order from frame
+  to frame. Paired by that order a face was put between two others and
+  stretched across the thing, in light streaks. Pairs that change their shape
+  change partners among themselves until the corners have the least way to go
+  (bt_pair_faces); a face still far from any is new.
+- The game's count of frames (B_COUNTER) goes from 255 to 0: frames follow
+  each other modulo 256, or every 17 seconds one has no pictures between.
+- Open: where the marker over the one whose turn it is comes on, the
+  pictures between can have it before the frame's own does (seen on the PAL
+  disc: it is gone for one picture).
 
 ### 6.3 Results and limits
 
@@ -1940,16 +1956,20 @@ metrics: per-draw motion (battle), centroid steps (field, 1.24 px median),
 evenness (world map), per-object steps (minigames).
 
 A picture between made with every part put all of the way (the build
-switches `MG_TEST_FRAC`, `WM_TEST_FRAC` and `BT_TEST_FRAC`, 4096) must be the
+switches `MG_TEST_FRAC` and `WM_TEST_FRAC`, or test_frac in a builder's state:
+4096) must be the
 tick's own picture: whatever differs is something the drawing steps or reads
 anew. The lane `ff7redraw` does this with the core as built, for the
 motorcycle, the chocobo race, the snowboard, the submarine, the coaster and
-the world map on all four releases: it puts the fraction into the builder's
+the world map and a scene of the field on all four releases: it puts the fraction into the builder's
 state (the word test_frac) in a savestate, and counts no more pictures than
 with the patch off. To the pixel but for the last step of a gauge's glow on
 the motorcycle and the edge of a figure's shadow on the world map (some 10
 pixels, one step of colour). Fort Condor by hand, in a battle on all four
-releases, to the pixel. And no part of the picture may go back:
+releases, to the pixel. The lane `ff7cast` does it for a battle: the first
+fight, a spell cast in it and an enemy beaten, on all four releases. It looks
+too for light in a picture between that neither frame beside it has, and for
+pictures between where the count of frames begins again. And no part of the picture may go back:
 blocks of 16 by 16 nearer the picture two before than the one between are
 counted against the game's own (the lane `ff7back`). A pattern that moves
 half its spacing a picture counts too: the motorcycle's road at 60.

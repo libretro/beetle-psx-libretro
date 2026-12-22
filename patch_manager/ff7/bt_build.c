@@ -68,7 +68,7 @@ typedef unsigned char u8;
 /* the battle (BATTLE.X) */
 #define B_PTR        (*(volatile u32 *)FA_B_PTR)  /* the struct built */
 #define B_IDX        (*(volatile u32 *)FA_B_IDX)
-#define B_COUNTER    (*(volatile u32 *)FA_B_COUNTER)  /* frames */
+#define B_COUNTER    (*(volatile u32 *)FA_B_COUNTER)  /* frames, 0..255 */
 #define B_LEN        (*(volatile u8 *)FA_B_LEN)   /* VSync(L) */
 #define B_NOCLEAR    (*(volatile u8 *)FA_B_NOCLEAR)
 #define B_POOLP      (*(volatile u32 *)FA_B_POOLP)
@@ -86,6 +86,11 @@ typedef unsigned char u8;
 #define BT_ALT       0x80820000u
 #define BT_ALT_END   0x80840000u
 
+/* an actor's look and state (ff_addr.h): what its draw reads of them, the
+ * tint above all, the game can step once the actor is drawn (one that is
+ * beaten turns red and fades) */
+#define B_LOOK(n)    ((volatile u32 *)(FA_B_LOOK + (n) * 0xb9cu))
+#define B_STATE(n)   ((volatile u32 *)(FA_B_STATE + (n) * 0x74u))
 #define FN_STAGE     FA_B_FN_STAGE
 #define FN_ACTOR     FA_B_FN_ACTOR
 #define FN_SHADOW    FA_B_FN_SHADOW
@@ -95,7 +100,11 @@ typedef unsigned char u8;
 
 #define BT_DRAWS     160u
 #define BT_SNAP      12000u
-#define BT_PRE_W     66u   /* a draw's words before its RotMatrix records */
+#define BT_LOOK_W    82u   /* to the end of its parts' addresses */
+#define BT_STATE_W   16u
+#define BT_PRE_W     (66u + BT_LOOK_W + BT_STATE_W)   /* a draw's words
+                            * before its RotMatrix records */
+#define BT_ACTORS    10u
 #define BT_EDITS     6144u
 #define BT_PAIRS     4096u
 #define BT_EMITS     256u
@@ -106,10 +115,13 @@ typedef unsigned char u8;
 #define BT_ENTRIES   4129u   /* the entries of the frame's seven tables */
 #define BT_TOUCH     1024u   /* entries a picture's packets may go into */
 #define BT_CUT_XY    96
+#define BT_FACES     128u    /* pairs bt_pair_faces looks at */
+#define BT_BENT      16u     /* a corner's move otherwise than the first's */
+#define BT_CUT_FACE  96u     /* a face's corners moved further in all */
 #define BT_SLOTS     16u
 #define BT_FIT       8u
 #define BT_PIC_W     368u
-#define BT_MAGIC     0x42544233u   /* "BTB3" */
+#define BT_MAGIC     0x42544234u   /* "BTB4" */
 #define BT_CUT_TR    1024          /* a place moved further: the new one */
 #define BT_CUT_CAM   4096          /* the camera moved further: a cut */
 #define BT_CUT_ROT   1024          /* a camera element turned further */
@@ -157,6 +169,8 @@ struct bt_state
    u32 present_base;
    u32 base_known;
    u32 last_vcount;
+   u32 test_frac;      /* tests: nonzero, every picture between at this
+                        * fraction (4096: the frame's own state) */
    u32 slot_present[BT_SLOTS];
    u32 slot_used;
    u32 estate[6];
@@ -201,6 +215,7 @@ struct bt_state
    u32 own_failed;
    u32 fit;            /* frames in a row that needed less than less */
    u32 sooner;         /* times less went down */
+   u32 faces;          /* faces that changed partners (bt_pair_faces) */
    /* the callback's list of the hands over the 3D (bt_hand_find): the
     * word of its index, its two tables; 0 not looked for, 1 not found */
    u32 hand_idx, hand_tab, hands;
@@ -395,6 +410,25 @@ static void bt_rot(void)
    }
 }
 
+/* Actor n's look and state into k, or from there */
+static void bt_look(u32 *k, u32 n, u32 put)
+{
+   volatile u32 *l = B_LOOK(n), *s = B_STATE(n);
+   u32 i;
+   if (n >= BT_ACTORS)
+      return;
+   for (i = 0; i < BT_LOOK_W; i++)
+      if (put)
+         l[i] = k[i];
+      else
+         k[i] = l[i];
+   for (i = 0; i < BT_STATE_W; i++)
+      if (put)
+         s[i] = k[BT_LOOK_W + i];
+      else
+         k[BT_LOOK_W + i] = s[i];
+}
+
 void bt_pre(u32 n)
 {
    struct bt_rec *r;
@@ -447,7 +481,7 @@ void bt_pre(u32 n)
    {
       /* the GTE as the draw is called (control, data) */
       u32 *k = &r->snap[r->nsnap];
-      if (r->nsnap + 66 > BT_SNAP)
+      if (r->nsnap + BT_PRE_W > BT_SNAP)
       {
          r->valid = 0;
          return;
@@ -456,7 +490,9 @@ void bt_pre(u32 n)
       k[1] = bt_regs2[6];
       bt_gte_keep(k + 2);
       bt_gted_keep(k + 34);
-      r->nsnap += 66;
+      if (kind)
+         bt_look(k + 66, a0, 0);
+      r->nsnap += BT_PRE_W;
    }
    d->snap = r->nsnap;
    bt.pending = 1;
@@ -1223,6 +1259,109 @@ static void bt_pair_calls(const struct bt_rec *rp, const struct bt_rec *rk,
    *nb = rb;
 }
 
+/* ---- a solid's faces (ice, crystals): made in another order from frame
+ * to frame as it turns, so that a face paired by its place in the order
+ * is put between two others and stretched across the thing ------------ */
+
+/* A polygon's places into v (four words, a triangle's last 0); 0: not one */
+static u32 bt_corners(u32 at, u32 *v)
+{
+   const volatile u32 *q = (const volatile u32 *)(0x80000000u | at);
+   u32 len = q[0] >> 24, c = len ? q[1] >> 24 : 0, nv, step, i;
+   if ((c & 0xe0) != 0x20)
+      return 0;
+   nv   = c & 8 ? 4 : 3;
+   step = 1 + ((c & 4) != 0) + ((c & 0x10) != 0);
+   if (1 + nv * step - ((c & 0x10) != 0) + ((c & 0x10) == 0) > len)
+      return 0;
+   v[3] = 0;
+   for (i = 0; i < nv; i++)
+      v[i] = q[2 + i * step];
+   return nv;
+}
+
+/* How far a's corners are from b's in all, or least, whichever is less */
+static u32 bt_apart(const u32 *a, const u32 *b, u32 least)
+{
+   u32 i, d = 0;
+   for (i = 0; i < 4 && d < least; i++)
+      d += (u32)(bt_abs((s16)a[i] - (s16)b[i])
+            + bt_abs(((s32)a[i] >> 16) - ((s32)b[i] >> 16)));
+   return d < least ? d : least;
+}
+
+/* The most a corner moves otherwise than the first */
+static u32 bt_bent(const u32 *a, const u32 *b, u32 nv)
+{
+   s32 x = (s16)b[0] - (s16)a[0], y = ((s32)b[0] >> 16) - ((s32)a[0] >> 16);
+   u32 i, m = 0;
+   for (i = 1; i < nv; i++)
+   {
+      u32 d = (u32)(bt_abs((s16)b[i] - (s16)a[i] - x)
+            + bt_abs(((s32)b[i] >> 16) - ((s32)a[i] >> 16) - y));
+      if (d > m)
+         m = d;
+   }
+   return m;
+}
+
+/* The pairs that change their shape more than BT_BENT: two of a kind
+ * change partners where that brings the corners nearer in all, until none
+ * does. One that has changed and is still as far as another face is new
+ * this frame. bt.ca and bt.cb are done with: the corners */
+static void bt_pair_faces(void)
+{
+   u32 i, j, n = 0, more, pass;
+   for (i = 0; i < bt.npairs && n < BT_FACES; i++)
+   {
+      u32 *a = &bt.ca[n * 4], *b = &bt.cb[n * 4], nv;
+      nv = bt_corners(bt.pair[i][0], b);
+      if (!nv || bt_corners(bt.pair[i][1], a) != nv
+            || bt_bent(a, b, nv) <= BT_BENT)
+         continue;
+      bt.ua[n]  = i;
+      bt.ub[n]  = bt_sig(bt.pair[i][1]);
+      bt.ua2[n] = bt_apart(a, b, 0x7fffffffu);
+      bt.ub2[n] = 0;
+      n++;
+   }
+   for (pass = 0, more = n > 1; more && pass < 4; pass++)
+   {
+      more = 0;
+      for (i = 0; i + 1 < n; i++)
+         for (j = i + 1; j < n; j++)
+         {
+            u32 now = bt.ua2[i] + bt.ua2[j], d, e, k, t;
+            if (bt.ub[i] != bt.ub[j])
+               continue;
+            d = bt_apart(&bt.ca[j * 4], &bt.cb[i * 4], now);
+            if (d >= now)
+               continue;
+            e = bt_apart(&bt.ca[i * 4], &bt.cb[j * 4], now - d);
+            if (d + e >= now)
+               continue;
+            bt.ua2[i] = d;
+            bt.ua2[j] = e;
+            bt.ub2[i] = bt.ub2[j] = 1;
+            for (k = 0; k < 4; k++)
+            {
+               t = bt.ca[i * 4 + k];
+               bt.ca[i * 4 + k] = bt.ca[j * 4 + k];
+               bt.ca[j * 4 + k] = t;
+            }
+            t = bt.pair[bt.ua[i]][1];
+            bt.pair[bt.ua[i]][1] = bt.pair[bt.ua[j]][1];
+            bt.pair[bt.ua[j]][1] = t;
+            bt.faces++;
+            more = 1;
+         }
+   }
+   for (i = 0; i < n; i++)
+      if (bt.ub2[i] && bt.ua2[i] > BT_CUT_FACE
+            && bt_bent(&bt.ca[i * 4], &bt.cb[i * 4], 3) > BT_BENT)
+         bt.pair[bt.ua[i]][1] = bt.pair[bt.ua[i]][0];
+}
+
 /* ---- a picture between ---------------------------------------------- */
 
 
@@ -1293,6 +1432,8 @@ static u32 bt_between(const struct bt_rec *rpp, const struct bt_rec *rp,
       bt.nl[i] = B_POOLP & 0xffffffu;
       bt.gsp = d->sp;
       {
+         if (d->kind)
+            bt_look((u32 *)&rk->snap[d->snap - BT_PRE_W + 66], d->arg, 1);
          bt_gted_put(&rk->snap[d->snap - BT_PRE_W + 34]);
          bt_gte_put(&rk->snap[d->snap - BT_PRE_W + 2]);
          GAME(bt_fns[d->kind], d->arg, 0, 0, 0);
@@ -1452,12 +1593,12 @@ static void bt_build_frame(void)
       return;
    bt.rec[bt.cur].pool_lo = (B_IDX ? B_POOL1 : B_POOL0) & 0xffffffu;
    bt.rec[bt.cur].pool_end = B_POOLP & 0xffffffu;
-   if (!rp->valid || rp->counter + 1 != rk->counter || rp->ptr == b)
+   if (!rp->valid || ((rk->counter - rp->counter) & 0xffu) != 1 || rp->ptr == b)
    {
       bt.no_prev++;
       rp = 0;
    }
-   if (!rp || !rpp->valid || rpp->counter + 2 != rk->counter)
+   if (!rp || !rpp->valid || ((rk->counter - rpp->counter) & 0xffu) != 2)
       rpp = 0;
    r = PICTURE_PORT;
    p = r & 0xffffffu;
@@ -1649,6 +1790,7 @@ static void bt_build_frame(void)
       /* and those outside the pools (effects' own buffers), in the
        * chain's order */
       bt_pair2(bt.nout[0], bt.out[0], bt.nout[1], bt.out[1]);
+      bt_pair_faces();
    }
    bt_clear(b == B_S0 ? B_S0 + B_SSIZE : B_S0);
    for (j = first; j < ni; j++)
@@ -1676,11 +1818,7 @@ static void bt_build_frame(void)
          bt_clear(b == B_S0 ? B_S0 + B_SSIZE : B_S0);
       }
       drawn = 1;
-      f = (j << 12) / ni;
-#ifdef BT_TEST_FRAC
-      /* the test bench: every picture at one place between the frames */
-      f = BT_TEST_FRAC;
-#endif
+      f = bt.test_frac ? bt.test_frac : (j << 12) / ni;
       if (!bt_between(rpp, rp, rk, f, (u32)slot, at, klo, khi))
          break;
    }

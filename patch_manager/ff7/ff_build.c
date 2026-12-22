@@ -118,7 +118,7 @@ void rl_drawn(void);
 #define FB_ACTORS     32
 #define FB_MODELS     16
 #define FB_POOL       (0x2a00 / 4) /* words of bone matrices a set */
-#define FB_MAGIC      0x46464231u  /* "FFB1" */
+#define FB_MAGIC      0x46464232u  /* "FFB2" */
 #define FB_GAP        8            /* fields between two logic ends that
                                     * are still neighbouring ticks */
 
@@ -173,6 +173,8 @@ struct ff_build
    u32 cur;       /* the set the last tick filled */
    u32 have_prev; /* the other set is the tick before's */
    s32 last_vcount;
+   u32 test_frac; /* tests: nonzero, every picture between at this fraction
+                   * (4096: the tick's own state) */
    u32 builds;    /* ticks built, pictures made */
    u32 pictures;
    u32 estate[6]; /* the GPU's drawing settings E1..E6 */
@@ -926,8 +928,8 @@ void ff_build(void)
       {
          FB_RESTORE();
          fb_queue_hide();
-         if (!fb_between(i, uneven ? FF_UNEVEN_PART(k, n) : (k << 12) / n,
-                  k))
+         if (!fb_between(i, fb.test_frac ? fb.test_frac
+                  : uneven ? FF_UNEVEN_PART(k, n) : (k << 12) / n, k))
             break;
       }
    fb_estate_put();
