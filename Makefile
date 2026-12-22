@@ -496,13 +496,14 @@ else
       GL_LIB := -lopengl32
    endif
 
-   # The hardware renderer on D3D12 comes with the Vulkan one (it is the
-   # same renderer). The frontend makes the device; only the interface
-   # GUIDs are linked.
+   # The hardware renderer on D3D12 and on D3D11 comes with the Vulkan one
+   # (it is the same renderer). The frontend makes the device; only the
+   # interface GUIDs are linked.
    ifeq ($(HAVE_VULKAN),1)
       HAVE_D3D12 ?= 1
+      HAVE_D3D11 ?= 1
    endif
-   ifeq ($(HAVE_D3D12),1)
+   ifneq ($(filter 1,$(HAVE_D3D12) $(HAVE_D3D11)),)
       LDFLAGS += -ldxguid
    endif
 

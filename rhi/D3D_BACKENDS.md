@@ -183,7 +183,7 @@ places where the glue is Vulkan's own are guarded there:
 
 `rhi_intf.c` keeps `RHI_VULKAN` as the renderer's type for D3D12 (it is
 the same renderer to the rest of the core) and reaches the open layer's
-entry points through `rhi/rhi_intf_d3d12.h`, generated from
+entry points through `rhi/rhi_intf_d3d.h`, generated from
 `rhi_lib_vulkan.h` by `tools/rhi_seam/dispatch.py`.
 
 Input attachments: D3D has none. `tools/spirv_d3d/spv_lower` turns a
@@ -193,10 +193,23 @@ device layer binds a copy of the attachment there
 
 ## D3D11: `rhi/rhi_lib_d3d11.c`
 
-State: the device layer is written and passes on its own
-(`tools/d3dhost/dev_test11.c`, under wine on DXVK). It is not in the
-core's build: the glue (the frontend's `libretro_d3d11.h` interface, the
-Renderer option) is the next step. The DXBC shaders are in the pack.
+State: the core runs on it. The mingw Windows build has it
+(`HAVE_D3D11`) and the Renderer option offers "Hardware (Direct3D 11)";
+"Hardware (Auto)" does not pick it. The glue is the Vulkan renderer's,
+included again as for D3D12, over `libretro_d3d11.h`: version 2 where
+the frontend negotiates it (the immediate context taken with
+`lock_context` only for a submit or a readback, the frame by
+`set_texture`, one present texture per sync index), version 1 otherwise
+(one frame, left as the view at pixel shader register 0).
+
+Checked under wine on DXVK over lavapipe (`tools/d3dhost/core.sh`,
+through `tools/d3dhost/d3d11host.c`): the test content at 1x, 2x and 4x,
+the semi-transparency modes, adaptive smoothing, PGXP and the VRAM view
+draw Vulkan's picture byte for byte, on both interface versions. Two
+lanes do not yet: bilinear filtering (373 of 76800 pixels, by at most 9
+of 255) and the composite cable (one pixel, by 1). Both are arithmetic
+in the translated DXBC shaders, not yet found. Nothing has run on
+Windows.
 
 Same shared renderer, a device layer that differs from D3D12's where the
 API does:
@@ -224,7 +237,12 @@ API does:
   chunk), which reads back zeros.
 - **No resource states**, but a texture cannot be an input and an output
   at once: render targets come off at the end of a pass, a dispatch's
-  outputs and inputs after it.
+  outputs and inputs after it. A VRAM to VRAM blit reads and writes one
+  image in one dispatch: it reads the image's copy, into which the
+  rectangle the renderer says the blits read is copied first
+  (`commandbuffer_set_self_read_rect`). The D3D12 layer still reads the
+  image itself there, in the state it is written in: to be put right
+  the same way.
 - **No pipeline objects.** Shader objects are made as the renderer asks
   for its programs, at start. Blend, rasterizer, depth and input layout
   objects are made at the first draw with a state and kept in tables;
@@ -233,7 +251,7 @@ API does:
   The constant buffers a list has are made when the device opens, each as
   large as the largest block any shader declares at its register.
 
-Open, beyond the glue:
+Open:
 - a list's reads of a texel buffer are copied whole view by whole view:
   the renderer's upload ring is one 4 MiB view, so every upload copies
   4 MiB until the renderer says which part it wrote;

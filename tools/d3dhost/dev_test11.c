@@ -12,6 +12,7 @@
  * Exit 0 when the texels are the expected ones. Windows (mingw-w64);
  * tools/d3dhost/run.sh runs it under wine. C89. */
 #define INITGUID
+#define RHI_D3D11_DEVICE_ONLY
 
 #include "../../rhi/rhi_lib_d3d11.c"
 #include <stdio.h>

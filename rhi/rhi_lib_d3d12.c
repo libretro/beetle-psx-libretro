@@ -1456,6 +1456,12 @@ static bool device_input_attachment_is_copy(void) { return true; }
 /* A render target is not an input on D3D12: the renderer's draws that
  * texture from what was drawn read its copy of those texels. */
 static bool device_can_sample_render_target(void) { return false; }
+/* (not used yet: a blit's image is read here while in the state it is
+ * written in, which is still to be put right) */
+static void commandbuffer_set_self_read_rect(struct CommandBuffer *self, const VkRect2D *rect)
+{
+   (void)self; (void)rect;
+}
 
 static void rhi_d3d12_shadow_make(rhi_d3d12_image *img);
 

@@ -33,11 +33,17 @@
 #include "rhi_lib_vulkan.h"
 #endif
 
-/* The Vulkan renderer on D3D12 (Windows). It is the same renderer, so
- * rhi_type stays RHI_VULKAN for it; only the entry points differ. */
+/* The Vulkan renderer on D3D12 or D3D11 (Windows). It is the same
+ * renderer, so rhi_type stays RHI_VULKAN for it; only the entry points
+ * differ. */
+#if defined(HAVE_D3D12) || defined(HAVE_D3D11)
+#include "rhi_intf_d3d.h"
+#endif
 #if defined(HAVE_D3D12)
-#include "rhi_intf_d3d12.h"
 bool rhi_on_d3d12 = false;
+#endif
+#if defined(HAVE_D3D11)
+bool rhi_on_d3d11 = false;
 #endif
 
 extern retro_log_printf_t log_cb;
@@ -202,6 +208,10 @@ enum force_renderer_type rhi_intf_get_renderer_request(void)
       if (!strcmp(var.value, "hardware_d3d12"))
          return FORCE_D3D12;
 #endif
+#if defined(HAVE_D3D11)
+      if (!strcmp(var.value, "hardware_d3d11"))
+         return FORCE_D3D11;
+#endif
       if (strcmp(var.value, "software"))
          return AUTO;
    }
@@ -216,6 +226,9 @@ bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
    gl_initialized     = false;
 #if defined(HAVE_D3D12)
    rhi_on_d3d12       = false;
+#endif
+#if defined(HAVE_D3D11)
+   rhi_on_d3d11       = false;
 #endif
 
    tt_coh_reset();
@@ -260,6 +273,24 @@ bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
          osd_message(3, RETRO_LOG_ERROR,
                RETRO_MESSAGE_TARGET_ALL, RETRO_MESSAGE_TYPE_NOTIFICATION,
                "Could not force Direct3D 12 renderer. Falling back to software renderer.");
+         goto soft;
+      }
+#endif
+#if defined(HAVE_D3D11)
+      else if (force_type == FORCE_D3D11)
+      {
+         if (rhi_d3d11_open(is_pal))
+         {
+            rhi_on_d3d11   = true;
+            rhi_type       = RHI_VULKAN;
+            vk_initialized = true;
+            rhi_intf_dump_init();
+            rhi_intf_push_cbs();
+            return true;
+         }
+         osd_message(3, RETRO_LOG_ERROR,
+               RETRO_MESSAGE_TARGET_ALL, RETRO_MESSAGE_TYPE_NOTIFICATION,
+               "Could not force Direct3D 11 renderer. Falling back to software renderer.");
          goto soft;
       }
 #endif

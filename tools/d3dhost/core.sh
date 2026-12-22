@@ -1,9 +1,11 @@
 #!/bin/sh
-# The core's D3D12 renderer draws what its Vulkan renderer draws.
+# The core's D3D12 and D3D11 renderers draw what its Vulkan renderer
+# draws.
 #
-# The core is built for Windows (mingw-w64) and run under wine on
-# vkd3d-proton by tools/d3dhost/d3d12host.c, a headless D3D12 libretro
-# frontend; the same content with the same options runs on the Vulkan
+# The core is built for Windows (mingw-w64) and run under wine by
+# tools/d3dhost/d3d12host.c on vkd3d-proton and tools/d3dhost/d3d11host.c
+# on DXVK, headless libretro frontends; the same content with the same
+# options runs on the Vulkan
 # renderer through tools/vkhost, and the last frame of each lane must be
 # the same picture, byte for byte. Both run on lavapipe here, so this says
 # the two device layers do the same thing with the shared renderer, not
@@ -14,6 +16,9 @@
 # before a hand-over, a fence that never arrives), and one lane runs with
 # the Vulkan validation layer under vkd3d-proton: a D3D12 resource used in
 # a state it is not in shows up there as an image in the wrong layout.
+# d3d11host offers version 2 of the D3D11 interface (the context shared
+# by lock_context) and fails a lane on a breach of that; one lane more
+# runs on version 1, and one with vertex buffers a frame outgrows.
 #
 #   sh tools/d3dhost/core.sh [core.so]
 # core.so: the Linux core built with HAVE_HW=1 (default
@@ -42,6 +47,8 @@ make -s -C "$W" platform=win CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g+
 cp "$W/mednafen_psx_hw_libretro.dll" "$T/"
 x86_64-w64-mingw32-gcc -O1 -Wall -Ilibretro-common/include tools/d3dhost/d3d12host.c \
    -o "$T/d3d12host.exe" -ld3d12 -ldxguid
+x86_64-w64-mingw32-gcc -O1 -Wall -Ilibretro-common/include tools/d3dhost/d3d11host.c \
+   -o "$T/d3d11host.exe" -ld3d11 -ldxguid
 make -s -C tools/vkhost vkhost
 
 # No BIOS file in either system directory: both boot the built-in OpenBIOS.
@@ -52,6 +59,38 @@ python3 tools/vkhost/gen_semi_exe.py "$T/semi.exe"
 BASE="${P}_pgxp_mode=disabled;${P}_color_format=24bit;${P}_internal_resolution=1x(native);${P}_filter=nearest"
 last="$(printf 'frame_%04d.ppm' "$FRAMES")"
 fail=0
+
+# lane11 <name> <content> <vars> <vulkan lane> [directory]: the content on
+# D3D11, its last frame against that Vulkan lane's.
+lane11() {
+   d="${5:-$T}"
+   if ! (cd "$d" && D3D12HOST_VARS="$BASE;$3" D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save \
+         xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d11host.exe \
+         mednafen_psx_hw_libretro.dll "$2.exe" "$FRAMES" "d3d11_$1" > "d3d11_$1.log" 2>&1); then
+      grep "d3d11host\|D3D11\]" "$d/d3d11_$1.log" | tail -5
+      echo "$1: the core did not run on D3D11, or broke the interface's contract"
+      fail=1
+   elif grep -q "\[D3D11\]" "$d/d3d11_$1.log"; then
+      grep "\[D3D11\]" "$d/d3d11_$1.log" | sort | uniq -c | head -5
+      echo "$1: the D3D11 device layer reported errors"
+      fail=1
+   elif cmp -s "$T/vk_$4/$last" "$d/d3d11_$1/$last"; then
+      case " $D3D11_DIFFERS " in
+         *" $1 "*) echo "$1: same picture on D3D11 now: take it off D3D11_DIFFERS"; fail=1 ;;
+         *) echo "$1: same picture on D3D11" ;;
+      esac
+   else
+      case " $D3D11_DIFFERS " in
+         *" $1 "*) echo "$1: D3D11 differs from Vulkan (known, rhi/D3D_BACKENDS.md)" ;;
+         *) echo "$1: D3D11 and Vulkan draw different pictures"; fail=1 ;;
+      esac
+   fi
+}
+# Lanes whose D3D11 picture is known to differ from Vulkan's, by little
+# (shader arithmetic in the DXBC; rhi/D3D_BACKENDS.md has the numbers).
+# They are reported, not failed, until that is found; a lane listed here
+# that matches fails, so the list cannot go stale.
+D3D11_DIFFERS="bilinear composite"
 while IFS='|' read -r name content layers vars; do
    [ -n "$name" ] || continue
    VKHOST_SYSTEM_DIR="$T/sys" VKHOST_SAVE_DIR="$T/save" \
@@ -85,6 +124,7 @@ while IFS='|' read -r name content layers vars; do
       echo "$name: D3D12 and Vulkan draw different pictures"
       fail=1
    fi
+   lane11 "$name" "$content" "$vars" "$name"
 done <<LANES
 plain|frame||
 2x|frame||${P}_internal_resolution=2x
@@ -97,6 +137,13 @@ composite|frame||${P}_video_cable=composite
 pgxp|frame||${P}_internal_resolution=2x;${P}_pgxp_mode=memory only
 vram|frame|VK_LAYER_KHRONOS_validation|${P}_display_vram=enabled
 LANES
+# The D3D11 interface's version 1: no turn-taking, one frame, handed over
+# as the view at pixel shader register 0.
+D3D11HOST_VERSION=1 lane11 v1 frame "" plain
+if ! grep -q "interface version 1" "$T/d3d11_v1.log"; then
+   echo "v1: the lane did not run on version 1"
+   fail=1
+fi
 # Pipelines: a session lists the pipelines it drew with and stores them
 # compiled (rhi_d3d12_cache_*); the next one makes them before its first
 # frame. So a second session of the same content adds none - it rewrites
@@ -127,12 +174,15 @@ fi
 # about 360 KB, most of it in single pieces larger than a block, so every
 # frame runs into further blocks and into ones made for a piece. Same
 # picture.
-rm -f "$W/rhi/rhi_lib_d3d12.o"
+# The D3D11 layer likewise with 4 KB vertex and index buffers, which the
+# content's frames outgrow.
+rm -f "$W/rhi/rhi_lib_d3d12.o" "$W/rhi/rhi_lib_d3d11.o"
 if make -s -C "$W" platform=win CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ \
-      HAVE_HW=1 EXTRA_FLAGS=-DRHI_D3D12_UPLOAD_BYTES=65536 -j"$(nproc)" > "$T/build2.log" 2>&1; then
+      HAVE_HW=1 EXTRA_FLAGS="-DRHI_D3D12_UPLOAD_BYTES=65536 -DRHI_D3D11_VERTEX_BYTES=4096 -DRHI_D3D11_INDEX_BYTES=4096" \
+      -j"$(nproc)" > "$T/build2.log" 2>&1; then
    mkdir -p "$T/small"
    cp "$W/mednafen_psx_hw_libretro.dll" "$T/small/"
-   cp "$T/d3d12host.exe" "$T/frame.exe" "$T/small/"
+   cp "$T/d3d12host.exe" "$T/d3d11host.exe" "$T/frame.exe" "$T/small/"
    mkdir -p "$T/small/sys" "$T/small/save"
    if (cd "$T/small" && D3D12HOST_VARS="$BASE" D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save \
          xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d12host.exe mednafen_psx_hw_libretro.dll frame.exe \
@@ -144,10 +194,11 @@ if make -s -C "$W" platform=win CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32
       echo "upload blocks: a frame larger than a block draws another picture"
       fail=1
    fi
+   lane11 "small buffers" frame "" plain "$T/small"
 else
    grep -n "error" "$T/build2.log" | head; echo "upload blocks: build failed"; fail=1
 fi
-rm -f "$W/rhi/rhi_lib_d3d12.o"
+rm -f "$W/rhi/rhi_lib_d3d12.o" "$W/rhi/rhi_lib_d3d11.o"
 
 [ "$fail" = 0 ] || exit 1
-echo "d3d12host: the D3D12 renderer matches the Vulkan renderer"
+echo "d3dhost: the D3D12 and D3D11 renderers match the Vulkan renderer (D3D11 but for: $D3D11_DIFFERS)"

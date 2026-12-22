@@ -27,8 +27,8 @@
  *   draw's blend, rasterizer, depth and input layout objects are kept in
  *   small tables by state.
  *
- * State of the work: the device layer, tested on its own through
- * tools/d3dhost/dev_test11.c. Not yet: the libretro glue, blits,
+ * State of the work: the device layer (tested on its own through
+ * tools/d3dhost/dev_test11.c) and the libretro glue. Not yet: blits,
  * multisampling. Windows only. C89. */
 #ifdef _WIN32
 #define RHI_DEVICE_LAYER_EXTERNAL
@@ -48,7 +48,9 @@
 #ifndef RHI_D3D11_VERTEX_BYTES
 #define RHI_D3D11_VERTEX_BYTES    (1u << 20)
 #endif
+#ifndef RHI_D3D11_INDEX_BYTES
 #define RHI_D3D11_INDEX_BYTES     (256u << 10)
+#endif
 #define RHI_D3D11_CB_SLOTS        14
 #define RHI_D3D11_STATE_SLOTS     256
 #define RHI_D3D11_LAYOUT_SLOTS    64
@@ -185,6 +187,10 @@ static struct
       unsigned d3d_samples;
       int d3d_in_pass;
       VkRect2D d3d_feedback_rect;        /* width 0: not told */
+      /* A dispatch that reads the image it writes reads a copy: the view
+       * read, and what of it is read (width 0: not told). */
+      const ImageView *d3d_self_view;
+      VkRect2D d3d_self_rect;
       const ImageView *d3d_feedback_view;
       unsigned d3d_feedback_slot;        /* its set 0 binding, plus one */
       int d3d_tables_dirty;
@@ -221,6 +227,10 @@ static struct
       ImageHandle d3d_handle;
    } d3d_transient[8];
 } rhi_d3d11;
+
+/* ID3D11DeviceContext1's id, here: not every toolchain's dxguid has it. */
+static const GUID rhi_d3d11_iid_context1 =
+   { 0xbb2c6faa, 0xb5fb, 0x4082, { 0x8e, 0x6b, 0x38, 0x8b, 0x8c, 0xfa, 0x90, 0xe1 } };
 
 #define RHI_D3D11_CTX(cb)    ((ID3D11DeviceContext *)(cb)->cmd)
 #define RHI_D3D11_INDEX(cb)  ((unsigned)((cb) - rhi_d3d11.d3d_cmds))
@@ -1366,6 +1376,7 @@ static void commandbuffer_set_storage_texture(struct CommandBuffer *self, unsign
    b->image.fp.sampler = VK_NULL_HANDLE;
    RHI_D3D11_CS(self)->d3d_slot_kind[set][binding] = 3;
    RHI_D3D11_CS(self)->d3d_tables_dirty = 1;
+   RHI_D3D11_CS(self)->d3d_self_rect.extent.width = 0;
 }
 
 static void commandbuffer_set_buffer_view(struct CommandBuffer *self, unsigned set,
@@ -1406,6 +1417,11 @@ static bool device_input_attachment_is_copy(void) { return true; }
 /* A render target is not an input on D3D11: the renderer's draws that
  * texture from what was drawn read its copy of those texels. */
 static bool device_can_sample_render_target(void) { return false; }
+
+static void commandbuffer_set_self_read_rect(struct CommandBuffer *self, const VkRect2D *rect)
+{
+   RHI_D3D11_CS(self)->d3d_self_rect = *rect;
+}
 
 static void rhi_d3d11_shadow_make(rhi_d3d11_image *img);
 
@@ -1869,6 +1885,35 @@ static ID3D11ShaderResourceView *rhi_d3d11_shadow(const ImageView *view)
    return v->d3d_shadow_srv;
 }
 
+/* An image a dispatch both writes and reads (a VRAM to VRAM blit): what
+ * it reads, into the image's copy, which is what the shader is given to
+ * read. All of the level when the renderer did not say what is read. */
+static void rhi_d3d11_self_copy(CommandBuffer *cb, const ImageView *view)
+{
+   rhi_d3d11_view *v = RHI_D3D11_VIEW(view);
+   rhi_d3d11_image *img = v->d3d_image;
+   const VkRect2D *sr = &RHI_D3D11_CS(cb)->d3d_self_rect;
+   const ImageCreateInfo *ci = &view->info.image->create_info;
+   D3D11_BOX box;
+   if (!img->d3d_shadow || !v->d3d_shadow_srv)
+      return;
+   box.left = (UINT)sr->offset.x;
+   box.top = (UINT)sr->offset.y;
+   box.right = box.left + sr->extent.width;
+   box.bottom = box.top + sr->extent.height;
+   box.front = 0;
+   box.back = 1;
+   if (!sr->extent.width || !sr->extent.height || sr->offset.x < 0 || sr->offset.y < 0 ||
+         box.right > ci->width || box.bottom > ci->height || (unsigned)ci->samples > 1)
+   {
+      ID3D11DeviceContext_CopySubresourceRegion(RHI_D3D11_CTX(cb), (ID3D11Resource *)img->d3d_shadow,
+            0, 0, 0, 0, img->d3d_resource, view->info.base_level, NULL);
+      return;
+   }
+   ID3D11DeviceContext_CopySubresourceRegion(RHI_D3D11_CTX(cb), (ID3D11Resource *)img->d3d_shadow,
+         0, box.left, box.top, 0, img->d3d_resource, view->info.base_level, &box);
+}
+
 /* The attachment's texels, as they are now, into its copy: only what
  * the draw can cover, inside the scissor (the shader reads the texel
  * under its own fragment); all of it when not told. */
@@ -1993,10 +2038,29 @@ static void rhi_d3d11_bind_tables(CommandBuffer *cb, int compute)
 {
    const rhi_d3d11_program *p = (const rhi_d3d11_program *)cb->current_program;
    ID3D11DeviceContext *ctx = RHI_D3D11_CTX(cb);
+   const rhi_d3d11_image *written[VULKAN_NUM_BINDINGS];
+   unsigned num_written = 0;
    int ids[2];
    unsigned n = 0, s, i;
+   RHI_D3D11_CS(cb)->d3d_self_view = NULL;
    if (compute)
+   {
+      /* The images this dispatch writes: one it also reads is read from
+       * its copy. */
+      const struct rhi_d3d_shader_info *info = &rhi_d3d_shader_infos[p->d3d_cs];
+      for (i = 0; i < info->num_bindings; i++)
+      {
+         const struct rhi_d3d_binding *b = &info->bindings[i];
+         const unsigned kind = b->set ? 0 : RHI_D3D11_CS(cb)->d3d_slot_kind[0][b->binding];
+         const ImageView *view;
+         if (b->kind != RHI_D3D_BIND_UAV || (kind != 3 && kind != 1))
+            continue;
+         view = (const ImageView *)(uintptr_t)cb->bindings.bindings[0][b->binding].image.fp.imageView;
+         if (view)
+            written[num_written++] = RHI_D3D11_VIEW(view)->d3d_image;
+      }
       ids[n++] = p->d3d_cs;
+   }
    else
    {
       ids[n++] = p->d3d_vs;
@@ -2044,8 +2108,15 @@ static void rhi_d3d11_bind_tables(CommandBuffer *cb, int compute)
             else if (kind == 1 || kind == 3 || kind == 5)
             {
                const ImageView *view = (const ImageView *)(uintptr_t)rb->image.fp.imageView;
+               unsigned w;
                if (view)
                   srv = kind == 5 ? rhi_d3d11_shadow(view) : RHI_D3D11_VIEW(view)->d3d_srv;
+               for (w = 0; view && kind != 5 && w < num_written; w++)
+                  if (written[w] == RHI_D3D11_VIEW(view)->d3d_image)
+                  {
+                     srv = rhi_d3d11_shadow(view);
+                     RHI_D3D11_CS(cb)->d3d_self_view = view;
+                  }
             }
             rhi_d3d11_set_srv(ctx, stage, b->slot, srv);
             RHI_D3D11_CS(cb)->d3d_srvs[stage] |= 1u << b->slot;
@@ -2153,9 +2224,12 @@ static void rhi_d3d11_bind(CommandBuffer *cb, int compute, const uint32_t *group
       rhi_d3d11_bind_tables(cb, compute);
    }
    /* A feedback draw reads the attachment as it is before that draw: the
-    * copy is made again each time. */
+    * copy is made again each time. So is that of an image a dispatch
+    * reads and writes. */
    if (subpass)
       rhi_d3d11_shadow_copy(cb, RHI_D3D11_CS(cb)->d3d_feedback_view);
+   if (compute && RHI_D3D11_CS(cb)->d3d_self_view)
+      rhi_d3d11_self_copy(cb, RHI_D3D11_CS(cb)->d3d_self_view);
 }
 
 static bool rhi_d3d11_flush_graphics(CommandBuffer *cb)
@@ -2837,7 +2911,7 @@ static bool rhi_d3d11_device_open(Device *self, ID3D11Device *device, ID3D11Devi
       if (FAILED(ID3D11Device_CreateDeferredContext(device, 0, &rhi_d3d11.d3d_slots[i].d3d_ctx)))
          goto fail;
       if (FAILED(ID3D11DeviceContext_QueryInterface(rhi_d3d11.d3d_slots[i].d3d_ctx,
-                  &IID_ID3D11DeviceContext1, (void **)&rhi_d3d11.d3d_slots[i].d3d_ctx1)))
+                  &rhi_d3d11_iid_context1, (void **)&rhi_d3d11.d3d_slots[i].d3d_ctx1)))
          rhi_d3d11.d3d_slots[i].d3d_ctx1 = NULL;
       for (j = 0; j < RHI_D3D11_CB_SLOTS; j++)
       {
@@ -2914,5 +2988,213 @@ static void rhi_d3d11_device_close(Device *self)
    free(rhi_d3d11.d3d_dxbc);
    memset(&rhi_d3d11, 0, sizeof(rhi_d3d11));
 }
+
+/* ------------------------------------------------------------------ */
+/* The libretro glue                                                  */
+
+/* (tools/d3dhost/dev_test11.c takes the device layer alone) */
+#ifndef RHI_D3D11_DEVICE_ONLY
+
+/* The glue of rhi_lib_vulkan.c talks to the frontend through Vulkan's
+ * hw render interface: the sync index, the wait for it, the frame's
+ * image. Version 2 of D3D11's interface has the same three, so the glue
+ * is given them under the names it uses. Version 1 has one frame and no
+ * turn-taking: the core then has the immediate context for as long as
+ * the frontend runs it on its own thread, and the frame is the view left
+ * at pixel shader register 0. */
+#include <libretro_d3d11.h>
+
+static const struct retro_hw_render_interface_d3d11 *rhi_d3d11_frontend;
+static int rhi_d3d11_frontend_v2;
+static struct retro_hw_render_interface_vulkan rhi_d3d11_shim;
+static const rhi_d3d11_image *rhi_d3d11_frame_image;
+static const rhi_d3d11_view *rhi_d3d11_frame_view;
+
+static void rhi_d3d11_shim_nop(void *handle) { (void)handle; }
+static unsigned rhi_d3d11_shim_index(void *handle) { (void)handle; return 0; }
+static unsigned rhi_d3d11_shim_mask(void *handle) { (void)handle; return 1; }
+
+/* The frame is named before the commands that draw it are submitted
+ * (Vulkan's set_image only names an image): it is handed over in
+ * rhi_external_frame_submitted(), once they are in the queue. */
+static void rhi_d3d11_shim_set_image(void *handle, const struct retro_vulkan_image *image,
+      uint32_t num_semaphores, const VkSemaphore *semaphores, uint32_t src_queue_family)
+{
+   (void)handle; (void)num_semaphores; (void)semaphores; (void)src_queue_family;
+   rhi_d3d11_frame_image = (const rhi_d3d11_image *)(uintptr_t)image->create_info.image;
+   rhi_d3d11_frame_view  = (const rhi_d3d11_view *)(uintptr_t)image->image_view;
+}
+
+/* D3D11 has one context and runs what it is given in order: the frame's
+ * commands are ahead of whatever the frontend issues to read it. No
+ * fence, no state to leave the texture in. */
+static void rhi_external_frame_submitted(void)
+{
+   const rhi_d3d11_image *img = rhi_d3d11_frame_image;
+   if (!img)
+      return;
+   rhi_d3d11_frame_image = NULL;
+   rhi_d3d11_take();
+   if (rhi_d3d11_frontend_v2)
+      rhi_d3d11_frontend->set_texture(rhi_d3d11_frontend->handle,
+            (ID3D11Texture2D *)img->d3d_resource);
+   else
+   {
+      ID3D11ShaderResourceView *srv = rhi_d3d11_frame_view ? rhi_d3d11_frame_view->d3d_srv : NULL;
+      ID3D11DeviceContext_PSSetShaderResources(rhi_d3d11.d3d_immediate, 0, 1, &srv);
+   }
+   rhi_d3d11_give();
+}
+
+static bool rhi_d3d11_get_interface(retro_environment_t cb,
+      const struct retro_hw_render_interface_vulkan **out)
+{
+   const struct retro_hw_render_interface_d3d11 *d3d = NULL;
+   *out = NULL;
+   if (!cb(RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE, (void **)&d3d) || !d3d)
+      return false;
+   if (d3d->interface_type != RETRO_HW_RENDER_INTERFACE_D3D11 || !d3d->device || !d3d->context)
+      return false;
+   if (ID3D11Device_GetFeatureLevel(d3d->device) < D3D_FEATURE_LEVEL_11_0)
+   {
+      LOGE("[D3D11] the device is below feature level 11_0 (compute shaders are needed)\n");
+      return false;
+   }
+   rhi_d3d11_frontend    = d3d;
+   rhi_d3d11_frontend_v2 = d3d->interface_version >= RETRO_HW_RENDER_INTERFACE_D3D11_VERSION_2;
+   memset(&rhi_d3d11_shim, 0, sizeof(rhi_d3d11_shim));
+   rhi_d3d11_shim.interface_type = RETRO_HW_RENDER_INTERFACE_VULKAN;
+   rhi_d3d11_shim.interface_version = RETRO_HW_RENDER_INTERFACE_VULKAN_VERSION;
+   rhi_d3d11_shim.handle = d3d->handle;
+   rhi_d3d11_shim.lock_queue = rhi_d3d11_shim_nop;
+   rhi_d3d11_shim.unlock_queue = rhi_d3d11_shim_nop;
+   rhi_d3d11_shim.set_image = rhi_d3d11_shim_set_image;
+   if (rhi_d3d11_frontend_v2)
+   {
+      rhi_d3d11_shim.get_sync_index = d3d->get_sync_index;
+      rhi_d3d11_shim.get_sync_index_mask = d3d->get_sync_index_mask;
+      rhi_d3d11_shim.wait_sync_index = d3d->wait_sync_index;
+   }
+   else
+   {
+      rhi_d3d11_shim.get_sync_index = rhi_d3d11_shim_index;
+      rhi_d3d11_shim.get_sync_index_mask = rhi_d3d11_shim_mask;
+      rhi_d3d11_shim.wait_sync_index = rhi_d3d11_shim_nop;
+   }
+   *out = &rhi_d3d11_shim;
+   return true;
+}
+
+/* The context this backend asks the frontend for: D3D11, feature level
+ * 11_0, and version 2 of the interface where the frontend has it. The
+ * frontend makes the device. */
+static bool rhi_external_set_hw_render(retro_environment_t cb,
+      struct retro_hw_render_callback *hw)
+{
+   static const struct retro_hw_render_context_negotiation_interface_d3d11 rhi_d3d11_negotiation = {
+      RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D11,
+      RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D11_VERSION,
+      RETRO_HW_RENDER_INTERFACE_D3D11_VERSION_2
+   };
+   hw->context_type  = RETRO_HW_CONTEXT_D3D11;
+   hw->version_major = 11;
+   hw->version_minor = 0;
+   if (!cb(RETRO_ENVIRONMENT_SET_HW_RENDER, hw))
+      return false;
+   /* (a frontend that does not know the negotiation gives version 1) */
+   cb(RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE, (void *)&rhi_d3d11_negotiation);
+   return true;
+}
+
+#define rhi_external_get_interface rhi_d3d11_get_interface
+
+/* The device, by the names the glue starts and stops it with. */
+static void device_init(Device *self) { memset(self, 0, sizeof(*self)); }
+static void device_set_frontend_queue(Device *self, VkQueue queue, void (*lock)(void *),
+      void (*unlock)(void *), void *handle)
+{
+   (void)self; (void)queue; (void)lock; (void)unlock; (void)handle;
+}
+
+static void device_set_context(Device *self, const Context *context)
+{
+   (void)context;
+   if (!rhi_d3d11_frontend)
+      return;
+   if (!rhi_d3d11_device_open(self, rhi_d3d11_frontend->device, rhi_d3d11_frontend->context))
+   {
+      self->submission_failed = true;
+      return;
+   }
+   if (rhi_d3d11_frontend_v2)
+   {
+      rhi_d3d11.d3d_lock        = rhi_d3d11_frontend->lock_context;
+      rhi_d3d11.d3d_unlock      = rhi_d3d11_frontend->unlock_context;
+      rhi_d3d11.d3d_lock_handle = rhi_d3d11_frontend->handle;
+   }
+}
+
+/* The frontend may still hold the last frame: it is told to let go
+ * before the textures are released. */
+static void device_deinit(Device *self)
+{
+   if (rhi_d3d11.d3d_device && rhi_d3d11_frontend && rhi_d3d11_frontend_v2)
+   {
+      rhi_d3d11_take();
+      rhi_d3d11_frontend->set_texture(rhi_d3d11_frontend->handle, NULL);
+      rhi_d3d11_give();
+   }
+   rhi_d3d11_frame_image = NULL;
+   rhi_d3d11_device_close(self);
+}
+
+static void device_next_frame_context(Device *self) { (void)self; rhi_d3d11_next_frame(); }
+static void device_warm_settle(Device *self) { (void)self; }
+static bool device_warm_idle(Device *self) { (void)self; return true; }
+static void context_deinit(Context *self) { (void)self; }
+
+/* The glue's entry points, under this backend's names. */
+#define rhi_vulkan_apply_pending_geometry rhi_d3d11_apply_pending_geometry
+#define rhi_vulkan_begin_pgxp_depth_group rhi_d3d11_begin_pgxp_depth_group
+#define rhi_vulkan_context_ready rhi_d3d11_context_ready
+#define rhi_vulkan_copy_rect rhi_d3d11_copy_rect
+#define rhi_vulkan_fill_rect rhi_d3d11_fill_rect
+#define rhi_vulkan_finalize_frame rhi_d3d11_finalize_frame
+#define rhi_vulkan_get_system_av_info rhi_d3d11_get_system_av_info
+#define rhi_vulkan_has_software_renderer rhi_d3d11_has_software_renderer
+#define rhi_vulkan_invalidate_clut_cache rhi_d3d11_invalidate_clut_cache
+#define rhi_vulkan_load_image rhi_d3d11_load_image
+#define rhi_vulkan_open rhi_d3d11_open
+#define rhi_vulkan_prepare_frame rhi_d3d11_prepare_frame
+#define rhi_vulkan_push_line rhi_d3d11_push_line
+#define rhi_vulkan_push_quad rhi_d3d11_push_quad
+#define rhi_vulkan_push_triangle rhi_d3d11_push_triangle
+#define rhi_vulkan_read_vram_rects rhi_d3d11_read_vram_rects
+#define rhi_vulkan_refresh_variables rhi_d3d11_refresh_variables
+#define rhi_vulkan_set_blend_mode rhi_d3d11_set_blend_mode
+#define rhi_vulkan_set_display_mode rhi_d3d11_set_display_mode
+#define rhi_vulkan_set_draw_area rhi_d3d11_set_draw_area
+#define rhi_vulkan_set_environment rhi_d3d11_set_environment
+#define rhi_vulkan_set_horizontal_display_range rhi_d3d11_set_horizontal_display_range
+#define rhi_vulkan_set_tex_window rhi_d3d11_set_tex_window
+#define rhi_vulkan_set_vertical_display_range rhi_d3d11_set_vertical_display_range
+#define rhi_vulkan_set_video_refresh rhi_d3d11_set_video_refresh
+#define rhi_vulkan_set_vram_framebuffer_coords rhi_d3d11_set_vram_framebuffer_coords
+#define rhi_vulkan_slot_begin rhi_d3d11_slot_begin
+#define rhi_vulkan_slot_capture rhi_d3d11_slot_capture
+#define rhi_vulkan_slot_end rhi_d3d11_slot_end
+#define rhi_vulkan_slot_show rhi_d3d11_slot_show
+#define rhi_vulkan_slot_stash rhi_d3d11_slot_stash
+#define rhi_vulkan_snapshot_release rhi_d3d11_snapshot_release
+#define rhi_vulkan_snapshot_restore rhi_d3d11_snapshot_restore
+#define rhi_vulkan_snapshot_save rhi_d3d11_snapshot_save
+#define rhi_vulkan_snapshot_valid rhi_d3d11_snapshot_valid
+#define rhi_vulkan_toggle_display rhi_d3d11_toggle_display
+
+#include "rhi_lib_d3d11.h"
+#define RHI_GLUE_PASS
+#include "rhi_lib_vulkan.c"
+
+#endif /* RHI_D3D11_DEVICE_ONLY */
 
 #endif /* _WIN32 */

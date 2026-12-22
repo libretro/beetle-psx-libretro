@@ -83,20 +83,21 @@ a fix or a feature lands in every one of them at once.
   `sh tools/rhi_seam/api.sh` compiles the file the way another backend
   includes it (`RHI_DEVICE_LAYER_EXTERNAL`) and fails when the list moved.
   There are three: Vulkan's in that file, `rhi/rhi_lib_d3d12.c` and
-  `rhi/rhi_lib_d3d11.c` (a device layer only so far, not in the core's
-  build; `sh tools/d3dhost/run.sh` runs it through `dev_test11.c`).
+  `rhi/rhi_lib_d3d11.c`.
 - **The glue is shared too.** The libretro glue at the end of that file
   (options, geometry, frames) is compiled again by `rhi/rhi_lib_d3d12.c`
+  and `rhi/rhi_lib_d3d11.c`
   (`RHI_GLUE_PASS`) with its entry points renamed. A place in it that is
   Vulkan's own gets a guard and a hook the other backend defines
   (`rhi_external_*`), not a second copy of the glue. A new
   `rhi_vulkan_*` entry point: `python3 tools/rhi_seam/dispatch.py`
-  regenerates `rhi/rhi_intf_d3d12.h`, and `rhi/rhi_lib_d3d12.h` follows
+  regenerates `rhi/rhi_intf_d3d.h`, and `rhi/rhi_lib_d3d12.h` and
+  `rhi/rhi_lib_d3d11.h` follow
   `rhi_lib_vulkan.h` (`api.sh` checks both).
 - **A renderer change is run on both.** `sh tools/d3dhost/core.sh` builds
-  the Windows core and compares its D3D12 frames with the Vulkan
+  the Windows core and compares its D3D12 and D3D11 frames with the Vulkan
   renderer's under wine; a new option or path the renderer gains gets a
-  lane there. Wine on lavapipe is not Windows: nothing about D3D12 is
+  lane there. Wine on lavapipe is not Windows: nothing about D3D12 or D3D11 is
   called working until it has run on Windows hardware.
 
 ## D3D shaders: no HLSL

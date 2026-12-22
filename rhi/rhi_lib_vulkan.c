@@ -4674,6 +4674,13 @@ static void commandbuffer_copy_buffer_whole(struct CommandBuffer *self,
     * layout). D3D: no, a render target is not an input; the renderer then
     * always reads its copy of those texels. */
    static bool device_can_sample_render_target(void);
+   /* The next dispatches read, of the image they also write, only texels
+    * inside this rectangle (a VRAM to VRAM blit). Vulkan reads the image
+    * itself and needs nothing; a layer that has to read a copy (D3D11: an
+    * image is not an input and an output at once) copies only this. Holds
+    * until the storage image is set again. */
+   static void commandbuffer_set_self_read_rect(struct CommandBuffer *self,
+         const VkRect2D *rect);
    static void commandbuffer_set_input_attachment_rect(struct CommandBuffer *self,
          const VkRect2D *rect);
    static bool fence_wait(Fence *fence);
@@ -5747,7 +5754,10 @@ static bool semi_transparent_state_eq(const struct SemiTransparentState *a,
        * alpha byte. */
       float color[4];
       TextureWindow window;
-      int16_t pal_x, pal_y, params;
+      /* (the unused word keeps every attribute on a multiple of four
+       * bytes: DXVK refuses a D3D11 input layout with a four-component
+       * 16-bit attribute anywhere else) */
+      int16_t pal_x, pal_y, params, vertex_align_pad;
       int16_t u, v, base_uv_x, base_uv_y;
       uint16_t min_u, min_v, max_u, max_v;
       /* Auxiliary lanes for native colour/UV planes and line coverage, zero
@@ -5764,6 +5774,8 @@ RHI_STATIC_ASSERT(sizeof(float) == sizeof(uint32_t) &&
       sizeof(BufferVertex) == 80 && offsetof(BufferVertex, x) == 0 &&
       offsetof(BufferVertex, y) == 4 && offsetof(BufferVertex, z) == 8 &&
       offsetof(BufferVertex, w) == 12 && offsetof(BufferVertex, color) == 16 &&
+      offsetof(BufferVertex, pal_x) == 36 && offsetof(BufferVertex, u) == 44 &&
+      offsetof(BufferVertex, min_u) == 52 &&
       offsetof(BufferVertex, fog) == 60 && offsetof(BufferVertex, uv_plane) == 76,
       "BufferVertex must match the packed shader payload");
 
@@ -6490,7 +6502,7 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
    static void renderer_flush_blit(Renderer *self,
          const BlitInfoVec *infos,
          Program *program,
-         bool scaled);
+         bool scaled, bool masked);
    static TTRect renderer_compute_window_rect(Renderer *self,
          const TextureWindow *window);
    static void renderer_reset_scissor_queue(Renderer *self);
@@ -6508,10 +6520,10 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
    static void renderer_flush_blits(Renderer *self)
    {
       renderer_ensure_command_buffer(self);
-      renderer_flush_blit(self, &self->queue.scaled_blits, self->pipelines.blit_vram_scaled, true);
-      renderer_flush_blit(self, &self->queue.scaled_masked_blits, self->pipelines.blit_vram_scaled_masked, true);
-      renderer_flush_blit(self, &self->queue.unscaled_blits, self->pipelines.blit_vram_unscaled, false);
-      renderer_flush_blit(self, &self->queue.unscaled_masked_blits, self->pipelines.blit_vram_unscaled_masked, false);
+      renderer_flush_blit(self, &self->queue.scaled_blits, self->pipelines.blit_vram_scaled, true, false);
+      renderer_flush_blit(self, &self->queue.scaled_masked_blits, self->pipelines.blit_vram_scaled_masked, true, true);
+      renderer_flush_blit(self, &self->queue.unscaled_blits, self->pipelines.blit_vram_unscaled, false, false);
+      renderer_flush_blit(self, &self->queue.unscaled_masked_blits, self->pipelines.blit_vram_unscaled_masked, false, true);
       BlitInfoVec_clear(&self->queue.scaled_blits);
       BlitInfoVec_clear(&self->queue.scaled_masked_blits);
       BlitInfoVec_clear(&self->queue.unscaled_blits);
@@ -7290,6 +7302,10 @@ static void renderer_init(Renderer *self,
    };
    ih_move(&self->framebuffer, device_create_image(self->device, &info,
          state && !state->lent_vram ? &initial_vram : NULL));
+   /* (a layer that reads a copy of an image it also writes makes the
+    * copy's texture now: VRAM to VRAM blits read this image so) */
+   if (ih_get(&self->framebuffer))
+      device_prepare_input_attachment(self->device, ih_get(&self->framebuffer));
    if (!ih_is_valid(&self->framebuffer))
       return;
    image_set_layout(ih_get(&self->framebuffer), Layout_General);
@@ -12700,7 +12716,7 @@ static void renderer_render_semi_transparent_primitives(Renderer *self, SemiTran
 static void renderer_flush_blit(Renderer *self,
       const BlitInfoVec *infos,
       Program *program,
-      bool scaled)
+      bool scaled, bool masked)
 {
    unsigned scale;
    unsigned size;
@@ -12732,8 +12748,30 @@ static void renderer_flush_blit(Renderer *self,
    scale = scaled ? self->scaling : 1u;
    { unsigned i; for (i = 0; i < size; i += 512) {
       unsigned to_blit = min_(size - i, 512u);
+      const BlitInfo *blits = BlitInfoVec_data((struct BlitInfoVec *)infos) + i;
       void *ptr = commandbuffer_allocate_constant_data(cbh_get(&self->cmd), 1, 0, to_blit * sizeof(BlitInfo));
-      memcpy(ptr, BlitInfoVec_data((struct BlitInfoVec *)infos) + i, to_blit * sizeof(BlitInfo));
+      /* What these blits read, for a layer that reads a copy: their
+       * sources and, where the mask bit is tested, their destinations,
+       * in the image's own texels as the records have them. (One that
+       * runs past the image's edge wraps: the layer then takes it all.) */
+      uint32_t x0 = blits[0].src_offset[0], y0 = blits[0].src_offset[1], x1 = 0, y1 = 0;
+      VkRect2D reads;
+      unsigned b, k;
+      for (b = 0; b < to_blit; b++)
+         for (k = 0; k < (masked ? 2u : 1u); k++)
+         {
+            const uint32_t *at = k ? blits[b].dst_offset : blits[b].src_offset;
+            if (at[0] < x0) x0 = at[0];
+            if (at[1] < y0) y0 = at[1];
+            if (at[0] + blits[b].extent[0] > x1) x1 = at[0] + blits[b].extent[0];
+            if (at[1] + blits[b].extent[1] > y1) y1 = at[1] + blits[b].extent[1];
+         }
+      reads.offset.x      = (int32_t)x0;
+      reads.offset.y      = (int32_t)y0;
+      reads.extent.width  = x1 - x0;
+      reads.extent.height = y1 - y0;
+      commandbuffer_set_self_read_rect(cbh_get(&self->cmd), &reads);
+      memcpy(ptr, blits, to_blit * sizeof(BlitInfo));
       commandbuffer_dispatch(cbh_get(&self->cmd), scale, scale, to_blit);
    } }
 }
@@ -16895,6 +16933,11 @@ static bool fence_wait(Fence *fence)
    /* (Vulkan reads the attachment itself) */
    static bool device_input_attachment_is_copy(void) { return false; }
    static bool device_can_sample_render_target(void) { return true; }
+   static void commandbuffer_set_self_read_rect(struct CommandBuffer *self,
+         const VkRect2D *rect)
+   {
+      (void)self; (void)rect;
+   }
    static void device_prepare_input_attachment(Device *self, const Image *image)
    {
       (void)self; (void)image;
