@@ -657,6 +657,8 @@ static void sw_vram_mismatch(const char *what, size_t page)
  * on the emulation thread. */
 static bool    gpu_rows_watched;
 static gpu_command_watch_t gpu_command_watch;
+static uint16_t *gpu_uploads_kept;
+static unsigned  gpu_uploads_missing;
 static uint8_t gpu_rows_written[512];
 static bool    gpu_rows_any;
 /* A CPU to VRAM transfer whose words are still coming in, or came in
@@ -722,6 +724,8 @@ static void sw_vram_note(const PS_GPU *g, uint32_t cc, bool cont,
    {
       h = (cb[2] >> 16) & 0x1FF;
       sw_vram_mark((cb[1] >> 16) & 511, h ? h : 512);
+      gpu_uploads_missing = h ? h : 512;
+      gpu_uploads_missing *= (cb[2] & 0x3FF) ? (cb[2] & 0x3FF) : 1024;
       gpu_rows_transfer   = gpu_rows_watched;
       gpu_rows_transfer_y = (cb[1] >> 16) & 511;
       gpu_rows_transfer_h = h ? h : 512;
@@ -1671,6 +1675,25 @@ void GPU_ResetTS(void)
 
 
 
+/* A word of a CPU to VRAM transfer, before it is written (GPU_KeepUploads) */
+static void gpu_keep_upload_word(uint32_t word)
+{
+   uint32_t x = GPU.FBRW_CurX, y = GPU.FBRW_CurY;
+   gpu_uploads_kept[(y & 511) * 1024 + (x & 1023)] = (uint16_t)word;
+   if (gpu_uploads_missing <= 1)
+   {
+      gpu_uploads_missing = 0;
+      return;
+   }
+   gpu_uploads_missing -= 2;
+   if (++x == GPU.FBRW_X + GPU.FBRW_W)
+   {
+      x = GPU.FBRW_X;
+      y++;
+   }
+   gpu_uploads_kept[(y & 511) * 1024 + (x & 1023)] = (uint16_t)(word >> 16);
+}
+
 /* Run one GP0 command on instance g: a textured polygon's in-band texture
  * page, then the command.  cont: the second half of a quad, or a further
  * polyline vertex, whose words carry no command byte. */
@@ -1731,6 +1754,8 @@ static INLINE void ProcessFIFO_T(uint32_t in_count, const bool ov)
          if (GPU.role == GPU_ROLE_FRONT)
             gpu_thread_fbwrite(InData);
 
+         if (gpu_uploads_kept)
+            gpu_keep_upload_word(InData);
          if (gpu_fbwrite_word(&GPU, InData))
          {
             /* Upload complete, send over to RHI: lent from the ring
@@ -5001,6 +5026,16 @@ bool GPU_vram_upload_pending(void)
 void GPU_WatchCommands(gpu_command_watch_t watch)
 {
    gpu_command_watch = watch;
+}
+
+void GPU_KeepUploads(uint16_t *words)
+{
+   gpu_uploads_kept = words;
+}
+
+unsigned GPU_UploadMissing(void)
+{
+   return gpu_uploads_missing;
 }
 
 void GPU_WatchRows(bool on)

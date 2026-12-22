@@ -66,20 +66,26 @@ the output path:
           of several points
   thin    textured triangles one pixel high or wide: ones the line hack
           draws as lines, ones it does not
+  transfer  shapes with slanting edges, and copies of them: beside, over
+          an earlier copy, of a copy, with the mask bit set and tested, on
+          each other, wider than 256; uploads of noise drawn on: blended,
+          copied and then uploaded to again, with the mask bit set and
+          tested, past VRAM's last column. Drawn once and held
+  break   an upload broken off half way by GP1(01h), and drawn on
   touch   a fill of (0,0)-(15,15) in the colour it has: nothing to see,
           and a write inside the display area every frame
 
 usage: gen_keep_exe.py out.exe [draw] [tri] [fill] [copy] [upload] [beside] [plain] [shapes] [masked] [dither] [halves] [reset] [wrap] [textures]
        [slanted] [retexture] [slope]
        [blended] [reblend] [lines]
-       [thin] [touch]"""
+       [thin] [transfer] [break] [touch]"""
 import struct, sys
 BASE = 0xA0010000
 GP0 = 0x1F801810
 I_STAT = 0x1F801070
 MODES = sys.argv[2:]
 for m in MODES:
-    if m not in ('draw', 'tri', 'fill', 'copy', 'upload', 'beside', 'plain', 'shapes', 'masked', 'dither', 'halves', 'reset', 'wrap', 'textures', 'slanted', 'retexture', 'slope', 'blended', 'reblend', 'lines', 'thin', 'touch'):
+    if m not in ('draw', 'tri', 'fill', 'copy', 'upload', 'beside', 'plain', 'shapes', 'masked', 'dither', 'halves', 'reset', 'wrap', 'textures', 'slanted', 'retexture', 'slope', 'blended', 'reblend', 'lines', 'thin', 'transfer', 'break', 'touch'):
         sys.exit('gen_keep_exe.py: unknown way "%s"' % m)
 def addiu(rt, rs, imm): return (9 << 26) | (rs << 21) | (rt << 16) | (imm & 0xffff)
 def lui(rt, imm):       return (0xF << 26) | (rt << 16) | (imm & 0xffff)
@@ -131,9 +137,9 @@ def fill(x, y):
     wait_bit(26)
     li32(T0, 0x02000000); emit(or_(T0, T0, T4)); emit(sw(T0, S1, 0))
     gp0(xy(x, y)); gp0(xy(16, 16))
-def copy(sx, sy, dx, dy):
+def copy(sx, sy, dx, dy, w=16, h=16):
     wait_bit(26)
-    gp0(0x80000000); gp0(xy(sx, sy)); gp0(xy(dx, dy)); gp0(xy(16, 16))
+    gp0(0x80000000); gp0(xy(sx, sy)); gp0(xy(dx, dy)); gp0(xy(w, h))
 def upload(x, y):
     """16x16 pixels of the pass's colour, as 15 bpp words (T5)."""
     wait_bit(26)
@@ -185,7 +191,7 @@ def noise(x, y, w, h, seed):
     """w by h pixels of noise (xorshift)."""
     wait_bit(26)
     gp0(0xA0000000); gp0(xy(x, y)); gp0(xy(w, h))
-    li32(T2, w * h // 2); li32(T4, seed)
+    li32(T2, (w * h + 1) // 2); li32(T4, seed)
     loop = here()
     emit(sll(T0, T4, 13)); emit(xor(T4, T4, T0))
     emit(srl(T0, T4, 17)); emit(xor(T4, T4, T0))
@@ -213,7 +219,7 @@ def textured(depth, clut, *corners, raw=False, page=10):
         gp0(xy(x, y)); gp0(((clut if i == 0 else (depth << 7) | page if i == 1 else 0) << 16) | (v << 8) | u)
 def square(x, y, u, v, w, h):
     return (x, y, u, v), (x + w, y, u + w, v), (x, y + h, u, v + h), (x + w, y + h, u + w, v + h)
-if any(m in MODES for m in ('textures', 'slanted', 'retexture', 'blended', 'reblend', 'thin')):
+if any(m in MODES for m in ('textures', 'slanted', 'retexture', 'blended', 'reblend', 'thin', 'transfer', 'break')):
     noise(640, 0, 256, 256, 0x12345678)
     noise(512, 480, 16, 1, 0x3456789A)
     noise(512, 481, 256, 1, 0x56789ABC)
@@ -223,7 +229,7 @@ if any(m in MODES for m in ('textures', 'slanted', 'retexture', 'blended', 'rebl
     wait_bit(26)
     gp0(0xA0000000); gp0(xy(512, 480)); gp0(xy(2, 1)); gp0(0x7FFF0000)
 # pass: the noise takes many frames to send, and its colours want light
-emit(addiu(S0, ZERO, 12 if any(m in MODES for m in ('textures', 'slanted', 'blended', 'reblend')) else 0))
+emit(addiu(S0, ZERO, 12 if any(m in MODES for m in ('textures', 'slanted', 'blended', 'reblend', 'transfer', 'break')) else 0))
 loop = here()
 # One pass a frame: acknowledge VBlank, then wait for the next one.
 wait_vblank()
@@ -369,6 +375,45 @@ if 'reblend' in MODES:
     colored(0x02000000); gp0(xy(640, 0)); gp0(xy(16, 16))
     block(36, 116, 24, 24, 0x404020)
     noise(640, 0, 16, 16, 0x12345678)
+def slants(x, y):
+    """Two flat shapes in 48 by 40 pixels."""
+    wait_bit(26)
+    gp0(0x2000C0F0); gp0(xy(x + 2, y + 3)); gp0(xy(x + 45, y + 9)); gp0(xy(x + 11, y + 37))
+    wait_bit(26)
+    gp0(0x28F04060); gp0(xy(x + 20, y + 16)); gp0(xy(x + 47, y + 13)); gp0(xy(x + 15, y + 39)); gp0(xy(x + 40, y + 35))
+if 'transfer' in MODES:
+    GREY()
+    drawmode(0, 0, 1)
+    slants(8, 8)
+    copy(8, 8, 64, 8, 48, 40); copy(64, 8, 120, 8, 48, 40)
+    copy(8, 8, 184, 8, 40, 40); copy(8, 8, 192, 12, 48, 36)
+    block(200, 16, 30, 20, 0x303010)
+    masking(True, False);  copy(8, 8, 256, 8, 48, 40)
+    masking(False, True);  copy(20, 8, 260, 12, 48, 36); block(250, 4, 60, 20, 0x502020, False)
+    masking(False, False)
+    slants(8, 200); copy(8, 200, 5, 196, 48, 36)           # on itself, up,
+    slants(64, 200); copy(64, 200, 60, 200, 48, 38)        # to the left,
+    slants(120, 200); copy(120, 200, 124, 195, 44, 36)     # up to the right
+    slants(400, 300); copy(400, 300, 400, 312, 48, 40); copy(400, 300, 176, 196, 48, 40)   # and down
+    copy(0, 0, 330, 250, 300, 48); copy(330, 250, 4, 64, 300, 48)
+    slants(420, 380); copy(420, 380, 240, 196, 48, 40); noise(416, 376, 64, 64, 0x13579BDF)   # then covered
+    # uploads, each drawn on
+    noise(8, 124, 48, 32, 0x9ABCDEF0);   block(20, 132, 24, 40, 0x404020); slants(12, 118)
+    noise(72, 124, 48, 32, 0xABCDEF01);  copy(72, 124, 136, 124, 48, 32)
+    noise(72, 124, 48, 32, 0xBCDEF012);  block(80, 130, 80, 10, 0x202040)
+    masking(True, False);  noise(200, 124, 48, 32, 0xCDEF0123)
+    masking(False, True);  noise(210, 134, 48, 32, 0xDEF01234); block(196, 150, 60, 16, 0x2040F0)
+    masking(False, False)
+    noise(1000, 180, 64, 32, 0xEF012345); block(0, 184, 50, 12, 0x404020); copy(1000, 180, 60, 180, 24, 32)
+    noise(100, 180, 31, 33, 0xF0123456);  block(110, 190, 30, 12, 0x404020)
+if 'break' in MODES:
+    background()
+    drawmode(0, 0, 1)
+    wait_bit(26)
+    gp0(0xA0000000); gp0(xy(40, 40)); gp0(xy(64, 64))
+    words(1000)
+    gp1(0x01000000)
+    block(50, 50, 60, 60, 0x404020)
 if 'thin' in MODES:
     GREY()
     textured(0, CLUT4, (20, 21, 5, 9), (20, 20, 5, 9), (90, 21, 75, 9), raw=True)
@@ -417,7 +462,7 @@ if 'beside' in MODES:
     fill(320, 240)
     copy(330, 10, 336, 240)
     upload(352, 240)
-if 'blended' in MODES or 'reblend' in MODES:
+if any(m in MODES for m in ('blended', 'reblend', 'transfer', 'break')):
     # (once: a pass is longer than the beam takes to the top of the picture)
     hold = here()
     emit(j(hold)); emit(NOP)

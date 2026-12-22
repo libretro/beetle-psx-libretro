@@ -433,6 +433,13 @@ bool GPU_TransferRows(unsigned *y, unsigned *height);
  * state was loaded and VRAM is all another. A NULL watch ends it. */
 typedef void (*gpu_command_watch_t)(const PS_GPU *g, uint32_t cc, bool cont, const uint32_t *cb);
 void GPU_WatchCommands(gpu_command_watch_t watch);
+/* The words of every CPU to VRAM transfer are also written, as they come,
+ * into @words, 1024 by 512 of them, where they go in VRAM: neither the
+ * mask test nor the mask bit set changes them, and drawing does not touch
+ * them. NULL ends it. GPU_UploadMissing: how many of the last transfer's
+ * have not come. */
+void GPU_KeepUploads(uint16_t *words);
+unsigned GPU_UploadMissing(void);
 bool GPU_vram_upload_pending(void);
 void     GPU_RestoreStateP1(bool load, bool sizing);
 void     GPU_RestoreStateP2(bool load);

@@ -398,8 +398,9 @@ The order of work:
    the device draws, at the internal resolution, or rows brought over from
    the software rasterizer's VRAM. The rasterizer still runs every
    command, so its VRAM stays the truth and any command can be left to it:
-   copies, uploads, drawing in 480i, and what the points below say. The list is gone through before a frame; a full one is
-   dropped and all of VRAM brought over.
+   drawing in 480i, and what the points below say. The list is gone
+   through before a frame; a full one is dropped and all of VRAM brought
+   over.
    What is left is brought over as the rectangle the command writes in,
    as it is at the frame's end: a block of 1x pixels, over what the device
    drew there before. With PGXP, which moves the rasterizer's vertices and
@@ -442,7 +443,21 @@ The order of work:
    A line above 1x is a strip one native pixel thick; at 1x it is left to
    the rasterizer. So are the thin triangles the line hack
    (`gpu_polygon_sub.c`) makes lines of.
-7. Uploads and copies by the device.
+7. **Uploads and copies by the device** (done). The words of an upload are
+   also kept as they come (`GPU_KeepUploads`). When nothing is drawn on it
+   in the same frame, which is most of them, what it wrote is brought over
+   from the VRAM texture as before and the kept words are not sent to the
+   device; otherwise they are, in a texture of their own, and it is an
+   entry in the list that what comes after can be blended on. One that
+   does not have all its words when a command or the end of the frame
+   comes is brought over as far as it has got.
+   A copy is made from the picture, at the internal resolution, 256 by 256
+   native pixels at a time by way of a texture of that size, and also onto
+   itself where all is read before it is written on: up and to the left.
+   Left to the rasterizer are the other ones onto themselves, those of
+   something that is brought over, and transfers past the last column or
+   row. The sampled textures are still VRAM's own pixels: a picture the
+   game draws and then uses as a texture is at 1x there.
 8. Readbacks, drawing to what is sampled; with that the software
    rasterizer is out of the way and the internal resolution shows more
    than larger pixels.

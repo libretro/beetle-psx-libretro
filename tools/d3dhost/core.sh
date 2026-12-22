@@ -495,7 +495,9 @@ rm -f "$W/rhi/rhi_lib_d3d12.o" "$W/rhi/rhi_lib_d3d11.o"
 # from the area it is drawn on, are left to the rasterizer.
 # Blending, in the GPU's four ways, over noise, with the mask bit set and
 # tested, comes out as the rasterizer's to the last bit, and so does what
-# is blended on something the rasterizer made in the same frame. Triangles
+# is blended on something the rasterizer made in the same frame. So do
+# uploads, with what is drawn on them, and copies of what was drawn, on
+# themselves and with the mask bit too, and an upload broken off. Triangles
 # the line hack makes lines of are left to it.
 #
 # And what the device is told of VRAM: an upload that goes on into the
@@ -552,7 +554,7 @@ python3 tools/rhi_coherence/gen_keep_exe.py "$T/masked.exe" shapes masked
 python3 tools/rhi_coherence/gen_keep_exe.py "$T/dithered.exe" shapes dither
 python3 tools/glhost/gen_copy_exe.py "$T/still.exe"
 python3 tools/rhi_coherence/gen_keep_exe.py "$T/slanted-dithered.exe" slanted dither
-for way9 in halves reset wrap textures slanted retexture slope blended reblend lines thin; do
+for way9 in halves reset wrap textures slanted retexture slope blended reblend lines thin transfer break; do
    python3 tools/rhi_coherence/gen_keep_exe.py "$T/$way9.exe" "$way9"
 done
 mkdir -p "$T/save9"
@@ -583,6 +585,10 @@ lane9 d3d9-blended-4x-reset blended 4 10 expand D3D9HOST_RESET_AT=20
 lane9 d3d9-blended-runahead blended 2 10 expand D3D9HOST_RUNAHEAD=40
 lane9 d3d9-reblend reblend 1 10 expand
 lane9 d3d9-reblend-2x reblend 2 10 expand
+lane9 d3d9-transfer transfer 1 10 expand
+lane9 d3d9-transfer-runahead transfer 1 10 expand D3D9HOST_RUNAHEAD=40
+lane9 d3d9-transfer-reset transfer 1 10 expand D3D9HOST_RESET_AT=20
+lane9 d3d9-upload-broken-off break 2 10 expand
 lane9 d3d9-lines lines 1 5 expand
 OPTIONS9="${P}_line_render=default"
 lane9 d3d9-thin thin 1 5 "expand 0 6"
@@ -605,7 +611,8 @@ lane9 d3d9-state-in-upload still 2 25 expand D3D9HOST_RUNAHEAD=8
 # away would show.
 lane9gl()
 {
-   # $1 name, $2 options, $3 content (shown), $4 how far off a channel may be
+   # $1 name, $2 options, $3 content (shown), $4 how far off a channel may
+   # be and, after a space, how many pixels may be further off
    content9="${3:-shown}"
    (cd "$T" && D3D12HOST_VARS="${P}_renderer=hardware_d3d9;$2" \
       D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save9 \
@@ -616,8 +623,9 @@ lane9gl()
       tools/glhost/glhost "$CORE" "$T/$content9.exe" - 40 "$T/gl9_$1" > "$T/gl9_$1.log" 2>&1 ||
       { tail -3 "$T/gl9_$1.log"; echo "$1: glhost failed"; fail=1; return; }
    if [ -n "${4:-}" ]; then
-      if out9="$("$T/ppm_scaled" "$T/gl9_$1/frame_0040.ppm" "$T/d3d9_$1/frame_0040.ppm" 1 exact "$4")"; then
-         echo "$1: the OpenGL renderer's shapes ($(sed -n 2p "$T/gl9_$1/frame_0040.ppm" | tr ' ' x); $out9)"
+      # shellcheck disable=SC2086
+      if out9="$("$T/ppm_scaled" "$T/gl9_$1/frame_0040.ppm" "$T/d3d9_$1/frame_0040.ppm" 1 exact $4)"; then
+         echo "$1: the OpenGL renderer's shapes ($(sed -n 2p "$T/gl9_$1/frame_0040.ppm" | tr ' ' x); $(echo "$out9" | tail -1))"
       else
          echo "$out9" | tail -2
          echo "$1: other shapes than the OpenGL renderer's"; fail=1
@@ -644,6 +652,9 @@ lane9gl d3d9-shapes-as-opengl-4x "${P}_internal_resolution=4x" shapes 16
 lane9gl d3d9-slope-as-opengl-2x "${P}_internal_resolution=2x" slope 16
 lane9gl d3d9-texture-drawn-to "" texread 0
 lane9gl d3d9-texture-drawn-to-2x "${P}_internal_resolution=2x" texread 0
+# Copies of what is drawn at 2x have its edges, but for one downward onto
+# itself, which is left to the rasterizer: the pixels allowed.
+lane9gl d3d9-transfer-as-opengl-2x "${P}_internal_resolution=2x" transfer "16 320"
 # (and at 2x they are not the software rasterizer's pixels made larger,
 # which they would be had the device not drawn them)
 if "$T/ppm_scaled" "$T/sw9_shapes/frame_0040.ppm" "$T/d3d9_d3d9-shapes-as-opengl-2x/frame_0040.ppm" 2 expand 9 200 > /dev/null; then
