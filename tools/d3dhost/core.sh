@@ -507,6 +507,29 @@ rm -f "$W/rhi/rhi_lib_d3d12.o" "$W/rhi/rhi_lib_d3d11.o"
 # reset after a draw, drawing past the last row, which is the first one
 # again, run-ahead (a state loaded every frame), and a state loaded with
 # an upload half way through.
+# The lanes run two at a time, each with its own save directory, and say
+# what they have to in their order.
+two_pid=""
+two_end()
+{
+   [ -n "$two_pid" ] || return 0
+   wait "$two_pid" || fail=1
+   cat "$T/two_a.out"
+   two_pid=""
+}
+two()
+{
+   if [ -z "$two_pid" ]; then
+      (fail=0; "$@"; exit "$fail") > "$T/two_a.out" 2>&1 &
+      two_pid=$!
+      return 0
+   fi
+   (fail=0; "$@"; exit "$fail") > "$T/two_b.out" 2>&1 &
+   two_b=$!
+   two_end
+   wait "$two_b" || fail=1
+   cat "$T/two_b.out"
+}
 lane9()
 {
    # $1 name, $2 content, $3 scale, $4 first frame compared, $5 "expand"
@@ -515,8 +538,9 @@ lane9()
    # environment for the Direct3D 9 run; OPTIONS9: more core options for
    # both, by which the reference is told from others of the content
    name9="$1"; content9="$2"; scale9="$3"; from9="$4"; mode9="$5"; shift 5
+   mkdir -p "$T/save9_$name9"
    (cd "$T" && env "$@" D3D12HOST_VARS="${P}_renderer=hardware_d3d9;${P}_internal_resolution=${scale9}x;${OPTIONS9:-}" \
-      D3D12HOST_DUMP_EVERY=5 D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save9 \
+      D3D12HOST_DUMP_EVERY=5 D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR="save9_$name9" \
       xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
       "$content9.exe" 40 "d3d9_$name9" > "d3d9_$name9.log" 2>&1) ||
    {
@@ -532,10 +556,13 @@ lane9()
    [ -z "${OPTIONS9:-}" ] || ref9="${ref9}_${OPTIONS9##*=}"
    if [ ! -d "$T/$ref9" ]; then
       (cd "$T" && env ${ahead9:+D3D9HOST_RUNAHEAD="$ahead9"} D3D12HOST_VARS="${P}_renderer=software;${OPTIONS9:-}" D3D12HOST_DUMP_EVERY=5 \
-         D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save9 \
+         D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR="save9_$name9" \
          xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
-         "$content9.exe" 40 "$ref9" > "$ref9.log" 2>&1) ||
+         "$content9.exe" 40 "ref9_$name9" > "ref9_$name9.log" 2>&1) ||
          { echo "$name9: the software renderer's run failed"; fail=1; return; }
+      # (under its name once it is whole: the lane beside this one may be
+      # after the same one, and may have been first)
+      mv -T "$T/ref9_$name9" "$T/$ref9" 2>/dev/null || true
    fi
    n9=0
    for frame9 in 5 10 15 20 25 30 35 40; do
@@ -561,54 +588,53 @@ for way9 in halves reset wrap textures slanted retexture slope blended reblend l
 done
 python3 tools/pgxp_depth/gen_depth_exe.py "$T/pgxp.exe"
 python3 tools/pgxp_depth/gen_depth_exe.py "$T/floor.exe" noise
-mkdir -p "$T/save9"
-lane9 d3d9 shown 1 5 expand
-lane9 d3d9-one-index shown 1 5 expand D3D9HOST_SYNC_MASK=1
-lane9 d3d9-three-indices shown 1 5 expand D3D9HOST_SYNC_MASK=0x15
-lane9 d3d9-reset shown 1 5 expand D3D9HOST_RESET_AT=12
-lane9 d3d9-2x shown 2 5 expand
-lane9 d3d9-drawn-only plain 2 5 expand
-lane9 d3d9-4x-reset shown 4 5 expand D3D9HOST_RESET_AT=17
-lane9 d3d9-resolution-changed shown 2 20 expand "D3D12HOST_VARS=${P}_renderer=hardware_d3d9" "D3D9HOST_VAR_AT=18:${P}_internal_resolution=2x"
-lane9 d3d9-24bit still24 1 25 exact
-lane9 d3d9-24bit-2x still24 2 25 exact
-lane9 d3d9-upload-over-frames still 2 25 expand
-lane9 d3d9-shapes shapes 1 5 "expand 0 200"
-lane9 d3d9-masked masked 1 5 "expand 0 200"
-lane9 d3d9-dithered dithered 1 5 "expand 0 200"
-lane9 d3d9-textures textures 1 5 expand
-lane9 d3d9-textures-2x textures 2 5 expand
-lane9 d3d9-textures-4x textures 4 5 expand
-lane9 d3d9-slanted slanted 1 5 "expand 9 600"
-lane9 d3d9-slanted-dithered slanted-dithered 1 5 "expand 9 600"
-lane9 d3d9-retexture retexture 1 5 expand
-lane9 d3d9-retexture-2x retexture 2 5 expand
-lane9 d3d9-blended blended 1 10 expand
-lane9 d3d9-blended-2x blended 2 10 expand
-lane9 d3d9-blended-4x-reset blended 4 10 expand D3D9HOST_RESET_AT=20
-lane9 d3d9-blended-runahead blended 2 10 expand D3D9HOST_RUNAHEAD=40
-lane9 d3d9-reblend reblend 1 10 expand
-lane9 d3d9-reblend-2x reblend 2 10 expand
-lane9 d3d9-transfer transfer 1 10 expand
-lane9 d3d9-transfer-runahead transfer 1 10 expand D3D9HOST_RUNAHEAD=40
-lane9 d3d9-transfer-reset transfer 1 10 expand D3D9HOST_RESET_AT=20
-lane9 d3d9-upload-broken-off break 2 10 expand
-lane9 d3d9-lines lines 1 5 expand
+two lane9 d3d9 shown 1 5 expand
+two lane9 d3d9-one-index shown 1 5 expand D3D9HOST_SYNC_MASK=1
+two lane9 d3d9-three-indices shown 1 5 expand D3D9HOST_SYNC_MASK=0x15
+two lane9 d3d9-reset shown 1 5 expand D3D9HOST_RESET_AT=12
+two lane9 d3d9-2x shown 2 5 expand
+two lane9 d3d9-drawn-only plain 2 5 expand
+two lane9 d3d9-4x-reset shown 4 5 expand D3D9HOST_RESET_AT=17
+two lane9 d3d9-resolution-changed shown 2 20 expand "D3D12HOST_VARS=${P}_renderer=hardware_d3d9" "D3D9HOST_VAR_AT=18:${P}_internal_resolution=2x"
+two lane9 d3d9-24bit still24 1 25 exact
+two lane9 d3d9-24bit-2x still24 2 25 exact
+two lane9 d3d9-upload-over-frames still 2 25 expand
+two lane9 d3d9-shapes shapes 1 5 "expand 0 200"
+two lane9 d3d9-masked masked 1 5 "expand 0 200"
+two lane9 d3d9-dithered dithered 1 5 "expand 0 200"
+two lane9 d3d9-textures textures 1 5 expand
+two lane9 d3d9-textures-2x textures 2 5 expand
+two lane9 d3d9-textures-4x textures 4 5 expand
+two lane9 d3d9-slanted slanted 1 5 "expand 9 600"
+two lane9 d3d9-slanted-dithered slanted-dithered 1 5 "expand 9 600"
+two lane9 d3d9-retexture retexture 1 5 expand
+two lane9 d3d9-retexture-2x retexture 2 5 expand
+two lane9 d3d9-blended blended 1 10 expand
+two lane9 d3d9-blended-2x blended 2 10 expand
+two lane9 d3d9-blended-4x-reset blended 4 10 expand D3D9HOST_RESET_AT=20
+two lane9 d3d9-blended-runahead blended 2 10 expand D3D9HOST_RUNAHEAD=40
+two lane9 d3d9-reblend reblend 1 10 expand
+two lane9 d3d9-reblend-2x reblend 2 10 expand
+two lane9 d3d9-transfer transfer 1 10 expand
+two lane9 d3d9-transfer-runahead transfer 1 10 expand D3D9HOST_RUNAHEAD=40
+two lane9 d3d9-transfer-reset transfer 1 10 expand D3D9HOST_RESET_AT=20
+two lane9 d3d9-upload-broken-off break 2 10 expand
+two lane9 d3d9-lines lines 1 5 expand
 OPTIONS9="${P}_line_render=default"
-lane9 d3d9-thin thin 1 5 "expand 0 6"
+two lane9 d3d9-thin thin 1 5 "expand 0 6"
 OPTIONS9="${P}_line_render=aggressive"
-lane9 d3d9-thin-aggressive thin 1 5 "expand 0 6"
+two lane9 d3d9-thin-aggressive thin 1 5 "expand 0 6"
 OPTIONS9="${P}_pgxp_mode=memory only;${P}_pgxp_texture=disabled"
-lane9 d3d9-pgxp pgxp 1 5 "expand 9 50"
+two lane9 d3d9-pgxp pgxp 1 5 "expand 9 50"
 OPTIONS9="${P}_pgxp_mode=memory only;${P}_pgxp_texture=enabled"
-lane9 d3d9-pgxp-perspective floor 1 5 "expand 9 50"
-lane9 d3d9-pgxp-runahead floor 1 5 "expand 9 50" D3D9HOST_RUNAHEAD=40
+two lane9 d3d9-pgxp-perspective floor 1 5 "expand 9 50"
+two lane9 d3d9-pgxp-runahead floor 1 5 "expand 9 50" D3D9HOST_RUNAHEAD=40
 OPTIONS9=""
-lane9 d3d9-upload-in-halves halves 2 5 expand
-lane9 d3d9-gpu-reset reset 2 5 expand
-lane9 d3d9-rows-wrap wrap 2 5 expand
-lane9 d3d9-runahead shown 2 5 expand D3D9HOST_RUNAHEAD=40
-lane9 d3d9-state-in-upload still 2 25 expand D3D9HOST_RUNAHEAD=8
+two lane9 d3d9-upload-in-halves halves 2 5 expand
+two lane9 d3d9-gpu-reset reset 2 5 expand
+two lane9 d3d9-rows-wrap wrap 2 5 expand
+two lane9 d3d9-runahead shown 2 5 expand D3D9HOST_RUNAHEAD=40
+two lane9 d3d9-state-in-upload still 2 25 expand D3D9HOST_RUNAHEAD=8
 
 # The texture filters, against a model of them worked out from the noise
 # the content uploads (tools/rhi_coherence/filter_model.py): the other
@@ -617,8 +643,9 @@ lane9 d3d9-state-in-upload still 2 25 expand D3D9HOST_RUNAHEAD=8
 lane9filter()
 {
    # $1 name, $2 scale, $3 the model's filter, $4 options
+   mkdir -p "$T/save9_$1"
    (cd "$T" && D3D12HOST_VARS="${P}_renderer=hardware_d3d9;${P}_internal_resolution=${2}x;$4" \
-      D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save9 \
+      D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR="save9_$1" \
       xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
       magnified.exe 40 "d3d9_$1" > "d3d9_$1.log" 2>&1) ||
       { echo "$1: the Direct3D 9 host failed"; fail=1; return; }
@@ -629,12 +656,12 @@ lane9filter()
    fi
 }
 python3 tools/rhi_coherence/gen_keep_exe.py "$T/magnified.exe" magnified
-lane9filter d3d9-nearest-2x 2 nearest ""
-lane9filter d3d9-bilinear 1 bilinear "${P}_filter=bilinear"
-lane9filter d3d9-bilinear-2x 2 bilinear "${P}_filter=bilinear"
-lane9filter d3d9-3point 1 3-point "${P}_filter=3-point"
-lane9filter d3d9-3point-2x 2 3-point "${P}_filter=3-point"
-lane9filter d3d9-bilinear-excluded-2x 2 nearest \
+two lane9filter d3d9-nearest-2x 2 nearest ""
+two lane9filter d3d9-bilinear 1 bilinear "${P}_filter=bilinear"
+two lane9filter d3d9-bilinear-2x 2 bilinear "${P}_filter=bilinear"
+two lane9filter d3d9-3point 1 3-point "${P}_filter=3-point"
+two lane9filter d3d9-3point-2x 2 3-point "${P}_filter=3-point"
+two lane9filter d3d9-bilinear-excluded-2x 2 nearest \
    "${P}_filter=bilinear;${P}_filter_exclude_sprite=all;${P}_filter_exclude_2d_polygon=all"
 
 # Against the OpenGL renderer (tools/glhost): the frame is laid out as
@@ -650,8 +677,9 @@ lane9gl()
    # $1 name, $2 options, $3 content (shown), $4 how far off a channel may
    # be and, after a space, how many pixels may be further off
    content9="${3:-shown}"
+   mkdir -p "$T/save9_$1"
    (cd "$T" && D3D12HOST_VARS="${P}_renderer=hardware_d3d9;$2" \
-      D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save9 \
+      D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR="save9_$1" \
       xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
       "$content9.exe" 40 "d3d9_$1" > "d3d9_$1.log" 2>&1) ||
       { echo "$1: the Direct3D 9 host failed"; fail=1; return; }
@@ -674,26 +702,27 @@ lane9gl()
    fi
 }
 make -s -C tools/glhost glhost
-lane9gl d3d9-layout ""
-lane9gl d3d9-layout-uncropped "${P}_crop_overscan=disabled"
-lane9gl d3d9-layout-smart "${P}_crop_overscan=smart;${P}_image_crop=4;${P}_image_offset_cycles=8"
-lane9gl d3d9-layout-lines "${P}_crop_overscan=smart;${P}_initial_scanline=8;${P}_last_scanline=231"
-lane9gl d3d9-layout-static "${P}_crop_overscan=static;${P}_initial_scanline=4"
-lane9gl d3d9-shapes-as-opengl "" shapes 16
-lane9gl d3d9-shapes-as-opengl-2x "${P}_internal_resolution=2x" shapes 16
-lane9gl d3d9-shapes-as-opengl-4x "${P}_internal_resolution=4x" shapes 16
+two lane9gl d3d9-layout ""
+two lane9gl d3d9-layout-uncropped "${P}_crop_overscan=disabled"
+two lane9gl d3d9-layout-smart "${P}_crop_overscan=smart;${P}_image_crop=4;${P}_image_offset_cycles=8"
+two lane9gl d3d9-layout-lines "${P}_crop_overscan=smart;${P}_initial_scanline=8;${P}_last_scanline=231"
+two lane9gl d3d9-layout-static "${P}_crop_overscan=static;${P}_initial_scanline=4"
+two lane9gl d3d9-shapes-as-opengl "" shapes 16
+two lane9gl d3d9-shapes-as-opengl-2x "${P}_internal_resolution=2x" shapes 16
+two lane9gl d3d9-shapes-as-opengl-4x "${P}_internal_resolution=4x" shapes 16
 # A slanting quad alone in the largest drawing area keeps its edges, and
 # a texture whose words were drawn in the same pass is what was drawn (the
 # software renderer has the console's texture cache there).
-lane9gl d3d9-slope-as-opengl-2x "${P}_internal_resolution=2x" slope 16
-lane9gl d3d9-texture-drawn-to "" texread 0
-lane9gl d3d9-texture-drawn-to-2x "${P}_internal_resolution=2x" texread 0
+two lane9gl d3d9-slope-as-opengl-2x "${P}_internal_resolution=2x" slope 16
+two lane9gl d3d9-texture-drawn-to "" texread 0
+two lane9gl d3d9-texture-drawn-to-2x "${P}_internal_resolution=2x" texread 0
 # Copies of what is drawn at 2x have its edges, but for one downward onto
 # itself, which is left to the rasterizer: the pixels allowed.
-lane9gl d3d9-transfer-as-opengl-2x "${P}_internal_resolution=2x" transfer "16 320"
+two lane9gl d3d9-transfer-as-opengl-2x "${P}_internal_resolution=2x" transfer "16 320"
 # PGXP's vertices between pixels: what differs is along the edge of a
 # triangle textured from the frame being drawn, whose pixels are 1x there.
-lane9gl d3d9-pgxp-as-opengl-2x "${P}_internal_resolution=2x;${P}_pgxp_mode=memory only;${P}_pgxp_texture=enabled" pgxp "16 400"
+two lane9gl d3d9-pgxp-as-opengl-2x "${P}_internal_resolution=2x;${P}_pgxp_mode=memory only;${P}_pgxp_texture=enabled" pgxp "16 400"
+two_end
 # (and at 2x they are not the software rasterizer's pixels made larger,
 # which they would be had the device not drawn them)
 if "$T/ppm_scaled" "$T/sw9_shapes/frame_0040.ppm" "$T/d3d9_d3d9-shapes-as-opengl-2x/frame_0040.ppm" 2 expand 9 200 > /dev/null; then
