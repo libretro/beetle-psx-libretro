@@ -1453,6 +1453,14 @@ static void commandbuffer_set_input_attachments(struct CommandBuffer *self, unsi
 
 static bool device_input_attachment_is_copy(void) { return true; }
 
+static void rhi_d3d12_shadow_make(rhi_d3d12_image *img);
+
+static void device_prepare_input_attachment(Device *self, const Image *image)
+{
+   (void)self;
+   rhi_d3d12_shadow_make(RHI_D3D12_IMAGE(image));
+}
+
 static void commandbuffer_set_input_attachment_rect(struct CommandBuffer *self,
       const VkRect2D *rect)
 {
@@ -2086,26 +2094,39 @@ static D3D12_GPU_DESCRIPTOR_HANDLE rhi_d3d12_sampler_table(const CommandBuffer *
 }
 
 /* The copy of an attachment that a feedback draw reads: its view. */
+static void rhi_d3d12_shadow_make(rhi_d3d12_image *img)
+{
+   D3D12_HEAP_PROPERTIES heap;
+   D3D12_RESOURCE_DESC desc;
+   if (img->d3d_shadow)
+      return;
+   memset(&heap, 0, sizeof(heap));
+   heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+   ((rhi_d3d12_get_desc_t)(void *)img->d3d_resource->lpVtbl->GetDesc)(img->d3d_resource, &desc);
+   desc.MipLevels = 1;   /* (the level drawn to is the one read) */
+   img->d3d_shadow_state = D3D12_RESOURCE_STATE_COPY_DEST;
+   if (FAILED(ID3D12Device_CreateCommittedResource(rhi_d3d12.d3d_device, &heap, D3D12_HEAP_FLAG_NONE,
+               &desc, img->d3d_shadow_state, NULL, &IID_ID3D12Resource, (void **)&img->d3d_shadow)))
+      img->d3d_shadow = NULL;
+}
+
+/* The copy's texture is made when the renderer says which image its
+ * feedback draws will read, as it starts; here only for an image it
+ * did not name. */
 static D3D12_CPU_DESCRIPTOR_HANDLE rhi_d3d12_shadow(const ImageView *view)
 {
    rhi_d3d12_view *v = RHI_D3D12_VIEW(view);
    rhi_d3d12_image *img = v->d3d_image;
+   rhi_d3d12_shadow_make(img);
    if (!img->d3d_shadow)
+      return v->d3d_srv;
+   if (!(v->d3d_kinds & 16))
    {
-      D3D12_HEAP_PROPERTIES heap;
-      D3D12_RESOURCE_DESC desc;
       D3D12_SHADER_RESOURCE_VIEW_DESC srv;
-      memset(&heap, 0, sizeof(heap));
-      heap.Type = D3D12_HEAP_TYPE_DEFAULT;
-      ((rhi_d3d12_get_desc_t)(void *)img->d3d_resource->lpVtbl->GetDesc)(img->d3d_resource, &desc);
-      desc.MipLevels = 1;   /* (the level drawn to is the one read) */
-      img->d3d_shadow_state = D3D12_RESOURCE_STATE_COPY_DEST;
-      ID3D12Device_CreateCommittedResource(rhi_d3d12.d3d_device, &heap, D3D12_HEAP_FLAG_NONE,
-            &desc, img->d3d_shadow_state, NULL, &IID_ID3D12Resource, (void **)&img->d3d_shadow);
       memset(&srv, 0, sizeof(srv));
       srv.Format = img->d3d_format;
       srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-      if (desc.SampleDesc.Count > 1)
+      if ((unsigned)view->info.image->create_info.samples > 1)
          srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DMS;
       else
       {
@@ -2117,8 +2138,6 @@ static D3D12_CPU_DESCRIPTOR_HANDLE rhi_d3d12_shadow(const ImageView *view)
       ID3D12Device_CreateShaderResourceView(rhi_d3d12.d3d_device, img->d3d_shadow, &srv,
             v->d3d_shadow_srv);
    }
-   else if (!(v->d3d_kinds & 16))
-      return v->d3d_srv;
    return v->d3d_shadow_srv;
 }
 

@@ -30,8 +30,7 @@ Known gaps, to close before it is a default:
   fixed 65536 per frame context that logs and wraps; a program's tables
   now take only what it reads (about a tenth of before on the test
   content), so that is far off. Objects are still malloc'ed as the
-  renderer asks for them, and an attachment's feedback copy is made at
-  the first draw that reads it (check with `tools/allocwatch`);
+  renderer asks for them (check with `tools/allocwatch`);
 - a feedback draw reads a copy of the attachment: programmable blending
   without input attachments. The renderer tells the layer what the draw
   can cover (`commandbuffer_set_input_attachment_rect`) and only that is

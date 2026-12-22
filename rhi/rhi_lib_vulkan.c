@@ -4666,6 +4666,9 @@ static void commandbuffer_copy_buffer_whole(struct CommandBuffer *self,
     * attachment made before the draw: it is told what the draw can cover,
     * so that it copies no more than that. */
    static bool device_input_attachment_is_copy(void);
+   /* (and makes that copy's texture when told, at the renderer's start,
+    * which image draws will read) */
+   static void device_prepare_input_attachment(Device *self, const Image *image);
    static void commandbuffer_set_input_attachment_rect(struct CommandBuffer *self,
          const VkRect2D *rect);
    static bool fence_wait(Fence *fence);
@@ -7319,6 +7322,8 @@ static void renderer_init(Renderer *self,
    info.usage = SCALED_VRAM_USAGE;
    info.initial_layout = VK_IMAGE_LAYOUT_GENERAL;
    ih_move(&self->scaled_framebuffer, device_create_image(self->device, &info, NULL));
+   if (self->msaa <= 1 && ih_get(&self->scaled_framebuffer))
+      device_prepare_input_attachment(self->device, ih_get(&self->scaled_framebuffer));
    if (!ih_is_valid(&self->scaled_framebuffer))
       return;
    image_set_layout(ih_get(&self->scaled_framebuffer), Layout_General);
@@ -7341,6 +7346,8 @@ static void renderer_init(Renderer *self,
       info.levels = 1;
       info.samples = (VkSampleCountFlagBits)(self->msaa);
       ih_move(&self->scaled_framebuffer_msaa, device_create_image(self->device, &info, NULL));
+      if (ih_get(&self->scaled_framebuffer_msaa))
+         device_prepare_input_attachment(self->device, ih_get(&self->scaled_framebuffer_msaa));
       if (!ih_is_valid(&self->scaled_framebuffer_msaa))
          return;
       image_set_layout(ih_get(&self->scaled_framebuffer_msaa), Layout_General);
@@ -16875,6 +16882,10 @@ static bool fence_wait(Fence *fence)
 
    /* (Vulkan reads the attachment itself) */
    static bool device_input_attachment_is_copy(void) { return false; }
+   static void device_prepare_input_attachment(Device *self, const Image *image)
+   {
+      (void)self; (void)image;
+   }
    static void commandbuffer_set_input_attachment_rect(struct CommandBuffer *self,
          const VkRect2D *rect)
    {
