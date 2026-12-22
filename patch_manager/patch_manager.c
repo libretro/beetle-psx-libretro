@@ -772,6 +772,7 @@ static const patch_manager_write_t scus94163_real_writes[] = {
 #define BT_ROT_ROOT    JAL(BT_FPS_CODE + 0x48)
 #define BT_ROT_BONE    JAL(BT_FPS_CODE + 0x50)
 #define BT_POST_EMIT   BT_J(BT_FPS_CODE + 0x58)
+#define BT_EMIT        BT_J(BT_FPS_CODE + 0x60)
 
 /* The battle's pictures between its 3D frames (ff7/bt_build.c),
  * built at the frame's wait: the wait's VSync, the 3D build's stage, actor
@@ -796,8 +797,10 @@ static const patch_manager_write_t scus94163_battle_writes[] = {
    {0x800BB794u, BT_ROT_BONE, 0x0C00F087u}, {0x800C1430u, BT_ROT_BONE, 0x0C00F087u},
    {0x800BB10Cu, BT_ROT_BONE, 0x0C00F087u},
    /* the parts draw's return (jr $ra, move $v0,$a3 in its delay slot):
-    * where each call of an effect's ends its packets */
+    * where each call of an effect's ends its packets; and where it begins
+    * a model's faces (lui $at, 0x800D) */
    {0x800D32ACu, BT_POST_EMIT, 0x03E00008u},
+   {0x800D2AACu, BT_EMIT,      0x3C01800Du},
 };
 
 /* The minigames' pictures between ticks (ff7/mg_fps.S): in their
@@ -1024,6 +1027,7 @@ static const patch_manager_write_t scus94163_pal_battle_writes[] = {
    {0x800BB794u, BT_ROT_BONE, 0x0C00F03Au}, {0x800C1430u, BT_ROT_BONE, 0x0C00F03Au},
    {0x800BB10Cu, BT_ROT_BONE, 0x0C00F03Au},
    {0x800D32ACu, BT_POST_EMIT, 0x03E00008u},
+   {0x800D2AACu, BT_EMIT,      0x3C01800Du},
 };
 
 /* The world map on a PAL disc: WORLD.BIN is 12 bytes shorter before its
@@ -1113,6 +1117,7 @@ static const patch_manager_write_t slps00700_battle_writes[] = {
    {0x800BBF34u, BT_ROT_BONE, 0x0C00EFF3u}, {0x800C1BC8u, BT_ROT_BONE, 0x0C00EFF3u},
    {0x800BB8ACu, BT_ROT_BONE, 0x0C00EFF3u},
    {0x800D3688u, BT_POST_EMIT, 0x03E00008u},
+   {0x800D2E88u, BT_EMIT,      0x3C01800Du},
 };
 static const patch_manager_write_t slps00700_world_writes[] = {
    {0x800A1660u, WM_WAIT,    0x0C00F323u},
@@ -1227,6 +1232,7 @@ static const patch_manager_write_t slps01057_battle_writes[] = {
    {0x800BB794u, BT_ROT_BONE, 0x0C00F015u}, {0x800C1430u, BT_ROT_BONE, 0x0C00F015u},
    {0x800BB10Cu, BT_ROT_BONE, 0x0C00F015u},
    {0x800D32ACu, BT_POST_EMIT, 0x03E00008u},
+   {0x800D2AACu, BT_EMIT,      0x3C01800Du},
 };
 static const patch_manager_write_t slps01057_world_writes[] = {
    {0x800A1664u, WM_WAIT,    0x0C00F345u},

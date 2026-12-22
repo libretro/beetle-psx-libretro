@@ -264,7 +264,10 @@ holds a patch in patch memory to that. The core's side is in 9.1.
 | 0x80860000..0x8086BDFF | minigames | mg_code (limit 0x8086BE00) |
 | 0x8086BE00..0x8086BEFF | minigames | mg_regs; mg_game_sp 0x8086BF00, mg_call_fn/sp/ra 0x8086BF04/08/0C |
 | 0x8086C000.. | minigames | the running module's state: mg_gb, mg_ch, mg_sb, mg_cd all at 0x8086C000 (a module at a time; each has its own magic word); limit 0x8087E000 for the G-bike's |
-| 0x80880000.. | battle | code (limit 0x80887E00); bt_regs 0x80887E00, bt_regs2 0x80887F00 (34 words each); state bt at 0x80888000; stack top 0x808FF000 |
+| 0x80880000.. | battle | code (limit 0x80888E00); bt_regs 0x80888E00, bt_regs2 0x80888F00 (34 words each); state bt at 0x80889000; stack top 0x808FF000 |
+| 0x80810100..0x8081FFFF, 0x8086C040..0x8087BF3F, 0x80850040..0x8085803F | battle, while it runs | two frames' model faces (`bt_face_at`, 16 bytes each, 5104 a frame): the work areas of the field, the minigames and the world map, whose magic words (0x80810024, 0x8086C000, 0x80850000) are put to 0 every frame, so that each begins anew |
+| 0x80858040..0x8085C133 | battle, while it runs | frame k-1's struct where its list is still to be drawn (`BT_BEFORE`) |
+| 0x8085C140..0x8085FFFF | battle, while it runs | faces only frame k-1 shows (`BT_GONE`) |
 | 0x808FF000..0x808FFFFF | loading | state `ff_xram` (16 words; ff_xram[0] is the patch's own setting, written by the core every picture, and the four from ff_xram[4] are a request to the core for a stretch of the disc) then code (limit 0x80900000, asserted by the linker script) |
 
 - The ranges are claimed in coordination: field 0x80800000..0x8083FFFF;
@@ -464,7 +467,7 @@ Hz). The game sees 59.826 vertical blanks a second whatever the setting.
 | ff_build.c | the field builder (in-betweens), C89 |
 | ff_fps.ld | field link script: state 0x80800000, code 0x80800040 (assert < 0x80808000), fb_regs 0x8080F000, fb 0x80810000, stacks 0x80830000 and 0x80838000 (tops) |
 | ff_fps_code.h | generated: FF_FPS_STATE, FF_FPS_STATE_WORDS (16), FF_FPS_CODE, the word array |
-| bt_fps.S, bt_build.c, bt_fps.ld, bt_fps_code.h | the battle's stubs, builder, link script (code 0x80880000, limit 0x80887E00; state 0x80888000; stack top 0x808FF000) and generated block (BT_FPS_CODE, BT_FPS_STATE) |
+| bt_fps.S, bt_build.c, bt_fps.ld, bt_fps_code.h | the battle's stubs, builder, link script (code 0x80880000, limit 0x80888E00; state 0x80889000; stack top 0x808FF000) and generated block (BT_FPS_CODE, BT_FPS_STATE) |
 | mg_fps.S, mg_gbike.c, mg_choco.c, mg_snow.c, mg_condor.c, mg_jet.c, mg_sub.c, mg.ld, mg_code.h | the six minigames' stubs and builders, one shared link script (code 0x80860000, limit 0x80868000, state 0x8086C000 for each module) and generated block (MG_CODE, MG_GB_STATE, MG_CH_STATE, MG_SB_STATE, MG_CD_STATE, MG_JT_STATE, MG_SM_STATE) |
 | wm_fps.S, wm_build.c, wm.ld, wm_code.h | the world map's (code 0x80840000, limit 0x8084C000; state 0x80850000) |
 | ff_between.h | what every builder of pictures between shares: the present a flip is seen from, the presents after it, the words taken whole (tools/patch_manager/ff_between_test.c) |
@@ -1391,7 +1394,7 @@ what the display shows wherever no picture is scheduled.
 
 ## 6. Battle group
 
-Commit d90298e4. 17 site words in `scus94163_battle_writes`:
+Commit d90298e4. 18 site words in `scus94163_battle_writes`:
 
 | Site | Original | Role | Entry (BT_FPS_CODE +) |
 |------|----------|------|-----------------------|
@@ -1402,6 +1405,7 @@ Commit d90298e4. 17 site words in `scus94163_battle_writes`:
 | 0x800BA114, 0x800BACE4, 0x800BB2A0 | 0x03E00008 (jr $ra) made j | posts of stage, actor, shadow | 0x30, 0x38, 0x40 |
 | 0x800BA758 (root), 0x800BA7E4, 0x800BABE0, 0x800BAC30, 0x800BB794, 0x800C1430 (root rotations), 0x800BB10C (bones) | 0x0C00F087 (jal RotMatrix 0x8003c21c) | record the rotation words | 0x48 (root), 0x50 (bone) |
 | 0x800D32AC | 0x03E00008 | post_emit, the parts draw's return | 0x58 |
+| 0x800D2AAC (Japanese 0x800D2E88) | 0x3C01800D | bt_entry_emit, the parts draw where its faces begin | 0x60 |
 
 ### 6.1 Design
 
@@ -1414,9 +1418,27 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
   recorded draws again at their own `sp` into the other struct's tables,
   splice the new packets into k's entries, and present into the slot at
   flip + j.
-- Effects (the parts draws) are paired between frames by creation order and
-  signature per parts call, and lerped; a pair that moves more than 96 px
-  is a cut. The other packets of a frame (no recorded draw's: effects,
+- Effects' models (the parts draws) are put between face by face. As the
+  draw returns the GTE still has its matrix, so every face of the model,
+  shown or not, is turned again and kept with the packet it became
+  (`bt_faces`; if the packets are not those of that walk, the call counts as
+  not known). In between, a face goes from where it was in frame k-1 to
+  where it is in frame k; one that only frame k-1 shows is drawn from a copy
+  of its packet while it still faces the front, one that only frame k shows
+  from when it does (`bt_lerp_models`). The most a frame has had is 4780
+  faces (a summon), of 5104 there is room for.
+- What no model is known for (sparks, strips, rings, numbers) is made in the
+  same order every frame, but for pieces that begin and end. So each frame's
+  are taken by address, and where the two frames' lists are not in step they
+  are aligned the cheapest way: a pair costs how unlike its two are, a piece
+  that begins or ends a fixed price (`bt_align`). The chain's order is their
+  depth's, another every frame. A pair that moves more than 96 px in any
+  corner is a cut, all of the shape. Two things are the frame's own in every
+  picture: a sheet (pieces with edges in common) more than a quarter of which
+  is new or whose partners have no edge in common (`bt_sheets`), and a kind
+  of which there are many more or fewer than before (`bt_kinds_new`: a second
+  tunnel begun in the first). The packets of a parts call whose faces are not
+  known are paired call by call, and lerped. The other packets of a frame (no recorded draw's: effects,
   numbers, cursors) are found in its own tables at its build, once linked,
   and kept in its record (`ol`, `oo`); the next frame pairs its own with
   those. By the next build the game has cleared that frame's tables, so
@@ -1517,13 +1539,34 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
   new one 1, and a flash of one frame was hardly seen.
 - The game's count of frames (B_COUNTER) goes from 255 to 0: frames follow
   each other modulo 256, or every 17 seconds one has no pictures between.
+- A pose has two ways to be written: RotMatrix (0x8003c21c) turns by y, x
+  and z, so x, y, z is also half a turn less x, y and half a turn, z and half
+  a turn. An animation goes from one to the other between two frames, and put
+  between number by number the figure turned right round in one frame (seen
+  as one stands again after a summon). Frame k-1's angles are taken the way
+  nearer to frame k's (`bt_turn`).
+- The callback draws frame k-1's list the field after the flip. A frame with
+  little to do reaches its wait before that, the GPU idle and the list yet to
+  come; what the list draws off screen for frame k to use as a texture (the
+  enemies a summon cuts in two) is not there. The callback's first word is
+  the struct it drew last: where that is not the last one flipped and the
+  list draws off screen, every picture draws it first (`bt_before`).
+- Limit: such a short frame's upload also reaches VRAM before the callback
+  draws the frame before it. At one cut of that summon a frame has the floor's
+  grey palette and is never seen so on the console, the next frame's palette
+  being in by then; its own picture, made before there is a next, shows it for
+  one frame.
+- The callback's word for not clearing the screen (FA_B_NOCLEAR) was one word
+  off on the Japanese disc: pictures of some summons had the last one left
+  behind them. All the battle's data addresses of the three other releases
+  have been compared since with the code that reads them.
 - Open: where the marker over the one whose turn it is comes on, the
   pictures between can have it before the frame's own does (seen on the PAL
   disc: it is gone for one picture).
 
 ### 6.3 Results and limits
 
-- 17 sites at the 15 Hz of the 3D: 3D 15 Hz, camera 30, menu 60, so the
+- 18 sites at the 15 Hz of the 3D: 3D 15 Hz, camera 30, menu 60, so the
   in-betweens are of the 3D frame (4 fields) at 59.83 and 120 (verified in
   the states tried).
 - Battle CD-load transient: libcd words differ for a few frames on some
@@ -1990,6 +2033,16 @@ pictures between where the count of frames begins again. And no part of the pict
 blocks of 16 by 16 nearer the picture two before than the one between are
 counted against the game's own (the lane `ff7back`). A pattern that moves
 half its spacing a picture counts too: the motorcycle's road at 60.
+
+The lane `ff7spells` casts big magic and summons in the first fight, every
+spell in hand, and measures each picture against the ones eight before and
+after: pixels brighter than in both, sharp edges more than either has, and
+how far all of it goes from picture to picture in eight. Its limits are the
+four releases' own figures with some room. Seen to fail with each of these
+off: the models' faces, the alignment, the sheets, the kinds, the list before,
+the two ways to write a pose, and with the Japanese address as it was. All 54
+spells and 16 summons of the American disc were gone through by the same
+measures and by eye at each one's worst pictures (software renderer), at 120.
 
 ### 10.5 Negative controls
 

@@ -38,6 +38,7 @@
  * (tools/build/probe.py); FB_CHECK has the core's (e) compare VRAM before
  * and after every picture (fb.check); FB_EMPTY=4 is the section alone with one read of
  * root counter 1 (a core issue, ff7/FINDINGS.md). */
+#include <stddef.h>
 #include "ff_addr.h"
 #include "ff_between.h"
 
@@ -206,6 +207,10 @@ struct ff_build
    struct fb_set set[2];
    u32 half[FB_HALF]; /* a model's own bones, while they are put half way */
 };
+/* A battle puts its models' faces here and 0 into the magic
+ * (bt_build.c, BT_MARK_FIELD) */
+typedef char fb_magic_at[
+   offsetof(struct ff_build, magic) == 0x24u ? 1 : -1];
 
 
 /* ---- the picture slots: the core's (e), PATCH_MANAGER_PICTURE_PORT

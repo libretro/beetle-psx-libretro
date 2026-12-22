@@ -73,6 +73,12 @@ bt_entry_rot_bone:
 bt_entry_post_emit:
 	j	bt_post4
 	nop
+/* in it, where a model's faces begin, its registers set up (0x800D2AAC,
+ * lui $at, the ori after it in the jump's delay slot) */
+	.globl bt_entry_emit
+bt_entry_emit:
+	j	bt_emit0
+	nop
 
 	.text
 #define VSYNC    FA_VSYNC
@@ -177,6 +183,19 @@ PRE(2, FA_B_FN_ACTOR)
 PRE(3, FA_B_FN_SHADOW)
 PRE(4, FA_B_FN_SHADOW)
 POST(4)
+
+/* Where the parts draw begins a model's faces: bt_emit(), then the
+ * address the site's two words put into $at */
+bt_emit0:
+	KEEP_GP
+	lui	$sp, %hi(bt_stack)
+	addiu	$sp, $sp, %lo(bt_stack)
+	jal	bt_emit
+	nop
+	PUT_GP
+	lui	$at, (FA_B_EMIT_SKIP >> 16)
+	j	FA_B_EMIT_RET
+	ori	$at, $at, (FA_B_EMIT_SKIP & 0xffff)
 
 PRE(5, FA_ROTMATRIX)
 PRE(6, FA_ROTMATRIX)

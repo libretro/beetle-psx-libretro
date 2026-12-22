@@ -110,6 +110,8 @@
 #define FA_F_PASS        0x800a58f8
 #define FA_B_FN_STAGE    0x800b9568
 #define FA_B_FN_ACTOR    0x800ba598
+#define FA_B_EMIT_RET    0x800d2ab4
+#define FA_B_EMIT_SKIP   0x800d2cd0
 #define FA_B_LOOK        0x80151ce0
 #define FA_B_PARTS       0x800f8574
 #define FA_B_SHAKES      0x80163f40
@@ -162,7 +164,7 @@
 #define FA_B_IDX         0x800f8400
 #define FA_B_COUNTER     0x80151788
 #define FA_B_LEN         0x800f1ee4
-#define FA_B_NOCLEAR     0x8016211c
+#define FA_B_NOCLEAR     0x80162120
 #define FA_B_POOLP       0x80163cf0
 #define FA_B_CAM         0x800fa6d4
 #define FA_B_S0          0x800fb088
@@ -220,6 +222,8 @@
 #define FA_F_PASS        0x800a6508
 #define FA_B_FN_STAGE    0x800b9d08
 #define FA_B_FN_ACTOR    0x800bad38
+#define FA_B_EMIT_RET    0x800d2e90
+#define FA_B_EMIT_SKIP   0x800d30ac
 #define FA_B_LOOK        0x80151964
 #define FA_B_PARTS       0x800f8210
 #define FA_B_SHAKES      0x80163bc0
@@ -363,6 +367,10 @@
 #define FA_F_PASS        FF_PICK(0x800a65a4, 0x800a65a4)
 #define FA_B_FN_STAGE    FF_PICK(0x800b9568, 0x800b9568)
 #define FA_B_FN_ACTOR    FF_PICK(0x800ba598, 0x800ba598)
+/* the parts draw: past the two words that put into $at where a face that
+ * is not drawn goes on, and that place */
+#define FA_B_EMIT_RET    0x800d2ab4
+#define FA_B_EMIT_SKIP   0x800d2cd0
 #define FA_B_LOOK        FF_PICK(0x801518e4, 0x801518f8)
 #define FA_B_PARTS       FF_PICK(0x800f8178, 0x800f818c)
 #define FA_B_SHAKES      FF_PICK(0x80163b44, 0x80163b58)

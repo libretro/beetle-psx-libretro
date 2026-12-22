@@ -2751,7 +2751,7 @@ static void pic_back_add(const uint8_t *d, unsigned w, unsigned h, size_t p)
 #define PIC_NEAR    8u
 #define PIC_GLARE_H 155u
 static int pic_glare_on;
-static unsigned pic_glare_n, pic_glare_most, pic_glare_seen;
+static unsigned pic_glare_n, pic_glare_most, pic_glare_seen, pic_glare_over;
 
 static void pic_glare_add(const uint8_t *d, unsigned w, unsigned h, size_t p)
 {
@@ -2788,8 +2788,61 @@ static void pic_glare_add(const uint8_t *d, unsigned w, unsigned h, size_t p)
    if (moved > PIC_GLARE_H * PIC_BACK_W / 2)
       return;
    pic_glare_seen++;
+   if (n > 2500)
+      pic_glare_over++;
    if (n > pic_glare_most)
       pic_glare_most = n;
+}
+
+/* The sharp edges a picture has more than either of the ones PIC_NEAR
+ * before and after it (what is torn has many), and how far all of it goes
+ * from picture to picture in PIC_NEAR of them, in thousands: what turns
+ * right round goes far and ends near */
+static unsigned pic_edge_on, pic_edge_n, pic_edge_most, pic_edge_over,
+                pic_way_most;
+
+static void pic_edge_add(const uint8_t *d, unsigned w, unsigned h, size_t p)
+{
+   static uint16_t was[PIC_GLARE_H][PIC_BACK_W];
+   static unsigned edges[PIC_NEAR * 2 + 1], ways[PIC_NEAR];
+   const unsigned size = PIC_NEAR * 2 + 1;
+   unsigned x, y, e = 0, way = 0;
+   for (y = 0; y < PIC_GLARE_H; y++)
+   {
+      unsigned left = 0;
+      for (x = 0; x < PIC_BACK_W; x++)
+      {
+         uint32_t v = 0;
+         unsigned l;
+         if (y < h && x < w)
+            memcpy(&v, d + y * p + x * 4, 4);
+         l = (v & 0xFF) + ((v >> 8) & 0xFF) + ((v >> 16) & 0xFF);
+         if (x && (l > left ? l - left : left - l) > 50)
+            e++;
+         way += l > was[y][x] ? l - was[y][x] : was[y][x] - l;
+         was[y][x] = (uint16_t)l;
+         left      = l;
+      }
+   }
+   edges[pic_edge_n % size]    = e;
+   ways[pic_edge_n % PIC_NEAR] = way / 1000;
+   pic_edge_n++;
+   if (pic_edge_n < size)
+      return;
+   {
+      unsigned a = edges[pic_edge_n % size],
+               m = edges[(pic_edge_n + PIC_NEAR) % size];
+      if (a > e)
+         e = a;
+      if (m > e && m - e > 400)
+         pic_edge_over++;
+      if (m > e && m - e > pic_edge_most)
+         pic_edge_most = m - e;
+   }
+   for (x = way = 0; x < PIC_NEAR; x++)
+      way += ways[x];
+   if (way > pic_way_most)
+      pic_way_most = way;
 }
 
 static void RETRO_CALLCONV host_video(const void *d, unsigned w, unsigned h,
@@ -2797,6 +2850,8 @@ static void RETRO_CALLCONV host_video(const void *d, unsigned w, unsigned h,
 {
    if (pic_glare_on && d && w && h)
       pic_glare_add((const uint8_t *)d, w, h, p);
+   if (pic_edge_on && d && w && h)
+      pic_edge_add((const uint8_t *)d, w, h, p);
    if (pic_back_on && d && w && h)
       pic_back_add((const uint8_t *)d, w, h, p);
    video_height = h;
@@ -7891,7 +7946,7 @@ static void ff7_fights(struct core *c, uint8_t *ram, const uint8_t *field,
       pic_glare_most = pic_glare_seen = 0;
       ff7_run(c, 700);
       pic_glare_on   = 0;
-      if (!ff7_put_fraction(at, size, 0x42544235u, 5)
+      if (!ff7_put_fraction(at, size, 0x42544236u, 5)
             || !c->unserialize(at, size))
       {
          check(0, "the builder's state is in the savestate");
@@ -8005,7 +8060,7 @@ static int ff7_cast_mode(const char *core_path, const char *cue,
             "there are pictures between where the count of frames begins"
             " again");
    }
-   if (at && ff7_put_fraction(at, size, 0x42544235u, 5)
+   if (at && ff7_put_fraction(at, size, 0x42544236u, 5)
          && c.unserialize(at, size))
    {
       ff7_run(&c, 16);
@@ -8029,6 +8084,152 @@ static int ff7_cast_mode(const char *core_path, const char *cue,
    if (field && at)
       ff7_fights(&c, ram, field, at, size);
    free(field);
+   free(at);
+   unload(&c);
+   extra_key = extra_value = NULL;
+   opt_key   = NULL;
+   opt_value = NULL;
+   return failures != 0;
+}
+
+/* n presents of the fight saved at, a spell cast: so many rows down in the
+ * command menu, then rows down and columns across in its list */
+static void ff7_cast_one(struct core *c, const uint8_t *at, size_t size,
+      unsigned menu, unsigned down, unsigned across, unsigned n)
+{
+   unsigned char key[32];
+   unsigned i, keys = 0;
+   if (!c->unserialize(at, size))
+      return;
+   ff7_run(c, 40);
+   while (menu--)
+      key[keys++] = 5;
+   key[keys++] = FF7_A;
+   while (down--)
+      key[keys++] = 5;
+   while (across--)
+      key[keys++] = 7;
+   key[keys++] = FF7_A;
+   key[keys++] = FF7_A;
+   for (i = 0; i < keys; i++)
+   {
+      ff7_tap(c, key[i], 12);
+      ff7_run(c, 16);
+   }
+   pic_glare_on   = pic_edge_on = 1;
+   pic_glare_n    = pic_edge_n  = 0;
+   pic_glare_most = pic_glare_seen = pic_glare_over = 0;
+   pic_edge_most  = pic_edge_over  = pic_way_most   = 0;
+   ff7_run(c, n);
+   pic_glare_on   = pic_edge_on = 0;
+   if (getenv("PM_VERBOSE"))
+      printf("  %u presents: %u pictures with light of their own (%u), %u"
+            " with edges of their own (%u), %u the way\n", n, pic_glare_over,
+            pic_glare_most, pic_edge_over, pic_edge_most, pic_way_most);
+}
+
+/* Final Fantasy VII's big magic and summons, ff7spells <core> <cue>
+ * [release] as ff7cast: a fight with every spell in hand and the pictures
+ * between at 120. What they are made of is put between piece by piece, or
+ * they come apart in every picture between: a column's faces, whichever
+ * of them show; rows of strips and sparks of which some begin or end; a
+ * picture made off screen in a frame whose list the console has yet to
+ * draw; a figure whose angles are written the other way from one frame to
+ * the next */
+static int ff7_spells_mode(const char *core_path, const char *cue,
+      const char *release)
+{
+   core_handle_t h = CORE_OPEN(core_path);
+   struct core c;
+   uint8_t *ram, *at;
+   size_t size;
+   uint32_t m;
+   unsigned i;
+
+   for (i = 0; i < sizeof(ff7_releases) / sizeof(ff7_releases[0]); i++)
+      if (!strcmp(ff7_releases[i].name, release))
+         ff7_at = &ff7_releases[i];
+   if (!h || !core_syms(h, &c))
+   {
+      printf("FAIL: cannot open %s\n", core_path);
+      return 1;
+   }
+   extra_key   = OPT_CPU_DYNAREC;
+   extra_value = "execute";
+   opt_key     = OPT_FF7_FPS;
+   opt_value   = NULL;
+   if (!load(&c, cue))
+      return 1;
+   ram = (uint8_t *)c.get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   if (!ram)
+   {
+      printf("FAIL: no RAM\n");
+      unload(&c);
+      return 1;
+   }
+   m = ff7_at->module;
+   ff7_to_field(&c, ram);
+   /* one in the party, his hits and magic points, and the two materia
+    * that hold every spell and every summon */
+   wr32(ram, m + 0x67Cu, 0xFFFFFF00u);
+   wr32(ram, m + 0x204u, 0x270F270Fu);
+   wr32(ram, m + 0x208u, 0x03E703E7u);
+   wr32(ram, m + 0x210u, 0x03E7270Fu);
+   wr32(ram, m + 0x218u, 0xFFFFFF49u);
+   wr32(ram, m + 0x21Cu, 0xFFFFFF5Au);
+   for (i = 0; i < 200 && rd32(ram, m) != 2; i++)
+   {
+      if (rd32(ram, m) == 1)
+         wr32(ram, ff7_at->request, 0x012C0200u);
+      ff7_run(&c, 60);
+   }
+   check(rd32(ram, m) == 2, "the field's request starts the fight");
+   ff7_run(&c, 900);
+   opt_value   = "120";
+   opt_updated = true;
+   ff7_run(&c, 60);
+   size = c.serialize_size();
+   at   = (uint8_t *)malloc(size ? size : 1);
+   check(at && c.serialize(at, size), "a state in the fight");
+   if (at)
+   {
+      /* a column of light round the one who casts it */
+      ff7_cast_one(&c, at, size, 1, 14, 1, 1300);
+      check(pic_glare_seen > 300 && pic_glare_over <= 20,
+            "what is drawn of many pieces is whole between");
+      /* solid things that turn, faces coming and going */
+      ff7_cast_one(&c, at, size, 1, 11, 0, 680);
+      check(pic_glare_seen > 100 && pic_glare_most < 7500,
+            "a solid's faces between are the ones it shows");
+      /* rows of strips, from another number of them */
+      ff7_cast_one(&c, at, size, 1, 17, 2, 1300);
+      check(pic_edge_n > 1200 && pic_way_most < 20000,
+            "a sheet of other pieces is the frame's");
+      /* the last summon: tunnels, of rings that begin and end */
+      ff7_cast_one(&c, at, size, 2, 15, 0, 3170);
+      check(pic_edge_over < 110,
+            "the pieces that begin and end between leave the rest in place");
+      check(pic_edge_most < 3700,
+            "a sheet some of whose pieces are new is not put between");
+      check(pic_glare_most < 10000,
+            "a second one of the same thing is not taken for the first");
+      check(pic_glare_over < 700,
+            "a picture between begins as clear as the frame does");
+      /* the sixth: a picture of the enemies made off screen, then cut */
+      ff7_cast_one(&c, at, size, 2, 5, 0, 3200);
+      check(pic_edge_most < 6000,
+            "a picture between has what the list before it draws off"
+            " screen");
+      pic_edge_on  = 1;
+      pic_edge_n   = 0;
+      pic_way_most = 0;
+      ff7_run(&c, 100);
+      pic_edge_on  = 0;
+      if (getenv("PM_VERBOSE"))
+         printf("  %u the way as the figure stands again\n", pic_way_most);
+      check(pic_way_most > 1000 && pic_way_most < 7200,
+            "a figure between turns the short way");
+   }
    free(at);
    unload(&c);
    extra_key = extra_value = NULL;
@@ -9555,6 +9756,8 @@ int main(int argc, char **argv)
       r = ff7_redraw_mode(argv[2], argv[3], argc == 5 ? argv[4] : "us");
    else if ((argc == 4 || argc == 5) && !strcmp(argv[1], "ff7cast"))
       r = ff7_cast_mode(argv[2], argv[3], argc == 5 ? argv[4] : "us");
+   else if ((argc == 4 || argc == 5) && !strcmp(argv[1], "ff7spells"))
+      r = ff7_spells_mode(argv[2], argv[3], argc == 5 ? argv[4] : "us");
    else if (argc == 4 && !strcmp(argv[1], "ff7early"))
       r = ff7_early_mode(argv[2], argv[3]);
    else if (argc >= 3 && !strcmp(argv[1], "picture-files"))
@@ -9576,6 +9779,7 @@ int main(int argc, char **argv)
             " | ff7early <core> <cue> | ff7back <core> <cue>"
             " | ff7redraw <core> <cue> [us|pal|int|jp]"
             " | ff7cast <core> <cue> [us|pal|int|jp]"
+            " | ff7spells <core> <cue> [us|pal|int|jp]"
             " | picture-files <blank:what:lead:picture>...\n");
       return 2;
    }

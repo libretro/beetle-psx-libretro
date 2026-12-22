@@ -7,7 +7,7 @@ ENTRIES = ("bt_entry_wait", "bt_entry_stage", "bt_entry_actor_p",
            "bt_entry_actor_e", "bt_entry_shadow_p", "bt_entry_shadow_e",
            "bt_entry_post_stage", "bt_entry_post_actor", "bt_entry_post_shadow",
            "bt_entry_rot_root", "bt_entry_rot_bone",
-           "bt_entry_post_emit")
+           "bt_entry_post_emit", "bt_entry_emit")
 
 code = open(sys.argv[1], "rb").read()
 syms = {}
