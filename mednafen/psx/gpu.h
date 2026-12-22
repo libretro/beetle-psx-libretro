@@ -425,6 +425,14 @@ uint16_t *GPU_get_vram(void);
  * it: see gpu.c. */
 void GPU_WatchRows(bool on);
 bool GPU_TakeWrittenRows(uint8_t rows[512]);
+bool GPU_TransferRows(unsigned *y, unsigned *height);
+/* The same renderer is shown every command that writes VRAM, before it
+ * runs, on the emulation thread: @cc the command, @cb its words; @cont
+ * for a quad's second triangle or a further vertex of a polyline, whose
+ * words have no command word before them. @cc 0, with no words, says a
+ * state was loaded and VRAM is all another. A NULL watch ends it. */
+typedef void (*gpu_command_watch_t)(const PS_GPU *g, uint32_t cc, bool cont, const uint32_t *cb);
+void GPU_WatchCommands(gpu_command_watch_t watch);
 bool GPU_vram_upload_pending(void);
 void     GPU_RestoreStateP1(bool load, bool sizing);
 void     GPU_RestoreStateP2(bool load);

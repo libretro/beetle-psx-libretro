@@ -28,10 +28,18 @@ static const DWORD rhi_d3d9_code_ps_color[8] = {
 static const DWORD rhi_d3d9_code_ps_fill[5] = {
    0xffff0300ul, 0x02000001ul, 0x800f0800ul, 0xa0e40000ul, 0x0000fffful
 };
-static const DWORD rhi_d3d9_code_ps_vram[15] = {
-   0xffff0300ul, 0x0200001ful, 0x80000005ul, 0x90030000ul, 0x0200001ful, 0x90000000ul,
-   0xa00f0800ul, 0x03000042ul, 0x800f0000ul, 0x90e40000ul, 0xa0e40800ul, 0x02000001ul,
-   0x800f0800ul, 0x80c60000ul, 0x0000fffful
+static const DWORD rhi_d3d9_code_ps_vram[62] = {
+   0xffff0300ul, 0x0200001ful, 0x80000005ul, 0x90030000ul, 0x05000051ul, 0xa00f0001ul,
+   0x41f80000ul, 0x3f000000ul, 0x3e800000ul, 0x41000000ul, 0x05000051ul, 0xa00f0002ul,
+   0x3b808081ul, 0x00000000ul, 0x00000000ul, 0x00000000ul, 0x0200001ful, 0x90000000ul,
+   0xa00f0800ul, 0x03000042ul, 0x800f0000ul, 0x90e40000ul, 0xa0e40800ul, 0x04000004ul,
+   0x80070001ul, 0x80c60000ul, 0xa0000001ul, 0xa0550001ul, 0x02000013ul, 0x80070002ul,
+   0x80e40001ul, 0x03000003ul, 0x80070001ul, 0x80e40001ul, 0x80e40002ul, 0x03000005ul,
+   0x80070002ul, 0x80e40001ul, 0xa0aa0001ul, 0x02000013ul, 0x80070003ul, 0x80e40002ul,
+   0x03000003ul, 0x80070002ul, 0x80e40002ul, 0x80e40003ul, 0x04000004ul, 0x80070001ul,
+   0x80e40001ul, 0xa0ff0001ul, 0x80e40002ul, 0x03000005ul, 0x80070001ul, 0x80e40001ul,
+   0xa0000002ul, 0x02000001ul, 0x80080001ul, 0x80ff0000ul, 0x02000001ul, 0x800f0800ul,
+   0x80e40001ul, 0x0000fffful
 };
 static const DWORD rhi_d3d9_code_ps_scan24[207] = {
    0xffff0300ul, 0x0200001ful, 0x80000005ul, 0x90030000ul, 0x05000051ul, 0xa00f0002ul,
@@ -70,14 +78,27 @@ static const DWORD rhi_d3d9_code_ps_scan24[207] = {
    0x80e40008ul, 0xa0000005ul, 0x02000001ul, 0x80080008ul, 0xa0550004ul, 0x02000001ul,
    0x800f0800ul, 0x80e40008ul, 0x0000fffful
 };
+static const DWORD rhi_d3d9_code_ps_draw[55] = {
+   0xffff0300ul, 0x0200001ful, 0x8000000aul, 0x900f0000ul, 0x05000051ul, 0xa00f0001ul,
+   0x41ff0000ul, 0x3c800000ul, 0x3e800000ul, 0x41000000ul, 0x05000051ul, 0xa00f0002ul,
+   0x3b808081ul, 0x00000000ul, 0x00000000ul, 0x00000000ul, 0x04000004ul, 0x80070001ul,
+   0x90e40000ul, 0xa0000001ul, 0xa0550001ul, 0x02000013ul, 0x80070002ul, 0x80e40001ul,
+   0x03000003ul, 0x80070001ul, 0x80e40001ul, 0x80e40002ul, 0x03000005ul, 0x80070002ul,
+   0x80e40001ul, 0xa0aa0001ul, 0x02000013ul, 0x80070003ul, 0x80e40002ul, 0x03000003ul,
+   0x80070002ul, 0x80e40002ul, 0x80e40003ul, 0x04000004ul, 0x80070001ul, 0x80e40001ul,
+   0xa0ff0001ul, 0x80e40002ul, 0x03000005ul, 0x80070001ul, 0x80e40001ul, 0xa0000002ul,
+   0x02000001ul, 0x80080001ul, 0xa0ff0000ul, 0x02000001ul, 0x800f0800ul, 0x80e40001ul,
+   0x0000fffful
+};
 #ifdef RHI_D3D9_SHADER_LIST
-static const struct { const char *name; const DWORD *code; unsigned words; } rhi_d3d9_shaders[7] = {
+static const struct { const char *name; const DWORD *code; unsigned words; } rhi_d3d9_shaders[8] = {
    { "vs_rect", rhi_d3d9_code_vs_rect, sizeof(rhi_d3d9_code_vs_rect) / sizeof(DWORD) },
    { "vs_color", rhi_d3d9_code_vs_color, sizeof(rhi_d3d9_code_vs_color) / sizeof(DWORD) },
    { "ps_copy", rhi_d3d9_code_ps_copy, sizeof(rhi_d3d9_code_ps_copy) / sizeof(DWORD) },
    { "ps_color", rhi_d3d9_code_ps_color, sizeof(rhi_d3d9_code_ps_color) / sizeof(DWORD) },
    { "ps_fill", rhi_d3d9_code_ps_fill, sizeof(rhi_d3d9_code_ps_fill) / sizeof(DWORD) },
    { "ps_vram", rhi_d3d9_code_ps_vram, sizeof(rhi_d3d9_code_ps_vram) / sizeof(DWORD) },
-   { "ps_scan24", rhi_d3d9_code_ps_scan24, sizeof(rhi_d3d9_code_ps_scan24) / sizeof(DWORD) }
+   { "ps_scan24", rhi_d3d9_code_ps_scan24, sizeof(rhi_d3d9_code_ps_scan24) / sizeof(DWORD) },
+   { "ps_draw", rhi_d3d9_code_ps_draw, sizeof(rhi_d3d9_code_ps_draw) / sizeof(DWORD) }
 };
 #endif

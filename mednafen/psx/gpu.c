@@ -656,6 +656,7 @@ static void sw_vram_mismatch(const char *what, size_t page)
  * The rows are noted where the snapshots' are, as each command is decoded
  * on the emulation thread. */
 static bool    gpu_rows_watched;
+static gpu_command_watch_t gpu_command_watch;
 static uint8_t gpu_rows_written[512];
 static bool    gpu_rows_any;
 /* A CPU to VRAM transfer whose words are still coming in, or came in
@@ -706,6 +707,8 @@ static void sw_vram_note(const PS_GPU *g, uint32_t cc, bool cont,
       const uint32_t *cb)
 {
    unsigned h;
+   if (gpu_command_watch && (cont || (cc >= 0x20 && cc <= 0xBF) || cc == 0x02))
+      gpu_command_watch(g, cc, cont, cb);
    if (cont || (cc >= 0x20 && cc <= 0x7F))
       sw_vram_draw_dirty = true;
    else if (cc == 0x02)
@@ -1457,7 +1460,7 @@ static void SoftResetRaster(PS_GPU *g) __attribute__((noinline));
 static void SoftResetRaster(PS_GPU *g)
 {
    /* Rows drawn so far count against the clip being reset. */
-   if (sw_vram_tables && GPU_ON_EMU_THREAD(g))
+   if ((sw_vram_tables || gpu_rows_watched) && GPU_ON_EMU_THREAD(g))
       sw_vram_mark_draw(g);
    InvalidateCache(g);
    g->InCmd = INCMD_NONE;
@@ -4497,6 +4500,12 @@ static void gpu_restore_state_p3(bool upload_all, bool restore_vram)
       /* (a loaded state's VRAM is all new to a renderer that copies it) */
       memset(gpu_rows_written, 1, sizeof(gpu_rows_written));
       gpu_rows_any = true;
+      /* (and one made half way through a transfer goes on with it) */
+      gpu_rows_transfer   = GPU.InCmd == INCMD_FBWRITE;
+      gpu_rows_transfer_y = GPU.FBRW_Y & 511;
+      gpu_rows_transfer_h = GPU.FBRW_H ? GPU.FBRW_H : 512;
+      if (gpu_command_watch)
+         gpu_command_watch(&GPU, 0, false, NULL);
    }
    if (restore_vram)
    {
@@ -4989,6 +4998,11 @@ bool GPU_vram_upload_pending(void)
    return GPU.InCmd == INCMD_FBWRITE;
 }
 
+void GPU_WatchCommands(gpu_command_watch_t watch)
+{
+   gpu_command_watch = watch;
+}
+
 void GPU_WatchRows(bool on)
 {
    gpu_rows_watched = on;
@@ -5014,6 +5028,17 @@ bool GPU_TakeWrittenRows(uint8_t rows[512])
    memcpy(rows, gpu_rows_written, sizeof(gpu_rows_written));
    memset(gpu_rows_written, 0, sizeof(gpu_rows_written));
    gpu_rows_any = false;
+   return true;
+}
+
+/* After a take: the rows of a CPU to VRAM transfer that goes on, whose
+ * words come before any other command. */
+bool GPU_TransferRows(unsigned *y, unsigned *height)
+{
+   if (!gpu_rows_transfer)
+      return false;
+   *y      = gpu_rows_transfer_y;
+   *height = gpu_rows_transfer_h;
    return true;
 }
 

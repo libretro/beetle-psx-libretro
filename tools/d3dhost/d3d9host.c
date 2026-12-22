@@ -27,6 +27,10 @@
  *   D3D9HOST_RESET_AT: before that frame the device is reset, as when it
  *   is lost: context_destroy, IDirect3DDevice9::Reset, context_reset.
  *   D3D9HOST_SYNC_MASK: the sync index mask (default 3: two indices).
+ *   D3D9HOST_STATE: a savestate loaded before the first frame.
+ *   D3D9HOST_RUNAHEAD: one frame of run-ahead: each frame is run and
+ *   saved, the one after it is run and shown, and the save is loaded; up
+ *   to the frame given.
  *   D3D9HOST_VAR_AT: frame:key=value - before that frame the option
  *   changes, as when the user edits it, and the core is told options
  *   have changed.
@@ -437,6 +441,7 @@ int main(int argc, char **argv)
    struct retro_game_info info;
    struct retro_system_av_info av;
    const char *outdir;
+   long n_state_failed = 0;
    long frames, i, dump_every = 0, dumped = 0, n_left_locked = 0, reset_at = 0, var_at = 0;
    char var_key[128] = "", var_value[128] = "";
    const char *e;
@@ -507,6 +512,12 @@ int main(int argc, char **argv)
       SYM(void, retro_get_system_av_info, (struct retro_system_av_info *));
       SYM(void, retro_run, (void));
       SYM(void, retro_unload_game, (void));
+      SYM(size_t, retro_serialize_size, (void));
+      SYM(bool, retro_serialize, (void *, size_t));
+      SYM(bool, retro_unserialize, (const void *, size_t));
+      void  *state      = NULL;
+      size_t state_size = 0;
+      long   runahead   = getenv("D3D9HOST_RUNAHEAD") ? atol(getenv("D3D9HOST_RUNAHEAD")) : 0;
       SYM(void, retro_deinit, (void));
 
       retro_set_environment(env_cb);
@@ -533,6 +544,24 @@ int main(int argc, char **argv)
          hw_render.context_reset();
       }
 
+      if ((e = getenv("D3D9HOST_STATE")))
+      {
+         FILE *f = fopen(e, "rb");
+         size_t got = 0;
+         state_size = retro_serialize_size();
+         state      = calloc(1, state_size);
+         if (f && state)
+            got = fread(state, 1, state_size, f);
+         if (f)
+            fclose(f);
+         if (!got || !retro_unserialize(state, got))
+         {
+            fprintf(stderr, "[d3d9host] the state %s was not loaded\n", e);
+            return 3;
+         }
+         free(state);
+         state = NULL;
+      }
       for (i = 0; i < frames; i++)
       {
          /* The next index the mask has, in turn. */
@@ -549,6 +578,24 @@ int main(int argc, char **argv)
             vars_updated = 1;
          }
          retro_run();
+         if (i < runahead)
+         {
+            if (!state)
+            {
+               state_size = retro_serialize_size();
+               state      = malloc(state_size);
+            }
+            if (!state || !retro_serialize(state, state_size))
+               n_state_failed++;
+            do
+               sync_index = (sync_index + 1) & 31;
+            while (!(sync_mask & (1u << sync_index)));
+            waited_this_frame = 0;
+            frame_new         = 0;
+            retro_run();
+            if (!retro_unserialize(state, state_size))
+               n_state_failed++;
+         }
          if (lock_depth)
          {
             n_left_locked++;
@@ -582,5 +629,7 @@ int main(int argc, char **argv)
          have_hw ? "Direct3D 9 context" : "no hardware context", n_frames, n_dupes, dumped, n_resets);
    fprintf(stderr, "[d3d9host] contract: no texture %ld, no wait before hand-over %ld, device used without the lock %ld, lock held where it must not be %ld, device not reset %ld\n",
          n_no_texture, n_no_wait, n_no_lock, n_lock_held + n_left_locked, n_reset_failed);
-   return (n_no_texture || n_no_wait || n_no_lock || n_lock_held || n_left_locked || n_reset_failed || !dumped) ? 1 : 0;
+   if (n_state_failed)
+      fprintf(stderr, "[d3d9host] states not saved or not loaded: %ld\n", n_state_failed);
+   return (n_state_failed || n_no_texture || n_no_wait || n_no_lock || n_lock_held || n_left_locked || n_reset_failed || !dumped) ? 1 : 0;
 }

@@ -465,7 +465,8 @@ fi
 rm -f "$W/rhi/rhi_lib_d3d12.o" "$W/rhi/rhi_lib_d3d11.o"
 
 # Direct3D 9 (rhi/rhi_lib_d3d9.c): VRAM on the device, following the
-# software rasterizer's, and the frame made by the device from it.
+# software rasterizer's, the polygons the device draws itself, and the
+# frame made by the device from it.
 # tools/d3dhost/d3d9host.c runs the core on DXVK's Direct3D 9, and fails a
 # run that hands a frame over without the device held or without
 # wait_sync_index first, that holds the device where the frontend needs
@@ -481,11 +482,28 @@ rm -f "$W/rhi/rhi_lib_d3d12.o" "$W/rhi/rhi_lib_d3d11.o"
 # sync indices, one, three with gaps; the device lost and reset in
 # mid-run; 2x; 4x with a reset; the internal resolution changed in
 # mid-run; a quad a frame and nothing else to say VRAM was written; a 24
-# bit display at 1x and 2x, once its picture has arrived.
+# bit display at 1x and 2x, once its picture has arrived; an upload whose
+# words come in over several frames.
+#
+# What the device draws itself (flat and shaded polygons, fills) at 1x is
+# the software rasterizer's pixel for pixel where the colour is flat, and
+# within one step of a channel's five bits where it is shaded, the
+# rasterizer stepping its colours in fixed point: slanted and shaded
+# shapes, one starting left of VRAM, one too wide for the GPU to draw.
+# What it leaves to the software rasterizer comes out exactly, brought
+# over what it drew before: a polygon tested against the mask bit over one that set
+# it, and dithered shading.
+#
+# And what the device is told of VRAM: an upload that goes on into the
+# next frame and is drawn beside on the same rows, the GPU's registers
+# reset after a draw, drawing past the last row, which is the first one
+# again, run-ahead (a state loaded every frame), and a state loaded with
+# an upload half way through.
 lane9()
 {
    # $1 name, $2 content, $3 scale, $4 first frame compared, $5 "expand"
-   # or "exact", $6... environment for the Direct3D 9 run
+   # or "exact", and after a space how far off a channel may be, $6...
+   # environment for the Direct3D 9 run
    name9="$1"; content9="$2"; scale9="$3"; from9="$4"; mode9="$5"; shift 5
    (cd "$T" && env "$@" D3D12HOST_VARS="${P}_renderer=hardware_d3d9;${P}_internal_resolution=${scale9}x" \
       D3D12HOST_DUMP_EVERY=5 D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save9 \
@@ -498,11 +516,14 @@ lane9()
    if ! grep -q "Direct3D 9 context" "$T/d3d9_$name9.log"; then
       echo "$name9: the core asked for no Direct3D 9 context"; fail=1; return
    fi
-   if [ ! -d "$T/sw9_$content9" ]; then
-      (cd "$T" && D3D12HOST_VARS="${P}_renderer=software" D3D12HOST_DUMP_EVERY=5 \
+   # (run-ahead shows the frame after: the reference has it too)
+   ahead9=""; ref9="sw9_$content9"
+   case "$*" in *D3D9HOST_RUNAHEAD=*) ahead9="${*##*D3D9HOST_RUNAHEAD=}"; ref9="sw9_${content9}_ahead$ahead9" ;; esac
+   if [ ! -d "$T/$ref9" ]; then
+      (cd "$T" && env ${ahead9:+D3D9HOST_RUNAHEAD="$ahead9"} D3D12HOST_VARS="${P}_renderer=software" D3D12HOST_DUMP_EVERY=5 \
          D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save9 \
          xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
-         "$content9.exe" 40 "sw9_$content9" > "sw9_$content9.log" 2>&1) ||
+         "$content9.exe" 40 "$ref9" > "$ref9.log" 2>&1) ||
          { echo "$name9: the software renderer's run failed"; fail=1; return; }
    fi
    n9=0
@@ -510,7 +531,8 @@ lane9()
       [ "$frame9" -ge "$from9" ] || continue
       f9="$(printf 'frame_%04d.ppm' "$frame9")"
       n9=$((n9 + 1))
-      out9="$("$T/ppm_scaled" "$T/sw9_$content9/$f9" "$T/d3d9_$name9/$f9" "$scale9" "$mode9")" ||
+      # shellcheck disable=SC2086
+      out9="$("$T/ppm_scaled" "$T/$ref9/$f9" "$T/d3d9_$name9/$f9" "$scale9" $mode9)" ||
          { echo "$out9" | tail -2; echo "$name9: $f9 is not the software renderer's frame at ${scale9}x"; fail=1; return; }
    done
    echo "$name9: same picture as the software renderer's at ${scale9}x, $n9 frames ($(grep -o "device resets [0-9]*" "$T/d3d9_$name9.log"))"
@@ -518,6 +540,13 @@ lane9()
 "${CC:-cc}" -std=c89 -pedantic -Wall -Wextra -O2 -o "$T/ppm_scaled" tools/d3dhost/ppm_scaled.c
 python3 tools/glhost/gen_copy_exe.py "$T/still24.exe" rgb24
 python3 tools/rhi_coherence/gen_keep_exe.py "$T/plain.exe" plain
+python3 tools/rhi_coherence/gen_keep_exe.py "$T/shapes.exe" shapes
+python3 tools/rhi_coherence/gen_keep_exe.py "$T/masked.exe" shapes masked
+python3 tools/rhi_coherence/gen_keep_exe.py "$T/dithered.exe" shapes dither
+python3 tools/glhost/gen_copy_exe.py "$T/still.exe"
+for way9 in halves reset wrap; do
+   python3 tools/rhi_coherence/gen_keep_exe.py "$T/$way9.exe" "$way9"
+done
 mkdir -p "$T/save9"
 lane9 d3d9 shown 1 5 expand
 lane9 d3d9-one-index shown 1 5 expand D3D9HOST_SYNC_MASK=1
@@ -529,23 +558,45 @@ lane9 d3d9-4x-reset shown 4 5 expand D3D9HOST_RESET_AT=17
 lane9 d3d9-resolution-changed shown 2 20 expand "D3D12HOST_VARS=${P}_renderer=hardware_d3d9" "D3D9HOST_VAR_AT=18:${P}_internal_resolution=2x"
 lane9 d3d9-24bit still24 1 25 exact
 lane9 d3d9-24bit-2x still24 2 25 exact
+lane9 d3d9-upload-over-frames still 2 25 expand
+lane9 d3d9-shapes shapes 1 5 "expand 9"
+lane9 d3d9-masked masked 1 5 "expand 9"
+lane9 d3d9-masked-2x masked 2 5 "expand 9"
+lane9 d3d9-dithered dithered 1 5 expand
+lane9 d3d9-upload-in-halves halves 2 5 expand
+lane9 d3d9-gpu-reset reset 2 5 expand
+lane9 d3d9-rows-wrap wrap 2 5 expand
+lane9 d3d9-runahead shown 2 5 expand D3D9HOST_RUNAHEAD=40
+lane9 d3d9-state-in-upload still 2 25 expand D3D9HOST_RUNAHEAD=8
 
 # Against the OpenGL renderer (tools/glhost): the frame is laid out as
 # that renderer lays it out - its size, and where in it the display lies -
 # whatever the crop options (rhi/rhi_display_rect.h is both renderers').
-# The last frame must be the same picture, byte for byte.
+# The last frame must be the same picture, byte for byte. And the shapes
+# the device draws are the OpenGL renderer's shapes at 1x, 2x and 4x: no
+# pixel further off than 16 of 255, the OpenGL renderer keeping eight bits
+# a channel where this one keeps VRAM's five, so that an edge one pixel
+# away would show.
 lane9gl()
 {
-   # $1 name, $2 options
+   # $1 name, $2 options, $3 content (shown), $4 how far off a channel may be
+   content9="${3:-shown}"
    (cd "$T" && D3D12HOST_VARS="${P}_renderer=hardware_d3d9;$2" \
       D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save9 \
       xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
-      shown.exe 40 "d3d9_$1" > "d3d9_$1.log" 2>&1) ||
+      "$content9.exe" 40 "d3d9_$1" > "d3d9_$1.log" 2>&1) ||
       { echo "$1: the Direct3D 9 host failed"; fail=1; return; }
    GLHOST_SYSTEM_DIR="$T/sys" GLHOST_VARS="${P}_renderer=hardware_gl;$2" \
-      tools/glhost/glhost "$CORE" "$T/shown.exe" - 40 "$T/gl9_$1" > "$T/gl9_$1.log" 2>&1 ||
+      tools/glhost/glhost "$CORE" "$T/$content9.exe" - 40 "$T/gl9_$1" > "$T/gl9_$1.log" 2>&1 ||
       { tail -3 "$T/gl9_$1.log"; echo "$1: glhost failed"; fail=1; return; }
-   if cmp -s "$T/gl9_$1/frame_0040.ppm" "$T/d3d9_$1/frame_0040.ppm"; then
+   if [ -n "${4:-}" ]; then
+      if out9="$("$T/ppm_scaled" "$T/gl9_$1/frame_0040.ppm" "$T/d3d9_$1/frame_0040.ppm" 1 exact "$4")"; then
+         echo "$1: the OpenGL renderer's shapes ($(sed -n 2p "$T/gl9_$1/frame_0040.ppm" | tr ' ' x); $out9)"
+      else
+         echo "$out9" | tail -2
+         echo "$1: other shapes than the OpenGL renderer's"; fail=1
+      fi
+   elif cmp -s "$T/gl9_$1/frame_0040.ppm" "$T/d3d9_$1/frame_0040.ppm"; then
       echo "$1: same picture as the OpenGL renderer's ($(sed -n 2p "$T/gl9_$1/frame_0040.ppm" | tr ' ' x))"
    else
       "$T/ppm_scaled" "$T/gl9_$1/frame_0040.ppm" "$T/d3d9_$1/frame_0040.ppm" 1 | tail -2
@@ -558,6 +609,14 @@ lane9gl d3d9-layout-uncropped "${P}_crop_overscan=disabled"
 lane9gl d3d9-layout-smart "${P}_crop_overscan=smart;${P}_image_crop=4;${P}_image_offset_cycles=8"
 lane9gl d3d9-layout-lines "${P}_crop_overscan=smart;${P}_initial_scanline=8;${P}_last_scanline=231"
 lane9gl d3d9-layout-static "${P}_crop_overscan=static;${P}_initial_scanline=4"
+lane9gl d3d9-shapes-as-opengl "" shapes 16
+lane9gl d3d9-shapes-as-opengl-2x "${P}_internal_resolution=2x" shapes 16
+lane9gl d3d9-shapes-as-opengl-4x "${P}_internal_resolution=4x" shapes 16
+# (and at 2x they are not the software rasterizer's pixels made larger,
+# which they would be had the device not drawn them)
+if "$T/ppm_scaled" "$T/sw9_shapes/frame_0040.ppm" "$T/d3d9_d3d9-shapes-as-opengl-2x/frame_0040.ppm" 2 expand 9 > /dev/null; then
+   echo "d3d9-shapes-as-opengl-2x: the shapes are the software rasterizer's, made larger"; fail=1
+fi
 
 [ "$fail" = 0 ] || exit 1
 echo "d3dhost: the D3D12 and D3D11 renderers match the Vulkan renderer (D3D11 within a bound on: $D3D11_NEAR)"

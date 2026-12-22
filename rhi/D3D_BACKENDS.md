@@ -391,20 +391,38 @@ The order of work:
    (`rhi/rhi_display_rect.h` is the arithmetic of both); a 24 bit display
    is read by a shader out of the words. The software renderer no longer
    makes a frame of its own here.
-4. Opaque draws by the device into the picture: flat, shaded, textured.
-5. Uploads, copies and fills by the device; semi-transparency, the mask
+4. **Flat and shaded polygons and fills drawn by the device** (done):
+   the emulated GPU shows the renderer every command that writes VRAM
+   before it runs (`GPU_WatchCommands`), and the renderer keeps a list, in
+   the commands' order, of what the picture is to have of each: triangles
+   the device draws, at the internal resolution, or rows brought over from
+   the software rasterizer's VRAM. The rasterizer still runs every
+   command, so its VRAM stays the truth and any command can be left to it:
+   for now the textured, blended, dithered and mask-tested ones, sprites,
+   lines, copies, uploads, and drawing in 480i. The list is gone through
+   before a frame; a full one is dropped and all of VRAM brought over.
+   What is left to it is brought over with its whole drawing area, over
+   anything the device drew there before in the frame, so the device's
+   edges show only where nothing left to the rasterizer comes after them:
+   most games show little of them until textured polygons are the
+   device's too. Entries a later one covers are not made at all.
+   Rows are brought over as they are at the frame's end, so above 1x a
+   row a later polygon is drawn into has that polygon's 1x edge beneath
+   its own.
+5. Opaque textured polygons and sprites by the device.
+6. Uploads and copies by the device; semi-transparency, the mask
    bit, dithering, the texture window.
-6. Readbacks, drawing to what is sampled; with that the software
+7. Readbacks, drawing to what is sampled; with that the software
    rasterizer is out of the way and the internal resolution shows more
    than larger pixels.
-7. Bilinear and 3-point filtering, PGXP.
-8. Savestates, run-ahead, the device reset with VRAM on the GPU.
+8. Bilinear and 3-point filtering, PGXP.
+9. Savestates, run-ahead, the device reset with VRAM on the GPU.
 
 The reference picture is the software renderer's while it is the
 software rasterizer that draws - the same pixels, each as many times
 larger as the internal resolution, five bits spread over the eight - and
 the OpenGL renderer's (`tools/glhost`, which runs headless) for where the
-display lies in the frame and, from step 4 on, for what is drawn: byte
+display lies in the frame and, from step 4 on, for what the device draws: byte
 for byte where the float arithmetic allows and within a bound where it
 does not. A frame the software renderer builds line by line as the beam
 passes and one made at the end of the frame differ when VRAM is written
