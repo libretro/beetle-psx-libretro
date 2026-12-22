@@ -53,10 +53,13 @@ Known gaps, to close before it is a default:
   it does today;
 - `commandbuffer_blit_image` is not implemented;
 - MSAA: both layers offer the sample counts the device takes for the
-  framebuffer's formats. A feedback draw then reads a copy of the whole
-  multisampled attachment (D3D copies multisampled textures whole),
-  where a single-sampled one copies only what the draw covers: to be
-  drawn as rectangles, as the copies are;
+  framebuffer's formats. D3D copies a multisampled texture only whole,
+  so the copy a feedback draw reads is drawn there: the copy becomes the
+  target and one triangle inside the scissor runs the renderer's copy
+  program on the attachment, sample for sample, over what the draw can
+  cover (`device_set_feedback_copy_program`,
+  `rhi_d3d1x_feedback_draw_copy`). That is a change of target and back
+  per feedback draw;
 - the temporal upscaler interface is off (it hands over Vulkan images),
   and HDR output is untested;
 - the front-face winding with culling on is untested (the renderer

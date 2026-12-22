@@ -64,6 +64,7 @@ device_request_program_compute_code
 device_request_program_graphics_code
 device_request_uniform_block_nolock
 device_request_vertex_block_nolock
+device_set_feedback_copy_program
 device_submit
 device_submit_queue
 device_sync_buffer_blocks

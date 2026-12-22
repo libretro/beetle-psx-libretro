@@ -66,6 +66,10 @@ typedef struct rhi_d3d12_image
    ID3D12Resource *d3d_shadow;      /* copy read as an input attachment */
    D3D12_RESOURCE_STATES d3d_state;
    D3D12_RESOURCE_STATES d3d_shadow_state;
+   /* (of a multisampled copy, which is drawn: rhi_d3d12_feedback_draw_copy) */
+   D3D12_CPU_DESCRIPTOR_HANDLE d3d_shadow_rtv;
+   unsigned d3d_shadow_rtv_index;
+   int d3d_shadow_has_rtv;
    DXGI_FORMAT d3d_format;
 } rhi_d3d12_image;
 
@@ -221,6 +225,12 @@ static struct
       unsigned d3d_warm_first, d3d_warm_step;
       int d3d_warm_stored;      /* it put a compile in the library */
    } d3d_warm[RHI_D3D12_WARM_THREADS];
+   /* A multisampled attachment's copy for a feedback draw is drawn with
+    * this program and this triangle over the target, inside the scissor
+    * (device_set_feedback_copy_program, rhi_d3d12_feedback_draw_copy). */
+   Program *d3d_copy_program;
+   BufferHandle d3d_copy_vb;
+   int d3d_in_copy;
    unsigned d3d_warm_threads;
    ID3D12PipelineState **d3d_warm_built;   /* per record */
    uint8_t *d3d_warm_skip;                 /* per record: not to be made */
@@ -258,6 +268,7 @@ static struct
       const ImageView *d3d_feedback_view;   /* the attachment a feedback draw reads */
       unsigned d3d_feedback_slot;           /* its set 0 binding, plus one */
       ID3D12PipelineState *d3d_bound_pso;
+      int d3d_feedback_drawn;            /* this draw's copy was drawn */
       /* The graphics pipeline as last looked up: kept until the state,
        * the attributes, the program or the pass change. */
       ID3D12PipelineState *d3d_cur_pso;
@@ -1037,7 +1048,11 @@ static void image_release_reference(struct Image *self)
       if (img)
       {
          rhi_d3d12_defer_release((IUnknown *)img->d3d_resource);
+      {
+         if (img->d3d_shadow_has_rtv)
+            rhi_d3d12_heap_give(&rhi_d3d12.d3d_rtv, img->d3d_shadow_rtv_index);
          rhi_d3d12_defer_release((IUnknown *)img->d3d_shadow);
+      }
          free(img);
       }
       object_pool_raw_free(pool, self);
@@ -1488,6 +1503,21 @@ static bool device_input_attachment_is_copy(void) { return true; }
  * texture from what was drawn read its copy of those texels. */
 static bool device_can_sample_render_target(void) { return false; }
 static bool device_can_store_multisampled(void) { return false; }
+static void device_set_feedback_copy_program(Device *self, Program *program)
+{
+   /* (pixels; msaa_rect.vert is given a size of one for it) */
+   static const float triangle[15] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+      2.0f, 0.0f, 0.0f, 0.0f, 0.0f,   0.0f, 2.0f, 0.0f, 0.0f, 0.0f };
+   rhi_d3d12.d3d_copy_program = program;
+   if (program && !bh_is_valid(&rhi_d3d12.d3d_copy_vb))
+   {
+      BufferCreateInfo info;
+      info.domain = BufferDomain_Device;
+      info.size   = sizeof(triangle);
+      info.usage  = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+      rhi_d3d12.d3d_copy_vb = device_create_buffer(self, &info, triangle);
+   }
+}
 static void commandbuffer_set_self_read_rect(struct CommandBuffer *self, const VkRect2D *rect)
 {
    RHI_D3D12_CS(self)->d3d_self_rect = *rect;
@@ -2611,10 +2641,139 @@ static void rhi_d3d12_bind(CommandBuffer *cb, int compute, const uint32_t *group
    }
    /* A feedback draw reads the attachment as it is before that draw: the
     * copy is made again each time, its descriptor stays the one it was. */
-   if (subpass)
+   if (subpass && !RHI_D3D12_CS(cb)->d3d_feedback_drawn)
       rhi_d3d12_shadow_copy(cb, RHI_D3D12_CS(cb)->d3d_feedback_view);
    if (compute && RHI_D3D12_CS(cb)->d3d_self_view)
       rhi_d3d12_self_copy(cb, RHI_D3D12_CS(cb)->d3d_self_view);
+}
+
+/* Whether the current program's draw reads the attachment it draws to. */
+static int rhi_d3d12_feedback_reads(const CommandBuffer *cb)
+{
+   const rhi_d3d12_program *p = (const rhi_d3d12_program *)cb->current_program;
+   const unsigned fslot = RHI_D3D12_CS(cb)->d3d_feedback_slot;
+   return p && fslot && RHI_D3D12_CS(cb)->d3d_feedback_view &&
+      RHI_D3D12_CS(cb)->d3d_slot_kind[0][fslot - 1] == 5 &&
+      ((p->d3d_srv_mask >> (fslot - 1)) & 1);
+}
+
+/* A multisampled attachment's copy for the feedback draw about to be
+ * made. D3D12 copies a multisampled texture only whole; so the part the
+ * draw can cover is drawn into the copy instead, sample for sample: the
+ * copy becomes the target, one triangle over it inside the scissor runs
+ * the renderer's copy program on the attachment, and the pass's targets
+ * come back. The draw goes through the layer's own entry points, so what
+ * the list has set stays what the layer believes it has set; the
+ * renderer's state is put back as it was and marked to be looked at
+ * again. False when it cannot be drawn: the whole image is then copied. */
+static bool rhi_d3d12_feedback_draw_copy(CommandBuffer *cb)
+{
+   ID3D12GraphicsCommandList *list = RHI_D3D12_LIST(cb);
+   const ImageView *view = RHI_D3D12_CS(cb)->d3d_feedback_view;
+   rhi_d3d12_image *img = RHI_D3D12_VIEW(view)->d3d_image;
+   const ImageCreateInfo *ci = &view->info.image->create_info;
+   const VkRect2D *fr = &RHI_D3D12_CS(cb)->d3d_feedback_rect;
+   const ImageView *depth = RHI_D3D12_CS(cb)->d3d_depth;
+   const unsigned num_color = RHI_D3D12_CS(cb)->d3d_num_color;
+   D3D12_CPU_DESCRIPTOR_HANDLE rtv[VULKAN_NUM_ATTACHMENTS], dsv;
+   uint8_t kinds[sizeof(RHI_D3D12_CS(cb)->d3d_slot_kind)];
+   const D3D12_VERTEX_BUFFER_VIEW vb_view = RHI_D3D12_CS(cb)->d3d_vbv[0];
+   CommandBuffer saved;
+   struct
+   {
+      float inv_size[2];
+      int32_t size[2];
+   } push;
+   VkViewport vp;
+   VkRect2D sc;
+   LONG l = cb->scissor.offset.x, t = cb->scissor.offset.y;
+   LONG r = l + (LONG)cb->scissor.extent.width, b = t + (LONG)cb->scissor.extent.height;
+   unsigned i;
+
+   if (!rhi_d3d12.d3d_copy_program || !bh_get(&rhi_d3d12.d3d_copy_vb) || !img->d3d_shadow)
+      return false;
+   if (!img->d3d_shadow_has_rtv)
+   {
+      D3D12_RENDER_TARGET_VIEW_DESC desc;
+      memset(&desc, 0, sizeof(desc));
+      desc.Format = img->d3d_format;
+      desc.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2DMS;
+      img->d3d_shadow_rtv_index = rhi_d3d12_heap_take(&rhi_d3d12.d3d_rtv, &img->d3d_shadow_rtv);
+      img->d3d_shadow_has_rtv = 1;
+      ID3D12Device_CreateRenderTargetView(rhi_d3d12.d3d_device, img->d3d_shadow, &desc,
+            img->d3d_shadow_rtv);
+   }
+   if (fr->extent.width && fr->extent.height)
+   {
+      if (fr->offset.x > l) l = fr->offset.x;
+      if (fr->offset.y > t) t = fr->offset.y;
+      if (fr->offset.x + (LONG)fr->extent.width < r) r = fr->offset.x + (LONG)fr->extent.width;
+      if (fr->offset.y + (LONG)fr->extent.height < b) b = fr->offset.y + (LONG)fr->extent.height;
+   }
+   if (l < 0) l = 0;
+   if (t < 0) t = 0;
+   if (r > (LONG)ci->width) r = (LONG)ci->width;
+   if (b > (LONG)ci->height) b = (LONG)ci->height;
+   if (r <= l || b <= t)
+      return true;   /* (nothing can be drawn) */
+
+   saved = *cb;
+   memcpy(kinds, RHI_D3D12_CS(cb)->d3d_slot_kind, sizeof(kinds));
+   rhi_d3d12.d3d_in_copy = 1;
+   rhi_d3d12_transition(list, img->d3d_shadow, &img->d3d_shadow_state, D3D12_RESOURCE_STATE_RENDER_TARGET);
+   ID3D12GraphicsCommandList_OMSetRenderTargets(list, 1, &img->d3d_shadow_rtv, FALSE, NULL);
+   RHI_D3D12_CS(cb)->d3d_depth = NULL;
+   RHI_D3D12_CS(cb)->d3d_num_color = 1;
+   RHI_D3D12_CS(cb)->d3d_cur_pso = NULL;
+
+   commandbuffer_set_program(cb, rhi_d3d12.d3d_copy_program);
+   commandbuffer_set_quad_state(cb);
+   commandbuffer_set_primitive_topology(cb, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
+   /* (binding it puts the attachment in a state to be read) */
+   commandbuffer_set_texture_view_stock(cb, 0, 1, view, StockSampler_NearestClamp);
+   push.inv_size[0] = push.inv_size[1] = 1.0f;
+   push.size[0] = (int32_t)ci->width;
+   push.size[1] = (int32_t)ci->height;
+   commandbuffer_push_constants(cb, &push, 0, sizeof(push));
+   commandbuffer_set_vertex_attrib(cb, 0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 0);
+   commandbuffer_set_vertex_attrib(cb, 1, 0, VK_FORMAT_R32_SFLOAT, 16);
+   commandbuffer_set_vertex_binding(cb, 0, bh_get(&rhi_d3d12.d3d_copy_vb), 0, 20,
+         VK_VERTEX_INPUT_RATE_VERTEX);
+   vp.x = 0.0f;
+   vp.y = 0.0f;
+   vp.width = (float)ci->width;
+   vp.height = (float)ci->height;
+   vp.minDepth = 0.0f;
+   vp.maxDepth = 1.0f;
+   commandbuffer_set_viewport(cb, &vp);
+   sc.offset.x = (int32_t)l;
+   sc.offset.y = (int32_t)t;
+   sc.extent.width = (uint32_t)(r - l);
+   sc.extent.height = (uint32_t)(b - t);
+   commandbuffer_set_scissor(cb, &sc);
+   commandbuffer_draw(cb, 3, 1, 0, 0);
+
+   /* The attachment is a target again, the copy to be read, and the
+    * renderer's state its own. */
+   rhi_d3d12_transition(list, img->d3d_shadow, &img->d3d_shadow_state, RHI_D3D12_SHADER_READ);
+   rhi_d3d12_transition(list, img->d3d_resource, &img->d3d_state, D3D12_RESOURCE_STATE_RENDER_TARGET);
+   for (i = 0; i < num_color; i++)
+      rtv[i] = RHI_D3D12_VIEW(RHI_D3D12_CS(cb)->d3d_color[i])->d3d_rtv;
+   if (depth)
+      dsv = RHI_D3D12_VIEW(depth)->d3d_dsv;
+   ID3D12GraphicsCommandList_OMSetRenderTargets(list, num_color, rtv, FALSE, depth ? &dsv : NULL);
+   *cb = saved;
+   RHI_D3D12_CS(cb)->d3d_vbv[0] = vb_view;
+   memcpy(RHI_D3D12_CS(cb)->d3d_slot_kind, kinds, sizeof(kinds));
+   RHI_D3D12_CS(cb)->d3d_depth = depth;
+   RHI_D3D12_CS(cb)->d3d_num_color = num_color;
+   RHI_D3D12_CS(cb)->d3d_cur_pso = NULL;
+   RHI_D3D12_CS(cb)->d3d_tables_dirty = 1;
+   cb->dirty = ~0u;
+   cb->dirty_sets = ~0u;
+   cb->dirty_vbos = ~0u;
+   rhi_d3d12.d3d_in_copy = 0;
+   return true;
 }
 
 static bool rhi_d3d12_flush_graphics(CommandBuffer *cb)
@@ -2625,6 +2784,10 @@ static bool rhi_d3d12_flush_graphics(CommandBuffer *cb)
    unsigned i;
    if (!cb->current_program)
       return false;
+   /* (before anything of this draw's is set: it sets its own) */
+   RHI_D3D12_CS(cb)->d3d_feedback_drawn = !rhi_d3d12.d3d_in_copy && rhi_d3d12_feedback_reads(cb) &&
+      (unsigned)RHI_D3D12_CS(cb)->d3d_feedback_view->info.image->create_info.samples > 1 &&
+      rhi_d3d12_feedback_draw_copy(cb);
    /* (the table is asked only when what it is keyed by changed) */
    pso = RHI_D3D12_CS(cb)->d3d_cur_pso;
    if (!pso || (cb->dirty & (COMMAND_BUFFER_DIRTY_STATIC_STATE_BIT |
@@ -3417,6 +3580,8 @@ static void rhi_d3d12_device_close(Device *self)
       rhi_d3d12_wait(rhi_d3d12.d3d_fence_value);
    for (i = 0; i < 8; i++)
       ih_reset(&rhi_d3d12.d3d_transient[i].d3d_handle);
+   bh_reset(&rhi_d3d12.d3d_copy_vb);
+   rhi_d3d12.d3d_copy_program = NULL;
    /* (threads still making pipelines end first; what they made is listed) */
    if (rhi_d3d12.d3d_cache_count)
       rhi_d3d12_cache_build();

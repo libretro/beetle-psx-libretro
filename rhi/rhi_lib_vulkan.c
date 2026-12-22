@@ -4678,6 +4678,12 @@ static void commandbuffer_copy_buffer_whole(struct CommandBuffer *self,
     * not, the renderer draws what its compute shaders would store there
     * (renderer_msaa_*). */
    static bool device_can_store_multisampled(void);
+   /* For a layer whose feedback draws read a copy of the attachment
+    * (device_input_attachment_is_copy): the program that copies a
+    * multisampled attachment's texels sample for sample (msaa_rect.vert
+    * with msaa_blit.frag), so that the layer can draw the part a feedback
+    * draw covers where it could only copy the whole image. */
+   static void device_set_feedback_copy_program(Device *self, Program *program);
    /* The next dispatches read, of the image they also write, only texels
     * inside this rectangle (a VRAM to VRAM blit). Vulkan reads the image
     * itself and needs nothing; a layer that has to read a copy (D3D11: an
@@ -7947,6 +7953,8 @@ static void renderer_init_pipelines(Renderer *self)
          device_request_program_graphics_code(self->device, VK_SPIRV(msaa_rect_vert), VK_SPIRV_SIZE(msaa_rect_vert), &msaa_rect_vert_info, VK_SPIRV(msaa_blit_frag), VK_SPIRV_SIZE(msaa_blit_frag), &msaa_blit_frag_info);
       self->pipelines.msaa_blit_masked =
          device_request_program_graphics_code(self->device, VK_SPIRV(msaa_rect_vert), VK_SPIRV_SIZE(msaa_rect_vert), &msaa_rect_vert_info, VK_SPIRV(msaa_blit_masked_frag), VK_SPIRV_SIZE(msaa_blit_masked_frag), &msaa_blit_masked_frag_info);
+      if (device_input_attachment_is_copy())
+         device_set_feedback_copy_program(self->device, self->pipelines.msaa_blit);
    }
    else if (self->msaa > 1)
    {
@@ -17525,6 +17533,11 @@ static bool fence_wait(Fence *fence)
    /* BEETLE_RHI_NO_MSAA_STORE=1: answer as the D3D layers do, so the
     * renderer's drawn copies and fills of the multisampled framebuffer
     * run on Vulkan. tools/rhi_coherence/msaa_draw_lanes.sh runs with it. */
+   static void device_set_feedback_copy_program(Device *self, Program *program)
+   {
+      (void)self;
+      (void)program;
+   }
    static int rhi_vk_msaa_store = -1;
    static bool device_can_store_multisampled(void)
    {
