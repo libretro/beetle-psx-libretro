@@ -39,7 +39,10 @@ Known gaps, to close before it is a default:
   is drawing to) reads the renderer's copy of those rectangles, at every
   scale: a render target is not an input on D3D
   (`device_can_sample_render_target`). Vulkan reads the target itself
-  where the pass does not write those texels;
+  where the pass does not write those texels. The copy is kept between
+  passes: the renderer tracks, per 8x8 block, what changed in the
+  framebuffer since it was copied, and copies only those blocks of what
+  a pass reads, or nothing (`tools/rhi_coherence/snapshot_lanes.sh`);
 - resource states are tracked as the commands are recorded: right while
   the renderer records one list at a time in submit order, which is what
   it does today;

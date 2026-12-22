@@ -27,7 +27,18 @@ Options (any order after the output path):
             each iteration well inside one frame and every frame starts
             with the GPU idle; the full count keeps it drawing across the
             frame boundary, as a game running below the display rate does
-usage: gen_frame_exe.py out.exe [readback] [additive] [drawarea] [feedback] [static] [light]"""
+  sparse    with feedback: the copy is made only every fourth frame, of a
+            square whose colour follows the frame counter, so most frames
+            sample a page the GPU rendered and has not touched since, and
+            the picture shows which frame's copy they sampled
+  selfread  with drawarea: a sprite textured from a corner of the buffer
+            being drawn, a square in a colour of this frame drawn over
+            that corner, a sprite drawn over the corner textured from the
+            corner itself at half brightness, a CPU upload into the
+            buffer (which ends the pass), and a last sprite textured from
+            the corner. The first shows the background, the last the
+            square at half brightness
+usage: gen_frame_exe.py out.exe [readback] [additive] [drawarea] [feedback] [static] [light] [sparse] [selfread]"""
 import struct, sys
 BASE = 0xA0010000
 GP0 = 0x1F801810
@@ -39,6 +50,8 @@ ADDITIVE = 'additive' in sys.argv[2:]
 DRAWAREA = 'drawarea' in sys.argv[2:]
 FEEDBACK = 'feedback' in sys.argv[2:]
 STATIC = 'static' in sys.argv[2:]
+SPARSE = 'sparse' in sys.argv[2:]
+SELFREAD = 'selfread' in sys.argv[2:]
 
 def addiu(rt, rs, imm): return (9 << 26) | (rs << 21) | (rt << 16) | (imm & 0xffff)
 def andi(rt, rs, imm):  return (0xC << 26) | (rs << 21) | (rt << 16) | (imm & 0xffff)
@@ -115,13 +128,31 @@ emit(andi(T1, S5, 1)); emit(sll(T1, T1, 24))  # y = 256 -> << 16
 cmd(0x02201830); emit(sw(T1, S1, 0)); gp0(xy(320, 240))
 if not STATIC:
     upload(512, 0, 64, 64)
+if SELFREAD:
+    # texture page x 256, on the buffer being drawn
+    emit(andi(T1, S5, 1)); emit(sll(T1, T1, 4))
+    li32(T2, 0xE1000000 | 4 | (2 << 7) | (1 << 9)); emit(or_(T1, T1, T2)); wait_bit(26); gp0r(T1)
+    cmd(0x64808080); gp0(xy(8, 224)); gp0(0x00000828); gp0((16 << 16) | 16)
+    emit(sll(T1, S5, 3)); emit(andi(T1, T1, 0xF8)); emit(sll(T2, T1, 9)); emit(or_(T1, T1, T2))
+    li32(T2, 0x60000040); emit(or_(T1, T1, T2)); wait_bit(26); gp0r(T1)
+    gp0(xy(296, 8)); gp0((16 << 16) | 16)
+    cmd(0x64404040); gp0(xy(296, 8)); gp0(0x00000828); gp0((16 << 16) | 16)
+    upload(288, 224, 16, 16)
+    upload(288, 480, 16, 16)
+    cmd(0x64808080); gp0(xy(32, 224)); gp0(0x00000828); gp0((16 << 16) | 16)
+    cmd(0xE1000000 | TPAGE | (1 << 9) | ((1 << 5) if ADDITIVE else 0))
 if FEEDBACK:
     # render-to-texture feedback: copy part of the PREVIOUS frame's buffer
     # into the texture page the sprites sample, so each frame depends on
     # what the GPU rendered before
+    skip_at = None
+    if SPARSE:
+        emit(andi(T1, S5, 3)); skip_at = len(code); emit(NOP); emit(NOP)
     emit(andi(T1, S5, 1)); emit(xori(T1, T1, 1)); emit(sll(T1, T1, 24))   # y 256 -> << 16
     li32(T2, (32 << 16) | 32); emit(addu(T1, T1, T2))
     cmd(0x80000000); gp0r(T1); gp0(xy(544, 32)); gp0((32 << 16) | 32)
+    if skip_at is not None:
+        code[skip_at] = bne(T1, ZERO, len(code) - skip_at - 1)
 # quads
 emit(addiu(S2, ZERO, 0)); emit(addiu(S3, ZERO, 0)); emit(addiu(S4, ZERO, 0))
 li32(S6, QUADS)
@@ -159,6 +190,11 @@ emit(addiu(S2, S2, 29)); emit(andi(S2, S2, 255))
 emit(addiu(S3, S3, 17)); emit(andi(S3, S3, 191))
 emit(addiu(S4, S4, 1))
 branch(bne, S4, S6, s)
+if SPARSE:
+    # the square the feedback copies, in a colour of this frame
+    emit(sll(T1, S5, 3)); emit(andi(T1, T1, 0xF8)); emit(sll(T2, T1, 9)); emit(or_(T1, T1, T2))
+    li32(T2, 0x60000040); emit(or_(T1, T1, T2)); wait_bit(26); gp0r(T1)
+    gp0(xy(32, 32)); gp0((32 << 16) | 32)
 # VRAM -> VRAM copy
 if not STATIC:
     cmd(0x80000000); gp0(xy(512, 0)); gp0(xy(768, 0)); gp0((64 << 16) | 64)

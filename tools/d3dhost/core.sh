@@ -56,6 +56,12 @@ make -s -C tools/vkhost vkhost
 mkdir -p "$T/sys" "$T/save"
 python3 tools/rhi_coherence/gen_frame_exe.py "$T/frame.exe" drawarea feedback
 python3 tools/vkhost/gen_semi_exe.py "$T/semi.exe"
+# (a page the GPU rendered, sampled for frames on end and written again
+# every fourth, and a sprite drawn over what it samples: the copy the D3D
+# layers read rendered textures from is kept while nothing changed, and
+# made again when something did; tools/rhi_coherence/snapshot_lanes.sh)
+python3 tools/rhi_coherence/gen_frame_exe.py "$T/sparse.exe" drawarea feedback static sparse light
+python3 tools/rhi_coherence/gen_frame_exe.py "$T/selfread.exe" drawarea static selfread
 
 BASE="${P}_pgxp_mode=disabled;${P}_color_format=24bit;${P}_internal_resolution=1x(native);${P}_filter=nearest"
 last="$(printf 'frame_%04d.ppm' "$FRAMES")"
@@ -147,6 +153,8 @@ smoothing|frame||${P}_internal_resolution=2x;${P}_adaptive_smoothing=enabled
 composite|frame||${P}_video_cable=composite
 pgxp|frame||${P}_internal_resolution=2x;${P}_pgxp_mode=memory only
 vram|frame|VK_LAYER_KHRONOS_validation|${P}_display_vram=enabled
+kept|sparse||${P}_internal_resolution=2x
+selfread|selfread||
 LANES
 # The D3D11 interface's version 1: no turn-taking, one frame, handed over
 # as the view at pixel shader register 0.

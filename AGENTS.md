@@ -350,6 +350,10 @@ options only while a disc that has patches is loaded.
   buffer, built with the mapping on.
 - `sh tools/ttio/run.sh` and `sh tools/tt_replace/run.sh` - texture
   replacement I/O.
+- `sh tools/rhi_coherence/snapshot_lanes.sh` - the kept copy a pass
+  samples rendered textures from, on Vulkan made to use it
+  (`BEETLE_RHI_NO_TARGET_SAMPLE`) against Vulkan sampling the framebuffer.
+  Needs a built core.
 - `sh tools/pgxp_color/run.sh` - PGXP colour transport, GTE projection
   and FIFO order, managed savestates, and the game database checks.
 - `sh tools/glhost/lifetime_lanes.sh` and

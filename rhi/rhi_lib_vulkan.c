@@ -5378,6 +5378,11 @@ static const DeviceFeatures *device_get_device_features(Device *self) { return &
        * become rendered texture content when the pass is submitted. */
       uint32_t pending_fragment_write[FBATLAS_BLOCK_WORDS];
       uint32_t pending_scaled_texture_read[FBATLAS_BLOCK_WORDS];
+      /* Blocks of the scaled framebuffer that have changed since they
+       * were last copied into the snapshot a pass reads scaled textures
+       * from (renderer_snapshot_scaled_texture_reads): all of them to
+       * start with. A read of blocks that have not is not copied again. */
+      uint32_t scaled_snapshot_stale[FBATLAS_BLOCK_WORDS];
       Renderer *listener;
 
       /* Retained CLUT selection (see fbatlas_palette_preserve). valid: a
@@ -5522,6 +5527,19 @@ static StatusFlags *fbatlas_info(FBAtlas *self,
       return rhi_blocks_op((uint32_t *)blocks, x, y, width, height, false);
    }
 
+   /* (a rectangle of whole blocks, inside VRAM) */
+   static void fbatlas_unmark_blocks(uint32_t *blocks, unsigned x,
+         unsigned y, unsigned width, unsigned height)
+   {
+      unsigned bx, by;
+      for (by = y / BLOCK_HEIGHT; by < (y + height) / BLOCK_HEIGHT; by++)
+         for (bx = x / BLOCK_WIDTH; bx < (x + width) / BLOCK_WIDTH; bx++)
+         {
+            unsigned index = NUM_BLOCKS_X * (by & (NUM_BLOCKS_Y - 1)) + (bx & (NUM_BLOCKS_X - 1));
+            blocks[index / 32] &= ~(1u << (index & 31));
+         }
+   }
+
    static void fbatlas_init(FBAtlas *a)
    {
       unsigned i;
@@ -5530,6 +5548,7 @@ static StatusFlags *fbatlas_info(FBAtlas *self,
       memset(a->pending_fragment_write, 0,
             sizeof(a->pending_fragment_write));
       memset(a->pending_scaled_texture_read, 0, sizeof(a->pending_scaled_texture_read));
+      memset(a->scaled_snapshot_stale, 0xff, sizeof(a->scaled_snapshot_stale));
       a->listener = NULL;
       a->palette_cache_x = 0;
       a->palette_cache_y = 0;
@@ -10287,6 +10306,8 @@ static void renderer_slot_stash(Renderer *self, unsigned x, unsigned y,
    }
    if (back)
    {
+      /* (the scaled framebuffer was written behind the atlas) */
+      memset(self->atlas.scaled_snapshot_stale, 0xff, sizeof(self->atlas.scaled_snapshot_stale));
       /* A render pass may load its attachment before the atlas has seen
        * a new primitive: it waits for the copies too. */
       commandbuffer_barrier_simple(cbh_get(&self->cmd),
@@ -11792,6 +11813,15 @@ static bool renderer_scaled_reads_written(Renderer *self)
    return false;
 }
 
+/* The pass about to be drawn writes these blocks of the scaled
+ * framebuffer after the snapshot was taken of them. */
+static void renderer_scaled_snapshot_pass_writes(Renderer *self)
+{
+   unsigned i;
+   for (i = 0; i < FBATLAS_BLOCK_WORDS; i++)
+      self->atlas.scaled_snapshot_stale[i] |= self->atlas.pending_fragment_write[i];
+}
+
 static void renderer_snapshot_scaled_texture_reads(Renderer *self)
 {
    Image *src;
@@ -11832,6 +11862,26 @@ static void renderer_snapshot_scaled_texture_reads(Renderer *self)
    renderer_flush_blits(self);
    renderer_flush_resolves(self);
 
+   /* Single-sample: the snapshot keeps what it was given. Only blocks
+    * that have changed since are copied, whole blocks, and when none of
+    * the reads has such a block nothing is recorded at all. */
+   if (self->msaa == 1)
+   {
+      bool any = false;
+      for (i = 0; i < Rect2DVec_size(&self->queue.scaled_texture_reads) && !any; i++)
+      {
+         const VkRect2D *rect = Rect2DVec_at(&self->queue.scaled_texture_reads, i);
+         any = fbatlas_blocks_any(self->atlas.scaled_snapshot_stale,
+               (unsigned)rect->offset.x, (unsigned)rect->offset.y,
+               rect->extent.width, rect->extent.height);
+      }
+      if (!any)
+      {
+         renderer_scaled_snapshot_pass_writes(self);
+         return;
+      }
+   }
+
    commandbuffer_image_barrier(cbh_get(&self->cmd), src,
          VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
          VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
@@ -11855,14 +11905,28 @@ static void renderer_snapshot_scaled_texture_reads(Renderer *self)
    for (i = 0; i < Rect2DVec_size(&self->queue.scaled_texture_reads); i++)
    {
       const VkRect2D *rect = Rect2DVec_at(&self->queue.scaled_texture_reads, i);
-      VkOffset3D offset = {
-         rect->offset.x * (int32_t)self->scaling,
-         rect->offset.y * (int32_t)self->scaling, 0
-      };
-      VkExtent3D extent = {
-         rect->extent.width * self->scaling,
-         rect->extent.height * self->scaling, 1
-      };
+      VkOffset3D offset;
+      VkExtent3D extent;
+      unsigned x0 = (unsigned)rect->offset.x, y0 = (unsigned)rect->offset.y;
+      unsigned x1 = x0 + rect->extent.width, y1 = y0 + rect->extent.height;
+
+      if (self->msaa == 1)
+      {
+         /* The blocks the read touches. */
+         x0 = x0 / BLOCK_WIDTH * BLOCK_WIDTH;
+         y0 = y0 / BLOCK_HEIGHT * BLOCK_HEIGHT;
+         x1 = min_((x1 + BLOCK_WIDTH - 1) / BLOCK_WIDTH * BLOCK_WIDTH, (unsigned)FB_WIDTH);
+         y1 = min_((y1 + BLOCK_HEIGHT - 1) / BLOCK_HEIGHT * BLOCK_HEIGHT, (unsigned)FB_HEIGHT);
+         if (!fbatlas_blocks_any(self->atlas.scaled_snapshot_stale, x0, y0, x1 - x0, y1 - y0))
+            continue;
+         fbatlas_unmark_blocks(self->atlas.scaled_snapshot_stale, x0, y0, x1 - x0, y1 - y0);
+      }
+      offset.x = (int32_t)(x0 * self->scaling);
+      offset.y = (int32_t)(y0 * self->scaling);
+      offset.z = 0;
+      extent.width  = (x1 - x0) * self->scaling;
+      extent.height = (y1 - y0) * self->scaling;
+      extent.depth  = 1;
 
       if (self->msaa > 1)
          commandbuffer_resolve_image(cbh_get(&self->cmd),
@@ -11882,6 +11946,8 @@ static void renderer_snapshot_scaled_texture_reads(Renderer *self)
          VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
          VK_ACCESS_COLOR_ATTACHMENT_READ_BIT |
          VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+   if (self->msaa == 1)
+      renderer_scaled_snapshot_pass_writes(self);
 }
 
 /* The render pass's queued vertices, staged once, for every queue to draw
@@ -16941,7 +17007,16 @@ static bool fence_wait(Fence *fence)
 
    /* (Vulkan reads the attachment itself) */
    static bool device_input_attachment_is_copy(void) { return false; }
-   static bool device_can_sample_render_target(void) { return true; }
+   /* BEETLE_RHI_NO_TARGET_SAMPLE=1: answer as the D3D layers do, so the
+    * renderer's copy path runs on Vulkan, under the validation layer.
+    * tools/rhi_coherence/snapshot_lanes.sh runs with it. */
+   static int rhi_vk_target_sample = -1;
+   static bool device_can_sample_render_target(void)
+   {
+      if (rhi_vk_target_sample < 0)
+         rhi_vk_target_sample = getenv("BEETLE_RHI_NO_TARGET_SAMPLE") ? 0 : 1;
+      return rhi_vk_target_sample != 0;
+   }
    static void commandbuffer_set_self_read_rect(struct CommandBuffer *self,
          const VkRect2D *rect)
    {
@@ -23262,6 +23337,8 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
       unsigned xbegin;
       if (fbatlas_inside_render_pass(self, rect))
          fbatlas_flush_render_pass(self);
+      if (domain == Domain_Scaled)
+         fbatlas_mark_blocks(self->scaled_snapshot_stale, rect);
 
       xbegin = rect->x / BLOCK_WIDTH;
       xend = (rect->x + rect->width - 1) / BLOCK_WIDTH;
@@ -23466,6 +23543,16 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
             {
                (*mask) &= ~STATUS_OWNERSHIP_MASK;
                (*mask) |= resolve_domains;
+               if (domain == Domain_Scaled)
+               {
+                  /* (the resolve writes the scaled block) */
+                  TTRect block;
+                  block.x      = (BLOCK_WIDTH * x) & (FB_WIDTH - 1);
+                  block.y      = (BLOCK_HEIGHT * y) & (FB_HEIGHT - 1);
+                  block.width  = BLOCK_WIDTH;
+                  block.height = BLOCK_HEIGHT;
+                  fbatlas_mark_blocks(self->scaled_snapshot_stale, &block);
+               }
                renderer_resolve(self->listener, domain, (BLOCK_WIDTH * x) & (FB_WIDTH - 1), (BLOCK_HEIGHT * y) & (FB_HEIGHT - 1));
             }
          } }
