@@ -187,6 +187,7 @@ typedef struct
    int32_t  dx_end;
    int32_t  fb_x;
    int32_t  dmw;
+   uint32_t start;           /* PM_PIC_START then */
    bool     rgb24;
 } GPU_DeferredScanline;
 
@@ -359,6 +360,7 @@ typedef struct pm_pic_line
    int16_t  dx_start, dx_end;
    uint16_t dmw;
    int16_t  fb_x;
+   uint32_t start;      /* PM_PIC_START then */
    uint8_t  rgb24;
    uint8_t  slot;       /* taken from a slot */
 } pm_pic_line_t;
@@ -416,6 +418,10 @@ static struct
    unsigned      count;
 } pm_pic_kept;
 
+/* Where the display starts in VRAM: x, and y << 16 */
+#define PM_PIC_START \
+   ((uint32_t)GPU.DisplayFB_XStart | (uint32_t)GPU.DisplayFB_YStart << 16)
+
 /* A picture is being drawn in the overlay (gpu_raster.h) */
 static bool gpu_ov_on;
 
@@ -424,7 +430,7 @@ static void pm_pic_note(uint32_t V) __attribute__((noinline));
 static void pm_pic_end(void) __attribute__((noinline));
 static bool pm_pic_scan(const MDFN_Surface *surface, int32_t dest_line,
       uint32_t y, bool skip_margin, int32_t dx_start, int32_t dx_end,
-      uint32_t dmw, int32_t fb_x) __attribute__((noinline));
+      uint32_t dmw, int32_t fb_x, uint32_t start) __attribute__((noinline));
 static void pm_pic_frame_end(void) __attribute__((noinline));
 static void pm_pic_fit(bool on) __attribute__((noinline));
 #else
@@ -432,7 +438,7 @@ static void pm_pic_note(uint32_t V);
 static void pm_pic_end(void);
 static bool pm_pic_scan(const MDFN_Surface *surface, int32_t dest_line,
       uint32_t y, bool skip_margin, int32_t dx_start, int32_t dx_end,
-      uint32_t dmw, int32_t fb_x);
+      uint32_t dmw, int32_t fb_x, uint32_t start);
 static void pm_pic_frame_end(void);
 static void pm_pic_fit(bool on);
 #endif
@@ -3230,15 +3236,18 @@ static void pm_pic_select(void)
       pm_pic.late = true;
 }
 
-/* The scan's line from the picture of the present, if it has it */
+/* The scan's line from the picture of the present, if it has it. start is
+ * the display's start as the line was scanned (PM_PIC_START): scanned again
+ * at the frame's end a line is still the picture's same row, where the game
+ * has flipped since */
 static bool pm_pic_scan(const MDFN_Surface *surface, int32_t dest_line,
       uint32_t y, bool skip_margin, int32_t dx_start, int32_t dx_end,
-      uint32_t dmw, int32_t fb_x)
+      uint32_t dmw, int32_t fb_x, uint32_t start)
 {
    const pm_pic_entry_t *e = pm_pic.cur;
    const unsigned up       = GPU.upscale_factor;
-   const uint32_t row      = (y - GPU.DisplayFB_YStart) & 511;
-   const uint32_t col      = ((uint32_t)(fb_x >> 1) - GPU.DisplayFB_XStart)
+   const uint32_t row      = (y - (start >> 16)) & 511;
+   const uint32_t col      = ((uint32_t)(fb_x >> 1) - (start & 0xFFFF))
       & 1023;
    const int32_t  n        = dx_end - dx_start;
    const unsigned spitch   = e->w * up;
@@ -3262,13 +3271,13 @@ static bool pm_pic_scan(const MDFN_Surface *surface, int32_t dest_line,
  * is not now, from VRAM */
 static void pm_pic_rescan(int32_t dest_line, uint32_t y, bool rgb24,
       bool was_slot, int32_t dx_start, int32_t dx_end, uint32_t dmw,
-      int32_t fb_x)
+      int32_t fb_x, uint32_t start)
 {
    const int32_t up = GPU.upscale_factor;
 
    if (     pm_pic.cur && !rgb24
          && pm_pic_scan(GPU.surface, dest_line, y, false, dx_start, dx_end,
-            dmw, fb_x))
+            dmw, fb_x, start))
       return;
    if (!was_slot)
       return;
@@ -3302,10 +3311,10 @@ static void pm_pic_frame_end(void)
             const GPU_DeferredScanline *r = &deferred_scanouts[i];
             pm_pic_rescan(r->dest_line, (uint32_t)r->vram_y_native,
                   r->rgb24, true, r->dx_start, r->dx_end, (uint32_t)r->dmw,
-                  r->fb_x);
+                  r->fb_x, r->start);
             pm_pic_rescan(r->dest_line_other, (uint32_t)r->vram_y_other,
                   r->rgb24, true, r->dx_start, r->dx_end, (uint32_t)r->dmw,
-                  r->fb_x);
+                  r->fb_x, r->start);
             GPU.LineWidths[r->dest_line_other] = r->dmw;
          }
          deferred_scanout_count = 0;
@@ -3316,7 +3325,8 @@ static void pm_pic_frame_end(void)
          {
             const pm_pic_line_t *l = &pm_pic.line[i];
             pm_pic_rescan(l->dest_line, l->y, l->rgb24 != 0, l->slot != 0,
-                  l->dx_start, l->dx_end, l->dmw, l->fb_x);
+                  l->dx_start, l->dx_end, l->dmw, l->fb_x,
+                  l->start);
          }
    }
    else if (rhi_intf_is_type() != RHI_SOFTWARE)

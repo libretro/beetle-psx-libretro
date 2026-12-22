@@ -92,6 +92,8 @@ u32 mg_scratch_call4(u32 fn, u32 a0, u32 a1, u32 a2);
 #define SB_ORIGIN    ((volatile u32 *)SBD(0x8010284c, 0x801028ec, 0x80105418))  /* three words */
 #define SB_SKY       (*(volatile s16 *)SBD(0x801028f4, 0x80102994, 0x801054c0))
 #define SB_COURSE    (*(volatile u32 *)SBD(0x801028d4, 0x80102974, 0x801054a0))
+#define SB_CLOCK_ON  (*(volatile u8 *)SBD(0x801027a4, 0x80102844, 0x80105370))
+#define SB_SPRAY     (*(volatile u16 *)SBD(0x800dba84, 0x800dd7c8, 0x800de650))
 #define SB_PLAYER    SBD(0x800db1f8u, 0x800dcf3cu, 0x800dddc4u)
 #define SB_VIEWER    SBD(0x800db1d4u, 0x800dcf18u, 0x800ddda0u)
 #define SB_SCRATCH   0x1f800000u
@@ -138,6 +140,8 @@ struct sb_state
    u32 req[4];
    u32 test_frac;
    struct sb_set set[2];
+   u32 haze;        /* the GTE's IR0 before the queue is drawn: an object's
+                     * drawing takes what is there for its depth's */
 #ifdef MG_PROBE
    u32 probe_at;
    u32 probe[256][2];
@@ -266,6 +270,7 @@ void mg_sb_keep(void)
    }
 #endif
    sb.kept = 0;
+   __asm__ volatile ("mfc2 %0, $8\n\tnop" : "=r"(sb.haze));
    if (SB_MODE_FN != SB_RACING)
    {
       sb.have_prev = 0;
@@ -349,12 +354,20 @@ static u32 sb_between(u32 at, u32 f, u32 own)
       GAME(SBC(0x800a212cu, 0x800a2130u, 0x800a212cu), 0, 1, a2, 0);
       if (SB_SKY)
          GAME(SBC(0x800a18c4u, 0x800a18ccu, 0x800a18c4u), 0, 0, 0, 0);
+      /* the snow behind the board: its picture is of a count this drawing
+       * adds one to, and has once for the tick */
+      SB_SPRAY--;
       if (SB_SKY)
          GAME(SBC(0x800aab88u, 0x800bfb7cu, 0x800aab7cu), SB_VIEWER, SB_CAMERA_AT, SB_SCRATCH, (u32)(s32)SB_SKY);
       GAME(SBC(0x800a5e80u, 0x800a5e84u, 0x800a5e84u), 0, 0, 0, 0);
+      /* the display's clock is read anew each time it is drawn, while this
+       * is set: the tick's own time, not that of this drawing, which can be
+       * a field on (the next picture's would be before it) */
+      SB_CLOCK_ON = 0;
       GAME(SBC(0x800a1978u, 0x800a1980u, 0x800a1978u), 0, 0, 0, 0);
       GAME(SBC(0x800a633cu, 0x800a63b8u, 0x800a6340u), 0, 0, 0, 0);
       GAME(SBC(0x800a1a68u, 0x800a1a6cu, 0x800a1a68u), 0, 0, 0, 0);
+      __asm__ volatile ("mtc2 %0, $8\n\tnop\n\tnop" : : "r"(sb.haze));
       SB_PRIMS = mg_scratch_call4(SBC(0x800aae98u, 0x800a6578u, 0x800aae8cu), 0x80180000u, SB_OT, SB_PRIMS);
    }
    /* the present */

@@ -2684,9 +2684,63 @@ static bool RETRO_CALLCONV host_env(unsigned cmd, void *data)
    return false;
 }
 
+/* The last pictures that were new, while pic_back_on: how many blocks of
+ * 16 by 16 of the newest are nearer the picture two before it than either
+ * is to the one between them. A thing that moves on does not come back; a
+ * picture out of its order, or drawn in part, is nearly all blocks that
+ * do */
+#define PIC_BACK_W 384u
+#define PIC_BACK_H 240u
+static int pic_back_on;
+static unsigned pic_back_n, pic_back_new, pic_back_blocks;
+static uint8_t pic_back[3][PIC_BACK_H][PIC_BACK_W][3];
+
+static unsigned pic_block(uint8_t (*a)[PIC_BACK_W][3],
+      uint8_t (*b)[PIC_BACK_W][3], unsigned x, unsigned y)
+{
+   unsigned i, j, k, sum = 0;
+   for (j = y; j < y + 16; j++)
+      for (i = x; i < x + 16; i++)
+         for (k = 0; k < 3; k++)
+            sum += a[j][i][k] > b[j][i][k] ? a[j][i][k] - b[j][i][k]
+               : b[j][i][k] - a[j][i][k];
+   return sum;
+}
+
+static void pic_back_add(const uint8_t *d, unsigned w, unsigned h, size_t p)
+{
+   static uint8_t now[PIC_BACK_H][PIC_BACK_W][3];
+   unsigned x, y;
+
+   memset(now, 0, sizeof(now));
+   for (y = 0; y < h && y < PIC_BACK_H; y++)
+      for (x = 0; x < w && x < PIC_BACK_W; x++)
+         memcpy(now[y][x], d + y * p + x * 4, 3);
+   if (pic_back_n && !memcmp(now, pic_back[0], sizeof(now)))
+      return;
+   memmove(pic_back[1], pic_back[0], 2 * sizeof(pic_back[0]));
+   memcpy(pic_back[0], now, sizeof(now));
+   pic_back_n++;
+   pic_back_new++;
+   if (pic_back_n < 3)
+      return;
+   for (y = 0; y < PIC_BACK_H; y += 16)
+      for (x = 0; x < PIC_BACK_W; x += 16)
+      {
+         unsigned a = pic_block(pic_back[0], pic_back[1], x, y);
+         unsigned b = pic_block(pic_back[1], pic_back[2], x, y);
+         unsigned c = pic_block(pic_back[0], pic_back[2], x, y);
+         unsigned least = a < b ? a : b;
+         if (least > 12u * 256u && c * 3u < least)
+            pic_back_blocks++;
+      }
+}
+
 static void RETRO_CALLCONV host_video(const void *d, unsigned w, unsigned h,
       size_t p)
 {
+   if (pic_back_on && d && w && h)
+      pic_back_add((const uint8_t *)d, w, h, p);
    video_height = h;
    pic_colour = PIC_NONE;
    pic_pixels = 0;
@@ -6637,6 +6691,48 @@ static void picture_test(struct core *c, const char *scale,
       pic_opt_key[i] = NULL;
 }
 
+/* Three presents in two fields: every second field begins inside a
+ * present. The display is moved there, to the other buffer and back, and
+ * the pictures that come after are from that present on, which is part
+ * scanned: it is the first picture whole, the lines above the move too */
+static void picture_late(struct core *c)
+{
+   struct pic_run r;
+   unsigned long full;
+   unsigned k, inside = 0;
+
+   opt_value = "90";
+   if (!pic_start(&r, c))
+   {
+      check(0, "the pictures' program starts at 90");
+      opt_value = "120";
+      return;
+   }
+   full = pic_pixels;
+   /* (the lines scanned are kept from the first picture on) */
+   pic_do(&r, 1, 0, 0);
+   for (k = 0; k < 8; k++)
+      pic_frame(&r);
+   for (k = 0; k < 8; k++)
+   {
+      const int other = !(k & 1);
+      const int did   = pic_do(&r, other ? 0x201 : 1, 0, 0);
+      const uint32_t first = rd32(r.ram, 0x440) & 0xFFFFFFu;
+      check(did && rd32(r.ram, 0x448) == 7, "the pictures are shown");
+      if (pic_present(&r) == first)
+         inside++;
+      check(pic_frames_of(&r, first, 7, full, 1,
+               other ? PIC_GREEN : PIC_RED),
+            "a present the display moves in is its picture, whole");
+      pic_frame(&r);
+   }
+   if (getenv("PM_VERBOSE"))
+      printf("  %u of 8 for the present being scanned\n", inside);
+   check(inside >= 4, "the pictures are for the present being scanned");
+   unload(c);
+   opt_value = "120";
+}
+
 static int picture_mode(const char *core_path, const char *dynarec)
 {
    core_handle_t h = CORE_OPEN(core_path);
@@ -6662,6 +6758,7 @@ static int picture_mode(const char *core_path, const char *dynarec)
    picture_test(&c, "1x(native)", "1");
    picture_test(&c, "2x", "2");
    picture_test(&c, "4x", "disabled");
+   picture_late(&c);
    /* and with PGXP keeping its values for the game's vertices */
    pgxp_mode = "memory only";
    picture_test(&c, "2x", "1");
@@ -7395,6 +7492,97 @@ static int ff7_choco_mode(const char *core_path, const char *cue)
          "the race runs at 120 with pictures between its ticks");
    check(area && worst <= area / 200,
          "every picture between has the race's background");
+   unload(&c);
+   extra_key = extra_value = NULL;
+   opt_key   = NULL;
+   opt_value = NULL;
+   return failures != 0;
+}
+
+/* Final Fantasy VII's snowboard, ff7back <core> <cue> as ff7choco: entered
+ * by the field's request and raced. No picture between is after one it
+ * comes before: at 90 and 120 no more of the picture goes back to where it
+ * was than with the patch off. (Its display reads the clock as it is
+ * drawn, and its snow's picture is of a count its drawing adds to.) */
+static int ff7_back_mode(const char *core_path, const char *cue)
+{
+   static const char *const rates[] = {NULL, "90", "120"};
+   core_handle_t h = CORE_OPEN(core_path);
+   struct core c;
+   uint8_t *ram;
+   void *at;
+   size_t size;
+   unsigned i, r, back[3];
+
+   if (!h || !core_syms(h, &c))
+   {
+      printf("FAIL: cannot open %s\n", core_path);
+      return 1;
+   }
+   extra_key   = OPT_CPU_DYNAREC;
+   extra_value = "execute";
+   opt_key     = OPT_FF7_FPS;
+   opt_value   = NULL;
+   if (!load(&c, cue))
+      return 1;
+   ram = (uint8_t *)c.get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   if (!ram)
+   {
+      printf("FAIL: no RAM\n");
+      unload(&c);
+      return 1;
+   }
+   ff7_to_field(&c, ram);
+   for (i = 0; i < 200 && rd32(ram, 0x9C560) != 8; i++)
+   {
+      if (rd32(ram, 0x9C560) == 1)
+      {
+         wr32(ram, 0x9ACE4, 0x00020000u);
+         wr32(ram, 0x9ABF4, (rd32(ram, 0x9ABF4) & 0xFFFF0000u) | 0x0C00u);
+      }
+      ff7_run(&c, 60);
+   }
+   check(rd32(ram, 0x9C560) == 8, "the field's request starts the snowboard");
+   /* its menus, until its clock runs (the byte at 0x801027A4) */
+   for (i = 0; i < 60 && !ram[0x1027A4]; i++)
+   {
+      ff7_tap(&c, FF7_B, 8);
+      ff7_run(&c, 60);
+      if (ram[0x1027A4])
+         break;
+      ff7_tap(&c, FF7_A, 8);
+      ff7_run(&c, 60);
+   }
+   check(ram[0x1027A4], "the race is on");
+   /* (up held, the board goes on for the length of the test) */
+   host_pad |= 1u << FF7_UP;
+   ff7_run(&c, 300);
+   size = c.serialize_size();
+   at   = malloc(size ? size : 1);
+   check(at && c.serialize(at, size), "a state in the race");
+   for (r = 0; at && r < 3; r++)
+   {
+      if (!c.unserialize(at, size))
+         break;
+      opt_value   = rates[r];
+      opt_updated = true;
+      ff7_run(&c, 60);
+      pic_back_on     = 1;
+      pic_back_n      = 0;
+      pic_back_new    = 0;
+      pic_back_blocks = 0;
+      ff7_run(&c, r == 0 ? 300 : r == 1 ? 450 : 600);
+      pic_back_on = 0;
+      back[r]     = pic_back_blocks;
+      if (getenv("PM_VERBOSE"))
+         printf("  %s: %u new pictures in 300 fields, %u blocks went"
+               " back\n", r ? rates[r] : "off", pic_back_new, back[r]);
+      check(pic_back_new >= (r == 0 ? 250u : r == 1 ? 330u : 380u),
+            "the board goes on, with pictures between");
+      check(back[r] <= back[0], "no picture is after one it comes before");
+   }
+   host_pad &= ~(1u << FF7_UP);
+   free(at);
    unload(&c);
    extra_key = extra_value = NULL;
    opt_key   = NULL;
@@ -8914,6 +9102,8 @@ int main(int argc, char **argv)
       r = netstate_mode(argv[2], argv[3]);
    else if ((argc == 4 || argc == 5) && !strcmp(argv[1], "ff7real"))
       r = ff7_real_mode(argv[2], argv[3], argc == 5 ? argv[4] : "us");
+   else if (argc == 4 && !strcmp(argv[1], "ff7back"))
+      r = ff7_back_mode(argv[2], argv[3]);
    else if (argc == 4 && !strcmp(argv[1], "ff7early"))
       r = ff7_early_mode(argv[2], argv[3]);
    else if (argc >= 3 && !strcmp(argv[1], "picture-files"))
@@ -8932,7 +9122,7 @@ int main(int argc, char **argv)
             " | ff7battle <core> <cue>", argv[0]);
       printf(" | netstate <core> <cue> | ff7real <core> <cue>"
             " [us|pal|int|jp]"
-            " | ff7early <core> <cue>"
+            " | ff7early <core> <cue> | ff7back <core> <cue>"
             " | picture-files <blank:what:lead:picture>...\n");
       return 2;
    }

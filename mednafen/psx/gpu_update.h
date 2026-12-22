@@ -497,6 +497,7 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
                         r->dx_end          = dx_end;
                         r->fb_x            = fb_x;
                         r->dmw             = dmw;
+                        r->start           = PM_PIC_START;
                         r->rgb24           = (GPU.DisplayMode & DISP_RGB24) != 0;
                      }
                      /* dest stays NULL; FrontIO_GPULineHook below
@@ -531,7 +532,8 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
                      const bool picture = GPU_UPDATE_STOCK && pm_pic.cur
                         && !(GPU.DisplayMode & DISP_RGB24)
                         && pm_pic_scan(GPU.surface, dest_line, y,
-                              skip_margin, dx_start, dx_end, dmw, fb_x);
+                              skip_margin, dx_start, dx_end, dmw, fb_x,
+                              PM_PIC_START);
 
                      if (GPU_UPDATE_STOCK && pm_pic.open
                            && pm_pic.nlines < GPU_DEST_LINE_MAX)
@@ -543,6 +545,7 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
                         l->dx_end    = (int16_t)dx_end;
                         l->dmw       = (uint16_t)dmw;
                         l->fb_x      = (int16_t)fb_x;
+                        l->start     = PM_PIC_START;
                         l->rgb24     = (GPU.DisplayMode & DISP_RGB24) != 0;
                         l->slot      = picture;
                      }

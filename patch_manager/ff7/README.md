@@ -1673,6 +1673,17 @@ and the present VSync at 0x800A1710 (orig 0x0C00F3B7).
   toggles). Callgrind in the 60 fps state: Off 5.13 G, 59.83 5.98 G, 120
   9.93 G.
 
+- Two things in the redraw were not the tick's. The display reads its
+  clock from the time source each time it is drawn while the byte
+  0x801027A4 is set (PAL 0x80102844, Japan 0x80105370): drawn after the
+  tick's work it can be a field on, and the digits went forward and back
+  from picture to picture; the redraw clears the byte and draws the time
+  the tick stored. The snow behind the board is one of four pictures by a
+  count its drawing adds to (0x800DBA84; PAL 0x800DD7C8, Japan
+  0x800DE650): the redraw takes one off first.
+- Open: a balloon far down the course (6 to 11 pixels) is drawn without its
+  haze in the pictures between, at 90 and 120.
+
 ### 8.5 Fort Condor (MINI/CONDOR.BIN), commit de9a61c5
 
 2 sites: `jal 0x800B9668` at 0x800B7EA0 (orig 0x0C02E59A, keeps the areas)
@@ -1827,6 +1838,7 @@ every patch off the processor runs the plain paths).
 | Free sections across the library's DrawSync(0) | idle-and-check never ended in the old free mode | free sections never wait for interrupts (2.7) | free |
 | A display moved in the console's vertical blank | at more pictures than fields the scan of a present has shown its first lines before the console's beam reaches them; a game that flips late in its blank (the coaster, the submarine at 120 on the NTSC-U disc) had those lines from the other buffer, and on a PAL console the end of the present before took the new display start | the lines of a present that began in the console's blank are scanned again from a display start set in it; a present that began before it keeps the display start the blank began with (gpu.c, gpu_update.h) | stock: tools/patch_manager/flip_test.S |
 | A present begun before the console's blank at 3 in 2 | at 90 a flip on an odd field falls in a present; its lines after the blank came from the new display start (a tear) | the display start latched at a present's start holds to its end, the blank or not; only the scan from VRAM takes it, picture slots keep their lines (gpu_update.h) | stock: flip cases at 90, NTSC and PAL |
+| A picture shown while its present is scanned, in a present the game flips in | the lines above the flip came from VRAM (the coaster at 90: the upper half of every third picture missing in part of the ride); software renderer | a line scanned keeps the display's start of then, and is scanned again as the same row of the picture (gpu.c, `pm_pic_rescan`) | picture: `picture_late` |
 
 ### 9.4 Timing exactness at stock time
 
@@ -1911,6 +1923,16 @@ A tick's picture at 59.83 / 60 is compared pixel for pixel with Off's: 14
 scenes identical (verified). At 120 the in-betweens are checked with motion
 metrics: per-draw motion (battle), centroid steps (field, 1.24 px median),
 evenness (world map), per-object steps (minigames).
+
+A picture between made with every part put all of the way (the build
+switches `MG_TEST_FRAC`, `WM_TEST_FRAC` and `BT_TEST_FRAC`, 4096) must be the
+tick's own picture: whatever differs is something the drawing steps or reads
+anew. At 120, to the pixel: the motorcycle, the chocobo race, Fort Condor,
+the submarine, the coaster, the world map (both types) and the battle; the
+snowboard but for its balloon (8.4). And no part of the picture may go back:
+blocks of 16 by 16 nearer the picture two before than the one between are
+counted against the game's own (the lane `ff7back`). A pattern that moves
+half its spacing a picture counts too: the motorcycle's road at 60.
 
 ### 10.5 Negative controls
 
