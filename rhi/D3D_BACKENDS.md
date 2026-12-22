@@ -322,6 +322,82 @@ Open:
   hardware loads only R32 typed UAVs. To be checked on Windows;
 - no blit, as on D3D12.
 
+## Direct3D 9: `rhi/rhi_lib_d3d9.c`
+
+Direct3D 9 is shader model 3: no integer types or bit operations, no
+texel fetch, no compute shaders, no storage images. The Vulkan renderer
+keeps VRAM in integer textures, works on it with compute shaders and
+shifts bits in every fragment shader, so the device-layer route D3D12 and
+D3D11 take is closed. Direct3D 9 gets a renderer of its own, after the
+OpenGL renderer's design (`rhi/rhi_lib_gl.c`, `rhi/shaders_gl`), which
+already draws with fixed-function blending, a stencil for the mask bit
+and one render target.
+
+How the OpenGL renderer's shader work is done in floats:
+
+- a texel fetch is `tex2Dlod` at `(x + 0.5) / size` with point sampling;
+  the vertex shader moves positions half a pixel, `gl_FragCoord` is `VPOS`;
+- a 4 or 8 bpp texel: the copy of VRAM that is sampled holds a word as two
+  bytes, and `floor`, `fmod` and a division pick the byte and the nibble.
+  Everything stays below 2^16, which a float holds exactly;
+- the texture window's `(u & mask) | or` is five bit tests an axis;
+- the mask bit, semi-transparency and the minimum/maximum passes are
+  already device state: D24S8, `D3DRS_BLENDFACTOR`, `D3DBLENDOP_REVSUBTRACT`,
+  `MIN`, `MAX`;
+- dithering is a 4x4 texture indexed by `VPOS`;
+- there are no flat varyings: the same value goes on all three vertices.
+
+What Direct3D 9 will not have, or not at first: the native fixed-point
+interpolation (its accumulators need more than a float's 24 bits), the
+exact programmable blend, SABR/xBR/JINC2, texture replacement, HDR, the
+cable chain, multisampling, the temporal upscaler.
+
+Shaders are HLSL text in the renderer's source, compiled before release
+into a table in the tree keyed by a hash of each one's text, as
+parallel-dc's Direct3D 9 renderer has it (`tools/rend/kernels_dx9.sh`
+there). The renderer takes a shader from the table and falls back on the
+frontend's `D3DCompile` only for one that is not in it; a lane fails a run
+that compiles anything. The table has to be made with Microsoft's
+`d3dcompiler_47.dll`: wine's own compiles a vertex shader but refuses a
+pixel shader with an `if` or an integer in it. That file is not in the
+tree and is not fetched by any script; the script that makes the table
+takes its path.
+
+The order of work:
+
+1. **The frame's way out** (done): the context, a frame texture for each
+   sync index, the device taken and given back around every use, the
+   device lost and reset. The software rasterizer still draws, so
+   `rhi_type` stays `RHI_SOFTWARE` and `hardware_d3d9` is taken as a
+   value of the Renderer option without being listed among them.
+2. The shader table and the script that makes it.
+3. Opaque draws at native resolution, VRAM uploads, copies and fills.
+4. Semi-transparency, the mask bit, dithering, the texture window.
+5. Internal resolution, readbacks, drawing to what is sampled.
+6. Bilinear and 3-point filtering, PGXP.
+7. Savestates, run-ahead, the device reset with VRAM on the GPU.
+
+From step 3 on the reference picture is the OpenGL renderer's
+(`tools/glhost`, which runs headless), byte for byte where the float
+arithmetic allows and within a bound where it does not, and the software
+rasterizer's VRAM at native resolution.
+
+The rules of `libretro_d3d9.h` the glue keeps, which
+`tools/d3dhost/d3d9host.c` counts breaches of:
+
+- the device is used only between `lock_context` and `unlock_context`,
+  and is not held across `video_refresh` or the return from `retro_run`;
+  `lock_context` returning true means every state is the frontend's;
+- `wait_sync_index` before a frame's texture is written, never with the
+  device held; one frame texture for each index of the mask;
+- `context_destroy` hands over no texture and leaves nothing on the
+  device, so that the frontend can reset it.
+
+The frame textures are the largest frame's size and a frame shows its own
+part of one, so RetroArch does not rebuild its shader chain when the game
+changes resolution; they are made at `context_reset` and again only for a
+frame larger than any before.
+
 ## Testing
 
 - `tools/d3dhost/core.sh`: the Windows core under wine through
@@ -330,6 +406,8 @@ Open:
   renderer through `tools/vkhost`, picture for picture; two lanes with the
   Vulkan validation layer under vkd3d-proton, which shows a D3D12
   resource used in the wrong state as an image in the wrong layout.
+- the same script runs `tools/d3dhost/d3d9host.c` on DXVK's Direct3D 9:
+  the core with the device and without one, the same frames;
 - `tools/d3dhost/ops.sh`: shader arithmetic, as DXBC on D3D11 and as DXIL
   on D3D12, against the SPIR-V on Vulkan.
 - `tools/d3dhost/run.sh`: every shader is accepted by both APIs; each

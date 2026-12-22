@@ -7457,7 +7457,10 @@ bool retro_load_game(const struct retro_game_info *info)
       snprintf(retro_cd_path, sizeof(retro_cd_path), "%s", info->path);
 
    renderer_request = rhi_intf_get_renderer_request();
-   software_render_requested = renderer_request == FORCE_SOFTWARE;
+   /* (on a Direct3D 9 device the software rasterizer still draws:
+    * rhi/rhi_lib_d3d9.c) */
+   software_render_requested = renderer_request == FORCE_SOFTWARE
+      || renderer_request == FORCE_D3D9;
    check_variables(true);
 
    if (!MDFNI_LoadGame(retro_cd_path))

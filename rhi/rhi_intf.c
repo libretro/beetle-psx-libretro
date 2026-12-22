@@ -50,6 +50,14 @@ extern retro_log_printf_t log_cb;
 extern bool fast_pal;
 extern unsigned int image_height;
 
+#if defined(HAVE_D3D9)
+/* The frame on a Direct3D 9 device (rhi_lib_d3d9.c). The software
+ * rasterizer still draws it, so rhi_type stays RHI_SOFTWARE; only the
+ * frame's way out differs. */
+#include "rhi_lib_d3d9.h"
+static bool rhi_on_d3d9 = false;
+#endif
+
 enum rhi_renderer_type rhi_type                 = RHI_SOFTWARE;
 
 static bool gl_initialized                      = false;
@@ -200,6 +208,11 @@ enum force_renderer_type rhi_intf_get_renderer_request(void)
 
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
+#if defined(HAVE_D3D9)
+      /* (not among the option's values until it draws: rhi/D3D_BACKENDS.md) */
+      if (!strcmp(var.value, "hardware_d3d9"))
+         return FORCE_D3D9;
+#endif
       if (!strcmp(var.value, "hardware_gl"))
          return FORCE_OPENGL;
       if (!strcmp(var.value, "hardware_vk"))
@@ -229,6 +242,9 @@ bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
 #endif
 #if defined(HAVE_D3D11)
    rhi_on_d3d11       = false;
+#endif
+#if defined(HAVE_D3D9)
+   rhi_on_d3d9        = false;
 #endif
 
    tt_coh_reset();
@@ -291,6 +307,22 @@ bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
          osd_message(3, RETRO_LOG_ERROR,
                RETRO_MESSAGE_TARGET_ALL, RETRO_MESSAGE_TYPE_NOTIFICATION,
                "Could not force Direct3D 11 renderer. Falling back to software renderer.");
+         goto soft;
+      }
+#endif
+#if defined(HAVE_D3D9)
+      else if (force_type == FORCE_D3D9)
+      {
+         if (rhi_d3d9_open(is_pal) && rhi_soft_open(is_pal))
+         {
+            rhi_on_d3d9 = true;
+            rhi_type    = RHI_SOFTWARE;
+            rhi_intf_dump_init();
+            return true;
+         }
+         osd_message(3, RETRO_LOG_ERROR,
+               RETRO_MESSAGE_TARGET_ALL, RETRO_MESSAGE_TYPE_NOTIFICATION,
+               "Could not force Direct3D 9 renderer. Falling back to software renderer.");
          goto soft;
       }
 #endif
@@ -469,6 +501,13 @@ void rhi_intf_finalize_frame(const void *fb, unsigned width,
    switch (rhi_type)
    {
       case RHI_SOFTWARE:
+#if defined(HAVE_D3D9)
+         if (rhi_on_d3d9)
+         {
+            rhi_d3d9_finalize_frame(fb, width, height, pitch);
+            break;
+         }
+#endif
          video_cb(fb, width, height, pitch);
          break;
       case RHI_OPENGL:

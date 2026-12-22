@@ -25,6 +25,7 @@ enum force_renderer_type
    FORCE_VULKAN,
    FORCE_D3D12,
    FORCE_D3D11,
+   FORCE_D3D9,
    FORCE_SOFTWARE
 };
 

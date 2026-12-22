@@ -28,7 +28,8 @@
 set -e
 cd "$(dirname "$0")/../.."
 CACHE="${D3DHOST_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/beetle-psx-d3dhost}"
-[ -x "$CACHE/wine.sh" ] || sh tools/d3dhost/run.sh
+# (a wrapper from before Direct3D 9 was run does not load DXVK's)
+{ [ -x "$CACHE/wine.sh" ] && grep -q "d3d9," "$CACHE/wine.sh"; } || sh tools/d3dhost/run.sh
 CORE="${1:-./mednafen_psx_hw_libretro.so}"
 case "$CORE" in /*) ;; *) CORE="$PWD/$CORE" ;; esac
 [ -f "$CORE" ] || { echo "no Linux core at $CORE (make HAVE_HW=1)"; exit 1; }
@@ -49,6 +50,8 @@ x86_64-w64-mingw32-gcc -O1 -Wall -Ilibretro-common/include tools/d3dhost/d3d12ho
    -o "$T/d3d12host.exe" -ld3d12 -ldxguid
 x86_64-w64-mingw32-gcc -O1 -Wall -Ilibretro-common/include tools/d3dhost/d3d11host.c \
    -o "$T/d3d11host.exe" -ld3d11 -ldxguid
+x86_64-w64-mingw32-gcc -O1 -Wall -Ilibretro-common/include tools/d3dhost/d3d9host.c \
+   -o "$T/d3d9host.exe" -ld3d9
 make -s -C tools/vkhost vkhost
 "${CC:-cc}" -std=c89 -pedantic -Wall -Wextra -O2 -o "$T/ppm_near" tools/d3dhost/ppm_near.c
 "${CC:-cc}" -std=c89 -pedantic -Wall -Wextra -O2 -o "$T/raw10_near" tools/d3dhost/raw10_near.c
@@ -460,6 +463,50 @@ else
    grep -n "error" "$T/build2.log" | head; echo "upload blocks: build failed"; fail=1
 fi
 rm -f "$W/rhi/rhi_lib_d3d12.o" "$W/rhi/rhi_lib_d3d11.o"
+
+# Direct3D 9 (rhi/rhi_lib_d3d9.c), so far the frame's way to the frontend:
+# the software rasterizer's picture in a texture of the device's, by the
+# rules of libretro_d3d9.h. tools/d3dhost/d3d9host.c runs the core with
+# the device and without one, and every fifth frame must be the same
+# picture, byte for byte; it fails a run that hands a frame over without
+# the device held or without wait_sync_index first, that holds the device
+# where the frontend needs it, or that leaves something on the device at
+# context_destroy, so that it cannot be reset. The lanes: two sync
+# indices, one, and three with gaps between them; the device lost and
+# reset in the middle of the run; a frame larger than the textures made at
+# the start.
+lane9()
+{
+   # $1 name, $2 options, $3... environment for the host
+   name9="$1"; vars9="$2"; shift 2
+   for mode9 in hardware_d3d9 software; do
+      (cd "$T" && env "$@" D3D12HOST_VARS="${P}_renderer=$mode9;$vars9" D3D12HOST_DUMP_EVERY=5 \
+         D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save9 \
+         xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
+         frame.exe "$FRAMES" "d3d9_${name9}_$mode9" > "d3d9_${name9}_$mode9.log" 2>&1) ||
+      {
+         grep "d3d9host\]\|D3D9\]" "$T/d3d9_${name9}_$mode9.log" | tail -4
+         echo "$name9: the Direct3D 9 host failed ($mode9)"; fail=1; return
+      }
+   done
+   if ! grep -q "Direct3D 9 context" "$T/d3d9_${name9}_hardware_d3d9.log"; then
+      echo "$name9: the core asked for no Direct3D 9 context"; fail=1; return
+   fi
+   n9=0
+   for f9 in "$T/d3d9_${name9}_software"/*.ppm; do
+      n9=$((n9 + 1))
+      cmp -s "$f9" "$T/d3d9_${name9}_hardware_d3d9/$(basename "$f9")" ||
+         { echo "$name9: $(basename "$f9") is another picture on Direct3D 9"; fail=1; return; }
+   done
+   [ "$n9" -gt 0 ] || { echo "$name9: no frames"; fail=1; return; }
+   echo "$name9: same picture on Direct3D 9, $n9 frames ($(grep -o "device resets [0-9]*" "$T/d3d9_${name9}_hardware_d3d9.log"))"
+}
+mkdir -p "$T/save9"
+lane9 "d3d9" ""
+lane9 "d3d9-one-index" "" D3D9HOST_SYNC_MASK=1
+lane9 "d3d9-three-indices" "" D3D9HOST_SYNC_MASK=0x15
+lane9 "d3d9-reset" "" D3D9HOST_RESET_AT=12
+lane9 "d3d9-larger-frame" "${P}_internal_resolution=4x" D3D9HOST_RESET_AT=7
 
 [ "$fail" = 0 ] || exit 1
 echo "d3dhost: the D3D12 and D3D11 renderers match the Vulkan renderer (D3D11 within a bound on: $D3D11_NEAR)"

@@ -38,7 +38,7 @@ cat > "$CACHE/wine.sh" <<WEOF
 #!/bin/sh
 exec env -i HOME="$HOME" PATH=/usr/bin:/bin DISPLAY="\$DISPLAY" \\
    XAUTHORITY="\$XAUTHORITY" WINEPREFIX="$CACHE/prefix" WINEDEBUG=-all \\
-   WINEDLLOVERRIDES="d3d11,dxgi,d3d12,d3d12core=n;mscoree,mshtml=" \\
+   WINEDLLOVERRIDES="d3d9,d3d11,dxgi,d3d12,d3d12core=n;mscoree,mshtml=" \\
    \${VK_ICD_FILENAMES:+VK_ICD_FILENAMES="\$VK_ICD_FILENAMES"} \\
    \${DXVK_SHADER_DUMP_PATH:+DXVK_SHADER_DUMP_PATH="\$DXVK_SHADER_DUMP_PATH"} \\
    \${VK_INSTANCE_LAYERS:+VK_INSTANCE_LAYERS="\$VK_INSTANCE_LAYERS"} \\
@@ -48,6 +48,8 @@ exec env -i HOME="$HOME" PATH=/usr/bin:/bin DISPLAY="\$DISPLAY" \\
    \${D3D12HOST_SAVE_DIR:+D3D12HOST_SAVE_DIR="\$D3D12HOST_SAVE_DIR"} \\
    \${D3D12HOST_RAM_OUT:+D3D12HOST_RAM_OUT="\$D3D12HOST_RAM_OUT"} \\
    \${D3D11HOST_VERSION:+D3D11HOST_VERSION="\$D3D11HOST_VERSION"} \\
+   \${D3D9HOST_RESET_AT:+D3D9HOST_RESET_AT="\$D3D9HOST_RESET_AT"} \\
+   \${D3D9HOST_SYNC_MASK:+D3D9HOST_SYNC_MASK="\$D3D9HOST_SYNC_MASK"} \\
    "$WINE" "\$@"
 WEOF
 chmod +x "$CACHE/wine.sh"
@@ -56,6 +58,7 @@ if [ ! -d "$CACHE/prefix/drive_c/windows/system32" ]; then
 fi
 S="$CACHE/prefix/drive_c/windows/system32"
 cp "$CACHE/dxvk-$DXVK/x64/d3d11.dll" "$CACHE/dxvk-$DXVK/x64/dxgi.dll" \
+   "$CACHE/dxvk-$DXVK/x64/d3d9.dll" \
    "$CACHE/vkd3d-proton-$VKD3D/x64/d3d12.dll" \
    "$CACHE/vkd3d-proton-$VKD3D/x64/d3d12core.dll" "$S/"
 T="$(mktemp -d)"

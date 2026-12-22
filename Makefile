@@ -506,6 +506,11 @@ else
    ifneq ($(filter 1,$(HAVE_D3D12) $(HAVE_D3D11)),)
       LDFLAGS += -ldxguid
    endif
+   # The frame on a Direct3D 9 device (rhi/rhi_lib_d3d9.c): the frontend's
+   # device again, and nothing linked for it.
+   ifeq ($(HAVE_HW),1)
+      HAVE_D3D9 ?= 1
+   endif
 
    ifeq ($(HAVE_LIGHTREC), 1)
       FLAGS += -DHAVE_WIN_SHM

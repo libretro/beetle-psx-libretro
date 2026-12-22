@@ -293,6 +293,13 @@ endif
          FLAGS     += -DHAVE_D3D11
          $(CORE_DIR)/rhi/rhi_lib_d3d11.o: CFLAGS += -Werror=declaration-after-statement
       endif
+      # The frame on a Direct3D 9 device; a renderer of its own to come
+      # (rhi/D3D_BACKENDS.md).
+      ifeq ($(HAVE_D3D9), 1)
+         SOURCES_C += $(CORE_DIR)/rhi/rhi_lib_d3d9.c
+         FLAGS     += -DHAVE_D3D9
+         $(CORE_DIR)/rhi/rhi_lib_d3d9.o: CFLAGS += -Werror=declaration-after-statement
+      endif
    endif
 
    ifneq ($(STATIC_LINKING), 1)
