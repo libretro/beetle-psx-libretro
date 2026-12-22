@@ -1452,6 +1452,9 @@ static void commandbuffer_set_input_attachments(struct CommandBuffer *self, unsi
 }
 
 static bool device_input_attachment_is_copy(void) { return true; }
+/* A render target is not an input on D3D12: the renderer's draws that
+ * texture from what was drawn read its copy of those texels. */
+static bool device_can_sample_render_target(void) { return false; }
 
 static void rhi_d3d12_shadow_make(rhi_d3d12_image *img);
 

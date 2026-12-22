@@ -35,6 +35,11 @@ Known gaps, to close before it is a default:
   without input attachments. The renderer tells the layer what the draw
   can cover (`commandbuffer_set_input_attachment_rect`) and only that is
   copied, but it is still a copy and two state changes per such draw;
+- a draw that textures from what was drawn (the scaled framebuffer it
+  is drawing to) reads the renderer's copy of those rectangles, at every
+  scale: a render target is not an input on D3D
+  (`device_can_sample_render_target`). Vulkan reads the target itself
+  where the pass does not write those texels;
 - resource states are tracked as the commands are recorded: right while
   the renderer records one list at a time in submit order, which is what
   it does today;

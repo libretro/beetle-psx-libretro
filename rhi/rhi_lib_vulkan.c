@@ -4669,6 +4669,11 @@ static void commandbuffer_copy_buffer_whole(struct CommandBuffer *self,
    /* (and makes that copy's texture when told, at the renderer's start,
     * which image draws will read) */
    static void device_prepare_input_attachment(Device *self, const Image *image);
+   /* May a draw sample the image it draws to, where the texels it reads
+    * are ones it does not write? Vulkan: yes (the image is in the general
+    * layout). D3D: no, a render target is not an input; the renderer then
+    * always reads its copy of those texels. */
+   static bool device_can_sample_render_target(void);
    static void commandbuffer_set_input_attachment_rect(struct CommandBuffer *self,
          const VkRect2D *rect);
    static bool fence_wait(Fence *fence);
@@ -10620,7 +10625,8 @@ static bool renderer_ensure_scaled_read_snapshot(Renderer *self)
 {
    ImageCreateInfo info;
 
-   if (self->scaling <= 1 || self->msaa > 1 ||
+   /* (at 1x a device that can sample its render target reads it live) */
+   if ((self->scaling <= 1 && device_can_sample_render_target()) || self->msaa > 1 ||
        ih_is_valid(&self->scaled_read_snapshot))
       return true;
    if (self->scaled_read_snapshot_failed)
@@ -11774,8 +11780,10 @@ static void renderer_snapshot_scaled_texture_reads(Renderer *self)
    if (Rect2DVec_empty(&self->queue.scaled_texture_reads))
       return;
 
-   /* Single-sample: the reads are of blocks the pass leaves alone. */
-   if (self->msaa == 1 && !renderer_scaled_reads_written(self))
+   /* Single-sample: the reads are of blocks the pass leaves alone, on a
+    * device that lets a pass sample its own target. */
+   if (self->msaa == 1 && device_can_sample_render_target() &&
+         !renderer_scaled_reads_written(self))
    {
       renderer_flush_blits(self);
       renderer_flush_resolves(self);
@@ -11795,6 +11803,9 @@ static void renderer_snapshot_scaled_texture_reads(Renderer *self)
          ih_get(&self->scaled_framebuffer);
    dst = self->msaa > 1 ? ih_get(&self->scaled_framebuffer) :
          ih_get(&self->scaled_read_snapshot);
+   /* (no copy to read from: the draws read the target itself) */
+   if (!src || !dst)
+      return;
 
    renderer_flush_blits(self);
    renderer_flush_resolves(self);
@@ -12199,7 +12210,8 @@ static void renderer_flush_render_pass(Renderer *self, const TTRect *rect, bool 
 
 static const ImageView *renderer_get_scaled_read_view(Renderer *self)
 {
-   if (self->scaling > 1 && self->msaa == 1 && !self->scaled_read_live)
+   if ((self->scaling > 1 || !device_can_sample_render_target()) &&
+         self->msaa == 1 && !self->scaled_read_live)
       return image_get_view(ih_get(&self->scaled_read_snapshot));
    if (self->scaling > 1 || self->msaa == 1)
       return iv_get(imageview_vec_at(&self->scaled_views, 0));
@@ -16882,6 +16894,7 @@ static bool fence_wait(Fence *fence)
 
    /* (Vulkan reads the attachment itself) */
    static bool device_input_attachment_is_copy(void) { return false; }
+   static bool device_can_sample_render_target(void) { return true; }
    static void device_prepare_input_attachment(Device *self, const Image *image)
    {
       (void)self; (void)image;
@@ -23161,7 +23174,10 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
       if (palette && read_palette)
          fbatlas_sync_domain(self, domain, &palette_rect);
 
-      if (domain == Domain_Scaled && self->listener->scaling > 1)
+      /* (at 1x too where the draw cannot sample its own target: it reads
+       * the copy made of these rectangles) */
+      if (domain == Domain_Scaled &&
+            (self->listener->scaling > 1 || !device_can_sample_render_target()))
       {
          fbatlas_queue_scaled_texture_read(self, &shifted);
          if (palette && read_palette)
