@@ -206,9 +206,19 @@ Checked under wine on DXVK over lavapipe (`tools/d3dhost/core.sh`,
 through `tools/d3dhost/d3d11host.c`): the test content at 1x, 2x and 4x,
 the semi-transparency modes, adaptive smoothing, PGXP and the VRAM view
 draw Vulkan's picture byte for byte, on both interface versions. Two
-lanes do not yet: bilinear filtering (373 of 76800 pixels, by at most 9
-of 255) and the composite cable (one pixel, by 1). Both are arithmetic
-in the translated DXBC shaders, not yet found. Nothing has run on
+lanes come close: bilinear filtering (4 of 76800 pixels, by at most 2 of
+255) and the composite cable (one pixel, by 1). Both filters add
+products of colours and weights that the shader does not declare
+precise, so a driver may fuse a product and a sum into one rounding;
+lavapipe does that differently for the SPIR-V DXVK makes of the DXBC and
+for the Vulkan renderer's own module, and where a colour sits on a
+rounding boundary it lands on the other side. `core.sh` holds those two
+lanes to a bound. (What was a translation fault there is gone: spirv-opt
+rewrote float arithmetic on the way to the D3D shaders, a division by a
+constant into a multiplication and `a*c + b*c` into `(a + b)*c`;
+`spv_lower` now marks the arithmetic so that it is left alone, and
+unmarks it after. That alone took the bilinear lane from 373 pixels by
+up to 9 to these 4.) Nothing has run on
 Windows.
 
 Same shared renderer, a device layer that differs from D3D12's where the

@@ -50,6 +50,7 @@ x86_64-w64-mingw32-gcc -O1 -Wall -Ilibretro-common/include tools/d3dhost/d3d12ho
 x86_64-w64-mingw32-gcc -O1 -Wall -Ilibretro-common/include tools/d3dhost/d3d11host.c \
    -o "$T/d3d11host.exe" -ld3d11 -ldxguid
 make -s -C tools/vkhost vkhost
+"${CC:-cc}" -std=c89 -pedantic -Wall -Wextra -O2 -o "$T/ppm_near" tools/d3dhost/ppm_near.c
 
 # No BIOS file in either system directory: both boot the built-in OpenBIOS.
 mkdir -p "$T/sys" "$T/save"
@@ -75,22 +76,32 @@ lane11() {
       echo "$1: the D3D11 device layer reported errors"
       fail=1
    elif cmp -s "$T/vk_$4/$last" "$d/d3d11_$1/$last"; then
-      case " $D3D11_DIFFERS " in
-         *" $1 "*) echo "$1: same picture on D3D11 now: take it off D3D11_DIFFERS"; fail=1 ;;
+      case " $D3D11_NEAR " in
+         *" $1:"*) echo "$1: same picture on D3D11 now: take it off D3D11_NEAR"; fail=1 ;;
          *) echo "$1: same picture on D3D11" ;;
       esac
    else
-      case " $D3D11_DIFFERS " in
-         *" $1 "*) echo "$1: D3D11 differs from Vulkan (known, rhi/D3D_BACKENDS.md)" ;;
-         *) echo "$1: D3D11 and Vulkan draw different pictures"; fail=1 ;;
-      esac
+      bound=""
+      for n in $D3D11_NEAR; do
+         [ "${n%%:*}" = "$1" ] && bound="${n#*:}"
+      done
+      if [ -n "$bound" ] && near=$("$T/ppm_near" "$T/vk_$4/$last" "$d/d3d11_$1/$last" "${bound%%:*}" "${bound#*:}"); then
+         echo "$1: D3D11 within its bound of Vulkan ($near)"
+      else
+         echo "$1: D3D11 and Vulkan draw different pictures${near:+ ($near)}"
+         fail=1
+      fi
    fi
 }
-# Lanes whose D3D11 picture is known to differ from Vulkan's, by little
-# (shader arithmetic in the DXBC; rhi/D3D_BACKENDS.md has the numbers).
-# They are reported, not failed, until that is found; a lane listed here
-# that matches fails, so the list cannot go stale.
-D3D11_DIFFERS="bilinear composite"
+# Lanes whose D3D11 picture is not Vulkan's to the bit, as
+# name:pixels:delta, the most that may differ. The two filters there add
+# products of colours and weights; nothing in the shader says in what
+# order (it is not declared precise), a driver may fuse a product and a
+# sum into one rounding, and lavapipe does so differently for the SPIR-V
+# DXVK makes of the DXBC and for the Vulkan renderer's own
+# (tools/d3dhost/ops.sh shows the sum exact once it is precise). A lane
+# listed here that matches fails, so the list cannot go stale.
+D3D11_NEAR="bilinear:16:2 composite:4:1"
 while IFS='|' read -r name content layers vars; do
    [ -n "$name" ] || continue
    VKHOST_SYSTEM_DIR="$T/sys" VKHOST_SAVE_DIR="$T/save" \
@@ -201,4 +212,4 @@ fi
 rm -f "$W/rhi/rhi_lib_d3d12.o" "$W/rhi/rhi_lib_d3d11.o"
 
 [ "$fail" = 0 ] || exit 1
-echo "d3dhost: the D3D12 and D3D11 renderers match the Vulkan renderer (D3D11 but for: $D3D11_DIFFERS)"
+echo "d3dhost: the D3D12 and D3D11 renderers match the Vulkan renderer (D3D11 within a bound on: $D3D11_NEAR)"

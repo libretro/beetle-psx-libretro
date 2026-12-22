@@ -51,7 +51,8 @@ while read -r m; do
       --eliminate-dead-functions "$w.raw.spv" -o "$w.in.spv"
    "$WORK/spv_lower" "$w.in.spv" "$w.low.spv" "$w.spec"
    spirv-val "$w.low.spv"
-   spirv-opt -O "$w.low.spv" -o "$w.spv"
+   spirv-opt -O "$w.low.spv" -o "$w.opt.spv"
+   "$WORK/spv_lower" --loosen "$w.opt.spv" "$w.spv"
    "$WORK/spirv_dxbc" "$w.spv" "$w.dxbc" "$w.info.inc"
    if [ "$stage" = compute ]; then
       "$S2D" -s compute -o "$w.dxil" "$w.spv" >/dev/null

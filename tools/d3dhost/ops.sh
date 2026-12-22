@@ -24,7 +24,9 @@ glslangValidator -V tools/spirv_d3d/tests/ops.comp -o "$T/ops.spv" >/dev/null
 spirv-opt --merge-return --inline-entry-points-exhaustive \
    --eliminate-dead-functions "$T/ops.spv" -o "$T/ops.in.spv"
 "$T/spv_lower" "$T/ops.in.spv" "$T/ops.low.spv" "$T/ops.spec"
-spirv-opt -O "$T/ops.low.spv" -o "$T/ops.opt.spv"
+spirv-opt -O "$T/ops.low.spv" -o "$T/ops.tight.spv"
+"$T/spv_lower" --loosen "$T/ops.tight.spv" "$T/ops.opt.spv"
+spirv-val "$T/ops.opt.spv"
 "$T/spirv_dxbc" "$T/ops.opt.spv" "$T/ops.dxbc"
 "$T/ops_vk" "$T/ops.spv" "$T/ref.raw"
 (cd "$T" && xvfb-run -a "$CACHE/wine.sh" ./ops_d3d11.exe ops.dxbc d3d.raw 2>/dev/null) ||

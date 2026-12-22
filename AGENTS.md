@@ -117,6 +117,12 @@ no HLSL in this tree and no shader compiler in the core.
   table (`rhi_d3d_shader_infos`): a storage image is a UAV in both, also
   one declared `readonly` (Mesa would make that a texture; its patch
   turns that off).
+- **The same arithmetic.** The optimiser on the way to the D3D shaders
+  must not rewrite float arithmetic (it would round differently from the
+  Vulkan module): `spv_lower` marks it NoContraction before `spirv-opt`
+  and `--loosen` unmarks it after. A sum of products that has to come
+  out the same on every driver is declared `precise` in the GLSL;
+  otherwise a driver may fuse it either way.
 - **No specialization.** D3D has none: `spv_lower` turns every
   specialization constant, and NumWorkgroups, into a read of a constant
   buffer the renderer fills (`rhi/rhi_d3d_shaders.h`). A specialization

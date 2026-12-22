@@ -76,6 +76,24 @@ void main()
       case 18u: r = uint(int(fa * 100.0)) + uint(fbv * 100.0); break;
       case 19u: r = fb(float(ia >> 8)) ^ fb(float(ua >> 8)); break;
       case 20u: r = (fa < fbv ? 1u : 0u) | (fa >= 0.0 ? 2u : 0u) | (fa == fbv ? 4u : 0u) | (fa != 0.5 ? 8u : 0u) | (isnan(fa) ? 16u : 0u); break;
+      /* The bilinear texture filter's arithmetic (rhi/shaders_vulkan/vram.h):
+       * the offset to the neighbouring texel and its weight, the four
+       * taps weighted, the division by the opacity, and a colour rebuilt
+       * as a 1555 word. Exact, divisions by a constant included (spv_lower
+       * keeps the optimiser from making them multiplications). The
+       * weighted sum is declared precise here: without that a driver may
+       * fuse its products and sums either way, and does so differently
+       * for the two translations (it is not precise in the renderer). */
+      case 21u: { vec2 uf = fract(vec2(fa, fbv + fa)) - vec2(0.5, 0.5); vec2 uo = sign(uf); uf = abs(uf); r = fb(uo.x) ^ (fb(uo.y) << 1) ^ (fb(uf.x) >> 1) ^ fb(uf.y) ^ fb(float(ua & 31u) / 31.0); break; }
+      case 22u: { vec2 uf = abs(fract(vec2(fa, fbv * 0.37)) - vec2(0.5, 0.5));
+                  vec4 t0 = vec4(ua & 31u, (ua >> 5) & 31u, (ua >> 10) & 31u, 1.0) / vec4(31.0, 31.0, 31.0, 1.0);
+                  vec4 t1 = vec4(ub & 31u, (ub >> 5) & 31u, (ub >> 10) & 31u, (ub >> 15) & 1u) / vec4(31.0, 31.0, 31.0, 1.0);
+                  precise vec4 t = t0 * (1. - uf.x) * (1. - uf.y) + t1 * uf.x * (1. - uf.y) + t0.zyxw * (1. - uf.x) * uf.y + t1.zyxw * uf.x * uf.y;
+                  t.rgb = t.rgb * (1. / t.w);
+                  r = fb(t.x) ^ (fb(t.y) << 1) ^ (fb(t.z) >> 1) ^ fb(t.w); break; }
+      case 24u: { vec4 c = vec4(ua & 255u, (ua >> 8) & 255u, (ua >> 16) & 255u, ua >> 31) / vec4(255.0, 255.0, 255.0, 1.0);
+                  r = (uint(floor(c.a + 0.5)) << 15) | (uint(floor(c.b * 31. + 0.5)) << 10) | (uint(floor(c.g * 31. + 0.5)) << 5) | uint(floor(c.r * 31. + 0.5)); break; }
+      case 44u: { vec2 cd = vec2(fa * 300.0, fbv * 77.0 + fa); ivec2 ci = ivec2(mod(cd, vec2(1024.0, 512.0)) * 2.0); r = uint(ci.x) + uint(ci.y) * 4096u; break; }
       case 45u: r = fb(dot(abs(v), abs(v.yxwz)) + dot(abs(v.xy), v.ww)); break;
       case 46u: { vec3 t = m * abs(v.xyz); r = fb(t.x + t.y); break; }
       case 23u: { vec4 t = v.wzyx * 2.0 + v.xxyy; t.y = fa; r = fb(t.x) + fb(t.y) + fb(t.z) + fb(t.w); break; }

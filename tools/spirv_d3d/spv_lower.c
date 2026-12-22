@@ -19,8 +19,19 @@
  * the renderer binds there a texture holding what the attachment held
  * before the draw.
  *
+ * The optimiser run on the lowered module (spirv-opt -O) may rewrite
+ * float arithmetic that is not marked NoContraction: a division by a
+ * constant becomes a multiplication by its reciprocal, a*c + b*c becomes
+ * (a + b)*c. Each rounds differently from what the Vulkan renderer's own
+ * module computes, and a colour that sits on a rounding boundary then
+ * comes out one step away (seen: the bilinear filter). So the sums,
+ * products and quotients are all marked NoContraction here, and --loosen
+ * takes the mark off again after the optimiser, leaving it only where
+ * the shader had it (those results are given a name to tell them by).
+ *
  *   spv_lower <in.spv|in.inc> <out.spv> <out.spec>
  *   spv_lower --binary <in.inc> <out.spv>      only convert
+ *   spv_lower --loosen <in.spv> <out.spv>      after the optimiser
  *
  * out.spec lists "id default" per constant, in hex, for the renderer's
  * defaults. C89. Build tool only. */
@@ -75,6 +86,17 @@
 #define BUILTIN_NUM_WORKGROUPS 24
 #define BUILTIN_FRAG_COORD 15
 #define DEC_INPUT_ATTACHMENT_INDEX 43
+#define DEC_NO_CONTRACTION 42
+#define OP_FNEGATE 127
+#define OP_FADD 129
+#define OP_FSUB 131
+#define OP_FMUL 133
+#define OP_FDIV 136
+#define OP_FREM 140
+#define OP_FMOD 141
+#define OP_VECTOR_TIMES_SCALAR 142
+/* The name given to a result the shader itself declared precise. */
+#define PRECISE_NAME "bpsx.precise"
 #define CAP_INPUT_ATTACHMENT 40
 #define DIM_2D 1
 #define DIM_SUBPASS_DATA 6
@@ -320,7 +342,8 @@ static void lower_subpass(void)
 
 int main(int argc, char **argv)
 {
-   spv_buf in, out, decos, globals, entry;
+   spv_buf in, out, decos, globals, entry, names;
+   size_t first_anno = 0;
    size_t i, first_fn = 0, last_anno = 0, entry_insert = 0;
    u32 nw_var = 0, entry_fn = 0;
    u32 t_uint, t_v4, t_v3, t_arr, t_struct, p_struct, p_uint, p_v4, t_bool;
@@ -333,6 +356,32 @@ int main(int argc, char **argv)
    {
       spv_read(argv[2], &in);
       spv_write(argv[3], in.w, in.n);
+      return 0;
+   }
+   if (argc == 4 && !strcmp(argv[1], "--loosen"))
+   {
+      static unsigned char named[65536];
+      const size_t len = (sizeof(PRECISE_NAME) + 3) / 4;
+      spv_read(argv[2], &in);
+      W = in.w;
+      NW = in.n;
+      memset(&out, 0, sizeof(out));
+      for (i = 5; i < NW; i += wc_of(i))
+         if (op_of(i) == OP_NAME && wc_of(i) == 2 + len && W[i + 1] < 65536 &&
+               !memcmp(&W[i + 2], PRECISE_NAME, sizeof(PRECISE_NAME)))
+            named[W[i + 1]] = 1;
+      spv_push_n(&out, W, 5);
+      for (i = 5; i < NW; i += wc_of(i))
+      {
+         if (op_of(i) == OP_NAME && W[i + 1] < 65536 && named[W[i + 1]] && wc_of(i) == 2 + len &&
+               !memcmp(&W[i + 2], PRECISE_NAME, sizeof(PRECISE_NAME)))
+            continue;
+         if (op_of(i) == OP_DECORATE && W[i + 2] == DEC_NO_CONTRACTION &&
+               !(W[i + 1] < 65536 && named[W[i + 1]]))
+            continue;
+         spv_push_n(&out, &W[i], wc_of(i));
+      }
+      spv_write(argv[3], out.w, out.n);
       return 0;
    }
    if (argc != 4)
@@ -353,6 +402,7 @@ int main(int argc, char **argv)
    memset(&decos, 0, sizeof(decos));
    memset(&globals, 0, sizeof(globals));
    memset(&entry, 0, sizeof(entry));
+   memset(&names, 0, sizeof(names));
 
    /* Survey. */
    for (i = 5; i < NW; i += wc_of(i))
@@ -367,6 +417,8 @@ int main(int argc, char **argv)
       if (op == OP_DECORATE && W[i + 2] == DEC_BUILTIN &&
             W[i + 3] == BUILTIN_NUM_WORKGROUPS)
          nw_var = W[i + 1];
+      if ((op == OP_DECORATE || op == OP_MEMBER_DECORATE) && !first_anno)
+         first_anno = i;
       if (op == OP_DECORATE || op == OP_MEMBER_DECORATE)
          last_anno = i + wc_of(i);
       if (op >= OP_SPEC_CONSTANT_TRUE && op <= OP_SPEC_CONSTANT_OP)
@@ -518,6 +570,36 @@ int main(int argc, char **argv)
       spv_push(&decos, 0);
    }
 
+   /* The float arithmetic the optimiser is to leave as it is (the note
+    * at the top): marked, and named where the mark is the shader's. */
+   {
+      static unsigned char precise[65536];
+      for (i = 5; i < NW; i += wc_of(i))
+         if (op_of(i) == OP_DECORATE && W[i + 2] == DEC_NO_CONTRACTION && W[i + 1] < 65536)
+            precise[W[i + 1]] = 1;
+      for (i = first_fn; i < NW; i += wc_of(i))
+      {
+         u32 op = op_of(i), id;
+         if (op != OP_FNEGATE && op != OP_FADD && op != OP_FSUB && op != OP_FMUL &&
+               op != OP_FDIV && op != OP_FREM && op != OP_FMOD && op != OP_VECTOR_TIMES_SCALAR)
+            continue;
+         id = W[i + 2];
+         if (id < 65536 && precise[id])
+         {
+            u32 text[(sizeof(PRECISE_NAME) + 3) / 4];
+            memset(text, 0, sizeof(text));
+            memcpy(text, PRECISE_NAME, sizeof(PRECISE_NAME));
+            spv_push(&names, ((u32)(2 + sizeof(text) / 4) << 16) | OP_NAME);
+            spv_push(&names, id);
+            spv_push_n(&names, text, sizeof(text) / 4);
+            continue;
+         }
+         spv_push(&decos, (3u << 16) | OP_DECORATE);
+         spv_push(&decos, id);
+         spv_push(&decos, DEC_NO_CONTRACTION);
+      }
+   }
+
    /* The loads and the instructions spec constant ops stand for. */
    sf = fopen(argv[3], "w");
    if (!sf)
@@ -646,12 +728,16 @@ int main(int argc, char **argv)
             break;
       last_anno = i;
    }
+   if (!first_anno)
+      first_anno = last_anno;
 
    /* Write. */
    spv_push_n(&out, W, 5);
    for (i = 5; i < NW; i += wc_of(i))
    {
       u32 op = op_of(i), n = wc_of(i);
+      if (i == first_anno)
+         spv_push_n(&out, names.w, names.n);
       if (i == last_anno)
          spv_push_n(&out, decos.w, decos.n);
       if (i == first_fn)
