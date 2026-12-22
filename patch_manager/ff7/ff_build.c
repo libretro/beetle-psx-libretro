@@ -68,6 +68,9 @@ extern struct ff_build fb;
 u32 ff_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
 u32 rl_tick_mine(void);
 u32 rl_next_mine(void);
+u32 rl_half(void);
+void rl_pose(u32 end);
+void rl_drawn(void);
 #define GAME(fn, a0, a1, a2, a3) \
    (fb.call_fn = (fn), ff_game_call((u32)(a0), (u32)(a1), (u32)(a2), (u32)(a3)))
 #define DrawSync(a)          GAME(FA_DRAWSYNC, a, 0, 0, 0)
@@ -119,6 +122,8 @@ u32 rl_next_mine(void);
 #define FB_GAP        8            /* fields between two logic ends that
                                     * are still neighbouring ticks */
 
+#define FB_HALF 512   /* the words of 64 bones */
+
 struct fb_model
 {
    u32 model;     /* the model, 0 for a free slot */
@@ -151,7 +156,8 @@ struct fb_set
 /* In patch memory at fb (ff_fps.ld); the first words are ff_fps.S's */
 struct ff_build
 {
-   u32 mode;      /* 0 the game's drawing, 1 keeping a tick, 2 between */
+   u32 mode;      /* 0 the game's drawing, 1 keeping a tick, 2 between, 3
+                   * keeping one half way from the bones kept to its own */
    u32 game_sp;   /* ff_fps.S: the game's $sp and $ra at the hook */
    u32 game_ra;
    u32 call_fn;   /* ff_fps.S, ff_game_call: the routine, this code's $sp
@@ -196,6 +202,7 @@ struct ff_build
    u32 check;        /* FB_CHECK: the core's CHECK answer, the last build's:
                       * pictures that left VRAM changed | refused << 16 */
    struct fb_set set[2];
+   u32 half[FB_HALF]; /* a model's own bones, while they are put half way */
 };
 
 
@@ -468,15 +475,54 @@ static void fb_hooks(int on)
 /* ---- ModelDraw's sites while a drawing here runs (ff_fps.S, ff_model):
  * the model's bones kept, or put between the two ticks', before the
  * game's ModelDraw runs on them from the game's own stack */
+static void fb_bones_between(u32 *bones, const s32 *a, const s32 *b,
+      u32 words, u32 frac)
+{
+   u32 i, j;
+   for (i = 0; i < words; i += 8)
+      if (fb_abs(b[i + 5] - a[i + 5]) > FF_CUT_BONE
+            || fb_abs(b[i + 6] - a[i + 6]) > FF_CUT_BONE
+            || fb_abs(b[i + 7] - a[i + 7]) > FF_CUT_BONE)
+         a = b;
+   for (i = 0; i < words; i += 8)
+   {
+      /* a 3x3 of s16 in the first 18 bytes, the translation in the
+       * last 3 words. A bone turned more than 60 degrees in the tick is
+       * this tick's: halfway between two rotations far apart is a
+       * matrix near nothing, which the model's drawing blows up */
+      s32 dot = 0;
+      for (j = 0; j < 9; j++)
+      {
+         s32 ea = (short)(j & 1 ? a[i + j / 2] >> 16 : a[i + j / 2]);
+         s32 eb = (short)(j & 1 ? b[i + j / 2] >> 16 : b[i + j / 2]);
+         dot += ea * eb;
+      }
+      if (dot < FF_CUT_TURN)
+      {
+         for (j = 0; j < 8; j++)
+            bones[i + j] = (u32)b[i + j];
+         continue;
+      }
+      for (j = 0; j < 5; j++)
+      {
+         s32 lo = fb_lerp((short)a[i + j], (short)b[i + j], frac);
+         s32 hi = fb_lerp(a[i + j] >> 16, b[i + j] >> 16, frac);
+         bones[i + j] = ((u32)hi << 16) | ((u32)lo & 0xffff);
+      }
+      for (j = 5; j < 8; j++)
+         bones[i + j] = (u32)fb_lerp(a[i + j], b[i + j], frac);
+   }
+}
+
 void ff_model_bones(u32 model)
 {
    u32 words = (u32)(*(volatile unsigned char *)(model + 2)) * 8;
    u32 *bones = *(u32 **)(model + 0x20);
    struct fb_set *cur = &fb.set[fb.cur];
    struct fb_model *m, *p;
-   u32 i, j;
+   u32 i;
 
-   if (fb.mode == 1)
+   if (fb.mode == 1 || fb.mode == 3)
    {
       if (!words || cur->pool_used + words > FB_POOL)
          return;
@@ -491,6 +537,17 @@ void ff_model_bones(u32 model)
          m->at    = cur->pool_used;
          cur->pool_used += words;
       }
+      else if (fb.mode == 3)
+      {
+         /* a tick that is half of the game's: from the pose of its start,
+          * kept, to the one it goes to */
+         u32 *own = fb.half;
+         for (i = 0; i < words && i < FB_HALF; i++)
+            own[i] = bones[i];
+         if (words <= FB_HALF)
+            fb_bones_between(bones, (const s32 *)&cur->pool[m->at],
+                  (const s32 *)own, words, 2048);
+      }
       for (i = 0; i < words; i++)
          cur->pool[m->at + i] = bones[i];
       return;
@@ -501,39 +558,7 @@ void ff_model_bones(u32 model)
    {
       const s32 *a = (const s32 *)&fb.set[fb.cur ^ 1].pool[p->at];
       const s32 *b = (const s32 *)&cur->pool[m->at];
-      for (i = 0; i < words; i += 8)
-         if (fb_abs(b[i + 5] - a[i + 5]) > FF_CUT_BONE
-               || fb_abs(b[i + 6] - a[i + 6]) > FF_CUT_BONE
-               || fb_abs(b[i + 7] - a[i + 7]) > FF_CUT_BONE)
-            a = b;
-      for (i = 0; i < words; i += 8)
-      {
-         /* a 3x3 of s16 in the first 18 bytes, the translation in the
-          * last 3 words. A bone turned more than 60 degrees in the tick is
-          * this tick's: halfway between two rotations far apart is a
-          * matrix near nothing, which the model's drawing blows up */
-         s32 dot = 0;
-         for (j = 0; j < 9; j++)
-         {
-            s32 ea = (short)(j & 1 ? a[i + j / 2] >> 16 : a[i + j / 2]);
-            s32 eb = (short)(j & 1 ? b[i + j / 2] >> 16 : b[i + j / 2]);
-            dot += ea * eb;
-         }
-         if (dot < FF_CUT_TURN)
-         {
-            for (j = 0; j < 8; j++)
-               bones[i + j] = (u32)b[i + j];
-            continue;
-         }
-         for (j = 0; j < 5; j++)
-         {
-            s32 lo = fb_lerp((short)a[i + j], (short)b[i + j], fb.frac);
-            s32 hi = fb_lerp(a[i + j] >> 16, b[i + j] >> 16, fb.frac);
-            bones[i + j] = ((u32)hi << 16) | ((u32)lo & 0xffff);
-         }
-         for (j = 5; j < 8; j++)
-            bones[i + j] = (u32)fb_lerp(a[i + j], b[i + j], fb.frac);
-      }
+      fb_bones_between(bones, a, b, words, fb.frac);
    }
 }
 
@@ -587,7 +612,7 @@ static void fb_draw(u32 f)
       BgDraw(f);
    ModelsDraw(f);
    FieldDraw1();
-   if (fb.mode == 1)
+   if (fb.mode != 2)
       fb_rain_keep(&fb.set[fb.cur]);
    else
       fb_rain_put(&fb.set[fb.cur ^ 1], &fb.set[fb.cur], fb.frac);
@@ -629,8 +654,30 @@ static u32 fb_present(u32 i, u32 k)
    return 1;
 }
 
+static void fb_queue_hide(void);
+
+/* The bones of the poses a half tick comes from, kept for fb_keep. What
+ * it draws is thrown away with the rest of the RAM it changed */
+static void fb_keep_start(u32 i)
+{
+   struct fb_set *s = &fb.set[fb.cur];
+   u32 j;
+   s->pool_used = 0;
+   for (j = 0; j < FB_MODELS; j++)
+      s->model[j].model = 0;
+   rl_pose(0);
+   fb.mode = 1;
+   fb_hooks(1);
+   ModelsDraw(FRAME(i));
+   fb_hooks(0);
+   fb.mode = 0;
+   FB_RESTORE();
+   fb_queue_hide();
+   rl_pose(1);
+}
+
 /* The tick's state: read, then evaluated by the game's own drawing */
-static void fb_keep(u32 i)
+static void fb_keep(u32 i, u32 half)
 {
    struct fb_set *s = &fb.set[fb.cur];
    u32 f = FRAME(i), n = (u32)(s32)ACTORS, a, j;
@@ -644,10 +691,13 @@ static void fb_keep(u32 i)
    s->scroll[1] = SCROLL(1);
    for (j = 0; j < FB_FADES; j++)
       s->fade[j] = *fb_fade_at[j];
-   s->pool_used = 0;
-   for (j = 0; j < FB_MODELS; j++)
-      s->model[j].model = 0;
-   fb.mode = 1;
+   if (!half)
+   {
+      s->pool_used = 0;
+      for (j = 0; j < FB_MODELS; j++)
+         s->model[j].model = 0;
+   }
+   fb.mode = half ? 3 : 1;
    fb_hooks(1);
    fb_draw(f);
    fb_hooks(0);
@@ -772,7 +822,7 @@ void ff_probe(void)
  * 2, on patch memory's stack */
 void ff_build(void)
 {
-   u32 i = BUF_INDEX & 1, n = ff[0], k, fields, uneven = 0;
+   u32 i = BUF_INDEX & 1, n = ff[0], k, fields, uneven = 0, half;
    s32 v = VCOUNT;
 #ifdef FF_PIC_EMULATE
    u32 vram;
@@ -842,6 +892,10 @@ void ff_build(void)
       }
    }
    fb.own = 0;
+   half   = fb.have_prev && rl_half();
+   if (half)
+      fb_keep_start(i);
+   rl_drawn();
    /* the tick's own picture, for its flip: the drawing that keeps the
     * tick's state is the game's own with its uploads (the ones the
     * library has yet to do first), into the picture, which puts VRAM
@@ -856,7 +910,7 @@ void ff_build(void)
       else
          fb.refused++;
    }
-   fb_keep(i);
+   fb_keep(i, half);
    if (fb.own)
    {
       fb_present(i, n);

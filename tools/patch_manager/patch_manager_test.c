@@ -7621,6 +7621,32 @@ static unsigned ff7_real_effects(struct core *c, uint8_t *ram,
    return n;
 }
 
+/* A scene with no pad, its models moving where they stand: the pictures
+ * of 48 fields */
+#define FF7_POSES 48
+static unsigned ff7_real_poses(struct core *c, const void *state,
+      size_t size, const char *type, uint32_t *hash)
+{
+   unsigned i, n = 0;
+
+   if (!c->unserialize(state, size))
+      return 0;
+   opt_value        = "60";
+   pic_opt_key[0]   = OPT_FPS_TYPE;
+   pic_opt_value[0] = type;
+   opt_updated      = true;
+   ff7_run(c, 60);
+   for (i = 0; i < FF7_POSES; i++)
+   {
+      c->run();
+      hash[i] = pic_hash;
+      if (i && hash[i] != hash[i - 1])
+         n++;
+   }
+   pic_opt_key[0] = NULL;
+   return n;
+}
+
 /* A pan of the camera as a scene's script asks for one, over 20 of the
  * game's ticks: the fields it takes, 0 for one that never ends */
 static unsigned ff7_real_pan(struct core *c, uint8_t *ram,
@@ -7890,6 +7916,44 @@ static int ff7_real_mode(const char *core_path, const char *cue,
    }
    else
       check(0, "a state in the scene that scrolls");
+   /* models that move where they stand: the Real type's ticks have the
+    * poses between the game's, Interpolated's own pictures */
+   if (c.unserialize(state, size))
+   {
+      uint32_t hi[FF7_POSES], hr[FF7_POSES];
+      unsigned ni = 0, nr = 0, same = 0;
+      opt_value   = NULL;
+      opt_updated = true;
+      for (i = 0; i < 60 && (rd32(ram, ff7_at->map) & 0xFFFFu) != 0x7Cu; i++)
+      {
+         wr32(ram, ff7_at->request, 0x007C0100u);
+         wr32(ram, ff7_at->request + 4, 0u);
+         ff7_run(&c, 20);
+      }
+      check((rd32(ram, ff7_at->map) & 0xFFFFu) == 0x7Cu,
+            "the field's request leads to a scene of a standing model");
+      ff7_run(&c, 300);
+      scrolls = malloc(size ? size : 1);
+      if (scrolls && c.serialize(scrolls, size))
+      {
+         ni = ff7_real_poses(&c, scrolls, size, "interpolated", hi);
+         nr = ff7_real_poses(&c, scrolls, size, "real", hr);
+         for (i = 4; i < FF7_POSES - 4; i++)
+            for (j = i - 4; j <= i + 4; j++)
+               if (hr[i] == hi[j])
+               {
+                  same++;
+                  break;
+               }
+      }
+      free(scrolls);
+      if (getenv("PM_VERBOSE"))
+         printf("  a standing model: %u and %u new pictures in %u, %u of"
+               " %u the same\n", ni, nr, FF7_POSES - 1, same, FF7_POSES - 8);
+      check(ni >= FF7_POSES / 2, "the standing model moves");
+      check(nr + 2 >= ni && same + 2 >= FF7_POSES - 8,
+            "a standing model has the poses between with the Real type");
+   }
    /* the type changed to Interpolated while the game runs: the pictures
     * between two ticks are back */
    if (c.unserialize(state, size))

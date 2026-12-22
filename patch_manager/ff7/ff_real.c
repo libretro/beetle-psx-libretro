@@ -95,6 +95,16 @@ extern u32 ff[];
 #define KEEP_EASE (*(volatile u32 *)0x80809118u)
 #define RL_FRAME 0x62u       /* in an actor's record: its animation's frame */
 #define RL_FRAME_MAX 0x40    /* the most a tick steps it */
+#define RL_TURN  0x38u       /* the way it faces, a byte */
+#define RL_ANIM  0x5eu       /* the animation, a byte */
+/* the frames the pass of a group's first tick left, the group's end */
+#define KEEP_FRAME ((volatile u16 *)0x80809700u)
+/* where a script has its model drawn off its place, three halfwords */
+#define RL_OFF(k) (0x40u + (u32)(k) * 6u)
+/* each actor's pose as the last tick was drawn (its frame, animation and
+ * turn, then the offsets), and how many, plus 1 */
+#define DRAWN(i) ((volatile u32 *)(0x80809740u + (u32)(i) * 12u))
+#define DRAWN_N (*(volatile u32 *)0x808098c0u)
 #define RL_DROP0 FA_DROPS   /* the rain's 64 drops, 0x18 each, +0x16 is 1 */
 #define RL_DROPS 64u
 #define RL_DROP_SIZE 0x18u
@@ -195,6 +205,59 @@ u32 rl_next_mine(void)
    if (ff[RL_ACTIVE] && !ff[RL_CUT] && ff[RL_PHASE] + 1 < ff[RL_DEN])
       return 1;
    return rl_why() == 0;
+}
+
+/* Whether the tick is a group's first: half of the game's own, after a
+ * tick that was drawn */
+u32 rl_half(void)
+{
+   return rl_tick_mine() && !ff[RL_PHASE] && DRAWN_N == ff[RL_NACT] + 1u;
+}
+
+/* The poses this tick is drawn with */
+void rl_drawn(void)
+{
+   u32 i, n = (u32)ACTORS;
+   if (n > RL_MAX)
+      n = 0;
+   DRAWN_N = n + 1u;
+   for (i = 0; i < n; i++)
+   {
+      u32 at = ENT_BASE + i * ENT_SIZE;
+      volatile u32 *d = DRAWN(i);
+      d[0] = *(volatile u16 *)(at + RL_FRAME)
+         | (u32)*(volatile u8 *)(at + RL_ANIM) << 16
+         | (u32)*(volatile u8 *)(at + RL_TURN) << 24;
+      d[1] = *(volatile u16 *)(at + RL_OFF(0))
+         | (u32)*(volatile u16 *)(at + RL_OFF(1)) << 16;
+      d[2] = *(volatile u16 *)(at + RL_OFF(2));
+   }
+}
+
+/* For the builder's drawing of such a tick: the actors' poses (animation,
+ * its frame, the way they face, the offsets) as the tick before was
+ * drawn, or those of the group's end. The game draws whole keys of an animation, so the half
+ * step rl_post leaves in a frame shows as none */
+void rl_pose(u32 end)
+{
+   u32 i, n = ff[RL_NACT];
+   for (i = 0; i < n; i++)
+   {
+      u32 at = ENT_BASE + i * ENT_SIZE, was;
+      const volatile u32 *d = DRAWN(i);
+      if (end)
+      {
+         *(volatile u16 *)(at + RL_FRAME) = KEEP_FRAME[i];
+         continue;
+      }
+      was = d[0];
+      *(volatile u16 *)(at + RL_FRAME) = (u16)was;
+      *(volatile u8 *)(at + RL_ANIM)   = (u8)(was >> 16);
+      *(volatile u8 *)(at + RL_TURN)   = (u8)(was >> 24);
+      *(volatile u16 *)(at + RL_OFF(0)) = (u16)d[1];
+      *(volatile u16 *)(at + RL_OFF(1)) = (u16)(d[1] >> 16);
+      *(volatile u16 *)(at + RL_OFF(2)) = (u16)d[2];
+   }
 }
 
 u32 rl_wait(u32 arg)
@@ -344,6 +407,7 @@ void rl_post(void)
       s32 fd = (s32)(s16)(*fr - fr0);
       s32 d[3];
       int cut = 0;
+      KEEP_FRAME[i] = *fr;
       /* the animation's frame (sixteenths of one) goes on in proportion
        * too: a step of the game's own, not a jump to another animation */
       if (fd > 0 && fd <= RL_FRAME_MAX)

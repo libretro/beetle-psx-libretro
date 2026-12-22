@@ -2453,9 +2453,18 @@ Interpolated.
   type, in 27 scenes: no scene moves back and forth, and what differs is
   the patch's sites, stacks, and the drawing lists of a half tick. A count
   of new pictures shows none of it: a picture that shakes is new.
-- A model's animation steps by whole keys, so at 60 a model that stands
-  has a new pose every second field, where Interpolated's pictures have
-  one between: open.
+- A model is drawn at whole keys of its animation, so the half step a
+  group's first tick leaves in its frame shows as none. The builder draws
+  that tick from two poses instead (`fb_keep_start`, `rl_pose`): the one
+  the tick before was drawn with (frame, animation, the way it faces, and
+  the offsets at +0x40, +0x46 and +0x4c a script slides it by) and the one
+  the group ends with, which the pass has already found; the bones are
+  half way. The pose is at its own time, not a field late, and the
+  pictures between at 90 and the 120s start from it.
+- Measured with no pad in 27 scenes at 60 against Interpolated: the same
+  pictures to the pixel in 21 of them. The others: outlines of a model
+  walking or turning about (rounding, and the 60-degree rule), and a light
+  or a flash a field apart.
 
 ### 13.5 The field at the 120s (119.65, 119.88, 120) and at 90
 
@@ -2644,7 +2653,7 @@ Interpolated.
 | Battle: that hand follows the pad 1 to 4 fields later than the game's own | limit (5.5): it is the one of the field the frame's pictures were made in |
 | 480i LineSkipTest reads the scan's field (inexact at 3/2, 2/1) | gone: drawing skips the rows of the console's own field (`GPU_DrawField`); the stock lane draws in 480i at every setting |
 | Ability sweep incomplete (283 abilities, 1000 formations) | done on 2026-12-16 (6.3) |
-| Real mode | the field and the world map on every release: logic at the console's fields at every setting, pictures between at the 120s and 90 (13.5 to 13.7); not done: a standing model's poses at 60 (13.4), and logic faster than the fields; the battle and the minigames are closed (13.7) |
+| Real mode | the field and the world map on every release: logic at the console's fields at every setting, pictures between at the 120s and 90 (13.4 to 13.7); not done: logic faster than the fields; the battle and the minigames are closed (13.7) |
 | Savestates with the GPU thread race | fixed by b7ff2f27; later gates owed |
 | Movie counter plus or minus 1 jitter | gone: a movie-backed field and the opening movie run with the RAM the same at 120 as at Off for 300 fields (10.9) |
 | Code Optimizations for FF7 | done: the waits (11); B, C, E of 11 closed, under 1 % and not exact in time |
