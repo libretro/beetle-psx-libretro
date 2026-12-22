@@ -403,8 +403,7 @@ The order of work:
    over.
    What is left is brought over as the rectangle the command writes in,
    as it is at the frame's end: a block of 1x pixels, over what the device
-   drew there before. With PGXP, which moves the rasterizer's vertices and
-   not yet the device's, it is all of the drawing area.
+   drew there before.
    Rectangles a later one covers are not brought over at all.
 5. **Opaque textured polygons and sprites by the device** (done), and
    dithering and the texture window: 4, 8 and 15 bits a texel out of the
@@ -461,8 +460,15 @@ The order of work:
 8. Readbacks, drawing to what is sampled; with that the software
    rasterizer is out of the way and the internal resolution shows more
    than larger pixels.
-9. Bilinear and 3-point filtering, PGXP.
-10. Savestates, run-ahead, the device reset with VRAM on the GPU.
+9. **PGXP** (done): a polygon's vertices as the software rasterizer is
+   given them (`gpu_polygon_watch`), between pixels above 1x and cut to
+   whole ones at 1x as the rasterizer cuts them. With perspective correct
+   texturing the coordinates over the depth and one over the depth go
+   evenly across the triangle and are divided in the shader; the colour
+   goes evenly across it, as on the console. PGXP's depth buffer and its
+   precise colour are not had.
+10. Bilinear and 3-point filtering.
+11. Savestates, run-ahead, the device reset with VRAM on the GPU.
 
 The reference picture is the software renderer's while it is the
 software rasterizer that draws - the same pixels, each as many times

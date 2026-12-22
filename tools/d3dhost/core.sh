@@ -499,6 +499,8 @@ rm -f "$W/rhi/rhi_lib_d3d12.o" "$W/rhi/rhi_lib_d3d11.o"
 # uploads, with what is drawn on them, and copies of what was drawn, on
 # themselves and with the mask bit too, and an upload broken off. Triangles
 # the line hack makes lines of are left to it.
+# PGXP: vertices where the GTE had them, cut to whole pixels at 1x as the
+# rasterizer cuts them, and a floor and a wall of noise in perspective.
 #
 # And what the device is told of VRAM: an upload that goes on into the
 # next frame and is drawn beside on the same rows, the GPU's registers
@@ -557,6 +559,8 @@ python3 tools/rhi_coherence/gen_keep_exe.py "$T/slanted-dithered.exe" slanted di
 for way9 in halves reset wrap textures slanted retexture slope blended reblend lines thin transfer break; do
    python3 tools/rhi_coherence/gen_keep_exe.py "$T/$way9.exe" "$way9"
 done
+python3 tools/pgxp_depth/gen_depth_exe.py "$T/pgxp.exe"
+python3 tools/pgxp_depth/gen_depth_exe.py "$T/floor.exe" noise
 mkdir -p "$T/save9"
 lane9 d3d9 shown 1 5 expand
 lane9 d3d9-one-index shown 1 5 expand D3D9HOST_SYNC_MASK=1
@@ -594,6 +598,11 @@ OPTIONS9="${P}_line_render=default"
 lane9 d3d9-thin thin 1 5 "expand 0 6"
 OPTIONS9="${P}_line_render=aggressive"
 lane9 d3d9-thin-aggressive thin 1 5 "expand 0 6"
+OPTIONS9="${P}_pgxp_mode=memory only;${P}_pgxp_texture=disabled"
+lane9 d3d9-pgxp pgxp 1 5 "expand 9 50"
+OPTIONS9="${P}_pgxp_mode=memory only;${P}_pgxp_texture=enabled"
+lane9 d3d9-pgxp-perspective floor 1 5 "expand 9 50"
+lane9 d3d9-pgxp-runahead floor 1 5 "expand 9 50" D3D9HOST_RUNAHEAD=40
 OPTIONS9=""
 lane9 d3d9-upload-in-halves halves 2 5 expand
 lane9 d3d9-gpu-reset reset 2 5 expand
@@ -655,6 +664,9 @@ lane9gl d3d9-texture-drawn-to-2x "${P}_internal_resolution=2x" texread 0
 # Copies of what is drawn at 2x have its edges, but for one downward onto
 # itself, which is left to the rasterizer: the pixels allowed.
 lane9gl d3d9-transfer-as-opengl-2x "${P}_internal_resolution=2x" transfer "16 320"
+# PGXP's vertices between pixels: what differs is along the edge of a
+# triangle textured from the frame being drawn, whose pixels are 1x there.
+lane9gl d3d9-pgxp-as-opengl-2x "${P}_internal_resolution=2x;${P}_pgxp_mode=memory only;${P}_pgxp_texture=enabled" pgxp "16 400"
 # (and at 2x they are not the software rasterizer's pixels made larger,
 # which they would be had the device not drawn them)
 if "$T/ppm_scaled" "$T/sw9_shapes/frame_0040.ppm" "$T/d3d9_d3d9-shapes-as-opengl-2x/frame_0040.ppm" 2 expand 9 200 > /dev/null; then

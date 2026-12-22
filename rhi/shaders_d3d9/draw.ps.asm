@@ -9,7 +9,10 @@
 ;   c7.x: what the five bits are multiplied by for the picture, which keeps
 ;         them in the top of a byte: 8 / 255, or half of it
 ; Textured, by TEXTURED and one of BPP4, BPP8 or neither (15 bits):
-;   v1.xy: the texture coordinates; v2: the least and the greatest of them
+;   v1:    the texture coordinates over the depth, and one over the depth,
+;          which are what is even across the screen; without PGXP the depth
+;          is 1
+;   v2:    the least and the greatest of the coordinates
 ;   v3:    the page's place in VRAM, and the CLUT's
 ;   v4:    the texture window's size and its place in the page
 ;   s0:    the VRAM texture (A1R5G5B5 as the word lies; point, wrap)
@@ -19,7 +22,7 @@
 ps_3_0
 dcl_color0 v0
 .if TEXTURED
-dcl_texcoord0 v1.xy
+dcl_texcoord0 v1.xyz
 dcl_texcoord1 v2
 dcl_texcoord2 v3
 dcl_texcoord3 v4
@@ -42,7 +45,8 @@ frc r1.xyz, r7
 sub r7.xyz, r7, r1
 .if TEXTURED
 ; r0.xy: the texel, within the primitive's own and then the window
-add r0.xy, v1, c1.y
+rcp r0.z, v1.z
+mad r0.xy, v1, r0.z, c1.y
 frc r1.xy, r0
 sub r0.xy, r0, r1
 max r0.xy, r0, v2

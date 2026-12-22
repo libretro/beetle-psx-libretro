@@ -657,6 +657,7 @@ static void sw_vram_mismatch(const char *what, size_t page)
  * on the emulation thread. */
 static bool    gpu_rows_watched;
 static gpu_command_watch_t gpu_command_watch;
+gpu_polygon_watch_t gpu_polygon_watch;
 static uint16_t *gpu_uploads_kept;
 static unsigned  gpu_uploads_missing;
 static uint8_t gpu_rows_written[512];

@@ -43,6 +43,7 @@
 #define COBJMACROS
 #include <windows.h>
 #include <d3d9.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -75,13 +76,13 @@ struct rhi_d3d9_vertex { float vx_x, vx_y, vx_u, vx_v; };
 /* A drawn primitive's vertex: a place in VRAM, in its own pixels, the
  * command's colour (D3DCOLOR's red is the PlayStation's; alpha says the
  * pixels are dithered), and for a texture (rhi/shaders_d3d9/draw.ps.asm)
- * its coordinates, the least and the greatest of them, the page's and the
- * CLUT's place in VRAM, and the texture window's size and place. */
+ * its coordinates over the depth, one over the depth, the least and the
+ * greatest coordinates, the page's and the CLUT's place in VRAM, and the texture window's size and place. */
 struct rhi_d3d9_draw_vertex
 {
    float    dv_x, dv_y;
    D3DCOLOR dv_color;
-   float    dv_u, dv_v;
+   float    dv_u, dv_v, dv_q;
    int16_t  dv_limits[4];
    int16_t  dv_page[4];
    int16_t  dv_window[4];
@@ -174,6 +175,10 @@ static struct
    struct rhi_d3d9_draw_vertex d3d9_quad_vertex[2];
    unsigned d3d9_quad_draw, d3d9_quad_blend;
    bool     d3d9_quad_taken;
+   /* The polygon command whose vertices are to come (rhi_d3d9_vertices) */
+   uint32_t        d3d9_command;
+   bool            d3d9_command_cont;
+   const uint32_t *d3d9_command_words;
    /* What the textures drawn from since the list began, or since that was
     * last seen to, are made of, in the blocks d3d9_marked is of, and where
     * the primitives drawn from them are */
@@ -505,23 +510,26 @@ static bool rhi_d3d9_clip(const PS_GPU *g, struct rhi_d3d9_area *bounds)
 
 static struct rhi_d3d9_area rhi_d3d9_bounds(const struct rhi_d3d9_draw_vertex *v, unsigned count)
 {
+   float x0 = v[0].dv_x, x1 = x0, y0 = v[0].dv_y, y1 = y0;
    struct rhi_d3d9_area a;
-   a.area_x0 = a.area_x1 = (int)v[0].dv_x;
-   a.area_y0 = a.area_y1 = (int)v[0].dv_y;
    while (--count)
    {
-      const int x = (int)v[count].dv_x, y = (int)v[count].dv_y;
-      if (x < a.area_x0) a.area_x0 = x;
-      if (x > a.area_x1) a.area_x1 = x;
-      if (y < a.area_y0) a.area_y0 = y;
-      if (y > a.area_y1) a.area_y1 = y;
+      const float x = v[count].dv_x, y = v[count].dv_y;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
    }
+   /* (a place PGXP gives may be anywhere, and the areas are whole pixels) */
+   a.area_x0 = (int)floor(x0 < -4096.0f ? -4096.0f : x0 > 4096.0f ? 4096.0f : x0);
+   a.area_y0 = (int)floor(y0 < -4096.0f ? -4096.0f : y0 > 4096.0f ? 4096.0f : y0);
+   a.area_x1 = (int)ceil(x1 < -4096.0f ? -4096.0f : x1 > 4096.0f ? 4096.0f : x1);
+   a.area_y1 = (int)ceil(y1 < -4096.0f ? -4096.0f : y1 > 4096.0f ? 4096.0f : y1);
    return a;
 }
 
 /* What is left to the software rasterizer of a primitive that lies within
- * @bounds. Its vertices are not the command's with PGXP, and all of the
- * drawing area is taken then. A pixel more each way is for lines, whose
+ * @bounds. A pixel more each way is for lines, whose
  * last pixels are drawn, and what the line hack makes of thin triangles. */
 static void rhi_d3d9_left_drawing(const PS_GPU *g, const struct rhi_d3d9_area *bounds)
 {
@@ -530,7 +538,7 @@ static void rhi_d3d9_left_drawing(const PS_GPU *g, const struct rhi_d3d9_area *b
    a.area_y0 -= 1;
    a.area_x1 += 2;
    a.area_y1 += 2;
-   if (PGXP_enabled() || g->ClipY1 >= RHI_D3D9_VRAM_H)
+   if (g->ClipY1 >= RHI_D3D9_VRAM_H)
    {
       a.area_x0 = g->ClipX0;
       a.area_y0 = g->ClipY0;
@@ -734,25 +742,36 @@ static unsigned rhi_d3d9_texture(const PS_GPU *g, uint32_t clut, uint32_t page_x
  * pixel's at its top left corner and rounds them; the picture's pixels
  * have theirs in the middle, and a native pixel's worth of them are to
  * share the texel at its centre when texels and pixels are one to one. So
- * they are taken half a native pixel up and to the left. */
+ * they are taken half a native pixel up and to the left. At 1x a vertex
+ * PGXP has between pixels is still to be cut to a whole one, as the
+ * rasterizer cuts it, and keeps the perspective it has where it is. */
 static void rhi_d3d9_texture_place(struct rhi_d3d9_draw_vertex *v, unsigned count)
 {
    const float x1 = v[1].dv_x - v[0].dv_x, y1 = v[1].dv_y - v[0].dv_y;
    const float x2 = v[2].dv_x - v[0].dv_x, y2 = v[2].dv_y - v[0].dv_y;
-   const float u1 = v[1].dv_u - v[0].dv_u, v1 = v[1].dv_v - v[0].dv_v;
-   const float u2 = v[2].dv_u - v[0].dv_u, v2 = v[2].dv_v - v[0].dv_v;
    const float across = x1 * y2 - x2 * y1;
-   float shift_u = 0.0f, shift_v = 0.0f;
-   unsigned i;
-   if (rhi_d3d9.d3d9_scale > 1 && across != 0.0f)
+   const bool  above  = rhi_d3d9.d3d9_scale > 1;
+   unsigned i, k;
+   if (across == 0.0f)
+      return;
+   for (k = 0; k < 3; k++)
    {
-      shift_u = 0.5f * ((u1 * y2 - u2 * y1) + (x1 * u2 - x2 * u1)) / across;
-      shift_v = 0.5f * ((v1 * y2 - v2 * y1) + (x1 * v2 - x2 * v1)) / across;
-   }
-   for (i = 0; i < count; i++)
-   {
-      v[i].dv_u -= shift_u;
-      v[i].dv_v -= shift_v;
+      /* (the coordinates and what divides them, each even across the
+       * triangle: how fast it goes to the right and down) */
+      float *of[6];
+      float a1, a2, right, down;
+      for (i = 0; i < count; i++)
+         of[i] = k == 0 ? &v[i].dv_u : k == 1 ? &v[i].dv_v : &v[i].dv_q;
+      a1    = *of[1] - *of[0];
+      a2    = *of[2] - *of[0];
+      right = (a1 * y2 - a2 * y1) / across;
+      down  = (x1 * a2 - x2 * a1) / across;
+      for (i = 0; i < count; i++)
+         if (above)
+            *of[i] -= 0.5f * (right + down);
+         else
+            /* (what it is where the vertex goes when it is cut) */
+            *of[i] += right * ((float)(int)v[i].dv_x - v[i].dv_x) + down * ((float)(int)v[i].dv_y - v[i].dv_y);
    }
 }
 
@@ -813,8 +832,17 @@ static bool rhi_d3d9_may_be_line(const struct rhi_d3d9_draw_vertex *v, const str
    return false;
 }
 
-/* A polygon's triangle: the command's own, or with @cont a quad's second */
-static void rhi_d3d9_polygon(const PS_GPU *g, uint32_t cc, bool cont, const uint32_t *cb)
+/* A vertex in whole pixels, as the software rasterizer has it */
+static void rhi_d3d9_cut(struct rhi_d3d9_draw_vertex *vertex)
+{
+   vertex->dv_x = (float)(int)vertex->dv_x;
+   vertex->dv_y = (float)(int)vertex->dv_y;
+}
+
+/* A polygon's triangle: the command's own, or with @cont a quad's second.
+ * With PGXP @precise is its vertices, at the depth in them unless @flat. */
+static void rhi_d3d9_polygon(const PS_GPU *g, uint32_t cc, bool cont, const uint32_t *cb,
+      const tri_vertex *precise, bool flat)
 {
    struct rhi_d3d9_draw_vertex v[3];
    struct rhi_d3d9_area bounds, clip;
@@ -887,8 +915,28 @@ static void rhi_d3d9_polygon(const PS_GPU *g, uint32_t cc, bool cont, const uint
             return;
       }
    bounds = rhi_d3d9_bounds(v, 3);
+   for (i = 0; i < 3; i++)
+      v[i].dv_q = 1.0f;
    if (textured && line_render_mode && !(cc & 0x08) && rhi_d3d9_may_be_line(v, &bounds))
       taken = false;
+   if (precise)
+   {
+      const bool deep = textured && !flat && PGXP_texture_correction_enabled();
+      float nearest = precise[0].precise[2];
+      for (i = 1; i < 3; i++)
+         if (precise[i].precise[2] < nearest)
+            nearest = precise[i].precise[2];
+      for (i = 0; i < 3; i++)
+      {
+         v[i].dv_x = precise[i].precise[0];
+         v[i].dv_y = precise[i].precise[1];
+         if (deep)
+            v[i].dv_q = nearest / precise[i].precise[2];
+         else if (rhi_d3d9.d3d9_scale == 1)
+            rhi_d3d9_cut(&v[i]);
+      }
+      bounds = rhi_d3d9_bounds(v, 3);
+   }
    if (taken)
    {
       struct rhi_d3d9_area drawn = bounds;
@@ -906,7 +954,15 @@ static void rhi_d3d9_polygon(const PS_GPU *g, uint32_t cc, bool cont, const uint
             if (v[i].dv_v > greatest_v) greatest_v = v[i].dv_v;
          }
          rhi_d3d9_limits(v, 3, (int)least_u, (int)least_v, (int)greatest_u, (int)greatest_v);
+         for (i = 0; i < 3; i++)
+         {
+            v[i].dv_u *= v[i].dv_q;
+            v[i].dv_v *= v[i].dv_q;
+         }
          rhi_d3d9_texture_place(v, 3);
+         if (rhi_d3d9.d3d9_scale == 1)
+            for (i = 0; i < 3; i++)
+               rhi_d3d9_cut(&v[i]);
       }
       if (rhi_d3d9_list_triangles(v, 3, draw, blend, g->MaskEvalAND != 0, &drawn, &clip, g->MaskSetOR != 0))
          return;
@@ -982,6 +1038,7 @@ static void rhi_d3d9_sprite(const PS_GPU *g, uint32_t cc, const uint32_t *cb)
          {
             v[i].dv_u = (float)(u0 + left * ((int)v[i].dv_x - x));
             v[i].dv_v = (float)(v0 + up * ((int)v[i].dv_y - y));
+            v[i].dv_q = 1.0f;
          }
          rhi_d3d9_limits(v, 6, left < 0 ? u1 : u0, up < 0 ? v1 : v0, left < 0 ? u0 : u1, up < 0 ? v0 : v1);
          rhi_d3d9_texture_place(v, 6);
@@ -1271,7 +1328,14 @@ static void rhi_d3d9_command(const PS_GPU *g, uint32_t cc, bool cont, const uint
       rhi_d3d9_clip_listed(g);
       switch (cc & 0xe0)
       {
-         case 0x20: rhi_d3d9_polygon(g, cc, cont, cb); break;
+         case 0x20:
+            /* (with PGXP its vertices are still to come) */
+            if (!PGXP_enabled())
+               rhi_d3d9_polygon(g, cc, cont, cb, NULL, true);
+            rhi_d3d9.d3d9_command      = cc;
+            rhi_d3d9.d3d9_command_cont = cont;
+            rhi_d3d9.d3d9_command_words = cb;
+            break;
          case 0x60: rhi_d3d9_sprite(g, cc, cb);        break;
          default:   rhi_d3d9_line(g, cc, cont, cb);    break;
       }
@@ -1282,6 +1346,14 @@ static void rhi_d3d9_command(const PS_GPU *g, uint32_t cc, bool cont, const uint
       rhi_d3d9_copy(g, cb);
    else if (cc >= 0xa0 && cc <= 0xbf)
       rhi_d3d9_upload(g, cb);
+}
+
+/* The vertices of the polygon command that was just shown, with PGXP on
+ * (gpu_polygon_watch) */
+static void rhi_d3d9_vertices(const PS_GPU *g, const tri_vertex *vertices, bool flat)
+{
+   rhi_d3d9_polygon(g, rhi_d3d9.d3d9_command, rhi_d3d9.d3d9_command_cont,
+         rhi_d3d9.d3d9_command_words, vertices, flat);
 }
 
 /* The rows the emulated GPU says were written since the last frame
@@ -1356,10 +1428,10 @@ static bool rhi_d3d9_make_all(void)
    static const D3DVERTEXELEMENT9 draw_elements[] = {
       { 0, 0, D3DDECLTYPE_FLOAT2,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0 },
       { 0, 8, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR,    0 },
-      { 0, 12, D3DDECLTYPE_FLOAT2,  D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 0 },
-      { 0, 20, D3DDECLTYPE_SHORT4,  D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 1 },
-      { 0, 28, D3DDECLTYPE_SHORT4,  D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 2 },
-      { 0, 36, D3DDECLTYPE_SHORT4,  D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 3 },
+      { 0, 12, D3DDECLTYPE_FLOAT3,  D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 0 },
+      { 0, 24, D3DDECLTYPE_SHORT4,  D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 1 },
+      { 0, 32, D3DDECLTYPE_SHORT4,  D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 2 },
+      { 0, 40, D3DDECLTYPE_SHORT4,  D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 3 },
       D3DDECL_END()
    };
    IDirect3DDevice9 *device = rhi_d3d9.d3d9_device;
@@ -1495,6 +1567,7 @@ bool rhi_d3d9_open(bool is_pal)
       return false;
    GPU_WatchRows(true);
    GPU_WatchCommands(rhi_d3d9_command);
+   gpu_polygon_watch = rhi_d3d9_vertices;
    GPU_KeepUploads(rhi_d3d9_upload_words);
    return true;
 }

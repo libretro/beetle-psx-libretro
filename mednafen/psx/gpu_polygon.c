@@ -2084,6 +2084,8 @@ static NO_INLINE void Command_DrawPolygon_NV##NV_LIT##_G##GOURAUD_LIT##_T##TEXTU
          } \
          vertices[v].precise[2] = 1.f; \
       } \
+   if (PGXP_LIT && gpu_polygon_watch && GPU_ON_EMU_THREAD(gpu)) \
+      gpu_polygon_watch(gpu, vertices, invalidW); \
    /* Retain vertices before applying UV adjustments. */ \
    if (NV_LIT == 4 && gpu->InCmd != INCMD_QUAD) \
       memcpy(&gpu->InQuad_F3Vertices[1], &vertices[1], sizeof(tri_vertex) * 2); \

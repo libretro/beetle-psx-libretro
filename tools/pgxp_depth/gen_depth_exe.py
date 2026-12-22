@@ -21,7 +21,10 @@ unit a frame (mod 64) so the frames differ.
 The equal and nearer variants draw two overlapping polygons and write guest
 GP0 readback probes to RAM for the native-read pass-split test.
 
-usage: gen_depth_exe.py out.exe [equal|nearer]"""
+With noise, a floor and a wall of noise in perspective are drawn instead,
+two quads, so that a texel off is another colour; nothing moves.
+
+usage: gen_depth_exe.py out.exe [equal|nearer|noise]"""
 import struct, sys
 
 BASE = 0xA0010000
@@ -182,6 +185,37 @@ def equal_depth(nearer):
     emit(NOP)
 
 
+def noise():
+    state = 0x12345678
+    words = []
+    for _ in range(64 * 64 // 2):
+        state ^= (state << 13) & 0xffffffff
+        state ^= state >> 17
+        state ^= (state << 5) & 0xffffffff
+        words.append(state | 0x80008000)
+    # (in a loop from memory: an address for each word would not fit)
+    cmd(0xa0000000); gp0(xy(640, 0)); gp0(xy(64, 64))
+    table = len(code); emit(0); emit(0)
+    li32(T5, len(words))
+    loop = here()
+    emit(lw(T1, T4, 0)); emit(NOP)
+    wait_bit(28)
+    emit(sw(T1, S1, 0))
+    emit(addiu(T4, T4, 4)); emit(addiu(T5, T5, -1))
+    emit((5 << 26) | (T5 << 21) | (((loop - here() - 4) >> 2) & 0xffff)); emit(NOP)
+    cmd(0x02404040); gp0(xy(0, 0)); gp0(xy(320, 240))
+    def surface(a, b, c, d):
+        uv = ((0, 0), (63, 0), (0, 63), (63, 63))
+        textured_tri((a, b, c), uv[:3], 10)
+        textured_tri((b, c, d), (uv[1], uv[2], uv[3]), 10)
+    surface((-400, 131, 1500), (390, 128, 1530), (-150, 133, 310), (155, 130, 300))
+    surface((-150, -103, 301), (-420, -99, 1510), (-151, 80, 300), (-419, 85, 1500))
+    emit(j(here())); emit(NOP)
+    at = here()
+    code[table], code[table + 1] = lui(T4, at >> 16), ori(T4, T4, at & 0xffff)
+    code.extend(words)
+
+
 def write_exe(path):
     text = b''.join(struct.pack('<I', w) for w in code)
     text += b'\0' * ((-len(text)) % 0x800)
@@ -199,6 +233,8 @@ if __name__ == "__main__":
         interpenetrating()
     elif len(sys.argv) == 3 and sys.argv[2] in ("equal", "nearer"):
         equal_depth(sys.argv[2] == "nearer")
+    elif len(sys.argv) == 3 and sys.argv[2] == "noise":
+        noise()
     else:
-        sys.exit("usage: gen_depth_exe.py out.exe [equal|nearer]")
+        sys.exit("usage: gen_depth_exe.py out.exe [equal|nearer|noise]")
     write_exe(sys.argv[1])

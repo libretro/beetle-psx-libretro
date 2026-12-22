@@ -433,6 +433,12 @@ bool GPU_TransferRows(unsigned *y, unsigned *height);
  * state was loaded and VRAM is all another. A NULL watch ends it. */
 typedef void (*gpu_command_watch_t)(const PS_GPU *g, uint32_t cc, bool cont, const uint32_t *cb);
 void GPU_WatchCommands(gpu_command_watch_t watch);
+/* With PGXP on, a polygon's three vertices follow the command that was
+ * shown, before anything is drawn: the ones the software rasterizer is
+ * given, with PGXP's places in precise[] and the depth in precise[2],
+ * unless @flat, when it is 1 in all three. NULL ends it. */
+typedef void (*gpu_polygon_watch_t)(const PS_GPU *g, const tri_vertex *vertices, bool flat);
+extern gpu_polygon_watch_t gpu_polygon_watch;
 /* The words of every CPU to VRAM transfer are also written, as they come,
  * into @words, 1024 by 512 of them, where they go in VRAM: neither the
  * mask test nor the mask bit set changes them, and drawing does not touch
