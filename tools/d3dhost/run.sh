@@ -11,6 +11,10 @@
 #   shader_create: every prebuilt DXBC shader is created on a D3D11
 #   device, every DXIL compute shader and linked vertex/pixel pair
 #   becomes a D3D12 pipeline state.
+#   shader9_test: the Direct3D 9 shader table (tools/d3d9_asm) is word
+#   for word what wine's D3DAssemble makes of the same text, a Direct3D 9
+#   device (DXVK's) makes a shader of every one, and the first of them
+#   draw a triangle, a copy and a fill exactly.
 # Passing here is no proof for Windows' own D3D runtime, which checks
 # more (it validates the DXIL signature hash, for one).
 #
@@ -112,3 +116,17 @@ for small in "" "-DRHI_D3D11_VERTEX_BYTES=64"; do
       exit 1
    }
 done
+
+# The Direct3D 9 shader table.
+"${CC_HOST:-cc}" -std=c89 -pedantic -Wall -Wextra -O1 -o "$T/d3d9_asm" tools/d3d9_asm/d3d9_asm.c
+mkdir -p "$T/text9"
+grep -v '^#' rhi/shaders_d3d9/shaders.txt | while read -r entry; do
+   [ -n "$entry" ] || continue
+   (cd rhi/shaders_d3d9 && "$T/d3d9_asm" -E "$entry") > "$T/text9/${entry%%=*}.asm"
+done
+x86_64-w64-mingw32-gcc -O1 -Wall tools/d3dhost/shader9_test.c -o "$T/shader9_test.exe" -ld3d9
+(cd "$T" && xvfb-run -a "$CACHE/wine.sh" ./shader9_test.exe text9 2>"$T/log4") || {
+   grep "shader9_test" "$T/log4" | tail -20
+   echo "shader9_test failed"
+   exit 1
+}

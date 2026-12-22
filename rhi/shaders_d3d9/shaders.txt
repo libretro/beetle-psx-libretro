@@ -1,0 +1,8 @@
+# The Direct3D 9 renderer's shaders: NAME=FILE[:DEFINE,...], the names
+# rhi_d3d9_code_NAME in prebuilt/d3d9_shaders.inc. A name starting vs_ is
+# a vertex shader. tools/d3d9_asm/build.sh makes the table from this.
+vs_rect=rect.vs.asm
+vs_color=color.vs.asm
+ps_copy=copy.ps.asm
+ps_color=color.ps.asm
+ps_fill=fill.ps.asm

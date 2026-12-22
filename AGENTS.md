@@ -350,6 +350,9 @@ options only while a disc that has patches is loaded.
   buffer, built with the mapping on.
 - `sh tools/ttio/run.sh` and `sh tools/tt_replace/run.sh` - texture
   replacement I/O.
+- `sh tools/d3d9_asm/check.sh` - the Direct3D 9 shader table is what its
+  assembly sources assemble to (after a change to `rhi/shaders_d3d9`: `sh
+  tools/d3d9_asm/build.sh`).
 - `sh tools/rhi_coherence/snapshot_lanes.sh` - the kept copy a pass
   samples rendered textures from, on Vulkan made to use it
   (`BEETLE_RHI_NO_TARGET_SAMPLE`) against Vulkan sampling the framebuffer.

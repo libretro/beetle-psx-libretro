@@ -16,6 +16,8 @@ on:
       - 'rhi/rhi_d3d_shaders.h'
       - 'rhi/rhi_lib_vulkan.c'
       - 'tools/spirv_d3d/**'
+      - 'rhi/shaders_d3d9/**'
+      - 'tools/d3d9_asm/**'
       - 'tools/d3dhost/**'
       - 'rhi/rhi_lib_d3d12.c'
       - 'rhi/rhi_lib_d3d11.c'
@@ -29,6 +31,8 @@ on:
       - 'rhi/rhi_d3d_shaders.h'
       - 'rhi/rhi_lib_vulkan.c'
       - 'tools/spirv_d3d/**'
+      - 'rhi/shaders_d3d9/**'
+      - 'tools/d3d9_asm/**'
       - 'tools/d3dhost/**'
       - 'rhi/rhi_lib_d3d12.c'
       - 'rhi/rhi_lib_d3d11.c'
@@ -59,6 +63,8 @@ jobs:
           key: mesa-spirv2dxil-${{ hashFiles('tools/spirv_d3d/build_mesa.sh', 'tools/spirv_d3d/mesa_spirv2dxil.patch') }}
       - name: The prebuilt D3D shaders are current and every DXBC parses
         run: sh tools/spirv_d3d/check.sh
+      - name: The Direct3D 9 shader table is its assembly sources'
+        run: sh tools/d3d9_asm/check.sh
 
   create:
     runs-on: ubuntu-24.04

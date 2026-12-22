@@ -1,0 +1,30 @@
+#!/bin/sh
+# The Direct3D 9 shader table in the tree is what its sources assemble
+# to, and the assembler refuses what it does not take.
+#   sh tools/d3d9_asm/check.sh
+set -e
+cd "$(dirname "$0")/../.."
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
+sh tools/d3d9_asm/build.sh "$T/d3d9_shaders.inc"
+cmp "$T/d3d9_shaders.inc" rhi/shaders_d3d9/prebuilt/d3d9_shaders.inc ||
+   { echo "d3d9_asm: rhi/shaders_d3d9/prebuilt/d3d9_shaders.inc is not its sources' (sh tools/d3d9_asm/build.sh)"; exit 1; }
+"${CC:-cc}" -std=c89 -pedantic -Wall -Wextra -O1 -o "$T/d3d9_asm" tools/d3d9_asm/d3d9_asm.c
+n=0
+while IFS='|' read -r what text; do
+   [ -n "$what" ] || continue
+   printf '%b' "$text" > "$T/bad.asm"
+   if "$T/d3d9_asm" "$T/bad.inc" "bad=$T/bad.asm" 2>"$T/bad.err"; then
+      echo "d3d9_asm: took $what"; exit 1
+   fi
+   n=$((n + 1))
+done <<'EOF'
+an instruction it does not know|ps_3_0\nfoo r0, r1\n
+a missing operand|ps_3_0\nadd r0, r1\n
+a register that is not one|ps_3_0\nmov q0, r1\n
+a swizzle of five|ps_3_0\nmov r0, r1.xyzwx\n
+text before the version|mov r0, r1\nps_3_0\n
+an .if left open|ps_3_0\n.if A\nmov r0, r1\n
+a def without its numbers|ps_3_0\ndef c0, 1, 2\n
+EOF
+echo "d3d9_asm: $(grep -c '^static const DWORD' rhi/shaders_d3d9/prebuilt/d3d9_shaders.inc) shaders are their sources'; $n malformed sources refused"

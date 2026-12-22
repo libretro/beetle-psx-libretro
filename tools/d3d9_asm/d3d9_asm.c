@@ -1,0 +1,509 @@
+/* d3d9_asm: assembles Direct3D 9 shader model 3 assembly (vs_3_0 and
+ * ps_3_0, the text Microsoft's assembler and D3DAssemble take) into the
+ * bytecode a device's CreateVertexShader / CreatePixelShader take, and
+ * writes the Direct3D 9 renderer's shader table,
+ * rhi/shaders_d3d9/prebuilt/d3d9_shaders.inc.
+ *
+ * The renderer's shaders are written in this assembly and nothing
+ * compiles them: there is no HLSL and no shader compiler, at build time
+ * or in play. tools/d3d9_asm/check.sh says whether the table in the tree
+ * is the sources', and tools/d3dhost/shader9_test.c has wine's
+ * D3DAssemble make the same words from the same text.
+ *
+ *   d3d9_asm OUT.inc NAME=FILE.asm[:DEFINE[,DEFINE...]] ...
+ *   d3d9_asm -E NAME=FILE.asm[:DEFINE[,DEFINE...]]
+ *
+ * The second form writes the lines of that shader that are assembled, as
+ * they stand in the file, for another assembler to take.
+ *
+ * A shader is one file; NAME is what the renderer knows it by. The same
+ * file may be listed under several names with different DEFINEs: a line
+ * of the form
+ *     .if DEFINE     /    .if !DEFINE     /    .else     /    .endif
+ * keeps or drops the lines up to its .else or .endif (they nest).
+ *
+ * What is taken: the version line; dcl_<usage><n> for inputs and vs
+ * outputs, dcl_2d for samplers, dcl for vPos; def; and the instructions
+ * in the table below, with _sat and _pp on the mnemonic, a write mask on
+ * the destination, and on a source a swizzle, a leading - and _abs.
+ * No relative addressing, loops or subroutines. The words come in the
+ * order of the lines; D3DAssemble puts every dcl before every def, so the
+ * sources are written that way round and the two agree word for word.
+ * C89. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ctype.h>
+
+typedef unsigned long u32;   /* (at least 32 bits; only 32 are used) */
+
+#define MAX_WORDS  4096
+#define MAX_LINE   512
+#define MAX_DEFS   16
+#define MAX_NEST   8
+
+static const char *asm_file;
+static int         asm_line;
+
+static void fail(const char *what, const char *arg)
+{
+   fprintf(stderr, "%s:%d: %s%s%s\n", asm_file, asm_line, what, arg ? ": " : "", arg ? arg : "");
+   exit(1);
+}
+
+enum
+{
+   REG_TEMP = 0, REG_INPUT = 1, REG_CONST = 2, REG_OUTPUT = 6, REG_CONSTINT = 7,
+   REG_COLOROUT = 8, REG_DEPTHOUT = 9, REG_SAMPLER = 10, REG_CONSTBOOL = 14, REG_MISC = 17
+};
+
+static u32 reg_bits(unsigned type, unsigned number)
+{
+   return 0x80000000ul | ((u32)(type & 7) << 28) | ((u32)(type & 0x18) << 8) | (number & 0x7ff);
+}
+
+static int component(int c)
+{
+   switch (c)
+   {
+      case 'x': case 'r': return 0;
+      case 'y': case 'g': return 1;
+      case 'z': case 'b': return 2;
+      case 'w': case 'a': return 3;
+   }
+   return -1;
+}
+
+/* "r3", "vPos", "oC0"...: the register's type and number, and where the
+ * name ends. */
+static const char *parse_register(const char *s, unsigned *type, unsigned *number)
+{
+   static const struct { const char *name; unsigned type; int numbered; unsigned number; } names[] = {
+      { "vPos",   REG_MISC,      0, 0 }, { "vFace", REG_MISC,     0, 1 },
+      { "oDepth", REG_DEPTHOUT,  0, 0 }, { "oC",    REG_COLOROUT, 1, 0 },
+      { "r",      REG_TEMP,      1, 0 }, { "v",     REG_INPUT,    1, 0 },
+      { "c",      REG_CONST,     1, 0 }, { "s",     REG_SAMPLER,  1, 0 },
+      { "o",      REG_OUTPUT,    1, 0 }, { "b",     REG_CONSTBOOL, 1, 0 },
+      { "i",      REG_CONSTINT,  1, 0 }
+   };
+   unsigned i;
+   for (i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+   {
+      const size_t n = strlen(names[i].name);
+      if (strncmp(s, names[i].name, n))
+         continue;
+      if (!names[i].numbered)
+      {
+         *type   = names[i].type;
+         *number = names[i].number;
+         return s + n;
+      }
+      if (isdigit((unsigned char)s[n]))
+      {
+         *type   = names[i].type;
+         *number = (unsigned)strtoul(s + n, (char **)&s, 10);
+         return s;
+      }
+   }
+   fail("not a register", s);
+   return s;
+}
+
+static u32 parse_dest(const char *s, u32 modifier)
+{
+   unsigned type, number;
+   u32 mask = 0;
+   s = parse_register(s, &type, &number);
+   if (*s == '.')
+   {
+      for (s++; *s; s++)
+      {
+         const int c = component(*s);
+         if (c < 0)
+            fail("bad write mask", s);
+         mask |= 1ul << c;
+      }
+   }
+   else if (*s)
+      fail("bad destination", s);
+   else
+      mask = 0xf;
+   return reg_bits(type, number) | (mask << 16) | (modifier << 20);
+}
+
+static u32 parse_source(const char *s)
+{
+   unsigned type, number, n = 0, last = 0, k;
+   u32 swizzle = 0, modifier = 0;
+   int negate = 0, absolute = 0;
+   if (*s == '-')
+   {
+      negate = 1;
+      s++;
+   }
+   s = parse_register(s, &type, &number);
+   if (!strncmp(s, "_abs", 4))
+   {
+      absolute = 1;
+      s += 4;
+   }
+   if (*s == '.')
+   {
+      for (s++; *s; s++)
+      {
+         const int c = component(*s);
+         if (c < 0 || n == 4)
+            fail("bad swizzle", s);
+         swizzle |= (u32)c << (2 * n);
+         last = (unsigned)c;
+         n++;
+      }
+      if (!n)
+         fail("empty swizzle", NULL);
+      /* (the last component named fills the rest) */
+      for (k = n; k < 4; k++)
+         swizzle |= (u32)last << (2 * k);
+   }
+   else if (*s)
+      fail("bad source", s);
+   else
+      swizzle = 0xe4;
+   if (absolute)
+      modifier = negate ? 0xc : 0xb;
+   else if (negate)
+      modifier = 0x1;
+   return reg_bits(type, number) | (swizzle << 16) | (modifier << 24);
+}
+
+static const struct { const char *name; unsigned opcode; int has_dest; int sources; } ops[] = {
+   { "nop", 0, 0, 0 },   { "mov", 1, 1, 1 },   { "add", 2, 1, 2 },   { "sub", 3, 1, 2 },
+   { "mad", 4, 1, 3 },   { "mul", 5, 1, 2 },   { "rcp", 6, 1, 1 },   { "rsq", 7, 1, 1 },
+   { "dp3", 8, 1, 2 },   { "dp4", 9, 1, 2 },   { "min", 10, 1, 2 },  { "max", 11, 1, 2 },
+   { "slt", 12, 1, 2 },  { "sge", 13, 1, 2 },  { "exp", 14, 1, 1 },  { "log", 15, 1, 1 },
+   { "lrp", 18, 1, 3 },  { "frc", 19, 1, 1 },  { "pow", 32, 1, 2 },  { "abs", 35, 1, 1 },
+   { "nrm", 36, 1, 1 },  { "if", 40, 0, 1 },   { "else", 42, 0, 0 }, { "endif", 43, 0, 0 },
+   { "texkill", 65, 1, 0 }, { "texld", 66, 1, 2 }, { "cmp", 88, 1, 3 }, { "dp2add", 90, 1, 3 },
+   { "dsx", 91, 1, 1 },  { "dsy", 92, 1, 1 },  { "texldl", 95, 1, 2 }
+};
+
+static const struct { const char *name; unsigned usage; } usages[] = {
+   { "position", 0 }, { "blendweight", 1 }, { "blendindices", 2 }, { "normal", 3 },
+   { "psize", 4 },    { "texcoord", 5 },    { "tangent", 6 },      { "binormal", 7 },
+   { "color", 10 },   { "fog", 11 },        { "depth", 12 }
+};
+
+static const struct { const char *name; unsigned code; } comparisons[] = {
+   { "gt", 1 }, { "eq", 2 }, { "ge", 3 }, { "lt", 4 }, { "ne", 5 }, { "le", 6 }
+};
+
+static u32    words[MAX_WORDS];
+static size_t n_words;
+
+static void emit(u32 w)
+{
+   if (n_words == MAX_WORDS)
+      fail("shader too long", NULL);
+   words[n_words++] = w & 0xfffffffful;
+}
+
+static u32 float_bits(const char *s)
+{
+   union { float f; unsigned char b[4]; } u;
+   char *end;
+   u.f = (float)strtod(s, &end);
+   if (end == s || *end)
+      fail("not a number", s);
+   /* (IEEE single, whichever way round this machine keeps it) */
+   {
+      const unsigned one = 1;
+      if (*(const unsigned char *)&one)
+         return (u32)u.b[0] | ((u32)u.b[1] << 8) | ((u32)u.b[2] << 16) | ((u32)u.b[3] << 24);
+      return (u32)u.b[3] | ((u32)u.b[2] << 8) | ((u32)u.b[1] << 16) | ((u32)u.b[0] << 24);
+   }
+}
+
+static char *trim(char *s)
+{
+   char *e;
+   while (isspace((unsigned char)*s))
+      s++;
+   e = s + strlen(s);
+   while (e > s && isspace((unsigned char)e[-1]))
+      *--e = 0;
+   return s;
+}
+
+/* One line, already without its comment: "mnemonic operand, operand..." */
+static void assemble_line(char *line)
+{
+   char *operands[5];
+   int   n_operands = 0;
+   char *mnemonic = line, *p = line;
+   u32   modifier = 0;
+   unsigned i;
+
+   while (*p && !isspace((unsigned char)*p))
+      p++;
+   if (*p)
+   {
+      *p++ = 0;
+      p = trim(p);
+      while (*p)
+      {
+         char *comma = strchr(p, ',');
+         if (n_operands == 5)
+            fail("too many operands", NULL);
+         if (comma)
+            *comma = 0;
+         operands[n_operands++] = trim(p);
+         if (!comma)
+            break;
+         p = comma + 1;
+      }
+   }
+
+   if (!strcmp(mnemonic, "vs_3_0") || !strcmp(mnemonic, "ps_3_0"))
+   {
+      if (n_words)
+         fail("the version comes first", NULL);
+      emit(mnemonic[0] == 'v' ? 0xfffe0300ul : 0xffff0300ul);
+      return;
+   }
+   if (!n_words)
+      fail("no vs_3_0 or ps_3_0 line", NULL);
+
+   if (!strcmp(mnemonic, "def"))
+   {
+      if (n_operands != 5)
+         fail("def takes a register and four numbers", NULL);
+      emit(0x51ul | (5ul << 24));
+      emit(parse_dest(operands[0], 0));
+      for (i = 1; i < 5; i++)
+         emit(float_bits(operands[i]));
+      return;
+   }
+   if (!strncmp(mnemonic, "dcl", 3) && (mnemonic[3] == 0 || mnemonic[3] == '_'))
+   {
+      u32 usage = 0x80000000ul;
+      if (n_operands != 1)
+         fail("dcl takes one register", NULL);
+      if (!strcmp(mnemonic, "dcl_2d"))
+         usage |= 2ul << 27;
+      else if (mnemonic[3])
+      {
+         const char *u = mnemonic + 4;
+         for (i = 0; i < sizeof(usages) / sizeof(usages[0]); i++)
+         {
+            const size_t n = strlen(usages[i].name);
+            if (!strncmp(u, usages[i].name, n) && (u[n] == 0 || isdigit((unsigned char)u[n])))
+            {
+               usage |= usages[i].usage | ((u32)strtoul(u + n, NULL, 10) << 16);
+               break;
+            }
+         }
+         if (i == sizeof(usages) / sizeof(usages[0]))
+            fail("not a usage", u);
+      }
+      emit(0x1ful | (2ul << 24));
+      emit(usage);
+      emit(parse_dest(operands[0], 0));
+      return;
+   }
+   if (!strncmp(mnemonic, "if_", 3))
+   {
+      for (i = 0; i < sizeof(comparisons) / sizeof(comparisons[0]); i++)
+         if (!strcmp(mnemonic + 3, comparisons[i].name))
+            break;
+      if (i == sizeof(comparisons) / sizeof(comparisons[0]) || n_operands != 2)
+         fail("if_gt/eq/ge/lt/ne/le takes two sources", NULL);
+      emit(41ul | (2ul << 24) | ((u32)comparisons[i].code << 16));
+      emit(parse_source(operands[0]));
+      emit(parse_source(operands[1]));
+      return;
+   }
+
+   /* mnemonic[_sat][_pp] */
+   for (;;)
+   {
+      char *u = strrchr(mnemonic, '_');
+      if (u && !strcmp(u, "_sat"))
+         modifier |= 1;
+      else if (u && !strcmp(u, "_pp"))
+         modifier |= 2;
+      else
+         break;
+      *u = 0;
+   }
+   for (i = 0; i < sizeof(ops) / sizeof(ops[0]); i++)
+      if (!strcmp(mnemonic, ops[i].name))
+         break;
+   if (i == sizeof(ops) / sizeof(ops[0]))
+      fail("not an instruction", mnemonic);
+   if (n_operands != ops[i].has_dest + ops[i].sources)
+      fail("wrong number of operands for", mnemonic);
+   if (modifier && !ops[i].has_dest)
+      fail("a modifier needs a destination", mnemonic);
+   emit(ops[i].opcode | ((u32)n_operands << 24));
+   {
+      int k = 0;
+      if (ops[i].has_dest)
+         emit(parse_dest(operands[k++], modifier));
+      for (; k < n_operands; k++)
+         emit(parse_source(operands[k]));
+   }
+}
+
+static int defined(const char *name, char defs[MAX_DEFS][64], int n_defs)
+{
+   int i;
+   for (i = 0; i < n_defs; i++)
+      if (!strcmp(defs[i], name))
+         return 1;
+   return 0;
+}
+
+static void assemble_file(const char *path, char defs[MAX_DEFS][64], int n_defs, FILE *text)
+{
+   char  line[MAX_LINE], whole[MAX_LINE];
+   int   keep[MAX_NEST + 1];   /* is this level's text taken */
+   int   seen_else[MAX_NEST + 1];
+   int   depth = 0;
+   FILE *f = fopen(path, "r");
+   if (!f)
+   {
+      fprintf(stderr, "d3d9_asm: cannot read %s\n", path);
+      exit(1);
+   }
+   asm_file = path;
+   asm_line = 0;
+   n_words  = 0;
+   keep[0]  = 1;
+   while (fgets(line, sizeof(line), f))
+   {
+      char *s, *c;
+      asm_line++;
+      if (!strchr(line, '\n') && !feof(f))
+         fail("line too long", NULL);
+      strcpy(whole, line);
+      if ((c = strchr(line, ';')))
+         *c = 0;
+      if ((c = strstr(line, "//")))
+         *c = 0;
+      s = trim(line);
+      if (!*s)
+         continue;
+      if (!strncmp(s, ".if", 3) && isspace((unsigned char)s[3]))
+      {
+         const char *name = trim(s + 3);
+         int want = 1;
+         if (depth == MAX_NEST)
+            fail(".if nested too deep", NULL);
+         if (*name == '!')
+         {
+            want = 0;
+            name = trim((char *)name + 1);
+         }
+         depth++;
+         keep[depth]      = keep[depth - 1] && defined(name, defs, n_defs) == want;
+         seen_else[depth] = 0;
+         continue;
+      }
+      if (!strcmp(s, ".else"))
+      {
+         if (!depth || seen_else[depth])
+            fail(".else without .if", NULL);
+         seen_else[depth] = 1;
+         keep[depth]      = keep[depth - 1] && !keep[depth];
+         continue;
+      }
+      if (!strcmp(s, ".endif"))
+      {
+         if (!depth)
+            fail(".endif without .if", NULL);
+         depth--;
+         continue;
+      }
+      if (s[0] == '.')
+         fail("not a directive", s);
+      if (keep[depth])
+      {
+         if (text)
+            fputs(whole, text);
+         assemble_line(s);
+      }
+   }
+   if (depth)
+      fail(".if without .endif", NULL);
+   if (!n_words)
+      fail("empty shader", NULL);
+   emit(0x0000fffful);
+   fclose(f);
+}
+
+int main(int argc, char **argv)
+{
+   FILE *out;
+   int   a, text_only = argc == 3 && !strcmp(argv[1], "-E");
+   if (argc < 3)
+   {
+      fprintf(stderr, "usage: %s OUT.inc NAME=FILE.asm[:DEFINE[,DEFINE...]] ...\n", argv[0]);
+      return 2;
+   }
+   out = text_only ? stdout : fopen(argv[1], "w");
+   if (!out)
+   {
+      fprintf(stderr, "d3d9_asm: cannot write %s\n", argv[1]);
+      return 1;
+   }
+   if (!text_only)
+   fprintf(out, "/* The Direct3D 9 renderer's shaders as bytecode: made by\n"
+         " * tools/d3d9_asm/build.sh from rhi/shaders_d3d9. Not to be edited. */\n");
+   for (a = 2; a < argc; a++)
+   {
+      char   name[64], path[512], defs[MAX_DEFS][64];
+      int    n_defs = 0;
+      size_t i;
+      const char *eq = strchr(argv[a], '='), *colon;
+      if (!eq || (size_t)(eq - argv[a]) >= sizeof(name))
+      {
+         fprintf(stderr, "d3d9_asm: NAME=FILE expected, not %s\n", argv[a]);
+         return 2;
+      }
+      memcpy(name, argv[a], (size_t)(eq - argv[a]));
+      name[eq - argv[a]] = 0;
+      colon = strchr(eq + 1, ':');
+      if ((size_t)((colon ? colon : eq + 1 + strlen(eq + 1)) - (eq + 1)) >= sizeof(path))
+         return 2;
+      memcpy(path, eq + 1, (size_t)((colon ? colon : eq + 1 + strlen(eq + 1)) - (eq + 1)));
+      path[(colon ? colon : eq + 1 + strlen(eq + 1)) - (eq + 1)] = 0;
+      while (colon && colon[1])
+      {
+         const char *end = strchr(colon + 1, ',');
+         size_t      len = end ? (size_t)(end - colon - 1) : strlen(colon + 1);
+         if (n_defs == MAX_DEFS || len >= sizeof(defs[0]))
+            return 2;
+         memcpy(defs[n_defs], colon + 1, len);
+         defs[n_defs++][len] = 0;
+         colon = end;
+      }
+      assemble_file(path, defs, n_defs, text_only ? out : NULL);
+      if (text_only)
+         return 0;
+      fprintf(out, "static const DWORD rhi_d3d9_code_%s[%lu] = {", name, (unsigned long)n_words);
+      for (i = 0; i < n_words; i++)
+         fprintf(out, "%s0x%08lxul%s", i % 6 ? " " : "\n   ", words[i], i + 1 < n_words ? "," : "");
+      fprintf(out, "\n};\n");
+   }
+   /* Every shader by name, for the tools that go through them all. */
+   fprintf(out, "#ifdef RHI_D3D9_SHADER_LIST\nstatic const struct { const char *name; const DWORD *code; unsigned words; }"
+         " rhi_d3d9_shaders[%d] = {\n", argc - 2);
+   for (a = 2; a < argc; a++)
+   {
+      const int n = (int)(strchr(argv[a], '=') - argv[a]);
+      fprintf(out, "   { \"%.*s\", rhi_d3d9_code_%.*s, sizeof(rhi_d3d9_code_%.*s) / sizeof(DWORD) }%s\n",
+            n, argv[a], n, argv[a], n, argv[a], a + 1 < argc ? "," : "");
+   }
+   fprintf(out, "};\n#endif\n");
+   fclose(out);
+   return 0;
+}

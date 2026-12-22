@@ -352,16 +352,20 @@ interpolation (its accumulators need more than a float's 24 bits), the
 exact programmable blend, SABR/xBR/JINC2, texture replacement, HDR, the
 cable chain, multisampling, the temporal upscaler.
 
-Shaders are HLSL text in the renderer's source, compiled before release
-into a table in the tree keyed by a hash of each one's text, as
-parallel-dc's Direct3D 9 renderer has it (`tools/rend/kernels_dx9.sh`
-there). The renderer takes a shader from the table and falls back on the
-frontend's `D3DCompile` only for one that is not in it; a lane fails a run
-that compiles anything. The table has to be made with Microsoft's
-`d3dcompiler_47.dll`: wine's own compiles a vertex shader but refuses a
-pixel shader with an `if` or an integer in it. That file is not in the
-tree and is not fetched by any script; the script that makes the table
-takes its path.
+Shaders are written in shader model 3 assembly (`rhi/shaders_d3d9/*.asm`,
+`vs_3_0` and `ps_3_0`) and assembled into a table of bytecode in the tree,
+`rhi/shaders_d3d9/prebuilt/d3d9_shaders.inc`, by an assembler in the tree
+(`tools/d3d9_asm`, C89). As on D3D12 and D3D11 there is no HLSL, and here
+there is no shader compiler at all, at build time or in play: the device
+takes the words as they are. (parallel-dc's Direct3D 9 renderer compiles
+HLSL with Microsoft's `d3dcompiler_47.dll` before release; that file
+cannot be in a tree or fetched by a script, and wine's own does not
+compile a pixel shader with an `if` or an integer in it.) A shader that
+comes in several kinds is one file listed under several names, each with
+its defines, which `.if` lines in the file go by.
+`sh tools/d3d9_asm/check.sh` says whether the table is the sources', and
+`tools/d3dhost/shader9_test.c` has wine's `D3DAssemble` make the same
+words from the same text and a device make a shader of every one.
 
 The order of work:
 
@@ -370,7 +374,8 @@ The order of work:
    device lost and reset. The software rasterizer still draws, so
    `rhi_type` stays `RHI_SOFTWARE` and `hardware_d3d9` is taken as a
    value of the Renderer option without being listed among them.
-2. The shader table and the script that makes it.
+2. **The shader table** (done): the assembler, the first shaders, the
+   checks.
 3. Opaque draws at native resolution, VRAM uploads, copies and fills.
 4. Semi-transparency, the mask bit, dithering, the texture window.
 5. Internal resolution, readbacks, drawing to what is sampled.
