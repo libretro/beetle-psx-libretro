@@ -610,6 +610,33 @@ lane9 d3d9-rows-wrap wrap 2 5 expand
 lane9 d3d9-runahead shown 2 5 expand D3D9HOST_RUNAHEAD=40
 lane9 d3d9-state-in-upload still 2 25 expand D3D9HOST_RUNAHEAD=8
 
+# The texture filters, against a model of them worked out from the noise
+# the content uploads (tools/rhi_coherence/filter_model.py): the other
+# renderers take a texture's coordinates elsewhere in a pixel. With what
+# looks like a sprite left out of filtering, all of it is unfiltered.
+lane9filter()
+{
+   # $1 name, $2 scale, $3 the model's filter, $4 options
+   (cd "$T" && D3D12HOST_VARS="${P}_renderer=hardware_d3d9;${P}_internal_resolution=${2}x;$4" \
+      D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=save9 \
+      xvfb-run -a timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
+      magnified.exe 40 "d3d9_$1" > "d3d9_$1.log" 2>&1) ||
+      { echo "$1: the Direct3D 9 host failed"; fail=1; return; }
+   if out9="$(python3 tools/rhi_coherence/filter_model.py "$T/d3d9_$1/frame_0040.ppm" "$2" "$3")"; then
+      echo "$1: $out9"
+   else
+      echo "$out9"; echo "$1: not the model's picture"; fail=1
+   fi
+}
+python3 tools/rhi_coherence/gen_keep_exe.py "$T/magnified.exe" magnified
+lane9filter d3d9-nearest-2x 2 nearest ""
+lane9filter d3d9-bilinear 1 bilinear "${P}_filter=bilinear"
+lane9filter d3d9-bilinear-2x 2 bilinear "${P}_filter=bilinear"
+lane9filter d3d9-3point 1 3-point "${P}_filter=3-point"
+lane9filter d3d9-3point-2x 2 3-point "${P}_filter=3-point"
+lane9filter d3d9-bilinear-excluded-2x 2 nearest \
+   "${P}_filter=bilinear;${P}_filter_exclude_sprite=all;${P}_filter_exclude_2d_polygon=all"
+
 # Against the OpenGL renderer (tools/glhost): the frame is laid out as
 # that renderer lays it out - its size, and where in it the display lies -
 # whatever the crop options (rhi/rhi_display_rect.h is both renderers').

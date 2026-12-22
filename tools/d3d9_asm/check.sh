@@ -25,6 +25,8 @@ a register that is not one|ps_3_0\nmov q0, r1\n
 a swizzle of five|ps_3_0\nmov r0, r1.xyzwx\n
 text before the version|mov r0, r1\nps_3_0\n
 an .if left open|ps_3_0\n.if A\nmov r0, r1\n
+a macro left open|ps_3_0\n.macro A\nmov r0, r1\n
+a macro there is not|ps_3_0\n.use A\nmov r0, r1\n
 a def without its numbers|ps_3_0\ndef c0, 1, 2\n
 EOF
 echo "d3d9_asm: $(grep -c '^static const DWORD' rhi/shaders_d3d9/prebuilt/d3d9_shaders.inc) shaders are their sources'; $n malformed sources refused"

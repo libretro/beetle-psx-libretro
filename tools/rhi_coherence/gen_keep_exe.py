@@ -72,20 +72,24 @@ the output path:
           copied and then uploaded to again, with the mask bit set and
           tested, past VRAM's last column. Drawn once and held
   break   an upload broken off half way by GP1(01h), and drawn on
+  magnified  the noise at 4, 8 and 15 bits, 16 texels a side on quads of
+          64 pixels, and a sprite of it one to one: filtered, what
+          tools/rhi_coherence/filter_model.py says they are
   touch   a fill of (0,0)-(15,15) in the colour it has: nothing to see,
           and a write inside the display area every frame
 
 usage: gen_keep_exe.py out.exe [draw] [tri] [fill] [copy] [upload] [beside] [plain] [shapes] [masked] [dither] [halves] [reset] [wrap] [textures]
        [slanted] [retexture] [slope]
        [blended] [reblend] [lines]
-       [thin] [transfer] [break] [touch]"""
+       [thin] [transfer] [break]
+       [magnified] [touch]"""
 import struct, sys
 BASE = 0xA0010000
 GP0 = 0x1F801810
 I_STAT = 0x1F801070
 MODES = sys.argv[2:]
 for m in MODES:
-    if m not in ('draw', 'tri', 'fill', 'copy', 'upload', 'beside', 'plain', 'shapes', 'masked', 'dither', 'halves', 'reset', 'wrap', 'textures', 'slanted', 'retexture', 'slope', 'blended', 'reblend', 'lines', 'thin', 'transfer', 'break', 'touch'):
+    if m not in ('draw', 'tri', 'fill', 'copy', 'upload', 'beside', 'plain', 'shapes', 'masked', 'dither', 'halves', 'reset', 'wrap', 'textures', 'slanted', 'retexture', 'slope', 'blended', 'reblend', 'lines', 'thin', 'transfer', 'break', 'magnified', 'touch'):
         sys.exit('gen_keep_exe.py: unknown way "%s"' % m)
 def addiu(rt, rs, imm): return (9 << 26) | (rs << 21) | (rt << 16) | (imm & 0xffff)
 def lui(rt, imm):       return (0xF << 26) | (rt << 16) | (imm & 0xffff)
@@ -219,7 +223,7 @@ def textured(depth, clut, *corners, raw=False, page=10):
         gp0(xy(x, y)); gp0(((clut if i == 0 else (depth << 7) | page if i == 1 else 0) << 16) | (v << 8) | u)
 def square(x, y, u, v, w, h):
     return (x, y, u, v), (x + w, y, u + w, v), (x, y + h, u, v + h), (x + w, y + h, u + w, v + h)
-if any(m in MODES for m in ('textures', 'slanted', 'retexture', 'blended', 'reblend', 'thin', 'transfer', 'break')):
+if any(m in MODES for m in ('textures', 'slanted', 'retexture', 'blended', 'reblend', 'thin', 'transfer', 'break', 'magnified')):
     noise(640, 0, 256, 256, 0x12345678)
     noise(512, 480, 16, 1, 0x3456789A)
     noise(512, 481, 256, 1, 0x56789ABC)
@@ -406,6 +410,13 @@ if 'transfer' in MODES:
     masking(False, False)
     noise(1000, 180, 64, 32, 0xEF012345); block(0, 184, 50, 12, 0x404020); copy(1000, 180, 60, 180, 24, 32)
     noise(100, 180, 31, 33, 0xF0123456);  block(110, 190, 30, 12, 0x404020)
+if 'magnified' in MODES:
+    GREY()
+    def stretched(x, y, u, v): return (x, y, u, v), (x + 64, y, u + 16, v), (x, y + 64, u, v + 16), (x + 64, y + 64, u + 16, v + 16)
+    textured(0, CLUT4, *stretched(16, 16, 20, 40), raw=True)
+    textured(1, CLUT8, *stretched(96, 16, 20, 40), raw=True)
+    textured(2, 0, *stretched(176, 16, 20, 40), raw=True)
+    drawmode(2); sprite(16, 96, 20, 40, 64, 64, 0, 'raw')
 if 'break' in MODES:
     background()
     drawmode(0, 0, 1)

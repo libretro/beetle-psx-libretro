@@ -21,6 +21,11 @@
  * of the form
  *     .if DEFINE     /    .if !DEFINE     /    .else     /    .endif
  * keeps or drops the lines up to its .else or .endif (they nest).
+ *     .macro NAME    /    .endmacro
+ * keeps the lines between for
+ *     .use NAME
+ * to put in its own place, any number of times; .if lines among them are
+ * gone by there. A macro uses no other.
  *
  * What is taken: the version line; dcl_<usage><n> for inputs and vs
  * outputs, dcl_2d for samplers, dcl for vPos; def; and the instructions
@@ -363,12 +368,95 @@ static int defined(const char *name, char defs[MAX_DEFS][64], int n_defs)
    return 0;
 }
 
+#define MAX_MACROS 8
+static struct { char name[64], text[16384]; } macros[MAX_MACROS];
+static int n_macros;
+
+/* Where the .if lines have got to */
+static int keep[MAX_NEST + 1];        /* is this level's text taken */
+static int seen_else[MAX_NEST + 1];
+static int depth;
+
+static void assemble_text_line(const char *whole, char defs[MAX_DEFS][64], int n_defs, FILE *text, int in_macro)
+{
+   char line[MAX_LINE], *s, *c;
+   strcpy(line, whole);
+   if ((c = strchr(line, ';')))
+      *c = 0;
+   if ((c = strstr(line, "//")))
+      *c = 0;
+   s = trim(line);
+   if (!*s)
+      return;
+   if (!strncmp(s, ".if", 3) && isspace((unsigned char)s[3]))
+   {
+      const char *name = trim(s + 3);
+      int want = 1;
+      if (depth == MAX_NEST)
+         fail(".if nested too deep", NULL);
+      if (*name == '!')
+      {
+         want = 0;
+         name = trim((char *)name + 1);
+      }
+      depth++;
+      keep[depth]      = keep[depth - 1] && defined(name, defs, n_defs) == want;
+      seen_else[depth] = 0;
+      return;
+   }
+   if (!strcmp(s, ".else"))
+   {
+      if (!depth || seen_else[depth])
+         fail(".else without .if", NULL);
+      seen_else[depth] = 1;
+      keep[depth]      = keep[depth - 1] && !keep[depth];
+      return;
+   }
+   if (!strcmp(s, ".endif"))
+   {
+      if (!depth)
+         fail(".endif without .if", NULL);
+      depth--;
+      return;
+   }
+   if (!strncmp(s, ".use", 4) && isspace((unsigned char)s[4]))
+   {
+      const char *name = trim(s + 4), *at, *end;
+      int i, outside = depth;
+      if (in_macro)
+         fail(".use in a macro", NULL);
+      for (i = 0; i < n_macros && strcmp(macros[i].name, name); i++)
+         ;
+      if (i == n_macros)
+         fail("no macro", name);
+      if (!keep[depth])
+         return;
+      for (at = macros[i].text; *at; at = end + 1)
+      {
+         char one[MAX_LINE];
+         end = strchr(at, '\n');
+         memcpy(one, at, (size_t)(end - at) + 1);
+         one[end - at + 1] = 0;
+         assemble_text_line(one, defs, n_defs, text, 1);
+      }
+      if (depth != outside)
+         fail("an .if left open in the macro", name);
+      return;
+   }
+   if (s[0] == '.')
+      fail("not a directive", s);
+   if (keep[depth])
+   {
+      if (text)
+         fputs(whole, text);
+      assemble_line(s);
+   }
+}
+
 static void assemble_file(const char *path, char defs[MAX_DEFS][64], int n_defs, FILE *text)
 {
-   char  line[MAX_LINE], whole[MAX_LINE];
-   int   keep[MAX_NEST + 1];   /* is this level's text taken */
-   int   seen_else[MAX_NEST + 1];
-   int   depth = 0;
+   char  line[MAX_LINE], copy[MAX_LINE];
+   int   recording = 0;
    FILE *f = fopen(path, "r");
    if (!f)
    {
@@ -378,61 +466,48 @@ static void assemble_file(const char *path, char defs[MAX_DEFS][64], int n_defs,
    asm_file = path;
    asm_line = 0;
    n_words  = 0;
+   n_macros = 0;
+   depth    = 0;
    keep[0]  = 1;
    while (fgets(line, sizeof(line), f))
    {
-      char *s, *c;
+      char *s;
       asm_line++;
-      if (!strchr(line, '\n') && !feof(f))
-         fail("line too long", NULL);
-      strcpy(whole, line);
-      if ((c = strchr(line, ';')))
-         *c = 0;
-      if ((c = strstr(line, "//")))
-         *c = 0;
-      s = trim(line);
-      if (!*s)
-         continue;
-      if (!strncmp(s, ".if", 3) && isspace((unsigned char)s[3]))
+      if (!strchr(line, '\n'))
       {
-         const char *name = trim(s + 3);
-         int want = 1;
-         if (depth == MAX_NEST)
-            fail(".if nested too deep", NULL);
-         if (*name == '!')
-         {
-            want = 0;
-            name = trim((char *)name + 1);
-         }
-         depth++;
-         keep[depth]      = keep[depth - 1] && defined(name, defs, n_defs) == want;
-         seen_else[depth] = 0;
-         continue;
+         if (!feof(f) || strlen(line) + 2 > sizeof(line))
+            fail("line too long", NULL);
+         strcat(line, "\n");
       }
-      if (!strcmp(s, ".else"))
+      strcpy(copy, line);
+      s = trim(copy);
+      if (!strncmp(s, ".macro", 6) && isspace((unsigned char)s[6]))
       {
-         if (!depth || seen_else[depth])
-            fail(".else without .if", NULL);
-         seen_else[depth] = 1;
-         keep[depth]      = keep[depth - 1] && !keep[depth];
-         continue;
+         const char *name = trim(s + 6);
+         if (recording || n_macros == MAX_MACROS || strlen(name) >= sizeof(macros[0].name))
+            fail("not a macro there", name);
+         strcpy(macros[n_macros].name, name);
+         macros[n_macros].text[0] = 0;
+         recording = 1;
       }
-      if (!strcmp(s, ".endif"))
+      else if (!strcmp(s, ".endmacro"))
       {
-         if (!depth)
-            fail(".endif without .if", NULL);
-         depth--;
-         continue;
+         if (!recording)
+            fail(".endmacro without .macro", NULL);
+         recording = 0;
+         n_macros++;
       }
-      if (s[0] == '.')
-         fail("not a directive", s);
-      if (keep[depth])
+      else if (recording)
       {
-         if (text)
-            fputs(whole, text);
-         assemble_line(s);
+         if (strlen(macros[n_macros].text) + strlen(line) >= sizeof(macros[0].text))
+            fail("macro too long", NULL);
+         strcat(macros[n_macros].text, line);
       }
+      else
+         assemble_text_line(line, defs, n_defs, text, 0);
    }
+   if (recording)
+      fail(".macro without .endmacro", NULL);
    if (depth)
       fail(".if without .endif", NULL);
    if (!n_words)

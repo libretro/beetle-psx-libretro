@@ -98,6 +98,8 @@ struct rhi_d3d9_area { int area_x0, area_y0, area_x1, area_y1; };
 enum { RHI_D3D9_OP_AREA, RHI_D3D9_OP_TRIANGLES, RHI_D3D9_OP_UPLOAD, RHI_D3D9_OP_COPY, RHI_D3D9_OP_NONE };
 /* The pixel shader triangles are drawn with: a texture's bits a texel */
 enum { RHI_D3D9_DRAW_PLAIN, RHI_D3D9_DRAW_4BPP, RHI_D3D9_DRAW_8BPP, RHI_D3D9_DRAW_15BPP, RHI_D3D9_DRAWS };
+/* How its texels are filtered: the shaders of one texture depth */
+enum { RHI_D3D9_NEAREST, RHI_D3D9_BILINEAR, RHI_D3D9_3POINT, RHI_D3D9_FILTERS };
 /* How a triangle's pixels go on what is there: over it, or one of the
  * GPU's four ways of blending, its number and 1 */
 enum { RHI_D3D9_OVER, RHI_D3D9_AVERAGE, RHI_D3D9_ADD, RHI_D3D9_SUBTRACT, RHI_D3D9_ADD_QUARTER };
@@ -105,6 +107,7 @@ struct rhi_d3d9_op
 {
    uint8_t  op_kind;
    uint8_t  op_draw;
+   uint8_t  op_filter;
    uint8_t  op_blend;
    uint8_t  op_tested;                /* pixels with the mask bit stay */
    uint8_t  op_mask_bit;              /* the mask bit all pixels get */
@@ -151,11 +154,14 @@ static struct
    IDirect3DVertexDeclaration9 *d3d9_rect_decl, *d3d9_draw_decl;
    IDirect3DVertexShader9      *d3d9_vs_rect, *d3d9_vs_color, *d3d9_vs_texture;
    IDirect3DPixelShader9       *d3d9_ps_show, *d3d9_ps_move, *d3d9_ps_vram, *d3d9_ps_scan24;
-   IDirect3DPixelShader9       *d3d9_ps_draw[RHI_D3D9_DRAWS];
+   IDirect3DPixelShader9       *d3d9_ps_draw[RHI_D3D9_FILTERS][RHI_D3D9_DRAWS];
 
    /* The internal resolution the textures are made for, and the one the
     * option asks for */
    unsigned d3d9_scale, d3d9_scale_wanted;
+   /* The texture filter, and what is not filtered of sprites and of
+    * polygons that look like them: 1 the opaque ones, 2 all */
+   unsigned d3d9_filter, d3d9_sprites_nearest, d3d9_flat_nearest;
 
    /* Where VRAM has been written since it was last brought over: a bit
     * for each 32 pixel column of each 16 pixel row of blocks */
@@ -234,6 +240,16 @@ static unsigned rhi_d3d9_requested_scale(void)
    return scale;
 }
 
+static unsigned rhi_d3d9_option_nearest(const char *key)
+{
+   struct retro_variable var;
+   var.key   = key;
+   var.value = NULL;
+   if (!environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) || !var.value)
+      return 0;
+   return !strcmp(var.value, "all") ? 2 : !strcmp(var.value, "opaque") ? 1 : 0;
+}
+
 void rhi_d3d9_refresh_variables(void)
 {
    struct rhi_display_layout *l = &rhi_d3d9.d3d9_layout;
@@ -271,6 +287,20 @@ void rhi_d3d9_refresh_variables(void)
    l->layout_last_scanline_pal    = last_pal;
 
    rhi_d3d9.d3d9_scale_wanted = rhi_d3d9_requested_scale();
+
+   /* (SABR, xBR and JINC2 are not had) */
+   rhi_d3d9.d3d9_filter = RHI_D3D9_NEAREST;
+   var.key   = BEETLE_OPT(filter);
+   var.value = NULL;
+   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+   {
+      if (!strcmp(var.value, "bilinear"))
+         rhi_d3d9.d3d9_filter = RHI_D3D9_BILINEAR;
+      else if (!strcmp(var.value, "3-point"))
+         rhi_d3d9.d3d9_filter = RHI_D3D9_3POINT;
+   }
+   rhi_d3d9.d3d9_sprites_nearest = rhi_d3d9_option_nearest(BEETLE_OPT(filter_exclude_sprite));
+   rhi_d3d9.d3d9_flat_nearest    = rhi_d3d9_option_nearest(BEETLE_OPT(filter_exclude_2d_polygon));
 }
 
 void rhi_d3d9_get_system_av_info(struct retro_system_av_info *info)
@@ -625,7 +655,7 @@ static bool rhi_d3d9_two_passes(unsigned draw, unsigned blend, bool tested, bool
 /* Triangles the device draws, all within @bounds, which is inside the
  * drawing area @clip: @count vertices, or false when they are to be left. */
 static bool rhi_d3d9_list_triangles(const struct rhi_d3d9_draw_vertex *vertices, unsigned count,
-      unsigned draw, unsigned blend, bool tested, const struct rhi_d3d9_area *bounds,
+      unsigned draw, unsigned filter, unsigned blend, bool tested, const struct rhi_d3d9_area *bounds,
       const struct rhi_d3d9_area *clip, bool mask_bit)
 {
    struct rhi_d3d9_op *op = NULL;
@@ -640,7 +670,7 @@ static bool rhi_d3d9_list_triangles(const struct rhi_d3d9_draw_vertex *vertices,
    {
       op = &rhi_d3d9_ops[rhi_d3d9.d3d9_op_count - 1];
       if (     op->op_kind != RHI_D3D9_OP_TRIANGLES
-            || op->op_draw != draw
+            || op->op_draw != draw || op->op_filter != filter
             || op->op_mask_bit != (uint8_t)mask_bit
             || op->op_blend != blend || op->op_tested != (uint8_t)tested
             /* (two passes over primitives that lie on each other would
@@ -667,6 +697,7 @@ static bool rhi_d3d9_list_triangles(const struct rhi_d3d9_draw_vertex *vertices,
          return true;
       op->op_kind         = RHI_D3D9_OP_TRIANGLES;
       op->op_draw         = (uint8_t)draw;
+      op->op_filter       = (uint8_t)filter;
       op->op_mask_bit     = (uint8_t)mask_bit;
       op->op_blend        = (uint8_t)blend;
       op->op_tested       = (uint8_t)tested;
@@ -832,6 +863,22 @@ static bool rhi_d3d9_may_be_line(const struct rhi_d3d9_draw_vertex *v, const str
    return false;
 }
 
+/* Whether a triangle, its coordinates not yet divided by the depth, looks
+ * like half of a sprite: at one depth, and one of the coordinates stays
+ * the same to the right or down (Calc_UVOffsets_Adjust_Verts's guess). */
+static bool rhi_d3d9_like_sprite(const struct rhi_d3d9_draw_vertex *v)
+{
+   const float x1 = v[1].dv_x - v[0].dv_x, y1 = v[1].dv_y - v[0].dv_y;
+   const float x2 = v[2].dv_x - v[0].dv_x, y2 = v[2].dv_y - v[0].dv_y;
+   const float u1 = v[1].dv_u - v[0].dv_u, v1 = v[1].dv_v - v[0].dv_v;
+   const float u2 = v[2].dv_u - v[0].dv_u, v2 = v[2].dv_v - v[0].dv_v;
+   if (v[0].dv_q != v[1].dv_q || v[1].dv_q != v[2].dv_q)
+      return false;
+   if (x1 * y2 == x2 * y1 || u1 * v2 == u2 * v1)
+      return false;
+   return u1 * y2 == u2 * y1 || v1 * y2 == v2 * y1 || x1 * u2 == x2 * u1 || x1 * v2 == x2 * v1;
+}
+
 /* A vertex in whole pixels, as the software rasterizer has it */
 static void rhi_d3d9_cut(struct rhi_d3d9_draw_vertex *vertex)
 {
@@ -848,7 +895,7 @@ static void rhi_d3d9_polygon(const PS_GPU *g, uint32_t cc, bool cont, const uint
    struct rhi_d3d9_area bounds, clip;
    const bool shaded = (cc & 0x10) != 0, textured = (cc & 0x04) != 0, raw = textured && (cc & 0x01);
    const bool dithered = g->dtd && psx_gpu_dither_mode != DITHER_OFF && (textured ? !raw : shaded);
-   unsigned draw = RHI_D3D9_DRAW_PLAIN, blend = RHI_D3D9_OVER, i = 0, a, b;
+   unsigned draw = RHI_D3D9_DRAW_PLAIN, blend = RHI_D3D9_OVER, filter = RHI_D3D9_NEAREST, i = 0, a, b;
    uint32_t clut = 0;
    bool     taken;
 
@@ -954,6 +1001,9 @@ static void rhi_d3d9_polygon(const PS_GPU *g, uint32_t cc, bool cont, const uint
             if (v[i].dv_v > greatest_v) greatest_v = v[i].dv_v;
          }
          rhi_d3d9_limits(v, 3, (int)least_u, (int)least_v, (int)greatest_u, (int)greatest_v);
+         filter = rhi_d3d9.d3d9_filter;
+         if (rhi_d3d9.d3d9_flat_nearest > (blend != RHI_D3D9_OVER ? 1u : 0u) && rhi_d3d9_like_sprite(v))
+            filter = RHI_D3D9_NEAREST;
          for (i = 0; i < 3; i++)
          {
             v[i].dv_u *= v[i].dv_q;
@@ -964,7 +1014,7 @@ static void rhi_d3d9_polygon(const PS_GPU *g, uint32_t cc, bool cont, const uint
             for (i = 0; i < 3; i++)
                rhi_d3d9_cut(&v[i]);
       }
-      if (rhi_d3d9_list_triangles(v, 3, draw, blend, g->MaskEvalAND != 0, &drawn, &clip, g->MaskSetOR != 0))
+      if (rhi_d3d9_list_triangles(v, 3, draw, filter, blend, g->MaskEvalAND != 0, &drawn, &clip, g->MaskSetOR != 0))
          return;
    }
    rhi_d3d9_left_drawing(g, &bounds);
@@ -994,7 +1044,7 @@ static void rhi_d3d9_sprite(const PS_GPU *g, uint32_t cc, const uint32_t *cb)
    int      width, height;
    uint32_t texel = 0;
    const unsigned blend = (cc & 0x02) ? RHI_D3D9_AVERAGE + (g->abr & 3) : RHI_D3D9_OVER;
-   unsigned draw  = RHI_D3D9_DRAW_PLAIN, i;
+   unsigned draw  = RHI_D3D9_DRAW_PLAIN, filter = RHI_D3D9_NEAREST, i;
 
    if (textured)
       texel = *words++;
@@ -1043,7 +1093,9 @@ static void rhi_d3d9_sprite(const PS_GPU *g, uint32_t cc, const uint32_t *cb)
          rhi_d3d9_limits(v, 6, left < 0 ? u1 : u0, up < 0 ? v1 : v0, left < 0 ? u0 : u1, up < 0 ? v0 : v1);
          rhi_d3d9_texture_place(v, 6);
       }
-      if (rhi_d3d9_list_triangles(v, 6, draw, blend, g->MaskEvalAND != 0, &drawn, &clip, g->MaskSetOR != 0))
+      if (textured && rhi_d3d9.d3d9_sprites_nearest <= (blend != RHI_D3D9_OVER ? 1u : 0u))
+         filter = rhi_d3d9.d3d9_filter;
+      if (rhi_d3d9_list_triangles(v, 6, draw, filter, blend, g->MaskEvalAND != 0, &drawn, &clip, g->MaskSetOR != 0))
          return;
    }
    rhi_d3d9_left_drawing(g, &bounds);
@@ -1111,7 +1163,7 @@ static void rhi_d3d9_line(const PS_GPU *g, uint32_t cc, bool cont, const uint32_
       clip = rhi_d3d9_drawing_area(g);
       if (!rhi_d3d9_clip(g, &drawn))
          return;
-      if (rhi_d3d9_list_triangles(v, 6, RHI_D3D9_DRAW_PLAIN, blend, g->MaskEvalAND != 0,
+      if (rhi_d3d9_list_triangles(v, 6, RHI_D3D9_DRAW_PLAIN, RHI_D3D9_NEAREST, blend, g->MaskEvalAND != 0,
                &drawn, &clip, g->MaskSetOR != 0))
          return;
    }
@@ -1143,7 +1195,7 @@ static void rhi_d3d9_fill(const PS_GPU *g, const uint32_t *cb)
          v[i].dv_color = rhi_d3d9_color(cb[0]);
       for (i = y; i < y + height; i++)
          rhi_d3d9.d3d9_rows_listed[i] = 1;
-      rhi_d3d9_list_triangles(v, 6, RHI_D3D9_DRAW_PLAIN, RHI_D3D9_OVER, false, &bounds, &all, false);
+      rhi_d3d9_list_triangles(v, 6, RHI_D3D9_DRAW_PLAIN, RHI_D3D9_NEAREST, RHI_D3D9_OVER, false, &bounds, &all, false);
       rhi_d3d9_filled(&bounds);
       return;
    }
@@ -1410,8 +1462,8 @@ static void rhi_d3d9_release_all(void)
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_draw_decl);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_vs_color);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_vs_texture);
-   for (i = 0; i < RHI_D3D9_DRAWS; i++)
-      RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_draw[i]);
+   for (i = 0; i < RHI_D3D9_FILTERS * RHI_D3D9_DRAWS; i++)
+      RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_draw[i / RHI_D3D9_DRAWS][i % RHI_D3D9_DRAWS]);
    rhi_d3d9.d3d9_scale = 0;
 }
 
@@ -1484,12 +1536,20 @@ static bool rhi_d3d9_make_all(void)
          || FAILED(IDirect3DDevice9_CreatePixelShader(device, rhi_d3d9_code_ps_scan24, &rhi_d3d9.d3d9_ps_scan24))
          || FAILED(IDirect3DDevice9_CreateVertexDeclaration(device, draw_elements, &rhi_d3d9.d3d9_draw_decl))
          || FAILED(IDirect3DDevice9_CreateVertexShader(device, rhi_d3d9_code_vs_color, &rhi_d3d9.d3d9_vs_color))
-         || FAILED(IDirect3DDevice9_CreateVertexShader(device, rhi_d3d9_code_vs_texture, &rhi_d3d9.d3d9_vs_texture))
-         || FAILED(IDirect3DDevice9_CreatePixelShader(device, rhi_d3d9_code_ps_draw, &rhi_d3d9.d3d9_ps_draw[RHI_D3D9_DRAW_PLAIN]))
-         || FAILED(IDirect3DDevice9_CreatePixelShader(device, rhi_d3d9_code_ps_draw4, &rhi_d3d9.d3d9_ps_draw[RHI_D3D9_DRAW_4BPP]))
-         || FAILED(IDirect3DDevice9_CreatePixelShader(device, rhi_d3d9_code_ps_draw8, &rhi_d3d9.d3d9_ps_draw[RHI_D3D9_DRAW_8BPP]))
-         || FAILED(IDirect3DDevice9_CreatePixelShader(device, rhi_d3d9_code_ps_draw15, &rhi_d3d9.d3d9_ps_draw[RHI_D3D9_DRAW_15BPP])))
+         || FAILED(IDirect3DDevice9_CreateVertexShader(device, rhi_d3d9_code_vs_texture, &rhi_d3d9.d3d9_vs_texture)))
       goto failed;
+   for (i = 0; i < RHI_D3D9_FILTERS * RHI_D3D9_DRAWS; i++)
+   {
+      static const DWORD *const code[RHI_D3D9_FILTERS][RHI_D3D9_DRAWS] = {
+         { rhi_d3d9_code_ps_draw, rhi_d3d9_code_ps_draw4, rhi_d3d9_code_ps_draw8, rhi_d3d9_code_ps_draw15 },
+         { NULL, rhi_d3d9_code_ps_draw4_linear, rhi_d3d9_code_ps_draw8_linear, rhi_d3d9_code_ps_draw15_linear },
+         { NULL, rhi_d3d9_code_ps_draw4_3point, rhi_d3d9_code_ps_draw8_3point, rhi_d3d9_code_ps_draw15_3point }
+      };
+      const unsigned filter = i / RHI_D3D9_DRAWS, draw = i % RHI_D3D9_DRAWS;
+      if (code[filter][draw] && FAILED(IDirect3DDevice9_CreatePixelShader(device, code[filter][draw],
+                  &rhi_d3d9.d3d9_ps_draw[filter][draw])))
+         goto failed;
+   }
 
    rhi_d3d9.d3d9_scale = scale;
    /* All of VRAM is to come over. */
@@ -1975,7 +2035,7 @@ static void rhi_d3d9_run_list(void)
          areas = 0;
          if (!drawing)
          {
-            rhi_d3d9_begin(rhi_d3d9.d3d9_picture, width, height, rhi_d3d9.d3d9_ps_draw[op->op_draw],
+            rhi_d3d9_begin(rhi_d3d9.d3d9_picture, width, height, rhi_d3d9.d3d9_ps_draw[op->op_filter][op->op_draw],
                   rhi_d3d9.d3d9_vram, 0.0f, 0.0f);
             IDirect3DDevice9_SetVertexDeclaration(device, rhi_d3d9.d3d9_draw_decl);
             IDirect3DDevice9_SetRenderState(device, D3DRS_SCISSORTESTENABLE, TRUE);
@@ -1994,7 +2054,7 @@ static void rhi_d3d9_run_list(void)
          }
          IDirect3DDevice9_SetVertexShader(device, op->op_draw == RHI_D3D9_DRAW_PLAIN
                ? rhi_d3d9.d3d9_vs_color : rhi_d3d9.d3d9_vs_texture);
-         IDirect3DDevice9_SetPixelShader(device, rhi_d3d9.d3d9_ps_draw[op->op_draw]);
+         IDirect3DDevice9_SetPixelShader(device, rhi_d3d9.d3d9_ps_draw[op->op_filter][op->op_draw]);
          clip.left   = (LONG)(op->op_clip_x0 * scale);
          clip.top    = (LONG)(op->op_clip_y0 * scale);
          clip.right  = (LONG)(op->op_clip_x1 * scale);

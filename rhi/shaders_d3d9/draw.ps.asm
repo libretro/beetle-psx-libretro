@@ -16,6 +16,7 @@
 ;   v3:    the page's place in VRAM, and the CLUT's
 ;   v4:    the texture window's size and its place in the page
 ;   s0:    the VRAM texture (A1R5G5B5 as the word lies; point, wrap)
+; Filtered, by FILTERED, and BILINEAR or else 3-point.
 ; Everything is a whole number, or one in 256ths at most, below 2^16,
 ; which a float holds exactly; a quarter is added before a frc or a floor
 ; so that what the interpolation is off by does not matter.
@@ -39,16 +40,11 @@ def c5, 31, 31, 31, 1
 .if TEXTURED
 dcl_2d s0
 .endif
-; r7: the colour, eight bits a channel
-mad r7.xyz, v0, c1.x, c1.y
-frc r1.xyz, r7
-sub r7.xyz, r7, r1
-.if TEXTURED
-; r0.xy: the texel, within the primitive's own and then the window
-rcp r0.z, v1.z
-mad r0.xy, v1, r0.z, c1.y
-frc r1.xy, r0
-sub r0.xy, r0, r1
+; r3: the texel at r0.xy, whole and in the page, its channels whole: x the
+; high five bits, y the middle, z the low, w the top bit. It is taken
+; within the primitive's own texels and then within the window. Uses r0,
+; r1, r2.w and r4 to r6.
+.macro fetch
 max r0.xy, r0, v2
 min r0.xy, r0, v2.zwzw
 add r0.xy, r0, c1.z
@@ -126,10 +122,112 @@ texldl r3, r1, s0
 mad r3, r3, c5, c1.y
 frc r4, r3
 sub r3, r3, r4
+.endmacro
+.macro weigh_first
+; a texel, r11.x of it
+dp3 r4.x, r3, c3.w
+add r4.x, r4.x, r3.w
+sub r4.x, r4.x, c1.y
+cmp r4.x, r4.x, r11.x, c6.z
+mul r8, r3, r4.x
+mov r9.x, r4.x
+.endmacro
+.macro weigh
+; r11.x of another
+dp3 r4.x, r3, c3.w
+add r4.x, r4.x, r3.w
+sub r4.x, r4.x, c1.y
+cmp r4.x, r4.x, r11.x, c6.z
+mad r8, r3, r4.x, r8
+add r9.x, r9.x, r4.x
+.endmacro
+; r7: the colour, eight bits a channel
+mad r7.xyz, v0, c1.x, c1.y
+frc r1.xyz, r7
+sub r7.xyz, r7, r1
+.if TEXTURED
+.if FILTERED
+; r8: the texel, its channels not whole, w what of the texels with the mask
+; bit is in it; r8.w and the rest are over r9.x, what of it is drawn: a
+; word of nought is not, and has no part in the colour
+rcp r0.z, v1.z
+.if BILINEAR
+; the four texels whose middles are around the place, r10.xy the first,
+; r10.zw how far it is from there to the last
+mul r0.xy, v1, r0.z
+frc r10.zw, r0.xyxy
+sub r10.xy, r0, r10.zwzw
+mov r0.xy, r10
+.use fetch
+mov r11.xy, c3.w
+sub r11.xy, r11, r10.zwzw
+mul r11.x, r11.x, r11.y
+.use weigh_first
+mov r0.x, r10.x
+add r0.x, r0.x, c3.w
+mov r0.y, r10.y
+.use fetch
+sub r11.x, c3.w, r10.w
+mul r11.x, r11.x, r10.z
+.use weigh
+mov r0.x, r10.x
+add r0.y, r10.y, c3.w
+.use fetch
+sub r11.x, c3.w, r10.z
+mul r11.x, r11.x, r10.w
+.use weigh
+add r0.xy, r10, c3.w
+.use fetch
+mul r11.x, r10.z, r10.w
+.use weigh
+.else
+; three of the four texels whose middles are around the place, those of the
+; half of the square between them it is in, cut from the top right to the
+; bottom left: r10.xy the first of the four, r10.zw how far it is from
+; there to the last, r11.y one less both: from nought up the upper half
+mul r0.xy, v1, r0.z
+frc r10.zw, r0.xyxy
+sub r10.xy, r0, r10.zwzw
+sub r11.y, c3.w, r10.z
+sub r11.y, r11.y, r10.w
+cmp r11.z, r11.y, c6.z, c3.w
+add r0.xy, r10, r11.z
+.use fetch
+mov r11.x, r11_abs.y
+.use weigh_first
+add r0.x, r10.x, c3.w
+mov r0.y, r10.y
+.use fetch
+sub r11.w, c3.w, r10.w
+cmp r11.x, r11.y, r10.z, r11.w
+.use weigh
+mov r0.x, r10.x
+add r0.y, r10.y, c3.w
+.use fetch
+sub r11.w, c3.w, r10.z
+cmp r11.x, r11.y, r10.w, r11.w
+.use weigh
+.endif
+; less than half of it is drawn: it is not
+sub r4.x, r9.x, c1.y
+; its colour, and whether it has the mask bit
+max r9.x, r9.x, c2.w
+rcp r9.x, r9.x
+mul r3, r8, r9.x
+sub r3.w, r3.w, c1.y
+cmp r3.w, r3.w, c3.w, c6.z
+.else
+; r0.xy: the texel
+rcp r0.z, v1.z
+mad r0.xy, v1, r0.z, c1.y
+frc r1.xy, r0
+sub r0.xy, r0, r1
+.use fetch
 ; a word of nought is not drawn
 dp3 r4.x, r3, c3.w
 add r4.x, r4.x, r3.w
 sub r4.x, r4.x, c1.y
+.endif
 ; nor one that is not this pass's
 sub r4.y, r3.w, c1.y
 mul r4.y, r4.y, c0.z

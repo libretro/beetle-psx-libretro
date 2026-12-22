@@ -467,7 +467,15 @@ The order of work:
    evenly across the triangle and are divided in the shader; the colour
    goes evenly across it, as on the console. PGXP's depth buffer and its
    precise colour are not had.
-10. Bilinear and 3-point filtering.
+10. **Bilinear and 3-point filtering** (done), with the two options that
+   leave sprites, and polygons that look like them, out of it. The texels
+   are fetched one by one in the shader, each within the primitive's own
+   and the texture window; a word of nought has no part in the colour, and
+   where less than half is drawn nothing is. The three points are those of
+   the half of the square between four texels that the place is in; the
+   OpenGL and Vulkan shaders go from the nearest texel, never take their
+   second triangle, and jump half way between texels. SABR, xBR and JINC2
+   are drawn unfiltered.
 11. Savestates, run-ahead, the device reset with VRAM on the GPU.
 
 The reference picture is the software renderer's while it is the
