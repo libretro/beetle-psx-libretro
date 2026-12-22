@@ -108,7 +108,7 @@ typedef unsigned char u8;
 #define BT_SNAP      11000u
 #define BT_LOOK_W    82u   /* to the end of its parts' addresses */
 #define BT_STATE_W   16u
-#define BT_PRE_W     (66u + BT_LOOK_W + BT_STATE_W)   /* a draw's words
+#define BT_PRE_W     (66u + BT_LOOK_W + BT_STATE_W + 1u)   /* a draw's words
                             * before its RotMatrix records */
 #define BT_ACTORS    10u
 #define BT_PARTS     10u   /* a stage's parts: in the place of a look */
@@ -269,8 +269,8 @@ struct bt_state
 
 extern struct bt_state bt;
 /* the state and the stack below 0x808ff000 (bt_fps.ld) keep to the
- * battle's patch memory: 0x80889000 .. 0x80900000 */
-typedef char bt_state_fits[sizeof(struct bt_state) <= 0x808f8000u - 0x80889000u
+ * battle's patch memory: 0x8088a000 .. 0x80900000 */
+typedef char bt_state_fits[sizeof(struct bt_state) <= 0x808f8000u - 0x8088a000u
    ? 1 : -1];
 
 u32 bt_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
@@ -413,6 +413,22 @@ static void bt_turn(const u32 *k, const u32 *near, u32 *o)
    o[1] = ((u32)y << 16) | ((u32)x & 0xffffu);
 }
 
+/* The rotation at a frame's draw p that is number i of another's and of the
+ * same struct at: a marker over the actor that comes on or goes is one more
+ * or one less before the bones. 0: none */
+static const u32 *bt_rot_of(const struct bt_rec *r, const struct bt_draw *p,
+      u32 i, u32 at)
+{
+   const u32 *a = &r->snap[p->snap];
+   if (i < p->nrot && a[5 * i] == at)
+      return a + 5 * i;
+   if (i && i - 1 < p->nrot && a[5 * (i - 1)] == at)
+      return a + 5 * (i - 1);
+   if (i + 1 < p->nrot && a[5 * (i + 1)] == at)
+      return a + 5 * (i + 1);
+   return 0;
+}
+
 /* An actor's RotMatrix (bt_fps.S hooks 5 and 6: the root's and each
  * bone's, inside the actor's draw, after its animation has set them): the
  * bone's angles and place (+0x20 .. +0x2f of its struct, $a1) kept in the
@@ -434,21 +450,22 @@ static void bt_rot(void)
          return;
       }
       b = &rk->snap[d->snap + 5 * i];
-      if (!p || i >= p->nrot || b[0] != bt_regs2[5])
-      {
+      if (b[0] != bt_regs2[5])
          return;
-      }
-      a = &rp->snap[p->snap + 5 * i];
-      if (a[0] != b[0])
+      a = p ? bt_rot_of(rp, p, i, b[0]) : 0;
+      if (!a)
       {
+         /* nothing before it: as the frame's own draw had it (the marker
+          * is turned on by every draw) */
+         for (i = 0; i < 4; i++)
+            o[i] = b[i + 1];
          return;
       }
       {
          const struct bt_rec  *rz = (const struct bt_rec *)bt.rot_rpp;
          const struct bt_draw *q  = (const struct bt_draw *)bt.rot_pp;
-         const u32 *z = (rz && q && i < q->nrot) ? &rz->snap[q->snap + 5 * i]
-            : a;
-         const u32 hz = z != a && z[0] == a[0];
+         const u32 *z = rz && q ? bt_rot_of(rz, q, i, b[0]) : 0;
+         const u32 hz = z != 0;
          u32 at[3], zt[3];
          if (!hz)
             z = a;
@@ -479,7 +496,12 @@ static void bt_rot(void)
    }
 }
 
-/* Actor n's look and state into k, or from there */
+/* What the marker over an actor hangs on. The menu steps it, a field at a
+ * time and not with the 3D's frame */
+#define B_MARK_AT(i) ((volatile u8 *)((i) == 0 ? FA_B_WINDOWS + 0x01u \
+      : (i) == 1 ? FA_B_WINDOWS + 0x13u : (i) == 2 ? FA_B_TURN : FA_B_TARGET))
+
+/* Actor n's look and state and the marker's into k, or from there */
 static void bt_look(u32 *k, u32 n, u32 put)
 {
    volatile u32 *l = B_LOOK(n), *s = B_STATE(n);
@@ -496,6 +518,14 @@ static void bt_look(u32 *k, u32 n, u32 put)
          s[i] = k[BT_LOOK_W + i];
       else
          k[BT_LOOK_W + i] = s[i];
+   k += BT_LOOK_W + BT_STATE_W;
+   if (!put)
+      *k = 0;
+   for (i = 0; i < 4; i++)
+      if (put)
+         *B_MARK_AT(i) = (u8)(*k >> i * 8);
+      else
+         *k |= (u32)*B_MARK_AT(i) << i * 8;
 }
 
 /* The stage's parts (a wheel's turn, the walls that pass a lift, a train's

@@ -2709,9 +2709,14 @@ static unsigned pic_block(uint8_t (*a)[PIC_BACK_W][3],
    return sum;
 }
 
+/* new pictures less than six presents after the one before (the first not
+ * counted: where the count begins is by chance) */
+static unsigned pic_back_quick;
+
 static void pic_back_add(const uint8_t *d, unsigned w, unsigned h, size_t p)
 {
    static uint8_t now[PIC_BACK_H][PIC_BACK_W][3];
+   static unsigned since;
    unsigned x, y, n = 0;
 
    memset(now, 0, sizeof(now));
@@ -2722,8 +2727,14 @@ static void pic_back_add(const uint8_t *d, unsigned w, unsigned h, size_t p)
       for (x = 0; x < PIC_BACK_W; x++)
          if (memcmp(now[y][x], pic_back[0][y][x], 3))
             n++;
+   since = pic_back_n ? since + 1 : 0;
    if (pic_back_n && n <= pic_back_same)
       return;
+   if (!pic_back_n)
+      pic_back_quick = 0;
+   else if (pic_back_n > 1 && since < 6)
+      pic_back_quick++;
+   since = 0;
    memmove(pic_back[1], pic_back[0], 2 * sizeof(pic_back[0]));
    memcpy(pic_back[0], now, sizeof(now));
    pic_back_n++;
@@ -7971,6 +7982,36 @@ static void ff7_fights(struct core *c, uint8_t *ram, const uint8_t *field,
    }
 }
 
+static void ff7_first_turn(struct core *c, size_t size)
+{
+   uint8_t *st = (uint8_t *)malloc(size ? size : 1);
+   opt_value   = "120";
+   opt_updated = true;
+   ff7_run(c, 100);
+   if (st && c->serialize(st, size)
+         && ff7_put_fraction(st, size, 0x42544236u, 5)
+         && c->unserialize(st, size))
+   {
+      ff7_run(c, 16);
+      pic_back_same = 24;
+      pic_back_rows = PIC_GLARE_H;   /* not the menu's gauges */
+      pic_back_on   = 1;
+      pic_back_n    = pic_back_new = 0;
+      ff7_run(c, 960);
+      pic_back_on   = 0;
+      pic_back_same = 0;
+      pic_back_rows = PIC_BACK_H;
+      if (getenv("PM_VERBOSE"))
+         printf("  %u pictures in 120 frames past the first turn, %u of them"
+               " not a frame's\n", pic_back_new, pic_back_quick);
+      check(pic_back_new >= 60 && !pic_back_quick,
+            "the marker comes with the frame it is in");
+   }
+   else
+      check(0, "the builder's state is in the savestate");
+   free(st);
+}
+
 /* Final Fantasy VII's first fight, ff7cast <core> <cue> [release] as
  * ff7redraw: asked for by the field's request (formation 300, one in the
  * party), and a spell of ice cast that beats one of the two enemies. Its
@@ -8025,7 +8066,22 @@ static int ff7_cast_mode(const char *core_path, const char *cue,
       ff7_run(&c, 60);
    }
    check(rd32(ram, m) == 2, "the field's request starts the fight");
-   ff7_run(&c, 900);
+   /* from its start past the first turn, every picture between made the
+    * frame's own: the menu puts the marker over the one whose turn it is a
+    * field at a time, and a picture between is not to have it before the
+    * frame does */
+   at = (uint8_t *)malloc(size ? size : 1);
+   ff7_run(&c, 260);
+   if (at && c.serialize(at, size))
+   {
+      ff7_first_turn(&c, size);
+      host_pad = 0;
+      check(c.unserialize(at, size), "back to the fight's start");
+   }
+   free(at);
+   opt_value   = NULL;
+   opt_updated = true;
+   ff7_run(&c, 640);
    /* down to the magic, the first of it, at the first enemy */
    for (i = 0; i < 4; i++)
    {

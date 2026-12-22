@@ -264,7 +264,7 @@ holds a patch in patch memory to that. The core's side is in 9.1.
 | 0x80860000..0x8086BDFF | minigames | mg_code (limit 0x8086BE00) |
 | 0x8086BE00..0x8086BEFF | minigames | mg_regs; mg_game_sp 0x8086BF00, mg_call_fn/sp/ra 0x8086BF04/08/0C |
 | 0x8086C000.. | minigames | the running module's state: mg_gb, mg_ch, mg_sb, mg_cd all at 0x8086C000 (a module at a time; each has its own magic word); limit 0x8087E000 for the G-bike's |
-| 0x80880000.. | battle | code (limit 0x80888E00); bt_regs 0x80888E00, bt_regs2 0x80888F00 (34 words each); state bt at 0x80889000; stack top 0x808FF000 |
+| 0x80880000.. | battle | code (limit 0x80889E00); bt_regs 0x80889E00, bt_regs2 0x80889F00 (34 words each); state bt at 0x8088A000; stack top 0x808FF000 |
 | 0x80810100..0x8081FFFF, 0x8086C040..0x8087BF3F, 0x80850040..0x8085803F | battle, while it runs | two frames' model faces (`bt_face_at`, 16 bytes each, 5104 a frame): the work areas of the field, the minigames and the world map, whose magic words (0x80810024, 0x8086C000, 0x80850000) are put to 0 every frame, so that each begins anew |
 | 0x80858040..0x8085C133 | battle, while it runs | frame k-1's struct where its list is still to be drawn (`BT_BEFORE`) |
 | 0x8085C140..0x8085FFFF | battle, while it runs | faces only frame k-1 shows (`BT_GONE`) |
@@ -467,7 +467,7 @@ Hz). The game sees 59.826 vertical blanks a second whatever the setting.
 | ff_build.c | the field builder (in-betweens), C89 |
 | ff_fps.ld | field link script: state 0x80800000, code 0x80800040 (assert < 0x80808000), fb_regs 0x8080F000, fb 0x80810000, stacks 0x80830000 and 0x80838000 (tops) |
 | ff_fps_code.h | generated: FF_FPS_STATE, FF_FPS_STATE_WORDS (16), FF_FPS_CODE, the word array |
-| bt_fps.S, bt_build.c, bt_fps.ld, bt_fps_code.h | the battle's stubs, builder, link script (code 0x80880000, limit 0x80888E00; state 0x80889000; stack top 0x808FF000) and generated block (BT_FPS_CODE, BT_FPS_STATE) |
+| bt_fps.S, bt_build.c, bt_fps.ld, bt_fps_code.h | the battle's stubs, builder, link script (code 0x80880000, limit 0x80889E00; state 0x8088A000; stack top 0x808FF000) and generated block (BT_FPS_CODE, BT_FPS_STATE) |
 | mg_fps.S, mg_gbike.c, mg_choco.c, mg_snow.c, mg_condor.c, mg_jet.c, mg_sub.c, mg.ld, mg_code.h | the six minigames' stubs and builders, one shared link script (code 0x80860000, limit 0x80868000, state 0x8086C000 for each module) and generated block (MG_CODE, MG_GB_STATE, MG_CH_STATE, MG_SB_STATE, MG_CD_STATE, MG_JT_STATE, MG_SM_STATE) |
 | wm_fps.S, wm_build.c, wm.ld, wm_code.h | the world map's (code 0x80840000, limit 0x8084C000; state 0x80850000) |
 | ff_between.h | what every builder of pictures between shares: the present a flip is seen from, the presents after it, the words taken whole (tools/patch_manager/ff_between_test.c) |
@@ -1560,9 +1560,17 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
   off on the Japanese disc: pictures of some summons had the last one left
   behind them. All the battle's data addresses of the three other releases
   have been compared since with the code that reads them.
-- Open: where the marker over the one whose turn it is comes on, the
-  pictures between can have it before the frame's own does (seen on the PAL
-  disc: it is gone for one picture).
+- The marker over the one whose turn it is, or who is pointed at, is drawn in
+  the actor's draw (0x800C1394, from 0x800C14C0) while a window of the menu
+  (FA_B_WINDOWS + 1, + 0x13) is in state 2. The menu steps that a field at a
+  time, so it could be up by the wait where it was not at the draw: the
+  pictures between had the marker, the frame's own did not, and it was gone
+  for one picture. The four bytes it hangs on are kept with the actor's look.
+- Every draw turns the marker on (128). A rotation with none in frame k-1 to
+  go from is put back as the frame's own draw had it, or the marker was a
+  step too far in its first pictures. And the marker is one more rotation
+  before the bones: frame k-1's are found by their struct, not by their
+  number, or the actor stood still between the frames where it comes or goes.
 
 ### 6.3 Results and limits
 
@@ -2026,7 +2034,7 @@ with the patch off. To the pixel but for the last step of a gauge's glow on
 the motorcycle and the edge of a figure's shadow on the world map (some 10
 pixels, one step of colour). Fort Condor by hand, in a battle on all four
 releases, to the pixel. The lane `ff7cast` does it for a battle: the first
-fight, a spell cast in it and an enemy beaten, and four with a stage or
+fight past its first turn, a spell cast in it and an enemy beaten, and four with a stage or
 effects of their own, on all four releases. It looks
 too for light in a picture between that neither frame beside it has, and for
 pictures between where the count of frames begins again. And no part of the picture may go back:
