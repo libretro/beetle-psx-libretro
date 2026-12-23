@@ -21,10 +21,15 @@ unit a frame (mod 64) so the frames differ.
 The equal and nearer variants draw two overlapping polygons and write guest
 GP0 readback probes to RAM for the native-read pass-split test.
 
+With groups, pairs of triangles at two depths, the farther one drawn last:
+one after the other, where the nearer one stays; with a flat triangle
+elsewhere between them, or so much farther that it begins a depth group,
+where the last one is on top. Nothing moves.
+
 With noise, a floor and a wall of noise in perspective are drawn instead,
 two quads, so that a texel off is another colour; nothing moves.
 
-usage: gen_depth_exe.py out.exe [equal|nearer|noise]"""
+usage: gen_depth_exe.py out.exe [equal|nearer|noise|groups]"""
 import struct, sys
 
 BASE = 0xA0010000
@@ -216,6 +221,27 @@ def noise():
     code.extend(words)
 
 
+def groups():
+    for x, color in ((640, 0x0000F8), (704, 0x00F800)):
+        cmd(0x02000000 | color); gp0(xy(x, 0)); gp0(xy(64, 64))
+    def pair(x, z, between=False):
+        textured_screen_tri(((x, 40), (x + 64, 50), (x + 10, 110)), (4, 4), 10, z=512)
+        if between:
+            cmd(0x20F0F0F0); gp0(xy(150, 180)); gp0(xy(200, 190)); gp0(xy(160, 220))
+        textured_screen_tri(((x + 30, 30), (x + 70, 90), (x + 5, 80)), (4, 4), 11, z=z)
+    frame = here()
+    cmd(0x02404040); gp0(xy(0, 0)); gp0(xy(320, 240))
+    pair(20, 640)
+    pair(110, 640, True)
+    pair(200, 1024)
+    li32(T4, I_STAT); emit(sw(ZERO, T4, 0))
+    vb = here()
+    emit(lw(T0, T4, 0)); emit(NOP)
+    emit(andi(T0, T0, 1))
+    branch(beq, T0, ZERO, vb)
+    emit(j(frame)); emit(NOP)
+
+
 def write_exe(path):
     text = b''.join(struct.pack('<I', w) for w in code)
     text += b'\0' * ((-len(text)) % 0x800)
@@ -235,6 +261,8 @@ if __name__ == "__main__":
         equal_depth(sys.argv[2] == "nearer")
     elif len(sys.argv) == 3 and sys.argv[2] == "noise":
         noise()
+    elif len(sys.argv) == 3 and sys.argv[2] == "groups":
+        groups()
     else:
-        sys.exit("usage: gen_depth_exe.py out.exe [equal|nearer|noise]")
+        sys.exit("usage: gen_depth_exe.py out.exe [equal|nearer|noise|groups]")
     write_exe(sys.argv[1])

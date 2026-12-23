@@ -474,8 +474,15 @@ The order of work:
    whole ones at 1x as the rasterizer cuts them. With perspective correct
    texturing the coordinates over the depth and one over the depth go
    evenly across the triangle and are divided in the shader; the colour
-   goes evenly across it, as on the console. PGXP's depth buffer and its
-   precise colour are not had.
+   goes evenly across it, as on the console. With PGXP Depth Buffer opaque
+   textured triangles whose vertices all have a depth are tested against
+   those next to them in the list (`rhi_pgxp_depth.h`'s rules, a depth
+   group), over the depth that goes evenly across the screen, as the
+   other renderers' does. The buffer is made with the other textures when
+   the option is on, and cleared for a group where the group is. What is
+   brought over from the rasterizer's VRAM was drawn in order. PGXP's
+   precise colour is for brighter than white and finer than five bits,
+   neither of which the picture has.
 10. **Bilinear and 3-point filtering** (done), with the two options that
    leave sprites, and polygons that look like them, out of it. The texels
    are fetched one by one in the shader, each within the primitive's own

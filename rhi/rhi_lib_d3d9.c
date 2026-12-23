@@ -60,12 +60,15 @@
 #include "pgxp/pgxp_main.h"
 #include "rhi_resolution.h"
 #include "rhi_display_rect.h"
+#include "rhi_pgxp_depth.h"
 #include "rhi_lib_d3d9.h"
 
 #include "shaders_d3d9/prebuilt/d3d9_shaders.inc"
 
 extern retro_log_printf_t log_cb;
 extern enum dither_mode psx_gpu_dither_mode;
+extern bool psx_pgxp_depth_buffer;
+extern bool psx_pgxp_depth_test;
 
 #define RHI_D3D9_SYNC_INDICES 32
 #define RHI_D3D9_VRAM_W       1024
@@ -74,14 +77,15 @@ extern enum dither_mode psx_gpu_dither_mode;
 #define RHI_D3D9_BLOCK_ROWS   (RHI_D3D9_VRAM_H / 16)
 
 struct rhi_d3d9_vertex { float vx_x, vx_y, vx_u, vx_v; };
-/* A drawn primitive's vertex: a place in VRAM, in its own pixels, the
+/* A drawn primitive's vertex: a place in VRAM, in its own pixels, its
+ * depth (PGXP's over 65536), or 0 when it is not tested by that, the
  * command's colour (D3DCOLOR's red is the PlayStation's; alpha says the
  * pixels are dithered), and for a texture (rhi/shaders_d3d9/draw.ps.asm)
  * its coordinates over the depth, one over the depth, the least and the
  * greatest coordinates, the page's and the CLUT's place in VRAM, and the texture window's size and place. */
 struct rhi_d3d9_draw_vertex
 {
-   float    dv_x, dv_y;
+   float    dv_x, dv_y, dv_z;
    D3DCOLOR dv_color;
    float    dv_u, dv_v, dv_q;
    int16_t  dv_limits[4];
@@ -120,11 +124,18 @@ struct rhi_d3d9_op
    uint16_t op_from_x, op_from_y;
    /* What triangles are clipped to */
    uint16_t op_clip_x0, op_clip_y0, op_clip_x1, op_clip_y1;
+   /* Which of rhi_d3d9_depth_groups triangles are tested in, + 1; 0 none */
+   uint16_t op_depth_group;
    uint32_t op_first_vertex, op_vertices;
 };
 #define RHI_D3D9_MAX_OPS      16384
 #define RHI_D3D9_MAX_VERTICES 98304
 #define RHI_D3D9_MAX_AREAS    512        /* brought over in one draw */
+/* Triangles after each other that are tested against each other's depth,
+ * and nothing else's: the area they are all in, where the depth buffer is
+ * cleared before the first of them */
+#define RHI_D3D9_MAX_DEPTH_GROUPS 1024
+static struct rhi_d3d9_area        rhi_d3d9_depth_groups[RHI_D3D9_MAX_DEPTH_GROUPS];
 static struct rhi_d3d9_op          rhi_d3d9_ops[RHI_D3D9_MAX_OPS];
 static struct rhi_d3d9_draw_vertex rhi_d3d9_draw_vertices[RHI_D3D9_MAX_VERTICES];
 static struct rhi_d3d9_vertex      rhi_d3d9_area_vertices[RHI_D3D9_MAX_AREAS * 6];
@@ -174,6 +185,8 @@ static struct
    /* VRAM as colours, d3d9_scale times the size, and what a copy goes by */
    IDirect3DTexture9 *d3d9_picture;
    IDirect3DTexture9 *d3d9_copied;
+   /* As large as the picture; none without PGXP Depth Buffer */
+   IDirect3DSurface9 *d3d9_depth;
 
    IDirect3DVertexDeclaration9 *d3d9_rect_decl, *d3d9_draw_decl;
    IDirect3DVertexShader9      *d3d9_vs_rect, *d3d9_vs_color, *d3d9_vs_texture;
@@ -235,6 +248,11 @@ static struct
     * end */
    uint32_t d3d9_uploaded[RHI_D3D9_BLOCK_ROWS];
    bool     d3d9_any_uploaded, d3d9_upload_overdrawn;
+   /* The depth group being listed, whether the next triangle is to begin
+    * another, and how many there are in the list */
+   rhi_pgxp_depth_state d3d9_depth_state;
+   bool     d3d9_depth_boundary;
+   unsigned d3d9_depth_group_count;
    /* The pictures of states, and how many entries the list had from the
     * end of a frame on: with more the picture is not VRAM as it is */
    struct rhi_d3d9_kept d3d9_kept[RHI_D3D9_KEPT];
@@ -412,8 +430,18 @@ static void rhi_d3d9_forget_uploads(void)
    rhi_d3d9.d3d9_upload_overdrawn = false;
 }
 
+/* What comes next is drawn over what is there, or begins a depth group. */
+static void rhi_d3d9_end_depth_group(void)
+{
+   rhi_d3d9.d3d9_depth_state.active  = false;
+   rhi_d3d9.d3d9_depth_state.maximum = 0.0f;
+   rhi_d3d9.d3d9_depth_boundary      = false;
+}
+
 static void rhi_d3d9_mark_all(void)
 {
+   rhi_d3d9_end_depth_group();
+   rhi_d3d9.d3d9_depth_group_count = 0;
    memset(rhi_d3d9.d3d9_marked, 0xff, sizeof(rhi_d3d9.d3d9_marked));
    rhi_d3d9.d3d9_any_marked        = true;
    /* (and the picture is made of all of it, whatever was listed) */
@@ -431,6 +459,8 @@ static void rhi_d3d9_mark_all(void)
 /* The list is as if nothing had been drawn since the last frame. */
 static void rhi_d3d9_forget_list(void)
 {
+   rhi_d3d9_end_depth_group();
+   rhi_d3d9.d3d9_depth_group_count = 0;
    rhi_d3d9.d3d9_op_count          = 0;
    rhi_d3d9.d3d9_draw_vertex_count = 0;
    rhi_d3d9.d3d9_snapshot          = 0;
@@ -685,6 +715,7 @@ static struct rhi_d3d9_area rhi_d3d9_bounds(const struct rhi_d3d9_draw_vertex *v
 static void rhi_d3d9_left_drawing(const PS_GPU *g, const struct rhi_d3d9_area *bounds)
 {
    struct rhi_d3d9_area a = *bounds;
+   rhi_d3d9_end_depth_group();
    a.area_x0 -= 1;
    a.area_y0 -= 1;
    a.area_x1 += 2;
@@ -926,6 +957,43 @@ static void rhi_d3d9_texture_onto_picture(struct rhi_d3d9_draw_vertex *v, unsign
    }
 }
 
+/* The depth group the vertices' triangle is in, + 1, or 0. A triangle that
+ * is not tested ends the group, as one much farther away does (the rules
+ * are the other renderers', rhi_pgxp_depth.h). */
+static unsigned rhi_d3d9_depth_group(const struct rhi_d3d9_draw_vertex *v, unsigned count,
+      const struct rhi_d3d9_area *bounds)
+{
+   float    farthest = 0.0f;
+   unsigned i;
+   if (v->dv_z == 0.0f)
+   {
+      rhi_d3d9_end_depth_group();
+      return 0;
+   }
+   for (i = 0; i < count; i++)
+      if (v[i].dv_z > farthest)
+         farthest = v[i].dv_z;
+   farthest *= 65536.0f;
+   if (rhi_d3d9.d3d9_depth_boundary || rhi_pgxp_depth_flush(&rhi_d3d9.d3d9_depth_state, true, farthest))
+   {
+      rhi_d3d9_end_depth_group();
+      if (rhi_d3d9.d3d9_depth_group_count == RHI_D3D9_MAX_DEPTH_GROUPS)
+         return 0;
+      rhi_d3d9_depth_groups[rhi_d3d9.d3d9_depth_group_count++] = *bounds;
+   }
+   else
+      rhi_d3d9_take_in(&rhi_d3d9_depth_groups[rhi_d3d9.d3d9_depth_group_count - 1], bounds, false);
+   rhi_d3d9.d3d9_depth_state.active = true;
+   if (farthest > rhi_d3d9.d3d9_depth_state.maximum)
+      rhi_d3d9.d3d9_depth_state.maximum = farthest;
+   return rhi_d3d9.d3d9_depth_group_count;
+}
+
+void rhi_d3d9_begin_pgxp_depth_group(void)
+{
+   rhi_d3d9.d3d9_depth_boundary = rhi_d3d9.d3d9_depth_state.active;
+}
+
 /* Triangles the device draws, all within @bounds, which is inside the
  * drawing area @clip: @count vertices, or false when they are to be left. */
 static bool rhi_d3d9_list_triangles(const struct rhi_d3d9_draw_vertex *vertices, unsigned count,
@@ -934,6 +1002,7 @@ static bool rhi_d3d9_list_triangles(const struct rhi_d3d9_draw_vertex *vertices,
 {
    struct rhi_d3d9_op  *op = NULL;
    struct rhi_d3d9_area texels;
+   unsigned group;
    if (draw == RHI_D3D9_DRAW_15BPP && rhi_d3d9_from_picture(vertices, count, bounds, &texels))
       draw = RHI_D3D9_DRAW_PICTURE;
    /* (it draws on its own texture) */
@@ -948,10 +1017,12 @@ static bool rhi_d3d9_list_triangles(const struct rhi_d3d9_draw_vertex *vertices,
       return false;
    if (draw == RHI_D3D9_DRAW_PICTURE && !rhi_d3d9_list_snapshot(vertices->dv_page[0], vertices->dv_page[1], &texels))
       return true;
+   group = rhi_d3d9_depth_group(vertices, count, bounds);
    if (rhi_d3d9.d3d9_op_count)
    {
       op = &rhi_d3d9_ops[rhi_d3d9.d3d9_op_count - 1];
       if (     op->op_kind != RHI_D3D9_OP_TRIANGLES
+            || op->op_depth_group != group
             || op->op_draw != draw || op->op_filter != filter
             || op->op_mask_bit != (uint8_t)mask_bit
             || op->op_blend != blend || op->op_tested != (uint8_t)tested
@@ -991,6 +1062,7 @@ static bool rhi_d3d9_list_triangles(const struct rhi_d3d9_draw_vertex *vertices,
       op->op_clip_y0      = (uint16_t)clip->area_y0;
       op->op_clip_x1      = (uint16_t)clip->area_x1;
       op->op_clip_y1      = (uint16_t)clip->area_y1;
+      op->op_depth_group  = (uint16_t)group;
       op->op_first_vertex = rhi_d3d9.d3d9_draw_vertex_count;
       op->op_vertices     = 0;
    }
@@ -1272,6 +1344,14 @@ static void rhi_d3d9_polygon(const PS_GPU *g, uint32_t cc, bool cont, const uint
             rhi_d3d9_cut(&v[i]);
       }
       bounds = rhi_d3d9_bounds(v, 3);
+      if (rhi_d3d9.d3d9_depth && psx_pgxp_depth_test)
+      {
+         float farthest;
+         if (rhi_pgxp_depth_valid(&precise[0].precise[2], sizeof(precise[0]), 3,
+                  deep && blend == RHI_D3D9_OVER && !g->MaskEvalAND, &farthest))
+            for (i = 0; i < 3; i++)
+               v[i].dv_z = precise[i].precise[2] / 65536.0f;
+      }
    }
    if (taken)
    {
@@ -1519,6 +1599,7 @@ static struct rhi_d3d9_op *rhi_d3d9_list_transfer(unsigned kind, const struct rh
    struct rhi_d3d9_op *op;
    int row;
    *listed = false;
+   rhi_d3d9_end_depth_group();
    if (tested && !rhi_d3d9.d3d9_blends)
       return NULL;
    rhi_d3d9_before_write(a);
@@ -1843,6 +1924,7 @@ static void rhi_d3d9_release_all(void)
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_vram);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_picture);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_copied);
+   RHI_D3D9_RELEASE(rhi_d3d9.d3d9_depth);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_upload_staged);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_upload);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_move);
@@ -1870,12 +1952,12 @@ static bool rhi_d3d9_make_all(void)
       D3DDECL_END()
    };
    static const D3DVERTEXELEMENT9 draw_elements[] = {
-      { 0, 0, D3DDECLTYPE_FLOAT2,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0 },
-      { 0, 8, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR,    0 },
-      { 0, 12, D3DDECLTYPE_FLOAT3,  D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 0 },
-      { 0, 24, D3DDECLTYPE_SHORT4,  D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 1 },
-      { 0, 32, D3DDECLTYPE_SHORT4,  D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 2 },
-      { 0, 40, D3DDECLTYPE_SHORT4,  D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 3 },
+      { 0, 0, D3DDECLTYPE_FLOAT3,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0 },
+      { 0, 12, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR,   0 },
+      { 0, 16, D3DDECLTYPE_FLOAT3,  D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 0 },
+      { 0, 28, D3DDECLTYPE_SHORT4,  D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 1 },
+      { 0, 36, D3DDECLTYPE_SHORT4,  D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 2 },
+      { 0, 44, D3DDECLTYPE_SHORT4,  D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 3 },
       D3DDECL_END()
    };
    IDirect3DDevice9 *device = rhi_d3d9.d3d9_device;
@@ -1944,6 +2026,17 @@ static bool rhi_d3d9_make_all(void)
       if (code[filter][draw] && FAILED(IDirect3DDevice9_CreatePixelShader(device, code[filter][draw],
                   &rhi_d3d9.d3d9_ps_draw[filter][draw])))
          goto failed;
+   }
+
+   if (psx_pgxp_depth_buffer)
+   {
+      static const D3DFORMAT formats[] = { D3DFMT_D24X8, D3DFMT_D24S8, D3DFMT_D32 };
+      for (i = 0; i < 3 && !rhi_d3d9.d3d9_depth; i++)
+         if (FAILED(IDirect3DDevice9_CreateDepthStencilSurface(device, RHI_D3D9_VRAM_W * scale, RHI_D3D9_VRAM_H * scale,
+                     formats[i], D3DMULTISAMPLE_NONE, 0, TRUE, &rhi_d3d9.d3d9_depth, NULL)))
+            rhi_d3d9.d3d9_depth = NULL;
+      if (!rhi_d3d9.d3d9_depth && log_cb)
+         log_cb(RETRO_LOG_WARN, "[D3D9] there is no depth buffer: PGXP Depth Buffer does nothing\n");
    }
 
    rhi_d3d9.d3d9_scale = scale;
@@ -2416,8 +2509,8 @@ static void rhi_d3d9_run_list(void)
    const unsigned height = RHI_D3D9_VRAM_H * scale;
    IDirect3DTexture9 *texture = NULL;
    uint32_t written[RHI_D3D9_BLOCK_ROWS];
-   unsigned i, areas = 0;
-   bool     drawing = false;
+   unsigned i, areas = 0, group = 0;
+   bool     drawing = false, testing = false;
 
    memset(written, 0, sizeof(written));
    rhi_d3d9_drop_covered();
@@ -2496,7 +2589,14 @@ static void rhi_d3d9_run_list(void)
             constants[2] = -1.0f - (scale > 1 ? 1.0f / (float)width : 0.0f);
             constants[3] = 1.0f + (scale > 1 ? 1.0f / (float)height : 0.0f);
             IDirect3DDevice9_SetVertexShaderConstantF(device, 0, constants, 1);
+            if (rhi_d3d9.d3d9_depth)
+            {
+               IDirect3DDevice9_SetDepthStencilSurface(device, rhi_d3d9.d3d9_depth);
+               IDirect3DDevice9_SetRenderState(device, D3DRS_ZWRITEENABLE, TRUE);
+               IDirect3DDevice9_SetRenderState(device, D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
+            }
             drawing = true;
+            testing = false;
             texture = rhi_d3d9.d3d9_vram;
          }
          if (op->op_draw != RHI_D3D9_DRAW_PLAIN
@@ -2508,6 +2608,25 @@ static void rhi_d3d9_run_list(void)
          IDirect3DDevice9_SetVertexShader(device, op->op_draw == RHI_D3D9_DRAW_PLAIN
                ? rhi_d3d9.d3d9_vs_color : rhi_d3d9.d3d9_vs_texture);
          IDirect3DDevice9_SetPixelShader(device, rhi_d3d9.d3d9_ps_draw[op->op_filter][op->op_draw]);
+         if (op->op_depth_group && op->op_depth_group != group)
+         {
+            const struct rhi_d3d9_area *of = &rhi_d3d9_depth_groups[op->op_depth_group - 1];
+            D3DRECT rect;
+            rect.x1 = (LONG)(of->area_x0 * (int)scale);
+            rect.y1 = (LONG)(of->area_y0 * (int)scale);
+            rect.x2 = (LONG)(of->area_x1 * (int)scale);
+            rect.y2 = (LONG)(of->area_y1 * (int)scale);
+            /* (which goes by the scissor rectangle, this draw's) */
+            IDirect3DDevice9_SetRenderState(device, D3DRS_SCISSORTESTENABLE, FALSE);
+            IDirect3DDevice9_Clear(device, 1, &rect, D3DCLEAR_ZBUFFER, 0, 1.0f, 0);
+            IDirect3DDevice9_SetRenderState(device, D3DRS_SCISSORTESTENABLE, TRUE);
+            group = op->op_depth_group;
+         }
+         if (testing != (op->op_depth_group != 0))
+         {
+            testing = op->op_depth_group != 0;
+            IDirect3DDevice9_SetRenderState(device, D3DRS_ZENABLE, testing ? D3DZB_TRUE : D3DZB_FALSE);
+         }
          clip.left   = (LONG)(op->op_clip_x0 * scale);
          clip.top    = (LONG)(op->op_clip_y0 * scale);
          clip.right  = (LONG)(op->op_clip_x1 * scale);
@@ -2545,6 +2664,8 @@ static void rhi_d3d9_run_list(void)
    rhi_d3d9.d3d9_op_count          = 0;
    rhi_d3d9.d3d9_draw_vertex_count = 0;
    rhi_d3d9.d3d9_snapshot          = 0;
+   rhi_d3d9_end_depth_group();
+   rhi_d3d9.d3d9_depth_group_count = 0;
    memset(rhi_d3d9.d3d9_brought, 0, sizeof(rhi_d3d9.d3d9_brought));
    rhi_d3d9_forget_uploads();
    rhi_d3d9_forget_sampled();

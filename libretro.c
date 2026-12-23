@@ -381,7 +381,7 @@ static void apply_pgxp_settings(void)
             psx_pgxp_texture_correction | psx_pgxp_nclip |
             psx_pgxp_depth_normalization |
             (psx_pgxp_depth_buffer && psx_pgxp_texture_correction &&
-             rhi_intf_is_type() != RHI_SOFTWARE ?
+             (rhi_intf_is_type() != RHI_SOFTWARE || rhi_intf_on_d3d9()) ?
              PGXP_DEPTH_BUFFER : 0) : PGXP_MODE_NONE);
    psx_pgxp_depth_test = (PGXP_GetModes() & PGXP_DEPTH_BUFFER) != 0;
    PGXP_StateEnable(state_lifetime && PGXP_GetModes());

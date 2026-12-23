@@ -16,6 +16,9 @@ void rhi_d3d9_set_horizontal_display_range(uint16_t x1, uint16_t x2);
 void rhi_d3d9_set_vertical_display_range(uint16_t y1, uint16_t y2);
 void rhi_d3d9_set_display_mode(bool depth_24bpp, bool is_pal, bool is_480i, int width_mode);
 void rhi_d3d9_toggle_display(bool status);
+/* What is drawn next is not to be tested against the depth of what was
+ * drawn before (PGXP Depth Buffer) */
+void rhi_d3d9_begin_pgxp_depth_group(void);
 /* The picture put aside on the device for a state the frontend keeps for
  * Run-Ahead (rhi_intf_snapshot_save) */
 bool rhi_d3d9_snapshot_save(uint32_t *slot, uint32_t *gen);

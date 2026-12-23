@@ -706,6 +706,39 @@ two lane9ahead d3d9-ahead-shown shown 4
 two lane9ahead d3d9-ahead-redrawn-plain redrawn 2 D3D9HOST_PLAIN_STATES=1
 two lane9ahead d3d9-ahead-apart-plain apart 1 D3D9HOST_PLAIN_STATES=1
 
+# PGXP Depth Buffer, against the Vulkan renderer at 4x: triangles that go
+# through each other, one of them made of the frame, whose edges are not
+# all to the pixel the same with it off either; and which triangles are
+# tested against each other. With it on the picture is another.
+lane9depth()
+{
+   # $1 scene, $2 how many pixels may differ
+   for depth9 in enabled disabled; do
+      options9="${P}_internal_resolution=4x;${P}_color_format=15bit;${P}_pgxp_mode=memory only"
+      options9="$options9;${P}_pgxp_texture=enabled;${P}_pgxp_depth_buffer=$depth9"
+      mkdir -p "$T/save9_depth$1"
+      (cd "$T" && D3D12HOST_VARS="${P}_renderer=hardware_d3d9;$options9" \
+         D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR="save9_depth$1" \
+         timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
+         "depth$1.exe" 40 "depth9_$1$depth9" > "depth9_$1$depth9.log" 2>&1) ||
+         { grep -v "not in the menu" "$T/depth9_$1$depth9.log" | tail -4; echo "d3d9-depth-$1: the Direct3D 9 host failed"; fail=1; return; }
+      VKHOST_SYSTEM_DIR="$T/sys" VKHOST_SAVE_DIR="$T/save9_depth$1" VKHOST_DUMP_INTERVAL=40 \
+         VKHOST_VARS="${P}_renderer=hardware_vk;$options9" \
+         tools/vkhost/vkhost "$CORE" "$T/depth$1.exe" - 40 "$T/depthvk_$1$depth9" > "$T/depthvk_$1$depth9.log" 2>&1 ||
+         { tail -4 "$T/depthvk_$1$depth9.log"; echo "d3d9-depth-$1: the Vulkan host failed"; fail=1; return; }
+      out9="$("$T/ppm_scaled" "$T/depthvk_$1$depth9/frame_0040.ppm" "$T/depth9_$1$depth9/frame_0040.ppm" 1 exact 16 "$2")" ||
+         { echo "$out9" | tail -2; echo "d3d9-depth-$1: not the Vulkan renderer's picture, depth buffer $depth9"; fail=1; return; }
+   done
+   if cmp -s "$T/depth9_$1enabled/frame_0040.ppm" "$T/depth9_$1disabled/frame_0040.ppm"; then
+      echo "d3d9-depth-$1: the depth buffer changes nothing"; fail=1; return
+   fi
+   echo "d3d9-depth-$1: the Vulkan renderer's picture at 4x, with the depth buffer and without"
+}
+python3 tools/pgxp_depth/gen_depth_exe.py "$T/depthscene.exe"
+python3 tools/pgxp_depth/gen_depth_exe.py "$T/depthgroups.exe" groups
+two lane9depth scene 400
+two lane9depth groups 0
+
 # What the renderer goes by is in the menu, which the software renderer
 # beneath it hides, and what it does not is not.
 two_end

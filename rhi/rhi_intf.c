@@ -596,6 +596,12 @@ void rhi_intf_begin_pgxp_depth_group(void)
 {
    switch (rhi_type)
    {
+      case RHI_SOFTWARE:
+#if defined(HAVE_D3D9)
+         if (rhi_on_d3d9)
+            rhi_d3d9_begin_pgxp_depth_group();
+#endif
+         break;
       case RHI_OPENGL:
 #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
          rhi_gl_begin_pgxp_depth_group();
