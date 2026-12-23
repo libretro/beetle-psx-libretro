@@ -4059,9 +4059,27 @@ static void gl_renderer_upload_indices(gl_renderer *renderer)
    renderer->index_ring_pos += n;
 }
 
+/* What a flush's batches have set so far: the next one sets what is
+ * another. ~0u: not known, as before the first. */
+struct gl_batch_state
+{
+   unsigned stencil_op, stencil_func;
+   unsigned semi, mask, native, color, hot, hd;
+   unsigned blend, blend_color, blend_src, blend_dst, blend_func;
+};
+
+static INLINE void gl_batch_uniform(GLint location, unsigned *held, unsigned value)
+{
+   if (*held == value)
+      return;
+   *held = value;
+   glUniform1ui(location, value);
+}
+
 static void gl_renderer_draw(gl_renderer *renderer)
 {
    size_t bi;
+   struct gl_batch_state held;
    GLint semi_uniform = -1, mask_uniform = -1, native_uniform = -1;
    GLint color_uniform = -1, hot_uniform = -1;
    /* Read binding to restore after color-blend snapshots, queried at most
@@ -4088,8 +4106,7 @@ static void gl_renderer_draw(gl_renderer *renderer)
 
    if (renderer->command_buffer->program)
    {
-      /* Every batch still writes its values, including after auxiliary
-       * ceiling/zero passes. */
+      /* The ceiling and zero passes have uniforms of their own. */
       semi_uniform = renderer->cmd_loc[GL_CMD_LOC_SEMI];
       mask_uniform = renderer->cmd_loc[GL_CMD_LOC_MASK];
       native_uniform = renderer->cmd_loc[GL_CMD_LOC_NATIVE];
@@ -4134,6 +4151,7 @@ static void gl_renderer_draw(gl_renderer *renderer)
 
    {
       size_t bi;
+      memset(&held, 0xff, sizeof(held));
       for (bi = 0; bi < renderer->batches.count; bi++)
       {
          struct gl_primitive_batch *it = &renderer->batches.items[bi];
@@ -4152,28 +4170,29 @@ static void gl_renderer_draw(gl_renderer *renderer)
             glClear(GL_DEPTH_BUFFER_BIT);
 
          /* Mask bits */
-         if (it->set_mask)
-            glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
-         else
-            glStencilOp(GL_KEEP, GL_KEEP, GL_ZERO);
-
-         if (it->mask_test)
-            glStencilFunc(GL_NOTEQUAL, 1, 1);
-         else
-            glStencilFunc(GL_ALWAYS, 1, 1);
+         if (held.stencil_op != (it->set_mask ? 1u : 0u))
+         {
+            held.stencil_op = it->set_mask ? 1u : 0u;
+            glStencilOp(GL_KEEP, GL_KEEP, it->set_mask ? GL_REPLACE : GL_ZERO);
+         }
+         if (held.stencil_func != (it->mask_test ? 1u : 0u))
+         {
+            held.stencil_func = it->mask_test ? 1u : 0u;
+            glStencilFunc(it->mask_test ? GL_NOTEQUAL : GL_ALWAYS, 1, 1);
+         }
 
          /* Blending */
       opaque = it->opaque;
       if (renderer->command_buffer->program)
       {
-         glUniform1ui(semi_uniform, !opaque);
-         glUniform1ui(mask_uniform, it->force_mask ? 1u : 0u);
-         glUniform1ui(native_uniform, native_average ? 1u : native_quarter ? 2u : 0u);
-         glUniform1ui(color_uniform, color_blend ? (unsigned)it->transparency_mode + 1u : 0u);
+         gl_batch_uniform(semi_uniform, &held.semi, opaque ? 0u : 1u);
+         gl_batch_uniform(mask_uniform, &held.mask, it->force_mask ? 1u : 0u);
+         gl_batch_uniform(native_uniform, &held.native, native_average ? 1u : native_quarter ? 2u : 0u);
+         gl_batch_uniform(color_uniform, &held.color, color_blend ? (unsigned)it->transparency_mode + 1u : 0u);
          /* "HDR Additive Overbright": skip the source clamp for plain
           * additive draws on the fp16 target only, matching the Vulkan
           * renderer (primitive.frag gates hot on BLEND_ADD). */
-         glUniform1ui(hot_uniform,
+         gl_batch_uniform(hot_uniform, &held.hot,
                (renderer->fb_out_fp16 &&
                 ((psx_hdr_overbright_hot && !it->opaque &&
                   it->transparency_mode == SEMI_TRANSPARENCY_MODE_ADD)
@@ -4191,7 +4210,11 @@ static void gl_renderer_draw(gl_renderer *renderer)
        * shader to avoid a second rounding before the blend. These factors
        * compensate blend/export quantization on tested drivers; UNORM
        * conversion is not specified identically on every implementation. */
-      if (native_average)
+      if (held.blend_color == (native_average ? 1u : 0u))
+      {
+         /* (as it is) */
+      }
+      else if (native_average)
       {
 #ifdef HAVE_OPENGLES3
          /* The ES shader has already halved and biased the source; its
@@ -4205,11 +4228,17 @@ static void gl_renderer_draw(gl_renderer *renderer)
       }
       else
          glBlendColor(0.25f, 0.25f, 0.25f, 0.5f);
-      if (opaque || color_blend)
-         glDisable(GL_BLEND);
-      else
+      held.blend_color = native_average ? 1u : 0u;
+      if (held.blend != (opaque || color_blend ? 0u : 1u))
       {
-         glEnable(GL_BLEND);
+         held.blend = opaque || color_blend ? 0u : 1u;
+         if (held.blend)
+            glEnable(GL_BLEND);
+         else
+            glDisable(GL_BLEND);
+      }
+      if (held.blend)
+      {
 
          switch (it->transparency_mode)
          {
@@ -4244,8 +4273,13 @@ static void gl_renderer_draw(gl_renderer *renderer)
                break;
          }
 
-         glBlendFuncSeparate(blend_src, blend_dst, GL_ONE, GL_ZERO);
-         glBlendEquationSeparate(blend_func, GL_FUNC_ADD);
+         if (held.blend_src != blend_src || held.blend_dst != blend_dst)
+            glBlendFuncSeparate(blend_src, blend_dst, GL_ONE, GL_ZERO);
+         if (held.blend_func != blend_func)
+            glBlendEquationSeparate(blend_func, GL_FUNC_ADD);
+         held.blend_src  = blend_src;
+         held.blend_dst  = blend_dst;
+         held.blend_func = blend_func;
       }
 
       /* HD replacement binding for this batch. get_hd_texture hands out
@@ -4266,7 +4300,7 @@ static void gl_renderer_draw(gl_renderer *renderer)
             glActiveTexture(GL_TEXTURE0);
             if (um)
             {
-               glUniform1ui(renderer->cmd_loc[GL_CMD_LOC_HD_ENABLED], img ? 1u : 0u);
+               gl_batch_uniform(renderer->cmd_loc[GL_CMD_LOC_HD_ENABLED], &held.hd, img ? 1u : 0u);
                glUniform4i(renderer->cmd_loc[GL_CMD_LOC_HD_VRAM_RECT],
                      hd.vram_rect.x, hd.vram_rect.y,
                      hd.vram_rect.width, hd.vram_rect.height);
@@ -4276,7 +4310,7 @@ static void gl_renderer_draw(gl_renderer *renderer)
             }
          }
          else if (um)
-            glUniform1ui(renderer->cmd_loc[GL_CMD_LOC_HD_ENABLED], 0u);
+            gl_batch_uniform(renderer->cmd_loc[GL_CMD_LOC_HD_ENABLED], &held.hd, 0u);
 
       /* Drawing */
       if (!gl_draw_buffer_is_empty(renderer->command_buffer))
@@ -4362,6 +4396,8 @@ static void gl_renderer_draw(gl_renderer *renderer)
                            RHI_GL_INDEX_OFFSET(renderer, it->first));
             glStencilMask(1);
             glUniform1ui(renderer->cmd_loc[GL_CMD_LOC_FORCE_ZERO], 0u);
+            /* (this one's blending is left behind) */
+            held.blend_src = held.blend_dst = held.blend_func = ~0u;
          }
       }
 
