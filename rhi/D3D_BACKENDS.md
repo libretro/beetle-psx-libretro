@@ -48,10 +48,11 @@ Known gaps, to close before it is a default:
   many renderers ask for it;
 - per-frame memory: a frame context starts with 32 MiB of upload memory
   and gets further blocks, kept, when a frame needs more (or a block
-  made for one piece larger than that). Descriptor space is still a
-  fixed 65536 per frame context that logs and wraps; a program's tables
-  now take only what it reads (about a tenth of before on the test
-  content), so that is far off. A frame creates no object of
+  made for one piece larger than that). Descriptors likewise: 8192 per
+  frame context, then further heaps, kept. A program's tables take only
+  what it reads, and a draw whose tables would be of the same views,
+  buffers and constants as the last one's keeps those
+  (`rhi_d3d12_run`): most draws of a game. A frame creates no object of
   its own: the upload and readback buffers are made with the renderer
   (`renderer_upload_ring_make`, `renderer_readback_make`). In play that
   leaves a scanout image when the display changes size, and the copy of

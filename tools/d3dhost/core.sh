@@ -521,6 +521,8 @@ fi
 # about 360 KB, most of it in single pieces larger than a block, so every
 # frame runs into further blocks and into ones made for a piece. Same
 # picture.
+# And with 24 descriptors a heap: every way to blend (semi.exe) goes
+# through several heaps in a frame.
 # The D3D11 layer likewise with 4 KB vertex and index buffers, which the
 # content's frames outgrow.
 # (what the two objects were is put back afterwards, for the next run)
@@ -528,7 +530,7 @@ frames_of frame
 mkdir -p "$T/objects"
 mv "$W/rhi/rhi_lib_d3d12.o" "$W/rhi/rhi_lib_d3d11.o" "$T/objects/"
 if make -s -C "$W" platform=win CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ \
-      HAVE_HW=1 EXTRA_FLAGS="-DRHI_D3D12_UPLOAD_BYTES=65536 -DRHI_D3D11_VERTEX_BYTES=4096 -DRHI_D3D11_INDEX_BYTES=4096" \
+      HAVE_HW=1 EXTRA_FLAGS="-DRHI_D3D12_UPLOAD_BYTES=65536 -DRHI_D3D12_GPU_VIEWS=24 -DRHI_D3D11_VERTEX_BYTES=4096 -DRHI_D3D11_INDEX_BYTES=4096" \
       -j"$(nproc)" > "$T/build2.log" 2>&1; then
    mkdir -p "$T/small"
    cp "$W/mednafen_psx_hw_libretro.dll" "$T/small/"
@@ -538,10 +540,22 @@ if make -s -C "$W" platform=win CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32
          timeout 600 "$CACHE/wine.sh" ./d3d12host.exe mednafen_psx_hw_libretro.dll frame.exe \
          "$FRAMES" out > out.log 2>&1) && ! grep -q "\[D3D12\]" "$T/small/out.log" &&
          cmp -s "$T/small/out/$last" "$T/vk_plain/$last"; then
-      echo "upload blocks: same picture with frames larger than a block"
+      echo "upload blocks, descriptor heaps: same picture with frames larger than one"
    else
       grep "\[D3D12\]" "$T/small/out.log" | sort | uniq -c | head -3
       echo "upload blocks: a frame larger than a block draws another picture"
+      fail=1
+   fi
+   cp "$T/semi.exe" "$T/small/"
+   if (cd "$T/small" && D3D12HOST_VARS="$BASE;${P}_internal_resolution=2x" D3D12HOST_SYSTEM_DIR=sys \
+         D3D12HOST_SAVE_DIR=save timeout 600 "$CACHE/wine.sh" ./d3d12host.exe \
+         mednafen_psx_hw_libretro.dll semi.exe 8 heaps > heaps.log 2>&1) &&
+         ! grep -q "\[D3D12\]" "$T/small/heaps.log" &&
+         cmp -s "$T/small/heaps/frame_0008.ppm" "$T/d3d_first_2x/frame_0008.ppm"; then
+      echo "descriptor heaps: same picture through several in a frame"
+   else
+      grep "\[D3D12\]" "$T/small/heaps.log" | sort | uniq -c | head -3
+      echo "descriptor heaps: another picture through several in a frame"
       fail=1
    fi
    lane11 "small buffers" frame "" plain "$T/small"
