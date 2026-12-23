@@ -3865,15 +3865,34 @@ static bool rhi_d3d12_get_interface(retro_environment_t cb,
 }
 
 /* The context this backend asks the frontend for: D3D12, feature level
- * 11_0 (the shaders need nothing past it). The frontend makes the device. */
+ * 11_0 (the shaders need nothing past it), and version 2 of the interface,
+ * which a frontend hands out only when asked. One that has no version 2 is
+ * asked for no context at all: by the time its interface could be read it
+ * would be too late to open another renderer. The frontend makes the device. */
 static bool rhi_external_set_hw_render(retro_environment_t cb,
       struct retro_hw_render_callback *hw)
 {
+   static const struct retro_hw_render_context_negotiation_interface_d3d12 rhi_d3d12_negotiation = {
+      RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D12,
+      RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D12_VERSION,
+      RETRO_HW_RENDER_INTERFACE_D3D12_VERSION_2
+   };
+   struct retro_hw_render_context_negotiation_interface support;
+   support.interface_type    = RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D12;
+   support.interface_version = 0;
+   if (!cb(RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT, &support) ||
+         support.interface_version < RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D12_VERSION)
+   {
+      LOGE("[D3D12] the frontend has no version 2 of the D3D12 interface\n");
+      return false;
+   }
+
    /* (the shader pack is unpacked when the device opens) */
    hw->context_type  = RETRO_HW_CONTEXT_D3D12;
    hw->version_major = 11;
    hw->version_minor = 0;
-   return cb(RETRO_ENVIRONMENT_SET_HW_RENDER, hw);
+   return cb(RETRO_ENVIRONMENT_SET_HW_RENDER, hw) &&
+      cb(RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE, (void *)&rhi_d3d12_negotiation);
 }
 #define rhi_external_get_interface rhi_d3d12_get_interface
 

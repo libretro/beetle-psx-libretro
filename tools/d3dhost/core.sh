@@ -37,7 +37,7 @@ set -e
 cd "$(dirname "$0")/../.."
 CACHE="${D3DHOST_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/beetle-psx-d3dhost}"
 # (a wrapper from before Direct3D 9 was run does not load DXVK's)
-{ [ -x "$CACHE/wine.sh" ] && grep -q D3DHOST_NO_SWITCH "$CACHE/wine.sh"; } || sh tools/d3dhost/run.sh
+{ [ -x "$CACHE/wine.sh" ] && grep -q D3D12HOST_VERSION "$CACHE/wine.sh"; } || sh tools/d3dhost/run.sh
 CORE="${1:-./mednafen_psx_hw_libretro.so}"
 case "$CORE" in /*) ;; *) CORE="$PWD/$CORE" ;; esac
 [ -f "$CORE" ] || { echo "no Linux core at $CORE (make HAVE_HW=1)"; exit 1; }
@@ -887,7 +887,24 @@ lane_auto()
    fi
    echo "auto-$1: Hardware (Auto) is $2"
 }
+lane_old()
+{
+   # A frontend with only version 1 of the D3D12 interface is not asked for
+   # a D3D12 context, by the option that forces the renderer or by Auto.
+   d="$T/old_d3d12"
+   mkdir -p "$d"
+   for run in hardware_d3d12 hardware; do
+      (cd "$T" && D3D12HOST_VERSION=1 D3D12HOST_VARS="${P}_renderer=$run" D3D12HOST_SYSTEM_DIR=sys \
+         D3D12HOST_SAVE_DIR=old_d3d12 timeout 600 "$CACHE/wine.sh" ./d3d12host.exe \
+         mednafen_psx_hw_libretro.dll shapes.exe 4 "old_d3d12/$run" > "$d/$run.log" 2>&1) || true
+      grep -q "did not ask for a D3D12 context" "$d/$run.log" &&
+         grep -q "has no version 2" "$d/$run.log" ||
+         { tail -4 "$d/$run.log"; echo "old-d3d12: a D3D12 context was asked of a frontend with version 1 only ($run)"; fail=1; return; }
+   done
+   echo "old-d3d12: a frontend without version 2 is not asked for D3D12"
+}
 two lane_auto d3d12 hardware_d3d12
+two lane_old
 two lane_auto d3d11 hardware_d3d11
 two lane_auto d3d9 hardware_d3d9
 two_end

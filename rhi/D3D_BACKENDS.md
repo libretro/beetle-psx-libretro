@@ -95,6 +95,11 @@ Known gaps, to close before it is a default:
   (RetroArch's). D3D12 version 2 has get_sync_index / wait_sync_index /
   set_texture_fenced: one present texture per sync index, no copy, as the
   Vulkan path does with set_image.
+  A frontend hands version 2 out only to a core that asked for it with the
+  negotiation interface. D3D11 goes on with version 1 where there is no
+  other; D3D12 cannot, and asks for no context then, so that another
+  renderer can still be opened. `D3D12HOST_VERSION=1` makes the test host
+  such a frontend.
 
 ## The D3D12 backend: `rhi/rhi_lib_d3d12.c`
 

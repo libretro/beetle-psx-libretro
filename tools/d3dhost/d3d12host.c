@@ -47,6 +47,8 @@ static HANDLE host_event;
 
 static struct retro_hw_render_callback hw_render;
 static struct retro_hw_render_interface_d3d12 iface;
+/* D3D12HOST_VERSION: 2, or 1 for a frontend from before the negotiation */
+static int host_version = 2;
 static int context_live;
 static unsigned av_max_width, av_max_height;
 static char sysdir[512] = ".", savedir[512] = ".";
@@ -221,6 +223,32 @@ static bool RETRO_CALLCONV env_cb(unsigned cmd, void *data)
          if (cb->context_type != RETRO_HW_CONTEXT_D3D12)
             return false;
          hw_render = *cb;
+         return true;
+      }
+      /* As RetroArch: version 2 of the interface only for a core that
+       * asked for it. */
+      case RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT:
+      {
+         struct retro_hw_render_context_negotiation_interface *n =
+            (struct retro_hw_render_context_negotiation_interface *)data;
+         n->interface_version = (host_version >= 2 &&
+               n->interface_type == RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D12) ? 1 : 0;
+         return true;
+      }
+      case RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE:
+      {
+         const struct retro_hw_render_context_negotiation_interface_d3d12 *n =
+            (const struct retro_hw_render_context_negotiation_interface_d3d12 *)data;
+         if (n && host_version >= 2 &&
+               n->interface_type == RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D12 &&
+               n->max_render_interface_version >= RETRO_HW_RENDER_INTERFACE_D3D12_VERSION_2)
+         {
+            iface.interface_version   = RETRO_HW_RENDER_INTERFACE_D3D12_VERSION_2;
+            iface.get_sync_index      = if_get_sync_index;
+            iface.get_sync_index_mask = if_get_sync_index_mask;
+            iface.wait_sync_index     = if_wait_sync_index;
+            iface.set_texture_fenced  = if_set_texture_fenced;
+         }
          return true;
       }
       case RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE:
@@ -471,16 +499,14 @@ int main(int argc, char **argv)
 
    memset(&iface, 0, sizeof(iface));
    iface.interface_type      = RETRO_HW_RENDER_INTERFACE_D3D12;
-   iface.interface_version   = RETRO_HW_RENDER_INTERFACE_D3D12_VERSION_2;
+   iface.interface_version   = RETRO_HW_RENDER_INTERFACE_D3D12_VERSION;
    iface.handle              = &iface;
    iface.device              = device;
    iface.queue               = queue;
-   iface.required_state      = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+   iface.required_state      = D3D12_RESOURCE_STATE_COPY_SOURCE;
    iface.set_texture         = if_set_texture;
-   iface.get_sync_index      = if_get_sync_index;
-   iface.get_sync_index_mask = if_get_sync_index_mask;
-   iface.wait_sync_index     = if_wait_sync_index;
-   iface.set_texture_fenced  = if_set_texture_fenced;
+   if ((e = getenv("D3D12HOST_VERSION")))
+      host_version = atoi(e);
 
    core = LoadLibraryA(argv[1]);
    if (!core)
