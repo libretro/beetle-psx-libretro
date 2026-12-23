@@ -4674,6 +4674,8 @@ static void commandbuffer_copy_buffer_whole(struct CommandBuffer *self,
     * layout). D3D: no, a render target is not an input; the renderer then
     * always reads its copy of those texels. */
    static bool device_can_sample_render_target(void);
+   /* How many values Device.frame_context_index takes. */
+   static unsigned device_frame_context_count(const Device *self);
    /* Whether a compute shader can store to a multisampled image. Where
     * not, the renderer draws what its compute shaders would store there
     * (renderer_msaa_*). */
@@ -7318,6 +7320,8 @@ static void renderer_request_programs(Device *device, unsigned scale, unsigned s
 }
 
 static void renderer_snapshot_copy(Renderer *self, const Image *dst, const Image *src);
+static bool renderer_readback_make(Renderer *self);
+static bool renderer_upload_ring_make(Renderer *self, struct UploadRing *r);
 
 static void renderer_init(Renderer *self,
       Device *device_,
@@ -7560,6 +7564,12 @@ static void renderer_init(Renderer *self,
    self->quad = device_create_buffer(self->device, &buffer_create_info, quad_data);
    if (!bh_is_valid(&self->quad))
       return;
+
+   /* What uploads and readbacks go through, here rather than at the first
+    * of each, in play. (One that fails is tried again there.) */
+   renderer_readback_make(self);
+   { unsigned i; for (i = 0; i < device_frame_context_count(self->device) && i < RENDERER_UPLOAD_RINGS; i++)
+      renderer_upload_ring_make(self, &self->upload_ring[i]); }
 
    renderer_flush(self);
    renderer_reset_scissor_queue(self);
@@ -8196,6 +8206,19 @@ static TTRect renderer_compute_window_rect(Renderer *self,
  * whole framebuffer, plus an odd row's last half for each row of each tile. */
 #define RENDERER_READBACK_BYTES \
    ((VkDeviceSize)FB_WIDTH * FB_HEIGHT * 2 + RENDERER_READBACK_TILES * FB_HEIGHT * 4)
+static bool renderer_readback_make(Renderer *self)
+{
+   if (!bh_get(&self->readback))
+   {
+      BufferCreateInfo info = {0};
+      info.domain = BufferDomain_CachedHost;
+      info.size   = RENDERER_READBACK_BYTES;
+      info.usage  = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+      bh_move(&self->readback, device_create_buffer(self->device, &info, NULL));
+   }
+   return bh_get(&self->readback) != NULL;
+}
+
 static bool renderer_copy_vram_to_cpu_rects(Renderer *self,
       const TTRect *rects, unsigned count, uint16_t *vram)
 {
@@ -8270,16 +8293,8 @@ static bool renderer_copy_vram_to_cpu_rects(Renderer *self,
    if (!tiles)
       return true;
 
-   if (!bh_get(buffer))
-   {
-      BufferCreateInfo info = {0};
-      info.domain = BufferDomain_CachedHost;
-      info.size   = RENDERER_READBACK_BYTES;
-      info.usage  = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
-      bh_move(buffer, device_create_buffer(self->device, &info, NULL));
-      if (!bh_get(buffer))
-         return false;
-   }
+   if (!renderer_readback_make(self))
+      return false;
 
    /* Sync each tile's source region from the scaled domain - only over
     * what we read. */
@@ -13922,6 +13937,35 @@ static TTGpuBackend vk_tt_make_backend(Renderer *self)
    return vt;
 }
 
+static bool renderer_upload_ring_make(Renderer *self, struct UploadRing *r)
+{
+   const VkDeviceSize limit = (VkDeviceSize)device_get_gpu_properties(self->device)
+         ->limits.maxTexelBufferElements * sizeof(uint16_t);
+   BufferCreateInfo     info;
+   BufferViewCreateInfo view_info;
+   VkDeviceSize         want = 4u * 1024u * 1024u;
+   if (want > limit)
+      want = limit & ~(VkDeviceSize)0xffff;
+   if (!want)
+      return false;
+   info.domain = BufferDomain_Host;
+   info.size   = want;
+   info.usage  = VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT;
+   bh_move(&r->buf, device_create_buffer(self->device, &info, NULL));
+   if (!bh_get(&r->buf))
+      return false;
+   memset(&view_info, 0, sizeof(view_info));
+   view_info.buffer = bh_get(&r->buf);
+   view_info.format = VK_FORMAT_R16_UINT;
+   view_info.offset = 0;
+   view_info.range  = want;
+   r->view   = device_create_buffer_view(self->device, &view_info);
+   r->size   = want;
+   r->used   = 0;
+   r->serial = self->upload_serial;
+   return true;
+}
+
 /* Space for one upload in the current frame context's ring; NULL when the
  * ring cannot hold it. *elem receives its texel offset in the ring's view. */
 static uint16_t *renderer_upload_ring_alloc(Renderer *self, VkDeviceSize size,
@@ -13935,33 +13979,8 @@ static uint16_t *renderer_upload_ring_alloc(Renderer *self, VkDeviceSize size,
    if (slot >= RENDERER_UPLOAD_RINGS)
       return NULL;
    r = &self->upload_ring[slot];
-   if (!bh_get(&r->buf))
-   {
-      const VkDeviceSize limit = (VkDeviceSize)device_get_gpu_properties(self->device)
-            ->limits.maxTexelBufferElements * sizeof(uint16_t);
-      BufferCreateInfo     info;
-      BufferViewCreateInfo view_info;
-      VkDeviceSize         want = 4u * 1024u * 1024u;
-      if (want > limit)
-         want = limit & ~(VkDeviceSize)0xffff;
-      if (!want)
-         return NULL;
-      info.domain = BufferDomain_Host;
-      info.size   = want;
-      info.usage  = VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT;
-      bh_move(&r->buf, device_create_buffer(self->device, &info, NULL));
-      if (!bh_get(&r->buf))
-         return NULL;
-      memset(&view_info, 0, sizeof(view_info));
-      view_info.buffer = bh_get(&r->buf);
-      view_info.format = VK_FORMAT_R16_UINT;
-      view_info.offset = 0;
-      view_info.range  = want;
-      r->view   = device_create_buffer_view(self->device, &view_info);
-      r->size   = want;
-      r->used   = 0;
-      r->serial = self->upload_serial;
-   }
+   if (!bh_get(&r->buf) && !renderer_upload_ring_make(self, r))
+      return NULL;
    if (r->serial != self->upload_serial)
    {
       r->serial = self->upload_serial;
@@ -17988,6 +18007,11 @@ static bool fence_wait(Fence *fence)
     * renderer's copy path runs on Vulkan, under the validation layer.
     * tools/rhi_coherence/snapshot_lanes.sh runs with it. */
    static int rhi_vk_target_sample = -1;
+   static unsigned device_frame_context_count(const Device *self)
+   {
+      return (unsigned)self->per_frame.count;
+   }
+
    static bool device_can_sample_render_target(void)
    {
       if (rhi_vk_target_sample < 0)

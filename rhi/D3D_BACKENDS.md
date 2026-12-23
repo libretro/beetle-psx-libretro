@@ -42,8 +42,12 @@ Known gaps, to close before it is a default:
   made for one piece larger than that). Descriptor space is still a
   fixed 65536 per frame context that logs and wraps; a program's tables
   now take only what it reads (about a tenth of before on the test
-  content), so that is far off. Objects are still malloc'ed as the
-  renderer asks for them (check with `tools/allocwatch`);
+  content), so that is far off. A frame creates no object of
+  its own: the upload and readback buffers are made with the renderer
+  (`renderer_upload_ring_make`, `renderer_readback_make`). In play that
+  leaves a scanout image when the display changes size, and the copy of
+  the scaled framebuffer at the first draw that reads what was rendered,
+  which is too large at high scales to make for games that never do;
 - a feedback draw reads a copy of the attachment: programmable blending
   without input attachments. The renderer tells the layer what the draw
   can cover (`commandbuffer_set_input_attachment_rect`) and only that is
