@@ -168,8 +168,8 @@ typedef struct rhi_d3d12_recipe
 
 #define RHI_D3D12_WARM_THREADS 4
 /* What one renderer can ask for ahead (renderer_prepare_pipelines: some
- * forty); more than this and the rest is made at its draw. */
-#define RHI_D3D12_PREPARE_MAX  96
+ * sixty); more than this and the rest is made at its draw. */
+#define RHI_D3D12_PREPARE_MAX  128
 
 typedef struct rhi_d3d12_heap
 {

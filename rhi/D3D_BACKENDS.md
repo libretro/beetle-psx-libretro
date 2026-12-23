@@ -30,11 +30,10 @@ Known gaps, to close before it is a default:
   way it draws a primitive, of its copies inside a multisampled
   framebuffer and of the display quad, and the layer, between
   `commandbuffer_prepare_begin` and `_end`, lists the pipeline of each
-  `commandbuffer_prepare_draw`, some thirty, and makes them on the same
-  threads. The composite cable's and adaptive smoothing's passes and the
-  HDR post passes are not asked for: they draw from the first frame
-  shown, and are compiled there once, as when one is switched on in
-  play. A Vulkan pipeline holds the specialization constants as well,
+  `commandbuffer_prepare_draw`, some fifty, and makes them on the same
+  threads. The display stage's are among them, on or off: adaptive
+  smoothing's levels, every cable's passes and, in HDR, the post passes.
+  A Vulkan pipeline holds the specialization constants as well,
   so there are some hundreds: its threads build them while the game
   starts, nothing waits for them, and only one drawn with goes on the
   list the next session waits for (`commandbuffer_prepare_*` there);

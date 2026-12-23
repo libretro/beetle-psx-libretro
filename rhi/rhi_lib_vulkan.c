@@ -8370,6 +8370,13 @@ static bool renderer_copy_vram_to_cpu_rects(Renderer *self,
    return true;
 }
 
+/* Halving the scale does not end at native: the levels take wider
+ * footprints. */
+static bool renderer_mip_fractional(const Renderer *self)
+{
+   return (self->scaling & (self->scaling - 1)) != 0;
+}
+
 static void renderer_mipmap_framebuffer(Renderer *self)
 {
    unsigned levels, last_level, bias_level;
@@ -8390,7 +8397,7 @@ static void renderer_mipmap_framebuffer(Renderer *self)
    }
    levels = imageview_vec_size(&self->scaled_views);
    last_level = levels - 1;
-   fractional = (self->scaling & (self->scaling - 1)) != 0;
+   fractional = renderer_mip_fractional(self);
    bias_level = fractional ? last_level - 1 : last_level;
    tail_width = (FB_WIDTH * self->scaling) >> last_level;
    tail_height = (FB_HEIGHT * self->scaling) >> last_level;
@@ -14546,11 +14553,110 @@ static void renderer_prepare_primitives(Renderer *self, PrepareTarget *target,
    }
 }
 
+/* One pass of the display stage: a strip of four over a target of its
+ * own. @constants: the ones the program is given, as a mask; @add blends
+ * into what the target holds. */
+static void renderer_prepare_quad(Renderer *self, VkFormat format, Program *program,
+      uint32_t constants, bool add)
+{
+   CommandBuffer *cmd = cbh_get(&self->cmd);
+   PrepareTarget target;
+   if (!program)
+      return;
+   memset(&target, 0, sizeof(target));
+   target.color   = format;
+   target.samples = 1;
+   target.stride  = 2 * sizeof(float);
+   commandbuffer_prepare_target(cmd, &target);
+   commandbuffer_set_quad_state(cmd);
+   if (add)
+   {
+      commandbuffer_set_blend_enable(cmd, true);
+      commandbuffer_set_blend_op(cmd, VK_BLEND_OP_ADD, VK_BLEND_OP_ADD);
+      commandbuffer_set_blend_factors(cmd, VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE,
+            VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE);
+   }
+   commandbuffer_set_program(cmd, program);
+   commandbuffer_set_specialization_constant_mask(cmd, constants);
+   commandbuffer_set_vertex_attrib(cmd, 0, 0, VK_FORMAT_R32G32_SFLOAT, 0);
+   commandbuffer_set_primitive_topology(cmd, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP);
+   commandbuffer_prepare_draw(cmd);
+}
+
+/* What the display stage draws with, with a cable simulated (@analog) or
+ * without: the quad with each of its programs (a movie's is first drawn
+ * when the movie starts), adaptive smoothing's levels, the cable's passes
+ * for either television system, and the HDR post passes. */
+static void renderer_prepare_display(Renderer *self, bool analog)
+{
+   CommandBuffer *cmd     = cbh_get(&self->cmd);
+   const bool     post    = psx_hdr_active && renderer_post_active();
+   const bool     hdr     = psx_hdr_active && !analog;
+   const VkFormat format  = renderer_quad_format(self, analog, hdr && post);
+   const uint32_t linear  = 1u << SpecConstIndex_HdrLinearOut;
+   const uint32_t display = linear | (1u << SpecConstIndex_ColorMode);
+
+   commandbuffer_set_specialization_constant(cmd,
+         SpecConstIndex_ColorMode, RENDERER_DISPLAY_COLOR_MODE(self));
+   commandbuffer_set_specialization_constant(cmd, SpecConstIndex_HdrLinearOut, hdr && post ? 1 : 0);
+#define DISPLAY_QUAD(name) \
+   renderer_prepare_quad(self, format, \
+         hdr ? self->pipelines.hdr_##name : self->pipelines.name, display, false)
+   DISPLAY_QUAD(scaled_quad_blitter);
+   DISPLAY_QUAD(unscaled_quad_blitter);
+   DISPLAY_QUAD(bpp24_quad_blitter);
+   DISPLAY_QUAD(bpp24_yuv_quad_blitter);
+   DISPLAY_QUAD(mipmap_resolve);
+#undef DISPLAY_QUAD
+
+   if (analog)
+   {
+      const VkFormat rg   = VK_FORMAT_R16G16_SFLOAT;
+      const VkFormat rgba = VK_FORMAT_R16G16B16A16_SFLOAT;
+      if (self->scaling > 1)
+         renderer_prepare_quad(self, rgba, self->pipelines.analog_downsample, 0, false);
+      renderer_prepare_quad(self, rgba, self->pipelines.analog_rgb,        0, false);
+      renderer_prepare_quad(self, rgba, self->pipelines.analog_rgb_pal,    0, false);
+      renderer_prepare_quad(self, rg,   self->pipelines.analog_encode,     0, false);
+      renderer_prepare_quad(self, rg,   self->pipelines.analog_encode_pal, 0, false);
+      renderer_prepare_quad(self, rg,   self->pipelines.analog_comb,       0, false);
+      renderer_prepare_quad(self, rg,   self->pipelines.analog_comb_pal,   0, false);
+      renderer_prepare_quad(self, rgba, self->pipelines.analog_demod,      0, false);
+      renderer_prepare_quad(self, rgba, self->pipelines.analog_demod_pal,  0, false);
+      if (psx_hdr_active)
+      {
+         commandbuffer_set_specialization_constant(cmd, SpecConstIndex_HdrLinearOut, post ? 1 : 0);
+         renderer_prepare_quad(self, post ? renderer_post_format(self) : renderer_hdr_scanout_format(self),
+               self->pipelines.analog_resolve_hdr, linear, false);
+      }
+      else
+         renderer_prepare_quad(self, VK_FORMAT_R8G8B8A8_UNORM, self->pipelines.analog_resolve, 0, false);
+   }
+
+   /* (the same with a cable and without: listed once) */
+   if (self->scaling > 1)
+   {
+      commandbuffer_set_specialization_constant(cmd, 0, renderer_mip_fractional(self));
+      renderer_prepare_quad(self, self->scaled_fb_format, self->pipelines.mipmap_energy_first, 1, false);
+      renderer_prepare_quad(self, self->scaled_fb_format, self->pipelines.mipmap_energy,       1, false);
+      renderer_prepare_quad(self, VK_FORMAT_R8_UNORM,     self->pipelines.mipmap_energy_blur,  0, false);
+   }
+   if (post)
+   {
+      const VkFormat light = renderer_post_format(self);
+      renderer_prepare_quad(self, light, self->pipelines.hdr_bloom_bright,     0, false);
+      renderer_prepare_quad(self, light, self->pipelines.hdr_bloom_blur,       0, false);
+      renderer_prepare_quad(self, light, self->pipelines.hdr_bloom_down_karis, 0, false);
+      renderer_prepare_quad(self, light, self->pipelines.hdr_bloom_down,       0, false);
+      renderer_prepare_quad(self, light, self->pipelines.hdr_bloom_up,         0, true);
+      renderer_prepare_quad(self, renderer_hdr_scanout_format(self), self->pipelines.hdr_post, 0, false);
+   }
+}
+
 /* Has the device layer make, before a frame needs them, the pipelines
  * this renderer's draws use: every way a primitive is drawn at its scale
- * and sample count, the copies inside a multisampled framebuffer, and the
- * display quad with each of its programs (a movie's is first drawn when
- * the movie starts). The state comes from the functions the draws set it
+ * and sample count, the copies inside a multisampled framebuffer, and all
+ * the display stage can run (renderer_prepare_display). The state comes from the functions the draws set it
  * with. Likeliest first: what samples rendered texels is asked for last. */
 static void renderer_prepare_pipelines(Renderer *self)
 {
@@ -14558,7 +14664,6 @@ static void renderer_prepare_pipelines(Renderer *self)
    const bool constants    = prepares == DEVICE_PREPARES_CONSTANTS;
    CommandBuffer *cmd;
    PrepareTarget target, quad;
-   Program *quads[5];
    unsigned i;
    bool live;
 
@@ -14591,7 +14696,7 @@ static void renderer_prepare_pipelines(Renderer *self)
       }
       renderer_set_unscaled_resolve_state(self, false);
       commandbuffer_prepare_dispatch(cmd);
-      if (self->render_state.scanout_filter == ScanoutFilter_SSAA && self->scaling != 1)
+      if (self->scaling != 1)
       {
          renderer_set_unscaled_resolve_state(self, true);
          commandbuffer_prepare_dispatch(cmd);
@@ -14602,34 +14707,7 @@ static void renderer_prepare_pipelines(Renderer *self)
          commandbuffer_prepare_dispatch(cmd);
       }
    }
-   {
-      const bool analog = renderer_analog_active(self);
-      const bool hdr    = psx_hdr_active && !analog;
-      const bool post   = hdr && renderer_post_active();
-      quads[0] = hdr ? self->pipelines.hdr_scaled_quad_blitter   : self->pipelines.scaled_quad_blitter;
-      quads[1] = hdr ? self->pipelines.hdr_unscaled_quad_blitter : self->pipelines.unscaled_quad_blitter;
-      quads[2] = hdr ? self->pipelines.hdr_bpp24_quad_blitter    : self->pipelines.bpp24_quad_blitter;
-      quads[3] = hdr ? self->pipelines.hdr_bpp24_yuv_quad_blitter : self->pipelines.bpp24_yuv_quad_blitter;
-      quads[4] = hdr ? self->pipelines.hdr_mipmap_resolve        : self->pipelines.mipmap_resolve;
-      memset(&quad, 0, sizeof(quad));
-      quad.color   = renderer_quad_format(self, analog, post);
-      quad.samples = 1;
-      quad.stride  = 2 * sizeof(float);
-      commandbuffer_prepare_target(cmd, &quad);
-      for (i = 0; i < 5; i++)
-      {
-         commandbuffer_set_quad_state(cmd);
-         commandbuffer_set_program(cmd, quads[i]);
-         commandbuffer_set_specialization_constant(cmd,
-               SpecConstIndex_ColorMode, RENDERER_DISPLAY_COLOR_MODE(self));
-         commandbuffer_set_specialization_constant(cmd, SpecConstIndex_HdrLinearOut, post ? 1 : 0);
-         commandbuffer_set_specialization_constant_mask(cmd,
-               (1u << SpecConstIndex_ColorMode) | (1u << SpecConstIndex_HdrLinearOut));
-         commandbuffer_set_vertex_attrib(cmd, 0, 0, VK_FORMAT_R32G32_SFLOAT, 0);
-         commandbuffer_set_primitive_topology(cmd, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP);
-         commandbuffer_prepare_draw(cmd);
-      }
-   }
+   renderer_prepare_display(self, renderer_analog_active(self));
 
    renderer_prepare_primitives(self, &target, false, false, constants);
    if (constants)
@@ -14637,6 +14715,8 @@ static void renderer_prepare_pipelines(Renderer *self)
    renderer_prepare_primitives(self, &target, true, false, constants);
    if (constants)
       renderer_prepare_primitives(self, &target, true, true, true);
+   /* What shows when a cable is plugged in or out */
+   renderer_prepare_display(self, !renderer_analog_active(self));
 
    if (self->pipelines.msaa_fill)
    {
@@ -14660,10 +14740,13 @@ static void renderer_prepare_pipelines(Renderer *self)
    self->scaled_read_live = live;
 }
 
-/* What the constants of a primitive's and the display quad's pipelines
- * come from, options all. Asked once a frame, where the options are
- * latched: a pipeline that holds constants is another one under another
- * policy, so all are asked for again when it changes. */
+/* What the constants of a primitive's and the display stage's pipelines
+ * come from, and the display stage's formats: options all. Asked once a
+ * frame, where the options are latched. A pipeline that holds constants
+ * is another one under another policy, so all are asked for again when it
+ * changes; without constants that finds the display stage's alone. What
+ * is not here - the cable, smoothing, supersampling - is asked for
+ * whether on or off, so that switching it finds them made. */
 static void renderer_prepare_policy(Renderer *self)
 {
    uint32_t key = 1u
@@ -14678,14 +14761,12 @@ static void renderer_prepare_policy(Renderer *self)
       | ((uint32_t)(psx_pgxp_color != 0) << 16)
       | ((uint32_t)(psx_hdr_multipass != 0) << 17)
       | ((uint32_t)(psx_hdr_active && renderer_post_active()) << 18)
-      | ((uint32_t)renderer_analog_active(self) << 19)
-      | ((uint32_t)(self->render_state.scanout_filter == ScanoutFilter_SSAA) << 20)
-      | ((uint32_t)psx_hdr_sdr_eotf << 21);
+      | ((uint32_t)psx_hdr_sdr_eotf << 21)
+      | ((uint32_t)(renderer_post_format(self) != VK_FORMAT_R16G16B16A16_SFLOAT) << 27);
    if (self->prepared_policy == key)
       return;
    self->prepared_policy = key;
-   if (device_prepares_pipelines(self->device) == DEVICE_PREPARES_CONSTANTS)
-      renderer_prepare_pipelines(self);
+   renderer_prepare_pipelines(self);
 }
 
 /* RHI-SHARED-END */

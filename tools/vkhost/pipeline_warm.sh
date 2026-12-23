@@ -25,7 +25,9 @@
 # threads build them while the game starts (renderer_prepare_pipelines).
 # tools/vkhost/gen_semi_exe.py late draws nothing for ten frames; the host
 # waits for the threads in the third, and every way to blend, textured,
-# flat and masked, that follows must find its pipeline.
+# flat and masked, that follows must find its pipeline. So must what the
+# display runs when a cable, smoothing or supersampling is switched on in
+# play (effects).
 #
 # Pipelines the driver fails to build are left out of the draws.
 #
@@ -110,11 +112,11 @@ lane odd     "${P}_internal_resolution=3x;${P}_msaa=2x"
 
 # The first run of all.
 python3 tools/vkhost/gen_semi_exe.py "$OUT/late.exe" late
-while IFS='|' read -r name vars; do
+while IFS='|' read -r name vars at; do
    mkdir -p "$OUT/save_ahead_$name"
    for time in first second; do
       VKHOST_PAUSE_AT=3 VKHOST_LOAD_PAUSE_MS=1500 VKHOST_PAUSE_QUIET=1 VKHOST_DUMP_INTERVAL=4 \
-      VKHOST_SAVE_DIR="$OUT/save_ahead_$name" VKHOST_VARS="$vars" \
+      VKHOST_SAVE_DIR="$OUT/save_ahead_$name" VKHOST_VARS="$vars" VKHOST_VARS_AT="$at" \
          tools/vkhost/vkhost "$CORE" "$OUT/late.exe" - 24 "$OUT/ahead_${name}_$time" \
          > "$OUT/ahead_${name}_$time.log" 2>&1 < /dev/null ||
          { cat "$OUT/ahead_${name}_$time.log"; exit 1; }
@@ -132,6 +134,7 @@ done <<EOF
 scaled|${P}_internal_resolution=2x
 msaa|${P}_internal_resolution=2x;${P}_msaa=4x
 15bit|${P}_internal_resolution=2x;${P}_color_format=16bit
+effects|${P}_internal_resolution=4x|13:${P}_video_cable=composite;15:${P}_video_cable=rgb;17:${P}_video_cable=off;18:${P}_adaptive_smoothing=enabled;20:${P}_adaptive_smoothing=disabled;21:${P}_super_sampling=enabled
 EOF
 
 # A list written with MSAA off, then used at 4x and back: passes that

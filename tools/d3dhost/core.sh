@@ -457,6 +457,9 @@ done <<EOF
 msaa|semi|${P}_internal_resolution=2x;${P}_msaa=4x
 hdr|semi|${P}_internal_resolution=2x;${P}_color_format=30bit_hdr
 movie|movie|${P}_internal_resolution=2x
+smooth|semi|${P}_internal_resolution=3x;${P}_adaptive_smoothing=enabled
+cable|semi|${P}_internal_resolution=2x;${P}_video_cable=composite
+bloom|semi|${P}_internal_resolution=2x;${P}_color_format=30bit_hdr;${P}_hdr_bloom=intense
 EOF
 frames_of semi
 # D3D11 has no pipelines, but blend, rasterizer, depth and input layout
