@@ -7578,6 +7578,16 @@ static void cleanup_gl_state(void)
    glClearColor(0.0, 0.0, 0.0, 0.0);
 }
 
+/* Between frames, a savestate saved or loaded: as at the end of one. The
+ * frontend's gl driver sets its vertex attributes on whatever vertex
+ * array is bound, and wrote over the unit quad's that way: every rect
+ * drawn from then on, uploads and readbacks among them, was empty. */
+void rhi_gl_return_to_frontend(void)
+{
+   if (static_renderer.state == GL_STATE_VALID && static_renderer.state_data)
+      cleanup_gl_state();
+}
+
 /* Resolve a function via the libretro frontend's get_proc_address,
  * trying the core name first then a NULL-terminated list of common
  * extension suffixes (OES, EXT, ARB, NV, ...).  Returns the first
@@ -8038,6 +8048,7 @@ static void gl_context_reset(void)
                (unsigned)rhi_defer_count(&gl_defer_queue));
          rhi_defer_drain(&gl_defer_queue, gl_defer_dispatch, NULL);
       }
+      cleanup_gl_state();
    }
    else
    {
@@ -8351,6 +8362,7 @@ void rhi_gl_refresh_variables(void)
 
       /* This call can potentially (but not necessarily) call
        * 'context_destroy' and 'context_reset' to reinitialize */
+      cleanup_gl_state();
       ok = psx_send_av_info(&av_info);
 
       if (!ok)

@@ -482,6 +482,31 @@ static int16_t input_state_cb(unsigned port, unsigned dev, unsigned idx, unsigne
 }
 
 /* ---- EGL surfaceless desktop-GL core context ---- */
+/* The core's objects may not stay bound when a call returns: RetroArch's
+ * gl driver sets its attributes and buffers on whatever is, and the
+ * core's own vertex array was rewritten that way. */
+static unsigned long gl_left_bound;
+static void check_left_bound(const char *after)
+{
+   static const struct { GLenum e; const char *n; } objs[] = {
+      { GL_VERTEX_ARRAY_BINDING,        "vertex array" },
+      { GL_ARRAY_BUFFER_BINDING,        "array buffer" },
+      { GL_PIXEL_PACK_BUFFER_BINDING,   "pack buffer" },
+      { GL_PIXEL_UNPACK_BUFFER_BINDING, "unpack buffer" },
+      { GL_CURRENT_PROGRAM,             "program" }
+   };
+   unsigned n;
+   if (soft_mode)
+      return;
+   for (n = 0; n < sizeof(objs) / sizeof(objs[0]); n++)
+   {
+      GLint id = 0;
+      glGetIntegerv(objs[n].e, &id);
+      if (id && gl_left_bound++ < 8)
+         fprintf(stderr, "[glhost] left bound after %s: %s %d\n", after, objs[n].n, (int)id);
+   }
+}
+
 static int egl_init(void)
 {
    static const EGLint cfg_attr[] = {
@@ -765,7 +790,10 @@ int main(int argc, char **argv)
       fprintf(stderr, "[glhost] no hw context requested: software-renderer mode\n");
    }
    else
+   {
       hw_render.context_reset();
+      check_left_bound("context_reset");
+   }
 
    if (state_path)
    {
@@ -790,6 +818,7 @@ int main(int argc, char **argv)
                fprintf(stderr, "[glhost] savestate loaded (%zu bytes)\n", want);
             else
                fprintf(stderr, "[glhost] savestate load FAILED\n");
+            check_left_bound("retro_unserialize");
          }
          free(buf); fclose(f);
       }
@@ -842,8 +871,13 @@ int main(int argc, char **argv)
             * context names the owning chunk directly. */
            size_t need = ssz();
            if (need > pcap) { free(pbuf); pbuf = malloc(need); pcap = need; }
-           if (!pbuf || !ser(pbuf, need) || !unser(pbuf, need))
+           failed = !pbuf || !ser(pbuf, need) || !unser(pbuf, need);
+           check_left_bound("retro_unserialize");
+           if (failed)
+           {
               fprintf(stderr, "[glhost] preempt cycle FAILED at frame %d\n", i);
+              failed = 0;
+           }
            else if (getenv("GLHOST_SERDIFF"))
            {
               size_t need2 = ssz();
@@ -890,6 +924,7 @@ int main(int argc, char **argv)
            if (previous)
            {
               failed = !unser(pbuf, previous);
+              check_left_bound("retro_unserialize");
               if (managed_state)
               {
                  state_release(pbuf, previous);
@@ -932,6 +967,7 @@ int main(int argc, char **argv)
               break;
            }
            in_frame = 0;
+           check_left_bound("retro_serialize");
            previous = need;
            if (managed_state)
               saves++;
@@ -941,6 +977,7 @@ int main(int argc, char **argv)
         option_frame = 0;
         run();
         in_frame = 0;
+        check_left_bound("retro_run");
         if (getenv("GLHOST_DIRTY"))
            frontend_dirty_state();
         if ((i % 30) == 0 || i == frames)
@@ -1008,5 +1045,10 @@ int main(int argc, char **argv)
 
    ((fn_t)dlsym(core, "retro_unload_game"))();
    ((fn_t)dlsym(core, "retro_deinit"))();
+   if (gl_left_bound)
+   {
+      fprintf(stderr, "[glhost] the core left its objects bound %lu times\n", gl_left_bound);
+      return 6;
+   }
    return 0;
 }

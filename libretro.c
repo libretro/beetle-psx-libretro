@@ -8801,6 +8801,7 @@ bool retro_serialize(void *data, size_t size)
       else if (token.flags & STATE_TOKEN_SNAPSHOT)
          rhi_intf_snapshot_release(token.slot, token.gen);
    }
+   rhi_intf_return_to_frontend();
 
    return ret;
 }
@@ -8875,6 +8876,7 @@ bool retro_unserialize(const void *data, size_t size)
     * frame */
    if (okay)
       patch_manager_sync();
+   rhi_intf_return_to_frontend();
    return okay;
 }
 

@@ -121,6 +121,7 @@ bool rhi_gl_snapshot_save(uint32_t *slot, uint32_t *gen);
 bool rhi_gl_snapshot_valid(uint32_t slot, uint32_t gen);
 bool rhi_gl_snapshot_restore(uint32_t slot, uint32_t gen);
 void rhi_gl_snapshot_release(uint32_t slot, uint32_t gen);
+void rhi_gl_return_to_frontend(void);
 
 bool rhi_gl_slot_begin(void);
 void rhi_gl_slot_stash(uint16_t x, uint16_t y, uint16_t w, uint16_t h,

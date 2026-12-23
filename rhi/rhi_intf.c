@@ -1423,6 +1423,14 @@ bool rhi_intf_snapshot_restore(uint32_t slot, uint32_t gen)
    return restored;
 }
 
+void rhi_intf_return_to_frontend(void)
+{
+#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
+   if (rhi_type == RHI_OPENGL)
+      rhi_gl_return_to_frontend();
+#endif
+}
+
 void rhi_intf_snapshot_release(uint32_t slot, uint32_t gen)
 {
 #if defined(HAVE_D3D9)

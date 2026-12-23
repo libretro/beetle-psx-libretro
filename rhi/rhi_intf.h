@@ -198,6 +198,9 @@ bool rhi_intf_snapshot_save(uint32_t *slot, uint32_t *gen);
 bool rhi_intf_snapshot_valid(uint32_t slot, uint32_t gen);
 bool rhi_intf_snapshot_restore(uint32_t slot, uint32_t gen);
 void rhi_intf_snapshot_release(uint32_t slot, uint32_t gen);
+/* A savestate was saved or loaded between frames: the renderer leaves the
+ * frontend's context as a frame does */
+void rhi_intf_return_to_frontend(void);
 
 /* Pictures a patch has the core present, with a hardware renderer (gpu.c,
  * "Pictures a patch has the core present"; rectangles are VRAM's, in the
