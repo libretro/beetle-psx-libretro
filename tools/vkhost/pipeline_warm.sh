@@ -20,6 +20,13 @@
 # validation layer reports any pipeline left at vkDestroyDevice) and keep
 # the list.
 #
+# And a first run builds none in play either: the renderer asks for every
+# pipeline it can draw with as it takes up its options, and the warm-up
+# threads build them while the game starts (renderer_prepare_pipelines).
+# tools/vkhost/gen_semi_exe.py late draws nothing for ten frames; the host
+# waits for the threads in the third, and every way to blend, textured,
+# flat and masked, that follows must find its pipeline.
+#
 # Pipelines the driver fails to build are left out of the draws.
 #
 # Then the list file is damaged four ways (cut short, a byte changed,
@@ -58,6 +65,7 @@ run()
 # counting both)
 counts()  { sed -n "s/.*pipelines: \([0-9]*\) built on the frame's thread.*/\1/p" "$OUT/$1.log"; }
 built()   { counts "$1" | tail -n 1; }
+in_play() { sed -n "s/.*frame's thread (\([0-9]*\) of them during play.*/\1/p" "$OUT/$1.log" | tail -n 1; }
 behind()  { sed -n "s/.*, \([0-9]*\) on the core's own threads.*/\1/p" "$OUT/$1.log" | tail -n 1; }
 same_frames()
 {
@@ -99,6 +107,32 @@ lane plain   "${P}_internal_resolution=1x"
 lane scaled  "${P}_internal_resolution=2x;${P}_msaa=4x;${P}_filter=bilinear"
 # a scale that is no power of two
 lane odd     "${P}_internal_resolution=3x;${P}_msaa=2x"
+
+# The first run of all.
+python3 tools/vkhost/gen_semi_exe.py "$OUT/late.exe" late
+while IFS='|' read -r name vars; do
+   mkdir -p "$OUT/save_ahead_$name"
+   for time in first second; do
+      VKHOST_PAUSE_AT=3 VKHOST_LOAD_PAUSE_MS=1500 VKHOST_PAUSE_QUIET=1 VKHOST_DUMP_INTERVAL=4 \
+      VKHOST_SAVE_DIR="$OUT/save_ahead_$name" VKHOST_VARS="$vars" \
+         tools/vkhost/vkhost "$CORE" "$OUT/late.exe" - 24 "$OUT/ahead_${name}_$time" \
+         > "$OUT/ahead_${name}_$time.log" 2>&1 < /dev/null ||
+         { cat "$OUT/ahead_${name}_$time.log"; exit 1; }
+      grep -q " 0 validation errors" "$OUT/ahead_${name}_$time.log" \
+         || { echo "ahead, $name: validation errors" >&2; fail=1; }
+   done
+   printf 'first run, %s: %s pipelines built on the frame thread in play (%s by the warm-up threads)\n' \
+      "$name" "$(in_play "ahead_${name}_first")" "$(behind "ahead_${name}_first")"
+   [ "$(in_play "ahead_${name}_first")" = 0 ] || { echo "ahead, $name: built in play" >&2; fail=1; }
+   # what was drawn with went on the list, so the next run has it at once
+   [ "$(built "ahead_${name}_second")" = 0 ] \
+      || { echo "ahead, $name: the second run built $(built "ahead_${name}_second")" >&2; fail=1; }
+   same_frames "ahead_${name}_first" "ahead_${name}_second"
+done <<EOF
+scaled|${P}_internal_resolution=2x
+msaa|${P}_internal_resolution=2x;${P}_msaa=4x
+15bit|${P}_internal_resolution=2x;${P}_color_format=16bit
+EOF
 
 # A list written with MSAA off, then used at 4x and back: passes that
 # differ only in sample count are told apart, so no pipeline is built for
@@ -173,8 +207,9 @@ for damage in short byte version junk; do
       echo "damaged_$damage: the list was not refused" >&2
       fail=1
    fi
-   [ "$(built "damaged_$damage")" = "$(built plain_cold)" ] \
-      || { echo "damaged_$damage: built $(built "damaged_$damage"), a first run builds $(built plain_cold)" >&2; fail=1; }
+   # (how many a first run builds itself is a race with the threads)
+   [ "$(built "damaged_$damage")" -gt 0 ] \
+      || { echo "damaged_$damage: built none, as with a list" >&2; fail=1; }
    same_frames plain_cold "damaged_$damage"
    run "repaired_$damage" "$save" "${P}_internal_resolution=1x"
    [ "$(built "repaired_$damage")" = 0 ] \

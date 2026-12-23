@@ -30,12 +30,14 @@ Known gaps, to close before it is a default:
   way it draws a primitive, of its copies inside a multisampled
   framebuffer and of the display quad, and the layer, between
   `commandbuffer_prepare_begin` and `_end`, lists the pipeline of each
-  draw instead of drawing, some thirty, and makes them on the same
+  `commandbuffer_prepare_draw`, some thirty, and makes them on the same
   threads. The composite cable's and adaptive smoothing's passes and the
   HDR post passes are not asked for: they draw from the first frame
   shown, and are compiled there once, as when one is switched on in
-  play. Vulkan still compiles at the first draw what its own list
-  (`device_warm_*`) has not;
+  play. A Vulkan pipeline holds the specialization constants as well,
+  so there are some hundreds: its threads build them while the game
+  starts, nothing waits for them, and only one drawn with goes on the
+  list the next session waits for (`commandbuffer_prepare_*` there);
 - per-frame memory: a frame context starts with 32 MiB of upload memory
   and gets further blocks, kept, when a frame needs more (or a block
   made for one piece larger than that). Descriptor space is still a

@@ -1781,14 +1781,29 @@ run_frames_sw:
          up_request_at(i);
          /* VKHOST_LOAD_PAUSE_MS: the time a frontend leaves between loading
           * the content and running it (its menu, a load screen), in which
-          * the core's own threads keep working. */
-         if (i == 0 && getenv("VKHOST_LOAD_PAUSE_MS"))
+          * the core's own threads keep working. VKHOST_PAUSE_AT: before
+          * this frame instead of the first. */
+         if (getenv("VKHOST_LOAD_PAUSE_MS")
+               && i == (getenv("VKHOST_PAUSE_AT") ? atoi(getenv("VKHOST_PAUSE_AT")) : 0))
          {
             long ms = atol(getenv("VKHOST_LOAD_PAUSE_MS"));
             struct timespec ts;
             ts.tv_sec  = ms / 1000;
             ts.tv_nsec = (ms % 1000) * 1000000L;
             while (nanosleep(&ts, &ts) != 0) ;
+            /* VKHOST_PAUSE_QUIET: and on until those threads have built
+             * no pipeline for that long */
+            if (getenv("VKHOST_PAUSE_QUIET"))
+            {
+               unsigned long was = ~0ul, is;
+               while ((is = __atomic_load_n(&pipelines_other, __ATOMIC_SEQ_CST)) != was)
+               {
+                  was = is;
+                  ts.tv_sec  = ms / 1000;
+                  ts.tv_nsec = (ms % 1000) * 1000000L;
+                  while (nanosleep(&ts, &ts) != 0) ;
+               }
+            }
          }
          if (i == frames / 2)
          {

@@ -26,6 +26,8 @@ commandbuffer_memory_barrier
 commandbuffer_next_subpass
 commandbuffer_pixel_barrier
 commandbuffer_prepare_begin
+commandbuffer_prepare_dispatch
+commandbuffer_prepare_draw
 commandbuffer_prepare_end
 commandbuffer_prepare_target
 commandbuffer_push_constants

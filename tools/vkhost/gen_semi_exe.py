@@ -14,9 +14,11 @@ so one pass mixes fixed-function blends and feedback reads.
            and a quad. A renderer that draws feedback triangles together
            when they cannot cover the same pixel may join the first
            three and the quad's halves, and nothing else
-usage: gen_semi_exe.py out.exe [batches]"""
+  late     nothing is drawn for the first ten vertical blanks
+usage: gen_semi_exe.py out.exe [batches] [late]"""
 import struct, sys
 BATCHES = 'batches' in sys.argv[2:]
+LATE = 'late' in sys.argv[2:]
 BASE = 0xA0010000
 GP0, I_STAT = 0x1F801810, 0x1F801070
 def addiu(rt, rs, imm): return (9 << 26) | (rs << 21) | (rt << 16) | (imm & 0xffff)
@@ -63,6 +65,13 @@ for y in range(16):
         gp0(px[0] | (px[1] << 16))
 emit(addiu(S5, ZERO, 0))
 
+if LATE:
+    li32(T4, I_STAT)
+    for i in range(10):
+        emit(sw(ZERO, T4, 0))
+        vb = here()
+        emit(lw(T0, T4, 0)); emit(0); emit(andi(T0, T0, 1))
+        branch_back(vb)
 frame = here()
 cmd(0xE6000000)
 cmd(0x02404850); gp0(xy(0, 0)); gp0(xy(320, 240))

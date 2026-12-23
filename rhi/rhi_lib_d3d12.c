@@ -223,11 +223,10 @@ static struct
    unsigned d3d_cache_count;
    int d3d_cache_dirty;
    unsigned d3d_made_at_draw;    /* pipelines no list had: compiled at a draw */
-   /* Between commandbuffer_prepare_begin and _end a draw lists its
-    * pipeline here, for these formats, and draws nothing. */
+   /* Between commandbuffer_prepare_begin and _end
+    * commandbuffer_prepare_draw lists pipelines here, for these formats. */
    rhi_d3d12_recipe d3d_prepare_recipes[RHI_D3D12_PREPARE_MAX];
    unsigned d3d_prepare_count;
-   int d3d_preparing;
    DXGI_FORMAT d3d_prepare_color, d3d_prepare_depth;
    unsigned d3d_prepare_samples;
    CommandBuffer d3d_prepare_saved;
@@ -1864,26 +1863,6 @@ static rhi_d3d12_pso *rhi_d3d12_pso_slot(uint64_t key)
    return NULL;
 }
 
-/* The formats and sample count the next draw is made for. */
-static unsigned rhi_d3d12_draw_target(CommandBuffer *cb, DXGI_FORMAT *formats, unsigned *samples)
-{
-   unsigned i;
-   memset(formats, 0, (VULKAN_NUM_ATTACHMENTS + 1) * sizeof(*formats));
-   if (rhi_d3d12.d3d_preparing)
-   {
-      formats[0] = rhi_d3d12.d3d_prepare_color;
-      formats[VULKAN_NUM_ATTACHMENTS] = rhi_d3d12.d3d_prepare_depth;
-      *samples = rhi_d3d12.d3d_prepare_samples;
-      return 1;
-   }
-   for (i = 0; i < RHI_D3D12_CS(cb)->d3d_num_color; i++)
-      formats[i] = rhi_d3d12_format(RHI_D3D12_CS(cb)->d3d_color[i]->info.format);
-   if (RHI_D3D12_CS(cb)->d3d_depth)
-      formats[VULKAN_NUM_ATTACHMENTS] = rhi_d3d12_format(RHI_D3D12_CS(cb)->d3d_depth->info.format);
-   *samples = RHI_D3D12_CS(cb)->d3d_samples;
-   return RHI_D3D12_CS(cb)->d3d_num_color;
-}
-
 /* The state a pipeline is made from. Which specialization constants are
  * set is not of it: here they are a constant buffer's contents. */
 static PipelineState rhi_d3d12_pso_state(const CommandBuffer *cb)
@@ -1947,13 +1926,19 @@ static ID3D12PipelineState *rhi_d3d12_graphics_pso(CommandBuffer *cb)
    rhi_d3d12_recipe *r;
    rhi_d3d12_pso *e;
    uint64_t key;
-   unsigned num_color, samples;
+   const unsigned num_color = RHI_D3D12_CS(cb)->d3d_num_color;
+   const unsigned samples   = RHI_D3D12_CS(cb)->d3d_samples;
+   unsigned i;
    int stored = 0;
 
    /* (a draw before the listed pipelines were taken into the table) */
    if (rhi_d3d12.d3d_cache_count)
       rhi_d3d12_cache_build();
-   num_color = rhi_d3d12_draw_target(cb, formats, &samples);
+   memset(formats, 0, sizeof(formats));
+   for (i = 0; i < num_color; i++)
+      formats[i] = rhi_d3d12_format(RHI_D3D12_CS(cb)->d3d_color[i]->info.format);
+   if (RHI_D3D12_CS(cb)->d3d_depth)
+      formats[VULKAN_NUM_ATTACHMENTS] = rhi_d3d12_format(RHI_D3D12_CS(cb)->d3d_depth->info.format);
    key = rhi_d3d12_pso_key(cb, formats, samples);
    e = rhi_d3d12_pso_slot(key);
    if (!e)
@@ -1972,28 +1957,6 @@ static ID3D12PipelineState *rhi_d3d12_graphics_pso(CommandBuffer *cb)
    rhi_d3d12.d3d_cache_dirty = 1;
    rhi_d3d12.d3d_made_at_draw++;
    return e->d3d_state;
-}
-
-/* A draw while preparing: its pipeline listed, if the table has it not. */
-static void rhi_d3d12_prepare_draw(CommandBuffer *cb)
-{
-   DXGI_FORMAT formats[VULKAN_NUM_ATTACHMENTS + 1];
-   const rhi_d3d12_pso *e;
-   unsigned i, num_color, samples;
-   uint64_t key;
-   if (!cb->current_program || rhi_d3d12.d3d_prepare_count == RHI_D3D12_PREPARE_MAX)
-      return;
-   num_color = rhi_d3d12_draw_target(cb, formats, &samples);
-   key = rhi_d3d12_pso_key(cb, formats, samples);
-   e = rhi_d3d12_pso_slot(key);
-   if (!e || e->d3d_key == key)
-      return;
-   for (i = 0; i < rhi_d3d12.d3d_prepare_count; i++)
-      if (rhi_d3d12.d3d_prepare_recipes[i].d3d_key[0] == (uint32_t)key &&
-            rhi_d3d12.d3d_prepare_recipes[i].d3d_key[1] == (uint32_t)(key >> 32))
-         return;
-   rhi_d3d12_fill_recipe(cb, &rhi_d3d12.d3d_prepare_recipes[rhi_d3d12.d3d_prepare_count++],
-         key, formats, num_color, samples);
 }
 
 /* A compute program has one pipeline, made with the program: before any
@@ -2896,11 +2859,6 @@ static bool rhi_d3d12_flush_graphics(CommandBuffer *cb)
    unsigned i;
    if (!cb->current_program)
       return false;
-   if (rhi_d3d12.d3d_preparing)
-   {
-      rhi_d3d12_prepare_draw(cb);
-      return false;
-   }
    /* (before anything of this draw's is set: it sets its own) */
    RHI_D3D12_CS(cb)->d3d_feedback_drawn = !rhi_d3d12.d3d_in_copy && rhi_d3d12_feedback_reads(cb) &&
       (unsigned)RHI_D3D12_CS(cb)->d3d_feedback_view->info.image->create_info.samples > 1 &&
@@ -3023,7 +2981,11 @@ static void rhi_d3d12_blit_state(CommandBuffer *cb)
 }
 
 #ifndef RHI_D3D12_DEVICE_ONLY
-static bool device_prepares_pipelines(void) { return true; }
+static unsigned device_prepares_pipelines(Device *self)
+{
+   (void)self;
+   return DEVICE_PREPARES_STATES;
+}
 
 /* The state set and the bindings made until the end are the list's own:
  * the command buffer comes back as it was, with nothing recorded. */
@@ -3035,19 +2997,43 @@ static void commandbuffer_prepare_begin(struct CommandBuffer *self)
    memcpy(rhi_d3d12.d3d_prepare_kinds, RHI_D3D12_CS(self)->d3d_slot_kind,
          sizeof(rhi_d3d12.d3d_prepare_kinds));
    rhi_d3d12.d3d_prepare_count = 0;
-   rhi_d3d12.d3d_preparing     = 1;
-   RHI_D3D12_CS(self)->d3d_color[0] = NULL;
    memset(self->vbo.input_rates, 0, sizeof(self->vbo.input_rates));
    self->framebuffer = (const Framebuffer *)(uintptr_t)1;
 }
 
-static void commandbuffer_prepare_target(struct CommandBuffer *self, VkFormat color,
-      VkFormat depth, unsigned samples)
+static void commandbuffer_prepare_target(struct CommandBuffer *self, const PrepareTarget *target)
 {
    (void)self;
-   rhi_d3d12.d3d_prepare_color   = rhi_d3d12_format(color);
-   rhi_d3d12.d3d_prepare_depth   = depth ? rhi_d3d12_format(depth) : DXGI_FORMAT_UNKNOWN;
-   rhi_d3d12.d3d_prepare_samples = samples ? samples : 1;
+   rhi_d3d12.d3d_prepare_color   = rhi_d3d12_format(target->color);
+   rhi_d3d12.d3d_prepare_depth   = target->depth ? rhi_d3d12_format(target->depth) : DXGI_FORMAT_UNKNOWN;
+   rhi_d3d12.d3d_prepare_samples = target->samples ? target->samples : 1;
+}
+
+/* (a compute program has the one pipeline it was made with) */
+static void commandbuffer_prepare_dispatch(struct CommandBuffer *self) { (void)self; }
+
+static void commandbuffer_prepare_draw(struct CommandBuffer *self)
+{
+   const unsigned samples = rhi_d3d12.d3d_prepare_samples;
+   DXGI_FORMAT formats[VULKAN_NUM_ATTACHMENTS + 1];
+   const rhi_d3d12_pso *e;
+   unsigned i;
+   uint64_t key;
+   if (!self->current_program || rhi_d3d12.d3d_prepare_count == RHI_D3D12_PREPARE_MAX)
+      return;
+   memset(formats, 0, sizeof(formats));
+   formats[0] = rhi_d3d12.d3d_prepare_color;
+   formats[VULKAN_NUM_ATTACHMENTS] = rhi_d3d12.d3d_prepare_depth;
+   key = rhi_d3d12_pso_key(self, formats, samples);
+   e = rhi_d3d12_pso_slot(key);
+   if (!e || e->d3d_key == key)
+      return;
+   for (i = 0; i < rhi_d3d12.d3d_prepare_count; i++)
+      if (rhi_d3d12.d3d_prepare_recipes[i].d3d_key[0] == (uint32_t)key &&
+            rhi_d3d12.d3d_prepare_recipes[i].d3d_key[1] == (uint32_t)(key >> 32))
+         return;
+   rhi_d3d12_fill_recipe(self, &rhi_d3d12.d3d_prepare_recipes[rhi_d3d12.d3d_prepare_count++],
+         key, formats, 1, samples);
 }
 
 static void commandbuffer_prepare_end(struct CommandBuffer *self)
@@ -3056,18 +3042,19 @@ static void commandbuffer_prepare_end(struct CommandBuffer *self)
     * replaced texture otherwise, in play. */
    if (rhi_d3d12.d3d_blit_program)
    {
-      commandbuffer_prepare_target(self, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_UNDEFINED, 1);
+      PrepareTarget page;
+      memset(&page, 0, sizeof(page));
+      page.color   = VK_FORMAT_R8G8B8A8_UNORM;
+      page.samples = 1;
+      commandbuffer_prepare_target(self, &page);
       rhi_d3d12_blit_state(self);
-      commandbuffer_draw(self, 3, 1, 0, 0);
+      commandbuffer_prepare_draw(self);
    }
-   rhi_d3d12.d3d_preparing = 0;
    *self = rhi_d3d12.d3d_prepare_saved;
    memcpy(RHI_D3D12_CS(self)->d3d_slot_kind, rhi_d3d12.d3d_prepare_kinds,
          sizeof(rhi_d3d12.d3d_prepare_kinds));
-   RHI_D3D12_CS(self)->d3d_feedback_view = NULL;
-   RHI_D3D12_CS(self)->d3d_feedback_slot = 0;
-   RHI_D3D12_CS(self)->d3d_cur_pso       = NULL;
-   RHI_D3D12_CS(self)->d3d_tables_dirty  = 1;
+   RHI_D3D12_CS(self)->d3d_cur_pso      = NULL;
+   RHI_D3D12_CS(self)->d3d_tables_dirty = 1;
    self->dirty      = ~0u;
    self->dirty_sets = ~0u;
    self->dirty_vbos = ~0u;

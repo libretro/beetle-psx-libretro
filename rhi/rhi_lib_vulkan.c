@@ -4689,16 +4689,36 @@ static void commandbuffer_copy_buffer_whole(struct CommandBuffer *self,
     * with blit.frag), into a destination made as a colour attachment. */
    static bool device_can_blit_images(void);
    static void device_set_blit_program(Device *self, Program *program);
-   /* A device layer that can name a pipeline by the state it is drawn
-    * with makes the renderer's before a draw needs them: between
-    * commandbuffer_prepare_begin and commandbuffer_prepare_end, outside a
-    * render pass, a draw draws nothing but lists its pipeline, for the
-    * target commandbuffer_prepare_target named. The end starts the listed
-    * ones being made (renderer_prepare_pipelines, device_warm_settle). */
-   static bool device_prepares_pipelines(void);
+   /* What a device layer can make of the renderer's pipelines before a
+    * draw needs them: nothing; the pipelines, which hold the state a draw
+    * sets; or that and the specialization constants, a pipeline for each
+    * set of values (renderer_prepare_pipelines). Between
+    * commandbuffer_prepare_begin and _end, outside a render pass, state is
+    * set as for a draw and commandbuffer_prepare_draw lists its pipeline
+    * for the target last given; nothing is recorded. The end starts the
+    * listed ones being made. */
+   enum
+   {
+      DEVICE_PREPARES_NOTHING = 0,
+      DEVICE_PREPARES_STATES,
+      DEVICE_PREPARES_CONSTANTS
+   };
+   typedef struct PrepareTarget
+   {
+      VkFormat color, depth;     /* depth VK_FORMAT_UNDEFINED: none */
+      unsigned samples;
+      bool     depth_transient;  /* its image is a transient one */
+      bool     named_subpass;    /* the pass names its subpasses */
+      bool     feedback;         /* a second one reads the attachment */
+      unsigned subpass;          /* the draws are in this one */
+      unsigned stride;           /* of the vertices */
+   } PrepareTarget;
+   static unsigned device_prepares_pipelines(Device *self);
    static void commandbuffer_prepare_begin(struct CommandBuffer *self);
-   static void commandbuffer_prepare_target(struct CommandBuffer *self, VkFormat color,
-         VkFormat depth, unsigned samples);
+   static void commandbuffer_prepare_target(struct CommandBuffer *self,
+         const PrepareTarget *target);
+   static void commandbuffer_prepare_draw(struct CommandBuffer *self);
+   static void commandbuffer_prepare_dispatch(struct CommandBuffer *self);
    static void commandbuffer_prepare_end(struct CommandBuffer *self);
    /* The next dispatches read, of the image they also write, only texels
     * inside this rectangle (a VRAM to VRAM blit). Vulkan reads the image
@@ -6256,6 +6276,11 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
          /* No draw of the pass writes a block it reads scaled: sample the
           * attachment itself and skip the snapshot copy. */
          bool scaled_read_live;
+         /* State is being set for renderer_prepare_pipelines, not a draw */
+         bool preparing;
+         /* The policy (renderer_policy_key) the pipelines were last asked
+          * for under, plus one; 0: not yet */
+         uint32_t prepared_policy;
          ImageHandle bias_framebuffer;
          ImageHandle framebuffer;
          ImageHandle framebuffer_ssaa;
@@ -7335,6 +7360,8 @@ static void renderer_init(Renderer *self,
    self->scaled_framebuffer_msaa.data = NULL;
    self->scaled_read_snapshot.data    = NULL;
    self->scaled_read_live             = false;
+   self->preparing                    = false;
+   self->prepared_policy              = 0;
    self->bias_framebuffer.data        = NULL;
    self->framebuffer.data             = NULL;
    self->palette_cache.data           = NULL;
@@ -8507,6 +8534,44 @@ static bool renderer_vk_diag(void)
    return on != 0;
 }
 
+/* The compute shaders that hold constants, one state each. */
+static void renderer_set_scaled_resolve_state(Renderer *self)
+{
+   commandbuffer_set_program(cbh_get(&self->cmd), self->pipelines.resolve_to_scaled);
+   commandbuffer_set_specialization_constant(cbh_get(&self->cmd),
+         SpecConstIndex_ExpandedColor, !psx_hdr_active &&
+         self->render_state.color_mode == PSX_INTERNAL_COLOR_32BPP);
+   commandbuffer_set_specialization_constant_mask(cbh_get(&self->cmd), -1);
+}
+
+/* (the transfer curve is the averaging one's alone: always the same value
+ * without it, not what the last draw left there) */
+static void renderer_set_unscaled_resolve_state(Renderer *self, bool average)
+{
+   commandbuffer_set_specialization_constant(cbh_get(&self->cmd), SpecConstIndex_Samples, self->msaa);
+   commandbuffer_set_specialization_constant(cbh_get(&self->cmd), SpecConstIndex_FilterMode, average ? 1 : 0);
+   commandbuffer_set_specialization_constant(cbh_get(&self->cmd), SpecConstIndex_Scaling, self->scaling);
+   commandbuffer_set_specialization_constant(cbh_get(&self->cmd), SpecConstIndex_ResolveEotf,
+         average ? psx_hdr_sdr_eotf : 0);
+   commandbuffer_set_specialization_constant(cbh_get(&self->cmd),
+         SpecConstIndex_ExpandedColor, !psx_hdr_active &&
+         self->render_state.color_mode == PSX_INTERNAL_COLOR_32BPP);
+   commandbuffer_set_program(cbh_get(&self->cmd), self->pipelines.resolve_to_unscaled);
+   commandbuffer_set_specialization_constant_mask(cbh_get(&self->cmd), -1);
+}
+
+static void renderer_set_scanout_resolve_state(Renderer *self)
+{
+   commandbuffer_set_specialization_constant(cbh_get(&self->cmd), SpecConstIndex_Samples, self->msaa);
+   commandbuffer_set_specialization_constant(cbh_get(&self->cmd), SpecConstIndex_ResolveEotf, psx_hdr_sdr_eotf);
+   commandbuffer_set_specialization_constant_mask(cbh_get(&self->cmd),
+      (1u << SpecConstIndex_Samples) | (1u << SpecConstIndex_ResolveEotf));
+   commandbuffer_set_program(cbh_get(&self->cmd),
+      self->scaled_fb_format == VK_FORMAT_R16G16B16A16_SFLOAT
+         ? self->pipelines.msaa_resolve_weighted
+         : self->pipelines.msaa_resolve_weighted_sdr);
+}
+
 static void renderer_ssaa_framebuffer(Renderer *self)
 {
    /* self->render_state.display_fb_rect = renderer_compute_vram_framebuffer_rect(self); */
@@ -8530,14 +8595,7 @@ static void renderer_ssaa_framebuffer(Renderer *self)
       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
       VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT);
 
-   commandbuffer_set_specialization_constant(cbh_get(&self->cmd), SpecConstIndex_Samples, self->msaa);
-   commandbuffer_set_specialization_constant(cbh_get(&self->cmd), SpecConstIndex_FilterMode, 1);
-   commandbuffer_set_specialization_constant(cbh_get(&self->cmd), SpecConstIndex_Scaling, self->scaling);
-   commandbuffer_set_specialization_constant(cbh_get(&self->cmd), SpecConstIndex_ResolveEotf, psx_hdr_sdr_eotf);
-   commandbuffer_set_specialization_constant(cbh_get(&self->cmd),
-         SpecConstIndex_ExpandedColor, !psx_hdr_active &&
-         self->render_state.color_mode == PSX_INTERNAL_COLOR_32BPP);
-   commandbuffer_set_program(cbh_get(&self->cmd), self->pipelines.resolve_to_unscaled);
+   renderer_set_unscaled_resolve_state(self, true);
    commandbuffer_set_storage_texture(cbh_get(&self->cmd), 0, 0, image_get_view(ih_get(&self->framebuffer_ssaa)));
    if (self->msaa > 1)
    {
@@ -8727,14 +8785,7 @@ static void renderer_resolve_scanout_msaa(Renderer *self, const TTRect *rect)
       VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
       VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
       VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
-   commandbuffer_set_specialization_constant(cbh_get(&self->cmd), SpecConstIndex_Samples, self->msaa);
-   commandbuffer_set_specialization_constant(cbh_get(&self->cmd), SpecConstIndex_ResolveEotf, psx_hdr_sdr_eotf);
-   commandbuffer_set_specialization_constant_mask(cbh_get(&self->cmd),
-      (1u << SpecConstIndex_Samples) | (1u << SpecConstIndex_ResolveEotf));
-   commandbuffer_set_program(cbh_get(&self->cmd),
-      self->scaled_fb_format == VK_FORMAT_R16G16B16A16_SFLOAT
-         ? self->pipelines.msaa_resolve_weighted
-         : self->pipelines.msaa_resolve_weighted_sdr);
+   renderer_set_scanout_resolve_state(self);
    commandbuffer_set_storage_texture(cbh_get(&self->cmd), 0, 0, iv_get(imageview_vec_at(&self->scaled_views, 0)));
    commandbuffer_set_texture_view_stock(cbh_get(&self->cmd), 0, 1,
       image_get_view(ih_get(&self->scaled_framebuffer_msaa)), StockSampler_NearestClamp);
@@ -10585,11 +10636,7 @@ static void renderer_flush_resolves(Renderer *self)
    {
       unsigned size;
       renderer_ensure_command_buffer(self);
-      commandbuffer_set_program(cbh_get(&self->cmd), self->pipelines.resolve_to_scaled);
-      commandbuffer_set_specialization_constant(cbh_get(&self->cmd),
-            SpecConstIndex_ExpandedColor, !psx_hdr_active &&
-            self->render_state.color_mode == PSX_INTERNAL_COLOR_32BPP);
-      commandbuffer_set_specialization_constant_mask(cbh_get(&self->cmd), -1);
+      renderer_set_scaled_resolve_state(self);
 
       commandbuffer_set_texture_view_stock(cbh_get(&self->cmd), 0, 1, image_get_view(ih_get(&self->framebuffer)), StockSampler_NearestClamp);
       if (self->msaa > 1)
@@ -10617,14 +10664,7 @@ static void renderer_flush_resolves(Renderer *self)
       /* Always use nearest neighbor downscaling to avoid filter artifact (e.g.
        * unwanted black outlines in Vagrant Story) Supersampling will use a
        * separate pass for downsampling */
-      commandbuffer_set_specialization_constant(cbh_get(&self->cmd), SpecConstIndex_Samples, self->msaa);
-      commandbuffer_set_specialization_constant(cbh_get(&self->cmd), SpecConstIndex_FilterMode, 0);
-      commandbuffer_set_specialization_constant(cbh_get(&self->cmd), SpecConstIndex_Scaling, self->scaling);
-      commandbuffer_set_program(cbh_get(&self->cmd), self->pipelines.resolve_to_unscaled);
-      commandbuffer_set_specialization_constant(cbh_get(&self->cmd),
-            SpecConstIndex_ExpandedColor, !psx_hdr_active &&
-            self->render_state.color_mode == PSX_INTERNAL_COLOR_32BPP);
-      commandbuffer_set_specialization_constant_mask(cbh_get(&self->cmd), -1);
+      renderer_set_unscaled_resolve_state(self, false);
       commandbuffer_set_storage_texture(cbh_get(&self->cmd), 0, 0, image_get_view(ih_get(&self->framebuffer)));
       if (self->msaa > 1)
          commandbuffer_set_texture_view_stock(cbh_get(&self->cmd), 0, 1, image_get_view(ih_get(&self->scaled_framebuffer_msaa)), StockSampler_NearestClamp);
@@ -11001,7 +11041,10 @@ static void renderer_build_attribs(Renderer *self, BufferVertex *output, const V
    }
    if (scaled_read && !renderer_ensure_scaled_read_snapshot(self))
       scaled_read = false;
-   offset_uv = self->scaled_uv_offset && self->render_state.primitive_type == PrimitiveType_Polygon;
+   /* (nothing to offset without a texture: it would only be another
+    * pipeline, and another draw, for the same pixels) */
+   offset_uv = self->scaled_uv_offset && self->render_state.primitive_type == PrimitiveType_Polygon &&
+         self->render_state.texture_mode != TextureMode_None;
 
    z = renderer_allocate_depth(self, scaled_read ? Domain_Scaled : Domain_Unscaled, &rect);
    {
@@ -12727,10 +12770,7 @@ static bool renderer_semi_trans_batch_wants_sub_floor(const Renderer *self,
       self->scaled_fb_format == VK_FORMAT_R16G16B16A16_SFLOAT;
 }
 
-/* Draw the zero-floor quad over the current scissor. Restores the depth
- * state the semi-transparent loop established; program and blend state are
- * re-set by the next renderer_semi_transparent_set_state call. */
-static void renderer_emit_sub_floor(Renderer *self, unsigned first_vertex)
+static void renderer_set_sub_floor_state(Renderer *self)
 {
    commandbuffer_set_program(cbh_get(&self->cmd), self->pipelines.flat_floor);
    commandbuffer_set_blend_enable(cbh_get(&self->cmd), true);
@@ -12739,6 +12779,27 @@ static void renderer_emit_sub_floor(Renderer *self, unsigned first_vertex)
                           VK_BLEND_FACTOR_ONE);
    commandbuffer_set_depth_test(cbh_get(&self->cmd), false, false);
    commandbuffer_set_specialization_constant_mask(cbh_get(&self->cmd), -1);
+}
+
+static void renderer_set_sub_ceiling_state(Renderer *self, const SemiTransparentState *state)
+{
+   Program *prog = state->textured
+      ? (state->scaled_read ? self->pipelines.textured_ceiling_scaled : self->pipelines.textured_ceiling_unscaled)
+      : self->pipelines.flat_ceiling;
+   commandbuffer_set_program(cbh_get(&self->cmd), prog);
+   commandbuffer_set_blend_enable(cbh_get(&self->cmd), true);
+   commandbuffer_set_blend_op(cbh_get(&self->cmd), VK_BLEND_OP_MIN, VK_BLEND_OP_ADD);
+   commandbuffer_set_blend_factors(cbh_get(&self->cmd), VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ZERO,
+         VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE);
+   commandbuffer_set_specialization_constant_mask(cbh_get(&self->cmd), -1);
+}
+
+/* Draw the zero-floor quad over the current scissor. Restores the depth
+ * state the semi-transparent loop established; program and blend state are
+ * re-set by the next renderer_semi_transparent_set_state call. */
+static void renderer_emit_sub_floor(Renderer *self, unsigned first_vertex)
+{
+   renderer_set_sub_floor_state(self);
    commandbuffer_draw(cbh_get(&self->cmd), 6, 1, first_vertex, 0);
    commandbuffer_set_depth_test(cbh_get(&self->cmd), true, false);
    commandbuffer_set_depth_compare(cbh_get(&self->cmd), VK_COMPARE_OP_LESS);
@@ -12755,15 +12816,7 @@ static void renderer_emit_sub_floor(Renderer *self, unsigned first_vertex)
 static void renderer_emit_sub_ceiling(Renderer *self, const SemiTransparentState *state,
       unsigned first_prim, unsigned count)
 {
-   Program *prog = state->textured
-      ? (state->scaled_read ? self->pipelines.textured_ceiling_scaled : self->pipelines.textured_ceiling_unscaled)
-      : self->pipelines.flat_ceiling;
-   commandbuffer_set_program(cbh_get(&self->cmd), prog);
-   commandbuffer_set_blend_enable(cbh_get(&self->cmd), true);
-   commandbuffer_set_blend_op(cbh_get(&self->cmd), VK_BLEND_OP_MIN, VK_BLEND_OP_ADD);
-   commandbuffer_set_blend_factors(cbh_get(&self->cmd), VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ZERO,
-         VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE);
-   commandbuffer_set_specialization_constant_mask(cbh_get(&self->cmd), -1);
+   renderer_set_sub_ceiling_state(self, state);
    commandbuffer_draw_indexed(cbh_get(&self->cmd), count * 3, first_prim * 3);
    renderer_semi_transparent_set_state(self, state);
    commandbuffer_set_specialization_constant_mask(cbh_get(&self->cmd), -1);
@@ -14182,6 +14235,15 @@ static void renderer_reset_queue(Renderer *self)
    }
 }
 
+/* The next draw blends in its shader, reading what it draws to. */
+static void renderer_read_attachment(Renderer *self)
+{
+   if (self->preparing)
+      return;
+   commandbuffer_set_input_attachments(cbh_get(&self->cmd), 0, 3);
+   commandbuffer_pixel_barrier(cbh_get(&self->cmd));
+}
+
 static void renderer_semi_transparent_set_state(Renderer *self,
       const SemiTransparentState *state){
    if (state->scaled_read)
@@ -14249,8 +14311,7 @@ static void renderer_semi_transparent_set_state(Renderer *self,
       {
          commandbuffer_set_specialization_constant(cbh_get(&self->cmd), SpecConstIndex_BlendMode, BlendMode_BlendAdd);
          commandbuffer_set_program(cbh_get(&self->cmd), textured_masked);
-         commandbuffer_pixel_barrier(cbh_get(&self->cmd));
-         commandbuffer_set_input_attachments(cbh_get(&self->cmd), 0, 3);
+         renderer_read_attachment(self);
          commandbuffer_set_blend_enable(cbh_get(&self->cmd), false);
          if (self->msaa > 1)
          {
@@ -14285,8 +14346,7 @@ static void renderer_semi_transparent_set_state(Renderer *self,
       {
          commandbuffer_set_specialization_constant(cbh_get(&self->cmd), SpecConstIndex_BlendMode, BlendMode_BlendAvg);
          commandbuffer_set_program(cbh_get(&self->cmd), textured_masked);
-         commandbuffer_set_input_attachments(cbh_get(&self->cmd), 0, 3);
-         commandbuffer_pixel_barrier(cbh_get(&self->cmd));
+         renderer_read_attachment(self);
          commandbuffer_set_blend_enable(cbh_get(&self->cmd), false);
          if (self->msaa > 1)
          {
@@ -14327,8 +14387,7 @@ static void renderer_semi_transparent_set_state(Renderer *self,
       {
          commandbuffer_set_specialization_constant(cbh_get(&self->cmd), SpecConstIndex_BlendMode, BlendMode_BlendSub);
          commandbuffer_set_program(cbh_get(&self->cmd), textured_masked);
-         commandbuffer_set_input_attachments(cbh_get(&self->cmd), 0, 3);
-         commandbuffer_pixel_barrier(cbh_get(&self->cmd));
+         renderer_read_attachment(self);
          commandbuffer_set_blend_enable(cbh_get(&self->cmd), false);
          if (self->msaa > 1)
          {
@@ -14357,8 +14416,7 @@ static void renderer_semi_transparent_set_state(Renderer *self,
       {
          commandbuffer_set_specialization_constant(cbh_get(&self->cmd), SpecConstIndex_BlendMode, BlendMode_BlendAddQuarter);
          commandbuffer_set_program(cbh_get(&self->cmd), textured_masked);
-         commandbuffer_set_input_attachments(cbh_get(&self->cmd), 0, 3);
-         commandbuffer_pixel_barrier(cbh_get(&self->cmd));
+         renderer_read_attachment(self);
          commandbuffer_set_blend_enable(cbh_get(&self->cmd), false);
          if (self->msaa > 1)
          {
@@ -14387,66 +14445,198 @@ static void renderer_semi_transparent_set_state(Renderer *self,
    }
 }
 
+/* One listed pipeline, with every specialization constant given. */
+static void renderer_prepare_primitive(Renderer *self)
+{
+   commandbuffer_set_specialization_constant_mask(cbh_get(&self->cmd), -1);
+   commandbuffer_prepare_draw(cbh_get(&self->cmd));
+}
+
+/* Every way a primitive is drawn that samples native VRAM or nothing, or
+ * with @scaled what was rendered, in a pass that is given a second subpass
+ * to blend in the shader (@feedback) or not. @constants: a pipeline holds
+ * those too, so each value a primitive can bring is one more - the
+ * texture's depth, the offset UVs and the filter when they are on. */
+static void renderer_prepare_primitives(Renderer *self, PrepareTarget *target,
+      bool scaled, bool feedback, bool constants)
+{
+   CommandBuffer *cmd = cbh_get(&self->cmd);
+   const bool filter  = self->primitive_filter_mode != FilterMode_NearestNeighbor;
+   const unsigned variants = !constants ? 1 :
+      3 * (self->scaled_uv_offset ? 2 : 1) * (filter ? 2 : 1);
+   /* (a depth group compares otherwise; D3D's pipelines are few enough to
+    * have both) */
+   const unsigned depths = !constants || self->depth_storable ? 2 : 1;
+   SemiTransparentState st;
+   unsigned i, v, mode;
+
+   target->feedback = feedback;
+   target->subpass  = 0;
+   commandbuffer_prepare_target(cmd, target);
+   if (!scaled)
+   {
+      renderer_set_opaque_state(self);
+      renderer_dispatch_set_scaled_read_texture(self, false, false);
+      renderer_prepare_primitive(self);
+   }
+   memset(&st, 0, sizeof(st));
+   st.scissor_index    = -1;
+   st.hd_texture_index = hd_handle_make_none();
+   st.scaled_read      = scaled;
+   st.canonical_color  = constants && self->render_state.canonical_color;
+   for (v = 0; v < variants; v++)
+   {
+      unsigned rest = v / 3;
+      st.shift     = v % 3;
+      st.offset_uv = self->scaled_uv_offset && (rest & 1);
+      if (self->scaled_uv_offset)
+         rest >>= 1;
+      st.filtering = filter && (rest & 1);
+      target->subpass = 0;
+      commandbuffer_prepare_target(cmd, target);
+      for (i = 0; i < (constants ? 2u : 1u) * depths; i++)
+      {
+         renderer_set_opaque_texture_state(self,
+               i / depths ? TransMode_SemiTransOpaque : TransMode_Opaque, (i % depths) != 0);
+         renderer_dispatch_set_scaled_read_texture(self, scaled, true);
+         commandbuffer_set_specialization_constant(cmd, SpecConstIndex_HighResTexture, 0);
+         commandbuffer_set_specialization_constant(cmd, SpecConstIndex_FilterMode,
+               st.filtering ? self->primitive_filter_mode : FilterMode_NearestNeighbor);
+         commandbuffer_set_specialization_constant(cmd, SpecConstIndex_Shift, st.shift);
+         commandbuffer_set_specialization_constant(cmd, SpecConstIndex_OffsetUV, (int)st.offset_uv);
+         renderer_prepare_primitive(self);
+      }
+
+      target->subpass = feedback ? 1 : 0;
+      commandbuffer_prepare_target(cmd, target);
+      renderer_set_blended_state(self);
+      for (mode = SemiTransparentMode_None; mode <= SemiTransparentMode_AddQuarter; mode++)
+         for (i = 0; i < 8; i++)
+         {
+            st.semi_transparent = (SemiTransparentMode)mode;
+            st.masked           = (i & 1) != 0;
+            st.native_color     = (i & 2) != 0;
+            st.textured         = (i & 4) != 0;
+            /* (a flat one has no texture to differ by) */
+            if (!st.textured && (scaled || v))
+               continue;
+            /* Constants say which colour policy there is; without them
+             * every policy's states are asked for once. (Those of the
+             * canonical one are the mask test's.) */
+            if (constants && (st.native_color != self->render_state.native_color ||
+                     (!feedback && renderer_semi_trans_needs_feedback(self, &st))))
+               continue;
+            renderer_semi_transparent_set_state(self, &st);
+            if (renderer_semi_trans_batch_wants_sub_floor(self, &st))
+            {
+               renderer_set_sub_ceiling_state(self, &st);
+               renderer_prepare_primitive(self);
+               renderer_semi_transparent_set_state(self, &st);
+            }
+            renderer_prepare_primitive(self);
+            if (self->msaa > 1)
+               commandbuffer_set_multisample_state(cmd, false, false, false);
+            if (renderer_semi_trans_batch_wants_sub_floor(self, &st))
+            {
+               renderer_set_sub_floor_state(self);
+               renderer_prepare_primitive(self);
+               commandbuffer_set_depth_test(cmd, true, false);
+            }
+         }
+   }
+}
+
 /* Has the device layer make, before a frame needs them, the pipelines
  * this renderer's draws use: every way a primitive is drawn at its scale
  * and sample count, the copies inside a multisampled framebuffer, and the
  * display quad with each of its programs (a movie's is first drawn when
  * the movie starts). The state comes from the functions the draws set it
- * with. */
+ * with. Likeliest first: what samples rendered texels is asked for last. */
 static void renderer_prepare_pipelines(Renderer *self)
 {
+   const unsigned prepares = device_prepares_pipelines(self->device);
+   const bool constants    = prepares == DEVICE_PREPARES_CONSTANTS;
    CommandBuffer *cmd;
-   VkFormat depth;
-   SemiTransparentState st;
+   PrepareTarget target, quad;
    Program *quads[5];
-   unsigned i, k, mode;
+   unsigned i;
    bool live;
 
-   if (!device_prepares_pipelines())
+   if (prepares == DEVICE_PREPARES_NOTHING)
       return;
    renderer_ensure_command_buffer(self);
    cmd   = cbh_get(&self->cmd);
-   depth = device_get_default_depth_format(self->device);
    /* (the copy a draw reads rendered texels from is made when the first
     * one does, and is not what a pipeline is made for) */
    live  = self->scaled_read_live;
    self->scaled_read_live = true;
+   self->preparing        = true;
    commandbuffer_prepare_begin(cmd);
 
-   commandbuffer_prepare_target(cmd, self->scaled_fb_format, depth, self->msaa);
-   renderer_set_opaque_state(self);
-   renderer_dispatch_set_scaled_read_texture(self, false, false);
-   commandbuffer_draw(cmd, 3, 1, 0, 0);
-   for (i = 0; i < 4; i++)
+   memset(&target, 0, sizeof(target));
+   target.color           = self->scaled_fb_format;
+   target.depth           = device_get_default_depth_format(self->device);
+   target.samples         = self->msaa;
+   target.depth_transient = !self->depth_storable;
+   target.named_subpass   = true;
+   target.stride          = sizeof(BufferVertex);
+   /* (compute programs without constants are made with the program) */
+   if (constants)
    {
-      renderer_set_opaque_texture_state(self, TransMode_Opaque, (i & 1) != 0);
-      renderer_dispatch_set_scaled_read_texture(self, (i & 2) != 0, true);
-      commandbuffer_draw(cmd, 3, 1, 0, 0);
+      /* (none where the multisampled framebuffer is filled by draws) */
+      if (self->pipelines.resolve_to_scaled)
+      {
+         renderer_set_scaled_resolve_state(self);
+         commandbuffer_prepare_dispatch(cmd);
+      }
+      renderer_set_unscaled_resolve_state(self, false);
+      commandbuffer_prepare_dispatch(cmd);
+      if (self->render_state.scanout_filter == ScanoutFilter_SSAA && self->scaling != 1)
+      {
+         renderer_set_unscaled_resolve_state(self, true);
+         commandbuffer_prepare_dispatch(cmd);
+      }
+      if (self->msaa > 1)
+      {
+         renderer_set_scanout_resolve_state(self);
+         commandbuffer_prepare_dispatch(cmd);
+      }
+   }
+   {
+      const bool analog = renderer_analog_active(self);
+      const bool hdr    = psx_hdr_active && !analog;
+      const bool post   = hdr && renderer_post_active();
+      quads[0] = hdr ? self->pipelines.hdr_scaled_quad_blitter   : self->pipelines.scaled_quad_blitter;
+      quads[1] = hdr ? self->pipelines.hdr_unscaled_quad_blitter : self->pipelines.unscaled_quad_blitter;
+      quads[2] = hdr ? self->pipelines.hdr_bpp24_quad_blitter    : self->pipelines.bpp24_quad_blitter;
+      quads[3] = hdr ? self->pipelines.hdr_bpp24_yuv_quad_blitter : self->pipelines.bpp24_yuv_quad_blitter;
+      quads[4] = hdr ? self->pipelines.hdr_mipmap_resolve        : self->pipelines.mipmap_resolve;
+      memset(&quad, 0, sizeof(quad));
+      quad.color   = renderer_quad_format(self, analog, post);
+      quad.samples = 1;
+      quad.stride  = 2 * sizeof(float);
+      commandbuffer_prepare_target(cmd, &quad);
+      for (i = 0; i < 5; i++)
+      {
+         commandbuffer_set_quad_state(cmd);
+         commandbuffer_set_program(cmd, quads[i]);
+         commandbuffer_set_specialization_constant(cmd,
+               SpecConstIndex_ColorMode, RENDERER_DISPLAY_COLOR_MODE(self));
+         commandbuffer_set_specialization_constant(cmd, SpecConstIndex_HdrLinearOut, post ? 1 : 0);
+         commandbuffer_set_specialization_constant_mask(cmd,
+               (1u << SpecConstIndex_ColorMode) | (1u << SpecConstIndex_HdrLinearOut));
+         commandbuffer_set_vertex_attrib(cmd, 0, 0, VK_FORMAT_R32G32_SFLOAT, 0);
+         commandbuffer_set_primitive_topology(cmd, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP);
+         commandbuffer_prepare_draw(cmd);
+      }
    }
 
-   /* Blended. (Canonical colour takes the programs and states the mask
-    * test does; the ones asked for twice are listed once.) */
-   memset(&st, 0, sizeof(st));
-   st.scissor_index    = -1;
-   st.hd_texture_index = hd_handle_make_none();
-   renderer_set_blended_state(self);
-   for (mode = SemiTransparentMode_None; mode <= SemiTransparentMode_AddQuarter; mode++)
-      for (k = 0; k < 12; k++)
-      {
-         st.semi_transparent = (SemiTransparentMode)mode;
-         st.masked           = (k & 1) != 0;
-         st.native_color     = (k & 2) != 0;
-         st.textured         = k >= 4;
-         st.scaled_read      = k >= 8;
-         renderer_semi_transparent_set_state(self, &st);
-         if (renderer_semi_trans_batch_wants_sub_floor(self, &st))
-            renderer_emit_sub_ceiling(self, &st, 0, 1);
-         commandbuffer_draw(cmd, 3, 1, 0, 0);
-         if (self->msaa > 1)
-            commandbuffer_set_multisample_state(cmd, false, false, false);
-         if (renderer_semi_trans_batch_wants_sub_floor(self, &st))
-            renderer_emit_sub_floor(self, 0);
-      }
+   renderer_prepare_primitives(self, &target, false, false, constants);
+   if (constants)
+      renderer_prepare_primitives(self, &target, false, true, true);
+   renderer_prepare_primitives(self, &target, true, false, constants);
+   if (constants)
+      renderer_prepare_primitives(self, &target, true, true, true);
 
    if (self->pipelines.msaa_fill)
    {
@@ -14454,35 +14644,48 @@ static void renderer_prepare_pipelines(Renderer *self)
       copies[0] = self->pipelines.msaa_fill;
       copies[1] = self->pipelines.msaa_blit;
       copies[2] = self->pipelines.msaa_blit_masked;
-      commandbuffer_prepare_target(cmd, self->scaled_fb_format, VK_FORMAT_UNDEFINED, self->msaa);
+      memset(&quad, 0, sizeof(quad));
+      quad.color   = self->scaled_fb_format;
+      quad.samples = self->msaa;
+      quad.stride  = sizeof(RendererMsaaVertex);
+      commandbuffer_prepare_target(cmd, &quad);
       for (i = 0; i < 3; i++)
       {
          renderer_msaa_set_state(self, copies[i]);
-         commandbuffer_draw(cmd, 3, 1, 0, 0);
-      }
-   }
-
-   {
-      const bool analog = renderer_analog_active(self);
-      const bool hdr    = psx_hdr_active && !analog;
-      quads[0] = hdr ? self->pipelines.hdr_scaled_quad_blitter   : self->pipelines.scaled_quad_blitter;
-      quads[1] = hdr ? self->pipelines.hdr_unscaled_quad_blitter : self->pipelines.unscaled_quad_blitter;
-      quads[2] = hdr ? self->pipelines.hdr_bpp24_quad_blitter    : self->pipelines.bpp24_quad_blitter;
-      quads[3] = hdr ? self->pipelines.hdr_bpp24_yuv_quad_blitter : self->pipelines.bpp24_yuv_quad_blitter;
-      quads[4] = hdr ? self->pipelines.hdr_mipmap_resolve        : self->pipelines.mipmap_resolve;
-      commandbuffer_prepare_target(cmd,
-            renderer_quad_format(self, analog, hdr && renderer_post_active()), VK_FORMAT_UNDEFINED, 1);
-      for (i = 0; i < 5; i++)
-      {
-         commandbuffer_set_quad_state(cmd);
-         commandbuffer_set_program(cmd, quads[i]);
-         commandbuffer_set_vertex_attrib(cmd, 0, 0, VK_FORMAT_R32G32_SFLOAT, 0);
-         commandbuffer_set_primitive_topology(cmd, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP);
-         commandbuffer_draw(cmd, 4, 1, 0, 0);
+         commandbuffer_prepare_draw(cmd);
       }
    }
    commandbuffer_prepare_end(cmd);
+   self->preparing        = false;
    self->scaled_read_live = live;
+}
+
+/* What the constants of a primitive's and the display quad's pipelines
+ * come from, options all. Asked once a frame, where the options are
+ * latched: a pipeline that holds constants is another one under another
+ * policy, so all are asked for again when it changes. */
+static void renderer_prepare_policy(Renderer *self)
+{
+   uint32_t key = 1u
+      | ((uint32_t)self->primitive_filter_mode << 1)
+      | ((uint32_t)self->render_state.color_mode << 5)
+      | ((uint32_t)self->render_state.dither_mode << 7)
+      | ((uint32_t)(self->render_state.native_color != 0) << 11)
+      | ((uint32_t)(self->render_state.canonical_color != 0) << 12)
+      | ((uint32_t)(self->scaled_uv_offset != 0) << 13)
+      | ((uint32_t)(psx_hdr_active != 0) << 14)
+      | ((uint32_t)(psx_hdr_overbright_hot != 0) << 15)
+      | ((uint32_t)(psx_pgxp_color != 0) << 16)
+      | ((uint32_t)(psx_hdr_multipass != 0) << 17)
+      | ((uint32_t)(psx_hdr_active && renderer_post_active()) << 18)
+      | ((uint32_t)renderer_analog_active(self) << 19)
+      | ((uint32_t)(self->render_state.scanout_filter == ScanoutFilter_SSAA) << 20)
+      | ((uint32_t)psx_hdr_sdr_eotf << 21);
+   if (self->prepared_policy == key)
+      return;
+   self->prepared_policy = key;
+   if (device_prepares_pipelines(self->device) == DEVICE_PREPARES_CONSTANTS)
+      renderer_prepare_pipelines(self);
 }
 
 /* RHI-SHARED-END */
@@ -17719,15 +17922,6 @@ static bool fence_wait(Fence *fence)
       (void)program;
    }
    static bool device_can_blit_images(void) { return true; }
-   /* (its pipelines are listed with their render passes: device_warm_*) */
-   static bool device_prepares_pipelines(void) { return false; }
-   static void commandbuffer_prepare_begin(struct CommandBuffer *self) { (void)self; }
-   static void commandbuffer_prepare_target(struct CommandBuffer *self, VkFormat color,
-         VkFormat depth, unsigned samples)
-   {
-      (void)self; (void)color; (void)depth; (void)samples;
-   }
-   static void commandbuffer_prepare_end(struct CommandBuffer *self) { (void)self; }
    static void device_set_blit_program(Device *self, Program *program)
    {
       (void)self;
@@ -20063,6 +20257,8 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
 #define PIPELINE_LIST_KNOWN        (PIPELINE_LIST_MAX * 4u)
 #define PIPELINE_WARM_ADDED        256u
 #define PIPELINE_WARM_WORKERS      4u
+#define PIPELINE_AHEAD_MAX         1024u   /* a round's */
+#define PIPELINE_AHEAD_SLOTS       2048u   /* a power of two over that */
 #define PIPELINE_PASS_SUBPASSES    4u
    /* hash, program, render pass (2 words each), compute, subpass, the
     * state words, blend constants, spec constants, attributes (binding,
@@ -20112,7 +20308,15 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
       const RenderPass     *rp;      /* NULL for compute */
       const PipelineRecord *rec;     /* NULL: compute without spec constants */
       Hash                  hash;
+      uint32_t              ahead;   /* asked for ahead: in which round */
    } PipelineWarmJob;
+
+   /* One asked for ahead comes with its record. */
+   typedef struct PipelineAheadJob
+   {
+      PipelineWarmJob       job;
+      PipelineRecord        rec;
+   } PipelineAheadJob;
 
    typedef struct PipelineWarmResult
    {
@@ -20120,16 +20324,27 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
       Hash       hash;
       VkPipeline pipeline;
       uint32_t   plain;   /* a compute pipeline without spec constants */
+      uint32_t   ahead;
    } PipelineWarmResult;
 
    /* One warm-up thread, with a queue from the render thread and one back */
    struct PipelineWarmWorker
    {
       struct PipelineWarm   *warm;
+      unsigned               index;
       sthread_t             *thread;
       retro_waitable_spsc_t  jobs;     /* render thread -> this thread */
+      retro_spsc_t           ahead;    /* likewise, for when jobs is empty */
       retro_spsc_t           results;  /* this thread -> render thread */
    };
+
+   /* One asked for ahead: its key, and the pipeline from when it was made
+    * until a draw takes it. */
+   typedef struct PipelineAheadSlot
+   {
+      Hash       hash;       /* 0: a free slot */
+      VkPipeline pipeline;
+   } PipelineAheadSlot;
 
    struct PipelineWarm
    {
@@ -20165,6 +20380,23 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
       unsigned               submitted;
       retro_atomic_int_t     finished;
       retro_eventcount_t     done;
+      /* What no list has but the renderer can draw with, asked for as it
+       * takes up its options (renderer_prepare_pipelines) and built when
+       * a thread has nothing listed to build. Nothing waits for these: a
+       * draw that comes sooner builds its own, as without them. The table
+       * is apart from the programs' so that one goes on the list when it
+       * is first drawn with, and only then. Asking again, after an option
+       * changed, starts a new round: what the last one still had to build
+       * is left, and what nothing drew with is dropped. Render thread
+       * only but for the round, which the threads read. */
+      PipelineAheadSlot     *ahead_slots;
+      PipelineAheadJob      *ahead_jobs;     /* this round's, until its end */
+      unsigned               ahead_count;
+      unsigned               ahead_workers;  /* the first so many build them */
+      retro_atomic_int_t     ahead_round;    /* from 1 */
+      const RenderPass      *prepare_pass;
+      PrepareTarget          prepare_target;
+      CommandBuffer          prepare_saved;
    };
 
    static uint32_t *pipeline_words_put64(uint32_t *w, uint64_t v)
@@ -20447,8 +20679,16 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
       res->program  = job->program;
       res->hash     = job->hash;
       res->plain    = job->rec ? 0 : 1;
+      res->ahead    = job->ahead;
       res->pipeline = job->rp ? pipeline_build_graphics(&d)
                               : pipeline_build_compute(&d);
+   }
+
+   static bool pipeline_warm_has_job(struct PipelineWarmWorker *wk)
+   {
+      return retro_spsc_read_avail(&wk->jobs.queue) >= sizeof(PipelineWarmJob)
+         || (wk->index < wk->warm->ahead_workers
+               && retro_spsc_read_avail(&wk->ahead) >= sizeof(PipelineAheadJob));
    }
 
    static void pipeline_warm_thread(void *data)
@@ -20456,6 +20696,7 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
       struct PipelineWarmWorker *wk = (struct PipelineWarmWorker *)data;
       struct PipelineWarm       *w  = wk->warm;
       PipelineWarmJob            job;
+      PipelineAheadJob           ahead;
       PipelineWarmResult         res;
 
       for (;;)
@@ -20463,7 +20704,7 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
          /* Parked until a job is written or the queue is cancelled,
           * both of which notify the readable eventcount: no bound, no
           * clock read. */
-         while (retro_spsc_read_avail(&wk->jobs.queue) < sizeof(job))
+         while (!pipeline_warm_has_job(wk))
          {
             const int key = retro_eventcount_prepare_wait(&wk->jobs.readable);
             if (retro_waitable_spsc_cancelled(&wk->jobs))
@@ -20471,14 +20712,23 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
                retro_eventcount_cancel_wait(&wk->jobs.readable);
                return;
             }
-            if (retro_spsc_read_avail(&wk->jobs.queue) >= sizeof(job))
+            if (pipeline_warm_has_job(wk))
                retro_eventcount_cancel_wait(&wk->jobs.readable);
             else
                retro_eventcount_commit_wait(&wk->jobs.readable, key);
          }
          if (retro_waitable_spsc_cancelled(&wk->jobs))
             return;
-         retro_waitable_spsc_read_quiet(&wk->jobs, &job, sizeof(job));
+         if (retro_spsc_read_avail(&wk->jobs.queue) >= sizeof(job))
+            retro_waitable_spsc_read_quiet(&wk->jobs, &job, sizeof(job));
+         else
+         {
+            retro_spsc_read(&wk->ahead, &ahead, sizeof(ahead));
+            job     = ahead.job;
+            job.rec = &ahead.rec;
+            if (job.ahead != (uint32_t)retro_atomic_load_acquire_int(&w->ahead_round))
+               continue;   /* (of a round that is over) */
+         }
          pipeline_warm_build(w, &job, &res);
          /* Room for every job was made at the start; a full queue only
           * loses this one, which the render thread then builds. */
@@ -20486,6 +20736,8 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
                && (retro_spsc_write_avail(&wk->results) < sizeof(res)
                || retro_spsc_write(&wk->results, &res, sizeof(res)) != sizeof(res)))
             vkDestroyPipeline(device_get_device(w->device), res.pipeline, NULL);
+         if (job.ahead)
+            continue;   /* (nobody waits for it) */
          retro_atomic_fetch_add_int(&w->finished, 1);
          retro_eventcount_notify(&w->done);
       }
@@ -20541,8 +20793,9 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
              || !pipeline_record_key(r, job.program, &key) || key != r->hash
              || program_get_pipeline(job.program, r->hash) != VK_NULL_HANDLE)
             continue;
-         job.rec  = r;
-         job.hash = r->hash;
+         job.rec   = r;
+         job.hash  = r->hash;
+         job.ahead = 0;
          pipeline_warm_submit(w, &job);
       }
    }
@@ -20582,6 +20835,7 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
          job.program = program;
          job.rp      = NULL;
          job.rec     = NULL;
+         job.ahead   = 0;
          job.hash    = hasher_get(&h);
          if (pipeline_warm_known(w, job.hash))
             return; /* listed: released above */
@@ -20667,54 +20921,64 @@ release:
       return device_create_image(self, &info, NULL);
    }
 
+   /* The compatible render pass a record of one describes, made of
+    * stand-ins for its attachments. A pass that comes out under another
+    * key than the record's is someone else's, and harmless: it is only
+    * ever found by its own. */
+   static const RenderPass *pipeline_pass_make(Device *self, const PipelinePass *p)
+   {
+      const RenderPass *rp = NULL;
+      ImageHandle       images[VULKAN_NUM_ATTACHMENTS + 1];
+      RenderPassInfo    info;
+      bool              ok = true;
+      unsigned          j;
+
+      memset(images, 0, sizeof(images));
+      render_pass_info_defaults(&info);
+      for (j = 0; ok && j < p->num_color; j++)
+      {
+         images[j] = pipeline_pass_stand_in(self, (VkFormat)p->formats[j],
+               p->samples[j], (p->lazy >> j) & 1);
+         if ((ok = ih_is_valid(&images[j])))
+            info.color_attachments[j] = image_get_view(ih_get(&images[j]));
+      }
+      if (ok && p->depth_format != VK_FORMAT_UNDEFINED)
+      {
+         images[VULKAN_NUM_ATTACHMENTS] = pipeline_pass_stand_in(self,
+               (VkFormat)p->depth_format, p->samples[VULKAN_NUM_ATTACHMENTS],
+               (p->lazy >> p->num_color) & 1);
+         if ((ok = ih_is_valid(&images[VULKAN_NUM_ATTACHMENTS])))
+            info.depth_stencil = image_get_view(ih_get(&images[VULKAN_NUM_ATTACHMENTS]));
+      }
+      if (ok)
+      {
+         info.num_color_attachments = p->num_color;
+         info.op_flags              = p->op_flags;
+         info.num_subpasses         = p->num_subpasses;
+         info.subpasses             = p->num_subpasses ? p->subpasses : NULL;
+         rp = device_request_render_pass(self, &info, true);
+      }
+      for (j = 0; j < VULKAN_NUM_ATTACHMENTS + 1; j++)
+         ih_reset(&images[j]);
+      return rp;
+   }
+
    /* Makes the listed compatible render passes again. Render thread, once
     * the device can make images; before any program exists. */
    static void device_warm_make_passes(Device *self)
    {
       struct PipelineWarm *w = self->warm;
-      unsigned             i, j;
+      unsigned             i;
 
       if (!w)
          return;
       for (i = 0; i < w->num_passes; i++)
-      {
-         const PipelinePass *p = &w->passes[i];
-         ImageHandle    images[VULKAN_NUM_ATTACHMENTS + 1];
-         RenderPassInfo info;
-         bool           ok = true;
-
-         if (render_pass_map_find(&self->render_passes, p->key))
-            continue;
-         memset(images, 0, sizeof(images));
-         render_pass_info_defaults(&info);
-         for (j = 0; ok && j < p->num_color; j++)
+         if (!render_pass_map_find(&self->render_passes, w->passes[i].key))
          {
-            images[j] = pipeline_pass_stand_in(self, (VkFormat)p->formats[j],
-                  p->samples[j], (p->lazy >> j) & 1);
-            if ((ok = ih_is_valid(&images[j])))
-               info.color_attachments[j] = image_get_view(ih_get(&images[j]));
+            /* (making one may move the table) */
+            const PipelinePass p = w->passes[i];
+            pipeline_pass_make(self, &p);
          }
-         if (ok && p->depth_format != VK_FORMAT_UNDEFINED)
-         {
-            images[VULKAN_NUM_ATTACHMENTS] = pipeline_pass_stand_in(self,
-                  (VkFormat)p->depth_format, p->samples[VULKAN_NUM_ATTACHMENTS],
-                  (p->lazy >> p->num_color) & 1);
-            if ((ok = ih_is_valid(&images[VULKAN_NUM_ATTACHMENTS])))
-               info.depth_stencil = image_get_view(ih_get(&images[VULKAN_NUM_ATTACHMENTS]));
-         }
-         if (ok)
-         {
-            info.num_color_attachments = p->num_color;
-            info.op_flags              = p->op_flags;
-            info.num_subpasses         = p->num_subpasses;
-            info.subpasses             = p->num_subpasses ? p->subpasses : NULL;
-            /* (a pass that came out under another key is someone else's,
-             * and harmless: it is only ever found by its own) */
-            device_request_render_pass(self, &info, true);
-         }
-         for (j = 0; j < VULKAN_NUM_ATTACHMENTS + 1; j++)
-            ih_reset(&images[j]);
-      }
    }
 
    static void device_warm_record_plain(Device *self, Program *program, Hash hash)
@@ -20727,6 +20991,16 @@ release:
       d.static_state = &no_state;
       d.potential    = &no_potential;
       device_warm_record(self, &d, hash, true);
+   }
+
+   /* The slot of a key: the one that has it, or the free one it goes in.
+    * (The table is never more than half full.) */
+   static PipelineAheadSlot *pipeline_ahead_slot(struct PipelineWarm *w, Hash hash)
+   {
+      uint32_t i = (uint32_t)(hash ^ (hash >> 32)) & (PIPELINE_AHEAD_SLOTS - 1u);
+      while (w->ahead_slots[i].hash && w->ahead_slots[i].hash != hash)
+         i = (i + 1u) & (PIPELINE_AHEAD_SLOTS - 1u);
+      return &w->ahead_slots[i];
    }
 
    /* The pipelines the thread has handed back, into their programs' tables
@@ -20744,6 +21018,17 @@ release:
       while (retro_spsc_read_avail(&w->workers[i].results) >= sizeof(res))
       {
          retro_spsc_read(&w->workers[i].results, &res, sizeof(res));
+         if (res.ahead)
+         {
+            /* (dropped when its round is over, or a draw came sooner and
+             * built it) */
+            if (res.ahead != (uint32_t)retro_atomic_load_acquire_int(&w->ahead_round)
+                  || program_get_pipeline(res.program, res.hash) != VK_NULL_HANDLE)
+               vkDestroyPipeline(self->device, res.pipeline, NULL);
+            else
+               pipeline_ahead_slot(w, res.hash)->pipeline = res.pipeline;
+            continue;
+         }
          program_add_pipeline(res.program, res.hash, res.pipeline);
          /* (a listed one is on the list; one that was not, built because
           * its program was made, goes on it here, as the render thread
@@ -20791,10 +21076,20 @@ release:
          VkPipeline *out)
    {
       VkPipeline pipeline;
-      if (!self->warm || !pipeline_warm_drain(self))
+      if (!self->warm)
          return 0;
+      pipeline_warm_drain(self);
       if ((pipeline = program_get_pipeline(program, hash)) == VK_NULL_HANDLE)
-         return 0;
+      {
+         PipelineAheadSlot *slot;
+         if (!self->warm->ahead_slots)
+            return 0;
+         slot = pipeline_ahead_slot(self->warm, hash);
+         if (slot->hash != hash || slot->pipeline == VK_NULL_HANDLE)
+            return 0;
+         pipeline       = program_add_pipeline(program, hash, slot->pipeline);
+         slot->pipeline = VK_NULL_HANDLE;
+      }
       *out = pipeline;
       return 1;
    }
@@ -20837,6 +21132,158 @@ release:
          }
       }
       w->dirty = true;
+   }
+
+   /* Empties the table. Nothing has been drawn with what is in it. */
+   static void pipeline_ahead_drop(Device *self)
+   {
+      struct PipelineWarm *w = self->warm;
+      unsigned             i;
+      if (w->ahead_slots)
+      {
+         for (i = 0; i < PIPELINE_AHEAD_SLOTS; i++)
+            if (w->ahead_slots[i].pipeline != VK_NULL_HANDLE)
+               vkDestroyPipeline(self->device, w->ahead_slots[i].pipeline, NULL);
+         memset(w->ahead_slots, 0, PIPELINE_AHEAD_SLOTS * sizeof(*w->ahead_slots));
+      }
+      w->ahead_count = 0;
+   }
+
+   static unsigned device_prepares_pipelines(Device *self)
+   {
+      return self->warm ? DEVICE_PREPARES_CONSTANTS : DEVICE_PREPARES_NOTHING;
+   }
+
+   /* The state and bindings set until the end are nobody's: the command
+    * buffer comes back as it was, with nothing recorded. */
+   static void commandbuffer_prepare_begin(struct CommandBuffer *self)
+   {
+      struct PipelineWarm *w = self->device->warm;
+      if (!w->ahead_slots)
+         w->ahead_slots = (PipelineAheadSlot *)calloc(PIPELINE_AHEAD_SLOTS, sizeof(*w->ahead_slots));
+      w->ahead_jobs = (PipelineAheadJob *)malloc(PIPELINE_AHEAD_MAX * sizeof(*w->ahead_jobs));
+      retro_atomic_fetch_add_int(&w->ahead_round, 1);
+      pipeline_warm_drain(self->device);
+      pipeline_ahead_drop(self->device);
+      w->prepare_pass  = NULL;
+      w->prepare_saved = *self;
+      memset(&w->prepare_target, 0, sizeof(w->prepare_target));
+      memset(self->vbo.input_rates, 0, sizeof(self->vbo.input_rates));
+      self->framebuffer = (const Framebuffer *)(uintptr_t)1;   /* (to be drawn in, not read) */
+   }
+
+   static void commandbuffer_prepare_target(struct CommandBuffer *self,
+         const PrepareTarget *target)
+   {
+      struct PipelineWarm *w = self->device->warm;
+      self->current_subpass  = target->subpass;
+      self->vbo.strides[0]   = target->stride;
+      if (       !w->prepare_pass
+            ||   w->prepare_target.color != target->color
+            ||   w->prepare_target.depth != target->depth
+            ||   w->prepare_target.samples != target->samples
+            ||   w->prepare_target.depth_transient != target->depth_transient
+            ||   w->prepare_target.named_subpass != target->named_subpass
+            ||   w->prepare_target.feedback != target->feedback)
+      {
+         PipelinePass p;
+         unsigned     i;
+         memset(&p, 0, sizeof(p));
+         p.num_color    = 1;
+         p.formats[0]   = (uint32_t)target->color;
+         p.samples[0]   = target->samples;
+         p.depth_format = (uint32_t)target->depth;
+         p.samples[VULKAN_NUM_ATTACHMENTS] = target->samples;
+         p.lazy         = target->depth != VK_FORMAT_UNDEFINED && target->depth_transient ? 2 : 0;
+         p.num_subpasses = !target->named_subpass ? 0 : target->feedback ? 2 : 1;
+         for (i = 0; i < p.num_subpasses; i++)
+         {
+            render_pass_info_subpass_defaults(&p.subpasses[i]);
+            p.subpasses[i].num_color_attachments = 1;
+         }
+         if (target->feedback)
+            p.subpasses[1].num_input_attachments = 1;
+         w->prepare_pass   = pipeline_pass_make(self->device, &p);
+         w->prepare_target = *target;
+      }
+   }
+
+   static void pipeline_ahead_list(struct CommandBuffer *self, const RenderPass *rp)
+   {
+      struct PipelineWarm *w = self->device->warm;
+      PipelineAheadSlot   *slot;
+      PipelineAheadJob    *a;
+      PipelineRecord      *r;
+      PipelineDesc         d;
+      Hash                 hash;
+      unsigned             i;
+
+      if (!w->ahead_jobs || !w->ahead_slots || w->ahead_count >= PIPELINE_AHEAD_MAX)
+         return;
+      commandbuffer_pipeline_desc(self, &d);
+      a = &w->ahead_jobs[w->ahead_count];
+      r = &a->rec;
+      memset(r, 0, sizeof(*r));
+      r->program      = d.program->intrusive_node.key;
+      r->render_pass  = rp ? rp->intrusive_node.key : 0;
+      r->compute      = rp ? 0 : 1;
+      r->subpass      = rp ? d.subpass : 0;
+      r->static_state = *d.static_state;
+      r->potential    = *d.potential;
+      memcpy(r->attribs, d.attribs, sizeof(r->attribs));
+      for (i = 0; i < VULKAN_NUM_VERTEX_BUFFERS; i++)
+      {
+         r->strides[i]     = (uint32_t)d.strides[i];
+         r->input_rates[i] = (uint32_t)d.input_rates[i];
+      }
+      if (!pipeline_record_key(r, d.program, &hash) || !hash)
+         return;
+      r->hash = hash;
+      /* (on the list, so made or being made; drawn with; or asked for) */
+      if (pipeline_warm_known(w, hash) || program_get_pipeline(d.program, hash) != VK_NULL_HANDLE)
+         return;
+      slot = pipeline_ahead_slot(w, hash);
+      if (slot->hash == hash)
+         return;
+      slot->hash = hash;
+      a->job.program = d.program;
+      a->job.rp      = rp;
+      a->job.rec     = NULL;   /* (the copy the thread reads) */
+      a->job.hash    = hash;
+      a->job.ahead   = (uint32_t)retro_atomic_load_acquire_int(&w->ahead_round);
+      w->ahead_count++;
+   }
+
+   static void commandbuffer_prepare_draw(struct CommandBuffer *self)
+   {
+      if (self->device->warm->prepare_pass)
+         pipeline_ahead_list(self, self->device->warm->prepare_pass);
+   }
+
+   static void commandbuffer_prepare_dispatch(struct CommandBuffer *self)
+   {
+      pipeline_ahead_list(self, NULL);
+   }
+
+   static void commandbuffer_prepare_end(struct CommandBuffer *self)
+   {
+      struct PipelineWarm *w       = self->device->warm;
+      const unsigned       workers = min_(w->ahead_workers, w->num_workers);
+      unsigned             i;
+
+      *self = w->prepare_saved;
+      /* (one that finds no room behind the last round's is built at its
+       * draw) */
+      for (i = 0; i < w->ahead_count; i++)
+      {
+         struct PipelineWarmWorker *wk = &w->workers[i % workers];
+         if (retro_spsc_write_avail(&wk->ahead) >= sizeof(w->ahead_jobs[i]))
+            retro_spsc_write(&wk->ahead, &w->ahead_jobs[i], sizeof(w->ahead_jobs[i]));
+      }
+      for (i = 0; w->ahead_count && i < workers; i++)
+         retro_eventcount_notify(&w->workers[i].jobs.readable);
+      free(w->ahead_jobs);
+      w->ahead_jobs = NULL;
    }
 
    static char *device_pipeline_list_path(const Device *self, bool create)
@@ -21037,6 +21484,7 @@ release:
       if (!retro_eventcount_init(&w->done))
          goto fail_done;
       retro_atomic_int_init(&w->finished, 0);
+      retro_atomic_int_init(&w->ahead_round, 0);
       {
          /* A worker per core, at most PIPELINE_WARM_WORKERS: they build
           * while the renderer's start waits for them, and idle in play */
@@ -21045,20 +21493,36 @@ release:
             want = 1;
          if (want > PIPELINE_WARM_WORKERS)
             want = PIPELINE_WARM_WORKERS;
+         /* (what is asked for ahead is built in play: by as many as leave
+          * two cores to it, at least one) */
+         w->ahead_workers = cpu_features_get_core_amount();
+         w->ahead_workers = w->ahead_workers > 3 ? w->ahead_workers - 2 : 1;
+         if (w->ahead_workers > want)
+            w->ahead_workers = want;
          while (w->num_workers < want)
          {
             struct PipelineWarmWorker *wk = &w->workers[w->num_workers];
-            wk->warm = w;
+            wk->warm  = w;
+            wk->index = w->num_workers;
             if (!retro_waitable_spsc_init(&wk->jobs, room * sizeof(PipelineWarmJob)))
                break;
-            if (!retro_spsc_init(&wk->results, room * sizeof(PipelineWarmResult)))
+            if (!retro_spsc_init(&wk->ahead,
+                     (wk->index < w->ahead_workers ? PIPELINE_AHEAD_MAX : 1u) * sizeof(PipelineAheadJob)))
             {
+               retro_waitable_spsc_free(&wk->jobs);
+               break;
+            }
+            if (!retro_spsc_init(&wk->results,
+                     (room + PIPELINE_AHEAD_MAX) * sizeof(PipelineWarmResult)))
+            {
+               retro_spsc_free(&wk->ahead);
                retro_waitable_spsc_free(&wk->jobs);
                break;
             }
             if (!(wk->thread = sthread_create(pipeline_warm_thread, wk)))
             {
                retro_spsc_free(&wk->results);
+               retro_spsc_free(&wk->ahead);
                retro_waitable_spsc_free(&wk->jobs);
                break;
             }
@@ -21110,6 +21574,7 @@ fail_done:
             vkDestroyPipeline(self->device, res.pipeline, NULL);
          }
       }
+      pipeline_ahead_drop(self);
    }
 
    static void device_warm_free(Device *self)
@@ -21122,8 +21587,10 @@ fail_done:
       for (i = 0; i < w->num_workers; i++)
       {
          retro_spsc_free(&w->workers[i].results);
+         retro_spsc_free(&w->workers[i].ahead);
          retro_waitable_spsc_free(&w->workers[i].jobs);
       }
+      free(w->ahead_slots);
       retro_eventcount_free(&w->done);
       free(w->loaded);
       free(w->released);
@@ -21144,6 +21611,13 @@ fail_done:
          Hash hash, bool compute) { }
    static void device_warm_settle(Device *self) { }
    static bool device_warm_idle(Device *self) { return true; }
+   static unsigned device_prepares_pipelines(Device *self) { return DEVICE_PREPARES_NOTHING; }
+   static void commandbuffer_prepare_begin(struct CommandBuffer *self) { }
+   static void commandbuffer_prepare_target(struct CommandBuffer *self,
+         const PrepareTarget *target) { }
+   static void commandbuffer_prepare_draw(struct CommandBuffer *self) { }
+   static void commandbuffer_prepare_dispatch(struct CommandBuffer *self) { }
+   static void commandbuffer_prepare_end(struct CommandBuffer *self) { }
 #endif
 
    static void device_init(Device *self)
@@ -25095,9 +25569,11 @@ static void vk_context_reset(void)
    if (rhi_defer_count(&defer) > 0)
       rhi_defer_drain(&defer, vk_defer_dispatch, NULL);
 
-   /* The listed pipelines, and those this renderer draws with, before the
-    * first frame needs them */
-   renderer_prepare_pipelines(renderer);
+   /* The listed pipelines, before the first frame needs them, and the
+    * ones this renderer draws with where they do not hang on the options
+    * the first frame latches (renderer_prepare_policy) */
+   if (device_prepares_pipelines(device) == DEVICE_PREPARES_STATES)
+      renderer_prepare_pipelines(renderer);
    device_warm_settle(device);
    renderer_flush(renderer);
 }
@@ -26016,7 +26492,8 @@ static Renderer *rhi_vulkan_build_renderer(unsigned target_scale, unsigned targe
       ImageHandle scanout;
       candidate->analog_phase = renderer->analog_phase;
       renderer_update_scanout_options(candidate, upscaler_on);
-      renderer_prepare_pipelines(candidate);
+      if (device_prepares_pipelines(device) == DEVICE_PREPARES_STATES)
+         renderer_prepare_pipelines(candidate);
 
       /* Check the first output for the actual display mode as well as
        * retained VRAM. They can have different extents and formats. */
@@ -26274,6 +26751,7 @@ void rhi_vulkan_prepare_frame(void)
    renderer->render_state.native_color = native_color;
    renderer->render_state.dither_mode = pattern;
    renderer->render_state.canonical_color = canonical_color;
+   renderer_prepare_policy(renderer);
 }
 
 static ScanoutMode get_scanout_mode(bool bpp24)
