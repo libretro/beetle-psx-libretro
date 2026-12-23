@@ -249,6 +249,13 @@ static struct
       /* Inputs and outputs left bound, a bit per register, to unbind. */
       uint32_t d3d_srvs[3];              /* by rhi_d3d_stage */
       uint32_t d3d_uavs;
+      /* What each register holds, so that a draw sets those it changes:
+       * most are of the views and buffers of the one before. (The context
+       * keeps what is bound alive: a pointer is not another object's
+       * meanwhile.) */
+      ID3D11ShaderResourceView *d3d_srv_set[3][D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT / 4];
+      ID3D11SamplerState *d3d_sampler_set[3][D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT];
+      ID3D11Buffer *d3d_cb_set[3][RHI_D3D11_CB_SLOTS];
       /* Host memory this list reads, to copy to the GPU at its submit,
        * and storage buffers it writes for the CPU. */
       struct
@@ -2269,9 +2276,14 @@ static void rhi_d3d11_shadow_copy(CommandBuffer *cb, const ImageView *view)
          0, box.left, box.top, 0, img->d3d_resource, view->info.base_level, &box);
 }
 
-static void rhi_d3d11_set_srv(ID3D11DeviceContext *ctx, unsigned stage, unsigned slot,
+static void rhi_d3d11_set_srv(CommandBuffer *cb, unsigned stage, unsigned slot,
       ID3D11ShaderResourceView *srv)
 {
+   ID3D11DeviceContext *ctx = RHI_D3D11_CTX(cb);
+   ID3D11ShaderResourceView **set = &RHI_D3D11_CS(cb)->d3d_srv_set[stage][slot];
+   if (*set == srv)
+      return;
+   *set = srv;
    if (stage == RHI_D3D_STAGE_VS)
       ID3D11DeviceContext_VSSetShaderResources(ctx, slot, 1, &srv);
    else if (stage == RHI_D3D_STAGE_PS)
@@ -2280,9 +2292,14 @@ static void rhi_d3d11_set_srv(ID3D11DeviceContext *ctx, unsigned stage, unsigned
       ID3D11DeviceContext_CSSetShaderResources(ctx, slot, 1, &srv);
 }
 
-static void rhi_d3d11_set_sampler(ID3D11DeviceContext *ctx, unsigned stage, unsigned slot,
+static void rhi_d3d11_set_sampler(CommandBuffer *cb, unsigned stage, unsigned slot,
       ID3D11SamplerState *s)
 {
+   ID3D11DeviceContext *ctx = RHI_D3D11_CTX(cb);
+   ID3D11SamplerState **set = &RHI_D3D11_CS(cb)->d3d_sampler_set[stage][slot];
+   if (*set == s)
+      return;
+   *set = s;
    if (stage == RHI_D3D_STAGE_VS)
       ID3D11DeviceContext_VSSetSamplers(ctx, slot, 1, &s);
    else if (stage == RHI_D3D_STAGE_PS)
@@ -2291,9 +2308,14 @@ static void rhi_d3d11_set_sampler(ID3D11DeviceContext *ctx, unsigned stage, unsi
       ID3D11DeviceContext_CSSetSamplers(ctx, slot, 1, &s);
 }
 
-static void rhi_d3d11_set_cb(ID3D11DeviceContext *ctx, unsigned stage, unsigned slot,
+static void rhi_d3d11_set_cb(CommandBuffer *cb, unsigned stage, unsigned slot,
       ID3D11Buffer *b)
 {
+   ID3D11DeviceContext *ctx = RHI_D3D11_CTX(cb);
+   ID3D11Buffer **set = &RHI_D3D11_CS(cb)->d3d_cb_set[stage][slot];
+   if (*set == b)
+      return;
+   *set = b;
    if (stage == RHI_D3D_STAGE_VS)
       ID3D11DeviceContext_VSSetConstantBuffers(ctx, slot, 1, &b);
    else if (stage == RHI_D3D_STAGE_PS)
@@ -2380,7 +2402,7 @@ static void rhi_d3d11_bind_tables(CommandBuffer *cb, int compute)
          if (b->kind == RHI_D3D_BIND_CB || b->kind == RHI_D3D_BIND_PUSH || b->kind == RHI_D3D_BIND_SPEC)
          {
             if (b->slot < RHI_D3D11_CB_SLOTS)
-               rhi_d3d11_set_cb(ctx, stage, b->slot, RHI_D3D11_SLOT(cb)->d3d_cb[b->slot]);
+               rhi_d3d11_set_cb(cb, stage, b->slot, RHI_D3D11_SLOT(cb)->d3d_cb[b->slot]);
             continue;
          }
          if (b->set != 0)
@@ -2392,7 +2414,7 @@ static void rhi_d3d11_bind_tables(CommandBuffer *cb, int compute)
             unsigned stock = (unsigned)(uintptr_t)rb->image.fp.sampler;
             if (kind != 1 || !stock || stock > StockSampler_Count)
                stock = 1;
-            rhi_d3d11_set_sampler(ctx, stage, b->slot, rhi_d3d11.d3d_samplers[stock - 1]);
+            rhi_d3d11_set_sampler(cb, stage, b->slot, rhi_d3d11.d3d_samplers[stock - 1]);
          }
          else if (b->kind == RHI_D3D_BIND_TEX || b->kind == RHI_D3D_BIND_SUBPASS)
          {
@@ -2421,7 +2443,7 @@ static void rhi_d3d11_bind_tables(CommandBuffer *cb, int compute)
                      RHI_D3D11_CS(cb)->d3d_self_view = view;
                   }
             }
-            rhi_d3d11_set_srv(ctx, stage, b->slot, srv);
+            rhi_d3d11_set_srv(cb, stage, b->slot, srv);
             RHI_D3D11_CS(cb)->d3d_srvs[stage] |= 1u << b->slot;
          }
          else if (b->kind == RHI_D3D_BIND_UAV && stage == RHI_D3D_STAGE_CS)
@@ -2462,7 +2484,7 @@ static void rhi_d3d11_unbind(CommandBuffer *cb, int compute)
       uint32_t m = RHI_D3D11_CS(cb)->d3d_srvs[stage];
       for (i = 0; m; i++, m >>= 1)
          if (m & 1)
-            rhi_d3d11_set_srv(ctx, stage, i, NULL);
+            rhi_d3d11_set_srv(cb, stage, i, NULL);
       RHI_D3D11_CS(cb)->d3d_srvs[stage] = 0;
    }
    if (compute)

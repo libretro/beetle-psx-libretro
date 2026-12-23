@@ -340,6 +340,10 @@ API does:
   the tables only when the state, the attributes, the program or the
   pass changed since the last one; the D3D12 layer does the same with
   its pipeline table.
+- **Registers are set when they change.** The layer remembers what each
+  holds, and most draws are of the views and buffers of the one before.
+  An output is never bound while one of its views is an input
+  (`rhi_d3d11_unbind`), which the runtime would undo behind its back.
 - **Registers.** Each binding's register is in `rhi_d3d_shader_infos`.
   The constant buffers a list has are made when the device opens, each as
   large as the largest block any shader declares at its register.
