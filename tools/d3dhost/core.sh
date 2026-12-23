@@ -37,7 +37,7 @@ set -e
 cd "$(dirname "$0")/../.."
 CACHE="${D3DHOST_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/beetle-psx-d3dhost}"
 # (a wrapper from before Direct3D 9 was run does not load DXVK's)
-{ [ -x "$CACHE/wine.sh" ] && grep -q D3D9HOST_PLAIN_STATES "$CACHE/wine.sh"; } || sh tools/d3dhost/run.sh
+{ [ -x "$CACHE/wine.sh" ] && grep -q D3DHOST_NO_SWITCH "$CACHE/wine.sh"; } || sh tools/d3dhost/run.sh
 CORE="${1:-./mednafen_psx_hw_libretro.so}"
 case "$CORE" in /*) ;; *) CORE="$PWD/$CORE" ;; esac
 [ -f "$CORE" ] || { echo "no Linux core at $CORE (make HAVE_HW=1)"; exit 1; }
@@ -863,6 +863,33 @@ two lane9gl d3d9-transfer-as-opengl-2x "${P}_internal_resolution=2x" transfer "1
 # PGXP's vertices between pixels: what differs is along the edge of a
 # triangle textured from the frame being drawn, whose pixels are 1x there.
 two lane9gl d3d9-pgxp-as-opengl-2x "${P}_internal_resolution=2x;${P}_pgxp_mode=memory only;${P}_pgxp_texture=enabled" pgxp "16 400"
+two_end
+# "Hardware (Auto)" is the renderer of the frontend's own driver, whether
+# it says which that is or only refuses the others. (shapes at 2x: the
+# software renderer, which it would fall back to, draws another picture.)
+lane_auto()
+{
+   # $1 host, $2 its option
+   d="$T/auto_$1"
+   mkdir -p "$d"
+   for run in forced auto unsaid; do
+      vars="${P}_renderer=hardware;${P}_internal_resolution=2x"
+      [ "$run" = forced ] && vars="${P}_renderer=$2;${P}_internal_resolution=2x"
+      (cd "$T" && [ "$run" != unsaid ] || { D3DHOST_NO_SWITCH=1; export D3DHOST_NO_SWITCH; }
+         cd "$T" && D3D12HOST_VARS="$vars" D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR="auto_$1" \
+         timeout 600 "$CACHE/wine.sh" "./$1host.exe" mednafen_psx_hw_libretro.dll shapes.exe 8 "auto_$1/$run" > "$d/$run.log" 2>&1) ||
+         { grep -v "not in the menu" "$d/$run.log" | tail -4; echo "auto-$1: the host failed ($run)"; fail=1; return; }
+      cmp -s "$d/forced/frame_0008.ppm" "$d/$run/frame_0008.ppm" ||
+         { echo "auto-$1: Hardware (Auto) is not $2's picture ($run)"; fail=1; return; }
+   done
+   if "$T/ppm_scaled" "$T/sw9_shapes/frame_0040.ppm" "$d/auto/frame_0008.ppm" 2 expand 9 200 > /dev/null; then
+      echo "auto-$1: the picture is the software renderer's"; fail=1; return
+   fi
+   echo "auto-$1: Hardware (Auto) is $2"
+}
+two lane_auto d3d12 hardware_d3d12
+two lane_auto d3d11 hardware_d3d11
+two lane_auto d3d9 hardware_d3d9
 two_end
 # (and at 2x they are not the software rasterizer's pixels made larger,
 # which they would be had the device not drawn them)

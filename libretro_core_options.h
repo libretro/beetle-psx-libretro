@@ -351,7 +351,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       BEETLE_OPT(renderer),
       "Renderer",
       NULL,
-      "The software renderer is the most accurate but has steep performance requirements when running at increased internal GPU resolutions. The hardware renderers, while less accurate, improve performance over the software renderer at increased internal resolutions and enable various graphical enhancements. 'Hardware (Auto)' automatically selects the Vulkan or OpenGL renderer, depending upon the current libretro frontend video driver. If the provided video driver is not Vulkan or OpenGL 3.3-compatible, then the core will fall back to the software renderer. Restart required.",
+      "The software renderer is the most accurate but has steep performance requirements when running at increased internal GPU resolutions. The hardware renderers, while less accurate, improve performance over the software renderer at increased internal resolutions and enable various graphical enhancements. 'Hardware (Auto)' automatically selects the renderer of the current libretro frontend video driver: Vulkan, OpenGL, or on Windows Direct3D. If the provided video driver is none of these, or is not OpenGL 3.3-compatible, then the core will fall back to the software renderer. Restart required.",
       NULL,
       "video",
       {

@@ -4,8 +4,9 @@ Status: the core runs on D3D12. `rhi/rhi_lib_d3d12.c` is the D3D12
 device layer plus the Vulkan renderer's own glue, included a second time
 with the frontend's D3D12 interface behind it; the mingw Windows build
 has it (`HAVE_D3D12`), and the Renderer option offers "Hardware
-(Direct3D 12)". It is chosen only by that option: "Hardware (Auto)" does
-not pick it, until it has run on Windows.
+(Direct3D 12)". "Hardware (Auto)" picks it when
+the frontend's own video driver is Direct3D 12's, and the renderers below
+with theirs.
 
 What has been checked, all under wine on vkd3d-proton over lavapipe
 (`tools/d3dhost/core.sh`): test content at 1x, 2x and 4x, every
@@ -238,8 +239,7 @@ device layer binds a copy of the attachment there
 ## D3D11: `rhi/rhi_lib_d3d11.c`
 
 State: the core runs on it. The mingw Windows build has it
-(`HAVE_D3D11`) and the Renderer option offers "Hardware (Direct3D 11)";
-"Hardware (Auto)" does not pick it. The glue is the Vulkan renderer's,
+(`HAVE_D3D11`) and the Renderer option offers "Hardware (Direct3D 11)". The glue is the Vulkan renderer's,
 included again as for D3D12, over `libretro_d3d11.h`: version 2 where
 the frontend negotiates it (the immediate context taken with
 `lock_context` only for a submit or a readback, the frame by
@@ -373,8 +373,7 @@ The order of work:
    sync index, the device taken and given back around every use, the
    device lost and reset. The software rasterizer still draws, so
    `rhi_type` stays `RHI_SOFTWARE`. `hardware_d3d9` is one of the
-   Renderer option's values since step 10; "Hardware (Auto)" does not take
-   it. It needs RetroArch's `d3d9_hlsl` video driver.
+   Renderer option's values since step 10. It needs RetroArch's `d3d9_hlsl` video driver.
 2. **The shader table** (done): the assembler, the first shaders, the
    checks.
 3. **VRAM on the device and the frame made from it** (done): the software

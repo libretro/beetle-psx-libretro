@@ -195,6 +195,9 @@ static bool RETRO_CALLCONV env_cb(unsigned cmd, void *data)
          *(bool *)data = true;
          return true;
       case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
+         /* (as RetroArch when its video driver may not be switched) */
+         if (getenv("D3DHOST_NO_SWITCH"))
+            return false;
          *(unsigned *)data = RETRO_HW_CONTEXT_D3D11;
          return true;
       case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2:

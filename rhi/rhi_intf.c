@@ -247,6 +247,51 @@ enum force_renderer_type rhi_intf_get_renderer_request(void)
    return FORCE_SOFTWARE;
 }
 
+#if defined(HAVE_D3D12) || defined(HAVE_D3D11) || defined(HAVE_D3D9)
+/* A Direct3D renderer, by the option that forces it; false when the
+ * frontend has no such context or the build no such renderer. */
+static bool rhi_intf_open_d3d(bool is_pal, enum force_renderer_type which)
+{
+   switch (which)
+   {
+#if defined(HAVE_D3D12)
+      case FORCE_D3D12:
+         if (!rhi_d3d12_open(is_pal))
+            return false;
+         rhi_on_d3d12   = true;
+         rhi_type       = RHI_VULKAN;
+         vk_initialized = true;
+         rhi_intf_dump_init();
+         rhi_intf_push_cbs();
+         return true;
+#endif
+#if defined(HAVE_D3D11)
+      case FORCE_D3D11:
+         if (!rhi_d3d11_open(is_pal))
+            return false;
+         rhi_on_d3d11   = true;
+         rhi_type       = RHI_VULKAN;
+         vk_initialized = true;
+         rhi_intf_dump_init();
+         rhi_intf_push_cbs();
+         return true;
+#endif
+#if defined(HAVE_D3D9)
+      case FORCE_D3D9:
+         if (!rhi_d3d9_open(is_pal) || !rhi_soft_open(is_pal))
+            return false;
+         rhi_on_d3d9 = true;
+         rhi_type    = RHI_SOFTWARE;
+         rhi_intf_dump_init();
+         return true;
+#endif
+      default:
+         break;
+   }
+   return false;
+}
+#endif
+
 bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
 {
    unsigned preferred = RETRO_HW_CONTEXT_DUMMY;
@@ -292,15 +337,8 @@ bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
 #if defined(HAVE_D3D12)
       else if (force_type == FORCE_D3D12)
       {
-         if (rhi_d3d12_open(is_pal))
-         {
-            rhi_on_d3d12   = true;
-            rhi_type       = RHI_VULKAN;
-            vk_initialized = true;
-            rhi_intf_dump_init();
-            rhi_intf_push_cbs();
+         if (rhi_intf_open_d3d(is_pal, force_type))
             return true;
-         }
          osd_message(3, RETRO_LOG_ERROR,
                RETRO_MESSAGE_TARGET_ALL, RETRO_MESSAGE_TYPE_NOTIFICATION,
                "Could not force Direct3D 12 renderer. Falling back to software renderer.");
@@ -310,15 +348,8 @@ bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
 #if defined(HAVE_D3D11)
       else if (force_type == FORCE_D3D11)
       {
-         if (rhi_d3d11_open(is_pal))
-         {
-            rhi_on_d3d11   = true;
-            rhi_type       = RHI_VULKAN;
-            vk_initialized = true;
-            rhi_intf_dump_init();
-            rhi_intf_push_cbs();
+         if (rhi_intf_open_d3d(is_pal, force_type))
             return true;
-         }
          osd_message(3, RETRO_LOG_ERROR,
                RETRO_MESSAGE_TARGET_ALL, RETRO_MESSAGE_TYPE_NOTIFICATION,
                "Could not force Direct3D 11 renderer. Falling back to software renderer.");
@@ -328,13 +359,8 @@ bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
 #if defined(HAVE_D3D9)
       else if (force_type == FORCE_D3D9)
       {
-         if (rhi_d3d9_open(is_pal) && rhi_soft_open(is_pal))
-         {
-            rhi_on_d3d9 = true;
-            rhi_type    = RHI_SOFTWARE;
-            rhi_intf_dump_init();
+         if (rhi_intf_open_d3d(is_pal, force_type))
             return true;
-         }
          osd_message(3, RETRO_LOG_ERROR,
                RETRO_MESSAGE_TARGET_ALL, RETRO_MESSAGE_TYPE_NOTIFICATION,
                "Could not force Direct3D 9 renderer. Falling back to software renderer.");
@@ -400,6 +426,25 @@ bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
          rhi_intf_dump_init();
          return true;
       }
+#endif
+
+      /* The frontend's Direct3D driver's own renderer. With no preference
+       * said, which is also what one says whose driver may not be switched,
+       * the frontend refuses what its driver has not. */
+#if defined(HAVE_D3D12)
+      if ((preferred == RETRO_HW_CONTEXT_DUMMY || preferred == RETRO_HW_CONTEXT_D3D12)
+            && rhi_intf_open_d3d(is_pal, FORCE_D3D12))
+         return true;
+#endif
+#if defined(HAVE_D3D11)
+      if ((preferred == RETRO_HW_CONTEXT_DUMMY || preferred == RETRO_HW_CONTEXT_D3D11)
+            && rhi_intf_open_d3d(is_pal, FORCE_D3D11))
+         return true;
+#endif
+#if defined(HAVE_D3D9)
+      if ((preferred == RETRO_HW_CONTEXT_DUMMY || preferred == RETRO_HW_CONTEXT_D3D9)
+            && rhi_intf_open_d3d(is_pal, FORCE_D3D9))
+         return true;
 #endif
 
       if (preferred == RETRO_HW_CONTEXT_DUMMY)
