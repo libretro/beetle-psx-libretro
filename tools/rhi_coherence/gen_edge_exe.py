@@ -23,17 +23,22 @@ output path:
   inner   with read or read8: the column is three words further right
           (two at 8 bpp less), inside the block the one before it is in,
           however a rectangle's end is rounded. The pictures are the same
+  soft    a 4 bpp texture, red with the mask bit, with 2x2 texel holes of
+          the fully transparent texel, on a semi-transparent quad six
+          times its size in each of the four blend modes. Every pixel the
+          quads touch is a blend with the grey behind it, whatever filter
+          the texture has: none is the red itself
 
-usage: gen_edge_exe.py out.exe pass | read [inner] | read8 [inner]"""
+usage: gen_edge_exe.py out.exe pass | read [inner] | read8 [inner] | soft"""
 import struct, sys
 BASE = 0xA0010000
 GP0 = 0x1F801810
 I_STAT = 0x1F801070
 MODES = sys.argv[2:]
 for m in MODES:
-    if m not in ('pass', 'read', 'read8', 'inner'):
+    if m not in ('pass', 'read', 'read8', 'inner', 'soft'):
         sys.exit('gen_edge_exe.py: unknown way "%s"' % m)
-if sum(m in MODES for m in ('pass', 'read', 'read8')) != 1:
+if sum(m in MODES for m in ('pass', 'read', 'read8', 'soft')) != 1:
     sys.exit(__doc__)
 def addiu(rt, rs, imm): return (9 << 26) | (rs << 21) | (rt << 16) | (imm & 0xffff)
 def lui(rt, imm):       return (0xF << 26) | (rt << 16) | (imm & 0xffff)
@@ -99,13 +104,17 @@ gp0(0xE4000000 | (511 << 10) | 1023)
 gp0(0xE5000000)
 gp0(0xE6000000)
 wait_bit(26)
-gp0(0x02404040); gp0(xy(0, 0)); gp0(xy(320, 240))        # the background
+gp0(0x02808080 if 'soft' in MODES else 0x02404040); gp0(xy(0, 0)); gp0(xy(320, 240))        # the background
 # CLUT: sixteen colours, each its own
 pal = [(k * 2) | ((31 - k * 2) << 5) | ((k * 3 % 32) << 10) for k in range(16)]
+if 'soft' in MODES:
+    pal[0:2] = [0x0000, 0x801F]
 upload_words(CLUT_X, CLUT_Y, 16, 1, [pal[i] | (pal[i + 1] << 16) for i in range(0, 16, 2)])
 if 'pass' in MODES:
     # the texture: index 3 in every texel of words 1020-1023, rows 0-15
     upload_words(1020, 0, 4, 16, [0x33333333] * 32)
+if 'soft' in MODES:
+    upload_words(960, 0, 4, 16, [0x10011001 if (y & 3) in (1, 2) else 0x11111111 for y in range(16) for _ in range(2)])
 
 EIGHT = 'read8' in MODES
 INNER = 'inner' in MODES
@@ -124,6 +133,18 @@ if 'pass' in MODES:
         gp0(0x28000000 | (0x203040 + k * 0x10)); gp0(xy(0, 0)); gp0(xy(32, 0)); gp0(xy(0, 32)); gp0(xy(32, 32))
         texpage(960, 0)
         sprite(40 + 20 * k, 40, 240, 0, 16, 16)
+elif 'soft' in MODES:
+    area(0, 0, 319, 239)
+    wait_bit(26)
+    gp0(0x02808080); gp0(xy(0, 0)); gp0(xy(320, 240))
+    for k in range(4):
+        x, y = 20 + 150 * (k & 1), 10 + 115 * (k >> 1)
+        wait_bit(26)
+        gp0(0x2F000000)
+        gp0(xy(x, y));           gp0(CLUT << 16)
+        gp0(xy(x + 96, y));      gp0((((960 // 64) | (k << 5) | (1 << 10)) << 16) | 15)
+        gp0(xy(x, y + 96));      gp0(15 << 8)
+        gp0(xy(x + 96, y + 96)); gp0((15 << 8) | 15)
 else:
     # n = (pass & 3) + 1; the word with n in every texel, as a 24 bpp
     # colour whose 15 bpp word it is

@@ -15,6 +15,9 @@
 #     column moved inside a block - every frame the same picture as that
 #     one - and the picture follows the frame;
 #   - at native resolution and at 2x;
+#   - a semi-transparent texture under each texture filter: the soft edge
+#     a filter gives it blends as the rest of it does. No pixel is the
+#     texture's own colour, as when the edge was drawn as opaque;
 #   - the validation layer reports nothing.
 #
 # Usage (from the repository root, after a HAVE_HW=1 build):
@@ -53,7 +56,17 @@ for res in native 2x; do
    done
 done
 
-python3 - "$OUT" "$FRAMES" <<'PY'
+python3 tools/rhi_coherence/gen_edge_exe.py "$OUT/soft.exe" soft
+FILTERS="nearest SABR xBR bilinear 3-point JINC2"
+for f in $FILTERS; do
+   mkdir -p "$OUT/save_soft_$f"
+   VKHOST_SAVE_DIR="$OUT/save_soft_$f" \
+   VKHOST_VARS="$BASE;${P}_filter=$f;${P}_internal_resolution=2x" \
+      tools/vkhost/vkhost "$CORE" "$OUT/soft.exe" - 30 "$OUT/soft_$f" \
+      > "$OUT/soft_$f.log" 2>&1 || { tail -20 "$OUT/soft_$f.log"; exit 1; }
+done
+
+python3 - "$OUT" "$FRAMES" $FILTERS <<'PY'
 import re, sys
 out, frames = sys.argv[1], int(sys.argv[2])
 half = frames // 2
@@ -79,6 +92,17 @@ for res in ('native', '2x'):
         if differ:
             print('%-6s %-5s: frames that differ: %s' % (res, way, differ[:16]))
         ok &= not differ and pictures >= 3 and errors(e) + errors(i) == 0
+for f in sys.argv[3:]:
+    d = open('%s/soft_%s/frame_0030.ppm' % (out, f), 'rb').read()
+    d = d[d.index(b'\n255\n') + 5:]
+    px = [d[i:i + 3] for i in range(0, len(d) - 2, 3)]
+    # the grey behind is 128: a blend keeps at least half its green
+    grey  = sum(p[1] >= 40 and p[0] == p[1] == p[2] for p in px)
+    red   = sum(p[1] < 40 and p[0] > 80 for p in px)
+    blend = sum(p[1] >= 40 and p[0] != p[1] for p in px)
+    print('soft edge %-8s: %d pixels blended, %d drawn as opaque; %d validation errors'
+          % (f, blend, red, errors('soft_%s' % f)))
+    ok &= blend > 1000 and grey > 1000 and red == 0 and errors('soft_%s' % f) == 0
 print('texel_edge_lanes: %s' % ('PASS' if ok else 'FAIL'))
 sys.exit(0 if ok else 1)
 PY

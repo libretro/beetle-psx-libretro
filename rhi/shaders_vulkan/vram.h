@@ -131,6 +131,25 @@ bool is_transparent(vec4 texel)
 }
 
 #ifdef FILTERS
+/* The mask bit for a pixel a filter covers although its own texel is the
+ * fully transparent one, whose 0 is no answer: that of the visible texels
+ * beside it, by their bilinear weights. A semi-transparent sprite's soft
+ * edge was drawn as opaque without it, black dots round a cloud of smoke. */
+float sample_vram_filtered_mask()
+{
+	vec2 uv_frac = fract(vUV) - vec2(0.5);
+	vec2 uv_offs = sign(uv_frac);
+	uv_frac = abs(uv_frac);
+	vec4 texel_10 = sample_vram_atlas(clamp_coord(vec2(vUV.x + uv_offs.x, vUV.y)));
+	vec4 texel_01 = sample_vram_atlas(clamp_coord(vec2(vUV.x, vUV.y + uv_offs.y)));
+	vec4 texel_11 = sample_vram_atlas(clamp_coord(vUV + uv_offs));
+	vec3 visible = vec3(is_transparent(texel_10) ? 0.0 : uv_frac.x * (1.0 - uv_frac.y),
+		is_transparent(texel_01) ? 0.0 : (1.0 - uv_frac.x) * uv_frac.y,
+		is_transparent(texel_11) ? 0.0 : uv_frac.x * uv_frac.y);
+	float masked = dot(visible, vec3(texel_10.a, texel_01.a, texel_11.a));
+	return masked > 0.0 && 2.0 * masked >= visible.x + visible.y + visible.z ? 1.0 : 0.0;
+}
+
 vec4 sample_vram_bilinear(out float opacity)
 {
   float x = vUV.x;

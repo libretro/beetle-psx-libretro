@@ -89,6 +89,7 @@ python3 tools/rhi_coherence/gen_keep_exe.py "$T/beside.exe" beside
 # one frame: the words a draw is taken to sample are the ones it does;
 # tools/rhi_coherence/texel_edge_lanes.sh)
 python3 tools/rhi_coherence/gen_edge_exe.py "$T/texedge.exe" pass
+python3 tools/rhi_coherence/gen_edge_exe.py "$T/soft.exe" soft
 python3 tools/rhi_coherence/gen_edge_exe.py "$T/texread.exe" read
 
 BASE="${P}_pgxp_mode=disabled;${P}_color_format=24bit;${P}_internal_resolution=1x(native);${P}_filter=nearest"
@@ -258,6 +259,7 @@ selfread|selfread||
 shown|shown||
 beside|beside||${P}_internal_resolution=2x
 texedge|texedge||${P}_internal_resolution=2x
+softedge|soft||${P}_filter=bilinear;${P}_internal_resolution=2x
 texread|texread||
 msaa|semi|VK_LAYER_KHRONOS_validation|${P}_internal_resolution=2x;${P}_msaa=4x
 msaa4x|semi||${P}_internal_resolution=4x;${P}_msaa=4x
@@ -786,7 +788,7 @@ lane9filter()
       D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR="save9_$1" \
       timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
       magnified.exe 40 "d3d9_$1" > "d3d9_$1.log" 2>&1) ||
-      { echo "$1: the Direct3D 9 host failed"; fail=1; return; }
+      { grep -v "not in the menu" "$T/d3d9_$1.log" | tail -4; echo "$1: the Direct3D 9 host failed"; fail=1; return; }
    if out9="$("$T/filter_model" "$T/d3d9_$1/frame_0040.ppm" "$2" "$3")"; then
       echo "$1: $out9"
    else

@@ -138,6 +138,8 @@ void primitive_source(out vec4 source, out bool enhanced_texel,
 
 	if (opacity < 0.5)
 		discard;
+	if (FILTER_TYPE != FILTER_NEAREST && !hd_texel && all(equal(NNColor, vec4(0.0))))
+		NNColor.a = sample_vram_filtered_mask();
 	blend_amt = NNColor.a;
 
 #ifdef CEILING
