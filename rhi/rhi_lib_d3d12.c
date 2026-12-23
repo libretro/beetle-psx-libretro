@@ -167,6 +167,9 @@ typedef struct rhi_d3d12_recipe
 } rhi_d3d12_recipe;
 
 #define RHI_D3D12_WARM_THREADS 4
+/* What one renderer can ask for ahead (renderer_prepare_pipelines: some
+ * forty); more than this and the rest is made at its draw. */
+#define RHI_D3D12_PREPARE_MAX  96
 
 typedef struct rhi_d3d12_heap
 {
@@ -219,6 +222,16 @@ static struct
    const rhi_d3d12_recipe *d3d_cache_recipes;
    unsigned d3d_cache_count;
    int d3d_cache_dirty;
+   unsigned d3d_made_at_draw;    /* pipelines no list had: compiled at a draw */
+   /* Between commandbuffer_prepare_begin and _end a draw lists its
+    * pipeline here, for these formats, and draws nothing. */
+   rhi_d3d12_recipe d3d_prepare_recipes[RHI_D3D12_PREPARE_MAX];
+   unsigned d3d_prepare_count;
+   int d3d_preparing;
+   DXGI_FORMAT d3d_prepare_color, d3d_prepare_depth;
+   unsigned d3d_prepare_samples;
+   CommandBuffer d3d_prepare_saved;
+   uint8_t d3d_prepare_kinds[VULKAN_NUM_DESCRIPTOR_SETS][VULKAN_NUM_BINDINGS];
    /* The listed pipelines are made on threads of their own from the
     * moment the file is read (rhi_d3d12_cache_load) and taken into the
     * table before the first frame, or the first draw if that is sooner
@@ -1851,56 +1864,72 @@ static rhi_d3d12_pso *rhi_d3d12_pso_slot(uint64_t key)
    return NULL;
 }
 
-static ID3D12PipelineState *rhi_d3d12_graphics_pso(CommandBuffer *cb)
+/* The formats and sample count the next draw is made for. */
+static unsigned rhi_d3d12_draw_target(CommandBuffer *cb, DXGI_FORMAT *formats, unsigned *samples)
 {
-   rhi_d3d12_program *p = (rhi_d3d12_program *)cb->current_program;
-   const struct rhi_d3d_shader_info *vi = &rhi_d3d_shader_infos[p->d3d_vs];
-   DXGI_FORMAT formats[VULKAN_NUM_ATTACHMENTS + 1];
-   uint64_t key = 0xcbf29ce484222325ull;
-   rhi_d3d12_recipe *r;
-   rhi_d3d12_pso *e;
    unsigned i;
-   int stored = 0;
-
-   /* (a draw before the listed pipelines were taken into the table) */
-   if (rhi_d3d12.d3d_cache_count)
-      rhi_d3d12_cache_build();
-   memset(formats, 0, sizeof(formats));
+   memset(formats, 0, (VULKAN_NUM_ATTACHMENTS + 1) * sizeof(*formats));
+   if (rhi_d3d12.d3d_preparing)
+   {
+      formats[0] = rhi_d3d12.d3d_prepare_color;
+      formats[VULKAN_NUM_ATTACHMENTS] = rhi_d3d12.d3d_prepare_depth;
+      *samples = rhi_d3d12.d3d_prepare_samples;
+      return 1;
+   }
    for (i = 0; i < RHI_D3D12_CS(cb)->d3d_num_color; i++)
       formats[i] = rhi_d3d12_format(RHI_D3D12_CS(cb)->d3d_color[i]->info.format);
    if (RHI_D3D12_CS(cb)->d3d_depth)
       formats[VULKAN_NUM_ATTACHMENTS] = rhi_d3d12_format(RHI_D3D12_CS(cb)->d3d_depth->info.format);
+   *samples = RHI_D3D12_CS(cb)->d3d_samples;
+   return RHI_D3D12_CS(cb)->d3d_num_color;
+}
+
+/* The state a pipeline is made from. Which specialization constants are
+ * set is not of it: here they are a constant buffer's contents. */
+static PipelineState rhi_d3d12_pso_state(const CommandBuffer *cb)
+{
+   PipelineState ps = cb->static_state;
+   ps.state.spec_constant_mask = 0;
+   return ps;
+}
+
+static uint64_t rhi_d3d12_pso_key(CommandBuffer *cb, const DXGI_FORMAT *formats, unsigned samples)
+{
+   const rhi_d3d12_program *p = (const rhi_d3d12_program *)cb->current_program;
+   const struct rhi_d3d_shader_info *vi = &rhi_d3d_shader_infos[p->d3d_vs];
+   const PipelineState ps = rhi_d3d12_pso_state(cb);
+   uint64_t key = 0xcbf29ce484222325ull;
+   unsigned i;
    /* (of what a record holds, so that a key means the same next session) */
    key = rhi_d3d12_hash(key, &p->d3d_pair, sizeof(p->d3d_pair));
-   key = rhi_d3d12_hash(key, cb->static_state.words, sizeof(cb->static_state.words));
-   key = rhi_d3d12_hash(key, formats, sizeof(formats));
-   key = rhi_d3d12_hash(key, &RHI_D3D12_CS(cb)->d3d_samples, sizeof(unsigned));
+   key = rhi_d3d12_hash(key, ps.words, sizeof(ps.words));
+   key = rhi_d3d12_hash(key, formats, (VULKAN_NUM_ATTACHMENTS + 1) * sizeof(*formats));
+   key = rhi_d3d12_hash(key, &samples, sizeof(samples));
    for (i = 0; i < VULKAN_NUM_VERTEX_ATTRIBS; i++)
       if (vi->input_mask & (1u << i))
       {
          key = rhi_d3d12_hash(key, &cb->attribs[i], sizeof(cb->attribs[i]));
          key = rhi_d3d12_hash(key, &cb->vbo.input_rates[cb->attribs[i].binding], sizeof(VkVertexInputRate));
       }
-   if (!key)
-      key = 1;
-   e = rhi_d3d12_pso_slot(key);
-   if (!e)
-      return NULL;
-   if (e->d3d_key == key)
-      return e->d3d_state;
+   return key ? key : 1;
+}
 
-   /* New this session and not in the file: its record, and the pipeline
-    * made here, at the draw that needs it. */
-   r = &rhi_d3d12.d3d_recipes[e - rhi_d3d12.d3d_psos];
+static void rhi_d3d12_fill_recipe(CommandBuffer *cb, rhi_d3d12_recipe *r, uint64_t key,
+      const DXGI_FORMAT *formats, unsigned num_color, unsigned samples)
+{
+   const rhi_d3d12_program *p = (const rhi_d3d12_program *)cb->current_program;
+   const struct rhi_d3d_shader_info *vi = &rhi_d3d_shader_infos[p->d3d_vs];
+   const PipelineState ps = rhi_d3d12_pso_state(cb);
+   unsigned i;
    memset(r, 0, sizeof(*r));
    r->d3d_key[0] = (uint32_t)key;
    r->d3d_key[1] = (uint32_t)(key >> 32);
    r->d3d_pair = p->d3d_pair;
-   memcpy(r->d3d_words, cb->static_state.words, sizeof(r->d3d_words));
+   memcpy(r->d3d_words, ps.words, sizeof(r->d3d_words));
    for (i = 0; i <= VULKAN_NUM_ATTACHMENTS; i++)
       r->d3d_formats[i] = (uint32_t)formats[i];
-   r->d3d_num_color = RHI_D3D12_CS(cb)->d3d_num_color;
-   r->d3d_samples = RHI_D3D12_CS(cb)->d3d_samples;
+   r->d3d_num_color = num_color;
+   r->d3d_samples = samples;
    for (i = 0; i < VULKAN_NUM_VERTEX_ATTRIBS; i++)
       if (vi->input_mask & (1u << i))
       {
@@ -1910,12 +1939,61 @@ static ID3D12PipelineState *rhi_d3d12_graphics_pso(CommandBuffer *cb)
          if (cb->vbo.input_rates[cb->attribs[i].binding] == VK_VERTEX_INPUT_RATE_INSTANCE)
             r->d3d_instanced |= 1u << i;
       }
+}
+
+static ID3D12PipelineState *rhi_d3d12_graphics_pso(CommandBuffer *cb)
+{
+   DXGI_FORMAT formats[VULKAN_NUM_ATTACHMENTS + 1];
+   rhi_d3d12_recipe *r;
+   rhi_d3d12_pso *e;
+   uint64_t key;
+   unsigned num_color, samples;
+   int stored = 0;
+
+   /* (a draw before the listed pipelines were taken into the table) */
+   if (rhi_d3d12.d3d_cache_count)
+      rhi_d3d12_cache_build();
+   num_color = rhi_d3d12_draw_target(cb, formats, &samples);
+   key = rhi_d3d12_pso_key(cb, formats, samples);
+   e = rhi_d3d12_pso_slot(key);
+   if (!e)
+      return NULL;
+   if (e->d3d_key == key)
+      return e->d3d_state;
+
+   /* Neither in the file nor asked for ahead: its record, and the
+    * pipeline made here, at the draw that needs it. */
+   r = &rhi_d3d12.d3d_recipes[e - rhi_d3d12.d3d_psos];
+   rhi_d3d12_fill_recipe(cb, r, key, formats, num_color, samples);
    e->d3d_key = key;
    e->d3d_state = rhi_d3d12_build_pso(r, &stored);
    if (!e->d3d_state)
       LOGE("[D3D12] graphics pipeline failed (pair %u)\n", (unsigned)r->d3d_pair);
    rhi_d3d12.d3d_cache_dirty = 1;
+   rhi_d3d12.d3d_made_at_draw++;
    return e->d3d_state;
+}
+
+/* A draw while preparing: its pipeline listed, if the table has it not. */
+static void rhi_d3d12_prepare_draw(CommandBuffer *cb)
+{
+   DXGI_FORMAT formats[VULKAN_NUM_ATTACHMENTS + 1];
+   const rhi_d3d12_pso *e;
+   unsigned i, num_color, samples;
+   uint64_t key;
+   if (!cb->current_program || rhi_d3d12.d3d_prepare_count == RHI_D3D12_PREPARE_MAX)
+      return;
+   num_color = rhi_d3d12_draw_target(cb, formats, &samples);
+   key = rhi_d3d12_pso_key(cb, formats, samples);
+   e = rhi_d3d12_pso_slot(key);
+   if (!e || e->d3d_key == key)
+      return;
+   for (i = 0; i < rhi_d3d12.d3d_prepare_count; i++)
+      if (rhi_d3d12.d3d_prepare_recipes[i].d3d_key[0] == (uint32_t)key &&
+            rhi_d3d12.d3d_prepare_recipes[i].d3d_key[1] == (uint32_t)(key >> 32))
+         return;
+   rhi_d3d12_fill_recipe(cb, &rhi_d3d12.d3d_prepare_recipes[rhi_d3d12.d3d_prepare_count++],
+         key, formats, num_color, samples);
 }
 
 /* A compute program has one pipeline, made with the program: before any
@@ -1954,7 +2032,7 @@ static void rhi_d3d12_build_compute_pso(rhi_d3d12_program *p)
  * compiles again but not the list; a change of the shaders (the pack's
  * hash) drops both. It is read when the device opens and written when it
  * closes, if a pipeline was added. */
-#define RHI_D3D12_CACHE_MAGIC   "BPSXD3P1"
+#define RHI_D3D12_CACHE_MAGIC   "BPSXD3P2"
 #define RHI_D3D12_CACHE_HEADER  40u
 
 #ifndef RHI_D3D12_DEVICE_ONLY
@@ -2204,8 +2282,8 @@ static void rhi_d3d12_cache_save(void)
    {
       if (filestream_write_file_atomic(path, buf,
                (int64_t)(RHI_D3D12_CACHE_HEADER + (size_t)count * sizeof(rhi_d3d12_recipe) + lib)))
-         LOGI("[D3D12 pipelines] %u listed, %u bytes of them compiled, in %s\n",
-               count, (unsigned)lib, path);
+         LOGI("[D3D12 pipelines] %u listed, %u bytes of them compiled, %u made at a draw, in %s\n",
+               count, (unsigned)lib, rhi_d3d12.d3d_made_at_draw, path);
       else
          LOGE("[D3D12] could not write %s\n", path);
       free(path);
@@ -2818,6 +2896,11 @@ static bool rhi_d3d12_flush_graphics(CommandBuffer *cb)
    unsigned i;
    if (!cb->current_program)
       return false;
+   if (rhi_d3d12.d3d_preparing)
+   {
+      rhi_d3d12_prepare_draw(cb);
+      return false;
+   }
    /* (before anything of this draw's is set: it sets its own) */
    RHI_D3D12_CS(cb)->d3d_feedback_drawn = !rhi_d3d12.d3d_in_copy && rhi_d3d12_feedback_reads(cb) &&
       (unsigned)RHI_D3D12_CS(cb)->d3d_feedback_view->info.image->create_info.samples > 1 &&
@@ -2930,6 +3013,71 @@ static void commandbuffer_draw_indexed(struct CommandBuffer *self, uint32_t inde
    ID3D12GraphicsCommandList_DrawIndexedInstanced(RHI_D3D12_LIST(self), index_count, 1,
          first_index, 0, 0);
 }
+
+static void rhi_d3d12_blit_state(CommandBuffer *cb)
+{
+   commandbuffer_set_program(cb, rhi_d3d12.d3d_blit_program);
+   commandbuffer_set_quad_state(cb);
+   commandbuffer_set_primitive_topology(cb, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
+   commandbuffer_set_vertex_attrib(cb, 0, 0, VK_FORMAT_R32G32_SFLOAT, 0);
+}
+
+#ifndef RHI_D3D12_DEVICE_ONLY
+static bool device_prepares_pipelines(void) { return true; }
+
+/* The state set and the bindings made until the end are the list's own:
+ * the command buffer comes back as it was, with nothing recorded. */
+static void commandbuffer_prepare_begin(struct CommandBuffer *self)
+{
+   /* (what the file listed first: it is not to be listed again) */
+   rhi_d3d12_cache_build();
+   rhi_d3d12.d3d_prepare_saved = *self;
+   memcpy(rhi_d3d12.d3d_prepare_kinds, RHI_D3D12_CS(self)->d3d_slot_kind,
+         sizeof(rhi_d3d12.d3d_prepare_kinds));
+   rhi_d3d12.d3d_prepare_count = 0;
+   rhi_d3d12.d3d_preparing     = 1;
+   RHI_D3D12_CS(self)->d3d_color[0] = NULL;
+   memset(self->vbo.input_rates, 0, sizeof(self->vbo.input_rates));
+   self->framebuffer = (const Framebuffer *)(uintptr_t)1;
+}
+
+static void commandbuffer_prepare_target(struct CommandBuffer *self, VkFormat color,
+      VkFormat depth, unsigned samples)
+{
+   (void)self;
+   rhi_d3d12.d3d_prepare_color   = rhi_d3d12_format(color);
+   rhi_d3d12.d3d_prepare_depth   = depth ? rhi_d3d12_format(depth) : DXGI_FORMAT_UNKNOWN;
+   rhi_d3d12.d3d_prepare_samples = samples ? samples : 1;
+}
+
+static void commandbuffer_prepare_end(struct CommandBuffer *self)
+{
+   /* The layer's own draw, a replacement page's levels: with the first
+    * replaced texture otherwise, in play. */
+   if (rhi_d3d12.d3d_blit_program)
+   {
+      commandbuffer_prepare_target(self, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_UNDEFINED, 1);
+      rhi_d3d12_blit_state(self);
+      commandbuffer_draw(self, 3, 1, 0, 0);
+   }
+   rhi_d3d12.d3d_preparing = 0;
+   *self = rhi_d3d12.d3d_prepare_saved;
+   memcpy(RHI_D3D12_CS(self)->d3d_slot_kind, rhi_d3d12.d3d_prepare_kinds,
+         sizeof(rhi_d3d12.d3d_prepare_kinds));
+   RHI_D3D12_CS(self)->d3d_feedback_view = NULL;
+   RHI_D3D12_CS(self)->d3d_feedback_slot = 0;
+   RHI_D3D12_CS(self)->d3d_cur_pso       = NULL;
+   RHI_D3D12_CS(self)->d3d_tables_dirty  = 1;
+   self->dirty      = ~0u;
+   self->dirty_sets = ~0u;
+   self->dirty_vbos = ~0u;
+   rhi_d3d12.d3d_cache_recipes = rhi_d3d12.d3d_prepare_recipes;
+   rhi_d3d12.d3d_cache_count   = rhi_d3d12.d3d_prepare_count;
+   if (rhi_d3d12.d3d_prepare_count)
+      rhi_d3d12.d3d_cache_dirty = 1;
+   rhi_d3d12_warm_start();
+}
+#endif
 
 static void commandbuffer_dispatch(struct CommandBuffer *self, uint32_t groups_x,
       uint32_t groups_y, uint32_t groups_z)
@@ -3365,9 +3513,7 @@ static void commandbuffer_blit_image(struct CommandBuffer *self, const Image *ds
    RHI_D3D12_CS(self)->d3d_samples   = 1;
    RHI_D3D12_CS(self)->d3d_cur_pso   = NULL;
 
-   commandbuffer_set_program(self, rhi_d3d12.d3d_blit_program);
-   commandbuffer_set_quad_state(self);
-   commandbuffer_set_primitive_topology(self, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
+   rhi_d3d12_blit_state(self);
    /* (binding it puts the source in a state to be read) */
    commandbuffer_set_texture_view_stock(self, 0, 0, src->view.data,
          filter == VK_FILTER_LINEAR ? StockSampler_LinearClamp : StockSampler_NearestClamp);
@@ -3377,7 +3523,6 @@ static void commandbuffer_blit_image(struct CommandBuffer *self, const Image *ds
    push.extent[1] = (float)src_extent->y / src_h;
    push.lod       = (float)src_level;
    commandbuffer_push_constants(self, &push, 0, sizeof(push));
-   commandbuffer_set_vertex_attrib(self, 0, 0, VK_FORMAT_R32G32_SFLOAT, 0);
    commandbuffer_set_vertex_binding(self, 0, bh_get(&rhi_d3d12.d3d_copy_vb), 0, 20,
          VK_VERTEX_INPUT_RATE_VERTEX);
    vp.x = (float)dst_offset0->x;

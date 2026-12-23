@@ -430,6 +430,35 @@ elif ! cmp -s "$T/d3d_pipelines1/$last" "$T/d3d_pipelines2/$last" ||
 else
    echo "pipelines: $(grep -o "[0-9]* listed, [0-9]* bytes" "$T/d3d_pipelines1.log" | tail -1) compiled; the second session added none ($(grep -o "[0-9]* listed pipelines made on [0-9]* threads" "$T/d3d_pipelines2.log" | tail -1))"
 fi
+# And the first session of all, with no file, makes none at a draw: the
+# renderer asks for every one it draws with before its first frame
+# (renderer_prepare_pipelines). Each run has an empty save directory:
+# every way to blend, at 1x, 2x, multisampled and in HDR, and a picture of
+# 24-bit words, as a movie's.
+python3 tools/glhost/gen_copy_exe.py "$T/movie.exe" rgb24
+while IFS='|' read -r name content vars; do
+   frames_of "$content"
+   mkdir -p "$T/save_first_$name"
+   (cd "$T" && D3D12HOST_VARS="$BASE;$vars" D3D12HOST_SYSTEM_DIR=sys \
+      D3D12HOST_SAVE_DIR="save_first_$name" timeout 600 "$CACHE/wine.sh" ./d3d12host.exe \
+      mednafen_psx_hw_libretro.dll "$content.exe" "$FRAMES" "d3d_first_$name" \
+      > "d3d_first_$name.log" 2>&1 < /dev/null) ||
+      { echo "first session, $name: the core did not run"; fail=1; }
+   made=$(sed -n 's/.*\[D3D12 pipelines\].* \([0-9]*\) made at a draw.*/\1/p' "$T/d3d_first_$name.log" | tail -1)
+   if [ "$made" = 0 ]; then
+      echo "first session, $name: every pipeline was made before the first frame ($(grep -o "[0-9]* listed pipelines made" "$T/d3d_first_$name.log" | tail -1))"
+   else
+      echo "first session, $name: ${made:-no count of the} pipelines made at a draw"
+      fail=1
+   fi
+done <<EOF
+1x|semi|${P}_internal_resolution=1x(native)
+2x|semi|${P}_internal_resolution=2x
+msaa|semi|${P}_internal_resolution=2x;${P}_msaa=4x
+hdr|semi|${P}_internal_resolution=2x;${P}_color_format=30bit_hdr
+movie|movie|${P}_internal_resolution=2x
+EOF
+frames_of semi
 # D3D11 has no pipelines, but blend, rasterizer, depth and input layout
 # objects: a session lists the ones it drew with in
 # <save>/Beetle PSX HW/d3d11_states.bin and the next makes them as its

@@ -1496,6 +1496,16 @@ static void device_set_feedback_copy_program(Device *self, Program *program)
 }
 
 static bool device_can_blit_images(void) { return false; }
+/* (D3D11 has no pipelines: its states are listed as they are met,
+ * rhi_d3d11_states_*, and its shaders made with their programs) */
+static bool device_prepares_pipelines(void) { return false; }
+static void commandbuffer_prepare_begin(struct CommandBuffer *self) { (void)self; }
+static void commandbuffer_prepare_target(struct CommandBuffer *self, VkFormat color,
+      VkFormat depth, unsigned samples)
+{
+   (void)self; (void)color; (void)depth; (void)samples;
+}
+static void commandbuffer_prepare_end(struct CommandBuffer *self) { (void)self; }
 static void device_set_blit_program(Device *self, Program *program)
 {
    rhi_d3d11.d3d_blit_program = program;

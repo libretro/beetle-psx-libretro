@@ -24,8 +24,18 @@ Known gaps, to close before it is a default:
   first frame (`rhi_d3d12_cache_*`), on up to four threads of their own
   started as the device opens, while the renderer goes on starting and
   the content loads; the first frame, or a draw that comes sooner, waits
-  for them. Still open: a pipeline no session has drawn with yet is
-  compiled at its first draw, as on Vulkan;
+  for them. What the file does not have, on a fresh install all of it,
+  is asked for by the renderer as it starts or changes its scale or
+  sample count (`renderer_prepare_pipelines`): it sets the state of each
+  way it draws a primitive, of its copies inside a multisampled
+  framebuffer and of the display quad, and the layer, between
+  `commandbuffer_prepare_begin` and `_end`, lists the pipeline of each
+  draw instead of drawing, some thirty, and makes them on the same
+  threads. The composite cable's and adaptive smoothing's passes and the
+  HDR post passes are not asked for: they draw from the first frame
+  shown, and are compiled there once, as when one is switched on in
+  play. Vulkan still compiles at the first draw what its own list
+  (`device_warm_*`) has not;
 - per-frame memory: a frame context starts with 32 MiB of upload memory
   and gets further blocks, kept, when a frame needs more (or a block
   made for one piece larger than that). Descriptor space is still a

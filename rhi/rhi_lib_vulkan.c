@@ -4689,6 +4689,17 @@ static void commandbuffer_copy_buffer_whole(struct CommandBuffer *self,
     * with blit.frag), into a destination made as a colour attachment. */
    static bool device_can_blit_images(void);
    static void device_set_blit_program(Device *self, Program *program);
+   /* A device layer that can name a pipeline by the state it is drawn
+    * with makes the renderer's before a draw needs them: between
+    * commandbuffer_prepare_begin and commandbuffer_prepare_end, outside a
+    * render pass, a draw draws nothing but lists its pipeline, for the
+    * target commandbuffer_prepare_target named. The end starts the listed
+    * ones being made (renderer_prepare_pipelines, device_warm_settle). */
+   static bool device_prepares_pipelines(void);
+   static void commandbuffer_prepare_begin(struct CommandBuffer *self);
+   static void commandbuffer_prepare_target(struct CommandBuffer *self, VkFormat color,
+         VkFormat depth, unsigned samples);
+   static void commandbuffer_prepare_end(struct CommandBuffer *self);
    /* The next dispatches read, of the image they also write, only texels
     * inside this rectangle (a VRAM to VRAM blit). Vulkan reads the image
     * itself and needs nothing; a layer that has to read a copy (D3D11: an
@@ -6612,22 +6623,27 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
       renderer_set_primitive_color_spec_constants(self, cmd);
    }
 
+   static void renderer_set_opaque_texture_state(Renderer *self, TransMode trans_mode, bool depth)
+   {
+      commandbuffer_set_opaque_state(cbh_get(&self->cmd));
+      commandbuffer_set_cull_mode(cbh_get(&self->cmd), VK_CULL_MODE_NONE);
+      commandbuffer_set_depth_compare(cbh_get(&self->cmd), depth ?
+            VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_LESS);
+      renderer_set_opaque_primitive_spec_constants(self, trans_mode);
+      commandbuffer_set_primitive_topology(cbh_get(&self->cmd), VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
+      renderer_set_interpolant_attribs(cbh_get(&self->cmd));
+      commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 2, 0, VK_FORMAT_R8G8B8A8_UINT, offsetof(BufferVertex, window));
+      commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 3, 0, VK_FORMAT_R16G16B16A16_SINT, offsetof(BufferVertex, pal_x)); /* Pad to support AMD */
+      commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 4, 0, VK_FORMAT_R16G16B16A16_SINT, offsetof(BufferVertex, u));
+      commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 5, 0, VK_FORMAT_R16G16B16A16_UINT, offsetof(BufferVertex, min_u));
+   }
+
    static void renderer_render_semi_transparent_opaque_texture_primitives(Renderer *self,
          PrimitiveInfoVec *scissors, bool depth){
       if (PrimitiveInfoVec_empty(scissors))
          return;
 
-      commandbuffer_set_opaque_state(cbh_get(&self->cmd));
-      commandbuffer_set_cull_mode(cbh_get(&self->cmd), VK_CULL_MODE_NONE);
-      commandbuffer_set_depth_compare(cbh_get(&self->cmd), depth ?
-            VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_LESS);
-      renderer_set_opaque_primitive_spec_constants(self, TransMode_SemiTransOpaque);
-      commandbuffer_set_primitive_topology(cbh_get(&self->cmd), VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
-      renderer_set_interpolant_attribs(cbh_get(&self->cmd));
-      commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 2, 0, VK_FORMAT_R8G8B8A8_UINT, offsetof(BufferVertex, window));
-      commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 3, 0, VK_FORMAT_R16G16B16A16_SINT, offsetof(BufferVertex, pal_x));
-      commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 4, 0, VK_FORMAT_R16G16B16A16_SINT, offsetof(BufferVertex, u));
-      commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 5, 0, VK_FORMAT_R16G16B16A16_UINT, offsetof(BufferVertex, min_u));
+      renderer_set_opaque_texture_state(self, TransMode_SemiTransOpaque, depth);
 
       renderer_dispatch(self, scissors, true, depth);
    }
@@ -6637,17 +6653,7 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
       if (PrimitiveInfoVec_empty(scissors))
          return;
 
-      commandbuffer_set_opaque_state(cbh_get(&self->cmd));
-      commandbuffer_set_cull_mode(cbh_get(&self->cmd), VK_CULL_MODE_NONE);
-      commandbuffer_set_depth_compare(cbh_get(&self->cmd), depth ?
-            VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_LESS);
-      renderer_set_opaque_primitive_spec_constants(self, TransMode_Opaque);
-      commandbuffer_set_primitive_topology(cbh_get(&self->cmd), VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
-      renderer_set_interpolant_attribs(cbh_get(&self->cmd));
-      commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 2, 0, VK_FORMAT_R8G8B8A8_UINT, offsetof(BufferVertex, window));
-      commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 3, 0, VK_FORMAT_R16G16B16A16_SINT, offsetof(BufferVertex, pal_x)); /* Pad to support AMD */
-      commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 4, 0, VK_FORMAT_R16G16B16A16_SINT, offsetof(BufferVertex, u));
-      commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 5, 0, VK_FORMAT_R16G16B16A16_UINT, offsetof(BufferVertex, min_u));
+      renderer_set_opaque_texture_state(self, TransMode_Opaque, depth);
 
       renderer_dispatch(self, scissors, true, depth);
    }
@@ -9843,6 +9849,17 @@ static VkFormat renderer_hdr_scanout_format(Renderer *self)
    return self->hdr_scanout_format;
 }
 
+/* What the display quad draws to: an intermediate for the composite
+ * cable's or the HDR passes, or the picture handed over. */
+static VkFormat renderer_quad_format(Renderer *self, bool analog, bool post)
+{
+   if (analog)
+      return VK_FORMAT_R16G16B16A16_SFLOAT;
+   if (post)
+      return renderer_post_format(self);
+   return psx_hdr_active ? renderer_hdr_scanout_format(self) : VK_FORMAT_R8G8B8A8_UNORM;
+}
+
 /* Point *dst at an image matching `info`: a cached one nothing else
  * references any more, or a new one, kept in the cache when a slot is free.
  * A reused image keeps its old contents, so callers discard them with a
@@ -10043,10 +10060,7 @@ static ImageHandle renderer_scanout_to_texture(Renderer *self)
    ImageCreateInfo info = image_create_info_render_target(
          display_rect.width * render_scale,
          display_rect.height * render_scale,
-         analog ? VK_FORMAT_R16G16B16A16_SFLOAT
-         : post ? renderer_post_format(self)
-         : hdr_quad ? renderer_hdr_scanout_format(self)
-            : VK_FORMAT_R8G8B8A8_UNORM);
+         renderer_quad_format(self, analog, post));
 
    info.initial_layout = VK_IMAGE_LAYOUT_UNDEFINED;
    info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
@@ -12598,11 +12612,8 @@ static void renderer_dispatch(Renderer *self,
    commandbuffer_draw_indexed(cbh_get(&self->cmd), 3 * to_draw, 3 * last_draw);
 }
 
-static void renderer_render_opaque_primitives(Renderer *self,
-      PrimitiveInfoVec *scissors){
-   if (PrimitiveInfoVec_empty(scissors))
-      return;
-
+static void renderer_set_opaque_state(Renderer *self)
+{
    commandbuffer_set_opaque_state(cbh_get(&self->cmd));
    commandbuffer_set_cull_mode(cbh_get(&self->cmd), VK_CULL_MODE_NONE);
    commandbuffer_set_depth_compare(cbh_get(&self->cmd), VK_COMPARE_OP_LESS);
@@ -12610,6 +12621,14 @@ static void renderer_render_opaque_primitives(Renderer *self,
    commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 3, 0, VK_FORMAT_R16G16B16A16_SINT, offsetof(BufferVertex, pal_x));
    renderer_set_opaque_primitive_spec_constants(self, TransMode_Opaque);
    commandbuffer_set_primitive_topology(cbh_get(&self->cmd), VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
+}
+
+static void renderer_render_opaque_primitives(Renderer *self,
+      PrimitiveInfoVec *scissors){
+   if (PrimitiveInfoVec_empty(scissors))
+      return;
+
+   renderer_set_opaque_state(self);
 
    renderer_dispatch(self, scissors, false, false);
 }
@@ -12965,16 +12984,8 @@ static bool renderer_semi_trans_always_separate(const Renderer *self,
       device_get_workarounds(self->device)->split_native_semi_trans_draws;
 }
 
-static void renderer_render_semi_transparent_primitives(Renderer *self, SemiTransparentStateVec *states){
-   SemiTransparentState last_state;
-   RendererFeedbackBatch feedback_batch;
-   unsigned to_draw;
-   unsigned prims = SemiTransparentStateVec_size(states);
-   if (!prims)
-      return;
-
-   { unsigned last_draw_offset = 0;
-
+static void renderer_set_blended_state(Renderer *self)
+{
    commandbuffer_set_opaque_state(cbh_get(&self->cmd));
    commandbuffer_set_cull_mode(cbh_get(&self->cmd), VK_CULL_MODE_NONE);
    commandbuffer_set_depth_compare(cbh_get(&self->cmd), VK_COMPARE_OP_LESS);
@@ -12985,6 +12996,19 @@ static void renderer_render_semi_transparent_primitives(Renderer *self, SemiTran
    commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 3, 0, VK_FORMAT_R16G16B16A16_SINT, offsetof(BufferVertex, pal_x));
    commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 4, 0, VK_FORMAT_R16G16B16A16_SINT, offsetof(BufferVertex, u));
    commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 5, 0, VK_FORMAT_R16G16B16A16_UINT, offsetof(BufferVertex, min_u));
+}
+
+static void renderer_render_semi_transparent_primitives(Renderer *self, SemiTransparentStateVec *states){
+   SemiTransparentState last_state;
+   RendererFeedbackBatch feedback_batch;
+   unsigned to_draw;
+   unsigned prims = SemiTransparentStateVec_size(states);
+   if (!prims)
+      return;
+
+   { unsigned last_draw_offset = 0;
+
+   renderer_set_blended_state(self);
 
    { const unsigned nverts = (unsigned)BufferVertexVec_size(&self->queue.vertices);
    const unsigned avail  = nverts / 3;
@@ -13113,6 +13137,17 @@ static unsigned renderer_msaa_rect(const Renderer *self, RendererMsaaVertex *v,
    return n;
 }
 
+static void renderer_msaa_set_state(Renderer *self, Program *program)
+{
+   commandbuffer_set_program(cbh_get(&self->cmd), program);
+   commandbuffer_set_quad_state(cbh_get(&self->cmd));
+   commandbuffer_set_primitive_topology(cbh_get(&self->cmd), VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
+   commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 0, 0, VK_FORMAT_R32G32B32A32_SFLOAT,
+         offsetof(RendererMsaaVertex, mv_x));
+   commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 1, 0, VK_FORMAT_R32_SFLOAT,
+         offsetof(RendererMsaaVertex, mv_force));
+}
+
 /* Begins a pass over all of @target that keeps what it holds, with
  * @program reading @source, and room for @max_vertices: NULL (and no
  * pass) when there is no room to stage them. */
@@ -13148,19 +13183,13 @@ static RendererMsaaVertex *renderer_msaa_pass_begin(Renderer *self, Image *targe
    rp.render_area.extent.width  = FB_WIDTH * self->scaling;
    rp.render_area.extent.height = FB_HEIGHT * self->scaling;
    commandbuffer_begin_render_pass(cbh_get(&self->cmd), &rp, VK_SUBPASS_CONTENTS_INLINE);
-   commandbuffer_set_program(cbh_get(&self->cmd), program);
-   commandbuffer_set_quad_state(cbh_get(&self->cmd));
-   commandbuffer_set_primitive_topology(cbh_get(&self->cmd), VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
+   renderer_msaa_set_state(self, program);
    commandbuffer_set_texture_view_stock(cbh_get(&self->cmd), 0, 1, source, StockSampler_NearestClamp);
    push.inv_size[0] = 1.0f / (float)(FB_WIDTH * self->scaling);
    push.inv_size[1] = 1.0f / (float)(FB_HEIGHT * self->scaling);
    push.size[0]     = (int32_t)(FB_WIDTH * self->scaling);
    push.size[1]     = (int32_t)(FB_HEIGHT * self->scaling);
    commandbuffer_push_constants(cbh_get(&self->cmd), &push, 0, sizeof(push));
-   commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 0, 0, VK_FORMAT_R32G32B32A32_SFLOAT,
-         offsetof(RendererMsaaVertex, mv_x));
-   commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 1, 0, VK_FORMAT_R32_SFLOAT,
-         offsetof(RendererMsaaVertex, mv_force));
    v = (RendererMsaaVertex *)commandbuffer_allocate_vertex_data(cbh_get(&self->cmd), 0,
          (VkDeviceSize)max_vertices * sizeof(RendererMsaaVertex), sizeof(RendererMsaaVertex),
          VK_VERTEX_INPUT_RATE_VERTEX);
@@ -14356,6 +14385,104 @@ static void renderer_semi_transparent_set_state(Renderer *self,
    }
    }
    }
+}
+
+/* Has the device layer make, before a frame needs them, the pipelines
+ * this renderer's draws use: every way a primitive is drawn at its scale
+ * and sample count, the copies inside a multisampled framebuffer, and the
+ * display quad with each of its programs (a movie's is first drawn when
+ * the movie starts). The state comes from the functions the draws set it
+ * with. */
+static void renderer_prepare_pipelines(Renderer *self)
+{
+   CommandBuffer *cmd;
+   VkFormat depth;
+   SemiTransparentState st;
+   Program *quads[5];
+   unsigned i, k, mode;
+   bool live;
+
+   if (!device_prepares_pipelines())
+      return;
+   renderer_ensure_command_buffer(self);
+   cmd   = cbh_get(&self->cmd);
+   depth = device_get_default_depth_format(self->device);
+   /* (the copy a draw reads rendered texels from is made when the first
+    * one does, and is not what a pipeline is made for) */
+   live  = self->scaled_read_live;
+   self->scaled_read_live = true;
+   commandbuffer_prepare_begin(cmd);
+
+   commandbuffer_prepare_target(cmd, self->scaled_fb_format, depth, self->msaa);
+   renderer_set_opaque_state(self);
+   renderer_dispatch_set_scaled_read_texture(self, false, false);
+   commandbuffer_draw(cmd, 3, 1, 0, 0);
+   for (i = 0; i < 4; i++)
+   {
+      renderer_set_opaque_texture_state(self, TransMode_Opaque, (i & 1) != 0);
+      renderer_dispatch_set_scaled_read_texture(self, (i & 2) != 0, true);
+      commandbuffer_draw(cmd, 3, 1, 0, 0);
+   }
+
+   /* Blended. (Canonical colour takes the programs and states the mask
+    * test does; the ones asked for twice are listed once.) */
+   memset(&st, 0, sizeof(st));
+   st.scissor_index    = -1;
+   st.hd_texture_index = hd_handle_make_none();
+   renderer_set_blended_state(self);
+   for (mode = SemiTransparentMode_None; mode <= SemiTransparentMode_AddQuarter; mode++)
+      for (k = 0; k < 12; k++)
+      {
+         st.semi_transparent = (SemiTransparentMode)mode;
+         st.masked           = (k & 1) != 0;
+         st.native_color     = (k & 2) != 0;
+         st.textured         = k >= 4;
+         st.scaled_read      = k >= 8;
+         renderer_semi_transparent_set_state(self, &st);
+         if (renderer_semi_trans_batch_wants_sub_floor(self, &st))
+            renderer_emit_sub_ceiling(self, &st, 0, 1);
+         commandbuffer_draw(cmd, 3, 1, 0, 0);
+         if (self->msaa > 1)
+            commandbuffer_set_multisample_state(cmd, false, false, false);
+         if (renderer_semi_trans_batch_wants_sub_floor(self, &st))
+            renderer_emit_sub_floor(self, 0);
+      }
+
+   if (self->pipelines.msaa_fill)
+   {
+      Program *copies[3];
+      copies[0] = self->pipelines.msaa_fill;
+      copies[1] = self->pipelines.msaa_blit;
+      copies[2] = self->pipelines.msaa_blit_masked;
+      commandbuffer_prepare_target(cmd, self->scaled_fb_format, VK_FORMAT_UNDEFINED, self->msaa);
+      for (i = 0; i < 3; i++)
+      {
+         renderer_msaa_set_state(self, copies[i]);
+         commandbuffer_draw(cmd, 3, 1, 0, 0);
+      }
+   }
+
+   {
+      const bool analog = renderer_analog_active(self);
+      const bool hdr    = psx_hdr_active && !analog;
+      quads[0] = hdr ? self->pipelines.hdr_scaled_quad_blitter   : self->pipelines.scaled_quad_blitter;
+      quads[1] = hdr ? self->pipelines.hdr_unscaled_quad_blitter : self->pipelines.unscaled_quad_blitter;
+      quads[2] = hdr ? self->pipelines.hdr_bpp24_quad_blitter    : self->pipelines.bpp24_quad_blitter;
+      quads[3] = hdr ? self->pipelines.hdr_bpp24_yuv_quad_blitter : self->pipelines.bpp24_yuv_quad_blitter;
+      quads[4] = hdr ? self->pipelines.hdr_mipmap_resolve        : self->pipelines.mipmap_resolve;
+      commandbuffer_prepare_target(cmd,
+            renderer_quad_format(self, analog, hdr && renderer_post_active()), VK_FORMAT_UNDEFINED, 1);
+      for (i = 0; i < 5; i++)
+      {
+         commandbuffer_set_quad_state(cmd);
+         commandbuffer_set_program(cmd, quads[i]);
+         commandbuffer_set_vertex_attrib(cmd, 0, 0, VK_FORMAT_R32G32_SFLOAT, 0);
+         commandbuffer_set_primitive_topology(cmd, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP);
+         commandbuffer_draw(cmd, 4, 1, 0, 0);
+      }
+   }
+   commandbuffer_prepare_end(cmd);
+   self->scaled_read_live = live;
 }
 
 /* RHI-SHARED-END */
@@ -17592,6 +17719,15 @@ static bool fence_wait(Fence *fence)
       (void)program;
    }
    static bool device_can_blit_images(void) { return true; }
+   /* (its pipelines are listed with their render passes: device_warm_*) */
+   static bool device_prepares_pipelines(void) { return false; }
+   static void commandbuffer_prepare_begin(struct CommandBuffer *self) { (void)self; }
+   static void commandbuffer_prepare_target(struct CommandBuffer *self, VkFormat color,
+         VkFormat depth, unsigned samples)
+   {
+      (void)self; (void)color; (void)depth; (void)samples;
+   }
+   static void commandbuffer_prepare_end(struct CommandBuffer *self) { (void)self; }
    static void device_set_blit_program(Device *self, Program *program)
    {
       (void)self;
@@ -24959,7 +25095,9 @@ static void vk_context_reset(void)
    if (rhi_defer_count(&defer) > 0)
       rhi_defer_drain(&defer, vk_defer_dispatch, NULL);
 
-   /* The listed pipelines, before the first frame needs them */
+   /* The listed pipelines, and those this renderer draws with, before the
+    * first frame needs them */
+   renderer_prepare_pipelines(renderer);
    device_warm_settle(device);
    renderer_flush(renderer);
 }
@@ -25878,6 +26016,7 @@ static Renderer *rhi_vulkan_build_renderer(unsigned target_scale, unsigned targe
       ImageHandle scanout;
       candidate->analog_phase = renderer->analog_phase;
       renderer_update_scanout_options(candidate, upscaler_on);
+      renderer_prepare_pipelines(candidate);
 
       /* Check the first output for the actual display mode as well as
        * retained VRAM. They can have different extents and formats. */
