@@ -42,6 +42,15 @@ def c6, 32, 128, 0, 0.75
 def c4, 0.0009765625, 0.001953125, 0.0625, 16
 def c5, 31, 31, 31, 1
 .endif
+.if CLUT
+def c10, 1024, 32, 1, 32768
+.if BPP4
+def c11, 0.25, 0.5, 0.75, 16
+.else
+def c11, 0.25, 0.5, 0.75, 256
+.endif
+def c12, 0.0625, 0.00390625, 0.000244140625, 0.0000152587890625
+.endif
 .if PICTURE
 def c8, 31.875, 31.875, 31.875, 1
 def c9, 0.0625, 0.0625, 0.0625, 0.5
@@ -49,19 +58,35 @@ def c9, 0.0625, 0.0625, 0.0625, 0.5
 .if TEXTURED
 dcl_2d s0
 .endif
+; What a fetch goes by, once: r12.xy one over the window's size, r12.zw a
+; quarter of that; r13 the CLUT's place, half a word in; r1.zw nought
+.macro prepare
+rcp r12.x, v4.x
+rcp r12.y, v4.y
+mul r12.zw, r12.xyxy, c1.z
+mov r1, c6.z
+.if CLUT
+add r13.xy, v3.zwzw, c1.y
+mul r13.y, r13.y, c4.y
+.endif
+.endmacro
 ; r3: the texel at r0.xy, whole and in the page, its channels whole: x the
 ; high five bits, y the middle, z the low, w the top bit. It is taken
 ; within the primitive's own texels and then within the window. Uses r0,
-; r1, r2.w and r4 to r6.
+; r1.xy, r2.w, r4.xy, r5.xy and r6.xyz.
 .macro fetch
 max r0.xy, r0, v2
 min r0.xy, r0, v2.zwzw
-add r0.xy, r0, c1.z
-rcp r1.x, v4.x
-rcp r1.y, v4.y
-mul r0.xy, r0, r1
+mad r0.xy, r0, r12, r12.zwzw
 frc r0.xy, r0
 mad r0.xy, r0, v4, v4.zwzw
+.if PICTURE
+mul r1.xy, r0, c7.y
+texldl r3, r1, s0
+; (red is the low five bits; a channel's are the top of its byte, and
+; blending may have left something below them)
+mad r3, r3.zyxw, c8, c9
+.else
 ; r1: where its word is sampled; r2.w: which part of the word it is
 .if BPP4
 mul r0.x, r0.x, c1.z
@@ -69,77 +94,41 @@ mul r0.x, r0.x, c1.z
 .if BPP8
 mul r0.x, r0.x, c1.y
 .endif
-.if PICTURE
-mul r1.xy, r0, c7.y
-mov r1.zw, c6.z
-texldl r3, r1, s0
-; (red is the low five bits; a channel's are the top of its byte, and
-; blending may have left something below them)
-mov r3, r3.zyxw
-mad r3, r3, c8, c9
-.else
-frc r2.w, r0.x
-add r1.xy, r0, v3
-mul r1.x, r1.x, c4.x
-mul r1.y, r1.y, c4.y
-mov r1.zw, c6.z
-texldl r3, r1, s0
-.endif
-.if BPP4
-; r3: the word's fields, whole: x the high five bits, y the middle, z the
-; low, w the top bit
-mad r3, r3, c5, c1.y
-frc r4, r3
-sub r3, r3, r4
-; r4: its four nibbles, the lowest first
-mul r5.x, r3.z, c4.z
-frc r5.y, r5.x
-sub r5.x, r5.x, r5.y
-mul r4.x, r5.y, c4.w
-mul r5.z, r3.y, c2.z
-frc r5.w, r5.z
-sub r5.z, r5.z, r5.w
-mad r4.y, r5.w, c4.w, r5.x
-mul r5.x, r3.x, c1.z
-frc r5.y, r5.x
-sub r5.x, r5.x, r5.y
-mad r4.z, r5.y, c4.w, r5.z
-mad r4.w, r3.w, c2.y, r5.x
-; r5.x: the texel's
-sub r6.x, r2.w, c1.z
-cmp r5.x, r6.x, r4.y, r4.x
-sub r6.x, r2.w, c1.y
-cmp r5.x, r6.x, r4.z, r5.x
-sub r6.x, r2.w, c6.w
-cmp r5.x, r6.x, r4.w, r5.x
-.endif
-.if BPP8
-mad r3, r3, c5, c1.y
-frc r4, r3
-sub r3, r3, r4
-; r4.xy: the word's two bytes, the low one first
-mul r5.x, r3.y, c2.z
-frc r5.y, r5.x
-sub r5.x, r5.x, r5.y
-mul r5.y, r5.y, c2.y
-mad r4.x, r5.y, c6.x, r3.z
-mad r4.y, r3.x, c3.y, r5.x
-mad r4.y, r3.w, c6.y, r4.y
-sub r6.x, r2.w, c1.y
-cmp r5.x, r6.x, r4.y, r4.x
-.endif
 .if CLUT
+frc r2.w, r0.x
+.endif
+add r0.xy, r0, v3
+mul r1.xy, r0, c4
+texldl r3, r1, s0
+.if CLUT
+; the word, whole - its fields first, which come with eight bits'
+; exactness from some devices - over what brings its nibble or byte to be
+; the highest one below the point
+mad r3, r3, c5, c1.y
+frc r4, r3
+sub r3, r3, r4
+dp4 r4.x, r3, c10
+add r4.x, r4.x, c1.y
+.if BPP4
+sub r6.xyz, r2.w, c11
+cmp r4.y, r6.x, c12.y, c12.x
+cmp r4.y, r6.y, c12.z, r4.y
+cmp r4.y, r6.z, c12.w, r4.y
+.else
+sub r6.x, r2.w, c1.y
+cmp r4.y, r6.x, c12.w, c12.y
+.endif
+mul r4.x, r4.x, r4.y
+frc r4.x, r4.x
+mul r5.x, r4.x, c11.w
+frc r5.y, r5.x
+sub r5.x, r5.x, r5.y
 ; r3: the CLUT's word for it
-add r1.x, r5.x, v3.z
-add r1.x, r1.x, c1.y
+add r1.x, r5.x, r13.x
 mul r1.x, r1.x, c4.x
-add r1.y, v3.w, c1.y
-mul r1.y, r1.y, c4.y
-mov r1.zw, c6.z
+mov r1.y, r13.y
 texldl r3, r1, s0
 .endif
-.if PICTURE
-.else
 mad r3, r3, c5, c1.y
 .endif
 frc r4, r3
@@ -168,6 +157,7 @@ mad r7.xyz, v0, c1.x, c1.y
 frc r1.xyz, r7
 sub r7.xyz, r7, r1
 .if TEXTURED
+.use prepare
 .if FILTERED
 ; r8: the texel, its channels not whole, w what of the texels with the mask
 ; bit is in it; r8.w and the rest are over r9.x, what of it is drawn: a

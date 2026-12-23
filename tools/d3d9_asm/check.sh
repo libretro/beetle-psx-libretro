@@ -27,6 +27,9 @@ text before the version|mov r0, r1\nps_3_0\n
 an .if left open|ps_3_0\n.if A\nmov r0, r1\n
 a macro left open|ps_3_0\n.macro A\nmov r0, r1\n
 a macro there is not|ps_3_0\n.use A\nmov r0, r1\n
+a parameter not given|ps_3_0\n.macro A x\nmov r0, \\x\n.endmacro\n.use A\n
+a parameter there is not|ps_3_0\n.macro A\nmov r0, \\x\n.endmacro\n.use A\n
+a macro that uses itself|ps_3_0\n.macro A\n.use A\n.endmacro\n.use A\n
 a def without its numbers|ps_3_0\ndef c0, 1, 2\n
 EOF
 echo "d3d9_asm: $(grep -c '^static const DWORD' rhi/shaders_d3d9/prebuilt/d3d9_shaders.inc) shaders are their sources'; $n malformed sources refused"

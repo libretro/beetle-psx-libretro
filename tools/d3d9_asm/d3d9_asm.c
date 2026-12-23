@@ -21,11 +21,12 @@
  * of the form
  *     .if DEFINE     /    .if !DEFINE     /    .else     /    .endif
  * keeps or drops the lines up to its .else or .endif (they nest).
- *     .macro NAME    /    .endmacro
+ *     .macro NAME [PARAMETER...]    /    .endmacro
  * keeps the lines between for
- *     .use NAME
- * to put in its own place, any number of times; .if lines among them are
- * gone by there. A macro uses no other.
+ *     .use NAME [TEXT...]
+ * to put in its own place, any number of times, with each \PARAMETER in
+ * them the TEXT given for it (what has no space in it); .if lines among
+ * them are gone by there. A macro may use one that was there before it.
  *
  * What is taken: the version line; dcl_<usage><n> for inputs and vs
  * outputs, dcl_2d for samplers, dcl for vPos; def; and the instructions
@@ -43,10 +44,10 @@
 
 typedef unsigned long u32;   /* (at least 32 bits; only 32 are used) */
 
-#define MAX_WORDS  4096
+#define MAX_WORDS  16384
 #define MAX_LINE   512
 #define MAX_DEFS   16
-#define MAX_NEST   8
+#define MAX_NEST   16
 
 static const char *asm_file;
 static int         asm_line;
@@ -368,8 +369,10 @@ static int defined(const char *name, char defs[MAX_DEFS][64], int n_defs)
    return 0;
 }
 
-#define MAX_MACROS 8
-static struct { char name[64], text[16384]; } macros[MAX_MACROS];
+#define MAX_MACROS     24
+#define MAX_PARAMETERS 20
+#define MAX_USES       4
+static struct { char name[64], text[16384], parameters[MAX_PARAMETERS][32]; int n_parameters; } macros[MAX_MACROS];
 static int n_macros;
 
 /* Where the .if lines have got to */
@@ -377,7 +380,57 @@ static int keep[MAX_NEST + 1];        /* is this level's text taken */
 static int seen_else[MAX_NEST + 1];
 static int depth;
 
-static void assemble_text_line(const char *whole, char defs[MAX_DEFS][64], int n_defs, FILE *text, int in_macro)
+/* The next word of *s, which it is taken off; NULL when there is none */
+static char *next_word(char **s)
+{
+   char *word;
+   while (isspace((unsigned char)**s))
+      (*s)++;
+   if (!**s)
+      return NULL;
+   for (word = *s; **s && !isspace((unsigned char)**s); (*s)++)
+      ;
+   if (**s)
+      *(*s)++ = 0;
+   return word;
+}
+
+/* A macro's line with what was given for its parameters */
+static void fill_in(char *to, const char *from, size_t length, int macro, char *const *given)
+{
+   size_t n = 0;
+   const char *end = from + length;
+   while (from < end)
+   {
+      const char *put = from;
+      size_t      len = 1;
+      if (*from == '\\')
+      {
+         size_t name = 0;
+         int    i;
+         from++;
+         while (from + name < end && (isalnum((unsigned char)from[name]) || from[name] == '_'))
+            name++;
+         for (i = 0; i < macros[macro].n_parameters; i++)
+            if (strlen(macros[macro].parameters[i]) == name && !strncmp(macros[macro].parameters[i], from, name))
+               break;
+         if (i == macros[macro].n_parameters)
+            fail("not a parameter of the macro", macros[macro].name);
+         put   = given[i];
+         len   = strlen(put);
+         from += name;
+      }
+      else
+         from++;
+      if (n + len + 1 > MAX_LINE)
+         fail("line too long", NULL);
+      memcpy(to + n, put, len);
+      n += len;
+   }
+   to[n] = 0;
+}
+
+static void assemble_text_line(const char *whole, char defs[MAX_DEFS][64], int n_defs, FILE *text, int uses)
 {
    char line[MAX_LINE], *s, *c;
    strcpy(line, whole);
@@ -421,23 +474,34 @@ static void assemble_text_line(const char *whole, char defs[MAX_DEFS][64], int n
    }
    if (!strncmp(s, ".use", 4) && isspace((unsigned char)s[4]))
    {
-      const char *name = trim(s + 4), *at, *end;
-      int i, outside = depth;
-      if (in_macro)
-         fail(".use in a macro", NULL);
+      const char *name, *at, *end;
+      char *rest = s + 4, *given[MAX_PARAMETERS], *word;
+      int i, n_given = 0, outside = depth;
+      if (uses == MAX_USES)
+         fail("a macro in a macro too deep", NULL);
+      name = next_word(&rest);
+      if (!name)
+         fail(".use of what", NULL);
+      while ((word = next_word(&rest)))
+      {
+         if (n_given == MAX_PARAMETERS)
+            fail("too much for the macro", name);
+         given[n_given++] = word;
+      }
       for (i = 0; i < n_macros && strcmp(macros[i].name, name); i++)
          ;
       if (i == n_macros)
          fail("no macro", name);
+      if (n_given != macros[i].n_parameters)
+         fail("not as many as the macro has parameters", name);
       if (!keep[depth])
          return;
       for (at = macros[i].text; *at; at = end + 1)
       {
          char one[MAX_LINE];
          end = strchr(at, '\n');
-         memcpy(one, at, (size_t)(end - at) + 1);
-         one[end - at + 1] = 0;
-         assemble_text_line(one, defs, n_defs, text, 1);
+         fill_in(one, at, (size_t)(end - at) + 1, i, given);
+         assemble_text_line(one, defs, n_defs, text, uses + 1);
       }
       if (depth != outside)
          fail("an .if left open in the macro", name);
@@ -483,10 +547,19 @@ static void assemble_file(const char *path, char defs[MAX_DEFS][64], int n_defs,
       s = trim(copy);
       if (!strncmp(s, ".macro", 6) && isspace((unsigned char)s[6]))
       {
-         const char *name = trim(s + 6);
-         if (recording || n_macros == MAX_MACROS || strlen(name) >= sizeof(macros[0].name))
+         char *rest = s + 6, *word;
+         const char *name = next_word(&rest);
+         int n = 0;
+         if (recording || n_macros == MAX_MACROS || !name || strlen(name) >= sizeof(macros[0].name))
             fail("not a macro there", name);
          strcpy(macros[n_macros].name, name);
+         while ((word = next_word(&rest)))
+         {
+            if (n == MAX_PARAMETERS || strlen(word) >= sizeof(macros[0].parameters[0]))
+               fail("not a parameter", word);
+            strcpy(macros[n_macros].parameters[n++], word);
+         }
+         macros[n_macros].n_parameters = n;
          macros[n_macros].text[0] = 0;
          recording = 1;
       }
