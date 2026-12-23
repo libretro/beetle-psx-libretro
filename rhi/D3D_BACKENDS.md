@@ -43,8 +43,9 @@ Known gaps, to close before it is a default:
   all of it is made (`renderer_stage_geometry`, `renderer_stage_policy`,
   `device_warm_idle`). Where a larger frame makes the frontend start its
   video anew, Vulkan waits in that restart for the ones that were drawn
-  with (`device_warm_follow`). Compute programs of another sample count
-  are still made on the render thread on D3D12;
+  with (`device_warm_follow`). The compute pipelines, one a program, are
+  made by the same threads on D3D12, and a program is made once however
+  many renderers ask for it;
 - per-frame memory: a frame context starts with 32 MiB of upload memory
   and gets further blocks, kept, when a frame needs more (or a block
   made for one piece larger than that). Descriptor space is still a

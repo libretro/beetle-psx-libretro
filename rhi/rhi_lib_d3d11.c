@@ -1358,10 +1358,14 @@ static void rhi_d3d11_program_layout(rhi_d3d11_program *p)
    }
 }
 
+/* (once: the renderer that follows a change of scale asks for them again) */
 static Program *rhi_d3d11_program_make(Device *self, int vs, int ps, int cs)
 {
-   rhi_d3d11_program *p = (rhi_d3d11_program *)calloc(1, sizeof(*p));
-   if (!p)
+   rhi_d3d11_program *p;
+   for (p = rhi_d3d11.d3d_programs; p; p = p->d3d_next_program)
+      if (p->d3d_vs == vs && p->d3d_ps == ps && p->d3d_cs == cs)
+         return &p->base;
+   if (!(p = (rhi_d3d11_program *)calloc(1, sizeof(*p))))
       return NULL;
    p->base.device = self;
    p->d3d_vs = vs;

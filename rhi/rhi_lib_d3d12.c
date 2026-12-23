@@ -111,7 +111,8 @@ typedef struct rhi_d3d12_program
    uint32_t d3d_spec_defaults[RHI_D3D_SPEC_CB_BYTES / 4];
    const uint8_t *d3d_code[2];
    size_t d3d_code_size[2];
-   ID3D12PipelineState *d3d_compute_pso;
+   ID3D12PipelineState *d3d_compute_pso;   /* NULL until it is made */
+   int d3d_compute_failed;
 } rhi_d3d12_program;
 
 /* ID3D12PipelineLibrary, declared here: toolchain headers older than
@@ -170,6 +171,9 @@ typedef struct rhi_d3d12_recipe
 /* What one renderer can ask for ahead (renderer_prepare_pipelines: some
  * sixty); more than this and the rest is made at its draw. */
 #define RHI_D3D12_PREPARE_MAX  128
+/* Compute programs one round of the threads makes; one over is made at
+ * its dispatch. A renderer has some twenty. */
+#define RHI_D3D12_WARM_COMPUTES 64
 
 typedef struct rhi_d3d12_heap
 {
@@ -260,6 +264,11 @@ static struct
    retro_atomic_int_t d3d_warm_ended;
    ID3D12PipelineState **d3d_warm_built;   /* per record */
    uint8_t *d3d_warm_skip;                 /* per record: not to be made */
+   /* The compute programs without a pipeline yet, which the same threads
+    * make before the records */
+   struct rhi_d3d12_program *d3d_warm_computes[RHI_D3D12_WARM_COMPUTES];
+   ID3D12PipelineState *d3d_warm_computes_built[RHI_D3D12_WARM_COMPUTES];
+   unsigned d3d_warm_num_computes;
    struct rhi_d3d12_program *d3d_programs;
    uint64_t d3d_sampler_keys[RHI_D3D12_SAMPLER_TABLES];
    unsigned d3d_num_sampler_tables;
@@ -1356,8 +1365,6 @@ static int rhi_d3d12_module(const uint32_t *code)
    return -1;
 }
 
-static void rhi_d3d12_build_compute_pso(rhi_d3d12_program *p);
-
 static void rhi_d3d12_program_layout(rhi_d3d12_program *p)
 {
    int ids[2];
@@ -1406,19 +1413,34 @@ static void rhi_d3d12_program_layout(rhi_d3d12_program *p)
    }
 }
 
+/* A renderer asks for all its programs, and so does the next one after a
+ * change of scale: a program is made once. */
+static rhi_d3d12_program *rhi_d3d12_program_find(int vs, int ps, int cs)
+{
+   rhi_d3d12_program *p;
+   for (p = rhi_d3d12.d3d_programs; p; p = p->d3d_next_program)
+      if (p->d3d_vs == vs && p->d3d_ps == ps && p->d3d_cs == cs)
+         return p;
+   return NULL;
+}
+
 static Program *device_request_program_graphics_code(Device *self,
       const uint32_t *vertex_data, size_t vertex_size, const ShaderModuleInfo *vertex_info,
       const uint32_t *fragment_data, size_t fragment_size, const ShaderModuleInfo *fragment_info)
 {
-   rhi_d3d12_program *p = (rhi_d3d12_program *)calloc(1, sizeof(*p));
+   const int vs = rhi_d3d12_module(vertex_data);
+   const int ps = rhi_d3d12_module(fragment_data);
+   rhi_d3d12_program *p = rhi_d3d12_program_find(vs, ps, -1);
    unsigned i;
    (void)vertex_size; (void)vertex_info; (void)fragment_size; (void)fragment_info;
-   if (!p)
+   if (p)
+      return &p->base;
+   if (!(p = (rhi_d3d12_program *)calloc(1, sizeof(*p))))
       return NULL;
    p->base.device = self;
    p->d3d_cs = -1;
-   p->d3d_vs = rhi_d3d12_module(vertex_data);
-   p->d3d_ps = rhi_d3d12_module(fragment_data);
+   p->d3d_vs = vs;
+   p->d3d_ps = ps;
    for (i = 0; i < RHI_D3D_NUM_PAIRS; i++)
       if ((int)rhi_d3d_dxil_pairs[i][0] == p->d3d_vs && (int)rhi_d3d_dxil_pairs[i][1] == p->d3d_ps)
       {
@@ -1440,13 +1462,16 @@ static Program *device_request_program_graphics_code(Device *self,
 static Program *device_request_program_compute_code(Device *self,
       const uint32_t *compute_data, size_t compute_size, const ShaderModuleInfo *compute_info)
 {
-   rhi_d3d12_program *p = (rhi_d3d12_program *)calloc(1, sizeof(*p));
+   const int cs = rhi_d3d12_module(compute_data);
+   rhi_d3d12_program *p = rhi_d3d12_program_find(-1, -1, cs);
    (void)compute_size; (void)compute_info;
-   if (!p)
+   if (p)
+      return &p->base;
+   if (!(p = (rhi_d3d12_program *)calloc(1, sizeof(*p))))
       return NULL;
    p->base.device = self;
    p->d3d_vs = p->d3d_ps = -1;
-   p->d3d_cs = rhi_d3d12_module(compute_data);
+   p->d3d_cs = cs;
    if (p->d3d_cs < 0 || !rhi_d3d_dxil_blobs[p->d3d_cs][1])
    {
       LOGE("[D3D12] no DXIL for compute module %d\n", p->d3d_cs);
@@ -1455,7 +1480,7 @@ static Program *device_request_program_compute_code(Device *self,
    }
    p->d3d_code[0] = rhi_d3d12.d3d_dxil + rhi_d3d_dxil_blobs[p->d3d_cs][0];
    p->d3d_code_size[0] = rhi_d3d_dxil_blobs[p->d3d_cs][1];
-   rhi_d3d12_build_compute_pso(p);
+   /* (its pipeline: rhi_d3d12_warm_start, or the dispatch before that) */
    rhi_d3d12_program_layout(p);
    p->d3d_next_program = rhi_d3d12.d3d_programs;
    rhi_d3d12.d3d_programs = p;
@@ -1990,11 +2015,11 @@ static ID3D12PipelineState *rhi_d3d12_graphics_pso(CommandBuffer *cb)
    return e->d3d_state;
 }
 
-/* A compute program has one pipeline, made with the program: before any
- * frame, since the renderer asks for its programs as it starts. */
-static void rhi_d3d12_build_compute_pso(rhi_d3d12_program *p)
+/* A compute program has one pipeline. Any thread. */
+static ID3D12PipelineState *rhi_d3d12_build_compute_pso(const rhi_d3d12_program *p, int *stored)
 {
    D3D12_COMPUTE_PIPELINE_STATE_DESC d;
+   ID3D12PipelineState *pso = NULL;
    WCHAR name[18];
    memset(&d, 0, sizeof(d));
    d.pRootSignature = rhi_d3d12.d3d_root;
@@ -2003,19 +2028,25 @@ static void rhi_d3d12_build_compute_pso(rhi_d3d12_program *p)
    rhi_d3d12_pso_name(name, 'c', (uint64_t)(unsigned)p->d3d_cs);
    if (rhi_d3d12.d3d_library && SUCCEEDED(rhi_d3d12.d3d_library->lpVtbl->LoadComputePipeline(
                rhi_d3d12.d3d_library, name, &d, &IID_ID3D12PipelineState,
-               (void **)&p->d3d_compute_pso)) && p->d3d_compute_pso)
-      return;
-   p->d3d_compute_pso = NULL;
+               (void **)&pso)) && pso)
+      return pso;
+   pso = NULL;
    if (FAILED(ID3D12Device_CreateComputePipelineState(rhi_d3d12.d3d_device, &d,
-               &IID_ID3D12PipelineState, (void **)&p->d3d_compute_pso)))
-   {
-      LOGE("[D3D12] compute pipeline failed (module %d)\n", p->d3d_cs);
-      p->d3d_compute_pso = NULL;
-      return;
-   }
+               &IID_ID3D12PipelineState, (void **)&pso)) || !pso)
+      return NULL;
    if (rhi_d3d12.d3d_library && SUCCEEDED(rhi_d3d12.d3d_library->lpVtbl->StorePipeline(
-               rhi_d3d12.d3d_library, name, p->d3d_compute_pso)))
-      rhi_d3d12.d3d_cache_dirty = 1;
+               rhi_d3d12.d3d_library, name, pso)))
+      *stored = 1;
+   return pso;
+}
+
+static void rhi_d3d12_compute_made(rhi_d3d12_program *p, ID3D12PipelineState *pso)
+{
+   p->d3d_compute_pso = pso;
+   if (pso)
+      return;
+   p->d3d_compute_failed = 1;
+   LOGE("[D3D12] compute pipeline failed (module %d)\n", p->d3d_cs);
 }
 
 /* ------------------------------------------------------------------ */
@@ -2064,16 +2095,22 @@ static void rhi_d3d12_warm_thread(void *data)
 {
    const unsigned k = (unsigned)((uint8_t *)data - (uint8_t *)rhi_d3d12.d3d_warm) /
       (unsigned)sizeof(rhi_d3d12.d3d_warm[0]);
+   const unsigned computes = rhi_d3d12.d3d_warm_num_computes;
+   int *stored = &rhi_d3d12.d3d_warm[k].d3d_warm_stored;
    unsigned i;
-   for (i = rhi_d3d12.d3d_warm[k].d3d_warm_first; i < rhi_d3d12.d3d_cache_count;
+   for (i = rhi_d3d12.d3d_warm[k].d3d_warm_first; i < computes + rhi_d3d12.d3d_cache_count;
          i += rhi_d3d12.d3d_warm[k].d3d_warm_step)
-      if (!rhi_d3d12.d3d_warm_skip[i])
-         rhi_d3d12.d3d_warm_built[i] = rhi_d3d12_build_pso(&rhi_d3d12.d3d_cache_recipes[i],
-               &rhi_d3d12.d3d_warm[k].d3d_warm_stored);
+      if (i < computes)
+         rhi_d3d12.d3d_warm_computes_built[i] = rhi_d3d12_build_compute_pso(
+               rhi_d3d12.d3d_warm_computes[i], stored);
+      else if (!rhi_d3d12.d3d_warm_skip[i - computes])
+         rhi_d3d12.d3d_warm_built[i - computes] = rhi_d3d12_build_pso(
+               &rhi_d3d12.d3d_cache_recipes[i - computes], stored);
    retro_atomic_fetch_add_int(&rhi_d3d12.d3d_warm_ended, 1);
 }
 
-/* Starts the listed pipelines being made, a thread per core up to
+/* Starts the listed pipelines being made, and those of the compute
+ * programs that have none yet, a thread per core up to
  * RHI_D3D12_WARM_THREADS, while the renderer goes on starting and the
  * content loads. A record that cannot be a pipeline, or names one an
  * earlier record names (no two threads may ask the library for one
@@ -2083,16 +2120,26 @@ static void rhi_d3d12_warm_start(void)
 {
    const unsigned count = rhi_d3d12.d3d_cache_count;
    unsigned i, k, want = cpu_features_get_core_amount();
-   if (!count)
+   rhi_d3d12_program *p;
+   rhi_d3d12.d3d_warm_num_computes = 0;
+   for (p = rhi_d3d12.d3d_programs; p; p = p->d3d_next_program)
+      if (p->d3d_cs >= 0 && !p->d3d_compute_pso && !p->d3d_compute_failed
+            && rhi_d3d12.d3d_warm_num_computes < RHI_D3D12_WARM_COMPUTES)
+      {
+         rhi_d3d12.d3d_warm_computes_built[rhi_d3d12.d3d_warm_num_computes] = NULL;
+         rhi_d3d12.d3d_warm_computes[rhi_d3d12.d3d_warm_num_computes++]     = p;
+      }
+   if (!count && !rhi_d3d12.d3d_warm_num_computes)
       return;
-   rhi_d3d12.d3d_warm_built = (ID3D12PipelineState **)calloc(count, sizeof(ID3D12PipelineState *));
-   rhi_d3d12.d3d_warm_skip  = (uint8_t *)calloc(count, 1);
+   rhi_d3d12.d3d_warm_built = (ID3D12PipelineState **)calloc(count + 1, sizeof(ID3D12PipelineState *));
+   rhi_d3d12.d3d_warm_skip  = (uint8_t *)calloc(count + 1, 1);
    if (!rhi_d3d12.d3d_warm_built || !rhi_d3d12.d3d_warm_skip)
    {
       free(rhi_d3d12.d3d_warm_built);
       free(rhi_d3d12.d3d_warm_skip);
       rhi_d3d12.d3d_warm_built = NULL;
       rhi_d3d12.d3d_warm_skip  = NULL;
+      rhi_d3d12.d3d_warm_num_computes = 0;   /* (each at its dispatch) */
       return;
    }
    for (i = 0; i < count; i++)
@@ -2112,8 +2159,8 @@ static void rhi_d3d12_warm_start(void)
    }
    if (want > RHI_D3D12_WARM_THREADS)
       want = RHI_D3D12_WARM_THREADS;
-   if (want > count)
-      want = count;
+   if (want > count + rhi_d3d12.d3d_warm_num_computes)
+      want = count + rhi_d3d12.d3d_warm_num_computes;
    if (want < 1)
       want = 1;
    rhi_d3d12.d3d_warm_total = want;
@@ -2206,6 +2253,12 @@ static void rhi_d3d12_cache_build(void)
       rhi_d3d12.d3d_warm[i].d3d_warm_stored = 0;
    }
    rhi_d3d12.d3d_warm_threads = 0;
+   for (i = 0; i < rhi_d3d12.d3d_warm_num_computes; i++)
+      rhi_d3d12_compute_made(rhi_d3d12.d3d_warm_computes[i], rhi_d3d12.d3d_warm_computes_built[i]);
+   if (rhi_d3d12.d3d_warm_num_computes)
+      LOGI("[D3D12 warm] %u compute pipelines made on %u threads\n",
+            rhi_d3d12.d3d_warm_num_computes, threads);
+   rhi_d3d12.d3d_warm_num_computes = 0;
    for (i = 0; i < rhi_d3d12.d3d_cache_count; i++)
    {
       const rhi_d3d12_recipe *r = &rhi_d3d12.d3d_cache_recipes[i];
@@ -2297,7 +2350,26 @@ static void rhi_d3d12_cache_save(void) { }
 
 static ID3D12PipelineState *rhi_d3d12_compute_pso(CommandBuffer *cb)
 {
-   return ((rhi_d3d12_program *)cb->current_program)->d3d_compute_pso;
+   rhi_d3d12_program *p = (rhi_d3d12_program *)cb->current_program;
+   int stored = 0;
+   if (p->d3d_compute_pso || p->d3d_compute_failed)
+      return p->d3d_compute_pso;
+   /* (as rhi_d3d12_graphics_pso: one that is being made is waited for) */
+   if (rhi_d3d12.d3d_warm_num_computes)
+   {
+      if (!device_warm_idle(NULL))
+      {
+         rhi_d3d12.d3d_waited_at_draw++;
+         rhi_d3d12_cache_build();
+      }
+      if (p->d3d_compute_pso || p->d3d_compute_failed)
+         return p->d3d_compute_pso;
+   }
+   rhi_d3d12_compute_made(p, rhi_d3d12_build_compute_pso(p, &stored));
+   if (stored)
+      rhi_d3d12.d3d_cache_dirty = 1;
+   rhi_d3d12.d3d_made_at_draw++;
+   return p->d3d_compute_pso;
 }
 
 /* ------------------------------------------------------------------ */
@@ -3906,7 +3978,7 @@ static void rhi_d3d12_device_close(Device *self)
    rhi_d3d12.d3d_copy_program = NULL;
    rhi_d3d12.d3d_blit_program = NULL;
    /* (threads still making pipelines end first; what they made is listed) */
-   if (rhi_d3d12.d3d_cache_count)
+   if (rhi_d3d12.d3d_cache_count || rhi_d3d12.d3d_warm_num_computes)
       rhi_d3d12_cache_build();
    rhi_d3d12_cache_save();
    for (i = 0; i < RHI_D3D12_PSO_SLOTS; i++)
@@ -4093,7 +4165,7 @@ static bool device_warm_idle(Device *self)
 {
    (void)self;
 #ifdef HAVE_THREADS
-   if (rhi_d3d12.d3d_cache_count)
+   if (rhi_d3d12.d3d_cache_count || rhi_d3d12.d3d_warm_num_computes)
    {
       if (rhi_d3d12.d3d_warm_built &&
             (unsigned)retro_atomic_load_acquire_int(&rhi_d3d12.d3d_warm_ended) != rhi_d3d12.d3d_warm_total)

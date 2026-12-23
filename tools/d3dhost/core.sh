@@ -463,7 +463,9 @@ bloom|semi|${P}_internal_resolution=2x;${P}_color_format=30bit_hdr;${P}_hdr_bloo
 EOF
 # Nor when the scale or sample count changes in play, and no draw waits for
 # the threads either: the renderer goes on as it was until they are done.
-while IFS='|' read -r name vars at size; do
+# The compute programs both renderers have are made once: a second round of
+# them only for a sample count's own.
+while IFS='|' read -r name vars at size rounds; do
    mkdir -p "$T/save_change_$name"
    (cd "$T" && D3D12HOST_VARS="$BASE;$vars" D3D12HOST_VAR_AT="$at" D3D12HOST_VAR_PAUSE=15000 \
       D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR="save_change_$name" timeout 600 "$CACHE/wine.sh" \
@@ -472,15 +474,19 @@ while IFS='|' read -r name vars at size; do
       { echo "changed in play, $name: the core did not run"; fail=1; }
    made=$(sed -n 's/.*\[D3D12 pipelines\].* \([0-9]* made at a draw, [0-9]* waited for\).*/\1/p' "$T/d3d_change_$name.log" | tail -1)
    drawn=$(sed -n 2p "$T/d3d_change_$name/frame_0010.ppm" 2>/dev/null)
-   if [ "$made" = "0 made at a draw, 0 waited for" ] && [ "$drawn" = "$size" ]; then
+   again=$(grep -c "\[D3D12 warm\] [0-9]* compute pipelines made" "$T/d3d_change_$name.log")
+   if [ "$again" != "$rounds" ]; then
+      echo "changed in play, $name: compute pipelines were made in $again rounds, not $rounds"
+      fail=1
+   elif [ "$made" = "0 made at a draw, 0 waited for" ] && [ "$drawn" = "$size" ]; then
       echo "changed in play, $name: every pipeline was made while the renderer before it drew"
    else
       echo "changed in play, $name: ${made:-no count of the pipelines}, drawn at ${drawn:-no size}, not $size"
       fail=1
    fi
 done <<EOF
-scale|${P}_internal_resolution=4x|5:${P}_internal_resolution=2x|640 480
-msaa|${P}_internal_resolution=2x|5:${P}_msaa=4x|640 480
+scale|${P}_internal_resolution=4x|5:${P}_internal_resolution=2x|640 480|1
+msaa|${P}_internal_resolution=2x|5:${P}_msaa=4x|640 480|2
 EOF
 frames_of semi
 # D3D11 has no pipelines, but blend, rasterizer, depth and input layout
