@@ -670,6 +670,7 @@ two lane9drawn d3d9-redrawn-2x 2 "" ""
 two lane9drawn d3d9-redrawn-4x-runahead 4 "" D3D9HOST_RUNAHEAD=8
 two lane9drawn d3d9-redrawn-2x-bilinear 2 "${P}_filter=bilinear" ""
 two lane9drawn d3d9-redrawn-2x-3point 2 "${P}_filter=3-point" ""
+two lane9drawn d3d9-redrawn-2x-xbr 2 "${P}_filter=xBR" ""
 
 # Run-ahead shows the frame that would be next: it is that one of a run
 # without, to the pixel, above 1x too. Once with states whose picture is
@@ -778,6 +779,9 @@ two lane9filter d3d9-bilinear 1 bilinear "${P}_filter=bilinear"
 two lane9filter d3d9-bilinear-2x 2 bilinear "${P}_filter=bilinear"
 two lane9filter d3d9-3point 1 3-point "${P}_filter=3-point"
 two lane9filter d3d9-3point-2x 2 3-point "${P}_filter=3-point"
+two lane9filter d3d9-sabr-2x 2 SABR "${P}_filter=SABR"
+two lane9filter d3d9-xbr-2x 2 xBR "${P}_filter=xBR"
+two lane9filter d3d9-jinc2-2x 2 JINC2 "${P}_filter=JINC2"
 two lane9filter d3d9-bilinear-excluded-2x 2 nearest \
    "${P}_filter=bilinear;${P}_filter_exclude_sprite=all;${P}_filter_exclude_2d_polygon=all"
 

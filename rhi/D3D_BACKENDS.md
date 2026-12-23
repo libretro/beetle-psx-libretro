@@ -483,15 +483,22 @@ The order of work:
    brought over from the rasterizer's VRAM was drawn in order. PGXP's
    precise colour is for brighter than white and finer than five bits,
    neither of which the picture has.
-10. **Bilinear and 3-point filtering** (done), with the two options that
+10. **Texture filtering** (done), bilinear and 3-point, with the two options that
    leave sprites, and polygons that look like them, out of it. The texels
    are fetched one by one in the shader, each within the primitive's own
    and the texture window; a word of nought has no part in the colour, and
    where less than half is drawn nothing is. The three points are those of
    the half of the square between four texels that the place is in; the
    OpenGL and Vulkan shaders go from the nearest texel, never take their
-   second triangle, and jump half way between texels. SABR, xBR and JINC2
-   are drawn unfiltered.
+   second triangle, and jump half way between texels.
+   **SABR, xBR and JINC2** (done) are the other renderers', in the same
+   shader file. SABR is what is left of it there: only its lines at 45
+   degrees, which take 5 texels. JINC2's weight is a power series in the
+   square of the distance, xBR's corners one macro turned four ways. xBR
+   and JINC2 are longer (1200 and 700 instructions with a 4 bit texture)
+   than the 512 shader model 3 is sure to take; where a device refuses a
+   filter's shaders textures are drawn unfiltered with it, and the log says
+   so. `tools/rhi_coherence/filter_model.py` works all of them out anew.
 11. **Savestates, run-ahead and the device reset** (done). VRAM is the
    software rasterizer's, and all of it is brought over when the device is
    made again. After a load the picture stays wherever the load left VRAM

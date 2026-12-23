@@ -21,7 +21,7 @@
 ; picture's pixels, which are what is said of texels below, and s0 has the
 ; page from its first pixel on.
 ;   c7.y:  one over the size of s0
-; Filtered, by FILTERED, and BILINEAR or else 3-point.
+; Filtered, by FILTERED, and BILINEAR, SABR, XBR, JINC2 or else 3-point.
 ; Everything is a whole number, or one in 256ths at most, below 2^16,
 ; which a float holds exactly; a quarter is added before a frc or a floor
 ; so that what the interpolation is off by does not matter.
@@ -54,6 +54,38 @@ def c12, 0.0625, 0.00390625, 0.000244140625, 0.0000152587890625
 .if PICTURE
 def c8, 31.875, 31.875, 31.875, 1
 def c9, 0.0625, 0.0625, 0.0625, 0.5
+.endif
+.if SABR
+def c20, -1, 0, 1, 2
+; the luminance of a texel; the 45 degree edges' lines
+def c22, 0.07, 0.72, 0.21, 0
+def c23, 1.1, 0.1, -0.9, 0.1
+def c24, 1, -1, -1, 1
+def c25, 1, 1, -1, -1
+def c26, 1.25, -2, 3, 0
+.endif
+.if XBR
+def c20, -1, 0, 1, 2
+def c21, -2, -1, 0, 1
+; luma and two chromas of a texel, by which two are told apart
+def c30, 0.00191290323, 0.0218709677, 0.00847419355, 0.5
+def c31, 0.0161290323, -0.0116248367, -0.00450419557, -0.265759541
+def c32, -0.00129723534, -0.0148317969, 0.0161290323, -0.339075003
+; how far apart is alike, and is the same; the thresholds of a dominant and
+; of a steep direction
+def c33, 0.117647059, 0.003, 3.6, -2.2
+def c34, 1.5, 0.70710678, 5.65685425, 0.5
+def c35, 0.5, 0.25, -2, 3
+def c36, 0.000000000001, 4, 0, 0
+.endif
+.if JINC2
+def c20, -1, 0, 1, 2
+; the weight at the square of a distance, a power series in a quarter of
+; that less one: sin(1.382300768 d) sin(2.576105976 d) / d^2 to 0.00002, up
+; to the square root of 8
+def c40, -0.0832697898, 0.474942952, -0.56955874, -0.648656785
+def c41, 1.64194548, -1.39605486, 0.691560864, -0.235363036
+def c42, 0.0631741732, -0.011958709, 0.8, 64
 .endif
 .if TEXTURED
 dcl_2d s0
@@ -152,12 +184,373 @@ cmp r4.x, r4.x, r11.x, c6.z
 mad r8, r3, r4.x, r8
 add r9.x, r9.x, r4.x
 .endmacro
+; r3.w: 1 for a texel that is drawn, 0 for a word of nought
+.macro opaque
+dp4 r3.w, r3, c3.w
+sub r3.w, r3.w, c1.y
+cmp r3.w, r3.w, c3.w, c6.z
+.endmacro
+; r3 filtered with w how much of it is drawn: what is not has no part in
+; the colour, and where it is less than half nothing is drawn. The mask bit
+; is the texel's the place is in, r7.w.
+.macro filtered
+sub r4.x, r3.w, c1.y
+max r5.x, r3.w, c2.w
+rcp r5.x, r5.x
+mul r3.xyz, r3, r5.x
+mov r3.w, r7.w
+.endmacro
+.if SABR
+; (its lines at 45 degrees, all the other renderers have of it) an edge of
+; the texel is blended with a neighbour's colour
+.macro texel to
+.use fetch
+.use opaque
+mov \to, r3
+.endmacro
+.endif
+.if XBR
+.macro apart d a b
+sub r31.xyz, \a, \b
+dp3 r31.x, r31, r31
+max r31.x, r31.x, c36.x
+rsq r31.x, r31.x
+rcp \d, r31.x
+.endmacro
+.macro seen to
+dp4 \to.x, r3, c30
+dp4 \to.y, r3, c31
+dp4 \to.z, r3, c32
+.endmacro
+; one of the eight around
+.macro near place to
+add r0.xy, r10, \place
+.use fetch
+.use opaque
+.use seen \to
+.endmacro
+; one of the twelve farther away, as it is seen in r8
+.macro far place
+add r0.xy, r10, \place
+.use fetch
+.use seen r8
+.endmacro
+.macro sum to a
+.use apart r6.x \a r8
+add \to, \to, r6.x
+.endmacro
+; A corner k of the texel, as if it were the bottom right one, E in the
+; middle of  A B C  D E F  G H I: a0-a1 F and G, b0-b1 H and C; p and q the
+; corners beside it (its top right and bottom left, whose own diagonals are
+; q and p); c1 to c4 whether G-H, H-I, I-F and F-C are alike; ds whether D
+; is G, bs whether B is C; u and v the place in the texel from its middle,
+; to the right and down; the colours x (F) and y (H) and how far from E.
+.macro corner k p q a0 a1 b0 b1 c1 c2 c3 c4 ds bs u v x dx y dy
+.use apart r6.x \a0 \a1
+.use apart r6.y \b0 \b1
+; r29.x: a line is drawn, not only the corner cut
+sub r29.x, c3.w, r4.\q
+mul r29.x, r29.x, r30.\p
+sub r29.y, c3.w, r4.\p
+mul r29.y, r29.y, r30.\q
+mul r29.z, \c1, \c2
+mul r29.z, r29.z, \c3
+mul r29.z, r29.z, \c4
+sub r29.w, c3.w, r4.\k
+mul r29.z, r29.z, r29.w
+max r29.x, r29.x, r29.y
+max r29.x, r29.x, r29.z
+cmp r29.x, -r29.x, c3.w, c6.z
+sub r29.y, r30.\k, c34.x
+cmp r29.x, r29.y, c3.w, r29.x
+; r31.x: a shallow one, .y a steep one
+mad r31.x, r6.x, c33.w, r6.y
+mad r31.y, r6.y, c33.w, r6.x
+cmp r31.xy, r31, r29.x, c6.z
+mul r31.x, r31.x, r5.\q
+mul r31.x, r31.x, \ds
+mul r31.y, r31.y, r5.\p
+mul r31.y, r31.y, \bs
+; how far down the line goes through
+cmp r31.z, -r31.x, c35.x, c35.y
+cmp r31.z, -r29.x, c34.y, r31.z
+add r31.xy, r31, c3.w
+; how far the place is beyond it
+sub r31.z, \v, r31.z
+mul r31.z, r31.z, r31.x
+mad r31.z, \u, r31.y, r31.z
+dp2add r29.y, r31, r31, c6.z
+rsq r29.y, r29.y
+mul r31.z, r31.z, r29.y
+mad_sat r31.z, r31.z, c34.z, c34.w
+mad r29.y, r31.z, c35.z, c35.w
+mul r31.z, r31.z, r31.z
+mul r31.z, r31.z, r29.y
+cmp r31.z, -r30.\k, c6.z, r31.z
+sub r29.y, \dy, \dx
+cmp r28, r29.y, \x, \y
+sub r28, r28, r8
+mad r8, r28, r31.z, r8
+.endmacro
+.endif
+.if JINC2
+.macro taken x y weight
+add r0.x, r10.x, \x
+add r0.y, r10.y, \y
+.use fetch
+.use opaque
+mad r16, r3, \weight, r16
+.endmacro
+; four texels of a row, and their weights in r21
+.macro weights y
+add r20, r14, \y
+mad r20, r20, c1.z, -c3.w
+mad r21, r20, c42.y, c42.x
+mad r21, r21, r20, c41.w
+mad r21, r21, r20, c41.z
+mad r21, r21, r20, c41.y
+mad r21, r21, r20, c41.x
+mad r21, r21, r20, c40.w
+mad r21, r21, r20, c40.z
+mad r21, r21, r20, c40.y
+mad r21, r21, r20, c40.x
+dp4 r20.x, r21, c3.w
+add r17.x, r17.x, r20.x
+.endmacro
+.macro row y
+.use taken c20.x \y r21.x
+.use taken c20.y \y r21.y
+.use taken c20.z \y r21.z
+.use taken c20.w \y r21.w
+.endmacro
+.macro middle y
+.use taken c20.x \y r21.x
+.use taken c20.y \y r21.y
+min r18, r18, r3
+max r19, r19, r3
+.use taken c20.z \y r21.z
+min r18, r18, r3
+max r19, r19, r3
+.use taken c20.w \y r21.w
+.endmacro
+.endif
 ; r7: the colour, eight bits a channel
 mad r7.xyz, v0, c1.x, c1.y
 frc r1.xyz, r7
 sub r7.xyz, r7, r1
 .if TEXTURED
 .use prepare
+.if SABR
+rcp r0.z, v1.z
+mad r0.xy, v1, r0.z, c1.y
+frc r10.zw, r0.xyxy
+sub r10.xy, r0, r10.zwzw
+mov r0.xy, r10
+.use fetch
+mov r7.w, r3.w
+.use opaque
+mov r14, r3
+add r0.xy, r10, c20.yx
+.use texel r15
+add r0.xy, r10, c20.xy
+.use texel r16
+add r0.xy, r10, c20.yz
+.use texel r17
+add r0.xy, r10, c20.zy
+.use texel r18
+; r20: how much brighter or darker the ones above, to the left, below and
+; to the right are; r21 which of two neighbours is nearer in that, for the
+; corner between them
+dp3 r20.x, r15, c22
+dp3 r20.y, r16, c22
+dp3 r20.z, r17, c22
+dp3 r20.w, r18, c22
+dp3 r19.x, r14, c22
+sub r20, r20, r19.x
+sub r21, r20_abs.wxyz, r20_abs.zwxy
+cmp r21, r21, c3.w, c6.z
+; r22: how far the place is into each corner
+mul r22, c24, r10.w
+mad r22, c25, r10.z, r22
+sub r22, r22, c23
+mul_sat r22, r22, c26.x
+mad r23, r22, c26.y, c26.z
+mul r22, r22, r22
+mul r22, r22, r23
+lrp r24, r21.x, r17, r18
+lrp r25, r21.y, r18, r15
+lrp r26, r21.z, r15, r16
+lrp r27, r21.w, r16, r17
+; the corners one after the other and the other way round: what is farther
+; from the texel's own colour
+lrp r28, r22.x, r24, r14
+lrp r29, r22.y, r25, r28
+lrp r28, r22.z, r26, r29
+lrp r29, r22.w, r27, r28
+lrp r28, r22.w, r27, r14
+lrp r30, r22.z, r26, r28
+lrp r28, r22.y, r25, r30
+lrp r30, r22.x, r24, r28
+sub r5.xyz, r14, r29
+dp3 r5.x, r5_abs, c3.w
+sub r6.xyz, r14, r30
+dp3 r6.x, r6_abs, c3.w
+sub r5.x, r6.x, r5.x
+cmp r3, r5.x, r30, r29
+.use filtered
+.else
+.if XBR
+rcp r0.z, v1.z
+mad r0.xy, v1, r0.z, c1.y
+frc r10.zw, r0.xyxy
+sub r10.xy, r0, r10.zwzw
+sub r10.zw, r10, c1.y
+mov r0.xy, r10
+.use fetch
+mov r7.w, r3.w
+.use opaque
+.use seen r18
+mov r25, r3
+.use near c20.xx r14
+.use near c20.yx r15
+mov r23, r3
+.use near c20.zx r16
+.use near c20.xy r17
+mov r24, r3
+.use near c20.zy r19
+mov r26, r3
+.use near c20.xz r20
+.use near c20.yz r21
+mov r27, r3
+.use near c20.zz r22
+; r28 and r29: what the texel's corners, x top left, y top right, z bottom
+; right and w bottom left, are like across the diagonal and along it
+mov r28, c6.z
+mov r29, c6.z
+.use far c20.yw
+.use sum r28.z r22
+.use sum r28.w r20
+.use far c20.wy
+.use sum r28.z r22
+.use sum r28.y r16
+.use far c21.xz
+.use sum r28.w r20
+.use sum r28.x r14
+.use far c21.zx
+.use sum r28.x r14
+.use sum r28.y r16
+.use far c20.zw
+.use sum r29.z r21
+.use far c20.wz
+.use sum r29.z r19
+.use far c21.xw
+.use sum r29.w r17
+.use far c20.xw
+.use sum r29.w r21
+.use far c21.wx
+.use sum r29.y r15
+.use far c20.wx
+.use sum r29.y r19
+.use far c21.xy
+.use sum r29.x r17
+.use far c21.yx
+.use sum r29.x r15
+; r8: D-B, B-F, F-H and H-D; r9: E to A, C, I and G; r11: E to B, F, H and
+; D; r12: A-B, B-C, C-F and F-I; r13: I-H, H-G, G-D and D-A
+.use apart r8.x r17 r15
+.use apart r8.y r15 r19
+.use apart r8.z r19 r21
+.use apart r8.w r21 r17
+.use apart r9.x r18 r14
+.use apart r9.y r18 r16
+.use apart r9.z r18 r22
+.use apart r9.w r18 r20
+.use apart r11.x r18 r15
+.use apart r11.y r18 r19
+.use apart r11.z r18 r21
+.use apart r11.w r18 r17
+.use apart r12.x r14 r15
+.use apart r12.y r15 r16
+.use apart r12.z r16 r19
+.use apart r12.w r19 r22
+.use apart r13.x r22 r21
+.use apart r13.y r21 r20
+.use apart r13.z r20 r17
+.use apart r13.w r17 r14
+add r28, r28, r9.wxwx
+add r28, r28, r9.yzyz
+mad r28, r8, c36.y, r28
+add r29, r29, r8.wxwx
+add r29, r29, r8.yzyz
+mad r29, r9, c36.y, r29
+; r30: which corners are cut, 1, or 2 where that is plain
+sub r0, r28, r29
+cmp r0, r0, c6.z, c3.w
+sub r1, r11, c33.y
+cmp r1, r1, c3.w, c6.z
+mul r0, r0, r1
+mul r0, r0, r1.wxyz
+mad r1, r28, c33.z, -r29
+cmp r1, r1, c3.w, c3.x
+mul r30, r0, r1
+; r0, r1 and r4: what of r12, r13 and r9 is alike; r2, r3 and r5: what is
+; not the same
+sub r0, r12, c33.x
+cmp r0, r0, c6.z, c3.w
+sub r1, r13, c33.x
+cmp r1, r1, c6.z, c3.w
+sub r4, r9, c33.x
+cmp r4, r4, c6.z, c3.w
+sub r2, r12, c33.y
+cmp r2, r2, c3.w, c6.z
+sub r3, r13, c33.y
+cmp r3, r3, c3.w, c6.z
+sub r5, r9, c33.y
+cmp r5, r5, c3.w, c6.z
+mov r8, r25
+.use corner z y w r19 r20 r21 r16 r1.y r1.x r0.w r0.z r3.z r2.y r10.z r10.w r26 r11.y r27 r11.z
+.use corner w z x r21 r14 r17 r22 r1.w r1.z r1.y r1.x r2.x r2.w r10.w -r10.z r24 r11.w r27 r11.z
+.use corner y x z r15 r22 r19 r14 r0.w r0.z r0.y r0.x r3.x r3.w -r10.w r10.z r23 r11.x r26 r11.y
+.use corner x w y r17 r16 r15 r20 r0.y r0.x r1.w r1.z r2.z r3.y -r10.z -r10.w r23 r11.x r24 r11.w
+mov r3, r8
+.use filtered
+.else
+.if JINC2
+rcp r0.z, v1.z
+mad r0.xy, v1, r0.z, c1.y
+frc r10.xy, r0
+sub r0.xy, r0, r10
+.use fetch
+mov r7.w, r3.w
+rcp r0.z, v1.z
+mul r0.xy, v1, r0.z
+frc r10.zw, r0.xyxy
+sub r10.xy, r0, r10.zwzw
+sub r14, r10.z, c20
+mul r14, r14, r14
+sub r15, r10.w, c20
+mul r15, r15, r15
+mov r16, c6.z
+mov r17, c6.z
+mov r18, c42.w
+mov r19, c6.z
+.use weights r15.x
+.use row c20.x
+.use weights r15.y
+.use middle c20.y
+.use weights r15.z
+.use middle c20.z
+.use weights r15.w
+.use row c20.w
+rcp r17.x, r17.x
+mul r16, r16, r17.x
+; most of what goes beyond the four in the middle is taken back
+max r18, r16, r18
+min r18, r18, r19
+sub r18, r18, r16
+mad r3, r18, c42.z, r16
+.use filtered
+.else
 .if FILTERED
 ; r8: the texel, its channels not whole, w what of the texels with the mask
 ; bit is in it; r8.w and the rest are over r9.x, what of it is drawn: a
@@ -239,6 +632,9 @@ sub r0.xy, r0, r1
 dp3 r4.x, r3, c3.w
 add r4.x, r4.x, r3.w
 sub r4.x, r4.x, c1.y
+.endif
+.endif
+.endif
 .endif
 ; nor one that is not this pass's
 sub r4.y, r3.w, c1.y

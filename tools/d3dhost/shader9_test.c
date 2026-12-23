@@ -150,8 +150,8 @@ int main(int argc, char **argv)
    }
    for (i = 0; i < N_SHADERS; i++)
    {
-      static char  text[65536];
-      static DWORD ours[8192];
+      static char  text[262144];
+      static DWORD ours[16384];
       static const DWORD position[3] = { 0x0200001f, 0x80000000, 0x90031000 };
       char  *line;
       unsigned ours_words = rhi_d3d9_shaders[i].words, w;

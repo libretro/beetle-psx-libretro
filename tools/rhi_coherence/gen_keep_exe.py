@@ -234,6 +234,9 @@ if any(m in MODES for m in ('textures', 'slanted', 'retexture', 'blended', 'rebl
     noise(640, 0, 256, 256, 0x12345678)
     noise(512, 480, 16, 1, 0x3456789A)
     noise(512, 481, 256, 1, 0x56789ABC)
+    if 'magnified' in MODES:
+        wait_bit(26); gp0(0xA0000000); gp0(xy(544, 480)); gp0(xy(16, 1))
+        for w in (0, 0x03FF0000, 0x03FF03FF, 0x03FF03FF, 0x7C1F03FF, 0x7C1F7C1F, 0x7C1F7C1F, 0x90849084): gp0(w)
     # (a CLUT's first colour: a word of nought. Eight bits a texel: 16)
     wait_bit(26)
     gp0(0x02000000); gp0(xy(512, 481)); gp0(xy(16, 1))
@@ -476,6 +479,9 @@ if 'magnified' in MODES:
     textured(0, CLUT4, *stretched(16, 16, 20, 40), raw=True)
     textured(1, CLUT8, *stretched(96, 16, 20, 40), raw=True)
     textured(2, 0, *stretched(176, 16, 20, 40), raw=True)
+    # (the 4 bit one again in nothing and three colours, for what goes by
+    # which texels are the same)
+    textured(0, (480 << 6) | (544 >> 4), *stretched(256, 16, 20, 40), raw=True)
     drawmode(2); sprite(16, 96, 20, 40, 64, 64, 0, 'raw')
 if 'break' in MODES:
     background()

@@ -106,7 +106,7 @@ enum { RHI_D3D9_OP_AREA, RHI_D3D9_OP_TRIANGLES, RHI_D3D9_OP_UPLOAD, RHI_D3D9_OP_
  * a 15 bit one taken from the picture as it is there (OP_SNAPSHOT) */
 enum { RHI_D3D9_DRAW_PLAIN, RHI_D3D9_DRAW_4BPP, RHI_D3D9_DRAW_8BPP, RHI_D3D9_DRAW_15BPP, RHI_D3D9_DRAW_PICTURE, RHI_D3D9_DRAWS };
 /* How its texels are filtered: the shaders of one texture depth */
-enum { RHI_D3D9_NEAREST, RHI_D3D9_BILINEAR, RHI_D3D9_3POINT, RHI_D3D9_FILTERS };
+enum { RHI_D3D9_NEAREST, RHI_D3D9_BILINEAR, RHI_D3D9_3POINT, RHI_D3D9_SABR, RHI_D3D9_XBR, RHI_D3D9_JINC2, RHI_D3D9_FILTERS };
 /* How a triangle's pixels go on what is there: over it, or one of the
  * GPU's four ways of blending, its number and 1 */
 enum { RHI_D3D9_OVER, RHI_D3D9_AVERAGE, RHI_D3D9_ADD, RHI_D3D9_SUBTRACT, RHI_D3D9_ADD_QUARTER };
@@ -280,6 +280,12 @@ static struct retro_hw_render_callback rhi_d3d9_hw_render;
 
 /* ---- options ---- */
 
+/* The filter the option asks for, if the device took its shaders */
+static unsigned rhi_d3d9_filter(void)
+{
+   return rhi_d3d9.d3d9_ps_draw[rhi_d3d9.d3d9_filter][RHI_D3D9_DRAW_15BPP] ? rhi_d3d9.d3d9_filter : RHI_D3D9_NEAREST;
+}
+
 static int rhi_d3d9_option_int(const char *key, int otherwise)
 {
    struct retro_variable var;
@@ -349,7 +355,6 @@ void rhi_d3d9_refresh_variables(void)
 
    rhi_d3d9.d3d9_scale_wanted = rhi_d3d9_requested_scale();
 
-   /* (SABR, xBR and JINC2 are not had) */
    rhi_d3d9.d3d9_filter = RHI_D3D9_NEAREST;
    var.key   = BEETLE_OPT(filter);
    var.value = NULL;
@@ -359,6 +364,12 @@ void rhi_d3d9_refresh_variables(void)
          rhi_d3d9.d3d9_filter = RHI_D3D9_BILINEAR;
       else if (!strcmp(var.value, "3-point"))
          rhi_d3d9.d3d9_filter = RHI_D3D9_3POINT;
+      else if (!strcmp(var.value, "SABR"))
+         rhi_d3d9.d3d9_filter = RHI_D3D9_SABR;
+      else if (!strcmp(var.value, "xBR"))
+         rhi_d3d9.d3d9_filter = RHI_D3D9_XBR;
+      else if (!strcmp(var.value, "JINC2"))
+         rhi_d3d9.d3d9_filter = RHI_D3D9_JINC2;
    }
    rhi_d3d9.d3d9_sprites_nearest = rhi_d3d9_option_nearest(BEETLE_OPT(filter_exclude_sprite));
    rhi_d3d9.d3d9_flat_nearest    = rhi_d3d9_option_nearest(BEETLE_OPT(filter_exclude_2d_polygon));
@@ -1370,7 +1381,7 @@ static void rhi_d3d9_polygon(const PS_GPU *g, uint32_t cc, bool cont, const uint
             if (v[i].dv_v > greatest_v) greatest_v = v[i].dv_v;
          }
          rhi_d3d9_limits(v, 3, (int)least_u, (int)least_v, (int)greatest_u, (int)greatest_v);
-         filter = rhi_d3d9.d3d9_filter;
+         filter = rhi_d3d9_filter();
          if (rhi_d3d9.d3d9_flat_nearest > (blend != RHI_D3D9_OVER ? 1u : 0u) && rhi_d3d9_like_sprite(v))
             filter = RHI_D3D9_NEAREST;
          for (i = 0; i < 3; i++)
@@ -1463,7 +1474,7 @@ static void rhi_d3d9_sprite(const PS_GPU *g, uint32_t cc, const uint32_t *cb)
          rhi_d3d9_texture_place(v, 6);
       }
       if (textured && rhi_d3d9.d3d9_sprites_nearest <= (blend != RHI_D3D9_OVER ? 1u : 0u))
-         filter = rhi_d3d9.d3d9_filter;
+         filter = rhi_d3d9_filter();
       if (rhi_d3d9_list_triangles(v, 6, draw, filter, blend, g->MaskEvalAND != 0, &drawn, &clip, g->MaskSetOR != 0))
          return;
    }
@@ -2020,12 +2031,32 @@ static bool rhi_d3d9_make_all(void)
          { NULL, rhi_d3d9_code_ps_draw4_linear, rhi_d3d9_code_ps_draw8_linear, rhi_d3d9_code_ps_draw15_linear,
            rhi_d3d9_code_ps_drawn_linear },
          { NULL, rhi_d3d9_code_ps_draw4_3point, rhi_d3d9_code_ps_draw8_3point, rhi_d3d9_code_ps_draw15_3point,
-           rhi_d3d9_code_ps_drawn_3point }
+           rhi_d3d9_code_ps_drawn_3point },
+         { NULL, rhi_d3d9_code_ps_draw4_sabr, rhi_d3d9_code_ps_draw8_sabr, rhi_d3d9_code_ps_draw15_sabr,
+           rhi_d3d9_code_ps_drawn_sabr },
+         { NULL, rhi_d3d9_code_ps_draw4_xbr, rhi_d3d9_code_ps_draw8_xbr, rhi_d3d9_code_ps_draw15_xbr,
+           rhi_d3d9_code_ps_drawn_xbr },
+         { NULL, rhi_d3d9_code_ps_draw4_jinc2, rhi_d3d9_code_ps_draw8_jinc2, rhi_d3d9_code_ps_draw15_jinc2,
+           rhi_d3d9_code_ps_drawn_jinc2 }
       };
       const unsigned filter = i / RHI_D3D9_DRAWS, draw = i % RHI_D3D9_DRAWS;
       if (code[filter][draw] && FAILED(IDirect3DDevice9_CreatePixelShader(device, code[filter][draw],
                   &rhi_d3d9.d3d9_ps_draw[filter][draw])))
-         goto failed;
+      {
+         unsigned k;
+         rhi_d3d9.d3d9_ps_draw[filter][draw] = NULL;
+         if (filter <= RHI_D3D9_3POINT)
+            goto failed;
+         /* xBR and JINC2 are longer than the 512 instructions shader model
+          * 3 is sure to take: without one of its shaders a filter is not had */
+         if (log_cb)
+            log_cb(RETRO_LOG_WARN, "[D3D9] the device does not take the %s filter's shaders: textures are not filtered with it\n",
+                  filter == RHI_D3D9_SABR ? "SABR" : filter == RHI_D3D9_XBR ? "xBR" : "JINC2");
+         for (k = 0; k < RHI_D3D9_DRAWS; k++)
+            RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_draw[filter][k]);
+         /* (the rest of its shaders are not tried) */
+         i = filter * RHI_D3D9_DRAWS + RHI_D3D9_DRAWS - 1;
+      }
    }
 
    if (psx_pgxp_depth_buffer)
