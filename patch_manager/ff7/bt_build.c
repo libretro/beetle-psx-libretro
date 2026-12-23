@@ -109,7 +109,7 @@ typedef unsigned char u8;
 #define BT_SNAP      11000u
 #define BT_LOOK_W    82u   /* to the end of its parts' addresses */
 #define BT_STATE_W   16u
-#define BT_PRE_W     (66u + BT_LOOK_W + BT_STATE_W + 2u)   /* a draw's words
+#define BT_PRE_W     (66u + BT_LOOK_W + BT_STATE_W + 3u)   /* a draw's words
                             * before its RotMatrix records */
 #define BT_ACTORS    10u
 #define BT_PARTS     10u   /* a stage's parts: in the place of a look */
@@ -541,7 +541,9 @@ static void bt_rot(void)
 #define B_MARK_AT(i) ((volatile u8 *)((i) == 0 ? FA_B_WINDOWS + 0x01u \
       : (i) == 1 ? FA_B_WINDOWS + 0x13u : (i) == 2 ? FA_B_TURN : FA_B_TARGET))
 
-#define B_ICONS (*(volatile u16 *)FA_B_ICONS)
+#define B_ICONS      (*(volatile u16 *)FA_B_ICONS)
+#define B_COUNTS(n)  (*(volatile u16 *)(FA_B_COUNTS + (n) * 16u + 2u))
+#define B_COUNTED(n) (*(volatile u32 *)(FA_B_COUNTS + (n) * 16u + 12u))
 
 /* Actor n's look and state and the marker's into k, or from there */
 static void bt_look(u32 *k, u32 n, u32 put)
@@ -568,11 +570,19 @@ static void bt_look(u32 *k, u32 n, u32 put)
          *B_MARK_AT(i) = (u8)(*k >> i * 8);
       else
          *k |= (u32)*B_MARK_AT(i) << i * 8;
-   /* and the count that turns the signs over the actors' pages */
+   /* and the count that turns the signs over the actors' pages, and the
+    * counts down over him, which go on by the time and not by the draw */
    if (put)
-      B_ICONS = (u16)k[1];
+   {
+      B_ICONS      = (u16)k[1];
+      B_COUNTS(n)  = (u16)(k[1] >> 16);
+      B_COUNTED(n) = k[2];
+   }
    else
-      k[1] = B_ICONS;
+   {
+      k[1] = B_ICONS | (u32)B_COUNTS(n) << 16;
+      k[2] = B_COUNTED(n);
+   }
 }
 
 /* The state of the game's random numbers, in its small data: how many were
@@ -2532,7 +2542,9 @@ static u32 bt_own(const struct bt_rec *rk, u32 slot, u32 present, u32 hold)
 }
 
 /* Whether a frame's list draws off the two buffers (a drawing area's
- * corner past them), as Odin's cut keeps what it then slides apart */
+ * corner past them), as Odin's cut keeps what it then slides apart, or
+ * copies what it drew to there, as the heat after Ifrit's fire does for the
+ * next frame to draw over itself */
 static u32 bt_off_screen(const struct bt_rec *r)
 {
    u32 i, k;
@@ -2541,6 +2553,12 @@ static u32 bt_off_screen(const struct bt_rec *r)
       const volatile u32 *q = (const volatile u32 *)(0x80000000u
             | (i < r->nol ? r->ol[i] : r->oo[i - r->nol]));
       u32 len = q[0] >> 24;
+      if (len >= 4 && (q[1] >> 24 == 0x80u || q[2] >> 24 == 0x80u))
+      {
+         k = q[1] >> 24 == 0x80u ? 3 : 4;
+         if (k <= len && (q[k] & 0x3ffu) >= 320u)
+            return 1;
+      }
       if (len < 2 || q[1] >> 24 != 0xe3u)
          continue;
       for (k = 1; k <= len; k++)
@@ -2584,6 +2602,8 @@ static void bt_before(u32 s, u32 b)
    for (i = 0; i < B_SSIZE / 4; i++)
       to[i] = from[i];
    bt_drawenv(b);
+   if (!B_NOCLEAR)
+      bt_fill(b);
    bt_dma(s + B_HEAD);
 }
 

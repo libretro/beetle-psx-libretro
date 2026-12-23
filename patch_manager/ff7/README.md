@@ -1560,7 +1560,10 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
   come; what the list draws off screen for frame k to use as a texture (the
   enemies a summon cuts in two) is not there. The callback's first word is
   the struct it drew last: where that is not the last one flipped and the
-  list draws off screen, every picture draws it first (`bt_before`).
+  list draws off screen, or copies its picture there (the heat after Ifrit's
+  fire: each frame's list ends with the copy the next lays over itself),
+  every picture clears and draws it first (`bt_before`). Without the copies
+  there was one frame of whatever the texture memory held.
 - Limit: such a short frame's upload also reaches VRAM before the callback
   draws the frame before it. At one cut of that summon a frame has the floor's
   grey palette and is never seen so on the console, the next frame's palette
@@ -1610,8 +1613,11 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
   and the flames fell in for the pictures between of every fourth frame.
 - Seen and left: such a cone close to the camera, some of whose quarters are
   past the GTE's range, has an edge of a quarter in one picture (Earth Rave).
-- Seen and left: in one fight (548) of two numbers over the same actor the
-  lower one is on top for one present, some 25 pixels.
+- The numbers over the sentenced and those going numb count down by the time,
+  between the draw and the wait. Two bytes and the state's bits by which they
+  are drawn (FA_B_COUNTS, 16 bytes an actor; 0x800C14C0) are kept with the
+  look, or the pictures between had the next number before the frame's own
+  had the last.
 
 ### 6.3 Results and limits
 
@@ -2076,9 +2082,9 @@ the motorcycle and the edge of a figure's shadow on the world map (some 10
 pixels, one step of colour). Fort Condor by hand, in a battle on all four
 releases, to the pixel. The lane `ff7cast` does it for a battle: the first
 fight past its first turn, a spell cast in it and an enemy beaten, and four with a stage or
-effects of their own, on all four releases, and four where a draw leaves
-something changed behind it (rain, the sign over the silenced), one changes
-his pose all at once, or a frame comes late, and Cloud's first limit break.
+effects of their own, on all four releases, and five where a draw leaves
+something changed behind it (rain, the sign over the silenced, the count over
+the sentenced), one changes his pose all at once, or a frame comes late, and Cloud's first limit break.
 It looks
 too for light in a picture between that neither frame beside it has, and for
 pictures between where the count of frames begins again. And no part of the picture may go back:
@@ -2092,11 +2098,13 @@ after: pixels brighter than in both, sharp edges more than either has, and
 how far all of it goes from picture to picture in eight. Its limits are the
 four releases' own figures with some room. Seen to fail with each of these
 off: the models' faces, the alignment, the sheets, the kinds, the list before,
-the two ways to write a pose, and with the Japanese address as it was. All 54
+the two ways to write a pose, the copies of the list before (on the PAL
+disc), and with the Japanese address as it was. All 54
 spells and 16 summons of the American disc were gone through by the same
 measures and by eye at each one's worst pictures (software renderer), at 120.
-So were 48 of the 55 limit breaks in a fight with a party of three; Tifa's
-seven, whose reels take the pad, have not been.
+So were the limit breaks in a fight with a party of three (of Tifa's seven
+all but Meteor Strike were seen by name, her reels being stopped at a few
+times), the 24 enemy skills, 22 commands and 70 uses of items.
 
 ### 10.5 Negative controls
 
