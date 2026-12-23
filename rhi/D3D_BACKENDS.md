@@ -498,7 +498,7 @@ The order of work:
    and JINC2 are longer (1200 and 700 instructions with a 4 bit texture)
    than the 512 shader model 3 is sure to take; where a device refuses a
    filter's shaders textures are drawn unfiltered with it, and the log says
-   so. `tools/rhi_coherence/filter_model.py` works all of them out anew.
+   so. `tools/rhi_coherence/filter_model.c` works all of them out anew.
 11. **Savestates, run-ahead and the device reset** (done). VRAM is the
    software rasterizer's, and all of it is brought over when the device is
    made again. After a load the picture stays wherever the load left VRAM

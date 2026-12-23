@@ -42,7 +42,6 @@ CORE="${1:-./mednafen_psx_hw_libretro.so}"
 case "$CORE" in /*) ;; *) CORE="$PWD/$CORE" ;; esac
 [ -f "$CORE" ] || { echo "no Linux core at $CORE (make HAVE_HW=1)"; exit 1; }
 P=beetle_psx_hw
-FRAMES=20
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
 
@@ -93,7 +92,17 @@ python3 tools/rhi_coherence/gen_edge_exe.py "$T/texedge.exe" pass
 python3 tools/rhi_coherence/gen_edge_exe.py "$T/texread.exe" read
 
 BASE="${P}_pgxp_mode=disabled;${P}_color_format=24bit;${P}_internal_resolution=1x(native);${P}_filter=nearest"
-last="$(printf 'frame_%04d.ppm' "$FRAMES")"
+# How many frames of a content are drawn; the last one is compared. Some
+# show all they have from the third on, the scene of gen_frame_exe.py from
+# the twelfth; a sparse one copies its picture only every fourth.
+frames_of() {
+   case "$1" in
+      semi*|batches*|shown*|beside*|texedge*|texread*) FRAMES=8 ;;
+      sparse*) FRAMES=20 ;;
+      *) FRAMES=14 ;;
+   esac
+   last="$(printf 'frame_%04d.ppm' "$FRAMES")"
+}
 fail=0
 
 # lane11 <name> <content> <vars> <vulkan lane> [directory]: the content on
@@ -192,6 +201,7 @@ lane11_check() {
 D3D11_NEAR="bilinear:16:2 composite:4:1"
 while IFS='|' read -r name content layers vars; do
    [ -n "$name" ] || continue
+   frames_of "$content"
    VKHOST_SYSTEM_DIR="$T/sys" VKHOST_SAVE_DIR="$(vk_save)" \
       VKHOST_VARS="${P}_renderer=hardware_vk;$BASE;$vars" \
       tools/vkhost/vkhost "$CORE" "$T/$content.exe" - "$FRAMES" "$T/vk_$name" \
@@ -292,6 +302,7 @@ done
 # of 1023.
 while IFS='|' read -r name content vars; do
    [ -n "$name" ] || continue
+   frames_of "$content"
    HV="${P}_pgxp_mode=disabled;${P}_internal_resolution=2x;${P}_filter=nearest;${P}_color_format=30bit_hdr;$vars"
    VKHOST_DUMP_RAW=1 VKHOST_SYSTEM_DIR="$T/sys" VKHOST_SAVE_DIR="$(vk_save)" \
       VKHOST_VARS="${P}_renderer=hardware_vk;$HV" \
@@ -335,6 +346,7 @@ LANES
 # At 2x and 4x the pack must be used on Vulkan, D3D12 must draw Vulkan's
 # picture, and D3D11 must be within 64 pixels by 2 of 255 of it (its
 # texture filter's arithmetic rounds as in the filter lanes).
+frames_of hd
 for hd in hd hdfused; do
    mkdir -p "$T/$hd"
    if [ "$hd" = hd ]; then
@@ -380,6 +392,7 @@ for hd in hd hdfused; do
 done
 # The D3D11 interface's version 1: no turn-taking, one frame, handed over
 # as the view at pixel shader register 0.
+frames_of frame
 D3D11HOST_VERSION=1 lane11 v1 frame "" plain
 if ! grep -q "interface version 1" "$T/d3d11_v1.log"; then
    echo "v1: the lane did not run on version 1"
@@ -389,6 +402,7 @@ fi
 # compiled (rhi_d3d12_cache_*); the next one makes them before its first
 # frame. So a second session of the same content adds none - it rewrites
 # the file only when one was added - and draws the same picture.
+frames_of semi
 mkdir -p "$T/save_p"
 for run in 1 2; do
    (cd "$T" && D3D12HOST_VARS="$BASE;${P}_internal_resolution=2x" D3D12HOST_SYSTEM_DIR=sys \
@@ -448,7 +462,10 @@ fi
 # picture.
 # The D3D11 layer likewise with 4 KB vertex and index buffers, which the
 # content's frames outgrow.
-rm -f "$W/rhi/rhi_lib_d3d12.o" "$W/rhi/rhi_lib_d3d11.o"
+# (what the two objects were is put back afterwards, for the next run)
+frames_of frame
+mkdir -p "$T/objects"
+mv "$W/rhi/rhi_lib_d3d12.o" "$W/rhi/rhi_lib_d3d11.o" "$T/objects/"
 if make -s -C "$W" platform=win CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ \
       HAVE_HW=1 EXTRA_FLAGS="-DRHI_D3D12_UPLOAD_BYTES=65536 -DRHI_D3D11_VERTEX_BYTES=4096 -DRHI_D3D11_INDEX_BYTES=4096" \
       -j"$(nproc)" > "$T/build2.log" 2>&1; then
@@ -470,7 +487,9 @@ if make -s -C "$W" platform=win CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32
 else
    grep -n "error" "$T/build2.log" | head; echo "upload blocks: build failed"; fail=1
 fi
-rm -f "$W/rhi/rhi_lib_d3d12.o" "$W/rhi/rhi_lib_d3d11.o"
+touch "$T/objects/rhi_lib_d3d12.o" "$T/objects/rhi_lib_d3d11.o"
+mv "$T/objects/rhi_lib_d3d12.o" "$T/objects/rhi_lib_d3d11.o" "$W/rhi/"
+rm -f "$W/mednafen_psx_hw_libretro.dll"
 
 # Direct3D 9 (rhi/rhi_lib_d3d9.c): VRAM on the device, following the
 # software rasterizer's, the polygons the device draws itself, and the
@@ -755,9 +774,10 @@ done
 if [ "$menu9_ok" = 1 ]; then echo "d3d9-menu: the options it goes by are in the menu"; else fail=1; fi
 
 # The texture filters, against a model of them worked out from the noise
-# the content uploads (tools/rhi_coherence/filter_model.py): the other
+# the content uploads (tools/rhi_coherence/filter_model.c): the other
 # renderers take a texture's coordinates elsewhere in a pixel. With what
 # looks like a sprite left out of filtering, all of it is unfiltered.
+"${CC:-cc}" -std=c89 -pedantic -Wall -Wextra -O2 -o "$T/filter_model" tools/rhi_coherence/filter_model.c -lm
 lane9filter()
 {
    # $1 name, $2 scale, $3 the model's filter, $4 options
@@ -767,7 +787,7 @@ lane9filter()
       timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
       magnified.exe 40 "d3d9_$1" > "d3d9_$1.log" 2>&1) ||
       { echo "$1: the Direct3D 9 host failed"; fail=1; return; }
-   if out9="$(python3 tools/rhi_coherence/filter_model.py "$T/d3d9_$1/frame_0040.ppm" "$2" "$3")"; then
+   if out9="$("$T/filter_model" "$T/d3d9_$1/frame_0040.ppm" "$2" "$3")"; then
       echo "$1: $out9"
    else
       echo "$out9"; echo "$1: not the model's picture"; fail=1

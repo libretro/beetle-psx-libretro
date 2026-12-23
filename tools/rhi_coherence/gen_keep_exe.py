@@ -81,7 +81,7 @@ the output path:
   break   an upload broken off half way by GP1(01h), and drawn on
   magnified  the noise at 4, 8 and 15 bits, 16 texels a side on quads of
           64 pixels, and a sprite of it one to one: filtered, what
-          tools/rhi_coherence/filter_model.py says they are
+          tools/rhi_coherence/filter_model.c says they are
   touch   a fill of (0,0)-(15,15) in the colour it has: nothing to see,
           and a write inside the display area every frame
 
