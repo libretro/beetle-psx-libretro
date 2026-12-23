@@ -120,6 +120,9 @@
 #define FA_B_WINDOWS     0x800f5548
 #define FA_B_TURN        0x800f3c9c
 #define FA_B_TARGET      0x801590f8
+#define FA_B_ICONS       0x800ea774
+#define FA_B_RAIN        0x8015e5e4
+#define FA_B_STAGE       0x80163a10
 #define FA_B_FN_SHADOW   0x800bb030
 #define FA_B_FN_LINKOT   0x800d8b58
 #define FA_B_WAIT_RET    0x800d8aa0
@@ -235,6 +238,9 @@
 #define FA_B_WINDOWS     0x800f5418
 #define FA_B_TURN        0x800f3b6c
 #define FA_B_TARGET      0x80158d7c
+#define FA_B_ICONS       0x800ea798
+#define FA_B_RAIN        0x8015e268
+#define FA_B_STAGE       0x80163690
 #define FA_B_FN_SHADOW   0x800bb7d0
 #define FA_B_FN_LINKOT   0x800d8f34
 #define FA_B_WAIT_RET    0x800d8e7c
@@ -387,6 +393,11 @@
 #define FA_B_WINDOWS     FF_PICK(0x800f514c, 0x800f5160)
 #define FA_B_TURN        FF_PICK(0x800f38a0, 0x800f38b4)
 #define FA_B_TARGET      FF_PICK(0x80158cfc, 0x80158d10)
+/* counted on by every draw of a sign over an actor (asleep, silenced) */
+#define FA_B_ICONS       FF_PICK(0x800ea1ec, 0x800ea200)
+/* the rain's drops, and which stage this is */
+#define FA_B_RAIN        FF_PICK(0x8015e1e8, 0x8015e1fc)
+#define FA_B_STAGE       FF_PICK(0x80163614, 0x80163628)
 #define FA_B_FN_SHADOW   FF_PICK(0x800bb030, 0x800bb030)
 #define FA_B_FN_LINKOT   FF_PICK(0x800d8b60, 0x800d8b60)
 #define FA_B_WAIT_RET    FF_PICK(0x800d8aa8, 0x800d8aa8)

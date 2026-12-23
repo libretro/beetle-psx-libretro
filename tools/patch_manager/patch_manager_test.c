@@ -7480,16 +7480,22 @@ struct ff7_words
    uint32_t env[2];    /* the layers' drawing offset in each of the
                         * field's two frames, the scroll in it */
    uint32_t effects;   /* the effects on models, 0x400 bytes */
+   uint32_t status;    /* a fight: what is drawn of the first actor's
+                        * state, the next 0x74 bytes on */
 };
 static const struct ff7_words ff7_releases[] = {
    {"us",  0x9C560, 0x9A05C, 0x9ABF4, 0x95DD4, 0x74EB0, 0x9AC2F,
-      0x109D4C, 0x11627C, 0x11650C, 0x10AD38, {0xE8FD0, 0x10086C}, 0xDFDFC},
+      0x109D4C, 0x11627C, 0x11650C, 0x10AD38, {0xE8FD0, 0x10086C}, 0xDFDFC,
+      0x151200},
    {"pal", 0x9C42C, 0x99F2C, 0x9AAC0, 0x95CA8, 0x74D94, 0x9AAFB,
-      0x109D10, 0x116240, 0x1164D0, 0x10ACFC, {0xE8FE8, 0x100884}, 0xDFE14},
+      0x109D10, 0x116240, 0x1164D0, 0x10ACFC, {0xE8FE8, 0x100884}, 0xDFE14,
+      0x151214},
    {"int", 0x9BBB0, 0x996B0, 0x9A244, 0x9542C, 0x74D18, 0x9A27F,
-      0x109D1C, 0x11624C, 0x1164DC, 0x10AD08, {0xDB134, 0xF29D0}, 0xD5A9C},
+      0x109D1C, 0x11624C, 0x1164DC, 0x10AD08, {0xDB134, 0xF29D0}, 0xD5A9C,
+      0x1515FC},
    {"jp",  0x9ACF8, 0x987F4, 0x9938C, 0x9456C, 0x73E68, 0x993C7,
-      0x109B8C, 0x1160B8, 0x116348, 0x10AB78, {0xE865C, 0xFFD6C}, 0xDF51C}
+      0x109B8C, 0x1160B8, 0x116348, 0x10AB78, {0xE865C, 0xFFD6C}, 0xDF51C,
+      0x151294}
 };
 static const struct ff7_words *ff7_at = &ff7_releases[0];
 
@@ -8012,6 +8018,81 @@ static void ff7_first_turn(struct core *c, size_t size)
    free(st);
 }
 
+/* Fights in which a draw leaves something changed behind it, or a frame is
+ * another in more than its place: rain, whose drops each draw of the stage
+ * lets fall; the signs over the silenced, turned by each draw of one; one
+ * who falls apart and is put together with his angles written the other
+ * way; and one where a frame comes late. With every picture between the
+ * frame's own there is none that is not a frame's */
+static void ff7_fights_own(struct core *c, uint8_t *ram,
+      const uint8_t *field, uint8_t *at, size_t size)
+{
+   static const unsigned fights[4] = {20, 300, 364, 988};
+   static const char *what[4] = {
+      "the rain between is the frame's",
+      "a sign over an actor keeps its page between",
+      "one who falls apart has his pieces between",
+      "a frame that is late does not show before its pictures between"
+   };
+   const uint32_t m = ff7_at->module;
+   unsigned g, i;
+   for (g = 0; g < 4; g++)
+   {
+      host_pad    = 0;
+      opt_value   = NULL;
+      opt_updated = true;
+      if (!c->unserialize(field, size))
+         break;
+      wr32(ram, m + 0x67Cu, 0xFFFFFF00u);
+      for (i = 0; i < 200 && rd32(ram, m) != 2; i++)
+      {
+         if (rd32(ram, m) == 1)
+            wr32(ram, ff7_at->request, ((uint32_t)fights[g] << 16) | 0x0200u);
+         ff7_run(c, 60);
+      }
+      ff7_run(c, 300);
+      if (fights[g] == 300)
+         for (i = 0; i < 6; i++)
+            wr32(ram, ff7_at->status + i * 0x74u,
+                  rd32(ram, ff7_at->status + i * 0x74u) | 0x80u);
+      opt_value   = "120";
+      opt_updated = true;
+      ff7_run(c, 40);
+      if (rd32(ram, m) != 2 || !c->serialize(at, size))
+      {
+         check(0, "the field's request starts each fight");
+         continue;
+      }
+      pic_edge_on   = 1;
+      pic_edge_n    = 0;
+      pic_edge_most = pic_way_most = 0;
+      ff7_run(c, 2200);
+      pic_edge_on   = 0;
+      if (!ff7_put_fraction(at, size, 0x42544236u, 5)
+            || !c->unserialize(at, size))
+      {
+         check(0, "the builder's state is in the savestate");
+         continue;
+      }
+      ff7_run(c, 16);
+      pic_back_same = 24;
+      pic_back_rows = PIC_GLARE_H;
+      pic_back_on   = 1;
+      pic_back_n    = pic_back_new = 0;
+      ff7_run(c, 1500);
+      pic_back_on   = 0;
+      pic_back_same = 0;
+      pic_back_rows = PIC_BACK_H;
+      if (getenv("PM_VERBOSE"))
+         printf("  fight %u: %u pictures in 187 frames, %u of them not a"
+               " frame's; %u the way\n", fights[g], pic_back_new,
+               pic_back_quick, pic_way_most);
+      check(pic_back_new >= 60 && !pic_back_quick, what[g]);
+      if (fights[g] == 364)
+         check(pic_way_most < 8000, "nor does he turn right round for it");
+   }
+}
+
 /* Final Fantasy VII's first fight, ff7cast <core> <cue> [release] as
  * ff7redraw: asked for by the field's request (formation 300, one in the
  * party), and a spell of ice cast that beats one of the two enemies. Its
@@ -8138,7 +8219,10 @@ static int ff7_cast_mode(const char *core_path, const char *cue,
    else
       check(0, "the builder's state is in the savestate");
    if (field && at)
+   {
       ff7_fights(&c, ram, field, at, size);
+      ff7_fights_own(&c, ram, field, at, size);
+   }
    free(field);
    free(at);
    unload(&c);

@@ -268,6 +268,7 @@ holds a patch in patch memory to that. The core's side is in 9.1.
 | 0x80810100..0x8081FFFF, 0x8086C040..0x8087BF3F, 0x80850040..0x8085803F | battle, while it runs | two frames' model faces (`bt_face_at`, 16 bytes each, 5104 a frame): the work areas of the field, the minigames and the world map, whose magic words (0x80810024, 0x8086C000, 0x80850000) are put to 0 every frame, so that each begins anew |
 | 0x80858040..0x8085C133 | battle, while it runs | frame k-1's struct where its list is still to be drawn (`BT_BEFORE`) |
 | 0x8085C140..0x8085FFFF | battle, while it runs | faces only frame k-1 shows (`BT_GONE`) |
+| 0x8087C000..0x8087C7FF | battle, while it runs | two frames' rain (`BT_RAIN`) |
 | 0x808FF000..0x808FFFFF | loading | state `ff_xram` (16 words; ff_xram[0] is the patch's own setting, written by the core every picture, and the four from ff_xram[4] are a request to the core for a stretch of the disc) then code (limit 0x80900000, asserted by the linker script) |
 
 - The ranges are claimed in coordination: field 0x80800000..0x8083FFFF;
@@ -364,6 +365,11 @@ left as it was.
   gone and none was shown (a battle state from 120: 0 pictures at 59.83
   and 90, 102 and 170 after; verified, and modelled in
   tools/patch_manager/ff_between_test.c).
+- The pictures' pixels are in a pool of 20. A new one goes over the ones there
+  longest of those that are neither on show, to come nor held (`pm_pic_room`):
+  a frame's own is made first and shown last, and by age alone it was lost
+  where a build is two frames ahead. For the same reason the battle takes the
+  slot gone by longest (`bt_slot`).
 - A refused SAVE (a renderer with no slots) ends the tick's builds: no
   in-betweens, the game's own pictures stand.
 - Renderers: the software renderer keeps pictures in an overlay (the free
@@ -375,7 +381,11 @@ left as it was.
   shown last (a hold of at most n-1 presents, once after a load).
 - A SHOW can ask for a hold (bits 24..27 of its present's word): for so
   many presents after its own the slot's picture is shown where none is
-  scheduled, the newest such slot's. Chosen where the present's picture
+  scheduled. Where a slot is held, the newest picture of the last 15
+  presents is the one shown, held itself or not: what is on show does not go
+  back to a picture before it. The same where one to be held is still to come
+  (within 15 presents): the console's own display is at that frame, or past
+  it. A picture on show whose slot is taken stays until another is due. Chosen where the present's picture
   is (`pm_pic_select`), so for every renderer; saved with the slot.
 - Cost (software renderer, measured on the overlay commit): at 8x, three
   pictures cost about 8.7 ms against 16.2 ms before the overlay; at 1x the
@@ -1571,6 +1581,27 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
   step too far in its first pictures. And the marker is one more rotation
   before the bones: frame k-1's are found by their struct, not by their
   number, or the actor stood still between the frames where it comes or goes.
+- The signs over the sleeping and the silenced turn a page by a count that
+  every draw of one steps (FA_B_ICONS, 0x800C2000). It is kept with the
+  actor's look, or the pictures between turned it several times too fast.
+- One stage (0x3A at FA_B_STAGE) has rain: 256 drops (FA_B_RAIN, 52 bytes
+  each) that the stage's draw lets fall 400, splash for eight frames and begin
+  again at a height by the kernel's random numbers (0x80014BE4: its state at
+  gp + 8, + 0xCC to + 0xD4). The heights and splashes (`bt_rain`) and that
+  state are kept as the draw is called; a drop falling in both frames is put
+  between them. Such a stage is drawn again though the view stands still.
+- Two or more rotations of an actor near half a turn at once are a pose
+  written anew (one turns the figure, another turns it back) in a way
+  `bt_turn` has none for. Which way each goes is not known, so the angles are
+  frame k's from the first picture between (`bt_pose_cut`); its place is
+  still put between.
+- A frame may come some presents late. Its forerunner's own picture is held
+  half a frame past the next one's flip; let go before, the console's own
+  display showed the late frame, and the pictures between then went back.
+  The hold ends sooner where there are pictures between, for the slots: it is
+  held up to the present before the first of them.
+- Seen and left: in one fight (548) of two numbers over the same actor the
+  lower one is on top for one present, some 25 pixels.
 
 ### 6.3 Results and limits
 
@@ -2035,7 +2066,9 @@ the motorcycle and the edge of a figure's shadow on the world map (some 10
 pixels, one step of colour). Fort Condor by hand, in a battle on all four
 releases, to the pixel. The lane `ff7cast` does it for a battle: the first
 fight past its first turn, a spell cast in it and an enemy beaten, and four with a stage or
-effects of their own, on all four releases. It looks
+effects of their own, on all four releases, and four where a draw leaves
+something changed behind it (rain, the sign over the silenced), one changes
+his pose all at once, or a frame comes late. It looks
 too for light in a picture between that neither frame beside it has, and for
 pictures between where the count of frames begins again. And no part of the picture may go back:
 blocks of 16 by 16 nearer the picture two before than the one between are

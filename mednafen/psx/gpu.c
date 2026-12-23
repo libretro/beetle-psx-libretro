@@ -3199,16 +3199,81 @@ static uint64_t pm_pic_kept_find(uint32_t counter, uint32_t slot,
    return 0;
 }
 
+/* Whether a picture of the pool is on show, or a slot's that is still to
+ * come or is held */
+static bool pm_pic_wanted(const pm_pic_entry_t *e)
+{
+   unsigned i;
+   if (e == pm_pic.cur)
+      return true;
+   for (i = 0; i < PM_PIC_SLOTS; i++)
+   {
+      const pm_pic_slot_t *s = &pm_pic.slot[i];
+      if (s->valid && !s->lost && s->gen == e->gen
+            && ((s->present + s->hold - pm_pic.counter) & 0xFFFFFF)
+               < 0x800000)
+         return true;
+   }
+   return false;
+}
+
+/* The pool from off for need words is had with no wanted picture lost:
+ * *newest is the newest of the others there, 0 where there is none */
+static bool pm_pic_room(size_t off, size_t need, uint64_t *newest)
+{
+   unsigned i;
+   *newest = 0;
+   if (off + need > pm_pic.pool_words)
+      return false;
+   for (i = 0; i < PM_PIC_POOL; i++)
+   {
+      const pm_pic_entry_t *o = &pm_pic.pool_e[i];
+      if (!o->gen || o->off >= off + need || o->off + pm_pic_words(o) <= off)
+         continue;
+      if (pm_pic_wanted(o))
+         return false;
+      if (o->gen > *newest)
+         *newest = o->gen;
+   }
+   return true;
+}
+
 /* Room in the pool for a picture of w by h of the console's pixels, taken
- * from the pictures there longest; never from the one being scanned */
+ * from the pictures there longest of those not wanted any more (a frame's
+ * own is made before the ones between and shown after them); where they
+ * leave no such room, from the ones there longest. Never from the one being
+ * scanned */
 static pm_pic_entry_t *pm_pic_alloc(unsigned w, unsigned h)
 {
    const size_t need = (size_t)w * h * pm_pic.scale * pm_pic.scale;
    pm_pic_entry_t *e = NULL;
+   uint64_t least = 0, newest;
+   size_t place   = 0;
+   bool room, kept;
    unsigned i, turn;
 
    if (!pm_pic.mem || !need || need > pm_pic.pool_words)
       return NULL;
+   /* on from the last one made, or from the start, or after another */
+   if (pm_pic.pool_head + need > pm_pic.pool_words)
+      pm_pic.pool_head = 0;
+   place = pm_pic.pool_head;
+   room  = pm_pic_room(place, need, &least);
+   for (i = 0; i <= PM_PIC_POOL && !(room && !least); i++)
+   {
+      const pm_pic_entry_t *o = i ? &pm_pic.pool_e[i - 1] : NULL;
+      const size_t at = o ? o->off + pm_pic_words(o) : 0;
+      if ((o && !o->gen) || !pm_pic_room(at, need, &newest))
+         continue;
+      if (!room || newest < least)
+      {
+         place = at;
+         least = newest;
+         room  = true;
+      }
+   }
+   if (room)
+      pm_pic.pool_head = place;
    for (turn = 0; ; turn++)
    {
       if (pm_pic.pool_head + need > pm_pic.pool_words)
@@ -3228,9 +3293,10 @@ static pm_pic_entry_t *pm_pic_alloc(unsigned w, unsigned h)
             && o->off + pm_pic_words(o) > pm_pic.pool_head)
          o->gen = 0;
    }
-   for (i = 0; i < PM_PIC_POOL; i++)
+   for (i = 0, kept = true; i < PM_PIC_POOL; i++)
    {
       pm_pic_entry_t *o = &pm_pic.pool_e[i];
+      bool want;
       if (o == pm_pic.cur)
          continue;
       if (!o->gen)
@@ -3238,8 +3304,12 @@ static pm_pic_entry_t *pm_pic_alloc(unsigned w, unsigned h)
          e = o;
          break;
       }
-      if (!e || o->gen < e->gen)
-         e = o;
+      want = pm_pic_wanted(o);
+      if (!e || (kept && !want) || (kept == want && o->gen < e->gen))
+      {
+         e    = o;
+         kept = want;
+      }
    }
    e->gen = pm_pic.gen_next++;
    e->off = pm_pic.pool_head;
@@ -3273,22 +3343,37 @@ static void pm_pic_select(void)
    }
    if (i == PM_PIC_SLOTS)
    {
-      /* none scheduled: the newest of the slots held this long */
+      /* none scheduled: where a slot is held this long, or one that is to
+       * be held is still to come (the display is at that one's frame, or
+       * past it), the newest of them all. That may be one after the held
+       * one: what is on show does not go back to a picture before it, nor
+       * where its slot is taken for another */
       uint32_t best = 0;
+      bool hold = false, taken = was != NULL;
       const pm_pic_slot_t *held = NULL;
       for (i = 0; i < PM_PIC_SLOTS; i++)
       {
          const pm_pic_slot_t *s = &pm_pic.slot[i];
          const uint32_t gone    = (pm_pic.counter - s->present) & 0xFFFFFF;
-         if (!s->valid || s->lost || !gone || gone > s->hold)
+         if (!s->valid || s->lost || !gone)
             continue;
+         if (was && s->gen == was->gen)
+            taken = false;
+         if (s->hold && gone >= 0xFFFFF1)
+            hold = true;
+         if (gone > 15)
+            continue;
+         if (gone <= s->hold)
+            hold = true;
          if (!held || gone < best)
          {
             held = s;
             best = gone;
          }
       }
-      if (held)
+      if (hold && taken)
+         pm_pic.cur = was;
+      else if (hold && held)
          pm_pic.cur = pm_pic_find(held->gen);
    }
    if (pm_pic.cur != was && pm_pic.open)

@@ -89,6 +89,7 @@ typedef unsigned char u8;
  * k-1's struct as linked, where it is still to be drawn, and the faces
  * only frame k-1 shows (bt_lerp_models) */
 #define BT_BEFORE    0x80858040u
+#define BT_RAIN      0x8087c000u   /* two frames' drops (bt_rain) */
 #define BT_GONE      0x8085c140u
 #define BT_GONE_END  0x80860000u
 
@@ -108,13 +109,15 @@ typedef unsigned char u8;
 #define BT_SNAP      11000u
 #define BT_LOOK_W    82u   /* to the end of its parts' addresses */
 #define BT_STATE_W   16u
-#define BT_PRE_W     (66u + BT_LOOK_W + BT_STATE_W + 1u)   /* a draw's words
+#define BT_PRE_W     (66u + BT_LOOK_W + BT_STATE_W + 2u)   /* a draw's words
                             * before its RotMatrix records */
 #define BT_ACTORS    10u
 #define BT_PARTS     10u   /* a stage's parts: in the place of a look */
 #define BT_PARTS_W   (BT_PARTS * 4u)
 #define BT_LIGHT_W   2u    /* a stage's light: its colour, then how much */
 #define BT_SHAKES_W  2u
+#define BT_RAND_W    4u    /* the game's random numbers: a stage's rain */
+#define BT_CUT_POSE  1400  /* near half a turn */
 #define BT_CUT_TURN  512   /* a part turned further, or moved further: the */
 #define BT_CUT_PASS  2048  /* new place (it went back to its start) */
 #define BT_EDITS     6144u
@@ -221,7 +224,8 @@ struct bt_state
    u32 gpu_busy, dma_stuck, in_build, pending, pending_kind;
    u32 rot_rp, rot_rk, rot_p, rot_d;  /* the actor draw being redrawn */
    u32 rot_rpp, rot_pp;               /* and frame k-2's, or 0 */
-   u32 rot_i, rot_f;
+   u32 rot_i, rot_f, rot_cut;
+   u32 own_slot, own_at;              /* the last frame's own picture */
    /* the frames' other packets, paired in the order they were made */
    u32 npairs, unpaired_k, unpaired_p, sig_loose, nb_kept;
    u32 pair[BT_PAIRS][2];           /* frame k's packet, frame k-1's */
@@ -429,6 +433,33 @@ static const u32 *bt_rot_of(const struct bt_rec *r, const struct bt_draw *p,
    return 0;
 }
 
+/* Whether an actor changes its pose for another written another way: two or
+ * more of its rotations near half a turn at once (one that turns the figure
+ * and one that turns it back). Which way each goes is not known then, and
+ * the wrong way for one turns the figure right round */
+static u32 bt_pose_cut(const struct bt_rec *rp, const struct bt_draw *p,
+      const struct bt_rec *rk, const struct bt_draw *d)
+{
+   u32 i, n = 0;
+   if (!p)
+      return 0;
+   for (i = 0; i < d->nrot; i++)
+   {
+      const u32 *b = &rk->snap[d->snap + 5 * i];
+      const u32 *a = bt_rot_of(rp, p, i, b[0]);
+      u32 at[3];
+      if (!a)
+         continue;
+      bt_turn(a, b, at);
+      if (bt_abs(bt_wrap((s16)b[1] - (s16)at[1])) > BT_CUT_POSE
+            || bt_abs(bt_wrap(((s32)b[1] >> 16) - ((s32)at[1] >> 16)))
+               > BT_CUT_POSE
+            || bt_abs(bt_wrap((s16)b[2] - (s16)at[2])) > BT_CUT_POSE)
+         n++;
+   }
+   return n > 1;
+}
+
 /* An actor's RotMatrix (bt_fps.S hooks 5 and 6: the root's and each
  * bone's, inside the actor's draw, after its animation has set them): the
  * bone's angles and place (+0x20 .. +0x2f of its struct, $a1) kept in the
@@ -471,8 +502,17 @@ static void bt_rot(void)
             z = a;
          bt_turn(a, b, at);
          bt_turn(z, at, zt);
-         o[0] = bt_s16pair(zt[1], at[1], b[1], bt.rot_f, 1, hz);
-         o[1] = (b[2] & 0xffff0000u) | (bt_s16pair(zt[2], at[2], b[2], bt.rot_f, 1, hz) & 0xffffu);
+         if (bt.rot_cut)
+         {
+            o[0] = b[1];
+            o[1] = b[2];
+         }
+         else
+         {
+            o[0] = bt_s16pair(zt[1], at[1], b[1], bt.rot_f, 1, hz);
+            o[1] = (b[2] & 0xffff0000u)
+               | (bt_s16pair(zt[2], at[2], b[2], bt.rot_f, 1, hz) & 0xffffu);
+         }
          o[2] = bt_s16pair(z[3], a[3], b[3], bt.rot_f, 0, hz);
          o[3] = (b[4] & 0xffff0000u) | (bt_s16pair(z[4], a[4], b[4], bt.rot_f, 0, hz) & 0xffffu);
       }
@@ -501,6 +541,8 @@ static void bt_rot(void)
 #define B_MARK_AT(i) ((volatile u8 *)((i) == 0 ? FA_B_WINDOWS + 0x01u \
       : (i) == 1 ? FA_B_WINDOWS + 0x13u : (i) == 2 ? FA_B_TURN : FA_B_TARGET))
 
+#define B_ICONS (*(volatile u16 *)FA_B_ICONS)
+
 /* Actor n's look and state and the marker's into k, or from there */
 static void bt_look(u32 *k, u32 n, u32 put)
 {
@@ -526,7 +568,16 @@ static void bt_look(u32 *k, u32 n, u32 put)
          *B_MARK_AT(i) = (u8)(*k >> i * 8);
       else
          *k |= (u32)*B_MARK_AT(i) << i * 8;
+   /* and the count that turns the signs over the actors' pages */
+   if (put)
+      B_ICONS = (u16)k[1];
+   else
+      k[1] = B_ICONS;
 }
+
+/* The state of the game's random numbers, in its small data: how many were
+ * asked for, eight places in the table and which of them is next */
+#define B_RAND(i) (*(volatile u32 *)(FA_GP + ((i) ? 0xc8u + (i) * 4 : 8u)))
 
 /* The stage's parts (a wheel's turn, the walls that pass a lift, a train's
  * shaking) are a step on each time it is drawn, and its light is stepped
@@ -538,6 +589,35 @@ static void bt_look(u32 *k, u32 n, u32 put)
 
 static u32 bt_rgb(u32 a, u32 b, u32 f);
 
+/* One stage has rain: 256 drops, of which each draw of the stage lets every
+ * one fall a step on, or splash, or begin again somewhere above. Their
+ * heights (+0x2a of 52 bytes) and splashes (two bytes, past them all) as a
+ * frame's stage draw is called, into its side's, or there for a picture f of
+ * the way from the other frame's */
+#define B_RAINS     (*(volatile u16 *)FA_B_STAGE == 0x3a)
+#define B_FALL(i)   (*(volatile s16 *)(FA_B_RAIN + (i) * 52u + 0x2a))
+#define B_SPLASH(i) (((volatile u16 *)(FA_B_RAIN + 14336u))[i])
+
+static void bt_rain(u32 side, u32 put, u32 a, u32 f)
+{
+   u32 *k = (u32 *)(BT_RAIN + side * 0x400u);
+   const u32 *o = (const u32 *)(BT_RAIN + (side ^ 1) * 0x400u);
+   u32 i;
+   if (!B_RAINS)
+      return;
+   for (i = 0; i < 256; i++)
+      if (!put)
+         k[i] = (u32)B_SPLASH(i) << 16 | (u16)B_FALL(i);
+      else
+      {
+         s32 v = (s16)k[i], d = v - (s16)o[i];
+         if (a && !((k[i] | o[i]) & 0xff0000u) && d > 0 && d < 1000)
+            v = v - d + bt_lerp(0, d, f);
+         B_FALL(i)   = (s16)v;
+         B_SPLASH(i) = (u16)(k[i] >> 16);
+      }
+}
+
 static void bt_parts_keep(u32 *k)
 {
    u32 n, i;
@@ -548,6 +628,8 @@ static void bt_parts_keep(u32 *k)
       *k++ = B_LIGHT[i];
    for (i = 0; i < BT_SHAKES_W; i++)
       *k++ = B_SHAKES[i];
+   for (i = 0; i < BT_RAND_W; i++)
+      *k++ = B_RAND(i);
 }
 
 /* And there for a picture f of the way from frame k-1's (a, or 0) to frame
@@ -575,6 +657,8 @@ static void bt_parts_put(const u32 *a, const u32 *b, u32 f)
    B_LIGHT[1] = b[1];
    for (i = 0; i < BT_SHAKES_W; i++)
       B_SHAKES[i] = b[BT_LIGHT_W + i];
+   for (i = 0; i < BT_RAND_W; i++)
+      B_RAND(i) = b[BT_LIGHT_W + BT_SHAKES_W + i];
 }
 
 void bt_pre(u32 n)
@@ -648,7 +732,10 @@ void bt_pre(u32 n)
       if (kind)
          bt_look(k + 66, a0, 0);
       else
+      {
          bt_parts_keep(k + 66);
+         bt_rain(r->fside, 0, 0, 0);
+      }
       r->nsnap += BT_PRE_W;
    }
    d->snap = r->nsnap;
@@ -839,12 +926,21 @@ static u32 bt_req(u32 op, u32 slot, u32 x, u32 y, u32 w, u32 h, u32 present)
 /* A slot not waiting for a present still to come */
 static s32 bt_slot(u32 now)
 {
+   /* the one gone by longest: the newest may be on show still */
    u32 s;
+   s32 best = -1, least = 0;
    for (s = 0; s < BT_SLOTS; s++)
-      if (!(bt.slot_used & (1u << s))
-            || (s32)((bt.slot_present[s] - now) << 8) < 0)
+   {
+      s32 d = (s32)((bt.slot_present[s] - now) << 8);
+      if (!(bt.slot_used & (1u << s)))
          return (s32)s;
-   return -1;
+      if (d < least)
+      {
+         least = d;
+         best  = (s32)s;
+      }
+   }
+   return best;
 }
 
 /* ---- the GPU's drawing settings, put back as they were -------------- */
@@ -2128,6 +2224,8 @@ static u32 bt_same(const struct bt_rec *rp, const struct bt_rec *rk,
    for (i = 0; i < 32; i++)
       if (a[i] != b[i])
          return 0;
+   if (!d->kind && B_RAINS)
+      return 0;
    if (!d->kind)
       for (i = 64; i < 64 + BT_PARTS_W + BT_LIGHT_W; i++)
          if (a[i] != b[i])
@@ -2178,14 +2276,18 @@ static u32 bt_between(const struct bt_rec *rpp, const struct bt_rec *rp,
       bt.rot_d = d->kind == 1 || d->kind == 2 ? (u32)d : 0;
       bt.rot_i = 0;
       bt.rot_f = f;
+      bt.rot_cut = bt.rot_d ? bt_pose_cut(rp, p, rk, d) : 0;
       bt.nl[i] = B_POOLP & 0xffffffu;
       bt.gsp = d->sp;
       {
          if (d->kind)
             bt_look((u32 *)&rk->snap[d->snap - BT_PRE_W + 66], d->arg, 1);
          else
+         {
             bt_parts_put(p ? &rp->snap[p->snap - BT_PRE_W + 66] : 0,
                   &rk->snap[d->snap - BT_PRE_W + 66], f);
+            bt_rain(rk->fside, 1, (u32)p, f);
+         }
          bt_gted_put(&rk->snap[d->snap - BT_PRE_W + 34]);
          bt_gte_put(&rk->snap[d->snap - BT_PRE_W + 2]);
          GAME(bt_fns[d->kind], d->arg, 0, 0, 0);
@@ -2517,10 +2619,26 @@ static void bt_build_frame(void)
             ;
       if (slot >= 0)
       {
-         u32 hold = n - 1 + ni - j;
+         /* to the next frame's pictures, and half a frame's more: the next
+          * may be late, and the game's own at its flip is past them */
+         u32 hold = n - 1 + ni - j + ni / 2;
          bt_link();
+         /* the one before is held up to the first picture between and no
+          * more: its place may be wanted for the last of them */
+         if (rp && !cut && bt.slot_used & 1u << bt.own_slot)
+         {
+            u32 at = (flip + first - shift - 1) & 0xffffffu;
+            if ((s32)((bt.own_at - at) << 8) > 0)
+               at = bt.own_at;
+            if ((s32)((bt.slot_present[bt.own_slot] - at) << 8) > 0
+                  && ((bt.slot_present[bt.own_slot] - bt.own_at) & 0xffffffu)
+                     < 16u)
+               bt.slot_present[bt.own_slot] = at;
+         }
          ok = bt_own(rk, (u32)slot, (flip + j - shift) & 0xffffffu,
                hold > 15 ? 15 : hold);
+         bt.own_slot = (u32)slot;
+         bt.own_at   = (flip + j - shift) & 0xffffffu;
       }
       else
          bt.no_slot++;
