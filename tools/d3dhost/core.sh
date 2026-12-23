@@ -528,9 +528,9 @@ fi
 # (what the two objects were is put back afterwards, for the next run)
 frames_of frame
 mkdir -p "$T/objects"
-mv "$W/rhi/rhi_lib_d3d12.o" "$W/rhi/rhi_lib_d3d11.o" "$T/objects/"
+mv "$W/rhi/rhi_lib_d3d12.o" "$W/rhi/rhi_lib_d3d11.o" "$W/rhi/rhi_lib_d3d9.o" "$T/objects/"
 if make -s -C "$W" platform=win CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ \
-      HAVE_HW=1 EXTRA_FLAGS="-DRHI_D3D12_UPLOAD_BYTES=65536 -DRHI_D3D12_GPU_VIEWS=24 -DRHI_D3D11_VERTEX_BYTES=4096 -DRHI_D3D11_INDEX_BYTES=4096" \
+      HAVE_HW=1 EXTRA_FLAGS="-DRHI_D3D12_UPLOAD_BYTES=65536 -DRHI_D3D12_GPU_VIEWS=24 -DRHI_D3D11_VERTEX_BYTES=4096 -DRHI_D3D11_INDEX_BYTES=4096 -DRHI_D3D9_BUFFER_VERTICES=48" \
       -j"$(nproc)" > "$T/build2.log" 2>&1; then
    mkdir -p "$T/small"
    cp "$W/mednafen_psx_hw_libretro.dll" "$T/small/"
@@ -559,11 +559,25 @@ if make -s -C "$W" platform=win CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32
       fail=1
    fi
    lane11 "small buffers" frame "" plain "$T/small"
+   # D3D9 with a vertex buffer of 48, filled again some times in a frame
+   cp "$T/d3d9host.exe" "$T/small/"
+   for dir in "$T" "$T/small"; do
+      (cd "$dir" && D3D12HOST_VARS="${P}_renderer=hardware_d3d9;${P}_internal_resolution=2x" \
+            D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=. timeout 600 "$CACHE/wine.sh" ./d3d9host.exe \
+            mednafen_psx_hw_libretro.dll semi.exe 8 vertices9 > vertices9.log 2>&1 < /dev/null) ||
+            { tail -3 "$dir/vertices9.log"; fail=1; }
+   done
+   if cmp -s "$T/vertices9/frame_0008.ppm" "$T/small/vertices9/frame_0008.ppm"; then
+      echo "vertex buffer: same picture on D3D9 when it is filled again within a frame"
+   else
+      echo "vertex buffer: another picture on D3D9 when it is filled again within a frame"
+      fail=1
+   fi
 else
    grep -n "error" "$T/build2.log" | head; echo "upload blocks: build failed"; fail=1
 fi
-touch "$T/objects/rhi_lib_d3d12.o" "$T/objects/rhi_lib_d3d11.o"
-mv "$T/objects/rhi_lib_d3d12.o" "$T/objects/rhi_lib_d3d11.o" "$W/rhi/"
+touch "$T/objects/rhi_lib_d3d12.o" "$T/objects/rhi_lib_d3d11.o" "$T/objects/rhi_lib_d3d9.o"
+mv "$T/objects/rhi_lib_d3d12.o" "$T/objects/rhi_lib_d3d11.o" "$T/objects/rhi_lib_d3d9.o" "$W/rhi/"
 rm -f "$W/mednafen_psx_hw_libretro.dll"
 
 # Direct3D 9 (rhi/rhi_lib_d3d9.c): VRAM on the device, following the

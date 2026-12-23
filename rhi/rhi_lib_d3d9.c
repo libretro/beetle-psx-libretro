@@ -126,10 +126,23 @@ struct rhi_d3d9_op
    uint16_t op_clip_x0, op_clip_y0, op_clip_x1, op_clip_y1;
    /* Which of rhi_d3d9_depth_groups triangles are tested in, + 1; 0 none */
    uint16_t op_depth_group;
-   uint32_t op_first_vertex, op_vertices;
+   /* Its vertices are in stretches of rhi_d3d9_draw_vertices, as it may
+    * have been added to after others: the first and last, + 1. Where they
+    * are in the vertex buffer, once they are. */
+   uint32_t op_first_stretch, op_last_stretch;
+   uint32_t op_vertices, op_buffered;
 };
+struct rhi_d3d9_stretch { uint32_t st_first, st_count, st_next; };
 #define RHI_D3D9_MAX_OPS      16384
 #define RHI_D3D9_MAX_VERTICES 98304
+#define RHI_D3D9_MAX_STRETCHES 32768
+/* The vertex buffer: some frames' of a game, and filled again when a list
+ * has more. (tools/d3dhost/core.sh builds with a small one.) */
+#ifndef RHI_D3D9_BUFFER_VERTICES
+#define RHI_D3D9_BUFFER_VERTICES 32768
+#endif
+/* How many entries back one that a primitive can be added to is looked for */
+#define RHI_D3D9_JOIN_BACK    32
 #define RHI_D3D9_MAX_AREAS    512        /* brought over in one draw */
 /* Triangles after each other that are tested against each other's depth,
  * and nothing else's: the area they are all in, where the depth buffer is
@@ -138,6 +151,7 @@ struct rhi_d3d9_op
 static struct rhi_d3d9_area        rhi_d3d9_depth_groups[RHI_D3D9_MAX_DEPTH_GROUPS];
 static struct rhi_d3d9_op          rhi_d3d9_ops[RHI_D3D9_MAX_OPS];
 static struct rhi_d3d9_draw_vertex rhi_d3d9_draw_vertices[RHI_D3D9_MAX_VERTICES];
+static struct rhi_d3d9_stretch     rhi_d3d9_stretches[RHI_D3D9_MAX_STRETCHES];
 static struct rhi_d3d9_vertex      rhi_d3d9_area_vertices[RHI_D3D9_MAX_AREAS * 6];
 /* The words of uploads (GPU_KeepUploads), each where it goes in VRAM */
 static uint16_t                    rhi_d3d9_upload_words[RHI_D3D9_VRAM_W * RHI_D3D9_VRAM_H];
@@ -215,7 +229,8 @@ static struct
    /* The list of what to do to the picture (rhi_d3d9_ops), and the rows
     * something in it accounts for. d3d9_picture_whole: the list is not to
     * be gone by, and every marked block is brought over instead. */
-   unsigned d3d9_op_count, d3d9_draw_vertex_count;
+   unsigned d3d9_op_count, d3d9_draw_vertex_count, d3d9_stretch_count;
+   IDirect3DVertexBuffer9 *d3d9_vertex_buffer;
    uint8_t  d3d9_rows_listed[RHI_D3D9_VRAM_H];
    bool     d3d9_picture_whole;
    /* The rows of the drawing area d3d9_rows_listed has already, + 1 */
@@ -466,6 +481,7 @@ static void rhi_d3d9_mark_all(void)
    rhi_d3d9.d3d9_picture_whole     = true;
    rhi_d3d9.d3d9_op_count          = 0;
    rhi_d3d9.d3d9_draw_vertex_count = 0;
+   rhi_d3d9.d3d9_stretch_count     = 0;
    memset(rhi_d3d9.d3d9_brought, 0, sizeof(rhi_d3d9.d3d9_brought));
    memset(rhi_d3d9.d3d9_drawn, 0, sizeof(rhi_d3d9.d3d9_drawn));
    rhi_d3d9.d3d9_snapshot          = 0;
@@ -481,6 +497,7 @@ static void rhi_d3d9_forget_list(void)
    rhi_d3d9.d3d9_depth_group_count = 0;
    rhi_d3d9.d3d9_op_count          = 0;
    rhi_d3d9.d3d9_draw_vertex_count = 0;
+   rhi_d3d9.d3d9_stretch_count     = 0;
    rhi_d3d9.d3d9_snapshot          = 0;
    rhi_d3d9.d3d9_quad_taken        = false;
    memset(rhi_d3d9.d3d9_brought, 0, sizeof(rhi_d3d9.d3d9_brought));
@@ -497,7 +514,8 @@ static struct rhi_d3d9_op *rhi_d3d9_new_op(unsigned vertices)
    if (rhi_d3d9.d3d9_picture_whole)
       return NULL;
    if (     rhi_d3d9.d3d9_op_count >= RHI_D3D9_MAX_OPS
-         || rhi_d3d9.d3d9_draw_vertex_count + vertices > RHI_D3D9_MAX_VERTICES)
+         || rhi_d3d9.d3d9_draw_vertex_count + vertices > RHI_D3D9_MAX_VERTICES
+         || rhi_d3d9.d3d9_stretch_count >= RHI_D3D9_MAX_STRETCHES)
    {
       rhi_d3d9_mark_all();
       return NULL;
@@ -1012,6 +1030,43 @@ void rhi_d3d9_begin_pgxp_depth_group(void)
    rhi_d3d9.d3d9_depth_boundary = rhi_d3d9.d3d9_depth_state.active;
 }
 
+/* The entry triangles within @bounds can be added to, drawn the same way:
+ * the last one, or one before it when nothing listed since lies on them,
+ * so that it is the same whether they come before it or after. */
+static struct rhi_d3d9_op *rhi_d3d9_join(const struct rhi_d3d9_area *bounds,
+      const struct rhi_d3d9_area *clip, unsigned draw, unsigned filter, unsigned blend,
+      bool tested, bool mask_bit, unsigned group, unsigned count)
+{
+   const unsigned last = rhi_d3d9.d3d9_op_count;
+   unsigned back;
+   if (     rhi_d3d9.d3d9_draw_vertex_count + count > RHI_D3D9_MAX_VERTICES
+         || rhi_d3d9.d3d9_stretch_count >= RHI_D3D9_MAX_STRETCHES)
+      return NULL;
+   for (back = 1; back <= last && back <= RHI_D3D9_JOIN_BACK; back++)
+   {
+      struct rhi_d3d9_op *op = &rhi_d3d9_ops[last - back];
+      const bool overlaps = bounds->area_x0 < op->op_x1 && bounds->area_x1 > op->op_x0
+         && bounds->area_y0 < op->op_y1 && bounds->area_y1 > op->op_y0;
+      if (op->op_kind != RHI_D3D9_OP_TRIANGLES)
+         return NULL;
+      if (     op->op_depth_group == group
+            && op->op_draw == draw && op->op_filter == filter
+            && op->op_mask_bit == (uint8_t)mask_bit
+            && op->op_blend == blend && op->op_tested == (uint8_t)tested
+            /* (two passes over primitives that lie on each other would
+             * not be one primitive after the other) */
+            && !(overlaps && rhi_d3d9_two_passes(draw, blend, tested, mask_bit))
+            && op->op_clip_x0 == clip->area_x0 && op->op_clip_y0 == clip->area_y0
+            && op->op_clip_x1 == clip->area_x1 && op->op_clip_y1 == clip->area_y1
+            && op->op_vertices + count <= RHI_D3D9_BUFFER_VERTICES)
+         return op;
+      /* (a depth group is one after the other, from its clear on) */
+      if (overlaps || group || op->op_depth_group)
+         return NULL;
+   }
+   return NULL;
+}
+
 /* Triangles the device draws, all within @bounds, which is inside the
  * drawing area @clip: @count vertices, or false when they are to be left. */
 static bool rhi_d3d9_list_triangles(const struct rhi_d3d9_draw_vertex *vertices, unsigned count,
@@ -1036,24 +1091,7 @@ static bool rhi_d3d9_list_triangles(const struct rhi_d3d9_draw_vertex *vertices,
    if (draw == RHI_D3D9_DRAW_PICTURE && !rhi_d3d9_list_snapshot(vertices->dv_page[0], vertices->dv_page[1], &texels))
       return true;
    group = rhi_d3d9_depth_group(vertices, count, bounds);
-   if (rhi_d3d9.d3d9_op_count)
-   {
-      op = &rhi_d3d9_ops[rhi_d3d9.d3d9_op_count - 1];
-      if (     op->op_kind != RHI_D3D9_OP_TRIANGLES
-            || op->op_depth_group != group
-            || op->op_draw != draw || op->op_filter != filter
-            || op->op_mask_bit != (uint8_t)mask_bit
-            || op->op_blend != blend || op->op_tested != (uint8_t)tested
-            /* (two passes over primitives that lie on each other would
-             * not be one primitive after the other) */
-            || (rhi_d3d9_two_passes(draw, blend, tested, mask_bit)
-               && bounds->area_x0 < op->op_x1 && bounds->area_x1 > op->op_x0
-               && bounds->area_y0 < op->op_y1 && bounds->area_y1 > op->op_y0)
-            || op->op_clip_x0 != clip->area_x0 || op->op_clip_y0 != clip->area_y0
-            || op->op_clip_x1 != clip->area_x1 || op->op_clip_y1 != clip->area_y1
-            || rhi_d3d9.d3d9_draw_vertex_count + count > RHI_D3D9_MAX_VERTICES)
-         op = NULL;
-   }
+   op    = rhi_d3d9_join(bounds, clip, draw, filter, blend, tested, mask_bit, group, count);
    if (op)
    {
       if (bounds->area_x0 < op->op_x0) op->op_x0 = (uint16_t)bounds->area_x0;
@@ -1081,12 +1119,29 @@ static bool rhi_d3d9_list_triangles(const struct rhi_d3d9_draw_vertex *vertices,
       op->op_clip_x1      = (uint16_t)clip->area_x1;
       op->op_clip_y1      = (uint16_t)clip->area_y1;
       op->op_depth_group  = (uint16_t)group;
-      op->op_first_vertex = rhi_d3d9.d3d9_draw_vertex_count;
-      op->op_vertices     = 0;
+      op->op_first_stretch = 0;
+      op->op_last_stretch  = 0;
+      op->op_vertices      = 0;
    }
    memcpy(&rhi_d3d9_draw_vertices[rhi_d3d9.d3d9_draw_vertex_count], vertices, count * sizeof(*vertices));
    if (draw == RHI_D3D9_DRAW_PICTURE)
       rhi_d3d9_texture_onto_picture(&rhi_d3d9_draw_vertices[rhi_d3d9.d3d9_draw_vertex_count], count);
+   if (     op->op_last_stretch
+         && rhi_d3d9_stretches[op->op_last_stretch - 1].st_first
+            + rhi_d3d9_stretches[op->op_last_stretch - 1].st_count == rhi_d3d9.d3d9_draw_vertex_count)
+      rhi_d3d9_stretches[op->op_last_stretch - 1].st_count += count;
+   else
+   {
+      struct rhi_d3d9_stretch *stretch = &rhi_d3d9_stretches[rhi_d3d9.d3d9_stretch_count++];
+      stretch->st_first = rhi_d3d9.d3d9_draw_vertex_count;
+      stretch->st_count = count;
+      stretch->st_next  = 0;
+      if (op->op_last_stretch)
+         rhi_d3d9_stretches[op->op_last_stretch - 1].st_next = rhi_d3d9.d3d9_stretch_count;
+      else
+         op->op_first_stretch = rhi_d3d9.d3d9_stretch_count;
+      op->op_last_stretch = rhi_d3d9.d3d9_stretch_count;
+   }
    op->op_vertices                 += count;
    rhi_d3d9.d3d9_draw_vertex_count += count;
    /* (what it is made of may be under it) */
@@ -1952,6 +2007,7 @@ static void rhi_d3d9_release_all(void)
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_vram);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_scan24);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_draw_decl);
+   RHI_D3D9_RELEASE(rhi_d3d9.d3d9_vertex_buffer);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_vs_color);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_vs_texture);
    for (i = 0; i < RHI_D3D9_FILTERS * RHI_D3D9_DRAWS; i++)
@@ -2027,6 +2083,9 @@ static bool rhi_d3d9_make_all(void)
          || FAILED(IDirect3DDevice9_CreatePixelShader(device, rhi_d3d9_code_ps_vram, &rhi_d3d9.d3d9_ps_vram))
          || FAILED(IDirect3DDevice9_CreatePixelShader(device, rhi_d3d9_code_ps_scan24, &rhi_d3d9.d3d9_ps_scan24))
          || FAILED(IDirect3DDevice9_CreateVertexDeclaration(device, draw_elements, &rhi_d3d9.d3d9_draw_decl))
+         || FAILED(IDirect3DDevice9_CreateVertexBuffer(device,
+               RHI_D3D9_BUFFER_VERTICES * sizeof(rhi_d3d9_draw_vertices[0]), D3DUSAGE_DYNAMIC | D3DUSAGE_WRITEONLY,
+               0, D3DPOOL_DEFAULT, &rhi_d3d9.d3d9_vertex_buffer, NULL))
          || FAILED(IDirect3DDevice9_CreateVertexShader(device, rhi_d3d9_code_vs_color, &rhi_d3d9.d3d9_vs_color))
          || FAILED(IDirect3DDevice9_CreateVertexShader(device, rhi_d3d9_code_vs_texture, &rhi_d3d9.d3d9_vs_texture)))
       goto failed;
@@ -2394,8 +2453,38 @@ static void rhi_d3d9_draw_pass(const struct rhi_d3d9_op *op, const float *consta
    memcpy(rhi_d3d9.d3d9_constants, constants, sizeof(picture));
    memcpy(rhi_d3d9.d3d9_picture_constants, picture, sizeof(picture));
    rhi_d3d9.d3d9_constants_set = true;
-   IDirect3DDevice9_DrawPrimitiveUP(rhi_d3d9.d3d9_device, D3DPT_TRIANGLELIST, op->op_vertices / 3,
-         &rhi_d3d9_draw_vertices[op->op_first_vertex], sizeof(rhi_d3d9_draw_vertices[0]));
+   IDirect3DDevice9_DrawPrimitive(rhi_d3d9.d3d9_device, D3DPT_TRIANGLELIST, op->op_buffered, op->op_vertices / 3);
+}
+
+/* With the device held: the vertices of the entries from @first on, each
+ * one's together, into the vertex buffer, as many as it has room for.
+ * What is drawn from it already keeps what it had. Comes back with the
+ * entry after the last of them: @first when there are none, on a device
+ * that is gone (no entry is larger than the buffer: rhi_d3d9_join). */
+static unsigned rhi_d3d9_buffer_vertices(unsigned first)
+{
+   struct rhi_d3d9_draw_vertex *to = NULL;
+   unsigned i, used = 0;
+   if (FAILED(IDirect3DVertexBuffer9_Lock(rhi_d3d9.d3d9_vertex_buffer, 0, 0, (void **)&to, D3DLOCK_DISCARD)) || !to)
+      return first;
+   for (i = first; i < rhi_d3d9.d3d9_op_count; i++)
+   {
+      struct rhi_d3d9_op *op = &rhi_d3d9_ops[i];
+      uint32_t at;
+      if (op->op_kind != RHI_D3D9_OP_TRIANGLES)
+         continue;
+      if (used + op->op_vertices > RHI_D3D9_BUFFER_VERTICES)
+         break;
+      op->op_buffered = used;
+      for (at = op->op_first_stretch; at; at = rhi_d3d9_stretches[at - 1].st_next)
+      {
+         const struct rhi_d3d9_stretch *stretch = &rhi_d3d9_stretches[at - 1];
+         memcpy(to + used, &rhi_d3d9_draw_vertices[stretch->st_first], stretch->st_count * sizeof(*to));
+         used += stretch->st_count;
+      }
+   }
+   IDirect3DVertexBuffer9_Unlock(rhi_d3d9.d3d9_vertex_buffer);
+   return i;
 }
 
 /* With the device held: how what is drawn goes on what is there. With
@@ -2564,7 +2653,7 @@ static void rhi_d3d9_run_list(void)
    IDirect3DPixelShader9  *pixel_shader  = NULL;
    RECT     clipped;
    uint32_t written[RHI_D3D9_BLOCK_ROWS];
-   unsigned i, areas = 0, group = 0;
+   unsigned i, areas = 0, group = 0, buffered = 0;
    bool     drawing = false, testing = false;
 
    memset(&clipped, 0, sizeof(clipped));
@@ -2631,11 +2720,16 @@ static void rhi_d3d9_run_list(void)
          RECT  clip;
          rhi_d3d9_draw_areas(areas);
          areas = 0;
+         if (i >= buffered && (buffered = rhi_d3d9_buffer_vertices(i)) <= i)
+            continue;
          if (!drawing)
          {
             rhi_d3d9_begin(rhi_d3d9.d3d9_picture, width, height, shades_pixel,
                   rhi_d3d9.d3d9_vram, 0.0f, 0.0f);
             IDirect3DDevice9_SetVertexDeclaration(device, rhi_d3d9.d3d9_draw_decl);
+            /* (DrawPrimitiveUP leaves none) */
+            IDirect3DDevice9_SetStreamSource(device, 0, rhi_d3d9.d3d9_vertex_buffer, 0,
+                  sizeof(rhi_d3d9_draw_vertices[0]));
             IDirect3DDevice9_SetRenderState(device, D3DRS_SCISSORTESTENABLE, TRUE);
             /* (color.vs.asm: VRAM's pixels to clip space. The GPU draws
              * the pixels whose own coordinates are inside a primitive,
@@ -2725,11 +2819,13 @@ static void rhi_d3d9_run_list(void)
       }
    }
    rhi_d3d9_draw_areas(areas);
+   IDirect3DDevice9_SetStreamSource(device, 0, NULL, 0, 0);
    for (i = 0; i < RHI_D3D9_KEPT * RHI_D3D9_BLOCK_ROWS; i++)
       rhi_d3d9.d3d9_kept[i / RHI_D3D9_BLOCK_ROWS].kept_changed[i % RHI_D3D9_BLOCK_ROWS]
          |= written[i % RHI_D3D9_BLOCK_ROWS];
    rhi_d3d9.d3d9_op_count          = 0;
    rhi_d3d9.d3d9_draw_vertex_count = 0;
+   rhi_d3d9.d3d9_stretch_count     = 0;
    rhi_d3d9.d3d9_snapshot          = 0;
    rhi_d3d9_end_depth_group();
    rhi_d3d9.d3d9_depth_group_count = 0;
