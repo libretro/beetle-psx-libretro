@@ -140,7 +140,7 @@ EOF
 # Options changed in play: what is drawn with goes on until the pipelines
 # of the change are made, and none is built on the frame's thread then
 # either, nor on going back before they were. A larger frame has the
-# frontend make its video anew, the device with it (grown, native): what is
+# frontend make its video anew, the device with it (grown*, native): what is
 # drawn with is made in that restart.
 python3 tools/vkhost/gen_semi_exe.py "$OUT/semi.exe"
 while IFS='|' read -r name vars at; do
@@ -157,6 +157,7 @@ done <<EOF
 none|${P}_internal_resolution=2x|
 grown|${P}_internal_resolution=2x|10:${P}_internal_resolution=4x
 native|${P}_internal_resolution=1x|10:${P}_internal_resolution=4x
+grown_msaa|${P}_internal_resolution=2x|10:${P}_internal_resolution=4x;10:${P}_msaa=4x
 shrunk|${P}_internal_resolution=4x|10:${P}_internal_resolution=2x
 msaa|${P}_internal_resolution=2x|10:${P}_msaa=4x
 filter|${P}_internal_resolution=2x|10:${P}_filter=bilinear

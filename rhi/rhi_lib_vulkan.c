@@ -14484,98 +14484,137 @@ static void renderer_prepare_primitive(Renderer *self)
    commandbuffer_prepare_draw(cbh_get(&self->cmd));
 }
 
-/* Every way a primitive is drawn that samples native VRAM or nothing, or
- * with @scaled what was rendered, in a pass that is given a second subpass
- * to blend in the shader (@feedback) or not. @constants: a pipeline holds
- * those too, so each value a primitive can bring is one more - the
- * texture's depth, the offset UVs and the filter when they are on. */
-static void renderer_prepare_primitives(Renderer *self, PrepareTarget *target,
-      bool scaled, bool feedback, bool constants)
+/* What every primitive brings a pipeline: a texture's depth, and the
+ * offset UVs and the filter where those are on. */
+typedef struct PrepareVariant
+{
+   unsigned shift;
+   bool     offset_uv;
+   bool     filtering;
+   bool     first;       /* the one flat primitives are asked for with */
+} PrepareVariant;
+
+/* The opaque ones of a variant, in a pass that is given a second subpass
+ * to blend in the shader (@feedback) or not. */
+static void renderer_prepare_opaque(Renderer *self, PrepareTarget *target,
+      const PrepareVariant *v, bool scaled, bool feedback, bool constants)
 {
    CommandBuffer *cmd = cbh_get(&self->cmd);
-   const bool filter  = self->primitive_filter_mode != FilterMode_NearestNeighbor;
-   const unsigned variants = !constants ? 1 :
-      3 * (self->scaled_uv_offset ? 2 : 1) * (filter ? 2 : 1);
    /* (a depth group compares otherwise; D3D's pipelines are few enough to
     * have both) */
    const unsigned depths = !constants || self->depth_storable ? 2 : 1;
-   SemiTransparentState st;
-   unsigned i, v, mode;
+   unsigned i;
 
    target->feedback = feedback;
    target->subpass  = 0;
    commandbuffer_prepare_target(cmd, target);
-   if (!scaled)
+   if (v->first && !scaled)
    {
       renderer_set_opaque_state(self);
       renderer_dispatch_set_scaled_read_texture(self, false, false);
       renderer_prepare_primitive(self);
    }
+   for (i = 0; i < (constants ? 2u : 1u) * depths; i++)
+   {
+      renderer_set_opaque_texture_state(self,
+            i / depths ? TransMode_SemiTransOpaque : TransMode_Opaque, (i % depths) != 0);
+      renderer_dispatch_set_scaled_read_texture(self, scaled, true);
+      commandbuffer_set_specialization_constant(cmd, SpecConstIndex_HighResTexture, 0);
+      commandbuffer_set_specialization_constant(cmd, SpecConstIndex_FilterMode,
+            v->filtering ? self->primitive_filter_mode : FilterMode_NearestNeighbor);
+      commandbuffer_set_specialization_constant(cmd, SpecConstIndex_Shift, v->shift);
+      commandbuffer_set_specialization_constant(cmd, SpecConstIndex_OffsetUV, (int)v->offset_uv);
+      renderer_prepare_primitive(self);
+   }
+}
+
+/* And the blended ones, tested against the mask bit (@masked) or not. */
+static void renderer_prepare_blended(Renderer *self, PrepareTarget *target,
+      const PrepareVariant *v, bool scaled, bool feedback, bool constants, bool masked)
+{
+   CommandBuffer *cmd = cbh_get(&self->cmd);
+   SemiTransparentState st;
+   unsigned i, mode;
+
    memset(&st, 0, sizeof(st));
    st.scissor_index    = -1;
    st.hd_texture_index = hd_handle_make_none();
    st.scaled_read      = scaled;
    st.canonical_color  = constants && self->render_state.canonical_color;
-   for (v = 0; v < variants; v++)
-   {
-      unsigned rest = v / 3;
-      st.shift     = v % 3;
-      st.offset_uv = self->scaled_uv_offset && (rest & 1);
-      if (self->scaled_uv_offset)
-         rest >>= 1;
-      st.filtering = filter && (rest & 1);
-      target->subpass = 0;
-      commandbuffer_prepare_target(cmd, target);
-      for (i = 0; i < (constants ? 2u : 1u) * depths; i++)
+   st.filtering        = v->filtering;
+   st.masked           = masked;
+   target->feedback    = feedback;
+   target->subpass     = feedback ? 1 : 0;
+   commandbuffer_prepare_target(cmd, target);
+   renderer_set_blended_state(self);
+   for (mode = SemiTransparentMode_None; mode <= SemiTransparentMode_AddQuarter; mode++)
+      for (i = 0; i < 4; i++)
       {
-         renderer_set_opaque_texture_state(self,
-               i / depths ? TransMode_SemiTransOpaque : TransMode_Opaque, (i % depths) != 0);
-         renderer_dispatch_set_scaled_read_texture(self, scaled, true);
-         commandbuffer_set_specialization_constant(cmd, SpecConstIndex_HighResTexture, 0);
-         commandbuffer_set_specialization_constant(cmd, SpecConstIndex_FilterMode,
-               st.filtering ? self->primitive_filter_mode : FilterMode_NearestNeighbor);
-         commandbuffer_set_specialization_constant(cmd, SpecConstIndex_Shift, st.shift);
-         commandbuffer_set_specialization_constant(cmd, SpecConstIndex_OffsetUV, (int)st.offset_uv);
-         renderer_prepare_primitive(self);
-      }
-
-      target->subpass = feedback ? 1 : 0;
-      commandbuffer_prepare_target(cmd, target);
-      renderer_set_blended_state(self);
-      for (mode = SemiTransparentMode_None; mode <= SemiTransparentMode_AddQuarter; mode++)
-         for (i = 0; i < 8; i++)
+         st.semi_transparent = (SemiTransparentMode)mode;
+         st.native_color     = (i & 1) != 0;
+         st.textured         = (i & 2) != 0;
+         /* (a flat one has no texture to differ by) */
+         if (!st.textured && (scaled || !v->first))
+            continue;
+         st.shift            = st.textured ? v->shift : 0;
+         st.offset_uv        = st.textured && v->offset_uv;
+         /* Constants say which colour policy there is; without them
+          * every policy's states are asked for once. (Those of the
+          * canonical one are the mask test's.) */
+         if (constants && (st.native_color != self->render_state.native_color ||
+                  (!feedback && renderer_semi_trans_needs_feedback(self, &st))))
+            continue;
+         renderer_semi_transparent_set_state(self, &st);
+         if (renderer_semi_trans_batch_wants_sub_floor(self, &st))
          {
-            st.semi_transparent = (SemiTransparentMode)mode;
-            st.masked           = (i & 1) != 0;
-            st.native_color     = (i & 2) != 0;
-            st.textured         = (i & 4) != 0;
-            /* (a flat one has no texture to differ by) */
-            if (!st.textured && (scaled || v))
-               continue;
-            /* Constants say which colour policy there is; without them
-             * every policy's states are asked for once. (Those of the
-             * canonical one are the mask test's.) */
-            if (constants && (st.native_color != self->render_state.native_color ||
-                     (!feedback && renderer_semi_trans_needs_feedback(self, &st))))
-               continue;
-            renderer_semi_transparent_set_state(self, &st);
-            if (renderer_semi_trans_batch_wants_sub_floor(self, &st))
-            {
-               renderer_set_sub_ceiling_state(self, &st);
-               renderer_prepare_primitive(self);
-               renderer_semi_transparent_set_state(self, &st);
-            }
+            renderer_set_sub_ceiling_state(self, &st);
             renderer_prepare_primitive(self);
-            if (self->msaa > 1)
-               commandbuffer_set_multisample_state(cmd, false, false, false);
-            if (renderer_semi_trans_batch_wants_sub_floor(self, &st))
-            {
-               renderer_set_sub_floor_state(self);
-               renderer_prepare_primitive(self);
-               commandbuffer_set_depth_test(cmd, true, false);
-            }
+            renderer_semi_transparent_set_state(self, &st);
          }
-   }
+         renderer_prepare_primitive(self);
+         if (self->msaa > 1)
+            commandbuffer_set_multisample_state(cmd, false, false, false);
+         if (renderer_semi_trans_batch_wants_sub_floor(self, &st))
+         {
+            renderer_set_sub_floor_state(self);
+            renderer_prepare_primitive(self);
+            commandbuffer_set_depth_test(cmd, true, false);
+         }
+      }
+}
+
+/* Every way a primitive is drawn that samples native VRAM or nothing, or
+ * with @scaled what was rendered. @constants: a pipeline holds those too,
+ * so each value a primitive can bring is one more, in either kind of pass.
+ * What games draw most comes first, as the threads may still be at it when
+ * the first one draws: textures of 4 and 8 bits before those of 15, with
+ * the filter and the offset before without, and what is tested against the
+ * mask bit after everything that is not. */
+static void renderer_prepare_primitives(Renderer *self, PrepareTarget *target,
+      bool scaled, bool constants)
+{
+   const unsigned offsets  = constants && self->scaled_uv_offset ? 2 : 1;
+   const unsigned filters  = constants &&
+      self->primitive_filter_mode != FilterMode_NearestNeighbor ? 2 : 1;
+   const unsigned variants = constants ? 3 * offsets * filters : 1;
+   const unsigned passes   = constants ? 2 : 1;
+   unsigned masked, n, pass;
+
+   for (masked = 0; masked < 2; masked++)
+      for (n = 0; n < variants; n++)
+      {
+         PrepareVariant v;
+         v.first     = n == 0;
+         v.shift     = constants ? 2 - n % 3 : 0;
+         v.offset_uv = offsets == 2 && !(n / 3 % 2);
+         v.filtering = filters == 2 && n / 3 / offsets == 0;
+         for (pass = 0; pass < passes; pass++)
+         {
+            if (!masked)
+               renderer_prepare_opaque(self, target, &v, scaled, pass != 0, constants);
+            renderer_prepare_blended(self, target, &v, scaled, pass != 0, constants, masked != 0);
+         }
+      }
 }
 
 /* One pass of the display stage: a strip of four over a target of its
@@ -14734,12 +14773,8 @@ static void renderer_prepare_pipelines(Renderer *self)
    }
    renderer_prepare_display(self, renderer_analog_active(self));
 
-   renderer_prepare_primitives(self, &target, false, false, constants);
-   if (constants)
-      renderer_prepare_primitives(self, &target, false, true, true);
-   renderer_prepare_primitives(self, &target, true, false, constants);
-   if (constants)
-      renderer_prepare_primitives(self, &target, true, true, true);
+   renderer_prepare_primitives(self, &target, false, constants);
+   renderer_prepare_primitives(self, &target, true, constants);
    /* What shows when a cable is plugged in or out */
    renderer_prepare_display(self, !renderer_analog_active(self));
 
@@ -21490,21 +21525,28 @@ release:
 
    /* Whether the list has a pipeline that draws as this one: in the same
     * state, with the same vertices and constants, but for the one that
-    * changed. Not which program or pass it is, as another scale or sample
-    * count has its own of both. */
+    * changed. Not which program, pass or subpass it is, nor whether it is
+    * shaded per sample, as another scale or sample count has its own of
+    * each. The
+    * few compute ones all count: a frame resolves with them. */
    static bool pipeline_warm_drawn(const struct PipelineWarm *w,
          const PipelineRecord *r, Program *program)
    {
       const uint32_t mask = pipeline_layout_get_resource_layout(
             program_get_pipeline_layout(program))->combined_spec_constant_mask
          & r->static_state.state.spec_constant_mask & ~(1u << w->drawn_constant);
+      PipelineState state = r->static_state;
       unsigned i, k;
+      if (r->compute)
+         return true;
+      state.state.sample_shading = 0;
       for (i = 0; i < w->num_loaded; i++)
       {
          const PipelineRecord *l = &w->loaded[i];
-         if (       l->compute != r->compute || l->subpass != r->subpass
-               || (l->compute && l->program != r->program)
-               || memcmp(&l->static_state, &r->static_state, sizeof(l->static_state))
+         PipelineState drawn     = l->static_state;
+         drawn.state.sample_shading = 0;
+         if (       l->compute
+               || memcmp(&drawn, &state, sizeof(drawn))
                || memcmp(l->attribs, r->attribs, sizeof(l->attribs))
                || memcmp(l->strides, r->strides, sizeof(l->strides)))
             continue;
