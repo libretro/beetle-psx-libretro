@@ -1544,7 +1544,10 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
 - A stage's draw steps the stage: ten parts of 0x34 bytes (FA_B_PARTS: angles
   and place; the rings of the last fight, the walls that pass the lift at
   1000 a frame, the train's), the counts of a shaking one (FA_B_SHAKES). Its
-  light (FA_B_LIGHT) is stepped after it. They are kept as the draw is called
+  light (FA_B_LIGHT) is stepped after it. So are the bits by which it leaves
+  some of itself out, or all (FA_B_HIDDEN): an effect that hides the stage
+  can end between the draw and the wait, and the pictures between had the
+  stage under the effect's stars for one frame (Pandora's Box). They are kept as the draw is called
   and put between the two frames' for the draws again: from what stood at the
   wait the parts were a step ahead in the pictures between, and went back
   with each frame's own. Of the 90 stages 1, 18, 57, 68, 69 and 78 are not of
@@ -2104,7 +2107,7 @@ how far all of it goes from picture to picture in eight. Its limits are the
 four releases' own figures with some room. Seen to fail with each of these
 off: the models' faces, the alignment, the sheets, the kinds, the list before,
 the two ways to write a pose, the copies of the list before (on the PAL
-disc), the depth of the faces not drawn, and with the Japanese address as it was. All 54
+disc), the depth of the faces not drawn, the stage's hidden bits, and with the Japanese address as it was. All 54
 spells and 16 summons of the American disc were gone through by the same
 measures and by eye at each one's worst pictures (software renderer), at 120.
 So were the limit breaks in a fight with a party of three (of Tifa's seven
@@ -2113,6 +2116,9 @@ times), the 24 enemy skills, 22 commands and 70 uses of items. And so was
 a fight with each of the disc's 246 sets of enemies (every fourth formation
 from 20 to 996, 2400 presents); 29 of them, the summons, the enemy skills and
 the commands at 60 and 90 too.
+On the three other releases the 246 sets were shared out (every third of
+them on each) at 120, and one in the party cast every summon and enemy skill
+and gave every command on all three.
 
 ### 10.5 Negative controls
 

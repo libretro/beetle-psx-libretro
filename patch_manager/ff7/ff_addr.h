@@ -116,6 +116,7 @@
 #define FA_B_PARTS       0x800f8574
 #define FA_B_SHAKES      0x80163f40
 #define FA_B_LIGHT       0x800f5f6c
+#define FA_B_HIDDEN      0x800f877c
 #define FA_B_STATE       0x801515fc
 #define FA_B_WINDOWS     0x800f5548
 #define FA_B_TURN        0x800f3c9c
@@ -235,6 +236,7 @@
 #define FA_B_PARTS       0x800f8210
 #define FA_B_SHAKES      0x80163bc0
 #define FA_B_LIGHT       0x800f5e3c
+#define FA_B_HIDDEN      0x800f8418
 #define FA_B_STATE       0x80151294
 #define FA_B_WINDOWS     0x800f5418
 #define FA_B_TURN        0x800f3b6c
@@ -389,6 +391,7 @@
 #define FA_B_PARTS       FF_PICK(0x800f8178, 0x800f818c)
 #define FA_B_SHAKES      FF_PICK(0x80163b44, 0x80163b58)
 #define FA_B_LIGHT       FF_PICK(0x800f5b70, 0x800f5b84)
+#define FA_B_HIDDEN      FF_PICK(0x800f8380, 0x800f8394)
 #define FA_B_STATE       FF_PICK(0x80151200, 0x80151214)
 /* the marker over an actor: a byte for each of the menu's windows (2 while
  * it is up), whose turn it is, and the one pointed at */

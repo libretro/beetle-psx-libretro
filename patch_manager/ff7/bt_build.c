@@ -592,10 +592,12 @@ static void bt_look(u32 *k, u32 n, u32 put)
 /* The stage's parts (a wheel's turn, the walls that pass a lift, a train's
  * shaking) are a step on each time it is drawn, and its light is stepped
  * after: their angles and places, the light and the shaking's counts, as
- * its draw is called, into k */
+ * its draw is called, into k; and the bits by which it leaves some of
+ * itself out, or all: an effect that hides it can end before the wait */
 #define B_PART(n) ((volatile u32 *)(FA_B_PARTS + (n) * 0x34u))
 #define B_SHAKES  ((volatile u32 *)FA_B_SHAKES)
 #define B_LIGHT   ((volatile u32 *)FA_B_LIGHT)
+#define B_HIDDEN  (*(volatile u8 *)FA_B_HIDDEN)
 
 static u32 bt_rgb(u32 a, u32 b, u32 f);
 
@@ -640,6 +642,7 @@ static void bt_parts_keep(u32 *k)
       *k++ = B_SHAKES[i];
    for (i = 0; i < BT_RAND_W; i++)
       *k++ = B_RAND(i);
+   *k = B_HIDDEN;
 }
 
 /* And there for a picture f of the way from frame k-1's (a, or 0) to frame
@@ -669,6 +672,7 @@ static void bt_parts_put(const u32 *a, const u32 *b, u32 f)
       B_SHAKES[i] = b[BT_LIGHT_W + i];
    for (i = 0; i < BT_RAND_W; i++)
       B_RAND(i) = b[BT_LIGHT_W + BT_SHAKES_W + i];
+   B_HIDDEN = (u8)b[BT_LIGHT_W + BT_SHAKES_W + BT_RAND_W];
 }
 
 void bt_pre(u32 n)

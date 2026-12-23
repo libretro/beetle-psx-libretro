@@ -7484,20 +7484,22 @@ struct ff7_words
                         * state, the next 0x74 bytes on */
    uint32_t states;    /* the first actor's state itself */
    uint32_t counts;    /* what his counts down began at */
+   uint32_t queue;     /* what the actors are to do, 16 of two words; the
+                        * next one's number at + 0x84 */
 };
 static const struct ff7_words ff7_releases[] = {
    {"us",  0x9C560, 0x9A05C, 0x9ABF4, 0x95DD4, 0x74EB0, 0x9AC2F,
       0x109D4C, 0x11627C, 0x11650C, 0x10AD38, {0xE8FD0, 0x10086C}, 0xDFDFC,
-      0x151200, 0xF83E0, 0xF5BB8},
+      0x151200, 0xF83E0, 0xF5BB8, 0xF3958},
    {"pal", 0x9C42C, 0x99F2C, 0x9AAC0, 0x95CA8, 0x74D94, 0x9AAFB,
       0x109D10, 0x116240, 0x1164D0, 0x10ACFC, {0xE8FE8, 0x100884}, 0xDFE14,
-      0x151214, 0xF83F4, 0xF5BCC},
+      0x151214, 0xF83F4, 0xF5BCC, 0xF396C},
    {"int", 0x9BBB0, 0x996B0, 0x9A244, 0x9542C, 0x74D18, 0x9A27F,
       0x109D1C, 0x11624C, 0x1164DC, 0x10AD08, {0xDB134, 0xF29D0}, 0xD5A9C,
-      0x1515FC, 0xF87DC, 0xF5FB4},
+      0x1515FC, 0xF87DC, 0xF5FB4, 0xF3D54},
    {"jp",  0x9ACF8, 0x987F4, 0x9938C, 0x9456C, 0x73E68, 0x993C7,
       0x109B8C, 0x1160B8, 0x116348, 0x10AB78, {0xE865C, 0xFFD6C}, 0xDF51C,
-      0x151294, 0xF8478, 0xF5E84}
+      0x151294, 0xF8478, 0xF5E84, 0xF3C24}
 };
 static const struct ff7_words *ff7_at = &ff7_releases[0];
 
@@ -8357,6 +8359,46 @@ static void ff7_cast_one(struct core *c, const uint8_t *at, size_t size,
             pic_glare_most, pic_edge_over, pic_edge_most, pic_way_most);
 }
 
+/* The fight saved at, and an enemy's skill in it that hides the stage. It
+ * lets it be seen again once the frame's stage is drawn, before the
+ * pictures between are: those have none either. With every picture between
+ * the frame's own there is none that is not a frame's */
+static void ff7_hidden_stage(struct core *c, uint8_t *ram, const uint8_t *at,
+      size_t size)
+{
+   uint8_t *st = (uint8_t *)malloc(size);
+   uint32_t n;
+   if (!st)
+      return;
+   memcpy(st, at, size);
+   if (!ff7_put_fraction(st, size, 0x42544236u, 5)
+         || !c->unserialize(st, size))
+   {
+      check(0, "the builder's state is in the savestate");
+      free(st);
+      return;
+   }
+   n = rd32(ram, ff7_at->queue + 0x84u) & 15u;
+   wr32(ram, ff7_at->queue + n * 8u, 0x0D000006u);
+   wr32(ram, ff7_at->queue + n * 8u + 4u, 0x01F00017u);
+   wr32(ram, ff7_at->queue + 0x84u, (n + 1u) & 15u);
+   ff7_run(c, 16);
+   pic_back_same = 24;
+   pic_back_rows = PIC_GLARE_H;
+   pic_back_on   = 1;
+   pic_back_n    = pic_back_new = 0;
+   ff7_run(c, 2560);
+   pic_back_on   = 0;
+   pic_back_same = 0;
+   pic_back_rows = PIC_BACK_H;
+   if (getenv("PM_VERBOSE"))
+      printf("  a stage hidden: %u pictures in 320 frames, %u of them not"
+            " a frame's\n", pic_back_new, pic_back_quick);
+   check(pic_back_new >= 250 && !pic_back_quick,
+         "a stage the frame hides is not in the pictures between");
+   free(st);
+}
+
 /* Final Fantasy VII's big magic and summons, ff7spells <core> <cue>
  * [release] as ff7cast: a fight with every spell in hand and the pictures
  * between at 120. What they are made of is put between piece by piece, or
@@ -8458,6 +8500,7 @@ static int ff7_spells_mode(const char *core_path, const char *cue,
          printf("  %u the way as the figure stands again\n", pic_way_most);
       check(pic_way_most > 1000 && pic_way_most < 7200,
             "a figure between turns the short way");
+      ff7_hidden_stage(&c, ram, at, size);
       /* the third: its heat is each frame's picture, copied, over the
        * next's (it goes by a frame's time whether the copy is late: on
        * the PAL disc it is) */
