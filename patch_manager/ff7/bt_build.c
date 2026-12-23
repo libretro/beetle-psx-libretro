@@ -1414,6 +1414,8 @@ static void bt_pair_one(u32 pk, u32 pp)
                               * of rings, is near itself further on too) */
 #define BT_FAR       200u
 #define BT_KINDS     64u
+#define BT_OTHER     4096u   /* calls of a model: not the same thing */
+#define BT_RUN       16u     /* and what it costs that some begin or end */
 
 static void bt_sort(u32 n, u32 *l)
 {
@@ -1782,53 +1784,144 @@ static void bt_lerp_rest(u32 f)
 
 /* ---- the effects' models, face by face ------------------------------ */
 
+/* A shown face's colour in a call, or ~0 */
+static u32 bt_model_rgb(const struct bt_rec *r, u32 c)
+{
+   u32 i;
+   for (i = 0; i < r->em_n[c]; i++)
+   {
+      u32 pk = *bt_face_at(r->fside, r->em_first[c] + i) & 0x7ffffu;
+      if (pk > 1)
+         return ((const volatile u32 *)(0x80000000u | pk << 2))[1] & 0xffffffu;
+   }
+   return BT_NONE;
+}
+
+/* How unlike frame k-1's call d is to frame k's call c of the same model:
+ * how far a corner is off, and the colour's step. One drawn with other
+ * flags (mirrored) is another */
+static u32 bt_model_off(const struct bt_rec *rp, u32 d,
+      const struct bt_rec *rk, u32 c)
+{
+   u32 i, n = 0, sum = 0, step = (rk->em_n[c] >> 3) + 1, a, b;
+   if (rp->em_flags[d] != rk->em_flags[c])
+      return BT_OTHER;
+   for (i = 0; i < rk->em_n[c]; i += step)
+   {
+      struct bt_seen fp, fk;
+      bt_seen_get(&fp, rp->fside, rp->em_first[d] + i);
+      bt_seen_get(&fk, rk->fside, rk->em_first[c] + i);
+      if (fp.pk == 1 || fk.pk == 1)
+         continue;
+      sum += bt_apart(fp.xy, fk.xy, BT_NONE);
+      n++;
+   }
+   sum = n ? sum / (n * 4) : BT_RUN;
+   a   = bt_model_rgb(rp, d);
+   b   = bt_model_rgb(rk, c);
+   if (a != BT_NONE && b != BT_NONE)
+      for (i = 0; i < 24; i += 8)
+         sum += bt_abs((s32)(a >> i & 0xff) - (s32)(b >> i & 0xff)) / 4;
+   return sum < BT_OTHER ? sum : BT_OTHER - 1;
+}
+
+/* Frame k's calls of a model (nk of them in bt.fb) and frame k-1's (np in
+ * bt.fa), one more than the other: they are made in the same order, and
+ * those one frame has over begin or end next to each other, as a thing
+ * made of many does. Row by row over the shorter list, how many of the
+ * longer are left out so far; in bt.ca (on into bt.cb) a byte a place:
+ * whether each of its two (one taken last, one left out last) was come to
+ * from one left out */
+static void bt_models_align(const struct bt_rec *rp, const struct bt_rec *rk,
+      u32 np, u32 nk)
+{
+   u32 more = nk > np, m = more ? np : nk, s = (more ? nk : np) - m, j, g, out;
+   u32 *took = bt.na_, *left = bt.nb_;
+   u8 *way = (u8 *)bt.ca;
+   for (j = 0; j <= m; j++)
+      for (g = 0; g <= s; g++)
+      {
+         u32 t = BT_NONE >> 2, l = BT_NONE >> 2, b = 0;
+         if (j)
+         {
+            /* (took[g] and left[g] are still the row before's) */
+            t = took[g];
+            if (left[g] < t)
+            {
+               t = left[g];
+               b = 1;
+            }
+            t += more ? bt_model_off(rp, bt.fa[j - 1], rk, bt.fb[j + g - 1])
+               : bt_model_off(rp, bt.fa[j + g - 1], rk, bt.fb[j - 1]);
+         }
+         else if (!g)
+            t = 0;
+         if (g)
+         {
+            l = took[g - 1] + BT_RUN;
+            if (left[g - 1] <= l)
+            {
+               l  = left[g - 1];
+               b |= 2;
+            }
+         }
+         took[g] = t;
+         left[g] = l;
+         way[j * (s + 1) + g] = (u8)b;
+      }
+   out = left[s] < took[s];
+   j   = m;
+   g   = s;
+   while (j || g)
+   {
+      u32 b = way[j * (s + 1) + g];
+      if (out)
+      {
+         g--;
+         out = b >> 1;
+      }
+      else
+      {
+         u32 d = bt.fa[more ? j - 1 : j + g - 1],
+             c = bt.fb[more ? j + g - 1 : j - 1];
+         if (rp->em_flags[d] == rk->em_flags[c])
+            bt.em_p[c] = d;
+         j--;
+         out = b & 1;
+      }
+   }
+}
+
 /* Frame k-1's call for each of frame k's: of the same model, as many of
- * it in both frames the one at the same place among them, else the one
- * whose first corner is nearest */
+ * it in both frames the one at the same place among them, else as
+ * bt_models_align has them; one of frame k's over is new */
 static void bt_pair_models(const struct bt_rec *rp, const struct bt_rec *rk)
 {
    u32 c, d;
    for (c = 0; c < rk->nemit; c++)
-   {
-      u32 at = 0, nk = 0, np = 0, hit = BT_NONE, near = BT_NONE;
-      struct bt_seen fp, fk;
       bt.em_p[c] = BT_NONE;
+   for (c = 0; c < rk->nemit; c++)
+   {
+      u32 nk = 0, np = 0;
       if (!rk->em_n[c])
          continue;
-      bt_seen_get(&fk, rk->fside, rk->em_first[c]);
       for (d = 0; d < rk->nemit; d++)
          if (rk->em_n[d] == rk->em_n[c] && rk->em_model[d] == rk->em_model[c])
          {
             if (d < c)
-               at++;
-            nk++;
+               break;               /* done with its first */
+            bt.fb[nk++] = d;
          }
+      if (d < rk->nemit)
+         continue;
       for (d = 0; d < rp->nemit; d++)
          if (rp->em_n[d] == rk->em_n[c] && rp->em_model[d] == rk->em_model[c])
-         {
-            if (np == at)
-               hit = d;
-            np++;
-         }
-      if (np != nk)
-      {
-         hit = BT_NONE;
-         for (d = 0; d < rp->nemit; d++)
-         {
-            u32 e;
-            if (rp->em_n[d] != rk->em_n[c]
-                  || rp->em_model[d] != rk->em_model[c])
-               continue;
-            bt_seen_get(&fp, rp->fside, rp->em_first[d]);
-            e = bt_apart(fp.xy, fk.xy, BT_NONE);
-            if (e < near)
-            {
-               near = e;
-               hit  = d;
-            }
-         }
-      }
-      bt.em_p[c] = hit;
+            bt.fa[np++] = d;
+      if (np == nk)
+         for (d = 0; d < nk; d++)
+            bt.em_p[bt.fb[d]] = bt.fa[d];
+      else if (np)
+         bt_models_align(rp, rk, np, nk);
    }
 }
 

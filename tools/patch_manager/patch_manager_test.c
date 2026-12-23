@@ -8093,6 +8093,52 @@ static void ff7_fights_own(struct core *c, uint8_t *ram,
    }
 }
 
+/* A limit break: the flames round the one who has it, cones one in the
+ * other, a new one every four frames as the oldest ends. In that frame
+ * each has another place among them than it had in the frame before */
+static void ff7_limit(struct core *c, uint8_t *ram, const uint8_t *field,
+      size_t size)
+{
+   const uint32_t m = ff7_at->module;
+   unsigned i;
+   host_pad    = 0;
+   opt_value   = NULL;
+   opt_updated = true;
+   if (!c->unserialize(field, size))
+      return;
+   wr32(ram, m + 0x67Cu, 0xFFFFFF00u);
+   wr32(ram, m + 0x204u, 0x270F270Fu);
+   ram[m + 0x1E7u] = 0xFF;              /* the gauge */
+   for (i = 0; i < 200 && rd32(ram, m) != 2; i++)
+   {
+      if (rd32(ram, m) == 1)
+         wr32(ram, ff7_at->request, 0x012C0200u);
+      ff7_run(c, 60);
+   }
+   ff7_run(c, 900);
+   opt_value   = "120";
+   opt_updated = true;
+   ff7_run(c, 60);
+   check(rd32(ram, m) == 2, "the field's request starts the fight");
+   for (i = 0; i < 3; i++)
+   {
+      ff7_tap(c, FF7_A, 6);
+      ff7_run(c, 40);
+   }
+   pic_edge_on   = 1;
+   pic_edge_n    = 0;
+   pic_way_most  = 0;
+   ff7_run(c, 180);
+   pic_edge_most = 0;
+   ff7_run(c, 30);
+   if (getenv("PM_VERBOSE"))
+      printf("  a limit break's flames: %u edges of their own, %u the way\n",
+            pic_edge_most, pic_way_most);
+   check(pic_way_most > 1000 && pic_edge_most < 400,
+         "a thing made of many is put between as the ones it was");
+   pic_edge_on   = 0;
+}
+
 /* Final Fantasy VII's first fight, ff7cast <core> <cue> [release] as
  * ff7redraw: asked for by the field's request (formation 300, one in the
  * party), and a spell of ice cast that beats one of the two enemies. Its
@@ -8222,6 +8268,7 @@ static int ff7_cast_mode(const char *core_path, const char *cue,
    {
       ff7_fights(&c, ram, field, at, size);
       ff7_fights_own(&c, ram, field, at, size);
+      ff7_limit(&c, ram, field, size);
    }
    free(field);
    free(at);

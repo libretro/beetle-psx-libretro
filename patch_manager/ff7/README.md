@@ -1600,6 +1600,16 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
   display showed the late frame, and the pictures between then went back.
   The hold ends sooner where there are pictures between, for the slots: it is
   held up to the present before the first of them.
+- The flames at the start of a limit break are cones one in the other, four
+  calls of one model each (a quarter, mirrored by its flags), a new cone every
+  four frames as the oldest ends. Where a frame has fewer or more calls of a
+  model than the one before, they are aligned in their order
+  (`bt_models_align`): flags the same, the corners and the colour near, the
+  ones over next to each other. Each with the nearest first corner, as it was
+  before, three quarters of a cone had their partner in the one that ended,
+  and the flames fell in for the pictures between of every fourth frame.
+- Seen and left: such a cone close to the camera, some of whose quarters are
+  past the GTE's range, has an edge of a quarter in one picture (Earth Rave).
 - Seen and left: in one fight (548) of two numbers over the same actor the
   lower one is on top for one present, some 25 pixels.
 
@@ -2068,7 +2078,8 @@ releases, to the pixel. The lane `ff7cast` does it for a battle: the first
 fight past its first turn, a spell cast in it and an enemy beaten, and four with a stage or
 effects of their own, on all four releases, and four where a draw leaves
 something changed behind it (rain, the sign over the silenced), one changes
-his pose all at once, or a frame comes late. It looks
+his pose all at once, or a frame comes late, and Cloud's first limit break.
+It looks
 too for light in a picture between that neither frame beside it has, and for
 pictures between where the count of frames begins again. And no part of the picture may go back:
 blocks of 16 by 16 nearer the picture two before than the one between are
@@ -2084,6 +2095,8 @@ off: the models' faces, the alignment, the sheets, the kinds, the list before,
 the two ways to write a pose, and with the Japanese address as it was. All 54
 spells and 16 summons of the American disc were gone through by the same
 measures and by eye at each one's worst pictures (software renderer), at 120.
+So were 48 of the 55 limit breaks in a fight with a party of three; Tifa's
+seven, whose reels take the pad, have not been.
 
 ### 10.5 Negative controls
 
