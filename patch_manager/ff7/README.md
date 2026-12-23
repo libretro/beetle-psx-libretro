@@ -1437,6 +1437,11 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
   of its packet while it still faces the front, one that only frame k shows
   from when it does (`bt_lerp_models`). The most a frame has had is 4780
   faces (a summon), of 5104 there is room for.
+  The game works out the depth of the faces it draws; the emit wrapper
+  (`bt_emit`) that of all, so that such a face goes where it is in frame k.
+  With none it went into the table's first entry, before all else: dark
+  specks and hairlines over what a full screen of light covers (Bahamut,
+  Kujata).
 - What no model is known for (sparks, strips, rings, numbers) is made in the
   same order every frame, but for pieces that begin and end. So each frame's
   are taken by address, and where the two frames' lists are not in step they
@@ -2099,12 +2104,15 @@ how far all of it goes from picture to picture in eight. Its limits are the
 four releases' own figures with some room. Seen to fail with each of these
 off: the models' faces, the alignment, the sheets, the kinds, the list before,
 the two ways to write a pose, the copies of the list before (on the PAL
-disc), and with the Japanese address as it was. All 54
+disc), the depth of the faces not drawn, and with the Japanese address as it was. All 54
 spells and 16 summons of the American disc were gone through by the same
 measures and by eye at each one's worst pictures (software renderer), at 120.
 So were the limit breaks in a fight with a party of three (of Tifa's seven
 all but Meteor Strike were seen by name, her reels being stopped at a few
-times), the 24 enemy skills, 22 commands and 70 uses of items.
+times), the 24 enemy skills, 22 commands and 70 uses of items. And so was
+a fight with each of the disc's 246 sets of enemies (every fourth formation
+from 20 to 996, 2400 presents); 29 of them, the summons, the enemy skills and
+the commands at 60 and 90 too.
 
 ### 10.5 Negative controls
 

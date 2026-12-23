@@ -8289,6 +8289,38 @@ static int ff7_cast_mode(const char *core_path, const char *cue,
    return failures != 0;
 }
 
+/* Of the faces of the battle's models that a frame does not draw (kept at
+ * 0x80810100 and 0x8086C040, four words each), how many have their place
+ * in its depth and how many none. A face only the frame before draws is
+ * put there; with none it was before all else, dark over what is lit */
+static void ff7_faces_hidden(const uint8_t *state, size_t size,
+      unsigned *with, unsigned *without)
+{
+   static const uint32_t side[2] = {0x10100u, 0x6C040u};
+   const size_t mark = 0x8A000u + 44u;   /* the state, its mark */
+   size_t i;
+   unsigned g, k;
+   *with = *without = 0;
+   for (i = mark; i + 24 <= size; i++)
+      if (state[i] == 0x36 && state[i + 1] == 0x42 && state[i + 2] == 0x54
+            && state[i + 3] == 0x42)
+         break;
+   if (i + 24 > size)
+      return;
+   for (g = 0; g < 2; g++)
+      for (k = 0; k < 4080; k++)
+      {
+         const uint8_t *f = state + i - mark + side[g] + k * 16;
+         const uint32_t a = rd32le(f);
+         if ((a & 0x7FFFFu) || !(rd32le(f + 4) | rd32le(f + 8) | rd32le(f + 12)))
+            continue;
+         if (a >> 19)
+            ++*with;
+         else
+            ++*without;
+      }
+}
+
 /* n presents of the fight saved at, a spell cast: so many rows down in the
  * command menu, then rows down and columns across in its list */
 static void ff7_cast_one(struct core *c, const uint8_t *at, size_t size,
@@ -8432,6 +8464,16 @@ static int ff7_spells_mode(const char *core_path, const char *cue,
       ff7_cast_one(&c, at, size, 2, 2, 0, 3200);
       check(pic_edge_n > 3000 && pic_edge_most < 8000,
             "a picture between has what the list before it copies");
+      if (c.serialize(at, size))
+      {
+         unsigned with, without;
+         ff7_faces_hidden(at, size, &with, &without);
+         if (getenv("PM_VERBOSE"))
+            printf("  %u faces not drawn have their place in the depth, %u"
+                  " none\n", with, without);
+         check(with > 50 && without * 10 < with,
+               "a face a frame does not draw has its place in the depth");
+      }
    }
    free(at);
    unload(&c);

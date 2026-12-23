@@ -853,7 +853,9 @@ static u32 bt_faces(struct bt_rec *r, u32 n, u32 end)
             __asm__ volatile (".word 0x4b58002d\n\tnop\n\tnop");
          MFC2(7, i);
          e    = (u32)((s32)i >> (bt_regs2[6] & 31));
-         f[0] = (flag & 0x60000u) || e > 0x1fffu ? 1 : 0;
+         /* (its entry also where the game draws none: bt_lerp_models has
+          * the frame before's there) */
+         f[0] = (flag & 0x60000u) || e > 0x1fffu ? 1 : e << 19;
          if (pk < end)
          {
             const volatile u32 *p = (const volatile u32 *)pk;
