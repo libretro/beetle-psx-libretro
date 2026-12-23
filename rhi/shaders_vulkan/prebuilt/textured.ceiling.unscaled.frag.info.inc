@@ -3,7 +3,7 @@
  * output_mask, push_constant_size, spec_constant_mask, then per
  * set: sampled_image, storage_image, uniform_buffer, storage_buffer,
  * sampled_buffer, input_attachment and fp masks. */
-{ 0xf1397d9232399bd9ull,
+{ 0x1f65d5b7edcefa8aull,
 { 0x3fbfu, 0x1u, 32u, 0x1f5fu, {
    { 0x31u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x10u },
    { 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u },
