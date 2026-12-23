@@ -902,7 +902,9 @@ static Image *rhi_d3d12_image_make(Device *self, const ImageCreateInfo *ci)
    desc.Format = (depth && ci->format == VK_FORMAT_D32_SFLOAT) ? DXGI_FORMAT_R32_TYPELESS
       : img->d3d_format;
    desc.SampleDesc.Count = ci->samples ? (UINT)ci->samples : 1;
-   if (ci->usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
+   /* (a multisampled image has to be one or the other, even one that is
+    * only copied, as a savestate's is) */
+   if ((ci->usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) || (desc.SampleDesc.Count > 1 && !depth))
       desc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
    if (ci->usage & VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)
       desc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;

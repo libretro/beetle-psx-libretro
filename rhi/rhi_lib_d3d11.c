@@ -743,7 +743,8 @@ static Image *rhi_d3d11_image_make(Device *self, const ImageCreateInfo *ci,
             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_STORAGE_BIT)) &&
          (!depth || ci->format == VK_FORMAT_D32_SFLOAT))
       bind |= D3D11_BIND_SHADER_RESOURCE;
-   if (ci->usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
+   /* (as D3D12: a multisampled image is a target, even one only copied) */
+   if ((ci->usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) || (samples > 1 && !depth))
       bind |= D3D11_BIND_RENDER_TARGET;
    if (ci->usage & VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)
       bind |= D3D11_BIND_DEPTH_STENCIL;

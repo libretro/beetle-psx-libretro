@@ -100,6 +100,10 @@ Known gaps, to close before it is a default:
   other; D3D12 cannot, and asks for no context then, so that another
   renderer can still be opened. `D3D12HOST_VERSION=1` makes the test host
   such a frontend.
+- **Run-ahead.** `D3DHOST_RUNAHEAD=<n>` runs the first n frames of either
+  test host with a frame of run-ahead and managed states (lanes
+  ahead-plain, ahead-msaa). D3D12 makes a multisampled image only as a
+  render or a depth target, so the copy such a state keeps is one too.
 
 ## The D3D12 backend: `rhi/rhi_lib_d3d12.c`
 

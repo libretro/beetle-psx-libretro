@@ -42,6 +42,8 @@
 #include <libretro.h>
 #include <libretro_d3d11.h>
 
+#include "host_ahead.h"
+
 #define MAX_VARS 512
 static char *var_keys[MAX_VARS], *var_vals[MAX_VARS];
 static int n_vars;
@@ -177,6 +179,8 @@ static void host_reinit_context(void)
 
 static bool RETRO_CALLCONV env_cb(unsigned cmd, void *data)
 {
+   if (host_ahead_env(cmd, data))
+      return true;
    switch (cmd)
    {
       case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
@@ -406,6 +410,14 @@ static int dump_frame(const char *outdir, long number)
    return 1;
 }
 
+/* The next frame: the other sync index, and nothing handed over yet. */
+static void host_frame_begin(void)
+{
+   sync_index       ^= 1;
+   waited_this_frame = 0;
+   frame_new         = 0;
+}
+
 int main(int argc, char **argv)
 {
    HMODULE core;
@@ -482,6 +494,8 @@ int main(int argc, char **argv)
       SYM(size_t, retro_get_memory_size, (unsigned));
       SYM(void, retro_deinit, (void));
 
+      long ahead = getenv("D3DHOST_RUNAHEAD") ? atol(getenv("D3DHOST_RUNAHEAD")) : 0;
+
       retro_set_environment(env_cb);
       retro_init();
       retro_set_video_refresh(video_cb);
@@ -510,10 +524,13 @@ int main(int argc, char **argv)
 
       for (i = 0; i < frames; i++)
       {
-         sync_index        = (unsigned)(i & 1);
-         waited_this_frame = 0;
-         frame_new         = 0;
-         retro_run();
+         if (i < ahead)
+            host_ahead_frame(core, host_frame_begin);
+         else
+         {
+            host_frame_begin();
+            retro_run();
+         }
          if (lock_depth)
          {
             n_left_locked++;
@@ -526,6 +543,7 @@ int main(int argc, char **argv)
          context_used = 1;
       }
 
+      host_ahead_drop();
       hw_render.context_destroy();
       context_live = 0;
       if ((e = getenv("D3D12HOST_RAM_OUT")))
@@ -560,5 +578,5 @@ int main(int argc, char **argv)
          (unsigned)iface.interface_version, n_frames, n_dupes, dumped, n_resets);
    fprintf(stderr, "[d3d11host] contract: no texture %ld, no wait before hand-over %ld, context used without the lock %ld, lock held where it must not be %ld\n",
          n_no_texture, n_no_wait, n_no_lock, n_lock_held + n_left_locked);
-   return (n_no_texture || n_no_wait || n_no_lock || n_lock_held || n_left_locked || !dumped || failed_ram) ? 1 : 0;
+   return (n_no_texture || n_no_wait || n_no_lock || n_lock_held || n_left_locked || !dumped || host_ahead_failed || failed_ram) ? 1 : 0;
 }

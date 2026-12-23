@@ -37,7 +37,7 @@ set -e
 cd "$(dirname "$0")/../.."
 CACHE="${D3DHOST_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/beetle-psx-d3dhost}"
 # (a wrapper from before Direct3D 9 was run does not load DXVK's)
-{ [ -x "$CACHE/wine.sh" ] && grep -q D3D12HOST_VERSION "$CACHE/wine.sh"; } || sh tools/d3dhost/run.sh
+{ [ -x "$CACHE/wine.sh" ] && grep -q D3DHOST_RUNAHEAD "$CACHE/wine.sh"; } || sh tools/d3dhost/run.sh
 CORE="${1:-./mednafen_psx_hw_libretro.so}"
 case "$CORE" in /*) ;; *) CORE="$PWD/$CORE" ;; esac
 [ -f "$CORE" ] || { echo "no Linux core at $CORE (make HAVE_HW=1)"; exit 1; }
@@ -887,6 +887,31 @@ lane_auto()
    fi
    echo "auto-$1: Hardware (Auto) is $2"
 }
+lane_ahead()
+{
+   # $1 name, $2 content, $3 options: with run-ahead, whose states a
+   # hardware renderer keeps on the device, a frame is the next one
+   # without. A state that could not be kept there says so.
+   for h in d3d12 d3d11; do
+      d="$T/ahead_$1_$h"
+      mkdir -p "$d"
+      for run in 19 20; do
+         ahead=""
+         [ "$run" = 19 ] && ahead=19
+         (cd "$T" && env ${ahead:+D3DHOST_RUNAHEAD=$ahead} D3D12HOST_VARS="$BASE;$3" D3D12HOST_SYSTEM_DIR=sys \
+            D3D12HOST_SAVE_DIR="ahead_$1_$h" timeout 600 "$CACHE/wine.sh" "./${h}host.exe" \
+            mednafen_psx_hw_libretro.dll "$2.exe" "$run" "ahead_$1_$h/$run" > "$d/$run.log" 2>&1) ||
+            { grep -v "not in the menu" "$d/$run.log" | tail -4; echo "ahead-$1: the $h host failed"; fail=1; return; }
+         if grep -q "\[D3D1[12]\]" "$d/$run.log"; then
+            grep "\[D3D1[12]\]" "$d/$run.log" | sort | uniq -c | head -4
+            echo "ahead-$1: the $h device layer reported errors"; fail=1; return
+         fi
+      done
+      cmp -s "$d/19/frame_0019.ppm" "$d/20/frame_0020.ppm" ||
+         { echo "ahead-$1: run-ahead changes the picture on $h"; fail=1; return; }
+   done
+   echo "ahead-$1: the next frame's picture on D3D12 and D3D11"
+}
 lane_old()
 {
    # A frontend with only version 1 of the D3D12 interface is not asked for
@@ -903,6 +928,8 @@ lane_old()
    done
    echo "old-d3d12: a frontend without version 2 is not asked for D3D12"
 }
+two lane_ahead plain shown "${P}_internal_resolution=2x"
+two lane_ahead msaa shown "${P}_internal_resolution=2x;${P}_msaa=4x"
 two lane_auto d3d12 hardware_d3d12
 two lane_old
 two lane_auto d3d11 hardware_d3d11
