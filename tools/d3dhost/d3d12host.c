@@ -37,6 +37,7 @@
 
 #define MAX_VARS 512
 static char *var_keys[MAX_VARS], *var_vals[MAX_VARS];
+static int vars_updated;
 static int n_vars;
 
 static ID3D12Device *device;
@@ -219,7 +220,8 @@ static bool RETRO_CALLCONV env_cb(unsigned cmd, void *data)
          return var->value != NULL;
       }
       case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
-         *(bool *)data = false;
+         *(bool *)data = vars_updated != 0;
+         vars_updated  = 0;
          return true;
       case RETRO_ENVIRONMENT_SET_HW_RENDER:
       {
@@ -544,6 +546,8 @@ int main(int argc, char **argv)
       SYM(size_t, retro_get_memory_size, (unsigned));
       SYM(void, retro_deinit, (void));
 
+      long var_at = 0;
+      char var_key[128] = "", var_value[128] = "";
       long ahead = getenv("D3DHOST_RUNAHEAD") ? atol(getenv("D3DHOST_RUNAHEAD")) : 0;
 
       retro_set_environment(env_cb);
@@ -572,8 +576,22 @@ int main(int argc, char **argv)
       context_live  = 1;
       hw_render.context_reset();
 
+      /* D3D12HOST_VAR_AT=frame:key=value: that option changes before that
+       * frame (from 1), and two frames on the host pauses for
+       * D3D12HOST_VAR_PAUSE ms, in which the core's threads make what the
+       * change needs */
+      if ((e = getenv("D3D12HOST_VAR_AT")) && sscanf(e, "%ld:%127[^=]=%127s", &var_at, var_key, var_value) != 3)
+         var_at = 0;
+
       for (i = 0; i < frames; i++)
       {
+         if (var_at && i + 1 == var_at)
+         {
+            add_var(var_key, var_value);
+            vars_updated = 1;
+         }
+         if (var_at && i + 1 == var_at + 2 && (e = getenv("D3D12HOST_VAR_PAUSE")))
+            Sleep((DWORD)atol(e));
          if (i < ahead)
             host_ahead_frame(core, host_frame_begin);
          else

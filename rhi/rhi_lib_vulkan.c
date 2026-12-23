@@ -4716,6 +4716,7 @@ static void commandbuffer_copy_buffer_whole(struct CommandBuffer *self,
       unsigned stride;           /* of the vertices */
    } PrepareTarget;
    static unsigned device_prepares_pipelines(Device *self);
+   static void device_prepared_in_use(Device *self);
    static void commandbuffer_prepare_begin(struct CommandBuffer *self);
    static void commandbuffer_prepare_target(struct CommandBuffer *self,
          const PrepareTarget *target);
@@ -6283,6 +6284,9 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
          /* The policy (renderer_policy_key) the pipelines were last asked
           * for under, plus one; 0: not yet */
          uint32_t prepared_policy;
+         /* One asked for that is not drawn under yet: its pipelines are
+          * still being made; 0: none */
+         uint32_t staged_policy;
          ImageHandle bias_framebuffer;
          ImageHandle framebuffer;
          ImageHandle framebuffer_ssaa;
@@ -6299,7 +6303,7 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
 
          /* Called by TextureTracker (formerly via TextureUploader interface). */
 
-         struct
+         struct RendererPipelines
          {
             Program *copy_to_vram;
             Program *copy_to_vram_masked;
@@ -7309,7 +7313,7 @@ static unsigned renderer_sample_count(unsigned scale, unsigned requested, VkSamp
 
 /* Select the same program variants the replacement will use. The warm-up
  * worker can build their listed pipelines while the old renderer draws. */
-static void renderer_request_programs(Device *device, unsigned scale, unsigned samples)
+static const Renderer *renderer_request_programs(Device *device, unsigned scale, unsigned samples)
 {
    static Renderer probe;
    probe.device = device;
@@ -7317,6 +7321,7 @@ static void renderer_request_programs(Device *device, unsigned scale, unsigned s
    probe.msaa = samples;
    probe.scaled_fb_format = renderer_scaled_format(device);
    renderer_init_pipelines(&probe);
+   return &probe;
 }
 
 static void renderer_snapshot_copy(Renderer *self, const Image *dst, const Image *src);
@@ -7366,6 +7371,7 @@ static void renderer_init(Renderer *self,
    self->scaled_read_live             = false;
    self->preparing                    = false;
    self->prepared_policy              = 0;
+   self->staged_policy                = 0;
    self->bias_framebuffer.data        = NULL;
    self->framebuffer.data             = NULL;
    self->palette_cache.data           = NULL;
@@ -14759,22 +14765,54 @@ static void renderer_prepare_pipelines(Renderer *self)
    self->scaled_read_live = live;
 }
 
-/* What the constants of a primitive's and the display stage's pipelines
- * come from, and the display stage's formats: options all. Asked once a
- * frame, where the options are latched. A pipeline that holds constants
- * is another one under another policy, so all are asked for again when it
- * changes; without constants that finds the display stage's alone. What
- * is not here - the cable, smoothing, supersampling - is asked for
- * whether on or off, so that switching it finds them made. */
-static void renderer_prepare_policy(Renderer *self)
+/* What the options say the primitives are drawn with. */
+typedef struct RendererPolicy
 {
-   uint32_t key = 1u
-      | ((uint32_t)self->primitive_filter_mode << 1)
-      | ((uint32_t)self->render_state.color_mode << 5)
-      | ((uint32_t)self->render_state.dither_mode << 7)
-      | ((uint32_t)(self->render_state.native_color != 0) << 11)
-      | ((uint32_t)(self->render_state.canonical_color != 0) << 12)
-      | ((uint32_t)(self->scaled_uv_offset != 0) << 13)
+   FilterMode       filter;
+   enum psx_internal_color_mode_e color_mode;
+   enum dither_mode dither;
+   bool             native_color;
+   bool             canonical_color;
+   bool             scaled_uv_offset;
+} RendererPolicy;
+
+static void renderer_get_policy(const Renderer *self, RendererPolicy *p)
+{
+   p->filter           = self->primitive_filter_mode;
+   p->color_mode       = self->render_state.color_mode;
+   p->dither           = self->render_state.dither_mode;
+   p->native_color     = self->render_state.native_color;
+   p->canonical_color  = self->render_state.canonical_color;
+   p->scaled_uv_offset = self->scaled_uv_offset;
+}
+
+static void renderer_set_policy(Renderer *self, const RendererPolicy *p)
+{
+   self->primitive_filter_mode        = p->filter;
+   self->render_state.color_mode      = p->color_mode;
+   self->render_state.dither_mode     = p->dither;
+   self->render_state.native_color    = p->native_color;
+   self->render_state.canonical_color = p->canonical_color;
+   self->scaled_uv_offset             = p->scaled_uv_offset;
+}
+
+/* What the constants of a primitive's and the display stage's pipelines
+ * come from, and the display stage's formats: options all, those of the
+ * policy and what the whole core goes by (HDR, PGXP color). A pipeline
+ * that holds constants is another one under another policy, so all are
+ * asked for again when it changes; without constants that finds the
+ * display stage's alone. What is not here - the cable, smoothing,
+ * supersampling - is asked for whether on or off, so that switching it
+ * finds them made. Never 0. */
+static uint32_t renderer_policy_key(Renderer *self, const RendererPolicy *p)
+{
+   return 1u
+      | ((uint32_t)p->filter << 1)
+      | ((uint32_t)p->color_mode << 5)
+      | ((uint32_t)p->dither << 7)
+      | ((uint32_t)(p->native_color != 0) << 11)
+      | ((uint32_t)(p->canonical_color != 0) << 12)
+      | ((uint32_t)(p->scaled_uv_offset != 0) << 13)
       | ((uint32_t)(psx_hdr_active != 0) << 14)
       | ((uint32_t)(psx_hdr_overbright_hot != 0) << 15)
       | ((uint32_t)(psx_pgxp_color != 0) << 16)
@@ -14782,10 +14820,36 @@ static void renderer_prepare_policy(Renderer *self)
       | ((uint32_t)(psx_hdr_active && renderer_post_active()) << 18)
       | ((uint32_t)psx_hdr_sdr_eotf << 21)
       | ((uint32_t)(renderer_post_format(self) != VK_FORMAT_R16G16B16A16_SFLOAT) << 27);
-   if (self->prepared_policy == key)
-      return;
-   self->prepared_policy = key;
+}
+
+/* Asks for the pipelines of a policy @self does not draw with yet. */
+static void renderer_stage_policy(Renderer *self, const RendererPolicy *p)
+{
+   RendererPolicy drawn;
+   renderer_get_policy(self, &drawn);
+   renderer_set_policy(self, p);
    renderer_prepare_pipelines(self);
+   renderer_set_policy(self, &drawn);
+}
+
+/* The same for the renderer that is to take @self's place, at another
+ * scale or sample count: @next has both and its programs. */
+static void renderer_stage_geometry(Renderer *self, const Renderer *next,
+      const RendererPolicy *p)
+{
+   const unsigned scaling   = self->scaling;
+   const unsigned msaa      = self->msaa;
+   const bool     storable  = self->depth_storable;
+   const struct RendererPipelines programs = self->pipelines;
+   self->scaling        = next->scaling;
+   self->msaa           = next->msaa;
+   self->depth_storable = psx_pgxp_depth_buffer && device_can_clear_depth_rects();
+   self->pipelines      = next->pipelines;
+   renderer_stage_policy(self, p);
+   self->scaling        = scaling;
+   self->msaa           = msaa;
+   self->depth_storable = storable;
+   self->pipelines      = programs;
 }
 
 /* RHI-SHARED-END */
@@ -20364,6 +20428,7 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
 #define PIPELINE_WARM_WORKERS      4u
 #define PIPELINE_AHEAD_MAX         1024u   /* a round's */
 #define PIPELINE_AHEAD_SLOTS       2048u   /* a power of two over that */
+#define PIPELINE_AHEAD_KEEP        768u    /* of earlier rounds: with a round's, less than all */
 #define PIPELINE_PASS_SUBPASSES    4u
    /* hash, program, render pass (2 words each), compute, subpass, the
     * state words, blend constants, spec constants, attributes (binding,
@@ -20414,6 +20479,7 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
       const PipelineRecord *rec;     /* NULL: compute without spec constants */
       Hash                  hash;
       uint32_t              ahead;   /* asked for ahead: in which round */
+      uint32_t              drawn;   /* (see drawn_left) */
    } PipelineWarmJob;
 
    /* One asked for ahead comes with its record. */
@@ -20449,6 +20515,8 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
    {
       Hash       hash;       /* 0: a free slot */
       VkPipeline pipeline;
+      uint32_t   round;      /* the last that asked for it */
+      uint32_t   in_use;     /* asked for by the one drawn under */
    } PipelineAheadSlot;
 
    struct PipelineWarm
@@ -20485,18 +20553,31 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
       unsigned               submitted;
       retro_atomic_int_t     finished;
       retro_eventcount_t     done;
+      /* The same for the jobs asked for ahead, those left out counted:
+       * polled, never waited for */
+      unsigned               ahead_submitted;
+      retro_atomic_int_t     ahead_finished;
+      /* Those of a round that the session draws with, going by the list
+       * (pipeline_warm_drawn): built first, and how many are still to be.
+       * Asked about between device_warm_follow, which names the constant
+       * that is another now, and device_warm_settle_drawn. */
+      int                    drawn_constant;  /* -1: none is */
+      retro_atomic_int_t     drawn_left;
       /* What no list has but the renderer can draw with, asked for as it
        * takes up its options (renderer_prepare_pipelines) and built when
        * a thread has nothing listed to build. Nothing waits for these: a
        * draw that comes sooner builds its own, as without them. The table
        * is apart from the programs' so that one goes on the list when it
-       * is first drawn with, and only then. Asking again, after an option
-       * changed, starts a new round: what the last one still had to build
-       * is left, and what nothing drew with is dropped. Render thread
-       * only but for the round, which the threads read. */
+       * is first drawn with, and only then. Asking again, for options
+       * about to change, starts a new round: what the last one still had
+       * to build is left, and what it built is kept, as those options are
+       * still drawn under, or gone back to; past PIPELINE_AHEAD_KEEP what
+       * is neither drawn under nor of the last round is dropped. Render thread only but for the
+       * round, which the threads read. */
       PipelineAheadSlot     *ahead_slots;
       PipelineAheadJob      *ahead_jobs;     /* this round's, until its end */
       unsigned               ahead_count;
+      unsigned               ahead_used;     /* slots not free */
       unsigned               ahead_workers;  /* the first so many build them */
       retro_atomic_int_t     ahead_round;    /* from 1 */
       const RenderPass      *prepare_pass;
@@ -20796,6 +20877,14 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
                && retro_spsc_read_avail(&wk->ahead) >= sizeof(PipelineAheadJob));
    }
 
+   static void pipeline_warm_drawn_made(struct PipelineWarm *w, const PipelineWarmJob *job)
+   {
+      if (!job->drawn)
+         return;
+      retro_atomic_fetch_sub_int(&w->drawn_left, 1);
+      retro_eventcount_notify(&w->done);
+   }
+
    static void pipeline_warm_thread(void *data)
    {
       struct PipelineWarmWorker *wk = (struct PipelineWarmWorker *)data;
@@ -20832,7 +20921,12 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
             job     = ahead.job;
             job.rec = &ahead.rec;
             if (job.ahead != (uint32_t)retro_atomic_load_acquire_int(&w->ahead_round))
-               continue;   /* (of a round that is over) */
+            {
+               /* (of a round that is over) */
+               retro_atomic_fetch_add_int(&w->ahead_finished, 1);
+               pipeline_warm_drawn_made(w, &job);
+               continue;
+            }
          }
          pipeline_warm_build(w, &job, &res);
          /* Room for every job was made at the start; a full queue only
@@ -20842,7 +20936,12 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
                || retro_spsc_write(&wk->results, &res, sizeof(res)) != sizeof(res)))
             vkDestroyPipeline(device_get_device(w->device), res.pipeline, NULL);
          if (job.ahead)
-            continue;   /* (nobody waits for it) */
+         {
+            /* (counted on its own: a start does not wait for it) */
+            retro_atomic_fetch_add_int(&w->ahead_finished, 1);
+            pipeline_warm_drawn_made(w, &job);
+            continue;
+         }
          retro_atomic_fetch_add_int(&w->finished, 1);
          retro_eventcount_notify(&w->done);
       }
@@ -20901,6 +21000,7 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
          job.rec   = r;
          job.hash  = r->hash;
          job.ahead = 0;
+         job.drawn = 0;
          pipeline_warm_submit(w, &job);
       }
    }
@@ -20941,6 +21041,7 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
          job.rp      = NULL;
          job.rec     = NULL;
          job.ahead   = 0;
+         job.drawn   = 0;
          job.hash    = hasher_get(&h);
          if (pipeline_warm_known(w, job.hash))
             return; /* listed: released above */
@@ -21125,13 +21226,14 @@ release:
          retro_spsc_read(&w->workers[i].results, &res, sizeof(res));
          if (res.ahead)
          {
-            /* (dropped when its round is over, or a draw came sooner and
-             * built it) */
-            if (res.ahead != (uint32_t)retro_atomic_load_acquire_int(&w->ahead_round)
+            /* (dropped when a draw came sooner and built it, when two
+             * rounds did, or when the table was emptied meanwhile) */
+            PipelineAheadSlot *slot = pipeline_ahead_slot(w, res.hash);
+            if (slot->hash != res.hash || slot->pipeline != VK_NULL_HANDLE
                   || program_get_pipeline(res.program, res.hash) != VK_NULL_HANDLE)
                vkDestroyPipeline(self->device, res.pipeline, NULL);
             else
-               pipeline_ahead_slot(w, res.hash)->pipeline = res.pipeline;
+               slot->pipeline = res.pipeline;
             continue;
          }
          program_add_pipeline(res.program, res.hash, res.pipeline);
@@ -21165,8 +21267,35 @@ release:
       pipeline_warm_drain(self);
    }
 
-   /* True once the warm-up thread has built everything queued, the results
-    * taken. Render thread; never waits. */
+   /* The next round asked for is for a device made again in play, where
+    * @constant is not what the pipelines on the list hold. */
+   static void device_warm_follow(Device *self, unsigned constant)
+   {
+      if (self->warm)
+         self->warm->drawn_constant = (int)constant;
+   }
+
+   /* Waits for those of that round the listed ones say are drawn with, and
+    * for none of the others. */
+   static void device_warm_settle_drawn(Device *self)
+   {
+      struct PipelineWarm *w = self->warm;
+      if (!w)
+         return;
+      w->drawn_constant = -1;
+      while (retro_atomic_load_acquire_int(&w->drawn_left) > 0)
+      {
+         const int key = retro_eventcount_prepare_wait(&w->done);
+         if (retro_atomic_load_acquire_int(&w->drawn_left) <= 0)
+            retro_eventcount_cancel_wait(&w->done);
+         else
+            retro_eventcount_commit_wait(&w->done, key);
+      }
+      pipeline_warm_drain(self);
+   }
+
+   /* True once the warm-up threads have built everything queued and asked
+    * for ahead, the results taken. Render thread; never waits. */
    static bool device_warm_idle(Device *self)
    {
       struct PipelineWarm *w = self->warm;
@@ -21174,7 +21303,8 @@ release:
          return true;
       device_warm_flush_held(self);
       pipeline_warm_drain(self);
-      return (unsigned)retro_atomic_load_acquire_int(&w->finished) == w->submitted;
+      return (unsigned)retro_atomic_load_acquire_int(&w->finished) == w->submitted
+         && (unsigned)retro_atomic_load_acquire_int(&w->ahead_finished) == w->ahead_submitted;
    }
 
    static int device_warm_take(Device *self, Program *program, Hash hash,
@@ -21252,6 +21382,49 @@ release:
          memset(w->ahead_slots, 0, PIPELINE_AHEAD_SLOTS * sizeof(*w->ahead_slots));
       }
       w->ahead_count = 0;
+      w->ahead_used  = 0;
+   }
+
+   /* What the last round asked for is what is drawn under from now on. */
+   static void device_prepared_in_use(Device *self)
+   {
+      struct PipelineWarm *w = self->warm;
+      unsigned             i;
+      if (!w || !w->ahead_slots)
+         return;
+      for (i = 0; i < PIPELINE_AHEAD_SLOTS; i++)
+         w->ahead_slots[i].in_use =
+            w->ahead_slots[i].round == (uint32_t)retro_atomic_load_acquire_int(&w->ahead_round);
+   }
+
+   /* Leaves what is drawn under now, and the last round before the one
+    * that begins: a change that was asked for, to be gone back to. */
+   static void pipeline_ahead_trim(Device *self)
+   {
+      struct PipelineWarm *w     = self->warm;
+      const uint32_t       round = (uint32_t)retro_atomic_load_acquire_int(&w->ahead_round);
+      PipelineAheadSlot   *old   = w->ahead_slots;
+      unsigned             i;
+      if (!(w->ahead_slots = (PipelineAheadSlot *)calloc(PIPELINE_AHEAD_SLOTS, sizeof(*w->ahead_slots))))
+      {
+         w->ahead_slots = old;
+         pipeline_ahead_drop(self);
+         return;
+      }
+      w->ahead_used = 0;
+      for (i = 0; i < PIPELINE_AHEAD_SLOTS; i++)
+      {
+         if (old[i].pipeline == VK_NULL_HANDLE)
+            continue;
+         if (old[i].in_use || (round - old[i].round <= 1u && w->ahead_used < PIPELINE_AHEAD_KEEP))
+         {
+            *pipeline_ahead_slot(w, old[i].hash) = old[i];
+            w->ahead_used++;
+         }
+         else
+            vkDestroyPipeline(self->device, old[i].pipeline, NULL);
+      }
+      free(old);
    }
 
    static unsigned device_prepares_pipelines(Device *self)
@@ -21269,7 +21442,9 @@ release:
       w->ahead_jobs = (PipelineAheadJob *)malloc(PIPELINE_AHEAD_MAX * sizeof(*w->ahead_jobs));
       retro_atomic_fetch_add_int(&w->ahead_round, 1);
       pipeline_warm_drain(self->device);
-      pipeline_ahead_drop(self->device);
+      if (w->ahead_used > PIPELINE_AHEAD_KEEP)
+         pipeline_ahead_trim(self->device);
+      w->ahead_count   = 0;
       w->prepare_pass  = NULL;
       w->prepare_saved = *self;
       memset(&w->prepare_target, 0, sizeof(w->prepare_target));
@@ -21313,6 +21488,36 @@ release:
       }
    }
 
+   /* Whether the list has a pipeline that draws as this one: in the same
+    * state, with the same vertices and constants, but for the one that
+    * changed. Not which program or pass it is, as another scale or sample
+    * count has its own of both. */
+   static bool pipeline_warm_drawn(const struct PipelineWarm *w,
+         const PipelineRecord *r, Program *program)
+   {
+      const uint32_t mask = pipeline_layout_get_resource_layout(
+            program_get_pipeline_layout(program))->combined_spec_constant_mask
+         & r->static_state.state.spec_constant_mask & ~(1u << w->drawn_constant);
+      unsigned i, k;
+      for (i = 0; i < w->num_loaded; i++)
+      {
+         const PipelineRecord *l = &w->loaded[i];
+         if (       l->compute != r->compute || l->subpass != r->subpass
+               || (l->compute && l->program != r->program)
+               || memcmp(&l->static_state, &r->static_state, sizeof(l->static_state))
+               || memcmp(l->attribs, r->attribs, sizeof(l->attribs))
+               || memcmp(l->strides, r->strides, sizeof(l->strides)))
+            continue;
+         for (k = 0; k < VULKAN_NUM_SPEC_CONSTANTS; k++)
+            if ((mask & (1u << k))
+                  && l->potential.spec_constants[k] != r->potential.spec_constants[k])
+               break;
+         if (k == VULKAN_NUM_SPEC_CONSTANTS)
+            return true;
+      }
+      return false;
+   }
+
    static void pipeline_ahead_list(struct CommandBuffer *self, const RenderPass *rp)
    {
       struct PipelineWarm *w = self->device->warm;
@@ -21349,13 +21554,23 @@ release:
          return;
       slot = pipeline_ahead_slot(w, hash);
       if (slot->hash == hash)
-         return;
-      slot->hash = hash;
+      {
+         /* (one an earlier round left unbuilt is asked for again) */
+         const bool asked = slot->round == (uint32_t)retro_atomic_load_acquire_int(&w->ahead_round);
+         slot->round = (uint32_t)retro_atomic_load_acquire_int(&w->ahead_round);
+         if (asked || slot->pipeline != VK_NULL_HANDLE)
+            return;
+      }
+      else
+         w->ahead_used++;
+      slot->hash  = hash;
+      slot->round = (uint32_t)retro_atomic_load_acquire_int(&w->ahead_round);
       a->job.program = d.program;
       a->job.rp      = rp;
       a->job.rec     = NULL;   /* (the copy the thread reads) */
       a->job.hash    = hash;
       a->job.ahead   = (uint32_t)retro_atomic_load_acquire_int(&w->ahead_round);
+      a->job.drawn   = w->drawn_constant >= 0 && pipeline_warm_drawn(w, r, d.program);
       w->ahead_count++;
    }
 
@@ -21374,16 +21589,24 @@ release:
    {
       struct PipelineWarm *w       = self->device->warm;
       const unsigned       workers = min_(w->ahead_workers, w->num_workers);
-      unsigned             i;
+      unsigned             i, next = 0;
+      uint32_t             drawn;
 
       *self = w->prepare_saved;
       /* (one that finds no room behind the last round's is built at its
        * draw) */
+      for (drawn = 2; drawn-- > 0; )
       for (i = 0; i < w->ahead_count; i++)
       {
-         struct PipelineWarmWorker *wk = &w->workers[i % workers];
-         if (retro_spsc_write_avail(&wk->ahead) >= sizeof(w->ahead_jobs[i]))
-            retro_spsc_write(&wk->ahead, &w->ahead_jobs[i], sizeof(w->ahead_jobs[i]));
+         struct PipelineWarmWorker *wk = &w->workers[next % workers];
+         if (w->ahead_jobs[i].job.drawn != drawn
+               || retro_spsc_write_avail(&wk->ahead) < sizeof(w->ahead_jobs[i]))
+            continue;
+         if (drawn)
+            retro_atomic_fetch_add_int(&w->drawn_left, 1);
+         retro_spsc_write(&wk->ahead, &w->ahead_jobs[i], sizeof(w->ahead_jobs[i]));
+         w->ahead_submitted++;
+         next++;
       }
       for (i = 0; w->ahead_count && i < workers; i++)
          retro_eventcount_notify(&w->workers[i].jobs.readable);
@@ -21590,6 +21813,9 @@ release:
          goto fail_done;
       retro_atomic_int_init(&w->finished, 0);
       retro_atomic_int_init(&w->ahead_round, 0);
+      retro_atomic_int_init(&w->ahead_finished, 0);
+      retro_atomic_int_init(&w->drawn_left, 0);
+      w->drawn_constant = -1;
       {
          /* A worker per core, at most PIPELINE_WARM_WORKERS: they build
           * while the renderer's start waits for them, and idle in play */
@@ -21715,8 +21941,11 @@ fail_done:
    static void device_warm_record(Device *self, const PipelineDesc *d,
          Hash hash, bool compute) { }
    static void device_warm_settle(Device *self) { }
+   static void device_warm_follow(Device *self, unsigned constant) { }
+   static void device_warm_settle_drawn(Device *self) { }
    static bool device_warm_idle(Device *self) { return true; }
    static unsigned device_prepares_pipelines(Device *self) { return DEVICE_PREPARES_NOTHING; }
+   static void device_prepared_in_use(Device *self) { }
    static void commandbuffer_prepare_begin(struct CommandBuffer *self) { }
    static void commandbuffer_prepare_target(struct CommandBuffer *self,
          const PrepareTarget *target) { }
@@ -25314,6 +25543,7 @@ static bool upscaler_reset_pending = true;
 static unsigned attempted_scaling, attempted_msaa;
 /* The effective configuration queued for pipeline warm-up. */
 static unsigned staged_scaling, staged_msaa;
+static uint32_t staged_policy;   /* (renderer_policy_key; asked for with those) */
 static unsigned vk_resolution_limit;
 /* The maximum frame size the frontend has been told */
 static unsigned av_max_width, av_max_height;
@@ -25550,6 +25780,31 @@ static void discard_geometry_candidate(void)
    }
 }
 
+/* What the options select now, for a renderer of this scale and sample
+ * count. The colour option selects drawing policy, not storage format;
+ * accepted HDR overrides low-color drawing, while preserving the selected
+ * SDR mode for fallback. */
+static void rhi_vulkan_wanted_policy(const Renderer *self, unsigned scale,
+      unsigned samples, RendererPolicy *p)
+{
+   p->filter           = (FilterMode)(filter_mode);
+   p->color_mode       = psx_internal_color_mode;
+   p->dither           = psx_hdr_active ? DITHER_OFF : psx_gpu_dither_mode;
+   p->native_color     = !psx_hdr_active &&
+         psx_internal_color_mode != PSX_INTERNAL_COLOR_32BPP;
+   p->canonical_color  = p->native_color &&
+      (samples > 1 ||
+       (scale > 1 &&
+        (self->render_state.scanout_filter == ScanoutFilter_SSAA ||
+         self->render_state.adaptive_smoothing)) ||
+       (psx_internal_color_mode == PSX_INTERNAL_COLOR_16BPP &&
+        (filter_mode != FilterMode_NearestNeighbor ||
+         texture_tracker_hd_textures_enabled(replace_textures))));
+   p->scaled_uv_offset = scaled_uv_offset;
+}
+
+static bool renderer_update_scanout_options(Renderer *self, bool temporal);
+
 static void vk_context_reset(void)
 {
    unsigned scale = recreating_for_geometry ? geometry_target_scale : scaling;
@@ -25680,6 +25935,23 @@ static void vk_context_reset(void)
    if (device_prepares_pipelines(device) == DEVICE_PREPARES_STATES)
       renderer_prepare_pipelines(renderer);
    device_warm_settle(device);
+   /* The frontend made its video anew for a larger frame, in play. What
+    * was drawn with comes back from the list, but at the scale before: the
+    * same at this one is waited for here, in the restart, and not built
+    * draw by draw after it. The device before this one had it made
+    * (rhi_vulkan_apply_pending_geometry), so the driver may have it still. */
+   if (recreating_for_geometry
+         && device_prepares_pipelines(device) == DEVICE_PREPARES_CONSTANTS)
+   {
+      RendererPolicy policy;
+      renderer_update_scanout_options(renderer, upscaler_on);
+      rhi_vulkan_wanted_policy(renderer, renderer->scaling, renderer->msaa, &policy);
+      device_warm_follow(device, SpecConstIndex_Scaling);
+      renderer_stage_policy(renderer, &policy);
+      renderer->prepared_policy = renderer_policy_key(renderer, &policy);
+      device_prepared_in_use(device);
+      device_warm_settle_drawn(device);
+   }
    renderer_flush(renderer);
 }
 
@@ -26596,6 +26868,10 @@ static Renderer *rhi_vulkan_build_renderer(unsigned target_scale, unsigned targe
    {
       ImageHandle scanout;
       candidate->analog_phase = renderer->analog_phase;
+      /* (its pipelines were asked for while the old one drew: not again) */
+      candidate->prepared_policy = staged_policy;
+      if (staged_policy)
+         device_prepared_in_use(device);
       renderer_update_scanout_options(candidate, upscaler_on);
       if (device_prepares_pipelines(device) == DEVICE_PREPARES_STATES)
          renderer_prepare_pipelines(candidate);
@@ -26640,6 +26916,14 @@ static void rhi_vulkan_commit_renderer(Renderer *candidate)
          renderer->scaling, renderer->msaa);
 }
 
+/* Another round of pipelines can be asked for without a wait. (A layer
+ * that makes the states alone joins its threads to begin the next.) */
+static bool rhi_vulkan_can_stage(void)
+{
+   return device_prepares_pipelines(device) != DEVICE_PREPARES_STATES
+      || device_warm_idle(device);
+}
+
 void rhi_vulkan_apply_pending_geometry(void)
 {
    SaveState transition = {0};
@@ -26648,8 +26932,9 @@ void rhi_vulkan_apply_pending_geometry(void)
    {
       unsigned target_scale, target_msaa;
       upscaler_poll();
-      /* In play the new configuration's programs are made first and the
-       * renderer rebuilt once the warm-up threads have their pipelines:
+      /* In play the new configuration's programs are made first, and the
+       * renderer rebuilt once the warm-up threads have every pipeline it
+       * can draw with under the options of the day:
        * until then the old one draws, and no frame waits for a build.
        * Before the first frame is out (the upscaler's factor arriving with
        * it) the renderer is still starting: it is rebuilt at once and
@@ -26662,12 +26947,23 @@ void rhi_vulkan_apply_pending_geometry(void)
          const unsigned scale = min_(target_scale, vk_resolution_limit);
          const unsigned samples = renderer_sample_count(scale, target_msaa, vk_sample_counts);
          const bool rebuild = renderer->scaling != scale || renderer->msaa != samples;
+         RendererPolicy policy;
+         uint32_t key;
 
-         if (rebuild && (staged_scaling != scale || staged_msaa != samples))
+         rhi_vulkan_wanted_policy(renderer, scale, samples, &policy);
+         key = renderer_policy_key(renderer, &policy);
+         if (rebuild && (staged_scaling != scale || staged_msaa != samples
+                  || staged_policy != key))
          {
-            renderer_request_programs(device, scale, samples);
+            const Renderer *next;
+            if (vk_dupe_ready && !rhi_vulkan_can_stage())
+               goto geometry_staged;   /* (looked at again next frame) */
+            next = renderer_request_programs(device, scale, samples);
+            if (vk_dupe_ready)
+               renderer_stage_geometry(renderer, next, &policy);
             staged_scaling = scale;
             staged_msaa = samples;
+            staged_policy = vk_dupe_ready ? key : 0;
          }
          if (!rebuild || !vk_dupe_ready || device_warm_idle(device))
          {
@@ -26676,11 +26972,22 @@ void rhi_vulkan_apply_pending_geometry(void)
             attempted_msaa = target_msaa;
             staged_scaling = 0;
             candidate = rhi_vulkan_build_renderer(target_scale, target_msaa, &transition);
+            staged_policy = 0;
             if (rebuild && !vk_dupe_ready)
                device_warm_settle(device);
          }
       }
+      else if (staged_scaling)
+      {
+         /* Back to what is drawn with, before the change was ready: what
+          * was still being made for it was left for the change's. */
+         staged_scaling = 0;
+         staged_policy  = 0;
+         if (device_prepares_pipelines(device) == DEVICE_PREPARES_CONSTANTS)
+            renderer->prepared_policy = 0;
+      }
    }
+geometry_staged:
    /* A frame larger than the maximum the frontend has is announced
     * before it is drawn. */
    if (rhi_vulkan_context_ready()
@@ -26779,12 +27086,33 @@ static RHI_NOINLINE void renderer_flush_between_frames(Renderer *self)
    renderer_flush(self);
 }
 
+/* False while a changed policy's pipelines are still being made: the
+ * frame is drawn under the one before, and none waits for a build. True
+ * where that one cannot go on: before the first frame is out, or when
+ * what the whole core goes by changed as well. */
+static bool rhi_vulkan_policy_ready(Renderer *self, const RendererPolicy *policy,
+      uint32_t key)
+{
+   RendererPolicy drawn;
+   renderer_get_policy(self, &drawn);
+   if (!vk_dupe_ready || renderer_policy_key(self, &drawn) != self->prepared_policy)
+      return true;
+   if (staged_scaling)
+      return false;   /* (the renderer being prepared has it) */
+   if (self->staged_policy != key)
+   {
+      if (!rhi_vulkan_can_stage())
+         return false;
+      renderer_stage_policy(self, policy);
+      self->staged_policy = key;
+   }
+   return device_warm_idle(device);
+}
+
 void rhi_vulkan_prepare_frame(void)
 {
-   enum dither_mode pattern = psx_hdr_active ? DITHER_OFF : psx_gpu_dither_mode;
-   bool native_color = !psx_hdr_active &&
-         psx_internal_color_mode != PSX_INTERNAL_COLOR_32BPP;
-   bool canonical_color;
+   RendererPolicy policy;
+   uint32_t key;
    if (!rhi_vulkan_context_ready())
    {
       /* The HW context is down (between context_destroy and the next
@@ -26825,38 +27153,41 @@ void rhi_vulkan_prepare_frame(void)
    if (!psx_upscaler_is_active(renderer->upscaler))
       renderer->upscaler_jitter_x = renderer->upscaler_jitter_y = 0.0f;
 
-   renderer->scaled_uv_offset = scaled_uv_offset;
-   renderer->primitive_filter_mode = (FilterMode)(filter_mode);
    renderer->sprite_filter_exclude = (FilterExclude)(filter_exclude_sprites);
    renderer->polygon_2d_filter_exclude = (FilterExclude)(filter_exclude_2d_polygons);
-   /* The option selects drawing policy, not storage format. Latch it
-    * before GP0 work; accepted HDR overrides low-color drawing, while
-    * preserving the selected SDR mode for fallback. */
-   canonical_color = native_color &&
-      (renderer->msaa > 1 ||
-       (renderer->scaling > 1 &&
-        (renderer->render_state.scanout_filter == ScanoutFilter_SSAA ||
-         renderer->render_state.adaptive_smoothing)) ||
-       (psx_internal_color_mode == PSX_INTERNAL_COLOR_16BPP &&
-        (filter_mode != FilterMode_NearestNeighbor ||
-         texture_tracker_hd_textures_enabled(replace_textures))));
+   /* The policy is latched before GP0 work. */
+   rhi_vulkan_wanted_policy(renderer, renderer->scaling, renderer->msaa, &policy);
+   key = renderer_policy_key(renderer, &policy);
+   if (key != renderer->prepared_policy
+         && !rhi_vulkan_policy_ready(renderer, &policy, key))
+      return;
    /* Primitives still queued (a duped frame skips scanout) are emitted
     * with the policy they were queued under. */
-   if (renderer->render_state.native_color != native_color ||
-       renderer->render_state.dither_mode != pattern ||
-       renderer->render_state.canonical_color != canonical_color)
+   if (renderer->render_state.native_color != policy.native_color ||
+       renderer->render_state.dither_mode != policy.dither ||
+       renderer->render_state.canonical_color != policy.canonical_color)
    {
       fbatlas_flush_render_pass(&renderer->atlas);
       renderer_flush(renderer);
    }
    if (!psx_hdr_active &&
-       renderer->render_state.color_mode != psx_internal_color_mode)
+       renderer->render_state.color_mode != policy.color_mode)
       renderer_reduce_cached_color(renderer);
-   renderer->render_state.color_mode = psx_internal_color_mode;
-   renderer->render_state.native_color = native_color;
-   renderer->render_state.dither_mode = pattern;
-   renderer->render_state.canonical_color = canonical_color;
-   renderer_prepare_policy(renderer);
+   renderer_set_policy(renderer, &policy);
+   if (key != renderer->prepared_policy || renderer->staged_policy)
+   {
+      /* (one that was staged has been asked for; and one that was not
+       * followed through left this one's to be asked for again, where a
+       * new round drops the last) */
+      const bool asked = renderer->staged_policy == key
+         || (key == renderer->prepared_policy
+               && device_prepares_pipelines(device) != DEVICE_PREPARES_CONSTANTS);
+      renderer->prepared_policy = key;
+      renderer->staged_policy   = 0;
+      if (!asked)
+         renderer_prepare_pipelines(renderer);
+      device_prepared_in_use(device);
+   }
 }
 
 static ScanoutMode get_scanout_mode(bool bpp24)

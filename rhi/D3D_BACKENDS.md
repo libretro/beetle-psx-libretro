@@ -36,7 +36,15 @@ Known gaps, to close before it is a default:
   A Vulkan pipeline holds the specialization constants as well,
   so there are some hundreds: its threads build them while the game
   starts, nothing waits for them, and only one drawn with goes on the
-  list the next session waits for (`commandbuffer_prepare_*` there);
+  list the next session waits for (`commandbuffer_prepare_*` there).
+  When the scale, the sample count or, on Vulkan, an option that is such
+  a constant (filter, dithering, color depth) changes in play, the same
+  is asked for ahead of the change, and what is drawn with goes on until
+  all of it is made (`renderer_stage_geometry`, `renderer_stage_policy`,
+  `device_warm_idle`). Where a larger frame makes the frontend start its
+  video anew, Vulkan waits in that restart for the ones that were drawn
+  with (`device_warm_follow`). Compute programs of another sample count
+  are still made on the render thread on D3D12;
 - per-frame memory: a frame context starts with 32 MiB of upload memory
   and gets further blocks, kept, when a frame needs more (or a block
   made for one piece larger than that). Descriptor space is still a

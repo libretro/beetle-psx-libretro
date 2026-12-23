@@ -1499,6 +1499,7 @@ static void device_set_feedback_copy_program(Device *self, Program *program)
 static bool device_can_blit_images(void) { return false; }
 /* (D3D11 has no pipelines: its states are listed as they are met,
  * rhi_d3d11_states_*, and its shaders made with their programs) */
+static void device_prepared_in_use(Device *self) { (void)self; }
 static unsigned device_prepares_pipelines(Device *self)
 {
    (void)self;
@@ -3739,6 +3740,8 @@ static void device_deinit(Device *self)
 
 static void device_next_frame_context(Device *self) { (void)self; rhi_d3d11_next_frame(); }
 static void device_warm_settle(Device *self) { (void)self; }
+static void device_warm_follow(Device *self, unsigned constant) { (void)self; (void)constant; }
+static void device_warm_settle_drawn(Device *self) { (void)self; }
 static bool device_warm_idle(Device *self) { (void)self; return true; }
 static void context_deinit(Context *self) { (void)self; }
 

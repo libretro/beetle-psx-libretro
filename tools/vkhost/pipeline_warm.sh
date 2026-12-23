@@ -137,6 +137,49 @@ msaa|${P}_internal_resolution=2x;${P}_msaa=4x
 effects|${P}_internal_resolution=4x|13:${P}_video_cable=composite;15:${P}_video_cable=rgb;17:${P}_video_cable=off;18:${P}_adaptive_smoothing=enabled;20:${P}_adaptive_smoothing=disabled;21:${P}_super_sampling=enabled
 EOF
 
+# Options changed in play: what is drawn with goes on until the pipelines
+# of the change are made, and none is built on the frame's thread then
+# either, nor on going back before they were. A larger frame has the
+# frontend make its video anew, the device with it (grown, native): what is
+# drawn with is made in that restart.
+python3 tools/vkhost/gen_semi_exe.py "$OUT/semi.exe"
+while IFS='|' read -r name vars at; do
+   VKHOST_PAUSE_AT=12 VKHOST_LOAD_PAUSE_MS=1500 VKHOST_PAUSE_QUIET=1 VKHOST_DUMP_INTERVAL=4 \
+   VKHOST_SAVE_DIR="$(mktemp -d "$OUT/save_change.XXXXXX")" VKHOST_VARS="$vars" VKHOST_VARS_AT="$at" \
+      tools/vkhost/vkhost "$CORE" "$OUT/semi.exe" - 24 "$OUT/change_$name" \
+      > "$OUT/change_$name.log" 2>&1 < /dev/null || { cat "$OUT/change_$name.log"; exit 1; }
+   grep -q " 0 validation errors" "$OUT/change_$name.log" \
+      || { echo "change, $name: validation errors" >&2; fail=1; }
+   printf 'changed in play, %s: %s pipelines built on the frame thread in play (%s by the warm-up threads)\n' \
+      "$name" "$(in_play "change_$name")" "$(behind "change_$name")"
+   [ "$(in_play "change_$name")" = 0 ] || { echo "change, $name: built in play" >&2; fail=1; }
+done <<EOF
+none|${P}_internal_resolution=2x|
+grown|${P}_internal_resolution=2x|10:${P}_internal_resolution=4x
+native|${P}_internal_resolution=1x|10:${P}_internal_resolution=4x
+shrunk|${P}_internal_resolution=4x|10:${P}_internal_resolution=2x
+msaa|${P}_internal_resolution=2x|10:${P}_msaa=4x
+filter|${P}_internal_resolution=2x|10:${P}_filter=bilinear
+msaa_back|${P}_internal_resolution=2x|10:${P}_msaa=4x;11:${P}_msaa=1x
+filter_back|${P}_internal_resolution=2x|10:${P}_filter=bilinear;11:${P}_filter=nearest
+EOF
+same_frames change_none change_msaa_back
+same_frames change_none change_filter_back
+# (the change does come, once its pipelines are there)
+for name in msaa filter; do
+   cmp -s "$OUT/change_none/frame_0008.ppm" "$OUT/change_$name/frame_0008.ppm" \
+      && ! cmp -s "$OUT/change_none/frame_0024.ppm" "$OUT/change_$name/frame_0024.ppm" \
+      || { echo "change, $name: not drawn with after its pipelines were made" >&2; fail=1; }
+done
+# A thread that takes long over each: the frames go on as they were.
+VKHOST_SLOW_PIPELINES=300 VKHOST_DUMP_INTERVAL=4 VKHOST_SAVE_DIR="$(mktemp -d "$OUT/save_change.XXXXXX")" \
+VKHOST_PAUSE_AT=3 VKHOST_LOAD_PAUSE_MS=1500 VKHOST_PAUSE_QUIET=1 \
+VKHOST_VARS="${P}_internal_resolution=2x" VKHOST_VARS_AT="10:${P}_filter=bilinear" \
+   tools/vkhost/vkhost "$CORE" "$OUT/semi.exe" - 24 "$OUT/change_slow" > "$OUT/change_slow.log" 2>&1 < /dev/null \
+   || { cat "$OUT/change_slow.log"; exit 1; }
+[ "$(in_play change_slow)" = 0 ] || { echo "change, slow: built in play" >&2; fail=1; }
+same_frames change_none change_slow
+
 # A list written with MSAA off, then used at 4x and back: passes that
 # differ only in sample count are told apart, so no pipeline is built for
 # the other's pass (a validation error), and each setting's pipelines come

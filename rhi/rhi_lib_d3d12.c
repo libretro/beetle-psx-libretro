@@ -222,6 +222,7 @@ static struct
    const rhi_d3d12_recipe *d3d_cache_recipes;
    unsigned d3d_cache_count;
    int d3d_cache_dirty;
+   unsigned d3d_waited_at_draw;
    unsigned d3d_made_at_draw;    /* pipelines no list had: compiled at a draw */
    /* Between commandbuffer_prepare_begin and _end
     * commandbuffer_prepare_draw lists pipelines here, for these formats. */
@@ -254,6 +255,9 @@ static struct
    Program *d3d_blit_program;
    int d3d_blit_warned;
    unsigned d3d_warm_threads;
+   /* Shares of the list handed out and made: polled in play */
+   unsigned d3d_warm_total;
+   retro_atomic_int_t d3d_warm_ended;
    ID3D12PipelineState **d3d_warm_built;   /* per record */
    uint8_t *d3d_warm_skip;                 /* per record: not to be made */
    struct rhi_d3d12_program *d3d_programs;
@@ -1921,6 +1925,19 @@ static void rhi_d3d12_fill_recipe(CommandBuffer *cb, rhi_d3d12_recipe *r, uint64
       }
 }
 
+static bool device_warm_idle(Device *self);
+
+/* Whether it is on the list the threads are at. */
+static bool rhi_d3d12_pso_listed(uint64_t key)
+{
+   unsigned i;
+   for (i = 0; i < rhi_d3d12.d3d_cache_count; i++)
+      if (rhi_d3d12.d3d_cache_recipes[i].d3d_key[0] == (uint32_t)key &&
+            rhi_d3d12.d3d_cache_recipes[i].d3d_key[1] == (uint32_t)(key >> 32))
+         return true;
+   return false;
+}
+
 static ID3D12PipelineState *rhi_d3d12_graphics_pso(CommandBuffer *cb)
 {
    DXGI_FORMAT formats[VULKAN_NUM_ATTACHMENTS + 1];
@@ -1932,9 +1949,6 @@ static ID3D12PipelineState *rhi_d3d12_graphics_pso(CommandBuffer *cb)
    unsigned i;
    int stored = 0;
 
-   /* (a draw before the listed pipelines were taken into the table) */
-   if (rhi_d3d12.d3d_cache_count)
-      rhi_d3d12_cache_build();
    memset(formats, 0, sizeof(formats));
    for (i = 0; i < num_color; i++)
       formats[i] = rhi_d3d12_format(RHI_D3D12_CS(cb)->d3d_color[i]->info.format);
@@ -1946,6 +1960,22 @@ static ID3D12PipelineState *rhi_d3d12_graphics_pso(CommandBuffer *cb)
       return NULL;
    if (e->d3d_key == key)
       return e->d3d_state;
+   /* (one that is being made: before the first frame, whose draws come
+    * sooner than the threads are done. What is asked for in play is not
+    * drawn with until they are.) */
+   if (rhi_d3d12_pso_listed(key))
+   {
+      if (!device_warm_idle(NULL))
+      {
+         rhi_d3d12.d3d_waited_at_draw++;
+         rhi_d3d12_cache_build();
+      }
+      e = rhi_d3d12_pso_slot(key);
+      if (e && e->d3d_key == key)
+         return e->d3d_state;
+      if (!e)
+         return NULL;
+   }
 
    /* Neither in the file nor asked for ahead: its record, and the
     * pipeline made here, at the draw that needs it. */
@@ -2040,6 +2070,7 @@ static void rhi_d3d12_warm_thread(void *data)
       if (!rhi_d3d12.d3d_warm_skip[i])
          rhi_d3d12.d3d_warm_built[i] = rhi_d3d12_build_pso(&rhi_d3d12.d3d_cache_recipes[i],
                &rhi_d3d12.d3d_warm[k].d3d_warm_stored);
+   retro_atomic_fetch_add_int(&rhi_d3d12.d3d_warm_ended, 1);
 }
 
 /* Starts the listed pipelines being made, a thread per core up to
@@ -2085,6 +2116,8 @@ static void rhi_d3d12_warm_start(void)
       want = count;
    if (want < 1)
       want = 1;
+   rhi_d3d12.d3d_warm_total = want;
+   retro_atomic_int_init(&rhi_d3d12.d3d_warm_ended, 0);
    for (k = 0; k < want; k++)
    {
       rhi_d3d12.d3d_warm[k].d3d_warm_first  = k;
@@ -2246,8 +2279,9 @@ static void rhi_d3d12_cache_save(void)
    {
       if (filestream_write_file_atomic(path, buf,
                (int64_t)(RHI_D3D12_CACHE_HEADER + (size_t)count * sizeof(rhi_d3d12_recipe) + lib)))
-         LOGI("[D3D12 pipelines] %u listed, %u bytes of them compiled, %u made at a draw, in %s\n",
-               count, (unsigned)lib, rhi_d3d12.d3d_made_at_draw, path);
+         LOGI("[D3D12 pipelines] %u listed, %u bytes of them compiled, %u made at a draw, %u waited for, in %s\n",
+               count, (unsigned)lib, rhi_d3d12.d3d_made_at_draw,
+               rhi_d3d12.d3d_waited_at_draw, path);
       else
          LOGE("[D3D12] could not write %s\n", path);
       free(path);
@@ -2982,6 +3016,7 @@ static void rhi_d3d12_blit_state(CommandBuffer *cb)
 }
 
 #ifndef RHI_D3D12_DEVICE_ONLY
+static void device_prepared_in_use(Device *self) { (void)self; }
 static unsigned device_prepares_pipelines(Device *self)
 {
    (void)self;
@@ -4051,7 +4086,23 @@ static void device_set_context(Device *self, const Context *context)
 static void device_deinit(Device *self) { rhi_d3d12_device_close(self); }
 static void device_next_frame_context(Device *self) { (void)self; rhi_d3d12_next_frame(); }
 static void device_warm_settle(Device *self) { (void)self; rhi_d3d12_cache_build(); }
-static bool device_warm_idle(Device *self) { (void)self; return true; }
+static void device_warm_follow(Device *self, unsigned constant) { (void)self; (void)constant; }
+static void device_warm_settle_drawn(Device *self) { (void)self; }
+/* (once every share is made the threads have nothing left but to end) */
+static bool device_warm_idle(Device *self)
+{
+   (void)self;
+#ifdef HAVE_THREADS
+   if (rhi_d3d12.d3d_cache_count)
+   {
+      if (rhi_d3d12.d3d_warm_built &&
+            (unsigned)retro_atomic_load_acquire_int(&rhi_d3d12.d3d_warm_ended) != rhi_d3d12.d3d_warm_total)
+         return false;
+      rhi_d3d12_cache_build();
+   }
+#endif
+   return true;
+}
 static void context_deinit(Context *self) { (void)self; }
 
 /* The glue's entry points, under this backend's names. */

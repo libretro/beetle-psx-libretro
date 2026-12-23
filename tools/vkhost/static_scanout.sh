@@ -68,7 +68,9 @@ mkdir -p "$OUT/save"
 VKHOST_SAVE_DIR="$OUT/save" VKHOST_DUMP_INTERVAL=1000 VKHOST_VARS="${P}_renderer=hardware_vk;${P}_internal_resolution=3x" \
    tools/vkhost/vkhost "$CORE" "$OUT/still.exe" - 30 "$OUT/warm" > "$OUT/warm.log" 2>&1 \
    || { tail -20 "$OUT/warm.log"; exit 1; }
+# (the switch comes when the warm-up threads have built what it draws with)
 VKHOST_SAVE_DIR="$OUT/save" VKHOST_DUMP_INTERVAL=10 \
+VKHOST_VARS_SETTLE=500 \
    VKHOST_VARS="${P}_renderer=hardware_vk;${P}_internal_resolution=1x" \
    VKHOST_VARS_AT="60:${P}_internal_resolution=3x" \
    tools/vkhost/vkhost "$CORE" "$OUT/still.exe" - 150 "$OUT/switch" > "$OUT/switch.log" 2>&1 \

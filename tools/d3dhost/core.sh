@@ -461,6 +461,27 @@ smooth|semi|${P}_internal_resolution=3x;${P}_adaptive_smoothing=enabled
 cable|semi|${P}_internal_resolution=2x;${P}_video_cable=composite
 bloom|semi|${P}_internal_resolution=2x;${P}_color_format=30bit_hdr;${P}_hdr_bloom=intense
 EOF
+# Nor when the scale or sample count changes in play, and no draw waits for
+# the threads either: the renderer goes on as it was until they are done.
+while IFS='|' read -r name vars at size; do
+   mkdir -p "$T/save_change_$name"
+   (cd "$T" && D3D12HOST_VARS="$BASE;$vars" D3D12HOST_VAR_AT="$at" D3D12HOST_VAR_PAUSE=15000 \
+      D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR="save_change_$name" timeout 600 "$CACHE/wine.sh" \
+      ./d3d12host.exe mednafen_psx_hw_libretro.dll semi.exe 10 "d3d_change_$name" \
+      > "d3d_change_$name.log" 2>&1 < /dev/null) ||
+      { echo "changed in play, $name: the core did not run"; fail=1; }
+   made=$(sed -n 's/.*\[D3D12 pipelines\].* \([0-9]* made at a draw, [0-9]* waited for\).*/\1/p' "$T/d3d_change_$name.log" | tail -1)
+   drawn=$(sed -n 2p "$T/d3d_change_$name/frame_0010.ppm" 2>/dev/null)
+   if [ "$made" = "0 made at a draw, 0 waited for" ] && [ "$drawn" = "$size" ]; then
+      echo "changed in play, $name: every pipeline was made while the renderer before it drew"
+   else
+      echo "changed in play, $name: ${made:-no count of the pipelines}, drawn at ${drawn:-no size}, not $size"
+      fail=1
+   fi
+done <<EOF
+scale|${P}_internal_resolution=4x|5:${P}_internal_resolution=2x|640 480
+msaa|${P}_internal_resolution=2x|5:${P}_msaa=4x|640 480
+EOF
 frames_of semi
 # D3D11 has no pipelines, but blend, rasterizer, depth and input layout
 # objects: a session lists the ones it drew with in

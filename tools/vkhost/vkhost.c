@@ -63,6 +63,10 @@
  *     fails (VK_ERROR_OUT_OF_DEVICE_MEMORY), as a driver's can.
  *   VKHOST_SLOW_PIPELINES=ms: each graphics pipeline the core's own threads
  *     build takes that much longer, as on a slow or busy machine.
+ *   VKHOST_VARS_SETTLE=ms: after each VKHOST_VARS_AT change, wait until
+ *     those threads have built nothing for that long: a change is drawn
+ *     with once its pipelines are made, which a host running flat out
+ *     is many frames ahead of.
  *   The pipelines the core builds are counted by thread: the run ends
  *   with how many the frame's thread built, before and after the first
  *   frame, and how many the core's own threads built.
@@ -122,6 +126,8 @@ static void set_var(const char *k, const char *v)
       { free(var_vals[i]); var_vals[i] = strdup(v); vars_updated = 1; return; }
    add_var(k, v); vars_updated = 1;
 }
+/* Frames ago the last VKHOST_VARS_AT change was made; -1: none to settle */
+static int vars_at_age = -1;
 /* Apply the VKHOST_VARS_AT entries scheduled for this frame. */
 static void apply_vars_at(int frame)
 {
@@ -138,6 +144,7 @@ static void apply_vars_at(int frame)
       *eq = 0;
       fprintf(stderr, "[vkhost] frame %d: %s=%s\n", frame, colon + 1, eq + 1);
       set_var(colon + 1, eq + 1);
+      vars_at_age = 0;
    }
    free(dup);
 }
@@ -454,6 +461,20 @@ static VKAPI_ATTR VkResult VKAPI_CALL core_vkCreateComputePipelines(VkDevice d,
       VkPipelineCache c, uint32_t n, const VkComputePipelineCreateInfo *i,
       const VkAllocationCallbacks *a, VkPipeline *o)
 { count_pipelines(n); return real_create_compute_pipelines(d, c, n, i, a, o); }
+
+/* Until the core's own threads have built no pipeline for that long. */
+static void wait_pipelines_quiet(long ms)
+{
+   unsigned long was = ~0ul, is;
+   while ((is = __atomic_load_n(&pipelines_other, __ATOMIC_SEQ_CST)) != was)
+   {
+      struct timespec ts;
+      was = is;
+      ts.tv_sec  = ms / 1000;
+      ts.tv_nsec = (ms % 1000) * 1000000L;
+      while (nanosleep(&ts, &ts) != 0) ;
+   }
+}
 
 /* VKHOST_NONCOHERENT: report every host-visible memory type as
  * non-coherent, so the core flushes and invalidates as on a GPU without
@@ -1794,16 +1815,15 @@ run_frames_sw:
             /* VKHOST_PAUSE_QUIET: and on until those threads have built
              * no pipeline for that long */
             if (getenv("VKHOST_PAUSE_QUIET"))
-            {
-               unsigned long was = ~0ul, is;
-               while ((is = __atomic_load_n(&pipelines_other, __ATOMIC_SEQ_CST)) != was)
-               {
-                  was = is;
-                  ts.tv_sec  = ms / 1000;
-                  ts.tv_nsec = (ms % 1000) * 1000000L;
-                  while (nanosleep(&ts, &ts) != 0) ;
-               }
-            }
+               wait_pipelines_quiet(ms);
+         }
+         /* VKHOST_VARS_SETTLE=ms: the same two frames after each change of
+          * VKHOST_VARS_AT, by when the core has asked those threads for
+          * what the change needs */
+         if (getenv("VKHOST_VARS_SETTLE") && vars_at_age >= 0 && vars_at_age++ == 2)
+         {
+            wait_pipelines_quiet(atol(getenv("VKHOST_VARS_SETTLE")));
+            vars_at_age = -1;
          }
          if (i == frames / 2)
          {

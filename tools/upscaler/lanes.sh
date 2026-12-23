@@ -94,8 +94,10 @@ smooth|640,480|4x|2x, 640x480|--scene --tolerance 8 --halo 2|;${P}_adaptive_smoo
 LANES
 
 # the request changes mid-run (the output did): the core moves from 2x to
-# 4x in place, with no frontend reinit, and keeps handing inputs over
+# 4x in place, with no frontend reinit, and keeps handing inputs over (once
+# the warm-up threads have built what it draws with at 4x)
 mkdir -p "$OUT/switch"
+VKHOST_PAUSE_AT=42 VKHOST_LOAD_PAUSE_MS=1000 VKHOST_PAUSE_QUIET=1 \
 VKHOST_UPSCALER="640,480" VKHOST_UPSCALER_AT="40:1280,960" VKHOST_UPSCALER_LOG="$OUT/switch/upscaler.txt" \
    VKHOST_DUMP_INTERVAL=1 VKHOST_DUMP_RAW=1 \
    VKHOST_VARS="${P}_renderer=hardware_vk;${P}_internal_resolution=2x;${P}_msaa=2x" \
@@ -138,7 +140,7 @@ fi
 # the highest there is: a frontend allocates its shader passes after it.
 rm -rf "$OUT/resolution" "$OUT/resolution_save"
 mkdir -p "$OUT/resolution" "$OUT/resolution_save"
-VKHOST_SAVE_DIR="$OUT/resolution_save" VKHOST_DUMP_INTERVAL=10 \
+VKHOST_SAVE_DIR="$OUT/resolution_save" VKHOST_DUMP_INTERVAL=10 VKHOST_VARS_SETTLE=500 \
    VKHOST_VARS="${P}_renderer=hardware_vk;${P}_internal_resolution=4x" \
    VKHOST_VARS_AT="20:${P}_internal_resolution=2x;35:${P}_super_sampling=enabled;50:${P}_super_sampling=disabled;120:${P}_internal_resolution=4x" \
    tools/vkhost/vkhost "$CORE" "$OUT/motion.exe" - 220 "$OUT/resolution" > "$OUT/resolution.log" 2>&1 || { cat "$OUT/resolution.log"; exit 1; }
@@ -169,7 +171,7 @@ fi
 # whatever the resolution, so 8x under it raises nothing until it is off.
 rm -rf "$OUT/raise" "$OUT/raise_save"
 mkdir -p "$OUT/raise" "$OUT/raise_save"
-VKHOST_SAVE_DIR="$OUT/raise_save" VKHOST_DUMP_INTERVAL=10 \
+VKHOST_SAVE_DIR="$OUT/raise_save" VKHOST_DUMP_INTERVAL=10 VKHOST_VARS_SETTLE=500 \
    VKHOST_VARS="${P}_renderer=hardware_vk;${P}_internal_resolution=1x" \
    VKHOST_VARS_AT="20:${P}_internal_resolution=4x;60:${P}_super_sampling=enabled;80:${P}_internal_resolution=8x;110:${P}_super_sampling=disabled" \
    tools/vkhost/vkhost "$CORE" "$OUT/motion.exe" - 160 "$OUT/raise" > "$OUT/raise.log" 2>&1 || { cat "$OUT/raise.log"; exit 1; }
