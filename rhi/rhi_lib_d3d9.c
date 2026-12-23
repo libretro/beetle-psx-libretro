@@ -204,6 +204,13 @@ static struct
     * for each 32 pixel column of each 16 pixel row of blocks */
    uint32_t d3d9_marked[RHI_D3D9_BLOCK_ROWS];
    bool     d3d9_any_marked;
+   /* What the device has been given since the last rhi_d3d9_begin, so that
+    * the entries drawn after it give it what is different: how they go on
+    * what is there (rhi_d3d9_set_blend), and the pixel constants of
+    * draw.ps.asm. */
+   unsigned d3d9_blend_set;
+   bool     d3d9_constants_set;
+   float    d3d9_constants[4], d3d9_picture_constants[4];
 
    /* The list of what to do to the picture (rhi_d3d9_ops), and the rows
     * something in it accounts for. d3d9_picture_whole: the list is not to
@@ -2182,6 +2189,8 @@ static void rhi_d3d9_begin(IDirect3DTexture9 *target, unsigned width, unsigned h
    IDirect3DDevice9_SetRenderState(device, D3DRS_ZWRITEENABLE, FALSE);
    IDirect3DDevice9_SetRenderState(device, D3DRS_STENCILENABLE, FALSE);
    IDirect3DDevice9_SetRenderState(device, D3DRS_ALPHABLENDENABLE, FALSE);
+   rhi_d3d9.d3d9_blend_set     = 0;
+   rhi_d3d9.d3d9_constants_set = false;
    IDirect3DDevice9_SetRenderState(device, D3DRS_ALPHATESTENABLE, FALSE);
    IDirect3DDevice9_SetRenderState(device, D3DRS_SCISSORTESTENABLE, FALSE);
    IDirect3DDevice9_SetRenderState(device, D3DRS_CULLMODE, D3DCULL_NONE);
@@ -2378,8 +2387,13 @@ static void rhi_d3d9_draw_pass(const struct rhi_d3d9_op *op, const float *consta
    picture[0] = scale;
    picture[1] = 1.0f / (float)(RHI_D3D9_COPY_SIZE * rhi_d3d9.d3d9_scale);
    picture[2] = picture[3] = 0.0f;
-   IDirect3DDevice9_SetPixelShaderConstantF(rhi_d3d9.d3d9_device, 0, constants, 1);
-   IDirect3DDevice9_SetPixelShaderConstantF(rhi_d3d9.d3d9_device, 7, picture, 1);
+   if (!rhi_d3d9.d3d9_constants_set || memcmp(rhi_d3d9.d3d9_constants, constants, sizeof(picture)))
+      IDirect3DDevice9_SetPixelShaderConstantF(rhi_d3d9.d3d9_device, 0, constants, 1);
+   if (!rhi_d3d9.d3d9_constants_set || memcmp(rhi_d3d9.d3d9_picture_constants, picture, sizeof(picture)))
+      IDirect3DDevice9_SetPixelShaderConstantF(rhi_d3d9.d3d9_device, 7, picture, 1);
+   memcpy(rhi_d3d9.d3d9_constants, constants, sizeof(picture));
+   memcpy(rhi_d3d9.d3d9_picture_constants, picture, sizeof(picture));
+   rhi_d3d9.d3d9_constants_set = true;
    IDirect3DDevice9_DrawPrimitiveUP(rhi_d3d9.d3d9_device, D3DPT_TRIANGLELIST, op->op_vertices / 3,
          &rhi_d3d9_draw_vertices[op->op_first_vertex], sizeof(rhi_d3d9_draw_vertices[0]));
 }
@@ -2393,7 +2407,13 @@ static void rhi_d3d9_set_blend(const struct rhi_d3d9_op *op, unsigned blend, boo
    IDirect3DDevice9 *device = rhi_d3d9.d3d9_device;
    const DWORD source = op->op_tested ? D3DBLEND_INVDESTALPHA : D3DBLEND_ONE;
    DWORD there = D3DBLEND_ONE;
-   if (blend == RHI_D3D9_OVER && !op->op_tested)
+   /* (0: none, as rhi_d3d9_begin leaves it) */
+   const unsigned set = blend == RHI_D3D9_OVER && !op->op_tested ? 0
+      : 1 + (blend << 2) + (op->op_tested ? 2 : 0) + (texels_choose ? 1 : 0);
+   if (rhi_d3d9.d3d9_blend_set == set)
+      return;
+   rhi_d3d9.d3d9_blend_set = set;
+   if (!set)
    {
       IDirect3DDevice9_SetRenderState(device, D3DRS_ALPHABLENDENABLE, FALSE);
       return;
@@ -2539,10 +2559,15 @@ static void rhi_d3d9_run_list(void)
    const unsigned width  = RHI_D3D9_VRAM_W * scale;
    const unsigned height = RHI_D3D9_VRAM_H * scale;
    IDirect3DTexture9 *texture = NULL;
+   /* (what an entry's are the same as the last one's is not set again) */
+   IDirect3DVertexShader9 *vertex_shader = NULL;
+   IDirect3DPixelShader9  *pixel_shader  = NULL;
+   RECT     clipped;
    uint32_t written[RHI_D3D9_BLOCK_ROWS];
    unsigned i, areas = 0, group = 0;
    bool     drawing = false, testing = false;
 
+   memset(&clipped, 0, sizeof(clipped));
    memset(written, 0, sizeof(written));
    rhi_d3d9_drop_covered();
    rhi_d3d9_bring_uploads_over();
@@ -2599,13 +2624,16 @@ static void rhi_d3d9_run_list(void)
       }
       else
       {
+         IDirect3DVertexShader9 *const shades_vertex = op->op_draw == RHI_D3D9_DRAW_PLAIN
+            ? rhi_d3d9.d3d9_vs_color : rhi_d3d9.d3d9_vs_texture;
+         IDirect3DPixelShader9 *const shades_pixel = rhi_d3d9.d3d9_ps_draw[op->op_filter][op->op_draw];
          float constants[4];
          RECT  clip;
          rhi_d3d9_draw_areas(areas);
          areas = 0;
          if (!drawing)
          {
-            rhi_d3d9_begin(rhi_d3d9.d3d9_picture, width, height, rhi_d3d9.d3d9_ps_draw[op->op_filter][op->op_draw],
+            rhi_d3d9_begin(rhi_d3d9.d3d9_picture, width, height, shades_pixel,
                   rhi_d3d9.d3d9_vram, 0.0f, 0.0f);
             IDirect3DDevice9_SetVertexDeclaration(device, rhi_d3d9.d3d9_draw_decl);
             IDirect3DDevice9_SetRenderState(device, D3DRS_SCISSORTESTENABLE, TRUE);
@@ -2629,6 +2657,9 @@ static void rhi_d3d9_run_list(void)
             drawing = true;
             testing = false;
             texture = rhi_d3d9.d3d9_vram;
+            vertex_shader = NULL;
+            pixel_shader  = shades_pixel;
+            clipped.right = clipped.left - 1;   /* (none) */
          }
          if (op->op_draw != RHI_D3D9_DRAW_PLAIN
                && texture != (op->op_draw == RHI_D3D9_DRAW_PICTURE ? rhi_d3d9.d3d9_copied : rhi_d3d9.d3d9_vram))
@@ -2636,9 +2667,12 @@ static void rhi_d3d9_run_list(void)
             texture = op->op_draw == RHI_D3D9_DRAW_PICTURE ? rhi_d3d9.d3d9_copied : rhi_d3d9.d3d9_vram;
             IDirect3DDevice9_SetTexture(device, 0, (IDirect3DBaseTexture9 *)texture);
          }
-         IDirect3DDevice9_SetVertexShader(device, op->op_draw == RHI_D3D9_DRAW_PLAIN
-               ? rhi_d3d9.d3d9_vs_color : rhi_d3d9.d3d9_vs_texture);
-         IDirect3DDevice9_SetPixelShader(device, rhi_d3d9.d3d9_ps_draw[op->op_filter][op->op_draw]);
+         if (vertex_shader != shades_vertex)
+            IDirect3DDevice9_SetVertexShader(device, shades_vertex);
+         vertex_shader = shades_vertex;
+         if (pixel_shader != shades_pixel)
+            IDirect3DDevice9_SetPixelShader(device, shades_pixel);
+         pixel_shader = shades_pixel;
          if (op->op_depth_group && op->op_depth_group != group)
          {
             const struct rhi_d3d9_area *of = &rhi_d3d9_depth_groups[op->op_depth_group - 1];
@@ -2662,7 +2696,9 @@ static void rhi_d3d9_run_list(void)
          clip.top    = (LONG)(op->op_clip_y0 * scale);
          clip.right  = (LONG)(op->op_clip_x1 * scale);
          clip.bottom = (LONG)(op->op_clip_y1 * scale);
-         IDirect3DDevice9_SetScissorRect(device, &clip);
+         if (memcmp(&clip, &clipped, sizeof(clip)))
+            IDirect3DDevice9_SetScissorRect(device, &clip);
+         clipped = clip;
          /* (draw.ps.asm) */
          constants[0] = psx_gpu_dither_mode == DITHER_UPSCALED ? 1.0f : 1.0f / (float)scale;
          constants[1] = 0.0f;
