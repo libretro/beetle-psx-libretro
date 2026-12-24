@@ -5442,6 +5442,8 @@ static const DeviceFeatures *device_get_device_features(Device *self) { return &
       TextureMode palette_cache_mode;
       bool palette_cache_valid;
       bool palette_cache_saved;
+      /* Counts the passes submitted (fbatlas_keep_texture_reads) */
+      unsigned render_passes_flushed;
 
       struct RenderPassState
       {
@@ -5604,6 +5606,7 @@ static StatusFlags *fbatlas_info(FBAtlas *self,
       a->palette_cache_mode = TextureMode_None;
       a->palette_cache_valid = false;
       a->palette_cache_saved = false;
+      a->render_passes_flushed = 0;
       /* Zero each renderpass field explicitly. (TTRect is now a plain POD, so a
        * memset would be fine, but the explicit form is kept for clarity and to
        * cover the non-TTRect fields below.) This matches the former NSDMIs: the
@@ -24970,6 +24973,36 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
          }
    }
 
+   /* Reads of the scaled target straight from it, with no copy to fall back
+    * on (renderer_get_scaled_read_view): a pass may not write what it reads. */
+   static bool fbatlas_scaled_reads_live(const FBAtlas *self)
+   {
+      return self->listener->scaling <= 1 &&
+            (self->listener->msaa > 1 || device_can_sample_render_target());
+   }
+
+   /* The draw being queued had its texture and palette marked as read by
+    * the open pass (fbatlas_read_texture), and that pass was submitted
+    * before the draw was in it: for the second of the two reads, or to make
+    * room for the draw itself. What it reads is the new pass's to
+    * keep: a write there has to wait for it, and a scaled read has to be of
+    * the picture as it is before the pass. */
+   static void fbatlas_keep_texture_read(FBAtlas *self, Domain domain,
+         const TTRect *rect)
+   {
+      unsigned x, y;
+      if (!rect->width || !rect->height)
+         return;
+      for (y = rect->y / BLOCK_HEIGHT; y <= (rect->y + rect->height - 1) / BLOCK_HEIGHT; y++)
+         for (x = rect->x / BLOCK_WIDTH; x <= (rect->x + rect->width - 1) / BLOCK_WIDTH; x++)
+            *fbatlas_info(self, x, y) |= STATUS_TEXTURE_READ;
+      if (domain != Domain_Scaled)
+         return;
+      if (!fbatlas_scaled_reads_live(self))
+         fbatlas_queue_scaled_texture_read(self, rect);
+      fbatlas_mark_blocks(self->pending_scaled_texture_read, rect);
+   }
+
    static void fbatlas_read_texture(FBAtlas *self, Domain domain,
          bool read_palette)
    {
@@ -25081,7 +25114,17 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
       /* Trying to update VRAM before fragment is done reading it. We could use
        * copy-on-write here to avoid flushing, but this scenario is very rare. */
       if (write_domains & STATUS_TEXTURE_READ)
+      {
+         unsigned x, y;
          fbatlas_flush_render_pass(self);
+         for (y = ybegin; y <= yend; y++)
+            for (x = xbegin; x <= xend; x++)
+               write_domains |= (*fbatlas_info(self, x, y)) & hazard_domains;
+         /* Not for the barrier, which would clear it everywhere: a pass
+          * being grown (fbatlas_extend_render_pass) is not flushed here, and
+          * what its draws are to read must still be kept from an upload. */
+         write_domains &= ~(unsigned)STATUS_TEXTURE_READ;
+      }
 
       if (write_domains)
          fbatlas_pipeline_barrier(self, write_domains);
@@ -25303,10 +25346,19 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
    {
       if (!self->renderpass.inside)
          return;
+      self->render_passes_flushed++;
 
-      /* Clear out the "shadow" stage. */
+      /* Clear out the "shadow" stage. The draws that read these blocks are
+       * recorded now: a barrier since they were queued may have taken the
+       * reads for done, so they are entered again. */
       { unsigned _i; for (_i = 0; _i < NUM_BLOCKS_X * NUM_BLOCKS_Y; _i++)
-         self->fb_info[_i] &= ~STATUS_TEXTURE_READ; }
+         if (self->fb_info[_i] & STATUS_TEXTURE_READ)
+         {
+            self->fb_info[_i] &= ~STATUS_TEXTURE_READ;
+            self->fb_info[_i] |= STATUS_FRAGMENT_FB_READ;
+            if (self->pending_scaled_texture_read[_i / 32] & (1u << (_i & 31)))
+               self->fb_info[_i] |= STATUS_FRAGMENT_SFB_READ;
+         } }
       memset(self->pending_scaled_texture_read, 0, sizeof(self->pending_scaled_texture_read));
 
       self->renderpass.inside = false;
@@ -25502,6 +25554,7 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
       bool reads_window = self->renderpass.texture_mode != TextureMode_None;
       bool reads_palette = false;
       bool palette_retained = false;
+      unsigned flushed = 0;
       TTRect scissored = rect_scissor(rect, &self->renderpass.scissor);
 
       switch (self->renderpass.texture_mode)
@@ -25538,6 +25591,14 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
       fbatlas_palette_preserve(self, &scissored);
       palette_retained = reads_palette && self->palette_cache_saved;
 
+      /* A pass grown over what it samples is split (fbatlas_extend_render_pass),
+       * but not one that was over it from its first draw on. */
+      if (fbatlas_scaled_reads_live(self) && self->renderpass.inside &&
+            scissored.width && scissored.height &&
+            fbatlas_blocks_any(self->pending_scaled_texture_read,
+               scissored.x, scissored.y, scissored.width, scissored.height))
+         fbatlas_flush_render_pass_with_depth(self, true);
+
       if (reads_window)
       {
          TTRect shifted = self->renderpass.texture_window;
@@ -25553,6 +25614,7 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
              (reads_palette && !palette_retained && fbatlas_inside_render_pass(self, &palette_rect)))
             fbatlas_flush_render_pass_with_depth(self, true);
 
+         flushed = self->render_passes_flushed;
          /* A retained palette is not read from VRAM, so it takes no atlas
           * hazards; the window still does. */
          fbatlas_read_texture(self, domain, !palette_retained);
@@ -25560,6 +25622,19 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
       }
 
       fbatlas_extend_render_pass(self, rect, true);
+      if (reads_window && flushed != self->render_passes_flushed)
+      {
+         TTRect shifted = self->renderpass.texture_window;
+         shifted.x += self->renderpass.texture_offset_x;
+         shifted.y += self->renderpass.texture_offset_y;
+         fbatlas_keep_texture_read(self, domain, &shifted);
+         if (reads_palette && !palette_retained)
+         {
+            const TTRect palette_rect = { self->renderpass.palette_offset_x, self->renderpass.palette_offset_y,
+               self->renderpass.texture_mode == TextureMode_Palette8bpp ? 256u : 16u, 1 };
+            fbatlas_keep_texture_read(self, domain, &palette_rect);
+         }
+      }
       /* Extend may submit or discard the previous pass. Associate this
        * primitive only with the pass that will actually queue it. */
       fbatlas_mark_blocks(self->pending_fragment_write, &scissored);
