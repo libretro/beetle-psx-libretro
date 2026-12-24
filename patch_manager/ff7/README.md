@@ -1771,6 +1771,33 @@ The tick is 30 Hz always. A free section replays the tick's draws in order
 entity set, with the animated textures at a fractional phase, and presents
 into the slots. Sky (W_Sky0..2) cloud accumulators advance by the fraction.
 
+Kept of a tick besides, and put part of the way:
+
+- The place it was drawn at (0x80109d44, x and z): the game's own setting of
+  it (0x800a6994) takes the entity's, brings it there by quarters while the
+  word 0x800e56f8 is set, or leaves it alone on the snowfield.
+- A place's step over the edge of the world, 0x48000 by 0x38000, is the short
+  way.
+- The row of the view's middle (0x800e55f0): the frame's start gives it to the
+  GTE and the camera moves it after that, so a tick's is read from the GTE.
+  With the word as the wait finds it, the view went up and down by some rows
+  every tick by a mountain.
+- The frame of an entity's movement (+0x53): stepped once it is drawn.
+- The small things, wakes, dust and prints (0x800b40b4 draws them, 0x800b4244
+  steps them, the list at 0x8010d9a8): drawn from where the tick drew them,
+  the ones that ended in it too (the next two words are their list), the ones
+  begun since left out.
+- The snake's shadow (0x800b0bf4; its places, one a tick, 48 of them up to
+  0x8010c42c).
+- What the tick put in front of the scene: the chain of its table's first
+  entry, without what is in the frame's primitive buffer, which is the scene
+  and is drawn again. In it, the windows (5.3), the fade, a rectangle of the
+  screen's size, whose colour goes on, and the snowfield's mist, two sheets of
+  that size whose texture goes on.
+
+The tick in which the way out is taken (the state 0x800e566c 6 or more) has no
+pictures: its loop is left and the game never shows it.
+
 ### 7.2 Findings
 
 - The OT's "empty" entry: ClearOTagR leaves entry 0 pointing to the library
@@ -2257,7 +2284,16 @@ is round it in both. In it a layer that goes round at 40 px a tick, one turned
 by 80 degrees in a tick, and a fade from colour to colour. The 702 scenes of
 the American disc's table that can be entered were gone through so on
 2026-12-24 (entered where the game's own ways in lead to, let be, then walked
-in with the buttons pressed).
+in with the buttons pressed), and once more from 1156 other places in them. It
+also has a message window grow, one put there by its record's words.
+
+The lane `ff7world` enters the world map by three of its ways (the ones of
+the field's request, 1 to 64, lead to every place that can be entered from, the
+ship, the submarine and the snowfield) and goes about there with every picture
+between as the tick itself: a tick has one picture then, or something is not
+drawn in all of them. All 63 of those ways were gone through so on 2026-12-24,
+with the buttons and the view's turn. It passes the world's edge as well, and
+measures the snowfield's mist from picture to picture.
 
 The lane `ff7spells` casts big magic and summons in the first fight, every
 spell in hand, and measures each picture against the ones eight before and

@@ -7832,7 +7832,7 @@ static int ff7_redraw_mode(const char *core_path, const char *cue,
       {"snowboard",  8,  2, 0x4D474E32u, 26, FF7_UP},
       {"submarine",  10, 4, 0x4D475332u, 24, FF7_UP},
       {"coaster",    11, 5, 0x4D474A32u, 26, FF7_UP},
-      {"world map",  3,  6, 0x4D574D34u, 26, 5},
+      {"world map",  3,  6, 0x4D574D35u, 26, 5},
       {"field",      1,  7, 0x46464234u, 5,  FF7_UP}
    };
    core_handle_t h = CORE_OPEN(core_path);
@@ -8779,6 +8779,170 @@ static int ff7_land_mode(const char *core_path, const char *cue,
    free(bridge);
    free(world);
    free(on);
+   unload(&c);
+   extra_key = extra_value = NULL;
+   opt_key   = NULL;
+   opt_value = NULL;
+   return failures != 0;
+}
+
+/* The world map's ways, ff7world <core> <cue> [release] as ff7real: entered
+ * by the field's request where the ship is, by a cave under a mountain with
+ * snow on it, and on the snowfield, and gone about in at 120. With every
+ * picture between as the tick itself there is one picture to a tick: the
+ * wake, the prints, the view's height and what else there is are in all of
+ * them. As they are played, the world's edge is passed like any other place,
+ * and what blows over the snowfield goes on by as much in every picture */
+struct ff7_way
+{
+   uint32_t map;
+   unsigned held;       /* the buttons held, FF7_UP and the turn of the view */
+   const char *what;
+};
+
+/* Off the field, on the world map by the way asked for */
+static int ff7_world_enter(struct core *c, uint8_t *ram, const void *field,
+      size_t size, uint32_t map)
+{
+   unsigned i;
+   host_pad    = 0;
+   opt_value   = NULL;
+   opt_updated = true;
+   if (!c->unserialize(field, size))
+      return 0;
+   for (i = 0; i < 200 && ram[ff7_at->module] != 3; i++)
+   {
+      wr32(ram, ff7_at->request, (map << 16) | 0x0100u);
+      wr32(ram, ff7_at->request + 4, 0u);
+      ff7_run(c, 20);
+   }
+   ff7_run(c, 900);
+   for (i = 0; i < 6; i++)
+   {
+      ff7_tap(c, FF7_A, 4);
+      ff7_run(c, 40);
+   }
+   opt_value   = "120";
+   opt_updated = true;
+   ff7_run(c, 60);
+   return ram[ff7_at->module] == 3;
+}
+
+static int ff7_world_mode(const char *core_path, const char *cue,
+      const char *release)
+{
+   static const struct ff7_way ways[] = {
+      {36, 1u << FF7_UP, "a ship and its wake are the tick's in all pictures"},
+      {26, 1u << 11, "so is the view that turns by a mountain"},
+      {26, 1u << FF7_UP, "and the prints in the snow"}
+   };
+   core_handle_t h = CORE_OPEN(core_path);
+   struct core c;
+   uint8_t *ram, *field, *at;
+   size_t size;
+   uint32_t was;
+   unsigned g, i, x, y, n;
+
+   for (i = 0; i < sizeof(ff7_releases) / sizeof(ff7_releases[0]); i++)
+      if (!strcmp(ff7_releases[i].name, release))
+         ff7_at = &ff7_releases[i];
+   if (!h || !core_syms(h, &c))
+   {
+      printf("FAIL: cannot open %s\n", core_path);
+      return 1;
+   }
+   extra_key   = OPT_CPU_DYNAREC;
+   extra_value = "execute";
+   opt_key     = OPT_FF7_FPS;
+   opt_value   = NULL;
+   if (!load(&c, cue))
+      return 1;
+   ram = (uint8_t *)c.get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   if (!ram)
+   {
+      printf("FAIL: no RAM\n");
+      unload(&c);
+      return 1;
+   }
+   ff7_to_field(&c, ram);
+   size  = c.serialize_size();
+   field = (uint8_t *)malloc(size ? size : 1);
+   at    = (uint8_t *)malloc(size ? size : 1);
+   check(field && at && c.serialize(field, size), "a state in the field");
+   for (g = 0; field && at && g < sizeof(ways) / sizeof(ways[0]); g++)
+   {
+      if (!ff7_world_enter(&c, ram, field, size, ways[g].map)
+            || !c.serialize(at, size)
+            || !ff7_put_fraction(at, size, 0x4D574D35u, 26)
+            || !c.unserialize(at, size))
+      {
+         check(0, "the field's request leads to the world map");
+         continue;
+      }
+      ff7_run(&c, 8);
+      host_pad = ways[g].held;
+      for (n = i = 0; i < 100; i++)
+      {
+         was = pic_hash;
+         ff7_run(&c, 1);
+         n += pic_hash != was;
+      }
+      host_pad = 0;
+      if (getenv("PM_VERBOSE"))
+         printf("  way %u: %u pictures in 25 ticks\n",
+               (unsigned)ways[g].map, n);
+      check(n >= 20 && n <= 26, ways[g].what);
+   }
+   /* the one there put on, a step a tick, over the edge: the presents with
+    * no picture of their own */
+   if (field && ff7_world_enter(&c, ram, field, size, 26))
+   {
+      const uint32_t z = 0x38000u;
+      ff7_land_put(ram, FF7_LAND_X, 400u, z - 2000u);
+      ff7_run(&c, 200);
+      for (n = i = 0; i < 80; i++)
+      {
+         if (!(i & 3))
+            ff7_land_put(ram, FF7_LAND_X, 400u, (z - 2000u + i * 50u) % z);
+         was = pic_hash;
+         ff7_run(&c, 1);
+         n += i >= 16 && pic_hash == was;
+      }
+      if (getenv("PM_VERBOSE"))
+         printf("  over the edge: %u of 64 presents with nothing new\n", n);
+      check(n < 2, "the edge of the world is passed evenly");
+   }
+   /* and the snowfield: how much each picture is from the one before */
+   if (field && ff7_world_enter(&c, ram, field, size, 60))
+   {
+      uint32_t least = ~0u, most = 0;
+      host_pad   = 1u << FF7_UP;
+      ff7_run(&c, 8);
+      pic_run_on = 1;
+      pic_run_n  = 0;
+      ff7_run(&c, 21);
+      pic_run_on = 0;
+      host_pad   = 0;
+      for (i = 1; i < 21; i++)
+      {
+         uint32_t off = 0;
+         for (y = 0; y < PIC_RUN_H; y++)
+            for (x = 0; x < PIC_RUN_W; x++)
+            {
+               uint32_t a = pic_run[0][i - 1][y][x], b = pic_run[0][i][y][x];
+               off += (a > b ? a - b : b - a) / 256;
+            }
+         least = off < least ? off : least;
+         most  = off > most ? off : most;
+      }
+      if (getenv("PM_VERBOSE"))
+         printf("  over the snowfield: from %u to %u a picture\n",
+               (unsigned)least, (unsigned)most);
+      check(most > 100 && most < least * 3,
+            "what blows over the snowfield goes on evenly");
+   }
+   free(field);
+   free(at);
    unload(&c);
    extra_key = extra_value = NULL;
    opt_key   = NULL;
@@ -10719,6 +10883,8 @@ int main(int argc, char **argv)
       r = ff7_scenes_mode(argv[2], argv[3], argc == 5 ? argv[4] : "us");
    else if ((argc == 4 || argc == 5) && !strcmp(argv[1], "ff7land"))
       r = ff7_land_mode(argv[2], argv[3], argc == 5 ? argv[4] : "us");
+   else if ((argc == 4 || argc == 5) && !strcmp(argv[1], "ff7world"))
+      r = ff7_world_mode(argv[2], argv[3], argc == 5 ? argv[4] : "us");
    else if ((argc == 4 || argc == 5) && !strcmp(argv[1], "ff7cast"))
       r = ff7_cast_mode(argv[2], argv[3], argc == 5 ? argv[4] : "us");
    else if ((argc == 4 || argc == 5) && !strcmp(argv[1], "ff7spells"))
@@ -10745,6 +10911,7 @@ int main(int argc, char **argv)
             " | ff7redraw <core> <cue> [us|pal|int|jp]"
             " | ff7scenes <core> <cue> [us|pal|int|jp]"
             " | ff7land <core> <cue> [us|pal|int|jp]"
+            " | ff7world <core> <cue> [us|pal|int|jp]"
             " | ff7cast <core> <cue> [us|pal|int|jp]"
             " | ff7spells <core> <cue> [us|pal|int|jp]"
             " | picture-files <blank:what:lead:picture>...\n");

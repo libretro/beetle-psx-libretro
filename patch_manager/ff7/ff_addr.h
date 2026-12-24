@@ -110,6 +110,12 @@
 #define FA_W_SWUNG       0x8010cae4
 #define FA_W_RSIN        0x800398ac
 #define FA_W_ROTATION    0x8003bdc4
+#define FA_W_FX          0x8010d978
+#define FA_W_FX_KINDS    0x800c69e0
+#define FA_W_FX_DRAW     0x800b4084
+#define FA_W_TRAIL       0x8010c3fc
+#define FA_W_TRAIL_ON    0x800b0764
+#define FA_W_TRAIL_DRAW  0x800b0bc4
 #define FA_F_LOGIC_END   0x800a7658
 #define FA_F_MODELDRAW   0x800ad590
 #define FA_F_BGDRAW      0x800a29a0
@@ -248,6 +254,12 @@
 #define FA_W_SWUNG       0x8010c954
 #define FA_W_RSIN        0x80039824
 #define FA_W_ROTATION    0x8003bd3c
+#define FA_W_FX          0x8010d7e8
+#define FA_W_FX_KINDS    0x800c6050
+#define FA_W_FX_DRAW     0x800b4080
+#define FA_W_TRAIL       0x8010c26c
+#define FA_W_TRAIL_ON    0x800b0760
+#define FA_W_TRAIL_DRAW  0x800b0bc0
 #define FA_F_LOGIC_END   0x800a8268
 #define FA_F_MODELDRAW   0x800add50
 #define FA_F_BGDRAW      0x800a35c8
@@ -429,6 +441,17 @@
 #define FA_W_SWUNG      FF_PICK(0x8010cb14, 0x8010cad8)
 #define FA_W_RSIN       FF_PICK(0x80039a74, 0x80039940)
 #define FA_W_ROTATION   FF_PICK(0x8003bf8c, 0x8003be58)
+/* the small things the world map draws besides its models, wakes, dust and
+ * prints: their list, with the ones that ended in the tick and the last of
+ * those in the next two words, what the kinds of them go through, and their
+ * drawing. The snake's shadow the same: where the newest of its places is,
+ * with the places before it, whether it is near, its drawing */
+#define FA_W_FX         FF_PICK(0x8010d9a8, 0x8010d96c)
+#define FA_W_FX_KINDS   FF_PICK(0x800c6a10, 0x800c69d4)
+#define FA_W_FX_DRAW    FF_PICK(0x800b40b4, 0x800b4078)
+#define FA_W_TRAIL      FF_PICK(0x8010c42c, 0x8010c3f0)
+#define FA_W_TRAIL_ON   FF_PICK(0x800b0794, 0x800b0758)
+#define FA_W_TRAIL_DRAW FF_PICK(0x800b0bf4, 0x800b0bb8)
 
 /* the field module's routines the field's code calls or goes back to,
  * and the battle module's draws (the same addresses on both discs) */
