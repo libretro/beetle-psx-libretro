@@ -92,6 +92,20 @@
 #define FA_W_STEPS       0x800b82fc
 #define FA_W_STATE       0x800e563c
 #define FA_W_LIST        0x8010ad08
+#define FA_W_CURSOR      0x800d05b0
+#define FA_W_MAP         0x800e5604
+#define FA_W_STORY       0x800e57f4
+#define FA_W_FILE        0x800c74b4
+#define FA_W_TEXTURES    0x800bd118
+#define FA_W_BENT        0x800aa8c8
+#define FA_W_LAND_CALL   0x800a8270
+#define FA_W_SKY_END     0x8010b050
+#define FA_W_SKY_TURN    0x800a1dc0
+#define FA_W_SETPLACE    0x800a6994
+#define FA_W_BRIDGE      0x800b335c
+#define FA_W_SWUNG       0x8010cae4
+#define FA_W_RSIN        0x800398ac
+#define FA_W_ROTATION    0x8003bdc4
 #define FA_F_LOGIC_END   0x800a7658
 #define FA_F_MODELDRAW   0x800ad590
 #define FA_F_BGDRAW      0x800a29a0
@@ -212,6 +226,20 @@
 #define FA_W_STEPS       0x800b8164
 #define FA_W_STATE       0x800e54ac
 #define FA_W_LIST        0x8010ab78
+#define FA_W_CURSOR      0x800cfc20
+#define FA_W_MAP         0x800e5474
+#define FA_W_STORY       0x800e5664
+#define FA_W_FILE        0x800c6b24
+#define FA_W_TEXTURES    0x800bcf88
+#define FA_W_BENT        0x800aa8ec
+#define FA_W_LAND_CALL   0x800a8294
+#define FA_W_SKY_END     0x8010aec0
+#define FA_W_SKY_TURN    0x800a1dbc
+#define FA_W_SETPLACE    0x800a6988
+#define FA_W_BRIDGE      0x800b3358
+#define FA_W_SWUNG       0x8010c954
+#define FA_W_RSIN        0x80039824
+#define FA_W_ROTATION    0x8003bd3c
 #define FA_F_LOGIC_END   0x800a8268
 #define FA_F_MODELDRAW   0x800add50
 #define FA_F_BGDRAW      0x800a35c8
@@ -362,6 +390,30 @@
 #define FA_W_CAM5       FF_PICK(0x800e56cc, 0x800e5690)
 #define FA_W_ENTITY0    FF_PICK(0x80109d74, 0x80109d38)
 #define FA_W_CAM10      FF_PICK(0x80116508, 0x801164cc)
+/* where its next packet goes, its map (0 the land above the sea), how far
+ * the story has changed the land, the land's file on the disc (its sector
+ * and bytes), its textures (a word each, CLUT and page), and how far down
+ * its bend puts a model */
+#define FA_W_CURSOR     FF_PICK(0x800d05e0, 0x800d05a4)
+#define FA_W_MAP        FF_PICK(0x800e5634, 0x800e55f8)
+#define FA_W_STORY      FF_PICK(0x800e5824, 0x800e57e8)
+#define FA_W_FILE       FF_PICK(0x800c74e4, 0x800c74a8)
+#define FA_W_TEXTURES   FF_PICK(0x800bd148, 0x800bd10c)
+#define FA_W_BENT       FF_PICK(0x800aa8f8, 0x800aa8bc)
+/* the jal of its land's drawing, in the frame's build */
+#define FA_W_LAND_CALL  FF_PICK(0x800a82a0, 0x800a8264)
+/* where its sky ends on the screen, which its clouds are drawn by, and the
+ * routine called once it is known */
+#define FA_W_SKY_END    FF_PICK(0x8010b080, 0x8010b044)
+#define FA_W_SKY_TURN   FF_PICK(0x800a1dc0, 0x800a1db4)
+/* its setting of the place its land is drawn about; a tile's hanging bridge
+ * (0 for none), how often one has swung, and the sine and the rotation it
+ * swings by */
+#define FA_W_SETPLACE   FF_PICK(0x800a6994, 0x800a6988)
+#define FA_W_BRIDGE     FF_PICK(0x800b338c, 0x800b3350)
+#define FA_W_SWUNG      FF_PICK(0x8010cb14, 0x8010cad8)
+#define FA_W_RSIN       FF_PICK(0x80039a74, 0x80039940)
+#define FA_W_ROTATION   FF_PICK(0x8003bf8c, 0x8003be58)
 
 /* the field module's routines the field's code calls or goes back to,
  * and the battle module's draws (the same addresses on both discs) */

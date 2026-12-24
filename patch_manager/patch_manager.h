@@ -234,6 +234,31 @@ RETRO_BEGIN_DECLS
 #define PATCH_MANAGER_CHAIN_MARK  4u
 #define PATCH_MANAGER_CHAIN_HEADS 5u
 
+/* The land of Final Fantasy VII's world map drawn far out, from its file
+ * on the disc, by the host (patch_manager_terrain.c), for a patch in the
+ * place of the game's own drawing of it. A patch's code writes here the
+ * address of a request (patch_manager_terrain.h has its words), in the
+ * console's RAM or in patch memory; the light, the screen's middle and the
+ * distance to it are what the GTE holds. The op's top bit is set where it
+ * was done, before the write ends; no time passes. A read gives the ops
+ * there are, as 1 << op, and 0 where there is no disc image to read. On a
+ * console nothing answers and the write does nothing.
+ *
+ *   DRAW: the land about the place seen as packets in the request's
+ *   buffer, put into the ordering table, and the game's own packets of it
+ *   left out of that.
+ *
+ *   BEND: how far down the land's bend puts what stands at PM_TERRAIN_X, Z
+ *   from the place seen, into PM_TERRAIN_DRAWN.
+ *
+ *   HORIZON: the line of the screen the sea ends at, straight ahead, into
+ *   PM_TERRAIN_DRAWN (a signed word). Not done where the view is straight
+ *   down. */
+#define PATCH_MANAGER_TERRAIN_PORT 0x1F802088u
+#define PATCH_MANAGER_TERRAIN_DRAW 1u
+#define PATCH_MANAGER_TERRAIN_BEND 2u
+#define PATCH_MANAGER_TERRAIN_HORIZON 3u
+
 /* NCLIP's unused bits let an opted-in game patch name the original
  * rendering instructions that may recover winding from PGXP. Bits 8..10
  * identify the emitter; the hardware function and timing remain NCLIP's. */
@@ -246,7 +271,7 @@ RETRO_BEGIN_DECLS
 /* Reserve a winding correction only if the active patch has space. */
 int patch_manager_take_winding(uint8_t *ram);
 
-/* Patch memory: 1 MiB the core maps at physical 0x00800000 (0x80800000
+/* Patch memory: 2 MiB the core maps at physical 0x00800000 (0x80800000
  * cached, 0xA0800000 uncached), just past the mirrors of the console's
  * 2 MiB, while a game with patches is loaded. The game's code does not
  * write there, so a patch's code and what it keeps are safe from it: the
@@ -258,7 +283,7 @@ int patch_manager_take_winding(uint8_t *ram);
  * their code and state here; the game's memory is only written at the
  * words in writes. */
 #define PATCH_MANAGER_MEM_BASE 0x00800000u
-#define PATCH_MANAGER_MEM_SIZE 0x00100000u
+#define PATCH_MANAGER_MEM_SIZE 0x00200000u
 
 /* A few of the game's loads land in patch memory, where a console answers
  * 0 at no cost. The core charges them no time, but they read what is

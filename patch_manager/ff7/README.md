@@ -102,9 +102,10 @@ Addresses written 0x8xxxxxxx are KSEG0 virtual, 0x00xxxxxx physical.
 | International (SLPS-01057, 01058, 01059) | FPS Unlock for the field, the battle, the world map and the six minigames (Interpolated); Fast I/O; Expansion RAM Enhancements | | (12.3, 12.4) |
 | Fast I/O | on by default, USA, PAL and the two Japanese releases | b647f741 | (4.12) |
 | Expansion RAM Enhancements | with 'Enable 8 MB RAM', USA, PAL and the two Japanese releases | e788c51d, 9112fc27 | (4.12) |
+| Graphics Enhancements | the world map's land drawn out to the horizon, USA, PAL and the two Japanese releases | | (7.3) |
 
-The game has three options, "FPS Unlock", "Fast I/O" and "Expansion RAM
-Enhancements", on the three USA discs (SCUS-94163, SCUS-94164,
+The game has four options of its own, "FPS Unlock", "Graphics
+Enhancements", "Fast I/O" and "Expansion RAM Enhancements", on the three USA discs (SCUS-94163, SCUS-94164,
 SCUS-94165) and the three PAL discs (SCES-00867, SCES-10867,
 SCES-20867), and the core's "Unlocked FPS Type" beside the USA discs'
 FPS Unlock. The related core changes the patch
@@ -118,9 +119,9 @@ with their hashes.
 The option key is patch_scus94163_fps (with the core's option prefix,
 beetle_psx_ for the software build and beetle_psx_hw_ for the hardware
 one: a run of the game that passes the wrong one leaves every option at
-its default and proves nothing). The game's other option,
-patch_scus94163_xram and patch_scus94163_fastio, are in 4.12. The FPS
-values:
+its default and proves nothing). The game's other options,
+patch_scus94163_xram and patch_scus94163_fastio, are in 4.12, and
+patch_scus94163_gfx is in 7.3. The FPS values:
 
 | Value | Label | param word (presents in two fields) | Rate given to the frontend |
 |-------|-------|--------------------------------------|----------------------------|
@@ -242,7 +243,7 @@ values:
 
 ### 2.3 Patch memory map
 
-Patch memory is 1 MiB at physical 0x00800000 (0x80800000 cached, 0xA0800000
+Patch memory is 2 MiB at physical 0x00800000 (0x80800000 cached, 0xA0800000
 uncached, no mirrors), mapped only while a Patch Manager game is loaded
 (PATCH_MANAGER_MEM_BASE/_SIZE). All patch code, state, pools and lists live
 there. The game's RAM is written only at site words, and a unit lane check
@@ -270,13 +271,15 @@ holds a patch in patch memory to that. The core's side is in 9.1.
 | 0x8085C140..0x8085FFFF | battle, while it runs | faces only frame k-1 shows (`BT_GONE`) |
 | 0x8087C000..0x8087C7FF | battle, while it runs | two frames' rain (`BT_RAIN`) |
 | 0x808FF000..0x808FFFFF | loading | state `ff_xram` (16 words; ff_xram[0] is the patch's own setting, written by the core every picture, and the four from ff_xram[4] are a request to the core for a stretch of the disc) then code (limit 0x80900000, asserted by the linker script) |
+| 0x80900000..0x80900FFF | world map, Graphics Enhancements | code (limit 0x80900800), the request at 0x80900800, the setting at 0x809008F0, kept registers at 0x80900900, stack top 0x80901000 |
+| 0x80901000..0x809FEFFF | world map, Graphics Enhancements | the land's packets, 0x7F000 bytes for each of the game's two frames |
 
 - The ranges are claimed in coordination: field 0x80800000..0x8083FFFF;
   world map 0x80840000..0x8085FFFF; minigames 0x80860000..0x8087FFFF;
-  battle 0x80880000..0x808FFFFF. The first minigame layout put blocks at
-  0x808C0000 and above and the code at 0x80900000, which is past the 1 MiB:
-  the first build hung there. Anything at 0x80900000 or above is not
-  patch memory.
+  battle 0x80880000..0x808FFFFF; the world map's land 0x80900000 and up.
+  Anything at 0x80A00000 or above is not patch memory. Lightrec has the
+  length for itself (LIGHTREC_PATCH_MEM_SIZE); cpu.c does not compile
+  where the two are not the same.
 - The battle's state grows with its test builds: the default is below
   0x808eb87c; with the probe and motion test builds it reaches 0x808f0a84.
   A typedef check holds the state below 0x808f9000 (verified).
@@ -305,6 +308,7 @@ the final ones; the notes' earlier trees used others (see 15).
 | 0x1F802070 | PATCH_MANAGER_GEOMETRY_SCALE_PORT | not used |
 | 0x1F802078 | PATCH_MANAGER_READ_PORT | Fast I/O's reads from the disc image (4.12) |
 | 0x1F802080 | PATCH_MANAGER_UNPACK_PORT | Fast I/O's unpacking on the host: the modules' gzip, the streamed files' LZSS (4.12) |
+| 0x1F802088 | PATCH_MANAGER_TERRAIN_PORT | the world map's land drawn far out on the host (7.3) |
 | 0x1F802084 | PATCH_MANAGER_CHAIN_PORT | the battle's walks of its ordering tables on the host: frame k's draws taken out, the other packets found, the pictures' packets spliced into frame k's entries (6.3) |
 
 Idle loops of the game's own are not part of this tree's FF7 patch (11).
@@ -480,10 +484,11 @@ Hz). The game sees 59.826 vertical blanks a second whatever the setting.
 | bt_fps.S, bt_build.c, bt_fps.ld, bt_fps_code.h | the battle's stubs, builder, link script (code 0x80880000, limit 0x80889E00; state 0x8088A000; stack top 0x808FF000) and generated block (BT_FPS_CODE, BT_FPS_STATE) |
 | mg_fps.S, mg_gbike.c, mg_choco.c, mg_snow.c, mg_condor.c, mg_jet.c, mg_sub.c, mg.ld, mg_code.h | the six minigames' stubs and builders, one shared link script (code 0x80860000, limit 0x80868000, state 0x8086C000 for each module) and generated block (MG_CODE, MG_GB_STATE, MG_CH_STATE, MG_SB_STATE, MG_CD_STATE, MG_JT_STATE, MG_SM_STATE) |
 | wm_fps.S, wm_build.c, wm.ld, wm_code.h | the world map's (code 0x80840000, limit 0x8084C000; state 0x80850000) |
+| wm_gfx.S, wm_gfx.c, wm_gfx.ld, wm_gfx_code.h | the world map's Graphics Enhancements (code 0x80900000, 7.3); the drawing is the core's, patch_manager/patch_manager_terrain.c |
 | ff_between.h | what every builder of pictures between shares: the present a flip is seen from, the presents after it, the words taken whole (tools/patch_manager/ff_between_test.c) |
 | build.sh | builds the field and the battle: ff_fps.S + ff_build.c to ff_fps_code.h (gen.py), bt_fps.S + bt_build.c to bt_fps_code.h (gen_bt.py) |
 | build_mg.sh | the minigames: needs build.sh run first (it reads FF_FPS_STATE from ff_fps_code.h); gen_mg.py |
-| build_wm.sh | the world map; gen_wm.py |
+| build_wm.sh | the world map; gen_wm.py, gen_gfx.py |
 | gen.py, gen_bt.py, gen_mg.py, gen_wm.py | read the linked image, check the entry symbols sit 8 bytes apart in the listed order and that the code is whole words, print the header |
 
 The headers are checked in; the tree builds nothing of the guest at
@@ -1785,6 +1790,88 @@ into the slots. Sky (W_Sky0..2) cloud accumulators advance by the fraction.
 - Cost: the world map at 120 takes about 2 to 3 times stock (estimate from
   the world and field figures; not separately measured in the notes).
 
+### 7.3 Graphics Enhancements: the land far out
+
+patch_scus94163_gfx, off by default. The game keeps four of the world's 63
+blocks in memory, draws the 5 by 5 tiles about the place seen (20,000
+units) and bends them down hard at their far side. With the option the
+core draws the land in its place, from the file on the disc, out to
+120,000 units, on a round world large enough for that.
+
+| Site (NTSC-U) | Original | Entry |
+|------|----------|-------|
+| 0x800A82A0 | jal 0x800A71E8, the land's drawing | WM_GFX_CODE + 0x00 |
+| 0x800AAF0C, 0x800B417C | jal 0x800AA8F8, how far down the bend puts a model | + 0x08 |
+| 0x800B0D14 | the same for an effect, a quarter of it | + 0x10 |
+| 0x800AE6F8 | jal 0x800A1DC0 in the sky's drawing, once where it ends is known | + 0x18 |
+
+- **The land's drawing** runs the game's own first, for the time it takes
+  and what it finds out as it goes (what covers the one walked), and then
+  writes the request to PATCH_MANAGER_TERRAIN_PORT. The core projects,
+  bends, lights and sorts every tile in the view, writes the packets into
+  patch memory (no console time, 2.3) and links them into the frame's
+  ordering table, and takes the game's packets of the land out of it.
+  Their lengths and commands are left: the game writes those once, as the
+  map starts.
+- **What is near is as the game has it**: the same transform, light and
+  texture, no bend within 20,000 units. Seen from above, half the world's
+  blocks are the same picture bit for bit; in the rest a corner is a pixel
+  off here and there, the GTE dropping the fractions of what it projects
+  and the core not. The lane compares the lower rows of a picture with the
+  option's and without it.
+- **The bend**: ((d - 20000) / 1000)^2 down at d from under the view, so
+  the sea ends about 65,000 units off on foot and further from higher up.
+  Models stand by the same measure. A tile past the sea's end that is not
+  high enough to be seen over it is left out.
+- **The sky** ends, and its clouds stand, at a line the game takes from a
+  point of the sea 16,384 units ahead (kept at FA_W_SKY_END): 26 to 32
+  lines below where its own sea ends, from any height. The line put there
+  is 28 below where the larger world's sea ends, so the clouds stand on
+  that.
+- **The ordering table**: an entry 16 units of depth, as the game has it,
+  to 36,000; the rest up to 131,072 shares the entries below the sky's
+  (2500). Within an entry the furthest is drawn first.
+- **The file** (WORLD/WM0.MAP; its place on the disc is in the game's own
+  table): 69 blocks of 0xB800 bytes of 16 tiles, LZSS each. The last six
+  replace blocks 50, 41, 42, 60, 47 and 48 from the story's steps 1, 2, 2,
+  3, 4 and 4 on (the word at FA_W_STORY), as the game's loader has it. All
+  of the world's textures are in VRAM whenever the map is up. The core
+  reads and unpacks the file once, at the first drawing (8 ms on the
+  development machine), and keeps it until the game goes; a savestate has
+  none of it.
+- **Between ticks**: wm_build.c draws the land by the call at 0x800A82A0,
+  wherever that leads, so every picture of FPS Unlock has it.
+  The game's own drawing is not run for those: nothing of it is seen, and
+  it is half such a picture's work. The tick's is, always, for its time and
+  what it finds out.
+- **Hanging bridges** (tiles 5, 18; 4, 17; 4, 14) swing while a script has
+  them do so: the game turns up to 12 points of the tile (table at
+  0x800C68E8, 20 bytes each) as it draws it, and moves the one walked with
+  them. wm_gfx.c works out the turn with the game's routines and the core
+  turns the same points. On a swinging bridge the pictures between run the
+  game's drawing too.
+- Which triangles are seen from the front is told by their corners on whole
+  pixels, as the GTE's NCLIP tells it: the land being one piece, those cover
+  it without a gap, and the third of them that come to a line is left out.
+  By the exact corners single pixels of sky were left where the land turns
+  away. (With PGXP by either.) Far triangles stay a texel inside their part
+  of the page.
+- PGXP gets the corners as they were before they were put on pixels.
+- Not covered: the map under water and the snowfield (the word at FA_W_MAP
+  is not 0), a disc in a drive, whose file is not there to read. Both are
+  the game's own.
+- About 2,300 triangles a picture on foot, 4,700 at most anywhere; the
+  room is 13,000, and the furthest tiles are the ones left out past it.
+- Host cost, measured on the development machine (lightrec, software
+  renderer, walking): 0.3 ms a picture for the core's drawing; with the
+  GPU's work for the land, 0.55 ms a present more than without the option
+  at the console's rate and 1.0 ms at 120 (4.2 to 5.2 ms). A tile is held
+  against the view by the box it is bent in, the bend is a table by the
+  square of the distance, a point is divided only where a triangle that
+  may be seen has it, and the packets are written where they lie.
+- Checks: tools/patch_manager/pm_terrain_test.c (the drawing, on a file
+  made there) and the lane's ff7land, on each release.
+
 ## 8. Minigames
 
 ### 8.1 Shared code block
@@ -2002,7 +2089,7 @@ tree, its commit is named.
 ### 9.1 Interface
 
 - Patch memory, ports and the savestate sections: 2.3 to 2.5. Frozen rules
-  from the shared rules file: patch memory 1 MiB at physical 0x00800000;
+  from the shared rules file: patch memory 2 MiB at physical 0x00800000;
   ports IDLE, PICTURE, FREE; new struct fields are appended; a new
   `lightrec_state` field goes before `code_lut[]`; without a Patch Manager
   disc the core is upstream bit for bit.

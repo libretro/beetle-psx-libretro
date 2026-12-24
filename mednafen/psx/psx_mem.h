@@ -19,7 +19,7 @@ extern MultiAccessSizeMem *MainRAM;
 extern MultiAccessSizeMem *BIOSROM;
 extern MultiAccessSizeMem *ScratchRAM;
 
-/* Patch memory: 1 MB of core-provided RAM at physical 0x00800000
+/* Patch memory: 2 MiB of core-provided RAM at physical 0x00800000
  * (KUSEG 0x00800000, KSEG0 0x80800000, KSEG1 0xA0800000), just past
  * the 8 MB main RAM mirror area.  It exists only while a Patch Manager
  * game is loaded; PatchMem is NULL otherwise and the bus behaves as on
@@ -28,7 +28,7 @@ extern MultiAccessSizeMem *ScratchRAM;
  * writable and executable from the CPU (interpreter and lightrec), and
  * reachable by GPU/OTC DMA. */
 #define PSX_PATCH_MEM_BASE 0x00800000u
-#define PSX_PATCH_MEM_SIZE 0x00100000u
+#define PSX_PATCH_MEM_SIZE 0x00200000u
 
 extern MultiAccessSizeMem *PatchMem;
 

@@ -18,6 +18,10 @@ void GTE_WriteDR(unsigned int which, uint32_t value);
 uint32_t GTE_ReadCR(unsigned int which);
 uint32_t GTE_ReadDR(unsigned int which);
 
+/* The scale (Q16) of the screen's X a projection made now would take for a
+ * wider picture, 0 for none */
+int32_t GTE_ScreenAspect(void);
+
 /* Every register (data, control, then the flags: 65 words) copied out as
  * it is, and put back so, with nothing a write of one would also do */
 void GTE_Keep(uint32_t *to);

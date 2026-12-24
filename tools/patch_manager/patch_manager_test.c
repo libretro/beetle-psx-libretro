@@ -2493,6 +2493,7 @@ static const char *pm_test_ws_hint;
 #define OPT_ENABLE_8MB_RAM "beetle_psx_hw_enable_8mb_ram"
 #define OPT_WS_HINT        "beetle_psx_hw_widescreen_hint"
 #define OPT_FF7_FPS        "beetle_psx_hw_patch_scus94163_fps"
+#define OPT_FF7_GFX        "beetle_psx_hw_patch_scus94163_gfx"
 #define OPT_FPS_TYPE       "beetle_psx_hw_patch_fps_type"
 #else
 #define OPT_CPU_FREQ_SCALE "beetle_psx_cpu_freq_scale"
@@ -2506,6 +2507,7 @@ static const char *pm_test_ws_hint;
 #define OPT_ENABLE_8MB_RAM "beetle_psx_enable_8mb_ram"
 #define OPT_WS_HINT        "beetle_psx_widescreen_hint"
 #define OPT_FF7_FPS        "beetle_psx_patch_scus94163_fps"
+#define OPT_FF7_GFX        "beetle_psx_patch_scus94163_gfx"
 #define OPT_FPS_TYPE       "beetle_psx_patch_fps_type"
 #endif
 /* every patch's option starts at the patch's default */
@@ -7541,20 +7543,21 @@ struct ff7_words
    uint32_t counts;    /* what his counts down began at */
    uint32_t queue;     /* what the actors are to do, 16 of two words; the
                         * next one's number at + 0x84 */
+   uint32_t w_bridge;  /* on the world map: a hanging bridge, its tile 4, 14 */
 };
 static const struct ff7_words ff7_releases[] = {
    {"us",  0x9C560, 0x9A05C, 0x9ABF4, 0x95DD4, 0x74EB0, 0x9AC2F,
       0x109D4C, 0x11627C, 0x11650C, 0x10AD38, {0xE8FD0, 0x10086C}, 0xDFDFC,
-      0x151200, 0xF83E0, 0xF5BB8, 0xF3958},
+      0x151200, 0xF83E0, 0xF5BB8, 0xF3958, 0xC6910},
    {"pal", 0x9C42C, 0x99F2C, 0x9AAC0, 0x95CA8, 0x74D94, 0x9AAFB,
       0x109D10, 0x116240, 0x1164D0, 0x10ACFC, {0xE8FE8, 0x100884}, 0xDFE14,
-      0x151214, 0xF83F4, 0xF5BCC, 0xF396C},
+      0x151214, 0xF83F4, 0xF5BCC, 0xF396C, 0xC68D4},
    {"int", 0x9BBB0, 0x996B0, 0x9A244, 0x9542C, 0x74D18, 0x9A27F,
       0x109D1C, 0x11624C, 0x1164DC, 0x10AD08, {0xDB134, 0xF29D0}, 0xD5A9C,
-      0x1515FC, 0xF87DC, 0xF5FB4, 0xF3D54},
+      0x1515FC, 0xF87DC, 0xF5FB4, 0xF3D54, 0xC68E0},
    {"jp",  0x9ACF8, 0x987F4, 0x9938C, 0x9456C, 0x73E68, 0x993C7,
       0x109B8C, 0x1160B8, 0x116348, 0x10AB78, {0xE865C, 0xFFD6C}, 0xDF51C,
-      0x151294, 0xF8478, 0xF5E84, 0xF3C24}
+      0x151294, 0xF8478, 0xF5E84, 0xF3C24, 0xC5F50}
 };
 static const struct ff7_words *ff7_at = &ff7_releases[0];
 
@@ -8512,6 +8515,198 @@ static int ff7_scenes_mode(const char *core_path, const char *cue,
    host_pad = 0;
    free(field);
    free(at);
+   unload(&c);
+   extra_key = extra_value = NULL;
+   opt_key   = NULL;
+   opt_value = NULL;
+   return failures != 0;
+}
+
+/* The world map's land, ff7land <core> <cue> [release] as ff7real: the map
+ * entered by the field's request, the one walked put by a coast, seen from
+ * behind. With Graphics Enhancements the land and the sea are drawn far out:
+ * what is near is as without it and what was sky is not; so in every picture
+ * with FPS Unlock, and not in one once it is off again. And a hanging
+ * bridge swings as the game has it */
+#define FF7_LAND_X 200000u
+#define FF7_LAND_Z 150000u
+
+/* The one walked, put elsewhere: where he is and where he was */
+static void ff7_land_put(uint8_t *ram, uint32_t x, uint32_t y, uint32_t z)
+{
+   const uint32_t e = rd32(ram, ff7_at->w_list + 8u) & 0x1FFFFFu;
+   unsigned i;
+   for (i = 0; i < 2; i++)
+   {
+      wr32(ram, e + 12u + i * 16u, x);
+      wr32(ram, e + 16u + i * 16u, y);
+      wr32(ram, e + 20u + i * 16u, z);
+   }
+}
+
+/* What the last picture kept of run is from the first run's first one: a
+ * pixel's colour of 765, of the rows of blocks y .. end the most */
+static unsigned ff7_land_off(unsigned i, unsigned y, unsigned end)
+{
+   unsigned x, most = 0;
+   for (; y < end; y++)
+      for (x = 0; x < 12; x++)
+      {
+         uint32_t a = pic_run[0][0][y][x], b = pic_run[1][i][y][x];
+         uint32_t d = (a > b ? a - b : b - a) / 256;
+         if (d > most)
+            most = d;
+      }
+   return most;
+}
+
+/* The pictures of n presents from the state on, with the two settings */
+static void ff7_land_run(struct core *c, const void *state, size_t size,
+      const char *fps, const char *gfx, const char *dynarec, int to,
+      unsigned n)
+{
+   if (!c->unserialize(state, size))
+      return;
+   opt_value        = fps;
+   pic_opt_key[0]   = OPT_FF7_GFX;
+   pic_opt_value[0] = gfx;
+   extra_value      = dynarec;
+   opt_updated      = true;
+   ff7_run(c, 60);
+   pic_run_on = to;
+   pic_run_n  = 0;
+   ff7_run(c, n);
+   pic_run_on = 0;
+}
+
+static int ff7_land_mode(const char *core_path, const char *cue,
+      const char *release)
+{
+   core_handle_t h = CORE_OPEN(core_path);
+   struct core c;
+   uint8_t *ram, *world, *on, *bridge;
+   size_t size;
+   uint32_t m;
+   unsigned i, k, near_off, far_off, none;
+
+   for (i = 0; i < sizeof(ff7_releases) / sizeof(ff7_releases[0]); i++)
+      if (!strcmp(ff7_releases[i].name, release))
+         ff7_at = &ff7_releases[i];
+   if (!h || !core_syms(h, &c))
+   {
+      printf("FAIL: cannot open %s\n", core_path);
+      return 1;
+   }
+   extra_key   = OPT_CPU_DYNAREC;
+   extra_value = "execute";
+   opt_key     = OPT_FF7_FPS;
+   opt_value   = NULL;
+   if (!load(&c, cue))
+      return 1;
+   ram = (uint8_t *)c.get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   if (!ram)
+   {
+      printf("FAIL: no RAM\n");
+      unload(&c);
+      return 1;
+   }
+   m = ff7_at->module;
+   ff7_to_field(&c, ram);
+   for (i = 0; i < 200 && ram[m] != 3; i++)
+   {
+      wr32(ram, ff7_at->request, 0x00010100u);
+      wr32(ram, ff7_at->request + 4, 0u);
+      ff7_run(&c, 20);
+   }
+   check(ram[m] == 3, "the field's request leads to the world map");
+   ff7_run(&c, 600);
+   for (i = 0; i < 6; i++)
+   {
+      ff7_tap(&c, FF7_A, 4);
+      ff7_run(&c, 30);
+   }
+   size   = c.serialize_size();
+   bridge = (uint8_t *)malloc(size ? size : 1);
+   ff7_land_put(ram, 4u * 8192u + 3731u, 1500u, 14u * 8192u + 3742u);
+   ff7_run(&c, 300);
+   check(bridge && c.serialize(bridge, size), "a state on a bridge");
+   ff7_land_put(ram, FF7_LAND_X, 400u, FF7_LAND_Z);
+   ff7_run(&c, 200);
+   /* seen from behind, and round to the coast */
+   ff7_tap(&c, 12u, 6);
+   ff7_run(&c, 200);
+   ff7_tap(&c, 10u, 90);
+   ff7_run(&c, 200);
+   world = (uint8_t *)malloc(size ? size : 1);
+   on    = (uint8_t *)malloc(size ? size : 1);
+   check(world && on && c.serialize(world, size), "a state on the world map");
+   for (k = 0; world && on && k < 2; k++)
+   {
+      const char *dynarec = k ? "disabled" : "execute";
+      ff7_land_run(&c, world, size, NULL, NULL, dynarec, 1, 1);
+      ff7_land_run(&c, world, size, NULL, "enabled", dynarec, 2, 1);
+      near_off = ff7_land_off(0, 5, 13);
+      far_off  = ff7_land_off(0, 0, 4);
+      if (getenv("PM_VERBOSE"))
+         printf("  %s: near %u off, far %u\n", dynarec, near_off, far_off);
+      check(near_off <= 24, "the land that is near is as the game draws it");
+      check(far_off > 90, "land is drawn where the game has none");
+   }
+   if (world && on)
+   {
+      check(c.serialize(on, size), "a state with the land far out");
+      /* every picture between has it */
+      ff7_land_run(&c, world, size, "120", "enabled", "execute", 2, 32);
+      for (none = 0, i = 0; i < 32; i++)
+         none += ff7_land_off(i, 0, 4) <= 90;
+      if (getenv("PM_VERBOSE"))
+         printf("  at 120: %u of 32 pictures without it\n", none);
+      check(!none, "with FPS Unlock every picture has it");
+      /* and off again, from a state with it on */
+      ff7_land_run(&c, on, size, NULL, NULL, "execute", 2, 1);
+      near_off = ff7_land_off(0, 0, 13);
+      if (getenv("PM_VERBOSE"))
+         printf("  off again: %u off\n", near_off);
+      check(near_off <= 24, "off again, the game draws its own land");
+   }
+   /* swung far: the pictures of both, and the first and the last of them
+    * to say that it does */
+   for (k = 0; bridge && k < 2; k++)
+      if (c.unserialize(bridge, size))
+      {
+         const uint32_t at = ff7_at->w_bridge + 4u;
+         wr32(ram, at, (rd32(ram, at) & 0xFFFFu) | (800u << 16));
+         opt_value        = NULL;
+         pic_opt_value[0] = k ? "enabled" : NULL;
+         opt_updated      = true;
+         ff7_run(&c, 60);
+         pic_run_on = (int)k + 1;
+         pic_run_n  = 0;
+         ff7_run(&c, 24);
+         pic_run_on = 0;
+      }
+   near_off = far_off = 0;
+   for (i = 0; bridge && i < 24; i++)
+   {
+      unsigned y, x;
+      for (y = 2; y < 13; y++)
+         for (x = 0; x < 12; x++)
+         {
+            uint32_t a = pic_run[0][i][y][x], b = pic_run[1][i][y][x];
+            uint32_t s = pic_run[0][0][y][x];
+            uint32_t o = (a > b ? a - b : b - a) / 256;
+            uint32_t w = (a > s ? a - s : s - a) / 256;
+            near_off   = o > near_off ? (unsigned)o : near_off;
+            far_off    = w > far_off ? (unsigned)w : far_off;
+         }
+   }
+   if (getenv("PM_VERBOSE"))
+      printf("  a bridge: %u off, swinging by %u\n", near_off, far_off);
+   check(far_off > 60 && near_off <= 24, "a bridge swings as the game's does");
+   pic_opt_key[0] = NULL;
+   free(bridge);
+   free(world);
+   free(on);
    unload(&c);
    extra_key = extra_value = NULL;
    opt_key   = NULL;
@@ -10450,6 +10645,8 @@ int main(int argc, char **argv)
       r = ff7_redraw_mode(argv[2], argv[3], argc == 5 ? argv[4] : "us");
    else if ((argc == 4 || argc == 5) && !strcmp(argv[1], "ff7scenes"))
       r = ff7_scenes_mode(argv[2], argv[3], argc == 5 ? argv[4] : "us");
+   else if ((argc == 4 || argc == 5) && !strcmp(argv[1], "ff7land"))
+      r = ff7_land_mode(argv[2], argv[3], argc == 5 ? argv[4] : "us");
    else if ((argc == 4 || argc == 5) && !strcmp(argv[1], "ff7cast"))
       r = ff7_cast_mode(argv[2], argv[3], argc == 5 ? argv[4] : "us");
    else if ((argc == 4 || argc == 5) && !strcmp(argv[1], "ff7spells"))
@@ -10475,6 +10672,7 @@ int main(int argc, char **argv)
             " | ff7early <core> <cue> | ff7back <core> <cue>"
             " | ff7redraw <core> <cue> [us|pal|int|jp]"
             " | ff7scenes <core> <cue> [us|pal|int|jp]"
+            " | ff7land <core> <cue> [us|pal|int|jp]"
             " | ff7cast <core> <cue> [us|pal|int|jp]"
             " | ff7spells <core> <cue> [us|pal|int|jp]"
             " | picture-files <blank:what:lead:picture>...\n");

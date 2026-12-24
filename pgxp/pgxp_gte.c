@@ -215,6 +215,29 @@ void PGXP_pushSXYZ2f(float _x, float _y, float _z, uint32_t _v)
 #endif
 }
 
+void PGXP_StoreVertex(uint32_t addr, float _x, float _y, float _z, uint32_t _v)
+{
+	PGXP_value *to = PGXP_GetMemForWrite(addr);
+	uint32_t modes = PGXP_GetModes();
+
+	if (!to)
+		return;
+	to->x = _x;
+	to->y = _y;
+	if (!(modes & PGXP_TEXTURE_CORRECTION))
+		to->z = 1.f;
+	else if (modes & PGXP_NORMALIZE_DEPTH)
+		to->z = pgxp_normalize_depth(_z);
+	else
+		to->z = _z;
+	to->value  = _v;
+	to->flags  = VALID_ALL;
+	to->gFlags = 0;
+	to->lFlags = 0;
+	to->hFlags = 0;
+	to->count  = vertex_push_count++;
+}
+
 void PGXP_pushSXYZ2s(int64_t _x, int64_t _y, int64_t _z, uint32_t v)
 {
 	float fx = (float)(_x) / (float)(1 << 16);

@@ -65,6 +65,13 @@ $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} -Ilibretro-common/include \
    patch_manager/patch_manager_chain.c
 ${RUN:-} tools/patch_manager/pm_chain_test
 
+# The land PATCH_MANAGER_TERRAIN_PORT draws, on the host
+$CC -std=c89 -pedantic -Wall -Wno-long-long -O1 ${SANITIZE:-} \
+   -Ilibretro-common/include -o tools/patch_manager/pm_terrain_test \
+   tools/patch_manager/pm_terrain_test.c \
+   patch_manager/patch_manager_terrain.c patch_manager/patch_manager_unpack.c
+${RUN:-} tools/patch_manager/pm_terrain_test
+
 # Final Fantasy VII's modules kept in Expansion RAM and its Fast I/O, its
 # code on the host, the core's unpacking with it
 $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} -DHAVE_CHD \
@@ -80,7 +87,8 @@ $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
 ${RUN:-} tools/patch_manager/ff_addr_test patch_manager/ff7/ff_fps.S \
    patch_manager/ff7/ff_build.c patch_manager/ff7/ff_real.c \
    patch_manager/ff7/bt_fps.S patch_manager/ff7/bt_build.c \
-   patch_manager/ff7/wm_fps.S patch_manager/ff7/wm_build.c
+   patch_manager/ff7/wm_fps.S patch_manager/ff7/wm_build.c \
+   patch_manager/ff7/wm_gfx.S patch_manager/ff7/wm_gfx.c
 # a minigame's own module's addresses through the macros that map them
 ${RUN:-} tools/patch_manager/ff_addr_test -m SC,SD,SJ,SM_AREA,MG_K \
    patch_manager/ff7/mg_sub.c
@@ -212,6 +220,7 @@ if [ -n "${FF7_USA_CUE:-}" ] && [ -n "${FF7_BIOS:-}" ]; then
    (cd "$FF7_WORK" && ${RUN:-} "$HOST" ff7back "$CORE" "$FF7_USA_CUE") || fail=1
    (cd "$FF7_WORK" && ${RUN:-} "$HOST" ff7redraw "$CORE" "$FF7_USA_CUE") || fail=1
    (cd "$FF7_WORK" && ${RUN:-} "$HOST" ff7scenes "$CORE" "$FF7_USA_CUE") || fail=1
+   (cd "$FF7_WORK" && ${RUN:-} "$HOST" ff7land "$CORE" "$FF7_USA_CUE") || fail=1
    (cd "$FF7_WORK" && ${RUN:-} "$HOST" ff7cast "$CORE" "$FF7_USA_CUE") || fail=1
    (cd "$FF7_WORK" && ${RUN:-} "$HOST" ff7spells "$CORE" "$FF7_USA_CUE") || fail=1
 else
@@ -230,6 +239,7 @@ ff7_real() {
    (cd "$WORK/ff7$1" && ${RUN:-} "$HOST" ff7real "$CORE" "$2" "$1") || fail=1
    (cd "$WORK/ff7$1" && ${RUN:-} "$HOST" ff7redraw "$CORE" "$2" "$1") || fail=1
    (cd "$WORK/ff7$1" && ${RUN:-} "$HOST" ff7scenes "$CORE" "$2" "$1") || fail=1
+   (cd "$WORK/ff7$1" && ${RUN:-} "$HOST" ff7land "$CORE" "$2" "$1") || fail=1
    (cd "$WORK/ff7$1" && ${RUN:-} "$HOST" ff7cast "$CORE" "$2" "$1") || fail=1
    (cd "$WORK/ff7$1" && ${RUN:-} "$HOST" ff7spells "$CORE" "$2" "$1") || fail=1
 }

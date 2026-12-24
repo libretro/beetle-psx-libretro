@@ -50,6 +50,7 @@ retro_input_state_t dbg_input_state_cb = 0;
 #include "deps/openbios/openbios.bin.h"
 #include "patch_manager/patch_manager_unpack.h"
 #include "patch_manager/patch_manager_chain.h"
+#include "patch_manager/patch_manager_terrain.h"
 
 #if defined(HAVE_ASHMEM) || defined(HAVE_SHM)
 #include <errno.h>
@@ -2072,12 +2073,12 @@ static INLINE void pm_arg_write32(uint32_t address, uint32_t value)
       MASMEM_WriteU32(MainRAM, address & PSX_RAMMask() & ~3u, value);
 }
 
-/* The disc a read would come from, NULL where there is none to read */
-static CDIF *pm_read_disc(void)
+/* The disc image in the drive, NULL where there is none to read */
+static CDIF *pm_disc_image(void)
 {
    CDIF *cdif;
 
-   if (!patch_manager_game() || !patch_manager_image_read())
+   if (!patch_manager_game())
       return NULL;
    if (!cdifs_loaded || CD_TrayOpen || CD_SelectedDisc < 0
          || (size_t)CD_SelectedDisc >= cdifs.count)
@@ -2086,6 +2087,12 @@ static CDIF *pm_read_disc(void)
    if (!cdif || CDIF_IsPhysical(cdif))
       return NULL;
    return cdif;
+}
+
+/* The disc a read of the game's would come from instead of the drive */
+static CDIF *pm_read_disc(void)
+{
+   return patch_manager_image_read() ? pm_disc_image() : NULL;
 }
 
 static void PatchManagerImageRead(uint32_t address)
@@ -2269,6 +2276,64 @@ static void PatchManagerChain(uint32_t address)
    pm_chain_run(&m, address);
 }
 
+/* ---- PATCH_MANAGER_TERRAIN_PORT: a game's land drawn on the host
+ * (patch_manager_terrain.c) */
+
+static int pm_terrain_disc(void *user, uint32_t sector, uint32_t bytes,
+      uint8_t *to)
+{
+   CDIF *cdif = pm_disc_image();
+   (void)user;
+   return cdif && !(bytes & 2047u)
+      && CDIF_ReadSector(cdif, to, sector, bytes / 2048u);
+}
+
+static uint8_t *pm_terrain_lend(void *user, uint32_t address, uint32_t bytes)
+{
+   uint32_t offset = address - PSX_PATCH_MEM_BASE;
+   (void)user;
+   if (!PatchMem || (address & 3u) || offset >= PSX_PATCH_MEM_SIZE
+         || bytes > PSX_PATCH_MEM_SIZE - offset)
+      return NULL;
+   return PatchMem->data8 + offset;
+}
+
+static void pm_terrain_corner(void *user, uint32_t address, uint32_t value,
+      int32_t x, int32_t y, int32_t z)
+{
+   (void)user;
+   PGXP_StoreVertex(address, x / 65536.f, y / 65536.f, (float)z, value);
+}
+
+static void PatchManagerTerrain(uint32_t address)
+{
+   pm_terrain_mem_t m;
+   pm_terrain_gte_t g;
+   unsigned i;
+   if (!MainRAM || !pm_disc_image())
+      return;
+   m.read32  = pm_chain_read32;
+   m.write32 = pm_chain_write32;
+   m.corner  = PGXP_GetModes() ? pm_terrain_corner : NULL;
+   m.disc    = pm_terrain_disc;
+   m.lend    = pm_terrain_lend;
+   m.user    = NULL;
+   g.ofx     = (int32_t)GTE_ReadCR(24);
+   g.ofy     = (int32_t)GTE_ReadCR(25);
+   g.h       = GTE_ReadCR(26) & 0xFFFFu;
+   g.aspect  = GTE_ScreenAspect();
+   if (!g.aspect)
+      g.aspect = 0x10000;
+   for (i = 0; i < 9; i++)
+   {
+      g.light[i]  = (int16_t)(GTE_ReadCR(8 + i / 2) >> ((i & 1) * 16));
+      g.colour[i] = (int16_t)(GTE_ReadCR(16 + i / 2) >> ((i & 1) * 16));
+   }
+   for (i = 0; i < 3; i++)
+      g.back[i] = (int32_t)GTE_ReadCR(13 + i);
+   pm_terrain_run(&m, &g, address);
+}
+
 void MDFN_FASTCALL PSX_MemWrite32(int32_t timestamp, uint32_t A, uint32_t V)
 {
    if(A < PSX_RAM_WINDOW_SIZE)                       { MASMEM_WriteU32(MainRAM, A & PSX_RAMMask(), V); return; }
@@ -2288,6 +2353,12 @@ void MDFN_FASTCALL PSX_MemWrite32(int32_t timestamp, uint32_t A, uint32_t V)
    {
       if (patch_manager_game())
          PatchManagerChain(V);
+      return;
+   }
+   if(A == PATCH_MANAGER_TERRAIN_PORT)
+   {
+      if (patch_manager_game())
+         PatchManagerTerrain(V);
       return;
    }
    if(timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
@@ -2586,6 +2657,7 @@ uint32_t MDFN_FASTCALL PSX_MemRead32(int32_t *timestamp, uint32_t A)
             && patch_manager_game()) return pm_read_disc() ? 1u : 0u;
       if(A == PATCH_MANAGER_UNPACK_PORT && patch_manager_game()) return pm_unpack_formats();
       if(A == PATCH_MANAGER_CHAIN_PORT && patch_manager_game()) return pm_chain_ops();
+      if(A == PATCH_MANAGER_TERRAIN_PORT && patch_manager_game()) return pm_disc_image() ? pm_terrain_ops() : 0u;
       /* (the GPU brought to now first, so its scanline is this one) */
       if(A == PATCH_MANAGER_PICTURE_PHASE_PORT && patch_manager_game())
       {
@@ -7749,6 +7821,7 @@ void retro_unload_game(void)
 
    /* while the CPU is still there */
    patch_memory_map(false);
+   pm_terrain_free();
 
    CloseGame();
 

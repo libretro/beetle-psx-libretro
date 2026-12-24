@@ -47,6 +47,9 @@ void PGXP_GTE_ResetColorCount(void);
 // Transforms
 void	PGXP_pushSXYZ2f(float _x, float _y, float _z, uint32_t _v);
 void	PGXP_pushSXYZ2s(int64_t _x, int64_t _y, int64_t _z, uint32_t v);
+/* A vertex projected by the core itself, as a store of the pushed one to
+ * addr would leave it there */
+void	PGXP_StoreVertex(uint32_t addr, float _x, float _y, float _z, uint32_t _v);
 void	PGXP_pushRGBf(float _r, float _g, float _b, uint32_t _v);
 
 	/* Depth-cue sidecar. The colour FIFO shadow carries the POST-fog value

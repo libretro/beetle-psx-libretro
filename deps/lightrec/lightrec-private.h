@@ -98,7 +98,7 @@
 /* The emulator's patch memory (PSX_MAP_PATCH): its code has LUT slots of
  * its own, after the BIOS's */
 #define PATCH_MEM_BASE	0x00800000
-#define PATCH_MEM_SIZE	0x100000
+#define PATCH_MEM_SIZE	LIGHTREC_PATCH_MEM_SIZE
 
 /* patch memory's LUT slots, after the BIOS's, only in a state made with
  * patch memory mapped */

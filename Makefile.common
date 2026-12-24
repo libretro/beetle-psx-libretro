@@ -200,7 +200,8 @@ endif
                 $(CORE_DIR)/libretro_game_database.c \
                 $(CORE_DIR)/patch_manager/patch_manager.c \
                 $(CORE_DIR)/patch_manager/patch_manager_unpack.c \
-                $(CORE_DIR)/patch_manager/patch_manager_chain.c
+                $(CORE_DIR)/patch_manager/patch_manager_chain.c \
+                $(CORE_DIR)/patch_manager/patch_manager_terrain.c
 
    SOURCES_C +=   $(MEDNAFEN_DIR)/mempatcher.c \
                   $(MEDNAFEN_DIR)/general.c \

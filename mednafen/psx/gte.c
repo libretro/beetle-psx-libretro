@@ -1276,10 +1276,10 @@ static INLINE float pgxp_screen_h_div_sz(int64_t acc, float precise_z)
    return pgxp_precise_h_div_sz(precise_z);
 }
 
-static INLINE void TransformXY(int64_t h_div_sz, const int64_t acc[3], uint32_t instr)
+/* The scale of the screen's X while a wider picture is drawn, 0 while
+ * none is */
+static INLINE int32_t gte_screen_aspect(void)
 {
-   int64_t z_acc = acc[2];
-
    /* Widescreen-hack horizontal aspect scale, as Q16 fixed point
     * (round(ratio * 65536)).  Holding the multiplier in fixed point
     * keeps the GTE screen-X output - which is machine state a game
@@ -1305,10 +1305,22 @@ static INLINE void TransformXY(int64_t h_div_sz, const int64_t acc[3], uint32_t 
    const uint32_t  pm_scale   = patch_manager_widescreen_scale;
    const uint32_t *ws_word    = patch_manager_widescreen_word;
    unsigned        ws_idx     = (unsigned)widescreen_hack_aspect_ratio_setting;
-   int32_t         aspect_q16 = pm_scale ? (int32_t)pm_scale
-      : ws_aspect_q16[(ws_idx < 7) ? ws_idx : 1];
-   bool            widescreen = pm_scale ? (ws_word && *ws_word)
-      : widescreen_hack;
+
+   if (pm_scale)
+      return (ws_word && *ws_word) ? (int32_t)pm_scale : 0;
+   return widescreen_hack ? ws_aspect_q16[(ws_idx < 7) ? ws_idx : 1] : 0;
+}
+
+int32_t GTE_ScreenAspect(void)
+{
+   return gte_screen_aspect();
+}
+
+static INLINE void TransformXY(int64_t h_div_sz, const int64_t acc[3], uint32_t instr)
+{
+   int64_t  z_acc      = acc[2];
+   int32_t  aspect_q16 = gte_screen_aspect();
+   bool     widescreen = aspect_q16 != 0;
    int16_t  tmp;
 
    if (widescreen)

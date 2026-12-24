@@ -83,6 +83,8 @@ tools/patch_manager/pm_unpack_test
 tools/patch_manager/pm_unpack_test.exe
 tools/patch_manager/pm_chain_test
 tools/patch_manager/pm_chain_test.exe
+tools/patch_manager/pm_terrain_test
+tools/patch_manager/pm_terrain_test.exe
 tools/patch_manager/unpack_objs/
 tools/patch_manager/ff_between_test
 tools/patch_manager/ff_between_test.exe

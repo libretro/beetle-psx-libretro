@@ -68,7 +68,10 @@ u32 wm_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
 #define W_Pos        FA_W_POS
 #define W_PrevPos    FA_W_PREVPOS
 #define W_Sky0       FA_W_SKY0
-#define W_Terrain    FA_W_TERRAIN
+/* the land's drawing, by the game's own call of it: Graphics Enhancements
+ * has its own in its place (wm_gfx.c) */
+#define W_Terrain    ((*(const volatile u32 *)FA_W_LAND_CALL << 6 >> 4) \
+      | 0x80000000u)
 #define W_Terrain2   FA_W_TERRAIN2
 #define W_Sky1       FA_W_SKY1
 #define W_Sky2       FA_W_SKY2

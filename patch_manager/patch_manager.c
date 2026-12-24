@@ -1492,6 +1492,81 @@ static const patch_manager_value_t scus94163_xram_values[] = {
    "without it this does nothing."
 
 
+/* Graphics Enhancements: the world map's land drawn far out by the core
+ * (ff7/wm_gfx.c says how). The writes: the call of the land's drawing in
+ * the frame's build, the calls that ask how far down the land's bend puts
+ * a model, and one in the sky's drawing, once where it ends is known */
+#include "ff7/wm_gfx_code.h"
+
+#define WM_GFX_LAND   JAL(WM_GFX_CODE + 0x00)
+#define WM_GFX_BENT   JAL(WM_GFX_CODE + 0x08)
+#define WM_GFX_EFFECT JAL(WM_GFX_CODE + 0x10)
+#define WM_GFX_SKY    JAL(WM_GFX_CODE + 0x18)
+
+static const patch_manager_write_t scus94163_gfx_writes[] = {
+   {0x800A82A0u, WM_GFX_LAND,   0x0C029C7Au},
+   {0x800AAF0Cu, WM_GFX_BENT,   0x0C02AA3Eu},
+   {0x800B0D14u, WM_GFX_EFFECT, 0x0C02AA3Eu},
+   {0x800B417Cu, WM_GFX_BENT,   0x0C02AA3Eu},
+   {0x800AE6F8u, WM_GFX_SKY,    0x0C028770u}
+};
+static const patch_manager_write_t sces00867_gfx_writes[] = {
+   {0x800A8264u, WM_GFX_LAND,   0x0C029C77u},
+   {0x800AAED0u, WM_GFX_BENT,   0x0C02AA2Fu},
+   {0x800B0CD8u, WM_GFX_EFFECT, 0x0C02AA2Fu},
+   {0x800B4140u, WM_GFX_BENT,   0x0C02AA2Fu},
+   {0x800AE6BCu, WM_GFX_SKY,    0x0C02876Du}
+};
+static const patch_manager_write_t slps01057_gfx_writes[] = {
+   {0x800A8270u, WM_GFX_LAND,   0x0C029C7Au},
+   {0x800AAEDCu, WM_GFX_BENT,   0x0C02AA32u},
+   {0x800B0CE4u, WM_GFX_EFFECT, 0x0C02AA32u},
+   {0x800B414Cu, WM_GFX_BENT,   0x0C02AA32u},
+   {0x800AE6C8u, WM_GFX_SKY,    0x0C028770u}
+};
+static const patch_manager_write_t slps00700_gfx_writes[] = {
+   {0x800A8294u, WM_GFX_LAND,   0x0C029C77u},
+   {0x800AAF00u, WM_GFX_BENT,   0x0C02AA3Bu},
+   {0x800B0CE0u, WM_GFX_EFFECT, 0x0C02AA3Bu},
+   {0x800B4148u, WM_GFX_BENT,   0x0C02AA3Bu},
+   {0x800AE6C4u, WM_GFX_SKY,    0x0C02876Fu}
+};
+#define FF_GFX_GROUP(serial) \
+static const patch_manager_group_t serial##_gfx_groups[] = { \
+   {serial##_gfx_writes, COUNT(serial##_gfx_writes), {0u, 0u}, NULL, 0, 0} \
+};
+FF_GFX_GROUP(scus94163)
+FF_GFX_GROUP(sces00867)
+FF_GFX_GROUP(slps01057)
+FF_GFX_GROUP(slps00700)
+
+#define FF_GFX_PATCH(serial, code, ready) \
+   { \
+      BEETLE_OPT(patch_scus94163_gfx), \
+      "Graphics Enhancements", \
+      "Draws the world map's land out to the horizon, several times as " \
+      "far as the game does. Needs a disc image, not a disc in a drive.", \
+      pm_on_values, \
+      NULL, \
+      code, \
+      WM_GFX_CODE, \
+      WM_GFX_STATE, \
+      WM_GFX_STATE, \
+      NULL, \
+      0, \
+      COUNT(code), \
+      1, \
+      COUNT(pm_on_values), \
+      0, \
+      NULL, 0, 0, \
+      0, \
+      NULL, 0, \
+      NULL, \
+      NULL, 0, \
+      serial##_gfx_groups, COUNT(serial##_gfx_groups), \
+      {ready, 0xFFFFFFFFu} \
+   }
+
 /* The code's setting is the presents in two fields. Not 90 yet: at three
  * presents in two fields the game's flip comes in the middle of a present
  * (ff7/FINDINGS.md) */
@@ -1665,7 +1740,8 @@ static const patch_manager_patch_t scus94163_patches[] = {
    },
    FF_FASTIO_PATCH(scus94163_xram_writes, ff_xram_code, ff_fio_groups),
    FF_XRAM_PATCH,
-   FF_OPT_PATCH(scus94163_shared)
+   FF_OPT_PATCH(scus94163_shared),
+   FF_GFX_PATCH(scus94163, wm_gfx_code, 0x80051568u)
 };
 
 /* A PAL disc: the same option, for the modules done so far (the roller
@@ -1696,7 +1772,8 @@ static const patch_manager_patch_t scus94163_pal_patches[] = {
    },
    FF_FASTIO_PATCH(sces00867_xram_writes, ff_xram_pal_code, ff_fio_groups),
    FF_XRAM_PATCH,
-   FF_OPT_PATCH(sces00867_shared)
+   FF_OPT_PATCH(sces00867_shared),
+   FF_GFX_PATCH(sces00867, wm_gfx_pal_code, 0x80051434u)
 };
 
 /* The Japanese releases: Fast I/O and Expansion RAM Enhancements; FPS
@@ -1729,7 +1806,8 @@ static const patch_manager_patch_t slps00700_patches[] = {
    },
    FF_FASTIO_PATCH(slps00700_xram_writes, ff_xram_jp_code, ff_fio_jp_groups),
    FF_XRAM_PATCH,
-   FF_OPT_PATCH(slps00700_shared)
+   FF_OPT_PATCH(slps00700_shared),
+   FF_GFX_PATCH(slps00700, wm_gfx_jp_code, 0x80051330u)
 };
 static const patch_manager_patch_t slps01057_patches[] = {
    {
@@ -1757,7 +1835,8 @@ static const patch_manager_patch_t slps01057_patches[] = {
    },
    FF_FASTIO_PATCH(slps01057_xram_writes, ff_xram_int_code, ff_fio_groups),
    FF_XRAM_PATCH,
-   FF_OPT_PATCH(slps01057_shared)
+   FF_OPT_PATCH(slps01057_shared),
+   FF_GFX_PATCH(slps01057, wm_gfx_int_code, 0x800513B8u)
 };
 
 /* ---------------------------------------------------------------------- */

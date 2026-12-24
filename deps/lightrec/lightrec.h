@@ -71,6 +71,9 @@ struct lightrec_mem_map;
 #define LIGHTREC_OPT_INV_DMA_ONLY	(1 << 0)
 #define LIGHTREC_OPT_SP_GP_HIT_RAM	(1 << 1)
 
+/* The length the map PSX_MAP_PATCH has, while it has one */
+#define LIGHTREC_PATCH_MEM_SIZE	0x200000
+
 enum psx_map {
 	PSX_MAP_KERNEL_USER_RAM,
 	PSX_MAP_BIOS,
@@ -84,7 +87,8 @@ enum psx_map {
 	PSX_MAP_CODE_BUFFER,
 	PSX_MAP_PPORT_MIRROR,
 	/* Memory the emulator maps past the RAM mirrors for code and data of
-	 * its own (0x00800000, PATCH_MEM_SIZE): no length while unmapped */
+	 * its own (0x00800000, LIGHTREC_PATCH_MEM_SIZE): no length while
+	 * unmapped */
 	PSX_MAP_PATCH,
 
 	PSX_MAP_UNKNOWN,

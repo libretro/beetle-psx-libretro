@@ -3474,6 +3474,11 @@ int32_t CPU_LastEventCheckTS(void)
    return cpu_last_check_ts;
 }
 
+#ifdef HAVE_LIGHTREC
+typedef char patch_memory_is_as_long_as_lightrec_has_it[
+   LIGHTREC_PATCH_MEM_SIZE == PSX_PATCH_MEM_SIZE ? 1 : -1];
+#endif
+
 /* Patch memory (libretro.c): mem, or NULL to unmap it. Fetches go through
  * the fast map at 0x00800000 and its KSEG0/KSEG1 mirrors, the dynarec's
  * through its map entry; code compiled from what was there is dropped */
@@ -3494,7 +3499,7 @@ void CPU_SetPatchMemory(PS_CPU *self, void *mem, uint32_t size)
                   CPU_FAST_MAP_PSIZE);
       }
    for (i = 0; i < 1024; i++)
-      if ((ICache[i].TV & 0x1FF00000) == 0x00800000)
+      if (((ICache[i].TV & 0x1FFFFFFF) - PSX_PATCH_MEM_BASE) < PSX_PATCH_MEM_SIZE)
          ICache[i].TV |= 0x2;
 #ifdef HAVE_LIGHTREC
    lightrec_map[PSX_MAP_PATCH].address = mem;
