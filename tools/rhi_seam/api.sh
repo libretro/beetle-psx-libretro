@@ -62,6 +62,30 @@ if grep -q "used but never defined\|rhi_lib_d3d11.c:.*warning" "$T/log11"; then
    echo "rhi_seam: the D3D11 device layer misses part of the device API, or warns"
    exit 1
 fi
+# So does the deko3d one, by its text: deko3d's header is not on every
+# machine. With DEKO3D_INCLUDE=<dir of deko3d.h> it is compiled as well,
+# with the host's compiler, and must export exactly rhi_lib_vulkan.h.
+for f in $(cat tools/rhi_seam/device_api.txt); do
+   grep -q "^static [A-Za-z].*[ *]$f(" rhi/rhi_lib_deko3d.c || {
+      echo "rhi_seam: rhi/rhi_lib_deko3d.c misses $f of the device API"; exit 1; }
+done
+if [ -n "$DEKO3D_INCLUDE" ]; then
+   if ! "${HOSTCC:-cc}" -c -O0 -Wall -Wno-unused -Werror=implicit-function-declaration \
+         -Wdeclaration-after-statement -fmax-errors=20 $FL -DHAVE_DEKO3D -I"$DEKO3D_INCLUDE" \
+         rhi/rhi_lib_deko3d.c -o "$T/deko3d.o" 2> "$T/logdk" ||
+         grep -q "used but never defined\|rhi_lib_deko3d.c:.*warning" "$T/logdk"; then
+      grep "error\|used but never defined\|rhi_lib_deko3d.c:.*warning" "$T/logdk" | head -20
+      echo "rhi_seam: rhi/rhi_lib_deko3d.c does not compile, misses part of the device API, or warns"
+      exit 1
+   fi
+   grep -v '^ *//' rhi/rhi_lib_vulkan.h | sed -n "s/^.*[( ]\(rhi_vulkan_[a-z0-9_]*\)(.*\$/\1/p" | sort -u > "$T/want"
+   nm "$T/deko3d.o" | awk '$2 ~ /^[TDBRC]$/ { print $3 }' | sort -u > "$T/have"
+   if ! cmp -s "$T/want" "$T/have"; then
+      diff "$T/want" "$T/have" | head -20
+      echo "rhi_seam: rhi/rhi_lib_deko3d.c does not export exactly rhi/rhi_lib_vulkan.h"
+      exit 1
+   fi
+fi
 echo "rhi_seam: device layer API, $(wc -l < tools/rhi_seam/device_api.txt) functions"
 # With its glue it exports the entry points rhi_intf.c reaches through
 # rhi/rhi_intf_d3d.h, and nothing else; so does the D3D11 one.

@@ -26,7 +26,8 @@ enum force_renderer_type
    FORCE_D3D12,
    FORCE_D3D11,
    FORCE_D3D9,
-   FORCE_SOFTWARE
+   FORCE_SOFTWARE,
+   FORCE_DEKO3D
 };
 
 enum blending_modes

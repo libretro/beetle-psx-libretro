@@ -265,8 +265,16 @@ endif
    endif
 
    ifeq ($(HAVE_VULKAN), 1)
-      SOURCES_C   += $(CORE_DIR)/rhi/rhi_lib_vulkan.c \
-                     $(CORE_DIR)/rhi/rhi_upscaler.c
+      # The same renderer on deko3d (Nintendo Switch): one device layer or
+      # the other, with the same entry points.
+      ifeq ($(HAVE_DEKO3D), 1)
+         SOURCES_C += $(CORE_DIR)/rhi/rhi_lib_deko3d.c
+         FLAGS     += -DHAVE_DEKO3D
+         $(CORE_DIR)/rhi/rhi_lib_deko3d.o: CFLAGS += -Werror=declaration-after-statement
+      else
+         SOURCES_C += $(CORE_DIR)/rhi/rhi_lib_vulkan.c
+      endif
+      SOURCES_C   += $(CORE_DIR)/rhi/rhi_upscaler.c
 
       # The Vulkan RHI TU targets MSVC C89, which rejects declarations after
       # statements. GCC/Clang only diagnose this under an explicit flag, so make

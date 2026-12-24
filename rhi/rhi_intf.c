@@ -33,6 +33,22 @@
 #include "rhi_lib_vulkan.h"
 #endif
 
+/* What the renderer behind the Vulkan entry points asks the frontend for
+ * and is called. With HAVE_DEKO3D (Nintendo Switch) that is the same
+ * renderer on deko3d: rhi_lib_deko3d.c has those entry points in the place
+ * of rhi_lib_vulkan.c, and rhi_type is RHI_VULKAN for it. */
+#if defined(HAVE_DEKO3D)
+#define RHI_VULKAN_CONTEXT RETRO_HW_CONTEXT_DEKO3D
+#define RHI_VULKAN_FORCE   FORCE_DEKO3D
+#define RHI_VULKAN_OPTION  "hardware_deko3d"
+#define RHI_VULKAN_NAME    "deko3d"
+#else
+#define RHI_VULKAN_CONTEXT RETRO_HW_CONTEXT_VULKAN
+#define RHI_VULKAN_FORCE   FORCE_VULKAN
+#define RHI_VULKAN_OPTION  "hardware_vk"
+#define RHI_VULKAN_NAME    "Vulkan"
+#endif
+
 /* The Vulkan renderer on D3D12 or D3D11 (Windows). It is the same
  * renderer, so rhi_type stays RHI_VULKAN for it; only the entry points
  * differ. */
@@ -230,8 +246,8 @@ enum force_renderer_type rhi_intf_get_renderer_request(void)
 #endif
       if (!strcmp(var.value, "hardware_gl"))
          return FORCE_OPENGL;
-      if (!strcmp(var.value, "hardware_vk"))
-         return FORCE_VULKAN;
+      if (!strcmp(var.value, RHI_VULKAN_OPTION))
+         return RHI_VULKAN_FORCE;
 #if defined(HAVE_D3D12)
       if (!strcmp(var.value, "hardware_d3d12"))
          return FORCE_D3D12;
@@ -312,7 +328,7 @@ bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
    if (force_type != FORCE_SOFTWARE)
    {
       /* Check for any hardware renderer forces before performing auto sequence */
-      if (force_type == FORCE_VULKAN)
+      if (force_type == RHI_VULKAN_FORCE)
       {
 #if defined (HAVE_VULKAN)
          if (rhi_vulkan_open(is_pal))
@@ -325,11 +341,11 @@ bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
          }
          osd_message(3, RETRO_LOG_ERROR,
                RETRO_MESSAGE_TARGET_ALL, RETRO_MESSAGE_TYPE_NOTIFICATION,
-               "Could not force Vulkan renderer. Falling back to software renderer.");
+               "Could not force " RHI_VULKAN_NAME " renderer. Falling back to software renderer.");
 #else
          osd_message(3, RETRO_LOG_ERROR,
                RETRO_MESSAGE_TARGET_ALL, RETRO_MESSAGE_TYPE_NOTIFICATION,
-               "Attempted to force Vulkan renderer, but core was built without it. Falling back to software renderer.");
+               "Attempted to force " RHI_VULKAN_NAME " renderer, but core was built without it. Falling back to software renderer.");
 
 #endif
          goto soft;
@@ -398,7 +414,7 @@ bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
 
 #if defined(HAVE_VULKAN)
       if ((preferred == RETRO_HW_CONTEXT_DUMMY ||
-           preferred == RETRO_HW_CONTEXT_VULKAN)
+           preferred == RHI_VULKAN_CONTEXT)
           && rhi_vulkan_open(is_pal))
       {
          rhi_type       = RHI_VULKAN;

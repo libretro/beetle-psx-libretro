@@ -359,7 +359,9 @@ struct retro_core_option_v2_definition option_defs_us[] = {
 #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
          { "hardware_gl", "Hardware (OpenGL)" },
 #endif
-#if defined(HAVE_VULKAN)
+#if defined(HAVE_DEKO3D)
+         { "hardware_deko3d", "Hardware (deko3d)" },
+#elif defined(HAVE_VULKAN)
          { "hardware_vk", "Hardware (Vulkan)" },
 #endif
 #if defined(HAVE_D3D12)

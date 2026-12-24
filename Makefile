@@ -4,6 +4,7 @@ HAVE_OPENGL = 0
 GLES = 0
 GLES3 = 0 # HW renderer now supported on GLES3
 HAVE_VULKAN = 0
+HAVE_DEKO3D ?= 0
 HAVE_CHD = 1
 HAVE_CDROM = 0
 HAVE_LIGHTREC = 1
@@ -76,10 +77,24 @@ NEED_THREADING = 1
 SET_HAVE_HW = 0
 TARGET_NAME := mednafen_psx
 
+# Nintendo Switch homebrew (devkitA64, libnx): the hardware renderer is
+# the one on deko3d
+ifeq ($(platform), libnx)
+   HAVE_DEKO3D = 1
+endif
+
 ifeq ($(HAVE_HW), 1)
    HAVE_VULKAN = 1
    HAVE_OPENGL = 1
    SET_HAVE_HW = 1
+endif
+
+# The hardware renderer on deko3d is the Vulkan one, options and all, on
+# another device layer, which takes the place of Vulkan's
+# (rhi/DEKO3D_BACKEND.md). There is no other hardware renderer beside it.
+ifeq ($(HAVE_DEKO3D), 1)
+   HAVE_VULKAN = 1
+   HAVE_OPENGL = 0
 endif
 
 ifeq ($(HAVE_VULKAN), 1)
@@ -311,6 +326,23 @@ else ifeq ($(platform), vita)
    AR      = arm-vita-eabi-ar$(EXE_EXT)
    FLAGS  += -DVITA
    STATIC_LINKING = 1
+
+# Nintendo Switch, homebrew: a library for the frontend to link, with the
+# compiler, libnx and deko3d of a devkitPro installation
+else ifeq ($(platform), libnx)
+   TARGET := $(TARGET_NAME)_libretro_$(platform).a
+   CC      = $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-gcc$(EXE_EXT)
+   AR      = $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-ar$(EXE_EXT)
+   FLAGS  += -D__SWITCH__ -DSWITCH -DHAVE_LIBNX -march=armv8-a+crc+crypto \
+             -mtune=cortex-a57 -mtp=soft -fPIE -ftls-model=local-exec \
+             -ffunction-sections -fdata-sections
+   EXTRA_INCLUDES := -isystem $(DEVKITPRO)/libnx/include
+   # Lightrec needs executable memory from libnx's jit calls, which nothing
+   # here asks for yet: the interpreter runs
+   HAVE_LIGHTREC = 0
+   # The frontend has libretro-common's files
+   STATIC_LINKING = 1
+   FLAGS  += -DSTATIC_LINKING
 
 # Xbox 360
 else ifeq ($(platform), xenon)
