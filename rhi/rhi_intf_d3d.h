@@ -41,6 +41,10 @@ extern bool rhi_on_d3d11;
    RHI_INTF_D3D(rhi_d3d12_set_tex_window(tww, twh, twx, twy), rhi_d3d11_set_tex_window(tww, twh, twx, twy), rhi_vulkan_set_tex_window(tww, twh, twx, twy))
 #define rhi_vulkan_invalidate_clut_cache() \
    RHI_INTF_D3D(rhi_d3d12_invalidate_clut_cache(), rhi_d3d11_invalidate_clut_cache(), rhi_vulkan_invalidate_clut_cache())
+#define rhi_vulkan_read_clut_cache(x, y, count, clut, live) \
+   RHI_INTF_D3D(rhi_d3d12_read_clut_cache(x, y, count, clut, live), rhi_d3d11_read_clut_cache(x, y, count, clut, live), rhi_vulkan_read_clut_cache(x, y, count, clut, live))
+#define rhi_vulkan_select_clut_cache(x, y, count) \
+   RHI_INTF_D3D(rhi_d3d12_select_clut_cache(x, y, count), rhi_d3d11_select_clut_cache(x, y, count), rhi_vulkan_select_clut_cache(x, y, count))
 #define rhi_vulkan_begin_pgxp_depth_group() \
    RHI_INTF_D3D(rhi_d3d12_begin_pgxp_depth_group(), rhi_d3d11_begin_pgxp_depth_group(), rhi_vulkan_begin_pgxp_depth_group())
 #define rhi_vulkan_set_draw_area(x0, y0, x1, y1) \

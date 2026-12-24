@@ -27,6 +27,9 @@ void rhi_d3d12_set_tex_window(uint8_t tww, uint8_t twh,
                                uint8_t twx, uint8_t twy);
 
 void rhi_d3d12_invalidate_clut_cache(void);
+bool rhi_d3d12_read_clut_cache(uint16_t x, uint16_t y, unsigned count,
+      uint16_t *clut, bool *live);
+void rhi_d3d12_select_clut_cache(uint16_t x, uint16_t y, unsigned count);
 void rhi_d3d12_begin_pgxp_depth_group(void);
 
 

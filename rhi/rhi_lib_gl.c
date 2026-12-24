@@ -9137,6 +9137,59 @@ void rhi_gl_invalidate_clut_cache(void)
    renderer->palette_cache.saved = false;
 }
 
+/* As rhi_vulkan_read_clut_cache and rhi_vulkan_select_clut_cache. */
+bool rhi_gl_read_clut_cache(uint16_t x, uint16_t y, unsigned count,
+      uint16_t *clut, bool *live)
+{
+#ifdef GL_READ_FRAMEBUFFER
+   gl_renderer *renderer = static_renderer.state_data;
+   uint8_t      rgba[256 * 4];
+   unsigned     i;
+
+   if (static_renderer.state == GL_STATE_INVALID || !renderer ||
+       !renderer->palette_cache.valid ||
+       renderer->palette_cache.x != x || renderer->palette_cache.y != y ||
+       renderer->palette_cache.depth != (count == 256 ? 1 : 2))
+      return false;
+   *live = !renderer->palette_cache.saved;
+   if (*live)
+      return true;
+
+   glBindFramebuffer(GL_READ_FRAMEBUFFER, renderer->vram_sync_read_fbo);
+#ifdef HAVE_OPENGLES3
+   glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+         GL_TEXTURE_2D, renderer->palette_texture.id, 0);
+#else
+   glFramebufferTexture(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+         renderer->palette_texture.id, 0);
+#endif
+   glReadBuffer(GL_COLOR_ATTACHMENT0);
+   glReadPixels(0, 0, (GLsizei)count, 1, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+   glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+   for (i = 0; i < count; i++)
+      clut[i] = (uint16_t)((rgba[i * 4] >> 3) | ((rgba[i * 4 + 1] >> 3) << 5) |
+            ((rgba[i * 4 + 2] >> 3) << 10) | ((rgba[i * 4 + 3] >> 7) << 15));
+   return true;
+#else
+   (void)x; (void)y; (void)count; (void)clut; (void)live;
+   return false;
+#endif
+}
+
+void rhi_gl_select_clut_cache(uint16_t x, uint16_t y, unsigned count)
+{
+   gl_renderer *renderer = static_renderer.state_data;
+
+   if (static_renderer.state == GL_STATE_INVALID || !renderer)
+      return;
+   rhi_gl_invalidate_clut_cache();
+   renderer->palette_cache.x           = x;
+   renderer->palette_cache.y           = y;
+   renderer->palette_cache.depth       = count == 256 ? 1 : 2;
+   renderer->palette_cache.gpu_written = false;
+   renderer->palette_cache.valid       = true;
+}
+
 void rhi_gl_set_draw_area(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1)
 {
    gl_renderer *renderer;

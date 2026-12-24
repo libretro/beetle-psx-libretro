@@ -4319,6 +4319,8 @@ void GPU_FlushDeferredScanout(MDFN_Surface *target)
  * put back in place of uploading the state's 1x VRAM. */
 static bool     gpu_snapshot_on, gpu_snapshot_restoring, gpu_snapshot_saved;
 static uint32_t gpu_snapshot_slot, gpu_snapshot_gen;
+/* The CLUT going into a state (gpu_save_clut) */
+static uint16_t gpu_state_clut[256];
 
 void GPU_RestoreStateP1(bool load, bool sizing)
 {
@@ -4555,6 +4557,59 @@ static void gpu_upload_changed_rows(bool dirty)
    gpu_upload_cols(pcols, py0, py1);
 }
 
+/* The place and size of the CLUT the GPU has fetched, false for none */
+static bool gpu_clut_selected(uint16_t *x, uint16_t *y, unsigned *count)
+{
+   if (GPU.CLUT_Cache_VB == ~0U)
+      return false;
+   *x     = (uint16_t)((GPU.CLUT_Cache_VB & 0x3f) << 4);
+   *y     = (uint16_t)((GPU.CLUT_Cache_VB >> 6) & 0x1ff);
+   *count = (GPU.CLUT_Cache_VB >> 16) ? 256 : 16;
+   return true;
+}
+
+/* The fetched CLUT for a state being saved. The Software renderer's is
+ * GPU.CLUT_Cache. Without it GPU.vram, where that was fetched from, need
+ * not have been what the GPU drew there: the hardware renderer is asked,
+ * and where it says that VRAM still has the CLUT, VRAM was read back. */
+static void gpu_save_clut(uint16_t *clut)
+{
+   uint16_t x, y;
+   unsigned count, i;
+   bool     live = false;
+
+   memcpy(clut, GPU.CLUT_Cache, sizeof(GPU.CLUT_Cache));
+   if (     rhi_intf_has_software_renderer() || gpu_snapshot_saved
+         || GPU.upscale_factor != 1
+         || !gpu_clut_selected(&x, &y, &count)
+         || !rhi_intf_read_clut_cache(x, y, count, clut, &live) || !live)
+      return;
+   for (i = 0; i < count; i++)
+      clut[i] = GPU.vram[y * 1024 + ((x + i) & 1023)];
+}
+
+/* A loaded state's CLUT for the hardware renderer, which has just been
+ * given the state's VRAM. One that VRAM no longer has goes up first and
+ * the row as it is over it: the renderer then keeps the entries aside, as
+ * it does when a game writes over a CLUT in use. */
+static void gpu_restore_clut(void)
+{
+   uint16_t x, y;
+   unsigned count, i;
+
+   if (     rhi_intf_is_type() == RHI_SOFTWARE || GPU.upscale_factor != 1
+         || !gpu_clut_selected(&x, &y, &count))
+      return;
+   for (i = 0; i < count; i++)
+      if (GPU.CLUT_Cache[i] != GPU.vram[y * 1024 + ((x + i) & 1023)])
+         break;
+   if (i < count)
+      rhi_intf_load_image(x, y, (uint16_t)count, 1, GPU.CLUT_Cache, count, false, false);
+   rhi_intf_select_clut_cache(x, y, count);
+   if (i < count)
+      rhi_intf_load_image(x, y, (uint16_t)count, 1, GPU.vram, 0, false, false);
+}
+
 static void gpu_restore_state_p3(bool upload_all, bool restore_vram)
 {
    unsigned i;
@@ -4576,8 +4631,7 @@ static void gpu_restore_state_p3(bool upload_all, bool restore_vram)
    GPU.last_timing_line = ~0U;
    RecalcTexWindowStuff(&GPU);
    rhi_intf_set_tex_window(GPU.tww, GPU.twh, GPU.twx, GPU.twy);
-   /* The retained CLUT in the hardware renderers cannot be restored with
-    * the state; refetching from VRAM on the next draw is the closest match. */
+   /* (gpu_restore_clut or the snapshot has it back below) */
    rhi_intf_invalidate_clut_cache();
 
    FastFIFO_SaveStatePostLoad(&GPU_BlitterFIFO);
@@ -4632,10 +4686,14 @@ static void gpu_restore_state_p3(bool upload_all, bool restore_vram)
          if (!rhi_intf_snapshot_restore(gpu_snapshot_slot, gpu_snapshot_gen))
             rhi_intf_load_image(0, 0, 1024, 512, GPU.vram, 0, false, false);
       }
-      else if (upload_all)
-         rhi_intf_load_image(0, 0, 1024, 512, GPU.vram, 0, false, false);
       else
-         gpu_upload_changed_rows(!rhi_intf_has_software_renderer());
+      {
+         if (upload_all)
+            rhi_intf_load_image(0, 0, 1024, 512, GPU.vram, 0, false, false);
+         else
+            gpu_upload_changed_rows(!rhi_intf_has_software_renderer());
+         gpu_restore_clut();
+      }
       rhi_intf_state_vram(false);
    }
 
@@ -4699,6 +4757,9 @@ static int GPU_StateActionGame(StateMem *sm, int load, int data_only)
             quad_cf[v][c] = load ? QUAD_CF_ABSENT
                : GPU.InCmd == INCMD_QUAD ? GPU.InQuad_F3Vertices[v].cf[c] : 0.0f;
    }
+
+   if (!load && !sm->sizing)
+      gpu_save_clut(gpu_state_clut);
 
    /* Invalidate cache tags missing from older states. */
    if (load)
@@ -4860,7 +4921,7 @@ static int GPU_StateActionGame(StateMem *sm, int load, int data_only)
       SFVARN(may_be_2d, "InQuad_may_be_2d"),
 
       /* Retained PS1 cache contents can differ from VRAM. */
-      SFARRAY16N(GPU.CLUT_Cache, 256, "CLUT_Cache"),
+      SFARRAY16N(load ? GPU.CLUT_Cache : gpu_state_clut, 256, "CLUT_Cache"),
       SFVARN(GPU.CLUT_Cache_VB, "CLUT_Cache_VB"),
       SFARRAY32N(TexCache_Tag, 256, "TexCache_Tag"),
       SFARRAY32N(TexCache_TimingTag, 256, "TexCache_TimingTag"),

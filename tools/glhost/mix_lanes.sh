@@ -6,6 +6,11 @@
 # read back through GP0(C0h) with the software framebuffer off. At native
 # resolution VRAM must be as the Software renderer leaves it.
 #
+# The same content drawn over and over, with a savestate taken and gone back
+# to at every frame (as Preemptive Frames does, with ordinary states and in
+# the managed context), or saved and loaded on the spot, leaves the same
+# VRAM as without.
+#
 # (No vertices off the edge of VRAM on Vulkan: lavapipe clips there, and
 # the edge of what is left passes on the other side of a pixel now and then.)
 #
@@ -82,6 +87,46 @@ lane "$ALL" 1 gl vk
 lane "$ALL" 2 gl vk
 lane "$ALL+off+out" 1 gl
 lane "$ALL+off+out" 2 gl
+
+# states <name> <reference, or - to make one> <gl|vk> <resolution> [VAR=value...]
+states()
+{
+   name="$1"
+   ref="$2"
+   host="$3"
+   opts="${P}_renderer_software_fb=disabled;${P}_pgxp_mode=disabled;${P}_internal_resolution=$4;${P}_color_format=24bit;${P}_dither_mode=1x(native)"
+   shift 4
+   rm -f "$OUT/$name.bin"
+   if [ "$host" = vk ]; then
+      env "$@" VKHOST_VARS="$opts;${P}_renderer=hardware_vk" VKHOST_RAM_OUT="$OUT/$name.bin:100000:20000" \
+         tools/vkhost/vkhost "$CORE" "$OUT/mix.exe" - 20 "$OUT/$name"
+   else
+      env "$@" GLHOST_VARS="$opts;${P}_renderer=hardware_gl" GLHOST_RAM_OUT="$OUT/$name.bin:100000:20000" \
+         tools/glhost/glhost "$CORE" "$OUT/mix.exe" - 20 "$OUT/$name"
+   fi > "$OUT/$name.log" 2>&1 || { cat "$OUT/$name.log"; exit 1; }
+   [ "$ref" != - ] || return 0
+   if cmp -s -n 131072 "$OUT/$ref.bin" "$OUT/$name.bin"; then
+      echo "states: $name leaves the VRAM of $ref"
+   else
+      echo "states: $name leaves other VRAM than $ref: $(cmp -l -n 131072 "$OUT/$ref.bin" "$OUT/$name.bin" 2>/dev/null | wc -l) bytes"
+      fail=1
+   fi
+}
+python3 tools/glhost/gen_mix_exe.py "$OUT/mix.exe" "$ALL+again" 1
+rm -f "$OUT"/*.bin
+GLHOST_VARS="${P}_renderer=software;${P}_dither_mode=1x(native)" GLHOST_RAM_OUT="$OUT/sw.bin:100000:20000" \
+   tools/glhost/glhost "$CORE" "$OUT/mix.exe" - 20 "$OUT/sw" > "$OUT/sw.log" 2>&1 || { cat "$OUT/sw.log"; exit 1; }
+N="1x(native)"
+states gl          sw   gl "$N"
+states gl_preempt  sw   gl "$N" GLHOST_PREEMPT=2
+states vk          sw   vk "$N"
+states vk_preempt  sw   vk "$N" VKHOST_PREEMPT=1
+states vk_managed  sw   vk "$N" VKHOST_PREEMPT=1 VKHOST_LIFETIME=1
+states vk_reload   sw   vk "$N" VKHOST_RELOAD=1
+states gl2x        -    gl 2x
+states gl2x_managed gl2x gl 2x GLHOST_PREEMPT=2 GLHOST_LIFETIME=1
+states vk2x        -    vk 2x
+states vk2x_managed vk2x vk 2x VKHOST_PREEMPT=1 VKHOST_LIFETIME=1
 
 [ "$fail" = 0 ] || { echo 'mix_lanes: FAIL'; exit 1; }
 echo 'mix_lanes: PASS'

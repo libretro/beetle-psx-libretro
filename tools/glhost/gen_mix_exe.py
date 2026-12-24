@@ -5,7 +5,9 @@ kinds asked for, joined by +. Triangles, quads and rectangles always; with
   gen_prim_exe.py; fill, copy, load (GP0 02h, 80h, A0h); area, off (the
   drawing area and offset change); out (vertices off the edge of VRAM);
   self (textures from what was drawn, beside where they are drawn to);
-  selfclut (palettes from what was drawn).
+  selfclut (palettes from what was drawn); rects (rectangles alone, which
+  come out the same at every internal resolution); again (drawn anew after
+  every readback, so that it goes on for as long as the content runs).
 The top left 256x256 of VRAM is then read into RAM at 100000h over and over.
 usage: gen_mix_exe.py out.exe <kinds> [seed]
 To narrow a failure down: NP=<n> draws only the first n commands, SKIP=<list>
@@ -68,6 +70,7 @@ def upload(x, y, w, h):
     emit(sw(T2, S1, 0))
     emit(addiu(S2, S2, -1))
     emit(bne(S2, ZERO, (top - here() - 4) >> 2)); emit(NOP)
+start = here()
 upload(512, 0, 256, 256)
 upload(0, 480, 256, 1)
 wait_ready()
@@ -84,7 +87,7 @@ def one(i):
         o = 40 if 'out' in opts else 0
         return (max(-o, min(255 + o, cx + R(-r, r + 1))), max(-o, min(255 + o, cy + R(-r, r + 1))))
     def pxy(p): return ((p[1] & 0xffff) << 16) | (p[0] & 0xffff)
-    acts = ['tri', 'quad', 'rect', 'rect']
+    acts = ['rect'] if 'rects' in opts else ['tri', 'quad', 'rect', 'rect']
     if 'line' in opts: acts += ['line', 'poly']
     if 'fill' in opts: acts += ['fill']
     if 'copy' in opts: acts += ['copy', 'copy']
@@ -181,7 +184,7 @@ emit(lw(T1, S1, 0)); emit(NOP)
 emit(sw(T1, S2, 0))
 emit(addiu(S2, S2, 4))
 emit(bne(S2, T2, (copy - here() - 4) >> 2)); emit(NOP)
-emit(j(loop)); emit(NOP)
+emit(j(start if 'again' in opts else loop)); emit(NOP)
 
 text = b''.join(struct.pack('<I', w) for w in code)
 text += b'\0' * ((-len(text)) % 0x800)

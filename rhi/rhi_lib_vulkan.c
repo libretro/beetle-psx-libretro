@@ -6397,6 +6397,8 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
           * renderer_preserve_palette when a write is about to overwrite the
           * row in VRAM; bound at set 0 binding 5 (uPalette). */
          ImageHandle palette_cache;
+         /* Its entries on their way to a savestate (renderer_read_palette) */
+         BufferHandle palette_readback;
 
 
          RenderState render_state;
@@ -6514,6 +6516,12 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
             ImageHandle framebuffer;
             ImageHandle scaled;
             ImageHandle scaled_msaa;
+            /* The retained CLUT as it was (renderer_snapshot_keep_palette) */
+            ImageHandle palette;
+            unsigned palette_x, palette_y;
+            TextureMode palette_mode;
+            bool palette_valid;
+            bool palette_saved;
             StatusFlags fb_info[NUM_BLOCKS_X * NUM_BLOCKS_Y];
             uint32_t prov[VRAM_PROV_WORDS];
             /* What the temporal upscaler has of what was drawn into it */
@@ -6528,18 +6536,13 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
          unsigned snapshot_slots;
 
          /* Pictures a patch has the core present (renderer_slot_*): what
-          * a picture's drawing writes over, kept aside; the retained
-          * CLUT as it was; and each picture as the image its scan-out
-          * made, which is the one the frame it is shown in hands over. */
+          * a picture's drawing writes over, kept aside; and each picture
+          * as the image its scan-out made, which is the one the frame it
+          * is shown in hands over. */
          struct VramSnapshot slot_keep;
-         ImageHandle slot_palette;
          ImageHandle slot_picture[RHI_SLOT_PICTURES];
-         unsigned slot_palette_x, slot_palette_y;
-         TextureMode slot_palette_mode;
          /* The picture the frame shows, counted from 1; 0 for VRAM's own */
          unsigned slot_shown;
-         bool slot_palette_valid;
-         bool slot_palette_saved;
          bool slot_capture;
    };
 
@@ -7407,6 +7410,7 @@ static void renderer_init(Renderer *self,
    self->bias_framebuffer.data        = NULL;
    self->framebuffer.data             = NULL;
    self->palette_cache.data           = NULL;
+   self->palette_readback.data        = NULL;
    self->framebuffer_ssaa.data        = NULL;
    /* self->render_state's default member initializers were moved out when
     * RenderState seed them here (was implicit at construction). */
@@ -7817,12 +7821,14 @@ static bool renderer_snapshot_make(Renderer *self, struct VramSnapshot *sn)
    ih_move(&sn->scaled, renderer_snapshot_image(self, ih_get(&self->scaled_framebuffer)));
    if (self->msaa > 1)
       ih_move(&sn->scaled_msaa, renderer_snapshot_image(self, ih_get(&self->scaled_framebuffer_msaa)));
-   if (!sn->framebuffer.data || !sn->scaled.data
+   ih_move(&sn->palette, renderer_snapshot_image(self, ih_get(&self->palette_cache)));
+   if (!sn->framebuffer.data || !sn->scaled.data || !sn->palette.data
          || (self->msaa > 1 && !sn->scaled_msaa.data))
    {
       ih_reset(&sn->framebuffer);
       ih_reset(&sn->scaled);
       ih_reset(&sn->scaled_msaa);
+      ih_reset(&sn->palette);
       return false;
    }
    sn->made = true;
@@ -7838,6 +7844,37 @@ static void renderer_snapshot_copy(Renderer *self, const Image *dst, const Image
    e.height = i->height;
    e.depth  = 1;
    commandbuffer_copy_image(cbh_get(&self->cmd), dst, src, &o, &o, &e);
+}
+
+/* The retained CLUT into a snapshot and back: which one is selected and,
+ * where VRAM no longer holds it, its entries. The caller has waited for
+ * everything that uses the images (SNAPSHOT_HAZARDS). */
+static void renderer_snapshot_keep_palette(Renderer *self, struct VramSnapshot *sn)
+{
+   sn->palette_valid = self->atlas.palette_cache_valid;
+   sn->palette_saved = self->atlas.palette_cache_saved;
+   sn->palette_x     = self->atlas.palette_cache_x;
+   sn->palette_y     = self->atlas.palette_cache_y;
+   sn->palette_mode  = self->atlas.palette_cache_mode;
+   if (!sn->palette_saved)
+      return;
+   commandbuffer_full_barrier(cbh_get(&self->cmd));
+   renderer_snapshot_copy(self, ih_get(&sn->palette), ih_get(&self->palette_cache));
+}
+
+static void renderer_snapshot_put_palette(Renderer *self, const struct VramSnapshot *sn)
+{
+   if (sn->palette_saved)
+   {
+      commandbuffer_full_barrier(cbh_get(&self->cmd));
+      renderer_snapshot_copy(self, ih_get(&self->palette_cache), ih_get(&sn->palette));
+      commandbuffer_full_barrier(cbh_get(&self->cmd));
+   }
+   self->atlas.palette_cache_valid = sn->palette_valid;
+   self->atlas.palette_cache_saved = sn->palette_saved;
+   self->atlas.palette_cache_x     = sn->palette_x;
+   self->atlas.palette_cache_y     = sn->palette_y;
+   self->atlas.palette_cache_mode  = sn->palette_mode;
 }
 
 /* The slot taken, or -1 when none is free and the budget allows no other:
@@ -7872,6 +7909,7 @@ static int renderer_snapshot_save(Renderer *self, uint32_t *gen)
    renderer_snapshot_copy(self, ih_get(&sn->scaled), ih_get(&self->scaled_framebuffer));
    if (self->msaa > 1)
       renderer_snapshot_copy(self, ih_get(&sn->scaled_msaa), ih_get(&self->scaled_framebuffer_msaa));
+   renderer_snapshot_keep_palette(self, sn);
    memcpy(sn->fb_info, self->atlas.fb_info, sizeof(sn->fb_info));
    memcpy(sn->prov, self->vram_gpu_written, sizeof(sn->prov));
    /* The copies read both domains everywhere: a later write waits for them */
@@ -7914,6 +7952,7 @@ static bool renderer_snapshot_restore(Renderer *self, uint32_t slot, uint32_t ge
    renderer_snapshot_copy(self, ih_get(&self->scaled_framebuffer), ih_get(&sn->scaled));
    if (self->msaa > 1)
       renderer_snapshot_copy(self, ih_get(&self->scaled_framebuffer_msaa), ih_get(&sn->scaled_msaa));
+   renderer_snapshot_put_palette(self, sn);
    /* A render pass may load its attachment before the atlas has seen a
     * new primitive. Include that consumer in the restore dependency. */
    commandbuffer_barrier_simple(cbh_get(&self->cmd),
@@ -7932,7 +7971,6 @@ static bool renderer_snapshot_restore(Renderer *self, uint32_t slot, uint32_t ge
       self->texture_tracking_enabled = false;
    else if (self->texture_tracking_enabled)
       texture_tracker_vram_restore(self->tracker, sn->tracked);
-   fbatlas_invalidate_palette_cache(&self->atlas);
    return true;
 }
 
@@ -8289,6 +8327,56 @@ static bool renderer_readback_make(Renderer *self)
       bh_move(&self->readback, device_create_buffer(self->device, &info, NULL));
    }
    return bh_get(&self->readback) != NULL;
+}
+
+/* The entries of the retained CLUT, as VRAM words. */
+static bool renderer_read_palette(Renderer *self, unsigned count, uint16_t *clut)
+{
+   const VkOffset3D offset = { 0, 0, 0 };
+   VkExtent3D       extent;
+   VkImageSubresourceLayers layer = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+   const uint32_t  *mapped;
+   Fence            fence;
+   bool             ready;
+   unsigned         i;
+
+   extent.width  = 256;
+   extent.height = 1;
+   extent.depth  = 1;
+   if (!bh_is_valid(&self->palette_readback))
+   {
+      BufferCreateInfo info;
+      memset(&info, 0, sizeof(info));
+      info.domain = BufferDomain_CachedHost;
+      info.size   = 256 * sizeof(uint32_t);
+      info.usage  = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+      bh_move(&self->palette_readback, device_create_buffer(self->device, &info, NULL));
+      if (!bh_is_valid(&self->palette_readback))
+         return false;
+   }
+   renderer_ensure_command_buffer(self);
+   commandbuffer_image_barrier(cbh_get(&self->cmd), ih_get(&self->palette_cache),
+         VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+         VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_WRITE_BIT,
+         VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+   commandbuffer_copy_image_to_buffer(cbh_get(&self->cmd), bh_get(&self->palette_readback),
+         ih_get(&self->palette_cache), 0, &offset, &extent, 0, 0, &layer);
+   commandbuffer_barrier_simple(cbh_get(&self->cmd), VK_PIPELINE_STAGE_TRANSFER_BIT,
+         VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_HOST_BIT, VK_ACCESS_HOST_READ_BIT);
+   fence = renderer_flush_and_signal(self);
+   ready = renderer_wait_readback(&fence);
+   fence_reset(&fence);
+   if (!ready)
+      return false;
+   mapped = (const uint32_t *)device_map_host_buffer(self->device,
+         bh_get(&self->palette_readback), MEMORY_ACCESS_READ_BIT);
+   if (!mapped)
+      return false;
+   for (i = 0; i < count; i++)
+      clut[i] = (uint16_t)mapped[i];
+   device_unmap_host_buffer(self->device, bh_get(&self->palette_readback),
+         MEMORY_ACCESS_READ_BIT);
+   return true;
 }
 
 static bool renderer_copy_vram_to_cpu_rects(Renderer *self,
@@ -10489,25 +10577,10 @@ static bool renderer_slot_begin(Renderer *self)
       return false;
    if (!k->made && !renderer_snapshot_make(self, k))
       return false;
-   if (!ih_is_valid(&self->slot_palette))
-      ih_move(&self->slot_palette,
-            renderer_snapshot_image(self, ih_get(&self->palette_cache)));
-   if (!ih_is_valid(&self->slot_palette))
-      return false;
 
    fbatlas_pipeline_barrier(&self->atlas, SNAPSHOT_HAZARDS);
    renderer_ensure_command_buffer(self);
-   self->slot_palette_valid = self->atlas.palette_cache_valid;
-   self->slot_palette_saved = self->atlas.palette_cache_saved;
-   self->slot_palette_x     = self->atlas.palette_cache_x;
-   self->slot_palette_y     = self->atlas.palette_cache_y;
-   self->slot_palette_mode  = self->atlas.palette_cache_mode;
-   if (self->slot_palette_saved)
-   {
-      commandbuffer_full_barrier(cbh_get(&self->cmd));
-      renderer_snapshot_copy(self, ih_get(&self->slot_palette),
-            ih_get(&self->palette_cache));
-   }
+   renderer_snapshot_keep_palette(self, k);
    memcpy(k->fb_info, self->atlas.fb_info, sizeof(k->fb_info));
    memcpy(k->prov, self->vram_gpu_written, sizeof(k->prov));
    return true;
@@ -10620,23 +10693,15 @@ static void renderer_slot_end(Renderer *self)
 {
    struct VramSnapshot *k = &self->slot_keep;
 
-   if (!k->made || !ih_is_valid(&self->slot_palette))
+   if (!k->made)
       return;
    memcpy(self->vram_gpu_written, k->prov, sizeof(k->prov));
-   if (self->slot_palette_saved)
+   if (k->palette_saved)
    {
       fbatlas_pipeline_barrier(&self->atlas, SNAPSHOT_HAZARDS);
       renderer_ensure_command_buffer(self);
-      commandbuffer_full_barrier(cbh_get(&self->cmd));
-      renderer_snapshot_copy(self, ih_get(&self->palette_cache),
-            ih_get(&self->slot_palette));
-      commandbuffer_full_barrier(cbh_get(&self->cmd));
    }
-   self->atlas.palette_cache_valid = self->slot_palette_valid;
-   self->atlas.palette_cache_saved = self->slot_palette_saved;
-   self->atlas.palette_cache_x     = self->slot_palette_x;
-   self->atlas.palette_cache_y     = self->slot_palette_y;
-   self->atlas.palette_cache_mode  = self->slot_palette_mode;
+   renderer_snapshot_put_palette(self, k);
 }
 
 static void renderer_hazard(Renderer *self, StatusFlags flags)
@@ -14248,6 +14313,7 @@ static void renderer_fini(Renderer *self)
       ih_reset(&self->snapshots[_si].framebuffer);
       ih_reset(&self->snapshots[_si].scaled);
       ih_reset(&self->snapshots[_si].scaled_msaa);
+      ih_reset(&self->snapshots[_si].palette);
       psx_upscaler_drawn_free(&self->snapshots[_si].drawn);
       texture_tracker_vram_free(self->snapshots[_si].tracked);
       self->snapshots[_si].tracked = NULL;
@@ -14255,7 +14321,8 @@ static void renderer_fini(Renderer *self)
    ih_reset(&self->slot_keep.framebuffer);
    ih_reset(&self->slot_keep.scaled);
    ih_reset(&self->slot_keep.scaled_msaa);
-   ih_reset(&self->slot_palette);
+   ih_reset(&self->slot_keep.palette);
+   bh_reset(&self->palette_readback);
    { unsigned _pi; for (_pi = 0; _pi < RHI_SLOT_PICTURES; _pi++)
       ih_reset(&self->slot_picture[_pi]); }
    ih_reset(&self->last_scanout);
@@ -27673,6 +27740,35 @@ void rhi_vulkan_invalidate_clut_cache(void)
     * latched, so there is nothing to drop. */
    if (renderer)
       fbatlas_invalidate_palette_cache(&renderer->atlas);
+}
+
+/* Whether the CLUT retained is the one of @count entries (16 or 256) at
+ * (@x, @y). With *@live VRAM still holds it there; otherwise its entries
+ * are in @clut. */
+bool rhi_vulkan_read_clut_cache(uint16_t x, uint16_t y, unsigned count,
+      uint16_t *clut, bool *live)
+{
+   if (!renderer || !renderer->atlas.palette_cache_valid
+         || renderer->atlas.palette_cache_x != x
+         || renderer->atlas.palette_cache_y != y
+         || renderer->atlas.palette_cache_mode != (count == 256
+            ? TextureMode_Palette8bpp : TextureMode_Palette4bpp))
+      return false;
+   *live = !renderer->atlas.palette_cache_saved;
+   return *live || renderer_read_palette(renderer, count, clut);
+}
+
+/* As if a draw had selected that CLUT with VRAM as it is now. */
+void rhi_vulkan_select_clut_cache(uint16_t x, uint16_t y, unsigned count)
+{
+   if (!renderer)
+      return;
+   fbatlas_invalidate_palette_cache(&renderer->atlas);
+   renderer->atlas.palette_cache_x     = x;
+   renderer->atlas.palette_cache_y     = y;
+   renderer->atlas.palette_cache_mode  = count == 256
+         ? TextureMode_Palette8bpp : TextureMode_Palette4bpp;
+   renderer->atlas.palette_cache_valid = true;
 }
 
 void rhi_vulkan_set_tex_window(uint8_t tww, uint8_t twh,

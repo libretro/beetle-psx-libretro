@@ -23,6 +23,9 @@ void rhi_gl_set_tex_window(uint8_t tww, uint8_t twh,
 
 
 void rhi_gl_invalidate_clut_cache(void);
+bool rhi_gl_read_clut_cache(uint16_t x, uint16_t y, unsigned count,
+      uint16_t *clut, bool *live);
+void rhi_gl_select_clut_cache(uint16_t x, uint16_t y, unsigned count);
 void rhi_gl_begin_pgxp_depth_group(void);
 
 

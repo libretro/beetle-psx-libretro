@@ -24,6 +24,9 @@ void rhi_vulkan_set_tex_window(uint8_t tww, uint8_t twh,
                                uint8_t twx, uint8_t twy);
 
 void rhi_vulkan_invalidate_clut_cache(void);
+bool rhi_vulkan_read_clut_cache(uint16_t x, uint16_t y, unsigned count,
+      uint16_t *clut, bool *live);
+void rhi_vulkan_select_clut_cache(uint16_t x, uint16_t y, unsigned count);
 void rhi_vulkan_begin_pgxp_depth_group(void);
 
 

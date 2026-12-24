@@ -4293,6 +4293,8 @@ static void context_deinit(Context *self) { (void)self; }
 #define rhi_vulkan_get_system_av_info rhi_d3d12_get_system_av_info
 #define rhi_vulkan_has_software_renderer rhi_d3d12_has_software_renderer
 #define rhi_vulkan_invalidate_clut_cache rhi_d3d12_invalidate_clut_cache
+#define rhi_vulkan_read_clut_cache rhi_d3d12_read_clut_cache
+#define rhi_vulkan_select_clut_cache rhi_d3d12_select_clut_cache
 #define rhi_vulkan_load_image rhi_d3d12_load_image
 #define rhi_vulkan_open rhi_d3d12_open
 #define rhi_vulkan_prepare_frame rhi_d3d12_prepare_frame

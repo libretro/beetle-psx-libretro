@@ -660,6 +660,50 @@ void rhi_intf_invalidate_clut_cache(void)
    }
 }
 
+/* The CLUT the hardware renderer goes on drawing with (see
+ * rhi_vulkan_read_clut_cache), for a savestate: read, and put back. */
+bool rhi_intf_read_clut_cache(uint16_t x, uint16_t y, unsigned count,
+      uint16_t *clut, bool *live)
+{
+   switch (rhi_type)
+   {
+      case RHI_OPENGL:
+#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
+         return rhi_gl_read_clut_cache(x, y, count, clut, live);
+#else
+         break;
+#endif
+      case RHI_VULKAN:
+#if defined(HAVE_VULKAN)
+         return rhi_vulkan_read_clut_cache(x, y, count, clut, live);
+#else
+         break;
+#endif
+      default:
+         break;
+   }
+   return false;
+}
+
+void rhi_intf_select_clut_cache(uint16_t x, uint16_t y, unsigned count)
+{
+   switch (rhi_type)
+   {
+      case RHI_OPENGL:
+#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
+         rhi_gl_select_clut_cache(x, y, count);
+#endif
+         break;
+      case RHI_VULKAN:
+#if defined(HAVE_VULKAN)
+         rhi_vulkan_select_clut_cache(x, y, count);
+#endif
+         break;
+      default:
+         break;
+   }
+}
+
 void rhi_intf_begin_pgxp_depth_group(void)
 {
    switch (rhi_type)
