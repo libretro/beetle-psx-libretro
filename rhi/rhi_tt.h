@@ -560,7 +560,8 @@ void texture_tracker_set_texture_dir_mode(int mode);
 
 /* Forget the session's Replace Textures on/off (menu value + in-game
  * toggle), so the next game starts from the menu value. The state outlives
- * renderer rebuilds on purpose; call this when the game is unloaded. */
+ * renderer rebuilds on purpose; call this when the game is unloaded. Waits
+ * for the textures its workers are in the middle of. */
 void texture_tracker_session_reset(void);
 
 /* HD Texture Folder mode (0 = content, 1 = system, 2 = save). The render

@@ -679,6 +679,8 @@ static void loaded_levels_move(LoadedLevels *dst, LoadedLevels *src)
       bool               staging;  /* the backend has upload memory to give */
       int                count;
       IOWorker           workers[TT_IO_WORKERS_MAX];
+      sthread_t         *threads[TT_IO_WORKERS_MAX];
+      struct IOPool     *next_retired;
    };
    typedef struct IOPool IOPool;
 
@@ -3594,6 +3596,31 @@ static uint8_t *loaded_pixel(LoadedImage *image, int x, int y) {
       free(pool);
    }
 
+   /* Pools whose tracker is gone, each with the reference it held. Their
+    * workers may still have a texture to finish: a renderer made again in
+    * play does not wait for that, but the code they run goes with the core,
+    * and a dump cut short is half a file under its final name, so the end
+    * of the session does. Render thread only. */
+   static IOPool *io_pools_retired;
+   static bool    io_session_over;
+
+   static void io_pools_reap(bool wait) {
+      IOPool **at = &io_pools_retired;
+      while (*at) {
+         IOPool *pool = *at;
+         int i;
+         if (!wait && retro_atomic_load_acquire_int(&pool->refs) > 1) {
+            at = &pool->next_retired;
+            continue;
+         }
+         for (i = 0; i < pool->count; i++)
+            if (pool->threads[i])
+               sthread_join(pool->threads[i]);
+         *at = pool->next_retired;
+         io_pool_release(pool);
+      }
+   }
+
    static void io_thread(void *user_data) {
       /* Pool worker. Each worker is handed its slot of the pool with a
        * reference on the pool and on the channel already taken on its behalf
@@ -3702,6 +3729,7 @@ static uint8_t *loaded_pixel(LoadedImage *image, int x, int y) {
    static void io_thread_init(IOThread *t) {
       int count = io_thread_count();
       IOPool *pool;
+      io_session_over = false;
       t->pool   = NULL;
       t->lent   = 0;
       t->closed = false;
@@ -3742,7 +3770,7 @@ static uint8_t *loaded_pixel(LoadedImage *image, int x, int y) {
          retro_atomic_fetch_add_int(&pool->refs, 1);
          thread = sthread_create(io_thread, &pool->workers[i]);
          if (thread) {
-            sthread_detach(thread);
+            pool->threads[i] = thread; /* joined by io_pools_reap */
          } else {
             /* thread failed to start; undo its refs. Its lane stays unused. */
             tt_io_channel_release(t->channel);
@@ -3808,14 +3836,17 @@ static uint8_t *loaded_pixel(LoadedImage *image, int x, int y) {
    }
 
    static void io_thread_deinit(IOThread *t) {
-      /* Tell the workers to leave, wake them all, and drop this IOThread's
-       * references; the last worker to exit frees the channel and pool. */
+      /* Tell the workers to leave and wake them all; the last to exit frees
+       * the channel, and io_pools_reap the pool. */
       io_thread_close(t);
       tt_io_channel_stop(t->channel);
       t->channel = NULL;
-      if (t->pool)
-         io_pool_release(t->pool);
+      if (t->pool) {
+         t->pool->next_retired = io_pools_retired;
+         io_pools_retired      = t->pool;
+      }
       t->pool = NULL;
+      io_pools_reap(io_session_over);
    }
 
    static void texture_tracker_dump_image(struct TextureTracker *self, TextureUpload *upload, UsedMode *mode, uint32_t palette_hash_override) {
@@ -7831,6 +7862,9 @@ bool texture_tracker_hd_textures_enabled(bool menu_enabled)
 
 void texture_tracker_session_reset(void)
 {
+   /* (A frontend may take the context, and the tracker with it, later) */
+   io_session_over = true;
+   io_pools_reap(true);
    /* A new game starts from the menu value again. */
    tt_replace_latch_reset(&tt_replace);
 }
