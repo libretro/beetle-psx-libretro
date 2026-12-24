@@ -37,18 +37,30 @@ VKHOST_VARS="${P}_renderer=hardware_vk;$TT;${P}_dump_textures=enabled;${P}_repla
 python3 tools/tt_replace/make_pack.py "$OUT/content/hd-texture-dump" \
    "$OUT/content/hd-texture-replacements" > /dev/null
 
+# The same page with its second half in turns, under a rollback every frame
+# by ordinary states: what a load finds of the uploads there were
+mkdir -p "$OUT/swap"
+python3 tools/tt_replace/gen_clut_exe.py "$OUT/swap/hd.exe" swap
+cp -r "$OUT/content/hd-texture-replacements" "$OUT/swap/"
+
 fail=0
-for r in vk gl; do
+for r in vk gl vk_loads gl_loads; do
    rc=0
-   if [ $r = vk ]; then
-      LD_PRELOAD="$LIBASAN" VKHOST_NO_VALIDATION=1 \
+   dir=content
+   loads=X=1
+   case $r in
+      vk_loads) dir=swap; loads=VKHOST_RUNAHEAD=1;;
+      gl_loads) dir=swap; loads=GLHOST_PREEMPT=2;;
+   esac
+   if [ ${r%_loads} = vk ]; then
+      env $loads LD_PRELOAD="$LIBASAN" VKHOST_NO_VALIDATION=1 \
       VKHOST_VARS="${P}_renderer=hardware_vk;$TT;${P}_replace_textures=enabled" \
-         tools/vkhost/vkhost "$CORE" "$OUT/content/hd.exe" - "$FRAMES" "$OUT/$r" \
+         tools/vkhost/vkhost "$CORE" "$OUT/$dir/hd.exe" - "$FRAMES" "$OUT/$r" \
          > "$OUT/$r.log" 2>&1 || rc=$?
    else
-      LD_PRELOAD="$LIBASAN" \
+      env $loads LD_PRELOAD="$LIBASAN" \
       GLHOST_VARS="${P}_renderer=hardware_gl;$TT;${P}_replace_textures=enabled" \
-         tools/glhost/glhost "$CORE" "$OUT/content/hd.exe" - "$FRAMES" "$OUT/$r" \
+         tools/glhost/glhost "$CORE" "$OUT/$dir/hd.exe" - "$FRAMES" "$OUT/$r" \
          > "$OUT/$r.log" 2>&1 || rc=$?
    fi
    n=$(grep -cE 'ERROR: (Address|Leak)Sanitizer|runtime error' "$OUT/$r.log" || true)

@@ -1065,10 +1065,12 @@ static void rect_tracker_clear(struct RectTracker *self, SRect rect)
    {
       ownedrects_destroy(&f->rects);
    }
-   /* Move src into dst (dst must be initialized): steal rects, copy POD fields. */
+   /* Move src into dst (dst must be initialized): let go of dst's rects, steal
+    * src's, copy POD fields. */
    static INLINE void fusionrects_move(struct FusionRects *dst,
          struct FusionRects *src)
    {
+      ownedrects_destroy(&dst->rects);
       ownedrects_move(&dst->rects, &src->rects);
       dst->vram_rect = src->vram_rect;
       dst->scaleX = src->scaleX;
