@@ -10,7 +10,11 @@
 #     as it is drawn or (the default) ahead, and the picture changes as
 #     the page does;
 #   - under run-ahead with managed states it is, frame for frame, the one
-#     of normal play.
+#     of normal play;
+#   - with ordinary states, which hold VRAM's pixels alone (rewind,
+#     netplay, run-ahead on a second instance), the same rects have their
+#     replacements after a load, and what a load puts in VRAM is not
+#     dumped as the game's.
 #
 # Usage (from the repository root, after a HAVE_HW=1 build):
 #   sh tools/tt_replace/tracked_vram.sh [core.so]
@@ -25,6 +29,7 @@ D="${P}_dump_textures=enabled;${P}_replace_textures=disabled"
 R="${P}_dump_textures=disabled;${P}_replace_textures=enabled"
 export VKHOST_SYSTEM_DIR="$OUT/sys" GLHOST_SYSTEM_DIR="$OUT/sys" GLHOST_SAVE_DIR="$OUT/sys"
 FRAMES=60
+RES=2x
 
 make -s -C tools/vkhost vkhost
 make -s -C tools/glhost glhost
@@ -34,7 +39,7 @@ mkdir -p "$OUT/sys"
 # run <renderer> <content dir> <name> <options> [host environment...]
 run()
 {
-   api=$1; dir=$2; name=$3; vars="$4;${P}_internal_resolution=2x"
+   api=$1; dir=$2; name=$3; vars="$4;${P}_internal_resolution=$RES"
    shift 4
    mkdir -p "$OUT/$api/$dir" "$OUT/$api/$name"
    test -f "$OUT/$api/$dir/hd.exe" \
@@ -67,9 +72,19 @@ for api in vk gl; do
    if [ $api = vk ]; then
       run $api start lazy_sync_1 "$H" VKHOST_RUNAHEAD=1 VKHOST_LIFETIME=1
       run $api start lazy_sync_2 "$H" VKHOST_RUNAHEAD=2 VKHOST_LIFETIME=1
+      ORDINARY="VKHOST_RUNAHEAD=1"
    else
       run $api start lazy_sync_0 "$H" GLHOST_PREEMPT=2 GLHOST_LIFETIME=1
+      ORDINARY="GLHOST_PREEMPT=2"
    fi
+   # (a state has the picture at 1x, drawn by the software renderer: what
+   # shows of it through transparent texels is without the replacements)
+   RES="1x(native)"
+   run $api start native_1x "$T;${P}_dump_textures=disabled;${P}_replace_textures=disabled"
+   run $api start plain_1x "$H"
+   run $api start ordinary "$H" $ORDINARY
+   run $api again again "$T;$D" $ORDINARY
+   RES=2x
 done
 
 python3 - "$OUT" <<'EOF'
@@ -117,6 +132,25 @@ for api, runs in (('vk', (('_1', 1), ('_2', 2))), ('gl', (('_0', 0),))):
         print('%s: %s: %d/%d frames as in normal play'
               % (api, 'run-ahead %d' % ahead if ahead else 'preemptive', same, len(want)))
         if same != len(want): fail('%s: %s differs' % (api, suffix))
+def picture(api, name, i):
+    b = open('%s/%s/%s/frame_%04d.ppm' % (out, api, name, i), 'rb').read()
+    return b[-320 * 240 * 3:]
+def wrong(a, b):
+    # texels off by more than a state's 5 bits a colour round
+    return sum(max(abs(x - y) for x, y in zip(a[k:k + 3], b[k:k + 3])) > 8
+               for k in range(0, len(a), 3)) / (len(a) / 3.0)
+for api, ahead in (('vk', 1), ('gl', 0)):
+    d = '%s/%s/again/hd-texture-dump' % (out, api)
+    first = sorted(os.listdir('%s/%s/start/hd-texture-dump' % (out, api)))
+    if sorted(os.listdir(d)) != first:
+        fail('%s: with ordinary states dumped %s, not %s' % (api, sorted(os.listdir(d))[:6], first))
+    for i in (30, 60 - 10 * ahead):   # (glhost dumps these)
+        want = picture(api, 'plain_1x', i + ahead)
+        off  = wrong(picture(api, 'ordinary', i), want)
+        hd   = wrong(picture(api, 'native_1x', i + ahead), want)
+        print('%s: ordinary states, frame %d: %.1f%% off normal play (native is %.1f%% off)'
+              % (api, i, 100 * off, 100 * hd))
+        if off > 0.1 or hd < 0.8: fail('%s: ordinary states lose replacements' % api)
 sys.exit(0 if ok else 1)
 EOF
 echo "tracked_vram: PASS"

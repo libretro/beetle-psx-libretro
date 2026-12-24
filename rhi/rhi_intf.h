@@ -64,6 +64,10 @@ void rhi_intf_get_system_av_info(struct retro_system_av_info *info);
 enum force_renderer_type rhi_intf_get_renderer_request(void);
 bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type);
 void rhi_intf_close(void);
+
+/* On while a loaded state's VRAM is handed to the renderer: those uploads
+ * are not the game's. */
+void rhi_intf_state_vram(bool loading);
 void rhi_intf_refresh_variables(void);
 void rhi_intf_prepare_frame(void);
 void rhi_intf_apply_pending_geometry(void);

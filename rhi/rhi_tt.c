@@ -325,6 +325,7 @@ static TTGpuImage *tt_ih_owned_copy(const ImageHandle *h)
        * initialiser/assignment, used by the by-value save-state map) get their
        * OWN fresh count - the refcount is deliberately not copied. */
       int refcount;
+      int recalls;   /* of those, the ones TextureRecall holds */
       /* VRAM source pixels (owned). Owned uint16_t array; filled once at
        * creation and thereafter read-only. */
       uint16_t *image;
@@ -360,6 +361,7 @@ static TTGpuImage *tt_ih_owned_copy(const ImageHandle *h)
    static void texture_upload_init(TextureUpload *u)
    {
       u->refcount = 0;
+      u->recalls = 0;
       u->image = NULL;
       u->image_count = 0;
       u->dumpable = false;
@@ -1011,12 +1013,11 @@ static void rect_tracker_deinit(struct RectTracker *self)
 
    static void rect_tracker_place(struct RectTracker *self,
          TextureRect texture);
-   static void rect_tracker_upload(struct RectTracker *self,
-         SRect rect,
-         TextureUpload *upload);
+   struct TextureRecall;
    static void rect_tracker_blit(struct RectTracker *self,
          SRect dst,
-         SRect src);
+         SRect src,
+         struct TextureRecall *recall);
    static void rect_tracker_clear_rect(struct RectTracker *self, SRect *rect);
 static void rect_tracker_clear(struct RectTracker *self, SRect rect)
    {
@@ -2444,7 +2445,27 @@ static void RestorableRectSaveStateVec_free_storage(struct RestorableRectSaveSta
     * become texture_tracker_init / texture_tracker_fini; the embedded
     * RectTracker / FusedPages are init'd/deinit'd there (already converted).
     * Default member initializers move into texture_tracker_init. */
+   /* What was put in VRAM and where, to tell which of it is there after a
+    * state load: an ordinary state holds the pixels alone. */
+   enum { RECALL_MAX = 1024, RECALL_PER_RECT = 8, RECALL_TEXELS = 8 << 20 };
+   struct RecallEntry {
+      TextureRect rect;   /* owned */
+      uint64_t    order;  /* the later over the earlier */
+   };
+   typedef struct RecallEntry RecallEntry;
+   struct TextureRecall {
+      RecallEntry *entries;   /* RECALL_MAX */
+      uint8_t     *cover;     /* a byte a VRAM texel, for a load */
+      int          count;
+      size_t       texels;
+      uint64_t     order;
+      uint64_t     unbound;   /* the frame that was last done in */
+      RectTracker  placed;    /* what a load finds; empty between them */
+   };
+   typedef struct TextureRecall TextureRecall;
+
    struct TextureTracker {
+      TextureRecall recall;
       bool dump_enabled;
       bool hd_textures_enabled;
       bool eager_textures; /* true = prefetch all palettes of a hash on upload (master-consistent); false = lazy per-draw */
@@ -2694,6 +2715,14 @@ void texture_tracker_set_cache_budgets(struct TextureTracker *self,
          uint32_t palette_hash_override);
    /* ---- Page-aligned experiment + HD QoL forward declarations (PAGE_ALIGN.md) ---- */
    static void texture_tracker_mirror_store(struct TextureTracker *self, TTRect rect, const uint16_t *src, uint32_t stride);
+   static bool tracker_put_rects(struct TextureTracker *self,
+         const TextureRect *rects, int count, bool unbind);
+   static void tracker_put_mirror(struct TextureTracker *self,
+         const uint16_t *vram, const uint64_t *numbers, bool changed);
+   static TextureUpload *recall_find_upload(struct TextureRecall *self, uint32_t hash);
+   static void recall_note(struct TextureRecall *self, const TextureRect *rect);
+   static void recall_unbind(struct TextureRecall *self, bool all);
+   static void recall_free(struct TextureRecall *self);
    static void texture_tracker_mirror_blit(struct TextureTracker *self, TTRect dst, TTRect src);
    static void texture_tracker_mirror_fill(struct TextureTracker *self, TTRect rect, uint16_t value);
    static void texture_tracker_invalidate_page_hashes(struct TextureTracker *self, TTRect written);
@@ -4239,6 +4268,7 @@ static uint8_t *loaded_pixel(LoadedImage *image, int x, int y) {
       self->fastpath_enabled = true;
       self->default_hd_texture.data = NULL; /* plain-struct handle: explicit null */
       rect_tracker_init(&self->tracker); /* embedded RectTracker: explicit init (was default initialiser) */
+      rect_tracker_init(&self->recall.placed);
       fused_pages_init(&self->fused_pages); /* embedded FusedPages: explicit init (was default initialiser) */
       HdImageCache_init(&self->hd_cache, HD_CACHE_RAM_BUDGET);
       HdGpuCache_init(&self->hd_gpu_cache, HD_CACHE_VRAM_BUDGET);
@@ -4365,6 +4395,7 @@ static uint8_t *loaded_pixel(LoadedImage *image, int x, int y) {
       free(self->cached_page_bounds);
       free(self->cached_palette_hashes);
       fused_pages_deinit(&self->fused_pages); /* embedded FusedPages: explicit deinit (was default teardown) */
+      recall_free(&self->recall);
       rect_tracker_deinit(&self->tracker); /* embedded RectTracker: explicit deinit (was default teardown) */
       /* Signal and drop the IO worker pool last. Previously self->iothread was
        * a by-value member, so its teardown ran after this body; preserve that
@@ -4479,7 +4510,8 @@ static TTRect fromSRect(SRect rect) {
    void texture_tracker_blit(struct TextureTracker *self,
          TTRect dst,
          TTRect src){
-      rect_tracker_blit(&self->tracker, make_srect(dst.x, dst.y, dst.width, dst.height), make_srect(src.x, src.y, src.width, src.height));
+      rect_tracker_blit(&self->tracker, make_srect(dst.x, dst.y, dst.width, dst.height), make_srect(src.x, src.y, src.width, src.height),
+            &self->recall);
       texture_tracker_mirror_blit(self, dst, src); /* keep the page mirror current */
       /* Mark only - rebuilds are COALESCED to the safe point / first serve of
        * the frame. The inline rebuild here ran once per VRAM blit (once per
@@ -4488,6 +4520,206 @@ static TTRect fromSRect(SRect rect) {
       fused_pages_mark_dirty(&self->fused_pages, dst);
       texture_tracker_clear_palette_cache(self, dst);
    }
+
+   static void recall_drop(struct TextureRecall *self, int i)
+   {
+      TextureUpload *upload = self->entries[i].rect.upload;
+      if (--upload->recalls == 0)
+         self->texels -= (size_t)upload->image_count;
+      texture_upload_release(upload);
+      self->entries[i] = self->entries[--self->count];
+   }
+
+   static int recall_oldest(const struct TextureRecall *self)
+   {
+      int i, at = 0;
+      for (i = 1; i < self->count; i++)
+         if (self->entries[i].order < self->entries[at].order)
+            at = i;
+      return at;
+   }
+
+   static void recall_free(struct TextureRecall *self)
+   {
+      while (self->count)
+         recall_drop(self, self->count - 1);
+      free(self->entries);
+      free(self->cover);
+      self->entries = NULL;
+      self->cover   = NULL;
+      rect_tracker_deinit(&self->placed);
+   }
+
+   /* HD images are not kept by what is only remembered: they are the GPU
+    * cache's, within its budget, and bound again from there. */
+   static void recall_unbind(struct TextureRecall *self, bool all)
+   {
+      int i;
+      for (i = 0; i < self->count; i++)
+      {
+         TextureUpload *upload = self->entries[i].rect.upload;
+         if (all || upload->refcount == upload->recalls)
+            hd_tex_map_clear(&upload->textures);
+      }
+   }
+
+   /* VRAM got this now. */
+   static void recall_note(struct TextureRecall *self, const TextureRect *rect)
+   {
+      const SRect *at = &rect->vram_rect;
+      int i, same = 0, oldest = -1;
+      if (     at->x < 0 || at->x + at->width  > FB_WIDTH
+            || at->y < 0 || at->y + at->height > FB_HEIGHT)
+         return;
+      if (!self->entries)
+      {
+         self->entries = (RecallEntry *)malloc(RECALL_MAX * sizeof(*self->entries));
+         self->cover   = (uint8_t *)malloc((size_t)FB_WIDTH * FB_HEIGHT);
+         if (!self->entries || !self->cover)
+         {
+            free(self->entries);
+            free(self->cover);
+            self->entries = NULL;
+            self->cover   = NULL;
+            return;
+         }
+      }
+      for (i = 0; i < self->count; i++)
+      {
+         RecallEntry *e = &self->entries[i];
+         if (!srect_eq(&e->rect.vram_rect, at))
+            continue;
+         if (texture_rect_eq(&e->rect, rect))
+         {
+            e->order = ++self->order;
+            return;
+         }
+         same++;
+         if (oldest < 0 || e->order < self->entries[oldest].order)
+            oldest = i;
+      }
+      if (same >= RECALL_PER_RECT)
+         recall_drop(self, oldest);
+      else if (self->count == RECALL_MAX)
+         recall_drop(self, recall_oldest(self));
+      self->entries[self->count].rect  = *rect;
+      self->entries[self->count].order = ++self->order;
+      self->count++;
+      texture_rect_retain(rect);
+      if (rect->upload->recalls++ == 0)
+         self->texels += (size_t)rect->upload->image_count;
+      while (self->texels > RECALL_TEXELS && self->count > 1)
+         recall_drop(self, recall_oldest(self));
+   }
+
+   /* Is rect in vram, where nothing later is? Those of it that show are
+    * then covered. One of which only a plain patch shows may be anything. */
+   static bool recall_shows(struct TextureRecall *self, const TextureRect *rect,
+         const uint16_t *vram)
+   {
+      const TextureUpload *upload = rect->upload;
+      const SRect *at = &rect->vram_rect;
+      const uint16_t *image = upload->image
+            + (size_t)rect->offset_y * upload->width + rect->offset_x;
+      size_t width = (size_t)at->width * sizeof(uint16_t);
+      bool shown = false, hidden = false, plain = true;
+      uint16_t first = 0;
+      int x, y;
+      if (     at->x < 0 || at->x + at->width  > FB_WIDTH
+            || at->y < 0 || at->y + at->height > FB_HEIGHT)
+         return false;
+      for (y = 0; y < at->height; y++)
+      {
+         const uint16_t *want  = image + (size_t)y * upload->width;
+         const uint16_t *have  = vram + (size_t)(at->y + y) * FB_WIDTH + at->x;
+         const uint8_t  *cover = self->cover + (size_t)(at->y + y) * FB_WIDTH + at->x;
+         if (!memcmp(want, have, width))
+            continue;
+         for (x = 0; x < at->width; x++)
+            if (want[x] != have[x] && !cover[x])
+               return false;
+      }
+      for (y = 0; y < at->height && (!shown || !hidden || plain); y++)
+      {
+         const uint16_t *have  = vram + (size_t)(at->y + y) * FB_WIDTH + at->x;
+         const uint8_t  *cover = self->cover + (size_t)(at->y + y) * FB_WIDTH + at->x;
+         for (x = 0; x < at->width; x++)
+         {
+            if (cover[x])
+            {
+               hidden = true;
+               continue;
+            }
+            if (!shown)
+               first = have[x];
+            else if (have[x] != first)
+               plain = false;
+            shown = true;
+         }
+      }
+      if (!shown || (hidden && plain))
+         return false;
+      for (y = 0; y < at->height; y++)
+         memset(self->cover + (size_t)(at->y + y) * FB_WIDTH + at->x, 1, at->width);
+      return true;
+   }
+
+   static int recall_newest_first(const void *a, const void *b)
+   {
+      uint64_t x = ((const RecallEntry *)a)->order;
+      uint64_t y = ((const RecallEntry *)b)->order;
+      return x < y ? 1 : x > y ? -1 : 0;
+   }
+
+   /* VRAM is a loaded state's: what the tracker knew of that is there comes
+    * back, put down in the order it was, so a rollback leaves the rects as
+    * they were; the rest is unknown. */
+   static void texture_tracker_vram_loaded(struct TextureTracker *self,
+         const uint16_t *vram)
+   {
+      TextureRecall *recall = &self->recall;
+      TextureRectVec found  = { NULL, 0, 0 };
+      uint64_t rows[FB_HEIGHT];
+      unsigned y;
+      int i;
+
+      if (recall->cover)
+      {
+         memset(recall->cover, 0, (size_t)FB_WIDTH * FB_HEIGHT);
+         qsort(recall->entries, recall->count, sizeof(*recall->entries),
+               recall_newest_first);
+         for (i = 0; i < recall->count; i++)
+            if (recall_shows(recall, &recall->entries[i].rect, vram))
+               TextureRectVec_push(&found, &recall->entries[i].rect);
+         /* (those it no longer remembers, under them) */
+         for (i = self->tracker.textures.count - 1; i >= 0; i--)
+            if (self->tracker.textures.a[i].alive
+                  && recall_shows(recall, &self->tracker.textures.a[i].texture_rect, vram))
+               TextureRectVec_push(&found, &self->tracker.textures.a[i].texture_rect);
+         for (i = found.count - 1; i >= 0; i--)
+            rect_tracker_place(&recall->placed, found.items[i]);
+         found.count = 0;
+         for (i = 0; i < recall->placed.textures.count; i++)
+            if (recall->placed.textures.a[i].alive)
+               TextureRectVec_push(&found, &recall->placed.textures.a[i].texture_rect);
+      }
+
+      for (y = 0; y < FB_HEIGHT; y++)
+         rows[y] = !self->vram_mirror
+               || !memcmp(self->vram_mirror + (size_t)y * FB_WIDTH,
+                     vram + (size_t)y * FB_WIDTH, FB_WIDTH * sizeof(uint16_t))
+               ? self->mirror_rows[y] : ++self->mirror_writes;
+      {
+         bool changed = tracker_put_rects(self, found.items, found.count, false);
+         tracker_put_mirror(self, vram, rows, changed);
+      }
+      TextureRectVec_free_storage(&found);
+      enduring_arr_clear(&recall->placed.textures);
+   }
+
+   /* 0: uploads are the game's. 1: VRAM is being loaded, and the first of
+    * them says all; 2: it has. */
+   static int tt_vram_loading;
 
    static uint32_t texture_tracker_hash_vram(struct TextureTracker *self,
          TTRect rect,
@@ -4610,15 +4842,19 @@ static TTRect fromSRect(SRect rect) {
          const uint16_t *src, uint32_t stride){
       TextureUpload * upload;
       RestorableRect * restore;
-      texture_tracker_clear_palette_cache(self, rect);
 
-      if (rect.width == FB_WIDTH && rect.height == FB_HEIGHT) {
-         /* probably loading a save state, this is the entirety of vram */
-         rect_tracker_clear(&self->tracker, toSRect(rect));
-         fused_pages_mark_dead(&self->fused_pages, rect);
-         texture_tracker_mirror_store(self, rect, src, stride); /* refresh the whole mirror */
+      /* A state load, in full or in the strips it changed (all from VRAM) */
+      if (tt_vram_loading == 2)
+         return;
+      if (     (tt_vram_loading && stride == 0)
+            || (rect.width == FB_WIDTH && rect.height == FB_HEIGHT
+               && (stride == 0 || stride == FB_WIDTH))) {
+         texture_tracker_vram_loaded(self, src);
+         if (tt_vram_loading)
+            tt_vram_loading = 2;
          return;
       }
+      texture_tracker_clear_palette_cache(self, rect);
 
       /* Would this ever happen? */
       if (rect.width == 0 || rect.height == 0) {
@@ -4641,6 +4877,9 @@ static TTRect fromSRect(SRect rect) {
           * textures would be in play simultaneously, so it'd probably be safe
           * to simply ignore the newest upload and clear instead. */
          upload = texture_tracker_find_upload(self, hash);    /* borrowed */
+         preexisting = upload != NULL;
+         if (upload == NULL)
+            upload = recall_find_upload(&self->recall, hash);
          if (upload == NULL) {
             size_t img_n = (size_t)rect.width * (size_t)rect.height;
             uint16_t *img = (uint16_t *)malloc(img_n * sizeof(uint16_t));
@@ -4671,7 +4910,6 @@ static TTRect fromSRect(SRect rect) {
                }
             } }
          } else {
-            preexisting = true;
             texture_upload_acquire(upload); /* take our own ref on the borrowed result */
          }
       }
@@ -4693,9 +4931,12 @@ static TTRect fromSRect(SRect rect) {
          for (_ri = 0; _ri < ownedrects_size(&restore->to_restore); _ri++) {
             TextureRect *t = &restore->to_restore.v.items[_ri];
             rect_tracker_place(&self->tracker, *t); /* TODO: clip to other.rect */
+            recall_note(&self->recall, t);
          }
       } else {
-         rect_tracker_upload(&self->tracker, toSRect(rect), upload);
+         TextureRect whole = make_texture_rect(upload, 0, 0, toSRect(rect));
+         rect_tracker_place(&self->tracker, whole);
+         recall_note(&self->recall, &whole);
       }
       /* Mark only - rebuilds are COALESCED (see texture_tracker_blit). Uploads
        * during streaming text (credits letters, dialogue glyphs) dirtied and
@@ -6196,6 +6437,7 @@ static bool is_power_of_two(int n) {
    static void texture_tracker_clear_all_upload_bindings(struct TextureTracker *self) {
       int _ti;
       int _rri;
+      recall_unbind(&self->recall, true);
       for (_ti = 0; _ti < self->tracker.textures.count; _ti++)
          hd_tex_map_clear(&self->tracker.textures.a[_ti].texture_rect.upload->textures);
       for (_rri = 0; _rri < rrvec_size(&self->restorable_rects); _rri++) {
@@ -6254,6 +6496,11 @@ static bool is_power_of_two(int n) {
        * clearing them per frame frees no VRAM, adds heavy re-attach churn, and breaks
        * handle resolution across a mid-frame queue flush (stale-handle floods). They
        * are released only on eviction/reload/flush. */
+      if (self->recall.unbound != self->frame)
+      {
+         recall_unbind(&self->recall, false);
+         self->recall.unbound = self->frame;
+      }
       rect_tracker_releaseDeadHandles(&self->tracker); /* This is called from reset_queue, so as of now no HdTextureHandle's exist */
 
       /* Poll HD uploads (shared with the pooled Lazy-sync wait). */
@@ -6410,6 +6657,15 @@ static bool is_power_of_two(int n) {
          }
       }
 
+      return NULL;
+   }
+
+   /* One that was in VRAM and may not be any more. */
+   static TextureUpload *recall_find_upload(struct TextureRecall *self, uint32_t hash) {
+      int i;
+      for (i = 0; i < self->count; i++)
+         if (self->entries[i].rect.upload->hash == hash)
+            return self->entries[i].rect.upload;
       return NULL;
    }
 
@@ -6632,6 +6888,7 @@ static bool is_power_of_two(int n) {
       self->journal_prev_valid = false;
       self->cached_page_hashes_count = 0;
       self->cached_page_bounds_count = 0;
+      recall_unbind(&self->recall, true);
       { int _ti; for (_ti = 0; _ti < self->tracker.textures.count; _ti++) {
          EnduringTextureRect *texture = &self->tracker.textures.a[_ti];
          hd_tex_map_clear(&texture->texture_rect.upload->textures);
@@ -6735,21 +6992,14 @@ static bool is_power_of_two(int n) {
       }
    }
 
-   static void rect_tracker_upload(struct RectTracker *self,
-         SRect rect,
-         TextureUpload *upload){
-      TextureRect texture = make_texture_rect(upload, 0, 0, rect);
-      rect_tracker_place(self, texture);
-      self->lookup_grid_dirty = true;
-   }
-
    static SRect moved(SRect rect, int dx, int dy) {
       return make_srect(rect.x + dx, rect.y + dy, rect.width, rect.height);
    }
 
    static void rect_tracker_blit(struct RectTracker *self,
          SRect dst,
-         SRect src){
+         SRect src,
+         struct TextureRecall *recall){
       TextureRectVec to_place = { NULL, 0, 0 };
       int moveX = dst.x - src.x;
       int moveY = dst.y - src.y;
@@ -6770,7 +7020,10 @@ static bool is_power_of_two(int n) {
       {
          int _i;
          for (_i = 0; _i < TextureRectVec_size(&to_place); _i++)
+         {
             rect_tracker_place(self, *TextureRectVec_at(&to_place, _i));
+            recall_note(recall, TextureRectVec_at(&to_place, _i));
+         }
       }
       TextureRectVec_free_storage(&to_place);
       self->lookup_grid_dirty = true;
@@ -7650,17 +7903,17 @@ static int64_t page_bytes(FusionRects *fusion)
       return true;
    }
 
-   void texture_tracker_vram_restore(struct TextureTracker *self,
-         const TextureTrackerVram *vram)
+   /* What is where becomes rects, one per place, as a snapshot or a loaded
+    * state has it. True if that is not what it was. */
+   static bool tracker_put_rects(struct TextureTracker *self,
+         const TextureRect *rects, int count, bool unbind)
    {
       int i, j;
-      unsigned y;
       int next     = 0;
-      int count    = vram ? ownedrects_size(&vram->rects) : 0;
       int before   = self->tracker.textures.count;
       bool changed = false;
 
-      /* The rects of the snapshot that are there stay, the others there go
+      /* Those of rects that are there stay, the others there go
        * and those not there come, and only the pages these are on are made
        * again. Both lists are mostly in one order: each is looked for from
        * where the last was found. */
@@ -7687,7 +7940,7 @@ static int64_t page_bytes(FusionRects *fusion)
          for (j = 0; j < count; j++)
          {
             int at = next + j < count ? next + j : next + j - count;
-            if (!found[at] && texture_rect_eq(&vram->rects.v.items[at], &e->texture_rect))
+            if (!found[at] && texture_rect_eq(&rects[at], &e->texture_rect))
             {
                found[at] = 1;
                next      = at + 1 < count ? at + 1 : 0;
@@ -7702,10 +7955,10 @@ static int64_t page_bytes(FusionRects *fusion)
       }
       for (i = 0; i < count; i++)
       {
-         TextureRect *t = &vram->rects.v.items[i];
+         const TextureRect *t = &rects[i];
          if (found[i])
             continue;
-         if (vram->hd_reloads != self->hd_reloads)
+         if (unbind)
             hd_tex_map_clear(&t->upload->textures);
          enduring_arr_push(&self->tracker.textures, *t, true);
          changed = true;
@@ -7717,31 +7970,27 @@ static int64_t page_bytes(FusionRects *fusion)
        * be made again by the first draw that wants it */
       for (i = 0; i < fused_page_vec_size(&self->fused_pages.pages); i++)
          fused_page_vec_at(&self->fused_pages.pages, i)->rebuilt_frame = (uint64_t)-1;
+      return changed;
+   }
 
-      if (!vram)
-      {
-         rrvec_clear(&self->restorable_rects);
-         self->cached_palette_hashes_count = 0;
-         handle_lru_cache_clear(&self->handle_cache);
-         return;
-      }
-      restorables_assign(&self->restorable_rects, &vram->restorable);
-      if (vram->hd_reloads != self->hd_reloads)
-         for (i = 0; i < rrvec_size(&self->restorable_rects); i++)
-            for (j = 0; j < ownedrects_size(&self->restorable_rects.items[i].to_restore); j++)
-               hd_tex_map_clear(&self->restorable_rects.items[i].to_restore.v.items[j].upload->textures);
-
+   /* And the mirror becomes vram, whose rows were last written as numbers
+    * say; those with the same number are the same. */
+   static void tracker_put_mirror(struct TextureTracker *self,
+         const uint16_t *vram, const uint64_t *numbers, bool changed)
+   {
+      unsigned y;
+      int i;
       for (y = 0; y < FB_HEIGHT; y++)
       {
          TTRect rows;
          unsigned end = y;
-         while (end < FB_HEIGHT && vram->mirror_rows[end] != self->mirror_rows[end])
+         while (end < FB_HEIGHT && numbers[end] != self->mirror_rows[end])
             end++;
          if (end == y)
             continue;
-         memcpy(self->vram_mirror + (size_t)y * FB_WIDTH, vram->mirror + (size_t)y * FB_WIDTH,
+         memcpy(self->vram_mirror + (size_t)y * FB_WIDTH, vram + (size_t)y * FB_WIDTH,
                (size_t)(end - y) * FB_WIDTH * sizeof(uint16_t));
-         memcpy(&self->mirror_rows[y], &vram->mirror_rows[y], (end - y) * sizeof(self->mirror_rows[0]));
+         memcpy(&self->mirror_rows[y], &numbers[y], (end - y) * sizeof(self->mirror_rows[0]));
          rows.x      = 0;
          rows.y      = y;
          rows.width  = FB_WIDTH;
@@ -7760,6 +8009,29 @@ static int64_t page_bytes(FusionRects *fusion)
       }
       if (changed)
          handle_lru_cache_clear(&self->handle_cache);
+   }
+   void texture_tracker_vram_restore(struct TextureTracker *self,
+         const TextureTrackerVram *vram)
+   {
+      int i, j;
+      bool unbind  = vram && vram->hd_reloads != self->hd_reloads;
+      bool changed = tracker_put_rects(self, vram ? vram->rects.v.items : NULL,
+            vram ? ownedrects_size(&vram->rects) : 0, unbind);
+
+      if (!vram)
+      {
+         rrvec_clear(&self->restorable_rects);
+         self->cached_palette_hashes_count = 0;
+         handle_lru_cache_clear(&self->handle_cache);
+         return;
+      }
+      restorables_assign(&self->restorable_rects, &vram->restorable);
+      if (unbind)
+         for (i = 0; i < rrvec_size(&self->restorable_rects); i++)
+            for (j = 0; j < ownedrects_size(&self->restorable_rects.items[i].to_restore); j++)
+               hd_tex_map_clear(&self->restorable_rects.items[i].to_restore.v.items[j].upload->textures);
+
+      tracker_put_mirror(self, vram->mirror, vram->mirror_rows, changed);
    }
    /* End of Save State
     * ======================================== */
@@ -7858,6 +8130,11 @@ void texture_tracker_set_config(TextureTracker *self,
 bool texture_tracker_hd_textures_enabled(bool menu_enabled)
 {
    return tt_replace_latch_enabled(&tt_replace, menu_enabled);
+}
+
+void texture_tracker_vram_loading(bool on)
+{
+   tt_vram_loading = on ? 1 : 0;
 }
 
 void texture_tracker_session_reset(void)

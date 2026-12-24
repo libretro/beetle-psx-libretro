@@ -469,6 +469,13 @@ soft:
    return false;
 }
 
+void rhi_intf_state_vram(bool loading)
+{
+#if defined(TEXTURE_DUMPING_ENABLED)
+   texture_tracker_vram_loading(loading);
+#endif
+}
+
 void rhi_intf_close(void)
 {
 #if defined(RHI_DUMP)

@@ -564,6 +564,10 @@ void texture_tracker_set_texture_dir_mode(int mode);
  * for the textures its workers are in the middle of. */
 void texture_tracker_session_reset(void);
 
+/* Between on and off the uploads are a state's VRAM, in full or the strips
+ * a load changed, all from VRAM itself: none is a texture of the game's. */
+void texture_tracker_vram_loading(bool on);
+
 /* HD Texture Folder mode (0 = content, 1 = system, 2 = save). The render
  * thread sets it every frame from the option; the I/O workers read it to
  * build replacement paths. A worker reads it once per path, and a change
