@@ -24,9 +24,12 @@ second vertex reaches GP0 through a register whose PGXP value is another
 vertex's, so the vertex cache answers for it, and the DMA packet is drawn
 before it is rebuilt, every fourth frame: a frame replayed after a
 rollback draws the packet from before the rebuild.
-usage: gen_motion_exe.py out.exe [pgxp-rollback]"""
+With windows the rectangle is drawn with the drawing area set to a window
+of the buffer, set back after it, as games clip a map or a split screen.
+usage: gen_motion_exe.py out.exe [pgxp-rollback] [windows]"""
 import struct, sys
 ROLL = 'pgxp-rollback' in sys.argv[2:]
+WINDOWS = 'windows' in sys.argv[2:]
 H = 300 if ROLL else 512
 DEPTH = 517 if ROLL else 512
 TRI = ((0, 0), (41, 3), (5, 37)) if ROLL else ((0, 0), (40, 0), (0, 40))
@@ -130,10 +133,14 @@ gp0(0xE5000000)
 emit(addiu(S5, ZERO, 0))                # frame counter
 
 frame = here()
+def draw_area(x0, y0, x1, y1):
+    """of the buffer drawn (S6)"""
+    emit(sll(T1, S6, 10))
+    li32(T2, 0xE3000000 | (y0 << 10) | x0); emit(addu(T3, T1, T2)); wait_bit(26); gp0r(T3)
+    li32(T2, 0xE4000000 | (y1 << 10) | x1); emit(addu(T3, T1, T2)); wait_bit(26); gp0r(T3)
 # the buffer drawn: y = (frame & 1) * 256; the drawing area and offset follow
 emit(andi(S6, S5, 1)); emit(sll(S6, S6, 8))           # S6 = 0 or 256
-emit(sll(T1, S6, 10)); li32(T2, 0xE3000000); emit(or_(T3, T1, T2)); wait_bit(26); gp0r(T3)
-li32(T2, 0xE4000000 | (239 << 10) | 319); emit(or_(T3, T1, T2)); wait_bit(26); gp0r(T3)
+draw_area(0, 0, 319, 239)
 emit(sll(T1, S6, 11)); li32(T2, 0xE5000000); emit(or_(T3, T1, T2)); wait_bit(26); gp0r(T3)
 # display the other buffer
 li32(T2, 0x05040000)
@@ -161,9 +168,11 @@ gp0(0x0040FF40)
 vertex(S2, S3, 224, 148)
 # the rectangle: up and left one pixel a frame, from (280, 200)
 emit(addiu(T4, ZERO, 127)); emit(subu(S4, T4, S3))     # 127 - (frame mod 128)
+if WINDOWS: draw_area(110, 70, 245, 175)
 cmd(0x6000FFFF)                                        # monochrome rect, yellow
 vertex(S4, S4, 100, 60)
 gp0((24 << 16) | 32)
+if WINDOWS: draw_area(0, 0, 319, 239)
 # the GTE triangle: TRX = frame mod 64, each vertex projected by RTPS
 # and sent from the register MFC2 filled (what PGXP follows)
 emit(andi(T0, S5, 63)); emit(ctc2(T0, 5))

@@ -8,15 +8,19 @@
  *
  * The PSX GPU gets screen-space primitives and no camera. Each polygon
  * and sprite drawn is kept, unjittered, under the drawing area it went
- * into, and when that area is displayed it is matched with the primitive
- * of the frame shown before that was drawn under the same state (texture,
- * palette, blending, texture coordinates, flat colour) with the same
- * ordinal among those, else with one of the same family (that state
- * less the texture coordinates and colour: an animated texture, a
- * fade) that nothing else matched; the motion vector pass draws where
- * each of its vertices went. A primitive without a match, or one that
- * went further than anything moves in a frame, stands still. Lines and fills are not
- * kept: they stand still with what is under them.
+ * into. What went into the areas on the display when it is shown, one
+ * for the whole buffer or several windows of it, is a frame, and each
+ * primitive is matched with one of the frame shown before that was drawn
+ * under the same state (texture, palette, blending, texture coordinates,
+ * flat colour): the one in the same place, else of those with an ordinal
+ * near its own among them the nearest to where it came from as what is
+ * drawn around it says, else one of the same family (that state less the
+ * texture coordinates and colour: an animated texture, a fade) that
+ * nothing else matched. The motion vector pass draws where each of its
+ * vertices went, clipped to its drawing area. A primitive without a
+ * match, or one that went further than anything moves in a frame, stands
+ * still. Lines and fills are not kept: they stand still with what is
+ * under them.
  *
  * Plain C89, no Vulkan: the renderer feeds it and draws its geometry. */
 
@@ -53,12 +57,14 @@ typedef struct psx_upscaler_vertex
    float motion_x, motion_y;
 } psx_upscaler_vertex_t;
 
-/* A run of triangles with one translucency (PSX_UPSCALER_TRANSLUCENT) */
+/* A run of triangles with one translucency (PSX_UPSCALER_TRANSLUCENT) and
+ * one drawing area, in render pixels: they are clipped to it */
 typedef struct psx_upscaler_draw
 {
    unsigned first;
    unsigned count;
    unsigned flags;
+   unsigned x, y, width, height;
 } psx_upscaler_draw_t;
 
 /* The motion vector pass of a frame, valid until the next resolve */

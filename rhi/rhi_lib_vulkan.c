@@ -11658,8 +11658,6 @@ static bool renderer_upscaler_pass(Renderer *self, const psx_upscaler_geometry_t
          vp.x = 0.0f; vp.y = 0.0f; vp.width = (float)width; vp.height = (float)height;
          vp.minDepth = 0.0f; vp.maxDepth = 1.0f;
          commandbuffer_set_viewport(cbh_get(&self->cmd), &vp);
-         sc.offset.x = 0; sc.offset.y = 0; sc.extent.width = width; sc.extent.height = height;
-         commandbuffer_set_scissor(cbh_get(&self->cmd), &sc);
          push.inv_resolution[0] = 1.0f / (float)width;
          push.inv_resolution[1] = 1.0f / (float)height;
          push.pad               = 0.0f;
@@ -11672,6 +11670,11 @@ static bool renderer_upscaler_pass(Renderer *self, const psx_upscaler_geometry_t
             /* what is blended over writes no depth: the upscaler takes
              * this frame's colour there over its history */
             commandbuffer_set_depth_test(cbh_get(&self->cmd), true, !translucent);
+            sc.offset.x      = (int32_t)d->x;
+            sc.offset.y      = (int32_t)d->y;
+            sc.extent.width  = d->width;
+            sc.extent.height = d->height;
+            commandbuffer_set_scissor(cbh_get(&self->cmd), &sc);
             push.translucent = translucent ? 1.0f : 0.0f;
             commandbuffer_push_constants(cbh_get(&self->cmd), &push, 0, sizeof(push));
             commandbuffer_draw(cbh_get(&self->cmd), d->count, 1, d->first, 0);

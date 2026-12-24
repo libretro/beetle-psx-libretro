@@ -13,6 +13,13 @@
  *   a frame shown twice;
  * - a primitive whose signature changed (an animated texture) is
  *   matched by its family among what no signature matched;
+ * - all that is drawn on the display has its motion, in the order drawn
+ *   and clipped, however many drawing areas the game drew it through,
+ *   and with one jitter;
+ * - what stands still keeps its match when another like it appears, and
+ *   among many alike each finds its own: tiles going faster than half
+ *   the way between two, polygons past many culled before them;
+ * - a picture shown again that the display moved over goes with it;
  * - the depth is the drawing order, or PGXP's where a primitive has it,
  *   and translucency splits the draws;
  * - the factor follows the request;
@@ -244,6 +251,158 @@ static void test_family(void)
    psx_upscaler_free(u);
 }
 
+/* Whether every vertex of @g from @first on went by (@x, @y) native pixels */
+static int all_went(const psx_upscaler_geometry_t *g, unsigned first,
+      unsigned count, double x, double y)
+{
+   unsigned i;
+   if (g->num_vertices < first + count)
+      return 0;
+   for (i = first; i < first + count; i++)
+      if (     !near(g->vertices[i].motion_x, x * SCALE, 1e-3)
+            || !near(g->vertices[i].motion_y, y * SCALE, 1e-3))
+         return 0;
+   return 1;
+}
+
+/* A game that clips what it draws to windows of its buffer: the scene, a
+ * map in a window over it, then more of the scene */
+static void test_windows(void)
+{
+   psx_upscaler_t *u = psx_upscaler_new();
+   psx_upscaler_geometry_t g;
+   unsigned n;
+
+   psx_upscaler_configure(u, true, 8, false);
+   for (n = 0; n < 3; n++)
+   {
+      unsigned y = (n & 1) * 256;
+      psx_upscaler_set_draw_area(u, 0, y, 319, y + 239);
+      tri(u, 100 + 3 * n, y + 50, 160 + 3 * n, y + 50, 100 + 3 * n, y + 90, 0, sig(1));
+      psx_upscaler_set_draw_area(u, 200, y + 160, 299, y + 219);
+      tri(u, 180, y + 150 + 2 * n, 340, y + 150 + 2 * n, 180, y + 250 + 2 * n, 0, sig(2));
+      psx_upscaler_set_draw_area(u, 0, y, 319, y + 239);
+      tri(u, 10 + n, y + 10, 50 + n, y + 10, 10 + n, y + 50, 0, sig(3));
+      psx_upscaler_resolve(u, 0, y, 320, 240, SCALE, &g);
+      CHECK(g.num_vertices == 9 && g.num_draws == 3, "every drawing area on the display is in its frame");
+      if (g.num_vertices != 9 || g.num_draws != 3)
+         break;
+      CHECK(near(g.vertices[0].x, (100 + 3 * n) * SCALE + g.jitter_x, 1e-3)
+            && near(g.vertices[3].x, 180 * SCALE + g.jitter_x, 1e-3)
+            && g.vertices[0].z > g.vertices[3].z && g.vertices[3].z > g.vertices[6].z,
+            "in the order drawn");
+      CHECK(g.draws[1].x == 200 * SCALE && g.draws[1].y == 160 * SCALE
+            && g.draws[1].width == 100 * SCALE && g.draws[1].height == 60 * SCALE
+            && g.draws[0].x == 0 && g.draws[0].width == 320 * SCALE,
+            "clipped to its drawing area");
+      CHECK(!n || (all_went(&g, 0, 3, 3, 0) && all_went(&g, 3, 3, 0, 2) && all_went(&g, 6, 3, 1, 0)),
+            "what each area has moved by its own motion");
+   }
+   psx_upscaler_free(u);
+}
+
+/* Two halves of a split screen, the second begun once the frame before
+ * has been shown: one frame, one jitter */
+static void test_split_jitter(void)
+{
+   psx_upscaler_t *u = psx_upscaler_new();
+   psx_upscaler_geometry_t g;
+   float ax, ay, bx, by;
+
+   psx_upscaler_configure(u, true, 8, false);
+   psx_upscaler_set_draw_area(u, 0, 0, 319, 239);
+   tri(u, 10, 10, 50, 10, 10, 50, 0, sig(1));
+   psx_upscaler_resolve(u, 0, 0, 320, 240, SCALE, &g);
+   tri(u, 10, 10, 50, 10, 10, 50, 0, sig(1));
+   psx_upscaler_set_draw_area(u, 0, 256, 319, 375);
+   tri(u, 10, 266, 50, 266, 10, 300, 0, sig(1));
+   psx_upscaler_jitter(u, &ax, &ay);
+   psx_upscaler_resolve(u, 0, 0, 320, 240, SCALE, &g);
+   psx_upscaler_set_draw_area(u, 0, 376, 319, 495);
+   psx_upscaler_jitter(u, &bx, &by);
+   tri(u, 10, 386, 50, 386, 10, 420, 0, sig(2));
+   CHECK(ax == bx && ay == by, "both halves are drawn with one jitter");
+   psx_upscaler_resolve(u, 0, 256, 320, 240, SCALE, &g);
+   CHECK(g.num_vertices == 6 && g.jitter_x == ax && g.jitter_y == ay, "and handed over with it");
+   psx_upscaler_free(u);
+}
+
+static void test_alike(void)
+{
+   psx_upscaler_t *u = psx_upscaler_new();
+   psx_upscaler_geometry_t g;
+   unsigned i, n;
+
+   /* one more like what stands still, drawn before it */
+   psx_upscaler_configure(u, true, 8, false);
+   psx_upscaler_set_draw_area(u, 0, 0, 319, 239);
+   sprite(u, 100, 100, 16, 16, sig(1));
+   psx_upscaler_resolve(u, 0, 0, 320, 240, SCALE, &g);
+   sprite(u, 90, 100, 16, 16, sig(1));
+   sprite(u, 100, 100, 16, 16, sig(1));
+   psx_upscaler_resolve(u, 0, 0, 320, 240, SCALE, &g);
+   CHECK(all_went(&g, 0, 12, 0, 0), "a new one does not take the match of one standing still");
+
+   /* a row of tiles 16 apart that goes left by 10 with what is beside it,
+    * a tile leaving on the left and one entering on the right */
+   psx_upscaler_configure(u, true, 8, true);
+   for (n = 0; n < 4; n++)
+   {
+      int at = 160 - 10 * (int)n;
+      sprite(u, at, 40, 24, 24, sig(5));
+      for (i = 0; i < 8; i++)
+         sprite(u, ((at + 160) % 16) + 16.0 * i, 200, 16, 16, sig(6));
+      psx_upscaler_resolve(u, 0, 0, 320, 240, SCALE, &g);
+      /* (the last one may be new) */
+      CHECK(!n || all_went(&g, 0, 6 + 6 * 7, -10, 0), "tiles in a row each find their own");
+   }
+
+   /* the same row on its own, once it got up to speed */
+   psx_upscaler_configure(u, true, 8, true);
+   for (n = 0; n < 12; n++)
+   {
+      int gone = n < 8 ? (int)(n * (n + 1) / 2) : 36 + 8 * ((int)n - 8) + 2 * ((int)n - 8);
+      int step = n < 8 ? (int)n : n == 8 ? 8 : 10;
+      for (i = 0; i < 8; i++)
+         sprite(u, 15 - ((gone + 15) % 16) + 16.0 * i, 200, 16, 16, sig(6));
+      psx_upscaler_resolve(u, 0, 0, 320, 240, SCALE, &g);
+      CHECK(!n || all_went(&g, 0, 6 * 7, -step, 0), "tiles are followed as they speed up");
+   }
+
+   /* forty polygons drawn alike, a third of them culled the frame after */
+   psx_upscaler_configure(u, true, 8, true);
+   for (n = 0; n < 2; n++)
+   {
+      for (i = 0; i < 40; i++)
+         if (!n || i % 3)
+            tri(u, 6.0 * i + n, 20, 6.0 * i + 12 + n, 20, 6.0 * i + n, 30, 0, sig(7));
+      psx_upscaler_resolve(u, 0, 0, 320, 240, SCALE, &g);
+   }
+   CHECK(all_went(&g, 0, g.num_vertices, 1, 0), "polygons are found past many culled before them");
+   psx_upscaler_free(u);
+}
+
+/* The display moves over what was drawn once */
+static void test_pan(void)
+{
+   psx_upscaler_t *u = psx_upscaler_new();
+   psx_upscaler_geometry_t g;
+
+   psx_upscaler_configure(u, true, 8, false);
+   psx_upscaler_set_draw_area(u, 0, 0, 639, 239);
+   tri(u, 100, 50, 160, 50, 100, 90, 0, sig(1));
+   psx_upscaler_resolve(u, 0, 0, 320, 240, SCALE, &g);
+   psx_upscaler_resolve(u, 4, 0, 320, 240, SCALE, &g);
+   CHECK(all_went(&g, 0, 3, -4, 0) && near(g.vertices[0].x, 96 * SCALE + g.jitter_x, 1e-3),
+         "what the display moves over goes the other way");
+   psx_upscaler_resolve(u, 4, 0, 320, 240, SCALE, &g);
+   CHECK(all_went(&g, 0, 3, 0, 0), "and stands still when that does");
+   tri(u, 101, 50, 161, 50, 101, 90, 0, sig(1));
+   psx_upscaler_resolve(u, 4, 0, 320, 240, SCALE, &g);
+   CHECK(all_went(&g, 0, 3, 1, 0), "and is found by the next frame");
+   psx_upscaler_free(u);
+}
+
 static void test_reset(void)
 {
    psx_upscaler_t *u = psx_upscaler_new();
@@ -308,6 +467,10 @@ int main(void)
    test_motion();
    test_ordinals_depth_and_draws();
    test_family();
+   test_windows();
+   test_split_jitter();
+   test_alike();
+   test_pan();
    test_reset();
    test_factor();
    if (s_failures)
