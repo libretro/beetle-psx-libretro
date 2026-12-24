@@ -82,8 +82,11 @@ a fix or a feature lands in every one of them at once.
   `tools/rhi_seam/device_api.txt` lists what one must define;
   `sh tools/rhi_seam/api.sh` compiles the file the way another backend
   includes it (`RHI_DEVICE_LAYER_EXTERNAL`) and fails when the list moved.
-  There are three: Vulkan's in that file, `rhi/rhi_lib_d3d12.c` and
-  `rhi/rhi_lib_d3d11.c`.
+  There are four: Vulkan's in that file, `rhi/rhi_lib_d3d12.c`,
+  `rhi/rhi_lib_d3d11.c` and, for the Nintendo Switch,
+  `rhi/rhi_lib_deko3d.c` (`rhi/DEKO3D_BACKEND.md`), which is built in the
+  place of Vulkan's and has its entry points' names. `api.sh` checks that
+  one by its text; `DEKO3D_INCLUDE=<dir of deko3d.h>` has it compiled.
 - **The glue is shared too.** The libretro glue at the end of that file
   (options, geometry, frames) is compiled again by `rhi/rhi_lib_d3d12.c`
   and `rhi/rhi_lib_d3d11.c`
@@ -98,7 +101,9 @@ a fix or a feature lands in every one of them at once.
   the Windows core and compares its D3D12 and D3D11 frames with the Vulkan
   renderer's under wine; a new option or path the renderer gains gets a
   lane there. Wine on lavapipe is not Windows: nothing about D3D12 or D3D11 is
-  called working until it has run on Windows hardware.
+  called working until it has run on Windows hardware. `sh
+  tools/dkhost/core.sh` does the same for deko3d on a model of it, and
+  nothing about that is called working until it has run on a Switch.
 
 ## D3D shaders: no HLSL
 
@@ -112,7 +117,9 @@ no HLSL in this tree and no shader compiler in the core.
   D3D12 (Mesa's `spirv2dxil`, a build tool only), packed into
   `rhi/shaders_d3d/prebuilt/`. Rebuild them whenever a Vulkan shader, or
   a program's vertex/fragment pairing in the renderer, changes;
-  `sh tools/spirv_d3d/check.sh` fails on a stale pack.
+  `sh tools/spirv_d3d/check.sh` fails on a stale pack. The deko3d ones
+  come from it too: `sh rhi/shaders_deko3d/rebuild_shaders_deko3d.sh`,
+  `sh tools/spirv_deko3d/check.sh`.
 - **One register table.** A module's DXBC and DXIL bind by the same
   table (`rhi_d3d_shader_infos`): a storage image is a UAV in both, also
   one declared `readonly` (Mesa would make that a texture; its patch

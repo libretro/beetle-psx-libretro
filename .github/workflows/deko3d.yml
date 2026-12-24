@@ -1,0 +1,62 @@
+name: deko3d renderer
+
+# The Nintendo Switch renderer (rhi/DEKO3D_BACKEND.md). Its shaders have to
+# be the Vulkan renderer's; its device layer has to have all of the device
+# API, draw what the Vulkan renderer draws on a model of deko3d, and pass
+# the checks of deko3d's own debug library.
+
+on:
+  push:
+    paths:
+      - 'rhi/rhi_lib_deko3d.c'
+      - 'rhi/rhi_deko3d_shaders.h'
+      - 'rhi/rhi_lib_vulkan.c'
+      - 'rhi/shaders_deko3d/**'
+      - 'rhi/shaders_vulkan/**'
+      - 'tools/dkhost/**'
+      - 'tools/spirv_deko3d/**'
+      - 'tools/spirv_d3d/spv_lower.c'
+      - 'tools/spirv_d3d/spv_io.h'
+      - '.github/workflows/deko3d.yml'
+  pull_request:
+    paths:
+      - 'rhi/rhi_lib_deko3d.c'
+      - 'rhi/rhi_deko3d_shaders.h'
+      - 'rhi/rhi_lib_vulkan.c'
+      - 'rhi/shaders_deko3d/**'
+      - 'rhi/shaders_vulkan/**'
+      - 'tools/dkhost/**'
+      - 'tools/spirv_deko3d/**'
+      - 'tools/spirv_d3d/spv_lower.c'
+      - 'tools/spirv_d3d/spv_io.h'
+      - '.github/workflows/deko3d.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deko3d:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq spirv-tools spirv-cross zstd meson ninja-build \
+            bison flex python3-mako python3-setuptools libegl-dev libgl-dev \
+            mesa-vulkan-drivers libvulkan1 libvulkan-dev vulkan-validationlayers
+      - name: uam (cached)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/beetle-psx-uam
+          key: uam-${{ hashFiles('tools/spirv_deko3d/build_uam.sh') }}
+      - name: The prebuilt shaders are current
+        run: sh tools/spirv_deko3d/check.sh
+      - name: The core on Vulkan
+        run: make -s HAVE_HW=1 -j"$(nproc)"
+      - name: The deko3d renderer draws what the Vulkan renderer draws
+        run: DKHOST_BUILD="$RUNNER_TEMP/dkhost" sh tools/dkhost/core.sh
+      - name: deko3d's own library takes every call
+        run: DKHOST_BUILD="$RUNNER_TEMP/dkhost" sh tools/dkhost/nullgpu.sh
