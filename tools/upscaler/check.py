@@ -9,7 +9,8 @@ Every frame must come with inputs of the colour image's size (motion vectors
 RG16F, depth R32F, the transparency mask R8), its jitter must follow the
 Halton (2, 3) sequence, and the motion vectors must take each pixel that
 changed from the frame before to where that frame had its color (to the
-pixel), where standing still would not. --scene adds what
+pixel), where standing still would not: they go from where a pixel is to where
+it was. --scene adds what
 gen_motion_exe.py's scene says: the mask marks its translucent quad and
 nothing else, and what is drawn is nearer than the background. --texels
 checks the triangle's motion where it shows through the sprite's
@@ -176,8 +177,8 @@ def main():
                 continue
             q = {}
             for name, use in (("motion", 1), ("still", 0)):
-                q[name] = (int(round(x - jn[0] - use * mv[2 * i] + jp[0])),
-                           int(round(y - jn[1] - use * mv[2 * i + 1] + jp[1])))
+                q[name] = (int(round(x - jn[0] + use * mv[2 * i] + jp[0])),
+                           int(round(y - jn[1] + use * mv[2 * i + 1] + jp[1])))
             if not all(0 <= qx < w and 0 <= qy < h for qx, qy in q.values()):
                 continue
             # a pixel out from under something blended over it had
@@ -230,7 +231,7 @@ def main():
                         # (by hue: the scanout may be HDR)
                         if abs(r - g) < 24 and g > b + 32:
                             through += 1
-                            wrong += m != (2.0 * s, 0.0)
+                            wrong += m != (-2.0 * s, 0.0)
                         elif r > g + 32 and g > b:
                             opaque += 1
                             wrong += m != (0.0, 0.0)
@@ -239,9 +240,9 @@ def main():
                 if wrong > (through + opaque) // 50:
                     failures.append("frame %d: %d of the pixels behind and on the sprite (%d, %d) have not their motion"
                                     % (n, wrong, through, opaque))
-                # the GTE triangle: view z comes nearer by 4, so a pixel
-                # (dx, dy) from the screen offset goes outwards by
-                # 4 / (z + 4) of that, z from its depth
+                # the GTE triangle: view z comes nearer by 2, so a pixel
+                # (dx, dy) from the screen offset was further in by
+                # 2 / (z + 2) of that, z from its depth
                 off = []
                 near = 0
                 for y in range(101 * s, 160 * s):
@@ -257,9 +258,9 @@ def main():
                             continue
                         z = 512.0 * d / (1.0 - d)
                         dx, dy = x + 0.5 - 10 * s - jn[0], y + 0.5 - 100 * s - jn[1]
-                        want = (dx * 4.0 / (z + 4.0), dy * 4.0 / (z + 4.0))
+                        want = (-dx * 2.0 / (z + 2.0), -dy * 2.0 / (z + 2.0))
                         near += 1
-                        if abs(mv[2 * i] - want[0]) > 0.02 or abs(mv[2 * i + 1] - want[1]) > 0.02:
+                        if abs(mv[2 * i] - want[0]) > 0.01 or abs(mv[2 * i + 1] - want[1]) > 0.01:
                             off.append((x, y, mv[2 * i], mv[2 * i + 1], want))
                 if near < 1000 or len(off) > near // 50:
                     failures.append("frame %d: %d of the near triangle's %d pixels have not their depth's motion (%s)"

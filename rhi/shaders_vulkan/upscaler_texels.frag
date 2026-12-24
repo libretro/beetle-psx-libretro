@@ -24,7 +24,9 @@ uint vram(uvec2 at)
 
 void main()
 {
-   highp vec2 motion = vCurrent.xy / vCurrent.z - vBefore.xy / vBefore.z;
+   /* From where it is to where it was, as DLSS, FSR and XeSS take it and
+    * the frontend passes it on */
+   highp vec2 motion = vBefore.xy / vBefore.z - vCurrent.xy / vCurrent.z;
    uint page         = vTexture.x;
    uint depth        = (page >> 19u) & 3u; /* 0 untextured, 1: 4 bpp, 2: 8, 3: 15 */
    float translucent = registers.translucent;

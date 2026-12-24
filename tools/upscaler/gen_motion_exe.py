@@ -28,7 +28,7 @@ With windows the rectangle is drawn with the drawing area set to a window
 of the buffer, set back after it, as games clip a map or a split screen.
 With texels a 4 bpp sprite with see-through squares stands still where the
 flat triangle goes by, and the GTE triangle has vertices of three depths
-and comes nearer by 4 a frame instead (the one written to the port is not
+and comes nearer by 2 a frame instead (the one written to the port is not
 drawn).
 usage: gen_motion_exe.py out.exe [pgxp-rollback] [windows] [texels]"""
 import struct, sys
@@ -197,9 +197,9 @@ gp0((24 << 16) | 32)
 if WINDOWS: draw_area(0, 0, 319, 239)
 # the GTE triangle: TRX = frame mod 64, each vertex projected by RTPS
 # and sent from the register MFC2 filled (what PGXP follows)
-emit(andi(T0, S5, 63))
+emit(andi(T0, S5, 127 if TEXELS else 63))
 if TEXELS:
-    emit(sll(T0, T0, 2)); emit(subu(T0, ZERO, T0)); emit(ctc2(T0, 7))
+    emit(sll(T0, T0, 1)); emit(subu(T0, ZERO, T0)); emit(ctc2(T0, 7))
 else:
     emit(ctc2(T0, 5))
 if ROLL:

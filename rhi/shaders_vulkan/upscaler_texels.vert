@@ -2,7 +2,8 @@
 /* The temporal upscaler's motion vector pass (rhi_upscaler.c): a
  * primitive's triangles where it was drawn, in render pixels, each vertex
  * with the order it was drawn in (tested), its depth for the upscaler, how
- * far it moved from the frame before, and its texture, whose see-through
+ * far it moved from the frame before (the fragment shader hands over the
+ * way back), and its texture, whose see-through
  * texels are not drawn. (upscaler_motion.vert/.frag, which do not look at
  * the texture, are what the prebuilt shader packs have.) */
 layout(location = 0) in highp vec4 Position; /* x, y, order, depth */
