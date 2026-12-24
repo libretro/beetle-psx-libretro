@@ -4544,6 +4544,47 @@ static void gl_draw_rect(gl_renderer *renderer, GLint rect,
  * pixels during color conversion or scanning the upload on the CPU. */
 /* The colour from the bound native texture and the mask bit into the
  * stencil; without color, the stencil alone. */
+/* An upload under GP0(E6h): pixels whose mask bit is set are kept with
+ * @mask_test, and every pixel written gets it with @set_mask. The stencil
+ * mirrors the bit before (gl_mask_test_begin) and after. */
+static void gl_renderer_upload_masked(gl_renderer *renderer,
+      unsigned x0, unsigned y0, unsigned x1, unsigned y1,
+      bool mask_test, bool set_mask)
+{
+   const GLint    *loc   = renderer->image_load_loc;
+   const GLenum    func  = mask_test ? GL_EQUAL : GL_ALWAYS;
+   const GLboolean depth = glIsEnabled(GL_DEPTH_TEST);
+
+   glDisable(GL_DEPTH_TEST);
+   glEnable(GL_STENCIL_TEST);
+   glStencilMask(1);
+   if (set_mask)
+   {
+      /* (what is let through is 0 with the test, and may be 1 without) */
+      glStencilOp(GL_KEEP, GL_KEEP, mask_test ? GL_INVERT : GL_REPLACE);
+      glStencilFunc(func, mask_test ? 0 : 1, 1);
+      glUniform1ui(loc[GL_LOAD_LOC_MASK_PASS], 2);
+      gl_draw_rect(renderer, loc[GL_LOAD_LOC_RECT], x0, y0, x1, y1);
+   }
+   else
+   {
+      /* (only with the test: colour, then the bit of what was written) */
+      glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+      glStencilFunc(func, 0, 1);
+      glUniform1ui(loc[GL_LOAD_LOC_MASK_PASS], 0);
+      gl_draw_rect(renderer, loc[GL_LOAD_LOC_RECT], x0, y0, x1, y1);
+      glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+      glStencilOp(GL_KEEP, GL_KEEP, GL_INVERT);
+      glUniform1ui(loc[GL_LOAD_LOC_MASK_PASS], 1);
+      gl_draw_rect(renderer, loc[GL_LOAD_LOC_RECT], x0, y0, x1, y1);
+      glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+   }
+   glUniform1ui(loc[GL_LOAD_LOC_MASK_PASS], 0);
+   glDisable(GL_STENCIL_TEST);
+   if (depth)
+      glEnable(GL_DEPTH_TEST);
+}
+
 static void gl_renderer_upload_color_and_stencil(gl_renderer *renderer,
       unsigned x0, unsigned y0, unsigned x1, unsigned y1, bool color)
 {
@@ -9867,6 +9908,10 @@ void rhi_gl_load_image(
    if (!gl_draw_buffer_is_empty(renderer->command_buffer))
       gl_renderer_draw(renderer);
 
+   /* (before fb_texture gets the upload: it is seeded from there) */
+   if (mask_test)
+      gl_mask_test_begin(renderer);
+
    gl_palette_cache_preserve(renderer, x, y, w, h);
 
    gl_texture_set_sub_image_window(
@@ -9912,7 +9957,11 @@ void rhi_gl_load_image(
    /* Bind the output framebuffer */
    gl_framebuffer_bind(renderer->fb_out_fbo, &renderer->fb_out);
 
-   gl_renderer_upload_color_and_stencil(renderer, x_start, y_start, x_end, y_end, true);
+   if (mask_test || set_mask)
+      gl_renderer_upload_masked(renderer, x_start, y_start, x_end, y_end,
+            mask_test, set_mask);
+   else
+      gl_renderer_upload_color_and_stencil(renderer, x_start, y_start, x_end, y_end, true);
 
    if (scissor_was_enabled)
       glEnable(GL_SCISSOR_TEST);
@@ -9920,6 +9969,17 @@ void rhi_gl_load_image(
    /* The CPU upload is applied to both fb_texture and fb_out. */
    gl_vram_sync_clean_rect(renderer, x, y, w, h);
    gl_vram_sync_update_gpu_written_rect(renderer, x, y, w, h, false);
+#ifdef GL_READ_FRAMEBUFFER
+   /* (one under the mask bits is in fb_texture as it was sent, and in
+    * fb_out as it came out: what is sampled is made again from there) */
+   if (mask_test || set_mask)
+   {
+      (void)gl_mirror_fb_out_to_fb_texture(renderer, x, y, w, h, false);
+      if (gl_caps.fp_glBlitFramebuffer && has_software_fb)
+         gl_vram_sync_mark_rect(renderer, x, y, w, h);
+      gl_vram_sync_update_gpu_written_rect(renderer, x, y, w, h, true);
+   }
+#endif
 
 #ifdef DEBUG
    get_error("rhi_gl_load_image");

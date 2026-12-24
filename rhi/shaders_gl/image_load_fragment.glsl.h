@@ -7,7 +7,8 @@ static const char *image_load_fragment = GLSL_FRAGMENT(
       // 4: RGB5 upload to full-range 32-bpp bytes.
       uniform uint color_conversion;
       // Uploads rebuild the derived stencil from the authoritative mask bit.
-      // 0: color copy, 1: protected pixels for the stencil-only pass.
+      // 0: color copy, 1: protected pixels for the stencil-only pass,
+      // 2: color copy with the mask bit set on every pixel.
       uniform uint mask_pass;
       in vec2 frag_fb_coord;
       out vec4 frag_color;
@@ -22,6 +23,8 @@ static const char *image_load_fragment = GLSL_FRAGMENT(
       frag_color = vram_get_pixel(int(frag_fb_coord.x), int(frag_fb_coord.y));
       if (mask_pass != 0u && frag_color.a <= 0.5)
          discard;
+      if (mask_pass == 2u)
+         frag_color.a = 1.0;
       if (color_conversion == 1u)
          frag_color.rgb = floor(frag_color.rgb * 31.0 + vec3(0.5)) * (8.0 / 255.0);
       if (color_conversion == 4u) {
