@@ -1051,8 +1051,13 @@ struct gl_primitive_batch {
    gl_semi_transparency_mode transparency_mode;
    /* GL_TRIANGLES or GL_LINES */
    GLenum draw_mode;
-   /* First index */
+   /* First index, of the flush's (gl_renderer_upload_indices) */
    unsigned first;
+   /* The stretches of renderer->vertex_indices they are, first and last,
+    * + 1: primitives are added to a batch after others were begun */
+   unsigned first_stretch, last_stretch;
+   /* What of VRAM the primitives are all in: x0, y0, x1, y1 */
+   GLint area[4];
    /* Count of indices */
    unsigned count;
    /* Destination snapshot rect of a color-blend batch, in upscaled pixels. */
@@ -1063,7 +1068,7 @@ struct gl_primitive_batch {
    HdTextureHandle hd;
    bool opaque;
    /* Drives the stencil write value for this batch.  Note that
-    * vertex_add_blended_pass() forces this true for the second pass of a
+    * gl_renderer_add_primitive() forces this true for the second pass of a
     * textured semi-transparent primitive, so it is NOT a faithful copy of
     * the PS1's MaskSetOR - use `force_mask` for that. */
    bool set_mask;
@@ -1075,9 +1080,16 @@ struct gl_primitive_batch {
    bool color_blend;
    /* Start a new depth group without submitting the shared vertex buffer. */
    bool clear_depth;
+   /* Its depth is PGXP's and not the order of its primitives. */
+   bool pgxp_depth;
 };
 typedef struct gl_primitive_batch gl_primitive_batch;
 
+/* Indices after each other that are of one batch, and the next ones, + 1 */
+struct gl_index_stretch
+{
+   GLushort first, count, next;
+};
 
 /* Replaces std::vector<gl_primitive_batch>.  Heap-backed dynamic array
  * with explicit init/free; capacity grows by doubling.  Used for
@@ -1274,21 +1286,17 @@ struct gl_renderer {
    GLuint quad_vbo;
 
    GLushort vertex_indices[INDEX_BUFFER_LEN];
+   /* (one for each pass of a primitive, of two vertices or more) */
+   struct gl_index_stretch index_stretches[VERTEX_BUFFER_LEN];
+   unsigned index_stretch_count;
    /* GPU buffer for vertex_indices (required for core profile), a ring
     * of INDEX_RING_LEN: index_base is where this flush's indices start,
     * index_ring_pos where the next flush's go. */
    GLuint index_buffer;
    unsigned index_base;
    unsigned index_ring_pos;
-   /* Primitive type for the vertices in the command buffers
-    * (TRIANGLES or LINES) */
-   GLenum command_draw_mode;
    unsigned vertex_index_pos;
    gl_primitive_batch_vec batches;
-   /* Whether we're currently pushing opaque primitives or not */
-   bool opaque;
-   /* Current semi-transparency mode */
-   gl_semi_transparency_mode semi_transparency_mode;
    /* gl_texture used to store the VRAM for texture mapping */
    gl_draw_config config;
    /* gl_framebuffer used as a shader input for texturing draw commands */
@@ -1375,10 +1383,6 @@ struct gl_renderer {
    uint8_t tex_y_mask;
    uint8_t tex_y_or;
 
-   bool set_mask;
-   bool force_mask;
-   bool mask_test;
-
    uint8_t filter_type;
 
    /* When true we display the entire VRAM buffer instead of just
@@ -1407,8 +1411,6 @@ struct gl_renderer {
    /* ---- Shared HD texture replacement/tracking (rhi_tt.c) ---- */
    TextureTracker *tracker;
    bool texture_tracking_enabled;
-   /* HD handle of the batch currently being built (splits on change) */
-   HdTextureHandle hd_handle;
    /* Scratch FBOs for fused-page compositing blits */
    GLuint tt_read_fbo;
    GLuint tt_draw_fbo;
@@ -4022,17 +4024,22 @@ static void gl_renderer_ceiling_batch(gl_renderer *renderer,
    glBlendEquationSeparate(blend_func, GL_FUNC_ADD);
 }
 
+/* The indices of every batch, each one's together, past the previous
+ * flush's. */
 static void gl_renderer_upload_indices(gl_renderer *renderer)
 {
-   const unsigned n     = renderer->vertex_index_pos;
-   const size_t   bytes = (size_t)n * sizeof(GLushort);
-   void          *dst;
+   unsigned  n = 0, at;
+   size_t    bi;
+   GLushort *dst;
 #ifdef HAVE_OPENGLES3
    const GLbitfield flags = GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT;
 #else
    const GLbitfield flags = GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT
          | GL_MAP_UNSYNCHRONIZED_BIT;
 #endif
+
+   for (bi = 0; bi < renderer->batches.count; bi++)
+      n += renderer->batches.items[bi].count;
 
    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, renderer->index_buffer);
    if (renderer->index_ring_pos + n > INDEX_RING_LEN)
@@ -4045,17 +4052,28 @@ static void gl_renderer_upload_indices(gl_renderer *renderer)
    renderer->index_base = renderer->index_ring_pos;
    if (!n)
       return;
-   dst = glMapBufferRange(GL_ELEMENT_ARRAY_BUFFER,
-         (GLintptr)renderer->index_base * sizeof(GLushort), (GLsizeiptr)bytes, flags);
-   if (dst)
+   dst = (GLushort *)glMapBufferRange(GL_ELEMENT_ARRAY_BUFFER,
+         (GLintptr)renderer->index_base * sizeof(GLushort),
+         (GLsizeiptr)(n * sizeof(GLushort)), flags);
+   for (bi = 0, n = 0; bi < renderer->batches.count; bi++)
    {
-      memcpy(dst, renderer->vertex_indices, bytes);
-      glUnmapBuffer(GL_ELEMENT_ARRAY_BUFFER);
+      struct gl_primitive_batch *batch = &renderer->batches.items[bi];
+      batch->first = n;
+      for (at = batch->first_stretch; at; at = renderer->index_stretches[at - 1].next)
+      {
+         const struct gl_index_stretch *stretch = &renderer->index_stretches[at - 1];
+         const GLushort *src = &renderer->vertex_indices[stretch->first];
+         if (dst)
+            memcpy(dst + n, src, stretch->count * sizeof(GLushort));
+         else
+            glBufferSubData(GL_ELEMENT_ARRAY_BUFFER,
+                  (GLintptr)(renderer->index_base + n) * sizeof(GLushort),
+                  (GLsizeiptr)(stretch->count * sizeof(GLushort)), src);
+         n += stretch->count;
+      }
    }
-   else
-      glBufferSubData(GL_ELEMENT_ARRAY_BUFFER,
-            (GLintptr)renderer->index_base * sizeof(GLushort), (GLsizeiptr)bytes,
-            renderer->vertex_indices);
+   if (dst)
+      glUnmapBuffer(GL_ELEMENT_ARRAY_BUFFER);
    renderer->index_ring_pos += n;
 }
 
@@ -4100,6 +4118,7 @@ static void gl_renderer_draw(gl_renderer *renderer)
       renderer->pgxp_depth_boundary        = false;
       gl_primitive_batch_vec_clear(&renderer->batches);
       renderer->vertex_index_pos          = 0;
+      renderer->index_stretch_count = 0;
       gl_draw_buffer_map_no_bind(renderer->command_buffer);
       return;
    }
@@ -4137,12 +4156,6 @@ static void gl_renderer_draw(gl_renderer *renderer)
    glBindVertexArray(renderer->command_buffer->vao);
 
    renderer->command_buffer->map = NULL;
-
-   if (renderer->batches.count > 0)
-   {
-      struct gl_primitive_batch *last = &renderer->batches.items[renderer->batches.count - 1];
-      last->count = renderer->vertex_index_pos - last->first;
-   }
 
    /* Upload index data to EBO (required for core profile - client-side
     * index pointers are not allowed) past the previous flush's indices,
@@ -4417,11 +4430,8 @@ static void gl_renderer_draw(gl_renderer *renderer)
    renderer->pgxp_depth.maximum = 0.f;
    renderer->pgxp_depth_boundary = false;
    gl_primitive_batch_vec_clear(&renderer->batches);
-   renderer->opaque = false;
    renderer->vertex_index_pos = 0;
-   renderer->mask_test = false;
-   renderer->set_mask = false;
-   renderer->force_mask = false;
+   renderer->index_stretch_count = 0;
 
    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
 }
@@ -5132,6 +5142,7 @@ static bool gl_renderer_new(gl_renderer *renderer, gl_draw_config config)
 
    renderer->filter_type = filter;
    renderer->vertex_index_pos = 0;
+   renderer->index_stretch_count = 0;
 
    /* Create index buffer object for core profile compatibility */
    glGenBuffers(1, &renderer->index_buffer);
@@ -5142,8 +5153,6 @@ static bool gl_renderer_new(gl_renderer *renderer, gl_draw_config config)
    renderer->index_base     = 0;
    renderer->index_ring_pos = 0;
    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
-   renderer->command_draw_mode = GL_TRIANGLES;
-   renderer->semi_transparency_mode =  SEMI_TRANSPARENCY_MODE_AVERAGE;
    /* output_buffer and image_load_program were assigned to
     * renderer above inside the gl_draw_buffer_build block. */
    renderer->config = config;
@@ -5170,9 +5179,6 @@ static bool gl_renderer_new(gl_renderer *renderer, gl_draw_config config)
    renderer->tex_y_or = 0;
    renderer->display_vram = display_vram;
    renderer->scaled_uv_offset = scaled_uv_offset;
-   renderer->set_mask  = false;
-   renderer->force_mask = false;
-   renderer->mask_test = false;
 
    /* Shared HD texture replacement/tracking: create the tracker over the
     * GL backend before the initial full-VRAM upload below so the upload
@@ -5196,7 +5202,6 @@ static bool gl_renderer_new(gl_renderer *renderer, gl_draw_config config)
       renderer->tracker = texture_tracker_new(&vt, NULL);
    }
    renderer->texture_tracking_enabled = false;
-   renderer->hd_handle = hd_handle_make_none();
 
    {
       const uint16_t *vram = gl_context_vram ? gl_context_vram : GPU_get_vram();
@@ -7218,7 +7223,8 @@ static void vertex_preprocessing(
       gl_semi_transparency_mode stm,
       bool mask_test,
       bool set_mask,
-      HdTextureHandle hd)
+      HdTextureHandle hd,
+      struct gl_primitive_batch *batch)
 {
    bool is_semi_transparent;
    bool is_textured;
@@ -7318,83 +7324,132 @@ static void vertex_preprocessing(
       }
    }
 
-   if (renderer->batches.count == 0
-       || clear_depth
-       || color_blend
-       || mode != renderer->command_draw_mode
-       || is_opaque != renderer->opaque
-       || (is_semi_transparent &&
-           stm != renderer->semi_transparency_mode)
-       || renderer->set_mask != set_mask
-       || renderer->force_mask != set_mask
-       || renderer->mask_test != mask_test
-       || hd_handle_ne(&hd, &renderer->hd_handle))
+   /* What the passes of this primitive are drawn with
+    * (gl_renderer_add_primitive) */
+   memset(batch, 0, sizeof(*batch));
+   batch->clear_depth       = clear_depth;
+   batch->pgxp_depth        = renderer->pgxp_depth.active;
+   batch->opaque            = is_opaque;
+   batch->draw_mode         = mode;
+   batch->transparency_mode = stm;
+   batch->set_mask          = set_mask;
+   batch->force_mask        = set_mask;
+   batch->mask_test         = mask_test;
+   batch->hd                = hd;
+   batch->color_blend       = color_blend;
+   gl_primitive_draw_rect(renderer, v, count, batch->area);
+   if (color_blend)
    {
-      struct gl_primitive_batch batch;
-
-      if (renderer->batches.count > 0)
-      {
-         struct gl_primitive_batch *last = &renderer->batches.items[renderer->batches.count - 1];
-         last->count = renderer->vertex_index_pos - last->first;
-      }
-      batch.clear_depth = clear_depth;
-      batch.opaque = is_opaque;
-      batch.draw_mode = mode;
-      batch.transparency_mode = stm;
-      batch.set_mask = set_mask;
-      batch.force_mask = set_mask;
-      batch.mask_test = mask_test;
-      batch.first = renderer->vertex_index_pos;
-      batch.count = 0;
-      batch.hd = hd;
-      batch.color_blend = color_blend;
-      memset(batch.blend_rect, 0, sizeof(batch.blend_rect));
-      if (color_blend)
-      {
-         unsigned i;
-         gl_primitive_draw_rect(renderer, v, count, batch.blend_rect);
-         for (i = 0; i < 4; i++)
-            batch.blend_rect[i] *= renderer->internal_upscaling;
-      }
-      gl_primitive_batch_vec_push(&renderer->batches, &batch);
-
-      renderer->semi_transparency_mode = stm;
-      renderer->command_draw_mode = mode;
-      renderer->opaque = is_opaque;
-      renderer->set_mask = set_mask;
-      renderer->force_mask = set_mask;
-      renderer->mask_test = mask_test;
-      renderer->hd_handle = hd;
+      unsigned i;
+      for (i = 0; i < 4; i++)
+         batch->blend_rect[i] = batch->area[i] * (int)renderer->internal_upscaling;
+   }
+   /* (from a size to an end; a line is as wide as a native pixel) */
+   batch->area[2] += batch->area[0];
+   batch->area[3] += batch->area[1];
+   if (mode == GL_LINES)
+   {
+      batch->area[0]--;
+      batch->area[1]--;
+      batch->area[2]++;
+      batch->area[3]++;
    }
 }
 
-static void vertex_add_blended_pass(
-      gl_renderer *renderer, int vertex_index)
+/* How many batches back one that a primitive can be added to is looked for */
+#define GL_BATCH_JOIN_BACK 32
+
+/* The batch one pass of a primitive can be added to: the last one, or one
+ * before it of the same state when it makes no difference that what lies
+ * between is drawn after it. It makes none where that does not lie on it;
+ * nor when the pass is all there is where it draws, as an opaque one is
+ * that the mask bit does not stop: the depth of a primitive is its place
+ * in the order, so there what came before it and is drawn after it fails
+ * the depth test, as it would have been covered. (A batch that reads the
+ * picture back to blend with it is not drawn after what lies on it.) */
+static struct gl_primitive_batch *gl_renderer_find_batch(gl_renderer *renderer,
+      const struct gl_primitive_batch *pass)
 {
-   if (renderer->batches.count > 0)
+   const size_t last  = renderer->batches.count;
+   const bool   whole = pass->opaque && !pass->mask_test;
+   size_t       back;
+   if (pass->clear_depth || pass->color_blend)
+      return NULL;
+   for (back = 1; back <= last && back <= GL_BATCH_JOIN_BACK; back++)
    {
-      struct gl_primitive_batch *last = &renderer->batches.items[renderer->batches.count - 1];
-      struct gl_primitive_batch batch;
-
-      last->count = renderer->vertex_index_pos - last->first;
-
-      batch.clear_depth = false;
-      batch.opaque = false;
-      batch.draw_mode = last->draw_mode;
-      batch.transparency_mode = last->transparency_mode;
-      batch.set_mask = true;
-      batch.force_mask = last->force_mask;
-      batch.mask_test = last->mask_test;
-      batch.first = vertex_index;
-      batch.count = 0;
-      batch.hd = last->hd;
-      batch.color_blend = last->color_blend;
-      memcpy(batch.blend_rect, last->blend_rect, sizeof(batch.blend_rect));
-      gl_primitive_batch_vec_push(&renderer->batches, &batch);
-
-      renderer->opaque = false;
-      renderer->set_mask = true;
+      struct gl_primitive_batch *batch = &renderer->batches.items[last - back];
+      if (     batch->opaque == pass->opaque
+            && batch->draw_mode == pass->draw_mode
+            && (pass->opaque || batch->transparency_mode == pass->transparency_mode)
+            && batch->set_mask == pass->set_mask
+            && batch->force_mask == pass->force_mask
+            && batch->mask_test == pass->mask_test
+            && batch->pgxp_depth == pass->pgxp_depth
+            && !batch->color_blend
+            && !hd_handle_ne(&batch->hd, &pass->hd))
+         return batch;
+      if (batch->clear_depth || batch->pgxp_depth || pass->pgxp_depth)
+         break;
+      if (     (!whole || batch->color_blend)
+            && pass->area[0] < batch->area[2] && pass->area[2] > batch->area[0]
+            && pass->area[1] < batch->area[3] && pass->area[3] > batch->area[1])
+         break;
    }
+   return NULL;
+}
+
+static void gl_renderer_add_pass(gl_renderer *renderer,
+      const struct gl_primitive_batch *pass, unsigned first, unsigned count)
+{
+   struct gl_primitive_batch *batch = gl_renderer_find_batch(renderer, pass);
+   struct gl_index_stretch   *stretch;
+   /* (there is one for every pass the vertices are enough for) */
+   if (renderer->index_stretch_count == VERTEX_BUFFER_LEN)
+      return;
+   if (!batch)
+   {
+      if (!gl_primitive_batch_vec_push(&renderer->batches, pass))
+         return;
+      batch = &renderer->batches.items[renderer->batches.count - 1];
+   }
+   if (pass->area[0] < batch->area[0]) batch->area[0] = pass->area[0];
+   if (pass->area[1] < batch->area[1]) batch->area[1] = pass->area[1];
+   if (pass->area[2] > batch->area[2]) batch->area[2] = pass->area[2];
+   if (pass->area[3] > batch->area[3]) batch->area[3] = pass->area[3];
+   batch->count += count;
+   if (batch->last_stretch)
+   {
+      stretch = &renderer->index_stretches[batch->last_stretch - 1];
+      if ((unsigned)stretch->first + stretch->count == first)
+      {
+         stretch->count = (GLushort)(stretch->count + count);
+         return;
+      }
+      stretch->next = (GLushort)(renderer->index_stretch_count + 1);
+   }
+   else
+      batch->first_stretch = renderer->index_stretch_count + 1;
+   stretch             = &renderer->index_stretches[renderer->index_stretch_count++];
+   stretch->first      = (GLushort)first;
+   stretch->count      = (GLushort)count;
+   stretch->next       = 0;
+   batch->last_stretch = renderer->index_stretch_count;
+}
+
+/* The primitive whose indices are those from @first to the end. A textured
+ * semi-transparent one is drawn twice (@blended_too): its opaque texels,
+ * then the others, whose mask bit is set. */
+static void gl_renderer_add_primitive(gl_renderer *renderer,
+      struct gl_primitive_batch *pass, unsigned first, bool blended_too)
+{
+   const unsigned count = renderer->vertex_index_pos - first;
+   gl_renderer_add_pass(renderer, pass, first, count);
+   if (!blended_too)
+      return;
+   pass->clear_depth = false;
+   pass->opaque      = false;
+   pass->set_mask    = true;
+   gl_renderer_add_pass(renderer, pass, first, count);
 }
 
 /* Native planes replace colour/fog only on the provoking (last) vertex.
@@ -7514,6 +7569,7 @@ static void push_primitive(
       bool mask_test,
       bool set_mask)
 {
+   struct gl_primitive_batch pass;
    bool is_semi_transparent;
    bool is_textured;
    unsigned index;
@@ -7537,7 +7593,8 @@ static void push_primitive(
          gl_build_native_triangle_interpolants(renderer, v, colors, hd, 0);
          gl_vram_sync_primitive(renderer, v, count, 0);
       }
-      vertex_preprocessing(renderer, v, count, mode, stm, mask_test, set_mask, hd);
+      vertex_preprocessing(renderer, v, count, mode, stm, mask_test, set_mask, hd,
+            &pass);
    }
 
    index     = gl_draw_buffer_next_index(renderer->command_buffer);
@@ -7551,9 +7608,8 @@ static void push_primitive(
    for (i = 0; i < count; i++)
       renderer->vertex_indices[renderer->vertex_index_pos++] = index + i;
 
-   /* Add transparent pass if needed */
-   if (is_semi_transparent && is_textured)
-      vertex_add_blended_pass(renderer, index_pos);
+   gl_renderer_add_primitive(renderer, &pass, index_pos,
+         is_semi_transparent && is_textured);
 
    gl_draw_buffer_push_slice(renderer->command_buffer, v, count,
          sizeof(gl_command_vertex)
@@ -8572,7 +8628,6 @@ void rhi_gl_finalize_frame(const void *fb, unsigned width,
    if (renderer->tracker)
    {
       texture_tracker_endFrame(renderer->tracker);
-      renderer->hd_handle = hd_handle_make_none();
    }
 
    /* Nothing on the display changed: the frontend repeats the frame it
@@ -9204,6 +9259,7 @@ void rhi_gl_push_quad(
    gl_renderer *renderer;
    gl_semi_transparency_mode semi_transparency_mode = SEMI_TRANSPARENCY_MODE_ADD;
    bool semi_transparent     = false;
+   struct gl_primitive_batch pass;
    bool is_semi_transparent;
    bool is_textured;
    unsigned index;
@@ -9331,7 +9387,8 @@ void rhi_gl_push_quad(
                uv_offset);
          gl_vram_sync_primitive(renderer, v, 4, uv_offset);
          vertex_preprocessing(renderer, v, 4,
-               GL_TRIANGLES, semi_transparency_mode, mask_test, set_mask, hd);
+               GL_TRIANGLES, semi_transparency_mode, mask_test, set_mask, hd,
+               &pass);
       }
 
       index     = gl_draw_buffer_next_index(renderer->command_buffer);
@@ -9345,9 +9402,8 @@ void rhi_gl_push_quad(
       for (i = 0; i < 6; i++)
          renderer->vertex_indices[renderer->vertex_index_pos++] = index + indices[i];
 
-      /* Add transparent pass if needed */
-      if (is_semi_transparent && is_textured)
-         vertex_add_blended_pass(renderer, index_pos);
+      gl_renderer_add_primitive(renderer, &pass, index_pos,
+            is_semi_transparent && is_textured);
 
       gl_draw_buffer_push_slice(renderer->command_buffer, v, 4,
             sizeof(gl_command_vertex));
@@ -9666,10 +9722,6 @@ void rhi_gl_load_image(
       }
       return;
    }
-
-   renderer->set_mask     = set_mask;
-   renderer->force_mask   = set_mask;
-   renderer->mask_test    = mask_test;
 
    if (renderer->tracker && renderer->texture_tracking_enabled)
    {
@@ -11100,10 +11152,6 @@ void rhi_gl_copy_rect(
    dst_y &= VRAM_HEIGHT - 1;
    if (!w || !h || (src_x == dst_x && src_y == dst_y))
      return;
-
-   renderer->set_mask          = set_mask;
-   renderer->force_mask        = set_mask;
-   renderer->mask_test         = mask_test;
 
    if (renderer->tracker && renderer->texture_tracking_enabled)
    {
