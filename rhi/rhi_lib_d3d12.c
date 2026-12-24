@@ -996,10 +996,10 @@ static Image *rhi_d3d12_image_make(Device *self, const ImageCreateInfo *ci)
 }
 
 /* Rows of texels into a subresource, through this frame's upload memory
- * at the row pitch D3D12 wants. */
+ * at the row pitch D3D12 wants; those of a 3D texture slice after slice. */
 static void rhi_d3d12_upload_level(CommandBuffer *cb, const Image *image, unsigned level,
       const uint8_t *src, unsigned src_pitch, unsigned x, unsigned y,
-      unsigned width, unsigned height)
+      unsigned width, unsigned height, unsigned depth)
 {
    rhi_d3d12_image *img = RHI_D3D12_IMAGE(image);
    unsigned texel = tfl_format_block_size(image->create_info.format);
@@ -1007,9 +1007,9 @@ static void rhi_d3d12_upload_level(CommandBuffer *cb, const Image *image, unsign
    D3D12_GPU_VIRTUAL_ADDRESS va;
    ID3D12Resource *up_res = NULL;
    UINT64 up_at = 0;
-   uint8_t *dst = (uint8_t *)rhi_d3d12_upload_at(pitch * height, 512, &va, &up_res, &up_at);
+   uint8_t *dst = (uint8_t *)rhi_d3d12_upload_at(pitch * height * depth, 512, &va, &up_res, &up_at);
    D3D12_TEXTURE_COPY_LOCATION to, from;
-   for (row = 0; row < height; row++)
+   for (row = 0; row < height * depth; row++)
       memcpy(dst + row * pitch, src + row * src_pitch, bytes);
    memset(&to, 0, sizeof(to));
    memset(&from, 0, sizeof(from));
@@ -1022,7 +1022,7 @@ static void rhi_d3d12_upload_level(CommandBuffer *cb, const Image *image, unsign
    from.PlacedFootprint.Footprint.Format = img->d3d_format;
    from.PlacedFootprint.Footprint.Width = width;
    from.PlacedFootprint.Footprint.Height = height;
-   from.PlacedFootprint.Footprint.Depth = 1;
+   from.PlacedFootprint.Footprint.Depth = depth;
    from.PlacedFootprint.Footprint.RowPitch = pitch;
    rhi_d3d12_image_state(cb, image, D3D12_RESOURCE_STATE_COPY_DEST);
    ID3D12GraphicsCommandList_CopyTextureRegion(RHI_D3D12_LIST(cb), &to, x, y, 0, &from, NULL);
@@ -1040,10 +1040,12 @@ static ImageHandle device_create_image(Device *self, const ImageCreateInfo *crea
       {
          unsigned w = create_info->width >> level, h = create_info->height >> level;
          unsigned rl = initial[level].row_length;
+         unsigned d = create_info->type == VK_IMAGE_TYPE_3D ? create_info->depth >> level : 1;
          if (!w) w = 1;
          if (!h) h = 1;
+         if (!d) d = 1;
          rhi_d3d12_upload_level(cbh_get(&cmd), image, level,
-               (const uint8_t *)initial[level].data, (rl ? rl : w) * texel, 0, 0, w, h);
+               (const uint8_t *)initial[level].data, (rl ? rl : w) * texel, 0, 0, w, h, d);
       }
       device_submit(self, &cmd, NULL, 0, NULL);
    }
@@ -1066,7 +1068,8 @@ static ImageHandle device_create_image_from_staging_buffer(Device *self,
          rhi_d3d12_upload_level(cbh_get(&cmd), image, c->imageSubresource.mipLevel,
                src->alloc.host_base + c->bufferOffset, rl * texel,
                (unsigned)c->imageOffset.x, (unsigned)c->imageOffset.y,
-               c->imageExtent.width, c->imageExtent.height);
+               c->imageExtent.width, c->imageExtent.height,
+               c->imageExtent.depth ? c->imageExtent.depth : 1);
       }
       device_submit(self, &cmd, NULL, 0, NULL);
    }

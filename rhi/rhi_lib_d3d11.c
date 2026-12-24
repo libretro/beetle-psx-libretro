@@ -821,15 +821,17 @@ static ImageHandle device_create_image(Device *self, const ImageCreateInfo *crea
 {
    D3D11_SUBRESOURCE_DATA init[16];
    unsigned texel = tfl_format_block_size(create_info->format), level = 0;
-   if (initial && create_info->levels <= 16 && create_info->type != VK_IMAGE_TYPE_3D)
+   if (initial && create_info->levels <= 16)
       for (level = 0; level < create_info->levels && initial[level].data; level++)
       {
-         unsigned w = create_info->width >> level;
+         unsigned w = create_info->width >> level, h = create_info->height >> level;
          unsigned rl = initial[level].row_length;
          if (!w) w = 1;
+         if (!h) h = 1;
          init[level].pSysMem = initial[level].data;
          init[level].SysMemPitch = (rl ? rl : w) * texel;
-         init[level].SysMemSlicePitch = 0;
+         /* (read for a 3D texture alone: its slices follow each other) */
+         init[level].SysMemSlicePitch = init[level].SysMemPitch * h;
       }
    if (level && level != create_info->levels)
       LOGE("[D3D11] an image came with %u of its %u levels: made empty\n", level, create_info->levels);

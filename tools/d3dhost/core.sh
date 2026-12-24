@@ -76,6 +76,8 @@ python3 tools/vkhost/gen_semi_exe.py "$T/batches.exe" batches
 # every fourth, and a sprite drawn over what it samples: the copy the D3D
 # layers read rendered textures from is kept while nothing changed, and
 # made again when something did; tools/rhi_coherence/snapshot_lanes.sh)
+# (for the ACES 2.0 table, used once it is made: some 265 frames)
+python3 tools/rhi_coherence/gen_frame_exe.py "$T/still.exe" static
 python3 tools/rhi_coherence/gen_frame_exe.py "$T/sparse.exe" drawarea feedback static sparse light
 python3 tools/rhi_coherence/gen_frame_exe.py "$T/selfread.exe" drawarea static selfread
 # (a still picture with VRAM written every frame in a colour of that
@@ -100,6 +102,7 @@ frames_of() {
    case "$1" in
       semi*|batches*|shown*|beside*|texedge*|texread*) FRAMES=8 ;;
       sparse*) FRAMES=20 ;;
+      still*) FRAMES=350 ;;
       *) FRAMES=14 ;;
    esac
    last="$(printf 'frame_%04d.ppm' "$FRAMES")"
@@ -379,6 +382,8 @@ done <<LANES
 hdr|semi|
 hdrframe|frame|
 hdrmsaa|semi|${P}_msaa=4x
+hdraces2|frame|${P}_hdr_display_transform=aces2
+hdrcube|still|${P}_hdr_display_transform=aces2full
 LANES
 # HD texture replacement, with small synthetic packs made as
 # tools/tt_replace/hd_upload.sh and fused_page_sync.sh make them (what the
