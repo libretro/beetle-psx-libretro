@@ -33,6 +33,10 @@
 #define FA_DRAWENV       0x8007e110
 #define FA_DISPENV       0x8007e1cc
 #define FA_WINDOW        0x800828f8
+#define FA_MESSAGES      0x8001f18c
+#define FA_MESSAGE_ROOM  0x80077dc8
+#define FA_MESSAGE_BYTES 0x3000
+#define FA_SCRIPTS       0x8009bd30
 #define FA_CBMODE        0x8009542c
 #define FA_MOVIE_BG      0x80062e74
 #define FA_ACTORS        0x8009a26c
@@ -167,6 +171,10 @@
 #define FA_DRAWENV       0x8007d244
 #define FA_DISPENV       0x8007d300
 #define FA_WINDOW        0x80081a38
+#define FA_MESSAGES      0x8001f03c
+#define FA_MESSAGE_ROOM  0x80076efc
+#define FA_MESSAGE_BYTES 0x3000
+#define FA_SCRIPTS       0x8009ae78
 #define FA_CBMODE        0x8009456c
 #define FA_MOVIE_BG      0x800987f8
 #define FA_ACTORS        0x800993b4
@@ -317,6 +325,13 @@
 #define FA_DRAWENV      FF_PICK(0x8007eaac, 0x8007e98c)
 #define FA_DISPENV      FF_PICK(0x8007eb68, 0x8007ea48)
 #define FA_WINDOW       FF_PICK(0x800832a0, 0x80083174)
+/* the drawing of the message windows (their records, how many, the table's
+ * entry, the frame), the room its packets are in, so many bytes a frame, and
+ * where the scripts' state is, which has the frame in its first byte */
+#define FA_MESSAGES     FF_PICK(0x8001f1bc, 0x8001f1d8)
+#define FA_MESSAGE_ROOM FF_PICK(0x80077f64, 0x80077e44)
+#define FA_MESSAGE_BYTES 0x3400
+#define FA_SCRIPTS      FF_PICK(0x8009c6e0, 0x8009c5ac)
 #define FA_CBMODE       FF_PICK(0x80095dd4, 0x80095ca8)
 #define FA_MOVIE_BG     FF_PICK(0x8009a060, 0x80062ef0)
 #define FA_ACTORS       FF_PICK(0x8009ac1c, 0x8009aae8)

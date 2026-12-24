@@ -57,6 +57,8 @@ extern volatile u32 wm_env_word;
 u32 wm_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
 #define GAME(fn, a0, a1, a2, a3) \
    (wm_call_fn = (fn), wm_game_call((u32)(a0), (u32)(a1), (u32)(a2), (u32)(a3)))
+#define FF_WIN_GAME GAME
+#include "ff_windows.h"
 #define DrawSync(a)            GAME(FA_DRAWSYNC, a, 0, 0, 0)
 #define PutDrawEnv(a)          GAME(FA_PUTDRAWENV, a, 0, 0, 0)
 #define DrawOTag(a)            GAME(FA_DRAWOTAG, a, 0, 0, 0)
@@ -118,7 +120,7 @@ u32 wm_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
 #define W_CUT_ANGLE  0x200
 #define W_CUT_BONE   2048
 
-#define WM_MAGIC     0x4d574d33u /* "MWM3" */
+#define WM_MAGIC     0x4d574d34u /* "MWM4" */
 #define WM_GAP       8           /* fields between two waits that are still
                                   * neighbouring ticks */
 #define WM_MODELS    24
@@ -135,6 +137,7 @@ struct wm_set
 {
    s32 ent[W_ENTITIES][W_ENT_WORDS];
    s32 cam[W_CAM_WORDS];
+   ff_windows window;
    s32 count;               /* the field count the tick's textures had */
    u32 models;
    u32 used;
@@ -293,6 +296,7 @@ static void wm_keep_in(struct wm_set *s)
    }
    for (i = 0; i < W_CAM_WORDS; i++)
       s->cam[i] = *wm_cam[i];
+   ff_windows_keep(s->window);
 }
 
 /* The entities and the camera between the tick before's and this
@@ -516,7 +520,11 @@ static u32 wm_between(u32 at, u32 f, u32 fields, u32 env)
    /* what the tick put in front of the scene (the map, the windows): the
     * chain of its table's first entry */
    if (W_OT(other)[0] == empty)
+   {
+      /* (the world draws the first window, for the other frame's room) */
+      ff_windows_put(sa->window, sb->window, 1, W_OT(idx), other, f);
       W_OT(other)[0] = W_OT(idx)[0];
+   }
    return wm_picture(at, (u32)wm_lerp(sa->count, sb->count, f), fields,
          env, 0);
 }

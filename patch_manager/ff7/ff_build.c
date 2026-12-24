@@ -74,6 +74,10 @@ void rl_pose(u32 end);
 void rl_drawn(void);
 #define GAME(fn, a0, a1, a2, a3) \
    (fb.call_fn = (fn), ff_game_call((u32)(a0), (u32)(a1), (u32)(a2), (u32)(a3)))
+static u32 fb_game(u32 fn, u32 a0, u32 a1, u32 a2, u32 a3);
+#define FF_WIN_GAME(fn, a0, a1, a2, a3) \
+   fb_game(fn, (u32)(a0), a1, a2, a3)
+#include "ff_windows.h"
 #define DrawSync(a)          GAME(FA_DRAWSYNC, a, 0, 0, 0)
 #define PutDrawEnv(a)        GAME(FA_PUTDRAWENV, a, 0, 0, 0)
 #define DrawOTag(a)          GAME(FA_DRAWOTAG, a, 0, 0, 0)
@@ -125,7 +129,7 @@ void rl_drawn(void);
 #define FB_ACTORS     32
 #define FB_MODELS     16
 #define FB_POOL       (0x2a00 / 4) /* words of bone matrices a set */
-#define FB_MAGIC      0x46464233u  /* "FFB3" */
+#define FB_MAGIC      0x46464234u  /* "FFB4" */
 #define FB_GAP        8            /* fields between two logic ends that
                                     * are still neighbouring ticks */
 
@@ -173,6 +177,7 @@ struct fb_set
    struct fb_slide slide[FF_LAYERS + FF_ENVS]; /* the scrolls', then the
                                                 * offsets' */
    u32 rain[FF_DROPS][4];
+   ff_windows window;
    struct fb_model model[FB_MODELS];
    u32 pool_used;
    u32 pool[FB_POOL];
@@ -422,6 +427,11 @@ static void ff_pic_end(u32 k, u32 env)
 }
 
 /* ---- helpers ------------------------------------------------------- */
+static u32 fb_game(u32 fn, u32 a0, u32 a1, u32 a2, u32 a3)
+{
+   return GAME(fn, a0, a1, a2, a3);
+}
+
 static s32 fb_abs(s32 v)
 {
    return v < 0 ? -v : v;
@@ -833,6 +843,7 @@ static void fb_keep(u32 i, u32 half)
    }
    for (j = 0; j < 3; j++)
       s->fade[j] = FADE(j);
+   ff_windows_keep(s->window);
    if (!half)
    {
       s->pool_used = 0;
@@ -915,6 +926,11 @@ static u32 fb_between(u32 i, u32 frac, u32 k)
    fb_draw(f);
    fb_hooks(0);
    fb.mode = 0;
+   /* (its scripts put them in the last table's list, wherever in it) */
+   ff_windows_put(sa->window, sb->window, FF_WINDOWS,
+         (volatile u32 *)(f + FO(0x1748cu)),
+         **(const volatile unsigned char *const volatile *)FA_SCRIPTS ^ 1u,
+         frac);
    for (j = 0; j < FF_ENVS; j++)
       FF_ENV(f, j)[2] = fb_off_y(fb_off_between(sb->envoff[j],
                &sb->slide[FF_LAYERS + j], frac), (s32)i * FF_AREA_DY);

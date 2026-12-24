@@ -7544,20 +7544,22 @@ struct ff7_words
    uint32_t queue;     /* what the actors are to do, 16 of two words; the
                         * next one's number at + 0x84 */
    uint32_t w_bridge;  /* on the world map: a hanging bridge, its tile 4, 14 */
+   uint32_t windows;   /* the message windows, 0x30 bytes each */
+   uint32_t windows_n; /* how many there are, a byte */
 };
 static const struct ff7_words ff7_releases[] = {
    {"us",  0x9C560, 0x9A05C, 0x9ABF4, 0x95DD4, 0x74EB0, 0x9AC2F,
       0x109D4C, 0x11627C, 0x11650C, 0x10AD38, {0xE8FD0, 0x10086C}, 0xDFDFC,
-      0x151200, 0xF83E0, 0xF5BB8, 0xF3958, 0xC6910},
+      0x151200, 0xF83E0, 0xF5BB8, 0xF3958, 0xC6910, 0x83274, 0x71E2C},
    {"pal", 0x9C42C, 0x99F2C, 0x9AAC0, 0x95CA8, 0x74D94, 0x9AAFB,
       0x109D10, 0x116240, 0x1164D0, 0x10ACFC, {0xE8FE8, 0x100884}, 0xDFE14,
-      0x151214, 0xF83F4, 0xF5BCC, 0xF396C, 0xC68D4},
+      0x151214, 0xF83F4, 0xF5BCC, 0xF396C, 0xC68D4, 0x83148, 0x71D10},
    {"int", 0x9BBB0, 0x996B0, 0x9A244, 0x9542C, 0x74D18, 0x9A27F,
       0x109D1C, 0x11624C, 0x1164DC, 0x10AD08, {0xDB134, 0xF29D0}, 0xD5A9C,
-      0x1515FC, 0xF87DC, 0xF5FB4, 0xF3D54, 0xC68E0},
+      0x1515FC, 0xF87DC, 0xF5FB4, 0xF3D54, 0xC68E0, 0x828CC, 0x71C94},
    {"jp",  0x9ACF8, 0x987F4, 0x9938C, 0x9456C, 0x73E68, 0x993C7,
       0x109B8C, 0x1160B8, 0x116348, 0x10AB78, {0xE865C, 0xFFD6C}, 0xDF51C,
-      0x151294, 0xF8478, 0xF5E84, 0xF3C24, 0xC5F50}
+      0x151294, 0xF8478, 0xF5E84, 0xF3C24, 0xC5F50, 0x81A0C, 0x70DE4}
 };
 static const struct ff7_words *ff7_at = &ff7_releases[0];
 
@@ -7830,8 +7832,8 @@ static int ff7_redraw_mode(const char *core_path, const char *cue,
       {"snowboard",  8,  2, 0x4D474E32u, 26, FF7_UP},
       {"submarine",  10, 4, 0x4D475332u, 24, FF7_UP},
       {"coaster",    11, 5, 0x4D474A32u, 26, FF7_UP},
-      {"world map",  3,  6, 0x4D574D33u, 26, 5},
-      {"field",      1,  7, 0x46464233u, 5,  FF7_UP}
+      {"world map",  3,  6, 0x4D574D34u, 26, 5},
+      {"field",      1,  7, 0x46464234u, 5,  FF7_UP}
    };
    core_handle_t h = CORE_OPEN(core_path);
    struct core c;
@@ -8348,6 +8350,66 @@ static void ff7_scene_fade(struct core *c, uint8_t *ram, const void *state,
    check(n >= 18, "a fade to a colour goes on between the ticks");
 }
 
+/* A message window put there, a quarter of its size, which is a half, three
+ * quarters and all of it later, as one opens: at 120 four pictures to each
+ * time it grows, every one with it larger than the one before had it. The
+ * words are set in each of the four presents of a tick in turn: how many of
+ * them it goes that way from (not from all: the game changes them before it
+ * draws the tick, not after) */
+static unsigned ff7_window_steps(struct core *c, uint8_t *ram,
+      const void *state, size_t size)
+{
+   const uint32_t at = ff7_at->windows;
+   unsigned i, k, x, y, phase, n = 0;
+   for (phase = 0; phase < 4; phase++)
+   {
+      uint32_t was = 0;
+      unsigned larger = 0, smaller = 0;
+      if (!c->unserialize(state, size))
+         return 0;
+      opt_value   = "120";
+      opt_updated = true;
+      ff7_run(c, 60 + phase);
+      /* its text (none, in the next one's words), its place, its size */
+      wr32(ram, at + 0x30u, 0xFFFFFFFFu);
+      wr32(ram, at, 0x80000030u + at);
+      wr32(ram, at + 4u, (32u << 16) | 32u);
+      wr32(ram, at + 8u, (160u << 16) | 256u);
+      wr32(ram, at + 12u, (40u << 16) | 64u);
+      wr32(ram, at + 16u, 0u);
+      wr32(ram, at + 0x2Cu, 2u);
+      ram[ff7_at->windows_n] = 1;
+      ff7_run(c, 15);
+      pic_run_on = 1;
+      pic_run_n  = 0;
+      ff7_run(c, 1);
+      for (k = 2; k < 5; k++)
+      {
+         wr32(ram, at + 12u, ((40u * k) << 16) | (64u * k));
+         ff7_run(c, 16);
+      }
+      pic_run_on = 0;
+      for (i = 1; i < pic_run_n; i++)
+      {
+         uint32_t off = 0;
+         for (y = 0; y < PIC_RUN_H; y++)
+            for (x = 0; x < PIC_RUN_W; x++)
+            {
+               uint32_t a = pic_run[0][0][y][x], b = pic_run[0][i][y][x];
+               off += (a > b ? a - b : b - a) / 256;
+            }
+         larger  += off > was + 150;
+         smaller += off + 150 < was;
+         was = off;
+      }
+      if (getenv("PM_VERBOSE"))
+         printf("  a window grows three times: %u larger, %u smaller\n",
+               larger, smaller);
+      n += (larger == 11 || larger == 12) && !smaller;
+   }
+   return n;
+}
+
 /* The one who stands there turned most of a right angle in one tick, as a
  * script turns one or a leg goes in a run, four times: how much of what the
  * pictures change by they do in the most of each time's presents */
@@ -8462,7 +8524,11 @@ static int ff7_scenes_mode(const char *core_path, const char *cue,
       if (!g)
          ff7_scene_fade(&c, ram, at, size);
       if (s->turned)
+      {
          ff7_scene_turn(&c, ram, at, size);
+         check(ff7_window_steps(&c, ram, at, size) >= 3,
+               "a message window grows between the ticks");
+      }
       n = out = most = 0;
       for (k = 2; k--; )
       {
@@ -8471,7 +8537,7 @@ static int ff7_scenes_mode(const char *core_path, const char *cue,
             break;
          if (k)
          {
-            if (!ff7_put_fraction(at, size, 0x46464233u, 5)
+            if (!ff7_put_fraction(at, size, 0x46464234u, 5)
                   || !c.unserialize(at, size))
                break;
          }
@@ -8479,7 +8545,7 @@ static int ff7_scenes_mode(const char *core_path, const char *cue,
          {
             /* and as it was */
             for (b = 0; b + 24 <= size; b++)
-               if (rd32le(at + b) == 0x46464233u)
+               if (rd32le(at + b) == 0x46464234u)
                {
                   memset(at + b + 20, 0, 4);
                   break;
@@ -8668,6 +8734,12 @@ static int ff7_land_mode(const char *core_path, const char *cue,
       if (getenv("PM_VERBOSE"))
          printf("  off again: %u off\n", near_off);
       check(near_off <= 24, "off again, the game draws its own land");
+   }
+   if (world)
+   {
+      pic_opt_value[0] = NULL;
+      check(ff7_window_steps(&c, ram, world, size) >= 3,
+            "a message window grows between the ticks there");
    }
    /* swung far: the pictures of both, and the first and the last of them
     * to say that it does */

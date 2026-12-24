@@ -486,6 +486,7 @@ Hz). The game sees 59.826 vertical blanks a second whatever the setting.
 | wm_fps.S, wm_build.c, wm.ld, wm_code.h | the world map's (code 0x80840000, limit 0x8084C000; state 0x80850000) |
 | wm_gfx.S, wm_gfx.c, wm_gfx.ld, wm_gfx_code.h | the world map's Graphics Enhancements (code 0x80900000, 7.3); the drawing is the core's, patch_manager/patch_manager_terrain.c |
 | ff_between.h | what every builder of pictures between shares: the present a flip is seen from, the presents after it, the words taken whole (tools/patch_manager/ff_between_test.c) |
+| ff_windows.h | the message windows between the ticks, for the field's builder and the world map's (5.3) |
 | build.sh | builds the field and the battle: ff_fps.S + ff_build.c to ff_fps_code.h (gen.py), bt_fps.S + bt_build.c to bt_fps_code.h (gen_bt.py) |
 | build_mg.sh | the minigames: needs build.sh run first (it reads FF_FPS_STATE from ff_fps_code.h); gen_mg.py |
 | build_wm.sh | the world map; gen_wm.py, gen_gfx.py |
@@ -513,7 +514,7 @@ headers in the tree are built with none of them. The generated word counts
 for the battle, 4.8k for the minigames and 1.5k for the world map (estimate).
 
 Constants that matter in ff_build.c: FB_ACTORS 32, FB_MODELS 16, FB_MAGIC
-"FFB3", FB_GAP 8, FB_PIC_W 368, and the cut limits in 5.2.
+"FFB4", FB_GAP 8, FB_PIC_W 368, and the cut limits in 5.2.
 
 ## 4. The game
 
@@ -650,7 +651,11 @@ nothing. The older designs kept a VRAM stash port for it (15, dropped).
   after the field's loop is left.
 - Windows: four records of 0x30 from 0x80083274, a record's state the
   word at +0x2c (0x800832a0 for the first); the words after the fourth
-  are not windows.
+  are not windows. +0 the text, +4 the place, +8 the size, +0xc the size
+  drawn, +0x10 how far the text is moved, halfwords from +4 on. Drawn by
+  0x8001f1bc (the records, how many, the table's entry, the frame), called
+  at 0x800ba770 and on the world map at 0x800b86ac, the packets from
+  0x80077f64: 0x3400 bytes a frame, 0x3000 on both Japanese releases.
 - What the logic asks the main loop with: at 0x8009abf4 (0x28 before the
   actors' count), byte +1 the kind (1 another scene, 2 a battle, 0x0C a
   minigame), halfword +2 the scene or formation, the word at +4 the place
@@ -1166,8 +1171,17 @@ missing at an edge.
   the game's rate: a decision, not a defect.
 - A scene with a movie behind the field is left to the game's own pictures
   (VSync(3) scenes).
-- Message windows are the tick's: the scripts build them (0x800d5a60 opens
-  one in four ticks, a quarter each).
+- Message windows (ff_windows.h): the scripts open one in four ticks, a
+  quarter of its size each (0x800d5a60), close it the same way (0x800d707c)
+  and move its text up; its packets are in the tick's list, put there by the
+  logic. In a picture between, where one of them is not as it was the tick
+  before, its record is put part of the way, the tick's packets are taken out
+  of the list (they are the ones in the windows' room of the frame) and the
+  game's own drawing of the windows puts new ones in their place. One that
+  has just closed is drawn from the tick before's record, down to 8 by 8, the
+  least the game has. Its text going up is the text's; back down is another
+  text's start, and is not gone through. The world map does the same with its
+  one window.
 
 ### 5.4 Results (verified unless noted)
 
@@ -2996,7 +3010,7 @@ Interpolated.
 | Item | Status |
 |------|--------|
 | Movie-backed field scenes stay at the game's pictures | by design |
-| Message windows open and close in four steps; a scene's last fade is in steps of two fields | open |
+| A scene's last fade is in steps of two fields | open |
 | Field, world map, G-bike and submarine pictures two fields late, the coaster's one (the game's own pipeline) | gone: early pictures (5.5), the chocobo race, the snowboard and Fort Condor (a field there) and the battle (three fields or four of its five) too |
 | Field background flip-book animation stays at the game's rate | decision |
 | Whole-pixel limit of 2D tiles (scroll stepped mid-tick, clouds) | limit |
