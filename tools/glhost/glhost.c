@@ -1043,6 +1043,9 @@ int main(int argc, char **argv)
      }
    }
 
+   /* As a frontend does when content is closed */
+   if (hw_render.context_destroy)
+      hw_render.context_destroy();
    ((fn_t)dlsym(core, "retro_unload_game"))();
    ((fn_t)dlsym(core, "retro_deinit"))();
    if (gl_left_bound)

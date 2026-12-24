@@ -14,7 +14,9 @@
 #   - with ordinary states, which hold VRAM's pixels alone (rewind,
 #     netplay, run-ahead on a second instance), the same rects have their
 #     replacements after a load, and what a load puts in VRAM is not
-#     dumped as the game's.
+#     dumped as the game's;
+#   - so have those of a state loaded as a session begins, whose textures
+#     an earlier session with the pack saw sent.
 #
 # Usage (from the repository root, after a HAVE_HW=1 build):
 #   sh tools/tt_replace/tracked_vram.sh [core.so]
@@ -30,6 +32,7 @@ R="${P}_dump_textures=disabled;${P}_replace_textures=enabled"
 export VKHOST_SYSTEM_DIR="$OUT/sys" GLHOST_SYSTEM_DIR="$OUT/sys" GLHOST_SAVE_DIR="$OUT/sys"
 FRAMES=60
 RES=2x
+STATE=-
 
 make -s -C tools/vkhost vkhost
 make -s -C tools/glhost glhost
@@ -47,11 +50,11 @@ run()
    if [ "$api" = vk ]; then
       env "$@" HOST_VARIABLE_SIZE=1 VKHOST_DUMP_INTERVAL=1 \
          VKHOST_VARS="${P}_renderer=hardware_vk;$vars" \
-         tools/vkhost/vkhost "$CORE" "$OUT/$api/$dir/hd.exe" - "$FRAMES" "$OUT/$api/$name"
+         tools/vkhost/vkhost "$CORE" "$OUT/$api/$dir/hd.exe" "$STATE" "$FRAMES" "$OUT/$api/$name"
    else
       env "$@" HOST_VARIABLE_SIZE=1 GLHOST_FRAMEHASH=1 \
          GLHOST_VARS="${P}_renderer=hardware_gl;$vars" \
-         tools/glhost/glhost "$CORE" "$OUT/$api/$dir/hd.exe" - "$FRAMES" "$OUT/$api/$name"
+         tools/glhost/glhost "$CORE" "$OUT/$api/$dir/hd.exe" "$STATE" "$FRAMES" "$OUT/$api/$name"
    fi > "$OUT/$api/$name.log" 2>&1 || { tail -20 "$OUT/$api/$name.log"; exit 1; }
    if [ "$api" = vk ]; then
       (cd "$OUT/$api/$name" && md5sum frame_*.ppm | cut -d' ' -f1)
@@ -81,7 +84,19 @@ for api in vk gl; do
    # shows of it through transparent texels is without the replacements)
    RES="1x(native)"
    run $api start native_1x "$T;${P}_dump_textures=disabled;${P}_replace_textures=disabled"
-   run $api start plain_1x "$H"
+   if [ $api = vk ]; then
+      run $api start plain_1x "$H" VKHOST_SAVE_STATE="$OUT/22.state:22"
+   else
+      run $api start plain_1x "$H"
+   fi
+   # (the hosts dump the last frame: this one has the page's other half)
+   FRAMES=56
+   run $api start other_1x "$H"
+   FRAMES=60
+   STATE="$OUT/22.state"
+   run $api start loaded "$H"
+   run $api start loaded_eager "$T;$R;${P}_hd_caching_method=eager"
+   STATE=-
    run $api start ordinary "$H" $ORDINARY
    run $api again again "$T;$D" $ORDINARY
    RES=2x
@@ -151,6 +166,12 @@ for api, ahead in (('vk', 1), ('gl', 0)):
         print('%s: ordinary states, frame %d: %.1f%% off normal play (native is %.1f%% off)'
               % (api, i, 100 * off, 100 * hd))
         if off > 0.1 or hd < 0.8: fail('%s: ordinary states lose replacements' % api)
+    two = [picture(api, 'plain_1x', 60), picture(api, 'other_1x', 56)]
+    if wrong(*two) < 0.2: fail('%s: the page is the same at frames 56 and 60' % api)
+    for name in ('loaded', 'loaded_eager'):
+        off = min(wrong(picture(api, name, 60), p) for p in two)
+        print('%s: %s as a session begins: %.1f%% off normal play' % (api, name, 100 * off))
+        if off > 0.1: fail('%s: %s lacks replacements' % (api, name))
 sys.exit(0 if ok else 1)
 EOF
 echo "tracked_vram: PASS"

@@ -2308,6 +2308,10 @@ static void RestorableRectSaveStateVec_free_storage(struct RestorableRectSaveSta
     * pages flag rides beside the value because the key salt is only reversible
     * when the flag is known (hd_unpack_key). Persisted as prefetch.journal in
     * the -texture-replacements folder (it travels with the pack).
+    *
+    * It also says where in VRAM each texture of the pack was sent, whatever
+    * the caching method: a state loaded by a session that has not seen them
+    * sent holds their texels and not that they are there.
     * ------------------------------------------------------------------------- */
    struct TTJournalSlot {
       uint64_t key;
@@ -2316,7 +2320,16 @@ static void RestorableRectSaveStateVec_free_storage(struct RestorableRectSaveSta
       uint8_t  used;
    };
    typedef struct TTJournalSlot TTJournalSlot;
+   enum { TT_PLACES_MAX = 32768 };
+   struct TTPlace {
+      uint32_t hash;   /* the upload's */
+      uint16_t x, y, width, height;
+   };
+   typedef struct TTPlace TTPlace;
    struct TTJournal {
+      TTPlace *places;   /* by rect, then hash; each once */
+      int      places_count;
+      int      places_cap;
       TTJournalSlot *slots;
       size_t cap;   /* power of two; 0 = unallocated */
       size_t count;
@@ -2326,6 +2339,9 @@ static void RestorableRectSaveStateVec_free_storage(struct RestorableRectSaveSta
 
    static void tt_journal_init(TTJournal *j)
    {
+      j->places       = NULL;
+      j->places_count = 0;
+      j->places_cap   = 0;
       j->slots = NULL;
       j->cap = 0;
       j->count = 0;
@@ -2334,7 +2350,59 @@ static void RestorableRectSaveStateVec_free_storage(struct RestorableRectSaveSta
    static void tt_journal_free(TTJournal *j)
    {
       free(j->slots);
+      free(j->places);
       tt_journal_init(j);
+   }
+   static int tt_place_rect_cmp(const TTPlace *a, const TTPlace *b)
+   {
+      if (a->x != b->x)
+         return a->x < b->x ? -1 : 1;
+      if (a->y != b->y)
+         return a->y < b->y ? -1 : 1;
+      if (a->width != b->width)
+         return a->width < b->width ? -1 : 1;
+      if (a->height != b->height)
+         return a->height < b->height ? -1 : 1;
+      return 0;
+   }
+   static int tt_place_cmp(const TTPlace *a, const TTPlace *b)
+   {
+      int c = tt_place_rect_cmp(a, b);
+      return c ? c : a->hash < b->hash ? -1 : a->hash > b->hash ? 1 : 0;
+   }
+   static void tt_journal_place(TTJournal *j, const TTPlace *place)
+   {
+      int lo = 0, hi = j->places_count;
+      /* (a file has them in order: each goes last) */
+      if (hi && tt_place_cmp(&j->places[hi - 1], place) < 0)
+         lo = hi;
+      while (lo < hi)
+      {
+         int mid = (lo + hi) / 2;
+         int c   = tt_place_cmp(&j->places[mid], place);
+         if (c == 0)
+            return;
+         if (c < 0)
+            lo = mid + 1;
+         else
+            hi = mid;
+      }
+      if (j->places_count == TT_PLACES_MAX)
+         return;
+      if (j->places_count == j->places_cap)
+      {
+         int      cap   = j->places_cap ? j->places_cap * 2 : 256;
+         TTPlace *grown = (TTPlace *)realloc(j->places, cap * sizeof(*grown));
+         if (!grown)
+            return;
+         j->places     = grown;
+         j->places_cap = cap;
+      }
+      memmove(&j->places[lo + 1], &j->places[lo],
+            (j->places_count - lo) * sizeof(*j->places));
+      j->places[lo] = *place;
+      j->places_count++;
+      j->dirty = true;
    }
    /* Slot for key: its live entry, or the empty slot where it would insert. */
    static TTJournalSlot *tt_journal_probe(TTJournal *j, uint64_t key)
@@ -2530,7 +2598,8 @@ static void RestorableRectSaveStateVec_free_storage(struct RestorableRectSaveSta
       bool journal_prev_valid;
       uint64_t journal_saved_frame;   /* frame of the last periodic save */
       uint32_t journal_save_backoff;  /* extra frames to wait after a failed background save */
-      bool     journal_loaded;        /* prefetch.journal read from disk yet (lazily, on first use) */
+      bool     journal_loaded;        /* prefetch.journal read from disk yet (as textures are first replaced) */
+      bool     places_due;            /* a state was loaded and its places not looked at */
 
       /* Per-frame budget for inline (mid-draw) GPU uploads of already-decoded
        * combos on the async Lazy path. Uploading is cheap next to decode, so a
@@ -2722,7 +2791,12 @@ void texture_tracker_set_cache_budgets(struct TextureTracker *self,
    static void tracker_put_mirror(struct TextureTracker *self,
          const uint16_t *vram, const uint64_t *numbers, bool changed);
    static TextureUpload *recall_find_upload(struct TextureRecall *self, uint32_t hash);
+   static void handle_lru_cache_clear(struct HandleLRUCache *self);
    static void recall_note(struct TextureRecall *self, const TextureRect *rect);
+   static void texture_tracker_note_place(struct TextureTracker *self,
+         TTRect rect, uint32_t hash);
+   static void texture_tracker_find_places(struct TextureTracker *self,
+         const uint16_t *vram, const uint16_t *blocks);
    static void recall_unbind(struct TextureRecall *self, bool all);
    static void recall_free(struct TextureRecall *self);
    static void texture_tracker_mirror_blit(struct TextureTracker *self, TTRect dst, TTRect src);
@@ -4017,8 +4091,11 @@ static uint8_t *loaded_pixel(LoadedImage *image, int x, int y) {
    }
 
    /* ---- Prefetch-journal persistence (see the TTJournal block above). ----
-    * One record per chain link: {u64 key, u64 successor, u32 flags} with
-    * flags bit0 = successor is a page combo. Stored as prefetch.journal in
+    * {u32 magic, u32 version, u32 links, u32 places}, then one record per
+    * chain link: {u64 key, u64 successor, u32 flags} with flags bit0 =
+    * successor is a page combo; then one per place: {u32 hash, u16 x, y,
+    * width, height}. (Files from before places have none, and what reads
+    * those reads no further than the links.) Stored as prefetch.journal in
     * the -texture-replacements folder so it travels with the pack (authors
     * can ship it pre-trained); written via temp file + rename. */
 #define TT_JOURNAL_MAGIC   0x4A505454u /* "TTPJ" */
@@ -4071,21 +4148,46 @@ static uint8_t *loaded_pixel(LoadedImage *image, int x, int y) {
             tt_journal_record(j, tt_get_le64(rec), tt_get_le64(rec + 8),
                   (tt_get_le32(rec + 16) & 1u) != 0);
          }
+         if (i == count)
+         {
+            count = tt_get_le32(head + 12);
+            for (i = 0; i < count && i < TT_PLACES_MAX; i++)
+            {
+               uint8_t  rec[12];
+               uint32_t at, size;
+               TTPlace  place;
+               if (filestream_read(f, rec, sizeof(rec)) != (int64_t)sizeof(rec))
+                  break;
+               at           = tt_get_le32(rec + 4);
+               size         = tt_get_le32(rec + 8);
+               place.hash   = tt_get_le32(rec);
+               place.x      = (uint16_t)at;
+               place.y      = (uint16_t)(at >> 16);
+               place.width  = (uint16_t)size;
+               place.height = (uint16_t)(size >> 16);
+               if (     place.width && place.x + place.width <= FB_WIDTH
+                     && place.height && place.y + place.height <= FB_HEIGHT)
+                  tt_journal_place(j, &place);
+            }
+         }
       }
       filestream_close(f);
       j->dirty = false; /* what was just read IS what is on disk */
-      if (j->count > 0)
-         TT_LOG(RETRO_LOG_INFO, "[prefetch] journal loaded: %u chain links\n", (unsigned)j->count);
+      if (j->count > 0 || j->places_count > 0)
+         TT_LOG(RETRO_LOG_INFO, "[prefetch] journal loaded: %u chain links, %d places\n",
+               (unsigned)j->count, j->places_count);
    }
 
    /* Serialise the journal into a malloc'd blob in the on-disk format (header
-    * + one 20-byte record per link). Memory-speed; NULL if empty or OOM. */
+    * + one 20-byte record per link, one of 12 per place). Memory-speed; NULL
+    * if empty or OOM. */
    static uint8_t *tt_journal_serialize(const TTJournal *j, size_t *out_len) {
-      size_t need = 16 + (size_t)j->count * 20;
+      size_t need = 16 + (size_t)j->count * 20 + (size_t)j->places_count * 12;
       uint8_t *buf;
       uint8_t *p;
       size_t i;
-      if (j->count == 0)
+      int k;
+      if (j->count == 0 && j->places_count == 0)
          return NULL;
       buf = (uint8_t *)malloc(need);
       if (buf == NULL)
@@ -4093,7 +4195,7 @@ static uint8_t *loaded_pixel(LoadedImage *image, int x, int y) {
       tt_put_le32(buf,      TT_JOURNAL_MAGIC);
       tt_put_le32(buf + 4,  TT_JOURNAL_VERSION);
       tt_put_le32(buf + 8,  (uint32_t)j->count);
-      tt_put_le32(buf + 12, 0);
+      tt_put_le32(buf + 12, (uint32_t)j->places_count);
       p = buf + 16;
       for (i = 0; i < j->cap; i++) {
          const TTJournalSlot *s = &j->slots[i];
@@ -4102,6 +4204,12 @@ static uint8_t *loaded_pixel(LoadedImage *image, int x, int y) {
          tt_put_le64(p, s->key);       p += 8;
          tt_put_le64(p, s->next_key);  p += 8;
          tt_put_le32(p, s->next_pages ? 1u : 0u); p += 4;
+      }
+      for (k = 0; k < j->places_count; k++, p += 12) {
+         const TTPlace *place = &j->places[k];
+         tt_put_le32(p,     place->hash);
+         tt_put_le32(p + 4, place->x     | (uint32_t)place->y      << 16);
+         tt_put_le32(p + 8, place->width | (uint32_t)place->height << 16);
       }
       *out_len = (size_t)(p - buf);
       return buf;
@@ -4297,6 +4405,7 @@ static uint8_t *loaded_pixel(LoadedImage *image, int x, int y) {
       self->journal_saved_frame = 0;
       self->journal_save_backoff = 0;
       self->journal_loaded = false;
+      self->places_due = false;
       self->inline_uploads_this_frame = 0;
       self->dbg_prefetch_issued = 0;
       self->dbg_prefetch_issued_last = 0;
@@ -4523,6 +4632,13 @@ static TTRect fromSRect(SRect rect) {
       texture_tracker_clear_palette_cache(self, dst);
    }
 
+   /* 0: uploads are the game's. 1: VRAM is being loaded, and the first of
+    * them says all; 2: it has. */
+   static int tt_vram_loading;
+
+   static uint32_t texture_tracker_hash_vram(struct TextureTracker *self,
+         TTRect rect, const uint16_t *src, uint32_t stride);
+
    static void recall_drop(struct TextureRecall *self, int i)
    {
       TextureUpload *upload = self->entries[i].rect.upload;
@@ -4673,6 +4789,80 @@ static TTRect fromSRect(SRect rect) {
       return x < y ? 1 : x > y ? -1 : 0;
    }
 
+   /* The 64x8 blocks of VRAM a load changed, a bit each */
+   typedef uint16_t VramBlocks[FB_HEIGHT / 8];
+
+   static int places_larger_first(const void *a, const void *b)
+   {
+      const TTPlace *x = (const TTPlace *)a, *y = (const TTPlace *)b;
+      uint32_t m = (uint32_t)x->width * x->height;
+      uint32_t n = (uint32_t)y->width * y->height;
+      return m < n ? 1 : m > n ? -1 : tt_place_cmp(x, y);
+   }
+
+   /* VRAM is a loaded state's, and what is known of it found: the textures
+    * of the pack that earlier sessions saw sent, at the places they were,
+    * are looked for in the rest. blocks NULL: all may be new. */
+   static void texture_tracker_find_places(struct TextureTracker *self,
+         const uint16_t *vram, const uint16_t *blocks)
+   {
+      const TTJournal *journal = &self->journal;
+      TTPlace *hits = NULL;
+      int count = 0, cap = 0, loading = tt_vram_loading;
+      int i, end;
+      self->places_due = false;
+      for (i = 0; i < journal->places_count; i = end)
+      {
+         const TTPlace *place = &journal->places[i];
+         uint16_t cols = (uint16_t)((2u << ((place->x + place->width - 1) >> 6))
+               - (1u << (place->x >> 6)));
+         bool     look = !blocks;
+         uint32_t hash;
+         unsigned y;
+         for (end = i + 1; end < journal->places_count
+               && !tt_place_rect_cmp(place, &journal->places[end]); end++) { }
+         for (y = place->y >> 3; !look && y <= (place->y + place->height - 1u) >> 3; y++)
+            look = (blocks[y] & cols) != 0;
+         if (look && self->recall.cover)
+            for (look = false, y = place->y; !look && y < (unsigned)place->y + place->height; y++)
+               look = memchr(self->recall.cover + (size_t)y * FB_WIDTH + place->x,
+                     0, place->width) != NULL;
+         if (!look)
+            continue;
+         hash = texture_tracker_hash_vram(self, make_rect(place->x, place->y,
+                  place->width, place->height), vram, 0);
+         for (; i < end; i++)
+            if (journal->places[i].hash == hash)
+               break;
+         if (i == end)
+            continue;
+         if (count == cap)
+         {
+            int      grown_cap = cap ? cap * 2 : 64;
+            TTPlace *grown     = (TTPlace *)realloc(hits, grown_cap * sizeof(*hits));
+            if (!grown)
+               break;
+            hits = grown;
+            cap  = grown_cap;
+         }
+         hits[count++] = journal->places[i];
+      }
+      if (count)
+         qsort(hits, count, sizeof(*hits), places_larger_first);
+      /* As if the game sent them now, the small over the large */
+      tt_vram_loading = 0;
+      for (i = 0; i < count; i++)
+         texture_tracker_upload(self, make_rect(hits[i].x, hits[i].y,
+                  hits[i].width, hits[i].height), vram, 0);
+      tt_vram_loading = loading;
+      free(hits);
+      if (count)
+      {
+         handle_lru_cache_clear(&self->handle_cache);
+         TT_LOG_VERBOSE(RETRO_LOG_INFO, "%d textures found in a loaded state\n", count);
+      }
+   }
+
    /* VRAM is a loaded state's: what the tracker knew of that is there comes
     * back, put down in the order it was, so a rollback leaves the rects as
     * they were; the rest is unknown. */
@@ -4682,9 +4872,11 @@ static TTRect fromSRect(SRect rect) {
       TextureRecall *recall = &self->recall;
       TextureRectVec found  = { NULL, 0, 0 };
       uint64_t rows[FB_HEIGHT];
+      VramBlocks blocks;
       unsigned y;
       int i;
 
+      memset(blocks, 0, sizeof(blocks));
       if (recall->cover)
       {
          memset(recall->cover, 0, (size_t)FB_WIDTH * FB_HEIGHT);
@@ -4707,21 +4899,29 @@ static TTRect fromSRect(SRect rect) {
       }
 
       for (y = 0; y < FB_HEIGHT; y++)
-         rows[y] = !self->vram_mirror
-               || !memcmp(self->vram_mirror + (size_t)y * FB_WIDTH,
-                     vram + (size_t)y * FB_WIDTH, FB_WIDTH * sizeof(uint16_t))
-               ? self->mirror_rows[y] : ++self->mirror_writes;
+      {
+         const uint16_t *was = self->vram_mirror + (size_t)y * FB_WIDTH;
+         const uint16_t *now = vram + (size_t)y * FB_WIDTH;
+         rows[y] = self->mirror_rows[y];
+         if (!self->vram_mirror || !memcmp(was, now, FB_WIDTH * sizeof(uint16_t)))
+            continue;
+         rows[y] = ++self->mirror_writes;
+         for (i = 0; i < FB_WIDTH / 64; i++)
+            if (memcmp(was + i * 64, now + i * 64, 64 * sizeof(uint16_t)))
+               blocks[y >> 3] |= (uint16_t)(1u << i);
+      }
       {
          bool changed = tracker_put_rects(self, found.items, found.count, false);
          tracker_put_mirror(self, vram, rows, changed);
       }
       TextureRectVec_free_storage(&found);
       enduring_arr_clear(&recall->placed.textures);
-   }
 
-   /* 0: uploads are the game's. 1: VRAM is being loaded, and the first of
-    * them says all; 2: it has. */
-   static int tt_vram_loading;
+      if (self->hd_textures_enabled && !self->replacement_mode_pages)
+         texture_tracker_find_places(self, vram, self->places_due ? NULL : blocks);
+      else
+         self->places_due = true;
+   }
 
    static uint32_t texture_tracker_hash_vram(struct TextureTracker *self,
          TTRect rect,
@@ -4939,6 +5139,7 @@ static TTRect fromSRect(SRect rect) {
          TextureRect whole = make_texture_rect(upload, 0, 0, toSRect(rect));
          rect_tracker_place(&self->tracker, whole);
          recall_note(&self->recall, &whole);
+         texture_tracker_note_place(self, rect, upload->hash);
       }
       /* Mark only - rebuilds are COALESCED (see texture_tracker_blit). Uploads
        * during streaming text (credits letters, dialogue glyphs) dirtied and
@@ -4967,6 +5168,26 @@ static TTRect fromSRect(SRect rect) {
       }
       texture_upload_release(upload); /* drop the local ref; rects hold their own */
       }
+   }
+
+   /* A texture of the pack was sent here: for a session that loads a state
+    * before it is again */
+   static void texture_tracker_note_place(struct TextureTracker *self,
+         TTRect rect, uint32_t hash) {
+      TTPlace place;
+      int i;
+      if (     !self->hd_textures_enabled
+            || rect.x + rect.width > FB_WIDTH || rect.y + rect.height > FB_HEIGHT)
+         return;
+      i = hd_key_set_lower_bound(&self->known_files, (uint64_t)hash << 32);
+      if (i >= self->known_files.count || (uint32_t)(self->known_files.keys[i] >> 32) != hash)
+         return;
+      place.hash   = hash;
+      place.x      = (uint16_t)rect.x;
+      place.y      = (uint16_t)rect.y;
+      place.width  = (uint16_t)rect.width;
+      place.height = (uint16_t)rect.height;
+      tt_journal_place(&self->journal, &place);
    }
 
    static void texture_tracker_load_hd_texture(struct TextureTracker *self, uint32_t hash) {
@@ -5171,10 +5392,9 @@ static TTRect fromSRect(SRect rect) {
     *    from each one, so the lookahead window slides along with the stream.
     *
     * Cost when everything is already known/cached: two sorted-set probes. */
-   /* The journal exists for the two Lazy modes only. In Eager (the upstream
-    * default) and whenever replacement is off it is completely inert: no
-    * recording, no prefetch walks, no file reads or writes - so the fork can
-    * not change stock behaviour in those configurations. */
+   /* The journal's chain links are for the two Lazy modes only: Eager (the
+    * upstream default) neither records nor walks them. (The places are for
+    * all; with replacement off nothing is read or written.) */
    static INLINE bool texture_tracker_journal_active(const struct TextureTracker *self) {
       return self->hd_textures_enabled && !self->eager_textures;
    }
@@ -5183,13 +5403,6 @@ static TTRect fromSRect(SRect rect) {
       uint64_t key = hd_pack_key(id);
       if (!texture_tracker_journal_active(self))
          return;
-      if (!self->journal_loaded) {
-         /* First use this session: read the trained map now. This coincides
-          * with the first replacement loads anyway, so the one small read is
-          * lost in that noise; it is never done in Eager / replacement-off. */
-         tt_journal_load_file(&self->journal);
-         self->journal_loaded = true;
-      }
       if (hd_key_set_insert(&self->journal_seen, key)) {
          if (self->journal_prev_valid && self->journal_prev_key != key)
             tt_journal_record(&self->journal, self->journal_prev_key, key, id.pages);
@@ -6075,6 +6288,8 @@ static bool is_power_of_two(int n) {
    static void texture_tracker_mirror_store(struct TextureTracker *self, TTRect rect, const uint16_t *src, uint32_t stride) {
       unsigned first = RHI_SRC_FIRST(stride, rect.x, rect.width);
       unsigned j;
+      if (src == self->vram_mirror)
+         return; /* a place in it (texture_tracker_find_places) */
       texture_tracker_invalidate_page_hashes(self, rect);
       texture_tracker_mirror_written(self, rect.y, rect.height);
       for (j = 0; j < rect.height; j++) {
@@ -6686,9 +6901,8 @@ static bool is_power_of_two(int n) {
       /* Re-arm the inline-upload budget for the next frame's draws. */
       self->inline_uploads_this_frame = 0;
 
-      /* Journal housekeeping - only while a Lazy mode is replacing textures
-       * (see texture_tracker_journal_active); otherwise nothing below runs. */
-      if (texture_tracker_journal_active(self)) {
+      /* Journal housekeeping - only while textures are replaced */
+      if (self->hd_textures_enabled) {
          /* Consume the outcome of the last background save. A failure means
           * the links are still unsaved: re-dirty and back the next attempt
           * off ~5 minutes, so a locked file can never become a periodic
@@ -8106,8 +8320,8 @@ void texture_tracker_set_config(TextureTracker *self,
     * frame from the option-refresh path, and only a changed menu value
     * overrides the in-game ']' toggle (texture_tracker_endFrame). */
    self->dump_enabled           = cfg->dump_enabled;
-   /* Switching from a Lazy mode to Eager retires the journal (it is inert in
-    * Eager): persist any training now, synchronously - this is option-apply
+   /* Switching from a Lazy mode to Eager retires the journal's chain (it is
+    * inert in Eager): persist any training now, synchronously - this is option-apply
     * time, not mid-frame. No-op when there is nothing unsaved. */
    if (!self->eager_textures && cfg->eager_textures)
       tt_journal_save_file(&self->journal);
@@ -8125,6 +8339,26 @@ void texture_tracker_set_config(TextureTracker *self,
          self->hd_textures_enabled = on;
          if (!on)
             texture_tracker_flush_hd_state(self); /* free HD VRAM immediately when turned off */
+         else
+         {
+            /* The one small read, as replacing begins and not in play */
+            if (!self->journal_loaded)
+               tt_journal_load_file(&self->journal);
+            self->journal_loaded = true;
+            {
+               int i;
+               for (i = 0; i < self->recall.count; i++)
+               {
+                  const TextureRect *t = &self->recall.entries[i].rect;
+                  if (     t->vram_rect.width  == t->upload->width
+                        && t->vram_rect.height == t->upload->height)
+                     texture_tracker_note_place(self, fromSRect(t->vram_rect),
+                           t->upload->hash);
+               }
+            }
+            if (self->places_due && self->vram_mirror)
+               texture_tracker_find_places(self, self->vram_mirror, NULL);
+         }
       }
    }
 }
