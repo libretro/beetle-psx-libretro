@@ -4815,6 +4815,69 @@ failed:
    return false;
 }
 
+/* The command buffer with the program that samples textures through
+ * @filter; NULL when it cannot be built. */
+static gl_draw_buffer *gl_command_buffer_build(uint8_t filter)
+{
+   size_t n_attrs;
+   const gl_attribute *attrs = gl_command_vertex_attributes(&n_attrs);
+   const char *vertex        = command_vertex;
+   const char *fragment      = command_fragment;
+   switch (filter)
+   {
+      case FILTER_MODE_SABR:
+         vertex   = command_vertex_xbr;
+         fragment = command_fragment_sabr;
+         break;
+      case FILTER_MODE_XBR:
+         vertex   = command_vertex_xbr;
+         fragment = command_fragment_xbr;
+         break;
+      case FILTER_MODE_BILINEAR:
+         fragment = command_fragment_bilinear;
+         break;
+      case FILTER_MODE_3POINT:
+         fragment = command_fragment_3point;
+         break;
+      case FILTER_MODE_JINC2:
+         fragment = command_fragment_jinc2;
+         break;
+      default:
+         break;
+   }
+   return gl_draw_buffer_build(vertex, fragment, VERTEX_BUFFER_LEN,
+         sizeof(gl_command_vertex), attrs, n_attrs);
+}
+
+/* Sampler units belong to the linked program and never change. Texture
+ * bindings still follow the live resources at each draw. */
+static void gl_command_samplers(gl_program *program)
+{
+   glUseProgram(program->id);
+   glUniform1i(gl_uniform_map_get(&program->uniforms, "fb_texture"), 0);
+   glUniform1i(gl_uniform_map_get(&program->uniforms, "hd_texture"), 1);
+   glUniform1i(gl_uniform_map_get(&program->uniforms, "palette_texture"), 2);
+   glUniform1i(gl_uniform_map_get(&program->uniforms, "fb_feedback_texture"), 3);
+   glUniform1i(gl_uniform_map_get(&program->uniforms, "blend_texture"), 4);
+}
+
+/* Another filter in play: its command buffer takes the place of the one
+ * there is, which has been drawn. False when it cannot be built: that one
+ * stays. */
+static bool gl_command_filter(gl_renderer *renderer, uint8_t filter)
+{
+   gl_draw_buffer *built = gl_command_buffer_build(filter);
+   if (!built)
+      return false;
+   gl_draw_buffer_free(renderer->command_buffer);
+   free(renderer->command_buffer);
+   renderer->command_buffer = built;
+   gl_command_locate(renderer);
+   if (built->program)
+      gl_command_samplers(built->program);
+   return true;
+}
+
 static bool gl_renderer_new(gl_renderer *renderer, gl_draw_config config)
 {
    gl_draw_buffer *command_buffer = NULL;
@@ -4932,58 +4995,12 @@ static bool gl_renderer_new(gl_renderer *renderer, gl_draw_config config)
    log_cb(RETRO_LOG_DEBUG, "Building OpenGL state (%dx internal res., %dbpp)\n", upscaling, depth);
 
    {
-      size_t cmd_n_attrs;
       size_t out_n_attrs;
-      const gl_attribute *cmd_attrs = gl_command_vertex_attributes(&cmd_n_attrs);
       const gl_attribute *out_attrs = gl_output_vertex_attributes(&out_n_attrs);
       gl_draw_buffer *output_buffer;
       gl_program *image_load_program;
 
-      switch(renderer->filter_type)
-      {
-         case FILTER_MODE_SABR:
-            command_buffer = gl_draw_buffer_build(
-                  command_vertex_xbr,
-                  command_fragment_sabr,
-                  VERTEX_BUFFER_LEN,
-                  sizeof(gl_command_vertex), cmd_attrs, cmd_n_attrs);
-            break;
-         case FILTER_MODE_XBR:
-            command_buffer = gl_draw_buffer_build(
-                  command_vertex_xbr,
-                  command_fragment_xbr,
-                  VERTEX_BUFFER_LEN,
-                  sizeof(gl_command_vertex), cmd_attrs, cmd_n_attrs);
-            break;
-         case FILTER_MODE_BILINEAR:
-            command_buffer = gl_draw_buffer_build(
-                  command_vertex,
-                  command_fragment_bilinear,
-                  VERTEX_BUFFER_LEN,
-                  sizeof(gl_command_vertex), cmd_attrs, cmd_n_attrs);
-            break;
-         case FILTER_MODE_3POINT:
-            command_buffer = gl_draw_buffer_build(
-                  command_vertex,
-                  command_fragment_3point,
-                  VERTEX_BUFFER_LEN,
-                  sizeof(gl_command_vertex), cmd_attrs, cmd_n_attrs);
-            break;
-         case FILTER_MODE_JINC2:
-            command_buffer = gl_draw_buffer_build(
-                  command_vertex,
-                  command_fragment_jinc2,
-                  VERTEX_BUFFER_LEN,
-                  sizeof(gl_command_vertex), cmd_attrs, cmd_n_attrs);
-            break;
-         case FILTER_MODE_NEAREST:
-         default:
-            command_buffer = gl_draw_buffer_build(
-                  command_vertex,
-                  command_fragment,
-                  VERTEX_BUFFER_LEN,
-                  sizeof(gl_command_vertex), cmd_attrs, cmd_n_attrs);
-      }
+      command_buffer = gl_command_buffer_build(renderer->filter_type);
 
       {
          char *out_src = gl_output_fragment_source();
@@ -5103,15 +5120,7 @@ static bool gl_renderer_new(gl_renderer *renderer, gl_draw_config config)
       uint32_t native_rgb5 = depth == 16 && !psx_hdr_active;
       uint32_t fixed_point_modulation = !psx_pgxp_color;
 
-      glUseProgram(command_buffer->program->id);
-      /* Sampler units belong to the linked program and never change. Texture
-       * bindings still follow the live resources at each draw. Rebuilding a
-       * filter program or recreating the context initializes them again here. */
-      glUniform1i(gl_uniform_map_get(&command_buffer->program->uniforms, "fb_texture"), 0);
-      glUniform1i(gl_uniform_map_get(&command_buffer->program->uniforms, "hd_texture"), 1);
-      glUniform1i(gl_uniform_map_get(&command_buffer->program->uniforms, "palette_texture"), 2);
-      glUniform1i(gl_uniform_map_get(&command_buffer->program->uniforms, "fb_feedback_texture"), 3);
-      glUniform1i(gl_uniform_map_get(&command_buffer->program->uniforms, "blend_texture"), 4);
+      gl_command_samplers(command_buffer->program);
       glUniform1ui(gl_uniform_map_get(&command_buffer->program->uniforms, "dither_scaling"), dither_scaling);
       glUniform1ui(gl_uniform_map_get(&command_buffer->program->uniforms,
                "fixed_point_modulation"), fixed_point_modulation);
@@ -7019,6 +7028,14 @@ framebuffer_kept:
 framebuffer_done:
    has_software_fb = new_software_fb;
 
+   /* The filter is the program's. (A frontend asked to take up a frame of
+    * the size it has does not make the context again.) */
+   if (filter != renderer->filter_type && !gl_command_filter(renderer, filter))
+   {
+      log_cb(RETRO_LOG_WARN, "[OpenGL]: Texture filter change failed. Keeping the one before.\n");
+      filter = renderer->filter_type;
+   }
+
    if (dither_mode == DITHER_OFF || psx_hdr_active)
       gl_draw_buffer_disable_attribute(renderer->command_buffer, "dither");
    else
@@ -7175,8 +7192,7 @@ framebuffer_done:
    *  destroy the OpenGL context which would destroy 'this' */
    reconfigure_frontend =
       renderer->internal_upscaling != upscaling ||
-      renderer->display_vram != display_vram ||
-      renderer->filter_type != filter;
+      renderer->display_vram != display_vram;
 
    renderer->internal_upscaling     = upscaling;
    renderer->display_vram           = display_vram;

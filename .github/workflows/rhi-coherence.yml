@@ -38,6 +38,8 @@ name: VRAM readback coherence
 # gl resolve: the end-of-frame resolve into native VRAM covers the tiles a
 # frame wrote, not their bounds, and VRAM still matches a model
 # (tools/glhost/resolve_lanes.sh).
+# gl filter: a texture filter picked in play draws what it draws from the
+# start (tools/glhost/filter_lanes.sh).
 # managed rollback: with the savestate lifetime callbacks, one-frame
 # rollback at 4x on OpenGL and Software (inline and with raster workers)
 # draws and reads back what uninterrupted play does, and ordinary rollback
@@ -140,6 +142,8 @@ jobs:
         run: sh tools/glhost/copy_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
       - name: OpenGL resolve lanes
         run: sh tools/glhost/resolve_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
+      - name: OpenGL texture filter lanes
+        run: sh tools/glhost/filter_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
       - name: Managed rollback lanes
         run: sh tools/glhost/lifetime_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
       - name: PGXP rollback lanes
