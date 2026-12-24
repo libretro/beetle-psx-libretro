@@ -1,0 +1,86 @@
+#!/bin/sh
+# Random primitives of every kind on the hardware renderers, run headless
+# through glhost and vkhost. Content is gen_prim_exe.py, read back through
+# GP0(C0h) with the software framebuffer off.
+#
+# VRAM must be as the Software renderer leaves it:
+# - at native resolution, for triangles, quads and lines, flat, shaded and
+#   textured, blended, masked, windowed and dithered, on OpenGL and Vulkan;
+# - at 4x, for quads square to the screen with a texel a pixel;
+# - with HDR output, where Vulkan keeps the colours wide, for flat and
+#   neutrally textured primitives (shaded and blended ones stay wide there).
+#
+# Usage (from the repository root, after a HAVE_HW=1 build):
+#   sh tools/glhost/prim_lanes.sh [core.so]
+set -e
+cd "$(dirname "$0")/../.."
+CORE="${1:-./mednafen_psx_hw_libretro.so}"
+OUT=/tmp/glhost_prim_lanes
+SYS=/tmp/vkhost_sys
+P=beetle_psx_hw
+FRAMES=30
+
+make -s -C tools/glhost glhost
+make -s -C tools/vkhost vkhost
+mkdir -p "$OUT" "$SYS"
+[ -f "$SYS/scph5501.bin" ] || head -c 524288 /dev/zero > "$SYS/scph5501.bin"
+fail=0
+
+# lane <kinds> <name=options>...: names begin gl or vk
+lane()
+{
+   kinds="$1"
+   shift
+   python3 tools/glhost/gen_prim_exe.py "$OUT/prim.exe" "$kinds"
+   case "$kinds" in
+      *dither*) all="${P}_dither_mode=1x(native)" ;;
+      *)        all="${P}_dither_mode=disabled" ;;
+   esac
+   all="$all;${P}_renderer_software_fb=disabled;${P}_pgxp_mode=disabled"
+   rm -f "$OUT"/*.bin
+   GLHOST_VARS="$all;${P}_renderer=software" GLHOST_RAM_OUT="$OUT/sw.bin:100000:20000" \
+      tools/glhost/glhost "$CORE" "$OUT/prim.exe" - "$FRAMES" "$OUT/sw" > "$OUT/sw.log" 2>&1 ||
+      { cat "$OUT/sw.log"; exit 1; }
+   for run in "$@"; do
+      name="${run%%=*}"
+      opts="$all;${run#*=}"
+      case "$name" in
+         vk*) VKHOST_VARS="$opts;${P}_renderer=hardware_vk" \
+                 VKHOST_RAM_OUT="$OUT/$name.bin:100000:20000" \
+                 tools/vkhost/vkhost "$CORE" "$OUT/prim.exe" - "$FRAMES" "$OUT/$name" ;;
+         *)   GLHOST_VARS="$opts;${P}_renderer=hardware_gl" \
+                 GLHOST_RAM_OUT="$OUT/$name.bin:100000:20000" \
+                 tools/glhost/glhost "$CORE" "$OUT/prim.exe" - "$FRAMES" "$OUT/$name" ;;
+      esac > "$OUT/$name.log" 2>&1 || { cat "$OUT/$name.log"; exit 1; }
+      python3 - "$OUT" "$name" "$kinds" <<'EOF' || fail=1
+import struct, sys
+out, name, kinds = sys.argv[1:]
+def load(n):
+    d = open('%s/%s.bin' % (out, n), 'rb').read()
+    return struct.unpack('<%dH' % (len(d) // 2), d)
+sw = load('sw')
+if len(set(sw)) < 50:
+    sys.exit('%s: nothing was drawn' % kinds)
+bad = sum(a != b for a, b in zip(sw, load(name)))
+print('%-34s %-7s pixels differing from the Software renderer: %d of %d' % (kinds, name, bad, len(sw)))
+sys.exit(bad != 0)
+EOF
+   done
+}
+
+R="${P}_internal_resolution"
+SDR="${P}_color_format=24bit"
+for kinds in line+gouraud+semi tex+gouraud+window quad+tex+raw+mask+semi \
+      dither+line+gouraud dither+quad+tex+gouraud+semi; do
+   lane "$kinds" "gl_1x=$R=1x(native)" "vk_1x=$R=1x(native);$SDR"
+done
+for kinds in quad+axis+semi quad+axis+tex+raw+one+flipped+window quad+axis+tex+grey+one+semi+mask; do
+   lane "$kinds" "gl_4x=$R=4x" "vk_4x=$R=4x;$SDR"
+done
+for kinds in quad quad+tex+grey; do
+   lane "$kinds" "vk_hdr=$R=1x(native)"
+done
+lane quad+axis "vk_hdr4x=$R=4x" "vk_hdrms=$R=1x(native);${P}_msaa=4x"
+
+[ "$fail" = 0 ] || { echo 'prim_lanes: FAIL'; exit 1; }
+echo 'prim_lanes: PASS'

@@ -99,3 +99,7 @@ VK_SPIRV_MODULE(hdr_bloom_up_frag, "hdr.bloom.up.frag.inc")
 VK_SPIRV_MODULE(hdr_post_frag, "hdr.post.frag.inc")
 VK_SPIRV_MODULE(mipmap_energy_frag, "mipmap.energy.frag.inc")
 VK_SPIRV_MODULE(mipmap_energy_blur_frag, "mipmap.energy.blur.frag.inc")
+/* (compute modules added at the end leave the packed bytes before them, and
+ * so the packs' text, as they were) */
+VK_SPIRV_MODULE(resolve_to_unscaled_hdr16, "resolve.hdr16.unscaled.comp.inc")
+VK_SPIRV_MODULE(resolve_msaa_to_unscaled_hdr16, "resolve.hdr16.msaa.unscaled.comp.inc")

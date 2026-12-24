@@ -6986,6 +6986,12 @@ static bool vk_spirv_unpack(void)
    static const ShaderModuleInfo resolve_msaa_to_unscaled_info =
 #include "shaders_vulkan/prebuilt/resolve.msaa.unscaled.comp.info.inc"
       ;
+   static const ShaderModuleInfo resolve_to_unscaled_hdr16_info =
+#include "shaders_vulkan/prebuilt/resolve.hdr16.unscaled.comp.info.inc"
+      ;
+   static const ShaderModuleInfo resolve_msaa_to_unscaled_hdr16_info =
+#include "shaders_vulkan/prebuilt/resolve.hdr16.msaa.unscaled.comp.info.inc"
+      ;
    static const ShaderModuleInfo msaa_resolve_weighted_comp_info =
 #include "shaders_vulkan/prebuilt/msaa_resolve_weighted.comp.info.inc"
       ;
@@ -8017,11 +8023,6 @@ static void renderer_init_primitive_feedback_pipelines(Renderer *self)
 
 static void renderer_init_pipelines(Renderer *self)
 {
-   if (self->msaa > 1)
-      self->pipelines.resolve_to_unscaled = device_request_program_compute_code(self->device, VK_SPIRV(resolve_msaa_to_unscaled), VK_SPIRV_SIZE(resolve_msaa_to_unscaled), &resolve_msaa_to_unscaled_info);
-   else
-      self->pipelines.resolve_to_unscaled = device_request_program_compute_code(self->device, VK_SPIRV(resolve_to_unscaled), VK_SPIRV_SIZE(resolve_to_unscaled), &resolve_to_unscaled_info);
-
    self->pipelines.msaa_resolve_weighted = device_request_program_compute_code(self->device, VK_SPIRV(msaa_resolve_weighted_comp), VK_SPIRV_SIZE(msaa_resolve_weighted_comp), &msaa_resolve_weighted_comp_info);
    self->pipelines.msaa_resolve_weighted_sdr = device_request_program_compute_code(self->device, VK_SPIRV(msaa_resolve_weighted_sdr_comp), VK_SPIRV_SIZE(msaa_resolve_weighted_sdr_comp), &msaa_resolve_weighted_sdr_comp_info);
 
@@ -8064,6 +8065,9 @@ static void renderer_init_pipelines(Renderer *self)
     * unchanged. */
 #define SSP_FB16 (self->scaled_fb_format == VK_FORMAT_R16G16B16A16_SFLOAT)
 #define SSP(a) device_request_program_compute_code(self->device, SSP_FB16 ? VK_SPIRV(a##_hdr16) : VK_SPIRV(a), SSP_FB16 ? VK_SPIRV_SIZE(a##_hdr16) : VK_SPIRV_SIZE(a), SSP_FB16 ? &a##_hdr16##_info : &a##_info)
+
+   self->pipelines.resolve_to_unscaled = self->msaa > 1 ?
+      SSP(resolve_msaa_to_unscaled) : SSP(resolve_to_unscaled);
 
    if (!device_can_blit_images())
       device_set_blit_program(self->device,

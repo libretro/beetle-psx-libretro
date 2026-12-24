@@ -93,6 +93,8 @@ mkdir -p prebuilt
 # the storage image format qualifier to rgba16f. SDR builds are unaffected.
 "$GLSLC" -o prebuilt/resolve.hdr16.scaled.comp.inc -mfmt=c -DSCALED -DHDR16 resolve.comp
 "$GLSLC" -o prebuilt/resolve.hdr16.msaa.scaled.comp.inc -mfmt=c -DSCALED -DMSAA -DHDR16 resolve.comp
+"$GLSLC" -o prebuilt/resolve.hdr16.unscaled.comp.inc -mfmt=c -DUNSCALED -DHDR16 resolve.comp
+"$GLSLC" -o prebuilt/resolve.hdr16.msaa.unscaled.comp.inc -mfmt=c -DUNSCALED -DMSAA -DHDR16 resolve.comp
 "$GLSLC" -o prebuilt/msaa_resolve_weighted.comp.inc -mfmt=c -DHDR16 msaa_resolve_weighted.comp
 "$GLSLC" -o prebuilt/msaa_resolve_weighted.sdr.comp.inc -mfmt=c msaa_resolve_weighted.comp
 # The multisampled framebuffer's copies and fill as draws, for a device

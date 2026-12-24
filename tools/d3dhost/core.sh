@@ -316,6 +316,31 @@ for host in d3d12 d3d11; do
       fail=1
    fi
 done
+# Random primitives (tools/glhost/gen_prim_exe.py; tools/glhost/prim_lanes.sh
+# holds Vulkan to the Software renderer): the same VRAM, blended and masked
+# at native resolution, and with the wide colours of HDR output.
+while IFS='|' read -r name kinds vars; do
+   [ -n "$name" ] || continue
+   python3 tools/glhost/gen_prim_exe.py "$T/$name.exe" "$kinds"
+   PV="${P}_renderer_software_fb=disabled;${P}_pgxp_mode=disabled;${P}_dither_mode=disabled;$vars"
+   VKHOST_NEGOTIATION=1 VKHOST_SYSTEM_DIR="$T/sys" VKHOST_SAVE_DIR="$(vk_save)" \
+      VKHOST_VARS="${P}_renderer=hardware_vk;$PV" VKHOST_RAM_OUT="$T/${name}_vk.bin:100000:20000" \
+      tools/vkhost/vkhost "$CORE" "$T/$name.exe" - 60 "$T/vk_$name" > "$T/vk_$name.log" 2>&1 ||
+      { tail -5 "$T/vk_$name.log"; echo "$name: vkhost failed"; exit 1; }
+   d3d_pair "$name" "$PV" "$name.exe" 60 "$name"
+   for host in d3d12 d3d11; do
+      if [ "$(cat "$T/${host}_$name.status" 2>/dev/null)" = 0 ] && [ -s "$T/${name}_$host.bin" ] &&
+            cmp -s -n 131072 "$T/${name}_vk.bin" "$T/${name}_$host.bin"; then
+         echo "$name: VRAM as Vulkan leaves it on $host"
+      else
+         echo "$name: $host failed or leaves other VRAM than Vulkan"
+         fail=1
+      fi
+   done
+done <<EOF
+prims|quad+tex+raw+mask+semi|${P}_internal_resolution=1x(native);${P}_color_format=24bit
+prims_hdr|quad+tex+grey|${P}_internal_resolution=1x(native);${P}_color_format=30bit_hdr
+EOF
 # HDR: the frame handed over is 10 bits a channel, HDR10. Its texels are
 # compared as they are, not cut to 8 bits. The encode is a chain of
 # powers and products whose rounding a driver may take either way, as in

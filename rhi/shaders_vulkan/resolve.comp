@@ -130,6 +130,21 @@ void main()
 	 * a no-op. */
 	value = mix(value, vec4(0.0), isnan(value));
 
+#if defined(HDR16)
+	/* A drawn colour is stored almost half a byte code low on the wide
+	 * target (truncate_color8 in primitive.h), and a 16-bit float may be
+	 * cut rather than rounded: up to 1/1024 of the value, an eighth of a
+	 * code, lower still. One that is the first code of an RGB5 level would
+	 * fall to the level below, and lower again each time it is drawn from
+	 * what was read here. Give those their level back; anything else, a
+	 * colour written exactly included, stays as it is. */
+	{
+		vec3 code  = max(value.rgb, vec3(0.0)) * 255.0;
+		vec3 level = floor((code + 0.52 + min(code / 1024.0, vec3(0.125))) / 8.0);
+		value.rgb  = max(value.rgb, level * (8.0 / 255.0));
+	}
+#endif
+
 	uint packed_color = pack_abgr1555(value);
 	if (EXPANDED_COLOR != 0)
 		packed_color |= ABGR1555_BYTE_COLOR;

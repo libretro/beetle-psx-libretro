@@ -2,10 +2,10 @@
  * Indices, infos, specialization defaults and pack offsets of the
  * D3D renderers' shaders (rhi/rhi_d3d_shaders.h). */
 
-#define RHI_D3D_NUM_SHADERS 98
-#define RHI_D3D_DXBC_PACK_BYTES 4235112u
-#define RHI_D3D_DXIL_PACK_BYTES 2467808u
-#define RHI_D3D_DXIL_PACK_HASH 0x98c6f1306b187ea1ull
+#define RHI_D3D_NUM_SHADERS 100
+#define RHI_D3D_DXBC_PACK_BYTES 4243128u
+#define RHI_D3D_DXIL_PACK_BYTES 2476288u
+#define RHI_D3D_DXIL_PACK_HASH 0x573d6f294a0fc4ecull
 
 enum rhi_d3d_shader_id
 {
@@ -106,11 +106,13 @@ enum rhi_d3d_shader_id
    RHI_D3D_SHADER_hdr_bloom_up_frag = 94,
    RHI_D3D_SHADER_hdr_post_frag = 95,
    RHI_D3D_SHADER_mipmap_energy_frag = 96,
-   RHI_D3D_SHADER_mipmap_energy_blur_frag = 97
+   RHI_D3D_SHADER_mipmap_energy_blur_frag = 97,
+   RHI_D3D_SHADER_resolve_hdr16_unscaled_comp = 98,
+   RHI_D3D_SHADER_resolve_hdr16_msaa_unscaled_comp = 99
 };
 
 /* The module each is made from (rhi/shaders_vulkan/prebuilt/<name>.inc). */
-static const char *const rhi_d3d_shader_names[98] = {
+static const char *const rhi_d3d_shader_names[100] = {
    "quad.vert",
    "upscaler_motion.vert",
    "upscaler_motion.frag",
@@ -208,10 +210,12 @@ static const char *const rhi_d3d_shader_names[98] = {
    "hdr.bloom.up.frag",
    "hdr.post.frag",
    "mipmap.energy.frag",
-   "mipmap.energy.blur.frag"
+   "mipmap.energy.blur.frag",
+   "resolve.hdr16.unscaled.comp",
+   "resolve.hdr16.msaa.unscaled.comp"
 };
 
-static const struct rhi_d3d_shader_info rhi_d3d_shader_infos[98] = {
+static const struct rhi_d3d_shader_info rhi_d3d_shader_infos[100] = {
    { RHI_D3D_STAGE_VS, { 1u, 1u, 1u }, { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 1u }, 0x1u, 1u, { { 255u, 0u, 6u, 13u } } },
    { RHI_D3D_STAGE_VS, { 1u, 1u, 1u }, { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 2u }, 0x3u, 1u, { { 255u, 0u, 6u, 13u } } },
    { RHI_D3D_STAGE_PS, { 1u, 1u, 1u }, { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 1u }, 0x0u, 1u, { { 255u, 0u, 6u, 13u } } },
@@ -310,9 +314,11 @@ static const struct rhi_d3d_shader_info rhi_d3d_shader_infos[98] = {
    { RHI_D3D_STAGE_PS, { 1u, 1u, 1u }, { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 26u, 0u, 0u, 0u, 0u, 7u }, 0x0u, 16u, { { 0u, 8u, 4u, 8u }, { 0u, 9u, 1u, 9u }, { 0u, 9u, 2u, 9u }, { 0u, 11u, 1u, 11u }, { 0u, 11u, 2u, 11u }, { 0u, 10u, 1u, 10u }, { 0u, 10u, 2u, 10u }, { 0u, 12u, 1u, 12u }, { 0u, 12u, 2u, 12u }, { 0u, 0u, 1u, 0u }, { 0u, 0u, 2u, 0u }, { 255u, 0u, 6u, 13u }, { 0u, 1u, 1u, 1u }, { 0u, 1u, 2u, 1u }, { 0u, 2u, 1u, 2u }, { 0u, 2u, 2u, 2u } } },
    { RHI_D3D_STAGE_PS, { 1u, 1u, 1u }, { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 9u, 3u }, 0x0u, 4u, { { 0u, 0u, 1u, 0u }, { 0u, 0u, 2u, 0u }, { 255u, 0u, 6u, 13u }, { 2u, 0u, 7u, 12u } } },
    { RHI_D3D_STAGE_PS, { 1u, 1u, 1u }, { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 3u }, 0x0u, 3u, { { 0u, 0u, 1u, 0u }, { 0u, 0u, 2u, 0u }, { 255u, 0u, 6u, 13u } } },
+   { RHI_D3D_STAGE_CS, { 8u, 8u, 1u }, { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 1024u, 0u, 9u, 0u }, 0x0u, 5u, { { 1u, 0u, 4u, 10u }, { 0u, 1u, 1u, 1u }, { 0u, 1u, 2u, 1u }, { 0u, 0u, 3u, 0u }, { 2u, 0u, 7u, 12u } } },
+   { RHI_D3D_STAGE_CS, { 8u, 8u, 1u }, { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 1024u, 0u, 9u, 0u }, 0x0u, 5u, { { 1u, 0u, 4u, 10u }, { 0u, 1u, 1u, 1u }, { 0u, 1u, 2u, 1u }, { 0u, 0u, 3u, 0u }, { 2u, 0u, 7u, 12u } } },
 };
 
-static const struct rhi_d3d_shader_specs rhi_d3d_shader_specs[98] = {
+static const struct rhi_d3d_shader_specs rhi_d3d_shader_specs[100] = {
    { 0u, {} },
    { 0u, {} },
    { 0u, {} },
@@ -411,12 +417,14 @@ static const struct rhi_d3d_shader_specs rhi_d3d_shader_specs[98] = {
    { 1u, { { 1u, 0x0u } } },
    { 1u, { { 0u, 0x0u } } },
    { 0u, {} },
+   { 5u, { { 1u, 0x0u }, { 3u, 0x1u }, { 7u, 0x0u }, { 8u, 0x0u }, { 0u, 0x1u } } },
+   { 5u, { { 1u, 0x0u }, { 3u, 0x1u }, { 0u, 0x1u }, { 7u, 0x0u }, { 8u, 0x0u } } },
 };
 
 /* Offset and size of each shader in the unpacked frames; size 0:
  * none (DXBC: multisampled storage images; DXIL: graphics stages,
  * which come in pairs). */
-static const uint32_t rhi_d3d_dxbc_blobs[98][2] = {
+static const uint32_t rhi_d3d_dxbc_blobs[100][2] = {
    { 0u, 576u },
    { 576u, 688u },
    { 1264u, 452u },
@@ -515,9 +523,11 @@ static const uint32_t rhi_d3d_dxbc_blobs[98][2] = {
    { 4164768u, 64784u },
    { 4229552u, 3588u },
    { 4233140u, 1972u },
+   { 4235112u, 3952u },
+   { 4239064u, 4064u },
 };
 
-static const uint32_t rhi_d3d_dxil_blobs[98][2] = {
+static const uint32_t rhi_d3d_dxil_blobs[100][2] = {
    { 0u, 0u },
    { 0u, 0u },
    { 0u, 0u },
@@ -616,6 +626,8 @@ static const uint32_t rhi_d3d_dxil_blobs[98][2] = {
    { 0u, 0u },
    { 0u, 0u },
    { 0u, 0u },
+   { 2467808u, 4324u },
+   { 2472132u, 4156u },
 };
 
 /* D3D12 vertex/pixel pairs, linked: vertex shader, pixel shader,

@@ -59,6 +59,12 @@ while read -r m; do
    fi
    echo "module $m" >> "$WORK/list"
 done
+# Compute modules after the last graphics one in modules.h go after the
+# pairs: adding one there leaves the packed bytes before it as they were.
+LATE=$(awk '/\.(vert|frag)$/ { n = NR } { m[NR] = $0 }
+   END { for (i = n + 1; i <= NR; i++) print m[i] }' "$WORK/list")
+grep -vxF -e "$LATE" "$WORK/list" > "$WORK/list.early" || true
+mv "$WORK/list.early" "$WORK/list"
 # D3D12 links a vertex and a pixel shader register for register: each
 # pair the renderer uses gets its own linked DXIL.
 i=0
@@ -68,4 +74,5 @@ sh tools/spirv_d3d/pairs.sh | while read -r v f; do
    echo "pair $v $f pair$i" >> "$WORK/list"
    i=$((i + 1))
 done
+[ -z "$LATE" ] || echo "$LATE" >> "$WORK/list"
 "$WORK/d3d_pack" "$WORK/list" "$WORK" "$OUT"
