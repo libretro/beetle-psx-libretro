@@ -4506,6 +4506,8 @@ static uint8_t *loaded_pixel(LoadedImage *image, int x, int y) {
       free(self->cached_page_bounds);
       free(self->cached_palette_hashes);
       fused_pages_deinit(&self->fused_pages); /* embedded FusedPages: explicit deinit (was default teardown) */
+      rrvec_clear(&self->restorable_rects);
+      free(self->restorable_rects.items);
       recall_free(&self->recall);
       rect_tracker_deinit(&self->tracker); /* embedded RectTracker: explicit deinit (was default teardown) */
       /* Signal and drop the IO worker pool last. Previously self->iothread was
