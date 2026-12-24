@@ -20,7 +20,7 @@
 #include "rhi_lib_vulkan.c"
 
 #include <memalign.h>
-#include <libretro_deko3d.h>
+#include "rhi_deko3d_library.h"
 
 #include "rhi_deko3d_shaders.h"
 #include "shaders_deko3d/prebuilt/deko3d_shaders.h"
@@ -45,6 +45,14 @@
  * what it takes at a time of the frame's memory after that. */
 #define RHI_DEKO3D_LIST_BYTES     (32u << 10)
 #define RHI_DEKO3D_LIST_MORE      (64u << 10)
+/* deko3d keeps a list's pieces, 16 bytes each, in memory of its own that it
+ * takes by the kilobyte, room for 62. dkCmdBufClear puts the last kilobyte
+ * back into use and loses the others until the program ends (0.5.0's
+ * dk_cmdbuf.cpp). So a command buffer gets no more than fit in one, and a
+ * list that needs more goes on in another command buffer: spare ones of the
+ * frame context, made when first needed and kept. */
+#define RHI_DEKO3D_LIST_PIECES    56
+#define RHI_DEKO3D_SPARE_CMDBUFS  32
 /* Memory blocks the images and buffers are cut from, and the pieces. */
 #define RHI_DEKO3D_BLOCKS         256
 #define RHI_DEKO3D_PIECES         4096
@@ -159,6 +167,10 @@ typedef struct rhi_deko3d_program
 typedef struct rhi_deko3d_frame
 {
    DkCmdBuf dk_cmdbufs[RHI_DEKO3D_LISTS];
+   DkCmdBuf dk_spare_cmdbufs[RHI_DEKO3D_SPARE_CMDBUFS];
+   unsigned dk_spares_used;
+   DkCmdBuf dk_now[RHI_DEKO3D_LISTS];         /* what each list records to */
+   unsigned dk_list_pieces[RHI_DEKO3D_LISTS]; /* in that one, since its clear */
    rhi_deko3d_block *dk_upload[RHI_DEKO3D_UPLOAD_BLOCKS];
    unsigned dk_upload_block;       /* the one being filled */
    uint32_t dk_upload_used;        /* of that block */
@@ -182,6 +194,8 @@ enum rhi_deko3d_slot_kind
 typedef struct rhi_deko3d_list
 {
    DkCmdBuf dk_cmdbuf;
+   DkCmdList dk_parts[RHI_DEKO3D_SPARE_CMDBUFS];       /* recorded before what is in it */
+   unsigned dk_num_parts;
    DkGpuAddr dk_constants[VULKAN_NUM_DESCRIPTOR_SETS][VULKAN_NUM_BINDINGS];
    uint32_t dk_constant_bytes[VULKAN_NUM_DESCRIPTOR_SETS][VULKAN_NUM_BINDINGS];
    uint8_t dk_slot_kind[VULKAN_NUM_DESCRIPTOR_SETS][VULKAN_NUM_BINDINGS];
@@ -199,6 +213,7 @@ typedef struct rhi_deko3d_list
    /* The last work a barrier in this list orders before what follows:
     * drawing only; drawing and compute; all, copies included. */
    uint64_t dk_drawing_done, dk_shading_done, dk_all_done;
+   int dk_copied;                                      /* since the last full barrier */
 
    const rhi_deko3d_program *dk_program_bound[2];      /* graphics, compute */
    DkResHandle dk_textures[RHI_DEKO3D_NUM_STAGES][VULKAN_NUM_BINDINGS];
@@ -667,11 +682,50 @@ static void rhi_deko3d_add_commands(void *user, DkCmdBuf cmdbuf, size_t least)
    uint32_t bytes = RHI_DEKO3D_LIST_MORE, offset = 0;
    rhi_deko3d_block *from = NULL;
    DkGpuAddr address;
+   unsigned i;
    (void)user;
+   for (i = 0; i < RHI_DEKO3D_LISTS; i++)
+      if (rhi_deko3d_cur()->dk_now[i] == cmdbuf)
+         rhi_deko3d_cur()->dk_list_pieces[i]++;
    if (least > bytes)
       bytes = ((uint32_t)least + 0xfffu) & ~0xfffu;
    if (rhi_deko3d_upload_at(bytes, 256, &address, &from, &offset))
       dkCmdBufAddMemory(cmdbuf, from->dk_mem, offset, bytes);
+}
+
+static DkCmdBuf rhi_deko3d_make_cmdbuf(void)
+{
+   DkCmdBufMaker maker;
+   dkCmdBufMakerDefaults(&maker, rhi_deko3d.dk_device);
+   maker.cbAddMem = rhi_deko3d_add_commands;
+   return dkCmdBufCreate(&maker);
+}
+
+/* Room for so many more pieces in the list's command buffer, or another
+ * one. What the list has set stays set: the GPU runs the parts in turn. */
+static void rhi_deko3d_list_room(rhi_deko3d_list *cs, unsigned pieces)
+{
+   rhi_deko3d_frame *f = rhi_deko3d_cur();
+   const unsigned i = (unsigned)(cs - rhi_deko3d.dk_lists);
+   f->dk_list_pieces[i] += pieces;
+   if (f->dk_list_pieces[i] > RHI_DEKO3D_LIST_PIECES && f->dk_spares_used < RHI_DEKO3D_SPARE_CMDBUFS)
+   {
+      rhi_deko3d_block *from = NULL;
+      uint32_t offset = 0;
+      DkGpuAddr address;
+      DkCmdList part;
+      DkCmdBuf *spare = &f->dk_spare_cmdbufs[f->dk_spares_used];
+      if ((!*spare && !(*spare = rhi_deko3d_make_cmdbuf())) ||
+            !rhi_deko3d_upload_at(RHI_DEKO3D_LIST_MORE, 256, &address, &from, &offset))
+         return;
+      f->dk_spares_used++;
+      dkCmdBufAddMemory(*spare, from->dk_mem, offset, RHI_DEKO3D_LIST_MORE);
+      if ((part = dkCmdBufFinishList(cs->dk_cmdbuf)))
+         cs->dk_parts[cs->dk_num_parts++] = part;
+      cs->dk_cmdbuf        = f->dk_now[i] = *spare;
+      /* (and the list's first and last) */
+      f->dk_list_pieces[i] = pieces + 3;
+   }
 }
 
 /* ------------------------------------------------------------------ */
@@ -699,8 +753,10 @@ static void rhi_deko3d_barrier(rhi_deko3d_list *cs, unsigned order, uint32_t inv
          dkCmdBufBarrier(cs->dk_cmdbuf, DkBarrier_Primitives, invalidate);
          break;
       default:
+         rhi_deko3d_list_room(cs, 2);
          dkCmdBufBarrier(cs->dk_cmdbuf, DkBarrier_Full, invalidate);
          cs->dk_all_done = rhi_deko3d.dk_serial;
+         cs->dk_copied   = 0;
          break;
    }
    if (order != RHI_DEKO3D_ORDER_DRAWING)
@@ -752,6 +808,8 @@ static void rhi_deko3d_image_use(CommandBuffer *cb, rhi_deko3d_image *img, unsig
    }
    if (order >= 0)
       rhi_deko3d_barrier(cs, (unsigned)order, DkInvalidateFlags_Image);
+   if (copies)
+      cs->dk_copied = 1;
    /* (numbered with the work about to be recorded) */
    if (writes)
    {
@@ -1392,6 +1450,7 @@ static CommandBufferHandle device_request_command_buffer(Device *self, CommandBu
    CommandBufferHandle h;
    rhi_deko3d_list *cs;
    DkColorWriteState writes;
+   DkViewportSwizzle down;
    unsigned i, j;
    h.data = NULL;
    for (i = 0; i < RHI_DEKO3D_LISTS; i++)
@@ -1407,7 +1466,8 @@ static CommandBufferHandle device_request_command_buffer(Device *self, CommandBu
    cs     = &rhi_deko3d.dk_lists[i];
    memset(h.data, 0, sizeof(*h.data));
    memset(cs, 0, sizeof(*cs));
-   cs->dk_cmdbuf = rhi_deko3d_cur()->dk_cmdbufs[i];
+   cs->dk_cmdbuf = rhi_deko3d_cur()->dk_now[i];
+   rhi_deko3d_list_room(cs, 3);
    for (i = 0; i < RHI_DEKO3D_NUM_STAGES; i++)
    {
       for (j = 0; j < VULKAN_NUM_BINDINGS; j++)
@@ -1426,6 +1486,13 @@ static CommandBufferHandle device_request_command_buffer(Device *self, CommandBu
          RHI_DEKO3D_DESCRIPTORS * sizeof(DkImageDescriptor), StockSampler_Count);
    dkColorWriteStateDefaults(&writes);
    dkCmdBufBindColorWriteState(cs->dk_cmdbuf, &writes);
+   /* The device's origin is the upper left, with clip space's y up: turned
+    * over, y is down and row 0 at -1, as Vulkan has it. */
+   down.x = DkSwizzle_PositiveX;
+   down.y = DkSwizzle_NegativeY;
+   down.z = DkSwizzle_PositiveZ;
+   down.w = DkSwizzle_PositiveW;
+   dkCmdBufSetViewportSwizzles(cs->dk_cmdbuf, 0, &down, 1);
    commandbuffer_begin_context(h.data);
    return h;
 }
@@ -1448,9 +1515,17 @@ static void device_submit(Device *self, CommandBufferHandle *cmd, Fence *fence,
       unsigned semaphore_count, Semaphore *semaphores)
 {
    CommandBuffer *cb = cbh_get(cmd);
+   unsigned i;
    (void)semaphore_count; (void)semaphores;
    if (!cb)
       return;
+   /* The fence is the 3D engine's to signal, which does not wait for the copy
+    * and 2D engines by itself. */
+   if (RHI_DEKO3D_LIST(cb)->dk_copied)
+      rhi_deko3d_barrier(RHI_DEKO3D_LIST(cb), RHI_DEKO3D_ORDER_ALL,
+            DkInvalidateFlags_Image | DkInvalidateFlags_Shader);
+   for (i = 0; i < RHI_DEKO3D_LIST(cb)->dk_num_parts; i++)
+      dkQueueSubmitCommands(rhi_deko3d.dk_queue, RHI_DEKO3D_LIST(cb)->dk_parts[i]);
    dkQueueSubmitCommands(rhi_deko3d.dk_queue, dkCmdBufFinishList(RHI_DEKO3D_LIST(cb)->dk_cmdbuf));
    rhi_deko3d.dk_submission++;
    /* (the GPU's cache is written back with it: the CPU may read what the
@@ -1506,10 +1581,16 @@ static void fenceholder_release_reference(struct FenceHolder *self)
 /* A frame context's lists, empty again and each with its own memory. */
 static void rhi_deko3d_lists_reset(unsigned frame)
 {
+   rhi_deko3d_frame *f = &rhi_deko3d.dk_frames[frame];
    unsigned i;
+   /* (these get memory of the frame's when they are used again) */
+   for (i = 0; i < f->dk_spares_used; i++)
+      dkCmdBufClear(f->dk_spare_cmdbufs[i]);
+   f->dk_spares_used = 0;
    for (i = 0; i < RHI_DEKO3D_LISTS; i++)
    {
-      DkCmdBuf cmdbuf = rhi_deko3d.dk_frames[frame].dk_cmdbufs[i];
+      DkCmdBuf cmdbuf = f->dk_now[i] = f->dk_cmdbufs[i];
+      f->dk_list_pieces[i] = 0;
       dkCmdBufClear(cmdbuf);
       dkCmdBufAddMemory(cmdbuf, rhi_deko3d.dk_list_memory->dk_mem,
             (frame * RHI_DEKO3D_LISTS + i) * RHI_DEKO3D_LIST_BYTES, RHI_DEKO3D_LIST_BYTES);
@@ -1873,8 +1954,8 @@ static void rhi_deko3d_bind_state(CommandBuffer *cb, rhi_deko3d_list *cs)
       dkRasterizerStateDefaults(&raster);
       raster.cullMode = st->cull_mode == VK_CULL_MODE_BACK_BIT ? DkFace_Back
          : st->cull_mode == VK_CULL_MODE_FRONT_BIT ? DkFace_Front : DkFace_None;
-      /* (Vulkan counts the winding with Y down, deko3d with Y up) */
-      raster.frontFace = DkFrontFace_CW;
+      /* (as seen with row 0 at the top, which is Vulkan's too) */
+      raster.frontFace = DkFrontFace_CCW;
       raster.provokingVertex = DkProvokingVertex_First;
       dkCmdBufBindRasterizerState(cs->dk_cmdbuf, &raster);
    }
@@ -2218,9 +2299,8 @@ static bool rhi_deko3d_flush_graphics(CommandBuffer *cb)
    }
    if (!cs->dk_viewport_set || memcmp(&cb->viewport, &cs->dk_viewport, sizeof(cb->viewport)))
    {
-      /* Y as Vulkan has it with no flip: on a device whose origin is lower
-       * left, which the Switch's frontends make, row 0 of a target is
-       * clip space's y = -1 in both, and gl_FragCoord counts from it. */
+      /* (Y is turned over by the list's viewport swizzle: row 0 of a target
+       * is clip space's y = -1, and gl_FragCoord counts from it) */
       DkViewport vp;
       vp.x      = cb->viewport.x;
       vp.y      = cb->viewport.y;
@@ -2428,6 +2508,7 @@ static void commandbuffer_clear_depth_rects(struct CommandBuffer *self, VkFormat
 static void commandbuffer_copy_buffer(struct CommandBuffer *self, const Buffer *dst,
       VkDeviceSize dst_offset, const Buffer *src, VkDeviceSize src_offset, VkDeviceSize size)
 {
+   RHI_DEKO3D_LIST(self)->dk_copied = 1;
    dkCmdBufCopyBuffer(RHI_DEKO3D_LIST(self)->dk_cmdbuf, RHI_DEKO3D_BUFFER(src)->dk_gpu + src_offset,
          RHI_DEKO3D_BUFFER(dst)->dk_gpu + dst_offset, (uint32_t)size);
    rhi_deko3d.dk_serial++;
@@ -2892,13 +2973,8 @@ static bool rhi_deko3d_device_open(Device *self, DkDevice device)
    {
       rhi_deko3d_frame *f = &rhi_deko3d.dk_frames[i];
       for (j = 0; j < RHI_DEKO3D_LISTS; j++)
-      {
-         DkCmdBufMaker maker;
-         dkCmdBufMakerDefaults(&maker, device);
-         maker.cbAddMem = rhi_deko3d_add_commands;
-         if (!(f->dk_cmdbufs[j] = dkCmdBufCreate(&maker)))
+         if (!(f->dk_cmdbufs[j] = rhi_deko3d_make_cmdbuf()))
             goto fail;
-      }
       rhi_deko3d_lists_reset(i);
       if (!rhi_deko3d_upload_block(f, 0, RHI_DEKO3D_UPLOAD_BYTES))
          goto fail;
@@ -2927,9 +3003,14 @@ static void rhi_deko3d_device_close(Device *self)
       free(p);
    }
    for (i = 0; i < RHI_DEKO3D_FRAMES; i++)
+   {
       for (j = 0; j < RHI_DEKO3D_LISTS; j++)
          if (rhi_deko3d.dk_frames[i].dk_cmdbufs[j])
             dkCmdBufDestroy(rhi_deko3d.dk_frames[i].dk_cmdbufs[j]);
+      for (j = 0; j < RHI_DEKO3D_SPARE_CMDBUFS; j++)
+         if (rhi_deko3d.dk_frames[i].dk_spare_cmdbufs[j])
+            dkCmdBufDestroy(rhi_deko3d.dk_frames[i].dk_spare_cmdbufs[j]);
+   }
    if (rhi_deko3d.dk_queue)
       dkQueueDestroy(rhi_deko3d.dk_queue);
    for (i = 0; i < RHI_DEKO3D_BLOCKS; i++)
@@ -3011,6 +3092,10 @@ static bool rhi_external_get_interface(retro_environment_t cb,
 static bool rhi_external_set_hw_render(retro_environment_t cb,
       struct retro_hw_render_callback *hw)
 {
+#define RHI_DEKO3D_HAVE(name) && name
+   if (!(true RHI_DEKO3D_LIBRARY(RHI_DEKO3D_HAVE)))
+      return false;
+#undef RHI_DEKO3D_HAVE
    hw->context_type  = RETRO_HW_CONTEXT_DEKO3D;
    hw->version_major = 1;
    hw->version_minor = 0;

@@ -17,8 +17,10 @@ nothing is dispatched, and `rhi_type` is `RHI_VULKAN`.
 
     make platform=libnx          # DEVKITPRO set: devkitA64, libnx, deko3d
 
-makes `mednafen_psx_hw_libretro_libnx.a` for a frontend to link with
-`-ldeko3d`. `HAVE_DEKO3D=1` is on there and off everywhere else; no other
+makes `mednafen_psx_hw_libretro_libnx.a` for a frontend to link with. The
+core uses the frontend's copy of deko3d, by weak references
+(`rhi/rhi_deko3d_library.h`): in a frontend without `-ldeko3d` it links all
+the same and runs the software renderer. `HAVE_DEKO3D=1` is on there and off everywhere else; no other
 build changes. The hardware renderer is the only one next to Software
 (no OpenGL), Lightrec is off (its code memory needs libnx's jit calls),
 and the Renderer option says "Hardware (deko3d)". The frontend has to have
@@ -27,11 +29,12 @@ There is no temporal upscaler and no HDR output: that driver has neither.
 
 ## How it maps
 
-- **Origin.** The frontend's device has its origin lower left. Row 0 of a
-  target is then clip space's y = -1 and `gl_FragCoord` counts from it, as
-  in Vulkan: nothing is flipped, and frames are handed over top row first
-  (`bottom_left_origin` false). The Switch 2 (drako3d, origin upper left)
-  would need the viewport's Y swizzled and its own shader pack: not done.
+- **Origin.** The frontend's device has its origin upper left: row 0 of a
+  target is clip space's y = 1. Every list turns y over with the viewport
+  swizzle, so row 0 is y = -1 as in Vulkan, `gl_FragCoord` counts from it,
+  and frames are handed over top row first (`bottom_left_origin` false).
+  The Switch 2 (drako3d) has the same origin, but would need its own shader
+  pack: not done.
 - **Provoking vertex** first, as Vulkan's. deko3d's default is the last,
   which also moves the point interpolation starts from: texels on an edge
   came out as their neighbours.
@@ -61,7 +64,13 @@ There is no temporal upscaler and no HDR output: that driver has neither.
   the GPU there and in a readback, nowhere else.
 - **Submits.** Each is flushed on its own with a fence behind it: deko3d
   empties the GPU's caches between flushes, which is what shows the GPU
-  what the CPU has written since.
+  what the CPU has written since. The fence is the 3D engine's, which does
+  not wait for the copy and 2D engines, so a list that copied anything
+  since its last full barrier ends in one.
+- **Long lists.** `dkCmdBufClear` loses all but the last kilobyte of the
+  memory deko3d keeps a list's pieces in (0.5.0's `dk_cmdbuf.cpp`), and a
+  full barrier takes two pieces of the 62 it has room for. A list with more
+  goes on in a spare command buffer, and its parts are submitted in turn.
 - **Barriers.** Vulkan's are translated by their stages: drawing to
   drawing is `DkBarrier_Fragments`, compute `DkBarrier_Primitives`, copies
   `DkBarrier_Full`, each with the image cache. One is left out when no work

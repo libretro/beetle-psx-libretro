@@ -10,8 +10,9 @@
  *   GLSL each was compiled from (DEKO3D_WORK); DKMODEL_SHADERS names that
  *   directory, a shader is found there by its DKSH bytes, and OpenGL gets
  *   the GLSL uam got. uam's code generation is not tested.
- * - Conventions. Lower left origin and depth from 0 to 1, as RetroArch
- *   makes its device: a target's row 0 is OpenGL's bottom row.
+ * - Conventions. Upper left origin and depth from 0 to 1, as RetroArch
+ *   makes its device: a target's row 0 is clip space's y = 1, or -1 where
+ *   the viewport swizzle turns y over.
  * - Time. The GPU does nothing until somebody waits for it: a submission's
  *   commands run when its fence is waited for, and read vertices,
  *   constants, descriptors and texels from memory then. Memory written
@@ -24,7 +25,8 @@
  *   it cannot: an image read or written with no barrier behind what wrote
  *   it, a descriptor, an image or command memory changed while a
  *   submission that uses it is not done, a fence passed on before it was
- *   flushed. A breach is printed and counted; dk_model_errors() has the
+ *   flushed, or signalled with no full barrier behind a copy, more
+ *   barriers in a list than its control memory has room for. A breach is printed and counted; dk_model_errors() has the
  *   count.
  * - Known faults of deko3d 0.5.0 are kept: dkCmdBufBindBlendStates gives
  *   the alpha the colour's destination factor.
@@ -354,7 +356,7 @@ typedef enum
    OP_BARRIER, OP_SHADERS, OP_UBO, OP_SSBO, OP_TEX, OP_IMG, OP_IMGSET, OP_SAMPSET, OP_TARGETS,
    OP_RASTER, OP_MS, OP_COLOR, OP_WRITE, OP_BLEND, OP_DEPTH, OP_ATTRIBS, OP_STRIDES, OP_VTX, OP_IDX,
    OP_VIEWPORT, OP_SCISSOR, OP_BLENDCONST, OP_CLEARCOLOR, OP_CLEARDEPTH, OP_DISCARDDEPTH, OP_DRAW,
-   OP_DRAWIDX, OP_DISPATCH, OP_COPYBUF, OP_COPYIMG, OP_BLIT, OP_BUF2IMG, OP_IMG2BUF, OP_RAW
+   OP_DRAWIDX, OP_DISPATCH, OP_COPYBUF, OP_COPYIMG, OP_BLIT, OP_BUF2IMG, OP_IMG2BUF, OP_RAW, OP_SWIZZLE
 } m_opcode;
 typedef struct
 {
@@ -388,6 +390,7 @@ typedef struct m_list
    size_t n, cap;
    struct m_list *next;
    uint64_t submission;           /* 0: not submitted */
+   int copied;                    /* since the last full barrier */
 } m_list;
 
 struct tag_DkCmdBuf
@@ -396,9 +399,12 @@ struct tag_DkCmdBuf
    uint32_t words_left;
    m_list *cur;
    m_list *finished;              /* since the last clear */
+   unsigned entries;              /* of control memory, since then */
 };
 
 static uint64_t submitted, flushed, completed;
+static unsigned most_entries;
+static int copied;                 /* by the list submitted last, and not waited for */
 
 /* Every command takes command memory; more is asked for as deko3d does. */
 static m_op *record(DkCmdBuf cb, m_opcode op, unsigned words)
@@ -431,6 +437,8 @@ static m_op *record(DkCmdBuf cb, m_opcode op, unsigned words)
    o = &l->ops[l->n++];
    memset(o, 0, sizeof(*o));
    o->op = op;
+   if (op >= OP_COPYBUF && op <= OP_IMG2BUF)
+      l->copied = 1;
    return o;
 }
 
@@ -458,6 +466,7 @@ void dkCmdBufClear(DkCmdBuf cb)
    list_free(cb->finished);
    list_free(cb->cur);
    cb->finished = cb->cur = NULL;
+   cb->entries  = 0;
 }
 void dkCmdBufDestroy(DkCmdBuf cb) { dkCmdBufClear(cb); free(cb); }
 void dkCmdBufAddMemory(DkCmdBuf cb, DkMemBlock mem, uint32_t offset, uint32_t size)
@@ -467,6 +476,7 @@ void dkCmdBufAddMemory(DkCmdBuf cb, DkMemBlock mem, uint32_t offset, uint32_t si
    RULE((mem->flags & DkMemBlockFlags_CpuAccessMask) == DkMemBlockFlags_CpuUncached &&
          (mem->flags & DkMemBlockFlags_GpuAccessMask), "command memory has to be CPU uncached and GPU visible");
    cb->words_left = size / 4;
+   cb->entries++;
    /* (so that whoever else has it is seen) */
    memset(mem->cpu + offset, 0xcd, size);
 }
@@ -475,6 +485,12 @@ DkCmdList dkCmdBufFinishList(DkCmdBuf cb)
    m_list *l = cb->cur;
    if (!l)
       return 0;
+   /* (16 bytes each, in chunks of 1 KB with room for 62, of which deko3d
+    * keeps the last when the buffer is cleared) */
+   cb->entries += 3;
+   RULE(cb->entries <= 62, "%u control entries since the last clear: deko3d loses what is past 1 KB", cb->entries);
+   if (cb->entries > most_entries)
+      most_entries = cb->entries;
    cb->cur = NULL;
    l->next = cb->finished;
    cb->finished = l;
@@ -482,7 +498,15 @@ DkCmdList dkCmdBufFinishList(DkCmdBuf cb)
 }
 
 void dkCmdBufBarrier(DkCmdBuf cb, DkBarrier mode, uint32_t inv)
-{ m_op *o = record(cb, OP_BARRIER, 12); o->a = mode; o->b = inv; }
+{
+   m_op *o = record(cb, OP_BARRIER, 12);
+   o->a = mode;
+   o->b = inv;
+   if (mode != DkBarrier_Full)
+      return;
+   cb->cur->copied   = 0;
+   cb->entries      += 2;
+}
 void dkCmdBufBindShaders(DkCmdBuf cb, uint32_t mask, DkShader const *const sh[], uint32_t n)
 {
    m_op *o = record(cb, OP_SHADERS, 32);
@@ -610,6 +634,12 @@ void dkCmdBufBindIdxBuffer(DkCmdBuf cb, DkIdxFormat f, DkGpuAddr a)
 { m_op *o = record(cb, OP_IDX, 5); o->a = f; o->addr = a; }
 void dkCmdBufSetViewports(DkCmdBuf cb, uint32_t first, DkViewport const v[], uint32_t n)
 { RULE(!first && n == 1, "viewports"); record(cb, OP_VIEWPORT, 12)->u.viewport = v[0]; }
+void dkCmdBufSetViewportSwizzles(DkCmdBuf cb, uint32_t first, DkViewportSwizzle const v[], uint32_t n)
+{
+   RULE(!first && n == 1 && v[0].x == DkSwizzle_PositiveX && v[0].z == DkSwizzle_PositiveZ &&
+         v[0].w == DkSwizzle_PositiveW, "viewport swizzles");
+   record(cb, OP_SWIZZLE, 2)->a = v[0].y == DkSwizzle_NegativeY;
+}
 void dkCmdBufSetScissors(DkCmdBuf cb, uint32_t first, DkScissor const v[], uint32_t n)
 {
    RULE(!first && n == 1, "scissors");
@@ -1331,6 +1361,8 @@ static void run_op(m_op *o)
          break;
       case OP_VTX:      q.vtx[o->b] = o->u.buf; break;
       case OP_IDX:      q.idx = o->addr; q.idxfmt = o->a; break;
+      /* (clip space's y is up: the origin is the upper left) */
+      case OP_SWIZZLE:  glClipControl(o->a ? GL_LOWER_LEFT : GL_UPPER_LEFT, GL_ZERO_TO_ONE); break;
       case OP_VIEWPORT: q.viewport = o->u.viewport; break;
       case OP_SCISSOR:  q.scissor = o->u.scissor; break;
       case OP_BLENDCONST: memcpy(q.blendc, o->u.f, sizeof(q.blendc)); break;
@@ -1411,7 +1443,7 @@ DkQueue dkQueueCreate(DkQueueMaker const *maker)
    RULE(!(maker->perWarpScratchMemorySize & (DK_PER_WARP_SCRATCH_MEM_ALIGNMENT - 1)), "queue scratch memory");
    return the_queue;
 }
-void dkQueueDestroy(DkQueue queue) { dkQueueWaitIdle(queue); free(queue); the_queue = NULL; }
+void dkQueueDestroy(DkQueue queue) { dkQueueWaitIdle(queue); fprintf(stderr, "[dkmodel] at most %u control entries in a command buffer\n", most_entries); free(queue); the_queue = NULL; }
 bool dkQueueIsInErrorState(DkQueue queue) { (void)queue; return false; }
 void dkQueueSubmitCommands(DkQueue queue, DkCmdList cmds)
 {
@@ -1423,6 +1455,7 @@ void dkQueueSubmitCommands(DkQueue queue, DkCmdList cmds)
    {
       RULE(!p->list->submission, "a command list is submitted twice");
       p->list->submission = p->number;
+      copied = p->list->copied;
    }
    *pending_end = p;
    pending_end = &p->next;
@@ -1432,6 +1465,7 @@ void dkQueueSignalFence(DkQueue queue, DkFence *f, bool flush)
 {
    m_fence *m = (m_fence *)(void *)f;
    (void)queue;
+   RULE(!copied, "a fence signalled with no full barrier after a copy");
    m->magic = M_DESC;
    m->flush = flush;
    m->number = submitted;
@@ -1760,9 +1794,9 @@ DkDevice dkDeviceCreate(DkDeviceMaker const *maker)
    EGLint n;
    the_device = calloc(1, sizeof(*the_device));
    the_device->maker = *maker;
-   if (maker->flags != (DkDeviceFlags_DepthZeroToOne | DkDeviceFlags_OriginLowerLeft))
+   if (maker->flags != (DkDeviceFlags_DepthZeroToOne | DkDeviceFlags_OriginUpperLeft))
    {
-      fprintf(stderr, "[dkmodel] only a lower left origin and depth from 0 to 1 are in the model\n");
+      fprintf(stderr, "[dkmodel] only an upper left origin and depth from 0 to 1 are in the model\n");
       return NULL;
    }
    setenv("EGL_PLATFORM", "surfaceless", 0);
@@ -1776,7 +1810,7 @@ DkDevice dkDeviceCreate(DkDeviceMaker const *maker)
       return NULL;
    }
    fprintf(stderr, "[dkmodel] on %s, %s\n", (const char *)glGetString(GL_RENDERER), (const char *)glGetString(GL_VERSION));
-   glClipControl(GL_LOWER_LEFT, GL_ZERO_TO_ONE);
+   glClipControl(GL_UPPER_LEFT, GL_ZERO_TO_ONE);
    glEnable(GL_FRAMEBUFFER_SRGB);
    glCreateFramebuffers(1, &fbo);
    glCreateFramebuffers(1, &rfbo);

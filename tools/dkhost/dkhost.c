@@ -335,7 +335,7 @@ int main(int argc, char **argv)
    if ((e = getenv("DKHOST_VARS"))) vars_from(e, 0);
 
    dkDeviceMakerDefaults(&dm);
-   dm.flags   = DkDeviceFlags_DepthZeroToOne | DkDeviceFlags_OriginLowerLeft;
+   dm.flags   = DkDeviceFlags_DepthZeroToOne | DkDeviceFlags_OriginUpperLeft;
    dm.cbDebug = dk_debug;
    iface.interface_type      = RETRO_HW_RENDER_INTERFACE_DEKO3D;
    iface.interface_version   = RETRO_HW_RENDER_INTERFACE_DEKO3D_VERSION;
