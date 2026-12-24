@@ -8202,6 +8202,49 @@ static void ff7_leap(struct core *c, uint8_t *ram, const uint8_t *field,
          "one who leaps back goes with the camera between");
 }
 
+/* A fight whose views swing round the enemies, for some frames faster than
+ * a view may turn and be the same: it is turned in the pictures between all
+ * the way, and nearly every present has one of its own */
+static void ff7_swing(struct core *c, uint8_t *ram, const uint8_t *field,
+      size_t size)
+{
+   const uint32_t m = ff7_at->module;
+   unsigned i;
+   host_pad    = 0;
+   opt_value   = NULL;
+   opt_updated = true;
+   if (!c->unserialize(field, size))
+      return;
+   wr32(ram, m + 0x67Cu, 0xFFFFFF00u);
+   wr32(ram, m + 0x204u, 0x270F270Fu);
+   for (i = 0; i < 200 && rd32(ram, m) != 2; i++)
+   {
+      if (rd32(ram, m) == 1)
+         wr32(ram, ff7_at->request, 0x00E00200u);
+      ff7_run(c, 60);
+   }
+   ff7_run(c, 500);
+   opt_value   = "120";
+   opt_updated = true;
+   ff7_run(c, 60);
+   check(rd32(ram, m) == 2, "the field's request starts the fight");
+   pic_back_same = 24;
+   pic_back_rows = PIC_GLARE_H;
+   pic_back_on   = 1;
+   pic_back_n    = pic_back_new = 0;
+   ff7_run(c, 2400);
+   pic_back_on   = 0;
+   pic_back_same = 0;
+   pic_back_rows = PIC_BACK_H;
+   if (getenv("PM_VERBOSE"))
+      printf("  views that swing round: %u pictures in 2400 presents\n",
+            pic_back_new);
+   /* (chance has it that the NTSC-U disc's fight has more of them, and more
+    * cuts between them) */
+   check(pic_back_new >= (ff7_at == &ff7_releases[0] ? 2300u : 2353u),
+         "a view that turns on fast is turned between");
+}
+
 /* Final Fantasy VII's first fight, ff7cast <core> <cue> [release] as
  * ff7redraw: asked for by the field's request (formation 300, one in the
  * party), and a spell of ice cast that beats one of the two enemies. Its
@@ -8333,6 +8376,7 @@ static int ff7_cast_mode(const char *core_path, const char *cue,
       ff7_fights_own(&c, ram, field, at, size);
       ff7_limit(&c, ram, field, size);
       ff7_leap(&c, ram, field, size);
+      ff7_swing(&c, ram, field, size);
    }
    free(field);
    free(at);

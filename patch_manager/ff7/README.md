@@ -1489,8 +1489,14 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
   party at 120 (46 new pictures in 96 without them, 95 with them).
 - A draw whose inputs equal frame k-1's is skipped (`bt_same`; 12.5 % of
   draws skipped in one state).
-- A camera cut (a jump of the translation) means no pictures between that
-  frame (`bt_cut`); its own is on show for those presents too.
+- A camera cut (a jump of the translation, or of an element of the turn by
+  more than 1024) means no pictures between that frame (`bt_cut`); its own is
+  on show for those presents too. A turn that goes on from the frame before's
+  (each element's step that one's to within 1024) is no cut up to 2100, some
+  30 degrees a frame: views swing round that fast in many spells, summons
+  and limit breaks, and stood for a frame in the middle of it. Of 123,729
+  frames of the abilities and 82 fights 919 were cuts; 111 of them were such
+  turns, and none of the 111 another view.
 - The camera's and every bone's in-betweens (angles and places) are eased
   (`FF_EASE`, ff_between.h): on the parabola through frames k-2, k-1 and
   k, so a steady movement goes evenly, a steady speeding up or slowing
@@ -2101,8 +2107,8 @@ releases, to the pixel. The lane `ff7cast` does it for a battle: the first
 fight past its first turn, a spell cast in it and an enemy beaten, and four with a stage or
 effects of their own, on all four releases, and five where a draw leaves
 something changed behind it (rain, the sign over the silenced, the count over
-the sentenced), one changes his pose all at once, or a frame comes late, Cloud's first limit break and a leap
-back the camera goes with.
+the sentenced), one changes his pose all at once, or a frame comes late, Cloud's first limit break, a leap
+back the camera goes with and views that swing round.
 It looks
 too for light in a picture between that neither frame beside it has, and for
 pictures between where the count of frames begins again. And no part of the picture may go back:
@@ -2130,7 +2136,8 @@ On the three other releases the 246 sets were shared out (every third of
 them on each) at 120, and one in the party cast every summon and enemy skill
 and gave every command on all three; the spells and items were shared out as
 the fights were. On the American disc 82 fights (every twelfth formation from
-20 to 992) were run with all of the enemies struck down in them.
+20 to 992) were run with all of the enemies struck down in them, and each of the nine
+characters attacked, gave 15 commands, cast and used an item.
 
 ### 10.5 Negative controls
 

@@ -157,6 +157,7 @@ typedef unsigned char u8;
 #define BT_CUT_TR    1024          /* a place moved further: the new one */
 #define BT_CUT_CAM   4096          /* the camera moved further: a cut */
 #define BT_CUT_ROT   1024          /* a camera element turned further */
+#define BT_CUT_SPIN  2100          /* and one turning on (some 30 degrees) */
 
 struct bt_draw
 {
@@ -1317,7 +1318,7 @@ static u32 bt_splice(const struct bt_rec *rk, u32 s, u32 b, u32 nlo, u32 nhi,
 /* The camera's matrix (3x3 of s16 in 5 words) and place (3 words) */
 /* Whether the camera cut from frame k-1's to frame k's: moved or turned
  * further than the game moves it from frame to frame */
-static u32 bt_cut(const u32 *a, const u32 *b)
+static u32 bt_cut_from(const u32 *a, const u32 *b, s32 rot)
 {
    u32 i;
    for (i = 5; i < 8; i++)
@@ -1327,10 +1328,34 @@ static u32 bt_cut(const u32 *a, const u32 *b)
    {
       s32 al = (s16)a[i], bl = (s16)b[i], ah = (s32)a[i] >> 16,
           bh = (s32)b[i] >> 16;
-      if (bt_abs(bl - al) > BT_CUT_ROT || bt_abs(bh - ah) > BT_CUT_ROT)
+      if (bt_abs(bl - al) > rot || bt_abs(bh - ah) > rot)
          return 1;
    }
    return 0;
+}
+
+/* Whether the camera turns from a to b as it did from z to a, or about as
+ * much: each element's step the last one's to within BT_CUT_ROT */
+static u32 bt_turns_on(const u32 *z, const u32 *a, const u32 *b)
+{
+   u32 i;
+   for (i = 0; i < 5; i++)
+   {
+      s32 l = (s16)b[i] - 2 * (s16)a[i] + (s16)z[i];
+      s32 h = ((s32)b[i] >> 16) - 2 * ((s32)a[i] >> 16) + ((s32)z[i] >> 16);
+      if (bt_abs(l) > BT_CUT_ROT || (i < 4 && bt_abs(h) > BT_CUT_ROT))
+         return 0;
+   }
+   return 1;
+}
+
+/* Whether frame k's view (b) is another than frame k-1's (a): a fast turn
+ * that goes on from frame k-2's (z, or 0) is the same */
+static u32 bt_cut(const u32 *z, const u32 *a, const u32 *b)
+{
+   if (!bt_cut_from(a, b, BT_CUT_ROT))
+      return 0;
+   return !z || bt_cut_from(a, b, BT_CUT_SPIN) || !bt_turns_on(z, a, b);
 }
 
 /* The camera part f of the way from frame k-1's (a) to frame k's (b),
@@ -1338,7 +1363,8 @@ static u32 bt_cut(const u32 *a, const u32 *b)
 static void bt_camera(const u32 *z, const u32 *a, const u32 *b, u32 f)
 {
    u32 i;
-   const u32 hz = z && !bt_cut(z, a);
+   const u32 hz = z && (!bt_cut_from(z, a, BT_CUT_ROT)
+         || (!bt_cut_from(z, a, BT_CUT_SPIN) && bt_turns_on(z, a, b)));
    if (!hz)
       z = a;
    for (i = 0; i < 5; i++)
@@ -2740,7 +2766,7 @@ static void bt_build_frame(void)
    GPU_QUEUE_OUT = GPU_QUEUE_IN;
    /* frame k's own picture first: without it the game shows frame k-1
     * at the flip, and no picture between may have gone before that */
-   cut = rp && bt_cut(rp->cam, rk->cam);
+   cut = rp && bt_cut(rpp ? rpp->cam : 0, rp->cam, rk->cam);
    bt_before_keep(rp, b == B_S0 ? B_S0 + B_SSIZE : B_S0);
    if (bt.hand_idx >= 2)
    {
