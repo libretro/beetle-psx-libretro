@@ -4626,6 +4626,7 @@ static void gpu_restore_state_p3(bool upload_all, bool restore_vram)
    }
    if (restore_vram)
    {
+      rhi_intf_state_vram(true);
       if (gpu_snapshot_restoring)
       {
          if (!rhi_intf_snapshot_restore(gpu_snapshot_slot, gpu_snapshot_gen))
@@ -4635,6 +4636,7 @@ static void gpu_restore_state_p3(bool upload_all, bool restore_vram)
          rhi_intf_load_image(0, 0, 1024, 512, GPU.vram, 0, false, false);
       else
          gpu_upload_changed_rows(!rhi_intf_has_software_renderer());
+      rhi_intf_state_vram(false);
    }
 
    rhi_intf_set_vram_framebuffer_coords(GPU.DisplayFB_XStart, GPU.DisplayFB_YStart);
@@ -4644,6 +4646,9 @@ static void gpu_restore_state_p3(bool upload_all, bool restore_vram)
    RHI_UpdateDisplayMode();
 }
 
+
+/* No colour is this: the state being loaded says nothing of it. */
+#define QUAD_CF_ABSENT -1.0e30f
 
 static int GPU_StateActionGame(StateMem *sm, int load, int data_only)
 {
@@ -4655,6 +4660,9 @@ static int GPU_StateActionGame(StateMem *sm, int load, int data_only)
    /* Older states contain raw depth. Commit this optional metadata only
     * after a successful load, just like the retained UV corrections. */
    uint8_t projection = load ? 0 : GPU.InQuad_projection;
+   /* The precise colours of the corners a quad has so far, which the plain
+    * ones beside them cannot give back. Older states have none. */
+   float    quad_cf[3][3];
    /* Which of the FIFO's words came from patch memory (gpu_fifo_patch);
     * an older state has none, so its commands are charged as before */
    uint32_t fifo_patch = load ? 0 : gpu_fifo_patch;
@@ -4684,6 +4692,13 @@ static int GPU_StateActionGame(StateMem *sm, int load, int data_only)
    if (load && sw_vram_tables)
       sw_vram_mark_draw(&GPU);
    GPU_RestoreStateP1(load, sm->sizing);
+   {
+      unsigned v, c;
+      for (v = 0; v < 3; v++)
+         for (c = 0; c < 3; c++)
+            quad_cf[v][c] = load ? QUAD_CF_ABSENT
+               : GPU.InCmd == INCMD_QUAD ? GPU.InQuad_F3Vertices[v].cf[c] : 0.0f;
+   }
 
    /* Invalidate cache tags missing from older states. */
    if (load)
@@ -4854,6 +4869,15 @@ static int GPU_StateActionGame(StateMem *sm, int load, int data_only)
       /* Append to preserve the order of positional fast-state fields. */
       SFVARN(projection, "InQuad_normalized_depth"),
       SFVARN(fifo_patch, "FIFO_patch"),
+      SFVARN(quad_cf[0][0], "InQuad_cf00"),
+      SFVARN(quad_cf[0][1], "InQuad_cf01"),
+      SFVARN(quad_cf[0][2], "InQuad_cf02"),
+      SFVARN(quad_cf[1][0], "InQuad_cf10"),
+      SFVARN(quad_cf[1][1], "InQuad_cf11"),
+      SFVARN(quad_cf[1][2], "InQuad_cf12"),
+      SFVARN(quad_cf[2][0], "InQuad_cf20"),
+      SFVARN(quad_cf[2][1], "InQuad_cf21"),
+      SFVARN(quad_cf[2][2], "InQuad_cf22"),
 
       SFEND
    };
@@ -4876,6 +4900,17 @@ static int GPU_StateActionGame(StateMem *sm, int load, int data_only)
       GPU.off_v = off_v;
       GPU.may_be_2d = may_be_2d;
       GPU.InQuad_projection = projection;
+      {
+         unsigned v;
+         for (v = 0; v < 3; v++)
+         {
+            tri_vertex *q  = &GPU.InQuad_F3Vertices[v];
+            bool        cf = quad_cf[v][0] != QUAD_CF_ABSENT;
+            q->cf[0] = cf ? quad_cf[v][0] : q->r / 255.0f;
+            q->cf[1] = cf ? quad_cf[v][1] : q->g / 255.0f;
+            q->cf[2] = cf ? quad_cf[v][2] : q->b / 255.0f;
+         }
+      }
       gpu_fifo_patch = fifo_patch;
       gpu_fifo_patch_in = false;
    }

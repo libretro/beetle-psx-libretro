@@ -10,6 +10,9 @@
 #   - the frames shown are the frames of the same run on a frontend that
 #     reports video on throughout (VKHOST_AV_ALWAYS), which the core draws
 #     every frame for, pixel for pixel;
+#   - with states that fall between the corners of a quad
+#     (gen_quad_exe.py), in HDR, whose colours are more than the plain
+#     ones, the frames shown are those of a run without Run-Ahead;
 #   - the validation layer reports nothing.
 # A lane with VKHOST_LIFETIME saves and loads Run-Ahead's state in the
 # managed context, as RetroArch does for a core that took lifetime
@@ -38,12 +41,13 @@ now_ms()
    echo $(( $(date +%s%N) / 1000000 ))
 }
 
+EXE=frame
 run()
 {
    # $1 name, $2 extra environment, $3 core options
    t0=$(now_ms)
    env $2 VKHOST_VARS="${P}_renderer=hardware_vk;$3" \
-      tools/vkhost/vkhost "$CORE" "$OUT/frame.exe" - "$FRAMES" "$OUT/$1" \
+      tools/vkhost/vkhost "$CORE" "$OUT/$EXE.exe" - "$FRAMES" "$OUT/$1" \
       > "$OUT/$1.log" 2>&1 || { cat "$OUT/$1.log"; exit 1; }
    ms=$(( $(now_ms) - t0 ))
    if ! grep -q " 0 validation errors" "$OUT/$1.log"; then
@@ -95,6 +99,21 @@ smoothing|1|${P}_internal_resolution=2x;${P}_adaptive_smoothing=enabled;${P}_ren
 hdr|1|${P}_internal_resolution=2x;${P}_color_format=30bit_hdr;${P}_renderer_software_fb=disabled
 1x|1|${P}_internal_resolution=1x
 LANES
+
+EXE=quad
+FRAMES=40
+python3 tools/vkhost/gen_quad_exe.py "$OUT/quad.exe"
+vars="${P}_internal_resolution=1x(native);${P}_color_format=30bit_hdr"
+run quad_plain VKHOST_DUMP_INTERVAL=1 "$vars"
+run quad_ahead "VKHOST_DUMP_INTERVAL=1 VKHOST_RUNAHEAD=1 VKHOST_LIFETIME=1" "$vars"
+n=0
+for i in $(seq 5 39); do
+   a=$(printf '%s/quad_ahead/frame_%04d.ppm' "$OUT" "$i")
+   b=$(printf '%s/quad_plain/frame_%04d.ppm' "$OUT" "$((i + 1))")
+   cmp -s "$a" "$b" || n=$((n + 1))
+done
+echo "quads      $((35 - n)) of 35 frames shown as without Run-Ahead"
+[ "$n" = 0 ] || fail=1
 
 [ "$fail" = 0 ] || exit 1
 echo "vkhost: run-ahead lanes passed"
