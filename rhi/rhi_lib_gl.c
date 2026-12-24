@@ -6795,6 +6795,139 @@ static void bind_libretro_framebuffer(gl_renderer *renderer)
    glViewport((GLsizei) x, (GLsizei) y, (GLsizei) vp_w, (GLsizei) vp_h);
 }
 
+/* Read as the renderer opens and whenever an option changes. */
+static void gl_refresh_texture_options(gl_renderer *renderer)
+{
+   struct retro_variable var = {0};
+
+   /* ---- Shared HD texture replacement/tracking options (same keys and
+    * semantics as the Vulkan renderer's refresh path). ---- */
+   if (renderer->tracker)
+   {
+      bool track_textures   = false;
+      bool dump_textures    = false;
+      bool replace_textures = false;
+      size_t hd_cache_vram_bytes = (size_t)3 * 1024 * 1024 * 1024;
+      size_t hd_cache_ram_bytes  = (size_t)2 * 1024 * 1024 * 1024;
+      bool eager_hd_textures     = true;
+      bool lazy_sync_hd_textures = false;
+      bool hd_dump_mode_rect     = true;
+      bool hd_dump_mode_pages    = false;
+      bool hd_replacement_mode_pages = false;
+      bool hd_replacement_fallback   = false;
+      bool hd_reduce_palette_range   = false;
+      int  hd_texture_dir_mode       = 0;
+      struct retro_core_option_display option_display;
+
+      var.key = BEETLE_OPT(track_textures);
+      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+         track_textures = (!strcmp(var.value, "enabled"));
+
+      var.key = BEETLE_OPT(dump_textures);
+      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+         dump_textures = (!strcmp(var.value, "enabled"));
+
+      var.key = BEETLE_OPT(replace_textures);
+      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+         replace_textures = (!strcmp(var.value, "enabled"));
+
+      var.key = BEETLE_OPT(hd_cache_vram_budget);
+      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+         hd_cache_vram_bytes = (size_t)atoi(var.value) * 1024 * 1024;
+
+      var.key = BEETLE_OPT(hd_cache_ram_budget);
+      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+         hd_cache_ram_bytes = (size_t)atoi(var.value) * 1024 * 1024;
+
+      var.key = BEETLE_OPT(hd_caching_method);
+      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+      {
+         /* "eager" (default), "lazy" (async), or "lazy_sync" (synchronous) */
+         eager_hd_textures     = (!strcmp(var.value, "eager"));
+         lazy_sync_hd_textures = (!strcmp(var.value, "lazy_sync"));
+      }
+
+      /* Page-aligned experiment: "upload_rect" (default), "page_aligned", or "both". */
+      var.key = BEETLE_OPT(hd_dump_mode);
+      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+      {
+         hd_dump_mode_rect  = (!strcmp(var.value, "upload_rect")  || !strcmp(var.value, "both"));
+         hd_dump_mode_pages = (!strcmp(var.value, "page_aligned") || !strcmp(var.value, "both"));
+      }
+
+      var.key = BEETLE_OPT(hd_replacement_mode);
+      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+         hd_replacement_mode_pages = (!strcmp(var.value, "page_aligned"));
+
+      var.key = BEETLE_OPT(hd_replacement_fallback);
+      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+         hd_replacement_fallback = (!strcmp(var.value, "enabled"));
+
+      var.key = BEETLE_OPT(reduce_palette_range);
+      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+         hd_reduce_palette_range = (!strcmp(var.value, "enabled"));
+
+      /* HD Texture Folder: base location for dump/replacement folders. */
+      var.key = BEETLE_OPT(texture_directory);
+      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+      {
+         if (!strcmp(var.value, "system"))    hd_texture_dir_mode = 1;
+         else if (!strcmp(var.value, "save")) hd_texture_dir_mode = 2;
+         else                                 hd_texture_dir_mode = 0;
+      }
+
+      /* Dump/Replace Textures only mean anything once tracking is on;
+       * mirror the Vulkan backend's dependent visibility so the option
+       * page reads the same on both hardware renderers. */
+      option_display.visible = track_textures;
+
+      option_display.key = BEETLE_OPT(dump_textures);
+      environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+      option_display.key = BEETLE_OPT(replace_textures);
+      environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+
+      renderer->texture_tracking_enabled = track_textures;
+
+      /* HD Texture Folder changed (or first non-default read): re-point
+       * the tracker's folder helpers and re-scan replacements from the
+       * new base (the tracker init loaded from the content dir, mode 0). */
+      {
+         static int texture_dir_mode_applied = 0;
+         texture_tracker_set_texture_dir_mode(hd_texture_dir_mode);
+         if (hd_texture_dir_mode != texture_dir_mode_applied)
+         {
+            texture_tracker_reload_textures_from_disk(renderer->tracker);
+            texture_dir_mode_applied = hd_texture_dir_mode;
+         }
+      }
+
+      /* Everything else goes through the shared tracker's config setter.
+       * Replace Textures is edge-applied inside set_config so the in-game
+       * ']' toggle (see texture_tracker_endFrame) isn't re-stamped back to
+       * the menu value on every refresh. */
+      {
+         TextureTrackerConfig ttcfg;
+         ttcfg.dump_enabled           = dump_textures;
+         ttcfg.hd_textures_enabled    = replace_textures;
+         ttcfg.eager_textures         = eager_hd_textures;
+         ttcfg.lazy_sync              = lazy_sync_hd_textures;
+         ttcfg.dump_mode_rect         = hd_dump_mode_rect;
+         ttcfg.dump_mode_pages        = hd_dump_mode_pages;
+         ttcfg.replacement_mode_pages = hd_replacement_mode_pages;
+         ttcfg.replacement_fallback   = hd_replacement_fallback;
+         ttcfg.reduce_palette_range   = hd_reduce_palette_range;
+         texture_tracker_set_config(renderer->tracker, &ttcfg);
+      }
+      texture_tracker_set_cache_budgets(renderer->tracker,
+            hd_cache_ram_bytes, hd_cache_vram_bytes);
+      /* Auto-create the dump/replacement folders once enabled + a game is
+       * loaded (after the config above so it picks the right rect/pages
+       * folder). */
+      texture_tracker_ensure_directories(renderer->tracker,
+            dump_textures, replace_textures);
+   }
+}
+
 static bool retro_refresh_variables(gl_renderer *renderer)
 {
    uint8_t filter            = FILTER_MODE_NEAREST;
@@ -7072,132 +7205,7 @@ framebuffer_done:
 
    glLineWidth((GLfloat) upscaling);
 
-   /* ---- Shared HD texture replacement/tracking options (same keys and
-    * semantics as the Vulkan renderer's refresh path). ---- */
-   if (renderer->tracker)
-   {
-      bool track_textures   = false;
-      bool dump_textures    = false;
-      bool replace_textures = false;
-      size_t hd_cache_vram_bytes = (size_t)3 * 1024 * 1024 * 1024;
-      size_t hd_cache_ram_bytes  = (size_t)2 * 1024 * 1024 * 1024;
-      bool eager_hd_textures     = true;
-      bool lazy_sync_hd_textures = false;
-      bool hd_dump_mode_rect     = true;
-      bool hd_dump_mode_pages    = false;
-      bool hd_replacement_mode_pages = false;
-      bool hd_replacement_fallback   = false;
-      bool hd_reduce_palette_range   = false;
-      int  hd_texture_dir_mode       = 0;
-      struct retro_core_option_display option_display;
-
-      var.key = BEETLE_OPT(track_textures);
-      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-         track_textures = (!strcmp(var.value, "enabled"));
-
-      var.key = BEETLE_OPT(dump_textures);
-      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-         dump_textures = (!strcmp(var.value, "enabled"));
-
-      var.key = BEETLE_OPT(replace_textures);
-      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-         replace_textures = (!strcmp(var.value, "enabled"));
-
-      var.key = BEETLE_OPT(hd_cache_vram_budget);
-      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-         hd_cache_vram_bytes = (size_t)atoi(var.value) * 1024 * 1024;
-
-      var.key = BEETLE_OPT(hd_cache_ram_budget);
-      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-         hd_cache_ram_bytes = (size_t)atoi(var.value) * 1024 * 1024;
-
-      var.key = BEETLE_OPT(hd_caching_method);
-      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-      {
-         /* "eager" (default), "lazy" (async), or "lazy_sync" (synchronous) */
-         eager_hd_textures     = (!strcmp(var.value, "eager"));
-         lazy_sync_hd_textures = (!strcmp(var.value, "lazy_sync"));
-      }
-
-      /* Page-aligned experiment: "upload_rect" (default), "page_aligned", or "both". */
-      var.key = BEETLE_OPT(hd_dump_mode);
-      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-      {
-         hd_dump_mode_rect  = (!strcmp(var.value, "upload_rect")  || !strcmp(var.value, "both"));
-         hd_dump_mode_pages = (!strcmp(var.value, "page_aligned") || !strcmp(var.value, "both"));
-      }
-
-      var.key = BEETLE_OPT(hd_replacement_mode);
-      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-         hd_replacement_mode_pages = (!strcmp(var.value, "page_aligned"));
-
-      var.key = BEETLE_OPT(hd_replacement_fallback);
-      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-         hd_replacement_fallback = (!strcmp(var.value, "enabled"));
-
-      var.key = BEETLE_OPT(reduce_palette_range);
-      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-         hd_reduce_palette_range = (!strcmp(var.value, "enabled"));
-
-      /* HD Texture Folder: base location for dump/replacement folders. */
-      var.key = BEETLE_OPT(texture_directory);
-      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-      {
-         if (!strcmp(var.value, "system"))    hd_texture_dir_mode = 1;
-         else if (!strcmp(var.value, "save")) hd_texture_dir_mode = 2;
-         else                                 hd_texture_dir_mode = 0;
-      }
-
-      /* Dump/Replace Textures only mean anything once tracking is on;
-       * mirror the Vulkan backend's dependent visibility so the option
-       * page reads the same on both hardware renderers. */
-      option_display.visible = track_textures;
-
-      option_display.key = BEETLE_OPT(dump_textures);
-      environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
-      option_display.key = BEETLE_OPT(replace_textures);
-      environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
-
-      renderer->texture_tracking_enabled = track_textures;
-
-      /* HD Texture Folder changed (or first non-default read): re-point
-       * the tracker's folder helpers and re-scan replacements from the
-       * new base (the tracker init loaded from the content dir, mode 0). */
-      {
-         static int texture_dir_mode_applied = 0;
-         texture_tracker_set_texture_dir_mode(hd_texture_dir_mode);
-         if (hd_texture_dir_mode != texture_dir_mode_applied)
-         {
-            texture_tracker_reload_textures_from_disk(renderer->tracker);
-            texture_dir_mode_applied = hd_texture_dir_mode;
-         }
-      }
-
-      /* Everything else goes through the shared tracker's config setter.
-       * Replace Textures is edge-applied inside set_config so the in-game
-       * ']' toggle (see texture_tracker_endFrame) isn't re-stamped back to
-       * the menu value on every refresh. */
-      {
-         TextureTrackerConfig ttcfg;
-         ttcfg.dump_enabled           = dump_textures;
-         ttcfg.hd_textures_enabled    = replace_textures;
-         ttcfg.eager_textures         = eager_hd_textures;
-         ttcfg.lazy_sync              = lazy_sync_hd_textures;
-         ttcfg.dump_mode_rect         = hd_dump_mode_rect;
-         ttcfg.dump_mode_pages        = hd_dump_mode_pages;
-         ttcfg.replacement_mode_pages = hd_replacement_mode_pages;
-         ttcfg.replacement_fallback   = hd_replacement_fallback;
-         ttcfg.reduce_palette_range   = hd_reduce_palette_range;
-         texture_tracker_set_config(renderer->tracker, &ttcfg);
-      }
-      texture_tracker_set_cache_budgets(renderer->tracker,
-            hd_cache_ram_bytes, hd_cache_vram_bytes);
-      /* Auto-create the dump/replacement folders once enabled + a game is
-       * loaded (after the config above so it picks the right rect/pages
-       * folder). */
-      texture_tracker_ensure_directories(renderer->tracker,
-            dump_textures, replace_textures);
-   }
+   gl_refresh_texture_options(renderer);
 
    /* If the scaling factor has changed the frontend should be
    *  reconfigured. We can't do that here because it could
@@ -8192,6 +8200,8 @@ static void gl_context_reset(void)
 #ifndef HAVE_OPENGLES3
       gl_pack_init(static_renderer.state_data);
 #endif
+      /* From the first upload on, not from the first option changed */
+      gl_refresh_texture_options(static_renderer.state_data);
       /* The cable and HDR post programs the options ask for */
       gl_prebuild_output(static_renderer.state_data);
 
@@ -8689,6 +8699,10 @@ void rhi_gl_finalize_frame(const void *fb, unsigned width,
     * out this frame has been consumed. */
    if (renderer->tracker)
    {
+      /* What was decoded since goes to the GPU and to the uploads it is
+       * for, the pages it is on are made again and unused ones freed */
+      if (renderer->texture_tracking_enabled)
+         texture_tracker_on_queues_reset(renderer->tracker);
       texture_tracker_endFrame(renderer->tracker);
    }
 
