@@ -21,6 +21,9 @@ FRAMES=90
 make -s -C tools/glhost glhost
 make -s -C tools/vkhost vkhost
 mkdir -p "$OUT" "$SYS"
+# (a folder of its own: in the shared one every run warms up the pipelines
+# of all the lanes before it)
+export VKHOST_SAVE_DIR="$OUT/save"
 [ -f "$SYS/scph5501.bin" ] || head -c 524288 /dev/zero > "$SYS/scph5501.bin"
 python3 tools/glhost/gen_flip_exe.py "$OUT/flip.exe"
 

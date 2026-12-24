@@ -49,6 +49,8 @@ name: VRAM readback coherence
 # primitives: random triangles, quads and lines of every kind, on OpenGL and
 # Vulkan, read back as the Software renderer draws them, with HDR output
 # too (tools/glhost/prim_lanes.sh).
+# mix: the same among fills, copies, uploads and textures and palettes made
+# by drawing (tools/glhost/mix_lanes.sh).
 # managed rollback: with the savestate lifetime callbacks, one-frame
 # rollback at 4x on OpenGL and Software (inline and with raster workers)
 # draws and reads back what uninterrupted play does, and ordinary rollback
@@ -159,6 +161,8 @@ jobs:
         run: sh tools/glhost/flip_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
       - name: Random primitive lanes
         run: sh tools/glhost/prim_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
+      - name: Mixed command lanes
+        run: sh tools/glhost/mix_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
       - name: Managed rollback lanes
         run: sh tools/glhost/lifetime_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
       - name: PGXP rollback lanes
