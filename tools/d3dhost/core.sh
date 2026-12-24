@@ -297,6 +297,25 @@ for host in d3d12 d3d11; do
       fail=1
    fi
 done
+# Mirrored rectangles, many over the edge of their page or through a texture
+# window (tools/glhost/gen_flip_exe.py; tools/glhost/flip_lanes.sh holds
+# Vulkan to the Software renderer): the same VRAM.
+python3 tools/glhost/gen_flip_exe.py "$T/flip.exe"
+FV="$BASE;${P}_renderer_software_fb=disabled;${P}_internal_resolution=2x"
+VKHOST_NEGOTIATION=1 VKHOST_SYSTEM_DIR="$T/sys" VKHOST_SAVE_DIR="$(vk_save)" \
+   VKHOST_VARS="${P}_renderer=hardware_vk;$FV" VKHOST_RAM_OUT="$T/flip_vk.bin:100000:20000" \
+   tools/vkhost/vkhost "$CORE" "$T/flip.exe" - 90 "$T/vk_flip" > "$T/vk_flip.log" 2>&1 ||
+   { tail -5 "$T/vk_flip.log"; echo "flips: vkhost failed"; exit 1; }
+d3d_pair flip "$FV" flip.exe 90 flip
+for host in d3d12 d3d11; do
+   if [ "$(cat "$T/${host}_flip.status" 2>/dev/null)" = 0 ] && [ -s "$T/flip_$host.bin" ] &&
+         cmp -s -n 131072 "$T/flip_vk.bin" "$T/flip_$host.bin"; then
+      echo "flips: VRAM as Vulkan leaves it on $host"
+   else
+      echo "flips: $host failed or leaves other VRAM than Vulkan"
+      fail=1
+   fi
+done
 # HDR: the frame handed over is 10 bits a channel, HDR10. Its texels are
 # compared as they are, not cut to 8 bits. The encode is a chain of
 # powers and products whose rounding a driver may take either way, as in

@@ -500,6 +500,50 @@ GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 2, 1, 1))
  * Reached from the GP0 dispatch via Commands[0x60..0x7F].
  */
 
+/* A sprite's texture coordinates for the hardware renderers: at its edges,
+ * and the first and last texel it shows. */
+typedef struct
+{
+   uint16_t u[2], v[2];
+   uint16_t u_min, u_max, v_min, v_max;
+   uint32_t bias;   /* what u[] and v[] have on top, as for a polygon */
+} sprite_uv;
+
+static INLINE void SpriteAxisUV(uint16_t *edge, uint16_t *first,
+      uint16_t *last, int32_t t, int32_t size, bool flip, int32_t bias)
+{
+   if (!flip)
+   {
+      edge[0] = t;
+      edge[1] = t + size;
+      *first  = t;
+      *last   = t + size - 1; /* sampling should not quite reach the edge */
+      return;
+   }
+   /* Counts down, and round from 0 to 255: no lower than 0 here. Between
+    * the edges the renderers round down, which is a texel on when counting
+    * down, but for where they take the pixel's corner. */
+   while (t < size)
+      t   += 256;
+   edge[0] = t + bias;
+   edge[1] = t + bias - size;
+   *first  = t - size + 1;
+   *last   = t;
+}
+
+static INLINE void SpriteUV(sprite_uv *uv, uint8_t u, uint8_t v,
+      int32_t w, int32_t h, uint32_t flip)
+{
+   const bool    flip_u = (flip & 0x1000) != 0;
+   const bool    flip_v = (flip & 0x2000) != 0;
+   const int32_t bias   = rhi_intf_is_type() != RHI_VULKAN
+         || psx_gpu_vulkan_scale > 1;
+   SpriteAxisUV(uv->u, &uv->u_min, &uv->u_max, flip_u ? u | 1 : u, w,
+         flip_u, bias);
+   SpriteAxisUV(uv->v, &uv->v_min, &uv->v_max, v, h, flip_v, bias);
+   uv->bias = (flip_u ? bias : 0) | ((uint32_t)(flip_v ? bias : 0) << 16);
+}
+
 /* The optional rhi_intf_push_quad() backend hook is factored out
  * since it conditionally compiles based on backend availability.
  *
@@ -521,6 +565,8 @@ GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 2, 1, 1))
       if (GPU_ON_EMU_THREAD(gpu) \
             && (rhi_intf_is_type() == RHI_OPENGL || rhi_intf_is_type() == RHI_VULKAN)) \
       { \
+         sprite_uv uv; \
+         SpriteUV(&uv, (u), (v), (w), (h), (T_LIT) ? (gpu)->SpriteFlip : 0); \
          rhi_intf_push_quad(  (x),                    /* p0x */ \
                               (y),                    /* p0y */ \
                               1, \
@@ -539,13 +585,12 @@ GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 2, 1, 1))
                                * GTE lighting the precise path recovers
                                * lives in gouraud polygons. */ \
                               NULL, \
-                              (u),         (v), \
-                              (u) + (w),   (v), \
-                              (u),         (v) + (h), \
-                              (u) + (w),   (v) + (h), \
-                              (u), (v), \
-                              (u) + (w) - 1, /* clamp UVs 1 pixel from edge (sampling should not quite reach it) */ \
-                              (v) + (h) - 1, \
+                              uv.u[0],     uv.v[0], \
+                              uv.u[1],     uv.v[0], \
+                              uv.u[0],     uv.v[1], \
+                              uv.u[1],     uv.v[1], \
+                              uv.u_min,    uv.v_min, \
+                              uv.u_max,    uv.v_max, \
                               (gpu)->TexPageX, \
                               (gpu)->TexPageY, \
                               (uint16_t)((clut) & (0x3f << 4)), \
@@ -556,7 +601,7 @@ GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 2, 1, 1))
                               (BM_VAL), \
                               (ME_LIT), \
                               (gpu)->MaskSetOR != 0, \
-                              true, true, 0); \
+                              true, true, uv.bias); \
       } \
    } while (0)
 #else

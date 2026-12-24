@@ -457,7 +457,7 @@ The order of work:
    of the middle of a picture's pixel, so that a native pixel's worth
    shares the texel the GPU gives it when texels and pixels are one to
    one, flipped or not. (The OpenGL renderer takes it in the middle and
-   does not round, and does not flip sprites.)
+   does not round.)
 6. **Semi-transparency, the mask bit, lines** (done), with the device's
    blending and no copy of what is there. The picture keeps a channel's
    five bits in the top of a byte (`show.ps.asm` widens them for the
