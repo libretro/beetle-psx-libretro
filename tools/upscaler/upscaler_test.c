@@ -19,6 +19,8 @@
  * - what stands still keeps its match when another like it appears, and
  *   among many alike each finds its own: tiles going faster than half
  *   the way between two, polygons past many culled before them;
+ * - what is textured has its texture with it, and the parts of VRAM that
+ *   the pass samples are told;
  * - a picture shown again that the display moved over goes with it;
  * - the depth is the drawing order, or PGXP's where a primitive has it,
  *   and translucency splits the draws;
@@ -57,7 +59,7 @@ static void tri_wf(psx_upscaler_t *u, double x0, double y0, double x1, double y1
    p[0].x = (float)x0; p[0].y = (float)y0; p[0].w = (float)w;
    p[1].x = (float)x1; p[1].y = (float)y1; p[1].w = (float)w;
    p[2].x = (float)x2; p[2].y = (float)y2; p[2].w = (float)w;
-   psx_upscaler_primitive(u, p, 3, flags, s, family);
+   psx_upscaler_primitive(u, p, 3, flags, s, family, NULL);
 }
 
 static void tri_w(psx_upscaler_t *u, double x0, double y0, double x1, double y1,
@@ -81,7 +83,7 @@ static void sprite(psx_upscaler_t *u, double x, double y, double w, double h,
    p[2].x = (float)x;       p[2].y = (float)(y + h);
    p[3].x = (float)(x + w); p[3].y = (float)(y + h);
    p[0].w = p[1].w = p[2].w = p[3].w = 1.0f;
-   psx_upscaler_primitive(u, p, 4, PSX_UPSCALER_SPRITE, s, s);
+   psx_upscaler_primitive(u, p, 4, PSX_UPSCALER_SPRITE, s, s, NULL);
 }
 
 /* The vertex of @g at render pixel (x, y) within a pixel, if any */
@@ -382,6 +384,44 @@ static void test_alike(void)
    psx_upscaler_free(u);
 }
 
+static void test_texture(void)
+{
+   psx_upscaler_t *u = psx_upscaler_new();
+   psx_upscaler_geometry_t g;
+   psx_upscaler_point_t p[3];
+   psx_upscaler_texture_t t;
+   unsigned i, n;
+
+   memset(&t, 0, sizeof(t));
+   /* 8 bits a texel at (960, 0), u 16 to 47, v 40 to 70: 8 to 23 words on */
+   t.page   = 960 | PSX_UPSCALER_PAGE_DEPTH(2) | PSX_UPSCALER_PAGE_LIMITS;
+   t.limits = 16 | (40 << 8) | (47 << 16) | ((uint32_t)70 << 24);
+   t.clut   = 832 | ((uint32_t)490 << 16);
+   t.window = 0xffff;
+   psx_upscaler_configure(u, true, 8, false);
+   for (n = 0; n < 2; n++)
+   {
+      for (i = 0; i < 3; i++)
+      {
+         p[i].x  = (float)(20 + 40 * (i == 1) + n);
+         p[i].y  = (float)(20 + 40 * (i == 2));
+         p[i].w  = n ? 500.0f : 600.0f;
+         t.uv[i] = 16 + i;
+      }
+      psx_upscaler_primitive(u, p, 3, 0, sig(1), sig(1), &t);
+      psx_upscaler_resolve(u, 0, 0, 320, 240, SCALE, &g);
+   }
+   CHECK(g.num_vertices == 3 && g.vertices[2].uv == 18 && g.vertices[0].page == t.page
+         && g.vertices[1].clut == t.clut && g.vertices[1].limits == t.limits,
+         "a primitive has its texture with it");
+   CHECK(g.vertices[0].w == 500.0f && g.vertices[0].before_w == 600.0f, "and PGXP's w, here and there");
+   for (n = 0, i = 0; i < PSX_UPSCALER_CELL_ROWS; i++)
+      n += g.sampled[i] != 0;
+   CHECK(n == 3 && g.sampled[1] == 0x8000 && g.sampled[2] == 0x8000 && g.sampled[15] == 0xe001,
+         "what is sampled of VRAM is told, round its edge");
+   psx_upscaler_free(u);
+}
+
 /* The display moves over what was drawn once */
 static void test_pan(void)
 {
@@ -470,6 +510,7 @@ int main(void)
    test_windows();
    test_split_jitter();
    test_alike();
+   test_texture();
    test_pan();
    test_reset();
    test_factor();

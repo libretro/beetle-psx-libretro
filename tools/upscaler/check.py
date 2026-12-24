@@ -11,7 +11,10 @@ Halton (2, 3) sequence, and the motion vectors must take each pixel that
 changed from the frame before to where that frame had its color (to the
 pixel), where standing still would not. --scene adds what
 gen_motion_exe.py's scene says: the mask marks its translucent quad and
-nothing else, and what is drawn is nearer than the background. --still
+nothing else, and what is drawn is nearer than the background. --texels
+checks the triangle's motion where it shows through the sprite's
+see-through texels, and that of the GTE triangle that comes nearer, whose
+pixels go by their own depths. --still
 expects no motion at all (a frame shown twice).
 """
 import argparse, struct, sys
@@ -83,6 +86,7 @@ def main():
     ap.add_argument("last", type=int)
     ap.add_argument("--scene", action="store_true")
     ap.add_argument("--still", action="store_true")
+    ap.add_argument("--texels", action="store_true")
     ap.add_argument("--tolerance", type=int, default=2,
                     help="how far apart, per channel, the same colour may be (2; adaptive smoothing blurs edges)")
     ap.add_argument("--halo", type=int, default=0,
@@ -132,6 +136,7 @@ def main():
                 failures.append("frame %d: jitter %s, want %s" % (n, got, seq[(i + 1) % 64]))
                 break
 
+    seen = {"through": 0, "opaque": 0}
     for n in range(a.first + 1, a.last + 1):
         cur, prev = frames[n], frames[n - 1]
         if cur["size"] != prev["size"]:
@@ -213,6 +218,52 @@ def main():
             tri = min(depth[(40 * s) * w + x] for x in range(0, w, 2))
             if bg != 1.0 or tri >= 1.0:
                 failures.append("frame %d: depth %s at the background, %s on the triangle" % (n, bg, tri))
+            if a.texels:
+                # the sprite: (120, 24) to (184, 88), the triangle behind
+                # it going right by 2
+                through = opaque = wrong = 0
+                for y in range(25 * s, 87 * s):
+                    for x in range(121 * s, 183 * s):
+                        i = y * w + x
+                        m = (mv[2 * i], mv[2 * i + 1])
+                        r, g, b = c[i]
+                        # (by hue: the scanout may be HDR)
+                        if abs(r - g) < 24 and g > b + 32:
+                            through += 1
+                            wrong += m != (2.0 * s, 0.0)
+                        elif r > g + 32 and g > b:
+                            opaque += 1
+                            wrong += m != (0.0, 0.0)
+                seen["through"] += through
+                seen["opaque"] += opaque
+                if wrong > (through + opaque) // 50:
+                    failures.append("frame %d: %d of the pixels behind and on the sprite (%d, %d) have not their motion"
+                                    % (n, wrong, through, opaque))
+                # the GTE triangle: view z comes nearer by 4, so a pixel
+                # (dx, dy) from the screen offset goes outwards by
+                # 4 / (z + 4) of that, z from its depth
+                off = []
+                near = 0
+                for y in range(101 * s, 160 * s):
+                    for x in range(11 * s, 90 * s):
+                        i = y * w + x
+                        d = depth[i]
+                        r, g, b = c[i]
+                        if not (r > g + 32 and b > g + 32):
+                            continue
+                        if d >= 1.0:
+                            off.append((x, y, "no depth"))
+                            near += 1
+                            continue
+                        z = 512.0 * d / (1.0 - d)
+                        dx, dy = x + 0.5 - 10 * s - jn[0], y + 0.5 - 100 * s - jn[1]
+                        want = (dx * 4.0 / (z + 4.0), dy * 4.0 / (z + 4.0))
+                        near += 1
+                        if abs(mv[2 * i] - want[0]) > 0.02 or abs(mv[2 * i + 1] - want[1]) > 0.02:
+                            off.append((x, y, mv[2 * i], mv[2 * i + 1], want))
+                if near < 1000 or len(off) > near // 50:
+                    failures.append("frame %d: %d of the near triangle's %d pixels have not their depth's motion (%s)"
+                                    % (n, len(off), near, off[:2]))
             if a.gte_depth is not None:
                 # PGXP's depth on the GTE triangles: what is drawn in
                 # their boxes, (10, 100) to (73, 140) sent by DMA and
@@ -226,6 +277,8 @@ def main():
                         failures.append("frame %d: %d of the GTE triangle's (%s) %d pixels off depth %.3f (%s)"
                                         % (n, len(off), how, len(gte), a.gte_depth, off[:3]))
 
+    if a.texels and min(seen.values()) < 1000:
+        failures.append("the triangle was not behind the sprite: %s" % seen)
     if failures:
         print("\n".join(failures))
         return 1

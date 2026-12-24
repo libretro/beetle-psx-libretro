@@ -46,16 +46,49 @@ typedef struct psx_upscaler_point
 /* A sprite or a rectangle: its corners are the ones of its box */
 #define PSX_UPSCALER_SPRITE      (1 << 1)
 
+/* What a primitive samples, packed as the pass's shader reads it, for the
+ * texels that are see-through: what is behind them shows there, and has
+ * the motion. */
+typedef struct psx_upscaler_texture
+{
+   /* x | y << 10 of the page in VRAM, PSX_UPSCALER_PAGE_* */
+   uint32_t page;
+   /* x | y << 16 of the palette in VRAM */
+   uint32_t clut;
+   /* The texture window: mask x, y, or x, y, a byte each */
+   uint32_t window;
+   /* Lowest u, v, highest u, v, a byte each (PSX_UPSCALER_PAGE_LIMITS) */
+   uint32_t limits;
+   /* u | v << 16 of each vertex */
+   uint32_t uv[4];
+} psx_upscaler_texture_t;
+
+/* 1 for 4 bits a texel, 2 for 8, 3 for 15; 0 is no texture */
+#define PSX_UPSCALER_PAGE_DEPTH(d) ((uint32_t)(d) << 19)
+/* It is sampled half a texel on */
+#define PSX_UPSCALER_PAGE_OFFSET   ((uint32_t)1 << 21)
+/* Its coordinates are kept within the limits */
+#define PSX_UPSCALER_PAGE_LIMITS   ((uint32_t)1 << 22)
+
 /* In render pixels: where the vertex is, its order (0 the last drawn,
  * 1 the first: what the pass tests with, as the GPU draws in order),
  * its depth for the upscaler (0 near, 1 far: PGXP's where a primitive
  * has it, else its order) and how far it is from where it was the frame
- * before */
+ * before; PGXP's w here and there, 1 without it; its texture */
 typedef struct psx_upscaler_vertex
 {
    float x, y, z, depth;
    float motion_x, motion_y;
+   float w, before_w;
+   uint32_t uv, page, clut, window;
+   uint32_t limits;
 } psx_upscaler_vertex_t;
+
+/* VRAM the pass samples, in cells of 64 x 32 pixels: a bit for each of a
+ * row's 16, the leftmost the lowest */
+#define PSX_UPSCALER_CELL_ROWS   16
+#define PSX_UPSCALER_CELL_WIDTH  64
+#define PSX_UPSCALER_CELL_HEIGHT 32
 
 /* A run of triangles with one translucency (PSX_UPSCALER_TRANSLUCENT) and
  * one drawing area, in render pixels: they are clipped to it */
@@ -74,6 +107,7 @@ typedef struct psx_upscaler_geometry
    const psx_upscaler_draw_t *draws;
    unsigned num_vertices;
    unsigned num_draws;
+   uint16_t sampled[PSX_UPSCALER_CELL_ROWS];
    /* Render pixels the frame's primitives were moved by, x right, y down */
    float jitter_x;
    float jitter_y;
@@ -104,10 +138,12 @@ void psx_upscaler_set_draw_area(psx_upscaler_t *u, unsigned x0,
  * drawn: keeps it. @signature tells primitives drawn alike apart from
  * others (psx_upscaler_hash); @family is the signature less what the
  * same thing changes from frame to frame (texture coordinates, a flat
- * colour), matched by when nothing matches the signature. */
+ * colour), matched by when nothing matches the signature. @texture is what
+ * it samples, NULL without. */
 void psx_upscaler_primitive(psx_upscaler_t *u,
       const psx_upscaler_point_t *points, unsigned count,
-      unsigned flags, uint64_t signature, uint64_t family);
+      unsigned flags, uint64_t signature, uint64_t family,
+      const psx_upscaler_texture_t *texture);
 
 /* At a scanout: the frame shown is the area of VRAM whose top left is
  * (@x, @y), @width x @height native pixels, rendered at @scale times

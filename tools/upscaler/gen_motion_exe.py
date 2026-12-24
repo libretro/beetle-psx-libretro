@@ -26,13 +26,21 @@ before it is rebuilt, every fourth frame: a frame replayed after a
 rollback draws the packet from before the rebuild.
 With windows the rectangle is drawn with the drawing area set to a window
 of the buffer, set back after it, as games clip a map or a split screen.
-usage: gen_motion_exe.py out.exe [pgxp-rollback] [windows]"""
+With texels a 4 bpp sprite with see-through squares stands still where the
+flat triangle goes by, and the GTE triangle has vertices of three depths
+and comes nearer by 4 a frame instead (the one written to the port is not
+drawn).
+usage: gen_motion_exe.py out.exe [pgxp-rollback] [windows] [texels]"""
 import struct, sys
 ROLL = 'pgxp-rollback' in sys.argv[2:]
 WINDOWS = 'windows' in sys.argv[2:]
+TEXELS = 'texels' in sys.argv[2:]
 H = 300 if ROLL else 512
 DEPTH = 517 if ROLL else 512
 TRI = ((0, 0), (41, 3), (5, 37)) if ROLL else ((0, 0), (40, 0), (0, 40))
+DEPTHS = (DEPTH,) * 3
+if TEXELS:
+    TRI, DEPTHS = ((0, 0), (180, 0), (0, 100)), (700, 1200, 900)
 BASE = 0xA0010000
 GP0 = 0x1F801810
 I_STAT = 0x1F801070
@@ -92,7 +100,7 @@ def build_packet():
     li32(T0, 0x20FF00FF); emit(sw(T0, S7, 0))              # flat opaque, magenta
     for i, (vx, vy) in enumerate(TRI):
         li32(T0, (vy << 16) | vx); emit(mtc2(T0, 0))
-        li32(T0, DEPTH); emit(mtc2(T0, 1))
+        li32(T0, DEPTHS[i]); emit(mtc2(T0, 1))
         emit(NOP); emit(RTPS); emit(NOP); emit(NOP); emit(NOP)
         emit(mfc2(T1, 14)); emit(NOP); emit(NOP)
         emit(sw(T1, S7, 4 * (i + 1)))
@@ -131,6 +139,16 @@ gp0(0xE3000000)
 gp0(0xE4000000 | (239 << 10) | 319)
 gp0(0xE5000000)
 emit(addiu(S5, ZERO, 0))                # frame counter
+if TEXELS:
+    # the sprite's texture, 64 x 64 at 4 bpp: squares of 8, every other one
+    # see-through (0), and its palette
+    cmd(0xA0000000); gp0(xy(640, 0)); gp0(xy(16, 64))
+    for y in range(64):
+        for x in range(0, 64, 8):
+            gp0(0x11111111 if (x // 8 + y // 8) & 1 else 0)
+    cmd(0xA0000000); gp0(xy(640, 480)); gp0(xy(16, 1))
+    gp0(0x001F0000)                     # 1: red
+    for i in range(7): gp0(0)
 
 frame = here()
 def draw_area(x0, y0, x1, y1):
@@ -156,6 +174,10 @@ cmd(0x2000C0E0)                                        # flat opaque, light blue
 vertex(S2, ZERO, 20, 20)
 vertex(S2, ZERO, 84, 36)
 vertex(S2, ZERO, 28, 92)
+if TEXELS:
+    cmd(0xE1000000 | 10)                                   # its page, 4 bpp
+    cmd(0x65808080)                                        # raw textured, standing still
+    gp0(xy(120, 24)); gp0((480 << 22) | (40 << 16)); gp0(xy(64, 64))
 # the Gouraud quad: y = frame mod 128, from 100 to 148, x 40..104
 wrap(S3, S5, 128)
 cmd(0x3800E040)
@@ -175,7 +197,11 @@ gp0((24 << 16) | 32)
 if WINDOWS: draw_area(0, 0, 319, 239)
 # the GTE triangle: TRX = frame mod 64, each vertex projected by RTPS
 # and sent from the register MFC2 filled (what PGXP follows)
-emit(andi(T0, S5, 63)); emit(ctc2(T0, 5))
+emit(andi(T0, S5, 63))
+if TEXELS:
+    emit(sll(T0, T0, 2)); emit(subu(T0, ZERO, T0)); emit(ctc2(T0, 7))
+else:
+    emit(ctc2(T0, 5))
 if ROLL:
     dma_packet()
     emit(andi(T0, S5, 3)); skip = len(code); emit(0); emit(NOP)
@@ -186,8 +212,8 @@ else:
     dma_packet()
 # the same triangle at (10, 150), each vertex word written to the port
 li32(T0, 150 << 16); emit(ctc2(T0, 25))
-cmd(0x20FF00FF)
-for i, (vx, vy) in enumerate(TRI):
+if not TEXELS: cmd(0x20FF00FF)
+for i, (vx, vy) in enumerate(() if TEXELS else TRI):
     li32(T0, (vy << 16) | vx); emit(mtc2(T0, 0))
     li32(T0, DEPTH); emit(mtc2(T0, 1))
     emit(NOP); emit(RTPS); emit(NOP); emit(NOP); emit(NOP)

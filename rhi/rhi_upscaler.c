@@ -44,6 +44,7 @@ typedef struct upscaler_prim
    /* The drawing area, in native pixels, the end not in it */
    int area_x0, area_y0, area_x1, area_y1;
    float x[4], y[4], w[4];
+   psx_upscaler_texture_t texture;
    /* How far it was from the frame before, over its vertices */
    float motion_x, motion_y;
 } upscaler_prim_t;
@@ -522,7 +523,8 @@ static upscaler_record_t *upscaler_record_for_draw(psx_upscaler_t *u)
 
 void psx_upscaler_primitive(psx_upscaler_t *u,
       const psx_upscaler_point_t *points, unsigned count,
-      unsigned flags, uint64_t signature, uint64_t family)
+      unsigned flags, uint64_t signature, uint64_t family,
+      const psx_upscaler_texture_t *texture)
 {
    upscaler_record_t *rec;
    upscaler_prim_t *p;
@@ -542,6 +544,8 @@ void psx_upscaler_primitive(psx_upscaler_t *u,
    p->order          = u->order++;
    p->flags          = flags;
    p->count          = count;
+   if (texture)
+      p->texture     = *texture;
    p->area_x0        = (int)rec->x0;
    p->area_y0        = (int)rec->y0;
    p->area_x1        = (int)rec->x1 + 1;
@@ -784,6 +788,40 @@ static bool upscaler_gather(upscaler_frame_t *f,
    return true;
 }
 
+/* Marks the cells of @cells (psx_upscaler_geometry_t.sampled) that the
+ * VRAM rectangle at (@x, @y) is in, which goes round its edges */
+static void upscaler_mark(uint16_t *cells, unsigned x, unsigned y,
+      unsigned width, unsigned height)
+{
+   unsigned i, j;
+   for (j = y / PSX_UPSCALER_CELL_HEIGHT; j <= (y + height - 1) / PSX_UPSCALER_CELL_HEIGHT; j++)
+      for (i = x / PSX_UPSCALER_CELL_WIDTH; i <= (x + width - 1) / PSX_UPSCALER_CELL_WIDTH; i++)
+         cells[j % PSX_UPSCALER_CELL_ROWS] |= (uint16_t)(1u << (i % 16));
+}
+
+/* Marks what a primitive with @t samples */
+static void upscaler_mark_texture(uint16_t *cells, const psx_upscaler_texture_t *t)
+{
+   unsigned depth = (t->page >> 19) & 3;
+   unsigned shift = 3 - depth;
+   unsigned x     = t->page & 1023;
+   unsigned y     = (t->page >> 10) & 511;
+   if (!depth)
+      return;
+   if (t->page & PSX_UPSCALER_PAGE_LIMITS)
+   {
+      unsigned u0 = (t->limits & 255) >> shift;
+      unsigned v0 = (t->limits >> 8) & 255;
+      unsigned u1 = ((t->limits >> 16) & 255) >> shift;
+      unsigned v1 = t->limits >> 24;
+      upscaler_mark(cells, x + u0, y + v0, u1 - u0 + 1, v1 - v0 + 1);
+   }
+   else
+      upscaler_mark(cells, x, y, 256u >> shift, 256);
+   if (shift)
+      upscaler_mark(cells, t->clut & 1023, t->clut >> 16, shift == 2 ? 16 : 256, 1);
+}
+
 /* The pass's triangles for @f, @width x @height native pixels; each
  * primitive's motion is from its match, or without @matched all of them
  * went by (@pan_x, @pan_y) */
@@ -829,6 +867,14 @@ static void upscaler_build(psx_upscaler_t *u, const upscaler_frame_t *f,
          v[j].z        = depth < 0.0f ? 0.0f : depth;
          /* PGXP's depth where the primitive has it: a w of 1 is none */
          v[j].depth    = p->w[c] > 1.0f ? p->w[c] / (p->w[c] + UPSCALER_DEPTH_HALF) : v[j].z;
+         v[j].w        = p->w[c] > 1.0f ? p->w[c] : 1.0f;
+         /* (without a depth on both sides it is taken not to have changed) */
+         v[j].before_w = p->w[c] > 1.0f && q && q->w[c] > 1.0f ? q->w[c] : v[j].w;
+         v[j].uv       = p->texture.uv[c];
+         v[j].page     = p->texture.page;
+         v[j].clut     = p->texture.clut;
+         v[j].window   = p->texture.window;
+         v[j].limits   = p->texture.limits;
          v[j].motion_x = (matched ? q ? p->x[c] - q->x[c] : 0.0f : pan_x) * s;
          v[j].motion_y = (matched ? q ? p->y[c] - q->y[c] : 0.0f : pan_y) * s;
       }
@@ -848,6 +894,7 @@ static void upscaler_build(psx_upscaler_t *u, const upscaler_frame_t *f,
          draw->height = (y1 - y0) * scale;
       }
       num_vertices += count;
+      upscaler_mark_texture(out->sampled, &p->texture);
    }
    out->vertices     = u->vertices;
    out->draws        = u->draws;

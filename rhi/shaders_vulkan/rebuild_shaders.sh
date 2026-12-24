@@ -68,6 +68,9 @@ mkdir -p prebuilt
 # Temporal upscaler motion vector pass
 "$GLSLC" -o prebuilt/upscaler_motion.vert.inc -mfmt=c upscaler_motion.vert
 "$GLSLC" -o prebuilt/upscaler_motion.frag.inc -mfmt=c upscaler_motion.frag
+# (Vulkan's own, included as they are: not in modules.h, nor in the packs)
+"$GLSLC" -o prebuilt/upscaler_texels.vert.inc -mfmt=c upscaler_texels.vert
+"$GLSLC" -o prebuilt/upscaler_texels.frag.inc -mfmt=c upscaler_texels.frag
 
 # Copy VRAM shaders
 "$GLSLC" -o prebuilt/copy_vram.comp.inc -mfmt=c copy_vram.comp

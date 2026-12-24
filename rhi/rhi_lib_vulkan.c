@@ -6906,12 +6906,29 @@ static bool vk_spirv_unpack(void)
    static const ShaderModuleInfo quad_vert_info =
 #include "shaders_vulkan/prebuilt/quad.vert.info.inc"
       ;
+#ifndef RHI_DEVICE_LAYER_EXTERNAL
+   /* The upscaler is Vulkan's alone, and so are the shaders it uses: no
+    * module of the pack, whose every shader the other backends have too */
+   static const uint32_t upscaler_texels_vert[] =
+#include "shaders_vulkan/prebuilt/upscaler_texels.vert.inc"
+   ;
+   static const uint32_t upscaler_texels_frag[] =
+#include "shaders_vulkan/prebuilt/upscaler_texels.frag.inc"
+   ;
+   static const ShaderModuleInfo upscaler_texels_vert_info =
+#include "shaders_vulkan/prebuilt/upscaler_texels.vert.info.inc"
+   ;
+   static const ShaderModuleInfo upscaler_texels_frag_info =
+#include "shaders_vulkan/prebuilt/upscaler_texels.frag.info.inc"
+   ;
+#else
    static const ShaderModuleInfo upscaler_motion_vert_info =
 #include "shaders_vulkan/prebuilt/upscaler_motion.vert.info.inc"
       ;
    static const ShaderModuleInfo upscaler_motion_frag_info =
 #include "shaders_vulkan/prebuilt/upscaler_motion.frag.info.inc"
       ;
+#endif
    static const ShaderModuleInfo scaled_quad_frag_info =
 #include "shaders_vulkan/prebuilt/scaled.quad.frag.info.inc"
       ;
@@ -7974,9 +7991,15 @@ static void renderer_init_pipelines(Renderer *self)
 
    self->pipelines.scaled_quad_blitter =
       device_request_program_graphics_code(self->device, VK_SPIRV(quad_vert), VK_SPIRV_SIZE(quad_vert), &quad_vert_info, VK_SPIRV(scaled_quad_frag), VK_SPIRV_SIZE(scaled_quad_frag), &scaled_quad_frag_info);
+#ifndef RHI_DEVICE_LAYER_EXTERNAL
+   self->pipelines.upscaler_motion =
+      device_request_program_graphics_code(self->device, upscaler_texels_vert, sizeof(upscaler_texels_vert), &upscaler_texels_vert_info,
+                                           upscaler_texels_frag, sizeof(upscaler_texels_frag), &upscaler_texels_frag_info);
+#else
    self->pipelines.upscaler_motion =
       device_request_program_graphics_code(self->device, VK_SPIRV(upscaler_motion_vert), VK_SPIRV_SIZE(upscaler_motion_vert), &upscaler_motion_vert_info,
                                            VK_SPIRV(upscaler_motion_frag), VK_SPIRV_SIZE(upscaler_motion_frag), &upscaler_motion_frag_info);
+#endif
    self->pipelines.bpp24_quad_blitter =
       device_request_program_graphics_code(self->device, VK_SPIRV(quad_vert), VK_SPIRV_SIZE(quad_vert), &quad_vert_info, VK_SPIRV(bpp24_quad_frag), VK_SPIRV_SIZE(bpp24_quad_frag), &bpp24_quad_frag_info);
    self->pipelines.bpp24_yuv_quad_blitter =
@@ -11541,6 +11564,7 @@ static void renderer_build_native_interpolants(Renderer *self,
 static void renderer_upscaler_keep(Renderer *self, const Vertex *vertices, unsigned count)
 {
    psx_upscaler_point_t points[4];
+   psx_upscaler_texture_t texture;
    uint64_t signature;
    uint64_t family;
    unsigned flags = 0;
@@ -11579,7 +11603,33 @@ static void renderer_upscaler_keep(Renderer *self, const Vertex *vertices, unsig
          signature = psx_upscaler_hash(signature, vertices[i].u | ((uint32_t)vertices[i].v << 16));
    if (flat)
       signature = psx_upscaler_hash(signature, vertices[0].color);
-   psx_upscaler_primitive(self->upscaler, points, count, flags, signature, family);
+   if (self->render_state.texture_mode != TextureMode_None)
+   {
+      const TextureWindow *window = &self->render_state.texture_window;
+      const UVRect *limits        = &self->render_state.UVLimits;
+      memset(&texture, 0, sizeof(texture));
+      texture.page   = self->render_state.texture_offset_x | (self->render_state.texture_offset_y << 10)
+            | PSX_UPSCALER_PAGE_DEPTH(self->render_state.texture_mode == TextureMode_Palette4bpp ? 1
+                  : self->render_state.texture_mode == TextureMode_Palette8bpp ? 2 : 3);
+      texture.clut   = self->render_state.palette_offset_x | (self->render_state.palette_offset_y << 16);
+      texture.window = window->mask_x | ((uint32_t)window->mask_y << 8)
+            | ((uint32_t)window->or_x << 16) | ((uint32_t)window->or_y << 24);
+      /* (as renderer_build_attribs and primitive.vert have it) */
+      if (self->scaling == 1 || (self->scaled_uv_offset && !(flags & PSX_UPSCALER_SPRITE)))
+         texture.page |= PSX_UPSCALER_PAGE_OFFSET;
+      if (     window->mask_x == 0xff && window->mask_y == 0xff
+            && limits->max_u <= 255 && limits->max_v <= 255
+            && limits->min_u <= limits->max_u && limits->min_v <= limits->max_v)
+      {
+         texture.page  |= PSX_UPSCALER_PAGE_LIMITS;
+         texture.limits = limits->min_u | ((uint32_t)limits->min_v << 8)
+               | ((uint32_t)limits->max_u << 16) | ((uint32_t)limits->max_v << 24);
+      }
+      for (i = 0; i < count; i++)
+         texture.uv[i] = vertices[i].u | ((uint32_t)vertices[i].v << 16);
+   }
+   psx_upscaler_primitive(self->upscaler, points, count, flags, signature, family,
+         self->render_state.texture_mode != TextureMode_None ? &texture : NULL);
    /* drawn with its record's jitter: a game drawing the other buffer
     * mid-frame has it from here on */
    { float jx, jy;
@@ -11606,6 +11656,25 @@ static bool renderer_upscaler_pass(Renderer *self, const psx_upscaler_geometry_t
       float offset[2];
    } push;
    unsigned i;
+   unsigned row;
+
+   /* What it samples of VRAM, at native resolution and written */
+   fbatlas_flush_render_pass(&self->atlas);
+   for (row = 0; row < PSX_UPSCALER_CELL_ROWS; row++)
+      for (i = 0; i < 16; i++)
+      {
+         TTRect cells;
+         unsigned first = i;
+         while (i < 16 && (g->sampled[row] & (1u << i)))
+            i++;
+         if (i == first)
+            continue;
+         cells.x      = first * PSX_UPSCALER_CELL_WIDTH;
+         cells.y      = row * PSX_UPSCALER_CELL_HEIGHT;
+         cells.width  = (i - first) * PSX_UPSCALER_CELL_WIDTH;
+         cells.height = PSX_UPSCALER_CELL_HEIGHT;
+         fbatlas_read_fragment(&self->atlas, Domain_Unscaled, &cells);
+      }
 
    renderer_ensure_command_buffer(self);
    render_pass_info_defaults(&rp);
@@ -11652,6 +11721,10 @@ static bool renderer_upscaler_pass(Renderer *self, const psx_upscaler_geometry_t
          commandbuffer_set_specialization_constant_mask(cbh_get(&self->cmd), 0);
          commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(psx_upscaler_vertex_t, x));
          commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 1, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(psx_upscaler_vertex_t, motion_x));
+         commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(psx_upscaler_vertex_t, w));
+         commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 3, 0, VK_FORMAT_R32G32B32A32_UINT, offsetof(psx_upscaler_vertex_t, uv));
+         commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 4, 0, VK_FORMAT_R32_UINT, offsetof(psx_upscaler_vertex_t, limits));
+         commandbuffer_set_texture_view_stock(cbh_get(&self->cmd), 0, 0, image_get_view(ih_get(&self->framebuffer)), StockSampler_NearestClamp);
          commandbuffer_set_primitive_topology(cbh_get(&self->cmd), VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
          commandbuffer_set_cull_mode(cbh_get(&self->cmd), VK_CULL_MODE_NONE);
          commandbuffer_set_depth_compare(cbh_get(&self->cmd), VK_COMPARE_OP_LESS_OR_EQUAL);
