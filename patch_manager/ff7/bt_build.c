@@ -109,7 +109,7 @@ typedef unsigned char u8;
 #define BT_SNAP      11000u
 #define BT_LOOK_W    82u   /* to the end of its parts' addresses */
 #define BT_STATE_W   16u
-#define BT_PRE_W     (66u + BT_LOOK_W + BT_STATE_W + 3u)   /* a draw's words
+#define BT_PRE_W     (66u + BT_LOOK_W + BT_STATE_W + 5u)   /* a draw's words
                             * before its RotMatrix records */
 #define BT_ACTORS    10u
 #define BT_PARTS     10u   /* a stage's parts: in the place of a look */
@@ -361,6 +361,15 @@ static s32 bt_wrap(s32 d)
    return ((d + 2048) & 4095) - 2048;
 }
 
+/* Whether a place is a new one: moved past BT_CUT_TR, and not going on as
+ * it went to the frame before (one thrown back, a camera with him) */
+static u32 bt_cut_tr(s32 z, s32 a, s32 b, u32 hz)
+{
+   s32 d = b - a;
+   return bt_abs(d) > BT_CUT_TR
+      && (!hz || bt_abs(d) > BT_CUT_CAM || bt_abs(d - (a - z)) > BT_CUT_TR);
+}
+
 /* A value part f of the way from frame k-1's (a) to frame k's (b), eased
  * (FF_EASE) with frame k-2's (z) where hz: angles the short way round,
  * places not eased from a step past BT_CUT_TR */
@@ -378,17 +387,18 @@ static s32 bt_s16one(s32 z, s32 a, s32 b, u32 f, u32 angles, u32 hz)
    else
    {
       d2 = b - a;
-      d1 = hz && bt_abs(a - z) <= BT_CUT_TR ? a - z : 0;
+      d1 = hz && (bt_abs(a - z) <= BT_CUT_TR
+            || bt_abs(d2 - (a - z)) <= BT_CUT_TR) ? a - z : 0;
    }
    return a + FF_EASE(d1, d2, f);
 }
 
-/* Two s16s of a word so: places that moved past BT_CUT_TR jump to b's */
+/* Two s16s of a word so: places that are new (bt_cut_tr) jump to b's */
 static u32 bt_s16pair(u32 z, u32 a, u32 b, u32 f, u32 angles, u32 hz)
 {
    s32 al = (s16)a, bl = (s16)b, ah = (s32)a >> 16, bh = (s32)b >> 16, l, h;
-   if (!angles
-         && (bt_abs(bl - al) > BT_CUT_TR || bt_abs(bh - ah) > BT_CUT_TR))
+   if (!angles && (bt_cut_tr((s16)z, al, bl, hz)
+            || bt_cut_tr((s32)z >> 16, ah, bh, hz)))
       return b;
    l = bt_s16one((s16)z, al, bl, f, angles, hz);
    h = bt_s16one((s32)z >> 16, ah, bh, f, angles, hz);
@@ -544,6 +554,9 @@ static void bt_rot(void)
 #define B_ICONS      (*(volatile u16 *)FA_B_ICONS)
 #define B_COUNTS(n)  (*(volatile u16 *)(FA_B_COUNTS + (n) * 16u + 2u))
 #define B_COUNTED(n) (*(volatile u32 *)(FA_B_COUNTS + (n) * 16u + 12u))
+/* what he holds, drawn with his shadow: its model (0), and (14) how many it
+ * is of and the flags of each */
+#define B_HELD(n, w) (*(volatile u32 *)(FA_B_HELD + (n) * 64u + (w) * 4u))
 
 /* Actor n's look and state and the marker's into k, or from there */
 static void bt_look(u32 *k, u32 n, u32 put)
@@ -570,18 +583,23 @@ static void bt_look(u32 *k, u32 n, u32 put)
          *B_MARK_AT(i) = (u8)(*k >> i * 8);
       else
          *k |= (u32)*B_MARK_AT(i) << i * 8;
-   /* and the count that turns the signs over the actors' pages, and the
-    * counts down over him, which go on by the time and not by the draw */
+   /* and the count that turns the signs over the actors' pages, the counts
+    * down over him, which go on by the time and not by the draw, and what
+    * he holds */
    if (put)
    {
       B_ICONS      = (u16)k[1];
       B_COUNTS(n)  = (u16)(k[1] >> 16);
       B_COUNTED(n) = k[2];
+      B_HELD(n, 0)  = k[3];
+      B_HELD(n, 14) = k[4];
    }
    else
    {
       k[1] = B_ICONS | (u32)B_COUNTS(n) << 16;
       k[2] = B_COUNTED(n);
+      k[3] = B_HELD(n, 0);
+      k[4] = B_HELD(n, 14);
    }
 }
 

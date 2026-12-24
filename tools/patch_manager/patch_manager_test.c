@@ -2809,8 +2809,10 @@ static void pic_glare_add(const uint8_t *d, unsigned w, unsigned h, size_t p)
  * before and after it (what is torn has many), and how far all of it goes
  * from picture to picture in PIC_NEAR of them, in thousands: what turns
  * right round goes far and ends near */
+#define PIC_WAYS 64u
 static unsigned pic_edge_on, pic_edge_n, pic_edge_most, pic_edge_over,
                 pic_way_most;
+static unsigned pic_ways[PIC_WAYS];   /* the last pictures', each */
 
 static void pic_edge_add(const uint8_t *d, unsigned w, unsigned h, size_t p)
 {
@@ -2837,6 +2839,7 @@ static void pic_edge_add(const uint8_t *d, unsigned w, unsigned h, size_t p)
    }
    edges[pic_edge_n % size]    = e;
    ways[pic_edge_n % PIC_NEAR] = way / 1000;
+   pic_ways[pic_edge_n % PIC_WAYS] = way / 1000;
    pic_edge_n++;
    if (pic_edge_n < size)
       return;
@@ -8151,6 +8154,54 @@ static void ff7_limit(struct core *c, uint8_t *ram, const uint8_t *field,
    pic_edge_on   = 0;
 }
 
+/* A blow at all of them that one leaps back from, faster than a place may
+ * move and be the same, the camera with him: he goes with it in the
+ * pictures between, or he is before it and away again in every frame */
+static void ff7_leap(struct core *c, uint8_t *ram, const uint8_t *field,
+      size_t size)
+{
+   const uint32_t m = ff7_at->module;
+   uint32_t n;
+   unsigned i, most = 0, all = 0;
+   host_pad    = 0;
+   opt_value   = NULL;
+   opt_updated = true;
+   if (!c->unserialize(field, size))
+      return;
+   wr32(ram, m + 0x67Cu, 0xFFFFFF00u);
+   wr32(ram, m + 0x204u, 0x270F270Fu);
+   for (i = 0; i < 200 && rd32(ram, m) != 2; i++)
+   {
+      if (rd32(ram, m) == 1)
+         wr32(ram, ff7_at->request, 0x014C0200u);
+      ff7_run(c, 60);
+   }
+   ff7_run(c, 500);
+   opt_value   = "120";
+   opt_updated = true;
+   ff7_run(c, 60);
+   check(rd32(ram, m) == 2, "the field's request starts the fight");
+   n = rd32(ram, ff7_at->queue + 0x84u) & 15u;
+   wr32(ram, ff7_at->queue + n * 8u, 0x1A000006u);
+   wr32(ram, ff7_at->queue + n * 8u + 4u, 0x01F00000u);
+   wr32(ram, ff7_at->queue + 0x84u, (n + 1u) & 15u);
+   pic_edge_on   = 1;
+   pic_edge_n    = 0;
+   ff7_run(c, PIC_WAYS);
+   pic_edge_on   = 0;
+   /* what of the way in two frames, eight presents each, is gone in the
+    * same present of both: an eighth where all of it goes evenly */
+   for (i = PIC_WAYS - 16; i < PIC_WAYS; i++)
+      all += pic_ways[i];
+   for (i = PIC_WAYS - 16; i < PIC_WAYS - 8; i++)
+      if (pic_ways[i] + pic_ways[i + 8] > most)
+         most = pic_ways[i] + pic_ways[i + 8];
+   if (getenv("PM_VERBOSE"))
+      printf("  a leap back: %u of %u the way in one present\n", most, all);
+   check(all > 500 && most * 100 < all * 27,
+         "one who leaps back goes with the camera between");
+}
+
 /* Final Fantasy VII's first fight, ff7cast <core> <cue> [release] as
  * ff7redraw: asked for by the field's request (formation 300, one in the
  * party), and a spell of ice cast that beats one of the two enemies. Its
@@ -8281,6 +8332,7 @@ static int ff7_cast_mode(const char *core_path, const char *cue,
       ff7_fights(&c, ram, field, at, size);
       ff7_fights_own(&c, ram, field, at, size);
       ff7_limit(&c, ram, field, size);
+      ff7_leap(&c, ram, field, size);
    }
    free(field);
    free(at);
@@ -8359,12 +8411,12 @@ static void ff7_cast_one(struct core *c, const uint8_t *at, size_t size,
             pic_glare_most, pic_edge_over, pic_edge_most, pic_way_most);
 }
 
-/* The fight saved at, and an enemy's skill in it that hides the stage. It
- * lets it be seen again once the frame's stage is drawn, before the
- * pictures between are: those have none either. With every picture between
- * the frame's own there is none that is not a frame's */
-static void ff7_hidden_stage(struct core *c, uint8_t *ram, const uint8_t *at,
-      size_t size)
+/* n presents of the fight saved at, all in it to be done by the one in the
+ * party (a command, what of it): with every picture between the frame's own
+ * there is none that is not a frame's */
+static void ff7_done_own(struct core *c, uint8_t *ram, const uint8_t *at,
+      size_t size, unsigned command, unsigned which, unsigned presents,
+      const char *what)
 {
    uint8_t *st = (uint8_t *)malloc(size);
    uint32_t n;
@@ -8379,23 +8431,23 @@ static void ff7_hidden_stage(struct core *c, uint8_t *ram, const uint8_t *at,
       return;
    }
    n = rd32(ram, ff7_at->queue + 0x84u) & 15u;
-   wr32(ram, ff7_at->queue + n * 8u, 0x0D000006u);
-   wr32(ram, ff7_at->queue + n * 8u + 4u, 0x01F00017u);
+   wr32(ram, ff7_at->queue + n * 8u, 6u | (uint32_t)command << 24);
+   wr32(ram, ff7_at->queue + n * 8u + 4u, 0x01F00000u | which);
    wr32(ram, ff7_at->queue + 0x84u, (n + 1u) & 15u);
    ff7_run(c, 16);
    pic_back_same = 24;
    pic_back_rows = PIC_GLARE_H;
    pic_back_on   = 1;
    pic_back_n    = pic_back_new = 0;
-   ff7_run(c, 2560);
+   ff7_run(c, presents);
    pic_back_on   = 0;
    pic_back_same = 0;
    pic_back_rows = PIC_BACK_H;
    if (getenv("PM_VERBOSE"))
-      printf("  a stage hidden: %u pictures in 320 frames, %u of them not"
-            " a frame's\n", pic_back_new, pic_back_quick);
-   check(pic_back_new >= 250 && !pic_back_quick,
-         "a stage the frame hides is not in the pictures between");
+      printf("  command %u, %u: %u pictures in %u frames, %u of them not"
+            " a frame's\n", command, which, pic_back_new, presents / 8,
+            pic_back_quick);
+   check(pic_back_new >= presents / 10 && !pic_back_quick, what);
    free(st);
 }
 
@@ -8500,7 +8552,13 @@ static int ff7_spells_mode(const char *core_path, const char *cue,
          printf("  %u the way as the figure stands again\n", pic_way_most);
       check(pic_way_most > 1000 && pic_way_most < 7200,
             "a figure between turns the short way");
-      ff7_hidden_stage(&c, ram, at, size);
+      /* a skill that hides the stage, and lets it be seen again once the
+       * frame's is drawn, before the pictures between are */
+      ff7_done_own(&c, ram, at, size, 13, 0x17, 2560,
+            "a stage the frame hides is not in the pictures between");
+      /* enemies struck down: what they hold goes as they do */
+      ff7_done_own(&c, ram, at, size, 4, 0x1C, 1200,
+            "what an actor holds is the frame's between");
       /* the third: its heat is each frame's picture, copied, over the
        * next's (it goes by a frame's time whether the copy is late: on
        * the PAL disc it is) */

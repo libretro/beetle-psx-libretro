@@ -1532,6 +1532,10 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
   The game steps them once the actor is drawn (one that is beaten turns red
   and fades), so they are kept as the draw is called and put back for the
   draws again; from what stood at the wait the tint was a frame early.
+  What he holds is drawn with his shadow and has a record of its own
+  (FA_B_HELD + n * 64: its matrix, its model, how many, the flags of each):
+  the model and the flags are kept with the look, or it was translucent a
+  frame before he was, as one struck down goes.
 - A solid's faces (the ice of a spell) are made in another order from frame
   to frame. Paired by that order a face was put between two others and
   stretched across the thing, in light streaks. Pairs that change their shape
@@ -1606,6 +1610,11 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
   `bt_turn` has none for. Which way each goes is not known, so the angles are
   frame k's from the first picture between (`bt_pose_cut`); its place is
   still put between.
+- A place moved more than 1024 in a frame is a new one (BT_CUT_TR), but not
+  where it goes on as it went to the frame before, to within as much
+  (`bt_cut_tr`). One who leaps back after a blow at all of the enemies
+  (Flash) goes 1275 a frame with the camera on him: the camera was put
+  between and he was not, and stood before it and away again in every frame.
 - A frame may come some presents late. Its forerunner's own picture is held
   half a frame past the next one's flip; let go before, the console's own
   display showed the late frame, and the pictures between then went back.
@@ -2092,7 +2101,8 @@ releases, to the pixel. The lane `ff7cast` does it for a battle: the first
 fight past its first turn, a spell cast in it and an enemy beaten, and four with a stage or
 effects of their own, on all four releases, and five where a draw leaves
 something changed behind it (rain, the sign over the silenced, the count over
-the sentenced), one changes his pose all at once, or a frame comes late, and Cloud's first limit break.
+the sentenced), one changes his pose all at once, or a frame comes late, Cloud's first limit break and a leap
+back the camera goes with.
 It looks
 too for light in a picture between that neither frame beside it has, and for
 pictures between where the count of frames begins again. And no part of the picture may go back:
@@ -2107,7 +2117,7 @@ how far all of it goes from picture to picture in eight. Its limits are the
 four releases' own figures with some room. Seen to fail with each of these
 off: the models' faces, the alignment, the sheets, the kinds, the list before,
 the two ways to write a pose, the copies of the list before (on the PAL
-disc), the depth of the faces not drawn, the stage's hidden bits, and with the Japanese address as it was. All 54
+disc), the depth of the faces not drawn, the stage's hidden bits, the flags of what an actor holds, and with the Japanese address as it was. All 54
 spells and 16 summons of the American disc were gone through by the same
 measures and by eye at each one's worst pictures (software renderer), at 120.
 So were the limit breaks in a fight with a party of three (of Tifa's seven
@@ -2118,7 +2128,9 @@ from 20 to 996, 2400 presents); 29 of them, the summons, the enemy skills and
 the commands at 60 and 90 too.
 On the three other releases the 246 sets were shared out (every third of
 them on each) at 120, and one in the party cast every summon and enemy skill
-and gave every command on all three.
+and gave every command on all three; the spells and items were shared out as
+the fights were. On the American disc 82 fights (every twelfth formation from
+20 to 992) were run with all of the enemies struck down in them.
 
 ### 10.5 Negative controls
 
