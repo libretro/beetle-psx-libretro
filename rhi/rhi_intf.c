@@ -979,6 +979,43 @@ void rhi_intf_push_quad(
     * every backend and the dump see the same value. */
    const bool quad_dither = dither && !is_sprite;
 
+   /* The console draws a quad as two triangles, the second over the first.
+    * In one draw the renderers put down all the texels without bit 15
+    * before the others where a quad is blended or the mask bit matters (on
+    * OpenGL to any textured one, once a game has tested it): the same
+    * thing, unless the quad is folded and its triangles overlap. Those go
+    * as the two triangles they are. */
+   if (!is_sprite && (texture_blend_mode != 0 || blend_mode != BLEND_MODE_OPAQUE || mask_test))
+   {
+      const float dx = p2x - p1x, dy = p2y - p1y;
+      const float s0 = dx * (p0y - p1y) - dy * (p0x - p1x);
+      const float s3 = dx * (p3y - p1y) - dy * (p3x - p1x);
+      if ((s0 > 0.0f && s3 > 0.0f) || (s0 < 0.0f && s3 < 0.0f))
+      {
+         const uint16_t off_u = (uint16_t)uv_offset;
+         const uint16_t off_v = (uint16_t)(uv_offset >> 16);
+         rhi_intf_push_triangle(p0x, p0y, p0w, p1x, p1y, p1w, p2x, p2y, p2w,
+               c0, c1, c2, precise_rgb,
+               (uint16_t)(t0x - off_u), (uint16_t)(t0y - off_v),
+               (uint16_t)(t1x - off_u), (uint16_t)(t1y - off_v),
+               (uint16_t)(t2x - off_u), (uint16_t)(t2y - off_v),
+               min_u, min_v, max_u, max_v,
+               texpage_x, texpage_y, clut_x, clut_y,
+               texture_blend_mode, depth_shift, quad_dither,
+               blend_mode, mask_test, set_mask, may_be_2d);
+         rhi_intf_push_triangle(p1x, p1y, p1w, p2x, p2y, p2w, p3x, p3y, p3w,
+               c1, c2, c3, precise_rgb ? precise_rgb + 3 : NULL,
+               (uint16_t)(t1x - off_u), (uint16_t)(t1y - off_v),
+               (uint16_t)(t2x - off_u), (uint16_t)(t2y - off_v),
+               (uint16_t)(t3x - off_u), (uint16_t)(t3y - off_v),
+               min_u, min_v, max_u, max_v,
+               texpage_x, texpage_y, clut_x, clut_y,
+               texture_blend_mode, depth_shift, quad_dither,
+               blend_mode, mask_test, set_mask, may_be_2d);
+         return;
+      }
+   }
+
 #ifdef RHI_DUMP
    const rhi_dump_vertex vertices[4] = {
       { p0x, p0y, p0w, c0, t0x, t0y },
