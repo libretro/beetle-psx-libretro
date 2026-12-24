@@ -952,7 +952,8 @@ struct gl_command_vertex {
    /* Read indexed colors from the retained CLUT instead of live VRAM. */
    uint8_t palette_cached;
    /* Native payload flags: 1 RGB plane, 2 UV plane, 4 line coverage,
-    * 8 integer pixel origin, 16 enhanced polygon UV rounding.
+    * 8 integer pixel origin, 16 enhanced polygon UV rounding,
+    * 32 UVs past 255 are round the page's edge.
     * This byte occupies existing padding before fog. */
    uint8_t native_flags;
    /* Native colour planes and the packed flat colour (see
@@ -9502,6 +9503,9 @@ void rhi_gl_push_quad(
              !is_sprite && !may_be_2d)
             for (i = 0; i < 4; i++)
                v[i].native_flags |= 16;
+         if (is_sprite && (max_u > 255 || max_v > 255))
+            for (i = 0; i < 4; i++)
+               v[i].native_flags |= 32;
          /* Indices 0,1,2 and 1,2,3 have distinct last vertices. Pack
           * each triangle's flat plane there without expanding the quad. */
          gl_build_native_triangle_interpolants(renderer, v + 1, colors + 1, hd,

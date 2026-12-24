@@ -387,8 +387,10 @@ vec4 sample_texel(vec2 coords) {
    //coords += vec2(0.001, 0.001);
    
    // Texture pages are limited to 256x256 pixels
-   uint tex_x = clamp(uint(coords.x), 0x0U, 0xffU);
-   uint tex_y = clamp(uint(coords.y), 0x0U, 0xffU);
+   // and a rectangle that runs over the edge comes in again at the other
+   uint tex_last = (frag_native_flags & 32u) != 0u ? 0xffffU : 0xffU;
+   uint tex_x = uint(clamp(coords.x, 0.0, float(tex_last)));
+   uint tex_y = uint(clamp(coords.y, 0.0, float(tex_last)));
 
 )
 #if !defined(FILTER_SABR) && !defined(FILTER_XBR)
@@ -404,6 +406,9 @@ STRINGIZE(
       tex_y = clamp(tex_y, frag_texture_limits[1], frag_texture_limits[3]);
    }
 
+   tex_x &= 0xffU;
+   tex_y &= 0xffU;
+
    // Texture window adjustments
    tex_x = (tex_x & frag_texture_window[0]) | frag_texture_window[1];
    tex_y = (tex_y & frag_texture_window[2]) | frag_texture_window[3];
@@ -418,7 +423,8 @@ STRINGIZE(
    if (frag_depth_shift == 0U && frag_framebuffer_feedback != 0U &&
        feedback_upscaling != 0U)
    {
-      vec2 feedback_phase = clamp(coords, vec2(0.0), vec2(255.0));
+      vec2 feedback_phase = clamp(coords, vec2(0.0),
+            vec2(float(tex_last)));
       feedback_phase = clamp(feedback_phase, vec2(frag_texture_limits.xy),
             vec2(frag_texture_limits.zw));
       vec2 feedback_coord = vec2(tex_x_pix & 0x3ffU, tex_y & 0x1ffU) +
