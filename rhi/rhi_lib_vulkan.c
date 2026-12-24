@@ -6512,6 +6512,8 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
             ImageHandle scaled_msaa;
             StatusFlags fb_info[NUM_BLOCKS_X * NUM_BLOCKS_Y];
             uint32_t prov[VRAM_PROV_WORDS];
+            /* What the temporal upscaler has of what was drawn into it */
+            psx_upscaler_drawn_t drawn;
             uint32_t gen;
             bool made;
             bool live;
@@ -7844,6 +7846,8 @@ static int renderer_snapshot_save(Renderer *self, uint32_t *gen)
    for (i = 0; i < NUM_BLOCKS_X * NUM_BLOCKS_Y; i++)
       self->atlas.fb_info[i] |= STATUS_TRANSFER_FB_READ | STATUS_TRANSFER_SFB_READ;
 
+   psx_upscaler_drawn_keep(self->upscaler, &sn->drawn);
+
    if (++snapshot_gen_last == 0)
       ++snapshot_gen_last;
    sn->gen  = snapshot_gen_last;
@@ -7887,6 +7891,7 @@ static bool renderer_snapshot_restore(Renderer *self, uint32_t slot, uint32_t ge
       self->atlas.fb_info[i] = sn->fb_info[i]
             | STATUS_TRANSFER_FB_WRITE | STATUS_TRANSFER_SFB_WRITE;
    memcpy(self->vram_gpu_written, sn->prov, sizeof(sn->prov));
+   psx_upscaler_drawn_restore(self->upscaler, &sn->drawn);
    fbatlas_invalidate_palette_cache(&self->atlas);
    return true;
 }
@@ -14205,6 +14210,7 @@ static void renderer_fini(Renderer *self)
       ih_reset(&self->snapshots[_si].framebuffer);
       ih_reset(&self->snapshots[_si].scaled);
       ih_reset(&self->snapshots[_si].scaled_msaa);
+      psx_upscaler_drawn_free(&self->snapshots[_si].drawn);
    } }
    ih_reset(&self->slot_keep.framebuffer);
    ih_reset(&self->slot_keep.scaled);
@@ -27359,6 +27365,15 @@ void rhi_vulkan_finalize_frame(const void *fb, unsigned width,
           renderer->pgxp_depth.maximum = 0.f;
        }
       renderer_flush(renderer);
+      if (psx_upscaler_is_active(renderer->upscaler)
+            && renderer->render_state.display_on && renderer->render_state.display_fb_rect.width)
+      {
+         DisplayRect display_rect = renderer_compute_display_rect(renderer);
+         psx_upscaler_pass_by(renderer->upscaler,
+               (int)renderer->render_state.display_fb_rect.x - display_rect.x,
+               (int)renderer->render_state.display_fb_rect.y - display_rect.y,
+               upscaler_native_width, upscaler_native_height);
+      }
       video_refresh_cb(NULL, prev_frame_width, prev_frame_height, 0);
 
       inside_frame = false;
@@ -28015,6 +28030,11 @@ void rhi_vulkan_slot_end(void)
 {
    if (rhi_vulkan_context_ready())
       renderer_slot_end(renderer);
+}
+
+void rhi_vulkan_history_restart(void)
+{
+   upscaler_reset_pending = true;
 }
 
 void rhi_vulkan_slot_show(int slot)

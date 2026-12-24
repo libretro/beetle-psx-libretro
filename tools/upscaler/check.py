@@ -87,6 +87,8 @@ def main():
     ap.add_argument("last", type=int)
     ap.add_argument("--scene", action="store_true")
     ap.add_argument("--still", action="store_true")
+    ap.add_argument("--repeats", action="store_true",
+                    help="a picture may be shown for two frames, the second with nothing changed and nothing moved")
     ap.add_argument("--texels", action="store_true")
     ap.add_argument("--tolerance", type=int, default=2,
                     help="how far apart, per channel, the same colour may be (2; adaptive smoothing blurs edges)")
@@ -129,6 +131,8 @@ def main():
             if a.still:
                 if not near(seq[i]):
                     failures.append("frame %d: shown again with jitter %s, not %s" % (n, got, seq[i]))
+            elif a.repeats and near(seq[i]):
+                pass
             elif near(seq[(i + 1) % 64]):
                 i = (i + 1) % 64
             elif near(seq[0]) and i + 1 >= 8:
@@ -138,6 +142,8 @@ def main():
                 break
 
     seen = {"through": 0, "opaque": 0}
+    again = 0
+    picture_mv = None
     for n in range(a.first + 1, a.last + 1):
         cur, prev = frames[n], frames[n - 1]
         if cur["size"] != prev["size"]:
@@ -147,6 +153,17 @@ def main():
         c, mv, depth, mask = load(a.out, n, w, h, cur["fmt"])
         cp, mvp, _, maskp = load(a.out, n - 1, w, h, prev["fmt"])
         jn, jp = cur["jitter"], prev["jitter"]
+        if a.repeats:
+            # what moved where in the picture before, not in the frame that
+            # showed it again
+            if c == cp:
+                again += 1
+                if any(mv):
+                    failures.append("frame %d: a picture shown again moves" % n)
+                continue
+            mvp, picture_mv = picture_mv, mv
+            if mvp is None:
+                continue
         # the pixels that changed: each must find its color where the
         # motion vectors say it was (to the pixel); a pixel carried off
         # the frame proves nothing either way
@@ -278,6 +295,8 @@ def main():
                         failures.append("frame %d: %d of the GTE triangle's (%s) %d pixels off depth %.3f (%s)"
                                         % (n, len(off), how, len(gte), a.gte_depth, off[:3]))
 
+    if a.repeats and not 0.4 <= again / (a.last - a.first) <= 0.6:
+        failures.append("%d of the %d frames showed a picture again" % (again, a.last - a.first))
     if a.texels and min(seen.values()) < 1000:
         failures.append("the triangle was not behind the sprite: %s" % seen)
     if failures:

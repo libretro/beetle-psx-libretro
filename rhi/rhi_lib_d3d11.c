@@ -3802,6 +3802,7 @@ static void context_deinit(Context *self) { (void)self; }
 #define rhi_vulkan_slot_capture rhi_d3d11_slot_capture
 #define rhi_vulkan_slot_end rhi_d3d11_slot_end
 #define rhi_vulkan_slot_show rhi_d3d11_slot_show
+#define rhi_vulkan_history_restart rhi_d3d11_history_restart
 #define rhi_vulkan_slot_stash rhi_d3d11_slot_stash
 #define rhi_vulkan_snapshot_release rhi_d3d11_snapshot_release
 #define rhi_vulkan_snapshot_restore rhi_d3d11_snapshot_restore

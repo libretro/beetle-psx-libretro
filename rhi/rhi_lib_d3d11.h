@@ -131,6 +131,7 @@ bool rhi_d3d11_slot_capture(unsigned slot, uint16_t x, uint16_t y,
                              uint16_t w, uint16_t h);
 void rhi_d3d11_slot_end(void);
 void rhi_d3d11_slot_show(int slot);
+void rhi_d3d11_history_restart(void);
 
 #ifdef __cplusplus
 }

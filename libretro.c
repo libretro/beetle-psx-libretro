@@ -4653,6 +4653,7 @@ static void CDSelect(void)
 
 static bool state_managed(void);
 static bool state_same_instance(void);
+static bool state_of_user(void);
 static bool state_netplay(void);
 
 static int patch_memory_extent(StateMem *sm, int load, int data_only,
@@ -5272,6 +5273,14 @@ struct state_token
 
 /* A load by the frontend's own rollback (Run-Ahead, Preemptive Frames)
  * brings back what this instance already had */
+/* A state the user loads, not one of run-ahead's or netplay's */
+static bool state_of_user(void)
+{
+   int context = RETRO_SAVESTATE_CONTEXT_NORMAL;
+   return !environ_cb(RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT, &context)
+      || context == RETRO_SAVESTATE_CONTEXT_NORMAL;
+}
+
 static bool state_same_instance(void)
 {
    int context = RETRO_SAVESTATE_CONTEXT_NORMAL;
@@ -8872,6 +8881,8 @@ bool retro_unserialize(const void *data, size_t size)
    GPU_SetStateSnapshot(false, 0, 0);
    if (okay && pgxp)
       PGXP_StateLoad(token.pgxp_slot, token.pgxp_gen);
+   if (okay && state_of_user())
+      rhi_intf_history_restart();
    /* the patches as the state has them, and their rate from the first
     * frame */
    if (okay)

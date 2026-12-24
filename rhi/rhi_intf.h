@@ -221,6 +221,12 @@ bool rhi_intf_slot_capture(unsigned slot, uint16_t x, uint16_t y,
 void rhi_intf_slot_end(void);
 void rhi_intf_slot_show(int slot);
 
+/* The picture goes on from somewhere else (the user loaded a state): what
+ * is made of the frames before it, a temporal upscaler's history, starts
+ * over. Not for the loads of run-ahead and netplay, which go on from the
+ * picture there is. */
+void rhi_intf_history_restart(void);
+
 double rhi_common_get_timing_fps(void);
 /* The console's own vertical blank rate, as the core reports it */
 double rhi_console_timing_fps(void);

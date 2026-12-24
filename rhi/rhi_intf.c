@@ -1523,6 +1523,14 @@ void rhi_intf_slot_show(int slot)
 #endif
 }
 
+void rhi_intf_history_restart(void)
+{
+#if defined(HAVE_VULKAN)
+   if (rhi_type == RHI_VULKAN)
+      rhi_vulkan_history_restart();
+#endif
+}
+
 void rhi_intf_toggle_display(bool status)
 {
 #ifdef RHI_DUMP

@@ -91,5 +91,7 @@ extern bool rhi_on_d3d11;
    RHI_INTF_D3D(rhi_d3d12_slot_end(), rhi_d3d11_slot_end(), rhi_vulkan_slot_end())
 #define rhi_vulkan_slot_show(slot) \
    RHI_INTF_D3D(rhi_d3d12_slot_show(slot), rhi_d3d11_slot_show(slot), rhi_vulkan_slot_show(slot))
+#define rhi_vulkan_history_restart() \
+   RHI_INTF_D3D(rhi_d3d12_history_restart(), rhi_d3d11_history_restart(), rhi_vulkan_history_restart())
 
 #endif

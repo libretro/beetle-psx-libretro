@@ -145,12 +145,39 @@ void psx_upscaler_primitive(psx_upscaler_t *u,
       unsigned flags, uint64_t signature, uint64_t family,
       const psx_upscaler_texture_t *texture);
 
+/* What has been drawn and for which frame, and which jitter is next, which
+ * go with VRAM as it is: kept with a snapshot of that and put back with
+ * it, since what is drawn from there on is drawn on it, or once more, and
+ * then with the jitter it had. The frame shown before goes on: it is the
+ * frontend's, which is not taken back.
+ * Zeroed is none; false when there is no memory, and none is kept. */
+typedef struct psx_upscaler_drawn
+{
+   void *records;
+   uint64_t order;
+   uint64_t frame;
+   unsigned jitter_index;
+   bool valid;
+} psx_upscaler_drawn_t;
+
+bool psx_upscaler_drawn_keep(const psx_upscaler_t *u,
+      psx_upscaler_drawn_t *drawn);
+void psx_upscaler_drawn_restore(psx_upscaler_t *u,
+      const psx_upscaler_drawn_t *drawn);
+void psx_upscaler_drawn_free(psx_upscaler_drawn_t *drawn);
+
 /* At a scanout: the frame shown is the area of VRAM whose top left is
  * (@x, @y), @width x @height native pixels, rendered at @scale times
  * that; its image's pixel (0, 0) shows VRAM (@x, @y) */
 void psx_upscaler_resolve(psx_upscaler_t *u, int x, int y,
       unsigned width, unsigned height, unsigned scale,
       psx_upscaler_geometry_t *out);
+
+/* At the end of a frame that is not handed over (one run ahead that the
+ * frontend throws away): the game showed its picture all the same, and
+ * what it draws there next is the next one's */
+void psx_upscaler_pass_by(psx_upscaler_t *u, int x, int y,
+      unsigned width, unsigned height);
 
 /* What the frontend's upscaler asks of a frame, in render pixels: the
  * width it wants, and the sizes it takes */

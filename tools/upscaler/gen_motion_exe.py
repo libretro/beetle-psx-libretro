@@ -30,11 +30,14 @@ With texels a 4 bpp sprite with see-through squares stands still where the
 flat triangle goes by, and the GTE triangle has vertices of three depths
 and comes nearer by 2 a frame instead (the one written to the port is not
 drawn).
-usage: gen_motion_exe.py out.exe [pgxp-rollback] [windows] [texels]"""
+With halves a frame is drawn over two vertical blanks, as a 30 fps game's
+is, the first triangle and the quad before the first of them.
+usage: gen_motion_exe.py out.exe [pgxp-rollback] [windows] [texels] [halves]"""
 import struct, sys
 ROLL = 'pgxp-rollback' in sys.argv[2:]
 WINDOWS = 'windows' in sys.argv[2:]
 TEXELS = 'texels' in sys.argv[2:]
+HALVES = 'halves' in sys.argv[2:]
 H = 300 if ROLL else 512
 DEPTH = 517 if ROLL else 512
 TRI = ((0, 0), (41, 3), (5, 37)) if ROLL else ((0, 0), (40, 0), (0, 40))
@@ -95,6 +98,13 @@ def vertex(reg_x, reg_y, dx, dy):
     emit(addiu(T2, reg_y, dy)); emit(sll(T2, T2, 16))
     emit(addiu(T3, reg_x, dx)); emit(or_(T1, T2, T3))
     gp0r(T1)
+
+def wait_vblank():
+    li32(T4, I_STAT); emit(addiu(T5, ZERO, 0)); emit(sw(T5, T4, 0))   # acknowledge
+    vb = here()
+    emit(lw(T0, T4, 0)); emit(NOP)
+    emit(andi(T0, T0, 1))
+    branch(beq, T0, ZERO, vb)
 
 def build_packet():
     li32(T0, 0x20FF00FF); emit(sw(T0, S7, 0))              # flat opaque, magenta
@@ -188,6 +198,7 @@ gp0(0x00FF4040)
 vertex(S2, S3, 160, 148)
 gp0(0x0040FF40)
 vertex(S2, S3, 224, 148)
+if HALVES: wait_vblank()
 # the rectangle: up and left one pixel a frame, from (280, 200)
 emit(addiu(T4, ZERO, 127)); emit(subu(S4, T4, S3))     # 127 - (frame mod 128)
 if WINDOWS: draw_area(110, 70, 245, 175)
@@ -235,11 +246,7 @@ cmd(0x2A00FF00)                                        # flat semi-transparent g
 gp0(xy(220, 170)); gp0(xy(300, 170)); gp0(xy(220, 230)); gp0(xy(300, 230))
 # count the frame, and wait for the vertical blank
 li32(T1, 0x801FFFF0); emit(sw(S5, T1, 0))
-li32(T4, I_STAT); emit(addiu(T5, ZERO, 0)); emit(sw(T5, T4, 0))   # acknowledge
-vb = here()
-emit(lw(T0, T4, 0)); emit(NOP)
-emit(andi(T0, T0, 1))
-branch(beq, T0, ZERO, vb)
+wait_vblank()
 emit(addiu(S5, S5, 1))
 emit(j(frame)); emit(NOP)
 

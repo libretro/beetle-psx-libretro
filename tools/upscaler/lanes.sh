@@ -9,7 +9,8 @@
 # the smooth lane has adaptive smoothing on; the windows lane draws one
 # thing through another drawing area, a window of the buffer; the texels
 # lane has something move behind see-through texels, and a triangle in
-# perspective come nearer). The core must ask for the upscaler in
+# perspective come nearer; the halves lanes draw a picture over two
+# frames, as they are and with one and two frames of run-ahead). The core must ask for the upscaler in
 # retro_load_game, draw at the factor the request fits (2x for 640x480,
 # 1x for 320x240, 4x for 1280x960, whatever Internal GPU Resolution says)
 # without the frontend's video ever being reinitialised for it (a factor
@@ -40,6 +41,7 @@ mkdir -p "$OUT" "$SYS"
 python3 tools/upscaler/gen_motion_exe.py "$OUT/motion.exe"
 python3 tools/upscaler/gen_motion_exe.py "$OUT/windows.exe" windows
 python3 tools/upscaler/gen_motion_exe.py "$OUT/texels.exe" texels
+python3 tools/upscaler/gen_motion_exe.py "$OUT/halves.exe" halves
 
 fail=0
 # name|request|resolution option|expected drawing line|check flags|more options
@@ -47,7 +49,7 @@ while IFS='|' read -r name request res expect flags vars envs; do
    [ -n "$name" ] || continue
    mkdir -p "$OUT/$name"
    content=motion
-   case "$name" in windows|texels) content=$name ;; esac
+   case "$name" in windows|texels) content=$name ;; halves*) content=halves ;; esac
    env $envs VKHOST_UPSCALER="$request" VKHOST_UPSCALER_LOG="$OUT/$name/upscaler.txt" \
       VKHOST_DUMP_INTERVAL=1 VKHOST_DUMP_RAW=1 \
       VKHOST_VARS="${P}_renderer=hardware_vk;${P}_internal_resolution=$res;${P}_msaa=2x$vars" \
@@ -99,6 +101,9 @@ pgxp|640,480|2x|2x, 640x480|--scene --gte-depth 0.5|;${P}_pgxp_mode=memory only;
 lightrec|640,480|2x|2x, 640x480|--scene --gte-depth 0.5|;${P}_pgxp_mode=memory only;${P}_pgxp_texture=enabled;${P}_cpu_dynarec=execute
 windows|640,480|2x|2x, 640x480|--scene
 texels|640,480|2x|2x, 640x480|--scene --texels|;${P}_pgxp_mode=memory only;${P}_pgxp_texture=enabled
+halves|640,480|2x|2x, 640x480|--scene --repeats
+halves_1|640,480|2x|2x, 640x480|--scene --repeats||VKHOST_RUNAHEAD=1 VKHOST_LIFETIME=1 HOST_VARIABLE_SIZE=1
+halves_2|640,480|2x|2x, 640x480|--scene --repeats||VKHOST_RUNAHEAD=2 VKHOST_LIFETIME=1 HOST_VARIABLE_SIZE=1
 smooth|640,480|4x|2x, 640x480|--scene --tolerance 8 --halo 2|;${P}_adaptive_smoothing=enabled
 LANES
 
@@ -194,6 +199,16 @@ if ! grep -q "maximum size 700x576" "$OUT/raise.log" \
    || ! grep -q "frame_0160.ppm (2560x1920" "$OUT/raise.log"; then
    echo "raise: the maximum size did not start at 1x, was not raised once for each larger frame, or a frame was above it" >&2
    grep "maximum size\|context reset\|frame_0050\|frame_0100\|frame_0160" "$OUT/raise.log" >&2 || true
+   fail=1
+fi
+
+# a state the user loads (every frame here): the history starts over
+mkdir -p "$OUT/load"
+VKHOST_RELOAD=1 HOST_VARIABLE_SIZE=1 VKHOST_UPSCALER="640,480" VKHOST_UPSCALER_LOG="$OUT/load/upscaler.txt" \
+   VKHOST_VARS="${P}_renderer=hardware_vk" \
+   tools/vkhost/vkhost "$CORE" "$OUT/motion.exe" - 30 "$OUT/load" > "$OUT/load.log" 2>&1 || { cat "$OUT/load.log"; exit 1; }
+if [ "$(awk '$1 > 10 && $7 % 16 >= 8' "$OUT/load/upscaler.txt" | wc -l)" -lt 19 ]; then
+   echo "load: the history did not start over with a loaded state" >&2
    fail=1
 fi
 

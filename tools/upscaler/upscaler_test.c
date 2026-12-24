@@ -25,6 +25,9 @@
  *   with one of another shape;
  * - what is textured has its texture with it, and the parts of VRAM that
  *   the pass samples are told;
+ * - what is kept with a snapshot of VRAM and put back is drawn on, or
+ *   drawn once more, as it was, with the jitter it had; a picture of a
+ *   frame that is thrown away ends as one that is shown does;
  * - a picture shown again that the display moved over goes with it;
  * - the depth is the drawing order, or PGXP's where a primitive has it,
  *   and translucency splits the draws;
@@ -487,6 +490,46 @@ static void test_texture(void)
    psx_upscaler_free(u);
 }
 
+/* Run-ahead: each picture takes two frames to draw, a half each. The
+ * snapshot is taken after the first, and the second is drawn ahead, shown,
+ * taken back and drawn again in a frame that is thrown away */
+static void test_run_ahead(void)
+{
+   psx_upscaler_t *u = psx_upscaler_new();
+   psx_upscaler_drawn_t drawn;
+   psx_upscaler_geometry_t g;
+   unsigned n;
+   float jx = 9.0f, jy = 9.0f;
+
+   memset(&drawn, 0, sizeof(drawn));
+   psx_upscaler_configure(u, true, 8, false);
+   for (n = 0; n < 6; n++)
+   {
+      unsigned y  = (n & 1) * 256;
+      unsigned y1 = 256 - y;
+      psx_upscaler_set_draw_area(u, 0, y, 319, y + 239);
+      tri(u, 20 + 3 * n, y + 20, 60 + 3 * n, y + 20, 20 + 3 * n, y + 60, 0, sig(1));
+      if (n)
+         psx_upscaler_pass_by(u, 0, (int)y1, 320, 240);
+      CHECK(psx_upscaler_drawn_keep(u, &drawn), "what is drawn is kept");
+      tri(u, 120, y + 20 + n, 160, y + 20 + n, 120, y + 60 + n, 0, sig(2));
+      psx_upscaler_resolve(u, 0, (int)y, 320, 240, SCALE, &g);
+      CHECK(g.num_vertices == 6 && (!n || (all_went(&g, 0, 3, 3, 0) && all_went(&g, 3, 3, 0, 1))),
+            "a picture run ahead has its motion");
+      CHECK(g.jitter_x != jx || g.jitter_y != jy, "and the next jitter");
+      jx = g.jitter_x;
+      jy = g.jitter_y;
+      psx_upscaler_drawn_restore(u, &drawn);
+      psx_upscaler_set_draw_area(u, 0, y, 319, y + 239);
+      tri(u, 120, y + 20 + n, 160, y + 20 + n, 120, y + 60 + n, 0, sig(2));
+      psx_upscaler_resolve(u, 0, (int)y, 320, 240, SCALE, &g);
+      CHECK(g.num_vertices == 6 && all_went(&g, 0, 6, 0, 0) && g.jitter_x == jx && g.jitter_y == jy,
+            "drawn once more it is the same picture");
+   }
+   psx_upscaler_drawn_free(&drawn);
+   psx_upscaler_free(u);
+}
+
 /* The display moves over what was drawn once */
 static void test_pan(void)
 {
@@ -577,6 +620,7 @@ int main(void)
    test_alike();
    test_corners();
    test_texture();
+   test_run_ahead();
    test_pan();
    test_reset();
    test_factor();

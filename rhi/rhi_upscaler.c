@@ -450,6 +450,87 @@ void psx_upscaler_set_draw_area(psx_upscaler_t *u, unsigned x0,
    u->drawing = NULL;
 }
 
+/* @to is @from, its primitives in memory of its own; without that it is
+ * one that is not used */
+static bool upscaler_record_copy(upscaler_record_t *to,
+      const upscaler_record_t *from)
+{
+   upscaler_prim_t *prims = to->prims;
+   unsigned cap           = to->cap_prims;
+   bool fits              = !from->used
+         || upscaler_grow((void**)&prims, &cap, from->num_prims, sizeof(*prims));
+   *to           = *from;
+   to->prims     = prims;
+   to->cap_prims = cap;
+   if (!from->used || !fits)
+   {
+      to->used      = false;
+      to->num_prims = 0;
+   }
+   else if (from->num_prims)
+      memcpy(to->prims, from->prims, from->num_prims * sizeof(*prims));
+   return fits;
+}
+
+bool psx_upscaler_drawn_keep(const psx_upscaler_t *u,
+      psx_upscaler_drawn_t *drawn)
+{
+   unsigned i;
+   upscaler_record_t *records;
+   drawn->valid = false;
+   if (!u || !u->active)
+      return false;
+   if (!drawn->records && !(drawn->records = calloc(UPSCALER_RECORDS, sizeof(*records))))
+      return false;
+   records = (upscaler_record_t*)drawn->records;
+   for (i = 0; i < UPSCALER_RECORDS; i++)
+      if (!upscaler_record_copy(&records[i], &u->records[i]))
+         return false;
+   drawn->order        = u->order;
+   drawn->frame        = u->frame;
+   drawn->jitter_index = u->jitter_index;
+   drawn->valid        = true;
+   return true;
+}
+
+void psx_upscaler_drawn_restore(psx_upscaler_t *u,
+      const psx_upscaler_drawn_t *drawn)
+{
+   unsigned i;
+   const upscaler_record_t *records = (const upscaler_record_t*)drawn->records;
+   if (!u || !u->active)
+      return;
+   for (i = 0; i < UPSCALER_RECORDS; i++)
+   {
+      if (drawn->valid)
+         upscaler_record_copy(&u->records[i], &records[i]);
+      else
+      {
+         /* VRAM of a time nothing is known of */
+         u->records[i].used      = false;
+         u->records[i].num_prims = 0;
+      }
+   }
+   if (drawn->valid)
+   {
+      u->order        = drawn->order;
+      u->frame        = drawn->frame;
+      u->jitter_index = drawn->jitter_index;
+   }
+   u->drawing = NULL;
+}
+
+void psx_upscaler_drawn_free(psx_upscaler_drawn_t *drawn)
+{
+   unsigned i;
+   upscaler_record_t *records = (upscaler_record_t*)drawn->records;
+   if (records)
+      for (i = 0; i < UPSCALER_RECORDS; i++)
+         free(records[i].prims);
+   free(records);
+   memset(drawn, 0, sizeof(*drawn));
+}
+
 /* The record drawn into the drawing area, in progress; NULL when the
  * next primitive starts one */
 static upscaler_record_t *upscaler_area_record(psx_upscaler_t *u)
@@ -1298,22 +1379,17 @@ static void upscaler_index(psx_upscaler_t *u)
    }
 }
 
-void psx_upscaler_resolve(psx_upscaler_t *u, int x, int y,
-      unsigned width, unsigned height, unsigned scale,
-      psx_upscaler_geometry_t *out)
+/* The records a display at (@x, @y), @width x @height native pixels shows:
+ * what was drawn into the areas on it since they were last shown (@drawn),
+ * else the frame shown last of those in them (@frame). Returns how many. */
+static unsigned upscaler_group(psx_upscaler_t *u, int x, int y,
+      unsigned width, unsigned height, upscaler_record_t **group,
+      bool *drawn, uint64_t *frame)
 {
    unsigned i;
-   upscaler_record_t *group[UPSCALER_RECORDS];
-   unsigned num_group   = 0;
-   bool drawn           = false;
-   uint64_t frame       = 0;
-
-   memset(out, 0, sizeof(*out));
-   if (!u)
-      return;
-
-   /* What was drawn into the areas the display shows since they were last
-    * shown, else the frame shown last of those in them */
+   unsigned num = 0;
+   *drawn       = false;
+   *frame       = 0;
    for (i = 0; i < UPSCALER_RECORDS; i++)
    {
       upscaler_record_t *r = &u->records[i];
@@ -1321,17 +1397,70 @@ void psx_upscaler_resolve(psx_upscaler_t *u, int x, int y,
             || (int)r->x1 < x || (int)r->x0 >= x + (int)width
             || (int)r->y1 < y || (int)r->y0 >= y + (int)height)
          continue;
-      if (r->shown ? drawn || r->frame < frame : false)
-         continue;
-      if ((!r->shown && !drawn) || (r->shown && r->frame > frame))
-         num_group = 0;
       if (r->shown)
-         frame = r->frame;
+      {
+         if (*drawn || r->frame < *frame)
+            continue;
+         if (r->frame > *frame)
+            num = 0;
+         *frame = r->frame;
+      }
       else
-         drawn = true;
-      group[num_group++] = r;
+      {
+         if (!*drawn)
+            num = 0;
+         *drawn = true;
+      }
+      group[num++] = r;
    }
+   return num;
+}
 
+/* The records of @group are the frame @frame, shown */
+static void upscaler_group_shown(upscaler_record_t *const *group,
+      unsigned num, uint64_t frame)
+{
+   unsigned i;
+   for (i = 0; i < num; i++)
+   {
+      group[i]->shown = true;
+      group[i]->frame = frame;
+   }
+}
+
+void psx_upscaler_pass_by(psx_upscaler_t *u, int x, int y,
+      unsigned width, unsigned height)
+{
+   upscaler_record_t *group[UPSCALER_RECORDS];
+   unsigned num;
+   bool drawn;
+   uint64_t frame;
+   if (!u || !u->active)
+      return;
+   num = upscaler_group(u, x, y, width, height, group, &drawn, &frame);
+   if (num && drawn)
+   {
+      u->jitter_index++;
+      upscaler_group_shown(group, num, ++u->frame);
+   }
+   u->drawing = NULL;
+}
+
+void psx_upscaler_resolve(psx_upscaler_t *u, int x, int y,
+      unsigned width, unsigned height, unsigned scale,
+      psx_upscaler_geometry_t *out)
+{
+   unsigned i;
+   upscaler_record_t *group[UPSCALER_RECORDS];
+   unsigned num_group;
+   bool drawn;
+   uint64_t frame;
+
+   memset(out, 0, sizeof(*out));
+   if (!u)
+      return;
+
+   num_group = upscaler_group(u, x, y, width, height, group, &drawn, &frame);
    if (num_group)
    {
       const upscaler_record_t *last = group[0];
@@ -1399,11 +1528,7 @@ void psx_upscaler_resolve(psx_upscaler_t *u, int x, int y,
          }
          u->shown_frame = frame;
       }
-      for (i = 0; i < num_group; i++)
-      {
-         group[i]->shown = true;
-         group[i]->frame = frame;
-      }
+      upscaler_group_shown(group, num_group, frame);
    }
    u->shown_width   = width;
    u->shown_height  = height;
