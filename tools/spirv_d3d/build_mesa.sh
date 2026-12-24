@@ -13,8 +13,10 @@ set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DIR="${1:-${XDG_CACHE_HOME:-$HOME/.cache}/beetle-psx-mesa}"
 REV=103bc1356299e752dadf467029ee105ec2b62ab7
+# (the commit and the patch: a build from before either changed is made again)
+STAMP="$REV $(cksum < "$HERE/mesa_spirv2dxil.patch")"
 BIN="$DIR/build/src/microsoft/spirv_to_dxil/spirv2dxil"
-if [ -x "$BIN" ] && [ "$(cat "$DIR/.rev" 2>/dev/null)" = "$REV" ]; then
+if [ -x "$BIN" ] && [ "$(cat "$DIR/.rev" 2>/dev/null)" = "$STAMP" ]; then
    echo "$BIN"
    exit 0
 fi
@@ -30,5 +32,5 @@ meson setup "$DIR/build" "$DIR/src" -Dbuildtype=release -Dspirv-to-dxil=true \
    -Dgles1=disabled -Dgles2=disabled -Dzstd=disabled -Dvalgrind=disabled \
    -Dlibunwind=disabled -Dexpat=disabled >&2
 ninja -C "$DIR/build" src/microsoft/spirv_to_dxil/spirv2dxil >&2
-echo "$REV" > "$DIR/.rev"
+echo "$STAMP" > "$DIR/.rev"
 echo "$BIN"
