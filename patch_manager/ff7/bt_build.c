@@ -158,6 +158,8 @@ typedef unsigned char u8;
 #define BT_CUT_CAM   4096          /* the camera moved further: a cut */
 #define BT_CUT_ROT   1024          /* a camera element turned further */
 #define BT_CUT_SPIN  2100          /* and one turning on (some 30 degrees) */
+#define BT_TURN      7560          /* a turn's three diagonal elements at
+                                    * 65 degrees: no further (bt_turned) */
 
 struct bt_draw
 {
@@ -270,12 +272,15 @@ struct bt_state
     * gives it */
    u32 creq[20];
    u32 kb[BT_DRAWS];
+   u32 turned;         /* frame k's view is a fast turn on (bt_turned) */
+   u32 fast;           /* or any past BT_CUT_ROT: what is on the picture goes
+                        * so many powers of two further */
 };
 
 extern struct bt_state bt;
 /* the state and the stack below 0x808ff000 (bt_fps.ld) keep to the
- * battle's patch memory: 0x8088a000 .. 0x80900000 */
-typedef char bt_state_fits[sizeof(struct bt_state) <= 0x808f8000u - 0x8088a000u
+ * battle's patch memory: 0x8088b000 .. 0x80900000 */
+typedef char bt_state_fits[sizeof(struct bt_state) <= 0x808f9000u - 0x8088b000u
    ? 1 : -1];
 
 u32 bt_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
@@ -1349,13 +1354,123 @@ static u32 bt_turns_on(const u32 *z, const u32 *a, const u32 *b)
    return 1;
 }
 
+/* The camera's nine elements, and where it stands (its place is where the
+ * world's middle is, seen from it) */
+static void bt_cam_get(const u32 *c, s32 *m, s32 *at)
+{
+   const s16 *e = (const s16 *)c;
+   u32 i;
+   for (i = 0; i < 9; i++)
+      m[i] = e[i];
+   for (i = 0; i < 3; i++)
+      at[i] = -((m[i] * (s32)c[5] + m[i + 3] * (s32)c[6]
+               + m[i + 6] * (s32)c[7]) >> 12);
+}
+
+/* The turn from a's view to b's: twice the sine about each axis, in
+ * 1024ths, and the sum of its diagonal */
+static s32 bt_axis(const s32 *a, const s32 *b, s32 *v)
+{
+   s32 q[3][3];
+   u32 i, j;
+   for (i = 0; i < 3; i++)
+      for (j = 0; j < 3; j++)
+         q[i][j] = (b[i * 3] * a[j * 3] + b[i * 3 + 1] * a[j * 3 + 1]
+               + b[i * 3 + 2] * a[j * 3 + 2]) >> 12;
+   v[0] = (q[2][1] - q[1][2]) >> 2;
+   v[1] = (q[0][2] - q[2][0]) >> 2;
+   v[2] = (q[1][0] - q[0][1]) >> 2;
+   return q[0][0] + q[1][1] + q[2][2];
+}
+
+static s32 bt_dot(const s32 *a, const s32 *b)
+{
+   return (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) >> 10;
+}
+
+/* The furthest b is from a along an axis */
+static s32 bt_far3(const s32 *a, const s32 *b)
+{
+   u32 i;
+   s32 m = 0;
+   for (i = 0; i < 3; i++)
+      if (bt_abs(b[i] - a[i]) > m)
+         m = bt_abs(b[i] - a[i]);
+   return m;
+}
+
+/* Whether the view turns from a to b about the axis it turned about from z
+ * to a (their angle's cosine squared past 0.7), by 65 degrees at most, and
+ * the camera or the world's middle is about where it was */
+static u32 bt_turned(const u32 *z, const u32 *a, const u32 *b)
+{
+   s32 mz[9], ma[9], mb[9], cz[3], ca[3], cb[3], v[3], w[3], d, n;
+   bt_cam_get(z, mz, cz);
+   bt_cam_get(a, ma, ca);
+   bt_cam_get(b, mb, cb);
+   if (bt_axis(ma, mb, w) < BT_TURN)
+      return 0;
+   bt_axis(mz, ma, v);
+   d = bt_dot(v, w);
+   n = bt_dot(v, v);
+   /* some 4 degrees at least before it, or the axis is anything */
+   if (n < 20 || d <= 0 || d * d < ((n * bt_dot(w, w)) >> 4) * 11)
+      return 0;
+   return bt_far3((const s32 *)a + 5, (const s32 *)b + 5) <= BT_CUT_CAM
+      || bt_far3(ca, cb) <= BT_CUT_CAM;
+}
+
 /* Whether frame k's view (b) is another than frame k-1's (a): a fast turn
  * that goes on from frame k-2's (z, or 0) is the same */
 static u32 bt_cut(const u32 *z, const u32 *a, const u32 *b)
 {
+   bt.turned = bt.fast = 0;
    if (!bt_cut_from(a, b, BT_CUT_ROT))
       return 0;
-   return !z || bt_cut_from(a, b, BT_CUT_SPIN) || !bt_turns_on(z, a, b);
+   bt.fast = 2;
+   if (!z)
+      return 1;
+   if (!bt_cut_from(a, b, BT_CUT_SPIN) && bt_turns_on(z, a, b))
+      return 0;
+   bt.turned = bt_turned(z, a, b);
+   return !bt.turned;
+}
+
+/* A view part f of the way of such a turn. Part of the way between two
+ * views' elements a thing is smaller than in both: they are made a turn's
+ * again (three steps of m (3 - m'm) / 2), and the camera's place or the
+ * world's middle is put between, whichever goes the less way */
+static void bt_camera_turned(const u32 *a, const u32 *b, u32 f)
+{
+   s32 m[9], n[9], q[9], ca[3], cb[3], t[3], v;
+   const s32 *ta = (const s32 *)a + 5, *tb = (const s32 *)b + 5;
+   u32 i, j, k;
+   bt_cam_get(a, m, ca);
+   bt_cam_get(b, n, cb);
+   for (i = 0; i < 9; i++)
+      m[i] += bt_lerp(0, n[i] - m[i], f);
+   for (k = 0; k < 3; k++)
+   {
+      for (i = 0; i < 3; i++)
+         for (j = 0; j < 3; j++)
+            q[i * 3 + j] = (m[i] * m[j] + m[i + 3] * m[j + 3]
+                  + m[i + 6] * m[j + 6]) >> 12;
+      for (i = 0; i < 9; i += 3)
+         for (j = 0; j < 3; j++)
+            n[i + j] = (3 * m[i + j] - ((m[i] * q[j] + m[i + 1] * q[j + 3]
+                        + m[i + 2] * q[j + 6]) >> 12)) >> 1;
+      for (i = 0; i < 9; i++)
+         m[i] = n[i];
+   }
+   v = bt_far3(ca, cb) < bt_far3(ta, tb);
+   for (i = 0; i < 3; i++)
+      t[i] = v ? bt_lerp(ca[i], cb[i], f) : bt_lerp(ta[i], tb[i], f);
+   for (i = 0; i < 4; i++)
+      B_CAM[i] = ((u32)m[i * 2] & 0xffffu) | (u32)m[i * 2 + 1] << 16;
+   B_CAM[4] = (b[4] & 0xffff0000u) | ((u32)m[8] & 0xffffu);
+   for (i = 0; i < 3; i++)
+      B_CAM[5 + i] = (u32)(v ? -((m[i * 3] * t[0] + m[i * 3 + 1] * t[1]
+                  + m[i * 3 + 2] * t[2]) >> 12) : t[i]);
 }
 
 /* The camera part f of the way from frame k-1's (a) to frame k's (b),
@@ -1365,6 +1480,11 @@ static void bt_camera(const u32 *z, const u32 *a, const u32 *b, u32 f)
    u32 i;
    const u32 hz = z && (!bt_cut_from(z, a, BT_CUT_ROT)
          || (!bt_cut_from(z, a, BT_CUT_SPIN) && bt_turns_on(z, a, b)));
+   if (bt.turned && f < 4096)
+   {
+      bt_camera_turned(a, b, f);
+      return;
+   }
    if (!hz)
       z = a;
    for (i = 0; i < 5; i++)
@@ -1502,6 +1622,7 @@ static u32 bt_unlike(u32 a, u32 b)
    x = p[2];
    y = q[2];
    d = (u32)(bt_abs((s16)x - (s16)y) + bt_abs(((s32)x >> 16) - ((s32)y >> 16)));
+   d >>= bt.fast;
    if (len > 2 && (p[1] >> 24 & 0xa4) == 0x24 && p[3] != q[3])
       d += 32;
    return d < BT_FAR ? d : BT_FAR;
@@ -1548,7 +1669,9 @@ static u32 bt_edge(u32 ka, u32 kb, u32 pa, u32 pb)
 
 /* A sheet made of other pieces than frame k-1's (more than a quarter of
  * them have no partner, or an edge in common has none) would come apart
- * between the two: all of it is new this frame. bt.cb: the pairs */
+ * between the two: all of it is new this frame. (Where the view turns fast
+ * the pieces' partners are right and an edge is off all the same: then only
+ * those without a partner count.) bt.cb: the pairs */
 static void bt_sheets(u32 nb, const u32 *lb)
 {
    u32 i, j, k;
@@ -1567,7 +1690,7 @@ static void bt_sheets(u32 nb, const u32 *lb)
          if (q == BT_NONE)
             alone++;
       }
-      if (open || alone * 4 > j - i)
+      if ((open && !bt.fast) || alone * 4 > j - i)
          for (k = i; k < j; k++)
             if (bt.cb[k] != BT_NONE)
                bt.pair[bt.cb[k]][1] = lb[k];
@@ -1736,11 +1859,13 @@ static void bt_pair_near(u32 na, u32 *la, u32 nb, u32 *lb)
    bt_kinds_new(na, la, nb, lb, n);
 }
 
-/* A shape moved further than BT_CUT_XY is another one, or thrown away */
+/* A shape moved further than BT_CUT_XY is another one, or thrown away
+ * (four times as far where the view turns fast) */
 static u32 bt_far(u32 a, u32 b)
 {
-   return bt_abs((s16)b - (s16)a) > BT_CUT_XY
-      || bt_abs(((s32)b >> 16) - ((s32)a >> 16)) > BT_CUT_XY;
+   const s32 most = BT_CUT_XY << bt.fast;
+   return bt_abs((s16)b - (s16)a) > most
+      || bt_abs(((s32)b >> 16) - ((s32)a >> 16)) > most;
 }
 
 static u32 bt_xy(u32 a, u32 b, u32 f)
@@ -2898,7 +3023,9 @@ static void bt_build_frame(void)
       bt_pair_near(na, bt.list[0], nb, bt.list[1]);
       /* and those outside the pools (effects' own buffers) */
       bt_pair_near(bt.nout[0], bt.out[0], bt.nout[1], bt.out[1]);
-      bt_pair_faces(rp);
+      /* (where the view turns fast the nearest is another's place) */
+      if (!bt.fast)
+         bt_pair_faces(rp);
    }
    bt_clear(b == B_S0 ? B_S0 + B_SSIZE : B_S0);
    for (j = first; j < ni; j++)

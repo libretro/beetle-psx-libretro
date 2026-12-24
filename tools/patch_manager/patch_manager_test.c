@@ -8205,8 +8205,8 @@ static void ff7_leap(struct core *c, uint8_t *ram, const uint8_t *field,
 /* A fight whose views swing round the enemies, for some frames faster than
  * a view may turn and be the same: it is turned in the pictures between all
  * the way, and nearly every present has one of its own */
-static void ff7_swing(struct core *c, uint8_t *ram, const uint8_t *field,
-      size_t size)
+static unsigned ff7_swing(struct core *c, uint8_t *ram, const uint8_t *field,
+      size_t size, unsigned fight)
 {
    const uint32_t m = ff7_at->module;
    unsigned i;
@@ -8214,13 +8214,13 @@ static void ff7_swing(struct core *c, uint8_t *ram, const uint8_t *field,
    opt_value   = NULL;
    opt_updated = true;
    if (!c->unserialize(field, size))
-      return;
+      return 0;
    wr32(ram, m + 0x67Cu, 0xFFFFFF00u);
    wr32(ram, m + 0x204u, 0x270F270Fu);
    for (i = 0; i < 200 && rd32(ram, m) != 2; i++)
    {
       if (rd32(ram, m) == 1)
-         wr32(ram, ff7_at->request, 0x00E00200u);
+         wr32(ram, ff7_at->request, ((uint32_t)fight << 16) | 0x0200u);
       ff7_run(c, 60);
    }
    ff7_run(c, 500);
@@ -8237,12 +8237,9 @@ static void ff7_swing(struct core *c, uint8_t *ram, const uint8_t *field,
    pic_back_same = 0;
    pic_back_rows = PIC_BACK_H;
    if (getenv("PM_VERBOSE"))
-      printf("  views that swing round: %u pictures in 2400 presents\n",
-            pic_back_new);
-   /* (chance has it that the NTSC-U disc's fight has more of them, and more
-    * cuts between them) */
-   check(pic_back_new >= (ff7_at == &ff7_releases[0] ? 2300u : 2353u),
-         "a view that turns on fast is turned between");
+      printf("  fight %u's views swing round: %u pictures in 2400 presents\n",
+            fight, pic_back_new);
+   return pic_back_new;
 }
 
 /* Final Fantasy VII's first fight, ff7cast <core> <cue> [release] as
@@ -8376,7 +8373,17 @@ static int ff7_cast_mode(const char *core_path, const char *cue,
       ff7_fights_own(&c, ram, field, at, size);
       ff7_limit(&c, ram, field, size);
       ff7_leap(&c, ram, field, size);
-      ff7_swing(&c, ram, field, size);
+      {
+         /* (chance has it that the NTSC-U disc's fight has more of them, and
+          * more cuts between them) */
+         static const unsigned least[4] = { 2362, 2380, 2367, 2382 };
+         unsigned n = ff7_swing(&c, ram, field, size, 224);
+         check(n >= (ff7_at == &ff7_releases[0] ? 2300u : 2353u),
+               "a view that turns on fast is turned between");
+         n = ff7_swing(&c, ram, field, size, 464);
+         check(n >= least[ff7_at - ff7_releases],
+               "and one that turns by 50 degrees a frame");
+      }
    }
    free(field);
    free(at);
@@ -8395,7 +8402,7 @@ static void ff7_faces_hidden(const uint8_t *state, size_t size,
       unsigned *with, unsigned *without)
 {
    static const uint32_t side[2] = {0x10100u, 0x6C040u};
-   const size_t mark = 0x8A000u + 44u;   /* the state, its mark */
+   const size_t mark = 0x8B000u + 44u;   /* the state, its mark */
    size_t i;
    unsigned g, k;
    *with = *without = 0;
@@ -8596,6 +8603,26 @@ static int ff7_spells_mode(const char *core_path, const char *cue,
          printf("  %u the way as the figure stands again\n", pic_way_most);
       check(pic_way_most > 1000 && pic_way_most < 7200,
             "a figure between turns the short way");
+      /* the fourteenth: the view swings along a tunnel of wind, made of
+       * pieces, by 17 to 34 degrees a frame (the Japanese lists have
+       * another in its place) */
+      if (ff7_at < &ff7_releases[2])
+      {
+         ff7_cast_one(&c, at, size, 2, 13, 0, 3000);
+         pic_back_same = 24;
+         pic_back_rows = PIC_GLARE_H;
+         pic_back_on   = 1;
+         pic_back_n    = pic_back_new = 0;
+         ff7_run(&c, 200);
+         pic_back_on   = 0;
+         pic_back_same = 0;
+         pic_back_rows = PIC_BACK_H;
+         if (getenv("PM_VERBOSE"))
+            printf("  the tunnel: %u pictures in 200 presents\n",
+                  pic_back_new);
+         check(pic_back_new >= 183,
+               "a view that swings along a tunnel is turned between");
+      }
       /* a skill that hides the stage, and lets it be seen again once the
        * frame's is drawn, before the pictures between are */
       ff7_done_own(&c, ram, at, size, 13, 0x17, 2560,

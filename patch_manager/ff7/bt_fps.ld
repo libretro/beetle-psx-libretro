@@ -8,10 +8,10 @@ SECTIONS
     * patch's (ff_xram.ld) */
    . = 0x80880000;
    .text : { *(.text.entry) *(.text) *(.text.*) *(.rodata) *(.rodata.*) }
-   ASSERT(. <= 0x80889e00, "the code is past its memory")
-   bt_regs = 0x80889e00;   /* 34 words each */
-   bt_regs2 = 0x80889f00;
-   bt = 0x8088a000;
+   ASSERT(. <= 0x8088ae00, "the code is past its memory")
+   bt_regs = 0x8088ae00;   /* 34 words each */
+   bt_regs2 = 0x8088af00;
+   bt = 0x8088b000;
    bt_stack = 0x808ff000;
    /* the frame's build runs below the hooks' stack: a redraw's hooks
     * (bt_pre) start their own at bt_stack while the build's frames are
@@ -19,7 +19,7 @@ SECTIONS
    bt_build_stack = 0x808fd000;
    ASSERT(bt_build_stack <= bt_stack - 0x1000,
       "the build's stack must lie below the hooks'")
-   ASSERT(bt_build_stack - 0x4000 >= 0x808f8000,
+   ASSERT(bt_build_stack - 0x4000 >= 0x808f9000,
       "the build's stack must keep clear of the state")
    /DISCARD/ : { *(.reginfo) *(.MIPS.abiflags) *(.pdr) *(.comment) *(.gnu.attributes) *(.mdebug*) *(.note*) *(.eh_frame*) }
    .data : { *(.data*) }

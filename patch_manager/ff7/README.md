@@ -264,7 +264,7 @@ holds a patch in patch memory to that. The core's side is in 9.1.
 | 0x80860000..0x8086BDFF | minigames | mg_code (limit 0x8086BE00) |
 | 0x8086BE00..0x8086BEFF | minigames | mg_regs; mg_game_sp 0x8086BF00, mg_call_fn/sp/ra 0x8086BF04/08/0C |
 | 0x8086C000.. | minigames | the running module's state: mg_gb, mg_ch, mg_sb, mg_cd all at 0x8086C000 (a module at a time; each has its own magic word); limit 0x8087E000 for the G-bike's |
-| 0x80880000.. | battle | code (limit 0x80889E00); bt_regs 0x80889E00, bt_regs2 0x80889F00 (34 words each); state bt at 0x8088A000; stack top 0x808FF000 |
+| 0x80880000.. | battle | code (limit 0x8088AE00); bt_regs 0x8088AE00, bt_regs2 0x8088AF00 (34 words each); state bt at 0x8088B000; stack top 0x808FF000 |
 | 0x80810100..0x8081FFFF, 0x8086C040..0x8087BF3F, 0x80850040..0x8085803F | battle, while it runs | two frames' model faces (`bt_face_at`, 16 bytes each, 5104 a frame): the work areas of the field, the minigames and the world map, whose magic words (0x80810024, 0x8086C000, 0x80850000) are put to 0 every frame, so that each begins anew |
 | 0x80858040..0x8085C133 | battle, while it runs | frame k-1's struct where its list is still to be drawn (`BT_BEFORE`) |
 | 0x8085C140..0x8085FFFF | battle, while it runs | faces only frame k-1 shows (`BT_GONE`) |
@@ -279,7 +279,7 @@ holds a patch in patch memory to that. The core's side is in 9.1.
   patch memory.
 - The battle's state grows with its test builds: the default is below
   0x808eb87c; with the probe and motion test builds it reaches 0x808f0a84.
-  A typedef check holds the state below 0x808f8000 (verified).
+  A typedef check holds the state below 0x808f9000 (verified).
 - A savestate keeps patch memory as the optional sections PMEM (extent, 4
   KiB rounded, from the top) and PMEMD; a state of the minigames' blocks
   carries 0xc9000..0xe4000 bytes (their blocks being high). The state sizes
@@ -1497,6 +1497,17 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
   and limit breaks, and stood for a frame in the middle of it. Of 123,729
   frames of the abilities and 82 fights 919 were cuts; 111 of them were such
   turns, and none of the 111 another view.
+- Nor is a turn about the axis of the one before it, by up to 65 degrees
+  (`bt_turned`; another 78 or more of the 919): faster swings (Life, Bio,
+  Typhon) and the frame in which a view that turned far at once comes to
+  rest. Element by element a thing would be smaller between by up to 16 %,
+  so the elements are made a turn's again, and of the camera's place and the
+  world's middle the one that goes the less way is put between
+  (`bt_camera_turned`).
+- In both kinds of fast frame (`bt.fast`) what is on the picture goes far:
+  the other packets' limits are four times as wide, and partners stay as the
+  order and the picture gave them. Changed for nearer ones (`bt_pair_faces`)
+  Typhon's tunnel of 240 pieces came apart.
 - The camera's and every bone's in-betweens (angles and places) are eased
   (`FF_EASE`, ff_between.h): on the parabola through frames k-2, k-1 and
   k, so a steady movement goes evenly, a steady speeding up or slowing
