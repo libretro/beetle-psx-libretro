@@ -1078,6 +1078,9 @@ struct gl_primitive_batch {
    bool force_mask;
    bool mask_test;
    bool color_blend;
+   /* An opaque pass of the texels that have bit 15 set, which is the mask
+    * bit they leave (gl_renderer_add_primitive) */
+   bool set_texels;
    /* Start a new depth group without submitting the shared vertex buffer. */
    bool clear_depth;
    /* Its depth is PGXP's and not the order of its primitives. */
@@ -1382,6 +1385,10 @@ struct gl_renderer {
    uint8_t tex_x_or;
    uint8_t tex_y_mask;
    uint8_t tex_y_or;
+
+   /* The mask bit has been tested: the stencil is kept to what opaque
+    * texels leave as well (gl_mask_test_begin) */
+   bool mask_test_seen;
 
    uint8_t filter_type;
 
@@ -4198,7 +4205,7 @@ static void gl_renderer_draw(gl_renderer *renderer)
       opaque = it->opaque;
       if (renderer->command_buffer->program)
       {
-         gl_batch_uniform(semi_uniform, &held.semi, opaque ? 0u : 1u);
+         gl_batch_uniform(semi_uniform, &held.semi, opaque && !it->set_texels ? 0u : 1u);
          gl_batch_uniform(mask_uniform, &held.mask, it->force_mask ? 1u : 0u);
          gl_batch_uniform(native_uniform, &held.native, native_average ? 1u : native_quarter ? 2u : 0u);
          gl_batch_uniform(color_uniform, &held.color, color_blend ? (unsigned)it->transparency_mode + 1u : 0u);
@@ -7382,6 +7389,7 @@ static struct gl_primitive_batch *gl_renderer_find_batch(gl_renderer *renderer,
             && batch->draw_mode == pass->draw_mode
             && (pass->opaque || batch->transparency_mode == pass->transparency_mode)
             && batch->set_mask == pass->set_mask
+            && batch->set_texels == pass->set_texels
             && batch->force_mask == pass->force_mask
             && batch->mask_test == pass->mask_test
             && batch->pgxp_depth == pass->pgxp_depth
@@ -7436,18 +7444,39 @@ static void gl_renderer_add_pass(gl_renderer *renderer,
    batch->last_stretch = renderer->index_stretch_count;
 }
 
-/* The primitive whose indices are those from @first to the end. A textured
- * semi-transparent one is drawn twice (@blended_too): its opaque texels,
- * then the others, whose mask bit is set. */
+/* Whether the primitive @pass is of is drawn twice: a textured one that is
+ * semi-transparent is, and with the mask bit tested by the game an opaque
+ * one that does not set it on every pixel, whose texels leave their own.
+ * The vertices then have the shader tell the texels with bit 15 apart. */
+static bool gl_primitive_two_passes(const gl_renderer *renderer,
+      const struct gl_primitive_batch *pass, gl_command_vertex *v, unsigned count)
+{
+   unsigned i;
+   if (v[0].texture_blend_mode == 0)
+      return false;
+   if (v[0].semi_transparent == 1)
+      return true;
+   if (!renderer->mask_test_seen || pass->set_mask)
+      return false;
+   for (i = 0; i < count; i++)
+      v[i].semi_transparent = 1;
+   return true;
+}
+
+/* The primitive whose indices are those from @first to the end. One drawn
+ * twice (gl_primitive_two_passes) has the texels without bit 15 drawn, then
+ * the others, blended if it is @semi_transparent, whose mask bit is set. */
 static void gl_renderer_add_primitive(gl_renderer *renderer,
-      struct gl_primitive_batch *pass, unsigned first, bool blended_too)
+      struct gl_primitive_batch *pass, unsigned first, bool two_passes,
+      bool semi_transparent)
 {
    const unsigned count = renderer->vertex_index_pos - first;
    gl_renderer_add_pass(renderer, pass, first, count);
-   if (!blended_too)
+   if (!two_passes)
       return;
    pass->clear_depth = false;
-   pass->opaque      = false;
+   pass->opaque      = !semi_transparent;
+   pass->set_texels  = !semi_transparent;
    pass->set_mask    = true;
    gl_renderer_add_pass(renderer, pass, first, count);
 }
@@ -7559,6 +7588,37 @@ static void gl_build_native_triangle_interpolants(gl_renderer *renderer,
    gl_set_native_color_plane(v + 2, planes, colors[2]);
 }
 
+/* The first time the mask bit is tested. Until then what opaque texels
+ * leave of it is not in the stencil, as most games never ask: it is drawn
+ * there from the picture, and from here on kept. */
+static void gl_mask_test_begin(gl_renderer *renderer)
+{
+   const GLint *loc = renderer->image_load_loc;
+   GLboolean scissor;
+   if (renderer->mask_test_seen)
+      return;
+   renderer->mask_test_seen = true;
+   if (!gl_draw_buffer_is_empty(renderer->command_buffer))
+      gl_renderer_draw(renderer);
+   scissor = glIsEnabled(GL_SCISSOR_TEST);
+   if (scissor)
+      glDisable(GL_SCISSOR_TEST);
+   glDisable(GL_BLEND);
+   gl_resolve_vram_sync(renderer);
+   glActiveTexture(GL_TEXTURE0);
+   glBindTexture(GL_TEXTURE_2D, renderer->fb_texture.id);
+   glUseProgram(renderer->image_load_program->id);
+   glUniform1i(loc[GL_LOAD_LOC_FB_TEXTURE], 0);
+   glUniform1ui(loc[GL_LOAD_LOC_UPSCALING], 1);
+   glUniform1ui(loc[GL_LOAD_LOC_CONVERSION], 0);
+   gl_framebuffer_bind(renderer->fb_out_fbo, &renderer->fb_out);
+   gl_renderer_upload_color_and_stencil(renderer, 0, 0,
+         VRAM_WIDTH_PIXELS, VRAM_HEIGHT, false);
+   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+   if (scissor)
+      glEnable(GL_SCISSOR_TEST);
+}
+
 static void push_primitive(
       gl_renderer *renderer,
       gl_command_vertex *v,
@@ -7571,7 +7631,7 @@ static void push_primitive(
 {
    struct gl_primitive_batch pass;
    bool is_semi_transparent;
-   bool is_textured;
+   bool two_passes;
    unsigned index;
    unsigned index_pos;
    unsigned i;
@@ -7579,8 +7639,9 @@ static void push_primitive(
    if (!renderer)
       return;
 
-   is_semi_transparent = v[0].semi_transparent   == 1;
-   is_textured         = v[0].texture_blend_mode != 0;
+   if (mask_test)
+      gl_mask_test_begin(renderer);
+   is_semi_transparent = v[0].semi_transparent == 1;
 
    {
       /* Per-primitive HD replacement query. Even when no replacement is
@@ -7596,6 +7657,7 @@ static void push_primitive(
       vertex_preprocessing(renderer, v, count, mode, stm, mask_test, set_mask, hd,
             &pass);
    }
+   two_passes = gl_primitive_two_passes(renderer, &pass, v, count);
 
    index     = gl_draw_buffer_next_index(renderer->command_buffer);
    index_pos = renderer->vertex_index_pos;
@@ -7608,8 +7670,8 @@ static void push_primitive(
    for (i = 0; i < count; i++)
       renderer->vertex_indices[renderer->vertex_index_pos++] = index + i;
 
-   gl_renderer_add_primitive(renderer, &pass, index_pos,
-         is_semi_transparent && is_textured);
+   gl_renderer_add_primitive(renderer, &pass, index_pos, two_passes,
+         is_semi_transparent);
 
    gl_draw_buffer_push_slice(renderer->command_buffer, v, count,
          sizeof(gl_command_vertex)
@@ -9261,7 +9323,7 @@ void rhi_gl_push_quad(
    bool semi_transparent     = false;
    struct gl_primitive_batch pass;
    bool is_semi_transparent;
-   bool is_textured;
+   bool two_passes;
    unsigned index;
    unsigned index_pos;
    unsigned i;
@@ -9272,6 +9334,9 @@ void rhi_gl_push_quad(
    renderer = static_renderer.state_data;
    if (!renderer)
       return;
+
+   if (mask_test)
+      gl_mask_test_begin(renderer);
 
    switch (blend_mode)
    {
@@ -9369,7 +9434,6 @@ void rhi_gl_push_quad(
       };
 
       is_semi_transparent = v[0].semi_transparent == 1;
-      is_textured         = v[0].texture_blend_mode != 0;
 
       {
          /* Per-primitive HD replacement query (see push_primitive). */
@@ -9390,6 +9454,7 @@ void rhi_gl_push_quad(
                GL_TRIANGLES, semi_transparency_mode, mask_test, set_mask, hd,
                &pass);
       }
+      two_passes = gl_primitive_two_passes(renderer, &pass, v, 4);
 
       index     = gl_draw_buffer_next_index(renderer->command_buffer);
       index_pos = renderer->vertex_index_pos;
@@ -9402,8 +9467,8 @@ void rhi_gl_push_quad(
       for (i = 0; i < 6; i++)
          renderer->vertex_indices[renderer->vertex_index_pos++] = index + indices[i];
 
-      gl_renderer_add_primitive(renderer, &pass, index_pos,
-            is_semi_transparent && is_textured);
+      gl_renderer_add_primitive(renderer, &pass, index_pos, two_passes,
+            is_semi_transparent);
 
       gl_draw_buffer_push_slice(renderer->command_buffer, v, 4,
             sizeof(gl_command_vertex));
@@ -11163,6 +11228,9 @@ void rhi_gl_copy_rect(
    /* Draw pending commands */
    if (!gl_draw_buffer_is_empty(renderer->command_buffer))
       gl_renderer_draw(renderer);
+
+   if (mask_test)
+      gl_mask_test_begin(renderer);
 
    gl_palette_cache_preserve(renderer, dst_x, dst_y, w, h);
 

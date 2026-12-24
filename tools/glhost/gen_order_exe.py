@@ -53,13 +53,12 @@ gp0(0xE4000000 | (511 << 10) | 1023)   # draw area bottom-right
 gp0(0xE5000000)                        # draw offset
 gp0(0xE6000000)
 wait_ready()
-gp0(0xA0000000); gp0(xy(512, 0)); gp0(xy(32, 64))        # two textures
-def texel(kinds):
-    kind = random.randrange(kinds)     # transparent, opaque, semi-transparent
+gp0(0xA0000000); gp0(xy(512, 0)); gp0(xy(32, 32))        # texture
+def texel():
+    kind = random.randrange(3)         # transparent, opaque, semi-transparent
     return 0 if kind == 0 else random.randrange(1, 0x8000) | (0x8000 if kind == 2 else 0)
-for i in range(32 * 64 // 2):
-    kinds = 3 if i < 32 * 32 // 2 else 2
-    gp0(texel(kinds) | (texel(kinds) << 16))
+for i in range(32 * 32 // 2):
+    gp0(texel() | (texel() << 16))
 wait_ready()
 gp0(0x02402010); gp0(xy(0, 0)); gp0(xy(256, 256))        # background
 for i in range(900):
@@ -75,10 +74,7 @@ for i in range(900):
     gp0(((0x65 if textured else 0x60) | (semi << 1)) << 24 | color)
     gp0(xy(random.randrange(256 - w), random.randrange(256 - h)))
     if textured:
-        # Texels with bit 15 set are for the semi-transparent ones only. An
-        # opaque one leaves its texels' bit 15 as the mask bit, which the
-        # OpenGL renderer's stencil does not take up yet.
-        gp0(0 if semi else 32 << 8)
+        gp0(0)
     gp0(xy(w, h))
 wait_ready()
 gp0(0xE6000000)
