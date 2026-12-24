@@ -7,8 +7,10 @@ textured quads sampling the page through
 the CLUT, and streams a 16x16 upload into a corner of the page, so each
 frame the page an HD pack fuses is dirtied after draws have sampled it and
 is rebuilt in place on the next frame's first draw.
-usage: gen_clut_exe.py out.exe [static]
-  static  no streamed upload: the page is built once"""
+usage: gen_clut_exe.py out.exe [static | swap]
+  static  no streamed upload: the page is built once
+  swap    as a game has it: a frame a vertical blank, and the page's second
+          half sent only every fourth, one of two in turns"""
 import struct, sys
 BASE = 0xA0010000
 GP0 = 0x1F801810
@@ -28,6 +30,7 @@ def bne(rs, rt, off):   return (5 << 26) | (rs << 21) | (rt << 16) | (off & 0xff
 NOP = 0
 ZERO, T0, T1, T2, T3, T4, T5, T6, T7 = 0, 8, 9, 10, 11, 12, 13, 14, 15
 S0, S1, S2, S3 = 16, 17, 18, 19
+T8 = 24
 code = []
 def emit(w): code.append(w)
 def here(): return BASE + 4 * len(code)
@@ -79,16 +82,36 @@ def tex_word(half):
         emit(srl(T4, S0, 3)); emit(xor(dst, S0, T4))
         emit(sll(T4, dst, 13)); emit(xor(dst, dst, T4))
         if half:
-            li32(T4, 0x5A5A5A5A); emit(xor(dst, dst, T4))
+            li32(T4, 0x5A5A5A5A * half & 0xffffffff); emit(xor(dst, dst, T4))
     return word
 
+SWAP = 'swap' in sys.argv[2:]
+def branch_if(op, rs, rt, body):
+    """body, unless op rs, rt"""
+    at = len(code); emit(0); emit(NOP)
+    body()
+    code[at] = op(rs, rt, len(code) - at - 1)
+if SWAP:
+    upload(0, 480, 16, 1, clut_word)
+    upload(512, 0, 32, 256, tex_word(0))
 loop = here()
+if SWAP:
+    li32(T4, 0x1F801070); emit(sw(ZERO, T4, 0))
+    vb = here()
+    emit(lw(T1, T4, 0)); emit(NOP); emit(addiu(T3, ZERO, 1)); emit(and_(T1, T1, T3))
+    emit(beq(T1, ZERO, (vb - here() - 4) >> 2)); emit(NOP)
+    # every fourth frame, the one or the other
+    emit(addiu(T3, ZERO, 7)); emit(and_(T8, S3, T3))
+    emit(addiu(T3, ZERO, 0)); branch_if(bne, T8, T3, lambda: upload(544, 0, 32, 256, tex_word(1)))
+    emit(addiu(T3, ZERO, 7)); emit(and_(T8, S3, T3))
+    emit(addiu(T3, ZERO, 4)); branch_if(bne, T8, T3, lambda: upload(544, 0, 32, 256, tex_word(2)))
 # Re-sent every iteration with the same bytes, so the tracker sees them
 # once the renderer is up, as it would a game's. The page is two uploads,
 # so a draw across it binds two replacements and is served a fused page.
-upload(0, 480, 16, 1, clut_word)
-upload(512, 0, 32, 256, tex_word(0))
-upload(544, 0, 32, 256, tex_word(1))
+if not SWAP:
+    upload(0, 480, 16, 1, clut_word)
+    upload(512, 0, 32, 256, tex_word(0))
+    upload(544, 0, 32, 256, tex_word(1))
 # Textured quads covering the screen, sampling the whole page.
 for qx in range(0, 320, 64):
     for qy in range(0, 240, 60):
@@ -101,7 +124,7 @@ for qx in range(0, 320, 64):
 # Stream a changing 16x16 into the page corner: S3 counts iterations.
 def stream_word(dst):
     emit(xor(dst, S0, S3)); emit(sll(T4, dst, 16)); emit(or_(dst, dst, T4))
-if 'static' not in sys.argv[2:]:
+if 'static' not in sys.argv[2:] and not SWAP:
     upload(560, 240, 16, 16, stream_word)
 emit(addiu(S3, S3, 1))
 emit(j(loop)); emit(NOP)

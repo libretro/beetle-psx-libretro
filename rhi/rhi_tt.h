@@ -679,6 +679,22 @@ void texture_tracker_save_state(TextureTracker *self,
 void texture_tracker_load_state(TextureTracker *self,
       const TextureTrackerSaveState *state);
 
+/* What the tracker holds of VRAM, for a snapshot a renderer takes of that
+ * and puts back every frame (run-ahead, rollback): which upload is where,
+ * what can be restored, and the mirror. The uploads are shared, not
+ * copied, with the HD images bound to them, and of the mirror only the
+ * rows that changed are, so nothing is loaded or hashed again.
+ *
+ * keep: into *@vram, made if NULL; false without the memory. restore: with
+ * no HdTextureHandle in use (the queues drawn); @vram NULL when nothing is
+ * known of what VRAM is now. */
+typedef struct TextureTrackerVram TextureTrackerVram;
+bool texture_tracker_vram_keep(TextureTracker *self,
+      TextureTrackerVram **vram);
+void texture_tracker_vram_restore(TextureTracker *self,
+      const TextureTrackerVram *vram);
+void texture_tracker_vram_free(TextureTrackerVram *vram);
+
 #ifdef __cplusplus
 }
 #endif

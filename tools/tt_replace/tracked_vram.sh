@@ -1,0 +1,122 @@
+#!/bin/sh
+# What the texture tracker knows of VRAM, through the Vulkan and the
+# OpenGL renderer, headless (lavapipe and llvmpipe work). Content is
+# gen_clut_exe.py swap: a palette and a page's first half sent once, its
+# second half every fourth frame, one of two in turns. Checks:
+#   - what is sent before the first frame ends is tracked, its palette
+#     with it: every dump is named by the palette's hash and has colour;
+#   - so is a palette sent long before tracking is turned on in play;
+#   - with a pack for all of it, the pack is used from the start, loaded
+#     as it is drawn or (the default) ahead, and the picture changes as
+#     the page does;
+#   - under run-ahead with managed states it is, frame for frame, the one
+#     of normal play.
+#
+# Usage (from the repository root, after a HAVE_HW=1 build):
+#   sh tools/tt_replace/tracked_vram.sh [core.so]
+set -e
+cd "$(dirname "$0")/../.."
+CORE="${1:-./mednafen_psx_hw_libretro.so}"
+case "$CORE" in /*) ;; *) CORE="$PWD/$CORE" ;; esac
+OUT=/tmp/tt_tracked_vram
+P=beetle_psx_hw
+T="${P}_track_textures=enabled"
+D="${P}_dump_textures=enabled;${P}_replace_textures=disabled"
+R="${P}_dump_textures=disabled;${P}_replace_textures=enabled"
+export VKHOST_SYSTEM_DIR="$OUT/sys" GLHOST_SYSTEM_DIR="$OUT/sys" GLHOST_SAVE_DIR="$OUT/sys"
+FRAMES=60
+
+make -s -C tools/vkhost vkhost
+make -s -C tools/glhost glhost
+rm -rf "$OUT"
+mkdir -p "$OUT/sys"
+
+# run <renderer> <content dir> <name> <options> [host environment...]
+run()
+{
+   api=$1; dir=$2; name=$3; vars="$4;${P}_internal_resolution=2x"
+   shift 4
+   mkdir -p "$OUT/$api/$dir" "$OUT/$api/$name"
+   test -f "$OUT/$api/$dir/hd.exe" \
+      || python3 tools/tt_replace/gen_clut_exe.py "$OUT/$api/$dir/hd.exe" swap > /dev/null
+   if [ "$api" = vk ]; then
+      env "$@" HOST_VARIABLE_SIZE=1 VKHOST_DUMP_INTERVAL=1 \
+         VKHOST_VARS="${P}_renderer=hardware_vk;$vars" \
+         tools/vkhost/vkhost "$CORE" "$OUT/$api/$dir/hd.exe" - "$FRAMES" "$OUT/$api/$name"
+   else
+      env "$@" HOST_VARIABLE_SIZE=1 GLHOST_FRAMEHASH=1 \
+         GLHOST_VARS="${P}_renderer=hardware_gl;$vars" \
+         tools/glhost/glhost "$CORE" "$OUT/$api/$dir/hd.exe" - "$FRAMES" "$OUT/$api/$name"
+   fi > "$OUT/$api/$name.log" 2>&1 || { tail -20 "$OUT/$api/$name.log"; exit 1; }
+   if [ "$api" = vk ]; then
+      (cd "$OUT/$api/$name" && md5sum frame_*.ppm | cut -d' ' -f1)
+   else
+      sed -n 's/.*frame [0-9]* hash \([0-9a-f]*\)$/\1/p' "$OUT/$api/$name.log"
+   fi > "$OUT/$api/$name.hash"
+}
+
+for api in vk gl; do
+   if [ $api = vk ]; then AT=VKHOST_VARS_AT; else AT=GLHOST_VARS_AT; fi
+   run $api start start "$T;$D"
+   run $api late late "${P}_track_textures=disabled;$D" "$AT=13:$T"
+   python3 tools/tt_replace/make_pack.py "$OUT/$api/start/hd-texture-dump" \
+      "$OUT/$api/start/hd-texture-replacements" > /dev/null
+   run $api start eager "$T;$R;${P}_hd_caching_method=eager"
+   H="$T;$R;${P}_hd_caching_method=lazy_sync"
+   run $api start lazy_sync "$H"
+   if [ $api = vk ]; then
+      run $api start lazy_sync_1 "$H" VKHOST_RUNAHEAD=1 VKHOST_LIFETIME=1
+      run $api start lazy_sync_2 "$H" VKHOST_RUNAHEAD=2 VKHOST_LIFETIME=1
+   else
+      run $api start lazy_sync_0 "$H" GLHOST_PREEMPT=2 GLHOST_LIFETIME=1
+   fi
+done
+
+python3 - "$OUT" <<'EOF'
+import os, struct, sys, zlib
+out = sys.argv[1]; ok = True
+def fail(s):
+    global ok
+    print('FAIL: ' + s); ok = False
+def shows(path):
+    # an RGBA PNG with anything but transparent texels
+    b = open(path, 'rb').read(); at = 8; z = b''
+    while at < len(b):
+        n, t = struct.unpack('>I4s', b[at:at + 8])
+        if t == b'IDAT': z += b[at + 8:at + 8 + n]
+        at += 12 + n
+    return any(zlib.decompress(z))
+def lines(api, name): return open('%s/%s/%s.hash' % (out, api, name)).read().split()
+# What is loaded ahead comes when it does: its last frames are looked at.
+WARM = {'lazy_sync': 10, 'eager': -8}
+for api, runs in (('vk', (('_1', 1), ('_2', 2))), ('gl', (('_0', 0),))):
+    dumps = {}
+    for run, want in (('start', 3), ('late', 2)):
+        d = '%s/%s/%s/hd-texture-dump' % (out, api, run)
+        dumps[run] = sorted(os.listdir(d)) if os.path.isdir(d) else []
+        if len(dumps[run]) != want:
+            fail('%s: %s dumped %s, %d expected' % (api, run, dumps[run], want))
+        for f in dumps[run]:
+            if not shows(os.path.join(d, f)):
+                fail('%s: %s dumped %s blank' % (api, run, f))
+    pal = set(f.split('-')[1] for r in dumps for f in dumps[r])
+    if len(pal) != 1:
+        fail('%s: one palette dumped as %s' % (api, sorted(pal)))
+    native = lines(api, 'start')
+    for m in ('lazy_sync', 'eager'):
+        late = lines(api, m)[WARM[m]:]
+        if set(late) & set(native):
+            fail('%s: %s shows native pictures' % (api, m))
+        if len(set(late)) != 2:
+            fail('%s: %s shows %d pictures, not 2' % (api, m, len(set(late))))
+    plain = lines(api, 'lazy_sync')
+    for suffix, ahead in runs:
+        other = lines(api, 'lazy_sync' + suffix)
+        want  = range(WARM['lazy_sync'], len(plain) - ahead)
+        same  = sum(other[i] == plain[i + ahead] for i in want)
+        print('%s: %s: %d/%d frames as in normal play'
+              % (api, 'run-ahead %d' % ahead if ahead else 'preemptive', same, len(want)))
+        if same != len(want): fail('%s: %s differs' % (api, suffix))
+sys.exit(0 if ok else 1)
+EOF
+echo "tracked_vram: PASS"

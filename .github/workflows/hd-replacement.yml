@@ -9,6 +9,9 @@ name: HD texture replacement
 # each frame, under the validation layer's synchronization checks: the page
 # clear, its blits and its layout changes must be ordered
 # (tools/tt_replace/fused_page_sync.sh).
+# tracked VRAM: on both renderers, what the tracker knows from the first
+# frame, once turned on in play, and under run-ahead
+# (tools/tt_replace/tracked_vram.sh).
 # sanitizers: the same fused pages on both renderers with an ASan/UBSan
 # core under LeakSanitizer: pages, their rects and uploads are released
 # (tools/tt_replace/fused_page_leaks.sh).
@@ -59,6 +62,8 @@ jobs:
         run: sh tools/tt_replace/hd_upload.sh "$PWD/mednafen_psx_hw_libretro.so"
       - name: Fused pages under synchronization validation
         run: sh tools/tt_replace/fused_page_sync.sh "$PWD/mednafen_psx_hw_libretro.so"
+      - name: The tracker's VRAM, from the start and under run-ahead
+        run: sh tools/tt_replace/tracked_vram.sh "$PWD/mednafen_psx_hw_libretro.so"
 
   sanitizers:
     runs-on: ubuntu-24.04

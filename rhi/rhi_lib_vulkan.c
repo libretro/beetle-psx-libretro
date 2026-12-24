@@ -6195,6 +6195,7 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
       OwnedU32Buf vram;
       RenderState state;
       TextureTrackerSaveState *tracker_state;
+      bool tracking;   /* whether the tracker followed VRAM until then */
       uint32_t provenance[VRAM_PROV_WORDS];
       uint32_t palette[256];
       unsigned palette_x, palette_y;
@@ -6514,6 +6515,9 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
             uint32_t prov[VRAM_PROV_WORDS];
             /* What the temporal upscaler has of what was drawn into it */
             psx_upscaler_drawn_t drawn;
+            /* What the HD texture tracker has of it, where that is on */
+            TextureTrackerVram *tracked;
+            bool tracking;
             uint32_t gen;
             bool made;
             bool live;
@@ -7374,7 +7378,7 @@ static void renderer_init(Renderer *self,
    self->primitive_filter_mode = FilterMode_NearestNeighbor;
    self->sprite_filter_exclude = FilterExcludeNone;
    self->polygon_2d_filter_exclude = FilterExcludeNone;
-   self->texture_tracking_enabled = false;
+   self->texture_tracking_enabled = state && state->tracking;
    self->primitive_index = 0;
    self->quad.data = NULL;
    self->upscaler = psx_upscaler_new();
@@ -7608,6 +7612,26 @@ static void renderer_init(Renderer *self,
    self->valid = !self->device->submission_failed;
 }
 
+static bool renderer_copy_vram_to_cpu_rects(Renderer *self,
+      const TTRect *rects, unsigned count, uint16_t *vram);
+
+/* The tracker is to follow VRAM, or not. One that did not until now has
+ * missed what is there: palettes sent once would read as blank, and what
+ * is dumped with them be blank as well. It starts from VRAM as it is,
+ * read back this once. */
+static void renderer_track_textures(Renderer *self, bool enable)
+{
+   if (enable && !self->texture_tracking_enabled)
+   {
+      TTRect    full = { 0, 0, FB_WIDTH, FB_HEIGHT };
+      uint16_t *vram = (uint16_t *)malloc(FB_WIDTH * FB_HEIGHT * sizeof(*vram));
+      if (vram && renderer_copy_vram_to_cpu_rects(self, &full, 1, vram))
+         texture_tracker_upload(self->tracker, full, vram, 0);
+      free(vram);
+   }
+   self->texture_tracking_enabled = enable;
+}
+
 static bool renderer_wait_readback(Fence *fence)
 {
    return fence_wait(fence);
@@ -7684,6 +7708,7 @@ static bool renderer_save_vram_state(Renderer *self, SaveState *out)
          saved.state = self->render_state;
          memcpy(saved.provenance, self->vram_gpu_written, sizeof(saved.provenance));
          texture_tracker_save_state(self->tracker, saved.tracker_state);
+         saved.tracking = self->texture_tracking_enabled;
          success = true;
       }
    }
@@ -7726,6 +7751,7 @@ static bool renderer_lend_vram_state(Renderer *self, SaveState *out)
    lent.state         = self->render_state;
    memcpy(lent.provenance, self->vram_gpu_written, sizeof(lent.provenance));
    texture_tracker_save_state(self->tracker, lent.tracker_state);
+   lent.tracking      = self->texture_tracking_enabled;
    lent.lent_vram     = ih_get(&self->framebuffer);
    lent.lent_palette  = ih_get(&self->palette_cache);
    renderer_flush(self);
@@ -7806,16 +7832,13 @@ static void renderer_snapshot_copy(Renderer *self, const Image *dst, const Image
 }
 
 /* The slot taken, or -1 when none is free and the budget allows no other:
- * the state is then an ordinary one. HD texture tracking keeps state of
- * its own that a snapshot does not carry. */
+ * the state is then an ordinary one. */
 static int renderer_snapshot_save(Renderer *self, uint32_t *gen)
 {
    struct VramSnapshot *sn;
    unsigned i;
    int      slot = -1;
 
-   if (self->texture_tracking_enabled)
-      return -1;
    for (i = 0; i < self->snapshot_slots; i++)
       if (!self->snapshots[i].live)
       {
@@ -7847,6 +7870,8 @@ static int renderer_snapshot_save(Renderer *self, uint32_t *gen)
       self->atlas.fb_info[i] |= STATUS_TRANSFER_FB_READ | STATUS_TRANSFER_SFB_READ;
 
    psx_upscaler_drawn_keep(self->upscaler, &sn->drawn);
+   sn->tracking = self->texture_tracking_enabled
+         && texture_tracker_vram_keep(self->tracker, &sn->tracked);
 
    if (++snapshot_gen_last == 0)
       ++snapshot_gen_last;
@@ -7892,6 +7917,12 @@ static bool renderer_snapshot_restore(Renderer *self, uint32_t slot, uint32_t ge
             | STATUS_TRANSFER_FB_WRITE | STATUS_TRANSFER_SFB_WRITE;
    memcpy(self->vram_gpu_written, sn->prov, sizeof(sn->prov));
    psx_upscaler_drawn_restore(self->upscaler, &sn->drawn);
+   /* (One of a time the tracker did not follow: it starts over from what
+    * VRAM holds, see renderer_track_textures) */
+   if (!sn->tracking)
+      self->texture_tracking_enabled = false;
+   else if (self->texture_tracking_enabled)
+      texture_tracker_vram_restore(self->tracker, sn->tracked);
    fbatlas_invalidate_palette_cache(&self->atlas);
    return true;
 }
@@ -14211,6 +14242,8 @@ static void renderer_fini(Renderer *self)
       ih_reset(&self->snapshots[_si].scaled);
       ih_reset(&self->snapshots[_si].scaled_msaa);
       psx_upscaler_drawn_free(&self->snapshots[_si].drawn);
+      texture_tracker_vram_free(self->snapshots[_si].tracked);
+      self->snapshots[_si].tracked = NULL;
    } }
    ih_reset(&self->slot_keep.framebuffer);
    ih_reset(&self->slot_keep.scaled);
@@ -26034,6 +26067,9 @@ static void vk_context_reset(void)
       return;
    }
 
+   /* From the first upload on: nothing is in VRAM yet */
+   if (owned_u32_empty(&save_state.vram))
+      renderer->texture_tracking_enabled = track_textures;
    savestate_destroy(&save_state);
    if (!recreating_for_geometry)
    {
@@ -27365,6 +27401,9 @@ void rhi_vulkan_finalize_frame(const void *fb, unsigned width,
           renderer->pgxp_depth.maximum = 0.f;
        }
       renderer_flush(renderer);
+      /* (no scanout to end the tracker's frame with) */
+      if (renderer->texture_tracking_enabled)
+         texture_tracker_endFrame(renderer->tracker);
       if (psx_upscaler_is_active(renderer->upscaler)
             && renderer->render_state.display_on && renderer->render_state.display_fb_rect.width)
       {
@@ -27380,7 +27419,7 @@ void rhi_vulkan_finalize_frame(const void *fb, unsigned width,
       return;
    }
 
-   renderer->texture_tracking_enabled = track_textures;
+   renderer_track_textures(renderer, track_textures);
    /* HD Texture Folder changed (or first non-default read): re-point the
     * tracker's folder helpers and re-scan replacements from the new base
     * (the tracker init loaded from the content dir, mode 0). */

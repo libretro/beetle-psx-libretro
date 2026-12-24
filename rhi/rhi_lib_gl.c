@@ -1266,6 +1266,9 @@ struct gl_state_snapshot
    struct gl_vram_sync vram_sync;
    struct gl_palette_cache palette_cache;
    double analog_phase;
+   /* What the HD texture tracker has of VRAM, where that is on */
+   TextureTrackerVram *tracked;
+   bool tracking;
    uint32_t generation; /* 0 denotes a free slot. */
 };
 
@@ -1418,6 +1421,8 @@ struct gl_renderer {
    /* ---- Shared HD texture replacement/tracking (rhi_tt.c) ---- */
    TextureTracker *tracker;
    bool texture_tracking_enabled;
+   bool texture_tracking_wanted;    /* the option; on from the next frame */
+   bool texture_tracking_followed;  /* the tracker has seen all VRAM got */
    /* Scratch FBOs for fused-page compositing blits */
    GLuint tt_read_fbo;
    GLuint tt_draw_fbo;
@@ -2950,6 +2955,7 @@ static void gl_state_snapshot_free(struct gl_state_snapshot *snapshot)
    unsigned i;
    for (i = 0; i < GL_STATE_IMAGE_COUNT; i++)
       glDeleteTextures(1, &snapshot->images[i].id);
+   texture_tracker_vram_free(snapshot->tracked);
    free(snapshot);
 }
 
@@ -3067,6 +3073,8 @@ bool rhi_gl_snapshot_save(uint32_t *slot, uint32_t *gen)
    snapshot->vram_sync = renderer->vram_sync;
    snapshot->palette_cache = renderer->palette_cache;
    snapshot->analog_phase = renderer->analog_phase;
+   snapshot->tracking = renderer->tracker && renderer->texture_tracking_enabled
+         && texture_tracker_vram_keep(renderer->tracker, &snapshot->tracked);
    if (++generation == 0)
       generation++;
    snapshot->generation = generation;
@@ -3101,6 +3109,15 @@ bool rhi_gl_snapshot_restore(uint32_t slot, uint32_t gen)
    gl_vram_sync_invalidate_scaled(renderer);
    renderer->palette_cache = snapshot->palette_cache;
    renderer->analog_phase = snapshot->analog_phase;
+   /* (One of a time the tracker did not follow: it starts over from what
+    * VRAM holds, see gl_track_textures) */
+   if (!snapshot->tracking)
+   {
+      renderer->texture_tracking_enabled  = false;
+      renderer->texture_tracking_followed = false;
+   }
+   else if (renderer->tracker && renderer->texture_tracking_enabled)
+      texture_tracker_vram_restore(renderer->tracker, snapshot->tracked);
    renderer->presented_resolution = 0;
    return true;
 }
@@ -5209,6 +5226,8 @@ static bool gl_renderer_new(gl_renderer *renderer, gl_draw_config config)
       renderer->tracker = texture_tracker_new(&vt, NULL);
    }
    renderer->texture_tracking_enabled = false;
+   renderer->texture_tracking_wanted   = false;
+   renderer->texture_tracking_followed = false;
 
    {
       const uint16_t *vram = gl_context_vram ? gl_context_vram : GPU_get_vram();
@@ -5219,6 +5238,7 @@ static bool gl_renderer_new(gl_renderer *renderer, gl_draw_config config)
       {
          TTRect _full = { 0, 0, (unsigned)VRAM_WIDTH_PIXELS, (unsigned)VRAM_HEIGHT };
          texture_tracker_upload(renderer->tracker, _full, vram, 0);
+         renderer->texture_tracking_followed = true;
       }
    }
 
@@ -6886,7 +6906,10 @@ static void gl_refresh_texture_options(gl_renderer *renderer)
       option_display.key = BEETLE_OPT(replace_textures);
       environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
-      renderer->texture_tracking_enabled = track_textures;
+      /* (Turned on in play: see gl_track_textures) */
+      renderer->texture_tracking_wanted  = track_textures;
+      renderer->texture_tracking_enabled = track_textures
+         && renderer->texture_tracking_followed;
 
       /* HD Texture Folder changed (or first non-default read): re-point
        * the tracker's folder helpers and re-scan replacements from the
@@ -8661,6 +8684,27 @@ static void gl_resolve_vram_sync(gl_renderer *renderer)
    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
 }
 
+/* The tracker is to follow VRAM. One that did not until now has missed
+ * what is there: palettes sent once would read as blank, and what is
+ * dumped with them be blank as well. It starts from VRAM as it is, read
+ * back this once. */
+static void gl_track_textures(gl_renderer *renderer)
+{
+   if (!renderer->tracker)
+      return;
+   if (renderer->texture_tracking_wanted && !renderer->texture_tracking_enabled)
+   {
+      TTRect    full = { 0, 0, (unsigned)VRAM_WIDTH_PIXELS, (unsigned)VRAM_HEIGHT };
+      uint16_t *vram = (uint16_t *)malloc(
+            VRAM_WIDTH_PIXELS * VRAM_HEIGHT * sizeof(*vram));
+      if (vram && rhi_gl_read_vram(0, 0, VRAM_WIDTH_PIXELS, VRAM_HEIGHT, vram))
+         texture_tracker_upload(renderer->tracker, full, vram, 0);
+      free(vram);
+      renderer->texture_tracking_enabled = true;
+   }
+   renderer->texture_tracking_followed = renderer->texture_tracking_enabled;
+}
+
 void rhi_gl_finalize_frame(const void *fb, unsigned width,
                            unsigned height, unsigned pitch)
 {
@@ -8697,6 +8741,7 @@ void rhi_gl_finalize_frame(const void *fb, unsigned width,
     * responses, rebuild dirty fused pages, run the LRU budgets and the
     * debug hotkeys. Runs after the final flush so every handle handed
     * out this frame has been consumed. */
+   gl_track_textures(renderer);
    if (renderer->tracker)
    {
       /* What was decoded since goes to the GPU and to the uploads it is

@@ -2566,6 +2566,13 @@ static void RestorableRectSaveStateVec_free_storage(struct RestorableRectSaveSta
        * VRAM mutation hook. Page hashing/dumping reads page bytes from here
        * because the draw path carries no CPU VRAM pointer (PAGE_ALIGN.md sec 3). */
       uint16_t *vram_mirror;
+      /* A number for what each row of it has, another whenever it is
+       * written: rows with one number are the same (TextureTrackerVram) */
+      uint64_t mirror_rows[FB_HEIGHT];
+      uint64_t mirror_writes;
+      /* Counts reloads of the replacements: the HD images bound to an
+       * upload before one are not its own after it */
+      uint32_t hd_reloads;
 
       /* Scratch CLUT buffer for palette reads that fall back to the VRAM mirror
        * (see texture_tracker_get_palette). One 8bpp CLUT = 256 entries. Filled
@@ -5783,11 +5790,19 @@ static bool is_power_of_two(int n) {
       }
    }
 
+   static void texture_tracker_mirror_written(struct TextureTracker *self, unsigned y, unsigned height) {
+      unsigned j;
+      uint64_t write = ++self->mirror_writes;
+      for (j = 0; j < height && j < FB_HEIGHT; j++)
+         self->mirror_rows[(y + j) & (FB_HEIGHT - 1)] = write;
+   }
+
    /* --- VRAM mirror helpers. All x/y wrap to match the live VRAM access pattern. --- */
    static void texture_tracker_mirror_store(struct TextureTracker *self, TTRect rect, const uint16_t *src, uint32_t stride) {
       unsigned first = RHI_SRC_FIRST(stride, rect.x, rect.width);
       unsigned j;
       texture_tracker_invalidate_page_hashes(self, rect);
+      texture_tracker_mirror_written(self, rect.y, rect.height);
       for (j = 0; j < rect.height; j++) {
          uint16_t *row = self->vram_mirror
                + (size_t)((rect.y + j) & (FB_HEIGHT - 1)) * FB_WIDTH;
@@ -5811,6 +5826,7 @@ static bool is_power_of_two(int n) {
       uint16_t *tmp;
       unsigned j, i;
       texture_tracker_invalidate_page_hashes(self, dst);
+      texture_tracker_mirror_written(self, dst.y, dst.height);
       /* copy src to a temp first so overlapping src/dst can't read overwritten cells */
       tmp = (uint16_t*)malloc((size_t)src.width * src.height * sizeof(uint16_t));
       for (j = 0; j < src.height; j++) {
@@ -5832,6 +5848,7 @@ static bool is_power_of_two(int n) {
    static void texture_tracker_mirror_fill(struct TextureTracker *self, TTRect rect, uint16_t value) {
       unsigned j, i;
       texture_tracker_invalidate_page_hashes(self, rect);
+      texture_tracker_mirror_written(self, rect.y, rect.height);
       for (j = rect.y; j < rect.y + rect.height; j++) {
          unsigned my = j & (FB_HEIGHT - 1);
          for (i = rect.x; i < rect.x + rect.width; i++)
@@ -6164,6 +6181,7 @@ static bool is_power_of_two(int n) {
    void texture_tracker_flush_hd_state(struct TextureTracker *self) {
       int i;
       TTRect _mdr;
+      self->hd_reloads++;
       texture_tracker_clear_all_upload_bindings(self);
       HdGpuCache_clear(&self->hd_gpu_cache);
       HdImageCache_clear(&self->hd_cache);
@@ -6565,6 +6583,7 @@ static bool is_power_of_two(int n) {
       parse_page_min_dump_config(cfg, &self->page_min_dump_w, &self->page_min_dump_h);
 
       /* Drop all cached / loaded HD state so edited files on disk take effect. */
+      self->hd_reloads++;
       HdGpuCache_clear(&self->hd_gpu_cache);
       HdImageCache_clear(&self->hd_cache);
       hd_key_set_clear(&self->requested);
@@ -7308,6 +7327,10 @@ static int64_t page_bytes(FusionRects *fusion)
          FusedPage *page = fused_page_vec_at(&self->pages, _i);
          if (!page->dead && page->dirty) {
             rebuild_page(page, tracker, tt);
+            /* No draw holds the page here, so this is not the frame's one
+             * rebuild: a texture sent since may get its replacement only
+             * from the draw that wants it, and the page then has it. */
+            page->rebuilt_frame = (uint64_t)-1;
             changed = true;
          }
       }
@@ -7523,6 +7546,189 @@ static int64_t page_bytes(FusionRects *fusion)
             texture_upload_release(uploads.items[i].val);
       }
       UploadPtrVec_free_storage(&uploads);
+   }
+
+   struct TextureTrackerVram {
+      OwnedRectVec rects;      /* those alive, in their order */
+      RestorableRectVec restorable;
+      uint16_t *mirror;
+      uint64_t mirror_rows[FB_HEIGHT];
+      uint32_t hd_reloads;
+   };
+
+   void texture_tracker_vram_free(TextureTrackerVram *vram)
+   {
+      if (!vram)
+         return;
+      ownedrects_destroy(&vram->rects);
+      rrvec_clear(&vram->restorable);
+      free(vram->restorable.items);
+      free(vram->mirror);
+      free(vram);
+   }
+
+   static void restorables_assign(struct RestorableRectVec *dst,
+         const struct RestorableRectVec *src)
+   {
+      int i;
+      for (i = 0; i < src->count && i < dst->count; i++)
+         restorablerect_assign(&dst->items[i], &src->items[i]);
+      while (dst->count > src->count)
+         rrvec_erase_at(dst, dst->count - 1);
+      for (i = dst->count; i < src->count; i++)
+         rrvec_push(dst, &src->items[i]);
+   }
+
+   bool texture_tracker_vram_keep(struct TextureTracker *self,
+         TextureTrackerVram **kept)
+   {
+      int i;
+      unsigned y;
+      TextureTrackerVram *vram = *kept;
+      if (!self->vram_mirror)
+         return false;
+      if (!vram)
+      {
+         /* (rows numbered 0 were never written: they are zero in both) */
+         vram = (TextureTrackerVram *)calloc(1, sizeof(*vram));
+         if (!vram)
+            return false;
+         vram->mirror = (uint16_t *)calloc((size_t)FB_WIDTH * FB_HEIGHT, sizeof(uint16_t));
+         if (!vram->mirror)
+         {
+            free(vram);
+            return false;
+         }
+         *kept = vram;
+      }
+      for (i = 0; i < ownedrects_size(&vram->rects); i++)
+         texture_rect_release(&vram->rects.v.items[i]);
+      vram->rects.v.count = 0;
+      for (i = 0; i < self->tracker.textures.count; i++)
+         if (self->tracker.textures.a[i].alive)
+            ownedrects_push(&vram->rects, self->tracker.textures.a[i].texture_rect);
+      restorables_assign(&vram->restorable, &self->restorable_rects);
+      for (y = 0; y < FB_HEIGHT; y++)
+         if (vram->mirror_rows[y] != self->mirror_rows[y])
+         {
+            memcpy(vram->mirror + (size_t)y * FB_WIDTH, self->vram_mirror + (size_t)y * FB_WIDTH,
+                  FB_WIDTH * sizeof(uint16_t));
+            vram->mirror_rows[y] = self->mirror_rows[y];
+         }
+      vram->hd_reloads = self->hd_reloads;
+      return true;
+   }
+
+   void texture_tracker_vram_restore(struct TextureTracker *self,
+         const TextureTrackerVram *vram)
+   {
+      int i, j;
+      unsigned y;
+      int next     = 0;
+      int count    = vram ? ownedrects_size(&vram->rects) : 0;
+      int before   = self->tracker.textures.count;
+      bool changed = false;
+
+      /* The rects of the snapshot that are there stay, the others there go
+       * and those not there come, and only the pages these are on are made
+       * again. Both lists are mostly in one order: each is looked for from
+       * where the last was found. */
+      static unsigned char *found;
+      static int cap_found;
+      if (count > cap_found)
+      {
+         unsigned char *grown = (unsigned char *)realloc(found, count);
+         if (!grown)
+            count = 0; /* nothing is known, then */
+         else
+         {
+            found     = grown;
+            cap_found = count;
+         }
+      }
+      if (count)
+         memset(found, 0, count);
+      for (i = 0; i < before; i++)
+      {
+         EnduringTextureRect *e = &self->tracker.textures.a[i];
+         if (!e->alive)
+            continue;
+         for (j = 0; j < count; j++)
+         {
+            int at = next + j < count ? next + j : next + j - count;
+            if (!found[at] && texture_rect_eq(&vram->rects.v.items[at], &e->texture_rect))
+            {
+               found[at] = 1;
+               next      = at + 1 < count ? at + 1 : 0;
+               break;
+            }
+         }
+         if (j < count)
+            continue;
+         e->alive = false;
+         changed  = true;
+         fused_pages_mark_dirty(&self->fused_pages, fromSRect(e->texture_rect.vram_rect));
+      }
+      for (i = 0; i < count; i++)
+      {
+         TextureRect *t = &vram->rects.v.items[i];
+         if (found[i])
+            continue;
+         if (vram->hd_reloads != self->hd_reloads)
+            hd_tex_map_clear(&t->upload->textures);
+         enduring_arr_push(&self->tracker.textures, *t, true);
+         changed = true;
+         fused_pages_mark_dirty(&self->fused_pages, fromSRect(t->vram_rect));
+      }
+      if (changed)
+         self->tracker.lookup_grid_dirty = true;
+      /* What was drawn with a page this frame is over: one made since may
+       * be made again by the first draw that wants it */
+      for (i = 0; i < fused_page_vec_size(&self->fused_pages.pages); i++)
+         fused_page_vec_at(&self->fused_pages.pages, i)->rebuilt_frame = (uint64_t)-1;
+
+      if (!vram)
+      {
+         rrvec_clear(&self->restorable_rects);
+         self->cached_palette_hashes_count = 0;
+         handle_lru_cache_clear(&self->handle_cache);
+         return;
+      }
+      restorables_assign(&self->restorable_rects, &vram->restorable);
+      if (vram->hd_reloads != self->hd_reloads)
+         for (i = 0; i < rrvec_size(&self->restorable_rects); i++)
+            for (j = 0; j < ownedrects_size(&self->restorable_rects.items[i].to_restore); j++)
+               hd_tex_map_clear(&self->restorable_rects.items[i].to_restore.v.items[j].upload->textures);
+
+      for (y = 0; y < FB_HEIGHT; y++)
+      {
+         TTRect rows;
+         unsigned end = y;
+         while (end < FB_HEIGHT && vram->mirror_rows[end] != self->mirror_rows[end])
+            end++;
+         if (end == y)
+            continue;
+         memcpy(self->vram_mirror + (size_t)y * FB_WIDTH, vram->mirror + (size_t)y * FB_WIDTH,
+               (size_t)(end - y) * FB_WIDTH * sizeof(uint16_t));
+         memcpy(&self->mirror_rows[y], &vram->mirror_rows[y], (end - y) * sizeof(self->mirror_rows[0]));
+         rows.x      = 0;
+         rows.y      = y;
+         rows.width  = FB_WIDTH;
+         rows.height = end - y;
+         /* (a page hashed this frame is hashed again: the frame is over,
+          * and this is another one's VRAM) */
+         for (i = 0; i < self->cached_page_hashes_count; i++)
+            if (rect_intersects(&self->cached_page_hashes[i].rect, &rows))
+            {
+               self->cached_page_hashes[i].dirty        = true;
+               self->cached_page_hashes[i].hashed_frame = (uint64_t)-1;
+            }
+         texture_tracker_clear_palette_cache(self, rows);
+         changed = true;
+         y       = end;
+      }
+      if (changed)
+         handle_lru_cache_clear(&self->handle_cache);
    }
    /* End of Save State
     * ======================================== */
