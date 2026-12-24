@@ -508,7 +508,7 @@ headers in the tree are built with none of them. The generated word counts
 for the battle, 4.8k for the minigames and 1.5k for the world map (estimate).
 
 Constants that matter in ff_build.c: FB_ACTORS 32, FB_MODELS 16, FB_MAGIC
-"FFB2", FB_GAP 8, FB_PIC_W 368, and the cut limits in 5.5.
+"FFB3", FB_GAP 8, FB_PIC_W 368, and the cut limits in 5.2.
 
 ## 4. The game
 
@@ -613,7 +613,12 @@ nothing. The older designs kept a VRAM stash port for it (15, dropped).
   0x14. Each frame struct has six drawing environments at f + 0x4198 + j *
   0x40; word [2] of an environment carries its scroll (x = 320 - sx, y = 232
   - sy in the upper area, + 232 in the lower area). Scroll words: 0x80071a48/4a
-  (layer 0), 0x80071a4c/4e (layer 1).
+  (the first layers), 0x80071a4c/4e and 0x80071a50/52 (the two that can move
+  by themselves): where the view's right and lower edges are on the layer.
+  BgDraw (0x800a364c) puts a tile that is out of the view there on by the
+  layer's width and height, which is how such a layer goes round: its
+  place is kept in 1/16 px at *0x800716c4 + 0x20 and + 0x24, x and y, its
+  width and height at + 0x18 and + 0x1c.
 - Present: PutDispEnv 0x800444ac, PutDrawEnv 0x800443b0, ClearImage
   0x80043f6c, DrawOTag 0x8004433c, LoadImage 0x80044000 (also MoveImage).
 - Draw routines the builder replays: BgDraw 0x800a364c, ModelsDraw
@@ -630,13 +635,14 @@ nothing. The older designs kept a VRAM stash port for it (15, dropped).
   0x20 bytes per bone (3x3 s16 matrix + translation). Skeleton evaluation
   0x800aee24; the sin/cos table at 0x800df120 (256 entries, 8-bit angles).
 - Rain: 64 drops at 0x800e42d8 (0x18 bytes each), stepped by 0x800ab728,
-  drawn by 0x800ab5e8. Fade: halfword 0x8009ac42, stepped by the routine
-  at 0x800138ec (its state at 0x8009ac40; the name WindowsDraw the notes
-  and `ff_addr.h` give that routine is an old guess). 0x80074f8a, once
-  taken for a second fade, is the second actor's animation frame (actor
-  records from 0x80074ea4, 0x84 each, the frame at +0x62): the builder
-  still cuts on it (taking it out changes 3 in-between pictures at an
-  animation change, not gone into), the Real type no longer does.
+  drawn by 0x800ab5e8.
+- Fade: halfwords from 0x8009ac40, stepped and drawn by 0x800138ec: the
+  kind, the level, the speed, the colour drawn (3), from (3), to (3). Kinds
+  1, 2 and 5 to 10 step the level by the speed (one begun sets it a step
+  before its start). Kinds 0x0b (added) and 0x0c (taken away) go from one
+  colour to the other in as many ticks as the speed says, the level the
+  ticks done. Kind 3 is the way out of a scene, a level every two fields
+  after the field's loop is left.
 - Windows: four records of 0x30 from 0x80083274, a record's state the
   word at +0x2c (0x800832a0 for the first); the words after the fourth
   are not windows.
@@ -1116,31 +1122,47 @@ the present each is for, its low three bits (2.5).
 
 A value that moves more than its limit between two ticks is not lerped
 (it is a cut, a teleport, a scene change): the in-between shows the later
-value.
+value. But a step that goes on as the one before it did, to within
+FF_ON_..., is no cut however long it is (someone who falls, a planet on its
+way round).
 
 | Constant | Value | Meaning |
 |----------|-------|---------|
-| FF_CUT_POS | 64 << 12 | an actor's position |
-| FF_CUT_BONE | 256 | a bone matrix entry |
-| FF_CUT_TURN | 2 * 4096 * 4096 | the 60-degree rule: a turn of more than 60 degrees between ticks is not interpolated |
-| FF_CUT_SCROLL | 32 | the scroll in pixels |
+| FF_CUT_POS, FF_ON_POS | 64 << 12, 16 << 12 | an actor's position |
+| FF_CUT_BONE, FF_ON_BONE | 256, 96 | a bone's place, which is seen from the view: with the actor's own in it (at 1024 someone put elsewhere slid there) |
+| FF_CUT_SCROLL, FF_ON_SCROLL | 32, 16 | a scroll or a layer's offset in pixels |
 | FF_CUT_DROP | 512 | a rain drop |
-| FF_CUT_FADE | 0x40 | a fade step |
+| FF_CUT_FADE | 0x40 | a fade step; the fade's own speed is none within one kind, another kind always is |
+
+Where a bone of a model is turned more than 120 degrees in a tick, all of its
+bones turned more than 60 are the tick's: with some of a body between and some
+not it comes apart. If one has moved more than FF_CUT_POSE (48) too, all of
+the model is the tick's: it is another pose. From 45 degrees on what is
+between its two matrices is put back to its size each way (`fb_right`, as the
+battle's camera): halfway between two turned by 90 it is 0.7 of it across the
+axis. The angle is told from the matrices whatever their size: models are
+drawn at 0.07 to 7 times a matrix of ones, and with a limit for ones a small
+or a large one's bones never moved between ticks.
+
+Where a layer goes round, or the view cuts elsewhere, its pictures between
+go on by the step before (`fb_slide_on`). An offset is 11 bits, signed: its
+step is taken so. All three scroll words go with the offsets, or tiles are
+missing at an edge.
 
 ### 5.3 What is interpolated and what is not
 
 - Interpolated: actor positions and turn, model bones (the matrices, by
   re-evaluating from the lerped angle for the turn or lerping entries), the
-  scroll (layer 0 and layer 1), rain drops, environment offsets, fades
-  (steps of 16 a tick).
+  scroll of all layers, rain drops, environment offsets, fades (the level,
+  or from colour to colour).
 - The 2D background is tiles: a scroll between ticks moves by whole pixels
   (the whole-pixel limit, 14).
 - Field background flip-book animations (water, the hoop's blink) stay at
   the game's rate: a decision, not a defect.
 - A scene with a movie behind the field is left to the game's own pictures
   (VSync(3) scenes).
-- Windows are drawn by WindowsDraw each in-between; text boxes are the
-  game's tick.
+- Message windows are the tick's: the scripts build them (0x800d5a60 opens
+  one in four ticks, a quarter each).
 
 ### 5.4 Results (verified unless noted)
 
@@ -2127,6 +2149,15 @@ blocks of 16 by 16 nearer the picture two before than the one between are
 counted against the game's own (the lane `ff7back`). A pattern that moves
 half its spacing a picture counts too: the motorcycle's road at 60.
 
+The lane `ff7scenes` runs scenes of the field at 120 twice from one state,
+once with every picture between the tick's own, and holds each picture against
+the two ticks it is between: no block of it may be darker or lighter than what
+is round it in both. In it a layer that goes round at 40 px a tick, one turned
+by 80 degrees in a tick, and a fade from colour to colour. The 702 scenes of
+the American disc's table that can be entered were gone through so on
+2026-12-24 (entered where the game's own ways in lead to, let be, then walked
+in with the buttons pressed).
+
 The lane `ff7spells` casts big magic and summons in the first fight, every
 spell in hand, and measures each picture against the ones eight before and
 after: pixels brighter than in both, sharp edges more than either has, and
@@ -2878,6 +2909,7 @@ Interpolated.
 | Item | Status |
 |------|--------|
 | Movie-backed field scenes stay at the game's pictures | by design |
+| Message windows open and close in four steps; a scene's last fade is in steps of two fields | open |
 | Field, world map, G-bike and submarine pictures two fields late, the coaster's one (the game's own pipeline) | gone: early pictures (5.5), the chocobo race, the snowboard and Fort Condor (a field there) and the battle (three fields or four of its five) too |
 | Field background flip-book animation stays at the game's rate | decision |
 | Whole-pixel limit of 2D tiles (scroll stepped mid-tick, clouds) | limit |

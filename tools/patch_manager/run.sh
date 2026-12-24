@@ -211,6 +211,7 @@ if [ -n "${FF7_USA_CUE:-}" ] && [ -n "${FF7_BIOS:-}" ]; then
    (cd "$FF7_WORK" && ${RUN:-} "$HOST" ff7early "$CORE" "$FF7_USA_CUE") || fail=1
    (cd "$FF7_WORK" && ${RUN:-} "$HOST" ff7back "$CORE" "$FF7_USA_CUE") || fail=1
    (cd "$FF7_WORK" && ${RUN:-} "$HOST" ff7redraw "$CORE" "$FF7_USA_CUE") || fail=1
+   (cd "$FF7_WORK" && ${RUN:-} "$HOST" ff7scenes "$CORE" "$FF7_USA_CUE") || fail=1
    (cd "$FF7_WORK" && ${RUN:-} "$HOST" ff7cast "$CORE" "$FF7_USA_CUE") || fail=1
    (cd "$FF7_WORK" && ${RUN:-} "$HOST" ff7spells "$CORE" "$FF7_USA_CUE") || fail=1
 else
@@ -228,6 +229,7 @@ ff7_real() {
    ln -sf "$3" "$WORK/ff7$1/$4"
    (cd "$WORK/ff7$1" && ${RUN:-} "$HOST" ff7real "$CORE" "$2" "$1") || fail=1
    (cd "$WORK/ff7$1" && ${RUN:-} "$HOST" ff7redraw "$CORE" "$2" "$1") || fail=1
+   (cd "$WORK/ff7$1" && ${RUN:-} "$HOST" ff7scenes "$CORE" "$2" "$1") || fail=1
    (cd "$WORK/ff7$1" && ${RUN:-} "$HOST" ff7cast "$CORE" "$2" "$1") || fail=1
    (cd "$WORK/ff7$1" && ${RUN:-} "$HOST" ff7spells "$CORE" "$2" "$1") || fail=1
 }

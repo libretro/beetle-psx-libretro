@@ -28,7 +28,6 @@
 #define FA_CAMERA        0x80071ca8
 #define FA_ENT_BASE      0x80074d0c
 #define FA_ACTOR         0x80074d18
-#define FA_FADE_B        0x80074df2
 #define FA_BUF_INDEX     0x80075c50
 #define FA_MENU_OT       0x8007de04
 #define FA_DRAWENV       0x8007e110
@@ -39,7 +38,7 @@
 #define FA_ACTORS        0x8009a26c
 #define FA_NO_SCENE      0x8009a27c
 #define FA_MENU_ON       0x8009a290
-#define FA_FADE_A        0x8009a292
+#define FA_FADE          FA_MENU_ON
 #define FA_MODULE        0x8009bbb0
 #define FA_HELD          0x8009bd28
 #define FA_DROPS         0x800d643c
@@ -149,7 +148,6 @@
 #define FA_CAMERA        0x80070df8
 #define FA_ENT_BASE      0x80073e5c
 #define FA_ACTOR         0x80073e68
-#define FA_FADE_B        0x80073f42
 #define FA_BUF_INDEX     0x80074da4
 #define FA_MENU_OT       0x8007cf38
 #define FA_DRAWENV       0x8007d244
@@ -160,7 +158,7 @@
 #define FA_ACTORS        0x800993b4
 #define FA_NO_SCENE      0x800993c4
 #define FA_MENU_ON       0x800993d8
-#define FA_FADE_A        0x800993da
+#define FA_FADE          FA_MENU_ON
 #define FA_MODULE        0x8009acf8
 #define FA_HELD          0x8009ae70
 #define FA_DROPS         0x800e3af8
@@ -286,7 +284,6 @@
 #define FA_ACTOR        FF_PICK(0x80074eb0, 0x80074d94)
 /* the second actor record's +0x56, which the field module reaches as
  * a record of 0x84 bytes from FA_ACTOR */
-#define FA_FADE_B       FF_PICK(0x80074f8a, 0x80074e6e)
 #define FA_BUF_INDEX    FF_PICK(0x80075dec, 0x80075ccc)
 #define FA_MENU_OT      FF_PICK(0x8007e7a0, 0x8007e680)
 #define FA_DRAWENV      FF_PICK(0x8007eaac, 0x8007e98c)
@@ -297,7 +294,7 @@
 #define FA_ACTORS       FF_PICK(0x8009ac1c, 0x8009aae8)
 #define FA_NO_SCENE     FF_PICK(0x8009ac2c, 0x8009aaf8)
 #define FA_MENU_ON      FF_PICK(0x8009ac40, 0x8009ab0c)
-#define FA_FADE_A       FF_PICK(0x8009ac42, 0x8009ab0e)
+#define FA_FADE         FA_MENU_ON
 #define FA_MODULE       FF_PICK(0x8009c560, 0x8009c42c)
 #define FA_HELD         FF_PICK(0x8009c6d8, 0x8009c5a4)
 

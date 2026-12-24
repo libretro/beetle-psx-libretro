@@ -51,7 +51,7 @@ extern u32 ff[];
 #define MOVIE    (*(volatile u16 *)FA_MOVIE)
 #define MENU     (*(volatile u16 *)FA_MENU_ON)
 #define ACTORS   (*(volatile s16 *)FA_ACTORS)
-#define FADE_A   (*(volatile s16 *)FA_FADE_A)
+#define FADE_A   (*(volatile s16 *)(FA_FADE + 2))
 #define WINDOW(i) (*(volatile u16 *)(FA_WINDOW + (u32)(i) * 0x30u))
 /* the field's windows: four records, the state the first word */
 #define RL_WINDOWS 4

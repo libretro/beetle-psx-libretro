@@ -2859,9 +2859,61 @@ static void pic_edge_add(const uint8_t *d, unsigned w, unsigned h, size_t p)
       pic_way_most = way;
 }
 
+/* The pictures of a run as blocks of 16 by 16, each the sum of its light, to
+ * be held against another run's: two of them, PIC_RUN presents long */
+#define PIC_RUN    400u
+#define PIC_RUN_W  20u
+#define PIC_RUN_H  13u
+static int pic_run_on;            /* 1 or 2: the run being kept */
+static unsigned pic_run_n;
+static uint32_t pic_run[2][PIC_RUN][PIC_RUN_H][PIC_RUN_W];
+
+static void pic_run_add(const uint8_t *d, unsigned w, unsigned h, size_t p)
+{
+   unsigned x, y, k;
+   if (pic_run_n >= PIC_RUN)
+      return;
+   memset(pic_run[pic_run_on - 1][pic_run_n], 0, sizeof(pic_run[0][0]));
+   for (y = 8; y < h && y < 8 + PIC_RUN_H * 16; y++)
+      for (x = 16; x < w && x < 16 + PIC_RUN_W * 16; x++)
+         for (k = 0; k < 3; k++)
+            pic_run[pic_run_on - 1][pic_run_n][(y - 8) / 16][(x - 16) / 16]
+               += d[y * p + x * 4 + k];
+   pic_run_n++;
+}
+
+/* How far, a pixel's colour of 765, the second run's picture i has a block
+ * outside of what is round it in the first run's pictures i and before */
+static unsigned pic_run_out(unsigned i, unsigned before)
+{
+   unsigned most = 0, x, y, k, u, v;
+   for (y = 0; y < PIC_RUN_H; y++)
+      for (x = 0; x < PIC_RUN_W; x++)
+      {
+         uint32_t lo = ~0u, hi = 0, at = pic_run[1][i][y][x];
+         for (k = 0; k < 2; k++)
+            for (v = y ? y - 1 : 0; v <= y + 1 && v < PIC_RUN_H; v++)
+               for (u = x ? x - 1 : 0; u <= x + 1 && u < PIC_RUN_W; u++)
+               {
+                  uint32_t a = pic_run[0][k ? before : i][v][u];
+                  if (a < lo)
+                     lo = a;
+                  if (a > hi)
+                     hi = a;
+               }
+         if (at < lo && (lo - at) / 256 > most)
+            most = (lo - at) / 256;
+         if (at > hi && (at - hi) / 256 > most)
+            most = (at - hi) / 256;
+      }
+   return most;
+}
+
 static void RETRO_CALLCONV host_video(const void *d, unsigned w, unsigned h,
       size_t p)
 {
+   if (pic_run_on && d && w && h)
+      pic_run_add((const uint8_t *)d, w, h, p);
    if (pic_glare_on && d && w && h)
       pic_glare_add((const uint8_t *)d, w, h, p);
    if (pic_edge_on && d && w && h)
@@ -7776,7 +7828,7 @@ static int ff7_redraw_mode(const char *core_path, const char *cue,
       {"submarine",  10, 4, 0x4D475332u, 24, FF7_UP},
       {"coaster",    11, 5, 0x4D474A32u, 26, FF7_UP},
       {"world map",  3,  6, 0x4D574D33u, 26, 5},
-      {"field",      1,  7, 0x46464232u, 5,  FF7_UP}
+      {"field",      1,  7, 0x46464233u, 5,  FF7_UP}
    };
    core_handle_t h = CORE_OPEN(core_path);
    struct core c;
@@ -8240,6 +8292,231 @@ static unsigned ff7_swing(struct core *c, uint8_t *ram, const uint8_t *field,
       printf("  fight %u's views swing round: %u pictures in 2400 presents\n",
             fight, pic_back_new);
    return pic_back_new;
+}
+
+/* Final Fantasy VII's scenes, ff7scenes <core> <cue> [release] as ff7real:
+ * each asked for by the field's request and run at 120 twice from one state,
+ * with every picture between the tick's own and as it is. As it is nearly
+ * every present has a new picture where something of the scene moves all the
+ * time, and no picture shows, anywhere, what is in neither of the ticks it
+ * is between. And a fade from one colour to another, begun as a script does,
+ * goes on between the ticks */
+struct ff7_scene_at
+{
+   uint32_t map, x, y, triangle;
+   unsigned moving;     /* new pictures in PIC_RUN presents, at least */
+   int turned;          /* and one is turned there */
+   const char *what;
+};
+
+static void ff7_scene_fade(struct core *c, uint8_t *ram, const void *state,
+      size_t size)
+{
+   const uint32_t at = ff7_at->request + 0x4Cu;
+   unsigned i, x, y, n = 0;
+   uint32_t was = 0;
+   if (!c->unserialize(state, size))
+      return;
+   opt_value   = "120";
+   opt_updated = true;
+   ff7_run(c, 60);
+   /* its kind and level, its ticks; from black, to white; taken away */
+   wr32(ram, at + 4u, (rd32(ram, at + 4u) & 0xFFFF0000u) | 10u);
+   wr32(ram, at + 12u, 0u);
+   wr32(ram, at + 16u, 0x00F00000u);
+   wr32(ram, at + 20u, 0x00F000F0u);
+   wr32(ram, at, 0x0000000Cu);
+   pic_run_on = 1;
+   pic_run_n  = 0;
+   ff7_run(c, 48);
+   pic_run_on = 0;
+   for (i = 0; i < pic_run_n; i++)
+   {
+      uint32_t all = 0;
+      for (y = 0; y < PIC_RUN_H; y++)
+         for (x = 0; x < PIC_RUN_W; x++)
+            all += pic_run[0][i][y][x] / 256;
+      if (i && all + PIC_RUN_W * PIC_RUN_H < was)
+         n++;
+      was = all;
+   }
+   if (getenv("PM_VERBOSE"))
+      printf("  a fade to a colour, 10 ticks: %u steps\n", n);
+   check(n >= 18, "a fade to a colour goes on between the ticks");
+}
+
+/* The one who stands there turned most of a right angle in one tick, as a
+ * script turns one or a leg goes in a run, four times: how much of what the
+ * pictures change by they do in the most of each time's presents */
+static void ff7_scene_turn(struct core *c, uint8_t *ram, const void *state,
+      size_t size)
+{
+   const uint32_t facing = ff7_at->actor + 0x2Cu;
+   unsigned i, k, most = 0, all = 0;
+   if (!c->unserialize(state, size))
+      return;
+   opt_value   = "120";
+   opt_updated = true;
+   ff7_run(c, 60);
+   pic_edge_on = 1;
+   ff7_run(c, 1);
+   pic_edge_n  = 0;
+   for (k = 0; k < 4; k++)
+   {
+      unsigned top = 0;
+      ram[facing]       = (uint8_t)(ram[facing] + 57u);
+      ram[facing - 2u]  = ram[facing];
+      ff7_run(c, 16);
+      for (i = k * 16; i < k * 16 + 16; i++)
+      {
+         all += pic_ways[i];
+         if (pic_ways[i] > top)
+            top = pic_ways[i];
+      }
+      most += top;
+   }
+   pic_edge_on = 0;
+   if (getenv("PM_VERBOSE"))
+      printf("  turned in a tick: %u of %u in one present\n", most, all);
+   check(all > 40 && most * 5 < all * 2, "one who is turned turns between");
+}
+
+static int ff7_scenes_mode(const char *core_path, const char *cue,
+      const char *release)
+{
+   static const struct ff7_scene_at scenes[] = {
+      {710, 453, 2861, 120, 390, 0,
+         "a background faster than a cut is smooth"},
+      {705, 0xFF2D, 1416, 42, 390, 0,
+         "a background that goes round has no gap where it begins again"},
+      {117, 1237, 345, 78, 0, 1,
+         "nothing between is in neither tick"}
+   };
+   core_handle_t h = CORE_OPEN(core_path);
+   struct core c;
+   uint8_t *ram, *field, *at;
+   size_t size;
+   uint32_t m, q;
+   unsigned g, i, k, n, out, most;
+
+   for (i = 0; i < sizeof(ff7_releases) / sizeof(ff7_releases[0]); i++)
+      if (!strcmp(ff7_releases[i].name, release))
+         ff7_at = &ff7_releases[i];
+   if (!h || !core_syms(h, &c))
+   {
+      printf("FAIL: cannot open %s\n", core_path);
+      return 1;
+   }
+   extra_key   = OPT_CPU_DYNAREC;
+   extra_value = "execute";
+   opt_key     = OPT_FF7_FPS;
+   opt_value   = NULL;
+   if (!load(&c, cue))
+      return 1;
+   ram = (uint8_t *)c.get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   if (!ram)
+   {
+      printf("FAIL: no RAM\n");
+      unload(&c);
+      return 1;
+   }
+   m = ff7_at->module;
+   q = ff7_at->request;
+   ff7_to_field(&c, ram);
+   size  = c.serialize_size();
+   field = (uint8_t *)malloc(size ? size : 1);
+   at    = (uint8_t *)malloc(size ? size : 1);
+   check(field && at && c.serialize(field, size), "a state in the field");
+   for (g = 0; field && at && g < sizeof(scenes) / sizeof(scenes[0]); g++)
+   {
+      const struct ff7_scene_at *s = &scenes[g];
+      host_pad    = 0;
+      opt_value   = NULL;
+      opt_updated = true;
+      if (!c.unserialize(field, size))
+         break;
+      for (i = 0; i < 60 && (rd32(ram, ff7_at->map) & 0xFFFFu) != s->map; i++)
+      {
+         if (rd32(ram, m) == 1)
+         {
+            wr32(ram, q, (s->map << 16) | 0x0100u);
+            wr32(ram, q + 4u, (s->y << 16) | s->x);
+            wr32(ram, q + 0x20u, (rd32(ram, q + 0x20u) & 0xFFFFu)
+                  | (s->triangle << 16));
+         }
+         ff7_run(&c, 60);
+      }
+      ff7_run(&c, 300);
+      opt_value   = "120";
+      opt_updated = true;
+      ff7_run(&c, 240);
+      if ((rd32(ram, ff7_at->map) & 0xFFFFu) != s->map
+            || !c.serialize(at, size))
+      {
+         check(0, "the field's request starts each scene");
+         continue;
+      }
+      if (!g)
+         ff7_scene_fade(&c, ram, at, size);
+      if (s->turned)
+         ff7_scene_turn(&c, ram, at, size);
+      n = out = most = 0;
+      for (k = 2; k--; )
+      {
+         size_t b;
+         if (!c.unserialize(at, size))
+            break;
+         if (k)
+         {
+            if (!ff7_put_fraction(at, size, 0x46464233u, 5)
+                  || !c.unserialize(at, size))
+               break;
+         }
+         else
+         {
+            /* and as it was */
+            for (b = 0; b + 24 <= size; b++)
+               if (rd32le(at + b) == 0x46464233u)
+               {
+                  memset(at + b + 20, 0, 4);
+                  break;
+               }
+            if (!c.unserialize(at, size))
+               break;
+         }
+         ff7_run(&c, 16);
+         pic_run_on = k ? 1 : 2;
+         pic_run_n  = 0;
+         for (i = 0; i < PIC_RUN; i++)
+         {
+            uint32_t was = pic_hash;
+            ff7_run(&c, 1);
+            n += !k && i && pic_hash != was;
+         }
+         pic_run_on = 0;
+      }
+      check(k == ~0u, "the builder's state is in the savestate");
+      for (i = 8; i < PIC_RUN; i++)
+      {
+         k    = pic_run_out(i, i - 4);
+         out += k > 48;
+         if (k > most)
+            most = k;
+      }
+      if (getenv("PM_VERBOSE"))
+         printf("  scene %u: %u new pictures in %u presents; %u with what is"
+               " in neither tick, by %u at most\n", (unsigned)s->map, n,
+               PIC_RUN, out, most);
+      check(n >= s->moving && !out, s->what);
+   }
+   host_pad = 0;
+   free(field);
+   free(at);
+   unload(&c);
+   extra_key = extra_value = NULL;
+   opt_key   = NULL;
+   opt_value = NULL;
+   return failures != 0;
 }
 
 /* Final Fantasy VII's first fight, ff7cast <core> <cue> [release] as
@@ -10171,6 +10448,8 @@ int main(int argc, char **argv)
       r = ff7_back_mode(argv[2], argv[3]);
    else if ((argc == 4 || argc == 5) && !strcmp(argv[1], "ff7redraw"))
       r = ff7_redraw_mode(argv[2], argv[3], argc == 5 ? argv[4] : "us");
+   else if ((argc == 4 || argc == 5) && !strcmp(argv[1], "ff7scenes"))
+      r = ff7_scenes_mode(argv[2], argv[3], argc == 5 ? argv[4] : "us");
    else if ((argc == 4 || argc == 5) && !strcmp(argv[1], "ff7cast"))
       r = ff7_cast_mode(argv[2], argv[3], argc == 5 ? argv[4] : "us");
    else if ((argc == 4 || argc == 5) && !strcmp(argv[1], "ff7spells"))
@@ -10195,6 +10474,7 @@ int main(int argc, char **argv)
             " [us|pal|int|jp]"
             " | ff7early <core> <cue> | ff7back <core> <cue>"
             " | ff7redraw <core> <cue> [us|pal|int|jp]"
+            " | ff7scenes <core> <cue> [us|pal|int|jp]"
             " | ff7cast <core> <cue> [us|pal|int|jp]"
             " | ff7spells <core> <cue> [us|pal|int|jp]"
             " | picture-files <blank:what:lead:picture>...\n");

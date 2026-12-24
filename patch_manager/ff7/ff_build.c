@@ -103,6 +103,8 @@ void rl_drawn(void);
 #define FIELD3_ARG   (*(volatile u32 *)FA_FIELD3_ARG)
 #define ACTORS       (*(volatile short *)FA_ACTORS)
 #define ACTOR(i)     ((volatile s32 *)(FA_ACTOR + (u32)(i) * 0x84u))
+/* where the view is on each layer: its tiles are put round by it */
+#define FF_LAYERS    3
 #define SCROLL(l)    (*(volatile u32 *)(FA_SCROLL + (u32)(l) * 4u))
 #define FF_ENVS      6
 #define FF_ENV(f, j) ((volatile u32 *)((f) + FO(0x4198u) + (u32)(j) * 0x40u))
@@ -110,16 +112,20 @@ void rl_drawn(void);
 #define FF_DROPS     64
 #define FF_DROP(i)   ((volatile short *)(FA_DROPS + (u32)(i) * 0x18u))
 
+/* A step longer than these in a tick is a cut, unless it goes on as the one
+ * before it did, to within FF_ON_... of it */
 #define FF_CUT_POS    (64 << 12)   /* an actor's place */
-#define FF_CUT_BONE   256          /* a bone's translation */
-#define FF_CUT_TURN   (2 * 4096 * 4096) /* a bone's rotation: trace(A'B) of
-                                         * 1 + 2 cos 60 degrees */
+#define FF_ON_POS     (16 << 12)
+#define FF_CUT_BONE   256          /* a bone's, seen from the view */
+#define FF_ON_BONE    96
+#define FF_CUT_POSE   48           /* and where one is turned right round */
 #define FF_CUT_SCROLL 32           /* the background's scroll */
+#define FF_ON_SCROLL  16
 #define FF_CUT_DROP   512          /* a raindrop's end */
 #define FB_ACTORS     32
 #define FB_MODELS     16
 #define FB_POOL       (0x2a00 / 4) /* words of bone matrices a set */
-#define FB_MAGIC      0x46464232u  /* "FFB2" */
+#define FB_MAGIC      0x46464233u  /* "FFB3" */
 #define FB_GAP        8            /* fields between two logic ends that
                                     * are still neighbouring ticks */
 
@@ -130,24 +136,42 @@ struct fb_model
    u32 model;     /* the model, 0 for a free slot */
    u32 words;     /* its matrices' words */
    u32 at;        /* where in the set's pool */
+   s32 step[3];   /* its first bone's, from the tick before */
 };
 
 /* A tick's state, as its drawing uses it */
-/* The field's screen fade, stepped once a tick (16 a tick in and out):
- * two halfwords the drawing reads */
-#define FB_FADES 2
-static volatile short *const fb_fade_at[FB_FADES] = {
-   (volatile short *)FA_FADE_A, (volatile short *)FA_FADE_B
+/* The screen's fade, halfwords from its kind on. Its drawing steps it. Most
+ * kinds step the level by the speed; two go from one colour to another in
+ * so many ticks, the level the ticks done, and leave the colour they drew */
+#define FADE(k)       (((volatile short *)FA_FADE)[k])
+#define FADE_KIND     0
+#define FADE_LEVEL    1
+#define FADE_SPEED    2   /* or the ticks */
+#define FADE_NOW      3   /* the colour drawn, three */
+#define FADE_FROM     6
+#define FADE_TO       9
+#define FADE_TINTS(k) ((k) == 0xb || (k) == 0xc)
+#define FF_CUT_FADE   0x40
+
+/* How something of the background moves, x and y: the step into the tick,
+ * and the one its pictures between are drawn with */
+struct fb_slide
+{
+   s32 raw[2];
+   s32 on[2];
 };
-#define FF_CUT_FADE 0x40
 
 struct fb_set
 {
    u32 actors;
    s32 pos[FB_ACTORS][3];
-   u32 scroll[2];
-   s32 fade[FB_FADES];        /* the screen's fade (FB_FADE) */
+   s32 step[FB_ACTORS][3];    /* each one's from the tick before */
+   u32 scroll[FF_LAYERS];
+   s32 fade[6];               /* the screen's fade up to its colour, which
+                               * is the one the tick drew */
    u32 envoff[FF_ENVS];       /* as for the upper area */
+   struct fb_slide slide[FF_LAYERS + FF_ENVS]; /* the scrolls', then the
+                                                * offsets' */
    u32 rain[FF_DROPS][4];
    struct fb_model model[FB_MODELS];
    u32 pool_used;
@@ -419,14 +443,45 @@ static u32 fb_off_y(u32 e, s32 dy)
    return (e & ~(0x7ffu << 11)) | ((((e >> 11) + (u32)dy) & 0x7ff) << 11);
 }
 
-static u32 fb_off_lerp(u32 a, u32 b, u32 f)
+/* The step d of x and y into a tick, after the slide z into the one before
+ * (0 for none): what its pictures between are drawn with. A layer that goes
+ * round starts again at its other end, in the middle of its move: there, as
+ * where the view cuts to another place, they go on as they went */
+static void fb_slide_on(struct fb_slide *s, const struct fb_slide *z,
+      s32 x, s32 y)
 {
-   s32 ax = (s32)(a & 0x7ff), bx = (s32)(b & 0x7ff);
-   s32 ay = (s32)((a >> 11) & 0x7ff), by = (s32)((b >> 11) & 0x7ff);
-   if (fb_abs(bx - ax) > FF_CUT_SCROLL || fb_abs(by - ay) > FF_CUT_SCROLL)
-      return b;
-   return (b & ~0x3fffffu) | ((u32)fb_lerp_round(ay, by, f) & 0x7ff) << 11
-      | ((u32)fb_lerp_round(ax, bx, f) & 0x7ff);
+   u32 j, cut = 0;
+   s->raw[0] = s->on[0] = x;
+   s->raw[1] = s->on[1] = y;
+   for (j = 0; j < 2; j++)
+      if (fb_abs(s->raw[j]) > FF_CUT_SCROLL
+            && !(z && (fb_abs(s->raw[j] - z->raw[j]) <= FF_ON_SCROLL
+                  || fb_abs(s->raw[j] - z->on[j]) <= FF_ON_SCROLL)))
+         cut = 1;
+   for (j = 0; cut && j < 2; j++)
+      s->on[j] = z ? z->on[j] : 0;
+}
+
+/* What is left of a step frac of the way through its tick. A half goes the
+ * same way whichever sign it has: an offset is a scroll the other way, and a
+ * pixel between them is one with nothing at an edge */
+static s32 fb_left(s32 step, u32 frac)
+{
+   return step < 0 ? -fb_lerp_round(-step, 0, frac)
+      : fb_lerp_round(step, 0, frac);
+}
+
+/* (a drawing offset is 11 bits each way, signed) */
+static s32 fb_off_step(u32 a, u32 b)
+{
+   return (s32)((b - a) << 21) >> 21;
+}
+
+static u32 fb_off_between(u32 b, const struct fb_slide *s, u32 frac)
+{
+   u32 x = b - (u32)fb_left(s->on[0], frac);
+   u32 y = (b >> 11) - (u32)fb_left(s->on[1], frac);
+   return (b & ~0x3fffffu) | (y & 0x7ff) << 11 | (x & 0x7ff);
 }
 
 static void fb_zero(u32 *p, u32 words)
@@ -479,43 +534,110 @@ static void fb_hooks(int on)
    ff_entry_load[1]  = loads ? 0x00001021u : 0u;             /* move $v0, $zero */
 }
 
+static const s32 fb_none[3] = {0, 0, 0};
+
+static int fb_far(const s32 *a, const s32 *b, s32 limit)
+{
+   return fb_abs(a[0] - b[0]) > limit || fb_abs(a[1] - b[1]) > limit
+      || fb_abs(a[2] - b[2]) > limit;
+}
+
 /* ---- ModelDraw's sites while a drawing here runs (ff_fps.S, ff_model):
  * the model's bones kept, or put between the two ticks', before the
  * game's ModelDraw runs on them from the game's own stack */
-static void fb_bones_between(u32 *bones, const s32 *a, const s32 *b,
-      u32 words, u32 frac)
+/* The bone m, put between two turned far from each other, back to the size
+ * each way it has at both (their squares, those of b): what is put between
+ * is too small across the axis it turns about. M (3 - S^-1 M'M) / 2, which
+ * comes to the matrix of that size nearest to M */
+static void fb_right(s32 *m, const s32 *b)
 {
-   u32 i, j;
-   for (i = 0; i < words; i += 8)
-      if (fb_abs(b[i + 5] - a[i + 5]) > FF_CUT_BONE
-            || fb_abs(b[i + 6] - a[i + 6]) > FF_CUT_BONE
-            || fb_abs(b[i + 7] - a[i + 7]) > FF_CUT_BONE)
-         a = b;
+   s32 n[9], q[9], size[3];
+   u32 i, j, k;
+   for (j = 0; j < 3; j++)
+      size[j] = b[j] * b[j] + b[j + 3] * b[j + 3] + b[j + 6] * b[j + 6];
+   for (k = 0; k < 4; k++)
+   {
+      for (i = 0; i < 3; i++)
+      {
+         /* (12 bits of fraction, of any size) */
+         u32 up = size[i] < 1 << 18 ? 12 : size[i] < 1 << 24 ? 6 : 0;
+         s32 d  = size[i] >> (12 - up);
+         if (!d)
+            return;
+         for (j = 0; j < 3; j++)
+            q[i * 3 + j] = (m[i] * m[j] + m[i + 3] * m[j + 3]
+                  + m[i + 6] * m[j + 6]) * (1 << up) / d;
+      }
+      for (i = 0; i < 9; i += 3)
+         for (j = 0; j < 3; j++)
+            n[i + j] = (3 * m[i + j] - ((m[i] * q[j] + m[i + 1] * q[j + 3]
+                        + m[i + 2] * q[j + 6]) >> 12)) >> 1;
+      for (i = 0; i < 9; i++)
+         m[i] = n[i];
+   }
+}
+
+/* How far a bone is turned from a to b, a 3x3 of s16 in the first 18 bytes
+ * of each: three times trace(A'B), which with no turn is the squares of all
+ * the elements of both, kept in size, and with one of n degrees (1 + 2 cos n)
+ * / 3 of that, whatever the size the model is drawn at. (A quarter of it each
+ * way in the sums, for the largest to fit) */
+static s32 fb_turn(const s32 *a, const s32 *b, s32 *ea, s32 *eb, s32 *size)
+{
+   u32 j;
+   s32 dot = 0;
+   *size   = 0;
+   for (j = 0; j < 9; j++)
+   {
+      s32 x, y;
+      ea[j] = x = (short)(j & 1 ? a[j / 2] >> 16 : a[j / 2]);
+      eb[j] = y = (short)(j & 1 ? b[j / 2] >> 16 : b[j / 2]);
+      x >>= 2;
+      y >>= 2;
+      dot   += x * y;
+      *size += x * x + y * y;
+   }
+   return dot * 3;
+}
+
+static void fb_bones_between(u32 *bones, const s32 *a, const s32 *b,
+      u32 words, u32 frac, const s32 *went)
+{
+   s32 ea[9], eb[9], turn, size;
+   u32 i, j, far = 0, away = 0;
    for (i = 0; i < words; i += 8)
    {
-      /* a 3x3 of s16 in the first 18 bytes, the translation in the
-       * last 3 words. A bone turned more than 60 degrees in the tick is
-       * this tick's: halfway between two rotations far apart is a
-       * matrix near nothing, which the model's drawing blows up */
-      s32 dot = 0;
-      for (j = 0; j < 9; j++)
-      {
-         s32 ea = (short)(j & 1 ? a[i + j / 2] >> 16 : a[i + j / 2]);
-         s32 eb = (short)(j & 1 ? b[i + j / 2] >> 16 : b[i + j / 2]);
-         dot += ea * eb;
-      }
-      if (dot < FF_CUT_TURN)
+      s32 d[3];
+      for (j = 0; j < 3; j++)
+         d[j] = b[i + 5 + j] - a[i + 5 + j];
+      if (fb_far(d, fb_none, FF_CUT_BONE) && fb_far(d, went, FF_ON_BONE))
+         a = b;
+      away |= fb_far(d, fb_none, FF_CUT_POSE);
+      far  |= fb_turn(a + i, b + i, ea, eb, &size) < 0;
+   }
+   if (far && away)
+      a = b;   /* another pose, not a move */
+   for (i = 0; i < words; i += 8)
+   {
+      /* Halfway between two rotations far apart is a matrix near nothing,
+       * which the model's drawing blows up. From 45 degrees on what is
+       * between them is put right (fb_right). Where a bone is turned more
+       * than 120, all that are more than 60 are this tick's: with some of a
+       * body turned round between and some not it comes apart */
+      turn = fb_turn(a + i, b + i, ea, eb, &size);
+      if (far && turn < size)
       {
          for (j = 0; j < 8; j++)
             bones[i + j] = (u32)b[i + j];
          continue;
       }
-      for (j = 0; j < 5; j++)
-      {
-         s32 lo = fb_lerp((short)a[i + j], (short)b[i + j], frac);
-         s32 hi = fb_lerp(a[i + j] >> 16, b[i + j] >> 16, frac);
-         bones[i + j] = ((u32)hi << 16) | ((u32)lo & 0xffff);
-      }
+      for (j = 0; j < 9; j++)
+         ea[j] = fb_lerp(ea[j], eb[j], frac);
+      if (frac < 4096 && turn < size - (size >> 4) * 3)
+         fb_right(ea, eb);
+      for (j = 0; j < 4; j++)
+         bones[i + j] = ((u32)ea[j * 2 + 1] << 16) | ((u32)ea[j * 2] & 0xffff);
+      bones[i + 4] = ((u32)b[i + 4] & 0xffff0000u) | ((u32)ea[8] & 0xffff);
       for (j = 5; j < 8; j++)
          bones[i + j] = (u32)fb_lerp(a[i + j], b[i + j], frac);
    }
@@ -553,10 +675,14 @@ void ff_model_bones(u32 model)
             own[i] = bones[i];
          if (words <= FB_HALF)
             fb_bones_between(bones, (const s32 *)&cur->pool[m->at],
-                  (const s32 *)own, words, 2048);
+                  (const s32 *)own, words, 2048, fb_none);
       }
       for (i = 0; i < words; i++)
          cur->pool[m->at + i] = bones[i];
+      p = fb.have_prev ? fb_find(&fb.set[fb.cur ^ 1], model) : 0;
+      for (i = 0; i < 3; i++)
+         m->step[i] = p && p->words == words ? (s32)(bones[5 + i]
+               - fb.set[fb.cur ^ 1].pool[p->at + 5 + i]) : 0;
       return;
    }
    m = fb_find(cur, model);
@@ -565,7 +691,7 @@ void ff_model_bones(u32 model)
    {
       const s32 *a = (const s32 *)&fb.set[fb.cur ^ 1].pool[p->at];
       const s32 *b = (const s32 *)&cur->pool[m->at];
-      fb_bones_between(bones, a, b, words, fb.frac);
+      fb_bones_between(bones, a, b, words, fb.frac, p->step);
    }
 }
 
@@ -687,17 +813,26 @@ static void fb_keep_start(u32 i)
 static void fb_keep(u32 i, u32 half)
 {
    struct fb_set *s = &fb.set[fb.cur];
+   const struct fb_set *z = &fb.set[fb.cur ^ 1]; /* the tick before */
    u32 f = FRAME(i), n = (u32)(s32)ACTORS, a, j;
    if (n > FB_ACTORS)
       n = FB_ACTORS;
    s->actors = n;
    for (a = 0; a < n; a++)
       for (j = 0; j < 3; j++)
-         s->pos[a][j] = ACTOR(a)[j];
-   s->scroll[0] = SCROLL(0);
-   s->scroll[1] = SCROLL(1);
-   for (j = 0; j < FB_FADES; j++)
-      s->fade[j] = *fb_fade_at[j];
+      {
+         s->pos[a][j]  = ACTOR(a)[j];
+         s->step[a][j] = fb.have_prev && a < z->actors
+            ? s->pos[a][j] - z->pos[a][j] : 0;
+      }
+   for (j = 0; j < FF_LAYERS; j++)
+   {
+      u32 v = s->scroll[j] = SCROLL(j), w = fb.have_prev ? z->scroll[j] : v;
+      fb_slide_on(&s->slide[j], fb.have_prev ? &z->slide[j] : 0,
+            (short)(v - w), (short)((v >> 16) - (w >> 16)));
+   }
+   for (j = 0; j < 3; j++)
+      s->fade[j] = FADE(j);
    if (!half)
    {
       s->pool_used = 0;
@@ -709,8 +844,48 @@ static void fb_keep(u32 i, u32 half)
    fb_draw(f);
    fb_hooks(0);
    fb.mode = 0;
+   for (j = FADE_NOW; j < FADE_NOW + 3; j++)
+      s->fade[j] = FADE(j);
    for (j = 0; j < FF_ENVS; j++)
-      s->envoff[j] = fb_off_y(FF_ENV(f, j)[2], -(s32)i * FF_AREA_DY);
+   {
+      u32 v = s->envoff[j] = fb_off_y(FF_ENV(f, j)[2], -(s32)i * FF_AREA_DY);
+      u32 w = fb.have_prev ? z->envoff[j] : v;
+      fb_slide_on(&s->slide[FF_LAYERS + j],
+            fb.have_prev ? &z->slide[FF_LAYERS + j] : 0,
+            fb_off_step(w, v), fb_off_step(w >> 11, v >> 11));
+   }
+}
+
+/* The fade frac of the way from one tick's to the next one's. A colour that
+ * goes to another is drawn as the game draws it, from the one tick's to the
+ * other's: its level counts ticks, and has nothing between them */
+static void fb_fade_put(const s32 *a, const s32 *b, u32 frac)
+{
+   const s32 kind = b[FADE_KIND];
+   s32 on;
+   u32 j;
+   if (a[FADE_KIND] && a[FADE_KIND] != kind)
+      return;   /* begun anew */
+   if (!FADE_TINTS(kind))
+   {
+      on = fb_abs(b[FADE_LEVEL] - a[FADE_LEVEL]);
+      if (on <= FF_CUT_FADE || (on == b[FADE_SPEED] && a[FADE_KIND]))
+         FADE(FADE_LEVEL) = (short)fb_lerp_round(a[FADE_LEVEL],
+               b[FADE_LEVEL], frac);
+      return;
+   }
+   on = a[FADE_KIND] && b[FADE_LEVEL] == a[FADE_LEVEL] + 1;
+   for (j = 0; j < 3 && !on; j++)
+      if (fb_abs(b[FADE_NOW + j] - (a[FADE_KIND] ? a[FADE_NOW + j] : 0))
+            > FF_CUT_FADE)
+         return;
+   for (j = 0; j < 3; j++)
+   {
+      FADE(FADE_FROM + j) = (short)(a[FADE_KIND] ? a[FADE_NOW + j] : 0);
+      FADE(FADE_TO + j)   = (short)b[FADE_NOW + j];
+   }
+   FADE(FADE_SPEED) = 4096;
+   FADE(FADE_LEVEL) = (short)(frac - 1); /* (stepped before it draws) */
 }
 
 /* A picture frac of the way from the tick before to this one */
@@ -721,24 +896,19 @@ static u32 fb_between(u32 i, u32 frac, u32 k)
    for (a = 0; a < sb->actors; a++)
    {
       const s32 *pa = sa->pos[a], *pb = sb->pos[a];
-      if (a >= sa->actors || fb_abs(pb[0] - pa[0]) > FF_CUT_POS
-            || fb_abs(pb[1] - pa[1]) > FF_CUT_POS
-            || fb_abs(pb[2] - pa[2]) > FF_CUT_POS)
+      if (a >= sa->actors || (fb_far(sb->step[a], fb_none, FF_CUT_POS)
+               && fb_far(sb->step[a], sa->step[a], FF_ON_POS)))
          continue;
       for (j = 0; j < 3; j++)
          ACTOR(a)[j] = fb_lerp(pa[j], pb[j], frac);
    }
-   for (j = 0; j < 2; j++)
+   for (j = 0; j < FF_LAYERS; j++)
    {
-      u32 va = sa->scroll[j], vb = sb->scroll[j];
-      s32 ax = (short)va, ay = (s32)va >> 16, bx = (short)vb, by = (s32)vb >> 16;
-      if (fb_abs(bx - ax) <= FF_CUT_SCROLL && fb_abs(by - ay) <= FF_CUT_SCROLL)
-         SCROLL(j) = ((u32)fb_lerp_round(ay, by, frac) << 16)
-            | ((u32)fb_lerp_round(ax, bx, frac) & 0xffff);
+      u32 v = sb->scroll[j];
+      SCROLL(j) = ((v >> 16) - (u32)fb_left(sb->slide[j].on[1], frac)) << 16
+         | ((v - (u32)fb_left(sb->slide[j].on[0], frac)) & 0xffff);
    }
-   for (j = 0; j < FB_FADES; j++)
-      if (fb_abs(sb->fade[j] - sa->fade[j]) <= FF_CUT_FADE)
-         *fb_fade_at[j] = (short)fb_lerp_round(sa->fade[j], sb->fade[j], frac);
+   fb_fade_put(sa->fade, sb->fade, frac);
    fb.frac = frac;
    fb.mode = 2;
    fb_hooks(1);
@@ -746,8 +916,8 @@ static u32 fb_between(u32 i, u32 frac, u32 k)
    fb_hooks(0);
    fb.mode = 0;
    for (j = 0; j < FF_ENVS; j++)
-      FF_ENV(f, j)[2] = fb_off_y(fb_off_lerp(sa->envoff[j], sb->envoff[j],
-               frac), (s32)i * FF_AREA_DY);
+      FF_ENV(f, j)[2] = fb_off_y(fb_off_between(sb->envoff[j],
+               &sb->slide[FF_LAYERS + j], frac), (s32)i * FF_AREA_DY);
    return fb_present(i, k);
 }
 
