@@ -13,13 +13,13 @@
  * primitive is matched with one of the frame shown before that was drawn
  * under the same state (texture, palette, blending, texture coordinates,
  * flat colour): the one in the same place, else of those with an ordinal
- * near its own among them the nearest to where it came from as what is
- * drawn around it says, else one of the same family (that state less the
+ * near its own the one that went as those it shares corners with did, or
+ * is the nearest to where what is certain around it says it came from, else one of the same family (that state less the
  * texture coordinates and colour: an animated texture, a fade) that
  * nothing else matched. The motion vector pass draws where each of its
  * vertices went, clipped to its drawing area. A primitive without a
- * match, or one that went further than anything moves in a frame, stands
- * still. Lines and fills are not kept: they stand still with what is
+ * match goes with those it shares corners with; without those, or if it
+ * went further than anything moves in a frame, it stands still. Lines and fills are not kept: they stand still with what is
  * under them.
  *
  * Plain C89, no Vulkan: the renderer feeds it and draws its geometry. */

@@ -4,6 +4,7 @@
 #include "rhi_upscaler.h"
 #include "rhi_resolution.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -18,6 +19,24 @@
  * match is looked for, in ordinals: one culled or added earlier in the
  * frame shifts the rest */
 #define UPSCALER_ORDINAL_WINDOW 8
+/* The same where the corners it shares tell which one it is, how far it may
+ * be off them in native pixels, how much a certain one's word on them
+ * counts, and how many polygons on from the certain ones it goes at least */
+#define UPSCALER_CORNER_WINDOW  32
+#define UPSCALER_CORNER_OFF     1.5f
+#define UPSCALER_CORNER_CERTAIN 3
+#define UPSCALER_CORNER_ROUNDS  6
+/* What a primitive may change its shape by whatever its size */
+#define UPSCALER_ALIKE_OFF      6.0f
+/* Parts of the display, in native pixels, and how many of them away one
+ * is still near */
+#define UPSCALER_AREA_SIZE  32.0f
+#define UPSCALER_AREAS_X    22
+#define UPSCALER_AREAS_Y    16
+#define UPSCALER_AREA_REACH 2
+/* How many polygons away from what is matched one without a match is told
+ * where it came from, at the least */
+#define UPSCALER_CORNER_PASSES 4
 /* What a primitive is nearer than the one drawn before it by */
 #define UPSCALER_DEPTH_STEP (1.0f / 65536.0f)
 /* PGXP's view-space z this far is depth 0.5 */
@@ -45,7 +64,13 @@ typedef struct upscaler_prim
    int area_x0, area_y0, area_x1, area_y1;
    float x[4], y[4], w[4];
    psx_upscaler_texture_t texture;
-   /* How far it was from the frame before, over its vertices */
+   /* Where its vertices were the frame before is known, how far that is,
+    * and PGXP's w there (0 without) */
+   bool  known;
+   /* Nothing else has its signature, here and there */
+   bool  certain;
+   float from_x[4], from_y[4], from_w[4];
+   /* The same over its vertices */
    float motion_x, motion_y;
 } upscaler_prim_t;
 
@@ -57,6 +82,15 @@ typedef struct upscaler_table
    uint32_t mask;
    uint32_t count;
 } upscaler_table_t;
+
+/* The ways a corner that polygons share went, says each of them, and how
+ * many say so */
+#define UPSCALER_CORNER_WAYS 4
+typedef struct upscaler_corner
+{
+   float x[UPSCALER_CORNER_WAYS], y[UPSCALER_CORNER_WAYS], w[UPSCALER_CORNER_WAYS];
+   uint32_t count[UPSCALER_CORNER_WAYS];
+} upscaler_corner_t;
 
 typedef struct upscaler_record
 {
@@ -103,13 +137,21 @@ struct psx_upscaler
    /* signature or family -> how many ordinals the last match found under
     * it was away, over UPSCALER_SHIFT_BIAS */
    upscaler_table_t shifts;
-   /* Each primitive's match in the frame before while a frame is
-    * resolved, and which of those are matched, so a family match takes
-    * none a signature match has */
-   const upscaler_prim_t **matches;
-   unsigned cap_matches;
+   /* Which of the frame before are matched while a frame is resolved */
    unsigned char *claimed;
    unsigned cap_claimed;
+
+   /* How what is certain in each part of the display went */
+   struct
+   {
+      float motion[2];
+      bool known;
+   } areas[UPSCALER_AREAS_Y][UPSCALER_AREAS_X];
+   /* A corner's place -> its ways, + 1 */
+   upscaler_table_t corner_table;
+   upscaler_corner_t *corners;
+   unsigned num_corners;
+   unsigned cap_corners;
 
    psx_upscaler_vertex_t *vertices;
    unsigned cap_vertices;
@@ -347,12 +389,13 @@ void psx_upscaler_free(psx_upscaler_t *u)
       upscaler_table_free(&u->frames[i].ordinals);
       upscaler_table_free(&u->frames[i].family_ordinals);
    }
-   free(u->matches);
    free(u->claimed);
    upscaler_table_free(&u->prev_table);
    upscaler_table_free(&u->prev_family);
    upscaler_table_free(&u->prev_exact);
    upscaler_table_free(&u->shifts);
+   upscaler_table_free(&u->corner_table);
+   free(u->corners);
    free(u->vertices);
    free(u->draws);
    free(u);
@@ -558,12 +601,180 @@ void psx_upscaler_primitive(psx_upscaler_t *u,
    }
 }
 
-/* Of the primitives of the frame before drawn under @p's signature (or
- * its family) with an ordinal near its own that are not claimed, the one
- * it is nearest to where that would be had it moved by @motion (if any) or
- * gone on as it went the frame before; NULL when none is near enough. */
-static const upscaler_prim_t *upscaler_match_near(psx_upscaler_t *u,
-      const upscaler_prim_t *p, const float *motion, bool by_family)
+/* The ways the corner at vertex @j of @p went; NULL without memory */
+static upscaler_corner_t *upscaler_corner_at(psx_upscaler_t *u,
+      const upscaler_prim_t *p, unsigned j)
+{
+   uint32_t *slot;
+   /* (to a pixel: PGXP may have it for one polygon at a corner and not for
+    * another) */
+   uint64_t key = (uint64_t)(uint32_t)(int32_t)floor(p->x[j] + 0.5)
+         | ((uint64_t)(uint32_t)(int32_t)floor(p->y[j] + 0.5) << 32);
+   if (!(slot = upscaler_table_get(&u->corner_table, key)))
+      return NULL;
+   if (!*slot)
+   {
+      if (!upscaler_grow((void**)&u->corners, &u->cap_corners,
+               u->num_corners + 1, sizeof(*u->corners)))
+      {
+         /* (nobody said a thing of it: that of any corner will do) */
+         *slot = 1;
+         return NULL;
+      }
+      memset(&u->corners[u->num_corners], 0, sizeof(*u->corners));
+      *slot = ++u->num_corners;
+   }
+   return u->num_corners ? &u->corners[*slot - 1] : NULL;
+}
+
+/* The way of @c that @p says its vertex @j went, UPSCALER_CORNER_WAYS when
+ * it is none of them */
+static unsigned upscaler_corner_way(const upscaler_corner_t *c,
+      const upscaler_prim_t *p, unsigned j)
+{
+   unsigned k;
+   for (k = 0; k < UPSCALER_CORNER_WAYS && c->count[k]; k++)
+   {
+      float dx = c->x[k] - p->from_x[j];
+      float dy = c->y[k] - p->from_y[j];
+      if (dx * dx + dy * dy < 0.5f)
+         return k;
+   }
+   return UPSCALER_CORNER_WAYS;
+}
+
+/* @p says how its corners went, @times over */
+static void upscaler_corner_say(psx_upscaler_t *u, const upscaler_prim_t *p,
+      unsigned times)
+{
+   unsigned j, k;
+   if (p->flags & PSX_UPSCALER_SPRITE)
+      return;
+   for (j = 0; j < p->count; j++)
+   {
+      upscaler_corner_t *c = upscaler_corner_at(u, p, j);
+      if (!c)
+         continue;
+      k = upscaler_corner_way(c, p, j);
+      if (k == UPSCALER_CORNER_WAYS)
+      {
+         for (k = 0; k < UPSCALER_CORNER_WAYS && c->count[k]; k++);
+         if (k == UPSCALER_CORNER_WAYS)
+            continue;
+         c->x[k] = p->from_x[j];
+         c->y[k] = p->from_y[j];
+         c->w[k] = p->from_w[j];
+      }
+      c->count[k] += times;
+   }
+}
+
+/* Has @p be @q of the frame before */
+static void upscaler_take(psx_upscaler_t *u, upscaler_prim_t *p,
+      const upscaler_prim_t *q)
+{
+   unsigned j;
+   u->claimed[q - u->frames[u->prev].prims] = 1;
+   p->known    = true;
+   p->motion_x = p->motion_y = 0.0f;
+   for (j = 0; j < p->count; j++)
+   {
+      p->from_x[j] = p->x[j] - q->x[j];
+      p->from_y[j] = p->y[j] - q->y[j];
+      p->from_w[j] = q->w[j] > 1.0f ? q->w[j] : 0.0f;
+      p->motion_x += p->from_x[j] / (float)p->count;
+      p->motion_y += p->from_y[j] / (float)p->count;
+   }
+}
+
+/* The cell of the display @p is in, of UPSCALER_AREAS_X x _Y */
+static void upscaler_area(const upscaler_prim_t *p, int *x, int *y)
+{
+   unsigned j;
+   float cx = 0.0f, cy = 0.0f;
+   for (j = 0; j < p->count; j++)
+   {
+      cx += p->x[j] / (float)p->count;
+      cy += p->y[j] / (float)p->count;
+   }
+   cx /= UPSCALER_AREA_SIZE;
+   cy /= UPSCALER_AREA_SIZE;
+   *x = cx < 0.0f ? 0 : cx >= UPSCALER_AREAS_X ? UPSCALER_AREAS_X - 1 : (int)cx;
+   *y = cy < 0.0f ? 0 : cy >= UPSCALER_AREAS_Y ? UPSCALER_AREAS_Y - 1 : (int)cy;
+}
+
+/* How what is certain nearest to @p on the display went, if any is near */
+static const float *upscaler_area_motion(const psx_upscaler_t *u,
+      const upscaler_prim_t *p)
+{
+   int x, y, dx, dy, r;
+   upscaler_area(p, &x, &y);
+   for (r = 0; r <= UPSCALER_AREA_REACH; r++)
+      for (dy = -r; dy <= r; dy++)
+         for (dx = -r; dx <= r; dx++)
+         {
+            if (     (dx != -r && dx != r && dy != -r && dy != r)
+                  || x + dx < 0 || x + dx >= UPSCALER_AREAS_X
+                  || y + dy < 0 || y + dy >= UPSCALER_AREAS_Y)
+               continue;
+            if (u->areas[y + dy][x + dx].known)
+               return u->areas[y + dy][x + dx].motion;
+         }
+   return NULL;
+}
+
+/* The way each corner of @p went as most say of it, those that anyone
+ * says a thing of; returns how many */
+static unsigned upscaler_corner_ways(psx_upscaler_t *u,
+      const upscaler_prim_t *p, float *x, float *y, bool *said)
+{
+   unsigned j, k;
+   unsigned num = 0;
+   for (j = 0; j < p->count; j++)
+   {
+      unsigned most = 0;
+      const upscaler_corner_t *c = (p->flags & PSX_UPSCALER_SPRITE)
+         ? NULL : upscaler_corner_at(u, p, j);
+      said[j] = c && c->count[0];
+      if (!said[j])
+         continue;
+      for (k = 1; k < UPSCALER_CORNER_WAYS; k++)
+         if (c->count[k] > c->count[most])
+            most = k;
+      x[j] = c->x[most];
+      y[j] = c->y[most];
+      num++;
+   }
+   return num;
+}
+
+/* Whether @p can be @q a frame later: what goes by the camera grows and
+ * turns, but not by half in a frame, a few pixels aside */
+static bool upscaler_alike(const upscaler_prim_t *p, const upscaler_prim_t *q)
+{
+   unsigned j, k;
+   for (j = 0; j < p->count; j++)
+      for (k = j + 1; k < p->count; k++)
+      {
+         float x  = p->x[k] - p->x[j];
+         float y  = p->y[k] - p->y[j];
+         float dx = x - (q->x[k] - q->x[j]);
+         float dy = y - (q->y[k] - q->y[j]);
+         if (dx * dx + dy * dy > 0.25f * (x * x + y * y) + UPSCALER_ALIKE_OFF * UPSCALER_ALIKE_OFF)
+            return false;
+      }
+   return true;
+}
+
+/* Finds @p among the primitives of the frame before drawn under its
+ * signature (or its family) with an ordinal near its own that are not
+ * claimed, and takes it. Where others say how corners of it went, it is
+ * the one that went so too, and none when none did. Without, and not
+ * @cornered, it is the one @p is nearest to where that would be had it
+ * moved by @motion (if any), as what is certain near it, or gone on as it
+ * went the frame before. */
+static bool upscaler_match_near(psx_upscaler_t *u, upscaler_prim_t *p,
+      const float *motion, bool cornered, bool by_family)
 {
    int k;
    const upscaler_prim_t *best   = NULL;
@@ -576,16 +787,24 @@ static const upscaler_prim_t *upscaler_match_near(psx_upscaler_t *u,
    uint32_t found                = upscaler_table_find(&u->shifts, key);
    uint32_t *shift;
    long middle                   = ordinal;
+   float corner_x[4], corner_y[4];
+   bool said[4];
+   unsigned num_said             = upscaler_corner_ways(u, p, corner_x, corner_y, said);
+   int window                    = num_said ? UPSCALER_CORNER_WINDOW : UPSCALER_ORDINAL_WINDOW;
+   const float *hints[2];
+   if (cornered && !num_said)
+      return false;
+   hints[0] = motion;
+   hints[1] = num_said ? NULL : upscaler_area_motion(u, p);
    if (found)
       middle += (long)found - UPSCALER_SHIFT_BIAS;
 
-   for (k = 0; k <= UPSCALER_ORDINAL_WINDOW * 2; k++)
+   for (k = 0; k <= window * 2; k++)
    {
-      unsigned j;
+      unsigned j, h;
       uint32_t index;
       const upscaler_prim_t *q;
-      float cost       = 0.0f;
-      float cost_going = 0.0f;
+      float cost;
       /* (from the middle out: it wins a tie) */
       long o     = (k & 1) ? middle - (k + 1) / 2 : middle + k / 2;
       if (o < 0)
@@ -602,30 +821,58 @@ static const upscaler_prim_t *upscaler_match_near(psx_upscaler_t *u,
          continue;
       if (q->count != p->count || u->claimed[index - 1])
          continue;
+      cost = 0.0f;
       for (j = 0; j < p->count; j++)
       {
          float dx = p->x[j] - q->x[j];
          float dy = p->y[j] - q->y[j];
          if (dx * dx + dy * dy > far2)
             break;
-         cost_going += (dx - q->motion_x) * (dx - q->motion_x)
-               + (dy - q->motion_y) * (dy - q->motion_y);
-         if (motion)
-            cost += (dx - motion[0]) * (dx - motion[0])
-                  + (dy - motion[1]) * (dy - motion[1]);
+         if (num_said)
+         {
+            float off = 0.0f;
+            if (said[j])
+               off = (dx - corner_x[j]) * (dx - corner_x[j])
+                     + (dy - corner_y[j]) * (dy - corner_y[j]);
+            if (off > UPSCALER_CORNER_OFF * UPSCALER_CORNER_OFF)
+               break;
+            cost += off;
+         }
+         else
+            cost += (dx - q->motion_x) * (dx - q->motion_x)
+                  + (dy - q->motion_y) * (dy - q->motion_y);
       }
-      if (!motion || cost_going < cost)
-         cost = cost_going;
-      if (j == p->count && (!best || cost < best_cost))
+      if (j < p->count || !upscaler_alike(p, q))
+         continue;
+      for (h = 0; h < 2; h++)
+      {
+         float hint = 0.0f;
+         if (!hints[h] || num_said)
+            continue;
+         for (j = 0; j < p->count; j++)
+         {
+            float dx = p->x[j] - q->x[j] - hints[h][0];
+            float dy = p->y[j] - q->y[j] - hints[h][1];
+            hint    += dx * dx + dy * dy;
+         }
+         if (hint < cost)
+            cost = hint;
+      }
+      if (!best || cost < best_cost)
       {
          best      = q;
          best_cost = cost;
       }
+      if (best_cost < 0.01f)
+         break;
    }
-   if (best && (shift = upscaler_table_get(&u->shifts, key)))
+   if (!best)
+      return false;
+   if ((shift = upscaler_table_get(&u->shifts, key)))
       *shift = (uint32_t)((long)(by_family ? best->family_ordinal : best->ordinal)
             - ordinal + UPSCALER_SHIFT_BIAS);
-   return best;
+   upscaler_take(u, p, best);
+   return true;
 }
 
 /* The same primitive drawn in the same place the frame before: it stood
@@ -645,94 +892,217 @@ static const upscaler_prim_t *upscaler_match_exact(const psx_upscaler_t *u,
    return NULL;
 }
 
-/* How far @p is from @q, over its vertices */
-static void upscaler_motion(const upscaler_prim_t *p,
-      const upscaler_prim_t *q, float *motion)
-{
-   unsigned j;
-   motion[0] = motion[1] = 0.0f;
-   for (j = 0; j < p->count; j++)
-   {
-      motion[0] += p->x[j] - q->x[j];
-      motion[1] += p->y[j] - q->y[j];
-   }
-   motion[0] /= (float)p->count;
-   motion[1] /= (float)p->count;
-}
-
-/* Finds each of @f's primitives in the frame before, for u->matches.
+/* Finds each of @f's primitives in the frame before.
  *
  * What stands still is found first, so nothing takes its place, then what
- * was the only one of its signature in both frames. Those are certain. Of
- * the rest, drawn alike and maybe in rows (tiles, grass, untextured
- * polygons), the nearest is another one as soon as they go further than
- * half the way between two: they are looked for where the last certain
- * one drawn before them says that they came from, or their own going. What
- * is left is matched by family among what that left. */
+ * was the only one of its signature in both frames. Those are certain. The
+ * rest is drawn alike and maybe in rows (tiles, walls, untextured
+ * polygons), where the nearest is another one as soon as they go further
+ * than half the way between two. But the polygons of one thing share its
+ * corners, and a corner went one way: from the certain ones on, each that
+ * has a corner with one that is found is the one that went as that did.
+ * What touches nothing found is looked for where the last certain one
+ * drawn before it, or one near it on the display, says that it came from,
+ * or its own going. What is left is matched by family, the same way. */
 static void upscaler_match(psx_upscaler_t *u, upscaler_frame_t *f)
 {
    unsigned i;
    int pass;
    float motion[2];
-   bool known             = false;
-   upscaler_frame_t *prev = &u->frames[u->prev];
+   const upscaler_frame_t *prev = &u->frames[u->prev];
 
    upscaler_table_clear(&u->shifts);
-   for (i = 0; i < f->num_prims; i++)
-   {
-      const upscaler_prim_t *q = upscaler_match_exact(u, &f->prims[i]);
-      u->matches[i]            = q;
-      if (q)
-         u->claimed[q - prev->prims] = 1;
-   }
-   for (pass = 0; pass < 2; pass++)
-   {
-      /* pass 0: the certain ones, and the first one's motion */
-      for (i = 0; i < f->num_prims; i++)
-      {
-         upscaler_prim_t *p       = &f->prims[i];
-         const upscaler_prim_t *q = u->matches[i];
-         bool certain = upscaler_table_find(&f->ordinals, p->signature) == 1
-               && upscaler_table_find(&prev->ordinals, p->signature) == 1;
-         if (!q && (certain ? pass == 0 : pass == 1))
-         {
-            q = upscaler_match_near(u, p, known ? motion : NULL, false);
-            u->matches[i] = q;
-            if (q)
-               u->claimed[q - prev->prims] = 1;
-         }
-         if (q && certain && (pass == 1 || !known))
-         {
-            upscaler_motion(p, q, motion);
-            known = true;
-         }
-      }
-   }
-   upscaler_table_clear(&u->shifts);
+   upscaler_table_clear(&u->corner_table);
+   u->num_corners = 0;
+   memset(u->areas, 0, sizeof(u->areas));
    for (i = 0; i < f->num_prims; i++)
    {
       upscaler_prim_t *p       = &f->prims[i];
-      const upscaler_prim_t *q = u->matches[i];
-      if (!q)
-      {
-         q = upscaler_match_near(u, p, known ? motion : NULL, true);
-         u->matches[i] = q;
-         if (q)
-            u->claimed[q - prev->prims] = 1;
-      }
-      else if (upscaler_table_find(&f->ordinals, p->signature) == 1)
-      {
-         upscaler_motion(p, q, motion);
-         known = true;
-      }
+      const upscaler_prim_t *q = upscaler_match_exact(u, p);
+      p->certain = upscaler_table_find(&f->ordinals, p->signature) == 1
+            && upscaler_table_find(&prev->ordinals, p->signature) == 1;
+      if (q)
+         upscaler_take(u, p, q);
    }
    for (i = 0; i < f->num_prims; i++)
-      if (u->matches[i])
+   {
+      int x, y;
+      upscaler_prim_t *p = &f->prims[i];
+      if (     !p->certain
+            || (!p->known && !upscaler_match_near(u, p, NULL, false, false)))
+         continue;
+      upscaler_corner_say(u, p, UPSCALER_CORNER_CERTAIN);
+      upscaler_area(p, &x, &y);
+      u->areas[y][x].known     = true;
+      u->areas[y][x].motion[0] = p->motion_x;
+      u->areas[y][x].motion[1] = p->motion_y;
+   }
+   for (pass = 0; pass < 2; pass++)
+   {
+      int round;
+      bool has       = false;
+      bool by_family = pass == 1;
+      if (by_family)
+         upscaler_table_clear(&u->shifts);
+      for (round = 0; round <= UPSCALER_CORNER_ROUNDS; round++)
       {
-         upscaler_motion(&f->prims[i], u->matches[i], motion);
-         f->prims[i].motion_x = motion[0];
-         f->prims[i].motion_y = motion[1];
+         /* the last round takes those that touch nothing found, too; the
+          * others go forth and back, along a row whichever way it is drawn */
+         unsigned n;
+         bool changed  = false;
+         bool cornered = round < UPSCALER_CORNER_ROUNDS;
+         for (n = 0; n < f->num_prims; n++)
+         {
+            upscaler_prim_t *p = &f->prims[(round & 1) && cornered ? f->num_prims - 1 - n : n];
+            if (p->certain && p->known)
+            {
+               motion[0] = p->motion_x;
+               motion[1] = p->motion_y;
+               has       = true;
+            }
+            if (p->known)
+               continue;
+            if (!upscaler_match_near(u, p, has ? motion : NULL,
+                     cornered, by_family))
+               continue;
+            upscaler_corner_say(u, p, 1);
+            changed = true;
+         }
+         if (cornered && !changed)
+            round = UPSCALER_CORNER_ROUNDS - 1;
       }
+   }
+}
+
+/* Has the corners of @p that nobody says a thing of go as those did that
+ * @said marks: moved, turned and grown as they were (@x, @y is how they
+ * went on the whole, @num of them) */
+static void upscaler_corner_follow(upscaler_prim_t *p, const bool *said,
+      float x, float y, unsigned num)
+{
+   unsigned j;
+   float cx = 0.0f, cy = 0.0f;
+   /* The turn and growth over what they are from their middle: a complex
+    * number, by least squares */
+   float re = 0.0f, im = 0.0f, size = 0.0f;
+   for (j = 0; j < p->count; j++)
+      if (said[j])
+      {
+         cx += p->x[j] / (float)num;
+         cy += p->y[j] / (float)num;
+      }
+   for (j = 0; j < p->count; j++)
+      if (said[j])
+      {
+         float px = p->x[j] - cx,        py = p->y[j] - cy;
+         float mx = p->from_x[j] - x,    my = p->from_y[j] - y;
+         re   += px * mx + py * my;
+         im   += px * my - py * mx;
+         size += px * px + py * py;
+      }
+   if (size < 16.0f || re * re + im * im > 0.25f * size * size)
+      re = im = 0.0f;
+   else
+   {
+      re /= size;
+      im /= size;
+   }
+   for (j = 0; j < p->count; j++)
+      if (!said[j])
+      {
+         float px     = p->x[j] - cx;
+         float py     = p->y[j] - cy;
+         p->from_x[j] = x + px * re - py * im;
+         p->from_y[j] = y + px * im + py * re;
+         p->from_w[j] = 0.0f;
+      }
+}
+
+/* A polygon that has another way at its corners than those beside it agree
+ * on was matched with one that only looks like it, and one without a match
+ * has neighbours that have one: both go the way of their corners. */
+static void upscaler_corners(psx_upscaler_t *u, upscaler_frame_t *f)
+{
+   unsigned i, j, k;
+   int pass;
+
+   for (pass = 0; pass < UPSCALER_CORNER_PASSES; pass++)
+   {
+      bool changed = false;
+      for (i = 0; i < f->num_prims; i++)
+      {
+         upscaler_prim_t *p = &f->prims[(pass & 1) ? f->num_prims - 1 - i : i];
+         const upscaler_corner_t *corner[4];
+         unsigned way[4];
+         bool said[4];
+         unsigned agreed = 0, against = 0, told = 0;
+         float x = 0.0f, y = 0.0f;
+         if (p->flags & PSX_UPSCALER_SPRITE)
+            continue;
+         for (j = 0; j < p->count; j++)
+         {
+            unsigned own = UPSCALER_CORNER_WAYS;
+            corner[j]    = upscaler_corner_at(u, p, j);
+            way[j]       = UPSCALER_CORNER_WAYS;
+            if (!corner[j] || !corner[j]->count[0])
+               continue;
+            way[j] = 0;
+            for (k = 1; k < UPSCALER_CORNER_WAYS; k++)
+               if (corner[j]->count[k] > corner[j]->count[way[j]])
+                  way[j] = k;
+            if (p->known)
+            {
+               own = upscaler_corner_way(corner[j], p, j);
+               if (own < UPSCALER_CORNER_WAYS && corner[j]->count[own] >= 2)
+                  agreed++;
+               else if (corner[j]->count[way[j]] >= 2)
+                  against++;
+               else
+                  way[j] = UPSCALER_CORNER_WAYS;
+            }
+            if (way[j] < UPSCALER_CORNER_WAYS)
+            {
+               told++;
+               x += corner[j]->x[way[j]];
+               y += corner[j]->y[way[j]];
+            }
+         }
+         /* (two corners of a polygon tell that it is beside the others,
+          * and not only touches them) */
+         if (p->known ? agreed >= against || told < 2 : told < 2)
+            continue;
+         for (j = 0; j < p->count; j++)
+         {
+            said[j] = way[j] < UPSCALER_CORNER_WAYS;
+            if (!said[j])
+               continue;
+            p->from_x[j] = corner[j]->x[way[j]];
+            p->from_y[j] = corner[j]->y[way[j]];
+            p->from_w[j] = corner[j]->w[way[j]];
+         }
+         upscaler_corner_follow(p, said, x / (float)told, y / (float)told, told);
+         if (!p->known)
+         {
+            p->known = true;
+            upscaler_corner_say(u, p, 1);
+         }
+         changed = true;
+      }
+      if (!changed)
+         break;
+   }
+   for (i = 0; i < f->num_prims; i++)
+   {
+      upscaler_prim_t *p = &f->prims[i];
+      p->motion_x = p->motion_y = 0.0f;
+      if (!p->known)
+         continue;
+      for (j = 0; j < p->count; j++)
+      {
+         p->motion_x += p->from_x[j] / (float)p->count;
+         p->motion_y += p->from_y[j] / (float)p->count;
+      }
+   }
 }
 
 /* The frame drawn into the records of @group, in the order drawn, relative
@@ -844,7 +1214,6 @@ static void upscaler_build(psx_upscaler_t *u, const upscaler_frame_t *f,
    for (i = 0; i < f->num_prims; i++)
    {
       const upscaler_prim_t *p   = &f->prims[i];
-      const upscaler_prim_t *q   = matched ? u->matches[i] : NULL;
       psx_upscaler_vertex_t *v   = &u->vertices[num_vertices];
       const unsigned char *order = (p->flags & PSX_UPSCALER_SPRITE) ? sprite : polygon;
       psx_upscaler_draw_t *draw  = num_draws ? &u->draws[num_draws - 1] : NULL;
@@ -869,14 +1238,14 @@ static void upscaler_build(psx_upscaler_t *u, const upscaler_frame_t *f,
          v[j].depth    = p->w[c] > 1.0f ? p->w[c] / (p->w[c] + UPSCALER_DEPTH_HALF) : v[j].z;
          v[j].w        = p->w[c] > 1.0f ? p->w[c] : 1.0f;
          /* (without a depth on both sides it is taken not to have changed) */
-         v[j].before_w = p->w[c] > 1.0f && q && q->w[c] > 1.0f ? q->w[c] : v[j].w;
+         v[j].before_w = matched && p->known && p->w[c] > 1.0f && p->from_w[c] > 1.0f ? p->from_w[c] : v[j].w;
          v[j].uv       = p->texture.uv[c];
          v[j].page     = p->texture.page;
          v[j].clut     = p->texture.clut;
          v[j].window   = p->texture.window;
          v[j].limits   = p->texture.limits;
-         v[j].motion_x = (matched ? q ? p->x[c] - q->x[c] : 0.0f : pan_x) * s;
-         v[j].motion_y = (matched ? q ? p->y[c] - q->y[c] : 0.0f : pan_y) * s;
+         v[j].motion_x = (matched ? p->known ? p->from_x[c] : 0.0f : pan_x) * s;
+         v[j].motion_y = (matched ? p->known ? p->from_y[c] : 0.0f : pan_y) * s;
       }
       if (     draw && draw->flags == flags
             && draw->x == x0 * scale && draw->width == (x1 - x0) * scale
@@ -1007,14 +1376,13 @@ void psx_upscaler_resolve(psx_upscaler_t *u, int x, int y,
          unsigned num_prev   = u->frames[u->prev].num_prims;
          /* (without the memory nothing is handed over: all stands still) */
          if (     upscaler_gather(f, group, num_group, x, y)
-               && upscaler_grow((void**)&u->matches, &u->cap_matches,
-                  f->num_prims, sizeof(*u->matches))
                && upscaler_grow((void**)&u->claimed, &u->cap_claimed,
                   num_prev, sizeof(*u->claimed)))
          {
             if (num_prev)
                memset(u->claimed, 0, num_prev);
             upscaler_match(u, f);
+            upscaler_corners(u, f);
             upscaler_build(u, f, width, height, scale, true, 0.0f, 0.0f, out);
          }
          else

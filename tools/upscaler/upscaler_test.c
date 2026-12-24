@@ -19,6 +19,10 @@
  * - what stands still keeps its match when another like it appears, and
  *   among many alike each finds its own: tiles going faster than half
  *   the way between two, polygons past many culled before them;
+ * - polygons that share corners go as those do: along a wall of a
+ *   repeating texture, from the one that is certain on; one split anew,
+ *   which was not there before, with those beside it; and none is matched
+ *   with one of another shape;
  * - what is textured has its texture with it, and the parts of VRAM that
  *   the pass samples are told;
  * - a picture shown again that the display moved over goes with it;
@@ -384,6 +388,67 @@ static void test_alike(void)
    psx_upscaler_free(u);
 }
 
+static void quad(psx_upscaler_t *u, double x0, double y0, double x1,
+      double y1, double x2, double y2, double x3, double y3, uint64_t s)
+{
+   psx_upscaler_point_t p[4];
+   p[0].x = (float)x0; p[0].y = (float)y0;
+   p[1].x = (float)x1; p[1].y = (float)y1;
+   p[2].x = (float)x2; p[2].y = (float)y2;
+   p[3].x = (float)x3; p[3].y = (float)y3;
+   p[0].w = p[1].w = p[2].w = p[3].w = 1.0f;
+   psx_upscaler_primitive(u, p, 4, 0, s, s, NULL);
+}
+
+static void test_corners(void)
+{
+   psx_upscaler_t *u = psx_upscaler_new();
+   psx_upscaler_geometry_t g;
+   unsigned i, n;
+
+   /* ten quads alike 12 wide, that go by 11, the last of them beside one
+    * of its own; a thing that goes the other way was drawn before them */
+   psx_upscaler_configure(u, true, 8, false);
+   psx_upscaler_set_draw_area(u, 0, 0, 319, 239);
+   for (n = 0; n < 2; n++)
+   {
+      double x = 20 + 11 * n;
+      quad(u, 90 - 4 * n, 140, 110 - 4 * n, 140, 90 - 4 * n, 160, 110 - 4 * n, 160, sig(1));
+      for (i = 0; i < 10; i++)
+         quad(u, x + 12 * i, 100, x + 12 * i + 12, 100, x + 12 * i, 130, x + 12 * i + 12, 130, sig(2));
+      quad(u, x + 120, 100, x + 140, 100, x + 120, 130, x + 140, 130, sig(3));
+      psx_upscaler_resolve(u, 0, 0, 320, 240, SCALE, &g);
+   }
+   CHECK(all_went(&g, 0, 6, -4, 0) && all_went(&g, 6, 6 * 11, 11, 0),
+         "what shares corners goes as they do");
+
+   /* a floor that grows by a tenth from the top middle; beside it one that
+    * was not there before, and one that is there before with another shape */
+   psx_upscaler_configure(u, true, 8, true);
+   for (n = 0; n < 2; n++)
+   {
+      double k = n ? 1.1 : 1.0;
+      quad(u, 160 - 50 * k, 40 * k, 160, 40 * k, 160 - 50 * k, 80 * k, 160, 80 * k, sig(1));
+      if (n)
+         quad(u, 160, 40 * k, 160 + 60 * k, 40 * k, 160, 80 * k, 160 + 60 * k, 80 * k, sig(4));
+      quad(u, 20, 200, n ? 80 : 40, 200, 20, 220, n ? 80 : 40, 220, sig(5));
+      psx_upscaler_resolve(u, 0, 0, 320, 240, SCALE, &g);
+   }
+   CHECK(g.num_vertices == 18, "all are there");
+   for (i = 0; i < 12; i++)
+   {
+      /* (rounded corners are a pixel off at the most) */
+      double x = (g.vertices[i].x - g.jitter_x) / SCALE - 160.0;
+      double y = (g.vertices[i].y - g.jitter_y) / SCALE;
+      if (     !near(g.vertices[i].motion_x, x * SCALE / 11.0, 0.7)
+            || !near(g.vertices[i].motion_y, y * SCALE / 11.0, 0.7))
+         break;
+   }
+   CHECK(i == 12, "what was not there before goes, turns and grows with what is beside it");
+   CHECK(all_went(&g, 12, 6, 0, 0), "one of another shape is another one");
+   psx_upscaler_free(u);
+}
+
 static void test_texture(void)
 {
    psx_upscaler_t *u = psx_upscaler_new();
@@ -510,6 +575,7 @@ int main(void)
    test_windows();
    test_split_jitter();
    test_alike();
+   test_corners();
    test_texture();
    test_pan();
    test_reset();
