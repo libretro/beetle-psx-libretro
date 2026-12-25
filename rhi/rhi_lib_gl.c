@@ -1585,6 +1585,7 @@ static bool gl_mirror_fb_out_to_fb_texture(gl_renderer *renderer,
 static bool gl_ensure_fb_feedback_texture(gl_renderer *renderer);
 #ifdef GL_READ_FRAMEBUFFER
 static void gl_copy_free(gl_renderer *renderer);
+static bool gl_mask_from_target(gl_renderer *renderer);
 static bool gl_copy_init(gl_renderer *renderer);
 #ifndef HAVE_OPENGLES3
 static bool gl_pack_init(gl_renderer *renderer);
@@ -8312,6 +8313,14 @@ static void gl_mask_test_begin(gl_renderer *renderer)
    if (scissor)
       glDisable(GL_SCISSOR_TEST);
    glDisable(GL_BLEND);
+#ifdef GL_READ_FRAMEBUFFER
+   if (gl_mask_from_target(renderer))
+   {
+      if (scissor)
+         glEnable(GL_SCISSOR_TEST);
+      return;
+   }
+#endif
    gl_resolve_vram_sync(renderer);
    glActiveTexture(GL_TEXTURE0);
    glBindTexture(GL_TEXTURE_2D, renderer->fb_texture.id);
@@ -11988,6 +11997,67 @@ static void gl_copy_step(gl_renderer *renderer,
    glUniform1i(renderer->copy_loc[GL_COPY_LOC_MASK_PASS], 1);
    gl_copy_draw(renderer, dst, nd);
    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+}
+
+/* The stencil from the mask bits of the target's own pixels, or samples:
+ * the native mirror has one bit for all that a native pixel is at a higher
+ * resolution, where a texture's texels, and with them its mask bits, are
+ * laid out finer. The target is read here, so the stencil alone is what is
+ * drawn to. Scissor and blending are off. */
+static bool gl_mask_from_target(gl_renderer *renderer)
+{
+   const GLenum      none  = GL_NONE, first = GL_COLOR_ATTACHMENT0;
+   const gl_texture *color = gl_draw_color(renderer);
+   const gl_texture *depth = &renderer->fb_out_depth;
+   GLboolean depth_test;
+   bool ok;
+
+   if (!gl_copy_init(renderer))
+      return false;
+   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, renderer->vram_sync_draw_fbo);
+   glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+         GL_TEXTURE_2D, 0, 0);
+   glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT,
+         gl_texture_target(depth), depth->id, 0);
+   glDrawBuffers(1, &none);
+   ok = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+   if (ok)
+   {
+      const GLint *loc = renderer->copy_loc;
+      depth_test = glIsEnabled(GL_DEPTH_TEST);
+      glDisable(GL_DEPTH_TEST);
+      glEnable(GL_STENCIL_TEST);
+      glStencilMask(1);
+      glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+      glViewport(0, 0, (GLsizei)color->width, (GLsizei)color->height);
+      glActiveTexture(GL_TEXTURE0 + GL_COPY_UNIT);
+      glBindTexture(gl_texture_target(color), color->id);
+      glUseProgram(renderer->copy_program->id);
+      glUniform1i(loc[GL_COPY_LOC_SNAPSHOT], GL_COPY_UNIT);
+      glUniform2i(loc[GL_COPY_LOC_ORIGIN], 0, 0);
+      glUniform2i(loc[GL_COPY_LOC_PERIOD],
+            (GLint)color->width, (GLint)color->height);
+      glUniform1i(loc[GL_COPY_LOC_SET_MASK], 0);
+      glUniform1i(loc[GL_COPY_LOC_MASK_PASS], 0);
+      glStencilFunc(GL_ALWAYS, 0, 1);
+      gl_draw_rect(renderer, loc[GL_COPY_LOC_RECT],
+            0, 0, VRAM_WIDTH_PIXELS, VRAM_HEIGHT);
+      glUniform1i(loc[GL_COPY_LOC_MASK_PASS], 1);
+      glStencilFunc(GL_ALWAYS, 1, 1);
+      gl_draw_rect(renderer, loc[GL_COPY_LOC_RECT],
+            0, 0, VRAM_WIDTH_PIXELS, VRAM_HEIGHT);
+      glBindTexture(gl_texture_target(color), 0);
+      glActiveTexture(GL_TEXTURE0);
+      glDisable(GL_STENCIL_TEST);
+      if (depth_test)
+         glEnable(GL_DEPTH_TEST);
+   }
+   /* (the framebuffer is used for colour alone elsewhere) */
+   glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT,
+         GL_TEXTURE_2D, 0, 0);
+   glDrawBuffers(1, &first);
+   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+   return ok;
 }
 
 /* GP0(80h) in the hardware's order: rows top to bottom, each row in

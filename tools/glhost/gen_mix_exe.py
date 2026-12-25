@@ -6,7 +6,8 @@ kinds asked for, joined by +. Triangles, quads and rectangles always; with
   drawing area and offset change); out (vertices off the edge of VRAM);
   self (textures from what was drawn, beside where they are drawn to);
   selfclut (palettes from what was drawn); rects (rectangles alone, which
-  come out the same at every internal resolution); again (drawn anew after
+  come out the same at every internal resolution); late (the mask bit is not
+  asked for until three quarters of it are drawn); again (drawn anew after
   every readback, so that it goes on for as long as the content runs).
 The top left 256x256 of VRAM is then read into RAM at 100000h over and over.
 usage: gen_mix_exe.py out.exe <kinds> [seed]
@@ -165,6 +166,8 @@ for i in range(NP):
     if i in SKIP: continue
     if os.environ.get('SHOW') and i >= NP - int(os.environ['SHOW']): print(i, a, ' '.join('%08X' % w for w in out[:14]), file=sys.stderr)
     wait_ready()
+    if 'late' in opts and i < 150:
+        out = [0xE6000000 if w >> 24 == 0xE6 and k < 4 else w for k, w in enumerate(out)]
     for w in out: gp0(w)
 gp0(0xE3000000); gp0(0xE4000000 | (511 << 10) | 1023); gp0(0xE5000000)
 gp0(0xE2000000)
