@@ -15,7 +15,10 @@ SECTIONS
    /* the vertical blank's callback (ff_blank.c) */
    ff_blank_regs = 0x8080F200;
    ff_blank_req = 0x8080F210;
+   ff_menu_last = 0x8080F220;
    ff_blank_stack = 0x8080FFF0;
+   /* the two lists of a menu, packet by packet, 8 KiB */
+   ff_menu_pair = 0x8080C000;
    fb = 0x80810000;
    fb_stack = 0x80830000;
    fb_stack2 = 0x80838000;

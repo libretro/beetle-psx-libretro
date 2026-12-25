@@ -40,6 +40,19 @@
 #define FA_FADE_ON       0x800718c0
 #define FA_FADE_STEP     0x800137dc
 #define FA_SWIRL         0x80014080
+#define FA_PUTDISPENV    0x800442e4
+/* the menus' turns to their next picture: where the kernel's PutDispEnv goes
+ * back to, the first of the two display environments, the first of the two
+ * lists, how far apart these are. The results after a fight, the main menu,
+ * the shop, the names, the save screen's two, the party */
+#define FA_MENUS \
+   {0x80022b6c, 0x800705c4, 0x800695e0, 0x50}, \
+   {0x80024c9c, 0x800705c4, 0x800696d8, 0x50}, \
+   {0x801d4034, 0x801d9214, 0x801d6d54, 0x04}, \
+   {0x801d13f0, 0x801d97fc, 0x801d96f0, 0x04}, \
+   {0x801d18e0, 0x801e37d8, 0x801e38bc, 0x04}, \
+   {0x801d4f64, 0x801e3f50, 0x801e3dc4, 0x10}, \
+   {0x801d1b8c, 0x801d20e8, 0x801d1ff0, 0x04}
 #define FA_CBMODE        0x8009542c
 #define FA_MOVIE_BG      0x80062e74
 #define FA_ACTORS        0x8009a26c
@@ -187,6 +200,19 @@
 #define FA_FADE_ON       0x80070a10
 #define FA_FADE_STEP     0x80013750
 #define FA_SWIRL         0x80013ff4
+#define FA_PUTDISPENV    0x8004424c
+/* the menus' turns to their next picture: where the kernel's PutDispEnv goes
+ * back to, the first of the two display environments, the first of the two
+ * lists, how far apart these are. The results after a fight, the main menu,
+ * the shop, the names, the save screen's two, the party */
+#define FA_MENUS \
+   {0x80022a1c, 0x8006f714, 0x80068704, 0x50}, \
+   {0x80024b4c, 0x8006f714, 0x800687fc, 0x50}, \
+   {0x801d4034, 0x801d9200, 0x801d6d40, 0x04}, \
+   {0x801d13f0, 0x801d9828, 0x801d971c, 0x04}, \
+   {0x801d1734, 0x801e37b0, 0x801e3894, 0x04}, \
+   {0x801d4bec, 0x801e3f28, 0x801e3d9c, 0x10}, \
+   {0x801d1b8c, 0x801d20e8, 0x801d1ff0, 0x04}
 #define FA_CBMODE        0x8009456c
 #define FA_MOVIE_BG      0x800987f8
 #define FA_ACTORS        0x800993b4
@@ -356,6 +382,31 @@
 #define FA_FADE_STEP    FF_PICK(0x80013800, 0x8001381c)
 /* its part of the swirl into a fight */
 #define FA_SWIRL        FF_PICK(0x800140a4, 0x800140c0)
+/* the kernel's routine that turns the display */
+#define FA_PUTDISPENV   FF_PICK(0x800444ac, 0x80044378)
+/* the menus' turns to their next picture: where the kernel's PutDispEnv goes
+ * back to, the first of the two display environments, the first of the two
+ * lists, how far apart these are. The results after a fight, the main menu,
+ * the shop, the names, the save screen's two, the party */
+#ifdef FF_PAL
+#define FA_MENUS \
+   {0x80022bc4, 0x80070640, 0x8006965c, 0x50}, \
+   {0x80024d18, 0x80070640, 0x80069754, 0x50}, \
+   {0x801d4230, 0x801d95cc, 0x801d710c, 0x04}, \
+   {0x801d1428, 0x801d9848, 0x801d973c, 0x04}, \
+   {0x801d1888, 0x801e3774, 0x801e3858, 0x04}, \
+   {0x801d4dd0, 0x801e3eec, 0x801e3d60, 0x10}, \
+   {0x801d1bf0, 0x801d21fc, 0x801d2104, 0x04}
+#else
+#define FA_MENUS \
+   {0x80022b9c, 0x8007075c, 0x8006974c, 0x50}, \
+   {0x80024cf0, 0x8007075c, 0x80069844, 0x50}, \
+   {0x801d4224, 0x801d95c0, 0x801d7100, 0x04}, \
+   {0x801d1428, 0x801d9848, 0x801d973c, 0x04}, \
+   {0x801d1888, 0x801e3774, 0x801e3858, 0x04}, \
+   {0x801d4dd0, 0x801e3eec, 0x801e3d60, 0x10}, \
+   {0x801d1bf0, 0x801d21fc, 0x801d2104, 0x04}
+#endif
 #define FA_CBMODE       FF_PICK(0x80095dd4, 0x80095ca8)
 #define FA_MOVIE_BG     FF_PICK(0x8009a060, 0x80062ef0)
 #define FA_ACTORS       FF_PICK(0x8009ac1c, 0x8009aae8)

@@ -94,6 +94,7 @@ Addresses written 0x8xxxxxxx are KSEG0 virtual, 0x00xxxxxx physical.
 | Roller coaster (MINI/JET.BIN) | FPS Unlock, USA and PAL | | (8.6) |
 | Submarine (MINI/SUBMAR.BIN) | FPS Unlock, USA, PAL, International and Japan | | (8.7, 12.5) |
 | Swirl into battle | FPS Unlock, USA, PAL, International and Japan | | (4.3) |
+| Menus: the main menu and all its screens, the shop, the names, the party, the save screen, the results after a fight | FPS Unlock, USA, PAL, International and Japan | | (5.7) |
 | Movies and movie-backed field scenes | nothing | | (4.4) |
 | Code Optimizations | the game's waits passed by the interpreter, every release | | (11) |
 | Unlocked FPS Type | Real for the field and the world map, every release: logic at the console's fields (60; 50 on a PAL disc) at every setting, with a picture between each two at the 120s and one every two thirds of a tick at 90; every other group is Interpolated | 3d1fb157, c9a4043f | `ff_real.c`; design in 13 |
@@ -254,7 +255,8 @@ holds a patch in patch memory to that. The core's side is in 9.1.
 | 0x80800000..0x8080003F | field | state `ff` (16 words; ff[0] = presents in two fields) |
 | 0x80800040..0x80807FFF | field | code (limit 0x80808000, asserted by the linker script) |
 | 0x8080F000.. | field | fb_regs: the registers the game's logic left, kept while the builder runs |
-| 0x8080F200..0x8080FFFF | the way out, the swirl | ff_blank_regs, ff_blank_req, the stack (top 0x8080FFF0) (4.3, 5.6) |
+| 0x8080F200..0x8080FFFF | the way out, the swirl, the menus | ff_blank_regs, ff_blank_req, ff_menu_last, the stack (top 0x8080FFF0) (4.3, 5.6, 5.7) |
+| 0x8080C000..0x8080DFFF | the menus | ff_menu_pair: the two lists, packet by packet (5.7) |
 | 0x80810000.. | field | fb: the builder's state (struct ff_build: two ticks' sets, bone pools, the rain, the probe) |
 | 0x80828000..0x8082FFFF | field | stack 1 (top 0x80830000) |
 | 0x80830000..0x80837FFF | field | stack 2 (top 0x80838000) |
@@ -487,7 +489,7 @@ Hz). The game sees 59.826 vertical blanks a second whatever the setting.
 | wm_fps.S, wm_build.c, wm.ld, wm_code.h | the world map's (code 0x80840000, limit 0x8084C000; state 0x80850000) |
 | wm_gfx.S, wm_gfx.c, wm_gfx.ld, wm_gfx_code.h | the world map's Graphics Enhancements (code 0x80900000, 7.3); the drawing is the core's, patch_manager/patch_manager_terrain.c |
 | ff_between.h | what every builder of pictures between shares: the present a flip is seen from, the presents after it, the words taken whole (tools/patch_manager/ff_between_test.c) |
-| ff_blank.c | what the vertical blank's callback draws by itself: the way out of a scene and off the world map between its fields (5.6), the swirl into a fight between its steps (4.3); linked with the field's |
+| ff_blank.c | what the vertical blank's callback draws by itself: the way out of a scene and off the world map between its fields (5.6), the swirl into a fight between its steps (4.3), the menus between their fields (5.7); linked with the field's |
 | ff_windows.h | the message windows between the ticks, for the field's builder and the world map's (5.3) |
 | build.sh | builds the field and the battle: ff_fps.S + ff_build.c to ff_fps_code.h (gen.py), bt_fps.S + bt_build.c to bt_fps_code.h (gen_bt.py) |
 | build_mg.sh | the minigames: needs build.sh run first (it reads FF_FPS_STATE from ff_fps_code.h); gen_mg.py |
@@ -1474,6 +1476,34 @@ alone. On the three other releases the same code, the same place of the call
 
 The lanes ff7scenes and ff7world take a way out each at 120 and count the
 presents to a step of the light: two, where the game has four.
+
+### 5.7 The menus (ff_blank.c)
+
+The main menu with its screens, the shop, the names, the party and the save
+screen each draw a picture a field in a loop of their own, and the results
+after a fight in the vertical blank's callback (mode 4). All are of one make:
+two lists, two display environments with the two drawing environments right
+before them. A turn shows the picture drawn last (PutDispEnv), sets the other
+buffer up, has the list made last drawn in it, and makes the next. So at the
+PutDispEnv the list of the picture coming on show and the one of the picture
+after it are both whole.
+
+That call is the site, in the kernel (two) and in each module (a group each);
+`ff_menu` finds the menu by where the call goes back to (FA_MENUS, ff_addr.h).
+It pairs the two lists packet by packet: a drawing is the same one where its
+command and its texels are, looked for up to 48 on. Each present inside the
+field then has the later list drawn with every pair's corners and colours part
+of the way.
+- A sprite that moves unlike the ones beside it (the hand that points) is
+  somewhere else and not on its way: it stays until the game's own picture.
+- Nothing moved: no picture. A quarter of the drawings with no pair: another
+  screen, no picture either.
+- The callback comes before the vertical blank is counted, the loops after:
+  the results are a field on (at 90 the presents fall unevenly in the fields,
+  and it shows).
+- Every picture of Off's is on show at 60 and 120, in order, in each of them.
+- The shop and the names fade in by little more than a level of the software
+  renderer's 32 a field, so some of theirs come out the same.
 
 ## 6. Battle group
 

@@ -107,7 +107,10 @@ for lane in $LANES; do
          n=1
          while [ $n -le $FRAMES ]; do
             f="$OUT/$lane/$(printf 'frame_%04d.ppm' $n)"
-            [ -f "$f" ] && echo "$n $(frame_sum "$f")"
+            if [ -f "$f" ]; then
+               echo "$n $(frame_sum "$f")"
+               rm -f "$f"
+            fi
             n=$((n + 1))
          done | runs > "$OUT/$lane/runs"
          ;;

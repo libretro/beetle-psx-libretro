@@ -8386,6 +8386,90 @@ static void ff7_into_fight(struct core *c, uint8_t *ram, const void *state,
          "the way into a fight goes on between its steps");
 }
 
+/* the most presents in a row with a picture of their own, of so many */
+static unsigned ff7_on_its_way(struct core *c, unsigned presents)
+{
+   unsigned most = 0, n = 0;
+   uint32_t was = pic_hash;
+   while (presents--)
+   {
+      ff7_run(c, 1);
+      n    = pic_hash != was ? n + 1 : 0;
+      most = n > most ? n : most;
+      was  = pic_hash;
+   }
+   return most;
+}
+
+/* The menus, a picture a field: at 120 their windows come in with one at
+ * every present. The main menu, asked for of a scene, and then what a fight
+ * has brought, the fight won once each foe has a point left */
+static void ff7_menus(struct core *c, uint8_t *ram, const void *state,
+      size_t size)
+{
+   unsigned i, k, most, won = 0;
+   unsigned still;
+   uint32_t mode;
+   if (!c->unserialize(state, size))
+      return;
+   opt_value   = "120";
+   opt_updated = true;
+   ff7_run(c, 120);
+   ff7_tap(c, 9u, 8);
+   /* (the scene goes dark first) */
+   for (i = 0, mode = 1; i < 300 && mode; i++)
+   {
+      ff7_run(c, 1);
+      mode = rd32(ram, ff7_at->callback) & 0xFFFFu;
+   }
+   ff7_run(c, 8);
+   most = ff7_on_its_way(c, 120);
+   if (c->unserialize(state, size))
+   {
+      ff7_run(c, 60);
+      wr32(ram, ff7_at->request, 0x012C0200u);
+      ff7_run(c, 900);
+      for (i = 0; i < 400 && mode != 4u; i++)
+      {
+         for (k = 4; k < 10; k++)
+            if (rd32(ram, ff7_at->states + k * 0x68u + 0x2Cu))
+               wr32(ram, ff7_at->states + k * 0x68u + 0x2Cu, 1u);
+         ff7_tap(c, FF7_A, 8);
+         ff7_run(c, 12);
+         mode = rd32(ram, ff7_at->callback) & 0xFFFFu;
+      }
+      won = ff7_on_its_way(c, 120);
+   }
+   for (k = 0; k < 4; k++)
+   {
+      /* the names, the party, the shop, the save screen, as a field asks
+       * for them; the names and the shop fade in by little more than a
+       * colour of 32 a field, which has few between */
+      static const uint32_t asked[4] = {6, 7, 8, 14};
+      static const unsigned least[4] = {2, 12, 2, 12};
+      unsigned way;
+      if (!c->unserialize(state, size))
+         break;
+      ff7_run(c, 60);
+      wr32(ram, ff7_at->request, asked[k] << 8);
+      /* (the scene goes dark, and stays so as the module loads) */
+      for (i = 0, still = 0; i < 600 && still < 12; i++)
+      {
+         const uint32_t was = pic_hash;
+         ff7_run(c, 1);
+         still = i > 60 && pic_hash == was ? still + 1 : 0;
+      }
+      way = ff7_on_its_way(c, 400);
+      if (getenv("PM_VERBOSE"))
+         printf("  menu %u: %u new pictures in a row\n", asked[k], way);
+      check(way >= least[k], "every menu has pictures between its own");
+   }
+   if (getenv("PM_VERBOSE"))
+      printf("  menus: %u and %u new pictures in a row\n", most, won);
+   check(most >= 14, "the main menu's windows come in at every present");
+   check(won >= 14, "what a fight has brought comes in at every present");
+}
+
 struct ff7_scene_at
 {
    uint32_t map, x, y, triangle;
@@ -8607,6 +8691,7 @@ static int ff7_scenes_mode(const char *core_path, const char *cue,
       {
          ff7_scene_turn(&c, ram, at, size);
          ff7_into_fight(&c, ram, at, size);
+         ff7_menus(&c, ram, at, size);
          check(ff7_window_steps(&c, ram, at, size) >= 3,
                "a message window grows between the ticks");
       }

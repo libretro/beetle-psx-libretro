@@ -715,6 +715,7 @@ static const patch_manager_patch_t scus94300_patches[] = {
 #define FF_RL_496C   JAL(FF_FPS_CODE + 0x50)
 #define FF_FADE_OUT  JAL(FF_FPS_CODE + 0x58)
 #define FF_SWIRL_ON  J(FF_FPS_CODE + 0x60)
+#define FF_MENU      JAL(FF_FPS_CODE + 0x68)
 
 /* The field's pictures between ticks: the logic's last call, ModelsDraw's
  * two ModelDraw calls, the scene's three LoadImage calls. The field draws
@@ -987,6 +988,70 @@ static const patch_manager_write_t slps00700_fade_writes[] = {
    {0x800114BCu, FF_FADE_OUT, 0x0C004DD4u}
 };
 
+/* The menus: the calls that turn the display to the picture drawn last. In
+ * the kernel the results' after a fight (the vertical blank's) and the main
+ * menu's; and in the modules of the shop, the names, the save screen (two)
+ * and the party, each a group of its own */
+static const patch_manager_write_t scus94163_kernel_menu_writes[] = {
+   {0x80022B94u, FF_MENU, 0x0C01112Bu}, {0x80024CE8u, FF_MENU, 0x0C01112Bu}
+};
+static const patch_manager_write_t scus94163_shop_menu_writes[] = {
+   {0x801D421Cu, FF_MENU, 0x0C01112Bu}
+};
+static const patch_manager_write_t scus94163_name_menu_writes[] = {
+   {0x801D1420u, FF_MENU, 0x0C01112Bu}
+};
+static const patch_manager_write_t scus94163_save_menu_writes[] = {
+   {0x801D1880u, FF_MENU, 0x0C01112Bu}, {0x801D4DC8u, FF_MENU, 0x0C01112Bu}
+};
+static const patch_manager_write_t scus94163_form_menu_writes[] = {
+   {0x801D1BE8u, FF_MENU, 0x0C01112Bu}
+};
+static const patch_manager_write_t scus94163_pal_kernel_menu_writes[] = {
+   {0x80022BBCu, FF_MENU, 0x0C0110DEu}, {0x80024D10u, FF_MENU, 0x0C0110DEu}
+};
+static const patch_manager_write_t scus94163_pal_shop_menu_writes[] = {
+   {0x801D4228u, FF_MENU, 0x0C0110DEu}
+};
+static const patch_manager_write_t scus94163_pal_name_menu_writes[] = {
+   {0x801D1420u, FF_MENU, 0x0C0110DEu}
+};
+static const patch_manager_write_t scus94163_pal_save_menu_writes[] = {
+   {0x801D1880u, FF_MENU, 0x0C0110DEu}, {0x801D4DC8u, FF_MENU, 0x0C0110DEu}
+};
+static const patch_manager_write_t scus94163_pal_form_menu_writes[] = {
+   {0x801D1BE8u, FF_MENU, 0x0C0110DEu}
+};
+static const patch_manager_write_t slps01057_kernel_menu_writes[] = {
+   {0x80022B64u, FF_MENU, 0x0C0110B9u}, {0x80024C94u, FF_MENU, 0x0C0110B9u}
+};
+static const patch_manager_write_t slps01057_shop_menu_writes[] = {
+   {0x801D402Cu, FF_MENU, 0x0C0110B9u}
+};
+static const patch_manager_write_t slps01057_name_menu_writes[] = {
+   {0x801D13E8u, FF_MENU, 0x0C0110B9u}
+};
+static const patch_manager_write_t slps01057_save_menu_writes[] = {
+   {0x801D18D8u, FF_MENU, 0x0C0110B9u}, {0x801D4F5Cu, FF_MENU, 0x0C0110B9u}
+};
+static const patch_manager_write_t slps01057_form_menu_writes[] = {
+   {0x801D1B84u, FF_MENU, 0x0C0110B9u}
+};
+static const patch_manager_write_t slps00700_kernel_menu_writes[] = {
+   {0x80022A14u, FF_MENU, 0x0C011093u}, {0x80024B44u, FF_MENU, 0x0C011093u}
+};
+static const patch_manager_write_t slps00700_shop_menu_writes[] = {
+   {0x801D402Cu, FF_MENU, 0x0C011093u}
+};
+static const patch_manager_write_t slps00700_name_menu_writes[] = {
+   {0x801D13E8u, FF_MENU, 0x0C011093u}
+};
+static const patch_manager_write_t slps00700_save_menu_writes[] = {
+   {0x801D172Cu, FF_MENU, 0x0C011093u}, {0x801D4BE4u, FF_MENU, 0x0C011093u}
+};
+static const patch_manager_write_t slps00700_form_menu_writes[] = {
+   {0x801D1B84u, FF_MENU, 0x0C011093u}
+};
 /* The swirl into a fight: the first two words of the callback's part of it,
  * likewise (Fast I/O has the call of it) */
 static const patch_manager_write_t scus94163_swirl_writes[] = {
@@ -1009,6 +1074,16 @@ static const patch_manager_group_t scus94163_fps_groups[] = {
       NULL, 0, 0},
    {scus94163_swirl_writes, COUNT(scus94163_swirl_writes), {0u, 0u},
       NULL, 0, 0},
+   {scus94163_kernel_menu_writes, COUNT(scus94163_kernel_menu_writes),
+      {0u, 0u}, NULL, 0, 0},
+   {scus94163_shop_menu_writes, COUNT(scus94163_shop_menu_writes),
+      {0u, 0u}, NULL, 0, 0},
+   {scus94163_name_menu_writes, COUNT(scus94163_name_menu_writes),
+      {0u, 0u}, NULL, 0, 0},
+   {scus94163_save_menu_writes, COUNT(scus94163_save_menu_writes),
+      {0u, 0u}, NULL, 0, 0},
+   {scus94163_form_menu_writes, COUNT(scus94163_form_menu_writes),
+      {0u, 0u}, NULL, 0, 0},
    {scus94163_battle_writes, COUNT(scus94163_battle_writes), {0u, 0u},
       bt_fps_code, BT_FPS_CODE, COUNT(bt_fps_code)},
    {scus94163_gbike_writes, COUNT(scus94163_gbike_writes), {0u, 0u},
@@ -1115,6 +1190,16 @@ static const patch_manager_group_t scus94163_pal_fps_groups[] = {
       NULL, 0, 0},
    {scus94163_pal_swirl_writes, COUNT(scus94163_pal_swirl_writes), {0u, 0u},
       NULL, 0, 0},
+   {scus94163_pal_kernel_menu_writes, COUNT(scus94163_pal_kernel_menu_writes),
+      {0u, 0u}, NULL, 0, 0},
+   {scus94163_pal_shop_menu_writes, COUNT(scus94163_pal_shop_menu_writes),
+      {0u, 0u}, NULL, 0, 0},
+   {scus94163_pal_name_menu_writes, COUNT(scus94163_pal_name_menu_writes),
+      {0u, 0u}, NULL, 0, 0},
+   {scus94163_pal_save_menu_writes, COUNT(scus94163_pal_save_menu_writes),
+      {0u, 0u}, NULL, 0, 0},
+   {scus94163_pal_form_menu_writes, COUNT(scus94163_pal_form_menu_writes),
+      {0u, 0u}, NULL, 0, 0},
    {scus94163_pal_battle_writes, COUNT(scus94163_pal_battle_writes),
       {0u, 0u}, bt_fps_pal_code, BT_FPS_CODE, COUNT(bt_fps_pal_code)},
    {scus94163_pal_world_writes, COUNT(scus94163_pal_world_writes), {0u, 0u},
@@ -1245,6 +1330,16 @@ static const patch_manager_group_t slps00700_fps_groups[] = {
       NULL, 0, 0},
    {slps00700_swirl_writes, COUNT(slps00700_swirl_writes), {0u, 0u},
       NULL, 0, 0},
+   {slps00700_kernel_menu_writes, COUNT(slps00700_kernel_menu_writes),
+      {0u, 0u}, NULL, 0, 0},
+   {slps00700_shop_menu_writes, COUNT(slps00700_shop_menu_writes),
+      {0u, 0u}, NULL, 0, 0},
+   {slps00700_name_menu_writes, COUNT(slps00700_name_menu_writes),
+      {0u, 0u}, NULL, 0, 0},
+   {slps00700_save_menu_writes, COUNT(slps00700_save_menu_writes),
+      {0u, 0u}, NULL, 0, 0},
+   {slps00700_form_menu_writes, COUNT(slps00700_form_menu_writes),
+      {0u, 0u}, NULL, 0, 0},
    {slps00700_battle_writes, COUNT(slps00700_battle_writes),
       {0u, 0u}, bt_fps_jp_code, BT_FPS_CODE, COUNT(bt_fps_jp_code)},
    {slps00700_world_writes, COUNT(slps00700_world_writes), {0u, 0u},
@@ -1360,6 +1455,16 @@ static const patch_manager_group_t slps01057_fps_groups[] = {
       NULL, 0, 0},
    {slps01057_swirl_writes, COUNT(slps01057_swirl_writes), {0u, 0u},
       NULL, 0, 0},
+   {slps01057_kernel_menu_writes, COUNT(slps01057_kernel_menu_writes),
+      {0u, 0u}, NULL, 0, 0},
+   {slps01057_shop_menu_writes, COUNT(slps01057_shop_menu_writes),
+      {0u, 0u}, NULL, 0, 0},
+   {slps01057_name_menu_writes, COUNT(slps01057_name_menu_writes),
+      {0u, 0u}, NULL, 0, 0},
+   {slps01057_save_menu_writes, COUNT(slps01057_save_menu_writes),
+      {0u, 0u}, NULL, 0, 0},
+   {slps01057_form_menu_writes, COUNT(slps01057_form_menu_writes),
+      {0u, 0u}, NULL, 0, 0},
    {slps01057_battle_writes, COUNT(slps01057_battle_writes),
       {0u, 0u}, bt_fps_int_code, BT_FPS_CODE, COUNT(bt_fps_int_code)},
    {slps01057_world_writes, COUNT(slps01057_world_writes), {0u, 0u},
@@ -2863,7 +2968,7 @@ static uint32_t pm_widescreen_hint;
 static unsigned char pm_in[PATCH_MANAGER_MAX_PATCHES];
 /* what a group is written over, as it was at the last sync
  * (pm_group_settled) */
-#define PM_MAX_GROUPS 16u
+#define PM_MAX_GROUPS 32u
 static uint32_t pm_group_mark[PATCH_MANAGER_MAX_PATCHES][PM_MAX_GROUPS];
 static unsigned char pm_group_marked[PATCH_MANAGER_MAX_PATCHES][PM_MAX_GROUPS];
 /* patch_manager_free_ranges' */

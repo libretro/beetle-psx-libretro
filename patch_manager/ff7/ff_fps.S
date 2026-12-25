@@ -84,6 +84,12 @@ ff_entry_fade:
 ff_entry_swirl:
 	j	ff_swirl_on
 	nop
+/* a menu turning to its next picture (ff_blank.c): in place of the jals to
+ * the kernel's PutDispEnv in the menus' loops */
+	.globl ff_entry_menu
+ff_entry_menu:
+	j	ff_menu_on
+	nop
 
 	.text
 /* free work on a stack of its own: the RAM is as without it */
@@ -114,6 +120,15 @@ ff_swirl_on:
 	lui	$v0, %hi(FA_SWIRL_FIELDS)
 	lw	$v0, %lo(FA_SWIRL_FIELDS)($v0)
 	j	FA_SWIRL + 8
+	nop
+/* then the routine, as it is called */
+ff_menu_on:
+	lui	$t0, %hi(ff_blank_regs)
+	sw	$a0, %lo(ff_blank_regs + 8)($t0)
+	move	$a1, $ra
+	BLANK_WORK ff_menu
+	lw	$a0, %lo(ff_blank_regs + 8)($t0)
+	j	FA_PUTDISPENV
 	nop
 
 	.text
