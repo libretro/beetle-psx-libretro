@@ -24,7 +24,7 @@
 # core.so: the Linux core built with HAVE_HW=1 (default
 # ./mednafen_psx_hw_libretro.so). D3DHOST_WINBUILD=<dir> keeps the Windows
 # build tree there between runs. Needs run.sh's tools, make, python3 and
-# the Vulkan validation layer.
+# the Vulkan validation layer. Its frames take some 5 GB of TMPDIR.
 # One display for all of it: the programs that run side by side share a
 # wine session, whose desktop is on the display of whichever was first, and
 # with a display each the other one could lose it.
@@ -37,7 +37,7 @@ set -e
 cd "$(dirname "$0")/../.."
 CACHE="${D3DHOST_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/beetle-psx-d3dhost}"
 # (a wrapper from before Direct3D 9 was run does not load DXVK's)
-{ [ -x "$CACHE/wine.sh" ] && grep -q D3DHOST_RESET_AT "$CACHE/wine.sh"; } || sh tools/d3dhost/run.sh
+{ [ -x "$CACHE/wine.sh" ] && grep -q D3DHOST_INPUT "$CACHE/wine.sh"; } || sh tools/d3dhost/run.sh
 CORE="${1:-./mednafen_psx_hw_libretro.so}"
 case "$CORE" in /*) ;; *) CORE="$PWD/$CORE" ;; esac
 [ -f "$CORE" ] || { echo "no Linux core at $CORE (make HAVE_HW=1)"; exit 1; }
@@ -1110,6 +1110,40 @@ lane_reset()
    done
    echo "reset: the picture is there in the first frame of a new context on D3D12 and D3D11"
 }
+# Pictures a patch has the core present between the content's own
+# (tools/patch_manager/picture_hw.sh says what is right on Vulkan): every
+# frame is Vulkan's.
+"${CC:-cc}" -std=c89 -pedantic -Wall -Wno-long-long -O1 -DHAVE_HW \
+   -Ilibretro-common/include -o "$T/pm_files" \
+   tools/patch_manager/patch_manager_test.c patch_manager/patch_manager.c -ldl
+lane_patch()
+{
+   # $1 name, $2 what is drawn (tools/patch_manager/picture_test.S), $3 options
+   d="$T/patch_$1"
+   v="$BASE;${P}_patch_lane_time=120;$3"
+   mkdir -p "$d/save_vk" "$d/save_d3d12" "$d/save_d3d11"
+   (cd "$d" && "$T/pm_files" picture-files "70:$2:1" 100:80:0:0 120:80:0:1 140:80:0:2)
+   VKHOST_NEGOTIATION=1 VKHOST_DUMP_INTERVAL=1 VKHOST_SYSTEM_DIR="$d" VKHOST_SAVE_DIR="$d/save_vk" \
+      VKHOST_VARS="${P}_renderer=hardware_vk;$v" tools/vkhost/vkhost "$CORE" "$d/pm_lane.cue" - 160 "$d/vk" \
+      > "$d/vk.log" 2>&1 || { tail -5 "$d/vk.log"; echo "patch-$1: vkhost failed"; fail=1; return; }
+   if [ "$(cksum "$d"/vk/*.ppm | cut -d' ' -f1 | sort -u | wc -l)" -lt 4 ]; then
+      echo "patch-$1: the pictures are not there on Vulkan"; fail=1; return
+   fi
+   for h in d3d12 d3d11; do
+      (cd "$T" && D3D12HOST_DUMP_EVERY=1 D3D12HOST_VARS="$v" D3D12HOST_SYSTEM_DIR="patch_$1" \
+         D3D12HOST_SAVE_DIR="patch_$1/save_$h" timeout 600 "$CACHE/wine.sh" "./${h}host.exe" \
+         mednafen_psx_hw_libretro.dll "patch_$1/pm_lane.cue" 160 "patch_$1/$h" > "$d/$h.log" 2>&1) ||
+         { grep "host\]" "$d/$h.log" | tail -4; echo "patch-$1: the $h host failed"; fail=1; return; }
+      n=0
+      for f in "$d"/vk/*.ppm; do
+         cmp -s "$f" "$d/$h/${f##*/}" || n=$((n + 1))
+      done
+      [ "$n" = 0 ] || { echo "patch-$1: $n frames are not Vulkan's on $h"; fail=1; return; }
+      rm -rf "$d/$h"
+   done
+   rm -rf "$d"
+   echo "patch-$1: the pictures between are Vulkan's on D3D12 and D3D11"
+}
 # "Hardware (Auto)" is the renderer of the frontend's own driver, whether
 # it says which that is or only refuses the others. (shapes at 2x: the
 # software renderer, which it would fall back to, draws another picture.)
@@ -1184,6 +1218,10 @@ two lane_upscaler upscaler-ahead halves "" D3DHOST_RUNAHEAD=60 VKHOST_RUNAHEAD=1
 two lane_upscaler upscaler-hdr motion "${P}_color_format=30bit_hdr"
 two lane_upscaler_on
 two lane_reset
+two lane_patch pictures 51 "${P}_internal_resolution=1x(native)"
+two lane_patch msaa 51 "${P}_internal_resolution=1x(native);${P}_msaa=4x"
+two lane_patch layers 18051 "${P}_internal_resolution=2x"
+two lane_patch rows 2051 "${P}_internal_resolution=2x"
 two lane_auto d3d12 hardware_d3d12
 two lane_old
 two lane_auto d3d11 hardware_d3d11

@@ -43,6 +43,7 @@
 #include <libretro_d3d11.h>
 
 #include "host_ahead.h"
+#include "host_play.h"
 
 #define MAX_VARS 512
 static char *var_keys[MAX_VARS], *var_vals[MAX_VARS];
@@ -314,11 +315,6 @@ static void RETRO_CALLCONV video_cb(const void *data, unsigned width, unsigned h
 }
 
 static void RETRO_CALLCONV input_poll_cb(void) { }
-static int16_t RETRO_CALLCONV input_state_cb(unsigned port, unsigned dev, unsigned index, unsigned id)
-{
-   (void)port; (void)dev; (void)index; (void)id;
-   return 0;
-}
 static void RETRO_CALLCONV audio_cb(int16_t l, int16_t r) { (void)l; (void)r; }
 static size_t RETRO_CALLCONV audio_batch_cb(const int16_t *d, size_t frames) { (void)d; return frames; }
 
@@ -500,7 +496,7 @@ int main(int argc, char **argv)
       retro_init();
       retro_set_video_refresh(video_cb);
       retro_set_input_poll(input_poll_cb);
-      retro_set_input_state(input_state_cb);
+      retro_set_input_state(host_play_input);
       retro_set_audio_sample(audio_cb);
       retro_set_audio_sample_batch(audio_batch_cb);
 
@@ -522,8 +518,14 @@ int main(int argc, char **argv)
       context_live  = 1;
       hw_render.context_reset();
 
+      if (!host_play_state(core))
+      {
+         fprintf(stderr, "[d3d11host] the savestate was not loaded\n");
+         return 3;
+      }
       for (i = 0; i < frames; i++)
       {
+         host_play_frame = i;
          if (i && (e = getenv("D3DHOST_RESET_AT")) && atol(e) == i + 1)
             host_reinit_context();
          if (i < ahead)
