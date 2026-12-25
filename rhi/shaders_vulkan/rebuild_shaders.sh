@@ -93,6 +93,10 @@ mkdir -p prebuilt
 # the storage image format qualifier to rgba16f. SDR builds are unaffected.
 "$GLSLC" -o prebuilt/resolve.hdr16.scaled.comp.inc -mfmt=c -DSCALED -DHDR16 resolve.comp
 "$GLSLC" -o prebuilt/resolve.hdr16.msaa.scaled.comp.inc -mfmt=c -DSCALED -DMSAA -DHDR16 resolve.comp
+"$GLSLC" -o prebuilt/resolve.part.scaled.comp.inc -mfmt=c -DSCALED -DPART resolve.comp
+"$GLSLC" -o prebuilt/resolve.part.msaa.scaled.comp.inc -mfmt=c -DSCALED -DPART -DMSAA resolve.comp
+"$GLSLC" -o prebuilt/resolve.part.hdr16.scaled.comp.inc -mfmt=c -DSCALED -DPART -DHDR16 resolve.comp
+"$GLSLC" -o prebuilt/resolve.part.hdr16.msaa.scaled.comp.inc -mfmt=c -DSCALED -DPART -DMSAA -DHDR16 resolve.comp
 "$GLSLC" -o prebuilt/resolve.hdr16.unscaled.comp.inc -mfmt=c -DUNSCALED -DHDR16 resolve.comp
 "$GLSLC" -o prebuilt/resolve.hdr16.msaa.unscaled.comp.inc -mfmt=c -DUNSCALED -DMSAA -DHDR16 resolve.comp
 "$GLSLC" -o prebuilt/msaa_resolve_weighted.comp.inc -mfmt=c -DHDR16 msaa_resolve_weighted.comp

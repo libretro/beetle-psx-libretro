@@ -5420,6 +5420,15 @@ static const DeviceFeatures *device_get_device_features(Device *self) { return &
     * renderpass sub-struct); now a plain struct driven
     * by fbatlas_init. Renderer embeds one by value and calls fbatlas_init at
     * the top of its initialiser. All methods stay as struct methods. */
+   /* The blocks an upload writes a part of whose rest is upscaled: those
+    * along its edges at the most (block x and y, not wrapped). */
+#define FBATLAS_MAX_PARTS (2 * (FB_WIDTH / BLOCK_WIDTH + 1) + 2 * (FB_HEIGHT / BLOCK_HEIGHT + 1))
+   typedef struct FBAtlasParts
+   {
+      uint16_t block[FBATLAS_MAX_PARTS][2];
+      unsigned count;
+   } FBAtlasParts;
+
    struct FBAtlas
    {
       StatusFlags fb_info[NUM_BLOCKS_X * NUM_BLOCKS_Y];
@@ -5470,7 +5479,10 @@ static const DeviceFeatures *device_get_device_features(Device *self) { return &
          const TTRect *dst,
          const TTRect *src,
          bool masked);
-   static void fbatlas_load_image(FBAtlas *self, const TTRect *rect);
+   static void fbatlas_load_image(FBAtlas *self, const TTRect *rect,
+         FBAtlasParts *parts);
+   static void fbatlas_loaded_image(FBAtlas *self, const TTRect *rect,
+         const FBAtlasParts *parts);
    static bool fbatlas_texture_rendered(FBAtlas *self, const TTRect *rect);
    static void fbatlas_write_fragment(FBAtlas *self,
          Domain domain,
@@ -6060,6 +6072,7 @@ struct OpaqueQueue
    PGXPDepthGroupVec depth_groups;
 
    Rect2DVec scaled_resolves;
+   Rect2DVec scaled_part_resolves;
    Rect2DVec unscaled_resolves;
    Rect2DVec scaled_texture_reads;
    BlitInfoVec scaled_blits;
@@ -6094,6 +6107,7 @@ static void opaque_queue_init(struct OpaqueQueue *q)
    OQ_VEC_ZERO(q->semi_transparent_state);
    OQ_VEC_ZERO(q->depth_groups);
    OQ_VEC_ZERO(q->scaled_resolves);
+   OQ_VEC_ZERO(q->scaled_part_resolves);
    OQ_VEC_ZERO(q->unscaled_resolves);
    OQ_VEC_ZERO(q->scaled_texture_reads);
    OQ_VEC_ZERO(q->scaled_blits);
@@ -6115,6 +6129,7 @@ static void opaque_queue_init(struct OpaqueQueue *q)
    PrimitiveInfoVec_reserve(&q->sort_scratch, QUEUE_RESERVE_TRIANGLES);
    SemiTransparentStateVec_reserve(&q->semi_transparent_state, QUEUE_RESERVE_TRIANGLES);
    Rect2DVec_reserve(&q->scaled_resolves, QUEUE_RESERVE_RECTS);
+   Rect2DVec_reserve(&q->scaled_part_resolves, QUEUE_RESERVE_RECTS);
    Rect2DVec_reserve(&q->unscaled_resolves, QUEUE_RESERVE_RECTS);
    Rect2DVec_reserve(&q->scaled_texture_reads, QUEUE_RESERVE_RECTS);
    BlitInfoVec_reserve(&q->scaled_blits, QUEUE_RESERVE_BLITS);
@@ -6328,6 +6343,10 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
             Program *hdr_bpp24_quad_blitter;
             Program *hdr_bpp24_yuv_quad_blitter;
             Program *resolve_to_scaled;
+            /* The same for rects that are parts of a block. NULL where the
+             * blocks are drawn (renderer_msaa_fill draws parts as well), or
+             * without a shader for it (RHI_NO_PART_RESOLVE). */
+            Program *resolve_part_to_scaled;
             Program *resolve_to_unscaled;
             Program *reduce_cached_color;
             Program *msaa_resolve_weighted;       /* light-domain MSAA resolve, Karis-weighted (rgba16f) */
@@ -6994,6 +7013,20 @@ static bool vk_spirv_unpack(void)
    static const ShaderModuleInfo resolve_to_scaled_hdr16_info =
 #include "shaders_vulkan/prebuilt/resolve.hdr16.scaled.comp.info.inc"
       ;
+#ifndef RHI_NO_PART_RESOLVE
+   static const ShaderModuleInfo resolve_part_to_scaled_info =
+#include "shaders_vulkan/prebuilt/resolve.part.scaled.comp.info.inc"
+      ;
+   static const ShaderModuleInfo resolve_part_to_scaled_hdr16_info =
+#include "shaders_vulkan/prebuilt/resolve.part.hdr16.scaled.comp.info.inc"
+      ;
+   static const ShaderModuleInfo resolve_part_to_msaa_scaled_info =
+#include "shaders_vulkan/prebuilt/resolve.part.msaa.scaled.comp.info.inc"
+      ;
+   static const ShaderModuleInfo resolve_part_to_msaa_scaled_hdr16_info =
+#include "shaders_vulkan/prebuilt/resolve.part.hdr16.msaa.scaled.comp.info.inc"
+      ;
+#endif
    static const ShaderModuleInfo resolve_to_msaa_scaled_info =
 #include "shaders_vulkan/prebuilt/resolve.msaa.scaled.comp.info.inc"
       ;
@@ -8144,6 +8177,10 @@ static void renderer_init_pipelines(Renderer *self)
    {
       self->pipelines.resolve_to_scaled =
          SSP(resolve_to_msaa_scaled);
+#ifndef RHI_NO_PART_RESOLVE
+      self->pipelines.resolve_part_to_scaled =
+         SSP(resolve_part_to_msaa_scaled);
+#endif
 
       self->pipelines.blit_vram_scaled =
          SSP(blit_vram_msaa_scaled_comp);
@@ -8157,6 +8194,9 @@ static void renderer_init_pipelines(Renderer *self)
    else
    {
       self->pipelines.resolve_to_scaled = SSP(resolve_to_scaled);
+#ifndef RHI_NO_PART_RESOLVE
+      self->pipelines.resolve_part_to_scaled = SSP(resolve_part_to_scaled);
+#endif
 
       self->pipelines.blit_vram_scaled = SSP(blit_vram_scaled_comp);
       self->pipelines.blit_vram_scaled_masked =
@@ -8731,9 +8771,11 @@ static bool renderer_vk_diag(void)
 }
 
 /* The compute shaders that hold constants, one state each. */
-static void renderer_set_scaled_resolve_state(Renderer *self)
+static void renderer_set_scaled_resolve_state(Renderer *self, bool parts)
 {
-   commandbuffer_set_program(cbh_get(&self->cmd), self->pipelines.resolve_to_scaled);
+   commandbuffer_set_program(cbh_get(&self->cmd), parts
+         ? self->pipelines.resolve_part_to_scaled
+         : self->pipelines.resolve_to_scaled);
    commandbuffer_set_specialization_constant(cbh_get(&self->cmd),
          SpecConstIndex_ExpandedColor, !psx_hdr_active &&
          self->render_state.color_mode == PSX_INTERNAL_COLOR_32BPP);
@@ -10872,40 +10914,54 @@ static void renderer_hazard(Renderer *self, StatusFlags flags)
    commandbuffer_barrier_simple(cbh_get(&self->cmd), src_stages, src_access, dst_stages, dst_access);
 }
 
-static void renderer_flush_resolves(Renderer *self)
+static void renderer_flush_scaled_resolves(Renderer *self,
+      Rect2DVec *rects, bool parts)
 {
    struct Push
    {
       float inv_size[2];
       uint32_t scale;
    };
+   struct Push push;
+   const unsigned size = Rect2DVec_size(rects);
+   unsigned i;
 
-   if (!Rect2DVec_empty(&self->queue.scaled_resolves) && self->msaa > 1 &&
-         !device_can_store_multisampled())
-      renderer_msaa_fill(self);
-   else if (!Rect2DVec_empty(&self->queue.scaled_resolves))
+   if (!size)
+      return;
+   renderer_ensure_command_buffer(self);
+   renderer_set_scaled_resolve_state(self, parts);
+
+   commandbuffer_set_texture_view_stock(cbh_get(&self->cmd), 0, 1, image_get_view(ih_get(&self->framebuffer)), StockSampler_NearestClamp);
+   if (self->msaa > 1)
+      commandbuffer_set_storage_texture(cbh_get(&self->cmd), 0, 0, image_get_view(ih_get(&self->scaled_framebuffer_msaa)));
+   else
+      commandbuffer_set_storage_texture(cbh_get(&self->cmd), 0, 0, iv_get(imageview_vec_at(&self->scaled_views, 0)));
+
+   push.inv_size[0] = 1.0f / (self->scaling * FB_WIDTH);
+   push.inv_size[1] = 1.0f / (self->scaling * FB_HEIGHT);
+   push.scale       = self->scaling;
+   for (i = 0; i < size; i += 1024)
    {
-      unsigned size;
-      renderer_ensure_command_buffer(self);
-      renderer_set_scaled_resolve_state(self);
+      const unsigned to_run = min_(size - i, 1024u);
+      void *ptr;
+      commandbuffer_push_constants(cbh_get(&self->cmd), &push, 0, sizeof(push));
+      ptr = commandbuffer_allocate_constant_data(cbh_get(&self->cmd), 1, 0, to_run * sizeof(VkRect2D));
+      memcpy(ptr, Rect2DVec_data(rects) + i, to_run * sizeof(VkRect2D));
+      commandbuffer_dispatch(cbh_get(&self->cmd), self->scaling, self->scaling, to_run);
+   }
+}
 
-      commandbuffer_set_texture_view_stock(cbh_get(&self->cmd), 0, 1, image_get_view(ih_get(&self->framebuffer)), StockSampler_NearestClamp);
-      if (self->msaa > 1)
-         commandbuffer_set_storage_texture(cbh_get(&self->cmd), 0, 0, image_get_view(ih_get(&self->scaled_framebuffer_msaa)));
-      else
-         commandbuffer_set_storage_texture(cbh_get(&self->cmd), 0, 0, iv_get(imageview_vec_at(&self->scaled_views, 0)));
-
-      size = Rect2DVec_size(&self->queue.scaled_resolves);
-      { unsigned i; for (i = 0; i < size; i += 1024) {
-         void * ptr;
-         unsigned to_run = min_(size - i, 1024u);
-
-         struct Push push = { { 1.0f / (self->scaling * FB_WIDTH), 1.0f / (self->scaling * FB_HEIGHT) }, self->scaling };
-         commandbuffer_push_constants(cbh_get(&self->cmd), &push, 0, sizeof(push));
-         ptr = commandbuffer_allocate_constant_data(cbh_get(&self->cmd), 1, 0, to_run * sizeof(VkRect2D));
-         memcpy(ptr, Rect2DVec_data(&self->queue.scaled_resolves) + i, to_run * sizeof(VkRect2D));
-         commandbuffer_dispatch(cbh_get(&self->cmd), self->scaling, self->scaling, to_run);
-      } }
+static void renderer_flush_resolves(Renderer *self)
+{
+   if (self->msaa > 1 && !device_can_store_multisampled())
+   {
+      if (!Rect2DVec_empty(&self->queue.scaled_resolves))
+         renderer_msaa_fill(self);
+   }
+   else
+   {
+      renderer_flush_scaled_resolves(self, &self->queue.scaled_resolves, false);
+      renderer_flush_scaled_resolves(self, &self->queue.scaled_part_resolves, true);
    }
 
    if (!Rect2DVec_empty(&self->queue.unscaled_resolves))
@@ -10935,7 +10991,30 @@ static void renderer_flush_resolves(Renderer *self)
    }
 
    Rect2DVec_clear(&self->queue.scaled_resolves);
+   Rect2DVec_clear(&self->queue.scaled_part_resolves);
    Rect2DVec_clear(&self->queue.unscaled_resolves);
+}
+
+/* Whether a rect that is a part of a block can be brought from native VRAM
+ * into the scaled image */
+static bool renderer_can_resolve_parts(const Renderer *self)
+{
+   return self->pipelines.resolve_part_to_scaled ||
+         (self->msaa > 1 && !device_can_store_multisampled());
+}
+
+static void renderer_resolve_part(Renderer *self, const TTRect *rect)
+{
+   VkRect2D part;
+   part.offset.x      = (int32_t)rect->x;
+   part.offset.y      = (int32_t)rect->y;
+   part.extent.width  = rect->width;
+   part.extent.height = rect->height;
+   /* (drawn, any rect is as good) */
+   if (self->pipelines.resolve_part_to_scaled)
+      Rect2DVec_push(&self->queue.scaled_part_resolves, &part);
+   else
+      Rect2DVec_push(&self->queue.scaled_resolves, &part);
 }
 
 static void renderer_resolve(Renderer *self,
@@ -13587,11 +13666,11 @@ static void renderer_msaa_pass_end(Renderer *self, unsigned vertices)
    commandbuffer_barrier_simple(cbh_get(&self->cmd), stages, access, stages, access);
 }
 
-/* The queued fills from native VRAM: resolve.comp's blocks, as quads. */
+/* The queued fills from native VRAM: resolve.comp's blocks, and parts of
+ * them, as quads. */
 static void renderer_msaa_fill(Renderer *self)
 {
    const unsigned size = Rect2DVec_size(&self->queue.scaled_resolves);
-   const unsigned side = BLOCK_WIDTH * self->scaling;
    unsigned i, k;
    for (i = 0; i < size; i += 1024)
    {
@@ -13609,7 +13688,9 @@ static void renderer_msaa_fill(Renderer *self)
       commandbuffer_set_specialization_constant_mask(cbh_get(&self->cmd), -1);
       for (k = 0; k < to_run; k++)
          n += renderer_msaa_rect(self, v + n, (unsigned)rects[k].offset.x * self->scaling,
-               (unsigned)rects[k].offset.y * self->scaling, side, side, 0, 0, false);
+               (unsigned)rects[k].offset.y * self->scaling,
+               rects[k].extent.width * self->scaling,
+               rects[k].extent.height * self->scaling, 0, 0, false);
       renderer_msaa_pass_end(self, n);
    }
 }
@@ -14310,6 +14391,7 @@ static uint16_t *renderer_copy_cpu_to_vram(Renderer *self, const TTRect *rect,
    struct UploadRing *ring = NULL;
    uint32_t           elem = 0;
    uint16_t          *dst;
+   FBAtlasParts       parts;
    struct Push
    {
       TTRect   rect;
@@ -14317,8 +14399,13 @@ static uint16_t *renderer_copy_cpu_to_vram(Renderer *self, const TTRect *rect,
       uint32_t mask_or;
    };
 
+   parts.count = 0;
    renderer_scanout_written(self, rect);
-   fbatlas_load_image(&self->atlas, rect);
+   /* (under the mask bit native VRAM does not say which pixels were let
+    * through at a higher resolution) */
+   fbatlas_load_image(&self->atlas, rect,
+         renderer_can_resolve_parts(self) && !self->render_state.mask_test
+         ? &parts : NULL);
    /* CPU-uploaded pixels replace any GPU-written provenance. */
    vram_prov_op(self, (int)rect->x, (int)rect->y,
          (int)rect->width, (int)rect->height, 0);
@@ -14341,6 +14428,7 @@ static uint16_t *renderer_copy_cpu_to_vram(Renderer *self, const TTRect *rect,
             (VkDeviceSize)elem * sizeof(uint16_t), size);
       commandbuffer_push_constants(cbh_get(&self->cmd), &push, 0, sizeof(push));
       commandbuffer_dispatch(cbh_get(&self->cmd), (rect->width + 7) >> 3, (rect->height + 7) >> 3, 1);
+      fbatlas_loaded_image(&self->atlas, rect, &parts);
       *mapped = bh_get(&ring->buf);
       return dst;
    }
@@ -14397,6 +14485,7 @@ static uint16_t *renderer_copy_cpu_to_vram(Renderer *self, const TTRect *rect,
    }
    }
 
+   fbatlas_loaded_image(&self->atlas, rect, &parts);
    *mapped = bh_get(owned);
    return (uint16_t *)device_map_host_buffer(self->device, bh_get(owned), MEMORY_ACCESS_WRITE_BIT);
 }
@@ -14482,6 +14571,7 @@ static void renderer_fini(Renderer *self)
    SemiTransparentStateVec_free_storage(&self->queue.semi_transparent_state);
    PGXPDepthGroupVec_free_storage(&self->queue.depth_groups);
    Rect2DVec_free_storage(&self->queue.scaled_resolves);
+   Rect2DVec_free_storage(&self->queue.scaled_part_resolves);
    Rect2DVec_free_storage(&self->queue.unscaled_resolves);
    Rect2DVec_free_storage(&self->queue.scaled_texture_reads);
    BlitInfoVec_free_storage(&self->queue.scaled_blits);
@@ -15055,7 +15145,12 @@ static void renderer_prepare_pipelines(Renderer *self)
       /* (none where the multisampled framebuffer is filled by draws) */
       if (self->pipelines.resolve_to_scaled)
       {
-         renderer_set_scaled_resolve_state(self);
+         renderer_set_scaled_resolve_state(self, false);
+         commandbuffer_prepare_dispatch(cmd);
+      }
+      if (self->pipelines.resolve_part_to_scaled)
+      {
+         renderer_set_scaled_resolve_state(self, true);
          commandbuffer_prepare_dispatch(cmd);
       }
       renderer_set_unscaled_resolve_state(self, false);
@@ -25013,7 +25108,10 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
 
 #endif /* RHI_DEVICE_LAYER_EXTERNAL */
 
-   static void fbatlas_load_image(FBAtlas *self, const TTRect *rect)
+   /* @parts gets the blocks fbatlas_loaded_image puts back in the scaled
+    * image after the upload; NULL without a way to. */
+   static void fbatlas_load_image(FBAtlas *self, const TTRect *rect,
+         FBAtlasParts *parts)
    {
       unsigned xend;
       unsigned xbegin;
@@ -25021,6 +25119,28 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
          return;
 
       fbatlas_palette_preserve(self, rect);
+      if (parts)
+      {
+         const unsigned x1 = rect->x + rect->width;
+         const unsigned y1 = rect->y + rect->height;
+         unsigned x, y;
+         for (y = rect->y / BLOCK_HEIGHT; y * BLOCK_HEIGHT < y1; y++)
+            for (x = rect->x / BLOCK_WIDTH; x * BLOCK_WIDTH < x1; x++)
+            {
+               unsigned owner;
+               if (     x * BLOCK_WIDTH >= rect->x && (x + 1) * BLOCK_WIDTH <= x1
+                     && y * BLOCK_HEIGHT >= rect->y && (y + 1) * BLOCK_HEIGHT <= y1)
+                  continue;
+               owner = (*fbatlas_info(self, x, y)) & STATUS_OWNERSHIP_MASK;
+               if ((owner == STATUS_SFB_ONLY || owner == STATUS_SFB_PREFER)
+                     && parts->count < FBATLAS_MAX_PARTS)
+               {
+                  parts->block[parts->count][0] = (uint16_t)x;
+                  parts->block[parts->count][1] = (uint16_t)y;
+                  parts->count++;
+               }
+            }
+      }
       fbatlas_write_compute(self, Domain_Unscaled, rect);
 
       xbegin = rect->x / BLOCK_WIDTH;
@@ -25029,6 +25149,42 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
       unsigned yend = (rect->y + rect->height - 1) / BLOCK_HEIGHT;
       { unsigned y; for (y = ybegin; y <= yend; y++)
          { unsigned x; for (x = xbegin; x <= xend; x++) (*fbatlas_info(self, x, y)) &= ~STATUS_TEXTURE_RENDERED; } }
+      }
+   }
+
+   /* The upload is recorded: its part of the blocks that are upscaled around
+    * it goes into the scaled image, which has the rest of them still. */
+   static void fbatlas_loaded_image(FBAtlas *self, const TTRect *rect,
+         const FBAtlasParts *parts)
+   {
+      const unsigned x1 = rect->x + rect->width;
+      const unsigned y1 = rect->y + rect->height;
+      StatusFlags hazards = 0;
+      unsigned i;
+
+      if (!parts->count)
+         return;
+      for (i = 0; i < parts->count; i++)
+         hazards |= *fbatlas_info(self, parts->block[i][0], parts->block[i][1]);
+      hazards &= STATUS_FB_WRITE | STATUS_SFB_WRITE | STATUS_SFB_READ;
+      if (hazards)
+         fbatlas_pipeline_barrier(self, hazards);
+
+      for (i = 0; i < parts->count; i++)
+      {
+         const unsigned bx = parts->block[i][0] * BLOCK_WIDTH;
+         const unsigned by = parts->block[i][1] * BLOCK_HEIGHT;
+         const unsigned x  = max_(bx, rect->x), y = max_(by, rect->y);
+         StatusFlags *info = fbatlas_info(self, parts->block[i][0], parts->block[i][1]);
+         TTRect part;
+         part.x      = x & (FB_WIDTH - 1);
+         part.y      = y & (FB_HEIGHT - 1);
+         part.width  = min_(bx + BLOCK_WIDTH, x1) - x;
+         part.height = min_(by + BLOCK_HEIGHT, y1) - y;
+         *info = (*info & ~STATUS_OWNERSHIP_MASK) | STATUS_SFB_PREFER
+               | STATUS_COMPUTE_FB_READ | STATUS_COMPUTE_SFB_WRITE;
+         fbatlas_mark_blocks(self->scaled_snapshot_stale, &part);
+         renderer_resolve_part(self->listener, &part);
       }
    }
 

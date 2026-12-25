@@ -5,6 +5,7 @@
 # driver's. Content is gen_mix_exe.py's, with
 # - copies from native textures into the drawing, over parts of it and under
 #   the mask bit: what they leave keeps its resolution;
+# - uploads over parts of the drawing, as well with 4x MSAA;
 # - the mask bit asked for only after most was drawn: each pixel has its own.
 #
 # Usage (from the repository root, after a HAVE_HW=1 build):
@@ -25,12 +26,12 @@ mkdir -p "$SYS"
 [ -f "$SYS/scph5501.bin" ] || head -c 524288 /dev/zero > "$SYS/scph5501.bin"
 fail=0
 
-# lane <kinds> <seed>
+# lane <kinds> <seed> [samples]
 lane()
 {
    vars="${P}_renderer_software_fb=disabled;${P}_pgxp_mode=disabled"
    vars="$vars;${P}_dither_mode=disabled;${P}_color_format=24bit"
-   vars="$vars;${P}_msaa=1x;${P}_internal_resolution=4x"
+   vars="$vars;${P}_msaa=${3:-1x};${P}_internal_resolution=4x"
    python3 tools/glhost/gen_mix_exe.py "$OUT/mix.exe" "$1" "$2"
    GLHOST_DUMP_INTERVAL=$FRAMES GLHOST_VARS="$vars;${P}_renderer=hardware_gl" \
       tools/glhost/glhost "$CORE" "$OUT/mix.exe" - "$FRAMES" "$OUT/gl" \
@@ -38,7 +39,9 @@ lane()
    VKHOST_DUMP_INTERVAL=$FRAMES VKHOST_VARS="$vars;${P}_renderer=hardware_vk" \
       tools/vkhost/vkhost "$CORE" "$OUT/mix.exe" - "$FRAMES" "$OUT/vk" \
       > "$OUT/vk.log" 2>&1 || { tail -5 "$OUT/vk.log"; exit 1; }
-   python3 - "$OUT" "$FRAMES" "$1 $2" <<'PY' || fail=1
+   grep -q ' 0 validation errors' "$OUT/vk.log" \
+      || { echo "$1 $2: validation errors"; fail=1; }
+   python3 - "$OUT" "$FRAMES" "$*" <<'PY' || fail=1
 import sys
 out, frame, what = sys.argv[1:]
 def picture(n):
@@ -60,6 +63,9 @@ done
 for seed in 1 2 3; do
    lane tex+semi+mask+copy+fill+gouraud+window+line+late "$seed"
 done
+lane tex+gouraud+load 3
+lane tex+gouraud+load 5
+lane tex+gouraud+load 5 4x
 
 [ "$fail" = 0 ] || { echo 'scaled_lanes: FAIL'; exit 1; }
 echo 'scaled_lanes: PASS'

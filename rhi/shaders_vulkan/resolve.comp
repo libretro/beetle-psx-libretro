@@ -58,6 +58,12 @@ layout(push_constant, std430) uniform PushMe
 void main()
 {
 #if defined(SCALED)
+#if defined(PART)
+	/* The rect is a part of a block, zw its size: the rest is not written. */
+	if (any(greaterThanEqual(gl_GlobalInvocationID.xy,
+			offsets[gl_WorkGroupID.z].zw * registers.scale)))
+		return;
+#endif
 	uvec2 coord = gl_GlobalInvocationID.xy + offsets[gl_WorkGroupID.z].xy * registers.scale;
 	vec2 uv = (vec2(coord) + 0.5) * registers.inv_source_size;
 	uint value = textureLod(uUnscaled, uv, 0.0).x;

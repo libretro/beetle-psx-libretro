@@ -17,6 +17,7 @@
  * in rhi/DEKO3D_BACKEND.md. C89 but for what deko3d.h itself needs. */
 
 #define RHI_DEVICE_LAYER_EXTERNAL
+#define RHI_NO_PART_RESOLVE
 #include "rhi_lib_vulkan.c"
 
 #include <memalign.h>

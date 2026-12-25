@@ -43,7 +43,8 @@ UAM="${UAM:-$(sh tools/spirv_deko3d/build_uam.sh)}"
 UAM2="${UAM2:-$(command -v uam2 || true)}"
 mkdir -p "$WORK/switch2"
 
-sed -n 's/^VK_SPIRV_MODULE([a-z0-9_]*, "\(.*\)\.inc")$/\1/p' "$VK/modules.h" > "$WORK/list"
+sed -n 's/^VK_SPIRV_MODULE([a-z0-9_]*, "\(.*\)\.inc")$/\1/p' "$VK/modules.h" \
+   | grep -v '^resolve\.part\.' > "$WORK/list"   # (RHI_NO_PART_RESOLVE)
 while read -r m; do
    case "$m" in
       *.vert) stage=vert ;;

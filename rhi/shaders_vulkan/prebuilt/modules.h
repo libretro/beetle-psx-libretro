@@ -103,3 +103,11 @@ VK_SPIRV_MODULE(mipmap_energy_blur_frag, "mipmap.energy.blur.frag.inc")
  * so the packs' text, as they were) */
 VK_SPIRV_MODULE(resolve_to_unscaled_hdr16, "resolve.hdr16.unscaled.comp.inc")
 VK_SPIRV_MODULE(resolve_msaa_to_unscaled_hdr16, "resolve.hdr16.msaa.unscaled.comp.inc")
+/* (not for deko3d, whose packs are a frame each: any change is all of it.
+ * Its renderer does without, see renderer_can_resolve_parts) */
+#ifndef RHI_NO_PART_RESOLVE
+VK_SPIRV_MODULE(resolve_part_to_scaled, "resolve.part.scaled.comp.inc")
+VK_SPIRV_MODULE(resolve_part_to_scaled_hdr16, "resolve.part.hdr16.scaled.comp.inc")
+VK_SPIRV_MODULE(resolve_part_to_msaa_scaled, "resolve.part.msaa.scaled.comp.inc")
+VK_SPIRV_MODULE(resolve_part_to_msaa_scaled_hdr16, "resolve.part.hdr16.msaa.scaled.comp.inc")
+#endif

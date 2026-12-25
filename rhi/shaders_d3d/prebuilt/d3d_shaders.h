@@ -2,10 +2,10 @@
  * Indices, infos, specialization defaults and pack offsets of the
  * D3D renderers' shaders (rhi/rhi_d3d_shaders.h). */
 
-#define RHI_D3D_NUM_SHADERS 102
-#define RHI_D3D_DXBC_PACK_BYTES 4243128u
-#define RHI_D3D_DXIL_PACK_BYTES 2483215u
-#define RHI_D3D_DXIL_PACK_HASH 0x0496da5b4b7575dfull
+#define RHI_D3D_NUM_SHADERS 106
+#define RHI_D3D_DXBC_PACK_BYTES 4246224u
+#define RHI_D3D_DXIL_PACK_BYTES 2494855u
+#define RHI_D3D_DXIL_PACK_HASH 0xa2be8c724cc554cfull
 
 enum rhi_d3d_shader_id
 {
@@ -109,12 +109,16 @@ enum rhi_d3d_shader_id
    RHI_D3D_SHADER_mipmap_energy_blur_frag = 97,
    RHI_D3D_SHADER_resolve_hdr16_unscaled_comp = 98,
    RHI_D3D_SHADER_resolve_hdr16_msaa_unscaled_comp = 99,
-   RHI_D3D_SHADER_upscaler_texels_vert = 100,
-   RHI_D3D_SHADER_upscaler_texels_frag = 101
+   RHI_D3D_SHADER_resolve_part_scaled_comp = 100,
+   RHI_D3D_SHADER_resolve_part_hdr16_scaled_comp = 101,
+   RHI_D3D_SHADER_resolve_part_msaa_scaled_comp = 102,
+   RHI_D3D_SHADER_resolve_part_hdr16_msaa_scaled_comp = 103,
+   RHI_D3D_SHADER_upscaler_texels_vert = 104,
+   RHI_D3D_SHADER_upscaler_texels_frag = 105
 };
 
 /* The module each is made from (rhi/shaders_vulkan/prebuilt/<name>.inc). */
-static const char *const rhi_d3d_shader_names[102] = {
+static const char *const rhi_d3d_shader_names[106] = {
    "quad.vert",
    "upscaler_motion.vert",
    "upscaler_motion.frag",
@@ -215,11 +219,15 @@ static const char *const rhi_d3d_shader_names[102] = {
    "mipmap.energy.blur.frag",
    "resolve.hdr16.unscaled.comp",
    "resolve.hdr16.msaa.unscaled.comp",
+   "resolve.part.scaled.comp",
+   "resolve.part.hdr16.scaled.comp",
+   "resolve.part.msaa.scaled.comp",
+   "resolve.part.hdr16.msaa.scaled.comp",
    "upscaler_texels.vert",
    "upscaler_texels.frag"
 };
 
-static const struct rhi_d3d_shader_info rhi_d3d_shader_infos[102] = {
+static const struct rhi_d3d_shader_info rhi_d3d_shader_infos[106] = {
    { RHI_D3D_STAGE_VS, { 1u, 1u, 1u }, { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 1u }, 0x1u, 1u, { { 255u, 0u, 6u, 13u } } },
    { RHI_D3D_STAGE_VS, { 1u, 1u, 1u }, { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 2u }, 0x3u, 1u, { { 255u, 0u, 6u, 13u } } },
    { RHI_D3D_STAGE_PS, { 1u, 1u, 1u }, { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 1u }, 0x0u, 1u, { { 255u, 0u, 6u, 13u } } },
@@ -320,11 +328,15 @@ static const struct rhi_d3d_shader_info rhi_d3d_shader_infos[102] = {
    { RHI_D3D_STAGE_PS, { 1u, 1u, 1u }, { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 3u }, 0x0u, 3u, { { 0u, 0u, 1u, 0u }, { 0u, 0u, 2u, 0u }, { 255u, 0u, 6u, 13u } } },
    { RHI_D3D_STAGE_CS, { 8u, 8u, 1u }, { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 1024u, 0u, 9u, 0u }, 0x0u, 5u, { { 1u, 0u, 4u, 10u }, { 0u, 1u, 1u, 1u }, { 0u, 1u, 2u, 1u }, { 0u, 0u, 3u, 0u }, { 2u, 0u, 7u, 12u } } },
    { RHI_D3D_STAGE_CS, { 8u, 8u, 1u }, { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 1024u, 0u, 9u, 0u }, 0x0u, 5u, { { 1u, 0u, 4u, 10u }, { 0u, 1u, 1u, 1u }, { 0u, 1u, 2u, 1u }, { 0u, 0u, 3u, 0u }, { 2u, 0u, 7u, 12u } } },
+   { RHI_D3D_STAGE_CS, { 8u, 8u, 1u }, { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 1024u, 0u, 9u, 1u }, 0x0u, 6u, { { 1u, 0u, 4u, 10u }, { 255u, 0u, 6u, 13u }, { 0u, 1u, 1u, 1u }, { 0u, 1u, 2u, 1u }, { 0u, 0u, 3u, 0u }, { 2u, 0u, 7u, 12u } } },
+   { RHI_D3D_STAGE_CS, { 8u, 8u, 1u }, { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 1024u, 0u, 9u, 1u }, 0x0u, 6u, { { 1u, 0u, 4u, 10u }, { 255u, 0u, 6u, 13u }, { 0u, 1u, 1u, 1u }, { 0u, 1u, 2u, 1u }, { 0u, 0u, 3u, 0u }, { 2u, 0u, 7u, 12u } } },
+   { RHI_D3D_STAGE_CS, { 8u, 8u, 1u }, { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 1024u, 0u, 9u, 1u }, 0x0u, 6u, { { 1u, 0u, 4u, 10u }, { 255u, 0u, 6u, 13u }, { 0u, 1u, 1u, 1u }, { 0u, 1u, 2u, 1u }, { 0u, 0u, 3u, 0u }, { 2u, 0u, 7u, 12u } } },
+   { RHI_D3D_STAGE_CS, { 8u, 8u, 1u }, { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 1024u, 0u, 9u, 1u }, 0x0u, 6u, { { 1u, 0u, 4u, 10u }, { 255u, 0u, 6u, 13u }, { 0u, 1u, 1u, 1u }, { 0u, 1u, 2u, 1u }, { 0u, 0u, 3u, 0u }, { 2u, 0u, 7u, 12u } } },
    { RHI_D3D_STAGE_VS, { 1u, 1u, 1u }, { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 2u }, 0x1fu, 1u, { { 255u, 0u, 6u, 13u } } },
    { RHI_D3D_STAGE_PS, { 1u, 1u, 1u }, { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 1u }, 0x0u, 3u, { { 0u, 0u, 1u, 0u }, { 0u, 0u, 2u, 0u }, { 255u, 0u, 6u, 13u } } },
 };
 
-static const struct rhi_d3d_shader_specs rhi_d3d_shader_specs[102] = {
+static const struct rhi_d3d_shader_specs rhi_d3d_shader_specs[106] = {
    { 0u, {} },
    { 0u, {} },
    { 0u, {} },
@@ -425,6 +437,10 @@ static const struct rhi_d3d_shader_specs rhi_d3d_shader_specs[102] = {
    { 0u, {} },
    { 5u, { { 1u, 0x0u }, { 3u, 0x1u }, { 7u, 0x0u }, { 8u, 0x0u }, { 0u, 0x1u } } },
    { 5u, { { 1u, 0x0u }, { 3u, 0x1u }, { 0u, 0x1u }, { 7u, 0x0u }, { 8u, 0x0u } } },
+   { 1u, { { 8u, 0x0u } } },
+   { 1u, { { 8u, 0x0u } } },
+   { 1u, { { 8u, 0x0u } } },
+   { 1u, { { 8u, 0x0u } } },
    { 0u, {} },
    { 0u, {} },
 };
@@ -432,7 +448,7 @@ static const struct rhi_d3d_shader_specs rhi_d3d_shader_specs[102] = {
 /* Offset and size of each shader in the unpacked frames; size 0:
  * none (DXBC: multisampled storage images; DXIL: graphics stages,
  * which come in pairs). */
-static const uint32_t rhi_d3d_dxbc_blobs[102][2] = {
+static const uint32_t rhi_d3d_dxbc_blobs[106][2] = {
    { 0u, 576u },
    { 576u, 688u },
    { 1264u, 452u },
@@ -533,11 +549,15 @@ static const uint32_t rhi_d3d_dxbc_blobs[102][2] = {
    { 4233140u, 1972u },
    { 4235112u, 3952u },
    { 4239064u, 4064u },
+   { 4243128u, 1548u },
+   { 4244676u, 1548u },
+   { 0u, 0u },
+   { 0u, 0u },
    { 0u, 0u },
    { 0u, 0u },
 };
 
-static const uint32_t rhi_d3d_dxil_blobs[102][2] = {
+static const uint32_t rhi_d3d_dxil_blobs[106][2] = {
    { 0u, 0u },
    { 0u, 0u },
    { 0u, 0u },
@@ -638,6 +658,10 @@ static const uint32_t rhi_d3d_dxil_blobs[102][2] = {
    { 0u, 0u },
    { 2467808u, 4324u },
    { 2472132u, 4156u },
+   { 2476288u, 2836u },
+   { 2479124u, 2836u },
+   { 2481960u, 2984u },
+   { 2484944u, 2984u },
    { 0u, 0u },
    { 0u, 0u },
 };
@@ -709,5 +733,5 @@ static const uint32_t rhi_d3d_dxil_pairs[64][6] = {
    { RHI_D3D_SHADER_textured_vert, RHI_D3D_SHADER_textured_msaa_unscaled_frag, 2265600u, 5733u, 2271336u, 93319u },
    { RHI_D3D_SHADER_textured_vert, RHI_D3D_SHADER_textured_unscaled_frag, 2364656u, 5733u, 2370392u, 93319u },
    { RHI_D3D_SHADER_upscaler_motion_vert, RHI_D3D_SHADER_upscaler_motion_frag, 2463712u, 2164u, 2465876u, 1932u },
-   { RHI_D3D_SHADER_upscaler_texels_vert, RHI_D3D_SHADER_upscaler_texels_frag, 2476288u, 3286u, 2479576u, 3639u },
+   { RHI_D3D_SHADER_upscaler_texels_vert, RHI_D3D_SHADER_upscaler_texels_frag, 2487928u, 3286u, 2491216u, 3639u },
 };
