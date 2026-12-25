@@ -10509,7 +10509,8 @@ static ImageHandle renderer_scanout_to_texture(Renderer *self)
    mp.uv_max[1]     = push.uv_max[1];
    mp.max_bias      = push.max_bias;
    mp.sdr_eotf      = psx_hdr_sdr_eotf;
-   mp.src_primaries = psx_src_primaries;
+   /* (a cable's picture gets them as it comes out of the chain) */
+   mp.src_primaries = analog ? 0 : psx_src_primaries;
    commandbuffer_push_constants(cbh_get(&self->cmd), &mp, 0, sizeof(mp));
    }
    else
@@ -10525,7 +10526,7 @@ static ImageHandle renderer_scanout_to_texture(Renderer *self)
    qp.range[0]      = push.scale[0];
    qp.range[1]      = push.scale[1];
    qp.sdr_eotf      = psx_hdr_sdr_eotf;
-   qp.src_primaries = psx_src_primaries;
+   qp.src_primaries = analog ? 0 : psx_src_primaries;
    commandbuffer_push_constants(cbh_get(&self->cmd), &qp, 0, sizeof(qp));
    }
    commandbuffer_set_specialization_constant(cbh_get(&self->cmd),
