@@ -230,6 +230,13 @@ bool rhi_intf_slot_capture(unsigned slot, uint16_t x, uint16_t y,
 void rhi_intf_slot_end(void);
 /* What is drawn from here to slot_end lies so much of a pixel further */
 void rhi_intf_slot_part(float x, float y);
+/* The same for what is drawn after a drawing offset (GP0 E5h) with n, 1 to 3,
+ * in its bits 22 and 23; after one with 0 there is none. rhi_slot_layers:
+ * any set since slot_begin */
+#define RHI_SLOT_LAYERS 3
+extern int rhi_slot_layers;
+void rhi_intf_slot_layer_part(unsigned n, float x, float y);
+void rhi_intf_slot_layer(unsigned n);
 void rhi_intf_slot_show(int slot);
 
 /* The picture goes on from somewhere else (the user loaded a state): what

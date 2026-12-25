@@ -3701,8 +3701,14 @@ void GPU_Picture(uint32_t address)
       case PATCH_MANAGER_PICTURE_PART:
          if (!pm_pic.rec)
             break;
-         rhi_intf_slot_part((float)(x & 4095) / 4096.0f,
-               (float)(y & 4095) / 4096.0f);
+         if (slot > RHI_SLOT_LAYERS)
+            break;
+         if (slot)
+            rhi_intf_slot_layer_part(slot, (float)(int16_t)x / 4096.0f,
+                  (float)(int16_t)y / 4096.0f);
+         else
+            rhi_intf_slot_part((float)(int16_t)x / 4096.0f,
+                  (float)(int16_t)y / 4096.0f);
          res = 1;
          break;
       case PATCH_MANAGER_PICTURE_CHECK:

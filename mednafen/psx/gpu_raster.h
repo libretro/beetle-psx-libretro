@@ -693,6 +693,9 @@ static void Command_DrawingOffset(PS_GPU* g, const uint32_t *cb)
 {
    g->OffsX = sign_x_to_s32(11, (*cb & 2047));
    g->OffsY = sign_x_to_s32(11, ((*cb >> 11) & 2047));
+   /* (a patch's picture only: PATCH_MANAGER_PICTURE_PART) */
+   if (rhi_slot_layers && GPU_ON_EMU_THREAD(g))
+      rhi_intf_slot_layer((*cb >> 22) & 3);
 }
 
 static void Command_MaskSetting(PS_GPU* g, const uint32_t *cb)

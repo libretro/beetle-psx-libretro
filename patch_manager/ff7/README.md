@@ -336,8 +336,11 @@ left as it was.
     shows may be named. A slot that holds a picture and is not being drawn is
     scheduled again by a SHOW.
   - PART (5): what is drawn from here on in the picture lies x and y, in
-    4096ths of a pixel, further than its places say; a hardware renderer
-    only.
+    4096ths of a pixel, signed, further than its places say; a hardware
+    renderer only, to its own pixels. With slot 1 to 3 it is for what comes
+    after a drawing offset (E5h) with that number in bits 22 and 23. A sprite's
+    side at the edge of the drawing area stays there then: the game has
+    no tile past it.
   - DROP (3), CHECK (4: x = 1 on, 0 off; every picture then compares all of
     VRAM after it with VRAM before; the answer is the pictures that left a
     difference and, shifted by 16, the refused requests).
@@ -1179,8 +1182,14 @@ missing at an edge.
   re-evaluating from the lerped angle for the turn or lerping entries), the
   scroll of all layers, rain drops, environment offsets, fades (the level,
   or from colour to colour).
-- The 2D background is tiles: a scroll between ticks moves by whole pixels
-  (the whole-pixel limit, 14).
+- The 2D background is tiles, put at whole pixels: a scroll between ticks
+  is to the nearest one, and what that leaves out, less than half a pixel, goes
+  to the core with PART (2.5). Up to three layers have their own, by a number
+  in bits 22 and 23 of the drawing offset their environment sets
+  (`fb_part`). A hardware renderer above 1x has them there, the models
+  with the layer they are drawn with; the software renderer, and any at 1x,
+  at the whole pixel. The game's own scroll is whole pixels a tick: one that
+  goes on every other tick rests between.
 - Field background flip-book animations (water, the hoop's blink) stay at
   the game's rate: a decision, not a defect.
 - A scene with a movie behind the field is left to the game's own pictures
@@ -3153,7 +3162,7 @@ Interpolated.
 | The way out (5.6) has steps of a field with the software renderer: the console's colours have none between | limit |
 | Field, world map, G-bike and submarine pictures two fields late, the coaster's one (the game's own pipeline) | gone: early pictures (5.5), the chocobo race, the snowboard and Fort Condor (a field there) and the battle (three fields or four of its five) too |
 | Field background flip-book animation stays at the game's rate | decision |
-| Whole-pixel limit of 2D tiles (scroll stepped mid-tick, clouds) | limit |
+| Whole-pixel limit of 2D tiles (scroll stepped mid-tick, clouds) | limit with the software renderer and at 1x; gone above it in the field (5.3) |
 | World map black sky of the old tree | gone on the NTSC-U disc: 6 pictures in a row at 120, the in-betweens with them, show the sky (the PAL check was at a place with no sky in view) |
 | World map encounter one field early (floor era) | gone: the same field at 120 as at Off (7) |
 | Battle: an effect's packets new in a frame have no earlier place to move from | limit: drawn as frame k's in the pictures between, up to one 3D frame early; held back, effects made anew every frame would thin out (6.1) |

@@ -30,6 +30,11 @@
 #                 Vulkan, each slot's triangle half a line lower
 #                 (PATCH_MANAGER_PICTURE_PART): it begins that much lower in
 #                 the slots' frames than in the direct ones
+#   vk1xlayer vk4xlayer
+#                 Vulkan, what a layer's drawing offset has
+#                 half a line higher: the triangle, and a tile whose lower
+#                 side is the drawing area's and stays there. At 1x it lies
+#                 on whole lines
 #
 # Usage (from the repository root, after a HAVE_HW=1 build):
 #   sh tools/patch_manager/picture_hw.sh [core.so] [lanes...]
@@ -38,7 +43,7 @@ cd "$(dirname "$0")/../.."
 CORE="${1:-./mednafen_psx_hw_libretro.so}"
 case "$CORE" in /*) ;; *) CORE="$PWD/$CORE" ;; esac
 [ $# -gt 0 ] && shift
-LANES="${*:-gl1x gl4x gl2xhw gl2xblit vk1x vk4x vk2xhw vk2xmsaa vk1xpart vk4xpart vk2xmsaapart vk4xfine vk2xhwfine}"
+LANES="${*:-gl1x gl4x gl2xhw gl2xblit vk1x vk4x vk2xhw vk2xmsaa vk1xpart vk4xpart vk2xmsaapart vk4xfine vk2xhwfine vk1xlayer vk4xlayer}"
 CC="${CC:-cc}"
 P=beetle_psx_hw
 FRAMES=320
@@ -55,7 +60,8 @@ $CC -std=c89 -pedantic -Wall -Wno-long-long -O1 -DHAVE_HW \
 (cd "$OUT" && ./files picture-files 70:51:1 100:80:0:0 120:80:0:1 140:80:0:2)
 mkdir "$OUT/part"
 (cd "$OUT/part" && ../files picture-files 70:2051:1 100:80:0:0 120:80:0:1 140:80:0:2)
-mkdir "$OUT/fine"
+mkdir "$OUT/fine" "$OUT/layer"
+(cd "$OUT/layer" && ../files picture-files 70:8051:1 100:80:0:0 120:80:0:1 140:80:0:2)
 (cd "$OUT/fine" && ../files picture-files 70:4051:1 100:80:0:0 120:80:0:1 140:80:0:2)
 
 # the pictures presented from frame FIRST on, one line for each run of
@@ -69,7 +75,9 @@ runs()
 frame_sum()
 {
    if [ -n "$fine" ]; then
-      "$OUT/files" picture-top "$1"
+      # (where a triangle ends is not looked at, a tile at the last row is)
+      "$OUT/files" picture-rows "$1" \
+         | awk -F '[-/]' '{ print $1 ($1 && $2 < $3 ? "" : "-" $2) "/" $3 }'
    elif [ -n "$part" ]; then
       set -- "$1" $(sed -n 2p "$1")
       head -c $(($(head -n 3 "$1" | wc -c) + $2 * 3 * ($3 * 2 / 3))) "$1" \
@@ -87,8 +95,9 @@ for lane in $LANES; do
    part=""
    fine=""
    disc="$OUT"
-   case "$lane" in *part) part=1; disc="$OUT/part" ;; *fine) fine=1; disc="$OUT/fine" ;; esac
-   case "$lane" in *1x|*1xpart) ;; *4x|*4xpart|*4xfine) vars="$vars;${P}_internal_resolution=4x" ;;
+   case "$lane" in *part) part=1; disc="$OUT/part" ;; *fine) fine=1; disc="$OUT/fine" ;;
+      *layer) fine=-1; disc="$OUT/layer" ;; esac
+   case "$lane" in *1x|*1xpart|*1xlayer) ;; *4x|*4xpart|*4xfine|*4xlayer) vars="$vars;${P}_internal_resolution=4x" ;;
       *) vars="$vars;${P}_internal_resolution=2x" ;; esac
    case "$lane" in *hw|*hwfine) vars="$vars;${P}_renderer_software_fb=disabled" ;; esac
    case "$lane" in *blit) hide="glCopyImageSubData,glCopyImageSubDataARB,glCopyImageSubDataEXT,glCopyImageSubDataOES,glCopyImageSubDataNV" ;; esac
@@ -125,14 +134,19 @@ for lane in $LANES; do
          ;;
    esac
    if [ -n "$fine" ]; then
-      # own, slots, own, direct: where the triangle begins in each
+      # own, slots, own, direct: where what is drawn begins in each, and
+      # with a layer's where it ends
       set -- $(cat "$OUT/$lane/runs")
       n=$((${1#*/} / 240))
-      if [ "$*" = "0/$((n * 240)) $((20 * n + n / 2 + 1))/$((n * 240)) 0/$((n * 240)) $((20 * n + 1))/$((n * 240))" ]; then
+      own="0-0/$((n * 240))"
+      last=""
+      [ "$fine" = 1 ] || last="-$((n * 240))"
+      if [ $# = 4 ] && [ "$1 $3" = "$own $own" ] && [ "${4%%[-/]*}" -gt 0 ] \
+            && [ "$2" = "$((${4%%[-/]*} + fine * (n / 2)))$last/$((n * 240))" ]; then
          echo "picture $lane: ok"
       else
          echo "picture $lane: FAILED"
-         echo "  the triangle's first rows: $*"
+         echo "  the rows drawn: $*"
          fail=1
       fi
       continue

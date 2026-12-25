@@ -943,11 +943,36 @@ void rhi_intf_set_display_mode(bool depth_24bpp,
  * whole pixels say. 0 but in a patch's picture */
 static float slot_part_x;
 static float slot_part_y;
+static float slot_layer[RHI_SLOT_LAYERS][2];
+static float slot_scale = 1.0f; /* the renderer's pixels to one */
+int rhi_slot_layers;
+
+/* To the renderer's own pixels: between two of them the texels would be
+ * taken at their edges */
+static float slot_part_snap(float v)
+{
+   return (float)floor(v * slot_scale + 0.5f) / slot_scale;
+}
 
 void rhi_intf_slot_part(float x, float y)
 {
-   slot_part_x = x;
-   slot_part_y = y;
+   slot_part_x = slot_part_snap(x);
+   slot_part_y = slot_part_snap(y);
+}
+
+void rhi_intf_slot_layer_part(unsigned n, float x, float y)
+{
+   if (n < 1 || n > RHI_SLOT_LAYERS)
+      return;
+   slot_layer[n - 1][0] = slot_part_snap(x);
+   slot_layer[n - 1][1] = slot_part_snap(y);
+   rhi_slot_layers      = 1;
+}
+
+void rhi_intf_slot_layer(unsigned n)
+{
+   slot_part_x = n ? slot_layer[n - 1][0] : 0.0f;
+   slot_part_y = n ? slot_layer[n - 1][1] : 0.0f;
 }
 
 void rhi_intf_push_triangle(
@@ -1096,10 +1121,24 @@ void rhi_intf_push_quad(
 
    if (slot_part_x != 0.0f || slot_part_y != 0.0f)
    {
-      p0x += slot_part_x; p0y += slot_part_y;
-      p1x += slot_part_x; p1y += slot_part_y;
-      p2x += slot_part_x; p2y += slot_part_y;
-      p3x += slot_part_x; p3y += slot_part_y;
+      float x0 = slot_part_x, y0 = slot_part_y, x1 = x0, y1 = y0;
+      /* A tile's side at the edge of the draw area stays there: the game
+       * has the next tile only where a whole pixel of it is seen */
+      if (rhi_slot_layers && is_sprite)
+      {
+         if (x0 > 0.0f && p0x == (float)tt_coh_dax)
+            x0 = 0.0f;
+         if (y0 > 0.0f && p0y == (float)tt_coh_day)
+            y0 = 0.0f;
+         if (x1 < 0.0f && p3x == (float)(tt_coh_dax + tt_coh_daw))
+            x1 = 0.0f;
+         if (y1 < 0.0f && p3y == (float)(tt_coh_day + tt_coh_dah))
+            y1 = 0.0f;
+      }
+      p0x += x0; p0y += y0;
+      p1x += x1; p1y += y0;
+      p2x += x0; p2y += y1;
+      p3x += x1; p3y += y1;
    }
 
 #ifdef RHI_DUMP
@@ -1591,16 +1630,20 @@ void rhi_intf_snapshot_release(uint32_t slot, uint32_t gen)
 
 bool rhi_intf_slot_begin(void)
 {
+   unsigned scale = 0;
    rhi_intf_slot_part(0.0f, 0.0f);
+   rhi_slot_layers = 0;
 #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
    if (rhi_type == RHI_OPENGL)
-      return rhi_gl_slot_begin();
+      scale = rhi_gl_slot_begin();
 #endif
 #if defined(HAVE_VULKAN)
    if (rhi_type == RHI_VULKAN)
-      return rhi_vulkan_slot_begin();
+      scale = rhi_vulkan_slot_begin();
 #endif
-   return false;
+   if (scale)
+      slot_scale = (float)scale;
+   return scale != 0;
 }
 
 void rhi_intf_slot_stash(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
@@ -1633,6 +1676,7 @@ bool rhi_intf_slot_capture(unsigned slot, uint16_t x, uint16_t y,
 void rhi_intf_slot_end(void)
 {
    rhi_intf_slot_part(0.0f, 0.0f);
+   rhi_slot_layers = 0;
 #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
    if (rhi_type == RHI_OPENGL)
       rhi_gl_slot_end();

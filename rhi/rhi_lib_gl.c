@@ -3246,7 +3246,7 @@ static bool gl_slot_texture(gl_renderer *renderer, gl_texture *tex,
    return false;
 }
 
-bool rhi_gl_slot_begin(void)
+unsigned rhi_gl_slot_begin(void)
 {
    gl_renderer *renderer = static_renderer.state_data;
    const gl_texture *live[GL_STATE_IMAGE_COUNT];
@@ -3254,18 +3254,18 @@ bool rhi_gl_slot_begin(void)
 
    if (     !rhi_gl_context_ready()
          || (!gl_caps.fp_glCopyImageSubData && !gl_caps.fp_glBlitFramebuffer))
-      return false;
+      return 0;
 
    if (!renderer->slot_sync)
       renderer->slot_sync = (struct gl_vram_sync *)
          malloc(sizeof(*renderer->slot_sync));
    if (!renderer->slot_sync)
-      return false;
+      return 0;
    gl_state_images(renderer, live);
    for (i = 0; i < GL_STATE_IMAGE_COUNT; i++)
       if (!gl_slot_texture(renderer, &renderer->slot_stash[i],
                live[i]->width, live[i]->height, live[i]->internal_format))
-         return false;
+         return 0;
 
    if (!gl_draw_buffer_is_empty(renderer->command_buffer))
       gl_renderer_draw(renderer);
@@ -3275,7 +3275,7 @@ bool rhi_gl_slot_begin(void)
          &renderer->slot_stash[GL_STATE_PALETTE], NULL, 0, 0, 0, 0,
          (GLint)live[GL_STATE_PALETTE]->width,
          (GLint)live[GL_STATE_PALETTE]->height);
-   return true;
+   return renderer->internal_upscaling;
 }
 
 void rhi_gl_slot_stash(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
@@ -3349,9 +3349,9 @@ void rhi_gl_slot_end(void)
    renderer->palette_cache = renderer->slot_palette;
 }
 #else
-bool rhi_gl_slot_begin(void)
+unsigned rhi_gl_slot_begin(void)
 {
-   return false;
+   return 0;
 }
 
 void rhi_gl_slot_stash(uint16_t x, uint16_t y, uint16_t w, uint16_t h,

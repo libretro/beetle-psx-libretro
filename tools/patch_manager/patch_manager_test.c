@@ -6336,23 +6336,27 @@ static const uint32_t picture_program[] = {
    0xAD520440u, 0x00511023u, 0x3042FFFFu, 0xAD420454u, 0xAD540444u, 0xAD550448u,
    0xAD4F044Cu, 0xAD590450u, 0xAD4E0458u, 0x8D420424u, 0x00000000u, 0x24420001u,
    0x1000FF03u, 0xAD420424u, 0x000512C0u, 0x3C0302F8u, 0x00431025u, 0xAD021810u,
-   0xAD171810u, 0xAD161810u, 0x320200C0u, 0x1040005Fu, 0x00000000u, 0x00061280u,
+   0xAD171810u, 0xAD161810u, 0x320200C0u, 0x10400074u, 0x00000000u, 0x00061280u,
    0x3C03E300u, 0x00621825u, 0xAD031810u, 0x24C300EFu, 0x00031A80u, 0x3463013Fu,
    0x3C01E400u, 0x00611825u, 0xAD031810u, 0x000612C0u, 0x3C03E500u, 0x00621825u,
    0xAD031810u, 0x32024000u, 0x10400006u, 0x00000000u, 0x34020005u, 0xAD620100u,
-   0x3C020800u, 0xAD620104u, 0xAD042064u, 0x3C023000u, 0x344200FFu, 0xAD021810u,
-   0x00051900u, 0x24630014u, 0x3C010014u, 0x00611825u, 0xAD031810u, 0x3402FF00u,
-   0xAD021810u, 0x00051D00u, 0x3C01003Cu, 0x3421012Cu, 0x00611821u, 0xAD031810u,
-   0x3C0200FFu, 0xAD021810u, 0x3C0200DCu, 0x34420064u, 0xAD021810u, 0x32021000u,
-   0x1040001Eu, 0x00000000u, 0x3C02E100u, 0x34420020u, 0xAD021810u, 0x241A0400u,
-   0x8D021814u, 0x3C030400u, 0x00431024u, 0x1040FFFCu, 0x00000000u, 0x3C026240u,
-   0x34424040u, 0xAD021810u, 0x001A1880u, 0x007A1821u, 0x306300FFu, 0x001AD840u,
-   0x037AD821u, 0x337B007Fu, 0x001BDC00u, 0x007B1825u, 0xAD031810u, 0x3C020010u,
-   0x34420010u, 0xAD021810u, 0x275AFFFFu, 0x1740FFEAu, 0x00000000u, 0x3C02E100u,
-   0xAD021810u, 0x3C02E403u, 0x3442BD3Fu, 0xAD021810u, 0x3C02E300u, 0xAD021810u,
-   0x3C02E500u, 0xAD021810u, 0x3C028000u, 0xAD021810u, 0x24C3005Au, 0x00031C00u,
-   0x34630082u, 0xAD031810u, 0x24C30096u, 0x00031C00u, 0x346300FAu, 0xAD031810u,
-   0x3C020010u, 0x34420010u, 0xAD021810u, 0x03E00008u, 0x00000000u
+   0x3C020800u, 0xAD620104u, 0xAD042064u, 0x32028000u, 0x10400013u, 0x00000000u,
+   0x34020105u, 0xAD620100u, 0x3C02F800u, 0xAD620104u, 0xAD042064u, 0x000612C0u,
+   0x3C03E540u, 0x00621825u, 0xAD031810u, 0x3C026000u, 0x344200FFu, 0xAD021810u,
+   0x3C0200E0u, 0x344200C8u, 0xAD021810u, 0x3C020010u, 0x34420010u, 0xAD021810u,
+   0x3C023000u, 0x344200FFu, 0xAD021810u, 0x00051900u, 0x24630014u, 0x3C010014u,
+   0x00611825u, 0xAD031810u, 0x3402FF00u, 0xAD021810u, 0x00051D00u, 0x3C01003Cu,
+   0x3421012Cu, 0x00611821u, 0xAD031810u, 0x3C0200FFu, 0xAD021810u, 0x3C0200DCu,
+   0x34420064u, 0xAD021810u, 0x32021000u, 0x1040001Eu, 0x00000000u, 0x3C02E100u,
+   0x34420020u, 0xAD021810u, 0x241A0400u, 0x8D021814u, 0x3C030400u, 0x00431024u,
+   0x1040FFFCu, 0x00000000u, 0x3C026240u, 0x34424040u, 0xAD021810u, 0x001A1880u,
+   0x007A1821u, 0x306300FFu, 0x001AD840u, 0x037AD821u, 0x337B007Fu, 0x001BDC00u,
+   0x007B1825u, 0xAD031810u, 0x3C020010u, 0x34420010u, 0xAD021810u, 0x275AFFFFu,
+   0x1740FFEAu, 0x00000000u, 0x3C02E100u, 0xAD021810u, 0x3C02E403u, 0x3442BD3Fu,
+   0xAD021810u, 0x3C02E300u, 0xAD021810u, 0x3C02E500u, 0xAD021810u, 0x3C028000u,
+   0xAD021810u, 0x24C3005Au, 0x00031C00u, 0x34630082u, 0xAD031810u, 0x24C30096u,
+   0x00031C00u, 0x346300FAu, 0xAD031810u, 0x3C020010u, 0x34420010u, 0xAD021810u,
+   0x03E00008u, 0x00000000u
 };
 
 #define PIC_RED   0x00800000u
@@ -7300,23 +7304,28 @@ static int unmapped_mode(const char *core_path, const char *dynarec)
  * (tools/patch_manager/picture_hw.sh): each of up to four arguments
  * "blank:what:lead:picture" has the program do what (hexadecimal, see
  * picture_test.S) at that vertical blank. */
-/* picture-top <ppm>: the first row that is not of one colour (but for what
- * an output's dither adds), from 1 (0: none), and the rows there are */
-static int picture_top(const char *path)
+/* picture-rows <ppm>: the first and the last row that are not of one colour
+ * (but for what an output's dither adds), from 1 (0: none), and the rows
+ * there are */
+static int picture_rows(const char *path)
 {
    FILE *f = fopen(path, "rb");
-   unsigned w, h, x, y, top = 0;
+   unsigned w, h, x, y, top = 0, last = 0;
    uint8_t *row;
    if (!f || fscanf(f, "P6 %u %u %*u", &w, &h) != 2 || fgetc(f) == EOF
          || !(row = (uint8_t *)malloc(w * 3u + 3u)))
       return 1;
-   for (y = 0; y < h && !top && fread(row, 3, w, f) == w; y++)
-      for (x = 3; x < w * 3u && !top; x++)
+   for (y = 0; y < h && fread(row, 3, w, f) == w; y++)
+      for (x = 3; x < w * 3u && last != y + 1; x++)
          if (abs((int)row[x] - (int)row[x % 3u]) > 16)
-            top = y + 1;
+         {
+            last = y + 1;
+            if (!top)
+               top = last;
+         }
    fclose(f);
    free(row);
-   printf("%u/%u\n", top, h);
+   printf("%u-%u/%u\n", top, last, h);
    return 0;
 }
 
@@ -11178,8 +11187,8 @@ int main(int argc, char **argv)
       r = ff7_early_mode(argv[2], argv[3]);
    else if (argc >= 3 && !strcmp(argv[1], "picture-files"))
       return picture_files(argc - 2, argv + 2);
-   else if (argc == 3 && !strcmp(argv[1], "picture-top"))
-      return picture_top(argv[2]);
+   else if (argc == 3 && !strcmp(argv[1], "picture-rows"))
+      return picture_rows(argv[2]);
    else
    {
       printf("usage: %s unit <serial> | core <core> <serial>"
@@ -11202,7 +11211,7 @@ int main(int argc, char **argv)
             " | ff7cast <core> <cue> [us|pal|int|jp]"
             " | ff7spells <core> <cue> [us|pal|int|jp]"
             " | picture-files <blank:what:lead:picture>..."
-            " | picture-top <ppm>\n");
+            " | picture-rows <ppm>\n");
       return 2;
    }
    if (argc == 5)

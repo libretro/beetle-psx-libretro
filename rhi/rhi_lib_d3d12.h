@@ -127,7 +127,7 @@ bool rhi_d3d12_snapshot_valid(uint32_t slot, uint32_t gen);
 bool rhi_d3d12_snapshot_restore(uint32_t slot, uint32_t gen);
 void rhi_d3d12_snapshot_release(uint32_t slot, uint32_t gen);
 
-bool rhi_d3d12_slot_begin(void);
+unsigned rhi_d3d12_slot_begin(void);
 void rhi_d3d12_slot_stash(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
                            bool back);
 bool rhi_d3d12_slot_capture(unsigned slot, uint16_t x, uint16_t y,

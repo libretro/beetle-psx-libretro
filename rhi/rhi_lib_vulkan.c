@@ -28358,9 +28358,10 @@ void rhi_vulkan_snapshot_release(uint32_t slot, uint32_t gen)
       renderer_snapshot_release(renderer, slot, gen);
 }
 
-bool rhi_vulkan_slot_begin(void)
+unsigned rhi_vulkan_slot_begin(void)
 {
-   return rhi_vulkan_context_ready() && renderer_slot_begin(renderer);
+   return rhi_vulkan_context_ready() && renderer_slot_begin(renderer)
+      ? renderer->scaling : 0;
 }
 
 void rhi_vulkan_slot_stash(uint16_t x, uint16_t y, uint16_t w, uint16_t h,

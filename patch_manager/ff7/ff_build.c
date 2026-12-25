@@ -133,6 +133,7 @@ static u32 fb_game(u32 fn, u32 a0, u32 a1, u32 a2, u32 a3);
 #define FB_GAP        8            /* fields between two logic ends that
                                     * are still neighbouring ticks */
 
+#define FB_PARTS 3u   /* the core's (PATCH_MANAGER_PICTURE_PART) */
 #define FB_HALF 512   /* the words of 64 bones */
 
 struct fb_model
@@ -234,6 +235,9 @@ struct ff_build
    u32 check;        /* FB_CHECK: the core's CHECK answer, the last build's:
                       * pictures that left VRAM changed | refused << 16 */
    struct fb_set set[2];
+   u32 parts;        /* how much further than whole pixels the layers of a
+                      * picture between lie, by number */
+   u32 part[FB_PARTS];
    u32 half[FB_HALF]; /* a model's own bones, while they are put half way */
 };
 /* A battle puts its models' faces here and 0 into the magic
@@ -257,6 +261,7 @@ typedef char fb_magic_at[
 #define PIC_SHOW  2u
 #define PIC_DROP  3u
 #define PIC_CHECK 4u
+#define PIC_PART  5u
 
 #ifdef FF_PIC_EMULATE
 /* The test bench on a core without (e): the same requests answered here.
@@ -479,6 +484,15 @@ static s32 fb_left(s32 step, u32 frac)
 {
    return step < 0 ? -fb_lerp_round(-step, 0, frac)
       : fb_lerp_round(step, 0, frac);
+}
+
+/* What the whole pixels of fb_left leave out, in 4096ths: how much further
+ * the layer lies */
+static u32 fb_part(const s32 *on, u32 frac)
+{
+   s32 x = (fb_left(on[0], frac) << 12) - on[0] * (s32)(4096u - frac);
+   s32 y = (fb_left(on[1], frac) << 12) - on[1] * (s32)(4096u - frac);
+   return ((u32)x & 0xffffu) | (u32)y << 16;
 }
 
 /* (a drawing offset is 11 bits each way, signed) */
@@ -772,7 +786,7 @@ static void fb_draw(u32 f)
 /* nonzero: drawn (zero: the core refused the slot) */
 static u32 fb_present(u32 i, u32 k)
 {
-   u32 f = FRAME(i);
+   u32 f = FRAME(i), j;
    if (fb.own)
       ;   /* begun before the drawing, for its uploads */
    else if (!ff_pic_begin(k, DRAWENV(i)))
@@ -780,6 +794,9 @@ static u32 fb_present(u32 i, u32 k)
       fb.refused++;
       return 0;
    }
+   for (j = 0; j < fb.parts; j++)
+      fb_req(PIC_PART, j + 1u, fb.part[j] & 0xffffu, fb.part[j] >> 16, 0, 0,
+            0);
    PutDrawEnv(DRAWENV(i));
    ClearImage(DRAWENV(i), 0, 0, 0);
    if (!NO_SCENE)
@@ -903,7 +920,7 @@ static void fb_fade_put(const s32 *a, const s32 *b, u32 frac)
 static u32 fb_between(u32 i, u32 frac, u32 k)
 {
    const struct fb_set *sa = &fb.set[fb.cur ^ 1], *sb = &fb.set[fb.cur];
-   u32 f = FRAME(i), a, j;
+   u32 f = FRAME(i), a, j, n;
    for (a = 0; a < sb->actors; a++)
    {
       const s32 *pa = sa->pos[a], *pb = sb->pos[a];
@@ -931,10 +948,32 @@ static u32 fb_between(u32 i, u32 frac, u32 k)
          (volatile u32 *)(f + FO(0x1748cu)),
          **(const volatile unsigned char *const volatile *)FA_SCRIPTS ^ 1u,
          frac);
+   fb.parts = 0;
    for (j = 0; j < FF_ENVS; j++)
-      FF_ENV(f, j)[2] = fb_off_y(fb_off_between(sb->envoff[j],
-               &sb->slide[FF_LAYERS + j], frac), (s32)i * FF_AREA_DY);
-   return fb_present(i, k);
+   {
+      const struct fb_slide *s = &sb->slide[FF_LAYERS + j];
+      const u32 part = fb_part(s->on, frac);
+      u32 n = 0;
+      if (part)
+      {
+         while (n < fb.parts && fb.part[n] != part)
+            n++;
+         if (n == FB_PARTS)
+            n = 0;
+         else
+         {
+            if (n == fb.parts)
+               fb.part[fb.parts++] = part;
+            n++;
+         }
+      }
+      /* (its number in bits 22 and 23, for the core) */
+      FF_ENV(f, j)[2] = (fb_off_y(fb_off_between(sb->envoff[j], s, frac),
+               (s32)i * FF_AREA_DY) & ~0xc00000u) | n << 22;
+   }
+   n = fb_present(i, k);
+   fb.parts = 0;
+   return n;
 }
 
 /* The library's queue hidden from the free work: what is in it is the
