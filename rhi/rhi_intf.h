@@ -219,7 +219,8 @@ void rhi_intf_return_to_frontend(void);
  * VRAM is what it was at slot_begin; slot_capture keeps the rectangle as
  * picture slot (below RHI_SLOT_PICTURES) at the internal resolution.
  * slot_show names the picture the frames from the next finalize on show
- * at the display's place instead of VRAM, -1 for none. */
+ * at the display's place instead of VRAM, -1 for none; rows of the display
+ * the picture does not have are VRAM's as they are at that frame. */
 #define RHI_SLOT_PICTURES 32
 bool rhi_intf_slot_begin(void);
 void rhi_intf_slot_stash(uint16_t x, uint16_t y, uint16_t w, uint16_t h,

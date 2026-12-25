@@ -3088,6 +3088,7 @@ Interpolated.
 | Battle host cost 3 to 6.6x stock | 3.2x stock a field (first battle at 120, lightrec: 52.9 M host instructions against 16.5 M); what is left is drawing the extra pictures (the span rasteriser, the GTE, the redraws' code) |
 | Lightrec residue (kernel/exception area, sound driver blocks) in several lanes | known |
 | GL and Vulkan picture paths run on lavapipe only, not on real GPUs | open |
+| The battle's pictures have the rows above the command windows only | by design: the windows are VRAM's at every present, on every renderer (`tools/patch_manager/picture_hw.sh`, the part lanes) |
 | Battle: the hand that points at a target seen at one present in four at 60 (the pictures covered it) | gone: in every picture (5.5) |
 | Battle: that hand follows the pad 1 to 4 fields later than the game's own | limit (5.5): it is the one of the field the frame's pictures were made in |
 | 480i LineSkipTest reads the scan's field (inexact at 3/2, 2/1) | gone: drawing skips the rows of the console's own field (`GPU_DrawField`); the stock lane draws in 480i at every setting |

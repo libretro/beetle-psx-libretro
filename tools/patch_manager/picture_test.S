@@ -36,6 +36,8 @@
  *       blending mode of adding
  *   2048 the pictures' rectangle, and the display, are at (16,244):
  *       not on the overlay's tiles of 32x8
+ *   8192 with 1: the pictures' rectangle has 160 rows, the display's
+ *       other 80 are VRAM's own
  *   512 the display is the buffer at (0,240) and the pictures are drawn
  *       in the one at (0,0); an op without it puts the display back
  * after the loop at 0x42c has turned so many times. With no word at 0x420
@@ -222,8 +224,12 @@ pic:	sll	$v1, $s3, 8
 	ori	$v1, $v1, 1
 	sw	$v1, 0x100($t3)
 	sw	$s7, 0x104($t3)
+	andi	$v0, $s0, 0x2000
+	beqz	$v0, whole
 	sw	$s6, 0x108($t3)
-	sw	$zero, 0x10c($t3)
+	li	$v0, 0x00a00140
+	sw	$v0, 0x108($t3)
+whole:	sw	$zero, 0x10c($t3)
 	andi	$v0, $s0, 8
 	bnez	$v0, draw
 	nop

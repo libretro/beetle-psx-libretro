@@ -6541,6 +6541,8 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
           * is shown in hands over. */
          struct VramSnapshot slot_keep;
          ImageHandle slot_picture[RHI_SLOT_PICTURES];
+         /* The rows of the display it has; the ones after are VRAM's */
+         unsigned slot_rows[RHI_SLOT_PICTURES];
          /* The picture the frame shows, counted from 1; 0 for VRAM's own */
          unsigned slot_shown;
          bool slot_capture;
@@ -9465,7 +9467,8 @@ static ImageHandle renderer_hdr_post_apply(Renderer *self, ImageHandle *scene,
    hdr_push_panel(push.to_panel);
 
    info.initial_layout = VK_IMAGE_LAYOUT_UNDEFINED;
-   info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+   info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
+      | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
    renderer_take_image(self, &self->post_out, &info);
    if (!ih_is_valid(&self->post_out))
       return ih_make(NULL);
@@ -9657,7 +9660,8 @@ static ImageHandle renderer_analog_apply(Renderer *self, unsigned native_w, unsi
          renderer_post_active() ? renderer_post_format(self)
          : psx_hdr_active ? renderer_hdr_scanout_format(self) : VK_FORMAT_R8G8B8A8_UNORM);
    info.initial_layout = VK_IMAGE_LAYOUT_UNDEFINED;
-   info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+   info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
+      | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
    renderer_take_image(self, &self->analog_out, &info);
    if (!ih_is_valid(&self->analog_out))
       return ih_make(NULL);
@@ -10296,7 +10300,8 @@ static ImageHandle renderer_scanout_to_texture(Renderer *self)
          renderer_quad_format(self, analog, post));
 
    info.initial_layout = VK_IMAGE_LAYOUT_UNDEFINED;
-   info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+   info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
+      | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
    renderer_take_image(self, &self->reuseable_scanout, &info);
    if (!ih_is_valid(&self->reuseable_scanout))
       return ih_make(NULL);
@@ -10656,7 +10661,7 @@ static void renderer_slot_stash(Renderer *self, unsigned x, unsigned y,
 }
 
 /* The rectangle as the display would show it, if the display is no
- * larger than it and not a 24-bit one */
+ * wider than it and not a 24-bit one. It may have fewer rows */
 static bool renderer_slot_capture(Renderer *self, unsigned slot,
       unsigned x, unsigned y, unsigned w, unsigned h)
 {
@@ -10669,7 +10674,7 @@ static bool renderer_slot_capture(Renderer *self, unsigned slot,
          || self->render_state.scanout_mode == ScanoutMode_BGR24)
       return false;
    shown = renderer_compute_vram_framebuffer_rect(self);
-   if (!shown.width || !shown.height || shown.width > w || shown.height > h)
+   if (!shown.width || !shown.height || shown.width > w || !h)
       return false;
 
    ih_reset(&self->last_scanout);
@@ -10684,9 +10689,83 @@ static bool renderer_slot_capture(Renderer *self, unsigned slot,
       ih_assign(&self->slot_picture[slot], &picture);
    else
       ih_reset(&self->slot_picture[slot]);
+   self->slot_rows[slot] = h;
    /* (the display's own picture is not this one) */
    ih_reset(&self->last_scanout);
    return ih_is_valid(&self->slot_picture[slot]);
+}
+
+/* The image for a frame that shows a picture. The rows of the display the
+ * picture does not have are the display's own at this frame: they are
+ * scanned out and copied into the picture's image. A display that has
+ * changed since the picture was made is shown as it is. */
+static ImageHandle renderer_slot_scanout(Renderer *self, unsigned slot)
+{
+   const ImageHandle picture = self->slot_picture[slot];
+   const TTRect shown        = renderer_compute_vram_framebuffer_rect(self);
+   const DisplayRect rect    = renderer_compute_display_rect(self);
+   const Image *dst          = ih_get(&picture);
+   const Image *src;
+   ImageHandle vram;
+   VkOffset3D o;
+   VkExtent3D e;
+   int cut;
+
+   if (self->slot_rows[slot] >= shown.height || !rect.height)
+   {
+      fbatlas_flush_render_pass(&self->atlas);
+      if (self->texture_tracking_enabled)
+         texture_tracker_endFrame(self->tracker);
+      return picture;
+   }
+
+   vram = renderer_scanout_to_texture(self);
+   if (!ih_is_valid(&vram))
+      return vram;
+   src      = ih_get(&vram);
+   e.width  = image_get_width(dst, 0);
+   e.height = image_get_height(dst, 0);
+   e.depth  = 1;
+   if (     image_get_width(src, 0)  != e.width
+         || image_get_height(src, 0) != e.height
+         || image_get_format(src)    != image_get_format(dst))
+      return vram;
+   cut = (rect.y + (int)self->slot_rows[slot])
+      * ((int)e.height / (int)rect.height);
+   if (cut <= 0)
+      return vram;
+   if (cut >= (int)e.height)
+      return picture;
+
+   o.x       = 0;
+   o.y       = cut;
+   o.z       = 0;
+   e.height -= (unsigned)cut;
+   /* (none is open where the display's image is the last frame's) */
+   renderer_ensure_command_buffer(self);
+   /* A frame that showed either before may still be ahead in the queue */
+   commandbuffer_image_barrier(cbh_get(&self->cmd), dst,
+         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+         VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
+         VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+   commandbuffer_image_barrier(cbh_get(&self->cmd), src,
+         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+         VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+         VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
+         VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+   commandbuffer_copy_image(cbh_get(&self->cmd), dst, src, &o, &o, &e);
+   commandbuffer_image_barrier(cbh_get(&self->cmd), dst,
+         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+         VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+   commandbuffer_image_barrier(cbh_get(&self->cmd), src,
+         VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+         VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+   return picture;
 }
 
 static void renderer_slot_end(Renderer *self)
@@ -27598,15 +27677,11 @@ void rhi_vulkan_finalize_frame(const void *fb, unsigned width,
    /* Auto-create the dump/replacement folders once enabled + a game is loaded (after
     * the config above so it picks the right rect/pages folder). */
    texture_tracker_ensure_directories(renderer->tracker, dump_textures, replace_textures);
-   /* A patch's picture for this frame is the image its scan-out made */
+   /* A patch's picture for this frame is the image its scan-out made, with
+    * the display's rows below it */
    if (     !show_vram && renderer->slot_shown
          && ih_is_valid(&renderer->slot_picture[renderer->slot_shown - 1]))
-   {
-      fbatlas_flush_render_pass(&renderer->atlas);
-      if (renderer->texture_tracking_enabled)
-         texture_tracker_endFrame(renderer->tracker);
-      scanout = renderer->slot_picture[renderer->slot_shown - 1];
-   }
+      scanout = renderer_slot_scanout(renderer, renderer->slot_shown - 1);
    else
       scanout = show_vram ? renderer_scanout_vram_to_texture(renderer, true) : renderer_scanout_to_texture(renderer);
    if (!ih_is_valid(&scanout))

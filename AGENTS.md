@@ -297,7 +297,9 @@ options only while a disc that has patches is loaded.
   kept aside and put back by GPU copies, in the renderer's VRAM and, with
   the Software Framebuffer, in the core's too; OpenGL keeps a picture as
   a texture the output pass samples, Vulkan as the image its own scan-out
-  makes of it, which the frame hands to the frontend. Their savestates
+  makes of it, which the frame hands to the frontend. A picture may have
+  fewer rows than the display: the rest are VRAM's as they are at the
+  present, on every renderer. Their savestates
   have the slots without pixels. `tools/patch_manager/run.sh` (`picture`)
   holds the core to all of it, `tools/patch_manager/picture_hw.sh` the
   hardware renderers through glhost and vkhost.
