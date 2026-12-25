@@ -1498,9 +1498,10 @@ of the way.
   somewhere else and not on its way: it stays until the game's own picture.
 - Nothing moved: no picture. A quarter of the drawings with no pair: another
   screen, no picture either.
-- The callback comes before the vertical blank is counted, the loops after:
-  the results are a field on (at 90 the presents fall unevenly in the fields,
-  and it shows).
+- When a present is comes from PICTURE_PHASE (0x1F802074), not from the count
+  of the vertical blanks: these begin where a present does, where the present
+  number can be the one ending or the one beginning, and the callback comes
+  before the count and the loops after. The swirl and the way out ask the same.
 - Every picture of Off's is on show at 60 and 120, in order, in each of them.
 - The shop and the names fade in by little more than a level of the software
   renderer's 32 a field, so some of theirs come out the same.

@@ -8,7 +8,6 @@
  * lists), each into one of the core's picture slots. Called by ff_fps.S as free work, on a stack in patch
  * memory; the callback then goes on as ever. */
 #include "ff_addr.h"
-#include "ff_between.h"
 
 typedef unsigned int u32;
 typedef int s32;
@@ -17,6 +16,7 @@ typedef int s32;
 #define GPUSTAT      (*(volatile u32 *)0x1f801814)
 #define GPU_DMA      (*(volatile u32 *)0x1f8010a8)
 #define PICTURE_PORT (*(volatile u32 *)0x1f802064)
+#define PICTURE_PHASE (*(volatile u32 *)0x1f802074)
 #define PIC_SAVE  1u
 #define PIC_SHOW  2u
 #define PIC_W     368u   /* as the field's (ff_build.c) */
@@ -40,36 +40,55 @@ static u32 blank_req(u32 op, u32 slot, u32 xy, u32 present)
    return q[3];
 }
 
-/* The setting's presents in so many fields, and the count of field 0's.
- * None where there are to be no pictures: the setting has none, or the GPU
- * still draws, or takes what is being loaded */
-static u32 blank_rate(s32 v, u32 *nf, u32 *base)
+/* Every routine here is called as a field begins, in its vertical blank. The
+ * present being run is by then as far in as PICTURE_PHASE says: at its very
+ * beginning, somewhere inside, or, a few lines short, at its end. When the
+ * presents after it are, in 4096ths of a field from this one's beginning,
+ * follows from that alone */
+struct presents
 {
-   u32 r, np;
+   u32 at;     /* the first one asked for */
+   u32 n;      /* how many */
+   s32 when;   /* where the first is */
+   s32 apart;
+};
+#define FIELD      4096
+#define PHASE_NEAR 192    /* a present this near a field begins with it */
+
+/* The presents of so many fields, the first of them so many after this one.
+ * 0 where there are to be no pictures: the setting has none, or the GPU
+ * still draws, or takes what is being loaded */
+static u32 blank_presents(struct presents *p, s32 after, s32 fields)
+{
+   u32 r, np, nf, lines;
+   s32 end;
    if (ff[0] < 2 || GPU_QUEUE_IN != GPU_QUEUE_OUT
          || (GPU_DMA & 0x01000000u)
          || (GPUSTAT & 0x14000000u) != 0x14000000u)
       return 0;
    r     = PICTURE_PORT;
    np    = (r >> 24) & 15u;
-   *nf   = r >> 28;
-   if (!np || !*nf)
+   nf    = r >> 28;
+   lines = PICTURE_PHASE;
+   if (!np || !nf || !(lines >> 16))
       return 0;
-   *base = (r & 0xffffffu) - FF_PRESENT_IN(v, np, *nf);
-   return np;
-}
-
-/* The presents of so many fields, from the next one on, and the first of
- * them */
-static u32 blank_presents(u32 fields, u32 *first)
-{
-   u32 nf, base;
-   const s32 v  = VCOUNT;
-   const u32 np = blank_rate(v, &nf, &base);
-   if (!np)
-      return 0;
-   *first = base + FF_PRESENT_AT(v + 1, np, nf);
-   return FF_PRESENTS_AFTER(v + 1, fields, np, nf);
+   p->at    = r & 0xffffffu;
+   p->apart = (s32)(FIELD * nf / np);
+   p->when  = -(s32)((lines & 0xffffu) * (u32)p->apart / (lines >> 16));
+   /* (the lines it took to come here are no part of it) */
+   if (p->when > -PHASE_NEAR)
+      p->when = 0;
+   else if (p->when < PHASE_NEAR - p->apart)
+      p->when = -p->apart;
+   while (p->when < after * FIELD - PHASE_NEAR)
+   {
+      p->when += p->apart;
+      p->at++;
+   }
+   end = (after + fields) * FIELD - PHASE_NEAR - p->when;
+   for (p->n = 0; end > 0; end -= p->apart)
+      p->n++;
+   return p->n;
 }
 
 /* The picture for a present is drawn from here on, over what is shown at
@@ -115,26 +134,28 @@ void ff_fade(void)
    const u32 unit   = longer ? 8u : 16u, last = longer ? 0x22u : 0x12u;
    /* the level of the field whose callback this is */
    const u32 level  = (u32)FADE_LEVEL + 1u;
-   u32 at, n, i, xy, area, frame;
-   if (!level || level >= last)
+   struct presents p;
+   u32 xy, area, frame;
+   if (!level || level >= last || !blank_presents(&p, 1, 1))
       return;
-   n = blank_presents(1, &at);
    /* (the callback has turned to the frame this field shows; the other is
     * darkened at this level) */
    frame = (BUF_INDEX ^ level ^ 1u) & 1u;
    xy    = (u32)DISP(frame)[0] | (u32)DISP(frame)[1] << 16;
    area  = AT(DISP(frame)[0], DISP(frame)[1]);
-   for (i = 0; i < n; i++, at++)
+   for (; p.n; p.n--, p.at++, p.when += p.apart)
    {
-      u32 more = ((level & 1u) ? 1u : 2u) * unit + unit * i / n;
+      const s32 in   = p.when > FIELD ? p.when - FIELD : 0;
+      const u32 more = ((level & 1u) ? 1u : 2u) * unit
+         + (unit * (u32)in >> 12);
       /* (takes away) */
-      if (!blank_begin(at, xy, 0x40u, area,
+      if (!blank_begin(p.at, xy, 0x40u, area,
                area + AT(PIC_W - 1u, PIC_H - 1u), 0))
          return;
       GP0 = 0x62000000u | more | more << 8 | more << 16;
       GP0 = xy;
       GP0 = PIC_W | PIC_H << 16;
-      blank_end(at, xy);
+      blank_end(p.at, xy);
    }
 }
 
@@ -171,15 +192,18 @@ static u32 swirl_corner(u32 to, u32 x, u32 y, u32 part)
 void ff_swirl(void)
 {
    const u32 squares = SW_SQUARES;
-   u32 at, n, i, row, column;
+   struct presents p;
+   u32 row, column;
    if ((SW_FIELDS & 1u) || SW_STEP > SW_STEPS
-         || squares - FA_SWIRL_LISTS >= 0x20000u)
+         || squares - FA_SWIRL_LISTS >= 0x20000u
+         || !blank_presents(&p, 1, 2))
       return;
-   n = blank_presents(2, &at);
-   for (i = 0; i < n; i++, at++)
+   for (; p.n; p.n--, p.at++, p.when += p.apart)
    {
-      const u32 part = ((i + 1u) << 12) / n;
-      if (!blank_begin(at, SW_SHOWN, 0, AT(0, SW_TOP),
+      /* (the last one is the step whole) */
+      const u32 part = p.n == 1u ? 4096u
+         : (u32)(p.when - FIELD + p.apart) >> 1;
+      if (!blank_begin(p.at, SW_SHOWN, 0, AT(0, SW_TOP),
                AT(SW_COLUMNS * 32u - 1u, SW_TOP + SW_ROWS * 32u - 1u),
                SW_TOP))
          return;
@@ -187,25 +211,25 @@ void ff_swirl(void)
       for (row = SW_ROWS; row--; )
          for (column = SW_COLUMNS; column--; )
          {
-            const volatile u32 *p = (const volatile u32 *)(squares + 4u
+            const volatile u32 *q = (const volatile u32 *)(squares + 4u
                   + column * 0x118u + row * 0x28u);
             const u32 x = column * 32u, y = row * 32u;
-            const u32 is = p[1] & 0xffu;
+            const u32 is = q[1] & 0xffu;
             /* what is added begins at none, what is halved at all */
-            const u32 from = (p[5] >> 21 & 3u) == 3u ? 0u : 128u;
+            const u32 from = (q[5] >> 21 & 3u) == 3u ? 0u : 128u;
             const u32 c = from + (u32)((((s32)is - (s32)from) * (s32)part)
                   >> 12);
-            GP0 = (p[1] & 0xff000000u) | c | c << 8 | c << 16;
-            GP0 = swirl_corner(p[2], x, y, part);
-            GP0 = p[3];
-            GP0 = swirl_corner(p[4], x + 32u, y, part);
-            GP0 = p[5];
-            GP0 = swirl_corner(p[6], x, y + 32u, part);
-            GP0 = p[7];
-            GP0 = swirl_corner(p[8], x + 32u, y + 32u, part);
-            GP0 = p[9];
+            GP0 = (q[1] & 0xff000000u) | c | c << 8 | c << 16;
+            GP0 = swirl_corner(q[2], x, y, part);
+            GP0 = q[3];
+            GP0 = swirl_corner(q[4], x + 32u, y, part);
+            GP0 = q[5];
+            GP0 = swirl_corner(q[6], x, y + 32u, part);
+            GP0 = q[7];
+            GP0 = swirl_corner(q[8], x + 32u, y + 32u, part);
+            GP0 = q[9];
          }
-      blank_end(at, SW_SHOWN);
+      blank_end(p.at, SW_SHOWN);
    }
 }
 
@@ -451,8 +475,9 @@ void ff_menu(u32 disp, u32 call)
    const struct menu *m = menus;
    const volatile short *shown, *env;
    const volatile unsigned char *how;
-   u32 np, nf, base, at, to, xy, b, gone, n;
-   s32 v;
+   struct presents p;
+   u32 xy, b, gone, n;
+   const u32 v = (u32)VCOUNT;
    while (m->call != call)
       if (++m == menus + MENUS)
          return;
@@ -463,29 +488,22 @@ void ff_menu(u32 disp, u32 call)
    env   = (const volatile short *)(m->disp - 2u * ENV_BYTES + b * ENV_BYTES);
    how   = (const volatile unsigned char *)env;
    xy    = (u32)shown[0] | (u32)shown[1] << 16;
-   /* (the callback comes before the count) */
-   v     = VCOUNT + (m == menus);
-   gone  = (u32)v - ff_menu_last[0];
+   gone  = v - ff_menu_last[0];
    n     = ff_menu_last[1] == call && gone && gone <= 4u;
-   ff_menu_last[0] = (u32)v;
+   ff_menu_last[0] = v;
    ff_menu_last[1] = call;
-   if (!n)
+   if (!n || !blank_presents(&p, 0, 1))
       return;
    n     = 0;
-   np = blank_rate(v, &nf, &base);
-   if (!np)
-      return;
-   to = FF_PRESENT_AT(v + 1, np, nf);
-   for (at = FF_PRESENT_AT(v, np, nf); at < to; at++)
+   for (; p.n; p.n--, p.at++, p.when += p.apart)
    {
-      const u32 part = ((at * nf - (u32)v * np) << 12) / np;
       const u32 from = AT(env[0], env[1]);
-      if (!part)
+      if (p.when <= PHASE_NEAR)
          continue;
       if (!n && !(n = menu_pairs(m->lists + (b ^ 1u) * m->apart,
                   m->lists + b * m->apart)))
          return;
-      if (!blank_begin(base + at, xy, (*(const volatile unsigned short *)
+      if (!blank_begin(p.at, xy, (*(const volatile unsigned short *)
                      (how + 0x14) & 0x1ffu) | (u32)how[0x16] << 9, from,
                from + AT(env[2] - 1, env[3] - 1), 0))
          return;
@@ -497,7 +515,7 @@ void ff_menu(u32 disp, u32 call)
          GP0 = (u32)env[0] | (u32)env[1] << 16;
          GP0 = (u32)env[2] | (u32)env[3] << 16;
       }
-      menu_draw(n, part);
-      blank_end(base + at, xy);
+      menu_draw(n, (u32)p.when);
+      blank_end(p.at, xy);
    }
 }

@@ -8307,6 +8307,21 @@ static unsigned ff7_swing(struct core *c, uint8_t *ram, const uint8_t *field,
  * time, and no picture shows, anywhere, what is in neither of the ticks it
  * is between. And a fade from one colour to another, begun as a script does,
  * goes on between the ticks */
+/* the light of the next present's picture, in all */
+static uint32_t ff7_light(struct core *c)
+{
+   uint32_t all = 0;
+   unsigned x, y;
+   pic_run_on = 1;
+   pic_run_n  = 0;
+   ff7_run(c, 1);
+   pic_run_on = 0;
+   for (y = 0; y < PIC_RUN_H; y++)
+      for (x = 0; x < PIC_RUN_W; x++)
+         all += pic_run[0][0][y][x] / 256;
+   return all;
+}
+
 /* The light of the pictures while a way out is taken, asked for or walked
  * into just before: from nine tenths of what it was to one tenth, the
  * presents there are to each time it goes down. The game has it down every
@@ -8315,17 +8330,10 @@ static unsigned ff7_swing(struct core *c, uint8_t *ram, const uint8_t *field,
 static unsigned ff7_way_out(struct core *c, unsigned presents)
 {
    uint32_t from = 0, was = 0;
-   unsigned i, x, y, n = 0, steps = 0, up = 0;
+   unsigned i, n = 0, steps = 0, up = 0;
    for (i = 0; i < presents; i++)
    {
-      uint32_t all = 0;
-      pic_run_on = 1;
-      pic_run_n  = 0;
-      ff7_run(c, 1);
-      pic_run_on = 0;
-      for (y = 0; y < PIC_RUN_H; y++)
-         for (x = 0; x < PIC_RUN_W; x++)
-            all += pic_run[0][0][y][x] / 256;
+      const uint32_t all = ff7_light(c);
       if (all > from)
          from = all;
       if (all * 10 < from * 9 && all * 10 > from)
@@ -9075,6 +9083,27 @@ static int ff7_world_mode(const char *core_path, const char *cue,
       i        = ff7_way_out(&c, 1200);
       host_pad = 0;
       check(i && i <= 25, "and so does the way off the world map");
+   }
+   /* the main menu from there, whose vertical blanks and presents are not
+    * where a field's are: as its windows come in over the dark no picture
+    * has less light than the one before */
+   if (field && ff7_world_enter(&c, ram, field, size, 2))
+   {
+      uint32_t light = 1, last = 0, most = 0;
+      unsigned back = 0;
+      ff7_tap(&c, 9u, 8);
+      for (i = 0; i < 600 && light; i++)
+         light = ff7_light(&c);
+      for (i = 0; i < 200; i++)
+      {
+         light = ff7_light(&c);
+         back += light + light / 100 < last;
+         last  = light;
+         most  = light > most ? light : most;
+      }
+      if (getenv("PM_VERBOSE"))
+         printf("  the menu from the world: light %u, %u back\n", most, back);
+      check(most && back < 2, "a menu's windows come in without going back");
    }
    /* the one there put on, a step a tick, over the edge: the presents with
     * no picture of their own */
