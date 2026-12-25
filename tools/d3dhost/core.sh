@@ -60,6 +60,7 @@ x86_64-w64-mingw32-gcc -O1 -Wall -Ilibretro-common/include tools/d3dhost/d3d11ho
 x86_64-w64-mingw32-gcc -O1 -Wall -Ilibretro-common/include tools/d3dhost/d3d9host.c \
    -o "$T/d3d9host.exe" -ld3d9
 make -s -C tools/vkhost vkhost
+make -s -C tools/glhost glhost
 "${CC:-cc}" -std=c89 -pedantic -Wall -Wextra -O2 -o "$T/ppm_near" tools/d3dhost/ppm_near.c
 "${CC:-cc}" -std=c89 -pedantic -Wall -Wextra -O2 -o "$T/raw10_near" tools/d3dhost/raw10_near.c
 
@@ -980,7 +981,6 @@ lane9gl()
       echo "$1: another picture than the OpenGL renderer's"; fail=1
    fi
 }
-make -s -C tools/glhost glhost
 two lane9gl d3d9-layout ""
 two lane9gl d3d9-layout-uncropped "${P}_crop_overscan=disabled"
 two lane9gl d3d9-layout-smart "${P}_crop_overscan=smart;${P}_image_crop=4;${P}_image_offset_cycles=8"
@@ -1002,6 +1002,35 @@ two lane9gl d3d9-transfer-as-opengl-2x "${P}_internal_resolution=2x" transfer "1
 # triangle textured from the frame being drawn, whose pixels are 1x there.
 two lane9gl d3d9-pgxp-as-opengl-2x "${P}_internal_resolution=2x;${P}_pgxp_mode=memory only;${P}_pgxp_texture=enabled" pgxp "16 400"
 two_end
+# Random drawing among fills, copies, uploads and palettes and textures made
+# by drawing (tools/glhost/gen_mix_exe.py): VRAM is what the Software
+# renderer leaves there, in uninterrupted play, with run-ahead whose states
+# the device keeps, and with run-ahead whose states carry VRAM themselves.
+lane_mixed()
+{
+   # $1 name, $2 resolution, $3 kinds, $4 more options
+   python3 tools/glhost/gen_mix_exe.py "$T/$1.exe" "$3"
+   # (each option once: which of two counts is up to the host)
+   dither=disabled
+   case "$3" in *dither*) dither="1x(native)" ;; esac
+   MV="${P}_pgxp_mode=disabled;${P}_color_format=24bit;${P}_renderer_software_fb=disabled;${P}_dither_mode=$dither;${P}_internal_resolution=$2$4"
+   mkdir -p "$T/$1"
+   GLHOST_SYSTEM_DIR="$T/sys" GLHOST_VARS="${P}_renderer=software;$MV" GLHOST_RAM_OUT="$T/$1/sw.bin:100000:20000" \
+      tools/glhost/glhost "$CORE" "$T/$1.exe" - 20 "$T/$1/sw" > "$T/$1/sw.log" 2>&1 ||
+      { tail -4 "$T/$1/sw.log"; echo "$1: the software renderer failed"; fail=1; return; }
+   for h in d3d12 d3d11; do
+      for ahead in "" 60 60o; do
+         r="${h}_$ahead"
+         (cd "$T" && env ${ahead:+D3DHOST_RUNAHEAD=$ahead} D3D12HOST_VARS="$MV" D3D12HOST_SYSTEM_DIR=sys \
+            D3D12HOST_RAM_OUT="$1/$r.bin:100000:20000" D3D12HOST_SAVE_DIR="$1" timeout 600 "$CACHE/wine.sh" \
+            "./${h}host.exe" mednafen_psx_hw_libretro.dll "$1.exe" 20 "$1/$r" > "$T/$1/$r.log" 2>&1) ||
+            { grep -v "not in the menu" "$T/$1/$r.log" | tail -4; echo "$1: the $h host failed"; fail=1; return; }
+         cmp "$T/$1/sw.bin" "$T/$1/$r.bin" ||
+            { echo "$1: not the Software renderer's VRAM on $h (run-ahead: ${ahead:-none})"; fail=1; return; }
+      done
+   done
+   echo "$1: the Software renderer's VRAM on D3D12 and D3D11, with run-ahead too"
+}
 # "Hardware (Auto)" is the renderer of the frontend's own driver, whether
 # it says which that is or only refuses the others. (shapes at 2x: the
 # software renderer, which it would fall back to, draws another picture.)
@@ -1068,6 +1097,8 @@ lane_old()
 }
 two lane_ahead plain shown "${P}_internal_resolution=2x"
 two lane_ahead msaa shown "${P}_internal_resolution=2x;${P}_msaa=4x"
+two lane_mixed mixed "1x(native)" tex+semi+line+gouraud+mask+area+load+copy+fill+window+dither+self+selfclut+again
+two lane_mixed mixed-msaa 2x tex+rects+semi+mask+copy+fill+load+self+selfclut+again ";${P}_msaa=4x"
 two lane_auto d3d12 hardware_d3d12
 two lane_old
 two lane_auto d3d11 hardware_d3d11

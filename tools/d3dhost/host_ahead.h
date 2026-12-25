@@ -5,12 +5,14 @@
  * a hardware renderer may keep its VRAM on the device.
  *
  * D3DHOST_RUNAHEAD=<n>: the first n frames so. Frame i is then the
- * picture of frame i + 1 without. */
+ * picture of frame i + 1 without. With an o behind it, as in 20o, the
+ * states are ordinary ones, as from a frontend without managed ones. */
 #ifndef BEETLE_D3DHOST_AHEAD_H
 #define BEETLE_D3DHOST_AHEAD_H
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static retro_savestate_release_t host_ahead_release;
 static int    host_ahead_context, host_ahead_hidden;
@@ -25,6 +27,8 @@ static bool host_ahead_env(unsigned cmd, void *data)
    switch (cmd)
    {
       case RETRO_ENVIRONMENT_SET_SAVESTATE_LIFETIME:
+         if (getenv("D3DHOST_RUNAHEAD") && strchr(getenv("D3DHOST_RUNAHEAD"), 'o'))
+            return false;
          host_ahead_release = ((const struct retro_savestate_lifetime *)data)->release;
          return true;
       case RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT:
