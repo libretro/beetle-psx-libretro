@@ -1620,6 +1620,7 @@ static bool device_input_attachment_is_copy(void) { return true; }
 static bool device_can_sample_render_target(void) { return false; }
 static unsigned device_frame_context_count(const Device *self) { (void)self; return RHI_D3D12_FRAMES; }
 static bool device_can_store_multisampled(void) { return false; }
+static bool device_can_load_own_stores(void) { return true; }
 /* One triangle over a viewport, for the draws the layer makes itself:
  * corners (0,0), (2,0), (0,2), each followed by three zeros (msaa_rect.vert
  * reads five floats a vertex, blit.vert the first two). */

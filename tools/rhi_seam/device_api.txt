@@ -51,6 +51,7 @@ descriptor_set_allocator_fini
 descriptor_set_allocator_init
 device_can_blit_images
 device_can_clear_depth_rects
+device_can_load_own_stores
 device_can_sample_render_target
 device_can_store_multisampled
 device_create_buffer

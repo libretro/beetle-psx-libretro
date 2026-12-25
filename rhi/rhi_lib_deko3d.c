@@ -1772,6 +1772,7 @@ static unsigned device_frame_context_count(const Device *self) { (void)self; ret
 /* The hardware can; the renderer draws those texels instead, as it does on
  * D3D, until the compute passes can be tried on it. */
 static bool device_can_store_multisampled(void) { return false; }
+static bool device_can_load_own_stores(void) { return true; }
 static bool device_can_blit_images(void) { return true; }
 static void device_set_blit_program(Device *self, Program *program) { (void)self; (void)program; }
 static void device_set_feedback_copy_program(Device *self, Program *program) { (void)self; (void)program; }

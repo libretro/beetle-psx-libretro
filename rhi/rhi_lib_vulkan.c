@@ -4680,6 +4680,13 @@ static void commandbuffer_copy_buffer_whole(struct CommandBuffer *self,
     * not, the renderer draws what its compute shaders would store there
     * (renderer_msaa_*). */
    static bool device_can_store_multisampled(void);
+   /* Whether a dispatch can load from an image what it has itself stored
+    * there: a VRAM to VRAM copy onto its own source goes row by row and
+    * does. Where not (Metal before 1.2: a texture is read or written, and
+    * the layer reads a copy), the renderer makes a dispatch of each run of
+    * blocks that needs nothing it stores itself, reading what was there
+    * before it (renderer_blit_ordered). */
+   static bool device_can_load_own_stores(void);
    /* For a layer whose feedback draws read a copy of the attachment
     * (device_input_attachment_is_copy): the program that copies a
     * multisampled attachment's texels sample for sample (msaa_rect.vert
@@ -7626,6 +7633,9 @@ static void renderer_init(Renderer *self,
       VkClearValue _clear_zero;
       memset(&_clear_zero, 0, sizeof(_clear_zero));
       commandbuffer_clear_image(cbh_get(&self->cmd), ih_get(&self->scaled_framebuffer), &_clear_zero);
+      /* (what the display shows of VRAM nobody has drawn into yet) */
+      if (ih_is_valid(&self->scaled_framebuffer_msaa))
+         commandbuffer_clear_image(cbh_get(&self->cmd), ih_get(&self->scaled_framebuffer_msaa), &_clear_zero);
       if (!state || !state->palette_saved)
          commandbuffer_clear_image(cbh_get(&self->cmd), ih_get(&self->palette_cache), &_clear_zero);
       if (!state)
@@ -13750,6 +13760,8 @@ static bool renderer_msaa_spans_meet(unsigned a, unsigned an, unsigned b, unsign
    return ((b - a) & (size - 1)) < an || ((a - b) & (size - 1)) < bn;
 }
 
+static void renderer_blit_piece(Renderer *self, const BlitInfo *part, bool scaled, bool masked);
+
 /* A copy whose source and destination overlap, as blit_vram_cached.comp
  * makes it: row by row, 128 pixels of a row at a time, each piece read
  * whole and then written, so that a piece reads what earlier pieces
@@ -13761,10 +13773,10 @@ static bool renderer_msaa_spans_meet(unsigned a, unsigned an, unsigned b, unsign
  *     same in every row, so runs of pieces that do not, over all rows;
  *   - otherwise nothing is read after it was written: all at once.
  * (@src and @dst in native pixels.) */
-static void renderer_msaa_blit_ordered(Renderer *self, const TTRect *dst, const TTRect *src,
-      bool masked, bool force)
+static void renderer_blit_ordered(Renderer *self, const TTRect *dst, const TTRect *src,
+      bool scaled, bool masked, bool force)
 {
-   const unsigned w = dst->width, h = dst->height, s = self->scaling;
+   const unsigned w = dst->width, h = dst->height, s = scaled ? self->scaling : 1u;
    const unsigned down = (dst->y - src->y) & (FB_HEIGHT - 1);
    BlitInfo part;
    unsigned x = 0, y = 0, pw = w, ph = h;
@@ -13800,7 +13812,10 @@ static void renderer_msaa_blit_ordered(Renderer *self, const TTRect *dst, const 
       part.dst_offset[1] = ((dst->y + y) & (FB_HEIGHT - 1)) * s;
       part.extent[0]     = pw * s;
       part.extent[1]     = ph * s;
-      renderer_msaa_blit_batch(self, &part, 1, masked);
+      if (scaled && self->msaa > 1)
+         renderer_msaa_blit_batch(self, &part, 1, masked);
+      else
+         renderer_blit_piece(self, &part, scaled, masked);
 
       if (down == 0)
       {
@@ -13819,26 +13834,11 @@ static void renderer_msaa_blit_ordered(Renderer *self, const TTRect *dst, const 
    }
 }
 
-static void renderer_flush_blit(Renderer *self,
-      const BlitInfoVec *infos,
-      Program *program,
-      bool scaled, bool masked)
+/* Records of blit_vram.comp's, none of which reads what another writes. */
+static void renderer_blit_dispatch(Renderer *self, const BlitInfo *all, unsigned size,
+      Program *program, bool scaled, bool masked)
 {
-   unsigned scale;
-   unsigned size;
-   if (BlitInfoVec_empty(infos))
-      return;
-
-   if (scaled && self->msaa > 1 && !device_can_store_multisampled())
-   {
-      const BlitInfo *all = BlitInfoVec_data((struct BlitInfoVec *)infos);
-      unsigned at;
-      size = BlitInfoVec_size(infos);
-      for (at = 0; at < size; at += 2048)
-         renderer_msaa_blit_batch(self, all + at, min_(size - at, 2048u), masked);
-      return;
-   }
-
+   const unsigned scale = scaled ? self->scaling : 1u;
    commandbuffer_set_program(cbh_get(&self->cmd), program);
 
    if (scaled)
@@ -13860,11 +13860,9 @@ static void renderer_flush_blit(Renderer *self,
       commandbuffer_set_texture_view_stock(cbh_get(&self->cmd), 0, 1, image_get_view(ih_get(&self->framebuffer)), StockSampler_NearestClamp);
    }
 
-   size = BlitInfoVec_size(infos);
-   scale = scaled ? self->scaling : 1u;
    { unsigned i; for (i = 0; i < size; i += 512) {
       unsigned to_blit = min_(size - i, 512u);
-      const BlitInfo *blits = BlitInfoVec_data((struct BlitInfoVec *)infos) + i;
+      const BlitInfo *blits = all + i;
       void *ptr = commandbuffer_allocate_constant_data(cbh_get(&self->cmd), 1, 0, to_blit * sizeof(BlitInfo));
       /* What these blits read, for a layer that reads a copy: their
        * sources and, where the mask bit is tested, their destinations,
@@ -13890,6 +13888,59 @@ static void renderer_flush_blit(Renderer *self,
       memcpy(ptr, blits, to_blit * sizeof(BlitInfo));
       commandbuffer_dispatch(cbh_get(&self->cmd), scale, scale, to_blit);
    } }
+}
+
+static void renderer_flush_blit(Renderer *self,
+      const BlitInfoVec *infos,
+      Program *program,
+      bool scaled, bool masked)
+{
+   const BlitInfo *all = BlitInfoVec_data((struct BlitInfoVec *)infos);
+   const unsigned size = BlitInfoVec_size(infos);
+   unsigned at;
+   if (!size)
+      return;
+   if (scaled && self->msaa > 1 && !device_can_store_multisampled())
+      for (at = 0; at < size; at += 2048)
+         renderer_msaa_blit_batch(self, all + at, min_(size - at, 2048u), masked);
+   else
+      renderer_blit_dispatch(self, all, size, program, scaled, masked);
+}
+
+/* One copy (in the pixels of the image it is in) that reads nothing it
+ * writes, as the queued ones are made: a record a block. */
+static void renderer_blit_piece(Renderer *self, const BlitInfo *part, bool scaled, bool masked)
+{
+   const unsigned s = scaled ? self->scaling : 1u;
+   const unsigned bw = BLOCK_WIDTH * s, bh = BLOCK_HEIGHT * s;
+   Program *program = scaled ?
+      (masked ? self->pipelines.blit_vram_scaled_masked : self->pipelines.blit_vram_scaled) :
+      (masked ? self->pipelines.blit_vram_unscaled_masked : self->pipelines.blit_vram_unscaled);
+   BlitInfo blocks[64];
+   unsigned x, y, n = 0;
+   for (y = 0; y < part->extent[1]; y += bh)
+      for (x = 0; x < part->extent[0]; x += bw)
+      {
+         BlitInfo *b = &blocks[n++];
+         *b = *part;
+         b->src_offset[0] = (part->src_offset[0] + x) % (FB_WIDTH * s);
+         b->src_offset[1] = (part->src_offset[1] + y) % (FB_HEIGHT * s);
+         b->dst_offset[0] = (part->dst_offset[0] + x) % (FB_WIDTH * s);
+         b->dst_offset[1] = (part->dst_offset[1] + y) % (FB_HEIGHT * s);
+         b->extent[0]     = min_(bw, part->extent[0] - x);
+         b->extent[1]     = min_(bh, part->extent[1] - y);
+         if (n == sizeof(blocks) / sizeof(blocks[0]))
+         {
+            renderer_blit_dispatch(self, blocks, n, program, scaled, masked);
+            n = 0;
+         }
+      }
+   if (n)
+      renderer_blit_dispatch(self, blocks, n, program, scaled, masked);
+   /* (what comes next reads what this wrote) */
+   commandbuffer_barrier_simple(cbh_get(&self->cmd),
+         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
 }
 
 static void renderer_blit_vram(Renderer *self,
@@ -13952,12 +14003,13 @@ static void renderer_blit_vram(Renderer *self,
       push.mask_or = self->render_state.force_mask_bit ? 0x8000u : 0u;
       commandbuffer_push_constants(cbh_get(&self->cmd), &push, 0, sizeof(push));
 
-      if (domain == Domain_Scaled)
+      if (!device_can_load_own_stores() ||
+          (domain == Domain_Scaled && self->msaa > 1 && !device_can_store_multisampled()))
+         renderer_blit_ordered(self, dst, src, domain == Domain_Scaled, self->render_state.mask_test,
+               self->render_state.force_mask_bit);
+      else if (domain == Domain_Scaled)
       {
-         if (self->msaa > 1 && !device_can_store_multisampled())
-            renderer_msaa_blit_ordered(self, dst, src, self->render_state.mask_test,
-                  self->render_state.force_mask_bit);
-         else if (self->msaa > 1)
+         if (self->msaa > 1)
          {
             commandbuffer_set_storage_texture(cbh_get(&self->cmd), 0, 0, image_get_view(ih_get(&self->scaled_framebuffer_msaa)));
             commandbuffer_set_program(cbh_get(&self->cmd), self->render_state.mask_test ?
@@ -18545,6 +18597,7 @@ static bool fence_wait(Fence *fence)
       (void)program;
    }
    static int rhi_vk_msaa_store = -1;
+   static bool device_can_load_own_stores(void) { return true; }
    static bool device_can_store_multisampled(void)
    {
       if (rhi_vk_msaa_store < 0)
