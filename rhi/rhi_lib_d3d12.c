@@ -253,7 +253,8 @@ static struct
     * commandbuffer_prepare_draw lists pipelines here, for these formats. */
    rhi_d3d12_recipe d3d_prepare_recipes[RHI_D3D12_PREPARE_MAX];
    unsigned d3d_prepare_count;
-   DXGI_FORMAT d3d_prepare_color, d3d_prepare_depth;
+   DXGI_FORMAT d3d_prepare_formats[VULKAN_NUM_ATTACHMENTS + 1];   /* the last is depth */
+   unsigned d3d_prepare_num_color;
    unsigned d3d_prepare_samples;
    CommandBuffer d3d_prepare_saved;
    uint8_t d3d_prepare_kinds[VULKAN_NUM_DESCRIPTOR_SETS][VULKAN_NUM_BINDINGS];
@@ -3213,9 +3214,14 @@ static void commandbuffer_prepare_begin(struct CommandBuffer *self)
 
 static void commandbuffer_prepare_target(struct CommandBuffer *self, const PrepareTarget *target)
 {
+   unsigned i;
    (void)self;
-   rhi_d3d12.d3d_prepare_color   = rhi_d3d12_format(target->color);
-   rhi_d3d12.d3d_prepare_depth   = target->depth ? rhi_d3d12_format(target->depth) : DXGI_FORMAT_UNKNOWN;
+   memset(rhi_d3d12.d3d_prepare_formats, 0, sizeof(rhi_d3d12.d3d_prepare_formats));
+   rhi_d3d12.d3d_prepare_formats[0] = rhi_d3d12_format(target->color);
+   rhi_d3d12.d3d_prepare_num_color  = 1;
+   for (i = 0; i < 2 && target->also[i] != VK_FORMAT_UNDEFINED; i++)
+      rhi_d3d12.d3d_prepare_formats[rhi_d3d12.d3d_prepare_num_color++] = rhi_d3d12_format(target->also[i]);
+   rhi_d3d12.d3d_prepare_formats[VULKAN_NUM_ATTACHMENTS] = target->depth ? rhi_d3d12_format(target->depth) : DXGI_FORMAT_UNKNOWN;
    rhi_d3d12.d3d_prepare_samples = target->samples ? target->samples : 1;
 }
 
@@ -3225,15 +3231,12 @@ static void commandbuffer_prepare_dispatch(struct CommandBuffer *self) { (void)s
 static void commandbuffer_prepare_draw(struct CommandBuffer *self)
 {
    const unsigned samples = rhi_d3d12.d3d_prepare_samples;
-   DXGI_FORMAT formats[VULKAN_NUM_ATTACHMENTS + 1];
+   const DXGI_FORMAT *formats = rhi_d3d12.d3d_prepare_formats;
    const rhi_d3d12_pso *e;
    unsigned i;
    uint64_t key;
    if (!self->current_program || rhi_d3d12.d3d_prepare_count == RHI_D3D12_PREPARE_MAX)
       return;
-   memset(formats, 0, sizeof(formats));
-   formats[0] = rhi_d3d12.d3d_prepare_color;
-   formats[VULKAN_NUM_ATTACHMENTS] = rhi_d3d12.d3d_prepare_depth;
    key = rhi_d3d12_pso_key(self, formats, samples);
    e = rhi_d3d12_pso_slot(key);
    if (!e || e->d3d_key == key)
@@ -3243,7 +3246,7 @@ static void commandbuffer_prepare_draw(struct CommandBuffer *self)
             rhi_d3d12.d3d_prepare_recipes[i].d3d_key[1] == (uint32_t)(key >> 32))
          return;
    rhi_d3d12_fill_recipe(self, &rhi_d3d12.d3d_prepare_recipes[rhi_d3d12.d3d_prepare_count++],
-         key, formats, 1, samples);
+         key, formats, rhi_d3d12.d3d_prepare_num_color, samples);
 }
 
 static void commandbuffer_prepare_end(struct CommandBuffer *self)

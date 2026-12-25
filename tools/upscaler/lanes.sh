@@ -212,6 +212,21 @@ if [ "$(awk '$1 > 10 && $7 % 16 >= 8' "$OUT/load/upscaler.txt" | wc -l)" -lt 19 
    fail=1
 fi
 
+# the upscaler switched on in play, with nothing of an earlier session on
+# disk: its pass's pipelines were made with the others, on the core's own
+# threads, and not in the frame that is the first to need them
+rm -rf "$OUT/on" "$OUT/on_save"
+mkdir -p "$OUT/on" "$OUT/on_save"
+VKHOST_SAVE_DIR="$OUT/on_save" VKHOST_PAUSE_AT=40 VKHOST_LOAD_PAUSE_MS=1500 VKHOST_PAUSE_QUIET=1 \
+VKHOST_UPSCALER="1050,700,1000,650,1100,750" VKHOST_UPSCALER_AT="50:640,480" VKHOST_UPSCALER_LOG="$OUT/on/upscaler.txt" \
+   VKHOST_VARS="${P}_renderer=hardware_vk;${P}_internal_resolution=2x" \
+   tools/vkhost/vkhost "$CORE" "$OUT/motion.exe" - 70 "$OUT/on" > "$OUT/on.log" 2>&1 || { cat "$OUT/on.log"; exit 1; }
+if ! grep -q "drawing at 2x, 640x480" "$OUT/on.log" || ! grep -q "(0 of them during play)" "$OUT/on.log"; then
+   echo "on: the upscaler switched on in play had pipelines built in a frame" >&2
+   grep "Temporal upscaler\|pipelines:" "$OUT/on.log" >&2 || true
+   fail=1
+fi
+
 # a request no factor fits (320x240: 3x is 960x720, 4x 1280x960): the
 # core says so and renders as the options say
 mkdir -p "$OUT/unfit"

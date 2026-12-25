@@ -4708,6 +4708,7 @@ static void commandbuffer_copy_buffer_whole(struct CommandBuffer *self,
    typedef struct PrepareTarget
    {
       VkFormat color, depth;     /* depth VK_FORMAT_UNDEFINED: none */
+      VkFormat also[2];          /* a second and third colour, or UNDEFINED */
       unsigned samples;
       bool     depth_transient;  /* its image is a transient one */
       bool     named_subpass;    /* the pass names its subpasses */
@@ -11825,6 +11826,33 @@ static void renderer_upscaler_keep(Renderer *self, const Vertex *vertices, unsig
    self->upscaler_jitter_y = jy / (float)self->scaling; }
 }
 
+/* Its pass's images: motion vectors, depth, transparency mask */
+static const VkFormat renderer_upscaler_formats[3] = {
+   VK_FORMAT_R16G16_SFLOAT, VK_FORMAT_R32_SFLOAT, VK_FORMAT_R8_UNORM
+};
+
+/* Whether the frontend has an upscaler that may ask for frames: its pass's
+ * pipelines are then made ahead of use (renderer_prepare_pipelines) */
+static bool renderer_upscaler_offered;
+
+/* What the pass draws with, but for the depth write, which what is
+ * blended over has not */
+static void renderer_upscaler_set_state(Renderer *self)
+{
+   CommandBuffer *cmd = cbh_get(&self->cmd);
+   commandbuffer_set_opaque_state(cmd);
+   commandbuffer_set_program(cmd, self->pipelines.upscaler_motion);
+   commandbuffer_set_specialization_constant_mask(cmd, 0);
+   commandbuffer_set_vertex_attrib(cmd, 0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(psx_upscaler_vertex_t, x));
+   commandbuffer_set_vertex_attrib(cmd, 1, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(psx_upscaler_vertex_t, motion_x));
+   commandbuffer_set_vertex_attrib(cmd, 2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(psx_upscaler_vertex_t, w));
+   commandbuffer_set_vertex_attrib(cmd, 3, 0, VK_FORMAT_R32G32B32A32_UINT, offsetof(psx_upscaler_vertex_t, uv));
+   commandbuffer_set_vertex_attrib(cmd, 4, 0, VK_FORMAT_R32_UINT, offsetof(psx_upscaler_vertex_t, limits));
+   commandbuffer_set_primitive_topology(cmd, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
+   commandbuffer_set_cull_mode(cmd, VK_CULL_MODE_NONE);
+   commandbuffer_set_depth_compare(cmd, VK_COMPARE_OP_LESS_OR_EQUAL);
+}
+
 /* Draws the temporal upscaler's pass for the frame shown: its motion
  * vectors, depth and transparency mask, @width x @height render pixels,
  * into @mv, @depth and @mask */
@@ -11903,18 +11931,8 @@ static bool renderer_upscaler_pass(Renderer *self, const psx_upscaler_geometry_t
          VkViewport vp;
          VkRect2D sc;
          memcpy(dst, g->vertices, (size_t)g->num_vertices * sizeof(*dst));
-         commandbuffer_set_opaque_state(cbh_get(&self->cmd));
-         commandbuffer_set_program(cbh_get(&self->cmd), self->pipelines.upscaler_motion);
-         commandbuffer_set_specialization_constant_mask(cbh_get(&self->cmd), 0);
-         commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(psx_upscaler_vertex_t, x));
-         commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 1, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(psx_upscaler_vertex_t, motion_x));
-         commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(psx_upscaler_vertex_t, w));
-         commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 3, 0, VK_FORMAT_R32G32B32A32_UINT, offsetof(psx_upscaler_vertex_t, uv));
-         commandbuffer_set_vertex_attrib(cbh_get(&self->cmd), 4, 0, VK_FORMAT_R32_UINT, offsetof(psx_upscaler_vertex_t, limits));
+         renderer_upscaler_set_state(self);
          commandbuffer_set_texture_view_stock(cbh_get(&self->cmd), 0, 0, image_get_view(ih_get(&self->framebuffer)), StockSampler_NearestClamp);
-         commandbuffer_set_primitive_topology(cbh_get(&self->cmd), VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
-         commandbuffer_set_cull_mode(cbh_get(&self->cmd), VK_CULL_MODE_NONE);
-         commandbuffer_set_depth_compare(cbh_get(&self->cmd), VK_COMPARE_OP_LESS_OR_EQUAL);
          vp.x = 0.0f; vp.y = 0.0f; vp.width = (float)width; vp.height = (float)height;
          vp.minDepth = 0.0f; vp.maxDepth = 1.0f;
          commandbuffer_set_viewport(cbh_get(&self->cmd), &vp);
@@ -15060,6 +15078,24 @@ static void renderer_prepare_pipelines(Renderer *self)
       for (i = 0; i < 3; i++)
       {
          renderer_msaa_set_state(self, copies[i]);
+         commandbuffer_prepare_draw(cmd);
+      }
+   }
+   if (renderer_upscaler_offered)
+   {
+      memset(&quad, 0, sizeof(quad));
+      quad.color           = renderer_upscaler_formats[0];
+      quad.also[0]         = renderer_upscaler_formats[1];
+      quad.also[1]         = renderer_upscaler_formats[2];
+      quad.depth           = device_get_default_depth_format(self->device);
+      quad.depth_transient = true;
+      quad.samples         = 1;
+      quad.stride          = sizeof(psx_upscaler_vertex_t);
+      commandbuffer_prepare_target(cmd, &quad);
+      renderer_upscaler_set_state(self);
+      for (i = 0; i < 2; i++)
+      {
+         commandbuffer_set_depth_test(cmd, true, i == 0);
          commandbuffer_prepare_draw(cmd);
       }
    }
@@ -21764,6 +21800,8 @@ release:
       if (       !w->prepare_pass
             ||   w->prepare_target.color != target->color
             ||   w->prepare_target.depth != target->depth
+            ||   w->prepare_target.also[0] != target->also[0]
+            ||   w->prepare_target.also[1] != target->also[1]
             ||   w->prepare_target.samples != target->samples
             ||   w->prepare_target.depth_transient != target->depth_transient
             ||   w->prepare_target.named_subpass != target->named_subpass
@@ -21775,9 +21813,14 @@ release:
          p.num_color    = 1;
          p.formats[0]   = (uint32_t)target->color;
          p.samples[0]   = target->samples;
+         for (i = 0; i < 2 && target->also[i] != VK_FORMAT_UNDEFINED; i++)
+         {
+            p.formats[p.num_color]   = (uint32_t)target->also[i];
+            p.samples[p.num_color++] = target->samples;
+         }
          p.depth_format = (uint32_t)target->depth;
          p.samples[VULKAN_NUM_ATTACHMENTS] = target->samples;
-         p.lazy         = target->depth != VK_FORMAT_UNDEFINED && target->depth_transient ? 2 : 0;
+         p.lazy         = target->depth != VK_FORMAT_UNDEFINED && target->depth_transient ? 1u << p.num_color : 0;
          p.num_subpasses = !target->named_subpass ? 0 : target->feedback ? 2 : 1;
          for (i = 0; i < p.num_subpasses; i++)
          {
@@ -27072,8 +27115,9 @@ static void upscaler_get_interface(void)
 #ifdef RHI_DEVICE_LAYER_EXTERNAL
    iface = NULL;   /* (the upscaler is handed Vulkan images) */
 #endif
-   upscaler_iface         = iface;
-   upscaler_reset_pending = true;
+   upscaler_iface            = iface;
+   upscaler_reset_pending    = true;
+   renderer_upscaler_offered = iface != NULL;
 }
 
 static uint64_t upscaler_vk_handle(const void *handle, size_t size)
@@ -27100,7 +27144,6 @@ static void upscaler_image(struct retro_hw_upscaler_image *out, Image *image)
  * (VRAM shown whole, a black screen) */
 static void upscaler_hand_over(Renderer *r, Image *scanout, unsigned index)
 {
-   static const VkFormat formats[3] = { VK_FORMAT_R16G16_SFLOAT, VK_FORMAT_R32_SFLOAT, VK_FORMAT_R8_UNORM };
    unsigned width  = image_get_width(scanout, 0);
    unsigned height = image_get_height(scanout, 0);
    unsigned scale  = r->scaling;
@@ -27122,7 +27165,7 @@ static void upscaler_hand_over(Renderer *r, Image *scanout, unsigned index)
       Image *img = ih_get(&upscaler_ring[index][k]);
       if (!img || image_get_width(img, 0) != width || image_get_height(img, 0) != height)
       {
-         ImageCreateInfo info = image_create_info_render_target(width, height, formats[k]);
+         ImageCreateInfo info = image_create_info_render_target(width, height, renderer_upscaler_formats[k]);
          info.initial_layout  = VK_IMAGE_LAYOUT_UNDEFINED;
          info.usage           = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
          ih_move(&upscaler_ring[index][k], device_create_image(r->device, &info, NULL));
