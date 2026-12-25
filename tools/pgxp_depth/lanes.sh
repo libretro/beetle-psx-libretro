@@ -14,6 +14,7 @@ cd "$(dirname "$0")/../.."
 CORE="${1:-./mednafen_psx_hw_libretro.so}"
 case "$CORE" in /*) ;; *) CORE="$PWD/$CORE" ;; esac
 OUT=$(mktemp -d)
+trap 'rm -rf "$OUT"' EXIT
 P=beetle_psx_hw
 mkdir "$OUT/system" "$OUT/save"
 head -c 524288 /dev/zero > "$OUT/system/scph5501.bin"

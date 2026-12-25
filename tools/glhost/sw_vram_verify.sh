@@ -11,6 +11,7 @@ cd "$(dirname "$0")/../.."
 CORE="${1:-./mednafen_psx_hw_libretro.so}"
 case "$CORE" in /*) ;; *) CORE="$PWD/$CORE" ;; esac
 OUT=$(mktemp -d)
+trap 'rm -rf "$OUT"' EXIT
 P=beetle_psx_hw
 FRAMES=30
 mkdir "$OUT/system" "$OUT/save"

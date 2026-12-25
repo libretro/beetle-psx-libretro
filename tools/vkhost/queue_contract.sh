@@ -13,6 +13,7 @@ set -e
 core="$1"; frames="${2:-120}"
 here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
 mkdir -p /tmp/vkhost_sys
 [ -f /tmp/vkhost_sys/scph5501.bin ] || head -c 524288 /dev/zero > /tmp/vkhost_sys/scph5501.bin
 python3 - "$work/loop.exe" <<'PY'

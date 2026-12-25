@@ -14,6 +14,7 @@ core="$1"; frames="${2:-30}"
 here="$(cd "$(dirname "$0")" && pwd)"
 case "$core" in /*) ;; *) core="$PWD/$core" ;; esac
 work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
 mkdir -p /tmp/vkhost_sys
 [ -f /tmp/vkhost_sys/scph5501.bin ] || head -c 524288 /dev/zero > /tmp/vkhost_sys/scph5501.bin
 python3 - "$work" <<'PY'
@@ -90,4 +91,3 @@ if bad:
     sys.exit(1)
 print('next_session: OK (%d frames of session 2 blank)' % len(second))
 PY
-rm -rf "$work"
