@@ -1,0 +1,30 @@
+; The colour in the push constants: with blit.vert, which has a rectangle
+; there and draws it, this clears part of an attachment, where Metal
+; clears only the whole of one (rhi/rhi_lib_metal.c). The depth such a
+; draw writes is the viewport's.
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %main "main" %color
+               OpExecutionMode %main OriginUpperLeft
+               OpDecorate %color Location 0
+               OpDecorate %block Block
+               OpMemberDecorate %block 0 Offset 0
+       %void = OpTypeVoid
+         %fn = OpTypeFunction %void
+      %float = OpTypeFloat 32
+       %vec4 = OpTypeVector %float 4
+   %out_vec4 = OpTypePointer Output %vec4
+      %color = OpVariable %out_vec4 Output
+      %block = OpTypeStruct %vec4
+  %push_type = OpTypePointer PushConstant %block
+       %push = OpVariable %push_type PushConstant
+        %int = OpTypeInt 32 1
+      %zero  = OpConstant %int 0
+  %push_vec4 = OpTypePointer PushConstant %vec4
+       %main = OpFunction %void None %fn
+      %entry = OpLabel
+         %at = OpAccessChain %push_vec4 %push %zero
+      %value = OpLoad %vec4 %at
+               OpStore %color %value
+               OpReturn
+               OpFunctionEnd
