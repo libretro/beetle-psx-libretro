@@ -939,6 +939,17 @@ void rhi_intf_set_display_mode(bool depth_24bpp,
    }
 }
 
+/* PATCH_MANAGER_PICTURE_PART: how much further what is drawn lies than its
+ * whole pixels say. 0 but in a patch's picture */
+static float slot_part_x;
+static float slot_part_y;
+
+void rhi_intf_slot_part(float x, float y)
+{
+   slot_part_x = x;
+   slot_part_y = y;
+}
+
 void rhi_intf_push_triangle(
       float p0x, float p0y, float p0w,
       float p1x, float p1y, float p1w,
@@ -962,6 +973,13 @@ void rhi_intf_push_triangle(
       bool set_mask,
       bool may_be_2d)
 {
+   if (slot_part_x != 0.0f || slot_part_y != 0.0f)
+   {
+      p0x += slot_part_x; p0y += slot_part_y;
+      p1x += slot_part_x; p1y += slot_part_y;
+      p2x += slot_part_x; p2y += slot_part_y;
+   }
+
 #ifdef RHI_DUMP
    const rhi_dump_vertex vertices[3] = {
       { p0x, p0y, p0w, c0, t0x, t0y },
@@ -1074,6 +1092,14 @@ void rhi_intf_push_quad(
                blend_mode, mask_test, set_mask, may_be_2d);
          return;
       }
+   }
+
+   if (slot_part_x != 0.0f || slot_part_y != 0.0f)
+   {
+      p0x += slot_part_x; p0y += slot_part_y;
+      p1x += slot_part_x; p1y += slot_part_y;
+      p2x += slot_part_x; p2y += slot_part_y;
+      p3x += slot_part_x; p3y += slot_part_y;
    }
 
 #ifdef RHI_DUMP
@@ -1565,6 +1591,7 @@ void rhi_intf_snapshot_release(uint32_t slot, uint32_t gen)
 
 bool rhi_intf_slot_begin(void)
 {
+   rhi_intf_slot_part(0.0f, 0.0f);
 #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
    if (rhi_type == RHI_OPENGL)
       return rhi_gl_slot_begin();
@@ -1605,6 +1632,7 @@ bool rhi_intf_slot_capture(unsigned slot, uint16_t x, uint16_t y,
 
 void rhi_intf_slot_end(void)
 {
+   rhi_intf_slot_part(0.0f, 0.0f);
 #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
    if (rhi_type == RHI_OPENGL)
       rhi_gl_slot_end();

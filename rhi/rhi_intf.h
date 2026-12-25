@@ -228,6 +228,8 @@ void rhi_intf_slot_stash(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
 bool rhi_intf_slot_capture(unsigned slot, uint16_t x, uint16_t y,
                            uint16_t w, uint16_t h);
 void rhi_intf_slot_end(void);
+/* What is drawn from here to slot_end lies so much of a pixel further */
+void rhi_intf_slot_part(float x, float y);
 void rhi_intf_slot_show(int slot);
 
 /* The picture goes on from somewhere else (the user loaded a state): what

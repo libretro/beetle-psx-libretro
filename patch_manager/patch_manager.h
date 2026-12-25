@@ -63,6 +63,10 @@ RETRO_BEGIN_DECLS
  *         picture too, where no slot is scheduled for them (the newest
  *         such slot's).
  *   DROP  forgets the slot, a picture being drawn in it too.
+ *   PART  what is drawn from here on in the picture lies this much further
+ *         right and down than its places say: x and y in 4096ths of a
+ *         pixel. A hardware renderer puts it there at its own resolution;
+ *         the software one keeps to whole pixels. 0 at a picture's start.
  *   CHECK (x: 1 on, 0 off) has every picture from here on compare all of
  *         VRAM after it with VRAM before it; written back are the
  *         pictures that left a difference, and above them (<< 16) the
@@ -85,6 +89,7 @@ RETRO_BEGIN_DECLS
 #define PATCH_MANAGER_PICTURE_SHOW  2u
 #define PATCH_MANAGER_PICTURE_DROP  3u
 #define PATCH_MANAGER_PICTURE_CHECK 4u
+#define PATCH_MANAGER_PICTURE_PART  5u
 
 /* A picture's beginning, for Geometry Correction (Internal): a patch's
  * code that has the game draw a picture again (FPS Unlock's pictures

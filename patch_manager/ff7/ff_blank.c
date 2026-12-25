@@ -19,6 +19,7 @@ typedef int s32;
 #define PICTURE_PHASE (*(volatile u32 *)0x1f802074)
 #define PIC_SAVE  1u
 #define PIC_SHOW  2u
+#define PIC_PART  5u
 #define PIC_W     368u   /* as the field's (ff_build.c) */
 #define PIC_H     240u
 #define VCOUNT       (*(volatile s32 *)FA_VCOUNT)
@@ -29,12 +30,12 @@ typedef int s32;
 extern u32 ff[];
 extern u32 ff_blank_req[4];
 
-static u32 blank_req(u32 op, u32 slot, u32 xy, u32 present)
+static u32 blank_req(u32 op, u32 slot, u32 xy, u32 w, u32 present)
 {
    volatile u32 *q = ff_blank_req;
    q[0] = op | slot << 8;
    q[1] = xy;
-   q[2] = PIC_W | PIC_H << 16;
+   q[2] = w | PIC_H << 16;
    q[3] = present;
    PICTURE_PORT = (u32)q;
    return q[3];
@@ -97,7 +98,9 @@ static u32 blank_presents(struct presents *p, s32 after, s32 fields)
 #define AT(x, y) ((u32)(x) | (u32)(y) << 10)
 static u32 blank_begin(u32 at, u32 xy, u32 mode, u32 from, u32 to, u32 dy)
 {
-   if (!blank_req(PIC_SAVE, at & 7u, xy, 0))
+   /* (a display of 640 has to be covered too) */
+   const u32 w = (to & 1023u) - (from & 1023u) + 1u;
+   if (!blank_req(PIC_SAVE, at & 7u, xy, w > PIC_W ? w : PIC_W, 0))
       return 0;
    GP0 = 0x01000000u;
    GP0 = 0xe1000400u | mode;   /* the area shown may be drawn */
@@ -109,7 +112,7 @@ static u32 blank_begin(u32 at, u32 xy, u32 mode, u32 from, u32 to, u32 dy)
    return 1;
 }
 
-#define blank_end(at, xy) blank_req(PIC_SHOW, (at) & 7u, xy, (at) & 0xffffffu)
+#define blank_end(at, xy) blank_req(PIC_SHOW, (at) & 7u, xy, 0, (at) & 0xffffffu)
 
 /* ---- the way out ----------------------------------------------------
  * The loop has been left and the next module loads; the callback shows the
@@ -439,9 +442,31 @@ static u32 menu_pairs(u32 was, u32 is, u32 alone)
    return moved ? n : 0;
 }
 
+/* What is left of a packet's way when its places are whole pixels, x and y
+ * in 4096ths: 0 but where it moves as one thing */
+static u32 menu_rest(const volatile u32 *v, const volatile u32 *w,
+      u32 places, u32 part)
+{
+   u32 k, first = 0, some = 0;
+   for (k = 0; k < 12u; k++)
+      if (places >> k & 1u)
+      {
+         const s32 dx = (s32)(short)w[1 + k] - (s32)(short)v[1 + k];
+         const s32 dy = ((s32)w[1 + k] >> 16) - ((s32)v[1 + k] >> 16);
+         const u32 d  = ((u32)dx & 0xffffu) | (u32)dy << 16;
+         if (dx > MENU_FAR || dx < -MENU_FAR || dy > MENU_FAR
+               || dy < -MENU_FAR || (some && d != first))
+            return 0;
+         first = d;
+         some  = 1;
+      }
+   return (((u32)(s32)(short)first * part) & 4095u)
+      | (((u32)((s32)first >> 16) * part) & 4095u) << 16;
+}
+
 static void menu_draw(u32 n, u32 part)
 {
-   u32 i, k;
+   u32 i, k, rest = 0;
    for (i = 0; i < n; i++)
    {
       const volatile u32 *q = LIST(ff_menu_pair[i][0]);
@@ -454,6 +479,12 @@ static void menu_draw(u32 n, u32 part)
          places = menu_words(c, &colours);
          if (p & 1u)
             places = 0;
+      }
+      k = places ? menu_rest(v, q, places, part) : 0;
+      if (k != rest && DRAWN(c))
+      {
+         blank_req(PIC_PART, 0, k, 0, 0);
+         rest = k;
       }
       for (k = 0; k < words; k++)
       {
@@ -470,18 +501,44 @@ static void menu_draw(u32 n, u32 part)
    }
 }
 
-/* The pictures between the one in the buffer that is on show, or turned to,
- * and the one that buffer b's list is for, so many fields later */
-static void menu_pictures(const struct menu *m, u32 b, struct presents *p,
-      u32 fields, u32 alone)
+/* A picture for the present is begun, as buffer b's environment has one
+ * begin. What is shown meanwhile, 0 where it is not to be had */
+static u32 menu_begin(const struct menu *m, u32 b, u32 at)
 {
    const volatile short *shown = (const volatile short *)(m->disp
          + (b ^ 1u) * DISP_BYTES);
    const volatile short *env = (const volatile short *)(m->disp
          - 2u * ENV_BYTES + b * ENV_BYTES);
    const volatile unsigned char *how = (const volatile unsigned char *)env;
-   const u32 xy   = (u32)shown[0] | (u32)shown[1] << 16;
    const u32 from = AT(env[0], env[1]);
+   if (!blank_begin(at, (u32)shown[0] | (u32)shown[1] << 16,
+            (*(const volatile unsigned short *)(how + 0x14) & 0x1ffu)
+            | (u32)how[0x16] << 9, from,
+            from + AT(env[2] - 1, env[3] - 1), 0))
+      return 0;
+   GP0 = 0xe5000000u | ((u32)env[4] & 0x7ffu) | ((u32)env[5] & 0x7ffu) << 11;
+   if (how[0x18])
+   {
+      GP0 = 0x02000000u | how[0x19] | (u32)how[0x1a] << 8
+         | (u32)how[0x1b] << 16;
+      GP0 = (u32)env[0] | (u32)env[1] << 16;
+      GP0 = (u32)env[2] | (u32)env[3] << 16;
+   }
+   return 1;
+}
+
+static void menu_end(const struct menu *m, u32 b, u32 at)
+{
+   const volatile short *shown = (const volatile short *)(m->disp
+         + (b ^ 1u) * DISP_BYTES);
+   blank_end(at, (u32)shown[0] | (u32)shown[1] << 16);
+}
+
+/* The pictures between the one in the buffer that is on show, or turned to,
+ * and the one that buffer b's list is for, so many fields later */
+static void menu_pictures(const struct menu *m, u32 b, struct presents *p,
+      u32 fields, u32 alone)
+{
    u32 n = 0;
    for (; p->n; p->n--, p->at++, p->when += p->apart)
    {
@@ -490,25 +547,16 @@ static void menu_pictures(const struct menu *m, u32 b, struct presents *p,
       if (!n && !(n = menu_pairs(m->lists + (b ^ 1u) * m->apart,
                   m->lists + b * m->apart, alone)))
          return;
-      if (!blank_begin(p->at, xy, (*(const volatile unsigned short *)
-                     (how + 0x14) & 0x1ffu) | (u32)how[0x16] << 9, from,
-               from + AT(env[2] - 1, env[3] - 1), 0))
+      if (!menu_begin(m, b, p->at))
          return;
-      GP0 = 0xe5000000u | ((u32)env[4] & 0x7ffu) | ((u32)env[5] & 0x7ffu) << 11;
-      if (how[0x18])
-      {
-         GP0 = 0x02000000u | how[0x19] | (u32)how[0x1a] << 8
-            | (u32)how[0x1b] << 16;
-         GP0 = (u32)env[0] | (u32)env[1] << 16;
-         GP0 = (u32)env[2] | (u32)env[3] << 16;
-      }
       menu_draw(n, (u32)p->when / fields);
-      blank_end(p->at, xy);
+      menu_end(m, b, p->at);
    }
 }
 
-/* ---- the opening ----------------------------------------------------
- * The credits that fly in over the title are drawn by a loop with two lists
+/* ---- the opening and the ending --------------------------------------
+ * The credits that fly in over the title, and the roll at the end of the game,
+ * are drawn by one loop with two lists
  * and environments as the menus' are, a picture in two fields. It turns the display first and has the next list
  * made after that, so the pictures between are made as that list goes to the
  * GPU, still early in the tick. The turn notes where its presents are. The
@@ -518,6 +566,7 @@ extern struct
 {
    struct presents p;
    u32 v, ticks;
+   u32 late;   /* presents the pictures come after their own */
 } ff_credits;
 
 static void credits_turn(void)
@@ -525,32 +574,91 @@ static void credits_turn(void)
    const u32 v = (u32)VCOUNT;
    ff_credits.ticks = v - ff_credits.v;
    ff_credits.v     = v;
+   if (ff_credits.ticks > 4u)
+      ff_credits.late = 0;
    if (!blank_presents(&ff_credits.p, 0, 4))
       ff_credits.p.n = 0;
+}
+
+/* The stars after the roll go to the GPU by themselves, before the loop's list,
+ * which has nothing then: two arrays of lines, a star the same one in both.
+ * One that has come round to the back again is not on its way there */
+static const struct
+{
+   u32 lists, lines, apart, n;
+} stars = FA_STARS;
+#define STAR_LIST  0x400u
+#define STAR_WORDS 5u
+
+static void stars_pictures(u32 b, struct presents *p, u32 fields)
+{
+   const volatile u32 *to   = LIST(stars.lines + b * stars.apart);
+   const volatile u32 *from = LIST(stars.lines + (b ^ 1u) * stars.apart);
+   const u32 buffer = *(const volatile u32 *)(credits.disp + 0x70u) & 1u;
+   for (; p->n; p->n--, p->at++, p->when += p->apart)
+   {
+      const u32 part = (u32)p->when / fields;
+      u32 i;
+      if (p->when <= PHASE_NEAR)
+         continue;
+      if (!menu_begin(&credits, buffer, p->at))
+         return;
+      for (i = 0; i < stars.n * STAR_WORDS; i += STAR_WORDS)
+      {
+         const volatile u32 *v = from + i, *w = to + i;
+         const u32 a = menu_place(v[2], w[2], part);
+         const u32 z = menu_place(v[4], w[4], part);
+         const u32 on = (v[2] == w[2] || a != v[2])
+            && (v[4] == w[4] || z != v[4]);
+         GP0 = on ? menu_colour(v[1], w[1], part) : v[1];
+         GP0 = on ? a : v[2];
+         GP0 = on ? menu_colour(v[3], w[3], part) : v[3];
+         GP0 = on ? z : v[4];
+      }
+      menu_end(&credits, buffer, p->at);
+   }
 }
 
 /* list: the one that goes to the GPU next */
 void ff_list(u32 list)
 {
    struct presents p = ff_credits.p;
-   const u32 b = list != credits.lists;
-   s32 past;
-   if (list != credits.lists + b * credits.apart || !p.n
+   const u32 star = stars.n && list - stars.lists <= STAR_LIST;
+   const u32 b = star ? list != stars.lists : list != credits.lists;
+   s32 behind;
+   if (list != (star ? stars.lists + b * STAR_LIST
+               : credits.lists + b * credits.apart) || !p.n
          || !ff_credits.ticks || ff_credits.ticks > 4u
          || (u32)VCOUNT - ff_credits.v >= ff_credits.ticks)
       return;
    ff_credits.p.n = 0;
-   /* what has begun to be scanned is past */
-   while (p.n && (past = (s32)((PICTURE_PORT - p.at) << 8)) >= 0)
+   while (p.n && p.when + (s32)(p.n - 1u) * p.apart
+         >= (s32)ff_credits.ticks * FIELD - PHASE_NEAR)
+      p.n--;
+   if (p.n && p.when <= PHASE_NEAR)
    {
       p.n--;
       p.at++;
       p.when += p.apart;
    }
-   while (p.n && p.when + (s32)(p.n - 1u) * p.apart
-         >= (s32)ff_credits.ticks * FIELD - PHASE_NEAR)
-      p.n--;
-   menu_pictures(&credits, b, &p, ff_credits.ticks, 1);
+   if (!p.n)
+      return;
+   /* Where the first one's present has begun to be scanned by now they all
+    * come that much later, in this tick and those after it: evenly, the last
+    * in the place of the loop's own picture, which then comes after it */
+   behind = ((s32)((PICTURE_PORT - p.at) << 8) >> 8) + 1;
+   if (behind > (s32)ff_credits.late)
+      ff_credits.late = (u32)behind;
+   if (ff_credits.late > 2u)
+   {
+      ff_credits.late = 0;
+      return;
+   }
+   p.at += ff_credits.late;
+   if (star)
+      stars_pictures(b, &p, ff_credits.ticks);
+   else
+      menu_pictures(&credits, b, &p, ff_credits.ticks, 1);
 }
 
 /* disp: the display environment being turned to, call: from where */

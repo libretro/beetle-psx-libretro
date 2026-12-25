@@ -6336,22 +6336,23 @@ static const uint32_t picture_program[] = {
    0xAD520440u, 0x00511023u, 0x3042FFFFu, 0xAD420454u, 0xAD540444u, 0xAD550448u,
    0xAD4F044Cu, 0xAD590450u, 0xAD4E0458u, 0x8D420424u, 0x00000000u, 0x24420001u,
    0x1000FF03u, 0xAD420424u, 0x000512C0u, 0x3C0302F8u, 0x00431025u, 0xAD021810u,
-   0xAD171810u, 0xAD161810u, 0x320200C0u, 0x10400057u, 0x00000000u, 0x00061280u,
+   0xAD171810u, 0xAD161810u, 0x320200C0u, 0x1040005Fu, 0x00000000u, 0x00061280u,
    0x3C03E300u, 0x00621825u, 0xAD031810u, 0x24C300EFu, 0x00031A80u, 0x3463013Fu,
    0x3C01E400u, 0x00611825u, 0xAD031810u, 0x000612C0u, 0x3C03E500u, 0x00621825u,
-   0xAD031810u, 0x3C023000u, 0x344200FFu, 0xAD021810u, 0x00051900u, 0x24630014u,
-   0x3C010014u, 0x00611825u, 0xAD031810u, 0x3402FF00u, 0xAD021810u, 0x00051D00u,
-   0x3C01003Cu, 0x3421012Cu, 0x00611821u, 0xAD031810u, 0x3C0200FFu, 0xAD021810u,
-   0x3C0200DCu, 0x34420064u, 0xAD021810u, 0x32021000u, 0x1040001Eu, 0x00000000u,
-   0x3C02E100u, 0x34420020u, 0xAD021810u, 0x241A0400u, 0x8D021814u, 0x3C030400u,
-   0x00431024u, 0x1040FFFCu, 0x00000000u, 0x3C026240u, 0x34424040u, 0xAD021810u,
-   0x001A1880u, 0x007A1821u, 0x306300FFu, 0x001AD840u, 0x037AD821u, 0x337B007Fu,
-   0x001BDC00u, 0x007B1825u, 0xAD031810u, 0x3C020010u, 0x34420010u, 0xAD021810u,
-   0x275AFFFFu, 0x1740FFEAu, 0x00000000u, 0x3C02E100u, 0xAD021810u, 0x3C02E403u,
-   0x3442BD3Fu, 0xAD021810u, 0x3C02E300u, 0xAD021810u, 0x3C02E500u, 0xAD021810u,
-   0x3C028000u, 0xAD021810u, 0x24C3005Au, 0x00031C00u, 0x34630082u, 0xAD031810u,
-   0x24C30096u, 0x00031C00u, 0x346300FAu, 0xAD031810u, 0x3C020010u, 0x34420010u,
-   0xAD021810u, 0x03E00008u, 0x00000000u, 0x00000000u
+   0xAD031810u, 0x32024000u, 0x10400006u, 0x00000000u, 0x34020005u, 0xAD620100u,
+   0x3C020800u, 0xAD620104u, 0xAD042064u, 0x3C023000u, 0x344200FFu, 0xAD021810u,
+   0x00051900u, 0x24630014u, 0x3C010014u, 0x00611825u, 0xAD031810u, 0x3402FF00u,
+   0xAD021810u, 0x00051D00u, 0x3C01003Cu, 0x3421012Cu, 0x00611821u, 0xAD031810u,
+   0x3C0200FFu, 0xAD021810u, 0x3C0200DCu, 0x34420064u, 0xAD021810u, 0x32021000u,
+   0x1040001Eu, 0x00000000u, 0x3C02E100u, 0x34420020u, 0xAD021810u, 0x241A0400u,
+   0x8D021814u, 0x3C030400u, 0x00431024u, 0x1040FFFCu, 0x00000000u, 0x3C026240u,
+   0x34424040u, 0xAD021810u, 0x001A1880u, 0x007A1821u, 0x306300FFu, 0x001AD840u,
+   0x037AD821u, 0x337B007Fu, 0x001BDC00u, 0x007B1825u, 0xAD031810u, 0x3C020010u,
+   0x34420010u, 0xAD021810u, 0x275AFFFFu, 0x1740FFEAu, 0x00000000u, 0x3C02E100u,
+   0xAD021810u, 0x3C02E403u, 0x3442BD3Fu, 0xAD021810u, 0x3C02E300u, 0xAD021810u,
+   0x3C02E500u, 0xAD021810u, 0x3C028000u, 0xAD021810u, 0x24C3005Au, 0x00031C00u,
+   0x34630082u, 0xAD031810u, 0x24C30096u, 0x00031C00u, 0x346300FAu, 0xAD031810u,
+   0x3C020010u, 0x34420010u, 0xAD021810u, 0x03E00008u, 0x00000000u
 };
 
 #define PIC_RED   0x00800000u
@@ -7299,6 +7300,26 @@ static int unmapped_mode(const char *core_path, const char *dynarec)
  * (tools/patch_manager/picture_hw.sh): each of up to four arguments
  * "blank:what:lead:picture" has the program do what (hexadecimal, see
  * picture_test.S) at that vertical blank. */
+/* picture-top <ppm>: the first row that is not of one colour (but for what
+ * an output's dither adds), from 1 (0: none), and the rows there are */
+static int picture_top(const char *path)
+{
+   FILE *f = fopen(path, "rb");
+   unsigned w, h, x, y, top = 0;
+   uint8_t *row;
+   if (!f || fscanf(f, "P6 %u %u %*u", &w, &h) != 2 || fgetc(f) == EOF
+         || !(row = (uint8_t *)malloc(w * 3u + 3u)))
+      return 1;
+   for (y = 0; y < h && !top && fread(row, 3, w, f) == w; y++)
+      for (x = 3; x < w * 3u && !top; x++)
+         if (abs((int)row[x] - (int)row[x % 3u]) > 16)
+            top = y + 1;
+   fclose(f);
+   free(row);
+   printf("%u/%u\n", top, h);
+   return 0;
+}
+
 static int picture_files(int n, char **spec)
 {
    static uint32_t words[sizeof(picture_program)
@@ -7547,20 +7568,27 @@ struct ff7_words
    uint32_t w_bridge;  /* on the world map: a hanging bridge, its tile 4, 14 */
    uint32_t windows;   /* the message windows, 0x30 bytes each */
    uint32_t windows_n; /* how many there are, a byte */
+   uint32_t script;    /* the ending's: where it is in its list of steps, */
+   uint32_t roll;      /* the list for the end of the game, */
+   uint32_t stars;     /* and the part of it with the stars, 0 none */
 };
 static const struct ff7_words ff7_releases[] = {
    {"us",  0x9C560, 0x9A05C, 0x9ABF4, 0x95DD4, 0x74EB0, 0x9AC2F,
       0x109D4C, 0x11627C, 0x11650C, 0x10AD38, {0xE8FD0, 0x10086C}, 0xDFDFC,
-      0x151200, 0xF83E0, 0xF5BB8, 0xF3958, 0xC6910, 0x83274, 0x71E2C},
+      0x151200, 0xF83E0, 0xF5BB8, 0xF3958, 0xC6910, 0x83274, 0x71E2C,
+      0xA6528, 0xA5048, 0xA6374},
    {"pal", 0x9C42C, 0x99F2C, 0x9AAC0, 0x95CA8, 0x74D94, 0x9AAFB,
       0x109D10, 0x116240, 0x1164D0, 0x10ACFC, {0xE8FE8, 0x100884}, 0xDFE14,
-      0x151214, 0xF83F4, 0xF5BCC, 0xF396C, 0xC68D4, 0x83148, 0x71D10},
+      0x151214, 0xF83F4, 0xF5BCC, 0xF396C, 0xC68D4, 0x83148, 0x71D10,
+      0xA6904, 0xA5424, 0xA6750},
    {"int", 0x9BBB0, 0x996B0, 0x9A244, 0x9542C, 0x74D18, 0x9A27F,
       0x109D1C, 0x11624C, 0x1164DC, 0x10AD08, {0xDB134, 0xF29D0}, 0xD5A9C,
-      0x1515FC, 0xF87DC, 0xF5FB4, 0xF3D54, 0xC68E0, 0x828CC, 0x71C94},
+      0x1515FC, 0xF87DC, 0xF5FB4, 0xF3D54, 0xC68E0, 0x828CC, 0x71C94,
+      0xA57E8, 0xA4B80, 0xA5674},
    {"jp",  0x9ACF8, 0x987F4, 0x9938C, 0x9456C, 0x73E68, 0x993C7,
       0x109B8C, 0x1160B8, 0x116348, 0x10AB78, {0xE865C, 0xFFD6C}, 0xDF51C,
-      0x151294, 0xF8478, 0xF5E84, 0xF3C24, 0xC5F50, 0x81A0C, 0x70DE4}
+      0x151294, 0xF8478, 0xF5E84, 0xF3C24, 0xC5F50, 0x81A0C, 0x70DE4,
+      0xA4924, 0xA3D18, 0}
 };
 static const struct ff7_words *ff7_at = &ff7_releases[0];
 
@@ -8409,6 +8437,40 @@ static unsigned ff7_on_its_way(struct core *c, unsigned presents)
    return most;
 }
 
+/* The end of the game, asked for of a scene: the roll of names and, where
+ * the release has them, the stars after it, which fly a step in two fields
+ * and at 120 have a picture at every present. The roll waits for a place in
+ * the music of the scene before it, which is stepped over */
+static void ff7_ending(struct core *c, uint8_t *ram, const void *state,
+      size_t size)
+{
+   unsigned i, n;
+   opt_value   = "120";
+   opt_updated = true;
+   if (!c->unserialize(state, size))
+   {
+      check(0, "a scene to end the game from");
+      return;
+   }
+   ff7_run(c, 60);
+   wr32(ram, ff7_at->request, 0x0500u);
+   for (i = 0; i < 100 && (rd32(ram, ff7_at->script) & 0x1FFFFFu)
+         != ff7_at->roll + 0x28u; i++)
+      ff7_run(c, 30);
+   wr32(ram, ff7_at->script, 0x80000000u | (ff7_at->roll + 0x2Cu));
+   ff7_run(c, 2400);
+   check((rd32(ram, ff7_at->script) & 0x1FFFFFu) - ff7_at->roll - 0x80u
+         < 0x1000u, "the names at the end of the game roll");
+   if (!ff7_at->stars)
+      return;
+   wr32(ram, ff7_at->script, 0x80000000u | ff7_at->stars);
+   ff7_run(c, 600);
+   n = ff7_on_its_way(c, 400);
+   if (getenv("PM_VERBOSE"))
+      printf("  the stars: %u new pictures in a row\n", n);
+   check(n >= 200, "the stars have a picture at every present");
+}
+
 /* The menus, a picture a field: at 120 their windows come in with one at
  * every present. The main menu, asked for of a scene, and then what a fight
  * has brought, the fight won once each foe has a point left */
@@ -8710,6 +8772,7 @@ static int ff7_scenes_mode(const char *core_path, const char *cue,
          ff7_scene_turn(&c, ram, at, size);
          ff7_into_fight(&c, ram, at, size);
          ff7_menus(&c, ram, at, size);
+         ff7_ending(&c, ram, at, size);
          check(ff7_window_steps(&c, ram, at, size) >= 3,
                "a message window grows between the ticks");
       }
@@ -11115,6 +11178,8 @@ int main(int argc, char **argv)
       r = ff7_early_mode(argv[2], argv[3]);
    else if (argc >= 3 && !strcmp(argv[1], "picture-files"))
       return picture_files(argc - 2, argv + 2);
+   else if (argc == 3 && !strcmp(argv[1], "picture-top"))
+      return picture_top(argv[2]);
    else
    {
       printf("usage: %s unit <serial> | core <core> <serial>"
@@ -11136,7 +11201,8 @@ int main(int argc, char **argv)
             " | ff7world <core> <cue> [us|pal|int|jp]"
             " | ff7cast <core> <cue> [us|pal|int|jp]"
             " | ff7spells <core> <cue> [us|pal|int|jp]"
-            " | picture-files <blank:what:lead:picture>...\n");
+            " | picture-files <blank:what:lead:picture>..."
+            " | picture-top <ppm>\n");
       return 2;
    }
    if (argc == 5)

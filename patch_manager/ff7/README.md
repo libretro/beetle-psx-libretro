@@ -95,7 +95,7 @@ Addresses written 0x8xxxxxxx are KSEG0 virtual, 0x00xxxxxx physical.
 | Submarine (MINI/SUBMAR.BIN) | FPS Unlock, USA, PAL, International and Japan | | (8.7, 12.5) |
 | Swirl into battle | FPS Unlock, USA, PAL, International and Japan | | (4.3) |
 | Menus: the main menu and all its screens, the shop, the names, the party, the save screen, the results after a fight | FPS Unlock, USA, PAL, International and Japan | | (5.7) |
-| The opening's credits over the title | FPS Unlock, USA, PAL, International and Japan | | (5.8) |
+| The opening's credits over the title, the names and the stars at the end of the game | FPS Unlock, USA, PAL, International and Japan (no stars) | | (5.8) |
 | Movies and movie-backed field scenes | nothing | | (4.4) |
 | Code Optimizations | the game's waits passed by the interpreter, every release | | (11) |
 | Unlocked FPS Type | Real for the field and the world map, every release: logic at the console's fields (60; 50 on a PAL disc) at every setting, with a picture between each two at the 120s and one every two thirds of a tick at 90; every other group is Interpolated | 3d1fb157, c9a4043f | `ff_real.c`; design in 13 |
@@ -335,6 +335,9 @@ left as it was.
     present with that number (low 24 bits). The present the running frame
     shows may be named. A slot that holds a picture and is not being drawn is
     scheduled again by a SHOW.
+  - PART (5): what is drawn from here on in the picture lies x and y, in
+    4096ths of a pixel, further than its places say; a hardware renderer
+    only.
   - DROP (3), CHECK (4: x = 1 on, 0 off; every picture then compares all of
     VRAM after it with VRAM before; the answer is the pictures that left a
     difference and, shifted by 16, the refused requests).
@@ -1507,7 +1510,7 @@ of the way.
 - The shop and the names fade in by little more than a level of the software
   renderer's 32 a field, so some of theirs come out the same.
 
-### 5.8 The opening's credits (ff_blank.c)
+### 5.8 The opening's credits and the end of the game (ff_blank.c)
 
 FIELD/ENDING.X, in at 0x800a0000 from the logos to the "New Game" screen. Its
 loop draws the title and the lettering that flies over it, 10 to 18 pieces, a
@@ -1516,9 +1519,30 @@ turns the display first and makes the next list after. So there are two sites:
 the turn (`ff_menu`, FA_CREDITS) notes where the presents are from there, and
 the loop's DrawOTag (`ff_list`), early in the same tick, has the pictures made
 between the list on show and the one that goes to the GPU. A tick is taken to
-be as long as the last one. Every piece moves by itself, and alone. As the
-credits begin the disc is still read and a list is now and then done after the
-first present in the tick has begun: that one is as the one before.
+be as long as the last one. Every piece moves by itself, and alone.
+
+The same module, asked for with 1 (the field's request byte 5), is the end of
+the game: another list of steps (`0x800a5048` on the USA disc, that of the
+opening at `0x800a3934`) for the same loop, so the same two sites have it.
+- The names go up a line a tick, all as one. A place between two lines is
+  one only above the console's resolution: the pictures say what is left of
+  a packet's way with PART (2.5), and at 120 the names go a quarter of a line
+  every present at 4x. At 1x, and with the software renderer, they stay at
+  whole lines.
+- The stars after them are 256 lines in two arrays, a star the same one in
+  both, that a step of the list (0x1d) sends by itself: a third site
+  (FA_STARS). SLPS-00700 has no stars. The display is 640 wide then, and
+  so is the picture.
+- The stars take the game over half a field, and at 120 the first present
+  after the turn has begun by then. The pictures all come a present later
+  from then on (`ff_credits.late`), the last in the place of the loop's own,
+  so they stay evenly apart.
+- The list waits (step 0x1b) for a place in the music of the scene before it:
+  a request from any other scene stays there until that step is passed over.
+- The disc change (FIELD/DSCHANGE.X) is a still picture whose light goes up
+  or down every field: nothing to put between. The patch goes on with the disc
+  put in.
+
 The loop that darkens it all once a key is pressed, the logos' and the game
 over screen's go down or up by less than one of the software renderer's 32
 levels a tick: nothing to put between.

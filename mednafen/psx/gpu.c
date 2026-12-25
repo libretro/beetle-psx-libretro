@@ -3698,6 +3698,13 @@ void GPU_Picture(uint32_t address)
          pm_pic_select();
          res = 1;
          break;
+      case PATCH_MANAGER_PICTURE_PART:
+         if (!pm_pic.rec)
+            break;
+         rhi_intf_slot_part((float)(x & 4095) / 4096.0f,
+               (float)(y & 4095) / 4096.0f);
+         res = 1;
+         break;
       case PATCH_MANAGER_PICTURE_CHECK:
          pm_pic.check = (w1 & 1) != 0;
          res = (pm_pic.mismatches > 0xFFFF ? 0xFFFF : pm_pic.mismatches)

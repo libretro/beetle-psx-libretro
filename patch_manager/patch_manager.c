@@ -1056,13 +1056,16 @@ static const patch_manager_write_t slps00700_form_menu_writes[] = {
 /* The opening's credits (ENDING.X): their loop's turn of the display, and its
  * call that has the next list drawn */
 static const patch_manager_write_t scus94163_credits_writes[] = {
-   {0x800A2790u, FF_MENU, 0x0C01112Bu}, {0x800A06E8u, FF_LIST, 0x0C0110CFu}
+   {0x800A2790u, FF_MENU, 0x0C01112Bu}, {0x800A06E8u, FF_LIST, 0x0C0110CFu},
+   {0x800A1DE4u, FF_LIST, 0x0C0110CFu}
 };
 static const patch_manager_write_t scus94163_pal_credits_writes[] = {
-   {0x800A2B6Cu, FF_MENU, 0x0C0110DEu}, {0x800A0AB0u, FF_LIST, 0x0C011082u}
+   {0x800A2B6Cu, FF_MENU, 0x0C0110DEu}, {0x800A0AB0u, FF_LIST, 0x0C011082u},
+   {0x800A21ACu, FF_LIST, 0x0C011082u}
 };
 static const patch_manager_write_t slps01057_credits_writes[] = {
-   {0x800A22C8u, FF_MENU, 0x0C0110B9u}, {0x800A0224u, FF_LIST, 0x0C01105Du}
+   {0x800A22C8u, FF_MENU, 0x0C0110B9u}, {0x800A0224u, FF_LIST, 0x0C01105Du},
+   {0x800A191Cu, FF_LIST, 0x0C01105Du}
 };
 static const patch_manager_write_t slps00700_credits_writes[] = {
    {0x800A1C38u, FF_MENU, 0x0C011093u}, {0x800A0224u, FF_LIST, 0x0C011037u}

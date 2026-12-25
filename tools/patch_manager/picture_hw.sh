@@ -26,6 +26,10 @@
 #                 Vulkan, the slots' pictures with 160 rows of the display's
 #                 240: each slot's frame has the direct one's rows there and
 #                 the display's own below
+#   vk4xfine vk2xhwfine
+#                 Vulkan, each slot's triangle half a line lower
+#                 (PATCH_MANAGER_PICTURE_PART): it begins that much lower in
+#                 the slots' frames than in the direct ones
 #
 # Usage (from the repository root, after a HAVE_HW=1 build):
 #   sh tools/patch_manager/picture_hw.sh [core.so] [lanes...]
@@ -34,7 +38,7 @@ cd "$(dirname "$0")/../.."
 CORE="${1:-./mednafen_psx_hw_libretro.so}"
 case "$CORE" in /*) ;; *) CORE="$PWD/$CORE" ;; esac
 [ $# -gt 0 ] && shift
-LANES="${*:-gl1x gl4x gl2xhw gl2xblit vk1x vk4x vk2xhw vk2xmsaa vk1xpart vk4xpart vk2xmsaapart}"
+LANES="${*:-gl1x gl4x gl2xhw gl2xblit vk1x vk4x vk2xhw vk2xmsaa vk1xpart vk4xpart vk2xmsaapart vk4xfine vk2xhwfine}"
 CC="${CC:-cc}"
 P=beetle_psx_hw
 FRAMES=320
@@ -51,6 +55,8 @@ $CC -std=c89 -pedantic -Wall -Wno-long-long -O1 -DHAVE_HW \
 (cd "$OUT" && ./files picture-files 70:51:1 100:80:0:0 120:80:0:1 140:80:0:2)
 mkdir "$OUT/part"
 (cd "$OUT/part" && ../files picture-files 70:2051:1 100:80:0:0 120:80:0:1 140:80:0:2)
+mkdir "$OUT/fine"
+(cd "$OUT/fine" && ../files picture-files 70:4051:1 100:80:0:0 120:80:0:1 140:80:0:2)
 
 # the pictures presented from frame FIRST on, one line for each run of
 # equal frames, from lines "frame sum"
@@ -62,7 +68,9 @@ runs()
 # a frame's sum: with part, of its first two thirds and of the rest
 frame_sum()
 {
-   if [ -n "$part" ]; then
+   if [ -n "$fine" ]; then
+      "$OUT/files" picture-top "$1"
+   elif [ -n "$part" ]; then
       set -- "$1" $(sed -n 2p "$1")
       head -c $(($(head -n 3 "$1" | wc -c) + $2 * 3 * ($3 * 2 / 3))) "$1" \
          | cksum | tr ' ' '-' | tr '\n' '/'
@@ -77,11 +85,12 @@ for lane in $LANES; do
    vars="${P}_patch_lane_time=120"
    hide=""
    part=""
+   fine=""
    disc="$OUT"
-   case "$lane" in *part) part=1; disc="$OUT/part" ;; esac
-   case "$lane" in *1x|*1xpart) ;; *4x|*4xpart) vars="$vars;${P}_internal_resolution=4x" ;;
+   case "$lane" in *part) part=1; disc="$OUT/part" ;; *fine) fine=1; disc="$OUT/fine" ;; esac
+   case "$lane" in *1x|*1xpart) ;; *4x|*4xpart|*4xfine) vars="$vars;${P}_internal_resolution=4x" ;;
       *) vars="$vars;${P}_internal_resolution=2x" ;; esac
-   case "$lane" in *hw) vars="$vars;${P}_renderer_software_fb=disabled" ;; esac
+   case "$lane" in *hw|*hwfine) vars="$vars;${P}_renderer_software_fb=disabled" ;; esac
    case "$lane" in *blit) hide="glCopyImageSubData,glCopyImageSubDataARB,glCopyImageSubDataEXT,glCopyImageSubDataOES,glCopyImageSubDataNV" ;; esac
    case "$lane" in *msaa|*msaapart) vars="$vars;${P}_msaa=4x" ;; esac
    mkdir -p "$OUT/$lane"
@@ -115,6 +124,19 @@ for lane in $LANES; do
          done | runs > "$OUT/$lane/runs"
          ;;
    esac
+   if [ -n "$fine" ]; then
+      # own, slots, own, direct: where the triangle begins in each
+      set -- $(cat "$OUT/$lane/runs")
+      n=$((${1#*/} / 240))
+      if [ "$*" = "0/$((n * 240)) $((20 * n + n / 2 + 1))/$((n * 240)) 0/$((n * 240)) $((20 * n + 1))/$((n * 240))" ]; then
+         echo "picture $lane: ok"
+      else
+         echo "picture $lane: FAILED"
+         echo "  the triangle's first rows: $*"
+         fail=1
+      fi
+      continue
+   fi
    # own, slot 0-2, own, direct 0-2
    set -- $(cat "$OUT/$lane/runs")
    res="$(od -An -tx4 -v "$OUT/$lane/ram.bin" | tr -s ' \n' ' ')"
