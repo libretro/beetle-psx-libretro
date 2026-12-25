@@ -8343,6 +8343,48 @@ static unsigned ff7_way_out(struct core *c, unsigned presents)
    return up || steps < 4 ? 0 : (n * 10 + steps / 2) / steps;
 }
 
+/* Into a fight, asked for of a scene: the picture turned and drawn over
+ * itself, a step every second field, first as the game has it, each field's
+ * pictures kept, then at 120. There nearly every present has a picture of its
+ * own, and a step in four of them is the game's to the pixel */
+static void ff7_into_fight(struct core *c, uint8_t *ram, const void *state,
+      size_t size)
+{
+   static uint32_t kept[60];
+   unsigned i, k, n = 0, same = 0;
+   uint32_t was = 0;
+   for (k = 0; k < 2; k++)
+   {
+      if (!c->unserialize(state, size))
+         return;
+      opt_value   = k ? "120" : NULL;
+      opt_updated = true;
+      ff7_run(c, k ? 60 : 30);
+      wr32(ram, ff7_at->request, 0x012C0200u);
+      ff7_run(c, k ? 24 : 12);
+      for (i = 0; i < (k ? 100u : 60u); i++)
+      {
+         ff7_run(c, 1);
+         if (k)
+         {
+            unsigned j;
+            n += pic_hash != was;
+            for (j = 0; j < 60 && kept[j] != pic_hash; j++)
+               ;
+            same += j < 60 && pic_hash != was;
+         }
+         else
+            kept[i] = pic_hash;
+         was = pic_hash;
+      }
+   }
+   if (getenv("PM_VERBOSE"))
+      printf("  into a fight: %u new pictures in 100, %u of them the game's\n",
+            n, same);
+   check(n >= 90 && same >= 20 && same <= 40,
+         "the way into a fight goes on between its steps");
+}
+
 struct ff7_scene_at
 {
    uint32_t map, x, y, triangle;
@@ -8563,6 +8605,7 @@ static int ff7_scenes_mode(const char *core_path, const char *cue,
       if (s->turned)
       {
          ff7_scene_turn(&c, ram, at, size);
+         ff7_into_fight(&c, ram, at, size);
          check(ff7_window_steps(&c, ram, at, size) >= 3,
                "a message window grows between the ticks");
       }

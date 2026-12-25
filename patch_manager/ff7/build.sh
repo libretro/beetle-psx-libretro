@@ -21,9 +21,9 @@ for V in ntsc pal int jp; do
    # FF_BUILD_FLAGS=-DFF_PIC_EMULATE: the builder's test bench (ff_build.c)
    $CC $FLAGS $FF_BUILD_FLAGS $X -c ff_build.c -o "$TMP/ff_build.o"
    $CC $FLAGS $FF_BUILD_FLAGS $X -c ff_real.c -o "$TMP/ff_real.o"
-   $CC $FLAGS $FF_BUILD_FLAGS $X -c ff_fade.c -o "$TMP/ff_fade.o"
+   $CC $FLAGS $FF_BUILD_FLAGS $X -c ff_blank.c -o "$TMP/ff_blank.o"
    $LD -EL -T ff_fps.ld "$TMP/ff_fps.o" "$TMP/ff_build.o" "$TMP/ff_real.o" \
-      "$TMP/ff_fade.o" -o "$TMP/ff_fps.elf"
+      "$TMP/ff_blank.o" -o "$TMP/ff_fps.elf"
    $OBJCOPY -O binary -j .text "$TMP/ff_fps.elf" "$TMP/ff_fps.bin"
    $NM "$TMP/ff_fps.elf" > "$TMP/ff_fps.sym"
    if [ $V != ntsc ]; then

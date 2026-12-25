@@ -714,6 +714,7 @@ static const patch_manager_patch_t scus94300_patches[] = {
 #define FF_RL_PASS   JAL(FF_FPS_CODE + 0x48)
 #define FF_RL_496C   JAL(FF_FPS_CODE + 0x50)
 #define FF_FADE_OUT  JAL(FF_FPS_CODE + 0x58)
+#define FF_SWIRL_ON  J(FF_FPS_CODE + 0x60)
 
 /* The field's pictures between ticks: the logic's last call, ModelsDraw's
  * two ModelDraw calls, the scene's three LoadImage calls. The field draws
@@ -971,7 +972,7 @@ static const patch_manager_write_t scus94163_pal_snowboard_writes[] = {
 };
 
 /* The way out of a scene and off the world map: the vertical blank
- * callback's step of the fade, in the program that stays (ff7/ff_fade.c),
+ * callback's step of the fade, in the program that stays (ff7/ff_blank.c),
  * of each release */
 static const patch_manager_write_t scus94163_fade_writes[] = {
    {0x800114BCu, FF_FADE_OUT, 0x0C004E00u}
@@ -986,10 +987,27 @@ static const patch_manager_write_t slps00700_fade_writes[] = {
    {0x800114BCu, FF_FADE_OUT, 0x0C004DD4u}
 };
 
+/* The swirl into a fight: the first two words of the callback's part of it,
+ * likewise (Fast I/O has the call of it) */
+static const patch_manager_write_t scus94163_swirl_writes[] = {
+   {0x800140A4u, FF_SWIRL_ON, 0x3C02801Au}, {0x800140A8u, 0u, 0x8C42DAA0u}
+};
+static const patch_manager_write_t scus94163_pal_swirl_writes[] = {
+   {0x800140C0u, FF_SWIRL_ON, 0x3C02801Au}, {0x800140C4u, 0u, 0x8C42DAA0u}
+};
+static const patch_manager_write_t slps01057_swirl_writes[] = {
+   {0x80014080u, FF_SWIRL_ON, 0x3C02801Au}, {0x80014084u, 0u, 0x8C42DAA0u}
+};
+static const patch_manager_write_t slps00700_swirl_writes[] = {
+   {0x80013FF4u, FF_SWIRL_ON, 0x3C02801Au}, {0x80013FF8u, 0u, 0x8C42DAA0u}
+};
+
 static const patch_manager_group_t scus94163_fps_groups[] = {
    {scus94163_build_writes, COUNT(scus94163_build_writes), {0u, 0u},
       NULL, 0, 0},
    {scus94163_fade_writes, COUNT(scus94163_fade_writes), {0u, 0u},
+      NULL, 0, 0},
+   {scus94163_swirl_writes, COUNT(scus94163_swirl_writes), {0u, 0u},
       NULL, 0, 0},
    {scus94163_battle_writes, COUNT(scus94163_battle_writes), {0u, 0u},
       bt_fps_code, BT_FPS_CODE, COUNT(bt_fps_code)},
@@ -1094,6 +1112,8 @@ static const patch_manager_group_t scus94163_pal_fps_groups[] = {
    {scus94163_pal_build_writes, COUNT(scus94163_pal_build_writes), {0u, 0u},
       NULL, 0, 0},
    {scus94163_pal_fade_writes, COUNT(scus94163_pal_fade_writes), {0u, 0u},
+      NULL, 0, 0},
+   {scus94163_pal_swirl_writes, COUNT(scus94163_pal_swirl_writes), {0u, 0u},
       NULL, 0, 0},
    {scus94163_pal_battle_writes, COUNT(scus94163_pal_battle_writes),
       {0u, 0u}, bt_fps_pal_code, BT_FPS_CODE, COUNT(bt_fps_pal_code)},
@@ -1223,6 +1243,8 @@ static const patch_manager_group_t slps00700_fps_groups[] = {
       NULL, 0, 0},
    {slps00700_fade_writes, COUNT(slps00700_fade_writes), {0u, 0u},
       NULL, 0, 0},
+   {slps00700_swirl_writes, COUNT(slps00700_swirl_writes), {0u, 0u},
+      NULL, 0, 0},
    {slps00700_battle_writes, COUNT(slps00700_battle_writes),
       {0u, 0u}, bt_fps_jp_code, BT_FPS_CODE, COUNT(bt_fps_jp_code)},
    {slps00700_world_writes, COUNT(slps00700_world_writes), {0u, 0u},
@@ -1335,6 +1357,8 @@ static const patch_manager_group_t slps01057_fps_groups[] = {
    {slps01057_build_writes, COUNT(slps01057_build_writes), {0u, 0u},
       NULL, 0, 0},
    {slps01057_fade_writes, COUNT(slps01057_fade_writes), {0u, 0u},
+      NULL, 0, 0},
+   {slps01057_swirl_writes, COUNT(slps01057_swirl_writes), {0u, 0u},
       NULL, 0, 0},
    {slps01057_battle_writes, COUNT(slps01057_battle_writes),
       {0u, 0u}, bt_fps_int_code, BT_FPS_CODE, COUNT(bt_fps_int_code)},

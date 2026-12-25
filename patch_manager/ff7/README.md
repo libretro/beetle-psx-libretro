@@ -93,7 +93,7 @@ Addresses written 0x8xxxxxxx are KSEG0 virtual, 0x00xxxxxx physical.
 | Fort Condor | FPS Unlock | de9a61c5 | |
 | Roller coaster (MINI/JET.BIN) | FPS Unlock, USA and PAL | | (8.6) |
 | Submarine (MINI/SUBMAR.BIN) | FPS Unlock, USA, PAL, International and Japan | | (8.7, 12.5) |
-| Swirl into battle | nothing | | the game's own steps, at stock cadence (4.3) |
+| Swirl into battle | FPS Unlock, USA, PAL, International and Japan | | (4.3) |
 | Movies and movie-backed field scenes | nothing | | (4.4) |
 | Code Optimizations | the game's waits passed by the interpreter, every release | | (11) |
 | Unlocked FPS Type | Real for the field and the world map, every release: logic at the console's fields (60; 50 on a PAL disc) at every setting, with a picture between each two at the 120s and one every two thirds of a tick at 90; every other group is Interpolated | 3d1fb157, c9a4043f | `ff_real.c`; design in 13 |
@@ -163,7 +163,7 @@ patch_scus94163_gfx is in 7.3. The FPS values:
   taken at the end of a run differs from Off's (590 words): a run's end is
   not a fixed point of the game's frame (2.6), so that comparison does not
   hold for it. 26 of Off's 126 pictures do not recur at 90 and 120: the
-  swirl's (4.3).
+  swirl's, half drawn (4.3).
 - Settings are patched in with the game running: a reset, a savestate
   from another setting and a change while the game runs are the same case.
   Nothing of the patch is kept outside the emulated machine. No earlier
@@ -254,7 +254,7 @@ holds a patch in patch memory to that. The core's side is in 9.1.
 | 0x80800000..0x8080003F | field | state `ff` (16 words; ff[0] = presents in two fields) |
 | 0x80800040..0x80807FFF | field | code (limit 0x80808000, asserted by the linker script) |
 | 0x8080F000.. | field | fb_regs: the registers the game's logic left, kept while the builder runs |
-| 0x8080F200..0x8080FFFF | the way out | ff_fade_regs, ff_fade_req, the stack (top 0x8080FFF0) (5.6) |
+| 0x8080F200..0x8080FFFF | the way out, the swirl | ff_blank_regs, ff_blank_req, the stack (top 0x8080FFF0) (4.3, 5.6) |
 | 0x80810000.. | field | fb: the builder's state (struct ff_build: two ticks' sets, bone pools, the rain, the probe) |
 | 0x80828000..0x8082FFFF | field | stack 1 (top 0x80830000) |
 | 0x80830000..0x80837FFF | field | stack 2 (top 0x80838000) |
@@ -487,7 +487,7 @@ Hz). The game sees 59.826 vertical blanks a second whatever the setting.
 | wm_fps.S, wm_build.c, wm.ld, wm_code.h | the world map's (code 0x80840000, limit 0x8084C000; state 0x80850000) |
 | wm_gfx.S, wm_gfx.c, wm_gfx.ld, wm_gfx_code.h | the world map's Graphics Enhancements (code 0x80900000, 7.3); the drawing is the core's, patch_manager/patch_manager_terrain.c |
 | ff_between.h | what every builder of pictures between shares: the present a flip is seen from, the presents after it, the words taken whole (tools/patch_manager/ff_between_test.c) |
-| ff_fade.c | the way out of a scene and off the world map between its fields (5.6), linked with the field's |
+| ff_blank.c | what the vertical blank's callback draws by itself: the way out of a scene and off the world map between its fields (5.6), the swirl into a fight between its steps (4.3); linked with the field's |
 | ff_windows.h | the message windows between the ticks, for the field's builder and the world map's (5.3) |
 | build.sh | builds the field and the battle: ff_fps.S + ff_build.c to ff_fps_code.h (gen.py), bt_fps.S + bt_build.c to bt_fps_code.h (gen_bt.py) |
 | build_mg.sh | the minigames: needs build.sh run first (it reads FF_FPS_STATE from ff_fps_code.h); gen_mg.py |
@@ -581,19 +581,25 @@ Constants that matter in ff_build.c: FB_ACTORS 32, FB_MODELS 16, FB_MAGIC
 80 steps = 160 vertical blanks (156 fields measured, depending on the
 frame's start), 30 Hz steps, a feedback warp of 70 POLY_FT4 quads: step
 counter 0x8019da9c, buffer toggle 0x8019da94, quads 0x8019c000 / 0x8019caf4,
-screen grid 0x8019d8ac. The swirl feeds the picture back into VRAM, so a
-picture of the patch between its steps is not possible without a VRAM
-stash; with stock time the swirl runs at its own steps and the patch does
-nothing. The older designs kept a VRAM stash port for it (15, dropped).
-- The swirl draws into the buffer on show while it is scanned, so a
-  picture of it is the lines the beam caught at the moment it passed:
-  Off's pictures change every field, in a band of lines being drawn
-  (lines 35..80 in the scene measured). Above the console's rate a
-  present scans those lines at other moments and the band holds another
-  part of the step: 26 of Off's 126 pictures in a walk into the swirl
-  do not recur at 90 and 120 (3 at 59.83), the rest of each picture the
-  same (verified, a present at 120 against Off's: lines 35..80 only).
-  Not the patch's: it draws nothing in the swirl.
+screen grid 0x8019d8ac. The routine (0x800140a4, from the callback, mode 3)
+counts the fields and works at the even ones: it draws the 10 by 7 squares of
+the picture before it (copied to (0,8), 320x224) over the one buffer there is,
+half of each (every fifth step a quarter on top), turned and enlarged a little;
+from step 0x2f on the colour goes down as well. The buffer is on show while it
+is drawn, so Off's pictures are often part of one step and part of the next.
+
+FPS Unlock has the first two words of the routine (a group of its own; Fast I/O
+has the call of it, 0x800115bc). At each odd field `ff_swirl` (ff_blank.c)
+makes the pictures of the next two fields in the core's slots: the same squares
+over the picture shown, with the corners and the colour the part of the way
+from none of the step to all of it that the present is. The last one is the
+step whole, the same to the pixel as what the game then draws under it. The
+step, its lists and its time stay the game's.
+- The software renderer has 32 levels of a colour. Where the swirl only goes
+  dark, at its end, a part of a step can be less than one of them and the
+  picture the same as the one before.
+- In ff7scenes a fight is asked for of a scene: at 120 every present has a
+  picture of its own, and one in four is one of Off's.
 
 ### 4.4 Field engine
 
@@ -1445,7 +1451,7 @@ what the display shows wherever no picture is scheduled.
   renderer shows a present's picture at its end, the display then on the
   buffer the game finished: by the code it does not have this (not run).
 
-### 5.6 The way out (ff_fade.c)
+### 5.6 The way out (ff_blank.c)
 
 Out of a scene, and off the world map into a place, the loop is left and the
 next module loads while the vertical blank's callback (0x8001146c, mode 1)

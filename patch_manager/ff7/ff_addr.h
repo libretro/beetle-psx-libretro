@@ -39,6 +39,7 @@
 #define FA_SCRIPTS       0x8009bd30
 #define FA_FADE_ON       0x800718c0
 #define FA_FADE_STEP     0x800137dc
+#define FA_SWIRL         0x80014080
 #define FA_CBMODE        0x8009542c
 #define FA_MOVIE_BG      0x80062e74
 #define FA_ACTORS        0x8009a26c
@@ -185,6 +186,7 @@
 #define FA_SCRIPTS       0x8009ae78
 #define FA_FADE_ON       0x80070a10
 #define FA_FADE_STEP     0x80013750
+#define FA_SWIRL         0x80013ff4
 #define FA_CBMODE        0x8009456c
 #define FA_MOVIE_BG      0x800987f8
 #define FA_ACTORS        0x800993b4
@@ -352,6 +354,8 @@
  * blank callback's step of it */
 #define FA_FADE_ON      FF_PICK(0x80071a58, 0x8007193c)
 #define FA_FADE_STEP    FF_PICK(0x80013800, 0x8001381c)
+/* its part of the swirl into a fight */
+#define FA_SWIRL        FF_PICK(0x800140a4, 0x800140c0)
 #define FA_CBMODE       FF_PICK(0x80095dd4, 0x80095ca8)
 #define FA_MOVIE_BG     FF_PICK(0x8009a060, 0x80062ef0)
 #define FA_ACTORS       FF_PICK(0x8009ac1c, 0x8009aae8)
@@ -516,5 +520,13 @@
 #define FA_FRAME_SIZE    0x1789c
 #define FA_FRAME_HI      0
 #endif
+
+/* the swirl into a fight, the same on every release: the fields it has
+ * gone, the step it is at, the list of the next one's squares, and the
+ * 128 KiB such lists are in */
+#define FA_SWIRL_FIELDS  0x8019daa0
+#define FA_SWIRL_STEP    0x8019da9c
+#define FA_SWIRL_SQUARES 0x8019d5e8
+#define FA_SWIRL_LISTS   0x80180000
 
 #endif
