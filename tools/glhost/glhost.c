@@ -13,6 +13,7 @@
  * Usage: glhost <core.so> <content> [savestate|-] [frames] [outdir]
  *   GLHOST_VARS: semicolon list of key=value core option overrides.
  *   GLHOST_LIFETIME=1: use managed savestates with GLHOST_PREEMPT=2.
+ *   GLHOST_DUMP_INTERVAL=n: dump every n-th frame, not every 30th.
  *   HOST_VARIABLE_SIZE=1: accept variable savestate sizes, as RetroArch.
  *   HOST_HDR_*: the display presented through GET_HDR_METADATA and
  *   GET_DISPLAY_METADATA; see tools/hdr_display/host_metadata.h.
@@ -837,6 +838,9 @@ int main(int argc, char **argv)
      size_t pcap = 0, previous = 0;
      unsigned saves = 0, releases = 0;
      int failed = 0;
+     int dump_interval = 30;
+     if (getenv("GLHOST_DUMP_INTERVAL") && atoi(getenv("GLHOST_DUMP_INTERVAL")) > 0)
+        dump_interval = atoi(getenv("GLHOST_DUMP_INTERVAL"));
      if (getenv("GLHOST_LIFETIME") && (preempt != 2 || !state_release))
      {
         fprintf(stderr, "[glhost] managed rollback unavailable\n");
@@ -980,7 +984,7 @@ int main(int argc, char **argv)
         check_left_bound("retro_run");
         if (getenv("GLHOST_DIRTY"))
            frontend_dirty_state();
-        if ((i % 30) == 0 || i == frames)
+        if ((i % dump_interval) == 0 || i == frames)
         { char path[1024];
           snprintf(path, sizeof(path), "%s/frame_%04d.ppm", outdir, i);
           dump_frame(path); }

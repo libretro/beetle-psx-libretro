@@ -254,6 +254,12 @@ static const char *output_fragment = GLSL_FRAGMENT(
          // Move on to the next pixel at native resolution
          uint x1_16 = x0_16 + internal_upscaling;
 
+         // A picture may run over the edges of VRAM: it goes on at the
+         // other side, as the console's does.
+         x0_16 %= uint(fb_size.x);
+         x1_16 %= uint(fb_size.x);
+         y     %= uint(fb_size.y);
+
          uint col0 = rebuild_color(texelFetch(fb, ivec2(x0_16, y), 0));
          uint col1 = rebuild_color(texelFetch(fb, ivec2(x1_16, y), 0));
 
