@@ -100,6 +100,11 @@ $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
    -o tools/patch_manager/ff_between_test tools/patch_manager/ff_between_test.c
 ${RUN:-} tools/patch_manager/ff_between_test
 
+# and a scene's view along a line, to parts of a pixel
+$CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
+   -o tools/patch_manager/ff_view_test tools/patch_manager/ff_view_test.c -lm
+${RUN:-} tools/patch_manager/ff_view_test
+
 # Ridge Racer's files read from the disc image, its code on the host
 $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
    -o tools/patch_manager/rr_fio_test tools/patch_manager/rr_fio_test.c

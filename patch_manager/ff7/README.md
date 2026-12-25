@@ -339,8 +339,8 @@ left as it was.
     4096ths of a pixel, signed, further than its places say; a hardware
     renderer only, to its own pixels. With slot 1 to 3 it is for what comes
     after a drawing offset (E5h) with that number in bits 22 and 23. A sprite's
-    side at the edge of the drawing area stays there then: the game has
-    no tile past it.
+    side at the edge of the drawing area, or past it, is not moved inside
+    it then: the game has no tile there.
   - DROP (3), CHECK (4: x = 1 on, 0 off; every picture then compares all of
     VRAM after it with VRAM before; the answer is the pictures that left a
     difference and, shifted by 16, the refused requests).
@@ -495,6 +495,7 @@ Hz). The game sees 59.826 vertical blanks a second whatever the setting.
 | mg_fps.S, mg_gbike.c, mg_choco.c, mg_snow.c, mg_condor.c, mg_jet.c, mg_sub.c, mg.ld, mg_code.h | the six minigames' stubs and builders, one shared link script (code 0x80860000, limit 0x80868000, state 0x8086C000 for each module) and generated block (MG_CODE, MG_GB_STATE, MG_CH_STATE, MG_SB_STATE, MG_CD_STATE, MG_JT_STATE, MG_SM_STATE) |
 | wm_fps.S, wm_build.c, wm.ld, wm_code.h | the world map's (code 0x80840000, limit 0x8084C000; state 0x80850000) |
 | wm_gfx.S, wm_gfx.c, wm_gfx.ld, wm_gfx_code.h | the world map's Graphics Enhancements (code 0x80900000, 7.3); the drawing is the core's, patch_manager/patch_manager_terrain.c |
+| ff_view.h | a scene's view along a line, to parts of a pixel (tools/patch_manager/ff_view_test.c) |
 | ff_between.h | what every builder of pictures between shares: the present a flip is seen from, the presents after it, the words taken whole (tools/patch_manager/ff_between_test.c) |
 | ff_blank.c | what the vertical blank's callback draws by itself: the way out of a scene and off the world map between its fields (5.6), the swirl into a fight between its steps (4.3), the menus between their fields (5.7); linked with the field's |
 | ff_windows.h | the message windows between the ticks, for the field's builder and the world map's (5.3) |
@@ -1201,9 +1202,16 @@ missing at an edge.
   leave out too, so a slow scroll goes on every present and does not rest
   every other tick; with the software renderer a pixel's step comes when it is
   due. The game's whole pixels at each tick stay as they are: the follow cuts
-  down, a script's move back to where it began. A scene with slanted
-  edges, a place behind the camera, or a view more than two pixels from
-  the game's is left at whole pixels.
+  down, a script's move back to where it began. A place
+  behind the camera, or a view more than three pixels from the game's, is
+  left at whole pixels.
+- Three scenes (numbers 0xac, 0xad and 0x1b4) have a view that goes along a
+  line from one corner to the other while it follows an actor (0x800a45d4;
+  the byte at 0x14 of the layers' words, 1 or 2; a script's move is not kept
+  to it): the place on it nearest the view. The game cuts twice there, so its
+  whole pixels are up to 2.2 behind and not even: with the software renderer
+  the ticks' own pictures stay there and only the ones between go on
+  evenly. `ff_view_line` (ff_view.h; tools/patch_manager/ff_view_test.c).
 - Field background flip-book animations (water, the hoop's blink) stay at
   the game's rate: a decision, not a defect.
 - A scene with a movie behind the field is left to the game's own pictures

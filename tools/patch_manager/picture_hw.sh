@@ -36,6 +36,8 @@
 #                 half a line higher: the triangle, and a tile whose lower
 #                 side is the drawing area's and stays there. At 1x it lies
 #                 on whole lines
+#   vk4xfar       Vulkan, the same a line and a half higher, the tile's lower
+#                 side a line past the drawing area's: it still reaches it
 #
 # Usage (from the repository root, after a HAVE_HW=1 build):
 #   sh tools/patch_manager/picture_hw.sh [core.so] [lanes...]
@@ -44,7 +46,7 @@ cd "$(dirname "$0")/../.."
 CORE="${1:-./mednafen_psx_hw_libretro.so}"
 case "$CORE" in /*) ;; *) CORE="$PWD/$CORE" ;; esac
 [ $# -gt 0 ] && shift
-LANES="${*:-gl1x gl4x gl2xhw gl2xblit gl2xmsaa vk1x vk4x vk2xhw vk2xmsaa vk1xpart vk4xpart vk2xmsaapart vk4xfine vk2xhwfine vk1xlayer vk4xlayer}"
+LANES="${*:-gl1x gl4x gl2xhw gl2xblit gl2xmsaa vk1x vk4x vk2xhw vk2xmsaa vk1xpart vk4xpart vk2xmsaapart vk4xfine vk2xhwfine vk1xlayer vk4xlayer vk4xfar}"
 CC="${CC:-cc}"
 P=beetle_psx_hw
 FRAMES=320
@@ -61,7 +63,8 @@ $CC -std=c89 -pedantic -Wall -Wno-long-long -O1 -DHAVE_HW \
 (cd "$OUT" && ./files picture-files 70:51:1 100:80:0:0 120:80:0:1 140:80:0:2)
 mkdir "$OUT/part"
 (cd "$OUT/part" && ../files picture-files 70:2051:1 100:80:0:0 120:80:0:1 140:80:0:2)
-mkdir "$OUT/fine" "$OUT/layer"
+mkdir "$OUT/fine" "$OUT/layer" "$OUT/far"
+(cd "$OUT/far" && ../files picture-files 70:18051:1 100:80:0:0 120:80:0:1 140:80:0:2)
 (cd "$OUT/layer" && ../files picture-files 70:8051:1 100:80:0:0 120:80:0:1 140:80:0:2)
 (cd "$OUT/fine" && ../files picture-files 70:4051:1 100:80:0:0 120:80:0:1 140:80:0:2)
 
@@ -97,8 +100,8 @@ for lane in $LANES; do
    fine=""
    disc="$OUT"
    case "$lane" in *part) part=1; disc="$OUT/part" ;; *fine) fine=1; disc="$OUT/fine" ;;
-      *layer) fine=-1; disc="$OUT/layer" ;; esac
-   case "$lane" in *1x|*1xpart|*1xlayer) ;; *4x|*4xpart|*4xfine|*4xlayer) vars="$vars;${P}_internal_resolution=4x" ;;
+      *layer) fine=-1; disc="$OUT/layer" ;; *far) fine=-3; disc="$OUT/far" ;; esac
+   case "$lane" in *1x|*1xpart|*1xlayer) ;; *4x|*4xpart|*4xfine|*4xlayer|*4xfar) vars="$vars;${P}_internal_resolution=4x" ;;
       *) vars="$vars;${P}_internal_resolution=2x" ;; esac
    case "$lane" in *hw|*hwfine) vars="$vars;${P}_renderer_software_fb=disabled" ;; esac
    case "$lane" in *blit) hide="glCopyImageSubData,glCopyImageSubDataARB,glCopyImageSubDataEXT,glCopyImageSubDataOES,glCopyImageSubDataNV" ;; esac

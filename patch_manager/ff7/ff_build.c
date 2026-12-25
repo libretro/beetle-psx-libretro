@@ -78,6 +78,7 @@ static u32 fb_game(u32 fn, u32 a0, u32 a1, u32 a2, u32 a3);
 #define FF_WIN_GAME(fn, a0, a1, a2, a3) \
    fb_game(fn, (u32)(a0), a1, a2, a3)
 #include "ff_windows.h"
+#include "ff_view.h"
 #define DrawSync(a)          GAME(FA_DRAWSYNC, a, 0, 0, 0)
 #define PutDrawEnv(a)        GAME(FA_PUTDRAWENV, a, 0, 0, 0)
 #define DrawOTag(a)          GAME(FA_DRAWOTAG, a, 0, 0, 0)
@@ -842,7 +843,8 @@ static void fb_keep_start(u32 i)
  * a turn of the cosine */
 #define VIEW(j)      ((s32)((volatile short *)(FA_CAMERA - 8u))[(j) * 2u])
 #define LAYERS_AT    ((const volatile short *)FIELD3_ARG)
-#define FB_VIEW_FAR  (2 << 12)
+/* (cut twice, along a line: a little over two pixels) */
+#define FB_VIEW_FAR  (3 << 12)
 #define PAN(j)       ((s32)((volatile short *)FA_PAN)[(j) * 2u])
 #define PAN_STEPS    ((s32)*(volatile short *)FA_PAN_STEPS)
 #define PAN_STEP     ((s32)*(volatile short *)FA_PAN_STEP)
@@ -852,29 +854,6 @@ static void fb_keep_start(u32 i)
 #define VIEW_ACTOR   (((volatile unsigned char *)FA_FADE)[-0x2e])
 #define VIEW_GOING   (((volatile unsigned char *)FA_FADE)[-0x2d])
 #define COSINE(i)    ((s32)((volatile short *)FA_SINES)[((i) & 255u) * 2u + 1u])
-
-/* h * a / d in 4096ths, a and d of the same scale, d above 0 */
-static s32 fb_ratio(u32 h, s32 a, s32 d)
-{
-   u32 n = (u32)fb_abs(a), v = (u32)d, q, i;
-   while (n >= 0x80000000u / h || v >= 0x2000000u)
-   {
-      n >>= 1;
-      v >>= 1;
-   }
-   if (!v)
-      return 0;
-   n *= h;
-   q  = n / v;
-   n -= q * v;
-   for (i = 0; i < 2; i++)
-   {
-      n <<= 6;
-      q  = q << 6 | n / v;
-      n %= v;
-   }
-   return a < 0 ? -(s32)q : (s32)q;
-}
 
 /* The view that has the actor at pos in its middle, x and y in 4096ths. 0:
  * not known here */
@@ -901,14 +880,12 @@ static u32 fb_view(const s32 *pos, s32 *view)
          return 0;
       v[i] = on + (less >> 12) + t[i] * 4096;
    }
-   if (v[2] <= 0 || m[0x12] <= 0
-         /* (a scene whose edges are slanted) */
-         || *(const volatile unsigned char *)(l + 10))
+   if (v[2] <= 0 || m[0x12] <= 0)
       return 0;
    for (i = 0; i < 2; i++)
    {
       const s32 in = i ? 0x78 : 0xa0;
-      s32 x = fb_ratio((u32)m[0x12], v[i], v[2]);
+      s32 x = ff_ratio((u32)m[0x12], v[i], v[2]);
       if (x > (l[8 + i] - in) * 4096)
          x = (l[8 + i] - in) * 4096;
       if (x < (l[6 + i] + in) * 4096)
@@ -926,8 +903,23 @@ static u32 fb_view_now(const struct fb_set *z, s32 *view)
    u32 who, i;
    if (!*(const volatile short *)FA_VIEW_MOVED)
    {
+      /* (only here: a script's move is not kept to a line) */
+      const volatile short *l = LAYERS_AT;
+      const u32 kind = *(const volatile unsigned char *)(l + 10);
       who = *(const volatile u16 *)FA_FOLLOW;
-      return who < z->actors && fb_view(z->pos[who], view);
+      if (who >= z->actors || !fb_view(z->pos[who], view))
+         return 0;
+      if (kind == 1 || kind == 2)
+      {
+         s32 low[2], high[2];
+         for (i = 0; i < 2; i++)
+         {
+            low[i]  = l[6 + i];
+            high[i] = l[8 + i];
+         }
+         ff_view_line(kind, low, high, view);
+      }
+      return 1;
    }
    if (VIEW_GOING != 1)
       return 0;
@@ -1089,6 +1081,13 @@ static void fb_keep(u32 i, u32 half)
       FF_ENV(f, j)[2] = fb_layer_mark(FF_ENV(f, j)[2], j);
 }
 
+/* What a tick's whole pixel leaves out past the first pixel: a view along a
+ * line is cut more than once */
+static s32 fb_past_one(s32 past)
+{
+   return past > 4095 ? past - 4095 : past < -4095 ? past + 4095 : 0;
+}
+
 /* How many whole pixels layer l's scroll is on from the tick's frac of the
  * way there, x or y; the rest goes to *part. The view's are cut as the game
  * cuts them, so that each is gone on to when it is due; never past either
@@ -1103,9 +1102,12 @@ static s32 fb_layer_on(const struct fb_set *sa, const struct fb_set *sb,
    if (!l && sa->exact && sb->exact)
    {
       const s32 from = -s->on[a];
+      const s32 more = fb_past_one(sb->past[l][a]);
+      const s32 due  = at - more
+         + (((more - fb_past_one(sa->past[l][a])) * (s32)(4096u - frac)) >> 12);
       /* (cut down where it goes by an actor's place, and back to where it
        * began where a script moves it) */
-      on = sa->past[l][a] + sb->past[l][a] < 0 ? -(-at >> 12) : at >> 12;
+      on = sa->past[l][a] + sb->past[l][a] < 0 ? -(-due >> 12) : due >> 12;
       if (on > (from > 0 ? from : 0))
          on = from > 0 ? from : 0;
       if (on < (from < 0 ? from : 0))

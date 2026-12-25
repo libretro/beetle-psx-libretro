@@ -42,6 +42,8 @@
  *   32768 with 64: each picture is drawn half a line higher, by a layer's
  *       number in its drawing offset, and has a tile whose lower side is
  *       the drawing area's
+ *   65536 with 32768: a line and a half higher, and the tile's lower side
+ *       is a line past the area's
  *   512 the display is the buffer at (0,240) and the pictures are drawn
  *       in the one at (0,0); an op without it puts the display back
  * after the loop at 0x42c has turned so many times. With no word at 0x420
@@ -380,6 +382,13 @@ whole_line:	andi	$v0, $s0, 0x8000
 	ori	$v0, $zero, 0x105
 	sw	$v0, 0x100($t3)
 	lui	$v0, 0xf800
+	lui	$k0, 0x0010
+	srl	$at, $s0, 16
+	beqz	$at, half_line
+	nop
+	lui	$v0, 0xe800
+	lui	$k0, 0x0011
+half_line:	ori	$k0, $k0, 0x0010
 	sw	$v0, 0x104($t3)
 	sw	$a0, 0x2064($t0)
 	sll	$v0, $a2, 11
@@ -390,8 +399,7 @@ whole_line:	andi	$v0, $s0, 0x8000
 	sw	$v0, 0x1810($t0)
 	li	$v0, 0x00e000c8
 	sw	$v0, 0x1810($t0)
-	li	$v0, 0x00100010
-	sw	$v0, 0x1810($t0)
+	sw	$k0, 0x1810($t0)
 no_layer:	li	$v0, 0x300000ff
 	sw	$v0, 0x1810($t0)
 	sll	$v1, $a1, 4

@@ -1125,18 +1125,22 @@ void rhi_intf_push_quad(
    if (slot_part_x != 0.0f || slot_part_y != 0.0f)
    {
       float x0 = slot_part_x, y0 = slot_part_y, x1 = x0, y1 = y0;
-      /* A tile's side at the edge of the draw area stays there: the game
+      /* A tile that reaches the edge of the draw area still does: the game
        * has the next tile only where a whole pixel of it is seen */
       if (rhi_slot_layers && is_sprite)
       {
-         if (x0 > 0.0f && p0x == (float)tt_coh_dax)
-            x0 = 0.0f;
-         if (y0 > 0.0f && p0y == (float)tt_coh_day)
-            y0 = 0.0f;
-         if (x1 < 0.0f && p3x == (float)(tt_coh_dax + tt_coh_daw))
-            x1 = 0.0f;
-         if (y1 < 0.0f && p3y == (float)(tt_coh_day + tt_coh_dah))
-            y1 = 0.0f;
+         const float l = (float)tt_coh_dax - p0x;
+         const float t = (float)tt_coh_day - p0y;
+         const float r = (float)(tt_coh_dax + tt_coh_daw) - p3x;
+         const float b = (float)(tt_coh_day + tt_coh_dah) - p3y;
+         if (l >= 0.0f && x0 > l)
+            x0 = l;
+         if (t >= 0.0f && y0 > t)
+            y0 = t;
+         if (r <= 0.0f && x1 < r)
+            x1 = r;
+         if (b <= 0.0f && y1 < b)
+            y1 = b;
       }
       p0x += x0; p0y += y0;
       p1x += x1; p1y += y0;
