@@ -3751,6 +3751,57 @@ static void lightrec_free_mmap(uint32_t ram_size)
 }
 #endif /* HAVE_LIGHTREC && !HAVE_SWITCH_CODE */
 
+#if defined(HAVE_LIGHTREC) && defined(HAVE_SWITCH_CODE)
+/* RAM with its mirrors, the scratchpad and the BIOS at the distances the
+ * console has them at. The code buffer is not part of it (cpu.c). Returns
+ * the number of RAM views mapped, or zero on failure. */
+static int lightrec_init_mmap(uint32_t ram_size)
+{
+   switch_map_part_t parts[SWITCH_MAP_PARTS];
+   const int views = PSX_RAM_WINDOW_SIZE / ram_size;
+   uint8_t *base;
+   int i;
+
+   for (i = 0; i < views; i++)
+   {
+      parts[i].at     = i * ram_size;
+      parts[i].offset = 0;
+      parts[i].size   = ram_size;
+   }
+   parts[i].at     = 0x1f800000;
+   parts[i].offset = ram_size + BIOS_SIZE;
+   parts[i].size   = SWITCH_MAP_PAGE;
+   i++;
+   parts[i].at     = 0x1fc00000;
+   parts[i].offset = ram_size;
+   parts[i].size   = BIOS_SIZE;
+   i++;
+
+   base = (uint8_t *)switch_map_make(ram_size + BIOS_SIZE + SWITCH_MAP_PAGE,
+         0x1fc00000 + BIOS_SIZE, parts, i);
+   if (!base)
+   {
+      log_cb(RETRO_LOG_WARN, "RAM cannot be mapped with its mirrors, the dynarec will be a little slower\n");
+      return 0;
+   }
+
+   psx_mem     = base;
+   psx_scratch = base + 0x1f800000;
+   psx_bios    = base + 0x1fc00000;
+   return views;
+}
+
+static void lightrec_free_mmap(uint32_t ram_size)
+{
+   (void)ram_size;
+   switch_map_free();
+   psx_mem     = NULL;
+   psx_bios    = NULL;
+   psx_scratch = NULL;
+   psx_mmap    = 0;
+}
+#endif
+
 /* LED interface */
 static retro_set_led_state_t led_state_cb = NULL;
 static unsigned int retro_led_state[2] = {0};
@@ -3816,10 +3867,9 @@ static void Cleanup(void)
 #ifdef HAVE_SWITCH_CODE
    switch_code_free();
    lightrec_codebuffer = NULL;
-#else
+#endif
    if (psx_mmap)
       lightrec_free_mmap(MainRAM->size);
-#endif
    PSX_FreeExpansion1();
 #endif
 
@@ -4061,16 +4111,18 @@ static bool InitCommon(const bool EmulateMemcards, const bool WantPIOMem)
    else
       SetDiscWrapper(CD_TrayOpen);
 
-#if defined(HAVE_LIGHTREC) && !defined(HAVE_SWITCH_CODE)
+#ifdef HAVE_LIGHTREC
    /* try hugetlb then fallback if mmap fails */
    hugetlb = true;
    psx_mmap = lightrec_init_mmap(ram_size);
 
+#ifndef HAVE_SWITCH_CODE
    if(psx_mmap == 0)
    {
       hugetlb = false;
       psx_mmap = lightrec_init_mmap(ram_size);
    }
+#endif
 
    if(psx_mmap > 0)
    {

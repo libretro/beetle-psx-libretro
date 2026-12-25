@@ -39,6 +39,9 @@
 # gen_rgb24_exe.py: a 24-bit display from VRAM's last row, its start column
 # swept; the native scanout must not read past the row (ASan, lane 2).
 #
+# gen_access_exe.py: random accesses through bases that change every pass, the
+# same in the dynarec as in both interpreters.
+#
 # usage: tools/lightrec/run.sh [frames]
 set -e
 cd "$(dirname "$0")/../.."
@@ -219,6 +222,19 @@ lane_run_keyoff() {
 	"$HOST" ./mednafen_psx_libretro.so "$KEYOFFEXE" 120 "$1" "" selfcheck
 }
 
+lane_run_access() {
+	for seed in 1 2 3 4 5 6 7 8; do
+		python3 tools/lightrec/gen_access_exe.py /tmp/lightrec_lane_access.exe $seed
+		want=$("$HOST" ./mednafen_psx_libretro.so /tmp/lightrec_lane_access.exe 60 disabled 600 nosum 2>&1 |
+			sed -n 's/.* sum=\([0-9]*\).*/\1/p')
+		for mode in run_interpreter execute; do
+			LRHOST_VARS="beetle_psx_dynarec_spgp_opt=enabled" \
+			"$HOST" ./mednafen_psx_libretro.so /tmp/lightrec_lane_access.exe 60 $mode 600 "sum=$want"
+		done
+		"$HOST" ./mednafen_psx_libretro.so /tmp/lightrec_lane_access.exe 60 execute 600 "sum=$want"
+	done
+}
+
 lane_run_gpu() {
 	ASAN_OPTIONS=detect_leaks=1:fast_unwind_on_malloc=0 \
 	TSAN_OPTIONS=halt_on_error=1 \
@@ -287,6 +303,8 @@ lane_run_gpu execute "$([ "$FRAMES" = 300 ] && echo $GPU_ITER)"
 lane_run_store execute
 lane_run_tag execute
 lane_run_revisit execute
+
+lane_run_access
 
 rm -f "$HOST"
 make clean >/dev/null 2>&1 || true

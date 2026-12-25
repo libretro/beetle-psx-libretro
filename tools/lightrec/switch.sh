@@ -23,6 +23,7 @@ for p in exe gpu_exe stat_exe timer_exe dma_exe stallirq_exe store_exe \
 	python3 tools/lightrec/gen_$p.py "$W/$p"
 done
 python3 tools/lightrec/gen_oneshot_exe.py "$W/revisit" revisit
+python3 tools/lightrec/gen_store_exe.py "$W/spgp" spgp
 
 # program, frames, mode, iterations, check
 run() {
@@ -37,8 +38,20 @@ all() {
 	run store_exe 300 "$1" 161773 selfcheck
 	run store_join_exe 160 "$1" "" selfcheck
 	run load_join_exe 160 "$1" "" selfcheck
+	LRHOST_VARS="beetle_psx_dynarec_spgp_opt=enabled" run spgp 300 "$1" 161773 selfcheck
 	run tag_exe 100 "$1" 12604 selfcheck
 	run revisit 30 "$1" 2048574 sum=503808
+}
+
+# Random accesses: what they come to in the dynarec and in both interpreters
+access() {
+	for seed in 1 2 3 4 5 6 7 8; do
+		python3 tools/lightrec/gen_access_exe.py "$W/access" $seed
+		want=$(run access 60 disabled 600 nosum 2>&1 | sed -n 's/.* sum=\([0-9]*\).*/\1/p')
+		run access 60 run_interpreter 600 "sum=$want"
+		run access 60 execute 600 "sum=$want"
+		LRHOST_VARS="beetle_psx_dynarec_spgp_opt=enabled" run access 60 execute 600 "sum=$want"
+	done
 }
 
 build() {
@@ -56,6 +69,7 @@ for way in loader object one; do
 	export SWITCH_WAY="$way"
 	echo "-- $way"
 	all execute
+	access
 	run gpu_exe 300 execute 24999 nosum
 	run stat_exe 300 execute 7152 sum=3099459584
 	run timer_exe 300 execute 16825 sum=1844657834
@@ -63,6 +77,13 @@ for way in loader object one; do
 	run stallirq_exe 300 execute 1920 sum=17013197
 done
 SWITCH_WAY=loader run exe 300 run_interpreter 61827
+
+echo "-- RAM not mapped, and given up on half-way"
+for way in object one; do
+	for n in 1 5; do
+		SWITCH_WAY="$way" SWITCH_MAP_FAILS="$n" run store_exe 300 execute 161773 selfcheck
+	done
+done
 
 echo "-- no code memory: Beetle's interpreter"
 SWITCH_WAY=none run timer_exe 300 execute 6534 sum=1446022084

@@ -26,6 +26,8 @@ typedef struct
    void *rw_addr;
 } Jit;
 
+typedef struct VirtmemReservation VirtmemReservation;
+enum { Perm_Rw = 3 };
 #define INVALID_HANDLE  ((Handle)0)
 #define R_SUCCEEDED(rc) ((rc) == 0)
 #define R_FAILED(rc)    ((rc) != 0)
@@ -43,6 +45,12 @@ void armICacheInvalidate(void *at, size_t size);
 void virtmemLock(void);
 void virtmemUnlock(void);
 void *virtmemFindAslr(size_t size, size_t guard);
+void *virtmemFindCodeMemory(size_t size, size_t guard);
+VirtmemReservation *virtmemAddReservation(void *at, size_t size);
+void virtmemRemoveReservation(VirtmemReservation *room);
+Result svcSetProcessMemoryPermission(Handle process, uint64_t at, uint64_t size, uint32_t perm);
+Result svcMapProcessCodeMemory(Handle process, uint64_t dst, uint64_t src, uint64_t size);
+Result svcUnmapProcessCodeMemory(Handle process, uint64_t dst, uint64_t src, uint64_t size);
 Result svcMapProcessMemory(void *dst, Handle process, uint64_t src, uint64_t size);
 Result svcUnmapProcessMemory(void *dst, Handle process, uint64_t src, uint64_t size);
 

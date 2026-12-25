@@ -348,31 +348,11 @@ u32 lightrec_rw(struct lightrec_state *state, union code op, u32 base,
 			 * later initialized to point to hardware registers. */
 			else if (op.i.rs && base == 0x0)
 				tag = LIGHTREC_IO_MODE(LIGHTREC_IO_HW);
-			/* The direct emitters mask the address and add a fixed
-			 * RAM/BIOS/scratch offset with no runtime map check, so a
-			 * direct access only stays in bounds when the whole segment
-			 * is backed by the host mapping (mirrors_mapped). On a
-			 * sub-par map only the individual regions are mapped, so an
-			 * op that resolves to a direct-mappable region on one
-			 * execution but whose address later strays into the
-			 * hardware-register window (e.g. a $tN-relative load that
-			 * computes 0x1f801xxx) would be offset-loaded past the end
-			 * of the RAM mapping and fault. Tagging it IO_DIRECT bakes
-			 * that unsafe load permanently into the recompiled block.
-			 * Only promote to the direct path when it is safe; otherwise
-			 * leave the op untagged so it keeps going through the generic
-			 * C wrapper, which re-resolves the real map at runtime on
-			 * every execution and handles an address that varies between
-			 * RAM and I/O across runs. */
-			else if (state->mirrors_mapped)
-				tag = LIGHTREC_IO_MODE(LIGHTREC_IO_DIRECT);
-			/* Keep the op on the generic wrapper. It stays untagged,
-			 * so suppress the recompilation trigger below: recompiling
-			 * would only re-emit the same generic wrapper, and leaving
-			 * was_tagged clear here would re-flag the block on every
-			 * execution and thrash. */
+			/* The emitters of a direct access test at run time that
+			 * the address is in memory the host has, and call the
+			 * C wrapper for one that is not. */
 			else
-				was_tagged = true;
+				tag = LIGHTREC_IO_MODE(LIGHTREC_IO_DIRECT);
 		}
 
 		ops = &lightrec_default_ops;
@@ -490,52 +470,6 @@ static void lightrec_rw_helper(struct lightrec_state *state,
  * to write into a page that contains cached code. Re-validate the cached
  * blocks overlapping the written address, then execution resumes at the
  * store opcode, whose page check will now pass. */
-static void lightrec_handle_spgp_slow(struct lightrec_state *state)
-{
-	union code c;
-	u32 base, data, val;
-
-	c.opcode = state->spgp_slow_op;
-
-	base = state->regs.gpr[c.i.rs];
-	data = c.i.rt ? state->regs.gpr[c.i.rt] : 0;
-
-	/* Perform the one access through the correct slow path. flags=NULL so
-	 * the wrapper does not re-tag the opcode (the block keeps its
-	 * IO_RAM_GUARDED tag and fast path for the common RAM case). */
-	val = lightrec_rw(state, c, base, data, NULL, NULL, 0);
-
-	/* Write back exactly as lightrec_rw_cb does, so the load-delay timing
-	 * matches the recompiled path: a load that is not already inside a
-	 * load-delay window stashes its value in temp_reg and arms the delay
-	 * (the next instruction still sees the old rt); otherwise it writes rt
-	 * directly. Stores write nothing. $0 is never written. The guarded op
-	 * is never in a branch delay slot (the optimizer does not tag those),
-	 * so resuming at the following instruction is correct. */
-	switch (c.i.op) {
-	case OP_LB:
-	case OP_LBU:
-	case OP_LH:
-	case OP_LHU:
-	case OP_LWL:
-	case OP_LWR:
-	case OP_LW:
-	case OP_META_LWU:
-		if (OPT_HANDLE_LOAD_DELAYS && state->load_target == LIGHTREC_LOAD_TEMP) {
-			state->temp_reg = val;
-			state->load_target = LIGHTREC_LOAD_GPR;
-		} else if (c.i.rt) {
-			state->regs.gpr[c.i.rt] = val;
-		}
-		break;
-	default:
-		break;
-	}
-
-	/* Resume at the instruction after the access. */
-	state->curr_pc = state->spgp_slow_pc + 4;
-}
-
 static void lightrec_handle_code_inv(struct lightrec_state *state)
 {
 	union code c = { .opcode = state->code_inv_op };
@@ -2660,19 +2594,6 @@ u32 lightrec_execute(struct lightrec_state *state, u32 pc, u32 target_cycle)
 				       block_trace, cycles_delta);
 
 		state->current_cycle = state->target_cycle - cycles_delta;
-
-		if (unlikely(state->exit_flags & LIGHTREC_EXIT_SPGP_SLOW)) {
-			/* An unprovable $sp/$gp access (SP_GP_HIT_RAM opt) found
-			 * at runtime that its address was not RAM, so the fast
-			 * inline path bailed before touching memory. Redo the one
-			 * access through the correct slow path and resume after
-			 * it. */
-			lightrec_handle_spgp_slow(state);
-
-			state->exit_flags = LIGHTREC_EXIT_NORMAL;
-			state->target_cycle = target_cycle;
-			continue;
-		}
 
 		if (likely(!(state->exit_flags & LIGHTREC_EXIT_CODE_INV)))
 			break;

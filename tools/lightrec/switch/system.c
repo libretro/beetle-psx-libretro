@@ -5,6 +5,10 @@
  *    object   one block at two addresses, as from svcCreateCodeMemory()
  *    one      either written or run; what is run can be mapped again
  *    none     not at all
+ * Memory of the process can be mapped more than once in the ways 'object' and
+ * 'one', though none of the heap: that has to be a program's first, and is
+ * gone from where it was meanwhile. SWITCH_MAP_FAILS=n refuses the nth map
+ * of such memory.
  * SWITCH_STATS prints how often code was published, each time that has
  * doubled. SWITCH_UNPUBLISHED loses all of it. */
 #ifndef _GNU_SOURCE
@@ -17,6 +21,10 @@
 #include <unistd.h>
 
 #include <switch.h>
+
+#ifndef MAP_FIXED_NOREPLACE
+#define MAP_FIXED_NOREPLACE 0x100000
+#endif
 
 enum { WAY_LOADER, WAY_OBJECT, WAY_ONE, WAY_NONE };
 
@@ -35,23 +43,51 @@ static unsigned long published;
 
 bool envIsSyscallHinted(unsigned svc)
 {
-   return (svc == 0x74 || svc == 0x75) && way() == WAY_ONE;
+   return ((svc >= 0x73 && svc <= 0x75) || svc == 0x77 || svc == 0x78)
+      && (way() == WAY_ONE || way() == WAY_OBJECT);
 }
 
 Handle envGetOwnProcessHandle(void)
 {
-   return way() == WAY_ONE ? 1 : INVALID_HANDLE;
+   return way() == WAY_ONE || way() == WAY_OBJECT ? 1 : INVALID_HANDLE;
 }
 
-void virtmemLock(void) { }
-void virtmemUnlock(void) { }
+static bool locked;
+static int reservations;
+
+void virtmemLock(void) { locked = true; }
+void virtmemUnlock(void) { locked = false; }
 
 void *virtmemFindAslr(size_t size, size_t guard)
 {
-   void *at = mmap(NULL, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+   void *at = mmap(NULL, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
    (void)guard;
+   if (at == MAP_FAILED || !locked)
+      return NULL;
    munmap(at, size);
    return at;
+}
+
+void *virtmemFindCodeMemory(size_t size, size_t guard)
+{
+   return virtmemFindAslr(size, guard);
+}
+
+VirtmemReservation *virtmemAddReservation(void *at, size_t size)
+{
+   (void)at; (void)size;
+   if (!locked)
+      return NULL;
+   reservations++;
+   return (VirtmemReservation *)malloc(1);
+}
+
+void virtmemRemoveReservation(VirtmemReservation *room)
+{
+   if (!locked)
+      abort();
+   reservations--;
+   free(room);
 }
 
 Result jitCreate(Jit *jit, size_t size)
@@ -87,16 +123,97 @@ Result jitClose(Jit *jit)
    return 0;
 }
 
+/* One block of the heap at a time that is a program's */
+
+static struct { int fd; uint64_t at, heap, size; int writable, maps; } block = { -1, 0, 0, 0, 0, 0 };
+
+#define PAGES(a, b, c) (!(((a) | (b) | (c)) & 0xfff) && (c))
+
+Result svcMapProcessCodeMemory(Handle process, uint64_t dst, uint64_t src, uint64_t size)
+{
+   if (process != 1 || block.fd >= 0 || !PAGES(dst, src, size))
+      return 1;
+   block.fd = memfd_create("block", 0);
+   if (block.fd < 0 || pwrite(block.fd, (void *)src, size, 0) != (ssize_t)size)
+      return 1;
+   if (mmap((void *)dst, size, PROT_NONE, MAP_SHARED | MAP_FIXED_NOREPLACE, block.fd, 0) != (void *)dst)
+      return 1;
+   mprotect((void *)src, size, PROT_NONE);
+   block.at = dst; block.heap = src; block.size = size;
+   block.writable = block.maps = 0;
+   return 0;
+}
+
+Result svcUnmapProcessCodeMemory(Handle process, uint64_t dst, uint64_t src, uint64_t size)
+{
+   if (process != 1 || block.fd < 0 || block.maps || dst != block.at || src != block.heap || size != block.size)
+      return 1;
+   mprotect((void *)src, size, PROT_READ | PROT_WRITE);
+   if (pread(block.fd, (void *)src, size, 0) != (ssize_t)size)
+      return 1;
+   munmap((void *)dst, size);
+   close(block.fd);
+   block.fd = -1;
+   return 0;
+}
+
+Result svcSetProcessMemoryPermission(Handle process, uint64_t at, uint64_t size, uint32_t perm)
+{
+   if (process != 1 || block.fd < 0 || at != block.at || size != block.size || perm != Perm_Rw)
+      return 1;
+   block.writable = 1;
+   return mprotect((void *)at, size, PROT_READ | PROT_WRITE) != 0;
+}
+
+static bool in_block(uint64_t src, uint64_t size)
+{
+   return block.fd >= 0 && src >= block.at && size <= block.size && src - block.at <= block.size - size;
+}
+
 Result svcMapProcessMemory(void *dst, Handle process, uint64_t src, uint64_t size)
 {
-   (void)src;
-   return process != 1 || mmap(dst, size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED_NOREPLACE, fd, 0) != dst;
+   int   of    = fd;
+   off_t from  = 0;
+   if (process != 1 || !PAGES((uint64_t)dst, src, size))
+      return 1;
+   if (in_block(src, size))
+   {
+      static int maps;
+      const char *fails = getenv("SWITCH_MAP_FAILS");
+      if (!block.writable || (fails && atoi(fails) == ++maps))
+         return 1;
+      of   = block.fd;
+      from = (off_t)(src - block.at);
+   }
+   else if (way() != WAY_ONE)
+      return 1;
+   if (mmap(dst, size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED_NOREPLACE, of, from) != dst)
+      return 1;
+   if (of == block.fd)
+   {
+      block.maps++;
+      if (getenv("SWITCH_STATS"))
+         fprintf(stderr, "switch: memory mapped at %p\n", dst);
+   }
+   return 0;
 }
 
 Result svcUnmapProcessMemory(void *dst, Handle process, uint64_t src, uint64_t size)
 {
-   (void)src;
-   return process != 1 || munmap(dst, size) != 0;
+   if (process != 1 || munmap(dst, size))
+      return 1;
+   if (in_block(src, size))
+      block.maps--;
+   return 0;
+}
+
+/* Everything that was taken was given back */
+__attribute__((destructor)) static void at_end(void)
+{
+   if (fd < 0 && block.fd < 0 && !reservations)
+      return;
+   fprintf(stderr, "switch: memory was left mapped\n");
+   _exit(1);
 }
 
 Result kaihenPublishJitAlias(Jit *jit, size_t offset, const void *bytes, size_t size)

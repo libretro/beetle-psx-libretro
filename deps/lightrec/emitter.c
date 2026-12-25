@@ -1888,85 +1888,6 @@ static void rec_store_io(struct lightrec_cstate *cstate,
 				rec_io_mask(cstate->state), false);
 }
 
-static void rec_store_direct_no_invalidate(struct lightrec_cstate *cstate,
-					   const struct block *block,
-					   u16 offset, jit_code_t code,
-					   jit_code_t swap_code)
-{
-	const struct lightrec_state *state = cstate->state;
-	u32 ram_size = rec_ram_mask(state) + 1;
-	struct regcache *reg_cache = cstate->reg_cache;
-	union code c = block->opcode_list[offset].c;
-	jit_state_t *_jit = block->_jit;
-	jit_node_t *to_not_ram, *to_end;
-	bool swc2 = c.i.op == OP_SWC2;
-	u8 addr_reg, tmp, tmp2 = 0, rs, rt, src_reg, in_reg = swc2 ? REG_TEMP : c.i.rt;
-	s16 imm;
-
-	jit_note(__FILE__, __LINE__);
-
-	rec_store_invalidate_blocks(cstate, block, offset);
-
-	rs = lightrec_alloc_reg_in(reg_cache, _jit, c.i.rs, 0);
-	tmp = lightrec_alloc_reg_temp(reg_cache, _jit);
-
-	/* Convert to KUNSEG and avoid RAM mirrors */
-	if ((c.i.op == OP_META_SWU || !state->mirrors_mapped) && c.i.imm) {
-		imm = 0;
-		jit_addi(tmp, rs, (s16)c.i.imm);
-		addr_reg = tmp;
-	} else {
-		imm = (s16)c.i.imm;
-		addr_reg = rs;
-	}
-
-	rec_and_mask(cstate, _jit, tmp, addr_reg, 0x1f800000 | (ram_size - 1));
-
-	lightrec_free_reg(reg_cache, rs);
-
-	if (state->offset_ram != state->offset_scratch) {
-		tmp2 = lightrec_alloc_reg_temp(reg_cache, _jit);
-
-		to_not_ram = jit_bmsi(tmp, BIT(28));
-
-		jit_movi(tmp2, state->offset_ram);
-
-		to_end = jit_b();
-		jit_patch(to_not_ram);
-
-		jit_movi(tmp2, state->offset_scratch);
-		jit_patch(to_end);
-	} else if (state->offset_ram) {
-		tmp2 = lightrec_alloc_reg_temp_with_value(reg_cache, _jit,
-							  state->offset_ram);
-	}
-
-	if (state->offset_ram || state->offset_scratch) {
-		jit_addr(tmp, tmp, tmp2);
-		lightrec_free_reg(reg_cache, tmp2);
-	}
-
-	rt = lightrec_alloc_reg_in(reg_cache, _jit, in_reg, 0);
-	src_reg = rt;
-
-	if (is_big_endian() && swap_code && in_reg) {
-		tmp2 = lightrec_alloc_reg_temp(reg_cache, _jit);
-
-		jit_new_node_ww(swap_code, tmp2, rt);
-		src_reg = tmp2;
-
-		lightrec_free_reg(reg_cache, rt);
-	}
-
-	if (c.i.op == OP_META_SWU)
-		jit_unstr(tmp, src_reg, LIGHTNING_UNALIGNED_32BIT);
-	else
-		jit_new_node_www(code, imm, tmp, src_reg);
-
-	lightrec_free_reg(reg_cache, src_reg);
-	lightrec_free_reg(reg_cache, tmp);
-}
-
 static void rec_pgxp_addu_identity(struct lightrec_cstate *state,
 		const struct block *block, u16 offset)
 {
@@ -1982,126 +1903,6 @@ static void rec_pgxp_addu_identity(struct lightrec_cstate *state,
 	lightrec_clean_reg_if_loaded(reg_cache, _jit, c.r.rd, false);
 	call_to_c_wrapper(state, block, identity.opcode,
 			  C_WRAPPER_PGXP_ADDU_IDENTITY);
-}
-
-static void rec_store_direct(struct lightrec_cstate *cstate, const struct block *block,
-			     u16 offset, jit_code_t code, jit_code_t swap_code)
-{
-	const struct lightrec_state *state = cstate->state;
-	u32 ram_size = rec_ram_mask(state) + 1;
-	struct regcache *reg_cache = cstate->reg_cache;
-	union code c = block->opcode_list[offset].c;
-	jit_state_t *_jit = block->_jit;
-	jit_node_t *to_not_ram, *to_end;
-	bool swc2 = c.i.op == OP_SWC2;
-	u8 src_reg, addr_reg, tmp, tmp2, tmp3, rs, rt, reg_imm, reg_ram_size;
-	u8 in_reg = swc2 ? REG_TEMP : c.i.rt;
-	u32 mask;
-	bool different_offsets = state->offset_ram != state->offset_scratch;
-
-	jit_note(__FILE__, __LINE__);
-
-	rec_store_invalidate_blocks(cstate, block, offset);
-
-	rs = lightrec_alloc_reg_in(reg_cache, _jit, c.i.rs, 0);
-	tmp2 = lightrec_alloc_reg_temp(reg_cache, _jit);
-	tmp3 = lightrec_alloc_reg_in(reg_cache, _jit, 0, 0);
-
-	/* Convert to KUNSEG and avoid RAM mirrors */
-	if (c.i.imm) {
-		jit_addi(tmp2, rs, (s16)c.i.imm);
-		addr_reg = tmp2;
-	} else {
-		addr_reg = rs;
-	}
-
-	rec_and_mask(cstate, _jit, tmp2, addr_reg, 0x1f800000 | (ram_size - 1));
-
-	lightrec_free_reg(reg_cache, rs);
-	tmp = lightrec_alloc_reg_temp(reg_cache, _jit);
-
-	mask = c.i.op == OP_SW ? state->ram_size - 1 : (state->ram_size - 1) & ~3;
-
-	if (different_offsets) {
-		reg_imm = lightrec_alloc_reg_temp_with_value(reg_cache, _jit, mask);
-
-		to_not_ram = jit_bgti(tmp2, ram_size);
-		addr_reg = tmp2;
-	} else {
-		reg_ram_size = lightrec_alloc_reg_temp_with_value(reg_cache, _jit, ram_size);
-
-		jit_ltr_u(tmp, tmp2, reg_ram_size);
-		jit_movnr(tmp, tmp2, tmp);
-		addr_reg = tmp;
-
-		lightrec_free_reg(reg_cache, reg_ram_size);
-
-		reg_imm = lightrec_alloc_reg_temp_with_value(reg_cache, _jit, mask);
-	}
-
-	/* Compute the offset to the code LUT */
-	jit_andr(tmp, addr_reg, reg_imm);
-
-	if (!lut_is_32bit(state))
-		jit_lshi(tmp, tmp, 1);
-	jit_add_state(tmp, tmp);
-
-	/* Write NULL to the code LUT to invalidate any block that's there */
-	if (lut_is_32bit(state))
-		jit_stxi_i(lightrec_offset(code_lut), tmp, tmp3);
-	else
-		jit_stxi(lightrec_offset(code_lut), tmp, tmp3);
-
-	if (c.i.op == OP_META_SWU) {
-		/* With a SWU opcode, we might have touched the following 32-bit
-		 * word, so invalidate it as well */
-		if (lut_is_32bit(state)) {
-			jit_stxi_i(lightrec_offset(code_lut) + 4, tmp, tmp3);
-		} else {
-			jit_stxi(lightrec_offset(code_lut) + sizeof(uintptr_t),
-				 tmp, tmp3);
-		}
-	}
-
-	if (different_offsets) {
-		jit_movi(tmp, state->offset_ram);
-
-		to_end = jit_b();
-		jit_patch(to_not_ram);
-	}
-
-	if (state->offset_ram || state->offset_scratch)
-		jit_movi(tmp, state->offset_scratch);
-
-	if (different_offsets)
-		jit_patch(to_end);
-
-	if (state->offset_ram || state->offset_scratch)
-		jit_addr(tmp2, tmp2, tmp);
-
-	lightrec_free_reg(reg_cache, tmp);
-	lightrec_free_reg(reg_cache, tmp3);
-	lightrec_free_reg(reg_cache, reg_imm);
-
-	rt = lightrec_alloc_reg_in(reg_cache, _jit, in_reg, 0);
-	src_reg = rt;
-
-	if (is_big_endian() && swap_code && in_reg) {
-		tmp = lightrec_alloc_reg_temp(reg_cache, _jit);
-
-		jit_new_node_ww(swap_code, tmp, rt);
-		src_reg = tmp;
-
-		lightrec_free_reg(reg_cache, rt);
-	}
-
-	if (c.i.op == OP_META_SWU)
-		jit_unstr(tmp2, src_reg, LIGHTNING_UNALIGNED_32BIT);
-	else
-		jit_new_node_www(code, 0, tmp2, src_reg);
-
-	lightrec_free_reg(reg_cache, src_reg);
-	lightrec_free_reg(reg_cache, tmp2);
 }
 
 /* Store through a register the optimizer could not place (IO_DIRECT, or a
@@ -2252,41 +2053,22 @@ static void rec_store_mode(struct lightrec_cstate *state,
 		rec_store_ram(state, block, offset, code,
 			      swap_code, !no_invalidate);
 		break;
-	case LIGHTREC_IO_RAM_GUARDED:
-		if (!state->state->mirrors_mapped) {
-			rec_io(state, block, offset, true, false);
-			return;
-		}
-		rec_store_guarded(state, block, offset, code, swap_code,
-				  !no_invalidate);
-		break;
 	case LIGHTREC_IO_SCRATCH:
 		/* The scratchpad direct store masks with 0x1fffffff and adds a
 		 * fixed offset with no runtime bounds check; on a sub-par map a
 		 * strayed address escapes the scratchpad region into unmapped
-		 * space and faults. Fall back to the generic wrapper, which
-		 * resolves the real map at runtime. */
-		if (!state->state->mirrors_mapped) {
-			rec_io(state, block, offset, true, false);
-			return;
+		 * space and faults: test it at run time there. */
+		if (state->state->mirrors_mapped) {
+			rec_store_scratch(state, block, offset, code, swap_code);
+			break;
 		}
-		rec_store_scratch(state, block, offset, code, swap_code);
-		break;
+		fallthrough;
+	case LIGHTREC_IO_RAM_GUARDED:
 	case LIGHTREC_IO_DIRECT:
-		/* rec_store_direct has the same unbounded-direct problem as the
-		 * load side: its mirrors_mapped arm masks to 0x1fffffff and adds
-		 * offset_ram, assuming the full low segment is host-backed, and
-		 * its !mirrors_mapped arm can offset-store a strayed address
-		 * past the RAM window. When the host backs only RAM plus mirrors
-		 * and leaves the hardware-register window unmapped, an address
-		 * that resolves to I/O space stores into unmapped memory and
-		 * faults. The direct emitter cannot tell at compile time whether
-		 * the address stays inside the backed region, so never take the
-		 * direct path unguarded: test the address at run time instead. */
-		if (!state->state->mirrors_mapped) {
-			rec_io(state, block, offset, true, false);
-			return;
-		}
+		/* The host backs RAM, with or without its mirrors, but not the
+		 * hardware-register window, and the emitter cannot tell at
+		 * compile time whether the address is in it: test it at run
+		 * time. */
 		rec_store_guarded(state, block, offset, code, swap_code,
 				  !no_invalidate);
 		break;
@@ -2473,20 +2255,12 @@ static void rec_load_ram(struct lightrec_cstate *cstate,
 			cstate->state->offset_ram, rec_ram_mask(cstate->state));
 }
 
-/* Guarded RAM load for unprovable $sp/$gp accesses (IO_RAM_GUARDED). Emit an
- * inline test of the kunseg'd guest address against the RAM window: if it is
- * RAM, take the fast masked load (hot path, falls through); otherwise record
- * the opcode and exit the block with LIGHTREC_EXIT_SPGP_SLOW so the C side can
- * redo the access through the correct slow memory path and resume after it.
- * The cold path uses the same exit-early/regcache-snapshot structure as the
- * code-invalidation guard, so the hot path's register cache is unaffected and
- * there is no in-block join with the wrapper. */
 static void rec_load_direct(struct lightrec_cstate *cstate,
 			    const struct block *block, u16 offset,
 			    jit_code_t code, jit_code_t swap_code,
 			    bool is_unsigned);
 
-/* Guarded direct load for the general IO_DIRECT pool on a mirrors_mapped host.
+/* Guarded direct load for the general IO_DIRECT pool and $sp/$gp accesses.
  * commit 749e0dfa removed the inline direct load/store entirely and routed every
  * IO_DIRECT access through the runtime wrapper, because an IO_DIRECT op whose
  * address resolves to the unbacked hardware-register window at runtime would fault
@@ -2495,7 +2269,8 @@ static void rec_load_direct(struct lightrec_cstate *cstate,
  *
  * Recover the fast path safely: at runtime, take the inline rec_load_direct path
  * only when the address lands in a region rec_load_direct addresses correctly and
- * that is host-backed - RAM + mirrors, scratchpad, or BIOS. Everything else
+ * that is host-backed - RAM (a mirror is RAM's own address where the host has no
+ * mapping of it), scratchpad, or BIOS. Everything else
  * (hardware registers, parallel port and mirror, cache control, unmapped gaps)
  * branches to the wrapper cold path, which then moves its registers to where
  * the inline path leaves them, so the two can join. */
@@ -2580,82 +2355,6 @@ static void rec_load_direct_guarded_io(struct lightrec_cstate *cstate,
 		jit_patch(end_patch);
 }
 
-
-static void rec_load_ram_guarded(struct lightrec_cstate *cstate,
-				 const struct block *block, u16 offset,
-				 jit_code_t code, jit_code_t swap_code,
-				 bool is_unsigned)
-{
-	const struct lightrec_state *state = cstate->state;
-	struct regcache *reg_cache = cstate->reg_cache;
-	const union code c = block->opcode_list[offset].c;
-	jit_state_t *_jit = block->_jit;
-	struct regcache_snapshot regs_backup;
-	jit_node_t *to_hot, *to_slow;
-	u8 rs, tmp;
-
-	_jit_note(block->_jit, __FILE__, __LINE__);
-
-	/* The LHU (zero-extended halfword) fast path is not yet bit-exact in
-	 * the guarded context; route it through the generic wrapper, which is
-	 * verified to match the unoptimized path. Other widths take the fast
-	 * guarded path. */
-	if (c.i.op == OP_LHU) {
-		rec_io(cstate, block, offset, false, true);
-		return;
-	}
-
-	rs  = lightrec_alloc_reg_in(reg_cache, _jit, c.i.rs, 0);
-	tmp = lightrec_alloc_reg_temp(reg_cache, _jit);
-
-	/* Take the fast masked RAM access only when both the base and the final
-	 * address land in physical RAM, where masking is the
-	 * identity and the fast path's "(rs & ram_mask) + imm" addressing is
-	 * guaranteed to equal the true "kunseg(rs + imm) & ram_mask". Admitting
-	 * mirror-region or boundary-crossing addresses would let the two
-	 * addressing forms disagree (the fast path could read the wrong mirror
-	 * or past the host mapping); those go through the wrapper.
-	 *
-	 *   base = rs & 0x1fffffff           (kunseg, segment bits cleared)
-	 *   if base >= ram_size        -> slow (scratchpad / I/O / BIOS / mirror)
-	 *   addr = base + imm
-	 *   if addr >= ram_size (unsigned, also catches imm underflow) -> slow */
-	jit_andi(tmp, rs, 0x1fffffff);
-	lightrec_free_reg(reg_cache, rs);
-
-	to_slow = jit_bgei_u(tmp, state->ram_size);
-	if (c.i.imm)
-		jit_addi(tmp, tmp, (s16)c.i.imm);
-	to_hot = jit_blti_u(tmp, state->ram_size);
-	lightrec_free_reg(reg_cache, tmp);
-
-	jit_patch(to_slow);
-
-	/* Cold path first, immediately after the branch and before any code that
-	 * mutates the register cache, like the code-invalidation guard: snapshot
-	 * the cache here, emit the block-exit (its end-of-block register sync and
-	 * spill code live in this branched-over region), then restore the
-	 * snapshot so the hot path below sees the pre-branch cache. Emitting the
-	 * hot path first and snapshotting afterwards captures the wrong baseline:
-	 * the exit's register flush then runs against a cache state that does not
-	 * match the values live when the cold branch is taken, corrupting RAM. */
-	lightrec_regcache_enter_branch(reg_cache, &regs_backup);
-	tmp = lightrec_alloc_reg_temp(reg_cache, _jit);
-	jit_movi(tmp, c.opcode);
-	jit_stxi_i(lightrec_offset(spgp_slow_op), LIGHTREC_REG_STATE, tmp);
-	jit_movi(tmp, get_ds_pc(block, offset, 0));
-	jit_stxi_i(lightrec_offset(spgp_slow_pc), LIGHTREC_REG_STATE, tmp);
-	lightrec_free_reg(reg_cache, tmp);
-	rec_exit_early(cstate, block, offset, LIGHTREC_EXIT_SPGP_SLOW,
-		       get_ds_pc(block, offset, 0));
-	lightrec_regcache_leave_branch(reg_cache, &regs_backup);
-
-	jit_patch(to_hot);
-
-	/* Hot path: runtime-proven RAM access. */
-	rec_load_memory(cstate, block, offset, code, swap_code, is_unsigned,
-			cstate->state->offset_ram, rec_ram_mask(cstate->state));
-}
 
 static void rec_load_bios(struct lightrec_cstate *cstate,
 			  const struct block *block, u16 offset,
@@ -2841,61 +2540,34 @@ static void rec_load(struct lightrec_cstate *state, const struct block *block,
 	case LIGHTREC_IO_RAM:
 		rec_load_ram(state, block, offset, code, swap_code, is_unsigned);
 		break;
-	case LIGHTREC_IO_RAM_GUARDED:
-		/* With the mirrors mapped, an address off RAM still loads
-		 * inline or through the wrapper, without leaving the block */
-		if (state->state->mirrors_mapped)
-			rec_load_direct_guarded_io(state, block, offset, code, swap_code, is_unsigned);
-		else
-			rec_load_ram_guarded(state, block, offset, code, swap_code, is_unsigned);
-		break;
 	case LIGHTREC_IO_BIOS:
 	case LIGHTREC_IO_SCRATCH:
 		/* The BIOS and scratchpad direct loads mask the address with
 		 * 0x1fffffff and add a fixed offset with no runtime bounds
-		 * check, so they only stay in bounds when the whole segment is
-		 * backed by the host mapping. On a sub-par map (mirrors_mapped
-		 * == false) only the individual regions are mapped, so an
-		 * address that const propagation tagged as BIOS/scratchpad but
-		 * that strays at runtime (e.g. into the 0x1f801xxx hardware
-		 * window) is offset-loaded into unmapped space and faults. The
-		 * tight RAM path (rec_load_ram) is safe because its mask keeps
-		 * the address inside the RAM window, but these wider-masked
-		 * paths are not. Fall back to the generic wrapper, which
-		 * resolves the real map at runtime. */
-		if (!state->state->mirrors_mapped) {
-			rec_io(state, block, offset, false, true);
-			return;
+		 * check. On a sub-par map an address that const propagation
+		 * tagged as BIOS/scratchpad but that strays at runtime (e.g.
+		 * into the 0x1f801xxx hardware window) would be offset-loaded
+		 * from unmapped space and fault. The tight RAM path
+		 * (rec_load_ram) is safe because its mask keeps the address
+		 * inside the RAM window, but these wider-masked paths are not:
+		 * test the address at run time there. */
+		if (state->state->mirrors_mapped) {
+			if (LIGHTREC_FLAGS_GET_IO_MODE(flags) == LIGHTREC_IO_BIOS)
+				rec_load_bios(state, block, offset, code, swap_code, is_unsigned);
+			else
+				rec_load_scratch(state, block, offset, code, swap_code, is_unsigned);
+			break;
 		}
-		if (LIGHTREC_FLAGS_GET_IO_MODE(flags) == LIGHTREC_IO_BIOS)
-			rec_load_bios(state, block, offset, code, swap_code, is_unsigned);
-		else
-			rec_load_scratch(state, block, offset, code, swap_code, is_unsigned);
+		fallthrough;
+	case LIGHTREC_IO_RAM_GUARDED:
+	case LIGHTREC_IO_DIRECT:
+		/* As the stores: the hardware-register window (0x1f801xxx) has
+		 * no memory behind it on any host */
+		rec_load_direct_guarded_io(state, block, offset, code, swap_code, is_unsigned);
 		break;
 	case LIGHTREC_IO_DIRECT_HW:
 		rec_load_io(state, block, offset, code, swap_code, is_unsigned);
 		break;
-	case LIGHTREC_IO_DIRECT:
-		/* rec_load_direct masks the guest address with 0x1fffffff and
-		 * adds offset_ram with no runtime bounds check. On the
-		 * !mirrors_mapped path it would offset-load a strayed address
-		 * past the RAM window; on the mirrors_mapped path it masks to
-		 * the full 512 MiB low segment and assumes that whole segment
-		 * is host-backed. Neither holds when the host only reserves RAM
-		 * plus its mirrors (e.g. an 8 MiB contiguous block) but leaves
-		 * the hardware-register window (0x1f801xxx) and the rest of the
-		 * segment unmapped: an address that resolves to I/O space at
-		 * runtime computes offset_ram + 0x1f801xxx and faults in
-		 * unmapped host memory. Since the direct emitter cannot tell at
-		 * compile time whether the address will stay inside the backed
-		 * region: on a mirrors_mapped host, recover the fast path with a
-		 * runtime HW-window guard. */
-		if (state->state->mirrors_mapped) {
-			rec_load_direct_guarded_io(state, block, offset, code, swap_code, is_unsigned);
-			break;
-		}
-		rec_io(state, block, offset, false, true);
-		return;
 	default:
 		rec_io(state, block, offset, false, true);
 		return;

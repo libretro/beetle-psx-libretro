@@ -1940,24 +1940,14 @@ static int lightrec_flag_io(struct lightrec_state *state, struct block *block)
 				 * as a wild pointer).
 				 *
 				 * When the user opts in via LIGHTREC_OPT_SP_GP_HIT_RAM, tag
-				 * the access LIGHTREC_IO_RAM_GUARDED: the emitter keeps the
-				 * fast inline masked RAM access for the common case (the
-				 * base really is RAM) but guards it with a runtime RAM-range
-				 * test; an address that falls outside RAM exits the block
-				 * with LIGHTREC_EXIT_SPGP_SLOW so the access is redone
-				 * through the correct slow path and execution resumes after
-				 * it. That keeps the speedup on hot stack/global accesses
-				 * with no corruption risk. Without the opt the IO mode is
-				 * left unset and every such access goes through the
-				 * wrapper. */
-				/* The guarded fast path can exit the block early
-				 * (LIGHTREC_EXIT_SPGP_SLOW) when the address strays
-				 * out of RAM. Exiting from a branch delay slot would
-				 * lose the branch, so never take the guarded path
-				 * there: leave the op untagged and let it go through
-				 * the generic wrapper, which stays inside the block. */
-				if ((state->opt_flags & LIGHTREC_OPT_SP_GP_HIT_RAM)
-				    && !is_delay_slot(block->opcode_list, i))
+				 * the access LIGHTREC_IO_RAM_GUARDED: the emitter tests at
+				 * run time that the address is in RAM or other memory the
+				 * host has, as it is in the common case, and accesses it
+				 * inline; any other goes to the wrapper. That keeps the
+				 * speedup on hot stack/global accesses with no corruption
+				 * risk. Without the opt the IO mode is left unset and
+				 * every such access goes through the wrapper. */
+				if (state->opt_flags & LIGHTREC_OPT_SP_GP_HIT_RAM)
 					list->flags |= LIGHTREC_IO_MODE(LIGHTREC_IO_RAM_GUARDED);
 			}
 
