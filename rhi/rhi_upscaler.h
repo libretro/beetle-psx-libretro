@@ -12,7 +12,8 @@
  * for the whole buffer or several windows of it, is a frame, and each
  * primitive is matched with one of the frame shown before that was drawn
  * under the same state (texture, palette, blending, texture coordinates,
- * flat colour): the one in the same place, else of those with an ordinal
+ * flat colour): the one in the same place, else the only one with the same
+ * colours at its corners, else of those with an ordinal
  * near its own the one that went as those it shares corners with did, or
  * is the nearest to where what is certain around it says it came from, else one of the same family (that state less the
  * texture coordinates and colour: an animated texture, a fade) that
@@ -34,10 +35,11 @@ typedef struct psx_upscaler psx_upscaler_t;
 
 /* A vertex in native VRAM pixels, the drawing offset applied, before
  * the jitter; w is PGXP's depth of it (the GTE's view-space z) or 1
- * when there is none */
+ * when there is none; color is its colour, 24 bits */
 typedef struct psx_upscaler_point
 {
    float x, y, w;
+   uint32_t color;
 } psx_upscaler_point_t;
 
 /* Blended over what is behind it (semi-transparent): the upscaler takes

@@ -23,6 +23,11 @@
  *   repeating texture, from the one that is certain on; one split anew,
  *   which was not there before, with those beside it; and none is matched
  *   with one of another shape;
+ * - of those alike, one that alone has its colours is the one that had
+ *   them, unless what it shares an edge with went another way: another
+ *   thing of the same model has them too;
+ * - a corner in the same place on the display as another, but nearer or
+ *   further away, says nothing of it;
  * - what is textured has its texture with it, and the parts of VRAM that
  *   the pass samples are told;
  * - what is kept with a snapshot of VRAM and put back is drawn on, or
@@ -54,6 +59,16 @@ static int near(double a, double b, double eps)
    return fabs(a - b) <= eps;
 }
 
+/* The colour of the vertices drawn next, and that of each further one more */
+static uint32_t s_color, s_color_step;
+
+static void shade(psx_upscaler_point_t *p, unsigned count)
+{
+   unsigned i;
+   for (i = 0; i < count; i++)
+      p[i].color = s_color + s_color_step * i;
+}
+
 static uint64_t sig(uint32_t a)
 {
    return psx_upscaler_hash(psx_upscaler_hash_init(), a);
@@ -66,6 +81,7 @@ static void tri_wf(psx_upscaler_t *u, double x0, double y0, double x1, double y1
    p[0].x = (float)x0; p[0].y = (float)y0; p[0].w = (float)w;
    p[1].x = (float)x1; p[1].y = (float)y1; p[1].w = (float)w;
    p[2].x = (float)x2; p[2].y = (float)y2; p[2].w = (float)w;
+   shade(p, 3);
    psx_upscaler_primitive(u, p, 3, flags, s, family, NULL);
 }
 
@@ -90,6 +106,7 @@ static void sprite(psx_upscaler_t *u, double x, double y, double w, double h,
    p[2].x = (float)x;       p[2].y = (float)(y + h);
    p[3].x = (float)(x + w); p[3].y = (float)(y + h);
    p[0].w = p[1].w = p[2].w = p[3].w = 1.0f;
+   shade(p, 4);
    psx_upscaler_primitive(u, p, 4, PSX_UPSCALER_SPRITE, s, s, NULL);
 }
 
@@ -391,16 +408,93 @@ static void test_alike(void)
    psx_upscaler_free(u);
 }
 
-static void quad(psx_upscaler_t *u, double x0, double y0, double x1,
-      double y1, double x2, double y2, double x3, double y3, uint64_t s)
+static void quad_w(psx_upscaler_t *u, double x0, double y0, double x1,
+      double y1, double x2, double y2, double x3, double y3, double w, uint64_t s)
 {
    psx_upscaler_point_t p[4];
    p[0].x = (float)x0; p[0].y = (float)y0;
    p[1].x = (float)x1; p[1].y = (float)y1;
    p[2].x = (float)x2; p[2].y = (float)y2;
    p[3].x = (float)x3; p[3].y = (float)y3;
-   p[0].w = p[1].w = p[2].w = p[3].w = 1.0f;
+   p[0].w = p[1].w = p[2].w = p[3].w = (float)w;
+   shade(p, 4);
    psx_upscaler_primitive(u, p, 4, 0, s, s, NULL);
+}
+
+static void quad(psx_upscaler_t *u, double x0, double y0, double x1,
+      double y1, double x2, double y2, double x3, double y3, uint64_t s)
+{
+   quad_w(u, x0, y0, x1, y1, x2, y2, x3, y3, 1.0, s);
+}
+
+/* A wall of a model @x along, its colours those of @side */
+static void wall(psx_upscaler_t *u, double x, unsigned side)
+{
+   s_color      = 0x100000u * (side + 1);
+   s_color_step = 0x10u;
+   quad(u, x, 100, x + 12, 100, x, 130, x + 12, 130, sig(2));
+   s_color = s_color_step = 0;
+}
+
+static void test_looks(void)
+{
+   psx_upscaler_t *u = psx_upscaler_new();
+   psx_upscaler_geometry_t g;
+   unsigned i, n;
+
+   /* ten walls alike 12 wide, each with its own light, that go by 11 and
+    * have nothing certain beside them */
+   psx_upscaler_configure(u, true, 8, false);
+   psx_upscaler_set_draw_area(u, 0, 0, 319, 239);
+   for (n = 0; n < 2; n++)
+   {
+      for (i = 0; i < 10; i++)
+         wall(u, 20 + 11 * n + 12 * i, i);
+      psx_upscaler_resolve(u, 0, 0, 320, 240, SCALE, &g);
+   }
+   CHECK(all_went(&g, 0, 60, 11, 0), "one that alone has its colours is found by them");
+
+   /* two houses of one model: the third wall of the left one comes into
+    * view as that of the right one goes */
+   psx_upscaler_configure(u, true, 8, true);
+   for (n = 0; n < 2; n++)
+   {
+      for (i = 0; i < 2; i++)
+         wall(u, 40 + 2 * n + 12 * i, i);
+      wall(u, n ? 40 + 2 + 24 : 100, 2);
+      psx_upscaler_resolve(u, 0, 0, 320, 240, SCALE, &g);
+   }
+   CHECK(all_went(&g, 0, 18, 2, 0), "but not where what is beside it went another way");
+   psx_upscaler_free(u);
+}
+
+static void test_corner_depth(void)
+{
+   psx_upscaler_t *u = psx_upscaler_new();
+   psx_upscaler_geometry_t g;
+   unsigned i, n;
+
+   /* far away a wall, and one beside it that was not there before; in
+    * front, a thing with a corner where that has one, which came nearer */
+   psx_upscaler_configure(u, true, 8, false);
+   psx_upscaler_set_draw_area(u, 0, 0, 319, 239);
+   for (n = 0; n < 2; n++)
+   {
+      double x = 100 - 2 * n;
+      quad_w(u, 138 - 10 * (1 - (int)n), 100, 200, 100, 138 - 10 * (1 - (int)n), 60, 200, 60,
+            n ? 1000 : 1200, sig(3));
+      quad_w(u, x, 100, x + 20, 100, x, 130, x + 20, 130, n ? 5000 : 5010, sig(1));
+      if (n)
+         quad_w(u, x + 20, 100, x + 40, 100, x + 20, 130, x + 40, 130, 5000, sig(4));
+      psx_upscaler_resolve(u, 0, 0, 320, 240, SCALE, &g);
+   }
+   CHECK(g.num_vertices == 18 && all_went(&g, 12, 6, -2, 0),
+         "what is in front of a corner does not move it");
+   for (i = 12; i < 18; i++)
+      if (!near(g.vertices[i].before_w, 5000.0, 50.0))
+         break;
+   CHECK(i == 18, "nor is its depth the corner's");
+   psx_upscaler_free(u);
 }
 
 static void test_corners(void)
@@ -469,6 +563,7 @@ static void test_texture(void)
    psx_upscaler_configure(u, true, 8, false);
    for (n = 0; n < 2; n++)
    {
+      shade(p, 3);
       for (i = 0; i < 3; i++)
       {
          p[i].x  = (float)(20 + 40 * (i == 1) + n);
@@ -619,6 +714,8 @@ int main(void)
    test_split_jitter();
    test_alike();
    test_corners();
+   test_looks();
+   test_corner_depth();
    test_texture();
    test_run_ahead();
    test_pan();

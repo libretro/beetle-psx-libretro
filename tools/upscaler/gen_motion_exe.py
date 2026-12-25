@@ -32,12 +32,17 @@ and comes nearer by 2 a frame instead (the one written to the port is not
 drawn).
 With halves a frame is drawn over two vertical blanks, as a 30 fps game's
 is, the first triangle and the quad before the first of them.
-usage: gen_motion_exe.py out.exe [pgxp-rollback] [windows] [texels] [halves]"""
+With lace the display is 480 lines, interlaced, and one buffer of that
+height is both drawn and shown, the scene in its upper half.
+usage: gen_motion_exe.py out.exe [pgxp-rollback] [windows] [texels] [halves]
+       [lace]"""
 import struct, sys
 ROLL = 'pgxp-rollback' in sys.argv[2:]
 WINDOWS = 'windows' in sys.argv[2:]
 TEXELS = 'texels' in sys.argv[2:]
 HALVES = 'halves' in sys.argv[2:]
+LACE = 'lace' in sys.argv[2:]
+LINES = 480 if LACE else 240
 H = 300 if ROLL else 512
 DEPTH = 517 if ROLL else 512
 TRI = ((0, 0), (41, 3), (5, 37)) if ROLL else ((0, 0), (40, 0), (0, 40))
@@ -141,12 +146,12 @@ emit(ctc2(ZERO, 27)); emit(ctc2(ZERO, 28))
 li32(T4, 0x1F8010F0); emit(lw(T0, T4, 0)); emit(NOP); emit(ori(T0, T0, 0x0800)); emit(sw(T0, T4, 0))
 gp1(0x04000002)
 li32(S7, 0x80100000)                    # the packet
-gp1(0x00000000); gp1(0x03000000); gp1(0x08000001)
+gp1(0x00000000); gp1(0x03000000); gp1(0x08000025 if LACE else 0x08000001)
 gp1(0x06000000 | (0x260 + 320 * 8) << 12 | 0x260)
 gp1(0x07000000 | (0x10 + 240) << 10 | 0x10)
 gp0(0xE1000000)                         # no dither (it would lock the colours to the pixels), B/2 + F/2
 gp0(0xE3000000)
-gp0(0xE4000000 | (239 << 10) | 319)
+gp0(0xE4000000 | ((LINES - 1) << 10) | 319)
 gp0(0xE5000000)
 emit(addiu(S5, ZERO, 0))                # frame counter
 if TEXELS:
@@ -167,17 +172,17 @@ def draw_area(x0, y0, x1, y1):
     li32(T2, 0xE3000000 | (y0 << 10) | x0); emit(addu(T3, T1, T2)); wait_bit(26); gp0r(T3)
     li32(T2, 0xE4000000 | (y1 << 10) | x1); emit(addu(T3, T1, T2)); wait_bit(26); gp0r(T3)
 # the buffer drawn: y = (frame & 1) * 256; the drawing area and offset follow
-emit(andi(S6, S5, 1)); emit(sll(S6, S6, 8))           # S6 = 0 or 256
-draw_area(0, 0, 319, 239)
+emit(andi(S6, S5, 0 if LACE else 1)); emit(sll(S6, S6, 8))           # S6 = 0 or 256
+draw_area(0, 0, 319, LINES - 1)
 emit(sll(T1, S6, 11)); li32(T2, 0xE5000000); emit(or_(T3, T1, T2)); wait_bit(26); gp0r(T3)
 # display the other buffer
-li32(T2, 0x05040000)
+li32(T2, 0x05000000 if LACE else 0x05040000)
 emit(andi(T3, S5, 1)); branch(beq, T3, ZERO, here() + 16)
 li32(T2, 0x05000000)
 emit(sw(T2, S1, 4))
 # background fill of the buffer drawn (fill ignores the offset)
 emit(sll(T1, S6, 16))
-cmd(0x02401810); gp0r(T1); gp0(xy(320, 240))
+cmd(0x02401810); gp0r(T1); gp0(xy(320, LINES))
 # the triangle: x = frame * 2 mod 256, from 20
 wrap(S2, S5, 128); emit(sll(S2, S2, 1))
 cmd(0x2000C0E0)                                        # flat opaque, light blue
@@ -205,7 +210,7 @@ if WINDOWS: draw_area(110, 70, 245, 175)
 cmd(0x6000FFFF)                                        # monochrome rect, yellow
 vertex(S4, S4, 100, 60)
 gp0((24 << 16) | 32)
-if WINDOWS: draw_area(0, 0, 319, 239)
+if WINDOWS: draw_area(0, 0, 319, LINES - 1)
 # the GTE triangle: TRX = frame mod 64, each vertex projected by RTPS
 # and sent from the register MFC2 filled (what PGXP follows)
 emit(andi(T0, S5, 127 if TEXELS else 63))

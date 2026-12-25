@@ -11776,6 +11776,7 @@ static void renderer_upscaler_keep(Renderer *self, const Vertex *vertices, unsig
       points[i].x = vertices[i].x;
       points[i].y = vertices[i].y;
       points[i].w = vertices[i].w;
+      points[i].color = vertices[i].color & 0xffffffu;
       if (vertices[i].color != vertices[0].color)
          flat = false;
    }
