@@ -93,6 +93,10 @@ python3 tools/rhi_coherence/gen_keep_exe.py "$T/beside.exe" beside
 # tools/rhi_coherence/texel_edge_lanes.sh)
 python3 tools/rhi_coherence/gen_edge_exe.py "$T/texedge.exe" pass
 python3 tools/rhi_coherence/gen_edge_exe.py "$T/soft.exe" soft
+# (single triangles: halves of sprites, mirrored or not, which are sampled as
+# 2D artwork, and ones of a mesh, which are not)
+python3 tools/glhost/gen_prim_exe.py "$T/half.exe" axis+tex+raw+one+flipped
+python3 tools/glhost/gen_prim_exe.py "$T/mesh.exe" tex+window+semi
 python3 tools/rhi_coherence/gen_edge_exe.py "$T/texread.exe" read
 
 BASE="${P}_pgxp_mode=disabled;${P}_color_format=24bit;${P}_internal_resolution=1x(native);${P}_filter=nearest"
@@ -252,6 +256,9 @@ plain|frame||
 semi|semi||
 semi2x|semi|VK_LAYER_KHRONOS_validation|${P}_internal_resolution=2x
 batches|batches||
+half|half||
+half4x|half||${P}_internal_resolution=4x
+mesh4x|mesh||${P}_internal_resolution=4x
 batches2x|batches|VK_LAYER_KHRONOS_validation|${P}_internal_resolution=2x
 bilinear|frame||${P}_filter=bilinear
 smoothing|frame||${P}_internal_resolution=2x;${P}_adaptive_smoothing=enabled

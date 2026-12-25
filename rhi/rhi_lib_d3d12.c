@@ -4144,6 +4144,22 @@ static void rhi_d3d12_device_close(Device *self)
    memset(&rhi_d3d12, 0, sizeof(rhi_d3d12));
 }
 
+/* (once every share is made the threads have nothing left but to end) */
+static bool device_warm_idle(Device *self)
+{
+   (void)self;
+#ifdef HAVE_THREADS
+   if (rhi_d3d12.d3d_cache_count || rhi_d3d12.d3d_warm_num_computes)
+   {
+      if (rhi_d3d12.d3d_warm_built &&
+            (unsigned)retro_atomic_load_acquire_int(&rhi_d3d12.d3d_warm_ended) != rhi_d3d12.d3d_warm_total)
+         return false;
+      rhi_d3d12_cache_build();
+   }
+#endif
+   return true;
+}
+
 /* ------------------------------------------------------------------ */
 /* The libretro glue                                                  */
 
@@ -4301,21 +4317,6 @@ static void device_next_frame_context(Device *self) { (void)self; rhi_d3d12_next
 static void device_warm_settle(Device *self) { (void)self; rhi_d3d12_cache_build(); }
 static void device_warm_follow(Device *self, unsigned constant) { (void)self; (void)constant; }
 static void device_warm_settle_drawn(Device *self) { (void)self; }
-/* (once every share is made the threads have nothing left but to end) */
-static bool device_warm_idle(Device *self)
-{
-   (void)self;
-#ifdef HAVE_THREADS
-   if (rhi_d3d12.d3d_cache_count || rhi_d3d12.d3d_warm_num_computes)
-   {
-      if (rhi_d3d12.d3d_warm_built &&
-            (unsigned)retro_atomic_load_acquire_int(&rhi_d3d12.d3d_warm_ended) != rhi_d3d12.d3d_warm_total)
-         return false;
-      rhi_d3d12_cache_build();
-   }
-#endif
-   return true;
-}
 static void context_deinit(Context *self) { (void)self; }
 
 /* The glue's entry points, under this backend's names. */
