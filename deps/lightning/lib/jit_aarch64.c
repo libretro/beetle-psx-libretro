@@ -2183,7 +2183,9 @@ _emit_code(jit_state_t *_jit)
 	patch_at(word, value);
     }
 
+#if !JIT_CODE_WRITE
     jit_flush(_jit->code.ptr, _jit->pc.uc);
+#endif
 
     return (_jit->code.ptr);
 }
@@ -2196,7 +2198,8 @@ _emit_code(jit_state_t *_jit)
 void
 jit_flush(void *fptr, void *tptr)
 {
-#if defined(__GNUC__)
+/* JIT_CODE_WRITE: the caller's, see jit_set_code_write() */
+#if defined(__GNUC__) && !JIT_CODE_WRITE
     jit_word_t		f, t, s;
 
     s = sysconf(_SC_PAGE_SIZE);

@@ -172,6 +172,11 @@ struct lightrec_ops {
 	void (*enable_ram)(struct lightrec_state *state, _Bool enable);
 	_Bool (*hw_direct)(u32 kaddr, _Bool is_write, u8 size);
 	void (*code_inv)(void *addr, u32 len);
+	/* The code buffer's address is where its code runs. Where that cannot
+	 * be written to, this is how much further on it is written, and
+	 * code_inv makes what was written there run: a worker calls it with
+	 * the code it compiled. Needs a lightning with JIT_CODE_WRITE. */
+	intptr_t code_write_offset;
 	/* When non-NULL, the recompiler and the interpreter call this for
 	 * each non-memory CPU op *before* it executes, so a host (e.g.
 	 * beetle-psx PGXP CPU mode) can keep its per-register precision

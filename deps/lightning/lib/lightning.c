@@ -2452,7 +2452,19 @@ _jit_set_code(jit_state_t *_jit, jit_pointer_t ptr, jit_word_t length)
     _jit->code.ptr = ptr;
     _jit->code.length = length;
     _jit->user_code = 1;
+#if JIT_CODE_WRITE
+    _jit->code.write = 0;
+#endif
 }
+
+#if JIT_CODE_WRITE
+void
+_jit_set_code_write(jit_state_t *_jit, jit_word_t offset)
+{
+    assert(_jit->user_code);
+    _jit->code.write = offset;
+}
+#endif
 
 jit_pointer_t
 _jit_get_data(jit_state_t *_jit, jit_word_t *data_size, jit_word_t *note_size)
@@ -2554,6 +2566,7 @@ _jit_emit(jit_state_t *_jit)
 	    }
 #if !HAVE_MMAP
 	    assert(_jit->user_code);
+	    return (NULL);
 #else
 	    if (_jit->user_code)
 		goto fail;

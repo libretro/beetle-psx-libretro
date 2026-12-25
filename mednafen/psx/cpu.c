@@ -37,6 +37,7 @@
 #include "../math_ops.h"
 #include "../mednafen.h"
 #include "../../osd_message.h"
+#include "../../switch_code.h"
 
 /* PGXP */
 #include "../pgxp/pgxp_cpu.h"
@@ -3317,6 +3318,19 @@ static int lightrec_plugin_init(PS_CPU *self)
 
    (void)self;
 
+#ifdef HAVE_SWITCH_CODE
+   /* There is no other memory its code could be in, and it is there from
+    * when it is first wanted (Cleanup() gives it back) */
+   if (!lightrec_codebuffer)
+      lightrec_codebuffer = (uint8_t *)switch_code_make(LIGHTREC_CODEBUFFER_SIZE);
+   if (!lightrec_codebuffer)
+   {
+      psx_dynarec = DYNAREC_DISABLED;
+      log_cb(RETRO_LOG_WARN, "No memory to run code from: using the Beetle interpreter.\n");
+      return -1;
+   }
+#endif
+
    if (lightrec_state)
    {
       lightrec_plugin_shutdown();
@@ -3396,6 +3410,11 @@ static int lightrec_plugin_init(PS_CPU *self)
 
    /* with a disc that has patches, the handlers that know free code */
    cop_ops->cop2_op = cpu_free_capable ? cop2_op_free : cop2_op;
+
+#ifdef HAVE_SWITCH_CODE
+   cop_ops->code_inv          = switch_code_publish;
+   cop_ops->code_write_offset = switch_code_write_offset();
+#endif
 
    /* patch memory's entry, the last, only while it is mapped: without it
     * lightrec is as it was */

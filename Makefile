@@ -127,6 +127,10 @@ ifneq (,$(findstring unix,$(platform)))
    # the -include of include/debug.h pulls those in ahead of rthreads.c's
    # own define, so set it on the command line as RetroArch does.
    FLAGS += -D_GNU_SOURCE
+   # The Switch's code memory, on 64-bit ARM Linux (tools/lightrec/switch.sh)
+   ifeq ($(SWITCH_HOST_TEST), 1)
+      FLAGS += -DSWITCH_HOST_TEST -I$(CORE_DIR)/tools/lightrec/switch/sdk
+   endif
    TARGET := $(TARGET_NAME)_libretro.so
    fpic   := -fPIC
    ifneq ($(findstring SunOS,$(shell uname -a)),)
@@ -337,9 +341,6 @@ else ifeq ($(platform), libnx)
              -mtune=cortex-a57 -mtp=soft -fPIE -ftls-model=local-exec \
              -ffunction-sections -fdata-sections
    EXTRA_INCLUDES := -isystem $(DEVKITPRO)/libnx/include
-   # Lightrec needs executable memory from libnx's jit calls, which nothing
-   # here asks for yet: the interpreter runs
-   HAVE_LIGHTREC = 0
    # The frontend has libretro-common's files
    STATIC_LINKING = 1
    FLAGS  += -DSTATIC_LINKING
@@ -355,8 +356,6 @@ else ifeq ($(platform), libounce)
    LDFLAGS += -Wl,-soname,$(TARGET_NRO)
    # (CPPFLAGS, from switch2vars.sh, has where libounce's headers are)
    FLAGS  += -DSWITCH=1 -D__SWITCH__=1 -D__SWITCH2__ -DHAVE_LIBNX $(CPPFLAGS)
-   # As on the Switch
-   HAVE_LIGHTREC = 0
 
 # Xbox 360
 else ifeq ($(platform), xenon)

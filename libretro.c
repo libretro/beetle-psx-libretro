@@ -64,7 +64,10 @@ retro_input_state_t dbg_input_state_cb = 0;
 #ifndef _GNU_SOURCE /* The Unix build defines it on the command line */
 #define _GNU_SOURCE /* For MFD_HUGETLB feature test macro define */
 #endif
+#include "switch_code.h"
+#ifndef HAVE_SWITCH_CODE
 #include <sys/mman.h>
+#endif
 
 #ifdef HAVE_ASHMEM
 #include <sys/ioctl.h>
@@ -3275,7 +3278,7 @@ static void SetDiscWrapper(const bool CD_TrayOpen) {
 #define SCRATCH_SIZE 0x400
 #define PIO_SIZE     65536
 
-#ifdef HAVE_LIGHTREC
+#if defined(HAVE_LIGHTREC) && !defined(HAVE_SWITCH_CODE)
 /* Address-space strategy: reserve, then carve.
  *
  * The direct-mapped PSX address space needs several host mappings at exact,
@@ -3746,7 +3749,7 @@ static void lightrec_free_mmap(uint32_t ram_size)
 	close(memfd);
 #endif
 }
-#endif /* HAVE_LIGHTREC */
+#endif /* HAVE_LIGHTREC && !HAVE_SWITCH_CODE */
 
 /* LED interface */
 static retro_set_led_state_t led_state_cb = NULL;
@@ -3810,8 +3813,13 @@ static void Cleanup(void)
    input_set_fio(NULL);
 
 #ifdef HAVE_LIGHTREC
+#ifdef HAVE_SWITCH_CODE
+   switch_code_free();
+   lightrec_codebuffer = NULL;
+#else
    if (psx_mmap)
       lightrec_free_mmap(MainRAM->size);
+#endif
    PSX_FreeExpansion1();
 #endif
 
@@ -4053,7 +4061,7 @@ static bool InitCommon(const bool EmulateMemcards, const bool WantPIOMem)
    else
       SetDiscWrapper(CD_TrayOpen);
 
-#ifdef HAVE_LIGHTREC
+#if defined(HAVE_LIGHTREC) && !defined(HAVE_SWITCH_CODE)
    /* try hugetlb then fallback if mmap fails */
    hugetlb = true;
    psx_mmap = lightrec_init_mmap(ram_size);

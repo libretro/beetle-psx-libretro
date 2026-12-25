@@ -27,8 +27,8 @@ copy of the library, by weak references (`rhi/rhi_deko3d_library.h`): in a
 frontend without deko3d it links all the same and runs the software
 renderer. `HAVE_DEKO3D=1` is on in both and off everywhere else; no other
 build changes. The hardware renderer is the only one next to Software
-(no OpenGL), Lightrec is off (its code memory needs libnx's jit calls),
-and the Renderer option says "Hardware (deko3d)". The frontend has to have
+(no OpenGL), Lightrec runs from libnx's jit memory (`switch_code.c`), and
+the Renderer option says "Hardware (deko3d)". The frontend has to have
 RetroArch's deko3d video driver with version 1 of `libretro_deko3d.h`.
 There is no temporal upscaler and no HDR output: that driver has neither.
 

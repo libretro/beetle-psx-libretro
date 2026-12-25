@@ -799,6 +799,10 @@ struct jit_state {
 	jit_word_t	 length;
         /* PROTECTED bytes starting at PTR are mprotect'd. */
         jit_word_t       protect;
+#if JIT_CODE_WRITE
+	/* From where code runs to where it is written */
+	jit_word_t	 write;
+#endif
     } code;
     struct {
 	jit_uint8_t	*ptr;

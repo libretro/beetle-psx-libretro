@@ -1420,6 +1420,12 @@ extern void _jit_realize(jit_state_t*);
 extern jit_pointer_t _jit_get_code(jit_state_t*, jit_word_t*);
 #define jit_set_code(u,v)	_jit_set_code(_jit,u,v)
 extern void _jit_set_code(jit_state_t*, jit_pointer_t, jit_word_t);
+#if JIT_CODE_WRITE
+/* After jit_set_code(): the buffer is written this much further on than where
+ * it is to run. Making that visible there is the caller's. */
+#define jit_set_code_write(u)	_jit_set_code_write(_jit,u)
+extern void _jit_set_code_write(jit_state_t*, jit_word_t);
+#endif
 #define jit_get_data(u,v)	_jit_get_data(_jit,u,v)
 extern jit_pointer_t _jit_get_data(jit_state_t*, jit_word_t*, jit_word_t*);
 #define jit_set_data(u,v,w)	_jit_set_data(_jit,u,v,w)

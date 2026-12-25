@@ -1397,6 +1397,14 @@ static void * get_next_block_func(struct lightrec_state *state, u32 pc)
 	return func;
 }
 
+/* The allocators keep their books in the code buffer, so they are given the
+ * addresses it is written at; everything else has those the code runs at. */
+static void * lightrec_code_write_ptr(const struct lightrec_state *state,
+				      void *ptr)
+{
+	return (void *)((uintptr_t)ptr + (uintptr_t)state->ops.code_write_offset);
+}
+
 /* Threaded: each worker owns a code arena and the emulation thread only
  * frees (routed to the owner), so no lock is needed; see recompiler.c.
  * Non-threaded: one TLSF over the whole code buffer. */
@@ -1412,10 +1420,17 @@ static bool lightrec_has_code_buffer(struct lightrec_state *state)
 static void * lightrec_alloc_code(struct lightrec_state *state,
 				  unsigned int arena, size_t size)
 {
-	if (ENABLE_THREADED_COMPILER)
-		return lightrec_rec_code_alloc(state->rec, arena, size);
+	void *ptr;
 
-	return tlsf_malloc(state->tlsf, size);
+	if (ENABLE_THREADED_COMPILER)
+		ptr = lightrec_rec_code_alloc(state->rec, arena, size);
+	else
+		ptr = tlsf_malloc(state->tlsf, size);
+
+	if (!ptr)
+		return NULL;
+
+	return (void *)((uintptr_t)ptr - (uintptr_t)state->ops.code_write_offset);
 }
 
 static void lightrec_realloc_code(struct lightrec_state *state,
@@ -1423,6 +1438,7 @@ static void lightrec_realloc_code(struct lightrec_state *state,
 {
 	/* NOTE: 'size' MUST be smaller than the size specified during
 	 * the allocation. */
+	ptr = lightrec_code_write_ptr(state, ptr);
 
 	if (ENABLE_THREADED_COMPILER)
 		lightrec_rec_code_realloc(state->rec, arena, ptr, size);
@@ -1432,6 +1448,8 @@ static void lightrec_realloc_code(struct lightrec_state *state,
 
 static void lightrec_free_code(struct lightrec_state *state, void *ptr)
 {
+	ptr = lightrec_code_write_ptr(state, ptr);
+
 	if (ENABLE_THREADED_COMPILER)
 		lightrec_rec_code_free(state->rec, ptr);
 	else
@@ -1444,6 +1462,9 @@ static void lightrec_free_code_own(struct lightrec_state *state,
 {
 	if (!lightrec_has_code_buffer(state))
 		return;
+
+	ptr = lightrec_code_write_ptr(state, ptr);
+
 	if (ENABLE_THREADED_COMPILER)
 		lightrec_rec_code_free_own(state->rec, arena, ptr);
 	else
@@ -1501,6 +1522,9 @@ static void * lightrec_emit_code(struct lightrec_state *state,
 		}
 
 		jit_set_code(code, code_size);
+#if JIT_CODE_WRITE
+		jit_set_code_write(state->ops.code_write_offset);
+#endif
 	}
 
 	alloc = code;
@@ -2773,6 +2797,7 @@ struct lightrec_state * lightrec_init(char *argv0,
 {
 	const struct lightrec_mem_map *codebuf_map = &maps[PSX_MAP_CODE_BUFFER];
 	const struct lightrec_mem_map *map;
+	struct lightrec_mem_map codebuf_write;
 	struct lightrec_state *state;
 	uintptr_t addr;
 	void *tlsf = NULL;
@@ -2793,8 +2818,12 @@ struct lightrec_state * lightrec_init(char *argv0,
 
 	if (ENABLE_CODE_BUFFER && nb > PSX_MAP_CODE_BUFFER
 	    && codebuf_map->address) {
+		codebuf_write = *codebuf_map;
+		codebuf_write.address = (void *)((uintptr_t)codebuf_map->address
+						 + (uintptr_t)ops->code_write_offset);
+
 		if (!ENABLE_THREADED_COMPILER) {
-			tlsf = tlsf_create_with_pool(codebuf_map->address,
+			tlsf = tlsf_create_with_pool(codebuf_write.address,
 						     codebuf_map->length);
 			if (!tlsf) {
 				pr_err("Unable to initialize code buffer\n");
@@ -2853,8 +2882,9 @@ struct lightrec_state * lightrec_init(char *argv0,
 
 	if (ENABLE_THREADED_COMPILER) {
 		state->rec = lightrec_recompiler_init(state,
-				(ENABLE_CODE_BUFFER && nb > PSX_MAP_CODE_BUFFER)
-				? codebuf_map : NULL);
+				(ENABLE_CODE_BUFFER && nb > PSX_MAP_CODE_BUFFER
+				 && codebuf_map->address)
+				? &codebuf_write : NULL);
 		if (!state->rec)
 			goto err_free_block_cache;
 

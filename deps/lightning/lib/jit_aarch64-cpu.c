@@ -213,7 +213,15 @@ typedef union {
 #  define s9_p(d)			((d) >= -256 && (d) <= 255)
 #  define u12_p(d)			((d) >= 0 && (d) <= 4095)
 #  define s26_p(d)			((d) >= -33554432 && (d) <= 33554431)
-#  define ii(i)				*_jit->pc.ui++ = i
+#  if JIT_CODE_WRITE
+#    define ii(i)							\
+    do {								\
+	*(jit_uint32_t *)(_jit->pc.w + _jit->code.write) = i;		\
+	_jit->pc.ui++;							\
+    } while (0)
+#  else
+#    define ii(i)			*_jit->pc.ui++ = i
+#  endif
 #  define ldr(r0,r1)			ldr_l(r0,r1)
 #  define ldi(r0,i0)			ldi_l(r0,i0)
 #  define ldxr(r0,r1,r2)		ldxr_l(r0,r1,r2)
@@ -3023,7 +3031,11 @@ _patch_at(jit_state_t *_jit, jit_word_t instr, jit_word_t label)
 	jit_int32_t	*i;
 	jit_word_t	 w;
     } u;
+#if JIT_CODE_WRITE
+    u.w = instr + _jit->code.write;
+#else
     u.w = instr;
+#endif
     i.w = u.i[0];
     fc  = i.w & 0xfc000000;
     ff  = i.w & 0xff000000;

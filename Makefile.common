@@ -389,7 +389,12 @@ ifeq ($(HAVE_LIGHTREC), 1)
                   $(DEPS_DIR)/lightrec/optimizer.c \
                   $(DEPS_DIR)/lightrec/reaper.c \
                   $(DEPS_DIR)/lightrec/regcache.c \
-                  $(DEPS_DIR)/lightrec/tlsf/tlsf.c
+                  $(DEPS_DIR)/lightrec/tlsf/tlsf.c \
+                  $(CORE_DIR)/switch_code.c
+
+   ifeq ($(SWITCH_HOST_TEST), 1)
+      SOURCES_C +=   $(CORE_DIR)/tools/lightrec/switch/system.c
+   endif
 
    ifeq ($(THREADED_RECOMPILER), 1)
       SOURCES_C +=   $(DEPS_DIR)/lightrec/recompiler.c
