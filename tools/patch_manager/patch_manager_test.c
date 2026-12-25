@@ -8306,6 +8306,43 @@ static unsigned ff7_swing(struct core *c, uint8_t *ram, const uint8_t *field,
  * time, and no picture shows, anywhere, what is in neither of the ticks it
  * is between. And a fade from one colour to another, begun as a script does,
  * goes on between the ticks */
+/* The light of the pictures while a way out is taken, asked for or walked
+ * into just before: from nine tenths of what it was to one tenth, the
+ * presents there are to each time it goes down. The game has it down every
+ * second field, four presents at 120; and it does not come up again. 0: it
+ * did, or the way was not taken */
+static unsigned ff7_way_out(struct core *c, unsigned presents)
+{
+   uint32_t from = 0, was = 0;
+   unsigned i, x, y, n = 0, steps = 0, up = 0;
+   for (i = 0; i < presents; i++)
+   {
+      uint32_t all = 0;
+      pic_run_on = 1;
+      pic_run_n  = 0;
+      ff7_run(c, 1);
+      pic_run_on = 0;
+      for (y = 0; y < PIC_RUN_H; y++)
+         for (x = 0; x < PIC_RUN_W; x++)
+            all += pic_run[0][0][y][x] / 256;
+      if (all > from)
+         from = all;
+      if (all * 10 < from * 9 && all * 10 > from)
+      {
+         n++;
+         steps += all < was;
+         up    += all > was + was / 50;
+      }
+      was = all;
+      if (all * 20 < from)
+         break;
+   }
+   if (getenv("PM_VERBOSE"))
+      printf("  the way out: %u presents, %u steps down, %u up\n", n, steps,
+            up);
+   return up || steps < 4 ? 0 : (n * 10 + steps / 2) / steps;
+}
+
 struct ff7_scene_at
 {
    uint32_t map, x, y, triangle;
@@ -8577,6 +8614,15 @@ static int ff7_scenes_mode(const char *core_path, const char *cue,
                " in neither tick, by %u at most\n", (unsigned)s->map, n,
                PIC_RUN, out, most);
       check(n >= s->moving && !out, s->what);
+      if (!g && c.unserialize(at, size))
+      {
+         /* out of it again, into the next one of the list */
+         ff7_run(&c, 60);
+         wr32(ram, q, (scenes[1].map << 16) | 0x0100u);
+         wr32(ram, q + 4u, (scenes[1].y << 16) | scenes[1].x);
+         k = ff7_way_out(&c, 400);
+         check(k && k <= 25, "the way out of a scene goes dark every field");
+      }
    }
    host_pad = 0;
    free(field);
@@ -8892,6 +8938,14 @@ static int ff7_world_mode(const char *core_path, const char *cue,
          printf("  way %u: %u pictures in 25 ticks\n",
                (unsigned)ways[g].map, n);
       check(n >= 20 && n <= 26, ways[g].what);
+   }
+   /* into a place, a few steps up from where its way out leads to */
+   if (field && ff7_world_enter(&c, ram, field, size, 2))
+   {
+      host_pad = 1u << FF7_UP;
+      i        = ff7_way_out(&c, 1200);
+      host_pad = 0;
+      check(i && i <= 25, "and so does the way off the world map");
    }
    /* the one there put on, a step a tick, over the edge: the presents with
     * no picture of their own */

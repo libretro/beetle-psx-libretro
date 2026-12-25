@@ -254,6 +254,7 @@ holds a patch in patch memory to that. The core's side is in 9.1.
 | 0x80800000..0x8080003F | field | state `ff` (16 words; ff[0] = presents in two fields) |
 | 0x80800040..0x80807FFF | field | code (limit 0x80808000, asserted by the linker script) |
 | 0x8080F000.. | field | fb_regs: the registers the game's logic left, kept while the builder runs |
+| 0x8080F200..0x8080FFFF | the way out | ff_fade_regs, ff_fade_req, the stack (top 0x8080FFF0) (5.6) |
 | 0x80810000.. | field | fb: the builder's state (struct ff_build: two ticks' sets, bone pools, the rain, the probe) |
 | 0x80828000..0x8082FFFF | field | stack 1 (top 0x80830000) |
 | 0x80830000..0x80837FFF | field | stack 2 (top 0x80838000) |
@@ -486,6 +487,7 @@ Hz). The game sees 59.826 vertical blanks a second whatever the setting.
 | wm_fps.S, wm_build.c, wm.ld, wm_code.h | the world map's (code 0x80840000, limit 0x8084C000; state 0x80850000) |
 | wm_gfx.S, wm_gfx.c, wm_gfx.ld, wm_gfx_code.h | the world map's Graphics Enhancements (code 0x80900000, 7.3); the drawing is the core's, patch_manager/patch_manager_terrain.c |
 | ff_between.h | what every builder of pictures between shares: the present a flip is seen from, the presents after it, the words taken whole (tools/patch_manager/ff_between_test.c) |
+| ff_fade.c | the way out of a scene and off the world map between its fields (5.6), linked with the field's |
 | ff_windows.h | the message windows between the ticks, for the field's builder and the world map's (5.3) |
 | build.sh | builds the field and the battle: ff_fps.S + ff_build.c to ff_fps_code.h (gen.py), bt_fps.S + bt_build.c to bt_fps_code.h (gen_bt.py) |
 | build_mg.sh | the minigames: needs build.sh run first (it reads FF_FPS_STATE from ff_fps_code.h); gen_mg.py |
@@ -1442,6 +1444,30 @@ what the display shows wherever no picture is scheduled.
   pictures and not the early ones: the same with neither. A hardware
   renderer shows a present's picture at its end, the display then on the
   buffer the game finished: by the code it does not have this (not run).
+
+### 5.6 The way out (ff_fade.c)
+
+Out of a scene, and off the world map into a place, the loop is left and the
+next module loads while the vertical blank's callback (0x8001146c, mode 1)
+does the fade: the byte 0x80071a58 is which one (3: 34 levels by 0x10; else 18
+by 0x20), the level the second halfword of the fade (0x8009ac42). Every field
+it turns to the other frame, shows it, and darkens the one it does not show
+once more (0x80013800 makes the packet). So the light went down every second
+field, and the two frames, a tick apart, came in turn.
+
+Its call of 0x80013800, at 0x800114bc in the program that stays (a group of
+its own), goes to `ff_fade` first. There the pictures of the next field are
+made, all from one frame, the one darkened at the even levels: into a slot
+each, darkened by what it is short of the present's light, which goes down by
+8 (16 for the shorter fade) a field, evenly over the field's presents. With the
+library's queue not empty or the GPU at work for the loading there are none for
+that field, and the display is the game's. The callback itself, the levels and
+the time they take are as they were: the RAM differs in the word of the call
+alone. On the three other releases the same code, the same place of the call
+(ff_addr.h, FA_FADE_ON, FA_FADE_STEP).
+
+The lanes ff7scenes and ff7world take a way out each at 120 and count the
+presents to a step of the light: two, where the game has four.
 
 ## 6. Battle group
 
@@ -3046,7 +3072,7 @@ Interpolated.
 | Item | Status |
 |------|--------|
 | Movie-backed field scenes stay at the game's pictures | by design |
-| A scene's last fade is in steps of two fields | open |
+| The way out (5.6) has steps of a field with the software renderer: the console's colours have none between | limit |
 | Field, world map, G-bike and submarine pictures two fields late, the coaster's one (the game's own pipeline) | gone: early pictures (5.5), the chocobo race, the snowboard and Fort Condor (a field there) and the battle (three fields or four of its five) too |
 | Field background flip-book animation stays at the game's rate | decision |
 | Whole-pixel limit of 2D tiles (scroll stepped mid-tick, clouds) | limit |

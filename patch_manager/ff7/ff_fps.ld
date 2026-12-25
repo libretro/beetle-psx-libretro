@@ -12,6 +12,10 @@ SECTIONS
     * work runs on; past them the test bench's pictures (0x80840000) */
    /* the registers the game's logic left, while the builder runs */
    fb_regs = 0x8080F000;
+   /* the way out of a scene (ff_fade.c) */
+   ff_fade_regs = 0x8080F200;
+   ff_fade_req = 0x8080F210;
+   ff_fade_stack = 0x8080FFF0;
    fb = 0x80810000;
    fb_stack = 0x80830000;
    fb_stack2 = 0x80838000;

@@ -713,6 +713,7 @@ static const patch_manager_patch_t scus94300_patches[] = {
 #define FF_RL_14D8   JAL(FF_FPS_CODE + 0x40)
 #define FF_RL_PASS   JAL(FF_FPS_CODE + 0x48)
 #define FF_RL_496C   JAL(FF_FPS_CODE + 0x50)
+#define FF_FADE_OUT  JAL(FF_FPS_CODE + 0x58)
 
 /* The field's pictures between ticks: the logic's last call, ModelsDraw's
  * two ModelDraw calls, the scene's three LoadImage calls. The field draws
@@ -969,8 +970,26 @@ static const patch_manager_write_t scus94163_pal_snowboard_writes[] = {
    {0x800A1718u, MG_SB_VSYNC, 0x0C00F36Au}
 };
 
+/* The way out of a scene and off the world map: the vertical blank
+ * callback's step of the fade, in the program that stays (ff7/ff_fade.c),
+ * of each release */
+static const patch_manager_write_t scus94163_fade_writes[] = {
+   {0x800114BCu, FF_FADE_OUT, 0x0C004E00u}
+};
+static const patch_manager_write_t scus94163_pal_fade_writes[] = {
+   {0x800114BCu, FF_FADE_OUT, 0x0C004E07u}
+};
+static const patch_manager_write_t slps01057_fade_writes[] = {
+   {0x800114BCu, FF_FADE_OUT, 0x0C004DF7u}
+};
+static const patch_manager_write_t slps00700_fade_writes[] = {
+   {0x800114BCu, FF_FADE_OUT, 0x0C004DD4u}
+};
+
 static const patch_manager_group_t scus94163_fps_groups[] = {
    {scus94163_build_writes, COUNT(scus94163_build_writes), {0u, 0u},
+      NULL, 0, 0},
+   {scus94163_fade_writes, COUNT(scus94163_fade_writes), {0u, 0u},
       NULL, 0, 0},
    {scus94163_battle_writes, COUNT(scus94163_battle_writes), {0u, 0u},
       bt_fps_code, BT_FPS_CODE, COUNT(bt_fps_code)},
@@ -1073,6 +1092,8 @@ static const patch_manager_group_t scus94163_pal_fps_groups[] = {
    {scus94163_pal_submarine_writes, COUNT(scus94163_pal_submarine_writes),
       {0u, 0u}, mg_code_pal, MG_CODE, COUNT(mg_code_pal)},
    {scus94163_pal_build_writes, COUNT(scus94163_pal_build_writes), {0u, 0u},
+      NULL, 0, 0},
+   {scus94163_pal_fade_writes, COUNT(scus94163_pal_fade_writes), {0u, 0u},
       NULL, 0, 0},
    {scus94163_pal_battle_writes, COUNT(scus94163_pal_battle_writes),
       {0u, 0u}, bt_fps_pal_code, BT_FPS_CODE, COUNT(bt_fps_pal_code)},
@@ -1200,6 +1221,8 @@ static const patch_manager_group_t slps00700_fps_groups[] = {
       mg_code_jp, MG_CODE, COUNT(mg_code_jp)},
    {slps00700_build_writes, COUNT(slps00700_build_writes), {0u, 0u},
       NULL, 0, 0},
+   {slps00700_fade_writes, COUNT(slps00700_fade_writes), {0u, 0u},
+      NULL, 0, 0},
    {slps00700_battle_writes, COUNT(slps00700_battle_writes),
       {0u, 0u}, bt_fps_jp_code, BT_FPS_CODE, COUNT(bt_fps_jp_code)},
    {slps00700_world_writes, COUNT(slps00700_world_writes), {0u, 0u},
@@ -1310,6 +1333,8 @@ static const patch_manager_group_t slps01057_fps_groups[] = {
    {slps01057_submarine_writes, COUNT(slps01057_submarine_writes), {0u, 0u},
       mg_code_int, MG_CODE, COUNT(mg_code_int)},
    {slps01057_build_writes, COUNT(slps01057_build_writes), {0u, 0u},
+      NULL, 0, 0},
+   {slps01057_fade_writes, COUNT(slps01057_fade_writes), {0u, 0u},
       NULL, 0, 0},
    {slps01057_battle_writes, COUNT(slps01057_battle_writes),
       {0u, 0u}, bt_fps_int_code, BT_FPS_CODE, COUNT(bt_fps_int_code)},

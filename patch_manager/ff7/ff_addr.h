@@ -37,6 +37,8 @@
 #define FA_MESSAGE_ROOM  0x80077dc8
 #define FA_MESSAGE_BYTES 0x3000
 #define FA_SCRIPTS       0x8009bd30
+#define FA_FADE_ON       0x800718c0
+#define FA_FADE_STEP     0x800137dc
 #define FA_CBMODE        0x8009542c
 #define FA_MOVIE_BG      0x80062e74
 #define FA_ACTORS        0x8009a26c
@@ -181,6 +183,8 @@
 #define FA_MESSAGE_ROOM  0x80076efc
 #define FA_MESSAGE_BYTES 0x3000
 #define FA_SCRIPTS       0x8009ae78
+#define FA_FADE_ON       0x80070a10
+#define FA_FADE_STEP     0x80013750
 #define FA_CBMODE        0x8009456c
 #define FA_MOVIE_BG      0x800987f8
 #define FA_ACTORS        0x800993b4
@@ -344,6 +348,10 @@
 #define FA_MESSAGE_ROOM FF_PICK(0x80077f64, 0x80077e44)
 #define FA_MESSAGE_BYTES 0x3400
 #define FA_SCRIPTS      FF_PICK(0x8009c6e0, 0x8009c5ac)
+/* the way out of a scene: which fade it is, 0 for none, and the vertical
+ * blank callback's step of it */
+#define FA_FADE_ON      FF_PICK(0x80071a58, 0x8007193c)
+#define FA_FADE_STEP    FF_PICK(0x80013800, 0x8001381c)
 #define FA_CBMODE       FF_PICK(0x80095dd4, 0x80095ca8)
 #define FA_MOVIE_BG     FF_PICK(0x8009a060, 0x80062ef0)
 #define FA_ACTORS       FF_PICK(0x8009ac1c, 0x8009aae8)

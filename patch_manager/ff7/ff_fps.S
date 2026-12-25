@@ -72,8 +72,34 @@ ff_entry_rl_pass:
 ff_entry_rl_496c:
 	j	ff_rl_496c
 	nop
+/* the way out of a scene (ff_fade.c): in place of the vertical blank
+ * callback's jal to its step */
+	.globl ff_entry_fade
+ff_entry_fade:
+	j	ff_fade_out
+	nop
 
 	.text
+/* free work on a stack of its own: the RAM is as without it. Then the
+ * callback's own step, as it is called */
+ff_fade_out:
+	lui	$t0, %hi(ff_fade_regs)
+	sw	$sp, %lo(ff_fade_regs)($t0)
+	sw	$ra, %lo(ff_fade_regs + 4)($t0)
+	lui	$t2, 0x1f80
+	ori	$t1, $zero, 1
+	sw	$t1, 0x2068($t2)	/* PATCH_MANAGER_FREE_PORT: open */
+	lui	$sp, %hi(ff_fade_stack)
+	jal	ff_fade
+	addiu	$sp, $sp, %lo(ff_fade_stack)
+	lui	$t2, 0x1f80
+	sw	$zero, 0x2068($t2)
+	lui	$t0, %hi(ff_fade_regs)
+	lw	$sp, %lo(ff_fade_regs)($t0)
+	lw	$ra, %lo(ff_fade_regs + 4)($t0)
+	j	FA_FADE_STEP
+	nop
+
 	.text
 /* the builder's first words (ff_build.c, struct ff_build) */
 #define FB_MODE   0
