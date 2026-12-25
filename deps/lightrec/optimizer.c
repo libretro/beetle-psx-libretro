@@ -2342,8 +2342,12 @@ static int lightrec_remove_div_by_zero_check_sequence(struct lightrec_state *sta
 
 		if (op->i.op == OP_SPECIAL &&
 		    (op->r.op == OP_SPECIAL_DIVU || op->r.op == OP_SPECIAL_DIV) &&
-		    remove_div_sequence(block, i + 1))
+		    remove_div_sequence(block, i + 1) &&
+		    lightrec_always_skip_div_check()) {
+			/* The divisor can still be zero, which the host may
+			 * fault on: the code emitted tests for it. */
 			op->flags |= LIGHTREC_NO_DIV_CHECK;
+		}
 	}
 
 	return 0;
