@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """PS-X EXE for prim_lanes.sh: 200 random primitives over a background, of
 the kinds asked for, joined by +:
-  line, quad (else triangles); axis (quads square to the screen); gouraud;
+  line, quad (else triangles); axis (quads square to the screen, or half of one); gouraud;
   tex (4, 8 and 15 bits a texel), with raw, grey (neutral modulation), one
   (a texel a pixel), flipped, window; semi (a random blend each); mask (set
   and test the mask bit); dither.
@@ -98,7 +98,7 @@ for i in range(200):
     g = 1 if 'gouraud' in opts else 0
     raw = 1 if 'raw' in opts else 0
     n = 4 if quad else 3
-    if quad and 'axis' in opts:
+    if 'axis' in opts:
         x0, y0 = pt(cx, cy, r); x1, y1 = min(255, x0 + R(1, 60)), min(255, y0 + R(1, 60))
         P = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)]
         u0, v0 = R(190), R(190)
@@ -107,6 +107,7 @@ for i in range(200):
         if 'flipped' in opts and R(2): u0, u1 = u1, u0
         if 'flipped' in opts and R(2): v0, v1 = v1, v0
         T = [(u0, v0), (u1, v0), (u0, v1), (u1, v1)]
+        if not quad: k = R(4); del P[k], T[k]
     else:
         P = [pt(cx, cy, r) for _ in range(n)]
         T = [(R(256), R(256)) for _ in range(n)]

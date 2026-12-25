@@ -2258,9 +2258,9 @@ static NO_INLINE void Command_DrawPolygon_NV##NV_LIT##_G##GOURAUD_LIT##_T##TEXTU
                ((uint32_t)verts[1].r) | ((uint32_t)verts[1].g << 8) | ((uint32_t)verts[1].b << 16), \
                ((uint32_t)verts[2].r) | ((uint32_t)verts[2].g << 8) | ((uint32_t)verts[2].b << 16), \
                gpu_precise_tri_rgb(verts), \
-               verts[0].u, verts[0].v, \
-               verts[1].u, verts[1].v, \
-               verts[2].u, verts[2].v, \
+               verts[0].u + gpu->off_u, verts[0].v + gpu->off_v, \
+               verts[1].u + gpu->off_u, verts[1].v + gpu->off_v, \
+               verts[2].u + gpu->off_u, verts[2].v + gpu->off_v, \
                gpu->min_u, gpu->min_v, \
                gpu->max_u, gpu->max_v, \
                gpu->TexPageX, gpu->TexPageY, \
@@ -2271,7 +2271,8 @@ static NO_INLINE void Command_DrawPolygon_NV##NV_LIT##_G##GOURAUD_LIT##_T##TEXTU
                (poly_bm), \
                (poly_me), \
                gpu->MaskSetOR != 0, \
-               gpu->may_be_2d); \
+               gpu->may_be_2d, \
+               (uint32_t)gpu->off_u | ((uint32_t)gpu->off_v << 16)); \
             if (gpu->killQuadPart == 2) \
             { \
                gpu->killQuadPart = 0; \

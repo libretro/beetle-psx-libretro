@@ -51,6 +51,8 @@ void Calc_UVOffsets_Adjust_Verts(PS_GPU *gpu, tri_vertex *vertices, unsigned cou
 	uint16_t off_v = 0;
 	bool may_be_2d = false;
 	enum rhi_renderer_type renderer = rhi_intf_is_type();
+	const bool hardware_triangle = count == 3 &&
+		(renderer == RHI_OPENGL || renderer == RHI_VULKAN);
 	bool hardware_command = count == 4 && gpu->InCmd == INCMD_QUAD &&
 		(renderer == RHI_OPENGL || renderer == RHI_VULKAN);
 	bool hardware_quad = false;
@@ -128,12 +130,17 @@ void Calc_UVOffsets_Adjust_Verts(PS_GPU *gpu, tri_vertex *vertices, unsigned cou
 			if (hardware_quad)
 				may_be_2d = IsAxisAlignedQuad(&gpu->InQuad_F3Vertices[0], vertices, is3D) &&
 					((zero_dudy && zero_dvdx) || (zero_dudx && zero_dvdy));
+			/* A mesh's triangle has a derivative of zero by chance, too. */
+			else if (hardware_triangle)
+				may_be_2d = IsAxisAlignedTriangle(vertices) &&
+					((zero_dudy && zero_dvdx) || (zero_dudx && zero_dvdy));
 			else
 				may_be_2d = may_be_2d || zero_dudy || zero_dudx || zero_dvdy || zero_dvdx;
 
-			/* Correct flipped sprite-like UVs. Complete hardware quads must pass
-			 * the geometry check; other primitives retain the legacy flip policy. */
-			if ((!hardware_quad || may_be_2d) &&
+			/* Correct flipped sprite-like UVs. Complete hardware quads and
+			 * triangles must pass the geometry check; other primitives retain
+			 * the legacy flip policy. */
+			if (((!hardware_quad && !hardware_triangle) || may_be_2d) &&
 				(renderer != RHI_VULKAN || psx_gpu_vulkan_scale > 1))
 			{
 				if (neg_dudx && zero_dudy)

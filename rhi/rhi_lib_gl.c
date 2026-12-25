@@ -8344,7 +8344,8 @@ static void push_primitive(
       GLenum mode,
       gl_semi_transparency_mode stm,
       bool mask_test,
-      bool set_mask)
+      bool set_mask,
+      uint32_t uv_offset)
 {
    struct gl_primitive_batch pass;
    bool is_semi_transparent;
@@ -8368,8 +8369,9 @@ static void push_primitive(
       HdTextureHandle hd = gl_tt_query_hd(renderer, v);
       if (colors && count == 3)
       {
-         gl_build_native_triangle_interpolants(renderer, v, colors, hd, 0);
-         gl_vram_sync_primitive(renderer, v, count, 0);
+         gl_build_native_triangle_interpolants(renderer, v, colors, hd,
+               uv_offset);
+         gl_vram_sync_primitive(renderer, v, count, uv_offset);
       }
       vertex_preprocessing(renderer, v, count, mode, stm, mask_test, set_mask, hd,
             &pass);
@@ -10010,7 +10012,8 @@ void rhi_gl_push_triangle(
       bool dither,
       int blend_mode,
       bool mask_test, bool set_mask,
-      bool may_be_2d)
+      bool may_be_2d,
+      uint32_t uv_offset)
 {
    gl_renderer *renderer;
    gl_semi_transparency_mode semi_transparency_mode    = SEMI_TRANSPARENCY_MODE_ADD;
@@ -10111,7 +10114,7 @@ void rhi_gl_push_triangle(
             for (i = 0; i < 3; i++)
                v[i].native_flags |= 16;
          push_primitive(renderer, v, 3, colors, GL_TRIANGLES,
-               semi_transparency_mode, mask_test, set_mask);
+               semi_transparency_mode, mask_test, set_mask, uv_offset);
       }
    }
 }
@@ -10505,7 +10508,7 @@ void rhi_gl_push_line(
             triangles[4] = quad[2];
             triangles[5] = quad[1];
             push_primitive(renderer, triangles, 6, NULL,
-                  GL_TRIANGLES, semi_transparency_mode, mask_test, set_mask);
+                  GL_TRIANGLES, semi_transparency_mode, mask_test, set_mask, 0);
             return;
          }
       }
@@ -10526,14 +10529,14 @@ void rhi_gl_push_line(
          triangles[4] = quad[2];
          triangles[5] = quad[1];
          push_primitive(renderer, triangles, 6, NULL,
-               GL_TRIANGLES, semi_transparency_mode, mask_test, set_mask);
+               GL_TRIANGLES, semi_transparency_mode, mask_test, set_mask, 0);
       }
       else
       {
          uint32_t colors[2] = {c0, c1};
          gl_vram_sync_primitive(renderer, v, 2, 0);
          push_primitive(renderer, v, 2, colors,
-               GL_LINES, semi_transparency_mode, mask_test, set_mask);
+               GL_LINES, semi_transparency_mode, mask_test, set_mask, 0);
       }
    }
 }

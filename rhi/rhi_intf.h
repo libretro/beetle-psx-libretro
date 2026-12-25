@@ -122,9 +122,10 @@ void rhi_intf_push_triangle(float p0x, float p0y, float p0w,
                             bool mask_test,
                             bool set_mask,
                             /* Sprite-like geometry: no enhanced UV offset. */
-                            bool may_be_2d);
+                            bool may_be_2d,
+                            uint32_t uv_offset);
 
-/* Quad UVs include the decoder's floating-interpolation bias. Pass that
+/* Triangle and quad UVs include the decoder's floating-interpolation bias. Pass that
  * bias separately, packed as u | v << 16, so native interpolation can
  * recover the command UVs. */
 void rhi_intf_push_quad(float p0x, float p0y, float p0w,

@@ -999,7 +999,8 @@ void rhi_intf_push_triangle(
       int blend_mode,
       bool mask_test,
       bool set_mask,
-      bool may_be_2d)
+      bool may_be_2d,
+      uint32_t uv_offset)
 {
    if (slot_part_x != 0.0f || slot_part_y != 0.0f)
    {
@@ -1037,7 +1038,8 @@ void rhi_intf_push_triangle(
                texture_blend_mode,
                depth_shift,
                dither,
-               blend_mode, mask_test, set_mask, may_be_2d);
+               blend_mode, mask_test, set_mask, may_be_2d,
+               uv_offset);
 #endif
          break;
       case RHI_VULKAN:
@@ -1049,7 +1051,7 @@ void rhi_intf_push_triangle(
                texture_blend_mode,
                depth_shift,
                dither,
-               blend_mode, mask_test, set_mask);
+               blend_mode, mask_test, set_mask, may_be_2d);
 #endif
          break;
    }
@@ -1098,26 +1100,24 @@ void rhi_intf_push_quad(
       const float s3 = dx * (p3y - p1y) - dy * (p3x - p1x);
       if ((s0 > 0.0f && s3 > 0.0f) || (s0 < 0.0f && s3 < 0.0f))
       {
-         const uint16_t off_u = (uint16_t)uv_offset;
-         const uint16_t off_v = (uint16_t)(uv_offset >> 16);
          rhi_intf_push_triangle(p0x, p0y, p0w, p1x, p1y, p1w, p2x, p2y, p2w,
                c0, c1, c2, precise_rgb,
-               (uint16_t)(t0x - off_u), (uint16_t)(t0y - off_v),
-               (uint16_t)(t1x - off_u), (uint16_t)(t1y - off_v),
-               (uint16_t)(t2x - off_u), (uint16_t)(t2y - off_v),
+               t0x, t0y,
+               t1x, t1y,
+               t2x, t2y,
                min_u, min_v, max_u, max_v,
                texpage_x, texpage_y, clut_x, clut_y,
                texture_blend_mode, depth_shift, quad_dither,
-               blend_mode, mask_test, set_mask, may_be_2d);
+               blend_mode, mask_test, set_mask, may_be_2d, uv_offset);
          rhi_intf_push_triangle(p1x, p1y, p1w, p2x, p2y, p2w, p3x, p3y, p3w,
                c1, c2, c3, precise_rgb ? precise_rgb + 3 : NULL,
-               (uint16_t)(t1x - off_u), (uint16_t)(t1y - off_v),
-               (uint16_t)(t2x - off_u), (uint16_t)(t2y - off_v),
-               (uint16_t)(t3x - off_u), (uint16_t)(t3y - off_v),
+               t1x, t1y,
+               t2x, t2y,
+               t3x, t3y,
                min_u, min_v, max_u, max_v,
                texpage_x, texpage_y, clut_x, clut_y,
                texture_blend_mode, depth_shift, quad_dither,
-               blend_mode, mask_test, set_mask, may_be_2d);
+               blend_mode, mask_test, set_mask, may_be_2d, uv_offset);
          return;
       }
    }

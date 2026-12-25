@@ -28109,7 +28109,8 @@ void rhi_vulkan_push_triangle(
       uint8_t depth_shift,
       bool dither,
       int blend_mode,
-      bool mask_test, bool set_mask)
+      bool mask_test, bool set_mask,
+      bool may_be_2d)
 {
    if (!renderer)
       return;
@@ -28125,7 +28126,8 @@ void rhi_vulkan_push_triangle(
 
    renderer_apply_blend_mode(renderer, blend_mode);
 
-   renderer_set_primitive_type(renderer, PrimitiveType_Polygon);
+   renderer_set_primitive_type(renderer, may_be_2d ?
+         PrimitiveType_May_Be_2D_Polygon : PrimitiveType_Polygon);
 
    {
       Vertex vertices[3] = {

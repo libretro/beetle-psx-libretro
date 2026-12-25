@@ -62,7 +62,8 @@ void rhi_gl_push_triangle(float p0x, float p0y, float p0w,
                           bool dither,
                           int blend_mode, //enum blending_modes
                           bool mask_test, bool set_mask,
-                          bool may_be_2d);
+                          bool may_be_2d,
+                          uint32_t uv_offset);
 
 void rhi_gl_push_quad(float p0x, float p0y, float p0w,
                       float p1x, float p1y, float p1w,
