@@ -57,6 +57,8 @@ static const char *output_fragment = GLSL_FRAGMENT(
    // 1: write scene-linear light (1.0 = paper white) to the post
    // effects' half-float scene instead of encoding; they encode after.
    uniform int hdr_linear_out;
+   // MDEC YUV Chroma Filter: 1 smooths the colour of a 24bpp picture.
+   uniform int mdec_yuv;
 
    vec3 pq_encode(vec3 nits) {
       float pq_m1 = 2610.0 / 16384.0;
@@ -95,6 +97,17 @@ static const char *output_fragment = GLSL_FRAGMENT(
                     c / 12.92,
                     vec3(lessThanEqual(c, vec3(0.04045))));
       return pow(c, vec3(2.4));
+   }
+
+   vec3 linear_to_sdr(vec3 c) {
+      c = max(c, vec3(0.0));
+      if (hdr_sdr_eotf == 1)
+         return pow(c, vec3(1.0 / 2.2));
+      if (hdr_sdr_eotf == 2)
+         return mix(1.055 * pow(c, vec3(1.0 / 2.4)) - vec3(0.055),
+                    c * 12.92,
+                    vec3(lessThanEqual(c, vec3(0.0031308))));
+      return pow(c, vec3(1.0 / 2.4));
    }
 
    vec3 src_primaries_to_709(vec3 c) {
@@ -222,6 +235,56 @@ static const char *output_fragment = GLSL_FRAGMENT(
       return rgb + t * (1.0 / 255.0);
    }
 
+   // The chroma of a filtered movie is finer than 8 bits already: only its
+   // luma is dithered, by the same on every channel.
+   vec3 hdr_deband_luma(vec3 rgb, vec2 fragcoord) {
+      return rgb + vec3(hdr_tri(hdr_ign(fragcoord,
+            vec2(0.06711056, 0.00583715)))) * (1.0 / 255.0);
+   }
+
+   // 24bpp pixel (x, y) of the display, in native pixels: three bytes a
+   // pixel, laid over VRAM's 16-bit words. A picture may run over the
+   // edges of VRAM: it goes on at the other side, as the console's does.
+   vec3 sample_bpp24(ivec2 at) {
+      int  s  = int(internal_upscaling);
+      int  x  = int(offset.x) + ((at.x * 3) >> 1);
+      int  y  = ((int(offset.y) + at.y) & 511) * s;
+      uint c0 = rebuild_color(texelFetch(fb, ivec2((x & 1023) * s, y), 0));
+      uint c1 = rebuild_color(texelFetch(fb, ivec2(((x + 1) & 1023) * s, y), 0));
+      // An odd pixel starts in the middle of a word
+      uint c  = ((c1 << 16U) | c0) >> (8U * uint(at.x & 1));
+      return vec3(float(c & 0xffU), float((c >> 8U) & 0xffU),
+            float((c >> 16U) & 0xffU)) / 255.0;
+   }
+
+   vec3 sample_bpp24_quad(ivec2 at) {
+      return 0.25 * (sample_bpp24(at) + sample_bpp24(at + ivec2(1, 0))
+            + sample_bpp24(at + ivec2(0, 1)) + sample_bpp24(at + ivec2(1, 1)));
+   }
+
+   // The MDEC decodes a movie's chroma at half its size and repeats it:
+   // here it is interpolated instead, with the luma left as it is. As
+   // sample_bpp24_yuv in shaders_vulkan/quad.frag.
+   vec3 sample_bpp24_yuv(ivec2 at) {
+      mat3 rgb_to_yuv = mat3(0.299, -0.14713, 0.615, 0.587, -0.28886, -0.51499,
+            0.114, 0.436, -0.10001);
+      mat3 yuv_to_rgb = mat3(1.0, 1.0, 1.0, 0.0, -0.39465, 2.03211,
+            1.13983, -0.58060, 0.0);
+      ivec2 base   = at - ivec2(1);
+      ivec2 low    = base & ivec2(~1);
+      ivec2 high   = low + ivec2(2);
+      vec2  weight = vec2(base & ivec2(1)) * 0.5 + vec2(0.25);
+      low          = max(low, ivec2(0));
+      high         = max(high, ivec2(0));
+      vec3 top     = mix(sample_bpp24_quad(low),
+            sample_bpp24_quad(ivec2(high.x, low.y)), weight.x);
+      vec3 bottom  = mix(sample_bpp24_quad(ivec2(low.x, high.y)),
+            sample_bpp24_quad(high), weight.x);
+      vec3 yuv     = rgb_to_yuv * mix(top, bottom, weight.y);
+      yuv.x        = (rgb_to_yuv * sample_bpp24(at)).x;
+      return yuv_to_rgb * yuv;
+   }
+
    void main() {
       vec3 color;
 
@@ -234,47 +297,9 @@ static const char *output_fragment = GLSL_FRAGMENT(
       } else {
          // In this mode we have to interpret the framebuffer as containing
          // 24bit RGB values instead of the usual 16bits 1555.
-         ivec2 fb_size = textureSize(fb, 0);
+         ivec2 at = ivec2(frag_fb_coord * vec2(1024.0, 512.0));
 
-         uint x_24 = uint(frag_fb_coord.x * float(fb_size.x));
-         uint y = uint(frag_fb_coord.y * float(fb_size.y));
-
-         uint x_native = x_24 / internal_upscaling;
-
-         x_24 = x_native * internal_upscaling;
-
-         // The 24bit color is stored over two 16bit pixels, convert the
-         // coordinates
-         uint x0_16 = (x_24 * 3U) / 2U;
-
-	 // Add the offsets
-	 x0_16 += offset.x * internal_upscaling;
-	 y     += offset.y * internal_upscaling;
-
-         // Move on to the next pixel at native resolution
-         uint x1_16 = x0_16 + internal_upscaling;
-
-         // A picture may run over the edges of VRAM: it goes on at the
-         // other side, as the console's does.
-         x0_16 %= uint(fb_size.x);
-         x1_16 %= uint(fb_size.x);
-         y     %= uint(fb_size.y);
-
-         uint col0 = rebuild_color(texelFetch(fb, ivec2(x0_16, y), 0));
-         uint col1 = rebuild_color(texelFetch(fb, ivec2(x1_16, y), 0));
-
-         uint col = (col1 << 16) | col0;
-
-         // If we're drawing an odd 24 bit pixel we're starting in the
-         // middle of a 16bit cell so we need to adjust accordingly.
-         col >>= 8U * (x_native & 1U);
-
-         // Finally we can extract and normalize the 24bit pixel
-         float b = float((col >> 16U) & 0xffU) / 255.;
-         float g = float((col >> 8U) & 0xffU) / 255.;
-         float r = float(col & 0xffU) / 255.;
-
-         color = vec3(r, g, b);
+         color = mdec_yuv != 0 ? sample_bpp24_yuv(at) : sample_bpp24(at);
       }
 
       /* Recover the logical code from RGB5 normalized storage. Texture
@@ -296,7 +321,9 @@ static const char *output_fragment = GLSL_FRAGMENT(
       if (hdr_active != 0) {
          // Both display paths carry quantised content (5-bit VRAM or
          // 8-bit FMV) that would band at 10-bit; deband, then encode.
-         color = hdr_deband(color, gl_FragCoord.xy);
+         color = (depth_24bpp != 0 && mdec_yuv != 0)
+               ? hdr_deband_luma(color, gl_FragCoord.xy)
+               : hdr_deband(color, gl_FragCoord.xy);
          if (hdr_linear_out != 0)
             frag_color = vec4(sdr_to_linear(max(color, vec3(0.0))), 1.0);
          else
@@ -304,6 +331,11 @@ static const char *output_fragment = GLSL_FRAGMENT(
          return;
       }
 
+      // The primaries the game was made on, where nothing after this has
+      // them to apply (the HDR encode above, the cable's resolve)
+      if (hdr_src_primaries != 0)
+         color = linear_to_sdr(src_primaries_to_709(
+                  sdr_to_linear(max(color, vec3(0.0)))));
       frag_color = vec4(color, 1.0);
    }
 );

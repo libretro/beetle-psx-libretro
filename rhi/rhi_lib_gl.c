@@ -1404,6 +1404,10 @@ struct gl_renderer {
    /* When true we display the entire VRAM buffer instead of just
     * the visible area */
    bool display_vram;
+   /* MDEC YUV Chroma Filter */
+   bool mdec_yuv;
+   /* psx_src_primaries as the picture shown last had it */
+   int  src_primaries;
    bool scaled_uv_offset;
 
    /* Display Mode - GP1(08h) */
@@ -4664,6 +4668,15 @@ static bool gl_renderer_seed_vram(gl_renderer *renderer,
    return glGetError() == GL_NO_ERROR;
 }
 
+static bool gl_option_mdec_yuv(void)
+{
+   struct retro_variable var;
+   var.key   = BEETLE_OPT(mdec_yuv);
+   var.value = NULL;
+   return environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value
+      && !strcmp(var.value, "enabled");
+}
+
 static void get_variables(uint8_t *upscaling, bool *display_vram,
       bool *scaled_uv_offset)
 {
@@ -5249,6 +5262,7 @@ static bool gl_renderer_new(gl_renderer *renderer, gl_draw_config config)
    renderer->tex_y_mask = 0;
    renderer->tex_y_or = 0;
    renderer->display_vram = display_vram;
+   renderer->mdec_yuv     = gl_option_mdec_yuv();
    renderer->scaled_uv_offset = scaled_uv_offset;
 
    /* Shared HD texture replacement/tracking: create the tracker over the
@@ -7027,6 +7041,7 @@ static bool retro_refresh_variables(gl_renderer *renderer)
 {
    uint8_t filter            = FILTER_MODE_NEAREST;
    uint8_t upscaling         = 1;
+   bool mdec_yuv             = gl_option_mdec_yuv();
    bool display_vram         = false;
    bool scaled_uv_offset     = true;
    struct retro_variable var = {0};
@@ -7311,6 +7326,11 @@ framebuffer_done:
 
    renderer->internal_upscaling     = upscaling;
    renderer->display_vram           = display_vram;
+   if (renderer->mdec_yuv != mdec_yuv
+         || renderer->src_primaries != psx_src_primaries)
+      renderer->presented_resolution = 0;   /* (drawn even if it stands still) */
+   renderer->mdec_yuv               = mdec_yuv;
+   renderer->src_primaries          = psx_src_primaries;
    renderer->scaled_uv_offset       = scaled_uv_offset;
    renderer->internal_color_depth   = depth;
    renderer->filter_type            = filter;
@@ -9040,7 +9060,10 @@ void rhi_gl_finalize_frame(const void *fb, unsigned width,
                glUniform1i(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "hdr_expand_gamut"), psx_hdr_expand_gamut);
                glUniform1i(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "hdr_shoulder"), psx_hdr_shoulder);
                glUniform1i(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "hdr_sdr_eotf"), psx_hdr_sdr_eotf);
-               glUniform1i(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "hdr_src_primaries"), psx_src_primaries);
+               glUniform1i(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "hdr_src_primaries"),
+                     analog ? 0 : psx_src_primaries);
+               glUniform1i(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "mdec_yuv"),
+                     renderer->mdec_yuv ? 1 : 0);
                glUniform1f(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "hdr_black_pq"), psx_hdr_black_pq);
                glUniformMatrix3fv(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "hdr_to_panel"), 1, GL_FALSE, psx_hdr_to_panel);
                glUniform1i(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "hdr_scrgb"), psx_hdr_scrgb);
