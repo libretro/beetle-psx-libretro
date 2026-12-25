@@ -5468,7 +5468,8 @@ static const DeviceFeatures *device_get_device_features(Device *self) { return &
          const TTRect *rect);
    static Domain fbatlas_blit_vram(FBAtlas *self,
          const TTRect *dst,
-         const TTRect *src);
+         const TTRect *src,
+         bool masked);
    static void fbatlas_load_image(FBAtlas *self, const TTRect *rect);
    static bool fbatlas_texture_rendered(FBAtlas *self, const TTRect *rect);
    static void fbatlas_write_fragment(FBAtlas *self,
@@ -13834,7 +13835,8 @@ static void renderer_blit_vram(Renderer *self,
    );
 #endif
    renderer_scanout_written(self, dst);
-   domain = fbatlas_blit_vram(&self->atlas, dst, src);
+   domain = fbatlas_blit_vram(&self->atlas, dst, src,
+         self->render_state.mask_test);
 
    if (self->texture_tracking_enabled) {
       texture_tracker_blit(self->tracker, *dst, *src);
@@ -25050,9 +25052,33 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
       }
    }
 
+   /* Whether the scaled image holds something of the rect's blocks that a
+    * write of the rect leaves there: around it, or with @masked under a mask
+    * bit. In the unscaled image that would lose its resolution. */
+   static bool fbatlas_write_leaves_scaled(FBAtlas *self, const TTRect *rect,
+         bool masked)
+   {
+      unsigned xend = rect->x + rect->width;
+      unsigned yend = rect->y + rect->height;
+      unsigned x, y;
+
+      for (y = rect->y / BLOCK_HEIGHT; y * BLOCK_HEIGHT < yend; y++)
+         for (x = rect->x / BLOCK_WIDTH; x * BLOCK_WIDTH < xend; x++)
+         {
+            unsigned owner = (*fbatlas_info(self, x, y)) & STATUS_OWNERSHIP_MASK;
+            if (owner != STATUS_SFB_ONLY && owner != STATUS_SFB_PREFER)
+               continue;
+            if (masked || x * BLOCK_WIDTH < rect->x || y * BLOCK_HEIGHT < rect->y
+                  || (x + 1) * BLOCK_WIDTH > xend || (y + 1) * BLOCK_HEIGHT > yend)
+               return true;
+         }
+      return false;
+   }
+
    static Domain fbatlas_blit_vram(FBAtlas *self,
          const TTRect *dst,
-         const TTRect *src)
+         const TTRect *src,
+         bool masked)
    {
       unsigned dst_xend;
       unsigned dst_xbegin;
@@ -25060,6 +25086,8 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
 
       fbatlas_palette_preserve(self, dst);
       domain = fbatlas_find_suitable_domain(self, src);
+      if (domain == Domain_Unscaled && fbatlas_write_leaves_scaled(self, dst, masked))
+         domain = Domain_Scaled;
 
       fbatlas_sync_domain(self, domain, src);
       fbatlas_sync_domain(self, domain, dst);
