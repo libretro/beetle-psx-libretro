@@ -1,0 +1,14 @@
+plain|frame|14|
+2x|frame|14|internal_resolution=2x
+4x|frame|14|internal_resolution=4x
+semi|semi|8|
+semi2x|semi|8|internal_resolution=2x
+batches2x|batches|8|internal_resolution=2x
+selfread2x|selfread|14|internal_resolution=2x
+smoothing|frame|14|internal_resolution=2x;adaptive_smoothing=enabled
+composite|frame|14|video_cable=composite
+movie|movie|90|internal_resolution=2x
+softedge|soft|8|filter=bilinear;internal_resolution=2x
+msaa|semi|8|internal_resolution=2x;msaa=4x
+msaaframe|frame|14|internal_resolution=2x;msaa=4x
+msaadepth|semi|8|internal_resolution=2x;msaa=4x;pgxp_mode=memory only;pgxp_texture=enabled;pgxp_depth_buffer=enabled

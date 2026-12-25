@@ -1,0 +1,151 @@
+name: Metal renderer
+
+# The Metal renderer (rhi/METAL_BACKEND.md). Its shaders have to be the
+# Vulkan renderer's; on Linux it has to draw what the Vulkan renderer
+# draws, on a stand-in that holds it to Metal's rules and runs the shaders'
+# AIR; and a Mac says whether Apple's Metal takes that AIR and draws the same.
+
+on:
+  push:
+    paths:
+      - 'rhi/rhi_lib_metal.*'
+      - 'rhi/rhi_metal_shaders.h'
+      - 'rhi/rhi_intf*'
+      - 'rhi/rhi_lib_vulkan.c'
+      - 'rhi/shaders_metal/**'
+      - 'rhi/shaders_vulkan/**'
+      - 'tools/mtlhost/**'
+      - 'tools/spirv_air/**'
+      - 'tools/spirv_d3d/spv_lower.c'
+      - 'tools/spirv_d3d/spv_io.h'
+      - 'Makefile*'
+      - '.github/workflows/metal.yml'
+  pull_request:
+    paths:
+      - 'rhi/rhi_lib_metal.*'
+      - 'rhi/rhi_metal_shaders.h'
+      - 'rhi/rhi_intf*'
+      - 'rhi/rhi_lib_vulkan.c'
+      - 'rhi/shaders_metal/**'
+      - 'rhi/shaders_vulkan/**'
+      - 'tools/mtlhost/**'
+      - 'tools/spirv_air/**'
+      - 'tools/spirv_d3d/spv_lower.c'
+      - 'tools/spirv_d3d/spv_io.h'
+      - 'Makefile*'
+      - '.github/workflows/metal.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  standin:
+    name: The stand-in, on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang-18 llvm-18 libgl-dev libegl-dev \
+            mesa-vulkan-drivers libvulkan1 libvulkan-dev vulkan-validationlayers
+      - name: The prebuilt shaders are current
+        run: sh tools/spirv_air/check.sh
+      - name: The Metal renderer draws what the Vulkan renderer draws
+        run: |
+          CLANG=clang-18 LLVM_DIS=llvm-dis-18 MTLHOST_ALONE=1 MTLHOST_BUILD="$RUNNER_TEMP/mtlhost" \
+            MTLHOST_KEEP="$PWD/reference" sh tools/mtlhost/core.sh
+      - name: The pictures, for the Mac
+        uses: actions/upload-artifact@v4
+        with:
+          name: metal-reference
+          path: reference
+
+  sanitizers:
+    name: The stand-in, sanitized
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang-18 llvm-18 libgl-dev libegl-dev \
+            mesa-vulkan-drivers libvulkan1 libvulkan-dev vulkan-validationlayers
+      - name: AddressSanitizer and UndefinedBehaviorSanitizer
+        run: |
+          CLANG=clang-18 LLVM_DIS=llvm-dis-18 MTLHOST_SAN=1 MTLHOST_BUILD="$RUNNER_TEMP/mtlhost" \
+            sh tools/mtlhost/core.sh 2x semi2x msaaself msaadepth composite reset ahead copies hd hdfused
+
+  mac:
+    name: A Mac's GPU
+    needs: standin
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the core
+        run: make -j"$(sysctl -n hw.ncpu)" platform=osx HAVE_HW=1
+      - name: The core links the Objective-C runtime, and not Metal
+        run: |
+          otool -L mednafen_psx_hw_libretro.dylib | tee imports.txt
+          grep -q libobjc imports.txt
+          ! grep -i '/Metal' imports.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: metal-reference
+          path: reference
+      - name: Draw, under Metal's API validation
+        run: |
+          rc=0
+          sh tools/mtlhost/mac.sh mednafen_psx_hw_libretro.dylib frames reference > mac.txt 2>&1 || rc=$?
+          cat mac.txt
+          if [ "$rc" = 77 ]; then
+            echo "::warning::no Metal device on this runner; nothing was drawn"
+            exit 0
+          fi
+          # What went wrong, where it is read without the log: the end of
+          # the output as an annotation on the run's page.
+          if [ "$rc" != 0 ]; then
+            echo "::error title=mac.sh, exit $rc::$(tail -n 40 mac.txt | cut -c1-240 \
+              | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }')"
+          fi
+          exit "$rc"
+      - name: Keep the frames
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: metal-frames
+          path: |
+            frames/*/frame_*.ppm
+            frames/*.log
+          if-no-files-found: ignore
+
+  apple:
+    name: ${{ matrix.what }}
+    runs-on: macos-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - what: iOS
+            make: platform=ios-arm64 HAVE_HW=1
+          - what: tvOS
+            make: platform=tvos-arm64 HAVE_HW=1
+          - what: macOS, Metal alone
+            make: platform=osx HAVE_METAL=1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          rc=0
+          make -j"$(sysctl -n hw.ncpu)" ${{ matrix.make }} > build.txt 2>&1 || rc=$?
+          tail -n 40 build.txt
+          if [ "$rc" != 0 ]; then
+            echo "::error title=${{ matrix.what }}::$(grep -n 'error\|ndefined' build.txt | head -n 30 | cut -c1-240 \
+              | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }')"
+          fi
+          exit "$rc"
