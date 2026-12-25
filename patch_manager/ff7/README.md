@@ -95,6 +95,7 @@ Addresses written 0x8xxxxxxx are KSEG0 virtual, 0x00xxxxxx physical.
 | Submarine (MINI/SUBMAR.BIN) | FPS Unlock, USA, PAL, International and Japan | | (8.7, 12.5) |
 | Swirl into battle | FPS Unlock, USA, PAL, International and Japan | | (4.3) |
 | Menus: the main menu and all its screens, the shop, the names, the party, the save screen, the results after a fight | FPS Unlock, USA, PAL, International and Japan | | (5.7) |
+| The opening's credits over the title | FPS Unlock, USA, PAL, International and Japan | | (5.8) |
 | Movies and movie-backed field scenes | nothing | | (4.4) |
 | Code Optimizations | the game's waits passed by the interpreter, every release | | (11) |
 | Unlocked FPS Type | Real for the field and the world map, every release: logic at the console's fields (60; 50 on a PAL disc) at every setting, with a picture between each two at the 120s and one every two thirds of a tick at 90; every other group is Interpolated | 3d1fb157, c9a4043f | `ff_real.c`; design in 13 |
@@ -255,7 +256,7 @@ holds a patch in patch memory to that. The core's side is in 9.1.
 | 0x80800000..0x8080003F | field | state `ff` (16 words; ff[0] = presents in two fields) |
 | 0x80800040..0x80807FFF | field | code (limit 0x80808000, asserted by the linker script) |
 | 0x8080F000.. | field | fb_regs: the registers the game's logic left, kept while the builder runs |
-| 0x8080F200..0x8080FFFF | the way out, the swirl, the menus | ff_blank_regs, ff_blank_req, ff_menu_last, the stack (top 0x8080FFF0) (4.3, 5.6, 5.7) |
+| 0x8080F200..0x8080FFFF | the way out, the swirl, the menus | ff_blank_regs, ff_blank_req, ff_menu_last, ff_credits, the stack (top 0x8080FFF0) (4.3, 5.6, 5.7) |
 | 0x8080C000..0x8080DFFF | the menus | ff_menu_pair: the two lists, packet by packet (5.7) |
 | 0x80810000.. | field | fb: the builder's state (struct ff_build: two ticks' sets, bone pools, the rain, the probe) |
 | 0x80828000..0x8082FFFF | field | stack 1 (top 0x80830000) |
@@ -1505,6 +1506,22 @@ of the way.
 - Every picture of Off's is on show at 60 and 120, in order, in each of them.
 - The shop and the names fade in by little more than a level of the software
   renderer's 32 a field, so some of theirs come out the same.
+
+### 5.8 The opening's credits (ff_blank.c)
+
+FIELD/ENDING.X, in at 0x800a0000 from the logos to the "New Game" screen. Its
+loop draws the title and the lettering that flies over it, 10 to 18 pieces, a
+picture in two fields, with lists and environments as the menus' (5.7). It
+turns the display first and makes the next list after. So there are two sites:
+the turn (`ff_menu`, FA_CREDITS) notes where the presents are from there, and
+the loop's DrawOTag (`ff_list`), early in the same tick, has the pictures made
+between the list on show and the one that goes to the GPU. A tick is taken to
+be as long as the last one. Every piece moves by itself, and alone. As the
+credits begin the disc is still read and a list is now and then done after the
+first present in the tick has begun: that one is as the one before.
+The loop that darkens it all once a key is pressed, the logos' and the game
+over screen's go down or up by less than one of the software renderer's 32
+levels a tick: nothing to put between.
 
 ## 6. Battle group
 

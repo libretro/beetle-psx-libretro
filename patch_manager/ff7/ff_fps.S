@@ -90,6 +90,12 @@ ff_entry_swirl:
 ff_entry_menu:
 	j	ff_menu_on
 	nop
+/* the credits' next list going to the GPU (ff_blank.c): in place of the jal
+ * to the kernel's DrawOTag in their loop */
+	.globl ff_entry_list
+ff_entry_list:
+	j	ff_list_on
+	nop
 
 	.text
 /* free work on a stack of its own: the RAM is as without it */
@@ -129,6 +135,13 @@ ff_menu_on:
 	BLANK_WORK ff_menu
 	lw	$a0, %lo(ff_blank_regs + 8)($t0)
 	j	FA_PUTDISPENV
+	nop
+ff_list_on:
+	lui	$t0, %hi(ff_blank_regs)
+	sw	$a0, %lo(ff_blank_regs + 8)($t0)
+	BLANK_WORK ff_list
+	lw	$a0, %lo(ff_blank_regs + 8)($t0)
+	j	FA_DRAWOTAG
 	nop
 
 	.text

@@ -53,6 +53,8 @@
    {0x801d18e0, 0x801e37d8, 0x801e38bc, 0x04}, \
    {0x801d4f64, 0x801e3f50, 0x801e3dc4, 0x10}, \
    {0x801d1b8c, 0x801d20e8, 0x801d1ff0, 0x04}
+/* the opening's credits: the same, of their loop's turn */
+#define FA_CREDITS {0x800a22d0, 0x800ae658, 0x800ae6c0, 4}
 #define FA_CBMODE        0x8009542c
 #define FA_MOVIE_BG      0x80062e74
 #define FA_ACTORS        0x8009a26c
@@ -213,6 +215,8 @@
    {0x801d1734, 0x801e37b0, 0x801e3894, 0x04}, \
    {0x801d4bec, 0x801e3f28, 0x801e3d9c, 0x10}, \
    {0x801d1b8c, 0x801d20e8, 0x801d1ff0, 0x04}
+/* the opening's credits: the same, of their loop's turn */
+#define FA_CREDITS {0x800a1c40, 0x800a5b30, 0x800a5b98, 4}
 #define FA_CBMODE        0x8009456c
 #define FA_MOVIE_BG      0x800987f8
 #define FA_ACTORS        0x800993b4
@@ -406,6 +410,12 @@
    {0x801d1888, 0x801e3774, 0x801e3858, 0x04}, \
    {0x801d4dd0, 0x801e3eec, 0x801e3d60, 0x10}, \
    {0x801d1bf0, 0x801d21fc, 0x801d2104, 0x04}
+#endif
+/* the opening's credits: the same, of their loop's turn */
+#ifdef FF_PAL
+#define FA_CREDITS {0x800a2b74, 0x800af774, 0x800af7dc, 4}
+#else
+#define FA_CREDITS {0x800a2798, 0x800af398, 0x800af400, 4}
 #endif
 #define FA_CBMODE       FF_PICK(0x80095dd4, 0x80095ca8)
 #define FA_MOVIE_BG     FF_PICK(0x8009a060, 0x80062ef0)

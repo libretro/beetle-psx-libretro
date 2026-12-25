@@ -8659,6 +8659,16 @@ static int ff7_scenes_mode(const char *core_path, const char *cue,
    }
    m = ff7_at->module;
    q = ff7_at->request;
+   /* the credits over the title fly in a step in two fields */
+   ff7_run(&c, 2700);
+   opt_value   = "120";
+   opt_updated = true;
+   n           = ff7_on_its_way(&c, 1000);
+   if (getenv("PM_VERBOSE"))
+      printf("  the credits: %u new pictures in a row\n", n);
+   check(n >= 20, "the opening's credits have a picture at every present");
+   opt_value   = NULL;
+   opt_updated = true;
    ff7_to_field(&c, ram);
    size  = c.serialize_size();
    field = (uint8_t *)malloc(size ? size : 1);

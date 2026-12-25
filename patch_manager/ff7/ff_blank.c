@@ -364,8 +364,9 @@ static u32 menu_colour(u32 from, u32 to, u32 part)
 }
 
 /* The two lists, packet by packet. The packets of the next picture's, 0
- * where nothing is on its way, or the two are not of one screen */
-static u32 menu_pairs(u32 was, u32 is)
+ * where nothing is on its way, or the two are not of one screen. alone: a
+ * sprite can be on its way with none beside it */
+static u32 menu_pairs(u32 was, u32 is, u32 alone)
 {
    u32 left = MENU_MOST * 2u, before = MENU_MOST * 2u;
    u32 n = 0, i, drawn = 0, lone = 0, moved = 0;
@@ -395,7 +396,7 @@ static u32 menu_pairs(u32 was, u32 is)
       }
       n++;
    }
-   if (!left || !before || lone * 4u > drawn)
+   if (!left || !before || lone * (alone ? 2u : 4u) > drawn)
       return 0;
    /* A sprite goes with others: one that moves alone (the hand that points)
     * is somewhere else, and not on its way there */
@@ -407,7 +408,7 @@ static u32 menu_pairs(u32 was, u32 is)
       u32 places, colours, k;
       if (!p)
          continue;
-      if (c >= 0x60u)
+      if (c >= 0x60u && !alone)
       {
          const s32 d = menu_step(p, q);
          if (d && last < MENU_MOST && step == d)
@@ -469,41 +470,27 @@ static void menu_draw(u32 n, u32 part)
    }
 }
 
-/* disp: the display environment being turned to, call: from where */
-void ff_menu(u32 disp, u32 call)
+/* The pictures between the one in the buffer that is on show, or turned to,
+ * and the one that buffer b's list is for, so many fields later */
+static void menu_pictures(const struct menu *m, u32 b, struct presents *p,
+      u32 fields, u32 alone)
 {
-   const struct menu *m = menus;
-   const volatile short *shown, *env;
-   const volatile unsigned char *how;
-   struct presents p;
-   u32 xy, b, gone, n;
-   const u32 v = (u32)VCOUNT;
-   while (m->call != call)
-      if (++m == menus + MENUS)
-         return;
-   b = disp != m->disp;
-   if (disp != m->disp + b * DISP_BYTES)
-      return;
-   shown = (const volatile short *)(m->disp + (b ^ 1u) * DISP_BYTES);
-   env   = (const volatile short *)(m->disp - 2u * ENV_BYTES + b * ENV_BYTES);
-   how   = (const volatile unsigned char *)env;
-   xy    = (u32)shown[0] | (u32)shown[1] << 16;
-   gone  = v - ff_menu_last[0];
-   n     = ff_menu_last[1] == call && gone && gone <= 4u;
-   ff_menu_last[0] = v;
-   ff_menu_last[1] = call;
-   if (!n || !blank_presents(&p, 0, 1))
-      return;
-   n     = 0;
-   for (; p.n; p.n--, p.at++, p.when += p.apart)
+   const volatile short *shown = (const volatile short *)(m->disp
+         + (b ^ 1u) * DISP_BYTES);
+   const volatile short *env = (const volatile short *)(m->disp
+         - 2u * ENV_BYTES + b * ENV_BYTES);
+   const volatile unsigned char *how = (const volatile unsigned char *)env;
+   const u32 xy   = (u32)shown[0] | (u32)shown[1] << 16;
+   const u32 from = AT(env[0], env[1]);
+   u32 n = 0;
+   for (; p->n; p->n--, p->at++, p->when += p->apart)
    {
-      const u32 from = AT(env[0], env[1]);
-      if (p.when <= PHASE_NEAR)
+      if (p->when <= PHASE_NEAR)
          continue;
       if (!n && !(n = menu_pairs(m->lists + (b ^ 1u) * m->apart,
-                  m->lists + b * m->apart)))
+                  m->lists + b * m->apart, alone)))
          return;
-      if (!blank_begin(p.at, xy, (*(const volatile unsigned short *)
+      if (!blank_begin(p->at, xy, (*(const volatile unsigned short *)
                      (how + 0x14) & 0x1ffu) | (u32)how[0x16] << 9, from,
                from + AT(env[2] - 1, env[3] - 1), 0))
          return;
@@ -515,7 +502,79 @@ void ff_menu(u32 disp, u32 call)
          GP0 = (u32)env[0] | (u32)env[1] << 16;
          GP0 = (u32)env[2] | (u32)env[3] << 16;
       }
-      menu_draw(n, (u32)p.when);
-      blank_end(p.at, xy);
+      menu_draw(n, (u32)p->when / fields);
+      blank_end(p->at, xy);
    }
+}
+
+/* ---- the opening ----------------------------------------------------
+ * The credits that fly in over the title are drawn by a loop with two lists
+ * and environments as the menus' are, a picture in two fields. It turns the display first and has the next list
+ * made after that, so the pictures between are made as that list goes to the
+ * GPU, still early in the tick. The turn notes where its presents are. The
+ * ticks are taken to be as long as the last one was. */
+static const struct menu credits = FA_CREDITS;
+extern struct
+{
+   struct presents p;
+   u32 v, ticks;
+} ff_credits;
+
+static void credits_turn(void)
+{
+   const u32 v = (u32)VCOUNT;
+   ff_credits.ticks = v - ff_credits.v;
+   ff_credits.v     = v;
+   if (!blank_presents(&ff_credits.p, 0, 4))
+      ff_credits.p.n = 0;
+}
+
+/* list: the one that goes to the GPU next */
+void ff_list(u32 list)
+{
+   struct presents p = ff_credits.p;
+   const u32 b = list != credits.lists;
+   s32 past;
+   if (list != credits.lists + b * credits.apart || !p.n
+         || !ff_credits.ticks || ff_credits.ticks > 4u
+         || (u32)VCOUNT - ff_credits.v >= ff_credits.ticks)
+      return;
+   ff_credits.p.n = 0;
+   /* what has begun to be scanned is past */
+   while (p.n && (past = (s32)((PICTURE_PORT - p.at) << 8)) >= 0)
+   {
+      p.n--;
+      p.at++;
+      p.when += p.apart;
+   }
+   while (p.n && p.when + (s32)(p.n - 1u) * p.apart
+         >= (s32)ff_credits.ticks * FIELD - PHASE_NEAR)
+      p.n--;
+   menu_pictures(&credits, b, &p, ff_credits.ticks, 1);
+}
+
+/* disp: the display environment being turned to, call: from where */
+void ff_menu(u32 disp, u32 call)
+{
+   const struct menu *m = menus;
+   struct presents p;
+   u32 b, gone, known;
+   const u32 v = (u32)VCOUNT;
+   if (call == credits.call)
+   {
+      credits_turn();
+      return;
+   }
+   while (m->call != call)
+      if (++m == menus + MENUS)
+         return;
+   b = disp != m->disp;
+   if (disp != m->disp + b * DISP_BYTES)
+      return;
+   gone  = v - ff_menu_last[0];
+   known = ff_menu_last[1] == call && gone && gone <= 4u;
+   ff_menu_last[0] = v;
+   ff_menu_last[1] = call;
+   if (known && blank_presents(&p, 0, 1))
+      menu_pictures(m, b, &p, 1, 0);
 }

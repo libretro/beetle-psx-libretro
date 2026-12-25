@@ -16,6 +16,7 @@ SECTIONS
    ff_blank_regs = 0x8080F200;
    ff_blank_req = 0x8080F210;
    ff_menu_last = 0x8080F220;
+   ff_credits = 0x8080F230;
    ff_blank_stack = 0x8080FFF0;
    /* the two lists of a menu, packet by packet, 8 KiB */
    ff_menu_pair = 0x8080C000;

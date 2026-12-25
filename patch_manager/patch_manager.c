@@ -716,6 +716,7 @@ static const patch_manager_patch_t scus94300_patches[] = {
 #define FF_FADE_OUT  JAL(FF_FPS_CODE + 0x58)
 #define FF_SWIRL_ON  J(FF_FPS_CODE + 0x60)
 #define FF_MENU      JAL(FF_FPS_CODE + 0x68)
+#define FF_LIST      JAL(FF_FPS_CODE + 0x70)
 
 /* The field's pictures between ticks: the logic's last call, ModelsDraw's
  * two ModelDraw calls, the scene's three LoadImage calls. The field draws
@@ -1052,6 +1053,20 @@ static const patch_manager_write_t slps00700_save_menu_writes[] = {
 static const patch_manager_write_t slps00700_form_menu_writes[] = {
    {0x801D1B84u, FF_MENU, 0x0C011093u}
 };
+/* The opening's credits (ENDING.X): their loop's turn of the display, and its
+ * call that has the next list drawn */
+static const patch_manager_write_t scus94163_credits_writes[] = {
+   {0x800A2790u, FF_MENU, 0x0C01112Bu}, {0x800A06E8u, FF_LIST, 0x0C0110CFu}
+};
+static const patch_manager_write_t scus94163_pal_credits_writes[] = {
+   {0x800A2B6Cu, FF_MENU, 0x0C0110DEu}, {0x800A0AB0u, FF_LIST, 0x0C011082u}
+};
+static const patch_manager_write_t slps01057_credits_writes[] = {
+   {0x800A22C8u, FF_MENU, 0x0C0110B9u}, {0x800A0224u, FF_LIST, 0x0C01105Du}
+};
+static const patch_manager_write_t slps00700_credits_writes[] = {
+   {0x800A1C38u, FF_MENU, 0x0C011093u}, {0x800A0224u, FF_LIST, 0x0C011037u}
+};
 /* The swirl into a fight: the first two words of the callback's part of it,
  * likewise (Fast I/O has the call of it) */
 static const patch_manager_write_t scus94163_swirl_writes[] = {
@@ -1083,6 +1098,8 @@ static const patch_manager_group_t scus94163_fps_groups[] = {
    {scus94163_save_menu_writes, COUNT(scus94163_save_menu_writes),
       {0u, 0u}, NULL, 0, 0},
    {scus94163_form_menu_writes, COUNT(scus94163_form_menu_writes),
+      {0u, 0u}, NULL, 0, 0},
+   {scus94163_credits_writes, COUNT(scus94163_credits_writes),
       {0u, 0u}, NULL, 0, 0},
    {scus94163_battle_writes, COUNT(scus94163_battle_writes), {0u, 0u},
       bt_fps_code, BT_FPS_CODE, COUNT(bt_fps_code)},
@@ -1199,6 +1216,8 @@ static const patch_manager_group_t scus94163_pal_fps_groups[] = {
    {scus94163_pal_save_menu_writes, COUNT(scus94163_pal_save_menu_writes),
       {0u, 0u}, NULL, 0, 0},
    {scus94163_pal_form_menu_writes, COUNT(scus94163_pal_form_menu_writes),
+      {0u, 0u}, NULL, 0, 0},
+   {scus94163_pal_credits_writes, COUNT(scus94163_pal_credits_writes),
       {0u, 0u}, NULL, 0, 0},
    {scus94163_pal_battle_writes, COUNT(scus94163_pal_battle_writes),
       {0u, 0u}, bt_fps_pal_code, BT_FPS_CODE, COUNT(bt_fps_pal_code)},
@@ -1340,6 +1359,8 @@ static const patch_manager_group_t slps00700_fps_groups[] = {
       {0u, 0u}, NULL, 0, 0},
    {slps00700_form_menu_writes, COUNT(slps00700_form_menu_writes),
       {0u, 0u}, NULL, 0, 0},
+   {slps00700_credits_writes, COUNT(slps00700_credits_writes),
+      {0u, 0u}, NULL, 0, 0},
    {slps00700_battle_writes, COUNT(slps00700_battle_writes),
       {0u, 0u}, bt_fps_jp_code, BT_FPS_CODE, COUNT(bt_fps_jp_code)},
    {slps00700_world_writes, COUNT(slps00700_world_writes), {0u, 0u},
@@ -1464,6 +1485,8 @@ static const patch_manager_group_t slps01057_fps_groups[] = {
    {slps01057_save_menu_writes, COUNT(slps01057_save_menu_writes),
       {0u, 0u}, NULL, 0, 0},
    {slps01057_form_menu_writes, COUNT(slps01057_form_menu_writes),
+      {0u, 0u}, NULL, 0, 0},
+   {slps01057_credits_writes, COUNT(slps01057_credits_writes),
       {0u, 0u}, NULL, 0, 0},
    {slps01057_battle_writes, COUNT(slps01057_battle_writes),
       {0u, 0u}, bt_fps_int_code, BT_FPS_CODE, COUNT(bt_fps_int_code)},
