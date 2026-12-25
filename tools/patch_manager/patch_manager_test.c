@@ -2911,9 +2911,57 @@ static unsigned pic_run_out(unsigned i, unsigned before)
    return most;
 }
 
+/* A strip of the last two pictures, to tell how far one slid sideways */
+#define PIC_STRIP_W 160
+#define PIC_STRIP_H 24
+static int pic_strip_on;
+static uint8_t pic_strip[2][PIC_STRIP_H][PIC_STRIP_W];
+
+static void pic_strip_add(const uint8_t *d, unsigned w, unsigned h, size_t p)
+{
+   unsigned y;
+   if (w < PIC_STRIP_W * 2 || h < PIC_STRIP_H * 4)
+      return;
+   memcpy(pic_strip[0], pic_strip[1], sizeof(pic_strip[0]));
+   for (y = 0; y < PIC_STRIP_H; y++)
+   {
+      const uint8_t *row = d + (h / 4 + y) * p + (w - PIC_STRIP_W) / 2 * 4u;
+      unsigned x;
+      for (x = 0; x < PIC_STRIP_W; x++)
+         pic_strip[1][y][x] = row[x * 4u + 1u];
+   }
+}
+
+/* pixels to the right, 4 at the most; 0 for none */
+static int pic_strip_slid(void)
+{
+   unsigned long least = ~0ul;
+   int by = 0, k;
+   for (k = 0; k < 9; k++)
+   {
+      const int on = k & 1 ? (k + 1) / 2 : -(k / 2);
+      unsigned long off = 0;
+      int x, y;
+      for (y = 0; y < PIC_STRIP_H; y++)
+         for (x = 4; x < PIC_STRIP_W - 4; x++)
+         {
+            const int a = pic_strip[0][y][x - on], b = pic_strip[1][y][x];
+            off += (unsigned long)(a > b ? a - b : b - a);
+         }
+      if (off < least)
+      {
+         least = off;
+         by    = on;
+      }
+   }
+   return by;
+}
+
 static void RETRO_CALLCONV host_video(const void *d, unsigned w, unsigned h,
       size_t p)
 {
+   if (pic_strip_on && d && w && h)
+      pic_strip_add((const uint8_t *)d, w, h, p);
    if (pic_run_on && d && w && h)
       pic_run_add((const uint8_t *)d, w, h, p);
    if (pic_glare_on && d && w && h)
@@ -8446,6 +8494,75 @@ static unsigned ff7_on_its_way(struct core *c, unsigned presents)
    return most;
 }
 
+/* A scene's view that its script moves three pixels in four ticks, 60 in 80:
+ * at 120 it goes on a pixel in five or six presents, as the way has it, and
+ * not with the ticks, in four or eight */
+static void ff7_view_moves(struct core *c, uint8_t *ram, const void *state,
+      size_t size)
+{
+   const uint32_t q = ff7_at->request;
+   unsigned i, since = 0, least = ~0u, most = 0, steps = 0, far = 0;
+   opt_value   = NULL;
+   opt_updated = true;
+   if (!c->unserialize(state, size))
+   {
+      check(0, "a scene to move the view in");
+      return;
+   }
+   for (i = 0; i < 60 && (rd32(ram, ff7_at->map) & 0xFFFFu) != 145u; i++)
+   {
+      if (rd32(ram, ff7_at->module) == 1)
+      {
+         wr32(ram, q, 0x00910100u);
+         wr32(ram, q + 4u, 0x0B2D01C5u);
+         wr32(ram, q + 0x20u, (rd32(ram, q + 0x20u) & 0xFFFFu) | 0x780000u);
+      }
+      ff7_run(c, 60);
+   }
+   ff7_run(c, 300);
+   opt_value   = "120";
+   opt_updated = true;
+   ff7_run(c, 60);
+   for (i = 0; i < 2; i++)
+   {
+      /* there at once, then on a line: the place, the ticks, what to do */
+      wr32(ram, q + 8u, (rd32(ram, q + 8u) & 0xFFFFu)
+            | (i ? 0u : (uint32_t)-60 << 16));
+      wr32(ram, q + 0xCu, (rd32(ram, q + 0xCu) & 0xFFFF0000u) | 0x24u);
+      wr32(ram, q + 0x20u, (rd32(ram, q + 0x20u) & 0xFFFF0000u) | 80u);
+      wr32(ram, q + 0x1Cu, (rd32(ram, q + 0x1Cu) & 0xFFu)
+            | (i ? 0x500u : 0x400u));
+      if (i)
+         pic_strip_on = 1;
+      ff7_run(c, 40);
+   }
+   for (i = 0; i < 240; i++)
+   {
+      int by;
+      ff7_run(c, 1);
+      since++;
+      by = pic_strip_slid();
+      if (!by)
+         continue;
+      if (by < -1 || by > 1)
+         far++;
+      if (steps++)
+      {
+         if (since < least)
+            least = since;
+         if (since > most)
+            most = since;
+      }
+      since = 0;
+   }
+   pic_strip_on = 0;
+   if (getenv("PM_VERBOSE"))
+      printf("  the view: %u steps, %u to %u presents each, %u longer\n",
+            steps, least, most, far);
+   check(steps >= 40 && !far && least >= 5 && most <= 6,
+         "a view that a script moves goes on evenly between its ticks");
+}
+
 /* The end of the game, asked for of a scene: the roll of names and, where
  * the release has them, the stars after it, which fly a step in two fields
  * and at 120 have a picture at every present. The roll waits for a place in
@@ -8782,6 +8899,7 @@ static int ff7_scenes_mode(const char *core_path, const char *cue,
          ff7_into_fight(&c, ram, at, size);
          ff7_menus(&c, ram, at, size);
          ff7_ending(&c, ram, at, size);
+         ff7_view_moves(&c, ram, field, size);
          check(ff7_window_steps(&c, ram, at, size) >= 3,
                "a message window grows between the ticks");
       }

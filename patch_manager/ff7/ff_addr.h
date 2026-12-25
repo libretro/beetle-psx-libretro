@@ -61,6 +61,15 @@
 #define FA_CBMODE        0x8009542c
 #define FA_MOVIE_BG      0x80062e74
 #define FA_ACTORS        0x8009a26c
+/* the actor the view follows, and nonzero where a script moves the view */
+#define FA_FOLLOW        0x80095c38
+#define FA_VIEW_MOVED    0x80099750
+/* a move of the view by a script: where from (x, and at +4, +8 and +0xc x
+ * to, y from and y to), its steps, the next one, and the sine table */
+#define FA_PAN           0x80075c78
+#define FA_PAN_STEPS     0x8009bba8
+#define FA_PAN_STEP      0x80075b60
+#define FA_SINES         0x800d4dc0
 #define FA_NO_SCENE      0x8009a27c
 #define FA_MENU_ON       0x8009a290
 #define FA_FADE          FA_MENU_ON
@@ -225,6 +234,15 @@
 #define FA_CBMODE        0x8009456c
 #define FA_MOVIE_BG      0x800987f8
 #define FA_ACTORS        0x800993b4
+/* the actor the view follows, and nonzero where a script moves the view */
+#define FA_FOLLOW        0x80094d78
+#define FA_VIEW_MOVED    0x80098898
+/* a move of the view by a script: where from (x, and at +4, +8 and +0xc x
+ * to, y from and y to), its steps, the next one, and the sine table */
+#define FA_PAN           0x80074dac
+#define FA_PAN_STEPS     0x8009acf0
+#define FA_PAN_STEP      0x80074cb0
+#define FA_SINES         0x800de840
 #define FA_NO_SCENE      0x800993c4
 #define FA_MENU_ON       0x800993d8
 #define FA_FADE          FA_MENU_ON
@@ -429,6 +447,15 @@
 #define FA_CBMODE       FF_PICK(0x80095dd4, 0x80095ca8)
 #define FA_MOVIE_BG     FF_PICK(0x8009a060, 0x80062ef0)
 #define FA_ACTORS       FF_PICK(0x8009ac1c, 0x8009aae8)
+/* the actor the view follows, and nonzero where a script moves the view */
+#define FA_FOLLOW       FF_PICK(0x800965e0, 0x800964b4)
+#define FA_VIEW_MOVED   FF_PICK(0x8009a100, 0x80099fcc)
+/* a move of the view by a script: where from (x, and at +4, +8 and +0xc x
+ * to, y from and y to), its steps, the next one, and the sine table */
+#define FA_PAN          FF_PICK(0x80075e14, 0x80075cf4)
+#define FA_PAN_STEPS    FF_PICK(0x8009c558, 0x8009c424)
+#define FA_PAN_STEP     FF_PICK(0x80075cf8, 0x80075bdc)
+#define FA_SINES        FF_PICK(0x800df120, 0x800df138)
 #define FA_NO_SCENE     FF_PICK(0x8009ac2c, 0x8009aaf8)
 #define FA_MENU_ON      FF_PICK(0x8009ac40, 0x8009ab0c)
 #define FA_FADE         FA_MENU_ON

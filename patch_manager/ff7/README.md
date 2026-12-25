@@ -1183,13 +1183,27 @@ missing at an edge.
   scroll of all layers, rain drops, environment offsets, fades (the level,
   or from colour to colour).
 - The 2D background is tiles, put at whole pixels: a scroll between ticks
-  is to the nearest one, and what that leaves out, less than half a pixel, goes
-  to the core with PART (2.5). Up to three layers have their own, by a number
+  is at one, and what that leaves out goes to the core with PART (2.5). Up to three layers have their own, by a number
   in bits 22 and 23 of the drawing offset their environment sets
-  (`fb_part`). A hardware renderer above 1x has them there, the models
+  (`fb_layer_mark`). A hardware renderer above 1x has them there, the models
   with the layer they are drawn with; the software renderer, and any at 1x,
-  at the whole pixel. The game's own scroll is whole pixels a tick: one that
-  goes on every other tick rests between.
+  at the whole pixel.
+- Where the view is to parts of a pixel (`fb_view_now`, `fb_past`): the
+  game puts it, before the tick's moves, at an actor's place cut to whole
+  units, through the scene's camera, cut to whole pixels, kept within the
+  scene's edges (0x800a4bec, 0x800a47f8). The place has 12 bits more, and
+  the builder does the same with them. A script's move of it (0x800a496c:
+  the kind, the actor and the state in the bytes at 0x8009ac11 to 13, from and
+  to at FA_PAN, its steps) is so much of the way in so many steps, along
+  a line (kinds 2 and 5) or a cosine (3 and 6), to an actor (1 to 3) or a
+  point. The two layers that move by themselves add their factor of the view
+  and their place in 16ths. The tick's own picture has what its whole pixels
+  leave out too, so a slow scroll goes on every present and does not rest
+  every other tick; with the software renderer a pixel's step comes when it is
+  due. The game's whole pixels at each tick stay as they are: the follow cuts
+  down, a script's move back to where it began. A scene with slanted
+  edges, a place behind the camera, or a view more than two pixels from
+  the game's is left at whole pixels.
 - Field background flip-book animations (water, the hoop's blink) stay at
   the game's rate: a decision, not a defect.
 - A scene with a movie behind the field is left to the game's own pictures

@@ -133,7 +133,6 @@ static u32 fb_game(u32 fn, u32 a0, u32 a1, u32 a2, u32 a3);
 #define FB_GAP        8            /* fields between two logic ends that
                                     * are still neighbouring ticks */
 
-#define FB_PARTS 3u   /* the core's (PATCH_MANAGER_PICTURE_PART) */
 #define FB_HALF 512   /* the words of 64 bones */
 
 struct fb_model
@@ -164,6 +163,8 @@ struct fb_slide
 {
    s32 raw[2];
    s32 on[2];
+   s32 fine[2];   /* a scroll's: on, in 4096ths, with what its whole pixels
+                   * leave out */
 };
 
 struct fb_set
@@ -172,6 +173,9 @@ struct fb_set
    s32 pos[FB_ACTORS][3];
    s32 step[FB_ACTORS][3];    /* each one's from the tick before */
    u32 scroll[FF_LAYERS];
+   s32 past[FF_LAYERS][2];    /* how much further than that each layer's
+                               * place is, x and y in 4096ths (fb_past) */
+   u32 exact;                 /* the view's is known */
    s32 fade[6];               /* the screen's fade up to its colour, which
                                * is the one the tick drew */
    u32 envoff[FF_ENVS];       /* as for the upper area */
@@ -235,9 +239,8 @@ struct ff_build
    u32 check;        /* FB_CHECK: the core's CHECK answer, the last build's:
                       * pictures that left VRAM changed | refused << 16 */
    struct fb_set set[2];
-   u32 parts;        /* how much further than whole pixels the layers of a
-                      * picture between lie, by number */
-   u32 part[FB_PARTS];
+   u32 part[FF_LAYERS]; /* how much further than whole pixels a picture's
+                         * layers lie, 0 for all but one being drawn */
    u32 half[FB_HALF]; /* a model's own bones, while they are put half way */
 };
 /* A battle puts its models' faces here and 0 into the magic
@@ -484,15 +487,6 @@ static s32 fb_left(s32 step, u32 frac)
 {
    return step < 0 ? -fb_lerp_round(-step, 0, frac)
       : fb_lerp_round(step, 0, frac);
-}
-
-/* What the whole pixels of fb_left leave out, in 4096ths: how much further
- * the layer lies */
-static u32 fb_part(const s32 *on, u32 frac)
-{
-   s32 x = (fb_left(on[0], frac) << 12) - on[0] * (s32)(4096u - frac);
-   s32 y = (fb_left(on[1], frac) << 12) - on[1] * (s32)(4096u - frac);
-   return ((u32)x & 0xffffu) | (u32)y << 16;
 }
 
 /* (a drawing offset is 11 bits each way, signed) */
@@ -794,9 +788,10 @@ static u32 fb_present(u32 i, u32 k)
       fb.refused++;
       return 0;
    }
-   for (j = 0; j < fb.parts; j++)
-      fb_req(PIC_PART, j + 1u, fb.part[j] & 0xffffu, fb.part[j] >> 16, 0, 0,
-            0);
+   for (j = 0; j < FF_LAYERS; j++)
+      if (fb.part[j])
+         fb_req(PIC_PART, j + 1u, fb.part[j] & 0xffffu, fb.part[j] >> 16, 0,
+               0, 0);
    PutDrawEnv(DRAWENV(i));
    ClearImage(DRAWENV(i), 0, 0, 0);
    if (!NO_SCENE)
@@ -836,6 +831,199 @@ static void fb_keep_start(u32 i)
    rl_pose(1);
 }
 
+/* ---- where the view is, to parts of a pixel ------------------------
+ * The game has the view follow an actor: the actor's place, cut to whole
+ * units, goes through the scene's camera, the point on the screen is cut to
+ * whole pixels and kept within the scene's edges. The place has 12 bits
+ * more, so the same is done here with all of them. The two layers that move
+ * by themselves are the view's times a factor in 256ths and their own place
+ * in 16ths of a pixel, each cut to whole ones. A script moves the view in so
+ * many steps from a place to another, or to an actor's, along a line or half
+ * a turn of the cosine */
+#define VIEW(j)      ((s32)((volatile short *)(FA_CAMERA - 8u))[(j) * 2u])
+#define LAYERS_AT    ((const volatile short *)FIELD3_ARG)
+#define FB_VIEW_FAR  (2 << 12)
+#define PAN(j)       ((s32)((volatile short *)FA_PAN)[(j) * 2u])
+#define PAN_STEPS    ((s32)*(volatile short *)FA_PAN_STEPS)
+#define PAN_STEP     ((s32)*(volatile short *)FA_PAN_STEP)
+/* what a script last asked of the view, the actor for it, and 1 while it is
+ * on its way */
+#define VIEW_ASKED   (((volatile unsigned char *)FA_FADE)[-0x2f])
+#define VIEW_ACTOR   (((volatile unsigned char *)FA_FADE)[-0x2e])
+#define VIEW_GOING   (((volatile unsigned char *)FA_FADE)[-0x2d])
+#define COSINE(i)    ((s32)((volatile short *)FA_SINES)[((i) & 255u) * 2u + 1u])
+
+/* h * a / d in 4096ths, a and d of the same scale, d above 0 */
+static s32 fb_ratio(u32 h, s32 a, s32 d)
+{
+   u32 n = (u32)fb_abs(a), v = (u32)d, q, i;
+   while (n >= 0x80000000u / h || v >= 0x2000000u)
+   {
+      n >>= 1;
+      v >>= 1;
+   }
+   if (!v)
+      return 0;
+   n *= h;
+   q  = n / v;
+   n -= q * v;
+   for (i = 0; i < 2; i++)
+   {
+      n <<= 6;
+      q  = q << 6 | n / v;
+      n %= v;
+   }
+   return a < 0 ? -(s32)q : (s32)q;
+}
+
+/* The view that has the actor at pos in its middle, x and y in 4096ths. 0:
+ * not known here */
+static u32 fb_view(const s32 *pos, s32 *view)
+{
+   const volatile short *m = (const volatile short *)CAMERA;
+   const volatile s32 *t   = (const volatile s32 *)(CAMERA + 0x14u);
+   const volatile short *l = LAYERS_AT;
+   const s32 up = *(const volatile short *)(FA_ACTORS - 0x12u);
+   s32 v[3];
+   u32 i, j;
+   for (i = 0; i < 3; i++)
+   {
+      s32 on = 0, less = 0;
+      if (fb_abs(t[i]) >= 1 << 17)
+         return 0;
+      for (j = 0; j < 3; j++)
+      {
+         const s32 r = m[i * 3u + j];
+         on   += r * ((pos[j] >> 12) + (j == 2 ? up : 0));
+         less += r * (pos[j] & 4095);
+      }
+      if (fb_abs(on) >= 1 << 29)
+         return 0;
+      v[i] = on + (less >> 12) + t[i] * 4096;
+   }
+   if (v[2] <= 0 || m[0x12] <= 0
+         /* (a scene whose edges are slanted) */
+         || *(const volatile unsigned char *)(l + 10))
+      return 0;
+   for (i = 0; i < 2; i++)
+   {
+      const s32 in = i ? 0x78 : 0xa0;
+      s32 x = fb_ratio((u32)m[0x12], v[i], v[2]);
+      if (x > (l[8 + i] - in) * 4096)
+         x = (l[8 + i] - in) * 4096;
+      if (x < (l[6 + i] + in) * 4096)
+         x = (l[6 + i] + in) * 4096;
+      view[i] = x;
+   }
+   return 1;
+}
+
+/* Where the view of this tick is; z the tick before, whose moves it goes by */
+static u32 fb_view_now(const struct fb_set *z, s32 *view)
+{
+   const u32 asked = VIEW_ASKED;
+   const s32 steps = PAN_STEPS, step = PAN_STEP - 1;
+   u32 who, i;
+   if (!*(const volatile short *)FA_VIEW_MOVED)
+   {
+      who = *(const volatile u16 *)FA_FOLLOW;
+      return who < z->actors && fb_view(z->pos[who], view);
+   }
+   if (VIEW_GOING != 1)
+      return 0;
+   who = VIEW_ACTOR;
+   if (asked >= 1 && asked <= 3)
+   {
+      if (who >= z->actors || !fb_view(z->pos[who], view))
+         return 0;
+      if (asked == 1)
+         return 1;
+   }
+   else if (asked != 5 && asked != 6)
+      return 0;
+   else
+      for (i = 0; i < 2; i++)
+         view[i] = -PAN(i * 2u + 1u) * 4096;
+   if (step < 0 || step >= steps)
+      return 0;
+   for (i = 0; i < 2; i++)
+   {
+      const s32 from = -PAN(i * 2u) * 4096;
+      const s32 way  = view[i] - from;
+      if (asked == 2 || asked == 5)
+         view[i] = from + way / steps * step + way % steps * step / steps;
+      else
+      {
+         const u32 turn = (u32)step * 4096u / (u32)steps;
+         const s32 a    = COSINE((turn >> 5) + 128u);
+         const s32 b    = COSINE((turn >> 5) + 129u);
+         /* (18 bits: from 0 to 1) */
+         const s32 part = (a + 4096) * 32 + (b - a) * (s32)(turn & 31u);
+         view[i] = from + ((way >> 7) * (part >> 6) >> 5);
+      }
+   }
+   return 1;
+}
+
+/* What the whole pixels of the tick's scrolls leave out. Only for a tick
+ * whose own picture is made here too, with the same */
+static void fb_past(struct fb_set *s, const struct fb_set *z)
+{
+   const volatile short *l = LAYERS_AT;
+   s32 view[2];
+   u32 i, j;
+   s->exact = 0;
+   for (i = 0; i < FF_LAYERS; i++)
+      s->past[i][0] = s->past[i][1] = 0;
+   if (!fb.own || !fb.have_prev)
+      return;
+   /* (the view is put before the tick's moves are made) */
+   if (fb_view_now(z, view))
+   {
+      view[0] += VIEW(0) * 4096;
+      view[1] += VIEW(1) * 4096;
+      if (fb_abs(view[0]) <= FB_VIEW_FAR && fb_abs(view[1]) <= FB_VIEW_FAR)
+      {
+         s->past[0][0] = view[0];
+         s->past[0][1] = view[1];
+         s->exact      = 1;
+      }
+   }
+   for (i = 1; i < FF_LAYERS; i++)
+      for (j = 0; j < 2; j++)
+      {
+         const s32 k    = l[0x12 + i * 2u + j];
+         const s32 wide = l[0x0a + i * 2u + j];
+         const s32 own  = l[0x0e + i * 2u + j];
+         const s32 view = -VIEW(j) * k;
+         const u32 v    = s->scroll[i] >> (j * 16u);
+         const u32 w    = s->scroll[0] >> (j * 16u);
+         /* (the layer goes round at its width) */
+         if (wide && (short)((u32)((view >> 8) + (own >> 4)) - (v - w)
+                  + (u32)VIEW(j)) % wide == 0)
+            s->past[i][j] = ((view & 255) << 4) + ((own & 15) << 8)
+               + ((s->past[0][j] * k) >> 8);
+      }
+}
+
+/* A picture's layers: each back so many whole pixels from the tick's place,
+ * and the rest for the core. Those of the environments that go with one */
+static const unsigned char fb_env_layer[FF_ENVS] = {FF_LAYERS, 0, 1, 2, 0, 0};
+
+static void fb_layer_part(u32 l, s32 x, s32 y)
+{
+   if (x > 0x7000 || x < -0x7000 || y > 0x7000 || y < -0x7000)
+      x = y = 0;
+   fb.part[l] = ((u32)x & 0xffffu) | (u32)y << 16;
+}
+
+/* (the number of a layer in bits 22 and 23 of its offset) */
+static u32 fb_layer_mark(u32 e, u32 j)
+{
+   const u32 l = fb_env_layer[j];
+   return (e & ~0xc00000u) | (l < FF_LAYERS && fb.part[l] ? (l + 1u) << 22 : 0);
+}
+
 /* The tick's state: read, then evaluated by the game's own drawing */
 static void fb_keep(u32 i, u32 half)
 {
@@ -858,6 +1046,16 @@ static void fb_keep(u32 i, u32 half)
       fb_slide_on(&s->slide[j], fb.have_prev ? &z->slide[j] : 0,
             (short)(v - w), (short)((v >> 16) - (w >> 16)));
    }
+   fb_past(s, z);
+   for (j = 0; j < FF_LAYERS; j++)
+      for (a = 0; a < 2; a++)
+      {
+         struct fb_slide *d = &s->slide[j];
+         d->fine[a] = d->on[a] != d->raw[a]
+            ? (fb.have_prev ? z->slide[j].fine[a] : 0)
+            : d->on[a] * 4096 + (fb.have_prev
+                  ? s->past[j][a] - z->past[j][a] : 0);
+      }
    for (j = 0; j < 3; j++)
       s->fade[j] = FADE(j);
    ff_windows_keep(s->window);
@@ -882,6 +1080,39 @@ static void fb_keep(u32 i, u32 half)
             fb.have_prev ? &z->slide[FF_LAYERS + j] : 0,
             fb_off_step(w, v), fb_off_step(w >> 11, v >> 11));
    }
+   if (!fb.own)
+      return;
+   /* the tick's own picture is made of this drawing */
+   for (j = 0; j < FF_LAYERS; j++)
+      fb_layer_part(j, -s->past[j][0], -s->past[j][1]);
+   for (j = 0; j < FF_ENVS; j++)
+      FF_ENV(f, j)[2] = fb_layer_mark(FF_ENV(f, j)[2], j);
+}
+
+/* How many whole pixels layer l's scroll is on from the tick's frac of the
+ * way there, x or y; the rest goes to *part. The view's are cut as the game
+ * cuts them, so that each is gone on to when it is due; never past either
+ * tick's */
+static s32 fb_layer_on(const struct fb_set *sa, const struct fb_set *sb,
+      u32 l, u32 a, u32 frac, s32 *part)
+{
+   const struct fb_slide *s = &sb->slide[l];
+   const s32 at = sb->past[l][a]
+      - (((s->fine[a] >> 4) * (s32)(4096u - frac)) >> 8);
+   s32 on = -fb_left(s->on[a], frac);
+   if (!l && sa->exact && sb->exact)
+   {
+      const s32 from = -s->on[a];
+      /* (cut down where it goes by an actor's place, and back to where it
+       * began where a script moves it) */
+      on = sa->past[l][a] + sb->past[l][a] < 0 ? -(-at >> 12) : at >> 12;
+      if (on > (from > 0 ? from : 0))
+         on = from > 0 ? from : 0;
+      if (on < (from < 0 ? from : 0))
+         on = from < 0 ? from : 0;
+   }
+   *part = on * 4096 - at;
+   return on;
 }
 
 /* The fade frac of the way from one tick's to the next one's. A colour that
@@ -920,7 +1151,8 @@ static void fb_fade_put(const s32 *a, const s32 *b, u32 frac)
 static u32 fb_between(u32 i, u32 frac, u32 k)
 {
    const struct fb_set *sa = &fb.set[fb.cur ^ 1], *sb = &fb.set[fb.cur];
-   u32 f = FRAME(i), a, j, n;
+   u32 f = FRAME(i), a, j;
+   s32 on[FF_LAYERS][2];
    for (a = 0; a < sb->actors; a++)
    {
       const s32 *pa = sa->pos[a], *pb = sb->pos[a];
@@ -933,8 +1165,12 @@ static u32 fb_between(u32 i, u32 frac, u32 k)
    for (j = 0; j < FF_LAYERS; j++)
    {
       u32 v = sb->scroll[j];
-      SCROLL(j) = ((v >> 16) - (u32)fb_left(sb->slide[j].on[1], frac)) << 16
-         | ((v - (u32)fb_left(sb->slide[j].on[0], frac)) & 0xffff);
+      s32 x, y;
+      on[j][0] = fb_layer_on(sa, sb, j, 0, frac, &x);
+      on[j][1] = fb_layer_on(sa, sb, j, 1, frac, &y);
+      fb_layer_part(j, x, y);
+      SCROLL(j) = ((v >> 16) + (u32)on[j][1]) << 16
+         | ((v + (u32)on[j][0]) & 0xffff);
    }
    fb_fade_put(sa->fade, sb->fade, frac);
    fb.frac = frac;
@@ -948,32 +1184,21 @@ static u32 fb_between(u32 i, u32 frac, u32 k)
          (volatile u32 *)(f + FO(0x1748cu)),
          **(const volatile unsigned char *const volatile *)FA_SCRIPTS ^ 1u,
          frac);
-   fb.parts = 0;
    for (j = 0; j < FF_ENVS; j++)
    {
-      const struct fb_slide *s = &sb->slide[FF_LAYERS + j];
-      const u32 part = fb_part(s->on, frac);
-      u32 n = 0;
-      if (part)
-      {
-         while (n < fb.parts && fb.part[n] != part)
-            n++;
-         if (n == FB_PARTS)
-            n = 0;
-         else
-         {
-            if (n == fb.parts)
-               fb.part[fb.parts++] = part;
-            n++;
-         }
-      }
-      /* (its number in bits 22 and 23, for the core) */
-      FF_ENV(f, j)[2] = (fb_off_y(fb_off_between(sb->envoff[j], s, frac),
-               (s32)i * FF_AREA_DY) & ~0xc00000u) | n << 22;
+      const struct fb_slide *e = &sb->slide[FF_LAYERS + j];
+      const u32 l = fb_env_layer[j];
+      u32 v = sb->envoff[j];
+      if (l < FF_LAYERS && e->on[0] == -sb->slide[l].on[0]
+            && e->on[1] == -sb->slide[l].on[1])
+         v = fb_layer_mark((v & ~0x3fffffu)
+               | (((v >> 11) - (u32)on[l][1]) & 0x7ff) << 11
+               | ((v - (u32)on[l][0]) & 0x7ff), j);
+      else
+         v = fb_off_between(v, e, frac) & ~0xc00000u;
+      FF_ENV(f, j)[2] = fb_off_y(v, (s32)i * FF_AREA_DY);
    }
-   n = fb_present(i, k);
-   fb.parts = 0;
-   return n;
+   return fb_present(i, k);
 }
 
 /* The library's queue hidden from the free work: what is in it is the

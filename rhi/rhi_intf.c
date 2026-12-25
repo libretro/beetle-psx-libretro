@@ -964,6 +964,9 @@ void rhi_intf_slot_layer_part(unsigned n, float x, float y)
 {
    if (n < 1 || n > RHI_SLOT_LAYERS)
       return;
+   /* at the console's resolution the whole pixels are the picture's */
+   if (slot_scale == 1.0f)
+      x = y = 0.0f;
    slot_layer[n - 1][0] = slot_part_snap(x);
    slot_layer[n - 1][1] = slot_part_snap(y);
    rhi_slot_layers      = 1;

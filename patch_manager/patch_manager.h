@@ -65,8 +65,8 @@ RETRO_BEGIN_DECLS
  *   DROP  forgets the slot, a picture being drawn in it too.
  *   PART  what is drawn from here on in the picture lies this much further
  *         right and down than its places say: x and y in 4096ths of a
- *         pixel, signed, less than one. A hardware renderer puts it there
- *         at its own resolution; the software one keeps to whole pixels.
+ *         pixel, signed. A hardware renderer puts it there at its own
+ *         resolution; the software one keeps to whole pixels.
  *         0 at a picture's start. With slot 1 to 3 it is for what comes
  *         after a drawing offset (GP0 E5h) with that number in its bits
  *         22 and 23, which the console does not look at.
