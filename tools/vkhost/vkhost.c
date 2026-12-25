@@ -59,6 +59,8 @@
  *     /tmp/vkhost_save).
  *   VKHOST_SYSTEM_DIR: the system directory handed to the core (default
  *     /tmp/vkhost_sys), as glhost's GLHOST_SYSTEM_DIR.
+ *   VKHOST_RESET_AT=n: before frame n the video driver is made anew, the
+ *     device with it (fullscreen).
  *   VKHOST_FAIL_PIPELINES=N: every Nth graphics pipeline the core builds
  *     fails (VK_ERROR_OUT_OF_DEVICE_MEMORY), as a driver's can.
  *   VKHOST_SLOW_PIPELINES=ms: each graphics pipeline the core's own threads
@@ -1655,6 +1657,11 @@ run_frames_sw:
       for (i = 0; i < frames; i++)
       {
          cur_frame = i;
+         if (getenv("VKHOST_RESET_AT") && atoi(getenv("VKHOST_RESET_AT")) == i + 1 && i)
+         {
+            fprintf(stderr, "[vkhost] frame %d: context reset\n", i + 1);
+            host_reinit_context();
+         }
          if (preempt && ser && unser && ssz && lt_iface.release)
          {
             /* As RetroArch's Preemptive Frames with a core that registered

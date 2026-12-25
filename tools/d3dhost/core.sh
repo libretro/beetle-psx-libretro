@@ -37,7 +37,7 @@ set -e
 cd "$(dirname "$0")/../.."
 CACHE="${D3DHOST_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/beetle-psx-d3dhost}"
 # (a wrapper from before Direct3D 9 was run does not load DXVK's)
-{ [ -x "$CACHE/wine.sh" ] && grep -q D3D12HOST_UPSCALER_LOG "$CACHE/wine.sh"; } || sh tools/d3dhost/run.sh
+{ [ -x "$CACHE/wine.sh" ] && grep -q D3DHOST_RESET_AT "$CACHE/wine.sh"; } || sh tools/d3dhost/run.sh
 CORE="${1:-./mednafen_psx_hw_libretro.so}"
 case "$CORE" in /*) ;; *) CORE="$PWD/$CORE" ;; esac
 [ -f "$CORE" ] || { echo "no Linux core at $CORE (make HAVE_HW=1)"; exit 1; }
@@ -1085,6 +1085,24 @@ lane_upscaler_on()
       { grep "upscaler\|made at a draw" "$T/up_on.log"; echo "upscaler-on: a pipeline was made at a draw"; fail=1; return; }
    echo "upscaler-on: no pipeline made at a draw"
 }
+# The context goes and comes back while a picture stands still (fullscreen,
+# on or off): the frame after it is the one before it.
+lane_reset()
+{
+   mkdir -p "$T/reset"
+   python3 tools/glhost/gen_display_exe.py "$T/reset.exe" plain 1
+   for h in d3d12 d3d11; do
+      (cd "$T" && D3DHOST_RESET_AT=61 D3D12HOST_DUMP_EVERY=20 D3D12HOST_VARS="$BASE" D3D12HOST_SYSTEM_DIR=sys \
+         D3D12HOST_SAVE_DIR=reset timeout 600 "$CACHE/wine.sh" "./${h}host.exe" mednafen_psx_hw_libretro.dll \
+         reset.exe 61 "reset/$h" > "$T/reset/$h.log" 2>&1) && grep -q "context resets 1" "$T/reset/$h.log" ||
+         { grep "host\]" "$T/reset/$h.log" | tail -4; echo "reset: the $h host failed"; fail=1; return; }
+      if cmp -s "$T/reset/$h/frame_0040.ppm" "$T/reset/$h/frame_0060.ppm" ||
+            ! cmp "$T/reset/$h/frame_0060.ppm" "$T/reset/$h/frame_0061.ppm"; then
+         echo "reset: another picture in the first frame of a new context on $h"; fail=1; return
+      fi
+   done
+   echo "reset: the picture is there in the first frame of a new context on D3D12 and D3D11"
+}
 # "Hardware (Auto)" is the renderer of the frontend's own driver, whether
 # it says which that is or only refuses the others. (shapes at 2x: the
 # software renderer, which it would fall back to, draws another picture.)
@@ -1158,6 +1176,7 @@ two lane_upscaler upscaler-texels texels "${P}_pgxp_mode=memory only;${P}_pgxp_t
 two lane_upscaler upscaler-ahead halves "" D3DHOST_RUNAHEAD=60 VKHOST_RUNAHEAD=1 VKHOST_LIFETIME=1 HOST_VARIABLE_SIZE=1
 two lane_upscaler upscaler-hdr motion "${P}_color_format=30bit_hdr"
 two lane_upscaler_on
+two lane_reset
 two lane_auto d3d12 hardware_d3d12
 two lane_old
 two lane_auto d3d11 hardware_d3d11

@@ -14,6 +14,9 @@
  *   GLHOST_VARS: semicolon list of key=value core option overrides.
  *   GLHOST_LIFETIME=1: use managed savestates with GLHOST_PREEMPT=2.
  *   GLHOST_DUMP_INTERVAL=n: dump every n-th frame, not every 30th.
+ *   GLHOST_LOAD_AT=n: load the state once more before frame n.
+ *   GLHOST_RESET_AT=n: before frame n the context goes and comes back, as
+ *   it does when a frontend makes its video anew (fullscreen).
  *   HOST_VARIABLE_SIZE=1: accept variable savestate sizes, as RetroArch.
  *   HOST_HDR_*: the display presented through GET_HDR_METADATA and
  *   GET_DISPLAY_METADATA; see tools/hdr_display/host_metadata.h.
@@ -726,6 +729,35 @@ typedef bool (*unser_t)(const void *, size_t);
 typedef bool (*ser_t)(void *, size_t);
 typedef size_t (*ssize_t_t)(void);
 
+static void load_state(void *core, const char *path)
+{
+   FILE *f = fopen(path, "rb");
+   if (f)
+   {
+      long sz; void *buf;
+      fseek(f, 0, SEEK_END); sz = ftell(f); fseek(f, 0, SEEK_SET);
+      buf = malloc(sz);
+      if (buf && fread(buf, 1, sz, f) == (size_t)sz)
+      {
+         /* RetroArch RASTATE container: locate the MEM chunk. */
+         const unsigned char *p = buf; size_t off = 0, want = 0;
+         if (sz > 16 && !memcmp(p, "RASTATE", 7))
+         { size_t pos = 8;
+           while (pos + 8 <= (size_t)sz)
+           { unsigned len = p[pos+4] | (p[pos+5]<<8) | ((unsigned)p[pos+6]<<16) | ((unsigned)p[pos+7]<<24);
+             if (!memcmp(p + pos, "MEM ", 4)) { off = pos + 8; want = len; break; }
+             pos += 8 + ((len + 7u) & ~7u); } }
+         else { off = 0; want = (size_t)sz; }
+         if (want && ((unser_t)dlsym(core, "retro_unserialize"))(p + off, want))
+            fprintf(stderr, "[glhost] savestate loaded (%zu bytes)\n", want);
+         else
+            fprintf(stderr, "[glhost] savestate load FAILED\n");
+         check_left_bound("retro_unserialize");
+      }
+      free(buf); fclose(f);
+   }
+}
+
 int main(int argc, char **argv)
 {
    const char *core_path, *content, *state_path = NULL, *outdir = "/tmp/glhost_out";
@@ -797,33 +829,7 @@ int main(int argc, char **argv)
    }
 
    if (state_path)
-   {
-      FILE *f = fopen(state_path, "rb");
-      if (f)
-      {
-         long sz; void *buf;
-         fseek(f, 0, SEEK_END); sz = ftell(f); fseek(f, 0, SEEK_SET);
-         buf = malloc(sz);
-         if (buf && fread(buf, 1, sz, f) == (size_t)sz)
-         {
-            /* RetroArch RASTATE container: locate the MEM chunk. */
-            const unsigned char *p = buf; size_t off = 0, want = 0;
-            if (sz > 16 && !memcmp(p, "RASTATE", 7))
-            { size_t pos = 8;
-              while (pos + 8 <= (size_t)sz)
-              { unsigned len = p[pos+4] | (p[pos+5]<<8) | ((unsigned)p[pos+6]<<16) | ((unsigned)p[pos+7]<<24);
-                if (!memcmp(p + pos, "MEM ", 4)) { off = pos + 8; want = len; break; }
-                pos += 8 + ((len + 7u) & ~7u); } }
-            else { off = 0; want = (size_t)sz; }
-            if (want && ((unser_t)dlsym(core, "retro_unserialize"))(p + off, want))
-               fprintf(stderr, "[glhost] savestate loaded (%zu bytes)\n", want);
-            else
-               fprintf(stderr, "[glhost] savestate load FAILED\n");
-            check_left_bound("retro_unserialize");
-         }
-         free(buf); fclose(f);
-      }
-   }
+      load_state(core, state_path);
 
    { run_t run = (run_t)dlsym(core, "retro_run");
      /* GLHOST_PREEMPT=1: model RetroArch's Preemptive Frames runahead.
@@ -839,6 +845,8 @@ int main(int argc, char **argv)
      unsigned saves = 0, releases = 0;
      int failed = 0;
      int dump_interval = 30;
+     int reset_at = getenv("GLHOST_RESET_AT") ? atoi(getenv("GLHOST_RESET_AT")) : 0;
+     int load_at = getenv("GLHOST_LOAD_AT") ? atoi(getenv("GLHOST_LOAD_AT")) : 0;
      if (getenv("GLHOST_DUMP_INTERVAL") && atoi(getenv("GLHOST_DUMP_INTERVAL")) > 0)
         dump_interval = atoi(getenv("GLHOST_DUMP_INTERVAL"));
      if (getenv("GLHOST_LIFETIME") && (preempt != 2 || !state_release))
@@ -851,6 +859,15 @@ int main(int argc, char **argv)
      {
         input_frame = (unsigned)i;
         apply_vars_at(i);
+        if (i > 1 && i == load_at && state_path)
+           load_state(core, state_path);
+        if (i > 1 && i == reset_at && hw_render.context_destroy && hw_render.context_reset)
+        {
+           hw_render.context_destroy();
+           hw_render.context_reset();
+           check_left_bound("context_reset");
+           fprintf(stderr, "[glhost] frame %d: context reset\n", i);
+        }
         if (i == frames / 2 + 1)
         {
            upload_texels_half = upload_texels;

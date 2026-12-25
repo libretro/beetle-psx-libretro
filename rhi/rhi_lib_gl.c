@@ -819,8 +819,13 @@ static void gl_bind_display_transform(const struct gl_program *p)
    else
       memset(&b, 0, sizeof(b));
    gen = hdr_dt_generation();
+   /* (in a unit of its own: making a texture binds it, and what the program
+    * draws from is in the one that is active) */
    if (!gl_dt_dummy)
+   {
+      glActiveTexture(GL_TEXTURE0 + GL_DT_UNIT_ACES2);
       gl_dt_dummy = gl_dt_texture(NULL, 1, 1, 4, GL_CLAMP_TO_EDGE);
+   }
    if (!gl_dt_dummy_3d)
    {
       glActiveTexture(GL_TEXTURE0 + GL_DT_UNIT_CUBE);

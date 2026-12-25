@@ -4,6 +4,7 @@
 # place after another, over the edges of VRAM too, at every width, with 240
 # and 480 lines, 15 and 24 bits a pixel. Every picture that stands still
 # must be the Software renderer's, to the five bits a channel VRAM has.
+# And one must be there still in the first frame of a new context.
 #
 # (2560 clocks are not a whole number of 368 mode's pixels. The Software
 # renderer's picture is 366 of them wide; the hardware renderers' is 365,
@@ -84,6 +85,31 @@ lane rgb24 3 "1x(native)"
 lane rgb24 4 "1x(native)"
 lane lace+rgb24 1 "1x(native)"
 lane lace+rgb24 3 2x
+
+# reset <options>: the context goes and comes back while a picture stands
+# still (fullscreen, on or off): the frame after it is the one before it
+reset()
+{
+   python3 tools/glhost/gen_display_exe.py "$OUT/show.exe" plain 1
+   rm -rf "$OUT/gl" "$OUT/vk"
+   VKHOST_RESET_AT=61 VKHOST_DUMP_INTERVAL=1 \
+      VKHOST_VARS="${P}_pgxp_mode=disabled;${P}_internal_resolution=1x(native);${P}_renderer=hardware_vk;$1" \
+      tools/vkhost/vkhost "$CORE" "$OUT/show.exe" - 62 "$OUT/vk" > "$OUT/vk.log" 2>&1 || { tail -5 "$OUT/vk.log"; exit 1; }
+   GLHOST_RESET_AT=61 GLHOST_DUMP_INTERVAL=1 \
+      GLHOST_VARS="${P}_pgxp_mode=disabled;${P}_internal_resolution=1x(native);${P}_renderer=hardware_gl;$1" \
+      tools/glhost/glhost "$CORE" "$OUT/show.exe" - 62 "$OUT/gl" > "$OUT/gl.log" 2>&1 || { tail -5 "$OUT/gl.log"; exit 1; }
+   for r in gl vk; do
+      if ! grep -q "frame 61: context reset" "$OUT/$r.log" || cmp -s "$OUT/$r/frame_0040.ppm" "$OUT/$r/frame_0060.ppm"; then
+         echo "$r reset $1: the run is not what it should be"; fail=1
+      elif cmp "$OUT/$r/frame_0060.ppm" "$OUT/$r/frame_0061.ppm"; then
+         echo "$r reset $1: the picture is there in the first frame"
+      else
+         echo "$r reset $1: another picture in the first frame"; fail=1
+      fi
+   done
+}
+reset "${P}_color_format=24bit"
+reset "${P}_color_format=30bit_hdr"
 
 [ "$fail" = 0 ] || { echo 'display_lanes: FAIL'; exit 1; }
 echo 'display_lanes: PASS'

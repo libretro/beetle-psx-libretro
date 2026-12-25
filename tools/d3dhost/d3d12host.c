@@ -772,6 +772,8 @@ int main(int argc, char **argv)
          if (var_at && i + 1 == var_at + 2 && (e = getenv("D3D12HOST_VAR_PAUSE")))
             Sleep((DWORD)atol(e));
          up_request_at(i + 1);
+         if (i && (e = getenv("D3DHOST_RESET_AT")) && atol(e) == i + 1)
+            host_reinit_context();
          if (i < ahead)
             host_ahead_frame(core, host_frame_begin);
          else
