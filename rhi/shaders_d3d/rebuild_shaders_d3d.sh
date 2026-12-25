@@ -10,7 +10,9 @@
 #   compute shaders alone, vertex and pixel shaders as the linked pairs
 #   the renderer draws with (tools/spirv_d3d/pairs.sh),
 # and tools/spirv_d3d/d3d_pack signs them and writes prebuilt/:
-# d3d_shaders.h, dxbc_pack.inc and dxil_pack.inc.
+# d3d_shaders.h, dxbc_pack.inc and dxil_pack.inc. Two modules more, the
+# temporal upscaler's, are not in Vulkan's pack and are made for D3D12
+# alone, the one of the two that has an upscaler.
 #
 #   sh rhi/shaders_d3d/rebuild_shaders_d3d.sh
 # Needs a C compiler, spirv-opt and spirv-val (SPIRV-Tools), and what
@@ -37,8 +39,10 @@ FLAGS="-std=c89 -pedantic -Wall -Wextra -Wno-long-long -Wno-unused-function -O2"
 S2D="${SPIRV2DXIL:-$(sh tools/spirv_d3d/build_mesa.sh)}"
 
 : > "$WORK/list"
-sed -n 's/^VK_SPIRV_MODULE([a-z0-9_]*, "\(.*\)\.inc")$/\1/p' "$VK/modules.h" |
-while read -r m; do
+# module <name>: its DXBC, and for a compute shader its DXIL
+module()
+{
+   m="$1"
    case "$m" in
       *.vert) stage=vertex; flip=--yflip ;;
       *.frag) stage=fragment; flip= ;;
@@ -58,7 +62,11 @@ while read -r m; do
       "$S2D" -s compute -o "$w.dxil" "$w.spv" >/dev/null
    fi
    echo "module $m" >> "$WORK/list"
-done
+}
+sed -n 's/^VK_SPIRV_MODULE([a-z0-9_]*, "\(.*\)\.inc")$/\1/p' "$VK/modules.h" > "$WORK/modules"
+while read -r name; do
+   module "$name"
+done < "$WORK/modules"
 # Compute modules after the last graphics one in modules.h go after the
 # pairs: adding one there leaves the packed bytes before it as they were.
 LATE=$(awk '/\.(vert|frag)$/ { n = NR } { m[NR] = $0 }
@@ -67,12 +75,23 @@ grep -vxF -e "$LATE" "$WORK/list" > "$WORK/list.early" || true
 mv "$WORK/list.early" "$WORK/list"
 # D3D12 links a vertex and a pixel shader register for register: each
 # pair the renderer uses gets its own linked DXIL.
-i=0
-sh tools/spirv_d3d/pairs.sh | while read -r v f; do
+pair()
+{
+   v="$1" f="$2" i="$3"
    "$S2D" --yflip -s vertex -o "$WORK/pair$i.vs.dxil" "$WORK/$v.spv" \
       -s fragment -o "$WORK/pair$i.ps.dxil" "$WORK/$f.spv" >/dev/null
    echo "pair $v $f pair$i" >> "$WORK/list"
-   i=$((i + 1))
-done
+}
+sh tools/spirv_d3d/pairs.sh > "$WORK/pairs"
+n=0
+while read -r vs fs; do
+   pair "$vs" "$fs" "$n"
+   n=$((n + 1))
+done < "$WORK/pairs"
 [ -z "$LATE" ] || echo "$LATE" >> "$WORK/list"
+# (at the end, for the same reason)
+module upscaler_texels.vert
+module upscaler_texels.frag
+rm "$WORK/upscaler_texels.vert.dxbc" "$WORK/upscaler_texels.frag.dxbc"
+pair upscaler_texels.vert upscaler_texels.frag "$n"
 "$WORK/d3d_pack" "$WORK/list" "$WORK" "$OUT"

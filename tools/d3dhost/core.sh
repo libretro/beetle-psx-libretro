@@ -37,7 +37,7 @@ set -e
 cd "$(dirname "$0")/../.."
 CACHE="${D3DHOST_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/beetle-psx-d3dhost}"
 # (a wrapper from before Direct3D 9 was run does not load DXVK's)
-{ [ -x "$CACHE/wine.sh" ] && grep -q D3DHOST_RUNAHEAD "$CACHE/wine.sh"; } || sh tools/d3dhost/run.sh
+{ [ -x "$CACHE/wine.sh" ] && grep -q D3D12HOST_UPSCALER_LOG "$CACHE/wine.sh"; } || sh tools/d3dhost/run.sh
 CORE="${1:-./mednafen_psx_hw_libretro.so}"
 case "$CORE" in /*) ;; *) CORE="$PWD/$CORE" ;; esac
 [ -f "$CORE" ] || { echo "no Linux core at $CORE (make HAVE_HW=1)"; exit 1; }
@@ -1031,6 +1031,60 @@ lane_mixed()
    done
    echo "$1: the Software renderer's VRAM on D3D12 and D3D11, with run-ahead too"
 }
+# What the renderer hands a frontend's temporal upscaler on D3D12: motion
+# vectors, depth, transparency mask, jitter and flags of every frame are
+# the Vulkan renderer's (which tools/upscaler/lanes.sh holds to what is
+# drawn), as D3D12 resources in a state an upscaler can read.
+lane_upscaler()
+{
+   # $1 name, $2 content's kind or motion, $3 more options, $4... environment
+   # for the D3D12 run, and with VKHOST_ for the Vulkan one
+   u="$1" kind="$2" UV="${P}_msaa=2x;${P}_color_format=24bit;$3"; shift 3
+   python3 tools/upscaler/gen_motion_exe.py "$T/$u.exe" $([ "$kind" = motion ] || echo "$kind")
+   mkdir -p "$T/$u/vk" "$T/$u/sys" "$T/$u/vksave"
+   # (the same stand-in for a BIOS, so that both start on the same frame)
+   head -c 524288 /dev/zero > "$T/$u/sys/scph5501.bin"
+   env "$@" VKHOST_SYSTEM_DIR="$T/$u/sys" VKHOST_SAVE_DIR="$T/$u/vksave" VKHOST_UPSCALER=640,480 \
+      VKHOST_UPSCALER_LOG="$T/$u/vk/upscaler.txt" VKHOST_DUMP_INTERVAL=1 VKHOST_DUMP_RAW=1 \
+      VKHOST_VARS="${P}_renderer=hardware_vk;$UV" \
+      tools/vkhost/vkhost "$CORE" "$T/$u.exe" - 60 "$T/$u/vk" > "$T/$u/vk.log" 2>&1 ||
+      { tail -4 "$T/$u/vk.log"; echo "$u: the Vulkan run failed"; fail=1; return; }
+   (cd "$T" && env "$@" D3D12HOST_UPSCALER=640,480 D3D12HOST_UPSCALER_LOG="$u/upscaler.txt" \
+      D3D12HOST_DUMP_EVERY=1 D3D12HOST_VARS="$UV" D3D12HOST_SYSTEM_DIR="$u/sys" D3D12HOST_SAVE_DIR="$u" \
+      timeout 600 "$CACHE/wine.sh" ./d3d12host.exe mednafen_psx_hw_libretro.dll "$u.exe" 60 "$u/d3d" > "$T/$u/d3d.log" 2>&1) ||
+      { grep "d3d12host\]" "$T/$u/d3d.log" | tail -4; echo "$u: the D3D12 host failed"; fail=1; return; }
+   grep -q "asked for in retro_load_game 1" "$T/$u/d3d.log" ||
+      { echo "$u: the core did not ask for the upscaler in retro_load_game"; fail=1; return; }
+   # (from the frame on at which both have settled)
+   sed -n '10,60p' "$T/$u/vk/upscaler.txt" > "$T/$u/a.txt"
+   sed -n '10,60p' "$T/$u/upscaler.txt" > "$T/$u/b.txt"
+   if ! cmp -s "$T/$u/a.txt" "$T/$u/b.txt" || [ "$(grep -c jitter "$T/$u/b.txt")" != 51 ]; then
+      diff "$T/$u/a.txt" "$T/$u/b.txt" | head -4
+      echo "$u: another size, jitter or flags than Vulkan's"; fail=1; return
+   fi
+   n=10
+   while [ "$n" -le 60 ]; do
+      for i in mv depth mask; do
+         f="$(printf 'frame_%04d.%s.raw' "$n" "$i")"
+         cmp "$T/$u/vk/$f" "$T/$u/d3d/$f" || { echo "$u: not Vulkan's"; fail=1; return; }
+      done
+      n=$((n + 1))
+   done
+   echo "$u: Vulkan's motion vectors, depth and mask on D3D12, 51 frames"
+}
+# Switched on in play, with nothing of an earlier session on disk, no
+# pipeline is made at a draw.
+lane_upscaler_on()
+{
+   mkdir -p "$T/up_on"
+   python3 tools/upscaler/gen_motion_exe.py "$T/up_on.exe"
+   (cd "$T" && D3D12HOST_UPSCALER=1050,700,1000,650,1100,750 D3D12HOST_UPSCALER_AT=40:640,480 \
+      D3D12HOST_VARS="${P}_internal_resolution=2x" D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR=up_on \
+      timeout 600 "$CACHE/wine.sh" ./d3d12host.exe mednafen_psx_hw_libretro.dll up_on.exe 50 up_on/d3d > "$T/up_on.log" 2>&1) &&
+      grep -q "drawing at 2x, 640x480" "$T/up_on.log" && grep -q " 0 made at a draw" "$T/up_on.log" ||
+      { grep "upscaler\|made at a draw" "$T/up_on.log"; echo "upscaler-on: a pipeline was made at a draw"; fail=1; return; }
+   echo "upscaler-on: no pipeline made at a draw"
+}
 # "Hardware (Auto)" is the renderer of the frontend's own driver, whether
 # it says which that is or only refuses the others. (shapes at 2x: the
 # software renderer, which it would fall back to, draws another picture.)
@@ -1099,6 +1153,11 @@ two lane_ahead plain shown "${P}_internal_resolution=2x"
 two lane_ahead msaa shown "${P}_internal_resolution=2x;${P}_msaa=4x"
 two lane_mixed mixed "1x(native)" tex+semi+line+gouraud+mask+area+load+copy+fill+window+dither+self+selfclut+again
 two lane_mixed mixed-msaa 2x tex+rects+semi+mask+copy+fill+load+self+selfclut+again ";${P}_msaa=4x"
+two lane_upscaler upscaler motion ""
+two lane_upscaler upscaler-texels texels "${P}_pgxp_mode=memory only;${P}_pgxp_texture=enabled"
+two lane_upscaler upscaler-ahead halves "" D3DHOST_RUNAHEAD=60 VKHOST_RUNAHEAD=1 VKHOST_LIFETIME=1 HOST_VARIABLE_SIZE=1
+two lane_upscaler upscaler-hdr motion "${P}_color_format=30bit_hdr"
+two lane_upscaler_on
 two lane_auto d3d12 hardware_d3d12
 two lane_old
 two lane_auto d3d11 hardware_d3d11

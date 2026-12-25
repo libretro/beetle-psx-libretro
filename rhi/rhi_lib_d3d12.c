@@ -17,6 +17,8 @@
 #ifdef _WIN32
 
 #define RHI_DEVICE_LAYER_EXTERNAL
+/* The frontend's temporal upscaler takes D3D12 images as well as Vulkan ones */
+#define RHI_EXTERNAL_UPSCALER
 #define COBJMACROS
 #include <windows.h>
 #include <d3d12.h>
@@ -1402,7 +1404,12 @@ static int rhi_d3d12_module(const uint32_t *code)
 #undef VK_SPIRV_MODULE
       { 0, NULL }
    };
-   unsigned off = (unsigned)(code - vk_spirv_words), i, j;
+   unsigned off, i, j;
+   if (code == upscaler_texels_vert)
+      return RHI_D3D_SHADER_upscaler_texels_vert;
+   if (code == upscaler_texels_frag)
+      return RHI_D3D_SHADER_upscaler_texels_frag;
+   off = (unsigned)(code - vk_spirv_words);
    for (i = 0; mods[i].d3d_file; i++)
       if (mods[i].d3d_off == off)
       {
@@ -4185,6 +4192,22 @@ static void rhi_external_frame_submitted(void)
          img->d3d_format, rhi_d3d12.d3d_fence, rhi_d3d12.d3d_fence_value);
 }
 
+/* An image the frontend's temporal upscaler reads beside the frame, as the
+ * upscaler interface names a D3D12 one. The frame's commands, still being
+ * recorded, leave it in the state named. */
+static void rhi_external_upscaler_image(CommandBuffer *cb,
+      struct retro_hw_upscaler_image *out, const Image *image)
+{
+   const rhi_d3d12_image *img = RHI_D3D12_IMAGE(image);
+   rhi_d3d12_image_state(cb, image, RHI_D3D12_SHADER_READ);
+   out->image  = (uint64_t)(uintptr_t)img->d3d_resource;
+   out->view   = 0;
+   out->format = (unsigned)img->d3d_format;
+   out->state  = (unsigned)img->d3d_state;
+   out->width  = image_get_width(image, 0);
+   out->height = image_get_height(image, 0);
+}
+
 /* The frontend's interface, as the glue's `vulkan`. Version 2 of the
  * D3D12 interface is required: version 1 has no frame ownership. */
 static bool rhi_d3d12_get_interface(retro_environment_t cb,
@@ -4242,8 +4265,17 @@ static bool rhi_external_set_hw_render(retro_environment_t cb,
    hw->context_type  = RETRO_HW_CONTEXT_D3D12;
    hw->version_major = 11;
    hw->version_minor = 0;
-   return cb(RETRO_ENVIRONMENT_SET_HW_RENDER, hw) &&
-      cb(RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE, (void *)&rhi_d3d12_negotiation);
+   if (!cb(RETRO_ENVIRONMENT_SET_HW_RENDER, hw) ||
+         !cb(RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE, (void *)&rhi_d3d12_negotiation))
+      return false;
+
+   /* Asked for here so the frontend makes the context for its temporal
+    * upscaler; the interface comes after context_reset */
+   {
+      const struct retro_hw_render_upscaler_interface *upscaler = NULL;
+      cb(RETRO_ENVIRONMENT_GET_HW_RENDER_UPSCALER_INTERFACE, &upscaler);
+   }
+   return true;
 }
 #define rhi_external_get_interface rhi_d3d12_get_interface
 

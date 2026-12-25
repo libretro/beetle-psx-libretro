@@ -92,7 +92,15 @@ Known gaps, to close before it is a default:
   cover (`device_set_feedback_copy_program`,
   `rhi_d3d1x_feedback_draw_copy`). That is a change of target and back
   per feedback draw;
-- the temporal upscaler interface is off (it hands over Vulkan images);
+- the frontend's temporal upscaler (`RETRO_ENVIRONMENT_GET_HW_RENDER_
+  UPSCALER_INTERFACE`) works on D3D12: the shared renderer draws its
+  motion vectors, depth and mask, and the layer names the resources and
+  leaves them readable (`rhi_external_upscaler_image`). The pass's two
+  shaders are at the end of the DXIL pack and not in Vulkan's or the DXBC
+  one. It has been held to what the Vulkan renderer hands over
+  (`tools/d3dhost/core.sh`, the `upscaler*` lanes), and has not run with a
+  real DLSS, FSR or XeSS. D3D11 has none: the interface has no D3D11
+  images;
 - HDR: the 10-bit frame both layers hand over is Vulkan's to within one
   step of 1023 on a few texels (`tools/d3dhost/core.sh`, the `hdr*`
   lanes, `tools/d3dhost/raw10_near.c`). Whether a D3D frontend shows it

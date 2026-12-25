@@ -6921,14 +6921,24 @@ static bool vk_spirv_unpack(void)
    static const ShaderModuleInfo quad_vert_info =
 #include "shaders_vulkan/prebuilt/quad.vert.info.inc"
       ;
-#ifndef RHI_DEVICE_LAYER_EXTERNAL
-   /* The upscaler is Vulkan's alone, and so are the shaders it uses: no
-    * module of the pack, whose every shader the other backends have too */
+#if !defined(RHI_DEVICE_LAYER_EXTERNAL) || defined(RHI_EXTERNAL_UPSCALER)
+   /* The shaders of the temporal upscaler's pass are no modules of the
+    * pack, whose every shader each backend has: Vulkan and D3D12 have an
+    * upscaler (RHI_EXTERNAL_UPSCALER). D3D12 has them in its own pack and
+    * finds them by these arrays, whose words it has no use for. */
    static const uint32_t upscaler_texels_vert[] =
+#ifdef RHI_EXTERNAL_UPSCALER
+      { 0 }
+#else
 #include "shaders_vulkan/prebuilt/upscaler_texels.vert.inc"
+#endif
    ;
    static const uint32_t upscaler_texels_frag[] =
+#ifdef RHI_EXTERNAL_UPSCALER
+      { 0 }
+#else
 #include "shaders_vulkan/prebuilt/upscaler_texels.frag.inc"
+#endif
    ;
    static const ShaderModuleInfo upscaler_texels_vert_info =
 #include "shaders_vulkan/prebuilt/upscaler_texels.vert.info.inc"
@@ -8072,7 +8082,7 @@ static void renderer_init_pipelines(Renderer *self)
 
    self->pipelines.scaled_quad_blitter =
       device_request_program_graphics_code(self->device, VK_SPIRV(quad_vert), VK_SPIRV_SIZE(quad_vert), &quad_vert_info, VK_SPIRV(scaled_quad_frag), VK_SPIRV_SIZE(scaled_quad_frag), &scaled_quad_frag_info);
-#ifndef RHI_DEVICE_LAYER_EXTERNAL
+#if !defined(RHI_DEVICE_LAYER_EXTERNAL) || defined(RHI_EXTERNAL_UPSCALER)
    self->pipelines.upscaler_motion =
       device_request_program_graphics_code(self->device, upscaler_texels_vert, sizeof(upscaler_texels_vert), &upscaler_texels_vert_info,
                                            upscaler_texels_frag, sizeof(upscaler_texels_frag), &upscaler_texels_frag_info);
@@ -27112,14 +27122,19 @@ static void upscaler_get_interface(void)
    if (!environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_UPSCALER_INTERFACE, &iface) || !iface
          || iface->interface_version != RETRO_HW_RENDER_UPSCALER_INTERFACE_VERSION)
       iface = NULL;
-#ifdef RHI_DEVICE_LAYER_EXTERNAL
-   iface = NULL;   /* (the upscaler is handed Vulkan images) */
+#if defined(RHI_DEVICE_LAYER_EXTERNAL) && !defined(RHI_EXTERNAL_UPSCALER)
+   iface = NULL;   /* (the interface has Vulkan's and D3D12's images only) */
 #endif
    upscaler_iface            = iface;
    upscaler_reset_pending    = true;
    renderer_upscaler_offered = iface != NULL;
 }
 
+#ifdef RHI_EXTERNAL_UPSCALER
+/* (the other backend names its own resource, and leaves it in the state
+ * it says with the frame's commands) */
+#define upscaler_image(r, out, image) rhi_external_upscaler_image(cbh_get(&(r)->cmd), out, image)
+#else
 static uint64_t upscaler_vk_handle(const void *handle, size_t size)
 {
    uint64_t value = 0;
@@ -27127,10 +27142,11 @@ static uint64_t upscaler_vk_handle(const void *handle, size_t size)
    return value;
 }
 
-static void upscaler_image(struct retro_hw_upscaler_image *out, Image *image)
+static void upscaler_image(Renderer *r, struct retro_hw_upscaler_image *out, Image *image)
 {
    VkImage img      = image_get_image(image);
    VkImageView view = imageview_get_view(image_get_view(image));
+   (void)r;
    out->image  = upscaler_vk_handle(&img, sizeof(img));
    out->view   = upscaler_vk_handle(&view, sizeof(view));
    out->format = image_get_format(image);
@@ -27138,6 +27154,7 @@ static void upscaler_image(struct retro_hw_upscaler_image *out, Image *image)
    out->width  = image_get_width(image, 0);
    out->height = image_get_height(image, 0);
 }
+#endif
 
 /* The frame's pass, in the images of its sync index, and its inputs
  * handed over; nothing when the frame is not one the upscaler can take
@@ -27196,9 +27213,9 @@ static void upscaler_hand_over(Renderer *r, Image *scanout, unsigned index)
    upscaler_inputs.flags = geometry.reset ? RETRO_HW_UPSCALER_RESET : 0;
    if (psx_hdr_active && psx_hdr_scrgb)
       upscaler_inputs.flags |= RETRO_HW_UPSCALER_HDR;
-   upscaler_image(&upscaler_inputs.motion_vectors, ih_get(&upscaler_ring[index][0]));
-   upscaler_image(&upscaler_inputs.depth, ih_get(&upscaler_ring[index][1]));
-   upscaler_image(&upscaler_inputs.transparency_mask, ih_get(&upscaler_ring[index][2]));
+   upscaler_image(r, &upscaler_inputs.motion_vectors, ih_get(&upscaler_ring[index][0]));
+   upscaler_image(r, &upscaler_inputs.depth, ih_get(&upscaler_ring[index][1]));
+   upscaler_image(r, &upscaler_inputs.transparency_mask, ih_get(&upscaler_ring[index][2]));
    upscaler_inputs.jitter_x       = geometry.jitter_x;
    upscaler_inputs.jitter_y       = geometry.jitter_y;
    upscaler_inputs.mv_scale_x     = 1.0f;
