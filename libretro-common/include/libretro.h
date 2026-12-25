@@ -3325,15 +3325,16 @@ struct retro_video_view
 /* retro_video_screen::flags. NO_INPUT: pointer, touch and light gun input
  * pass through it; for a screen drawn over or beside the one that takes
  * the input. EMPHASIS: the lowest-numbered emphasised screen gets a
- * layout's large slot under Auto. PRIVATE: in netplay, shown only where an
- * owner plays locally. SHARP, INTEGER: nearest filtering and integer scale
- * by default. GROUP_VERTICAL: on a group's lowest-numbered screen, the
- * group stacks top to bottom. UPRIGHT: RETRO_ENVIRONMENT_SET_ROTATION does
- * not turn the screen; a frontend that cannot draw it upright leaves it
- * out while the core's rotation is not 0. LAYER_OFF: on a LAYER, off until
- * the user turns it on; ignored on other screens. NO_SHADER: drawn without
- * the frontend's shader for the game until the user picks one for the
- * screen. */
+ * layout's large slot, unless the user has swapped it out. Hold the flag
+ * steady: a frontend may wait before it follows a change. PRIVATE: in
+ * netplay, shown only where an owner plays locally. SHARP, INTEGER: nearest
+ * filtering and integer scale by default. GROUP_VERTICAL: on a group's
+ * lowest-numbered screen, the group stacks top to bottom. UPRIGHT:
+ * RETRO_ENVIRONMENT_SET_ROTATION does not turn the screen; a frontend that
+ * cannot draw it upright leaves it out while the core's rotation is not 0.
+ * LAYER_OFF: on a LAYER, off until the user turns it on; ignored on other
+ * screens. NO_SHADER: drawn without the frontend's shader for the game
+ * until the user picks one for the screen. */
 #define RETRO_VIDEO_SCREEN_FLAG_NO_INPUT       (1 << 0)
 #define RETRO_VIDEO_SCREEN_FLAG_EMPHASIS       (1 << 1)
 #define RETRO_VIDEO_SCREEN_FLAG_PRIVATE        (1 << 2)
@@ -3969,9 +3970,11 @@ struct retro_hw_upscaler_inputs
 {
    /** RETRO_HW_UPSCALER_* bits. */
    unsigned flags;
-   /** Two-channel float (RG16F or RG32F): for every pixel, how far the
-    * surface seen there moved from the previous frame to this one, in
-    * pixels, after mv_scale. Required. */
+   /** Two-channel float (RG16F or RG32F): for every pixel, the way from
+    * where the surface seen there is to where it was the frame before
+    * (previous position less current), in pixels, after mv_scale: a
+    * surface that moved right by 2 has -2 in x. This is what DLSS, FSR
+    * and XeSS take; the frontend passes it on as it is. Required. */
    struct retro_hw_upscaler_image motion_vectors;
    /** Depth: any one-channel or depth(-stencil) format. Required. */
    struct retro_hw_upscaler_image depth;
@@ -4259,6 +4262,194 @@ struct retro_calendar_time_interface
 
    /** @copydoc retro_calendar_get_zone_t */
    retro_calendar_get_zone_t get_zone;
+};
+
+/**
+ * Gets an interface to an NFC tag reader.
+ *
+ * The frontend puts a tag on the reader and takes it off: a tag file the
+ * user picked, or a tag on a physical reader. The core sees the tag's
+ * memory and never where it came from. What the bytes mean (NDEF, a
+ * figure's encrypted save, a toy's sectors and keys) is the core's concern.
+ *
+ * May be called from \c retro_init onwards. The function pointers stay
+ * valid until \c retro_deinit, are called within \c retro_run on the thread
+ * that calls it, and never block.
+ *
+ * The reader is empty during netplay and while an input replay is recorded
+ * or played back: a tag is not part of the input both sides share.
+ *
+ * @param[in,out] data <tt>struct retro_nfc_interface *</tt>.
+ * The core sets \c interface_version to the highest version it supports.
+ * The frontend sets it to the version it provides, which is never higher,
+ * and fills only the fields of that version.
+ * @return \c true if the frontend provided the interface.
+ * @see retro_nfc_interface
+ */
+#define RETRO_ENVIRONMENT_GET_NFC_INTERFACE (111 | RETRO_ENVIRONMENT_EXPERIMENTAL)
+
+#define RETRO_NFC_INTERFACE_VERSION 2
+
+/**
+ * How a tag's memory is laid out. The product (NTAG215, MIFARE Classic 1K
+ * and so on) follows from \c retro_nfc_tag::size.
+ */
+enum retro_nfc_tag_type
+{
+   RETRO_NFC_TAG_UNKNOWN = 0,
+
+   /** NFC Forum Type 2 (NTAG21x, MIFARE Ultralight): 4-byte pages. */
+   RETRO_NFC_TAG_TYPE2,
+
+   /**
+    * MIFARE Classic: 16-byte blocks in sector order, sector trailers and
+    * their keys included.
+    */
+   RETRO_NFC_TAG_MIFARE_CLASSIC,
+
+   /** NFC Forum Type 1 (Topaz): 8-byte blocks. */
+   RETRO_NFC_TAG_TYPE1,
+
+   RETRO_NFC_TAG_DUMMY = INT_MAX
+};
+
+/**
+ * The tag on the reader.
+ */
+struct retro_nfc_tag
+{
+   /**
+    * The tag's memory from its first byte, lent by the frontend: the core
+    * reads and changes it in place. Valid until the \c retro_run in which
+    * \c get_tag returned it ends.
+    */
+   uint8_t *data;
+
+   /** Bytes at \c data. */
+   uint32_t size;
+
+   /**
+    * Never 0, and different each time a tag is put on the reader, the same
+    * tag again included. A core takes a change as one tag leaving and
+    * another arriving.
+    */
+   uint32_t serial;
+
+   enum retro_nfc_tag_type type;
+};
+
+/**
+ * Gets the tag on the reader.
+ *
+ * @param[out] tag Filled on success.
+ * @return \c false if the reader is empty.
+ */
+typedef bool (RETRO_CALLCONV *retro_nfc_get_tag_t)(struct retro_nfc_tag *tag);
+
+/**
+ * Has the frontend store bytes the core changed at \c retro_nfc_tag::data.
+ * The frontend stores them later; until then they are only in the lent
+ * memory. Bytes the core changes and does not commit may be stored or lost.
+ * On a physical tag the bytes that can lock it for good are never stored:
+ * the first four pages of a Type 2 tag and the last five of an NTAG21x,
+ * the first block of a MIFARE Classic and each sector's trailer, blocks
+ * 0 and 13 to 15 of a Type 1 tag.
+ *
+ * @param serial The tag the core changed.
+ * @param offset First changed byte.
+ * @param len Number of changed bytes, at least 1.
+ * @return \c false, with nothing to be stored, if that tag is no longer on
+ * the reader, the range does not lie within it, or it cannot be written.
+ */
+typedef bool (RETRO_CALLCONV *retro_nfc_commit_t)(uint32_t serial,
+      uint32_t offset, uint32_t len);
+
+/** Which of a MIFARE Classic sector's two keys a key is. */
+enum retro_nfc_mifare_key_type
+{
+   RETRO_NFC_MIFARE_KEY_A = 0,
+   RETRO_NFC_MIFARE_KEY_B,
+   RETRO_NFC_MIFARE_KEY_DUMMY = INT_MAX
+};
+
+/** A key that reads and writes one sector of a MIFARE Classic tag. */
+struct retro_nfc_mifare_key
+{
+   uint8_t key[6];
+
+   /** A \c retro_nfc_mifare_key_type. */
+   uint8_t type;
+};
+
+/**
+ * A MIFARE Classic tag on a physical reader that has not been read: its
+ * sectors open only to keys, which the core has and the frontend has not.
+ */
+struct retro_nfc_locked_tag
+{
+   /** Never 0, and different for each tag that arrives. */
+   uint32_t id;
+
+   /** Bytes the tag holds: 320, 1024 or 4096. */
+   uint32_t size;
+
+   enum retro_nfc_tag_type type;
+
+   /** Bytes used of \c uid: 4, 7 or 10. */
+   uint8_t uid_len;
+
+   uint8_t uid[10];
+};
+
+/**
+ * Gets the tag on the reader that waits for its keys. While there is one,
+ * \c get_tag returns \c false. A tag from a file never waits: its file
+ * has what the keys guard.
+ *
+ * @param[out] tag Filled on success.
+ * @return \c false if no tag waits for keys.
+ */
+typedef bool (RETRO_CALLCONV *retro_nfc_get_locked_tag_t)(
+      struct retro_nfc_locked_tag *tag);
+
+/**
+ * Gives the frontend the keys of the tag that waits for them. The
+ * frontend reads the tag with them later, after which \c get_tag returns
+ * it, with each key in its sector's trailer as a dump of the tag has it;
+ * it also uses them to store what the core commits. If a key is wrong the
+ * tag goes on waiting, and the core may give others.
+ *
+ * @param id The \c retro_nfc_locked_tag::id of the tag.
+ * @param keys One key for each sector, in sector order.
+ * @param sectors Number of keys: 5 for 320 bytes, 16 for 1024, 40 for 4096.
+ * @return \c false if that tag no longer waits, or \c sectors is not its
+ * number of sectors.
+ */
+typedef bool (RETRO_CALLCONV *retro_nfc_unlock_t)(uint32_t id,
+      const struct retro_nfc_mifare_key *keys, unsigned sectors);
+
+/**
+ * @see RETRO_ENVIRONMENT_GET_NFC_INTERFACE
+ */
+struct retro_nfc_interface
+{
+   /**
+    * Set by the core to the highest version it supports, and by the
+    * frontend to the version it provides. Zero is invalid.
+    */
+   unsigned interface_version;
+
+   /** @copydoc retro_nfc_get_tag_t */
+   retro_nfc_get_tag_t get_tag;
+
+   /** @copydoc retro_nfc_commit_t */
+   retro_nfc_commit_t commit;
+
+   /** Version 2. @copydoc retro_nfc_get_locked_tag_t */
+   retro_nfc_get_locked_tag_t get_locked_tag;
+
+   /** Version 2. @copydoc retro_nfc_unlock_t */
+   retro_nfc_unlock_t unlock;
 };
 
 /* Speaker positions, as bits of a layout mask; a frame's channels are
@@ -4704,6 +4895,7 @@ struct retro_memory_status
  * The protocol ids in use, named as \c retro_link_attach_t says. The first
  * core to ship an id defines its payloads, and every later core matches them.
  */
+#define RETRO_LINK_PROTOCOL_DOOM_NET       "doom-net"
 #define RETRO_LINK_PROTOCOL_ETHERNET       "ethernet"
 #define RETRO_LINK_PROTOCOL_GB_SIO         "gb-sio"
 #define RETRO_LINK_PROTOCOL_GBA_JOY        "gba-joy"
@@ -4714,7 +4906,10 @@ struct retro_memory_status
 #define RETRO_LINK_PROTOCOL_LYNX_COMLYNX   "lynx-comlynx"
 #define RETRO_LINK_PROTOCOL_NGP_SIO        "ngp-sio"
 #define RETRO_LINK_PROTOCOL_PS2_ILINK_1394 "ps2-ilink-1394"
+#define RETRO_LINK_PROTOCOL_PSP_ADHOC      "psp-adhoc"
 #define RETRO_LINK_PROTOCOL_PSX_SIO        "psx-sio"
+#define RETRO_LINK_PROTOCOL_QUAKE_DGRAM    "quake-dgram"
+#define RETRO_LINK_PROTOCOL_QUAKE3_NET     "quake3-net"
 #define RETRO_LINK_PROTOCOL_SATURN_SCI     "saturn-sci"
 #define RETRO_LINK_PROTOCOL_VB_COMM        "vb-comm"
 #define RETRO_LINK_PROTOCOL_VMU_SIO        "vmu-sio"
@@ -6350,6 +6545,12 @@ enum retro_hw_render_interface_type
     * @see retro_hw_render_interface_deko3d in libretro_deko3d.h
     */
    RETRO_HW_RENDER_INTERFACE_DEKO3D     = 7,
+
+   /**
+    * Indicates a \c retro_hw_render_interface for Metal (macOS, iOS, tvOS).
+    * @see retro_hw_render_interface_metal in libretro_metal.h
+    */
+   RETRO_HW_RENDER_INTERFACE_METAL      = 8,
 
    /** @private Defined to ensure <tt>sizeof(retro_hw_render_interface_type) == sizeof(int)</tt>.
     * Do not use. */
@@ -8654,8 +8855,11 @@ enum retro_hw_context_type
    /* PlayStation 3 RSX, see libretro_rsx.h */
    RETRO_HW_CONTEXT_RSX              = 11,
 
-   /* Nintendo Switch deko3d, see libretro_deko3d.h */
+   /* Nintendo Switch deko3d/Switch 2 drako3d - see libretro_deko3d.h */
    RETRO_HW_CONTEXT_DEKO3D           = 12,
+
+   /* Metal (macOS, iOS, tvOS), see libretro_metal.h */
+   RETRO_HW_CONTEXT_METAL            = 13,
 
    /** Dummy value to ensure sizeof(enum retro_hw_context_type) == sizeof(int). Do not use. */
    RETRO_HW_CONTEXT_DUMMY = INT_MAX
