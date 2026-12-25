@@ -15,11 +15,12 @@ static const char *analog_vertex_glsl =
    "\n"
    "in vec2 Position;\n"
    "out vec2 vUV;\n"
+   "uniform float reg_flip_rows;\n"
    "\n"
    "void main()\n"
    "{\n"
    "	gl_Position = vec4(Position, 0.0, 1.0);\n"
-   "	vUV = 0.5 * Position + 0.5;\n"
+   "	vUV = 0.5 * Position * vec2(1.0, 1.0 - 2.0 * reg_flip_rows) + 0.5;\n"
    "}\n"
    ;
 
@@ -36,11 +37,12 @@ static const char *analog_vertex_glsl_ES =
    "\n"
    "in vec2 Position;\n"
    "out vec2 vUV;\n"
+   "uniform float reg_flip_rows;\n"
    "\n"
    "void main()\n"
    "{\n"
    "	gl_Position = vec4(Position, 0.0, 1.0);\n"
-   "	vUV = 0.5 * Position + 0.5;\n"
+   "	vUV = 0.5 * Position * vec2(1.0, 1.0 - 2.0 * reg_flip_rows) + 0.5;\n"
    "}\n"
    ;
 

@@ -137,6 +137,21 @@ def collect_push_uniforms(text):
     return members, text
 
 
+def flip_rows_uniform(text):
+    """Let the vertex stage read its source upside down.
+
+    The chain's passes count scanlines from the first row of the target, as
+    Vulkan's do, so the GL backend hands them the top line first. The screen
+    has it last: the pass that draws there sets reg_flip_rows to 1.
+    """
+    line = 'vUV = 0.5 * Position + 0.5;'
+    assert text.count(line) == 1
+    text = text.replace(line, 'vUV = 0.5 * Position'
+                        ' * vec2(1.0, 1.0 - 2.0 * reg_flip_rows) + 0.5;')
+    return text.replace('out vec2 vUV;', 'out vec2 vUV;\n'
+                        'uniform float reg_flip_rows;', 1)
+
+
 def translate(src_name, defines, es, compute=False):
     path = os.path.join(SRC, src_name)
     text = expand_includes(path)
@@ -159,6 +174,9 @@ def translate(src_name, defines, es, compute=False):
     # Varying/attribute locations: GL 3.0 and GLES 3.0 do not allow location
     # qualifiers on varyings, and the single fragment output is bound by name.
     text = re.sub(r'layout\s*\(\s*location\s*=\s*\d+\s*\)\s*', '', text)
+
+    if src_name.endswith('.vert'):
+        text = flip_rows_uniform(text)
 
     if compute:
         header = ['#version %s' % ('310 es' if es else '430 core')]

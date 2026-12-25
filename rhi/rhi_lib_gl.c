@@ -5715,6 +5715,16 @@ static bool gl_analog_build(struct gl_analog *a)
 /* (Re)allocate the intermediate targets for a given geometry. All are fp16:
  * the chain runs in the gamma domain but carries a modulated signal that
  * swings below black and above white, which 8-bit storage would clip. */
+/* A pass that reads a line above or below the picture gets its edge line.
+ * Left to repeat, the comb took the line below the last one from the other
+ * end of the picture. */
+static void gl_analog_texture(gl_texture *t, uint32_t w, uint32_t h)
+{
+   gl_texture_init(t, w, h, GL_RGBA16F);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+}
+
 /* The display-resolution target: the extracted frame. Split out because the
  * extraction pass needs it before the dot clock - and so the signal-rate
  * targets - are known. The chain's output has no target of its own; the
@@ -5727,7 +5737,7 @@ static bool gl_analog_resize_scanout(struct gl_analog *a,
    if (a->out_w != out_w || a->out_h != out_h)
    {
       if (a->scanout.id) glDeleteTextures(1, &a->scanout.id);
-      gl_texture_init(&a->scanout, out_w, out_h, GL_RGBA16F);
+      gl_analog_texture(&a->scanout, out_w, out_h);
       a->out_w = out_w;
       a->out_h = out_h;
    }
@@ -5746,7 +5756,7 @@ static bool gl_analog_resize(struct gl_analog *a,
    {
       if (a->native.id)
          glDeleteTextures(1, &a->native.id);
-      gl_texture_init(&a->native, native_w, native_h, GL_RGBA16F);
+      gl_analog_texture(&a->native, native_w, native_h);
       a->native_w = native_w;
       a->native_h = native_h;
    }
@@ -5757,10 +5767,10 @@ static bool gl_analog_resize(struct gl_analog *a,
       if (a->sep.id) glDeleteTextures(1, &a->sep.id);
       if (a->dec.id) glDeleteTextures(1, &a->dec.id);
       if (a->rgb.id) glDeleteTextures(1, &a->rgb.id);
-      gl_texture_init(&a->sig, sig_w, sig_h, GL_RGBA16F);
-      gl_texture_init(&a->sep, sig_w, sig_h, GL_RGBA16F);
-      gl_texture_init(&a->dec, sig_w, sig_h, GL_RGBA16F);
-      gl_texture_init(&a->rgb, sig_w, sig_h, GL_RGBA16F);
+      gl_analog_texture(&a->sig, sig_w, sig_h);
+      gl_analog_texture(&a->sep, sig_w, sig_h);
+      gl_analog_texture(&a->dec, sig_w, sig_h);
+      gl_analog_texture(&a->rgb, sig_w, sig_h);
       a->sig_w = sig_w;
       a->sig_h = sig_h;
    }
@@ -5774,15 +5784,15 @@ static bool gl_analog_resize(struct gl_analog *a,
 /* Base clocks per pixel, from GP1(08h)'s horizontal resolution divider.
  * Same table as the Vulkan renderer's renderer_analog_divisor; these are the
  * exact CRTC dividers, not an approximation. */
-static unsigned gl_analog_divisor(unsigned width_mode)
+static unsigned gl_analog_divisor(enum width_modes width_mode)
 {
    switch (width_mode)
    {
-      case 0:  return 10;  /* 256 */
-      case 1:  return 8;   /* 320 */
-      case 2:  return 7;   /* 368 - the 5% wider mode */
-      case 3:  return 5;   /* 512 */
-      default: return 4;   /* 640 */
+      case WIDTH_MODE_256: return 10;
+      case WIDTH_MODE_320: return 8;
+      case WIDTH_MODE_368: return 7;
+      case WIDTH_MODE_512: return 5;
+      default:             return 4;   /* 640 */
    }
 }
 
@@ -5793,7 +5803,7 @@ static unsigned gl_analog_divisor(unsigned width_mode)
  * better failure than a black one. A framebuffer blit rather than a textured
  * quad, since the sizes match exactly. */
 static void gl_analog_blit(gl_renderer *renderer, struct gl_analog *a,
-      GLuint tex, unsigned w, unsigned h, int dst_x, int dst_y)
+      GLuint tex, unsigned w, unsigned h)
 {
    GLint draw_fbo = 0;
 
@@ -5809,9 +5819,9 @@ static void gl_analog_blit(gl_renderer *renderer, struct gl_analog *a,
    if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE)
    {
       glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)draw_fbo);
-      gl_caps.fp_glBlitFramebuffer(0, 0, (GLint)w, (GLint)h,
-            (GLint)dst_x, (GLint)dst_y,
-            (GLint)(dst_x + (int)w), (GLint)(dst_y + (int)h),
+      /* (its top line is the texture's first) */
+      gl_caps.fp_glBlitFramebuffer(0, (GLint)h, (GLint)w, 0,
+            0, 0, (GLint)w, (GLint)h,
             GL_COLOR_BUFFER_BIT, GL_NEAREST);
    }
 
@@ -5897,8 +5907,9 @@ static void gl_analog_bind_source(gl_program *p, const char *name, GLuint tex)
 static void bind_libretro_framebuffer(gl_renderer *renderer);
 
 /* Run the chain over `src` (gamma-domain RGB at display resolution). The
- * resolve emits the final pixel straight into the frontend's framebuffer at
- * (dst_x, dst_y), cleared first, so nothing is copied after the encode.
+ * resolve emits the final pixel straight into the frontend's framebuffer,
+ * so nothing is copied after the encode. `src` has its top line first, as
+ * every pass counts the lines; the resolve turns the picture over.
  * Returns false if a pass could not be set up before that point, in which
  * case the frontend's framebuffer is untouched and the caller falls back to
  * blitting the extracted frame.
@@ -5908,11 +5919,11 @@ static void bind_libretro_framebuffer(gl_renderer *renderer);
  * match exactly or the two renderers disagree on phase. */
 static bool gl_analog_run(gl_renderer *renderer, struct gl_analog *a,
       GLuint src, unsigned native_w, unsigned native_h,
-      unsigned out_w, unsigned out_h, int dst_x, int dst_y,
+      unsigned out_w, unsigned out_h,
       gl_texture *linear_dst)
 {
    GLint          frontend_vp[4];
-   const unsigned div    = gl_analog_divisor((unsigned)renderer->curr_width_mode);
+   const unsigned div    = gl_analog_divisor(renderer->curr_width_mode);
    const unsigned sig_w  = native_w * div;
    const unsigned sig_h  = native_h;
    const bool     pal    = renderer->config.is_pal;
@@ -6131,9 +6142,10 @@ static bool gl_analog_run(gl_renderer *renderer, struct gl_analog *a,
       glGetIntegerv(GL_VIEWPORT, frontend_vp);
       glClearColor(0.0, 0.0, 0.0, 0.0);
       glClear(GL_COLOR_BUFFER_BIT);
-      glViewport((GLint)dst_x, (GLint)dst_y, (GLsizei)out_w, (GLsizei)out_h);
+      glViewport(0, 0, (GLsizei)out_w, (GLsizei)out_h);
    }
    glUseProgram(p->id);
+   glUniform1f(gl_uniform_map_get(&p->uniforms, "reg_flip_rows"), 1.0f);
    glUniform1i(gl_uniform_map_get(&p->uniforms, "HDR_LINEAR_OUT"), linear_dst ? 1 : 0);
    gl_analog_bind_source(p, "uDecoded", a->rgb.id);
    glUniform2f(gl_uniform_map_get(&p->uniforms, "reg_sig_size"),
@@ -6389,10 +6401,9 @@ static unsigned gl_post_dim(unsigned v, unsigned shift)
 static void bind_libretro_framebuffer(gl_renderer *renderer);
 static void gl_bind_display_transform(const struct gl_program *p);
 
-/* Bloom from pp->scene, then the composite into the frontend's framebuffer
- * at (dst_x, dst_y). Mirrors renderer_hdr_post_apply pass for pass. */
-static bool gl_post_run(gl_renderer *renderer, struct gl_post *pp,
-      int dst_x, int dst_y)
+/* Bloom from pp->scene, then the composite into the frontend's framebuffer.
+ * Mirrors renderer_hdr_post_apply pass for pass. */
+static bool gl_post_run(gl_renderer *renderer, struct gl_post *pp)
 {
    struct hdr_post_frame f;
    const unsigned w = pp->scene.width, h = pp->scene.height;
@@ -6467,14 +6478,13 @@ static bool gl_post_run(gl_renderer *renderer, struct gl_post *pp,
       }
    }
 
-   /* The composite, into the frontend's framebuffer. The clear covers what
-    * the display rect does not, as the analog resolve's does. */
+   /* The composite, into the frontend's framebuffer. */
    p = pp->programs[GL_POST_COMPOSITE];
    bind_libretro_framebuffer(renderer);
    glGetIntegerv(GL_VIEWPORT, frontend_vp);
    glClearColor(0.0, 0.0, 0.0, 0.0);
    glClear(GL_COLOR_BUFFER_BIT);
-   glViewport((GLint)dst_x, (GLint)dst_y, (GLsizei)w, (GLsizei)h);
+   glViewport(0, 0, (GLsizei)w, (GLsizei)h);
    glUseProgram(p->id);
    glActiveTexture(GL_TEXTURE0);
    glBindTexture(GL_TEXTURE_2D, pp->scene.id);
@@ -6776,6 +6786,21 @@ static gl_display_rect compute_gl_display_rect(gl_renderer *renderer)
    r.width  = c.rect_width;
    r.height = c.rect_height;
    return r;
+}
+
+/* The display draw goes into a texture the size of the frontend's picture:
+ * set the viewport where bind_libretro_framebuffer has it there, so that a
+ * display narrower, shorter or further in than the picture keeps its size and
+ * place. top_first: the texture has the picture's top line first. */
+static void gl_place_display(gl_renderer *renderer, bool top_first)
+{
+   gl_display_rect  r  = compute_gl_display_rect(renderer);
+   const int32_t    up = (int32_t)renderer->internal_upscaling;
+   const int32_t    w  = renderer->config.display_resolution[0];
+   const int32_t    h  = renderer->config.display_resolution[1];
+   const int32_t    y  = top_first ? (int32_t)r.height - (r.y + h) : r.y;
+   glViewport((GLint)(r.x * up), (GLint)(y * up),
+         (GLsizei)(w * up), (GLsizei)(h * up));
 }
 
 static void bind_libretro_framebuffer(gl_renderer *renderer)
@@ -8761,11 +8786,7 @@ void rhi_gl_finalize_frame(const void *fb, unsigned width,
    unsigned          analog_native_h = 0;
    unsigned          analog_out_w    = 0;
    unsigned          analog_out_h    = 0;
-   int               analog_dst_x    = 0;
-   int               analog_dst_y    = 0;
    struct gl_post   *post            = NULL;
-   int               post_dst_x      = 0;
-   int               post_dst_y      = 0;
    bool              display_changed;
 
    /* Setup 2 triangles that cover the entire framebuffer
@@ -8846,17 +8867,15 @@ void rhi_gl_finalize_frame(const void *fb, unsigned width,
    {
       /* Geometry must match what bind_libretro_framebuffer would have set up,
        * not config.display_resolution: the frontend viewport comes from the
-       * display rect, which carries the overscan crop and an x/y offset. Size
-       * the chain from the same rect and blit back into the same place, or
-       * the picture lands at the wrong size in the wrong corner. */
+       * display rect, which carries the overscan crop and an x/y offset. The
+       * chain's picture is the whole of that rect, and the game's goes at
+       * its own place in it (gl_place_display). */
       gl_display_rect disp_rect = compute_gl_display_rect(renderer);
 
       analog_native_w = disp_rect.width;
       analog_native_h = disp_rect.height;
       analog_out_w    = analog_native_w * renderer->internal_upscaling;
       analog_out_h    = analog_native_h * renderer->internal_upscaling;
-      analog_dst_x    = disp_rect.x * (int)renderer->internal_upscaling;
-      analog_dst_y    = disp_rect.y * (int)renderer->internal_upscaling;
 
       if (!gl_analog_begin_extract(analog, analog_native_w, analog_native_h,
                analog_out_w, analog_out_h))
@@ -8876,8 +8895,6 @@ void rhi_gl_finalize_frame(const void *fb, unsigned width,
       unsigned        w = disp_rect.width  * renderer->internal_upscaling;
       unsigned        h = disp_rect.height * renderer->internal_upscaling;
 
-      post_dst_x = disp_rect.x * (int)renderer->internal_upscaling;
-      post_dst_y = disp_rect.y * (int)renderer->internal_upscaling;
       if (!w || !h)
          post = NULL;
       else if (analog ? !gl_post_texture(&post->scene, w, h)
@@ -8892,6 +8909,9 @@ void rhi_gl_finalize_frame(const void *fb, unsigned width,
    glDisable(GL_SCISSOR_TEST);
    glDisable(GL_DEPTH_TEST);
    glDisable(GL_BLEND);
+
+   if (analog || post)
+      gl_place_display(renderer, analog != NULL);
 
    /* Clear the screen no matter what: prevents possible leftover 
       pixels from previous frame when loading save state for any 
@@ -8967,6 +8987,14 @@ void rhi_gl_finalize_frame(const void *fb, unsigned width,
             picture_whole = ph >= (float)fb_height;
             memcpy(picture_slice, over, sizeof(picture_slice));
          }
+         /* The cable chain takes its lines from the top */
+         if (analog)
+            for (pass = 0; pass < 4; pass++)
+            {
+               slice[pass].position[1] = -slice[pass].position[1];
+               picture_slice[pass].position[1] = picture
+                  ? -picture_slice[pass].position[1] : 0.0f;
+            }
 
          /* VRAM's rows, unless the picture has them all; then the
           * picture's */
@@ -9034,22 +9062,6 @@ void rhi_gl_finalize_frame(const void *fb, unsigned width,
     * better failure than a black one, and the cause is in the log. */
    if (analog)
    {
-      if (!gl_analog_run(renderer, analog, analog->scanout.id,
-               analog_native_w, analog_native_h,
-               analog_out_w, analog_out_h, analog_dst_x, analog_dst_y,
-               post ? &post->scene : NULL))
-      {
-         /* Nothing reached the post scene; show the extracted frame. */
-         post = NULL;
-         bind_libretro_framebuffer(renderer);
-         /* As in the resolve: the frame's clear went to the extraction
-          * target, and the blit covers only the display rect. */
-         glClearColor(0.0, 0.0, 0.0, 0.0);
-         glClear(GL_COLOR_BUFFER_BIT);
-         gl_analog_blit(renderer, analog, analog->scanout.id,
-               analog_out_w, analog_out_h, analog_dst_x, analog_dst_y);
-      }
-
       /* Advance the subcarrier phase by one field. Total lines including
        * blanking - the carrier does not stop during retrace - and interlaced
        * fields are half-lines, which is what produces the 4- and 8-field
@@ -9062,10 +9074,26 @@ void rhi_gl_finalize_frame(const void *fb, unsigned width,
          renderer->analog_phase += lines_per_field * adv;
          renderer->analog_phase -= floor(renderer->analog_phase);
       }
+
+      if (!gl_analog_run(renderer, analog, analog->scanout.id,
+               analog_native_w, analog_native_h,
+               analog_out_w, analog_out_h,
+               post ? &post->scene : NULL))
+      {
+         /* Nothing reached the post scene; show the extracted frame. */
+         post = NULL;
+         bind_libretro_framebuffer(renderer);
+         /* As in the resolve: the frame's clear went to the extraction
+          * target. */
+         glClearColor(0.0, 0.0, 0.0, 0.0);
+         glClear(GL_COLOR_BUFFER_BIT);
+         gl_analog_blit(renderer, analog, analog->scanout.id,
+               analog_out_w, analog_out_h);
+      }
    }
 
    /* The post effects encode what the display stage left in their scene. */
-   if (post && !gl_post_run(renderer, post, post_dst_x, post_dst_y))
+   if (post && !gl_post_run(renderer, post))
    {
       log_cb(RETRO_LOG_WARN, "[gl_post] a bloom target could not be set up; frame dropped\n");
       bind_libretro_framebuffer(renderer);
