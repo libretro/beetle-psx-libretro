@@ -239,6 +239,7 @@ static void gl_diag_errors(const char *site)
 #include "shaders_gl/image_load_fragment.glsl.h"
 #include "shaders_gl/vram_copy.glsl.h"
 #include "shaders_gl/vram_pack.glsl.h"
+#include "shaders_gl/msaa_resolve.glsl.h"
 #include "shaders_gl/hdr_transform.glsl.h"
 #include "hdr_transform.h"
 
@@ -431,6 +432,9 @@ static void gl_normalize_inherited_state(void)
    /* PS1 dithering is applied in the draw shader. Driver dithering would
     * also alter exact VRAM uploads and copies into the RGB5_A1 target. */
    glDisable(GL_DITHER);
+#if defined(GL_MULTISAMPLE) && !defined(HAVE_OPENGLES)
+   glEnable(GL_MULTISAMPLE);
+#endif
    /* Per-triangle flat attributes use the last vertex, as ES always does. */
    if (gl_caps.fp_glProvokingVertex)
       gl_caps.fp_glProvokingVertex(GL_LAST_VERTEX_CONVENTION);
@@ -1049,8 +1053,66 @@ struct gl_texture
    uint32_t width;
    uint32_t height;
    GLenum internal_format;
+   /* 0: an ordinary texture; else GL_TEXTURE_2D_MULTISAMPLE's */
+   unsigned samples;
 };
 typedef struct gl_texture gl_texture;
+
+/* Multisampling reads the target sample by sample, which OpenGL ES has only
+ * as extensions: desktop OpenGL's alone. */
+#if defined(GL_READ_FRAMEBUFFER) && defined(GL_TEXTURE_2D_MULTISAMPLE) && \
+   !defined(HAVE_OPENGLES)
+#define GL_HAVE_MSAA
+#endif
+
+#define gl_texture_target(t) \
+   ((t)->samples ? GL_TEXTURE_2D_MULTISAMPLE_ : GL_TEXTURE_2D)
+#ifdef GL_HAVE_MSAA
+#define GL_TEXTURE_2D_MULTISAMPLE_ GL_TEXTURE_2D_MULTISAMPLE
+#else
+#define GL_TEXTURE_2D_MULTISAMPLE_ GL_TEXTURE_2D
+#endif
+
+/* VRAM in tiles of 64 by 64 native pixels, a bit each */
+#define GL_MSAA_TILE   64
+#define GL_MSAA_COLS   (1024 / GL_MSAA_TILE)
+#define GL_MSAA_ROWS   (512 / GL_MSAA_TILE)
+
+enum
+{
+   GL_MSAA_LOC_RECT = 0,
+   GL_MSAA_LOC_SRC,
+   GL_MSAA_LOC_SCALE,
+   GL_MSAA_LOC_SAMPLES,
+   GL_MSAA_LOC_EOTF,
+   GL_MSAA_LOC_WEIGHTED,
+   GL_MSAA_LOC_EXPAND,
+   GL_MSAA_LOC_COUNT
+};
+
+/* The multisampled target. With color.id 0 there is none and fb_out is what
+ * is drawn to; else that is @color, with fb_out_depth as multisampled, and
+ * fb_out the picture on the screen, resolved from it where that is shown.
+ * Readbacks and native textures take @native: one sample of each native
+ * pixel. Either is brought up to date where it is asked for, by the tiles
+ * drawn to since. */
+struct gl_msaa
+{
+   gl_texture  color;
+   gl_texture  native;
+   GLuint      fbo;
+   gl_program *resolve_program;
+   gl_program *native_program;
+   /* The command program blending with the target's copy for each sample */
+   gl_program *blend_program;
+   GLint       resolve_loc[GL_MSAA_LOC_COUNT];
+   GLint       native_loc[GL_MSAA_LOC_COUNT];
+   GLint       blend_loc[11];
+   uint16_t    picture_stale[GL_MSAA_ROWS];
+   uint16_t    native_stale[GL_MSAA_ROWS];
+   /* The option's, which the target may be short of */
+   unsigned    wanted;
+};
 
 
 struct gl_primitive_batch {
@@ -1326,7 +1388,9 @@ struct gl_renderer {
    bool copy_failed;
    /* gl_framebuffer used as an output when running draw commands */
    gl_texture fb_out;
-   /* Exact internal format selected when fb_out was allocated. */
+   struct gl_msaa msaa;
+   /* Exact internal format of what is drawn to (fb_out's, but where that
+    * is resolved from RGB5 samples). */
    GLenum fb_out_internal_format;
 
    /* Analog cable chain. NULL until the option is first switched on; the
@@ -1508,6 +1572,12 @@ static void gl_defer_dispatch(void *user, const rhi_defer_op_t *op);
 static bool has_software_fb = false;
 
 static void gl_renderer_draw(gl_renderer *renderer);
+static void gl_msaa_written(gl_renderer *renderer,
+      unsigned x, unsigned y, unsigned w, unsigned h);
+static const gl_texture *gl_picture(gl_renderer *renderer,
+      unsigned x, unsigned y, unsigned w, unsigned h);
+#define gl_draw_color(renderer) \
+   ((renderer)->msaa.color.id ? &(renderer)->msaa.color : &(renderer)->fb_out)
 #ifdef GL_READ_FRAMEBUFFER
 static bool gl_mirror_fb_out_to_fb_texture(gl_renderer *renderer,
       uint16_t x, uint16_t y, uint16_t w, uint16_t h,
@@ -2234,9 +2304,10 @@ static bool gl_framebuffer_configure(GLuint id,
    bool complete;
    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, id);
    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-         GL_TEXTURE_2D, color_texture->id, 0);
+         gl_texture_target(color_texture), color_texture->id, 0);
    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT,
-         GL_TEXTURE_2D, depth_texture ? depth_texture->id : 0, 0);
+         gl_texture_target(color_texture),
+         depth_texture ? depth_texture->id : 0, 0);
    glDrawBuffers(1, &col_attach_0);
    complete = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
@@ -2274,8 +2345,40 @@ static bool gl_texture_init(
    tex->width  = width;
    tex->height = height;
    tex->internal_format = internal_format;
+   tex->samples = 0;
    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_IMMUTABLE_FORMAT, &allocated);
    return id != 0 && allocated == GL_TRUE;
+}
+
+/* The same with @samples of each texel (none: an ordinary texture). */
+static bool gl_texture_init_samples(gl_texture *tex, uint32_t width,
+      uint32_t height, GLenum internal_format, unsigned samples)
+{
+#ifdef GL_HAVE_MSAA
+   GLuint id = 0;
+   GLint  got_width = 0, got_samples = 0;
+   if (samples > 1)
+   {
+      glGenTextures(1, &id);
+      glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, id);
+      glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, (GLsizei)samples,
+            internal_format, (GLsizei)width, (GLsizei)height, GL_TRUE);
+      glGetTexLevelParameteriv(GL_TEXTURE_2D_MULTISAMPLE, 0,
+            GL_TEXTURE_WIDTH, &got_width);
+      glGetTexLevelParameteriv(GL_TEXTURE_2D_MULTISAMPLE, 0,
+            GL_TEXTURE_SAMPLES, &got_samples);
+      glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, 0);
+      tex->id              = id;
+      tex->width           = width;
+      tex->height          = height;
+      tex->internal_format = internal_format;
+      tex->samples         = (unsigned)got_samples;
+      return id != 0 && got_width == (GLint)width && got_samples > 1
+            && glGetError() == GL_NO_ERROR;
+   }
+#endif
+   (void)samples;
+   return gl_texture_init(tex, width, height, internal_format);
 }
 
 #ifdef HAVE_OPENGLES3
@@ -2982,7 +3085,7 @@ static void gl_state_snapshots_clear(gl_renderer *renderer)
 
 static void gl_state_images(gl_renderer *renderer, const gl_texture **images)
 {
-   images[GL_STATE_COLOR]   = &renderer->fb_out;
+   images[GL_STATE_COLOR]   = gl_draw_color(renderer);
    images[GL_STATE_DEPTH]   = &renderer->fb_out_depth;
    images[GL_STATE_NATIVE]  = &renderer->fb_texture;
    images[GL_STATE_PALETTE] = &renderer->palette_texture;
@@ -2999,8 +3102,9 @@ static struct gl_state_snapshot *gl_state_snapshot_new(
       return NULL;
 
    for (i = 0; i < GL_STATE_IMAGE_COUNT; i++)
-      if (!gl_texture_init(&snapshot->images[i], images[i]->width,
-               images[i]->height, images[i]->internal_format))
+      if (!gl_texture_init_samples(&snapshot->images[i], images[i]->width,
+               images[i]->height, images[i]->internal_format,
+               images[i]->samples))
          break;
    /* The native texture is the one left bound between draws. */
    glBindTexture(GL_TEXTURE_2D, renderer->fb_texture.id);
@@ -3013,8 +3117,9 @@ static struct gl_state_snapshot *gl_state_snapshot_new(
 
 static void gl_state_copy_image(const gl_texture *src, const gl_texture *dst)
 {
-   gl_caps.fp_glCopyImageSubData(src->id, GL_TEXTURE_2D, 0, 0, 0, 0,
-         dst->id, GL_TEXTURE_2D, 0, 0, 0, 0, src->width, src->height, 1);
+   gl_caps.fp_glCopyImageSubData(src->id, gl_texture_target(src), 0, 0, 0, 0,
+         dst->id, gl_texture_target(dst), 0, 0, 0, 0,
+         src->width, src->height, 1);
 }
 
 /* No glGetError here: on threaded GL drivers each call waits for the
@@ -3047,7 +3152,7 @@ bool rhi_gl_snapshot_save(uint32_t *slot, uint32_t *gen)
    unsigned i;
 
    if (!rhi_gl_context_ready() || !gl_caps.fp_glCopyImageSubData ||
-       (renderer->internal_upscaling == 1 &&
+       (renderer->internal_upscaling == 1 && !renderer->msaa.color.id &&
         renderer->fb_out.internal_format == GL_RGB5_A1))
       return false;
 
@@ -3056,7 +3161,8 @@ bool rhi_gl_snapshot_save(uint32_t *slot, uint32_t *gen)
    bytes = 0;
    for (i = 0; i < GL_STATE_IMAGE_COUNT; i++)
       bytes += (uint64_t)images[i]->width * images[i]->height *
-            (images[i]->internal_format == GL_RGBA16F ? 8 : 4);
+            (images[i]->internal_format == GL_RGBA16F ? 8 : 4) *
+            (images[i]->samples ? images[i]->samples : 1);
 
    for (i = 0; i < GL_STATE_SNAPSHOT_SLOTS; i++)
       if (!renderer->state_snapshots[i] ||
@@ -3114,6 +3220,7 @@ bool rhi_gl_snapshot_restore(uint32_t slot, uint32_t gen)
 
    snapshot = renderer->state_snapshots[slot];
    gl_state_copy_images(renderer, snapshot, true);
+   gl_msaa_written(renderer, 0, 0, VRAM_WIDTH_PIXELS, VRAM_HEIGHT);
 
    renderer->vram_sync = snapshot->vram_sync;
    gl_vram_sync_invalidate_scaled(renderer);
@@ -3178,11 +3285,13 @@ static void gl_slot_copy(gl_renderer *renderer,
 
    if (gl_caps.fp_glCopyImageSubData)
    {
-      gl_caps.fp_glCopyImageSubData(src->id, GL_TEXTURE_2D, 0, sx, sy, 0,
-            dst->id, GL_TEXTURE_2D, 0, dx, dy, 0, w, h, 1);
+      gl_caps.fp_glCopyImageSubData(src->id, gl_texture_target(src), 0,
+            sx, sy, 0, dst->id, gl_texture_target(dst), 0, dx, dy, 0,
+            w, h, 1);
       if (src_depth)
-         gl_caps.fp_glCopyImageSubData(src_depth->id, GL_TEXTURE_2D, 0,
-               sx, sy, 0, dst_depth->id, GL_TEXTURE_2D, 0, dx, dy, 0,
+         gl_caps.fp_glCopyImageSubData(src_depth->id,
+               gl_texture_target(src_depth), 0, sx, sy, 0,
+               dst_depth->id, gl_texture_target(dst_depth), 0, dx, dy, 0,
                w, h, 1);
       return;
    }
@@ -3222,19 +3331,19 @@ static void gl_slot_copy(gl_renderer *renderer,
    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
 }
 
-/* tex as a texture of that size and format, made again only when they
- * are not its own. */
+/* tex as a texture of that size, format and samples, made again only when
+ * they are not its own. */
 static bool gl_slot_texture(gl_renderer *renderer, gl_texture *tex,
-      unsigned width, unsigned height, GLenum format)
+      unsigned width, unsigned height, GLenum format, unsigned samples)
 {
    bool made;
 
    if (     tex->id && tex->width == width && tex->height == height
-         && tex->internal_format == format)
+         && tex->internal_format == format && tex->samples == samples)
       return true;
    glDeleteTextures(1, &tex->id);
    memset(tex, 0, sizeof(*tex));
-   made = gl_texture_init(tex, width, height, format);
+   made = gl_texture_init_samples(tex, width, height, format, samples);
    /* The native texture is the one left bound between draws. */
    glBindTexture(GL_TEXTURE_2D, renderer->fb_texture.id);
    if (made)
@@ -3264,7 +3373,8 @@ unsigned rhi_gl_slot_begin(void)
    gl_state_images(renderer, live);
    for (i = 0; i < GL_STATE_IMAGE_COUNT; i++)
       if (!gl_slot_texture(renderer, &renderer->slot_stash[i],
-               live[i]->width, live[i]->height, live[i]->internal_format))
+               live[i]->width, live[i]->height, live[i]->internal_format,
+               live[i]->samples))
          return 0;
 
    if (!gl_draw_buffer_is_empty(renderer->command_buffer))
@@ -3299,6 +3409,7 @@ void rhi_gl_slot_stash(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
       gl_slot_copy(renderer, &kept[GL_STATE_COLOR], &kept[GL_STATE_DEPTH],
             live[GL_STATE_COLOR], live[GL_STATE_DEPTH],
             x * up, y * up, x * up, y * up, w * up, h * up);
+      gl_msaa_written(renderer, x, y, w, h);
       gl_slot_copy(renderer, &kept[GL_STATE_NATIVE], NULL,
             live[GL_STATE_NATIVE], NULL, x, y, x, y, w, h);
    }
@@ -3323,11 +3434,11 @@ bool rhi_gl_slot_capture(unsigned slot, uint16_t x, uint16_t y,
    up = (GLint)renderer->internal_upscaling;
    if (!gl_slot_texture(renderer, &renderer->slot_tex[slot],
             (unsigned)(w * up), (unsigned)(h * up),
-            renderer->fb_out.internal_format))
+            renderer->fb_out.internal_format, 0))
       return false;
    if (!gl_draw_buffer_is_empty(renderer->command_buffer))
       gl_renderer_draw(renderer);
-   gl_slot_copy(renderer, &renderer->fb_out, NULL,
+   gl_slot_copy(renderer, gl_picture(renderer, x, y, w, h), NULL,
          &renderer->slot_tex[slot], NULL, x * up, y * up, 0, 0,
          w * up, h * up);
    return true;
@@ -4132,8 +4243,10 @@ static void gl_renderer_draw(gl_renderer *renderer)
 {
    size_t bi;
    struct gl_batch_state held;
-   GLint semi_uniform = -1, mask_uniform = -1, native_uniform = -1;
-   GLint color_uniform = -1, hot_uniform = -1;
+   /* The program in use and its uniforms: the command buffer's, or the one
+    * that blends with a multisampled target's copy itself */
+   const gl_program *program = NULL;
+   const GLint *loc = renderer ? renderer->cmd_loc : NULL;
    /* Read binding to restore after color-blend snapshots, queried at most
     * once per draw. */
    GLint read_fb = -1;
@@ -4159,16 +4272,17 @@ static void gl_renderer_draw(gl_renderer *renderer)
 
    if (renderer->command_buffer->program)
    {
-      /* The ceiling and zero passes have uniforms of their own. */
-      semi_uniform = renderer->cmd_loc[GL_CMD_LOC_SEMI];
-      mask_uniform = renderer->cmd_loc[GL_CMD_LOC_MASK];
-      native_uniform = renderer->cmd_loc[GL_CMD_LOC_NATIVE];
-      color_uniform = renderer->cmd_loc[GL_CMD_LOC_COLOR];
-      hot_uniform = renderer->cmd_loc[GL_CMD_LOC_HOT];
-      glUseProgram(renderer->command_buffer->program->id);
+      program = renderer->command_buffer->program;
       glActiveTexture(GL_TEXTURE2);
       glBindTexture(GL_TEXTURE_2D, renderer->palette_texture.id);
-      glUniform1ui(renderer->cmd_loc[GL_CMD_LOC_FEEDBACK_UPSCALING],
+      if (renderer->msaa.blend_program)
+      {
+         glUseProgram(renderer->msaa.blend_program->id);
+         glUniform1ui(renderer->msaa.blend_loc[GL_CMD_LOC_FEEDBACK_UPSCALING],
+               renderer->fb_feedback_texture.id ? renderer->internal_upscaling : 0);
+      }
+      glUseProgram(program->id);
+      glUniform1ui(loc[GL_CMD_LOC_FEEDBACK_UPSCALING],
             renderer->fb_feedback_texture.id ? renderer->internal_upscaling : 0);
       glActiveTexture(GL_TEXTURE0);
    }
@@ -4216,6 +4330,30 @@ static void gl_renderer_draw(gl_renderer *renderer)
          if (it->clear_depth)
             glClear(GL_DEPTH_BUFFER_BIT);
 
+         if (it->area[2] > it->area[0] && it->area[3] > it->area[1])
+            gl_msaa_written(renderer,
+                  it->area[0] > 0 ? it->area[0] : 0,
+                  it->area[1] > 0 ? it->area[1] : 0,
+                  it->area[2] - (it->area[0] > 0 ? it->area[0] : 0),
+                  it->area[3] - (it->area[1] > 0 ? it->area[1] : 0));
+
+         if (renderer->msaa.blend_program && program)
+         {
+            const gl_program *with = color_blend
+                  ? renderer->msaa.blend_program
+                  : renderer->command_buffer->program;
+            if (with != program)
+            {
+               program = with;
+               loc     = color_blend ? renderer->msaa.blend_loc
+                       : renderer->cmd_loc;
+               glUseProgram(program->id);
+               /* (the other's uniforms) */
+               held.semi = held.mask = held.native = held.color = ~0u;
+               held.hot  = held.hd   = ~0u;
+            }
+         }
+
          /* Mask bits */
          if (held.stencil_op != (it->set_mask ? 1u : 0u))
          {
@@ -4232,14 +4370,14 @@ static void gl_renderer_draw(gl_renderer *renderer)
       opaque = it->opaque;
       if (renderer->command_buffer->program)
       {
-         gl_batch_uniform(semi_uniform, &held.semi, opaque && !it->set_texels ? 0u : 1u);
-         gl_batch_uniform(mask_uniform, &held.mask, it->force_mask ? 1u : 0u);
-         gl_batch_uniform(native_uniform, &held.native, native_average ? 1u : native_quarter ? 2u : 0u);
-         gl_batch_uniform(color_uniform, &held.color, color_blend ? (unsigned)it->transparency_mode + 1u : 0u);
+         gl_batch_uniform(loc[GL_CMD_LOC_SEMI], &held.semi, opaque && !it->set_texels ? 0u : 1u);
+         gl_batch_uniform(loc[GL_CMD_LOC_MASK], &held.mask, it->force_mask ? 1u : 0u);
+         gl_batch_uniform(loc[GL_CMD_LOC_NATIVE], &held.native, native_average ? 1u : native_quarter ? 2u : 0u);
+         gl_batch_uniform(loc[GL_CMD_LOC_COLOR], &held.color, color_blend ? (unsigned)it->transparency_mode + 1u : 0u);
          /* "HDR Additive Overbright": skip the source clamp for plain
           * additive draws on the fp16 target only, matching the Vulkan
           * renderer (primitive.frag gates hot on BLEND_ADD). */
-         gl_batch_uniform(hot_uniform, &held.hot,
+         gl_batch_uniform(loc[GL_CMD_LOC_HOT], &held.hot,
                (renderer->fb_out_fp16 &&
                 ((psx_hdr_overbright_hot && !it->opaque &&
                   it->transparency_mode == SEMI_TRANSPARENCY_MODE_ADD)
@@ -4347,21 +4485,27 @@ static void gl_renderer_draw(gl_renderer *renderer)
             glActiveTexture(GL_TEXTURE0);
             if (um)
             {
-               gl_batch_uniform(renderer->cmd_loc[GL_CMD_LOC_HD_ENABLED], &held.hd, img ? 1u : 0u);
-               glUniform4i(renderer->cmd_loc[GL_CMD_LOC_HD_VRAM_RECT],
+               gl_batch_uniform(loc[GL_CMD_LOC_HD_ENABLED], &held.hd, img ? 1u : 0u);
+               glUniform4i(loc[GL_CMD_LOC_HD_VRAM_RECT],
                      hd.vram_rect.x, hd.vram_rect.y,
                      hd.vram_rect.width, hd.vram_rect.height);
-               glUniform4i(renderer->cmd_loc[GL_CMD_LOC_HD_TEXEL_RECT],
+               glUniform4i(loc[GL_CMD_LOC_HD_TEXEL_RECT],
                      hd.texel_rect.x, hd.texel_rect.y,
                      hd.texel_rect.width, hd.texel_rect.height);
             }
          }
          else if (um)
-            gl_batch_uniform(renderer->cmd_loc[GL_CMD_LOC_HD_ENABLED], &held.hd, 0u);
+            gl_batch_uniform(loc[GL_CMD_LOC_HD_ENABLED], &held.hd, 0u);
 
       /* Drawing */
       if (!gl_draw_buffer_is_empty(renderer->command_buffer))
       {
+#ifdef GL_HAVE_MSAA
+         /* (a line of samples is another shape than the one of pixels) */
+         const bool line = renderer->msaa.color.id && it->draw_mode == GL_LINES;
+         if (line)
+            glDisable(GL_MULTISAMPLE);
+#endif
          /* This method doesn't call prepare_draw/finalize_draw itself, it
           * must be handled by the caller. This is because this command
           * can be called several times on the same buffer (i.e. multiple
@@ -4390,10 +4534,20 @@ static void gl_renderer_draw(gl_renderer *renderer)
                glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_fb);
             glBindFramebuffer(GL_READ_FRAMEBUFFER, renderer->fb_out_fbo);
             glActiveTexture(GL_TEXTURE4);
-            glBindTexture(GL_TEXTURE_2D, renderer->blend_texture.id);
+            glBindTexture(gl_texture_target(&renderer->blend_texture),
+                  renderer->blend_texture.id);
             for (first = it->first; first < it->first + it->count; first += stride)
             {
-               if (it->blend_rect[2] > 0 && it->blend_rect[3] > 0)
+               if (it->blend_rect[2] > 0 && it->blend_rect[3] > 0
+                     && renderer->blend_texture.samples)
+                  gl_caps.fp_glCopyImageSubData(renderer->msaa.color.id,
+                        gl_texture_target(&renderer->msaa.color), 0,
+                        it->blend_rect[0], it->blend_rect[1], 0,
+                        renderer->blend_texture.id,
+                        gl_texture_target(&renderer->blend_texture), 0,
+                        it->blend_rect[0], it->blend_rect[1], 0,
+                        it->blend_rect[2], it->blend_rect[3], 1);
+               else if (it->blend_rect[2] > 0 && it->blend_rect[3] > 0)
                   glCopyTexSubImage2D(GL_TEXTURE_2D, 0,
                         it->blend_rect[0], it->blend_rect[1],
                         it->blend_rect[0], it->blend_rect[1],
@@ -4446,6 +4600,10 @@ static void gl_renderer_draw(gl_renderer *renderer)
             /* (this one's blending is left behind) */
             held.blend_src = held.blend_dst = held.blend_func = ~0u;
          }
+#ifdef GL_HAVE_MSAA
+         if (line)
+            glEnable(GL_MULTISAMPLE);
+#endif
       }
 
          if (hd_owned)
@@ -4481,9 +4639,14 @@ static void gl_command_locate(gl_renderer *renderer)
    };
    unsigned i;
    for (i = 0; i < 11; i++)
+   {
       renderer->cmd_loc[i] = renderer->command_buffer->program
          ? gl_uniform_map_get(&renderer->command_buffer->program->uniforms, names[i])
          : -1;
+      renderer->msaa.blend_loc[i] = renderer->msaa.blend_program
+         ? gl_uniform_map_get(&renderer->msaa.blend_program->uniforms, names[i])
+         : -1;
+   }
 }
 
 /* Compiles and links a program; NULL on failure. */
@@ -4545,6 +4708,327 @@ static void gl_draw_rect(gl_renderer *renderer, GLint rect,
    glUniform4f(rect, (GLfloat)x0, (GLfloat)y0, (GLfloat)x1, (GLfloat)y1);
    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
+
+/* The format of the picture for the screen: the average of RGB5 samples
+ * lies between their codes. */
+static GLenum gl_picture_format(GLenum format, unsigned samples)
+{
+   return samples > 1 && format == GL_RGB5_A1 ? GL_RGBA8 : format;
+}
+
+#ifdef GL_HAVE_MSAA
+/* The tiles of row @row a rect takes, which may go over VRAM's edges */
+static uint16_t gl_msaa_row(unsigned x, unsigned y, unsigned w, unsigned h,
+      unsigned row)
+{
+   unsigned first, last, i;
+   uint16_t bits = 0;
+   if (!w || !h)
+      return 0;
+   y    &= VRAM_HEIGHT - 1;
+   first = y / GL_MSAA_TILE;
+   last  = (y + h - 1) / GL_MSAA_TILE;
+   if (row < first)
+      row += GL_MSAA_ROWS;
+   if (row > last)
+      return 0;
+   x    &= VRAM_WIDTH_PIXELS - 1;
+   first = x / GL_MSAA_TILE;
+   last  = (x + w - 1) / GL_MSAA_TILE;
+   if (last - first >= GL_MSAA_COLS)
+      return 0xffff;
+   for (i = first; i <= last; i++)
+      bits |= (uint16_t)(1u << (i % GL_MSAA_COLS));
+   return bits;
+}
+#endif
+
+/* That rect of the target was written: the pictures made from it are out of
+ * date there. */
+static void gl_msaa_written(gl_renderer *renderer,
+      unsigned x, unsigned y, unsigned w, unsigned h)
+{
+#ifdef GL_HAVE_MSAA
+   unsigned row;
+   if (!renderer->msaa.color.id)
+      return;
+   for (row = 0; row < GL_MSAA_ROWS; row++)
+   {
+      uint16_t bits = gl_msaa_row(x, y, w, h, row);
+      renderer->msaa.picture_stale[row] |= bits;
+      renderer->msaa.native_stale[row]  |= bits;
+   }
+#else
+   (void)renderer; (void)x; (void)y; (void)w; (void)h;
+#endif
+}
+
+#ifdef GL_HAVE_MSAA
+/* Draws the target into @dst where @stale and the rect have it, with the
+ * averaging program or the one taking a sample of each native pixel. A
+ * rect alone (@stale NULL) is drawn as it is. */
+static void gl_msaa_draw(gl_renderer *renderer, const gl_texture *dst,
+      uint16_t *stale, bool native,
+      unsigned x, unsigned y, unsigned w, unsigned h)
+{
+   const struct gl_msaa *m   = &renderer->msaa;
+   const gl_program     *p   = native ? m->native_program : m->resolve_program;
+   const GLint          *loc = native ? m->native_loc : m->resolve_loc;
+   GLint program, vao, active, read_fbo, draw_fbo, viewport[4];
+   GLboolean scissor, blend, depth, stencil;
+   uint16_t take[GL_MSAA_ROWS];
+   uint16_t any = 0;
+   unsigned row;
+
+   if (stale)
+   {
+      for (row = 0; row < GL_MSAA_ROWS; row++)
+      {
+         take[row] = (uint16_t)(stale[row] & gl_msaa_row(x, y, w, h, row));
+         any      |= take[row];
+      }
+      if (!any)
+         return;
+   }
+
+   glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+   glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
+   glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+   glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_fbo);
+   glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw_fbo);
+   glGetIntegerv(GL_VIEWPORT, viewport);
+   scissor = glIsEnabled(GL_SCISSOR_TEST);
+   blend   = glIsEnabled(GL_BLEND);
+   depth   = glIsEnabled(GL_DEPTH_TEST);
+   stencil = glIsEnabled(GL_STENCIL_TEST);
+   glDisable(GL_SCISSOR_TEST);
+   glDisable(GL_BLEND);
+   glDisable(GL_DEPTH_TEST);
+   glDisable(GL_STENCIL_TEST);
+
+   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m->fbo);
+   glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+         GL_TEXTURE_2D, dst->id, 0);
+   glViewport(0, 0, (GLsizei)dst->width, (GLsizei)dst->height);
+   glActiveTexture(GL_TEXTURE0 + GL_COPY_UNIT);
+   glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, m->color.id);
+   glUseProgram(p->id);
+   glUniform1i(loc[GL_MSAA_LOC_SRC], GL_COPY_UNIT);
+   if (native)
+      glUniform1i(loc[GL_MSAA_LOC_SCALE], (GLint)renderer->internal_upscaling);
+   else
+   {
+      glUniform1i(loc[GL_MSAA_LOC_SAMPLES], (GLint)m->color.samples);
+      glUniform1i(loc[GL_MSAA_LOC_EOTF], psx_hdr_sdr_eotf);
+      glUniform1i(loc[GL_MSAA_LOC_WEIGHTED],
+            m->color.internal_format == GL_RGBA16F);
+      glUniform1i(loc[GL_MSAA_LOC_EXPAND],
+            m->color.internal_format != GL_RGB5_A1
+            || dst->internal_format == GL_RGB5_A1 ? 0
+            : renderer->color_mode == PSX_INTERNAL_COLOR_NATIVE ? 1 : 2);
+   }
+
+   if (!stale)
+      gl_draw_rect(renderer, loc[GL_MSAA_LOC_RECT], x, y, x + w, y + h);
+   else
+      for (row = 0; row < GL_MSAA_ROWS; row++)
+      {
+         unsigned col = 0;
+         while (col < GL_MSAA_COLS)
+         {
+            unsigned end;
+            if (!(take[row] & (1u << col)))
+            {
+               col++;
+               continue;
+            }
+            for (end = col; end < GL_MSAA_COLS
+                  && (take[row] & (1u << end)); end++);
+            gl_draw_rect(renderer, loc[GL_MSAA_LOC_RECT],
+                  col * GL_MSAA_TILE, row * GL_MSAA_TILE,
+                  end * GL_MSAA_TILE, (row + 1) * GL_MSAA_TILE);
+            col = end;
+         }
+         stale[row] &= (uint16_t)~take[row];
+      }
+
+   glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+         GL_TEXTURE_2D, 0, 0);
+   glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, 0);
+   glActiveTexture((GLenum)active);
+   glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)read_fbo);
+   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)draw_fbo);
+   glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+   glUseProgram((GLuint)program);
+   glBindVertexArray((GLuint)vao);
+   if (scissor) glEnable(GL_SCISSOR_TEST);
+   if (blend)   glEnable(GL_BLEND);
+   if (depth)   glEnable(GL_DEPTH_TEST);
+   if (stencil) glEnable(GL_STENCIL_TEST);
+}
+#endif
+
+/* fb_out as the screen shows it, up to date in that rect. What is queued
+ * has been drawn. */
+static const gl_texture *gl_picture(gl_renderer *renderer,
+      unsigned x, unsigned y, unsigned w, unsigned h)
+{
+#ifdef GL_HAVE_MSAA
+   if (renderer->msaa.color.id)
+      gl_msaa_draw(renderer, &renderer->fb_out, renderer->msaa.picture_stale,
+            false, x, y, w, h);
+#else
+   (void)x; (void)y; (void)w; (void)h;
+#endif
+   return &renderer->fb_out;
+}
+
+/* The texture the native pixels of that rect are read from, up to date
+ * there, and how many of its texels one is (@scale). */
+static const gl_texture *gl_native_source(gl_renderer *renderer,
+      unsigned x, unsigned y, unsigned w, unsigned h, unsigned *scale)
+{
+#ifdef GL_HAVE_MSAA
+   if (renderer->msaa.color.id)
+   {
+      gl_msaa_draw(renderer, &renderer->msaa.native,
+            renderer->msaa.native_stale, true, x, y, w, h);
+      *scale = 1;
+      return &renderer->msaa.native;
+   }
+#else
+   (void)x; (void)y; (void)w; (void)h;
+#endif
+   *scale = renderer->internal_upscaling ? renderer->internal_upscaling : 1;
+   return &renderer->fb_out;
+}
+
+/* A source with lines put after its #version. The caller frees it. */
+static char *gl_shader_with(const char *src, const char *lines)
+{
+   const char *rest = strchr(src, '\n');
+   size_t      head = rest ? (size_t)(rest - src) + 1 : 0;
+   size_t      len  = strlen(lines);
+   char       *out  = (char *)malloc(strlen(src) + len + 1);
+   if (!out)
+      return NULL;
+   memcpy(out, src, head);
+   memcpy(out + head, lines, len);
+   strcpy(out + head + len, src + head);
+   return out;
+}
+
+static void gl_program_drop(gl_program **program)
+{
+   if (!*program)
+      return;
+   gl_program_free(*program);
+   free(*program);
+   *program = NULL;
+}
+
+/* How many samples the target can have, of those asked for: 1 for none.
+ * The programs are built here, when the option is. */
+static unsigned gl_msaa_ready(gl_renderer *renderer, unsigned wanted)
+{
+#ifdef GL_HAVE_MSAA
+   static const char *const names[GL_MSAA_LOC_COUNT] = {
+      "rect", "src", "scale", "samples", "sdr_eotf", "weighted", "expand"
+   };
+   struct gl_msaa *m = &renderer->msaa;
+   GLint color = 0, depth = 0;
+   unsigned i;
+
+   if (wanted <= 1)
+      return 1;
+   if (!gl_caps.fp_glCopyImageSubData || !gl_caps.fp_glBlitFramebuffer
+         || !glTexImage2DMultisample)
+   {
+      log_cb(RETRO_LOG_WARN, "[OpenGL]: No MSAA: the driver has no "
+            "multisample textures, or no glCopyImageSubData.\n");
+      return 1;
+   }
+   if (!m->resolve_program)
+   {
+      m->resolve_program = gl_program_build(image_load_vertex,
+            msaa_resolve_fragment);
+      m->native_program  = gl_program_build(image_load_vertex,
+            msaa_native_fragment);
+      if (!m->resolve_program || !m->native_program)
+      {
+         gl_program_drop(&m->resolve_program);
+         gl_program_drop(&m->native_program);
+         return 1;
+      }
+      for (i = 0; i < GL_MSAA_LOC_COUNT; i++)
+      {
+         m->resolve_loc[i] = gl_uniform_map_get(
+               &m->resolve_program->uniforms, names[i]);
+         m->native_loc[i]  = gl_uniform_map_get(
+               &m->native_program->uniforms, names[i]);
+      }
+      glGenFramebuffers(1, &m->fbo);
+   }
+   glGetIntegerv(GL_MAX_COLOR_TEXTURE_SAMPLES, &color);
+   glGetIntegerv(GL_MAX_DEPTH_TEXTURE_SAMPLES, &depth);
+   if (depth < color)
+      color = depth;
+   while (wanted > 1 && wanted > (unsigned)color)
+      wanted >>= 1;
+   return wanted;
+#else
+   (void)renderer; (void)wanted;
+   return 1;
+#endif
+}
+
+/* The multisampled target and what is read of it, for @color of its size.
+ * True with nothing made where there are no samples to have. */
+static bool gl_msaa_make(gl_texture *color, gl_texture *native,
+      uint32_t width, uint32_t height, GLenum format, unsigned samples)
+{
+   return samples <= 1 ||
+         (gl_texture_init_samples(color, width, height, format, samples) &&
+          gl_texture_init(native, VRAM_WIDTH_PIXELS, VRAM_HEIGHT, format));
+}
+
+static void gl_msaa_take(gl_renderer *renderer,
+      const gl_texture *color, const gl_texture *native)
+{
+   glDeleteTextures(1, &renderer->msaa.color.id);
+   glDeleteTextures(1, &renderer->msaa.native.id);
+   renderer->msaa.color  = *color;
+   renderer->msaa.native = *native;
+   gl_msaa_written(renderer, 0, 0, VRAM_WIDTH_PIXELS, VRAM_HEIGHT);
+}
+
+static void gl_msaa_free(gl_renderer *renderer)
+{
+   gl_program_drop(&renderer->msaa.resolve_program);
+   gl_program_drop(&renderer->msaa.native_program);
+   gl_program_drop(&renderer->msaa.blend_program);
+   if (renderer->msaa.fbo)
+      glDeleteFramebuffers(1, &renderer->msaa.fbo);
+   glDeleteTextures(1, &renderer->msaa.color.id);
+   glDeleteTextures(1, &renderer->msaa.native.id);
+   memset(&renderer->msaa, 0, sizeof(renderer->msaa));
+}
+
+static unsigned gl_option_msaa(void)
+{
+   struct retro_variable var;
+   unsigned long samples = 1;
+   var.key   = BEETLE_OPT(msaa);
+   var.value = NULL;
+   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+      samples = strtoul(var.value, NULL, 10);
+   return samples > 1 && samples <= 16 && !(samples & (samples - 1))
+         ? (unsigned)samples : 1u;
+}
+
+/* What the target has now, 1 being none */
+#define gl_msaa_samples(renderer) \
+   ((renderer)->msaa.color.id ? (renderer)->msaa.color.samples : 1u)
 
 /* Color alpha is the VRAM mask bit; stencil is only its draw-test mirror.
  * Upload both together, including reset/restore and format changes. The
@@ -4753,28 +5237,35 @@ static bool gl_use_byte_color_storage(uint8_t filter)
 /* Stage all scaled attachments together. When the FBO rejects them its
  * previous attachments are restored before discarding the candidates. */
 static bool gl_allocate_scaled_vram(gl_renderer *renderer,
-      unsigned scale, GLenum format, bool needs_blend,
+      unsigned scale, GLenum format, unsigned samples, bool needs_blend,
       const uint16_t *vram, unsigned upload_conversion)
 {
    unsigned width = VRAM_WIDTH_PIXELS * scale;
    unsigned height = VRAM_HEIGHT * scale;
    gl_texture color = {0};
+   gl_texture target = {0};
+   gl_texture source = {0};
    gl_texture blend = {0};
    gl_texture depth = {0};
    gl_texture native = {0};
 
-   if (!gl_texture_init(&color, width, height, format) ||
-       (needs_blend && !gl_texture_init(&blend, width, height, GL_RGBA8)) ||
-       !gl_texture_init(&depth, width, height, GL_DEPTH24_STENCIL8) ||
+   if (!gl_texture_init(&color, width, height,
+            gl_picture_format(format, samples)) ||
+       !gl_msaa_make(&target, &source, width, height, format, samples) ||
+       (needs_blend && !gl_texture_init_samples(&blend, width, height,
+            GL_RGBA8, samples)) ||
+       !gl_texture_init_samples(&depth, width, height, GL_DEPTH24_STENCIL8,
+            samples) ||
        (vram && !gl_texture_init(&native, VRAM_WIDTH_PIXELS, VRAM_HEIGHT, GL_RGB5_A1)))
       goto failed;
 
-   if (!gl_framebuffer_configure(renderer->fb_out_fbo, &color, &depth) ||
+   if (!gl_framebuffer_configure(renderer->fb_out_fbo,
+            target.id ? &target : &color, &depth) ||
        (vram && (!gl_renderer_seed_vram(renderer, &native, &color, vram, upload_conversion) ||
           !gl_framebuffer_configure(renderer->fb_texture_fbo, &native, NULL))))
    {
       if (renderer->fb_out.id)
-         gl_framebuffer_configure(renderer->fb_out_fbo, &renderer->fb_out,
+         gl_framebuffer_configure(renderer->fb_out_fbo, gl_draw_color(renderer),
                &renderer->fb_out_depth);
       if (renderer->fb_texture_fbo)
          gl_framebuffer_configure(renderer->fb_texture_fbo, &renderer->fb_texture, NULL);
@@ -4787,6 +5278,7 @@ static bool gl_allocate_scaled_vram(gl_renderer *renderer,
    renderer->blend_texture = blend;
    glDeleteTextures(1, &renderer->fb_out_depth.id);
    renderer->fb_out_depth = depth;
+   gl_msaa_take(renderer, &target, &source);
    if (vram)
    {
       glDeleteTextures(1, &renderer->fb_texture.id);
@@ -4797,6 +5289,8 @@ static bool gl_allocate_scaled_vram(gl_renderer *renderer,
 
 failed:
    glDeleteTextures(1, &color.id);
+   glDeleteTextures(1, &target.id);
+   glDeleteTextures(1, &source.id);
    glDeleteTextures(1, &blend.id);
    glDeleteTextures(1, &depth.id);
    glDeleteTextures(1, &native.id);
@@ -4817,13 +5311,15 @@ static bool gl_blit_fb_out(gl_renderer *renderer, gl_texture *dst,
  * storage keep their precision. The native mirror is made current and
  * kept, the mask bit drawn from it into the new stencil. */
 static bool gl_rescale_scaled_vram(gl_renderer *renderer,
-      unsigned scale, GLenum format, bool needs_blend)
+      unsigned scale, GLenum format, unsigned samples, bool needs_blend)
 {
 #ifdef GL_READ_FRAMEBUFFER
    unsigned width = VRAM_WIDTH_PIXELS * scale;
    unsigned height = VRAM_HEIGHT * scale;
    const GLint *loc = renderer->image_load_loc;
    gl_texture color = {0};
+   gl_texture target = {0};
+   gl_texture source = {0};
    gl_texture blend = {0};
    gl_texture depth = {0};
    gl_texture native = {0};
@@ -4839,17 +5335,22 @@ static bool gl_rescale_scaled_vram(gl_renderer *renderer,
    glDisable(GL_DEPTH_TEST);
    gl_resolve_vram_sync(renderer);
 
-   if (!gl_texture_init(&color, width, height, format) ||
-       (needs_blend && !gl_texture_init(&blend, width, height, GL_RGBA8)) ||
-       !gl_texture_init(&depth, width, height, GL_DEPTH24_STENCIL8) ||
+   if (!gl_texture_init(&color, width, height,
+            gl_picture_format(format, samples)) ||
+       !gl_msaa_make(&target, &source, width, height, format, samples) ||
+       (needs_blend && !gl_texture_init_samples(&blend, width, height,
+            GL_RGBA8, samples)) ||
+       !gl_texture_init_samples(&depth, width, height, GL_DEPTH24_STENCIL8,
+            samples) ||
        !gl_texture_init(&native, VRAM_WIDTH_PIXELS, VRAM_HEIGHT, format) ||
        !gl_blit_fb_out(renderer, &native, 1, 0, 0,
             VRAM_WIDTH_PIXELS, VRAM_HEIGHT))
       goto failed;
 
-   if (!gl_framebuffer_configure(renderer->fb_out_fbo, &color, &depth))
+   if (!gl_framebuffer_configure(renderer->fb_out_fbo,
+            target.id ? &target : &color, &depth))
    {
-      gl_framebuffer_configure(renderer->fb_out_fbo, &renderer->fb_out,
+      gl_framebuffer_configure(renderer->fb_out_fbo, gl_draw_color(renderer),
             &renderer->fb_out_depth);
       goto failed;
    }
@@ -4881,7 +5382,7 @@ static bool gl_rescale_scaled_vram(gl_renderer *renderer,
    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
    if (glGetError() != GL_NO_ERROR)
    {
-      gl_framebuffer_configure(renderer->fb_out_fbo, &renderer->fb_out,
+      gl_framebuffer_configure(renderer->fb_out_fbo, gl_draw_color(renderer),
             &renderer->fb_out_depth);
       goto failed;
    }
@@ -4893,10 +5394,13 @@ static bool gl_rescale_scaled_vram(gl_renderer *renderer,
    renderer->blend_texture = blend;
    glDeleteTextures(1, &renderer->fb_out_depth.id);
    renderer->fb_out_depth = depth;
+   gl_msaa_take(renderer, &target, &source);
    return true;
 
 failed:
    glDeleteTextures(1, &color.id);
+   glDeleteTextures(1, &target.id);
+   glDeleteTextures(1, &source.id);
    glDeleteTextures(1, &blend.id);
    glDeleteTextures(1, &depth.id);
    glDeleteTextures(1, &native.id);
@@ -4904,17 +5408,16 @@ failed:
    while (glGetError() != GL_NO_ERROR)
       ;
 #else
-   (void)renderer; (void)scale; (void)format; (void)needs_blend;
+   (void)renderer; (void)scale; (void)format; (void)samples;
+   (void)needs_blend;
 #endif
    return false;
 }
 
-/* The command buffer with the program that samples textures through
- * @filter; NULL when it cannot be built. */
-static gl_draw_buffer *gl_command_buffer_build(uint8_t filter)
+/* The command program's stages that sample textures through @filter */
+static void gl_command_source(uint8_t filter,
+      const char **vertex_src, const char **fragment_src)
 {
-   size_t n_attrs;
-   const gl_attribute *attrs = gl_command_vertex_attributes(&n_attrs);
    const char *vertex        = command_vertex;
    const char *fragment      = command_fragment;
    switch (filter)
@@ -4939,6 +5442,17 @@ static gl_draw_buffer *gl_command_buffer_build(uint8_t filter)
       default:
          break;
    }
+   *vertex_src   = vertex;
+   *fragment_src = fragment;
+}
+
+static gl_draw_buffer *gl_command_buffer_build(uint8_t filter)
+{
+   size_t n_attrs;
+   const gl_attribute *attrs = gl_command_vertex_attributes(&n_attrs);
+   const char *vertex, *fragment;
+   gl_command_source(filter, &vertex, &fragment);
+   /* NULL when it cannot be built */
    return gl_draw_buffer_build(vertex, fragment, VERTEX_BUFFER_LEN,
          sizeof(gl_command_vertex), attrs, n_attrs);
 }
@@ -4953,6 +5467,41 @@ static void gl_command_samplers(gl_program *program)
    glUniform1i(gl_uniform_map_get(&program->uniforms, "palette_texture"), 2);
    glUniform1i(gl_uniform_map_get(&program->uniforms, "fb_feedback_texture"), 3);
    glUniform1i(gl_uniform_map_get(&program->uniforms, "blend_texture"), 4);
+}
+
+/* The program for draws that blend with a copy of a multisampled target:
+ * there with such a target and its copy, for the filter in play. */
+static void gl_command_blend_program(gl_renderer *renderer, uint8_t filter)
+{
+   gl_program_drop(&renderer->msaa.blend_program);
+   if (renderer->blend_texture.samples)
+   {
+      const char *vertex, *fragment;
+      char       *each;
+      gl_command_source(filter, &vertex, &fragment);
+      each = gl_shader_with(fragment, GLSL_PER_SAMPLE);
+      if (each)
+         renderer->msaa.blend_program = gl_program_build(vertex, each);
+      free(each);
+      if (renderer->msaa.blend_program)
+         gl_command_samplers(renderer->msaa.blend_program);
+   }
+   gl_command_locate(renderer);
+}
+
+/* The options the command programs take as uniforms */
+static void gl_command_options(const gl_program *program,
+      uint32_t dither_scaling, uint32_t native_rgb5, uint32_t byte_storage)
+{
+   const struct gl_uniform_map *u;
+   if (!program)
+      return;
+   u = &program->uniforms;
+   glUseProgram(program->id);
+   glUniform1ui(gl_uniform_map_get(u, "dither_scaling"), dither_scaling);
+   glUniform1ui(gl_uniform_map_get(u, "fixed_point_modulation"), !psx_pgxp_color);
+   glUniform1ui(gl_uniform_map_get(u, "native_rgb5"), native_rgb5);
+   glUniform1ui(gl_uniform_map_get(u, "byte_color_storage"), byte_storage);
 }
 
 /* Another filter in play: its command buffer takes the place of the one
@@ -4992,6 +5541,7 @@ static bool gl_renderer_new(gl_renderer *renderer, gl_draw_config config)
    uint32_t native_width;
    uint32_t native_height;
    GLenum texture_storage    = GL_RGB5_A1;
+   unsigned samples;
 
    if (!renderer)
       return false;
@@ -5185,11 +5735,22 @@ static bool gl_renderer_new(gl_renderer *renderer, gl_draw_config config)
    if (!renderer->fb_out_fbo)
       goto texture_failed;
 
+   renderer->msaa.wanted = gl_msaa_ready(renderer, gl_option_msaa());
+   samples               = renderer->msaa.wanted;
    while (upscaling && !gl_allocate_scaled_vram(renderer, upscaling,
-            texture_storage, renderer->byte_color_storage && depth == 16, NULL, 0))
-      upscaling--;
+            texture_storage, samples,
+            renderer->byte_color_storage && depth == 16, NULL, 0))
+   {
+      /* (samples are given up before resolution) */
+      if (samples > 1)
+         samples >>= 1;
+      else
+         upscaling--;
+   }
    if (!upscaling)
       goto texture_failed;
+   if (samples != gl_option_msaa())
+      log_cb(RETRO_LOG_WARN, "[OpenGL]: MSAA is limited to %ux.\n", samples);
    if (upscaling != psx_requested_resolution(environ_cb))
       log_cb(RETRO_LOG_WARN, "[OpenGL]: Internal GPU Resolution is limited to %ux.\n",
             (unsigned)upscaling);
@@ -5212,16 +5773,13 @@ static bool gl_renderer_new(gl_renderer *renderer, gl_draw_config config)
       uint32_t dither_scaling = dither_mode == DITHER_OFF || psx_hdr_active ? 0 :
             (dither_mode == DITHER_UPSCALED ? 1 : upscaling);
       uint32_t native_rgb5 = depth == 16 && !psx_hdr_active;
-      uint32_t fixed_point_modulation = !psx_pgxp_color;
 
       gl_command_samplers(command_buffer->program);
-      glUniform1ui(gl_uniform_map_get(&command_buffer->program->uniforms, "dither_scaling"), dither_scaling);
-      glUniform1ui(gl_uniform_map_get(&command_buffer->program->uniforms,
-               "fixed_point_modulation"), fixed_point_modulation);
-      glUniform1ui(gl_uniform_map_get(&command_buffer->program->uniforms,
-               "native_rgb5"), native_rgb5);
-      glUniform1ui(gl_uniform_map_get(&command_buffer->program->uniforms,
-               "byte_color_storage"), renderer->byte_color_storage);
+      gl_command_blend_program(renderer, filter);
+      gl_command_options(renderer->msaa.blend_program, dither_scaling,
+            native_rgb5, renderer->byte_color_storage);
+      gl_command_options(command_buffer->program, dither_scaling,
+            native_rgb5, renderer->byte_color_storage);
    }
 
    renderer->filter_type = filter;
@@ -6699,6 +7257,7 @@ static void gl_renderer_free(gl_renderer *renderer)
    gl_copy_free(renderer);
 #endif
 
+   gl_msaa_free(renderer);
    glDeleteTextures(1, &renderer->blend_texture.id);
    memset(&renderer->blend_texture, 0, sizeof(renderer->blend_texture));
    glDeleteTextures(1, &renderer->fb_out.id);
@@ -7060,6 +7619,7 @@ static bool retro_refresh_variables(gl_renderer *renderer)
    bool byte_color_storage;
 
    bool new_software_fb;
+   unsigned samples = gl_msaa_ready(renderer, gl_option_msaa());
 
    var.key = BEETLE_OPT(renderer_software_fb);
    new_software_fb = !environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) ||
@@ -7166,8 +7726,9 @@ static bool retro_refresh_variables(gl_renderer *renderer)
    rebuild_fb_out =
       upscaling != renderer->internal_upscaling ||
       depth != renderer->internal_color_depth ||
+      samples != renderer->msaa.wanted ||
       byte_color_storage != renderer->byte_color_storage;
-   /* Only the scale: the GPU carries the image over (gl_rescale_scaled_vram) */
+   /* Only the scale or the samples: the GPU carries the image over (gl_rescale_scaled_vram) */
    scale_only = rebuild_fb_out &&
       depth == renderer->internal_color_depth &&
       byte_color_storage == renderer->byte_color_storage &&
@@ -7187,6 +7748,7 @@ static bool retro_refresh_variables(gl_renderer *renderer)
       upscaling = renderer->internal_upscaling;
       depth = renderer->internal_color_depth;
       filter = renderer->filter_type;
+      samples = renderer->msaa.wanted;
       goto framebuffer_done;
    }
 
@@ -7225,9 +7787,17 @@ static bool retro_refresh_variables(gl_renderer *renderer)
       if (psx_hdr_active)
          texture_storage = renderer->fb_out_fp16 ? GL_RGBA16F : GL_RGBA8;
 
-      if (scale_only && gl_rescale_scaled_vram(renderer, upscaling,
-               texture_storage, byte_color_storage && depth == 16))
-         goto framebuffer_rescaled;
+      if (scale_only)
+      {
+         unsigned with = samples;
+         bool done;
+         while (!(done = gl_rescale_scaled_vram(renderer, upscaling,
+                     texture_storage, with, byte_color_storage && depth == 16))
+               && with > 1)
+            with >>= 1;
+         if (done)
+            goto framebuffer_rescaled;
+      }
       /* The GPU path could not run: seed from a readback, as below */
       if (scale_only && !has_software_fb &&
             !rhi_intf_read_vram(0, 0, VRAM_WIDTH_PIXELS, VRAM_HEIGHT, GPU_get_vram()))
@@ -7246,15 +7816,29 @@ static bool retro_refresh_variables(gl_renderer *renderer)
          vram = gpu_vram;
       }
 
-      seeded = gl_allocate_scaled_vram(renderer, upscaling, texture_storage,
-            byte_color_storage && depth == 16, vram,
-            !byte_color_storage ? 0u : depth == 32 ? 4u : 1u);
+      {
+         unsigned with = samples;
+         while (!(seeded = gl_allocate_scaled_vram(renderer, upscaling,
+                     texture_storage, with, byte_color_storage && depth == 16,
+                     vram, !byte_color_storage ? 0u : depth == 32 ? 4u : 1u))
+               && with > 1)
+            with >>= 1;
+      }
       free(gpu_vram);
       if (!seeded)
          goto framebuffer_kept;
 
 framebuffer_rescaled:
       renderer->presented_resolution = 0;
+#ifdef GL_READ_FRAMEBUFFER
+      /* (the copies' program is for a target with samples, or without) */
+      if (renderer->copy_snapshot.samples != renderer->msaa.color.samples
+            || renderer->msaa.wanted != samples)
+      {
+         gl_copy_free(renderer);
+         gl_copy_init(renderer);
+      }
+#endif
       gl_state_snapshots_clear(renderer);
       gl_slot_clear(renderer);
       renderer->fb_out_internal_format = texture_storage;
@@ -7282,6 +7866,7 @@ framebuffer_kept:
 
 framebuffer_done:
    has_software_fb = new_software_fb;
+   renderer->msaa.wanted = samples;
 
    /* The filter is the program's. (A frontend asked to take up a frame of
     * the size it has does not make the context again.) */
@@ -7301,16 +7886,14 @@ framebuffer_done:
       uint32_t dither_scaling = dither_mode == DITHER_OFF || psx_hdr_active ? 0 :
             (dither_mode == DITHER_UPSCALED ? 1 : upscaling);
       uint32_t native_rgb5 = depth == 16 && !psx_hdr_active;
-      uint32_t fixed_point_modulation = !psx_pgxp_color;
 
-      glUseProgram(renderer->command_buffer->program->id);
-      glUniform1ui(gl_uniform_map_get(&renderer->command_buffer->program->uniforms, "dither_scaling"), dither_scaling);
-      glUniform1ui(gl_uniform_map_get(&renderer->command_buffer->program->uniforms,
-               "fixed_point_modulation"), fixed_point_modulation);
-      glUniform1ui(gl_uniform_map_get(&renderer->command_buffer->program->uniforms,
-               "native_rgb5"), native_rgb5);
-      glUniform1ui(gl_uniform_map_get(&renderer->command_buffer->program->uniforms,
-               "byte_color_storage"), renderer->byte_color_storage);
+      if (filter != renderer->filter_type || (renderer->msaa.blend_program
+               != NULL) != (renderer->blend_texture.samples != 0))
+         gl_command_blend_program(renderer, filter);
+      gl_command_options(renderer->msaa.blend_program, dither_scaling,
+            native_rgb5, renderer->byte_color_storage);
+      gl_command_options(renderer->command_buffer->program, dither_scaling,
+            native_rgb5, renderer->byte_color_storage);
    }
 
    glLineWidth((GLfloat) upscaling);
@@ -7619,12 +8202,14 @@ static void gl_set_native_color_plane(gl_command_vertex *v,
 }
 
 /* Coverage depends on geometry, not color depth or texture sampling. Match
- * Vulkan's original-grid selection without applying it to PGXP or upscaling. */
+ * Vulkan's original-grid selection without applying it to PGXP or upscaling,
+ * nor to samples: on that grid a rectangle ends in the middle of pixels. */
 static bool gl_native_positions(const gl_renderer *renderer,
       const gl_command_vertex *v, unsigned count, int32_t *x, int32_t *y)
 {
    unsigned i;
-   if (renderer->internal_upscaling != 1 || psx_pgxp_mode != 0)
+   if (renderer->internal_upscaling != 1 || renderer->msaa.color.id ||
+         psx_pgxp_mode != 0)
       return false;
    for (i = 0; i < count; i++)
    {
@@ -8755,19 +9340,23 @@ static void compute_vram_framebuffer_dimensions(gl_renderer *renderer)
 static void gl_resolve_vram_sync(gl_renderer *renderer)
 {
    const GLint *loc;
+   const gl_texture *source;
+   unsigned scale;
 
    if (!renderer->vram_sync.pending_count)
       return;
 
-   loc = renderer->image_load_loc;
+   loc    = renderer->image_load_loc;
+   source = gl_native_source(renderer, 0, 0, VRAM_WIDTH_PIXELS, VRAM_HEIGHT,
+         &scale);
    glActiveTexture(GL_TEXTURE1);
-   glBindTexture(GL_TEXTURE_2D, renderer->fb_out.id);
+   glBindTexture(GL_TEXTURE_2D, source->id);
 
    gl_framebuffer_bind(renderer->fb_texture_fbo, &renderer->fb_texture);
 
    glUseProgram(renderer->image_load_program->id);
    glUniform1i(loc[GL_LOAD_LOC_FB_TEXTURE], 1);
-   glUniform1ui(loc[GL_LOAD_LOC_UPSCALING], renderer->internal_upscaling);
+   glUniform1ui(loc[GL_LOAD_LOC_UPSCALING], scale);
    glUniform1ui(loc[GL_LOAD_LOC_CONVERSION],
          gl_native_mirror_conversion(renderer));
    gl_vram_sync_draw_pending(renderer, loc[GL_LOAD_LOC_RECT]);
@@ -8949,9 +9538,8 @@ void rhi_gl_finalize_frame(const void *fb, unsigned width,
 
       GLint depth_24bpp   = (GLint) renderer->config.display_24bpp;
 
-      /* Bind 'fb_out' to texture unit 1 */
-      glActiveTexture(GL_TEXTURE1);
-      glBindTexture(GL_TEXTURE_2D, renderer->fb_out.id);
+      const gl_texture *shown;
+      unsigned shown_scale = renderer->internal_upscaling;
 
       if (renderer->display_vram)
       {
@@ -8963,6 +9551,18 @@ void rhi_gl_finalize_frame(const void *fb, unsigned width,
 
          depth_24bpp = 0;
       }
+
+      /* Bind 'fb_out' to texture unit 1. (24 bits are bytes, not colours to
+       * be averaged: of a multisampled target, a sample is read, and of
+       * those of a row and a half's width.) */
+      if (depth_24bpp)
+         shown = gl_native_source(renderer, 0, 0, VRAM_WIDTH_PIXELS,
+               VRAM_HEIGHT, &shown_scale);
+      else
+         shown = gl_picture(renderer, fb_x_start, fb_y_start, fb_width,
+               fb_height);
+      glActiveTexture(GL_TEXTURE1);
+      glBindTexture(GL_TEXTURE_2D, shown->id);
 
       if (renderer->output_buffer)
       {
@@ -9039,12 +9639,16 @@ void rhi_gl_finalize_frame(const void *fb, unsigned width,
 
                glUniform1i(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "depth_24bpp"), depth_24bpp);
                glUniform1ui(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "color_mode"),
-                     psx_hdr_active ? PSX_INTERNAL_COLOR_32BPP :
+                     psx_hdr_active || (!depth_24bpp &&
+                        renderer->fb_out.internal_format
+                           != renderer->fb_out_internal_format)
+                     /* (the resolve has made the screen's bytes of RGB5) */
+                     ? PSX_INTERNAL_COLOR_32BPP :
                      (renderer->byte_color_storage && renderer->color_mode == PSX_INTERNAL_COLOR_16BPP ? 3 : renderer->color_mode));
                glUniform1ui(gl_uniform_map_get(&renderer->output_buffer->program->uniforms,
                         "byte_color_storage"), renderer->byte_color_storage);
 
-               glUniform1ui(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "internal_upscaling"), renderer->internal_upscaling);
+               glUniform1ui(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "internal_upscaling"), shown_scale);
 
                /* HDR10 output encode parameters. hdr_active follows the
                 * negotiated pixel format, not fb_out_fp16: once the
@@ -9492,7 +10096,8 @@ void rhi_gl_push_triangle(
       {
          uint32_t colors[3] = {c0, c1, c2};
          unsigned i;
-         if (renderer->internal_upscaling > 1 && renderer->scaled_uv_offset &&
+         if ((renderer->internal_upscaling > 1 || renderer->msaa.color.id) &&
+             renderer->scaled_uv_offset &&
              !may_be_2d)
             for (i = 0; i < 3; i++)
                v[i].native_flags |= 16;
@@ -9649,7 +10254,8 @@ void rhi_gl_push_quad(
          /* Per-primitive HD replacement query (see push_primitive). */
          HdTextureHandle hd = gl_tt_query_hd(renderer, v);
          uint32_t colors[4] = {c0, c1, c2, c3};
-         if (renderer->internal_upscaling > 1 && renderer->scaled_uv_offset &&
+         if ((renderer->internal_upscaling > 1 || renderer->msaa.color.id) &&
+             renderer->scaled_uv_offset &&
              !is_sprite && !may_be_2d)
             for (i = 0; i < 4; i++)
                v[i].native_flags |= 16;
@@ -10074,6 +10680,7 @@ void rhi_gl_load_image(
 
    if (scissor_was_enabled)
       glEnable(GL_SCISSOR_TEST);
+   gl_msaa_written(renderer, x, y, w, h);
 
    /* The CPU upload is applied to both fb_texture and fb_out. */
    gl_vram_sync_clean_rect(renderer, x, y, w, h);
@@ -10183,13 +10790,15 @@ static bool gl_read_vram_packed(gl_renderer *renderer,
       uint16_t *dst, int mode)
 {
    const GLint *loc = renderer->rb_pack_loc;
-   unsigned s = renderer->internal_upscaling ? renderer->internal_upscaling : 1;
+   const gl_texture *source;
+   unsigned s;
    GLint program, vao, active, unit_tex, viewport[4];
    GLboolean blend, depth, stencil;
    bool ok;
 
    if (!gl_pack_init(renderer))
       return false;
+   source = gl_native_source(renderer, x, y, w, h, &s);
 
    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
@@ -10209,7 +10818,7 @@ static bool gl_read_vram_packed(gl_renderer *renderer,
       glDisable(GL_DEPTH_TEST);
       glDisable(GL_STENCIL_TEST);
       glViewport(0, 0, VRAM_WIDTH_PIXELS, VRAM_HEIGHT);
-      glBindTexture(GL_TEXTURE_2D, renderer->fb_out.id);
+      glBindTexture(GL_TEXTURE_2D, source->id);
       glUseProgram(renderer->rb_pack_program->id);
       glUniform1i(loc[GL_PACK_LOC_SRC], GL_COPY_UNIT);
       /* The texel a NEAREST blit down to 1x picks: the middle one. */
@@ -10245,6 +10854,7 @@ bool rhi_gl_read_vram(uint16_t x, uint16_t y,
                       uint16_t w, uint16_t h,
                       uint16_t *vram)
 {
+   const gl_texture *source;
    gl_renderer *renderer;
    int diag_full_read;
    GLuint   read_fbo    = 0;
@@ -10303,10 +10913,7 @@ bool rhi_gl_read_vram(uint16_t x, uint16_t y,
    is_fp16  = renderer->fb_out_fp16;
    if (is_fp16)
       is_32bpp = false;
-   upscale  = renderer->internal_upscaling;
-   if (upscale == 0)
-      upscale = 1;
-   if (upscale > 1 && !gl_caps.fp_glBlitFramebuffer)
+   if (renderer->internal_upscaling > 1 && !gl_caps.fp_glBlitFramebuffer)
       return false;
 
    gl_normalize_inherited_state();
@@ -10315,6 +10922,7 @@ bool rhi_gl_read_vram(uint16_t x, uint16_t y,
     * we read it back. */
    if (!gl_draw_buffer_is_empty(renderer->command_buffer))
       gl_renderer_draw(renderer);
+   source = gl_native_source(renderer, x, y, w, h, &upscale);
 
    /* Save state we're about to clobber. */
    glGetIntegerv(GL_PACK_ALIGNMENT,           &prev_pack_alignment);
@@ -10404,10 +11012,10 @@ bool rhi_gl_read_vram(uint16_t x, uint16_t y,
 #ifdef HAVE_OPENGLES3
       glFramebufferTexture2D(GL_READ_FRAMEBUFFER,
             GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
-            renderer->fb_out.id, 0);
+            source->id, 0);
 #else
       glFramebufferTexture(GL_READ_FRAMEBUFFER,
-            GL_COLOR_ATTACHMENT0, renderer->fb_out.id, 0);
+            GL_COLOR_ATTACHMENT0, source->id, 0);
 #endif
       glReadBuffer(GL_COLOR_ATTACHMENT0);
 
@@ -10483,10 +11091,10 @@ bool rhi_gl_read_vram(uint16_t x, uint16_t y,
 #ifdef HAVE_OPENGLES3
       glFramebufferTexture2D(GL_READ_FRAMEBUFFER,
             GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
-            renderer->fb_out.id, 0);
+            source->id, 0);
 #else
       glFramebufferTexture(GL_READ_FRAMEBUFFER,
-            GL_COLOR_ATTACHMENT0, renderer->fb_out.id, 0);
+            GL_COLOR_ATTACHMENT0, source->id, 0);
 #endif
       glReadBuffer(GL_COLOR_ATTACHMENT0);
 
@@ -10724,8 +11332,11 @@ static bool gl_resolve_color_rect(gl_renderer *renderer, gl_texture *dst,
    GLint viewport[4];
    GLboolean scissor, blend, depth, stencil;
    const GLint *loc = renderer->image_load_loc;
+   const gl_texture *source;
+   unsigned scale;
    if (!renderer->image_load_program)
       return false;
+   source = gl_native_source(renderer, x, y, w, h, &scale);
    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &array_buffer);
@@ -10745,10 +11356,10 @@ static bool gl_resolve_color_rect(gl_renderer *renderer, gl_texture *dst,
    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
          GL_TEXTURE_2D, dst->id, 0);
    glViewport(0, 0, dst->width, dst->height);
-   glBindTexture(GL_TEXTURE_2D, renderer->fb_out.id);
+   glBindTexture(GL_TEXTURE_2D, source->id);
    glUseProgram(renderer->image_load_program->id);
    glUniform1i(loc[GL_LOAD_LOC_FB_TEXTURE], 0);
-   glUniform1ui(loc[GL_LOAD_LOC_UPSCALING], renderer->internal_upscaling);
+   glUniform1ui(loc[GL_LOAD_LOC_UPSCALING], scale);
    glUniform1ui(loc[GL_LOAD_LOC_CONVERSION],
          gl_native_mirror_conversion(renderer));
    gl_draw_rect(renderer, loc[GL_LOAD_LOC_RECT], x, y, x + w, y + h);
@@ -10774,6 +11385,8 @@ static bool gl_blit_fb_out(gl_renderer *renderer, gl_texture *dst,
    GLboolean scissor_was_enabled;
    GLint sx, sy, sw, sh;
    GLint dx, dy, dw, dh;
+   const gl_texture *source;
+   unsigned scale;
 
    if (!w || !h || !renderer->fb_out.id || !dst->id ||
        !gl_caps.fp_glBlitFramebuffer)
@@ -10783,10 +11396,11 @@ static bool gl_blit_fb_out(gl_renderer *renderer, gl_texture *dst,
        gl_native_mirror_conversion(renderer) != 0u)
       return gl_resolve_color_rect(renderer, dst, x, y, w, h);
 
-   sx = (GLint)x * (GLint)renderer->internal_upscaling;
-   sy = (GLint)y * (GLint)renderer->internal_upscaling;
-   sw = (GLint)w * (GLint)renderer->internal_upscaling;
-   sh = (GLint)h * (GLint)renderer->internal_upscaling;
+   source = gl_native_source(renderer, x, y, w, h, &scale);
+   sx = (GLint)x * (GLint)scale;
+   sy = (GLint)y * (GLint)scale;
+   sw = (GLint)w * (GLint)scale;
+   sh = (GLint)h * (GLint)scale;
    dx = (GLint)x * (GLint)dst_scale;
    dy = (GLint)y * (GLint)dst_scale;
    dw = (GLint)w * (GLint)dst_scale;
@@ -10797,10 +11411,10 @@ static bool gl_blit_fb_out(gl_renderer *renderer, gl_texture *dst,
    glBindFramebuffer(GL_READ_FRAMEBUFFER, renderer->vram_sync_read_fbo);
 #ifdef HAVE_OPENGLES3
    glFramebufferTexture2D(GL_READ_FRAMEBUFFER,
-         GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, renderer->fb_out.id, 0);
+         GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, source->id, 0);
 #else
    glFramebufferTexture(GL_READ_FRAMEBUFFER,
-         GL_COLOR_ATTACHMENT0, renderer->fb_out.id, 0);
+         GL_COLOR_ATTACHMENT0, source->id, 0);
 #endif
    glReadBuffer(GL_COLOR_ATTACHMENT0);
 
@@ -10900,6 +11514,14 @@ static bool gl_copy_fb_out_to_feedback(gl_renderer *renderer,
        !renderer->fb_feedback_texture.id)
       return false;
 
+#ifdef GL_HAVE_MSAA
+   if (renderer->msaa.color.id)
+   {
+      gl_msaa_draw(renderer, &renderer->fb_feedback_texture, NULL, false,
+            x, y, w, h);
+      return true;
+   }
+#endif
    if (gl_caps.fp_glCopyImageSubData)
    {
       gl_caps.fp_glCopyImageSubData(
@@ -11119,6 +11741,7 @@ void rhi_gl_fill_rect(
       glStencilMask(1);
       glClearStencil(0);
       glClear(GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+      gl_msaa_written(renderer, x, y, w, h);
 
       glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
    }
@@ -11227,7 +11850,14 @@ static bool gl_copy_init(gl_renderer *renderer)
    if (renderer->copy_failed)
       return false;
 
-   program = gl_program_build(vram_copy_vertex, vram_copy_fragment);
+   if (renderer->msaa.color.id)
+   {
+      char *each = gl_shader_with(vram_copy_fragment, GLSL_PER_SAMPLE);
+      program    = each ? gl_program_build(vram_copy_vertex, each) : NULL;
+      free(each);
+   }
+   else
+      program = gl_program_build(vram_copy_vertex, vram_copy_fragment);
    if (!program)
    {
       renderer->copy_failed = true;
@@ -11252,10 +11882,11 @@ static bool gl_copy_snapshot_ensure(gl_renderer *renderer,
       unsigned w, unsigned h)
 {
    gl_texture *t = &renderer->copy_snapshot;
+   const unsigned samples = renderer->msaa.color.samples;
    bool ok;
 
    if (t->id && t->internal_format == renderer->fb_out_internal_format &&
-       t->width >= w && t->height >= h)
+       t->samples == samples && t->width >= w && t->height >= h)
       return true;
    if (t->id && t->internal_format == renderer->fb_out_internal_format)
    {
@@ -11268,7 +11899,8 @@ static bool gl_copy_snapshot_ensure(gl_renderer *renderer,
       glDeleteTextures(1, &t->id);
    memset(t, 0, sizeof(*t));
    glActiveTexture(GL_TEXTURE0 + GL_COPY_UNIT);
-   ok = gl_texture_init(t, w, h, renderer->fb_out_internal_format);
+   ok = gl_texture_init_samples(t, w, h, renderer->fb_out_internal_format,
+         samples);
    glActiveTexture(GL_TEXTURE0);
    if (!ok && t->id)
    {
@@ -11317,9 +11949,11 @@ static void gl_copy_step(gl_renderer *renderer,
    {
       if (gl_caps.fp_glCopyImageSubData)
          gl_caps.fp_glCopyImageSubData(
-               renderer->fb_out.id, GL_TEXTURE_2D, 0,
+               gl_draw_color(renderer)->id,
+               gl_texture_target(gl_draw_color(renderer)), 0,
                src[i].x * s, src[i].y * s, 0,
-               renderer->copy_snapshot.id, GL_TEXTURE_2D, 0,
+               renderer->copy_snapshot.id,
+               gl_texture_target(&renderer->copy_snapshot), 0,
                src[i].ox * s, src[i].oy * s, 0,
                src[i].w * s, src[i].h * s, 1);
       else
@@ -11391,7 +12025,8 @@ static bool gl_copy_ordered(gl_renderer *renderer,
    glEnable(GL_STENCIL_TEST);
    gl_framebuffer_bind(renderer->fb_out_fbo, &renderer->fb_out);
    glActiveTexture(GL_TEXTURE0 + GL_COPY_UNIT);
-   glBindTexture(GL_TEXTURE_2D, renderer->copy_snapshot.id);
+   glBindTexture(gl_texture_target(&renderer->copy_snapshot),
+         renderer->copy_snapshot.id);
    glUseProgram(renderer->copy_program->id);
    glUniform1i(renderer->copy_loc[GL_COPY_LOC_SNAPSHOT], GL_COPY_UNIT);
    glUniform2i(renderer->copy_loc[GL_COPY_LOC_PERIOD],
@@ -11407,7 +12042,7 @@ static bool gl_copy_ordered(gl_renderer *renderer,
          gl_copy_step(renderer, sx + i, sy, dx + i, dy,
                w - i < chunk ? w - i : chunk, h, mask_test);
 
-   glBindTexture(GL_TEXTURE_2D, 0);
+   glBindTexture(gl_texture_target(&renderer->copy_snapshot), 0);
    glActiveTexture(GL_TEXTURE0);
    glBindVertexArray(0);
    glDisable(GL_STENCIL_TEST);
@@ -11419,6 +12054,20 @@ static bool gl_copy_ordered(gl_renderer *renderer,
    return true;
 }
 #endif /* GL_READ_FRAMEBUFFER */
+
+/* Colour, and the stencil that mirrors its mask bit, straight across */
+static void gl_copy_direct(gl_renderer *renderer,
+      GLint sx, GLint sy, GLint dx, GLint dy, GLsizei w, GLsizei h)
+{
+   const gl_texture *color = gl_draw_color(renderer);
+   const gl_texture *depth = &renderer->fb_out_depth;
+   gl_caps.fp_glCopyImageSubData(
+         color->id, gl_texture_target(color), 0, sx, sy, 0,
+         color->id, gl_texture_target(color), 0, dx, dy, 0, w, h, 1);
+   gl_caps.fp_glCopyImageSubData(
+         depth->id, gl_texture_target(depth), 0, sx, sy, 0,
+         depth->id, gl_texture_target(depth), 0, dx, dy, 0, w, h, 1);
+}
 
 void rhi_gl_copy_rect(
       uint16_t src_x, uint16_t src_y,
@@ -11481,18 +12130,8 @@ void rhi_gl_copy_rect(
    if (inside && apart && !mask_test && !set_mask &&
        gl_caps.fp_glCopyImageSubData)
    {
-      gl_caps.fp_glCopyImageSubData(
-            renderer->fb_out.id, GL_TEXTURE_2D, 0,
-            src_x * upscale, src_y * upscale, 0,
-            renderer->fb_out.id, GL_TEXTURE_2D, 0,
-            dst_x * upscale, dst_y * upscale, 0,
-            w * upscale, h * upscale, 1);
-      gl_caps.fp_glCopyImageSubData(
-            renderer->fb_out_depth.id, GL_TEXTURE_2D, 0,
-            src_x * upscale, src_y * upscale, 0,
-            renderer->fb_out_depth.id, GL_TEXTURE_2D, 0,
-            dst_x * upscale, dst_y * upscale, 0,
-            w * upscale, h * upscale, 1);
+      gl_copy_direct(renderer, src_x * upscale, src_y * upscale,
+            dst_x * upscale, dst_y * upscale, w * upscale, h * upscale);
    }
 #ifdef GL_READ_FRAMEBUFFER
    else if (!gl_copy_ordered(renderer, src_x, src_y, dst_x, dst_y,
@@ -11500,20 +12139,11 @@ void rhi_gl_copy_rect(
          inside && gl_caps.fp_glCopyImageSubData)
    {
       /* No program: the direct copy is the closest left. */
-      gl_caps.fp_glCopyImageSubData(
-            renderer->fb_out.id, GL_TEXTURE_2D, 0,
-            src_x * upscale, src_y * upscale, 0,
-            renderer->fb_out.id, GL_TEXTURE_2D, 0,
-            dst_x * upscale, dst_y * upscale, 0,
-            w * upscale, h * upscale, 1);
-      gl_caps.fp_glCopyImageSubData(
-            renderer->fb_out_depth.id, GL_TEXTURE_2D, 0,
-            src_x * upscale, src_y * upscale, 0,
-            renderer->fb_out_depth.id, GL_TEXTURE_2D, 0,
-            dst_x * upscale, dst_y * upscale, 0,
-            w * upscale, h * upscale, 1);
+      gl_copy_direct(renderer, src_x * upscale, src_y * upscale,
+            dst_x * upscale, dst_y * upscale, w * upscale, h * upscale);
    }
 
+   gl_msaa_written(renderer, dst_x, dst_y, w, h);
    /* Mirror the result into fb_texture for same-frame sampling, piece by
     * piece since the mirror does not wrap. */
    nd = gl_copy_split(dst_x, dst_y, w, h, dst);

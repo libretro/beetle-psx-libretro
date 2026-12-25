@@ -57,6 +57,9 @@ name: VRAM readback coherence
 # cable: the video cable simulation, the source colour primaries, the MDEC
 # chroma filter and the HDR post effects put out the same picture on OpenGL
 # as on Vulkan, at every width, NTSC and PAL (tools/glhost/cable_lanes.sh).
+# msaa: with 4x MSAA on OpenGL rectangles, copies, masks and uploads read
+# back as the Software renderer's, triangles as Vulkan's do, and the picture
+# is smoothed as Vulkan's is (tools/glhost/msaa_lanes.sh).
 # managed rollback: with the savestate lifetime callbacks, one-frame
 # rollback at 4x on OpenGL and Software (inline and with raster workers)
 # draws and reads back what uninterrupted play does, and ordinary rollback
@@ -173,6 +176,8 @@ jobs:
         run: sh tools/glhost/display_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
       - name: Video cable lanes
         run: sh tools/glhost/cable_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
+      - name: OpenGL MSAA lanes
+        run: sh tools/glhost/msaa_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
       - name: Managed rollback lanes
         run: sh tools/glhost/lifetime_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
       - name: PGXP rollback lanes

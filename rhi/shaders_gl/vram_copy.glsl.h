@@ -17,8 +17,8 @@ static const char *vram_copy_vertex = GLSL_VERTEX(
  * destination pixel maps back to it modulo the VRAM size, so pieces split
  * at the VRAM edge share one origin. mask_pass 1 marks the stencil of
  * pixels whose result carries the mask bit; it discards the rest. */
-static const char *vram_copy_fragment = GLSL_FRAGMENT(
-      uniform highp sampler2D snapshot;
+static const char *vram_copy_fragment = GLSL_FRAGMENT(precision highp int;) GLSL_COPY_SAMPLER STRINGIZE(
+      uniform highp COPY_SAMPLER snapshot;
       uniform ivec2 origin;
       uniform ivec2 period;
       uniform int mask_pass;
@@ -27,7 +27,7 @@ static const char *vram_copy_fragment = GLSL_FRAGMENT(
 
       void main() {
       ivec2 p = (ivec2(gl_FragCoord.xy) - origin + period) % period;
-      vec4 c = texelFetch(snapshot, p, 0);
+      vec4 c = texelFetch(snapshot, p, COPY_SAMPLE);
       if (set_mask != 0)
          c.a = 1.0;
       if (mask_pass != 0 && c.a <= 0.5)

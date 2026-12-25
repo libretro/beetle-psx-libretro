@@ -16,7 +16,7 @@
 #define command_fragment_name_ command_fragment
 #endif
 
-static const char * command_fragment_name_ = GLSL_FRAGMENT(
+static const char * command_fragment_name_ = GLSL_FRAGMENT(precision highp int;) GLSL_COPY_SAMPLER STRINGIZE(
 uniform highp sampler2D fb_texture;
 uniform highp sampler2D palette_texture;
 )
@@ -39,7 +39,7 @@ uniform uint dither_scaling;
 uniform uint native_rgb5;
 // SDR byte storage: full-range 32bpp or enhanced 16bpp with q*8 encoding.
 uniform uint byte_color_storage;
-uniform highp sampler2D blend_texture;
+uniform highp COPY_SAMPLER blend_texture;
 // 0: fixed-function; 1: average; 2: add; 3: subtract; 4: quarter-add.
 uniform uint color_blend;
 // 1: compensate native averaging; 2: truncate quarter source.
@@ -1408,7 +1408,7 @@ STRINGIZE(
 
    if (color_blend != 0u) {
       vec3 destination = texelFetch(blend_texture,
-            ivec2(gl_FragCoord.xy), 0).rgb;
+            ivec2(gl_FragCoord.xy), COPY_SAMPLE).rgb;
       if (!enhanced_texel)
          destination = clamp(floor(destination * (255.0 / 8.0) +
                vec3(0.001)), vec3(0.0), vec3(31.0)) * (8.0 / 255.0);

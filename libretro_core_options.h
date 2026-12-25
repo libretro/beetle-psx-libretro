@@ -974,7 +974,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       BEETLE_OPT(msaa),
       "Multi-Sampled Anti Aliasing",
       NULL,
-      "MSAA improves the appearance of 3D objects. Supported by the Vulkan and Direct3D renderers.",
+      "MSAA improves the appearance of 3D objects. Supported by the Vulkan, Direct3D and desktop OpenGL renderers.",
       NULL,
       "video",
       {

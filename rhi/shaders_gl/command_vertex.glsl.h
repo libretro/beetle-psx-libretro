@@ -9,22 +9,22 @@
 
 static const char * command_vertex_name_ = GLSL_VERTEX(
 // Vertex shader for rendering GPU draw commands in the framebuffer
-in uvec4 position;
-in uvec3 color;
-in uvec4 fog;
-in uvec2 texture_page;
-in uvec2 texture_coord;
-in uvec2 clut;
-in uint texture_blend_mode;
-in uint depth_shift;
-in uint dither;
-in uint semi_transparent;
-in uvec4 texture_window;
-in uvec4 texture_limits;
-in uint framebuffer_feedback;
-in uint palette_cached;
-in uint native_flags;
-in uvec2 native_uv;
+layout(location = 0) in uvec4 position;
+layout(location = 1) in uvec3 color;
+layout(location = 2) in uvec4 fog;
+layout(location = 3) in uvec2 texture_page;
+layout(location = 4) in uvec2 texture_coord;
+layout(location = 5) in uvec2 clut;
+layout(location = 6) in uint texture_blend_mode;
+layout(location = 7) in uint depth_shift;
+layout(location = 8) in uint dither;
+layout(location = 9) in uint semi_transparent;
+layout(location = 10) in uvec4 texture_window;
+layout(location = 11) in uvec4 texture_limits;
+layout(location = 12) in uint framebuffer_feedback;
+layout(location = 13) in uint palette_cached;
+layout(location = 14) in uint native_flags;
+layout(location = 15) in uvec2 native_uv;
 
 out vec3 frag_shading_color;
 flat out uvec2 frag_texture_page;

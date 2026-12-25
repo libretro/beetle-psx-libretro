@@ -19,6 +19,7 @@
 #   gl1x gl4x     OpenGL, Software Framebuffer on (the default)
 #   gl2xhw        OpenGL without it
 #   gl2xblit      OpenGL without glCopyImageSubData
+#   gl2xmsaa      OpenGL with 4x MSAA
 #   vk1x vk4x     Vulkan, Software Framebuffer on
 #   vk2xhw        Vulkan without it
 #   vk2xmsaa      Vulkan with 4x MSAA
@@ -43,7 +44,7 @@ cd "$(dirname "$0")/../.."
 CORE="${1:-./mednafen_psx_hw_libretro.so}"
 case "$CORE" in /*) ;; *) CORE="$PWD/$CORE" ;; esac
 [ $# -gt 0 ] && shift
-LANES="${*:-gl1x gl4x gl2xhw gl2xblit vk1x vk4x vk2xhw vk2xmsaa vk1xpart vk4xpart vk2xmsaapart vk4xfine vk2xhwfine vk1xlayer vk4xlayer}"
+LANES="${*:-gl1x gl4x gl2xhw gl2xblit gl2xmsaa vk1x vk4x vk2xhw vk2xmsaa vk1xpart vk4xpart vk2xmsaapart vk4xfine vk2xhwfine vk1xlayer vk4xlayer}"
 CC="${CC:-cc}"
 P=beetle_psx_hw
 FRAMES=320
