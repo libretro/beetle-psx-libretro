@@ -29,7 +29,8 @@
  *   barriers in a list than its control memory has room for. A breach is printed and counted; dk_model_errors() has the
  *   count.
  * - Known faults of deko3d 0.5.0 are kept: dkCmdBufBindBlendStates gives
- *   the alpha the colour's destination factor.
+ *   the alpha the colour's destination factor. (drako3d, which this is
+ *   built as with RHI_DRAKO3D, has it right.)
  *
  * C99, Linux, test tool only. */
 
@@ -1344,7 +1345,11 @@ static void run_op(m_op *o)
       case OP_WRITE:  RULE(o->u.write.masks == 0xffffffffu, "colour masks are not in the model"); break;
       case OP_BLEND:
       {
+#ifdef RHI_DRAKO3D
+         const unsigned f = o->u.blend[0].dstAlphaBlendFactor;
+#else
          const unsigned f = o->u.blend[0].dstColorBlendFactor;
+#endif
          q.blend = o->u.blend[0];
          q.dst_alpha_raw = (f & 0x1f) | (f & 0x20 ? 0xc000 : 0);
          break;

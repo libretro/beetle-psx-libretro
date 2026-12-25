@@ -13,7 +13,8 @@
 #   sh tools/dkhost/core.sh [core.so [lane...]]
 # core.so: the core built with HAVE_HW=1 (default
 # ./mednafen_psx_hw_libretro.so). DKHOST_BUILD=<dir> keeps what build.sh
-# makes there between runs. Needs build.sh's tools, python3, a Vulkan
+# makes there between runs. DKHOST_SWITCH2=1 runs the Switch 2's build (a
+# directory of its own for it). Needs build.sh's tools, python3, a Vulkan
 # driver (lavapipe) and what tools/vkhost needs.
 set -e
 cd "$(dirname "$0")/../.."
@@ -30,7 +31,8 @@ sh tools/dkhost/build.sh "$B"
 B="$(cd "$B" && pwd)"
 make -s -C tools/vkhost vkhost
 "${CC:-cc}" -std=c89 -pedantic -Wall -Wextra -O2 -o "$T/ppm_near" tools/d3dhost/ppm_near.c
-export DKMODEL_SHADERS="$B/shaders"
+DKMODEL_SHADERS="$(cat "$B/shaders.path")"
+export DKMODEL_SHADERS
 fail=0
 ran=0
 

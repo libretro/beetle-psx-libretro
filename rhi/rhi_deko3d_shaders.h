@@ -5,6 +5,7 @@
  * GLSL (spirv-cross) through devkitPro's uam into DKSH files, all made
  * when the shaders are built (rhi/shaders_deko3d/rebuild_shaders_deko3d.sh)
  * and packed into one zstd frame that is unpacked as the renderer opens.
+ * The Switch 2's are uam2's of the same GLSL, in files of their own.
  *
  * deko3d numbers each kind of binding from 0 in every stage; the table
  * says which slot a descriptor set's binding has (tools/spirv_deko3d/

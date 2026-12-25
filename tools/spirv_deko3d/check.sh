@@ -12,10 +12,15 @@ trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/out" "$T/work"
 DEKO3D_OUT="$T/out" DEKO3D_WORK="$T/work" sh rhi/shaders_deko3d/rebuild_shaders_deko3d.sh
 P=rhi/shaders_deko3d/prebuilt
-N="$(sed -n 's/^#define RHI_DEKO3D_PACK_BYTES \([0-9]*\)u$/\1/p' $P/deko3d_shaders.h)"
-"$T/work/deko3d_pack" unpack $P/deko3d_pack.inc "$N" "$T/was.bin"
-if ! cmp -s "$T/out/deko3d_shaders.h" $P/deko3d_shaders.h || ! cmp -s "$T/work/pack.bin" "$T/was.bin"; then
-   echo "rhi/shaders_deko3d/prebuilt is stale: run sh rhi/shaders_deko3d/rebuild_shaders_deko3d.sh"
-   exit 1
-fi
-echo "deko3d shaders: current ($(grep -c '^   {' $P/deko3d_shaders.h) modules, $N bytes unpacked)"
+current() { # current <name> <work dir>
+   N="$(sed -n 's/^#define RHI_DEKO3D_PACK_BYTES \([0-9]*\)u$/\1/p' "$P/$1_shaders.h")"
+   "$T/work/deko3d_pack" unpack "$P/$1_pack.inc" "$N" "$T/was.bin"
+   if ! cmp -s "$T/out/$1_shaders.h" "$P/$1_shaders.h" || ! cmp -s "$2/pack.bin" "$T/was.bin"; then
+      echo "rhi/shaders_deko3d/prebuilt is stale ($1): run sh rhi/shaders_deko3d/rebuild_shaders_deko3d.sh"
+      exit 1
+   fi
+   echo "$1 shaders: current ($(grep -c '^   {' "$P/$1_shaders.h") modules, $N bytes unpacked)"
+}
+current deko3d "$T/work"
+# (where there is no uam2 the script has compared the GLSL's checksum)
+[ ! -f "$T/out/drako3d_shaders.h" ] || current drako3d "$T/work/switch2"

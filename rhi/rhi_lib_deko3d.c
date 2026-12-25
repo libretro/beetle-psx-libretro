@@ -23,8 +23,18 @@
 #include "rhi_deko3d_library.h"
 
 #include "rhi_deko3d_shaders.h"
+/* The Switch 2's drako3d: its GPU runs other code. (Defined by hand for
+ * tools/dkhost, where the rest of the core is not to take it for one.) */
+#if defined(__SWITCH2__) && !defined(RHI_DRAKO3D)
+#define RHI_DRAKO3D
+#endif
+#ifdef RHI_DRAKO3D
+#include "shaders_deko3d/prebuilt/drako3d_shaders.h"
+#include "shaders_deko3d/prebuilt/drako3d_pack.inc"
+#else
 #include "shaders_deko3d/prebuilt/deko3d_shaders.h"
 #include "shaders_deko3d/prebuilt/deko3d_pack.inc"
+#endif
 
 #define RHI_DEKO3D_FRAMES         3
 #define RHI_DEKO3D_LISTS          8
@@ -1926,6 +1936,7 @@ static DkBlendOp rhi_deko3d_blend_op(unsigned op)
    return DkBlendOp_Add;
 }
 
+#ifndef RHI_DRAKO3D
 /* deko3d (0.5.0 and before) gives the GPU the colour's destination factor
  * for the alpha's as well (dkCmdBufBindBlendStates, gpu_3d_state.cpp). The
  * renderer keeps the mask bit in the alpha and blends it apart from the
@@ -1939,6 +1950,7 @@ static void rhi_deko3d_fix_alpha_factor(DkCmdBuf cmdbuf, unsigned target, DkBlen
    words[1] = ((uint32_t)factor & 0x1fu) | (((uint32_t)factor & 0x20u) ? 0xc000u : 0u);
    dkCmdBufReplayCmds(cmdbuf, words, 2);
 }
+#endif
 
 /* The state Vulkan makes a pipeline of. */
 static void rhi_deko3d_bind_state(CommandBuffer *cb, rhi_deko3d_list *cs)
@@ -2004,9 +2016,11 @@ static void rhi_deko3d_bind_state(CommandBuffer *cb, rhi_deko3d_list *cs)
       for (i = 1; i < num; i++)
          blend[i] = blend[0];
       dkCmdBufBindBlendStates(cs->dk_cmdbuf, 0, blend, num);
+#ifndef RHI_DRAKO3D
       if (st->dst_alpha_blend != st->dst_color_blend)
          for (i = 0; i < num; i++)
             rhi_deko3d_fix_alpha_factor(cs->dk_cmdbuf, i, blend[0].dstAlphaBlendFactor);
+#endif
    }
    switch (st->topology)
    {

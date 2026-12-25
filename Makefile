@@ -77,9 +77,9 @@ NEED_THREADING = 1
 SET_HAVE_HW = 0
 TARGET_NAME := mednafen_psx
 
-# Nintendo Switch homebrew (devkitA64, libnx): the hardware renderer is
-# the one on deko3d
-ifeq ($(platform), libnx)
+# Nintendo Switch homebrew (devkitA64, libnx), and the Switch 2 (libounce):
+# the hardware renderer is the one on deko3d, the Switch 2's drako3d
+ifneq (,$(filter $(platform),libnx libounce))
    HAVE_DEKO3D = 1
 endif
 
@@ -343,6 +343,20 @@ else ifeq ($(platform), libnx)
    # The frontend has libretro-common's files
    STATIC_LINKING = 1
    FLAGS  += -DSTATIC_LINKING
+
+# Nintendo Switch 2, homebrew: a module the frontend loads, with the
+# compiler of a devkitPro installation, libounce and drako3d's header
+else ifeq ($(platform), libounce)
+   include $(DEVKITPRO)/libounce/switch2_rules
+   TARGET := $(TARGET_NAME)_libretro_$(platform).elf
+   TARGET_NRO := $(TARGET:.elf=.nro)
+   fpic   := -fPIC
+   SHARED := -shared -Wl,--version-script=link.T
+   LDFLAGS += -Wl,-soname,$(TARGET_NRO)
+   # (CPPFLAGS, from switch2vars.sh, has where libounce's headers are)
+   FLAGS  += -DSWITCH=1 -D__SWITCH__=1 -D__SWITCH2__ -DHAVE_LIBNX $(CPPFLAGS)
+   # As on the Switch
+   HAVE_LIGHTREC = 0
 
 # Xbox 360
 else ifeq ($(platform), xenon)
@@ -698,6 +712,10 @@ ifeq ($(STATIC_LINKING), 1)
 	$(AR) rcs $@ $(OBJECTS)
 else
 	@$(LD) $(LINKOUT)$@ $^ $(LDFLAGS) $(GL_LIB) $(LIBS)
+endif
+
+ifeq ($(platform), libounce)
+all: $(TARGET_NRO)
 endif
 
 # A header or .inc named in a dependency file may since have moved or gone:

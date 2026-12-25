@@ -17,10 +17,15 @@ nothing is dispatched, and `rhi_type` is `RHI_VULKAN`.
 
     make platform=libnx          # DEVKITPRO set: devkitA64, libnx, deko3d
 
-makes `mednafen_psx_hw_libretro_libnx.a` for a frontend to link with. The
-core uses the frontend's copy of deko3d, by weak references
-(`rhi/rhi_deko3d_library.h`): in a frontend without `-ldeko3d` it links all
-the same and runs the software renderer. `HAVE_DEKO3D=1` is on there and off everywhere else; no other
+makes `mednafen_psx_hw_libretro_libnx.a` for a frontend to link with, and
+
+    make platform=libounce       # the Switch 2: devkitA64, libounce, drako3d
+
+makes `mednafen_psx_hw_libretro_libounce.nro`, a module it loads, with the
+same renderer on drako3d and its own shaders. The core uses the frontend's
+copy of the library, by weak references (`rhi/rhi_deko3d_library.h`): in a
+frontend without deko3d it links all the same and runs the software
+renderer. `HAVE_DEKO3D=1` is on in both and off everywhere else; no other
 build changes. The hardware renderer is the only one next to Software
 (no OpenGL), Lightrec is off (its code memory needs libnx's jit calls),
 and the Renderer option says "Hardware (deko3d)". The frontend has to have
@@ -33,8 +38,7 @@ There is no temporal upscaler and no HDR output: that driver has neither.
   target is clip space's y = 1. Every list turns y over with the viewport
   swizzle, so row 0 is y = -1 as in Vulkan, `gl_FragCoord` counts from it,
   and frames are handed over top row first (`bottom_left_origin` false).
-  The Switch 2 (drako3d) has the same origin, but would need its own shader
-  pack: not done.
+  The Switch 2 (drako3d) has the same origin.
 - **Provoking vertex** first, as Vulkan's. deko3d's default is the last,
   which also moves the point interpolation starts from: texels on an edge
   came out as their neighbours.
@@ -45,7 +49,9 @@ There is no temporal upscaler and no HDR output: that driver has neither.
   push constants as a uniform buffer), spirv-cross to GLSL, devkitPro's
   uam. One zstd frame, 0.7 MB of text. Rebuild:
   `sh rhi/shaders_deko3d/rebuild_shaders_deko3d.sh`; check that it is
-  current: `sh tools/spirv_deko3d/check.sh`. The Vulkan and D3D packs and
+  current: `sh tools/spirv_deko3d/check.sh`. The Switch 2's GPU has another
+  instruction set: `drako3d_shaders.h` and `drako3d_pack.inc` are what uam2
+  makes of the same GLSL (`UAM2=<path>` for the rebuild). The Vulkan and D3D packs and
   their inputs are untouched.
 - **No pipelines.** DKSH is the GPU's own code and state is set by
   commands, so nothing is compiled, cached or warmed up. A list remembers
@@ -90,7 +96,7 @@ There is no temporal upscaler and no HDR output: that driver has neither.
   `gpu_3d_state.cpp`; devkitPro's released library does not read that field
   either). The renderer keeps the mask bit in the alpha and blends it
   apart, so the layer writes that one register again with
-  `dkCmdBufReplayCmds`.
+  `dkCmdBufReplayCmds`. drako3d has it right, and is left to it.
 
 ## What has been checked
 
@@ -130,4 +136,4 @@ There is no temporal upscaler and no HDR output: that driver has neither.
 - Culling: the renderer draws with it off, so the winding is untested.
 - Images are made without `DkImageFlags_HwCompression`, which could save
   bandwidth, and the tiled cache is left as deko3d sets it.
-- The library has not been linked into a frontend.
+- Neither console's build has been linked with its SDK or run there.
