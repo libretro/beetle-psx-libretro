@@ -271,8 +271,23 @@ endif
          SOURCES_C += $(CORE_DIR)/rhi/rhi_lib_deko3d.c
          FLAGS     += -DHAVE_DEKO3D
          $(CORE_DIR)/rhi/rhi_lib_deko3d.o: CFLAGS += -Werror=declaration-after-statement
-      else
+      else ifneq ($(METAL_ALONE), 1)
          SOURCES_C += $(CORE_DIR)/rhi/rhi_lib_vulkan.c
+      endif
+      # The same renderer on Metal (macOS, iOS, tvOS), beside Vulkan's or in
+      # its place. Metal is reached through the Objective-C runtime.
+      ifeq ($(HAVE_METAL), 1)
+         SOURCES_C += $(CORE_DIR)/rhi/rhi_lib_metal.c
+         FLAGS     += -DHAVE_METAL
+         ifeq ($(METAL_ALONE), 1)
+            FLAGS  += -DRHI_METAL_ALONE
+         endif
+         ifneq ($(METAL_HEADERS),)
+            EXTRA_INCLUDES += -isystem $(METAL_HEADERS)
+         else
+            LDFLAGS += -lobjc
+         endif
+         $(CORE_DIR)/rhi/rhi_lib_metal.o: CFLAGS += -Werror=declaration-after-statement
       endif
       SOURCES_C   += $(CORE_DIR)/rhi/rhi_upscaler.c
 

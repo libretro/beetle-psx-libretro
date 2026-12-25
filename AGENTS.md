@@ -82,28 +82,31 @@ a fix or a feature lands in every one of them at once.
   `tools/rhi_seam/device_api.txt` lists what one must define;
   `sh tools/rhi_seam/api.sh` compiles the file the way another backend
   includes it (`RHI_DEVICE_LAYER_EXTERNAL`) and fails when the list moved.
-  There are four: Vulkan's in that file, `rhi/rhi_lib_d3d12.c`,
-  `rhi/rhi_lib_d3d11.c` and, for the Nintendo Switch,
+  There are five: Vulkan's in that file, `rhi/rhi_lib_d3d12.c`,
+  `rhi/rhi_lib_d3d11.c`, `rhi/rhi_lib_metal.c` (`rhi/METAL_BACKEND.md`) and,
+  for the Nintendo Switch,
   `rhi/rhi_lib_deko3d.c` (`rhi/DEKO3D_BACKEND.md`), which is built in the
   place of Vulkan's and has its entry points' names. `api.sh` checks that
   one by its text; `DEKO3D_INCLUDE=<dir of deko3d.h>` has it compiled.
 - **The glue is shared too.** The libretro glue at the end of that file
-  (options, geometry, frames) is compiled again by `rhi/rhi_lib_d3d12.c`
-  and `rhi/rhi_lib_d3d11.c`
+  (options, geometry, frames) is compiled again by `rhi/rhi_lib_d3d12.c`,
+  `rhi/rhi_lib_d3d11.c` and `rhi/rhi_lib_metal.c`
   (`RHI_GLUE_PASS`) with its entry points renamed. A place in it that is
   Vulkan's own gets a guard and a hook the other backend defines
   (`rhi_external_*`), not a second copy of the glue. A new
   `rhi_vulkan_*` entry point: `python3 tools/rhi_seam/dispatch.py`
-  regenerates `rhi/rhi_intf_d3d.h`, and `rhi/rhi_lib_d3d12.h` and
-  `rhi/rhi_lib_d3d11.h` follow
-  `rhi_lib_vulkan.h` (`api.sh` checks both).
+  regenerates `rhi/rhi_intf_d3d.h` and `rhi/rhi_intf_metal.h`, and
+  `rhi/rhi_lib_d3d12.h`, `rhi/rhi_lib_d3d11.h` and `rhi/rhi_lib_metal.h`
+  follow `rhi_lib_vulkan.h` (`api.sh` checks them).
 - **A renderer change is run on both.** `sh tools/d3dhost/core.sh` builds
   the Windows core and compares its D3D12 and D3D11 frames with the Vulkan
   renderer's under wine; a new option or path the renderer gains gets a
   lane there. Wine on lavapipe is not Windows: nothing about D3D12 or D3D11 is
   called working until it has run on Windows hardware. `sh
   tools/dkhost/core.sh` does the same for deko3d on a model of it, and
-  nothing about that is called working until it has run on a Switch.
+  nothing about that is called working until it has run on a Switch. `sh
+  tools/mtlhost/core.sh` does it for Metal on a stand-in, and nothing about
+  that is called working until it has run on a Mac.
 
 ## D3D shaders: no HLSL
 
@@ -141,6 +144,35 @@ no HLSL in this tree and no shader compiler in the core.
 - **A translator bug is fixed in the translator**, with the shader that
   showed it kept passing `sh tools/d3dhost/run.sh`; a shader is not
   rewritten around it.
+
+## Metal
+
+The Metal renderer (`rhi/METAL_BACKEND.md`) is C like the rest.
+
+- **No Metal source.** No `.metal`, no `.m` or `.mm`, nothing given to
+  Metal as text. A shader is the Vulkan renderer's GLSL; `sh
+  rhi/shaders_metal/rebuild_shaders_metal.sh` makes the AIR from its SPIR-V
+  whenever a Vulkan shader or `tools/spirv_air` changes, and `sh
+  tools/spirv_air/check.sh` fails on a stale pack. AIR stays at the lowest
+  version that says what is needed (1.8, Metal 1.1).
+- **Messages are cast.** `objc_msgSend` is called as the function the
+  method is, never as declared, and no message that returns a struct is
+  sent. A selector newer than macOS 10.11 or iOS 9 is asked for first
+  (`respondsToSelector:`). Every entry from the core has an autorelease
+  pool around it.
+- **No waiting.** No locks, sleeps or clocks. The CPU waits for the GPU in
+  a readback and when the GPU is as many frames behind as there are frame
+  contexts, nowhere else. Memory the CPU writes is used again when the
+  command buffers that read it have completed.
+- **Nothing made in play.** Pipeline states, textures and buffers are made
+  when the renderer opens or an option changes. A new way to draw is added
+  to what `renderer_prepare` lists; the lanes fail on one made at a draw.
+- **Tile GPUs.** A pass loads and stores only what is needed, and is not
+  split without need.
+- **The stand-in follows Metal, not the core.** When a lane fails on one of
+  `tools/mtlhost/mtlsim.c`'s rules, the core is wrong unless Metal's
+  documentation says otherwise. A message the layer newly sends gets a
+  method there, with what Metal asks of it.
 
 ## Patch Manager
 

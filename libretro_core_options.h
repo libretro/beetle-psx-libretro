@@ -351,7 +351,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       BEETLE_OPT(renderer),
       "Renderer",
       NULL,
-      "The software renderer is the most accurate but has steep performance requirements when running at increased internal GPU resolutions. The hardware renderers, while less accurate, improve performance over the software renderer at increased internal resolutions and enable various graphical enhancements. 'Hardware (Auto)' automatically selects the renderer of the current libretro frontend video driver: Vulkan, OpenGL, or on Windows Direct3D. If the provided video driver is none of these, or is not OpenGL 3.3-compatible, then the core will fall back to the software renderer. Restart required.",
+      "The software renderer is the most accurate but has steep performance requirements when running at increased internal GPU resolutions. The hardware renderers, while less accurate, improve performance over the software renderer at increased internal resolutions and enable various graphical enhancements. 'Hardware (Auto)' automatically selects the renderer of the current libretro frontend video driver: Vulkan, OpenGL, on Windows Direct3D, or on macOS, iOS and tvOS Metal. If the provided video driver is none of these, or is not OpenGL 3.3-compatible, then the core will fall back to the software renderer. Restart required.",
       NULL,
       "video",
       {
@@ -361,8 +361,11 @@ struct retro_core_option_v2_definition option_defs_us[] = {
 #endif
 #if defined(HAVE_DEKO3D)
          { "hardware_deko3d", "Hardware (deko3d)" },
-#elif defined(HAVE_VULKAN)
+#elif defined(HAVE_VULKAN) && !defined(RHI_METAL_ALONE)
          { "hardware_vk", "Hardware (Vulkan)" },
+#endif
+#if defined(HAVE_METAL)
+         { "hardware_metal", "Hardware (Metal)" },
 #endif
 #if defined(HAVE_D3D12)
          { "hardware_d3d12", "Hardware (Direct3D 12)" },
@@ -946,7 +949,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       BEETLE_OPT(adaptive_smoothing),
       "Adaptive Smoothing",
       NULL,
-      "Smooth out 2D artwork and UI elements without blurring 3D rendered objects. Supported by the Vulkan and Direct3D renderers.",
+      "Smooth out 2D artwork and UI elements without blurring 3D rendered objects. Supported by the Vulkan, Direct3D and Metal renderers.",
       NULL,
       "video",
       {
@@ -960,7 +963,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       BEETLE_OPT(super_sampling),
       "Supersampling (Downsample to Native Resolution)",
       NULL,
-      "Downsample rendered content from upscaled internal resolution down to native resolution. Combining this with higher internal resolution multipliers allows for games to be displayed with anti-aliased 3D objects at native low resolution. Produces best results when applied to titles that mix 2D and 3D elements (e.g. 3D characters on pre-rendered backgrounds), and works well in conjunction with CRT shaders. Supported by the Vulkan and Direct3D renderers. Note: 'Dithering Pattern' is recommended to be disabled when enabling this option.",
+      "Downsample rendered content from upscaled internal resolution down to native resolution. Combining this with higher internal resolution multipliers allows for games to be displayed with anti-aliased 3D objects at native low resolution. Produces best results when applied to titles that mix 2D and 3D elements (e.g. 3D characters on pre-rendered backgrounds), and works well in conjunction with CRT shaders. Supported by the Vulkan, Direct3D and Metal renderers. Note: 'Dithering Pattern' is recommended to be disabled when enabling this option.",
       NULL,
       "video",
       {
@@ -974,7 +977,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       BEETLE_OPT(msaa),
       "Multi-Sampled Anti Aliasing",
       NULL,
-      "MSAA improves the appearance of 3D objects. Supported by the Vulkan, Direct3D and desktop OpenGL renderers.",
+      "MSAA improves the appearance of 3D objects. Supported by the Vulkan, Direct3D, Metal and desktop OpenGL renderers.",
       NULL,
       "video",
       {
@@ -991,7 +994,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       BEETLE_OPT(mdec_yuv),
       "MDEC YUV Chroma Filter",
       NULL,
-      "Improve the quality of FMV playback by reducing 'macroblocking' artifacts (squares/jagged edges). Supported by the OpenGL, Vulkan and Direct3D renderers.",
+      "Improve the quality of FMV playback by reducing 'macroblocking' artifacts (squares/jagged edges). Supported by the OpenGL, Vulkan, Direct3D and Metal renderers.",
       NULL,
       "video",
       {

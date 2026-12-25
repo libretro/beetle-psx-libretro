@@ -36,12 +36,19 @@
 /* What the renderer behind the Vulkan entry points asks the frontend for
  * and is called. With HAVE_DEKO3D (Nintendo Switch) that is the same
  * renderer on deko3d: rhi_lib_deko3d.c has those entry points in the place
- * of rhi_lib_vulkan.c, and rhi_type is RHI_VULKAN for it. */
+ * of rhi_lib_vulkan.c, and rhi_type is RHI_VULKAN for it. With
+ * RHI_METAL_ALONE (Apple's systems, without the Vulkan renderer) it is
+ * rhi_lib_metal.c that has them. */
 #if defined(HAVE_DEKO3D)
 #define RHI_VULKAN_CONTEXT RETRO_HW_CONTEXT_DEKO3D
 #define RHI_VULKAN_FORCE   FORCE_DEKO3D
 #define RHI_VULKAN_OPTION  "hardware_deko3d"
 #define RHI_VULKAN_NAME    "deko3d"
+#elif defined(RHI_METAL_ALONE)
+#define RHI_VULKAN_CONTEXT RETRO_HW_CONTEXT_METAL
+#define RHI_VULKAN_FORCE   FORCE_METAL
+#define RHI_VULKAN_OPTION  "hardware_metal"
+#define RHI_VULKAN_NAME    "Metal"
 #else
 #define RHI_VULKAN_CONTEXT RETRO_HW_CONTEXT_VULKAN
 #define RHI_VULKAN_FORCE   FORCE_VULKAN
@@ -60,6 +67,13 @@ bool rhi_on_d3d12 = false;
 #endif
 #if defined(HAVE_D3D11)
 bool rhi_on_d3d11 = false;
+#endif
+
+/* And on Metal beside Vulkan (macOS, iOS, tvOS), likewise. */
+#if defined(HAVE_METAL) && !defined(RHI_METAL_ALONE)
+#define RHI_METAL_BESIDE
+#include "rhi_intf_metal.h"
+bool rhi_on_metal = false;
 #endif
 
 extern retro_log_printf_t log_cb;
@@ -256,6 +270,10 @@ enum force_renderer_type rhi_intf_get_renderer_request(void)
       if (!strcmp(var.value, "hardware_d3d11"))
          return FORCE_D3D11;
 #endif
+#if defined(RHI_METAL_BESIDE)
+      if (!strcmp(var.value, "hardware_metal"))
+         return FORCE_METAL;
+#endif
       if (strcmp(var.value, "software"))
          return AUTO;
    }
@@ -308,6 +326,20 @@ static bool rhi_intf_open_d3d(bool is_pal, enum force_renderer_type which)
 }
 #endif
 
+#if defined(RHI_METAL_BESIDE)
+static bool rhi_intf_open_metal(bool is_pal)
+{
+   if (!rhi_metal_open(is_pal))
+      return false;
+   rhi_on_metal   = true;
+   rhi_type       = RHI_VULKAN;
+   vk_initialized = true;
+   rhi_intf_dump_init();
+   rhi_intf_push_cbs();
+   return true;
+}
+#endif
+
 bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
 {
    unsigned preferred = RETRO_HW_CONTEXT_DUMMY;
@@ -318,6 +350,9 @@ bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
 #endif
 #if defined(HAVE_D3D11)
    rhi_on_d3d11       = false;
+#endif
+#if defined(RHI_METAL_BESIDE)
+   rhi_on_metal       = false;
 #endif
 #if defined(HAVE_D3D9)
    rhi_on_d3d9        = false;
@@ -372,6 +407,17 @@ bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
          goto soft;
       }
 #endif
+#if defined(RHI_METAL_BESIDE)
+      else if (force_type == FORCE_METAL)
+      {
+         if (rhi_intf_open_metal(is_pal))
+            return true;
+         osd_message(3, RETRO_LOG_ERROR,
+               RETRO_MESSAGE_TARGET_ALL, RETRO_MESSAGE_TYPE_NOTIFICATION,
+               "Could not force Metal renderer. Falling back to software renderer.");
+         goto soft;
+      }
+#endif
 #if defined(HAVE_D3D9)
       else if (force_type == FORCE_D3D9)
       {
@@ -412,6 +458,11 @@ bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
       /* If GET_PREFERRED_HW_RENDER is not supported by frontend, then we just go
        * down the list attempting to open a hardware renderer until we get one */
 
+#if defined(RHI_METAL_BESIDE)
+      if (preferred == RETRO_HW_CONTEXT_METAL && rhi_intf_open_metal(is_pal))
+         return true;
+#endif
+
 #if defined(HAVE_VULKAN)
       if ((preferred == RETRO_HW_CONTEXT_DUMMY ||
            preferred == RHI_VULKAN_CONTEXT)
@@ -442,6 +493,11 @@ bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
          rhi_intf_dump_init();
          return true;
       }
+#endif
+
+#if defined(RHI_METAL_BESIDE)
+      if (preferred == RETRO_HW_CONTEXT_DUMMY && rhi_intf_open_metal(is_pal))
+         return true;
 #endif
 
       /* The frontend's Direct3D driver's own renderer. With no preference

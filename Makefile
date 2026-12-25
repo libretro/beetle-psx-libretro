@@ -5,6 +5,9 @@ GLES = 0
 GLES3 = 0 # HW renderer now supported on GLES3
 HAVE_VULKAN = 0
 HAVE_DEKO3D ?= 0
+# The renderer on Metal: 1 by default in a HAVE_HW=1 build for macOS, iOS
+# (arm64) and tvOS. Set it without HAVE_HW for that renderer alone.
+HAVE_METAL ?=
 HAVE_CHD = 1
 HAVE_CDROM = 0
 HAVE_LIGHTREC = 1
@@ -87,6 +90,21 @@ ifeq ($(HAVE_HW), 1)
    HAVE_VULKAN = 1
    HAVE_OPENGL = 1
    SET_HAVE_HW = 1
+endif
+
+# The hardware renderer on Metal is the Vulkan one on another device layer
+# (rhi/METAL_BACKEND.md), built beside it, or alone where there is no
+# Vulkan renderer.
+ifneq (,$(filter $(platform),osx ios-arm64 tvos-arm64))
+   ifeq ($(HAVE_HW)$(HAVE_METAL), 1)
+      HAVE_METAL = 1
+   endif
+endif
+ifeq ($(HAVE_METAL), 1)
+   ifneq ($(HAVE_VULKAN), 1)
+      HAVE_VULKAN = 1
+      METAL_ALONE = 1
+   endif
 endif
 
 # The hardware renderer on deko3d is the Vulkan one, options and all, on

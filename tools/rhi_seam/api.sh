@@ -86,6 +86,24 @@ if [ -n "$DEKO3D_INCLUDE" ]; then
       exit 1
    fi
 fi
+# So does the Metal one, with the runtime's headers of tools/mtlhost and the
+# host's compiler; it exports exactly rhi/rhi_lib_metal.h, beside Vulkan's or
+# in its place.
+if ! "${HOSTCC:-cc}" -c -O0 -Wall -Wno-unused -Werror=implicit-function-declaration \
+      -Wdeclaration-after-statement -fmax-errors=20 $FL -DHAVE_METAL -isystem tools/mtlhost/include \
+      rhi/rhi_lib_metal.c -o "$T/metal.o" 2> "$T/logmt" ||
+      grep -q "used but never defined\|rhi_lib_metal.c:.*warning" "$T/logmt"; then
+   grep "error\|used but never defined\|rhi_lib_metal.c:.*warning" "$T/logmt" | head -20
+   echo "rhi_seam: rhi/rhi_lib_metal.c does not compile, misses part of the device API, or warns"
+   exit 1
+fi
+grep -v '^ *//' rhi/rhi_lib_metal.h | sed -n "s/^.*[( ]\(rhi_metal_[a-z0-9_]*\)(.*\$/\1/p" | sort -u > "$T/want"
+nm "$T/metal.o" | awk '$2 ~ /^[TDBRC]$/ { print $3 }' | sort -u > "$T/have"
+if ! cmp -s "$T/want" "$T/have"; then
+   diff "$T/want" "$T/have" | head -20
+   echo "rhi_seam: rhi/rhi_lib_metal.c does not export exactly rhi/rhi_lib_metal.h"
+   exit 1
+fi
 echo "rhi_seam: device layer API, $(wc -l < tools/rhi_seam/device_api.txt) functions"
 # With its glue it exports the entry points rhi_intf.c reaches through
 # rhi/rhi_intf_d3d.h, and nothing else; so does the D3D11 one.
