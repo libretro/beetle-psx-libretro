@@ -4,7 +4,7 @@ same twice, shown in one random way after another (GP1 05h to 08h), each for
 some six frames: from any place in VRAM, over its edges too, 256 to 640
 wide, with ranges wider and narrower than the picture; kinds, joined by +:
   lace (480 lines), rgb24, range (narrower and wider horizontal and vertical
-  ranges).
+  ranges), pal (PAL's timing, up to 288 lines).
 usage: gen_display_exe.py out.exe <kinds> [seed]   (SHOW=1 prints the ways)"""
 import os, random, struct, sys
 BASE = 0xA0010000
@@ -91,6 +91,7 @@ for i in range(12):
     if R(2): x, y = x & 0x3c0, y & 0x100
     x0, x1 = 0x260, 0x260 + 320 * 8
     y0, y1 = 0x10, 0x100
+    if 'pal' in opts: mode |= 8; y0, y1 = 0x23, 0x123
     if 'range' in opts and R(4):
         x0 += R(-60, 200); x1 += R(-300, 100); y0 += R(-10, 40); y1 += R(-60, 1)
     if os.environ.get('SHOW'): print(i, 'mode %02x hres %d lace %d rgb %d at %d,%d h %x-%x v %d-%d' % (mode, hres, lace, rgb, x, y, x0, x1, y0, y1), file=sys.stderr)
