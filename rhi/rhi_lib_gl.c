@@ -93,6 +93,10 @@ static bool gl_fp16_renderable(void)
 #ifndef GL_PACK_SKIP_PIXELS
 #define GL_PACK_SKIP_PIXELS               0x0D04
 #endif
+/* (OpenGL 4.2: Apple's headers end at 4.1) */
+#ifndef GL_TEXTURE_IMMUTABLE_FORMAT
+#define GL_TEXTURE_IMMUTABLE_FORMAT       0x912F
+#endif
 #ifndef GL_MAP_INVALIDATE_BUFFER_BIT
 #define GL_MAP_INVALIDATE_BUFFER_BIT      0x0008
 #endif
