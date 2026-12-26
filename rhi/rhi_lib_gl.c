@@ -8220,12 +8220,12 @@ static void gl_set_native_color_plane(gl_command_vertex *v,
 }
 
 /* Coverage depends on geometry, not color depth or texture sampling. Match
- * Vulkan's original-grid selection without applying it to PGXP or upscaling,
- * nor to samples: on that grid a rectangle ends in the middle of pixels. */
+ * Vulkan's original-grid selection without applying it to upscaling, nor to
+ * samples: on that grid a rectangle ends in the middle of pixels. What PGXP
+ * moved off the console's pixels is told by its positions. */
 static bool gl_on_console_grid(const gl_renderer *renderer)
 {
-   return renderer->internal_upscaling == 1 && !renderer->msaa.color.id &&
-         psx_pgxp_mode == 0;
+   return renderer->internal_upscaling == 1 && !renderer->msaa.color.id;
 }
 
 static bool gl_native_positions(const gl_renderer *renderer,
@@ -10306,11 +10306,19 @@ void rhi_gl_push_quad(
             for (i = 0; i < 4; i++)
                v[i].native_flags |= 32;
          /* Indices 0,1,2 and 1,2,3 have distinct last vertices. Pack
-          * each triangle's flat plane there without expanding the quad. */
-         gl_build_native_triangle_interpolants(renderer, v + 1, colors + 1, hd,
-               uv_offset);
-         gl_build_native_triangle_interpolants(renderer, v, colors, hd,
-               uv_offset);
+          * each triangle's flat plane there without expanding the quad.
+          * The two others are in both triangles, so with PGXP having moved
+          * any corner neither is drawn on the console's pixels. */
+         {
+            int32_t x[4], y[4];
+            if (gl_native_positions(renderer, v, 4, x, y))
+            {
+               gl_build_native_triangle_interpolants(renderer, v + 1,
+                     colors + 1, hd, uv_offset);
+               gl_build_native_triangle_interpolants(renderer, v, colors, hd,
+                     uv_offset);
+            }
+         }
          gl_vram_sync_primitive(renderer, v, 4, uv_offset);
          vertex_preprocessing(renderer, v, 4,
                GL_TRIANGLES, semi_transparency_mode, mask_test, set_mask, hd,

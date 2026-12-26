@@ -204,6 +204,7 @@ struct PS_GPU
    // primitive UV limits (used to clamp texture sampling)
    uint16_t min_u, min_v, max_u, max_v;
    bool may_be_2d;
+   bool uv_on_grid; /* drawn on the console's pixels (set with the limits) */
 
    line_point InPLine_PrevPoint;
 

@@ -122,7 +122,6 @@ extern float psx_phase_error;    /* decoder carrier misalignment, cycles */
 extern int   psx_black_setup;    /* NTSC pedestal mismatch: 0 none, 1 lifted, 2 crushed */
 extern retro_log_printf_t log_cb;
 extern int   psx_hdr_overbright_hot;   /* additive/sub source: 0 clamped, 1 hot */
-extern unsigned int psx_pgxp_mode;
 extern bool psx_pgxp_depth_buffer;
 extern bool psx_pgxp_depth_test;
 extern int   psx_pgxp_color;           /* PGXP precise colour: vertex colour may exceed 1.0 on fp16 */
@@ -11787,8 +11786,8 @@ static void renderer_build_native_line_colors(Renderer *self,
  * Planes travel with their triangle, so flush/reset/restore retain no side
  * state. Enhanced geometry keeps its existing interpolation policy.
  * Colour planes require RGB5 drawing; UV planes also serve other colour
- * depths and texture modes. Both require 1x, single-sample, integral non-PGXP
- * geometry. GL's corresponding gate is narrower (native RGB5 and nearest). */
+ * depths and texture modes. Both require 1x, single-sample geometry on whole
+ * pixels without perspective, which PGXP leaves some polygons as. GL's corresponding gate is narrower (native RGB5 and nearest). */
 static void renderer_build_native_interpolants(Renderer *self,
       BufferVertex *output, const Vertex *vertices)
 {
@@ -11807,7 +11806,7 @@ static void renderer_build_native_interpolants(Renderer *self,
           vertices[0].v != vertices[1].v || vertices[0].v != vertices[2].v);
 
    if ((!color && !uv) || self->scaling != 1 ||
-       self->msaa != 1 || psx_pgxp_mode != 0)
+       self->msaa != 1)
       return;
    for (i = 0; i < 3; i++)
    {

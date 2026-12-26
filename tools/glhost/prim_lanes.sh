@@ -6,6 +6,7 @@
 # VRAM must be as the Software renderer leaves it:
 # - at native resolution, for triangles, quads and lines, flat, shaded and
 #   textured, blended, masked, windowed and dithered, on OpenGL and Vulkan;
+#   with PGXP as well, which has nothing to correct in them;
 # - at 4x, for quads square to the screen with a texel a pixel, and for
 #   halves of them but for the slanted side;
 # - with HDR output, where Vulkan keeps the colours wide, for flat and
@@ -41,7 +42,7 @@ lane()
       *dither*) all="${P}_dither_mode=1x(native)" ;;
       *)        all="${P}_dither_mode=disabled" ;;
    esac
-   all="$all;${P}_renderer_software_fb=disabled;${P}_pgxp_mode=disabled"
+   all="$all;${P}_renderer_software_fb=disabled;${P}_pgxp_mode=${PGXP:-disabled}"
    rm -f "$OUT"/*.bin
    GLHOST_VARS="$all;${P}_renderer=software" GLHOST_RAM_OUT="$OUT/sw.bin:100000:20000" \
       tools/glhost/glhost "$CORE" "$OUT/prim.exe" - "$FRAMES" "$OUT/sw" > "$OUT/sw.log" 2>&1 ||
@@ -78,6 +79,9 @@ SDR="${P}_color_format=24bit"
 for kinds in line+gouraud+semi tex+gouraud+window quad+tex+raw+mask+semi \
       dither+line+gouraud dither+quad+tex+gouraud+semi; do
    lane "$kinds" "gl_1x=$R=1x(native)" "vk_1x=$R=1x(native);$SDR"
+   PGXP='memory only'
+   lane "$kinds" "gl_pgxp=$R=1x(native)" "vk_pgxp=$R=1x(native);$SDR"
+   PGXP=
 done
 for kinds in quad+axis+semi quad+axis+tex+raw+one+flipped+window quad+axis+tex+grey+one+semi+mask; do
    lane "$kinds" "gl_4x=$R=4x" "vk_4x=$R=4x;$SDR"
@@ -93,6 +97,9 @@ for kinds in axis+semi axis+tex+raw+one axis+tex+raw+one+flipped; do
 done
 lane axis+tex+raw+one+flipped "gl_1x=$R=1x(native)" "gl_1x24=$R=1x(native);$SDR" \
    "vk_1x=$R=1x(native);$SDR"
+PGXP='memory only'
+lane axis+tex+raw+one+flipped "gl_pgxp=$R=1x(native)" "vk_pgxp=$R=1x(native);$SDR"
+PGXP=
 lane quad+axis "vk_hdr4x=$R=4x" "vk_hdrms=$R=1x(native);${P}_msaa=4x"
 
 [ "$fail" = 0 ] || { echo 'prim_lanes: FAIL'; exit 1; }
