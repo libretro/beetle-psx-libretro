@@ -273,8 +273,16 @@ RETRO_BEGIN_DECLS
 #define PATCH_MANAGER_NCLIP_WORD 0x4b400046u
 #define PATCH_MANAGER_NCLIP_EMITTER_MASK 0x700u
 
-/* RTPS with unused bit 6 set. The input is in sixteenth units. */
-#define PATCH_MANAGER_RTPS_X16 0x4a180041u
+/* RTPS with unused bits identifying the projection units. X16 is a
+ * repeat of a normal projection. The close pass scales SZ itself. */
+#define PATCH_MANAGER_RTPS_X16       0x4a180041u
+#define PATCH_MANAGER_RTPS_TERRAIN   0x4a180081u
+#define PATCH_MANAGER_RTPS_CLOSE_X16 0x4a1800c1u
+#define PATCH_MANAGER_RTPS_FAR       0x4a180101u
+
+/* Restore the fractional translation only in the PGXP projection. */
+void patch_manager_project_terrain(const uint8_t *ram, uint32_t instr,
+      int vx, const uint32_t *rotation, int64_t *acc);
 
 /* Reserve a winding correction only if the active patch has space. */
 int patch_manager_take_winding(uint8_t *ram);

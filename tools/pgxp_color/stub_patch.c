@@ -15,6 +15,16 @@ int psx_pgxp_fog;
 
 MultiAccessSizeMem *MainRAM = NULL;
 
+void patch_manager_project_terrain(const uint8_t *ram, uint32_t instr,
+      int vx, const uint32_t *rotation, int64_t *acc)
+{
+   (void)ram;
+   (void)instr;
+   (void)vx;
+   (void)rotation;
+   (void)acc;
+}
+
 int patch_manager_take_winding(uint8_t *ram)
 {
    (void)ram;

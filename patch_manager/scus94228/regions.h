@@ -47,5 +47,6 @@
 #define SPYRO_ENDING_BYTES       REGION(0x13000, 0x14000, 0x12000)
 
 /* These blocks have matching instruction layouts across releases. */
+#define SPYRO_MODEL(pc) ((pc) + REGION(0, 0x5038, -0x1274))
 #define SPYRO_TERRAIN(pc) ((pc) + REGION(0, 0x5038, -0x0f88))
 #define SPYRO_SKY_PC(pc)  ((pc) + REGION(0, 0x566c, 0x44f4))

@@ -6,7 +6,7 @@ static const spyro_layout_t SPYRO(layout) = {
    {NULL, 0, {0, 0}, SPYRO(geometry_code), SPYRO_GEOMETRY_CODE,
       (SPYRO_QUAD - SPYRO_GEOMETRY_CODE) / 4u, 0},
    SPYRO_LIMIT, SPYRO_CURSOR, SPYRO_SPRITES, SPYRO_OVERFLOW,
-   SPYRO_MODE, SPYRO_CUTSCENE, SPYRO_FIRST_ENV, SPYRO_ENDING_BYTES,
+   SPYRO_MODE, SPYRO_CUTSCENE, SPYRO_FIRST_ENV, SPYRO_ENDING_BYTES, SPYRO_CAMERA_POS,
    /* PAL programs an offset 256-line window. Follow it directly.
     * NTSC scans 240 lines and draws between lines 8 and 231. */
    {REGION(0, 1, 0), REGION(1, 2, 1), REGION(8, 0, 8), REGION(231, 287, 231)}
@@ -24,13 +24,31 @@ static const patch_manager_write_t SPYRO(geometry_writes)[] = {
     * the textured ground still draws over the overlap. */
    {SPYRO_TERRAIN(0x80025B68u), 0x20210300u, 0x20210100u},
    {SPYRO_TERRAIN(0x80026224u), 0x2273FFA0u, 0x2273FFE0u},
-   /* Optional terrain splits for affine textures. The near-plane
+   /* Optional terrain splits for texture detail. The near-plane
     * checks before these branches still send faces for clipping. */
    {SPYRO_TERRAIN(0x80026D34u), J(SPYRO_QUAD), 0x1D600020u},
    {SPYRO_TERRAIN(0x80027284u), J(SPYRO_TRIANGLE), 0x1D600022u},
+   /* Retain the original draw order when splitting only for detail. */
+   {SPYRO_TERRAIN(0x80027BFCu), J(SPYRO_QUAD_LINKS), 0x320E007Fu},
+   {SPYRO_TERRAIN(0x8002826Cu), J(SPYRO_TRIANGLE_LINKS), 0x320E007Fu},
+   {SPYRO_TERRAIN(0x80027D44u), J(SPYRO_QUAD_EDGE), 0xAFC30000u},
+   {SPYRO_TERRAIN(0x80027EF0u), J(SPYRO_QUAD_PIECE), 0xAFC30000u},
+   {SPYRO_TERRAIN(0x800283A4u), J(SPYRO_TRIANGLE_EDGE), 0xAFC30000u},
+   {SPYRO_TERRAIN(0x80028544u), J(SPYRO_TRIANGLE_PIECE), 0xAFC20000u},
+   /* Drop the priority offset at an exposed step on a split quad. */
+   {SPYRO_TERRAIN(0x80027BD4u), J(SPYRO_SPLIT_ORDER), 0x000D6902u},
    /* Leave the projected centres in the two subdivision passes. */
    {SPYRO_TERRAIN(0x80027B3Cu), J(SPYRO_CENTRE), 0x18200024u},
    {SPYRO_TERRAIN(0x80028D34u), J(SPYRO_CENTRES), 0x18200044u},
+   /* Keep the fractional camera translation for both terrain meshes. */
+   {SPYRO_TERRAIN(0x800262C0u), PATCH_MANAGER_RTPS_FAR, 0x4A180001u},
+   {SPYRO_TERRAIN(0x800268C8u), PATCH_MANAGER_RTPS_TERRAIN, 0x4A180001u},
+   {SPYRO_TERRAIN(0x80026930u), PATCH_MANAGER_RTPS_TERRAIN, 0x4A180001u},
+   {SPYRO_TERRAIN(0x800269CCu), PATCH_MANAGER_RTPS_TERRAIN, 0x4A180001u},
+   {SPYRO_TERRAIN(0x80027A64u), J(SPYRO_PROJECT_0), 0x4A180001u},
+   {SPYRO_TERRAIN(0x80028180u), J(SPYRO_PROJECT_1), 0x4A180001u},
+   {SPYRO_TERRAIN(0x80028C54u), J(SPYRO_PROJECT_2), 0x4A180001u},
+   {SPYRO_TERRAIN(0x800299B0u), J(SPYRO_PROJECT_3), 0x4A180001u},
    /* Here the game projects the same point again in sixteenth units,
     * keeping its first SZ but taking the new SXY. */
    {SPYRO_TERRAIN(0x80026A84u), PATCH_MANAGER_RTPS_X16, 0x4A180001u},
@@ -88,7 +106,10 @@ static const patch_manager_write_t SPYRO(geometry_writes)[] = {
    SPYRO_NCLIP(REGION(0x800590F4, 0x8005E794, 0x8005D75C), 5),
    SPYRO_NCLIP(REGION(0x80059158, 0x8005E7F8, 0x8005D7C0), 5),
    SPYRO_NCLIP(REGION(0x800591BC, 0x8005E85C, 0x8005D824), 5),
-   SPYRO_NCLIP(REGION(0x8005A2E0, 0x8005F980, 0x8005EB7C), 5)
+   SPYRO_NCLIP(REGION(0x8005A2E0, 0x8005F980, 0x8005EB7C), 5),
+   /* Static object sorting in the two model lists. */
+   {SPYRO_MODEL(0x8001F41Cu), J(SPYRO_PAD), 0x10A0001Cu},
+   {SPYRO_MODEL(0x80020BC8u), J(SPYRO_PAD_ALT), 0x10A0001Cu}
 };
 
 #undef SPYRO_NCLIP
