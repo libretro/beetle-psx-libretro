@@ -5,7 +5,8 @@
 # driver's. Content is gen_mix_exe.py's, with
 # - copies from native textures into the drawing, over parts of it and under
 #   the mask bit: what they leave keeps its resolution;
-# - uploads over parts of the drawing, as well with 4x MSAA;
+# - uploads over parts of the drawing, under the mask bit too, as well with
+#   4x MSAA;
 # - the mask bit asked for only after most was drawn: each pixel has its own.
 #
 # Usage (from the repository root, after a HAVE_HW=1 build):
@@ -66,6 +67,11 @@ done
 lane tex+gouraud+load 3
 lane tex+gouraud+load 5
 lane tex+gouraud+load 5 4x
+for seed in 1 2 3; do
+   lane tex+gouraud+mask+load "$seed"
+done
+lane tex+gouraud+mask+load+fill+copy 4
+lane tex+gouraud+mask+load 2 4x
 
 [ "$fail" = 0 ] || { echo 'scaled_lanes: FAIL'; exit 1; }
 echo 'scaled_lanes: PASS'

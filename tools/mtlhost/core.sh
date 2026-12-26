@@ -123,6 +123,8 @@ gen() {
       texedge)  python3 tools/rhi_coherence/gen_edge_exe.py "$2" pass ;;
       soft)     python3 tools/rhi_coherence/gen_edge_exe.py "$2" soft ;;
       texread)  python3 tools/rhi_coherence/gen_edge_exe.py "$2" read ;;
+      loads)    python3 tools/glhost/gen_mix_exe.py "$2" tex+gouraud+load 3 ;;
+      maskload) python3 tools/glhost/gen_mix_exe.py "$2" tex+gouraud+mask+load 1 ;;
       movie)    python3 tools/glhost/gen_copy_exe.py "$2" rgb24 ;;
       still)    python3 tools/rhi_coherence/gen_frame_exe.py "$2" static ;;
    esac
@@ -156,6 +158,9 @@ beside|beside|8|${P}_internal_resolution=2x
 texedge|texedge|8|${P}_internal_resolution=2x
 softedge|soft|8|${P}_filter=bilinear;${P}_internal_resolution=2x
 texread|texread|8|
+loads|loads|20|${P}_internal_resolution=2x
+maskload|maskload|20|${P}_internal_resolution=2x
+maskloadmsaa|maskload|20|${P}_internal_resolution=2x;${P}_msaa=4x
 msaa|semi|8|${P}_internal_resolution=2x;${P}_msaa=4x
 msaa4x|semi|8|${P}_internal_resolution=4x;${P}_msaa=4x
 msaabatches|batches|8|${P}_internal_resolution=2x;${P}_msaa=4x
