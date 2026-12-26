@@ -245,6 +245,9 @@ struct lightrec_cstate {
 	 * and is in free code for its C calls */
 	_Bool free_block;
 
+	/* The end being emitted is an exit's, which has no cycles left */
+	_Bool exits;
+
 	/* Results: a worker has one in flight while it fills the other */
 	struct lightrec_compiled results[2];
 };

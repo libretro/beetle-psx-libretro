@@ -58,6 +58,48 @@ lightrec_jump_to_eob(struct lightrec_cstate *state, jit_state_t *_jit)
 	lightrec_jump_to_fn(_jit, state->state->eob_wrapper_func);
 }
 
+/* To the block at a pc that is known, with JIT_V0 holding it: what the
+ * dispatcher does, short of finding the address of the pc's entry in the
+ * code LUT, and with a jump of its own for the host to predict. The entry
+ * is read each time: it is all that has to change with the code. */
+static void
+lightrec_jump_to_pc(struct lightrec_cstate *state, jit_state_t *_jit, u32 pc)
+{
+	const struct lightrec_state *lrec = state->state;
+	s32 offset = lightrec_offset(code_lut)
+		+ lut_offset(lrec, pc) * lut_elm_size(lrec);
+	jit_node_t *to_eob, *to_eob2;
+
+	if (lightrec_store_next_pc() || state->exits) {
+		lightrec_jump_to_eob(state, _jit);
+		return;
+	}
+
+	jit_live(JIT_V0);
+	to_eob = jit_blei(LIGHTREC_REG_CYCLE, 0);
+
+	if (lut_is_32bit(lrec))
+		jit_ldxi_ui(JIT_V1, LIGHTREC_REG_STATE, offset);
+	else
+		jit_ldxi(JIT_V1, LIGHTREC_REG_STATE, offset);
+	to_eob2 = jit_beqi(JIT_V1, 0);
+
+	jit_stxi_i(lightrec_offset(curr_pc), LIGHTREC_REG_STATE, JIT_V0);
+	jit_stxi_i(lightrec_offset(check_cycle_delta), LIGHTREC_REG_STATE,
+		   LIGHTREC_REG_CYCLE);
+	if (!arch_has_fast_mask())
+		jit_movi(JIT_R1, 0x1fffffff);
+
+	jit_live(LIGHTREC_REG_CYCLE);
+	jit_live(JIT_V0);
+	jit_jmpr(JIT_V1);
+
+	jit_patch(to_eob);
+	jit_patch(to_eob2);
+	jit_live(JIT_V0);
+	lightrec_jump_to_eob(state, _jit);
+}
+
 static void
 lightrec_jump_to_ds_check(struct lightrec_cstate *state, jit_state_t *_jit)
 {
@@ -130,6 +172,8 @@ static void lightrec_emit_end_of_block(struct lightrec_cstate *state,
 			 (state->free_block ? LIGHTREC_LOAD_FROM_FREE : 0));
 
 		lightrec_jump_to_ds_check(state, _jit);
+	} else if (reg_new_pc < 0) {
+		lightrec_jump_to_pc(state, _jit, imm);
 	} else {
 		lightrec_jump_to_eob(state, _jit);
 	}
@@ -175,7 +219,7 @@ static void lightrec_emit_eob(struct lightrec_cstate *state,
 
 	jit_subi(LIGHTREC_REG_CYCLE, LIGHTREC_REG_CYCLE, state->cycles);
 
-	lightrec_jump_to_eob(state, _jit);
+	lightrec_jump_to_pc(state, _jit, block->pc + (offset << 2));
 }
 
 static void rec_special_JR(struct lightrec_cstate *state, const struct block *block, u16 offset)
@@ -1682,12 +1726,29 @@ static bool rec_store_untested(const struct lightrec_state *state, u32 flags)
 		 LIGHTREC_FLAGS_GET_IO_MODE(flags) == LIGHTREC_IO_SCRATCH);
 }
 
+/* tmp has an address in RAM: get in tmp2 the 32 words' flags of the
+ * cached-code bitmap that its word's is among */
+static void rec_code_flags(struct lightrec_cstate *cstate, jit_state_t *_jit,
+			   u8 tmp2, u8 tmp)
+{
+	const struct lightrec_state *state = cstate->state;
+
+	jit_rshi_u(tmp2, tmp, 7);
+	jit_lshi(tmp2, tmp2, 2);
+	jit_add_state(tmp2, tmp2);
+	/* the bitmap follows the code LUT, patch memory's slots included
+	 * (lightrec_init) */
+	jit_ldxi_ui(tmp2, tmp2, lightrec_offset(code_lut)
+		    + state->code_lut_size * lut_elm_size(state));
+}
+
 /* Emit the test of the per-word cached-code flag for the target address
  * of a store opcode; returns the branch taken when the word holds no
- * cached code, or, with_code, the one taken when it holds some. */
+ * cached code, or, with_code, the one taken when it holds some. Mostly none
+ * of the words around it does, which *none branches on. */
 static jit_node_t *rec_store_code_test(struct lightrec_cstate *cstate,
 				       const struct block *block, u16 offset,
-				       bool with_code)
+				       bool with_code, jit_node_t **none)
 {
 	const struct lightrec_state *state = cstate->state;
 	struct regcache *reg_cache = cstate->reg_cache;
@@ -1707,20 +1768,12 @@ static jit_node_t *rec_store_code_test(struct lightrec_cstate *cstate,
 
 	lightrec_free_reg(reg_cache, rs);
 
-	/* Word index within RAM */
 	jit_andi(tmp, tmp, state->ram_size - 1);
-	jit_rshi_u(tmp, tmp, 2);
-
-	/* Load the bitmap word */
-	jit_rshi_u(tmp2, tmp, 5);
-	jit_lshi(tmp2, tmp2, 2);
-	jit_add_state(tmp2, tmp2);
-	/* the bitmap follows the code LUT, patch memory's slots included
-	 * (lightrec_init) */
-	jit_ldxi_ui(tmp2, tmp2, lightrec_offset(code_lut)
-		    + state->code_lut_size * lut_elm_size(state));
+	rec_code_flags(cstate, _jit, tmp2, tmp);
+	*none = jit_beqi(tmp2, 0);
 
 	/* Test the bit for this word */
+	jit_rshi_u(tmp, tmp, 2);
 	jit_andi(tmp, tmp, 0x1f);
 	jit_rshr_u(tmp2, tmp2, tmp);
 
@@ -1749,7 +1802,7 @@ static void rec_store_invalidate_blocks(struct lightrec_cstate *cstate,
 	struct regcache *reg_cache = cstate->reg_cache;
 	union code c = block->opcode_list[offset].c;
 	jit_state_t *_jit = block->_jit;
-	jit_node_t *no_code, *has_code, *to_store = NULL;
+	jit_node_t *no_code, *none, *has_code, *none2, *to_store = NULL;
 	struct regcache_snapshot regs_backup, regs_code;
 	u8 tmp, tmp2, rs;
 
@@ -1765,7 +1818,7 @@ static void rec_store_invalidate_blocks(struct lightrec_cstate *cstate,
 	if (rec_store_in_ds(block, offset))
 		return;
 
-	no_code = rec_store_code_test(cstate, block, offset, false);
+	no_code = rec_store_code_test(cstate, block, offset, false, &none);
 
 	lightrec_regcache_enter_branch(reg_cache, &regs_backup);
 
@@ -1777,7 +1830,8 @@ static void rec_store_invalidate_blocks(struct lightrec_cstate *cstate,
 		lightrec_clean_reg_if_loaded(reg_cache, _jit, c.i.rs, false);
 		call_to_c_wrapper(cstate, block, c.opcode, C_WRAPPER_STORE_WATCHED);
 
-		has_code = rec_store_code_test(cstate, block, offset, true);
+		has_code = rec_store_code_test(cstate, block, offset, true, &none2);
+		jit_patch(none2);
 		lightrec_regcache_enter_branch(reg_cache, &regs_code);
 		lightrec_regcache_rejoin_branch(reg_cache, _jit, &regs_backup);
 		to_store = jit_b();
@@ -1802,6 +1856,7 @@ static void rec_store_invalidate_blocks(struct lightrec_cstate *cstate,
 	lightrec_regcache_leave_branch(reg_cache, &regs_backup);
 
 	jit_patch(no_code);
+	jit_patch(none);
 	if (to_store)
 		jit_patch(to_store);
 }
@@ -2337,6 +2392,229 @@ static void rec_store_unaligned(struct lightrec_cstate *cstate,
 	jit_patch(end_scratch);
 }
 
+static jit_code_t rec_indexed(jit_code_t code)
+{
+	switch (code) {
+	case jit_code_ldxi_c:	return jit_code_ldxr_c;
+	case jit_code_ldxi_uc:	return jit_code_ldxr_uc;
+	case jit_code_ldxi_s:	return jit_code_ldxr_s;
+	case jit_code_ldxi_us:	return jit_code_ldxr_us;
+	case jit_code_ldxi_i:	return jit_code_ldxr_i;
+	case jit_code_stxi_c:	return jit_code_stxr_c;
+	case jit_code_stxi_s:	return jit_code_stxr_s;
+	default:		return jit_code_stxr_i;
+	}
+}
+
+/* The most registers the functions below hold at a time */
+#define ACCESS_REGS	5
+
+/* Whether a load or a store can have its address made once, tested, and
+ * added to where RAM is on the host */
+static bool rec_access_once(const struct opcode *op)
+{
+	return !is_big_endian() && NUM_REGS + NUM_TEMPS > ACCESS_REGS
+		&& op->i.op != OP_META_LWU;
+}
+
+/* tmp has an address that is not in RAM, less *base. Where it is in the len
+ * bytes at 'at', which are at addr_offset + at on the host, make it what
+ * added to state->offset_ram gives them, and go to 'access'. */
+static void rec_access_elsewhere(const struct lightrec_state *state,
+				 jit_state_t *_jit, u8 tmp, u32 *base, u32 at,
+				 u32 len, uintptr_t addr_offset, jit_node_t *access)
+{
+	jit_node_t *to_next;
+
+	jit_subi(tmp, tmp, (jit_word_t)at - (jit_word_t)*base);
+	*base = at;
+
+	to_next = jit_bgei_u(tmp, len);
+	jit_addi(tmp, tmp, (jit_word_t)(addr_offset + at - state->offset_ram));
+	jit_patch_at(jit_jmpi(), access);
+	jit_patch(to_next);
+}
+
+/* A store whose address is tested at run time, for being in RAM where the
+ * optimizer could not tell (known_ram: it could), and for cached code. It is
+ * inline where no cached code is near. What it takes for a word that has
+ * some (rec_store_ram(), or the wrapper in a delay slot) is out of the way,
+ * as are the scratchpad, patch memory and everything else, which the wrapper
+ * resolves. All of them join with the registers as the first leaves them. */
+static void rec_store_once(struct lightrec_cstate *cstate,
+			   const struct block *block, u16 offset,
+			   jit_code_t code, jit_code_t swap_code, bool known_ram)
+{
+	const struct lightrec_state *state = cstate->state;
+	struct regcache *reg_cache = cstate->reg_cache;
+	const struct opcode *op = &block->opcode_list[offset];
+	const union code c = op->c;
+	jit_state_t *_jit = block->_jit;
+	struct regcache_snapshot entry_regs, free_regs, join_regs;
+	jit_node_t *access, *to_other = NULL, *to_code = NULL, *to_end[3];
+	jit_node_t *none, *has_code = NULL, *has_code2 = NULL, *to_not_patch;
+	bool test = !rec_store_untested(state, op->flags);
+	bool in_ds = rec_store_in_ds(block, offset);
+	u32 patch_len = op_flag_no_mask(op->flags) ? 0 : rec_patch_len(state);
+	u8 rs, rt, tmp, tmp2, ram, in_reg = c.i.op == OP_SWC2 ? REG_TEMP : c.i.rt;
+	unsigned int i, nb_end = 0;
+	u32 base = 0;
+
+	_jit_note(block->_jit, __FILE__, __LINE__);
+
+	/* All registers are there before the first branch: what is spilled for
+	 * them is on every path */
+	rs  = lightrec_alloc_reg_in(reg_cache, _jit, c.i.rs, 0);
+	tmp = lightrec_alloc_reg_temp(reg_cache, _jit);
+	if (c.i.imm)
+		jit_addi(tmp, rs, (s16)c.i.imm);
+	else
+		jit_movr(tmp, rs);
+	lightrec_free_reg(reg_cache, rs);
+	jit_andi(tmp, tmp, known_ram ? state->ram_size - 1 : 0x1fffffff);
+
+	rt   = lightrec_alloc_reg_in(reg_cache, _jit, in_reg, 0);
+	ram  = lightrec_alloc_reg_temp_with_value(reg_cache, _jit, state->offset_ram);
+	tmp2 = lightrec_alloc_reg_temp(reg_cache, _jit);
+	lightrec_regcache_enter_branch(reg_cache, &entry_regs);
+
+	if (!known_ram)
+		to_other = jit_bgei_u(tmp, state->ram_size);
+	if (test) {
+		rec_code_flags(cstate, _jit, tmp2, tmp);
+		to_code = jit_bnei(tmp2, 0);
+	}
+
+	access = jit_label();
+	jit_new_node_www(rec_indexed(code), ram, tmp, rt);
+
+	lightrec_free_reg(reg_cache, tmp2);
+	lightrec_free_reg(reg_cache, ram);
+	lightrec_free_reg(reg_cache, rt);
+	lightrec_free_reg(reg_cache, tmp);
+	lightrec_regcache_enter_branch(reg_cache, &join_regs);
+	to_end[nb_end++] = jit_jmpi();
+	lightrec_regcache_enter_branch(reg_cache, &free_regs);
+
+	if (test) {
+		/* Some of the 32 words have cached code: this one? */
+		jit_patch(to_code);
+		if (in_ds) {
+			has_code = rec_store_code_test(cstate, block, offset,
+						       true, &none);
+			jit_patch(none);
+			rec_store_memory(cstate, block, offset, code, swap_code,
+					 state->offset_ram, rec_ram_mask(state),
+					 false);
+		} else {
+			rec_store_ram(cstate, block, offset, code, swap_code, false);
+		}
+		lightrec_regcache_rejoin_branch(reg_cache, _jit, &join_regs);
+		to_end[nb_end++] = jit_jmpi();
+	}
+
+	if (!known_ram) {
+		lightrec_regcache_leave_branch(reg_cache, &entry_regs);
+		jit_patch(to_other);
+		rec_access_elsewhere(state, _jit, tmp, &base, 0x1f800000, 0x400,
+				     state->offset_scratch, access);
+
+		if (patch_len) {
+			/* Where the store hits no compiled code: the word's
+			 * bit in patch_code_map is clear */
+			jit_subi(tmp, tmp, (jit_word_t)PATCH_MEM_BASE - 0x1f800000);
+			base = PATCH_MEM_BASE;
+			to_not_patch = jit_bgei_u(tmp, patch_len);
+			jit_rshi_u(tmp2, tmp, 2);
+			jit_addi(tmp2, tmp2, (uintptr_t)state->patch_code_map);
+			jit_ldr_uc(tmp2, tmp2);
+			has_code2 = jit_bnei(tmp2, 0);
+			rec_access_elsewhere(state, _jit, tmp, &base,
+					     PATCH_MEM_BASE, patch_len,
+					     rec_patch_offset(state), access);
+			jit_patch(to_not_patch);
+			jit_patch(has_code2);
+		}
+	}
+
+	if (!known_ram || has_code) {
+		if (has_code)
+			jit_patch(has_code);
+		lightrec_regcache_leave_branch(reg_cache, &free_regs);
+		rec_io(cstate, block, offset, true, false);
+		lightrec_regcache_rejoin_branch(reg_cache, _jit, &join_regs);
+	}
+
+	for (i = 0; i < nb_end; i++)
+		jit_patch(to_end[i]);
+}
+
+/* As rec_store_once(): in RAM or one of its mirrors, else in the scratchpad,
+ * the BIOS or patch memory, else wherever the wrapper finds it */
+static void rec_load_once(struct lightrec_cstate *cstate,
+			  const struct block *block, u16 offset,
+			  jit_code_t code, bool is_unsigned)
+{
+	const struct lightrec_state *state = cstate->state;
+	struct regcache *reg_cache = cstate->reg_cache;
+	const struct opcode *op = &block->opcode_list[offset];
+	const union code c = op->c;
+	bool load_delay = op_flag_load_discard(op->flags) ||
+		(op_flag_load_delay(op->flags) && !cstate->no_load_delay);
+	u8 out_reg = load_delay || c.i.op == OP_LWC2 ? REG_TEMP : c.i.rt;
+	u32 patch_len = op_flag_no_mask(op->flags) ? 0 : rec_patch_len(state);
+	jit_state_t *_jit = block->_jit;
+	struct regcache_snapshot entry_regs, join_regs;
+	jit_node_t *access, *to_other, *to_end;
+	u8 rs, rt, tmp, ram;
+	u32 base = 0;
+
+	_jit_note(block->_jit, __FILE__, __LINE__);
+
+	rs  = lightrec_alloc_reg_in(reg_cache, _jit, c.i.rs, 0);
+	tmp = lightrec_alloc_reg_temp(reg_cache, _jit);
+	if (c.i.imm)
+		jit_addi(tmp, rs, (s16)c.i.imm);
+	else
+		jit_movr(tmp, rs);
+	lightrec_free_reg(reg_cache, rs);
+	jit_andi(tmp, tmp, 0x1fffffff);
+
+	ram = lightrec_alloc_reg_temp_with_value(reg_cache, _jit, state->offset_ram);
+	lightrec_regcache_enter_branch(reg_cache, &entry_regs);
+
+	to_other = jit_bgei_u(tmp, RAM_WINDOW_SIZE);
+	if (!state->mirrors_mapped)
+		jit_andi(tmp, tmp, state->ram_size - 1);
+
+	access = jit_label();
+	lightrec_free_reg(reg_cache, tmp);
+	lightrec_free_reg(reg_cache, ram);
+	rt = lightrec_alloc_reg_out(reg_cache, _jit, out_reg,
+				    is_unsigned ? REG_EXT | REG_ZEXT : REG_EXT);
+	jit_new_node_www(rec_indexed(code), rt, ram, tmp);
+	lightrec_free_reg(reg_cache, rt);
+	lightrec_regcache_enter_branch(reg_cache, &join_regs);
+	to_end = jit_jmpi();
+
+	lightrec_regcache_leave_branch(reg_cache, &entry_regs);
+	jit_patch(to_other);
+	rec_access_elsewhere(state, _jit, tmp, &base, 0x1f800000, 0x400,
+			     state->offset_scratch, access);
+	rec_access_elsewhere(state, _jit, tmp, &base, 0x1fc00000, BIOS_SIZE,
+			     state->offset_bios, access);
+	if (patch_len)
+		rec_access_elsewhere(state, _jit, tmp, &base, PATCH_MEM_BASE,
+				     patch_len, rec_patch_offset(state), access);
+
+	lightrec_free_reg(reg_cache, ram);
+	lightrec_free_reg(reg_cache, tmp);
+	rec_io(cstate, block, offset, false, true);
+	lightrec_regcache_rejoin_branch(reg_cache, _jit, &join_regs);
+
+	jit_patch(to_end);
+}
+
 static void rec_store_mode(struct lightrec_cstate *state,
 			   const struct block *block, u16 offset,
 			   jit_code_t code, jit_code_t swap_code)
@@ -2344,14 +2622,11 @@ static void rec_store_mode(struct lightrec_cstate *state,
 	u32 flags = block->opcode_list[offset].flags;
 	u32 mode = LIGHTREC_FLAGS_GET_IO_MODE(flags);
 	bool in_ds = rec_store_in_ds(block, offset);
-	/* In DMA-only invalidation mode, stores normally skip the inline
-	 * LUT invalidation; the per-word code check catches the ones that
-	 * overwrite cached code. That check cannot be emitted for stores
-	 * in branch delay slots (the block cannot be exited there), so
-	 * those keep the inline invalidation even in DMA-only mode. */
-	bool no_invalidate = op_flag_no_invalidate(flags) ||
-		(!in_ds &&
-		 (state->state->opt_flags & LIGHTREC_OPT_INV_DMA_ONLY));
+	/* An entry of the code LUT is only ever set for a word whose flag in
+	 * the cached-code bitmap is: a store that was found to hit no cached
+	 * code has none to clear. SWC2 in a delay slot is not tested. */
+	bool no_invalidate = op_flag_no_invalidate(flags) || !in_ds ||
+		block->opcode_list[offset].c.i.op != OP_SWC2;
 	union code c = block->opcode_list[offset].c;
 	bool is_swc2 = c.i.op == OP_SWC2;
 
@@ -2376,6 +2651,11 @@ static void rec_store_mode(struct lightrec_cstate *state,
 
 	switch (mode) {
 	case LIGHTREC_IO_RAM:
+		if (no_invalidate && !rec_store_untested(state->state, flags)
+		    && rec_access_once(&block->opcode_list[offset])) {
+			rec_store_once(state, block, offset, code, swap_code, true);
+			break;
+		}
 		rec_store_ram(state, block, offset, code,
 			      swap_code, !no_invalidate);
 		break;
@@ -2395,6 +2675,10 @@ static void rec_store_mode(struct lightrec_cstate *state,
 		 * hardware-register window, and the emitter cannot tell at
 		 * compile time whether the address is in it: test it at run
 		 * time. */
+		if (no_invalidate && rec_access_once(&block->opcode_list[offset])) {
+			rec_store_once(state, block, offset, code, swap_code, false);
+			break;
+		}
 		rec_store_guarded(state, block, offset, code, swap_code,
 				  !no_invalidate);
 		break;
@@ -2434,7 +2718,7 @@ static void rec_store(struct lightrec_cstate *state,
 	u32 mode = LIGHTREC_FLAGS_GET_IO_MODE(flags);
 	union code c = block->opcode_list[offset].c;
 	struct regcache_snapshot entry_regs, join_regs;
-	jit_node_t *has_code, *to_end;
+	jit_node_t *has_code, *none, *to_end;
 	bool in_ds = rec_store_in_ds(block, offset);
 	bool to_ram = mode == LIGHTREC_IO_RAM || mode == LIGHTREC_IO_RAM_GUARDED
 		|| mode == LIGHTREC_IO_DIRECT;
@@ -2447,12 +2731,15 @@ static void rec_store(struct lightrec_cstate *state,
 	}
 
 	if (!in_ds || rec_store_untested(state->state, flags) || c.i.op == OP_SWC2
-	    || !to_ram) {
+	    || !to_ram || (c.i.op != OP_SWL && c.i.op != OP_SWR
+	    && rec_access_once(&block->opcode_list[offset]))) {
+		/* rec_store_once() has the second arm itself */
 		rec_store_mode(state, block, offset, code, swap_code);
 		return;
 	}
 
-	has_code = rec_store_code_test(state, block, offset, true);
+	has_code = rec_store_code_test(state, block, offset, true, &none);
+	jit_patch(none);
 
 	lightrec_regcache_enter_branch(reg_cache, &entry_regs);
 	rec_store_mode(state, block, offset, code, swap_code);
@@ -2898,6 +3185,10 @@ static void rec_load(struct lightrec_cstate *state, const struct block *block,
 	case LIGHTREC_IO_DIRECT:
 		/* As the stores: the hardware-register window (0x1f801xxx) has
 		 * no memory behind it on any host */
+		if (rec_access_once(op) && (op->i.rt || op->i.op == OP_LWC2)) {
+			rec_load_once(state, block, offset, code, is_unsigned);
+			break;
+		}
 		rec_load_direct_guarded_io(state, block, offset, code, swap_code, is_unsigned);
 		break;
 	case LIGHTREC_IO_DIRECT_HW:
@@ -3016,7 +3307,9 @@ static void rec_exit_early_at(struct lightrec_cstate *state,
 
 	lightrec_free_reg(reg_cache, tmp);
 
+	state->exits = true;
 	lightrec_emit_end_of_block(state, block, offset, -1, pc, 31, 0, true);
+	state->exits = false;
 }
 
 static void rec_special_SYSCALL(struct lightrec_cstate *state,

@@ -2376,6 +2376,7 @@ int lightrec_compile_block_code(struct lightrec_cstate *cstate,
 	cstate->nb_targets = 0;
 	cstate->no_load_delay = false;
 	cstate->free_block = block_has_flag(block, BLOCK_FREE);
+	cstate->exits = false;
 
 	jit_prolog();
 	jit_tramp(256);

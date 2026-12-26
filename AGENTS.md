@@ -416,6 +416,9 @@ options only while a disc that has patches is loaded.
 - `sh tools/lightrec/events.sh` - interrupts come at their own time though
   the processor does not stop for the events before them; the sums are
   pinned. Needs a built core.
+- `sh tools/lightrec/link.sh` - code written over is not run once more by
+  a block that jumps there directly, and stores beside code leave it; the
+  sum is pinned. Needs a built core.
 - `sh tools/lightrec/giveup.sh` - lightrec gives up in the middle of a
   frame, and the interpreter ends it. Needs a built core.
 - `sh tools/pgxp_color/run.sh` - PGXP colour transport, GTE projection
