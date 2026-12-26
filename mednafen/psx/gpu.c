@@ -1116,7 +1116,8 @@ void GPU_SetStockTime(bool on)
    {
       gpu_stock.pend         = 0;
       gpu_stock.left         = 0;
-      gpu_stock.zero         = GPU.sl_zero_reached;
+      /* (a run begins, in GPU_StartFrame next: this is its last one's) */
+      gpu_stock.zero         = false;
       gpu_stock.clocks       = GPU.GPUClockCounter;
       gpu_stock.line_clocks  = GPU.LineClockCounter;
       gpu_stock.dot_clocks   = GPU.DotClockCounter;
