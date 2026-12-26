@@ -217,6 +217,22 @@ enum rhi_renderer_type rhi_intf_is_type(void)
    return rhi_type;
 }
 
+bool rhi_intf_on_console_grid(void)
+{
+   switch (rhi_type)
+   {
+      case RHI_VULKAN:
+         return psx_gpu_vulkan_scale <= 1;
+      case RHI_OPENGL:
+#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
+         return rhi_gl_on_console_grid();
+#endif
+      default:
+         break;
+   }
+   return false;
+}
+
 bool rhi_intf_on_d3d9(void)
 {
 #if defined(HAVE_D3D9)

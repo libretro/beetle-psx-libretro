@@ -4,7 +4,9 @@
 # gen_mix_exe.py: random primitives among fills, copies, uploads and changes
 # of the drawing area, with textures and palettes taken from what was drawn,
 # read back through GP0(C0h) with the software framebuffer off. At native
-# resolution VRAM must be as the Software renderer leaves it.
+# resolution VRAM must be as the Software renderer leaves it: with HDR
+# output, 32 bpp and a texture filter too, as far as those leave the colours
+# alone (which pixels are drawn, and the texel each has, they never change).
 #
 # The same content drawn over and over, with a savestate taken and gone back
 # to at every frame (as Preemptive Frames does, with ordinary states and in
@@ -33,14 +35,22 @@ export VKHOST_SAVE_DIR="$OUT/save"
 [ -f "$SYS/scph5501.bin" ] || head -c 524288 /dev/zero > "$SYS/scph5501.bin"
 fail=0
 
-# lane <kinds> <seed> [gl] [vk]
+# lane <kinds> <seed> [gl] [vk], with the options in WITH
+WITH=
 lane()
 {
    kinds="$1"
    seed="$2"
    shift 2
    python3 tools/glhost/gen_mix_exe.py "$OUT/mix.exe" "$kinds" "$seed"
-   opts="${P}_renderer_software_fb=disabled;${P}_pgxp_mode=disabled;${P}_internal_resolution=1x(native);${P}_color_format=24bit"
+   opts="${P}_renderer_software_fb=disabled;${P}_pgxp_mode=disabled;${P}_internal_resolution=1x(native);"
+   # (each option once: the hosts differ in which of two they take)
+   case "$WITH" in
+      color_format*) opts="$opts${P}_filter=nearest" ;;
+      filter*)       opts="$opts${P}_color_format=24bit" ;;
+      *)             opts="$opts${P}_filter=nearest;${P}_color_format=24bit" ;;
+   esac
+   [ -z "$WITH" ] || opts="$opts;${P}_$WITH"
    case "$kinds" in
       *dither*) opts="$opts;${P}_dither_mode=1x(native)" ;;
       *)        opts="$opts;${P}_dither_mode=disabled" ;;
@@ -57,7 +67,7 @@ lane()
             tools/glhost/glhost "$CORE" "$OUT/mix.exe" - "$FRAMES" "$OUT/$r"
       fi > "$OUT/$r.log" 2>&1 || { cat "$OUT/$r.log"; exit 1; }
    done
-   python3 - "$OUT" "$kinds, seed $seed" "$@" <<'EOF' || fail=1
+   python3 - "$OUT" "$kinds, seed $seed${WITH:+, $WITH}" "$@" <<'EOF' || fail=1
 import struct, sys
 out, what = sys.argv[1:3]
 def load(n):
@@ -87,6 +97,27 @@ lane "$ALL" 1 gl vk
 lane "$ALL" 2 gl vk
 lane "$ALL+off+out" 1 gl
 lane "$ALL+off+out" 2 gl
+
+# colours kept as wide as they are, but not those a blend makes
+WITH=color_format=30bit_hdr
+lane line 3 gl vk
+lane tex 3 gl vk
+lane tex+mask+load+fill 1 gl
+lane rects+tex+mask+copy+load+fill+self+selfclut 1 gl
+lane rects+tex+mask+copy+load+fill+self+selfclut 3 gl
+WITH=depth=32bpp
+lane line 3 gl vk
+lane rects+copy+fill+load 3 gl vk
+# a filter finds a rectangle's own texels where a pixel is a texel, and has
+# nothing to do with what has no texture
+for f in 3-point bilinear xBR SABR; do
+   WITH=filter=$f
+   lane line 3 gl vk
+   lane rects+tex+mask 2 gl vk
+done
+WITH=filter=bilinear
+lane line+gouraud+dither 3 gl vk
+WITH=
 
 # states <name> <reference, or - to make one> <gl|vk> <resolution> [VAR=value...]
 states()

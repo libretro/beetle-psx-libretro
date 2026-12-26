@@ -536,8 +536,7 @@ static INLINE void SpriteUV(sprite_uv *uv, uint8_t u, uint8_t v,
 {
    const bool    flip_u = (flip & 0x1000) != 0;
    const bool    flip_v = (flip & 0x2000) != 0;
-   const int32_t bias   = rhi_intf_is_type() != RHI_VULKAN
-         || psx_gpu_vulkan_scale > 1;
+   const int32_t bias   = !rhi_intf_on_console_grid();
    SpriteAxisUV(uv->u, &uv->u_min, &uv->u_max, flip_u ? u | 1 : u, w,
          flip_u, bias);
    SpriteAxisUV(uv->v, &uv->v_min, &uv->v_max, v, h, flip_v, bias);

@@ -120,6 +120,7 @@ void rhi_gl_toggle_display(bool status);
 
 bool rhi_gl_has_software_renderer(void);
 bool rhi_gl_context_ready(void);
+bool rhi_gl_on_console_grid(void);
 
 bool rhi_gl_snapshot_save(uint32_t *slot, uint32_t *gen);
 bool rhi_gl_snapshot_valid(uint32_t slot, uint32_t gen);

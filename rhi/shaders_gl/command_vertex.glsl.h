@@ -113,9 +113,10 @@ STRINGIZE(
 #endif
 STRINGIZE(
 
-   // Flagged enhanced polygons use half-texel rounding.
+   // Flagged enhanced polygons use half-texel rounding, and so do those on
+   // the console's pixels, where a pixel is at a texel, not between two.
    smooth_texture_coord = vec2(texture_coord) +
-         vec2((native_flags & 16u) != 0u ? 0.5 : 0.001);
+         vec2((native_flags & 24u) != 0u ? 0.5 : 0.001);
 
    frag_texture_page = texture_page;
    frag_clut = clut;

@@ -1132,6 +1132,31 @@ vec4 get_texel_jinc2(out float opacity)
 }
 )
 #endif
+#if defined(FILTER_SABR) || defined(FILTER_XBR) || defined(FILTER_BILINEAR) || defined(FILTER_3POINT) || defined(FILTER_JINC2)
+STRINGIZE(
+// The mask bit for a pixel a filter covers although its own texel is the
+// fully transparent one, whose 0 is no answer: that of the visible texels
+// beside it, by their bilinear weights. As sample_vram_filtered_mask in
+// shaders_vulkan/vram.h.
+float filtered_mask() {
+   vec2 uv_frac = fract(frag_texture_coord) - vec2(0.5);
+   vec2 uv_offs = sign(uv_frac);
+   uv_frac = abs(uv_frac);
+   vec4 texel_10 = sample_texel(vec2(frag_texture_coord.x + uv_offs.x,
+            frag_texture_coord.y));
+   vec4 texel_01 = sample_texel(vec2(frag_texture_coord.x,
+            frag_texture_coord.y + uv_offs.y));
+   vec4 texel_11 = sample_texel(frag_texture_coord + uv_offs);
+   vec3 visible = vec3(
+         is_transparent(texel_10) ? 0.0 : uv_frac.x * (1.0 - uv_frac.y),
+         is_transparent(texel_01) ? 0.0 : (1.0 - uv_frac.x) * uv_frac.y,
+         is_transparent(texel_11) ? 0.0 : uv_frac.x * uv_frac.y);
+   float masked = dot(visible, vec3(texel_10.a, texel_01.a, texel_11.a));
+   return masked > 0.0 && 2.0 * masked >= visible.x + visible.y + visible.z ?
+         1.0 : 0.0;
+}
+)
+#endif
 STRINGIZE(
 int primitive_dither_offset() {
    // Raw textures skip DTD. Avoid coordinate division when DTD is off.
@@ -1244,12 +1269,10 @@ STRINGIZE(
 #elif defined(FILTER_BILINEAR)
 STRINGIZE(
          texel = get_texel_bilinear(opacity);
-		 texel0 = texel; // use bilinear lookup for all tests to smooth edges
 )
 #elif defined(FILTER_3POINT)
 STRINGIZE(
          texel = get_texel_3point(opacity);
-       texel0 = texel;
 )
 #elif defined(FILTER_JINC2)
 STRINGIZE(
@@ -1281,6 +1304,8 @@ STRINGIZE(
 #if defined(FILTER_SABR) || defined(FILTER_XBR) || defined(FILTER_BILINEAR) || defined(FILTER_3POINT) || defined(FILTER_JINC2)
 STRINGIZE(
          enhanced_texel = true;
+         if (!hd_texel && is_transparent(texel0) && opacity >= 0.5)
+            texel0.a = filtered_mask();
 )
 #endif
 STRINGIZE(
@@ -1306,8 +1331,9 @@ STRINGIZE(
 
          // The mask bit written to VRAM is bit 15 of the texture color,
          // OR'd with GP0(E6h) bit 0. Matches primitive.frag's
-         // `NNColor.a + vColor.a` on the Vulkan renderer.
-         float mask_bit = max(texel.a, float(force_mask_bit));
+         // `NNColor.a + vColor.a` on the Vulkan renderer: a filter's alpha is
+         // how opaque it came out.
+         float mask_bit = max(texel0.a, float(force_mask_bit));
 
          if (frag_texture_blend_mode == BLEND_MODE_RAW_TEXTURE) {
             color = vec4(texel.rgb, mask_bit);

@@ -141,7 +141,7 @@ void Calc_UVOffsets_Adjust_Verts(PS_GPU *gpu, tri_vertex *vertices, unsigned cou
 			 * triangles must pass the geometry check; other primitives retain
 			 * the legacy flip policy. */
 			if (((!hardware_quad && !hardware_triangle) || may_be_2d) &&
-				(renderer != RHI_VULKAN || psx_gpu_vulkan_scale > 1))
+				!rhi_intf_on_console_grid())
 			{
 				if (neg_dudx && zero_dudy)
 					off_u = 1;
@@ -275,7 +275,7 @@ void Finalise_UVLimits(PS_GPU *gpu)
 
 		/* In nearest neighbor, we'll get *very* close to this UV, but not close enough to actually sample it.
 		 * If du/dx or dv/dx are negative, we probably need to invert this though ... */
-		if ((rhi_intf_is_type() != RHI_VULKAN || psx_gpu_vulkan_scale > 1) && gpu->may_be_2d)
+		if (gpu->may_be_2d && !rhi_intf_on_console_grid())
 		{
 			if (max_u > min_u)
 				max_u--;

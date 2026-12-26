@@ -195,6 +195,10 @@ void rhi_intf_copy_rect(uint16_t src_x, uint16_t src_y,
                         bool mask_test, bool set_mask);
 
 enum rhi_renderer_type rhi_intf_is_type(void);
+/* Whether the hardware renderer's pixels are the console's own, each at a
+ * texel. At others, between them, a sprite's texture coordinates need a bias
+ * when they count down, and do not reach their last. */
+bool rhi_intf_on_console_grid(void);
 /* The Direct3D 9 renderer: rhi_intf_is_type() is RHI_SOFTWARE with it,
  * the software rasterizer being beneath it. */
 bool rhi_intf_on_d3d9(void);

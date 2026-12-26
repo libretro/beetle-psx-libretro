@@ -6,6 +6,10 @@
 # told a frame of the size it has (RetroArch does not). Each filter that
 # has a program of its own must also draw another picture than bilinear.
 #
+# The soft edge a filter gives a semi-transparent texture blends as the rest
+# of it does: no pixel is the texture's own colour, as when the edge was
+# drawn as opaque (texel_edge_lanes.sh holds Vulkan to the same).
+#
 # Usage (from the repository root, after a HAVE_HW=1 build):
 #   sh tools/glhost/filter_lanes.sh [core.so]
 set -e
@@ -49,5 +53,24 @@ for f in nearest 3-point SABR xBR JINC2 bilinear; do
    else
       echo "$f: the same picked in play as from the start"
    fi
+done
+python3 tools/rhi_coherence/gen_edge_exe.py "$OUT/soft.exe" soft
+for f in nearest 3-point SABR xBR JINC2 bilinear; do
+   for scale in "1x(native)" 2x; do
+      GLHOST_VARS="${P}_pgxp_mode=disabled;${P}_color_format=24bit;${P}_internal_resolution=$scale;${P}_filter=$f" \
+         tools/glhost/glhost "$CORE" "$OUT/soft.exe" - 30 "$OUT/soft_$f" \
+         2> "$OUT/soft_$f.log" || { cat "$OUT/soft_$f.log"; exit 1; }
+      python3 - "$(last "soft_$f")" "$f at $scale" <<'EOF' || fail=1
+import sys
+d = open(sys.argv[1], 'rb').read()
+d = d[d.index(b'\n255\n') + 5:]
+px = [d[i:i + 3] for i in range(0, len(d) - 2, 3)]
+# the grey behind is 128: a blend keeps at least half its green
+own   = sum(p[1] < 40 and p[0] > 80 for p in px)
+blend = sum(p[1] >= 40 and p[0] != p[1] for p in px)
+print('soft edge %s: %d pixels blended, %d drawn as opaque' % (sys.argv[2], blend, own))
+sys.exit(blend < 250 or own != 0)
+EOF
+   done
 done
 [ "$fail" = 0 ] && echo "filter_lanes: PASS" || { echo "filter_lanes: FAIL" >&2; exit 1; }

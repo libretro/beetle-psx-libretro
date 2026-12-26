@@ -8216,12 +8216,17 @@ static void gl_set_native_color_plane(gl_command_vertex *v,
 /* Coverage depends on geometry, not color depth or texture sampling. Match
  * Vulkan's original-grid selection without applying it to PGXP or upscaling,
  * nor to samples: on that grid a rectangle ends in the middle of pixels. */
+static bool gl_on_console_grid(const gl_renderer *renderer)
+{
+   return renderer->internal_upscaling == 1 && !renderer->msaa.color.id &&
+         psx_pgxp_mode == 0;
+}
+
 static bool gl_native_positions(const gl_renderer *renderer,
       const gl_command_vertex *v, unsigned count, int32_t *x, int32_t *y)
 {
    unsigned i;
-   if (renderer->internal_upscaling != 1 || renderer->msaa.color.id ||
-         psx_pgxp_mode != 0)
+   if (!gl_on_console_grid(renderer))
       return false;
    for (i = 0; i < count; i++)
    {
@@ -8239,13 +8244,23 @@ static bool gl_native_positions(const gl_renderer *renderer,
    return true;
 }
 
-/* Integer color/UV interpolation retains its narrower shading policy.
- * Native line coverage is independent of these restrictions. RGB5 blending
- * also has its own target-format gate in gl_renderer_draw. */
-static bool gl_native_shading(const gl_renderer *renderer, HdTextureHandle hd)
+/* The console's 8-bit colour steps are for drawing in its 15-bit colours,
+ * with a filter too, but in the shaders of SABR and xBR there is no room for
+ * them. RGB5 blending also has its own target-format gate in
+ * gl_renderer_draw. */
+static bool gl_native_shading(const gl_renderer *renderer)
 {
    return renderer->internal_color_depth == 16 && !renderer->fb_out_fp16 &&
-         !psx_pgxp_color && renderer->filter_type == FILTER_MODE_NEAREST &&
+         !psx_pgxp_color &&
+         renderer->filter_type != FILTER_MODE_SABR &&
+         renderer->filter_type != FILTER_MODE_XBR;
+}
+
+/* Its steps through a texture are for any colour depth, but not for what
+ * reads between texels. */
+static bool gl_native_texturing(const gl_renderer *renderer, HdTextureHandle hd)
+{
+   return renderer->filter_type == FILTER_MODE_NEAREST &&
          hd_handle_is_none(&hd);
 }
 
@@ -8260,8 +8275,7 @@ static void gl_build_native_triangle_interpolants(gl_renderer *renderer,
    int64_t denom;
    uint32_t planes[6];
    unsigned i, c, anchor;
-   if (!gl_native_shading(renderer, hd) ||
-       !gl_native_positions(renderer, v, 3, x, y))
+   if (!gl_native_positions(renderer, v, 3, x, y))
       return;
    for (i = 0; i < 3; i++)
       v[i].native_flags |= 8;
@@ -8270,7 +8284,7 @@ static void gl_build_native_triangle_interpolants(gl_renderer *renderer,
    if (!denom)
       return;
    anchor = rhi_triangle_anchor(x);
-   if (v[0].texture_blend_mode != 0)
+   if (v[0].texture_blend_mode != 0 && gl_native_texturing(renderer, hd))
    {
       for (c = 0; c < 2; c++)
       {
@@ -8295,7 +8309,7 @@ static void gl_build_native_triangle_interpolants(gl_renderer *renderer,
       }
       v[2].native_flags |= 2;
    }
-   if (v[0].texture_blend_mode == 1 ||
+   if (!gl_native_shading(renderer) || v[0].texture_blend_mode == 1 ||
        (colors[0] == colors[1] && colors[0] == colors[2]))
       return;
    for (c = 0; c < 3; c++)
@@ -10485,7 +10499,6 @@ void rhi_gl_push_line(
 
       {
          int32_t x[2], y[2];
-         HdTextureHandle hd = hd_handle_make_none();
          if (gl_native_positions(renderer, v, 2, x, y))
          {
             gl_command_vertex quad[4], triangles[6];
@@ -10495,7 +10508,7 @@ void rhi_gl_push_line(
             int32_t dy = y[1 - anchor] - y[anchor];
             bool horizontal = abs(dx) > abs(dy);
             int32_t steps = horizontal ? abs(dx) : abs(dy);
-            bool gouraud = c0 != c1 && gl_native_shading(renderer, hd) &&
+            bool gouraud = c0 != c1 && gl_native_shading(renderer) &&
                   rhi_line_color_planes(planes, x, y, colors);
             rhi_pack_line_coverage(coverage, x, y);
             gl_build_line_quad(quad, v);
@@ -12284,4 +12297,10 @@ bool rhi_gl_context_ready(void)
 {
    return static_renderer.state != GL_STATE_INVALID
       && static_renderer.state_data != NULL;
+}
+
+bool rhi_gl_on_console_grid(void)
+{
+   return rhi_gl_context_ready() &&
+         gl_on_console_grid(static_renderer.state_data);
 }
