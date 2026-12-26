@@ -439,4 +439,53 @@ expand:
 	limits spyro_quad, 1
 	limits spyro_triangle, 0
 
+/* A large ground face can sort in front of a rescue pedestal.
+ * Use the crystal's usual offset (4) for the pedestal. Keep the
+ * crystal one step ahead or the pedestal can cover its feet.
+ * Higher offsets can put the pedestal in front of Spyro.
+ *
+ * The delay slot shifted the blend weight left by eight. On the
+ * single-frame path a2 is dead until the game clears it. t3 holds
+ * the rotation and signed offset. The game adds that offset to a0
+ * later, so adjust only the difference in the draw record. */
+	.macro	pedestal name, blend, single
+	.globl	\name
+\name:
+	bnez	$a1, 1f
+	 nop
+	lhu	$a2, 0x36($sp)
+	nop
+	addiu	$a2, $a2, -250	/* crystal dragon */
+	beqz	$a2, 3f
+	 addiu	$a2, $a2, (250 - 331)
+	sltiu	$a2, $a2, 3	/* pedestal models 331-333 */
+	beqz	$a2, 2f
+	 srl	$a2, $t3, 24
+	bnez	$a2, 2f
+	 lui	$a2, 4
+	or	$a0, $a0, $a2
+2:
+	j	\single
+	 nop
+1:
+	j	\blend
+	 nop
+3:
+	/* Retail crystals have offset four or zero. Leave other values alone. */
+	srl	$a2, $t3, 24
+	beqz	$a2, 4f
+	 addiu	$a2, $a2, -4
+	bnez	$a2, 2b
+	 lui	$a2, 1
+	j	\single
+	 or	$a0, $a0, $a2
+4:
+	lui	$a2, 5
+	j	\single
+	 or	$a0, $a0, $a2
+	.endm
+
+	pedestal spyro_pad, SPYRO_MODEL(0x8001f424), SPYRO_MODEL(0x8001f490)
+	pedestal spyro_pad_alt, SPYRO_MODEL(0x80020bd0), SPYRO_MODEL(0x80020c3c)
+
 spyro_frame_end:

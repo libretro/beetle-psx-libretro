@@ -159,6 +159,13 @@ face can put a lower tile over a raised platform as the camera rises.
 Higher priorities retain the usual size checks to avoid drawing
 objects through ledges. The game's no-split flag still wins.
 
+Rescue platforms are separate models. A large ground face can sort
+in front of part of a platform as the camera turns. In both model
+lists, give the platform the crystal dragon's usual ordering offset
+of four. Sort the crystal one step ahead so its feet stay visible.
+A larger platform offset can hide Spyro's feet. Only the unblended
+draw records change. The objects themselves stay untouched.
+
 During the in-engine movie draw, the game also uses those splits to
 sort the floor around the actors. Keep the splits there so a whole
 floor tile cannot cover a dragon's ankle.

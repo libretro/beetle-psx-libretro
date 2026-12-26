@@ -182,17 +182,17 @@ static int was_written(uint32_t address)
 struct spyro_disc
 {
    const char *serial;
-   uint32_t call, original, mode, movie, env, small;
+   uint32_t call, original, mode, movie, env, small, model;
    int pal;
 };
 
 static const struct spyro_disc *spyro_frame_user(const patch_manager_patch_t *p)
 {
    static const struct spyro_disc discs[] = {
-      {"SCUS-94228", 0x8001edd8u, 0x0c00cf14u, 0x757d8, 0x7566c, 0x76ee0, 0x13000, 0},
-      {"SCES-01438", 0x80023e10u, 0x0c00e3a7u, 0x7c0a4, 0x7bf34, 0x7d870, 0x14000, 1},
-      {"SCPS-10083", 0x8001db4cu, 0x0c00d10fu, 0x7f35c, 0x7f1c4, 0x80aa0, 0x12000, 0},
-      {"SCPS-10085", 0x8001db4cu, 0x0c00d10fu, 0x7f35c, 0x7f1c4, 0x80aa0, 0x12000, 0}
+      {"SCUS-94228", 0x8001edd8u, 0x0c00cf14u, 0x757d8, 0x7566c, 0x76ee0, 0x13000, 0x8001f41cu, 0},
+      {"SCES-01438", 0x80023e10u, 0x0c00e3a7u, 0x7c0a4, 0x7bf34, 0x7d870, 0x14000, 0x80024454u, 1},
+      {"SCPS-10083", 0x8001db4cu, 0x0c00d10fu, 0x7f35c, 0x7f1c4, 0x80aa0, 0x12000, 0x8001e1a8u, 0},
+      {"SCPS-10085", 0x8001db4cu, 0x0c00d10fu, 0x7f35c, 0x7f1c4, 0x80aa0, 0x12000, 0x8001e1a8u, 0}
    };
    unsigned i;
    for (i = 0; i < sizeof(discs) / sizeof(discs[0]); i++)
@@ -691,6 +691,7 @@ static void geometry_perspective_test(uint8_t *ram,
 static void spyro_region_test(uint8_t *ram, const patch_manager_game_t *game)
 {
    const struct spyro_disc *d = spyro_frame_user(game->patches);
+   const patch_manager_patch_t *geo = &game->patches[0];
    const patch_manager_patch_t *wide = &game->patches[1];
    const patch_manager_patch_t *fps = &game->patches[2];
    const patch_manager_crop_t *crop;
@@ -699,8 +700,26 @@ static void spyro_region_test(uint8_t *ram, const patch_manager_game_t *game)
    patch_manager_set_pal(d->pal);
    patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
    memset(ram, 0, RAM_SIZE);
+   plant(ram, geo);
    plant(ram, wide);
    plant(ram, fps);
+   patch_manager_select(0, "enabled");
+   wr32(ram, d->model + 0x17ac, 0);
+   frame(ram);
+   check(rd32(ram, d->model + 0x17ac) == 0 && rd32(ram, d->model) == 0x10a0001cu,
+         "an unknown second model list leaves the first alone");
+   wr32(ram, d->model + 0x17ac, 0x10a0001cu);
+   frame(ram);
+   check(patch_manager_geometry() && sites_are(ram, geo, 1)
+         && (rd32(ram, d->model) >> 26) == 2
+         && (rd32(ram, d->model + 0x17ac) >> 26) == 2,
+         "both model lists use the pedestal ordering hook");
+   patch_manager_select(0, NULL);
+   frame(ram);
+   check(sites_are(ram, geo, 0) && rd32(ram, d->model) == 0x10a0001cu
+         && rd32(ram, d->model + 0x17ac) == 0x10a0001cu,
+         "disabling geometry restores both model branches");
+
    patch_manager_select(1, "16:9");
    wr32(ram, d->call, 0);
    frame(ram);
