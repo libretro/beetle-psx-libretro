@@ -2323,6 +2323,16 @@ static INLINE void da_alloc_vec_init(struct DeviceAllocatorAllocationVec *v) { v
 static INLINE void da_alloc_vec_free_storage(struct DeviceAllocatorAllocationVec *v) { free(v->items); v->items = NULL; v->count = 0; v->cap = 0; }
 static INLINE int  da_alloc_vec_size(const struct DeviceAllocatorAllocationVec *v) { return v->count; }
 static INLINE struct DeviceAllocatorAllocation *da_alloc_vec_at(struct DeviceAllocatorAllocationVec *v, int i) { return &v->items[i]; }
+static INLINE void da_alloc_vec_reserve(struct DeviceAllocatorAllocationVec *v,
+      int n){
+   if (n > v->cap) {
+      struct DeviceAllocatorAllocation *nitems = (struct DeviceAllocatorAllocation *)realloc(v->items, (size_t)n * sizeof(struct DeviceAllocatorAllocation));
+      if (!nitems)
+         return;
+      v->items = nitems;
+      v->cap = n;
+   }
+}
 static INLINE void da_alloc_vec_push(struct DeviceAllocatorAllocationVec *v,
       const struct DeviceAllocatorAllocation *valp){
    if (v->count >= v->cap) {
@@ -16754,6 +16764,9 @@ static void deviceallocator_init(struct DeviceAllocator *self,
    AllocatorPtrVec_clear(&self->allocators);
 
    da_heap_vec_resize(&self->heaps, (int)self->mem_props.memoryHeapCount);
+   /* (blocks are given back during play, where nothing is allocated) */
+   for (i = 0; i < self->mem_props.memoryHeapCount; i++)
+      da_alloc_vec_reserve(&da_heap_vec_at(&self->heaps, (int)i)->blocks, 64);
    for (i = 0; i < self->mem_props.memoryTypeCount; i++)
    {
       Allocator *a = (Allocator *)malloc(sizeof(Allocator));
