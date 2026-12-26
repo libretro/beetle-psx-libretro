@@ -171,6 +171,8 @@ vec4 vram_get_pixel(uint x, uint y) {
      if (byte_color_storage != 0u)
         color.rgb = clamp(floor(color.rgb * (255.0 / 8.0) +
               vec3(0.001)), vec3(0.0), vec3(31.0)) / 31.0;
+     else if (native_rgb5 == 0u)
+        color.rgb *= 255.0 / 248.0;
      return color;
   }
 
@@ -435,6 +437,8 @@ STRINGIZE(
           !raw_byte_feedback())
          texel.rgb = clamp(floor(texel.rgb * (255.0 / 8.0) +
                vec3(0.001)), vec3(0.0), vec3(31.0)) / 31.0;
+      else if (native_rgb5 == 0u && byte_color_storage == 0u)
+         texel.rgb *= 255.0 / 248.0;
    }
    else
       texel = vram_get_pixel(tex_x_pix, tex_y);
@@ -447,6 +451,12 @@ STRINGIZE(
       // "pixel"
       float tex_x_float = coords.x / float(pix_per_hw);
 
+      // An HDR picture has colors between the console's: they are cut to
+      // its 5 bits, not rounded, to be read as a word.
+      if (native_rgb5 == 0u && byte_color_storage == 0u &&
+          frag_framebuffer_feedback != 0U && feedback_upscaling != 0U)
+         texel.rgb = clamp(floor(texel.rgb * 31.0 + vec3(0.06)),
+               vec3(0.0), vec3(31.0)) / 31.0;
       uint icolor = rebuild_psx_color(texel);
 
       // A little bitwise magic to get the index in the CLUT. 4bpp
@@ -1309,7 +1319,8 @@ STRINGIZE(
                   modulation_quantized = true;
                } else if (!hd_texel || byte_color_storage != 0u)
                   color.rgb *= 248.0 / 255.0;
-            }
+            } else if (byte_color_storage == 0u && !hd_texel)
+               color.rgb *= 248.0 / 255.0;
          } else /* BLEND_MODE_TEXTURE_BLEND */ {
             /* Native nearest texels use the same integer colour levels as
              * framebuffer feedback. Keep filtered and HD samples on their
@@ -1338,16 +1349,15 @@ STRINGIZE(
             }
             else
             {
-               // GP0 shade 128 is neutral. Low-color SDR uses q*8; 32 bpp
-               // keeps the cache's full-range expansion before blending.
-               // HD images and active HDR retain their existing byte colors.
-               if (native_rgb5 != 0u || byte_color_storage != 0u) {
-                  vec3 source = texel.rgb;
-                  if (native_rgb5 != 0u && (!hd_texel || byte_color_storage != 0u))
-                     source *= 248.0 / 255.0;
-                  color = vec4(pgxp_shading() * (255.0 / 128.0) * source, mask_bit);
-               } else
-                  color = vec4(pgxp_shading() * 2. * texel.rgb, mask_bit);
+               // GP0 shade 128 is neutral. Low-color SDR and HDR use q*8,
+               // as an untextured color of that level has; 32 bpp keeps the
+               // cache's full-range expansion before blending. HD images
+               // retain their byte colors.
+               vec3 source = texel.rgb;
+               bool full_range = native_rgb5 == 0u && byte_color_storage != 0u;
+               if (!full_range && (!hd_texel || byte_color_storage != 0u))
+                  source *= 248.0 / 255.0;
+               color = vec4(pgxp_shading() * (255.0 / 128.0) * source, mask_bit);
             }
          }
 

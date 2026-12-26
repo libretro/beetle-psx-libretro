@@ -22,7 +22,7 @@ static const char *output_fragment = GLSL_FRAGMENT(
    // integer in the format used internally by the Playstation GPU.
    uint rebuild_color(vec4 color) {
       if (byte_color_storage != 0u)
-         color.rgb = clamp(floor(color.rgb * (255.0 / 8.0) + vec3(0.001)),
+         color.rgb = clamp(floor(color.rgb * (255.0 / 8.0) + vec3(0.06)),
                vec3(0.0), vec3(31.0)) / 31.0;
       uint a = uint(floor(color.a + 0.5));
       uint r = uint(floor(color.r * 31. + 0.5));

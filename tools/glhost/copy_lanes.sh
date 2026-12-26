@@ -12,9 +12,9 @@
 #            lanes again with BEETLE_RHI_NO_MSAA_STORE, where the copies
 #            are drawn instead of dispatched (as the D3D layers need)
 #
-# Every lane must equal the model bit for bit over all of VRAM. HDR keeps
-# drawn colors at full precision, so its model rounds them to 5 bits
-# (round(c * 31 / 255)) where hardware truncates (c >> 3).
+# Every lane must equal the model bit for bit over all of VRAM, those
+# with HDR too: it keeps drawn colors at full precision, and cuts them to
+# 5 bits on the way back as the hardware does (c >> 3).
 #
 # Usage (from the repository root, after a HAVE_HW=1 build):
 #   sh tools/glhost/copy_lanes.sh [core.so]
@@ -80,11 +80,10 @@ src = open('tools/glhost/gen_copy_exe.py').read()
 copies = eval(re.search(r'COPIES = (\[.*?\n\])', src, re.S).group(1))
 quads = eval(re.search(r'QUADS = (\[.*?\n\])', src, re.S).group(1))
 W, H = 1024, 512
-def model(hdr):
+def model():
     v = [((i ^ (i >> 5) ^ (i >> 11)) & 0xffff) for i in range(W * H)]
     for e6, rgb, x0, y0, x1, y1 in quads:
-        q = [(int(c * 31 / 255 + 0.5) if hdr else c >> 3)
-             for c in ((rgb >> s) & 255 for s in (0, 8, 16))]
+        q = [((rgb >> s) & 255) >> 3 for s in (0, 8, 16)]
         c = q[0] | (q[1] << 5) | (q[2] << 10)
         for y in range(y0, y1):
             for x in range(x0, x1):
@@ -102,10 +101,9 @@ def model(hdr):
                     if not (v[d] & and_):
                         v[d] = buf[c] | or_
     return v
-models = {False: model(False), True: model(True)}
+v = model()
 fail = 0
 for name in sys.argv[2:]:
-    v = models['hdr' in name]
     d = open('%s/%s.bin' % (out, name), 'rb').read()
     got = struct.unpack('<%dH' % (len(d) // 2), d)
     bad = [i for i in range(W * H) if got[i] != v[i]]

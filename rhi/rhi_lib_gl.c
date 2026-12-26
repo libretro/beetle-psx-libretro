@@ -5114,11 +5114,20 @@ static void gl_renderer_upload_color_and_stencil(gl_renderer *renderer,
 
 /* CPU RGB5 uploads and rendered byte-color copies have different encodings.
  * Select from the retained target, including after a failed format change. */
+static uint32_t gl_upload_conversion(GLenum target_format,
+      bool byte_storage, bool full_range)
+{
+   if (target_format == GL_RGB5_A1)
+      return 0u;
+   /* (HDR's targets hold q*8, as an untextured colour of the level is) */
+   return byte_storage && full_range ? 4u : 1u;
+}
+
 static uint32_t gl_upload_color_conversion(const gl_renderer *renderer)
 {
-   if (!renderer->byte_color_storage)
-      return 0u;
-   return renderer->color_mode == PSX_INTERNAL_COLOR_32BPP ? 4u : 1u;
+   return gl_upload_conversion(renderer->fb_out_internal_format,
+         renderer->byte_color_storage,
+         renderer->color_mode == PSX_INTERNAL_COLOR_32BPP);
 }
 
 /* A full seed is only used at startup or to populate a candidate. The
@@ -5199,17 +5208,14 @@ static void get_variables(uint8_t *upscaling, bool *display_vram,
    }
 }
 
-/* Match CPU word readback from the retained target: truncate SDR byte
- * storage (q*8 in 16 bpp, full range in 32 bpp) as the Vulkan renderer's
- * psx_color5 does, round HDR byte/float storage, and copy RGB5 directly. Use the
- * allocated format so a failed settings change keeps the working policy.
- * Regional copies and the final frame resolve must agree. */
+/* Match CPU word readback from the retained target: cut byte codes to five
+ * bits (q*8 in 16 bpp and with HDR, full range in 32 bpp) as the Vulkan
+ * renderer's psx_color5 does, and copy RGB5 directly. Use the allocated
+ * format so a failed settings change keeps the working policy. Regional
+ * copies and the final frame resolve must agree. */
 static uint32_t gl_native_mirror_conversion(const gl_renderer *renderer)
 {
-   if (renderer->byte_color_storage)
-      return 2u;
-   return renderer->fb_out_internal_format == GL_RGBA8 ||
-         renderer->fb_out_internal_format == GL_RGBA16F ? 3u : 0u;
+   return renderer->fb_out_internal_format == GL_RGB5_A1 ? 0u : 2u;
 }
 
 /* Menu value of Replace Textures, read once per option refresh. The HD
@@ -7825,7 +7831,8 @@ static bool retro_refresh_variables(gl_renderer *renderer)
          unsigned with = samples;
          while (!(seeded = gl_allocate_scaled_vram(renderer, upscaling,
                      texture_storage, with, byte_color_storage && depth == 16,
-                     vram, !byte_color_storage ? 0u : depth == 32 ? 4u : 1u))
+                     vram, gl_upload_conversion(texture_storage,
+                        byte_color_storage, depth == 32)))
                && with > 1)
             with >>= 1;
       }
@@ -9661,7 +9668,7 @@ void rhi_gl_finalize_frame(const void *fb, unsigned width,
                      ? PSX_INTERNAL_COLOR_32BPP :
                      (renderer->byte_color_storage && renderer->color_mode == PSX_INTERNAL_COLOR_16BPP ? 3 : renderer->color_mode));
                glUniform1ui(gl_uniform_map_get(&renderer->output_buffer->program->uniforms,
-                        "byte_color_storage"), renderer->byte_color_storage);
+                        "byte_color_storage"), renderer->fb_out_internal_format != GL_RGB5_A1);
 
                glUniform1ui(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "internal_upscaling"), shown_scale);
 
@@ -10866,6 +10873,14 @@ static bool gl_read_vram_packed(gl_renderer *renderer,
 }
 #endif
 
+/* A channel of a 16-bit float target as the console has it: its byte code
+ * cut to five bits (a code is within a sixteenth of a level). */
+static uint32_t gl_half_to_color5(float value)
+{
+   float level = value * (255.0f / 8.0f) + 0.06f;
+   return !(level >= 1.0f) ? 0u : level >= 31.0f ? 31u : (uint32_t)level;
+}
+
 bool rhi_gl_read_vram(uint16_t x, uint16_t y,
                       uint16_t w, uint16_t h,
                       uint16_t *vram)
@@ -10924,8 +10939,8 @@ bool rhi_gl_read_vram(uint16_t x, uint16_t y,
     * frame, and any conversion defect compounds through the
     * read -> serialize -> restore -> redraw cycle). Owning the
     * quantisation makes the result deterministic and identical across
-    * drivers: clamp to [0,1], round to 5 bits, alpha at half - the
-    * hardware FBRead behaviour. */
+    * drivers: byte codes cut to 5 bits, alpha at half - the hardware
+    * FBRead behaviour. */
    is_fp16  = renderer->fb_out_fp16;
    if (is_fp16)
       is_32bpp = false;
@@ -10971,7 +10986,7 @@ bool rhi_gl_read_vram(uint16_t x, uint16_t y,
    /* Float and byte targets: words packed on the GPU, read into place. */
    if ((is_fp16 || is_32bpp) &&
        gl_read_vram_packed(renderer, x, y, w, h, dst,
-             is_fp16 ? 0 : renderer->byte_color_storage ? 1 : 2))
+             is_fp16 ? 0 : 1))
    {
       ok = true;
       goto read_done;
@@ -11187,9 +11202,8 @@ bool rhi_gl_read_vram(uint16_t x, uint16_t y,
     *
     * CPU VRAM always uses PlayStation ABGR1555, including on GLES. */
    /* fp16 mode: quantise the float readback to 1555 in C, exactly what
-    * the driver conversion was asked to do before: clamp to [0,1],
-    * round each channel to 5 bits, alpha thresholds at half. Identical
-    * across drivers by construction. */
+    * vram_pack does: each channel's byte code cut to 5 bits, alpha
+    * thresholds at half. Identical across drivers by construction. */
    if (ok && is_fp16)
    {
       size_t c;
@@ -11198,9 +11212,9 @@ bool rhi_gl_read_vram(uint16_t x, uint16_t y,
       {
          const float *px = scratch_f + (row * w + c) * 4u;
          float rf = px[0], gf = px[1], bf = px[2], af = px[3];
-         uint32_t r5 = rf <= 0.0f ? 0u : rf >= 1.0f ? 31u : (uint32_t)(rf * 31.0f + 0.5f);
-         uint32_t g5 = gf <= 0.0f ? 0u : gf >= 1.0f ? 31u : (uint32_t)(gf * 31.0f + 0.5f);
-         uint32_t b5 = bf <= 0.0f ? 0u : bf >= 1.0f ? 31u : (uint32_t)(bf * 31.0f + 0.5f);
+         uint32_t r5 = gl_half_to_color5(rf);
+         uint32_t g5 = gl_half_to_color5(gf);
+         uint32_t b5 = gl_half_to_color5(bf);
          uint32_t a1 = (af >= 0.5f) ? 1u : 0u;
          dst[row * VRAM_WIDTH_PIXELS + c] = (uint16_t)(
                (a1 << 15) | (b5 << 10) | (g5 << 5) | r5);
@@ -11225,15 +11239,10 @@ bool rhi_gl_read_vram(uint16_t x, uint16_t y,
          uint32_t g8 = (px >>  8) & 0xFFu;
          uint32_t b8 = (px >> 16) & 0xFFu;
          uint32_t a8 = (px >> 24) & 0xFFu;
-         /* 8-bit -> 5-bit: SDR byte storage truncates (see
-          * gl_native_mirror_conversion); the HDR RGBA8 fallback rounds
-          * c8 * 31 / 255 to nearest. */
-         uint32_t r5 = renderer->byte_color_storage ? r8 >> 3 :
-               (r8 * 31u + 127u) / 255u;
-         uint32_t g5 = renderer->byte_color_storage ? g8 >> 3 :
-               (g8 * 31u + 127u) / 255u;
-         uint32_t b5 = renderer->byte_color_storage ? b8 >> 3 :
-               (b8 * 31u + 127u) / 255u;
+         /* 8-bit -> 5-bit: cut (see gl_native_mirror_conversion) */
+         uint32_t r5 = r8 >> 3;
+         uint32_t g5 = g8 >> 3;
+         uint32_t b5 = b8 >> 3;
          uint32_t a1 = (a8 >= 128u) ? 1u : 0u;
          dst[row * VRAM_WIDTH_PIXELS + c] = (uint16_t)(
                (a1 << 15) | (b5 << 10) | (g5 << 5) | r5);
@@ -11707,8 +11716,7 @@ void rhi_gl_fill_rect(
          clear_color[channel] = (GLfloat)color8 / 255.0f;
       }
       else
-         clear_color[channel] = psx_hdr_active ? (GLfloat)col[channel] / 255.0f
-               : (GLfloat)color5 / 31.0f;
+         clear_color[channel] = (GLfloat)(color5 * 8u) / 255.0f;
    }
 
    if (renderer->tracker && renderer->texture_tracking_enabled)

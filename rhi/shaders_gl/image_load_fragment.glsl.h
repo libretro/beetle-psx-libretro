@@ -3,7 +3,8 @@
 static const char *image_load_fragment = GLSL_FRAGMENT(
       uniform highp sampler2D fb_texture;
       uniform uint internal_upscaling;
-      // 1: RGB5 upload to q*8; 2: q*8 to RGB5; 3: normalized HDR to RGB5.
+      // 1: RGB5 upload to q*8; 2: byte codes to RGB5, cut as the console
+      // does (a 16-bit float has a code 248 within a sixteenth of a level).
       // 4: RGB5 upload to full-range 32-bpp bytes.
       uniform uint color_conversion;
       // Uploads rebuild the derived stencil from the authoritative mask bit.
@@ -31,13 +32,9 @@ static const char *image_load_fragment = GLSL_FRAGMENT(
          highp vec3 color5 = floor(frag_color.rgb * 31.0 + vec3(0.5));
          frag_color.rgb = floor(color5 * (255.0 / 31.0) + vec3(0.5)) / 255.0;
       }
-      else if (color_conversion >= 2u) {
-         // HDR byte/float targets use the nearest RGB5 rule from CPU readback.
-         // Write on that code, rather than near a driver conversion threshold.
-         highp float scale = color_conversion == 2u ? 255.0 / 8.0 : 31.0;
-         highp float bias = color_conversion == 2u ? 0.001 : 0.5;
-         frag_color.rgb = clamp(floor(frag_color.rgb * scale + vec3(bias)),
-               vec3(0.0), vec3(31.0)) / 31.0;
-      }
+      else if (color_conversion == 2u)
+         // Write on the code, rather than near a driver conversion threshold.
+         frag_color.rgb = clamp(floor(frag_color.rgb * (255.0 / 8.0) +
+               vec3(0.06)), vec3(0.0), vec3(31.0)) / 31.0;
       }
 );
