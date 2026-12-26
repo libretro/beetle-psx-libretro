@@ -2915,30 +2915,6 @@ static void pgxp_nonhw_write_word(struct lightrec_state *state,
 		lightrec_invalidate(state, mem, 4);
 }
 
-static void pgxp_nonhw_write_word_unsigned(struct lightrec_state *state,
-		uint32_t opcode, void *host, uint32_t mem, uint32_t val)
-{
-	*(uint32_t *)host = HTOLE32(val);
-
-	if (mem & 3)
-	{
-		/* A fused SWL/SWR spans two owners. Neither receives a whole
-		 * source word; preserve the source register and retire both. */
-		PGXP_InvalidateMem(mem);
-		PGXP_InvalidateMem(mem + 3);
-	}
-	else
-		PGXP_CPU_SW(opcode, val, mem);
-
-	/* Unaligned store: may span two words. Match
-	 * lightrec_default_swu(): check both words and invalidate the
-	 * full 8-byte window. */
-	if (!psx_dynarec_invalidate ||
-	    lightrec_store_hits_code(state, mem) ||
-	    lightrec_store_hits_code(state, mem + 4))
-		lightrec_invalidate(state, mem & ~0x3, 8);
-}
-
 static uint8_t pgxp_nonhw_read_byte(struct lightrec_state *state,
 		uint32_t opcode, void *host, uint32_t mem)
 {
@@ -3003,7 +2979,6 @@ static struct lightrec_mem_map_ops pgxp_nonhw_regs_ops = {
 	.lh = pgxp_nonhw_read_half,
 	.lw = pgxp_nonhw_read_word,
 	.lwu = pgxp_nonhw_read_word_unsigned,
-	.swu = pgxp_nonhw_write_word_unsigned,
 };
 
 /* Lightrec batches only the listed libetc VSync loop (poll_vsync_test).

@@ -26,6 +26,20 @@
 #define HEAP_MAX         (LIGHTREC_HEAP_THREADS + 1)
 #define HEAP_PREFIX      16
 
+/* Like malloc(), the heaps give addresses that are multiples of 8, which the
+ * compiler goes by, and TLSF's are multiples of 4 where pointers have 32 bits.
+ * It has 4 bytes between two blocks there: with sizes that are 4 more than a
+ * multiple of 8 the blocks are all at the same distance from one, which the
+ * start of the pool is chosen for (heap_add), and what blocks are split and
+ * merged to has such a size again. */
+#define HEAP_ODD_BLOCKS  (sizeof(void *) == 4)
+
+static size_t heap_block_size(size_t size)
+{
+	size += HEAP_PREFIX;
+	return HEAP_ODD_BLOCKS ? ((size + 3) & ~(size_t)7) + 4 : size;
+}
+
 struct lightrec_heap {
 	char *base;
 	size_t size;
@@ -83,7 +97,7 @@ static void *heap_alloc(size_t size)
 
 	if (h) {
 		heap_drain(h);
-		p = tlsf_malloc(h->tlsf, size + HEAP_PREFIX);
+		p = tlsf_malloc(h->tlsf, heap_block_size(size));
 	}
 	if (!p) {
 		if (h)
@@ -128,7 +142,7 @@ static void *heap_realloc(void *ptr, size_t size)
 		return heap_alloc(size);
 	p = (char *)ptr - HEAP_PREFIX;
 	if (h && heap_owner(p) == h) {
-		q = tlsf_realloc(h->tlsf, p, size + HEAP_PREFIX);
+		q = tlsf_realloc(h->tlsf, p, heap_block_size(size));
 		if (q) {
 			*(size_t *)q = size;
 			return q + HEAP_PREFIX;
@@ -149,7 +163,21 @@ static int heap_add(size_t size)
 	h->base = malloc(size);
 	if (!h->base)
 		return -1;
-	h->tlsf = tlsf_create_with_pool(h->base, size);
+	if (HEAP_ODD_BLOCKS) {
+		/* A block is 4 bytes after the start of the pool */
+		char *pool = h->base + tlsf_size();
+		size_t bytes;
+
+		pool += (4 - (uintptr_t)pool) & 7;
+		bytes = h->base + size - pool - tlsf_pool_overhead();
+		h->tlsf = tlsf_create(h->base);
+		if (h->tlsf && !tlsf_add_pool(h->tlsf, pool,
+					      ((bytes - 4) & ~(size_t)7) + 4
+					      + tlsf_pool_overhead()))
+			h->tlsf = NULL;
+	} else {
+		h->tlsf = tlsf_create_with_pool(h->base, size);
+	}
 	if (!h->tlsf) {
 		free(h->base);
 		h->base = NULL;

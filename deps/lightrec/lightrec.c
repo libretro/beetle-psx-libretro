@@ -112,19 +112,6 @@ static u32 lightrec_default_lwu(struct lightrec_state *state,
 	return LE32TOH(val);
 }
 
-static void lightrec_default_swu(struct lightrec_state *state, u32 opcode,
-				 void *host, u32 addr, u32 data)
-{
-	data = HTOLE32(data);
-
-	memcpy(host, &data, 4);
-
-	if (!(state->opt_flags & LIGHTREC_OPT_INV_DMA_ONLY) ||
-	    lightrec_store_hits_code(state, addr) ||
-	    lightrec_store_hits_code(state, addr + 4))
-		lightrec_invalidate(state, addr & ~0x3, 8);
-}
-
 static const struct lightrec_mem_map_ops lightrec_default_ops = {
 	.sb = lightrec_default_sb,
 	.sh = lightrec_default_sh,
@@ -133,7 +120,6 @@ static const struct lightrec_mem_map_ops lightrec_default_ops = {
 	.lh = lightrec_default_lh,
 	.lw = lightrec_default_lw,
 	.lwu = lightrec_default_lwu,
-	.swu = lightrec_default_swu,
 };
 
 static void __segfault_cb(struct lightrec_state *state, u32 addr,
@@ -424,9 +410,6 @@ u32 lightrec_rw(struct lightrec_state *state, union code op, u32 base,
 		return lightrec_lwr(state, ops, opcode, host, addr, data);
 	case OP_META_LWU:
 		return ops->lwu(state, opcode, host, addr);
-	case OP_META_SWU:
-		ops->swu(state, opcode, host, addr, data);
-		return 0;
 	case OP_LW:
 	default:
 		return ops->lw(state, opcode, host, addr);
@@ -2168,7 +2151,6 @@ static bool lightrec_block_is_fully_tagged(const struct block *block)
 		case OP_LWC2:
 		case OP_SWC2:
 		case OP_META_LWU:
-		case OP_META_SWU:
 			if (!LIGHTREC_FLAGS_GET_IO_MODE(op->flags))
 				return false;
 			fallthrough;
@@ -2771,6 +2753,11 @@ struct lightrec_state * lightrec_init(char *argv0,
 
 	lightrec_heap_init();
 	init_jit_with_debug(argv0, stdout);
+#ifdef __arm__
+	/* Blocks are jumped to and called at the addresses they are at, which
+	 * do not say that they are Thumb code: they are not. */
+	jit_cpu.thumb = 0;
+#endif
 
 	state = calloc(1, state_size);
 	if (!state)

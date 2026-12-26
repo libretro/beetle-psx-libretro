@@ -1758,8 +1758,7 @@ static void rec_store_memory(struct lightrec_cstate *cstate,
 	s32 lut_offt = lightrec_offset(code_lut);
 	bool no_mask = op_flag_no_mask(op->flags);
 	bool add_imm = c.i.imm &&
-		(c.i.op == OP_META_SWU
-		 || (!state->mirrors_mapped && !no_mask) || (invalidate &&
+		((!state->mirrors_mapped && !no_mask) || (invalidate &&
 		((imm & 0x3) || simm + lut_offt != (s16)(simm + lut_offt))));
 	bool need_tmp = !no_mask || add_imm || invalidate;
 	bool swc2 = c.i.op == OP_SWC2;
@@ -1805,10 +1804,7 @@ static void rec_store_memory(struct lightrec_cstate *cstate,
 		src_reg = tmp3;
 	}
 
-	if (c.i.op == OP_META_SWU)
-		jit_unstr(addr_reg2, src_reg, LIGHTNING_UNALIGNED_32BIT);
-	else
-		jit_new_node_www(code, imm, addr_reg2, src_reg);
+	jit_new_node_www(code, imm, addr_reg2, src_reg);
 
 	lightrec_free_reg(reg_cache, src_reg);
 
@@ -2016,6 +2012,266 @@ static void rec_store_guarded(struct lightrec_cstate *cstate,
 		jit_patch(end_patch);
 }
 
+/* LWL, LWR, SWL and SWR are inline where the word is in memory that needs no
+ * callbacks. PGXP is told of each (unaligned_access). */
+static bool rec_unaligned_inline(const struct lightrec_cstate *cstate,
+				 const struct opcode *op)
+{
+	switch (LIGHTREC_FLAGS_GET_IO_MODE(op->flags)) {
+	case LIGHTREC_IO_RAM:
+	case LIGHTREC_IO_RAM_GUARDED:
+	case LIGHTREC_IO_SCRATCH:
+	case LIGHTREC_IO_BIOS:
+	case LIGHTREC_IO_DIRECT:
+		return !is_big_endian() && !cstate->state->ops.unaligned_access;
+	default:
+		return false;
+	}
+}
+
+/* The most registers the functions below hold at a time */
+#define UNALIGNED_REGS	5
+
+/* 'shift' has an address and is given by how many bits what the instruction
+ * takes of a word is apart from what it takes of a register; 'mask' is given
+ * the bits that come from the other one. */
+static void rec_unaligned_shift(jit_state_t *_jit, u8 op, u8 shift, u8 mask)
+{
+	bool left = op == OP_LWL || op == OP_SWL;
+	bool load = op == OP_LWL || op == OP_LWR;
+
+	if (left)
+		jit_comr(shift, shift);
+	jit_andi(shift, shift, 3);
+	jit_lshi(shift, shift, 3);
+
+	jit_movi(mask, 0xffffffff);
+	if (left == load)
+		jit_lshr(mask, mask, shift);
+	else
+		jit_rshr_u(mask, mask, shift);
+	jit_comr(mask, mask);
+}
+
+static bool rec_unaligned_inline_regs(const struct lightrec_cstate *cstate,
+				      const struct opcode *op)
+{
+	return NUM_REGS + NUM_TEMPS > UNALIGNED_REGS &&
+		rec_unaligned_inline(cstate, op);
+}
+
+static void rec_load_unaligned(struct lightrec_cstate *cstate,
+			       const struct block *block, u16 offset)
+{
+	const struct lightrec_state *state = cstate->state;
+	struct regcache *reg_cache = cstate->reg_cache;
+	const struct opcode *op = &block->opcode_list[offset];
+	const union code c = op->c;
+	jit_state_t *_jit = block->_jit;
+	struct regcache_snapshot entry_regs, join_regs;
+	jit_node_t *to_ram, *to_slow, *to_word, *to_end;
+	u8 rs, rt, tmp, mask, word;
+
+	/* With a load delay the register may have another load to come */
+	if (!c.i.rt || op_flag_load_discard(op->flags) ||
+	    (op_flag_load_delay(op->flags) && !cstate->no_load_delay) ||
+	    !rec_unaligned_inline_regs(cstate, op)) {
+		rec_io(cstate, block, offset, true, true);
+		return;
+	}
+
+	_jit_note(block->_jit, __FILE__, __LINE__);
+
+	/* All registers are there before the first branch: what is spilled for
+	 * them is on every path */
+	rs  = lightrec_alloc_reg_in(reg_cache, _jit, c.i.rs, 0);
+	tmp = lightrec_alloc_reg_temp(reg_cache, _jit);
+	if (c.i.imm)
+		jit_addi(tmp, rs, (s16)c.i.imm);
+	else
+		jit_movr(tmp, rs);
+	lightrec_free_reg(reg_cache, rs);
+	jit_andi(tmp, tmp, 0x1fffffff);
+
+	rt   = lightrec_alloc_reg_in(reg_cache, _jit, c.i.rt, 0);
+	word = lightrec_alloc_reg_temp(reg_cache, _jit);
+	mask = lightrec_alloc_reg_temp(reg_cache, _jit);
+
+	/* RAM and its mirrors, or the scratchpad */
+	to_ram = jit_blti_u(tmp, RAM_WINDOW_SIZE);
+	jit_subi(tmp, tmp, 0x1f800000);
+	to_slow = jit_bgei_u(tmp, 0x400);
+
+	jit_movi(word, state->offset_scratch + 0x1f800000);
+	to_word = jit_jmpi();
+
+	jit_patch(to_ram);
+	if (!state->mirrors_mapped)
+		jit_andi(tmp, tmp, state->ram_size - 1);
+	jit_movi(word, state->offset_ram);
+
+	jit_patch(to_word);
+	jit_addr(word, word, tmp);
+	jit_andi(word, word, ~(jit_word_t)3);
+	jit_ldr_ui(word, word);
+
+	rec_unaligned_shift(_jit, c.i.op, tmp, mask);
+	if (c.i.op == OP_LWL)
+		jit_lshr(word, word, tmp);
+	else
+		jit_rshr_u(word, word, tmp);
+	jit_andr(mask, mask, rt);
+
+	lightrec_regcache_enter_branch(reg_cache, &entry_regs);
+	lightrec_free_reg(reg_cache, tmp);
+	lightrec_free_reg(reg_cache, rt);
+	rt = lightrec_alloc_reg_out(reg_cache, _jit, c.i.rt, REG_EXT);
+	jit_orr(rt, word, mask);
+#if __WORDSIZE == 64
+	jit_extr_i(rt, rt);
+#endif
+	lightrec_free_reg(reg_cache, rt);
+	lightrec_free_reg(reg_cache, mask);
+	lightrec_free_reg(reg_cache, word);
+	lightrec_regcache_enter_branch(reg_cache, &join_regs);
+	to_end = jit_jmpi();
+
+	lightrec_regcache_leave_branch(reg_cache, &entry_regs);
+	jit_patch(to_slow);
+	lightrec_free_reg(reg_cache, tmp);
+	lightrec_free_reg(reg_cache, lightrec_alloc_reg_in(reg_cache, _jit, c.i.rt, 0));
+	lightrec_free_reg(reg_cache, mask);
+	lightrec_free_reg(reg_cache, word);
+	rec_io(cstate, block, offset, true, true);
+	lightrec_regcache_rejoin_branch(reg_cache, _jit, &join_regs);
+
+	jit_patch(to_end);
+}
+
+/* To an address that is in memory which is at addr_offset on the host */
+static void rec_store_unaligned_to(struct lightrec_cstate *cstate,
+				   const struct block *block, u16 offset,
+				   uintptr_t addr_offset, bool invalidate)
+{
+	const struct lightrec_state *state = cstate->state;
+	struct regcache *reg_cache = cstate->reg_cache;
+	const union code c = block->opcode_list[offset].c;
+	jit_state_t *_jit = block->_jit;
+	u8 rs, rt, tmp, mask, word, addr;
+
+	rs  = lightrec_alloc_reg_in(reg_cache, _jit, c.i.rs, 0);
+	tmp = lightrec_alloc_reg_temp(reg_cache, _jit);
+	if (c.i.imm)
+		jit_addi(tmp, rs, (s16)c.i.imm);
+	else
+		jit_movr(tmp, rs);
+	lightrec_free_reg(reg_cache, rs);
+	jit_andi(tmp, tmp, 0x1fffffff);
+
+	word = lightrec_alloc_reg_temp(reg_cache, _jit);
+	addr = lightrec_alloc_reg_temp(reg_cache, _jit);
+
+	if (invalidate) {
+		jit_andi(addr, tmp, 0x1ffffffc);
+		if (!lut_is_32bit(state))
+			jit_lshi(addr, addr, 1);
+		jit_add_state(addr, addr);
+		jit_movi(word, 0);
+		if (lut_is_32bit(state))
+			jit_stxi_i(lightrec_offset(code_lut), addr, word);
+		else
+			jit_stxi(lightrec_offset(code_lut), addr, word);
+	}
+
+	jit_movi(addr, addr_offset);
+	jit_addr(addr, addr, tmp);
+	jit_andi(addr, addr, ~(jit_word_t)3);
+	jit_ldr_ui(word, addr);
+
+	mask = lightrec_alloc_reg_temp(reg_cache, _jit);
+	rec_unaligned_shift(_jit, c.i.op, tmp, mask);
+	jit_andr(word, word, mask);
+
+	/* What is above 32 bits must not be shifted in from there */
+	rt = lightrec_alloc_reg_in(reg_cache, _jit, c.i.rt, 0);
+	if (c.i.op == OP_SWL) {
+#if __WORDSIZE == 64
+		jit_extr_ui(mask, rt);
+		jit_rshr_u(mask, mask, tmp);
+#else
+		jit_rshr_u(mask, rt, tmp);
+#endif
+	} else {
+		jit_lshr(mask, rt, tmp);
+	}
+	lightrec_free_reg(reg_cache, rt);
+
+	jit_orr(word, word, mask);
+	jit_str_i(addr, word);
+
+	lightrec_free_reg(reg_cache, mask);
+	lightrec_free_reg(reg_cache, addr);
+	lightrec_free_reg(reg_cache, word);
+	lightrec_free_reg(reg_cache, tmp);
+}
+
+/* As rec_store_guarded(), whose arms join the same way */
+static void rec_store_unaligned(struct lightrec_cstate *cstate,
+				const struct block *block, u16 offset,
+				bool invalidate)
+{
+	const struct lightrec_state *state = cstate->state;
+	struct regcache *reg_cache = cstate->reg_cache;
+	const struct opcode *op = &block->opcode_list[offset];
+	const union code c = op->c;
+	jit_state_t *_jit = block->_jit;
+	struct regcache_snapshot entry_regs, join_regs;
+	jit_node_t *to_ram, *to_slow, *end_ram, *end_scratch;
+	u8 rs, tmp;
+
+	if (!rec_unaligned_inline_regs(cstate, op)) {
+		rec_io(cstate, block, offset, true, false);
+		return;
+	}
+
+	_jit_note(block->_jit, __FILE__, __LINE__);
+
+	lightrec_free_reg(reg_cache, lightrec_alloc_reg_in(reg_cache, _jit, c.i.rt, 0));
+	rs  = lightrec_alloc_reg_in(reg_cache, _jit, c.i.rs, 0);
+	tmp = lightrec_alloc_reg_temp(reg_cache, _jit);
+	if (c.i.imm)
+		jit_addi(tmp, rs, (s16)c.i.imm);
+	else
+		jit_movr(tmp, rs);
+	lightrec_free_reg(reg_cache, rs);
+	jit_andi(tmp, tmp, 0x1fffffff);
+
+	to_ram = jit_blti_u(tmp, state->ram_size);
+	jit_subi(tmp, tmp, 0x1f800000);
+	to_slow = jit_bgei_u(tmp, 0x400);
+	lightrec_free_reg(reg_cache, tmp);
+	lightrec_regcache_enter_branch(reg_cache, &entry_regs);
+
+	rec_store_unaligned_to(cstate, block, offset, state->offset_scratch, false);
+	lightrec_regcache_enter_branch(reg_cache, &join_regs);
+	end_scratch = jit_jmpi();
+
+	lightrec_regcache_leave_branch(reg_cache, &entry_regs);
+	jit_patch(to_ram);
+	rec_store_invalidate_blocks(cstate, block, offset);
+	rec_store_unaligned_to(cstate, block, offset, state->offset_ram, invalidate);
+	lightrec_regcache_rejoin_branch(reg_cache, _jit, &join_regs);
+	end_ram = jit_jmpi();
+
+	lightrec_regcache_leave_branch(reg_cache, &entry_regs);
+	jit_patch(to_slow);
+	rec_io(cstate, block, offset, true, false);
+	lightrec_regcache_rejoin_branch(reg_cache, _jit, &join_regs);
+
+	jit_patch(end_ram);
+	jit_patch(end_scratch);
+}
+
 static void rec_store_mode(struct lightrec_cstate *state,
 			   const struct block *block, u16 offset,
 			   jit_code_t code, jit_code_t swap_code)
@@ -2033,6 +2289,11 @@ static void rec_store_mode(struct lightrec_cstate *state,
 		 (state->state->opt_flags & LIGHTREC_OPT_INV_DMA_ONLY));
 	union code c = block->opcode_list[offset].c;
 	bool is_swc2 = c.i.op == OP_SWC2;
+
+	if (c.i.op == OP_SWL || c.i.op == OP_SWR) {
+		rec_store_unaligned(state, block, offset, !no_invalidate);
+		return;
+	}
 
 	if (is_swc2) {
 		switch (mode) {
@@ -2168,14 +2429,14 @@ static void rec_SWL(struct lightrec_cstate *state,
 		    const struct block *block, u16 offset)
 {
 	_jit_name(block->_jit, __func__);
-	rec_io(state, block, offset, true, false);
+	rec_store(state, block, offset, jit_code_stxi_i, jit_code_bswapr_ui);
 }
 
 static void rec_SWR(struct lightrec_cstate *state,
 		    const struct block *block, u16 offset)
 {
 	_jit_name(block->_jit, __func__);
-	rec_io(state, block, offset, true, false);
+	rec_store(state, block, offset, jit_code_stxi_i, jit_code_bswapr_ui);
 }
 
 static void rec_load_memory(struct lightrec_cstate *cstate,
@@ -2608,13 +2869,13 @@ static void rec_LHU(struct lightrec_cstate *state, const struct block *block, u1
 static void rec_LWL(struct lightrec_cstate *state, const struct block *block, u16 offset)
 {
 	_jit_name(block->_jit, __func__);
-	rec_io(state, block, offset, true, true);
+	rec_load_unaligned(state, block, offset);
 }
 
 static void rec_LWR(struct lightrec_cstate *state, const struct block *block, u16 offset)
 {
 	_jit_name(block->_jit, __func__);
-	rec_io(state, block, offset, true, true);
+	rec_load_unaligned(state, block, offset);
 }
 
 static void rec_LW(struct lightrec_cstate *state, const struct block *block, u16 offset)
@@ -3437,16 +3698,6 @@ static void rec_meta_LWU(struct lightrec_cstate *state,
 	rec_load(state, block, offset, code, jit_code_bswapr_ui, false);
 }
 
-static void rec_meta_SWU(struct lightrec_cstate *state,
-			 const struct block *block,
-			 u16 offset)
-{
-	_jit_name(block->_jit, __func__);
-	/* A fused store can overlap two code words. The RAM callback
-	 * tests both and revalidates the whole written span. */
-	rec_io(state, block, offset, true, false);
-}
-
 static void unknown_opcode(struct lightrec_cstate *state,
 			   const struct block *block, u16 offset)
 {
@@ -3493,7 +3744,6 @@ static const lightrec_rec_func_t rec_standard[64] = {
 	[OP_META_MULT2]		= rec_meta_MULT2,
 	[OP_META_MULTU2]	= rec_meta_MULT2,
 	[OP_META_LWU]		= rec_meta_LWU,
-	[OP_META_SWU]		= rec_meta_SWU,
 };
 
 static const lightrec_rec_func_t rec_special[64] = {

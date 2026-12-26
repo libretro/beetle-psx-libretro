@@ -8,7 +8,7 @@ pass: RAM in all segments, its mirrors, the scratchpad, the BIOS (loads), a
 register of the DMA controller (words). So what lightrec found an access to be
 on its first run is not what it is later. Sizes, signs, offsets, the unaligned
 pairs, $sp and $gp as the base, and accesses in a branch's delay slot are all
-mixed. What was loaded goes into a sum; after PASSES the sum over the memory
+mixed. Code is written over by unaligned stores as well. What was loaded goes into a sum; after PASSES the sum over the memory
 is added, the result is stored and the program stops, so it is the same in
 the dynarec and in both interpreters whatever their timing."""
 import random, struct, sys
@@ -89,6 +89,18 @@ for n in range(OPS):
     if not store:
         emit(addu(S2, S2, V0))
         emit(R(0, S2, T2, 7, 0)); emit(xor(S2, S2, T2))
+# Code whose first bytes are written to by swl/swr, from two bytes before it:
+# at an address that is known where it is compiled, and at one that is not
+patches = []
+for known in (True, False):
+    patches.append((len(code), known)); emit(0); emit(0)            # T0: two before it
+    if not known: emit(xor(T0, T0, S0)); emit(xor(T0, T0, S0))
+    emit(R(0, S0, T1, 16, 0))                # its immediate is the pass
+    emit(I(0x2E, T0, T1, 0)); emit(I(0x2A, T0, T1, 3))
+    emit(I(4, ZERO, ZERO, 1)); emit(NOP)     # another block
+    emit(addu(V0, S2, ZERO))
+    patches.append((len(code), None)); emit(0); emit(NOP)           # jal
+    emit(addu(S2, V0, ZERO))
 emit(addiu(S0, S0, -1))
 emit(I(5, S0, ZERO, (loop - here() - 4) >> 2)); emit(NOP)
 for start, words in ((0x80000000 + DATA, 1024), (0x1f800000, 256)):
@@ -99,6 +111,12 @@ for start, words in ((0x80000000 + DATA, 1024), (0x1f800000, 256)):
     emit(I(5, T1, ZERO, (l - here() - 4) >> 2)); emit(addiu(T0, T0, 4))
 emit(sw(S2, S1, 0)); emit(addiu(T0, ZERO, PASSES)); emit(sw(T0, S1, 4))
 end = here(); emit(I(4, ZERO, ZERO, -1)); emit(NOP)
+for n in range(0, len(patches), 2):
+    emit(NOP)
+    at, target = patches[n][0], here()
+    code[at] = I(0xF, 0, T0, (target - 2) >> 16); code[at + 1] = I(0xD, T0, T0, target - 2)
+    code[patches[n + 1][0]] = (3 << 26) | ((target >> 2) & 0x3ffffff)
+    emit(addiu(V0, V0, 0)); emit(R(31, 0, 0, 0, 8)); emit(NOP)      # addiu, jr $ra
 t = here(); code[table_lui] = I(0xF, 0, S3, t >> 16); code[table_lui + 1] = I(0xD, S3, S3, t)
 for bases in table: code.extend(bases)
 

@@ -116,7 +116,6 @@ static u64 opcode_read_mask(union code op)
 	case OP_SW:
 	case OP_SWR:
 	case OP_META_LWU:
-	case OP_META_SWU:
 		return BIT(op.i.rs) | BIT(op.i.rt);
 	case OP_META:
 		return BIT(op.m.rs);
@@ -417,7 +416,6 @@ static bool opcode_is_store(union code op)
 	case OP_SWL:
 	case OP_SWR:
 	case OP_SWC2:
-	case OP_META_SWU:
 		return true;
 	default:
 		return false;
@@ -857,7 +855,6 @@ static void lightrec_patch_known_zero(struct opcode *op,
 	case OP_SWL:
 	case OP_SW:
 	case OP_SWR:
-	case OP_META_SWU:
 		if (is_known_zero(v, op->i.rt))
 			op->i.rt = 0;
 		fallthrough;
@@ -949,8 +946,13 @@ static void lightrec_fuse_unaligned_pair(const struct lightrec_state *state,
 	    (addr & (state->ram_size - 1)) > state->ram_size - 4)
 		return;
 
+	/* A store looks for code in the word it writes to: one in two words
+	 * stays the two it is */
+	if (!load && (addr & 0x3))
+		return;
+
 	first->i.imm = low;
-	first->i.op = load ? OP_META_LWU : OP_META_SWU;
+	first->i.op = !load ? OP_SW : (addr & 0x3) ? OP_META_LWU : OP_LW;
 	first->flags = (first->flags & ~LIGHTREC_IO_MASK) |
 		LIGHTREC_IO_MODE(LIGHTREC_IO_RAM);
 	second->opcode = 0;
