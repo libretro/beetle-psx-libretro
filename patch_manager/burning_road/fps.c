@@ -35,6 +35,7 @@ typedef short s16;
 #define PHASE_PORT   (*(volatile u32 *)0x1f802074)
 #define PIC_SAVE  1u
 #define PIC_SHOW  2u
+#define PIC_PART  5u
 
 /* the tick's buffer and what it draws with (the game reaches them
  * through its $gp, at other offsets in each version) */
@@ -242,11 +243,27 @@ static int br_jump(const s32 *pa, const s16 *aa, const s32 *pb, const s16 *ab)
    return 0;
 }
 
+/* The three backdrops scroll one pixel per four angle units. From the
+ * rounded angles the game takes (yaw + 3) >> 2 across and (pitch + 2)
+ * >> 2 rows off the top. Keep the parts of those steps in 4096ths of a
+ * pixel, moving the sprites left and up so their first row and column
+ * still cover the screen. */
+static u32 br_sky_part(const unsigned angle[3])
+{
+   u32 start = V16(BR_VIEW_MODE) == 2 ? 48u : 96u;
+   u32 x = (angle[1] + 128u + 3u * 256u) & 1023u;
+   u32 row = (angle[0] + 128u + 2u * 256u + start * 1024u)
+      & (BR_CAMERA_TURN_Q8 - 1u);
+   /* The game clamps the first row to 0..256. */
+   u32 y = row < 256u * 1024u ? row & 1023u : 0;
+   return (((x - 1024u) * 4u) & 0xffffu) | ((0u - y) * 4u << 16);
+}
+
 /* the place and angles k of the way from the tick before to this one */
-static void br_set_between(u32 f)
+static u32 br_set_between(u32 f)
 {
    const struct br_set *a = &br_sets[st.cur ^ 1], *b = &br_sets[st.cur];
-   u32 i, j;
+   u32 i, j, part = 0;
    /* The view: its place, and its matrix as the game made it, k of the
     * way, where it did not cut to another view in the tick. Not made
     * again from its angles: the race's views do not all make it from
@@ -285,6 +302,7 @@ static void br_set_between(u32 f)
                + ((place + 128) >> 8);
          }
          br_camera_matrix(angle, matrix);
+         part = br_sky_part(angle);
          for (i = 0; i < 9; i++)
             MODEL_MAT(BR_VIEW, i) = matrix[i];
       }
@@ -353,6 +371,7 @@ static void br_set_between(u32 f)
          for (j = 0; j < 2; j++)
             MODEL_ANG(b->tilt_model[i], 2 * j) = (s16)(((br_lerp(
                         a->tilt[i][j], b->tilt[i][j], f) + 128) >> 8) & 4095);
+   return part;
 }
 
 /* The tick's state, kept at its DrawSync: the view and the models the
@@ -564,7 +583,15 @@ u32 br_time_ones(u32 x, u32 y, u32 z, u32 sprite)
    return CALL(BR_HUD_DIGIT)(x, y, z, br_time_digit(sprite, 1u));
 }
 
-static void br_draw_tick(void)
+/* Prepend one drawing offset to the last bucket of the ordering table. */
+static void br_sky_offset(volatile u32 *packet)
+{
+   volatile u32 *head = (volatile u32 *)(OT + 4 * (OT_LEN - 1));
+   packet[0] = 0x01000000u | (*head & 0xffffffu);
+   *head = (u32)packet & 0xffffffu;
+}
+
+static void br_draw_tick(volatile u32 *sky)
 {
    u32 mode = V16(BR_VIEW_MODE);
    br_draw_cars();
@@ -574,18 +601,22 @@ static void br_draw_tick(void)
    if (V32(BR_GFX_SITE) == BR_GFX_JAL)
       GAME(BR_GFX_FPS, 0, 0, 0, 0);
    GAME(BR_TICK_DRAW3, 0, 0, 0, 0);
+   if (mode == 1)
+      GAME(BR_VIEW1A, 0, 0, 0, 0);
+   else if (mode == 2)
+      GAME(BR_VIEW2A, 0, 0, 0, 0);
+   /* The last packet linked is drawn first. Restore the ordinary
+    * offset just after the sky, before even the furthest track. */
+   if (sky)
+      br_sky_offset(sky);
    if (mode == 0)
       GAME(BR_VIEW0, 0, 0, 0, 0);
    else if (mode == 1)
-   {
-      GAME(BR_VIEW1A, 0, 0, 0, 0);
       GAME(BR_VIEW1B, 0, 0, 0, 0);
-   }
    else if (mode == 2)
-   {
-      GAME(BR_VIEW2A, 0, 0, 0, 0);
       GAME(BR_VIEW2B, 0, 0, 0, 0);
-   }
+   if (sky)
+      br_sky_offset(sky + 2);
    GAME(BR_TICK_DRAW4, 0, 0, 0, 0);
    /* the model the view's car shows (the routine's counters left out) */
    if (V16(BR_VIEW_MODEL_ON))
@@ -607,21 +638,32 @@ static void br_draw_tick(void)
  * this one, shown at present */
 static u32 br_between(u32 slot, u32 present, u32 env, u32 y, u32 f)
 {
-   u32 ot = OT;
+   u32 ot = OT, part = 0;
+   volatile u32 sky[4];
    if (st.have_prev)
-      br_set_between(f);
+      part = br_set_between(f);
+   if (part)
+   {
+      /* DRAWENV's offset, first plain, then with picture layer 1.
+       * Both packets live through this picture's DrawSync. */
+      sky[1] = 0xe5000000u | (V16(env + 8) & 2047u)
+         | ((V16(env + 10) & 2047u) << 11);
+      sky[3] = sky[1] | 0x00400000u;
+   }
    GEOMETRY = 1;
    GAME(BR_RACE_BEGIN, 0, 0, 0, 0);
    GAME(BR_CLEAROTAGR, ot, OT_LEN, 0, 0);
    st.redraw   = 1;
    st.redraw_f = st.have_prev ? f : 4096u;
-   br_draw_tick();
+   br_draw_tick(part ? sky : 0);
    st.redraw   = 0;
    if (!br_req(PIC_SAVE, slot, 0, y, 320, 240, 0))
    {
       st.refused++;
       return 0;
    }
+   if (part)
+      br_req(PIC_PART, 1, part & 0xffffu, part >> 16, 0, 0, 0);
    GAME(BR_PUTDRAWENV, env, 0, 0, 0);
    /* drawn as the race draws its table: through what its call there
     * leads to (DrawOTag, whose list Widescreen's code fits to the wider
@@ -877,7 +919,7 @@ void br_build(void)
        * own picture is not shown while pictures between ticks are made
        * (BR_GFX_COVER), so there is none to project it for */
       V32(BR_GFX_SKIP) = 1;
-      br_draw_tick();
+      br_draw_tick(0);
       V32(BR_GFX_SKIP) = 0;
       st.redraw   = 0;
    }
