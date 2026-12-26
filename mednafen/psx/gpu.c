@@ -1264,7 +1264,8 @@ static void gpu_stock_line_end(const int32_t sys_timestamp)
       /* its frame's end, where the console's run ends (GPU_UpdateInt's
        * three places) */
       if (gpu_stock.zero
-            && (   gpu_stock.scanline == ((GPU.DisplayMode & DISP_PAL) ? 308u : 256u)
+            && (   (gpu_stock.scanline == ((GPU.DisplayMode & DISP_PAL) ? 308u : 256u)
+                  && GPU.VertEnd <= gpu_stock.scanline)
                 || gpu_stock.scanline == gpu_stock.lines - 1))
       {
          gpu_stock.zero     = false;
@@ -3630,8 +3631,7 @@ uint32_t GPU_PicturePhase(void)
    const uint32_t lines = GPU.LinesPerField ? GPU.LinesPerField : 263;
    const bool pal       = (GPU.DisplayMode & DISP_PAL) != 0;
    uint32_t begin       = pal ? 308 : 256;
-   if (GPU.VertEnd >= (pal ? 260u : 232u)
-         && GPU.VertEnd < begin)
+   if (GPU.VertEnd >= (pal ? 260u : 232u))
       begin = GPU.VertEnd;
    if (begin >= lines)
       begin = lines - 1;

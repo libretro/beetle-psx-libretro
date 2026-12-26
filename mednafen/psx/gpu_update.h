@@ -164,10 +164,11 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
             vert_end     = GPU.VertEnd < GPU.LinesPerField ? GPU.VertEnd : 0;
             GPU.PhaseChange = !GPU.PhaseChange;
 
-            /* */
-            /* */
-            /* */
-            if(GPU.scanline == (pal_lines ? 308 : 256)) /* Will need to be redone if we ever allow for visible vertical overscan with NTSC. */
+            /* A frame ends here, unless the display goes on: then it ends
+             * with the display or, at the latest, the field (below), so
+             * that the last lines are this frame's too. */
+            if(GPU.scanline == (pal_lines ? 308 : 256)
+                  && GPU.VertEnd <= GPU.scanline)
             {
                if(GPU.sl_zero_reached)
                {

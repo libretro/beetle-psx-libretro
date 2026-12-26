@@ -4,6 +4,11 @@
  *   vblank  a display range that ends below the field's last line (24..264,
  *           NTSC) still gives a VBlank every field, and the picture stays
  *           where it is
+ *   last, last-field, last-pal
+ *           a picture filled with a new colour every VBlank has one colour
+ *           down to its last line, with a display range that ends late in
+ *           the field (19..259), below it (24..264) and late in a PAL one
+ *           (37..312)
  *   pal     a PAL picture on an NTSC console is shown
  *   fifo    words written on after a screen's fill, without asking whether
  *           the GPU is ready, are all drawn
@@ -135,6 +140,32 @@ static void count_vblanks(void)
    NOP();
 }
 
+/* Fills the picture with another colour every VBlank */
+static void fill_vblanks(void)
+{
+   unsigned loop, wait;
+   li(T1, 0);
+   SW(ZERO, 0x1070, S0);
+   loop = at;
+   wait = at;
+   LW(T0, 0x1070, S0);
+   NOP();
+   ANDI(T0, T0, 1);
+   BEQ(T0, ZERO, wait);
+   NOP();
+   SW(ZERO, 0x1070, S0);
+   ADDIU(T1, T1, 8);
+   ANDI(T1, T1, 0xF8);
+   op_i(0x0F, 0, T0, 0x0240);               /* fill, blue 64: never black */
+   op(((uint32_t)T0 << 21) | (T1 << 16) | (T0 << 11) | 0x25);
+   SW(T0, 0x1810, S0);
+   SW(ZERO, 0x1810, S0);
+   li(T0, (288u << 16) | 320u);
+   SW(T0, 0x1810, S0);
+   BEQ(ZERO, ZERO, loop);
+   NOP();
+}
+
 static void display(uint32_t mode, unsigned top, unsigned bottom)
 {
    gp1(0x00000000u);
@@ -221,6 +252,18 @@ static void build(const char *name)
       NOP();
       return;
    }
+   if (!strncmp(name, "last", 4))
+   {
+      if (!strcmp(name, "last-pal"))
+         display(0x09, 37, 312);
+      else if (!strcmp(name, "last-field"))
+         display(0x01, 24, 264);
+      else
+         display(0x01, 19, 259);
+      send_data(0x1810);
+      fill_vblanks();
+      return;
+   }
    if (!strcmp(name, "pal"))
       display(0x09, 0x25, 0x125);
    else if (!strcmp(name, "fifo"))
@@ -238,6 +281,7 @@ static void build(const char *name)
 /* --- frontend ------------------------------------------------------- */
 
 static uint16_t shot[2][512 * 512];
+static bool crop_smart; /* the core's default */
 static unsigned shot_w, shot_h, shot_at;
 static enum retro_pixel_format format = RETRO_PIXEL_FORMAT_0RGB1555;
 
@@ -274,6 +318,8 @@ static bool env_cb(unsigned cmd, void *d)
          var->value = NULL;
          if (strstr(var->key, "_renderer") && !strstr(var->key, "software"))
             var->value = "software";
+         else if (strstr(var->key, "crop_overscan") && crop_smart)
+            var->value = "smart";
          return var->value != NULL;
       }
       default:
@@ -348,6 +394,22 @@ static bool find_picture(const uint16_t *s, unsigned *px, unsigned *py)
    return false;
 }
 
+/* The lines at the picture's end that are not in its first line's colour.
+ * What a field has no line for is black. */
+static unsigned odd_lines(const uint16_t *s)
+{
+   unsigned x, y, n = 0;
+   for (y = 0; y < shot_h; y++)
+   {
+      for (x = 64; x < 256; x++)
+         if (s[y * 512 + x] != s[64] || !s[64])
+            break;
+      if (x < 256)
+         n++;
+   }
+   return n;
+}
+
 #define SYM(name, var) \
    do { core_proc p_ = CORE_SYM(core, name); \
       if (!p_) { fprintf(stderr, "missing %s\n", name); return 2; } \
@@ -376,11 +438,12 @@ int main(int argc, char **argv)
 
    if (argc < 3)
    {
-      fprintf(stderr, "usage: %s <core> <vblank|pal|fifo|mdec>\n",
+      fprintf(stderr, "usage: %s <core> <vblank|last|last-field|last-pal|pal|fifo|mdec>\n",
             argv[0]);
       return 2;
    }
    name = argv[2];
+   crop_smart = !strncmp(name, "last", 4);
    build(name);
    if (at > DATA_AT || DATA_AT + data_words * 4 > EXE_TEXT
          || !(f = fopen("homebrew.exe", "wb")))
@@ -430,6 +493,27 @@ int main(int argc, char **argv)
    shot_at = 1;
    for (n = 0; n < 60; n++)
       run();
+
+   if (!strncmp(name, "last", 4))
+   {
+      /* 24..264 is 240 lines, of which a field of 263 has 239 */
+      const unsigned missing = !strcmp(name, "last-field") ? 1 : 0;
+      for (n = 0; n < 30; n++)
+      {
+         const uint16_t was = shot[1][64];
+         run();
+         if (odd_lines(shot[1]) != missing || shot[1][64] == was)
+         {
+            printf("FAIL homebrew %s: frame %d has %u lines of another"
+                  " colour, of %u%s\n", name, n, odd_lines(shot[1]) - missing,
+                  shot_h, shot[1][64] == was ? ", and is the one before" : "");
+            return 1;
+         }
+      }
+      printf("ok   homebrew %s: every picture has one colour, %u lines\n",
+            name, shot_h - missing);
+      return 0;
+   }
 
    /* No unload: a lane that wedged the emulated CPU need not tear down */
    if (!strcmp(name, "mdec"))
