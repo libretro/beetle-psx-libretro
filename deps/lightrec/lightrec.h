@@ -237,6 +237,20 @@ __api void lightrec_invalidate_all(struct lightrec_state *state);
  * DMA-only invalidation mode. */
 __api _Bool lightrec_store_hits_code(struct lightrec_state *state, u32 addr);
 
+/* Tells the emulator of the first store to each 4 KiB page of RAM, before
+ * it is made: first_store(addr), addr in the page (physical), which has to
+ * call lightrec_unwatch_ram() on it. Only in a state made with patch
+ * memory; false where it cannot be. Every way a store is made asks: the
+ * emitted ones by the bit they test for cached code, set for all of a page
+ * that is watched. */
+__api _Bool lightrec_watch_ram(struct lightrec_state *state,
+			       void (*first_store)(u32 addr));
+/* The page addr is in is not watched any more; all of them */
+__api void lightrec_unwatch_ram(struct lightrec_state *state, u32 addr);
+__api void lightrec_unwatch_ram_all(struct lightrec_state *state);
+/* For mem_map_ops store handlers, before the store */
+__api void lightrec_store_watched(struct lightrec_state *state, u32 addr);
+
 __api void lightrec_set_exit_flags(struct lightrec_state *state, u32 flags);
 __api u32 lightrec_exit_flags(struct lightrec_state *state);
 

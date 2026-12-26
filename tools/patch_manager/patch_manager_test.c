@@ -4484,6 +4484,68 @@ static void keep_test(struct core *c)
    write_bios(idle_loop, sizeof(idle_loop) / sizeof(idle_loop[0]));
 }
 
+/* Every kind of store made in a section opened with 2, each to a page of
+ * its own, from code the dynarec has compiled
+ * (tools/patch_manager/keep_store_test.S) */
+static const uint32_t keep_store_program[] = {
+   0x3C081F80u, 0x3C0A8000u, 0x40026000u, 0x3C014000u, 0x00411025u, 0x40826000u,
+   0x3C020800u, 0xAD0210F0u, 0x8D420400u, 0x00000000u, 0x1040FFFDu, 0x0040B825u,
+   0x3C108001u, 0x3C115A5Au, 0x3631A5A5u, 0x00009025u, 0x00009825u, 0x0000A025u,
+   0x34150100u, 0x261D6000u, 0x261C7000u, 0x3C168002u, 0x02002025u, 0x3405000Eu,
+   0xAC910000u, 0x24A5FFFFu, 0x14A0FFFDu, 0x24841000u, 0x34020002u, 0xAD022068u,
+   0x16E00002u, 0xAAC0C003u, 0x00000000u, 0x16E00002u, 0xBAC0D000u, 0x00000000u,
+   0x04110028u, 0x00000000u, 0x04110018u, 0x00000000u, 0x38633FFFu, 0x02639825u,
+   0x34020003u, 0xAD022068u, 0x04110012u, 0x00000000u, 0x02439025u, 0x0411001Du,
+   0x00000000u, 0xAD002068u, 0x0411000Cu, 0x00000000u, 0x02439025u, 0x26B5FFFFu,
+   0x16A0FFDFu, 0x00000000u, 0xAD520500u, 0xAD530504u, 0xAD540508u, 0x34020001u,
+   0xAD420418u, 0x1000FFFFu, 0x00000000u, 0x02002025u, 0x00001825u, 0x34050001u,
+   0x8C820000u, 0x24841000u, 0x10510002u, 0x00000000u, 0x00651825u, 0x00052840u,
+   0x2CA24000u, 0x1440FFF8u, 0x00000000u, 0x03E00008u, 0x00000000u, 0x3C198001u,
+   0x48804800u, 0x48805000u, 0x340B8001u, 0x3C0C1234u, 0xAF200000u, 0x358C5678u,
+   0x3C0D1235u, 0xA7201000u, 0x25ADFFFFu, 0x000B7400u, 0xA3202000u, 0x000E7403u,
+   0xAB203003u, 0xBB204000u, 0xEB295000u, 0xAFA00000u, 0xAF800000u, 0x17200002u,
+   0xAEC08000u, 0x00000000u, 0x17200002u, 0xEACA9000u, 0x00000000u, 0x3C0F1234u,
+   0x35EF5678u, 0x018F6026u, 0x000C602Bu, 0x028CA021u, 0x3C0F1234u, 0x35EFFFFFu,
+   0x01AF6826u, 0x000D682Bu, 0x028DA021u, 0x240F8001u, 0x01CF7026u, 0x000E702Bu,
+   0x028EA021u, 0x3C0F0001u, 0x35EFA004u, 0xAD0F10E0u, 0x340F0002u, 0xAD0F10E4u,
+   0x3C0F1100u, 0x35EF0002u, 0xAD0F10E8u, 0x8D0F10E8u, 0x3C180100u, 0x01F87824u,
+   0x15E0FFFCu, 0x00000000u, 0x3C0FA001u, 0x35EFB000u, 0x03E00008u, 0xADE00000u,
+};
+
+static void keep_store_test(struct core *c)
+{
+   uint8_t *ram;
+   unsigned i;
+
+   write_bios(keep_store_program,
+         sizeof(keep_store_program) / sizeof(keep_store_program[0]));
+   opt_value = lane_on;
+   if (load(c, "pm_patched.cue")
+         && (ram = (uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM)))
+   {
+      c->run();
+      wr32(ram, 0x400, 1);
+      for (i = 0; i < 120 && !rd32(ram, 0x418); i++)
+         c->run();
+      if (getenv("PM_VERBOSE"))
+         printf("  section's stores: %04x not put back, %04x not made,"
+               " %u registers wrong, %u frames\n",
+               (unsigned)rd32(ram, 0x500), (unsigned)rd32(ram, 0x504),
+               (unsigned)rd32(ram, 0x508), i);
+      check(rd32(ram, 0x418) == 1 && !rd32(ram, 0x504),
+            "a section's stores of every kind are made");
+      check(rd32(ram, 0x418) == 1 && !rd32(ram, 0x500),
+            "what a section's stores of every kind wrote is put back");
+      check(rd32(ram, 0x418) == 1 && !rd32(ram, 0x508),
+            "a register set in two steps is right with a section's store"
+            " between them");
+      unload(c);
+   }
+   else
+      check(0, "the section's stores test program runs");
+   write_bios(idle_loop, sizeof(idle_loop) / sizeof(idle_loop[0]));
+}
+
 /* Free work drawn while the game is half way through a quad
  * (tools/patch_manager/lane_quad_test.S): the game's quad is finished
  * from its own vertices, the free work's quad drawn too and nothing
@@ -5362,6 +5424,7 @@ static int free_mode(const char *core_path, const char *serial,
    free_load_test(&c, game);
    gpu_free_test(&c, game);
    keep_test(&c);
+   keep_store_test(&c);
    lane_quad_test(&c);
    nest_test(&c);
    section_test(&c, dynarec);

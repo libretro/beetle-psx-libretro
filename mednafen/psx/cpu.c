@@ -387,11 +387,11 @@ static uint8_t  cpu_keep_scratch[1024];
  * frontend side gives with a disc that has patches (CPU_SetKeepRAM) */
 static uint8_t *cpu_keep_ram;
 /* Which of its pages cpu_keep_ram holds while the section's writes are
- * followed (the interpreter sees every one: a page is kept as the first
- * write to it comes, and only those are looked at when the section
- * closes); not followed, it holds them all. Armed: followed from the
- * section's first instruction, after which no time passes for a device to
- * write in */
+ * followed (the interpreter sees every one, and the dynarec tells of the
+ * first to a page, lightrec_watch_ram: a page is kept as the first write
+ * to it comes, and only those are looked at when the section closes); not
+ * followed, it holds them all. Armed: followed from the section's first
+ * instruction, after which no time passes for a device to write in */
 static uint32_t cpu_keep_map[PSX_RAM_WINDOW_SIZE / 0x1000 / 32];
 static bool     cpu_keep_track;
 static bool     cpu_keep_arm;
@@ -596,7 +596,21 @@ static NO_INLINE void cpu_keep_page(uint32_t address)
       cpu_keep_map[page >> 5] |= 1u << (page & 31);
       memcpy(cpu_keep_ram + (page << 12), MainRAM->data8 + (page << 12),
             0x1000);
+#ifdef HAVE_LIGHTREC
+      if (lightrec_state)
+         lightrec_unwatch_ram(lightrec_state, page << 12);
+#endif
    }
+}
+
+/* The section's writes are not followed any more */
+static void cpu_keep_end(void)
+{
+   cpu_keep_track = false;
+#ifdef HAVE_LIGHTREC
+   if (lightrec_state)
+      lightrec_unwatch_ram_all(lightrec_state);
+#endif
 }
 
 /* A store of the processor's, by its address */
@@ -678,7 +692,7 @@ static void cpu_keep_complete(void)
       if (!(cpu_keep_map[page >> 5] & (1u << (page & 31))))
          memcpy(cpu_keep_ram + (page << 12), MainRAM->data8 + (page << 12),
                0x1000);
-   cpu_keep_track = false;
+   cpu_keep_end();
 }
 
 static void cpu_refresh_cached_word(uint32_t address, const uint8_t *data)
@@ -743,7 +757,7 @@ static void cpu_put_back_ram(bool close)
    }
    /* (left open, the pages kept stay kept: they are as at the opening) */
    if (close)
-      cpu_keep_track = false;
+      cpu_keep_end();
 }
 
 void CPU_FreeSection(unsigned mode, int32_t timestamp)
@@ -783,12 +797,18 @@ void CPU_FreeSection(unsigned mode, int32_t timestamp)
       memcpy(cpu_keep_scratch, ScratchRAM->data8, sizeof(cpu_keep_scratch));
       if (cpu_keep_ram)
       {
-         cpu_keep_track = false;
+         cpu_keep_end();
          cpu_keep_arm   = false;
 #ifdef HAVE_LIGHTREC
-         /* recompiled code writes where nothing sees it: all of it now */
          if (lightrec_state && psx_dynarec != DYNAREC_DISABLED)
-            memcpy(cpu_keep_ram, MainRAM->data8, MainRAM->size);
+         {
+            /* recompiled code tells of a page's first store; where it
+             * cannot, all of it is kept now */
+            if (lightrec_watch_ram(lightrec_state, cpu_keep_page))
+               cpu_keep_begin();
+            else
+               memcpy(cpu_keep_ram, MainRAM->data8, MainRAM->size);
+         }
          else
 #endif
          if (cpu_free_on)
@@ -939,7 +959,7 @@ void CPU_Power(PS_CPU *self)
    cpu_free_ldwhich  = 0x22;
    cpu_free_ldabsorb = 0;
    cpu_keep         = false;
-   cpu_keep_track   = false;
+   cpu_keep_end();
    cpu_keep_arm     = false;
    cpu_free_watch   = cpu_free_n != 0;
 
@@ -1019,7 +1039,7 @@ int CPU_FreeStateAction(StateMem *sm, const unsigned load, const bool data_only)
       cpu_free_ldwhich  = 0x22;
       cpu_free_ldabsorb = 0;
       cpu_keep         = false;
-      cpu_keep_track   = false;
+      cpu_keep_end();
       cpu_keep_arm     = false;
       ret &= MDFNSS_StateActionOptional(sm, load, data_only, FreeRegs,
             "CPUFREE");
@@ -2875,6 +2895,7 @@ static void reset_target_cycle_count(struct lightrec_state *state, int32_t times
 static void pgxp_nonhw_write_byte(struct lightrec_state *state,
 		uint32_t opcode, void *host,	uint32_t mem, uint32_t val)
 {
+	lightrec_store_watched(state, mem);
 	*(uint8_t *)host = val;
 	PGXP_CPU_SB(opcode, val, mem);
 
@@ -2888,6 +2909,7 @@ static void pgxp_nonhw_write_byte(struct lightrec_state *state,
 static void pgxp_nonhw_write_half(struct lightrec_state *state,
 		uint32_t opcode, void *host, uint32_t mem, uint32_t val)
 {
+	lightrec_store_watched(state, mem);
 	*(uint16_t *)host = HTOLE16(val);
 	PGXP_CPU_SH(opcode, val, mem);
 
@@ -2898,6 +2920,7 @@ static void pgxp_nonhw_write_half(struct lightrec_state *state,
 static void pgxp_nonhw_write_word(struct lightrec_state *state,
 		uint32_t opcode, void *host, uint32_t mem, uint32_t val)
 {
+	lightrec_store_watched(state, mem);
 	*(uint32_t *)host = HTOLE32(val);
 
 	switch (opcode >> 26){
@@ -3197,6 +3220,8 @@ static struct lightrec_mem_map lightrec_map[] = {
 
 static void enable_ram(struct lightrec_state *state, _Bool enable)
 {
+	if (cpu_keep)
+		cpu_keep_complete();
 	if (enable) {
 		memcpy(MainRAM->data8, cache_buf, sizeof(cache_buf));
 		PGXP_CacheIsolation(0);
@@ -3443,6 +3468,9 @@ void CPU_LightrecClear_method(PS_CPU *self, uint32_t addr, uint32_t size)
 
 static void lightrec_plugin_shutdown(void)
 {
+   /* (what follows a section's writes goes with it) */
+   if (cpu_keep)
+      cpu_keep_complete();
    /* The GTE runs on lightrec's register bank: take it back first */
    GTE_SwitchRegisters(false, lightrec_regs->cp2d);
    CPU_SwitchCP0(NULL);

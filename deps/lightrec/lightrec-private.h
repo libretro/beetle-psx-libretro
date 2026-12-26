@@ -183,6 +183,7 @@ enum c_wrappers {
 	C_WRAPPER_SW,
 	C_WRAPPER_PGXP_MFC2,
 	C_WRAPPER_PGXP_MTC2,
+	C_WRAPPER_STORE_WATCHED,
 	C_WRAPPERS_COUNT,
 };
 
@@ -323,6 +324,14 @@ struct lightrec_state {
 	 * memory's LUT slots and this map; data stores there cost nothing
 	 * more. */
 	u8 *patch_code_map;
+
+	/* lightrec_watch_ram(): while a page is watched its part of
+	 * code_walk_map is all ones, and what belongs there is in
+	 * code_walk_kept, as large as it. NULL without patch memory */
+	u32 *code_walk_kept;
+	u32 watched_pages[RAM_WINDOW_SIZE >> (CODE_PAGE_SHIFT + 5)];
+	_Bool ram_watched;
+	void (*first_store)(u32 addr);
 	/* code_lut's entries: lightrec_lut_entries(), + PATCH_LUT_SIZE with patch
 	 * memory */
 	u32 code_lut_size;
@@ -390,6 +399,23 @@ static inline u32 lut_offset(const struct lightrec_state *state, u32 pc)
 static inline _Bool is_patch_mem(u32 kaddr)
 {
 	return kaddr - PATCH_MEM_BASE < PATCH_MEM_SIZE;
+}
+
+static inline _Bool lightrec_page_watched(const struct lightrec_state *state,
+					  u32 page)
+{
+	return state->ram_watched &&
+		(state->watched_pages[page >> 5] & BIT(page & 0x1f));
+}
+
+/* The word of the cached-code bitmap (one bit a word of RAM) at index i,
+ * where it is kept while its page is watched */
+static inline u32 * lightrec_walk_word(struct lightrec_state *state, u32 i)
+{
+	if (unlikely(lightrec_page_watched(state, i >> (CODE_PAGE_SHIFT - 7))))
+		return &state->code_walk_kept[i];
+
+	return &state->code_walk_map[i];
 }
 
 static inline _Bool is_big_endian(void)

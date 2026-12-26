@@ -367,6 +367,9 @@ static int32_t LR_NAME(lightrec_plugin_execute)(PS_CPU *self, int32_t timestamp)
       {
 #if LR_FREE
          passed = true;
+         /* (time passes, and devices may write) */
+         if (cpu_keep)
+            cpu_keep_complete();
 #endif
          timestamp = next_event_ts;
          lightrec_reset_cycle_count(lightrec_state, timestamp);
@@ -453,6 +456,9 @@ static int32_t LR_NAME(lightrec_plugin_execute)(PS_CPU *self, int32_t timestamp)
 #endif
 #if LR_FREE
    } while (MDFN_LIKELY(cpu_free_events(timestamp)));
+   /* between runs the frontend may write the console's RAM */
+   if (cpu_keep)
+      cpu_keep_complete();
 #else
    } while (MDFN_LIKELY(PSX_EventHandler(timestamp)));
 #endif

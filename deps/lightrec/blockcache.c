@@ -132,7 +132,7 @@ void lightrec_mark_block_pages(struct lightrec_state *state,
 		end = state->ram_size >> 2;
 
 	for (w = start; w < end; w++)
-		state->code_walk_map[w >> 5] |= BIT(w & 0x1f);
+		*lightrec_walk_word(state, w >> 5) |= BIT(w & 0x1f);
 }
 
 void lightrec_register_block(struct blockcache *cache, struct block *block)
@@ -268,7 +268,7 @@ void lightrec_invalidate_blocks_in_range(struct blockcache *cache,
 	 * the page expansion, the code LUT clear and the block walk. */
 	if (!has_code) {
 		for (w = (start >> 2) & ~31u; w <= (end >> 2); w += 32)
-			state->code_walk_map[w >> 5] = 0;
+			*lightrec_walk_word(state, w >> 5) = 0;
 		return;
 	}
 
@@ -287,7 +287,7 @@ void lightrec_invalidate_blocks_in_range(struct blockcache *cache,
 	end = ((last_page + 1) << CODE_PAGE_SHIFT);
 
 	for (w = start >> 2; w < (end >> 2); w += 32)
-		state->code_walk_map[w >> 5] = 0;
+		*lightrec_walk_word(state, w >> 5) = 0;
 
 	/* A block whose entry point precedes the written range will not be
 	 * caught by clearing the LUT entries of the written words; its

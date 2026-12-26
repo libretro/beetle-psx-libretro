@@ -2098,6 +2098,15 @@ static CDIF *pm_read_disc(void)
    return patch_manager_image_read() ? pm_disc_image() : NULL;
 }
 
+/* So much of the console's RAM is about to be written: kept as a store of
+ * the processor's is */
+static void pm_keep_ram(uint32_t offset, uint32_t bytes)
+{
+   uint32_t at;
+   for (at = offset & ~0xFFFu; at < offset + bytes; at += 0x1000)
+      CPU_KeepRAMWrite(at);
+}
+
 static void PatchManagerImageRead(uint32_t address)
 {
    uint8_t  tail[2048];
@@ -2116,6 +2125,7 @@ static void PatchManagerImageRead(uint32_t address)
       if (bytes <= MainRAM->size && offset <= MainRAM->size - bytes)
       {
          done = 1;
+         pm_keep_ram(offset, bytes);
          /* straight from the image into where the game wants it; only a
           * part of a sector at the end goes through a buffer */
          if (whole && !CDIF_ReadSector(cdif, MainRAM->data8 + offset, lba,
@@ -2228,6 +2238,7 @@ static void PatchManagerUnpack(uint32_t address)
    if (wrote)
    {
       /* all of it or none: written only once it unpacked whole */
+      pm_keep_ram(offset, (uint32_t)wrote);
       memcpy(MainRAM->data8 + offset, out, wrote);
       CPU_CodeWritten(dest, (uint32_t)((wrote + 3u) / 4u));
    }

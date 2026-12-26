@@ -1636,6 +1636,17 @@ static bool rec_store_in_ds(const struct block *block, u16 offset)
 		(offset > 0 && has_delay_slot(block->opcode_list[offset - 1].c));
 }
 
+/* True for a store that needs no test for cached code. In a state made with
+ * patch memory every one that can reach RAM has it: the bits tested are
+ * also those of a page that is watched (lightrec_watch_ram()), and $sp and
+ * $gp are no exception to that. */
+static bool rec_store_untested(const struct lightrec_state *state, u32 flags)
+{
+	return op_flag_no_invalidate(flags) &&
+		(!state->patch_code_map ||
+		 LIGHTREC_FLAGS_GET_IO_MODE(flags) == LIGHTREC_IO_SCRATCH);
+}
+
 /* Emit the test of the per-word cached-code flag for the target address
  * of a store opcode; returns the branch taken when the word holds no
  * cached code, or, with_code, the one taken when it holds some. */
@@ -1703,15 +1714,15 @@ static void rec_store_invalidate_blocks(struct lightrec_cstate *cstate,
 	struct regcache *reg_cache = cstate->reg_cache;
 	union code c = block->opcode_list[offset].c;
 	jit_state_t *_jit = block->_jit;
-	jit_node_t *no_code;
-	struct regcache_snapshot regs_backup;
+	jit_node_t *no_code, *has_code, *to_store = NULL;
+	struct regcache_snapshot regs_backup, regs_code;
 	u8 tmp, tmp2, rs;
 
 	/* Stores that the optimizer proved can never hit code do not need
 	 * the check. Note that this deliberately does not depend on the
 	 * DMA-only invalidation mode: this check is what keeps games that
 	 * patch their own code working in that mode. */
-	if (op_flag_no_invalidate(block->opcode_list[offset].flags))
+	if (rec_store_untested(cstate->state, block->opcode_list[offset].flags))
 		return;
 
 	/* Exiting the block from a delay slot would lose the branch;
@@ -1722,6 +1733,23 @@ static void rec_store_invalidate_blocks(struct lightrec_cstate *cstate,
 	no_code = rec_store_code_test(cstate, block, offset, false);
 
 	lightrec_regcache_enter_branch(reg_cache, &regs_backup);
+
+	if (cstate->state->patch_code_map) {
+		/* The bit may only say that the page is watched. The block is
+		 * not left for that: resuming one at an opcode in its middle
+		 * finds the registers as the optimizer has them there. After
+		 * the call the bit is the cached code's. */
+		lightrec_clean_reg_if_loaded(reg_cache, _jit, c.i.rs, false);
+		call_to_c_wrapper(cstate, block, c.opcode, C_WRAPPER_STORE_WATCHED);
+
+		has_code = rec_store_code_test(cstate, block, offset, true);
+		lightrec_regcache_enter_branch(reg_cache, &regs_code);
+		lightrec_regcache_rejoin_branch(reg_cache, _jit, &regs_backup);
+		to_store = jit_b();
+
+		lightrec_regcache_leave_branch(reg_cache, &regs_code);
+		jit_patch(has_code);
+	}
 
 	/* Cold path: record the store opcode and exit the block at the
 	 * current PC. The end-of-block emission performs the register
@@ -1739,6 +1767,8 @@ static void rec_store_invalidate_blocks(struct lightrec_cstate *cstate,
 	lightrec_regcache_leave_branch(reg_cache, &regs_backup);
 
 	jit_patch(no_code);
+	if (to_store)
+		jit_patch(to_store);
 }
 
 static void rec_store_memory(struct lightrec_cstate *cstate,
@@ -2370,10 +2400,19 @@ static void rec_store(struct lightrec_cstate *state,
 	union code c = block->opcode_list[offset].c;
 	struct regcache_snapshot entry_regs, join_regs;
 	jit_node_t *has_code, *to_end;
+	bool in_ds = rec_store_in_ds(block, offset);
+	bool to_ram = mode == LIGHTREC_IO_RAM || mode == LIGHTREC_IO_RAM_GUARDED
+		|| mode == LIGHTREC_IO_DIRECT;
 
-	if (!rec_store_in_ds(block, offset) || op_flag_no_invalidate(flags) || c.i.op == OP_SWC2
-	    || (mode != LIGHTREC_IO_RAM && mode != LIGHTREC_IO_RAM_GUARDED
-		&& mode != LIGHTREC_IO_DIRECT)) {
+	/* Where RAM can be watched no store may go untested: this one cannot
+	 * exit the block either, and has no second arm */
+	if (state->state->patch_code_map && in_ds && to_ram && c.i.op == OP_SWC2) {
+		rec_io(state, block, offset, true, false);
+		return;
+	}
+
+	if (!in_ds || rec_store_untested(state->state, flags) || c.i.op == OP_SWC2
+	    || !to_ram) {
 		rec_store_mode(state, block, offset, code, swap_code);
 		return;
 	}

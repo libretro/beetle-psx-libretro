@@ -51,12 +51,67 @@ bool lightrec_store_hits_code(struct lightrec_state *state, u32 addr)
 		return state->patch_code_map[w];
 	}
 
-	return state->code_walk_map[w >> 5] & BIT(w & 0x1f);
+	return *lightrec_walk_word(state, w >> 5) & BIT(w & 0x1f);
+}
+
+_Bool lightrec_watch_ram(struct lightrec_state *state,
+			 void (*first_store)(u32 addr))
+{
+	u32 pages = state->ram_size >> CODE_PAGE_SHIFT;
+
+	if (!state->code_walk_kept)
+		return 0;
+
+	lightrec_unwatch_ram_all(state);
+	memcpy(state->code_walk_kept, state->code_walk_map, state->ram_size / 32);
+	memset(state->code_walk_map, 0xff, state->ram_size / 32);
+	memset(state->watched_pages, 0xff, pages / 8);
+	state->first_store = first_store;
+	state->ram_watched = 1;
+
+	return 1;
+}
+
+void lightrec_unwatch_ram(struct lightrec_state *state, u32 addr)
+{
+	u32 page = (kunseg(addr) & (state->ram_size - 1)) >> CODE_PAGE_SHIFT;
+	u32 i = page << (CODE_PAGE_SHIFT - 7);
+
+	if (!lightrec_page_watched(state, page))
+		return;
+
+	memcpy(&state->code_walk_map[i], &state->code_walk_kept[i],
+	       BIT(CODE_PAGE_SHIFT) / 32);
+	state->watched_pages[page >> 5] &= ~BIT(page & 0x1f);
+}
+
+void lightrec_unwatch_ram_all(struct lightrec_state *state)
+{
+	u32 page;
+
+	if (!state->ram_watched)
+		return;
+
+	for (page = 0; page < state->ram_size >> CODE_PAGE_SHIFT; page++)
+		lightrec_unwatch_ram(state, page << CODE_PAGE_SHIFT);
+	state->ram_watched = 0;
+}
+
+void lightrec_store_watched(struct lightrec_state *state, u32 addr)
+{
+	u32 kaddr = kunseg(addr);
+
+	if (unlikely(state->ram_watched) && kaddr < RAM_WINDOW_SIZE) {
+		kaddr &= state->ram_size - 1;
+		if (lightrec_page_watched(state, kaddr >> CODE_PAGE_SHIFT))
+			state->first_store(kaddr);
+	}
 }
 
 static void lightrec_default_sb(struct lightrec_state *state, u32 opcode,
 				void *host, u32 addr, u32 data)
 {
+	lightrec_store_watched(state, addr);
 	*(u8 *)host = (u8)data;
 
 	if (!(state->opt_flags & LIGHTREC_OPT_INV_DMA_ONLY) ||
@@ -67,6 +122,7 @@ static void lightrec_default_sb(struct lightrec_state *state, u32 opcode,
 static void lightrec_default_sh(struct lightrec_state *state, u32 opcode,
 				void *host, u32 addr, u32 data)
 {
+	lightrec_store_watched(state, addr);
 	*(u16 *)host = HTOLE16((u16)data);
 
 	if (!(state->opt_flags & LIGHTREC_OPT_INV_DMA_ONLY) ||
@@ -77,6 +133,7 @@ static void lightrec_default_sh(struct lightrec_state *state, u32 opcode,
 static void lightrec_default_sw(struct lightrec_state *state, u32 opcode,
 				void *host, u32 addr, u32 data)
 {
+	lightrec_store_watched(state, addr);
 	*(u32 *)host = HTOLE32(data);
 
 	if (!(state->opt_flags & LIGHTREC_OPT_INV_DMA_ONLY) ||
@@ -460,6 +517,13 @@ static void lightrec_handle_code_inv(struct lightrec_state *state)
 
 	/* The emitted store checks one aligned guest word. */
 	lightrec_invalidate(state, addr & ~3u, 4);
+}
+
+static void lightrec_store_watched_cb(struct lightrec_state *state, u32 arg)
+{
+	union code c = { .opcode = arg };
+
+	lightrec_store_watched(state, state->regs.gpr[c.i.rs] + (s16)c.i.imm);
 }
 
 static void lightrec_rw_cb(struct lightrec_state *state, u32 arg)
@@ -1616,7 +1680,7 @@ static u32 lightrec_memset(struct lightrec_state *state, u32 pc)
 	u32 addr = kunseg(state->regs.gpr[4]);
 	u32 words = state->regs.gpr[5];
 	u32 offset = addr & (state->ram_size - 1);
-	u32 length;
+	u32 length, at;
 	struct block *block;
 
 	/* A single host clear is valid only within one physical RAM view.
@@ -1629,6 +1693,9 @@ static u32 lightrec_memset(struct lightrec_state *state, u32 pc)
 	}
 
 	length = words * 4;
+	for (at = offset & ~(BIT(CODE_PAGE_SHIFT) - 1); at < offset + length;
+	     at += BIT(CODE_PAGE_SHIFT))
+		lightrec_store_watched(state, at);
 	memset((u8 *)ram->address + offset, 0, length);
 
 	/* Revalidate every overlapping block, including those with an entry
@@ -2774,7 +2841,8 @@ struct lightrec_state * lightrec_init(char *argv0,
 	state->code_lut_size = lut_entries;
 	if (with_patch) {
 		state->patch_code_map = calloc(1, PATCH_MEM_SIZE / 4);
-		if (!state->patch_code_map)
+		state->code_walk_kept = malloc(walk_size);
+		if (!state->patch_code_map || !state->code_walk_kept)
 			goto err_free_state;
 	}
 
@@ -2825,6 +2893,7 @@ struct lightrec_state * lightrec_init(char *argv0,
 #endif
 
 	state->c_wrappers[C_WRAPPER_RW] = lightrec_rw_cb;
+	state->c_wrappers[C_WRAPPER_STORE_WATCHED] = lightrec_store_watched_cb;
 	state->c_wrappers[C_WRAPPER_LW] = lightrec_lw_cb;
 	state->c_wrappers[C_WRAPPER_SW] = lightrec_sw_cb;
 	state->c_wrappers[C_WRAPPER_RW_GENERIC] = lightrec_rw_generic_cb;
@@ -2903,6 +2972,7 @@ err_free_block_cache:
 err_free_state:
 	lightrec_unregister(MEM_FOR_LIGHTREC, state_size);
 	free(state->patch_code_map);
+	free(state->code_walk_kept);
 	free(state);
 err_finish_jit:
 	finish_jit();
@@ -2949,6 +3019,7 @@ void lightrec_destroy(struct lightrec_state *state)
 			    state->ram_size / 32 +
 			    (state->ram_size >> CODE_PAGE_SHIFT) * sizeof(u16));
 	free(state->patch_code_map);
+	free(state->code_walk_kept);
 	free(state);
 }
 
