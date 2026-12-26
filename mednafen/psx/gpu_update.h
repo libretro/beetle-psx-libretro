@@ -112,17 +112,29 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
             unsigned displayfb_yoffset;
             unsigned int VisibleLineCount;
             unsigned int FirstVisibleLine;
+            uint32_t vert_end;
+            /* The picture's lines go by the video standard it is output in,
+             * the rows there are to show it in by the console's */
+            const bool pal_lines = (GPU.DisplayMode & DISP_PAL) != 0;
+            const int rows       = GPU.HardwarePALType ? 288 : 240;
+            /* Of a PAL picture the middle is shown on an NTSC console; an
+             * NTSC picture has 48 lines fewer than a PAL console shows */
+            const bool other     = pal_lines != GPU.HardwarePALType;
             unsigned int FirstVisibleLineTemp =
-               GPU.LineVisFirst + (crop_overscan == 2 ? GPU.VertStart : (GPU.HardwarePALType ? 20 : 16));
+               GPU.LineVisFirst + (pal_lines ? (other ? 44 : 20) : 16);
             unsigned int VisibleLineCountTemp =
-               (crop_overscan == 2 ? (GPU.VertEnd - GPU.VertStart) - ((GPU.HardwarePALType ? 287 : 239) - GPU.LineVisLast) - GPU.LineVisFirst : GPU.LineVisLast + 1 - GPU.LineVisFirst); /*HardwarePALType ? 288 : 240; */
+               GPU.LineVisLast + 1 - GPU.LineVisFirst
+               - (other && !pal_lines ? 48 : 0);
 
-            if (VisibleLineCountTemp > (GPU.HardwarePALType ? 288 : 240))
+            if (crop_overscan == 2)
             {
-               FirstVisibleLineTemp =
-                  GPU.LineVisFirst + (GPU.HardwarePALType ? 20 : 16);
-               VisibleLineCountTemp =
-                  GPU.LineVisLast + 1 - GPU.LineVisFirst; /*HardwarePALType ? 288 : 240; */
+               const unsigned int count = (GPU.VertEnd - GPU.VertStart)
+                  - ((rows - 1) - GPU.LineVisLast) - GPU.LineVisFirst;
+               if (count <= (unsigned int)rows)
+               {
+                  FirstVisibleLineTemp = GPU.LineVisFirst + GPU.VertStart;
+                  VisibleLineCountTemp = count;
+               }
             }
             FirstVisibleLine = FirstVisibleLineTemp;
             VisibleLineCount = VisibleLineCountTemp;
@@ -142,12 +154,15 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
                GPU.LineClockCounter = 3412 + GPU.PhaseChange - 200;
 
             GPU.scanline = (GPU.scanline + 1) % GPU.LinesPerField;
+            /* A display range that ends below the field's last line ends
+             * with the field (no VBlank would ever come otherwise) */
+            vert_end     = GPU.VertEnd < GPU.LinesPerField ? GPU.VertEnd : 0;
             GPU.PhaseChange = !GPU.PhaseChange;
 
             /* */
             /* */
             /* */
-            if(GPU.scanline == (GPU.HardwarePALType ? 308 : 256)) /* Will need to be redone if we ever allow for visible vertical overscan with NTSC. */
+            if(GPU.scanline == (pal_lines ? 308 : 256)) /* Will need to be redone if we ever allow for visible vertical overscan with NTSC. */
             {
                if(GPU.sl_zero_reached)
                {
@@ -213,46 +228,22 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
 
                if (rhi_intf_is_type() == RHI_SOFTWARE && GPU.espec)
                {
-                  if((bool)(GPU.DisplayMode & DISP_PAL) != GPU.HardwarePALType)
-                  {
-                     int32_t y;
-                     GPU.DisplayRect->x = 0;
-                     GPU.DisplayRect->y = 0;
-                     GPU.DisplayRect->w = 384;
-                     GPU.DisplayRect->h = VisibleLineCount;
+                  int i;
+                  GPU.espec->InterlaceOn = (bool)(GPU.DisplayMode & DISP_INTERLACED);
+                  GPU.espec->InterlaceField = (bool)(GPU.DisplayMode & DISP_INTERLACED) && GPU.field;
 
-                     for(y = 0; y < GPU.DisplayRect->h; y++)
-                        GPU.LineWidths[y] = 384;
-                     gpu_surface_clear(GPU.surface, GPU.DisplayRect->h, 384);
+                  GPU.DisplayRect->x = 0;
+                  GPU.DisplayRect->y = 0;
+                  GPU.DisplayRect->w = 0;
+                  GPU.DisplayRect->h = VisibleLineCount << (bool)(GPU.DisplayMode & DISP_INTERLACED);
 
-                     /* The mismatch clear zeroes only [0, 384) per
-                      * row.  If a previous frame had a wider dmw
-                      * cached, [384, dmw_cached) on those rows now
-                      * holds stale data, but the cache thinks the
-                      * margin is clean - drop it.  Cheap because
-                      * this path only runs in the PAL/NTSC
-                      * mode-mismatch transitional state. */
-                     GPU_InvalidateScanoutCache();
-                  }
-                  else
-                  {
-                     int i;
-                     GPU.espec->InterlaceOn = (bool)(GPU.DisplayMode & DISP_INTERLACED);
-                     GPU.espec->InterlaceField = (bool)(GPU.DisplayMode & DISP_INTERLACED) && GPU.field;
+                  /* Clear ~0 state. */
+                  GPU.LineWidths[0] = 0;
 
-                     GPU.DisplayRect->x = 0;
-                     GPU.DisplayRect->y = 0;
-                     GPU.DisplayRect->w = 0;
-                     GPU.DisplayRect->h = VisibleLineCount << (bool)(GPU.DisplayMode & DISP_INTERLACED);
-
-                     /* Clear ~0 state. */
-                     GPU.LineWidths[0] = 0;
-
-                     for(i = 0; i < (GPU.DisplayRect->y + GPU.DisplayRect->h); i++)
-                        GPU.LineWidths[i] = 2;
-                     gpu_surface_clear(GPU.surface,
-                           GPU.DisplayRect->y + GPU.DisplayRect->h, 2);
-                  }
+                  for(i = 0; i < (GPU.DisplayRect->y + GPU.DisplayRect->h); i++)
+                     GPU.LineWidths[i] = 2;
+                  gpu_surface_clear(GPU.surface,
+                        GPU.DisplayRect->y + GPU.DisplayRect->h, 2);
 
                   EnterLoan(
                            (bool)(GPU.DisplayMode & DISP_PAL) == GPU.HardwarePALType
@@ -267,7 +258,7 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
             /* and the following IRQ/timer vblank stuff */
             /* unless you know what you're doing!!! */
             /* (IE you've run further tests to refine the behavior) */
-            if(GPU.scanline == GPU.VertEnd && !GPU.InVBlank)
+            if(GPU.scanline == vert_end && !GPU.InVBlank)
             {
                if(GPU.sl_zero_reached)
                {
@@ -276,7 +267,7 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
                   /* Mikagura Shoujo Tanteidan has vblank at scanline 192 during intro */
                   /*  FMV(which we don't handle here because low-latency in that case is not so important). */
                   /* */
-                  if(GPU.scanline >= (GPU.HardwarePALType ? 260 : 232))
+                  if(GPU.scanline >= (pal_lines ? 260 : 232))
                   {
                      PSX_RequestMLExit();
                      if (GPU_UPDATE_STOCK && pm_pic.open)
@@ -350,7 +341,6 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
              * down window is a use-after-free. The software renderer is always
              * ready, so native software builds are unaffected. */
             if(rhi_intf_context_ready()
-                  && (bool)(GPU.DisplayMode & DISP_PAL) == GPU.HardwarePALType
                   && GPU.scanline >= FirstVisibleLine
                   && GPU.scanline < (FirstVisibleLine + VisibleLineCount))
             {

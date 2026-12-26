@@ -1243,7 +1243,7 @@ static void gpu_stock_line_end(const int32_t sys_timestamp)
    }
    else
    {
-      uint32_t yoffset;
+      uint32_t yoffset, vert_end;
 
       TIMER_SetHRetrace(false);
       if (GPU.DisplayMode & DISP_PAL)
@@ -1257,12 +1257,13 @@ static void gpu_stock_line_end(const int32_t sys_timestamp)
          gpu_stock.line_clocks = 3412 + gpu_stock.phase_change - 200;
 
       gpu_stock.scanline     = (gpu_stock.scanline + 1) % gpu_stock.lines;
+      vert_end               = GPU.VertEnd < gpu_stock.lines ? GPU.VertEnd : 0;
       gpu_stock.phase_change = !gpu_stock.phase_change;
 
       /* its frame's end, where the console's run ends (GPU_UpdateInt's
        * three places) */
       if (gpu_stock.zero
-            && (   gpu_stock.scanline == (GPU.HardwarePALType ? 308u : 256u)
+            && (   gpu_stock.scanline == ((GPU.DisplayMode & DISP_PAL) ? 308u : 256u)
                 || gpu_stock.scanline == gpu_stock.lines - 1))
       {
          gpu_stock.zero     = false;
@@ -1287,10 +1288,10 @@ static void gpu_stock_line_end(const int32_t sys_timestamp)
             gpu_stock.lines = (GPU.DisplayMode & DISP_PAL) ? 314 : 263;
          }
       }
-      if (gpu_stock.scanline == GPU.VertEnd && !gpu_stock.in_vblank)
+      if (gpu_stock.scanline == vert_end && !gpu_stock.in_vblank)
       {
          if (gpu_stock.zero
-               && gpu_stock.scanline >= (GPU.HardwarePALType ? 260u : 232u))
+               && gpu_stock.scanline >= ((GPU.DisplayMode & DISP_PAL) ? 260u : 232u))
          {
             gpu_stock.zero    = false;
             GPU_StockFrameEnd = true;
@@ -2124,13 +2125,49 @@ bool GPU_FreeLane(void)
    return gpu_lane_free;
 }
 
+/* The words the FIFO holds, besides those of the command the GPU has
+ * taken out of it already */
+#define GPU_FIFO_WORDS 0x10
+/* As far behind as the drawing may get that way */
+#define GPU_FIFO_DEBT_MAX (1 << 26)
+
+/* A word written to a full FIFO: the console loses the oldest one waiting
+ * (pcsx-redux/nugget, tests/bus/fifo-depths), and what is left runs as
+ * other commands than the program sent. No program can want that, and
+ * homebrew that writes on without asking whether the GPU is ready is
+ * drawn as meant with every word kept: the command in front is run now,
+ * and the time it takes is owed on top of what the GPU is busy with.
+ * False when nothing can run: VRAM is being read out. */
+static bool gpu_fifo_make_room(const bool ov)
+{
+   const uint32_t words = GPU_BlitterFIFO.in_count;
+   const int32_t  owed  = GPU.DrawTimeAvail < 0 ? GPU.DrawTimeAvail : 0;
+
+   if (GPU.InCmd == INCMD_FBREAD)
+      return false;
+
+   GPU.DrawTimeAvail -= owed;
+   if (ov)
+      ProcessFIFOOv(words);
+   else
+      ProcessFIFO(words);
+   GPU.DrawTimeAvail += owed;
+   if (GPU.DrawTimeAvail < -GPU_FIFO_DEBT_MAX)
+      GPU.DrawTimeAvail = -GPU_FIFO_DEBT_MAX;
+   return GPU_BlitterFIFO.in_count < words;
+}
+
 static INLINE void GPU_WriteCB(uint32_t InData, uint32_t addr,
       const bool ov)
 {
-   if(GPU_BlitterFIFO.in_count >= 0x10
-      && (GPU.InCmd != INCMD_NONE || 
-      (GPU_BlitterFIFO.in_count - 0x10) >= Commands[FastFIFO_Peek(&GPU_BlitterFIFO) >> 24].fifo_fb_len))
-      return;
+   if (GPU_BlitterFIFO.in_count >= GPU_FIFO_WORDS)
+   {
+      const uint32_t held = (GPU.InCmd != INCMD_NONE) ? 0
+         : Commands[FastFIFO_Peek(&GPU_BlitterFIFO) >> 24].fifo_fb_len;
+      if (     GPU_BlitterFIFO.in_count - GPU_FIFO_WORDS >= held
+            && !gpu_fifo_make_room(ov))
+         return;
+   }
 
    if(PGXP_enabled())
    {
@@ -3590,8 +3627,9 @@ uint32_t GPU_PictureRead(void)
 uint32_t GPU_PicturePhase(void)
 {
    const uint32_t lines = GPU.LinesPerField ? GPU.LinesPerField : 263;
-   uint32_t begin = GPU.HardwarePALType ? 308 : 256;
-   if (GPU.VertEnd >= (GPU.HardwarePALType ? 260u : 232u)
+   const bool pal       = (GPU.DisplayMode & DISP_PAL) != 0;
+   uint32_t begin       = pal ? 308 : 256;
+   if (GPU.VertEnd >= (pal ? 260u : 232u)
          && GPU.VertEnd < begin)
       begin = GPU.VertEnd;
    if (begin >= lines)
