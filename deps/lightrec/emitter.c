@@ -738,8 +738,10 @@ static void rec_movi(struct lightrec_cstate *state,
 	s32 value = (s32)(s16) c.i.imm;
 	u8 rt;
 
-	if (block->opcode_list[offset].flags & LIGHTREC_MOVI)
+	if (block->opcode_list[offset].flags & LIGHTREC_MOVI) {
 		value += (s32)((u32)state->movi_temp[c.i.rt] << 16);
+		state->movi_pending &= ~BIT(c.i.rt);
+	}
 
 	if (value >= 0)
 		flags |= REG_ZEXT;
@@ -869,6 +871,7 @@ static void rec_ORI(struct lightrec_cstate *state,
 		rt = lightrec_alloc_reg_out(reg_cache, _jit, op->i.rt, REG_EXT);
 
 		val = ((u32)state->movi_temp[op->i.rt] << 16) | op->i.imm;
+		state->movi_pending &= ~BIT(op->i.rt);
 		jit_movi(rt, val);
 
 		lightrec_free_reg(reg_cache, rt);
@@ -894,6 +897,7 @@ static void rec_LUI(struct lightrec_cstate *state,
 
 	if (block->opcode_list[offset].flags & LIGHTREC_MOVI) {
 		state->movi_temp[c.i.rt] = c.i.imm;
+		state->movi_pending |= BIT(c.i.rt);
 		return;
 	}
 
@@ -2952,9 +2956,20 @@ static void rec_exit_early_at(struct lightrec_cstate *state,
 {
 	struct regcache *reg_cache = state->reg_cache;
 	jit_state_t *_jit = block->_jit;
-	u8 tmp;
+	u8 tmp, reg;
 
 	_jit_note(block->_jit, __FILE__, __LINE__);
+
+	/* What goes on from here is the program's own code, where a LUI folded
+	 * into an opcode further on has been executed */
+	for (reg = 1; reg < 32; reg++) {
+		if (!(state->movi_pending & BIT(reg)))
+			continue;
+
+		tmp = lightrec_alloc_reg_out(reg_cache, _jit, reg, REG_EXT);
+		jit_movi(tmp, (s32)((u32)state->movi_temp[reg] << 16));
+		lightrec_free_reg(reg_cache, tmp);
+	}
 
 	tmp = lightrec_alloc_reg_temp(reg_cache, _jit);
 

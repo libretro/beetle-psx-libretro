@@ -2301,6 +2301,7 @@ int lightrec_compile_block_code(struct lightrec_cstate *cstate,
 		lightrec_preload_imm(cstate->reg_cache, _jit, JIT_R1, 0x1fffffff);
 
 	cstate->cycles = 0;
+	cstate->movi_pending = 0;
 	cstate->nb_local_branches = 0;
 	cstate->nb_targets = 0;
 	cstate->no_load_delay = false;

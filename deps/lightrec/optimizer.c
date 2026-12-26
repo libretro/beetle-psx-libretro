@@ -514,6 +514,46 @@ static bool is_nop(union code op)
 	}
 }
 
+/* True if the block may be left at one of the opcodes of the interval [a, b[
+ * and the program's own code go on from there: a store over cached code, a
+ * syscall, a break. The registers have to be the program's at each. */
+static bool block_may_exit(const struct opcode *list,
+			   unsigned int a, unsigned int b)
+{
+	for (; a < b; a++) {
+		if (opcode_is_store(list[a].c) || is_syscall(list[a].c) ||
+		    (list[a].i.op == OP_SPECIAL &&
+		     list[a].r.op == OP_SPECIAL_BREAK))
+			return true;
+	}
+
+	return false;
+}
+
+/* True if the program's own code reads the register between the opcode at
+ * offset a and what it writes in the one at offset b, that one included:
+ * the list's opcodes may not any more */
+static bool code_reads_register(const struct block *block,
+				unsigned int a, unsigned int b, u8 reg)
+{
+	union code c;
+
+	/* The opcode is the program's next one where it was switched with
+	 * its branch, or with the load before it */
+	c.opcode = LE32TOH(block->code[b]);
+	if (op_flag_no_ds(block->opcode_list[b].flags) ||
+	    opcode_has_load_delay(c))
+		b++;
+
+	for (a++; a <= b && a < block->nb_ops; a++) {
+		c.opcode = LE32TOH(block->code[a]);
+		if (opcode_read_mask(c) & BIT(reg))
+			return true;
+	}
+
+	return false;
+}
+
 static void lightrec_optimize_sll_sra(struct opcode *list, unsigned int offset,
 				      struct constprop_data *v)
 {
@@ -535,6 +575,9 @@ static void lightrec_optimize_sll_sra(struct opcode *list, unsigned int offset,
 
 	if (next->i.op != OP_SPECIAL || next->r.op != OP_SPECIAL_SRA ||
 	    next->r.imm != curr->r.imm || next->r.rt != curr->r.rd)
+		return;
+
+	if (block_may_exit(list, offset + 1, idx))
 		return;
 
 	if (curr->r.rd != curr->r.rt && next->r.rd != next->r.rt) {
@@ -601,6 +644,7 @@ static void lightrec_optimize_sll_sra(struct opcode *list, unsigned int offset,
 			if (next->r.rd == ldop->i.rt) {
 				to_change->opcode = 0;
 			} else if (reg_is_dead(list, idx, ldop->i.rt) &&
+				   !block_may_exit(list, idx2 + 1, offset) &&
 				   !reg_is_read_or_written(list, idx2 + 1, idx, next->r.rd)) {
 				/* The target register of the SRA is dead after the
 				 * LBU/LHU; we can change the target register of the
@@ -1771,7 +1815,11 @@ static int lightrec_early_unload(struct lightrec_state *state, struct block *blo
 					 * is written again: discard it */
 
 					offset = s16_max(last_w[reg], last_r[reg]);
-					lightrec_add_discard(&block->opcode_list[offset], reg);
+					if (block_may_exit(block->opcode_list, offset + 1, i) &&
+					    code_reads_register(block, offset, i, reg))
+						lightrec_add_unload(&block->opcode_list[offset], reg);
+					else
+						lightrec_add_discard(&block->opcode_list[offset], reg);
 					dirty &= ~BIT(reg);
 					loaded &= ~BIT(reg);
 				}
