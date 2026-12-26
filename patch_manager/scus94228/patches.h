@@ -24,10 +24,17 @@ static const patch_manager_write_t SPYRO(geometry_writes)[] = {
     * the textured ground still draws over the overlap. */
    {SPYRO_TERRAIN(0x80025B68u), 0x20210300u, 0x20210100u},
    {SPYRO_TERRAIN(0x80026224u), 0x2273FFA0u, 0x2273FFE0u},
-   /* Optional terrain splits for affine textures. The near-plane
+   /* Optional terrain splits for texture detail. The near-plane
     * checks before these branches still send faces for clipping. */
    {SPYRO_TERRAIN(0x80026D34u), J(SPYRO_QUAD), 0x1D600020u},
    {SPYRO_TERRAIN(0x80027284u), J(SPYRO_TRIANGLE), 0x1D600022u},
+   /* Retain the original draw order when splitting only for detail. */
+   {SPYRO_TERRAIN(0x80027BFCu), J(SPYRO_QUAD_LINKS), 0x320E007Fu},
+   {SPYRO_TERRAIN(0x8002826Cu), J(SPYRO_TRIANGLE_LINKS), 0x320E007Fu},
+   {SPYRO_TERRAIN(0x80027D44u), J(SPYRO_QUAD_EDGE), 0xAFC30000u},
+   {SPYRO_TERRAIN(0x80027EF0u), J(SPYRO_QUAD_PIECE), 0xAFC30000u},
+   {SPYRO_TERRAIN(0x800283A4u), J(SPYRO_TRIANGLE_EDGE), 0xAFC30000u},
+   {SPYRO_TERRAIN(0x80028544u), J(SPYRO_TRIANGLE_PIECE), 0xAFC20000u},
    /* Drop the priority offset at an exposed step on a split quad. */
    {SPYRO_TERRAIN(0x80027BD4u), J(SPYRO_SPLIT_ORDER), 0x000D6902u},
    /* Leave the projected centres in the two subdivision passes. */

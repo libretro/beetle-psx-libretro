@@ -105,7 +105,9 @@ write_header("geometry", ".text", "spyro_frame", "spyro_frame_end",
               *(f"spyro_pack_{i}" for i in range(8)), "spyro_portal",
               "spyro_intersect", "spyro_portal_depth", "spyro_portal_side",
               "spyro_pad", "spyro_pad_alt", *(f"spyro_project_{i}" for i in range(4)),
-              "spyro_split_order"))
+              "spyro_split_order", "spyro_quad_links", "spyro_triangle_links",
+              "spyro_quad_edge", "spyro_quad_piece",
+              "spyro_triangle_edge", "spyro_triangle_piece"))
 write_header("widescreen", ".widescreen", "spyro_camera", "spyro_ws_end",
              ("spyro_ws_param", "spyro_overlay", "spyro_sky",
               "spyro_sky_fade", "spyro_sky_portal"))

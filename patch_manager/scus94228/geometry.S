@@ -42,9 +42,9 @@ camera:
 	j	SPYRO_CAMERA_FN
 	 nop
 
-/* Spyro splits nearby terrain to reduce affine texture distortion.
- * With perspective the new edge can meet a whole edge on the next
- * face, leaving a crack. Only the optional paths come here. The game
+/* Spyro subdivides nearby terrain for both affine mapping and higher
+ * resolution textures. With perspective, keep the detail but decide
+ * separately whether each piece needs its own sort depth. The game
  * has already sent faces reaching the near plane to its closer pass.
  * Repeat the face flag test and leave t3 as the old delay slot did.
  * The setting's bit 30 is PATCH_MANAGER_PARAM_PERSPECTIVE. */
@@ -118,8 +118,8 @@ camera:
 
 /* The GPU rejects a triangle if an edge spans 1024 pixels in X or
  * 512 in Y, even when only a sliver is on screen. Keep the game's
- * subdivision in that case. Subtract X in the low half and extract
- * Y separately so a borrow from X cannot change the result. */
+ * per-piece sorting for these splits. Subtract X in the low
+ * half and extract Y separately so a borrow from X cannot change the result. */
 	.macro	edge a, b, split
 	subu	$t3, \a, \b
 	sll	$t3, $t3, 16
@@ -142,7 +142,7 @@ camera:
 	.macro	face_size name, quad
 \name\()_size:
 	/* In the movie draw, subdivision also sorts the floor around
-	 * the actors' feet. A whole tile can hide the lower leg. */
+	 * the actors' feet. One bucket can hide the lower leg. */
 	lui	$t3, %hi(SPYRO_MODE)
 	lw	$t3, %lo(SPYRO_MODE)($t3)
 	nop
@@ -156,7 +156,7 @@ camera:
 	.endif
 	ori	$t4, $t4, 0xfe00
 	and	$t3, $t3, $t4
-	beqz	$t3, \name\()_whole
+	beqz	$t3, \name\()_detail
 	 nop
 	edge	$a1, $a2, \name\()_split
 	edge	$a2, $a3, \name\()_split
@@ -315,9 +315,9 @@ spyro_portal_depth:
 
 /* The first priority step (bits 3..5) puts a face four buckets
  * farther away. Using one depth can put a raised platform behind
- * the floor below it. Keep local depths for this step only. Higher
- * priorities can expose objects through a subdivided ledge. Leave
- * the existing size and portal entry points in place for saves. */
+ * the floor below it. Keep local depths here. At other priorities,
+ * use the original face depth unless clipping or a movie needs the
+ * local depths. Keep the existing entry points in place for saves. */
 	.macro	order name
 \name\()_order:
 	xori	$t3, $t3, 8
@@ -410,7 +410,7 @@ expand:
 
 /* The GTE clamps screen coordinates to [-1024,1023]. A clamped
  * corner can fold a quad over the grass even when every edge fits
- * the GPU. Keep the game's subdivision at either limit. Only faces
+ * the GPU. Keep local depths at either limit. Only faces
  * outside the [0,511] fast path need these checks. */
 	.macro	unclamped xy, split
 	addiu	$t3, \xy, 1023
@@ -432,7 +432,7 @@ expand:
 	.if \quad
 	unclamped $t0, \name\()_split
 	.endif
-	b	\name\()_whole
+	b	\name\()_detail
 	 nop
 	.endm
 
@@ -617,5 +617,122 @@ step_done:
 step_order:
 	j	SPYRO_TERRAIN(0x80027bdc)
 	 xori	$s1, $s1, 8
+
+/* Inserting the new pieces later, even at the same depth, can put a
+ * wall over the stair in front of it. Reserve the original position
+ * with an empty DMA tag. Each piece will be linked just before it.
+ *
+ * The game's face status table has 0x2000 bytes, one per face. Index
+ * a pair of links by the same byte address in the gap between the two
+ * packet arenas. Only the CPU uses these links. The GPU sees ordinary
+ * packets in the current arena. */
+	.equ	spyro_links, spyro_arena_first + spyro_arena_size - 0x80000000
+	.if (spyro_links & 0xffff) || (spyro_links + 0x10000 > spyro_arena_second - 0x80000000)
+	.error "Spyro face links need an aligned 64 KiB between arenas"
+	.endif
+	.macro	links out, status, tmp
+	andi	\out, \status, 0x1fff
+	lui	\tmp, %hi(spyro_links)
+	sll	\out, \out, 3
+	or	\out, \out, \tmp
+	.endm
+
+spyro_quad_detail:
+	b	queue_detail
+	 move	$t4, $zero
+spyro_triangle_detail:
+	addiu	$t4, $zero, 2
+queue_detail:
+	/* Append the sector and face with the game's cull and shape bits. */
+	andi	$t3, $t9, 1
+	bnez	$t3, 1f
+	 ori	$t9, $t9, 1
+	srl	$t3, $t9, 2
+	sw	$t3, 0($gp)
+	addiu	$gp, $gp, 4
+1:
+	addiu	$t3, $s1, -16
+	srl	$t1, $t1, 4
+	or	$t3, $t3, $t1
+	or	$t3, $t3, $t4
+	sw	$t3, 0($gp)
+	addiu	$gp, $gp, 4
+
+	/* Insert at the whole face's depth and priority. Save the previous
+	 * link (or the bucket head) and the tag's 24-bit DMA address. */
+	andi	$t3, $t5, 0x38
+	srl	$t3, $t3, 1
+	srl	$t2, $t2, 7
+	addu	$t3, $t3, $t2
+	sll	$t3, $t3, 3
+	addu	$t3, $t3, $s4
+	lw	$t4, 0($t3)
+	sw	$fp, 0($t3)
+	beqz	$t4, 2f
+	 sw	$zero, 0($fp)
+	srl	$t2, $fp, 16
+	sh	$fp, 0($t4)
+	b	3f
+	 sb	$t2, 2($t4)
+2:
+	addiu	$t4, $t3, 4
+	sw	$fp, 0($t4)
+3:
+	addiu	$t3, $s6, -1
+	links	$t3, $t3, $t2
+	sll	$t2, $fp, 8
+	srl	$t2, $t2, 8
+	sw	$t4, 0($t3)
+	sw	$t2, 4($t3)
+	addiu	$fp, $fp, 4
+	/* Neighbours see a normal split (bits 0..1). Bit 2 marks a
+	 * reserved link only in this pass. The close pass is separate. */
+	addiu	$t3, $zero, 6
+	j	SPYRO_TERRAIN(0x80026b74)
+	 sb	$t3, -1($s6)
+
+/* t5 points at the current status byte. s3 is free after computing
+ * that address. The delay slot set the texture record size in t4. */
+	.macro	face_links name, resume
+	.globl	\name
+\name:
+	lbu	$s3, 0($t5)
+	andi	$t6, $s0, 0x7f
+	xori	$s3, $s3, 6
+	bnez	$s3, 1f
+	 move	$s3, $zero
+	links	$s3, $t5, $t3
+1:
+	j	\resume
+	 nop
+	.endm
+
+	face_links spyro_quad_links, SPYRO_TERRAIN(0x80027c04)
+	face_links spyro_triangle_links, SPYRO_TERRAIN(0x80028274)
+
+/* The native append writes the packet address through the previous
+ * link and advances the tail. Redirect it to our pair for detail
+ * pieces, including edge triangles. The new packet must point to the
+ * reserved tag. In older saves s3 may still hold a negative pointer. */
+	.macro	piece name, bucket, tag, resume
+	.globl	\name
+\name:
+	blez	$s3, 1f
+	 nop
+	lw	\bucket, 4($s3)
+	nop
+	or	\tag, \tag, \bucket
+	move	\bucket, $s3
+	j	\resume+4
+	 sw	\tag, 0($fp)
+1:
+	j	\resume
+	 sw	\tag, 0($fp)
+	.endm
+
+	piece spyro_quad_edge,      $t3, $v1, SPYRO_TERRAIN(0x80027d4c)
+	piece spyro_quad_piece,     $t0, $v1, SPYRO_TERRAIN(0x80027ef8)
+	piece spyro_triangle_edge,  $t3, $v1, SPYRO_TERRAIN(0x800283ac)
+	piece spyro_triangle_piece, $a0, $v0, SPYRO_TERRAIN(0x8002854c)
 
 spyro_frame_end:

@@ -150,20 +150,24 @@ The close terrain loops mark scaled inputs and convert their depth
 back to the original units. PGXP only divides depth by 16 when the
 main pass projects the same corner again at the larger scale.
 
-On a hardware renderer the perspective flag lets the game keep projected
-face centers and skip splits that hide affine texture distortion. Close
-to a wall, even a partly visible triangle can exceed the GPU's size
-limits. Keep the game's split if any triangle edge spans at least 1024
-pixels horizontally or 512 vertically. The test uses the native screen
-coordinates and the same diagonal the GPU uses for quads. Also keep
-the split if a corner reaches the GTE's screen limits (-1024 or 1023).
-Clamping a corner can fold an otherwise valid face back onto the screen.
+On hardware renderers, keep the projected face centers and the game's
+nearby terrain subdivisions. Each piece can have its own 32 × 32 texture.
+Drawing one larger polygon instead reduces detail on floors and walls.
+The game's distance, clipping and no-split tests still apply.
 
-Keep the game's subdivisions for the first draw priority above zero.
-The pieces then sort at their own depths. One depth for the whole
-face can put a lower tile over a raised platform as the camera rises.
-Higher priorities retain the usual size checks to avoid drawing
-objects through ledges. The game's no-split flag still wins.
+For splits needed only for texture detail, reserve the original face's
+place in the ordering table with an empty DMA tag. Link the pieces and
+their edge triangles just before that tag. Using only the same depth
+bucket can reverse the order of a wall and a stair that share it.
+The temporary links occupy the gap between the two drawing buffers.
+They are indexed by the game's face status byte and used only during
+the current terrain pass.
+
+Keep local depths for the first draw priority above zero so a lower
+tile cannot cover a raised platform. Also keep them when a corner
+reaches the GTE screen limits (-1024 or 1023) or a triangle edge spans
+at least 1024 pixels horizontally or 512 vertically. These faces already
+needed subdivision to prevent folding or GPU rejection.
 
 On a split quad at the first priority, an open step edge can sort
 behind the next riser or the adjoining wall. Use the pieces' own
@@ -180,9 +184,8 @@ of four. Sort the crystal one step ahead so its feet stay visible.
 A larger platform offset can hide Spyro's feet. Only the unblended
 draw records change. The objects themselves stay untouched.
 
-During the in-engine movie draw, the game also uses those splits to
-sort the floor around the actors. Keep the splits there so a whole
-floor tile cannot cover a dragon's ankle.
+During in-engine movies, sort the floor pieces individually around
+the actors so a whole tile cannot cover a dragon's ankle.
 
 The solid sky behind a portal fills a convex opening. Clipping two
 screen triangles against each rounded edge moves the silhouette as
