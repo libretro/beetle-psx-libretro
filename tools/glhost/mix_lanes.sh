@@ -29,9 +29,6 @@ FRAMES=12
 make -s -C tools/glhost glhost
 make -s -C tools/vkhost vkhost
 mkdir -p "$OUT" "$SYS"
-# (a folder of its own: in the shared one every run warms up the pipelines
-# of all the lanes before it)
-export VKHOST_SAVE_DIR="$OUT/save"
 [ -f "$SYS/scph5501.bin" ] || head -c 524288 /dev/zero > "$SYS/scph5501.bin"
 fail=0
 
@@ -141,9 +138,8 @@ for f in 3-point bilinear xBR SABR; do
 done
 WITH=filter=bilinear
 lane line+gouraud+dither 3 gl vk
-# what is kept from the filter is the console's, blended or not (one filter
-# of each of the shader's two kinds)
-for f in bilinear SABR; do
+# what is kept from the filter is the console's, blended or not
+for f in 3-point bilinear JINC2 xBR SABR; do
    WITH="filter=$f;${P}_filter_exclude_sprite=all"
    lane rects+tex+semi+mask+copy+load+fill+self 2 gl vk
    WITH="$WITH;${P}_filter_exclude_2d_polygon=all"

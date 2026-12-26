@@ -97,7 +97,33 @@ static int avflags_on;
 static retro_savestate_release_t state_release;
 static bool managed_state;
 static char sysdir[512] = "/tmp/vkhost_sys";
-static char savedir[512] = "/tmp/vkhost_save";
+static char savedir[512];
+/* A run that is given no save directory has one of its own, gone when it
+ * ends: what an earlier one left (a list of pipelines to warm up, a memory
+ * card) is neither its concern nor its time. */
+static char savedir_own[] = "/tmp/glhost_save.XXXXXX";
+static void savedir_remove(void)
+{
+   char cmd[64];
+   snprintf(cmd, sizeof(cmd), "rm -rf %s", savedir_own);
+   if (system(cmd) != 0)
+      fprintf(stderr, "[glhost] could not remove %s\n", savedir_own);
+}
+static void savedir_init(const char *given)
+{
+   if (given)
+      snprintf(savedir, sizeof(savedir), "%s", given);
+   else if (mkdtemp(savedir_own))
+   {
+      snprintf(savedir, sizeof(savedir), "%s", savedir_own);
+      atexit(savedir_remove);
+   }
+   else
+   {
+      perror("mkdtemp");
+      exit(1);
+   }
+}
 
 static void log_cb(enum retro_log_level level, const char *fmt, ...)
 { va_list ap; (void)level; va_start(ap, fmt); vfprintf(stderr, fmt, ap); va_end(ap); }
@@ -771,8 +797,7 @@ int main(int argc, char **argv)
    if (argc > 5) outdir = argv[5];
    if (getenv("GLHOST_SYSTEM_DIR"))
       snprintf(sysdir, sizeof(sysdir), "%s", getenv("GLHOST_SYSTEM_DIR"));
-   if (getenv("GLHOST_SAVE_DIR"))
-      snprintf(savedir, sizeof(savedir), "%s", getenv("GLHOST_SAVE_DIR"));
+   savedir_init(getenv("GLHOST_SAVE_DIR"));
    snprintf(cmd, sizeof(cmd), "mkdir -p %s %s %s", outdir, sysdir, savedir);
    if (system(cmd) != 0) {}
 

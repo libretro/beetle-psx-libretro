@@ -20,7 +20,6 @@ trap 'rm -rf "$OUT"' EXIT
 SYS=/tmp/vkhost_sys
 P=beetle_psx_hw
 FRAMES=24
-export VKHOST_SAVE_DIR="$OUT/save"
 
 make -s -C tools/glhost glhost
 make -s -C tools/vkhost vkhost
@@ -95,6 +94,24 @@ for how in "2x;$S" "4x;$S" "2x;$S;msaa=4x" "4x;$S;filter=bilinear" \
    run off gl "$(echo "$opts" | sed "s/$A/adaptive_smoothing=disabled/; s/$S/super_sampling=disabled/")"
    compare "$how" gl vk $most off
 done
+
+# With HDR output what is averaged has no grain laid over it: flat rectangles
+# have as many colours as on Vulkan.
+python3 tools/glhost/gen_mix_exe.py "$OUT/mix.exe" rects 3
+for r in gl vk; do
+   run $r $r "internal_resolution=2x;$S;color_format=30bit_hdr"
+done
+python3 - "$OUT" "$FRAMES" <<'PY' || fail=1
+import sys
+def colours(n):
+    d = open('%s/%s/frame_%04d.ppm' % (sys.argv[1], n, int(sys.argv[2])), 'rb').read()
+    w, h = (int(v) for v in d.split(None, 3)[1:3])
+    d = d[len(d) - w * h * 3:]
+    return len(set(d[i:i + 3] for i in range(0, len(d), 3)))
+gl, vk = colours('gl'), colours('vk')
+print('HDR, supersampled: %d colours, %d on Vulkan' % (gl, vk))
+sys.exit(not (1 < gl <= vk + 4))
+PY
 
 # to <options> <changes at frame 9> <what that makes them>
 to()

@@ -55,8 +55,8 @@
  *   GET_DISPLAY_METADATA; see tools/hdr_display/host_metadata.h.
  *   VKHOST_LOAD_PAUSE_MS: wait this long between loading the content and
  *     the first frame, as a frontend's menu or load screen does.
- *   VKHOST_SAVE_DIR: the save directory handed to the core (default
- *     /tmp/vkhost_save).
+ *   VKHOST_SAVE_DIR: the save directory handed to the core (default: one
+ *     of the run's own, removed at its end).
  *   VKHOST_SYSTEM_DIR: the system directory handed to the core (default
  *     /tmp/vkhost_sys), as glhost's GLHOST_SYSTEM_DIR.
  *   VKHOST_RESET_AT=n: before frame n the video driver is made anew, the
@@ -172,7 +172,33 @@ static int  ra_hidden, ra_av_always;
 static long ra_hidden_drawn;
 static unsigned last_w, last_h;
 static char sysdir[512] = "/tmp/vkhost_sys";
-static char savedir[512] = "/tmp/vkhost_save";
+static char savedir[512];
+/* A run that is given no save directory has one of its own, gone when it
+ * ends: what an earlier one left (a list of pipelines to warm up, a memory
+ * card) is neither its concern nor its time. */
+static char savedir_own[] = "/tmp/vkhost_save.XXXXXX";
+static void savedir_remove(void)
+{
+   char cmd[64];
+   snprintf(cmd, sizeof(cmd), "rm -rf %s", savedir_own);
+   if (system(cmd) != 0)
+      fprintf(stderr, "[vkhost] could not remove %s\n", savedir_own);
+}
+static void savedir_init(const char *given)
+{
+   if (given)
+      snprintf(savedir, sizeof(savedir), "%s", given);
+   else if (mkdtemp(savedir_own))
+   {
+      snprintf(savedir, sizeof(savedir), "%s", savedir_own);
+      atexit(savedir_remove);
+   }
+   else
+   {
+      perror("mkdtemp");
+      exit(1);
+   }
+}
 
 /* ---- validation output ---- */
 static VKAPI_ATTR VkBool32 VKAPI_CALL debug_cb(
@@ -1478,8 +1504,7 @@ int main(int argc, char **argv)
    if (argc > 4) frames = atoi(argv[4]);
    if (argc > 5) outdir = argv[5];
    host_thread = pthread_self();
-   if (getenv("VKHOST_SAVE_DIR"))
-      snprintf(savedir, sizeof(savedir), "%s", getenv("VKHOST_SAVE_DIR"));
+   savedir_init(getenv("VKHOST_SAVE_DIR"));
    if (getenv("VKHOST_SYSTEM_DIR"))
       snprintf(sysdir, sizeof(sysdir), "%s", getenv("VKHOST_SYSTEM_DIR"));
    snprintf(cmdbuf, sizeof(cmdbuf), "mkdir -p %s %s %s", outdir, sysdir, savedir);

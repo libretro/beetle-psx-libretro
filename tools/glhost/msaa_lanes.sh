@@ -22,7 +22,6 @@ trap 'rm -rf "$OUT"' EXIT
 SYS=/tmp/vkhost_sys
 P=beetle_psx_hw
 FRAMES=24
-export VKHOST_SAVE_DIR="$OUT/save"
 
 make -s -C tools/glhost glhost
 make -s -C tools/vkhost vkhost
