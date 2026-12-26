@@ -10,6 +10,9 @@
 # of it does: no pixel is the texture's own colour, as when the edge was
 # drawn as opaque (texel_edge_lanes.sh holds Vulkan to the same).
 #
+# And noise magnified is what filter_model.c works out from the texels. Its
+# places are the console's, which are the renderer's at native resolution.
+#
 # Usage (from the repository root, after a HAVE_HW=1 build):
 #   sh tools/glhost/filter_lanes.sh [core.so]
 set -e
@@ -72,5 +75,14 @@ print('soft edge %s: %d pixels blended, %d drawn as opaque' % (sys.argv[2], blen
 sys.exit(blend < 250 or own != 0)
 EOF
    done
+done
+"${CC:-cc}" -std=c89 -pedantic -Wall -Wextra -O2 -o "$OUT/filter_model" \
+   tools/rhi_coherence/filter_model.c -lm
+python3 tools/rhi_coherence/gen_keep_exe.py "$OUT/magnified.exe" magnified
+for f in nearest bilinear 3-point; do
+   GLHOST_VARS="${P}_pgxp_mode=disabled;${P}_color_format=24bit;${P}_dither_mode=disabled;${P}_internal_resolution=1x(native);${P}_filter=$f" \
+      tools/glhost/glhost "$CORE" "$OUT/magnified.exe" - "$FRAMES" "$OUT/noise_$f" \
+      2> "$OUT/noise_$f.log" || { cat "$OUT/noise_$f.log"; exit 1; }
+   "$OUT/filter_model" "$(last "noise_$f")" 1 "$f" || fail=1
 done
 [ "$fail" = 0 ] && echo "filter_lanes: PASS" || { echo "filter_lanes: FAIL" >&2; exit 1; }

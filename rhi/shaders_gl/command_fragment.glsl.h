@@ -922,45 +922,36 @@ vec4 get_texel_xbr(out float opacity)
 
 #ifdef FILTER_3POINT
 STRINGIZE(
+// Three of the four texels whose middles are around the place: those of the
+// half of the square between them it is in, cut from the top right to the
+// bottom left. As draw.ps.asm has it for Direct3D 9.
 vec4 get_texel_3point(out float opacity)
 {
-  float x = frag_texture_coord.x;
-  float y = frag_texture_coord.y;
-  
-  // interpolate from centre of texel
-  vec2 uv_frac = fract(vec2(x, y)) - vec2(0.5, 0.5);
-  vec2 uv_offs = sign(uv_frac);
-  uv_frac = abs(uv_frac);
+  // the first of the four, in its middle, and how far it is from there
+  vec2 uv_frac = fract(frag_texture_coord - vec2(0.5));
+  vec2 first = frag_texture_coord - uv_frac;
+  vec2 last = first + vec2(1.0);
+  bool lower = uv_frac.x + uv_frac.y > 1.0;
 
-  vec4 texel_00;
+  vec4 texel_00 = sample_texel(lower ? last : first);
+  vec4 texel_10 = sample_texel(vec2(last.x, first.y));
+  vec4 texel_01 = sample_texel(vec2(first.x, last.y));
 
-  if (uv_frac.x + uv_frac.y < 1.0) {
-    // Use bottom-left
-    texel_00 = sample_texel(frag_texture_coord.xy);
-  } else {
-    // Use top-right
-    texel_00 = sample_texel(vec2(x + uv_offs.x, y + uv_offs.y));
+  // how much of the two at the ends of the cut
+  vec2 part = lower ? vec2(1.0) - uv_frac.yx : uv_frac;
 
-    float tmp = 1. - uv_frac.y;
-    uv_frac.y = 1. - uv_frac.x;
-    uv_frac.x = tmp;
-  }
-
-   vec4 texel_10 = sample_texel(vec2(x + uv_offs.x, y));
-   vec4 texel_01 = sample_texel(vec2(x, y + uv_offs.y));
-   
    float opacity_00 = 1. - float(is_transparent(texel_00));
    float opacity_10 = 1. - float(is_transparent(texel_10));
    float opacity_01 = 1. - float(is_transparent(texel_01));
 
    vec4 texel = texel_00
-     + uv_frac.x * (texel_10 - texel_00)
-     + uv_frac.y * (texel_01 - texel_00);
-     
+     + part.x * (texel_10 - texel_00)
+     + part.y * (texel_01 - texel_00);
+
    opacity = opacity_00
-     + uv_frac.x * (opacity_10 - opacity_00)
-     + uv_frac.y * (opacity_01 - opacity_00);
-	
+     + part.x * (opacity_10 - opacity_00)
+     + part.y * (opacity_01 - opacity_00);
+
    // adjust colour to account for black transparent samples (assume rgb would be average of other pixels)
    texel.rgb = texel.rgb * (1./opacity);
 
