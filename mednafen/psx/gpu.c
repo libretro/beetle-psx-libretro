@@ -1658,7 +1658,6 @@ void GPU_Power(void)
    GPU.idle_last = 0;
    GPU.idle_line_end = 0;
    GPU.lazy = false;
-   GPU.lazy_end = 0;
    GPU.idle_write_seen = false;
    GPU.idle_streak = 0;
 
@@ -1674,7 +1673,6 @@ void GPU_ResetTS(void)
     * rebase point, so lastts is the amount every timestamp loses. */
    GPU.idle_last -= GPU.lastts;
    GPU.idle_line_end -= GPU.lastts;
-   GPU.lazy_end -= GPU.lastts;
    GPU.lastts = 0;
 }
 
@@ -4105,15 +4103,15 @@ bool GPU_EventVirtual(void)
    return GPU.idle_virtual;
 }
 
+void GPU_VirtualRun(const int32_t last)
+{
+   GPU.idle_last = last;
+}
+
 /* The end of the line an idle GPU's virtual events lead to */
 int32_t GPU_IdleLineEnd(void)
 {
    return GPU.idle_line_end;
-}
-
-int32_t GPU_LazyEnd(void)
-{
-   return GPU.lazy_end;
 }
 
 void GPU_Unlazy(void)
@@ -4121,7 +4119,7 @@ void GPU_Unlazy(void)
    if (!GPU.lazy)
       return;
    GPU.lazy = false;
-   PSX_EventLazy(PSX_EVENT_GPU, false);
+   PSX_EventLazy(PSX_EVENT_GPU, false, 0);
 }
 
 /* Whether a GPU's update between the ends of a line's part can make an

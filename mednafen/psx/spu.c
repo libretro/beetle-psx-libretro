@@ -482,8 +482,6 @@ static INLINE void SPU_Sweep_WriteVolume(SPU_Sweep *sweep, int16_t value);
 static void SPU_Sweep_Clock(SPU_Sweep *sweep);
 
 /* Forward declarations for the static reverb helpers. */
-static INLINE int16_t SPU_RD_RVB(uint16_t raw_offs, int32_t extra_offs);
-static INLINE void SPU_WR_RVB(uint16_t raw_offs, int16_t sample);
 
   void SPU_Power(void)
 {
@@ -953,30 +951,41 @@ static INLINE int16_t ReverbSat(int32_t samp)
 
 #define REVERB_NEG(samp) (((samp) == -32768) ? 0x7FFF : -(samp))
 
-static INLINE uint32_t SPU_Get_Reverb_Offset(uint32_t in_offset)
+static INLINE uint32_t SPU_Get_Reverb_Offset(uint32_t in_offset, uint32_t cur, uint32_t wa)
 {
- uint32_t offset = ReverbCur + (in_offset & 0x3FFFF);
+ uint32_t offset = cur + (in_offset & 0x3FFFF);
 
- offset += ReverbWA & (0u - ((offset >> 18) & 1));
+ offset += wa & (0u - ((offset >> 18) & 1));
  offset &= 0x3FFFF;
 
  return(offset);
 }
 
 /* These are called only from the comb-filter body (SPU_RunReverbChannel), 14
- * times per channel step, all sharing the same ReverbCur/ReverbWA/SPUControl.
- * Inlining lets the compiler hoist those invariants and fold the address
- * computation, which roughly halves the comb-step cost versus the out-of-line
- * form inherited from the C++ -> C conversion. Behaviour is unchanged. */
-static INLINE int16_t SPU_RD_RVB(uint16_t raw_offs, int32_t extra_offs)
+ * times per channel step. The step's ReverbCur and ReverbWA, and whether the
+ * SPU's interrupt and the writes are on, come from there: they stay in
+ * registers, as no write to SPU RAM can change them. */
+static INLINE int16_t SPU_RD_RVB(uint16_t raw_offs, int32_t extra_offs,
+      uint32_t cur, uint32_t wa, const bool irq)
 {
- return SPU_ReadSPURAM(SPU_Get_Reverb_Offset((raw_offs << 2) + extra_offs));
+   const uint32_t addr = SPU_Get_Reverb_Offset((raw_offs << 2) + extra_offs, cur, wa);
+
+   if(irq)
+      SPU_CheckIRQAddr(addr);
+   return SPURAM[addr];
 }
 
-static INLINE void SPU_WR_RVB(uint16_t raw_offs, int16_t sample)
+static INLINE void SPU_WR_RVB(uint16_t raw_offs, int16_t sample,
+      uint32_t cur, uint32_t wa, const bool irq, const bool wr)
 {
-   if(SPUControl & 0x80)
-      SPU_WriteSPURAM(SPU_Get_Reverb_Offset(raw_offs << 2), sample);
+   if(wr)
+   {
+      const uint32_t addr = SPU_Get_Reverb_Offset(raw_offs << 2, cur, wa);
+
+      if(irq)
+         SPU_CheckIRQAddr(addr);
+      SPURAM[addr] = sample;
+   }
 }
 
 /* The reverb resamplers are 20-tap int16xint16->int32 dot products, which map
@@ -1125,30 +1134,34 @@ static int32_t IIASM(const int16_t alpha, const int16_t insamp)
    writes the reverb work area relative to the current ReverbCur, so the caller
    must keep ReverbCur fixed across the Left and Right calls of one 22050Hz step
    and advance it once afterwards. */
-static INLINE void SPU_RunReverbChannel(unsigned lr, int32_t downsampled)
+static INLINE void SPU_RunReverbChannel(unsigned lr, int32_t downsampled,
+      const bool irq)
 {
-   const int16_t IIR_INPUT_A = ReverbSat((((SPU_RD_RVB(regs.s.reverb.s.IIR_SRC_A[lr ^ 0], 0) * regs.s.reverb.s.IIR_COEF) >> 14) + ((downsampled * regs.s.reverb.s.IN_COEF[lr]) >> 14)) >> 1);
-   const int16_t IIR_INPUT_B = ReverbSat((((SPU_RD_RVB(regs.s.reverb.s.IIR_SRC_B[lr ^ 1], 0) * regs.s.reverb.s.IIR_COEF) >> 14) + ((downsampled * regs.s.reverb.s.IN_COEF[lr]) >> 14)) >> 1);
-   const int16_t IIR_A = ReverbSat((((IIR_INPUT_A * regs.s.reverb.s.IIR_ALPHA) >> 14) + (IIASM(regs.s.reverb.s.IIR_ALPHA, SPU_RD_RVB(regs.s.reverb.s.IIR_DEST_A[lr], -1)) >> 14)) >> 1);
-   const int16_t IIR_B = ReverbSat((((IIR_INPUT_B * regs.s.reverb.s.IIR_ALPHA) >> 14) + (IIASM(regs.s.reverb.s.IIR_ALPHA, SPU_RD_RVB(regs.s.reverb.s.IIR_DEST_B[lr], -1)) >> 14)) >> 1);
+   const uint32_t cur = ReverbCur;
+   const uint32_t wa  = ReverbWA;
+   const bool     wr  = (SPUControl & 0x80) != 0;
+   const int16_t IIR_INPUT_A = ReverbSat((((SPU_RD_RVB(regs.s.reverb.s.IIR_SRC_A[lr ^ 0], 0, cur, wa, irq) * regs.s.reverb.s.IIR_COEF) >> 14) + ((downsampled * regs.s.reverb.s.IN_COEF[lr]) >> 14)) >> 1);
+   const int16_t IIR_INPUT_B = ReverbSat((((SPU_RD_RVB(regs.s.reverb.s.IIR_SRC_B[lr ^ 1], 0, cur, wa, irq) * regs.s.reverb.s.IIR_COEF) >> 14) + ((downsampled * regs.s.reverb.s.IN_COEF[lr]) >> 14)) >> 1);
+   const int16_t IIR_A = ReverbSat((((IIR_INPUT_A * regs.s.reverb.s.IIR_ALPHA) >> 14) + (IIASM(regs.s.reverb.s.IIR_ALPHA, SPU_RD_RVB(regs.s.reverb.s.IIR_DEST_A[lr], -1, cur, wa, irq)) >> 14)) >> 1);
+   const int16_t IIR_B = ReverbSat((((IIR_INPUT_B * regs.s.reverb.s.IIR_ALPHA) >> 14) + (IIASM(regs.s.reverb.s.IIR_ALPHA, SPU_RD_RVB(regs.s.reverb.s.IIR_DEST_B[lr], -1, cur, wa, irq)) >> 14)) >> 1);
 
-   SPU_WR_RVB(regs.s.reverb.s.IIR_DEST_A[lr], IIR_A);
-   SPU_WR_RVB(regs.s.reverb.s.IIR_DEST_B[lr], IIR_B);
+   SPU_WR_RVB(regs.s.reverb.s.IIR_DEST_A[lr], IIR_A, cur, wa, irq, wr);
+   SPU_WR_RVB(regs.s.reverb.s.IIR_DEST_B[lr], IIR_B, cur, wa, irq, wr);
 
    {
-      const int32_t ACC = ((SPU_RD_RVB(regs.s.reverb.s.ACC_SRC_A[lr], 0) * regs.s.reverb.s.ACC_COEF_A) >> 14) +
-         ((SPU_RD_RVB(regs.s.reverb.s.ACC_SRC_B[lr], 0) * regs.s.reverb.s.ACC_COEF_B) >> 14) +
-         ((SPU_RD_RVB(regs.s.reverb.s.ACC_SRC_C[lr], 0) * regs.s.reverb.s.ACC_COEF_C) >> 14) +
-         ((SPU_RD_RVB(regs.s.reverb.s.ACC_SRC_D[lr], 0) * regs.s.reverb.s.ACC_COEF_D) >> 14);
+      const int32_t ACC = ((SPU_RD_RVB(regs.s.reverb.s.ACC_SRC_A[lr], 0, cur, wa, irq) * regs.s.reverb.s.ACC_COEF_A) >> 14) +
+         ((SPU_RD_RVB(regs.s.reverb.s.ACC_SRC_B[lr], 0, cur, wa, irq) * regs.s.reverb.s.ACC_COEF_B) >> 14) +
+         ((SPU_RD_RVB(regs.s.reverb.s.ACC_SRC_C[lr], 0, cur, wa, irq) * regs.s.reverb.s.ACC_COEF_C) >> 14) +
+         ((SPU_RD_RVB(regs.s.reverb.s.ACC_SRC_D[lr], 0, cur, wa, irq) * regs.s.reverb.s.ACC_COEF_D) >> 14);
 
-      const int16_t FB_A = SPU_RD_RVB(regs.s.reverb.s.MIX_DEST_A[lr] - regs.s.reverb.s.FB_SRC_A, 0);
-      const int16_t FB_B = SPU_RD_RVB(regs.s.reverb.s.MIX_DEST_B[lr] - regs.s.reverb.s.FB_SRC_B, 0);
+      const int16_t FB_A = SPU_RD_RVB(regs.s.reverb.s.MIX_DEST_A[lr] - regs.s.reverb.s.FB_SRC_A, 0, cur, wa, irq);
+      const int16_t FB_B = SPU_RD_RVB(regs.s.reverb.s.MIX_DEST_B[lr] - regs.s.reverb.s.FB_SRC_B, 0, cur, wa, irq);
       const int16_t MDA = ReverbSat((ACC + ((FB_A * REVERB_NEG(regs.s.reverb.s.FB_ALPHA)) >> 14)) >> 1);
       const int16_t MDB = ReverbSat(FB_A + ((((MDA * regs.s.reverb.s.FB_ALPHA) >> 14) + ((FB_B * REVERB_NEG(regs.s.reverb.s.FB_X)) >> 14)) >> 1));
       const int16_t IVB = ReverbSat(FB_B + ((MDB * regs.s.reverb.s.FB_X) >> 15));
 
-      SPU_WR_RVB(regs.s.reverb.s.MIX_DEST_A[lr], MDA);
-      SPU_WR_RVB(regs.s.reverb.s.MIX_DEST_B[lr], MDB);
+      SPU_WR_RVB(regs.s.reverb.s.MIX_DEST_A[lr], MDA, cur, wa, irq, wr);
+      SPU_WR_RVB(regs.s.reverb.s.MIX_DEST_B[lr], MDB, cur, wa, irq, wr);
 #if 0
       {
          static uint32_t sqcounter;
@@ -1190,13 +1203,19 @@ static void SPU_RunReverb(const int32_t* in, int32_t* out)
    {
       int32_t downsampled = RDSB_Zero[0] == 64 ? 0
          : Reverb4422(&RDSB[0][(RvbResPos - 38) & 0x3F]);
-      SPU_RunReverbChannel(0, downsampled);
+      if(SPUControl & 0x40)
+         SPU_RunReverbChannel(0, downsampled, true);
+      else
+         SPU_RunReverbChannel(0, downsampled, false);
    }
    else
    {
       int32_t downsampled = RDSB_Zero[1] == 64 ? 0
          : Reverb4422(&RDSB[1][(RvbResPos - 38) & 0x3F]);
-      SPU_RunReverbChannel(1, downsampled);
+      if(SPUControl & 0x40)
+         SPU_RunReverbChannel(1, downsampled, true);
+      else
+         SPU_RunReverbChannel(1, downsampled, false);
 
       ReverbCur = (ReverbCur + 1) & 0x3FFFF;
       if(!ReverbCur)
@@ -1257,7 +1276,12 @@ static INLINE void SPU_RunNoise(void)
    }
 }
 
-  int32_t SPU_UpdateFromCDC(int32_t clocks)
+bool SPU_IRQEnabled(void)
+{
+   return (SPUControl & 0x40) != 0;
+}
+
+int32_t SPU_UpdateFromCDC(int32_t clocks)
 {
    int32_t sample_clocks = 0;
 
@@ -1879,6 +1903,8 @@ void SPU_Init(void)
                        IRQAsserted = false;
                        IRQ_Assert(IRQ_SPU, IRQAsserted);
                     }
+                    else  /* any sample can make it */
+                       PSX_EventLazy(PSX_EVENT_CDC, false, 0);
                     SPU_CheckIRQAddr(RWAddr);
                     break;
 

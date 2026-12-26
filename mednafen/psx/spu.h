@@ -100,6 +100,8 @@ void     SPU_WriteDMA(uint32_t V);
 uint32_t SPU_ReadDMA(void);
 
 int32_t  SPU_UpdateFromCDC(int32_t clocks);
+/* The next samples can make an interrupt */
+bool     SPU_IRQEnabled(void);
 
 int      SPU_StateAction(StateMem *sm, int load, int data_only);
 

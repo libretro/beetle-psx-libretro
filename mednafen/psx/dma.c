@@ -234,6 +234,17 @@ int32_t DMA_StallWake(const int32_t event_time)
    return event_time;
 }
 
+bool DMA_VirtualRow(const int32_t event_time)
+{
+   return idle_virtual && !dma_gpu_stall && !psx_overclock_factor
+      && DMACycleCounter == event_time - lastts;
+}
+
+void DMA_VirtualRun(const int32_t last)
+{
+   DMA_AdvanceCounters(last);
+}
+
 static void DMA_WakeVirtualGame(void)
 {
    if(!idle_virtual && !dma_gpu_stall)

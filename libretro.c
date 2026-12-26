@@ -1601,12 +1601,17 @@ static struct event_list_entry events[PSX_EVENT__COUNT];
  * real again itself (the GPU at the end of the line, DMA when the GPU
  * does), or a write wakes every virtual device at once. */
 static uint32_t virtual_events;
+#define VIRTUAL_PAIR ((1U << PSX_EVENT_GPU) | (1U << PSX_EVENT_DMA))
 /* Events the processor goes past, run as ever where it next stops or
  * reaches a device (PSX_EventLazy) */
 static uint32_t lazy_events;
+/* and how far */
+static int32_t lazy_end[PSX_EVENT__COUNT];
 /* The event handler is running: the processor's next stop is made once,
  * as it ends, not at each event it moves */
 static unsigned events_running;
+/* FirstRealEventTS() as of the last change to the list */
+static int32_t first_real_ts;
 
 /* Where the processor stops next: the first event that is not virtual,
  * or the end of the line an idle GPU's virtual events lead to, which is
@@ -1628,9 +1633,22 @@ static INLINE int32_t FirstRealEventTS(void)
    }
    if((virtual_events & (1U << PSX_EVENT_GPU)) && GPU_IdleLineEnd() < ts)
       ts = GPU_IdleLineEnd();
-   if((lazy_events & (1U << PSX_EVENT_GPU)) && GPU_LazyEnd() < ts)
-      ts = GPU_LazyEnd();
+   if(lazy_events)
+   {
+      if((lazy_events & (1U << PSX_EVENT_GPU)) && lazy_end[PSX_EVENT_GPU] < ts)
+         ts = lazy_end[PSX_EVENT_GPU];
+      if((lazy_events & (1U << PSX_EVENT_CDC)) && lazy_end[PSX_EVENT_CDC] < ts)
+         ts = lazy_end[PSX_EVENT_CDC];
+      if((lazy_events & (1U << PSX_EVENT_TIMER)) && lazy_end[PSX_EVENT_TIMER] < ts)
+         ts = lazy_end[PSX_EVENT_TIMER];
+   }
    return ts;
+}
+
+static INLINE void SetProcessorStop(void)
+{
+   first_real_ts = FirstRealEventTS();
+   CPU_SetEventNT(first_real_ts & RunningNT);
 }
 
 bool PSX_AnyEventVirtual(void)
@@ -1638,15 +1656,24 @@ bool PSX_AnyEventVirtual(void)
    return virtual_events != 0;
 }
 
-void PSX_EventLazy(const int type, bool lazy)
+void PSX_EventLazy(const int type, bool lazy, int32_t end)
 {
+   const uint32_t bit = 1U << type;
+
    if(lazy)
-      lazy_events |= 1U << type;
+   {
+      if((lazy_events & bit) && lazy_end[type] == end)
+         return;
+      lazy_events |= bit;
+      lazy_end[type] = end;
+   }
+   else if(lazy_events & bit)
+      lazy_events &= ~bit;
    else
-      lazy_events &= ~(1U << type);
+      return;
 
    if (!events_running)
-      CPU_SetEventNT(FirstRealEventTS() & RunningNT);
+      SetProcessorStop();
 }
 
 void PSX_EventVirtual(const int type, bool virt)
@@ -1657,7 +1684,7 @@ void PSX_EventVirtual(const int type, bool virt)
       virtual_events &= ~(1U << type);
 
    if (!events_running)
-      CPU_SetEventNT(FirstRealEventTS() & RunningNT);
+      SetProcessorStop();
 }
 
 static INLINE int32_t VirtualAdvance(const struct event_list_entry *e)
@@ -1738,9 +1765,11 @@ static void RebaseTS(const int32_t timestamp)
 
       assert(events[i].event_time > timestamp);
       events[i].event_time -= timestamp;
+      lazy_end[i] -= timestamp;
    }
 
-   CPU_SetEventNT(FirstRealEventTS());
+   first_real_ts = FirstRealEventTS();
+   CPU_SetEventNT(first_real_ts);
 }
 
 void PSX_SetEventNT(const int type, const int32_t next_timestamp)
@@ -1758,7 +1787,7 @@ void PSX_SetEventNT(const int type, const int32_t next_timestamp)
    {
       e->event_time = next_timestamp;
       if (!events_running)
-         CPU_SetEventNT(FirstRealEventTS() & RunningNT);
+         SetProcessorStop();
       return;
    }
 
@@ -1806,7 +1835,7 @@ void PSX_SetEventNT(const int type, const int32_t next_timestamp)
    }
 
    if (!events_running)
-      CPU_SetEventNT(FirstRealEventTS() & RunningNT);
+      SetProcessorStop();
 }
 
 // Called from debug.cpp too.
@@ -1823,7 +1852,45 @@ void ForceEventUpdates(const int32_t timestamp)
 
    PSX_SetEventNT(PSX_EVENT_SIO, SIO_Update(timestamp));
 
-   CPU_SetEventNT(FirstRealEventTS());
+   first_real_ts = FirstRealEventTS();
+   CPU_SetEventNT(first_real_ts);
+}
+
+/* The idle GPU's and DMA's events, first and second in the list, up to
+ * limit: rows of them EventCycles apart that do nothing but move on, run at
+ * once. The list ends up as one PSX_SetEventNT() each would leave it. */
+static void VirtualRows(struct event_list_entry *e, int32_t limit)
+{
+   struct event_list_entry *f = e->next;
+   struct event_list_entry *gpu = e->which == PSX_EVENT_GPU ? e : f;
+   struct event_list_entry *dma = e->which == PSX_EVENT_GPU ? f : e;
+   int32_t steps_gpu, steps_dma, steps_f;
+
+   /* Short of the GPU's last one in the line, which wakes both */
+   if(limit > GPU_IdleLineEnd() - EventCycles - 1)
+      limit = GPU_IdleLineEnd() - EventCycles - 1;
+   if(limit > f->next->event_time - 1)
+      limit = f->next->event_time - 1;
+   if(limit < f->event_time || !DMA_VirtualRow(dma->event_time))
+      return;
+
+   steps_gpu = (limit - gpu->event_time) / EventCycles + 1;
+   steps_dma = (limit - dma->event_time) / EventCycles + 1;
+   GPU_VirtualRun(gpu->event_time + (steps_gpu - 1) * EventCycles);
+   DMA_VirtualRun(dma->event_time + (steps_dma - 1) * EventCycles);
+
+   /* Where both are due at one time they take turns at being first */
+   steps_f = f == gpu ? steps_gpu : steps_dma;
+   if(steps_f & 1)
+   {
+      struct event_list_entry *swap = e;
+      e = f;
+      f = swap;
+   }
+   PSX_SetEventNT(f->which, f->event_time
+         + (f == gpu ? steps_gpu : steps_dma) * EventCycles);
+   PSX_SetEventNT(e->which, e->event_time
+         + (e == gpu ? steps_gpu : steps_dma) * EventCycles);
 }
 
 bool MDFN_FASTCALL PSX_EventHandler(const int32_t timestamp)
@@ -1831,6 +1898,16 @@ bool MDFN_FASTCALL PSX_EventHandler(const int32_t timestamp)
    struct event_list_entry *e = events[PSX_EVENT__SYNFIRST].next;
 
    events_running++;
+
+   /* (one or two of each are as soon run one by one) */
+   if(timestamp - e->event_time >= 2 * EventCycles
+         && (virtual_events & VIRTUAL_PAIR) == VIRTUAL_PAIR
+         && ((1U << e->which) | (1U << e->next->which)) == VIRTUAL_PAIR
+         && !patch_manager_game())
+   {
+      VirtualRows(e, timestamp);
+      e = events[PSX_EVENT__SYNFIRST].next;
+   }
 
    while(timestamp >= e->event_time)   // If Running = 0, PSX_EventHandler() may be called even if there isn't an event per-se, so while() instead of do { ... } while
    {
@@ -1892,7 +1969,7 @@ bool MDFN_FASTCALL PSX_EventHandler(const int32_t timestamp)
    }
 
    if (!--events_running)
-      CPU_SetEventNT(FirstRealEventTS() & RunningNT);
+      SetProcessorStop();
    return(Running);
 }
 
@@ -2450,11 +2527,13 @@ uint8_t MDFN_FASTCALL PSX_MemRead8(int32_t *timestamp, uint32_t A)
          PSX_EventHandler(*timestamp);
       return MASMEM_ReadU8(PatchMem, PATCH_MEM_OFFSET(A));
    }
-   if(*timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
+   /* (the interrupts, which games wait on, are no reason to run the events
+    * the processor goes past: none of those makes one) */
+   if(*timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time
+         && ((A & ~7U) != 0x1F801070 || *timestamp >= first_real_ts))
       PSX_EventHandler(*timestamp);
    if(A >= 0x1F801000 && A <= 0x1F802FFF)
    {
-      /* First the two that games wait on */
       if(A >= 0x1F801070 && A <= 0x1F801077){ (*timestamp)++;   return IRQ_Read(A); }
       if(A >= 0x1F801810 && A <= 0x1F801817){ (*timestamp)++;   return GPU_Read(*timestamp, A); }
       if(A >= 0x1F801C00 && A <= 0x1F801FFF)
@@ -2512,11 +2591,13 @@ uint16_t MDFN_FASTCALL PSX_MemRead16(int32_t *timestamp, uint32_t A)
          PSX_EventHandler(*timestamp);
       return MASMEM_ReadU16(PatchMem, PATCH_MEM_OFFSET(A));
    }
-   if(*timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
+   /* (the interrupts, which games wait on, are no reason to run the events
+    * the processor goes past: none of those makes one) */
+   if(*timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time
+         && ((A & ~7U) != 0x1F801070 || *timestamp >= first_real_ts))
       PSX_EventHandler(*timestamp);
    if(A >= 0x1F801000 && A <= 0x1F802FFF)
    {
-      /* First the two that games wait on */
       if(A >= 0x1F801070 && A <= 0x1F801077){ (*timestamp)++;   return IRQ_Read(A); }
       if(A >= 0x1F801810 && A <= 0x1F801817){ (*timestamp)++;   return GPU_Read(*timestamp, A); }
       if(A >= 0x1F801C00 && A <= 0x1F801FFF)
@@ -2583,11 +2664,13 @@ uint32_t MDFN_FASTCALL PSX_MemRead24(int32_t *timestamp, uint32_t A)
          PSX_EventHandler(*timestamp);
       return MASMEM_ReadU24(PatchMem, PATCH_MEM_OFFSET(A));
    }
-   if(*timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
+   /* (the interrupts, which games wait on, are no reason to run the events
+    * the processor goes past: none of those makes one) */
+   if(*timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time
+         && ((A & ~7U) != 0x1F801070 || *timestamp >= first_real_ts))
       PSX_EventHandler(*timestamp);
    if(A >= 0x1F801000 && A <= 0x1F802FFF)
    {
-      /* First the two that games wait on */
       if(A >= 0x1F801070 && A <= 0x1F801077){ (*timestamp)++;   return IRQ_Read(A); }
       if(A >= 0x1F801810 && A <= 0x1F801817){ (*timestamp)++;   return GPU_Read(*timestamp, A); }
       if(A >= 0x1F801C00 && A <= 0x1F801FFF)
@@ -2648,11 +2731,13 @@ uint32_t MDFN_FASTCALL PSX_MemRead32(int32_t *timestamp, uint32_t A)
          PSX_EventHandler(*timestamp);
       return MASMEM_ReadU32(PatchMem, PATCH_MEM_OFFSET(A));
    }
-   if(*timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
+   /* (the interrupts, which games wait on, are no reason to run the events
+    * the processor goes past: none of those makes one) */
+   if(*timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time
+         && ((A & ~7U) != 0x1F801070 || *timestamp >= first_real_ts))
       PSX_EventHandler(*timestamp);
    if(A >= 0x1F801000 && A <= 0x1F802FFF)
    {
-      /* First the two that games wait on */
       if(A >= 0x1F801070 && A <= 0x1F801077){ (*timestamp)++;   return IRQ_Read(A); }
       if(A >= 0x1F801810 && A <= 0x1F801817){ (*timestamp)++;   return GPU_Read(*timestamp, A); }
       if(A >= 0x1F801C00 && A <= 0x1F801FFF)
@@ -8236,7 +8321,8 @@ void retro_run(void)
    RunningNT = -1;
    /* the link cable's frame-start advance, before anything runs */
    sio_link_frame_begin();
-   CPU_SetEventNT(FirstRealEventTS());
+   first_real_ts = FirstRealEventTS();
+   CPU_SetEventNT(first_real_ts);
    timestamp = CPU_Run(PSX_CPU, timestamp);
 
    assert(timestamp);

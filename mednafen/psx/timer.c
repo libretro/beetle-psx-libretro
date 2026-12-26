@@ -119,9 +119,10 @@ static int32_t lastts;
 
 extern int32_t EventCycles;
 
-static uint32_t CalcNextEvent(void)
+/* How long until a timer the CPU's clock counts makes an interrupt */
+static int32_t NextInterrupt(void)
 {
-   int32_t next_event = 8*EventCycles; /**/
+   int32_t next_event = 0x100000;
 
    unsigned i;
    for(i = 0; i < 3; i++)
@@ -161,9 +162,25 @@ static uint32_t CalcNextEvent(void)
       }
    }
 
-   overclock_device_to_cpu(&next_event);
-
    return(next_event);
+}
+
+/* The event's next time, from timestamp on: an interrupt, or a while from
+ * now for the counters alone, which are brought up to date where they are
+ * read and which the processor need not stop for. */
+static int32_t Rearm(const int32_t timestamp)
+{
+   int32_t irq  = NextInterrupt();
+   int32_t next = 8 * EventCycles;
+   const bool lazy = irq > next && !GPU_StockTime();
+
+   if(next > irq)
+      next = irq;
+   overclock_device_to_cpu(&irq);
+   overclock_device_to_cpu(&next);
+   PSX_EventLazy(PSX_EVENT_TIMER, lazy, timestamp + irq);
+
+   return timestamp + next;
 }
 
 static bool MDFN_FASTCALL TimerMatch(unsigned i)
@@ -334,7 +351,7 @@ void TIMER_ClockHRetrace(void)
       ClockTimer(1, 1);
 }
 
-int32_t MDFN_FASTCALL TIMER_Update(const int32_t timestamp)
+static void RunTimers(const int32_t timestamp)
 {
    int32_t cpu_clocks = timestamp - lastts;
    int32_t i;
@@ -350,8 +367,12 @@ int32_t MDFN_FASTCALL TIMER_Update(const int32_t timestamp)
    }
 
    lastts = timestamp;
+}
 
-   return(timestamp + CalcNextEvent());
+int32_t MDFN_FASTCALL TIMER_Update(const int32_t timestamp)
+{
+   RunTimers(timestamp);
+   return Rearm(timestamp);
 }
 
 static void MDFN_FASTCALL CalcCountingStart(unsigned which)
@@ -384,7 +405,7 @@ void MDFN_FASTCALL TIMER_Write(const int32_t timestamp, uint32_t A, uint16_t V)
 {
    int which = (A >> 4) & 0x3;
 
-   TIMER_Update(timestamp);
+   RunTimers(timestamp);
 
    V <<= (A & 3) * 8;
 
@@ -416,7 +437,7 @@ void MDFN_FASTCALL TIMER_Write(const int32_t timestamp, uint32_t A, uint16_t V)
    if(Timers[which].Counter == Timers[which].Target)
       TimerMatch(which);
 
-   PSX_SetEventNT(PSX_EVENT_TIMER, timestamp + CalcNextEvent());
+   PSX_SetEventNT(PSX_EVENT_TIMER, Rearm(timestamp));
 }
 
 uint16_t MDFN_FASTCALL TIMER_Read(const int32_t timestamp, uint32_t A)
@@ -430,7 +451,7 @@ uint16_t MDFN_FASTCALL TIMER_Read(const int32_t timestamp, uint32_t A)
       return(ret >> ((A & 3) * 8));
    }
 
-   TIMER_Update(timestamp);
+   RunTimers(timestamp);
 
    switch(A & 0xC)
    {

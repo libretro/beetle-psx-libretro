@@ -413,6 +413,9 @@ options only while a disc that has patches is loaded.
   programs give the same sum in lightrec's interpreter and its compiled
   code as in Beetle's interpreter. After a change to `deps/lightrec`, give
   it a few hundred seeds no one has used. Needs a built core.
+- `sh tools/lightrec/events.sh` - interrupts come at their own time though
+  the processor does not stop for the events before them; the sums are
+  pinned. Needs a built core.
 - `sh tools/lightrec/giveup.sh` - lightrec gives up in the middle of a
   frame, and the interpreter ends it. Needs a built core.
 - `sh tools/pgxp_color/run.sh` - PGXP colour transport, GTE projection

@@ -53,6 +53,7 @@
 #include "cdc.h"
 #include "vcd.h"
 #include "spu.h"
+#include "gpu.h"
 
 #include "../mednafen-types.h"
 #include "../../osd_message.h"
@@ -334,10 +335,10 @@ void PS_CDC_SetDisc(PS_CDC *cdc, bool tray_open, CDIF *cdif, const char *disc_id
    }
 }
 
-int32_t PS_CDC_CalcNextEvent(PS_CDC *cdc)
+/* The next event of the drive's own, which the program may see: the
+ * sound's clock is not one */
+static INLINE int32_t PS_CDC_NextDriveEvent(const PS_CDC *cdc, int32_t next_event)
 {
-   int32_t next_event = cdc->SPUCounter;
-
    if(cdc->PSRCounter > 0 && next_event > cdc->PSRCounter)
       next_event = cdc->PSRCounter;
 
@@ -353,11 +354,32 @@ int32_t PS_CDC_CalcNextEvent(PS_CDC *cdc)
    if(cdc->DiscStartupDelay > 0 && next_event > cdc->DiscStartupDelay)
       next_event = cdc->DiscStartupDelay;
 
-   /*fprintf(stderr, "%d %d %d %d --- %d\n", PSRCounter, PendingCommandCounter, CDCReadyReceiveCounter, DiscStartupDelay, next_event); */
+   return next_event;
+}
+
+int32_t PS_CDC_CalcNextEvent(PS_CDC *cdc)
+{
+   int32_t next_event = PS_CDC_NextDriveEvent(cdc, cdc->SPUCounter);
 
    overclock_device_to_cpu(&next_event);
 
    return(next_event);
+}
+
+/* The event's next time, from an update at timestamp. While it is there for
+ * the sound alone, the processor need not stop for it: a sample is seen
+ * through the SPU's registers or its DMA, which run the events due first,
+ * and only the SPU's interrupt, when on, shows without them. */
+static int32_t PS_CDC_Rearm(PS_CDC *cdc, const int32_t timestamp)
+{
+   int32_t drive = PS_CDC_NextDriveEvent(cdc, 0x100000);
+   const bool lazy = drive > cdc->SPUCounter && !cdc->AsyncIRQPending
+      && !SPU_IRQEnabled() && !GPU_StockTime();
+
+   overclock_device_to_cpu(&drive);
+   PSX_EventLazy(PSX_EVENT_CDC, lazy, timestamp + drive);
+
+   return timestamp + PS_CDC_CalcNextEvent(cdc);
 }
 
 void PS_CDC_SoftReset(PS_CDC *cdc)
@@ -1812,7 +1834,7 @@ int32_t PS_CDC_Update(PS_CDC *cdc, const int32_t timestamp)
 
    cdc->lastts = timestamp;
 
-   return(timestamp + PS_CDC_CalcNextEvent(cdc));
+   return PS_CDC_Rearm(cdc, timestamp);
 }
 
 void PS_CDC_Write(PS_CDC *cdc, const int32_t timestamp, uint32_t A, uint8_t V)
@@ -1933,7 +1955,7 @@ void PS_CDC_Write(PS_CDC *cdc, const int32_t timestamp, uint32_t A, uint8_t V)
                memcpy(cdc->DecodeVolume, cdc->Pending_DecodeVolume, sizeof(cdc->DecodeVolume));
             break;
       }
-      PSX_SetEventNT(PSX_EVENT_CDC, timestamp + PS_CDC_CalcNextEvent(cdc));
+      PSX_SetEventNT(PSX_EVENT_CDC, PS_CDC_Rearm(cdc, timestamp));
    }
 }
 

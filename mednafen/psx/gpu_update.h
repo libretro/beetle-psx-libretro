@@ -758,13 +758,8 @@ TheEnd:
             && !(GPU_UPDATE_STOCK && gpu_stock.on)
             && !gpu_fifo_irq_word())
       {
-         const int32_t end = sys_timestamp + next_dt;
-         if (!GPU.lazy || GPU.lazy_end != end)
-         {
-            GPU.lazy     = true;
-            GPU.lazy_end = end;
-            PSX_EventLazy(PSX_EVENT_GPU, true);
-         }
+         GPU.lazy = true;
+         PSX_EventLazy(PSX_EVENT_GPU, true, sys_timestamp + next_dt);
       }
       else
          GPU_Unlazy();
