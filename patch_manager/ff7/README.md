@@ -1137,11 +1137,13 @@ before's; the in-betweens are for the presents before that flip (flip - N
 in-betweens are for flip + k and the tick's own picture is the game's, a
 tick later, as it was.
 
-While building, the ModelDraw hook and the LoadImage hook are rewritten:
-the entry words in patch memory are `j ModelDraw` and `j LoadImage` normally
-(the game's own draw takes the call through), and while a build runs they
-are `j ff_model` and `jr $ra; move $v0,$zero` (fb_hooks) so models are drawn
-with interpolated bones and uploads are skipped.
+While building, the ModelDraw hook and the LoadImage hook do something
+else: a word for each at ff_hooks (0x8080F100, set by fb_hooks) is 0
+normally, and ff_on_model and ff_on_load go on to the game's ModelDraw and
+LoadImage; while a build runs they go to ff_model and return 0, so models
+are drawn with interpolated bones and uploads are skipped. The entries' own
+words are never written: the recompiler drops all the code of patch memory
+when one is, and was compiling all of it again twice a tick.
 
 Pictures are 368 x 240 (FB_PIC_W 368) at x 0, y 0 or 232, in the slot of
 the present each is for, its low three bits (2.5).

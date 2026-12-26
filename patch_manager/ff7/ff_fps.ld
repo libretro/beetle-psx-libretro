@@ -12,6 +12,8 @@ SECTIONS
     * work runs on; past them the test bench's pictures (0x80840000) */
    /* the registers the game's logic left, while the builder runs */
    fb_regs = 0x8080F000;
+   /* two words, 0 but while the builder draws (ff_fps.S) */
+   ff_hooks = 0x8080F100;
    /* the vertical blank's callback (ff_blank.c) */
    ff_blank_regs = 0x8080F200;
    ff_blank_req = 0x8080F210;

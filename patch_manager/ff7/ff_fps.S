@@ -23,18 +23,20 @@ ff_entry_logic:
 	j	ff_logic
 	nop
 /* in place of ModelsDraw's jal ModelDraw ($a0 the model): the game's
- * own, entered with every register as the game's call leaves it; while
- * ff_build.c draws, ff_model (fb_hooks writes these words) */
+ * own, entered with every register but $at as the game's call leaves it;
+ * while ff_build.c draws, ff_model (ff_hooks, which fb_hooks sets; never
+ * the code itself: a recompiler drops all of a patch's code when a word
+ * of it is written) */
 	.globl ff_entry_model
 ff_entry_model:
-	j	FA_F_MODELDRAW
+	j	ff_on_model
 	nop
 /* in place of the scene's jal LoadImage: likewise the game's own; while
  * ff_build.c draws, nothing (VRAM is not put back by the section; the
  * tick's own drawing uploads them) */
 	.globl ff_entry_load
 ff_entry_load:
-	j	FA_LOADIMAGE
+	j	ff_on_load
 	nop
 
 /* the Real type (ff_real.c): the wait that ends a tick, the gates that
@@ -98,6 +100,27 @@ ff_entry_list:
 	nop
 
 	.text
+ff_on_model:
+	lui	$at, %hi(ff_hooks)
+	lw	$at, %lo(ff_hooks)($at)
+	nop
+	bnez	$at, 1f
+	nop
+	j	FA_F_MODELDRAW
+	nop
+1:	j	ff_model
+	nop
+ff_on_load:
+	lui	$at, %hi(ff_hooks + 4)
+	lw	$at, %lo(ff_hooks + 4)($at)
+	nop
+	bnez	$at, 1f
+	nop
+	j	FA_LOADIMAGE
+	nop
+1:	jr	$ra
+	move	$v0, $zero
+
 /* free work on a stack of its own: the RAM is as without it */
 	.macro	BLANK_WORK routine
 	lui	$t0, %hi(ff_blank_regs)

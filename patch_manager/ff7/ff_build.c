@@ -542,15 +542,11 @@ static void fb_estate_put(void)
 /* The hooks at ModelsDraw's and the scene's calls (ff_fps.S): the game's
  * own routines but while this draws, so that the game enters them with
  * its registers as it left them */
-extern u32 ff_entry_model[2], ff_entry_load[2];
-void ff_model(void);
-#define FB_J(a) (0x08000000u | (((u32)(a) & 0x0FFFFFFFu) >> 2))
+extern volatile u32 ff_hooks[2]; /* the models', the scene's loads */
 static void fb_hooks(int on)
 {
-   int loads = on && !fb.own;
-   ff_entry_model[0] = on ? FB_J(ff_model) : FB_J(FA_F_MODELDRAW);
-   ff_entry_load[0]  = loads ? 0x03E00008u : FB_J(FA_LOADIMAGE); /* jr $ra */
-   ff_entry_load[1]  = loads ? 0x00001021u : 0u;             /* move $v0, $zero */
+   ff_hooks[0] = on;
+   ff_hooks[1] = on && !fb.own;
 }
 
 static const s32 fb_none[3] = {0, 0, 0};

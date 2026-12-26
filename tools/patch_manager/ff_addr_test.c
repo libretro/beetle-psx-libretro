@@ -10,6 +10,10 @@
  * a word of RAM written as a literal is reported unless it is an
  * argument of one of them, or in the #define of one.
  *
+ * And no C file names an entry (ff_entry_...): those are for the core's
+ * tables, and one that is written while the game runs has a recompiler
+ * drop all the code there is in patch memory, every time.
+ *
  * usage: ff_addr_test file...
  *        ff_addr_test -m NAME[,NAME...] file...
  *        (exit 1 on a literal, 2 on a read error) */
@@ -190,6 +194,11 @@ static int scan(const char *path)
       return 2;
    }
    strip_comments(s);
+   for (p = s; !asm && (p = strstr(p, "ff_entry_")) != NULL; p++)
+   {
+      report(path, s, p, "an entry's words named by the code itself");
+      bad = 1;
+   }
    for (p = s; *p; p++)
    {
       unsigned long v;
