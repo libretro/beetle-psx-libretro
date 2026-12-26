@@ -10901,7 +10901,7 @@ void rhi_gl_push_line(
          {
             gl_command_vertex quad[4], triangles[6];
             uint32_t colors[2] = {c0, c1}, planes[6], coverage[2];
-            unsigned i, anchor = x[0] > x[1] ? 1 : 0;
+            unsigned i, anchor = rhi_line_anchor(x, y);
             int32_t dx = x[1 - anchor] - x[anchor];
             int32_t dy = y[1 - anchor] - y[anchor];
             bool horizontal = abs(dx) > abs(dy);

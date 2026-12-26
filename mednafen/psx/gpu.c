@@ -1510,8 +1510,34 @@ static void SoftResetRaster(PS_GPU *g)
    g->TexDisableAllowChange = false;
 }
 
+/* What a CPU to VRAM transfer still in flight has written so far, to the
+ * renderer: it is sent there when it completes otherwise */
+static void gpu_upload_so_far(void)
+{
+   const uint32_t rows = (GPU.FBRW_CurY - GPU.FBRW_Y) & 511;
+   const bool     mt   = GPU.MaskEvalAND != 0;
+   const bool     ms   = GPU.MaskSetOR != 0;
+   if (rows)
+      rhi_intf_load_image(GPU.FBRW_X, GPU.FBRW_Y, GPU.FBRW_W, rows,
+            GPU.vram, 0, mt, ms);
+   if (GPU.FBRW_CurX != GPU.FBRW_X)
+      rhi_intf_load_image(GPU.FBRW_X, GPU.FBRW_CurY,
+            (GPU.FBRW_CurX - GPU.FBRW_X) & 1023, 1, GPU.vram, 0, mt, ms);
+}
+
+/* A reset that ends a transfer leaves in VRAM what has come of it */
+static void gpu_upload_cut_short(void)
+{
+   if (     GPU.InCmd != INCMD_FBWRITE || gpu_ov_on
+         || rhi_intf_is_type() == RHI_SOFTWARE)
+      return;
+   gpu_thread_drain();
+   gpu_upload_so_far();
+}
+
 static void GPU_SoftReset(void) /* Control command 0x00 */
 {
+   gpu_upload_cut_short();
    GPU.IRQPending = false;
    IRQ_Assert(IRQ_GPU, GPU.IRQPending);
 
@@ -2260,6 +2286,7 @@ static INLINE void gpu_write(const int32_t timestamp, uint32_t A, uint32_t V,
             break;
 
          case 0x01:  /* Reset command buffer */
+            gpu_upload_cut_short();
             if(GPU.DrawTimeAvail < 0)
                GPU.DrawTimeAvail = 0;
             FastFIFO_Flush(&GPU_BlitterFIFO);
@@ -4406,17 +4433,7 @@ void GPU_RestoreStateP1(bool load, bool sizing)
        * part to the GPU first. The completing upload sends the whole rect
        * again, which writes the same values. */
       if (GPU.InCmd == INCMD_FBWRITE)
-      {
-         const uint32_t rows = (GPU.FBRW_CurY - GPU.FBRW_Y) & 511;
-         const bool     mt   = GPU.MaskEvalAND != 0;
-         const bool     ms   = GPU.MaskSetOR != 0;
-         if (rows)
-            rhi_intf_load_image(GPU.FBRW_X, GPU.FBRW_Y, GPU.FBRW_W, rows,
-                  GPU.vram, 0, mt, ms);
-         if (GPU.FBRW_CurX != GPU.FBRW_X)
-            rhi_intf_load_image(GPU.FBRW_X, GPU.FBRW_CurY,
-                  (GPU.FBRW_CurX - GPU.FBRW_X) & 1023, 1, GPU.vram, 0, mt, ms);
-      }
+         gpu_upload_so_far();
       rhi_intf_read_vram(0, 0, 1024, 512, GPU.vram);
    }
 

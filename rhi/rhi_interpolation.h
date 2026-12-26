@@ -42,13 +42,20 @@ static INLINE void rhi_triangle_interpolant(uint32_t *packed,
    rhi_pack_interpolant(packed, origin, dx, dy);
 }
 
-/* DrawLine swaps descending-X endpoints before walking both endpoints.
+/* The end that the console steps a line from: the left one, and of one that
+ * is straight up or down the second */
+static INLINE unsigned rhi_line_anchor(const int32_t *x, const int32_t *y)
+{
+   return x[0] > x[1] || (x[0] == x[1] && y[0] != y[1]);
+}
+
+/* DrawLine puts the end it starts from first before walking both endpoints.
  * Pack the same anchor and signed delta for GL/Vulkan pixel selection.
  * GP0 rejects spans of 1024 X or 512 Y pixels before reaching the RHI. */
 static INLINE void rhi_pack_line_coverage(uint32_t *packed,
       const int32_t *x, const int32_t *y)
 {
-   unsigned anchor = x[0] > x[1] ? 1 : 0;
+   unsigned anchor = rhi_line_anchor(x, y);
    packed[0] = (uint16_t)x[anchor] |
          ((uint32_t)(uint16_t)y[anchor] << 16);
    packed[1] = (uint16_t)(x[1 - anchor] - x[anchor]) |
@@ -56,7 +63,7 @@ static INLINE void rhi_pack_line_coverage(uint32_t *packed,
 }
 
 /* DrawLine advances once per dominant-axis pixel, including the endpoint.
- * It swaps endpoints on descending X, including equal-major ties. */
+ * It starts from the left one, and of a vertical line from the second. */
 static INLINE bool rhi_line_color_planes(uint32_t *planes,
       const int32_t *x, const int32_t *y, const uint32_t *colors)
 {
@@ -64,7 +71,7 @@ static INLINE bool rhi_line_color_planes(uint32_t *planes,
    int32_t ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
    bool horizontal = ax > ay;
    int32_t steps = horizontal ? ax : ay;
-   unsigned c, anchor = x[0] > x[1] ? 1 : 0;
+   unsigned c, anchor = rhi_line_anchor(x, y);
    if (!steps)
       return false;
    for (c = 0; c < 3; c++)

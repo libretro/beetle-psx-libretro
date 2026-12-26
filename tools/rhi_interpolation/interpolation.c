@@ -58,7 +58,7 @@ static void check_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1)
    int32_t x[2] = {x0, x1}, y[2] = {y0, y1};
    uint32_t colors[2] = {0x7fff00u, 0x4000ffu};
    uint32_t planes[6], coverage[2];
-   unsigned anchor = x0 > x1 ? 1 : 0;
+   unsigned anchor = x0 > x1 || (x0 == x1 && y0 != y1) ? 1 : 0;
    int32_t dx = x[1 - anchor] - x[anchor];
    int32_t dy = y[1 - anchor] - y[anchor];
    int32_t ax = dx < 0 ? -dx : dx;

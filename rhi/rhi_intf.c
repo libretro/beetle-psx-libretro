@@ -1462,21 +1462,10 @@ void rhi_intf_load_image(uint16_t x, uint16_t y,
    }
 }
 
-void rhi_intf_fill_rect(uint32_t color,
+static void fill_rect_rows(uint32_t color,
       uint16_t x, uint16_t y,
       uint16_t w, uint16_t h)
 {
-#ifdef RHI_DUMP
-   rhi_dump_fill_rect(color, x, y, w, h);
-#endif
-#ifdef DEBUG
-   tt_log("fill_rect rect=(%u,%u %ux%u) color=0x%06x\n",
-		   (unsigned)x, (unsigned)y, (unsigned)w, (unsigned)h,
-		   (unsigned)(color & 0xFFFFFFu));
-#endif
-
-   tt_coh_dirty(x, y, w, h);
-
    switch (rhi_type)
    {
       case RHI_SOFTWARE:
@@ -1492,6 +1481,44 @@ void rhi_intf_fill_rect(uint32_t color,
 #endif
          break;
    }
+}
+
+/* No wider than what is left of VRAM at x */
+static void fill_rect_inside(uint32_t color,
+      uint16_t x, uint16_t y,
+      uint16_t w, uint16_t h)
+{
+   if (y + h > 512)
+   {
+      fill_rect_rows(color, x, 0, w, y + h - 512);
+      h = 512 - y;
+   }
+   fill_rect_rows(color, x, y, w, h);
+}
+
+void rhi_intf_fill_rect(uint32_t color,
+      uint16_t x, uint16_t y,
+      uint16_t w, uint16_t h)
+{
+#ifdef RHI_DUMP
+   rhi_dump_fill_rect(color, x, y, w, h);
+#endif
+#ifdef DEBUG
+   tt_log("fill_rect rect=(%u,%u %ux%u) color=0x%06x\n",
+		   (unsigned)x, (unsigned)y, (unsigned)w, (unsigned)h,
+		   (unsigned)(color & 0xFFFFFFu));
+#endif
+
+   tt_coh_dirty(x, y, w, h);
+
+   /* What is past an edge of VRAM goes around to the other */
+   y &= 511;
+   if (x + w > 1024)
+   {
+      fill_rect_inside(color, 0, y, x + w - 1024, h);
+      w = 1024 - x;
+   }
+   fill_rect_inside(color, x, y, w, h);
 }
 
 void rhi_intf_copy_rect(uint16_t src_x, uint16_t src_y,

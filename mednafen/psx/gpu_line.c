@@ -145,7 +145,8 @@ static void DrawLine_##SUFFIX(PS_GPU *gpu, line_point *points) \
    int32_t delta_y = abs(points[1].y - points[0].y); \
    int32_t k       = (delta_x > delta_y) ? delta_x : delta_y; \
    const uint8_t band = gpu->band_lanes; \
-   if (points[0].x > points[1].x && k) \
+   /* Also when straight up or down: which end it starts from is how its shades round */ \
+   if (points[0].x >= points[1].x && k) \
       vertex_swap(line_point, points[1], points[0]); \
    gpu->DrawTimeAvail -= k * 2; \
    line_points_to_fixed_point_step_g##GOURAUD_LIT(&points[0], &points[1], k, &step); \
