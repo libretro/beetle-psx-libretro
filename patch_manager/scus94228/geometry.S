@@ -508,4 +508,114 @@ expand:
 	project spyro_project_2, SPYRO_TERRAIN(0x80028c5c)
 	project spyro_project_3, SPYRO_TERRAIN(0x800299b8)
 
+/* A step can end against an unconnected wall. The first priority
+ * normally sorts a floor behind shadows by four buckets. On a split
+ * step this can let the wall hide the tread, or the next riser cover
+ * the trim. Use the pieces' own depths at an exposed step edge.
+ *
+ * The two packed face words each have two signed 12-bit neighbour
+ * offsets. Use the first zero in face order. s3 points to the face, s4..s5
+ * span this sector's packed vertices. Change only the flags in s1.
+ * The delay slot set at for the texture lookup, which replaces v0,
+ * v1, a0..a3, t4 and t6 before their next use. */
+	.globl	spyro_split_order
+spyro_split_order:
+	andi	$v0, $s1, 0x38
+	addiu	$v0, $v0, -8
+	bnez	$v0, step_done
+	 srl	$t5, $t5, 4
+	srl	$v0, $s0, 20
+	beqz	$v0, step_edge
+	 addiu	$v1, $zero, 2
+	sll	$v0, $s0, 12
+	srl	$v0, $v0, 20
+	beqz	$v0, step_edge
+	 addiu	$v1, $zero, 1
+	srl	$v0, $s1, 20
+	beqz	$v0, step_edge
+	 move	$v1, $zero
+	sll	$v0, $s1, 12
+	srl	$v0, $v0, 20
+	bnez	$v0, step_done
+	 addiu	$v1, $zero, 3
+
+step_edge:
+	addiu	$v0, $v1, 1
+	andi	$v0, $v0, 3
+	addu	$v1, $v1, $s3
+	addu	$v0, $v0, $s3
+	lbu	$v1, 0($v1)
+	lbu	$v0, 0($v0)
+	sll	$v1, $v1, 2
+	sll	$v0, $v0, 2
+	addu	$v1, $v1, $s4
+	addu	$v0, $v0, $s4
+	lw	$v1, 0($v1)
+	lw	$v0, 0($v0)
+	nop
+	xor	$a0, $v0, $v1
+	srl	$a1, $a0, 10
+	beqz	$a0, step_done
+	 andi	$a0, $a0, 1023
+	beqz	$a1, step_order	/* vertical edge of a riser */
+	 nop
+	bnez	$a0, step_done
+	 lui	$a0, %hi(SPYRO_PLAYER + 0xa0)
+
+	/* Keep the ground under Spyro behind his shadow, even mid-jump.
+	 * Compare the floor height from the player record with the edge
+	 * height. t9 is camera Z minus the sector origin in quarter units.
+	 * GTE control register 15 holds the same camera Z. */
+	lw	$a0, %lo(SPYRO_PLAYER + 0xa0)($a0)
+	cfc2	$a1, $15
+	andi	$a2, $v0, 1023
+	subu	$a1, $a1, $t9
+	sll	$a2, $a2, 2
+	addu	$a1, $a1, $a2
+	sll	$a1, $a1, 2
+	slt	$a1, $a0, $a1
+	beqz	$a1, step_done
+	 move	$a0, $s4
+
+	/* A tread has a lower vertex at one end of its open edge
+	 * and a higher one at the other. XY occupies the top 22 bits.
+	 * Track below/above at the first end as bits 0/1, reversed
+	 * at the other end. Ordinary flat ground keeps its offset. */
+	srl	$t4, $v0, 10
+	srl	$t6, $v1, 10
+	move	$a3, $zero
+step_scan:
+	lw	$a1, 0($a0)
+	addiu	$a0, $a0, 4
+	srl	$a2, $a1, 10
+	beq	$a2, $t4, step_first
+	 nop
+	bne	$a2, $t6, step_next
+	 nop
+	beq	$a1, $v1, step_next
+	 sltu	$a2, $a1, $v1
+	b	step_mark
+	 addiu	$a2, $a2, 2
+step_first:
+	beq	$a1, $v0, step_next
+	 sltu	$a2, $v0, $a1
+step_mark:
+	addiu	$a1, $zero, 1
+	sllv	$a1, $a1, $a2
+	or	$a3, $a3, $a1
+	srl	$a2, $a3, 2
+	and	$a2, $a2, $a3
+	bnez	$a2, step_order
+	 nop
+step_next:
+	sltu	$a2, $a0, $s5
+	bnez	$a2, step_scan
+	 nop
+step_done:
+	j	SPYRO_TERRAIN(0x80027bdc)
+	 nop
+step_order:
+	j	SPYRO_TERRAIN(0x80027bdc)
+	 xori	$s1, $s1, 8
+
 spyro_frame_end:

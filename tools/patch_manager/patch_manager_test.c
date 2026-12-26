@@ -1133,6 +1133,8 @@ static void spyro_geometry_test(uint8_t *ram, const patch_manager_game_t *game)
          (rd32(ram, 0x80027a64u) >> 26) == 2 &&
          rd32(ram, 0x80028d34u) != 0x18200044u,
          "terrain hooks distinguish projection units");
+   check((rd32(ram, 0x80027bd4u) >> 26) == 2,
+         "split quads use the step ordering hook");
 
    /* A state with the sky clipper can still use the original draw order. */
    wr32(ram, 0x80051634u, 0x28620100u);

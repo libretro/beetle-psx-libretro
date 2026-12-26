@@ -28,6 +28,8 @@ static const patch_manager_write_t SPYRO(geometry_writes)[] = {
     * checks before these branches still send faces for clipping. */
    {SPYRO_TERRAIN(0x80026D34u), J(SPYRO_QUAD), 0x1D600020u},
    {SPYRO_TERRAIN(0x80027284u), J(SPYRO_TRIANGLE), 0x1D600022u},
+   /* Drop the priority offset at an exposed step on a split quad. */
+   {SPYRO_TERRAIN(0x80027BD4u), J(SPYRO_SPLIT_ORDER), 0x000D6902u},
    /* Leave the projected centres in the two subdivision passes. */
    {SPYRO_TERRAIN(0x80027B3Cu), J(SPYRO_CENTRE), 0x18200024u},
    {SPYRO_TERRAIN(0x80028D34u), J(SPYRO_CENTRES), 0x18200044u},

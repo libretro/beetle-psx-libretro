@@ -165,6 +165,14 @@ face can put a lower tile over a raised platform as the camera rises.
 Higher priorities retain the usual size checks to avoid drawing
 objects through ledges. The game's no-split flag still wins.
 
+On a split quad at the first priority, an open step edge can sort
+behind the next riser or the adjoining wall. Use the pieces' own
+depths there, without the whole face's four-bucket offset. Check the
+first open edge. A vertical edge identifies a riser. For a level edge,
+require a lower vertex at one end and a higher one at the other in
+the same sector. Keep the offset on treads at or below Spyro's ground
+height so the floor cannot cover his shadow when he jumps.
+
 Rescue platforms are separate models. A large ground face can sort
 in front of part of a platform as the camera turns. In both model
 lists, give the platform the crystal dragon's usual ordering offset
