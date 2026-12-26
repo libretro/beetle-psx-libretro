@@ -2452,7 +2452,7 @@ uint8_t MDFN_FASTCALL PSX_MemRead8(int32_t *timestamp, uint32_t A)
       }
       if(A >= 0x1f801800 && A <= 0x1f80180F){ *timestamp += 6;  return PS_CDC_Read(PSX_CDC, *timestamp, A & 0x3); }
       if(A >= 0x1F801810 && A <= 0x1F801817){ (*timestamp)++;   return GPU_Read(*timestamp, A); }
-      if(A >= 0x1F801820 && A <= 0x1F801827){ (*timestamp)++;   return MDEC_Read(*timestamp, A); }
+      if(A >= 0x1F801820 && A <= 0x1F801827){ (*timestamp)++;   return MDEC_Read(timestamp, A); }
       if(A >= 0x1F801000 && A <= 0x1F801023){ unsigned index = (A & 0x1F) >> 2; (*timestamp)++; V = SysControl.Regs[index] | SysControl_OR[index]; return V >> ((A & 3) * 8); }
       if(A >= 0x1F801040 && A <= 0x1F80104F){ (*timestamp)++;   return FrontIO_Read(PSX_FIO, *timestamp, A); }
       if(A >= 0x1F801050 && A <= 0x1F80105F){ (*timestamp)++;   return SIO_Read(*timestamp, A); }
@@ -2513,7 +2513,7 @@ uint16_t MDFN_FASTCALL PSX_MemRead16(int32_t *timestamp, uint32_t A)
       }
       if(A >= 0x1f801800 && A <= 0x1f80180F){ *timestamp += 12; return PS_CDC_Read(PSX_CDC, *timestamp, A & 0x3); }
       if(A >= 0x1F801810 && A <= 0x1F801817){ (*timestamp)++;   return GPU_Read(*timestamp, A); }
-      if(A >= 0x1F801820 && A <= 0x1F801827){ (*timestamp)++;   return MDEC_Read(*timestamp, A); }
+      if(A >= 0x1F801820 && A <= 0x1F801827){ (*timestamp)++;   return MDEC_Read(timestamp, A); }
       if(A >= 0x1F801000 && A <= 0x1F801023){ unsigned index = (A & 0x1F) >> 2; (*timestamp)++; V = SysControl.Regs[index] | SysControl_OR[index]; return V >> ((A & 3) * 8); }
       if(A >= 0x1F801040 && A <= 0x1F80104F){ (*timestamp)++;   return FrontIO_Read(PSX_FIO, *timestamp, A); }
       if(A >= 0x1F801050 && A <= 0x1F80105F){ (*timestamp)++;   return SIO_Read(*timestamp, A); }
@@ -2583,7 +2583,7 @@ uint32_t MDFN_FASTCALL PSX_MemRead24(int32_t *timestamp, uint32_t A)
       }
       if(A >= 0x1f801800 && A <= 0x1f80180F){ *timestamp += 24; return PS_CDC_Read(PSX_CDC, *timestamp, A & 0x3); }
       if(A >= 0x1F801810 && A <= 0x1F801817){ (*timestamp)++;   return GPU_Read(*timestamp, A); }
-      if(A >= 0x1F801820 && A <= 0x1F801827){ (*timestamp)++;   return MDEC_Read(*timestamp, A); }
+      if(A >= 0x1F801820 && A <= 0x1F801827){ (*timestamp)++;   return MDEC_Read(timestamp, A); }
       if(A >= 0x1F801000 && A <= 0x1F801023){ unsigned index = (A & 0x1F) >> 2; (*timestamp)++; V = SysControl.Regs[index] | SysControl_OR[index]; return V >> ((A & 3) * 8); }
       if(A >= 0x1F801040 && A <= 0x1F80104F){ (*timestamp)++;   return FrontIO_Read(PSX_FIO, *timestamp, A); }
       if(A >= 0x1F801050 && A <= 0x1F80105F){ (*timestamp)++;   return SIO_Read(*timestamp, A); }
@@ -2647,7 +2647,7 @@ uint32_t MDFN_FASTCALL PSX_MemRead32(int32_t *timestamp, uint32_t A)
       }
       if(A >= 0x1f801800 && A <= 0x1f80180F){ *timestamp += 24; return PS_CDC_Read(PSX_CDC, *timestamp, A & 0x3); }
       if(A >= 0x1F801810 && A <= 0x1F801817){ (*timestamp)++;   return GPU_Read(*timestamp, A); }
-      if(A >= 0x1F801820 && A <= 0x1F801827){ (*timestamp)++;   return MDEC_Read(*timestamp, A); }
+      if(A >= 0x1F801820 && A <= 0x1F801827){ (*timestamp)++;   return MDEC_Read(timestamp, A); }
       if(A >= 0x1F801000 && A <= 0x1F801023){ unsigned index = (A & 0x1F) >> 2; (*timestamp)++; V = SysControl.Regs[index] | SysControl_OR[index]; return V >> ((A & 3) * 8); }
       if(A >= 0x1F801040 && A <= 0x1F80104F){ (*timestamp)++;   return FrontIO_Read(PSX_FIO, *timestamp, A); }
       if(A >= 0x1F801050 && A <= 0x1F80105F){ (*timestamp)++;   return SIO_Read(*timestamp, A); }

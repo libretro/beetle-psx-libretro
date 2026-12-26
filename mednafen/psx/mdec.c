@@ -588,6 +588,15 @@ static void EncodeImage(const unsigned ybn)
    }
 }
 
+/* Where a block's coefficient goes. With a quantiser scale of 0 they come
+ * in the matrix's own order, row by row, not in zigzag. */
+static INLINE uint32_t CoeffPos(uint32_t index)
+{
+   if (!QScale)
+      return ((index & 7) << 3) | (index >> 3);
+   return ZigZag[index];
+}
+
 static INLINE void WriteImageData(uint16_t V, int32_t* eat_cycles)
 {
    const uint32_t qmw = (bool)(DecodeWB < 2);
@@ -603,7 +612,8 @@ static INLINE void WriteImageData(uint16_t V, int32_t* eat_cycles)
       QScale = V >> 10;
 
       {
-         int q = QMatrix[qmw][0];	/* No QScale here! */
+         /* No QScale here, but 0 means no quantisation at all */
+         int q = QScale ? QMatrix[qmw][0] : 0;
          int ci = sign_10_to_s16(V & 0x3FF);
          int tmp;
 
@@ -622,7 +632,7 @@ static INLINE void WriteImageData(uint16_t V, int32_t* eat_cycles)
       if(V == 0xFE00)
       {
          while(CoeffIndex < 64)
-            Coeff[ZigZag[CoeffIndex++]] = 0;
+            Coeff[CoeffPos(CoeffIndex++)] = 0;
       }
       else
       {
@@ -631,7 +641,7 @@ static INLINE void WriteImageData(uint16_t V, int32_t* eat_cycles)
 
          for(i = 0; i < rlcount && CoeffIndex < 64; i++)
          {
-            Coeff[ZigZag[CoeffIndex]] = 0;
+            Coeff[CoeffPos(CoeffIndex)] = 0;
             CoeffIndex++;
          }
 
@@ -647,7 +657,7 @@ static INLINE void WriteImageData(uint16_t V, int32_t* eat_cycles)
                tmp = (uint32_t)(ci * 2) << 4;
 
             /* Not sure if it should be 0x3FFF or 0x3FF0 or maybe 0x3FF8? */
-            { int _v = tmp; if (_v < -0x4000) _v = -0x4000; if (_v > 0x3FFF) _v = 0x3FFF; Coeff[ZigZag[CoeffIndex]] = _v; }
+            { int _v = tmp; if (_v < -0x4000) _v = -0x4000; if (_v > 0x3FFF) _v = 0x3FFF; Coeff[CoeffPos(CoeffIndex)] = _v; }
             CoeffIndex++;
          }
       }
@@ -933,7 +943,29 @@ void MDEC_Write(const int32_t timestamp, uint32_t A, uint32_t V)
    }
 }
 
-uint32_t MDEC_Read(const int32_t timestamp, uint32_t A)
+/* The processor reads a word that is still being decoded: the console holds
+ * the read until it is there. The time goes by for the processor; what the
+ * decoder was given ahead of its own clock here it is not given again when
+ * that catches up. */
+static void MDEC_WaitForData(int32_t *timestamp)
+{
+   int32_t waited = 0;
+
+   PSX_SetEventNT(PSX_EVENT_DMA, DMA_Update(*timestamp));
+   while (!OutFIFO.in_count && InCommand && !MDEC_IsBlocked())
+   {
+      const int32_t clocks = ClockCounter < 1 ? 1 - ClockCounter : 1;
+      waited += clocks;
+      MDEC_Run(clocks);
+   }
+   if (!waited)
+      return;
+   ClockCounter -= waited;
+   overclock_device_to_cpu(&waited);
+   *timestamp += waited;
+}
+
+uint32_t MDEC_Read(int32_t *timestamp, uint32_t A)
 {
  uint32_t ret = 0;
 
@@ -964,6 +996,8 @@ uint32_t MDEC_Read(const int32_t timestamp, uint32_t A)
  }
  else
  {
+  if(!OutFIFO.in_count && InCommand)
+   MDEC_WaitForData(timestamp);
   if(OutFIFO.in_count)
    ret = FastFIFO_Read(&OutFIFO);
  }

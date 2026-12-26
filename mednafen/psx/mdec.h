@@ -12,7 +12,8 @@ void MDEC_DMAWrite(uint32_t V);
 uint32_t MDEC_DMARead(uint32_t *offs);
 
 void MDEC_Write(const int32_t timestamp, uint32_t A, uint32_t V);
-uint32_t MDEC_Read(const int32_t timestamp, uint32_t A);
+/* A read of data still being decoded waits for it: *timestamp goes on */
+uint32_t MDEC_Read(int32_t *timestamp, uint32_t A);
 
 void MDEC_Power(void);
 
