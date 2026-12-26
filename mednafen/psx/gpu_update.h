@@ -113,23 +113,28 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
             unsigned int VisibleLineCount;
             unsigned int FirstVisibleLine;
             uint32_t vert_end;
-            /* The picture's lines go by the video standard it is output in,
-             * the rows there are to show it in by the console's */
+            /* The picture's lines go by the video standard it is output in.
+             * An NTSC picture has 48 lines fewer than a PAL console shows,
+             * and a PAL one 48 more than an NTSC console does: shown too,
+             * but interlaced the frontend was not promised that many, and
+             * it is the middle then. */
             const bool pal_lines = (GPU.DisplayMode & DISP_PAL) != 0;
-            const int rows       = GPU.HardwarePALType ? 288 : 240;
-            /* Of a PAL picture the middle is shown on an NTSC console; an
-             * NTSC picture has 48 lines fewer than a PAL console shows */
             const bool other     = pal_lines != GPU.HardwarePALType;
+            const bool middle    = other && pal_lines
+               && (GPU.DisplayMode & DISP_INTERLACED);
+            const int rows       = GPU.HardwarePALType
+               || (other && !middle) ? 288 : 240;
+            const int more       = !other || middle ? 0 : pal_lines ? 48 : -48;
             unsigned int FirstVisibleLineTemp =
-               GPU.LineVisFirst + (pal_lines ? (other ? 44 : 20) : 16);
+               GPU.LineVisFirst + (pal_lines ? (middle ? 44 : 20) : 16);
             unsigned int VisibleLineCountTemp =
-               GPU.LineVisLast + 1 - GPU.LineVisFirst
-               - (other && !pal_lines ? 48 : 0);
+               GPU.LineVisLast + 1 - GPU.LineVisFirst + more;
 
             if (crop_overscan == 2)
             {
                const unsigned int count = (GPU.VertEnd - GPU.VertStart)
-                  - ((rows - 1) - GPU.LineVisLast) - GPU.LineVisFirst;
+                  - ((GPU.HardwarePALType ? 287 : 239) - GPU.LineVisLast)
+                  - GPU.LineVisFirst;
                if (count <= (unsigned int)rows)
                {
                   FirstVisibleLineTemp = GPU.LineVisFirst + GPU.VertStart;
