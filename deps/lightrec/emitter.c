@@ -127,6 +127,7 @@ static void lightrec_emit_end_of_block(struct lightrec_cstate *state,
 			    *ds = get_delay_slot(block->opcode_list, offset);
 	u32 cycles = state->cycles + lightrec_rec_cycles_of_opcode(state, op->c);
 	bool has_ds = has_delay_slot(op->c);
+	bool early = opcode_has_load_delay(op->c) && op_flag_load_early(op->flags);
 
 	jit_note(__FILE__, __LINE__);
 
@@ -161,14 +162,14 @@ static void lightrec_emit_end_of_block(struct lightrec_cstate *state,
 		pr_debug("EOB: %"PRIu32" cycles\n", cycles);
 	}
 
-	if (has_ds && op_flag_load_delay(ds->flags)
-	    && opcode_has_load_delay(ds->c) && !state->no_load_delay) {
+	if (early || (has_ds && op_flag_load_delay(ds->flags)
+		      && opcode_has_load_delay(ds->c) && !state->no_load_delay)) {
 		/* If the delay slot is a load opcode, its target register
 		 * will be written after the first opcode of the target is
 		 * executed. Handle this by jumping to a special section of
 		 * the dispatcher. It expects the loaded value to be in
 		 * REG_TEMP, and the target register number to be in JIT_V1.*/
-		jit_movi(JIT_V1, ds->c.i.rt |
+		jit_movi(JIT_V1, (early ? op : ds)->c.i.rt |
 			 (state->free_block ? LIGHTREC_LOAD_FROM_FREE : 0));
 
 		lightrec_jump_to_ds_check(state, _jit);
@@ -3297,26 +3298,34 @@ static void rec_exit_early(struct lightrec_cstate *state,
 
 /* redo: execution resumes at the opcode at offset, so its cycles are not
  * charged here. */
+/* What goes on where a block is left early is the program's own code, where a
+ * LUI folded into an opcode further on has been executed */
+static void rec_pending_movi(struct lightrec_cstate *state, jit_state_t *_jit)
+{
+	struct regcache *reg_cache = state->reg_cache;
+	u8 reg, rt;
+
+	for (reg = 1; reg < 32; reg++) {
+		if (!(state->movi_pending & BIT(reg)))
+			continue;
+
+		rt = lightrec_alloc_reg_out(reg_cache, _jit, reg, REG_EXT);
+		jit_movi(rt, (s32)((u32)state->movi_temp[reg] << 16));
+		lightrec_free_reg(reg_cache, rt);
+	}
+}
+
 static void rec_exit_early_at(struct lightrec_cstate *state,
 			      const struct block *block, u16 offset,
 			      u32 exit_code, u32 pc, bool redo)
 {
 	struct regcache *reg_cache = state->reg_cache;
 	jit_state_t *_jit = block->_jit;
-	u8 tmp, reg;
+	u8 tmp;
 
 	_jit_note(block->_jit, __FILE__, __LINE__);
 
-	/* What goes on from here is the program's own code, where a LUI folded
-	 * into an opcode further on has been executed */
-	for (reg = 1; reg < 32; reg++) {
-		if (!(state->movi_pending & BIT(reg)))
-			continue;
-
-		tmp = lightrec_alloc_reg_out(reg_cache, _jit, reg, REG_EXT);
-		jit_movi(tmp, (s32)((u32)state->movi_temp[reg] << 16));
-		lightrec_free_reg(reg_cache, tmp);
-	}
+	rec_pending_movi(state, _jit);
 
 	tmp = lightrec_alloc_reg_temp(reg_cache, _jit);
 
@@ -4418,6 +4427,17 @@ void lightrec_rec_opcode(struct lightrec_cstate *state,
 			unknown_opcode(state, block, offset);
 		else
 			(*f)(state, block, offset);
+
+		if (opcode_has_load_delay(op->c) &&
+		    op_flag_load_early(op->flags)) {
+			/* The next opcode is run with the load pending */
+			rec_pending_movi(state, _jit);
+			lightrec_emit_end_of_block(state, block, offset, -1,
+						   get_ds_pc(block, offset, 1),
+						   31, 0, true);
+			state->no_load_delay = false;
+			return;
+		}
 	}
 
 	if (OPT_EARLY_UNLOAD) {

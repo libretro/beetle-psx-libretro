@@ -496,6 +496,8 @@ static inline u32 get_branch_pc(const struct block *block, u16 offset, s16 imm)
 
 void lightrec_mtc(struct lightrec_state *state, union code op, u8 reg, u32 data);
 u32 lightrec_mfc(struct lightrec_state *state, union code op);
+void lightrec_load_to_temp(struct lightrec_state *state, union code op);
+u32 lightrec_check_load_delay(struct lightrec_state *state, u32 pc, u8 reg);
 void lightrec_rfe(struct lightrec_state *state);
 void lightrec_cp(struct lightrec_state *state, union code op);
 

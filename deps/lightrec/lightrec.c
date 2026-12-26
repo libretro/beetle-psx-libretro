@@ -1772,9 +1772,8 @@ static u32 lightrec_memset(struct lightrec_state *state, u32 pc)
 	return state->regs.gpr[31];
 }
 
-static u32 lightrec_check_load_delay(struct lightrec_state *state, u32 pc, u8 reg)
+u32 lightrec_check_load_delay(struct lightrec_state *state, u32 pc, u8 reg)
 {
-	struct block *block;
 	union code first_op;
 
 	/* Work started in a free range completes before ordinary code resumes.
@@ -1790,6 +1789,9 @@ static u32 lightrec_check_load_delay(struct lightrec_state *state, u32 pc, u8 re
 		}
 	}
 
+	if (unlikely(!reg))
+		return pc;
+
 	first_op = lightrec_read_opcode(state, pc);
 
 	if (likely(!opcode_reads_register(first_op, reg))) {
@@ -1803,17 +1805,21 @@ static u32 lightrec_check_load_delay(struct lightrec_state *state, u32 pc, u8 re
 			state->ops.load_delay(state, reg, state->temp_reg,
 				commit ? LIGHTREC_LOAD_COMMIT : LIGHTREC_LOAD_CANCEL);
 	} else {
-		block = lightrec_get_block(state, pc);
-		if (unlikely(!block)) {
-			pr_err("Unable to get block at "PC_FMT"\n", pc);
-			lightrec_set_exit_flags(state, LIGHTREC_EXIT_SEGFAULT);
-			pc = 0;
-		} else {
-			pc = lightrec_handle_load_delay(state, block, pc, reg);
-		}
+		pc = lightrec_handle_load_delay(state, pc, reg);
 	}
 
 	return pc;
+}
+
+/* Run a load, or a move from a coprocessor, with its value to temp_reg */
+void lightrec_load_to_temp(struct lightrec_state *state, union code op)
+{
+	state->load_target = LIGHTREC_LOAD_TEMP;
+
+	if (opcode_is_mfc(op))
+		lightrec_mfc_cb(state, op);
+	else
+		lightrec_rw_helper(state, op, NULL, NULL, 0);
 }
 
 static void update_cycle_counter_before_c(jit_state_t *_jit)

@@ -413,6 +413,10 @@ options only while a disc that has patches is loaded.
   programs give the same sum in lightrec's interpreter and its compiled
   code as in Beetle's interpreter. After a change to `deps/lightrec`, give
   it a few hundred seeds no one has used. Needs a built core.
+- `sh tools/lightrec/model.sh [core] [first seed] [last seed]` - random
+  opcodes against a model of the processor in the generator, in all three
+  CPU modes, with registers read right after a load to them. Needs a built
+  core.
 - `sh tools/lightrec/events.sh` - interrupts come at their own time though
   the processor does not stop for the events before them; the sums are
   pinned. Needs a built core.

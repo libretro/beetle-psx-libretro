@@ -29,6 +29,9 @@
 #define LIGHTREC_NO_MASK	BIT(4)
 #define LIGHTREC_LOAD_DELAY	BIT(5)
 #define LIGHTREC_DISCARD_LOAD BIT(10)
+/* The next opcode reads the register before the load lands, and has to be
+ * run with it pending: the block ends at the load. */
+#define LIGHTREC_LOAD_EARLY	BIT(11)
 
 /* I/O mode for load/store opcodes */
 #define LIGHTREC_IO_MODE_LSB	6
@@ -338,6 +341,11 @@ static inline _Bool opcode_is_addu_identity(union code c)
 static inline _Bool op_flag_load_delay(u32 flags)
 {
 	return OPT_HANDLE_LOAD_DELAYS && (flags & LIGHTREC_LOAD_DELAY);
+}
+
+static inline _Bool op_flag_load_early(u32 flags)
+{
+	return OPT_HANDLE_LOAD_DELAYS && (flags & LIGHTREC_LOAD_EARLY);
 }
 
 static inline _Bool op_flag_load_discard(u32 flags)

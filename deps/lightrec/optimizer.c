@@ -362,7 +362,7 @@ static bool reg_is_read_or_written(const struct opcode *list,
 	return reg_is_read(list, a, b, reg) || reg_is_written(list, a, b, reg);
 }
 
-static bool opcode_is_mfc(union code op)
+bool opcode_is_mfc(union code op)
 {
 	switch (op.i.op) {
 	case OP_CP0:
@@ -520,12 +520,14 @@ static bool is_nop(union code op)
 
 /* True if the block may be left at one of the opcodes of the interval [a, b[
  * and the program's own code go on from there: a store over cached code, a
- * syscall, a break. The registers have to be the program's at each. */
+ * syscall, a break, a load the next opcode does not see yet. The registers have to be the program's at each. */
 static bool block_may_exit(const struct opcode *list,
 			   unsigned int a, unsigned int b)
 {
 	for (; a < b; a++) {
 		if (opcode_is_store(list[a].c) || is_syscall(list[a].c) ||
+		    (opcode_has_load_delay(list[a].c) &&
+		     op_flag_load_early(list[a].flags)) ||
 		    (list[a].i.op == OP_SPECIAL &&
 		     list[a].r.op == OP_SPECIAL_BREAK))
 			return true;
@@ -1067,6 +1069,10 @@ static int lightrec_transform_ops(struct lightrec_state *state, struct block *bl
 		if (pgxp_addu_identity)
 			op->r.rs = pgxp_addu_source;
 
+		/* (even one never taken: its delay slot is why) */
+		if (should_emulate(op))
+			continue;
+
 		/* Transform all opcodes detected as useless to real NOPs
 		 * (0x0: SLL r0, r0, #0) */
 		if (op->opcode != 0 && is_nop(op->c)) {
@@ -1490,6 +1496,25 @@ static bool is_local_branch(const struct block *block, unsigned int idx)
 	}
 }
 
+/* True if the opcode, run right after a load to the register, sees the value
+ * from before it. LWL and LWR of the same register merge with the load. */
+static bool opcode_reads_early(union code op, u8 reg)
+{
+	if ((op.i.op == OP_LWL || op.i.op == OP_LWR) && op.i.rt == reg)
+		return op.i.rs == reg;
+
+	return opcode_reads_register(op, reg);
+}
+
+/* True if a load in a delay slot can not land before the opcode that is run
+ * after it: that one reads the register, or loads to it again and leaves what
+ * was there before for the opcode after that */
+static bool opcode_needs_load_delay(union code op, u8 reg)
+{
+	return opcode_reads_register(op, reg) ||
+		(opcode_has_load_delay(op) && op.i.rt == reg);
+}
+
 static int lightrec_handle_load_delays(struct lightrec_state *state,
 				       struct block *block)
 {
@@ -1513,9 +1538,17 @@ static int lightrec_handle_load_delays(struct lightrec_state *state,
 			    list[i + 1].c.i.op != OP_LWR &&
 			    list[i + 1].c.i.op != OP_LWC2)
 				op->flags |= LIGHTREC_DISCARD_LOAD;
-			/* Only handle load delays in delay slots.
-			 * PSX games never abused load delay slots otherwise. */
+			/* Those before other opcodes:
+			 * lightrec_swap_load_delays() */
 			continue;
+		}
+
+		/* The branch may fall through to an opcode that reads the
+		 * register: that is for the interpreter */
+		if (OPT_DETECT_IMPOSSIBLE_BRANCHES && i + 1 < block->nb_ops &&
+		    opcode_needs_load_delay(list[i + 1].c, op->c.i.rt)) {
+			list[i - 1].flags |= LIGHTREC_EMULATE_BRANCH;
+			list[i + 1].flags |= LIGHTREC_SYNC;
 		}
 
 		if (is_local_branch(block, i - 1)) {
@@ -1528,9 +1561,9 @@ static int lightrec_handle_load_delays(struct lightrec_state *state,
 				tgt = i + imm;
 			}
 
-			if (!opcode_reads_register(list[tgt].c, op->c.i.rt)) {
+			if (!opcode_needs_load_delay(list[tgt].c, op->c.i.rt)) {
 				/* The target opcode of the branch is inside
-				 * the block, and it does not read the register
+				 * the block, and it does not use the register
 				 * written to by the load opcode; we can ignore
 				 * the load delay. */
 				continue;
@@ -1543,49 +1576,110 @@ static int lightrec_handle_load_delays(struct lightrec_state *state,
 	return 0;
 }
 
+static bool is_local_target(const struct block *block, unsigned int offset)
+{
+	const struct opcode *list = block->opcode_list;
+	unsigned int i;
+	s32 tgt;
+
+	for (i = 0; i < block->nb_ops; i++) {
+		if (!has_delay_slot(list[i].c) || !is_local_branch(block, i))
+			continue;
+
+		if (list[i].c.i.op == OP_J)
+			tgt = get_j_target_offset(block, list[i].c);
+		else
+			tgt = i + 1 + (s16)list[i].c.i.imm;
+
+		if (tgt == (s32)offset)
+			return true;
+	}
+
+	return false;
+}
+
+/* True if a load that the opcode after it does not see yet can be run after
+ * that opcode instead */
+static bool can_swap_load(const struct block *block, unsigned int offset)
+{
+	union code c = block->opcode_list[offset].c;
+	union code next = block->opcode_list[offset + 1].c;
+
+	switch (next.i.op) {
+	case OP_SPECIAL:
+		if (has_delay_slot(next))
+			return false;
+		break;
+	case OP_ADDI:
+	case OP_ADDIU:
+	case OP_SLTI:
+	case OP_SLTIU:
+	case OP_ANDI:
+	case OP_ORI:
+	case OP_XORI:
+		break;
+	default:
+		/* Loads have a delay of their own, stores may write where the
+		 * load reads */
+		return false;
+	}
+
+	return !opcode_writes_register(next, c.i.rs) &&
+		!is_local_target(block, offset + 1);
+}
+
 static int lightrec_swap_load_delays(struct lightrec_state *state,
 				     struct block *block)
 {
-	unsigned int i;
-	union code c, next;
-	bool in_ds = false, skip_next = false;
-	struct opcode op;
+	struct opcode op, *list = block->opcode_list;
+	unsigned int i, first, landed = 0;
 
 	if (block->nb_ops < 2)
 		return 0;
 
-	for (i = 0; i < block->nb_ops - 2; i++) {
-		c = block->opcode_list[i].c;
+	for (i = 0; i < block->nb_ops - 1; i++) {
+		if (!opcode_has_load_delay(list[i].c) ||
+		    is_delay_slot(list, i) ||
+		    !opcode_reads_early(list[i + 1].c, list[i].c.i.rt))
+			continue;
 
-		if (skip_next) {
-			skip_next = false;
-		} else if (!in_ds && opcode_has_load_delay(c)) {
-			next = block->opcode_list[i + 1].c;
-
-			switch (next.i.op) {
-			case OP_LWL:
-			case OP_LWR:
-				continue;
-			}
-
-			if (has_delay_slot(next))
-				continue;
-
-			if (opcode_reads_register(next, c.i.rt)
-			    && !opcode_writes_register(next, c.i.rs)) {
-				pr_debug("Swapping opcodes at offset 0x%x to "
-					 "respect load delay\n", i << 2);
-
-				op = block->opcode_list[i];
-				if (opcode_writes_register(next, c.i.rt))
-					op.flags |= LIGHTREC_DISCARD_LOAD;
-				block->opcode_list[i] = block->opcode_list[i + 1];
-				block->opcode_list[i + 1] = op;
-				skip_next = true;
-			}
+		/* A load to the same register just before merges with this one
+		 * or is cancelled by it: what is seen is the value from before
+		 * them all (one that was swapped had landed) */
+		for (first = i; first > landed; first--) {
+			if (!opcode_has_load_delay(list[first - 1].c) ||
+			    list[first - 1].i.rt != list[first].i.rt)
+				break;
 		}
 
-		in_ds = has_delay_slot(c);
+		if (first == i && can_swap_load(block, i)) {
+			pr_debug("Swapping opcodes at offset 0x%x to "
+				 "respect load delay\n", i << 2);
+
+			op = list[i];
+			if (opcode_writes_register(list[i + 1].c, op.i.rt))
+				op.flags |= LIGHTREC_DISCARD_LOAD;
+			list[i] = list[i + 1];
+			list[i + 1] = op;
+			i++;
+			landed = i + 1;
+			continue;
+		}
+
+		if (is_delay_slot(list, first)) {
+			if (OPT_DETECT_IMPOSSIBLE_BRANCHES) {
+				list[first - 1].flags |= LIGHTREC_EMULATE_BRANCH;
+				list[first + 1].flags |= LIGHTREC_SYNC;
+			}
+			first++;
+		}
+
+		/* (each of them, as a branch may lead to any) */
+		for (; first <= i; first++) {
+			list[first].flags &= ~LIGHTREC_DISCARD_LOAD;
+			list[first].flags |= LIGHTREC_LOAD_DELAY |
+				LIGHTREC_LOAD_EARLY;
+		}
 	}
 
 	return 0;
