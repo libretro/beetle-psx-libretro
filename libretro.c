@@ -1772,10 +1772,9 @@ static void RebaseTS(const int32_t timestamp)
    CPU_SetEventNT(first_real_ts);
 }
 
-void PSX_SetEventNT(const int type, const int32_t next_timestamp)
+/* An event at another time, in its place in the list */
+static INLINE void MoveEvent(struct event_list_entry *e, const int32_t next_timestamp)
 {
-   struct event_list_entry *e = &events[type];
-
    /* Fast path: the new timestamp keeps the event in its current list
     * position - by far the most common case, since periodic events
     * re-arm to a nearby time. The conditions reproduce the insertion
@@ -1786,8 +1785,6 @@ void PSX_SetEventNT(const int type, const int32_t next_timestamp)
       next_timestamp <= e->next->event_time)
    {
       e->event_time = next_timestamp;
-      if (!events_running)
-         SetProcessorStop();
       return;
    }
 
@@ -1833,6 +1830,11 @@ void PSX_SetEventNT(const int type, const int32_t next_timestamp)
 
       e->event_time = next_timestamp;
    }
+}
+
+void PSX_SetEventNT(const int type, const int32_t next_timestamp)
+{
+   MoveEvent(&events[type], next_timestamp);
 
    if (!events_running)
       SetProcessorStop();
@@ -1858,8 +1860,9 @@ void ForceEventUpdates(const int32_t timestamp)
 
 /* The idle GPU's and DMA's events, first and second in the list, up to
  * limit: rows of them EventCycles apart that do nothing but move on, run at
- * once. The list ends up as one PSX_SetEventNT() each would leave it. */
-static void VirtualRows(struct event_list_entry *e, int32_t limit)
+ * once. The list ends up as one PSX_SetEventNT() each would leave it.
+ * False where not even one of each is. */
+static bool VirtualRows(struct event_list_entry *e, int32_t limit)
 {
    struct event_list_entry *f = e->next;
    struct event_list_entry *gpu = e->which == PSX_EVENT_GPU ? e : f;
@@ -1872,7 +1875,7 @@ static void VirtualRows(struct event_list_entry *e, int32_t limit)
    if(limit > f->next->event_time - 1)
       limit = f->next->event_time - 1;
    if(limit < f->event_time || !DMA_VirtualRow(dma->event_time))
-      return;
+      return false;
 
    steps_gpu = (limit - gpu->event_time) / EventCycles + 1;
    steps_dma = (limit - dma->event_time) / EventCycles + 1;
@@ -1887,10 +1890,11 @@ static void VirtualRows(struct event_list_entry *e, int32_t limit)
       e = f;
       f = swap;
    }
-   PSX_SetEventNT(f->which, f->event_time
+   MoveEvent(f, f->event_time
          + (f == gpu ? steps_gpu : steps_dma) * EventCycles);
-   PSX_SetEventNT(e->which, e->event_time
+   MoveEvent(e, e->event_time
          + (e == gpu ? steps_gpu : steps_dma) * EventCycles);
+   return true;
 }
 
 bool MDFN_FASTCALL PSX_EventHandler(const int32_t timestamp)
@@ -1899,20 +1903,21 @@ bool MDFN_FASTCALL PSX_EventHandler(const int32_t timestamp)
 
    events_running++;
 
-   /* (one or two of each are as soon run one by one) */
-   if(timestamp - e->event_time >= 2 * EventCycles
-         && (virtual_events & VIRTUAL_PAIR) == VIRTUAL_PAIR
-         && ((1U << e->which) | (1U << e->next->which)) == VIRTUAL_PAIR
-         && !patch_manager_game())
-   {
-      VirtualRows(e, timestamp);
-      e = events[PSX_EVENT__SYNFIRST].next;
-   }
-
    while(timestamp >= e->event_time)   // If Running = 0, PSX_EventHandler() may be called even if there isn't an event per-se, so while() instead of do { ... } while
    {
       int32_t nt;
       struct event_list_entry *prev = e->prev;
+
+      /* (one or two of each are as soon run one by one) */
+      if((virtual_events & VIRTUAL_PAIR) == VIRTUAL_PAIR
+            && timestamp - e->event_time >= 2 * EventCycles
+            && ((1U << e->which) | (1U << e->next->which)) == VIRTUAL_PAIR
+            && e->next->next->event_time - e->event_time > 2 * EventCycles
+            && !patch_manager_game() && VirtualRows(e, timestamp))
+      {
+         e = prev->next;
+         continue;
+      }
 
       switch(e->which)
       {
@@ -1962,7 +1967,7 @@ bool MDFN_FASTCALL PSX_EventHandler(const int32_t timestamp)
             break;
       }
 
-      PSX_SetEventNT(e->which, nt);
+      MoveEvent(e, nt);
 
       // Order of events can change due to calling PSX_SetEventNT(), this prev business ensures we don't miss an event due to reordering.
       e = prev->next;

@@ -4,7 +4,10 @@
  * frame it keys voices on with a looping sample or with a sample that
  * plays once and ends, so its voice falls silent, keys others off, moves
  * pitches and envelopes, switches the SPU IRQ on and off and noise mode
- * on and off for two voices, and keeps a room's reverb running.  The host runs it
+ * on and off for two voices, and keeps a room's reverb running.  The last
+ * voice plays on with only its envelope's rate changed at the level it has:
+ * held, falling a step in some frames, falling fast, rising.  The state is
+ * saved while it is held and loaded while it is about to fall.  The host runs it
  * with the "SPU Silent Voice Optimization" option on or off, saving the
  * state partway and loading it back later, and with it on, switches it
  * off for a few frames, which mixes the silent voices again, and back on; and hashes every audio sample
@@ -100,12 +103,13 @@ static void spu(uint32_t addr, uint32_t v)
    emit(SH(T1, addr - 0x1F800000u, T0));
 }
 
-/* 16 bytes of ADPCM: filter 1, shift 4, then the given flags and noise */
+/* 16 bytes of ADPCM: filter 1, shift 4 (none for the looping sample, which
+ * is loud), then the given flags and noise */
 static void upload_block(uint8_t flags, unsigned k)
 {
    uint8_t  b[16];
    unsigned i;
-   b[0] = 0x14;
+   b[0] = k == 1 ? 0x10 : 0x14;
    b[1] = flags;
    for (i = 2; i < 16; i++)
       b[i] = (uint8_t)(i * 37 + k * 11);
@@ -152,6 +156,24 @@ static int write_probe(void)
    for (f = 0; f < 64; f++)
    {
       uint32_t on = 0, off;
+      /* the last voice: keyed on once, then its rates alone */
+      if (f == 0)
+      {
+         spu(0x1F801D70u, 0x3000u);
+         spu(0x1F801D72u, 0x3000u);
+         spu(0x1F801D74u, 0x0F00u);
+         spu(0x1F801D76u, 0x1000u / 8);
+         spu(0x1F801D78u, 0x000Fu);
+         spu(0x1F801D7Au, 0x0800u);
+      }
+      if (f == 1 || f == 45)
+         spu(0x1F801D7Au, 0x5FC0u);
+      else if (f == 21)
+         spu(0x1F801D7Au, 0x5500u);
+      else if (f == 33)
+         spu(0x1F801D7Au, 0x4800u);
+      else if (f == 41)
+         spu(0x1F801D7Au, 0x0800u);
       /* registers written every fourth frame only: between, the voices
        * play on and fall silent with nothing written to the SPU */
       if (f % 4)
@@ -160,12 +182,12 @@ static int write_probe(void)
       if (f == 32)
       {
          spu(0x1F801D8Cu, 0xFFFFu);
-         spu(0x1F801D8Eu, 0x00FFu);
+         spu(0x1F801D8Eu, 0x007Fu);
          goto vblank;
       }
       spu(0x1F801DAAu, 0xC080u | (f % 7 == 3 ? 0x40u : 0u));
       spu(0x1F801D94u, f % 11 == 5 ? 0x0300u : 0u);
-      for (v = 0; v < 24; v++)
+      for (v = 0; v < 23; v++)
          if ((v * 5 + f) % 9 == 0)
          {
             const uint32_t b = 0x1F801C00u + v * 16;
@@ -180,8 +202,8 @@ static int write_probe(void)
       spu(0x1F801D98u, on & 0xFFFFu);
       spu(0x1F801D9Au, on >> 16);
       spu(0x1F801D88u, on & 0xFFFFu);
-      spu(0x1F801D8Au, on >> 16);
-      off = ((f * 2654435761u) >> 7) & 0xFFFFFFu & ~on;
+      spu(0x1F801D8Au, (on >> 16) | (f ? 0u : 0x0080u));
+      off = ((f * 2654435761u) >> 7) & 0x7FFFFFu & ~on;
       if (f % 3 == 1)
       {
          spu(0x1F801D8Cu, off & 0xFFFFu);

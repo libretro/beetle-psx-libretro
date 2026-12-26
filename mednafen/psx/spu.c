@@ -448,6 +448,18 @@ static uint32_t VoiceOn;
 /* Voices the silent-voice skip passed: nothing runs for them, so they stay
  * as they are until a register write, a state or power changes them */
 static uint32_t SilentVoices;
+/* What a sample does to a voice's envelope: the same from one to the next
+ * while its phase and level are (level: 16 bits, or ENV_STEP_NONE where the
+ * rates may have changed since) */
+#define ENV_STEP_NONE 0x10000u
+static struct
+{
+   uint32_t level;
+   uint32_t phase;
+   int32_t  increment;
+   uint32_t divinco;
+   uint16_t uoflow_reset;
+} EnvStep[24];
 static uint32_t VoiceOff;
 
 static uint32_t BlockEnd;
@@ -481,6 +493,13 @@ static INLINE int16_t SPU_Sweep_ReadVolume(SPU_Sweep *sweep);
 static INLINE void SPU_Sweep_WriteVolume(SPU_Sweep *sweep, int16_t value);
 static void SPU_Sweep_Clock(SPU_Sweep *sweep);
 
+static void SPU_ForgetEnvelopes(void)
+{
+   unsigned i;
+   for(i = 0; i < 24; i++)
+      EnvStep[i].level = ENV_STEP_NONE;
+}
+
 /* Forward declarations for the static reverb helpers. */
 
   void SPU_Power(void)
@@ -488,6 +507,7 @@ static void SPU_Sweep_Clock(SPU_Sweep *sweep);
    int i;
    clock_divider = 768;
    SilentVoices  = 0;
+   SPU_ForgetEnvelopes();
 
    memset(SPURAM, 0, sizeof(SPURAM));
 
@@ -673,7 +693,7 @@ static INLINE void SPU_Sweep_WriteVolume(SPU_Sweep *sweep, int16_t value)
 
 
 /* Take care not to trigger SPU IRQ for the next block before its decoding start. */
-static void SPU_RunDecoder(SPU_Voice *voice)
+static void SPU_RunDecoder(SPU_Voice *voice, const uint32_t control)
 {
    /* 5 through 0xF appear to be 0 on the real thing. */
    static const int32_t Weights[16][2] =
@@ -688,7 +708,7 @@ static void SPU_RunDecoder(SPU_Voice *voice)
 
    if(voice->DecodeAvail >= 11)
    {
-      if(SPUControl & 0x40)
+      if(control & 0x40)
       {
          unsigned test_addr = (voice->CurAddr - 1) & 0x3FFFF;
          if(IRQAddr == test_addr || IRQAddr == (test_addr & 0x3FFF8))
@@ -727,7 +747,7 @@ static void SPU_RunDecoder(SPU_Voice *voice)
       }
    }
 
-   if(SPUControl & 0x40)
+   if(control & 0x40)
    {
       unsigned test_addr = voice->CurAddr & 0x3FFFF;
       if(IRQAddr == test_addr || IRQAddr == (test_addr & 0x3FFF8))
@@ -831,6 +851,8 @@ static void SPU_CacheEnvelope(SPU_Voice *voice)
    ADSR->ReleaseRate = Rr << 2;
 
    ADSR->SustainLevel = (Sl + 1) << 11;
+
+   EnvStep[voice - Voices].level = ENV_STEP_NONE;
 }
 
 static void SPU_ResetEnvelope(SPU_Voice *voice)
@@ -851,9 +873,8 @@ static void SPU_ReleaseEnvelope(SPU_Voice *voice)
 }
 
 
-static void SPU_RunEnvelope(SPU_Voice *voice)
+static void SPU_FindEnvelopeStep(SPU_ADSR *ADSR, unsigned n)
 {
-   SPU_ADSR *ADSR = &voice->ADSR;
    /* Defensively initialize - assert(0) in the default case below
     * is a no-op under -DNDEBUG, so without these initializers the
     * fall-through path would read uninitialized values. */
@@ -890,24 +911,38 @@ static void SPU_RunEnvelope(SPU_Voice *voice)
                break;
    }
 
-   ADSR->Divider += divinco;
+   EnvStep[n].level        = ADSR->EnvLevel;
+   EnvStep[n].phase        = ADSR->Phase;
+   EnvStep[n].increment    = increment;
+   EnvStep[n].divinco      = (uint32_t)divinco;
+   EnvStep[n].uoflow_reset = (uint16_t)uoflow_reset;
+}
+
+static INLINE void SPU_RunEnvelope(SPU_Voice *voice, const unsigned n)
+{
+   SPU_ADSR *ADSR = &voice->ADSR;
+
+   if(EnvStep[n].level != ADSR->EnvLevel || EnvStep[n].phase != ADSR->Phase)
+      SPU_FindEnvelopeStep(ADSR, n);
+
+   ADSR->Divider += EnvStep[n].divinco;
    if(ADSR->Divider & 0x8000)
    {
       const uint16_t prev_level = ADSR->EnvLevel;
 
       ADSR->Divider = 0;
-      ADSR->EnvLevel += increment;
+      ADSR->EnvLevel += EnvStep[n].increment;
 
       if(ADSR->Phase == ADSR_ATTACK)
       {
          /* If previous the upper bit was 0, but now it's 1, handle overflow. */
          if(((prev_level ^ ADSR->EnvLevel) & ADSR->EnvLevel) & 0x8000)
-            ADSR->EnvLevel = uoflow_reset;
+            ADSR->EnvLevel = EnvStep[n].uoflow_reset;
       }
       else
       {
          if(ADSR->EnvLevel & 0x8000)
-            ADSR->EnvLevel = uoflow_reset;
+            ADSR->EnvLevel = EnvStep[n].uoflow_reset;
       }
       if(ADSR->Phase == ADSR_DECAY && (uint16_t)ADSR->EnvLevel < ADSR->SustainLevel)
          ADSR->Phase++;
@@ -1308,6 +1343,12 @@ int32_t SPU_UpdateFromCDC(int32_t clocks)
 
       uint32_t PhaseModCache;
       uint32_t silent, pending;
+      /* Only the processor writes these, never the voices */
+      const uint32_t control = SPUControl;
+      const uint32_t noise   = Noise_Mode;
+      const uint32_t reverb_on = Reverb_Mode;
+      const uint32_t key_on  = VoiceOn;
+      const uint32_t key_off = VoiceOff;
       int voice_num;
       unsigned lr;
 
@@ -1401,9 +1442,9 @@ int32_t SPU_UpdateFromCDC(int32_t clocks)
              psx_spu_silent_voice_opt &&
              !(voice->DecodeFlags & 0x2) &&
              !voice->DecodePlayDelay &&
-             !(SPUControl & 0x40) &&
-             !(VoiceOn & (1U << voice_num)) &&
-             !(Noise_Mode & (1 << voice_num)))
+             !(control & 0x40) &&
+             !(key_on & (1U << voice_num)) &&
+             !(noise & (1 << voice_num)))
          {
             voice->PreLRSample = 0;
             SilentVoices |= 1U << voice_num;
@@ -1422,10 +1463,11 @@ int32_t SPU_UpdateFromCDC(int32_t clocks)
          }
 
          /* Decode new samples if necessary. */
-         SPU_RunDecoder(voice);
+         if(voice->DecodeAvail < 11 || (control & 0x40))
+            SPU_RunDecoder(voice, control);
 
 
-         if(Noise_Mode & (1 << voice_num))
+         if(noise & (1 << voice_num))
             voice_pvs = (int16_t)LFSR;
          else
          {
@@ -1455,7 +1497,7 @@ int32_t SPU_UpdateFromCDC(int32_t clocks)
          accum[0] += l;
          accum[1] += r;
 
-         if(Reverb_Mode & (1 << voice_num))
+         if(reverb_on & (1 << voice_num))
          {
             accum_fv[0] += l;
             accum_fv[1] += r;
@@ -1476,7 +1518,7 @@ int32_t SPU_UpdateFromCDC(int32_t clocks)
             unsigned phase_inc;
 
             /* Run enveloping */
-            SPU_RunEnvelope(voice);
+            SPU_RunEnvelope(voice, voice_num);
 
             if(PhaseModCache & (1 << voice_num))
             {
@@ -1502,7 +1544,7 @@ int32_t SPU_UpdateFromCDC(int32_t clocks)
          else
             voice->DecodePlayDelay--;
 
-         if(VoiceOff & (1U << voice_num))
+         if(key_off & (1U << voice_num))
          {
             if(voice->ADSR.Phase != ADSR_RELEASE)
             {
@@ -1524,7 +1566,7 @@ int32_t SPU_UpdateFromCDC(int32_t clocks)
             }
          }
 
-         if(VoiceOn & (1U << voice_num))
+         if(key_on & (1U << voice_num))
          {
             SPU_ResetEnvelope(voice);
 
@@ -1545,7 +1587,7 @@ int32_t SPU_UpdateFromCDC(int32_t clocks)
             voice->IgnoreSampLA = false;
          }
 
-         if(!(SPUControl & 0x8000))
+         if(!(control & 0x8000))
          {
             voice->ADSR.Phase = ADSR_RELEASE;
             voice->ADSR.EnvLevel = 0;
@@ -1711,6 +1753,7 @@ int32_t SPU_UpdateFromCDC(int32_t clocks)
  */
 void SPU_Init(void)
 {
+   SPU_ForgetEnvelopes();
    memset(Voices, 0, sizeof(Voices));
    memset(GlobalSweep, 0, sizeof(GlobalSweep));
    memset(&regs, 0, sizeof(regs));
@@ -2127,6 +2170,7 @@ void SPU_Init(void)
    {
       unsigned i;
       SilentVoices = 0;
+      SPU_ForgetEnvelopes();
       RDSB_Zero[0] = RDSB_Zero[1] = RUSB_Zero[0] = RUSB_Zero[1] = 0;
       for(i = 0; i < 24; i++)
       {
