@@ -7,7 +7,9 @@
 #   the mask bit: what they leave keeps its resolution;
 # - uploads over parts of the drawing, under the mask bit too, as well with
 #   4x MSAA;
-# - the mask bit asked for only after most was drawn: each pixel has its own.
+# - the mask bit asked for only after most was drawn: each pixel has its own;
+# - textures and palettes made of what was drawn, palettes drawn over while
+#   they are in use, with the software framebuffer (the default) and without.
 #
 # Usage (from the repository root, after a HAVE_HW=1 build):
 #   sh tools/glhost/scaled_lanes.sh [core.so]
@@ -27,10 +29,11 @@ mkdir -p "$SYS"
 [ -f "$SYS/scph5501.bin" ] || head -c 524288 /dev/zero > "$SYS/scph5501.bin"
 fail=0
 
-# lane <kinds> <seed> [samples]
+# lane <kinds> <seed> [samples], with the software framebuffer as SOFT says
+SOFT=disabled
 lane()
 {
-   vars="${P}_renderer_software_fb=disabled;${P}_pgxp_mode=disabled"
+   vars="${P}_renderer_software_fb=$SOFT;${P}_pgxp_mode=disabled"
    vars="$vars;${P}_dither_mode=disabled;${P}_color_format=24bit"
    vars="$vars;${P}_msaa=${3:-1x};${P}_internal_resolution=4x"
    python3 tools/glhost/gen_mix_exe.py "$OUT/mix.exe" "$1" "$2"
@@ -72,6 +75,11 @@ for seed in 1 2 3; do
 done
 lane tex+gouraud+mask+load+fill+copy 4
 lane tex+gouraud+mask+load 2 4x
+for SOFT in enabled disabled; do
+   lane rects+tex+self+selfclut 3
+   lane rects+tex+self+selfclut 5
+done
+
 
 [ "$fail" = 0 ] || { echo 'scaled_lanes: FAIL'; exit 1; }
 echo 'scaled_lanes: PASS'

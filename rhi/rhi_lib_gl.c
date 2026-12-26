@@ -3803,6 +3803,12 @@ static void gl_palette_cache_preserve(gl_renderer *renderer,
    first_width = palette_width < VRAM_WIDTH_PIXELS - renderer->palette_cache.x
          ? palette_width : VRAM_WIDTH_PIXELS - renderer->palette_cache.x;
 
+   /* fb_texture has not followed what only the snapshot was made for
+    * (gl_vram_sync_primitive): a palette that was drawn is in fb_out. */
+   if (renderer->palette_cache.gpu_written && renderer->fb_feedback_texture.id)
+      gl_vram_sync_mirror_rect(renderer, renderer->palette_cache.x,
+            renderer->palette_cache.y, palette_width, 1);
+
    glBindFramebuffer(GL_READ_FRAMEBUFFER, renderer->vram_sync_read_fbo);
 #ifdef HAVE_OPENGLES3
    glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
