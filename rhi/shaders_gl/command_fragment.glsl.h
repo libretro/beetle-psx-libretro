@@ -1246,7 +1246,15 @@ STRINGIZE(
 )
 #if defined(FILTER_SABR) || defined(FILTER_XBR) || defined(FILTER_BILINEAR) || defined(FILTER_3POINT) || defined(FILTER_JINC2)
 STRINGIZE(
-         hd_texel = false;
+         // What is kept from the filter: the texels without bit 15 (64), or
+         // with it too (128).
+         bool unfiltered = (frag_native_flags & 128u) != 0u ||
+            ((frag_native_flags & 64u) != 0u && draw_semi_transparent == 0u);
+         if (unfiltered) {
+            texel = texel0;
+            native_modulation = native_rgb5 != 0u && !hd_on;
+         } else {
+            hd_texel = false;
 )
 #endif
 #if defined(FILTER_SABR)
@@ -1275,6 +1283,11 @@ STRINGIZE(
          native_modulation = native_rgb5 != 0u && !hd_on;
 )
 #endif
+#if defined(FILTER_SABR) || defined(FILTER_XBR) || defined(FILTER_BILINEAR) || defined(FILTER_3POINT) || defined(FILTER_JINC2)
+STRINGIZE(
+         }
+)
+#endif
 STRINGIZE(
          // HD replacement filtering overrides the SD (filtered) color when
          // the trilinear sample lands on real replacement content; the mask
@@ -1294,9 +1307,11 @@ STRINGIZE(
 )
 #if defined(FILTER_SABR) || defined(FILTER_XBR) || defined(FILTER_BILINEAR) || defined(FILTER_3POINT) || defined(FILTER_JINC2)
 STRINGIZE(
-         enhanced_texel = true;
-         if (!hd_texel && is_transparent(texel0) && opacity >= 0.5)
-            texel0.a = filtered_mask();
+         if (!unfiltered) {
+            enhanced_texel = true;
+            if (!hd_texel && is_transparent(texel0) && opacity >= 0.5)
+               texel0.a = filtered_mask();
+         }
 )
 #endif
 STRINGIZE(

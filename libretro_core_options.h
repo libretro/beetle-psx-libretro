@@ -911,7 +911,6 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       },
       "nearest"
    },
-#ifdef HAVE_VULKAN
    {
       BEETLE_OPT(filter_exclude_sprite),
       "Exclude Sprites from Filtering",
@@ -942,7 +941,6 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       },
       "disabled"
    },
-#endif
 #endif
 #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
    {

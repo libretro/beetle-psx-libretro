@@ -6,7 +6,8 @@ kinds asked for, joined by +. Triangles, quads and rectangles always; with
   drawing area and offset change); out (vertices off the edge of VRAM);
   self (textures from what was drawn, beside where they are drawn to);
   selfclut (palettes from what was drawn); rects (rectangles alone, which
-  come out the same at every internal resolution); late (the mask bit is not
+  come out the same at every internal resolution); flat2d (rectangles and
+  upright quads with their texture along them, alone); late (the mask bit is not
   asked for until three quarters of it are drawn); again (drawn anew after
   every readback, so that it goes on for as long as the content runs).
 The top left 256x256 of VRAM is then read into RAM at 100000h over and over.
@@ -88,7 +89,7 @@ def one(i):
         o = 40 if 'out' in opts else 0
         return (max(-o, min(255 + o, cx + R(-r, r + 1))), max(-o, min(255 + o, cy + R(-r, r + 1))))
     def pxy(p): return ((p[1] & 0xffff) << 16) | (p[0] & 0xffff)
-    acts = ['rect'] if 'rects' in opts else ['tri', 'quad', 'rect', 'rect']
+    acts = ['rect'] if 'rects' in opts else ['quad', 'rect'] if 'flat2d' in opts else ['tri', 'quad', 'rect', 'rect']
     if 'line' in opts: acts += ['line', 'poly']
     if 'fill' in opts: acts += ['fill']
     if 'copy' in opts: acts += ['copy', 'copy']
@@ -153,6 +154,16 @@ def one(i):
             g(pxy((x, y)))
             if tex: g((clut << 16) | R(1 << 16))
             if size == 0: g(xy(R(1, 80), R(1, 80)))
+        elif a == 'quad' and 'flat2d' in opts:
+            w, h = R(1, 80), R(1, 80)
+            x, y = R(lo, 256 - min(w, 255 - lo)), R(256 - h)
+            u, v = R(max(1, um - w)), R(256 - h)
+            tex = 1
+            g((0x2C | (semi << 1) | raw) << 24 | col())
+            for k in range(4):
+                g(xy(x + w * (k & 1), y + h * (k >> 1)))
+                g(((clut if k == 0 else tp if k == 1 else 0) << 16)
+                  | (min(255, v + h * (k >> 1)) << 8) | min(255, u + w * (k & 1)))
         else:
             n = 4 if a == 'quad' else 3
             g((0x20 | (gr << 4) | ((n == 4) << 3) | (tex << 2) | (semi << 1) | raw) << 24 | col())

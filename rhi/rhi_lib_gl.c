@@ -1493,6 +1493,9 @@ struct gl_renderer {
    bool mask_test_seen;
 
    uint8_t filter_type;
+   /* What the filter leaves alone: 1 the opaque texels, 2 every one */
+   uint8_t filter_exclude_sprite;
+   uint8_t filter_exclude_2d;
 
    /* When true we display the entire VRAM buffer instead of just
     * the visible area */
@@ -5086,6 +5089,24 @@ static bool gl_option_enabled(const char *key)
       && !strcmp(var.value, "enabled");
 }
 
+static uint8_t gl_option_exclude(const char *key)
+{
+   struct retro_variable var;
+   var.key   = key;
+   var.value = NULL;
+   if (!environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) || !var.value)
+      return 0;
+   return !strcmp(var.value, "all") ? 2 : !strcmp(var.value, "opaque") ? 1 : 0;
+}
+
+static void gl_refresh_filter_exclude(gl_renderer *renderer)
+{
+   renderer->filter_exclude_sprite =
+      gl_option_exclude(BEETLE_OPT(filter_exclude_sprite));
+   renderer->filter_exclude_2d     =
+      gl_option_exclude(BEETLE_OPT(filter_exclude_2d_polygon));
+}
+
 static enum gl_smooth_mode gl_option_smooth(void)
 {
    if (gl_option_enabled(BEETLE_OPT(super_sampling)))
@@ -6136,6 +6157,7 @@ static bool gl_renderer_new(gl_renderer *renderer, gl_draw_config config)
    renderer->mdec_yuv     = gl_option_mdec_yuv();
    renderer->scaled_uv_offset = scaled_uv_offset;
    gl_smooth_ready(renderer, gl_option_smooth());
+   gl_refresh_filter_exclude(renderer);
 
    /* Shared HD texture replacement/tracking: create the tracker over the
     * GL backend before the initial full-VRAM upload below so the upload
@@ -8239,6 +8261,7 @@ framebuffer_done:
    renderer->initial_scanline_pal   = initial_scanline_pal;
    renderer->last_scanline_pal      = last_scanline_pal;
    gl_smooth_ready(renderer, gl_option_smooth());
+   gl_refresh_filter_exclude(renderer);
 
    return reconfigure_frontend;
 }
@@ -8275,7 +8298,7 @@ static void vertex_preprocessing(
    color_blend = renderer->byte_color_storage &&
          renderer->internal_color_depth == 16 && is_semi_transparent &&
          !(is_textured && renderer->filter_type != FILTER_MODE_NEAREST &&
-           !mask_test);
+           !(v[0].native_flags & 128) && !mask_test);
    /* Textured semi-transparent polys can contain opaque texels (when
     * bit 15 of the color is set to 0). Therefore they're drawn twice,
     * once for the opaque texels and once for the semi-transparent
@@ -8561,11 +8584,36 @@ static bool gl_native_shading(const gl_renderer *renderer)
 }
 
 /* Its steps through a texture are for any colour depth, but not for what
- * reads between texels. */
-static bool gl_native_texturing(const gl_renderer *renderer, HdTextureHandle hd)
+ * reads between texels. (The shaders of SABR and xBR do not have them for
+ * what is kept from the filter either.) */
+static bool gl_native_texturing(const gl_renderer *renderer,
+      const gl_command_vertex *v, HdTextureHandle hd)
 {
-   return renderer->filter_type == FILTER_MODE_NEAREST &&
+   return (renderer->filter_type == FILTER_MODE_NEAREST ||
+            ((v->native_flags & 128) &&
+             renderer->filter_type != FILTER_MODE_SABR &&
+             renderer->filter_type != FILTER_MODE_XBR)) &&
          hd_handle_is_none(&hd);
+}
+
+/* Which texels of a primitive the filter leaves alone: those without bit 15
+ * (64), and those with it (128). As on Vulkan "Opaque Only" is what is not
+ * blended, and not under the mask test. */
+static void gl_filter_exclude(const gl_renderer *renderer,
+      gl_command_vertex *v, unsigned count, bool is_sprite, bool may_be_2d,
+      bool mask_test)
+{
+   const unsigned level = is_sprite ? renderer->filter_exclude_sprite
+      : may_be_2d ? renderer->filter_exclude_2d : 0;
+   uint8_t  flags = 64;
+   unsigned i;
+   if (!level || renderer->filter_type == FILTER_MODE_NEAREST ||
+         v[0].texture_blend_mode == 0 || (level == 1 && mask_test))
+      return;
+   if (level == 2 || !v[0].semi_transparent)
+      flags |= 128;
+   for (i = 0; i < count; i++)
+      v[i].native_flags |= flags;
 }
 
 /* Queued GP0 colours and draw-offset-adjusted positions are authoritative.
@@ -8590,7 +8638,7 @@ static void gl_build_native_triangle_interpolants(gl_renderer *renderer,
    if (!denom)
       return;
    anchor = rhi_triangle_anchor(x);
-   if (v[0].texture_blend_mode != 0 && gl_native_texturing(renderer, hd))
+   if (v[0].texture_blend_mode != 0 && gl_native_texturing(renderer, v, hd))
    {
       for (c = 0; c < 2; c++)
       {
@@ -10486,6 +10534,7 @@ void rhi_gl_push_triangle(
              !may_be_2d)
             for (i = 0; i < 3; i++)
                v[i].native_flags |= 16;
+         gl_filter_exclude(renderer, v, 3, false, may_be_2d, mask_test);
          push_primitive(renderer, v, 3, colors, GL_TRIANGLES,
                semi_transparency_mode, mask_test, set_mask, uv_offset);
       }
@@ -10647,6 +10696,7 @@ void rhi_gl_push_quad(
          if (is_sprite && (max_u > 255 || max_v > 255))
             for (i = 0; i < 4; i++)
                v[i].native_flags |= 32;
+         gl_filter_exclude(renderer, v, 4, is_sprite, may_be_2d, mask_test);
          /* Indices 0,1,2 and 1,2,3 have distinct last vertices. Pack
           * each triangle's flat plane there without expanding the quad. */
          gl_build_native_triangle_interpolants(renderer, v + 1, colors + 1, hd,

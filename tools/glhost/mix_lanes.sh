@@ -141,6 +141,14 @@ for f in 3-point bilinear xBR SABR; do
 done
 WITH=filter=bilinear
 lane line+gouraud+dither 3 gl vk
+# what is kept from the filter is the console's, blended or not (one filter
+# of each of the shader's two kinds)
+for f in bilinear SABR; do
+   WITH="filter=$f;${P}_filter_exclude_sprite=all"
+   lane rects+tex+semi+mask+copy+load+fill+self 2 gl vk
+   WITH="$WITH;${P}_filter_exclude_2d_polygon=all"
+   lane flat2d+tex+semi+mask 2 gl vk
+done
 # PGXP has nothing on any of these, so they are the console's
 WITH="pgxp_mode=memory only"
 lane tex 3 gl vk
