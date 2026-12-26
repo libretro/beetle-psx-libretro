@@ -1,5 +1,8 @@
-/* The view of a scene that goes along a line from one corner to the other
- * (patch_manager/ff7/ff_view.h), for places all over scenes of many sizes:
+/* The view of a scene (patch_manager/ff7/ff_view.h). Where a place is seen, at
+ * every distance, behind the camera too: what the GTE makes of whole units but
+ * for what the cut costs, and with no jump where it takes the quotient for
+ * its greatest. And a view that goes along a line from one corner to the
+ * other, for places all over scenes of many sizes:
  *  - it is the place the numbers without cutting have, to a 64th of a pixel;
  *  - it is less than two and a half pixels from the game's own whole pixels, worked out
  *    here from whole pixels in the game's steps, so it is taken for the same
@@ -111,9 +114,54 @@ static void scene(u32 kind, s32 lx, s32 ly, s32 hx, s32 hy)
       }
 }
 
+/* the GTE's: whole units, the quotient of 16 bits after the point and
+ * 0x1FFFF at the most, a z behind it 0 */
+static s32 gte(s32 h, s32 v, s32 z)
+{
+   u32 q;
+   v >>= 12;
+   z >>= 12;
+   if (z < 0)
+      z = 0;
+   q = z * 2 > h ? ((u32)h * 0x20000u / (u32)z + 1u) >> 1 : 0x1FFFFu;
+   if (q > 0x1FFFFu)
+      q = 0x1FFFFu;
+   return (s32)floor((double)v * q / 65536.0);
+}
+
+static void seen(void)
+{
+   s32 h, x, z;
+   for (h = 120; h <= 900; h += 39)
+      for (x = -700; x <= 700; x += 23)
+      {
+         s32 last = 0;
+         for (z = -300; z <= 2000; z++)
+         {
+            s32 at[2];
+            at[0] = x * 4096 + ((z * 977) & 4095);
+            at[1] = z * 4096 + ((x * 389) & 4095);
+            /* (what the edges of a scene leave) */
+            if (fabs(ff_view_at(h, at[0], at[1]) / 4096.0) < 500.0)
+               check(fabs(ff_view_at(h, at[0], at[1]) / 4096.0
+                        - gte(h, at[0], at[1])) < 3.0 + (z * 2 > h ?
+                        fabs(ff_view_at(h, at[0], at[1]) / 4096.0) / z : 0.0),
+                     "a place where the console has it", (u32)h, at);
+            at[0] = x * 4096;
+            at[1] = z * 4096;
+            if (z > -300)
+               check(fabs((double)(ff_view_at(h, at[0], at[1]) - last))
+                     <= 4096.0 * 8.0 * fabs((double)x) / h + 64.0,
+                     "no jump from a distance to the next", (u32)h, at);
+            last = ff_view_at(h, at[0], at[1]);
+         }
+      }
+}
+
 int main(void)
 {
    u32 kind;
+   seen();
    for (kind = 1; kind <= 2; kind++)
    {
       scene(kind, -400, -208, 400, 192);

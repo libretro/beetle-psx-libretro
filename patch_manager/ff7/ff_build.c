@@ -843,8 +843,9 @@ static void fb_keep_start(u32 i)
  * a turn of the cosine */
 #define VIEW(j)      ((s32)((volatile short *)(FA_CAMERA - 8u))[(j) * 2u])
 #define LAYERS_AT    ((const volatile short *)FIELD3_ARG)
-/* (cut twice, along a line: a little over two pixels) */
-#define FB_VIEW_FAR  (3 << 12)
+/* (cut twice, along a line: a little over two pixels; by whole units near
+ * the camera: nearly five, on the floors there are) */
+#define FB_VIEW_FAR  (5 << 12)
 #define PAN(j)       ((s32)((volatile short *)FA_PAN)[(j) * 2u])
 #define PAN_STEPS    ((s32)*(volatile short *)FA_PAN_STEPS)
 #define PAN_STEP     ((s32)*(volatile short *)FA_PAN_STEP)
@@ -880,12 +881,12 @@ static u32 fb_view(const s32 *pos, s32 *view)
          return 0;
       v[i] = on + (less >> 12) + t[i] * 4096;
    }
-   if (v[2] <= 0 || m[0x12] <= 0)
+   if (m[0x12] <= 0)
       return 0;
    for (i = 0; i < 2; i++)
    {
       const s32 in = i ? 0x78 : 0xa0;
-      s32 x = ff_ratio((u32)m[0x12], v[i], v[2]);
+      s32 x = ff_view_at(m[0x12], v[i], v[2]);
       if (x > (l[8 + i] - in) * 4096)
          x = (l[8 + i] - in) * 4096;
       if (x < (l[6 + i] + in) * 4096)

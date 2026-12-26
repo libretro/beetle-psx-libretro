@@ -27,6 +27,20 @@ static s32 ff_ratio(u32 h, s32 a, s32 d)
    return a < 0 ? -(s32)q : (s32)q;
 }
 
+/* Where v is seen, both in 4096ths, z (4096ths) away with the picture h away.
+ * The GTE takes h / z for 2 at the most: nearer than half of h, and behind
+ * the camera, it is that */
+static s32 ff_view_at(s32 h, s32 v, s32 z)
+{
+   if ((z >> 12) * 2 > h)
+      return ff_ratio((u32)h, v, z);
+   if (v > 1 << 29)
+      v = 1 << 29;
+   if (v < -(1 << 29))
+      v = -(1 << 29);
+   return v * 2;
+}
+
 /* A scene can have its view go along a line: 1 from the low edges to the high
  * ones, 2 from the low x and the high y to the other corner. The place on it
  * nearest the view, as the game works it out: for 2 the length of the line

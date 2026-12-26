@@ -1202,9 +1202,12 @@ missing at an edge.
   leave out too, so a slow scroll goes on every present and does not rest
   every other tick; with the software renderer a pixel's step comes when it is
   due. The game's whole pixels at each tick stay as they are: the follow cuts
-  down, a script's move back to where it began. A place
-  behind the camera, or a view more than three pixels from the game's, is
-  left at whole pixels.
+  down, a script's move back to where it began. The
+  GTE's quotient is 2 at the most, so nearer than half the distance of the
+  picture, and behind the camera, a place is seen at twice its x and y; 100
+  scenes have floor there (`ff_view_at`). The game cuts to whole units before,
+  which near the camera is nearly five pixels at the most on any scene's
+  floor; a view further from the game's is left at whole pixels.
 - Three scenes (numbers 0xac, 0xad and 0x1b4) have a view that goes along a
   line from one corner to the other while it follows an actor (0x800a45d4;
   the byte at 0x14 of the layers' words, 1 or 2; a script's move is not kept
