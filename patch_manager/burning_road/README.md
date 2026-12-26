@@ -23,6 +23,7 @@ reworked (see below).
   the addresses `generate.py` writes into a header for it (see
   Widescreen).
 - `fastio.S`: Fast I/O's guest code, built per version (see Fast I/O).
+- `wait.S`: the race's scanline wait (see Code Optimizations).
 - `geometry.S`: Geometry Correction's guest code, the same for every
   version (see Geometry Correction).
 - `gfx.S`, `gfx.c`: Graphics Enhancements' guest code, built per version
@@ -210,17 +211,22 @@ of vertical blanks in a 25-word loop that reads the count in RAM and
 counts its turns down to a give-up (USA 0x80045064, Europe 0x80044e48,
 Japan 0x800466b4; the words are in `generate.py`, checked against each
 executable). It is listed as a `patch_manager_loop_t`, and the
-interpreter passes its turns; nothing is written into the game.
+interpreter passes its turns in the menus.
 
-- Where it helps: wherever the game waits in VSync(), which is the menus
-  (measured on the interpreter, minimum of five runs of 600 frames from
-  a state: about 20% less host time on the race selection screen).
-- Where it does not: the race paces itself by polling root counter 1
-  until 507 lines have passed (below), a device register the interpreter
-  cannot foretell; and the race's loading screen waits on the disc.
-- Exact: RAM and the picture after 600 frames from a menu state and from
-  a race state are byte for byte the same with it on and off, and the
-  lane's `wait` test passes for all three serials on both CPU cores.
+The race has its own wait. The branch back to GetRCnt(1) (USA
+`0x80041264`) jumps to `wait.S` at 0x80829010. If the game's test has
+already passed, the code continues after the branch. Otherwise it yields
+to the next device event through `PATCH_MANAGER_IDLE_PORT` between
+reads of the line count. At line 506 it returns to the original call so
+the game makes the final test against 507. The game still chooses
+whether to wait. The loading screen's wait on the disc is unchanged.
+
+The race wait preserves the game's line target. An interrupt can now
+save a return address in the wait code and different temporary registers
+than it would in the library loop. States from a test build can have
+the race branch pointing to 0x80827010. Redirect that branch while
+leaving the old code available to finish. Earlier Fast I/O versions
+also used this address.
 
 ## How the game paces itself
 
@@ -972,8 +978,8 @@ with their last: free code outside a section still waits while the DMA
 has the bus (`cpu.h`).
 
 The CPU takes four free ranges. With FPS Unlock, Widescreen, Geometry
-Correction, Fast I/O and this patch, the patches' code in patch memory
-is five, so `patch_manager_free_ranges` gives it as one range.
+Correction, Code Optimizations, Fast I/O and this patch, six routines
+use patch memory. `patch_manager_free_ranges` gives them one range.
 
 Checks before the overlap and larger areas (USA, from the menu,
 Championship, a car, a race):
