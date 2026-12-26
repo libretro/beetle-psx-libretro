@@ -168,6 +168,13 @@ struct lightrec_ops {
 	void (*cop2_op)(struct lightrec_state *state, u32 op);
 	void (*enable_ram)(struct lightrec_state *state, _Bool enable);
 	_Bool (*hw_direct)(u32 kaddr, _Bool is_write, u8 size);
+	/* Optional: a loop that does nothing but wait loads from kaddr. What
+	 * it finds there is the same up to a cycle count: no more than *until,
+	 * lowered to it. Returns the cycles the load takes besides the
+	 * opcode's own, or -1 for a load that has to be made each time. With
+	 * it a loop goes to its last turn before that cycle count at once,
+	 * and leaves everything as if it had been run. */
+	s32 (*wait_load)(struct lightrec_state *state, u32 kaddr, u32 *until);
 	void (*code_inv)(void *addr, u32 len);
 	/* The code buffer's address is where its code runs. Where that cannot
 	 * be written to, this is how much further on it is written, and

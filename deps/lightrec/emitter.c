@@ -241,6 +241,208 @@ static void rec_special_JALR(struct lightrec_cstate *state, const struct block *
 				   true);
 }
 
+static void call_to_c_wrapper(struct lightrec_cstate *state,
+			      const struct block *block, u32 arg,
+			      enum c_wrappers wrapper);
+
+/* Whether the opcodes from target to the branch back to it at offset are a
+ * loop that only waits: it loads, works out whether to go on and changes
+ * nothing. Every turn of it is like the one before then, while what it loads
+ * is: nothing it reads is left by the turn before. addr is given the loads'
+ * registers and offsets, or their addresses where the loop makes them. */
+struct wait_load {
+	u32 addr;
+	u8 rs;		/* 0: addr is the address */
+};
+
+static bool rec_wait_loop(const struct lightrec_cstate *state,
+			  const struct block *block, u16 target, u16 offset,
+			  struct wait_load *loads, u32 *loop)
+{
+	const struct opcode *op;
+	u32 values[32], known = BIT(0), written = 0, late = 0, reads = 0;
+	u32 cycles = 0, nb = 0, last = offset, all_written = 0;
+	unsigned int i;
+	u64 mask;
+	u8 reg;
+
+	if (!state->state->ops.wait_load || state->free_block)
+		return false;
+
+	op = &block->opcode_list[offset];
+	if (!op_flag_no_ds(op->flags))
+		last++;
+	if (last - target >= 16)
+		return false;
+
+	for (i = target; i <= last; i++)
+		all_written |= (u32)opcode_write_mask(block->opcode_list[i].c);
+	all_written &= ~BIT(0);
+	values[0] = 0;
+
+	for (i = target; i <= last; i++) {
+		union code c = block->opcode_list[i].c;
+		u32 flags = block->opcode_list[i].flags, value = 0;
+		bool is_known = false, load = false;
+
+		if (op_flag_load_delay(flags) || op_flag_load_early(flags)
+		    || op_flag_load_discard(flags))
+			return false;
+
+		cycles += lightrec_rec_cycles_of_opcode(state, c);
+		if (!c.opcode)
+			goto next;
+
+		switch (c.i.op) {
+		case OP_LUI:
+			is_known = true;
+			value = (u32)c.i.imm << 16;
+			break;
+		case OP_ORI:
+			is_known = known & BIT(c.i.rs);
+			if (is_known)
+				value = values[c.i.rs] | c.i.imm;
+			break;
+		case OP_ADDIU:
+			is_known = known & BIT(c.i.rs);
+			if (is_known)
+				value = values[c.i.rs] + (u32)(s32)(s16)c.i.imm;
+			break;
+		case OP_ANDI:
+		case OP_XORI:
+		case OP_SLTI:
+		case OP_SLTIU:
+			break;
+		case OP_LB:
+		case OP_LBU:
+		case OP_LH:
+		case OP_LHU:
+		case OP_LW:
+			if (nb == LIGHTREC_WAIT_LOADS)
+				return false;
+			load = true;
+			loads[nb].addr = (u32)(s32)(s16)c.i.imm;
+			if (known & BIT(c.i.rs)) {
+				loads[nb].rs = 0;
+				loads[nb].addr += values[c.i.rs];
+			} else if (all_written & BIT(c.i.rs)) {
+				/* (a pointer it has loaded) */
+				return false;
+			} else {
+				loads[nb].rs = c.i.rs;
+			}
+			nb++;
+			break;
+		case OP_META:
+			if (c.m.op != OP_META_MOV && c.m.op != OP_META_EXTC
+			    && c.m.op != OP_META_EXTS && c.m.op != OP_META_COM)
+				return false;
+			break;
+		case OP_SPECIAL:
+			switch (c.r.op) {
+			case OP_SPECIAL_SLL:
+			case OP_SPECIAL_SRL:
+			case OP_SPECIAL_SRA:
+			case OP_SPECIAL_SLLV:
+			case OP_SPECIAL_SRLV:
+			case OP_SPECIAL_SRAV:
+			case OP_SPECIAL_ADDU:
+			case OP_SPECIAL_SUBU:
+			case OP_SPECIAL_AND:
+			case OP_SPECIAL_OR:
+			case OP_SPECIAL_XOR:
+			case OP_SPECIAL_NOR:
+			case OP_SPECIAL_SLT:
+			case OP_SPECIAL_SLTU:
+				break;
+			default:
+				return false;
+			}
+			break;
+		case OP_J:
+		case OP_BEQ:
+		case OP_BNE:
+		case OP_BLEZ:
+		case OP_BGTZ:
+		case OP_REGIMM:
+			if (i != offset || (c.i.op == OP_REGIMM
+			    && c.r.rt != OP_REGIMM_BLTZ && c.r.rt != OP_REGIMM_BGEZ))
+				return false;
+			break;
+		default:
+			return false;
+		}
+
+		for (reg = 1, reads = 0; reg < 32; reg++) {
+			if (opcode_reads_register(c, reg))
+				reads |= BIT(reg);
+		}
+		/* A register that a turn writes, and reads before that (or
+		 * right after a load to it): the turn before's */
+		if (reads & all_written & (~written | late))
+			return false;
+next:
+		mask = c.opcode ? opcode_write_mask(c) : 0;
+		if (mask >> 32)
+			return false;
+		written |= (u32)mask;
+		late = load ? (u32)mask : 0;
+		known &= ~(u32)mask | BIT(0);
+		if (is_known && c.i.rt) {
+			known |= BIT(c.i.rt);
+			values[c.i.rt] = value;
+		}
+	}
+
+	if (!cycles || cycles > 0xff)
+		return false;
+
+	*loop = LIGHTREC_WAIT_LOOP(cycles, nb, block->pc + (offset << 2));
+	return true;
+}
+
+/* At a loop's branch back, taken, with every register stored. Where many
+ * turns are left before the code stops, ask how many can be passed. */
+static void rec_wait_loop_end(struct lightrec_cstate *state,
+			      const struct block *block, u16 target, u16 offset)
+{
+	struct regcache *reg_cache = state->reg_cache;
+	struct wait_load loads[LIGHTREC_WAIT_LOADS];
+	jit_state_t *_jit = block->_jit;
+	jit_node_t *to_end;
+	unsigned int i;
+	u32 loop;
+	u8 tmp;
+
+	if (!rec_wait_loop(state, block, target, offset, loads, &loop))
+		return;
+
+	jit_note(__FILE__, __LINE__);
+
+	lightrec_regcache_reset(reg_cache);
+	to_end = jit_blei(LIGHTREC_REG_CYCLE, 2 * LIGHTREC_WAIT_CYCLES(loop));
+
+	tmp = lightrec_alloc_reg_temp(reg_cache, _jit);
+	for (i = 0; i < LIGHTREC_WAIT_NB(loop); i++) {
+		if (loads[i].rs) {
+			jit_ldxi_i(tmp, LIGHTREC_REG_STATE,
+				   lightrec_offset(regs.gpr) + loads[i].rs * 4);
+			if (loads[i].addr)
+				jit_addi(tmp, tmp, (s32)loads[i].addr);
+		} else {
+			jit_movi(tmp, (s32)loads[i].addr);
+		}
+		jit_stxi_i(lightrec_offset(wait_addr) + i * 4,
+			   LIGHTREC_REG_STATE, tmp);
+	}
+	lightrec_free_reg(reg_cache, tmp);
+
+	call_to_c_wrapper(state, block, loop, C_WRAPPER_WAIT_LOOP);
+	lightrec_regcache_reset(reg_cache);
+
+	jit_patch(to_end);
+}
+
 static void rec_J(struct lightrec_cstate *state, const struct block *block, u16 offset)
 {
 	struct regcache *reg_cache = state->reg_cache;
@@ -297,6 +499,7 @@ static void rec_J(struct lightrec_cstate *state, const struct block *block, u16 
 		if (is_forward)
 			branch->branch = jit_b();
 		else {
+			rec_wait_loop_end(state, block, (u16)target_offset, offset);
 			/* A back-edge is a cycle-budget check point */
 			jit_stxi_i(lightrec_offset(check_cycle_delta),
 				   LIGHTREC_REG_STATE, LIGHTREC_REG_CYCLE);
@@ -450,6 +653,9 @@ static void rec_b(struct lightrec_cstate *state, const struct block *block, u16 
 		else if (is_forward)
 			branch->branch = jit_b();
 		else {
+			if (!link)
+				rec_wait_loop_end(state, block,
+						  (u16)target_offset, offset);
 			/* A back-edge is a cycle-budget check point */
 			jit_stxi_i(lightrec_offset(check_cycle_delta),
 				   LIGHTREC_REG_STATE, LIGHTREC_REG_CYCLE);
@@ -1544,6 +1750,8 @@ static void call_to_c_wrapper(struct lightrec_cstate *state,
 
 	lightrec_regcache_mark_live(reg_cache, _jit);
 	jit_callr(tmp);
+	if (LIGHTREC_CYCLE_RETURNED)
+		jit_retval_i(LIGHTREC_REG_CYCLE);
 
 	lightrec_free_reg(reg_cache, tmp);
 	lightrec_regcache_mark_live(reg_cache, _jit);

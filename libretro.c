@@ -1651,6 +1651,22 @@ static INLINE void SetProcessorStop(void)
    CPU_SetEventNT(first_real_ts & RunningNT);
 }
 
+/* Up to when a register of the GPU's or the DMA controller's is read the
+ * same: the next event that does something, whether the processor stops for
+ * it or not. An idle device's do nothing. */
+int32_t PSX_NextChangeTS(void)
+{
+   const struct event_list_entry *e = events[PSX_EVENT__SYNFIRST].next;
+   int32_t ts = first_real_ts;
+
+   while(virtual_events & (1U << e->which))
+      e = e->next;
+
+   if(e->event_time < ts)
+      ts = e->event_time;
+   return ts;
+}
+
 bool PSX_AnyEventVirtual(void)
 {
    return virtual_events != 0;

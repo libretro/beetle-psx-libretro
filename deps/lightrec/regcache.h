@@ -28,6 +28,15 @@
 #  define FIRST_TEMP 1
 #endif
 
+/* On ARM the cycles' register is one that a function gives back as it was:
+ * the C wrapper returns the count instead, which its callback may have
+ * changed */
+#if defined(__arm__)
+#  define LIGHTREC_CYCLE_RETURNED 1
+#else
+#  define LIGHTREC_CYCLE_RETURNED 0
+#endif
+
 #include "lightrec-private.h"
 
 #define FIRST_REG 0

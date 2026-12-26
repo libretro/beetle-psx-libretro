@@ -192,8 +192,19 @@ enum c_wrappers {
 	C_WRAPPER_PGXP_MFC2,
 	C_WRAPPER_PGXP_MTC2,
 	C_WRAPPER_STORE_WATCHED,
+	C_WRAPPER_WAIT_LOOP,
 	C_WRAPPERS_COUNT,
 };
+
+/* The loads a loop that only waits can have, and what there is of one in
+ * the word given to C_WRAPPER_WAIT_LOOP: the cycles of a turn, how many
+ * loads, and its branch's address */
+#define LIGHTREC_WAIT_LOADS 3
+#define LIGHTREC_WAIT_CYCLES(x)	((x) & 0xff)
+#define LIGHTREC_WAIT_NB(x)	(((x) >> 8) & 0x3)
+#define LIGHTREC_WAIT_LOOP(cycles, nb, pc) \
+	((cycles) | (nb) << 8 | ((pc) >> 2 & 0x1fffff) << 10 \
+	 | ((pc) >> 28 & 1) << 31)
 
 #define LIGHTREC_MAX_TARGETS 512
 
@@ -281,6 +292,15 @@ struct lightrec_state {
 	 * to know which of its skipped events the old cadence would have
 	 * run before an I/O access in the current block. */
 	u32 check_cycle_delta;
+
+	/* The last end of a turn of a loop that only waits (rec_wait_loop()):
+	 * which loop, its loads' addresses, and the cycle counts it was at
+	 * and was to stop at. wait_loop is 0 once compiled code has been
+	 * left. */
+	u32 wait_loop;
+	u32 wait_addr[LIGHTREC_WAIT_LOADS];
+	u32 wait_cycle;
+	u32 wait_target;
 	u32 old_cycle_counter;
 	u32 cycles_per_op;
 	u32 cycles_per_op_mem;

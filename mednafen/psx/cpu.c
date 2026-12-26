@@ -3245,9 +3245,44 @@ static void enable_ram(struct lightrec_state *state, _Bool enable)
 	}
 }
 
+/* Where a loop that waits looks, and until when it finds the same there
+ * (lightrec_ops): memory changes where the processor stops, and so do the
+ * interrupts, which an event before that never makes. */
+static int32_t wait_load(struct lightrec_state *state, uint32_t kaddr,
+		uint32_t *until)
+{
+	int32_t ts = next_event_ts;
+
+	(void)state;
+	/* a disc with patches: free code, memory that is kept, the scan's
+	 * time apart from the console's */
+	if (cpu_free_watch || cpu_keep || GPU_StockTime())
+		return -1;
+
+	if (kaddr < PSX_RAM_WINDOW_SIZE
+			|| (kaddr >= 0x1F800000 && kaddr < 0x1F800400))
+		return 0;
+	if ((kaddr & ~7U) == 0x1F801070)
+		;
+	else if ((kaddr & ~3U) == 0x1F801814
+			|| (kaddr >= 0x1F801080 && kaddr <= 0x1F8010FF))
+		ts = PSX_NextChangeTS();
+	else
+		return -1;
+
+	if (next_event_ts < ts)
+		ts = next_event_ts;
+	if (ts <= 0)
+		*until = 0;
+	else if ((uint32_t)ts < *until)
+		*until = (uint32_t)ts;
+	return 1;
+}
+
 static struct lightrec_ops ops = {
 	.cop2_op = cop2_op,
 	.enable_ram = enable_ram,
+	.wait_load = wait_load,
 };
 
 static void pgxp_unaligned_access(struct lightrec_state *state,
@@ -3292,6 +3327,7 @@ static struct lightrec_ops pgxp_ops = {
 	.cop2_notify = pgxp_cop2_notify,
 	.cop2_op = cop2_op,
 	.enable_ram = enable_ram,
+	.wait_load = wait_load,
 };
 
 /* Geometry Correction (Internal): a screen position stored */
@@ -3319,6 +3355,7 @@ static struct lightrec_ops pgxp_patch_ops = {
 	.cop2_store = pgxp_patch_cop2_store,
 	.cop2_op = cop2_op,
 	.enable_ram = enable_ram,
+	.wait_load = wait_load,
 };
 
 static int lightrec_plugin_init(PS_CPU *self)

@@ -641,6 +641,38 @@ LIGHTREC_HW_STORE(sb)
 LIGHTREC_HW_STORE(sh)
 LIGHTREC_HW_STORE(sw)
 
+/* The end of a turn of a loop that only waits (rec_wait_loop()), which goes
+ * on to the next one. The turn before it began here too if it took what one
+ * takes and nothing else was run: one takes longer to leave the loop and be
+ * back. Then the next turns are the same until something its loads see can
+ * change, or the code is to stop: all but the last of them are passed. */
+static void lightrec_wait_loop_cb(struct lightrec_state *state, u32 loop)
+{
+	u32 until = state->target_cycle, cycle = state->current_cycle;
+	u32 turn = LIGHTREC_WAIT_CYCLES(loop);
+	unsigned int i;
+	s32 extra;
+
+	for (i = 0; i < LIGHTREC_WAIT_NB(loop); i++) {
+		extra = state->ops.wait_load(state, kunseg(state->wait_addr[i]),
+					     &until);
+		if (extra < 0) {
+			state->wait_loop = 0;
+			return;
+		}
+		turn += (u32)extra;
+	}
+
+	if (state->wait_loop == loop && state->wait_target == state->target_cycle
+	    && cycle - state->wait_cycle == turn && (s32)(until - cycle) > 0)
+		cycle += (until - cycle - 1) / turn * turn;
+
+	state->current_cycle = cycle;
+	state->wait_loop = loop;
+	state->wait_target = state->target_cycle;
+	state->wait_cycle = cycle;
+}
+
 static void lightrec_rw_generic_cb(struct lightrec_state *state, u32 arg)
 {
 	struct block *block;
@@ -1705,7 +1737,10 @@ static struct block * generate_wrapper(struct lightrec_state *state, bool live_a
 		}
 	}
 
-	jit_ret();
+	if (LIGHTREC_CYCLE_RETURNED && !live_alu)
+		jit_retr(LIGHTREC_REG_CYCLE);
+	else
+		jit_ret();
 	jit_epilog();
 
 	block->_jit = _jit;
@@ -2709,6 +2744,7 @@ u32 lightrec_execute(struct lightrec_state *state, u32 pc, u32 target_cycle)
 
 	state->target_cycle = target_cycle;
 	state->curr_pc = pc;
+	state->wait_loop = 0;
 
 	do {
 		block_trace = get_next_block_func(state, state->curr_pc);
@@ -2972,6 +3008,7 @@ struct lightrec_state * lightrec_init(char *argv0,
 
 	state->c_wrappers[C_WRAPPER_RW] = lightrec_rw_cb;
 	state->c_wrappers[C_WRAPPER_STORE_WATCHED] = lightrec_store_watched_cb;
+	state->c_wrappers[C_WRAPPER_WAIT_LOOP] = lightrec_wait_loop_cb;
 	state->c_wrappers[C_WRAPPER_LW] = lightrec_lw_cb;
 	state->c_wrappers[C_WRAPPER_SW] = lightrec_sw_cb;
 	state->c_wrappers[C_WRAPPER_RW_GENERIC] = lightrec_rw_generic_cb;

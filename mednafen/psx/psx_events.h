@@ -40,6 +40,7 @@ void PSX_SetEventNT(const int type, const int32_t next_timestamp);
 /* Mark an event virtual (the CPU does not stop for it) or real. */
 void PSX_EventVirtual(const int type, bool virt);
 bool PSX_AnyEventVirtual(void);
+int32_t PSX_NextChangeTS(void);
 /* A device's event the processor need not stop for before end: the handler
  * runs it as ever, at its own time, where the processor next stops for
  * another event or reaches a device. The GPU's while it draws, the timers'
