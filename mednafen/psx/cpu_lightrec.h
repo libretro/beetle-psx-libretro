@@ -422,6 +422,10 @@ static int32_t LR_NAME(lightrec_plugin_execute)(PS_CPU *self, int32_t timestamp)
       {
          PC = CPU_Exception(EXCEPTION_SYSCALL, PC, PC, 0);
       }
+      else if (flags & LIGHTREC_EXIT_BREAK)
+         PC = CPU_Exception(EXCEPTION_BP, PC, PC, 0);
+      else if (flags & LIGHTREC_EXIT_UNKNOWN_OP)
+         PC = CPU_Exception(EXCEPTION_RI, PC, PC, 0);
 
 #ifdef LIGHTREC_DEBUG
       if (timestamp >= lightrec_begin_cycles && PC != oldpc)
