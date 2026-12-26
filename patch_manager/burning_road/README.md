@@ -23,6 +23,7 @@ reworked (see below).
   the addresses `generate.py` writes into a header for it (see
   Widescreen).
 - `fastio.S`: Fast I/O's guest code, built per version (see Fast I/O).
+- `wait.S`: the race's scanline wait (see Code Optimizations).
 - `geometry.S`: Geometry Correction's guest code, the same for every
   version (see Geometry Correction).
 - `gfx.S`, `gfx.c`: Graphics Enhancements' guest code, built per version
@@ -140,11 +141,15 @@ writes for it (`build_ws`):
   and the time to qualify (9 by 17 letters along the bottom) about the
   left, so its letters keep together as they cross the anchors. The
   strip across the top while the car leads ("RACE LEADER", two pieces of
-  161 by 39) keeps the screen's width: each piece is narrowed about the
-  middle, lettering and all, and what that leaves of it at its outer side
-  is a quad of a column of texels near its outer edge stretched (the
-  very edge column can be clear). A whole screen's width (a fade) is
-  left as it is.
+  161 by 39) keeps the screen's width. Narrow the middle 318 columns
+  about the centre, leaving out the overlap and the outermost checks.
+  Each half spans three repeats of 53 columns. The odd count keeps
+  pixel centres off the boundaries between checks. Continue the pattern
+  out to either side with 53 columns from the unlettered right margin,
+  alternating the first check of each repeat. Add one 2048-pixel
+  period to the Y coordinates so the GPU draws at the same position
+  but Geometry Correction cannot take a projected vertex for a corner
+  of the strip. A whole screen's width (a fade) is left as it is.
 - Every other picture (the title, the menus and the car you choose, the
   results, the screens between) is copied whole, narrowed about the
   middle, and sent with two black tiles over the sides: 4:3 in the
@@ -164,7 +169,9 @@ Guest memory (patch memory): what the code keeps at 0x80800000 (its
 first word the GTE's, the setting at +16), the buffer DrawPrim's copies
 go in, the HUD's buffer for each of the two tables (0x2000 bytes each)
 and the whole lists' two (0xC800 bytes each: the race's end, a whole
-list, is about 45 KB), to 0x8081D180; the code at 0x8081D200.
+list, is about 45 KB), to 0x8081D180; the code at 0x8082A000.
+A state using the previous code at 0x8081D200 keeps that code intact
+while the game's calls are redirected to the new entries.
 
 The Widescreen of before was code of its own (`widescreen.c`, at
 0x80824020, and earlier at 0x80820020 + n * 0x1000, n = 0..3), which
@@ -204,17 +211,22 @@ of vertical blanks in a 25-word loop that reads the count in RAM and
 counts its turns down to a give-up (USA 0x80045064, Europe 0x80044e48,
 Japan 0x800466b4; the words are in `generate.py`, checked against each
 executable). It is listed as a `patch_manager_loop_t`, and the
-interpreter passes its turns; nothing is written into the game.
+interpreter passes its turns in the menus.
 
-- Where it helps: wherever the game waits in VSync(), which is the menus
-  (measured on the interpreter, minimum of five runs of 600 frames from
-  a state: about 20% less host time on the race selection screen).
-- Where it does not: the race paces itself by polling root counter 1
-  until 507 lines have passed (below), a device register the interpreter
-  cannot foretell; and the race's loading screen waits on the disc.
-- Exact: RAM and the picture after 600 frames from a menu state and from
-  a race state are byte for byte the same with it on and off, and the
-  lane's `wait` test passes for all three serials on both CPU cores.
+The race has its own wait. The branch back to GetRCnt(1) (USA
+`0x80041264`) jumps to `wait.S` at 0x80829010. If the game's test has
+already passed, the code continues after the branch. Otherwise it yields
+to the next device event through `PATCH_MANAGER_IDLE_PORT` between
+reads of the line count. At line 506 it returns to the original call so
+the game makes the final test against 507. The game still chooses
+whether to wait. The loading screen's wait on the disc is unchanged.
+
+The race wait preserves the game's line target. An interrupt can now
+save a return address in the wait code and different temporary registers
+than it would in the library loop. States from a test build can have
+the race branch pointing to 0x80827010. Redirect that branch while
+leaving the old code available to finish. Earlier Fast I/O versions
+also used this address.
 
 ## How the game paces itself
 
@@ -278,7 +290,7 @@ console's own time. It has no `PATCH_MANAGER_FPS_TYPE`, so the core
 shows no FPS Unlock Type option for this game: there is only
 Interpolated (see "Why no Real" below). Code in patch memory: `fps.S` (the
 entry) and `fps.c` (the builder), built per version by `generate.py`
-(code at 0x80840000, the kept registers at 0x80848000, the state at
+(code at 0x80844000, the kept registers at 0x80848000, the state at
 0x80830000 with the two ticks' sets 0x1000 after it, the stack below
 0x80860000).
 
@@ -479,6 +491,14 @@ and the game's matrix is `br_camera_matrix`'s for the game's angles to
 little). Elsewhere, and across a tick where an angle moved more than
 0x100 or the place more than 0x200, the view goes as before, place and
 matrix k of the way.
+
+All three tracks scroll their backdrops by a whole pixel for every
+four units of pitch or yaw. At higher resolutions those steps stand
+out against the smoother view. FPS Unlock uses the same fractional
+angles as the camera to position the backdrop between steps. A pair
+of drawing offsets selects a picture layer for the backdrop alone,
+including both strips on Advanced and Expert. At native resolution
+the layer keeps the game's whole pixels.
 
 Each car's own pitch and roll (its model's angles 0 and 2), where the
 steps come from, are followed the same way (`br_camera_tilt_step`) and
@@ -777,8 +797,8 @@ less the copy's 40 frames, and with its loading screen.
 ## Graphics Enhancements
 
 ON draws the track twice as far, and the cars, the traffic and the
-other models twice as far, on every version. Nearer than the game's own
-distance nothing changes.
+other models twice as far, on every version. It also keeps the
+driver's tyres from showing through the bodywork.
 
 How the game draws its track (USA addresses; `generate.py` has every
 version's under `gfx`):
@@ -802,23 +822,36 @@ track (USA `0x80041104`); that jal leads into the code. FPS Unlock's
 pictures between ticks call the same code after the track, while the
 site holds that jal. In a free section:
 
-- every block of the track is drawn again, by a copy of `0x80020464` in
-  patch memory. Of each face it keeps only what the game left out for
-  its depth, from bucket 5,742 (one bucket of overlap, so a face the two
-  round differently is drawn twice rather than not at all) out to twice
-  the game's distance. A block none of whose vertices can be that far
-  is passed over: its bound (the middle of its vertices' box and the
-  farthest of them from it, worked out once for a track) against the
-  view's depth row, pitch and all. What the cells' lists leave out
-  nearer, as hidden, stays out;
-- while the copy draws, the depth row of the view (`0x800c54e0`) and of
-  the level heading's matrix is halved, and so is the GTE's H. H over
-  depth is unchanged, so the projection and the depth cue (the far
-  colour) are the game's. The depth fits the GTE's 16 bits out to twice
-  the distance, and the copy's tests and buckets are at the game's
-  scale;
-- the faces go into a table of the code's own: 1,023 buckets, 8 of the
-  game's each, after the tag the table is linked out from. The table is
+- a copy of `0x80020464` in patch memory draws the distant blocks.
+  The camera can move across a whole cell without the list changing.
+  A block missing from that list can have faces well short of bucket
+  5,743. Starting the copy there left holes in the road and scenery.
+  Allow 320 far buckets (20,480 units, a cell diagonal with room for
+  pitch) behind the game's drawing. Half that allowance goes into
+  the block test, the rest lets the copy keep the nearer faces of a
+  block that passes. The test uses the middle of the vertices' box and
+  their farthest distance from it, worked out once per track, against
+  the view's depth row. The game's drawing still goes on top;
+- a turn can put long rows of scenery far to the side. The GTE limits
+  X and Y to signed 16 bits *before* projection. Reducing just depth
+  and H kept the road in range but pinned those rows to the same X.
+  Scale all three rows of the view matrix (`0x800c54e0`) by a quarter
+  for the copy. H stays as it is. This preserves X/Z and Y/Z and
+  extends the lateral range from 32,767 to 131,068 units. The separate
+  level heading used to test the block's distance is at half scale.
+  Match the depth tests and bucket shifts to the new units. The GTE
+  uses H/Z for the depth cue as well as for projection. With Z at
+  quarter scale, divide its coefficient DQA by four for the copy
+  so a face keeps its shading as it passes into the game's view;
+- when the patch knows the screen scale and centre, test the block's
+  full extent against the sides before calling the drawer. Even its
+  closest horizontal point at its farthest depth must miss the screen
+  by four pixels, allowing 512 more units for rounding. Otherwise
+  leave the test to the game's drawer;
+- the faces go into a table of the code's own, 1,343 buckets of 8 of
+  the game's each, after the tag the table is linked out from. The
+  first 320 cover the overlap. The remaining 1,023 keep the previous
+  depth order and far limit. Only those 1,343 are linked. The table is
   linked in first in the entry after the backdrop's (0x176e), so it is
   drawn after the backdrop, whatever puts that in, and before every
   other entry. Their primitives go into an area of the code's own. The
@@ -830,7 +863,7 @@ site holds that jal. In a free section:
   link with it: that link is taken out before the picture's own goes in;
 - the console's RAM the copy and its calls write (the block's place and
   its rotation, the cull vector, the two translations, two words of the
-  drawer's), the GTE's registers, the two matrices and H are put back as
+  drawer's), the GTE's registers and the two matrices are put back as
   the game left them. The only word of the game's that changes is the
   link of entry 0x176e.
 
@@ -844,6 +877,30 @@ It is made again when one of those words changes. In the copy:
   quad's sum of SZ) is a jal of `br_gfx_map3`/`br_gfx_map4`, which give
   the far table's bucket;
 - each test of the bucket against 5,743 lets any bucket but 0 through.
+- For the common type 7 quads, `br_gfx_quad` projects the same corners
+  in the same order and stores their screen positions directly in the
+  primitive. After RTPT and RTPS all four depths are in SZ0 through SZ3.
+  Summing those registers avoids the drawer's stack round trip. Skip
+  the lighting and linking of a quad with all four corners beyond the
+  same side of the screen. Keep the edge column for subpixel placement.
+  When loading a state, rebuild the copy if its jump still points at
+  a previous build's quad routine.
+
+The beginner course's windmill towers are track blocks. The blades are
+turning models (object type 5) drawn separately by `0x80022560`. Their
+textured quads used to drop out when the GTE's signed IR3 saturated
+at 32,767, even with a valid projection depth. Test SZ saturation
+instead at `0x80023100`. Leave the game's bucket alone on its own pass.
+
+For blades beyond the game's last bucket, `draw_windmills` runs the
+same drawer on a copy of the rotating model after the distant blocks.
+It uses their scaled view, primitive area and ordering table so nearer
+scenery still covers the blades. If the game drew the model, allow
+only a small overlap at the last bucket for rounding. If the whole
+model missed the game's side test, use the track's overlap instead.
+`br_gfx_turn_depth` reads that cutoff after the copy and maps the face
+depth into the distant table. Restore the game's primitive cursor,
+table pointer, lighting and rotation before leaving the pass.
 
 The models (the cars, the traffic and the race's other objects) are
 drawn out to a depth less their radius of 24,000, half the track's
@@ -865,7 +922,17 @@ under `gfx`, `models`), and its delay slot runs as before:
   nothing; the routine it leads to is one of the seven) returns before
   its `subu` with the depth moved so the `subu` gives the half.
 
-The models' faces go into the game's table at their depth, which it
+The car drawer (`0x8001a454`) walks a chain of parts. The body panels
+cover several wheel faces, whose average depths change as the wheels
+turn. In the existing hook at `0x8001a604`, reload the game's ordering
+table for every part. For the four wheels of the player's car (pointers
+at +52 through +64 of the first car record), when it is the view car
+and the part depth is below 4,096, offset that base by 34 buckets
+(272 units, about one large tyre diameter). This draws the wheels
+behind the panels without changing their projection, steering or
+internal face order. The depth guard leaves room in the table.
+
+The other faces go into the game's table at their depth, which it
 holds to its end (a depth of about 48,000); the GTE's depth holds
 48,000 at full scale. A race goes as
 it goes with the track alone: the pass counter and the cars are the
@@ -874,9 +941,15 @@ counted, so a tick can end sooner, never later.
 
 Guest memory: state at 0x80860000 (256 words, zeroed as the patch goes
 in, param at +4), the entries' kept registers at 0x80860400, the copy at
-0x80861000, the far tables (4 KiB each) at 0x80864000, the stack below
-0x80870000, the code at 0x80870000, the three areas (149 KiB each) from
-0x80880000. The model stubs keep each routine's `$ra` at 0x80860500.
+0x80861000, the far tables (8 KiB each) at 0x80864000, the stack below
+0x80870000, the code at 0x80874000, the three areas (277 KiB each) from
+0x80880000 and the block bounds at 0x80950000. The model stubs keep
+each routine's `$ra` at 0x80860500. The former 149 KiB areas could run
+out of room for the next block even without the overlap. A state from
+that layout has its bounds rebuilt at the new address. FPS Unlock calls
+this drawer between ticks, so both sets of entry points move together.
+The previous code at 0x80840000 and 0x80870000 stays intact in states
+that still have a call in progress.
 
 The far table and the far primitives are in patch memory, and take none
 of the console's time: the DMA reads a list there at no time (`dma.c`),
@@ -897,18 +970,19 @@ picture alone (Geometry Correction's vertices for it), leaves it out too
 (`BR_GFX_SKIP`). That is two passes of the six a tick has at 120.
 
 While the copy draws, Geometry Correction (Internal) is told the depths
-are at half scale (`PATCH_MANAGER_GEOMETRY_SCALE_PORT`, 2, and 1 after),
-as Ridge Racer's far block does.
+are at quarter scale (`PATCH_MANAGER_GEOMETRY_SCALE_PORT`, 4, and 1
+after).
 
 The entries open the free section with their first word and close it
 with their last: free code outside a section still waits while the DMA
 has the bus (`cpu.h`).
 
 The CPU takes four free ranges. With FPS Unlock, Widescreen, Geometry
-Correction, Fast I/O and this patch, the patches' code in patch memory
-is five, so `patch_manager_free_ranges` gives it as one range.
+Correction, Code Optimizations, Fast I/O and this patch, six routines
+use patch memory. `patch_manager_free_ranges` gives them one range.
 
-Checked (USA, from the menu: Championship, a car, a race):
+Checks before the overlap and larger areas (USA, from the menu,
+Championship, a car, a race):
 
 - the RAM every 400 frames over 6,000 at 59.83 and 12,000 at 120, from
   the menu into a race with the throttle held, with the patch on and off

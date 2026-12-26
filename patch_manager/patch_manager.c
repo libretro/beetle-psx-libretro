@@ -20,8 +20,8 @@
 #define CO_INFO_SCUS94301 CO_INFO_WAITS( \
    "Interpreter work saved: about 27% in a race, 46% in the menus; none " \
    "while a race loads, where the game does not wait.")
-#define CO_INFO_BURNING_ROAD CO_INFO_WAITS( \
-   "The saving is in the menus; races wait on a timer instead.")
+#define CO_INFO_BURNING_ROAD \
+   "Reduces CPU usage while waiting for the next frame in menus and races."
 /* (its numbers the host's time over 600 frames of each scene) */
 #define CO_INFO_SCUS94163 CO_INFO_WAITS( \
    "Interpreter work saved: about 14% in the field, 18% in a battle, 15% " \
@@ -2478,6 +2478,15 @@ static const patch_manager_patch_t scus94301_patches[] = {
  * behind the road. */
 #include "burning_road/burning_road.h"
 
+/* FPS Unlock calls the far drawer between ticks. Move both together
+ * so a state taken in either can finish in its original code. */
+static const uint32_t burning_road_fps_old_code[] = { 0x80840000u };
+static const uint32_t burning_road_gfx_old_code[] = { 0x80870000u };
+
+/* The first race wait used an address also used by older Fast I/O
+ * versions. A saved branch to it belongs to the race wait alone. */
+static const uint32_t burning_road_wait_old_code[] = { 0x80827010u };
+
 /* Fast I/O's code of before, in a savestate made with it: the first
  * versions' at 0x80827010, then 0x80827020 and 0x80827030, each over the
  * last (patch code takes none of the console's time, so no state is
@@ -2492,6 +2501,7 @@ static const uint32_t burning_road_fastio_old_code[] = {
  * has the game's words lead into it; those this version writes are led
  * into this one, the others put back (its gone writes) */
 static const uint32_t burning_road_widescreen_old_code[] = {
+   0x8081d200u,
    0x80820020u,
    0x80821020u,
    0x80822020u,
@@ -2511,8 +2521,8 @@ static const patch_manager_value_t burning_road_geometry_values[] = {
    {"pgxp", "ON (PGXP)", 0, 0, 0, 0, 0, 0, 0, PATCH_MANAGER_GEOMETRY_PGXP}
 };
 
-/* libetc VSync()'s wait, every version's: the interpreter passes its
- * turns (Code Optimizations) */
+/* Code Optimizations: the menus' VSync loop. The race's wait on the
+ * scanline counter runs in burning_road/wait.S. */
 #define BURNING_ROAD_WAITS(v, V) \
 static const patch_manager_loop_t burning_road_##v##_loops[] = { \
    {BURNING_ROAD_##V##_LOOP_VSYNC, burning_road_##v##_loop_vsync, \
@@ -2530,8 +2540,8 @@ BURNING_ROAD_WAITS(eu, EU)
 BURNING_ROAD_WAITS(jp, JP)
 
 #define BR_GFX_INFO \
-   "Draws the track twice as far, so less of it appears from nowhere " \
-   "ahead. What the game draws nearer is left as it is."
+   "Extends the draw distance for the road, scenery and vehicles." \
+   " Reduces wheel clipping on the player's car."
 
 /* The far track's faces take none of the console's time: their list
  * in patch memory none of the DMA's (dma.c) and their commands none of
@@ -2576,7 +2586,7 @@ static const patch_manager_patch_t burning_road_##v##_patches[] = { \
       BURNING_ROAD_FPS_CODE, \
       BURNING_ROAD_FPS_STATE, \
       BURNING_ROAD_FPS_STATE, \
-      NULL, 0, \
+      burning_road_fps_old_code, COUNT(burning_road_fps_old_code), \
       COUNT(burning_road_##v##_fps_code), 32, \
       COUNT(burning_road_fps_values), \
       COUNT(burning_road_##v##_fps_writes), \
@@ -2665,7 +2675,7 @@ static const patch_manager_patch_t burning_road_##v##_patches[] = { \
       BURNING_ROAD_GFX_CODE, \
       BURNING_ROAD_GFX_STATE, \
       BURNING_ROAD_GFX_STATE + 4, \
-      NULL, 0, \
+      burning_road_gfx_old_code, COUNT(burning_road_gfx_old_code), \
       COUNT(burning_road_##v##_gfx_code), \
       BURNING_ROAD_GFX_STATE_WORDS, \
       COUNT(burning_road_gfx_values), \
@@ -2722,18 +2732,19 @@ static const patch_manager_patch_t burning_road_##v##_patches[] = { \
       "Code Optimizations", \
       CO_INFO_BURNING_ROAD, \
       pm_on_values, \
-      NULL, \
-      NULL, \
-      0, 0, 0, \
-      NULL, 0, \
-      0, 0, \
-      COUNT(pm_on_values), \
-      0, \
+      burning_road_##v##_wait_writes, \
+      burning_road_##v##_wait_code, \
+      BURNING_ROAD_WAIT_CODE, BURNING_ROAD_WAIT_PARAM, BURNING_ROAD_WAIT_PARAM, \
+      burning_road_wait_old_code, COUNT(burning_road_wait_old_code), \
+      COUNT(burning_road_##v##_wait_code), 2, \
+      COUNT(pm_on_values), COUNT(burning_road_##v##_wait_writes), \
       NULL, 0, 0, \
       0, NULL, 0, \
       "enabled", \
       burning_road_##v##_shared, \
-      COUNT(burning_road_##v##_shared) \
+      COUNT(burning_road_##v##_shared), \
+      NULL, 0, \
+      {BURNING_ROAD_##V##_READY, 0x04000000u} \
    } \
 };
 
