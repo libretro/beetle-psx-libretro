@@ -486,6 +486,14 @@ little). Elsewhere, and across a tick where an angle moved more than
 0x100 or the place more than 0x200, the view goes as before, place and
 matrix k of the way.
 
+All three tracks scroll their backdrops by a whole pixel for every
+four units of pitch or yaw. At higher resolutions those steps stand
+out against the smoother view. FPS Unlock uses the same fractional
+angles as the camera to position the backdrop between steps. A pair
+of drawing offsets selects a picture layer for the backdrop alone,
+including both strips on Advanced and Expert. At native resolution
+the layer keeps the game's whole pixels.
+
 Each car's own pitch and roll (its model's angles 0 and 2), where the
 steps come from, are followed the same way (`br_camera_tilt_step`) and
 set to the nearest whole angle, which is what a model is drawn from:
