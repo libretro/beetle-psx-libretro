@@ -944,12 +944,12 @@ struct retro_core_option_v2_definition option_defs_us[] = {
    },
 #endif
 #endif
-#ifdef HAVE_VULKAN
+#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
    {
       BEETLE_OPT(adaptive_smoothing),
       "Adaptive Smoothing",
       NULL,
-      "Smooth out 2D artwork and UI elements without blurring 3D rendered objects. Supported by the Vulkan, Direct3D and Metal renderers.",
+      "Smooth out 2D artwork and UI elements without blurring 3D rendered objects. Has an effect above 1x internal resolution. Supported by all hardware renderers but Direct3D 9.",
       NULL,
       "video",
       {
@@ -963,7 +963,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       BEETLE_OPT(super_sampling),
       "Supersampling (Downsample to Native Resolution)",
       NULL,
-      "Downsample rendered content from upscaled internal resolution down to native resolution. Combining this with higher internal resolution multipliers allows for games to be displayed with anti-aliased 3D objects at native low resolution. Produces best results when applied to titles that mix 2D and 3D elements (e.g. 3D characters on pre-rendered backgrounds), and works well in conjunction with CRT shaders. Supported by the Vulkan, Direct3D and Metal renderers. Note: 'Dithering Pattern' is recommended to be disabled when enabling this option.",
+      "Downsample rendered content from upscaled internal resolution down to native resolution. Combining this with higher internal resolution multipliers allows for games to be displayed with anti-aliased 3D objects at native low resolution. Produces best results when applied to titles that mix 2D and 3D elements (e.g. 3D characters on pre-rendered backgrounds), and works well in conjunction with CRT shaders. Supported by all hardware renderers but Direct3D 9. Note: 'Dithering Pattern' is recommended to be disabled when enabling this option.",
       NULL,
       "video",
       {

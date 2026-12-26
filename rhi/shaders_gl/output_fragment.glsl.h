@@ -59,6 +59,20 @@ static const char *output_fragment = GLSL_FRAGMENT(
    uniform int hdr_linear_out;
    // MDEC YUV Chroma Filter: 1 smooths the colour of a 24bpp picture.
    uniform int mdec_yuv;
+   // fb is RGB5, whose codes stand for q*8 (1) or q*255/31 (2) on the
+   // screen, and is made of those here: 0 leaves it to color_mode.
+   uniform int fb_expand;
+   // The part of fb that has a picture (Supersampling's is VRAM's size
+   // whatever it holds).
+   uniform vec2 fb_part;
+   // Adaptive Smoothing: how many times the picture was halved down to
+   // native size (0: off), the halves, how flat it is where, its size and
+   // the part shown (x0 y0 x1 y1), both in native pixels.
+   uniform int smooth_levels;
+   uniform highp sampler2D smooth_halves;
+   uniform highp sampler2D smooth_bias;
+   uniform vec2 smooth_size;
+   uniform vec4 smooth_rect;
 
    vec3 pq_encode(vec3 nits) {
       float pq_m1 = 2610.0 / 16384.0;
@@ -285,6 +299,39 @@ static const char *output_fragment = GLSL_FRAGMENT(
       return yuv_to_rgb * yuv;
    }
 
+   vec3 fb_color(vec2 uv) {
+      vec3 c = texture(fb, uv).rgb;
+      if (fb_expand != 0) {
+         vec3 q = floor(c * 31.0 + vec3(0.5));
+         c = (fb_expand == 1 ? q * 8.0
+               : floor(q * (255.0 / 31.0) + vec3(0.5))) / 255.0;
+      }
+      return c;
+   }
+
+   // The picture halved @level times, at native pixel @at
+   vec3 smooth_level(int level, vec2 at) {
+      vec2 half_texel = vec2(0.5 * exp2(float(level - smooth_levels)));
+      vec2 inside = clamp(at, smooth_rect.xy + half_texel,
+            smooth_rect.zw - half_texel);
+      return textureLod(smooth_halves, inside / vec2(1024.0, 512.0),
+            float(level - 1)).rgb;
+   }
+
+   // As shaders_vulkan/mipmap_resolve.frag: the flatter, the coarser
+   vec3 smooth_color(vec2 uv) {
+      vec2  at    = uv * smooth_size;
+      vec2  inner = clamp(at, smooth_rect.xy + vec2(0.5),
+            smooth_rect.zw - vec2(0.5));
+      float lod   = float(smooth_levels) * textureLod(smooth_bias,
+            inner / vec2(1024.0, 512.0), 0.0).r;
+      int   level = min(int(lod), smooth_levels - 1);
+      vec3  fine  = level == 0 ? fb_color(uv) : smooth_level(level, at);
+      if (lod <= 0.0)
+         return fine;
+      return mix(fine, smooth_level(level + 1, at), lod - float(level));
+   }
+
    void main() {
       vec3 color;
 
@@ -293,7 +340,8 @@ static const char *output_fragment = GLSL_FRAGMENT(
          // texture. The alpha/mask bit is ignored here.
 	vec2 off = vec2(offset) / vec2(1024., 512.);
 
-	color = texture(fb, frag_fb_coord + off).rgb;
+	color = smooth_levels != 0 ? smooth_color(frag_fb_coord + off)
+	      : fb_color((frag_fb_coord + off) * fb_part);
       } else {
          // In this mode we have to interpret the framebuffer as containing
          // 24bit RGB values instead of the usual 16bits 1555.

@@ -20,6 +20,8 @@
 #   gl2xhw        OpenGL without it
 #   gl2xblit      OpenGL without glCopyImageSubData
 #   gl2xmsaa      OpenGL with 4x MSAA
+#   gl4xsuper     OpenGL with Supersampling
+#   gl4xsmooth    OpenGL with Adaptive Smoothing
 #   vk1x vk4x     Vulkan, Software Framebuffer on
 #   vk2xhw        Vulkan without it
 #   vk2xmsaa      Vulkan with 4x MSAA
@@ -46,7 +48,7 @@ cd "$(dirname "$0")/../.."
 CORE="${1:-./mednafen_psx_hw_libretro.so}"
 case "$CORE" in /*) ;; *) CORE="$PWD/$CORE" ;; esac
 [ $# -gt 0 ] && shift
-LANES="${*:-gl1x gl4x gl2xhw gl2xblit gl2xmsaa vk1x vk4x vk2xhw vk2xmsaa vk1xpart vk4xpart vk2xmsaapart vk4xfine vk2xhwfine vk1xlayer vk4xlayer vk4xfar}"
+LANES="${*:-gl1x gl4x gl2xhw gl2xblit gl2xmsaa gl4xsuper gl4xsmooth vk1x vk4x vk2xhw vk2xmsaa vk1xpart vk4xpart vk2xmsaapart vk4xfine vk2xhwfine vk1xlayer vk4xlayer vk4xfar}"
 CC="${CC:-cc}"
 P=beetle_psx_hw
 FRAMES=320
@@ -101,11 +103,13 @@ for lane in $LANES; do
    disc="$OUT"
    case "$lane" in *part) part=1; disc="$OUT/part" ;; *fine) fine=1; disc="$OUT/fine" ;;
       *layer) fine=-1; disc="$OUT/layer" ;; *far) fine=-3; disc="$OUT/far" ;; esac
-   case "$lane" in *1x|*1xpart|*1xlayer) ;; *4x|*4xpart|*4xfine|*4xlayer|*4xfar) vars="$vars;${P}_internal_resolution=4x" ;;
+   case "$lane" in *1x|*1xpart|*1xlayer) ;; *4x|*4xpart|*4xfine|*4xlayer|*4xfar|*4xsuper|*4xsmooth) vars="$vars;${P}_internal_resolution=4x" ;;
       *) vars="$vars;${P}_internal_resolution=2x" ;; esac
    case "$lane" in *hw|*hwfine) vars="$vars;${P}_renderer_software_fb=disabled" ;; esac
    case "$lane" in *blit) hide="glCopyImageSubData,glCopyImageSubDataARB,glCopyImageSubDataEXT,glCopyImageSubDataOES,glCopyImageSubDataNV" ;; esac
    case "$lane" in *msaa|*msaapart) vars="$vars;${P}_msaa=4x" ;; esac
+   case "$lane" in *super) vars="$vars;${P}_super_sampling=enabled" ;; esac
+   case "$lane" in *smooth) vars="$vars;${P}_adaptive_smoothing=enabled" ;; esac
    mkdir -p "$OUT/$lane"
    case "$lane" in
       gl*)

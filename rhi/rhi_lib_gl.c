@@ -244,6 +244,7 @@ static void gl_diag_errors(const char *site)
 #include "shaders_gl/vram_copy.glsl.h"
 #include "shaders_gl/vram_pack.glsl.h"
 #include "shaders_gl/msaa_resolve.glsl.h"
+#include "shaders_gl/smooth.glsl.h"
 #include "shaders_gl/hdr_transform.glsl.h"
 #include "hdr_transform.h"
 
@@ -1119,6 +1120,30 @@ struct gl_msaa
 };
 
 
+/* Supersampling and Adaptive Smoothing, above 1x: what the screen's
+ * picture is made of besides the target (gl_smooth_picture). */
+enum gl_smooth_mode
+{
+   GL_SMOOTH_OFF = 0,
+   GL_SMOOTH_SUPERSAMPLE,
+   GL_SMOOTH_ADAPTIVE
+};
+
+struct gl_smooth
+{
+   enum gl_smooth_mode mode;
+   GLuint      fbo;
+   /* Supersampling: the picture at native size, VRAM's. Adaptive: the
+    * target halved, and that halved, down to native size. */
+   gl_texture  picture;
+   unsigned    levels;
+   gl_texture  bias;         /* the adaptive one's, native size */
+   gl_program *supersample;
+   gl_program *supersample_each;    /* of a multisampled target */
+   gl_program *energy;
+   gl_program *blur;
+};
+
 struct gl_primitive_batch {
    gl_semi_transparency_mode transparency_mode;
    /* GL_TRIANGLES or GL_LINES */
@@ -1393,6 +1418,7 @@ struct gl_renderer {
    /* gl_framebuffer used as an output when running draw commands */
    gl_texture fb_out;
    struct gl_msaa msaa;
+   struct gl_smooth smooth;
    /* Exact internal format of what is drawn to (fb_out's, but where that
     * is resolved from RGB5 samples). */
    GLenum fb_out_internal_format;
@@ -4737,6 +4763,14 @@ static GLenum gl_picture_format(GLenum format, unsigned samples)
    return samples > 1 && format == GL_RGB5_A1 ? GL_RGBA8 : format;
 }
 
+/* RGB5's codes made of a texture of that format: what expand is */
+static GLint gl_expand(const gl_renderer *renderer, GLenum format)
+{
+   if (format != GL_RGB5_A1)
+      return 0;
+   return renderer->color_mode == PSX_INTERNAL_COLOR_NATIVE ? 1 : 2;
+}
+
 #ifdef GL_HAVE_MSAA
 /* The tiles of row @row a rect takes, which may go over VRAM's edges */
 static uint16_t gl_msaa_row(unsigned x, unsigned y, unsigned w, unsigned h,
@@ -4846,7 +4880,7 @@ static void gl_msaa_draw(gl_renderer *renderer, const gl_texture *dst,
       glUniform1i(loc[GL_MSAA_LOC_EXPAND],
             m->color.internal_format != GL_RGB5_A1
             || dst->internal_format == GL_RGB5_A1 ? 0
-            : renderer->color_mode == PSX_INTERNAL_COLOR_NATIVE ? 1 : 2);
+            : gl_expand(renderer, GL_RGB5_A1));
    }
 
    if (!stale)
@@ -5039,6 +5073,262 @@ static void gl_msaa_free(gl_renderer *renderer)
    memset(&renderer->msaa, 0, sizeof(renderer->msaa));
 }
 
+/* What the target has now, 1 being none */
+#define gl_msaa_samples(renderer) \
+   ((renderer)->msaa.color.id ? (renderer)->msaa.color.samples : 1u)
+
+static bool gl_option_enabled(const char *key)
+{
+   struct retro_variable var;
+   var.key   = key;
+   var.value = NULL;
+   return environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value
+      && !strcmp(var.value, "enabled");
+}
+
+static enum gl_smooth_mode gl_option_smooth(void)
+{
+   if (gl_option_enabled(BEETLE_OPT(super_sampling)))
+      return GL_SMOOTH_SUPERSAMPLE;
+   return gl_option_enabled(BEETLE_OPT(adaptive_smoothing))
+      ? GL_SMOOTH_ADAPTIVE : GL_SMOOTH_OFF;
+}
+
+static void gl_smooth_free_textures(struct gl_smooth *m)
+{
+   glDeleteTextures(1, &m->picture.id);
+   glDeleteTextures(1, &m->bias.id);
+   memset(&m->picture, 0, sizeof(m->picture));
+   memset(&m->bias, 0, sizeof(m->bias));
+   m->levels = 0;
+}
+
+static void gl_smooth_free(gl_renderer *renderer)
+{
+   struct gl_smooth *m = &renderer->smooth;
+   gl_smooth_free_textures(m);
+   gl_program_drop(&m->supersample);
+   gl_program_drop(&m->supersample_each);
+   gl_program_drop(&m->energy);
+   gl_program_drop(&m->blur);
+   if (m->fbo)
+      glDeleteFramebuffers(1, &m->fbo);
+   memset(m, 0, sizeof(*m));
+}
+
+static gl_program *gl_smooth_build(const char *fragment, bool each)
+{
+   char       *src = gl_shader_with(fragment,
+         each ? GLSL_SAMPLES_EACH : GLSL_SAMPLES_ONE);
+   gl_program *p   = src ? gl_program_build(image_load_vertex, src) : NULL;
+   free(src);
+   return p;
+}
+
+/* A texture to draw to, read between its texels, with @levels sizes. */
+static bool gl_smooth_texture(gl_texture *tex, uint32_t width,
+      uint32_t height, GLenum format, unsigned levels)
+{
+   GLint allocated = GL_FALSE;
+   glGenTextures(1, &tex->id);
+   glBindTexture(GL_TEXTURE_2D, tex->id);
+   glTexStorage2D(GL_TEXTURE_2D, (GLsizei)levels, format,
+         (GLsizei)width, (GLsizei)height);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
+         levels > 1 ? GL_LINEAR_MIPMAP_NEAREST : GL_LINEAR);
+   glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_IMMUTABLE_FORMAT, &allocated);
+   glBindTexture(GL_TEXTURE_2D, 0);
+   tex->width           = width;
+   tex->height          = height;
+   tex->internal_format = format;
+   return tex->id != 0 && allocated == GL_TRUE;
+}
+
+/* What the option needs for the target there is now. Everything is made
+ * here, when either changes, and nothing while a game runs. */
+static void gl_smooth_ready(gl_renderer *renderer, enum gl_smooth_mode mode)
+{
+   struct gl_smooth *m     = &renderer->smooth;
+   const unsigned    scale = renderer->fb_out.width / VRAM_WIDTH_PIXELS;
+   const bool        each  = gl_msaa_samples(renderer) > 1;
+   const GLenum      format = renderer->fb_out_internal_format == GL_RGBA16F
+      ? GL_RGBA16F : GL_RGBA8;
+   unsigned levels = 1, width = VRAM_WIDTH_PIXELS;
+   GLint    bound;
+   bool     ok = true;
+
+   /* (halving comes out at native size from a power of two alone) */
+   if (scale < 2 || (mode == GL_SMOOTH_ADAPTIVE && (scale & (scale - 1))))
+      mode = GL_SMOOTH_OFF;
+   if (mode == GL_SMOOTH_ADAPTIVE)
+   {
+      width *= scale / 2;
+      while ((1u << levels) < scale)
+         levels++;
+   }
+
+   glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+   if (mode == GL_SMOOTH_OFF || m->mode != mode || m->levels != levels
+         || m->picture.width != width || m->picture.internal_format != format)
+      gl_smooth_free_textures(m);
+   if (mode != GL_SMOOTH_OFF)
+   {
+      if (!m->fbo)
+         glGenFramebuffers(1, &m->fbo);
+      if (mode == GL_SMOOTH_SUPERSAMPLE)
+      {
+         if (!m->supersample)
+            m->supersample = gl_smooth_build(supersample_fragment, false);
+         if (each && !m->supersample_each)
+            m->supersample_each = gl_smooth_build(supersample_fragment, true);
+         ok = m->supersample && (!each || m->supersample_each);
+      }
+      else
+      {
+         if (!m->energy)
+            m->energy = gl_smooth_build(smooth_energy_fragment, false);
+         if (!m->blur)
+            m->blur = gl_smooth_build(smooth_blur_fragment, false);
+         ok = m->energy && m->blur;
+      }
+      if (ok && !m->picture.id)
+      {
+         ok = gl_smooth_texture(&m->picture, width, width / 2, format, levels)
+            && (mode != GL_SMOOTH_ADAPTIVE
+               || gl_smooth_texture(&m->bias, VRAM_WIDTH_PIXELS, VRAM_HEIGHT,
+                  GL_R8, 1));
+         m->levels = levels;
+      }
+      if (!ok)
+      {
+         log_cb(RETRO_LOG_WARN, "[OpenGL]: No %s: its shaders or textures "
+               "could not be made.\n", mode == GL_SMOOTH_SUPERSAMPLE
+               ? "Supersampling" : "Adaptive Smoothing");
+         gl_smooth_free_textures(m);
+         mode = GL_SMOOTH_OFF;
+      }
+   }
+   if (m->mode != mode)
+      renderer->presented_resolution = 0;   /* (drawn even if it stands still) */
+   m->mode = mode;
+   glBindTexture(GL_TEXTURE_2D, (GLuint)bound);
+}
+
+/* How many of the frame's pixels a native one is across */
+static unsigned gl_output_scale(const gl_renderer *renderer)
+{
+   return renderer->smooth.mode == GL_SMOOTH_SUPERSAMPLE
+      && !renderer->display_vram ? 1u : renderer->internal_upscaling;
+}
+
+static void gl_smooth_target(const gl_texture *tex, unsigned level)
+{
+   glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+         GL_TEXTURE_2D, tex->id, (GLint)level);
+   glViewport(0, 0, (GLsizei)(tex->width >> level),
+         (GLsizei)(tex->height >> level));
+}
+
+static GLint gl_smooth_uniform(gl_program *p, const char *name)
+{
+   return gl_uniform_map_get(&p->uniforms, name);
+}
+
+/* Makes the pictures the option takes, of that rect of @src, a scaled
+ * texture or, with @samples of each texel, target: @rect is x0 y0 x1 y1 in
+ * native pixels, and what goes over an edge of VRAM is on its other side.
+ * What the frame is drawn with is put back. */
+static void gl_smooth_picture(gl_renderer *renderer, const gl_texture *src,
+      const unsigned rect[4])
+{
+   struct gl_smooth *m = &renderer->smooth;
+   const unsigned scale   = renderer->internal_upscaling;
+   const unsigned samples = src->samples ? src->samples : 1;
+   const bool     super   = m->mode == GL_SMOOTH_SUPERSAMPLE;
+   const GLenum   target  = gl_texture_target(src);
+   unsigned x0 = rect[0], y0 = rect[1], x1 = rect[2], y1 = rect[3];
+   GLint program, vao, active, draw_fbo, viewport[4];
+   gl_program *p;
+
+   if (x1 > VRAM_WIDTH_PIXELS)
+   {
+      x0 = 0;
+      x1 = VRAM_WIDTH_PIXELS;
+   }
+   if (y1 > VRAM_HEIGHT)
+   {
+      y0 = 0;
+      y1 = VRAM_HEIGHT;
+   }
+
+   glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+   glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
+   glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+   glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw_fbo);
+   glGetIntegerv(GL_VIEWPORT, viewport);
+
+   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m->fbo);
+   glActiveTexture(GL_TEXTURE0 + GL_COPY_UNIT);
+   glBindTexture(target, src->id);
+
+   p = !super ? m->energy : samples > 1 ? m->supersample_each : m->supersample;
+   glUseProgram(p->id);
+   glUniform1i(gl_smooth_uniform(p, "src"), GL_COPY_UNIT);
+   glUniform1i(gl_smooth_uniform(p, "expand"),
+         gl_expand(renderer, src->internal_format));
+   if (super)
+   {
+      glUniform1i(gl_smooth_uniform(p, "scale"), (GLint)scale);
+      glUniform1i(gl_smooth_uniform(p, "samples"), (GLint)samples);
+      glUniform1i(gl_smooth_uniform(p, "sdr_eotf"), psx_hdr_sdr_eotf);
+      gl_smooth_target(&m->picture, 0);
+      gl_draw_rect(renderer, gl_smooth_uniform(p, "rect"), x0, y0, x1, y1);
+      glBindTexture(target, 0);
+   }
+   else
+   {
+      unsigned level;
+      glUniform1i(gl_smooth_uniform(p, "first"), 1);
+      for (level = 0; level < m->levels; level++)
+      {
+         if (level)
+         {
+            /* (from the one before, the only one the texture has for now) */
+            if (level == 1)
+            {
+               glBindTexture(GL_TEXTURE_2D, m->picture.id);
+               glUniform1i(gl_smooth_uniform(p, "first"), 0);
+               glUniform1i(gl_smooth_uniform(p, "expand"), 0);
+            }
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, (GLint)level - 1);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, (GLint)level - 1);
+         }
+         gl_smooth_target(&m->picture, level);
+         gl_draw_rect(renderer, gl_smooth_uniform(p, "rect"), x0, y0, x1, y1);
+      }
+      p = m->blur;
+      glUseProgram(p->id);
+      glBindTexture(GL_TEXTURE_2D, m->picture.id);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, (GLint)m->levels - 1);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, (GLint)m->levels - 1);
+      glUniform1i(gl_smooth_uniform(p, "src"), GL_COPY_UNIT);
+      glUniform4i(gl_smooth_uniform(p, "bounds"), (GLint)x0, (GLint)y0,
+            (GLint)x1 - 1, (GLint)y1 - 1);
+      gl_smooth_target(&m->bias, 0);
+      gl_draw_rect(renderer, gl_smooth_uniform(p, "rect"), x0, y0, x1, y1);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, (GLint)m->levels - 1);
+      glBindTexture(GL_TEXTURE_2D, 0);
+   }
+   glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+         GL_TEXTURE_2D, 0, 0);
+   glActiveTexture((GLenum)active);
+   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)draw_fbo);
+   glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+   glUseProgram((GLuint)program);
+   glBindVertexArray((GLuint)vao);
+}
+
 static unsigned gl_option_msaa(void)
 {
    struct retro_variable var;
@@ -5050,10 +5340,6 @@ static unsigned gl_option_msaa(void)
    return samples > 1 && samples <= 16 && !(samples & (samples - 1))
          ? (unsigned)samples : 1u;
 }
-
-/* What the target has now, 1 being none */
-#define gl_msaa_samples(renderer) \
-   ((renderer)->msaa.color.id ? (renderer)->msaa.color.samples : 1u)
 
 /* Color alpha is the VRAM mask bit; stencil is only its draw-test mirror.
  * Upload both together, including reset/restore and format changes. The
@@ -5188,11 +5474,7 @@ static bool gl_renderer_seed_vram(gl_renderer *renderer,
 
 static bool gl_option_mdec_yuv(void)
 {
-   struct retro_variable var;
-   var.key   = BEETLE_OPT(mdec_yuv);
-   var.value = NULL;
-   return environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value
-      && !strcmp(var.value, "enabled");
+   return gl_option_enabled(BEETLE_OPT(mdec_yuv));
 }
 
 static void get_variables(uint8_t *upscaling, bool *display_vram,
@@ -5853,6 +6135,7 @@ static bool gl_renderer_new(gl_renderer *renderer, gl_draw_config config)
    renderer->display_vram = display_vram;
    renderer->mdec_yuv     = gl_option_mdec_yuv();
    renderer->scaled_uv_offset = scaled_uv_offset;
+   gl_smooth_ready(renderer, gl_option_smooth());
 
    /* Shared HD texture replacement/tracking: create the tracker over the
     * GL backend before the initial full-VRAM upload below so the upload
@@ -7287,6 +7570,7 @@ static void gl_renderer_free(gl_renderer *renderer)
 #endif
 
    gl_msaa_free(renderer);
+   gl_smooth_free(renderer);
    glDeleteTextures(1, &renderer->blend_texture.id);
    memset(&renderer->blend_texture, 0, sizeof(renderer->blend_texture));
    glDeleteTextures(1, &renderer->fb_out.id);
@@ -7397,7 +7681,7 @@ static gl_display_rect compute_gl_display_rect(gl_renderer *renderer)
 static void gl_place_display(gl_renderer *renderer, bool top_first)
 {
    gl_display_rect  r  = compute_gl_display_rect(renderer);
-   const int32_t    up = (int32_t)renderer->internal_upscaling;
+   const int32_t    up = (int32_t)gl_output_scale(renderer);
    const int32_t    w  = renderer->config.display_resolution[0];
    const int32_t    h  = renderer->config.display_resolution[1];
    const int32_t    y  = top_first ? (int32_t)r.height - (r.y + h) : r.y;
@@ -7423,7 +7707,7 @@ static void bind_libretro_framebuffer(gl_renderer *renderer)
    if (!renderer)
       return;
 
-   upscale   = renderer->internal_upscaling;
+   upscale   = gl_output_scale(renderer);
    f_w       = renderer->frontend_resolution[0];
    f_h       = renderer->frontend_resolution[1];
    _w        = renderer->config.display_resolution[0];
@@ -7954,6 +8238,7 @@ framebuffer_done:
    renderer->last_scanline          = last_scanline;
    renderer->initial_scanline_pal   = initial_scanline_pal;
    renderer->last_scanline_pal      = last_scanline_pal;
+   gl_smooth_ready(renderer, gl_option_smooth());
 
    return reconfigure_frontend;
 }
@@ -9540,8 +9825,8 @@ void rhi_gl_finalize_frame(const void *fb, unsigned width,
 
       analog_native_w = disp_rect.width;
       analog_native_h = disp_rect.height;
-      analog_out_w    = analog_native_w * renderer->internal_upscaling;
-      analog_out_h    = analog_native_h * renderer->internal_upscaling;
+      analog_out_w    = analog_native_w * gl_output_scale(renderer);
+      analog_out_h    = analog_native_h * gl_output_scale(renderer);
 
       if (!gl_analog_begin_extract(analog, analog_native_w, analog_native_h,
                analog_out_w, analog_out_h))
@@ -9558,8 +9843,8 @@ void rhi_gl_finalize_frame(const void *fb, unsigned width,
    if (post)
    {
       gl_display_rect disp_rect = compute_gl_display_rect(renderer);
-      unsigned        w = disp_rect.width  * renderer->internal_upscaling;
-      unsigned        h = disp_rect.height * renderer->internal_upscaling;
+      unsigned        w = disp_rect.width  * gl_output_scale(renderer);
+      unsigned        h = disp_rect.height * gl_output_scale(renderer);
 
       if (!w || !h)
          post = NULL;
@@ -9596,6 +9881,7 @@ void rhi_gl_finalize_frame(const void *fb, unsigned width,
       GLint depth_24bpp   = (GLint) renderer->config.display_24bpp;
 
       const gl_texture *shown;
+      enum gl_smooth_mode smooth;
       unsigned shown_scale = renderer->internal_upscaling;
 
       if (renderer->display_vram)
@@ -9612,14 +9898,16 @@ void rhi_gl_finalize_frame(const void *fb, unsigned width,
       /* Bind 'fb_out' to texture unit 1. (24 bits are bytes, not colours to
        * be averaged: of a multisampled target, a sample is read, and of
        * those of a row and a half's width.) */
+      smooth = depth_24bpp || renderer->display_vram ? GL_SMOOTH_OFF
+         : renderer->smooth.mode;
       if (depth_24bpp)
          shown = gl_native_source(renderer, 0, 0, VRAM_WIDTH_PIXELS,
                VRAM_HEIGHT, &shown_scale);
+      else if (smooth == GL_SMOOTH_SUPERSAMPLE)
+         shown = gl_draw_color(renderer);   /* (its samples are averaged with the rest) */
       else
          shown = gl_picture(renderer, fb_x_start, fb_y_start, fb_width,
                fb_height);
-      glActiveTexture(GL_TEXTURE1);
-      glBindTexture(GL_TEXTURE_2D, shown->id);
 
       if (renderer->output_buffer)
       {
@@ -9677,13 +9965,37 @@ void rhi_gl_finalize_frame(const void *fb, unsigned width,
           * picture's */
          for (pass = picture_whole ? 1 : 0; pass < (picture ? 2 : 1); pass++)
          {
+            float    size[2];
+            unsigned rect[4];
+            GLenum   shown_format;
             if (pass)
             {
-               glActiveTexture(GL_TEXTURE1);
-               glBindTexture(GL_TEXTURE_2D, picture->id);
+               shown      = picture;
                fb_x_start = 0;
                fb_y_start = 0;
                memcpy(slice, picture_slice, sizeof(slice));
+            }
+            size[0] = pass ? (float)(picture->width  / renderer->internal_upscaling)
+                  : (float)VRAM_WIDTH_PIXELS;
+            size[1] = pass ? (float)(picture->height / renderer->internal_upscaling)
+                  : (float)VRAM_HEIGHT;
+            rect[0] = fb_x_start;
+            rect[1] = fb_y_start;
+            rect[2] = pass ? (unsigned)size[0] : (unsigned)fb_x_start + fb_width;
+            rect[3] = pass ? (unsigned)size[1] : (unsigned)fb_y_start + fb_height;
+            shown_format = shown->internal_format;
+            if (smooth && rect[2] > rect[0] && rect[3] > rect[1])
+               gl_smooth_picture(renderer, shown, rect);
+            glActiveTexture(GL_TEXTURE1);
+            glBindTexture(GL_TEXTURE_2D, smooth == GL_SMOOTH_SUPERSAMPLE
+                  ? renderer->smooth.picture.id : shown->id);
+            if (smooth == GL_SMOOTH_ADAPTIVE)
+            {
+               glActiveTexture(GL_TEXTURE2);
+               glBindTexture(GL_TEXTURE_2D, renderer->smooth.picture.id);
+               glActiveTexture(GL_TEXTURE3);
+               glBindTexture(GL_TEXTURE_2D, renderer->smooth.bias.id);
+               glActiveTexture(GL_TEXTURE1);
             }
             gl_draw_buffer_push_slice(renderer->output_buffer, &slice, 4,
                   sizeof(gl_output_vertex));
@@ -9697,8 +10009,9 @@ void rhi_gl_finalize_frame(const void *fb, unsigned width,
                glUniform1i(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "depth_24bpp"), depth_24bpp);
                glUniform1ui(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "color_mode"),
                      psx_hdr_active || (!depth_24bpp &&
-                        renderer->fb_out.internal_format
-                           != renderer->fb_out_internal_format)
+                        (renderer->fb_out.internal_format
+                           != renderer->fb_out_internal_format
+                         || (smooth && shown_format == GL_RGB5_A1)))
                      /* (the resolve has made the screen's bytes of RGB5) */
                      ? PSX_INTERNAL_COLOR_32BPP :
                      (renderer->byte_color_storage && renderer->color_mode == PSX_INTERNAL_COLOR_16BPP ? 3 : renderer->color_mode));
@@ -9706,6 +10019,20 @@ void rhi_gl_finalize_frame(const void *fb, unsigned width,
                         "byte_color_storage"), renderer->fb_out_internal_format != GL_RGB5_A1);
 
                glUniform1ui(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "internal_upscaling"), shown_scale);
+
+               glUniform1i(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "fb_expand"),
+                     smooth == GL_SMOOTH_ADAPTIVE ? gl_expand(renderer, shown_format) : 0);
+               glUniform2f(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "fb_part"),
+                     smooth == GL_SMOOTH_SUPERSAMPLE ? size[0] / (float)VRAM_WIDTH_PIXELS : 1.0f,
+                     smooth == GL_SMOOTH_SUPERSAMPLE ? size[1] / (float)VRAM_HEIGHT : 1.0f);
+               glUniform1i(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "smooth_levels"),
+                     smooth == GL_SMOOTH_ADAPTIVE ? (GLint)renderer->smooth.levels : 0);
+               glUniform1i(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "smooth_halves"), 2);
+               glUniform1i(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "smooth_bias"), 3);
+               glUniform2f(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "smooth_size"),
+                     size[0], size[1]);
+               glUniform4f(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "smooth_rect"),
+                     (GLfloat)rect[0], (GLfloat)rect[1], (GLfloat)rect[2], (GLfloat)rect[3]);
 
                /* HDR10 output encode parameters. hdr_active follows the
                 * negotiated pixel format, not fb_out_fp16: once the

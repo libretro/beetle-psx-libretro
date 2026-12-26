@@ -1,6 +1,7 @@
 /* Writes every GL/GLES shader source the HDR display path compiles - the
  * generated analog chain, bloom and post composite (desktop and ES twins)
- * and the output fragment with the Display Transform spliced in - to the
+ * and the output fragment with the Display Transform spliced in - and those
+ * of Supersampling and Adaptive Smoothing, which come before it, to the
  * directory in argv[1], for run.sh to compile with glslangValidator. Built
  * once plain and once with -DHAVE_OPENGLES3, which selects the ES output
  * shaders exactly as the renderer's build does. */
@@ -23,6 +24,7 @@
 #include "rhi/shaders_gl/hdr_bloom_down_karis.glsl.h"
 #include "rhi/shaders_gl/hdr_bloom_up.glsl.h"
 #include "rhi/shaders_gl/hdr_post.glsl.h"
+#include "rhi/shaders_gl/smooth.glsl.h"
 
 #ifdef HAVE_OPENGLES3
 #define SUFFIX "_es"
@@ -46,6 +48,22 @@ static int put(const char *dir, const char *name, const char *ext, const char *s
    fputs(src, f);
    fclose(f);
    return 0;
+}
+
+/* With the lines the renderer puts after the #version (gl_shader_with) */
+static int put_with(const char *dir, const char *name, const char *src, const char *lines)
+{
+   const char *rest = strchr(src, '\n') + 1;
+   char       *all  = (char *)malloc(strlen(src) + strlen(lines) + 1);
+   int         bad;
+   if (!all)
+      return 1;
+   memcpy(all, src, (size_t)(rest - src));
+   strcpy(all + (rest - src), lines);
+   strcat(all, rest);
+   bad = put(dir, name, "frag", all);
+   free(all);
+   return bad;
 }
 
 int main(int argc, char **argv)
@@ -76,5 +94,11 @@ int main(int argc, char **argv)
    bad |= put(argv[1], "hdr_bloom_down_karis", "frag", PICK(hdr_bloom_down_karis_glsl, hdr_bloom_down_karis_glsl_ES));
    bad |= put(argv[1], "hdr_bloom_up", "frag", PICK(hdr_bloom_up_glsl, hdr_bloom_up_glsl_ES));
    bad |= put(argv[1], "hdr_post", "frag", PICK(hdr_post_glsl, hdr_post_glsl_ES));
+   bad |= put_with(argv[1], "supersample", supersample_fragment, GLSL_SAMPLES_ONE);
+#ifndef HAVE_OPENGLES3
+   bad |= put_with(argv[1], "supersample_each", supersample_fragment, GLSL_SAMPLES_EACH);
+#endif
+   bad |= put_with(argv[1], "smooth_energy", smooth_energy_fragment, GLSL_SAMPLES_ONE);
+   bad |= put_with(argv[1], "smooth_blur", smooth_blur_fragment, GLSL_SAMPLES_ONE);
    return bad;
 }

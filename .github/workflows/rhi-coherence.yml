@@ -60,6 +60,8 @@ name: VRAM readback coherence
 # msaa: with 4x MSAA on OpenGL rectangles, copies, masks and uploads read
 # back as the Software renderer's, triangles as Vulkan's do, and the picture
 # is smoothed as Vulkan's is (tools/glhost/msaa_lanes.sh).
+# smooth: Supersampling and Adaptive Smoothing on OpenGL make the picture
+# they make on Vulkan (tools/glhost/smooth_lanes.sh).
 # scaled: pictures at 4x are the same on OpenGL and Vulkan after copies and
 # uploads over parts of a drawing and under the mask bit
 # (tools/glhost/scaled_lanes.sh).
@@ -185,6 +187,8 @@ jobs:
         run: sh tools/glhost/cable_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
       - name: OpenGL MSAA lanes
         run: sh tools/glhost/msaa_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
+      - name: OpenGL Supersampling and Adaptive Smoothing lanes
+        run: sh tools/glhost/smooth_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
       - name: Upscaled picture lanes
         run: sh tools/glhost/scaled_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
       - name: Managed rollback lanes
