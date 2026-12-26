@@ -284,6 +284,9 @@ struct lightrec_state {
 	u8 load_target;
 	u32 current_cycle;
 	u32 target_cycle;
+	/* Where the run was to end, or since an access moved that nearer:
+	 * target_cycle is also what ends a run before then */
+	u32 run_target;
 	u32 exit_flags;
 	/* target_cycle minus the cycle count at the last point where the
 	 * running code compared its cycle budget against the target: a

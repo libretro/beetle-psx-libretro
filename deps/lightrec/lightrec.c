@@ -2743,6 +2743,7 @@ u32 lightrec_execute(struct lightrec_state *state, u32 pc, u32 target_cycle)
 		target_cycle = UINT_MAX;
 
 	state->target_cycle = target_cycle;
+	state->run_target = target_cycle;
 	state->curr_pc = pc;
 	state->wait_loop = 0;
 
@@ -2766,7 +2767,7 @@ u32 lightrec_execute(struct lightrec_state *state, u32 pc, u32 target_cycle)
 		lightrec_handle_code_inv(state);
 
 		state->exit_flags = LIGHTREC_EXIT_NORMAL;
-		state->target_cycle = target_cycle;
+		state->target_cycle = state->run_target;
 	} while (state->current_cycle < state->target_cycle);
 
 	if (ENABLE_THREADED_COMPILER)
@@ -3261,6 +3262,18 @@ void lightrec_access_done(struct lightrec_state *state, u32 cycles, bool stop)
 	} else if (state->target_cycle < cycles) {
 		state->target_cycle = cycles;
 	}
+}
+
+void lightrec_lower_target(struct lightrec_state *state, u32 cycles)
+{
+	if (state->exit_flags != LIGHTREC_EXIT_NORMAL
+	    || cycles >= state->target_cycle)
+		return;
+
+	/* (the count at the last check stays what it was) */
+	state->check_cycle_delta -= state->target_cycle - cycles;
+	state->target_cycle = cycles;
+	state->run_target = cycles;
 }
 
 u32 lightrec_last_check_cycle_count(const struct lightrec_state *state)

@@ -420,6 +420,9 @@ options only while a disc that has patches is loaded.
 - `sh tools/lightrec/events.sh` - interrupts come at their own time though
   the processor does not stop for the events before them; the sums are
   pinned. Needs a built core.
+- `sh tools/lightrec/irq.sh [core]` - an interrupt that waits for a DMA to
+  let the processor go on, one at a frame's end, and one a register write
+  has put before the processor's next stop are each taken at once.
 - `sh tools/lightrec/link.sh` - code written over is not run once more by
   a block that jumps there directly, and stores beside code leave it; the
   sum is pinned. Needs a built core.

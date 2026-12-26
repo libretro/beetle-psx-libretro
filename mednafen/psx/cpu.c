@@ -2897,10 +2897,14 @@ static bool cp2_ops[0x40] = {0,1,0,0,0,0,1,0,0,0,0,0,1,0,0,0,
                              1,0,0,0,0,0,0,0,1,1,1,0,0,1,1,0,
                              1,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1};
 
+/* After a device's write: an event it has put before the one the dynarec
+ * runs to is where it stops now */
 static void reset_target_cycle_count(struct lightrec_state *state, int32_t timestamp)
 {
 	if (timestamp >= next_event_ts)
 		lightrec_set_exit_flags(state, LIGHTREC_EXIT_CHECK_INTERRUPT);
+	else
+		lightrec_lower_target(state, next_event_ts);
 }
 
 static void pgxp_nonhw_write_byte(struct lightrec_state *state,
@@ -3071,7 +3075,11 @@ static int32_t lightrec_poll_vsync(uint32_t pc, int32_t timestamp)
 #define LR_NOW_READ(state, mem, bytes) LR_NOW(state)
 /* Where a load from a device ends, which may be an event's time */
 #define LR_READ_DONE(state, ts) \
-   lightrec_access_done((state), (ts), (ts) >= next_event_ts)
+   do { \
+      lightrec_access_done((state), (ts), (ts) >= next_event_ts); \
+      if ((ts) < next_event_ts) \
+         lightrec_lower_target((state), next_event_ts); \
+   } while (0)
 #include "cpu_lightrec.h"
 #undef LR_NAME
 #undef LR_FREE

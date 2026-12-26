@@ -275,6 +275,9 @@ __api const u32 * lightrec_cycle_count(const struct lightrec_state *state);
  * left at its end if stop is set. */
 __api void lightrec_access_done(struct lightrec_state *state, u32 cycles,
 				_Bool stop);
+/* The run ends at cycles, where that is before what it was started for: a
+ * callback's access may have put an event there. */
+__api void lightrec_lower_target(struct lightrec_state *state, u32 cycles);
 /* Cycle count at the last point where the running code checked its
  * cycle budget against the target (block entry or loop back-edge). */
 __api u32 lightrec_last_check_cycle_count(const struct lightrec_state *state);

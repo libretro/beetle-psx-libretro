@@ -14,8 +14,14 @@
 static void reset_target_cycle_count_free(struct lightrec_state *state,
       int32_t timestamp)
 {
-   if (timestamp >= next_event_ts && !PSX_ScanStop(timestamp))
-      lightrec_set_exit_flags(state, LIGHTREC_EXIT_CHECK_INTERRUPT);
+   if (timestamp >= next_event_ts)
+   {
+      if (!PSX_ScanStop(timestamp))
+         lightrec_set_exit_flags(state, LIGHTREC_EXIT_CHECK_INTERRUPT);
+   }
+   /* (free code's cycles are none of the console's) */
+   else if (!cpu_free_section && !lightrec_in_free_block(state, NULL))
+      lightrec_lower_target(state, next_event_ts);
 }
 #endif
 
@@ -295,9 +301,14 @@ static int32_t LR_NAME(lightrec_plugin_execute)(PS_CPU *self, int32_t timestamp)
    /* As the events last ran: an interrupt was pending already (the
     * stop's own check below left it), or the stop is one the console
     * does not have (PSX_ScanStop) or the console's time is kept apart
-    * from the scan's. Otherwise one the events raised is taken at once */
-   bool          pending_before = true;
-   bool          scan_only      = false;
+    * from the scan's. Otherwise one the events raised is taken at once,
+    * those at the end of the frame before too */
+   bool          pending_before = false;
+#if LR_FREE
+   bool          scan_only      = GPU_StockTime();
+#else
+   const bool    scan_only      = false;
+#endif
 
    (void)self;
    (void)new_PC_mask;
@@ -431,7 +442,10 @@ static int32_t LR_NAME(lightrec_plugin_execute)(PS_CPU *self, int32_t timestamp)
          /* Handle software interrupts */
          PC = CPU_Exception(EXCEPTION_INT, PC, PC, 0);
       }
-      pending_before = (CP0.SR & CP0.CAUSE & 0xFF00) && (CP0.SR & 1);
+      /* (one that waits for a DMA to let the processor go on is taken as
+       * that ends) */
+      pending_before = !Halted
+         && (CP0.SR & CP0.CAUSE & 0xFF00) && (CP0.SR & 1);
 #if LR_FREE
       /* (with the console's time kept apart from the scan's, interrupts
        * are taken at the stops as they always were: the scan's own stops
