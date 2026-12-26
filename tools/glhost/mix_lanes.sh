@@ -70,8 +70,9 @@ lane()
       fi > "$OUT/$r.log" 2>&1 || { cat "$OUT/$r.log"; exit 1; }
    done
    python3 - "$OUT" "$kinds, seed $seed${WITH:+, $WITH}" "$@" <<'EOF' || fail=1
-import struct, sys
+import os, struct, sys
 out, what = sys.argv[1:3]
+off = os.environ.get('OFF', '')
 def load(n):
     d = open('%s/%s.bin' % (out, n), 'rb').read()
     return struct.unpack('<%dH' % (len(d) // 2), d)
@@ -79,8 +80,16 @@ sw, wrong = load('sw'), 0
 if len(set(sw)) < 50:
     sys.exit('%s: nothing was drawn' % what)
 for r in sys.argv[3:]:
-    bad = sum(a != b for a, b in zip(sw, load(r)))
-    print('%s %s: pixels differing from the Software renderer: %d of %d' % (r, what, bad, len(sw)))
+    if off:
+        def level(a, b):
+            d = [(b >> k & 31) - (a >> k & 31) for k in (0, 5, 10)]
+            return min(d) < -1 or (off == 'near' and max(d) > 1) or (a ^ b) >> 15
+        bad = sum(a != b and level(a, b) != 0 for a, b in zip(sw, load(r)))
+    else:
+        bad = sum(a != b for a, b in zip(sw, load(r)))
+    print('%s %s: pixels %s the Software renderer: %d of %d' % (r, what,
+        {'near': 'more than a level off', 'darker': 'more than a level darker than'}.get(off,
+            'differing from'), bad, len(sw)))
     wrong += bad
 sys.exit(wrong != 0)
 EOF
@@ -104,9 +113,22 @@ lane "$ALL+off+out" 2 gl
 WITH=color_format=30bit_hdr
 lane line 3 gl vk
 lane tex 3 gl vk
-lane tex+mask+load+fill 1 gl
-lane rects+tex+mask+copy+load+fill+self+selfclut 1 gl
-lane rects+tex+mask+copy+load+fill+self+selfclut 3 gl
+# (the target holds a mask bit of 2 where the texel's and the GPU's meet)
+lane tex+mask+load+fill 1 gl vk
+lane rects+tex+mask+copy+load+fill+self+selfclut 1 gl vk
+lane rects+tex+mask+copy+load+fill+self+selfclut 3 gl vk
+export OFF=near
+lane tex+gouraud+mask 3 gl vk
+# a quad whose halves overlap subtracts twice there
+export NP=47
+lane gouraud+semi 5 gl vk
+unset NP
+# what is subtracted under the mask bit ends at zero, for what is added next;
+# sums over white stay (and are brighter for it)
+OFF=darker
+lane tex+mask+semi 5 gl vk
+lane rects+tex+mask+semi 8 gl vk
+unset OFF
 WITH=depth=32bpp
 lane line 3 gl vk
 lane rects+copy+fill+load 3 gl vk

@@ -4161,7 +4161,9 @@ enum
 };
 
 /* Clamp through the same primitive coverage without reading a destination
- * texture. Keep alpha/mask and stencil unchanged, and restore blend state. */
+ * texture. Keep alpha/mask and stencil unchanged, and restore blend state.
+ * Depth too: of two triangles of the batch that overlap, the draw proper
+ * would have only the one this left in front. */
 static void gl_renderer_ceiling_batch(gl_renderer *renderer,
       const struct gl_primitive_batch *batch, float ceiling,
       GLenum blend_src, GLenum blend_dst, GLenum blend_func)
@@ -4171,8 +4173,10 @@ static void gl_renderer_ceiling_batch(gl_renderer *renderer,
    glBlendEquationSeparate(GL_MIN, GL_FUNC_ADD);
    glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE);
    glStencilMask(0);
+   glDepthMask(GL_FALSE);
    glDrawElements(batch->draw_mode, batch->count, GL_UNSIGNED_SHORT,
          RHI_GL_INDEX_OFFSET(renderer, batch->first));
+   glDepthMask(GL_TRUE);
    glStencilMask(1);
    glUniform1f(uniform, 0.0f);
    glBlendFuncSeparate(blend_src, blend_dst, GL_ONE, GL_ZERO);
@@ -4603,6 +4607,13 @@ static void gl_renderer_draw(gl_renderer *renderer)
             glBlendEquationSeparate(GL_MAX, GL_FUNC_ADD);
             glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE);
             glStencilMask(0);
+            if (it->mask_test)
+            {
+               /* (the draw may have set the bit it was tested for; what it
+                * was kept from is at zero or above as it is) */
+               glStencilFunc(GL_ALWAYS, 1, 1);
+               held.stencil_func = 0u;
+            }
             glDrawElements(it->draw_mode, it->count, GL_UNSIGNED_SHORT,
                            RHI_GL_INDEX_OFFSET(renderer, it->first));
             glStencilMask(1);
