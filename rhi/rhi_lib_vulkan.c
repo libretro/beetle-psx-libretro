@@ -11680,13 +11680,13 @@ static void renderer_build_line_quad(Renderer *self,
 
 /* Coverage is independent of native RGB5 storage. Only integral, single-
  * sample 1x geometry can use the PS1 grid; enhancements retain the quads. */
-/* Integral draw-offset-adjusted endpoints of a native line: 1x,
- * single-sample, non-PGXP geometry only. */
+/* Integral draw-offset-adjusted endpoints of a native line: 1x and
+ * single-sample only. GP0 gives them, so PGXP has no part in it. */
 static bool renderer_native_line_endpoints(const Renderer *self,
       const Vertex *vertices, int32_t *x, int32_t *y)
 {
    unsigned i;
-   if (self->scaling != 1 || self->msaa != 1 || psx_pgxp_mode != 0)
+   if (self->scaling != 1 || self->msaa != 1)
       return false;
    for (i = 0; i < 2; i++)
    {
