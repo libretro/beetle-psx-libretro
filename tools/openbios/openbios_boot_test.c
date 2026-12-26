@@ -142,14 +142,26 @@ static void dir_record(uint8_t *d, const char *name, unsigned name_len,
 
 
 /* The probe: GPU_cw(0) first, as a game's graphics setup does, then
- * magic at 0x80100000 and a count at 0x80100004 forever. GPU_cw waits
- * for the GPU DMA channel: a transfer the boot left pending stops it. */
+ * timer 1 set by the BIOS to interrupt every 312 lines and its mode at
+ * 0x80100008, then magic at 0x80100000 and a count at 0x80100004 forever.
+ * GPU_cw waits for the GPU DMA channel: a transfer the boot left pending
+ * stops it. */
 static const uint32_t probe_code[] = {
    0x00002025u,   /* move  a0,zero */
    0x240A00A0u,   /* li    t2,0xA0 */
    0x0140F809u,   /* jalr  t2 */
    0x24090049u,   /* li    t1,0x49 (GPU_cw) */
+   0x3C04F200u,   /* lui   a0,0xF200 */
+   0x34840001u,   /* ori   a0,a0,1 (timer 1) */
+   0x24050138u,   /* li    a1,312 */
+   0x24061000u,   /* li    a2,0x1000 (interrupts; not the system clock) */
+   0x240A00B0u,   /* li    t2,0xB0 */
+   0x0140F809u,   /* jalr  t2 */
+   0x24090002u,   /* li    t1,2 (SetRCnt) */
+   0x3C0B1F80u,   /* lui   t3,0x1F80 */
+   0x8D6C1114u,   /* lw    t4,0x1114(t3) */
    0x3C088010u,   /* lui   t0,0x8010 */
+   0xAD0C0008u,   /* sw    t4,8(t0) */
    0x3C090B10u,   /* lui   t1,0x0B10 */
    0x35295C00u,   /* ori   t1,t1,0x5C00 */
    0xAD090000u,   /* sw    t1,0(t0) */
@@ -427,6 +439,12 @@ int main(int argc, char **argv)
    {
       printf("FAIL openbios %s %s: probe %s\n", argv[2], argv[3],
             seen < 0 ? "never ran" : "stopped");
+      return 1;
+   }
+   if ((rd32(ram + PROBE_AT + 8) & 0x3FF) != 0x158)
+   {
+      printf("FAIL openbios %s %s: timer 1's mode is %03x, not 158\n",
+            argv[2], argv[3], (unsigned)(rd32(ram + PROBE_AT + 8) & 0x3FF));
       return 1;
    }
    printf("ok   openbios %s %s: probe running from frame %d\n",

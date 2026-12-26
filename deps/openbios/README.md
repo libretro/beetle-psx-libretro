@@ -10,16 +10,26 @@ The package and source revisions are recorded below.
 - OpenBIOS/Nugget source pinned by that build: `8a116567ad5202c53161266eaa2b9cc80460c689`
 - Upstream `openbios.bin` SHA-256: `3b8bbf9bc67dfcb503116df0e56be977b8ae3d1ab2dc9dc31dcf59c175436a71`
 
-`openbios.bin` here is that image with one patch, `drain_dma.s`: the
-boot sequence waits for the shell's last GPU DMA transfer before
+`openbios.bin` here is that image with two patches.
+
+`drain_dma.s`: the boot sequence waits for the shell's last GPU DMA transfer before
 `initCDRom` disables the GPU channel in DPCR. Without it the transfer
 stays pending and a game's first `GPU_cw` waits until it times out (a
 black screen with Skip BIOS off, e.g. Spyro the Dragon). The patch is
 48 bytes of the image's zero padding at `0x60000` and the call at
-`0x7f04` (`jal 0xbfc03168` becomes `jal 0xbfc60000`); undoing those two
-gives the upstream image back (`tools/openbios/run.sh` checks this).
+`0x7f04` (`jal 0xbfc03168` becomes `jal 0xbfc60000`).
 
-- Patched `openbios.bin` SHA-256: `2898807d94c40386625943ac5d125b33c1420f9248cb232479cd3418c6dd8833`
+SetRCnt (B0h:02h): flag bit 0 asks for the system clock, and without it
+the counter is to count what its own source gives, pixels or lines. That
+build has it the wrong way round, so a program that asked for an
+interrupt every 312 lines got one every 312 cycles. The delay slot at
+`0x24bf4` (`nop` becomes `xori v0,v0,0x100`) turns the bit over, as the
+source has it since.
+
+Undoing these gives the upstream image back (`tools/openbios/run.sh` checks
+this).
+
+- Patched `openbios.bin` SHA-256: `c436d615c93cbff18580d95bb7464d0f36b57acb43d3d9d80ed1fd80629b192c`
 
 `openbios.bin.h` is the image as one zstd frame (`tools/openbios/pack.c`),
 which the core decodes straight into the BIOS ROM. Regenerate it after
