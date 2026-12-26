@@ -6,7 +6,7 @@ static const spyro_layout_t SPYRO(layout) = {
    {NULL, 0, {0, 0}, SPYRO(geometry_code), SPYRO_GEOMETRY_CODE,
       (SPYRO_QUAD - SPYRO_GEOMETRY_CODE) / 4u, 0},
    SPYRO_LIMIT, SPYRO_CURSOR, SPYRO_SPRITES, SPYRO_OVERFLOW,
-   SPYRO_MODE, SPYRO_CUTSCENE, SPYRO_FIRST_ENV, SPYRO_ENDING_BYTES,
+   SPYRO_MODE, SPYRO_CUTSCENE, SPYRO_FIRST_ENV, SPYRO_ENDING_BYTES, SPYRO_CAMERA_POS,
    /* PAL programs an offset 256-line window. Follow it directly.
     * NTSC scans 240 lines and draws between lines 8 and 231. */
    {REGION(0, 1, 0), REGION(1, 2, 1), REGION(8, 0, 8), REGION(231, 287, 231)}
@@ -31,6 +31,15 @@ static const patch_manager_write_t SPYRO(geometry_writes)[] = {
    /* Leave the projected centres in the two subdivision passes. */
    {SPYRO_TERRAIN(0x80027B3Cu), J(SPYRO_CENTRE), 0x18200024u},
    {SPYRO_TERRAIN(0x80028D34u), J(SPYRO_CENTRES), 0x18200044u},
+   /* Keep the fractional camera translation for both terrain meshes. */
+   {SPYRO_TERRAIN(0x800262C0u), PATCH_MANAGER_RTPS_FAR, 0x4A180001u},
+   {SPYRO_TERRAIN(0x800268C8u), PATCH_MANAGER_RTPS_TERRAIN, 0x4A180001u},
+   {SPYRO_TERRAIN(0x80026930u), PATCH_MANAGER_RTPS_TERRAIN, 0x4A180001u},
+   {SPYRO_TERRAIN(0x800269CCu), PATCH_MANAGER_RTPS_TERRAIN, 0x4A180001u},
+   {SPYRO_TERRAIN(0x80027A64u), J(SPYRO_PROJECT_0), 0x4A180001u},
+   {SPYRO_TERRAIN(0x80028180u), J(SPYRO_PROJECT_1), 0x4A180001u},
+   {SPYRO_TERRAIN(0x80028C54u), J(SPYRO_PROJECT_2), 0x4A180001u},
+   {SPYRO_TERRAIN(0x800299B0u), J(SPYRO_PROJECT_3), 0x4A180001u},
    /* Here the game projects the same point again in sixteenth units,
     * keeping its first SZ but taking the new SXY. */
    {SPYRO_TERRAIN(0x80026A84u), PATCH_MANAGER_RTPS_X16, 0x4A180001u},

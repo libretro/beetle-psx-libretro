@@ -2755,7 +2755,7 @@ typedef struct
    patch_manager_write_t frame;
    patch_manager_group_t frame_code;
    uint32_t limit, cursor, sprites, overflow;
-   uint32_t mode, cutscene, first_env, ending_bytes;
+   uint32_t mode, cutscene, first_env, ending_bytes, camera;
    patch_manager_crop_t crop;
 } spyro_layout_t;
 
@@ -3620,6 +3620,57 @@ static void pm_write(uint8_t *ram, uint32_t address, uint32_t value)
    p[1]       = (uint8_t)(value >> 8);
    p[2]       = (uint8_t)(value >> 16);
    p[3]       = (uint8_t)(value >> 24);
+}
+
+/* The terrain passes subtract the camera after shifting it right by
+ * two (detail) or four (distant mesh). Rotate the missing fraction
+ * into the three Q12 accumulators. The game packs (-Y, -Z, X) and
+ * adds signed VX to VY << 16, borrowing one from VY for negative VX.
+ * Undo that borrow in the same units as the missing translation. */
+void patch_manager_project_terrain(const uint8_t *ram, uint32_t instr,
+      int vx, const uint32_t *rotation, int64_t *acc)
+{
+   const uint8_t *camera;
+   int mask, scale, x, y, z;
+   unsigned i;
+
+   if (!pm_spyro || !pm_value_in(0))
+      return;
+
+   switch (instr)
+   {
+      case PATCH_MANAGER_RTPS_FAR:
+         mask = 15;
+         scale = 1;
+         break;
+      case PATCH_MANAGER_RTPS_TERRAIN:
+         mask = 3;
+         scale = 4;
+         break;
+      case PATCH_MANAGER_RTPS_X16:
+      case PATCH_MANAGER_RTPS_CLOSE_X16:
+         mask = 3;
+         scale = 64;
+         break;
+      default:
+         return;
+   }
+
+   camera = ram + (pm_spyro->camera & 0x1fffff);
+   /* Use sixteenths throughout so each row has a constant divisor.
+    * Divide after rotation to keep fractions and truncate toward zero. */
+   x = (camera[4] & mask) * scale;
+   y = ((camera[8] & mask) + (vx < 0 ? mask + 1 : 0)) * scale;
+   z = -(camera[0] & mask) * scale;
+   for (i = 0; i < 3; i++)
+   {
+      uint32_t a = rotation[i * 3 / 2];
+      uint32_t b = rotation[i * 3 / 2 + 1];
+      int dx = (int16_t)(i == 1 ? a >> 16 : a);
+      int dy = (int16_t)(i == 1 ? b : a >> 16);
+      int dz = (int16_t)(i == 1 ? b >> 16 : b);
+      acc[i] += (dx * x + dy * y + dz * z) / 16;
+   }
 }
 
 /* Spyro emits packets upwards and sprites downwards in each frame's

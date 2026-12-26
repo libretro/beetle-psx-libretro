@@ -182,17 +182,17 @@ static int was_written(uint32_t address)
 struct spyro_disc
 {
    const char *serial;
-   uint32_t call, original, mode, movie, env, small, model;
+   uint32_t call, original, mode, movie, env, small, model, camera;
    int pal;
 };
 
 static const struct spyro_disc *spyro_frame_user(const patch_manager_patch_t *p)
 {
    static const struct spyro_disc discs[] = {
-      {"SCUS-94228", 0x8001edd8u, 0x0c00cf14u, 0x757d8, 0x7566c, 0x76ee0, 0x13000, 0x8001f41cu, 0},
-      {"SCES-01438", 0x80023e10u, 0x0c00e3a7u, 0x7c0a4, 0x7bf34, 0x7d870, 0x14000, 0x80024454u, 1},
-      {"SCPS-10083", 0x8001db4cu, 0x0c00d10fu, 0x7f35c, 0x7f1c4, 0x80aa0, 0x12000, 0x8001e1a8u, 0},
-      {"SCPS-10085", 0x8001db4cu, 0x0c00d10fu, 0x7f35c, 0x7f1c4, 0x80aa0, 0x12000, 0x8001e1a8u, 0}
+      {"SCUS-94228", 0x8001edd8u, 0x0c00cf14u, 0x757d8, 0x7566c, 0x76ee0, 0x13000, 0x8001f41cu, 0x76df8, 0},
+      {"SCES-01438", 0x80023e10u, 0x0c00e3a7u, 0x7c0a4, 0x7bf34, 0x7d870, 0x14000, 0x80024454u, 0x7d788, 1},
+      {"SCPS-10083", 0x8001db4cu, 0x0c00d10fu, 0x7f35c, 0x7f1c4, 0x80aa0, 0x12000, 0x8001e1a8u, 0x809a8, 0},
+      {"SCPS-10085", 0x8001db4cu, 0x0c00d10fu, 0x7f35c, 0x7f1c4, 0x80aa0, 0x12000, 0x8001e1a8u, 0x809a8, 0}
    };
    unsigned i;
    for (i = 0; i < sizeof(discs) / sizeof(discs[0]); i++)
@@ -688,6 +688,40 @@ static void geometry_perspective_test(uint8_t *ram,
    patch_manager_set_game(NULL);
 }
 
+static void spyro_projection_test(uint8_t *ram, const struct spyro_disc *d)
+{
+   static const uint32_t identity[5] = {4096, 0, 4096, 0, 4096};
+   static const uint32_t rotation[5] = {
+      0xfffd0005u, 0x0007000bu, 0xfff30011u, 0x0013ffe9u, 0xffe3u
+   };
+   int64_t acc[3] = {0, 0, 0};
+
+   wr32(ram, d->camera, 13);
+   wr32(ram, d->camera + 4, 6);
+   wr32(ram, d->camera + 8, 11);
+   patch_manager_project_terrain(ram, 0x4a180001u, -1, identity, acc);
+   check(!acc[0] && !acc[1] && !acc[2], "ordinary projection stays unmarked");
+   patch_manager_project_terrain(ram, PATCH_MANAGER_RTPS_TERRAIN, -1, identity, acc);
+   check(acc[0] == 2048 && acc[1] == 7168 && acc[2] == -1024,
+         "detail projection recovers quarter units and the packing borrow");
+   memset(acc, 0, sizeof(acc));
+   patch_manager_project_terrain(ram, PATCH_MANAGER_RTPS_FAR, 0, identity, acc);
+   check(acc[0] == 1536 && acc[1] == 2816 && acc[2] == -3328,
+         "distant projection recovers sixteenths without a borrow");
+   memset(acc, 0, sizeof(acc));
+   patch_manager_project_terrain(ram, PATCH_MANAGER_RTPS_CLOSE_X16, -1, identity, acc);
+   check(acc[0] == 32768 && acc[1] == 114688 && acc[2] == -16384,
+         "close projection scales the entire correction");
+   memset(acc, 0, sizeof(acc));
+   patch_manager_project_terrain(ram, PATCH_MANAGER_RTPS_X16, 0, identity, acc);
+   check(acc[0] == 32768 && acc[1] == 49152 && acc[2] == -16384,
+         "repeated projection uses the scaled input");
+   memset(acc, 0, sizeof(acc));
+   patch_manager_project_terrain(ram, PATCH_MANAGER_RTPS_TERRAIN, 0, rotation, acc);
+   check(acc[0] == -2 && acc[1] == 19 && acc[2] == 10,
+         "rotate signed camera fractions before truncating toward zero");
+}
+
 static void spyro_region_test(uint8_t *ram, const patch_manager_game_t *game)
 {
    const struct spyro_disc *d = spyro_frame_user(game->patches);
@@ -714,11 +748,18 @@ static void spyro_region_test(uint8_t *ram, const patch_manager_game_t *game)
          && (rd32(ram, d->model) >> 26) == 2
          && (rd32(ram, d->model + 0x17ac) >> 26) == 2,
          "both model lists use the pedestal ordering hook");
+   spyro_projection_test(ram, d);
    patch_manager_select(0, NULL);
    frame(ram);
    check(sites_are(ram, geo, 0) && rd32(ram, d->model) == 0x10a0001cu
          && rd32(ram, d->model + 0x17ac) == 0x10a0001cu,
          "disabling geometry restores both model branches");
+   {
+      int64_t acc[3] = {0, 0, 0};
+      static const uint32_t identity[5] = {4096, 0, 4096, 0, 4096};
+      patch_manager_project_terrain(ram, PATCH_MANAGER_RTPS_TERRAIN, -1, identity, acc);
+      check(!acc[0] && !acc[1] && !acc[2], "disabling geometry ignores a stale tag");
+   }
 
    patch_manager_select(1, "16:9");
    wr32(ram, d->call, 0);
@@ -1087,9 +1128,11 @@ static void spyro_geometry_test(uint8_t *ram, const patch_manager_game_t *game)
          rd32(ram, 0x80026224u) == 0x2273ffa0u,
          "both terrain tests use the wider overlap");
    check(rd32(ram, 0x80026a84u) == PATCH_MANAGER_RTPS_X16 &&
-         rd32(ram, 0x800269ccu) == 0x4a180001u &&
+         rd32(ram, 0x800269ccu) == PATCH_MANAGER_RTPS_TERRAIN &&
+         rd32(ram, 0x800262c0u) == PATCH_MANAGER_RTPS_FAR &&
+         (rd32(ram, 0x80027a64u) >> 26) == 2 &&
          rd32(ram, 0x80028d34u) != 0x18200044u,
-         "only the repeated projection gets the depth tag");
+         "terrain hooks distinguish projection units");
 
    /* A state with the sky clipper can still use the original draw order. */
    wr32(ram, 0x80051634u, 0x28620100u);

@@ -488,4 +488,24 @@ expand:
 	pedestal spyro_pad, SPYRO_MODEL(0x8001f424), SPYRO_MODEL(0x8001f490)
 	pedestal spyro_pad_alt, SPYRO_MODEL(0x80020bd0), SPYRO_MODEL(0x80020c3c)
 
+/* Each close loop can mix ordinary and scaled inputs. Its delay slot
+ * copies the scale flag from a2 to a3. Let the GTE see the matching
+ * RTPS tag. The game already shifts the scaled depth back itself. */
+	.macro	project name, resume
+	.globl	\name
+\name:
+	beqz	$a2, 1f
+	 nop
+	j	\resume
+	 .word	0x4a1800c1	/* PATCH_MANAGER_RTPS_CLOSE_X16 */
+1:
+	j	\resume
+	 .word	0x4a180081	/* PATCH_MANAGER_RTPS_TERRAIN */
+	.endm
+
+	project spyro_project_0, SPYRO_TERRAIN(0x80027a6c)
+	project spyro_project_1, SPYRO_TERRAIN(0x80028188)
+	project spyro_project_2, SPYRO_TERRAIN(0x80028c5c)
+	project spyro_project_3, SPYRO_TERRAIN(0x800299b8)
+
 spyro_frame_end:

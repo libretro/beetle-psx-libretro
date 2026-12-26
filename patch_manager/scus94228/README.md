@@ -140,9 +140,15 @@ Spyro packs screen coordinates with clipping flags, copies them through
 CPU registers, and projects some corners more than once. The patch uses
 PGXP memory and CPU tracking so vertices on the same pixel can keep
 different depths. It requests fractional projection of all three axes.
-It uses both the rotation matrix and stored depth scale. A marked RTPS
-supplies a new screen position at 16 times the original scale. Its
-depth is converted back to the first projection's units.
+
+The game drops two bits of camera position for the detailed mesh
+and four for the distant mesh. Packing a negative horizontal component
+can also borrow one unit from the vertical component. At the marked
+terrain projections, rotate the lost translation back into the PGXP
+coordinates. The integer screen positions and clipping tests stay intact.
+The close terrain loops mark scaled inputs and convert their depth
+back to the original units. PGXP only divides depth by 16 when the
+main pass projects the same corner again at the larger scale.
 
 On a hardware renderer the perspective flag lets the game keep projected
 face centers and skip splits that hide affine texture distortion. Close
@@ -202,7 +208,7 @@ the same way at the boundary between the close and main passes.
 ## Recovering thin faces
 
 NCLIP tests which way a face points. The game also uses it for clipping
-and logic. Only the 31 drawing sites in scus94228_geometry_writes carry
+and logic. Only the 31 drawing sites in each region's geometry table carry
 the marker for corrected winding. They use the wrapped screen positions
 the GPU sees and require three distinct projections. A correction keeps
 the native magnitude, using one for a triangle that rounded to zero.
