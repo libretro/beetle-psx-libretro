@@ -1407,11 +1407,10 @@ struct gl_renderer {
    struct gl_post *post;
 
    /* rhi_gl_read_vram's objects, kept across reads rather than created
-    * and deleted per FBRead: the read and downsample framebuffers, a
+    * and deleted per FBRead: the framebuffer they are read from, a
     * VRAM-sized downsample target in the format last needed, and one
     * CPU scratch block for the packed and converted pixels. */
    GLuint   rb_read_fbo;
-   GLuint   rb_scratch_fbo;
    GLuint   rb_scratch_tex;
    GLenum   rb_scratch_format;
    void    *rb_cpu;
@@ -4914,6 +4913,10 @@ static const gl_texture *gl_native_source(gl_renderer *renderer,
    return &renderer->fb_out;
 }
 
+static bool gl_resolve_color_rect(gl_renderer *renderer, gl_texture *dst,
+      const gl_texture *source, unsigned scale, uint32_t conversion,
+      unsigned x, unsigned y, unsigned w, unsigned h);
+
 /* A source with lines put after its #version. The caller frees it. */
 static char *gl_shader_with(const char *src, const char *lines)
 {
@@ -7227,8 +7230,6 @@ static void gl_renderer_free(gl_renderer *renderer)
    }
    if (renderer->rb_read_fbo)
       glDeleteFramebuffers(1, &renderer->rb_read_fbo);
-   if (renderer->rb_scratch_fbo)
-      glDeleteFramebuffers(1, &renderer->rb_scratch_fbo);
    if (renderer->rb_scratch_tex)
       glDeleteTextures(1, &renderer->rb_scratch_tex);
    free(renderer->rb_cpu);
@@ -7244,7 +7245,7 @@ static void gl_renderer_free(gl_renderer *renderer)
       glDeleteTextures(1, &renderer->rb_pack_tex);
    renderer->rb_pack_fbo = renderer->rb_pack_tex = 0;
    renderer->rb_pack_failed = false;
-   renderer->rb_read_fbo = renderer->rb_scratch_fbo = renderer->rb_scratch_tex = 0;
+   renderer->rb_read_fbo = renderer->rb_scratch_tex = 0;
    renderer->rb_cpu      = NULL;
    renderer->rb_cpu_len  = 0;
 
@@ -10866,9 +10867,7 @@ static bool gl_read_vram_packed(gl_renderer *renderer,
       glBindTexture(GL_TEXTURE_2D, source->id);
       glUseProgram(renderer->rb_pack_program->id);
       glUniform1i(loc[GL_PACK_LOC_SRC], GL_COPY_UNIT);
-      /* The texel a NEAREST blit down to 1x picks: the middle one. */
-      glUniform2i(loc[GL_PACK_LOC_ORIGIN],
-            (GLint)(x * s + s / 2), (GLint)(y * s + s / 2));
+      glUniform2i(loc[GL_PACK_LOC_ORIGIN], (GLint)(x * s), (GLint)(y * s));
       glUniform1i(loc[GL_PACK_LOC_SCALE], (GLint)s);
       glUniform1i(loc[GL_PACK_LOC_MODE], mode);
       gl_draw_rect(renderer, loc[GL_PACK_LOC_RECT], 0, 0, w, h);
@@ -10911,8 +10910,7 @@ bool rhi_gl_read_vram(uint16_t x, uint16_t y,
    gl_renderer *renderer;
    int diag_full_read;
    GLuint   read_fbo    = 0;
-   GLuint   scratch_tex = 0;
-   GLuint   scratch_fbo = 0;
+   gl_texture scratch;
    unsigned upscale;
    GLint    prev_pack_alignment  = 4;
    GLint    prev_pack_row_length = 0;
@@ -11110,14 +11108,10 @@ bool rhi_gl_read_vram(uint16_t x, uint16_t y,
    }
    else
    {
-      /* Upscaled: blit the upscaled fb_out rect to a 1x scratch
-       * texture (matching fb_out's format so we don't lose precision
-       * at the blit step), then read the scratch.  We use NEAREST
-       * downsampling to match the SW renderer's "no filtering"
-       * behaviour. */
-      /* fp16 blits into an fp16 scratch - a same-format blit, the most
-       * conservative possible - and the float readback below does the
-       * only conversion, in C. */
+      /* Upscaled: the console's pixels go to a 1x scratch texture, in
+       * fb_out's format for no precision to be lost there, and are read
+       * from it. The float readback below does the only conversion, in
+       * C. */
       GLenum   scratch_format = is_fp16 ? GL_RGBA16F
                               : is_32bpp ? GL_RGBA8 : GL_RGB5_A1;
 
@@ -11135,59 +11129,30 @@ bool rhi_gl_read_vram(uint16_t x, uint16_t y,
          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
          renderer->rb_scratch_format = scratch_format;
       }
-      scratch_tex = renderer->rb_scratch_tex;
-      if (!renderer->rb_scratch_fbo)
-         glGenFramebuffers(1, &renderer->rb_scratch_fbo);
-      scratch_fbo = renderer->rb_scratch_fbo;
+      memset(&scratch, 0, sizeof(scratch));
+      scratch.id     = renderer->rb_scratch_tex;
+      scratch.width  = VRAM_WIDTH_PIXELS;
+      scratch.height = VRAM_HEIGHT;
+      ok = gl_resolve_color_rect(renderer, &scratch, source, upscale, 0u,
+            x, y, w, h);
 
       glBindFramebuffer(GL_READ_FRAMEBUFFER, read_fbo);
 #ifdef HAVE_OPENGLES3
       glFramebufferTexture2D(GL_READ_FRAMEBUFFER,
-            GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
-            source->id, 0);
+            GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, scratch.id, 0);
 #else
       glFramebufferTexture(GL_READ_FRAMEBUFFER,
-            GL_COLOR_ATTACHMENT0, source->id, 0);
+            GL_COLOR_ATTACHMENT0, scratch.id, 0);
 #endif
       glReadBuffer(GL_COLOR_ATTACHMENT0);
 
-      glBindFramebuffer(GL_DRAW_FRAMEBUFFER, scratch_fbo);
-#ifdef HAVE_OPENGLES3
-      glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,
-            GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
-            scratch_tex, 0);
-#else
-      glFramebufferTexture(GL_DRAW_FRAMEBUFFER,
-            GL_COLOR_ATTACHMENT0, scratch_tex, 0);
-#endif
-
-      if (   glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE
-          && glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE)
+      if (ok && glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) ==
+            GL_FRAMEBUFFER_COMPLETE)
       {
-         /* Source rect in fb_out (GL bottom-up coords): the PS1
-          * rectangle (x, y, w, h) lives at GL y = VRAM_HEIGHT - y - h
-          * .. VRAM_HEIGHT - y, all multiplied by upscale.  Blit
-          * straight (no Y flip on the dest); the splat below
-          * mirror-flips rows to convert from GL bottom-up (== PS1
-          * bottom-first) to PS1 top-first. */
-         GLint sx0 = (GLint) x        * (GLint) upscale;
-         GLint sx1 = (GLint)(x + w)   * (GLint) upscale;
-         GLint sy0 = (GLint) y        * (GLint) upscale;
-         GLint sy1 = (GLint)(y + h)   * (GLint) upscale;
-
-         gl_caps.fp_glBlitFramebuffer(
-               sx0, sy0, sx1, sy1,
-               0,   0,   (GLint) w, (GLint) h,
-               GL_COLOR_BUFFER_BIT,
-               GL_NEAREST);
-
-         glBindFramebuffer(GL_READ_FRAMEBUFFER, scratch_fbo);
-         glReadBuffer(GL_COLOR_ATTACHMENT0);
-
          if (is_fp16)
          {
             glReadPixels(
-                  0, 0,
+                  (GLint) x, (GLint) y,
                   (GLsizei) w, (GLsizei) h,
                   GL_RGBA, GL_FLOAT,
                   scratch_f);
@@ -11195,7 +11160,7 @@ bool rhi_gl_read_vram(uint16_t x, uint16_t y,
          else if (is_32bpp)
          {
             glReadPixels(
-                  0, 0,
+                  (GLint) x, (GLint) y,
                   (GLsizei) w, (GLsizei) h,
                   GL_RGBA, GL_UNSIGNED_BYTE,
                   scratch_rgba8);
@@ -11203,7 +11168,7 @@ bool rhi_gl_read_vram(uint16_t x, uint16_t y,
          else
          {
             glReadPixels(
-                  0, 0,
+                  (GLint) x, (GLint) y,
                   (GLsizei) w, (GLsizei) h,
                   GL_RGBA,
 #ifdef HAVE_OPENGLES3
@@ -11215,6 +11180,8 @@ bool rhi_gl_read_vram(uint16_t x, uint16_t y,
          }
          ok = (glGetError() == GL_NO_ERROR);
       }
+      else
+         ok = false;
    }
 
    /* In 32bpp mode, downsample the RGBA8 scratch into vram.  PS1
@@ -11299,7 +11266,7 @@ read_done:
       /* A 1555 read through the tight scratch: rows of the rect, in
        * increasing PS1 order (fb_out's GL row g holds PS1 row g). vram
        * is always the native-resolution 1024 x 512 mirror; an upscaled
-       * fb_out was blitted down to w x h before the read. */
+       * fb_out came down to that before the read. */
       if (!direct && !is_fp16 && !is_32bpp)
          for (row = 0; row < h; row++)
             memcpy(&dst[row * VRAM_WIDTH_PIXELS],
@@ -11367,23 +11334,26 @@ cleanup:
 
 
 #ifdef GL_READ_FRAMEBUFFER
-/* SDR bytes encode q*8; HDR byte/float targets keep normalized colors. A plain
+/* A rect of @source, whose pixels are @scale texels, at one a pixel in @dst.
+ * That is the first of a pixel's texels, the one nearest to where the console
+ * samples; a blit would take the one in the middle, and what lies along an
+ * edge would be another pixel than at native resolution.
+ *
+ * SDR bytes encode q*8; HDR byte/float targets keep normalized colors. A plain
  * UNORM blit can use the wrong scale or choose an adjacent RGB5 code near a
  * conversion threshold. Match CPU readback explicitly through the existing
  * image-load buffer. This derived mirror never mutates fb_out or stencil;
  * HDR keeps its floating render target and only reduces the mirror. */
 static bool gl_resolve_color_rect(gl_renderer *renderer, gl_texture *dst,
+      const gl_texture *source, unsigned scale, uint32_t conversion,
       unsigned x, unsigned y, unsigned w, unsigned h)
 {
    GLint program, vao, array_buffer, active_texture, texture;
    GLint viewport[4];
    GLboolean scissor, blend, depth, stencil;
    const GLint *loc = renderer->image_load_loc;
-   const gl_texture *source;
-   unsigned scale;
    if (!renderer->image_load_program)
       return false;
-   source = gl_native_source(renderer, x, y, w, h, &scale);
    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &array_buffer);
@@ -11407,8 +11377,7 @@ static bool gl_resolve_color_rect(gl_renderer *renderer, gl_texture *dst,
    glUseProgram(renderer->image_load_program->id);
    glUniform1i(loc[GL_LOAD_LOC_FB_TEXTURE], 0);
    glUniform1ui(loc[GL_LOAD_LOC_UPSCALING], scale);
-   glUniform1ui(loc[GL_LOAD_LOC_CONVERSION],
-         gl_native_mirror_conversion(renderer));
+   glUniform1ui(loc[GL_LOAD_LOC_CONVERSION], conversion);
    gl_draw_rect(renderer, loc[GL_LOAD_LOC_RECT], x, y, x + w, y + h);
    glBindTexture(GL_TEXTURE_2D, (GLuint)texture);
    glActiveTexture((GLenum)active_texture);
@@ -11434,16 +11403,19 @@ static bool gl_blit_fb_out(gl_renderer *renderer, gl_texture *dst,
    GLint dx, dy, dw, dh;
    const gl_texture *source;
    unsigned scale;
+   uint32_t conversion;
 
    if (!w || !h || !renderer->fb_out.id || !dst->id ||
        !gl_caps.fp_glBlitFramebuffer)
       return false;
 
-   if (dst == &renderer->fb_texture &&
-       gl_native_mirror_conversion(renderer) != 0u)
-      return gl_resolve_color_rect(renderer, dst, x, y, w, h);
+   source     = gl_native_source(renderer, x, y, w, h, &scale);
+   conversion = (dst == &renderer->fb_texture) ?
+         gl_native_mirror_conversion(renderer) : 0u;
+   if (conversion != 0u || (scale > 1 && dst_scale == 1))
+      return gl_resolve_color_rect(renderer, dst, source, scale, conversion,
+            x, y, w, h);
 
-   source = gl_native_source(renderer, x, y, w, h, &scale);
    sx = (GLint)x * (GLint)scale;
    sy = (GLint)y * (GLint)scale;
    sw = (GLint)w * (GLint)scale;
@@ -11509,10 +11481,8 @@ static bool gl_blit_fb_out(gl_renderer *renderer, gl_texture *dst,
  *
  * This helper closes the gap on demand. Call it from any rhi_gl_*
  * entry point that mutates a region of fb_out and wants subsequent
- * same-frame textured draws to see the new pixels. The blit goes
- * through GL_NEAREST (matching the historical 1x-degrade behaviour
- * the SW path would have produced) and downsamples from upscaled
- * fb_out to native fb_texture in one call.
+ * same-frame textured draws to see the new pixels, from upscaled
+ * fb_out to native fb_texture in one go.
  *
  * Gating (the same conditions the long-standing rhi_gl_copy_rect
  * mirror has used since the FF7-swirl fix):
@@ -11528,7 +11498,7 @@ static bool gl_blit_fb_out(gl_renderer *renderer, gl_texture *dst,
  *     mode. (The codebase's GL caps floor is GL/GLES 3.0 anyway, so
  *     this branch is taken in practice.)
  *
- * fb_texture is permanently 1x: the blit downsamples upscaled detail
+ * fb_texture is permanently 1x: this takes upscaled detail down
  * to native resolution. That is a fundamental consequence of the
  * dual-surface architecture, not a defect of the mirror.
  *

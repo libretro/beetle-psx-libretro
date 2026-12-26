@@ -90,8 +90,10 @@ for kinds in quad quad+tex+grey; do
    lane "$kinds" "vk_hdr=$R=1x(native)"
 done
 # (what lies along a triangle's slanted side has four times the steps)
+# (and a pixel's first texel, an eighth of a pixel off, decides: some 600 of
+# them are on the other side of it, and from the middle texel 3,000)
 for kinds in axis+semi axis+tex+raw+one axis+tex+raw+one+flipped; do
-   SLANT=4096
+   SLANT=1024
    lane "$kinds" "gl_4x=$R=4x" "vk_4x=$R=4x;$SDR"
    SLANT=0
 done
