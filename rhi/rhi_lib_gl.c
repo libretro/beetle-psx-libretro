@@ -10070,6 +10070,8 @@ void rhi_gl_finalize_frame(const void *fb, unsigned width,
 
                glUniform1i(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "fb_expand"),
                      smooth == GL_SMOOTH_ADAPTIVE ? gl_expand(renderer, shown_format) : 0);
+               glUniform1i(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "fb_averaged"),
+                     smooth != GL_SMOOTH_OFF);
                glUniform2f(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "fb_part"),
                      smooth == GL_SMOOTH_SUPERSAMPLE ? size[0] / (float)VRAM_WIDTH_PIXELS : 1.0f,
                      smooth == GL_SMOOTH_SUPERSAMPLE ? size[1] / (float)VRAM_HEIGHT : 1.0f);

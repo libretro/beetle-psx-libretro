@@ -62,6 +62,9 @@ static const char *output_fragment = GLSL_FRAGMENT(
    // fb is RGB5, whose codes stand for q*8 (1) or q*255/31 (2) on the
    // screen, and is made of those here: 0 leaves it to color_mode.
    uniform int fb_expand;
+   // Supersampling or Adaptive Smoothing made the picture: its shades lie
+   // between those of 8 bits, and need no grain to.
+   uniform int fb_averaged;
    // The part of fb that has a picture (Supersampling's is VRAM's size
    // whatever it holds).
    uniform vec2 fb_part;
@@ -369,9 +372,10 @@ static const char *output_fragment = GLSL_FRAGMENT(
       if (hdr_active != 0) {
          // Both display paths carry quantised content (5-bit VRAM or
          // 8-bit FMV) that would band at 10-bit; deband, then encode.
-         color = (depth_24bpp != 0 && mdec_yuv != 0)
-               ? hdr_deband_luma(color, gl_FragCoord.xy)
-               : hdr_deband(color, gl_FragCoord.xy);
+         if (fb_averaged == 0)
+            color = (depth_24bpp != 0 && mdec_yuv != 0)
+                  ? hdr_deband_luma(color, gl_FragCoord.xy)
+                  : hdr_deband(color, gl_FragCoord.xy);
          if (hdr_linear_out != 0)
             frag_color = vec4(sdr_to_linear(max(color, vec3(0.0))), 1.0);
          else
