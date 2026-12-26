@@ -140,8 +140,10 @@ static bool env_cb(unsigned cmd, void *data)
    }
 }
 
+/* Every picture has a size a console's can have */
+static unsigned bad_frames;
 static void video_cb(const void *data, unsigned w, unsigned h, size_t pitch)
-{ (void)data; (void)w; (void)h; (void)pitch; }
+{ (void)data; (void)pitch; if (!w || !h || w > 16384 || h > 16384) bad_frames++; }
 static void input_poll_cb(void) {}
 static int16_t input_state_cb(unsigned p, unsigned d, unsigned i, unsigned id)
 { (void)p; (void)d; (void)i; (void)id; return 0; }
@@ -278,6 +280,8 @@ int main(int argc, char **argv)
               count, detail[0], detail[1]);
       return 1;
    }
+   if (bad_frames)
+   { fprintf(stderr, "[lrhost] FAIL: %u frames without a picture's size\n", bad_frames); return 1; }
    if (count < 10)
    { fprintf(stderr, "[lrhost] FAIL: program barely ran (%u iterations)\n", count); return 1; }
    if (check_sum && sum != want)

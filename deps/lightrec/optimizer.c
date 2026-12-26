@@ -284,11 +284,14 @@ static int find_next_reader(const struct opcode *list, unsigned int offset, u8 r
 	for (i = offset; ; i++) {
 		c = list[i].c;
 
+		/* What a branch goes to does not only run after "offset" */
+		if (op_flag_sync(list[i].flags))
+			break;
+
 		if (opcode_reads_register(c, reg))
 			return i;
 
-		if (op_flag_sync(list[i].flags)
-		    || (op_flag_no_ds(list[i].flags) && has_delay_slot(c))
+		if ((op_flag_no_ds(list[i].flags) && has_delay_slot(c))
 		    || is_delay_slot(list, i)
 		    || opcode_effectively_writes(&list[i], reg))
 			break;
@@ -301,7 +304,9 @@ static bool reg_is_dead(const struct opcode *list, unsigned int offset, u8 reg)
 {
 	unsigned int i;
 
-	if (op_flag_sync(list[offset].flags) || is_delay_slot(list, offset))
+	/* After a branch there are two ways to go on */
+	if (op_flag_sync(list[offset].flags) || is_delay_slot(list, offset) ||
+	    has_delay_slot(list[offset].c))
 		return false;
 
 	for (i = offset + 1; ; i++) {
@@ -454,8 +459,6 @@ static bool is_nop(union code op)
 {
 	if (opcode_writes_register(op, 0)) {
 		switch (op.i.op) {
-		case OP_CP0:
-			return op.r.rs != OP_CP0_MFC0;
 		case OP_LB:
 		case OP_LH:
 		case OP_LWL:
@@ -466,7 +469,8 @@ static bool is_nop(union code op)
 		case OP_META_LWU:
 			return false;
 		default:
-			return true;
+			/* JALR still jumps when its link goes nowhere */
+			return !has_delay_slot(op);
 		}
 	}
 
@@ -688,6 +692,7 @@ lightrec_remove_useless_lui(struct block *block, unsigned int offset,
 {
 	struct opcode *list = block->opcode_list,
 		      *op = &block->opcode_list[offset];
+	union code c;
 	int reader;
 
 	if (!op_flag_sync(op->flags) && is_known(v, op->i.rt) &&
@@ -706,13 +711,21 @@ lightrec_remove_useless_lui(struct block *block, unsigned int offset,
 
 	if (opcode_effectively_writes(&list[reader], op->i.rt) ||
 	    reg_is_dead(list, reader, op->i.rt)) {
-		pr_debug("Removing useless LUI 0x0\n");
+		c = list[reader].c;
 
-		if (list[reader].i.rs == op->i.rt)
-			list[reader].i.rs = 0;
-		if (list[reader].i.op == OP_SPECIAL &&
-		    list[reader].i.rt == op->i.rt)
-			list[reader].i.rt = 0;
+		if (c.i.rs == op->i.rt)
+			c.i.rs = 0;
+		if ((c.i.op == OP_SPECIAL ||
+		     (opcode_is_store(c) && c.i.op != OP_SWC2)) &&
+		    c.i.rt == op->i.rt)
+			c.i.rt = 0;
+
+		/* LWL and LWR read what they write to */
+		if (opcode_reads_register(c, op->i.rt))
+			return;
+
+		pr_debug("Removing useless LUI 0x0\n");
+		list[reader].c = c;
 		op->opcode = 0x0;
 	}
 }
@@ -953,7 +966,8 @@ static void lightrec_reset_syncs(struct block *block)
 				list[offset].flags |= LIGHTREC_SYNC;
 			}
 
-			if (op_flag_emulate_branch(op->flags) && i + 2 < block->nb_ops)
+			if (op_flag_emulate_branch(op->flags) &&
+			    i + 2 < block->nb_ops && !has_delay_slot(list[i + 1].c))
 				list[i + 2].flags |= LIGHTREC_SYNC;
 		}
 	}
@@ -1002,12 +1016,42 @@ static void lightrec_fuse_unaligned_pair(const struct lightrec_state *state,
 	second->opcode = 0;
 }
 
+/* Whether multiplying by the register is a shift. To MULT, 0x80000000 is
+ * -2^31. */
+static bool is_mult_shift(union code c, const struct constprop_data *v, u8 reg)
+{
+	return is_known(v, reg) && is_power_of_two(v[reg].value) &&
+		(c.r.op != OP_SPECIAL_MULT || v[reg].value != BIT(31));
+}
+
+/* Remove a branch that is never taken, or makes no difference. "target":
+ * whether where it went to is no longer a place to go to; as one, it is where
+ * the cycles run so far are counted. */
+static void remove_branch(struct block *block, unsigned int i, bool target)
+{
+	struct opcode *op = &block->opcode_list[i];
+	bool reset = (target && op_flag_local_branch(op->flags)) ||
+		(i && should_emulate(op - 1));
+
+	if (!op_flag_no_ds(op->flags))
+		maybe_remove_load_delay(op + 1);
+
+	op->opcode = 0;
+	/* It may be what another branch goes to */
+	op->flags &= LIGHTREC_SYNC;
+
+	/* Where it went to, or what follows it as the delay slot of an
+	 * emulated branch */
+	if (reset)
+		lightrec_reset_syncs(block);
+}
+
 static int lightrec_transform_ops(struct lightrec_state *state, struct block *block)
 {
 	struct opcode *op, *list = block->opcode_list;
 	struct constprop_data v[32] = LIGHTREC_CONSTPROP_INITIALIZER;
 	unsigned int i;
-	bool local, pgxp_addu_identity;
+	bool pgxp_addu_identity;
 	int idx;
 	u8 tmp, pgxp_addu_source;
 
@@ -1028,7 +1072,10 @@ static int lightrec_transform_ops(struct lightrec_state *state, struct block *bl
 		if (op->opcode != 0 && is_nop(op->c)) {
 			pr_debug("Converting useless opcode "X32_FMT" to NOP\n",
 				 op->opcode);
-			op->opcode = 0x0;
+			if (has_delay_slot(op->c))
+				remove_branch(block, i, false);
+			else
+				op->opcode = 0x0;
 		}
 
 		if (!op->opcode)
@@ -1048,15 +1095,7 @@ static int lightrec_transform_ops(struct lightrec_state *state, struct block *bl
 				   (v[op->i.rs].value ^ v[op->i.rt].value)) {
 				pr_debug("Found never-taken BEQ\n");
 
-				if (!op_flag_no_ds(op->flags))
-					maybe_remove_load_delay(&list[i + 1]);
-
-				local = op_flag_local_branch(op->flags);
-				op->opcode = 0;
-				op->flags = 0;
-
-				if (local)
-					lightrec_reset_syncs(block);
+				remove_branch(block, i, true);
 			} else if (op->i.rs == 0) {
 				op->i.rs = op->i.rt;
 				op->i.rt = 0;
@@ -1075,15 +1114,7 @@ static int lightrec_transform_ops(struct lightrec_state *state, struct block *bl
 				   v[op->i.rs].value == v[op->i.rt].value) {
 				pr_debug("Found never-taken BNE\n");
 
-				if (!op_flag_no_ds(op->flags))
-					maybe_remove_load_delay(&list[i + 1]);
-
-				local = op_flag_local_branch(op->flags);
-				op->opcode = 0;
-				op->flags = 0;
-
-				if (local)
-					lightrec_reset_syncs(block);
+				remove_branch(block, i, true);
 			} else if (op->i.rs == 0) {
 				op->i.rs = op->i.rt;
 				op->i.rt = 0;
@@ -1106,15 +1137,7 @@ static int lightrec_transform_ops(struct lightrec_state *state, struct block *bl
 			    v[op->i.rs].value & BIT(31)) {
 				pr_debug("Found never-taken BGTZ\n");
 
-				if (!op_flag_no_ds(op->flags))
-					maybe_remove_load_delay(&list[i + 1]);
-
-				local = op_flag_local_branch(op->flags);
-				op->opcode = 0;
-				op->flags = 0;
-
-				if (local)
-					lightrec_reset_syncs(block);
+				remove_branch(block, i, true);
 			}
 			break;
 
@@ -1179,15 +1202,7 @@ static int lightrec_transform_ops(struct lightrec_state *state, struct block *bl
 				} else {
 					pr_debug("Found never-taken BLTZ/BGEZ\n");
 
-					if (!op_flag_no_ds(op->flags))
-						maybe_remove_load_delay(&list[i + 1]);
-
-					local = op_flag_local_branch(op->flags);
-					op->opcode = 0;
-					op->flags = 0;
-
-					if (local)
-						lightrec_reset_syncs(block);
+					remove_branch(block, i, true);
 				}
 				break;
 			case OP_REGIMM_BLTZAL:
@@ -1257,13 +1272,11 @@ static int lightrec_transform_ops(struct lightrec_state *state, struct block *bl
 
 			case OP_SPECIAL_MULT:
 			case OP_SPECIAL_MULTU:
-				if (is_known(v, op->r.rs) &&
-				    is_power_of_two(v[op->r.rs].value)) {
+				if (is_mult_shift(op->c, v, op->r.rs)) {
 					tmp = op->c.i.rs;
 					op->c.i.rs = op->c.i.rt;
 					op->c.i.rt = tmp;
-				} else if (!is_known(v, op->r.rt) ||
-					   !is_power_of_two(v[op->r.rt].value)) {
+				} else if (!is_mult_shift(op->c, v, op->r.rt)) {
 					break;
 				}
 
@@ -1435,20 +1448,16 @@ static int lightrec_detect_impossible_branches(struct lightrec_state *state,
 		     !(next->i.op == OP_CP0 && next->r.rs == OP_CP0_RFE)))
 			continue;
 
-		if (op->c.opcode == next->c.opcode) {
-			/* The delay slot is the exact same opcode as the branch
-			 * opcode: this is effectively a NOP */
-			next->c.opcode = 0;
-			continue;
-		}
-
 		op->flags |= LIGHTREC_EMULATE_BRANCH;
 
-		if (OPT_LOCAL_BRANCHES && i + 2 < block->nb_ops) {
+		if (OPT_LOCAL_BRANCHES && i + 2 < block->nb_ops &&
+		    !has_delay_slot(next->c)) {
 			/* The interpreter will only emulate the branch, then
 			 * return to the compiled code. Add a SYNC after the
 			 * branch + delay slot in the case where the branch
-			 * was not taken. */
+			 * was not taken. What follows two branches is a delay
+			 * slot itself, where a SYNC would drop the address
+			 * the branch goes to. */
 			list[i + 2].flags |= LIGHTREC_SYNC;
 		}
 	}
@@ -2055,6 +2064,10 @@ static u8 get_mfhi_mflo_reg(const struct block *block, u16 offset,
 					return 0;
 			}
 
+			return mflo ? REG_LO : REG_HI;
+		case OP_J:
+		case OP_JAL:
+			/* What follows is not what runs next */
 			return mflo ? REG_LO : REG_HI;
 		case OP_META_MULT2:
 		case OP_META_MULTU2:

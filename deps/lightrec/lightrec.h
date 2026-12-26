@@ -260,6 +260,14 @@ __api __cnst struct lightrec_registers *
 lightrec_get_registers(struct lightrec_state *state);
 
 __api u32 lightrec_current_cycle_count(const struct lightrec_state *state);
+
+/* The count itself, for callbacks. It does not move while the state lives. */
+__api const u32 * lightrec_cycle_count(const struct lightrec_state *state);
+
+/* The end of a callback's access: the count is set to cycles, and the block is
+ * left at its end if stop is set. */
+__api void lightrec_access_done(struct lightrec_state *state, u32 cycles,
+				_Bool stop);
 /* Cycle count at the last point where the running code checked its
  * cycle budget against the target (block entry or loop back-edge). */
 __api u32 lightrec_last_check_cycle_count(const struct lightrec_state *state);

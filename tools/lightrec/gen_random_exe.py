@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""Random programs: arithmetic, loads and stores, branches with and without a
+link, and branches in the delay slots of branches. Every program starts from
+registers of its own and ends at the same place; all its registers and HI, LO
+go into one sum, which the loop makes anew in every pass. The console has one
+right answer, so every CPU mode must give the same sum.
+
+usage: gen_random_exe.py out.exe [seed] [programs]
+
+Left out, as Lightrec does not have them: opcodes that read a register in the
+delay slot of the load that writes it, and exceptions in delay slots."""
+import random
+import struct
+import sys
+
+BASE = 0x80010000
+DATA = 0x800f1000           # what programs load and store: 256 bytes
+REGS = 0x800f1200           # where a program leaves its registers
+RESULT = 0x800f0000
+LENGTH = 48
+SEED = int(sys.argv[2]) if len(sys.argv) > 2 else 1
+COUNT = int(sys.argv[3]) if len(sys.argv) > 3 else 1200
+rnd = random.Random(SEED)
+
+# $24: where a program ends, with room for the branches behind it, $25: its memory, $26 and $27: the test's own
+OWN = (24, 25, 26, 27)
+USED = [n for n in range(1, 32) if n not in OWN]
+code = []
+
+def i(op, rs, rt, imm):
+    return op << 26 | rs << 21 | rt << 16 | (imm & 0xffff)
+
+def r(fn, rs, rt, rd, sa=0):
+    return rs << 21 | rt << 16 | rd << 11 | sa << 6 | fn
+
+def li(rt, value):
+    return [i(15, 0, rt, value >> 16), i(13, rt, rt, value)]
+
+def here():
+    return BASE + 4 * len(code)
+
+def any_reg():
+    n = rnd.randrange(32)
+    return 0 if n in OWN else n
+
+def number():
+    return rnd.choice((0, 1, 2, 0xffffffff, 0x80000000, 0x7fffffff, 0xffff,
+                       0x10000, rnd.getrandbits(32), rnd.getrandbits(32),
+                       rnd.getrandbits(8), 0xffffffff - rnd.getrandbits(8)))
+
+def arithmetic():
+    rs, rt, rd, imm = any_reg(), any_reg(), any_reg(), rnd.getrandbits(16)
+    if rnd.randrange(8) == 0:
+        imm = 0
+    kind = rnd.randrange(30)
+    if kind < 8:
+        op = 9 + rnd.randrange(7)                       # ADDIU to LUI
+        return i(op, 0 if op == 15 else rs, rt, imm)
+    if kind < 11:
+        return r((0, 2, 3)[kind - 8], 0, rt, rd, rnd.randrange(32))
+    if kind < 14:
+        return r((4, 6, 7)[kind - 11], rs, rt, rd)
+    if kind < 18:
+        return r((16, 18)[kind & 1], 0, 0, rd)          # MFHI, MFLO
+    if kind < 20:
+        return r((17, 19)[kind & 1], rs, 0, 0)          # MTHI, MTLO
+    if kind < 24:
+        return r(kind + 4, rs, rt, 0)                   # MULT to DIVU
+    return r((33, 35, 36, 37, 38, 39, 42, 43)[rnd.randrange(8)], rs, rt, rd)
+
+def memory():
+    op = rnd.choice((32, 33, 34, 35, 36, 37, 38, 40, 41, 42, 43, 46))
+    offset = rnd.randrange(256)
+    if op in (33, 37, 41):
+        offset &= ~1
+    if op in (35, 43):
+        offset &= ~3
+    return i(op, 25, any_reg(), offset)
+
+def branch():
+    ahead, kind = 1 + rnd.randrange(4), rnd.randrange(16)
+    if kind == 0:                                       # JR or JALR to the end
+        return r(8, 24, 0, 0) if rnd.randrange(2) else r(9, 24, 0, any_reg())
+    if kind < 3:                                        # J or JAL
+        return (1 + kind) << 26 | ((here() >> 2) + 1 + ahead) & 0x3ffffff
+    if kind < 9:
+        return i(4 + rnd.randrange(2), any_reg(), any_reg(), ahead)
+    if kind < 12:
+        return i(6 + rnd.randrange(2), any_reg(), 0, ahead)
+    return i(1, any_reg(), rnd.choice((0, 1, 16, 17)), ahead)
+
+def program(kind):
+    end = here() + 4 * (LENGTH + 12)
+    while here() < end - 48:
+        if kind >= 2 and rnd.randrange(4) == 0:
+            code.append(branch())
+            if kind == 2:
+                code.append(arithmetic())
+        elif kind == 1 and rnd.randrange(2):
+            word = memory()
+            code.append(word)
+            if word >> 26 < 40:
+                code.append(0)
+        else:
+            code.append(arithmetic())
+    while here() < end:                                 # as far as they go
+        code.append(0)
+
+# registers to memory, then into the sum: $27 is where to go on
+code.append(0x40806000)                                 # MTC0 $zero, SR
+code.append(0)
+start = len(code)
+code.extend((0, 0))
+collect = here()
+code.extend(li(26, REGS))
+code.extend(i(43, 26, n, 4 * n) for n in range(32) if n not in OWN)
+code.extend((r(16, 0, 0, 8), i(43, 26, 8, 4 * 24), r(18, 0, 0, 8),
+             i(43, 26, 8, 4 * 25), i(43, 26, 0, 4 * 26), i(43, 26, 0, 4 * 27)))
+code.extend(li(9, RESULT))
+code.extend((i(35, 9, 10, 32), i(9, 26, 11, 128)))
+code.extend((i(35, 26, 8, 0), i(9, 26, 26, 4), r(0, 0, 10, 12, 5),
+             r(2, 0, 10, 10, 27), r(37, 10, 12, 10), i(5, 26, 11, -6),
+             r(33, 10, 8, 10)))
+code.extend((r(8, 27, 0, 0), i(43, 9, 10, 32)))
+
+code[start] = 2 << 26 | (here() >> 2) & 0x3ffffff
+loop = here()
+code.extend(li(9, RESULT))                              # a new sum
+code.append(i(43, 9, 0, 32))
+code.extend(li(9, DATA))                                # and new memory
+code.extend(i(43, 9, 9, 4 * n) for n in range(64))
+for n in range(COUNT):
+    code.extend(li(8, number()))
+    code.append(r(17, 8, 0, 0))
+    code.extend(li(8, number()))
+    code.append(r(19, 8, 0, 0))
+    for reg in USED:
+        code.extend(li(reg, number()))
+    code.extend(li(25, DATA))
+    code.extend(li(24, here() + 4 * (2 + LENGTH)))
+    program(n & 3)
+    code.extend(li(27, here() + 16))
+    code.extend((2 << 26 | (collect >> 2) & 0x3ffffff, 0))
+code.extend(li(9, DATA))                                # its memory, too
+code.extend(li(11, DATA + 256))
+code.extend(li(13, RESULT))
+code.extend((i(35, 13, 10, 32), 0))
+code.extend((i(35, 9, 8, 0), i(9, 9, 9, 4), r(0, 0, 10, 12, 5),
+             r(2, 0, 10, 10, 27), r(37, 10, 12, 10), i(5, 9, 11, -6),
+             r(33, 10, 8, 10)))
+code.extend((i(43, 13, 10, 0), i(35, 13, 8, 4), 0, i(9, 8, 8, 1),
+             i(43, 13, 8, 4), 2 << 26 | (loop >> 2) & 0x3ffffff, 0))
+
+text = b"".join(struct.pack("<I", word) for word in code)
+text += bytes(-len(text) % 2048)
+assert BASE + len(text) <= RESULT, "too many programs"
+hdr = bytearray(2048)
+hdr[:8] = b"PS-X EXE"
+struct.pack_into("<I", hdr, 0x10, BASE)
+struct.pack_into("<I", hdr, 0x18, BASE)
+struct.pack_into("<I", hdr, 0x1c, len(text))
+struct.pack_into("<I", hdr, 0x30, 0x801ffff0)
+with open(sys.argv[1], "wb") as output:
+    output.write(hdr + text)

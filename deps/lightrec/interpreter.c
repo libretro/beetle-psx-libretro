@@ -43,6 +43,11 @@ static u32 int_get_branch_pc(const struct interpreter *inter)
 
 static inline u32 int_get_ds_pc(const struct interpreter *inter, s16 imm)
 {
+	/* Opcodes run on their own, out of a block, do not decide what comes
+	 * next: nobody looks at what they return. */
+	if (!inter->block)
+		return 0;
+
 	return get_ds_pc(inter->block, inter->offset, imm);
 }
 
@@ -66,6 +71,17 @@ static inline u32 lightrec_int_op(struct interpreter *inter)
 		lightrec_pgxp_cpu_track(inter->state, inter->op->c);
 
 	return execute(int_standard[inter->op->i.op], inter);
+}
+
+/* Run an opcode as it is in memory: blocks have none that write $zero, the
+ * program can. */
+static u32 lightrec_int_raw_op(struct interpreter *inter)
+{
+	u32 pc = lightrec_int_op(inter);
+
+	inter->state->regs.gpr[0] = 0;
+
+	return pc;
 }
 
 static inline u32 jump_skip(struct interpreter *inter)
@@ -133,6 +149,10 @@ static bool is_branch_taken(const u32 *reg_cache, union code op)
 		return reg_cache[op.r.rs] == reg_cache[op.r.rt];
 	case OP_BNE:
 		return reg_cache[op.r.rs] != reg_cache[op.r.rt];
+	case OP_BLEZ:
+		return (s32)reg_cache[op.r.rs] <= 0;
+	case OP_BGTZ:
+		return (s32)reg_cache[op.r.rs] > 0;
 	case OP_REGIMM:
 		switch (op.r.rt) {
 		case OP_REGIMM_BLTZ:
@@ -149,6 +169,73 @@ static bool is_branch_taken(const u32 *reg_cache, union code op)
 	return false;
 }
 
+static u32 branch_get_next_pc(struct lightrec_state *state, union code c, u32 pc)
+{
+	switch (c.i.op) {
+	case OP_SPECIAL:
+		/* JR / JALR */
+		return state->regs.gpr[c.r.rs];
+	case OP_J:
+	case OP_JAL:
+		return (pc & 0xf0000000) | (c.j.imm << 2);
+	default:
+		/* Branch opcodes */
+		return pc + 4 + ((s16)c.i.imm << 2);
+	}
+}
+
+/* Branches in delay slots: each one runs as the delay slot of the one before
+ * it, and its own delay slot is whatever comes next on the path taken so far.
+ * "code" is the first branch found in a delay slot, "pc" the address of the
+ * opcode that runs after it. Returns the address to go on from. */
+#define MAX_BRANCH_CHAIN 64
+
+static u32 int_branch_chain(struct interpreter *inter, union code code, u32 pc)
+{
+	struct lightrec_state *state = inter->state;
+	struct interpreter inter2 = {
+		.state = state,
+		.delay_slot = true,
+		.load_delay = true,
+	};
+	struct opcode op = {
+		.flags = 0,
+	};
+	unsigned int i;
+	u32 next_pc, mask;
+
+	/* Branches can lead to each other for ever; stop somewhere, so that
+	 * the caller gets to see its interrupts. */
+	for (i = 0; has_delay_slot(code) && i < MAX_BRANCH_CHAIN; i++) {
+		/* The base of a branch is the address of its delay slot */
+		if (is_branch_taken(state->regs.gpr, code))
+			next_pc = branch_get_next_pc(state, code, pc - 4);
+		else
+			next_pc = pc + 4;
+
+		mask = (u32)opcode_write_mask(code);
+		if (mask & ~BIT(0))
+			state->regs.gpr[ctz32(mask)] = pc + 4;
+
+		inter->cycles += lightrec_cycles_of_opcode(state, code);
+
+		code = lightrec_read_opcode(state, pc);
+		pc = next_pc;
+	}
+
+	if (has_delay_slot(code))
+		return pc;
+
+	op.c = code;
+	inter2.op = &op;
+	inter2.cycles = inter->cycles;
+	lightrec_int_raw_op(&inter2);
+
+	inter->cycles += lightrec_cycles_of_opcode(state, code);
+
+	return pc;
+}
+
 static u32 int_delay_slot(struct interpreter *inter, u32 pc, bool branch)
 {
 	struct lightrec_state *state = inter->state;
@@ -162,8 +249,7 @@ static u32 int_delay_slot(struct interpreter *inter, u32 pc, bool branch)
 		.load_delay = true,
 	};
 	bool run_first_op = false, dummy_ld = false, save_rs = false,
-	     load_in_ds, branch_in_ds = false, branch_at_addr = false,
-	     branch_taken;
+	     load_in_ds, branch_at_addr = false, branch_taken;
 	u32 new_rt, old_rs = 0, new_rs = 0;
 	u32 next_pc, ds_next_pc, epc;
 
@@ -194,39 +280,26 @@ static u32 int_delay_slot(struct interpreter *inter, u32 pc, bool branch)
 
 	/* An opcode located in the delay slot performing a delayed read
 	 * requires special handling; we will always resort to using the
-	 * interpreter in that case.
-	 * Same goes for when we have a branch in a delay slot of another
-	 * branch. */
+	 * interpreter in that case. */
 	/* A free-range load must finish before a taken branch returns to
 	 * ordinary code. Do not consume the target instruction here. */
 	load_in_ds = opcode_has_load_delay(op->c) &&
 		!(state->in_free && branch && !lightrec_pc_is_free(state, pc));
-	branch_in_ds = has_delay_slot(op->c);
+
+	if (has_delay_slot(op->c))
+		return int_branch_chain(inter, op->c,
+					branch ? pc : int_get_ds_pc(inter, 2));
 
 	if (branch) {
-		if (load_in_ds || branch_in_ds)
+		if (load_in_ds) {
 			op_next = lightrec_read_opcode(state, pc);
 
-		if (load_in_ds) {
 			/* Verify that the next block actually reads the
 			 * destination register of the delay slot opcode. */
 			run_first_op = opcode_reads_register(op_next, op->r.rt);
 			/* A write-only target also cancels the delay-slot load,
 			 * without requiring that target to execute here. */
 			dummy_ld = opcode_writes_register(op_next, op->r.rt);
-		}
-
-		if (branch_in_ds) {
-			run_first_op = true;
-
-			if (!is_branch_taken(reg_cache, op->c))
-				next_pc = pc + 4;
-			else if (op->i.op == OP_SPECIAL)
-				next_pc = reg_cache[op->r.rs]; /* TODO: is it the old or new rs? */
-			else if (op->i.op == OP_J || op->i.op == OP_JAL)
-				next_pc = (pc & 0xf0000000) | (op->j.imm << 2);
-			else
-				next_pc = pc + ((s16)op->i.imm << 2);
 		}
 
 		if (load_in_ds && run_first_op) {
@@ -264,7 +337,7 @@ static u32 int_delay_slot(struct interpreter *inter, u32 pc, bool branch)
 			inter2.offset = 0;
 
 			/* Execute the first opcode of the next block */
-			lightrec_int_op(&inter2);
+			lightrec_int_raw_op(&inter2);
 
 			if (save_rs) {
 				new_rs = reg_cache[op->r.rs];
@@ -287,7 +360,7 @@ static u32 int_delay_slot(struct interpreter *inter, u32 pc, bool branch)
 		new_rt = reg_cache[op->r.rt];
 
 	/* Execute delay slot opcode */
-	ds_next_pc = lightrec_int_op(&inter2);
+	ds_next_pc = lightrec_int_raw_op(&inter2);
 
 	if (branch_at_addr) {
 		if (op_next.i.op == OP_SPECIAL)
@@ -304,7 +377,7 @@ static u32 int_delay_slot(struct interpreter *inter, u32 pc, bool branch)
 		/* If the branch at the target of the branch opcode is not
 		 * taken, we jump to its delay slot */
 		next_pc = pc + sizeof(u32);
-	} else if (branch_at_addr || (!branch && branch_in_ds && ds_next_pc)) {
+	} else if (branch_at_addr) {
 		next_pc = ds_next_pc;
 	}
 
@@ -330,22 +403,7 @@ static u32 int_delay_slot(struct interpreter *inter, u32 pc, bool branch)
 
 		pr_debug("Running delay slot of branch at target of impossible "
 			 "branch\n");
-		lightrec_int_op(&inter2);
-	}
-
-	if (!branch && branch_in_ds && ds_next_pc) {
-		/* The branch in our delay slot is taken while we are not:
-		 * we jump to its target, so its own delay slot opcode must
-		 * be executed here. */
-		op_next = lightrec_read_opcode(state, int_get_ds_pc(inter, 2));
-
-		new_op.c = op_next;
-		new_op.flags = 0;
-		inter2.op = &new_op;
-		inter2.block = NULL;
-
-		inter->cycles += lightrec_cycles_of_opcode(inter->state, op_next);
-		lightrec_int_op(&inter2);
+		lightrec_int_raw_op(&inter2);
 	}
 
 	return next_pc;
@@ -355,7 +413,7 @@ static u32 int_unimplemented(struct interpreter *inter)
 {
 	lightrec_set_exit_flags(inter->state, LIGHTREC_EXIT_UNKNOWN_OP);
 
-	return inter->block->pc + (inter->offset << 2);
+	return inter->block ? inter->block->pc + (inter->offset << 2) : 0;
 }
 
 static u32 int_jump(struct interpreter *inter, bool link)
@@ -473,10 +531,11 @@ static u32 int_bgez(struct interpreter *inter, bool link, bool lt, bool regimm)
 	u32 old_pc = int_get_branch_pc(inter);
 	s32 rs;
 
+	/* The test comes first: $ra itself can be what is tested */
+	rs = (s32)inter->state->regs.gpr[inter->op->i.rs];
+
 	if (link)
 		inter->state->regs.gpr[31] = old_pc + 8;
-
-	rs = (s32)inter->state->regs.gpr[inter->op->i.rs];
 
 	return int_branch(inter, old_pc, inter->op->c,
 			  ((regimm && !rs) || rs > 0) ^ lt);
@@ -855,6 +914,10 @@ static u32 int_special_DIV(struct interpreter *inter)
 	if (rt == 0) {
 		hi = rs;
 		lo = (rs < 0) * 2 - 1;
+	} else if (rt == -1) {
+		/* The host may raise an exception for 0x80000000 / -1 */
+		lo = 0 - (u32) rs;
+		hi = 0;
 	} else {
 		lo = rs / rt;
 		hi = rs % rt;
@@ -1304,21 +1367,6 @@ u32 lightrec_emulate_block(struct lightrec_state *state, struct block *block, u3
 	return 0;
 }
 
-static u32 branch_get_next_pc(struct lightrec_state *state, union code c, u32 pc)
-{
-	switch (c.i.op) {
-	case OP_SPECIAL:
-		/* JR / JALR */
-		return state->regs.gpr[c.r.rs];
-	case OP_J:
-	case OP_JAL:
-		return (pc & 0xf0000000) | (c.j.imm << 2);
-	default:
-		/* Branch opcodes */
-		return pc + 4 + ((s16)c.i.imm << 2);
-	}
-}
-
 u32 lightrec_handle_load_delay(struct lightrec_state *state,
 			       struct block *block, u32 pc, u32 reg)
 {
@@ -1356,7 +1404,7 @@ u32 lightrec_handle_load_delay(struct lightrec_state *state,
 		/* Handle JALR / regimm opcodes setting $ra (or any other
 		 * register in the case of JALR) */
 		reg_mask = (u32)opcode_write_mask(c);
-		if (reg_mask)
+		if (reg_mask & ~BIT(0))
 			state->regs.gpr[ctz32(reg_mask)] = pc + 8;
 
 		/* Handle delay slot of the branch opcode */
@@ -1365,7 +1413,7 @@ u32 lightrec_handle_load_delay(struct lightrec_state *state,
 		/* Make sure we only run one instruction */
 		inter.delay_slot = true;
 
-		lightrec_int_op(&inter);
+		lightrec_int_raw_op(&inter);
 		pc += 4;
 
 		if (!opcode_writes_register(c, reg)) {

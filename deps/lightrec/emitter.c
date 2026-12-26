@@ -192,7 +192,8 @@ static void rec_special_JALR(struct lightrec_cstate *state, const struct block *
 
 	_jit_name(block->_jit, __func__);
 	lightrec_emit_end_of_block(state, block, offset, c.r.rs, 0, c.r.rd,
-				   get_branch_pc(block, offset, 2), true);
+				   c.r.rd ? get_branch_pc(block, offset, 2) : 0,
+				   true);
 }
 
 static void rec_J(struct lightrec_cstate *state, const struct block *block, u16 offset)
@@ -356,7 +357,7 @@ static void rec_b(struct lightrec_cstate *state, const struct block *block, u16 
 
 		if (op_flag_local_branch(op->flags) &&
 		    (op_flag_no_ds(op->flags) || !ds->opcode) &&
-		    is_forward && !lightrec_has_dirty_regs(reg_cache))
+		    is_forward && !link && !lightrec_has_dirty_regs(reg_cache))
 			no_indirection = true;
 
 		if (no_indirection)
@@ -376,15 +377,16 @@ static void rec_b(struct lightrec_cstate *state, const struct block *block, u16 
 	}
 
 	if (op_flag_local_branch(op->flags)) {
+		/* The delay slot sees the new $ra, and can replace it */
+		if (link)
+			update_ra_register(reg_cache, _jit, 31, block->pc, link);
+
 		/* Recompile the delay slot */
 		if (!op_flag_no_ds(op->flags) && ds->opcode) {
 			/* Never handle load delays with local branches. */
 			state->no_load_delay = true;
 			lightrec_rec_opcode(state, block, offset + 1);
 		}
-
-		if (link)
-			update_ra_register(reg_cache, _jit, 31, block->pc, link);
 
 		/* Clean remaining registers */
 		lightrec_clean_regs(reg_cache, _jit);
@@ -413,8 +415,9 @@ static void rec_b(struct lightrec_cstate *state, const struct block *block, u16 
 	if (!op_flag_local_branch(op->flags) || !is_forward) {
 		next_pc = get_branch_pc(block, offset, 1 + (s16)op->i.imm);
 		state->no_load_delay = op_flag_local_branch(op->flags);
-		lightrec_emit_end_of_block(state, block, offset, -1, next_pc,
-					   31, link, false);
+		lightrec_emit_end_of_block(state, block, offset, -1, next_pc, 31,
+					   op_flag_local_branch(op->flags) ? 0 : link,
+					   false);
 	}
 
 	if (!unconditional) {
@@ -974,8 +977,8 @@ static void rec_special_AND(struct lightrec_cstate *state,
 	flags_rd = REG_ZEXT & (flags_rs | flags_rt);
 
 	/* E(rd) = (E(rt) & Z(rt)) | (E(rs) & Z(rs)) | (E(rs) & E(rt)) */
-	if (((flags_rs & REG_EXT) && (flags_rt & REG_ZEXT)) ||
-	    ((flags_rt & REG_EXT) && (flags_rs & REG_ZEXT)) ||
+	if (flags_rs == (REG_EXT | REG_ZEXT) ||
+	    flags_rt == (REG_EXT | REG_ZEXT) ||
 	    (REG_EXT & flags_rs & flags_rt))
 		flags_rd |= REG_EXT;
 
@@ -1500,6 +1503,31 @@ static void rec_set_load_target(struct lightrec_cstate *state,
 	}
 }
 
+/* What an access that goes to the hardware registers calls */
+static enum c_wrappers hw_wrapper(union code c)
+{
+	switch (c.i.op) {
+	case OP_LB:
+		return C_WRAPPER_HW_LB;
+	case OP_LBU:
+		return C_WRAPPER_HW_LBU;
+	case OP_LH:
+		return C_WRAPPER_HW_LH;
+	case OP_LHU:
+		return C_WRAPPER_HW_LHU;
+	case OP_LW:
+		return C_WRAPPER_HW_LW;
+	case OP_SB:
+		return C_WRAPPER_HW_SB;
+	case OP_SH:
+		return C_WRAPPER_HW_SH;
+	case OP_SW:
+		return C_WRAPPER_HW_SW;
+	default:
+		return C_WRAPPER_RW;
+	}
+}
+
 static void rec_io(struct lightrec_cstate *state,
 		   const struct block *block, u16 offset,
 		   bool load_rt, bool read_rt)
@@ -1509,6 +1537,7 @@ static void rec_io(struct lightrec_cstate *state,
 	union code c = block->opcode_list[offset].c;
 	u32 flags = block->opcode_list[offset].flags;
 	bool is_tagged = LIGHTREC_FLAGS_GET_IO_MODE(flags);
+	bool is_tagged_hw = LIGHTREC_FLAGS_GET_IO_MODE(flags) == LIGHTREC_IO_HW;
 	bool load_delay = op_flag_load_discard(flags) ||
 		(op_flag_load_delay(flags) && !state->no_load_delay);
 	u8 reg = load_delay ? REG_TEMP : c.i.rt;
@@ -1535,7 +1564,9 @@ static void rec_io(struct lightrec_cstate *state,
 		/* These wrappers retain the memory-map callbacks, including PGXP. */
 		enum c_wrappers wrapper = C_WRAPPER_RW;
 
-		if (!load_delay && state->state->maps[PSX_MAP_KERNEL_USER_RAM].ops) {
+		if (!load_delay && is_tagged_hw) {
+			wrapper = hw_wrapper(c);
+		} else if (!load_delay && state->state->maps[PSX_MAP_KERNEL_USER_RAM].ops) {
 			if (c.i.op == OP_LW)
 				wrapper = C_WRAPPER_LW;
 			else if (c.i.op == OP_SW)
@@ -3561,6 +3592,11 @@ static void rec_meta_MOV(struct lightrec_cstate *state,
 
 	_jit_name(block->_jit, __func__);
 	jit_note(__FILE__, __LINE__);
+
+	/* A shift by a known zero can move a register to itself. Unloading the
+	 * destination first would lose the value. */
+	if (c.m.rs == c.m.rd)
+		goto track_identity;
 
 	unload_rs = OPT_EARLY_UNLOAD
 		&& LIGHTREC_FLAGS_GET_RS(op->flags) == LIGHTREC_REG_UNLOAD;

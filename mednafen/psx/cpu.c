@@ -62,6 +62,8 @@ extern uint8_t *lightrec_codebuffer;
 static struct lightrec_state *lightrec_state;
 uint8_t next_interpreter;
 static struct lightrec_registers *lightrec_regs;
+/* lightrec's count of cycles, lent */
+static const uint32_t *lightrec_cycles;
 #endif
 
 extern bool psx_gte_overclock;
@@ -2668,7 +2670,11 @@ static int32_t CPU_RunGame(PS_CPU *self, int32_t timestamp_in)
             return timestamp_in;
       }
       cpu_interpreter_active = false;
-      return lightrec_plugin_execute(self, timestamp_in);
+      timestamp_in = lightrec_plugin_execute(self, timestamp_in);
+      if (MDFN_LIKELY(psx_dynarec != DYNAREC_DISABLED))
+         return timestamp_in;
+      /* It gave up in the middle of the frame: the interpreter ends it */
+      cpu_run_begin(self);
    }
 #endif
    return CPU_RunReal(self, timestamp_in, NULL);
@@ -2695,6 +2701,11 @@ static int32_t CPU_RunFree(PS_CPU *self, int32_t timestamp_in)
       }
       cpu_interpreter_active = false;
       timestamp = lightrec_plugin_execute_free(self, timestamp_in);
+      if (MDFN_UNLIKELY(psx_dynarec == DYNAREC_DISABLED))
+      {
+         cpu_run_begin(self);
+         timestamp = CPU_RunRealFree(self, timestamp, NULL);
+      }
    }
    else
 #endif
@@ -3056,15 +3067,17 @@ static int32_t lightrec_poll_vsync(uint32_t pc, int32_t timestamp)
 /* The console's own: the time is the dynarec's count */
 #define LR_NAME(n) n
 #define LR_FREE 0
-#define LR_NOW(state) ((int32_t)lightrec_current_cycle_count(state))
+#define LR_NOW(state) ((int32_t)*lightrec_cycles)
 #define LR_NOW_READ(state, mem, bytes) LR_NOW(state)
-#define LR_SET(ts) lightrec_reset_cycle_count(lightrec_state, (ts))
+/* Where a load from a device ends, which may be an event's time */
+#define LR_READ_DONE(state, ts) \
+   lightrec_access_done((state), (ts), (ts) >= next_event_ts)
 #include "cpu_lightrec.h"
 #undef LR_NAME
 #undef LR_FREE
 #undef LR_NOW
 #undef LR_NOW_READ
-#undef LR_SET
+#undef LR_READ_DONE
 
 /* The time a device access is made at: free code's is the time it is run
  * at, and what the access adds to it is not kept */
@@ -3107,13 +3120,14 @@ static INLINE void lr_set(int32_t timestamp)
 #define LR_FREE 1
 #define LR_NOW(state) lr_now(state)
 #define LR_NOW_READ(state, mem, bytes) lr_now_read((state), (mem), (bytes))
-#define LR_SET(ts) lr_set(ts)
+#define LR_READ_DONE(state, ts) \
+   do { lr_set(ts); reset_target_cycle_count_free((state), (ts)); } while (0)
 #include "cpu_lightrec.h"
 #undef LR_NAME
 #undef LR_FREE
 #undef LR_NOW
 #undef LR_NOW_READ
-#undef LR_SET
+#undef LR_READ_DONE
 
 static uint32_t cache_ctrl_read_word(struct lightrec_state *state,
 		uint32_t opcode, void *host, uint32_t mem)
@@ -3430,6 +3444,7 @@ static int lightrec_plugin_init(PS_CPU *self)
       return -1;
    }
    lightrec_regs = lightrec_get_registers(lightrec_state);
+   lightrec_cycles = lightrec_cycle_count(lightrec_state);
 
    lightrec_set_unsafe_opt_flags(lightrec_state,
          (psx_dynarec_invalidate ? LIGHTREC_OPT_INV_DMA_ONLY : 0) |

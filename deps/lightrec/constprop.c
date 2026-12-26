@@ -6,6 +6,7 @@
 #include "constprop.h"
 #include "disassembler.h"
 #include "lightrec-private.h"
+#include "optimizer.h"
 
 #include <stdbool.h>
 #include <string.h>
@@ -258,7 +259,7 @@ void lightrec_consts_propagate(const struct block *block,
 {
 	const struct opcode *list = block->opcode_list;
 	union code c;
-	u32 imm, flags;
+	u32 imm, flags, link;
 
 	if (idx == 0)
 		return;
@@ -304,6 +305,10 @@ void lightrec_consts_propagate(const struct block *block,
 			/* TODO: handle non-zero? */
 			break;
 		case OP_REGIMM:
+			/* The link has replaced the $ra that was tested */
+			if (c.i.rs == 31 && opcode_writes_register(c, 31))
+				break;
+
 			switch (c.r.rt) {
 			case OP_REGIMM_BLTZ:
 			case OP_REGIMM_BLTZAL:
@@ -327,6 +332,10 @@ void lightrec_consts_propagate(const struct block *block,
 		return;
 
 	c = list[idx - 1].c;
+
+	/* What a branch in the previous opcode links to: the address after its
+	 * delay slot, which comes first in the list when they were swapped. */
+	link = block->pc + ((idx + 1 - !!op_flag_no_ds(flags)) << 2);
 
 	switch (c.i.op) {
 	case OP_SPECIAL:
@@ -473,7 +482,7 @@ void lightrec_consts_propagate(const struct block *block,
 		case OP_SPECIAL_JALR:
 			v[c.r.rd].known = 0xffffffff;
 			v[c.r.rd].sign = 0;
-			v[c.r.rd].value = block->pc + ((idx + 2) << 2);
+			v[c.r.rd].value = link;
 			break;
 
 		default:
@@ -515,6 +524,12 @@ void lightrec_consts_propagate(const struct block *block,
 		break;
 
 	case OP_REGIMM:
+		/* $ra is written whether the branch is taken or not */
+		if (c.r.rt == OP_REGIMM_BLTZAL || c.r.rt == OP_REGIMM_BGEZAL) {
+			v[31].known = 0xffffffff;
+			v[31].sign = 0;
+			v[31].value = link;
+		}
 		break;
 
 	case OP_ADDI:
@@ -660,17 +675,18 @@ void lightrec_consts_propagate(const struct block *block,
 	case OP_LWL:
 	case OP_LWR:
 		/* LWL/LWR don't write the full register if the address is
-		 * unaligned, so we only need to know the low 2 bits */
-		if (v[c.i.rs].known & 0x3) {
-			imm = (v[c.i.rs].value & 0x3) * 8;
+		 * unaligned, so we only need to know the low 2 bits. The
+		 * top bits come from elsewhere than the rest: they say
+		 * nothing about the sign. */
+		if ((v[c.i.rs].known & 0x3) == 0x3) {
+			imm = ((v[c.i.rs].value + c.i.imm) & 0x3) * 8;
 
-			if (c.i.op == OP_LWL) {
+			if (c.i.op == OP_LWL)
 				imm = BIT(24 - imm) - 1;
-				v[c.i.rt].sign &= ~imm;
-			} else {
+			else
 				imm = imm ? GENMASK(31, 32 - imm) : 0;
-				v[c.i.rt].sign = 0;
-			}
+
+			v[c.i.rt].sign = 0;
 			v[c.i.rt].known &= imm;
 			break;
 		}
@@ -720,7 +736,7 @@ void lightrec_consts_propagate(const struct block *block,
 	case OP_JAL:
 		v[31].known = 0xffffffff;
 		v[31].sign = 0;
-		v[31].value = block->pc + ((idx + 2) << 2);
+		v[31].value = link;
 		break;
 
 	default:

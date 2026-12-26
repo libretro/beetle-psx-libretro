@@ -409,6 +409,12 @@ options only while a disc that has patches is loaded.
 - `sh tools/rhi_coherence/msaa_draw_lanes.sh` - the multisampled
   framebuffer's fills and copies drawn (`BEETLE_RHI_NO_MSAA_STORE`)
   against dispatched, on Vulkan. Needs a built core.
+- `sh tools/lightrec/random.sh [core] [first seed] [seeds]` - random
+  programs give the same sum in lightrec's interpreter and its compiled
+  code as in Beetle's interpreter. After a change to `deps/lightrec`, give
+  it a few hundred seeds no one has used. Needs a built core.
+- `sh tools/lightrec/giveup.sh` - lightrec gives up in the middle of a
+  frame, and the interpreter ends it. Needs a built core.
 - `sh tools/pgxp_color/run.sh` - PGXP colour transport, GTE projection
   and FIFO order, managed savestates, and the game database checks.
 - `sh tools/glhost/lifetime_lanes.sh` and

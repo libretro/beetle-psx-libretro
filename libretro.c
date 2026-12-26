@@ -2454,6 +2454,9 @@ uint8_t MDFN_FASTCALL PSX_MemRead8(int32_t *timestamp, uint32_t A)
       PSX_EventHandler(*timestamp);
    if(A >= 0x1F801000 && A <= 0x1F802FFF)
    {
+      /* First the two that games wait on */
+      if(A >= 0x1F801070 && A <= 0x1F801077){ (*timestamp)++;   return IRQ_Read(A); }
+      if(A >= 0x1F801810 && A <= 0x1F801817){ (*timestamp)++;   return GPU_Read(*timestamp, A); }
       if(A >= 0x1F801C00 && A <= 0x1F801FFF)
       {
          *timestamp += 16;
@@ -2462,12 +2465,10 @@ uint8_t MDFN_FASTCALL PSX_MemRead8(int32_t *timestamp, uint32_t A)
          return SPU_Read(*timestamp, A & ~1);
       }
       if(A >= 0x1f801800 && A <= 0x1f80180F){ *timestamp += 6;  return PS_CDC_Read(PSX_CDC, *timestamp, A & 0x3); }
-      if(A >= 0x1F801810 && A <= 0x1F801817){ (*timestamp)++;   return GPU_Read(*timestamp, A); }
       if(A >= 0x1F801820 && A <= 0x1F801827){ (*timestamp)++;   return MDEC_Read(timestamp, A); }
       if(A >= 0x1F801000 && A <= 0x1F801023){ unsigned index = (A & 0x1F) >> 2; (*timestamp)++; V = SysControl.Regs[index] | SysControl_OR[index]; return V >> ((A & 3) * 8); }
       if(A >= 0x1F801040 && A <= 0x1F80104F){ (*timestamp)++;   return FrontIO_Read(PSX_FIO, *timestamp, A); }
       if(A >= 0x1F801050 && A <= 0x1F80105F){ (*timestamp)++;   return SIO_Read(*timestamp, A); }
-      if(A >= 0x1F801070 && A <= 0x1F801077){ (*timestamp)++;   return IRQ_Read(A); }
       if(A >= 0x1F801080 && A <= 0x1F8010FF){ (*timestamp)++;   return DMA_Read(*timestamp, A); }
       if(A >= 0x1F801100 && A <= 0x1F80113F){ (*timestamp)++;   return TIMER_Read(*timestamp, A); }
    }
@@ -2515,6 +2516,9 @@ uint16_t MDFN_FASTCALL PSX_MemRead16(int32_t *timestamp, uint32_t A)
       PSX_EventHandler(*timestamp);
    if(A >= 0x1F801000 && A <= 0x1F802FFF)
    {
+      /* First the two that games wait on */
+      if(A >= 0x1F801070 && A <= 0x1F801077){ (*timestamp)++;   return IRQ_Read(A); }
+      if(A >= 0x1F801810 && A <= 0x1F801817){ (*timestamp)++;   return GPU_Read(*timestamp, A); }
       if(A >= 0x1F801C00 && A <= 0x1F801FFF)
       {
          *timestamp += 16;
@@ -2523,12 +2527,10 @@ uint16_t MDFN_FASTCALL PSX_MemRead16(int32_t *timestamp, uint32_t A)
          return SPU_Read(*timestamp, A & ~1);
       }
       if(A >= 0x1f801800 && A <= 0x1f80180F){ *timestamp += 12; return PS_CDC_Read(PSX_CDC, *timestamp, A & 0x3); }
-      if(A >= 0x1F801810 && A <= 0x1F801817){ (*timestamp)++;   return GPU_Read(*timestamp, A); }
       if(A >= 0x1F801820 && A <= 0x1F801827){ (*timestamp)++;   return MDEC_Read(timestamp, A); }
       if(A >= 0x1F801000 && A <= 0x1F801023){ unsigned index = (A & 0x1F) >> 2; (*timestamp)++; V = SysControl.Regs[index] | SysControl_OR[index]; return V >> ((A & 3) * 8); }
       if(A >= 0x1F801040 && A <= 0x1F80104F){ (*timestamp)++;   return FrontIO_Read(PSX_FIO, *timestamp, A); }
       if(A >= 0x1F801050 && A <= 0x1F80105F){ (*timestamp)++;   return SIO_Read(*timestamp, A); }
-      if(A >= 0x1F801070 && A <= 0x1F801077){ (*timestamp)++;   return IRQ_Read(A); }
       if(A >= 0x1F801080 && A <= 0x1F8010FF){ (*timestamp)++;   return DMA_Read(*timestamp, A); }
       if(A >= 0x1F801100 && A <= 0x1F80113F){ (*timestamp)++;   return TIMER_Read(*timestamp, A); }
    }
@@ -2585,6 +2587,9 @@ uint32_t MDFN_FASTCALL PSX_MemRead24(int32_t *timestamp, uint32_t A)
       PSX_EventHandler(*timestamp);
    if(A >= 0x1F801000 && A <= 0x1F802FFF)
    {
+      /* First the two that games wait on */
+      if(A >= 0x1F801070 && A <= 0x1F801077){ (*timestamp)++;   return IRQ_Read(A); }
+      if(A >= 0x1F801810 && A <= 0x1F801817){ (*timestamp)++;   return GPU_Read(*timestamp, A); }
       if(A >= 0x1F801C00 && A <= 0x1F801FFF)
       {
          *timestamp += 16;
@@ -2593,12 +2598,10 @@ uint32_t MDFN_FASTCALL PSX_MemRead24(int32_t *timestamp, uint32_t A)
          return SPU_Read(*timestamp, A & ~1);
       }
       if(A >= 0x1f801800 && A <= 0x1f80180F){ *timestamp += 24; return PS_CDC_Read(PSX_CDC, *timestamp, A & 0x3); }
-      if(A >= 0x1F801810 && A <= 0x1F801817){ (*timestamp)++;   return GPU_Read(*timestamp, A); }
       if(A >= 0x1F801820 && A <= 0x1F801827){ (*timestamp)++;   return MDEC_Read(timestamp, A); }
       if(A >= 0x1F801000 && A <= 0x1F801023){ unsigned index = (A & 0x1F) >> 2; (*timestamp)++; V = SysControl.Regs[index] | SysControl_OR[index]; return V >> ((A & 3) * 8); }
       if(A >= 0x1F801040 && A <= 0x1F80104F){ (*timestamp)++;   return FrontIO_Read(PSX_FIO, *timestamp, A); }
       if(A >= 0x1F801050 && A <= 0x1F80105F){ (*timestamp)++;   return SIO_Read(*timestamp, A); }
-      if(A >= 0x1F801070 && A <= 0x1F801077){ (*timestamp)++;   return IRQ_Read(A); }
       if(A >= 0x1F801080 && A <= 0x1F8010FF){ (*timestamp)++;   return DMA_Read(*timestamp, A); }
       if(A >= 0x1F801100 && A <= 0x1F80113F){ (*timestamp)++;   return TIMER_Read(*timestamp, A); }
    }
@@ -2649,6 +2652,9 @@ uint32_t MDFN_FASTCALL PSX_MemRead32(int32_t *timestamp, uint32_t A)
       PSX_EventHandler(*timestamp);
    if(A >= 0x1F801000 && A <= 0x1F802FFF)
    {
+      /* First the two that games wait on */
+      if(A >= 0x1F801070 && A <= 0x1F801077){ (*timestamp)++;   return IRQ_Read(A); }
+      if(A >= 0x1F801810 && A <= 0x1F801817){ (*timestamp)++;   return GPU_Read(*timestamp, A); }
       if(A >= 0x1F801C00 && A <= 0x1F801FFF)
       {
          *timestamp += 36;
@@ -2657,12 +2663,10 @@ uint32_t MDFN_FASTCALL PSX_MemRead32(int32_t *timestamp, uint32_t A)
          return SPU_Read(*timestamp, A) | (SPU_Read(*timestamp, A | 2) << 16);
       }
       if(A >= 0x1f801800 && A <= 0x1f80180F){ *timestamp += 24; return PS_CDC_Read(PSX_CDC, *timestamp, A & 0x3); }
-      if(A >= 0x1F801810 && A <= 0x1F801817){ (*timestamp)++;   return GPU_Read(*timestamp, A); }
       if(A >= 0x1F801820 && A <= 0x1F801827){ (*timestamp)++;   return MDEC_Read(timestamp, A); }
       if(A >= 0x1F801000 && A <= 0x1F801023){ unsigned index = (A & 0x1F) >> 2; (*timestamp)++; V = SysControl.Regs[index] | SysControl_OR[index]; return V >> ((A & 3) * 8); }
       if(A >= 0x1F801040 && A <= 0x1F80104F){ (*timestamp)++;   return FrontIO_Read(PSX_FIO, *timestamp, A); }
       if(A >= 0x1F801050 && A <= 0x1F80105F){ (*timestamp)++;   return SIO_Read(*timestamp, A); }
-      if(A >= 0x1F801070 && A <= 0x1F801077){ (*timestamp)++;   return IRQ_Read(A); }
       if(A >= 0x1F801080 && A <= 0x1F8010FF){ (*timestamp)++;   return DMA_Read(*timestamp, A); }
       if(A >= 0x1F801100 && A <= 0x1F80113F){ (*timestamp)++;   return TIMER_Read(*timestamp, A); }
       /* (after every device, whose reads it then costs nothing) */

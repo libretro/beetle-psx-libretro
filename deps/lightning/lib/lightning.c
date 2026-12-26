@@ -3611,8 +3611,9 @@ _redundant_store(jit_state_t *_jit, jit_node_t *node, jit_bool_t jump)
 	if (prev->code == jit_code_epilog)
 	    return (0);
 	assert(prev->code == jit_code_label);
-	if ((prev->flag & jit_flag_head) || node->link || prev->link != node)
-	    /* multiple sources */
+	if ((prev->flag & (jit_flag_head | jit_flag_use)) ||
+	    node->link || prev->link != node)
+	    /* multiple sources, or an indirect one */
 	    return (0);
 	/* if there are sequential labels it will return below */
     }

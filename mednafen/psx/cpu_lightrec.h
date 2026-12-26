@@ -4,7 +4,7 @@
  * of it (as cpu_run.h is for the interpreter): the console's own, and the
  * one that knows free code (CPU_SetFreeRanges, CPU_FreeSection), chosen
  * when the dynarec is made. cpu.c defines LR_NAME(), LR_FREE, LR_NOW(),
- * LR_NOW_READ() and LR_SET() before each inclusion. */
+ * LR_NOW_READ() and LR_READ_DONE() before each inclusion. */
 
 #if LR_FREE
 /* A device's read or write has reached the next event: the dynarec stops
@@ -134,11 +134,8 @@ static uint8_t LR_NAME(hw_read_byte)(struct lightrec_state *state,
 	int32_t timestamp = LR_NOW_READ(state, mem, 1);
 	uint8_t val       = PSX_MemRead8(&timestamp, mem);
 
-	/* Calling PSX_MemRead* might update timestamp - Make sure
-	 * here that state->current_cycle stays in sync. */
-	LR_SET(timestamp);
-
-	LR_NAME(reset_target_cycle_count)(state, timestamp);
+	/* PSX_MemRead* may have moved the timestamp */
+	LR_READ_DONE(state, timestamp);
 
 	return val;
 }
@@ -154,11 +151,8 @@ static uint8_t LR_NAME(pgxp_hw_read_byte)(struct lightrec_state *state,
 	else
 		PGXP_CPU_LBU(opcode, val, mem);
 
-	/* Calling PSX_MemRead* might update timestamp - Make sure
-	 * here that state->current_cycle stays in sync. */
-	LR_SET(timestamp);
-
-	LR_NAME(reset_target_cycle_count)(state, timestamp);
+	/* PSX_MemRead* may have moved the timestamp */
+	LR_READ_DONE(state, timestamp);
 
 	return val;
 }
@@ -169,11 +163,8 @@ static uint16_t LR_NAME(hw_read_half)(struct lightrec_state *state,
 	int32_t timestamp = LR_NOW_READ(state, mem, 2);
 	uint16_t val      = PSX_MemRead16(&timestamp, mem);
 
-	/* Calling PSX_MemRead* might update timestamp - Make sure
-	 * here that state->current_cycle stays in sync. */
-	LR_SET(timestamp);
-
-	LR_NAME(reset_target_cycle_count)(state, timestamp);
+	/* PSX_MemRead* may have moved the timestamp */
+	LR_READ_DONE(state, timestamp);
 
 	return val;
 }
@@ -189,11 +180,8 @@ static uint16_t LR_NAME(pgxp_hw_read_half)(struct lightrec_state *state,
 	else
 		PGXP_CPU_LHU(opcode, val, mem);
 
-	/* Calling PSX_MemRead* might update timestamp - Make sure
-	 * here that state->current_cycle stays in sync. */
-	LR_SET(timestamp);
-
-	LR_NAME(reset_target_cycle_count)(state, timestamp);
+	/* PSX_MemRead* may have moved the timestamp */
+	LR_READ_DONE(state, timestamp);
 
 	return val;
 }
@@ -204,11 +192,8 @@ static uint32_t LR_NAME(hw_read_word)(struct lightrec_state *state,
 	int32_t timestamp = LR_NOW_READ(state, mem, 4);
 	uint32_t val      = PSX_MemRead32(&timestamp, mem);
 
-	/* Calling PSX_MemRead* might update timestamp - Make sure
-	 * here that state->current_cycle stays in sync. */
-	LR_SET(timestamp);
-
-	LR_NAME(reset_target_cycle_count)(state, timestamp);
+	/* PSX_MemRead* may have moved the timestamp */
+	LR_READ_DONE(state, timestamp);
 
 	return val;
 }
@@ -239,11 +224,8 @@ static uint32_t LR_NAME(pgxp_hw_read_word)(struct lightrec_state *state,
 			break;
 	}
 
-	/* Calling PSX_MemRead* might update timestamp - Make sure
-	 * here that state->current_cycle stays in sync. */
-	LR_SET(timestamp);
-
-	LR_NAME(reset_target_cycle_count)(state, timestamp);
+	/* PSX_MemRead* may have moved the timestamp */
+	LR_READ_DONE(state, timestamp);
 
 	return val;
 }

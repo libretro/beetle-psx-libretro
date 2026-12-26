@@ -576,6 +576,71 @@ static void lightrec_sw_cb(struct lightrec_state *state, u32 arg)
 	lightrec_rw_word_cb(state, arg, true);
 }
 
+/* The callbacks of the hardware registers' map, for an access that has been
+ * found to go there before: nothing is looked up. */
+static inline const struct lightrec_mem_map_ops *
+lightrec_hw_ops(struct lightrec_state *state, union code op, u32 *addr,
+		void **host)
+{
+	const struct lightrec_mem_map *map =
+		&state->maps[PSX_MAP_HW_REGISTERS];
+
+	if (OPT_HANDLE_LOAD_DELAYS && state->load_target != LIGHTREC_LOAD_GPR)
+		return NULL;
+
+	*addr = kunseg(state->regs.gpr[op.i.rs] + (s16) op.i.imm);
+	if (unlikely(*addr - map->pc >= map->length))
+		return NULL;
+
+	*host = map->address + (*addr - map->pc);
+
+	return map->ops;
+}
+
+#define LIGHTREC_HW_LOAD(name, func, cast) \
+static void lightrec_hw_##name##_cb(struct lightrec_state *state, u32 arg) \
+{ \
+	union code op = { .opcode = arg }; \
+	const struct lightrec_mem_map_ops *ops; \
+	void *host; \
+	u32 addr, value; \
+\
+	ops = lightrec_hw_ops(state, op, &addr, &host); \
+	if (unlikely(!ops)) { \
+		lightrec_rw_cb(state, arg); \
+		return; \
+	} \
+\
+	value = cast ops->func(state, arg, host, addr); \
+	if (op.i.rt) \
+		state->regs.gpr[op.i.rt] = value; \
+}
+
+LIGHTREC_HW_LOAD(lb,  lb, (u32) (s32) (s8))
+LIGHTREC_HW_LOAD(lbu, lb, (u32))
+LIGHTREC_HW_LOAD(lh,  lh, (u32) (s32) (s16))
+LIGHTREC_HW_LOAD(lhu, lh, (u32))
+LIGHTREC_HW_LOAD(lw,  lw, (u32))
+
+#define LIGHTREC_HW_STORE(name) \
+static void lightrec_hw_##name##_cb(struct lightrec_state *state, u32 arg) \
+{ \
+	union code op = { .opcode = arg }; \
+	const struct lightrec_mem_map_ops *ops; \
+	void *host; \
+	u32 addr; \
+\
+	ops = lightrec_hw_ops(state, op, &addr, &host); \
+	if (likely(ops)) \
+		ops->name(state, arg, host, addr, state->regs.gpr[op.i.rt]); \
+	else \
+		lightrec_rw_cb(state, arg); \
+}
+
+LIGHTREC_HW_STORE(sb)
+LIGHTREC_HW_STORE(sh)
+LIGHTREC_HW_STORE(sw)
+
 static void lightrec_rw_generic_cb(struct lightrec_state *state, u32 arg)
 {
 	struct block *block;
@@ -2053,6 +2118,7 @@ static unsigned int lightrec_get_mips_block_len(const u32 *src, unsigned int lim
 {
 	unsigned int i;
 	union code c;
+	bool in_ds = false;
 
 	for (i = 1; i <= limit; i++) {
 		c.opcode = LE32TOH(*src++);
@@ -2063,8 +2129,12 @@ static unsigned int lightrec_get_mips_block_len(const u32 *src, unsigned int lim
 		if (c.i.op == OP_META_BIOS)
 			return i;
 
-		if (is_unconditional_jump(c))
+		/* A jump in the delay slot of a branch does not end the block:
+		 * the opcode after it can be where another branch goes. */
+		if (!in_ds && is_unconditional_jump(c))
 			return i < limit ? i + 1 : 0;
+
+		in_ds = has_delay_slot(c);
 	}
 	return 0;
 }
@@ -2898,6 +2968,14 @@ struct lightrec_state * lightrec_init(char *argv0,
 	state->c_wrappers[C_WRAPPER_LW] = lightrec_lw_cb;
 	state->c_wrappers[C_WRAPPER_SW] = lightrec_sw_cb;
 	state->c_wrappers[C_WRAPPER_RW_GENERIC] = lightrec_rw_generic_cb;
+	state->c_wrappers[C_WRAPPER_HW_LB] = lightrec_hw_lb_cb;
+	state->c_wrappers[C_WRAPPER_HW_LBU] = lightrec_hw_lbu_cb;
+	state->c_wrappers[C_WRAPPER_HW_LH] = lightrec_hw_lh_cb;
+	state->c_wrappers[C_WRAPPER_HW_LHU] = lightrec_hw_lhu_cb;
+	state->c_wrappers[C_WRAPPER_HW_LW] = lightrec_hw_lw_cb;
+	state->c_wrappers[C_WRAPPER_HW_SB] = lightrec_hw_sb_cb;
+	state->c_wrappers[C_WRAPPER_HW_SH] = lightrec_hw_sh_cb;
+	state->c_wrappers[C_WRAPPER_HW_SW] = lightrec_hw_sw_cb;
 	state->c_wrappers[C_WRAPPER_MFC] = lightrec_mfc_cb;
 	state->c_wrappers[C_WRAPPER_MTC] = lightrec_mtc_cb;
 	state->c_wrappers[C_WRAPPER_PGXP_MFC2] = lightrec_pgxp_mfc2_cb;
@@ -3122,6 +3200,23 @@ u32 lightrec_exit_flags(struct lightrec_state *state)
 u32 lightrec_current_cycle_count(const struct lightrec_state *state)
 {
 	return state->current_cycle;
+}
+
+const u32 * lightrec_cycle_count(const struct lightrec_state *state)
+{
+	return &state->current_cycle;
+}
+
+void lightrec_access_done(struct lightrec_state *state, u32 cycles, bool stop)
+{
+	state->current_cycle = cycles;
+
+	if (stop) {
+		state->exit_flags |= LIGHTREC_EXIT_CHECK_INTERRUPT;
+		state->target_cycle = cycles;
+	} else if (state->target_cycle < cycles) {
+		state->target_cycle = cycles;
+	}
 }
 
 u32 lightrec_last_check_cycle_count(const struct lightrec_state *state)
