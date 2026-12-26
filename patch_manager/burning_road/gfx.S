@@ -83,12 +83,11 @@ br_gfx_fps:
 
 /* The copy's depth to a place in the ordering table (its six sites, the
  * game's sra of the depth before it is stored at 856($sp)). $v0 the
- * depth: a triangle's AVSZ3 (br_gfx_map3), already the game's bucket
- * scale with the view's depth halved; a quad's sum of four SZ
- * (br_gfx_map4), shifted to that scale. What the game's own table holds
- * (BR_GFX_NEAR and nearer) was drawn by the game and is left out (0,
- * which the copy's test passes over); past it, a bucket of the far table
- * (br_gfx_cur_f, BR_GFX_FAR_N of them, 8 of the game's each), given as
+ * depth: a triangle's AVSZ3 (br_gfx_map3), half the game's bucket
+ * number at quarter scale; a quad's sum of four SZ
+ * (br_gfx_map4), shifted to that scale. Leave out faces below BR_GFX_NEAR
+ * (0, which the copy's test passes over). The rest go in the far table
+ * (br_gfx_cur_f, BR_GFX_BUCKETS buckets of 8 of the game's each), given as
  * the bucket the game's addPrim at $s5 + 4 * bucket reaches. Kept at
  * 856($sp) as the game keeps its bucket. Only $v0 and $at change. */
 	.globl br_gfx_map4
@@ -99,8 +98,8 @@ br_gfx_map3:
 	sltiu	$at, $v0, BR_GFX_NEAR
 	bnez	$at, 1f
 	addiu	$v0, $v0, -BR_GFX_NEAR
-	srl	$v0, $v0, 3
-	sltiu	$at, $v0, BR_GFX_FAR_N
+	srl	$v0, $v0, 2
+	sltiu	$at, $v0, BR_GFX_BUCKETS
 	beqz	$at, 1f
 	sll	$v0, $v0, 2
 	lui	$at, %hi(br_gfx_cur_f)
@@ -115,6 +114,30 @@ br_gfx_map3:
 	jr	$ra
 	sw	$zero, 856($sp)
 
+/* The windmill drawer keeps its bucket at 52($sp). On the game's
+ * table keep that bucket unchanged. On the distant table the same
+ * computation gives a bucket at quarter depth. The word after the
+ * copied model ($s3) gives the cut for this pass (draw_windmills). */
+	.globl br_gfx_turn_depth
+br_gfx_turn_depth:
+	lui	$at, %hi(br_gfx_cur_f)
+	lw	$at, %lo(br_gfx_cur_f)($at)
+	nop
+	bne	$s5, $at, 1f
+	nop
+	lw	$at, 112($s3)
+	sll	$v0, $v0, 1
+	sltu	$at, $v0, $at
+	bnez	$at, 2f
+	addiu	$v0, $v0, -BR_GFX_NEAR
+	srl	$v0, $v0, 2
+	sltiu	$at, $v0, BR_GFX_BUCKETS
+	bnez	$at, 1f
+	nop
+2:	move	$v0, $zero
+1:	jr	$ra
+	nop
+
 /* The GTE's registers into buf (64 words: data, control) and back. Back,
  * the data registers but SXYP (15, a push), IRGB and ORGB (28, 29, which
  * IR1..3 and LZCS give) */
@@ -122,8 +145,8 @@ br_gfx_map3:
 #define CF(r) cfc2 $t0, $r; nop; sw $t0, 128 + 4 * (r)($a0)
 #define MT(r) lw $t0, 4 * (r)($a0); nop; mtc2 $t0, $r
 #define CT(r) lw $t0, 128 + 4 * (r)($a0); nop; ctc2 $t0, $r
-	.globl br_gfx_gte_save
-br_gfx_gte_save:
+	.globl br_gfx_gte_begin
+br_gfx_gte_begin:
 	MF(0); MF(1); MF(2); MF(3); MF(4); MF(5); MF(6); MF(7)
 	MF(8); MF(9); MF(10); MF(11); MF(12); MF(13); MF(14); MF(15)
 	MF(16); MF(17); MF(18); MF(19); MF(20); MF(21); MF(22); MF(23)
@@ -131,7 +154,14 @@ br_gfx_gte_save:
 	CF(0); CF(1); CF(2); CF(3); CF(4); CF(5); CF(6); CF(7)
 	CF(8); CF(9); CF(10); CF(11); CF(12); CF(13); CF(14); CF(15)
 	CF(16); CF(17); CF(18); CF(19); CF(20); CF(21); CF(22); CF(23)
-	CF(24); CF(25); CF(26); CF(27); CF(28); CF(29); CF(30); CF(31)
+	CF(24); CF(25); CF(26); CF(27)
+	/* CF(27) leaves the game's signed DQA in $t0. At quarter depth
+	 * H/Z is four times as large. Quarter DQA, rounded, to keep
+	 * the same depth cue (DQB + DQA * H/Z) on both passes. */
+	addiu	$t0, $t0, 2
+	sra	$t0, $t0, 2
+	ctc2	$t0, $27
+	CF(28); CF(29); CF(30); CF(31)
 	jr	$ra
 	nop
 
@@ -149,18 +179,80 @@ br_gfx_gte_load:
 	jr	$ra
 	nop
 
-/* H (the projection's distance) */
-	.globl br_gfx_h_get
-br_gfx_h_get:
-	cfc2	$v0, $26
-	nop
-	jr	$ra
-	andi	$v0, $v0, 0xffff
-	.globl br_gfx_h_set
-br_gfx_h_set:
-	ctc2	$a0, $26
-	jr	$ra
-	nop
-
-/* The models' distance tests (generate.py's gfx_model_stubs) */
 #include "gfx_models.h"
+
+/* The distant copy's type 7 textured quad. $s0 is the face + 25,
+ * $s3 the vertices and $t3 the primitive. Project the same four corners
+ * in the same order as the drawer. After RTPS all four depths are in
+ * SZ0..3: no need to store and reload them through the stack. */
+	.globl br_gfx_quad
+br_gfx_quad:
+	lhu	$t4, 3($s0)
+	lhu	$t5, 5($s0)
+	lhu	$t6, 7($s0)
+	lhu	$a0, 9($s0)
+	sll	$t4, $t4, 3
+	sll	$t5, $t5, 3
+	sll	$t6, $t6, 3
+	addu	$t4, $t4, $s3
+	addu	$t5, $t5, $s3
+	addu	$t6, $t6, $s3
+	lwc2	$0, 0($t4)
+	lwc2	$1, 4($t4)
+	lwc2	$2, 0($t5)
+	lwc2	$3, 4($t5)
+	lwc2	$4, 0($t6)
+	lwc2	$5, 4($t6)
+	sll	$a0, $a0, 3
+	addu	$a0, $a0, $s3
+	.word	0x4a280030	/* RTPT */
+	lw	$v0, -21($s0)
+	lw	$v1, -13($s0)
+	sw	$v0, 0($t3)
+	sw	$v1, 12($t3)
+	swc2	$12, 8($t3)
+	swc2	$13, 16($t3)
+	swc2	$14, 24($t3)
+	lwc2	$0, 0($a0)
+	lwc2	$1, 4($a0)
+	lw	$v0, -9($s0)
+	nop
+	.word	0x4a180001	/* RTPS */
+	sw	$v0, 20($t3)
+	mfc2	$t4, $16
+	mfc2	$t5, $17
+	mfc2	$t6, $18
+	mfc2	$v1, $19
+	addu	$v0, $t4, $t5
+	addu	$v0, $v0, $t6
+	jal	br_gfx_map4
+	addu	$v0, $v0, $v1
+	beqz	$v0, 2f
+	nop
+	/* The distant drawer skips the near faces' screen-box test.
+	 * Discard a quad only if all four corners miss the same side.
+	 * Keep the edge column for subpixel correction. */
+	lh	$t4, 8($t3)
+	lh	$t5, 16($t3)
+	sltiu	$at, $t4, 321
+	bnez	$at, 1f
+	lh	$t6, 24($t3)
+	mfc2	$v1, $14
+	bltz	$t4, 3f
+	sll	$v1, $v1, 16
+	sra	$v1, $v1, 16
+	slti	$t5, $t5, 321
+	slti	$t6, $t6, 321
+	slti	$v1, $v1, 321
+	or	$at, $t5, $t6
+	or	$at, $at, $v1
+	beqz	$at, 2f
+	nop
+1:	j	BR_GFX_KEEP_QUAD
+	addiu	$v0, $t3, 32
+3:	and	$at, $t5, $t6
+	and	$at, $at, $v1
+	bgez	$at, 1b
+	nop
+2:	j	BR_GFX_NEXT_QUAD
+	nop

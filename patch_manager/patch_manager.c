@@ -2478,6 +2478,11 @@ static const patch_manager_patch_t scus94301_patches[] = {
  * behind the road. */
 #include "burning_road/burning_road.h"
 
+/* FPS Unlock calls the far drawer between ticks. Move both together
+ * so a state taken in either can finish in its original code. */
+static const uint32_t burning_road_fps_old_code[] = { 0x80840000u };
+static const uint32_t burning_road_gfx_old_code[] = { 0x80870000u };
+
 /* Fast I/O's code of before, in a savestate made with it: the first
  * versions' at 0x80827010, then 0x80827020 and 0x80827030, each over the
  * last (patch code takes none of the console's time, so no state is
@@ -2531,8 +2536,7 @@ BURNING_ROAD_WAITS(eu, EU)
 BURNING_ROAD_WAITS(jp, JP)
 
 #define BR_GFX_INFO \
-   "Draws the track twice as far, so less of it appears from nowhere " \
-   "ahead. What the game draws nearer is left as it is."
+   "Extends the draw distance for the road, scenery and vehicles."
 
 /* The far track's faces take none of the console's time: their list
  * in patch memory none of the DMA's (dma.c) and their commands none of
@@ -2577,7 +2581,7 @@ static const patch_manager_patch_t burning_road_##v##_patches[] = { \
       BURNING_ROAD_FPS_CODE, \
       BURNING_ROAD_FPS_STATE, \
       BURNING_ROAD_FPS_STATE, \
-      NULL, 0, \
+      burning_road_fps_old_code, COUNT(burning_road_fps_old_code), \
       COUNT(burning_road_##v##_fps_code), 32, \
       COUNT(burning_road_fps_values), \
       COUNT(burning_road_##v##_fps_writes), \
@@ -2666,7 +2670,7 @@ static const patch_manager_patch_t burning_road_##v##_patches[] = { \
       BURNING_ROAD_GFX_CODE, \
       BURNING_ROAD_GFX_STATE, \
       BURNING_ROAD_GFX_STATE + 4, \
-      NULL, 0, \
+      burning_road_gfx_old_code, COUNT(burning_road_gfx_old_code), \
       COUNT(burning_road_##v##_gfx_code), \
       BURNING_ROAD_GFX_STATE_WORDS, \
       COUNT(burning_road_gfx_values), \

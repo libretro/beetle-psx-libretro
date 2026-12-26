@@ -66,7 +66,7 @@ GEOMETRY_PARAM = 0x80826000
 GEOMETRY_CODE = 0x80826010
 # FPS Unlock in patch memory: code, then the kept registers and the words
 # beside them, the state, and the stack (its top)
-FPS_CODE = 0x80840000
+FPS_CODE = 0x80844000
 FPS_REGS = 0x80848000
 FPS_STATE = 0x80830000
 FPS_STACK_TOP = 0x80860000
@@ -81,26 +81,40 @@ GFX_KEEP = 0x80860400
 # 1 while it projects the tick again (gfx.c)
 GFX_COVER = 0x80860540
 GFX_SKIP = 0x80860544
-# the blocks' bounds (gfx.c), 4 halfwords each for 1024, after the ring
-GFX_REACH = 0x808f0000
 GFX_COPY = 0x80861000
 GFX_FAR = 0x80864000
-# buckets of a far table, which has its end's tag before them: 1024 words
-GFX_FAR_N = 1023
+# Power of two including the end tag, so a link gives the table's base.
+GFX_FAR_N = 2047
 GFX_STACK_TOP = 0x80870000
-GFX_CODE = 0x80870000
+GFX_CODE = 0x80874000
 GFX_RING = 0x80880000
-GFX_RING_BYTES = 0x70000
+GFX_RING_BYTES = 0xd0000
+# The blocks' bounds (gfx.c), 4 halfwords each for 1024, after the ring.
+GFX_REACH = GFX_RING + GFX_RING_BYTES
+assert GFX_REACH + 1024 * 8 <= 0x80a00000
 GFX_BLOCK_MOST = 0x8000
-# the game's last bucket of its own (5743) less one: a face the game's
-# rounding puts in it is drawn twice rather than not at all
-GFX_NEAR = 5742
+# The game's cell lists can end before its last face bucket. Back up by
+# one cell diagonal (at most 18,066 units) plus margin for the view's
+# pitch. Keep the same far end and 64 units per bucket.
+GFX_OVERLAP = 320
+GFX_NEAR = (5742 - 8 * GFX_OVERLAP) // 2
+GFX_BUCKETS = 1023 + GFX_OVERLAP
+assert GFX_BUCKETS <= GFX_FAR_N
+assert GFX_FAR % ((GFX_FAR_N + 1) * 4) == 0
 # the drawer's six depth sites (sra v0, v0, 1 for a triangle's AVSZ3, 5
 # for a quad's sum of SZ) and, 12 bytes on, each test of the bucket
 # (sltiu v0, v0, 5743); the primitive cursor's lui; lw t3 and lui at;
 # sw t3; the same offsets in every version
 GFX_DEPTH = ((0x28c, 1), (0x420, 5), (0x914, 1), (0xd94, 1), (0x12a4, 5), (0x1828, 5))
 GFX_CURSOR = (0xe4, 0x20c0)
+# Type 7 quads: the four vertex indices, the accepted face and the next face.
+GFX_QUAD = 0x171c
+GFX_KEEP_QUAD = 0x1840
+GFX_NEXT_QUAD = 0x20ac
+# The turning model drawer's textured quads (windmill blades).
+TURN_FLAG = 0xba0
+# The nop before the shift. Its delay slot keeps the game's shift.
+TURN_DEPTH = 0xbcc
 GFX_LD = '''SECTIONS
 {
   . = 0x%08x;
@@ -907,8 +921,27 @@ def gfx_globals(word_at, v, draw2):
              'cell_z': pair(draw2 + 0xbc), 'grid_w': pair(draw2 + 0xf4),
              'cell_lists': pair(draw2 + 0x104), 'lists': pair(draw2 + 0x158)}
     assert pair(dr + GFX_CURSOR[1]) == found['cursor']
+    turn = v['fps']['BR_TURN_MODEL']
+    assert pair(turn) == g['ot_ptr'] and pair(turn + 0x28) == g['cursor']
+    assert word_at(turn + 0x10) == 0x00809821  # s3 = model
+    assert word_at(turn + 0x17c) == 0x34420002  # reached face loop
+    assert word_at(turn + 0x48) == 0x24550400  # s5 = ot + 256 words
+    assert word_at(turn + TURN_DEPTH + 4) == 0x00021043
+    assert word_at(turn + TURN_DEPTH + 8) == 0xafa20034
+    assert word_at(turn + TURN_DEPTH + 16) == 0x2c42166f
+    pick = v['fps']['BR_CAR_PICK']
+    assert pair(pick + 0x44) == g['cursor'] + 0x34
+    assert pair(pick + 0x7c) == g['ot_ptr'] + 0x10
+    light = target(turn + 0x15c)
+    first = v['defs']['BR_OT_FIRST']
+    assert pair(turn + 0x168) == first - 0x20
+    assert pair(target(light + 0xa4) + 0xc8) == first - 0x4c
     for name, address in found.items():
         assert g[name] == address, (name, hex(g[name]), hex(address))
+    for off, word in ((GFX_QUAD, 0x96020003), (GFX_QUAD + 0x14, 0x96020005),
+                      (GFX_QUAD + 0x28, 0x96020007), (GFX_QUAD + 0xac, 0x96020009),
+                      (GFX_KEEP_QUAD, 0x00406021), (GFX_NEXT_QUAD, 0x26520028)):
+        assert word_at(dr + off) == word, hex(dr + off)
     for off, shift in GFX_DEPTH:
         assert word_at(dr + off) == 0x00021003 | shift << 6, hex(dr + off)
         assert word_at(dr + off + 4) == 0xafa20358, hex(dr + off + 4)
@@ -1007,8 +1040,18 @@ def build_gfx(tool, tmp, v, draw2, watch):
     g = v['gfx']
     dr = g['drawer']
     defs = {'BR_GFX_DRAWER': dr, 'BR_GFX_DRAWER_END': g['drawer_end'],
+            'BR_GFX_TURN': v['fps']['BR_TURN_MODEL'],
+            'BR_GFX_PICK': v['fps']['BR_CAR_PICK'],
+            'BR_GFX_OBJECTS': v['fps']['BR_OBJECTS'],
+            'BR_GFX_COURSE': v['fps']['BR_VIEW_MODE'],
+            'BR_GFX_CURSOR': g['cursor'],
             'BR_GFX_SITE': g['site'], 'BR_GFX_NEXT': g['next'],
-            'BR_GFX_NEAR': GFX_NEAR, 'BR_GFX_FAR_N': GFX_FAR_N, 'BR_GFX_FAR': GFX_FAR,
+            'BR_GFX_WS': WS_STATE,
+            'BR_GFX_QUAD': GFX_QUAD, 'BR_GFX_KEEP_QUAD': GFX_COPY + GFX_KEEP_QUAD,
+            'BR_GFX_NEXT_QUAD': GFX_COPY + GFX_NEXT_QUAD,
+            'BR_GFX_NEAR': GFX_NEAR, 'BR_GFX_BUCKETS': GFX_BUCKETS,
+            'BR_GFX_OVERLAP': GFX_OVERLAP,
+            'BR_GFX_FAR_N': GFX_FAR_N, 'BR_GFX_FAR': GFX_FAR,
             'BR_GFX_COPY': GFX_COPY, 'BR_GFX_RING': GFX_RING,
             'BR_GFX_RING_BYTES': GFX_RING_BYTES, 'BR_GFX_BLOCK_MOST': GFX_BLOCK_MOST,
             'BR_GFX_WATCH_N': len(watch), 'BR_GFX_REACH': GFX_REACH,
@@ -1064,6 +1107,11 @@ def build_gfx(tool, tmp, v, draw2, watch):
     data = data[:max(end - GFX_CODE, len(data.rstrip(b'\0')) + 3 & ~3)]
     words = [w[0] for w in struct.iter_unpack('<I', data)]
     rows = [(g['site'], jal(GFX_CODE), jal(g['next']))]
+    # A blade beyond 32767 can saturate IR3 while its SZ is still valid.
+    # Test SZ instead. Keep the game's bucket on the normal pass.
+    turn = v['fps']['BR_TURN_MODEL']
+    rows += [(turn + TURN_FLAG, 0x3c030004, 0x3c030040),
+             (turn + TURN_DEPTH, jal(symbols['br_gfx_turn_depth']), 0x00000000)]
     for n, (kind, pc, _, _, _, past, _) in enumerate(g['models']):
         bnez = 0x14000000 | (2 if kind == 'A' else 3) << 21 | ((past - pc - 4) >> 2 & 0xffff)
         rows.append((pc, jal(symbols[f'br_gfx_model_{n}']), bnez))
