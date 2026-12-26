@@ -2492,6 +2492,7 @@ static const uint32_t burning_road_fastio_old_code[] = {
  * has the game's words lead into it; those this version writes are led
  * into this one, the others put back (its gone writes) */
 static const uint32_t burning_road_widescreen_old_code[] = {
+   0x8081d200u,
    0x80820020u,
    0x80821020u,
    0x80822020u,

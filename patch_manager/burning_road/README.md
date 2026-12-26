@@ -140,11 +140,15 @@ writes for it (`build_ws`):
   and the time to qualify (9 by 17 letters along the bottom) about the
   left, so its letters keep together as they cross the anchors. The
   strip across the top while the car leads ("RACE LEADER", two pieces of
-  161 by 39) keeps the screen's width: each piece is narrowed about the
-  middle, lettering and all, and what that leaves of it at its outer side
-  is a quad of a column of texels near its outer edge stretched (the
-  very edge column can be clear). A whole screen's width (a fade) is
-  left as it is.
+  161 by 39) keeps the screen's width. Narrow the middle 318 columns
+  about the centre, leaving out the overlap and the outermost checks.
+  Each half spans three repeats of 53 columns. The odd count keeps
+  pixel centres off the boundaries between checks. Continue the pattern
+  out to either side with 53 columns from the unlettered right margin,
+  alternating the first check of each repeat. Add one 2048-pixel
+  period to the Y coordinates so the GPU draws at the same position
+  but Geometry Correction cannot take a projected vertex for a corner
+  of the strip. A whole screen's width (a fade) is left as it is.
 - Every other picture (the title, the menus and the car you choose, the
   results, the screens between) is copied whole, narrowed about the
   middle, and sent with two black tiles over the sides: 4:3 in the
@@ -164,7 +168,9 @@ Guest memory (patch memory): what the code keeps at 0x80800000 (its
 first word the GTE's, the setting at +16), the buffer DrawPrim's copies
 go in, the HUD's buffer for each of the two tables (0x2000 bytes each)
 and the whole lists' two (0xC800 bytes each: the race's end, a whole
-list, is about 45 KB), to 0x8081D180; the code at 0x8081D200.
+list, is about 45 KB), to 0x8081D180; the code at 0x8082A000.
+A state using the previous code at 0x8081D200 keeps that code intact
+while the game's calls are redirected to the new entries.
 
 The Widescreen of before was code of its own (`widescreen.c`, at
 0x80824020, and earlier at 0x80820020 + n * 0x1000, n = 0..3), which

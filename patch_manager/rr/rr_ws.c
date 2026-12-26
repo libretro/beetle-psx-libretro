@@ -520,66 +520,43 @@ static u32 rr_ws_copy(u32 *out, u32 room, const u32 *node, u32 words,
             u32 vb = v + height;
             u32 top = y << 16;
             u32 bottom = ((y + height) & 0xffffu) << 16;
+#ifdef RRA_WS_HUD_EDGES
+            u32 *head = out;
+            u32 n = 10;
+            /* RACE LEADER: two 161 by 39 sprites at -1 and 159, the
+             * second 40 rows below the first on the same page. Keep
+             * the 159 columns either side of centre, dropping the
+             * overlap and the outer checks. Three spans of 53 fit each
+             * half. An odd span avoids landing on texel boundaries at
+             * the pixel centres (as 160 to 120 does at 16:9). */
+            s32 span = 0;
+            if (hud == 1u && size == 0 && width == 161u && height == 39u &&
+                u == 0 && ((x == -1 && v == 0) || (x == 159 && v == 40u)))
+            {
+               /* These are screen coordinates. The GPU takes 11 bits,
+                * but Geometry Correction looks up the full word. Keep
+                * a coincident track vertex out of the banner. */
+               top += 2048u << 16;
+               bottom += 2048u << 16;
+               span = rr_ws_scale_x(53, 0);
+               l = x < 0 ? 160 - 3 * span : 160;
+               r = l + 3 * span;
+               u = x < 0 ? 2u : 1u;
+               ur = u + 159u;
+            }
+#endif
             if (ur > 256u || vb > 256u)
                goto plain;
             if (ur == 256u)
                ur = 255u;
             if (vb == 256u)
                vb = 255u;
-#ifdef RRA_WS_HUD_EDGES
-            /* a piece of a strip as wide as half the screen or more: its
-             * lettering narrowed with it, and what it leaves of the
-             * strip's own reach filled with a column of texels near its
-             * outer edge stretched (the left of a piece left of the
-             * middle, the right of one right of it: the very edge can be
-             * clear), a quad of the same page */
-            if (hud == 1u && width >= 144u && size == 0 && room >= 19u)
-            {
-               s32 fl, fr;
-               u32 fu;
-               if (x + (s32)(width >> 1) < 160)
-               {
-                  fl = x;
-                  fr = l;
-                  fu = (u + 2u) & 0xffu;
-               }
-               else
-               {
-                  fl = r;
-                  fr = x + (s32)width;
-                  fu = (u + width - 3u) & 0xffu;
-               }
-               if (fr > fl)
-               {
-                  out[0] = 18u << 24;
-                  out[1] = (w[0] & 0x03ffffffu) | 0x2c000000u;
-                  out[2] = top | (u16)fl;
-                  out[3] = clut | (v << 8) | fu;
-                  out[4] = top | (u16)fr;
-                  out[5] = ((u32)*page << 16) | (v << 8) | fu;
-                  out[6] = bottom | (u16)fl;
-                  out[7] = (vb << 8) | fu;
-                  out[8] = bottom | (u16)fr;
-                  out[9] = (vb << 8) | fu;
-                  /* the narrowed piece after it: out[0] is now the
-                   * fill's last word */
-                  out += 9;
-                  out[1] = (w[0] & 0x03ffffffu) | 0x2c000000u;
-                  out[2] = top | (u16)l;
-                  out[3] = clut | (v << 8) | u;
-                  out[4] = top | (u16)r;
-                  out[5] = ((u32)*page << 16) | (v << 8) | ur;
-                  out[6] = bottom | (u16)l;
-                  out[7] = (vb << 8) | u;
-                  out[8] = bottom | (u16)r;
-                  out[9] = (vb << 8) | ur;
-                  return 19;
-               }
-            }
-#endif
             /* the textured quad, with the sprite's colour, raw and
              * semi-transparency bits */
             out[0] = 9u << 24;
+#ifdef RRA_WS_HUD_EDGES
+next_span:
+#endif
             out[1] = (w[0] & 0x03ffffffu) | 0x2c000000u;
             out[2] = top | (u16)l;
             out[3] = clut | (v << 8) | u;
@@ -589,7 +566,29 @@ static u32 rr_ws_copy(u32 *out, u32 room, const u32 *node, u32 words,
             out[7] = (vb << 8) | u;
             out[8] = bottom | (u16)r;
             out[9] = (vb << 8) | ur;
+#ifdef RRA_WS_HUD_EDGES
+            /* Continue outwards with the unlettered right margin.
+             * Each span is odd, so alternate the starting check.
+             * The drawing area clips the last span. */
+            if (span > 0 && (x < 0 ? l > 0 : r < 320))
+            {
+               if (room < n + 9u)
+                  return 10;
+               l = x < 0 ? l - span : r;
+               r = l + span;
+               u = 107u + (u & 1u);
+               ur = u + 53u;
+               v = 40u;
+               vb = v + height;
+               out += 9;
+               n += 9;
+               goto next_span;
+            }
+            head[0] = (n - 1u) << 24;
+            return n;
+#else
             return 10;
+#endif
          }
       }
    }
