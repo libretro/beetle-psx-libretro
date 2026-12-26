@@ -5769,6 +5769,8 @@ static struct PrimitiveInfo primitive_info_make(
       bool scaled_read;
       unsigned shift;
       bool offset_uv;
+      /* What it draws may keep a mask bit of 2 (renderer_draws_mask_over) */
+      bool mask_over;
       /* The triangle in the queue's vertices; not part of the state */
       unsigned triangle_index;
    };
@@ -5782,7 +5784,7 @@ static bool semi_transparent_state_eq(const struct SemiTransparentState *a,
          a->native_color == b->native_color &&
          a->canonical_color == b->canonical_color &&
          a->filtering == b->filtering && a->scaled_read == b->scaled_read && a->shift == b->shift &&
-         a->offset_uv == b->offset_uv;
+         a->offset_uv == b->offset_uv && a->mask_over == b->mask_over;
    }
 
    /* Renderer scanout / filter / blend enums. Hoisted out of the Renderer class
@@ -6103,6 +6105,16 @@ struct OpaqueQueue
    VkRect2D default_scissor;
    bool scissor_invariant;
 
+   /* The 16F target keeps a mask bit of 2 where a textured primitive that
+    * sets the bit draws a texel that has it already (UNORM targets keep 1):
+    * whether one is queued, and whether as an opaque one; whether this pass
+    * has drawn one since the bits were last brought down to 1, and where
+    * (renderer_emit_mask_clamp). */
+   bool mask_over;
+   bool mask_over_opaque;
+   bool mask_over_drawn;
+   VkRect2D mask_over_rect;
+
    /* renderer_dispatch sorts through this, not qsort, which allocates */
    PrimitiveInfoVec sort_scratch;
 };
@@ -6139,6 +6151,8 @@ static void opaque_queue_init(struct OpaqueQueue *q)
    q->default_scissor.offset.x = 0; q->default_scissor.offset.y = 0;
    q->default_scissor.extent.width = 0; q->default_scissor.extent.height = 0;
    q->scissor_invariant = false;
+   q->mask_over = q->mask_over_opaque = q->mask_over_drawn = false;
+   q->mask_over_rect = q->default_scissor;
 
    BufferVertexVec_reserve(&q->vertices, 3 * QUEUE_RESERVE_TRIANGLES);
    PrimitiveInfoVec_reserve(&q->opaque_scissor, QUEUE_RESERVE_TRIANGLES);
@@ -6615,6 +6629,9 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
    static void renderer_render_semi_transparent_primitives(Renderer *self, SemiTransparentStateVec *states);
    static void renderer_semi_transparent_set_state(Renderer *self,
          const SemiTransparentState *state);
+   static void renderer_set_blended_state(Renderer *self);
+   static void renderer_mask_over_opaque(Renderer *self);
+   static void renderer_emit_mask_clamp(Renderer *self);
    /* End the current render pass and transition the reusable scanout image from
       colour-attachment to shader-read-only, then record it as the last scanout.
       Shared tail of the scanout-to-texture paths. */
@@ -11533,6 +11550,17 @@ static void renderer_build_attribs(Renderer *self, BufferVertex *output, const V
    }
 }
 
+/* The primitive about to be queued can leave a mask bit of 2: its own, and
+ * its texels'. A mask test done by the blender, DST_ALPHA against
+ * ONE_MINUS_DST_ALPHA, makes 2 D - S of that, and a texture read of it
+ * blends twice over. */
+static bool renderer_draws_mask_over(const Renderer *self)
+{
+   return self->render_state.force_mask_bit &&
+      self->render_state.texture_mode != TextureMode_None &&
+      self->scaled_fb_format == VK_FORMAT_R16G16B16A16_SFLOAT;
+}
+
 /* Queues the next prims triangles, about to be pushed to queue.vertices,
  * on the opaque queue their state selects; false when they are drawn only
  * through the blended path. */
@@ -11550,9 +11578,15 @@ static bool renderer_select_pipeline(Renderer *self, unsigned prims, int scissor
       filtering = !renderer_get_filer_exclude(self, FilterExcludeOpaque);
 
    if (self->render_state.texture_mode != TextureMode_None)
+   {
       queue = self->render_state.semi_transparent != SemiTransparentMode_None
          ? &self->queue.semi_transparent_opaque_scissor
          : &self->queue.opaque_textured_scissor;
+      /* (the opaque texels of a blended primitive are those without the bit) */
+      if (self->render_state.semi_transparent == SemiTransparentMode_None &&
+            renderer_draws_mask_over(self))
+         self->queue.mask_over = self->queue.mask_over_opaque = true;
+   }
    else if (self->render_state.semi_transparent != SemiTransparentMode_None)
       return false;
    else
@@ -12182,6 +12216,9 @@ static void renderer_draw_triangle(Renderer *self, const Vertex *vertices)
                                      shift,
                                      offset_uv };
          _sts.triangle_index = triangle;
+         _sts.mask_over = renderer_draws_mask_over(self);
+         if (_sts.mask_over)
+            self->queue.mask_over = true;
          SemiTransparentStateVec_push(&self->queue.semi_transparent_state, &_sts);
       }
 
@@ -12265,6 +12302,9 @@ static void renderer_draw_quad(Renderer *self, const Vertex *vertices, bool poly
          shift,
          offset_uv };
       state.triangle_index = triangle;
+      state.mask_over = renderer_draws_mask_over(self);
+      if (state.mask_over)
+         self->queue.mask_over = true;
       SemiTransparentStateVec_push(&self->queue.semi_transparent_state, &state);
       state.triangle_index = triangle + 1;
       SemiTransparentStateVec_push(&self->queue.semi_transparent_state, &state);
@@ -12537,7 +12577,8 @@ static void renderer_snapshot_scaled_texture_reads(Renderer *self)
 /* The render pass's queued vertices, staged once, for every queue to draw
  * from by index. On the 16F target, with blended primitives queued, the
  * full-framebuffer quad the subtractive floor draws (renderer_emit_sub_floor)
- * follows them: depth is a don't-care, the floor pass disables the depth
+ * follows them, and so it does where the mask bits are brought down to 1
+ * (renderer_emit_mask_clamp): depth is a don't-care, both disable the depth
  * test. False when there is nothing to draw or nowhere to stage it. */
 static bool renderer_upload_queued_vertices(Renderer *self)
 {
@@ -12545,19 +12586,20 @@ static bool renderer_upload_queued_vertices(Renderer *self)
    const bool     floor  = !SemiTransparentStateVec_empty(&self->queue.semi_transparent_state)
       && self->scaled_fb_format == VK_FORMAT_R16G16B16A16_SFLOAT
       && !psx_hdr_multipass;
+   const bool     quad   = floor || self->queue.mask_over;
    BufferVertex  *dst;
 
    if (!nverts)
       return false;
    dst = (BufferVertex *)commandbuffer_allocate_vertex_data(cbh_get(&self->cmd), 0,
-         (VkDeviceSize)(nverts + (floor ? 6 : 0)) * sizeof(BufferVertex),
+         (VkDeviceSize)(nverts + (quad ? 6 : 0)) * sizeof(BufferVertex),
          sizeof(BufferVertex), VK_VERTEX_INPUT_RATE_VERTEX);
    if (!dst)
       return false;
 
    memcpy(dst, BufferVertexVec_data(&self->queue.vertices),
          (size_t)nverts * sizeof(BufferVertex));
-   if (floor)
+   if (quad)
    {
       BufferVertex *fv = dst + nverts;
       unsigned fi;
@@ -12621,6 +12663,8 @@ static RHI_NOINLINE void renderer_render_depth_groups(Renderer *self, bool needs
          }
          renderer_render_opaque_primitives(self, &opaque);
          renderer_render_opaque_texture_primitives(self, &textured, group->active);
+         if (textured.count)
+            renderer_mask_over_opaque(self);
          renderer_render_semi_transparent_opaque_texture_primitives(self, &semi_opaque, group->active);
          if (blended.count)
          {
@@ -12853,6 +12897,7 @@ static void renderer_flush_render_pass(Renderer *self, const TTRect *rect, bool 
          renderer_render_opaque_primitives(self, &self->queue.opaque_scissor);
          renderer_render_opaque_texture_primitives(self,
                &self->queue.opaque_textured_scissor, self->pgxp_depth.active);
+         renderer_mask_over_opaque(self);
          renderer_render_semi_transparent_opaque_texture_primitives(self,
                &self->queue.semi_transparent_opaque_scissor, self->pgxp_depth.active);
       }
@@ -12860,6 +12905,11 @@ static void renderer_flush_render_pass(Renderer *self, const TTRect *rect, bool 
          commandbuffer_next_subpass(cbh_get(&self->cmd));
       if (staged)
          renderer_render_semi_transparent_primitives(self, &self->queue.semi_transparent_state);
+   }
+   if (self->queue.mask_over_drawn)
+   {
+      renderer_set_blended_state(self);
+      renderer_emit_mask_clamp(self);
    }
    commandbuffer_end_render_pass(cbh_get(&self->cmd));
 
@@ -13243,13 +13293,12 @@ static void renderer_emit_sub_ceiling(Renderer *self, const SemiTransparentState
 }
 
 /* What @count queued triangles from @first can cover of the scaled
- * framebuffer, a pixel wider on every side: for a device layer that
- * copies what a feedback draw reads. */
-static void renderer_feedback_rect(Renderer *self, const SemiTransparentStateVec *states,
+ * framebuffer, a pixel wider on every side. */
+static VkRect2D renderer_queued_rect(const Renderer *self, const SemiTransparentStateVec *states,
       unsigned first, unsigned count, bool textured)
 {
-   const BufferVertex *verts = BufferVertexVec_data(&self->queue.vertices);
-   const unsigned avail = (unsigned)BufferVertexVec_size(&self->queue.vertices) / 3;
+   const BufferVertex *verts = BufferVertexVec_data((BufferVertexVec *)&self->queue.vertices);
+   const unsigned avail = (unsigned)BufferVertexVec_size((BufferVertexVec *)&self->queue.vertices) / 3;
    float x0 = (float)FB_WIDTH, y0 = (float)FB_HEIGHT, x1 = 0.0f, y1 = 0.0f;
    VkRect2D rect;
    unsigned i, k;
@@ -13290,10 +13339,84 @@ static void renderer_feedback_rect(Renderer *self, const SemiTransparentStateVec
    rect.offset.y      = (int32_t)y0 * (int32_t)self->scaling;
    rect.extent.width  = ((uint32_t)x1 - (uint32_t)x0) * self->scaling;
    rect.extent.height = ((uint32_t)y1 - (uint32_t)y0) * self->scaling;
+   return rect;
+}
+
+/* The same, for a device layer that copies what a feedback draw reads. */
+static void renderer_feedback_rect(Renderer *self, const SemiTransparentStateVec *states,
+      unsigned first, unsigned count, bool textured)
+{
+   const VkRect2D rect = renderer_queued_rect(self, states, first, count, textured);
    commandbuffer_set_input_attachment_rect(cbh_get(&self->cmd), &rect);
 }
 
-/* Feedback draws read the pixel they write, so two triangles that can
+static void renderer_mask_over_opaque(Renderer *self)
+{
+   if (!self->queue.mask_over_opaque)
+      return;
+   self->queue.mask_over_drawn = true;
+   self->queue.mask_over_rect  = self->queue.default_scissor;
+}
+
+/* @count blended triangles from @first were drawn, some of which may have
+ * left 2. */
+static void renderer_mask_over_blended(Renderer *self, const SemiTransparentStateVec *states,
+      unsigned first, unsigned count)
+{
+   VkRect2D *all      = &self->queue.mask_over_rect;
+   const VkRect2D *in = &self->queue.default_scissor;
+   VkRect2D rect      = renderer_queued_rect(self, states, first, count, true);
+   int32_t x0 = max_(rect.offset.x, in->offset.x);
+   int32_t y0 = max_(rect.offset.y, in->offset.y);
+   int32_t x1 = min_(rect.offset.x + (int32_t)rect.extent.width,
+         in->offset.x + (int32_t)in->extent.width);
+   int32_t y1 = min_(rect.offset.y + (int32_t)rect.extent.height,
+         in->offset.y + (int32_t)in->extent.height);
+   if (x1 <= x0 || y1 <= y0)
+      return;
+   if (self->queue.mask_over_drawn)
+   {
+      x0 = min_(x0, all->offset.x);
+      y0 = min_(y0, all->offset.y);
+      x1 = max_(x1, all->offset.x + (int32_t)all->extent.width);
+      y1 = max_(y1, all->offset.y + (int32_t)all->extent.height);
+   }
+   all->offset.x      = x0;
+   all->offset.y      = y0;
+   all->extent.width  = (uint32_t)(x1 - x0);
+   all->extent.height = (uint32_t)(y1 - y0);
+   self->queue.mask_over_drawn = true;
+}
+
+static void renderer_set_mask_clamp_state(Renderer *self)
+{
+   commandbuffer_set_program(cbh_get(&self->cmd), self->pipelines.flat_ceiling);
+   commandbuffer_set_blend_enable(cbh_get(&self->cmd), true);
+   commandbuffer_set_blend_op(cbh_get(&self->cmd), VK_BLEND_OP_ADD, VK_BLEND_OP_MIN);
+   commandbuffer_set_blend_factors(cbh_get(&self->cmd), VK_BLEND_FACTOR_ZERO, VK_BLEND_FACTOR_ONE,
+         VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE);
+   commandbuffer_set_depth_test(cbh_get(&self->cmd), false, false);
+   /* (none of the program's constants changes what it writes: with the ones
+    * the last draw left it would be another pipeline than was prepared) */
+   commandbuffer_set_specialization_constant_mask(cbh_get(&self->cmd), 0);
+}
+
+/* Brings the mask bits drawn since the last one down to 1, and leaves the
+ * colours. The depth state is put back as renderer_emit_sub_floor does it,
+ * and what is drawn next sets its own scissor. */
+static void renderer_emit_mask_clamp(Renderer *self)
+{
+   renderer_set_mask_clamp_state(self);
+   commandbuffer_set_scissor(cbh_get(&self->cmd), &self->queue.mask_over_rect);
+   commandbuffer_draw(cbh_get(&self->cmd), 6, 1,
+         (unsigned)BufferVertexVec_size(&self->queue.vertices), 0);
+   commandbuffer_set_depth_test(cbh_get(&self->cmd), true, false);
+   commandbuffer_set_depth_compare(cbh_get(&self->cmd), VK_COMPARE_OP_LESS);
+   self->queue.mask_over_drawn = false;
+}
+
+/* Feedback draws read the pixel they write (and so does a mask test in
+ * the blender, whose draw may leave a mask bit of 2), so two triangles that can
  * cover the same pixel go in separate draws: the second must read what
  * the first wrote. Triangles that cannot, go in one. A batch is what a
  * run of such triangles has covered so far: its last triangle, and a box
@@ -13457,6 +13580,29 @@ static bool renderer_semi_trans_always_separate(const Renderer *self,
       device_get_workarounds(self->device)->split_native_semi_trans_draws;
 }
 
+/* Whether a triangle of a batch in this state must find what an earlier
+ * one of it wrote settled: read by its shader, or tested by the blender
+ * for a mask bit that may be 2 (renderer_emit_mask_clamp). */
+static bool renderer_semi_trans_reads_batch(const Renderer *self,
+      const SemiTransparentState *state)
+{
+   return renderer_semi_trans_needs_feedback(self, state) ||
+      (state->masked && state->mask_over);
+}
+
+/* A batch in this state is drawn next. */
+static void renderer_semi_trans_batch_begin(Renderer *self,
+      const SemiTransparentState *state, RendererFeedbackBatch *batch)
+{
+   if (self->queue.mask_over_drawn && state->masked &&
+         !renderer_semi_trans_needs_feedback(self, state))
+      renderer_emit_mask_clamp(self);
+   renderer_semi_transparent_set_state(self, state);
+   batch->fb_known = false;
+   if (renderer_semi_trans_reads_batch(self, state))
+      renderer_feedback_batch_start(self, batch, state->triangle_index);
+}
+
 static void renderer_set_blended_state(Renderer *self)
 {
    commandbuffer_set_opaque_state(cbh_get(&self->cmd));
@@ -13501,10 +13647,7 @@ static void renderer_render_semi_transparent_primitives(Renderer *self, SemiTran
 
    last_state = *SemiTransparentStateVec_at(states, 0);
 
-   renderer_semi_transparent_set_state(self, &last_state);
-   feedback_batch.fb_known = false;
-   if (renderer_semi_trans_needs_feedback(self, &last_state))
-      renderer_feedback_batch_start(self, &feedback_batch, last_state.triangle_index);
+   renderer_semi_trans_batch_begin(self, &last_state, &feedback_batch);
 
    /* These pixels are blended, so we have to render them in-order.
     * Batch up as long as we can. */
@@ -13514,7 +13657,7 @@ static void renderer_render_semi_transparent_primitives(Renderer *self, SemiTran
        * primitive may overlap an earlier one of the draw. */
       if (!semi_transparent_state_eq(&last_state, SemiTransparentStateVec_at(states, i)) ||
           renderer_semi_trans_always_separate(self, &last_state) ||
-          (renderer_semi_trans_needs_feedback(self, &last_state) &&
+          (renderer_semi_trans_reads_batch(self, &last_state) &&
            !renderer_feedback_batch_take(self, &feedback_batch,
               SemiTransparentStateVec_at(states, i)->triangle_index)))
       {
@@ -13530,13 +13673,12 @@ static void renderer_render_semi_transparent_primitives(Renderer *self, SemiTran
             commandbuffer_set_multisample_state(cbh_get(&self->cmd), false, false, false);
          if (renderer_semi_trans_batch_wants_sub_floor(self, &last_state))
             renderer_emit_sub_floor(self, nverts);
+         if (last_state.mask_over)
+            renderer_mask_over_blended(self, states, last_draw_offset, to_draw);
          last_draw_offset = i;
 
          last_state = *SemiTransparentStateVec_at(states, i);
-         renderer_semi_transparent_set_state(self, &last_state);
-         feedback_batch.fb_known = false;
-         if (renderer_semi_trans_needs_feedback(self, &last_state))
-            renderer_feedback_batch_start(self, &feedback_batch, last_state.triangle_index);
+         renderer_semi_trans_batch_begin(self, &last_state, &feedback_batch);
       }
    } }
 
@@ -13551,6 +13693,8 @@ static void renderer_render_semi_transparent_primitives(Renderer *self, SemiTran
       commandbuffer_set_multisample_state(cbh_get(&self->cmd), false, false, false);
    if (renderer_semi_trans_batch_wants_sub_floor(self, &last_state))
       renderer_emit_sub_floor(self, nverts);
+   if (last_state.mask_over)
+      renderer_mask_over_blended(self, states, last_draw_offset, to_draw);
    }
    }
 }
@@ -14753,6 +14897,8 @@ static void renderer_reset_queue(Renderer *self)
    PrimitiveInfoVec_clear(&self->queue.semi_transparent_opaque_scissor);
    ClearCandidateVec_clear(&self->queue.clear_candidates);
    Rect2DVec_clear(&self->queue.scaled_texture_reads);
+   self->queue.mask_over = self->queue.mask_over_opaque = false;
+   self->queue.mask_over_drawn = false;
    self->primitive_index = 0;
 
    renderer_reset_scissor_queue(self);
@@ -15042,6 +15188,13 @@ static void renderer_prepare_blended(Renderer *self, PrepareTarget *target,
    target->subpass     = feedback ? 1 : 0;
    commandbuffer_prepare_target(cmd, target);
    renderer_set_blended_state(self);
+   if (v->first && !scaled && !masked &&
+         self->scaled_fb_format == VK_FORMAT_R16G16B16A16_SFLOAT)
+   {
+      renderer_set_mask_clamp_state(self);
+      commandbuffer_prepare_draw(cmd);   /* (with no constants given) */
+      commandbuffer_set_depth_test(cmd, true, false);
+   }
    for (mode = SemiTransparentMode_None; mode <= SemiTransparentMode_AddQuarter; mode++)
       for (i = 0; i < 4; i++)
       {
