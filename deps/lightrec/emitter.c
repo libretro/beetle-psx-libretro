@@ -1317,6 +1317,9 @@ static void rec_alu_div(struct lightrec_cstate *state,
 	u8 reg_hi = get_mult_div_hi(c);
 	jit_state_t *_jit = block->_jit;
 	jit_node_t *branch, *to_end;
+#if __WORDSIZE == 32
+	jit_node_t *by_minus_one = NULL;
+#endif
 	u8 lo = 0, hi = 0, rs, rt, rflags = 0;
 
 	jit_note(__FILE__, __LINE__);
@@ -1339,6 +1342,13 @@ static void rec_alu_div(struct lightrec_cstate *state,
 	if (!no_check)
 		branch = jit_beqi(rt, 0);
 
+#if __WORDSIZE == 32
+	/* The quotient of 0x80000000 / -1 is past 32 bits, which the host's
+	 * division may trap on */
+	if (is_signed)
+		by_minus_one = jit_beqi(rt, -1);
+#endif
+
 	if (op_flag_no_lo(flags)) {
 		if (is_signed)
 			jit_remr(hi, rs, rt);
@@ -1355,6 +1365,21 @@ static void rec_alu_div(struct lightrec_cstate *state,
 		else
 			jit_qdivr_u(lo, hi, rs, rt);
 	}
+
+#if __WORDSIZE == 32
+	if (is_signed) {
+		to_end = jit_b();
+		jit_patch(by_minus_one);
+
+		if (!op_flag_no_lo(flags))
+			jit_negr(lo, rs);
+
+		if (!op_flag_no_hi(flags))
+			jit_movi(hi, 0);
+
+		jit_patch(to_end);
+	}
+#endif
 
 	if (!no_check) {
 		/* Jump above the div-by-zero handler */
