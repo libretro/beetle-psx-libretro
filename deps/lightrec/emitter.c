@@ -545,15 +545,15 @@ static void rec_alu_imm(struct lightrec_cstate *state, const struct block *block
 	struct regcache *reg_cache = state->reg_cache;
 	union code c = block->opcode_list[offset].c;
 	jit_state_t *_jit = block->_jit;
-	u8 rs, rt, out_flags = REG_EXT;
-
-	if (slti)
-		out_flags |= REG_ZEXT;
+	u8 rs, rt;
+	/* A sum past 32 bits is not extended: only a comparison's result is */
+	u8 in_flags = slti ? REG_EXT : 0;
+	u8 out_flags = slti ? REG_EXT | REG_ZEXT : 0;
 
 	jit_note(__FILE__, __LINE__);
 
 	rec_alloc_rs_rd(reg_cache, _jit, &block->opcode_list[offset],
-			c.i.rs, c.i.rt, REG_EXT, out_flags, &rs, &rt);
+			c.i.rs, c.i.rt, in_flags, out_flags, &rs, &rt);
 
 	jit_new_node_www(code, rt, rs, (s32)(s16) c.i.imm);
 
