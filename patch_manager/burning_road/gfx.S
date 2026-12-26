@@ -179,6 +179,39 @@ br_gfx_gte_load:
 	jr	$ra
 	nop
 
+/* The car drawer walks the parts in $s1, keeping the ordering table
+ * in $s7 for the whole chain. Restore its base on each part. On the
+ * driver's car only, sort the four wheels (record +52..64) behind the
+ * panels they intersect. One big tyre diameter covers the change in
+ * face depth as it turns. No change to the projected vertices or to
+ * the order of the faces of a wheel. Limit to the near car so even
+ * the far edge stays well within the game's 6000 buckets. */
+	.macro BR_WHEEL_ORDER
+	lui	$t0, %hi(BR_GFX_OT_PTR)
+	lw	$s7, %lo(BR_GFX_OT_PTR)($t0)
+	sltiu	$at, $v1, 4096
+	beqz	$at, 8f
+	lui	$t0, %hi(BR_GFX_VIEW_CAR)
+	lw	$t0, %lo(BR_GFX_VIEW_CAR)($t0)
+	lui	$t1, %hi(BR_GFX_CARS)
+	addiu	$t1, $t1, %lo(BR_GFX_CARS)
+	bne	$t0, $t1, 8f
+	nop
+	lw	$t1, 52($t0)
+	lw	$t2, 56($t0)
+	beq	$s1, $t1, 7f
+	nop
+	beq	$s1, $t2, 7f
+	lw	$t1, 60($t0)
+	lw	$t2, 64($t0)
+	beq	$s1, $t1, 7f
+	nop
+	bne	$s1, $t2, 8f
+	nop
+7:	addiu	$s7, $s7, 136	/* 34 buckets of eight units */
+8:
+	.endm
+
 #include "gfx_models.h"
 
 /* The distant copy's type 7 textured quad. $s0 is the face + 25,

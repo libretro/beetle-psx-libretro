@@ -2536,7 +2536,8 @@ BURNING_ROAD_WAITS(eu, EU)
 BURNING_ROAD_WAITS(jp, JP)
 
 #define BR_GFX_INFO \
-   "Extends the draw distance for the road, scenery and vehicles."
+   "Extends the draw distance for the road, scenery and vehicles." \
+   " Reduces wheel clipping on the player's car."
 
 /* The far track's faces take none of the console's time: their list
  * in patch memory none of the DMA's (dma.c) and their commands none of

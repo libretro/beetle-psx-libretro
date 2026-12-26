@@ -1004,10 +1004,13 @@ def gfx_model_stubs(v):
     nothing) returns before the subu with x moved to y plus half of
     x - y (x is not read after it); the drawer it leads to is kind A."""
     rows = []
-    for n, (kind, _, x, y, bound, past, ra) in enumerate(v['gfx']['models']):
+    for n, (kind, pc, x, y, bound, past, ra) in enumerate(v['gfx']['models']):
         slot = f'br_gfx_model_ra + {4 * n}'
-        rows += [f'\t.globl br_gfx_model_{n}', f'br_gfx_model_{n}:',
-                 f'\taddu\t$at, ${x}, ${y}', f'\tslti\t$at, $at, {bound}',
+        rows += [f'\t.globl br_gfx_model_{n}', f'br_gfx_model_{n}:']
+        if pc == v['defs']['BR_CAR_PREVIEW'] + 0x1b0:
+            assert kind == 'A' and (x, y, ra) == ('v1', 'a1', 108)
+            rows += ['\tBR_WHEEL_ORDER']
+        rows += [f'\taddu\t$at, ${x}, ${y}', f'\tslti\t$at, $at, {bound}',
                  '\tbnez\t$at, 1f']
         if kind == 'A':
             rows += ['\tslti\t$at, $v0, 24000', '\tbnez\t$at, 2f', '\tsra\t$v0, $v0, 1',
@@ -1046,7 +1049,8 @@ def build_gfx(tool, tmp, v, draw2, watch):
             'BR_GFX_COURSE': v['fps']['BR_VIEW_MODE'],
             'BR_GFX_CURSOR': g['cursor'],
             'BR_GFX_SITE': g['site'], 'BR_GFX_NEXT': g['next'],
-            'BR_GFX_WS': WS_STATE,
+            'BR_GFX_WS': WS_STATE, 'BR_GFX_CARS': v['fps']['BR_CARS'],
+            'BR_GFX_VIEW_CAR': v['fps']['BR_VIEW_CAR'],
             'BR_GFX_QUAD': GFX_QUAD, 'BR_GFX_KEEP_QUAD': GFX_COPY + GFX_KEEP_QUAD,
             'BR_GFX_NEXT_QUAD': GFX_COPY + GFX_NEXT_QUAD,
             'BR_GFX_NEAR': GFX_NEAR, 'BR_GFX_BUCKETS': GFX_BUCKETS,

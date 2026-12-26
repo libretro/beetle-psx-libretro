@@ -783,7 +783,8 @@ less the copy's 40 frames, and with its loading screen.
 ## Graphics Enhancements
 
 ON draws the track twice as far, and the cars, the traffic and the
-other models twice as far, on every version.
+other models twice as far, on every version. It also keeps the
+driver's tyres from showing through the bodywork.
 
 How the game draws its track (USA addresses; `generate.py` has every
 version's under `gfx`):
@@ -907,7 +908,17 @@ under `gfx`, `models`), and its delay slot runs as before:
   nothing; the routine it leads to is one of the seven) returns before
   its `subu` with the depth moved so the `subu` gives the half.
 
-The models' faces go into the game's table at their depth, which it
+The car drawer (`0x8001a454`) walks a chain of parts. The body panels
+cover several wheel faces, whose average depths change as the wheels
+turn. In the existing hook at `0x8001a604`, reload the game's ordering
+table for every part. For the four wheels of the player's car (pointers
+at +52 through +64 of the first car record), when it is the view car
+and the part depth is below 4,096, offset that base by 34 buckets
+(272 units, about one large tyre diameter). This draws the wheels
+behind the panels without changing their projection, steering or
+internal face order. The depth guard leaves room in the table.
+
+The other faces go into the game's table at their depth, which it
 holds to its end (a depth of about 48,000); the GTE's depth holds
 48,000 at full scale. A race goes as
 it goes with the track alone: the pass counter and the cars are the
