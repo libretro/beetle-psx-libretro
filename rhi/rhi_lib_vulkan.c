@@ -11787,7 +11787,7 @@ static void renderer_build_native_line_colors(Renderer *self,
  * state. Enhanced geometry keeps its existing interpolation policy.
  * Colour planes require RGB5 drawing; UV planes also serve other colour
  * depths and texture modes. Both require 1x, single-sample geometry on whole
- * pixels without perspective, which PGXP leaves some polygons as. GL's corresponding gate is narrower (native RGB5 and nearest). */
+ * pixels without perspective, which PGXP leaves some polygons as. */
 static void renderer_build_native_interpolants(Renderer *self,
       BufferVertex *output, const Vertex *vertices)
 {

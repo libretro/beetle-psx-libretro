@@ -43,13 +43,15 @@ lane()
    seed="$2"
    shift 2
    python3 tools/glhost/gen_mix_exe.py "$OUT/mix.exe" "$kinds" "$seed"
-   opts="${P}_renderer_software_fb=disabled;${P}_pgxp_mode=disabled;${P}_internal_resolution=1x(native);"
+   opts="${P}_renderer_software_fb=disabled;${P}_internal_resolution=1x(native);"
    # (each option once: the hosts differ in which of two they take)
    case "$WITH" in
       color_format*) opts="$opts${P}_filter=nearest" ;;
       filter*)       opts="$opts${P}_color_format=24bit" ;;
+      pgxp_mode*)    opts="$opts${P}_filter=nearest;${P}_color_format=24bit" ;;
       *)             opts="$opts${P}_filter=nearest;${P}_color_format=24bit" ;;
    esac
+   case "$WITH" in pgxp_mode*) ;; *) opts="$opts;${P}_pgxp_mode=disabled" ;; esac
    [ -z "$WITH" ] || opts="$opts;${P}_$WITH"
    case "$kinds" in
       *dither*) opts="$opts;${P}_dither_mode=1x(native)" ;;
@@ -117,6 +119,13 @@ for f in 3-point bilinear xBR SABR; do
 done
 WITH=filter=bilinear
 lane line+gouraud+dither 3 gl vk
+# PGXP has nothing on any of these, so they are the console's
+WITH="pgxp_mode=memory only"
+lane tex 3 gl vk
+lane gouraud 3 gl vk
+lane "$ALL" 1 gl vk
+WITH="pgxp_mode=memory + CPU"
+lane tex+gouraud+line+rects+semi+dither 3 gl vk
 WITH=
 
 # states <name> <reference, or - to make one> <gl|vk> <resolution> [VAR=value...]

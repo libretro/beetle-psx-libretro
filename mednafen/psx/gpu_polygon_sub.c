@@ -43,24 +43,6 @@ static bool IsAxisAlignedQuad(const tri_vertex *first,
 		  first->x != c->x && first->y != b->y));
 }
 
-/* Whether the renderer draws these corners on the console's own pixels, where
- * flipped textures need no correction. OpenGL draws what PGXP moved as at
- * higher resolutions. */
-static bool OnConsoleGrid(const tri_vertex *vertices, unsigned count)
-{
-	unsigned i;
-	if (!rhi_intf_on_console_grid())
-		return false;
-	if (rhi_intf_is_type() != RHI_OPENGL)
-		return true;
-	for (i = 0; i < count; i++)
-		if (vertices[i].precise[0] != (float)vertices[i].x ||
-				vertices[i].precise[1] != (float)vertices[i].y ||
-				vertices[i].precise[2] != 1.0f)
-			return false;
-	return true;
-}
-
 /* Calculate UV offsets and shared one-pixel vertex adjustments. */
 void Calc_UVOffsets_Adjust_Verts(PS_GPU *gpu, tri_vertex *vertices, unsigned count)
 {
@@ -159,8 +141,7 @@ void Calc_UVOffsets_Adjust_Verts(PS_GPU *gpu, tri_vertex *vertices, unsigned cou
 			 * triangles must pass the geometry check; other primitives retain
 			 * the legacy flip policy. */
 			if (((!hardware_quad && !hardware_triangle) || may_be_2d) &&
-				!(OnConsoleGrid(vertices, 3) && (!hardware_quad ||
-					OnConsoleGrid(&gpu->InQuad_F3Vertices[0], 1))))
+				!rhi_intf_on_console_grid())
 			{
 				if (neg_dudx && zero_dudy)
 					off_u = 1;
@@ -228,7 +209,6 @@ void Reset_UVLimits(PS_GPU *gpu)
 	gpu->min_v = UINT16_MAX;
 	gpu->max_u = 0;
 	gpu->max_v = 0;
-	gpu->uv_on_grid = true;
 }
 
 /* Determine min and max UVs sampled for a given primitive */
@@ -241,8 +221,6 @@ void Extend_UVLimits(PS_GPU *gpu, tri_vertex *vertices, unsigned count)
 	uint16_t min_v = gpu->min_v;
 	uint16_t max_u = gpu->max_u;
 	uint16_t max_v = gpu->max_v;
-
-	gpu->uv_on_grid = gpu->uv_on_grid && OnConsoleGrid(vertices, count);
 
 	if ((twx == (uint8_t)0xffu) && (twy == (uint8_t)0xffu))
 	{
@@ -297,7 +275,7 @@ void Finalise_UVLimits(PS_GPU *gpu)
 
 		/* In nearest neighbor, we'll get *very* close to this UV, but not close enough to actually sample it.
 		 * If du/dx or dv/dx are negative, we probably need to invert this though ... */
-		if (gpu->may_be_2d && !gpu->uv_on_grid)
+		if (gpu->may_be_2d && !rhi_intf_on_console_grid())
 		{
 			if (max_u > min_u)
 				max_u--;
