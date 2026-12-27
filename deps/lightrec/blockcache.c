@@ -450,7 +450,13 @@ static void lightrec_reset_lut_offsets(struct lightrec_state *state, void *d)
 		if (block->hash != lightrec_calculate_block_hash(block))
 			continue;
 
-		lut_write(state, offset, block->function ?: state->get_next_block);
+		/* A block to compile again keeps asking: the recompiler may
+		 * have had no slot for it */
+		if (block->function &&
+		    !block_has_flag(block, BLOCK_SHOULD_RECOMPILE))
+			lut_write(state, offset, block->function);
+		else
+			lut_write(state, offset, state->get_next_block);
 		lightrec_mark_block_pages(state, block);
 	}
 

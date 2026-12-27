@@ -234,6 +234,7 @@ struct lightrec_compiled {
 	unsigned int old_code_size;
 	unsigned int new_code_size;
 	_Bool fully_tagged;
+	u16 nb_tagged;		/* opcodes tagged as it compiled */
 	/* Lent to the emulation thread (threaded only) */
 	retro_atomic_int_t lent;
 	unsigned int nb_targets;

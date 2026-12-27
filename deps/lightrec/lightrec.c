@@ -27,6 +27,9 @@
 #endif
 #include <stdbool.h>
 #include <stddef.h>
+#ifdef LIGHTREC_TEST_TAGS
+#include <stdlib.h>
+#endif
 #include <string.h>
 
 static struct block * lightrec_precompile_block(struct lightrec_state *state,
@@ -791,6 +794,17 @@ static void lightrec_rw_generic_cb(struct lightrec_state *state, u32 arg)
 	}
 
 	op = &block->opcode_list[offset];
+#ifdef LIGHTREC_TEST_TAGS
+	/* Regression lane: a block whose code the LUT has was compiled with
+	 * all of its tags, so that this is never for an opcode with one. */
+	if (LIGHTREC_FLAGS_GET_IO_MODE(op->flags) &&
+	    lut_read(state, lut_offset(state, block->pc)) == block->function &&
+	    !lightrec_recompiler_block_queued(state->rec, block)) {
+		pr_err("Block at "PC_FMT" is not compiled with its tags\n",
+		       block->pc);
+		abort();
+	}
+#endif
 	lightrec_rw_helper(state, op->c, &op->flags, block, offset);
 }
 
@@ -2442,6 +2456,18 @@ static bool lightrec_block_is_fully_tagged(const struct block *block)
 	return true;
 }
 
+/* How many opcodes of the block have been tagged so far */
+static u16 lightrec_block_nb_tagged(const struct block *block)
+{
+	unsigned int i;
+	u16 nb = 0;
+
+	for (i = 0; i < block->nb_ops; i++)
+		nb += !!LIGHTREC_FLAGS_GET_IO_MODE(block->opcode_list[i].flags);
+
+	return nb;
+}
+
 static void lightrec_reap_block(struct lightrec_state *state, void *data)
 {
 	struct block *block = data;
@@ -2600,6 +2626,7 @@ int lightrec_compile_block_code(struct lightrec_cstate *cstate,
 	c->old_code_size = old_code_size;
 	c->new_code_size = new_code_size;
 	c->fully_tagged = fully_tagged;
+	c->nb_tagged = lightrec_block_nb_tagged(block);
 	c->nb_targets = cstate->nb_targets;
 
 	/* Resolve the inner entry points now: the labels go away with
@@ -2645,7 +2672,7 @@ void lightrec_install_block(struct lightrec_state *state, struct block *block,
 	u32 was_dead[ARRAY_SIZE(((struct lightrec_cstate *)0)->targets) / 8];
 	struct lightrec_compiled_target *target;
 	bool fully_tagged = c->fully_tagged;
-	bool code_current;
+	bool code_current, tags_current;
 	struct block *block2;
 	jit_state_t *oldjit = c->oldjit;
 	void *old_fn = c->old_fn;
@@ -2663,7 +2690,14 @@ void lightrec_install_block(struct lightrec_state *state, struct block *block,
 
 	block->function = c->new_fn;
 	block->code_size = c->new_code_size;
-	block_clear_flags(block, BLOCK_SHOULD_RECOMPILE);
+
+	/* An opcode that ran for the first time since the worker was done has
+	 * been tagged, and this code was made without the tag. The block stays
+	 * marked, and off the LUT, for the dispatcher to compile it again. */
+	tags_current = fully_tagged ||
+		c->nb_tagged == lightrec_block_nb_tagged(block);
+	if (tags_current)
+		block_clear_flags(block, BLOCK_SHOULD_RECOMPILE);
 
 	/* The code may have been overwritten while it was being compiled.
 	 * Install the compiled function only if the block still matches
@@ -2673,7 +2707,8 @@ void lightrec_install_block(struct lightrec_state *state, struct block *block,
 
 	if (code_current) {
 		/* Add compiled function to the LUT */
-		lut_write(state, lut_offset(state, block->pc), block->function);
+		lut_write(state, lut_offset(state, block->pc),
+			  tags_current ? block->function : NULL);
 
 		/* Re-arm the per-word code check for the block's range;
 		 * walks may have cleared it between the block's creation

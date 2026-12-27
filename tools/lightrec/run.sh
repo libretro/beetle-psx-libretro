@@ -42,6 +42,10 @@
 # gen_access_exe.py: random accesses through bases that change every pass, the
 # same in the dynarec as in both interpreters.
 #
+# The lanes with workers, and the single-core one, are built with
+# LIGHTREC_TEST_TAGS: code the LUT has that was compiled without a tag its
+# block has stops the core.
+#
 # usage: tools/lightrec/run.sh [frames]
 set -e
 cd "$(dirname "$0")/../.."
@@ -244,7 +248,7 @@ lane_run_gpu() {
 echo "== lane 1: TSan, 20 workers asked for, 256 KiB code buffer"
 $CC -O1 -g -fsanitize=thread -Ilibretro-common/include -o "$HOST" tools/lightrec/lightrec_host.c -ldl
 lane_build DEBUG=1 SANITIZER=thread \
-	EXTRA_FLAGS="-DLIGHTREC_TEST_WORKERS=20 -DLIGHTREC_CODEBUFFER_SIZE=262144"
+	EXTRA_FLAGS="-DLIGHTREC_TEST_TAGS -DLIGHTREC_TEST_WORKERS=20 -DLIGHTREC_CODEBUFFER_SIZE=262144"
 lane_run execute "$([ "$FRAMES" = 300 ] && echo $EXE_ITER)"
 lane_run_store execute
 lane_run_tag execute
@@ -255,7 +259,7 @@ echo "== lane 2: ASan+UBSan, 3 workers, 256 KiB code buffer"
 # so the alignment check is off for the core; everything else stays on.
 $CC -O1 -g -fsanitize=address,undefined -Ilibretro-common/include -o "$HOST" tools/lightrec/lightrec_host.c -ldl
 lane_build DEBUG=1 SANITIZER=address,undefined \
-	EXTRA_FLAGS="-fno-sanitize=alignment -DLIGHTREC_TEST_WORKERS=3 -DLIGHTREC_CODEBUFFER_SIZE=262144 -DREC_BATCHES_PER_ARENA=1"
+	EXTRA_FLAGS="-fno-sanitize=alignment -DLIGHTREC_TEST_TAGS -DLIGHTREC_TEST_WORKERS=3 -DLIGHTREC_CODEBUFFER_SIZE=262144 -DREC_BATCHES_PER_ARENA=1"
 lane_run execute "$([ "$FRAMES" = 300 ] && echo $EXE_ITER)"
 lane_run run_interpreter "$([ "$FRAMES" = 300 ] && echo $EXE_ITER)"
 lane_run disabled
@@ -286,7 +290,7 @@ echo "== lane 2b: ASan+UBSan, single-core shape (no worker, inline compile)"
 # A 4-entry reaper pool: most passes queue more, so jobs past the pool
 # take the heap and the pool's entries are reused every pass.
 lane_build DEBUG=1 SANITIZER=address,undefined \
-	EXTRA_FLAGS="-fno-sanitize=alignment -DLIGHTREC_TEST_WORKERS=0 -DLIGHTREC_CODEBUFFER_SIZE=262144 -DREAPER_POOL=4"
+	EXTRA_FLAGS="-fno-sanitize=alignment -DLIGHTREC_TEST_TAGS -DLIGHTREC_TEST_WORKERS=0 -DLIGHTREC_CODEBUFFER_SIZE=262144 -DREAPER_POOL=4"
 lane_run execute
 lane_run_revisit execute
 # more blocks queued once than the queue has slots, then a loop: it is
