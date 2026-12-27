@@ -18,9 +18,9 @@
  *                   textured.
  *   MO_LIT        - 4bpp / 8bpp / 15bpp texture format (0 / 1 / 2)
  *   ME_LIT        - 1 to gate writes on destination mask bit
- *   FX_LIT        - horizontal flip of texture (PS1's GP0(0xE1)
- *                   bit 12)
- *   FY_LIT        - vertical flip of texture (GP0(0xE1) bit 13)
+ *
+ * The texture is flipped in x and y by GP0(0xE1) bits 12 and 13
+ * (SpriteFlip).
  *
  * The clipping math (ClipX0/ClipY0/ClipX1/ClipY1) handles
  * partial-offscreen sprites; texture coords are advanced into
@@ -198,19 +198,19 @@ static INLINE int DrawSpriteFillVec(PS_GPU *gpu, int32_t x, int32_t y,
          uint32_t clut_offset);
 #ifdef GPU_DRAW_PART
 #ifdef GPU_HAVE_THREAD
-#define DEFINE_DrawSprite(SUFFIX, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, FX_LIT, FY_LIT) \
-   DEFINE_DrawSpriteX(SUFFIX, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, FX_LIT, FY_LIT, 0) \
-   DEFINE_DrawSpriteX(SUFFIX##_tk, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, FX_LIT, FY_LIT, 1)
+#define DEFINE_DrawSprite(SUFFIX, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT) \
+   DEFINE_DrawSpriteX(SUFFIX, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, 0) \
+   DEFINE_DrawSpriteX(SUFFIX##_tk, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, 1)
 #else
-#define DEFINE_DrawSprite(SUFFIX, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, FX_LIT, FY_LIT) \
-   DEFINE_DrawSpriteX(SUFFIX, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, FX_LIT, FY_LIT, 0)
+#define DEFINE_DrawSprite(SUFFIX, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT) \
+   DEFINE_DrawSpriteX(SUFFIX, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, 0)
 #endif
 #else
 #ifdef GPU_HAVE_THREAD
-#define DEFINE_DrawSprite(SUFFIX, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, FX_LIT, FY_LIT) \
+#define DEFINE_DrawSprite(SUFFIX, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT) \
    GPU_SPR_PROTO(SUFFIX) GPU_SPR_PROTO(SUFFIX##_tk)
 #else
-#define DEFINE_DrawSprite(SUFFIX, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, FX_LIT, FY_LIT) \
+#define DEFINE_DrawSprite(SUFFIX, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT) \
    GPU_SPR_PROTO(SUFFIX)
 #endif
 #endif
@@ -279,9 +279,239 @@ static NO_INLINE void DrawSpriteRowHeld(PS_GPU *gpu, int32_t x, int32_t y,
 }
 #endif
 
+/* The texels of a textured sprite's row by the lines of the texture cache
+ * they are in, which are the same ones in every row: after 256 columns they
+ * come again, so a longer row is taken 256 at a time. */
+#define SPR_COLUMNS 256
+typedef struct
+{
+   int      n;                       /* columns */
+   int      lines;                   /* changes of the line */
+   uint16_t line[SPR_COLUMNS];       /* the line's place in a row of VRAM */
+   uint16_t first[SPR_COLUMNS + 1];  /* the first column in it, and the end */
+   uint8_t  texel[SPR_COLUMNS];      /* which of the line's texels */
+} sprite_columns;
+
+/* n columns: the first drawn has texture coordinate u and is past columns
+ * to the right of the sprite's own first */
+static void sprite_columns_set(const PS_GPU *gpu, sprite_columns *cols,
+      uint8_t u, int32_t u_inc, bool odd, int32_t past, int32_t n,
+      const int mo)
+{
+   const uint32_t in_line = (16u >> mo) - 1;
+   uint32_t prev          = ~0u;
+   int32_t  i;
+   if (n > SPR_COLUMNS)
+      n = SPR_COLUMNS;
+   cols->n     = n;
+   cols->lines = 0;
+   for (i = 0; i < n; i++, u += u_inc)
+   {
+      uint32_t at, line;
+      if (odd && ((past + i) & 1))   /* see SPR_ODD_TEXEL */
+      {
+         at = ((uint8_t)(u - 1) & gpu->SUCV.TWX_AND) + gpu->SUCV.TWX_ADD;
+         if ((at + 1) & in_line)
+            at++;
+      }
+      else
+         at = (u & gpu->SUCV.TWX_AND) + gpu->SUCV.TWX_ADD;
+      line           = (at >> (2 - mo)) & 1023 & ~3u;
+      cols->texel[i] = (uint8_t)(at & in_line);
+      if (line != prev)
+      {
+         prev                       = line;
+         cols->line[cols->lines]    = (uint16_t)line;
+         cols->first[cols->lines++] = (uint16_t)i;
+      }
+   }
+   cols->first[cols->lines] = (uint16_t)n;
+}
+
+#if defined(GPU_DRAW_PART) && (defined(__SSE2__) || defined(GPU_HAVE_NEON))
+/* The first n texels of a row, eight of 0 after them: what GetTexel gives
+ * for each in pixel order, with its cache fills and their charges */
+GPU_SPAN_INLINE void sprite_row_read(PS_GPU *gpu, const sprite_columns *cols,
+      uint8_t v, int n, uint16_t *tex, const int MO_LIT, const int TRACK)
+{
+   const uint32_t row   = ((v & gpu->SUCV.TWY_AND) + gpu->SUCV.TWY_ADD) << 10;
+   const PS_GPU_TexCache_t *c = (const PS_GPU_TexCache_t*)gpu->last_tex_c;
+   uint32_t       last  = c ? gpu->last_tex_line : ~0u;
+   int            i     = 0, k;
+   for (k = 0; i < n; k++)
+   {
+      const uint32_t line = row + cols->line[k];
+      const int      end  = cols->first[k + 1] < n ? cols->first[k + 1] : n;
+      if (line != last)
+      {
+         c    = gpu_texel_line(gpu, line, MO_LIT, TRACK);
+         last = line;
+      }
+      if (MO_LIT == 0)
+      {
+         /* the line's 16 halves of a byte, a byte each */
+         uint8_t each[16];
+#if defined(__SSE2__)
+         const __m128i m0F = _mm_set1_epi8(0x0F);
+         const __m128i two = _mm_loadl_epi64((const __m128i*)c->Data);
+         _mm_storeu_si128((__m128i*)each, _mm_unpacklo_epi8(
+                  _mm_and_si128(two, m0F),
+                  _mm_and_si128(_mm_srli_epi16(two, 4), m0F)));
+#else
+         const uint8x8_t   two = vreinterpret_u8_u16(vld1_u16(c->Data));
+         const uint8x8x2_t zip = vzip_u8(vand_u8(two, vdup_n_u8(0x0F)),
+               vshr_n_u8(two, 4));
+         vst1q_u8(each, vcombine_u8(zip.val[0], zip.val[1]));
+#endif
+         for (; i < end; i++)
+            tex[i] = gpu->CLUT_Cache[each[cols->texel[i]]];
+      }
+      else if (MO_LIT == 1)
+      {
+         const uint8_t *each = (const uint8_t*)c->Data;
+         for (; i < end; i++)
+            tex[i] = gpu->CLUT_Cache[each[cols->texel[i]]];
+      }
+      else
+      {
+         for (; i < end; i++)
+            tex[i] = c->Data[cols->texel[i]];
+      }
+   }
+   gpu->last_tex_line = last;
+   gpu->last_tex_c    = (void*)c;
+   for (i = 0; i < 8; i++)
+      tex[n + i] = 0;
+}
+
+/* Native pixels of a row at an upscale, each over its whole block */
+static void sprite_row_put(const PS_GPU *gpu, uint16_t *dest,
+      const uint16_t *pix, const uint8_t *wrote, int n)
+{
+   const unsigned scale = gpu->upscale_factor;
+   int i = 0;
+   while (i < n)
+   {
+      uint16_t *run;
+      unsigned  dy, len;
+      int       from;
+      if (!wrote[i])
+      {
+         i++;
+         continue;
+      }
+      from = i;
+      run  = dest + (unsigned)i * scale;
+      if (scale == 2)
+         for (; i < n && wrote[i]; i++)
+         {
+            const uint32_t two = pix[i] * 0x10001u;
+            memcpy(dest + i * 2, &two, sizeof(two));
+         }
+      else
+         for (; i < n && wrote[i]; i++)
+         {
+            const uint32_t two = pix[i] * 0x10001u;
+            unsigned dx;
+            for (dx = 0; dx < scale; dx += 4)
+            {
+               memcpy(dest + (unsigned)i * scale + dx, &two, sizeof(two));
+               memcpy(dest + (unsigned)i * scale + dx + 2, &two, sizeof(two));
+            }
+         }
+      len = (unsigned)(i - from) * scale * sizeof(*run);
+      for (dy = 1; dy < scale; dy++)
+         memcpy(run + dy * gpu->vram_pitch, run, len);
+   }
+}
+
+/* A row's texels to VRAM: one for all depths, flips and lanes. x + w is
+ * 1024 at most, and nothing in the row is in the sprite's texture. */
+GPU_SPAN_INLINE void sprite_row_draw(PS_GPU *gpu, int32_t x, int32_t y,
+      int32_t n, const uint16_t *tex, uint32_t color,
+      const int BM_VAL, const int TM_LIT, const int ME_LIT)
+{
+   i_group  ig;
+   uint16_t pix[SPR_COLUMNS];
+   uint8_t  wrote[SPR_COLUMNS];
+   uint16_t *row;
+   ig.r = color << 24;
+   ig.g = (color >> 8) << 24;
+   ig.b = (color >> 16) << 24;
+   if (gpu->upscale_factor == 1)
+   {
+      row = GPU_NATIVE_ROW(gpu, y, x, n);
+      DrawSpanVec_T(gpu, row, 0, x, n, &ig, NULL, false, 0, TM_LIT, 2, 0,
+            BM_VAL, ME_LIT, 0, tex, NULL);
+      return;
+   }
+   row = gpu->vram + (uint32_t)(y & 511) * gpu->native_row_stride
+      + (uint32_t)x * gpu->upscale_factor;
+   if (BM_VAL >= 0 || ME_LIT)
+   {
+      const unsigned scale = gpu->upscale_factor;
+      int32_t i;
+      for (i = 0; i < n; i++)
+         pix[i] = row[(uint32_t)i * scale];
+   }
+   else
+      memset(pix, 0, sizeof(pix));
+   DrawSpanVec_T(gpu, pix, 0, 0, n, &ig, NULL, false, 0, TM_LIT, 2, 0,
+         BM_VAL, ME_LIT, 0, tex, wrote);
+   sprite_row_put(gpu, row, pix, wrote, n);
+}
+
+#define DEFINE_sprite_row(BM_VAL, BM_TAG, TM_LIT, ME_LIT) \
+static NO_INLINE void sprite_row_##BM_TAG##_TM##TM_LIT##_ME##ME_LIT(PS_GPU *gpu, \
+      int32_t x, int32_t y, int32_t n, const uint16_t *tex, uint32_t color) \
+{ \
+   sprite_row_draw(gpu, x, y, n, tex, color, BM_VAL, TM_LIT, ME_LIT); \
+}
+#define DEFINE_sprite_rows(TM_LIT) \
+   DEFINE_sprite_row(-1, BMopaque, TM_LIT, 0) \
+   DEFINE_sprite_row(-1, BMopaque, TM_LIT, 1) \
+   DEFINE_sprite_row( 0, BMavg,    TM_LIT, 0) \
+   DEFINE_sprite_row( 0, BMavg,    TM_LIT, 1) \
+   DEFINE_sprite_row( 1, BMadd,    TM_LIT, 0) \
+   DEFINE_sprite_row( 1, BMadd,    TM_LIT, 1) \
+   DEFINE_sprite_row( 2, BMsub,    TM_LIT, 0) \
+   DEFINE_sprite_row( 2, BMsub,    TM_LIT, 1) \
+   DEFINE_sprite_row( 3, BMaddq,   TM_LIT, 0) \
+   DEFINE_sprite_row( 3, BMaddq,   TM_LIT, 1)
+GPU_DRAW_SLICE_1(DEFINE_sprite_rows(0))
+GPU_DRAW_SLICE_3(DEFINE_sprite_rows(1))
+
+#define SPR_ROW(T_LIT, BM_TAG, TM_LIT, ME_LIT) SPR_ROW_T##T_LIT(BM_TAG, TM_LIT, ME_LIT)
+#define SPR_ROW_T0(BM_TAG, TM_LIT, ME_LIT) NULL
+#define SPR_ROW_T1(BM_TAG, TM_LIT, ME_LIT) sprite_row_##BM_TAG##_TM##TM_LIT##_ME##ME_LIT
+
+/* A textured row that does not read what it writes */
+GPU_SPAN_INLINE bool sprite_row(PS_GPU *gpu, const sprite_columns *cols,
+      int32_t x, int32_t y, int32_t w, uint8_t v, uint32_t color,
+      const int MO_LIT, const int TRACK,
+      void (*draw)(PS_GPU*, int32_t, int32_t, int32_t, const uint16_t*, uint32_t))
+{
+   uint16_t tex[SPR_COLUMNS + 8];
+   if (gpu->ov_view && gpu->upscale_factor > 1)
+      return false;
+   while (w > 0)
+   {
+      const int n = w < cols->n ? w : cols->n;
+      sprite_row_read(gpu, cols, v, n, tex, MO_LIT, TRACK);
+      draw(gpu, x, y, n, tex, color);
+      x += n;
+      w -= n;
+   }
+   return true;
+}
+#else
+#define SPR_ROW(T_LIT, BM_TAG, TM_LIT, ME_LIT) NULL
+#define sprite_row(gpu, cols, x, y, w, v, color, MO_LIT, TRACK, draw) false
+#endif
+
 /* TRACK_LIT: drawn by a lane drawing bands, its rows and its texture
  * cache reads stamped (gpu.h, tc_pos) */
-#define DEFINE_DrawSpriteX(SUFFIX, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, FX_LIT, FY_LIT, TRACK_LIT) \
+#define DEFINE_DrawSpriteX(SUFFIX, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, TRACK_LIT) \
 GPU_DRAW_LOCAL void DrawSprite_##SUFFIX(PS_GPU *gpu, int32_t x_arg, int32_t y_arg, int32_t w, int32_t h, \
       uint8_t u_arg, uint8_t v_arg, uint32_t color, uint32_t clut_offset) \
 { \
@@ -298,20 +528,20 @@ GPU_DRAW_LOCAL void DrawSprite_##SUFFIX(PS_GPU *gpu, int32_t x_arg, int32_t y_ar
    int32_t y_bound          = y_arg + h; \
    int32_t  y; \
    /* see SPR_ODD_TEXEL */ \
-   const bool odd = (T_LIT) && !(FX_LIT) && (u_arg & 1); \
+   const bool flip_x = (gpu->SpriteFlip & 0x1000) != 0; \
+   const bool odd = (T_LIT) && !flip_x && (u_arg & 1); \
+   sprite_columns cols; \
    /*printf("[GPU] Sprite: x=%d, y=%d, w=%d, h=%d\n", x_arg, y_arg, w, h);*/ \
    if (T_LIT) \
    { \
       u = u_arg; \
       v = v_arg; \
-      /* if(FlipX || FlipY || (u & 1) || (v & 1) || ((TexMode_TA == 0) && ((u & 3) || (v & 3)))) */ \
-      /*    fprintf(stderr, "Flippy: %d %d 0x%02x 0x%02x\n", FX_LIT, FY_LIT, u, v); */ \
-      if (FX_LIT) \
+      if (flip_x) \
       { \
          u_inc = -1; \
          u |= 1; \
       } \
-      if (FY_LIT) \
+      if (gpu->SpriteFlip & 0x2000) \
          v_inc = -1; \
    } \
    if (x_start < gpu->ClipX0) \
@@ -330,6 +560,9 @@ GPU_DRAW_LOCAL void DrawSprite_##SUFFIX(PS_GPU *gpu, int32_t x_arg, int32_t y_ar
       x_bound = gpu->ClipX1 + 1; \
    if (y_bound > (gpu->ClipY1 + 1)) \
       y_bound = gpu->ClipY1 + 1; \
+   if ((T_LIT) && x_bound > x_start && y_bound > y_start) \
+      sprite_columns_set(gpu, &cols, u, u_inc, odd, x_start - x_arg, \
+            x_bound - x_start, (MO_LIT)); \
    /* HeightMode && !dfe && ((y & 1) == ((DisplayFB_YStart + !field_atvs) & 1)) && !DisplayOff */ \
    /* printf("%d:%d, %d, %d ---- heightmode=%d displayfb_ystart=%d field_atvs=%d displayoff=%d\n", w, h, scanline, dfe, HeightMode, DisplayFB_YStart, field_atvs, DisplayOff); */ \
    for (y = y_start; MDFN_LIKELY(y < y_bound); y++) \
@@ -351,9 +584,9 @@ GPU_DRAW_LOCAL void DrawSprite_##SUFFIX(PS_GPU *gpu, int32_t x_arg, int32_t y_ar
             gpu->DrawTimeAvail -= suck_time; \
          } \
          x = x_start; \
-         /* Native-res flat-fill fast path.  Textured sprites and any \
-          * upscale stay scalar; the run is within [ClipX0,ClipX1] so \
-          * it never crosses the x==1024 VRAM wrap. */ \
+         /* Textured rows, and flat ones at 1x, are drawn eight pixels at \
+          * a time; the run is within [ClipX0,ClipX1] so it never crosses \
+          * the x==1024 VRAM wrap. */ \
          if (!(T_LIT) && gpu->upscale_factor == 1) \
          { \
             int _vn = DrawSpriteFillVec(gpu, x_start, y, x_bound - x_start, \
@@ -368,6 +601,10 @@ GPU_DRAW_LOCAL void DrawSprite_##SUFFIX(PS_GPU *gpu, int32_t x_arg, int32_t y_ar
                   (BM_VAL), (ME_LIT), (TRACK_LIT)); \
             x = x_bound; \
          } \
+         if ((T_LIT) && x < x_bound && sprite_row(gpu, &cols, x, y, \
+                  x_bound - x, v, color, MO_LIT, TRACK_LIT, \
+                  SPR_ROW(T_LIT, BM_TAG, TM_LIT, ME_LIT))) \
+            x = x_bound; \
          for (; MDFN_LIKELY(x < x_bound); x++) \
          { \
             if (T_LIT) \
@@ -398,34 +635,26 @@ GPU_DRAW_LOCAL void DrawSprite_##SUFFIX(PS_GPU *gpu, int32_t x_arg, int32_t y_ar
    } \
 }
 
-/* DRAWSPRITE_T0_BMGROUP and DRAWSPRITE_T1_BMGROUP emit the 10
- * (BlendMode * MaskEval) specs for the given outer parameters,
- * keeping the explicit-instantiation list short.  Together they
- * produce all 250 unique-by-parameter DrawSprite specialisations
- * the dispatch table may reach.  For T0 each of the 4 FX/FY
- * combinations references the same body (FX/FY are only consulted
- * inside `if (T_LIT)` which is dead code), but each named
- * specialisation must exist so the SpriteFlip switch in
- * Command_DrawSprite has a callable target. */
+/* DRAWSPRITE_BMGROUP emits the 10 (blend mode * mask test) routines of a
+ * texturing, modulation and texture depth: 70 in all. */
 
-/* A row of a sprite that starts at an odd texel, through the timing tags:
- * the texels DrawSprite reads, x of them past its first column */
-#define DEFINE_TimingOdd(MO_LIT) \
-static void TimingOdd_TM##MO_LIT(PS_GPU *gpu, uint8_t u, uint8_t v, \
-      int32_t x, int32_t w) \
+/* The lines of a row through the timing tags: what TimingTexel does for
+ * each of its w texels */
+#define DEFINE_TimingColumns(MO_LIT) \
+static void TimingColumns_TM##MO_LIT(PS_GPU *gpu, const sprite_columns *cols, \
+      uint8_t v, int32_t w) \
 { \
-   for (; w > 0; w--, x++, u++) \
+   const uint32_t row = ((v & gpu->SUCV.TWY_AND) + gpu->SUCV.TWY_ADD) << 10; \
+   for (; w > 0; w -= cols->n) \
    { \
-      if (x & 1) \
-         SPR_ODD_READ(gpu, (uint8_t)(u - 1), MO_LIT, \
-               TimingTexel_TM##MO_LIT(gpu, (uint8_t)(u - 1), v)); \
-      else \
-         TimingTexel_TM##MO_LIT(gpu, u, v); \
+      int k; \
+      for (k = 0; k < cols->lines && cols->first[k] < w; k++) \
+         TimingLine_TM##MO_LIT(gpu, row + cols->line[k]); \
    } \
 }
-DEFINE_TimingOdd(0)
-DEFINE_TimingOdd(1)
-DEFINE_TimingOdd(2)
+DEFINE_TimingColumns(0)
+DEFINE_TimingColumns(1)
+DEFINE_TimingColumns(2)
 
 /* What DrawSprite charges DrawTimeAvail, drawing nothing: the same rows,
  * clipping and line skipping, and for a textured sprite the same texels
@@ -444,6 +673,7 @@ static void SpriteTiming(PS_GPU *gpu, int32_t x_arg, int32_t y_arg,
    int32_t y;
    /* see SPR_ODD_TEXEL */
    const bool odd  = mo >= 0 && (u_arg & 1) && !(gpu->SpriteFlip & 0x1000);
+   sprite_columns cols;
 
    if (mo >= 0)
    {
@@ -471,6 +701,9 @@ static void SpriteTiming(PS_GPU *gpu, int32_t x_arg, int32_t y_arg,
       x_bound = gpu->ClipX1 + 1;
    if (y_bound > (gpu->ClipY1 + 1))
       y_bound = gpu->ClipY1 + 1;
+   if (mo >= 0 && x_bound > x_start && y_bound > y_start)
+      sprite_columns_set(gpu, &cols, u, u_inc, odd, x_start - x_arg,
+            x_bound - x_start, mo);
 
    for (y = y_start; y < y_bound; y++)
    {
@@ -483,27 +716,13 @@ static void SpriteTiming(PS_GPU *gpu, int32_t x_arg, int32_t y_arg,
                suck_time += (((x_bound + 1) & ~1) - (x_start & ~1)) >> 1;
             gpu->DrawTimeAvail -= suck_time;
          }
-         if (odd && x_bound > x_start)
+         if (mo >= 0 && x_bound > x_start)
          {
-            const int32_t past = x_start - x_arg, n = x_bound - x_start;
             switch (mo)
             {
-               case 0:  TimingOdd_TM0(gpu, u, v, past, n); break;
-               case 1:  TimingOdd_TM1(gpu, u, v, past, n); break;
-               default: TimingOdd_TM2(gpu, u, v, past, n); break;
-            }
-         }
-         else if (mo >= 0 && x_bound > x_start)
-         {
-            /* u steps by u_inc in the top byte, wrapping as a uint8_t */
-            const uint32_t uf  = (uint32_t)u << 24;
-            const uint32_t vf  = (uint32_t)v << 24;
-            const uint32_t duf = (uint32_t)u_inc << 24;
-            switch (mo)
-            {
-               case 0:  TimingSpan_TM0(gpu, uf, vf, duf, 0, x_bound - x_start); break;
-               case 1:  TimingSpan_TM1(gpu, uf, vf, duf, 0, x_bound - x_start); break;
-               default: TimingSpan_TM2(gpu, uf, vf, duf, 0, x_bound - x_start); break;
+               case 0:  TimingColumns_TM0(gpu, &cols, v, x_bound - x_start); break;
+               case 1:  TimingColumns_TM1(gpu, &cols, v, x_bound - x_start); break;
+               default: TimingColumns_TM2(gpu, &cols, v, x_bound - x_start); break;
             }
          }
       }
@@ -512,59 +731,25 @@ static void SpriteTiming(PS_GPU *gpu, int32_t x_arg, int32_t y_arg,
    }
 }
 
-#define DRAWSPRITE_T0_BMGROUP(FX, FY) \
-   DEFINE_DrawSprite(T0_BMopaque_TM0_MO0_ME0_FX##FX##_FY##FY, 0, -1, BMopaque, 0, 0, 0, FX, FY) \
-   DEFINE_DrawSprite(T0_BMopaque_TM0_MO0_ME1_FX##FX##_FY##FY, 0, -1, BMopaque, 0, 0, 1, FX, FY) \
-   DEFINE_DrawSprite(T0_BMavg_TM0_MO0_ME0_FX##FX##_FY##FY,    0,  0, BMavg,    0, 0, 0, FX, FY) \
-   DEFINE_DrawSprite(T0_BMavg_TM0_MO0_ME1_FX##FX##_FY##FY,    0,  0, BMavg,    0, 0, 1, FX, FY) \
-   DEFINE_DrawSprite(T0_BMadd_TM0_MO0_ME0_FX##FX##_FY##FY,    0,  1, BMadd,    0, 0, 0, FX, FY) \
-   DEFINE_DrawSprite(T0_BMadd_TM0_MO0_ME1_FX##FX##_FY##FY,    0,  1, BMadd,    0, 0, 1, FX, FY) \
-   DEFINE_DrawSprite(T0_BMsub_TM0_MO0_ME0_FX##FX##_FY##FY,    0,  2, BMsub,    0, 0, 0, FX, FY) \
-   DEFINE_DrawSprite(T0_BMsub_TM0_MO0_ME1_FX##FX##_FY##FY,    0,  2, BMsub,    0, 0, 1, FX, FY) \
-   DEFINE_DrawSprite(T0_BMaddq_TM0_MO0_ME0_FX##FX##_FY##FY,   0,  3, BMaddq,   0, 0, 0, FX, FY) \
-   DEFINE_DrawSprite(T0_BMaddq_TM0_MO0_ME1_FX##FX##_FY##FY,   0,  3, BMaddq,   0, 0, 1, FX, FY)
+#define DRAWSPRITE_BMGROUP(TX, TM, MO) \
+   DEFINE_DrawSprite(T##TX##_BMopaque_TM##TM##_MO##MO##_ME0, TX, -1, BMopaque, TM, MO, 0) \
+   DEFINE_DrawSprite(T##TX##_BMopaque_TM##TM##_MO##MO##_ME1, TX, -1, BMopaque, TM, MO, 1) \
+   DEFINE_DrawSprite(T##TX##_BMavg_TM##TM##_MO##MO##_ME0, TX,  0, BMavg, TM, MO, 0) \
+   DEFINE_DrawSprite(T##TX##_BMavg_TM##TM##_MO##MO##_ME1, TX,  0, BMavg, TM, MO, 1) \
+   DEFINE_DrawSprite(T##TX##_BMadd_TM##TM##_MO##MO##_ME0, TX,  1, BMadd, TM, MO, 0) \
+   DEFINE_DrawSprite(T##TX##_BMadd_TM##TM##_MO##MO##_ME1, TX,  1, BMadd, TM, MO, 1) \
+   DEFINE_DrawSprite(T##TX##_BMsub_TM##TM##_MO##MO##_ME0, TX,  2, BMsub, TM, MO, 0) \
+   DEFINE_DrawSprite(T##TX##_BMsub_TM##TM##_MO##MO##_ME1, TX,  2, BMsub, TM, MO, 1) \
+   DEFINE_DrawSprite(T##TX##_BMaddq_TM##TM##_MO##MO##_ME0, TX,  3, BMaddq, TM, MO, 0) \
+   DEFINE_DrawSprite(T##TX##_BMaddq_TM##TM##_MO##MO##_ME1, TX,  3, BMaddq, TM, MO, 1)
 
-#define DRAWSPRITE_T1_BMGROUP(TM, MO, FX, FY) \
-   DEFINE_DrawSprite(T1_BMopaque_TM##TM##_MO##MO##_ME0_FX##FX##_FY##FY, 1, -1, BMopaque, TM, MO, 0, FX, FY) \
-   DEFINE_DrawSprite(T1_BMopaque_TM##TM##_MO##MO##_ME1_FX##FX##_FY##FY, 1, -1, BMopaque, TM, MO, 1, FX, FY) \
-   DEFINE_DrawSprite(T1_BMavg_TM##TM##_MO##MO##_ME0_FX##FX##_FY##FY,    1,  0, BMavg,    TM, MO, 0, FX, FY) \
-   DEFINE_DrawSprite(T1_BMavg_TM##TM##_MO##MO##_ME1_FX##FX##_FY##FY,    1,  0, BMavg,    TM, MO, 1, FX, FY) \
-   DEFINE_DrawSprite(T1_BMadd_TM##TM##_MO##MO##_ME0_FX##FX##_FY##FY,    1,  1, BMadd,    TM, MO, 0, FX, FY) \
-   DEFINE_DrawSprite(T1_BMadd_TM##TM##_MO##MO##_ME1_FX##FX##_FY##FY,    1,  1, BMadd,    TM, MO, 1, FX, FY) \
-   DEFINE_DrawSprite(T1_BMsub_TM##TM##_MO##MO##_ME0_FX##FX##_FY##FY,    1,  2, BMsub,    TM, MO, 0, FX, FY) \
-   DEFINE_DrawSprite(T1_BMsub_TM##TM##_MO##MO##_ME1_FX##FX##_FY##FY,    1,  2, BMsub,    TM, MO, 1, FX, FY) \
-   DEFINE_DrawSprite(T1_BMaddq_TM##TM##_MO##MO##_ME0_FX##FX##_FY##FY,   1,  3, BMaddq,   TM, MO, 0, FX, FY) \
-   DEFINE_DrawSprite(T1_BMaddq_TM##TM##_MO##MO##_ME1_FX##FX##_FY##FY,   1,  3, BMaddq,   TM, MO, 1, FX, FY)
-
-GPU_DRAW_SLICE_1(DRAWSPRITE_T0_BMGROUP(0, 0))
-GPU_DRAW_SLICE_1(DRAWSPRITE_T0_BMGROUP(0, 1))
-GPU_DRAW_SLICE_1(DRAWSPRITE_T0_BMGROUP(1, 0))
-GPU_DRAW_SLICE_1(DRAWSPRITE_T0_BMGROUP(1, 1))
-
-GPU_DRAW_SLICE_1(DRAWSPRITE_T1_BMGROUP(0, 0, 0, 0))
-GPU_DRAW_SLICE_1(DRAWSPRITE_T1_BMGROUP(0, 0, 0, 1))
-GPU_DRAW_SLICE_1(DRAWSPRITE_T1_BMGROUP(0, 0, 1, 0))
-GPU_DRAW_SLICE_1(DRAWSPRITE_T1_BMGROUP(0, 0, 1, 1))
-GPU_DRAW_SLICE_1(DRAWSPRITE_T1_BMGROUP(0, 1, 0, 0))
-GPU_DRAW_SLICE_1(DRAWSPRITE_T1_BMGROUP(0, 1, 0, 1))
-GPU_DRAW_SLICE_1(DRAWSPRITE_T1_BMGROUP(0, 1, 1, 0))
-GPU_DRAW_SLICE_1(DRAWSPRITE_T1_BMGROUP(0, 1, 1, 1))
-GPU_DRAW_SLICE_1(DRAWSPRITE_T1_BMGROUP(0, 2, 0, 0))
-GPU_DRAW_SLICE_1(DRAWSPRITE_T1_BMGROUP(0, 2, 0, 1))
-GPU_DRAW_SLICE_1(DRAWSPRITE_T1_BMGROUP(0, 2, 1, 0))
-GPU_DRAW_SLICE_1(DRAWSPRITE_T1_BMGROUP(0, 2, 1, 1))
-GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 0, 0, 0))
-GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 0, 0, 1))
-GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 0, 1, 0))
-GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 0, 1, 1))
-GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 1, 0, 0))
-GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 1, 0, 1))
-GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 1, 1, 0))
-GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 1, 1, 1))
-GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 2, 0, 0))
-GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 2, 0, 1))
-GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 2, 1, 0))
-GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 2, 1, 1))
+GPU_DRAW_SLICE_1(DRAWSPRITE_BMGROUP(0, 0, 0))
+GPU_DRAW_SLICE_1(DRAWSPRITE_BMGROUP(1, 0, 0))
+GPU_DRAW_SLICE_1(DRAWSPRITE_BMGROUP(1, 0, 1))
+GPU_DRAW_SLICE_1(DRAWSPRITE_BMGROUP(1, 0, 2))
+GPU_DRAW_SLICE_3(DRAWSPRITE_BMGROUP(1, 1, 0))
+GPU_DRAW_SLICE_3(DRAWSPRITE_BMGROUP(1, 1, 1))
+GPU_DRAW_SLICE_3(DRAWSPRITE_BMGROUP(1, 1, 2))
 
 /* The commands are gpu.c's */
 #ifndef GPU_DRAW_PART
@@ -574,8 +759,7 @@ GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 2, 1, 1))
  *
  * Parses the GP0 command buffer for position, dimensions, colour,
  * and texture coords, then dispatches to the appropriate DrawSprite
- * specialisation based on the runtime SpriteFlip register
- * (GP0(0xE1) bits 12-13).
+ * specialisation.
  *
  * Macro parameters:
  *   SUFFIX        - mangled-name suffix (see naming scheme below)
@@ -593,14 +777,9 @@ GPU_DRAW_SLICE_3(DRAWSPRITE_T1_BMGROUP(1, 2, 1, 1))
  *   MO_LIT        - 4 / 8 / 15bpp texture format (0 / 1 / 2)
  *   ME_LIT        - mask-bit gate
  *
- * The runtime switch on `gpu->SpriteFlip & 0x3000` selects one
- * of four DrawSprite specialisations (FlipX x FlipY). The
- * surrounding `if (!TM_LIT || color == 0x808080)` handles the
- * "neutral colour" optimisation: when the requested vertex
- * colour is exactly mid-grey, the texel-colour modulation
- * collapses to identity, so we route to the cheaper
- * TexMult=0 specialisation. Compiles to a single arm when
- * TM_LIT is 0 (always picks TM=0 path).
+ * When the requested vertex colour is exactly mid-grey, the
+ * texel-colour modulation collapses to identity and the cheaper
+ * routine without it is taken.
  *
  * Reached from the GP0 dispatch via Commands[0x60..0x7F].
  */
@@ -755,33 +934,27 @@ typedef void (*gpu_draw_sprite_fn)(PS_GPU *gpu, int32_t x, int32_t y,
 #define SPR_FN(TK, n)  SPR_FN_##TK(n)
 #define SPR_FN_0(n)    n
 #define SPR_FN_1(n)    n##_tk
-/* The sprite routines of a drawing mode by flip, then raw or modulated:
+/* The sprite routines of a drawing mode, raw or modulated:
  * a mode without modulation has its raw routine in both places */
-#define SPR_PAIR_TM0(TK, T_LIT, BM_TAG, MO_LIT, ME_LIT, F) \
-   SPR_FN(TK, DrawSprite_T##T_LIT##_##BM_TAG##_TM0_MO##MO_LIT##_ME##ME_LIT##_##F), \
-   SPR_FN(TK, DrawSprite_T##T_LIT##_##BM_TAG##_TM0_MO##MO_LIT##_ME##ME_LIT##_##F)
-#define SPR_PAIR_TM1(TK, T_LIT, BM_TAG, MO_LIT, ME_LIT, F) \
-   SPR_FN(TK, DrawSprite_T##T_LIT##_##BM_TAG##_TM0_MO##MO_LIT##_ME##ME_LIT##_##F), \
-   SPR_FN(TK, DrawSprite_T##T_LIT##_##BM_TAG##_TM1_MO##MO_LIT##_ME##ME_LIT##_##F)
-#define SPR_TABLE_(TK, T_LIT, BM_TAG, TM_LIT, MO_LIT, ME_LIT) \
-   SPR_PAIR_TM##TM_LIT(TK, T_LIT, BM_TAG, MO_LIT, ME_LIT, FX0_FY0), \
-   SPR_PAIR_TM##TM_LIT(TK, T_LIT, BM_TAG, MO_LIT, ME_LIT, FX1_FY0), \
-   SPR_PAIR_TM##TM_LIT(TK, T_LIT, BM_TAG, MO_LIT, ME_LIT, FX0_FY1), \
-   SPR_PAIR_TM##TM_LIT(TK, T_LIT, BM_TAG, MO_LIT, ME_LIT, FX1_FY1)
+#define SPR_PAIR_TM0(TK, T_LIT, BM_TAG, MO_LIT, ME_LIT) \
+   SPR_FN(TK, DrawSprite_T##T_LIT##_##BM_TAG##_TM0_MO##MO_LIT##_ME##ME_LIT), \
+   SPR_FN(TK, DrawSprite_T##T_LIT##_##BM_TAG##_TM0_MO##MO_LIT##_ME##ME_LIT)
+#define SPR_PAIR_TM1(TK, T_LIT, BM_TAG, MO_LIT, ME_LIT) \
+   SPR_FN(TK, DrawSprite_T##T_LIT##_##BM_TAG##_TM0_MO##MO_LIT##_ME##ME_LIT), \
+   SPR_FN(TK, DrawSprite_T##T_LIT##_##BM_TAG##_TM1_MO##MO_LIT##_ME##ME_LIT)
 #ifdef GPU_HAVE_THREAD
 #define SPR_TABLE(T_LIT, BM_TAG, TM_LIT, MO_LIT, ME_LIT) \
-   { SPR_TABLE_(0, T_LIT, BM_TAG, TM_LIT, MO_LIT, ME_LIT), \
-     SPR_TABLE_(1, T_LIT, BM_TAG, TM_LIT, MO_LIT, ME_LIT) }
+   { SPR_PAIR_TM##TM_LIT(0, T_LIT, BM_TAG, MO_LIT, ME_LIT), \
+     SPR_PAIR_TM##TM_LIT(1, T_LIT, BM_TAG, MO_LIT, ME_LIT) }
 #else
 #define SPR_TABLE(T_LIT, BM_TAG, TM_LIT, MO_LIT, ME_LIT) \
-   { SPR_TABLE_(0, T_LIT, BM_TAG, TM_LIT, MO_LIT, ME_LIT), \
-     NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL }
+   { SPR_PAIR_TM##TM_LIT(0, T_LIT, BM_TAG, MO_LIT, ME_LIT), NULL, NULL }
 #endif
 
 /* The handler's body, once per size and texturing: the blend mode,
  * texture modulation, texture depth and mask test only pick the sprite
  * routine and are passed on, so they are arguments, with the mode's
- * routines (SPR_TABLE: 8 by flip and modulation, then their tracked
+ * routines (SPR_TABLE: without and with modulation, then their tracked
  * variants). */
 #define DEFINE_Command_DrawSprite_body(S_LIT, T_LIT) \
 static NO_INLINE void Command_DrawSprite_S##S_LIT##_T##T_LIT(PS_GPU *gpu, \
@@ -840,27 +1013,26 @@ static NO_INLINE void Command_DrawSprite_S##S_LIT##_T##T_LIT(PS_GPU *gpu, \
    } \
    if ((T_LIT) && GPU_RASTER_WALKS(gpu)) \
       SpriteTiming(gpu, x, y, w, h, u, v, (spr_mo), false, false); \
-   /* flipped in x and y, the modulated texture's mid-grey shortcut, and \
+   /* the modulated texture's mid-grey shortcut, and \
     * for a lane drawing bands the variant that stamps its rows and \
     * texture cache reads */ \
    { \
-      const unsigned flip = (gpu->SpriteFlip >> 12) & 3; \
       const unsigned mod  = (spr_tm && color != 0x808080) ? 1 : 0; \
-      if (gpu->tc_track && spr_draw[8]) \
+      if (gpu->tc_track && spr_draw[2]) \
       { \
          gpu->tc_draw += 0x10000; \
          gpu->tc_row   = 0; \
-         spr_draw[8 + flip * 2 + mod](gpu, x, y, w, h, u, v, color, clut); \
+         spr_draw[2 + mod](gpu, x, y, w, h, u, v, color, clut); \
       } \
       else \
-         spr_draw[flip * 2 + mod](gpu, x, y, w, h, u, v, color, clut); \
+         spr_draw[mod](gpu, x, y, w, h, u, v, color, clut); \
    } \
 }
 
 #define DEFINE_Command_DrawSprite(SUFFIX, S_LIT, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT) \
 static void Command_DrawSprite_##SUFFIX(PS_GPU *gpu, const uint32_t *cb) \
 { \
-   static const gpu_draw_sprite_fn spr_draw[16] = \
+   static const gpu_draw_sprite_fn spr_draw[4] = \
       SPR_TABLE(T_LIT, BM_TAG, TM_LIT, MO_LIT, ME_LIT); \
    Command_DrawSprite_S##S_LIT##_T##T_LIT(gpu, cb, BM_VAL, TM_LIT, MO_LIT, \
          ME_LIT, spr_draw); \

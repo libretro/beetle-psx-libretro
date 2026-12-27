@@ -799,6 +799,8 @@ static INLINE bool gpu_rects_meet(uint32_t a0, uint32_t a1,
  *    longer matches: the lanes merge their caches into the one drawing in
  *    order would hold, and lane 0 draws alone until the cache is next
  *    invalidated;
+ *  - so does a draw over its own CLUT, which every lane loads, and a lane
+ *    that is ahead may draw over before the last has;
  *  - a copy reads anywhere, and runs alone.
  * Rectangles are worked at the granularity of tiles, which only ever
  * makes a boundary more likely. */
@@ -814,8 +816,12 @@ static uint32_t gpu_lanes_flags(uint32_t cc, bool cont)
    const uint32_t read1    = (64u << (GPU.TexMode ? (GPU.TexMode > 1 ? 2 : 1)
             : 0)) | (256u << 16);
    const bool     nonempty = (!inval && gpu_f_nonempty) || GPU.fp_textured;
-   const bool     dirty    = write && nonempty
-      && gpu_rects_meet(GPU.fp_write[0], GPU.fp_write[1], page0, page1);
+   const bool     dirty    = write
+      && ((nonempty
+               && gpu_rects_meet(GPU.fp_write[0], GPU.fp_write[1], page0, page1))
+            || (GPU.fp_clut[1]
+               && gpu_rects_meet(GPU.fp_write[0], GPU.fp_write[1],
+                  GPU.fp_clut[0], GPU.fp_clut[1])));
    uint32_t       f        = 0;
 
    if (!cont && cc >= 0x80 && cc <= 0x9F)

@@ -25,6 +25,7 @@
  *     goes to its address in RAM before the first frame, for a BIOS that
  *     jumps there (gen_patch_disc.py makes both).
  *   LRHOST_SYS: the system directory.
+ *   LRHOST_PICTURE: the last picture's hash, in hex, which it must have.
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -82,6 +83,8 @@ static void log_cb(enum retro_log_level level, const char *fmt, ...)
    va_start(ap, fmt); vfprintf(stderr, fmt, ap); va_end(ap);
 }
 
+static int pixels_32;
+
 static bool env_cb(unsigned cmd, void *data)
 {
    switch (cmd)
@@ -93,6 +96,8 @@ static bool env_cb(unsigned cmd, void *data)
       case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
          *(const char **)data = savedir; return true;
       case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
+         pixels_32 = *(const enum retro_pixel_format *)data
+            == RETRO_PIXEL_FORMAT_XRGB8888;
          return true;
       case RETRO_ENVIRONMENT_GET_CAN_DUPE:
          *(bool *)data = true; return true;
@@ -167,8 +172,28 @@ static int put_exe(const char *path, uint8_t *ram)
 
 /* Every picture has a size a console's can have */
 static unsigned bad_frames;
+/* The last one is hashed */
+static int      hash_now;
+static uint32_t picture = 2166136261u;
 static void video_cb(const void *data, unsigned w, unsigned h, size_t pitch)
-{ (void)data; (void)pitch; if (!w || !h || w > 16384 || h > 16384) bad_frames++; }
+{
+   unsigned x, y;
+   if (!w || !h || w > 16384 || h > 16384)
+   {
+      bad_frames++;
+      return;
+   }
+   if (!hash_now || !data)
+      return;
+   for (y = 0; y < h; y++)
+   {
+      const uint8_t *row = (const uint8_t *)data + y * pitch;
+      for (x = 0; x < w; x++)
+         picture = (picture ^ (pixels_32
+                  ? ((const uint32_t *)row)[x] & 0xFFFFFFu
+                  : ((const uint16_t *)row)[x])) * 16777619u;
+   }
+}
 static void input_poll_cb(void) {}
 static int16_t input_state_cb(unsigned p, unsigned d, unsigned i, unsigned id)
 { (void)p; (void)d; (void)i; (void)id; return 0; }
@@ -286,6 +311,7 @@ int main(int argc, char **argv)
       for (i = 0; i < frames; i++)
       {
          apply_sets(i);
+         hash_now = i + 1 == frames;
          retro_run_fn();
       }
 
@@ -298,8 +324,8 @@ int main(int argc, char **argv)
       memcpy(&detail, ram + RESULT_OFFSET + 12, 8);
       want = exact_sum ? (uint32_t)exact_sum_value : expected_sum(count);
 
-      fprintf(stderr, "[lrhost] mode=%s frames=%u iterations=%u sum=%u expected=%u\n",
-              mode, frames, count, sum, want);
+      fprintf(stderr, "[lrhost] mode=%s frames=%u iterations=%u sum=%u expected=%u picture=%08x\n",
+              mode, frames, count, sum, want, picture);
    }
 
    { void (*f)(void) = dlsym(core, "retro_unload_game"); if (f) f(); }
@@ -314,6 +340,9 @@ int main(int argc, char **argv)
    }
    if (bad_frames)
    { fprintf(stderr, "[lrhost] FAIL: %u frames without a picture's size\n", bad_frames); return 1; }
+   if (getenv("LRHOST_PICTURE")
+         && picture != (uint32_t)strtoul(getenv("LRHOST_PICTURE"), NULL, 16))
+   { fprintf(stderr, "[lrhost] FAIL: expected picture %s\n", getenv("LRHOST_PICTURE")); return 1; }
    if (count < 10)
    { fprintf(stderr, "[lrhost] FAIL: program barely ran (%u iterations)\n", count); return 1; }
    if (check_sum && sum != want)

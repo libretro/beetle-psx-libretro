@@ -49,6 +49,7 @@ SPAN_HOST="$WORK/lightrec_host"
 $CC -O1 -Ilibretro-common/include -o "$SPAN_HOST" \
    tools/lightrec/lightrec_host.c $LIBS
 python3 tools/gpu_span/gen_pgxp_exe.py "$WORK/pgxp.exe"
+python3 tools/gpu_span/gen_pgxp_exe.py "$WORK/sprites.exe" sprites
 mkdir -p /tmp/lrhost_sys
 [ -f /tmp/lrhost_sys/scph5501.bin ] \
    || head -c 524288 /dev/zero > /tmp/lrhost_sys/scph5501.bin
@@ -61,12 +62,13 @@ pgxp()
       vars="$vars${p}pgxp_mode=$2;${p}pgxp_texture=$3;"
       vars="$vars${p}gpu_thread=$4;"
    done
-   if LRHOST_VARS="$vars" ${RUN:-} "$SPAN_HOST" "$CORE" "$WORK/pgxp.exe" \
+   exe="${6:-pgxp}"
+   if LRHOST_VARS="$vars" ${RUN:-} "$SPAN_HOST" "$CORE" "$WORK/$exe.exe" \
       700 disabled "" "sum=$5" > "$WORK/log" 2>&1; then
-      echo "[gpu_span] $1, PGXP $2, GPU thread $4: OK"
+      echo "[gpu_span] $exe $1, PGXP $2, GPU thread $4: OK"
    else
       grep "FAIL" "$WORK/log" || tail -3 "$WORK/log"
-      echo "[gpu_span] $1, PGXP $2, GPU thread $4: FAIL"
+      echo "[gpu_span] $exe $1, PGXP $2, GPU thread $4: FAIL"
       fail=1
    fi
 }
@@ -76,13 +78,29 @@ case "$($CC -dumpmachine)" in
    aarch64*|arm64*) p1=1765113834 p2=517718065  p4=2084604746 ;;
    *)               p1=3049521767 p2=1038399420 p4=1950034634 ;;
 esac
-for thread in disabled enabled; do
+for thread in disabled enabled 4; do
+   LRHOST_PICTURE=67ce3d15
+   export LRHOST_PICTURE
    pgxp "1x(native)" disabled disabled $thread 2482941099
+   unset LRHOST_PICTURE
+   LRHOST_PICTURE=8403177d
+   export LRHOST_PICTURE
    pgxp 2x disabled disabled $thread 2620124121
+   unset LRHOST_PICTURE
+   LRHOST_PICTURE=941e12b5
+   export LRHOST_PICTURE
    pgxp 4x disabled disabled $thread 2558366681
+   unset LRHOST_PICTURE
    pgxp "1x(native)" "memory only" enabled $thread $p1
    pgxp 2x "memory only" enabled $thread $p2
    pgxp 4x "memory only" enabled $thread $p4
+   # sprites: the same picture and the same time at every setting
+   # (the hash is of the picture shown, with what an upscale adds)
+   for p in "1x(native) 1f75ffb5" "2x 0037f445" "4x 903df1c5" "8x 694c05c5"; do
+      export LRHOST_PICTURE="${p##* }"
+      pgxp "${p%% *}" disabled disabled $thread 1317746986 sprites
+      unset LRHOST_PICTURE
+   done
 done
 rm -f "$HOST"
 exit $fail
