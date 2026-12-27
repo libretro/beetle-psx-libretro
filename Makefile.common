@@ -189,6 +189,7 @@ endif
                   $(CDROM_DIR)/audioreader.c \
                   $(CDROM_DIR)/cdromif.c \
                   $(CDROM_DIR)/cdaccess_track.c \
+                  $(CDROM_DIR)/libcrypt.c \
                   $(CDROM_DIR)/CDUtility.c \
                   $(CDROM_DIR)/galois.c \
                   $(CDROM_DIR)/l-ec.c \

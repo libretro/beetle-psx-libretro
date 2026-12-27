@@ -107,6 +107,7 @@
 #include "CDUtility.h"
 #include "CDAccess.h"
 #include "cdromif.h"
+#include "libcrypt.h"
 
 extern retro_log_printf_t log_cb;
 
@@ -229,6 +230,9 @@ struct CDIF
    bool       IsPhysical;
    TOC        disc_toc;
    CDAccess  *disc_cdaccess;
+   /* The sectors whose Q has a wrong CRC, in ascending order. Set, like the TOC, when a disc goes in. */
+   uint32_t   LibCryptSectors[LIBCRYPT_MAX_SECTORS];
+   unsigned   LibCryptCount;
 
 #if HAVE_THREADS
    /* MT-only */
@@ -246,6 +250,129 @@ struct CDIF
    uint32_t   last_read_lba;              /* read-thread private */
 #endif
 };
+
+/* ------------------------------------------------------------------
+ * LibCrypt - see libcrypt.h.
+ * ------------------------------------------------------------------ */
+
+typedef struct CDIF_LibCryptReader
+{
+   CDIF    *cdif;
+   uint8_t *raw;     /* SECTOR_RAW_BYTES, off the read thread's stack */
+} CDIF_LibCryptReader;
+
+static bool CDIF_LibCryptRead(void *userdata, uint32_t sector, uint8_t *data)
+{
+   const CDIF_LibCryptReader *reader = (const CDIF_LibCryptReader *)userdata;
+   CDAccess                  *cda    = reader->cdif->disc_cdaccess;
+   const TOC                 *toc    = &reader->cdif->disc_toc;
+   uint8_t                   *raw    = reader->raw;
+
+   sector += toc->tracks[toc->first_track].lba;
+   if (sector >= toc->tracks[100].lba)
+      return false;
+   if (!cda->Read_Raw_Sector(cda, raw, (int32_t)sector)
+         || raw[12 + 3] != 2)
+      return false;
+   memcpy(data, raw + 12 + 4 + 8, 2048);
+   return true;
+}
+
+/* Whether the CRC of the Q in 96 bytes of interleaved subchannel is right. */
+static bool CDIF_QIsGood(const uint8_t *pw)
+{
+   uint8_t  q[12];
+   unsigned i;
+
+   memset(q, 0, sizeof(q));
+   for (i = 0; i < 96; i++)
+      q[i >> 3] |= ((pw[i] >> 6) & 1) << (7 - (i & 7));
+   return subq_check_checksum(q);
+}
+
+/* Finds out which sectors of the disc that went in LibCrypt has marked.
+ * The marks an image has of its own, from its subchannel or an SBI file,
+ * go before those of the key that is known for the disc. Runs where the
+ * image is read, with nobody else reading it. */
+static void CDIF_FindLibCrypt(CDIF *cdif)
+{
+   CDIF_LibCryptReader reader;
+   libcrypt_disc_t     disc, any;
+   CDAccess           *cda = cdif->disc_cdaccess;
+   const TOC          *toc = &cdif->disc_toc;
+   uint32_t            end;
+   unsigned            count, i;
+
+   cdif->LibCryptCount = 0;
+   if (!(toc->tracks[toc->first_track].control & SUBQ_CTRLF_DATA))
+      return;
+   reader.cdif = cdif;
+   reader.raw  = (uint8_t *)malloc(SECTOR_RAW_BYTES);
+   if (!reader.raw)
+      return;
+   if (!libcrypt_identify(CDIF_LibCryptRead, &reader, &disc))
+      goto done;
+
+   /* the marks are all on the first track; positions count from 00:02:00 */
+   end       = 150 + ((toc->first_track < toc->last_track)
+         ? toc->tracks[toc->first_track + 1].lba : toc->tracks[100].lba);
+   any       = disc;
+   any.key   = 0xFFFF;
+   any.flags = 0;
+   count     = libcrypt_sectors(&any, end, cdif->LibCryptSectors);
+   for (i = 0; i < count; i++)
+   {
+      const uint32_t lba = cdif->LibCryptSectors[i] - 150;
+      uint8_t       *pw  = reader.raw + 2352;
+
+      /* A drive is not made to seek for what it does not give */
+      if (cdif->IsPhysical)
+         cda->Read_Raw_PW(cda, pw, (int32_t)lba);
+      else
+         cda->Read_Raw_Sector(cda, reader.raw, (int32_t)lba);
+      if (!CDIF_QIsGood(pw))
+         cdif->LibCryptSectors[cdif->LibCryptCount++] = lba;
+   }
+
+   if (cdif->LibCryptCount)
+      log_cb(RETRO_LOG_INFO, "[LibCrypt] %s, marked by the image.\n",
+            disc.serial);
+   else if (!disc.key)
+      log_cb(RETRO_LOG_WARN, "[LibCrypt] %s is protected and its key is not"
+            " known, it needs an SBI file.\n", disc.serial);
+   else
+   {
+      count = libcrypt_sectors(&disc, end, cdif->LibCryptSectors);
+      for (i = 0; i < count; i++)
+         cdif->LibCryptSectors[i] -= 150;
+      cdif->LibCryptCount = count;
+      log_cb(RETRO_LOG_INFO, "[LibCrypt] %s, key %04X.\n", disc.serial,
+            disc.key);
+   }
+
+done:
+   free(reader.raw);
+}
+
+/* Turns the CRC of a marked sector's Q wrong where the image has it right:
+ * all of its bits, as the SBI loaders do. */
+static void CDIF_MarkLibCrypt(const CDIF *cdif, uint8_t *pw, uint32_t lba)
+{
+   unsigned i;
+
+   if (!cdif->LibCryptCount || lba < cdif->LibCryptSectors[0]
+         || lba > cdif->LibCryptSectors[cdif->LibCryptCount - 1])
+      return;
+   for (i = 0; i < cdif->LibCryptCount; i++)
+   {
+      if (cdif->LibCryptSectors[i] != lba)
+         continue;
+      if (CDIF_QIsGood(pw))
+         for (i = 80; i < 96; i++)
+            pw[i] ^= 0x40;
+      return;
+   }
+}
 
 #if HAVE_THREADS
 
@@ -280,6 +407,7 @@ static bool CDIF_RT_EjectDisc(CDIF *cdif, bool eject_status,
                   cdif->disc_toc.first_track, cdif->disc_toc.last_track);
             return false;
          }
+         CDIF_FindLibCrypt(cdif);
       }
 
       cdif->SBWritePos    = 0;
@@ -389,6 +517,7 @@ static int CDIF_ReadThread(void *v_arg)
          /* Read directly into the slot - saves a 2448-byte memcpy. */
          cdif->disc_cdaccess->Read_Raw_Sector(cdif->disc_cdaccess, slot->data,
                cdif->ra_lba);
+         CDIF_MarkLibCrypt(cdif, slot->data + 2352, cdif->ra_lba);
          slot->error = false;
 
          /* Publish: the release orders the data before the tag. */
@@ -545,6 +674,7 @@ bool CDIF_ReadRawSector(CDIF *cdif, uint8_t *buf, uint32_t lba,
 #endif
    (void)timeout_us;
    cdif->disc_cdaccess->Read_Raw_Sector(cdif->disc_cdaccess, buf, lba);
+   CDIF_MarkLibCrypt(cdif, buf + 2352, lba);
    return true;
 }
 
@@ -566,7 +696,10 @@ bool CDIF_ReadRawSectorPWOnly(CDIF *cdif, uint8_t *buf, uint32_t lba,
    if (hint_fullread)
       CDIF_HintReadSector(cdif, lba); /* no-op on the ST path */
 
-   return cdif->disc_cdaccess->Read_Raw_PW(cdif->disc_cdaccess, buf, lba);
+   if (!cdif->disc_cdaccess->Read_Raw_PW(cdif->disc_cdaccess, buf, lba))
+      return false;
+   CDIF_MarkLibCrypt(cdif, buf, lba);
+   return true;
 }
 
 bool CDIF_Eject(CDIF *cdif, bool eject_status)
@@ -610,6 +743,7 @@ bool CDIF_Eject(CDIF *cdif, bool eject_status)
                      cdif->disc_toc.last_track);
                return false;
             }
+            CDIF_FindLibCrypt(cdif);
          }
       }
 
@@ -714,7 +848,7 @@ void CDIF_Close(CDIF *cdif)
  * ------------------------------------------------------------------ */
 
 #if HAVE_THREADS
-static CDIF *CDIF_Open_MT(CDAccess *cda)
+static CDIF *CDIF_Open_MT(CDAccess *cda, bool physical)
 {
    CDIF        *cdif;
    CDIF_Message ack;
@@ -727,6 +861,7 @@ static CDIF *CDIF_Open_MT(CDAccess *cda)
    cdif->is_mt              = true;
    cdif->UnrecoverableError = false;
    cdif->DiscEjected        = false;
+   cdif->IsPhysical         = physical;
    cdif->disc_cdaccess      = cda;
    TOC_Clear(&cdif->disc_toc);
 
@@ -756,7 +891,7 @@ static CDIF *CDIF_Open_MT(CDAccess *cda)
 }
 #endif
 
-static CDIF *CDIF_Open_ST(CDAccess *cda)
+static CDIF *CDIF_Open_ST(CDAccess *cda, bool physical)
 {
    CDIF *cdif = (CDIF *)calloc(1, sizeof(*cdif));
 
@@ -766,6 +901,7 @@ static CDIF *CDIF_Open_ST(CDAccess *cda)
    cdif->is_mt              = false;
    cdif->UnrecoverableError = false;
    cdif->DiscEjected        = false;
+   cdif->IsPhysical         = physical;
    cdif->disc_cdaccess      = cda;
    TOC_Clear(&cdif->disc_toc);
 
@@ -785,8 +921,10 @@ static CDIF *CDIF_Open_ST(CDAccess *cda)
             "TOC first(%d)/last(%d) track numbers bad.\n",
             cdif->disc_toc.first_track, cdif->disc_toc.last_track);
       cdif->UnrecoverableError = true;
+      return cdif;
    }
 
+   CDIF_FindLibCrypt(cdif);
    return cdif;
 }
 
@@ -831,26 +969,24 @@ CDIF *CDIF_Open(bool *success, const char *path,
 #if HAVE_THREADS
    if (!image_memcache)
    {
-      cdif = CDIF_Open_MT(cda);
+      cdif = CDIF_Open_MT(cda, physical);
       if (!cdif || cdif->UnrecoverableError)
       {
          *success = false;
          CDIF_Close(cdif);
          return NULL;
       }
-      cdif->IsPhysical = physical;
       return cdif;
    }
 #endif
 
-   cdif = CDIF_Open_ST(cda);
+   cdif = CDIF_Open_ST(cda, physical);
    if (!cdif || cdif->UnrecoverableError)
    {
       *success = false;
       CDIF_Close(cdif);
       return NULL;
    }
-   cdif->IsPhysical = physical;
    return cdif;
 }
 

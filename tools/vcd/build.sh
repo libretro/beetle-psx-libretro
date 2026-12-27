@@ -64,7 +64,7 @@ vcd_disc)
         mednafen/general.c mednafen/error.c
         $CD/CDAccess.c $CD/CDAccess_CCD.c $CD/CDAccess_Image.c
         $CD/CDAccess_PBP.c $CD/CDAccess_CHD.c $CD/audioreader.c
-        $CD/cdromif.c $CD/cdaccess_track.c $CD/CDUtility.c $CD/galois.c
+        $CD/cdromif.c $CD/cdaccess_track.c $CD/libcrypt.c $CD/CDUtility.c $CD/galois.c
         $CD/l-ec.c $CD/lec.c $CD/recover-raw.c $CD/edc_crc32.c
         $MPEG $VFS $BASE
         $LC/formats/vorbis/rvorbis.c $LC/formats/flac/rflac.c
