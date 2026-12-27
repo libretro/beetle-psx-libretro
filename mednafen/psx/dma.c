@@ -275,6 +275,13 @@ static void DMA_WakeVirtualGame(void)
    PSX_EventVirtual(PSX_EVENT_DMA, false);
 }
 
+/* The GPU as DMA's last event has it, which has gone by unrun */
+void DMA_IdleUpdatesGPU(void)
+{
+   if(idle_virtual)
+      GPU_UpdatePassive(lastts);
+}
+
 void DMA_WakeIdle(void)
 {
    if(idle_virtual)

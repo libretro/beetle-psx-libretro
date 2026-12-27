@@ -1058,6 +1058,8 @@ static struct
    uint32_t line_y;      /* as DisplayFB_CurLineYReadout */
    int32_t  pend;        /* system clocks its side has not been given */
    int32_t  left;        /* system clocks to its next event */
+   int32_t  end_ts;      /* where the part of its line ends, as of its last
+                          * event: a timestamp */
    int32_t  dma_carry;   /* system clocks the DMA was not given at a run's
                           * end (DMA_UpdateLanes) */
    bool     zero;        /* its scanline 0 has come since its frame's end */
@@ -1220,7 +1222,27 @@ bool GPU_StockFrameEnd;
 
 void GPU_StockEventNow(void)
 {
-   gpu_stock.left = 0;
+   gpu_stock.left   = 0;
+   gpu_stock.end_ts = GPU.lastts;
+}
+
+/* Its event after the last of a row that begins at 'first' and is over
+ * before 'end' */
+static INLINE int32_t gpu_stock_event_after(int32_t first, int32_t end)
+{
+   int32_t ts = first;
+
+   if (end > first)
+      ts += (end - first + EventCycles - 1) / EventCycles * EventCycles;
+   return ts < gpu_stock.end_ts ? ts : gpu_stock.end_ts;
+}
+
+/* While the event is virtual: its next one is after the grid point the
+ * row has come to */
+static INLINE void gpu_stock_sync_left(void)
+{
+   gpu_stock.left = gpu_stock_event_after(GPU.idle_last + EventCycles, 0)
+      - GPU.lastts;
 }
 
 int32_t *GPU_StockDMACarry(void)
@@ -1230,7 +1252,18 @@ int32_t *GPU_StockDMACarry(void)
 
 bool GPU_ScanOnly(const int32_t event_time)
 {
-   return gpu_stock.on && gpu_stock.left - (event_time - GPU.lastts) > 0;
+   if (!gpu_stock.on)
+      return false;
+   /* (the events up to the end of a row have not been run yet) */
+   if (GPU.idle_virtual)
+      return event_time >= GPU.idle_line_end
+         && gpu_stock_event_after(GPU.idle_last, GPU.idle_line_end)
+            > event_time;
+   if (GPU.lazy)
+      return event_time >= GPU.part_end
+         && gpu_stock_event_after(GPU.lastts + gpu_stock.left, GPU.part_end)
+            > event_time;
+   return gpu_stock.left - (event_time - GPU.lastts) > 0;
 }
 
 /* A part of its line ends: as GPU_UpdateInt's */
@@ -1712,6 +1745,7 @@ void GPU_ResetTS(void)
    GPU.idle_line_end -= GPU.lastts;
    GPU.seen_ts -= GPU.lastts;
    GPU.part_end -= GPU.lastts;
+   gpu_stock.end_ts -= GPU.lastts;
    GPU.lastts = 0;
 }
 
@@ -4140,6 +4174,7 @@ enum
 };
 
 static int32_t GPU_UpdateInt(const int32_t sys_timestamp, int mode);
+static int32_t GPU_UpdateIntStock(const int32_t sys_timestamp, int mode);
 
 static int32_t GPU_UpdateGame(const int32_t sys_timestamp)
 {
@@ -4150,7 +4185,13 @@ void GPU_UpdatePassive(const int32_t sys_timestamp)
 {
    /* Another device's update may already have carried the state past
     * this point; the state is exact over any span, so nothing is lost. */
-   if(sys_timestamp > GPU.lastts)
+   if(sys_timestamp < GPU.lastts
+         || (sys_timestamp == GPU.lastts
+            && !(gpu_stock.on && gpu_stock.pend)))
+      return;
+   if(gpu_stock.on)
+      GPU_UpdateIntStock(sys_timestamp, GPU_UPD_PASSIVE);
+   else
       GPU_UpdateInt(sys_timestamp, GPU_UPD_PASSIVE);
 }
 
@@ -4172,7 +4213,13 @@ static INLINE int32_t GPU_NextGridPoint(const int32_t at)
  * have - unless another device's update already carried it past. */
 static INLINE void GPU_CatchUp(void)
 {
-   if(GPU.idle_last > GPU.lastts)
+   if(gpu_stock.on)
+   {
+      gpu_stock_sync_left();
+      if(GPU.idle_last > GPU.lastts)
+         GPU_UpdateIntStock(GPU.idle_last, GPU_UPD_CATCHUP);
+   }
+   else if(GPU.idle_last > GPU.lastts)
       GPU_UpdateInt(GPU.idle_last, GPU_UPD_CATCHUP);
 }
 
@@ -5388,6 +5435,9 @@ bool GPU_DrawOwedAt(const int32_t sys_timestamp)
 static int32_t GPU_UpdateLanes(const int32_t sys_timestamp)
 {
    gpu_lane_set(false);
+   /* (the scan's own line end leaves the console's side where it is) */
+   if (GPU_ScanOnly(sys_timestamp))
+      DMA_IdleUpdatesGPU();
    return GPU_UpdateIntStock(sys_timestamp, GPU_UPD_EVENT);
 }
 

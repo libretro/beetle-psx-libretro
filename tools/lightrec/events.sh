@@ -5,7 +5,8 @@
 # change only with what an instruction or a device costs.
 #
 # Each is run as a console's program and as one of a disc that has patches,
-# where the core has event paths of its own.
+# where the core has event paths of its own, at frame rates of the display's
+# with the console's time kept beside it too.
 #
 # usage: tools/lightrec/events.sh [core]
 set -e
@@ -38,17 +39,18 @@ run() # program cpu check
    fi
 }
 
-run_patched() # program cpu check
+run_patched() # program cpu check rate
 {
    opt="patch_scus94163_opt=enabled"
+   fps="patch_scus94163_fps=$4"
    if LRHOST_DISC="$WORK/patch.cue" LRHOST_SYS="$WORK/sys" \
-      LRHOST_VARS="beetle_psx_hw_cpu_dynarec=$2;beetle_psx_hw_$opt;beetle_psx_$opt" \
+      LRHOST_VARS="beetle_psx_hw_cpu_dynarec=$2;beetle_psx_hw_$opt;beetle_psx_$opt;beetle_psx_hw_$fps;beetle_psx_$fps" \
       timeout 120 "$WORK/host" "$CORE" "$WORK/$1.exe" 300 "$2" "" "$3" \
       > "$WORK/log" 2>&1; then
-      echo "[events] $1 patched, cpu $2: OK"
+      echo "[events] $1 patched, rate $4, cpu $2: OK"
    else
       grep "FAIL" "$WORK/log" >&2 || tail -3 "$WORK/log" >&2
-      echo "[events] $1 patched, cpu $2: FAIL" >&2
+      echo "[events] $1 patched, rate $4, cpu $2: FAIL" >&2
       fail=1
    fi
 }
@@ -57,7 +59,16 @@ fail=0
 run events disabled sum=3293215560
 run events run_interpreter sum=3801159639
 run events execute sum=3801159639
-run_patched events disabled sum=164802289
-run_patched events run_interpreter sum=2467016318
-run_patched events execute sum=2467016318
+for rate in disabled 60; do
+   run_patched events disabled sum=164802289 "$rate"
+   run_patched events run_interpreter sum=2467016318 "$rate"
+   run_patched events execute sum=2467016318 "$rate"
+done
+# (a run of so many frames is a shorter time at these)
+run_patched events disabled sum=2446095325 90
+run_patched events run_interpreter sum=2621200492 90
+run_patched events execute sum=2621200492 90
+run_patched events disabled sum=2241608110 120
+run_patched events run_interpreter sum=4219057157 120
+run_patched events execute sum=4219057157 120
 exit $fail

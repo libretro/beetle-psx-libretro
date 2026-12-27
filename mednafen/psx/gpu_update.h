@@ -7,12 +7,17 @@
 static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
 {
    int32_t next_dt;
+   int32_t part_dt;           /* to the end of the line's part */
+   bool    regular = true;    /* the events are EventCycles apart up to it */
    int32_t gpu_clocks;
    bool    quiet;
    static const uint32_t DotClockRatios[5] = { 10, 8, 5, 4, 7 };
    const uint32_t dmc = (GPU.DisplayMode & 0x40) ? 4 : (GPU.DisplayMode & 0x3);
    const uint32_t dmw = 2800 / DotClockRatios[dmc];   /* Must be <= 768 */
    int32_t sys_clocks = sys_timestamp - GPU.lastts;
+
+   if (GPU_UPDATE_STOCK && gpu_stock.on && GPU.idle_virtual)
+      gpu_stock_sync_left();
 
    /* (nothing to do: but the console's side may be behind the scan's,
     * and something that brings the GPU up to date is asking) */
@@ -698,14 +703,21 @@ TheEnd:
    }
 
    if (next_dt < 1)          next_dt = 1;
+   part_dt = next_dt;
 
    /* the console's own events come at their own times: its lines' ends,
     * and no further from the one before than the console's are */
    if (GPU_UPDATE_STOCK && gpu_stock.on)
    {
-      if (mode == GPU_UPD_EVENT && gpu_stock.left <= 0)
+      const int32_t stock_dt = gpu_stock_next();
+
+      if (part_dt > stock_dt)
+         part_dt = stock_dt;
+      regular = mode == GPU_UPD_EVENT && gpu_stock.left <= 0;
+      if (regular)
       {
-         gpu_stock.left = gpu_stock_next();
+         gpu_stock.end_ts = sys_timestamp + stock_dt;
+         gpu_stock.left   = stock_dt;
          if (gpu_stock.left > EventCycles)
             gpu_stock.left = EventCycles;
       }
@@ -741,10 +753,9 @@ TheEnd:
    quiet = mode == GPU_UPD_EVENT && GPU.idle_streak >= 2
        && GPU_BlitterFIFO.in_count == 0 && GPU.InCmd == INCMD_NONE
        && GPU.DrawTimeAvail >= (2*EventCycles << psx_gpu_overclock_shift)
-       && !TIMER_DotClockActive()
-       && !(GPU_UPDATE_STOCK && gpu_stock.on);
+       && !TIMER_DotClockActive();
 
-   if (quiet && next_dt > EventCycles)
+   if (quiet && regular && part_dt > EventCycles)
    {
       /* The event keeps its regular EventCycles cadence but goes
        * virtual until the end of the line: nothing it would do there
@@ -752,11 +763,11 @@ TheEnd:
       gpu_unlazy_event();
       GPU.idle_virtual  = true;
       GPU.idle_last     = sys_timestamp;
-      GPU.idle_line_end = sys_timestamp + next_dt;
+      GPU.idle_line_end = sys_timestamp + part_dt;
       GPU.part_end      = GPU.idle_line_end;
       /* (the console's time, where it is kept, has lines of its own) */
       GPU.seen_ts       = GPU_UPDATE_STOCK && gpu_stock.on
-         ? GPU.idle_line_end : GPU_NextSeen(sys_timestamp, next_dt);
+         ? GPU.idle_line_end : GPU_NextSeen(sys_timestamp, part_dt);
       PSX_EventVirtual(PSX_EVENT_GPU, true);
       return(sys_timestamp + EventCycles);
    }
@@ -786,11 +797,11 @@ TheEnd:
    if (mode == GPU_UPD_EVENT)
    {
       const int32_t seen = GPU_UPDATE_STOCK && gpu_stock.on
-         ? sys_timestamp + next_dt : GPU_NextSeen(sys_timestamp, next_dt);
+         ? sys_timestamp + part_dt : GPU_NextSeen(sys_timestamp, part_dt);
 
       if (seen > sys_timestamp + EventCycles
             && !TIMER_DotClockActive()
-            && !(GPU_UPDATE_STOCK && gpu_stock.on)
+            && regular
             && !gpu_fifo_irq_word())
       {
          GPU.lazy = true;
@@ -800,7 +811,7 @@ TheEnd:
          gpu_unlazy_event();
    }
 
-   GPU.part_end = sys_timestamp + next_dt;
+   GPU.part_end = sys_timestamp + part_dt;
    if (next_dt > EventCycles) next_dt = EventCycles;
 
    return(sys_timestamp + next_dt);

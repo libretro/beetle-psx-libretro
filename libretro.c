@@ -2049,6 +2049,9 @@ bool MDFN_FASTCALL PSX_EventHandler(const int32_t timestamp)
 {
    struct event_list_entry *e = events[PSX_EVENT__SYNFIRST].next;
 
+   if(timestamp < e->event_time && !stop_moved)
+      return(Running);
+
    events_running++;
 
    while(timestamp >= e->event_time)   // If Running = 0, PSX_EventHandler() may be called even if there isn't an event per-se, so while() instead of do { ... } while
@@ -2136,8 +2139,13 @@ bool PSX_ScanStop(const int32_t timestamp)
 {
    const struct event_list_entry *e = events[PSX_EVENT__SYNFIRST].next;
 
-   return e->which == PSX_EVENT_GPU && timestamp >= e->event_time
-      && timestamp < e->next->event_time && GPU_ScanOnly(timestamp);
+   for(; timestamp >= e->event_time; e = e->next)
+      if(e->which != PSX_EVENT_GPU
+            && !((lazy_events | virtual_events) & (1U << e->which)))
+         return false;
+
+   return events[PSX_EVENT_GPU].event_time <= timestamp
+      && GPU_ScanOnly(timestamp);
 }
 
 /* With the console's time kept its run ends where the console's own

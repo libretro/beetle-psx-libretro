@@ -34,6 +34,7 @@ extern PSX_ENTRY void (*DMA_WakeVirtual)(void);
 
 /* The same if the event idles with the GPU (and does not wait on it). */
 void DMA_WakeIdle(void);
+void DMA_IdleUpdatesGPU(void);
 
 /* A write that gives the DMA controller or the MDEC something to do:
  * resets the idle hysteresis. */
