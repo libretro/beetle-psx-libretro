@@ -5,9 +5,10 @@
  *   mipsel-linux-gnu-objcopy -O binary -j .text t.elf t.bin
  * With no interrupt taken it clears VRAM's first rows, sets a 480i
  * display with drawing in the displayed field's rows off (E1 bit 10
- * clear), and after each vertical blank's interrupt flag draws a white
- * rectangle one pixel wide and two rows high at x = the field's number,
- * y = 0: only the row of the field not shown is drawn. It reads the two
+ * clear), and as many lines after each vertical blank's interrupt flag as
+ * the word at 0x404 says (counted by timer 1) draws a white rectangle one
+ * pixel wide and two rows high at x = the field's number, y = 0: only the
+ * row GPUSTAT bit 31 does not have is drawn. It reads the two
  * pixels back (the upper row in the low half) into the word at
  * 0x500 + 4 * number for the first 64 fields, and counts the fields at
  * 0x400. */
@@ -50,6 +51,14 @@ wait:	lw	$v0, 0x1070($t0)
 	nop
 	addiu	$v0, $zero, -2
 	sw	$v0, 0x1070($t0)
+	ori	$v0, $zero, 0x100
+	sw	$v0, 0x1114($t0)
+	lw	$t1, 0x404($t2)
+lines:	lw	$v0, 0x1110($t0)
+	nop
+	sltu	$v0, $v0, $t1
+	bnez	$v0, lines
+	nop
 	sltiu	$v0, $s4, 64
 	beqz	$v0, count
 	nop

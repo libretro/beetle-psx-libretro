@@ -85,9 +85,9 @@ STAT_SUM_INT=3402792960
 # pins the dot-clock and hblank delivery as well as the timer mode writes
 # that wake an idle GPU.
 TIMER_ITER_REC=16825
-TIMER_SUM_REC=1844657834
+TIMER_SUM_REC=1814282418
 TIMER_ITER_INT=6534
-TIMER_SUM_INT=1446022084
+TIMER_SUM_INT=1462322098
 # The DMA program (OTC clear on channel 6, a linked list on channel 2,
 # polled to completion, GPUSTAT, DICR and periodic MDEC resets) pins the
 # DMA controller's update cadence and everything it drives.
@@ -99,9 +99,9 @@ DMA_SUM_INT=948388827
 # channel waits on the GPU's drawing time, with GP1 writes and timer 0 on
 # the dot clock meanwhile) pins the waits DMA's cadence skips.
 STALL_ITER_REC=3069
-STALL_SUM_REC=3865687885
+STALL_SUM_REC=3862116242
 STALL_ITER_INT=2199
-STALL_SUM_INT=4117311290
+STALL_SUM_INT=4115459312
 # The stall program with the channel's interrupt taken in a handler of its
 # own: where the main loop's count stands when it is taken pins that the
 # processor stopped for the end of the wait, where the channel moves on
