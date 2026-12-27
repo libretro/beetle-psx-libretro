@@ -114,8 +114,7 @@ static void lightrec_default_sb(struct lightrec_state *state, u32 opcode,
 	lightrec_store_watched(state, addr);
 	*(u8 *)host = (u8)data;
 
-	if (!(state->opt_flags & LIGHTREC_OPT_INV_DMA_ONLY) ||
-	    lightrec_store_hits_code(state, addr))
+	if (lightrec_store_hits_code(state, addr))
 		lightrec_invalidate(state, addr, 1);
 }
 
@@ -125,8 +124,7 @@ static void lightrec_default_sh(struct lightrec_state *state, u32 opcode,
 	lightrec_store_watched(state, addr);
 	*(u16 *)host = HTOLE16((u16)data);
 
-	if (!(state->opt_flags & LIGHTREC_OPT_INV_DMA_ONLY) ||
-	    lightrec_store_hits_code(state, addr))
+	if (lightrec_store_hits_code(state, addr))
 		lightrec_invalidate(state, addr, 2);
 }
 
@@ -136,8 +134,7 @@ static void lightrec_default_sw(struct lightrec_state *state, u32 opcode,
 	lightrec_store_watched(state, addr);
 	*(u32 *)host = HTOLE32(data);
 
-	if (!(state->opt_flags & LIGHTREC_OPT_INV_DMA_ONLY) ||
-	    lightrec_store_hits_code(state, addr))
+	if (lightrec_store_hits_code(state, addr))
 		lightrec_invalidate(state, addr, 4);
 }
 
@@ -531,51 +528,6 @@ static void lightrec_rw_cb(struct lightrec_state *state, u32 arg)
 	lightrec_rw_helper(state, (union code) arg, NULL, NULL, 0);
 }
 
-/* Tagged aligned word accesses can resolve the map and perform the access
- * in one callback. Keep the generic path for delayed or exceptional access. */
-static inline void
-lightrec_rw_word_cb(struct lightrec_state *state, u32 arg, bool store)
-{
-	union code op = { .opcode = arg };
-	const struct lightrec_mem_map_ops *ops;
-	const struct lightrec_mem_map *map;
-	void *host;
-	u32 addr, value;
-
-	if (OPT_HANDLE_LOAD_DELAYS && state->load_target != LIGHTREC_LOAD_GPR)
-		goto slow;
-
-	addr = kunseg(state->regs.gpr[op.i.rs] + (s16) op.i.imm);
-	if (unlikely(addr & 3))
-		goto slow;
-	map = lightrec_get_map(state, &host, addr);
-	if (unlikely(!map))
-		goto slow;
-	ops = map->ops ? map->ops : &lightrec_default_ops;
-
-	if (store)
-		ops->sw(state, arg, host, addr, state->regs.gpr[op.i.rt]);
-	else {
-		value = ops->lw(state, arg, host, addr);
-		if (op.i.rt)
-			state->regs.gpr[op.i.rt] = value;
-	}
-	return;
-
-slow:
-	lightrec_rw_cb(state, arg);
-}
-
-static void lightrec_lw_cb(struct lightrec_state *state, u32 arg)
-{
-	lightrec_rw_word_cb(state, arg, false);
-}
-
-static void lightrec_sw_cb(struct lightrec_state *state, u32 arg)
-{
-	lightrec_rw_word_cb(state, arg, true);
-}
-
 /* The callbacks of the hardware registers' map, for an access that has been
  * found to go there before: nothing is looked up. */
 static inline const struct lightrec_mem_map_ops *
@@ -597,15 +549,41 @@ lightrec_hw_ops(struct lightrec_state *state, union code op, u32 *addr,
 	return map->ops;
 }
 
-#define LIGHTREC_HW_LOAD(name, func, cast) \
-static void lightrec_hw_##name##_cb(struct lightrec_state *state, u32 arg) \
+/* The callbacks of the map an access goes to, where RAM has some too (PGXP):
+ * RAM first, then the scratchpad and the hardware registers. */
+static inline const struct lightrec_mem_map_ops *
+lightrec_mem_ops(struct lightrec_state *state, union code op, u32 *addr,
+		 void **host)
+{
+	const struct lightrec_mem_map *map = &state->maps[PSX_MAP_KERNEL_USER_RAM];
+
+	if (OPT_HANDLE_LOAD_DELAYS && state->load_target != LIGHTREC_LOAD_GPR)
+		return NULL;
+
+	*addr = kunseg(state->regs.gpr[op.i.rs] + (s16) op.i.imm);
+	if (unlikely(*addr >= map->length)) {
+		map = &state->maps[PSX_MAP_SCRATCH_PAD];
+		if (*addr - map->pc >= map->length) {
+			map = &state->maps[PSX_MAP_HW_REGISTERS];
+			if (*addr - map->pc >= map->length)
+				return NULL;
+		}
+	}
+
+	*host = map->address + (*addr - map->pc);
+
+	return map->ops;
+}
+
+#define LIGHTREC_LOAD_CB(map, name, func, cast) \
+static void lightrec_##map##_##name##_cb(struct lightrec_state *state, u32 arg) \
 { \
 	union code op = { .opcode = arg }; \
 	const struct lightrec_mem_map_ops *ops; \
 	void *host; \
 	u32 addr, value; \
 \
-	ops = lightrec_hw_ops(state, op, &addr, &host); \
+	ops = lightrec_##map##_ops(state, op, &addr, &host); \
 	if (unlikely(!ops)) { \
 		lightrec_rw_cb(state, arg); \
 		return; \
@@ -616,30 +594,55 @@ static void lightrec_hw_##name##_cb(struct lightrec_state *state, u32 arg) \
 		state->regs.gpr[op.i.rt] = value; \
 }
 
-LIGHTREC_HW_LOAD(lb,  lb, (u32) (s32) (s8))
-LIGHTREC_HW_LOAD(lbu, lb, (u32))
-LIGHTREC_HW_LOAD(lh,  lh, (u32) (s32) (s16))
-LIGHTREC_HW_LOAD(lhu, lh, (u32))
-LIGHTREC_HW_LOAD(lw,  lw, (u32))
-
-#define LIGHTREC_HW_STORE(name) \
-static void lightrec_hw_##name##_cb(struct lightrec_state *state, u32 arg) \
+#define LIGHTREC_STORE_CB(map, name) \
+static void lightrec_##map##_##name##_cb(struct lightrec_state *state, u32 arg) \
 { \
 	union code op = { .opcode = arg }; \
 	const struct lightrec_mem_map_ops *ops; \
 	void *host; \
 	u32 addr; \
 \
-	ops = lightrec_hw_ops(state, op, &addr, &host); \
+	ops = lightrec_##map##_ops(state, op, &addr, &host); \
 	if (likely(ops)) \
 		ops->name(state, arg, host, addr, state->regs.gpr[op.i.rt]); \
 	else \
 		lightrec_rw_cb(state, arg); \
 }
 
-LIGHTREC_HW_STORE(sb)
-LIGHTREC_HW_STORE(sh)
-LIGHTREC_HW_STORE(sw)
+#define LIGHTREC_CP2_CB(name) \
+static void lightrec_mem_##name##_cb(struct lightrec_state *state, u32 arg) \
+{ \
+	union code op = { .opcode = arg }; \
+	const struct lightrec_mem_map_ops *ops; \
+	void *host; \
+	u32 addr; \
+\
+	ops = lightrec_mem_ops(state, op, &addr, &host); \
+	if (likely(ops)) \
+		lightrec_##name(state, op, ops, host, addr); \
+	else \
+		lightrec_rw_cb(state, arg); \
+}
+
+LIGHTREC_LOAD_CB(hw, lb,  lb, (u32) (s32) (s8))
+LIGHTREC_LOAD_CB(hw, lbu, lb, (u32))
+LIGHTREC_LOAD_CB(hw, lh,  lh, (u32) (s32) (s16))
+LIGHTREC_LOAD_CB(hw, lhu, lh, (u32))
+LIGHTREC_LOAD_CB(hw, lw,  lw, (u32))
+LIGHTREC_STORE_CB(hw, sb)
+LIGHTREC_STORE_CB(hw, sh)
+LIGHTREC_STORE_CB(hw, sw)
+
+LIGHTREC_LOAD_CB(mem, lb,  lb, (u32) (s32) (s8))
+LIGHTREC_LOAD_CB(mem, lbu, lb, (u32))
+LIGHTREC_LOAD_CB(mem, lh,  lh, (u32) (s32) (s16))
+LIGHTREC_LOAD_CB(mem, lhu, lh, (u32))
+LIGHTREC_LOAD_CB(mem, lw,  lw, (u32))
+LIGHTREC_STORE_CB(mem, sb)
+LIGHTREC_STORE_CB(mem, sh)
+LIGHTREC_STORE_CB(mem, sw)
+LIGHTREC_CP2_CB(lwc2)
+LIGHTREC_CP2_CB(swc2)
 
 /* The end of a turn of a loop that only waits (rec_wait_loop()), which goes
  * on to the next one. The turn before it began here too if it took what one
@@ -3010,8 +3013,16 @@ struct lightrec_state * lightrec_init(char *argv0,
 	state->c_wrappers[C_WRAPPER_RW] = lightrec_rw_cb;
 	state->c_wrappers[C_WRAPPER_STORE_WATCHED] = lightrec_store_watched_cb;
 	state->c_wrappers[C_WRAPPER_WAIT_LOOP] = lightrec_wait_loop_cb;
-	state->c_wrappers[C_WRAPPER_LW] = lightrec_lw_cb;
-	state->c_wrappers[C_WRAPPER_SW] = lightrec_sw_cb;
+	state->c_wrappers[C_WRAPPER_MEM_LB] = lightrec_mem_lb_cb;
+	state->c_wrappers[C_WRAPPER_MEM_LBU] = lightrec_mem_lbu_cb;
+	state->c_wrappers[C_WRAPPER_MEM_LH] = lightrec_mem_lh_cb;
+	state->c_wrappers[C_WRAPPER_MEM_LHU] = lightrec_mem_lhu_cb;
+	state->c_wrappers[C_WRAPPER_MEM_LW] = lightrec_mem_lw_cb;
+	state->c_wrappers[C_WRAPPER_MEM_SB] = lightrec_mem_sb_cb;
+	state->c_wrappers[C_WRAPPER_MEM_SH] = lightrec_mem_sh_cb;
+	state->c_wrappers[C_WRAPPER_MEM_SW] = lightrec_mem_sw_cb;
+	state->c_wrappers[C_WRAPPER_MEM_LWC2] = lightrec_mem_lwc2_cb;
+	state->c_wrappers[C_WRAPPER_MEM_SWC2] = lightrec_mem_swc2_cb;
 	state->c_wrappers[C_WRAPPER_RW_GENERIC] = lightrec_rw_generic_cb;
 	state->c_wrappers[C_WRAPPER_HW_LB] = lightrec_hw_lb_cb;
 	state->c_wrappers[C_WRAPPER_HW_LBU] = lightrec_hw_lbu_cb;

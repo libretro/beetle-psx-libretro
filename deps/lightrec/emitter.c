@@ -1806,6 +1806,35 @@ static enum c_wrappers hw_wrapper(union code c)
 	}
 }
 
+/* What one calls where RAM has callbacks too */
+static enum c_wrappers mem_wrapper(union code c)
+{
+	switch (c.i.op) {
+	case OP_LB:
+		return C_WRAPPER_MEM_LB;
+	case OP_LBU:
+		return C_WRAPPER_MEM_LBU;
+	case OP_LH:
+		return C_WRAPPER_MEM_LH;
+	case OP_LHU:
+		return C_WRAPPER_MEM_LHU;
+	case OP_LW:
+		return C_WRAPPER_MEM_LW;
+	case OP_SB:
+		return C_WRAPPER_MEM_SB;
+	case OP_SH:
+		return C_WRAPPER_MEM_SH;
+	case OP_SW:
+		return C_WRAPPER_MEM_SW;
+	case OP_LWC2:
+		return C_WRAPPER_MEM_LWC2;
+	case OP_SWC2:
+		return C_WRAPPER_MEM_SWC2;
+	default:
+		return C_WRAPPER_RW;
+	}
+}
+
 static void rec_io(struct lightrec_cstate *state,
 		   const struct block *block, u16 offset,
 		   bool load_rt, bool read_rt)
@@ -1842,14 +1871,10 @@ static void rec_io(struct lightrec_cstate *state,
 		/* These wrappers retain the memory-map callbacks, including PGXP. */
 		enum c_wrappers wrapper = C_WRAPPER_RW;
 
-		if (!load_delay && is_tagged_hw) {
+		if (!load_delay && state->state->maps[PSX_MAP_KERNEL_USER_RAM].ops)
+			wrapper = mem_wrapper(c);
+		else if (!load_delay && is_tagged_hw)
 			wrapper = hw_wrapper(c);
-		} else if (!load_delay && state->state->maps[PSX_MAP_KERNEL_USER_RAM].ops) {
-			if (c.i.op == OP_LW)
-				wrapper = C_WRAPPER_LW;
-			else if (c.i.op == OP_SW)
-				wrapper = C_WRAPPER_SW;
-		}
 		call_to_c_wrapper(state, block, c.opcode, wrapper);
 	} else {
 		lut_entry = lightrec_get_lut_entry(block);

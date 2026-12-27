@@ -2929,10 +2929,8 @@ static void pgxp_nonhw_write_byte(struct lightrec_state *state,
 	*(uint8_t *)host = val;
 	PGXP_CPU_SB(opcode, val, mem);
 
-	/* Same skip condition as lightrec_default_sb(): in DMA-only
-	 * invalidation mode, stores that patch cached code must still
-	 * invalidate. */
-	if (!psx_dynarec_invalidate || lightrec_store_hits_code(state, mem))
+	/* (as lightrec_default_sb() does) */
+	if (lightrec_store_hits_code(state, mem))
 		lightrec_invalidate(state, mem, 1);
 }
 
@@ -2943,7 +2941,7 @@ static void pgxp_nonhw_write_half(struct lightrec_state *state,
 	*(uint16_t *)host = HTOLE16(val);
 	PGXP_CPU_SH(opcode, val, mem);
 
-	if (!psx_dynarec_invalidate || lightrec_store_hits_code(state, mem))
+	if (lightrec_store_hits_code(state, mem))
 		lightrec_invalidate(state, mem, 2);
 }
 
@@ -2964,7 +2962,7 @@ static void pgxp_nonhw_write_word(struct lightrec_state *state,
 			break;
 	}
 
-	if (!psx_dynarec_invalidate || lightrec_store_hits_code(state, mem))
+	if (lightrec_store_hits_code(state, mem))
 		lightrec_invalidate(state, mem, 4);
 }
 
