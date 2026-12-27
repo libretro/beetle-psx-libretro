@@ -359,11 +359,8 @@ static INLINE int32_t PS_CDC_NextDriveEvent(const PS_CDC *cdc, int32_t next_even
 
 int32_t PS_CDC_CalcNextEvent(PS_CDC *cdc)
 {
-   int32_t next_event = PS_CDC_NextDriveEvent(cdc, cdc->SPUCounter);
-
-   overclock_device_to_cpu(&next_event);
-
-   return(next_event);
+   return overclock_device_span_to_cpu(
+         PS_CDC_NextDriveEvent(cdc, cdc->SPUCounter), OVERCLOCK_REM_CDC);
 }
 
 /* The most samples that wait to be run together */
@@ -382,23 +379,35 @@ static INLINE int32_t PS_CDC_SampleBefore(const PS_CDC *cdc, int32_t clocks,
    return cdc->SPUCounter + (clocks - cdc->SPUCounter) / period * period;
 }
 
+/* A sample's time on the CPU's clock: whole clocks at any clock there is */
+static INLINE int32_t PS_CDC_SamplePeriod(void)
+{
+   int32_t period = spu_samples * 768;
+
+   overclock_device_to_cpu(&period);
+   return period;
+}
+
 /* The event's next time, from an update at timestamp. While it is there for
  * the sound alone, the processor need not stop for it: a sample is seen
  * through the SPU's registers or its DMA, which run the events due first,
  * and only the SPU's interrupt, when on, shows without them. */
 static int32_t PS_CDC_Rearm(PS_CDC *cdc, const int32_t timestamp)
 {
-   int32_t drive = PS_CDC_NextDriveEvent(cdc, 0x100000);
-   const int32_t own = drive;
-   const bool lazy = drive > cdc->SPUCounter && !cdc->AsyncIRQPending
-      && !SPU_IRQEnabled() && !GPU_StockTime();
+   const int32_t own = PS_CDC_NextDriveEvent(cdc, 0x100000);
+   const bool sound = own > cdc->SPUCounter && !cdc->AsyncIRQPending
+      && !SPU_IRQEnabled();
 
-   overclock_device_to_cpu(&drive);
-   PSX_EventLazy(PSX_EVENT_CDC, lazy, timestamp + drive);
+   cdc->SampleTS = timestamp
+      + overclock_device_span_to_cpu(cdc->SPUCounter, OVERCLOCK_REM_CDC);
+   PSX_EventLazy(PSX_EVENT_CDC, sound && !GPU_StockTime(), timestamp
+         + overclock_device_span_to_cpu(own, OVERCLOCK_REM_CDC));
 
    /* The samples up to there wait for each other (PS_CDC_SoundTo) */
-   if(lazy && PSX_SoundMayWait())
-      return timestamp + PS_CDC_SampleBefore(cdc, own - 1, SOUND_WAIT_SAMPLES);
+   if(sound && PSX_SoundMayWait())
+      return cdc->SampleTS + (PS_CDC_SampleBefore(cdc, own - 1,
+               SOUND_WAIT_SAMPLES) - cdc->SPUCounter)
+         / (spu_samples * 768) * PS_CDC_SamplePeriod();
 
    return timestamp + PS_CDC_CalcNextEvent(cdc);
 }
@@ -688,6 +697,7 @@ int PS_CDC_StateAction(PS_CDC *cdc, StateMem *sm, int load, int data_only)
 
 void PS_CDC_ResetTS(PS_CDC *cdc)
 {
+   cdc->SampleTS -= cdc->lastts;
    cdc->lastts = 0;
 }
 
@@ -1879,14 +1889,27 @@ int32_t PS_CDC_Update(PS_CDC *cdc, const int32_t timestamp)
  * sample. */
 void PS_CDC_SoundTo(PS_CDC *cdc, const int32_t timestamp)
 {
-   if(timestamp - cdc->lastts >= cdc->SPUCounter && !psx_overclock_factor)
-      PS_CDC_Advance(cdc, timestamp);
+   int32_t period, last;
+
+   if(timestamp < cdc->SampleTS)
+      return;
+
+   /* Up to the last sample due, as by the event for each */
+   period = PS_CDC_SamplePeriod();
+   last   = cdc->SampleTS + (timestamp - cdc->SampleTS) / period * period;
+   PS_CDC_Advance(cdc, last);
+   cdc->SampleTS = last + period;
+}
+
+int32_t PS_CDC_ClockChanged(PS_CDC *cdc)
+{
+   return PS_CDC_Rearm(cdc, cdc->lastts);
 }
 
 /* When the next sample is due, from the last update */
 int32_t PS_CDC_NextSampleTS(const PS_CDC *cdc)
 {
-   return cdc->lastts + cdc->SPUCounter;
+   return cdc->SampleTS;
 }
 
 void PS_CDC_Write(PS_CDC *cdc, const int32_t timestamp, uint32_t A, uint8_t V)

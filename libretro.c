@@ -1918,7 +1918,10 @@ void PSX_SetEventNT(const int type, const int32_t next_timestamp)
  * samples, a sample is run after all else that is due at its time. */
 bool PSX_SoundMayWait(void)
 {
-   return !psx_overclock_factor && EventCycles < 768 && !DMA_SPUStarted();
+   int32_t sample = 768;
+
+   overclock_device_to_cpu(&sample);
+   return EventCycles < sample && !DMA_SPUStarted();
 }
 
 /* The program is at the SPU: every sample due by now is run */
@@ -1936,8 +1939,7 @@ static void PSX_SoundWaitsNoMore(void)
    struct event_list_entry *fe;
    const int32_t next = PS_CDC_NextSampleTS(PSX_CDC);
 
-   /* (with an overclock none waits, and the sample's time is not this) */
-   if(next >= e->event_time || psx_overclock_factor)
+   if(next >= e->event_time)
       return;
 
    e->prev->next = e->next;
@@ -6152,6 +6154,7 @@ static void check_cpu_freq_scale(void)
 {
    struct retro_variable var = {0};
    int scale_percent         = 100;
+   int32_t factor;
 
    var.key = BEETLE_OPT(cpu_freq_scale);
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
@@ -6160,7 +6163,13 @@ static void check_cpu_freq_scale(void)
    if (scale_percent < (int)patch_manager_cpu_percent())
       scale_percent = (int)patch_manager_cpu_percent();
 
-   psx_overclock_factor = overclock_factor_from_percent(scale_percent);
+   factor = overclock_factor_from_percent(scale_percent);
+   if (factor != psx_overclock_factor)
+   {
+      psx_overclock_factor = factor;
+      if (PSX_CDC)
+         PSX_SetEventNT(PSX_EVENT_CDC, PS_CDC_ClockChanged(PSX_CDC));
+   }
 
    // Need to adjust the CPU<->GPU frequency ratio if the overclocking changes
    GPU_RecalcClockRatio();

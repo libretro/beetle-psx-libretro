@@ -95,6 +95,7 @@ typedef struct PS_CDC
    int32_t   PendingCommandCounter;
 
    int32_t   SPUCounter;
+   int32_t   SampleTS;   /* the CPU's time of the next sample */
 
    uint8_t   Mode;
 
@@ -181,6 +182,8 @@ int32_t  PS_CDC_CalcNextEvent(PS_CDC *cdc);
 int32_t  PS_CDC_Update(PS_CDC *cdc, const int32_t timestamp);
 void     PS_CDC_SoundTo(PS_CDC *cdc, const int32_t timestamp);
 int32_t  PS_CDC_NextSampleTS(const PS_CDC *cdc);
+/* The event's time after the CPU's clock has changed */
+int32_t  PS_CDC_ClockChanged(PS_CDC *cdc);
 
 void     PS_CDC_Write(PS_CDC *cdc, const int32_t timestamp,
                       uint32_t A, uint8_t V);

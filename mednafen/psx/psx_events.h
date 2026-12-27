@@ -120,6 +120,19 @@ static INLINE void overclock_cpu_span_to_device(int32_t *clock, unsigned which) 
    }
 }
 
+/* The CPU's clocks from a device's last span until it is the given clocks
+ * on, with what that span left over: the same however many spans there are
+ * on the way */
+static INLINE int32_t overclock_device_span_to_cpu(int32_t clock,
+      unsigned which)
+{
+   if (psx_overclock_factor)
+      return (int32_t)(((int64_t)clock * psx_overclock_factor
+               - psx_overclock_rem[which] + (1 << OVERCLOCK_SHIFT) - 1)
+            >> OVERCLOCK_SHIFT);
+   return clock;
+}
+
 static INLINE void overclock_cpu_to_device(int32_t *clock) {
    if (psx_overclock_factor) {
       int64_t n = *clock;

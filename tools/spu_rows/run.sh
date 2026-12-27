@@ -39,6 +39,17 @@ while [ "$seed" -lt $((FIRST + SEEDS)) ]; do
          fail=1
       fi
    done
+   # with the CPU's clock another a sample is as many of its clocks more
+   for clock in 50% 130% 300%; do
+      each="$(./host "$CORE" on sound.exe 4096 $clock)"
+      rows="$(./host "$CORE" on sound.exe 128 $clock)"
+      if [ -n "$each" ] && [ "$each" = "$rows" ]; then
+         echo "[spu_rows] seed $seed, CPU clock $clock: OK"
+      else
+         echo "[spu_rows] seed $seed, CPU clock $clock: $rows, not $each FAIL" >&2
+         fail=1
+      fi
+   done
    seed=$((seed + 1))
 done
 

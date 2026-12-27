@@ -271,6 +271,7 @@ static const unsigned char *find_spuram(const unsigned char *st, size_t size)
 
 static const char *silent_opt = "enabled";
 static const char *event_cycles = NULL;
+static const char *cpu_clock = NULL;
 static unsigned    frame_no;
 static uint32_t    audio_hash = 2166136261u;
 static unsigned long samples;
@@ -296,6 +297,8 @@ static const char *get_var(const char *key)
       return "disabled";
    if (!strcmp(key, "beetle_psx_dynarec_eventcycles"))
       return event_cycles;
+   if (!strcmp(key, "beetle_psx_cpu_freq_scale"))
+      return cpu_clock;
    if (!strcmp(key, "beetle_psx_spu_silent_voice"))
       return frame_no >= OFF_FROM && frame_no < OFF_TO ? "disabled" : silent_opt;
    return NULL;
@@ -378,7 +381,7 @@ int main(int argc, char **argv)
       return write_probe() ? 0 : 2;
    if (argc < 3)
    {
-      fprintf(stderr, "usage: %s <core> <on|off> [exe] [event cycles]\n", argv[0]);
+      fprintf(stderr, "usage: %s <core> <on|off> [exe] [event cycles] [CPU clock]\n", argv[0]);
       return 2;
    }
    silent_opt = strcmp(argv[2], "off") ? "enabled" : "disabled";
@@ -422,6 +425,8 @@ int main(int argc, char **argv)
    info.path = argc > 3 ? argv[3] : PROBE_PATH;
    if (argc > 4)
       event_cycles = argv[4];
+   if (argc > 5)
+      cpu_clock = argv[5];
    if (!load_game(&info))
    {
       fprintf(stderr, "[spu_silent] retro_load_game failed\n");
