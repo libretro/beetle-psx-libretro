@@ -36,21 +36,23 @@
         0x5 = vblank going inactive triggers timer reset, and only count within vblank.
         0x7 = Wait until vblank goes active then inactive, then start counting?
     For timer2:
-        0x1 = timer stopped(TODO: confirm on real system)
+        0x1, 0x7 = timer stopped
+        0x3, 0x5 = counts freely(nugget, tests/timers/timers)
 
     Target match counter reset enable 0x008
     Target match IRQ enable       0x010
     Overflow IRQ enable       0x020
     IRQ evaluation auto-reset     0x040
-    --unknown--           0x080
-    Clock selection           0x100
-    Divide by 8(timer 2 only?)    0x200
+    Toggle 0x400 at each IRQ instead of pulsing it 0x080
+    Clock selection           0x100 (timer 0 and 1 only)
+    Divide by 8               0x200 (timer 2 only)
 
  Counter:
     Reset to 0 on writes to the mode/status register.
 
  Status flags:
-    Current IRQ line status?      0x0400
+    IRQ line, active low      0x0400
+        Set on writes to the mode/status and count registers. Low for two cycles at an IRQ(not emulated), or toggled by it.
     Compare flag              0x0800
         Cleared on mode/status read.
         Set repeatedly while counter == target.
@@ -119,6 +121,9 @@ static int32_t lastts;
 
 extern int32_t EventCycles;
 
+/* Whether timer 2's mode stops it: sync modes 0 and 3 do */
+#define TIMER2_STOPPED(mode) (((mode) & 0x7) == 0x1 || ((mode) & 0x7) == 0x7)
+
 /* How long until a timer the CPU's clock counts makes an interrupt */
 static int32_t NextInterrupt(void)
 {
@@ -144,7 +149,7 @@ static int32_t NextInterrupt(void)
       if(Timers[i].DoZeCounting <= 0)
          continue;
 
-      if((i == 0x2) && (Timers[i].Mode & 0x1))
+      if((i == 0x2) && TIMER2_STOPPED(Timers[i].Mode))
          continue;
 
       {
@@ -183,6 +188,21 @@ static int32_t Rearm(const int32_t timestamp)
    return timestamp + next;
 }
 
+static void TimerInterrupt(unsigned i)
+{
+   Timers[i].IRQDone = true;
+
+   if(Timers[i].Mode & 0x80)
+   {
+      Timers[i].Mode ^= 0x400;
+      if(Timers[i].Mode & 0x400)
+         return;
+   }
+
+   IRQ_Assert(IRQ_TIMER_0 + i, true);
+   IRQ_Assert(IRQ_TIMER_0 + i, false);
+}
+
 static bool MDFN_FASTCALL TimerMatch(unsigned i)
 {
    bool irq_exact = false;
@@ -197,9 +217,7 @@ static bool MDFN_FASTCALL TimerMatch(unsigned i)
       if(Timers[i].Counter == 0 || Timers[i].Counter == Timers[i].Target)
          irq_exact = true;
 
-      Timers[i].IRQDone = true;
-      IRQ_Assert(IRQ_TIMER_0 + i, true);
-      IRQ_Assert(IRQ_TIMER_0 + i, false);
+      TimerInterrupt(i);
    }
 
    return irq_exact;
@@ -217,9 +235,7 @@ static bool MDFN_FASTCALL TimerOverflow(unsigned i)
       if(Timers[i].Counter == 0)
          irq_exact = true;
 
-      Timers[i].IRQDone = true;
-      IRQ_Assert(IRQ_TIMER_0 + i, true);
-      IRQ_Assert(IRQ_TIMER_0 + i, false);
+      TimerInterrupt(i);
    }
 
    return irq_exact;
@@ -274,7 +290,7 @@ static INLINE void ClockTimer(int i, uint32_t clocks)
       if(Timers[i].Mode & 0x200) /* Divide by 8, at least for timer 0x2 */
          clocks = eighths >> 3;
 
-      if(Timers[i].Mode & 1)
+      if(TIMER2_STOPPED(Timers[i].Mode))
          clocks = 0;
    }
 
@@ -390,8 +406,7 @@ static void RunTimers(const int32_t timestamp)
       ClockTimer(0, cpu_clocks);
    if(!(Timers[1].Mode & 0x100))
       ClockTimer(1, cpu_clocks);
-   if(!(Timers[2].Mode & 0x100))
-      ClockTimer(2, cpu_clocks);
+   ClockTimer(2, cpu_clocks);
 
    lastts = timestamp;
 }
@@ -431,6 +446,7 @@ static void MDFN_FASTCALL CalcCountingStart(unsigned which)
 void MDFN_FASTCALL TIMER_Write(const int32_t timestamp, uint32_t A, uint16_t V)
 {
    int which = (A >> 4) & 0x3;
+   uint32_t apart;
 
    RunTimers(timestamp);
 
@@ -439,9 +455,15 @@ void MDFN_FASTCALL TIMER_Write(const int32_t timestamp, uint32_t A, uint16_t V)
    if(which >= 3)
       return;
 
+   apart = Timers[which].Counter ^ Timers[which].Target;
+
    switch(A & 0xC)
    {
       case 0x0: Timers[which].IRQDone = false;
+                Timers[which].Mode |= 0x400;
+                /* (with a target of 0 to reset at it stays at 0) */
+                if((Timers[which].Mode & 0x008) && !(Timers[which].Counter | Timers[which].Target))
+                   break;
                 Timers[which].Counter = V & 0xFFFF;
                 break;
 
@@ -451,7 +473,7 @@ void MDFN_FASTCALL TIMER_Write(const int32_t timestamp, uint32_t A, uint16_t V)
                    /* (DMA's event brings the GPU's dot clock on) */
                    PSX_EventLazy(PSX_EVENT_DMA, false, 0);
                 }
-                Timers[which].Mode = (V & 0x3FF) | (Timers[which].Mode & 0x1C00);
+                Timers[which].Mode = (V & 0x3FF) | 0x400 | (Timers[which].Mode & 0x1800);
                 Timers[which].IRQDone = false;
                 Timers[which].Counter = 0;
 
@@ -465,8 +487,14 @@ void MDFN_FASTCALL TIMER_Write(const int32_t timestamp, uint32_t A, uint16_t V)
                 break;
    }
 
-   if(Timers[which].Counter == Timers[which].Target)
+   /* It is when they become equal, not while they are (nugget,
+    * tests/timers/irq-modes) */
+   if(apart && Timers[which].Counter == Timers[which].Target)
+   {
+      if(Timers[which].Mode & 0x40)
+         Timers[which].IRQDone = false;
       TimerMatch(which);
+   }
 
    PSX_SetEventNT(PSX_EVENT_TIMER, Rearm(timestamp));
 }
@@ -516,6 +544,7 @@ void TIMER_Power(void)
    hretrace = false;
    vblank = false;
    memset(Timers, 0, sizeof(Timers));
+   Timers[0].Mode = Timers[1].Mode = Timers[2].Mode = 0x400;
 }
 
 
@@ -550,6 +579,9 @@ int TIMER_StateAction(void *sm, const unsigned load, const bool data_only)
          Timers[n].Counter &= 0xFFFF;
          Timers[n].Target &= 0xFFFF;
          Timers[n].Div8Counter &= 0x7;
+         /* (states from before it was kept have it clear) */
+         if(!(Timers[n].Mode & 0x80))
+            Timers[n].Mode |= 0x400;
       }
    }
 

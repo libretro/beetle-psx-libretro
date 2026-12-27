@@ -18,6 +18,8 @@
  *           pixel one among them (nugget, tests/gpu/gpustat-mirror)
  *   skip    in 480i the lines not drawn are those of GPUSTAT bit 31, in
  *           VBlank and out of it (nugget, tests/gpu/dfe-480i)
+ *   timer2  which sync modes stop timer 2, that clock bit 8 does not, and
+ *           that the interrupt bit is set (nugget, tests/timers)
  *
  * usage: homebrew_test <core> <case>
  * Runs in the current directory: it writes the EXE there. */
@@ -237,6 +239,33 @@ static void count_dots(void)
    mark_end(20);
 }
 
+/* Timer 2 in each mode: how far it gets, and the mode, at OUT_AT */
+static const uint32_t timer2_modes[6] = { 0x000, 0x100, 0x001, 0x003, 0x005,
+   0x007 };
+
+static void count_timer2(void)
+{
+   unsigned i, loop;
+   li(A2, 0x80000000u + OUT_AT);
+   li(T0, 0xFFFF);
+   SW(T0, 0x1128, S0);
+   for (i = 0; i < 6; i++)
+   {
+      li(T0, timer2_modes[i]);
+      SW(T0, 0x1124, S0);
+      li(T0, 200);
+      loop = at;
+      ADDIU(T0, T0, -1);
+      BNE(T0, ZERO, loop);
+      NOP();
+      LW(T0, 0x1120, S0);
+      LW(T1, 0x1124, S0);
+      SW(T0, (int)i * 8, A2);
+      SW(T1, (int)i * 8 + 4, A2);
+   }
+   mark_end(48);
+}
+
 /* A rectangle of 2x16 drawn in SKIP_FIELDS fields, half of them in VBlank:
  * the status and what is then in VRAM, 17 words each at OUT_AT */
 #define SKIP_FIELDS 16
@@ -393,6 +422,12 @@ static void build(const char *name)
    {
       gp1(0);
       count_dots();
+      return;
+   }
+   if (!strcmp(name, "timer2"))
+   {
+      gp1(0);
+      count_timer2();
       return;
    }
    if (!strcmp(name, "skip"))
@@ -577,7 +612,7 @@ int main(int argc, char **argv)
 
    if (argc < 3)
    {
-      fprintf(stderr, "usage: %s <core> <vblank|last|last-field|last-pal|pal|fifo|mdec|dots|skip>\n",
+      fprintf(stderr, "usage: %s <core> <vblank|last|last-field|last-pal|pal|fifo|mdec|dots|skip|timer2>\n",
             argv[0]);
       return 2;
    }
@@ -696,6 +731,30 @@ int main(int argc, char **argv)
          }
       }
       printf("ok   homebrew dots: whole ones in every line\n");
+      return 0;
+   }
+   if (!strcmp(name, "timer2"))
+   {
+      if (rd32(ram + OUT_AT + 48) != 0x600DDA7Au)
+      {
+         printf("FAIL homebrew timer2: the program did not end\n");
+         return 1;
+      }
+      for (n = 0; n < 6; n++)
+      {
+         const uint32_t sync = timer2_modes[n] & 7;
+         const uint32_t got  = rd32(ram + OUT_AT + n * 8) & 0xFFFF;
+         const uint32_t mode = rd32(ram + OUT_AT + n * 8 + 4) & 0x7FF;
+         if ((got > 100) != (sync != 1 && sync != 7)
+               || mode != (timer2_modes[n] | 0x400))
+         {
+            printf("FAIL homebrew timer2: mode %03x reads %03x, and gets to"
+                  " %u\n", (unsigned)timer2_modes[n], (unsigned)mode,
+                  (unsigned)got);
+            return 1;
+         }
+      }
+      printf("ok   homebrew timer2: stops in sync modes 0 and 3 alone\n");
       return 0;
    }
    if (!strcmp(name, "skip"))

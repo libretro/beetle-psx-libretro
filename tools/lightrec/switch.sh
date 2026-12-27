@@ -72,7 +72,7 @@ for way in loader object one; do
 	access
 	run gpu_exe 300 execute 24999 nosum
 	run stat_exe 300 execute 7152 sum=3099459584
-	run timer_exe 300 execute 16825 sum=1844657834
+	run timer_exe 300 execute 16825 sum=1814282418
 	run dma_exe 300 execute 151782 sum=2773795323
 	run stallirq_exe 300 execute 1920 sum=17013197
 done
@@ -86,7 +86,7 @@ for way in object one; do
 done
 
 echo "-- no code memory: Beetle's interpreter"
-SWITCH_WAY=none run timer_exe 300 execute 6534 sum=1446022084
+SWITCH_WAY=none run timer_exe 300 execute 6534 sum=1462322098
 SWITCH_WAY=none run dma_exe 300 execute 69901 sum=948388827
 
 echo "-- the test sees code that was not published"
