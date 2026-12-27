@@ -2491,7 +2491,9 @@ static void rhi_d3d9_draw_pass(const struct rhi_d3d9_op *op, const float *consta
    float picture[4];
    picture[0] = scale;
    picture[1] = 1.0f / (float)(RHI_D3D9_COPY_SIZE * rhi_d3d9.d3d9_scale);
-   picture[2] = picture[3] = 0.0f;
+   /* (beside each other: an instruction reads one constant register) */
+   picture[2] = constants[1];
+   picture[3] = 1.0f;
    if (!rhi_d3d9.d3d9_constants_set || memcmp(rhi_d3d9.d3d9_constants, constants, sizeof(picture)))
       IDirect3DDevice9_SetPixelShaderConstantF(rhi_d3d9.d3d9_device, 0, constants, 1);
    if (!rhi_d3d9.d3d9_constants_set || memcmp(rhi_d3d9.d3d9_picture_constants, picture, sizeof(picture)))

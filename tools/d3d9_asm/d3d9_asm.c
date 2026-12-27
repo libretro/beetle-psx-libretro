@@ -241,6 +241,38 @@ static char *trim(char *s)
 }
 
 /* One line, already without its comment: "mnemonic operand, operand..." */
+/* What Windows holds an instruction to, and makes no shader that breaks:
+ * wine and DXVK take it all the same, so it is told here. One constant
+ * register read, and one input; a power, or a vector made of length 1, not
+ * written to the register it is of; one component for what is of one. */
+static void check_rules(const char *mnemonic, unsigned opcode, const u32 *w, int has_dest, int n)
+{
+   int      k, constant = -1, input = -1;
+   for (k = has_dest; k < n; k++)
+   {
+      const unsigned type = (unsigned)(((w[k] >> 28) & 7) | ((w[k] >> 8) & 0x18));
+      const int      reg  = (int)(w[k] & 0x7ff);
+      if (type == 2)
+      {
+         if (constant >= 0 && constant != reg)
+            fail("two constant registers read by one instruction", mnemonic);
+         constant = reg;
+      }
+      if (type == 1)
+      {
+         if (input >= 0 && input != reg)
+            fail("two input registers read by one instruction", mnemonic);
+         input = reg;
+      }
+      if (     (opcode == 6 || opcode == 7 || opcode == 14 || opcode == 15 || opcode == 32 || opcode == 40)
+            && ((w[k] >> 16) & 0xff) != ((w[k] >> 16) & 3) * 0x55)
+         fail("more than one component of what takes one", mnemonic);
+      if (     type == 0 && ((opcode == 32 && k == 2) || opcode == 36)
+            && !(((w[0] >> 28) & 7) | ((w[0] >> 8) & 0x18)) && (int)(w[0] & 0x7ff) == reg)
+         fail("written to the register it reads", mnemonic);
+   }
+}
+
 static void assemble_line(char *line)
 {
    char *operands[5];
@@ -357,6 +389,7 @@ static void assemble_line(char *line)
          emit(parse_dest(operands[k++], modifier));
       for (; k < n_operands; k++)
          emit(parse_source(operands[k]));
+      check_rules(mnemonic, ops[i].opcode, words + n_words - n_operands, ops[i].has_dest, n_operands);
    }
 }
 

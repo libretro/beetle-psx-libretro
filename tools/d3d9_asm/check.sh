@@ -30,6 +30,10 @@ a macro there is not|ps_3_0\n.use A\nmov r0, r1\n
 a parameter not given|ps_3_0\n.macro A x\nmov r0, \\x\n.endmacro\n.use A\n
 a parameter there is not|ps_3_0\n.macro A\nmov r0, \\x\n.endmacro\n.use A\n
 a macro that uses itself|ps_3_0\n.macro A\n.use A\n.endmacro\n.use A\n
+two constant registers in one instruction|ps_3_0\nmad r0, r1, c0, c1\n
+two input registers in one instruction|ps_3_0\nadd r0, v0, v1\n
+a power over its exponent|ps_3_0\npow r0.x, r1.x, r0.x\n
+a reciprocal of four components|ps_3_0\nrcp r0, r1\n
 a def without its numbers|ps_3_0\ndef c0, 1, 2\n
 EOF
 echo "d3d9_asm: $(grep -c '^static const DWORD' rhi/shaders_d3d9/prebuilt/d3d9_shaders.inc) shaders are their sources'; $n malformed sources refused"

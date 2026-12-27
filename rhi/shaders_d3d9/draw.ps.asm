@@ -1,13 +1,14 @@
 ; A pixel a primitive draws.
 ;   v0:   the colour; alpha 1 when the pixel is dithered
 ;   c0.x: one over the size of a dither pattern's cell, in pixels
-;   c0.y: what is blended is this much and once less, its five bits cut
-;         again: 0, or -0.75 for a quarter
 ;   c0.z: 1 draws only the texels that are blended, those with the mask
 ;         bit, -1 only the others, 0 all
 ;   c0.w: the mask bit the GPU sets on what it draws
 ;   c7.x: what the five bits are multiplied by for the picture, which keeps
 ;         them in the top of a byte: 8 / 255, or half of it
+;   c7.z: what is blended is this much and once less, its five bits cut
+;         again: 0, or -0.75 for a quarter
+;   c7.w: 1
 ; Textured, by TEXTURED and one of BPP4, BPP8 or neither (15 bits):
 ;   v1:    the texture coordinates over the depth, and one over the depth,
 ;          which are what is even across the screen; without PGXP the depth
@@ -38,9 +39,13 @@ def c1, 255, 0.5, 0.25, 31
 def c2, 0, 8, 0.125, 0.015625
 def c3, 2, 4, -4, 1
 def c6, 32, 128, 0, 0.75
+; (one instruction reads one constant register, and Windows makes no shader
+; of another: numbers used together are together)
+def c13, 1, 0, 0.25, 0
 .if TEXTURED
 def c4, 0.0009765625, 0.001953125, 0.0625, 16
-def c5, 31, 31, 31, 1
+def c5, 31, 1, 0.5, 0
+def c14, 0.0625, 0.015625, 0, 0
 .endif
 .if CLUT
 def c10, 1024, 32, 1, 32768
@@ -52,8 +57,7 @@ def c11, 0.25, 0.5, 0.75, 256
 def c12, 0.0625, 0.00390625, 0.000244140625, 0.0000152587890625
 .endif
 .if PICTURE
-def c8, 31.875, 31.875, 31.875, 1
-def c9, 0.0625, 0.0625, 0.0625, 0.5
+def c8, 31.875, 1, 0.0625, 0.5
 .endif
 .if SABR
 def c20, -1, 0, 1, 2
@@ -117,7 +121,7 @@ mul r1.xy, r0, c7.y
 texldl r3, r1, s0
 ; (red is the low five bits; a channel's are the top of its byte, and
 ; blending may have left something below them)
-mad r3, r3.zyxw, c8, c9
+mad r3, r3.zyxw, c8.xxxy, c8.zzzw
 .else
 ; r1: where its word is sampled; r2.w: which part of the word it is
 .if BPP4
@@ -136,7 +140,7 @@ texldl r3, r1, s0
 ; the word, whole - its fields first, which come with eight bits'
 ; exactness from some devices - over what brings its nibble or byte to be
 ; the highest one below the point
-mad r3, r3, c5, c1.y
+mad r3, r3, c5.xxxy, c5.z
 frc r4, r3
 sub r3, r3, r4
 dp4 r4.x, r3, c10
@@ -161,7 +165,7 @@ mul r1.x, r1.x, c4.x
 mov r1.y, r13.y
 texldl r3, r1, s0
 .endif
-mad r3, r3, c5, c1.y
+mad r3, r3, c5.xxxy, c5.z
 .endif
 frc r4, r3
 sub r3, r3, r4
@@ -188,7 +192,7 @@ add r9.x, r9.x, r4.x
 .macro opaque
 dp4 r3.w, r3, c3.w
 sub r3.w, r3.w, c1.y
-cmp r3.w, r3.w, c3.w, c6.z
+cmp r3.w, r3.w, c13.x, c13.y
 .endmacro
 ; r3 filtered with w how much of it is drawn: what is not has no part in
 ; the colour, and where it is less than half nothing is drawn. The mask bit
@@ -260,7 +264,7 @@ sub r29.w, c3.w, r4.\k
 mul r29.z, r29.z, r29.w
 max r29.x, r29.x, r29.y
 max r29.x, r29.x, r29.z
-cmp r29.x, -r29.x, c3.w, c6.z
+cmp r29.x, -r29.x, c13.x, c13.y
 sub r29.y, r30.\k, c34.x
 cmp r29.x, r29.y, c3.w, r29.x
 ; r31.x: a shallow one, .y a steep one
@@ -304,7 +308,7 @@ mad r16, r3, \weight, r16
 ; four texels of a row, and their weights in r21
 .macro weights y
 add r20, r14, \y
-mad r20, r20, c1.z, -c3.w
+mad r20, r20, c13.z, -c13.x
 mad r21, r20, c42.y, c42.x
 mad r21, r21, r20, c41.w
 mad r21, r21, r20, c41.z
@@ -368,7 +372,7 @@ dp3 r20.w, r18, c22
 dp3 r19.x, r14, c22
 sub r20, r20, r19.x
 sub r21, r20_abs.wxyz, r20_abs.zwxy
-cmp r21, r21, c3.w, c6.z
+cmp r21, r21, c13.x, c13.y
 ; r22: how far the place is into each corner
 mul r22, c24, r10.w
 mad r22, c25, r10.z, r22
@@ -485,9 +489,9 @@ add r29, r29, r8.yzyz
 mad r29, r9, c36.y, r29
 ; r30: which corners are cut, 1, or 2 where that is plain
 sub r0, r28, r29
-cmp r0, r0, c6.z, c3.w
+cmp r0, r0, c13.y, c13.x
 sub r1, r11, c33.y
-cmp r1, r1, c3.w, c6.z
+cmp r1, r1, c13.x, c13.y
 mul r0, r0, r1
 mul r0, r0, r1.wxyz
 mad r1, r28, c33.z, -r29
@@ -496,17 +500,17 @@ mul r30, r0, r1
 ; r0, r1 and r4: what of r12, r13 and r9 is alike; r2, r3 and r5: what is
 ; not the same
 sub r0, r12, c33.x
-cmp r0, r0, c6.z, c3.w
+cmp r0, r0, c13.y, c13.x
 sub r1, r13, c33.x
-cmp r1, r1, c6.z, c3.w
+cmp r1, r1, c13.y, c13.x
 sub r4, r9, c33.x
-cmp r4, r4, c6.z, c3.w
+cmp r4, r4, c13.y, c13.x
 sub r2, r12, c33.y
-cmp r2, r2, c3.w, c6.z
+cmp r2, r2, c13.x, c13.y
 sub r3, r13, c33.y
-cmp r3, r3, c3.w, c6.z
+cmp r3, r3, c13.x, c13.y
 sub r5, r9, c33.y
-cmp r5, r5, c3.w, c6.z
+cmp r5, r5, c13.x, c13.y
 mov r8, r25
 .use corner z y w r19 r20 r21 r16 r1.y r1.x r0.w r0.z r3.z r2.y r10.z r10.w r26 r11.y r27 r11.z
 .use corner w z x r21 r14 r17 r22 r1.w r1.z r1.y r1.x r2.x r2.w r10.w -r10.z r24 r11.w r27 r11.z
@@ -595,7 +599,7 @@ frc r10.zw, r0.xyxy
 sub r10.xy, r0, r10.zwzw
 sub r11.y, c3.w, r10.z
 sub r11.y, r11.y, r10.w
-cmp r11.z, r11.y, c6.z, c3.w
+cmp r11.z, r11.y, c13.y, c13.x
 add r0.xy, r10, r11.z
 .use fetch
 mov r11.x, r11_abs.y
@@ -620,7 +624,7 @@ max r9.x, r9.x, c2.w
 rcp r9.x, r9.x
 mul r3, r8, r9.x
 sub r3.w, r3.w, c1.y
-cmp r3.w, r3.w, c3.w, c6.z
+cmp r3.w, r3.w, c13.x, c13.y
 .else
 ; r0.xy: the texel
 rcp r0.z, v1.z
@@ -643,7 +647,7 @@ min r4, r4.x, r4.y
 texkill r4
 ; a texel's channel times the colour's over 16, whole
 mul r7.xyz, r7, r3.zyxw
-mad r7.xyz, r7, c4.z, c2.w
+mad r7.xyz, r7, c14.x, c14.y
 frc r1.xyz, r7
 sub r7.xyz, r7, r1
 .endif
@@ -656,7 +660,7 @@ sub r0.xy, r0, r1
 mul r0.zw, r0.xyxy, c1.z
 frc r0.zw, r0
 sub r1.zw, r0, c1.y
-cmp r1.zw, r1, c3.w, c6.z
+cmp r1.zw, r1, c13.x, c13.y
 mul r0.xy, r0, c1.y
 frc r0.xy, r0
 add r0.xy, r0, r0
@@ -675,9 +679,9 @@ sub r1.xyz, r1, r2
 max r1.xyz, r1, c6.z
 min r1.xyz, r1, c1.w
 .if TEXTURED
-mad r2.x, r3.w, c0.y, c3.w
+mad r2.x, r3.w, c7.z, c7.w
 .else
-add r2.x, c0.y, c3.w
+add r2.x, c7.z, c7.w
 .endif
 mad r1.xyz, r1, r2.x, c2.w
 frc r2.xyz, r1
