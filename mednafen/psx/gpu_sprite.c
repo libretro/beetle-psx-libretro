@@ -667,31 +667,20 @@ static NO_INLINE void sprite_piece(PS_GPU *gpu, int32_t x, int32_t y,
    GPU_SPR_RHI_PUSH_HOOK(gpu, x, y, w, h, u, v, color, clut, 1, spr_tm, spr_mo, spr_bm, spr_me);
 }
 
-/* The texel column i of a sprite that starts at an odd one gets, through
- * the texture window (SPR_ODD_TEXEL) */
-static INLINE unsigned sprite_odd_column(const PS_GPU *gpu, uint8_t u,
-      int32_t i, unsigned line)
-{
-   const unsigned second = i & 1;
-   const unsigned t      = ((uint8_t)(u + i - second) & ~(gpu->tww << 3) & 0xFF)
-      | ((gpu->twx & gpu->tww) << 3);
-   return (second && ((t + 1) & (line - 1))) ? t + 1 : t;
-}
-
-/* Such a sprite to the hardware renderer, in runs of texels one after the
- * other */
+/* A sprite that starts at an odd texel to the hardware renderer, in runs of
+ * texels one after the other (gpu_sprite_odd_column) */
 static NO_INLINE void sprite_odd_start(PS_GPU *gpu, int32_t x, int32_t y,
       int32_t w, int32_t h, uint8_t u, uint8_t v, uint32_t color,
       uint32_t clut, int spr_tm, int spr_mo, int spr_bm, int spr_me)
 {
    const unsigned line = 16u >> spr_mo;
    int32_t from = 0, i;
-   unsigned first = sprite_odd_column(gpu, u, 0, line), last = first;
+   unsigned first = gpu_sprite_odd_column(gpu, u, 0, line), last = first;
    if (gpu->tww)
       rhi_intf_set_tex_window(0, gpu->twh, 0, gpu->twy);
    for (i = 1; i <= w; i++)
    {
-      const unsigned next = i < w ? sprite_odd_column(gpu, u, i, line) : 0;
+      const unsigned next = i < w ? gpu_sprite_odd_column(gpu, u, i, line) : 0;
       if (i < w && next == last + 1)
       {
          last = next;

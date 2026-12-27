@@ -1474,6 +1474,24 @@ static void rhi_d3d9_rectangle(struct rhi_d3d9_draw_vertex *v, int x, int y, int
    }
 }
 
+/* The texels from (@u, @v) on for the sprite, or the piece of one, that is in the vertices */
+static void rhi_d3d9_sprite_texels(const PS_GPU *g, struct rhi_d3d9_draw_vertex *vertices, int x, int y, int width,
+      int height, unsigned u, unsigned v)
+{
+   const int left = (g->SpriteFlip & 0x1000) ? -1 : 1, up = (g->SpriteFlip & 0x2000) ? -1 : 1;
+   const int u0 = (int)u | (left < 0 ? 1 : 0), v0 = (int)v;
+   const int u1 = u0 + left * (width - 1), v1 = v0 + up * (height - 1);
+   unsigned i;
+   for (i = 0; i < 6; i++)
+   {
+      vertices[i].dv_u = (float)(u0 + left * ((int)vertices[i].dv_x - x));
+      vertices[i].dv_v = (float)(v0 + up * ((int)vertices[i].dv_y - y));
+      vertices[i].dv_q = 1.0f;
+   }
+   rhi_d3d9_limits(vertices, 6, left < 0 ? u1 : u0, up < 0 ? v1 : v0, left < 0 ? u0 : u1, up < 0 ? v0 : v1);
+   rhi_d3d9_texture_place(vertices, 6);
+}
+
 static void rhi_d3d9_sprite(const PS_GPU *g, uint32_t cc, const uint32_t *cb)
 {
    struct rhi_d3d9_draw_vertex v[6];
@@ -1520,25 +1538,53 @@ static void rhi_d3d9_sprite(const PS_GPU *g, uint32_t cc, const uint32_t *cb)
          v[i]          = v[0];
          v[i].dv_color = color;
       }
-      rhi_d3d9_rectangle(v, x, y, width, height);
-      if (textured)
-      {
-         const int left = (g->SpriteFlip & 0x1000) ? -1 : 1, up = (g->SpriteFlip & 0x2000) ? -1 : 1;
-         const int u0 = (int)(texel & 0xff) | (left < 0 ? 1 : 0), v0 = (int)((texel >> 8) & 0xff);
-         const int u1 = u0 + left * (width - 1), v1 = v0 + up * (height - 1);
-         for (i = 0; i < 6; i++)
-         {
-            v[i].dv_u = (float)(u0 + left * ((int)v[i].dv_x - x));
-            v[i].dv_v = (float)(v0 + up * ((int)v[i].dv_y - y));
-            v[i].dv_q = 1.0f;
-         }
-         rhi_d3d9_limits(v, 6, left < 0 ? u1 : u0, up < 0 ? v1 : v0, left < 0 ? u0 : u1, up < 0 ? v0 : v1);
-         rhi_d3d9_texture_place(v, 6);
-      }
       if (textured && rhi_d3d9.d3d9_sprites_nearest <= (blend != RHI_D3D9_OVER ? 1u : 0u))
          filter = rhi_d3d9_filter();
-      if (rhi_d3d9_list_triangles(v, 6, draw, filter, blend, g->MaskEvalAND != 0, &drawn, &clip, g->MaskSetOR != 0))
-         return;
+      if (textured && (texel & 1) && !(g->SpriteFlip & 0x1000) && filter == RHI_D3D9_NEAREST)
+      {
+         /* It starts at an odd texel: runs of columns whose texels are one after the other, in what the texture
+          * window leaves of them. */
+         const unsigned line = 16u >> (draw == RHI_D3D9_DRAW_4BPP ? 0 : draw == RHI_D3D9_DRAW_8BPP ? 1 : 2);
+         unsigned first = gpu_sprite_odd_column(g, (uint8_t)texel, 0, line), last = first;
+         int from = 0, column;
+         for (i = 0; i < 6; i++)
+         {
+            v[i].dv_window[0] = 256;
+            v[i].dv_window[2] = 0;
+         }
+         for (column = 1; column <= width; column++)
+         {
+            const unsigned next = column < width ? gpu_sprite_odd_column(g, (uint8_t)texel, column, line) : 0;
+            struct rhi_d3d9_area piece = bounds;
+            if (column < width && next == last + 1)
+            {
+               last = next;
+               continue;
+            }
+            piece.area_x0 = x + from;
+            piece.area_x1 = x + column;
+            if (rhi_d3d9_clip(g, &piece))
+            {
+               rhi_d3d9_rectangle(v, x + from, y, column - from, height);
+               rhi_d3d9_sprite_texels(g, v, x + from, y, column - from, height, first, (texel >> 8) & 0xff);
+               if (!rhi_d3d9_list_triangles(v, 6, draw, filter, blend, g->MaskEvalAND != 0, &piece, &clip,
+                        g->MaskSetOR != 0))
+                  break;
+            }
+            from  = column;
+            first = last = next;
+         }
+         if (column > width)
+            return;
+      }
+      else
+      {
+         rhi_d3d9_rectangle(v, x, y, width, height);
+         if (textured)
+            rhi_d3d9_sprite_texels(g, v, x, y, width, height, texel & 0xff, (texel >> 8) & 0xff);
+         if (rhi_d3d9_list_triangles(v, 6, draw, filter, blend, g->MaskEvalAND != 0, &drawn, &clip, g->MaskSetOR != 0))
+            return;
+      }
    }
    rhi_d3d9_left_drawing(g, &bounds);
 }

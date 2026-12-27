@@ -629,6 +629,18 @@ void gpu_ov_capture(PS_GPU *g, uint16_t *dst, unsigned dpitch,
  * look for it, or the console's own */
 void GPU_SetFreeCapable(bool capable);
 
+/* The texel column i of a sprite that starts at an odd one gets, through
+ * the texture window (SPR_ODD_TEXEL, gpu_sprite.c). line: how many texels a
+ * cache line has */
+static INLINE unsigned gpu_sprite_odd_column(const PS_GPU *gpu, uint8_t u,
+      int32_t i, unsigned line)
+{
+   const unsigned second = i & 1;
+   const unsigned t      = ((uint8_t)(u + i - second) & ~(gpu->tww << 3) & 0xFF)
+      | ((gpu->twx & gpu->tww) << 3);
+   return (second && ((t + 1) & (line - 1))) ? t + 1 : t;
+}
+
 #ifdef __cplusplus
 }
 #endif

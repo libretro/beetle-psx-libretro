@@ -317,7 +317,7 @@ if 'textures' in MODES:
     drawmode(0); sprite(152, 112, 230, 240, 60, 40, CLUT4, 'raw')     # past the page's edge
     wait_bit(26)
     gp0(0xE2000000 | 0x1C | (0x1E << 5) | (0x08 << 10) | (0x04 << 15))    # 32 by 16 texels at (64,32)
-    drawmode(0); sprite(220, 112, 0, 0, 80, 40, CLUT4, 'raw')
+    drawmode(0); sprite(220, 112, 3, 0, 80, 40, CLUT4, 'raw')
     textured(1, CLUT8, *square(8, 160, 10, 20, 100, 50), raw=True)
     wait_bit(26)
     gp0(0xE2000000)
@@ -451,8 +451,8 @@ if 'redrawn' in MODES:
     block(384 + 100, 256 + 60, 48, 40, 0x303030, False); slants(384 + 100, 256 + 60)
     gp0(0x01000000)
     sprite(72, 64, 100, 60, 48, 40, 0, 'raw')
-    slants(136 + 3, 64 + 4); page(0); sprite(136, 64, 136 + 3, 64 + 4, 48, 40, 0, 'raw')  # onto itself, up
-    slants(205, 64); sprite(200, 64, 205, 64, 48, 40, 0, 'raw')                           # and to the left
+    slants(136 + 4, 64 + 4); page(0); sprite(136, 64, 136 + 4, 64 + 4, 48, 40, 0, 'raw')  # onto itself, up
+    slants(204, 64); sprite(200, 64, 204, 64, 48, 40, 0, 'raw')                           # and to the left
     copy(384 + 100, 256 + 60, 384 + 10, 256 + 120, 48, 40)
     page(AWAY); sprite(264, 64, 10, 120, 48, 40, 0, 'raw')                                # of a copy
     # The third: blended, masked, in a window, enlarged, through itself
