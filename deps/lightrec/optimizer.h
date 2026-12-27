@@ -15,6 +15,7 @@ __cnst _Bool opcode_reads_register(union code op, u8 reg);
 __cnst _Bool opcode_writes_register(union code op, u8 reg);
 __cnst u64 opcode_write_mask(union code op);
 __cnst _Bool has_delay_slot(union code op);
+s32 get_j_target_offset(const struct block *block, union code c);
 _Bool is_delay_slot(const struct opcode *list, unsigned int offset);
 __cnst _Bool opcode_has_load_delay(union code op);
 __cnst _Bool opcode_is_mfc(union code op);

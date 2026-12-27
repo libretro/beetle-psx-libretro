@@ -599,7 +599,8 @@ static int WriteStateChunk(StateMem *st, const char *sname, SFORMAT *sf)
    return(end_pos - data_start_pos);
 }
 
-static SFORMAT *FindSF(const char *name, SFORMAT *sf)
+/* name: len characters, no 0 after them */
+static SFORMAT *FindSF(const char *name, uint32_t len, SFORMAT *sf)
 {
    /* Size can sometimes be zero, so also check for the text name.  These two should both be zero only at the end of a struct. */
    while(sf->size || sf->name) 
@@ -612,7 +613,7 @@ static SFORMAT *FindSF(const char *name, SFORMAT *sf)
 
       if (sf->size == (uint32_t)~0) /* Link to another SFORMAT structure. */
       {
-         SFORMAT *temp_sf = FindSF(name, (SFORMAT*)sf->v);
+         SFORMAT *temp_sf = FindSF(name, len, (SFORMAT*)sf->v);
          if (temp_sf)
             return temp_sf;
       }
@@ -624,7 +625,7 @@ static SFORMAT *FindSF(const char *name, SFORMAT *sf)
          if (FastSaveStates)
             return sf;
          assert(sf->name);
-         if (!strcmp(sf->name, name))
+         if (strlen(sf->name) == len && !memcmp(sf->name, name, len))
             return sf;
       }
 
@@ -695,11 +696,8 @@ static int ReadStateChunk(StateMem *st, SFORMAT *sf, uint32_t size,
 {
    uint32_t end;
    uint32_t recorded_size;  /* In bytes */
-   uint8_t toa[1 + 256];    /* Don't change to char unless 
-                               cast toa[0] to unsigned to 
-                               smem_read() and other places. */
-   toa[0] = 0;
-   toa[1] = 0;
+   const char *name = "";   /* The field's, in the stream */
+   uint8_t  name_len = 0;
 
    if (size > st->len - st->loc)
       return 0;
@@ -710,13 +708,13 @@ static int ReadStateChunk(StateMem *st, SFORMAT *sf, uint32_t size,
       /* exclude text labels from fast savestates */
       if (!FastSaveStates)
       {
-         if (smem_read(st, toa, 1) != 1)
+         if (smem_read(st, &name_len, 1) != 1)
             return(0);
 
-         if (smem_read(st, toa + 1, toa[0]) != toa[0])
+         if (name_len > st->len - st->loc)
             return 0;
-
-         toa[1 + toa[0]] = 0;
+         name     = (const char*)st->data + st->loc;
+         st->loc += name_len;
       }
 
       /* Defensive: if we couldn't read the recorded-size word, the
@@ -726,7 +724,7 @@ static int ReadStateChunk(StateMem *st, SFORMAT *sf, uint32_t size,
       if (smem_read32le(st, &recorded_size) != 4)
          return 0;
 
-      tmp = FindSF((char*)toa + 1, sf);
+      tmp = FindSF(name, name_len, sf);
       /* Fix for unnecessary name checks, when we find 
        * it in the first slot, don't recheck that slot again.
        * Also necessary for fast savestates to work. */

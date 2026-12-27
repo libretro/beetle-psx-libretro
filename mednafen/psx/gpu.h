@@ -394,6 +394,10 @@ void     GPU_WriteDMAPatch(uint32_t V, uint32_t addr);
 void     GPU_BeginPGXPDepthGroup(void);
 uint32_t GPU_ReadDMA(void);
 bool     GPU_DMACanWrite(void);
+/* Of n words that DMA sends from RAM, at addr there, those that are pixels
+ * of a transfer to VRAM and leave it going on, taken at once as
+ * GPU_WriteDMA() takes them one by one: how many, 0 where it has to */
+uint32_t GPU_WriteDMAPixels(const uint32_t *src, uint32_t n);
 int32_t  GPU_DrawPaidTS(void);
 bool     GPU_DrawOwedAt(const int32_t sys_timestamp);
 /* (GPU_Update, GPU_Write, GPU_Read, GPU_VirtualAdvance and GPU_WakeVirtual

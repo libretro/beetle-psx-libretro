@@ -672,6 +672,59 @@ static INLINE void RunChannel(int32_t timestamp, int32_t clocks, int ch)
             DMACH[ch].WordCounter = DMACH[ch].BlockControl & 0xFFFF;
          }
 
+         /* Or as many words of it at once as nothing comes between: each is
+          * a clock, of those that are left */
+         if((ch == CH_GPU || ch == CH_MDEC_IN || ch == CH_MDEC_OUT)
+               && !(CRModeCache & 0x102) && !(DMACH[ch].CurAddr & 0x800003)
+               && DMACH[ch].ClockCounter > 1 && DMACH[ch].WordCounter > 1)
+         {
+            const uint32_t addr = DMACH[ch].CurAddr;
+            const uint32_t at   = addr & PSX_RAMMask();
+            uint32_t n          = DMACH[ch].WordCounter;
+            uint32_t done       = 0;
+
+            if(n > (uint32_t)DMACH[ch].ClockCounter)
+               n = DMACH[ch].ClockCounter;
+            if(n > (PSX_RAMMask() + 1 - at) >> 2)
+               n = (PSX_RAMMask() + 1 - at) >> 2;
+
+            if(ch == CH_GPU)
+            {
+               if(CRModeCache & 0x1)
+                  done = GPU_WriteDMAPixels((const uint32_t*)&MainRAM->data8[at], n);
+            }
+            else if(ch == CH_MDEC_IN)
+            {
+               if(CRModeCache & 0x1)
+                  done = MDEC_DMAWriteWords((const uint32_t*)&MainRAM->data8[at], n);
+            }
+            else if(!(CRModeCache & 0x1) && !PGXP_enabled())
+            {
+               uint32_t first = 0, last = 0;
+
+               done = MDEC_DMAReadWords((uint32_t*)MainRAM->data8,
+                     PSX_RAMMask() & ~3u, addr, n, &first, &last);
+#ifdef HAVE_LIGHTREC
+               if(done)
+               {
+                  if(!inv_count || first < inv_min)
+                     inv_min = first;
+                  if(!inv_count || last > inv_max)
+                     inv_max = last;
+               }
+#endif
+               inv_count += done;
+            }
+
+            if(done)
+            {
+               DMACH[ch].CurAddr       = (addr + (done << 2)) & 0xFFFFFF;
+               DMACH[ch].WordCounter  -= done;
+               DMACH[ch].ClockCounter -= done;
+               goto SkipPayloadStuff;
+            }
+         }
+
          /* Do the payload read/write */
          {
             uint32_t vtmp;

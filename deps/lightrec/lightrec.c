@@ -2768,6 +2768,21 @@ void lightrec_install_block(struct lightrec_state *state, struct block *block,
 			lightrec_recompiler_remove(state->rec, block2);
 	}
 
+	/* The covered blocks can have entry points that the new one lacks:
+	 * these go with their code. */
+	for (i = 0; code_current && i < c->nb_targets; i++) {
+		target = &c->targets[i];
+
+		if (!target->offset)
+			continue;
+
+		offset = block->pc + target->offset * sizeof(u32);
+		block2 = ENABLE_THREADED_COMPILER ? dead_blocks[i] :
+			lightrec_find_block(state->block_cache, offset);
+		if (block2)
+			remove_from_code_lut(state->block_cache, block2);
+	}
+
 	for (i = 0; code_current && i < c->nb_targets; i++) {
 		target = &c->targets[i];
 
@@ -3370,8 +3385,20 @@ void lightrec_invalidate(struct lightrec_state *state, u32 addr, u32 len)
 
 void lightrec_invalidate_all(struct lightrec_state *state)
 {
+	u32 offset, nb;
+
 	state->wait_loop = 0;
-	memset(state->code_lut, 0, lut_elm_size(state) * state->code_lut_size);
+
+	for (offset = 0; offset < state->code_lut_size; offset += nb) {
+		nb = state->code_lut_size - offset;
+		if (nb > 1 << LUT_PART_SHIFT)
+			nb = 1 << LUT_PART_SHIFT;
+		if (!state->lut_used[offset >> LUT_PART_SHIFT])
+			continue;
+		state->lut_used[offset >> LUT_PART_SHIFT] = 0;
+		memset(lut_address(state, offset), 0, nb * lut_elm_size(state));
+	}
+
 	if (state->patch_code_map)
 		memset(state->patch_code_map, 0, PATCH_MEM_SIZE / 4);
 }

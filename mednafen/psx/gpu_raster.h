@@ -1020,6 +1020,60 @@ static INLINE bool gpu_fbwrite_word(PS_GPU *g, uint32_t InData)
    return false;
 }
 
+/* n words of one, as many as there are left: true when it is complete */
+static INLINE bool gpu_fbwrite_words(PS_GPU *g, const uint32_t *src, uint32_t n)
+{
+   /* Native pixels in a row, with no test of the ones there: copied */
+   const bool store = GPU_TOUCHES_VRAM(g);
+   const bool plain = !store || (g->upscale_factor == 1
+      && !g->ov_view && !(g->MaskEvalAND && GPU_HAS_SW(g)));
+
+   while (n)
+   {
+      const uint32_t left = g->FBRW_X + g->FBRW_W - g->FBRW_CurX;
+      const uint32_t x    = g->FBRW_CurX & 1023;
+      uint32_t       run  = left < 1024 - x ? left / 2 : (1024 - x) / 2;
+
+      if (run > n)
+         run = n;
+      if (!plain || !run)
+      {
+         if (gpu_fbwrite_word(g, *src++))
+            return true;
+         n--;
+         continue;
+      }
+
+      if (store && GPU_ROW_MINE(g, g->FBRW_CurY))
+      {
+         uint16_t *dst       = &g->vram[(g->FBRW_CurY & 511) * 1024 + x];
+         const uint32_t mask = (uint32_t)g->MaskSetOR * 0x10001u;
+         uint32_t i;
+         for (i = 0; i < run; i++)
+         {
+            const uint32_t v = src[i] | mask;
+            dst[i * 2 + 0]   = (uint16_t)v;
+            dst[i * 2 + 1]   = (uint16_t)(v >> 16);
+         }
+      }
+
+      src          += run;
+      n            -= run;
+      g->FBRW_CurX += run * 2;
+      if (run * 2 == left)
+      {
+         g->FBRW_CurX = g->FBRW_X;
+         g->FBRW_CurY++;
+         if (g->FBRW_CurY == g->FBRW_Y + g->FBRW_H)
+         {
+            g->InCmd = INCMD_NONE;
+            return true;
+         }
+      }
+   }
+   return false;
+}
+
 /* A command, its words at CB, run on instance g */
 static INLINE void gpu_dispatch_command(PS_GPU *g, uint32_t cc, bool cont,
       const uint32_t *CB)

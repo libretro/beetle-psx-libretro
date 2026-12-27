@@ -4553,6 +4553,30 @@ static void rec_pgxp_cpu_track(struct lightrec_cstate *state,
 	call_to_c_wrapper(state, block, c.opcode, wrapper);
 }
 
+static bool is_local_branch_target(const struct block *block, u16 offset)
+{
+	const struct opcode *list = block->opcode_list;
+	unsigned int i;
+	s32 target;
+
+	for (i = 0; i < block->nb_ops; i++) {
+		if (!has_delay_slot(list[i].c) ||
+		    !op_flag_local_branch(list[i].flags))
+			continue;
+
+		if (list[i].c.i.op == OP_J)
+			target = get_j_target_offset(block, list[i].c);
+		else
+			target = i + 1 - op_flag_no_ds(list[i].flags)
+				+ (s16)list[i].i.imm;
+
+		if (target == offset)
+			return true;
+	}
+
+	return false;
+}
+
 void lightrec_rec_opcode(struct lightrec_cstate *state,
 			 const struct block *block, u16 offset)
 {
@@ -4571,10 +4595,17 @@ void lightrec_rec_opcode(struct lightrec_cstate *state,
 		lightrec_storeback_regs(reg_cache, _jit);
 		lightrec_regcache_reset(reg_cache);
 
-		pr_debug("Adding branch target at offset 0x%x\n", offset << 2);
-		target = &state->targets[state->nb_targets++];
-		target->offset = offset;
-		target->label = jit_indirect();
+		/* The table has room for the targets of all the local branches
+		 * (see lightrec_local_branches()), and for as many places that
+		 * are only resumed at: these can do without. */
+		if (state->nb_targets < LIGHTREC_MAX_TARGETS / 2 ||
+		    is_local_branch_target(block, offset)) {
+			pr_debug("Adding branch target at offset 0x%x\n",
+				 offset << 2);
+			target = &state->targets[state->nb_targets++];
+			target->offset = offset;
+			target->label = jit_indirect();
+		}
 	}
 
 	if (likely(op->opcode)) {

@@ -945,7 +945,7 @@ static void lightrec_patch_known_zero(struct opcode *op,
  * [0, nb_ops). Unlike the conditional branches, the target is absolute:
  * it does not move when the branch opcode is reordered, so no no-ds
  * adjustment is ever needed. */
-static s32 get_j_target_offset(const struct block *block, union code c)
+s32 get_j_target_offset(const struct block *block, union code c)
 {
 	u32 target = (block->pc & 0xf0000000) | (c.j.imm << 2);
 
@@ -1694,10 +1694,12 @@ static int lightrec_local_branches(struct lightrec_state *state, struct block *b
 {
 	const struct opcode *ds;
 	struct opcode *list;
-	unsigned int i;
+	unsigned int i, nb = 0;
 	s32 offset;
 
-	for (i = 0; i < block->nb_ops; i++) {
+	/* (a very long block has more of them than there is room for: the
+	 * others leave the block, and come back to it) */
+	for (i = 0; i < block->nb_ops && nb < LIGHTREC_MAX_TARGETS / 2; i++) {
 		list = &block->opcode_list[i];
 
 		if (should_emulate(list) || !is_local_branch(block, i))
@@ -1727,6 +1729,7 @@ static int lightrec_local_branches(struct lightrec_state *state, struct block *b
 		}
 
 		list->flags |= LIGHTREC_LOCAL_BRANCH;
+		nb++;
 	}
 
 	lightrec_reset_syncs(block);

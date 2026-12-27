@@ -23,4 +23,19 @@ else
    $CC $WARN -U__SSE2__ -o "$OUT" $SRC
    "./$OUT"
 fi
+
+# mdec.c's own fast paths (see mdec_words_test.c), the same way
+SRC=tools/mdec_idct/mdec_words_test.c
+WARN="-O2 -g -Wall -Werror -Wno-unused-function -I. -Ilibretro-common/include"
+$CC $WARN -o "$OUT" $SRC
+if [ -n "${RUN+x}" ]; then
+   $RUN "$EXE"
+else
+   "./$OUT"
+   $CC $WARN -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+      -o "$OUT" $SRC
+   "./$OUT"
+   $CC $WARN -U__SSE2__ -o "$OUT" $SRC
+   "./$OUT"
+fi
 rm -f "$OUT" "$OUT.exe"

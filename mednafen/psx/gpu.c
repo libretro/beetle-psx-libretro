@@ -2455,6 +2455,57 @@ void GPU_WriteDMA(uint32_t V, uint32_t addr)
    GPU_WriteCB(V, addr, false);
 }
 
+/* Up to n words of a picture on its way to VRAM (dma.c), but for its last:
+ * those taken here. The others go one by one. */
+uint32_t GPU_WriteDMAPixels(const uint32_t *src, uint32_t n)
+{
+#ifdef MSB_FIRST
+   (void)src;
+   (void)n;
+   return 0;
+#else
+   uint32_t left, i, marks = 0;
+
+   if (GPU.InCmd != INCMD_FBWRITE || GPU_BlitterFIFO.in_count
+         || gpu_uploads_kept || gpu_fifo_patch_in || PGXP_enabled())
+      return 0;
+
+   /* The last word hands the picture on */
+   left = GPU.FBRW_W * (GPU.FBRW_Y + GPU.FBRW_H - GPU.FBRW_CurY)
+      - (GPU.FBRW_CurX - GPU.FBRW_X);
+   left = (left + 1) / 2 - 1;
+   if (n > left)
+      n = left;
+   if (!n || n > 0x10000)
+      return 0;
+
+   GPU.idle_write_seen = true;
+   for (i = 0; i < n; i++)
+      marks |= (src[i] >> 24) == 0x1F;
+   if (marks)
+   {
+      GPU_Unlazy();
+      PSX_EventLazy(PSX_EVENT_DMA, false, 0);
+   }
+
+   /* The FIFO is left as they would have gone through it */
+   for (i = n > FASTFIFO_SIZE ? n - FASTFIFO_SIZE : 0; i < n; i++)
+   {
+      const uint32_t at = (GPU_BlitterFIFO.write_pos + i) & FASTFIFO_SIZE_MASK;
+      GPU_BlitterFIFO.data[at] = src[i];
+      gpu_fifo_patch          &= ~(1u << at);
+   }
+   GPU_BlitterFIFO.write_pos = (GPU_BlitterFIFO.write_pos + n) & FASTFIFO_SIZE_MASK;
+   GPU_BlitterFIFO.read_pos  = GPU_BlitterFIFO.write_pos;
+
+   if (GPU.role == GPU_ROLE_FRONT)
+      for (i = 0; i < n; i++)
+         gpu_thread_fbwrite(src[i]);
+   gpu_fbwrite_words(&GPU, src, n);
+   return n;
+#endif
+}
+
 /* A word of a patch's own list in patch memory (dma.c) */
 void GPU_WriteDMAPatch(uint32_t V, uint32_t addr)
 {

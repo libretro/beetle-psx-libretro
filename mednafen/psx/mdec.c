@@ -322,48 +322,61 @@ static INLINE uint16_t RGB_to_RGB555(uint8_t r, uint8_t g, uint8_t b)
  * range, which is within +/-512) and the channel assembly.  ^0x80
  * maps the signed [-128,127] result into the [0,255] byte domain.
  *
- * SSE2 has no 32-bit packed multiply (mullo_epi32 is SSE4.1) or
- * unsigned 32->16 pack, so MUL32 emulates the multiply via two
- * mul_epu32 halves; the channel values stay small enough that
- * packs_epi32 (signed) is exact.  NEON has vmulq_s32 / vmovn_s32
- * directly.
+ * Two pixels share their chroma, so what it adds to them is worked out
+ * once for both.
  */
 #if defined(__SSE2__)
-#define MDEC_MUL32(a, b) _mm_or_si128( \
-   _mm_and_si128(_mm_mul_epu32(a, b), _mm_set1_epi64x(0xFFFFFFFF)), \
-   _mm_slli_epi64(_mm_mul_epu32(_mm_srli_epi64(a, 32), _mm_srli_epi64(b, 32)), 32))
 #define MDEC_M9(v) _mm_min_epi16(_mm_max_epi16( \
    _mm_srai_epi16(_mm_slli_epi16(v, 7), 7), _mm_set1_epi16(-128)), _mm_set1_epi16(127))
+/* a and b by turns, 16 bits each, as a constant */
+#define MDEC_PAIR(a, b) _mm_set1_epi32((int)(((uint32_t)(uint16_t)(b) << 16) | (uint16_t)(a)))
 
 static INLINE void mdec_ycbcr_row(const int8_t *by, const int8_t *cb,
       const int8_t *cr, __m128i *R_out, __m128i *G_out, __m128i *B_out)
 {
-   __m128i y16 = _mm_srai_epi16(_mm_slli_epi16(
-                   _mm_unpacklo_epi8(_mm_loadl_epi64((const __m128i*)by), _mm_setzero_si128()), 8), 8);
-   int16_t cbd[8], crd[8];
-   int l;
-   for (l = 0; l < 4; l++) { cbd[2*l]=cbd[2*l+1]=cb[l]; crd[2*l]=crd[2*l+1]=cr[l]; }
-   {
-      __m128i CB = _mm_loadu_si128((const __m128i*)cbd);
-      __m128i CR = _mm_loadu_si128((const __m128i*)crd);
-      __m128i cb_lo=_mm_srai_epi32(_mm_unpacklo_epi16(CB,CB),16), cb_hi=_mm_srai_epi32(_mm_unpackhi_epi16(CB,CB),16);
-      __m128i cr_lo=_mm_srai_epi32(_mm_unpacklo_epi16(CR,CR),16), cr_hi=_mm_srai_epi32(_mm_unpackhi_epi16(CR,CR),16);
-      __m128i y_lo=_mm_srai_epi32(_mm_unpacklo_epi16(y16,y16),16), y_hi=_mm_srai_epi32(_mm_unpackhi_epi16(y16,y16),16);
-      const __m128i k359=_mm_set1_epi32(359),k454=_mm_set1_epi32(454),km88=_mm_set1_epi32(-88),km183=_mm_set1_epi32(-183),bias=_mm_set1_epi32(0x80);
-      __m128i r_lo=_mm_add_epi32(y_lo,_mm_srai_epi32(_mm_add_epi32(MDEC_MUL32(k359,cr_lo),bias),8));
-      __m128i r_hi=_mm_add_epi32(y_hi,_mm_srai_epi32(_mm_add_epi32(MDEC_MUL32(k359,cr_hi),bias),8));
-      __m128i b_lo=_mm_add_epi32(y_lo,_mm_srai_epi32(_mm_add_epi32(MDEC_MUL32(k454,cb_lo),bias),8));
-      __m128i b_hi=_mm_add_epi32(y_hi,_mm_srai_epi32(_mm_add_epi32(MDEC_MUL32(k454,cb_hi),bias),8));
-      __m128i a0=_mm_andnot_si128(_mm_set1_epi32(0x1F),MDEC_MUL32(km88,cb_lo));
-      __m128i a1=_mm_andnot_si128(_mm_set1_epi32(0x1F),MDEC_MUL32(km88,cb_hi));
-      __m128i c0=_mm_andnot_si128(_mm_set1_epi32(0x07),MDEC_MUL32(km183,cr_lo));
-      __m128i c1=_mm_andnot_si128(_mm_set1_epi32(0x07),MDEC_MUL32(km183,cr_hi));
-      __m128i g_lo=_mm_add_epi32(y_lo,_mm_srai_epi32(_mm_add_epi32(_mm_add_epi32(a0,c0),bias),8));
-      __m128i g_hi=_mm_add_epi32(y_hi,_mm_srai_epi32(_mm_add_epi32(_mm_add_epi32(a1,c1),bias),8));
-      *R_out = MDEC_M9(_mm_packs_epi32(r_lo,r_hi));
-      *G_out = MDEC_M9(_mm_packs_epi32(g_lo,g_hi));
-      *B_out = MDEC_M9(_mm_packs_epi32(b_lo,b_hi));
-   }
+   const __m128i zero = _mm_setzero_si128();
+   const __m128i one  = _mm_set1_epi16(1);
+   const __m128i Y    = _mm_srai_epi16(_mm_unpacklo_epi8(zero,
+            _mm_loadl_epi64((const __m128i*)by)), 8);
+   int32_t cb4, cr4;
+   __m128i CB, CR, r, g, b;
+
+   memcpy(&cb4, cb, 4);
+   memcpy(&cr4, cr, 4);
+   CB = _mm_srai_epi16(_mm_unpacklo_epi8(zero, _mm_cvtsi32_si128(cb4)), 8);
+   CR = _mm_srai_epi16(_mm_unpacklo_epi8(zero, _mm_cvtsi32_si128(cr4)), 8);
+
+   /* What each of the four adds to its two pixels: products in 32 bits,
+    * the rounding a product with 1 */
+   r = _mm_madd_epi16(_mm_unpacklo_epi16(CR, one), MDEC_PAIR(359, 0x80));
+   b = _mm_madd_epi16(_mm_unpacklo_epi16(CB, one), MDEC_PAIR(454, 0x80));
+   g = _mm_add_epi32(_mm_madd_epi16(_mm_unpacklo_epi16(
+               _mm_andnot_si128(_mm_set1_epi16(0x1F), _mm_mullo_epi16(CB, _mm_set1_epi16(-88))),
+               _mm_andnot_si128(_mm_set1_epi16(0x07), _mm_mullo_epi16(CR, _mm_set1_epi16(-183)))),
+            one), _mm_set1_epi32(0x80));
+   r = _mm_srai_epi32(r, 8);
+   g = _mm_srai_epi32(g, 8);
+   b = _mm_srai_epi32(b, 8);
+   r = _mm_packs_epi32(r, r);
+   g = _mm_packs_epi32(g, g);
+   b = _mm_packs_epi32(b, b);
+
+   r = _mm_add_epi16(Y, _mm_unpacklo_epi16(r, r));
+   g = _mm_add_epi16(Y, _mm_unpacklo_epi16(g, g));
+   b = _mm_add_epi16(Y, _mm_unpacklo_epi16(b, b));
+   *R_out = MDEC_M9(r);
+   *G_out = MDEC_M9(g);
+   *B_out = MDEC_M9(b);
+}
+
+/* Four pixels of 32 bits, to 12 bytes */
+static INLINE __m128i mdec_pack24(const __m128i p)
+{
+   const __m128i m = _mm_set_epi32(0, 0x00FFFFFF, 0, 0x00FFFFFF);
+   const __m128i v = _mm_or_si128(_mm_and_si128(p, m),
+         _mm_slli_epi64(_mm_and_si128(_mm_srli_epi64(p, 32), m), 24));
+   return _mm_or_si128(_mm_move_epi64(v),
+         _mm_slli_si128(_mm_srli_si128(v, 8), 6));
 }
 
 static INLINE void EncodeRow24(const int8_t *by, const int8_t *cb,
@@ -371,16 +384,17 @@ static INLINE void EncodeRow24(const int8_t *by, const int8_t *cb,
 {
    __m128i R, G, B;
    __m128i flip = _mm_set1_epi16((short)(0x80 ^ rgb_xor));
-   uint8_t r8[8], g8[8], b8[8];
-   int i;
+   __m128i rg, bx, lo, hi;
    mdec_ycbcr_row(by, cb, cr, &R, &G, &B);
-   R = _mm_xor_si128(_mm_and_si128(R, _mm_set1_epi16(0xFF)), flip);
-   G = _mm_xor_si128(_mm_and_si128(G, _mm_set1_epi16(0xFF)), flip);
-   B = _mm_xor_si128(_mm_and_si128(B, _mm_set1_epi16(0xFF)), flip);
-   _mm_storel_epi64((__m128i*)r8, _mm_packus_epi16(R, R));
-   _mm_storel_epi64((__m128i*)g8, _mm_packus_epi16(G, G));
-   _mm_storel_epi64((__m128i*)b8, _mm_packus_epi16(B, B));
-   for (i = 0; i < 8; i++) { out[i*3+0]=r8[i]; out[i*3+1]=g8[i]; out[i*3+2]=b8[i]; }
+   R  = _mm_xor_si128(_mm_and_si128(R, _mm_set1_epi16(0xFF)), flip);
+   G  = _mm_xor_si128(_mm_and_si128(G, _mm_set1_epi16(0xFF)), flip);
+   B  = _mm_xor_si128(_mm_and_si128(B, _mm_set1_epi16(0xFF)), flip);
+   rg = _mm_or_si128(R, _mm_slli_epi16(G, 8));
+   bx = B;
+   lo = mdec_pack24(_mm_unpacklo_epi16(rg, bx));
+   hi = mdec_pack24(_mm_unpackhi_epi16(rg, bx));
+   _mm_storeu_si128((__m128i*)out, _mm_or_si128(lo, _mm_slli_si128(hi, 12)));
+   _mm_storel_epi64((__m128i*)(out + 16), _mm_srli_si128(hi, 4));
 }
 
 static INLINE void EncodeRow16(const int8_t *by, const int8_t *cb,
@@ -397,7 +411,7 @@ static INLINE void EncodeRow16(const int8_t *by, const int8_t *cb,
    pix = _mm_xor_si128(pix, _mm_set1_epi16((short)pixel_xor));
    _mm_storeu_si128((__m128i*)out, pix);
 }
-#undef MDEC_MUL32
+#undef MDEC_PAIR
 #undef MDEC_M9
 
 #else /* MDEC_HAVE_NEON */
@@ -407,30 +421,30 @@ static INLINE void EncodeRow16(const int8_t *by, const int8_t *cb,
 static INLINE void mdec_ycbcr_row(const int8_t *by, const int8_t *cb,
       const int8_t *cr, int16x8_t *R_out, int16x8_t *G_out, int16x8_t *B_out)
 {
-   int16x8_t y16 = vmovl_s8(vld1_s8(by));
-   int16_t cbd[8], crd[8];
-   int l;
-   for (l = 0; l < 4; l++) { cbd[2*l]=cbd[2*l+1]=cb[l]; crd[2*l]=crd[2*l+1]=cr[l]; }
-   {
-      int16x8_t CB = vld1q_s16(cbd), CR = vld1q_s16(crd);
-      int32x4_t cb_lo=vmovl_s16(vget_low_s16(CB)), cb_hi=vmovl_s16(vget_high_s16(CB));
-      int32x4_t cr_lo=vmovl_s16(vget_low_s16(CR)), cr_hi=vmovl_s16(vget_high_s16(CR));
-      int32x4_t y_lo=vmovl_s16(vget_low_s16(y16)), y_hi=vmovl_s16(vget_high_s16(y16));
-      const int32x4_t bias=vdupq_n_s32(0x80);
-      int32x4_t r_lo=vaddq_s32(y_lo,vshrq_n_s32(vaddq_s32(vmulq_n_s32(cr_lo,359),bias),8));
-      int32x4_t r_hi=vaddq_s32(y_hi,vshrq_n_s32(vaddq_s32(vmulq_n_s32(cr_hi,359),bias),8));
-      int32x4_t b_lo=vaddq_s32(y_lo,vshrq_n_s32(vaddq_s32(vmulq_n_s32(cb_lo,454),bias),8));
-      int32x4_t b_hi=vaddq_s32(y_hi,vshrq_n_s32(vaddq_s32(vmulq_n_s32(cb_hi,454),bias),8));
-      int32x4_t a0=vbicq_s32(vmulq_n_s32(cb_lo,-88),vdupq_n_s32(0x1F));
-      int32x4_t a1=vbicq_s32(vmulq_n_s32(cb_hi,-88),vdupq_n_s32(0x1F));
-      int32x4_t c0=vbicq_s32(vmulq_n_s32(cr_lo,-183),vdupq_n_s32(0x07));
-      int32x4_t c1=vbicq_s32(vmulq_n_s32(cr_hi,-183),vdupq_n_s32(0x07));
-      int32x4_t g_lo=vaddq_s32(y_lo,vshrq_n_s32(vaddq_s32(vaddq_s32(a0,c0),bias),8));
-      int32x4_t g_hi=vaddq_s32(y_hi,vshrq_n_s32(vaddq_s32(vaddq_s32(a1,c1),bias),8));
-      *R_out = MDEC_M9(vcombine_s16(vmovn_s32(r_lo),vmovn_s32(r_hi)));
-      *G_out = MDEC_M9(vcombine_s16(vmovn_s32(g_lo),vmovn_s32(g_hi)));
-      *B_out = MDEC_M9(vcombine_s16(vmovn_s32(b_lo),vmovn_s32(b_hi)));
-   }
+   const int16x8_t Y = vmovl_s8(vld1_s8(by));
+   int8_t  c8[8];
+   int16x8_t C;
+   int16x4_t CB, CR, r, g, b;
+   int16x4x2_t d;
+
+   memcpy(&c8[0], cb, 4);
+   memcpy(&c8[4], cr, 4);
+   C  = vmovl_s8(vld1_s8(c8));
+   CB = vget_low_s16(C);
+   CR = vget_high_s16(C);
+
+   /* What each of the four adds to its two pixels */
+   r = vrshrn_n_s32(vmull_n_s16(CR, 359), 8);
+   b = vrshrn_n_s32(vmull_n_s16(CB, 454), 8);
+   g = vrshrn_n_s32(vaddl_s16(
+            vbic_s16(vmul_n_s16(CB, -88), vdup_n_s16(0x1F)),
+            vbic_s16(vmul_n_s16(CR, -183), vdup_n_s16(0x07))), 8);
+   d = vzip_s16(r, r);
+   *R_out = MDEC_M9(vaddq_s16(Y, vcombine_s16(d.val[0], d.val[1])));
+   d = vzip_s16(g, g);
+   *G_out = MDEC_M9(vaddq_s16(Y, vcombine_s16(d.val[0], d.val[1])));
+   d = vzip_s16(b, b);
+   *B_out = MDEC_M9(vaddq_s16(Y, vcombine_s16(d.val[0], d.val[1])));
 }
 
 static INLINE void EncodeRow24(const int8_t *by, const int8_t *cb,
@@ -438,16 +452,15 @@ static INLINE void EncodeRow24(const int8_t *by, const int8_t *cb,
 {
    int16x8_t R, G, B;
    int16x8_t flip = vdupq_n_s16((int16_t)(0x80 ^ rgb_xor));
-   uint8x8_t r8, g8, b8;
-   uint8_t rb[8], gb[8], bb[8];
-   int i;
+   uint8x8x3_t rgb;
    mdec_ycbcr_row(by, cb, cr, &R, &G, &B);
    R = veorq_s16(vandq_s16(R, vdupq_n_s16(0xFF)), flip);
    G = veorq_s16(vandq_s16(G, vdupq_n_s16(0xFF)), flip);
    B = veorq_s16(vandq_s16(B, vdupq_n_s16(0xFF)), flip);
-   r8 = vqmovun_s16(R); g8 = vqmovun_s16(G); b8 = vqmovun_s16(B);
-   vst1_u8(rb, r8); vst1_u8(gb, g8); vst1_u8(bb, b8);
-   for (i = 0; i < 8; i++) { out[i*3+0]=rb[i]; out[i*3+1]=gb[i]; out[i*3+2]=bb[i]; }
+   rgb.val[0] = vqmovun_s16(R);
+   rgb.val[1] = vqmovun_s16(G);
+   rgb.val[2] = vqmovun_s16(B);
+   vst3_u8(out, rgb);
 }
 
 static INLINE void EncodeRow16(const int8_t *by, const int8_t *cb,
@@ -764,7 +777,21 @@ void MDEC_Run(int32_t clocks)
 
                while(PixelBufferReadOffset < PixelBufferCount32)
                {
-                  { { case 9: if(!(FastFIFO_CanWrite(&OutFIFO))) { MDRPhase = 10 - MDRPhaseBias - 1; return; } }; FastFIFO_Write(&OutFIFO, LoadU32_LE(&PixelBuffer.pix32[PixelBufferReadOffset++])); };
+                  uint32_t room;
+                  case 9:
+                  room = FastFIFO_CanWrite(&OutFIFO);
+                  if(!room)
+                  {
+                     MDRPhase = 10 - MDRPhaseBias - 1;
+                     return;
+                  }
+                  /* (a bad state may have it past the end) */
+                  if(PixelBufferReadOffset >= PixelBufferCount32)
+                     break;
+                  if(room > PixelBufferCount32 - PixelBufferReadOffset)
+                     room = PixelBufferCount32 - PixelBufferReadOffset;
+                  while(room--)
+                     FastFIFO_Write(&OutFIFO, LoadU32_LE(&PixelBuffer.pix32[PixelBufferReadOffset++]));
                }
             } while(InCounter != 0xFFFF);
          }
@@ -866,6 +893,71 @@ uint32_t MDEC_DMARead(uint32_t* offs)
    }
 
    return(V);
+}
+
+uint32_t MDEC_DMAWriteWords(const uint32_t *src, uint32_t n)
+{
+   uint32_t i;
+
+   /* (the decoder takes a word when it is ready for it, however many more
+    * there are behind) */
+   if (n > FastFIFO_CanWrite(&InFIFO))
+      n = FastFIFO_CanWrite(&InFIFO);
+   for (i = 0; i < n; i++)
+      FastFIFO_Write(&InFIFO, LoadU32_LE(&src[i]));
+   if (n)
+      MDEC_Run(0);
+   return n;
+}
+
+uint32_t MDEC_DMAReadWords(uint32_t *ram, uint32_t mask, uint32_t addr,
+      uint32_t n, uint32_t *first, uint32_t *last)
+{
+   uint32_t i, low = UINT32_MAX, high = 0;
+
+   if (n > OutFIFO.in_count)
+      n = OutFIFO.in_count;
+
+   /* A read may have the decoder go on, to a command that drops the words
+    * not read yet: not while it only has a block's pixels to put in their
+    * place, or waits for its clock or for input */
+   if (MDRPhase + 1 == 9)
+   {
+      if (PixelBufferReadOffset >= PixelBufferCount32)
+         return 0;
+      if (n > PixelBufferCount32 - PixelBufferReadOffset)
+         n = PixelBufferCount32 - PixelBufferReadOffset;
+   }
+   else if (!MDEC_IsBlocked() && ClockCounter > 0)
+      return 0;
+
+   for (i = 0; i < n; i++)
+   {
+      uint32_t offs = (RAMOffsetY & 0x7) * RAMOffsetWWS, at;
+
+      if (RAMOffsetY & 0x08)
+         offs -= RAMOffsetWWS * 7;
+      RAMOffsetCounter--;
+      if (!RAMOffsetCounter)
+      {
+         RAMOffsetCounter = RAMOffsetWWS;
+         RAMOffsetY++;
+      }
+
+      at = (addr + ((i + offs) << 2)) & mask;
+      StoreU32_LE(&ram[at >> 2], FastFIFO_Read(&OutFIFO));
+      if (at < low)
+         low = at;
+      if (at > high)
+         high = at;
+   }
+   if (n)
+   {
+      *first = low;
+      *last  = high;
+      MDEC_Run(0);
+   }
+   return n;
 }
 
 bool MDEC_IsBlocked(void)

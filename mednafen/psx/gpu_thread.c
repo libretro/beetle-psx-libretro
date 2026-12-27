@@ -327,9 +327,7 @@ static void gpu_back_run(PS_GPU *g, uint32_t *rec)
          gpu_back_cmd(g, p);
          break;
       case GPU_REC_FBWRITE:
-         for (i = 0; i < len; i++)
-            if (gpu_fbwrite_word(g, p[i]))
-               break;
+         gpu_fbwrite_words(g, p, len);
          break;
       case GPU_REC_GP1:
          gpu_back_gp1(g, p[0]);

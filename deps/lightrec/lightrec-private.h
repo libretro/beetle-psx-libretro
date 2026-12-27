@@ -104,6 +104,9 @@
  * patch memory mapped */
 #define PATCH_LUT_SIZE	(PATCH_MEM_SIZE >> 2)
 
+/* code_lut's entries in one of its parts (lut_used) */
+#define LUT_PART_SHIFT	9
+
 #define REG_LO 32
 #define REG_HI 33
 #define REG_TEMP (offsetof(struct lightrec_state, temp_reg) / sizeof(u32))
@@ -244,7 +247,7 @@ struct lightrec_compiled {
 struct lightrec_cstate {
 	struct lightrec_state *state;
 
-	struct lightrec_branch local_branches[512];
+	struct lightrec_branch local_branches[LIGHTREC_MAX_TARGETS];
 	struct lightrec_branch_target targets[LIGHTREC_MAX_TARGETS];
 	u16 movi_temp[32];
 	/* The registers whose LUI waits in movi_temp for the opcode that
@@ -408,6 +411,11 @@ struct lightrec_state {
 	u8 in_free;
 	u32 free_cycle;
 
+	/* The parts of code_lut that have been written to since it was last
+	 * cleared: a savestate's load clears those alone */
+	u8 lut_used[(((RAM_WINDOW_SIZE + BIOS_SIZE + PATCH_MEM_SIZE) >> 2)
+		     >> LUT_PART_SHIFT) + 1];
+
 	void *code_lut[];
 };
 
@@ -509,6 +517,9 @@ static inline void * lut_read(struct lightrec_state *state, u32 offset)
 static inline void lut_write(struct lightrec_state *state, u32 offset, void *ptr)
 {
 	void **lut_entry = lut_address(state, offset);
+
+	if (ptr)
+		state->lut_used[offset >> LUT_PART_SHIFT] = 1;
 
 	if (lut_is_32bit(state))
 		*(u32 *) lut_entry = (u32)(uintptr_t) ptr;
