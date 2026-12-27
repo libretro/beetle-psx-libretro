@@ -11652,17 +11652,12 @@ static void renderer_build_line_quad(Renderer *self,
       dydk = dy / abs_dx;
 
       if (dx > 0.0f)
-      {
-         /* Right */
-         pad_x1 = 1.0f;
-         pad_y1 = dydk;
-      }
+         pad_x1 = 1.0f; /* Right */
       else
-      {
-         /* Left */
-         pad_x0 = 1.0f;
-         pad_y0 = -dydk;
-      }
+         pad_x0 = 1.0f; /* Left */
+      /* Through the middle of the pixels at both ends */
+      pad_y0 = -0.5f * dydk;
+      pad_y1 =  0.5f * dydk;
    }
    else
    {
@@ -11672,17 +11667,11 @@ static void renderer_build_line_quad(Renderer *self,
       dxdk = dx / abs_dy;
 
       if (dy > 0.0f)
-      {
-         /* Down */
-         pad_y1 = 1.0f;
-         pad_x1 = dxdk;
-      }
+         pad_y1 = 1.0f; /* Down */
       else
-      {
-         /* Up */
-         pad_y0 = 1.0f;
-         pad_x0 = -dxdk;
-      }
+         pad_y0 = 1.0f; /* Up */
+      pad_x0 = -0.5f * dxdk;
+      pad_x1 =  0.5f * dxdk;
    }
 
    { const float x0 = input[0].x + pad_x0;

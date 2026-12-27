@@ -10757,6 +10757,8 @@ void rhi_gl_push_quad(
  * polygons. GP0 line endpoints remain integral. Eligible native draws reuse
  * this builder, widen the quad and trim it to the original PS1 pixel pattern;
  * PGXP and upscaled draws keep the untrimmed coverage. */
+/* A strip one pixel thick, from the far side of the pixel at one end to that
+ * of the pixel at the other, and through the middle of both. */
 static void gl_build_line_quad(gl_command_vertex output[4],
       const gl_command_vertex input[2])
 {
@@ -10792,15 +10794,11 @@ static void gl_build_line_quad(gl_command_vertex output[4],
       fill_dx = 0.0f;
       fill_dy = 1.0f;
       if (dx > 0.0f)
-      {
          pad_x1 = 1.0f;
-         pad_y1 = slope;
-      }
       else
-      {
          pad_x0 = 1.0f;
-         pad_y0 = -slope;
-      }
+      pad_y0 = -0.5f * slope;
+      pad_y1 =  0.5f * slope;
    }
    else
    {
@@ -10808,15 +10806,11 @@ static void gl_build_line_quad(gl_command_vertex output[4],
       fill_dx = 1.0f;
       fill_dy = 0.0f;
       if (dy > 0.0f)
-      {
          pad_y1 = 1.0f;
-         pad_x1 = slope;
-      }
       else
-      {
          pad_y0 = 1.0f;
-         pad_x0 = -slope;
-      }
+      pad_x0 = -0.5f * slope;
+      pad_x1 =  0.5f * slope;
    }
 
    x0 = input[0].position[0] + pad_x0;
