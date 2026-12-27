@@ -294,18 +294,19 @@ static bool starts_with(const char *p, const char *end, const char *prefix)
    return true;
 }
 
-/* Reads SYSTEM.CNF, or its first sector when it is longer. Returns how much of it there is. */
-static uint32_t read_system_cnf(libcrypt_read_t read, void *userdata, uint32_t root, uint32_t root_length,
-      uint8_t *data)
+/* SYSTEM.CNF, or its first sector when it is longer, and how much of it there is. */
+static const uint8_t *find_system_cnf(libcrypt_lend_t lend, void *userdata, uint32_t root, uint32_t root_length,
+      uint32_t *size)
 {
    uint32_t sector;
 
    for (sector = 0; sector < ISO_MAX_ROOT_SECTORS && sector * ISO_SECTOR_SIZE < root_length; sector++)
    {
-      uint32_t pos = 0;
+      const uint8_t *data = lend(userdata, root + sector);
+      uint32_t       pos  = 0;
 
-      if (!read(userdata, root + sector, data))
-         return 0;
+      if (!data)
+         return NULL;
 
       /* A record does not go on in the next sector; the rest of this one is zeroes. */
       while (pos + 33 < ISO_SECTOR_SIZE && data[pos] >= 34 && pos + data[pos] <= ISO_SECTOR_SIZE)
@@ -320,14 +321,13 @@ static uint32_t read_system_cnf(libcrypt_read_t read, void *userdata, uint32_t r
             const uint32_t location = read_le32(record + 2);
             const uint32_t length   = read_le32(record + 10);
 
-            if (!read(userdata, location, data))
-               return 0;
-            return (length < ISO_SECTOR_SIZE) ? length : ISO_SECTOR_SIZE;
+            *size = (length < ISO_SECTOR_SIZE) ? length : ISO_SECTOR_SIZE;
+            return lend(userdata, location);
          }
          pos += record[0];
       }
    }
-   return 0;
+   return NULL;
 }
 
 /* The value of the BOOT line: the program's path. */
@@ -395,24 +395,24 @@ static bool contains(const char *text, const char *end, const char *word)
    return false;
 }
 
-bool libcrypt_identify(libcrypt_read_t read, void *userdata, libcrypt_disc_t *disc)
+bool libcrypt_identify(libcrypt_lend_t lend, void *userdata, libcrypt_disc_t *disc)
 {
-   uint8_t     sector[ISO_SECTOR_SIZE];
-   char        created[ISO_PVD_CREATED_LENGTH];
-   char        serial[11];
-   const char *path     = NULL;
-   const char *path_end = NULL;
-   uint32_t    length;
-   unsigned    i;
-   bool        by_date;
+   const uint8_t *sector   = lend(userdata, ISO_PVD_SECTOR);
+   const char    *path     = NULL;
+   const char    *path_end = NULL;
+   uint32_t       length   = 0;
+   char           created[ISO_PVD_CREATED_LENGTH];
+   char           serial[11];
+   unsigned       i;
+   bool           by_date;
 
-   if (!read(userdata, ISO_PVD_SECTOR, sector) || sector[0] != 1 || memcmp(sector + 1, "CD001", 5) != 0)
+   if (!sector || sector[0] != 1 || memcmp(sector + 1, "CD001", 5) != 0)
       return false;
    memcpy(created, sector + ISO_PVD_CREATED, sizeof(created));
 
-   length = read_system_cnf(read, userdata, read_le32(sector + ISO_PVD_ROOT_LOCATION),
-         read_le32(sector + ISO_PVD_ROOT_LENGTH), sector);
-   if (!find_boot_path((const char*)sector, length, &path, &path_end))
+   sector = find_system_cnf(lend, userdata, read_le32(sector + ISO_PVD_ROOT_LOCATION),
+         read_le32(sector + ISO_PVD_ROOT_LENGTH), &length);
+   if (!sector || !find_boot_path((const char*)sector, length, &path, &path_end))
       return false;
 
    by_date = !serial_from_path(path, path_end, serial);

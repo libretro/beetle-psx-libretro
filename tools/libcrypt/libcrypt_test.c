@@ -261,6 +261,29 @@ static void check_disc(const char *what, const uint32_t *expected)
    }
 }
 
+/* The same for subchannel reads alone. */
+static void check_pw(const char *what, const uint32_t *expected)
+{
+   bool     ok   = false;
+   CDIF    *cdif = CDIF_Open(&ok, "disc", false, true);
+   uint8_t  pw[96];
+   uint32_t lba;
+
+   check(ok && cdif, what, 0);
+   if (!cdif)
+      return;
+   for (lba = 14105 - 150; lba < the_disc.sectors; lba++)
+   {
+      const bool marked = *expected == lba + 150;
+
+      check(CDIF_ReadRawSectorPWOnly(cdif, pw, lba, false)
+            && q_is_good(pw) == !marked, what, lba + 150);
+      if (marked)
+         expected++;
+   }
+   CDIF_Close(cdif);
+}
+
 /* The volume with bytes of it changed, for libcrypt_identify() alone. */
 static uint32_t rng = 1;
 
@@ -270,20 +293,25 @@ static uint32_t next_random(void)
    return rng >> 8;
 }
 
-static bool damaged_read(void *userdata, uint32_t sector, uint8_t *data)
+static const uint8_t *damaged_lend(void *userdata, uint32_t sector)
 {
-   unsigned i;
+   static uint8_t *data;
+   unsigned        i;
 
    (void)userdata;
+   /* What was lent is gone, so that holding on to it shows. */
+   free(data);
+   data = NULL;
    if (sector >= the_disc.sectors)
-      return false;
+      return NULL;
+   data = (uint8_t*)malloc(2048);
    disc_user_data(&the_disc, sector, data);
    if (sector != 16)
       for (i = next_random() % 6; i; i--)
          data[next_random() % 128] = (uint8_t)next_random();
    if (next_random() % 8 == 0)
       memset(data + 6, (int)(next_random() & 0xFF), 2048 - 6);
-   return true;
+   return data;
 }
 
 int main(void)
@@ -310,7 +338,17 @@ int main(void)
    static const uint32_t named_marks[] = {
       14231, 14236, 14899, 14904, 15056, 15061, 15130, 15135, 15628, 15633,
       16031, 16036, 16101, 16106, 16167, 16172, 0};
-   static const uint32_t own_marks[] = {14105, 14110, 14231, 14236, 0};
+   static const uint32_t own_marks[] = {
+      14105, 14110, 14231, 14236, 14485, 14490, 14579, 14584, 0};
+   static const uint32_t all_places[] = {
+      14105, 14110, 14231, 14236, 14485, 14490, 14579, 14584, 14649, 14654,
+      14899, 14904, 15056, 15061, 15130, 15135, 15242, 15247, 15312, 15317,
+      15378, 15383, 15628, 15633, 15919, 15924, 16031, 16036, 16101, 16106,
+      16167, 16172,
+      42045, 42050, 42166, 42171, 42432, 42437, 42580, 42585, 42671, 42676,
+      42813, 42818, 43012, 43017, 43177, 43182, 43289, 43294, 43354, 43359,
+      43408, 43413, 43634, 43639, 43963, 43968, 44054, 44059, 44159, 44164,
+      44312, 44317, 0};
    uint32_t short_marks[17];
    unsigned i;
 
@@ -328,6 +366,10 @@ int main(void)
    check_disc("marks of the image", own_marks);
    set_disc(boot, no_date, DISC_SECTORS, own_marks, true);
    check_disc("marks of the image, not in its subchannel reads", own_marks);
+
+   /* a subchannel with nothing in it is wrong everywhere: no marks */
+   set_disc(boot, no_date, DISC_SECTORS, all_places, true);
+   check_pw("blank subchannel", marks);
 
    memcpy(short_marks, marks, 16 * sizeof(marks[0]));
    short_marks[16] = 0;
@@ -378,11 +420,12 @@ int main(void)
       libcrypt_disc_t disc;
       uint32_t        sectors[LIBCRYPT_MAX_SECTORS];
 
-      if (libcrypt_identify(damaged_read, NULL, &disc)
+      if (libcrypt_identify(damaged_lend, NULL, &disc)
             && libcrypt_sectors(&disc, 0xFFFFFFFFu, sectors)
             > LIBCRYPT_MAX_SECTORS)
          check(false, "damaged volume", i);
    }
+   damaged_lend(NULL, the_disc.sectors);
 
    printf("libcrypt: %u of %u checks failed\n", failures, checks);
    return failures ? 1 : 0;

@@ -92,9 +92,21 @@ chdman info -v -i "$WORK/chain/child.chd" | grep -q "%  Copy from parent" \
 chdman createcd -f -c cdzs,cdfl -i "$WORK/grandchild.cue" \
    -op "$WORK/chain/child.chd" -o "$WORK/chain/grandchild.chd" >/dev/null 2>&1
 
+# Room for a subchannel with nothing in it, which chdman does not write from a
+# cue sheet: the track metadata says there is one, and it is all zeroes. It
+# reads as the cue sheet does, whose subchannel is synthesized.
+chdman createcd -f -c none -i "$WORK/base.cue" -o "$WORK/none.chd" \
+   >/dev/null 2>&1
+python3 - "$WORK/none.chd" "$WORK/blank.chd" <<'EOF'
+import sys
+data = open(sys.argv[1], 'rb').read()
+assert data.count(b'SUBTYPE:NONE') > 0
+open(sys.argv[2], 'wb').write(data.replace(b'SUBTYPE:NONE', b'SUBTYPE:RW  '))
+EOF
+
 export ASAN_OPTIONS=detect_leaks=1:abort_on_error=1
 fail=0
-for c in cdzs cdlz cdzl cdfl; do
+for c in cdzs cdlz cdzl cdfl none blank; do
    for m in file memcache; do
       "$WORK/chd_read_test" "$WORK/base.cue" "$WORK/$c.chd" "$m" | tail -1 \
          | grep -q PASS || { echo "FAIL: $c ($m)"; fail=1; }

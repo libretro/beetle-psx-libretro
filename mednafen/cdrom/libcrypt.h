@@ -25,11 +25,12 @@ typedef struct libcrypt_disc
    uint8_t     flags;
 } libcrypt_disc_t;
 
-/* Reads the 2048 bytes of user data of a sector, counted from the start of the data track. */
-typedef bool (*libcrypt_read_t)(void *userdata, uint32_t sector, uint8_t *data);
+/* Lends the 2048 bytes of user data of a sector, counted from the start of the data track, until it is
+ * called again. NULL when they cannot be read. */
+typedef const uint8_t *(*libcrypt_lend_t)(void *userdata, uint32_t sector);
 
 /* Whether the disc is a protected one, by its volume descriptor and the program it boots. */
-bool     libcrypt_identify(libcrypt_read_t read, void *userdata, libcrypt_disc_t *disc);
+bool     libcrypt_identify(libcrypt_lend_t lend, void *userdata, libcrypt_disc_t *disc);
 
 /* The sectors whose Q has a wrong CRC, in ascending order, as absolute positions (00:02:00 is
  * 150). Those from end on are left out. Returns how many there are. */

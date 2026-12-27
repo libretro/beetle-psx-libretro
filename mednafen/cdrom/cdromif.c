@@ -261,21 +261,18 @@ typedef struct CDIF_LibCryptReader
    uint8_t *raw;     /* SECTOR_RAW_BYTES, off the read thread's stack */
 } CDIF_LibCryptReader;
 
-static bool CDIF_LibCryptRead(void *userdata, uint32_t sector, uint8_t *data)
+static const uint8_t *CDIF_LibCryptLend(void *userdata, uint32_t sector)
 {
    const CDIF_LibCryptReader *reader = (const CDIF_LibCryptReader *)userdata;
    CDAccess                  *cda    = reader->cdif->disc_cdaccess;
    const TOC                 *toc    = &reader->cdif->disc_toc;
-   uint8_t                   *raw    = reader->raw;
 
    sector += toc->tracks[toc->first_track].lba;
-   if (sector >= toc->tracks[100].lba)
-      return false;
-   if (!cda->Read_Raw_Sector(cda, raw, (int32_t)sector)
-         || raw[12 + 3] != 2)
-      return false;
-   memcpy(data, raw + 12 + 4 + 8, 2048);
-   return true;
+   if (sector >= toc->tracks[100].lba
+         || !cda->Read_Raw_Sector(cda, reader->raw, (int32_t)sector)
+         || reader->raw[12 + 3] != 2)
+      return NULL;
+   return reader->raw + 12 + 4 + 8;
 }
 
 /* Whether the CRC of the Q in 96 bytes of interleaved subchannel is right. */
@@ -292,8 +289,12 @@ static bool CDIF_QIsGood(const uint8_t *pw)
 
 /* Finds out which sectors of the disc that went in LibCrypt has marked.
  * The marks an image has of its own, from its subchannel or an SBI file,
- * go before those of the key that is known for the disc. Runs where the
- * image is read, with nobody else reading it. */
+ * go before those of the key that is known for the disc: eight sectors at
+ * least, one for each bit that is set in a key, and half of them at most. A
+ * subchannel with nothing in it has all of them wrong. Runs where the image
+ * is read, with nobody else reading it. */
+#define LIBCRYPT_MIN_MARKS 8
+
 static void CDIF_FindLibCrypt(CDIF *cdif)
 {
    CDIF_LibCryptReader reader;
@@ -310,7 +311,7 @@ static void CDIF_FindLibCrypt(CDIF *cdif)
    reader.raw  = (uint8_t *)malloc(SECTOR_RAW_BYTES);
    if (!reader.raw)
       return;
-   if (!libcrypt_identify(CDIF_LibCryptRead, &reader, &disc))
+   if (!libcrypt_identify(CDIF_LibCryptLend, &reader, &disc))
       goto done;
 
    /* the marks are all on the first track; positions count from 00:02:00 */
@@ -333,6 +334,10 @@ static void CDIF_FindLibCrypt(CDIF *cdif)
       if (!CDIF_QIsGood(pw))
          cdif->LibCryptSectors[cdif->LibCryptCount++] = lba;
    }
+
+   if (cdif->LibCryptCount < LIBCRYPT_MIN_MARKS
+         || cdif->LibCryptCount > count / 2)
+      cdif->LibCryptCount = 0;
 
    if (cdif->LibCryptCount)
       log_cb(RETRO_LOG_INFO, "[LibCrypt] %s, marked by the image.\n",

@@ -891,7 +891,14 @@ static bool CDAccess_CHD_Read_Raw_Sector(CDAccess *base_self, uint8_t *buf,
                && ct->SubchannelMode != CDRF_SUBM_NONE)
          {
             const uint8_t *sub = sector + 2352;
+            unsigned       i;
 
+            /* All zeroes is room for a subchannel and not one: Q always
+             * has its first byte set. The synthesized one stays. */
+            for (i = 0; i < 96 && !sub[i]; i++);
+
+            if (i == 96)
+               return true;
             if (ct->SubchannelMode == CDRF_SUBM_RW_RAW)
                memcpy(buf + 2352, sub, 96);
             else /* CDRF_SUBM_RW: deinterleaved on disc, re-interleave it. */
