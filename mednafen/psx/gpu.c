@@ -1157,8 +1157,11 @@ bool GPU_StockTime(void)
 
 unsigned GPU_DrawField(const PS_GPU *g)
 {
-   return (g == &GPU && gpu_stock.on) ? gpu_stock.readout
-      : g->field_ram_readout;
+   if (g != &GPU)
+      return g->field_ram_readout;
+   if (gpu_stock.on)
+      return gpu_stock.in_vblank ? 0 : gpu_stock.readout;
+   return GPU.InVBlank ? 0 : GPU.field_ram_readout;
 }
 
 /* The scan and the console's own time are one at a console's frame end

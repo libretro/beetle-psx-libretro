@@ -566,9 +566,10 @@ void GPU_GameTime(const int32_t sys_timestamp);
  * clock ratio is made again for it */
 void GPU_SetStockTime(bool on);
 bool GPU_StockTime(void);
-/* The field whose rows drawing skips in 480i without dfe: the console's
- * own, which with its time kept is not the scan's (a setting's scan has
- * its fields at the setting's rate) */
+/* The field whose rows drawing skips in 480i without dfe, 0 in vblank: with
+ * DisplayFB_YStart it is GPUSTAT bit 31, which the GPU goes by (nugget,
+ * tests/gpu/dfe-480i). The console's own, which with its time kept is not
+ * the scan's (a setting's scan has its fields at the setting's rate) */
 unsigned GPU_DrawField(const PS_GPU *g);
 /* The scan's own line and field made the console's at a console frame
  * end if it is off the present grid (a state loaded, the presents a field

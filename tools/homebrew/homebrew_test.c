@@ -14,6 +14,8 @@
  *           the GPU is ready, are all drawn
  *   mdec    a block's data read by the processor right after its input; a
  *           quantiser scale of 0 takes the coefficients in plain order
+ *   skip    in 480i the lines not drawn are those of GPUSTAT bit 31, in
+ *           VBlank and out of it (nugget, tests/gpu/dfe-480i)
  *
  * usage: homebrew_test <core> <case>
  * Runs in the current directory: it writes the EXE there. */
@@ -166,6 +168,89 @@ static void fill_vblanks(void)
    NOP();
 }
 
+static void gp0(uint32_t v)
+{
+   li(T0, v);
+   SW(T0, 0x1810, S0);
+}
+
+/* Until the GPU's status has a bit */
+static void wait_stat(uint32_t bit)
+{
+   unsigned loop;
+   li(T1, bit);
+   loop = at;
+   LW(T0, 0x1814, S0);
+   NOP();
+   op(((uint32_t)T0 << 21) | (T1 << 16) | (T0 << 11) | 0x24); /* and */
+   BEQ(T0, ZERO, loop);
+   NOP();
+}
+
+static void mark_end(int off)
+{
+   unsigned loop;
+   li(T0, 0x600DDA7Au);
+   SW(T0, off, A2);
+   loop = at;
+   BEQ(ZERO, ZERO, loop);
+   NOP();
+}
+
+/* A rectangle of 2x16 drawn in SKIP_FIELDS fields, half of them in VBlank:
+ * the status and what is then in VRAM, 17 words each at OUT_AT */
+#define SKIP_FIELDS 16
+
+static void draw_fields(void)
+{
+   unsigned i, loop;
+   li(A2, 0x80000000u + OUT_AT);
+   for (i = 0; i < SKIP_FIELDS; i++)
+   {
+      gp1(0x05000000u | ((i & 4) << 8));     /* from line 0 or 1 */
+      SW(ZERO, 0x1070, S0);
+      loop = at;
+      LW(T0, 0x1070, S0);
+      NOP();
+      ANDI(T0, T0, 1);
+      BEQ(T0, ZERO, loop);
+      NOP();
+      li(T0, i >= SKIP_FIELDS / 2 ? 40000 : 400);
+      loop = at;
+      ADDIU(T0, T0, -1);
+      BNE(T0, ZERO, loop);
+      NOP();
+      wait_stat(1u << 26);
+      gp0(0xE1000400u);
+      gp0(0x60000000u);
+      gp0((64u << 16) | 640u);
+      gp0((16u << 16) | 2u);
+      wait_stat(1u << 26);
+      gp0(0xE1000000u);
+      gp0(0x60FFFFFFu);
+      gp0((64u << 16) | 640u);
+      gp0((16u << 16) | 2u);
+      wait_stat(1u << 26);
+      LW(T0, 0x1814, S0);
+      NOP();
+      SW(T0, 0, A2);
+      gp0(0xC0000000u);
+      gp0((64u << 16) | 640u);
+      gp0((16u << 16) | 2u);
+      wait_stat(1u << 27);
+      li(A0, 16);
+      loop = at;
+      LW(T0, 0x1810, S0);
+      ADDIU(A2, A2, 4);
+      SW(T0, 0, A2);
+      ADDIU(A0, A0, -1);
+      BNE(A0, ZERO, loop);
+      NOP();
+      ADDIU(A2, A2, 4);
+   }
+   mark_end(0);
+}
+
 static void display(uint32_t mode, unsigned top, unsigned bottom)
 {
    gp1(0x00000000u);
@@ -262,6 +347,14 @@ static void build(const char *name)
          display(0x01, 19, 259);
       send_data(0x1810);
       fill_vblanks();
+      return;
+   }
+   if (!strcmp(name, "skip"))
+   {
+      display(0x27, 16, 256);
+      send_data(0x1810);
+      gp0(0xE4000000u | (511u << 10) | 1023u);
+      draw_fields();
       return;
    }
    if (!strcmp(name, "pal"))
@@ -438,7 +531,7 @@ int main(int argc, char **argv)
 
    if (argc < 3)
    {
-      fprintf(stderr, "usage: %s <core> <vblank|last|last-field|last-pal|pal|fifo|mdec>\n",
+      fprintf(stderr, "usage: %s <core> <vblank|last|last-field|last-pal|pal|fifo|mdec|skip>\n",
             argv[0]);
       return 2;
    }
@@ -534,6 +627,38 @@ int main(int argc, char **argv)
          return 1;
       }
       printf("ok   homebrew mdec: read as it is decoded, in plain order\n");
+      return 0;
+   }
+
+   if (!strcmp(name, "skip"))
+   {
+      unsigned seen = 0;
+      if (rd32(ram + OUT_AT + SKIP_FIELDS * 68) != 0x600DDA7Au)
+      {
+         printf("FAIL homebrew skip: the program did not end\n");
+         return 1;
+      }
+      for (n = 0; n < SKIP_FIELDS; n++)
+      {
+         const uint8_t *p    = ram + OUT_AT + n * 68;
+         const unsigned bit  = (unsigned)(rd32(p) >> 31);
+         unsigned y;
+         seen |= (n < SKIP_FIELDS / 2 ? 1u : 4u) << bit;
+         for (y = 0; y < 16; y++)
+            if ((rd32(p + 4 + y * 4) != 0) != ((y & 1) != bit))
+            {
+               printf("FAIL homebrew skip: field %d, line %u is %08x with"
+                     " bit 31 %u\n", n, y, (unsigned)rd32(p + 4 + y * 4),
+                     bit);
+               return 1;
+            }
+      }
+      if (seen != 15)
+      {
+         printf("FAIL homebrew skip: bit 31 did not change (%x)\n", seen);
+         return 1;
+      }
+      printf("ok   homebrew skip: the lines of bit 31\n");
       return 0;
    }
 
