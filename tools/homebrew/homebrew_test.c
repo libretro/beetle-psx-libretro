@@ -14,6 +14,8 @@
  *           the GPU is ready, are all drawn
  *   mdec    a block's data read by the processor right after its input; a
  *           quantiser scale of 0 takes the coefficients in plain order
+ *   dots    timer 0 counts the whole dots of a line, at each width, the 368
+ *           pixel one among them (nugget, tests/gpu/gpustat-mirror)
  *   skip    in 480i the lines not drawn are those of GPUSTAT bit 31, in
  *           VBlank and out of it (nugget, tests/gpu/dfe-480i)
  *
@@ -197,6 +199,44 @@ static void mark_end(int off)
    NOP();
 }
 
+/* The dots of 64 lines at each width, at OUT_AT */
+static const uint32_t dot_modes[5] = { 0x00, 0x01, 0x02, 0x03, 0x40 };
+
+static void count_dots(void)
+{
+   unsigned i, loop;
+   li(A2, 0x80000000u + OUT_AT);
+   for (i = 0; i < 5; i++)
+   {
+      gp1(0x08000000u | dot_modes[i]);
+      li(T0, 0x100);
+      SW(T0, 0x1104, S0);
+      SW(T0, 0x1114, S0);
+      NOP();
+      LW(A0, 0x1110, S0);
+      loop = at;
+      LW(T0, 0x1110, S0);
+      NOP();
+      BEQ(T0, A0, loop);
+      NOP();
+      LW(A1, 0x1100, S0);
+      loop = at;
+      LW(T0, 0x1110, S0);
+      NOP();
+      op(((uint32_t)T0 << 21) | (A0 << 16) | (T0 << 11) | 0x23); /* subu */
+      ANDI(T0, T0, 0xFFFF);
+      op_i(0x0B, T0, T0, 65);                                    /* sltiu */
+      BNE(T0, ZERO, loop);
+      NOP();
+      LW(T1, 0x1100, S0);
+      NOP();
+      op(((uint32_t)T1 << 21) | (A1 << 16) | (T1 << 11) | 0x23);
+      ANDI(T1, T1, 0xFFFF);
+      SW(T1, (int)i * 4, A2);
+   }
+   mark_end(20);
+}
+
 /* A rectangle of 2x16 drawn in SKIP_FIELDS fields, half of them in VBlank:
  * the status and what is then in VRAM, 17 words each at OUT_AT */
 #define SKIP_FIELDS 16
@@ -347,6 +387,12 @@ static void build(const char *name)
          display(0x01, 19, 259);
       send_data(0x1810);
       fill_vblanks();
+      return;
+   }
+   if (!strcmp(name, "dots"))
+   {
+      gp1(0);
+      count_dots();
       return;
    }
    if (!strcmp(name, "skip"))
@@ -531,7 +577,7 @@ int main(int argc, char **argv)
 
    if (argc < 3)
    {
-      fprintf(stderr, "usage: %s <core> <vblank|last|last-field|last-pal|pal|fifo|mdec|skip>\n",
+      fprintf(stderr, "usage: %s <core> <vblank|last|last-field|last-pal|pal|fifo|mdec|dots|skip>\n",
             argv[0]);
       return 2;
    }
@@ -630,6 +676,28 @@ int main(int argc, char **argv)
       return 0;
    }
 
+   if (!strcmp(name, "dots"))
+   {
+      static const unsigned dots[5] = { 341, 426, 682, 853, 487 };
+      if (rd32(ram + OUT_AT + 20) != 0x600DDA7Au)
+      {
+         printf("FAIL homebrew dots: the program did not end\n");
+         return 1;
+      }
+      for (n = 0; n < 5; n++)
+      {
+         const unsigned got = (unsigned)rd32(ram + OUT_AT + n * 4);
+         /* (when it is read is a few dots off) */
+         if (got + 24 < dots[n] * 64 || got > dots[n] * 64 + 24)
+         {
+            printf("FAIL homebrew dots: mode %02x has %u in 64 lines, not"
+                  " %u\n", (unsigned)dot_modes[n], got, dots[n] * 64);
+            return 1;
+         }
+      }
+      printf("ok   homebrew dots: whole ones in every line\n");
+      return 0;
+   }
    if (!strcmp(name, "skip"))
    {
       unsigned seen = 0;

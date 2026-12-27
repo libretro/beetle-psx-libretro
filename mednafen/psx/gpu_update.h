@@ -73,8 +73,8 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
       GPU.LineClockCounter -= chunk_clocks;
 
       GPU.DotClockCounter += chunk_clocks;
-      dot_clocks = GPU.DotClockCounter / DotClockRatios[GPU.DisplayMode & 0x3];
-      GPU.DotClockCounter -= dot_clocks * DotClockRatios[GPU.DisplayMode & 0x3];
+      dot_clocks = GPU.DotClockCounter / DotClockRatios[dmc];
+      GPU.DotClockCounter -= dot_clocks * DotClockRatios[dmc];
 
       if (!(GPU_UPDATE_STOCK && gpu_stock.on))
          TIMER_AddDotClocks(dot_clocks);
@@ -164,6 +164,9 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
              * with the field (no VBlank would ever come otherwise) */
             vert_end     = GPU.VertEnd < GPU.LinesPerField ? GPU.VertEnd : 0;
             GPU.PhaseChange = !GPU.PhaseChange;
+            /* The whole dots of a line are counted, no more (nugget,
+             * tests/gpu/gpustat-mirror) */
+            GPU.DotClockCounter = 0;
 
             /* A frame ends here, unless the display goes on: then it ends
              * with the display or, at the latest, the field (below), so

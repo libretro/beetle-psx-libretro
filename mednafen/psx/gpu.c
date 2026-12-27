@@ -1265,6 +1265,7 @@ static void gpu_stock_line_end(const int32_t sys_timestamp)
       gpu_stock.scanline     = (gpu_stock.scanline + 1) % gpu_stock.lines;
       vert_end               = GPU.VertEnd < gpu_stock.lines ? GPU.VertEnd : 0;
       gpu_stock.phase_change = !gpu_stock.phase_change;
+      gpu_stock.dot_clocks   = 0;
 
       /* its frame's end, where the console's run ends (GPU_UpdateInt's
        * three places) */
@@ -1336,7 +1337,7 @@ static void gpu_stock_line_end(const int32_t sys_timestamp)
 /* The time that passed, on the console's clock */
 static void gpu_stock_advance(const int32_t sys_timestamp, int32_t sys_clocks)
 {
-   static const uint32_t ratios[4] = { 10, 8, 5, 4 };
+   static const uint32_t ratios[5] = { 10, 8, 5, 4, 7 };
    int32_t clocks;
 
    gpu_stock.clocks += (uint64_t)sys_clocks * gpu_stock.ratio;
@@ -1344,7 +1345,8 @@ static void gpu_stock_advance(const int32_t sys_timestamp, int32_t sys_clocks)
    gpu_stock.clocks -= (uint64_t)clocks << 16;
    while (clocks > 0)
    {
-      const uint32_t ratio = ratios[GPU.DisplayMode & 0x3];
+      const uint32_t ratio = ratios[(GPU.DisplayMode & 0x40) ? 4
+         : (GPU.DisplayMode & 0x3)];
       uint32_t dots;
       int32_t chunk = clocks;
 
