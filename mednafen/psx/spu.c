@@ -738,8 +738,9 @@ static INLINE void SPU_DecodeWord(SPU_Voice *voice)
    {
       int32_t sample = (int16_t)(coded & 0xF000) >> shift;
 
-      sample += ((m2 * weight_m2) >> 6);
-      sample += ((m1 * weight_m1) >> 6);
+      /* (a bit more until the two are summed: nugget,
+       * tests/spu/adpcm-decode) */
+      sample += (((m2 * weight_m2) >> 5) + ((m1 * weight_m1) >> 5)) >> 1;
 
       /* Saturate to signed 16-bit. The decoded sample is fed
        * back into the M1/M2 history for the next nibble's
@@ -975,6 +976,19 @@ static INLINE void SPU_RunEnvelope(SPU_Voice *voice, const unsigned n)
       if(ADSR->Phase == ADSR_DECAY && (uint16_t)ADSR->EnvLevel < ADSR->SustainLevel)
          ADSR->Phase++;
    }
+}
+
+/* Each product is rounded down to one bit more than the result (nugget,
+ * tests/spu/adpcm-decode) */
+static INLINE int32_t SPU_Interpolate(const int16_t *buf, const uint32_t pos,
+      const uint32_t phase)
+{
+   const int16_t *fir = FIR_Table[phase >> 4];
+
+   return (((buf[pos] * fir[0]) >> 14)
+         + ((buf[(pos + 1) & 0x1F] * fir[1]) >> 14)
+         + ((buf[(pos + 2) & 0x1F] * fir[2]) >> 14)
+         + ((buf[(pos + 3) & 0x1F] * fir[3]) >> 14)) >> 1;
 }
 
 static INLINE void SPU_CheckIRQAddr(uint32_t addr)
@@ -1724,13 +1738,8 @@ static void SPU_RunSample(void)
          voice_pvs = (int16_t)LFSR;
       else
       {
-         const int si = voice->DecodeReadPos;
-         const int pi = ((voice->CurPhase & 0xFFF) >> 4);
-
-         voice_pvs = ((voice->DecodeBuffer[(si + 0) & 0x1F] * FIR_Table[pi][0]) +
-               (voice->DecodeBuffer[(si + 1) & 0x1F] * FIR_Table[pi][1]) +
-               (voice->DecodeBuffer[(si + 2) & 0x1F] * FIR_Table[pi][2]) +   
-               (voice->DecodeBuffer[(si + 3) & 0x1F] * FIR_Table[pi][3])) >> 15;
+         voice_pvs = SPU_Interpolate(voice->DecodeBuffer,
+               voice->DecodeReadPos, voice->CurPhase & 0xFFF);
       }
 
       voice_pvs = (voice_pvs * (int16_t)voice->ADSR.EnvLevel) >> 15;
@@ -1967,16 +1976,6 @@ static void SPU_MixRowWide(int32_t *accum, const int32_t *out,
    uint32_t s;
    for(s = 0; s < n; s++)
       accum[s] += (out[s] * volume[s]) >> 15;
-}
-
-static INLINE int32_t SPU_Interpolate(const int16_t *buf, const uint32_t pos,
-      const uint32_t phase)
-{
-   const int16_t *fir = FIR_Table[phase >> 4];
-
-   return (buf[pos] * fir[0] + buf[(pos + 1) & 0x1F] * fir[1]
-         + buf[(pos + 2) & 0x1F] * fir[2]
-         + buf[(pos + 3) & 0x1F] * fir[3]) >> 15;
 }
 
 /* The volumes of n samples, the sweep going on */

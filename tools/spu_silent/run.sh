@@ -31,7 +31,7 @@ case "$CORE" in
    *) CORE="$(pwd)/$CORE" ;;
 esac
 
-PINNED="257744cf a699d158 137088"
+PINNED="30bb2112 355433b4 137088"
 
 $CC -std=c89 -pedantic -Wall -Wno-long-long -O1 -Ilibretro-common/include \
    -o "$HOST" tools/spu_silent/spu_silent_test.c $LIBS

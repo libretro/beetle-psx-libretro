@@ -43,8 +43,8 @@ while [ "$seed" -lt $((FIRST + SEEDS)) ]; do
 done
 
 # With transfers to the SPU, which the time between events moves: pinned
-for pinned in "1:31b727e6 8cf394a8 137088" "2:a17cff9b 2a4ee964 137088" \
-      "3:f7b54124 4a5817f9 137088"; do
+for pinned in "1:10b92ef8 bc6c932c 137088" "2:a73ce78f dc56f427 137088" \
+      "3:5a97f548 212593d5 137088"; do
    python3 "$TOOLS/gen_sound_exe.py" sound.exe "${pinned%%:*}" dma
    rows="$(./host "$CORE" on sound.exe 128)"
    if [ "$rows" = "${pinned#*:}" ]; then
