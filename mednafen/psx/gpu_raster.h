@@ -141,8 +141,8 @@ static uint16_t *ov_fill_row(PS_GPU *g, unsigned y, unsigned x,
       unsigned w, unsigned y0, unsigned h);
 static void ov_texel_put(PS_GPU *g, uint32_t x, uint32_t y, uint16_t v);
 
-#include "gpu_common.h"
 #include "rhi/rhi_resolution.h"
+#include "gpu_common.h"
 
 /* Column phases shared by the raster lanes, rebuilt after they settle
  * (defined in gpu.c) */

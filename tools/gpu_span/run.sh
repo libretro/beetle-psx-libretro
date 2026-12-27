@@ -73,13 +73,13 @@ pgxp()
 # (compilers for 64-bit ARM join a multiplication and an addition into one
 # that rounds once: PGXP's vertices are a little other ones there)
 case "$($CC -dumpmachine)" in
-   aarch64*|arm64*) p1=2188173954 p2=952255215  p4=2072185825 ;;
-   *)               p1=3225107824 p2=2831963797 p4=835198579 ;;
+   aarch64*|arm64*) p1=1765113834 p2=517718065  p4=2084604746 ;;
+   *)               p1=3049521767 p2=1038399420 p4=1950034634 ;;
 esac
 for thread in disabled enabled; do
-   pgxp "1x(native)" disabled disabled $thread 28983346
-   pgxp 2x disabled disabled $thread 1675913169
-   pgxp 4x disabled disabled $thread 1968953362
+   pgxp "1x(native)" disabled disabled $thread 2482941099
+   pgxp 2x disabled disabled $thread 2620124121
+   pgxp 4x disabled disabled $thread 2558366681
    pgxp "1x(native)" "memory only" enabled $thread $p1
    pgxp 2x "memory only" enabled $thread $p2
    pgxp 4x "memory only" enabled $thread $p4

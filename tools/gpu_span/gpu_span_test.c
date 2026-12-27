@@ -77,9 +77,9 @@ struct pinned
 /* From the scalar renderer (an ARMv7 build without NEON), FRAMES frames. */
 static const struct pinned pins[] =
 {
-   { "1x", 0x3f9b89b2u, 0x699cb235u },
-   { "2x", 0xb957beabu, 0x669e695du },
-   { "4x", 0x69ab585fu, 0xc1bb0055u }
+   { "1x", 0x71d9b052u, 0x699cb235u },
+   { "2x", 0xdf9c5edau, 0x669e695du },
+   { "4x", 0xbef69c0cu, 0xc1bb0055u }
 };
 
 /* Main RAM after FRAMES frames, the same at every internal resolution:

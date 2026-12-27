@@ -595,15 +595,20 @@ static INLINE void RecalcTexWindowStuff(PS_GPU *g)
 #define GPU_FORCE_INLINE static INLINE
 #endif
 
+/* Where in the cache the texel at gro goes */
+GPU_FORCE_INLINE uint32_t gpu_texel_index(const uint32_t gro, const int TM_VAL)
+{
+   return (TM_VAL == 0) ? (((gro >> 2) & 0x3) | ((gro >> 8) & 0xFC))
+      : (((gro >> 2) & 0x7) | ((gro >> 7) & 0xF8));
+}
+
 /* The cache entry with the texel at gro (its halfword in VRAM), filled where
  * it holds another line */
 GPU_FORCE_INLINE const struct TexCache_t *gpu_texel_line(PS_GPU *g,
       const uint32_t gro, const int TM_VAL, const int TRACK_LIT)
 {
    const uint32_t gro_line = gro & ~3u;
-   const uint32_t idx      = (TM_VAL == 0)
-      ? (((gro >> 2) & 0x3) | ((gro >> 8) & 0xFC))
-      : (((gro >> 2) & 0x7) | ((gro >> 7) & 0xF8));
+   const uint32_t idx      = gpu_texel_index(gro, TM_VAL);
    struct TexCache_t *c    = &g->TexCache[idx];
 
    if (TRACK_LIT)
@@ -904,6 +909,134 @@ DEFINE_GetTexel(TM2_tk, 2, 1)
 #define GPU_GETTEXEL(TM, TK)   GPU_GETTEXEL_##TK(TM)
 #define GPU_GETTEXEL_0(TM)     GetTexel_TM##TM
 #define GPU_GETTEXEL_1(TM)     GetTexel_TM##TM##_tk
+
+/*
+ * Drawing over the texture that is read.  Later consoles hold what they
+ * draw back until there are 32 pixels to write, or 16 where VRAM is read
+ * for each of them, and have the next line of the texture cache read ahead
+ * (nugget, tests/gpu/texture-feedback): a primitive does not see all that
+ * it has drawn itself.  A span or a sprite's row that takes texels from
+ * where it goes is drawn through gpu_held, with that delay.  How it goes on
+ * from one row to the next was not measured: here all of a row is written
+ * by its end.
+ */
+
+/* If the w pixels of native row y from x are, at least in part, where the
+ * texture page has its texels. The window's masks are ignored. */
+GPU_FORCE_INLINE bool gpu_reads_itself(const PS_GPU *g, uint32_t y,
+      uint32_t x, uint32_t w, const int TM_VAL)
+{
+   uint32_t tx, tw;
+   if ((y & 511) - g->SUCV.TWY_ADD > 255)
+      return false;
+   /* whole 4-halfword cache lines: a miss fills from fbtex_x & ~3 */
+   tx = ((g->SUCV.TWX_ADD >> (2 - TM_VAL)) & ~3u) & 1023;
+   tw = (256u >> (2 - TM_VAL)) + 8;
+   /* The pixels never go over VRAM's edge.  The page may. */
+   return ((x - tx) & 1023) < tw || ((tx - x) & 1023) < w;
+}
+
+/* The pixels held back, shaded and ready to be plotted */
+#define GPU_HELD_MAX ((32 + 16) * PSX_MAX_RESOLUTION_SCALE)
+typedef struct
+{
+   uint32_t count;
+   uint32_t step;   /* so many are written at a time */
+   uint32_t ahead;  /* when there are so many more: texels are read by then */
+   uint16_t pix[GPU_HELD_MAX];
+   uint8_t  drawn[GPU_HELD_MAX];
+} gpu_held;
+
+static INLINE void gpu_held_start(gpu_held *h, int tm, int bm, int me,
+      uint32_t scale)
+{
+   h->count = 0;
+   h->step  = ((bm >= 0 || me) ? 16 : 32) * scale;
+   /* (with more pixels, the next texel is half a native one early) */
+   h->ahead = (16u >> tm) * scale - scale / 2;
+}
+
+/* The first n have been written. */
+static INLINE void gpu_held_drop(gpu_held *h, uint32_t n)
+{
+   h->count -= n;
+   memmove(h->pix, h->pix + n, h->count * sizeof(h->pix[0]));
+   memmove(h->drawn, h->drawn + n, h->count);
+}
+
+/* A scaled row of a native one, other than the first.  The first is the
+ * console's, goes through the texture cache, and is where texels are taken
+ * from; it may have been drawn already, so in place of the pixels that the
+ * span goes over this one reads its own.  What is in the cache it takes
+ * from there, but leaves it as it is. */
+typedef struct
+{
+   uint32_t offset;    /* of the scaled row from the first, in VRAM */
+   uint32_t start;     /* the span's first native pixel in VRAM */
+   uint32_t width;     /* in native pixels */
+   uint32_t line;      /* the cache line in texels, ~0 for none */
+   uint16_t texels[4];
+} gpu_held_row;
+
+static INLINE uint16_t gpu_held_row_texel(const PS_GPU *g, gpu_held_row *row,
+      int32_t u, int32_t v, int tm)
+{
+   const uint32_t u_ext = (u & g->SUCV.TWX_AND) + g->SUCV.TWX_ADD;
+   const uint32_t at    = (((v & g->SUCV.TWY_AND) + g->SUCV.TWY_ADD) << 10)
+      + ((u_ext >> (2 - tm)) & 1023);
+   uint16_t       texel;
+
+   if (row->line != (at & ~3u))
+   {
+      const struct TexCache_t *c = &g->TexCache[gpu_texel_index(at, tm)];
+      const uint16_t *from = g->vram + (at >> 10) * g->native_row_stride;
+      uint32_t i;
+      row->line = at & ~3u;
+      if (c->Tag == row->line)
+         memcpy(row->texels, c->Data, sizeof(row->texels));
+      else for (i = 0; i < 4; i++)
+      {
+         const uint32_t x = (row->line & 1023) + i;
+         row->texels[i] = from[x * g->upscale_factor
+            + (row->line + i - row->start < row->width ? row->offset : 0)];
+      }
+   }
+   texel = row->texels[at & 3];
+   if (tm == 0)
+      return g->CLUT_Cache[(texel >> ((u_ext & 3) * 4)) & 0xF];
+   if (tm == 1)
+      return g->CLUT_Cache[(texel >> ((u_ext & 1) * 8)) & 0xFF];
+   return texel;
+}
+
+static NO_INLINE uint16_t gpu_held_texel(PS_GPU *g, int32_t u, int32_t v,
+      int tm, int track)
+{
+#ifdef GPU_HAVE_THREAD
+   if (track)
+      return tm == 0 ? GetTexel_TM0_tk(g, u, v)
+         : tm == 1 ? GetTexel_TM1_tk(g, u, v) : GetTexel_TM2_tk(g, u, v);
+#endif
+   return tm == 0 ? GetTexel_TM0(g, u, v)
+      : tm == 1 ? GetTexel_TM1(g, u, v) : GetTexel_TM2(g, u, v);
+}
+
+#define GPU_HELD_PLOT(PLOT, bm, me, args) \
+   do { \
+      switch ((bm) * 2 + ((me) != 0)) \
+      { \
+         case -1: PLOT##_BMopaque_ME1_T1 args; break; \
+         case 0:  PLOT##_BMavg_ME0_T1 args;    break; \
+         case 1:  PLOT##_BMavg_ME1_T1 args;    break; \
+         case 2:  PLOT##_BMadd_ME0_T1 args;    break; \
+         case 3:  PLOT##_BMadd_ME1_T1 args;    break; \
+         case 4:  PLOT##_BMsub_ME0_T1 args;    break; \
+         case 5:  PLOT##_BMsub_ME1_T1 args;    break; \
+         case 6:  PLOT##_BMaddq_ME0_T1 args;   break; \
+         case 7:  PLOT##_BMaddq_ME1_T1 args;   break; \
+         default: PLOT##_BMopaque_ME0_T1 args; break; \
+      } \
+   } while (0)
 
 /* The template-style GetTexel dispatcher previously here is gone
  * in stage 5; callers now reference the right GetTexel_TM<n>

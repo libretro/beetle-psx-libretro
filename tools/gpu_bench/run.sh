@@ -46,7 +46,7 @@ check()
 }
 check "1x(native)" disabled 275A430D
 check "1x(native)" enabled  275A430D
-check 4x           disabled EA6B7785
-check 4x           enabled  EA6B7785
+check 4x           disabled 4448929D
+check 4x           enabled  4448929D
 rm -f "$HOST"
 exit $fail

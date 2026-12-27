@@ -234,6 +234,51 @@ do { \
       (gpu)->SUCV.TWX_ADD--; \
 } while (0)
 
+#ifdef GPU_DRAW_PART
+/* The row of a textured sprite that may read what it writes, with the writes
+ * held back (gpu_common.h) */
+static NO_INLINE void DrawSpriteRowHeld(PS_GPU *gpu, int32_t x, int32_t y,
+      int32_t w, uint8_t u, int32_t u_inc, uint8_t v, bool odd, bool second,
+      uint32_t color, int tm, int mo, int bm, int me, int track)
+{
+   gpu_held held;
+   uint32_t i;
+
+   gpu_held_start(&held, mo, bm, me, 1);
+   do
+   {
+      uint16_t fbw;
+      if (held.count == held.step + held.ahead)
+      {
+         for (i = 0; i < held.step; i++)
+            if (held.drawn[i])
+               GPU_HELD_PLOT(PlotNativePixel, bm, me,
+                     (gpu, x + i, y, held.pix[i]));
+         x += held.step;
+         gpu_held_drop(&held, held.step);
+      }
+      if (odd && second)
+         SPR_ODD_READ(gpu, (uint8_t)(u - 1), mo,
+               fbw = gpu_held_texel(gpu, (uint8_t)(u - 1), v, mo, track));
+      else
+         fbw = gpu_held_texel(gpu, u, v, mo, track);
+      held.drawn[held.count] = fbw != 0;
+      if (fbw && tm)
+      {
+         uint8_t *dither_offset = &gpu->DitherLUT[2][0][3];
+         fbw = ModTexel(dither_offset, fbw, (color & 0xFF),
+               ((color >> 8) & 0xFF), ((color >> 16) & 0xFF));
+      }
+      held.pix[held.count++] = fbw;
+      second                 = !second;
+      u                     += u_inc;
+   } while (--w > 0);
+   for (i = 0; i < held.count; i++)
+      if (held.drawn[i])
+         GPU_HELD_PLOT(PlotNativePixel, bm, me, (gpu, x + i, y, held.pix[i]));
+}
+#endif
+
 /* TRACK_LIT: drawn by a lane drawing bands, its rows and its texture
  * cache reads stamped (gpu.h, tc_pos) */
 #define DEFINE_DrawSpriteX(SUFFIX, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, FX_LIT, FY_LIT, TRACK_LIT) \
@@ -314,6 +359,14 @@ GPU_DRAW_LOCAL void DrawSprite_##SUFFIX(PS_GPU *gpu, int32_t x_arg, int32_t y_ar
             int _vn = DrawSpriteFillVec(gpu, x_start, y, x_bound - x_start, \
                   fill_color, (BM_VAL), (ME_LIT)); \
             x = x_start + _vn; \
+         } \
+         if ((T_LIT) && x_bound > x_start && gpu_reads_itself(gpu, y, \
+                  x_start, x_bound - x_start, (MO_LIT))) \
+         { \
+            DrawSpriteRowHeld(gpu, x_start, y, x_bound - x_start, u, u_inc, \
+                  v, odd, (x_start - x_arg) & 1, color, (TM_LIT), (MO_LIT), \
+                  (BM_VAL), (ME_LIT), (TRACK_LIT)); \
+            x = x_bound; \
          } \
          for (; MDFN_LIKELY(x < x_bound); x++) \
          { \

@@ -1079,8 +1079,8 @@ GPU_SPAN_INLINE gpu_texels gpu_texel_walk_next(PS_GPU *gpu, gpu_texel_walk *t,
 
 /*
  * Vectorised inner loop for the *textured* span, affine or perspective-
- * corrected, at every upscale factor.  Returns the pixels consumed;
- * all of them, or 0: the macro's scalar loop runs the whole span then.
+ * corrected, at every upscale factor.  Returns the pixels consumed: all of
+ * them, or 0 without vectors, where the macro's scalar loop draws it.
  *
  * Texels are fetched one at a time, in pixel order (gpu_texel_walk_next),
  * so the emulated texture cache and its DrawTimeAvail charges see exactly
@@ -1098,13 +1098,12 @@ GPU_SPAN_INLINE gpu_texels gpu_texel_walk_next(PS_GPU *gpu, gpu_texel_walk *t,
  *
  * The scalar loop writes pixel i before it fetches texel i + 1; fetching
  * a block first is the same only when no fetch can read a pixel this span
- * writes.  A span whose destination row and columns can fall inside the
- * texture window's VRAM rectangle therefore goes to the scalar loop.
+ * writes.  The caller has drawn one that may by DrawSpanHeld.
  *
  * GOURAUD_LIT/TM_LIT/MO_LIT/DITHER_ON/BM_VAL/ME_LIT are literal ints from
  * the macro, so this specialises per call site.
  */
-GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row, unsigned native_y,
+GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row,
       unsigned dither_y, int32_t x, int32_t w,
       i_group *igp, const i_deltas *idl, const bool pct,
       const int GOURAUD_LIT, const int TM_LIT, const int MO_LIT,
@@ -1127,25 +1126,6 @@ GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row, unsigned native_y,
    uint32x4_t     r0, r1, g0, g1, b0, b1;
    int16x8_t      d;
 #endif
-
-   /* Texture window rectangle in native VRAM halfwords: rows
-    * TWY_ADD .. TWY_ADD + 255, columns (TWX_ADD .. TWX_ADD + 255) >> (2 - MO)
-    * wrapped at 1024.  Conservative: the window masks are ignored. */
-   {
-      const uint32_t nrow  = native_y & 511;
-      const uint32_t ty0   = gpu->SUCV.TWY_ADD;
-      if (nrow - ty0 <= 255)
-      {
-         /* whole 4-halfword cache lines: a miss fills from fbtex_x & ~3 */
-         const uint32_t tx0 = ((gpu->SUCV.TWX_ADD >> (2 - MO_LIT)) & ~3u) & 1023;
-         const uint32_t tw  = (256u >> (2 - MO_LIT)) + 8;
-         const uint32_t dx0 = gpu_span_native_coord(gpu, x);
-         const uint32_t dx1 = gpu_span_native_coord(gpu, x + w - 1);
-         /* dx0 <= dx1 < 1024: the span never wraps.  The window may. */
-         if (((dx0 - tx0) & 1023) < tw || ((tx0 - dx0) & 1023) <= dx1 - dx0)
-            return 0;
-      }
-   }
 
    gpu_texel_walk_start(gpu, &walk, igp, idl);
    if (pct)
@@ -1395,7 +1375,7 @@ GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row, unsigned native_y,
    return w;
 }
 #else /* SSE2 || NEON */
-GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row, unsigned native_y,
+GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row,
       unsigned dither_y, int32_t x, int32_t w,
       i_group *igp, const i_deltas *idl, const bool pct,
       const int GOURAUD_LIT, const int TM_LIT, const int MO_LIT,
@@ -1463,6 +1443,75 @@ GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row, unsigned native_y,
             tex_u = ig.u >> (COORD_FBS + COORD_POST_PADDING); \
             tex_v = ig.v >> (COORD_FBS + COORD_POST_PADDING); \
          }
+
+/* A textured span that may read what it writes, pixel by pixel, with the
+ * writes held back (gpu_common.h) */
+static NO_INLINE void DrawSpanHeld(PS_GPU *gpu, uint16_t *row,
+      uint32_t native_y, int32_t scaled_row, unsigned dither_y, int32_t x, int32_t w,
+      const i_group *start, const i_deltas *idl, const bool pct, int gouraud,
+      int tm, int mo, int bm, int me, int track)
+{
+   i_group  ig = *start;
+   gpu_held held;
+   uint32_t i;
+   int32_t  pct_u_buf[PCT_UV_BLOCK];
+   int32_t  pct_v_buf[PCT_UV_BLOCK];
+   int      pct_idx   = 0;
+   int      pct_pos   = 0;
+   const bool dither  = DitherEnabled(gpu);
+   gpu_held_row scaled;
+
+   scaled.offset = (uint32_t)scaled_row * gpu->vram_pitch;
+   scaled.start  = gpu_span_native_coord(gpu, x);
+   scaled.width  = gpu_span_native_coord(gpu, x + w - 1) - scaled.start + 1;
+   scaled.start += native_y << 10;
+   scaled.line   = ~0u;
+   gpu_held_start(&held, mo, bm, me, gpu->upscale_factor);
+   row += x;
+   do
+   {
+      int32_t  tex_u, tex_v;
+      uint16_t fbw;
+
+      if (held.count == held.step + held.ahead)
+      {
+         for (i = 0; i < held.step; i++)
+            if (held.drawn[i])
+               GPU_HELD_PLOT(PlotPixel, bm, me, (gpu, row + i, held.pix[i]));
+         row += held.step;
+         gpu_held_drop(&held, held.step);
+      }
+
+      DRAWSPAN_TEX_UV();
+      fbw = (scaled_row && !gpu->ov_view)
+         ? gpu_held_row_texel(gpu, &scaled, tex_u, tex_v, mo)
+         : gpu_held_texel(gpu, tex_u, tex_v, mo, track);
+      held.drawn[held.count] = fbw != 0;
+      if (fbw && tm)
+      {
+         uint8_t *dither_offset = dither
+            ? &gpu->DitherLUT[dither_y][0][gpu_dither_columns[x]]
+            : &gpu->DitherLUT[2][0][3];
+         fbw = ModTexel(dither_offset, fbw,
+               ig.r >> (COORD_FBS + COORD_POST_PADDING),
+               ig.g >> (COORD_FBS + COORD_POST_PADDING),
+               ig.b >> (COORD_FBS + COORD_POST_PADDING));
+      }
+      held.pix[held.count++] = fbw;
+      x++;
+      ig.u += idl->du_dx;
+      ig.v += idl->dv_dx;
+      if (gouraud)
+      {
+         ig.r += idl->dr_dx;
+         ig.g += idl->dg_dx;
+         ig.b += idl->db_dx;
+      }
+   } while (--w > 0);
+   for (i = 0; i < held.count; i++)
+      if (held.drawn[i])
+         GPU_HELD_PLOT(PlotPixel, bm, me, (gpu, row + i, held.pix[i]));
+}
 
 #define DEFINE_DrawSpanX(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, COST_LIT, TRACK_LIT) \
 static INLINE void DrawSpan_##SUFFIX(PS_GPU *gpu, int y, int32_t wrapped_y, unsigned native_y, const int32_t x_start, const int32_t x_bound, i_group ig, const i_deltas *idl, const bool pct) \
@@ -1585,10 +1634,20 @@ static INLINE void DrawSpan_##SUFFIX(PS_GPU *gpu, int y, int32_t wrapped_y, unsi
    } \
    /* Textured spans: texels fetched in order, the rest of the pixel \
     * pipeline in SIMD (DrawSpanVec_T).  Those that may read what they \
-    * write stay in the scalar loop below. */ \
+    * write have a loop of their own. */ \
    if (TEXTURED_LIT) \
    { \
-      int32_t _vt = DrawSpanVec_T(gpu, row, native_y, dither_y, x, w, &ig, idl, pct, (GOURAUD_LIT), \
+      int32_t _vt; \
+      const uint32_t _nx = gpu_span_native_coord(gpu, x); \
+      if (gpu_reads_itself(gpu, native_y, _nx, \
+               gpu_span_native_coord(gpu, x + w - 1) - _nx + 1, (MO_LIT))) \
+      { \
+         DrawSpanHeld(gpu, row, native_y & 511, wrapped_y % scale, \
+               dither_y, x, w, &ig, idl, pct, (GOURAUD_LIT), (TM_LIT), \
+               (MO_LIT), (BM_VAL), (ME_LIT), (TRACK_LIT)); \
+         return; \
+      } \
+      _vt = DrawSpanVec_T(gpu, row, dither_y, x, w, &ig, idl, pct, (GOURAUD_LIT), \
             (TM_LIT), (MO_LIT), DitherEnabled(gpu), (BM_VAL), (ME_LIT), \
             (TRACK_LIT)); \
       if (_vt == w) \
