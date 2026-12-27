@@ -11,6 +11,10 @@ over code, in branches' delay slots too: a word of their own or of a program
 before them, or part of it, as it is there already, so that the instruction
 cache does not matter.
 
+The GTE's registers are set in every pass and are all in its sum. Between, the
+programs move words to and from them, load and store them, over code as well,
+and run its commands.
+
 Between them routines are changed and called, uncached for the same reason.
 
 For a disc that has patches (tools/lightrec/gen_patch_disc.py) half of the
@@ -99,10 +103,39 @@ def memory():
         offset &= ~3
     return i(op, 25, any_reg(), offset)
 
+# RTPS to NCCT
+COMMANDS = (0x01, 0x06, 0x0c, 0x10, 0x11, 0x12, 0x13, 0x14, 0x16, 0x1b, 0x1c,
+            0x1e, 0x20, 0x28, 0x29, 0x2a, 0x2d, 0x2e, 0x30, 0x3d, 0x3e, 0x3f)
+LZCS = 30                               # the word of code, too: reads as written
+
+def cop2(op, rt, rd):                   # MFC2, CFC2, MTC2, CTC2: 0, 2, 4, 6
+    return 18 << 26 | op << 21 | rt << 16 | rd << 11
+
+def gte():
+    kind, reg = rnd.randrange(16), rnd.randrange(32)
+    offset = rnd.randrange(64) * 4
+    if kind < 5:                        # its bits for shift, matrix, vectors
+        return [0x4a000000 | rnd.getrandbits(20) & 0xfe400
+                | rnd.choice(COMMANDS)]
+    if kind < 8:
+        return [cop2(rnd.choice((0, 0, 2)), any_reg(), reg), 0]
+    if kind < 11:
+        op = rnd.choice((4, 4, 6))
+        return [cop2(op, any_reg(), 0 if op == 4 and reg == LZCS else reg)]
+    if kind < 13:                                       # LWC2
+        return [i(50, 25, 0 if reg == LZCS else reg, offset)]
+    if kind < 15:
+        return [i(58, 25, reg, offset)]                 # SWC2
+    return [i(58, 22, LZCS, near)]
+
 def store():                            # to memory, or over the word of code
+    if rnd.randrange(8) == 0:
+        return i(58, 25, rnd.randrange(32), rnd.randrange(64) * 4)
     if rnd.randrange(2):
         return i(rnd.choice((40, 41, 43, 43)), 25, any_reg(),
                  rnd.randrange(64) * 4)
+    if rnd.randrange(8) == 0:
+        return i(58, 22, LZCS, near)
     op = rnd.choice((40, 41, 43, 43, 43, 42, 46))       # SWL with its top byte
     return i(op, 22, 23, near + (3 if op == 42 else 0))
 
@@ -118,7 +151,7 @@ def branch():
         return i(6 + rnd.randrange(2), any_reg(), 0, ahead)
     return i(1, any_reg(), rnd.choice((0, 1, 16, 17)), ahead)
 
-def program(kind):                      # 4 and 5 are of all of it
+def program(kind):                      # 4 to 6 are of all of it, 6 of the GTE most
     end = here() + 4 * (LENGTH + 12)
     while here() < end - 48:
         if kind >= 2 and rnd.randrange(4) == 0:
@@ -129,7 +162,9 @@ def program(kind):                      # 4 and 5 are of all of it
                 code.append(arithmetic())
         elif kind >= 4 and rnd.randrange(8) == 0:
             code.append(store())
-        elif kind in (1, 4, 5) and rnd.randrange(2):
+        elif kind == 6 and rnd.randrange(3) or kind > 3 and not rnd.randrange(8):
+            code.extend(gte())
+        elif kind in (1, 4, 5, 6) and rnd.randrange(2):
             word = memory()
             code.append(word)
             if word >> 26 < 40:
@@ -140,8 +175,9 @@ def program(kind):                      # 4 and 5 are of all of it
         code.append(0)
 
 # registers to memory, then into the sum: $27 is where to go on
-code.append(0x40806000)                                 # MTC0 $zero, SR
-code.append(0)
+code.extend(li(8, 0x40000000))                          # the GTE on
+code.append(0x40886000)                                 # MTC0 $t0, SR
+code.extend((0, 0))
 start = len(code)
 code.extend((0, 0))
 collect = here()
@@ -189,9 +225,12 @@ def change(cell):                       # what it gives
     value, near = rnd.getrandbits(15), 4 * rnd.randrange(-64, 64)
     code.extend(address_of(22, (cell + 4 - near)
                            | rnd.choice((0, 0, 0x20000000))))
-    op = rnd.choice((40, 41, 43, 43))
+    op = rnd.choice((40, 41, 43, 43, 58))
     code.extend(li(23, i(9, 0, 2, value)))
     store = i(op, 22, 23, near)
+    if op == 58:
+        code.append(cop2(4, 23, LZCS))
+        store = i(op, 22, LZCS, near)
     kind = rnd.randrange(4)
     if kind == 0:                       # in a delay slot, taken or not
         code.extend((i(4, 0, 0, 1), store))
@@ -241,6 +280,9 @@ for area in AREAS:                                      # and new memory
     code.extend(li(9, DATA))
     code.extend(li(8, area))
     code.extend(i(43, 8, 9, 4 * n) for n in range(64))
+for reg in range(64):                                   # the GTE's registers
+    code.extend(li(8, number()))
+    code.append(cop2(4 + 2 * (reg >> 5), 8, reg & 31))
 for n in range(COUNT):
     if rnd.randrange(8) == 0:
         changes()
@@ -271,9 +313,9 @@ for n in range(COUNT):
     for reg in USED:
         code.extend(li(reg, number()))
     code.extend(known)
-    code.extend(li(24, here() + 4 * (4 + LENGTH)))
-    code.extend((i(35, 22, 23, near), 0))
-    program(n % 6)
+    code.extend(li(24, here() + 4 * (5 + LENGTH)))
+    code.extend((i(35, 22, 23, near), 0, cop2(4, 23, LZCS)))
+    program(n % 7)
     code.extend(li(27, here() + 16))
     jump(collect)
     if free:
@@ -286,6 +328,10 @@ for n in range(COUNT):
         base, code = following
 for area in AREAS:                                      # its memory, too
     add_memory(area)
+code.extend(li(9, DATA))
+for reg in range(64):
+    code.extend((cop2(2 * (reg >> 5), 8, reg & 31), 0, i(43, 9, 8, 4 * reg)))
+add_memory(DATA)
 code.extend(li(13, RESULT))
 code.extend((i(43, 13, 10, 0), i(35, 13, 8, 4), 0, i(9, 8, 8, 1),
              i(43, 13, 8, 4)))

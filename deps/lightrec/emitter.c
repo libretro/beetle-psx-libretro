@@ -2099,7 +2099,7 @@ static void rec_store_memory(struct lightrec_cstate *cstate,
 			     const struct block *block,
 			     u16 offset, jit_code_t code,
 			     jit_code_t swap_code, uintptr_t addr_offset,
-			     u32 addr_mask, bool invalidate)
+			     u32 addr_mask)
 {
 	const struct lightrec_state *state = cstate->state;
 	struct regcache *reg_cache = cstate->reg_cache;
@@ -2108,32 +2108,23 @@ static void rec_store_memory(struct lightrec_cstate *cstate,
 	union code c = op->c;
 	u8 rs, rt, tmp = 0, tmp2 = 0, tmp3, addr_reg, addr_reg2, src_reg;
 	s16 imm = (s16)c.i.imm;
-	s32 simm = (s32)imm << (1 - lut_is_32bit(state));
-	s32 lut_offt = lightrec_offset(code_lut);
 	bool no_mask = op_flag_no_mask(op->flags);
-	bool add_imm = c.i.imm &&
-		((!state->mirrors_mapped && !no_mask) || (invalidate &&
-		((imm & 0x3) || simm + lut_offt != (s16)(simm + lut_offt))));
-	bool need_tmp = !no_mask || add_imm || invalidate;
 	bool swc2 = c.i.op == OP_SWC2;
 	u8 in_reg = swc2 ? REG_TEMP : c.i.rt;
 
 	rs = lightrec_alloc_reg_in(reg_cache, _jit, c.i.rs, 0);
-	if (need_tmp)
-		tmp = lightrec_alloc_reg_temp(reg_cache, _jit);
-
 	addr_reg = rs;
 
-	if (add_imm) {
-		jit_addi(tmp, addr_reg, (s16)c.i.imm);
-		lightrec_free_reg(reg_cache, rs);
-		addr_reg = tmp;
-		imm = 0;
-	} else if (simm) {
-		lut_offt += simm;
-	}
-
 	if (!no_mask) {
+		tmp = lightrec_alloc_reg_temp(reg_cache, _jit);
+
+		if (imm && !state->mirrors_mapped) {
+			jit_addi(tmp, addr_reg, imm);
+			lightrec_free_reg(reg_cache, rs);
+			addr_reg = tmp;
+			imm = 0;
+		}
+
 		rec_and_mask(cstate, _jit, tmp, addr_reg, addr_mask);
 		addr_reg = tmp;
 	}
@@ -2162,37 +2153,9 @@ static void rec_store_memory(struct lightrec_cstate *cstate,
 
 	lightrec_free_reg(reg_cache, src_reg);
 
-	if (invalidate) {
-		tmp3 = lightrec_alloc_reg_in(reg_cache, _jit, 0, 0);
-
-		if (c.i.op != OP_SW) {
-			jit_andi(tmp, addr_reg, ~3);
-			addr_reg = tmp;
-		}
-
-		if (!lut_is_32bit(state)) {
-			jit_lshi(tmp, addr_reg, 1);
-			addr_reg = tmp;
-		}
-
-		if (addr_reg == rs && c.i.rs == 0) {
-			addr_reg = LIGHTREC_REG_STATE;
-		} else {
-			jit_add_state(tmp, addr_reg);
-			addr_reg = tmp;
-		}
-
-		if (lut_is_32bit(state))
-			jit_stxi_i(lut_offt, addr_reg, tmp3);
-		else
-			jit_stxi(lut_offt, addr_reg, tmp3);
-
-		lightrec_free_reg(reg_cache, tmp3);
-	}
-
 	if (addr_offset)
 		lightrec_free_reg(reg_cache, tmp2);
-	if (need_tmp)
+	if (!no_mask)
 		lightrec_free_reg(reg_cache, tmp);
 	lightrec_free_reg(reg_cache, rs);
 }
@@ -2200,7 +2163,7 @@ static void rec_store_memory(struct lightrec_cstate *cstate,
 static void rec_store_ram(struct lightrec_cstate *cstate,
 			  const struct block *block,
 			  u16 offset, jit_code_t code,
-			  jit_code_t swap_code, bool invalidate)
+			  jit_code_t swap_code)
 {
 	const struct lightrec_state *state = cstate->state;
 
@@ -2212,8 +2175,7 @@ static void rec_store_ram(struct lightrec_cstate *cstate,
 	rec_store_invalidate_blocks(cstate, block, offset);
 
 	return rec_store_memory(cstate, block, offset, code, swap_code,
-				state->offset_ram, rec_ram_mask(state),
-				invalidate);
+				state->offset_ram, rec_ram_mask(state));
 }
 
 static void rec_store_scratch(struct lightrec_cstate *cstate,
@@ -2224,7 +2186,7 @@ static void rec_store_scratch(struct lightrec_cstate *cstate,
 
 	return rec_store_memory(cstate, block, offset, code, swap_code,
 				cstate->state->offset_scratch,
-				0x1fffffff, false);
+				0x1fffffff);
 }
 
 static void rec_store_io(struct lightrec_cstate *cstate,
@@ -2235,7 +2197,7 @@ static void rec_store_io(struct lightrec_cstate *cstate,
 
 	return rec_store_memory(cstate, block, offset, code, swap_code,
 				cstate->state->offset_io,
-				rec_io_mask(cstate->state), false);
+				rec_io_mask(cstate->state));
 }
 
 static void rec_pgxp_addu_identity(struct lightrec_cstate *state,
@@ -2259,14 +2221,12 @@ static void rec_pgxp_addu_identity(struct lightrec_cstate *state,
  * guarded $sp/$gp access): test the address at run time and store inline
  * when it is in physical RAM or the scratchpad, else call the
  * wrapper. Both the base and the final address must be in the region, so
- * the inline "(rs & mask) + imm" form is the true address, and the code
- * LUT the store clears covers it (a mirror would index past the LUT).
+ * the inline "(rs & mask) + imm" form is the true address.
  * Use the RAM arm's register mapping at the join and synchronize the
  * other arms to it, so the usual RAM store needs no extra spills. */
 static void rec_store_guarded(struct lightrec_cstate *cstate,
 			      const struct block *block, u16 offset,
-			      jit_code_t code, jit_code_t swap_code,
-			      bool invalidate)
+			      jit_code_t code, jit_code_t swap_code)
 {
 	const struct lightrec_state *state = cstate->state;
 	struct regcache *reg_cache = cstate->reg_cache;
@@ -2284,7 +2244,6 @@ static void rec_store_guarded(struct lightrec_cstate *cstate,
 	_jit_note(block->_jit, __FILE__, __LINE__);
 
 	lightrec_free_reg(reg_cache, lightrec_alloc_reg_in(reg_cache, _jit, in_reg, 0));
-	lightrec_free_reg(reg_cache, lightrec_alloc_reg_in(reg_cache, _jit, 0, 0));
 	rs  = lightrec_alloc_reg_in(reg_cache, _jit, c.i.rs, 0);
 	tmp = lightrec_alloc_reg_temp(reg_cache, _jit);
 
@@ -2328,7 +2287,7 @@ static void rec_store_guarded(struct lightrec_cstate *cstate,
 
 	lightrec_regcache_enter_branch(reg_cache, &entry_regs);
 	jit_patch(to_ram);
-	rec_store_ram(cstate, block, offset, code, swap_code, invalidate);
+	rec_store_ram(cstate, block, offset, code, swap_code);
 	lightrec_regcache_enter_branch(reg_cache, &join_regs);
 	end_ram = jit_jmpi();
 
@@ -2342,8 +2301,7 @@ static void rec_store_guarded(struct lightrec_cstate *cstate,
 		lightrec_regcache_leave_branch(reg_cache, &entry_regs);
 		jit_patch(to_patch);
 		rec_store_memory(cstate, block, offset, code, swap_code,
-				 rec_patch_offset(cstate->state), 0x1fffffff,
-				 false);
+				 rec_patch_offset(cstate->state), 0x1fffffff);
 		lightrec_regcache_rejoin_branch(reg_cache, _jit, &join_regs);
 		end_patch = jit_jmpi();
 	}
@@ -2505,9 +2463,8 @@ static void rec_load_unaligned(struct lightrec_cstate *cstate,
 /* To an address that is in memory which is at addr_offset on the host */
 static void rec_store_unaligned_to(struct lightrec_cstate *cstate,
 				   const struct block *block, u16 offset,
-				   uintptr_t addr_offset, bool invalidate)
+				   uintptr_t addr_offset)
 {
-	const struct lightrec_state *state = cstate->state;
 	struct regcache *reg_cache = cstate->reg_cache;
 	const union code c = block->opcode_list[offset].c;
 	jit_state_t *_jit = block->_jit;
@@ -2524,18 +2481,6 @@ static void rec_store_unaligned_to(struct lightrec_cstate *cstate,
 
 	word = lightrec_alloc_reg_temp(reg_cache, _jit);
 	addr = lightrec_alloc_reg_temp(reg_cache, _jit);
-
-	if (invalidate) {
-		jit_andi(addr, tmp, 0x1ffffffc);
-		if (!lut_is_32bit(state))
-			jit_lshi(addr, addr, 1);
-		jit_add_state(addr, addr);
-		jit_movi(word, 0);
-		if (lut_is_32bit(state))
-			jit_stxi_i(lightrec_offset(code_lut), addr, word);
-		else
-			jit_stxi(lightrec_offset(code_lut), addr, word);
-	}
 
 	jit_movi(addr, addr_offset);
 	jit_addr(addr, addr, tmp);
@@ -2571,8 +2516,7 @@ static void rec_store_unaligned_to(struct lightrec_cstate *cstate,
 
 /* As rec_store_guarded(), whose arms join the same way */
 static void rec_store_unaligned(struct lightrec_cstate *cstate,
-				const struct block *block, u16 offset,
-				bool invalidate)
+				const struct block *block, u16 offset)
 {
 	const struct lightrec_state *state = cstate->state;
 	struct regcache *reg_cache = cstate->reg_cache;
@@ -2606,14 +2550,14 @@ static void rec_store_unaligned(struct lightrec_cstate *cstate,
 	lightrec_free_reg(reg_cache, tmp);
 	lightrec_regcache_enter_branch(reg_cache, &entry_regs);
 
-	rec_store_unaligned_to(cstate, block, offset, state->offset_scratch, false);
+	rec_store_unaligned_to(cstate, block, offset, state->offset_scratch);
 	lightrec_regcache_enter_branch(reg_cache, &join_regs);
 	end_scratch = jit_jmpi();
 
 	lightrec_regcache_leave_branch(reg_cache, &entry_regs);
 	jit_patch(to_ram);
 	rec_store_invalidate_blocks(cstate, block, offset);
-	rec_store_unaligned_to(cstate, block, offset, state->offset_ram, invalidate);
+	rec_store_unaligned_to(cstate, block, offset, state->offset_ram);
 	lightrec_regcache_rejoin_branch(reg_cache, _jit, &join_regs);
 	end_ram = jit_jmpi();
 
@@ -2739,10 +2683,9 @@ static void rec_store_once(struct lightrec_cstate *cstate,
 			jit_patch(none);
 			lightrec_regcache_enter_branch(reg_cache, &code_regs);
 			rec_store_memory(cstate, block, offset, code, swap_code,
-					 state->offset_ram, rec_ram_mask(state),
-					 false);
+					 state->offset_ram, rec_ram_mask(state));
 		} else {
-			rec_store_ram(cstate, block, offset, code, swap_code, false);
+			rec_store_ram(cstate, block, offset, code, swap_code);
 		}
 		lightrec_regcache_rejoin_branch(reg_cache, _jit, &join_regs);
 		to_end[nb_end++] = jit_jmpi();
@@ -2865,17 +2808,11 @@ static void rec_store_mode(struct lightrec_cstate *state,
 {
 	u32 flags = block->opcode_list[offset].flags;
 	u32 mode = LIGHTREC_FLAGS_GET_IO_MODE(flags);
-	bool in_ds = rec_store_in_ds(block, offset);
-	/* An entry of the code LUT is only ever set for a word whose flag in
-	 * the cached-code bitmap is: a store that was found to hit no cached
-	 * code has none to clear. SWC2 in a delay slot is not tested. */
-	bool no_invalidate = op_flag_no_invalidate(flags) || !in_ds ||
-		block->opcode_list[offset].c.i.op != OP_SWC2;
 	union code c = block->opcode_list[offset].c;
 	bool is_swc2 = c.i.op == OP_SWC2;
 
 	if (c.i.op == OP_SWL || c.i.op == OP_SWR) {
-		rec_store_unaligned(state, block, offset, !no_invalidate);
+		rec_store_unaligned(state, block, offset);
 		return;
 	}
 
@@ -2895,13 +2832,12 @@ static void rec_store_mode(struct lightrec_cstate *state,
 
 	switch (mode) {
 	case LIGHTREC_IO_RAM:
-		if (no_invalidate && !rec_store_untested(state->state, flags)
+		if (!rec_store_untested(state->state, flags)
 		    && rec_access_once(&block->opcode_list[offset])) {
 			rec_store_once(state, block, offset, code, swap_code, true);
 			break;
 		}
-		rec_store_ram(state, block, offset, code,
-			      swap_code, !no_invalidate);
+		rec_store_ram(state, block, offset, code, swap_code);
 		break;
 	case LIGHTREC_IO_SCRATCH:
 		/* The scratchpad direct store masks with 0x1fffffff and adds a
@@ -2919,12 +2855,11 @@ static void rec_store_mode(struct lightrec_cstate *state,
 		 * hardware-register window, and the emitter cannot tell at
 		 * compile time whether the address is in it: test it at run
 		 * time. */
-		if (no_invalidate && rec_access_once(&block->opcode_list[offset])) {
+		if (rec_access_once(&block->opcode_list[offset])) {
 			rec_store_once(state, block, offset, code, swap_code, false);
 			break;
 		}
-		rec_store_guarded(state, block, offset, code, swap_code,
-				  !no_invalidate);
+		rec_store_guarded(state, block, offset, code, swap_code);
 		break;
 	case LIGHTREC_IO_DIRECT_HW:
 		rec_store_io(state, block, offset, code, swap_code);
@@ -2939,12 +2874,10 @@ static void rec_store_mode(struct lightrec_cstate *state,
 }
 
 /* A store in a branch delay slot cannot exit the block to have the blocks
- * it overwrites re-validated, and the inline invalidation clears only the
- * entry of the word written: a store into the interior of a cached block
- * (code loaded over code that ran before, by a byte copy loop whose store
- * is in the branch's delay slot) would leave that block to run. Where the
- * word holds cached code the store is done by the generic path, which
- * invalidates the blocks overlapping it; elsewhere it is as it was.
+ * it overwrites re-validated (code loaded over code that ran before, by a
+ * copy loop whose store is in the branch's delay slot). Where the word holds
+ * cached code the store is done by the generic path, which invalidates the
+ * blocks overlapping it; elsewhere inline.
  *
  * The two arms join, so the generic one has to leave every register as
  * the inline one does: its call takes JIT_R1 and a temporary, and what
@@ -2967,15 +2900,7 @@ static void rec_store(struct lightrec_cstate *state,
 	bool to_ram = mode == LIGHTREC_IO_RAM || mode == LIGHTREC_IO_RAM_GUARDED
 		|| mode == LIGHTREC_IO_DIRECT;
 
-	/* Where RAM can be watched no store may go untested: this one cannot
-	 * exit the block either, and has no second arm */
-	if (state->state->patch_code_map && in_ds && to_ram && c.i.op == OP_SWC2) {
-		rec_io(state, block, offset, true, false);
-		return;
-	}
-
-	if (!in_ds || rec_store_untested(state->state, flags) || c.i.op == OP_SWC2
-	    || !to_ram || (c.i.op != OP_SWL && c.i.op != OP_SWR
+	if (!in_ds || rec_store_untested(state->state, flags) || !to_ram || (c.i.op != OP_SWL && c.i.op != OP_SWR
 	    && rec_access_once(&block->opcode_list[offset]))) {
 		/* rec_store_once() has the second arm itself */
 		rec_store_mode(state, block, offset, code, swap_code);
