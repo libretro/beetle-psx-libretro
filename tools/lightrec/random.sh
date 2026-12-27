@@ -1,6 +1,9 @@
 #!/bin/sh
 # Random programs give the same in lightrec's interpreter and in its compiled
-# code as in Beetle's interpreter: see gen_random_exe.py.
+# code as in Beetle's interpreter: see gen_random_exe.py. Every seed is run as
+# a console's program and as one of a disc that has patches, whose memory,
+# free sections and compiled code are the core's own for those. Such a disc
+# with its patches off, closed wherever the program is, must close.
 #
 # usage: tools/lightrec/random.sh [core] [first seed] [seeds]
 set -e
@@ -17,27 +20,52 @@ mkdir -p "$SYS"
 [ -f "$SYS/scph5501.bin" ] || head -c 524288 /dev/zero > "$SYS/scph5501.bin"
 $CC -O1 -Ilibretro-common/include -o "$WORK/host" tools/lightrec/lightrec_host.c -ldl
 
+mkdir "$WORK/sys"
+python3 tools/lightrec/gen_patch_disc.py "$WORK/patch.cue" \
+   "$WORK/sys/scph5501.bin" "cdrom:SCUS_941.63;1"
+
 run() # cpu check
 {
    LRHOST_VARS="beetle_psx_hw_cpu_dynarec=$1;beetle_psx_hw_skip_bios=enabled" \
       "$WORK/host" "$CORE" "$WORK/random.exe" 120 "$1" "" "$2" > "$WORK/log" 2>&1
 }
 
+run_patched() # cpu check [patch's setting]
+{
+   # (this one writes nothing to memory)
+   opt="patch_scus94163_opt=${3:-enabled}"
+   LRHOST_DISC="$WORK/patch.cue" LRHOST_SYS="$WORK/sys" \
+      LRHOST_VARS="beetle_psx_hw_cpu_dynarec=$1;beetle_psx_hw_$opt;beetle_psx_$opt" \
+      "$WORK/host" "$CORE" "$WORK/random.exe" 120 "$1" "" "$2" > "$WORK/log" 2>&1
+}
+
+compare() # run's name, what to call it
+{
+   $1 disabled nosum || { tail -3 "$WORK/log" >&2; exit 1; }
+   sum="$(sed -n 's/.*\[lrhost\] mode.* sum=\([0-9]*\) .*/\1/p' "$WORK/log")"
+   for cpu in run_interpreter execute; do
+      if $1 $cpu "sum=$sum"; then
+         echo "[random] seed $seed$2 cpu $cpu: OK"
+      else
+         grep "FAIL" "$WORK/log" >&2 || tail -3 "$WORK/log" >&2
+         echo "[random] seed $seed$2 cpu $cpu: FAIL" >&2
+         fail=1
+      fi
+   done
+}
+
 fail=0
 seed="$FIRST"
 while [ "$seed" -lt $((FIRST + SEEDS)) ]; do
    python3 tools/lightrec/gen_random_exe.py "$WORK/random.exe" "$seed"
-   run disabled nosum || { tail -3 "$WORK/log" >&2; exit 1; }
-   sum="$(sed -n 's/.*\[lrhost\] mode.* sum=\([0-9]*\) .*/\1/p' "$WORK/log")"
-   for cpu in run_interpreter execute; do
-      if run $cpu "sum=$sum"; then
-         echo "[random] seed $seed cpu $cpu: OK"
-      else
-         grep "FAIL" "$WORK/log" >&2 || tail -3 "$WORK/log" >&2
-         echo "[random] seed $seed cpu $cpu: FAIL" >&2
-         fail=1
-      fi
-   done
+   compare run ""
+   python3 tools/lightrec/gen_random_exe.py "$WORK/random.exe" "$seed" 1200 patched
+   compare run_patched " patched"
+   if ! run_patched execute nosum disabled; then
+      tail -3 "$WORK/log" >&2
+      echo "[random] seed $seed patches off: FAIL" >&2
+      fail=1
+   fi
    seed=$((seed + 1))
 done
 exit $fail

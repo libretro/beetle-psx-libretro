@@ -411,7 +411,8 @@ options only while a disc that has patches is loaded.
   against dispatched, on Vulkan. Needs a built core.
 - `sh tools/lightrec/random.sh [core] [first seed] [seeds]` - random
   programs give the same sum in lightrec's interpreter and its compiled
-  code as in Beetle's interpreter. After a change to `deps/lightrec`, give
+  code as in Beetle's interpreter, on the console and with a disc that has
+  patches (patch memory, free sections). After a change to `deps/lightrec`, give
   it a few hundred seeds no one has used. Needs a built core.
 - `sh tools/lightrec/model.sh [core] [first seed] [last seed]` - random
   opcodes against a model of the processor in the generator, in all three

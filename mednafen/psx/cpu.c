@@ -398,6 +398,7 @@ static uint32_t cpu_keep_map[PSX_RAM_WINDOW_SIZE / 0x1000 / 32];
 static bool     cpu_keep_track;
 static bool     cpu_keep_arm;
 static void     cpu_keep_complete(void);
+static void     cpu_keep_end(void);
 /* A disc that has patches: the run loop that knows free code (cpu.h) */
 bool cpu_free_capable;
 /* The time a section was opened at: its time, on either CPU core */
@@ -554,6 +555,13 @@ void CPU_Idle(void)
 
 void CPU_SetKeepRAM(uint8_t *ram)
 {
+   if (!ram)
+   {
+      /* a section may be open as the game is closed: it keeps nothing */
+      cpu_keep_end();
+      cpu_keep_arm = false;
+      cpu_keep     = false;
+   }
    cpu_keep_ram = ram;
    if (!ram)
       CPU_SetFreeCapable(false);

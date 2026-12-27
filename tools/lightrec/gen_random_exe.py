@@ -11,7 +11,15 @@ over code, in branches' delay slots too: a word of their own or of a program
 before them, or part of it, as it is there already, so that the instruction
 cache does not matter.
 
-usage: gen_random_exe.py out.exe [seed] [programs]
+Between them routines are changed and called, uncached for the same reason.
+
+For a disc that has patches (tools/lightrec/gen_patch_disc.py) half of the
+programs run from patch memory, some have their data there, and some run in a
+free section, of which one that keeps the console's RAM is among them: what
+they leave there goes into the sum before it is put back. A routine changed in
+one is as before after it.
+
+usage: gen_random_exe.py out.exe [seed] [programs] [patched]
 
 Left out, as Lightrec does not have them: opcodes that read a register in the
 delay slot of the load that writes it, and exceptions in delay slots."""
@@ -24,16 +32,22 @@ DATA = 0x800f1000           # what programs load and store: 256 bytes
 SCRATCH = 0x1f800000        # or here
 REGS = 0x800f1200           # where a program leaves its registers
 RESULT = 0x800f0000
+PATCH = 0x80800000          # patch memory: its data, and here its programs
+PATCH_CODE = PATCH + 0x10000
+FREE_PORT = 0x1f802068
 LENGTH = 48
 SEED = int(sys.argv[2]) if len(sys.argv) > 2 else 1
 COUNT = int(sys.argv[3]) if len(sys.argv) > 3 else 1200
+PATCHED = len(sys.argv) > 4
+SUM = PATCH + 0x800 if PATCHED else RESULT + 32         # while it is made
 rnd = random.Random(SEED)
 
-# $23: a word of code, $24: where a program ends, with room for the branches
-# behind it, $25: its memory, $26 and $27: the test's own
-OWN = (23, 24, 25, 26, 27)
+# $22: near a word of code, $23: the word, $24: where a program ends, with room
+# for the branches behind it, $25: its memory, $26 and $27: the test's own
+OWN = (22, 23, 24, 25, 26, 27)
 USED = [n for n in range(1, 32) if n not in OWN]
-code = []
+segments = ((BASE, []), (PATCH_CODE, []))
+base, code = segments[0]
 
 def i(op, rs, rt, imm):
     return op << 26 | rs << 21 | rt << 16 | (imm & 0xffff)
@@ -45,7 +59,7 @@ def li(rt, value):
     return [i(15, 0, rt, value >> 16), i(13, rt, rt, value)]
 
 def here():
-    return BASE + 4 * len(code)
+    return base + 4 * len(code)
 
 def any_reg():
     n = rnd.randrange(32)
@@ -90,7 +104,7 @@ def store():                            # to memory, or over the word of code
         return i(rnd.choice((40, 41, 43, 43)), 25, any_reg(),
                  rnd.randrange(64) * 4)
     op = rnd.choice((40, 41, 43, 43, 43, 42, 46))       # SWL with its top byte
-    return i(op, 24, 23, at + (3 if op == 42 else 0))
+    return i(op, 22, 23, near + (3 if op == 42 else 0))
 
 def branch():
     ahead, kind = 1 + rnd.randrange(4), rnd.randrange(16)
@@ -135,52 +149,151 @@ code.extend(li(26, REGS))
 code.extend(i(43, 26, n, 4 * n) for n in range(32) if n not in OWN)
 code.extend((r(16, 0, 0, 8), i(43, 26, 8, 4 * 24), r(18, 0, 0, 8),
              i(43, 26, 8, 4 * 25), i(43, 26, 0, 4 * 26), i(43, 26, 0, 4 * 27)))
-code.extend(li(9, RESULT))
-code.extend((i(35, 9, 10, 32), i(9, 26, 11, 128)))
+code.extend(li(9, SUM))
+code.extend((i(35, 9, 10, 0), i(9, 26, 11, 128)))
 code.extend((i(35, 26, 8, 0), i(9, 26, 26, 4), r(0, 0, 10, 12, 5),
              r(2, 0, 10, 10, 27), r(37, 10, 12, 10), i(5, 26, 11, -6),
              r(33, 10, 8, 10)))
-code.extend((r(8, 27, 0, 0), i(43, 9, 10, 32)))
+code.extend((r(8, 27, 0, 0), i(43, 9, 10, 0)))
+
+def add_memory(area):                   # the 256 bytes there, into the sum
+    code.extend(li(13, SUM))
+    code.extend((i(35, 13, 10, 0), 0))
+    code.extend(li(9, area))
+    code.extend(li(11, area + 256))
+    code.extend((i(35, 9, 8, 0), i(9, 9, 9, 4), r(0, 0, 10, 12, 5),
+                 r(2, 0, 10, 10, 27), r(37, 10, 12, 10), i(5, 9, 11, -6),
+                 r(33, 10, 8, 10)))
+    code.append(i(43, 13, 10, 0))
+
+def jump(address):
+    code.extend((2 << 26 | (address >> 2) & 0x3ffffff, 0))
+
+def section(mode):
+    code.extend(li(8, FREE_PORT))
+    code.extend((i(13, 0, 9, mode), i(43, 8, 9, 0)))
+
+def address_of(reg, value):             # made, or loaded
+    if rnd.randrange(2):
+        return li(reg, value)
+    return li(8, value) + li(9, RESULT) + [i(43, 9, 8, 48), i(35, 9, reg, 48), 0]
+
+def call(cell):                         # what the routine gives, into the sum
+    code.extend(li(8, cell | 0x20000000))
+    code.extend((r(9, 8, 0, 31), 0))
+    code.extend(li(13, SUM))
+    code.extend((i(35, 13, 10, 0), 0, r(0, 0, 10, 12, 5), r(33, 10, 12, 10),
+                 r(33, 10, 2, 10), i(43, 13, 10, 0)))
+
+def change(cell):                       # what it gives
+    value, near = rnd.getrandbits(15), 4 * rnd.randrange(-64, 64)
+    code.extend(address_of(22, (cell + 4 - near)
+                           | rnd.choice((0, 0, 0x20000000))))
+    op = rnd.choice((40, 41, 43, 43))
+    code.extend(li(23, i(9, 0, 2, value)))
+    store = i(op, 22, 23, near)
+    kind = rnd.randrange(4)
+    if kind == 0:                       # in a delay slot, taken or not
+        code.extend((i(4, 0, 0, 1), store))
+    elif kind == 1:
+        code.extend((i(5, 23, 0, 2), store, i(9, 23, 23, 1), 0))
+    elif kind == 2:
+        code.extend((i(4, 23, 0, 2), store, i(9, 23, 23, 1), 0))
+    else:
+        code.append(store)
+
+def changes():
+    cell = rnd.choice(CELLS)
+    change(cell)
+    call(cell)
+    free = PATCHED and rnd.randrange(3)
+    if free:
+        section(free)
+    change(cell)
+    call(cell)
+    if free:
+        section(0)
+        call(cell)
+
+CELLS = []
+for where, words in segments[:1 + PATCHED]:
+    for n in range(8):
+        CELLS.append(where + 4 * len(words))
+        words.extend((r(8, 31, 0, 0), i(9, 0, 2, 0)))
+
+AREAS = [DATA, SCRATCH] + ([PATCH] if PATCHED else [])
+BASES = [DATA, DATA, DATA & 0x1fffffff, DATA | 0x20000000, None, SCRATCH,
+         SCRATCH | 0x80000000]
+if PATCHED:
+    BASES += [PATCH, PATCH, PATCH & 0x1fffffff, PATCH | 0x20000000]
 
 code[start] = 2 << 26 | (here() >> 2) & 0x3ffffff
+if PATCHED:                                             # its programs there
+    code.extend(li(9, PATCH_CODE | 0x20000000))
+    copy = len(code)
+    code.extend((0,) * 4)
+    code.extend((i(35, 8, 10, 0), i(9, 8, 8, 4), i(43, 9, 10, 0),
+                 i(5, 8, 11, -4), i(9, 9, 9, 4)))
 loop = here()
-code.extend(li(9, RESULT))                              # a new sum
-code.append(i(43, 9, 0, 32))
-code.extend(li(9, DATA))                                # and new memory
-code.extend(li(8, SCRATCH))
-code.extend(i(43, base, 9, 4 * n) for n in range(64) for base in (9, 8))
+code.extend(li(9, SUM))                                 # a new sum
+code.append(i(43, 9, 0, 0))
+for area in AREAS:                                      # and new memory
+    code.extend(li(9, DATA))
+    code.extend(li(8, area))
+    code.extend(i(43, 8, 9, 4 * n) for n in range(64))
 for n in range(COUNT):
-    base = rnd.choice((DATA, DATA, DATA & 0x1fffffff, DATA | 0x20000000,
-                       DATA + 0x200000 * rnd.randrange(4), SCRATCH,
-                       SCRATCH | 0x80000000))
-    loaded = rnd.randrange(2)
-    if loaded:
-        code.extend(li(8, base) + li(9, RESULT))
-        code.extend((i(43, 9, 8, 48), i(35, 9, 25, 48)))
+    if rnd.randrange(8) == 0:
+        changes()
+    free = rnd.choice((0, 0, 0, 0, 1, 2, 2, 2)) if PATCHED else 0
+    if free:
+        section(free)
+    data = rnd.choice(BASES)
+    if data is None:
+        data = DATA + 0x200000 * rnd.randrange(4)
+    # one of the words that follow, or one before them
+    where, words = rnd.choice(segments)
+    near = 4 * rnd.randrange(-64, 64)
+    word = here() + 4 * rnd.randrange(12, 100)
+    if words and rnd.randrange(2):
+        word = where + 4 * rnd.randrange(max(0, len(words) - 400), len(words))
+    word |= rnd.choice((0, 0, 0x20000000))
+    known = []
+    for reg, value in ((25, data), (22, word - near)):
+        if rnd.randrange(2):
+            known += li(reg, value)
+        else:
+            code.extend(li(8, value) + li(9, RESULT))
+            code.extend((i(43, 9, 8, 48), i(35, 9, reg, 48)))
     code.extend(li(8, number()))
     code.append(r(17, 8, 0, 0))
     code.extend(li(8, number()))
     code.append(r(19, 8, 0, 0))
     for reg in USED:
         code.extend(li(reg, number()))
-    if not loaded:
-        code.extend(li(25, base))
+    code.extend(known)
     code.extend(li(24, here() + 4 * (4 + LENGTH)))
-    at = -4 * rnd.randrange(1, LENGTH if rnd.randrange(2) else 200)
-    code.extend((i(35, 24, 23, at), 0))
+    code.extend((i(35, 22, 23, near), 0))
     program(n % 6)
     code.extend(li(27, here() + 16))
-    code.extend((2 << 26 | (collect >> 2) & 0x3ffffff, 0))
+    jump(collect)
+    if free:
+        add_memory(data & 0x1fffffff | 0x80000000 if data & 0x800000
+                   else SCRATCH if data & 0x10000000 else DATA)
+        section(0)
+    following = segments[rnd.randrange(2) if PATCHED and n < COUNT - 1 else 0]
+    if following[1] is not code:
+        jump(following[0] + 4 * len(following[1]))
+        base, code = following
+for area in AREAS:                                      # its memory, too
+    add_memory(area)
 code.extend(li(13, RESULT))
-code.extend((i(35, 13, 10, 32), 0))
-for base in (DATA, SCRATCH):                            # its memory, too
-    code.extend(li(9, base))
-    code.extend(li(11, base + 256))
-    code.extend((i(35, 9, 8, 0), i(9, 9, 9, 4), r(0, 0, 10, 12, 5),
-                 r(2, 0, 10, 10, 27), r(37, 10, 12, 10), i(5, 9, 11, -6),
-                 r(33, 10, 8, 10)))
 code.extend((i(43, 13, 10, 0), i(35, 13, 8, 4), 0, i(9, 8, 8, 1),
-             i(43, 13, 8, 4), 2 << 26 | (loop >> 2) & 0x3ffffff, 0))
+             i(43, 13, 8, 4)))
+jump(loop)
+if PATCHED:
+    code[copy:copy + 4] = (li(8, here())
+                           + li(11, here() + 4 * len(segments[1][1])))
+    code.extend(segments[1][1])
 
 text = b"".join(struct.pack("<I", word) for word in code)
 text += bytes(-len(text) % 2048)

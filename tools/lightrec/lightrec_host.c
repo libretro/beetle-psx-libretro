@@ -21,6 +21,10 @@
  *   LRHOST_VARS: semicolon list of key=value core option overrides.
  *   LRHOST_SET: semicolon list of key=value@frame: the option changes
  *     before that frame, as a frontend's menu changes it.
+ *   LRHOST_DISC: a cue sheet to load in the EXE's place; what the EXE has
+ *     goes to its address in RAM before the first frame, for a BIOS that
+ *     jumps there (gen_patch_disc.py makes both).
+ *   LRHOST_SYS: the system directory.
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -140,6 +144,27 @@ static bool env_cb(unsigned cmd, void *data)
    }
 }
 
+/* The EXE's program into the console's RAM */
+static int put_exe(const char *path, uint8_t *ram)
+{
+   uint32_t address, size;
+   uint8_t header[2048];
+   int ok = 0;
+   FILE *f = fopen(path, "rb");
+   if (!f)
+      return 0;
+   if (fread(header, 1, sizeof(header), f) == sizeof(header))
+   {
+      memcpy(&address, header + 0x18, 4);
+      memcpy(&size, header + 0x1C, 4);
+      address &= 0x1FFFFF;
+      ok = size <= 0x200000 - address
+         && fread(ram + address, 1, size, f) == size;
+   }
+   fclose(f);
+   return ok;
+}
+
 /* Every picture has a size a console's can have */
 static unsigned bad_frames;
 static void video_cb(const void *data, unsigned w, unsigned h, size_t pitch)
@@ -173,6 +198,7 @@ static uint32_t expected_sum(uint32_t iterations)
 int main(int argc, char **argv)
 {
    const char *core_path, *content, *mode = "execute";
+   const char *disc = getenv("LRHOST_DISC");
    void *core;
    unsigned frames, i;
    const uint8_t *ram;
@@ -200,6 +226,8 @@ int main(int argc, char **argv)
       exact_sum_value = strtoul(argv[6] + 4, NULL, 10);
    }
 
+   if (getenv("LRHOST_SYS"))
+      snprintf(sysdir, sizeof(sysdir), "%s", getenv("LRHOST_SYS"));
    add_var("beetle_psx_cpu_dynarec", mode);
    add_var("beetle_psx_skip_bios", "enabled");
    {
@@ -235,7 +263,7 @@ int main(int argc, char **argv)
       struct retro_game_info info;
       bool (*retro_load_game_fn)(const struct retro_game_info *); SYM(retro_load_game);
       memset(&info, 0, sizeof(info));
-      info.path = content;
+      info.path = disc ? disc : content;
       if (!retro_load_game_fn(&info))
       { fprintf(stderr, "[lrhost] retro_load_game failed\n"); return 3; }
    }
@@ -250,6 +278,10 @@ int main(int argc, char **argv)
       void *(*retro_get_memory_data_fn)(unsigned);
       SYM(retro_run);
       SYM(retro_get_memory_data);
+
+      if (disc && !put_exe(content,
+               (uint8_t *)retro_get_memory_data_fn(RETRO_MEMORY_SYSTEM_RAM)))
+      { fprintf(stderr, "[lrhost] no program in %s\n", content); return 3; }
 
       for (i = 0; i < frames; i++)
       {
