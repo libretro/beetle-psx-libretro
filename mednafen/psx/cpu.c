@@ -3125,7 +3125,11 @@ static INLINE int32_t lr_now_read(struct lightrec_state *state, uint32_t mem,
    if (cpu_free_section)
       return cpu_free_section_ts - PSX_ReadCost(mem, bytes);
    if (lightrec_in_free_block(state, &c))
+   {
+      /* (the events due at its own time are, not only those before that) */
+      PSX_EventHandler((int32_t)c);
       return (int32_t)c - PSX_ReadCost(mem, bytes);
+   }
    return (int32_t)lightrec_current_cycle_count(state);
 }
 

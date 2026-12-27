@@ -1918,8 +1918,7 @@ void PSX_SetEventNT(const int type, const int32_t next_timestamp)
  * samples, a sample is run after all else that is due at its time. */
 bool PSX_SoundMayWait(void)
 {
-   return !psx_overclock_factor && EventCycles < 768 && !DMA_SPUStarted()
-      && !patch_manager_game();
+   return !psx_overclock_factor && EventCycles < 768 && !DMA_SPUStarted();
 }
 
 /* The program is at the SPU: every sample due by now is run */
@@ -2004,6 +2003,10 @@ static bool VirtualRows(struct event_list_entry *e, int32_t limit)
    struct event_list_entry *dma = e->which == PSX_EVENT_GPU ? f : e;
    int32_t steps_gpu, steps_dma, steps_f;
 
+   /* (they are the game's) */
+   if(cpu_free_capable)
+      GPU_GameLane();
+
    /* Short of the GPU's last one in the line, which wakes both */
    if(limit > GPU_IdleLineEnd() - EventCycles - 1)
       limit = GPU_IdleLineEnd() - EventCycles - 1;
@@ -2048,7 +2051,7 @@ bool MDFN_FASTCALL PSX_EventHandler(const int32_t timestamp)
             && timestamp - e->event_time >= 2 * EventCycles
             && ((1U << e->which) | (1U << e->next->which)) == VIRTUAL_PAIR
             && e->next->next->event_time - e->event_time > 2 * EventCycles
-            && !patch_manager_game() && VirtualRows(e, timestamp))
+            && VirtualRows(e, timestamp))
       {
          e = prev->next;
          continue;
@@ -2381,6 +2384,7 @@ static void PatchManagerSpuWrite(int32_t timestamp, uint32_t address)
             && offset <= MainRAM->size - halfwords * 2u)
       {
          uint32_t i;
+         PSX_SoundTo(timestamp);
          SPU_Write(timestamp, 0x1F801DA6, (uint16_t)reg);
          for (i = 0; i + 1u < halfwords; i += 2u)
             SPU_WriteDMA((uint32_t)MASMEM_ReadU16(MainRAM, offset + i * 2u)
@@ -2604,7 +2608,16 @@ void MDFN_FASTCALL PSX_MemWrite32(int32_t timestamp, uint32_t A, uint32_t V)
       if(A >= 0x1F801040 && A <= 0x1F80104F){ FrontIO_Write(PSX_FIO, timestamp, A, V); return; }
       if(A >= 0x1F801050 && A <= 0x1F80105F){ SIO_Write(timestamp, A, V); return; }
       /* A patch's code waiting for an interrupt: see PATCH_MANAGER_IDLE_PORT */
-      if(A == PATCH_MANAGER_IDLE_PORT){ if (patch_manager_game()) CPU_Idle(); return; }
+      if(A == PATCH_MANAGER_IDLE_PORT)
+      {
+         if (patch_manager_game())
+         {
+            /* (it may be a line that is waited for) */
+            GPU_SeeLineEnd();
+            CPU_Idle();
+         }
+         return;
+      }
       if(A >= 0x1F801070 && A <= 0x1F801077){ IRQ_Write(A, V); return; }
       if(A >= 0x1F801080 && A <= 0x1F8010FF){ PSX_SoundDMAWrite(timestamp, A); DMA_Write(timestamp, A, V); return; }
       if(A >= 0x1F801100 && A <= 0x1F80113F){ GPU_Unlazy(); TIMER_Write(timestamp, A, V); return; }

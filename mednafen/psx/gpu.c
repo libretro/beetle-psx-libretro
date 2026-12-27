@@ -1112,6 +1112,7 @@ void GPU_SetStockTime(bool on)
       return;
    /* every update is the one that keeps it from here: none skipped */
    PSX_WakeVirtual(false);
+   GPU_Unlazy();
    gpu_stock.on = on;
    if (on)
    {
@@ -4185,7 +4186,7 @@ static void gpu_unlazy_event(void)
 
 /* The processor may change what it sees of the lines: it stops for the
  * event again, which looks anew */
-void GPU_Unlazy(void)
+static void gpu_see_idle_line(void)
 {
    GPU.seen_known = false;
    if (GPU.idle_virtual && GPU.seen_ts != GPU.idle_line_end)
@@ -4193,7 +4194,21 @@ void GPU_Unlazy(void)
       GPU.seen_ts = GPU.idle_line_end;
       PSX_EventVirtual(PSX_EVENT_GPU, true);
    }
+}
+
+void GPU_Unlazy(void)
+{
+   gpu_see_idle_line();
    gpu_unlazy_event();
+}
+
+/* The processor waits for the next event, which may be for a line: it stops
+ * where the line's part ends, whatever it sees of that */
+void GPU_SeeLineEnd(void)
+{
+   gpu_see_idle_line();
+   if (GPU.lazy)
+      PSX_EventLazy(PSX_EVENT_GPU, true, GPU.part_end);
 }
 
 /* Whether a GPU's update between the ends of a line's part can make an
@@ -5305,6 +5320,11 @@ static int32_t GPU_UpdateLanes(const int32_t sys_timestamp)
 {
    gpu_lane_set(false);
    return GPU_UpdateIntStock(sys_timestamp, GPU_UPD_EVENT);
+}
+
+void GPU_GameLane(void)
+{
+   gpu_lane_set(false);
 }
 
 void GPU_GameTime(const int32_t sys_timestamp)

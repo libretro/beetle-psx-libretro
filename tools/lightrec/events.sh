@@ -4,6 +4,9 @@
 # The sums are the ones of a processor that stops for every event. They
 # change only with what an instruction or a device costs.
 #
+# Each is run as a console's program and as one of a disc that has patches,
+# where the core has event paths of its own.
+#
 # usage: tools/lightrec/events.sh [core]
 set -e
 cd "$(dirname "$0")/../.."
@@ -18,17 +21,43 @@ mkdir -p "$SYS"
 $CC -O1 -Ilibretro-common/include -o "$WORK/host" tools/lightrec/lightrec_host.c -ldl
 python3 tools/lightrec/gen_events_exe.py "$WORK/events.exe"
 
-fail=0
-for pinned in disabled:759652958 run_interpreter:870370420 execute:870370420; do
-   cpu="${pinned%%:*}"
-   if LRHOST_VARS="beetle_psx_hw_cpu_dynarec=$cpu;beetle_psx_hw_skip_bios=enabled" \
-      timeout 120 "$WORK/host" "$CORE" "$WORK/events.exe" 300 "$cpu" "" \
-      "sum=${pinned##*:}" > "$WORK/log" 2>&1; then
-      echo "[events] cpu $cpu: OK"
+mkdir "$WORK/sys"
+python3 tools/lightrec/gen_patch_disc.py "$WORK/patch.cue" \
+   "$WORK/sys/scph5501.bin" "cdrom:SCUS_941.63;1"
+
+run() # program cpu check
+{
+   if LRHOST_VARS="beetle_psx_hw_cpu_dynarec=$2;beetle_psx_hw_skip_bios=enabled" \
+      timeout 120 "$WORK/host" "$CORE" "$WORK/$1.exe" 300 "$2" "" "$3" \
+      > "$WORK/log" 2>&1; then
+      echo "[events] $1, cpu $2: OK"
    else
       grep "FAIL" "$WORK/log" >&2 || tail -3 "$WORK/log" >&2
-      echo "[events] cpu $cpu: FAIL" >&2
+      echo "[events] $1, cpu $2: FAIL" >&2
       fail=1
    fi
-done
+}
+
+run_patched() # program cpu check
+{
+   opt="patch_scus94163_opt=enabled"
+   if LRHOST_DISC="$WORK/patch.cue" LRHOST_SYS="$WORK/sys" \
+      LRHOST_VARS="beetle_psx_hw_cpu_dynarec=$2;beetle_psx_hw_$opt;beetle_psx_$opt" \
+      timeout 120 "$WORK/host" "$CORE" "$WORK/$1.exe" 300 "$2" "" "$3" \
+      > "$WORK/log" 2>&1; then
+      echo "[events] $1 patched, cpu $2: OK"
+   else
+      grep "FAIL" "$WORK/log" >&2 || tail -3 "$WORK/log" >&2
+      echo "[events] $1 patched, cpu $2: FAIL" >&2
+      fail=1
+   fi
+}
+
+fail=0
+run events disabled sum=759652958
+run events run_interpreter sum=870370420
+run events execute sum=870370420
+run_patched events disabled sum=2596748085
+run_patched events run_interpreter sum=2705985101
+run_patched events execute sum=2705985101
 exit $fail

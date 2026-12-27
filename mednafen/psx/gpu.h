@@ -430,6 +430,8 @@ bool GPU_FIFOMayInterrupt(void);
 void GPU_VirtualRun(const int32_t last);
 /* Its event real again: a write that may change what makes it lazy */
 void GPU_Unlazy(void);
+/* The end of the line's part seen: the processor waits for the next event */
+void GPU_SeeLineEnd(void);
 
 /* Used by rhi_lib_gl.c to access the VRAM contents and
  * to drive state restore points. */
@@ -632,6 +634,8 @@ void gpu_ov_capture(PS_GPU *g, uint16_t *dst, unsigned dpitch,
  * entries the processor and the DMA reach the GPU by are the ones that
  * look for it, or the console's own */
 void GPU_SetFreeCapable(bool capable);
+/* The game's lane in, with a disc that has patches */
+void GPU_GameLane(void);
 
 /* The texel column i of a sprite that starts at an odd one gets, through
  * the texture window (SPR_ODD_TEXEL, gpu_sprite.c). line: how many texels a

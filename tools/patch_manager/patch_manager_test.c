@@ -4191,6 +4191,50 @@ static void free_test(struct core *c, const patch_manager_game_t *game)
    write_bios(idle_loop, sizeof(idle_loop) / sizeof(idle_loop[0]));
 }
 
+/* A wait at PATCH_MANAGER_IDLE_PORT goes on at every line's end: the BIOS
+ * image's program (tools/patch_manager/wait_lines_test.S) has root counter 1
+ * count the display's lines and waits at the port 400 times for the next */
+#define WAIT_LINES_WORDS 32
+
+static const uint32_t wait_lines_program[WAIT_LINES_WORDS] = {
+   0x3C081F80u, 0x3C0B8000u, 0x340A0100u, 0xAD0A1114u, 0x0000A025u, 0x0000A825u,
+   0x34120190u, 0x8D101110u, 0x00000000u, 0xAD002060u, 0x8D031110u, 0x00000000u,
+   0x1070FFFCu, 0x00701023u, 0x3042FFFFu, 0x02A2A821u, 0x0282082Bu, 0x10200002u,
+   0x00608025u, 0x0040A025u, 0x2652FFFFu, 0x1640FFF3u, 0x00000000u, 0xAD740500u,
+   0xAD750504u, 0x340A0001u, 0xAD6A0408u, 0x1000FFFFu, 0x00000000u, 0x00000000u,
+   0x00000000u, 0x00000000u
+};
+
+static void wait_lines_test(struct core *c, const patch_manager_game_t *game)
+{
+   const patch_manager_patch_t *p = &game->patches[0];
+   uint32_t most = 0, lines = 0;
+   uint8_t *ram;
+   unsigned i;
+   int ok = 0;
+
+   write_bios(wait_lines_program, WAIT_LINES_WORDS);
+   opt_value = p->values[0].value;
+   if (load(c, "pm_patched.cue"))
+   {
+      ram = (uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+      if (ram)
+      {
+         for (i = 0; i < 20 && !rd32(ram, 0x408); i++)
+            c->run();
+         most  = rd32(ram, 0x500);
+         lines = rd32(ram, 0x504);
+         ok    = rd32(ram, 0x408) == 1;
+      }
+      unload(c);
+   }
+   if (getenv("PM_VERBOSE"))
+      printf("  waits for a line: %u lines, the longest %u\n",
+            (unsigned)lines, (unsigned)most);
+   check(ok && most == 1 && lines == 400,
+         "a wait for the next event ends with the display's line");
+   write_bios(idle_loop, sizeof(idle_loop) / sizeof(idle_loop[0]));
+}
 
 /* Loads in the delay slots that lead into and out of the patch's code take
  * none of the console's time and leave none of its pipeline's: the BIOS
@@ -5421,6 +5465,7 @@ static int free_mode(const char *core_path, const char *serial,
    opt_key     = game->patches[0].key;
    lane_on     = game->patches[0].values[0].value;
    free_test(&c, game);
+   wait_lines_test(&c, game);
    free_load_test(&c, game);
    gpu_free_test(&c, game);
    keep_test(&c);

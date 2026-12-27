@@ -748,8 +748,9 @@ TheEnd:
       GPU.idle_last     = sys_timestamp;
       GPU.idle_line_end = sys_timestamp + next_dt;
       GPU.part_end      = GPU.idle_line_end;
-      GPU.seen_ts       = GPU_UPDATE_STOCK ? GPU.idle_line_end
-         : GPU_NextSeen(sys_timestamp, next_dt);
+      /* (the console's time, where it is kept, has lines of its own) */
+      GPU.seen_ts       = GPU_UPDATE_STOCK && gpu_stock.on
+         ? GPU.idle_line_end : GPU_NextSeen(sys_timestamp, next_dt);
       PSX_EventVirtual(PSX_EVENT_GPU, true);
       return(sys_timestamp + EventCycles);
    }
@@ -772,8 +773,8 @@ TheEnd:
     * to the part's end, or to the first it sees */
    if (mode == GPU_UPD_EVENT)
    {
-      const int32_t seen = GPU_UPDATE_STOCK ? sys_timestamp + next_dt
-         : GPU_NextSeen(sys_timestamp, next_dt);
+      const int32_t seen = GPU_UPDATE_STOCK && gpu_stock.on
+         ? sys_timestamp + next_dt : GPU_NextSeen(sys_timestamp, next_dt);
 
       if (seen > sys_timestamp + EventCycles
             && !TIMER_DotClockActive()
