@@ -2684,8 +2684,8 @@ static void rec_store_once(struct lightrec_cstate *cstate,
 	const struct opcode *op = &block->opcode_list[offset];
 	const union code c = op->c;
 	jit_state_t *_jit = block->_jit;
-	struct regcache_snapshot entry_regs, free_regs, join_regs;
-	jit_node_t *access, *to_other = NULL, *to_code = NULL, *to_end[3];
+	struct regcache_snapshot entry_regs, free_regs, join_regs, code_regs;
+	jit_node_t *access, *to_io = NULL, *to_other = NULL, *to_code = NULL, *to_end[3];
 	jit_node_t *none, *has_code = NULL, *has_code2 = NULL, *to_not_patch;
 	bool test = !rec_store_untested(state, op->flags);
 	bool in_ds = rec_store_in_ds(block, offset);
@@ -2737,6 +2737,7 @@ static void rec_store_once(struct lightrec_cstate *cstate,
 			has_code = rec_store_code_test(cstate, block, offset,
 						       true, &none);
 			jit_patch(none);
+			lightrec_regcache_enter_branch(reg_cache, &code_regs);
 			rec_store_memory(cstate, block, offset, code, swap_code,
 					 state->offset_ram, rec_ram_mask(state),
 					 false);
@@ -2772,8 +2773,17 @@ static void rec_store_once(struct lightrec_cstate *cstate,
 	}
 
 	if (!known_ram || has_code) {
-		if (has_code)
+		if (has_code) {
+			/* The test has taken registers of its own: what the
+			 * other ways here have in them is put back */
+			if (!known_ram)
+				to_io = jit_jmpi();
 			jit_patch(has_code);
+			lightrec_regcache_leave_branch(reg_cache, &code_regs);
+			lightrec_regcache_rejoin_branch(reg_cache, _jit, &free_regs);
+			if (to_io)
+				jit_patch(to_io);
+		}
 		lightrec_regcache_leave_branch(reg_cache, &free_regs);
 		rec_io(cstate, block, offset, true, false);
 		lightrec_regcache_rejoin_branch(reg_cache, _jit, &join_regs);

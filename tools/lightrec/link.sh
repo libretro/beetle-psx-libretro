@@ -18,7 +18,7 @@ $CC -O1 -Ilibretro-common/include -o "$WORK/host" tools/lightrec/lightrec_host.c
 python3 tools/lightrec/gen_link_exe.py "$WORK/link.exe"
 
 fail=0
-for pinned in disabled:34123102 run_interpreter:34123102 execute:34123102; do
+for pinned in disabled:2636323035 run_interpreter:2636323035 execute:2636323035; do
    cpu="${pinned%%:*}"
    if LRHOST_VARS="beetle_psx_hw_cpu_dynarec=$cpu;beetle_psx_hw_skip_bios=enabled" \
       timeout 120 "$WORK/host" "$CORE" "$WORK/link.exe" 900 "$cpu" "" \

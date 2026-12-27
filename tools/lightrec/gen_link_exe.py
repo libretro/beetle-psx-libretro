@@ -74,6 +74,16 @@ cell(12)
 add_op(13)
 branch(4, 0, 0, "slot", i(43, 12, 13, 0))       # in a delay slot
 labels["slot"] = len(code)
+cell(14)
+cell(15)
+cell(12)
+add_op(13)
+code.extend((i(35, 23, 10, 32), 0))     # (none)
+branch(5, 10, 0, "end", i(43, 12, 13, 0))       # in one of a branch not taken,
+code.extend((i(35, 14, 24, 4), i(35, 15, 25, 8), i(35, 12, 11, 0), 0))
+add(24)                                 # with loads after it
+add(25)
+add(11)
 cell(12)
 code.append(i(43, 12, 9, 20))           # beside the code
 cell(12)
