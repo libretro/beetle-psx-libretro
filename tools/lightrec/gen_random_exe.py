@@ -5,6 +5,12 @@ registers of its own and ends at the same place; all its registers and HI, LO
 go into one sum, which the loop makes anew in every pass. The console has one
 right answer, so every CPU mode must give the same sum.
 
+What they load and store is in RAM, in any segment and mirror, or in the
+scratchpad, at an address the code makes or one it has loaded. Some also store
+over code, in branches' delay slots too: a word of their own or of a program
+before them, or part of it, as it is there already, so that the instruction
+cache does not matter.
+
 usage: gen_random_exe.py out.exe [seed] [programs]
 
 Left out, as Lightrec does not have them: opcodes that read a register in the
@@ -15,6 +21,7 @@ import sys
 
 BASE = 0x80010000
 DATA = 0x800f1000           # what programs load and store: 256 bytes
+SCRATCH = 0x1f800000        # or here
 REGS = 0x800f1200           # where a program leaves its registers
 RESULT = 0x800f0000
 LENGTH = 48
@@ -22,8 +29,9 @@ SEED = int(sys.argv[2]) if len(sys.argv) > 2 else 1
 COUNT = int(sys.argv[3]) if len(sys.argv) > 3 else 1200
 rnd = random.Random(SEED)
 
-# $24: where a program ends, with room for the branches behind it, $25: its memory, $26 and $27: the test's own
-OWN = (24, 25, 26, 27)
+# $23: a word of code, $24: where a program ends, with room for the branches
+# behind it, $25: its memory, $26 and $27: the test's own
+OWN = (23, 24, 25, 26, 27)
 USED = [n for n in range(1, 32) if n not in OWN]
 code = []
 
@@ -77,6 +85,13 @@ def memory():
         offset &= ~3
     return i(op, 25, any_reg(), offset)
 
+def store():                            # to memory, or over the word of code
+    if rnd.randrange(2):
+        return i(rnd.choice((40, 41, 43, 43)), 25, any_reg(),
+                 rnd.randrange(64) * 4)
+    op = rnd.choice((40, 41, 43, 43, 43, 42, 46))       # SWL with its top byte
+    return i(op, 24, 23, at + (3 if op == 42 else 0))
+
 def branch():
     ahead, kind = 1 + rnd.randrange(4), rnd.randrange(16)
     if kind == 0:                                       # JR or JALR to the end
@@ -89,14 +104,18 @@ def branch():
         return i(6 + rnd.randrange(2), any_reg(), 0, ahead)
     return i(1, any_reg(), rnd.choice((0, 1, 16, 17)), ahead)
 
-def program(kind):
+def program(kind):                      # 4 and 5 are of all of it
     end = here() + 4 * (LENGTH + 12)
     while here() < end - 48:
         if kind >= 2 and rnd.randrange(4) == 0:
             code.append(branch())
-            if kind == 2:
+            if kind >= 4 and rnd.randrange(2):
+                code.append(store())
+            elif kind != 3:
                 code.append(arithmetic())
-        elif kind == 1 and rnd.randrange(2):
+        elif kind >= 4 and rnd.randrange(8) == 0:
+            code.append(store())
+        elif kind in (1, 4, 5) and rnd.randrange(2):
             word = memory()
             code.append(word)
             if word >> 26 < 40:
@@ -128,26 +147,38 @@ loop = here()
 code.extend(li(9, RESULT))                              # a new sum
 code.append(i(43, 9, 0, 32))
 code.extend(li(9, DATA))                                # and new memory
-code.extend(i(43, 9, 9, 4 * n) for n in range(64))
+code.extend(li(8, SCRATCH))
+code.extend(i(43, base, 9, 4 * n) for n in range(64) for base in (9, 8))
 for n in range(COUNT):
+    base = rnd.choice((DATA, DATA, DATA & 0x1fffffff, DATA | 0x20000000,
+                       DATA + 0x200000 * rnd.randrange(4), SCRATCH,
+                       SCRATCH | 0x80000000))
+    loaded = rnd.randrange(2)
+    if loaded:
+        code.extend(li(8, base) + li(9, RESULT))
+        code.extend((i(43, 9, 8, 48), i(35, 9, 25, 48)))
     code.extend(li(8, number()))
     code.append(r(17, 8, 0, 0))
     code.extend(li(8, number()))
     code.append(r(19, 8, 0, 0))
     for reg in USED:
         code.extend(li(reg, number()))
-    code.extend(li(25, DATA))
-    code.extend(li(24, here() + 4 * (2 + LENGTH)))
-    program(n & 3)
+    if not loaded:
+        code.extend(li(25, base))
+    code.extend(li(24, here() + 4 * (4 + LENGTH)))
+    at = -4 * rnd.randrange(1, LENGTH if rnd.randrange(2) else 200)
+    code.extend((i(35, 24, 23, at), 0))
+    program(n % 6)
     code.extend(li(27, here() + 16))
     code.extend((2 << 26 | (collect >> 2) & 0x3ffffff, 0))
-code.extend(li(9, DATA))                                # its memory, too
-code.extend(li(11, DATA + 256))
 code.extend(li(13, RESULT))
 code.extend((i(35, 13, 10, 32), 0))
-code.extend((i(35, 9, 8, 0), i(9, 9, 9, 4), r(0, 0, 10, 12, 5),
-             r(2, 0, 10, 10, 27), r(37, 10, 12, 10), i(5, 9, 11, -6),
-             r(33, 10, 8, 10)))
+for base in (DATA, SCRATCH):                            # its memory, too
+    code.extend(li(9, base))
+    code.extend(li(11, base + 256))
+    code.extend((i(35, 9, 8, 0), i(9, 9, 9, 4), r(0, 0, 10, 12, 5),
+                 r(2, 0, 10, 10, 27), r(37, 10, 12, 10), i(5, 9, 11, -6),
+                 r(33, 10, 8, 10)))
 code.extend((i(43, 13, 10, 0), i(35, 13, 8, 4), 0, i(9, 8, 8, 1),
              i(43, 13, 8, 4), 2 << 26 | (loop >> 2) & 0x3ffffff, 0))
 

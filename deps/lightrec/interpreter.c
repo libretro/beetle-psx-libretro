@@ -380,10 +380,17 @@ static u32 int_special_JALR(struct interpreter *inter)
 	return int_jumpr(inter, inter->op->r.rd);
 }
 
+/* The delay slot has written over this block: it is not gone on with */
+static bool int_smc_in_ds(const struct interpreter *inter)
+{
+	return !op_flag_no_ds(inter->op->flags) &&
+		op_flag_smc(next_op(inter)->flags);
+}
+
 static u32 int_do_branch(struct interpreter *inter, u32 old_pc, u32 next_pc)
 {
 	if (!inter->delay_slot && op_flag_local_branch(inter->op->flags) &&
-	    (s16)inter->op->c.i.imm >= 0) {
+	    (s16)inter->op->c.i.imm >= 0 && !int_smc_in_ds(inter)) {
 		next_pc = old_pc + ((1 + (s16)inter->op->c.i.imm) << 2);
 		next_pc = lightrec_emulate_block(inter->state, inter->block, next_pc);
 	}
@@ -414,7 +421,8 @@ static u32 int_branch(struct interpreter *inter, u32 pc,
 	if (!inter->delay_slot && has_delay_slot(next_op(inter)->c))
 		return next_pc;
 
-	if (op_flag_emulate_branch(inter->op->flags))
+	if (op_flag_emulate_branch(inter->op->flags) ||
+	    (!inter->delay_slot && int_smc_in_ds(inter)))
 		return inter->delay_slot ? pc + 8 : next_pc;
 	else
 		return jump_after_branch(inter);
@@ -642,7 +650,7 @@ static u32 int_load(struct interpreter *inter)
 
 static u32 int_store(struct interpreter *inter)
 {
-	u32 next_pc;
+	u32 next_pc, pc, cycles;
 
 	if (likely(!op_flag_smc(inter->op->flags)))
 		return int_io(inter, false);
@@ -653,6 +661,24 @@ static u32 int_store(struct interpreter *inter)
 		    &inter->op->flags, inter->block, inter->offset);
 
 	next_pc = int_get_ds_pc(inter, 1);
+
+	if (!inter->delay_slot && op_flag_no_ds(inter->op->flags)) {
+		/* The branch whose delay slot this is comes next, and says
+		 * where to go. As in a delay slot, it does not go on with the
+		 * block itself, and gives 0 if it is not taken. (The end of
+		 * the block adds its cycles, as the last opcode's.) */
+		cycles = inter->cycles
+			+ lightrec_cycles_of_opcode(inter->state, inter->op->c);
+		inter->op = next_op(inter);
+		inter->offset++;
+		inter->delay_slot = true;
+		pc = lightrec_int_op(inter);
+		inter->delay_slot = false;
+		inter->cycles = cycles;
+
+		if (pc || inter->op->i.op == OP_SPECIAL)
+			next_pc = pc;
+	}
 
 	/* Invalidate next PC, to force the rest of the block to be rebuilt */
 	lightrec_invalidate(inter->state, next_pc, 4);
