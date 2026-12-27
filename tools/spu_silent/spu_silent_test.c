@@ -19,7 +19,8 @@
  * sound, so run.sh requires the same hashes either way.
  *
  * Usage: spu_silent_test <core> <on|off> [exe] [event cycles]
- *        (another program's sound and SPU RAM: tools/spu_rows)
+ *        (another program's sound and SPU RAM, a disc's .cue among
+ *        them: tools/spu_rows)
  *        spu_silent_test probe    (just writes the EXE)
  */
 #include <stdio.h>
@@ -381,7 +382,8 @@ int main(int argc, char **argv)
       return 2;
    }
    silent_opt = strcmp(argv[2], "off") ? "enabled" : "disabled";
-   if (!write_probe())
+   /* (a disc comes with a BIOS image of its own) */
+   if (!(argc > 3 && strstr(argv[3], ".cue")) && !write_probe())
    {
       fprintf(stderr, "cannot write the probe\n");
       return 2;

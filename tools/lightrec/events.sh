@@ -54,10 +54,10 @@ run_patched() # program cpu check
 }
 
 fail=0
-run events disabled sum=759652958
-run events run_interpreter sum=870370420
-run events execute sum=870370420
-run_patched events disabled sum=2596748085
-run_patched events run_interpreter sum=2705985101
-run_patched events execute sum=2705985101
+run events disabled sum=3358509004
+run events run_interpreter sum=1359467653
+run events execute sum=1359467653
+run_patched events disabled sum=4225705886
+run_patched events run_interpreter sum=2416155643
+run_patched events execute sum=2416155643
 exit $fail

@@ -4135,9 +4135,8 @@ static int32_t GPU_VirtualAdvanceGame(const int32_t event_time)
    if(nt == GPU.idle_line_end)
    {
       /* The line ends there: that update is real, and a write before
-       * it must see the state as of this grid point. DMA only idles
-       * while the GPU does, so it comes back with it. */
-      DMA_WakeVirtual();
+       * it must see the state as of this grid point. DMA stays idle if
+       * the GPU still has nothing to do after that update. */
       GPU_CatchUp();
       GPU.idle_virtual = false;
       /* and the processor goes past it, where it is an end it does not

@@ -57,16 +57,16 @@ run_patched() # program cpu check
 }
 
 fail=0
-run lines disabled sum=2064049652
-run lines run_interpreter sum=1220410525
-run lines execute sum=1220410525
-run irq disabled sum=631747266
-run irq run_interpreter sum=2051367885
-run irq execute sum=2051367885
-run_patched lines disabled sum=2486439583
-run_patched lines run_interpreter sum=2644531023
-run_patched lines execute sum=2644531023
-run_patched irq disabled sum=3854894299
-run_patched irq run_interpreter sum=1707275386
-run_patched irq execute sum=1707275386
+run lines disabled sum=2448809012
+run lines run_interpreter sum=2265622899
+run lines execute sum=2265622899
+run irq disabled sum=1955446885
+run irq run_interpreter sum=3972322063
+run irq execute sum=3972322063
+run_patched lines disabled sum=116938895
+run_patched lines run_interpreter sum=2364669105
+run_patched lines execute sum=2364669105
+run_patched irq disabled sum=686203804
+run_patched irq run_interpreter sum=112661461
+run_patched irq execute sum=112661461
 exit $fail

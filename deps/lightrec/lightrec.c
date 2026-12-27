@@ -645,14 +645,18 @@ LIGHTREC_CP2_CB(lwc2)
 LIGHTREC_CP2_CB(swc2)
 
 /* The end of a turn of a loop that only waits (rec_wait_loop()), which goes
- * on to the next one. The turn before it began here too if it took what one
- * takes and nothing else was run: one takes longer to leave the loop and be
+ * on to the next one. That was a whole turn if it took what one takes since
+ * the end of the one before, or since compiled code was entered where the loop
+ * starts, and nothing else was run: one takes longer to leave the loop and be
  * back. Then the next turns are the same until something its loads see can
- * change, or the code is to stop: all but the last of them are passed. */
+ * change, or the code is to stop: all but the last of them are passed. The
+ * last may load after that; from memory it loads the same all the same, as
+ * the code stops only at its end, and is passed too. */
 static void lightrec_wait_loop_cb(struct lightrec_state *state, u32 loop)
 {
 	u32 until = state->target_cycle, cycle = state->current_cycle;
 	u32 turn = LIGHTREC_WAIT_CYCLES(loop);
+	_Bool whole, memory = 1;
 	unsigned int i;
 	s32 extra;
 
@@ -664,11 +668,18 @@ static void lightrec_wait_loop_cb(struct lightrec_state *state, u32 loop)
 			return;
 		}
 		turn += (u32)extra;
+		if (extra)
+			memory = 0;
 	}
 
-	if (state->wait_loop == loop && state->wait_target == state->target_cycle
-	    && cycle - state->wait_cycle == turn && (s32)(until - cycle) > 0)
-		cycle += (until - cycle - 1) / turn * turn;
+	whole = cycle - state->wait_cycle == turn
+		&& (state->wait_loop
+		    ? state->wait_loop == loop
+		      && state->wait_target == state->target_cycle
+		    : state->wait_pc == state->wait_target_pc);
+
+	if (whole && (s32)(until - cycle) > 0)
+		cycle += ((until - cycle - 1) / turn + memory) * turn;
 
 	state->current_cycle = cycle;
 	state->wait_loop = loop;
@@ -2748,12 +2759,15 @@ u32 lightrec_execute(struct lightrec_state *state, u32 pc, u32 target_cycle)
 	state->target_cycle = target_cycle;
 	state->run_target = target_cycle;
 	state->curr_pc = pc;
-	state->wait_loop = 0;
 
 	do {
 		block_trace = get_next_block_func(state, state->curr_pc);
 		if (!block_trace)
 			break;
+
+		state->wait_loop = 0;
+		state->wait_pc = state->curr_pc;
+		state->wait_cycle = state->current_cycle;
 
 		cycles_delta = state->target_cycle - state->current_cycle;
 

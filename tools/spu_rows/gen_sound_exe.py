@@ -6,12 +6,18 @@ and off, and waits of any length between. What is read back from the SPU goes
 into the numbers that follow, so one wrong value changes everything after.
 
 With "dma", blocks of memory go to the SPU by DMA too, over what is played.
+With "cd", a disc's music plays too: the program is made as a BIOS image
+(scph5501.bin), which it runs from, and <exe> as a disc's .cue whose second
+track is noise.
 
-usage: gen_sound_exe.py <exe> <seed> [dma]"""
+usage: gen_sound_exe.py <exe> <seed> [dma|cd]"""
+import os
+import random
 import struct
 import sys
 
 BASE = 0x80010000
+mode = sys.argv[3] if len(sys.argv) > 3 else ""
 code = []
 labels = {}
 fixups = []
@@ -47,6 +53,24 @@ port(9, 0x1aa)
 code.extend((i(9, 0, 9, 0x3fff),))
 for offset in (0x180, 0x182, 0x184, 0x186, 0x1b0, 0x1b2):
     port(9, offset)
+if mode == "cd":                        # the disc's second track, from now on
+    code.extend(li(22, 0x1f801800))
+    for command in ((0x0c,), (0x0e, 1), (3, 2)):
+        code.extend((i(40, 22, 0, 0), 0))
+        for argument in command[1:]:
+            code.extend((i(9, 0, 9, argument), i(40, 22, 9, 2)))
+        code.extend((i(9, 0, 9, command[0]), i(40, 22, 9, 1), i(9, 0, 9, 1),
+                     i(40, 22, 9, 0)))
+        label("cd%x" % command[0])      # its answer, acknowledged
+        code.extend((i(36, 22, 9, 3), 0, i(12, 9, 9, 7)))
+        branch(4, 9, 0, "cd%x" % command[0])
+        code.extend((i(9, 0, 9, 0x5f), i(40, 22, 9, 3)))
+    for offset in range(0x1c0, 0x200, 2):   # (into the reverb too)
+        rnd()
+        port(9, offset)
+    port(9, 0x194)
+    rnd()
+    port(9, 0x198)
 # blocks of noise all over: a transfer address, eight halves
 code.append(i(9, 0, 17, 1500))
 label("fill")
@@ -137,7 +161,7 @@ code.extend((i(12, 9, 10, 0x3fe), r(33, 21, 10, 10), i(37, 10, 11, 0), 0,
 branch(4, 0, 0, "loop")
 label("do7")                            # at a voice's level, or where it is
 rnd()
-if len(sys.argv) > 3:                   # and a transfer, if the last is done
+if mode == "dma":                       # and a transfer, if the last is done
     code.extend((i(15, 0, 12, 0x1f80), i(35, 12, 10, 0x10c8), i(15, 0, 11, 0x100),
                  r(36, 10, 11, 10)))
     branch(5, 10, 0, "wait")
@@ -171,6 +195,24 @@ branch(4, 0, 0, "loop")
 for pc, op, rs, rt, name in fixups:
     code[pc] = i(op, rs, rt, labels[name] - pc - 1)
 text = b"".join(struct.pack("<I", word) for word in code)
+if mode == "cd":
+    with open("scph5501.bin", "wb") as output:
+        output.write(text.ljust(1 << 19, b"\0"))
+    name = os.path.splitext(sys.argv[1])[0] + ".bin"
+    noise = random.Random(int(sys.argv[2]))
+    with open(name, "wb") as output:
+        for n in range(300):            # (a volume's first words among them)
+            data = bytes(8) + b"\1CD001\1" if n == 16 else \
+                   bytes(8) + b"\xffCD001\1" if n == 17 else b""
+            output.write((b"\0" + b"\xff" * 10 + b"\0\0\2\0\2" + data)
+                         .ljust(2352, b"\0"))
+        for _ in range(600):
+            output.write(noise.getrandbits(2352 * 8).to_bytes(2352, "little"))
+    with open(sys.argv[1], "w") as output:
+        output.write('FILE "%s" BINARY\n  TRACK 01 MODE2/2352\n'
+                     '    INDEX 01 00:00:00\n  TRACK 02 AUDIO\n'
+                     '    INDEX 01 00:04:00\n' % os.path.basename(name))
+    sys.exit(0)
 text += bytes(-len(text) % 2048)
 hdr = bytearray(2048)
 hdr[:8] = b"PS-X EXE"

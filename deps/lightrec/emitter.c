@@ -435,6 +435,8 @@ static void rec_wait_loop_end(struct lightrec_cstate *state,
 		jit_stxi_i(lightrec_offset(wait_addr) + i * 4,
 			   LIGHTREC_REG_STATE, tmp);
 	}
+	jit_movi(tmp, (s32)(block->pc + ((u32)target << 2)));
+	jit_stxi_i(lightrec_offset(wait_target_pc), LIGHTREC_REG_STATE, tmp);
 	lightrec_free_reg(reg_cache, tmp);
 
 	call_to_c_wrapper(state, block, loop, C_WRAPPER_WAIT_LOOP);

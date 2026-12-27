@@ -275,6 +275,12 @@ static void DMA_WakeVirtualGame(void)
    PSX_EventVirtual(PSX_EVENT_DMA, false);
 }
 
+void DMA_WakeIdle(void)
+{
+   if(idle_virtual)
+      DMA_WakeVirtual();
+}
+
 /* Free code takes the GPU's free lane: the cadence waiting on the game's
  * GPU is real again first, as everything the free lane's commands may
  * change is the game's lane's once it is back */

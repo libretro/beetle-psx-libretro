@@ -6256,9 +6256,10 @@ static void stock_flip_disc(struct core *c, const char *cue, int pal,
 /* Drawing in 480i with the console's time kept (the lane's own patch;
  * tools/patch_manager/skip_test.S): without dfe a program's drawing
  * skips the rows of the field the console shows, whatever field the
- * setting's scan is in. Each of the first 64 fields' rectangles has one
- * of its two rows drawn, the rows alternate, and at every setting they
- * are the rows drawn with the patch off */
+ * setting's scan is in. Each of the first 64 fields' rectangles, drawn in
+ * vblank, has one of its two rows drawn, which there is the same one in
+ * every field, and at every setting they are the rows drawn with the patch
+ * off */
 static const uint32_t skip_program[] = {
    0x3C081F80u, 0x3C0A8000u, 0xAD001074u, 0xAD001814u, 0x3C020200u, 0xAD021810u,
    0xAD001810u, 0x3C020010u, 0x34420080u, 0xAD021810u, 0x3C020800u, 0x34420024u,
@@ -6317,7 +6318,7 @@ static void skip_test(struct core *c)
          alt++;
    }
    check(one == 64, "one row of the two is drawn in each field");
-   check(alt == 63, "the rows alternate with the fields");
+   check(alt == 0, "in vblank the rows are the same in every field");
    for (v = 0; v < sizeof(values) / sizeof(values[0]); v++)
    {
       unsigned same = 0;

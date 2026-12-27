@@ -32,6 +32,9 @@ int32_t DMA_VirtualAdvance(const int32_t event_time);
  * DMA's event real (PSX_WakeVirtual's second half). */
 extern PSX_ENTRY void (*DMA_WakeVirtual)(void);
 
+/* The same if the event idles with the GPU (and does not wait on it). */
+void DMA_WakeIdle(void);
+
 /* A write that gives the DMA controller or the MDEC something to do:
  * resets the idle hysteresis. */
 void DMA_NoteActivity(void);

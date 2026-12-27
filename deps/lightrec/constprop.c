@@ -23,24 +23,13 @@ static u32 get_max_value(const struct constprop_data *d)
 	return ((d->value & d->known) | ~d->known) & ~d->sign;
 }
 
-static u32 lightrec_same_sign(const struct constprop_data *d1,
-			      const struct constprop_data *d2)
+/* The greatest value, signed: get_max_value() has an unknown bit 31 as 1 */
+static s32 get_max_signed(const struct constprop_data *d)
 {
-	u32 min1, min2, max1, max2, a, b, c, d;
-
-	min1 = get_min_value(d1);
-	max1 = get_max_value(d1);
-	min2 = get_min_value(d2);
-	max2 = get_max_value(d2);
-
-	a = min1 + min2;
-	b = min1 + max2;
-	c = max1 + min2;
-	d = max1 + max2;
-
-	return ((a & b & c & d) | (~a & ~b & ~c & ~d)) & BIT(31);
+	return (s32)(get_max_value(d) & (d->known | ~BIT(31)));
 }
 
+/* The upper bits that are all like bit 31 */
 static u32 lightrec_get_sign_mask(const struct constprop_data *d)
 {
 	u32 imm;
@@ -56,154 +45,72 @@ static u32 lightrec_get_sign_mask(const struct constprop_data *d)
 	return imm < 32 ? GENMASK(31, imm) : 0;
 }
 
-static void lightrec_propagate_addi(u32 rs, u32 rd,
-				    const struct constprop_data *d,
-				    struct constprop_data *v)
+/* The same knowledge with nothing twice: unknown bits are 0, and where one
+ * bit of the sign is known all are, and none is called sign. */
+static struct constprop_data
+lightrec_constprop_normalize(const struct constprop_data *v)
 {
-	u32 end, bit, sum, min, max, mask, imm, value;
-	struct constprop_data result = {
-		.value = v[rd].value,
-		.known = v[rd].known,
-		.sign = v[rd].sign,
-	};
-	bool carry = false;
+	struct constprop_data d = *v;
 
-	/* clear unknown bits to ease processing */
-	v[rs].value &= v[rs].known;
-	value = d->value & d->known;
+	d.value &= d.known;
 
-	mask = ~(lightrec_get_sign_mask(d) & lightrec_get_sign_mask(&v[rs]));
-	end = mask ? 32 - clz32(mask) : 0;
-
-	for (bit = 0; bit < 32; bit++) {
-		if (v[rs].known & d->known & BIT(bit)) {
-			/* the bits are known - compute the resulting bit and
-			 * the carry */
-			sum = ((u32)carry << bit) + (v[rs].value & BIT(bit))
-				+ (value & BIT(bit));
-
-			if (sum & BIT(bit))
-				result.value |= BIT(bit);
-			else
-				result.value &= ~BIT(bit);
-
-			result.known |= BIT(bit);
-			result.sign &= ~BIT(bit);
-			carry = sum & BIT(bit + 1);
-			continue;
-		}
-
-		if (bit >= end) {
-			/* We're past the last significant bits of the values
-			 * (extra sign bits excepted).
-			 * The destination register will be sign-extended
-			 * starting from here (if no carry) or from the next
-			 * bit (if carry).
-			 * If the source registers are not sign-extended and we
-			 * have no carry, the algorithm is done here. */
-
-			if ((v[rs].sign | d->sign) & BIT(bit)) {
-				mask = GENMASK(31, bit);
-
-				if (lightrec_same_sign(&v[rs], d)) {
-					/* Theorical minimum and maximum values
-					 * have the same sign; therefore the
-					 * sign bits are known. */
-					min = get_min_value(&v[rs])
-						+ get_min_value(d);
-					max = get_max_value(&v[rs])
-						+ get_max_value(d);
-
-					/* The sum may have less sign bits */
-					if ((s32)min < 0)
-						mask &= min & max;
-					else
-						mask &= ~(min | mask);
-
-					result.value = (min & mask)
-						| (result.value & ~mask);
-					result.known |= mask << carry;
-					result.sign = 0;
-				} else {
-					/* min/max have different signs. */
-					result.sign = mask << 1;
-					result.known &= ~mask;
-				}
-				break;
-			} else if (!carry) {
-				/* Past end bit, no carry; we're done here. */
-				break;
-			}
-		}
-
-		result.known &= ~BIT(bit);
-		result.sign &= ~BIT(bit);
-
-		/* Found an unknown bit in one of the registers.
-		 * If the carry and the bit in the other register are both zero,
-		 * we can continue the algorithm. */
-		if (!carry && (((d->known & ~value)
-				| (v[rs].known & ~v[rs].value)) & BIT(bit)))
-			continue;
-
-		/* We have an unknown bit in one of the source registers, and we
-		 * may generate a carry: there's nothing to do. Everything from
-		 * this bit till the next known 0 bit or sign bit will be marked
-		 * as unknown. The algorithm can then restart at the following
-		 * bit. */
-
-		imm = (v[rs].known & d->known & ~v[rs].value & ~value)
-			| v[rs].sign | d->sign;
-
-		imm &= GENMASK(31, bit);
-		imm = imm ? ctz32(imm) : 31;
-		mask = GENMASK(imm, bit);
-		result.known &= ~mask;
-		result.sign &= ~mask;
-
-		bit = imm;
-		carry = false;
+	if (d.sign & d.known) {
+		if (d.value & d.sign)
+			d.value |= d.sign;
+		d.known |= d.sign;
+		d.sign = 0;
 	}
 
-	v[rd] = result;
+	return d;
 }
 
-static void lightrec_propagate_sub(u32 rs, u32 rt, u32 rd,
+/* rd = rs + d, or rs - d */
+static void lightrec_propagate_sum(u32 rs, u32 rd, bool subtract,
+				   const struct constprop_data *d,
 				   struct constprop_data *v)
 {
-	struct constprop_data d = {
-		.value = ~v[rt].value,
-		.known = v[rt].known,
-		.sign = v[rt].sign,
-	};
-	u32 imm, mask, bit;
+	struct constprop_data a = lightrec_constprop_normalize(&v[rs]);
+	struct constprop_data b = lightrec_constprop_normalize(d);
+	struct constprop_data result;
+	u32 sum, low, high, unknown, sign;
+	s64 min, max;
 
-	/* Negate the known Rt value, then propagate as a regular ADD. */
+	sign = lightrec_get_sign_mask(&a) & lightrec_get_sign_mask(&b);
 
-	for (bit = 0; bit < 32; bit++) {
-		if (!(d.known & BIT(bit))) {
-			/* Unknown bit - mark bits unknown up to the next known 0 */
+	/* The sums with every unknown bit 0 and with every one 1 differ where
+	 * a carry can come from an unknown bit. The other bits are known,
+	 * unless they are not in rs or d. */
+	if (subtract) {
+		sum = a.value - b.value;
+		low = sum - ~b.known;
+		high = sum + ~a.known;
+		min = (s64)(s32)get_min_value(&a) - get_max_signed(&b);
+		max = (s64)get_max_signed(&a) - (s32)get_min_value(&b);
+	} else {
+		sum = a.value + b.value;
+		low = sum;
+		high = sum + ~a.known + ~b.known;
+		min = (s64)(s32)get_min_value(&a) + (s32)get_min_value(&b);
+		max = (s64)get_max_signed(&a) + get_max_signed(&b);
+	}
+	unknown = (low ^ high) | ~a.known | ~b.known;
+	result.value = sum & ~unknown;
+	result.known = ~unknown;
 
-			imm = (d.known & ~d.value) | d.sign;
-			imm &= GENMASK(31, bit);
-			imm = imm ? ctz32(imm) : 31;
-			mask = GENMASK(imm, bit);
-			d.known &= ~mask;
-			d.sign &= ~mask;
-			break;
-		}
-
-		if (!(d.value & BIT(bit))) {
-			/* Bit is 0: we can set our carry, and the algorithm is done. */
-			d.value |= BIT(bit);
-			break;
-		}
-
-		/* Bit is 1 - set to 0 and continue algorithm */
-		d.value &= ~BIT(bit);
+	/* The upper bits that the smallest and the greatest sum have in
+	 * common, every sum between them has. */
+	if ((min >> 32) == (max >> 32)) {
+		low = (u32)min;
+		unknown = low ^ (u32)max;
+		unknown = unknown ? 0xffffffff >> clz32(unknown) : 0;
+		result.value |= low & ~unknown;
+		result.known |= ~unknown;
 	}
 
-	lightrec_propagate_addi(rs, rd, &d, v);
+	/* A sum has one bit of sign less */
+	result.sign = sign << 1 ? sign & (sign << 1) : 0;
+
+	v[rd] = lightrec_constprop_normalize(&result);
 }
 
 static void lightrec_propagate_slt(u32 rs, u32 rd, bool is_signed,
@@ -350,7 +257,7 @@ void lightrec_consts_propagate(const struct block *block,
 		case OP_SPECIAL_SRL:
 			v[c.r.rd].value = v[c.r.rt].value >> c.r.imm;
 			v[c.r.rd].known = (v[c.r.rt].known >> c.r.imm)
-				| ((BIT(c.r.imm) - 1) << (32 - c.r.imm));
+				| ~(0xffffffff >> c.r.imm);
 			v[c.r.rd].sign = c.r.imm ? 0 : v[c.r.rt].sign;
 			break;
 
@@ -379,9 +286,8 @@ void lightrec_consts_propagate(const struct block *block,
 				imm = v[c.r.rs].value & 0x1f;
 				v[c.r.rd].value = v[c.r.rt].value >> imm;
 				v[c.r.rd].known = (v[c.r.rt].known >> imm)
-					| ((BIT(imm) - 1) << (32 - imm));
-				if (imm)
-					v[c.r.rd].sign = 0;
+					| ~(0xffffffff >> imm);
+				v[c.r.rd].sign = imm ? 0 : v[c.r.rt].sign;
 			} else {
 				v[c.r.rd].known = 0;
 				v[c.r.rd].sign = 0;
@@ -408,7 +314,8 @@ void lightrec_consts_propagate(const struct block *block,
 			else if (is_known_zero(v, c.r.rt))
 				v[c.r.rd] = v[c.r.rs];
 			else
-				lightrec_propagate_addi(c.r.rs, c.r.rd, &v[c.r.rt], v);
+				lightrec_propagate_sum(c.r.rs, c.r.rd, false,
+						       &v[c.r.rt], v);
 			break;
 
 		case OP_SPECIAL_SUB:
@@ -418,7 +325,8 @@ void lightrec_consts_propagate(const struct block *block,
 				v[c.r.rd].known = 0xffffffff;
 				v[c.r.rd].sign = 0;
 			} else {
-				lightrec_propagate_sub(c.r.rs, c.r.rt, c.r.rd, v);
+				lightrec_propagate_sum(c.r.rs, c.r.rd, true,
+						       &v[c.r.rt], v);
 			}
 			break;
 
@@ -541,7 +449,7 @@ void lightrec_consts_propagate(const struct block *block,
 				.sign = 0,
 			};
 
-			lightrec_propagate_addi(c.i.rs, c.i.rt, &d, v);
+			lightrec_propagate_sum(c.i.rs, c.i.rt, false, &d, v);
 		} else {
 			/* immediate is zero - that's just a register copy. */
 			v[c.i.rt] = v[c.i.rs];

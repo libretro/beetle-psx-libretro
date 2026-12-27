@@ -171,7 +171,8 @@ struct lightrec_ops {
 	/* Optional: a loop that does nothing but wait loads from kaddr. What
 	 * it finds there is the same up to a cycle count: no more than *until,
 	 * lowered to it. Returns the cycles the load takes besides the
-	 * opcode's own, or -1 for a load that has to be made each time. With
+	 * opcode's own, 0 only for memory, which nothing writes before the
+	 * code stops, or -1 for a load that has to be made each time. With
 	 * it a loop goes to its last turn before that cycle count at once,
 	 * and leaves everything as if it had been run. */
 	s32 (*wait_load)(struct lightrec_state *state, u32 kaddr, u32 *until);

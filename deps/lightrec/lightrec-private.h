@@ -305,10 +305,13 @@ struct lightrec_state {
 	u32 check_cycle_delta;
 
 	/* The last end of a turn of a loop that only waits (rec_wait_loop()):
-	 * which loop, its loads' addresses, and the cycle counts it was at
-	 * and was to stop at. wait_loop is 0 once compiled code has been
-	 * left. */
+	 * which loop, where it starts, its loads' addresses, and the cycle
+	 * counts it was at and was to stop at. Before the first since compiled
+	 * code was entered wait_loop is 0, and wait_cycle and wait_pc are
+	 * where that was. */
 	u32 wait_loop;
+	u32 wait_target_pc;
+	u32 wait_pc;
 	u32 wait_addr[LIGHTREC_WAIT_LOADS];
 	u32 wait_cycle;
 	u32 wait_target;

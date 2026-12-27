@@ -5,6 +5,8 @@
 # free sections and compiled code are the core's own for those. Such a disc
 # with its patches off, closed wherever the program is, must close. With PGXP
 # every load and store has a callback: compiled code is run with it as well.
+# Before them, what the compiler takes to be known of a register is checked by
+# itself: see constprop_test.c.
 #
 # usage: tools/lightrec/random.sh [core] [first seed] [seeds]
 set -e
@@ -20,6 +22,11 @@ SYS=/tmp/lrhost_sys
 mkdir -p "$SYS"
 [ -f "$SYS/scph5501.bin" ] || head -c 524288 /dev/zero > "$SYS/scph5501.bin"
 $CC -O1 -Ilibretro-common/include -o "$WORK/host" tools/lightrec/lightrec_host.c -ldl
+$CC -O2 -fwrapv -Ideps/lightrec -Ideps/lightning/include -Iinclude \
+   -Ilibretro-common/include -DENABLE_THREADED_COMPILER=0 \
+   -DENABLE_DISASSEMBLER=0 -DLOG_LEVEL=3 -DHAS_DEFAULT_ELM=1 \
+   -o "$WORK/constprop" tools/lightrec/constprop_test.c \
+   deps/lightrec/constprop.c
 
 mkdir "$WORK/sys"
 python3 tools/lightrec/gen_patch_disc.py "$WORK/patch.cue" \
@@ -61,6 +68,7 @@ compare() # run's name, what to call it
 
 fail=0
 pgxp=disabled
+"$WORK/constprop" "$FIRST" || fail=1
 seed="$FIRST"
 while [ "$seed" -lt $((FIRST + SEEDS)) ]; do
    python3 tools/lightrec/gen_random_exe.py "$WORK/random.exe" "$seed"

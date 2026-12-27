@@ -711,6 +711,11 @@ lightrec_remove_useless_lui(struct block *block, unsigned int offset,
 	if (reader <= 0)
 		return;
 
+	/* The reader too: a store that leaves the block is run again as it is
+	 * in memory, and reads the register */
+	if (block_may_exit(list, offset + 1, reader + 1))
+		return;
+
 	if (opcode_effectively_writes(&list[reader], op->i.rt) ||
 	    reg_is_dead(list, reader, op->i.rt)) {
 		c = list[reader].c;

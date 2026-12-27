@@ -8,6 +8,7 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
 {
    int32_t next_dt;
    int32_t gpu_clocks;
+   bool    quiet;
    static const uint32_t DotClockRatios[5] = { 10, 8, 5, 4, 7 };
    const uint32_t dmc = (GPU.DisplayMode & 0x40) ? 4 : (GPU.DisplayMode & 0x3);
    const uint32_t dmw = 2800 / DotClockRatios[dmc];   /* Must be <= 768 */
@@ -737,11 +738,13 @@ TheEnd:
          GPU.idle_streak++;
    }
 
-   if (mode == GPU_UPD_EVENT && GPU.idle_streak >= 2 && next_dt > EventCycles
+   quiet = mode == GPU_UPD_EVENT && GPU.idle_streak >= 2
        && GPU_BlitterFIFO.in_count == 0 && GPU.InCmd == INCMD_NONE
        && GPU.DrawTimeAvail >= (2*EventCycles << psx_gpu_overclock_shift)
        && !TIMER_DotClockActive()
-       && !(GPU_UPDATE_STOCK && gpu_stock.on))
+       && !(GPU_UPDATE_STOCK && gpu_stock.on);
+
+   if (quiet && next_dt > EventCycles)
    {
       /* The event keeps its regular EventCycles cadence but goes
        * virtual until the end of the line: nothing it would do there
@@ -757,6 +760,12 @@ TheEnd:
       PSX_EventVirtual(PSX_EVENT_GPU, true);
       return(sys_timestamp + EventCycles);
    }
+
+   /* DMA idles while the GPU has nothing to do, which its updates between
+    * the GPU's own would find: over a line's blank too, which is shorter
+    * than the cadence and has the GPU's event real */
+   if (mode == GPU_UPD_EVENT && !quiet && !GPU.idle_virtual)
+      DMA_WakeIdle();
 
    if (mode == GPU_UPD_EVENT && GPU.idle_virtual)
    {

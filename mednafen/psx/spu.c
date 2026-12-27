@@ -1163,6 +1163,48 @@ static int32_t IIASM(const int16_t alpha, const int16_t insamp)
    return insamp * (32768 - alpha);
 }
 
+/* The reverb comb filter's arithmetic, in the two halves between which it
+ * writes to SPU RAM: what the first writes the second may read. */
+static INLINE void SPU_ReverbIIR(const unsigned lr, const int32_t downsampled,
+      const int16_t src_a, const int16_t src_b,
+      const int16_t last_a, const int16_t last_b,
+      int16_t *iir_a, int16_t *iir_b)
+{
+   const int16_t alpha = regs.s.reverb.s.IIR_ALPHA;
+   const int32_t in    = (downsampled * regs.s.reverb.s.IN_COEF[lr]) >> 14;
+   const int16_t input_a = ReverbSat((((src_a * regs.s.reverb.s.IIR_COEF) >> 14) + in) >> 1);
+   const int16_t input_b = ReverbSat((((src_b * regs.s.reverb.s.IIR_COEF) >> 14) + in) >> 1);
+
+   *iir_a = ReverbSat((((input_a * alpha) >> 14) + (IIASM(alpha, last_a) >> 14)) >> 1);
+   *iir_b = ReverbSat((((input_b * alpha) >> 14) + (IIASM(alpha, last_b) >> 14)) >> 1);
+}
+
+/* (returns the channel's output) */
+static INLINE int16_t SPU_ReverbMix(const int16_t acc_a, const int16_t acc_b,
+      const int16_t acc_c, const int16_t acc_d,
+      const int16_t fb_a, const int16_t fb_b,
+      int16_t *mix_a, int16_t *mix_b)
+{
+   const int32_t acc = ((acc_a * regs.s.reverb.s.ACC_COEF_A) >> 14) +
+      ((acc_b * regs.s.reverb.s.ACC_COEF_B) >> 14) +
+      ((acc_c * regs.s.reverb.s.ACC_COEF_C) >> 14) +
+      ((acc_d * regs.s.reverb.s.ACC_COEF_D) >> 14);
+   const int16_t mda = ReverbSat((acc + ((fb_a * REVERB_NEG(regs.s.reverb.s.FB_ALPHA)) >> 14)) >> 1);
+   const int16_t mdb = ReverbSat(fb_a + ((((mda * regs.s.reverb.s.FB_ALPHA) >> 14) + ((fb_b * REVERB_NEG(regs.s.reverb.s.FB_X)) >> 14)) >> 1));
+
+   *mix_a = mda;
+   *mix_b = mdb;
+   return ReverbSat(fb_b + ((mdb * regs.s.reverb.s.FB_X) >> 15));
+}
+
+/* A channel's output into its upsample ring buffer, at RvbResPos pos */
+static INLINE void SPU_ReverbOut(const unsigned lr, const uint32_t pos,
+      const int16_t out)
+{
+   RUSB[lr][(pos >> 1) | 0x20] = RUSB[lr][pos >> 1] = out;
+   RUSB_Zero[lr] = out ? 0 : (RUSB_Zero[lr] < 32 ? RUSB_Zero[lr] + 1 : 32);
+}
+
 /* Run the reverb comb-filter algorithm for a single channel (lr), given that
    channel's 22050Hz downsampled input sample. Writes the resulting wet sample
    into the channel's upsample ring buffer at the current RvbResPos. Reads and
@@ -1175,38 +1217,31 @@ static INLINE void SPU_RunReverbChannel(unsigned lr, int32_t downsampled,
    const uint32_t cur = ReverbCur;
    const uint32_t wa  = ReverbWA;
    const bool     wr  = (SPUControl & 0x80) != 0;
-   const int16_t IIR_INPUT_A = ReverbSat((((SPU_RD_RVB(regs.s.reverb.s.IIR_SRC_A[lr ^ 0], 0, cur, wa, irq) * regs.s.reverb.s.IIR_COEF) >> 14) + ((downsampled * regs.s.reverb.s.IN_COEF[lr]) >> 14)) >> 1);
-   const int16_t IIR_INPUT_B = ReverbSat((((SPU_RD_RVB(regs.s.reverb.s.IIR_SRC_B[lr ^ 1], 0, cur, wa, irq) * regs.s.reverb.s.IIR_COEF) >> 14) + ((downsampled * regs.s.reverb.s.IN_COEF[lr]) >> 14)) >> 1);
-   const int16_t IIR_A = ReverbSat((((IIR_INPUT_A * regs.s.reverb.s.IIR_ALPHA) >> 14) + (IIASM(regs.s.reverb.s.IIR_ALPHA, SPU_RD_RVB(regs.s.reverb.s.IIR_DEST_A[lr], -1, cur, wa, irq)) >> 14)) >> 1);
-   const int16_t IIR_B = ReverbSat((((IIR_INPUT_B * regs.s.reverb.s.IIR_ALPHA) >> 14) + (IIASM(regs.s.reverb.s.IIR_ALPHA, SPU_RD_RVB(regs.s.reverb.s.IIR_DEST_B[lr], -1, cur, wa, irq)) >> 14)) >> 1);
-
-   SPU_WR_RVB(regs.s.reverb.s.IIR_DEST_A[lr], IIR_A, cur, wa, irq, wr);
-   SPU_WR_RVB(regs.s.reverb.s.IIR_DEST_B[lr], IIR_B, cur, wa, irq, wr);
+   int16_t a, b;
 
    {
-      const int32_t ACC = ((SPU_RD_RVB(regs.s.reverb.s.ACC_SRC_A[lr], 0, cur, wa, irq) * regs.s.reverb.s.ACC_COEF_A) >> 14) +
-         ((SPU_RD_RVB(regs.s.reverb.s.ACC_SRC_B[lr], 0, cur, wa, irq) * regs.s.reverb.s.ACC_COEF_B) >> 14) +
-         ((SPU_RD_RVB(regs.s.reverb.s.ACC_SRC_C[lr], 0, cur, wa, irq) * regs.s.reverb.s.ACC_COEF_C) >> 14) +
-         ((SPU_RD_RVB(regs.s.reverb.s.ACC_SRC_D[lr], 0, cur, wa, irq) * regs.s.reverb.s.ACC_COEF_D) >> 14);
+      const int16_t src_a  = SPU_RD_RVB(regs.s.reverb.s.IIR_SRC_A[lr ^ 0], 0, cur, wa, irq);
+      const int16_t src_b  = SPU_RD_RVB(regs.s.reverb.s.IIR_SRC_B[lr ^ 1], 0, cur, wa, irq);
+      const int16_t last_a = SPU_RD_RVB(regs.s.reverb.s.IIR_DEST_A[lr], -1, cur, wa, irq);
+      const int16_t last_b = SPU_RD_RVB(regs.s.reverb.s.IIR_DEST_B[lr], -1, cur, wa, irq);
+      SPU_ReverbIIR(lr, downsampled, src_a, src_b, last_a, last_b, &a, &b);
+   }
 
-      const int16_t FB_A = SPU_RD_RVB(regs.s.reverb.s.MIX_DEST_A[lr] - regs.s.reverb.s.FB_SRC_A, 0, cur, wa, irq);
-      const int16_t FB_B = SPU_RD_RVB(regs.s.reverb.s.MIX_DEST_B[lr] - regs.s.reverb.s.FB_SRC_B, 0, cur, wa, irq);
-      const int16_t MDA = ReverbSat((ACC + ((FB_A * REVERB_NEG(regs.s.reverb.s.FB_ALPHA)) >> 14)) >> 1);
-      const int16_t MDB = ReverbSat(FB_A + ((((MDA * regs.s.reverb.s.FB_ALPHA) >> 14) + ((FB_B * REVERB_NEG(regs.s.reverb.s.FB_X)) >> 14)) >> 1));
-      const int16_t IVB = ReverbSat(FB_B + ((MDB * regs.s.reverb.s.FB_X) >> 15));
+   SPU_WR_RVB(regs.s.reverb.s.IIR_DEST_A[lr], a, cur, wa, irq, wr);
+   SPU_WR_RVB(regs.s.reverb.s.IIR_DEST_B[lr], b, cur, wa, irq, wr);
 
-      SPU_WR_RVB(regs.s.reverb.s.MIX_DEST_A[lr], MDA, cur, wa, irq, wr);
-      SPU_WR_RVB(regs.s.reverb.s.MIX_DEST_B[lr], MDB, cur, wa, irq, wr);
-#if 0
-      {
-         static uint32_t sqcounter;
-         RUSB[lr][(RvbResPos >> 1) | 0x20] = RUSB[lr][RvbResPos >> 1] = ((sqcounter & 0xFF) == 0) ? 0x8000 : 0x0000; /* ((sqcounter & 0x80) ? 0x7000 : 0x9000); */
-         sqcounter += lr;
-      }
-#else
-      RUSB[lr][(RvbResPos >> 1) | 0x20] = RUSB[lr][RvbResPos >> 1] = IVB;	/* Output sample */
-      RUSB_Zero[lr] = IVB ? 0 : (RUSB_Zero[lr] < 32 ? RUSB_Zero[lr] + 1 : 32);
-#endif
+   {
+      const int16_t acc_a = SPU_RD_RVB(regs.s.reverb.s.ACC_SRC_A[lr], 0, cur, wa, irq);
+      const int16_t acc_b = SPU_RD_RVB(regs.s.reverb.s.ACC_SRC_B[lr], 0, cur, wa, irq);
+      const int16_t acc_c = SPU_RD_RVB(regs.s.reverb.s.ACC_SRC_C[lr], 0, cur, wa, irq);
+      const int16_t acc_d = SPU_RD_RVB(regs.s.reverb.s.ACC_SRC_D[lr], 0, cur, wa, irq);
+      const int16_t fb_a  = SPU_RD_RVB(regs.s.reverb.s.MIX_DEST_A[lr] - regs.s.reverb.s.FB_SRC_A, 0, cur, wa, irq);
+      const int16_t fb_b  = SPU_RD_RVB(regs.s.reverb.s.MIX_DEST_B[lr] - regs.s.reverb.s.FB_SRC_B, 0, cur, wa, irq);
+      const int16_t out   = SPU_ReverbMix(acc_a, acc_b, acc_c, acc_d, fb_a, fb_b, &a, &b);
+
+      SPU_WR_RVB(regs.s.reverb.s.MIX_DEST_A[lr], a, cur, wa, irq, wr);
+      SPU_WR_RVB(regs.s.reverb.s.MIX_DEST_B[lr], b, cur, wa, irq, wr);
+      SPU_ReverbOut(lr, RvbResPos, out);
    }
 }
 
@@ -1283,6 +1318,93 @@ static void SPU_RunReverb(const int32_t* in, int32_t* out)
 }
 
 
+/* n samples of it, as SPU_RunReverb() runs them one by one, where no address
+ * of its work area goes over the area's end on the way and the SPU's
+ * interrupt is off (SPU_RowApart) */
+static void SPU_RunReverbRow(const int16_t *const in[2], int32_t *const out[2],
+      const uint32_t n)
+{
+   const bool wr = (SPUControl & 0x80) != 0;
+   uint32_t pos  = RvbResPos;
+   uint32_t at   = 0;                  /* ReverbCur's steps so far */
+   uint32_t s;
+   unsigned lr;
+   struct
+   {
+      uint16_t *src_a, *src_b, *dest_a, *dest_b, *last_a, *last_b;
+      uint16_t *acc_a, *acc_b, *acc_c, *acc_d, *fb_a, *fb_b, *mix_a, *mix_b;
+   } ch[2];
+
+#define SPU_RVB_PTR(offs) \
+   (&SPURAM[SPU_Get_Reverb_Offset((uint32_t)(offs), ReverbCur, ReverbWA)])
+   for(lr = 0; lr < 2; lr++)
+   {
+      ch[lr].src_a  = SPU_RVB_PTR(regs.s.reverb.s.IIR_SRC_A[lr] << 2);
+      ch[lr].src_b  = SPU_RVB_PTR(regs.s.reverb.s.IIR_SRC_B[lr ^ 1] << 2);
+      ch[lr].dest_a = SPU_RVB_PTR(regs.s.reverb.s.IIR_DEST_A[lr] << 2);
+      ch[lr].dest_b = SPU_RVB_PTR(regs.s.reverb.s.IIR_DEST_B[lr] << 2);
+      ch[lr].last_a = SPU_RVB_PTR((regs.s.reverb.s.IIR_DEST_A[lr] << 2) - 1);
+      ch[lr].last_b = SPU_RVB_PTR((regs.s.reverb.s.IIR_DEST_B[lr] << 2) - 1);
+      ch[lr].acc_a  = SPU_RVB_PTR(regs.s.reverb.s.ACC_SRC_A[lr] << 2);
+      ch[lr].acc_b  = SPU_RVB_PTR(regs.s.reverb.s.ACC_SRC_B[lr] << 2);
+      ch[lr].acc_c  = SPU_RVB_PTR(regs.s.reverb.s.ACC_SRC_C[lr] << 2);
+      ch[lr].acc_d  = SPU_RVB_PTR(regs.s.reverb.s.ACC_SRC_D[lr] << 2);
+      ch[lr].fb_a   = SPU_RVB_PTR((uint16_t)(regs.s.reverb.s.MIX_DEST_A[lr]
+               - regs.s.reverb.s.FB_SRC_A) << 2);
+      ch[lr].fb_b   = SPU_RVB_PTR((uint16_t)(regs.s.reverb.s.MIX_DEST_B[lr]
+               - regs.s.reverb.s.FB_SRC_B) << 2);
+      ch[lr].mix_a  = SPU_RVB_PTR(regs.s.reverb.s.MIX_DEST_A[lr] << 2);
+      ch[lr].mix_b  = SPU_RVB_PTR(regs.s.reverb.s.MIX_DEST_B[lr] << 2);
+   }
+#undef SPU_RVB_PTR
+
+   for(s = 0; s < n; s++)
+   {
+      const uint32_t half = ((pos >> 1) - 19) & 0x1F;
+      int32_t downsampled;
+      int16_t a, b, wet;
+
+      for(lr = 0; lr < 2; lr++)
+      {
+         const int16_t sample = in[lr][s];
+         RDSB[lr][pos]        = sample;
+         RDSB[lr][pos | 0x40] = sample;
+         RDSB_Zero[lr] = sample ? 0
+            : (RDSB_Zero[lr] < 64 ? RDSB_Zero[lr] + 1 : 64);
+      }
+
+      lr          = (pos & 1) ^ 1;
+      downsampled = RDSB_Zero[lr] == 64 ? 0
+         : Reverb4422(&RDSB[lr][(pos - 38) & 0x3F]);
+
+      SPU_ReverbIIR(lr, downsampled, (int16_t)ch[lr].src_a[at],
+            (int16_t)ch[lr].src_b[at], (int16_t)ch[lr].last_a[at],
+            (int16_t)ch[lr].last_b[at], &a, &b);
+      if(wr)
+      {
+         ch[lr].dest_a[at] = a;
+         ch[lr].dest_b[at] = b;
+      }
+      wet = SPU_ReverbMix((int16_t)ch[lr].acc_a[at], (int16_t)ch[lr].acc_b[at],
+            (int16_t)ch[lr].acc_c[at], (int16_t)ch[lr].acc_d[at],
+            (int16_t)ch[lr].fb_a[at], (int16_t)ch[lr].fb_b[at], &a, &b);
+      if(wr)
+      {
+         ch[lr].mix_a[at] = a;
+         ch[lr].mix_b[at] = b;
+      }
+      SPU_ReverbOut(lr, pos, wet);
+      at += lr;
+
+      /* (the other channel's: its middle tap) */
+      out[lr][s]     = RUSB_Zero[lr] == 32 ? 0 : Reverb2244(&RUSB[lr][half]);
+      out[lr ^ 1][s] = RUSB[lr ^ 1][half + 9];
+      pos            = (pos + 1) & 0x3F;
+   }
+   RvbResPos  = pos;
+   ReverbCur += at;
+}
+
 static INLINE void SPU_RunNoise(void)
 {
    const unsigned rf = ((SPUControl >> 8) & 0x3F);
@@ -1318,8 +1440,7 @@ bool SPU_IRQEnabled(void)
 
 /* A sample's end, from what its voices came to: the CD's sound, the reverb,
  * the volume */
-static void SPU_FinishSample(int32_t accum[2], int32_t accum_fv[2],
-      const bool noise_too)
+static void SPU_FinishSample(int32_t accum[2], int32_t accum_fv[2])
 {
    /* Output of reverb processing. */
    int32_t reverb[2];
@@ -1370,8 +1491,7 @@ static void SPU_FinishSample(int32_t accum[2], int32_t accum_fv[2],
 
    CWA = (CWA + 1) & 0x1FF;
 
-   if(noise_too)
-      SPU_RunNoise();
+   SPU_RunNoise();
 
    /* Saturate accum_fv (the reverb-input accumulator) to
     * signed 16-bit before feeding it to the reverb block. PS1
@@ -1702,7 +1822,7 @@ static void SPU_RunSample(void)
    VoiceOff = 0;
    VoiceOn = 0;
 
-   SPU_FinishSample(accum, accum_fv, true);
+   SPU_FinishSample(accum, accum_fv);
 }
 
 /* The most samples run voice by voice */
@@ -1829,6 +1949,32 @@ static INLINE int32_t SPU_Interpolate(const int16_t *buf, const uint32_t pos,
    return (buf[pos] * fir[0] + buf[(pos + 1) & 0x1F] * fir[1]
          + buf[(pos + 2) & 0x1F] * fir[2]
          + buf[(pos + 3) & 0x1F] * fir[3]) >> 15;
+}
+
+/* The volumes of n samples, the sweep going on */
+static void SPU_SweepRow(SPU_Sweep *sweep, int16_t *volume, const uint32_t n)
+{
+   uint32_t s;
+
+   volume[0] = SPU_Sweep_ReadVolume(sweep);
+   if(sweep->Control & 0x8000)
+   {
+      SPU_Sweep_Clock(sweep);
+      for(s = 1; s < n; s++)
+      {
+         volume[s] = SPU_Sweep_ReadVolume(sweep);
+         SPU_Sweep_Clock(sweep);
+      }
+   }
+   else
+   {
+      sweep->Current = (sweep->Control & 0x7FFF) << 1;
+      {
+         const int16_t still = SPU_Sweep_ReadVolume(sweep);
+         for(s = 1; s < n; s++)
+            volume[s] = still;
+      }
+   }
 }
 
 /* n samples of a voice, as SPU_RunSample() runs them one by one, with the
@@ -1976,25 +2122,7 @@ static void SPU_RunVoiceRow(const unsigned voice_num, const uint32_t n)
       SPU_Sweep *sweep = &voice->Sweep[lr];
       int16_t volume[SPU_ROW_MAX];
 
-      volume[0] = SPU_Sweep_ReadVolume(sweep);
-      if(sweep->Control & 0x8000)
-      {
-         SPU_Sweep_Clock(sweep);
-         for(s = 1; s < live; s++)
-         {
-            volume[s] = SPU_Sweep_ReadVolume(sweep);
-            SPU_Sweep_Clock(sweep);
-         }
-      }
-      else
-      {
-         sweep->Current = (sweep->Control & 0x7FFF) << 1;
-         {
-            const int16_t still = SPU_Sweep_ReadVolume(sweep);
-            for(s = 1; s < live; s++)
-               volume[s] = still;
-         }
-      }
+      SPU_SweepRow(sweep, volume, live);
 
       if(wide)
       {
@@ -2009,6 +2137,75 @@ static void SPU_RunVoiceRow(const unsigned voice_num, const uint32_t n)
             SPU_MixRow(SPU_Row.accum_fv[lr], narrow, volume, live);
       }
    }
+}
+
+static INLINE int32_t SPU_Sat16(int32_t v)
+{
+   return v < -32768 ? -32768 : v > 32767 ? 32767 : v;
+}
+
+/* The row's end, as SPU_FinishSample() has it for a sample */
+static void SPU_FinishRow(const uint32_t n)
+{
+   int16_t wet_in[2][SPU_ROW_MAX];
+   int32_t wet[2][SPU_ROW_MAX];
+   int16_t volume[SPU_ROW_MAX];
+   const int16_t *in[2];
+   int32_t *out[2];
+   uint32_t s, room;
+   unsigned lr;
+
+   if(!(SPUControl & 0x4000))
+   {
+      memset(SPU_Row.accum, 0, sizeof(SPU_Row.accum));
+      memset(SPU_Row.accum_fv, 0, sizeof(SPU_Row.accum_fv));
+   }
+
+   for(s = 0; s < n; s++)
+   {
+      int32_t cda_raw[2];
+
+      CDC_GetCDAudioSample(cda_raw);
+
+      for(lr = 0; lr < 2; lr++)
+      {
+         SPURAM[(lr * 0x200) | (CWA + s)] = cda_raw[lr];
+         if((SPUControl & 0x0001) && cda_raw[lr])
+         {
+            const int32_t cdav = (cda_raw[lr] * CDVol[lr]) >> 15;
+            SPU_Row.accum[lr][s] += cdav;
+            if(SPUControl & 0x0004)
+               SPU_Row.accum_fv[lr][s] += cdav;
+         }
+      }
+   }
+   CWA = (CWA + n) & 0x1FF;
+
+   for(lr = 0; lr < 2; lr++)
+   {
+      for(s = 0; s < n; s++)
+         wet_in[lr][s] = SPU_Sat16(SPU_Row.accum_fv[lr][s]);
+      in[lr]  = wet_in[lr];
+      out[lr] = wet[lr];
+   }
+   SPU_RunReverbRow(in, out, n);
+
+   room = IntermediateBufferPos < 4096 ? 4096 - IntermediateBufferPos : 0;
+   if(room > n)
+      room = n;
+   for(lr = 0; lr < 2; lr++)
+   {
+      const int32_t level = ReverbVol[lr];
+      SPU_SweepRow(&GlobalSweep[lr], volume, n);
+      for(s = 0; s < room; s++)
+      {
+         const int32_t mix = SPU_Sat16(SPU_Row.accum[lr][s]
+               + ((wet[lr][s] * level) >> 15));
+         const int32_t v   = SPU_Sat16((mix * volume[s]) >> 15);
+         IntermediateBuffer[IntermediateBufferPos + s][lr] = (v * 3 + 2) >> 2;
+      }
+   }
+   IntermediateBufferPos += room;
 }
 
 /* n samples, a voice at a time */
@@ -2046,16 +2243,7 @@ static void SPU_RunRow(const uint32_t n, const uint32_t silent)
                n * sizeof(SPURAM[0]));
    }
 
-   for(s = 0; s < n; s++)
-   {
-      int32_t accum[2], accum_fv[2];
-
-      accum[0]    = SPU_Row.accum[0][s];
-      accum[1]    = SPU_Row.accum[1][s];
-      accum_fv[0] = SPU_Row.accum_fv[0][s];
-      accum_fv[1] = SPU_Row.accum_fv[1][s];
-      SPU_FinishSample(accum, accum_fv, false);
-   }
+   SPU_FinishRow(n);
 }
 
 int32_t SPU_UpdateFromCDC(int32_t clocks)
