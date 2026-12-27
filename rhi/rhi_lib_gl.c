@@ -416,48 +416,6 @@ typedef struct gl_caps
 
 static gl_caps_t gl_caps;
 
-/* Normalise the pixel-transfer state this renderer inherits from the
- * frontend. The glsm shim used to reset all of this around every core
- * entry; the rhi port dropped the shim for its unused state mirror and
- * with it, silently, the incoming-state normalisation that was doing
- * real work. RetroArch legitimately uploads its own UI textures between
- * retro_run calls (the statistics overlay does so every frame) and can
- * leave GL_UNPACK_* skips/lengths set and a pixel buffer bound. A bound
- * GL_PIXEL_UNPACK_BUFFER turns every client-pointer glTexSubImage into
- * an offset into the frontend's buffer - out of bounds, the whole
- * upload is dropped with GL_INVALID_OPERATION; in bounds, it uploads
- * the frontend's bytes. Under Preemptive Frames runahead the savestate
- * restore replays the full 1MiB VRAM image through exactly that path
- * every frame, which turned this latent inheritance into constant
- * whole-VRAM corruption on the GL renderer, while Vulkan - with no
- * shared mutable transfer state - was immune. Called at every entry
- * point that touches the context after the frontend may have. */
-static void gl_normalize_inherited_state(void)
-{
-   /* PS1 dithering is applied in the draw shader. Driver dithering would
-    * also alter exact VRAM uploads and copies into the RGB5_A1 target. */
-   glDisable(GL_DITHER);
-#if defined(GL_MULTISAMPLE) && !defined(HAVE_OPENGLES)
-   glEnable(GL_MULTISAMPLE);
-#endif
-   /* Per-triangle flat attributes use the last vertex, as ES always does. */
-   if (gl_caps.fp_glProvokingVertex)
-      gl_caps.fp_glProvokingVertex(GL_LAST_VERTEX_CONVENTION);
-   glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-   glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-   glPixelStorei(GL_UNPACK_ALIGNMENT,   4);
-   glPixelStorei(GL_UNPACK_ROW_LENGTH,  0);
-   glPixelStorei(GL_UNPACK_SKIP_ROWS,   0);
-   glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
-   glPixelStorei(GL_PACK_ALIGNMENT,     4);
-#ifdef GL_PACK_ROW_LENGTH
-   glPixelStorei(GL_PACK_ROW_LENGTH,    0);
-#endif
-   glPixelStorei(GL_PACK_SKIP_ROWS,     0);
-   glPixelStorei(GL_PACK_SKIP_PIXELS,   0);
-   glActiveTexture(GL_TEXTURE0);
-}
-
 /* === GLES 2.x compile-time bridges ============================
  *
  * Beetle-PSX targets GL 3.3 Core / GLES 3.x.  The GLES 2.x build
@@ -530,6 +488,56 @@ static INLINE void glVertexAttribLPointer(
 }
 
 #endif /* HAVE_OPENGLES && HAVE_OPENGLES2 */
+
+#include "rhi_gl_kept.h"
+
+/* From rhi_gl_prepare_frame until the context goes back to the frontend */
+static bool gl_kept_in_frame;
+
+/* Normalise the pixel-transfer state this renderer inherits from the
+ * frontend. The glsm shim used to reset all of this around every core
+ * entry; the rhi port dropped the shim for its unused state mirror and
+ * with it, silently, the incoming-state normalisation that was doing
+ * real work. RetroArch legitimately uploads its own UI textures between
+ * retro_run calls (the statistics overlay does so every frame) and can
+ * leave GL_UNPACK_* skips/lengths set and a pixel buffer bound. A bound
+ * GL_PIXEL_UNPACK_BUFFER turns every client-pointer glTexSubImage into
+ * an offset into the frontend's buffer - out of bounds, the whole
+ * upload is dropped with GL_INVALID_OPERATION; in bounds, it uploads
+ * the frontend's bytes. Under Preemptive Frames runahead the savestate
+ * restore replays the full 1MiB VRAM image through exactly that path
+ * every frame, which turned this latent inheritance into constant
+ * whole-VRAM corruption on the GL renderer, while Vulkan - with no
+ * shared mutable transfer state - was immune. Called at every entry
+ * point that touches the context after the frontend may have. */
+static void gl_normalize_inherited_state(void)
+{
+   /* (a frame's own passes come by here too: within one the state is ours) */
+   if (!gl_kept_in_frame)
+      gl_kept_forget();
+   /* PS1 dithering is applied in the draw shader. Driver dithering would
+    * also alter exact VRAM uploads and copies into the RGB5_A1 target. */
+   glDisable(GL_DITHER);
+#if defined(GL_MULTISAMPLE) && !defined(HAVE_OPENGLES)
+   glEnable(GL_MULTISAMPLE);
+#endif
+   /* Per-triangle flat attributes use the last vertex, as ES always does. */
+   if (gl_caps.fp_glProvokingVertex)
+      gl_caps.fp_glProvokingVertex(GL_LAST_VERTEX_CONVENTION);
+   glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+   glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+   glPixelStorei(GL_UNPACK_ALIGNMENT,   4);
+   glPixelStorei(GL_UNPACK_ROW_LENGTH,  0);
+   glPixelStorei(GL_UNPACK_SKIP_ROWS,   0);
+   glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+   glPixelStorei(GL_PACK_ALIGNMENT,     4);
+#ifdef GL_PACK_ROW_LENGTH
+   glPixelStorei(GL_PACK_ROW_LENGTH,    0);
+#endif
+   glPixelStorei(GL_PACK_SKIP_ROWS,     0);
+   glPixelStorei(GL_PACK_SKIP_PIXELS,   0);
+   glActiveTexture(GL_TEXTURE0);
+}
 
 #define VRAM_WIDTH_PIXELS 1024
 #define VRAM_HEIGHT 512
@@ -7784,6 +7792,7 @@ static void bind_libretro_framebuffer(gl_renderer *renderer)
                                                           widescreen_hack_aspect_ratio_setting);
 
       psx_send_geometry(&geometry);
+      gl_kept_forget();   /* (the frontend's to answer) */
 
       renderer->frontend_resolution[0] = w;
       renderer->frontend_resolution[1] = h;
@@ -8844,6 +8853,8 @@ static void cleanup_gl_state(void)
    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
    glLineWidth(1.0);
    glClearColor(0.0, 0.0, 0.0, 0.0);
+   gl_kept_in_frame = false;
+   gl_kept_forget();
 }
 
 /* Between frames, a savestate saved or loaded: as at the end of one. The
@@ -9193,6 +9204,9 @@ static void gl_context_reset(void)
    GLint texture_limit = 0;
    GLint attachment_limit = 0;
    GLint viewport[2] = {0, 0};
+
+   gl_kept_in_frame = false;
+   gl_kept_forget();
 
    if (gl_context_vram_lost)
    {
@@ -9666,6 +9680,7 @@ void rhi_gl_prepare_frame(void)
       return;
    }
 
+   gl_kept_in_frame = false;
    gl_normalize_inherited_state();
 
    /* The HD hotkey does not send a core-option update. Change storage at
@@ -9686,6 +9701,8 @@ void rhi_gl_prepare_frame(void)
       renderer = static_renderer.state_data;
       gl_normalize_inherited_state();
    }
+
+   gl_kept_in_frame = true;
 
    /* In case we're upscaling we need to increase the line width
     * proportionally */
@@ -10077,12 +10094,15 @@ void rhi_gl_finalize_frame(const void *fb, unsigned width,
                      smooth == GL_SMOOTH_SUPERSAMPLE ? size[1] / (float)VRAM_HEIGHT : 1.0f);
                glUniform1i(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "smooth_levels"),
                      smooth == GL_SMOOTH_ADAPTIVE ? (GLint)renderer->smooth.levels : 0);
-               glUniform1i(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "smooth_halves"), 2);
-               glUniform1i(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "smooth_bias"), 3);
-               glUniform2f(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "smooth_size"),
-                     size[0], size[1]);
-               glUniform4f(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "smooth_rect"),
-                     (GLfloat)rect[0], (GLfloat)rect[1], (GLfloat)rect[2], (GLfloat)rect[3]);
+               if (smooth == GL_SMOOTH_ADAPTIVE)
+               {
+                  glUniform1i(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "smooth_halves"), 2);
+                  glUniform1i(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "smooth_bias"), 3);
+                  glUniform2f(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "smooth_size"),
+                        size[0], size[1]);
+                  glUniform4f(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "smooth_rect"),
+                        (GLfloat)rect[0], (GLfloat)rect[1], (GLfloat)rect[2], (GLfloat)rect[3]);
+               }
 
                /* HDR10 output encode parameters. hdr_active follows the
                 * negotiated pixel format, not fb_out_fp16: once the
