@@ -26240,7 +26240,9 @@ static void image_resource_holder_fini(struct ImageResourceHolder *self)
       if (reads_palette)
       {
          bool same = self->palette_cache_valid &&
-               self->palette_cache_mode == self->renderpass.texture_mode &&
+               /* (4bpp takes the first 16 of a 256 colour one) */
+               (self->palette_cache_mode == self->renderpass.texture_mode ||
+                self->palette_cache_mode == TextureMode_Palette8bpp) &&
                self->palette_cache_x == self->renderpass.palette_offset_x &&
                self->palette_cache_y == self->renderpass.palette_offset_y;
          if (!same)

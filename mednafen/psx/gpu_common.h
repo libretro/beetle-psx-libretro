@@ -510,12 +510,13 @@ static INLINE void Update_CLUT_Cache_##SUFFIX(PS_GPU *g, uint16_t raw_clut) \
       gpu_fp_texture(g, raw_clut, (TM_VAL)); \
    if ((TM_VAL) < 2) \
    { \
-      const uint32_t new_ccvb = ((raw_clut & 0x7FFF) | ((TM_VAL) << 16)); \
-      if (g->CLUT_Cache_VB != new_ccvb) \
+      const uint32_t clut = raw_clut & 0x7FFF; \
+      const uint32_t held = g->CLUT_Cache_VB; \
+      if ((TM_VAL) ? held != clut * 0x10001U : (held & 0xFFFF) != clut) \
       { \
          uint16_t y = (raw_clut >> 6) & 0x1FF; \
          const uint32_t cxo = (raw_clut & 0x3F) << 4; \
-         const uint32_t count = ((TM_VAL) ? 256 : 16); \
+         const uint32_t count = ((TM_VAL) && (held >> 16) != clut) ? 256 : 16; \
          unsigned i; \
          g->DrawTimeAvail -= count; \
          /* not by a lane drawing nothing: lane 0's is copied when the \
@@ -526,7 +527,8 @@ static INLINE void Update_CLUT_Cache_##SUFFIX(PS_GPU *g, uint16_t raw_clut) \
                uint16_t x = (cxo + i) & 0x3FF; \
                g->CLUT_Cache[i] = texel_fetch(g, x, y); \
             } \
-         g->CLUT_Cache_VB = new_ccvb; \
+         g->CLUT_Cache_VB = clut | (count == 256 ? clut << 16 \
+               : held & 0xFFFF0000U); \
       } \
    } \
 }

@@ -74,7 +74,11 @@ struct PS_GPU
 {
    uint16_t CLUT_Cache[256];
 
-   uint32_t CLUT_Cache_VB;   // Don't try to be clever and reduce it to 16 bits... ~0U is value for invalidated state.
+   /* Which CLUT entries 0 to 15 are of, and in the upper half which the
+    * others are of: bits 0 to 14 of its GP0 word, 0xFFFF for none.  The
+    * console has them on their own (nugget, tests/gpu/cache-flush): a 4bpp
+    * draw takes the first of a 256 colour one, and loads no others. */
+   uint32_t CLUT_Cache_VB;
 
    struct   // Speedup-cache varibles, derived from other variables; shouldn't be saved in save states.
    {

@@ -82,6 +82,7 @@ NP = int(os.environ.get('NP', '200')); SKIP = set(int(x) for x in os.environ.get
 R = random.randrange
 def col(): return sum((R(32) << 3) << (8 * c) for c in range(3))
 opts = set(KIND.split('+'))
+held = [None, False]   # the palette of 256 colours, and whether another of 16 came after it
 def one(i):
     out = []
     g = out.append
@@ -171,6 +172,14 @@ def one(i):
                 if gr and k: g(col())
                 g(pxy(pt(cx, cy, r)))
                 if tex: g(((clut if k == 0 else tp if k == 1 else 0) << 16) | (R(256) << 8) | R(um))
+        if a not in ('line', 'poly') and tex and depth < 2:
+            # The hardware renderers have a place for one palette: going back
+            # to one of 256 colours after another of 16, which leaves the
+            # console the rest of it, has the cache cleared first.
+            if depth == 1:
+                if held[0] == clut and held[1]: out.insert(0, 0x01000000)
+                held[:] = clut, False
+            elif held[0] != clut: held[1] = True
     return a, out
 for i in range(NP):
     a, out = one(i)

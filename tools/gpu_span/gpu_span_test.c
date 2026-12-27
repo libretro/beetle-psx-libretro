@@ -77,15 +77,15 @@ struct pinned
 /* From the scalar renderer (an ARMv7 build without NEON), FRAMES frames. */
 static const struct pinned pins[] =
 {
-   { "1x", 0x71d9b052u, 0x699cb235u },
-   { "2x", 0xdf9c5edau, 0x669e695du },
-   { "4x", 0xbef69c0cu, 0xc1bb0055u }
+   { "1x", 0xa77a9028u, 0xc8c13afdu },
+   { "2x", 0x019d41a7u, 0x4a3878adu },
+   { "4x", 0x9c34eb81u, 0x293e609du }
 };
 
 /* Main RAM after FRAMES frames, the same at every internal resolution:
  * the probe counts its waits for the GPU's DMA into RAM, and emulated GPU
  * timing does not depend on the resolution. */
-#define PINNED_RAM 0x90ee9471u
+#define PINNED_RAM 0xbc5c6b6bu
 
 static const char *resolution = "1x";
 static uint32_t    video_hash;

@@ -4001,7 +4001,8 @@ static void gl_vram_sync_primitive(gl_renderer *renderer,
       if (depth == 1 || depth == 2)
       {
          clut_cached = renderer->palette_cache.valid &&
-               renderer->palette_cache.depth == depth &&
+               /* (4bpp takes the first 16 of a 256 colour one) */
+               renderer->palette_cache.depth <= depth &&
                renderer->palette_cache.x == v[0].clut[0] &&
                renderer->palette_cache.y == v[0].clut[1];
          if (clut_cached)

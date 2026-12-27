@@ -4726,21 +4726,24 @@ static void gpu_upload_changed_rows(bool dirty)
    gpu_upload_cols(pcols, py0, py1);
 }
 
-/* The place and size of the CLUT the GPU has fetched, false for none */
+/* The place and size of the CLUT the GPU has fetched, false for none. With
+ * its first 16 entries from another, it is that one. */
 static bool gpu_clut_selected(uint16_t *x, uint16_t *y, unsigned *count)
 {
-   if (GPU.CLUT_Cache_VB == ~0U)
+   if ((GPU.CLUT_Cache_VB & 0xFFFF) == 0xFFFF)
       return false;
    *x     = (uint16_t)((GPU.CLUT_Cache_VB & 0x3f) << 4);
    *y     = (uint16_t)((GPU.CLUT_Cache_VB >> 6) & 0x1ff);
-   *count = (GPU.CLUT_Cache_VB >> 16) ? 256 : 16;
+   *count = (GPU.CLUT_Cache_VB >> 16) == (GPU.CLUT_Cache_VB & 0xFFFF)
+      ? 256 : 16;
    return true;
 }
 
 /* The fetched CLUT for a state being saved. The Software renderer's is
  * GPU.CLUT_Cache. Without it GPU.vram, where that was fetched from, need
  * not have been what the GPU drew there: the hardware renderer is asked,
- * and where it says that VRAM still has the CLUT, VRAM was read back. */
+ * and where it says that VRAM still has the CLUT, VRAM was read back. It
+ * keeps one CLUT: what is left of another is taken from VRAM as well. */
 static void gpu_save_clut(uint16_t *clut)
 {
    uint16_t x, y;
@@ -4748,6 +4751,14 @@ static void gpu_save_clut(uint16_t *clut)
    bool     live = false;
 
    memcpy(clut, GPU.CLUT_Cache, sizeof(GPU.CLUT_Cache));
+   if (     !rhi_intf_has_software_renderer() && !gpu_snapshot_saved
+         && GPU.upscale_factor == 1 && gpu_clut_selected(&x, &y, &count)
+         && count == 16 && (GPU.CLUT_Cache_VB >> 16) != 0xFFFF)
+   {
+      const uint32_t rest = GPU.CLUT_Cache_VB >> 16;
+      for (i = 16; i < 256; i++)
+         clut[i] = GPU.vram[(rest >> 6) * 1024 + ((((rest & 0x3F) << 4) + i) & 1023)];
+   }
    if (     rhi_intf_has_software_renderer() || gpu_snapshot_saved
          || GPU.upscale_factor != 1
          || !gpu_clut_selected(&x, &y, &count)
@@ -4755,6 +4766,23 @@ static void gpu_save_clut(uint16_t *clut)
       return;
    for (i = 0; i < count; i++)
       clut[i] = GPU.vram[y * 1024 + ((x + i) & 1023)];
+}
+
+/* CLUT_Cache_VB as states had it: a CLUT's place, and bit 16 for one of 256
+ * colours */
+static uint32_t gpu_clut_tag_old(uint32_t held)
+{
+   const uint32_t first = held & 0xFFFF;
+   if (first == 0xFFFF)
+      return ~0U;
+   return first | ((held >> 16) == first ? 0x10000 : 0);
+}
+
+static uint32_t gpu_clut_tag_from_old(uint32_t old)
+{
+   if (old == ~0U)
+      return ~0U;
+   return (old & 0x7FFF) | ((old >> 16) ? (old & 0x7FFF) << 16 : 0xFFFF0000U);
 }
 
 /* A loaded state's CLUT for the hardware renderer, which has just been
@@ -4876,6 +4904,8 @@ static void gpu_restore_state_p3(bool upload_all, bool restore_vram)
 
 /* No colour is this: the state being loaded says nothing of it. */
 #define QUAD_CF_ABSENT -1.0e30f
+/* No CLUT's place has bit 15 and is not 0xFFFF */
+#define CLUT_TAGS_ABSENT 0xFFFF8000u
 
 static int GPU_StateActionGame(StateMem *sm, int load, int data_only)
 {
@@ -4890,6 +4920,7 @@ static int GPU_StateActionGame(StateMem *sm, int load, int data_only)
    /* The precise colours of the corners a quad has so far, which the plain
     * ones beside them cannot give back. Older states have none. */
    float    quad_cf[3][3];
+   uint32_t clut_tag_old, clut_tags;
    /* Which of the FIFO's words came from patch memory (gpu_fifo_patch);
     * an older state has none, so its commands are charged as before */
    uint32_t fifo_patch = load ? 0 : gpu_fifo_patch;
@@ -4929,11 +4960,15 @@ static int GPU_StateActionGame(StateMem *sm, int load, int data_only)
 
    if (!load && !sm->sizing)
       gpu_save_clut(gpu_state_clut);
+   clut_tag_old = gpu_clut_tag_old(GPU.CLUT_Cache_VB);
+   clut_tags    = GPU.CLUT_Cache_VB;
 
    /* Invalidate cache tags missing from older states. */
    if (load)
    {
       GPU.CLUT_Cache_VB = ~0U;
+      clut_tag_old      = ~0U;
+      clut_tags         = CLUT_TAGS_ABSENT;
       memset(TexCache_Tag, 0xFF, sizeof(TexCache_Tag));
       TexCache_TimingTag[0] = TIMING_TAG_ABSENT;
    }
@@ -5091,7 +5126,7 @@ static int GPU_StateActionGame(StateMem *sm, int load, int data_only)
 
       /* Retained PS1 cache contents can differ from VRAM. */
       SFARRAY16N(load ? GPU.CLUT_Cache : gpu_state_clut, 256, "CLUT_Cache"),
-      SFVARN(GPU.CLUT_Cache_VB, "CLUT_Cache_VB"),
+      SFVARN(clut_tag_old, "CLUT_Cache_VB"),
       SFARRAY32N(TexCache_Tag, 256, "TexCache_Tag"),
       SFARRAY32N(TexCache_TimingTag, 256, "TexCache_TimingTag"),
       SFARRAY16N(&TexCache_Data[0][0], 256 * 4, "TexCache_Data"),
@@ -5108,6 +5143,7 @@ static int GPU_StateActionGame(StateMem *sm, int load, int data_only)
       SFVARN(quad_cf[2][0], "InQuad_cf20"),
       SFVARN(quad_cf[2][1], "InQuad_cf21"),
       SFVARN(quad_cf[2][2], "InQuad_cf22"),
+      SFVARN(clut_tags, "CLUT_Cache_tags"),
 
       SFEND
    };
@@ -5130,6 +5166,8 @@ static int GPU_StateActionGame(StateMem *sm, int load, int data_only)
       GPU.off_v = off_v;
       GPU.may_be_2d = may_be_2d;
       GPU.InQuad_projection = projection;
+      GPU.CLUT_Cache_VB = clut_tags != CLUT_TAGS_ABSENT ? clut_tags
+         : gpu_clut_tag_from_old(clut_tag_old);
       {
          unsigned v;
          for (v = 0; v < 3; v++)
