@@ -152,6 +152,8 @@ struct lightrec_pgxp_alu_ops {
 #endif
 };
 
+#define LIGHTREC_WAIT_NO_VALUE 0x10000
+
 struct lightrec_ops {
 	void (*cop2_notify)(struct lightrec_state *state, u32 op, u32 data);
 	/* cop2_notify is wanted only for moves of the data registers 12..15
@@ -172,10 +174,14 @@ struct lightrec_ops {
 	 * it finds there is the same up to a cycle count: no more than *until,
 	 * lowered to it. Returns the cycles the load takes besides the
 	 * opcode's own, 0 only for memory, which nothing writes before the
-	 * code stops, or -1 for a load that has to be made each time. With
-	 * it a loop goes to its last turn before that cycle count at once,
-	 * and leaves everything as if it had been run. */
-	s32 (*wait_load)(struct lightrec_state *state, u32 kaddr, u32 *until);
+	 * code stops, or -1 for a load that has to be made each time. The
+	 * last of those cycles is after the load. *value is given the word at
+	 * kaddr as a load finds it now; where only a load can say, the return
+	 * value has LIGHTREC_WAIT_NO_VALUE set. With it a loop goes to its
+	 * last turn before that cycle count at once, and leaves everything as
+	 * if it had been run. */
+	s32 (*wait_load)(struct lightrec_state *state, u32 kaddr, u32 *until,
+			 u32 *value);
 	void (*code_inv)(void *addr, u32 len);
 	/* The code buffer's address is where its code runs. Where that cannot
 	 * be written to, this is how much further on it is written, and

@@ -3274,9 +3274,10 @@ static void enable_ram(struct lightrec_state *state, _Bool enable)
  * (lightrec_ops): memory changes where the processor stops, and so do the
  * interrupts, which an event before that never makes. */
 static int32_t wait_load(struct lightrec_state *state, uint32_t kaddr,
-		uint32_t *until)
+		uint32_t *until, uint32_t *value)
 {
-	int32_t ts = next_event_ts;
+	int32_t ts    = next_event_ts;
+	int32_t extra = 1 + PSX_GetDMACycleSteal();
 
 	(void)state;
 	/* a disc with patches: free code, memory that is kept, the scan's
@@ -3284,14 +3285,29 @@ static int32_t wait_load(struct lightrec_state *state, uint32_t kaddr,
 	if (cpu_free_watch || cpu_keep || GPU_StockTime())
 		return -1;
 
-	if (kaddr < PSX_RAM_WINDOW_SIZE
-			|| (kaddr >= 0x1F800000 && kaddr < 0x1F800400))
+	if (kaddr < PSX_RAM_WINDOW_SIZE)
+	{
+		*value = *(const uint32_t *)&MainRAM->data8[kaddr & PSX_RAMMask() & ~3U];
 		return 0;
+	}
+	if (kaddr >= 0x1F800000 && kaddr < 0x1F800400)
+	{
+		*value = *(const uint32_t *)&ScratchRAM->data8[kaddr & 0x3FC];
+		return 0;
+	}
 	if ((kaddr & ~7U) == 0x1F801070)
-		;
-	else if ((kaddr & ~3U) == 0x1F801814
-			|| (kaddr >= 0x1F801080 && kaddr <= 0x1F8010FF))
-		ts = PSX_NextChangeTS();
+		*value = IRQ_Read(kaddr & ~3U);
+	else if (kaddr >= 0x1F801080 && kaddr <= 0x1F8010FF)
+	{
+		ts     = PSX_NextChangeTS();
+		*value = DMA_Read(0, kaddr & ~3U);
+	}
+	else if ((kaddr & ~3U) == 0x1F801814)
+	{
+		ts     = PSX_NextChangeTS();
+		*value = 0;
+		extra |= LIGHTREC_WAIT_NO_VALUE;
+	}
 	else
 		return -1;
 
@@ -3301,7 +3317,7 @@ static int32_t wait_load(struct lightrec_state *state, uint32_t kaddr,
 		*until = 0;
 	else if ((uint32_t)ts < *until)
 		*until = (uint32_t)ts;
-	return 1;
+	return extra;
 }
 
 static struct lightrec_ops ops = {

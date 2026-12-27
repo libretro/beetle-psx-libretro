@@ -313,6 +313,11 @@ struct lightrec_state {
 	u32 wait_target_pc;
 	u32 wait_pc;
 	u32 wait_addr[LIGHTREC_WAIT_LOADS];
+	/* What the loads found, where wait_known says so: while they find it
+	 * again the loop goes on */
+	u32 wait_value[LIGHTREC_WAIT_LOADS];
+	_Bool wait_known;
+	u32 wait_until;
 	u32 wait_cycle;
 	u32 wait_target;
 	u32 old_cycle_counter;

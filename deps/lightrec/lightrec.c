@@ -644,47 +644,135 @@ LIGHTREC_STORE_CB(mem, sw)
 LIGHTREC_CP2_CB(lwc2)
 LIGHTREC_CP2_CB(swc2)
 
+/* What the loads of a loop that only waits find, and until when: see
+ * wait_load. */
+struct lightrec_wait {
+	u32 value[LIGHTREC_WAIT_LOADS];
+	u32 until;
+	u32 turn;	/* cycles */
+	u32 late;	/* and those before the last load from a device */
+	_Bool known;	/* value */
+};
+
+static _Bool lightrec_wait_look(struct lightrec_state *state, u32 loop,
+				struct lightrec_wait *wait)
+{
+	u32 before = 0;
+	unsigned int i;
+	s32 extra;
+
+	wait->until = state->target_cycle;
+	wait->turn = LIGHTREC_WAIT_CYCLES(loop);
+	wait->late = 0;
+	wait->known = 1;
+
+	for (i = 0; i < LIGHTREC_WAIT_NB(loop); i++) {
+		extra = state->ops.wait_load(state, kunseg(state->wait_addr[i]),
+					     &wait->until, &wait->value[i]);
+		if (extra < 0)
+			return 0;
+		if (extra & LIGHTREC_WAIT_NO_VALUE) {
+			extra &= ~LIGHTREC_WAIT_NO_VALUE;
+			wait->known = 0;
+		}
+		if (extra) {
+			before += (u32)extra;
+			wait->late = before - 1;
+		}
+	}
+
+	wait->turn += before;
+
+	return 1;
+}
+
+/* The cycle count after the turns from "cycle" on that find what the one
+ * before them did: those whose last load is before that can change, as a load
+ * from memory always is, for which the code has to stop first. A load whose
+ * value is not known may see its device move on in the last of them, which is
+ * left to be run. */
+static u32 lightrec_wait_pass(const struct lightrec_wait *wait, u32 cycle)
+{
+	s32 left = (s32)(wait->until - cycle);
+
+	if (!wait->known)
+		return left > 0 ? cycle + (u32)(left - 1) / wait->turn * wait->turn
+				: cycle;
+
+	left -= (s32)wait->late;
+
+	return left > 0 ? cycle + ((u32)(left - 1) / wait->turn + 1) * wait->turn
+			: cycle;
+}
+
 /* The end of a turn of a loop that only waits (rec_wait_loop()), which goes
  * on to the next one. That was a whole turn if it took what one takes since
  * the end of the one before, or since compiled code was entered where the loop
  * starts, and nothing else was run: one takes longer to leave the loop and be
  * back. Then the next turns are the same until something its loads see can
- * change, or the code is to stop: all but the last of them are passed. The
- * last may load after that; from memory it loads the same all the same, as
- * the code stops only at its end, and is passed too. */
+ * change, or the code is to stop, and are passed. */
 static void lightrec_wait_loop_cb(struct lightrec_state *state, u32 loop)
 {
-	u32 until = state->target_cycle, cycle = state->current_cycle;
-	u32 turn = LIGHTREC_WAIT_CYCLES(loop);
-	_Bool whole, memory = 1;
-	unsigned int i;
-	s32 extra;
+	u32 cycle = state->current_cycle;
+	struct lightrec_wait wait;
+	_Bool whole;
 
-	for (i = 0; i < LIGHTREC_WAIT_NB(loop); i++) {
-		extra = state->ops.wait_load(state, kunseg(state->wait_addr[i]),
-					     &until);
-		if (extra < 0) {
-			state->wait_loop = 0;
-			return;
-		}
-		turn += (u32)extra;
-		if (extra)
-			memory = 0;
+	if (!lightrec_wait_look(state, loop, &wait)) {
+		state->wait_loop = 0;
+		return;
 	}
 
-	whole = cycle - state->wait_cycle == turn
+	whole = cycle - state->wait_cycle == wait.turn
 		&& (state->wait_loop
 		    ? state->wait_loop == loop
 		      && state->wait_target == state->target_cycle
 		    : state->wait_pc == state->wait_target_pc);
 
-	if (whole && (s32)(until - cycle) > 0)
-		cycle += ((until - cycle - 1) / turn + memory) * turn;
+	/* With more than one from a device, a later load may have had one
+	 * move on that the first had looked at */
+	if (wait.late && (!state->wait_loop
+	    || (s32)(state->wait_until - (cycle - wait.turn + wait.late)) <= 0))
+		whole = 0;
+
+	if (whole)
+		cycle = lightrec_wait_pass(&wait, cycle);
 
 	state->current_cycle = cycle;
 	state->wait_loop = loop;
 	state->wait_target = state->target_cycle;
 	state->wait_cycle = cycle;
+	state->wait_until = wait.until;
+	state->wait_known = whole && wait.known;
+	memcpy(state->wait_value, wait.value, sizeof(wait.value));
+}
+
+/* Compiled code was left at the end of a turn of such a loop, and is to go on
+ * with it at that cycle count: what ran in between may have changed nothing
+ * that it sees. Then its next turns are passed without it. */
+static _Bool lightrec_wait_on(struct lightrec_state *state, u32 pc)
+{
+	struct lightrec_wait wait;
+	unsigned int i;
+
+	if (!state->wait_loop || !state->wait_known
+	    || state->wait_target_pc != pc
+	    || state->wait_cycle != state->current_cycle
+	    || state->current_cycle >= state->target_cycle)
+		return 0;
+
+	if (!lightrec_wait_look(state, state->wait_loop, &wait) || !wait.known)
+		return 0;
+
+	for (i = 0; i < LIGHTREC_WAIT_NB(state->wait_loop); i++)
+		if (wait.value[i] != state->wait_value[i])
+			return 0;
+
+	state->wait_cycle = lightrec_wait_pass(&wait, state->current_cycle);
+	state->wait_target = state->target_cycle;
+	state->wait_until = wait.until;
+	state->current_cycle = state->wait_cycle;
+
+	return state->current_cycle >= state->target_cycle;
 }
 
 static void lightrec_rw_generic_cb(struct lightrec_state *state, u32 arg)
@@ -2760,6 +2848,9 @@ u32 lightrec_execute(struct lightrec_state *state, u32 pc, u32 target_cycle)
 	state->run_target = target_cycle;
 	state->curr_pc = pc;
 
+	if (lightrec_wait_on(state, pc))
+		return pc;
+
 	do {
 		block_trace = get_next_block_func(state, state->curr_pc);
 		if (!block_trace)
@@ -3210,6 +3301,9 @@ void lightrec_invalidate(struct lightrec_state *state, u32 addr, u32 len)
 	if (!len)
 		return;
 
+	/* (it may be the loop that waits) */
+	state->wait_loop = 0;
+
 	if (state->patch_code_map && is_patch_mem(kaddr)) {
 		lightrec_invalidate_patch_mem(state, kaddr & ~3u,
 					      len + (kaddr & 3));
@@ -3241,6 +3335,7 @@ void lightrec_invalidate(struct lightrec_state *state, u32 addr, u32 len)
 
 void lightrec_invalidate_all(struct lightrec_state *state)
 {
+	state->wait_loop = 0;
 	memset(state->code_lut, 0, lut_elm_size(state) * state->code_lut_size);
 	if (state->patch_code_map)
 		memset(state->patch_code_map, 0, PATCH_MEM_SIZE / 4);

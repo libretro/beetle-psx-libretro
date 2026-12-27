@@ -3,7 +3,7 @@
 turns that are all alike. Each pass has a timer make an interrupt at random
 and waits for it: on the interrupt register, on a word that the handler
 writes, on both, in loops of several shapes; then for the GPU to have drawn
-and for a DMA to have ended. After each loop a timer that counts the
+and for a DMA to have ended, also with several registers read in a turn. After each loop a timer that counts the
 processor's cycles goes into a sum: a turn more or less changes it. Among
 them are loops that must not be passed: one that counts its turns, one that
 waits on a timer's counter, one that follows a pointer.
@@ -156,6 +156,34 @@ wait = label()
 code.extend((0, 0, i(35, 20, 9, 0xa8), 0, r(36, 9, 11, 9)))
 branch(5, 9, 0, wait)
 clock()
+# more than one device in a turn: what a later load has move on is new to the
+# next turn alone
+def dma():                              # as above, until it has taken them
+    next_random()
+    code.extend((i(12, 9, 9, 0xf), i(9, 9, 9, 2), r(0, 0, 9, 9, 16),
+                 i(13, 9, 9, 3), i(43, 20, 9, 0xa4)))
+    code.extend(li(10, 0x000c0000))
+    code.append(i(43, 20, 10, 0xa0))
+    code.extend(li(10, 0x01000201))
+    code.extend((i(43, 20, 10, 0xa8), i(15, 0, 11, 0x0100)))
+
+for offsets in ((0x70, 0xa8), (0xa8, 0x70), (0xf4, 0xa8, 0x70)):
+    arm()
+    wait = label()
+    code.extend(i(35, 20, 12 + n, offset) for n, offset in enumerate(offsets))
+    code.extend((0, i(12, 12 + offsets.index(0x70), 9, 0x40)))
+    branch(4, 9, 0, wait)
+    for n in range(len(offsets)):
+        add(12 + n)
+    clock()
+    dma()
+    wait = label()
+    code.extend(i(35, 20, 12 + n, offset) for n, offset in enumerate(offsets))
+    code.extend((0, r(36, 12 + offsets.index(0xa8), 11, 9)))
+    branch(5, 9, 0, wait)
+    for n in range(len(offsets)):
+        add(12 + n)
+    clock()
 # into the middle of a loop once the interrupt is there: its branch is taken
 # for what was in the register, and the next turn is not like that one
 arm()

@@ -459,6 +459,7 @@ static struct
    int32_t  increment;
    uint32_t divinco;
    uint16_t uoflow_reset;
+   bool     still;         /* the level stays whatever is added to it */
 } EnvStep[24];
 static uint32_t VoiceOff;
 
@@ -692,8 +693,8 @@ static INLINE void SPU_Sweep_WriteVolume(SPU_Sweep *sweep, int16_t value)
 }
 
 
-/* Take care not to trigger SPU IRQ for the next block before its decoding start. */
-static void SPU_RunDecoder(SPU_Voice *voice, const uint32_t control)
+/* The word at CurAddr into the buffer: 4 samples */
+static INLINE void SPU_DecodeWord(SPU_Voice *voice)
 {
    /* 5 through 0xF appear to be 0 on the real thing. */
    static const int32_t Weights[16][2] =
@@ -705,7 +706,65 @@ static void SPU_RunDecoder(SPU_Voice *voice, const uint32_t control)
       {  98,  -55 },
       { 122,  -60 },
    };
+   const int32_t weight_m1 = Weights[voice->DecodeWeight][0];
+   const int32_t weight_m2 = Weights[voice->DecodeWeight][1];
+   uint16_t CV;
+   unsigned shift;
+   uint32_t coded;
+   int i;
+   int16_t *tb = &voice->DecodeBuffer[voice->DecodeWritePos];
+   int32_t m1 = voice->DecodeM1;
+   int32_t m2 = voice->DecodeM2;
 
+   CV = SPURAM[voice->CurAddr];
+   shift = voice->DecodeShift;
+
+   /* shift > 12 is an illegal/reserved value that no real encoder emits (shift is 0..12, usually
+    * 0..9). psx-spx documents 13..15 as "same as shift=9", and both jsgroth's CoffeePSX and the
+    * MiSTer FPGA core (rtl/spu.vhd) follow that. We instead clamp to 8 and mask each nibble down to
+    * its sign bit (CV &= 0x8888), which produces entirely different values for this corner. The mask
+    * is too specific to be a guess and is likely a hardware observation (psx-spx itself only states
+    * SPU ADPCM shift/filter is "reportedly same as CD-XA"). Kept deliberately: do NOT "correct" this
+    * toward the documented "=9" without a real-hardware capture. */
+   if(MDFN_UNLIKELY(shift > 12))
+   {
+      shift = 8;
+      CV &= 0x8888;
+   }
+
+   coded = (uint32_t)CV << 12;
+
+   for(i = 0; i < 4; i++)
+   {
+      int32_t sample = (int16_t)(coded & 0xF000) >> shift;
+
+      sample += ((m2 * weight_m2) >> 6);
+      sample += ((m1 * weight_m1) >> 6);
+
+      /* Saturate to signed 16-bit. The decoded sample is fed
+       * back into the M1/M2 history for the next nibble's
+       * IIR-style filter, so the clamp bounds those stored
+       * values to int16 range too (matching PS1 silicon
+       * behaviour where the ADPCM unit operates on 16-bit
+       * intermediates). */
+      if      (sample < -32768) sample = -32768;
+      else if (sample >  32767) sample =  32767;
+
+      tb[i] = sample;
+      m2 = m1;
+      m1 = sample;
+      coded >>= 4;
+   }
+   voice->DecodeM1 = m1;
+   voice->DecodeM2 = m2;
+   voice->DecodeWritePos = (voice->DecodeWritePos + 4) & 0x1F;
+   voice->DecodeAvail += 4;
+   voice->CurAddr = (voice->CurAddr + 1) & 0x3FFFF;
+}
+
+/* Take care not to trigger SPU IRQ for the next block before its decoding start. */
+static void SPU_RunDecoder(SPU_Voice *voice, const uint32_t control)
+{
    if(voice->DecodeAvail >= 11)
    {
       if(control & 0x40)
@@ -774,59 +833,7 @@ static void SPU_RunDecoder(SPU_Voice *voice, const uint32_t control)
 
    /* Don't else this block; we need to ALWAYS decode 4 samples per call to SPU_RunDecoder() if DecodeAvail < 11, or else sample playback
     * at higher rates will fail horribly. */
-   {
-      const int32_t weight_m1 = Weights[voice->DecodeWeight][0];
-      const int32_t weight_m2 = Weights[voice->DecodeWeight][1];
-      uint16_t CV;
-      unsigned shift;
-      uint32_t coded;
-      int i;
-      int16_t *tb = &voice->DecodeBuffer[voice->DecodeWritePos];
-
-      CV = SPURAM[voice->CurAddr];
-      shift = voice->DecodeShift;
-
-      /* shift > 12 is an illegal/reserved value that no real encoder emits (shift is 0..12, usually
-       * 0..9). psx-spx documents 13..15 as "same as shift=9", and both jsgroth's CoffeePSX and the
-       * MiSTer FPGA core (rtl/spu.vhd) follow that. We instead clamp to 8 and mask each nibble down to
-       * its sign bit (CV &= 0x8888), which produces entirely different values for this corner. The mask
-       * is too specific to be a guess and is likely a hardware observation (psx-spx itself only states
-       * SPU ADPCM shift/filter is "reportedly same as CD-XA"). Kept deliberately: do NOT "correct" this
-       * toward the documented "=9" without a real-hardware capture. */
-      if(MDFN_UNLIKELY(shift > 12))
-      {
-         shift = 8;
-         CV &= 0x8888;
-      }
-
-      coded = (uint32_t)CV << 12;
-
-
-      for(i = 0; i < 4; i++)
-      {
-         int32_t sample = (int16_t)(coded & 0xF000) >> shift;
-
-         sample += ((voice->DecodeM2 * weight_m2) >> 6);
-         sample += ((voice->DecodeM1 * weight_m1) >> 6);
-
-         /* Saturate to signed 16-bit. The decoded sample is fed
-          * back into the M1/M2 history for the next nibble's
-          * IIR-style filter, so the clamp bounds those stored
-          * values to int16 range too (matching PS1 silicon
-          * behaviour where the ADPCM unit operates on 16-bit
-          * intermediates). */
-         if      (sample < -32768) sample = -32768;
-         else if (sample >  32767) sample =  32767;
-
-         tb[i] = sample;
-         voice->DecodeM2 = voice->DecodeM1;
-         voice->DecodeM1 = sample;
-         coded >>= 4;
-      }
-      voice->DecodeWritePos = (voice->DecodeWritePos + 4) & 0x1F;
-      voice->DecodeAvail += 4;
-      voice->CurAddr = (voice->CurAddr + 1) & 0x3FFFF;
-   }
+   SPU_DecodeWord(voice);
 }
 
 static void SPU_CacheEnvelope(SPU_Voice *voice)
@@ -916,6 +923,27 @@ static void SPU_FindEnvelopeStep(SPU_ADSR *ADSR, unsigned n)
    EnvStep[n].increment    = increment;
    EnvStep[n].divinco      = (uint32_t)divinco;
    EnvStep[n].uoflow_reset = (uint16_t)uoflow_reset;
+
+   /* A sustained note at its loudest, or one that has died away */
+   {
+      uint16_t next = (uint16_t)(ADSR->EnvLevel + increment);
+      if(next & 0x8000)
+         next = (uint16_t)uoflow_reset;
+      EnvStep[n].still = next == (uint16_t)ADSR->EnvLevel
+         && (ADSR->Phase == ADSR_SUSTAIN || ADSR->Phase == ADSR_RELEASE);
+   }
+}
+
+/* The divider after n samples in which the level stays */
+static INLINE uint32_t SPU_DividerAfter(uint32_t divider, const uint32_t step,
+      uint32_t n)
+{
+   uint32_t first;
+
+   if(divider + n * step <= 0x7FFF)
+      return divider + n * step;
+   first = (0x7FFF - divider) / step + 1;       /* 0 from there */
+   return (n - first) % (0x7FFF / step + 1) * step;
 }
 
 static INLINE void SPU_RunEnvelope(SPU_Voice *voice, const unsigned n)
@@ -2037,7 +2065,9 @@ static void SPU_RunVoiceRow(const unsigned voice_num, const uint32_t n)
             SPU_FindEnvelopeStep(ADSR, voice_num);
          step = EnvStep[voice_num].divinco;
 
-         if(ADSR->Divider + step > 0x7FFF)
+         if(EnvStep[voice_num].still)
+            ;
+         else if(ADSR->Divider + step > 0x7FFF)
             left = 0;
          else if(ADSR->Divider + left * step > 0x7FFF)
             left = (0x7FFF - ADSR->Divider) / step;
@@ -2057,8 +2087,17 @@ static void SPU_RunVoiceRow(const unsigned voice_num, const uint32_t n)
                avail -= phase >> 12;
                pos    = (pos + (phase >> 12)) & 0x1F;
                phase &= 0xFFF;
-            } while(s < end && avail >= 11);
-            ADSR->Divider += (s - first) * step;
+
+               if(avail < 11 && s < end)
+               {
+                  /* (a block's first word has more to it) */
+                  if(!(voice->CurAddr & 7))
+                     break;
+                  SPU_DecodeWord(voice);
+                  avail += 4;
+               }
+            } while(s < end);
+            ADSR->Divider = SPU_DividerAfter(ADSR->Divider, step, s - first);
             continue;
          }
       }
